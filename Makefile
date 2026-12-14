@@ -170,6 +170,8 @@ ICON_RES := $(O)/icon.res.o
 UPD_ICON_RES := $(O)/updater-icon.res.o
 else ifeq ($(PLATFORM),android)
 include android/android.mk
+else ifeq ($(PLATFORM),ohos)
+include ohos/ohos.mk
 else
 EXE      := $(B)/mhguxx-relink
 OSFLAGS  :=
