@@ -47,6 +47,7 @@
 #include "settings_panel.h"
 #include "rt.h"
 #include "textinput.h"
+#include "touch.h"
 
 #define B(x) (1ull << (x))
 
@@ -1105,7 +1106,108 @@ static bool touch_mouse(const SDL_Event *e) {
     if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_UP) return e->button.which == SDL_TOUCH_MOUSEID;
     return e->type == SDL_EVENT_MOUSE_MOTION && e->motion.which == SDL_TOUCH_MOUSEID;
 }
+
+#ifdef __ANDROID__
+// Touch on Android (runtime/touch.h, runtime/ui.c: SDL's touch -> mouse synthesis is off there): we route the finger
+// events. The on-screen controls take the fingers that land on them (runtime/touch.c); any other finger on the game
+// turns the camera itself (the right stick's axes), and a short finger that barely moved becomes a mouse click where
+// it touched, so the game's own menus can still be tapped (menuptr, or a Confirm on a screen without known cells).
+// While a host menu (settings, Forge, the layout editor), a text entry or chat is open, the first finger is the mouse,
+// as SDL's synthesis had it: the settings panel's touch layer (overlay.cpp) buffers taps and drags from those events.
+static int touch_primary = -1;       // the finger that is the mouse now (-1: none)
+static int touch_tap_finger = -1;    // the non-control finger that may still be a tap (-1: none)
+static float touch_tap_x, touch_tap_y;
+static uint64_t touch_tap_ns;
+static bool touch_was_controls;      // the last finger event's mode: the on-screen controls owned the touches
+
+static void touch_route_reset(void) {
+    touch_primary = -1;
+    touch_tap_finger = -1;
+}
+static void touch_mouse_push(SDL_EventType type, float x, float y, bool down) {
+    SDL_Event ev;
+    SDL_zero(ev);
+    if (type == SDL_EVENT_MOUSE_MOTION) {
+        ev.type = SDL_EVENT_MOUSE_MOTION;
+        ev.motion.x = x, ev.motion.y = y, ev.motion.which = SDL_TOUCH_MOUSEID;
+    } else {
+        ev.type = type;
+        ev.button.x = x, ev.button.y = y, ev.button.button = SDL_BUTTON_LEFT;
+        ev.button.down = down, ev.button.clicks = 1, ev.button.which = SDL_TOUCH_MOUSEID;
+    }
+    SDL_PushEvent(&ev);
+}
+static bool android_touch_event(const SDL_Event *e) {
+    if (e->type != SDL_EVENT_FINGER_DOWN && e->type != SDL_EVENT_FINGER_MOTION && e->type != SDL_EVENT_FINGER_UP &&
+        e->type != SDL_EVENT_FINGER_CANCELED)
+        return false;
+    if (e->tfinger.touchID < 0) return true;  // (a finger SDL made from a mouse or pen: not a touch screen's)
+    SDL_Window *win = ui_window();
+    if (win && e->tfinger.windowID && e->tfinger.windowID != SDL_GetWindowID(win)) return true;  // (another window's)
+    int ww = 0, wh = 0;
+    if (!win || !SDL_GetWindowSize(win, &ww, &wh) || ww <= 0 || wh <= 0) return true;
+    const float fx = e->tfinger.x, fy = e->tfinger.y;
+    const float aspect = (float)ww / (float)wh;
+    const int finger = (int)e->tfinger.fingerID;
+    const bool controls =
+        config_live_touch_enable() && !overlay_menu_open() && !textinput_active() && !chat_active();
+    if (controls != touch_was_controls) {
+        touch_was_controls = controls;
+        touch_route_reset();
+        touch_fingers_reset();
+    }
+    if (!controls) {  // (host menus, text entry, chat: the first finger is the mouse, as the platform's synthesis was)
+        if (e->type == SDL_EVENT_FINGER_DOWN) {
+            if (touch_primary < 0) {
+                touch_primary = finger;
+                touch_mouse_push(SDL_EVENT_MOUSE_MOTION, fx * ww, fy * wh, false);
+                touch_mouse_push(SDL_EVENT_MOUSE_BUTTON_DOWN, fx * ww, fy * wh, true);
+            }
+        } else if (e->type == SDL_EVENT_FINGER_MOTION) {
+            if (finger == touch_primary) touch_mouse_push(SDL_EVENT_MOUSE_MOTION, fx * ww, fy * wh, false);
+        } else if (finger == touch_primary) {
+            touch_mouse_push(SDL_EVENT_MOUSE_BUTTON_UP, fx * ww, fy * wh, false);
+            touch_primary = -1;
+        }
+        return true;
+    }
+    // The on-screen controls are the game's: controls take fingers that land on them, the rest turn the camera / tap.
+    if (e->type == SDL_EVENT_FINGER_DOWN) {
+        const int ctl = touch_control_at(fx, fy, aspect);
+        touch_finger_down(finger, fx, fy, aspect);
+        if (ctl < 0 && touch_tap_finger < 0) {
+            touch_tap_finger = finger;
+            touch_tap_x = fx, touch_tap_y = fy, touch_tap_ns = plat_now_ns();
+        }
+    } else if (e->type == SDL_EVENT_FINGER_MOTION) {
+        touch_finger_motion(finger, fx, fy, aspect);
+        if (finger == touch_tap_finger) {
+            const float dx = (fx - touch_tap_x) * (float)ww, dy = (fy - touch_tap_y) * (float)wh;
+            const float thr = fmaxf(16.f, 0.020f * (float)wh);
+            if (dx * dx + dy * dy > thr * thr) touch_tap_finger = -1;  // (a camera drag, not a tap)
+        }
+    } else {
+        touch_finger_up(finger);
+        if (finger == touch_tap_finger) {
+            touch_tap_finger = -1;
+            const float dx = (fx - touch_tap_x) * (float)ww, dy = (fy - touch_tap_y) * (float)wh;
+            const float thr = fmaxf(16.f, 0.020f * (float)wh);
+            if (e->type == SDL_EVENT_FINGER_UP && dx * dx + dy * dy <= thr * thr &&
+                plat_now_ns() - touch_tap_ns < 700000000ull) {  // (a tap: a click where it landed)
+                touch_mouse_push(SDL_EVENT_MOUSE_MOTION, touch_tap_x * ww, touch_tap_y * wh, false);
+                touch_mouse_push(SDL_EVENT_MOUSE_BUTTON_DOWN, touch_tap_x * ww, touch_tap_y * wh, true);
+                touch_mouse_push(SDL_EVENT_MOUSE_BUTTON_UP, touch_tap_x * ww, touch_tap_y * wh, false);
+            }
+        }
+    }
+    return true;
+}
+#endif
+
 void host_input_event(const SDL_Event *e) {
+#ifdef __ANDROID__
+    if (android_touch_event(e)) return;
+#endif
     bool touch = touch_mouse(e), mouse_on = config_live_mouse_input();
     if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         pad_pressed(e->gbutton.which);
@@ -1212,6 +1314,8 @@ void host_input_event(const SDL_Event *e) {
             break;  // ([Mouse] MouseInput = Off; a mod's free pointer: the click is the mod's only)
         } else if (menu_ptr && !mouse_captured) {
             menu_ptr_click(btn, e->button.x, e->button.y, e->button.clicks);  // (the menu's: not a capture, not a button)
+        } else if (touch && config_live_touch_enable()) {
+            break;  // (on-screen controls: a tap is no mouse capture; the right stick turns the camera instead)
         } else if (!mouse_captured && !mouse_no_capture) {  // (the click that captures the mouse is not a button press)
             if (!mouse_grab) LOG("[input] capturing the mouse\n");
             mouse_grab = true, mouse_released = false;
@@ -1226,6 +1330,10 @@ void host_input_event(const SDL_Event *e) {
         memset(keys, 0, sizeof keys);
         mouse_held = 0, mouse_grab = false, mouse_released = true;
         menu_lmb_down = menu_a_hold = false;
+        touch_fingers_reset();
+#ifdef __ANDROID__
+        touch_route_reset();
+#endif
         config_window_focus(false);  // ([Audio] MuteInBackground)
         if (config_editable().mute_in_background) LOG("[input] window in the background: sound muted\n");
         break;
@@ -1720,6 +1828,42 @@ void host_input_update(void) {
         if (st->stick == 1) rx = st->x, ry = st->y;
     }
     if (menu_a_hold) b |= B(BTN_A), script_b |= B(BTN_A);  // (a menu's left click held: no key behind it, as a press)
+
+    // The on-screen touch controls (runtime/touch.c, Android): the buttons and sticks they hold, and the taps that open
+    // the host settings menu, take a screenshot, or edit the layout. Whenever the controls start or stop being active
+    // (a host menu opens or closes, typing starts, they are turned off) every finger is let go, so no button is left
+    // held after a menu opened while a finger was on it.
+    static bool touch_active_prev;
+    const bool touch_active = config_live_touch_enable() && !typing && !chat_active() && !overlay_menu_open();
+    if (touch_active != touch_active_prev) {
+        touch_active_prev = touch_active;
+        touch_fingers_reset();
+#ifdef __ANDROID__
+        touch_route_reset();
+#endif
+    }
+    if (config_live_touch_enable()) {
+        const unsigned want = touch_input(&b, &lx, &ly, &rx, &ry, input_view_weapon(),
+                                          input_view_weapon_drawn() && !strcmp(input_view_context(), "FIELD"),
+                                          touch_active);
+        if (want & TOUCH_WANT_MENU) overlay_toggle_settings();
+        if (want & TOUCH_WANT_SCREENSHOT) {
+            static int nshot_touch;
+            g_shot_notify = true;
+            snprintf(g_shot_request, sizeof g_shot_request, "shots/shot_%llu_%d.png", (unsigned long long)time(NULL),
+                     nshot_touch++);
+        }
+        if (want & TOUCH_WANT_EDIT) {
+            touch_edit_begin(0.0f);
+            overlay_toggle_settings();
+        }
+        if (want & (TOUCH_WANT_MENU | TOUCH_WANT_EDIT)) {
+            touch_fingers_reset();
+#ifdef __ANDROID__
+            touch_route_reset();
+#endif
+        }
+    }
 
     // A controller can reach host settings without needing a keyboard.
     static bool settings_chord;

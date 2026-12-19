@@ -188,6 +188,10 @@ typedef struct {
     char bottom_wallpaper[64]; // [Dual Screen] Wallpaper: a BMP in the wallpapers folder, "" each in turn
     int bottom_window;        // [Dual Screen] Window (PC): BOTTOM_WINDOW_*, how the bottom screen's window shows
     int swap_screens;         // [Dual Screen] SwapScreens (Android): the game on the second display, the bottom screen on the game's
+    int touch_enable;         // [Touch] Enable: on-screen touch controls (on by default on Android; a controller still works)
+    int touch_icon_set;       // [Touch] IconSet: 0 WhiteOfficial, 1 WhiteHandDrawn, 2 Official, 3 HandDrawn
+    int touch_look;           // [Touch] Look: 0..7: 01-bronze .. 08-flat-color-nofire (runtime/touch_icons.c)
+    int touch_opacity;        // [Touch] Opacity: 30..100 percent, the on-screen icons' alpha
 } Config;
 // The dual-screen bottom screen: in every build with the Vulkan renderer. The second display is Android's (a
 // Presentation: android/java/.../DualScreen.java, second_display_android.c), or on PC another monitor (an SDL window:
@@ -365,6 +369,10 @@ int config_live_discord(void);         // [Discord] RichPresence
 int config_live_discord_hunter(void);  // [Discord] ShowHunter
 int config_live_share_urgent(void);    // [Multiplayer] ShareUrgentCredit
 int config_live_share_deviant(void);   // [Multiplayer] ShareDeviantCredit
+int config_live_touch_enable(void);    // [Touch] Enable (any thread: overlay/touch HUD and host_input)
+int config_live_touch_icon_set(void);  // [Touch] IconSet
+int config_live_touch_look(void);      // [Touch] Look
+int config_live_touch_opacity(void);   // [Touch] Opacity (%)
 void config_live_ldn(char *server, size_t server_size, char *key, size_t key_size);  // [Multiplayer] Server, Key
 bool config_restart_required(const Config *draft); // Raw cold fields vs this process's startup INI values.
 float config_audio_gain(void);  // atomic, safe on audio threads; 0 while muted in the background

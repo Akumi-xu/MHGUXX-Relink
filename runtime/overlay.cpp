@@ -70,6 +70,8 @@ extern "C" {
 #include "hle/chat.h"
 #include "settings_locale.h"
 #include "settings_panel.h"
+#include "touch.h"
+#include "touch_hud.h"
 
 extern "C" volatile uint64_t g_present_count;  // (runtime/rt.h: frames the game presented)
 
@@ -240,6 +242,14 @@ void overlay_menu_chord(void) {
     overlay_toggle_settings();
 }
 
+// Touch on the settings menu (host_input.c on Android forwards fingers as mouse events with SDL_TOUCH_MOUSEID): a
+// finger is buffered here so a tap becomes a click (one down + up at its place, so a scroll drag never presses a
+// row), and a drag scrolls the list (settings_panel_touch_scroll; the panel applies it to its own window). The layout
+// editor and Forge's menu take the touch mouse events straight (their controls drag with a finger).
+static bool touch_menu_down, touch_menu_dragged;
+static float touch_menu_x, touch_menu_y, touch_menu_last_y;
+static void touch_menu_reset(void) { touch_menu_down = touch_menu_dragged = false; }
+
 bool overlay_event(const SDL_Event *e) {
     if (!g_enabled) return false;
     if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && settings_panel_key((int)e->key.scancode)) return true;
@@ -258,6 +268,58 @@ bool overlay_event(const SDL_Event *e) {
     if (!g_open) return false;
     SDL_Window *w = ui_window();
     float density = w ? SDL_GetWindowPixelDensity(w) : 1.0f;  // (ImGui works in the image's pixels)
+    const bool touch_mouse = (e->type == SDL_EVENT_MOUSE_MOTION && e->motion.which == SDL_TOUCH_MOUSEID) ||
+                             ((e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+                              e->button.which == SDL_TOUCH_MOUSEID);
+    const bool touch_menu = g_settings_open && !g_forge_open && !g_forge_over && !touch_edit_active();
+    if (!touch_menu) touch_menu_reset();
+    if (touch_mouse && touch_menu) {
+        if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_LEFT) {
+            touch_menu_down = true, touch_menu_dragged = false;
+            touch_menu_x = e->button.x * density, touch_menu_y = touch_menu_last_y = e->button.y * density;
+            Ev pos = {};
+            pos.kind = Ev::POS, pos.x = touch_menu_x, pos.y = touch_menu_y;
+            queue(pos);
+            return true;
+        }
+        if (e->type == SDL_EVENT_MOUSE_BUTTON_UP && e->button.button == SDL_BUTTON_LEFT && touch_menu_down) {
+            const bool dragged = touch_menu_dragged;
+            touch_menu_down = touch_menu_dragged = false;
+            if (!dragged) {  // (a tap: down + up at the place it touched)
+                const float x = e->button.x * density, y = e->button.y * density;
+                Ev pos = {};
+                pos.kind = Ev::POS, pos.x = x, pos.y = y;
+                queue(pos);
+                Ev dn = {};
+                dn.kind = Ev::BUTTON, dn.button = ImGuiMouseButton_Left, dn.down = true, dn.x = x, dn.y = y;
+                queue(dn);
+                dn.down = false;
+                queue(dn);
+            }
+            return true;
+        }
+        if (e->type == SDL_EVENT_MOUSE_MOTION) {
+            const float x = e->motion.x * density, y = e->motion.y * density;
+            Ev pos = {};
+            pos.kind = Ev::POS, pos.x = x, pos.y = y;
+            queue(pos);
+            if (touch_menu_down) {
+                if (!touch_menu_dragged) {
+                    const float dx = x - touch_menu_x, dy = y - touch_menu_y;
+                    const float thresh = 12.f * (density > 0.f ? density : 1.f);
+                    if (dx * dx + dy * dy > thresh * thresh)
+                        touch_menu_dragged = true, touch_menu_last_y = y;
+                }
+                if (touch_menu_dragged) {
+                    const float dy = y - touch_menu_last_y;
+                    touch_menu_last_y = y;
+                    if (dy != 0.f) settings_panel_touch_scroll(-dy);  // (finger up: the list goes down)
+                }
+            }
+            return true;
+        }
+        return true;
+    }
     Ev v = {};
     switch (e->type) {
     case SDL_EVENT_MOUSE_MOTION:
@@ -1156,7 +1218,8 @@ void overlay_frame(void *cpu) {
     bool hdr_stats = false;
 #endif
     bool paused = pause_held();
-    if (!open && !free_render && !notice && !chat && !fps && !loading && !hdr_stats && !paused) {  // (nothing to draw)
+    const bool touch_game = config_live_touch_enable() && !open && !touch_edit_active();  // (the on-screen controls)
+    if (!open && !free_render && !notice && !chat && !fps && !loading && !hdr_stats && !paused && !touch_game) {  // (nothing to draw)
         std::lock_guard<std::mutex> l(g_snap_lock);
         if (g_snap.Valid) snap_clear();
         apply_input(io);  // (keep the queue short)
@@ -1165,6 +1228,7 @@ void overlay_frame(void *cpu) {
     }
     uint32_t w = g_disp_w, h = g_disp_h;
     if (!w || !h) return;
+    touch_set_aspect((float)w / (float)h);  // (the layout editor's defaults and the controls' geometry)
     language_font_merge(settings_panel_language());  // (the menu's language as picked, before Save too)
     float scale = frame_setup(io, w, h, now);
     apply_input(io);
@@ -1180,9 +1244,10 @@ void overlay_frame(void *cpu) {
     bool forge_idle = g_forge_open && g.ActiveId == 0 && g.OpenPopupStack.Size == 0 && g.NavWindow &&
                       g.NavWindow == g.NavWindow->RootWindow && !strcmp(g.NavWindow->Name, "forge");
     bool under = g_forge_over;  // (the settings wait under Forge's menu: neither drawn nor given input)
-    if (!under) settings_panel_before_frame(g_settings_open);
+    const bool editing = touch_edit_active();  // (the layout editor: over the game, instead of the settings panel)
+    if (!under && !editing) settings_panel_before_frame(g_settings_open);
     ImGui::NewFrame();
-    if (!under) {
+    if (!under && !editing) {
         bool settings = g_settings_open;
         settings_panel(&settings);
         if (settings_panel_confirming()) settings = true;
@@ -1192,6 +1257,8 @@ void overlay_frame(void *cpu) {
             set_open(true);
             ImGui::SetNextWindowFocus();  // (the controller moves in it, even if it was open beside the settings)
         }
+    } else if (editing) {
+        touch_editor_draw();  // (Done / Cancel closes the editor itself: the settings panel resumes next frame)
     }
     if (g_forge_open) {
         bool keep = true;
@@ -1223,6 +1290,7 @@ void overlay_frame(void *cpu) {
         if (!keep) set_open(false);
     }
     forge_imgui_run(cpu, FORGE_IMGUI_FREE_RENDER);
+    if (!g_open && config_live_touch_enable() && !touch_edit_active()) touch_hud_draw();
     if (paused) draw_paused();
     if (notice) draw_notice(now, scale);
     if (chat) draw_chat(line, now, scale);

@@ -46,7 +46,7 @@ Android에서 다시 구현했으며, 렌더링에는 Vulkan을 사용합니다.
 | **그래픽** | 해상도, 렌더 해상도(슈퍼샘플링), MSAA, FXAA, FSR 3.1 업스케일링, HDR 출력, VSync, 더 먼 렌더 거리 |
 | **화면** | 모든 와이드스크린 화면 비율(16:10, 16:9 또는 그보다 넓은 비율) 지원, 울트라와이드용 HUD 조정 옵션 |
 | **프레임 레이트** | 30~240fps 사이의 원하는 프레임 레이트. 에뮬레이터에서 높은 프레임 레이트로 GU를 실행할 때 흔히 생기는 버그도 수정했습니다 |
-| **조작** | 거의 모든 컨트롤러 지원(SDL), 네이티브 키보드+마우스 지원 |
+| **조작** | 거의 모든 컨트롤러 지원(SDL), 네이티브 키보드+마우스 지원. Android에는 32세트 아이콘, 레이아웃 편집기, 터치에 맞춘 설정 메뉴가 있는 화면 터치 조작도 있습니다: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
 | **멀티플레이** | "Local Wireless"(로컬 통신) 기능을 통한 온라인 플레이. 온라인 서버가 미리 설정되어 있지만, 직접 서버를 호스팅하거나 39500 포트를 포워딩해 친구와 직접 연결할 수도 있습니다. |
 | **멀티플레이 옵션** | 플레이어 간 소형 몬스터 동기화, 플레이어 수에 따른 몬스터 체력 배율(선택), 멀티플레이 집회소에서 마을 퀘스트 플레이, 긴급 퀘스트 클리어를 모두에게 인정 |
 | **편의 기능** | 건너뛸 수 없는 컷신을 A로 빨리 감기, 게임 내 PC 설정 메뉴(F1 또는 `Plus`+`Minus`), Discord Rich Presence |
@@ -68,7 +68,7 @@ Android에서 다시 구현했으며, 렌더링에는 Vulkan을 사용합니다.
 - CPU: 2009년 이후 출시된 CPU(SSE4.2 지원 필요: Intel Core i3/i5/i7 1세대 이상, AMD FX 또는 Ryzen 이상)
 - GPU: 2016년 이후 출시된 GPU(Vulkan 1.2 지원 필요), VRAM 1GB 이상
 - RAM: 4GB
-- Android(실험적): Android 10 이상, Vulkan 1.1을 지원하는 64비트 ARM 기기와 컨트롤러. [Android](#android) 참고.
+- Android(실험적): Android 10 이상, Vulkan 1.1을 지원하는 64비트 ARM 기기. 컨트롤러 또는 화면 터치 조작과 함께 사용합니다. [Android](#android), [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) 참고.
 - Monster Hunter Generations Ultimate 버전 1.4.0의 게임 파일. Switch나 Ryujinx에서 패치가 적용된 상태로 추출할 수 있습니다.
     - (타이틀 ID `0100770008DD8000`, `main` 실행 파일의 빌드 ID가 `FB08F1D20FD1204F`로 시작)
  
@@ -137,7 +137,7 @@ Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일
 - 64비트 ARM 프로세서, Android 10 이상, Vulkan 1.1을 지원하는 GPU 드라이버(FSR은 Vulkan 1.2 필요)를 갖춘 휴대폰,
   태블릿 또는 Android TV 기기. 최근 출시된 중급 이상 기기(Snapdragon 865 이상)와 6GB 이상의 RAM을 기준으로 생각하세요.
   NVIDIA Shield TV Pro 2019(3GB)에서도 실행되며, 수렵 중 41~45fps가 나옵니다.
-- 컨트롤러(블루투스 또는 USB). 터치 조작은 없습니다.
+- 컨트롤러(블루투스 또는 USB) 또는 화면 터치 조작(Android에서 기본 켜짐; 32세트 아이콘, 레이아웃 편집기, 터치에 맞춘 설정 메뉴는 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) 참고).
 - 게임 파일을 위한 약 13GB의 여유 공간(앱이 다른 폴더에서 파일을 복사해 오는 동안에는 26GB).
 
 1. [Releases 페이지](https://github.com/morerokk/MHGURecomp/releases)에서 `Android-MHGURecomp.<버전>.apk`를
@@ -682,7 +682,9 @@ Mesa의 소프트웨어 드라이버를 사용하세요. WSLg에서는 마우스
 보존되어 있으며 `THIRD_PARTY_NOTICES`에 수록되어 있습니다. LAS Recomp와 Forge의 코드를 기반으로 하며, cimgui와
 Dear ImGui, AMD의 FidelityFX SDK(FSR 3.1), FSR-Vulkan을 함께 포함하고 있고, 이들도 모두 MIT 라이선스입니다.
 `THIRD_PARTY_NOTICES`를 참고하세요. 이 라이선스는 게임이나 게임 코드에는 적용되지 않으며, 빌드로 만들어지는
-리컴파일된 게임 코드(`mhgugame.dll` / `mhgugame.so`)에도 적용되지 않습니다.
+리컴파일된 게임 코드(`mhgugame.dll` / `mhgugame.so`)에도 적용되지 않습니다. `extras/touch-icons`의 터치 아이콘 세트는
+별도의 저작물로 Copyright (C) 2026 MEKCCK, MHRelink, GPL-3.0-only(`extras/touch-icons/LICENSE`)이며, `official*`
+세트의 무기 그림은 CAPCOM 소유로 그 라이선스에 포함되지 않습니다.
 
 ## 법적 고지
 

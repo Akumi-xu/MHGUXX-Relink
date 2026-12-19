@@ -45,6 +45,7 @@ graphics API are reimplemented on Windows, Linux and Android, with Vulkan for re
 | **Screens** | Any widescreen aspect ratio (16:10, 16:9 or anything wider), with HUD adjustment options for ultrawide |
 | **Frame rate** | Framerates anywhere between 30-240 fps, with fixes for bugs that GU normally has on emulators at high frame rates |
 | **Controls** | Almost any controller is supported (SDL), as well as native keyboard+mouse support. |
+| **Touch controls (Android)** | On-screen stick, camera drag, face and shoulder buttons, D-pad and shortcuts, with 32 icon sets, icons that follow your weapon, style and Prowler, a layout editor and a touch-friendly settings menu. Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
 | **Multiplayer** | Online play through the "Local Wireless" feature. Comes preloaded with an online server, but you can also host your own or directly connect to friends by forwarding port 39500. |
 | **Multiplayer options** | Small monsters are synced between players, monster HP optionally scaled by player count, Village quests playable in Multiplayer Hubs, Urgent and Deviant Quest credit for everyone |
 | **Quality of life** | Fast-forward unskippable cutscenes with A, an in-game PC settings menu (F1 or `Plus`+`Minus`), Discord Rich Presence |
@@ -67,7 +68,7 @@ graphics API are reimplemented on Windows, Linux and Android, with Vulkan for re
 - CPU: Any CPU from 2009 or newer (needs SSE4.2 support: Intel Core i3/i5/i7 1st generation or newer, AMD FX or Ryzen or newer)
 - GPU: Any GPU from 2016 or newer (needs Vulkan 1.2 support), and at least 1GB of VRAM
 - RAM: 4GB
-- Android (experimental): a 64-bit ARM device with Android 10+, Vulkan 1.1 and a controller. See [Android](#android).
+- Android (experimental): a 64-bit ARM device with Android 10+ and Vulkan 1.1, with a controller or the on-screen touch controls. See [Android](#android).
 - The game files for Monster Hunter Generations Ultimate, version 1.4.0. You can extract these from your Switch or Ryujinx with patches pre-applied.
     - (Title ID `0100770008DD8000`, the `main` executable's build ID starts with `FB08F1D20FD1204F`)
  
@@ -138,7 +139,8 @@ To import your existing saves from the Switch, put the `system` and `system_back
 - A phone, tablet or Android TV device with a 64-bit ARM processor, Android 10 or newer, and a GPU driver with Vulkan
   1.1 (FSR needs Vulkan 1.2). Expect a recent mid-range or high-end device (Snapdragon 865 or better) with 6 GB of RAM or
   more; an NVIDIA Shield TV Pro 2019 (3 GB) runs it too, at 41-45 fps in a hunt.
-- A controller (Bluetooth or USB). There are no touch controls.
+- A controller (Bluetooth or USB), or the on-screen touch controls (on by default on Android; the 32 icon sets, layout
+  editor and touch-friendly settings menu are described in [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)).
 - About 13 GB of free storage for the game files (26 GB while the app copies them in from another folder).
 
 1. Download `Android-MHGURecomp.<version>.apk` from the
@@ -171,7 +173,7 @@ To import your existing saves from the Switch, put the `system` and `system_back
    yourself). The device's own file manager can't open `Android/data` on Android 11 and newer, so use a PC.
    With [adb](https://developer.android.com/tools/adb) you can push them from a terminal instead:
    `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhgurecomp/files/data/`
-4. Connect your controller and start the game.
+4. Connect your controller (if you use one) and start the game.
 
 Everything lives in that `files` folder. Its contents match the PC version's game folder:
 
@@ -224,6 +226,14 @@ The settings menu has an **Android** tab (the last one) for what the device's fi
 The FPS counter has a **Battery indicator** next to it (Graphics & Audio): off, in the FPS counter's box, or in a box of
 its own.
 
+**Touch controls:** on by default on Android. The home button at the top left opens the host settings menu, which
+works by touch: tap rows, use `-`/`+` on numbers, drag the list to scroll, and use the pinned **Back** / **Save**
+footer (or the on-screen keyboard for text). The settings' **Touch** tab picks one of the 32 icon sets and looks,
+the opacity, and opens the layout editor (the on-screen `anvil` does too); **Reset layout** goes back to the defaults.
+The icons follow the weapon in hand, the hunting style and the Prowler, and the controls stay out of the way while
+you tap the game's own menus. A controller still works beside them. Details:
+[docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
+
 There is no Restart in the menu on Android (the app can't start itself again): use Exit game and open it again. From the PC version, copy the
 contents of `%APPDATA%\MHGURecomp\save\save_0\` (Linux: `~/.local/share/MHGURecomp/save/save_0/`). From a Switch,
 use the same files you'd use on PC. Copy `save/save_0/` back to your PC now and then as a backup.
@@ -236,6 +246,9 @@ first.** Uninstalling deletes the whole `files` folder, game files and saves inc
 app's data; say yes if you mean to reinstall.
 
 ## Controls
+
+On Android the on-screen touch controls work beside a controller (and by themselves): see
+[docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
 
 Almost every controller under the sun should work, as long as it has SDL support. With more than one connected (a Steam Deck with a controller plugged in, say), press a button on the one you want to use. If you really want to swap the face buttons on non-Nintendo controllers, open the .ini file and set `FaceButtons = Label`, but I recommend installing a mod to match the button prompts instead.
 
@@ -601,7 +614,7 @@ the game's, or the build folder's settings, caches or mods. `make dist` prints e
 `tools/gen.py` or the other translator sources changed since the last `make gen`: run that first.
 
 On Windows, when the Android SDK is installed (see [docs/research/android.md](docs/research/android.md)), `make dist`
-then also writes `dist\Android-MHGURecomp.0.10.4.apk`: arm64 only, with `pipelines.list`, `licenses` and the bonus
+then also writes `dist\Android-MHGURecomp.0.10.4.apk`: arm64 only, with `pipelines.list`, `licenses`, `touch-icons` and the bonus
 save inside, signed with the release key. `ANDROID_DIST=` leaves it out. Android only installs an update signed with
 the same key as the installed app, so every release needs that key: `%USERPROFILE%\.android\mhgurecomp-release.keystore`
 and its password in `mhgurecomp-release.keystore.pass` beside it. Keep both backed up and copy them to every PC that
@@ -701,7 +714,7 @@ buttons), and screenshots come out black there.
 | `server/` | the hub (LDN) server for online multiplayer, see [server/README.md](server/README.md) |
 | `tests/` | host-only tests (settings, settings menu, translations) that need no game files |
 | `third_party/` | pinned sources of the libraries built in (SDL3, shaderc, FFmpeg, ImGui, FSR) |
-| `extras/` | `cheats/`: cheat files players can copy into their `cheats` folder; `pipelines.list` |
+| `extras/` | `cheats/`: cheat files players can copy into their `cheats` folder; `pipelines.list`; `touch-icons/`: the 32 touch-control icon sets (GPL-3.0-only, see [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)) |
 
 ## License
 
@@ -712,6 +725,9 @@ Copyright (c) 2026 Rokk, and its notice and license are retained in `LICENSE-MIT
 `THIRD_PARTY_NOTICES`. It builds on code from LAS Recomp and Forge, and bundles cimgui and Dear ImGui, AMD's
 FidelityFX SDK (FSR 3.1) and FSR-Vulkan, all under the MIT License too: see `THIRD_PARTY_NOTICES`. The license does
 not cover the game or its code, including the recompiled game code a build produces (`mhgugame.dll` / `mhgugame.so`).
+The touch-control icon sets in `extras/touch-icons` are a separate work, Copyright (C) 2026 MEKCCK and MHRelink,
+licensed under GPL-3.0-only (`extras/touch-icons/LICENSE`); the `official*` sets' weapon art belongs to CAPCOM and
+is not covered by that license.
 
 ## Legal
 

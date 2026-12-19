@@ -51,6 +51,14 @@
 #define FXAA_DEFAULT 1
 #define FXAA_DEFAULT_INI "On"
 #endif
+// [Touch] Enable: on by default on Android (phones have no controller); off on PC
+#ifdef __ANDROID__
+#define TOUCH_ENABLE_DEFAULT 1
+#define TOUCH_ENABLE_DEFAULT_INI "On"
+#else
+#define TOUCH_ENABLE_DEFAULT 0
+#define TOUCH_ENABLE_DEFAULT_INI "Off"
+#endif
 #define CONFIG_DEFAULT_VALUES                                                                       \
     /* [Display] */                                                                                 \
     .display_mode = DISPLAY_BORDERLESS,                                                             \
@@ -176,6 +184,11 @@
     .backups_on = 1,                                                                                \
     .save_backups = 10,                                                                             \
     .backup_location = "",                                                                          \
+    /* [Touch] */                                                                                   \
+    .touch_enable = TOUCH_ENABLE_DEFAULT,                                                           \
+    .touch_icon_set = 0,                                                                            \
+    .touch_look = 0,                                                                                \
+    .touch_opacity = 100,                                                                           \
     .second_display = 0,                                                                            \
     .bottom_panels = BOTTOM_PANELS_DEFAULT,                                                         \
     .bottom_background = BOTTOM_BG_DARK,                                                            \
@@ -798,6 +811,26 @@ static const char DEFAULT_INI[] =
     "; Takes effect at the next start\n"
     "BackupLocation =\n"
     "\n"
+    "[Touch]\n"
+    "; On-screen touch controls (Android; a controller still works too). Off: the controls are not drawn and touch does nothing\n"
+    "; Default: On (Off on PC)\n"
+    "Enable = " TOUCH_ENABLE_DEFAULT_INI "\n"
+    "\n"
+    "; The icon set: WhiteOfficial, WhiteHandDrawn, Official or HandDrawn (8 looks each: Look below). The white sets are\n"
+    "; semi-transparent for overlaying on the picture; Official uses CAPCOM's official weapon item icons (not covered by\n"
+    "; the icon pack's GPL license); HandDrawn uses drawn silhouettes\n"
+    "; Default: WhiteOfficial\n"
+    "IconSet = WhiteOfficial\n"
+    "\n"
+    "; The icon look: 01-bronze, 02-color, 03-bronze-nofire, 04-color-nofire, 05-flat-bronze, 06-flat-color,\n"
+    "; 07-flat-bronze-nofire or 08-flat-color-nofire\n"
+    "; Default: 01-bronze\n"
+    "Look = 01-bronze\n"
+    "\n"
+    "; How opaque the on-screen controls are: 30 to 100 percent\n"
+    "; Default: 100\n"
+    "Opacity = 100\n"
+    "\n"
     "[Android]\n"
     "; Android only. The folder the save is kept in, so syncing software can keep it in step: the one that holds save_0. Empty: the app's own\n"
     "; folder. Set it with Save folder in the settings menu (Android tab): the app needs Android's \"All files access\"\n"
@@ -1064,6 +1097,16 @@ const ConfigSetting g_settings[] = {
     {"Mouse", "MouseCapture", SET_CHOICE, F(mouse_capture), 0, 0, 0, "Click,Hunt", NULL, false, ERR_MISC},
     ON_OFF("Mouse", "MenuMouse", menu_mouse, false),
     ON_OFF("Mouse", "MouseInput", mouse_input, false),
+    ON_OFF("Touch", "Enable", touch_enable, false),
+    {"Touch", "IconSet", SET_CHOICE, F(touch_icon_set), 0, 0, 0,
+     "WhiteOfficial|white-official,WhiteHandDrawn|white-hand-drawn,Official|official,HandDrawn|hand-drawn", NULL, false,
+     ERR_MISC},
+    {"Touch", "Look", SET_CHOICE, F(touch_look), 0, 0, 0,
+     "01-bronze|Bronze|bronze,02-color|Color|color,03-bronze-nofire|BronzeNoFire|bronze-nofire,"
+     "04-color-nofire|ColorNoFire|color-nofire,05-flat-bronze|FlatBronze|flat-bronze,"
+     "06-flat-color|FlatColor|flat-color,07-flat-bronze-nofire|FlatBronzeNoFire|flat-bronze-nofire,"
+     "08-flat-color-nofire|FlatColorNoFire|flat-color-nofire", NULL, false, ERR_MISC},
+    {"Touch", "Opacity", SET_INT, F(touch_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
     KEYS("MoveUp", BIND_MOVE_UP), KEYS("MoveDown", BIND_MOVE_DOWN), KEYS("MoveLeft", BIND_MOVE_LEFT),
     KEYS("MoveRight", BIND_MOVE_RIGHT), KEYS("Walk", BIND_WALK), KEYS("A", BIND_A), KEYS("B", BIND_B), KEYS("X", BIND_X),
     KEYS("Y", BIND_Y), KEYS("L", BIND_L), KEYS("R", BIND_R), KEYS("ZL", BIND_ZL), KEYS("ZR", BIND_ZR),

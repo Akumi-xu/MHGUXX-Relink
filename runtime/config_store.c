@@ -73,6 +73,8 @@ static SDL_AtomicInt title_back_exit = {1};
 // [Mouse]
 static SDL_AtomicInt live_mouse, live_mouse_y, live_mouse_invert, live_mouse_smooth, live_mouse_capture;
 static SDL_AtomicInt live_menu_mouse = {1}, live_mouse_input = {1};
+// [Touch]
+static SDL_AtomicInt live_touch_enable, live_touch_icon_set, live_touch_look, live_touch_opacity = {100};
 // [Keybinds]
 static SDL_AtomicInt live_binds[BINDS][BIND_KEYS];
 // [Multiplayer]
@@ -130,6 +132,10 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->mouse_capture != saved.mouse_capture) SDL_SetAtomicInt(&live_mouse_capture, c->mouse_capture);
     if (all || c->menu_mouse != saved.menu_mouse) SDL_SetAtomicInt(&live_menu_mouse, c->menu_mouse);
     if (all || c->mouse_input != saved.mouse_input) SDL_SetAtomicInt(&live_mouse_input, c->mouse_input);
+    if (all || c->touch_enable != saved.touch_enable) SDL_SetAtomicInt(&live_touch_enable, c->touch_enable);
+    if (all || c->touch_icon_set != saved.touch_icon_set) SDL_SetAtomicInt(&live_touch_icon_set, c->touch_icon_set);
+    if (all || c->touch_look != saved.touch_look) SDL_SetAtomicInt(&live_touch_look, c->touch_look);
+    if (all || c->touch_opacity != saved.touch_opacity) SDL_SetAtomicInt(&live_touch_opacity, c->touch_opacity);
     if (all || c->draw_distance != saved.draw_distance) set_float(&live_draw, c->draw_distance);
     if (all || c->fxaa != saved.fxaa) SDL_SetAtomicInt(&live_fxaa, c->fxaa);
     if (all || c->msaa != saved.msaa) SDL_SetAtomicInt(&live_msaa, c->msaa);
@@ -318,6 +324,10 @@ int config_live_quest_hold_send(void) { return SDL_GetAtomicInt(&live_hold_send)
 int config_live_ldn_port(void) { return SDL_GetAtomicInt(&live_ldn_port); }
 int config_live_sync_small_monsters(void) { return SDL_GetAtomicInt(&live_sync_zako); }
 int config_live_lag_compensation(void) { return SDL_GetAtomicInt(&live_lagcomp); }
+int config_live_touch_enable(void) { return SDL_GetAtomicInt(&live_touch_enable); }
+int config_live_touch_icon_set(void) { return SDL_GetAtomicInt(&live_touch_icon_set); }
+int config_live_touch_look(void) { return SDL_GetAtomicInt(&live_touch_look); }
+int config_live_touch_opacity(void) { return SDL_GetAtomicInt(&live_touch_opacity); }
 int config_live_ldn_direct(void) { return SDL_GetAtomicInt(&live_ldn_direct); }
 int config_live_autokick(void) { return SDL_GetAtomicInt(&live_autokick); }
 int config_live_friend_requests(void) { return SDL_GetAtomicInt(&live_friend_requests); }

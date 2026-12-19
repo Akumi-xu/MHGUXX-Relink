@@ -3,6 +3,11 @@ under the MIT License, Copyright (c) 2026 Rokk. Its license is kept in LICENSE-M
 or changed in this fork is licensed under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0), Copyright
 (c) 2026 MEKCCK; see LICENSE.
 
+The touch controls' icon sets (extras/touch-icons, rasterized at run time by runtime/touch_icons.c) are Copyright
+(C) 2026 MEKCCK and MHRelink and licensed under the GNU General Public License, version 3.0 only (GPL-3.0-only): see
+extras/touch-icons/LICENSE and extras/touch-icons/README.md. The official/ sets use CAPCOM's official weapon item
+icons, whose copyright belongs to CAPCOM and is not covered by that license.
+
 MHGU Recomp includes or is derived from the following third-party software. Each keeps its own license, reproduced
 below.
 
@@ -40,6 +45,8 @@ below.
   2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'; the license is reproduced below.
   Modified: a subset of NotoSansCJKsc-Regular.otf 2.004 from github.com/notofonts/noto-cjk (Sans/OTF), made by
   tools/subset_cjk_font.py; it keeps the font's own name, which does not use the Reserved Font Name.
+- NanoSVG (third_party/nanosvg): the SVG parser and rasterizer that draws the touch controls' icons
+  (runtime/touch_icons.c). zlib License, Copyright (c) 2013-14 Mikko Mononen; reproduced below.
 
 Libraries the program uses that are not part of this repository (SDL3, shaderc, the Vulkan loader, and on Windows
 the GCC runtime linked in) keep their own licenses. The Windows build collects those of everything it ships or links
@@ -520,3 +527,26 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+================================================================================
+NanoSVG
+================================================================================
+
+Copyright (c) 2013-14 Mikko Mononen memon@inside.org
+
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+claim that you wrote the original software. If you use this software
+in a product, an acknowledgment in the product documentation would be
+appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.

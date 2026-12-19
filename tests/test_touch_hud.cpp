@@ -1,0 +1,141 @@
+// Host test of the touch HUD's and layout editor's drawing (runtime/touch_hud.cpp) with Dear ImGui and no graphics
+// device: the HUD registers the icon textures (ImGui user textures) from the SVG sets; the layout editor moves a
+// control by dragging it and Escape cancels without touching the live layout. No game files, SDL or Vulkan.
+#include "imgui.h"
+#include "imgui_internal.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "config.h"
+#include "hle/input_view.h"
+#include "touch.h"
+#include "touch_hud.h"
+#include "touch_icons.h"
+
+// The state the overlay would provide (config.c / input_view.c live getters), stubbed here.
+static int s_enable = 1, s_set = 0, s_look = 0, s_opacity = 100;
+static int s_weapon = 0, s_style = 0;
+static bool s_drawn = true;
+static const char *s_context = "FIELD";
+extern "C" int config_live_touch_enable(void) { return s_enable; }
+extern "C" int config_live_touch_icon_set(void) { return s_set; }
+extern "C" int config_live_touch_look(void) { return s_look; }
+extern "C" int config_live_touch_opacity(void) { return s_opacity; }
+extern "C" int input_view_weapon(void) { return s_weapon; }
+extern "C" int input_view_style(void) { return s_style; }
+extern "C" const char *input_view_context(void) { return s_context; }
+extern "C" bool input_view_weapon_drawn(void) { return s_drawn; }
+
+static int failures;
+#define CHECK(cond)                                                                                                  \
+    do {                                                                                                             \
+        if (!(cond)) {                                                                                               \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                                     \
+            failures++;                                                                                              \
+        }                                                                                                            \
+    } while (0)
+
+static void frame(void (*draw)(void)) {
+    ImGui::NewFrame();
+    draw();
+    ImGui::Render();
+}
+static void hud(void) { touch_hud_draw(); }
+static void editor(void) { touch_editor_draw(); }
+
+int main() {
+    const char *path = "obj/settings-test/test-touch-hud.txt";
+    setenv("MHGU_TOUCH_PATH", path, 1);
+    remove(path);
+    touch_set_aspect(16.f / 9.f);
+    touch_fingers_reset();
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO &io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1920, 1080);
+    io.DeltaTime = 1.f / 60.f;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.Fonts->AddFontDefault();
+
+    // ---- the HUD: every shown control's icon is resolved and registered as an ImGui user texture
+    frame(hud);
+    frame(hud);
+    const int ntex = ImGui::GetCurrentContext()->UserTextures.Size;
+    CHECK(ntex >= 15 && ntex <= 22);
+    // a style change re-rasterizes the cached icons in place (no crash; textures ask for updates, none destroyed)
+    s_set = 1, s_look = 6;
+    frame(hud);
+    frame(hud);
+    CHECK(ImGui::GetCurrentContext()->UserTextures.Size == ntex);
+    // the dynamic state and a hidden state don't break the drawing
+    s_weapon = 14, s_style = 5, s_drawn = false, s_opacity = 40;
+    frame(hud);
+    frame(hud);
+    const int ntex2 = ImGui::GetCurrentContext()->UserTextures.Size;
+    CHECK(ntex2 >= ntex);  // (the Prowler / style icons are new asset names: more textures, none dropped)
+    s_weapon = 14, s_style = -1, s_drawn = true, s_opacity = 60;
+    frame(hud);
+    s_enable = 0;
+    frame(hud);
+    CHECK(ImGui::GetCurrentContext()->UserTextures.Size == ntex2);
+    s_enable = 1;
+    frame(hud);
+
+    // ---- the layout editor: drag control A, then Escape cancels
+    touch_layout_reset(16.f / 9.f);  // (remove any touch.txt: defaults live)
+    CHECK(!touch_edit_active());
+    touch_edit_begin(0.f);
+    CHECK(touch_edit_active());
+    const TouchLayout before = *touch_edit_layout();
+    const float w = io.DisplaySize.x, h = io.DisplaySize.y;
+    const int a = TOUCH_CTL_A;
+    const float cx = before.ctl[a].x * w, cy = before.ctl[a].y * h;
+    frame(editor);  // (the canvas and toolbar exist now)
+    frame(editor);  // (an auto-sized window is measured on its first frame, shown from the next)
+    {
+        // the toolbar sits above the full-screen canvas: a hover over its middle belongs to it, not the canvas
+        ImGuiWindow *tools = ImGui::FindWindowByName("Touch layout##tools");
+        CHECK(tools != nullptr);
+        if (tools) {
+            io.AddMousePosEvent(tools->Pos.x + tools->Size.x * .5f, tools->Pos.y + tools->Size.y * .5f);
+            frame(editor);
+            CHECK(ImGui::GetCurrentContext()->HoveredWindow == tools);
+        }
+    }
+    io.AddMousePosEvent(cx, cy);
+    frame(editor);  // (hover A)
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    frame(editor);  // (press: A is selected and active)
+    io.AddMousePosEvent(cx - 80.f, cy - 40.f);
+    frame(editor);  // (drag)
+    io.AddMousePosEvent(cx - 160.f, cy - 80.f);
+    frame(editor);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    frame(editor);
+    const TouchLayout moved = *touch_edit_layout();
+    CHECK(std::fabs((moved.ctl[a].x - before.ctl[a].x) * w + 160.f) < 12.f);
+    CHECK(std::fabs((moved.ctl[a].y - before.ctl[a].y) * h + 80.f) < 12.f);
+    CHECK(std::fabs((moved.ctl[a].size - before.ctl[a].size)) < 1e-4f);
+    CHECK(touch_edit_active());
+    // Escape cancels: the live layout stays as it was and the editor closes
+    io.AddKeyEvent(ImGuiKey_Escape, true);
+    frame(editor);
+    io.AddKeyEvent(ImGuiKey_Escape, false);
+    CHECK(!touch_edit_active());
+    const TouchLayout *live = touch_layout_current();
+    CHECK(std::fabs(live->ctl[a].x - before.ctl[a].x) < 1e-4f);
+    CHECK(std::fabs(live->ctl[a].y - before.ctl[a].y) < 1e-4f);
+    remove(path);
+
+    ImGui::DestroyContext();
+    if (failures) {
+        std::fprintf(stderr, "test_touch_hud: %d FAILED\n", failures);
+        return 1;
+    }
+    std::printf("test_touch_hud: PASS (HUD icon textures %d, editor drag + Escape cancel)\n", ntex);
+    return 0;
+}

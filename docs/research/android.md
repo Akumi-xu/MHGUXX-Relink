@@ -1,7 +1,10 @@
 # Android build (planned 2026-10-25, assessed and started 2026-10-31: runs in the emulator)
 
-Goal: the port on Android phones / tablets, played with a controller (Bluetooth or USB). No touch controls: the game
-doesn't suit them, so none are planned. Players bring their own dump as on PC; the APK holds no game files.
+Goal: the port on Android phones / tablets, played with a controller (Bluetooth or USB) or — added in the MHRelink
+fork after this research — the on-screen touch controls (runtime/touch.c, touch_icons.c, touch_hud.cpp; see
+docs/TOUCH-CONTROLS.md). The notes below are the upstream port's research; where they say there are no touch
+controls, the fork's implementation and its own testing status are in docs/TOUCH-CONTROLS.md. Players bring their own
+dump as on PC; the APK holds no game files.
 
 Status (2026-10-31, branch feat/android-build): the APK builds (x86_64 for the emulator, arm64-v8a for phones), and in
 the Android 15 emulator the game boots, translates its shaders, and quick-hunts into quest 101 with everything drawn
@@ -90,6 +93,8 @@ loops a second as on PC). A phone has neither cost. Measure on a phone.
 3. Controls by hand. Note: SDL took the emulator's keyboard ("qwerty2", 0627:0001) for a gamepad ("[input] gamepad
    in use"); a real controller should be preferred over it. The on-screen keyboard comes up only for a real text box
    (the game's entries, the chat, a Forge plugin's field: textinput.c), not for the settings menu with its own keys.
+   (Fork: the on-screen touch controls and the touch-friendly host menu are implemented — docs/TOUCH-CONTROLS.md;
+   the controls by hand on a real phone are still to be tried.)
 4. (done) pipelines.list and bonus/system: in the APK's assets, copied into the app's folder at start (android.c:
    pipelines.list whenever it differs, bonus/system only when missing); exec.c reads pipelines.list from there.
 5. (done) Getting the game files and saves onto a phone and out again (the settings menu's Android tab; Save folder

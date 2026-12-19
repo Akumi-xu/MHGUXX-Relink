@@ -126,6 +126,8 @@ static uint64_t g_frame;        // frames the pad was updated
 static uint64_t g_var_frame, g_pl_frame, g_town_frame;
 static volatile bool g_dash_zr;
 static volatile int g_weapon_pub = -1;
+static volatile int g_style_pub = -1;   // 0 Guild .. 5 Valor (-1: none seen; runtime/touch_hud.cpp's weapon/style icons)
+static volatile bool g_drawn_pub;       // the weapon is out (a hunt; input_view_weapon_drawn)
 static uint32_t g_act_st, g_act_no, g_player;
 static bool g_drawn;
 static uint32_t g_target_class;      // the interactable's category, held a few frames (the prompt flickers at the edge)
@@ -173,6 +175,8 @@ static uint32_t spad(void) {
 
 bool input_view_dash_zr(void) { return g_dash_zr; }
 int input_view_weapon(void) { return g_weapon_pub; }
+int input_view_style(void) { return g_style_pub; }
+bool input_view_weapon_drawn(void) { return g_drawn_pub; }
 const char *input_view_context(void) {
     if (g_frame - g_pl_frame <= 3 && g_pl_frame) return "FIELD";
     if (g_frame - g_town_frame <= 3 && g_town_frame) return "TOWN";
@@ -199,6 +203,12 @@ static void player_update(Cpu *c) {
         g_pl_frame = g_frame;
         g_player = pl, g_act_st = LD16(pl + PL_ACT_ST), g_act_no = LD16(pl + PL_ACT_NO);
         g_drawn = LD8(pl + PL_DRAWN) != 0;
+        g_drawn_pub = g_drawn;
+        {   // the hunting style (for the touch controls' B and Prowler icons)
+            uint32_t info = LD32(pl + PL_WEAPON_INFO);
+            int st = sane(info) ? (int)LD8(info + INFO_STYLE) : -1;
+            g_style_pub = st >= 0 && st <= 5 ? st : -1;
+        }
         // (0: nothing to interact with; kept a few frames so a prompt at the edge of its range does not flicker)
         uint32_t cls = LD32(pl + PL_TARGET);
         if (cls) g_target_class = cls, g_target_frame = g_frame;
@@ -314,7 +324,12 @@ static void town_update(Cpu *c) {
 }
 static void mapper_seen(Cpu *c, int cls, uint32_t fn) {
     uint32_t pl = c->r[0];
-    if (sane(pl) && call(c, FN_PL_IS_LOCAL, pl, 0, 0) == 1) g_var = cls + 1, g_var_frame = g_frame, g_weapon_pub = cls;
+    if (sane(pl) && call(c, FN_PL_IS_LOCAL, pl, 0, 0) == 1) {
+        g_var = cls + 1, g_var_frame = g_frame, g_weapon_pub = cls;
+        uint32_t info = LD32(pl + PL_WEAPON_INFO);
+        int st = sane(info) ? (int)LD8(info + INFO_STYLE) : -1;
+        if (st >= 0 && st <= 5) g_style_pub = st;
+    }
     fnhook_call_next(c, fn);
 }
 #define MAPPER(n) static void mapper##n(Cpu *c) { mapper_seen(c, n, mappers[n]); }
@@ -341,7 +356,7 @@ static void mb_update(Cpu *c) {
     if (first) {
         g_frame++;
         input_act_latch(&g_snap);
-        if (g_var && g_frame - g_var_frame > 3) g_var = 0, g_weapon_pub = -1;  // (no hunter for a while)
+        if (g_var && g_frame - g_var_frame > 3) g_var = 0, g_weapon_pub = -1, g_style_pub = -1, g_drawn_pub = false;  // (no hunter for a while)
         if (g_target_class && (!g_pl_frame || g_frame - g_pl_frame > 3)) g_target_class = 0, act_set_target(0);
         uint32_t opt = LD32(G_OPTIONS);
         g_dash_zr = sane(opt) && LD8(opt + OPT_DASH_ROLE) != 0;

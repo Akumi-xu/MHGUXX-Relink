@@ -48,7 +48,7 @@ para el renderizado.
 | **Gráficos** | Resolución, resolución de render (supermuestreo), MSAA, FXAA, escalado FSR 3.1, salida HDR, VSync, mayor distancia de dibujado |
 | **Pantallas** | Cualquier relación de aspecto panorámica (16:10, 16:9 o más ancha), con opciones para ajustar el HUD en ultrapanorámico |
 | **Tasa de fotogramas** | Cualquier tasa entre 30 y 240 fps, con correcciones para los fallos que GU suele tener en los emuladores a fps altos |
-| **Controles** | Casi cualquier mando funciona (a través de SDL), y también hay soporte nativo para teclado y ratón |
+| **Controles** | Casi cualquier mando funciona (a través de SDL), y también hay soporte nativo para teclado y ratón. En Android hay además controles táctiles en pantalla con 32 juegos de iconos, editor de diseño y un menú de ajustes adaptado al táctil: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
 | **Multijugador** | Juego en línea a través de la función "Local Wireless". Viene con un servidor en línea ya configurado, pero también puedes alojar el tuyo o conectarte directamente con amigos abriendo el puerto 39500 |
 | **Opciones multijugador** | Monstruos pequeños sincronizados entre jugadores, vida de los monstruos ajustable según el número de jugadores, misiones de la Aldea jugables en las Salas multijugador, misiones Urgentes completadas para todos |
 | **Comodidades** | Avanzar rápido las escenas que no se pueden saltar con A, un menú de ajustes de PC dentro del juego (F1 o `Plus`+`Minus`), Discord Rich Presence |
@@ -70,7 +70,7 @@ para el renderizado.
 - CPU: cualquier CPU de 2009 o posterior (necesita SSE4.2: Intel Core i3/i5/i7 de 1.ª generación o posterior, AMD FX o Ryzen o posterior)
 - GPU: cualquier GPU de 2016 o posterior (necesita Vulkan 1.2), con al menos 1 GB de VRAM
 - RAM: 4 GB
-- Android (experimental): un dispositivo ARM de 64 bits con Android 10 o más reciente, Vulkan 1.1 y un mando. Consulta [Android](#android).
+- Android (experimental): un dispositivo ARM de 64 bits con Android 10 o más reciente y Vulkan 1.1, con un mando o los controles táctiles en pantalla. Consulta [Android](#android) y [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
 - Los archivos del juego de Monster Hunter Generations Ultimate, versión 1.4.0. Puedes extraerlos de tu Switch o de Ryujinx con los parches ya aplicados.
     - (Title ID `0100770008DD8000`; el build ID del ejecutable `main` empieza por `FB08F1D20FD1204F`)
 
@@ -140,7 +140,7 @@ Para importar tus partidas de la Switch, pon los archivos `system` y `system_bac
   driver de GPU con Vulkan 1.1 (FSR necesita Vulkan 1.2). Cuenta con un dispositivo reciente de gama media o alta
   (Snapdragon 865 o mejor) con 6 GB de RAM o más; una NVIDIA Shield TV Pro 2019 (3 GB) también lo mueve, a 41-45 fps en
   una cacería.
-- Un mando (Bluetooth o USB). No hay controles táctiles.
+- Un mando (Bluetooth o USB), o los controles táctiles en pantalla (activados por defecto en Android; 32 juegos de iconos, editor de diseño y menú de ajustes táctil en [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)).
 - Unos 13 GB libres para los archivos del juego (26 GB mientras la app los copia desde otra carpeta).
 
 1. Descarga `Android-MHGURecomp.<versión>.apk` desde la
@@ -767,6 +767,9 @@ Licencia MIT, Copyright (c) 2026 Rokk, y su aviso y licencia se conservan en `LI
 `THIRD_PARTY_NOTICES`. Se basa en código de LAS Recomp y Forge, e incluye cimgui y Dear ImGui, el FidelityFX SDK de
 AMD (FSR 3.1) y FSR-Vulkan, todos también bajo la Licencia MIT: ver `THIRD_PARTY_NOTICES`. La licencia no cubre el
 juego ni su código, incluido el código del juego recompilado que produce una compilación (`mhgugame.dll` / `mhgugame.so`).
+Los juegos de iconos táctiles de `extras/touch-icons` son una obra aparte, Copyright (C) 2026 MEKCCK y MHRelink, bajo
+GPL-3.0-only (`extras/touch-icons/LICENSE`); el arte de armas de los conjuntos `official*` pertenece a CAPCOM y no está
+cubierto por esa licencia.
 
 ## Aviso legal
 

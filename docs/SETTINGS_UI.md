@@ -112,6 +112,19 @@ scrolling and a 640×480 viewport. Runtime smoke checks use an isolated save and
 config. Physical controller feel and platform-specific DPI still need human
 acceptance before an upstream PR.
 
+## Touch controls and the touch-friendly menu
+
+With **Touch controls** on (`[Touch] Enable`; on by default on Android), the menu switches to a touch layout: taller
+rows, tabs, grid keys and dropdown choices; number rows get `-` and `+` buttons on the right so a tap steps the value;
+a pinned footer holds **Back** (close the dropdown, go back, or close the main panel; unsaved changes still ask Save
+and close / Discard and close / Cancel) and **Save** on the main view; dragging the list scrolls it (a finger has to
+move past a small threshold, so a tap stays a click and a drag never presses a row). Every tap is delivered by the
+touch layer in `runtime/overlay.cpp` (`settings_panel_touch_scroll` feeds the drag), while a real mouse, keyboard and
+controller keep working as described above. The **Touch** tab (after Menu Options) holds Touch controls, Icon set,
+Icon look, Opacity, Customize layout (opens `runtime/touch_hud.cpp`'s layout editor over the game while this panel
+waits, and resumes this panel when the editor is done) and Reset layout. The controls themselves, the 32 icon sets
+and the layout editor are documented in [TOUCH-CONTROLS.md](TOUCH-CONTROLS.md).
+
 ## Confirmation experiment (host settings only)
 
 Controls > Confirm button (recomp) selects Original, Bottom button or Right button,

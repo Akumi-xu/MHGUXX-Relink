@@ -1,6 +1,7 @@
 // Controller navigation exercised against the real ImGui frame loop.
 #include "settings_panel.h"
 #include "config.h"
+#include "touch.h"
 #include "app_actions.h"
 #include "actions.h"
 #include "overlay.h"
@@ -9,6 +10,7 @@
 #include "imgui_internal.h"
 #include <SDL3/SDL.h>
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <chrono>
 #include <cstdlib>
@@ -42,6 +44,13 @@ extern "C" const char *plat_utf8_path(const char *path, char *buf, size_t size) 
     SDL_strlcpy(buf, path, size);
     return buf;
 }
+// (runtime/arcmerge.c caches by file stamps: the platform sources are not linked here; a weak stub keeps the link
+// working, and a real one, if it is ever linked, wins)
+#if defined(__GNUC__) || defined(__clang__)
+extern "C" __attribute__((weak)) bool plat_file_stamp(const char *, uint64_t *, int64_t *, int64_t *) { return false; }
+#else
+extern "C" bool plat_file_stamp(const char *, uint64_t *, int64_t *, int64_t *) { return false; }
+#endif
 extern "C" int ldn_hub_status(const char *, const char *, int *, int *) { return 0; }
 extern "C" void ldn_hub_check(const char *, const char *) {}
 extern "C" bool ldn_session_code(char *, size_t) { return false; }
@@ -137,6 +146,65 @@ static void down(int n = 1) {
         press(ImGuiKey_GamepadDpadDown);
 }
 static void tab() { press(ImGuiKey_GamepadR1); }
+// A mouse click at a point, as the touch overlay's taps arrive: hover, press, release
+static void click_at(float x, float y) {
+    auto &io = ImGui::GetIO();
+    io.AddMousePosEvent(x, y);
+    idle();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    frame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    idle(4);
+}
+static ImGuiID hovered_at(float x, float y) {
+    ImGui::GetIO().AddMousePosEvent(x, y);
+    idle(2);
+    return ImGui::GetCurrentContext()->HoveredId;
+}
+static void clear_mouse() {
+    ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    idle();
+}
+// The focused row's screen rect (the panel sets NavRectRel for it while it is selected)
+static ImRect focused_row_rect(const char *name) {
+    selected(name);
+    auto *w = ImGui::FindWindowByName("Settings##main");
+    assert(w);
+    return ImGui::WindowRectRelToAbs(w, w->NavRectRel[ImGuiNavLayer_Main]);
+}
+// Click a row's - or + stepper button (touch mode): find it by its id, with the pointer, inside the row's right side
+static bool click_stepper(const char *row, const char *button) {
+    ImRect r = focused_row_rect(row);
+    auto *w = ImGui::FindWindowByName("Settings##main");
+    ImGuiID want = ImHashStr(button, 0, ImHashStr(row, 0, w->ID));
+    for (float x = r.Min.x + r.GetWidth() * .35f; x <= r.Max.x - 1; x += 3) {
+        if (hovered_at(x, r.GetCenter().y) == want) {
+            click_at(x, r.GetCenter().y);
+            return true;
+        }
+    }
+    return false;
+}
+// The touch footer's Back / Save button centre (menu scale is 100 in the touch tests: FontRefSize is the font)
+static ImVec2 touch_footer_center(bool save) {
+    auto *w = ImGui::FindWindowByName("Settings##main");
+    assert(w);
+    float f = w->FontRefSize;
+    const ImGuiStyle &st = ImGui::GetStyle();
+    float left = w->InnerRect.Min.x + st.WindowPadding.x;
+    float right = w->InnerRect.Max.x - std::max(st.WindowPadding.x, f * 1.3f);
+    float gap = std::max(f * .5f, 8.f);
+    float bw = (right - left - gap) * .5f;
+    float y = w->Pos.y + w->Size.y - st.WindowPadding.y - f * 1.6f;
+    return ImVec2(save ? left + bw + gap + bw * .5f : left + bw * .5f, y);
+}
+static void click_touch_footer(bool save, ImGuiWindow *root) {
+    ImVec2 c = touch_footer_center(save);
+    ImGuiID want = ImHashStr(save ? "touch.save" : "touch.back", 0, root->ID);
+    assert(hovered_at(c.x, c.y) == want);
+    click_at(c.x, c.y);
+    clear_mouse();
+}
 // Down until a row has the focus, or across tabs (R1, or L1 backwards) until one does: the rows and tabs between
 // come and go as settings are added, so walks that only count rows go through these
 static void down_to(const char *name) {
@@ -561,6 +629,8 @@ int main() {
     tab();
     selected("language");
     tab();
+    selected("touch.enable");  // (the Touch tab comes after Menu Options; Display follows it)
+    tab();
     selected("display.mode");
     tab();
     selected("volume");
@@ -860,8 +930,289 @@ int main() {
     opened = false;
     frame();
     assert(!settings_panel_dirty());
+
+    // ---- The Touch tab, and the touch-friendly menu while Touch controls is on ----
+    {
+        // (a clean default configuration: English, 100% scale, Touch controls off, at 1280x720)
+        remove("obj/settings-test/panel-settings.ini");
+        remove("obj/settings-test/touch.txt");
+        io.DisplaySize = ImVec2(1280, 720);
+        {
+            Config fresh = config_defaults();
+            config_store_loaded(&fresh);
+            config_runtime_init(&fresh);
+        }
+        opened = true;
+        idle(4);
+        root = ImGui::FindWindowByName("Settings##main");
+        float font = root->FontRefSize;
+        assert(font > 0 && !settings_panel_dirty());
+        // Touch is the last PC tab (after Menu Options): Display wraps after it, and backwards from Display is Touch
+        tab_to("touch.enable", ImGuiKey_GamepadR1);
+        assert(std::abs(focused_row_rect("touch.enable").GetHeight() - font * 2.1f) < 1.f);  // (normal rows: no touch)
+        press(ImGuiKey_GamepadR1);
+        selected("display.mode");
+        press(ImGuiKey_GamepadL1);
+        selected("touch.enable");
+        // Touch controls off: Customize layout and Reset layout are disabled and navigation skips them
+        down(4);  // (Icon set, Icon look, Opacity, then past the disabled actions and the disabled Save)
+        selected("reset");
+        assert(!touch_edit_active());
+        // Turning Touch controls on in the draft switches the menu to its touch-friendly layout at once
+        press(ImGuiKey_Home);
+        selected("touch.enable");
+        confirm();
+        assert(settings_panel_dirty());
+        idle();
+        assert(std::abs(focused_row_rect("touch.enable").GetHeight() - font * 2.7f) < 1.f);  // (larger rows)
+        // Icon set: left / right step it, Confirm opens the dropdown, a tap on a choice picks it
+        down();
+        selected("touch.iconset");
+        press(ImGuiKey_GamepadDpadRight);
+        selected("touch.iconset");
+        confirm();
+        selected("choice.1");  // (White hand-drawn)
+        auto *dropdown = ImGui::FindWindowByName("Settings##dropdown");
+        assert(dropdown);
+        {
+            float sp = ImGui::GetStyle().ItemSpacing.y, row_h = std::ceil(font * 2.7f);
+            float want = 4 * (row_h + sp) - sp + 2 * ImGui::GetStyle().WindowPadding.y;
+            assert(std::abs(dropdown->Size.y - want) < 1.5f);  // (the dropdown's rows are the larger touch rows too)
+            assert(!dropdown->ScrollbarY);                     // (and all four choices fit)
+        }
+        down();
+        selected("choice.2");  // (Official)
+        {
+            ImRect cr = ImGui::WindowRectRelToAbs(dropdown, dropdown->NavRectRel[ImGuiNavLayer_Main]);
+            click_at(cr.GetCenter().x, cr.GetCenter().y);
+            clear_mouse();
+        }
+        selected("touch.iconset");
+        // Icon look: the eight looks; Back with the dropdown open closes only the dropdown, then Confirm picks the last
+        down();
+        selected("touch.look");
+        confirm();
+        selected("choice.0");
+        {
+            auto *dd = ImGui::FindWindowByName("Settings##dropdown");
+            float sp = ImGui::GetStyle().ItemSpacing.y, row_h = std::ceil(font * 2.7f);
+            assert(dd && !dd->ScrollbarY);  // (all eight looks fit: the window's height uses the larger rows)
+            assert(std::abs(dd->Size.y - (8 * (row_h + sp) - sp + 2 * ImGui::GetStyle().WindowPadding.y)) < 1.5f);
+        }
+        click_touch_footer(false, root);
+        assert(opened);
+        selected("touch.look");
+        confirm();
+        selected("choice.0");
+        for (int i = 0; i < 7; i++)
+            down();
+        selected("choice.7");  // (08 Flat color, no fire)
+        confirm();
+        selected("touch.look");
+        // Opacity: left steps it 100 -> 85, then the - / + buttons beside the row with the mouse (as taps arrive)
+        down();
+        selected("touch.opacity");
+        press(ImGuiKey_GamepadDpadLeft);
+        press(ImGuiKey_GamepadDpadLeft);
+        press(ImGuiKey_GamepadDpadLeft);
+        selected("touch.opacity");
+        idle();
+        assert(click_stepper("touch.opacity", "plus"));  // 85 -> 90
+        selected("touch.opacity");
+        assert(click_stepper("touch.opacity", "minus"));  // 90 -> 85
+        selected("touch.opacity");
+        assert(click_stepper("touch.opacity", "minus"));  // 85 -> 80
+        selected("touch.opacity");
+        clear_mouse();
+        // Clicking a numeric row's body only focuses it (the value stays)
+        press(ImGuiKey_Home);
+        selected("touch.enable");
+        down(3);
+        selected("touch.opacity");
+        idle();
+        ImRect opacity_rect = focused_row_rect("touch.opacity");
+        press(ImGuiKey_Home);
+        selected("touch.enable");
+        click_at(opacity_rect.Min.x + font * 2.f, opacity_rect.GetCenter().y);
+        clear_mouse();
+        selected("touch.opacity");
+        // The pinned footer Save: enabled while there are changes, saves everything (and applies it live)
+        click_touch_footer(true, root);
+        assert(!settings_panel_dirty());
+        assert(config_editable().touch_enable == 1 && config_live_touch_enable() == 1);
+        assert(config_editable().touch_icon_set == 2 && config_live_touch_icon_set() == 2);
+        assert(config_editable().touch_look == 7 && config_live_touch_look() == 7);
+        assert(config_editable().touch_opacity == 80 && config_live_touch_opacity() == 80);
+        selected("reset");  // (as the Save row: saved, then Reset is focused)
+        click_touch_footer(true, root);  // (nothing changed: Save is disabled and does nothing)
+        assert(!settings_panel_dirty() && opened);
+        // Customize layout opens the editor; the overlay draws the editor while touch_edit_active() (the panel resumes
+        // when it ends)
+        press(ImGuiKey_Home);
+        selected("touch.enable");
+        down(4);
+        selected("touch.edit");
+        confirm();
+        assert(touch_edit_active() && touch_edit_layout() != nullptr);
+        touch_edit_cancel();
+        idle();
+        assert(!touch_edit_active());
+        selected("touch.edit");
+        // Reset layout puts a custom touch.txt back to the defaults and removes it (it writes no config)
+        {
+            TouchLayout custom;
+            touch_layout_defaults(&custom, touch_aspect());
+            custom.ctl[TOUCH_CTL_A].x = .5f;
+            custom.ctl[TOUCH_CTL_A].y = .5f;
+            custom.ctl[TOUCH_CTL_A].hidden = true;
+            assert(touch_layout_save(&custom));
+            assert(fs::exists("obj/settings-test/touch.txt"));
+        }
+        down();
+        selected("touch.reset");
+        confirm();
+        assert(!fs::exists("obj/settings-test/touch.txt"));
+        {
+            TouchLayout defaults, live = *touch_layout_current();
+            touch_layout_defaults(&defaults, touch_aspect());
+            for (int i = 0; i < touch_control_count(); i++) {
+                assert(defaults.ctl[i].x == live.ctl[i].x && defaults.ctl[i].y == live.ctl[i].y);
+                assert(defaults.ctl[i].size == live.ctl[i].size && defaults.ctl[i].hidden == live.ctl[i].hidden);
+            }
+            assert(!live.ctl[TOUCH_CTL_A].hidden && live.ctl[TOUCH_CTL_A].x != .5f);
+        }
+        assert(!settings_panel_dirty());
+        selected("touch.reset");
+        // Back in a subview goes back (Reset this tab's question) without closing the menu
+        press(ImGuiKey_End);
+        selected("reset");
+        confirm();
+        selected("dialog.cancel");
+        click_touch_footer(false, root);
+        assert(opened);
+        selected("reset");
+        // Back on the main view with nothing changed closes the panel
+        click_touch_footer(false, root);
+        assert(!opened);
+        // Reopened, the saved Touch controls setting keeps the touch layout and the footer while the menu is open
+        opened = true;
+        idle(3);
+        root = ImGui::FindWindowByName("Settings##main");
+        selected("touch.enable");
+        down(2);
+        selected("touch.look");
+        press(ImGuiKey_GamepadDpadRight);  // 7 -> 0 (draft)
+        assert(settings_panel_dirty());
+        // Back with unsaved changes shows the confirmation (Cancel, Save and close, Discard and close: tappable rows)
+        click_touch_footer(false, root);
+        assert(opened);
+        selected("dialog.cancel");
+        assert(settings_panel_confirming());
+        down();
+        selected("dialog.save");
+        {
+            ImRect r = focused_row_rect("dialog.save");
+            click_at(r.GetCenter().x, r.GetCenter().y);
+            clear_mouse();
+        }
+        assert(!opened);
+        assert(config_editable().touch_look == 0 && config_live_touch_look() == 0);
+        assert(!settings_panel_dirty());
+        // Dirty again: Back, then Discard and close (a tap) drops the draft change and keeps the file's value
+        opened = true;
+        idle(3);
+        root = ImGui::FindWindowByName("Settings##main");
+        selected("touch.enable");
+        down(2);
+        selected("touch.look");
+        press(ImGuiKey_GamepadDpadRight);  // 0 -> 1 (draft)
+        assert(settings_panel_dirty());
+        click_touch_footer(false, root);
+        assert(opened);
+        selected("dialog.cancel");
+        down(2);
+        selected("dialog.discard");
+        {
+            ImRect r = focused_row_rect("dialog.discard");
+            click_at(r.GetCenter().x, r.GetCenter().y);
+            clear_mouse();
+        }
+        assert(!opened);
+        assert(config_editable().touch_look == 0 && config_live_touch_look() == 0);
+        assert(!settings_panel_dirty());
+        // Finger drag scrolling: settings_panel_touch_scroll moves the list (down for positive pixels), clamped
+        opened = true;
+        idle(4);
+        root = ImGui::FindWindowByName("Settings##main");
+        tab_to("volume", ImGuiKey_GamepadL1);  // (Graphics & Audio, taller than the 720px window)
+        idle(8);
+        assert(root->ScrollMax.y > 0.f);
+        float start_y = root->Scroll.y;
+        settings_panel_touch_scroll(160.f);
+        idle(3);
+        assert(root->Scroll.y > start_y + 100.f);
+        float after_one = root->Scroll.y;
+        settings_panel_touch_scroll(40.f);
+        settings_panel_touch_scroll(40.f);  // (accumulated)
+        idle(3);
+        assert(root->Scroll.y > after_one + 50.f);
+        settings_panel_touch_scroll(-100000.f);
+        idle(3);
+        assert(root->Scroll.y == 0.f);
+        settings_panel_touch_scroll(1000000.f);
+        idle(3);
+        assert(root->Scroll.y >= root->ScrollMax.y - 1.f);
+        // Not while a dropdown is open (the drag is consumed and the list stays put)
+        press(ImGuiKey_Home);
+        selected("volume");
+        down_to("fps");
+        confirm();
+        selected("choice.1");
+        float open_y = root->Scroll.y;
+        settings_panel_touch_scroll(120.f);
+        idle(3);
+        assert(root->Scroll.y == open_y);
+        back();
+        selected("fps");
+        idle(2);
+        settings_panel_touch_scroll(120.f);
+        idle(3);
+        assert(root->Scroll.y > open_y);
+        // Touch mode at 200% in a 640x480 viewport: the larger rows, wrapped tabs and the footer still fit and work
+        opened = false;
+        frame();
+        {
+            Config small = config_defaults();
+            small.menu_scale = 200;
+            small.language = 1;
+            small.touch_enable = 1;
+            config_store_loaded(&small);
+            config_runtime_init(&small);
+        }
+        io.DisplaySize = ImVec2(640, 480);
+        opened = true;
+        idle(6);
+        root = ImGui::FindWindowByName("Settings##main");
+        assert(root->Size.x <= 640 && root->Size.y <= 480);
+        assert(root->ContentSize.x <= root->InnerRect.GetWidth() + 1);
+        assert(!settings_panel_dirty());
+        float big = root->FontRefSize;
+        tab_to("touch.enable", ImGuiKey_GamepadL1);  // (Display -> Touch, backwards)
+        assert(std::abs(focused_row_rect("touch.enable").GetHeight() - std::ceil(big * 2.7f)) < 1.f);
+        click_touch_footer(false, root);  // (Back on the main view, nothing changed)
+        assert(!opened);
+        // (cleanup: close and back to the defaults)
+        frame();
+        remove("obj/settings-test/panel-settings.ini");
+        remove("obj/settings-test/touch.txt");
+        {
+            Config done = config_defaults();
+            config_store_loaded(&done);
+            config_runtime_init(&done);
+        }
+    }
     ImGui::DestroyContext();
     remove("obj/settings-test/panel-settings.ini");
-    puts("settings panel: inline numbers, explicit Save/Reset, Back guide, dirty discard, focus and layout "
-         "OK");
+    puts("settings panel: inline numbers, explicit Save/Reset, Back guide, dirty discard, focus, layout, Touch tab "
+         "and touch-friendly controls OK");
 }

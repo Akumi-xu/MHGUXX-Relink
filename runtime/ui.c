@@ -361,6 +361,12 @@ void ui_init(void) {
     // a WAKE lifecycle event that releases the next wait at once, so the wait never blocks (this thread sat at 100% of a
     // core, with no syscalls). Without the sentinel it blocks until an event arrives or the timeout is up.
     SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
+    // Touch is routed from SDL's finger events by host_input.c (runtime/host_input.c): the on-screen controls take
+    // the fingers that land on them, other fingers turn the camera or tap as a mouse click, and host menus get a
+    // touch-to-mouse translation of our own (so a tap and a drag scroll can be told apart). SDL's own touch -> mouse
+    // synthesis would double every one of those, and a real mouse must not come in as synthetic fingers either.
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 #endif
 #if defined(__linux__) && !defined(__ANDROID__)
     // Steam Input on a Wayland desktop. SDL 3.4 opens a Wayland window when the compositor has fifo-v1 (KDE Plasma 6),

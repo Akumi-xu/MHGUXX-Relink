@@ -44,6 +44,7 @@
 | **屏幕** | 支持任意宽屏宽高比（16:10、16:9 或更宽），并为超宽屏提供 HUD 调整选项 |
 | **帧率** | 帧率可设在 30 到 240 fps 之间，并修复了 GU 在模拟器上高帧率运行时通常会出现的 bug |
 | **操作** | 几乎支持所有手柄（SDL），同时原生支持键盘鼠标。 |
+| **触控操作（Android）** | 屏幕虚拟摇杆、拖动视角、面板/肩键、十字键与快捷按钮；可选 32 套图标，图标随武器、狩猎风格和猎猫变化；带布局编辑器，设置菜单也支持触屏操作。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
 | **多人游戏** | 通过「本地联机」（Local Wireless）功能进行在线游戏。预置了一台在线服务器，你也可以自己架设服务器，或者转发 39500 端口直接与好友连接。 |
 | **多人游戏选项** | 小型怪物在玩家之间同步，怪物体力可按玩家人数缩放，村任务可在多人集会所中进行，紧急任务对所有人计入 |
 | **便利性改进** | 可按 A 快进无法跳过的过场动画，游戏内的 PC 设置菜单（F1 或 `Plus`+`Minus`），Discord 状态显示（Rich Presence） |
@@ -65,7 +66,7 @@
 - CPU：2009 年及以后的任意 CPU（需要支持 SSE4.2：Intel 第 1 代 Core i3/i5/i7 或更新，AMD FX 或 Ryzen 或更新）
 - GPU：2016 年及以后的任意 GPU（需要支持 Vulkan 1.2），且至少 1GB 显存
 - 内存：4GB
-- Android（实验性）：Android 10 及以上、支持 Vulkan 1.1 的 64 位 ARM 设备，以及一个手柄。参见 [Android](#android)。
+- Android（实验性）：Android 10 及以上、支持 Vulkan 1.1 的 64 位 ARM 设备；可以用手柄，也可以用屏幕触控。参见 [Android](#android)。
 - 怪物猎人 XX 超究极版 1.4.0 版的游戏文件。你可以从你的 Switch 或 Ryujinx 中提取已预先打好更新补丁的文件。
     - （Title ID `0100770008DD8000`，`main` 可执行文件的 build ID 以 `FB08F1D20FD1204F` 开头）
  
@@ -131,7 +132,7 @@
 **Android 版仍处于实验阶段**！你需要：
 
 - 一台搭载 64 位 ARM 处理器、Android 10 及以上、GPU 驱动支持 Vulkan 1.1（FSR 需要 Vulkan 1.2）的手机、平板或 Android TV 设备。建议使用较新的中高端设备（骁龙 865 或更好），内存 6 GB 及以上；NVIDIA Shield TV Pro 2019（3 GB）也能运行，狩猎中约 41-45 fps。
-- 一个手柄（蓝牙或 USB）。没有触屏操作。
+- 一个手柄（蓝牙或 USB），或屏幕触控（Android 上默认开启；32 套图标、布局编辑器和触屏友好的设置菜单见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)）。
 - 约 13 GB 的可用存储空间存放游戏文件（应用从其他文件夹复制文件期间需要 26 GB）。
 
 1. 从 [Releases 页面](https://github.com/morerokk/MHGURecomp/releases)下载 `Android-MHGURecomp.<version>.apk`，并在设备上打开它。第一次安装时，Android 会要求你允许浏览器或文件管理器安装应用。
@@ -153,7 +154,7 @@
 
    如果 PC 上看不到 `files` 或 `data` 文件夹，请重启设备后重新连接（或自己创建 `data`）。在 Android 11 及更高版本上，设备自带的文件管理器无法打开 `Android/data`，所以请使用 PC。有 [adb](https://developer.android.com/tools/adb) 的话，也可以在终端里推送：
    `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhgurecomp/files/data/`
-4. 连接手柄，开始游戏。
+4. 连接手柄（如果使用的话），开始游戏。
 
 所有东西都在那个 `files` 文件夹里。其内容与 PC 版的游戏文件夹一致：
 
@@ -179,6 +180,8 @@
 
 帧率显示旁边有一个 **电量指示**（Battery indicator，在「画面与音频」中）：可设为关闭、显示在帧率框内，或单独显示在一个框里。
 
+**触控操作：** Android 上默认开启。左上角的「主页」按钮打开主机设置菜单，菜单本身支持触屏：点按行、数字行用 `−`/`+` 调节、拖动列表滚动，底部固定显示 **返回**（Back）与 **保存**（Save）按钮，文本输入使用屏幕键盘；设置中的 **触控**（Touch）标签页可选择 32 套图标与 8 种外观、调节不透明度，并打开布局编辑器（屏幕上的 `anvil` 按钮同样可以打开），**重置布局**（Reset layout）恢复默认。图标会跟随手中的武器、狩猎风格和猎猫变化，触控控件不会妨碍点击游戏自身的菜单；手柄仍然可以同时使用。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
+
 Android 上的菜单中没有「重启」（应用无法自行重新启动）：请使用「退出游戏」后再重新打开。从 PC 版迁移存档时，复制 `%APPDATA%\MHGURecomp\save\save_0\`（Linux：`~/.local/share/MHGURecomp/save/save_0/`）中的内容即可。从 Switch 迁移时，使用与 PC 版相同的文件。请时不时把 `save/save_0/` 复制回 PC 作为备份。
 
 在默认的大厅服务器上，Android 上的公开互联网集会所与 PC 玩家共享。填写同一个匹配密钥（设置菜单的「网络」标签页）的好友仍然只会看到彼此的集会所。
@@ -186,6 +189,8 @@ Android 上的菜单中没有「重启」（应用无法自行重新启动）：
 更新时，直接把新版 APK 覆盖安装在旧版之上即可：你的游戏文件、存档和设置都会保留。**不要先卸载**。卸载会删除整个 `files` 文件夹，包括游戏文件和存档。Android 可能会询问是否保留应用数据；如果你打算重新安装，请选择保留。
 
 ## 操作
+
+在 Android 上，屏幕触控可与手柄并用（也可以单独使用）：见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
 
 只要支持 SDL，几乎所有手柄都能用。如果连接了不止一个（比如插了手柄的 Steam Deck），在你想用的那个上按一下按键即可。如果你确实想在非任天堂手柄上交换面板按键，可以打开 .ini 文件设置 `FaceButtons = Label`，不过我更推荐安装一个模组来让按键提示与手柄对应。
 
@@ -427,7 +432,7 @@ make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 
 在 Windows 上会生成 `dist\Windows-MHGURecomp.0.10.4.zip`；在 Linux 上（或在 WSL 中，配合 `B=build-linux O=obj-linux`）会生成 `dist/Linux-MHGURecomp.0.10.4.tar.gz`，它会保留程序的可执行权限。每个包中都有一个文件夹，内含 `mhgurecomp(.exe)`、`mhgugame.dll` / `.so`、`mhgurecomp-updater(.exe)`、附带的 DLL、`licenses\`、`bonus\system`（来自 `BONUS`，否则留空），以及空的 `data\`、`mods\` 和 `cheats\` 文件夹；绝不会包含任何游戏的内容，也不会包含构建文件夹中的设置、缓存或模组。`make dist` 会输出每个压缩包的 SHA-256。如果自上次 `make gen` 以来 `tools/gen.py` 或其他转换器源码有改动，它会停止：请先运行 `make gen`。
 
-在 Windows 上，如果安装了 Android SDK（见 [docs/research/android.md](docs/research/android.md)），`make dist` 还会生成 `dist\Android-MHGURecomp.0.10.4.apk`：仅限 arm64，内含 `pipelines.list`、`licenses` 和赠送存档，并用发布密钥签名。`ANDROID_DIST=` 可跳过它。Android 只会安装与已安装应用使用同一密钥签名的更新，所以每个版本都需要这个密钥：`%USERPROFILE%\.android\mhgurecomp-release.keystore`，以及同目录下 `mhgurecomp-release.keystore.pass` 中的密码。请备份好这两个文件，并把它们复制到每台用于发布版本的 PC 上。密钥不存在时 `make dist` 会停止；它绝不会自行生成新密钥。换用新密钥意味着玩家必须先卸载，而卸载会删除他们的游戏文件和存档。（密钥是用 `make PLATFORM=android release-key` 生成过一次的。）
+在 Windows 上，如果安装了 Android SDK（见 [docs/research/android.md](docs/research/android.md)），`make dist` 还会生成 `dist\Android-MHGURecomp.0.10.4.apk`：仅限 arm64，内含 `pipelines.list`、`licenses`、`touch-icons` 和赠送存档，并用发布密钥签名。`ANDROID_DIST=` 可跳过它。Android 只会安装与已安装应用使用同一密钥签名的更新，所以每个版本都需要这个密钥：`%USERPROFILE%\.android\mhgurecomp-release.keystore`，以及同目录下 `mhgurecomp-release.keystore.pass` 中的密码。请备份好这两个文件，并把它们复制到每台用于发布版本的 PC 上。密钥不存在时 `make dist` 会停止；它绝不会自行生成新密钥。换用新密钥意味着玩家必须先卸载，而卸载会删除他们的游戏文件和存档。（密钥是用 `make PLATFORM=android release-key` 生成过一次的。）
 
 把这些压缩包（以及 APK）上传到一个标签与版本号完全一致（`0.10.4`，不带 `v`）的 GitHub release，作为正式版本发布，而不是预发布版本。更新器只看 GitHub 的“latest”版本，把它的标签与自身版本按数字比较（0.10.10 比 0.10.9 新），并选择以 `Windows-`（`.zip`）或 `Linux-`（`.tar.gz`，否则 `.zip`；也包括 `ArchLinux-`，这是 0.11.4 及以前使用的名称）开头的文件。GitHub 会记录每个上传文件的 SHA-256，更新器会校验它。如果要撤回一个有问题的版本，把它改为草稿或预发布版本即可：更新器就会把上一个版本当作最新版本。
 
@@ -482,11 +487,11 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 | `server/` | 用于在线多人游戏的大厅（LDN）服务器，见 [server/README.md](server/README.md) |
 | `tests/` | 仅在宿主端运行、不需要游戏文件的测试（设置、设置菜单、翻译） |
 | `third_party/` | 编译进程序的库的固定版本源码（SDL3、shaderc、FFmpeg、ImGui、FSR） |
-| `extras/` | `cheats/`：玩家可以复制到自己 `cheats` 文件夹中的金手指文件；`pipelines.list` |
+| `extras/` | `cheats/`：玩家可以复制到自己 `cheats` 文件夹中的金手指文件；`pipelines.list`；`touch-icons/`：32 套触控图标（GPL-3.0-only，见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)） |
 
 ## 许可证
 
-本 fork 中 MHGU Recomp 自身的代码采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)；上游原版代码仍采用 MIT 许可证，Copyright (c) 2026 Rokk，其版权声明与许可文本保留在 `LICENSE-MIT` 中，并转载于 `THIRD_PARTY_NOTICES`。本项目基于 LAS Recomp 和 Forge 的代码，并附带 cimgui 和 Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）以及 FSR-Vulkan，它们同样采用 MIT 许可证：见 `THIRD_PARTY_NOTICES`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。
+本 fork 中 MHGU Recomp 自身的代码采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)；上游原版代码仍采用 MIT 许可证，Copyright (c) 2026 Rokk，其版权声明与许可文本保留在 `LICENSE-MIT` 中，并转载于 `THIRD_PARTY_NOTICES`。本项目基于 LAS Recomp 和 Forge 的代码，并附带 cimgui 和 Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）以及 FSR-Vulkan，它们同样采用 MIT 许可证：见 `THIRD_PARTY_NOTICES`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。
 
 ## 法律声明
 

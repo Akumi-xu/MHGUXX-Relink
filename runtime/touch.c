@@ -1,0 +1,764 @@
+// On-screen touch controls: the saved layout, finger tracking and the gamepad state the controls make
+// (runtime/touch.h). Pure C: no SDL, ImGui or Vulkan, and no config.h/config.c: host_input.c feeds the finger
+// events, host_input_update asks touch_input for each frame's buttons and axes, overlay.cpp / touch_hud.cpp draw
+// from the layout and the accessors, and touch_editor.cpp edits the copy touch_edit_layout returns.
+#include "touch.h"
+#include "hle/input.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// ---- constants
+
+#define TOUCH_MAX_FINGERS 10u
+#define TOUCH_MIN_SIZE 0.03f
+#define TOUCH_MAX_SIZE 0.80f
+#define TOUCH_DEFAULT_ASPECT (16.0f / 9.0f)
+#define TOUCH_WIDE_ASPECT 1.60f  // at or above: the wide default layout; below: the narrow one
+#define TOUCH_PATH_MAX 1024u
+
+// Stick: full deflection at 0.42 * size from the centre (height units), deadzone 0.10 of the full deflection.
+#define TOUCH_STICK_FULL 0.42f
+#define TOUCH_STICK_DEAD 0.10f
+// Camera drag: full deflection at 0.10 of the window's height, deadzone 0.012 of the full deflection.
+#define TOUCH_CAM_FULL 0.10f
+#define TOUCH_CAM_DEAD 0.012f
+// D-pad: directions start 0.18 * radius from its centre; the dominant axis wins.
+#define TOUCH_DPAD_DEAD 0.18f
+
+// ---- control registry
+
+static const char *const s_ctl_names[TOUCH_CTL_COUNT] = {
+    "stick_l", "stick_r", "a", "b", "x", "y", "xa", "l", "r", "zl", "zr", "plus", "minus", "dpad", "l3", "r3",
+    "autorun", "home", "capture", "anvil",
+};
+
+enum { ANCHOR_LEFT, ANCHOR_RIGHT, ANCHOR_CENTER };
+
+typedef struct {
+    int anchor;   // ANCHOR_LEFT: xh from the left; RIGHT: aspect - xh; CENTER: aspect / 2 + xh
+    float xh, yh; // position in window heights from the left / top
+    float size;   // diameter, fraction of the window's height
+    bool hidden;
+} TouchDefault;
+
+// The two default tables, in TouchControl order (touch_control_name above, these and the tests agree): the wide
+// one (aspect >= TOUCH_WIDE_ASPECT) for 16:9 and wider screens, the narrow one for squarer ones (4:3); the narrow
+// table pulls the right-hand controls in so they stay clear of the right stick and the D-pad moves right so it
+// stays clear of the left stick.
+static const TouchDefault s_defaults_wide[TOUCH_CTL_COUNT] = {
+    // stick_l, stick_r
+    {ANCHOR_LEFT, 0.205f, 0.735f, 0.320f, false},
+    {ANCHOR_RIGHT, 0.600f, 0.735f, 0.280f, false},
+    // a, b, x, y, xa (a/b/x/y diamond centred at (aspect - 0.230, 0.680), 0.095 offsets)
+    {ANCHOR_RIGHT, 0.135f, 0.680f, 0.115f, false},
+    {ANCHOR_RIGHT, 0.230f, 0.775f, 0.115f, false},
+    {ANCHOR_RIGHT, 0.230f, 0.585f, 0.115f, false},
+    {ANCHOR_RIGHT, 0.325f, 0.680f, 0.115f, false},
+    {ANCHOR_RIGHT, 0.455f, 0.540f, 0.095f, false},
+    // l, r, zl, zr
+    {ANCHOR_RIGHT, 0.440f, 0.110f, 0.100f, false},
+    {ANCHOR_RIGHT, 0.170f, 0.110f, 0.100f, false},
+    {ANCHOR_RIGHT, 0.440f, 0.250f, 0.100f, false},
+    {ANCHOR_RIGHT, 0.170f, 0.250f, 0.100f, false},
+    // plus, minus
+    {ANCHOR_CENTER, 0.090f, 0.085f, 0.085f, false},
+    {ANCHOR_CENTER, -0.090f, 0.085f, 0.085f, false},
+    // dpad, l3, r3
+    {ANCHOR_LEFT, 0.620f, 0.800f, 0.200f, false},
+    {ANCHOR_LEFT, 0.330f, 0.940f, 0.070f, false},
+    {ANCHOR_RIGHT, 0.600f, 0.940f, 0.070f, false},
+    // autorun, home, capture, anvil
+    {ANCHOR_LEFT, 0.205f, 0.470f, 0.085f, false},
+    {ANCHOR_LEFT, 0.070f, 0.075f, 0.080f, false},
+    {ANCHOR_LEFT, 0.070f, 0.180f, 0.070f, true},
+    {ANCHOR_LEFT, 0.070f, 0.285f, 0.070f, true},
+};
+static const TouchDefault s_defaults_narrow[TOUCH_CTL_COUNT] = {
+    // stick_l, stick_r
+    {ANCHOR_LEFT, 0.205f, 0.735f, 0.300f, false},
+    {ANCHOR_RIGHT, 0.500f, 0.735f, 0.240f, false},
+    // a, b, x, y, xa (diamond centred at (aspect - 0.220, 0.680), 0.095 offsets)
+    {ANCHOR_RIGHT, 0.125f, 0.680f, 0.110f, false},
+    {ANCHOR_RIGHT, 0.220f, 0.775f, 0.110f, false},
+    {ANCHOR_RIGHT, 0.220f, 0.585f, 0.110f, false},
+    {ANCHOR_RIGHT, 0.315f, 0.680f, 0.110f, false},
+    {ANCHOR_RIGHT, 0.400f, 0.550f, 0.090f, false},
+    // l, r, zl, zr
+    {ANCHOR_RIGHT, 0.420f, 0.110f, 0.095f, false},
+    {ANCHOR_RIGHT, 0.170f, 0.110f, 0.095f, false},
+    {ANCHOR_RIGHT, 0.420f, 0.250f, 0.095f, false},
+    {ANCHOR_RIGHT, 0.170f, 0.250f, 0.095f, false},
+    // plus, minus
+    {ANCHOR_CENTER, 0.090f, 0.085f, 0.085f, false},
+    {ANCHOR_CENTER, -0.090f, 0.085f, 0.085f, false},
+    // dpad, l3, r3
+    {ANCHOR_LEFT, 0.600f, 0.800f, 0.180f, false},
+    {ANCHOR_LEFT, 0.330f, 0.940f, 0.070f, false},
+    {ANCHOR_RIGHT, 0.500f, 0.940f, 0.070f, false},
+    // autorun, home, capture, anvil
+    {ANCHOR_LEFT, 0.205f, 0.470f, 0.085f, false},
+    {ANCHOR_LEFT, 0.070f, 0.075f, 0.080f, false},
+    {ANCHOR_LEFT, 0.070f, 0.180f, 0.070f, true},
+    {ANCHOR_LEFT, 0.070f, 0.285f, 0.070f, true},
+};
+
+static const TouchDefault *default_table(float aspect) {
+    return aspect >= TOUCH_WIDE_ASPECT ? s_defaults_wide : s_defaults_narrow;
+}
+
+static bool valid_ctl(int ctl) { return ctl >= 0 && ctl < TOUCH_CTL_COUNT; }
+
+const char *touch_control_name(int ctl) { return valid_ctl(ctl) ? s_ctl_names[ctl] : NULL; }
+
+int touch_control_find(const char *name) {
+    if (!name) return -1;
+    for (int i = 0; i < TOUCH_CTL_COUNT; i++)
+        if (!strcmp(name, s_ctl_names[i])) return i;
+    return -1;
+}
+
+int touch_control_count(void) { return TOUCH_CTL_COUNT; }
+
+// ---- small helpers
+
+static float clampf(float v, float lo, float hi) {
+    if (!(v >= lo)) return lo;  // (also NaN)
+    if (v > hi) return hi;
+    return v;
+}
+
+static float clamp01(float v) { return clampf(v, 0.0f, 1.0f); }
+
+static int clamp_axis(int v) {
+    if (v > 32767) return 32767;
+    if (v < -32767) return -32767;
+    return v;
+}
+
+static float s_aspect = TOUCH_DEFAULT_ASPECT;
+
+// The aspect a layout is built for: the one given, else the current window's (never 0 or tiny).
+static float effective_aspect(float aspect) {
+    if (aspect > 0.1f) return aspect;
+    return s_aspect > 0.1f ? s_aspect : TOUCH_DEFAULT_ASPECT;
+}
+
+// Destination of touch.txt: MHGU_TOUCH_PATH, else touch.txt beside MHGU_CONFIG, else touch.txt in the cwd.
+static const char *touch_path(void) {
+    static char buf[TOUCH_PATH_MAX];
+    const char *p = getenv("MHGU_TOUCH_PATH");
+    if (p && *p) {
+        snprintf(buf, sizeof buf, "%s", p);
+        return buf;
+    }
+    const char *cfg = getenv("MHGU_CONFIG");
+    if (cfg && *cfg) {
+        const char *slash = NULL;
+        for (const char *q = cfg; *q; q++)
+            if (*q == '/' || *q == '\\') slash = q;
+        if (slash) {
+            size_t dir = (size_t)(slash - cfg);
+            int n;
+            if (dir == 0 && (cfg[0] == '/' || cfg[0] == '\\')) n = snprintf(buf, sizeof buf, "%ctouch.txt", cfg[0]);
+            else if (dir == 0) n = snprintf(buf, sizeof buf, "touch.txt");  // ("./x" has dir 1; "\\x" is the root)
+            else n = snprintf(buf, sizeof buf, "%.*s/touch.txt", (int)dir, cfg);
+            if (n > 0 && (size_t)n < sizeof buf) return buf;
+        }
+        return "touch.txt";
+    }
+    return "touch.txt";
+}
+
+// ---- layout: defaults, load, save, the live layout
+
+static TouchLayout s_live;
+static bool s_live_loaded;
+
+void touch_set_aspect(float aspect) {
+    if (isfinite(aspect) && aspect > 0.1f) s_aspect = aspect;
+}
+
+float touch_aspect(void) { return s_aspect; }
+
+void touch_layout_defaults(TouchLayout *out, float aspect) {
+    if (!out) return;
+    float a = effective_aspect(aspect);
+    const TouchDefault *defs = default_table(a);
+    for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
+        const TouchDefault *d = &defs[i];
+        float xh = d->anchor == ANCHOR_RIGHT ? a - d->xh : d->anchor == ANCHOR_CENTER ? a * 0.5f + d->xh : d->xh;
+        out->ctl[i].x = clamp01(xh / a);
+        out->ctl[i].y = clamp01(d->yh);
+        out->ctl[i].size = d->size;
+        out->ctl[i].hidden = d->hidden;
+    }
+}
+
+// (Re)build the live layout from the hard-coded defaults (the editor's reset uses touch_layout_defaults).
+static void make_defaults_live(float aspect) {
+    touch_layout_defaults(&s_live, aspect);
+    s_live_loaded = true;
+}
+
+// One whitespace-separated token; false at the end of the line or at a '#' (a comment). *overflow: the token
+// didn't fit in buf.
+static bool next_token(const char **pp, char *buf, size_t size, bool *overflow) {
+    const char *p = *pp;
+    while (*p && isspace((unsigned char)*p)) p++;
+    if (!*p || *p == '#') {
+        *pp = p;
+        return false;
+    }
+    size_t n = 0;
+    bool over = false;
+    while (*p && !isspace((unsigned char)*p)) {
+        if (n + 1 < size) buf[n++] = *p;
+        else over = true;
+        p++;
+    }
+    buf[n] = 0;
+    *pp = p;
+    if (overflow) *overflow = over;
+    return true;
+}
+
+static bool parse_float_tok(const char *s, float *out) {
+    char *end;
+    errno = 0;
+    float v = strtof(s, &end);
+    if (end == s || *end || errno == ERANGE || !isfinite(v)) return false;
+    *out = v;
+    return true;
+}
+
+static bool parse_hidden_tok(const char *s, bool *out) {
+    char *end;
+    errno = 0;
+    long h = strtol(s, &end, 10);
+    if (end == s || *end || errno == ERANGE) return false;
+    *out = h > 0;  // 0 / 1; out of range clamped
+    return true;
+}
+
+// One touch.txt line: "<name> <x> <y> <size> <hidden>", '#' comments. Anything that doesn't parse is skipped.
+static void load_entry_line(TouchLayout *out, const char *line, const TouchDefault *defs) {
+    const char *p = line;
+    char name[32], sx[48], sy[48], ss[48], sh[48];
+    bool over = false, hidden = false;
+    if (!next_token(&p, name, sizeof name, &over) || over) return;  // blank or comment
+    if (!next_token(&p, sx, sizeof sx, &over) || over) return;
+    if (!next_token(&p, sy, sizeof sy, &over) || over) return;
+    if (!next_token(&p, ss, sizeof ss, &over) || over) return;
+    bool has_hidden = next_token(&p, sh, sizeof sh, &over);
+    if (over) return;
+    while (*p && isspace((unsigned char)*p)) p++;
+    if (*p && *p != '#') return;  // trailing junk
+    if (has_hidden && !parse_hidden_tok(sh, &hidden)) return;
+
+    int ctl = touch_control_find(name);
+    if (ctl < 0) return;
+    float x, y, size;
+    if (!parse_float_tok(sx, &x) || !parse_float_tok(sy, &y) || !parse_float_tok(ss, &size)) return;
+    x = clamp01(x);
+    y = clamp01(y);
+    if (size == 0.0f) size = defs[ctl].size;  // 0: that control's default size (for this aspect's table)
+    size = clampf(size, TOUCH_MIN_SIZE, TOUCH_MAX_SIZE);
+    out->ctl[ctl].x = x;
+    out->ctl[ctl].y = y;
+    out->ctl[ctl].size = size;
+    out->ctl[ctl].hidden = hidden;
+}
+
+// Load touches out of touch.txt into out (already filled with the defaults): false only when the file can't be
+// opened; every entry that parses overrides its default; entries that don't parse are skipped.
+bool touch_layout_load(TouchLayout *out, float aspect) {
+    if (!out) return false;
+    float a = effective_aspect(aspect);
+    touch_layout_defaults(out, a);
+    const char *path = touch_path();
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    char line[512];
+    const TouchDefault *defs = default_table(a);
+    while (fgets(line, sizeof line, f)) {
+        bool complete = strchr(line, '\n') != NULL;
+        if (!complete && !feof(f)) {  // too long for the buffer (or a last line without a newline): drop the rest
+            int c;
+            while ((c = fgetc(f)) != EOF && c != '\n') {}
+            if (strlen(line) >= sizeof line - 1) continue;  // (a truncated line is not an entry)
+        }
+        load_entry_line(out, line, defs);
+    }
+    fclose(f);
+    return true;
+}
+
+// Write every control, clamped, in the file's format. False on any write error.
+static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
+    if (fputs("# MHGURecomp touch controls: <name> <x> <y> <size> <hidden>\n"
+             "# x, y: centre as fractions of the window's width and height; size: diameter as a fraction of the\n"
+             "# height; hidden: 0 shown, 1 hidden (the editor still shows it)\n", f) == EOF) return false;
+    for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
+        const TouchLayoutEntry *e = &layout->ctl[i];
+        float x = clamp01(e->x), y = clamp01(e->y), size = clampf(e->size, TOUCH_MIN_SIZE, TOUCH_MAX_SIZE);
+        if (fprintf(f, "%s %.6g %.6g %.6g %d\n", s_ctl_names[i], (double)x, (double)y, (double)size, e->hidden ? 1 : 0) < 0)
+            return false;
+    }
+    return true;
+}
+
+bool touch_layout_save(const TouchLayout *layout) {
+    if (!layout) return false;
+    const char *p = touch_path();
+    char path[TOUCH_PATH_MAX], tmp[TOUCH_PATH_MAX + 8];
+    int n = snprintf(path, sizeof path, "%s", p);
+    if (n <= 0 || (size_t)n >= sizeof path) return false;
+    n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    if (n <= 0 || (size_t)n >= sizeof tmp) return false;
+
+    bool ok = false;
+    FILE *f = fopen(tmp, "wb");
+    if (f) {
+        bool wr = write_layout_entries(f, layout);
+        if (fflush(f) != 0) wr = false;
+        if (fclose(f) != 0) wr = false;
+        if (wr) {
+            if (rename(tmp, path) != 0) {  // Windows' rename won't replace an existing file
+                remove(path);
+                if (rename(tmp, path) == 0) ok = true;
+            } else {
+                ok = true;
+            }
+        }
+        if (!ok) remove(tmp);
+    }
+    if (!ok) {  // fallback: write the file directly
+        f = fopen(path, "wb");
+        if (f) {
+            bool wr = write_layout_entries(f, layout);
+            if (fflush(f) != 0) wr = false;
+            if (fclose(f) != 0) wr = false;
+            ok = wr;
+        }
+    }
+    return ok;
+}
+
+// The live layout, loaded from touch.txt (or the defaults) on first use.
+static const TouchLayout *live_layout(void) {
+    if (!s_live_loaded) {
+        TouchLayout loaded;
+        touch_layout_load(&loaded, effective_aspect(0.0f));
+        s_live = loaded;
+        s_live_loaded = true;
+    }
+    return &s_live;
+}
+
+const TouchLayout *touch_layout_current(void) { return live_layout(); }
+
+void touch_layout_reload(float aspect) {
+    TouchLayout loaded;
+    touch_layout_load(&loaded, effective_aspect(aspect));
+    s_live = loaded;
+    s_live_loaded = true;
+}
+
+void touch_layout_reset(float aspect) {
+    remove(touch_path());
+    make_defaults_live(effective_aspect(aspect));
+}
+
+// ---- the layout editor
+
+static TouchLayout s_edit;
+static bool s_edit_active;
+
+TouchLayout *touch_edit_layout(void) { return s_edit_active ? &s_edit : NULL; }
+
+bool touch_edit_active(void) { return s_edit_active; }
+
+void touch_edit_begin(float aspect) {
+    if (!s_live_loaded) {
+        TouchLayout loaded;
+        touch_layout_load(&loaded, effective_aspect(aspect));
+        s_live = loaded;
+        s_live_loaded = true;
+    }
+    s_edit = s_live;
+    s_edit_active = true;
+}
+
+void touch_edit_commit(void) {
+    if (!s_edit_active) return;
+    for (int i = 0; i < TOUCH_CTL_COUNT; i++) {  // keep the live copy in the same range as the saved file
+        TouchLayoutEntry *e = &s_edit.ctl[i];
+        e->x = clamp01(e->x);
+        e->y = clamp01(e->y);
+        e->size = clampf(e->size, TOUCH_MIN_SIZE, TOUCH_MAX_SIZE);
+    }
+    touch_layout_save(&s_edit);
+    s_live = s_edit;
+    s_live_loaded = true;
+    s_edit_active = false;
+    touch_fingers_reset();
+}
+
+void touch_edit_cancel(void) {
+    if (!s_edit_active) return;
+    s_edit_active = false;
+    touch_fingers_reset();
+}
+
+void touch_edit_reset(float aspect) {
+    if (!s_edit_active) return;
+    touch_layout_defaults(&s_edit, effective_aspect(aspect));
+}
+
+// ---- finger tracking
+
+typedef struct {
+    bool used;
+    int id;
+    int ctl;        // the control this finger captured, or -1 (camera drag / ignored)
+    bool camera;    // a non-control finger dragging the camera (at most one at a time)
+    float x, y;     // latest position, window fractions
+    float down_x, down_y;
+    float aspect;   // latest window aspect
+} TouchFinger;
+
+static TouchFinger s_fingers[TOUCH_MAX_FINGERS];
+static bool s_autorun;    // auto-run locked on (tap AUTORUN)
+static unsigned s_wants;  // TOUCH_WANT_* taps queued for the next touch_input
+
+static TouchFinger *find_finger(int id) {
+    for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
+        if (s_fingers[i].used && s_fingers[i].id == id) return &s_fingers[i];
+    return NULL;
+}
+
+// A finger captured ctl for its lifetime (it may have gone hidden since: then it counts for nothing).
+static bool ctl_held(int ctl) {
+    if (!valid_ctl(ctl) || live_layout()->ctl[ctl].hidden) return false;
+    for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
+        if (s_fingers[i].used && s_fingers[i].ctl == ctl) return true;
+    return false;
+}
+
+static bool camera_finger_used(void) {
+    for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
+        if (s_fingers[i].used && s_fingers[i].camera) return true;
+    return false;
+}
+
+static bool inside_control(float x, float y, float aspect, const TouchLayoutEntry *e) {
+    float dx = (x - e->x) * aspect, dy = y - e->y;
+    float r = e->size * 0.5f;
+    return dx * dx + dy * dy <= r * r;
+}
+
+// The visible control whose circle holds (x, y), nearest centre if several; -1 none.
+int touch_control_at(float x, float y, float aspect) {
+    float a = effective_aspect(aspect);
+    const TouchLayout *l = live_layout();
+    int best = -1;
+    float best_d2 = 0.0f;
+    for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
+        const TouchLayoutEntry *e = &l->ctl[i];
+        if (e->hidden) continue;
+        float dx = (x - e->x) * a, dy = y - e->y;
+        float r = e->size * 0.5f;
+        float d2 = dx * dx + dy * dy;
+        if (d2 <= r * r && (best < 0 || d2 < best_d2)) {
+            best = i;
+            best_d2 = d2;
+        }
+    }
+    return best;
+}
+
+void touch_fingers_reset(void) { memset(s_fingers, 0, sizeof s_fingers); }
+
+void touch_finger_down(int finger, float x, float y, float aspect) {
+    if (!isfinite(x) || !isfinite(y)) return;
+    float a = effective_aspect(aspect);
+    TouchFinger *slot = find_finger(finger);
+    if (!slot) {
+        for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
+            if (!s_fingers[i].used) {
+                slot = &s_fingers[i];
+                break;
+            }
+        if (!slot) return;  // more than ten fingers: the extra one is not tracked
+    }
+    memset(slot, 0, sizeof *slot);
+    slot->used = true;
+    slot->id = finger;
+    slot->ctl = -1;
+    slot->x = slot->down_x = x;
+    slot->y = slot->down_y = y;
+    slot->aspect = a;
+
+    int hit = touch_control_at(x, y, a);
+    if (hit >= 0) {
+        // The sticks and the D-pad take one finger; with one already down the new finger is ignored (it landed on a
+        // visible control, so it is not a camera drag either). Buttons and taps accept several fingers at once.
+        bool single = hit == TOUCH_CTL_STICK_L || hit == TOUCH_CTL_STICK_R || hit == TOUCH_CTL_DPAD;
+        if (!single || !ctl_held(hit)) slot->ctl = hit;
+    } else if (!camera_finger_used()) {
+        slot->camera = true;  // first finger on no visible control drags the camera
+    }
+}
+
+void touch_finger_motion(int finger, float x, float y, float aspect) {
+    TouchFinger *f = find_finger(finger);
+    if (!f || !isfinite(x) || !isfinite(y)) return;
+    f->x = x;
+    f->y = y;
+    if (aspect > 0.1f) f->aspect = aspect;
+}
+
+void touch_finger_up(int finger) {
+    TouchFinger *f = find_finger(finger);
+    if (!f) return;
+    if (f->ctl >= 0 && !live_layout()->ctl[f->ctl].hidden) {
+        const TouchLayoutEntry *e = &live_layout()->ctl[f->ctl];
+        // Taps act on release, only while the finger is still on the control it captured.
+        if (inside_control(f->x, f->y, f->aspect, e)) {
+            switch (f->ctl) {
+            case TOUCH_CTL_AUTORUN: s_autorun = !s_autorun; break;
+            case TOUCH_CTL_HOME: s_wants |= TOUCH_WANT_MENU; break;
+            case TOUCH_CTL_CAPTURE: s_wants |= TOUCH_WANT_SCREENSHOT; break;
+            case TOUCH_CTL_ANVIL: s_wants |= TOUCH_WANT_EDIT; break;
+            default: break;  // buttons, sticks and the D-pad are read while held
+            }
+        }
+    }
+    memset(f, 0, sizeof *f);
+}
+
+// ---- control state
+
+// Raw stick vector in height units, screen coordinates (x right, y down), normalised so that 0.42 * size is 1 and
+// clamped to the unit circle. False when no (visible) finger holds the stick.
+static bool stick_raw(int ctl, float *nx, float *ny) {
+    const TouchFinger *f = NULL;
+    for (unsigned i = 0; i < TOUCH_MAX_FINGERS && !f; i++)
+        if (s_fingers[i].used && s_fingers[i].ctl == ctl) f = &s_fingers[i];
+    if (!f) return false;
+    const TouchLayoutEntry *e = &live_layout()->ctl[ctl];
+    if (e->hidden) return false;
+    float full = TOUCH_STICK_FULL * e->size;
+    if (!(full > 1e-6f)) full = 1e-6f;
+    float x = ((f->x - e->x) * f->aspect) / full;
+    float y = (f->y - e->y) / full;
+    float len = hypotf(x, y);
+    if (len > 1.0f) {
+        x /= len;
+        y /= len;
+    }
+    if (nx) *nx = x;
+    if (ny) *ny = y;
+    return true;
+}
+
+// Normalise a stick-style vector (already clamped to the unit circle) with its deadzone: the magnitude goes
+// (len - dead) / (1 - dead), so just past the deadzone the axes are near 0 and full deflection is 1.
+static void deadzone_map(float x, float y, float dead, float *ox, float *oy) {
+    float len = hypotf(x, y);
+    if (!(len > dead)) {
+        *ox = 0.0f;
+        *oy = 0.0f;
+        return;
+    }
+    float m = (len - dead) / (1.0f - dead);
+    if (m > 1.0f) m = 1.0f;
+    *ox = x / len * m;
+    *oy = y / len * m;
+}
+
+// A stick's output vector (screen coordinates, -1..1 each), the deadzone applied; false when no finger holds it.
+static bool stick_axis(int ctl, float *ax, float *ay) {
+    float x, y;
+    if (!stick_raw(ctl, &x, &y)) {
+        if (ax) *ax = 0.0f;
+        if (ay) *ay = 0.0f;
+        return false;
+    }
+    deadzone_map(x, y, TOUCH_STICK_DEAD, ax, ay);
+    return true;
+}
+
+// The camera-drag finger's vector: full at 0.10 of the window's height from where it went down, clamped to the
+// unit circle, its own deadzone. False when no camera-drag finger is down.
+static bool drag_axis(float *ax, float *ay) {
+    const TouchFinger *f = NULL;
+    for (unsigned i = 0; i < TOUCH_MAX_FINGERS && !f; i++)
+        if (s_fingers[i].used && s_fingers[i].camera) f = &s_fingers[i];
+    if (!f) {
+        if (ax) *ax = 0.0f;
+        if (ay) *ay = 0.0f;
+        return false;
+    }
+    float x = ((f->x - f->down_x) * f->aspect) / TOUCH_CAM_FULL;
+    float y = (f->y - f->down_y) / TOUCH_CAM_FULL;
+    float len = hypotf(x, y);
+    if (len > 1.0f) {
+        x /= len;
+        y /= len;
+    }
+    deadzone_map(x, y, TOUCH_CAM_DEAD, ax, ay);
+    return true;
+}
+
+// The camera's vector: the right stick while a finger holds it (it takes precedence), else the camera-drag finger's.
+// Screen coordinates, deadzone applied; false when neither is active.
+static bool camera_axis(float *ax, float *ay) {
+    if (stick_axis(TOUCH_CTL_STICK_R, ax, ay)) return true;
+    return drag_axis(ax, ay);
+}
+
+// -1..1 -> -32767..32767, rounded to the nearest step.
+static int axis_int(float v) {
+    if (!isfinite(v)) return 0;
+    float s = v * 32767.0f;
+    if (s > 32767.0f) s = 32767.0f;
+    if (s < -32767.0f) s = -32767.0f;
+    return (int)lroundf(s);
+}
+
+// What the held buttons make, XA pressing X and A together. Hidden controls take no touches.
+static uint64_t button_bits_now(void) {
+    static const struct { int ctl; int btn; } map[] = {
+        {TOUCH_CTL_A, BTN_A},       {TOUCH_CTL_B, BTN_B},       {TOUCH_CTL_X, BTN_X},     {TOUCH_CTL_Y, BTN_Y},
+        {TOUCH_CTL_L, BTN_L},       {TOUCH_CTL_R, BTN_R},       {TOUCH_CTL_ZL, BTN_ZL},   {TOUCH_CTL_ZR, BTN_ZR},
+        {TOUCH_CTL_PLUS, BTN_PLUS}, {TOUCH_CTL_MINUS, BTN_MINUS}, {TOUCH_CTL_L3, BTN_LSTICK}, {TOUCH_CTL_R3, BTN_RSTICK},
+    };
+    uint64_t b = 0;
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
+        if (ctl_held(map[i].ctl)) b |= 1ull << map[i].btn;
+    if (ctl_held(TOUCH_CTL_XA)) b |= (1ull << BTN_X) | (1ull << BTN_A);
+    return b;
+}
+
+// The D-pad's direction: the dominant axis only, past deadzone 0.18 * radius.
+static uint64_t dpad_bits_now(void) {
+    uint64_t b = 0;
+    const TouchLayoutEntry *e = &live_layout()->ctl[TOUCH_CTL_DPAD];
+    if (e->hidden) return 0;
+    float r = e->size * 0.5f;
+    for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++) {
+        const TouchFinger *f = &s_fingers[i];
+        if (!f->used || f->ctl != TOUCH_CTL_DPAD) continue;
+        float dx = (f->x - e->x) * f->aspect, dy = f->y - e->y;
+        if (hypotf(dx, dy) <= TOUCH_DPAD_DEAD * r) continue;
+        if (fabsf(dx) >= fabsf(dy)) {
+            if (dx > 0.0f) b |= 1ull << BTN_RIGHT;
+            else if (dx < 0.0f) b |= 1ull << BTN_LEFT;
+        } else {
+            if (dy < 0.0f) b |= 1ull << BTN_UP;
+            else if (dy > 0.0f) b |= 1ull << BTN_DOWN;
+        }
+    }
+    return b;
+}
+
+unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active) {
+    unsigned wants = s_wants;
+    s_wants = 0;
+    if (!active) {
+        s_autorun = false;  // a menu (or anything else taking the controls) stops auto-run
+        return 0;
+    }
+
+    uint64_t b = buttons ? *buttons : 0;
+    int ax_l = lx ? *lx : 0, ay_l = ly ? *ly : 0;
+    int ax_r = rx ? *rx : 0, ay_r = ry ? *ry : 0;
+
+    // Buttons, XA and the D-pad.
+    b |= button_bits_now();
+    b |= dpad_bits_now();
+
+    // The left stick: screen y down -> stick y up.
+    float vx, vy;
+    if (stick_axis(TOUCH_CTL_STICK_L, &vx, &vy)) {
+        ax_l += axis_int(vx);
+        ay_l += axis_int(-vy);
+    }
+    // The right stick, or the camera-drag finger when no finger holds the right stick (the stick takes precedence).
+    if (camera_axis(&vx, &vy)) {
+        ax_r += axis_int(vx);
+        ay_r += axis_int(-vy);
+    }
+
+    // Auto-run: locked forward while on. Off when the weapon is drawn (a hunter's), when the Prowler is out, or
+    // when the left stick is touched; while on, forward on the left stick's y and R held (sheathed running) unless
+    // the weapon is drawn (or a class that isn't a hunter's).
+    if (s_autorun) {
+        if (weapon == 14 || (weapon >= 0 && weapon < 14 && drawn) || ctl_held(TOUCH_CTL_STICK_L)) s_autorun = false;
+    }
+    if (s_autorun) {
+        ay_l += 32767;
+        bool hunter = weapon == -1 || (weapon >= 0 && weapon < 14);
+        if (hunter && !drawn) b |= 1ull << BTN_R;
+    }
+
+    ax_l = clamp_axis(ax_l);
+    ay_l = clamp_axis(ay_l);
+    ax_r = clamp_axis(ax_r);
+    ay_r = clamp_axis(ay_r);
+    if (buttons) *buttons = b;
+    if (lx) *lx = ax_l;
+    if (ly) *ly = ay_l;
+    if (rx) *rx = ax_r;
+    if (ry) *ry = ay_r;
+    return wants;
+}
+
+// ---- state for the HUD
+
+bool touch_control_rect(int ctl, float display_w, float display_h, float *cx, float *cy, float *r) {
+    if (!valid_ctl(ctl)) return false;
+    const TouchLayout *l = live_layout();
+    const TouchLayoutEntry *e = &l->ctl[ctl];
+    if (e->hidden) return false;
+    if (cx) *cx = e->x * display_w;
+    if (cy) *cy = e->y * display_h;
+    if (r) *r = e->size * display_h * 0.5f;
+    return true;
+}
+
+bool touch_edit_rect(int ctl, float display_w, float display_h, float *cx, float *cy, float *r) {
+    if (!s_edit_active || !valid_ctl(ctl)) return false;
+    const TouchLayoutEntry *e = &s_edit.ctl[ctl];  // hidden ones too: the editor shows them so they can be restored
+    if (cx) *cx = e->x * display_w;
+    if (cy) *cy = e->y * display_h;
+    if (r) *r = e->size * display_h * 0.5f;
+    return true;
+}
+
+bool touch_control_pressed(int ctl) {
+    if (!valid_ctl(ctl) || live_layout()->ctl[ctl].hidden) return false;
+    if (ctl == TOUCH_CTL_AUTORUN) return s_autorun || ctl_held(ctl);
+    return ctl_held(ctl);
+}
+
+void touch_stick_offset(int ctl, float *dx, float *dy) {
+    float x = 0.0f, y = 0.0f;
+    if (ctl == TOUCH_CTL_STICK_L) stick_axis(TOUCH_CTL_STICK_L, &x, &y);
+    else if (ctl == TOUCH_CTL_STICK_R) camera_axis(&x, &y);
+    if (dx) *dx = x;
+    if (dy) *dy = y;
+}
+
+bool touch_camera_dragging(void) {
+    float x, y;
+    return camera_axis(&x, &y);
+}
+
+bool touch_autorun_on(void) { return s_autorun; }
