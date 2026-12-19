@@ -6,7 +6,7 @@
   <a href="https://github.com/morerokk/MHGURecomp/releases/latest"><img src="https://img.shields.io/github/v/release/morerokk/MHGURecomp?style=flat-square&label=versi%C3%B3n&labelColor=1d1e22&color=c58a2e" alt="Última versión"></a>
   <a href="https://github.com/morerokk/MHGURecomp/releases"><img src="https://img.shields.io/github/downloads/morerokk/MHGURecomp/total?style=flat-square&label=descargas&labelColor=1d1e22&color=c58a2e" alt="Descargas de todas las versiones"></a>
   <a href="#requisitos"><img src="https://img.shields.io/badge/plataformas-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c58a2e?style=flat-square&labelColor=1d1e22" alt="Plataformas: Windows, Linux y Android"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/morerokk/MHGURecomp?style=flat-square&label=licencia&labelColor=1d1e22&color=c58a2e" alt="Licencia: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGURecomp?style=flat-square&label=licencia&labelColor=1d1e22&color=c58a2e" alt="Licencia: MulanPSL-2.0"></a>
   <a href="https://github.com/morerokk/MHGURecomp/stargazers"><img src="https://img.shields.io/github/stars/morerokk/MHGURecomp?style=flat-square&label=estrellas&labelColor=1d1e22&color=c58a2e" alt="Estrellas en GitHub"></a>
 </p>
 
@@ -670,8 +670,9 @@ nunca se actualiza sola, así que una versión de desarrollo nunca se sustituye 
 anula). Opciones para probar el actualizador: `--update-no-launch` (no iniciar el juego después) y
 `MHGU_UPDATE_API=<url>` (otra dirección de "latest release").
 
-`make` llena `licenses\` con todo lo que una copia tiene que llevar: el `LICENSE.txt` de este proyecto,
-`THIRD_PARTY_NOTICES.txt` (código compilado dentro), la licencia de FFmpeg y, en Windows, las licencias de los
+`make` llena `licenses\` con todo lo que una copia tiene que llevar: el `LICENSE.txt` de este proyecto, su
+`LICENSE-MIT.txt` (el código original de aguas arriba), `THIRD_PARTY_NOTICES.txt` (código compilado dentro), la
+licencia de FFmpeg y, en Windows, las licencias de los
 paquetes de MSYS2 detrás de las DLL incluidas y de las bibliotecas enlazadas. `licenses\README.txt` las lista con sus
 versiones y dónde está su código fuente exacto, e incluye una oferta escrita del código fuente de la DLL LGPL entre
 ellas (libiconv, que usa SDL3): quien publica la versión hace esa oferta, así que ten esos códigos fuente a mano
@@ -759,10 +760,13 @@ como botones), y ahí las capturas de pantalla salen negras.
 
 ## Licencia
 
-El código propio de MHGU Recomp está bajo la Licencia MIT (`LICENSE`). Se basa en código de LAS Recomp y Forge, e
-incluye cimgui y Dear ImGui, el FidelityFX SDK de AMD (FSR 3.1) y FSR-Vulkan, todos también bajo la Licencia MIT: ver
-`THIRD_PARTY_NOTICES`. La licencia no cubre el juego ni su código, incluido el código del juego recompilado que
-produce una compilación (`mhgugame.dll` / `mhgugame.so`).
+El código propio de MHGU Recomp en este fork está bajo la Licencia de Software Permisiva de Mulan, versión 2
+(MulanPSL-2.0, `LICENSE`), Copyright (c) 2026 MEKCCK. Este repositorio es un fork de
+[morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp); el código original de aguas arriba está bajo la
+Licencia MIT, Copyright (c) 2026 Rokk, y su aviso y licencia se conservan en `LICENSE-MIT` y se reproducen en
+`THIRD_PARTY_NOTICES`. Se basa en código de LAS Recomp y Forge, e incluye cimgui y Dear ImGui, el FidelityFX SDK de
+AMD (FSR 3.1) y FSR-Vulkan, todos también bajo la Licencia MIT: ver `THIRD_PARTY_NOTICES`. La licencia no cubre el
+juego ni su código, incluido el código del juego recompilado que produce una compilación (`mhgugame.dll` / `mhgugame.so`).
 
 ## Aviso legal
 

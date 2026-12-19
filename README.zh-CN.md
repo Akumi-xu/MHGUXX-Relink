@@ -6,7 +6,7 @@
   <a href="https://github.com/morerokk/MHGURecomp/releases/latest"><img src="https://img.shields.io/github/v/release/morerokk/MHGURecomp?style=flat-square&label=%E7%89%88%E6%9C%AC&labelColor=1d1e22&color=c58a2e" alt="最新版本"></a>
   <a href="https://github.com/morerokk/MHGURecomp/releases"><img src="https://img.shields.io/github/downloads/morerokk/MHGURecomp/total?style=flat-square&label=%E4%B8%8B%E8%BD%BD%E9%87%8F&labelColor=1d1e22&color=c58a2e" alt="所有版本的下载量"></a>
   <a href="#系统要求"><img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c58a2e?style=flat-square&labelColor=1d1e22" alt="平台：Windows、Linux 和 Android"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/morerokk/MHGURecomp?style=flat-square&label=%E8%AE%B8%E5%8F%AF%E8%AF%81&labelColor=1d1e22&color=c58a2e" alt="许可证：MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGURecomp?style=flat-square&label=%E8%AE%B8%E5%8F%AF%E8%AF%81&labelColor=1d1e22&color=c58a2e" alt="许可证：MulanPSL-2.0"></a>
   <a href="https://github.com/morerokk/MHGURecomp/stargazers"><img src="https://img.shields.io/github/stars/morerokk/MHGURecomp?style=flat-square&label=%E6%98%9F%E6%A0%87&labelColor=1d1e22&color=c58a2e" alt="GitHub 星标"></a>
 </p>
 
@@ -433,7 +433,7 @@ make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 
 版本号来自 `git describe --tags`。不是恰好对应某个标签的构建（`0.10.3-4-gabc1234`）永远不会自我更新，因此开发版构建不会被正式版本替换（`--update-force` 可以强制更新）。用于测试更新器的选项：`--update-no-launch`（更新后不启动游戏）和 `MHGU_UPDATE_API=<url>`（另一个“latest release”地址）。
 
-`make` 会在 `licenses\` 中放入每份副本必须附带的全部内容：本项目的 `LICENSE.txt`、`THIRD_PARTY_NOTICES.txt`（编译进程序的代码）、FFmpeg 的许可证，在 Windows 上还有附带 DLL 所对应的 MSYS2 软件包以及链接进程序的库的许可证。`licenses\README.txt` 列出了它们的版本以及对应源码的确切位置，并包含一份针对其中 LGPL DLL（libiconv，SDL3 使用它）源码的书面提供承诺：发布版本的人就是作出这项承诺的人，所以请把这些源码保留三年（其中给出的 MSYS2 地址是一份副本）。
+`make` 会在 `licenses\` 中放入每份副本必须附带的全部内容：本项目的 `LICENSE.txt`、上游代码的 `LICENSE-MIT.txt`、`THIRD_PARTY_NOTICES.txt`（编译进程序的代码）、FFmpeg 的许可证，在 Windows 上还有附带 DLL 所对应的 MSYS2 软件包以及链接进程序的库的许可证。`licenses\README.txt` 列出了它们的版本以及对应源码的确切位置，并包含一份针对其中 LGPL DLL（libiconv，SDL3 使用它）源码的书面提供承诺：发布版本的人就是作出这项承诺的人，所以请把这些源码保留三年（其中给出的 MSYS2 地址是一份副本）。
 
 exe 首次启动时会创建 `mods` 和 `cheats` 文件夹以及 ini 文件。之后玩家按上文所述放入自己的 `data\`。
 
@@ -486,7 +486,7 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 
 ## 许可证
 
-MHGU Recomp 自身的代码采用 MIT 许可证（`LICENSE`）。它基于 LAS Recomp 和 Forge 的代码，并附带 cimgui 和 Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）以及 FSR-Vulkan，它们同样采用 MIT 许可证：见 `THIRD_PARTY_NOTICES`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。
+本 fork 中 MHGU Recomp 自身的代码采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)；上游原版代码仍采用 MIT 许可证，Copyright (c) 2026 Rokk，其版权声明与许可文本保留在 `LICENSE-MIT` 中，并转载于 `THIRD_PARTY_NOTICES`。本项目基于 LAS Recomp 和 Forge 的代码，并附带 cimgui 和 Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）以及 FSR-Vulkan，它们同样采用 MIT 许可证：见 `THIRD_PARTY_NOTICES`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。
 
 ## 法律声明
 

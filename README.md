@@ -6,7 +6,7 @@
   <a href="https://github.com/morerokk/MHGURecomp/releases/latest"><img src="https://img.shields.io/github/v/release/morerokk/MHGURecomp?style=flat-square&label=release&labelColor=1d1e22&color=c58a2e" alt="Latest release"></a>
   <a href="https://github.com/morerokk/MHGURecomp/releases"><img src="https://img.shields.io/github/downloads/morerokk/MHGURecomp/total?style=flat-square&label=downloads&labelColor=1d1e22&color=c58a2e" alt="Downloads of all releases"></a>
   <a href="#requirements"><img src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c58a2e?style=flat-square&labelColor=1d1e22" alt="Platforms: Windows, Linux and Android"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/morerokk/MHGURecomp?style=flat-square&labelColor=1d1e22&color=c58a2e" alt="License: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGURecomp?style=flat-square&labelColor=1d1e22&color=c58a2e" alt="License: MulanPSL-2.0"></a>
   <a href="https://github.com/morerokk/MHGURecomp/stargazers"><img src="https://img.shields.io/github/stars/morerokk/MHGURecomp?style=flat-square&label=stars&labelColor=1d1e22&color=c58a2e" alt="GitHub stars"></a>
 </p>
 
@@ -620,9 +620,10 @@ itself, so a development build is never replaced by a release (`--update-force` 
 the updater: `--update-no-launch` (don't start the game afterwards) and `MHGU_UPDATE_API=<url>` (another "latest
 release" address).
 
-`make` fills `licenses\` with everything a copy has to carry: this project's `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt`
-(code compiled in), FFmpeg's license, and on Windows the licenses of the MSYS2 packages behind the bundled DLLs and
-the libraries linked in. `licenses\README.txt` lists those with their versions and where their exact source is, and
+`make` fills `licenses\` with everything a copy has to carry: this project's `LICENSE.txt`, `LICENSE-MIT.txt` (the
+original upstream code's MIT license), `THIRD_PARTY_NOTICES.txt` (code compiled in), FFmpeg's license, and on Windows
+the licenses of the MSYS2 packages behind the bundled DLLs and the libraries linked in. `licenses\README.txt` lists
+those with their versions and where their exact source is, and
 holds a written offer for the source of the LGPL DLL among them (libusb, which SDL3 uses): whoever publishes the
 release makes that offer, so keep those sources at hand for three years (the MSYS2 address it gives is one copy).
 
@@ -704,10 +705,13 @@ buttons), and screenshots come out black there.
 
 ## License
 
-MHGU Recomp's own code is under the MIT License (`LICENSE`). It builds on code from LAS Recomp and Forge, and
-bundles cimgui and Dear ImGui, AMD's FidelityFX SDK (FSR 3.1) and FSR-Vulkan, all under the MIT License too: see
-`THIRD_PARTY_NOTICES`. The license does not cover
-the game or its code, including the recompiled game code a build produces (`mhgugame.dll` / `mhgugame.so`).
+MHGU Recomp's own code in this fork is under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0,
+`LICENSE`), Copyright (c) 2026 MEKCCK. This repository is a fork of
+[morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp); the original upstream code is under the MIT License,
+Copyright (c) 2026 Rokk, and its notice and license are retained in `LICENSE-MIT` and reproduced in
+`THIRD_PARTY_NOTICES`. It builds on code from LAS Recomp and Forge, and bundles cimgui and Dear ImGui, AMD's
+FidelityFX SDK (FSR 3.1) and FSR-Vulkan, all under the MIT License too: see `THIRD_PARTY_NOTICES`. The license does
+not cover the game or its code, including the recompiled game code a build produces (`mhgugame.dll` / `mhgugame.so`).
 
 ## Legal
 

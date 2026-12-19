@@ -587,8 +587,9 @@ $(O)/rt/hle/movie.o: $(FFMPEG_DIR)/.built
 $(O)/rt/hle/movie.o: RTFLAGS += -I$(FFMPEG_DIR)/include
 endif
 
-# The licenses a copy of the game folder must carry, in $(B)/licenses: this program's own (LICENSE) and its
-# THIRD_PARTY_NOTICES (code compiled in: LAS Recomp, Dear ImGui, cimgui, VulkanMemoryAllocator), FFmpeg's LGPL (in the
+# The licenses a copy of the game folder must carry, in $(B)/licenses: this program's own (LICENSE, plus LICENSE-MIT
+# for the original upstream code) and its THIRD_PARTY_NOTICES (code compiled in: LAS Recomp, Dear ImGui, cimgui,
+# VulkanMemoryAllocator), FFmpeg's LGPL (in the
 # executable), on Linux SDL3's and shaderc's (in the programs), and on Windows those of the MSYS2 packages behind the DLLs bundled and the libraries linked in
 # (bundle: tools/bundle_dlls.py, which lists them all with their versions and sources in licenses/README.txt).
 # The pipelines recorded in the common areas (extras/pipelines.list: the game's shader code hashes and render state,
@@ -608,7 +609,7 @@ $(B)/mhgurecomp-%.otf: extras/mhgurecomp-%.otf
 	cp $< $@
 cjkfont: $(addprefix $(B)/,$(CJK_FONTS))
 
-LICENSE_TXT = $(B)/licenses/LICENSE.txt $(B)/licenses/THIRD_PARTY_NOTICES.txt $(if $(AV_DEPS),$(B)/licenses/FFmpeg.txt) \
+LICENSE_TXT = $(B)/licenses/LICENSE.txt $(B)/licenses/LICENSE-MIT.txt $(B)/licenses/THIRD_PARTY_NOTICES.txt $(if $(AV_DEPS),$(B)/licenses/FFmpeg.txt) \
               $(if $(SDL_DEPS),$(B)/licenses/SDL3.txt) $(if $(SHADERC_DEPS),$(B)/licenses/shaderc.txt) \
               $(if $(ZSTD_DEPS),$(B)/licenses/zstd.txt)
 licenses: $(LICENSE_TXT)
@@ -620,7 +621,7 @@ $(B)/licenses/FFmpeg.txt: $(FFMPEG_DIR)/.built
 	@{ echo "This program contains FFmpeg $(FFMPEG_VER) (libavformat, libavcodec, libavutil), linked statically, under the"; \
 	   echo "GNU Lesser General Public License 2.1 or later (below). Its source code is the release at"; \
 	   echo "https://ffmpeg.org/releases/ffmpeg-$(FFMPEG_VER).tar.xz, built with the options in this program's Makefile (FFMPEG_CONF);"; \
-	   echo "the program's own source is at https://github.com/morerokk/MHGURecomp, to rebuild it with a changed FFmpeg."; \
+	   echo "the program's own source is at https://github.com/MHRelink/MHGURecomp (a fork of https://github.com/morerokk/MHGURecomp), to rebuild it with a changed FFmpeg."; \
 	   echo; cat $(FFMPEG_DIR)/src/COPYING.LGPLv2.1; } > $@
 
 $(B)/licenses/SDL3.txt: $(SDL3_DIR)/.built
