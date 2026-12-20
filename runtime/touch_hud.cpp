@@ -198,16 +198,12 @@ void draw_padlock(ImDrawList *dl, float cx, float cy, float s, bool closed, ImU3
     dl->AddLine(P(0.0f, 0.3f), P(0.0f, 0.52f), deep, 0.08f * s);
 }
 
-// The monster lock-on button: a padlock on the style's stick-base disc; gold (and ringed) while locked.
+// The monster lock-on button: the active icon set's own padlock button (lock.svg open, silver; lock-on.svg closed,
+// gold), drawn exactly like every other button (same ring, base, accents and pressed shrink).
 void draw_lock_button(ImDrawList *dl, float cx, float cy, float r, int style, float alpha, bool pressed) {
     const bool locked = lock_on_locked();
-    const float a = std::clamp(alpha, 0.0f, 1.0f), half = r * (pressed ? 0.93f : 1.0f);
-    draw_icon(dl, style, "stick-base", cx, cy, half, alpha);
-    const ImU32 ink = locked ? IM_COL32(255, 214, 92, (int)(255 * a)) : IM_COL32(244, 232, 200, (int)(255 * a));
-    draw_padlock(dl, cx, cy, r * 0.62f, locked, ink, IM_COL32(28, 20, 15, (int)(255 * a)));
-    if (locked)
-        dl->AddCircle(ImVec2(cx, cy), half * 0.98f, IM_COL32(255, 214, 92, (int)(235 * a)), 40,
-                      std::max(2.0f, half * 0.07f));
+    const float half = r * (pressed ? 0.93f : 1.0f);
+    draw_icon(dl, style, locked ? "lock-on" : "lock", cx, cy, half, alpha);
 }
 
 // One control at (cx, cy) with radius r (half the icon's square), in display pixels. pressed: the live state; knob

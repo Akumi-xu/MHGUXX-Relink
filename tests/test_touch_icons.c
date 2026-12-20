@@ -1,4 +1,4 @@
-// Host test for runtime/touch_icons.c: style names, the control -> icon rules, the bundled SVGs (32 styles x 110
+// Host test for runtime/touch_icons.c: style names, the control -> icon rules, the bundled SVGs (32 styles x 112
 // icons) and NanoSVG rasterization (non-empty pixels, transparent corners, straight alpha). Plain C, no SDL, no game
 // files. Run from the repo root (extras/touch-icons is found there; MHGU_TOUCH_ICON_DIR overrides):
 //   gcc -std=c11 -O2 -Iruntime -Ithird_party/nanosvg tests/test_touch_icons.c runtime/touch_icons.c -lm -o /tmp/test_touch_icons
@@ -33,11 +33,11 @@ static int g_checks;
         }                                                                                           \
     } while (0)
 
-// The 110 icons every style folder must hold: 34 basic, 54 weapons, 22 prowler.
+// The 112 icons every style folder must hold: 36 basic, 54 weapons, 22 prowler.
 static const char *const k_all_icons[] = {
     "anvil", "autorun", "b", "b-adept", "b-aerial", "b-striker",
     "b-valor", "capture", "dpad", "dpad-down", "dpad-left", "dpad-right",
-    "dpad-up", "home", "l", "l3", "minus", "plus",
+    "dpad-up", "home", "l", "l3", "lock", "lock-on", "minus", "plus",
     "r", "r3", "stick-base", "stick-knob", "stick-left", "stick-right",
     "y", "zl", "zr", "a-bow", "a-cb", "a-db", "a-gather",
     "a-gl", "a-gs", "a-hammer", "a-hbg", "a-horn", "a-ig",
@@ -132,7 +132,7 @@ static void test_control_rules(void) {
         { TOUCH_CTL_HOME, "home" }, { TOUCH_CTL_CAPTURE, "capture" }, { TOUCH_CTL_ANVIL, "anvil" },
         { TOUCH_CTL_COMBO1, "stick-base" }, { TOUCH_CTL_COMBO6, "stick-base" },
         { TOUCH_CTL_RSTICK_TOGGLE, "stick-base" }, { TOUCH_CTL_DPAD_TOGGLE, "dpad" },
-        { TOUCH_CTL_LOCK, "stick-base" },
+        { TOUCH_CTL_LOCK, "lock" },
     };
     char want[64];
 
@@ -301,7 +301,7 @@ static void test_control_rules(void) {
 }
 
 // Every control in every weapon/style/drawn state resolves to a name, and every resolved icon (deduplicated) is one
-// of the 110 bundled icons. Expects every icon the HUD can ask for.
+// of the 112 bundled icons. Expects every icon the HUD can ask for.
 static char g_resolved[128][64];
 static int g_nresolved;
 
@@ -337,7 +337,7 @@ static void test_all_controls_resolve(void) {
             }
         }
     }
-    CHECK(g_nresolved == 102);
+    CHECK(g_nresolved == 103);
     for (int r = 0; r < g_nresolved; r++) {
         bool known = false;
         for (size_t i = 0; i < sizeof k_all_icons / sizeof k_all_icons[0]; i++) {
@@ -348,7 +348,7 @@ static void test_all_controls_resolve(void) {
         }
         g_checks++;
         if (!known) {
-            fprintf(stderr, "FAIL: resolved icon \"%s\" is not one of the 110 bundled icons\n", g_resolved[r]);
+            fprintf(stderr, "FAIL: resolved icon \"%s\" is not one of the 112 bundled icons\n", g_resolved[r]);
             exit(1);
         }
     }
@@ -384,7 +384,7 @@ static char *read_whole_file(const char *path, size_t *size) {
 }
 
 static void test_svg_assets(const char *root) {
-    CHECK(sizeof k_all_icons / sizeof k_all_icons[0] == 110);
+    CHECK(sizeof k_all_icons / sizeof k_all_icons[0] == 112);
     for (int s = 0; s < TOUCH_ICON_STYLES; s++) {
         for (size_t i = 0; i < sizeof k_all_icons / sizeof k_all_icons[0]; i++) {
             size_t size = 0;
@@ -642,7 +642,7 @@ static void test_raster_all_icons(void) {
             rendered++;
         }
     }
-    CHECK(rendered == 550);
+    CHECK(rendered == 560);
 }
 
 // MHGU_TOUCH_ICON_DIR: honored as given (even a bad path -> no icons), default root is extras/touch-icons from the
