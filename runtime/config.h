@@ -215,12 +215,12 @@ enum { BOTTOM_BG_WALLPAPER, BOTTOM_BG_DARK, BOTTOM_BG_BLACK };
 // panel; WINDOWED: an ordinary window to move and size on any monitor, F11 on it for full screen there)
 enum { BOTTOM_WINDOW_FULL, BOTTOM_WINDOW_WINDOWED };
 #define BOTTOM_PANELS_DEFAULT "itembar@0,0 map@0,1 arts3v@2,0"  // (MHXX's quest screen: item, map below, Hunter Arts right)
-// The hub server used when ini Server is empty (runtime/net/ldn.c, server/): the project's public one (an Oracle
-// Cloud VM; a DuckDNS name, so it can move without a release). "" = no default.
+// The hub server used when ini Server is empty (runtime/net/ldn.c, server/): the project's public one
+// (hub.mekcck.online). "" = no default.
 // Note: the below server address should ideally only be used by MHGURecomp, or any forks that intend to be fully network-compatible with it.
 // If you are going to use the below server address on Android or iOS (mobile), please ensure that the "default" matchmaking key for public play is passed as `public-phone` and not empty.
 // This is to ensure gameplay remains stable on PC, while still allowing players to opt into crossplay by specifying a matchmaking key themselves.
-#define LDN_DEFAULT_SERVER "morerokk-mhgurecomp-ldnserver.duckdns.org"
+#define LDN_DEFAULT_SERVER "hub.mekcck.online"
 enum { UPDATES_ASK, UPDATES_AUTO, UPDATES_OFF };
 enum { HDR_GAMMA_OFF, HDR_GAMMA_22, HDR_GAMMA_24 };                   // [HDR] GammaCorrection
 enum { HDR_TONEMAP_VANILLA, HDR_TONEMAP_NONE, HDR_TONEMAP_RENODRT };  // [HDR] ToneMapper

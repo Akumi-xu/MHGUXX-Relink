@@ -242,7 +242,7 @@ nuevo. Desde la versión de PC, copia el contenido de `%APPDATA%\MHGURecomp\save
 `~/.local/share/MHGURecomp/save/save_0/`). Desde una Switch, usa los mismos archivos que usarías en PC. De vez en
 cuando, copia `save/save_0/` a tu PC como copia de seguridad.
 
-Las salas públicas por internet en Android se comparten con los jugadores de PC en el servidor de salas por defecto.
+Las salas públicas por internet en Android se comparten con los jugadores de PC en el servidor de salas por defecto (`hub.mekcck.online`).
 Una clave de emparejamiento (menú de ajustes, pestaña Red) sigue reservando las salas a un grupo de amigos.
 
 Para actualizar, instala el APK nuevo encima del antiguo: tus archivos del juego, partidas y ajustes se conservan.
@@ -339,7 +339,7 @@ Detalles: [docs/SETTINGS_UI.md](docs/SETTINGS_UI.md).
   fotogramas; Strict, un número fijo de fotogramas, más corto cuanto más altos son los fps)
 - `[Mouse]`: `MouseSensitivity` (1 = por defecto, de 0.1 a 10)
 - `[Multiplayer]`: `Port`, `Join` (direcciones de anfitriones fuera de tu LAN), `Server` (servidor de salas por
-  internet: vacío = el predeterminado, `Off` = ninguno, o `host[:puerto]`), `Key` (clave de emparejamiento: solo los
+  internet: vacío = el predeterminado `hub.mekcck.online`, `Off` = ninguno, o `host[:puerto]`), `Key` (clave de emparejamiento: solo los
   jugadores con la misma clave ven las salas de los demás; vacío = públicas), `SyncSmallMonsters`, `ShareUrgentCredit` (On por defecto: una misión Urgente que publicó otra persona
   también cuenta para ti al completarla, si la tienes desbloqueada), `ShareDeviantCredit` (On por defecto: lo mismo
   para las misiones de permiso especial, así se te desbloquea también el siguiente nivel)

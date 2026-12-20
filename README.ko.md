@@ -228,7 +228,7 @@ Android에서는 메뉴에 재시작이 없습니다(앱이 스스로 다시 시
 `%APPDATA%\MHGURecomp\save\save_0\`(Linux: `~/.local/share/MHGURecomp/save/save_0/`)의 내용을 복사하세요. Switch에서 옮겨 올 때는
 PC와 같은 파일을 사용하면 됩니다. 백업을 위해 가끔 `save/save_0/`을 PC로 복사해 두세요.
 
-Android의 공개 인터넷 집회소는 기본 집회소 서버에서 PC 플레이어와 함께 공유됩니다. 매치메이킹 키(설정 메뉴의
+Android의 공개 인터넷 집회소는 기본 집회소 서버(`hub.mekcck.online`)에서 PC 플레이어와 함께 공유됩니다. 매치메이킹 키(설정 메뉴의
 네트워크 탭)를 쓰면 친구들끼리만 집회소를 볼 수 있습니다.
 
 업데이트하려면 새 APK를 기존 앱 위에 설치하세요. 게임 파일, 세이브, 설정은 그대로 유지됩니다. **먼저 제거하지
@@ -313,7 +313,7 @@ Escape, Insert, F1, F7~F12는 리컴프가 사용하므로 지정할 수 없습�
   기다리므로 프레임 레이트가 높을수록 짧아집니다)
 - `[Mouse]`: `MouseSensitivity` (1 = 기본값, 0.1~10)
 - `[Multiplayer]`: `Port`, `Join`(LAN 밖에 있는 호스트의 주소), `Server`(인터넷 집회소용 집회소 서버:
-  비워 두면 기본 서버, `Off` = 사용 안 함, 또는 `host[:port]`), `Key`(매치메이킹 키: 같은 키를 쓰는 플레이어끼리만
+  비워 두면 기본 서버 `hub.mekcck.online`, `Off` = 사용 안 함, 또는 `host[:port]`), `Key`(매치메이킹 키: 같은 키를 쓰는 플레이어끼리만
   서로의 집회소를 볼 수 있습니다. 비워 두면 공개), `SyncSmallMonsters`,
   `ShareUrgentCredit`(기본값 On: 다른 사람이 수주한 긴급 퀘스트를 클리어하면 나도 클리어한 것으로 인정됩니다. 단, 그 퀘스트가
   나에게도 해금되어 있어야 합니다), `ShareDeviantCredit`(기본값 On: 이명 특수 허가 퀘스트도 마찬가지이며, 다음 레벨도
