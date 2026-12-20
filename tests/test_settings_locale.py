@@ -114,7 +114,7 @@ class SettingsLocaleTest(unittest.TestCase):
                      "FSR", "MSAA", "FXAA", "Discord", "Settings##main", "Settings##dropdown", "Settings##bind",
                      "A", "B", "X", "Y", "L", "R", "ZL", "ZR",
                      "Default: ",
-                     "MHGU Player"}  # (a language's own name, the Switch buttons' keybinds, a help line's prefix, the room name others see)
+                     "MHGU Player", "MHGU_SAVE_DIR"}  # (a language's own name, the Switch buttons' keybinds, a help line's prefix, the room name others see, an env var in open_cloud)
         visible = {text for text in literals(source) if text and
                    (text[0].isupper() or " " in text) and any(c.isalpha() for c in text) and
                    not re.fullmatch(r'(?:\w+@\d+,\d+ ?)+', text)}  # (not a bottom screen panel list: "map@0,0 target@0,2")

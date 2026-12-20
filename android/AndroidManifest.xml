@@ -79,5 +79,11 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true"
             android:exported="false" />
+        <!-- the cloud save page (android/java: CloudActivity.java): its layout is drawn for 1280x720 landscape and
+             scaled to the screen, so landscape; its screens and state survive the changes it lists. Started by
+             MHGUActivity.openCloud (the settings menu's MHGU CLOUD row, runtime/settings_panel.cpp). -->
+        <activity android:name="io.github.morerokk.mhgurecomp.CloudActivity"
+            android:exported="false" android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|uiMode" />
     </application>
 </manifest>

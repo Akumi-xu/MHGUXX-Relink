@@ -8,6 +8,19 @@ The touch controls' icon sets (extras/touch-icons, rasterized at run time by run
 extras/touch-icons/LICENSE and extras/touch-icons/README.md. The official/ sets use CAPCOM's official weapon item
 icons, whose copyright belongs to CAPCOM and is not covered by that license.
 
+The MHGU CLOUD save feature (cloud/, android/java/io/github/mhsave/, android/java/io/github/morerokk/mhgurecomp/
+CloudActivity.java and CloudFiles.java, android/libs/, runtime/cloud.h, runtime/cloud_panel.h and
+runtime/cloud_panel.cpp) is a separate work under the MIT License, Copyright (c) 2026 MEKCCK, Copyright (c) 2026
+MHGU-Relink contributors and Copyright (c) 2026 NovemLaurant (CLOUD integration): see cloud/LICENSE, reproduced
+below. Its third-party dependencies keep their own licenses, listed with full texts in
+cloud/licenses/PC-dependencies.txt (Windows Rust crates) and cloud/licenses/Android-dependencies.txt (Android JARs).
+
+The federated hub servers in server/federated/ (Go, Python and Rust implementations, tests, examples and their
+documentation) are a separate work under the GNU General Public License, version 3.0 only (GPL-3.0-only): see
+server/federated/LICENSE. They are based on the original hub server in server/original/, Copyright (c) 2026 Rokk,
+whose MIT notice is kept in server/federated/LICENSE-MIT and reproduced below; see server/federated/NOTICE.md.
+server/original/ and the rest of MHGU Recomp keep their own licenses.
+
 MHGU Recomp includes or is derived from the following third-party software. Each keeps its own license, reproduced
 below.
 
@@ -47,6 +60,16 @@ below.
   tools/subset_cjk_font.py; it keeps the font's own name, which does not use the Reserved Font Name.
 - NanoSVG (third_party/nanosvg): the SVG parser and rasterizer that draws the touch controls' icons
   (runtime/touch_icons.c). zlib License, Copyright (c) 2013-14 Mikko Mononen; reproduced below.
+- MHGU CLOUD (cloud/): the cloud save integration, save conversion code and UI/WebDAV host code (Windows Rust crate
+  cloud/pc, Android converters and cloud UI, cloud/tests, runtime/cloud.h and runtime/cloud_panel.*), adapted from
+  MHRelink/MHGU-XX-Relink. MIT License, Copyright (c) 2026 MEKCCK, Copyright (c) 2026 MHGU-Relink contributors and
+  Copyright (c) 2026 NovemLaurant (CLOUD integration); the license is kept in cloud/LICENSE and reproduced below.
+  Third-party dependencies keep their own licenses: cloud/licenses/PC-dependencies.txt (62 Windows Rust crates) and
+  cloud/licenses/Android-dependencies.txt (OkHttp, Okio, Kotlin stdlib, annotations JARs).
+- Federated hub servers (server/federated/): the Go, Python and Rust MHGF v3 federation implementations and their
+  tests, examples and documentation. GPL-3.0-only (server/federated/LICENSE and NOTICE.md); based on the original Go
+  hub server in server/original/, MIT License, Copyright (c) 2026 Rokk (server/federated/LICENSE-MIT). The original
+  hub server stays MIT; GPL-3.0-only applies only to server/federated/.
 
 Libraries the program uses that are not part of this repository (SDL3, shaderc, the Vulkan loader, and on Windows
 the GCC runtime linked in) keep their own licenses. The Windows build collects those of everything it ships or links
@@ -550,3 +573,32 @@ appreciated but is not required.
 2. Altered source versions must be plainly marked as such, and must not be
 misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
+
+
+================================================================================
+MHGU CLOUD (cloud/)
+================================================================================
+
+MIT License
+
+Copyright (c) 2026 MEKCCK
+Copyright (c) 2026 MHGU-Relink contributors
+Copyright (c) 2026 NovemLaurant (CLOUD integration)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

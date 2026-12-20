@@ -45,7 +45,9 @@
 | **帧率** | 帧率可设在 30 到 240 fps 之间，并修复了 GU 在模拟器上高帧率运行时通常会出现的 bug |
 | **操作** | 几乎支持所有手柄（SDL），同时原生支持键盘鼠标。 |
 | **触控操作（Android）** | 屏幕虚拟摇杆、拖动视角、面板/肩键、十字键与快捷按钮；可选 32 套图标，图标随武器、狩猎风格和猎猫变化；带布局编辑器，设置菜单也支持触屏操作。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **云存档（Windows / Android）** | **MHGU CLOUD**：使用坚果云（JianguoYun / Nutstore）WebDAV 备份、上传、下载和恢复存档，保留本地 ZIP 归档，并支持 MHGU 与 3DS MHXX 存档双向转换。详情见 [cloud/README.md](cloud/README.md) |
 | **多人游戏** | 通过「本地联机」（Local Wireless）功能进行在线游戏。预置了一台在线服务器，你也可以自己架设服务器，或者转发 39500 端口直接与好友连接。 |
+| **联邦服务器** | 大厅服务器包含原版 Go 实现，以及 Go、Python、Rust 三种 **MHGF v3** 联邦实现：通过 TLS 控制面、签名服务器广告、对等发现和直连/打洞/中继，把不同服务器上的集会所连接起来。见 [server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md) |
 | **多人游戏选项** | 小型怪物在玩家之间同步，怪物体力可按玩家人数缩放，村任务可在多人集会所中进行，紧急任务对所有人计入 |
 | **便利性改进** | 可按 A 快进无法跳过的过场动画，游戏内的 PC 设置菜单（F1 或 `Plus`+`Minus`），Discord 状态显示（Rich Presence） |
 | **延迟补偿** | 网络修复和改进的联机代码，与新世代的怪物猎人作品类似。 |
@@ -261,7 +263,11 @@ Escape、Insert、F1 以及 F7 到 F12 被重编译层保留，无法绑定。
 
 如果你只想和好友或固定队伍一起玩，请在 F1 菜单中设置匹配密钥。设置了匹配密钥的玩家只能看到密钥相同的人。
 
-如果你想自己架设 LDN 服务器，请参阅 [server/README.md](server/README.md)。如果无法连接大厅服务器，屏幕顶部会出现提示。我会尽量让 LDN 服务器 24/7 在线。
+如果你想自己架设 LDN 服务器，请参阅 [server/original/README.md](server/original/README.md)。如果无法连接大厅服务器，屏幕顶部会出现提示。我会尽量让 LDN 服务器 24/7 在线。
+
+### 联邦服务器
+
+除了 [server/original/](server/original/) 中的原版 Go 服务器（[构建与运行](server/original/README.md)），仓库还在 [server/federated/](server/federated/) 下提供了 Go、Python/asyncio 和 Rust/tokio 三种联邦服务器。它们保持原版服务器面向游戏的协议不变，并增加 **MHGF v3**：TLS 控制面、签名服务器广告、对等发现（`PEERS3`），以及直连或打洞连接（中继作为后备），让不同大厅服务器上的玩家能够互相发现并加入对方的集会所（同一游戏端口还同时支持五款游戏）。参见 [server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md)、[docs/FEDERATION-V3.md](docs/FEDERATION-V3.md) 和发布说明 [docs/RELEASE-V3.md](docs/RELEASE-V3.md)。`server/federated/` 是单独的作品，采用 **GPL-3.0-only**；见[许可证](#许可证)。
 
 如果想和好友一起玩，也可以不用 LDN 服务器进行多人游戏。主机需要转发相应端口（默认 39500 TCP/UDP），所有客户端都要在 .ini 文件中填写主机的 IP 地址。（`Join = xxx.xxx.xxx.xxx`）
 
@@ -302,6 +308,16 @@ RoomPassword =       ; optional: a password for the room
 - 如需与 Ryujinx 玩家组成私人队伍，请把 `RyuPassphrase` 设为 `Ryujinx-` 后接恰好 8 位十六进制数字（例如 `Ryujinx-1a2b3c4d`），并让 Ryujinx 玩家输入同一个口令。其他任何内容（包括打错字）都视为没有口令，也就是说你的大厅是**公开**的。Ryujinx 也是这样处理的。
 - 同时有 Ryujinx 玩家和房间玩家的集会所测试得最少。如果在那里遇到奇怪的情况（例如任务中玩家看不到彼此），请试试只有 Ryujinx 玩家或只有房间玩家的集会所。
 - 如果有人离开并重新加入跨平台集会所之后情况变得奇怪，请新建一个集会所。
+
+## 云存档（MHGU CLOUD）
+
+本构建还包含 **MHGU CLOUD**：Windows 上位于主机设置菜单内的云存档面板，以及 Android 上独立的云存档界面。它可以把存档备份为本地 ZIP、上传到坚果云（JianguoYun / Nutstore）WebDAV、列出/下载并恢复存档，还支持 MHGU 与 3DS MHXX 存档的双向转换。本地归档保存在 `MHGUCloud/archives`（Windows 在 `save_0` 旁；Android 在所选文件文件夹中）。恢复存档会替换全部三个角色槽，默认会先备份当前存档（可关闭）。
+
+- 从设置菜单打开：**F1**（或 `Plus`+`Minus`）→「显示」页顶部的 **MHGU CLOUD**。Windows 会在设置菜单上绘制 MHGU CLOUD 面板；Android 会打开 MHGU CLOUD 界面。
+- 在「连接设置」中填写坚果云登录邮箱，以及为「MHGU CLOUD」生成的应用密码（坚果云网页版 → 账户信息 → 安全选项 → 第三方应用管理），然后保存并测试连接。凭据保存在 Windows 凭据管理器 / Android Keystore 中，不写入 `mhgurecomp.ini`。
+- **请先在本机建立 MHGU 存档**，并在恢复或覆盖存档前回到游戏标题界面；上传、下载或恢复期间不要进入游戏或保存进度。Windows 首次使用前，请在坚果云根目录创建 `MH存档` 文件夹，并在其中创建 `MHGU` 和 `MHXX` 两个子目录；Android 首次上传会自动创建 `MHGU`。
+- **Windows** 需要程序旁有 `mhgu_cloud.dll`，并需要 Cargo（Rust stable）来构建它；正常构建和发布包会放在那里。**Android** 已内置该界面和网络依赖（`android/libs/`）。
+- 完整说明（目录约定、各操作说明、归档位置、构建与离线测试命令、Android WebDAV 列表兼容性测试）见 [cloud/README.md](cloud/README.md)。该功能是单独的 MIT 许可作品；版权人与依赖声明见 [cloud/LICENSE](cloud/LICENSE) 和 [cloud/licenses/](cloud/licenses/)，发布物会以 `licenses/MHGUCloud.txt` 与 `MHGUCloud-ThirdParty.txt` 分发。请勿提交个人存档或账号凭据。
 
 ## 赠送内容
 
@@ -385,6 +401,8 @@ RoomPassword =       ; optional: a password for the room
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
+4. 如要使用 Windows 的 MHGU CLOUD 云存档面板，请安装 [Rust](https://rustup.rs/) stable（含 Cargo），并确保 UCRT64 shell 中能运行 `cargo`：构建会把 `cloud/pc` 编译成 `mhgurecomp.exe` 旁的 `mhgu_cloud.dll`（见 [cloud/README.md](cloud/README.md)）。Linux 构建不需要 Rust。
+
 ### 2. 重编译与构建
 
 在 UCRT64 shell 中，于仓库文件夹下执行以下命令，游戏文件需放在一个包含 `exefs\` 和 `romfs\` 的文件夹中（与[安装](#安装)中相同）：
@@ -400,6 +418,7 @@ make -j4 GAME=/c/path/to/game      # compile everything into build/
 - `mhgurecomp.exe`，运行时；
 - `mhgugame.dll`，重编译后的游戏代码；
 - 它们所需的 MSYS2 DLL；
+- `mhgu_cloud.dll`，MHGU CLOUD 云存档面板的 Rust 库（从 exe 旁边加载；见[云存档（MHGU CLOUD）](#云存档mhgu-cloud)）；
 - `data\exefs` 和 `data\romfs`，指向你游戏文件的硬链接，因此不占用额外的磁盘空间。
 
 如果要在其他文件夹中游玩，把 `build\` 的内容复制过去即可；要更新那个文件夹，就把它们覆盖复制过去（如果 `data\` 已经存在，可以跳过）。构建结果中从不包含设置、缓存、模组或日志，所以你的 `mhgurecomp.ini` 等文件都会保持原样。或者运行 `run-game.bat`：它会运行 `build\mhgurecomp.exe`，并把设置、缓存、`mods\` 和 `log.txt` 放在 `run\` 中（`MHGU_HOME`），让 `build\` 保持干净。直接运行 `build\mhgurecomp.exe` 也可以，但这些文件就会写进 `build\`。
@@ -432,13 +451,13 @@ make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 
 在 Windows 上会生成 `dist\Windows-MHGURecomp.0.10.4.zip`；在 Linux 上（或在 WSL 中，配合 `B=build-linux O=obj-linux`）会生成 `dist/Linux-MHGURecomp.0.10.4.tar.gz`，它会保留程序的可执行权限。每个包中都有一个文件夹，内含 `mhgurecomp(.exe)`、`mhgugame.dll` / `.so`、`mhgurecomp-updater(.exe)`、附带的 DLL、`licenses\`、`bonus\system`（来自 `BONUS`，否则留空），以及空的 `data\`、`mods\` 和 `cheats\` 文件夹；绝不会包含任何游戏的内容，也不会包含构建文件夹中的设置、缓存或模组。`make dist` 会输出每个压缩包的 SHA-256。如果自上次 `make gen` 以来 `tools/gen.py` 或其他转换器源码有改动，它会停止：请先运行 `make gen`。
 
-在 Windows 上，如果安装了 Android SDK（见 [docs/research/android.md](docs/research/android.md)），`make dist` 还会生成 `dist\Android-MHGURecomp.0.10.4.apk`：仅限 arm64，内含 `pipelines.list`、`licenses`、`touch-icons` 和赠送存档，并用发布密钥签名。`ANDROID_DIST=` 可跳过它。Android 只会安装与已安装应用使用同一密钥签名的更新，所以每个版本都需要这个密钥：`%USERPROFILE%\.android\mhgurecomp-release.keystore`，以及同目录下 `mhgurecomp-release.keystore.pass` 中的密码。请备份好这两个文件，并把它们复制到每台用于发布版本的 PC 上。密钥不存在时 `make dist` 会停止；它绝不会自行生成新密钥。换用新密钥意味着玩家必须先卸载，而卸载会删除他们的游戏文件和存档。（密钥是用 `make PLATFORM=android release-key` 生成过一次的。）
+在 Windows 上，如果安装了 Android SDK（见 [docs/research/android.md](docs/research/android.md)），`make dist` 还会生成 `dist\Android-MHGURecomp.0.10.4.apk`：仅限 arm64，内含 `pipelines.list`、`licenses`、`touch-icons`、MHGU CLOUD 界面（含 `android/libs/`）和赠送存档，并用发布密钥签名。`ANDROID_DIST=` 可跳过它。Android 只会安装与已安装应用使用同一密钥签名的更新，所以每个版本都需要这个密钥：`%USERPROFILE%\.android\mhgurecomp-release.keystore`，以及同目录下 `mhgurecomp-release.keystore.pass` 中的密码。请备份好这两个文件，并把它们复制到每台用于发布版本的 PC 上。密钥不存在时 `make dist` 会停止；它绝不会自行生成新密钥。换用新密钥意味着玩家必须先卸载，而卸载会删除他们的游戏文件和存档。（密钥是用 `make PLATFORM=android release-key` 生成过一次的。）
 
 把这些压缩包（以及 APK）上传到一个标签与版本号完全一致（`0.10.4`，不带 `v`）的 GitHub release，作为正式版本发布，而不是预发布版本。更新器只看 GitHub 的“latest”版本，把它的标签与自身版本按数字比较（0.10.10 比 0.10.9 新），并选择以 `Windows-`（`.zip`）或 `Linux-`（`.tar.gz`，否则 `.zip`；也包括 `ArchLinux-`，这是 0.11.4 及以前使用的名称）开头的文件。GitHub 会记录每个上传文件的 SHA-256，更新器会校验它。如果要撤回一个有问题的版本，把它改为草稿或预发布版本即可：更新器就会把上一个版本当作最新版本。
 
 版本号来自 `git describe --tags`。不是恰好对应某个标签的构建（`0.10.3-4-gabc1234`）永远不会自我更新，因此开发版构建不会被正式版本替换（`--update-force` 可以强制更新）。用于测试更新器的选项：`--update-no-launch`（更新后不启动游戏）和 `MHGU_UPDATE_API=<url>`（另一个“latest release”地址）。
 
-`make` 会在 `licenses\` 中放入每份副本必须附带的全部内容：本项目的 `LICENSE.txt`、上游代码的 `LICENSE-MIT.txt`、`THIRD_PARTY_NOTICES.txt`（编译进程序的代码）、FFmpeg 的许可证，在 Windows 上还有附带 DLL 所对应的 MSYS2 软件包以及链接进程序的库的许可证。`licenses\README.txt` 列出了它们的版本以及对应源码的确切位置，并包含一份针对其中 LGPL DLL（libiconv，SDL3 使用它）源码的书面提供承诺：发布版本的人就是作出这项承诺的人，所以请把这些源码保留三年（其中给出的 MSYS2 地址是一份副本）。
+`make` 会在 `licenses\` 中放入每份副本必须附带的全部内容：本项目的 `LICENSE.txt`、上游代码的 `LICENSE-MIT.txt`、`THIRD_PARTY_NOTICES.txt`（编译进程序的代码）、FFmpeg 的许可证，在 Windows 上还有附带 DLL 所对应的 MSYS2 软件包以及链接进程序的库的许可证。MHGU CLOUD 功能自身的许可证与依赖声明以 `MHGUCloud.txt` 和 `MHGUCloud-ThirdParty.txt` 分发（APK 的 `assets/licenses/` 中也有）。`licenses\README.txt` 列出了它们的版本以及对应源码的确切位置，并包含一份针对其中 LGPL DLL（libiconv，SDL3 使用它）源码的书面提供承诺：发布版本的人就是作出这项承诺的人，所以请把这些源码保留三年（其中给出的 MSYS2 地址是一份副本）。
 
 exe 首次启动时会创建 `mods` 和 `cheats` 文件夹以及 ini 文件。之后玩家按上文所述放入自己的 `data\`。
 
@@ -480,11 +499,12 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 | 文件夹 | 内容 |
 | --- | --- |
 | `tools/` | 重编译器：`lifter.py`（ARM 转 C）、`neon.py`（NEON / VFP）、`gen.py`（整个模块）、`nso.py`，以及测试和研究工具 |
-| `runtime/` | 宿主端：CPU 状态、内核与线程、Switch 服务（`services/`、`hle/`）、网络（`net/`）、基于 Vulkan 的 NVN 图形 API（`nvn/`）、设置、输入、模组 |
+| `runtime/` | 宿主端：CPU 状态、内核与线程、Switch 服务（`services/`、`hle/`）、网络（`net/`）、基于 Vulkan 的 NVN 图形 API（`nvn/`）、设置、输入、模组、触控操作以及 Windows 云存档面板 |
 | `updater/` | `mhgurecomp-updater`：把 GitHub 上的最新版本安装到游戏文件夹中，然后启动游戏 |
-| `docs/` | `STATUS.md`：进度、设计笔记、逆向工程发现、调试选项 |
-| `android/` | Android 应用：清单文件、Java Activity 以及 APK 构建（`apk.mk`） |
-| `server/` | 用于在线多人游戏的大厅（LDN）服务器，见 [server/README.md](server/README.md) |
+| `docs/` | `STATUS.md`：进度、设计笔记、逆向工程发现、调试选项；`TOUCH-CONTROLS.md`、`FEDERATION.md`、`FEDERATION-V3.md`、`RELEASE-V3.md`、`SETTINGS_UI.md` |
+| `android/` | Android 应用：清单文件、Java Activity（含 MHGU CLOUD 界面与 `mhsave` 转换器）、`android/libs/` 云存档 JAR 以及 APK 构建（`apk.mk`） |
+| `server/` | 用于在线多人游戏的大厅（LDN）服务器：`server/original/`（原版 Go 服务器，[构建与运行](server/original/README.md)）与 `server/federated/`（Go、Python、Rust 的 MHGF v3 联邦实现，GPL-3.0-only）；总览见 [server/README.md](server/README.md) |
+| `cloud/` | MHGU CLOUD：Windows Rust 包（`cloud/pc`）、Java 转换器与测试、`cloud/LICENSE`、`cloud/licenses/` 依赖声明与 [cloud/README.md](cloud/README.md) 说明 |
 | `tests/` | 仅在宿主端运行、不需要游戏文件的测试（设置、设置菜单、翻译） |
 | `third_party/` | 编译进程序的库的固定版本源码（SDL3、shaderc、FFmpeg、ImGui、FSR） |
 | `extras/` | `cheats/`：玩家可以复制到自己 `cheats` 文件夹中的金手指文件；`pipelines.list`；`touch-icons/`：32 套触控图标（GPL-3.0-only，见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)） |
@@ -492,6 +512,10 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 ## 许可证
 
 本 fork 中 MHGU Recomp 自身的代码采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)；上游原版代码仍采用 MIT 许可证，Copyright (c) 2026 Rokk，其版权声明与许可文本保留在 `LICENSE-MIT` 中，并转载于 `THIRD_PARTY_NOTICES`。本项目基于 LAS Recomp 和 Forge 的代码，并附带 cimgui 和 Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）以及 FSR-Vulkan，它们同样采用 MIT 许可证：见 `THIRD_PARTY_NOTICES`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。
+
+`cloud/` 中的 MHGU CLOUD 云存档集成与存档转换代码（Windows Rust 包、Android `mhsave` 转换器与 `CloudActivity`/`CloudFiles`、`android/libs/`、`runtime/cloud.h` 与 `runtime/cloud_panel.*`）是单独的作品，采用 MIT 许可证，版权归 MEKCCK、MHGU-Relink contributors 与 NovemLaurant（CLOUD integration）所有（Copyright (c) 2026 MEKCCK；Copyright (c) 2026 MHGU-Relink contributors；Copyright (c) 2026 NovemLaurant (CLOUD integration)）；见 `cloud/LICENSE`，其第三方依赖的许可见 `cloud/licenses/`。
+
+例外：`server/federated/` 下的联邦服务端是单独的作品，以 GNU 通用公共许可证第 3 版、且仅限此版本（`GPL-3.0-only`）发布，见 `server/federated/LICENSE` 与 `server/federated/NOTICE.md`。它们基于 `server/original/` 的原版 Go 服务端（MIT 许可证，Copyright (c) 2026 Rokk），其 MIT 声明按 MIT 许可证的要求保留在 `server/federated/LICENSE-MIT` 中作为署名。原版服务端及 MHGU Recomp 其余代码仍保持各自的许可证。
 
 ## 法律声明
 

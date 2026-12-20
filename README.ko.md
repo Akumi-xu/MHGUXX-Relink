@@ -47,7 +47,9 @@ Android에서 다시 구현했으며, 렌더링에는 Vulkan을 사용합니다.
 | **화면** | 모든 와이드스크린 화면 비율(16:10, 16:9 또는 그보다 넓은 비율) 지원, 울트라와이드용 HUD 조정 옵션 |
 | **프레임 레이트** | 30~240fps 사이의 원하는 프레임 레이트. 에뮬레이터에서 높은 프레임 레이트로 GU를 실행할 때 흔히 생기는 버그도 수정했습니다 |
 | **조작** | 거의 모든 컨트롤러 지원(SDL), 네이티브 키보드+마우스 지원. Android에는 32세트 아이콘, 레이아웃 편집기, 터치에 맞춘 설정 메뉴가 있는 화면 터치 조작도 있습니다: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **클라우드 저장(Windows / Android)** | **MHGU CLOUD**: JianguoYun(Nutstore) WebDAV로 세이브 백업·업로드·다운로드·복원, 로컬 ZIP 보관, MHGU와 3DS MHXX 세이브 양방향 변환을 지원합니다. 자세한 내용: [cloud/README.md](cloud/README.md) |
 | **멀티플레이** | "Local Wireless"(로컬 통신) 기능을 통한 온라인 플레이. 온라인 서버가 미리 설정되어 있지만, 직접 서버를 호스팅하거나 39500 포트를 포워딩해 친구와 직접 연결할 수도 있습니다. |
+| **연합 허브 서버** | 집회소 서버에는 원본 Go 구현과 Go·Python·Rust **MHGF v3** 연합 구현이 함께 있습니다. TLS 제어 평면, 서명된 서버 광고, 직접/릴레이 피어 연결로 서로 다른 서버의 집회소를 연결합니다: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **멀티플레이 옵션** | 플레이어 간 소형 몬스터 동기화, 플레이어 수에 따른 몬스터 체력 배율(선택), 멀티플레이 집회소에서 마을 퀘스트 플레이, 긴급 퀘스트 클리어를 모두에게 인정 |
 | **편의 기능** | 건너뛸 수 없는 컷신을 A로 빨리 감기, 게임 내 PC 설정 메뉴(F1 또는 `Plus`+`Minus`), Discord Rich Presence |
 | **랙 보정** | 최신 세대 몬스터 헌터 게임과 비슷한 네트워크 수정 및 개선된 넷코드 |
@@ -350,7 +352,11 @@ LAN이나 VLAN에서는 별도 설정 없이 바로 작동합니다. 같은 네�
 
 친구나 미리 모인 그룹과만 플레이하고 싶다면 F1 메뉴에서 매치메이킹 키를 설정하세요. 매치메이킹 키를 설정한 사람들은 같은 키를 쓰는 사람끼리만 서로 볼 수 있습니다.
 
-직접 LDN 서버를 호스팅하려면 [server/README.md](server/README.md)를 참고하세요. 집회소 서버에 연결할 수 없으면 화면 위쪽에 알림이 표시됩니다. LDN 서버는 가능한 한 24시간 내내 켜 두려고 합니다.
+직접 LDN 서버를 호스팅하려면 [server/original/README.md](server/original/README.md)를 참고하세요. 집회소 서버에 연결할 수 없으면 화면 위쪽에 알림이 표시됩니다. LDN 서버는 가능한 한 24시간 내내 켜 두려고 합니다.
+
+### 연합 허브 서버
+
+[server/original/](server/original/)의 원본 Go 서버([빌드 및 실행](server/original/README.md))와 함께, 저장소에는 [server/federated/](server/federated/)에 Go, Python/asyncio, Rust/tokio로 구현한 연합 허브 서버가 있습니다. 게임과 통신하는 프로토콜은 원본 서버와 같게 유지하면서 **MHGF v3**를 추가합니다: TLS 제어 평면, 서명된 서버 광고, 피어 발견(`PEERS3`), 그리고 릴레이를 대비책으로 둔 직접/홀펀칭 연결을 통해 서로 다른 허브 서버의 플레이어가 서로의 집회소를 찾아 참가할 수 있습니다(지원하는 다섯 게임이 같은 게임 포트를 공유합니다). [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md), [docs/FEDERATION-V3.md](docs/FEDERATION-V3.md), 릴리스 노트 [docs/RELEASE-V3.md](docs/RELEASE-V3.md)를 참고하세요. `server/federated/`는 **GPL-3.0-only**의 별도 저작물입니다([라이선스](#라이선스) 참고).
 
 친구와 함께 플레이할 때는 LDN 서버 없이도 멀티플레이를 할 수 있습니다. 호스트는 해당 포트(기본값 39500 TCP/UDP)를 포워딩해야 하고, 모든 클라이언트는 .ini 파일에 호스트의 IP 주소를 설정해야 합니다. (`Join = xxx.xxx.xxx.xxx`)
 
@@ -391,6 +397,16 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
 - Ryujinx 플레이어와 비공개 그룹으로 플레이하려면 `RyuPassphrase`를 `Ryujinx-` 뒤에 정확히 16진수 8자리를 붙인 값(예: `Ryujinx-1a2b3c4d`)으로 설정하고, Ryujinx 플레이어도 같은 값을 입력하게 하세요. 그 밖의 값은(오타도 포함) 패스프레이즈가 없는 것으로 처리되어 로비가 **공개**됩니다. Ryujinx도 같은 방식으로 동작합니다.
 - Ryujinx 플레이어와 룸 플레이어가 함께 있는 집회소는 테스트가 가장 덜 되어 있습니다. 그런 집회소에서 이상한 일이 생기면(예: 퀘스트에서 플레이어끼리 서로 보이지 않음) Ryujinx 플레이어만 있거나 룸 플레이어만 있는 집회소를 사용해 보세요.
 - 누군가 크로스플레이 집회소를 나갔다가 다시 들어온 뒤 상황이 이상해지면 새 집회소를 만드세요.
+
+## 클라우드 저장(MHGU CLOUD)
+
+이 빌드에는 **MHGU CLOUD**도 포함되어 있습니다. Windows에서는 호스트 설정 메뉴 안의 클라우드 저장 패널이고, Android에서는 별도의 화면입니다. 세이브를 로컬 ZIP으로 백업하고 JianguoYun(Nutstore) WebDAV에 업로드·목록 조회·다운로드·복원하며, MHGU와 3DS MHXX 세이브를 양방향으로 변환합니다. 로컬 보관 파일은 `MHGUCloud/archives`에 저장됩니다(Windows는 `save_0` 옆, Android는 선택한 파일 폴더 안). 복원 시 캐릭터 슬롯 세 개를 모두 바꾸며, 기본적으로 현재 세이브를 먼저 백업합니다.
+
+- 설정 메뉴에서 엽니다: **F1**(또는 `Plus`+`Minus`) → 화면(Display) 페이지 맨 위의 **MHGU CLOUD**. Windows에서는 메뉴 위에 MHGU CLOUD 패널을 그리고, Android에서는 MHGU CLOUD 화면을 엽니다.
+- **Connection settings**(연결 설정)에서 JianguoYun 로그인 이메일과 "MHGU CLOUD"용으로 만든 애플리케이션 비밀번호(Nutstore 웹 → 계정 정보 → 보안 → 서드파티 앱)를 입력하고 저장한 뒤 연결을 테스트하세요. 자격 증명은 Windows 자격 증명 관리자 / Android Keystore에 보관되며 `mhgurecomp.ini`에는 기록되지 않습니다.
+- **먼저 MHGU 세이브를 만든 뒤**, 복원하거나 덮어쓰기 전에 게임 타이틀 화면으로 돌아가세요. 업로드·다운로드·복원 중에는 게임에 들어가거나 저장하지 마세요. Windows에서는 처음 사용 전에 Nutstore 드라이브 루트에 `MH存档` 폴더를 만들고 그 안에 `MHGU`, `MHXX` 폴더를 만드세요. Android는 첫 업로드 때 `MHGU`를 자동으로 만듭니다.
+- **Windows**는 `mhgurecomp.exe` 옆에 `mhgu_cloud.dll`이 있어야 하며, 이를 빌드하려면 Cargo(Rust stable)가 필요합니다. 일반 빌드와 릴리스 아카이브가 함께 넣어 줍니다. **Android**는 해당 화면과 네트워크 라이브러리(`android/libs/`)가 이미 포함되어 있습니다.
+- 전체 안내(폴더 규칙, 각 작업 설명, 보관 위치, 빌드 및 오프라인 검사 명령, Android WebDAV 목록 호환성 테스트)는 [cloud/README.md](cloud/README.md)에 있습니다. 이 기능은 MIT 라이선스의 별도 저작물이며, 저작권자와 의존성 고지는 [cloud/LICENSE](cloud/LICENSE)와 [cloud/licenses/](cloud/licenses/)에 있고, 릴리스에는 `licenses/`의 `MHGUCloud.txt`와 `MHGUCloud-ThirdParty.txt`로 함께 배포됩니다. 개인 세이브나 계정 자격 증명을 저장소에 올리지 마세요.
 
 ## 보너스 콘텐츠
 
@@ -507,6 +523,10 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
    py -3 -m venv tools\venv
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
+
+4. Windows의 MHGU CLOUD 저장 패널을 쓰려면 [Rust](https://rustup.rs/) stable(Cargo 포함)을 설치하고 UCRT64 셸에서
+   `cargo`가 실행되는지 확인하세요. 빌드가 `cloud/pc`를 `mhgurecomp.exe` 옆의 `mhgu_cloud.dll`로 컴파일합니다
+   ([cloud/README.md](cloud/README.md) 참고). Linux 빌드에는 Rust가 필요 없습니다.
 
 ### 2. 리컴파일 및 빌드
 
@@ -665,11 +685,12 @@ Mesa의 소프트웨어 드라이버를 사용하세요. WSLg에서는 마우스
 | 폴더 | 내용 |
 | --- | --- |
 | `tools/` | 리컴파일러: `lifter.py`(ARM → C), `neon.py`(NEON / VFP), `gen.py`(모듈 전체), `nso.py`, 테스트 및 분석 도구 |
-| `runtime/` | 호스트 측: CPU 상태, 커널과 스레드, Switch 서비스(`services/`, `hle/`), 네트워킹(`net/`), Vulkan 기반 NVN 그래픽 API(`nvn/`), 설정, 입력, 모드 |
+| `runtime/` | 호스트 측: CPU 상태, 커널과 스레드, Switch 서비스(`services/`, `hle/`), 네트워킹(`net/`), Vulkan 기반 NVN 그래픽 API(`nvn/`), 설정, 입력, 모드, 터치 조작과 Windows 클라우드 패널 |
 | `updater/` | `mhgurecomp-updater`: GitHub의 최신 릴리스를 게임 폴더에 설치한 뒤 게임을 실행 |
-| `docs/` | `STATUS.md`: 진행 상황, 설계 메모, 리버스 엔지니어링 결과, 디버그 옵션 |
-| `android/` | Android 앱: 매니페스트, Java 액티비티, APK 빌드(`apk.mk`) |
-| `server/` | 온라인 멀티플레이용 집회소(LDN) 서버. [server/README.md](server/README.md) 참고 |
+| `docs/` | `STATUS.md`: 진행 상황, 설계 메모, 리버스 엔지니어링 결과, 디버그 옵션; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
+| `android/` | Android 앱: 매니페스트, Java 액티비티(MHGU CLOUD 화면과 `mhsave` 변환기 포함), `android/libs/` 클라우드 JAR, APK 빌드(`apk.mk`) |
+| `server/` | 온라인 멀티플레이용 집회소(LDN) 서버: `server/original/`(원본 Go 서버, [빌드 및 실행](server/original/README.md))과 `server/federated/`(Go·Python·Rust MHGF v3 연합 구현, GPL-3.0-only); 개요는 [server/README.md](server/README.md) |
+| `cloud/` | MHGU CLOUD: Windows Rust 패키지(`cloud/pc`), Java 변환기와 테스트, `cloud/LICENSE`, `cloud/licenses/` 의존성 고지, [cloud/README.md](cloud/README.md) 안내 |
 | `tests/` | 게임 파일이 필요 없는 호스트 전용 테스트(설정, 설정 메뉴, 번역) |
 | `third_party/` | 함께 빌드되는 라이브러리의 고정 소스(SDL3, shaderc, FFmpeg, ImGui, FSR) |
 | `extras/` | `cheats/`: 플레이어가 자신의 `cheats` 폴더에 복사할 수 있는 치트 파일, `pipelines.list` |
@@ -685,6 +706,15 @@ Dear ImGui, AMD의 FidelityFX SDK(FSR 3.1), FSR-Vulkan을 함께 포함하고 �
 리컴파일된 게임 코드(`mhgugame.dll` / `mhgugame.so`)에도 적용되지 않습니다. `extras/touch-icons`의 터치 아이콘 세트는
 별도의 저작물로 Copyright (C) 2026 MEKCCK, MHRelink, GPL-3.0-only(`extras/touch-icons/LICENSE`)이며, `official*`
 세트의 무기 그림은 CAPCOM 소유로 그 라이선스에 포함되지 않습니다.
+
+MHGU CLOUD 클라우드 저장 기능(`cloud/`, Android `mhsave` 변환기와 `CloudActivity`/`CloudFiles`, `android/libs/`,
+`runtime/cloud.h`, `runtime/cloud_panel.*`)은 MIT 라이선스의 별도 저작물이며, Copyright (c) 2026 MEKCCK,
+Copyright (c) 2026 MHGU-Relink contributors, Copyright (c) 2026 NovemLaurant (CLOUD integration)입니다: `cloud/LICENSE`
+참고. 서드파티 의존성은 각자의 라이선스를 `cloud/licenses/`에 유지합니다.
+
+예외: `server/federated/`의 연합 허브 서버는 GPL-3.0-only의 별도 저작물(`server/federated/LICENSE`, `NOTICE.md`)이며,
+`server/original/`의 원본 서버(MIT 라이선스, Copyright (c) 2026 Rokk; MIT 고지는 `server/federated/LICENSE-MIT`에
+출처 표시로 보존)를 기반으로 합니다. `server/original/`과 MHGU Recomp의 나머지는 각자의 라이선스를 유지합니다.
 
 ## 법적 고지
 

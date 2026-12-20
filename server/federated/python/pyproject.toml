@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mhgu-hub-py"
+version = "0.2.0"
+description = "MHGU hub server with MHGF federation (Python)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "GPL-3.0-only"}
+classifiers = [
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+]
+dependencies = ["cryptography>=41"]
+
+[project.scripts]
+mhgu-hub-py = "mhgu_hub.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["mhgu_hub*"]

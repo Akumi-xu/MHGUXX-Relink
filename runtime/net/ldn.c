@@ -5,7 +5,7 @@
 // (players joining or leaving, the hub's advertise data), and relays the game's packets between the players
 // (net.h, vsock.c). Only the host needs a reachable port.
 //
-// Internet hubs (ini [Multiplayer] Server, server/ in the repository): with a hub server, a created hub is also listed
+// Internet hubs (ini [Multiplayer] Server, server/original/ in the repository): with a hub server, a created hub is also listed
 // there, for players with the same matchmaking key (ini Key, empty: public) and port version, and Scan adds the
 // server's hubs to the LAN's. Joining one goes through the server, which splices the player's connection to one the
 // host opens for it: the same link as a direct connection, so nobody forwards a port. Game packets go by UDP through
@@ -217,7 +217,7 @@ typedef struct { char magic[4]; uint32_t token; uint8_t kind, flags, pad[2]; } U
 #define PUNCH_FAST_NS 15000000000ull  // punches / hellos every 200 ms this long after the address came, then every 2 s
 #define QUERY_FAST_NS 30000000000ull  // queries every second this long after the link came up or direct fell, then every 15 s
 
-// The hub server (server/server.go has the protocol): control frames like the link's; requests start with a header
+// The hub server (server/original/server.go has the protocol): control frames like the link's; requests start with a header
 // "MHGS", u16 LOBBY_PROTO, u16 PROTO_VERSION, room[16] (the matchmaking key's hash).
 #define LOBBY_PROTO 1
 #define LOBBY_PORT 39510
@@ -2022,7 +2022,7 @@ bool ldn_session_code(char *out, size_t size) {
     return true;
 }
 
-// A Hunter Search network, not a hub (server/server.go huntSearch): room for 2, 0xFF at advertise byte 0x1C (hubs have
+// A Hunter Search network, not a hub (server/original/server.go huntSearch): room for 2, 0xFF at advertise byte 0x1C (hubs have
 // 1). The 8 bytes before it, at 0x14, are the host's account id (ldn_account_id), not a constant.
 static bool hunt_search(const uint8_t *info) {
     const uint8_t *adv = info + NI_ADV;

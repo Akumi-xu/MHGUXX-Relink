@@ -46,7 +46,9 @@ graphics API are reimplemented on Windows, Linux and Android, with Vulkan for re
 | **Frame rate** | Framerates anywhere between 30-240 fps, with fixes for bugs that GU normally has on emulators at high frame rates |
 | **Controls** | Almost any controller is supported (SDL), as well as native keyboard+mouse support. |
 | **Touch controls (Android)** | On-screen stick, camera drag, face and shoulder buttons, D-pad and shortcuts, with 32 icon sets, icons that follow your weapon, style and Prowler, a layout editor and a touch-friendly settings menu. Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **Cloud saves (Windows / Android)** | **MHGU CLOUD**: back up, upload, download and restore your save with JianguoYun (Nutstore) WebDAV, keep local ZIP archives, and convert between MHGU and 3DS MHXX saves in either direction. Details: [cloud/README.md](cloud/README.md) |
 | **Multiplayer** | Online play through the "Local Wireless" feature. Comes preloaded with an online server, but you can also host your own or directly connect to friends by forwarding port 39500. |
+| **Federated hub servers** | The hub server comes as the original Go implementation and as Go, Python and Rust **MHGF v3** federated implementations for linking hubs across servers over TLS with signed advertisements and direct/relayed peers: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **Multiplayer options** | Small monsters are synced between players, monster HP optionally scaled by player count, Village quests playable in Multiplayer Hubs, Urgent and Deviant Quest credit for everyone |
 | **Quality of life** | Fast-forward unskippable cutscenes with A, an in-game PC settings menu (F1 or `Plus`+`Minus`), Discord Rich Presence |
 | **Lag compensation** | Networking fixes and improved netcode, similar to newer-gen Monster Hunter games. |
@@ -373,7 +375,11 @@ The game also comes with my own LDN server preloaded (server software for hostin
 
 If you only want to play with friends or premade groups, set a matchmaking key in the F1 menu. Everyone who has a matchmaking key set, can only see each other.
 
-See [server/README.md](server/README.md) if you want to host your own LDN server. If the hub server can't be reached, a notice at the top of the screen will tell you. I try to keep the LDN server up 24/7.
+See [server/original/README.md](server/original/README.md) if you want to host your own LDN server. If the hub server can't be reached, a notice at the top of the screen will tell you. I try to keep the LDN server up 24/7.
+
+### Federated hub servers
+
+Next to the original Go server in [server/original/](server/original/) ([build and run](server/original/README.md)), the repository carries federated hub servers in Go, Python/asyncio and Rust/tokio under [server/federated/](server/federated/). They keep the game-facing protocol of the original server and add **MHGF v3**: a TLS control plane, signed server advertisements, peer discovery (`PEERS3`) and direct or hole-punched connections with the relay as fallback, so players on different hub servers can find and join each other's hubs (and the five supported games share the game port). See [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md), [docs/FEDERATION-V3.md](docs/FEDERATION-V3.md) and the release notes in [docs/RELEASE-V3.md](docs/RELEASE-V3.md). `server/federated/` is a separate work under **GPL-3.0-only**; see [License](#license).
 
 You can also play multiplayer without an LDN server if you want to play with your friends. The host needs to forward the right port (39500 TCP/UDP by default), and all clients need to configure the host's IP address in their .ini file. (`Join = xxx.xxx.xxx.xxx`)
 
@@ -425,6 +431,16 @@ With both servers on, Ryujinx players and room players all play in the same hub.
 - For a private group with Ryujinx players, set `RyuPassphrase` to `Ryujinx-` followed by exactly 8 hex digits (for example `Ryujinx-1a2b3c4d`), and have the Ryujinx players enter the same one. Anything else (a typo too) counts as no passphrase, which means your lobby is **public**. Ryujinx does the same.
 - Hubs with both Ryujinx and room players are the least tested. If something odd happens there (players not seeing each other in a quest, for example), try a hub with only Ryujinx players or only room players.
 - If things get strange after someone left and rejoined a crossplay hub, make a new hub.
+
+## Cloud saves (MHGU CLOUD)
+
+The build also includes **MHGU CLOUD**, a cloud save panel for Windows (inside this settings menu) and an Android screen. It backs up your save to a local ZIP, uploads it to JianguoYun (Nutstore) WebDAV, lists, downloads and restores saves, and converts between MHGU and 3DS MHXX saves in either direction. Local archives are kept in `MHGUCloud/archives` (beside `save_0` on Windows; in the chosen files folder on Android). Restoring replaces all three character slots and makes a backup of the current save first unless you turn that off.
+
+- Open it from the settings menu: **F1** (or `Plus`+`Minus`) → **MHGU CLOUD** at the top of the Display page. On Windows it draws the MHGU CLOUD panel over the menu; on Android it opens the MHGU CLOUD screen.
+- In **Connection settings**, enter your JianguoYun login email and an application password made for "MHGU CLOUD" (Nutstore website → Account information → Security → Third-party apps), then save and test the connection. Credentials are kept in the Windows Credential Manager / Android Keystore, not in `mhgurecomp.ini`.
+- **Create an MHGU save first**, and return to the game's title screen before restoring or overwriting a save; don't enter the game or save while an upload, download or restore runs. On Windows, before the first use create the `MH存档` folder in the root of your Nutstore drive with the `MHGU` and `MHXX` folders inside; Android creates `MHGU` on the first upload.
+- **Windows** needs `mhgu_cloud.dll` beside `mhgurecomp.exe`, and Cargo (Rust stable) to build it; the normal build and release archive put it there. **Android** has the screen and its network libraries built in (`android/libs/`).
+- The full guide — directory conventions, how each action works and where archives go, build and offline check commands, and the Android WebDAV list compatibility test — is in [cloud/README.md](cloud/README.md). The feature is a separate MIT-licensed work; its copyright holders and dependency notices are in [cloud/LICENSE](cloud/LICENSE) and [cloud/licenses/](cloud/licenses/), and releases ship them in `licenses/` (as `MHGUCloud.txt` and `MHGUCloud-ThirdParty.txt`). Never commit personal saves or account credentials.
 
 ## Bonus content
 
@@ -547,6 +563,10 @@ The build recompiles the game code from your own copy of the game. Nothing in th
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
+4. For the Windows MHGU CLOUD save panel, install [Rust](https://rustup.rs/) stable (with Cargo) and make sure `cargo`
+   is available in the UCRT64 shell: the build compiles `cloud/pc` into `mhgu_cloud.dll` beside `mhgurecomp.exe`
+   (see [cloud/README.md](cloud/README.md)). Linux builds don't need Rust.
+
 ### 2. Recompile and build
 
 From the UCRT64 shell, in the repository folder, with your game files in a folder holding `exefs\` and `romfs\` (as
@@ -565,6 +585,7 @@ to `obj\`):
 - `mhgurecomp.exe`, the runtime;
 - `mhgugame.dll`, the recompiled game code;
 - the MSYS2 DLLs they need;
+- `mhgu_cloud.dll`, the MHGU CLOUD save panel's Rust library (loaded from beside the exe; see [Cloud saves](#cloud-saves-mhgu-cloud));
 - `data\exefs` and `data\romfs`, hard links to your game files, so they take no extra disk space.
 
 To play from another folder, copy the contents of `build\` there; to update that folder, copy them over it (`data\`
@@ -615,8 +636,8 @@ the game's, or the build folder's settings, caches or mods. `make dist` prints e
 `tools/gen.py` or the other translator sources changed since the last `make gen`: run that first.
 
 On Windows, when the Android SDK is installed (see [docs/research/android.md](docs/research/android.md)), `make dist`
-then also writes `dist\Android-MHGURecomp.0.10.4.apk`: arm64 only, with `pipelines.list`, `licenses`, `touch-icons` and the bonus
-save inside, signed with the release key. `ANDROID_DIST=` leaves it out. Android only installs an update signed with
+then also writes `dist\Android-MHGURecomp.0.10.4.apk`: arm64 only, with `pipelines.list`, `licenses`, `touch-icons`, the
+MHGU CLOUD screen (with `android/libs/`) and the bonus save inside, signed with the release key. `ANDROID_DIST=` leaves it out. Android only installs an update signed with
 the same key as the installed app, so every release needs that key: `%USERPROFILE%\.android\mhgurecomp-release.keystore`
 and its password in `mhgurecomp-release.keystore.pass` beside it. Keep both backed up and copy them to every PC that
 makes releases. `make dist` stops when the key isn't there; it never makes a new one by itself. A new key means
@@ -636,7 +657,9 @@ release" address).
 
 `make` fills `licenses\` with everything a copy has to carry: this project's `LICENSE.txt`, `LICENSE-MIT.txt` (the
 original upstream code's MIT license), `THIRD_PARTY_NOTICES.txt` (code compiled in), FFmpeg's license, and on Windows
-the licenses of the MSYS2 packages behind the bundled DLLs and the libraries linked in. `licenses\README.txt` lists
+the licenses of the MSYS2 packages behind the bundled DLLs and the libraries linked in. The MHGU CLOUD feature's own
+license and dependency notices are shipped as `MHGUCloud.txt` and `MHGUCloud-ThirdParty.txt` (also inside the APK's
+`assets/licenses/`). `licenses\README.txt` lists
 those with their versions and where their exact source is, and
 holds a written offer for the source of the LGPL DLL among them (libusb, which SDL3 uses): whoever publishes the
 release makes that offer, so keep those sources at hand for three years (the MSYS2 address it gives is one copy).
@@ -708,11 +731,12 @@ buttons), and screenshots come out black there.
 | Folder | What's in it |
 | --- | --- |
 | `tools/` | the recompiler: `lifter.py` (ARM to C), `neon.py` (NEON / VFP), `gen.py` (whole modules), `nso.py`, test and research tools |
-| `runtime/` | the host side: CPU state, kernel and threads, Switch services (`services/`, `hle/`), networking (`net/`), the NVN graphics API on Vulkan (`nvn/`), settings, input, mods |
+| `runtime/` | the host side: CPU state, kernel and threads, Switch services (`services/`, `hle/`), networking (`net/`), the NVN graphics API on Vulkan (`nvn/`), settings, input, mods, the touch controls and the Windows cloud panel |
 | `updater/` | `mhgurecomp-updater`: installs the latest GitHub release over the game folder, then starts the game |
-| `docs/` | `STATUS.md`: progress, design notes, reverse-engineering findings, debug options |
-| `android/` | the Android app: manifest, Java activities and the APK build (`apk.mk`) |
-| `server/` | the hub (LDN) server for online multiplayer, see [server/README.md](server/README.md) |
+| `docs/` | `STATUS.md`: progress, design notes, reverse-engineering findings, debug options; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
+| `android/` | the Android app: manifest, Java activities (including the MHGU CLOUD screen and `mhsave` converters), `android/libs/` cloud JARs and the APK build (`apk.mk`) |
+| `server/` | the hub (LDN) servers for online multiplayer: `server/original/` (original Go server, [build and run](server/original/README.md)) and `server/federated/` (Go, Python and Rust MHGF v3 federation, GPL-3.0-only); overview in [server/README.md](server/README.md) |
+| `cloud/` | MHGU CLOUD: Windows Rust crate (`cloud/pc`), Java converters and tests, `cloud/LICENSE`, `cloud/licenses/` dependency notices and the [cloud/README.md](cloud/README.md) guide |
 | `tests/` | host-only tests (settings, settings menu, translations) that need no game files |
 | `third_party/` | pinned sources of the libraries built in (SDL3, shaderc, FFmpeg, ImGui, FSR) |
 | `extras/` | `cheats/`: cheat files players can copy into their `cheats` folder; `pipelines.list`; `touch-icons/`: the 32 touch-control icon sets (GPL-3.0-only, see [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)) |
@@ -729,6 +753,16 @@ not cover the game or its code, including the recompiled game code a build produ
 The touch-control icon sets in `extras/touch-icons` are a separate work, Copyright (C) 2026 MEKCCK and MHRelink,
 licensed under GPL-3.0-only (`extras/touch-icons/LICENSE`); the `official*` sets' weapon art belongs to CAPCOM and
 is not covered by that license.
+
+The MHGU CLOUD save feature (`cloud/`, the Android `mhsave` converters and `CloudActivity`/`CloudFiles`, `android/libs/`,
+`runtime/cloud.h` and `runtime/cloud_panel.*`) is a separate work under the MIT License, Copyright (c) 2026 MEKCCK,
+Copyright (c) 2026 MHGU-Relink contributors and Copyright (c) 2026 NovemLaurant (CLOUD integration): see
+`cloud/LICENSE`; its third-party dependencies keep their own licenses in `cloud/licenses/`.
+
+Exception: the federated hub servers under `server/federated/` are a separate work under GPL-3.0-only
+(`server/federated/LICENSE` and `NOTICE.md`), based on the original hub server in `server/original/` (MIT License,
+Copyright (c) 2026 Rokk; its MIT notice is kept in `server/federated/LICENSE-MIT` as attribution). `server/original/`
+and the rest of MHGU Recomp keep their own licenses.
 
 ## Legal
 

@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+services:
+  hub-a:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    command:
+      - -addr
+      - :39510
+      - -web
+      - :39511
+      - -control-addr
+      - :39514
+      - -identity
+      - /data/identity
+      - -federation-state
+      - /data/federation
+      - -federation-name
+      - A
+      - -federation-allow
+      - "*"
+      - -advertise
+      - hub-a:39510
+      - -federate
+      - http://hub-b:39511
+    volumes:
+      - hub-a-data:/data
+    ports:
+      - "39510:39510/tcp"
+      - "39510:39510/udp"
+      - "39511:39511/tcp"
+      - "39514:39514/tcp"
+
+  hub-b:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    command:
+      - -addr
+      - :39510
+      - -web
+      - :39511
+      - -control-addr
+      - :39514
+      - -identity
+      - /data/identity
+      - -federation-state
+      - /data/federation
+      - -federation-name
+      - B
+      - -federation-allow
+      - "*"
+      - -advertise
+      - hub-b:39510
+      - -federate
+      - http://hub-a:39511
+    volumes:
+      - hub-b-data:/data
+    ports:
+      - "39520:39510/tcp"
+      - "39520:39510/udp"
+      - "39521:39511/tcp"
+      - "39524:39514/tcp"
+
+volumes:
+  hub-a-data:
+  hub-b-data:

@@ -258,7 +258,7 @@ answers, held 20 connections for 5 s, and let a 32 s hello through.
 ## Internet hubs through a hub server (2026-10-29, branch feat/ldn-server)
 
 Local Play over the internet without port forwarding, for friends (matchmaking key) and strangers (public), through
-our own lobby / relay server (server/, Go, stdlib only; server/README.md: build, run, self-host, Docker, systemd).
+our own lobby / relay server (server/original/, Go, stdlib only; server/original/README.md: build, run, self-host, Docker, systemd).
 Plan and security notes: docs/research/internet-hubs.md.
 - ini [Multiplayer] Server (empty: LDN_DEFAULT_SERVER in config.h, the public server below;
   Off: none; host[:port], default port 39510) and Key (matchmaking key; empty: public). Both in the settings menu
@@ -2378,7 +2378,7 @@ unchanged, so 5 plays with 4 and 3 as 4 did with 3 (a station says the host's ve
   turned on or off, which takes effect at the settings menu's rescan). The host drops a station's list that names
   another address, so nobody speaks for another hunter. Kept per address until the hunter leaves:
   ldn_mod_list_ips / ldn_mod_list_of. Older games pass 0xEC over (every handler checks its magic) and relay it.
-- With the listing (server/README.md "Link protocol 5"): HOST carries the host's list after the code (u16 n, cut
+- With the listing (server/original/README.md "Link protocol 5"): HOST carries the host's list after the code (u16 n, cut
   to 1024 bytes); a server that keeps lists ends HOSTED with flags byte 1, and only then does the host send MODS
   (frame 9) when its list changes. LIST / FIND answer HUBS5 to 5 (HUBS4 + each host's list; 24 full entries stay
   under the 64 KB frame). Kept from the last answers per hub (session id + BSSID): ldn_listed_mod_list(netinfo).

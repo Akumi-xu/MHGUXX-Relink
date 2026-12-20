@@ -905,6 +905,7 @@ static inline const char *settings_text_zh(const char *english) {
         {"How opaque the on-screen controls are: 30% (faint) to 100% (solid).", "屏幕控件的不透明度：30%（很淡）到 100%（完全不透明）。"},
         {"Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, reset, done or cancel.", "在游戏画面上打开布局编辑器：拖动控件即可移动，轻点即可选中，用顶部栏的按键调整大小、隐藏、重置、完成或取消。"},
         {"Puts every touch control back at its default place and size and shows the hidden ones again. The saved layout is removed.", "把所有触屏控件恢复到默认位置和大小，并重新显示隐藏的控件。已保存的布局会被删除。"},
+        {"MHGU CLOUD", "MHGU CLOUD"},
     };
     for (unsigned i = 0; i < sizeof zh / sizeof *zh; i++)
         if (!strcmp(zh[i].en, english)) return zh[i].zh;
@@ -1815,6 +1816,7 @@ static inline const char *settings_text_ko(const char *english) {
         {"How opaque the on-screen controls are: 30% (faint) to 100% (solid).", "화면 조작의 불투명도입니다. 30%(흐림)에서 100%(완전 불투명)까지입니다."},
         {"Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, reset, done or cancel.", "게임 화면 위에 레이아웃 편집기를 엽니다. 조작을 끌어 옮기고, 탭해서 선택하며, 막대에서 크기, 숨기기, 초기화, 완료, 취소를 고릅니다."},
         {"Puts every touch control back at its default place and size and shows the hidden ones again. The saved layout is removed.", "모든 터치 조작을 기본 위치와 크기로 되돌리고 숨긴 조작을 다시 표시합니다. 저장된 레이아웃은 삭제됩니다."},
+        {"MHGU CLOUD", "MHGU CLOUD"},
     };
     for (unsigned i = 0; i < sizeof ko / sizeof *ko; i++)
         if (!strcmp(ko[i].en, english)) return ko[i].ko;
@@ -2643,6 +2645,7 @@ static inline const char *settings_text(int language, const char *english) {
         {"How opaque the on-screen controls are: 30% (faint) to 100% (solid).", "Cuán opacos son los controles en pantalla: del 30% (tenue) al 100% (sólido)."},
         {"Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, reset, done or cancel.", "Abre el editor de diseño sobre el juego: arrastra un control para moverlo, tócalo para seleccionarlo y usa la barra para tamaño, ocultar, restablecer, listo o cancelar."},
         {"Puts every touch control back at its default place and size and shows the hidden ones again. The saved layout is removed.", "Devuelve cada control táctil a su posición y tamaño predeterminados y vuelve a mostrar los ocultos. Se elimina el diseño guardado."},
+        {"MHGU CLOUD", "MHGU CLOUD"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

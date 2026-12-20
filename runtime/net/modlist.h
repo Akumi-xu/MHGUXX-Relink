@@ -22,7 +22,7 @@ extern "C" {
 #define MODLIST_HEADER 10
 #define MODLIST_MASTER 1
 #define MODLIST_MAX 16384     // the most bytes of a list in the hub (F_AUX)
-#define MODLIST_HUB_MAX 1024  // ... and with a hub's listing on the hub server (server/server.go modsMax)
+#define MODLIST_HUB_MAX 1024  // ... and with a hub's listing on the hub server (server/original/server.go modsMax)
 
 // This game's list now, cut to max bytes (mods first, then cheats, whole names only): its length (0: max too small)
 uint32_t modlist_build(uint8_t *out, uint32_t max);

@@ -49,7 +49,9 @@ para el renderizado.
 | **Pantallas** | Cualquier relación de aspecto panorámica (16:10, 16:9 o más ancha), con opciones para ajustar el HUD en ultrapanorámico |
 | **Tasa de fotogramas** | Cualquier tasa entre 30 y 240 fps, con correcciones para los fallos que GU suele tener en los emuladores a fps altos |
 | **Controles** | Casi cualquier mando funciona (a través de SDL), y también hay soporte nativo para teclado y ratón. En Android hay además controles táctiles en pantalla con 32 juegos de iconos, editor de diseño y un menú de ajustes adaptado al táctil: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **Guardado en la nube (Windows / Android)** | **MHGU CLOUD**: copia de seguridad, subida, descarga y restauración de la partida mediante WebDAV de JianguoYun (Nutstore), archivos ZIP locales y conversión entre partidas de MHGU y de MHXX de 3DS en ambos sentidos. Detalles: [cloud/README.md](cloud/README.md) |
 | **Multijugador** | Juego en línea a través de la función "Local Wireless". Viene con un servidor en línea ya configurado, pero también puedes alojar el tuyo o conectarte directamente con amigos abriendo el puerto 39500 |
+| **Servidores hub federados** | El servidor de salas incluye la implementación original en Go y tres implementaciones federadas **MHGF v3** (Go, Python y Rust) para enlazar salas entre servidores con TLS, anuncios firmados y conexiones directas o por relé: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **Opciones multijugador** | Monstruos pequeños sincronizados entre jugadores, vida de los monstruos ajustable según el número de jugadores, misiones de la Aldea jugables en las Salas multijugador, misiones Urgentes completadas para todos |
 | **Comodidades** | Avanzar rápido las escenas que no se pueden saltar con A, un menú de ajustes de PC dentro del juego (F1 o `Plus`+`Minus`), Discord Rich Presence |
 | **Compensación de latencia** | Correcciones de red y un netcode mejorado, parecido al de los Monster Hunter más recientes |
@@ -382,9 +384,13 @@ incluido en este repositorio). Por defecto, esto te permite ver a otros jugadore
 Si solo quieres jugar con amigos o grupos ya formados, pon una clave de emparejamiento en el menú F1. Quienes tengan
 la misma clave solo se verán entre sí.
 
-Consulta [server/README.md](server/README.md) si quieres alojar tu propio servidor LDN. Si no se puede conectar con el
+Consulta [server/original/README.md](server/original/README.md) si quieres alojar tu propio servidor LDN. Si no se puede conectar con el
 servidor de salas, un aviso en la parte de arriba de la pantalla te lo dirá. Intento mantener el servidor LDN activo
 24/7.
+
+### Servidores hub federados
+
+Junto al servidor original en Go de [server/original/](server/original/) ([cómo compilarlo y ejecutarlo](server/original/README.md)), el repositorio incluye servidores hub federados en Go, Python/asyncio y Rust/tokio en [server/federated/](server/federated/). Conservan el protocolo del servidor original de cara al juego y añaden **MHGF v3**: un plano de control TLS, anuncios firmados de servidores, descubrimiento de pares (`PEERS3`) y conexiones directas o con perforación de NAT usando el relé como alternativa, para que los jugadores de distintos servidores hub puedan encontrar y unirse a las salas de los demás (y los cinco juegos compatibles comparten el puerto del juego). Consulta [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md), [docs/FEDERATION-V3.md](docs/FEDERATION-V3.md) y las notas de versión en [docs/RELEASE-V3.md](docs/RELEASE-V3.md). `server/federated/` es una obra aparte bajo **GPL-3.0-only**; ver [Licencia](#licencia).
 
 También puedes jugar en multijugador sin servidor LDN con tus amigos. El anfitrión tiene que abrir el puerto
 correspondiente (39500 TCP/UDP por defecto), y todos los demás tienen que poner la IP del anfitrión en su archivo
@@ -448,6 +454,16 @@ Con los dos servidores activos, los jugadores de Ryujinx y los de las salas mult
   salas multijugador.
 - Si las cosas van raras después de que alguien saliera y volviera a entrar en una sala de juego cruzado, crea una sala
   nueva.
+
+## Guardado en la nube (MHGU CLOUD)
+
+La compilación incluye también **MHGU CLOUD**, un panel de guardado en la nube para Windows (dentro del menú de ajustes) y una pantalla propia en Android. Permite guardar la partida en un ZIP local, subirla a WebDAV de JianguoYun (Nutstore), listar, descargar y restaurar partidas, y convertir entre partidas de MHGU y de MHXX de 3DS en ambos sentidos. Los archivos locales se guardan en `MHGUCloud/archives` (junto a `save_0` en Windows; en la carpeta de archivos elegida en Android). Restaurar sustituye los tres espacios de personaje y, salvo que lo desactives, hace antes una copia de la partida actual.
+
+- Ábrelo desde el menú de ajustes: **F1** (o `Plus`+`Minus`) → **MHGU CLOUD** en la parte superior de la página Pantalla. En Windows dibuja el panel MHGU CLOUD sobre el menú; en Android abre la pantalla MHGU CLOUD.
+- En **Connection settings** (ajustes de conexión), escribe tu correo de JianguoYun y una contraseña de aplicación creada para "MHGU CLOUD" (web de Nutstore → información de la cuenta → seguridad → aplicaciones de terceros), guarda y prueba la conexión. Las credenciales se guardan en el Administrador de credenciales de Windows / Android Keystore, no en `mhgurecomp.ini`.
+- **Crea primero una partida de MHGU** y vuelve a la pantalla de título antes de restaurar o sobrescribir una partida; no entres en el juego ni guardes mientras se ejecuta una subida, descarga o restauración. En Windows, antes del primer uso crea la carpeta `MH存档` en la raíz de tu unidad Nutstore con las carpetas `MHGU` y `MHXX` dentro; Android crea `MHGU` en la primera subida.
+- **Windows** necesita `mhgu_cloud.dll` junto a `mhgurecomp.exe` y Cargo (Rust stable) para compilarlo; la compilación normal y el archivo de versión lo colocan ahí. **Android** ya incluye la pantalla y sus bibliotecas de red (`android/libs/`).
+- La guía completa (convenciones de carpetas, cómo funciona cada acción, dónde van los archivos, comandos de compilación y comprobaciones sin conexión, y la prueba de compatibilidad de listas WebDAV en Android) está en [cloud/README.md](cloud/README.md). La función es una obra aparte con licencia MIT; sus titulares y avisos de dependencias están en [cloud/LICENSE](cloud/LICENSE) y [cloud/licenses/](cloud/licenses/), y las versiones los incluyen en `licenses/` (`MHGUCloud.txt` y `MHGUCloud-ThirdParty.txt`). No subas nunca partidas personales ni credenciales de cuenta.
 
 ## Contenido extra
 
@@ -581,6 +597,10 @@ datos del juego, así que primero necesitas los archivos del juego extraídos (v
    py -3 -m venv tools\venv
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
+
+4. Para el panel de guardado MHGU CLOUD de Windows, instala [Rust](https://rustup.rs/) stable (con Cargo) y asegúrate
+   de que `cargo` funciona en la terminal UCRT64: la compilación convierte `cloud/pc` en `mhgu_cloud.dll` junto a
+   `mhgurecomp.exe` (ver [cloud/README.md](cloud/README.md)). Las compilaciones de Linux no necesitan Rust.
 
 ### 2. Recompilar y compilar
 
@@ -749,11 +769,12 @@ como botones), y ahí las capturas de pantalla salen negras.
 | Carpeta | Qué contiene |
 | --- | --- |
 | `tools/` | el recompilador: `lifter.py` (ARM a C), `neon.py` (NEON / VFP), `gen.py` (módulos completos), `nso.py`, herramientas de prueba e investigación |
-| `runtime/` | la parte del host: estado de la CPU, kernel e hilos, servicios de Switch (`services/`, `hle/`), red (`net/`), la API gráfica NVN sobre Vulkan (`nvn/`), ajustes, entrada, mods |
+| `runtime/` | la parte del host: estado de la CPU, kernel e hilos, servicios de Switch (`services/`, `hle/`), red (`net/`), la API gráfica NVN sobre Vulkan (`nvn/`), ajustes, entrada, mods, los controles táctiles y el panel de nube de Windows |
 | `updater/` | `mhgurecomp-updater`: instala la última release de GitHub sobre la carpeta del juego y luego inicia el juego |
-| `docs/` | `STATUS.md`: progreso, notas de diseño, hallazgos de ingeniería inversa, opciones de depuración |
-| `android/` | la app de Android: manifiesto, actividades Java y la compilación del APK (`apk.mk`) |
-| `server/` | el servidor de salas (LDN) para el multijugador en línea, ver [server/README.md](server/README.md) |
+| `docs/` | `STATUS.md`: progreso, notas de diseño, hallazgos de ingeniería inversa, opciones de depuración; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
+| `android/` | la app de Android: manifiesto, actividades Java (incluida la pantalla MHGU CLOUD y los conversores `mhsave`), JAR de nube en `android/libs/` y la compilación del APK (`apk.mk`) |
+| `server/` | los servidores de salas (LDN) para el multijugador en línea: `server/original/` (servidor original en Go, [compilar y ejecutar](server/original/README.md)) y `server/federated/` (federación MHGF v3 en Go, Python y Rust, GPL-3.0-only); resumen en [server/README.md](server/README.md) |
+| `cloud/` | MHGU CLOUD: paquete Rust de Windows (`cloud/pc`), conversores y pruebas Java, `cloud/LICENSE`, avisos de dependencias en `cloud/licenses/` y la guía [cloud/README.md](cloud/README.md) |
 | `tests/` | pruebas que solo usan el host (ajustes, menú de ajustes, traducciones) y no necesitan archivos del juego |
 | `third_party/` | código fuente fijado de las bibliotecas incluidas (SDL3, shaderc, FFmpeg, ImGui, FSR) |
 | `extras/` | `cheats/`: archivos de trucos que los jugadores pueden copiar a su carpeta `cheats`; `pipelines.list` |
@@ -770,6 +791,16 @@ juego ni su código, incluido el código del juego recompilado que produce una c
 Los juegos de iconos táctiles de `extras/touch-icons` son una obra aparte, Copyright (C) 2026 MEKCCK y MHRelink, bajo
 GPL-3.0-only (`extras/touch-icons/LICENSE`); el arte de armas de los conjuntos `official*` pertenece a CAPCOM y no está
 cubierto por esa licencia.
+
+La función de guardado en la nube MHGU CLOUD (`cloud/`, los conversores Android `mhsave` y `CloudActivity`/`CloudFiles`,
+`android/libs/`, `runtime/cloud.h` y `runtime/cloud_panel.*`) es una obra aparte bajo la Licencia MIT, Copyright (c) 2026
+MEKCCK, Copyright (c) 2026 MHGU-Relink contributors y Copyright (c) 2026 NovemLaurant (CLOUD integration): ver
+`cloud/LICENSE`; sus dependencias de terceros conservan sus propias licencias en `cloud/licenses/`.
+
+Excepción: los servidores hub federados de `server/federated/` son una obra aparte bajo GPL-3.0-only
+(`server/federated/LICENSE` y `NOTICE.md`), basados en el servidor original de `server/original/` (Licencia MIT,
+Copyright (c) 2026 Rokk; su aviso MIT se conserva en `server/federated/LICENSE-MIT` como atribución). `server/original/`
+y el resto de MHGU Recomp conservan sus propias licencias.
 
 ## Aviso legal
 

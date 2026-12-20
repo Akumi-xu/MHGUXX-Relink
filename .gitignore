@@ -30,6 +30,18 @@ __pycache__/
 /third_party/zstd/
 /dist/
 
-# the hub server built in place (server/README.md)
-server/mhgurecomp-hubserver
-server/mhgurecomp-hubserver.exe
+# the hub server built in place (server/original/README.md)
+server/original/mhgurecomp-hubserver
+server/original/mhgurecomp-hubserver.exe
+# federated server builds and test caches (server/federated/*/README.md)
+server/federated/go/mhgu-hub-go
+server/federated/go/mhgu-hub-go.exe
+server/federated/go/mhgu-hub.identity
+server/federated/go/mhgu-hub.federation
+server/federated/go/mhgu-hub.players.db*
+server/federated/python/mhgu-hub.players.db*
+server/federated/rust/target/
+.pytest_cache/
+*.egg-info/
+# the Windows cloud save crate's build folder (cloud/README.md)
+cloud/pc/target/

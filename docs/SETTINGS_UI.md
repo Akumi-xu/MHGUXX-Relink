@@ -166,3 +166,16 @@ Regression tests cover all FSR quality presets, every new field's persistence,
 invalid enum/float/toggle input, saving with active FSR, staged disable followed
 by restart, and the maximum 256 quest overrides alongside the expanded schema.
 The panel test exercises provider/quality selection and saving with a gamepad.
+
+## MHGU CLOUD (Windows and Android)
+
+The top of the Display page has an **MHGU CLOUD** action row when the build has the cloud save feature: on Windows
+(`MHGU_CLOUD_WINDOWS`, set by the Makefile) and on Android. On Windows the row calls `open_cloud()` →
+`cloud_open()` with the current `<save>/save_0/system` path (UTF-8 through `plat_utf8_path`), and the MHGU CLOUD
+panel (`runtime/cloud_panel.cpp`, backed by the Rust crate in `cloud/pc` as `mhgu_cloud.dll` beside the exe) is drawn
+over the settings while `cloud_visible()`: the settings panel waits under it, `settings_panel_before_frame` only
+reserves Back/Escape for the cloud panel's own back stack, `cloud_hide()` clears it when the menu closes, and F1, Esc
+or the controller's Cancel move one level back through the cloud pages. On Android the row calls
+`MHGUActivity.openCloud()` through JNI, which starts `CloudActivity` with the current save's `system` file path; the
+activity handles its own UI and returns to the game. The guide, directory conventions, credentials handling and tests
+are in [cloud/README.md](../cloud/README.md).
