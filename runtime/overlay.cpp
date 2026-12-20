@@ -236,6 +236,10 @@ void overlay_toggle_settings(void) {
     g_settings_open = true;
     set_open(g_forge_open);
 }
+void overlay_toggle_forge(void) {  // host main thread: the Forge menu key, or the touch controls' anvil button
+    if (!g_enabled) return;
+    set_open(!g_forge_open);
+}
 void overlay_menu_chord(void) {
     if (!g_enabled) return;
     if (g_forge_open && !g_settings_open) { set_open(false); return; }  // (Forge's menu alone: closed)

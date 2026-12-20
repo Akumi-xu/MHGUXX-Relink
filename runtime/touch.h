@@ -27,14 +27,14 @@ typedef enum {
     TOUCH_CTL_AUTORUN,      // tap: lock forward running (until tapped again, the stick is touched or the weapon is drawn)
     TOUCH_CTL_HOME,         // tap: open the host settings menu
     TOUCH_CTL_CAPTURE,      // tap: save a screenshot
-    TOUCH_CTL_ANVIL,        // tap: edit the touch layout
+    TOUCH_CTL_ANVIL,        // tap: open Forge's menu (the mods' settings; the Forge menu key as a touch button)
     TOUCH_CTL_COUNT
 } TouchControl;
 
 // touch_input's return value: taps that are not gamepad buttons (bit set once).
 #define TOUCH_WANT_MENU       1u
 #define TOUCH_WANT_SCREENSHOT 2u
-#define TOUCH_WANT_EDIT       4u
+#define TOUCH_WANT_FORGE      4u
 
 typedef struct {
     float x, y;   // centre, window fractions (0..1)

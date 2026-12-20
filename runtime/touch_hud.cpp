@@ -146,7 +146,7 @@ void draw_control(ImDrawList *dl, int ctl, float cx, float cy, float r, int styl
 const char *control_label(int ctl) {
     static const char *const labels[TOUCH_CTL_COUNT] = {
         "Move stick", "Camera stick", "A", "B", "X", "Y", "X+A", "L", "R", "ZL", "ZR", "Plus", "Minus",
-        "D-pad", "L3", "R3", "Auto-run", "Home / menu", "Screenshot", "Customize layout",
+        "D-pad", "L3", "R3", "Auto-run", "Home / menu", "Screenshot", "Forge menu",
     };
     return ctl >= 0 && ctl < TOUCH_CTL_COUNT ? labels[ctl] : "?";
 }

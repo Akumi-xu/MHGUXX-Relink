@@ -44,10 +44,11 @@ Each control is a circle of diameter `size` × the window's height, centred at `
 | `autorun` | Tap: lock running forward. Holds the stick forward and R while the weapon is sheathed (so the hunter runs); a tap again, touching `stick_l`, opening a host menu, drawing the weapon or being a Prowler stops it. | `autorun` |
 | `home` | Tap: open the host settings menu (the gear button). | `home` |
 | `capture` | Tap: save a screenshot (`shots/shot_<time>_<n>.png`, as F12 does). | `capture` |
-| `anvil` | Tap: open the layout editor. | `anvil` |
+| `anvil` | Tap: open **Forge's menu** (the plugins' settings, the same menu as the Forge menu key / Insert; the anvil is the smithy icon). | `anvil` |
 
-`capture` and `anvil` are **hidden by default** (shown by the layout editor's **Show**); `home` is the small button at
-the top left. `touch.txt` (below) has the default positions and sizes.
+`home` and `anvil` are the two small buttons at the top left (home opens the host settings menu, anvil opens Forge's
+menu); `capture` is **hidden by default** (shown by the layout editor's **Show**). `touch.txt` (below) has the default
+positions and sizes.
 
 ![Default touch controls at 16:9](images/touch-controls-16x9.png)
 
@@ -84,6 +85,11 @@ settings/Forge windows. A pressed button shrinks a little; a stick's knob follow
   like a click was before).
 - **The game's menus**: either tap rows, or use the on-screen D-pad / A / B buttons. The touch controls stay where
   they are and are not rearranged when a menu opens.
+- **Forge's menu** (`anvil`): opens over the game as with the Forge menu key (`[Controls] ForgeMenuKey`, Insert by
+  default). While it is open the touch HUD is hidden and its own window takes the touches: tap/drag its widgets, and
+  close it with its title bar's X (or a controller's Cancel / Start+Back as before); closing it brings the HUD back.
+  The same menu is also reachable from the settings' **Mods** tab (**Open the Forge menu**), since Forge plugins may
+  add settings there.
 - **Game text entry / chat**: while typing, the controls and camera drag pause and the first finger is the mouse, as
   before. `MENU` keys, the pause key and `Pause` still work.
 - **Focus lost / app paused**: every finger is released (no held buttons left behind).
@@ -122,8 +128,8 @@ While **Touch controls** is on (Android default), the host settings panel switch
 
 ## Layout editor
 
-Open it with **Customize layout** in the Touch tab, or the `anvil` control. It draws the controls at their places over
-a dimmed game with a floating toolbar in the middle:
+Open it with **Customize layout** in the Touch tab. It draws the controls at their places over a dimmed game with a
+floating toolbar in the middle:
 
 - **Drag** a control to move it (any spot on the screen; it clamps to stay inside the window); **tap** one to select
   it (a highlight ring).

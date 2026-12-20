@@ -229,7 +229,8 @@ its own.
 **Touch controls:** on by default on Android. The home button at the top left opens the host settings menu, which
 works by touch: tap rows, use `-`/`+` on numbers, drag the list to scroll, and use the pinned **Back** / **Save**
 footer (or the on-screen keyboard for text). The settings' **Touch** tab picks one of the 32 icon sets and looks,
-the opacity, and opens the layout editor (the on-screen `anvil` does too); **Reset layout** goes back to the defaults.
+the opacity, and opens the layout editor; **Reset layout** goes back to the defaults. The small `anvil` button under
+the home button opens **Forge's menu** (the plugins' settings), as the Forge menu key does.
 The icons follow the weapon in hand, the hunting style and the Prowler, and the controls stay out of the way while
 you tap the game's own menus. A controller still works beside them. Details:
 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).

@@ -72,11 +72,11 @@ static const TouchDefault s_defaults_wide[TOUCH_CTL_COUNT] = {
     {ANCHOR_LEFT, 0.620f, 0.800f, 0.200f, false},
     {ANCHOR_LEFT, 0.330f, 0.940f, 0.070f, false},
     {ANCHOR_RIGHT, 0.600f, 0.940f, 0.070f, false},
-    // autorun, home, capture, anvil
+    // autorun, home, capture (hidden), anvil (shown: Forge's menu)
     {ANCHOR_LEFT, 0.205f, 0.470f, 0.085f, false},
     {ANCHOR_LEFT, 0.070f, 0.075f, 0.080f, false},
-    {ANCHOR_LEFT, 0.070f, 0.180f, 0.070f, true},
     {ANCHOR_LEFT, 0.070f, 0.285f, 0.070f, true},
+    {ANCHOR_LEFT, 0.070f, 0.180f, 0.070f, false},
 };
 static const TouchDefault s_defaults_narrow[TOUCH_CTL_COUNT] = {
     // stick_l, stick_r
@@ -100,11 +100,11 @@ static const TouchDefault s_defaults_narrow[TOUCH_CTL_COUNT] = {
     {ANCHOR_LEFT, 0.600f, 0.800f, 0.180f, false},
     {ANCHOR_LEFT, 0.330f, 0.940f, 0.070f, false},
     {ANCHOR_RIGHT, 0.500f, 0.940f, 0.070f, false},
-    // autorun, home, capture, anvil
+    // autorun, home, capture (hidden), anvil (shown: Forge's menu)
     {ANCHOR_LEFT, 0.205f, 0.470f, 0.085f, false},
     {ANCHOR_LEFT, 0.070f, 0.075f, 0.080f, false},
-    {ANCHOR_LEFT, 0.070f, 0.180f, 0.070f, true},
     {ANCHOR_LEFT, 0.070f, 0.285f, 0.070f, true},
+    {ANCHOR_LEFT, 0.070f, 0.180f, 0.070f, false},
 };
 
 static const TouchDefault *default_table(float aspect) {
@@ -534,7 +534,7 @@ void touch_finger_up(int finger) {
             case TOUCH_CTL_AUTORUN: s_autorun = !s_autorun; break;
             case TOUCH_CTL_HOME: s_wants |= TOUCH_WANT_MENU; break;
             case TOUCH_CTL_CAPTURE: s_wants |= TOUCH_WANT_SCREENSHOT; break;
-            case TOUCH_CTL_ANVIL: s_wants |= TOUCH_WANT_EDIT; break;
+            case TOUCH_CTL_ANVIL: s_wants |= TOUCH_WANT_FORGE; break;
             default: break;  // buttons, sticks and the D-pad are read while held
             }
         }

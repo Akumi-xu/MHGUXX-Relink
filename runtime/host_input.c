@@ -1830,7 +1830,7 @@ void host_input_update(void) {
     if (menu_a_hold) b |= B(BTN_A), script_b |= B(BTN_A);  // (a menu's left click held: no key behind it, as a press)
 
     // The on-screen touch controls (runtime/touch.c, Android): the buttons and sticks they hold, and the taps that open
-    // the host settings menu, take a screenshot, or edit the layout. Whenever the controls start or stop being active
+    // the host settings menu, take a screenshot, or open Forge's menu. Whenever the controls start or stop being active
     // (a host menu opens or closes, typing starts, they are turned off) every finger is let go, so no button is left
     // held after a menu opened while a finger was on it.
     static bool touch_active_prev;
@@ -1853,11 +1853,8 @@ void host_input_update(void) {
             snprintf(g_shot_request, sizeof g_shot_request, "shots/shot_%llu_%d.png", (unsigned long long)time(NULL),
                      nshot_touch++);
         }
-        if (want & TOUCH_WANT_EDIT) {
-            touch_edit_begin(0.0f);
-            overlay_toggle_settings();
-        }
-        if (want & (TOUCH_WANT_MENU | TOUCH_WANT_EDIT)) {
+        if (want & TOUCH_WANT_FORGE) overlay_toggle_forge();
+        if (want & (TOUCH_WANT_MENU | TOUCH_WANT_FORGE)) {
             touch_fingers_reset();
 #ifdef __ANDROID__
             touch_route_reset();

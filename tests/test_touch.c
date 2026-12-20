@@ -167,7 +167,7 @@ static const TestDef defs_wide[TOUCH_CTL_COUNT] = {
     {"minus", TC, -0.090f, 0.085f, 0.085f, false},  {"dpad", TL, 0.620f, 0.800f, 0.200f, false},
     {"l3", TL, 0.330f, 0.940f, 0.070f, false},      {"r3", TR, 0.600f, 0.940f, 0.070f, false},
     {"autorun", TL, 0.205f, 0.470f, 0.085f, false}, {"home", TL, 0.070f, 0.075f, 0.080f, false},
-    {"capture", TL, 0.070f, 0.180f, 0.070f, true},  {"anvil", TL, 0.070f, 0.285f, 0.070f, true},
+    {"capture", TL, 0.070f, 0.285f, 0.070f, true},  {"anvil", TL, 0.070f, 0.180f, 0.070f, false},
 };
 static const TestDef defs_narrow[TOUCH_CTL_COUNT] = {
     {"stick_l", TL, 0.205f, 0.735f, 0.300f, false}, {"stick_r", TR, 0.500f, 0.735f, 0.240f, false},
@@ -179,7 +179,7 @@ static const TestDef defs_narrow[TOUCH_CTL_COUNT] = {
     {"minus", TC, -0.090f, 0.085f, 0.085f, false},  {"dpad", TL, 0.600f, 0.800f, 0.180f, false},
     {"l3", TL, 0.330f, 0.940f, 0.070f, false},      {"r3", TR, 0.500f, 0.940f, 0.070f, false},
     {"autorun", TL, 0.205f, 0.470f, 0.085f, false}, {"home", TL, 0.070f, 0.075f, 0.080f, false},
-    {"capture", TL, 0.070f, 0.180f, 0.070f, true},  {"anvil", TL, 0.070f, 0.285f, 0.070f, true},
+    {"capture", TL, 0.070f, 0.285f, 0.070f, true},  {"anvil", TL, 0.070f, 0.180f, 0.070f, false},
 };
 
 static const TestDef *test_defs(float aspect) { return aspect >= 1.60f ? defs_wide : defs_narrow; }
@@ -233,7 +233,8 @@ static void test_edit_begin_lazy_load(void) {
               (double)e->ctl[TOUCH_CTL_STICK_L].x);
         CHECK(nearf(e->ctl[TOUCH_CTL_STICK_R].x, (asp_20_9() - 0.6f) / asp_20_9(), 2e-5f),
               "defaults loaded for the begin aspect: stick_r x=%g", (double)e->ctl[TOUCH_CTL_STICK_R].x);
-        CHECK(e->ctl[TOUCH_CTL_CAPTURE].hidden && e->ctl[TOUCH_CTL_ANVIL].hidden, "default hidden flag");
+        CHECK(e->ctl[TOUCH_CTL_CAPTURE].hidden && !e->ctl[TOUCH_CTL_ANVIL].hidden,
+              "default hidden flag (capture hidden, anvil shown for Forge's menu)");
     }
     touch_edit_cancel();
     const TouchLayout *live = touch_layout_current();
@@ -339,7 +340,7 @@ static void test_defaults(void) {
                   nearf(l.ctl[TOUCH_CTL_HOME].y, 0.075f, 1e-6f) && nearf(l.ctl[TOUCH_CTL_AUTORUN].y, 0.47f, 1e-6f),
               "y unchanged by aspect");
         CHECK(!l.ctl[TOUCH_CTL_AUTORUN].hidden && !l.ctl[TOUCH_CTL_HOME].hidden &&
-                  l.ctl[TOUCH_CTL_CAPTURE].hidden && l.ctl[TOUCH_CTL_ANVIL].hidden,
+                  l.ctl[TOUCH_CTL_CAPTURE].hidden && !l.ctl[TOUCH_CTL_ANVIL].hidden,
               "hidden controls");
     }
     // The two tiers meet at aspect 1.6: 16:9 and 20:9 are wide, 4:3 is narrow.
@@ -457,7 +458,7 @@ static void test_save_load(void) {
         CHECK(strstr(txt, "stick_l 0.2 0.7 0.3 0\n") != NULL, "stick_l line: %s", txt);
         CHECK(strstr(txt, "a 0.8 0.5 0.12 1\n") != NULL, "a line");
         CHECK(strstr(txt, "capture 0.3 0.4 0.08 0\n") != NULL, "capture line");
-        CHECK(strstr(txt, "anvil 0.33 0.36 0.07 1\n") != NULL, "anvil line");
+        CHECK(strstr(txt, "anvil 0.33 0.36 0.07 0\n") != NULL, "anvil line");
         int entries = 0;
         for (const char *p = txt; *p;) {
             const char *eol = strchr(p, '\n');
@@ -472,7 +473,7 @@ static void test_save_load(void) {
     memset(&got, 0x5a, sizeof got);
     CHECK(touch_layout_load(&got, asp_16_9()), "load saved file");
     check_layout_close(&got, &custom, 2e-6f, "save/load roundtrip");
-    CHECK(got.ctl[TOUCH_CTL_A].hidden && !got.ctl[TOUCH_CTL_CAPTURE].hidden && got.ctl[TOUCH_CTL_ANVIL].hidden,
+    CHECK(got.ctl[TOUCH_CTL_A].hidden && !got.ctl[TOUCH_CTL_CAPTURE].hidden && !got.ctl[TOUCH_CTL_ANVIL].hidden,
           "hidden roundtrip");
 
     // overwriting an existing file (and the rename-over-existing path)
@@ -624,7 +625,7 @@ static void test_parse(void) {
           "r duplicate: last wins");
     CHECK(l.ctl[TOUCH_CTL_AUTORUN].x == d.ctl[TOUCH_CTL_AUTORUN].x && l.ctl[TOUCH_CTL_AUTORUN].size == d.ctl[TOUCH_CTL_AUTORUN].size,
           "autorun untouched default");
-    CHECK(l.ctl[TOUCH_CTL_ANVIL].hidden, "anvil untouched default hidden");
+    CHECK(!l.ctl[TOUCH_CTL_ANVIL].hidden, "anvil untouched default shown");
 
     // tabs and CRLF
     CHECK(write_text(TMP_PATH, "  a\t0.6\t0.5\t0.2\t0\r\n"), "write tab/CRLF fixture");
@@ -839,9 +840,9 @@ static void test_buttons_and_taps(void) {
           s.rx, s.ry);
     touch_finger_up(30);
 
-    // ---- taps: HOME visible by default; CAPTURE and ANVIL made visible in touch.txt
+    // ---- taps: HOME and ANVIL are visible by default; CAPTURE made visible in touch.txt
     fresh();
-    CHECK(write_text(TMP_PATH, "capture 0.039375 0.18 0.07 0\nanvil 0.039375 0.285 0.07 0\n"), "write tap fixture");
+    CHECK(write_text(TMP_PATH, "capture 0.039375 0.285 0.07 0\nanvil 0.039375 0.18 0.07 0\n"), "write tap fixture");
     touch_layout_reload(asp_16_9());
     // HOME: pressed while down, tap on release, one frame only
     finger_down_ctl(40, TOUCH_CTL_HOME);
@@ -860,14 +861,14 @@ static void test_buttons_and_taps(void) {
 
     // ANVIL
     tap_ctl(42, TOUCH_CTL_ANVIL);
-    CHECK(frame_zero(&s, -1, false) == TOUCH_WANT_EDIT, "ANVIL tap -> TOUCH_WANT_EDIT");
-    CHECK(frame_zero(&s, -1, false) == 0, "TOUCH_WANT_EDIT once");
+    CHECK(frame_zero(&s, -1, false) == TOUCH_WANT_FORGE, "ANVIL tap -> TOUCH_WANT_FORGE");
+    CHECK(frame_zero(&s, -1, false) == 0, "TOUCH_WANT_FORGE once");
 
     // Several taps before the next touch_input: all bits returned together
     tap_ctl(43, TOUCH_CTL_HOME);
     tap_ctl(44, TOUCH_CTL_CAPTURE);
     tap_ctl(45, TOUCH_CTL_ANVIL);
-    CHECK(frame_zero(&s, -1, false) == (TOUCH_WANT_MENU | TOUCH_WANT_SCREENSHOT | TOUCH_WANT_EDIT),
+    CHECK(frame_zero(&s, -1, false) == (TOUCH_WANT_MENU | TOUCH_WANT_SCREENSHOT | TOUCH_WANT_FORGE),
           "three taps -> three bits");
     CHECK(frame_zero(&s, -1, false) == 0, "bits cleared after one frame");
 
@@ -1555,8 +1556,8 @@ static void test_editor(void) {
     CHECK(touch_edit_rect(TOUCH_CTL_A, 1000.0f, 500.0f, &cx, &cy, &r), "edit_rect A true");
     CHECK(nearf(cx, 500.0f, 1e-3f) && nearf(cy, 250.0f, 1e-3f) && nearf(r, 50.0f, 1e-3f), "edit_rect A (%g,%g,%g)",
           (double)cx, (double)cy, (double)r);
-    CHECK(touch_edit_rect(TOUCH_CTL_ANVIL, 1000.0f, 500.0f, &cx, &cy, &r), "edit_rect shows hidden controls");
-    CHECK(touch_control_rect(TOUCH_CTL_ANVIL, 1000.0f, 500.0f, &cx, &cy, &r) == false, "live rect hides anvil");
+    CHECK(touch_edit_rect(TOUCH_CTL_CAPTURE, 1000.0f, 500.0f, &cx, &cy, &r), "edit_rect shows hidden controls");
+    CHECK(touch_control_rect(TOUCH_CTL_ANVIL, 1000.0f, 500.0f, &cx, &cy, &r), "live rect shows the anvil (shown default)");
     CHECK(touch_control_rect(TOUCH_CTL_CAPTURE, 1000.0f, 500.0f, &cx, &cy, &r) == false, "live capture still hidden");
     CHECK(touch_control_rect(TOUCH_CTL_A, 1000.0f, 500.0f, &cx, &cy, &r) && nearf(cx, before.ctl[TOUCH_CTL_A].x * 1000.0f, 1e-3f),
           "live A unchanged while editing");
@@ -1584,7 +1585,7 @@ static void test_editor(void) {
         check_layout_close(&from_file, live, 2e-6f, "saved file = committed live layout");
         char *txt = read_text(TMP_PATH);
         CHECK(txt && strstr(txt, "a 0.5 0.5 0.2 0\n") != NULL, "saved A line: %s", txt ? txt : "(no file)");
-        CHECK(txt && strstr(txt, "capture 0.039375 0.18 0.07 0\n") != NULL, "saved capture line");
+        CHECK(txt && strstr(txt, "capture 0.039375 0.285 0.07 0\n") != NULL, "saved capture line");
     }
     CHECK(touch_control_rect(TOUCH_CTL_CAPTURE, 1000.0f, 500.0f, &cx, &cy, &r), "capture now visible in live");
     CHECK(touch_control_at(0.5f, 0.5f, asp_16_9()) == TOUCH_CTL_A, "committed A is now hit at 0.5,0.5");
