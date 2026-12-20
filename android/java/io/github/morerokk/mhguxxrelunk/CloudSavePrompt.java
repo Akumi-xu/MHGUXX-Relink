@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MulanPSL-2.0
 // Copyright (c) 2026 XTH (cloud save improvements and auto cloud save; adapted from MHGU-Xth 0.2.6)
-// Copyright (c) 2026 MEKCCK and NovemLaurant (MHGURecomp language selection and Korean text)
-package io.github.morerokk.mhgurecomp;
+// Copyright (c) 2026 MEKCCK and NovemLaurant (MHGUXX-Relunk language selection and Korean text)
+package io.github.morerokk.mhguxxrelunk;
 
 import android.app.AlertDialog;
 import android.os.Handler;
@@ -42,7 +42,7 @@ final class CloudSavePrompt {
         }
     }
 
-    // The app's menu language, as the runtime stores it in mhgurecomp.ini ([Application] Language).
+    // The app's menu language, as the runtime stores it in mhguxx-relunk.ini ([Application] Language).
     private int language() {
         try {
             File home = FilesFolder.get(activity);

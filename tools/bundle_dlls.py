@@ -118,7 +118,7 @@ def write_licenses(src, out, dlls, extra):
         if os.path.isdir(os.path.join(out, n)):
             shutil.rmtree(os.path.join(out, n))
     lines = ['Licenses of the third-party software in this game folder, besides LICENSE.txt (MHGUXX-Relunk itself, Mulan PSL v2),',
-             'THIRD_PARTY_NOTICES.txt (upstream attribution, third-party notices and code compiled into mhgurecomp.exe),',
+             'THIRD_PARTY_NOTICES.txt (upstream attribution, third-party notices and code compiled into mhguxx-relunk.exe),',
              'FFmpeg.txt and SDL3.txt. AppIcon-GPL-3.0-only.txt and AppIcon-source.svg are the app icon and its source.',
              '',
              'From MSYS2 (https://www.msys2.org/): each package\'s license files are in the folder of its name here, and its',

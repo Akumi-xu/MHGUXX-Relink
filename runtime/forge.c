@@ -1310,8 +1310,8 @@ HLE_FUNC("forge_input_getMouseMove", f_in_mouse_move) {
 HLE_FUNC("forge_input_setMouseFree", f_in_mouse_free) { host_input_set_mouse_free((ARG(0) & 0xFF) != 0); }
 
 // Keybinds for mods (the port's own calls too): a mod can give [Keybinds] rows other keys for a while - in a hunt, say -
-// without touching the player's settings: mhgurecomp.ini and the settings menu keep theirs, which count again once the
-// mod gives the row back. Rows and keys are spelled as mhgurecomp.ini spells them ("L", "MoveUp"; "Left Ctrl, Q", "None").
+// without touching the player's settings: mhguxx-relunk.ini and the settings menu keep theirs, which count again once the
+// mod gives the row back. Rows and keys are spelled as mhguxx-relunk.ini spells them ("L", "MoveUp"; "Left Ctrl, Q", "None").
 static int bind_of(uint32_t row) {  // (a guest string) -> BIND_*, -1 none
     const ConfigSetting *s = row ? config_setting(gstr(row)) : NULL;
     for (int i = 0; s && i < BINDS; i++)

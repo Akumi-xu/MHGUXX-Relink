@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MulanPSL-2.0
 // Copyright (c) 2026 XTH (cloud save improvements and auto cloud save; adapted from MHGU-Xth 0.2.6)
-// Copyright (c) 2026 MEKCCK and NovemLaurant (MHGURecomp save layout and pending-state notes)
-package io.github.morerokk.mhgurecomp;
+// Copyright (c) 2026 MEKCCK and NovemLaurant (MHGUXX-Relunk save layout and pending-state notes)
+package io.github.morerokk.mhguxxrelunk;
 
 import android.content.Context;
 import android.util.Log;
@@ -337,7 +337,7 @@ final class CloudCore {
         if (FOLDER_MHXX.equals(folder)) {
             byte[] xx = SaveArchive.extractRaw(zip);
             SaveConverter.requireMhxx(xx);
-            // MHGURecomp keeps its stricter full-layout check on downloads (as the old CloudFiles.download did);
+            // MHGUXX-Relunk keeps its stricter full-layout check on downloads (as the old CloudFiles.download did);
             // XTH's marker/size checks alone would accept a garbled partition table.
             CloudFiles.check(xx, true);
             byte[] guTemplate = readIfExists(new File(slot, SYSTEM));

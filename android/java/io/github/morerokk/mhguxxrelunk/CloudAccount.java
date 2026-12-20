@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MulanPSL-2.0
 // Copyright (c) 2026 XTH (cloud save improvements and auto cloud save; adapted from MHGU-Xth 0.2.6)
-// Copyright (c) 2026 MEKCCK and NovemLaurant (MHGURecomp legacy credentials migration)
-package io.github.morerokk.mhgurecomp;
+// Copyright (c) 2026 MEKCCK and NovemLaurant (MHGUXX-Relunk legacy credentials migration)
+package io.github.morerokk.mhguxxrelunk;
 
 import android.content.Context;
 import android.content.SharedPreferences;

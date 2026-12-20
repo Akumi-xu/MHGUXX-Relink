@@ -31,8 +31,8 @@ __pycache__/
 /dist/
 
 # the hub server built in place (server/original/README.md)
-server/original/mhgurecomp-hubserver
-server/original/mhgurecomp-hubserver.exe
+server/original/mhguxx-relunk-hubserver
+server/original/mhguxx-relunk-hubserver.exe
 # federated server builds and test caches (server/federated/*/README.md)
 server/federated/go/mhgu-hub-go
 server/federated/go/mhgu-hub-go.exe

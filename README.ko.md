@@ -39,9 +39,13 @@ Hunter XX**도 실행할 수 있게 하려는 계획 때문입니다. MHXX 지�
 게임의 32비트 ARM 코드를 C로 정적 리컴파일해 호스트 런타임에서 실행합니다. Switch 시스템 서비스와 NVN 그래픽 API는
 Windows, Linux, Android에서 다시 구현했으며 렌더링에는 Vulkan을 사용합니다.
 
-> **이름 및 호환성:** 프로젝트 이름은 **MHGUXX-Relunk**로 바뀌었습니다(이전 이름 MHGU Recomp). 기존 세이브, 설정,
-> 업데이트, Android 덮어쓰기 설치가 계속 작동하도록 실행 파일(`mhgurecomp`), 설정 파일(`mhgurecomp.ini`), 데이터
-> 폴더(`MHGURecomp`), Android 패키지(`io.github.morerokk.mhgurecomp`)는 당분간 기존 기술 이름을 유지합니다.
+> **이름 및 마이그레이션:** 프로젝트는 이전에 MHGU Recomp이었고 지금은 **MHGUXX-Relunk**입니다(XX는 추후 예정된
+> MHXX/Switch 런타임 지원을 뜻합니다). 기술 이름도 함께 바뀝니다: 실행 파일 `mhguxx-relunk`, 설정 `mhguxx-relunk.ini`,
+> 데이터 폴더 `MHGUXX-Relunk`, Android 패키지 `io.github.morerokk.mhguxxrelunk`. Windows/Linux에서는 첫 실행 때
+> 이전 데이터 폴더(`MHGURecomp`)와 `mhgurecomp.ini`가 새 이름으로 자동 이동됩니다. 이전 빌드의 업데이터는 옛 실행
+> 파일 이름을 찾으므로 이름이 바뀐 이 릴리스를 직접 설치할 수 없습니다. 새 압축을 한 번 수동으로 풀고
+> `mhguxx-relunk` / `mhguxx-relunk-updater`를 실행하세요. Android에서는 새 패키지가 별도 앱입니다: [이전 Android 앱에서 업그레이드하기](#이전-android-앱에서-업그레이드하기)를 보세요. 통신 프로토콜의
+> salt/ID는 예전 `MHGURecomp` 문자열을 유지해 구버전/신버전 클라이언트, 서버, 친구가 호환됩니다(표시 이름이 아님).
 
 > **게임 파일은 포함되어 있지 않습니다.** 본인의 Switch에서 직접 덤프한 게임 사본이 필요합니다. 이 프로젝트는 덤프
 > 방법을 설명하지 않으며, 게임 파일이나 키, 또는 그 링크를 제공하지 않습니다.
@@ -67,7 +71,7 @@ Windows, Linux, Android에서 다시 구현했으며 렌더링에는 Vulkan을 �
 | **모드** | 에뮬레이터에서 작동하는 거의 모든 모드가 여기서도 작동합니다. Forge 플러그인도 네이티브로 지원합니다([모드](#모드))! |
 | **치트 코드** | 에뮬레이터용 치트 코드도 거의 모두 작동합니다. ([치트](#치트)) 참고. |
 
-**AMD FSR 4를 지원하려면 이 모듈을 사용하세요: https://github.com/Huss3A/mhgurecomp-fsr4-module**
+**AMD FSR 4를 지원하려면 이 모듈을 사용하세요: https://github.com/Huss3A/mhguxx-relunk-fsr4-module**
 
 ## 요구 사항
 
@@ -100,7 +104,7 @@ Monster Hunter Generations Ultimate 1.4.0의 `exefs`와 `romfs` 폴더가 필요
 
    ```
    MHGUXX-Relunk\
-     mhgurecomp.exe
+     mhguxx-relunk.exe
      mhgugame.dll
      (기타 .dll 파일)
      data\
@@ -117,11 +121,11 @@ Monster Hunter Generations Ultimate 1.4.0의 `exefs`와 `romfs` 폴더가 필요
 
    `exefs`는 1.4.0 업데이트의 것이어야 하고, `romfs`는 기본 게임의 romfs 위에 업데이트 파일을 합친 것이어야
    합니다. 파일은 약 35,500개, 12.3GB 정도입니다.
-3. `mhgurecomp.exe`를 실행하세요.
+3. `mhguxx-relunk.exe`를 실행하세요.
 
 ### 최신 버전 유지
 
-릴리스는 꽤 자주 나올 수 있습니다. 자동으로 업데이트하려면 `mhgurecomp-updater.exe`(Linux에서는 `mhgurecomp-updater`)를 실행하세요. 업데이터는 컨트롤러를 지원하므로 기본 바로 가기로 쓰거나 비 Steam 게임으로 추가해도 괜찮습니다.
+릴리스는 꽤 자주 나올 수 있습니다. 자동으로 업데이트하려면 `mhguxx-relunk-updater.exe`(Linux에서는 `mhguxx-relunk-updater`)를 실행하세요. 업데이터는 컨트롤러를 지원하므로 기본 바로 가기로 쓰거나 비 Steam 게임으로 추가해도 괜찮습니다.
 
 - 업데이터는 항상 GitHub의 최신 릴리스를 확인합니다. 가끔 프리릴리스가 올라오기도 하지만, 문제가 있을 수 있으므로 자동 업데이터는 이를 제공하지 않습니다.
 - 업데이트할 때는 리컴프 파일만 교체되며, 다른 모든 폴더(`data`, `mods` 등 포함)는 그대로 유지됩니다.
@@ -132,8 +136,8 @@ Monster Hunter Generations Ultimate 1.4.0의 `exefs`와 `romfs` 폴더가 필요
 
 | 항목 | 위치 |
 | --- | --- |
-| 설정 | `mhgurecomp.ini` (설정을 초기화해야 할 때는 삭제해도 됩니다) |
-| 세이브 데이터 | `%APPDATA%\MHGURecomp\save\` (Linux: `~/.local/share/MHGURecomp/save/`), 또는 설정 메뉴에서 세이브 폴더(Save folder)로 지정한 폴더(메뉴 옵션 탭, `mhgurecomp.ini`의 `SaveLocation`) |
+| 설정 | `mhguxx-relunk.ini` (설정을 초기화해야 할 때는 삭제해도 됩니다) |
+| 세이브 데이터 | `%APPDATA%\MHGUXX-Relunk\save\` (Linux: `~/.local/share/MHGUXX-Relunk/save/`), 또는 설정 메뉴에서 세이브 폴더(Save folder)로 지정한 폴더(메뉴 옵션 탭, `mhguxx-relunk.ini`의 `SaveLocation`) |
 | 로그 | `log.txt`. 이슈를 등록할 때 이 파일을 첨부해 주세요 |
 | 스크린샷 | `shots\` (F12 키) |
 | 모드 | `mods\` 모드마다 폴더 하나(아래 참고) |
@@ -141,7 +145,7 @@ Monster Hunter Generations Ultimate 1.4.0의 `exefs`와 `romfs` 폴더가 필요
 | 치트 | `cheats\` 치트 코드가 담긴 `.txt` 파일(아래 참고) |
 | 셰이더 캐시 | `cache\` |
 
-Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일을 `%APPDATA%\MHGURecomp\save\save_0\`(Linux: `~/.local/share/MHGURecomp/save/save_0/`)에 넣으세요.
+Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일을 `%APPDATA%\MHGUXX-Relunk\save\save_0\`(Linux: `~/.local/share/MHGUXX-Relunk/save/save_0/`)에 넣으세요.
 
 ### Android
 
@@ -165,11 +169,11 @@ Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일
    선택하세요. 아무것도 복사하지 않고 게임이 그 폴더에서 파일을 읽으므로, 플레이하는 동안 드라이브가 연결되어 있어야
    합니다. Android가 앱에 "모든 파일 액세스"를 허용할지 묻습니다. 용량이 큰 USB 드라이브라면 첫 실행에 몇 분 걸릴 수 있습니다.
 3. 또는 PC에서 복사할 수도 있습니다. 앱을 한 번 실행하고(앱 폴더가 만들어집니다), 기기를 USB로 PC에 연결한 뒤
-   기기에서 **파일 전송**을 선택하세요. PC에서 기기 저장소를 열고 `Android\data\io.github.morerokk.mhgurecomp\files\`로 이동해 게임의 `exefs`와 `romfs` 폴더를
+   기기에서 **파일 전송**을 선택하세요. PC에서 기기 저장소를 열고 `Android\data\io.github.morerokk.mhguxxrelunk\files\`로 이동해 게임의 `exefs`와 `romfs` 폴더를
    그 안의 `data` 폴더에 복사하세요:
 
    ```
-   Android/data/io.github.morerokk.mhgurecomp/files/
+   Android/data/io.github.morerokk.mhguxxrelunk/files/
      data/
        exefs/
          main
@@ -182,16 +186,29 @@ Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일
    PC에 `files`나 `data` 폴더가 보이지 않으면 기기를 재시작한 뒤 다시 연결하세요(또는 `data` 폴더를 직접
    만드세요). Android 11 이상에서는 기기 자체 파일 관리자로 `Android/data`를 열 수 없으므로 PC를 사용하세요.
    [adb](https://developer.android.com/tools/adb)가 있다면 터미널에서 푸시할 수도 있습니다:
-   `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhgurecomp/files/data/`
+   `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelunk/files/data/`
 4. 컨트롤러를 연결하고 게임을 시작하세요.
+
+### 이전 Android 앱에서 업그레이드하기
+
+패키지 이름이 `io.github.morerokk.mhgurecomp`에서 `io.github.morerokk.mhguxxrelunk`로 바뀌어 Android는
+MHGUXX-Relunk를 새 앱으로 보고 이전 앱 위에 설치할 수 없습니다. 이전 앱은 옆에 그대로 남습니다.
+
+- 이전 앱이 직접 고른 **파일 폴더**(Android 탭)를 썼다면, 새 앱을 설치하고 같은 폴더를 선택한 뒤 시작하세요.
+  세이브, 모드, 설정이 그대로 남고 이전 `mhgurecomp.ini`는 `mhguxx-relunk.ini`로 바뀝니다.
+- 이전 앱이 자체 앱 폴더를 썼다면 `Android/data/io.github.morerokk.mhgurecomp/files/`의 `save`, `mods`, `cheats`,
+  `shots`, `bonus`, `mhgurecomp.ini`를 새 앱 폴더(`Android/data/io.github.morerokk.mhguxxrelunk/files/`)나 직접
+  고른 공유 폴더로 복사한 뒤 새 앱을 시작하세요(그때 이전 ini가 마이그레이션됩니다). 이전 폴더는 adb 또는 이전
+  앱의 내보내기로 접근할 수 있으며, Android 11 이상 파일 관리자는 `Android/data`를 직접 열 수 없습니다.
+- 클라우드 저장 자격 증명은 앱별로 따로입니다. 새 앱에서 다시 로그인하세요. 이후 이전 앱을 삭제할 수 있습니다.
 
 모든 파일은 이 `files` 폴더에 있습니다. 구성은 PC 버전의 게임 폴더와 같습니다:
 
-| 항목 | 위치(`Android/data/io.github.morerokk.mhgurecomp/files/` 안) |
+| 항목 | 위치(`Android/data/io.github.morerokk.mhguxxrelunk/files/` 안) |
 | --- | --- |
 | 게임 파일 | `data/exefs/`, `data/romfs/` |
 | 세이브 데이터 | `save/save_0/` |
-| 설정 | `mhgurecomp.ini` (또는 게임 내 설정 메뉴: `Plus`+`Minus`) |
+| 설정 | `mhguxx-relunk.ini` (또는 게임 내 설정 메뉴: `Plus`+`Minus`) |
 | 로그 | `log.txt` |
 | 모드, 치트 | `mods/`, `cheats/` |
 | 셰이더 캐시 | `cache/` |
@@ -236,7 +253,7 @@ FPS 표시 옆에는 **배터리 표시**(그래픽 및 오디오 탭)가 있습
 표시할 수 있습니다.
 
 Android에서는 메뉴에 재시작이 없습니다(앱이 스스로 다시 시작할 수 없습니다). 게임 종료를 누른 뒤 다시 여세요. PC 버전에서 옮겨 올 때는
-`%APPDATA%\MHGURecomp\save\save_0\`(Linux: `~/.local/share/MHGURecomp/save/save_0/`)의 내용을 복사하세요. Switch에서 옮겨 올 때는
+`%APPDATA%\MHGUXX-Relunk\save\save_0\`(Linux: `~/.local/share/MHGUXX-Relunk/save/save_0/`)의 내용을 복사하세요. Switch에서 옮겨 올 때는
 PC와 같은 파일을 사용하면 됩니다. 백업을 위해 가끔 `save/save_0/`을 PC로 복사해 두세요.
 
 Android의 공개 인터넷 집회소는 기본 집회소 서버(`hub.mekcck.online`)에서 PC 플레이어와 함께 공유됩니다. 매치메이킹 키(설정 메뉴의
@@ -285,18 +302,18 @@ Escape, Insert, F1, F7~F12는 리컴프가 사용하므로 지정할 수 없습�
 
 키보드에서는 F1, 컨트롤러에서는 `Plus`+`Minus`(`Start`+`Select`)로 설정 메뉴를 열 수 있습니다.
 
-모든 설정은 `mhgurecomp.ini`에도 있으며, 각 설정 위에 설명 주석이 달려 있습니다. 자세한 내용:
+모든 설정은 `mhguxx-relunk.ini`에도 있으며, 각 설정 위에 설명 주석이 달려 있습니다. 자세한 내용:
 [docs/SETTINGS_UI.md](docs/SETTINGS_UI.md).
 
 <details>
-<summary><b><code>mhgurecomp.ini</code> 섹션별 전체 설정</b></summary>
+<summary><b><code>mhguxx-relunk.ini</code> 섹션별 전체 설정</b></summary>
 
 
 - `[Display]`: `Mode` (Borderless / Fullscreen / Windowed), `Resolution`, `RenderResolution`(3D 해상도),
   `AspectRatio`(Auto는 창을 따릅니다. 16:10 이상으로 넓으면 창을 채우고, 그보다 좁으면 16:10에 검은 띠가 생깁니다), `FOV`
   (1.0 = 게임 기본값), `UIAnchor`(Center는 울트라와이드 화면에서 HUD를 가운데 16:9 영역에 두고, Edges는 양옆
   가장자리로 펼칩니다). 창은 게임을 마지막으로 닫았을 때의 위치와 크기(`Resolution`을 바꾸기 전까지)로 같은 모니터에서 열리며(전체 화면도 마찬가지), F11 / Alt+Enter로 바꿔 둔 창 모드나 전체 화면도 그대로입니다(`Mode`를 바꾸기 전까지).
-  이 위치는 `mhgurecomp.ini` 옆의 `window.txt`에 저장됩니다(프로그램이 창 위치를 정할 수 없는 Wayland 제외)
+  이 위치는 `mhguxx-relunk.ini` 옆의 `window.txt`에 저장됩니다(프로그램이 창 위치를 정할 수 없는 Wayland 제외)
 - `[Anti-aliasing]`: `MSAA` (Off / 2x / 4x / 8x), `FXAA` (On / Off), `FXAAMode` (Original / 3_11: GU의 FXAA 대신
   FXAA 3.11을 사용해 텍스처가 더 선명합니다. 기본값 Original)
 - `[Upscaler]`: `FSR` (Off / On, 기본값 Off), `Method` (FSR3 / SGSR2, 기본값 FSR3), `FSRQuality` (NativeAA / Quality / Balanced / Performance /
@@ -346,10 +363,10 @@ Escape, Insert, F1, F7~F12는 리컴프가 사용하므로 지정할 수 없습�
   소리 없음. 저장하면 적용)
 - `[Application]`: `ConfirmExit`(창을 닫기 전에 확인), 설정 메뉴의 `Language` (English /
   Spanish / 中文(중국어 간체) / 한국어. 처음 실행하는 플레이어는 시스템 언어가 이 중 하나면 그 언어로,
-  아니면 English로 설정되며, 저장된 Language는 항상 유지됩니다. 중국어와 한국어 글리프는 프로그램 옆의 `mhgurecomp-cjk.otf`에서, 없으면 시스템 글꼴(Android: Noto Sans CJK)에서 가져옵니다. 모드가 romfs
+  아니면 English로 설정되며, 저장된 Language는 항상 유지됩니다. 중국어와 한국어 글리프는 프로그램 옆의 `mhguxx-relunk-cjk.otf`에서, 없으면 시스템 글꼴(Android: Noto Sans CJK)에서 가져옵니다. 모드가 romfs
   `nativeNX/forge/fonts/MHGU-CJK.ttf`로 자체 글꼴을 넣을 수도 있습니다), `ButtonIcons` (Xbox / Switch /
   PlayStation), `Theme` (Hunter(기본값) / Gold / Blue: 설정 메뉴의 색상),
-  `MenuScale` (50~200%), `Updates` (Ask / Auto / Off: `mhgurecomp-updater`의 동작. "최신 버전
+  `MenuScale` (50~200%), `Updates` (Ask / Auto / Off: `mhguxx-relunk-updater`의 동작. "최신 버전
   유지" 참고). 마우스로 설정 메뉴 위쪽(탭 부분)을 드래그하면 옮길 수 있고, 오른쪽 아래 모서리의 손잡이를 드래그하면
   크기를 조절할 수 있습니다. 메뉴 옵션 > 메뉴 고정(Attach menu)을 누르면 원래 자리로 돌아갑니다.
 
@@ -378,7 +395,7 @@ LAN이나 VLAN에서는 별도 설정 없이 바로 작동합니다. 같은 네�
 Ryujinx / Ryubing 사용자, 그리고 suyu, yuzu, Eden, Citron 등 멀티플레이 룸 기능을 유지한 포크 사용자와도 함께 플레이할 수 있습니다. 아직 실험적인 기능입니다. 에뮬레이터의 서버 소프트웨어로는 테스트했지만, 실제 에뮬레이터 플레이어와 실제로 수렵하며 테스트하지는 않았습니다. 문제가 생기면 `log.txt`를 첨부해 [이슈를 등록](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)해 주세요.
 
 먼저 알아 둘 점:
-- 크로스플레이는 F1 메뉴의 네트워크 페이지에 있는 에뮬레이터 크로스플레이 항목이나, `mhgurecomp.ini`의 `[Multiplayer]` 아래(아래 설정)에서 설정합니다. 변경 사항은 재시작 후 적용됩니다.
+- 크로스플레이는 F1 메뉴의 네트워크 페이지에 있는 에뮬레이터 크로스플레이 항목이나, `mhguxx-relunk.ini`의 `[Multiplayer]` 아래(아래 설정)에서 설정합니다. 변경 사항은 재시작 후 적용됩니다.
 - 에뮬레이터 플레이어를 포함해 모두 게임 버전 1.4.0이어야 합니다.
 - 에뮬레이터 플레이어가 있는 집회소에서는 이 포트의 추가 기능(소형 몬스터 동기화, 체력 배율)이 꺼집니다. 이 포트를 쓰는 플레이어만 이해할 수 있는 기능이기 때문입니다.
 
@@ -414,9 +431,9 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
 이 빌드에는 **MHGU CLOUD**도 포함되어 있습니다. Windows에서는 호스트 설정 메뉴 안의 클라우드 저장 패널이고, Android에서는 별도의 화면입니다. 세이브를 로컬 ZIP으로 백업하고 JianguoYun(Nutstore) WebDAV에 업로드·목록 조회·다운로드·복원하며, MHGU와 3DS MHXX 세이브를 양방향으로 변환합니다. 로컬 보관 파일은 `MHGUCloud/archives`에 저장됩니다(Windows는 `save_0` 옆, Android는 선택한 파일 폴더 안). 복원 시 캐릭터 슬롯 세 개를 모두 바꾸며, 기본적으로 현재 세이브를 먼저 백업합니다.
 
 - 설정 메뉴에서 엽니다: **F1**(또는 `Plus`+`Minus`) → 화면(Display) 페이지 맨 위의 **MHGU CLOUD**. Windows에서는 메뉴 위에 MHGU CLOUD 패널을 그리고, Android에서는 MHGU CLOUD 화면을 엽니다.
-- **Connection settings**(연결 설정)에서 JianguoYun 로그인 이메일과 "MHGU CLOUD"용으로 만든 애플리케이션 비밀번호(Nutstore 웹 → 계정 정보 → 보안 → 서드파티 앱)를 입력하고 저장한 뒤 연결을 테스트하세요. 자격 증명은 Windows 자격 증명 관리자 / Android Keystore에 보관되며 `mhgurecomp.ini`에는 기록되지 않습니다.
+- **Connection settings**(연결 설정)에서 JianguoYun 로그인 이메일과 "MHGU CLOUD"용으로 만든 애플리케이션 비밀번호(Nutstore 웹 → 계정 정보 → 보안 → 서드파티 앱)를 입력하고 저장한 뒤 연결을 테스트하세요. 자격 증명은 Windows 자격 증명 관리자 / Android Keystore에 보관되며 `mhguxx-relunk.ini`에는 기록되지 않습니다.
 - **먼저 MHGU 세이브를 만든 뒤**, 복원하거나 덮어쓰기 전에 게임 타이틀 화면으로 돌아가세요. 업로드·다운로드·복원 중에는 게임에 들어가거나 저장하지 마세요. Windows에서는 처음 사용 전에 Nutstore 드라이브 루트에 `MH存档` 폴더를 만들고 그 안에 `MHGU`, `MHXX` 폴더를 만드세요. Android는 첫 업로드 때 `MHGU`를 자동으로 만듭니다.
-- **Windows**는 `mhgurecomp.exe` 옆에 `mhgu_cloud.dll`이 있어야 하며, 이를 빌드하려면 Cargo(Rust stable)가 필요합니다. 일반 빌드와 릴리스 아카이브가 함께 넣어 줍니다. **Android**는 해당 화면과 네트워크 라이브러리(`android/libs/`)가 이미 포함되어 있습니다.
+- **Windows**는 `mhguxx-relunk.exe` 옆에 `mhgu_cloud.dll`이 있어야 하며, 이를 빌드하려면 Cargo(Rust stable)가 필요합니다. 일반 빌드와 릴리스 아카이브가 함께 넣어 줍니다. **Android**는 해당 화면과 네트워크 라이브러리(`android/libs/`)가 이미 포함되어 있습니다.
 - 전체 안내(폴더 규칙, 각 작업 설명, 보관 위치, 빌드 및 오프라인 검사 명령, Android WebDAV 목록 호환성 테스트)는 [cloud/README.md](cloud/README.md)에 있습니다. 이 기능은 저장소의 MulanPSL-2.0 라이선스를 따르며, 작성자 표시(MEKCCK, NovemLaurant, CLOUD integration)는 `THIRD_PARTY_NOTICES`에 보존되어 있고, 서드파티 의존성 고지는 [cloud/licenses/](cloud/licenses/)에 있습니다(릴리스에는 `licenses/MHGUCloud-ThirdParty.txt`로 포함). 개인 세이브나 계정 자격 증명을 저장소에 올리지 마세요.
 
 ## 보너스 콘텐츠
@@ -536,7 +553,7 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
    ```
 
 4. Windows의 MHGU CLOUD 저장 패널을 쓰려면 [Rust](https://rustup.rs/) stable(Cargo 포함)을 설치하고 UCRT64 셸에서
-   `cargo`가 실행되는지 확인하세요. 빌드가 `cloud/pc`를 `mhgurecomp.exe` 옆의 `mhgu_cloud.dll`로 컴파일합니다
+   `cargo`가 실행되는지 확인하세요. 빌드가 `cloud/pc`를 `mhguxx-relunk.exe` 옆의 `mhgu_cloud.dll`로 컴파일합니다
    ([cloud/README.md](cloud/README.md) 참고). Linux 빌드에는 Rust가 필요 없습니다.
 
 ### 2. 리컴파일 및 빌드
@@ -554,16 +571,16 @@ make -j4 GAME=/c/path/to/game      # 모두 컴파일해 build/에 저장
 
 `make`는 `build\`를 바로 실행할 수 있는 게임 폴더로 만들며, 그 밖의 것은 넣지 않습니다(컴파일러 자체 파일은
 `obj\`로 갑니다):
-- `mhgurecomp.exe`: 런타임
+- `mhguxx-relunk.exe`: 런타임
 - `mhgugame.dll`: 리컴파일된 게임 코드
 - 이들이 필요로 하는 MSYS2 DLL
 - `data\exefs`와 `data\romfs`: 게임 파일에 대한 하드 링크이므로 디스크 공간을 추가로 차지하지 않습니다.
 
 다른 폴더에서 플레이하려면 `build\`의 내용을 그곳에 복사하세요. 그 폴더를 업데이트할 때는 위에 덮어쓰면 됩니다(`data\`가
 이미 있다면 건너뛰어도 됩니다). 빌드에는 설정, 캐시, 모드, 로그가 절대 들어가지 않으므로
-`mhgurecomp.ini` 등은 그대로 유지됩니다. 또는 `run-game.bat`을 실행하세요. 설정, 캐시, `mods\`, `log.txt`를
-`run\`(`MHGU_HOME`)에 두고 `build\mhgurecomp.exe`를 실행하므로 `build\`가 깨끗하게 유지됩니다.
-`build\mhgurecomp.exe`를 직접 실행해도 되지만, 그러면 이 파일들이 `build\`에 기록됩니다.
+`mhguxx-relunk.ini` 등은 그대로 유지됩니다. 또는 `run-game.bat`을 실행하세요. 설정, 캐시, `mods\`, `log.txt`를
+`run\`(`MHGU_HOME`)에 두고 `build\mhguxx-relunk.exe`를 실행하므로 `build\`가 깨끗하게 유지됩니다.
+`build\mhguxx-relunk.exe`를 직접 실행해도 되지만, 그러면 이 파일들이 `build\`에 기록됩니다.
 
 유용한 타깃과 옵션:
 
@@ -600,7 +617,7 @@ make dist VERSION=0.10.4 BONUS=<보너스 세이브의 system 파일 경로>
 
 Windows에서는 `dist\Windows-MHGUXX-Relunk.0.10.4.zip`이, Linux(또는 WSL에서 `B=build-linux O=obj-linux`로)에서는
 프로그램의 실행 권한이 유지되는 `dist/Linux-MHGUXX-Relunk.0.10.4.tar.gz`가 만들어집니다. 각 파일에는 폴더 하나가 들어 있으며,
-그 안에 `mhgurecomp(.exe)`, `mhgugame.dll` / `.so`, `mhgurecomp-updater(.exe)`, 함께 배포하는 DLL, `licenses\`,
+그 안에 `mhguxx-relunk(.exe)`, `mhgugame.dll` / `.so`, `mhguxx-relunk-updater(.exe)`, 함께 배포하는 DLL, `licenses\`,
 `bonus\system`(`BONUS`에서 가져오며, 없으면 비워 둠), 빈 `data\`, `mods\`, `cheats\` 폴더가 있습니다. 게임의 파일이나
 빌드 폴더의 설정, 캐시, 모드는 절대 들어가지 않습니다. `make dist`는 각 아카이브의 SHA-256을 출력합니다. 마지막 `make gen` 이후
 `tools/gen.py`나 다른 변환기 소스가 바뀌었다면 중단되니, 먼저 `make gen`을 실행하세요.
@@ -608,8 +625,8 @@ Windows에서는 `dist\Windows-MHGUXX-Relunk.0.10.4.zip`이, Linux(또는 WSL에
 Windows에서 Android SDK가 설치되어 있으면([docs/research/android.md](docs/research/android.md) 참고) `make dist`는
 이어서 `dist\Android-MHGUXX-Relunk.0.10.4.apk`도 만듭니다. arm64 전용이며, `pipelines.list`, `licenses`, 보너스
 세이브가 들어 있고 릴리스 키로 서명됩니다. `ANDROID_DIST=`를 지정하면 APK를 만들지 않습니다. Android는 설치된 앱과 같은 키로 서명된
-업데이트만 설치하므로, 모든 릴리스에 그 키가 필요합니다: `%USERPROFILE%\.android\mhgurecomp-release.keystore`와
-그 옆의 `mhgurecomp-release.keystore.pass`에 든 비밀번호. 둘 다 백업해 두고 릴리스를 만드는 모든 PC에
+업데이트만 설치하므로, 모든 릴리스에 그 키가 필요합니다: `%USERPROFILE%\.android\mhguxx-relunk-release.keystore`와
+그 옆의 `mhguxx-relunk-release.keystore.pass`에 든 비밀번호. 둘 다 백업해 두고 릴리스를 만드는 모든 PC에
 복사하세요. 키가 없으면 `make dist`가 중단되며, 스스로 새 키를 만들지는 않습니다. 새 키를 쓰면
 플레이어가 먼저 앱을 제거해야 하고, 제거하면 게임 파일과 세이브가 삭제됩니다. (`make PLATFORM=android
 release-key`로 한 번 만들었습니다.)
@@ -664,13 +681,13 @@ Windows가 아니면 `runtime/platform/linux.c`를 선택하며, 나머지는 �
 python3 -m venv tools/venv && tools/venv/bin/pip install -r tools/requirements.txt
 make gen GAME=../mhgu/game       # 위와 같이: exefs/와 romfs/가 들어 있는 폴더
 make -j8 GAME=../mhgu/game
-cd build && ./mhgurecomp
+cd build && ./mhguxx-relunk
 ```
 
-`build/`는 Windows와 똑같이 게임 폴더가 됩니다: `mhgurecomp`, 리컴파일된 게임 코드인 `mhgugame.so`,
+`build/`는 Windows와 똑같이 게임 폴더가 됩니다: `mhguxx-relunk`, 리컴파일된 게임 코드인 `mhgugame.so`,
 게임 파일에 대한 하드 링크인 `data/`만 있고 그 밖에는 없습니다. ini, 캐시, `mods/`는 실행할 때 그 옆에
 기록됩니다(`MHGU_HOME=<폴더>`로 지정하면 대신 그곳에 기록됩니다). 세이브는
-`$XDG_DATA_HOME/MHGURecomp/save`(기본값 `~/.local/share/MHGURecomp/save`)에 저장됩니다. Windows 빌드가 `%APPDATA%` 아래에
+`$XDG_DATA_HOME/MHGUXX-Relunk/save`(기본값 `~/.local/share/MHGUXX-Relunk/save`)에 저장됩니다. Windows 빌드가 `%APPDATA%` 아래에
 두는 폴더와 같은 구조이므로, 세이브를 옮기려면 `save_0`을 복사하면 됩니다.
 
 Windows에서는 WSL의 Arch Linux(`wsl --install -d archlinux`)로 Windows 체크아웃에서 바로 Linux 빌드를 만들 수 있으며,
@@ -697,7 +714,7 @@ Mesa의 소프트웨어 드라이버를 사용하세요. WSLg에서는 마우스
 | --- | --- |
 | `tools/` | 리컴파일러: `lifter.py`(ARM → C), `neon.py`(NEON / VFP), `gen.py`(모듈 전체), `nso.py`, 테스트 및 분석 도구 |
 | `runtime/` | 호스트 측: CPU 상태, 커널과 스레드, Switch 서비스(`services/`, `hle/`), 네트워킹(`net/`), Vulkan 기반 NVN 그래픽 API(`nvn/`), 설정, 입력, 모드, 터치 조작과 Windows 클라우드 패널 |
-| `updater/` | `mhgurecomp-updater`: GitHub의 최신 릴리스를 게임 폴더에 설치한 뒤 게임을 실행 |
+| `updater/` | `mhguxx-relunk-updater`: GitHub의 최신 릴리스를 게임 폴더에 설치한 뒤 게임을 실행 |
 | `docs/` | `STATUS.md`: 진행 상황, 설계 메모, 리버스 엔지니어링 결과, 디버그 옵션; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | Android 앱: 매니페스트, Java 액티비티(MHGU CLOUD 화면과 `mhsave` 변환기 포함), `android/libs/` 클라우드 JAR, APK 빌드(`apk.mk`) |
 | `server/` | 온라인 멀티플레이용 집회소(LDN) 서버: `server/original/`(원본 Go 서버, [빌드 및 실행](server/original/README.md))과 `server/federated/`(Go·Python·Rust MHGF v3 연합 구현); 개요는 [server/README.md](server/README.md) |

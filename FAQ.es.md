@@ -8,18 +8,35 @@
 
 Inicia MHGUXX-Relunk una vez para que se cree la carpeta de guardado. Deberías tener una carpeta de guardado en esta
 ubicación:
-- **Windows:** `%AppData%/MHGURecomp/save/`
-- **Linux:** `~/.local/share/MHGURecomp/save/`
-	- Si `$XDG_DATA_HOME` está definida, está en `$XDG_DATA_HOME/MHGURecomp/save/`
+- **Windows:** `%AppData%/MHGUXX-Relunk/save/`
+- **Linux:** `~/.local/share/MHGUXX-Relunk/save/`
+	- Si `$XDG_DATA_HOME` está definida, está en `$XDG_DATA_HOME/MHGUXX-Relunk/save/`
 
 Copia los archivos `system` y `system_backup` de tu emulador a esta carpeta.
 
 Si quieres volver a jugar en un emulador, simplemente copia estas partidas de vuelta. Las partidas guardadas son
 compatibles entre MHGUXX-Relunk y los emuladores, y siempre lo serán.
 
+## ¿Cómo actualizo desde la antigua app de Android?
+
+El paquete de Android cambió de `io.github.morerokk.mhgurecomp` a `io.github.morerokk.mhguxxrelunk`, así que
+MHGUXX-Relunk es una app aparte y no se instala encima de la antigua (la antigua queda al lado).
+
+- Si la antigua app usaba una **carpeta de archivos** elegida (pestaña Android), instala la nueva y elige la misma
+  carpeta: las partidas, mods y ajustes siguen ahí, y el antiguo `mhgurecomp.ini` pasa a `mhguxx-relunk.ini` al
+  primer arranque.
+- Si la antigua usaba su propia carpeta de app, copia `save`, `mods`, `cheats`, `shots`, `bonus` y `mhgurecomp.ini`
+  de `Android/data/io.github.morerokk.mhgurecomp/files/` a la carpeta de la nueva app
+  (`Android/data/io.github.morerokk.mhguxxrelunk/files/`) o a una carpeta compartida elegida, y luego inicia la
+  nueva app. Usa adb o la exportación/importación de la antigua app; Android 11+ oculta `Android/data` a los gestores
+  de archivos.
+- Las credenciales de la nube son por app: inicia sesión otra vez en la nueva. Después puedes desinstalar la antigua.
+
+En Windows/Linux, la antigua carpeta de datos `MHGURecomp` y `mhgurecomp.ini` se migran solos en el primer arranque.
+
 ## ¿Cómo me mantengo al día con las actualizaciones?
 
-Puedes iniciar el juego con `mhgurecomp-updater.exe` en Windows (o simplemente `mhgurecomp-updater` en Linux). Si hay
+Puedes iniciar el juego con `mhguxx-relunk-updater.exe` en Windows (o simplemente `mhguxx-relunk-updater` en Linux). Si hay
 una actualización disponible, el juego se actualizará; si no, se iniciará automáticamente. Puedes usarlo como acceso
 directo principal para iniciar el juego, o simplemente ejecutarlo de vez en cuando.
 

@@ -182,7 +182,7 @@ void plat_standalone(void) {
     }
 }
 
-// %APPDATA%\MHGURecomp (Roaming). The runtime opens files with the narrow (ANSI code page) functions, so a path the
+// %APPDATA%\MHGUXX-Relunk (Roaming). The runtime opens files with the narrow (ANSI code page) functions, so a path the
 // code page can't spell (a user name in another script) is handed out in its 8.3 short form instead.
 bool plat_user_dir(char *buf, size_t size) {
     PWSTR base = NULL;
@@ -190,10 +190,15 @@ bool plat_user_dir(char *buf, size_t size) {
         CoTaskMemFree(base);
         return false;
     }
-    wchar_t dir[MAX_PATH];
-    int n = _snwprintf(dir, MAX_PATH, L"%ls\\MHGURecomp", base);
+    wchar_t dir[MAX_PATH], old[MAX_PATH];
+    int n = _snwprintf(dir, MAX_PATH, L"%ls\\MHGUXX-Relunk", base);
+    int no = _snwprintf(old, MAX_PATH, L"%ls\\MHGURecomp", base);
     CoTaskMemFree(base);
     if (n < 0 || n >= MAX_PATH) return false;
+    // One-time migration from the folder the project used before the rename.
+    if (no > 0 && no < MAX_PATH && GetFileAttributesW(dir) == INVALID_FILE_ATTRIBUTES &&
+        GetFileAttributesW(old) != INVALID_FILE_ATTRIBUTES)
+        MoveFileW(old, dir);
     CreateDirectoryW(dir, NULL);
     if (GetFileAttributesW(dir) == INVALID_FILE_ATTRIBUTES) return false;
     BOOL lossy = FALSE;
@@ -325,7 +330,7 @@ void plat_error_box(const char *msg) { MessageBoxA(NULL, msg, "MHGUXX-Relunk", M
 
 void plat_fatal_notice(void) {
     if (g_own_log)
-        plat_error_box("The game stopped because of an error. The details are in log.txt, next to mhgurecomp.exe.");
+        plat_error_box("The game stopped because of an error. The details are in log.txt, next to mhguxx-relunk.exe.");
 }
 
 void plat_x11_display(void *display) { (void)display; }  // (no X11 here)
@@ -357,7 +362,7 @@ void plat_print_backtrace(void) {
         const char *s = rt_host_fn_name(pc, &off);
         if (!s) s = plat_symbol(pc, &off);
         if (s) rt_log("  #%-2d %016llx %s+%llx\n", i, (unsigned long long)pc, s, (unsigned long long)off);
-        else rt_log("  #%-2d %016llx mhgurecomp+%llx\n", i, (unsigned long long)pc,
+        else rt_log("  #%-2d %016llx mhguxx-relunk+%llx\n", i, (unsigned long long)pc,
                      (unsigned long long)(pc - exe));
     }
 }

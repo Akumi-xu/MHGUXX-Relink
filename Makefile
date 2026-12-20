@@ -2,8 +2,8 @@
 # Windows: MSYS2 UCRT64 (clang, lld, make; see README.md). Linux: clang (planned).
 #
 #   make gen GAME=<folder with exefs/ and romfs/>   recompile the game code from your own dump into generated/
-#   make -j4                                        build build/mhgurecomp(.exe) and the game code library, with its
-#                                                   DLLs and the game files (build/data): start build/mhgurecomp.exe
+#   make -j4                                        build build/mhguxx-relunk(.exe) and the game code library, with its
+#                                                   DLLs and the game files (build/data): start build/mhguxx-relunk.exe
 # build/ holds only the game folder (what a player copies); the compiler's files go to obj/.
 #   make PLATFORM=android ABI=arm64-v8a|x86_64      the Android APK instead (android/android.mk): build-android/
 UNAME := $(shell uname -s)
@@ -149,20 +149,20 @@ LIB_INC    := $(if $(SDL_DEPS),-I$(SDL3_DIR)/include $(if $(filter linux,$(PLATF
 LIB_STAMPS := $(if $(SDL_DEPS),$(SDL3_DIR)/.built) $(if $(SHADERC_DEPS),$(SHADERC_DIR)/.built) $(if $(ZSTD_DEPS),$(ZSTD_DIR)/.built)
 
 ifeq ($(PLATFORM),windows)
-EXE      := $(B)/mhgurecomp.exe
+EXE      := $(B)/mhguxx-relunk.exe
 OSFLAGS  := -D_FILE_OFFSET_BITS=64 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_CRT_RAND_S -D_POSIX_THREAD_SAFE_FUNCTIONS
 GENFLAGS += -D_FILE_OFFSET_BITS=64
 # (the GCC runtime - libstdc++, libgcc, winpthreads - linked in: three DLLs fewer to ship, and their licenses ask no
 # more than their notices then; build/licenses has those)
 LDFLAGS  := -fuse-ld=lld -Wl,--stack,268435456 $(SDL_LIBS) $(AV_LIBS) -lvulkan-1 $(SHADERC_LIBS) -lwinmm -lversion -lole32 -lshell32 -luuid -lws2_32 \
             -lbcrypt -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread $(ZSTD_LIBS) -lz -Wl,-Bdynamic \
-            -Wl,--export-all-symbols -Wl,--out-implib,$(O)/mhgurecomp.dll.a
+            -Wl,--export-all-symbols -Wl,--out-implib,$(O)/mhguxx-relunk.dll.a
 GAMELIB  := $(B)/mhgugame.dll
-GAMELIB_LDFLAGS := -shared -fuse-ld=lld -static-libgcc $(O)/mhgurecomp.dll.a
-UPDATER  := $(B)/mhgurecomp-updater.exe
+GAMELIB_LDFLAGS := -shared -fuse-ld=lld -static-libgcc $(O)/mhguxx-relunk.dll.a
+UPDATER  := $(B)/mhguxx-relunk-updater.exe
 # (a window program; zlib linked in, WinHTTP is Windows')
 UPD_LDFLAGS := -fuse-ld=lld -mwindows $(SDL_LIBS) -lwinhttp -Wl,-Bstatic -lz -Wl,-Bdynamic -static-libgcc
-# the executables' icons (extras/icon/mhgurecomp.rc, mhgurecomp-updater.rc; app icon source: extras/icon/README.md);
+# the executables' icons (extras/icon/mhguxx-relunk.rc, mhguxx-relunk-updater.rc; app icon source: extras/icon/README.md);
 # llvm-windres comes with MSYS2's llvm-tools,
 # which not every setup has: binutils' windres makes them too
 WINDRES  ?= $(if $(shell command -v llvm-windres 2>/dev/null),llvm-windres,windres)
@@ -171,7 +171,7 @@ UPD_ICON_RES := $(O)/updater-icon.res.o
 else ifeq ($(PLATFORM),android)
 include android/android.mk
 else
-EXE      := $(B)/mhgurecomp
+EXE      := $(B)/mhguxx-relunk
 OSFLAGS  :=
 GENFLAGS += -fPIC
 RT_SRC   += runtime/platform/linux_glibc.c $(if $(SDL_DEPS),runtime/platform/linux_sdl.c)
@@ -189,7 +189,7 @@ GLIBC_WRAP_FLAGS := $(foreach f,$(GLIBC_WRAP),-Wl,--wrap=$(f))
 LDFLAGS  += $(GLIBC_WRAP_FLAGS)
 GAMELIB  := $(B)/mhgugame.so
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld
-UPDATER  := $(B)/mhgurecomp-updater
+UPDATER  := $(B)/mhguxx-relunk-updater
 # (libcurl: opened at run time, updater/http.c; -lm for runtime/platform/linux_glibc.c: SDL_LIBS has it only with
 # the bundled SDL3)
 UPD_LDFLAGS := -fuse-ld=lld $(SDL_LIBS) -lz -ldl -lm $(GLIBC_WRAP_FLAGS)
@@ -393,7 +393,7 @@ $(O)/rt/nvn/vulkan/exec.o: $(O)/shader.id
 $(O)/rt/nvn/vulkan/exec.o: RTFLAGS += -DSHADER_ID='"$(SHADER_ID)"'
 $(O)/version.id: FORCE
 	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(VERSION)' ] || echo '$(VERSION)' > $@
-$(O)/rt/ui.o: extras/icon/mhgurecomp-128.png
+$(O)/rt/ui.o: extras/icon/mhguxx-relunk-128.png
 $(O)/rt/main.o: $(O)/version.id
 $(O)/rt/main.o: RTFLAGS += -DMHGU_VERSION='"$(VERSION)"'
 ifeq ($(PLATFORM),windows)
@@ -504,13 +504,13 @@ $(O)/updater/%.o: updater/%.c updater/updater.h $(O)/version.id
 	$(CC) -O2 -g -Wall $(OSFLAGS) $(LIB_INC) -DMHGU_VERSION='"$(VERSION)"' -c $< -o $@
 # (SDL3 / shaderc: their headers before anything is compiled, their archives in LDFLAGS / UPD_LDFLAGS)
 $(RT_OBJ) $(UPD_OBJ): $(LIB_STAMPS)
-$(ICON_RES): extras/icon/mhgurecomp.rc extras/icon/mhgurecomp.ico
+$(ICON_RES): extras/icon/mhguxx-relunk.rc extras/icon/mhguxx-relunk.ico
 	@mkdir -p $(dir $@)
 	$(WINDRES) -I extras/icon -O coff -o $@ $<
-$(UPD_ICON_RES): extras/icon/mhgurecomp-updater.rc extras/icon/mhgurecomp-updater.ico
+$(UPD_ICON_RES): extras/icon/mhguxx-relunk-updater.rc extras/icon/mhguxx-relunk-updater.ico
 	@mkdir -p $(dir $@)
 	$(WINDRES) -I extras/icon -O coff -o $@ $<
-$(O)/updater/updater.o: extras/icon/mhgurecomp-updater-128.png
+$(O)/updater/updater.o: extras/icon/mhguxx-relunk-updater-128.png
 UPD_OBJ  += $(UPD_ICON_RES)
 $(UPDATER): $(UPD_OBJ)
 	@mkdir -p $(dir $@)
@@ -625,8 +625,8 @@ $(B)/pipelines.list: extras/pipelines.list
 # the overlay loads from beside the program (runtime/overlay.cpp): a subset of Noto Sans CJK SC
 # (tools/subset_cjk_font.py), SIL Open Font License 1.1 (THIRD_PARTY_NOTICES). Android has it in the APK's assets
 # (android/apk.mk): its own Noto Sans CJK is a variable font from Android 13 on, which ImGui can't read.
-CJK_FONTS := mhgurecomp-cjk.otf
-$(B)/mhgurecomp-%.otf: extras/mhgurecomp-%.otf
+CJK_FONTS := mhguxx-relunk-cjk.otf
+$(B)/mhguxx-relunk-%.otf: extras/mhguxx-relunk-%.otf
 	@mkdir -p $(dir $@)
 	cp $< $@
 cjkfont: $(addprefix $(B)/,$(CJK_FONTS))
@@ -683,7 +683,7 @@ PY_TOOLS := $(if $(filter python3,$(PY)),$(PY),../$(PY))
 # A path given from the repository's root as seen from tools/: an absolute one (/..., or C:/... on Windows) as it is
 from_tools = $(if $(filter /%,$(1))$(findstring :,$(1)),$(1),../$(1))
 
-# The build folder is the game folder: mhgurecomp.exe starts from it on its own (runtime/main.c), with
+# The build folder is the game folder: mhguxx-relunk.exe starts from it on its own (runtime/main.c), with
 # - bundle (Windows): the MSYS2 DLLs it needs beside it (tools/bundle_dlls.py; not the GPU driver's vulkan-1.dll), with
 #   the SDL3.dll built here (--own) and the libusb-1.0.dll it loads at run time (--load)
 # - data: the game files from $(GAME) in $(B)/data/exefs and $(B)/data/romfs, once (hard links where the file system

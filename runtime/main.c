@@ -31,10 +31,10 @@ const char *g_game_dir = "game";  // folder holding exefs/ and romfs/ (the playe
 
 // where the player puts the game files, for the messages below
 #ifdef __ANDROID__
-#define DATA_FOLDER "Android/data/io.github.morerokk.mhgurecomp/files/data on this device"
+#define DATA_FOLDER "Android/data/io.github.morerokk.mhguxxrelunk/files/data on this device"
 #define DATA_SUB(s) "data/" s
 #else
-#define DATA_FOLDER "the data folder next to mhgurecomp.exe"
+#define DATA_FOLDER "the data folder next to mhguxx-relunk.exe"
 #define DATA_SUB(s) "data\\" s
 #endif
 
@@ -248,7 +248,7 @@ int main(int argc, char **argv) {
         if (argv[i][0] != '-') g_game_dir = argv[i], given = true;
     if (getenv("MHGU_GAME_DIR")) g_game_dir = getenv("MHGU_GAME_DIR"), given = true;
     if (!given) {  // standalone (the build folder): data\ holds the game files; caches, mods and log.txt beside, saves
-        plat_standalone();  // in the player's folder (%APPDATA%\MHGURecomp\save)
+        plat_standalone();  // in the player's folder (%APPDATA%\MHGUXX-Relunk\save)
         static char data[1100] = "data";
         char exe[1024];
         if (getenv("MHGU_HOME") && plat_exe_path(exe, sizeof exe)) {  // (running elsewhere: the files beside the exe)

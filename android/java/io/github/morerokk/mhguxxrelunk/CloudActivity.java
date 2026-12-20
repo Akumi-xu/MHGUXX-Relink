@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MEKCCK and NovemLaurant
 // Download staging, account persistence and the restore flow follow XTH's cloud save improvements
 // (MHGU-Xth 0.2.6): CloudCore, CloudAccount, CloudLayout and CloudSavePrompt.
-package io.github.morerokk.mhgurecomp;
+package io.github.morerokk.mhguxxrelunk;
 
 import android.app.*;
 import android.content.Intent;

@@ -62,7 +62,7 @@ body:
     attributes:
       label: Log
       description: |
-        Attach `log.txt` by dragging it into this box. It's next to `mhgurecomp.exe` (on Linux, next to `mhgurecomp`). On Android, long-press the app icon and pick Share log.
+        Attach `log.txt` by dragging it into this box. It's next to `mhguxx-relunk.exe` (on Linux, next to `mhguxx-relunk`). On Android, long-press the app icon and pick Share log.
         The game replaces it every time it starts, so copy it right after the problem, before starting the game again.
     validations:
       required: false

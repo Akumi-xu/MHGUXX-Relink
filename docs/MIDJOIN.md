@@ -225,7 +225,7 @@ Clean runtime compile and link (kept out of the main `obj/`/`build/` so the lead
 
 ```sh
 make -j12 O=obj-midjoin B=build-midjoin SDL3=system SHADERC=system ZSTD=system FFMPEG=system \
-     build-midjoin/mhgurecomp
+     build-midjoin/mhguxx-relunk
 ```
 
 Host tests:

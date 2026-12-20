@@ -24,7 +24,7 @@ tab, after **Menu Options** (and before **Android**), has:
 | **Icon set** | `[Touch] IconSet`: `WhiteOfficial` (default), `WhiteHandDrawn`, `Official` or `HandDrawn`. |
 | **Icon look** | `[Touch] Look`: `01-bronze` (default), `02-color`, `03-bronze-nofire`, `04-color-nofire`, `05-flat-bronze`, `06-flat-color`, `07-flat-bronze-nofire`, `08-flat-color-nofire`. |
 | **Opacity (%)** | `[Touch] Opacity`, 30 to 100 (default 100): how opaque the controls are. |
-| **Combined buttons** | Six custom buttons (`Combo 1` … `Combo 6`): each presses several game buttons together (e.g. `A+X`, `ZL+R`, `L+Up`), with an optional display name (`Combo 1 name` … `Combo 6 name`; empty shows the button names). Empty combination: that button is hidden. Stored as `[Touch] Combo1`…`Combo6` and `Combo1Name`…`Combo6Name` in `mhgurecomp.ini`; saved by **Save**. |
+| **Combined buttons** | Six custom buttons (`Combo 1` … `Combo 6`): each presses several game buttons together (e.g. `A+X`, `ZL+R`, `L+Up`), with an optional display name (`Combo 1 name` … `Combo 6 name`; empty shows the button names). Empty combination: that button is hidden. Stored as `[Touch] Combo1`…`Combo6` and `Combo1Name`…`Combo6Name` in `mhguxx-relunk.ini`; saved by **Save**. |
 | **Customize layout** | Opens the layout editor over the game (see below). Enabled while Touch controls is on. |
 | **Reset layout** | Deletes `touch.txt` and puts every control back at its default place and size, showing the hidden ones, and the item bar back at its default place. |
 
@@ -260,7 +260,7 @@ at the bottom:
   still cancels.
 - The toolbar moves with its title bar and is anchored above the bottom edge; the canvas covers the whole window
   behind it. Left/right selection, resizing and hiding use the same edit copy; Reset clears the selection.
-- **Done** writes `touch.txt` beside `mhgurecomp.ini` (or `MHGU_TOUCH_PATH` if set) and reloads the live layout;
+- **Done** writes `touch.txt` beside `mhguxx-relunk.ini` (or `MHGU_TOUCH_PATH` if set) and reloads the live layout;
   Cancel leaves the file and live layout alone. Changing the icon set/look/opacity stays the Touch tab's job (they
   apply on Save, like the rest of the settings).
 

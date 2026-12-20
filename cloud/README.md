@@ -14,8 +14,8 @@
 ## 实现说明
 
 - 安卓端位于 `android/java/io/github/mhsave/`（`SaveConverter`、`SaveArchive`、`ZipExporter`、`WebDavClient`）和 `android/libs/` 的六个网络依赖 JAR。`WebDavClient` 按解码后的路径段匹配目录，兼容中文路径的大小写百分号编码，区分目录不存在和空目录。界面及存档写入由 `CloudActivity` 和 `CloudFiles` 负责。
-- 安卓端云存档事务与自动提示位于 `android/java/io/github/morerokk/mhgurecomp/`：`CloudCore`、`CloudAccount`、`CloudSavePrompt`、`CloudLayout`，由 `CloudActivity` 和 `MHGUActivity` 调用。`CloudFiles` 仍负责本地归档（`MHGUCloud/archives`）与实时存档读取。安卓端不新增任何 JAR 依赖。
-- 存档槽为 `<存档目录>/save_0`。`CloudLayout` 按原生运行时相同的顺序解析存档目录：`env.txt` 中非空的 `MHGU_SAVE_DIR` → `mhgurecomp.ini` 的 `[Android] SaveFolder`（非空）→ `<文件目录>/save`；相对路径以文件目录为基准。`runtime/settings_panel.cpp` 的 `open_cloud` 把实时 `system` 的绝对路径传给 `MHGUActivity.openCloud`，`CloudActivity` 用其父目录作为 `save_0` 槽。
+- 安卓端云存档事务与自动提示位于 `android/java/io/github/morerokk/mhguxxrelunk/`：`CloudCore`、`CloudAccount`、`CloudSavePrompt`、`CloudLayout`，由 `CloudActivity` 和 `MHGUActivity` 调用。`CloudFiles` 仍负责本地归档（`MHGUCloud/archives`）与实时存档读取。安卓端不新增任何 JAR 依赖。
+- 存档槽为 `<存档目录>/save_0`。`CloudLayout` 按原生运行时相同的顺序解析存档目录：`env.txt` 中非空的 `MHGU_SAVE_DIR` → `mhguxx-relunk.ini` 的 `[Android] SaveFolder`（非空）→ `<文件目录>/save`；相对路径以文件目录为基准。`runtime/settings_panel.cpp` 的 `open_cloud` 把实时 `system` 的绝对路径传给 `MHGUActivity.openCloud`，`CloudActivity` 用其父目录作为 `save_0` 槽。
 - Windows 端为 `cloud/pc` 的独立 Cargo 包：`convert.rs` 负责存档转换，`local.rs` 负责本地备份和安全写入，`dav.rs` 处理 WebDAV 与下载后布局检查，`lib.rs` 与 `runtime/cloud.h`、`runtime/cloud_panel.cpp` 接入游戏设置界面。
 - 两端均使用现有游戏存档作为目标格式模板，转换库可双向转换。游戏里的下载操作将 MHXX 转为 MHGU，上传写入 MHGU 目录。
 
@@ -32,8 +32,8 @@
 ### 自动云存档提示（XTH 新增）
 
 - **事件驱动，无定时器/文件监视**：`runtime/services/fs.c` 仅在 Android 构建中挂接主存档槽（`save_0`）的 `Commit`。游戏保存分两次提交（先 `system`，约一秒后 `system_backup`）：第一次提交成功后记 `cloud_system_committed` 并保持互斥锁状态；第二次提交成功后才在释放锁后调用 `MHGUActivity.onGameSaveCompleted()`（通过 `SDL_GetAndroidActivity()` 的 JNI 静态方法）。其他存档槽、SD 卡写入、Linux/PC 构建完全不触发。
-- **只上传不可变快照**：`nativeCloudSaveSnapshot`（JNI 符号 `Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeCloudSaveSnapshot`）在 `cloud_save_mu` 保护下，仅当 `!fs_writing()` 且 `!cloud_system_committed` 时读取 `save_0/system`；文件必须正好 `0x4eb8bc`（5,159,100）字节。路径与 `open_cloud` 相同（非空 `MHGU_SAVE_DIR` 优先，否则 `g_save_dir`）。Java 侧最多重试 10 次、每次间隔 200 ms。
-- **提示**：只有已保存凭据（`CloudAccount.authenticated` 非空）时才提示；否则静默跳过。提示标题“云存档 / Cloud save / Guardado en la nube / 클라우드 저장”，正文“游戏保存完成，是否保存一份云存档？ / Game saved. Upload a cloud copy?”，按钮“是/否”。语言取自 `mhgurecomp.ini` 的 `[Application] Language`，回退到系统语言。
+- **只上传不可变快照**：`nativeCloudSaveSnapshot`（JNI 符号 `Java_io_github_morerokk_mhguxxrelunk_MHGUActivity_nativeCloudSaveSnapshot`）在 `cloud_save_mu` 保护下，仅当 `!fs_writing()` 且 `!cloud_system_committed` 时读取 `save_0/system`；文件必须正好 `0x4eb8bc`（5,159,100）字节。路径与 `open_cloud` 相同（非空 `MHGU_SAVE_DIR` 优先，否则 `g_save_dir`）。Java 侧最多重试 10 次、每次间隔 200 ms。
+- **提示**：只有已保存凭据（`CloudAccount.authenticated` 非空）时才提示；否则静默跳过。提示标题“云存档 / Cloud save / Guardado en la nube / 클라우드 저장”，正文“游戏保存完成，是否保存一份云存档？ / Game saved. Upload a cloud copy?”，按钮“是/否”。语言取自 `mhguxx-relunk.ini` 的 `[Application] Language`，回退到系统语言。
 - **仅在玩家选“是”后上传**：确认后才创建单线程 worker；用 `CloudCore.uploadSnapshot` 打包为单个 `system` 的 ZIP，上传到 `/MH存档/MHGU/Android_MHGU_<毫秒时间戳>.zip`（`WebDavClient` 上传后回读校验，且不覆盖同名文件）。上传失败只弹出“云存档上传失败，本地存档已保存，可到云存档页面重试”，不记录服务器响应或凭据，本地存档不受影响。提示生命周期跟随 `MHGUActivity`：`onCreate` 创建、`onResume` 恢复显示、`onPause` 暂停、`onDestroy` 关闭。上传进行中若游戏又完成一次保存，会排队到上传结束后再次询问；对话框显示期间到来的一次保存与当前提示合并——玩家点“是”时上传的是当下最新的原生快照，点“否”则不上传。
 - 自动上传与云存档页的“备份并上传”互不冲突：前者只读原生快照，后者仍先写本地归档再上传。
 
@@ -66,12 +66,12 @@
 javac -nowarn -Xlint:-options -source 8 -target 8 -encoding UTF-8 \
   -classpath "<android-sdk>/platforms/android-36/android.jar:android/libs/*" -d <类目录> \
   <SDL3 源码>/android-project/app/src/main/java/org/libsdl/app/*.java \
-  android/java/io/github/morerokk/mhgurecomp/*.java android/java/io/github/mhsave/*.java
+  android/java/io/github/morerokk/mhguxxrelunk/*.java android/java/io/github/mhsave/*.java
 ```
 
 `CloudCore` 的暂存/恢复事务与 `CloudLayout` 的路径、语言解析不依赖 Android 运行时，可在宿主机用普通 Java `main` 直接覆盖：暂存不改动实时存档、下载后存档改变/目录移动/暂存损坏时拒绝、`.mhgu-commit` 未完成时暂缓恢复、无实时存档时安装新档、MHXX 转换后应用、MHXX 模板导入校验、路径优先级（`MHGU_SAVE_DIR` > `[Android] SaveFolder` > `<文件目录>/save`）等。
 
-交叉验证可使用自行准备的临时目录，目录内放解压后的 xx、gu 文件以及对应的 xx.zip、gu.zip。不要使用真实游戏存档目录作为测试目录。先运行 `cargo run --locked --manifest-path cloud/pc/Cargo.toml --example check -- <临时目录>`。用 javac 以 UTF-8 编译 android/java/io/github/mhsave 下的 SaveConverter、SaveArchive、ZipExporter，以及宿主包的 CloudFiles 和 cloud/tests/Check.java。运行 `java -cp <类目录> io.github.morerokk.mhgurecomp.Check <临时目录>`。测试会写入对照输出和临时存档副本，不需要连接坚果云。
+交叉验证可使用自行准备的临时目录，目录内放解压后的 xx、gu 文件以及对应的 xx.zip、gu.zip。不要使用真实游戏存档目录作为测试目录。先运行 `cargo run --locked --manifest-path cloud/pc/Cargo.toml --example check -- <临时目录>`。用 javac 以 UTF-8 编译 android/java/io/github/mhsave 下的 SaveConverter、SaveArchive、ZipExporter，以及宿主包的 CloudFiles 和 cloud/tests/Check.java。运行 `java -cp <类目录> io.github.morerokk.mhguxxrelunk.Check <临时目录>`。测试会写入对照输出和临时存档副本，不需要连接坚果云。
 
 请勿向仓库提交个人存档、登录凭据、游戏文件或签名密钥。
 

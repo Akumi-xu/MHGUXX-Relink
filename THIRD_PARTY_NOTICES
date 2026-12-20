@@ -4,9 +4,13 @@ It is a fork of the original project at https://github.com/morerokk/MHGURecomp, 
 (originally published under the MIT License). The original upstream MIT notice, the attribution of the federation
 implementations and the notices of third-party code are retained in this file.
 
-The project was renamed from MHGU Recomp to MHGUXX-Relunk (the XX is for the planned MHXX/Switch runtime support).
-The executable (`mhgurecomp`), config file (`mhgurecomp.ini`), data folders (`MHGURecomp`) and Android package
-(`io.github.morerokk.mhgurecomp`) keep their technical names for save, settings and update compatibility.
+The project was previously MHGU Recomp and is now MHGUXX-Relunk (the XX is for the planned MHXX/Switch runtime
+support). Its technical identifiers were renamed too: executable and updater `mhguxx-relunk` /
+`mhguxx-relunk-updater`, config `mhguxx-relunk.ini`, data folders `MHGUXX-Relunk`, and Android package
+`io.github.morerokk.mhguxxrelunk`. On Windows/Linux the old data folder (`MHGURecomp`) and config (`mhgurecomp.ini`)
+are migrated on first start; on Android the new package is a separate app (see README/FAQ). Wire-protocol salts and
+IDs keep their historical `MHGURecomp` strings for interoperability with older/newer clients, servers and friends;
+they are not visible names.
 
 The mid-join feature (joining a quest already in progress; `runtime/hle/quest_*`, `runtime/net/quest_*` and their
 net/input hooks) and the Android cloud-save improvements and automatic cloud-save prompt (`CloudCore`,
@@ -24,7 +28,7 @@ Windows/Linux executables, Android launcher, Android TV banner and README) is Co
 and licensed under GPL-3.0-only: see extras/icon/LICENSE and extras/icon/README.md. It is a separate work from the
 MulanPSL-2.0 code. Its source SVG and licence are included in the release's licenses/ folder and the Android assets.
 
-The MHGU CLOUD save feature (cloud/, android/java/io/github/mhsave/, android/java/io/github/morerokk/mhgurecomp/
+The MHGU CLOUD save feature (cloud/, android/java/io/github/mhsave/, android/java/io/github/morerokk/mhguxxrelunk/
 CloudActivity.java and CloudFiles.java, android/libs/, runtime/cloud.h, runtime/cloud_panel.h and
 runtime/cloud_panel.cpp) was written by MEKCCK and NovemLaurant (CLOUD integration) and is distributed as part of
 this repository under MulanPSL-2.0; its attribution is retained here. Its third-party dependencies keep their own
@@ -71,7 +75,7 @@ below.
 - libadrenotools and liblinkernsbypass (third_party/adrenotools, third_party/linkernsbypass), by Billy Laws: loading a
   custom Vulkan driver on Android (runtime/nvn/vulkan/ns_dlopen.cpp, docs/CUSTOM-DRIVERS.md). BSD 2-Clause License.
 
-- Noto Sans CJK SC (extras/mhgurecomp-cjk.otf, shipped beside the program): the Chinese and Korean glyphs of the
+- Noto Sans CJK SC (extras/mhguxx-relunk-cjk.otf, shipped beside the program): the Chinese and Korean glyphs of the
   host menu's translations (runtime/settings_locale.h), kana and symbols. SIL Open Font License 1.1, Copyright
   2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'; the license is reproduced below.
   Modified: a subset of NotoSansCJKsc-Regular.otf 2.004 from github.com/notofonts/noto-cjk (Sans/OTF), made by
@@ -382,7 +386,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Noto Sans CJK SC (extras/mhgurecomp-cjk.otf)
+Noto Sans CJK SC (extras/mhguxx-relunk-cjk.otf)
 ================================================================================
 
 Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'

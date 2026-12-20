@@ -7,17 +7,27 @@
 ## 如何把模拟器上的存档转移过来？
 
 先运行一次 MHGUXX-Relunk，让它生成存档文件夹。存档文件夹应位于以下位置：
-- **Windows：** `%AppData%/MHGURecomp/save/`
-- **Linux：** `~/.local/share/MHGURecomp/save/`
-	- 如果设置了 `$XDG_DATA_HOME`，则位于 `$XDG_DATA_HOME/MHGURecomp/save/`
+- **Windows：** `%AppData%/MHGUXX-Relunk/save/`
+- **Linux：** `~/.local/share/MHGUXX-Relunk/save/`
+	- 如果设置了 `$XDG_DATA_HOME`，则位于 `$XDG_DATA_HOME/MHGUXX-Relunk/save/`
 
 把模拟器中的 `system` 和 `system_backup` 文件复制到这个文件夹中。
 
 如果你想回到模拟器上玩，只需把这些存档复制回去即可。存档在 MHGUXX-Relunk 和模拟器之间可以互通，并且永远都会如此。
 
+## 如何从旧版安卓应用升级？
+
+Android 包名已从 `io.github.morerokk.mhgurecomp` 改为 `io.github.morerokk.mhguxxrelunk`，因此 MHGUXX-Relunk 是独立应用，不能直接覆盖旧版（旧应用会保留在旁边）。
+
+- 如果旧应用使用了自己选择的**文件文件夹**（Android 标签页），安装新应用并选择同一个文件夹：存档、模组和设置都在原处，旧的 `mhgurecomp.ini` 会在首次启动时改名为 `mhguxx-relunk.ini`。
+- 如果旧应用使用的是它自己的应用文件夹，请把 `Android/data/io.github.morerokk.mhgurecomp/files/` 里的 `save`、`mods`、`cheats`、`shots`、`bonus` 和 `mhgurecomp.ini` 复制到新应用的文件夹（`Android/data/io.github.morerokk.mhguxxrelunk/files/`）或你选择的共享文件夹，再启动新应用；旧文件夹可以用 adb 或旧应用的导出/导入功能访问（Android 11 及以上的文件管理器不能直接打开 `Android/data`）。
+- 云存档凭据按应用隔离，需要在新应用里重新登录；之后可以卸载旧应用。
+
+Windows/Linux 上，旧的 `MHGURecomp` 数据目录和 `mhgurecomp.ini` 会在首次启动时自动迁移。
+
 ## 如何保持最新版本？
 
-在 Windows 上可以用 `mhgurecomp-updater.exe` 启动游戏（Linux 上为 `mhgurecomp-updater`）。如果有可用的更新，游戏会自动更新；如果没有，就会直接启动游戏。你可以把它当作默认的启动快捷方式，也可以只是偶尔运行一下。
+在 Windows 上可以用 `mhguxx-relunk-updater.exe` 启动游戏（Linux 上为 `mhguxx-relunk-updater`）。如果有可用的更新，游戏会自动更新；如果没有，就会直接启动游戏。你可以把它当作默认的启动快捷方式，也可以只是偶尔运行一下。
 
 更新器完全支持手柄操作，所以比如在 Steam Deck 上，你可以把它设为默认的游戏启动方式。
 

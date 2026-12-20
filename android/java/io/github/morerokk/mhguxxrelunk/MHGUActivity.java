@@ -4,7 +4,7 @@
 // again by themselves).
 // It also asks to share the log after a crash (LogActivity), before the game starts and writes a new one, and shows
 // SDL_ShowMessageBox's boxes as plain AlertDialogs (messageboxCreateAndShow).
-package io.github.morerokk.mhgurecomp;
+package io.github.morerokk.mhguxxrelunk;
 
 import android.app.AlertDialog;
 import android.content.DialogInterface;
@@ -36,7 +36,7 @@ import org.libsdl.app.SDLActivity;
 
 public class MHGUActivity extends SDLActivity {
     // Staged cloud restore and the auto cloud save prompt: XTH's cloud save improvements (MHGU-Xth 0.2.6),
-    // adapted to MHGURecomp's save_0 layout (CloudCore, CloudSavePrompt, runtime/services/fs.c).
+    // adapted to MHGUXX-Relunk's save_0 layout (CloudCore, CloudSavePrompt, runtime/services/fs.c).
     private CloudSavePrompt cloudSavePrompt;
 
     // The immutable snapshot of the live save, taken by runtime/services/fs.c after a completed save

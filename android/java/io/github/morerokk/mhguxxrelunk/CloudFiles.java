@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MulanPSL-2.0
 // Copyright (c) 2026 MEKCCK and NovemLaurant
-package io.github.morerokk.mhgurecomp;
+package io.github.morerokk.mhguxxrelunk;
 
 import io.github.mhsave.*;
 import java.io.*;

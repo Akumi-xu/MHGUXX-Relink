@@ -26,8 +26,8 @@ CXX       := $(LLVM)/clang++ --target=$(TRIPLE) -fPIC
 # 16 KB pages (newer phones): every library's segments aligned for them
 PAGE16    := -Wl,-z,max-page-size=16384
 
-# APP_ID: the package name in the built APK (a test build can sit next to the release: APP_ID=io.github.morerokk.mhgurecomp.test)
-APP_ID    ?= io.github.morerokk.mhgurecomp
+# APP_ID: the package name in the built APK (a test build can sit next to the release: APP_ID=io.github.morerokk.mhguxxrelunk.test)
+APP_ID    ?= io.github.morerokk.mhguxxrelunk
 
 EXE       := $(B)/lib/$(ABI)/libmain.so
 GAMELIB   := $(B)/lib/$(ABI)/libmhgugame.so

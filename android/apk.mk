@@ -18,7 +18,7 @@ ADB         := $(ANDROID_SDK)/platform-tools/adb
 APK         := $(B)/MHGUXX-Relunk.apk
 APK_O       := obj-android/apk
 JAVA_SRC    := $(SDL3_DIR)/src/android-project/app/src/main/java/org/libsdl/app
-APP_JAVA    := $(wildcard android/java/io/github/morerokk/mhgurecomp/*.java)  # (the app's own: the import)
+APP_JAVA    := $(wildcard android/java/io/github/morerokk/mhguxxrelunk/*.java)  # (the app's own: the import)
 APP_JAVA    += $(wildcard android/java/io/github/mhsave/*.java)  # (cloud saves: WebDAV, save conversion, ZIP)
 CLOUD_JARS  := $(wildcard android/libs/*.jar)  # (the cloud page's dependencies: okhttp, okio, kotlin-stdlib, annotations)
 APP_RES     := $(wildcard android/res/*/*)  # (the Android TV home screen's banner, the launcher icon)
@@ -28,7 +28,7 @@ DEBUG_KEY   := $(HOME)/.android/debug.keystore
 # with a random password in the .pass file beside it: keep both safe, and copy them to every PC that makes releases.
 # (In the Windows profile's .android, where the SDK keeps its own: MSYS2's HOME isn't the same in every shell, and
 # make dist never makes a new key by itself.)
-RELEASE_KEY ?= $(or $(call to_unix,$(USERPROFILE)),$(HOME))/.android/mhgurecomp-release.keystore
+RELEASE_KEY ?= $(or $(call to_unix,$(USERPROFILE)),$(HOME))/.android/mhguxx-relunk-release.keystore
 RELEASE_PASS = $(RELEASE_KEY).pass
 # versionCode: the commits so far (grows with every build of a newer commit); versionName: the build's VERSION
 APK_VERSION_CODE := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
@@ -88,7 +88,7 @@ release-key:
 	@$(PY) -c "import secrets; print(secrets.token_urlsafe(24), end='')" > "$(RELEASE_PASS)"
 	"$(JDK)/bin/keytool" -genkeypair -keystore "$(call win_path,$(RELEASE_KEY))" -storetype PKCS12 \
 	    -storepass:file "$(call win_path,$(RELEASE_PASS))" -keypass:file "$(call win_path,$(RELEASE_PASS))" \
-	    -alias mhgurecomp -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=MHGURecomp"
+	    -alias mhguxx-relunk -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=MHGUXX-Relunk"
 	@echo "apk: made the release key $(RELEASE_KEY) (password in $(RELEASE_PASS)): back both up, every release needs them"
 $(RELEASE_KEY):
 	@echo "dist: no release key $@: copy it (with its .pass) from the PC that made the earlier releases,"; \

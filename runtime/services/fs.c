@@ -120,7 +120,7 @@ static void cloud_save_completed(void) {
 // MHGUActivity.nativeCloudSaveSnapshot: the live system file (0x4eb8bc bytes) when no save write or commit is in
 // progress. The auto cloud save prompt uploads this snapshot; cloud_save_mu is the same mutex the commit updates
 // cloud_system_committed under, so a snapshot cannot see a half-committed pair.
-JNIEXPORT jbyteArray JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeCloudSaveSnapshot(JNIEnv *env, jclass cls) {
+JNIEXPORT jbyteArray JNICALL Java_io_github_morerokk_mhguxxrelunk_MHGUActivity_nativeCloudSaveSnapshot(JNIEnv *env, jclass cls) {
     (void)cls;
     jbyteArray result = NULL;
     pthread_mutex_lock(&cloud_save_mu);

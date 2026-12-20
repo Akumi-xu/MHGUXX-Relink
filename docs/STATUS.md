@@ -1,8 +1,11 @@
 # MHGUXX-Relunk: status and working notes
 
 The project is now **MHGUXX-Relunk** (formerly MHGU Recomp); it currently runs MHGU and the runtime is planned to
-also run Switch MHXX later. Technical names (`mhgurecomp`, `mhgurecomp.ini`, `MHGURecomp` data folders, Android
-package) are kept for save/settings/update compatibility.
+also run Switch MHXX later. Technical names are renamed with it: executable/updater `mhguxx-relunk` /
+`mhguxx-relunk-updater`, config `mhguxx-relunk.ini`, data folder `MHGUXX-Relunk`, Android package
+`io.github.morerokk.mhguxxrelunk`. Windows/Linux migrate the old data folder (`MHGURecomp`) and config
+(`mhgurecomp.ini`) on first start; Android is a new app package (see README/FAQ). Protocol salts keep their old
+`MHGURecomp` strings for wire compatibility.
 
 Static recompilation of *Monster Hunter Generations Ultimate* (Switch, v1.4.0, build id `FB08F1D2...`) to a native
 Windows executable, modeled on LAS Recomp (`../LASRecomp`). Goal: easy modding of game data (weapon / monster
@@ -79,7 +82,7 @@ Fixed on the way (2026-10-20):
 - Movies: tight NV12 (the game copies Y then UV right after it) into the game's own Buffer memory.
 - Performance: device-local vertex cache refreshed per written page (page write tracking): guest copies went from
   ~880 MB/s to ~8 MB/s; mailbox presentation (FIFO with 2 images held the game at ~26 fps).
-- Settings: mhgurecomp.ini in the game folder (runtime/config.c; written with the defaults when missing): Mode = Fullscreen /
+- Settings: mhguxx-relunk.ini in the game folder (runtime/config.c; written with the defaults when missing): Mode = Fullscreen /
   Windowed / Borderless, Resolution = WxH or Desktop (the screen's real pixels: on a scaled Wayland desktop, SDL's desktop
   size x its pixel density), RenderResolution = Auto or WxH, FPS = 30..240, VSync. Alt+Enter
   toggles windowed / full screen. The 3D resolution is the game's own docked render size (main 0xdbcd34 / 0xdbcd38,
@@ -1263,7 +1266,7 @@ Lag compensation: whose reports to use (2026-11-30). Reports are the hunter's ow
 
 Autokick (2026-12-09, [Multiplayer] AutokickCheaters, default Off, Network tab; hitsync.c decides, ldn.c kicks). A hub host with it on sends away a hunter caught with a gameplay mod it lacks, judged by the trust checks above (they now also run with lag compensation off while autokicking), but only on the sure signs: an unknown weapon class (TRUST_CLASS, split off TRUST_WEAPON), an unknown style, or two weapon actions with no case here. Never the damage check (real lag can trip it) nor an unknown weapon piece. It works whoever posted the quest. In the Hub the copies get no netPlAction, so there the class and style of sPlayer's slots are polled twice a second. The game's own Kick Players (Start Menu, Hub Settings, "Kick other players from your Hub. (Only Hosts can do this.)") only shows in the Hub; through Pia (0x1551ed0, the only caller) it ends in nn::ldn::Reject, which is the end the autokick uses too (reject_ip), so it works in a quest. Order: an F_AUX notice (magic 0xEB, kind 2) to that station, the link cut 1.5 s later (F_DESTROY, reason Rejected: the game shows 2618-6 "Connection lost"), then 5 minutes of refusals at the hello. The ban matches the account id, which the link Hello now carries after its old 52 bytes (older hosts read only those, and older joiners' 52 are still taken), or the MAC (random per ldn Initialize). A ban refusal is F_REFUSE + "KICK" + the seconds left, so 0.21.8+ joiners show why. Which station has the player slot: each station sends F_AUX 0xEB kind 1 with its slot every 2 s, and older builds' lag compensation Hello also counts. The host doesn't relay 0xEB. A slot nobody claims goes to the one station that claims none. Two claims, or several unknown stations: no kick (logged). After a kick the slot is left alone for 60 s, because the game keeps the gone hunter's copy there for 10-20 s. Crossplay hubs have no F_AUX: the kick works by elimination only (no notice), and a banned MAC is sent away again. Tested with two instances (scratch-trust: AUTOKICK=1, two.sh JBUILD/HBUILD pick a build per side): a Wilds Long Sword joiner got cut mid-quest on actions 240/241, with the notice received, reason 5 and the host still running; a Magnet Spike joiner was cut in the Hub 4 s after joining, and its rejoin was refused ("can join again in 191 s", the game showed "Unable to enter Hub."); a plain joiner went through the Hub, a quest and 16 swings without a kick; an old-build (master 2737d52) Wilds joiner joined the new host and was cut mid-quest (no notice there); a new joiner joined an old host and played normally. Not tested: crossplay, 3-4 players, the poster being kicked mid-quest (the host loses the monsters' owner), a relayed internet join, whether the overlay notice is easy to read (the rig's SDR screenshots are taken before the overlay).
 
-Autokick in the Create Hub window (2026-12-10, runtime/hle/hubak.c). AutokickCheaters is also the last row of the game's own Create Hub window, page 1, under Passcode (and of the Hub's Hub Settings, the same window): "Autokick Cheaters  On / Off", A turns it on or off and saves mhgurecomp.ini at once, so the settings menu shows the same value (config_store.c now locks its saved copy and one save at a time, since this saves from the game's thread). Nothing about the hub changes. The window's layout (eng\GUI\04_lobby\common\mtgP_set.gui in village/common_<lang>.arc, the same in all 7 languages) gets two more instances as rGUI's fixup (0xd7f988) is about to read it: copies of Passcode's label and a value, 36 units lower, each with params and a root sequence entry of its own (without one an instance is never placed nor drawn); the header's section offsets are moved, everything inside the sections being indices or section-relative. A layout without the expected instances (a mod's) is left alone, with a log line. While the row shows, the window is a row taller (Anm_window SclY + 1.8), the Create Hub button a row lower, and the window's own hidden tenth line (Pol_line09) is the line under Passcode; page 2 and the search windows, which share those instances, get them back. The cursor (a grid cursor, 10 cells: the rows and the button) has 11 during each of its updates (0x7530b8 from 0x7e2e74), so Up / Down, the wrap and the mouse go through the row the game's way; the mouse geometry for that call is now built in with 11 rows (menuptr.c). On the row the game's cell is Passcode's, with the highlight (0x77033c) and help line (0x85e5bc, CommonMsg 14 "%s") ours, and A is taken out of the pad's menu words in sFestaPad::update (0x5ddf1c) until let go, because the menu's controller reads it before the window's update. Tested (scratch-akmenu: run.sh / tohub.sh, testsave/save_0, also with the user's mods): keys, wrap, page 1 / 2 back and forth, toggling (ini written, the value shown), On at start, mouse hover and click, Hub Settings in a hosted hub, Create Hub after it. Not tested: the touch screen mode (+0x59 0: the row is shown but the game's touch buttons don't know it), the online search window (state 5), Korean and Chinese texts in game (Chinese falls back to English unless the game itself is in Chinese).
+Autokick in the Create Hub window (2026-12-10, runtime/hle/hubak.c). AutokickCheaters is also the last row of the game's own Create Hub window, page 1, under Passcode (and of the Hub's Hub Settings, the same window): "Autokick Cheaters  On / Off", A turns it on or off and saves mhguxx-relunk.ini at once, so the settings menu shows the same value (config_store.c now locks its saved copy and one save at a time, since this saves from the game's thread). Nothing about the hub changes. The window's layout (eng\GUI\04_lobby\common\mtgP_set.gui in village/common_<lang>.arc, the same in all 7 languages) gets two more instances as rGUI's fixup (0xd7f988) is about to read it: copies of Passcode's label and a value, 36 units lower, each with params and a root sequence entry of its own (without one an instance is never placed nor drawn); the header's section offsets are moved, everything inside the sections being indices or section-relative. A layout without the expected instances (a mod's) is left alone, with a log line. While the row shows, the window is a row taller (Anm_window SclY + 1.8), the Create Hub button a row lower, and the window's own hidden tenth line (Pol_line09) is the line under Passcode; page 2 and the search windows, which share those instances, get them back. The cursor (a grid cursor, 10 cells: the rows and the button) has 11 during each of its updates (0x7530b8 from 0x7e2e74), so Up / Down, the wrap and the mouse go through the row the game's way; the mouse geometry for that call is now built in with 11 rows (menuptr.c). On the row the game's cell is Passcode's, with the highlight (0x77033c) and help line (0x85e5bc, CommonMsg 14 "%s") ours, and A is taken out of the pad's menu words in sFestaPad::update (0x5ddf1c) until let go, because the menu's controller reads it before the window's update. Tested (scratch-akmenu: run.sh / tohub.sh, testsave/save_0, also with the user's mods): keys, wrap, page 1 / 2 back and forth, toggling (ini written, the value shown), On at start, mouse hover and click, Hub Settings in a hosted hub, Create Hub after it. Not tested: the touch screen mode (+0x59 0: the row is shown but the game's touch buttons don't know it), the online search window (state 5), Korean and Chinese texts in game (Chinese falls back to English unless the game itself is in Chinese).
 
 Save mounts: RenameFile of a file created since the last commit (2026-11-30, services/fs.c journal_rename). A new file's content lives in <path>.mhgu-tmp until the commit, so RenameFile's plain rename() found no file: Frontier Style's mhgu-sdk.nro writes mhgu-sdk-<slot>.tmp, renames it to .json and commits, and logged `rename "savedata:/mhgu-sdk-0.tmp" rc=0x00000202` (its style choice never reached the .json, so it was lost at the next start). Now RenameFile on a save mount moves the source's content (the uncommitted one, else a copy of the file) to the destination's pending content and drops the source, both at the commit; FS_PATH_NOT_FOUND / FS_PATH_EXISTS as nn::fs. Directory renames and other mounts as before. Not yet seen working with the plugin: a save in which its data changed (only an unchanged save ran since).
 
@@ -1500,11 +1503,11 @@ over extras/pipelines.list (MHGU_PIPELIST=<file>: read another list; MHGU_NO_PIP
 
 ## Updater (2026-10-28)
 
-`mhgurecomp-updater(.exe)` (updater/, built by `make` beside the game) is a separate program that is started instead
+`mhguxx-relunk-updater(.exe)` (updater/, built by `make` beside the game) is a separate program that is started instead
 of the game. It installs GitHub's latest release over its own folder when it is newer, then starts the game. The game
-itself has no networking for this and never changes: `mhgurecomp` always just starts the game.
+itself has no networking for this and never changes: `mhguxx-relunk` always just starts the game.
 - Flow (updater/updater.c):
-  - It reads `[Application] Updates` from mhgurecomp.ini. `Ask` (the default) or `Auto` checks for an update, `Off`
+  - It reads `[Application] Updates` from mhguxx-relunk.ini. `Ask` (the default) or `Auto` checks for an update, `Off`
     goes straight to the game. The setting is a g_settings row and is in the settings menu; the game ignores it.
   - It asks for `GET /repos/MHRelink/MHGUXX-Relunk/releases/latest`, which never returns drafts or pre-releases (the
     `draft` / `prerelease` fields are checked as well), with a 5 s timeout and the last ETag (`update/latest.etag`,
@@ -1515,7 +1518,7 @@ itself has no networking for this and never changes: `mhgurecomp` always just st
     digest is not installed.
   - It extracts to `update/new/`, dropping the archive's single top folder. Unsafe paths (`..`, absolute, `:`) are
     refused, and the player's own files are never written (`data mods cheats bonus cache shots save update
-    mhgurecomp.ini log.txt`).
+    mhguxx-relunk.ini log.txt`).
   - It moves each file it replaces to `update/backup/` and renames the new one in. On a failure everything is put
     back. update/backup and update/new are removed at the next start; Windows can't delete the running updater's own
     exe and SDL3.dll, but it can rename them, which is how the updater replaces itself.
@@ -1566,7 +1569,7 @@ itself has no networking for this and never changes: `mhgurecomp` always just st
     with its error box turned off: installed, notes saved as intended. In the game with a matching file: the row,
     the dialog, Back, and scrolling notes 4x as long at 1280x720. Not tested: Korean / Chinese / Spanish menus.
   - Seen while testing: started from the Claude app's tools, `make`-built updaters (this change's and HEAD's alike)
-    and sometimes a hand-built one stop at "mhgurecomp.exe is not here" and create no update/ folder, though the
+    and sometimes a hand-built one stop at "mhguxx-relunk.exe is not here" and create no update/ folder, though the
     file is there; a hand-built copy succeeded in other runs. Not seen from Explorer so far; cause not found.
 
 ## Fixed (2026-10-28): Linux sleeps were busy loops
@@ -1581,7 +1584,7 @@ affected (its own sleep). Since the Linux port began; a 4-core machine shows it 
 
 ## Fixed (2026-10-30): the Linux release needed the system's SDL3 and shaderc
 
-Reported (Linux Mint 22.3): `./mhgurecomp: error while loading shared libraries: libSDL3.so.0`, before log.txt. The
+Reported (Linux Mint 22.3): `./mhguxx-relunk: error while loading shared libraries: libSDL3.so.0`, before log.txt. The
 Linux build linked libSDL3.so.0 and libshaderc_shared.so.1 from the system; Ubuntu 24.04 (Mint 22's base) has no
 SDL3 package at all, and shaderc (`libshaderc1`) isn't installed by default. Arch's own SDL3 could not be shipped
 instead: it needs glibc 2.43 (sqrtf, acosf, asinf, atan2f, log10f).
@@ -2406,7 +2409,7 @@ unchanged, so 5 plays with 4 and 3 as 4 did with 3 (a station says the host's ve
 2. Play further (hunts work: Bherna Gal -> quest -> gate left of the balloon) and fix what breaks; shader global
    memory if some effect needs it.
 3. A README with build instructions; Linux platform layer (runtime/platform/linux.c). It must also give
-   plat_user_dir a home for save data: $XDG_DATA_HOME/MHGURecomp, else ~/.local/share/MHGURecomp (see "Save data").
+   plat_user_dir a home for save data: $XDG_DATA_HOME/MHGUXX-Relunk, else ~/.local/share/MHGUXX-Relunk (see "Save data").
 4. Internet hubs: the hub server and client exist, and the public server runs (see "Internet hubs through a hub
    server"). Left: test across two PCs and real NATs, a hunt, 3-4 players; measure the
    relay's traffic per player; direct UDP by hole punching (relay as fallback); the rest of the security audit
@@ -2429,7 +2432,7 @@ unchanged, so 5 plays with 4 and 3 as 4 did with 3 (a station says the host's ve
    its load 0x8c127c gets the same npc_fade_dist2. Checked (the user's save, MHGU_QUICKHUNT=town, Bherna arrival
    view): 1 bubble at 1 (as the game), 5 at 0, each on its NPC.
 7. A settings launcher for players who don't edit ini files: every [section] / key of runtime/config.c (it already
-   knows the names, defaults, ranges and comments) in a window, saved to mhgurecomp.ini. Cheapest: inside the exe
+   knows the names, defaults, ranges and comments) in a window, saved to mhguxx-relunk.ini. Cheapest: inside the exe
    with the ImGui the port already ships (a `--settings` switch, or a "Settings" shortcut), so no second program or
    toolkit; the same panel can serve item 8 and Android's controller-only settings (docs/research/android.md).
 8. Look into the port's options in the game's own Options menu. The menu is the game's GUI (.gui layouts, gmd text,
@@ -2524,23 +2527,23 @@ MSYS2 UCRT64 on PATH (`C:\msys64\ucrt64\bin;C:\msys64\usr\bin`):
 
     make gen GAME=../mhgu/game     # recompile (needs tools/venv: capstone, unicorn, lz4)
     make -j4                       # ~8 min full, incremental (changed chunks only) is fast
-    build/mhgurecomp.exe           # or double-click it; run-game.bat / run-debug.bat start it too
+    build/mhguxx-relunk.exe           # or double-click it; run-game.bat / run-debug.bat start it too
 
 `make` also makes build/ the game folder: the MSYS2 DLLs the executable needs beside it (tools/bundle_dlls.py
 follows the import tables; ~100 DLLs, most of them FFmpeg's; never vulkan-1.dll: the driver's loader must be used)
 and the game files in build/data/exefs + build/data/romfs (target `data`, once: hard links to GAME's files, so no
 second copy on disk; plain copies where hard links don't work). Started without a game folder argument, the
 executable works in its own folder (runtime/main.c, platform plat_standalone): data/ for the game, cache/, mods/,
-shots/, mhgurecomp.ini and log.txt beside it (save data elsewhere, see below); with a console of its own (Explorer, a shortcut) it drops the
+shots/, mhguxx-relunk.ini and log.txt beside it (save data elsewhere, see below); with a console of its own (Explorer, a shortcut) it drops the
 console and logs to log.txt, and a fatal error shows a message box. `make clean` keeps all that (it removes the
 compiled files only). With a game folder argument (or MHGU_GAME_DIR) it uses the current folder as before; then the
-DLLs must be on PATH (C:\msys64\ucrt64\bin) unless it is the bundled build/mhgurecomp.exe.
+DLLs must be on PATH (C:\msys64\ucrt64\bin) unless it is the bundled build/mhguxx-relunk.exe.
 
-Save data: the standalone executable keeps saves in the player's own folder, %APPDATA%\MHGURecomp\save\ (save_0/
+Save data: the standalone executable keeps saves in the player's own folder, %APPDATA%\MHGUXX-Relunk\save\ (save_0/
 system + system_backup, sdcard/), so deleting or rebuilding build/ can't take them along (platform plat_user_dir;
 the path is in the log: "[fs] mounted host directory"). With a game folder argument (the test scripts in run/) saves
 stay in save/ under the current folder, so automated runs never touch the real save. MHGU_SAVE_DIR overrides both.
-Linux (not written yet): plat_user_dir should return $XDG_DATA_HOME/MHGURecomp, else ~/.local/share/MHGURecomp.
+Linux (not written yet): plat_user_dir should return $XDG_DATA_HOME/MHGUXX-Relunk, else ~/.local/share/MHGUXX-Relunk.
 First start without a save (checked 2026-10-21 with an empty save_0): the game shows "There is no data to load." and
 then the language / bonus notices; these boxes have no button prompt and only A (right click; keyboard L before 2026-10-23) closes them, B and Plus
 do nothing, so it looks frozen. After that: title, New Game; a fresh system + system_backup is written by then.
@@ -2630,7 +2633,7 @@ player had clicked in), shown in full screen, and its clicks only the mod's (not
 Keybinds for mods, the port's calls too: forge_input_setKeybind(const char *row, const char *keys) gives a [Keybinds] row
 other keys for now ("L", "Left Ctrl, Q", "None": spelled as the file has them; NULL: the settings' again; false for an
 unknown row or key, an empty string or the chat key), on top of the settings in config_live_bind, so the game reads them at
-once; mhgurecomp.ini keeps the player's, and the settings menu's Keybinds rows show the mod's beside them, in red (a key
+once; mhguxx-relunk.ini keeps the player's, and the settings menu's Keybinds rows show the mod's beside them, in red (a key
 changed there counts once the mod gives the row back; its "in use" check knows the mod's keys). One mod's keys per row: the
 last call wins. forge_input_getKeybind(row, out, size) is the player's own keys for a row, forge_input_getModKeybind(row, out,
 size) what a mod has set (false: none); forge_input_getKeyPressed(out, size) the first key, mouse button or wheel notch
@@ -2778,7 +2781,7 @@ and Skill +2 active): base tree 35 (Handicraft) = 1,2,2 + talisman 8 (+2) = 15; 
 Bonus content (runtime/services/bonus.c, 2026-10-21): the free downloads (event / challenge quests, item packs,
 Palicos) live in the shared part of the save file, not in the game files, and Capcom's server (meteor.capcom.co.jp)
 is out of reach. So they are copied from a save that has them: put that save's `system` file in bonus\ in the game folder (next
-to the exe, like mods\; the current folder with a game folder argument), else %APPDATA%\MHGURecomp\bonus\ is read;
+to the exe, like mods\; the current folder with a game folder argument), else %APPDATA%\MHGUXX-Relunk\bonus\ is read;
 MHGU_BONUS_DIR overrides. Only with ini [Bonus Content] BonusContent = On (default On again since 2026-10-23, was Off
 from 2026-10-22; with Off saves are never touched; tested both ways on an empty save). When the game opens a save whose download regions are empty (0xb2a5-0xb310 unlock flags, 0xc000 to the first character slot: item packs,
 Palicos, 160 + 40 quest slots of [id][size][ARC]), the donor's are written in; a save with downloads of its own is
@@ -2798,7 +2801,7 @@ buttons by position (Switch layout) or label: ini FaceButtons; the controller al
 background, ini BackgroundInput = On (default; SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, set before SDL's gamepad
 subsystem starts, runtime/ui.c; MHGU_BACKGROUND_INPUT=0|1), keyboard / mouse only with the focus;
 F12 screenshot, F11 8-frame burst -> shots\ in the game folder; Alt+Enter windowed / full screen; F7 cycles MSAA). Display mode,
-resolution, anti-aliasing and frame rate: mhgurecomp.ini (delete it to get the defaults back).
+resolution, anti-aliasing and frame rate: mhguxx-relunk.ini (delete it to get the defaults back).
 Game folder: where the settings, caches, mods\, bonus\, shots\ and log.txt are: the exe's folder when started on its
 own (build\ itself holds only what the build makes; compiler files go to obj\). MHGU_HOME=<folder> moves them there
 (run-game.bat: run\, test scripts: testsave\home); the game files are still read from data\ beside the exe.

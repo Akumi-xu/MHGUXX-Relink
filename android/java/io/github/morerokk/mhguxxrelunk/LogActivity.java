@@ -6,7 +6,7 @@
 //     run's, or the one being written) and never starts the game
 // It runs in a process of its own (AndroidManifest.xml), so the dialog stays up if the game, starting behind it,
 // crashes again. LogProvider hands the file to the other app.
-package io.github.morerokk.mhgurecomp;
+package io.github.morerokk.mhguxxrelunk;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -20,7 +20,7 @@ import android.widget.Toast;
 import java.io.File;
 
 public class LogActivity extends Activity {
-    public static final String CRASH = "io.github.morerokk.mhgurecomp.CRASH";
+    public static final String CRASH = "io.github.morerokk.mhguxxrelunk.CRASH";
 
     @Override
     protected void onCreate(Bundle saved) {

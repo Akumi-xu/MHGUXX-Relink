@@ -61,7 +61,7 @@ The loader (`runtime/engine_module.c`, API in `runtime/engine_module_api.h`) doe
 2. read its export `mhgu_engine_module_api`: a module built for a newer API than this port's is refused before any of its code
    is called;
 3. log that it starts it, then call its `mhgu_engine_module_entry(host, out)`; the host table has `log`, `setting` (read a key of
-   `mhgurecomp.ini`), the module's own folder and `port_version`; the module gives its name and an optional `shutdown`;
+   `mhguxx-relunk.ini`), the module's own folder and `port_version`; the module gives its name and an optional `shutdown`;
 4. a module that is missing, not a module, built for a newer API, or says no is logged and skipped; the game carries on.
 
 Both tables only grow at the end, so a module built for API 1 keeps loading. The entry runs once, early: the window exists, the

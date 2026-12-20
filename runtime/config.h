@@ -1,4 +1,4 @@
-// Player settings: mhgurecomp.ini in the game folder (written with the defaults when it is missing).
+// Player settings: mhguxx-relunk.ini in the game folder (written with the defaults when it is missing).
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
@@ -172,7 +172,7 @@ typedef struct {
     int show_battery;         // [Performance] ShowBattery: BATTERY_*, the battery's charge beside the frame rate or alone
     int show_temperature;     // [Performance] ShowTemperature (Android): TEMP_*, the device's temperatures under the frame rate
     char save_location[256];  // [Application] SaveLocation (PC): the folder holding the save (save_0/), "" the default
-                              // (%APPDATA%\MHGURecomp\save, ~/.local/share/MHGURecomp/save: main.c)
+                              // (%APPDATA%\MHGUXX-Relunk\save, ~/.local/share/MHGUXX-Relunk/save: main.c)
     int backups_on;           // [Save Backups] Backups: a copy of the save at each save (services/fs.c)
     int save_backups;         // [Save Backups] BackupsKept: how many of those copies are kept, 1-100
     char backup_location[256]; // [Save Backups] BackupLocation (PC): the folder the backups go in, "" <save folder>/backups
@@ -249,7 +249,7 @@ extern volatile float g_preview_box_aspect[4];  // model preview boxes drawn lat
 extern volatile uint64_t g_preview_box_present[4], g_preview_cam_present;  // a camera got its 16:9 shape (camera_aspect)
 
 void config_load(void);  // before the window and the guest start
-void config_path(char *buf, size_t size);  // the settings file (MHGU_CONFIG, else mhgurecomp.ini)
+void config_path(char *buf, size_t size);  // the settings file (MHGU_CONFIG, else mhguxx-relunk.ini)
 
 // The settings of the file, one row each (config.c g_settings): what reads, writes and checks them, and what the
 // settings menu (settings_panel.cpp) marks as needing a restart. Quest<number> entries ([Monster HP]) are apart: hp.quest.
@@ -332,7 +332,7 @@ int config_live_pause_key(void);  // [Controls] PauseKey as an SDL scancode (0: 
 int config_live_forge_key(void);  // [Controls] ForgeMenuKey as an SDL scancode (0: none)
 int config_live_bind(int bind, int slot);  // [Keybinds]: one of BIND_*'s keys (Config.binds, or a mod's for now)
 // A mod's keys for BIND_* for now (runtime/forge.c forge_input_setKeybind), over the settings' own; NULL: theirs again.
-// Not saved: mhgurecomp.ini and the settings menu keep the player's.
+// Not saved: mhguxx-relunk.ini and the settings menu keep the player's.
 void config_mod_bind(int bind, const int keys[BIND_KEYS]);
 bool config_mod_bound(int bind);  // a mod has the row for now: config_live_bind is its keys
 int config_player_bind(int bind, int slot);  // the settings' own (what config_live_bind has with no mod's)

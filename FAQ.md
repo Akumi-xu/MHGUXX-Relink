@@ -5,17 +5,32 @@
 ## How do I transfer my savegames from an emulator?
 
 Run MHGUXX-Relunk once to generate the save folder. You should have a save folder in the following location:
-- **Windows:** `%AppData%/MHGURecomp/save/`
-- **Linux:** `~/.local/share/MHGURecomp/save/`
-	- If `$XDG_DATA_HOME` is set, they are in `$XDG_DATA_HOME/MHGURecomp/save/` instead
+- **Windows:** `%AppData%/MHGUXX-Relunk/save/`
+- **Linux:** `~/.local/share/MHGUXX-Relunk/save/`
+	- If `$XDG_DATA_HOME` is set, they are in `$XDG_DATA_HOME/MHGUXX-Relunk/save/` instead
 
 Copy the `system` and `system_backup` files from your emulator setup into this folder.
 
 If you want to go back to playing on an emulator, simply copy these savegames back. Savegames are cross-compatible between MHGUXX-Relunk and emulators, and they always will be.
 
+## How do I upgrade from the old Android app?
+
+The Android package name changed from `io.github.morerokk.mhgurecomp` to `io.github.morerokk.mhguxxrelunk`, so
+MHGUXX-Relunk is a separate app and cannot be installed over the old one (the old app stays beside it).
+
+- If the old app used a chosen **Files folder** (Android tab), install the new app and choose the same folder: saves,
+  mods and settings stay there, and the old `mhgurecomp.ini` is renamed to `mhguxx-relunk.ini` on first start.
+- If the old app used its own app folder, copy `save`, `mods`, `cheats`, `shots`, `bonus` and `mhgurecomp.ini` from
+  `Android/data/io.github.morerokk.mhgurecomp/files/` into the new app's folder
+  (`Android/data/io.github.morerokk.mhguxxrelunk/files/`) or a chosen shared folder, then start the new app. Use adb
+  or the old app's export/import flow for that; Android 11+ hides `Android/data` from file managers.
+- Cloud-save credentials are per-app: sign in again in the new app. The old app can then be uninstalled.
+
+On Windows/Linux, the old `MHGURecomp` data folder and `mhgurecomp.ini` are migrated automatically on first start.
+
 ## How do I keep up with updates?
 
-You can launch the game with `mhgurecomp-updater.exe` on Windows (or just `mhgurecomp-updater` on Linux). The game will update if one is available, if not, it will automatically start. You can use this as the default launch shortcut, or just run it occasionally.
+You can launch the game with `mhguxx-relunk-updater.exe` on Windows (or just `mhguxx-relunk-updater` on Linux). The game will update if one is available, if not, it will automatically start. You can use this as the default launch shortcut, or just run it occasionally.
 
 The updater is fully controller-enabled, so you can set it as default way to launch the game on Steam Deck for example.
 

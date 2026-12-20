@@ -1,4 +1,4 @@
-// Player settings (config.h): mhgurecomp.ini in the game folder (next to the executable, or MHGU_HOME; with a game
+// Player settings (config.h): mhguxx-relunk.ini in the game folder (next to the executable, or MHGU_HOME; with a game
 // folder argument, the current folder). A missing file is written with the defaults, so
 // deleting it resets everything; keys that are missing or not understood keep their defaults (the log says which).
 //   MHGU_CONFIG=<path>   another settings file
@@ -805,14 +805,14 @@ static const char DEFAULT_INI[] =
     "; Default: 100\n"
     "MenuScale = 100\n"
     "\n"
-    "; What mhgurecomp-updater does when it is started: check GitHub for a newer release and ask before installing it,\n"
-    "; install it without asking, or only start the game. Starting mhgurecomp itself never checks or updates.\n"
+    "; What mhguxx-relunk-updater does when it is started: check GitHub for a newer release and ask before installing it,\n"
+    "; install it without asking, or only start the game. Starting mhguxx-relunk itself never checks or updates.\n"
     "; Ask, Auto, Off\n"
     "; Default: Ask\n"
     "Updates = Ask\n"
     "\n"
     "; PC only. The folder the save is kept in (the one that holds save_0), for example on another drive or in a synced\n"
-    "; folder. Empty: the default (%APPDATA%\\MHGURecomp\\save on Windows, ~/.local/share/MHGURecomp/save on Linux).\n"
+    "; folder. Empty: the default (%APPDATA%\\MHGUXX-Relunk\\save on Windows, ~/.local/share/MHGUXX-Relunk/save on Linux).\n"
     "; Your save is not moved: copy save_0 there yourself. Takes effect at the next start\n"
     "SaveLocation =\n"
     "\n"
@@ -928,7 +928,7 @@ static const char DEFAULT_INI[] =
 void config_path(char *buf, size_t size) {
     const char *e = getenv("MHGU_CONFIG");
     if (e && *e) { snprintf(buf, size, "%s", e); return; }
-    snprintf(buf, size, "mhgurecomp.ini");  // (started on its own the game runs in its folder, or MHGU_HOME: main.c)
+    snprintf(buf, size, "mhguxx-relunk.ini");  // (started on its own the game runs in its folder, or MHGU_HOME: main.c)
 }
 
 // lower case, spaces and '_' / '-' removed: "Borderless Window" == "borderlesswindow"
@@ -1634,7 +1634,7 @@ static void migrate_hdr_scene(const char *path) {
 }
 #endif
 
-// The settings menu's language for a new player (no mhgurecomp.ini yet): the first of the system's preferred languages
+// The settings menu's language for a new player (no mhguxx-relunk.ini yet): the first of the system's preferred languages
 // the menu has (Chinese for every zh locale: the translation is Simplified Chinese, closer to Traditional than English
 // is), else English. A saved Language always stays. MHGU_LOCALE=<language[-country]> (debug) stands for the system's.
 static int system_language(void) {
@@ -1653,6 +1653,30 @@ static int system_language(void) {
     return language;
 }
 
+// The settings file was named mhgurecomp.ini before the project's rename: move it over once, else copy it (so
+// an older build can still read its own settings), before the default file would be written.
+static void config_migrate_old(const char *path) {
+    if (getenv("MHGU_CONFIG")) return;
+    if (rename("mhgurecomp.ini", path) == 0) {
+        LOG("[config] moved the old settings mhgurecomp.ini to %s\n", path);
+        return;
+    }
+    FILE *old = fopen("mhgurecomp.ini", "rb");
+    if (!old) return;
+    FILE *nw = fopen(path, "wb");
+    bool ok = nw != NULL;
+    if (ok) {
+        char buf[65536];
+        size_t got;
+        while ((got = fread(buf, 1, sizeof buf, old)) > 0 && fwrite(buf, 1, got, nw) == got) {}
+        if (ferror(old) || ferror(nw)) ok = false;
+        if (fclose(nw) != 0) ok = false;
+    }
+    fclose(old);
+    if (ok) LOG("[config] copied the old settings mhgurecomp.ini to %s\n", path);
+    else remove(path);
+}
+
 void config_load(void) {
     char path[1100];
     config_path(path, sizeof path);
@@ -1660,6 +1684,10 @@ void config_load(void) {
     migrate_hdr_scene(path);
 #endif
     FILE *f = fopen(path, "r");
+    if (!f) {
+        config_migrate_old(path);
+        f = fopen(path, "r");
+    }
     if (!f) {
         // (DEFAULT_INI, with the system's language in place of English when the menu has it)
         static const char *const names[] = {"English", "Spanish", "中文", "한국어"}, line[] = "\nLanguage = English\n";

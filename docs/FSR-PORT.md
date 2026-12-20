@@ -30,7 +30,7 @@ Default: Off. With FSR off nothing of it runs (every hook point is behind `g_fsr
   that FSR Quality costs more than it saves; the gain is anti-aliasing and, on slower GPUs, speed. Frame rate 60
   (vsync) in every test.
 
-## Settings (mhgurecomp.ini, new section; older files get it added with the defaults at the next start)
+## Settings (mhguxx-relunk.ini, new section; older files get it added with the defaults at the next start)
 
     [Upscaler]
     FSR = Off              ; On / Off
@@ -214,7 +214,7 @@ Verified (numbers from MHGU_FSR_MVCHECK / MHGU_FSR_LOG, quest 101 area 2, herbiv
 - FSR input: the game's picture after its post effects (depth of field, bloom, tone mapping, FXAA forced off) and
   before its brightness / gamma pass (that runs after FSR, at the output size). The post effects run at the render
   size; moving FSR before them would mean re-doing the game's post passes at the output size (not done).
-- Shipped-config run (build\mhgurecomp.ini as the user has it: FSR = On, Quality, Sharpness 0.3): log "FSR upscaling",
+- Shipped-config run (build\mhguxx-relunk.ini as the user has it: FSR = On, Quality, Sharpness 0.3): log "FSR upscaling",
   60 FSR frames a second, no fallback; "plain scaling: no 3D scene" only on the title / loading frames.
 
 Compared (1920x1080 window; PSNR dB against the 4K supersampled picture / sharpness / static flicker x1000, four
@@ -256,13 +256,13 @@ better than native + FXAA. Quality and below pay off on slower GPUs or very high
 Unattended run into a quest on a copy of the save (the real save in %APPDATA% is never touched), FSR on, screenshot,
 GPU profile, then quit:
 
-    cp -r "$APPDATA/MHGURecomp/save/save_0" <test>/save_0
+    cp -r "$APPDATA/MHGUXX-Relunk/save/save_0" <test>/save_0
     cd /e/Gaming/GU/MHGUXX-Relunk-src/build && : > ctl.txt
     MHGU_SAVE_DIR=<test> MHGU_WINDOW=1920x1080 MHGU_QUICKHUNT=101 MHGU_CONTROL=ctl.txt MHGU_FPS=1 \
-    MHGU_FSR=1 MHGU_FSR_LOG=1 DISABLE_RTSS_LAYER=1 DISABLE_VULKAN_OW_OVERLAY_LAYER=1 ./mhgurecomp.exe > out.txt 2>&1 &
+    MHGU_FSR=1 MHGU_FSR_LOG=1 DISABLE_RTSS_LAYER=1 DISABLE_VULKAN_OW_OVERLAY_LAYER=1 ./mhguxx-relunk.exe > out.txt 2>&1 &
     # ~20 s later "[quickhunt] in town: ordered quest 101" is in out.txt; ~30 s after that the hunt has started:
     echo "shot fsr_on" >> ctl.txt; echo gpuprof >> ctl.txt; echo "RSTICK_RIGHT 180" >> ctl.txt
-    taskkill //F //IM mhgurecomp.exe
+    taskkill //F //IM mhguxx-relunk.exe
 
 (Started from a terminal the log goes to stdout, not log.txt. The RTSS / Overwolf Vulkan layers on this machine
 crashed one start inside vkCreateDevice; their DISABLE_* variables keep them out of test runs.) Same with

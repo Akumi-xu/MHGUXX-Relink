@@ -5,16 +5,16 @@
 // - Only GitHub's "latest" release: never a draft, a pre-release or an older version than this one (MHGU_VERSION, the
 //   build's tag; a build that is not exactly a tag, e.g. 0.10.3-4-gabc or -dirty, is left alone: --update-force).
 // - The archive must match its asset's size and SHA-256 (the digest GitHub keeps for every upload).
-// - Never written: data/, mods/, engine_modules/, cheats/, bonus/, cache/, shots/, save/, mhgurecomp.ini and log.txt (the player's), only
+// - Never written: data/, mods/, engine_modules/, cheats/, bonus/, cache/, shots/, save/, mhguxx-relunk.ini and log.txt (the player's), only
 //   the files the release carries besides those. Each file replaced is kept in update/backup/ until the next start, and
 //   put back if the install stops halfway.
 // - The game's files can't be replaced under a running game: the check looks for the game's own process (not for a
-//   write lock on mhgurecomp.exe, which an antivirus scan or a sync tool holds for a moment too). The checked download
+//   write lock on mhguxx-relunk.exe, which an antivirus scan or a sync tool holds for a moment too). The checked download
 //   is then kept, and Try again installs it without asking GitHub or the network again.
 // - No connection, GitHub's rate limit (60 checks an hour per address; an unchanged release is answered "304" from its
 //   ETag, without the JSON again), a cancelled or failed update: the game starts as it is, when the player asks for it.
 //   (A failure leaves the window open, with Try again and Start game: it never counts down and starts the game by itself.)
-// - [Application] Updates in mhgurecomp.ini: Ask (the default), Auto (no question), Off (start the game at once).
+// - [Application] Updates in mhguxx-relunk.ini: Ask (the default), Auto (no question), Off (start the game at once).
 //   The question offers Update & launch, Update only and Not now. Update only (until Try again asks again) is
 //   --update-no-launch for this run: no game after the install, a cancel or a failure (Close, not Start game), and
 //   the window stays on "Updated to" with Close. (The flag itself closes it by itself, as with the game.)
@@ -36,7 +36,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <tlhelp32.h>
-#define GAME_EXE "mhgurecomp.exe"
+#define GAME_EXE "mhguxx-relunk.exe"
 #define GAME_LIB "mhgugame.dll"
 #define ASSET_PREFIXES "Windows-"
 #else
@@ -44,7 +44,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#define GAME_EXE "mhgurecomp"
+#define GAME_EXE "mhguxx-relunk"
 #define GAME_LIB "mhgugame.so"
 #define ASSET_PREFIXES "Linux-,ArchLinux-"  // (ArchLinux-: up to 0.11.4)
 #endif
@@ -52,7 +52,7 @@
 
 // what the archive must never write (first path component, any case): the player's
 static const char *const KEEP[] = {"data", "mods", "engine_modules", "cheats", "bonus", "cache", "shots", "save", "update",
-                                   "mhgurecomp.ini", "log.txt"};
+                                   "mhguxx-relunk.ini", "log.txt"};
 
 static char root[1024];  // the game folder (this executable's), with the separator at its end
 static SDL_IOStream *logf;
@@ -132,8 +132,8 @@ static void squash(char *s) {
 static int read_mode(void) {
     char ini[1100];
     const char *home = SDL_getenv("MHGU_HOME");  // (run-game.bat: the settings are there)
-    if (home && *home) snprintf(ini, sizeof ini, "%s/mhgurecomp.ini", home);
-    else path(ini, sizeof ini, "mhgurecomp.ini");
+    if (home && *home) snprintf(ini, sizeof ini, "%s/mhguxx-relunk.ini", home);
+    else path(ini, sizeof ini, "mhguxx-relunk.ini");
     char *text = SDL_LoadFile(ini, NULL);
     int mode = MODE_ASK;
     bool app = false;
@@ -421,7 +421,7 @@ static bool install(const Extract *x, char *why, size_t why_size) {
 #ifndef _WIN32
         // (a zip made on Windows has no permissions: the programs and libraries by name)
         const char *base = strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel;
-        bool program = !strcmp(base, GAME_EXE) || !strcmp(base, "mhgurecomp-updater") || strstr(base, ".so");
+        bool program = !strcmp(base, GAME_EXE) || !strcmp(base, "mhguxx-relunk-updater") || strstr(base, ".so");
         unsigned m = x->items[i].mode & 0777;
         if (!m || program) m = program ? 0755 : 0644;
         chmod(src, m);
@@ -785,11 +785,11 @@ static int act(int st, int action) {
     return st == ST_FAILED;
 }
 
-// The window's icon: a Palico, the game's is a greatsword. Windows takes it from the exe (extras/icon/mhgurecomp-updater.rc),
-// Linux from extras/icon/mhgurecomp-updater-128.png, built in here (the path is relative to the repo, where make runs).
+// The window's icon: a Palico, the game's is a greatsword. Windows takes it from the exe (extras/icon/mhguxx-relunk-updater.rc),
+// Linux from extras/icon/mhguxx-relunk-updater-128.png, built in here (the path is relative to the repo, where make runs).
 #ifndef _WIN32
 __asm__(".pushsection .rodata\n.globl mhgu_updater_icon_png\nmhgu_updater_icon_png:\n"
-        ".incbin \"extras/icon/mhgurecomp-updater-128.png\"\n"
+        ".incbin \"extras/icon/mhguxx-relunk-updater-128.png\"\n"
         ".globl mhgu_updater_icon_png_end\nmhgu_updater_icon_png_end:\n.popsection");
 extern const unsigned char mhgu_updater_icon_png[], mhgu_updater_icon_png_end[];
 
@@ -997,7 +997,7 @@ int main(int argc, char **argv) {
     int have[4];
     bool clean;
     if (mode == MODE_OFF) {
-        ulog("[update] off in mhgurecomp.ini (Updates)\n");
+        ulog("[update] off in mhguxx-relunk.ini (Updates)\n");
     } else if ((!version(MHGU_VERSION, have, &clean) || !clean) && !force) {
         ulog("[update] %s is a development build: not updated (--update-force)\n", MHGU_VERSION);
     } else {

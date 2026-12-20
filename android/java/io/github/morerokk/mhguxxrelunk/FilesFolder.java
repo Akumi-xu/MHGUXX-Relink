@@ -2,7 +2,7 @@
 // (Android/data/<package>/files, which file managers on the device can't open since Android 11) unless the player chose
 // another one in the settings' Android tab (Files folder): its path is in files-folder.txt in the app's own folder, and
 // it is used while the app can write to it ("All files access"). runtime/platform/android.c android_home reads the same.
-package io.github.morerokk.mhgurecomp;
+package io.github.morerokk.mhguxxrelunk;
 
 import android.content.Context;
 
