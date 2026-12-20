@@ -80,6 +80,19 @@ static void expect_icon(int ctl, int weapon, int style, bool drawn, const char *
     }
 }
 
+// Same for a Prowler: weapon 14, support type (-1 unknown or 0..7), Beast state, drawn.
+static void expect_prowler(int ctl, int ptype, bool beast, bool drawn, const char *want) {
+    TouchIconState state = { 14, -1, drawn, ptype, beast };
+    char out[64] = "?";
+    bool ok = touch_icon_for_control(ctl, &state, out, sizeof out);
+    g_checks++;
+    if (!ok || strcmp(out, want) != 0) {
+        fprintf(stderr, "FAIL: touch_icon_for_control(ctl=%d, prowler type=%d, beast=%d, drawn=%d): %s \"%s\", want \"%s\"\n",
+                ctl, ptype, (int)beast, (int)drawn, ok ? "returned" : "returned false,", out, want);
+        exit(1);
+    }
+}
+
 static void expect_svg(const char *got, size_t got_size, const char *want, size_t size, const char *what) {
     g_checks++;
     if (!got || got_size != size || strcmp(got, want) != 0) {
@@ -150,15 +163,51 @@ static void test_control_rules(void) {
         }
     }
 
-    // Prowler (weapon 14): nyan-* everywhere; B is nyan-b-air for every style; R is nyan-r sheathed or drawn.
+    // Prowler (weapon 14): generic nyan-* when the support type is unknown; style and drawn do not change them.
     for (int style = -1; style <= 5; style++) {
         expect_icon(TOUCH_CTL_A, 14, style, false, "nyan-a");
         expect_icon(TOUCH_CTL_X, 14, style, false, "nyan-x");
         expect_icon(TOUCH_CTL_XA, 14, style, true, "nyan-xa");
-        expect_icon(TOUCH_CTL_Y, 14, style, false, "nyan-y");
+        expect_prowler(TOUCH_CTL_Y, -1, false, false, "nyan-y");
         expect_icon(TOUCH_CTL_B, 14, style, false, "nyan-b-air");
         expect_icon(TOUCH_CTL_R, 14, style, false, "nyan-r");
         expect_icon(TOUCH_CTL_R, 14, style, true, "nyan-r");
+    }
+    // Prowler support types (0 Charisma, 1 Fight, 2 Guard, 3 Assist, 4 Heal, 5 Bomber, 6 Collect, 7 Beast):
+    //   Y: nyan-y-<type>; B: nyan-b-just for Bomber, else nyan-b-air; R: nyan-r-just for Guard, else nyan-r;
+    //   A: nyan-a-3 for Assist/Heal/Collect; X/XA: the base nyan-x / nyan-xa (unless Beast state); A/X/XA/R in Beast state.
+    static const char *const types[8] = { "charisma", "fight", "guard", "assist", "heal", "bomber", "collect", "beast" };
+    for (int t = 0; t < 8; t++) {
+        const bool beast = t == 7;
+        snprintf(want, sizeof want, "nyan-y-%s", types[t]);
+        expect_prowler(TOUCH_CTL_Y, t, false, false, want);
+        expect_prowler(TOUCH_CTL_Y, t, beast, true, want);
+        expect_prowler(TOUCH_CTL_B, t, false, false, t == 5 ? "nyan-b-just" : "nyan-b-air");
+        expect_prowler(TOUCH_CTL_B, t, beast, true, t == 5 ? "nyan-b-just" : "nyan-b-air");
+        expect_prowler(TOUCH_CTL_R, t, false, false, t == 2 ? "nyan-r-just" : "nyan-r");
+        expect_prowler(TOUCH_CTL_A, t, false, false, t == 3 || t == 4 || t == 6 ? "nyan-a-3" : "nyan-a");
+        expect_prowler(TOUCH_CTL_X, t, false, false, "nyan-x");
+        expect_prowler(TOUCH_CTL_XA, t, false, false, "nyan-xa");
+    }
+    // Beast state only exists for the Beast cat (7): A/X/XA/R switch to the -beast icons; Y and B keep their type icons.
+    expect_prowler(TOUCH_CTL_A, 7, true, false, "nyan-a-beast");
+    expect_prowler(TOUCH_CTL_X, 7, true, false, "nyan-x-beast");
+    expect_prowler(TOUCH_CTL_XA, 7, true, false, "nyan-xa-beast");
+    expect_prowler(TOUCH_CTL_R, 7, true, false, "nyan-r-beast");
+    expect_prowler(TOUCH_CTL_Y, 7, true, false, "nyan-y-beast");
+    expect_prowler(TOUCH_CTL_B, 7, true, false, "nyan-b-air");
+    // Beast state set on another cat is ignored.
+    expect_prowler(TOUCH_CTL_A, 1, true, false, "nyan-a");
+    expect_prowler(TOUCH_CTL_X, 1, true, false, "nyan-x");
+    expect_prowler(TOUCH_CTL_R, 2, true, false, "nyan-r-just");
+    // Out-of-range type values are unknown: generic nyan-* icons.
+    expect_prowler(TOUCH_CTL_Y, -2, false, false, "nyan-y");
+    expect_prowler(TOUCH_CTL_Y, 8, false, false, "nyan-y");
+    expect_prowler(TOUCH_CTL_B, 9, false, false, "nyan-b-air");
+    expect_prowler(TOUCH_CTL_R, 9, false, false, "nyan-r");
+    for (int t = -1; t <= 8; t++) {
+        if (t >= 0 && t <= 7) continue;
+        expect_prowler(TOUCH_CTL_A, t, false, false, "nyan-a");
     }
 
     // Unknown weapon (-1, and anything outside the known range): Great Sword's A/X/X+A, Y, style's B, R sheathed.
@@ -234,21 +283,25 @@ static void test_all_controls_resolve(void) {
         for (int weapon = -1; weapon <= 15; weapon++) {
             for (int style = -1; style <= 6; style++) {
                 for (int drawn = 0; drawn <= 1; drawn++) {
-                    TouchIconState st = { weapon, style, drawn != 0 };
-                    char name[64] = "?";
-                    bool ok = touch_icon_for_control(ctl, &st, name, sizeof name);
-                    g_checks++;
-                    if (!ok || !name[0] || strchr(name, '/') || strstr(name, "..")) {
-                        fprintf(stderr, "FAIL: ctl=%d weapon=%d style=%d drawn=%d -> %s \"%s\"\n",
-                                ctl, weapon, style, drawn, ok ? "ok" : "false", name);
-                        exit(1);
+                    for (int ptype = -1; ptype <= 8; ptype++) {
+                        for (int beast = 0; beast <= 1; beast++) {
+                            TouchIconState st = { weapon, style, drawn != 0, ptype, beast != 0 };
+                            char name[64] = "?";
+                            bool ok = touch_icon_for_control(ctl, &st, name, sizeof name);
+                            g_checks++;
+                            if (!ok || !name[0] || strchr(name, '/') || strstr(name, "..")) {
+                                fprintf(stderr, "FAIL: ctl=%d weapon=%d style=%d drawn=%d type=%d beast=%d -> %s \"%s\"\n",
+                                        ctl, weapon, style, drawn, ptype, beast, ok ? "ok" : "false", name);
+                                exit(1);
+                            }
+                            remember_resolved(name);
+                        }
                     }
-                    remember_resolved(name);
                 }
             }
         }
     }
-    CHECK(g_nresolved == 80);
+    CHECK(g_nresolved == 95);
     for (int r = 0; r < g_nresolved; r++) {
         bool known = false;
         for (size_t i = 0; i < sizeof k_all_icons / sizeof k_all_icons[0]; i++) {

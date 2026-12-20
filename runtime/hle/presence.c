@@ -34,6 +34,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <time.h>
 
@@ -65,6 +66,11 @@
 #define TOWN_NONE      0xffu
 #define TICK_NS        1000000000ull
 #define MENU_NS        15000000000ull
+
+// The hunt's touch HUD (runtime/hud_touch.c, nvn/vulkan/exec.c): truly in a quest, as a scene (not a menu, a loading
+// screen or a cutscene without the hunter); same gate as the old touch controls' profile.
+static _Atomic int presence_quest;
+int presence_in_quest(void) { return atomic_load(&presence_quest); }
 
 static const char *const g_weapons[] = {
     "Great Sword", "Sword & Shield", "Hammer", "Lance", "Heavy Bowgun", NULL, "Light Bowgun", "Long Sword",
@@ -237,6 +243,9 @@ void presence_tick(Cpu *c) {
     int town = sane(gc) ? LD8(gc + GC_TOWN) : -1;
     uint32_t quest = town == TOWN_NONE && sane(qd) ? LD32(qd + 8) : 0;
     int place = !sane(pd) ? -1 : town == TOWN_NONE ? (quest ? 100 : -2) : town;  // -1 menus, 100 quest, -2 between
+    // Loading and cutscenes can temporarily remove the hunter. Only a confirmed scene may change the touch profile.
+    if (town == TOWN_NONE && quest) atomic_store(&presence_quest, 1);
+    else if (place >= 0 && place < 100) atomic_store(&presence_quest, 0);
     if (sane(pd)) {
         char name[33];
         memcpy(name, G2H(pd + PD_NAME), 32), name[32] = 0;
@@ -250,6 +259,7 @@ void presence_tick(Cpu *c) {
     if (place != -1) no_hunter = 0;
     else if (!no_hunter) no_hunter = now;
     if (place == -2 || (place == -1 && last_place != -1 && last_place != -2 && now - no_hunter < MENU_NS)) return;
+    if (place == -1 && town != TOWN_NONE && now - no_hunter >= MENU_NS) atomic_store(&presence_quest, 0);
     if (place != last_place && place >= 0 && place < 100) LOG("[discord] town %d\n", place);
     if (place != last_place || quest != last_quest) since = (int64_t)time(NULL);
     last_place = place, last_quest = quest;

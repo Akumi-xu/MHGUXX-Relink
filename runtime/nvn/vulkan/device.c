@@ -21,6 +21,7 @@
 
 #include "../../config.h"
 #include "../../engine_module.h"
+#include "../../hud_touch.h"
 #include "../../overlay.h"
 #include "../../settings_locale.h"
 #include "fsr.h"
@@ -1297,6 +1298,7 @@ void backend_present(NvnTexture *t) {
     }
     g_frames++;
     g_present_count = g_frames;
+    hud_touch_frame();  // (the touch controls: where this frame's item-bar pieces were, runtime/hud_touch.c)
     { void vk_latewrite_frame(void); vk_latewrite_frame(); }  // (debug) MHGU_LATE_WRITES (exec.c)
     {   // (debug) MHGU_CONTROL "dump": the next whole frame's passes (exec.c dump_pass)
         extern volatile int g_dump_active, g_dump_request;

@@ -25,6 +25,7 @@
 #include "../hle.h"
 #include "input.h"
 #include "input_view.h"
+#include "weapon.h"
 
 #define FN_MB_UPDATE   0x5de064u  // (button object) cur / prev / trig / rel and the pointer block from the pad's word
 #define FN_TR_MB1      0x5de4b0u  // (button object, r1 = engine word) -> the gameplay word
@@ -96,6 +97,20 @@
 #define PL_WEAPON_INFO 0x13c4u    // *: the hunter's equipment info
 #define INFO_STYLE     0x4d9u     // u8 there: the hunting style, 0 Guild .. 5 Valor (the _m<style> archives; f_6d0788
 #define STYLE_VALOR    5u         // checks it is <= 5 and tells 2 / 3 apart; 5 on the Valor saves here)
+#define G_PLAYER_MGR   0x1a85b58u // *: the local players' manager (host_input.c's debug "weapon" command reads the same)
+#define G_GAMECONTROL  0x1a8ca48u // *: the game control; +0x30 the local player's slot
+#define REC_BASE       0x5dcu     // the slot's hunter record; 0x560 bytes each, weapon class at +0x4d4, style at +0x4d9
+#define REC_STRIDE     0x560u
+#define REC_CLASS      0x4d4u     // u8 weapon class: 0..13 the hunter classes, 15 a Prowler (0x4d4 == 0xf)
+#define CLASS_PALICO   15u        // (the mapper index is 14, CLS_PROWLER)
+#define REC_PROWLER_TYPE 0x245u   // u8 in a Palico's record: 0 Charisma, 1 Fight, 2 Guard, 3 Assist, 4 Heal, 5 Bomber, 6 Collect, 7 Beast
+#define STYLE_NAMES    { "Guild", "Striker", "Aerial", "Adept", "Alchemy", "Valor" }
+#define PROWLER_NAMES  { "Charisma", "Fight", "Guard", "Assist", "Heal", "Bomber", "Collect", "Beast" }
+// The record's weapon class is the game's numbering: 0 GS, 1 SnS, 2 Hammer, 3 Lance, 4 HBG, 5 unused, 6 LBG, 7 Long Sword,
+// 8 Switch Axe, 9 Gunlance, 10 Bow, 11 Dual Blades, 12 Hunting Horn, 13 Insect Glaive, 14 Charge Blade, 15 Prowler.
+// actions.c and the touch icons use the ACT_WEAPONS order (the same classes without the unused 5): GS 0, SnS 1, Hammer 2,
+// Lance 3, HBG 4, LBG 5, LS 6, SA 7, GL 8, Bow 9, DB 10, Horn 11, IG 12, CB 13, Prowler 14.
+static const int k_record_to_weapon[16] = {0, 1, 2, 3, 4, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
 // ChordRXA (docs/GAME-ACTIONS.md). f_47ca28's two-button window resolves R + X + A pressed together into bit 0x400 of the
 // player's input bits (+0x1444; 0x80 is R + X, 0x40 X + A, bit 0 a window running) in one update, and in that update
 // holds logical keys 0xf, 0x10, 0x12 and 0x13 for it (0x47d3a4; R + X gives only 0xf and 0x10: 0x12 / 0x13 are what
@@ -127,7 +142,9 @@ static uint64_t g_var_frame, g_pl_frame, g_town_frame;
 static volatile bool g_dash_zr;
 static volatile int g_weapon_pub = -1;
 static volatile int g_style_pub = -1;   // 0 Guild .. 5 Valor (-1: none seen; runtime/touch_hud.cpp's weapon/style icons)
-static volatile bool g_drawn_pub;       // the weapon is out (a hunt; input_view_weapon_drawn)
+static volatile bool g_drawn_pub;       // complete weapon-out state (input_view_weapon_drawn; runtime/touch_hud.cpp)
+static volatile int g_prowler_type = -1;  // 0 Charisma .. 7 Beast for a Prowler (-1: not a Prowler / none seen)
+static volatile bool g_beast_pub;         // a Beast Prowler is in Beast state
 static uint32_t g_act_st, g_act_no, g_player;
 static bool g_drawn;
 static uint32_t g_target_class;      // the interactable's category, held a few frames (the prompt flickers at the edge)
@@ -153,6 +170,48 @@ static bool g_hooked;  // the hooks are in (from the first time it was on)
 
 static bool sane(uint32_t a) { return a >= 0x08000000u && a < 0xF0000000u && !(a & 3); }
 
+// In town (and before a hunt's mapper runs) the equipment record is the only place the current weapon and style
+// live: read the local player's record each frame. The mapper and player-update hooks then refine it in a hunt.
+static void read_local_record(void) {
+    uint32_t mgr = LD32(G_PLAYER_MGR), gc = LD32(G_GAMECONTROL);
+    if (!sane(mgr) || !sane(gc)) return;
+    uint32_t slot = LD32(gc + 0x30u);
+    if (slot >= 4u) return;
+    uint32_t pl = LD32(mgr + 0x1cu + 4u * slot);
+    uint32_t info = sane(pl) ? LD32(pl + PL_WEAPON_INFO) : 0;
+    uint32_t rec = mgr + REC_BASE + REC_STRIDE * slot;
+    if (!sane(info)) info = rec;
+    if (!sane(info)) return;
+    int cls = (int)LD8(info + REC_CLASS), style = (int)LD8(info + INFO_STYLE);
+    int w = cls >= 0 && cls < 16 ? k_record_to_weapon[cls] : -1;
+    int pt = -1;
+    if (w == CLS_PROWLER) {
+        int t = (int)LD8(info + REC_PROWLER_TYPE);
+        pt = t >= 0 && t <= 7 ? t : -1;
+    }
+    if (w >= 0) g_weapon_pub = w;
+    g_prowler_type = pt;
+    if (w != CLS_PROWLER) {
+        g_beast_pub = false;
+        if (style >= 0 && style <= 5) g_style_pub = style;
+    }
+    static int logged = -1;
+    if (w != logged) {
+        logged = w;
+        LOG("[record] pl=%08x info=%08x rec=%08x class=%d style=%d weapon=%d\n", pl, info, rec, cls, style, w);
+    }
+}
+
+// Complete weapon-out state for the touch controls (runtime/touch.c, touch_hud.cpp): the hunter's weapon is out,
+// being drawn or still in the sheathe animation (weapon_sheathed() 0), so R is a weapon action and auto-run must not
+// run; false only once it is completely away, and in town/menus/no hunter. A Prowler (weapon class 14) stays false:
+// its uOtomo also has FN_DRAWN in slot 94, but it has no weapon to draw or sheathe. The hunter is read on the game's
+// thread here; the getter is any thread (host_input_update, touch_hud) and reads only the published bool.
+static void update_weapon_drawn(void) {
+    bool field = g_pl_frame && g_frame - g_pl_frame <= 3;
+    g_drawn_pub = field && g_weapon_pub != CLS_PROWLER && weapon_sheathed() == 0;
+}
+
 static uint32_t call4(Cpu *c, uint32_t fn, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
     uint32_t saved[16];
     for (int i = 0; i < 16; i++) saved[i] = c->r[i];
@@ -176,7 +235,9 @@ static uint32_t spad(void) {
 bool input_view_dash_zr(void) { return g_dash_zr; }
 int input_view_weapon(void) { return g_weapon_pub; }
 int input_view_style(void) { return g_style_pub; }
-bool input_view_weapon_drawn(void) { return g_drawn_pub; }
+bool input_view_weapon_drawn(void) { return g_drawn_pub; }  // (complete state: see update_weapon_drawn)
+int input_view_prowler_type(void) { return g_prowler_type; }
+bool input_view_beast_state(void) { return g_beast_pub; }
 const char *input_view_context(void) {
     if (g_frame - g_pl_frame <= 3 && g_pl_frame) return "FIELD";
     if (g_frame - g_town_frame <= 3 && g_town_frame) return "TOWN";
@@ -187,23 +248,33 @@ static const char *view_tag(int view) {
 }
 void input_view_status(void) {
     uint64_t act = g_snap.hold[g_var] | g_snap.pulse[g_var];
+    static const char *const style_names[] = STYLE_NAMES;
+    static const char *const prowler_names[] = PROWLER_NAMES;
+    char kind[64];
+    if (g_weapon_pub == CLS_PROWLER)
+        snprintf(kind, sizeof kind, "prowler %d (%s)%s", g_prowler_type,
+                 g_prowler_type >= 0 ? prowler_names[g_prowler_type] : "-", g_beast_pub ? " beast" : "");
+    else
+        snprintf(kind, sizeof kind, "style %d (%s)", g_style_pub,
+                 g_style_pub >= 0 && g_style_pub <= 5 ? style_names[g_style_pub] : "-");
     char names[400] = "";
     for (int i = 0; i < ACT_COUNT; i++)
         if (act >> i & 1) snprintf(names + strlen(names), sizeof names - strlen(names), "%s ", act_name(i));
-    LOG("[actions] frame %llu ctx %s (%s) weapon %d (%s) player %08x act %x:%x %s dash %s active: %s\n",
+    LOG("[actions] frame %llu ctx %s (%s) weapon %d (%s) %s player %08x act %x:%x %s dash %s active: %s\n",
         (unsigned long long)g_frame, input_view_context(), view_tag(g_view), g_weapon_pub,
-        g_weapon_pub >= 0 ? act_weapon_name(g_weapon_pub) : "-", g_player, g_act_st, g_act_no, g_drawn ? "drawn" : "sheathed",
+        g_weapon_pub >= 0 ? act_weapon_name(g_weapon_pub) : "-", kind, g_player, g_act_st, g_act_no,
+        g_drawn_pub ? "drawn" : "sheathed",
         g_dash_zr ? "ZR" : "R", names);
 }
 
 // ---- context and weapon
 static void player_update(Cpu *c) {
     uint32_t pl = c->r[0];
-    if (sane(pl) && call(c, FN_PL_IS_LOCAL, pl, 0, 0) == 1) {
+    bool local = sane(pl) && call(c, FN_PL_IS_LOCAL, pl, 0, 0) == 1;
+    if (local) {
         g_pl_frame = g_frame;
         g_player = pl, g_act_st = LD16(pl + PL_ACT_ST), g_act_no = LD16(pl + PL_ACT_NO);
         g_drawn = LD8(pl + PL_DRAWN) != 0;
-        g_drawn_pub = g_drawn;
         {   // the hunting style (for the touch controls' B and Prowler icons)
             uint32_t info = LD32(pl + PL_WEAPON_INFO);
             int st = sane(info) ? (int)LD8(info + INFO_STYLE) : -1;
@@ -223,6 +294,9 @@ static void player_update(Cpu *c) {
         g_bar = (g_bar_raw & 0xff) != 0;
     }
     fnhook_call_next(c, FN_PLAYER);
+    // Complete weapon-out state after the hunter's update (the state the next frame reads); g_drawn above stays the
+    // player byte for the gameplay view, as before.
+    if (local && g_pl_frame == g_frame) update_weapon_drawn();
 }
 // The Arts' own keys (HunterArtKeys): a new press asks for that Art as the Control Type's buttons do, by its request
 // bit, where the update has just decided whether the hunt takes input (wiped: a menu open...; or the quest's state 5
@@ -350,13 +424,16 @@ static void mb_update(Cpu *c) {
         g_split = act_split();
     }
     if (!g_on) {  // (turned off in the settings menu: the game reads the pad as it is)
+        g_drawn_pub = false;  // (no hunter read while the layer is off: the same default as never having been on)
         fnhook_call_next(c, FN_MB_UPDATE);
         return;
     }
     if (first) {
         g_frame++;
         input_act_latch(&g_snap);
-        if (g_var && g_frame - g_var_frame > 3) g_var = 0, g_weapon_pub = -1, g_style_pub = -1, g_drawn_pub = false;  // (no hunter for a while)
+        if (g_var && g_frame - g_var_frame > 3) g_var = 0, g_weapon_pub = -1, g_style_pub = -1;  // (no hunter for a while)
+        read_local_record();  // (town and the frames before a hunt's mapper: the equipment record has the weapon and style)
+        update_weapon_drawn();  // (field only: clears in town/menus/no hunter, and for a Prowler)
         if (g_target_class && (!g_pl_frame || g_frame - g_pl_frame > 3)) g_target_class = 0, act_set_target(0);
         uint32_t opt = LD32(G_OPTIONS);
         g_dash_zr = sane(opt) && LD8(opt + OPT_DASH_ROLE) != 0;

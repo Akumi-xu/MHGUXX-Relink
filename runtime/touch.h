@@ -24,7 +24,7 @@ typedef enum {
     TOUCH_CTL_PLUS, TOUCH_CTL_MINUS,
     TOUCH_CTL_DPAD,         // one D-pad (the cross icon): up / down / left / right around its centre
     TOUCH_CTL_L3, TOUCH_CTL_R3,
-    TOUCH_CTL_AUTORUN,      // tap: lock forward running (until tapped again, the stick is touched or the weapon is drawn)
+    TOUCH_CTL_AUTORUN,      // slide the left stick onto it: latch forward running; shown while the stick is dragged / on
     TOUCH_CTL_HOME,         // tap: open the host settings menu
     TOUCH_CTL_CAPTURE,      // tap: save a screenshot
     TOUCH_CTL_ANVIL,        // tap: open Forge's menu (the mods' settings; the Forge menu key as a touch button)
@@ -41,7 +41,12 @@ typedef struct {
     float size;   // diameter, fraction of the window's height
     bool hidden;  // not drawn and takes no touches (the editor shows it so it can be brought back)
 } TouchLayoutEntry;
-typedef struct { TouchLayoutEntry ctl[TOUCH_CTL_COUNT]; } TouchLayout;
+typedef struct {
+    TouchLayoutEntry ctl[TOUCH_CTL_COUNT];
+    // The hunt's native item bar manual placement, in the game's 1280x720 canvas units: added to the bar's
+    // MoveHUD place (runtime/hud_touch.h, nvn/vulkan/exec.c); saved in touch.txt as "hud_items <dx> <dy> 1".
+    float item_dx, item_dy;
+} TouchLayout;
 
 // The aspect ratio (width / height) the current window's layout is for: touch_control_rect and the editor's preview
 // need it; touch_hud.cpp sets it every frame.
@@ -81,13 +86,15 @@ void touch_finger_up(int finger);
 // Per frame (host_input_update): add the controls' gamepad state into *buttons / axes (runtime/hle/input.h BTN_* bits,
 // axes -32767..32767, y up), and return the TOUCH_WANT_* taps since the last call.
 //   weapon: the local hunter's class 0..14 (actions.h order; 14 the Prowler) or -1 unknown
-//   drawn:  the weapon is out (the R button's weapon icon, auto-run off while drawn)
+//   drawn:  complete weapon-out state (input_view_weapon_drawn): out or being drawn, or still in the sheathe animation;
+//           R shows the weapon icon and auto-run stays off until the weapon is completely sheathed
 //   active: the controls own the fingers now (no host/Forge menu open, not typing); false adds nothing
 unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active);
 
 // Drawing (runtime/touch_hud.cpp, overlay frame on the game thread). A control's circle on a display of this size in
-// display pixels: centre and radius; false when hidden or the layout isn't loaded. The editor uses the same with its
-// own edit layout:
+// display pixels: centre and radius; false when hidden or the layout isn't loaded, and for autorun while it isn't
+// shown (the slide-lock target appears while the left stick is dragged, or as the on state while auto-run is latched).
+// The editor uses the same with its own edit layout:
 bool touch_control_rect(int ctl, float display_w, float display_h, float *cx, float *cy, float *r);
 bool touch_edit_rect(int ctl, float display_w, float display_h, float *cx, float *cy, float *r);
 // What the HUD draws pressed: a button held, a stick's knob offset (-1..1), the camera drag, auto-run on.

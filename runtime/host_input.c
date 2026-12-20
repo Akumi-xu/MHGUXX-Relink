@@ -30,6 +30,8 @@
 #include "config.h"
 #include "menu_confirm.h"
 #include "forge.h"
+#include "host_item.h"
+#include "hud_touch.h"
 #include "hle/chat.h"
 #include "hle/input.h"
 #include "hle/input_view.h"
@@ -1109,20 +1111,151 @@ static bool touch_mouse(const SDL_Event *e) {
 
 #ifdef __ANDROID__
 // Touch on Android (runtime/touch.h, runtime/ui.c: SDL's touch -> mouse synthesis is off there): we route the finger
-// events. The on-screen controls take the fingers that land on them (runtime/touch.c); any other finger on the game
-// turns the camera itself (the right stick's axes), and a short finger that barely moved becomes a mouse click where
-// it touched, so the game's own menus can still be tapped (menuptr, or a Confirm on a screen without known cells).
+// events. The on-screen controls take the fingers that land on them (runtime/touch.c); a finger on a known game menu's
+// row, page arrow or Skin Tone slider is handled directly (touch_menu below, as in MHGU-Relink): press selects, release
+// on the same place confirms or turns the page, a drag follows a row or the tone. Any other finger on the game turns
+// the camera itself (the right stick's axes), and a short finger that barely moved becomes a mouse click where it
+// touched, so a screen without known cells can still be confirmed (a click that menuptr turns into Confirm).
 // While a host menu (settings, Forge, the layout editor), a text entry or chat is open, the first finger is the mouse,
 // as SDL's synthesis had it: the settings panel's touch layer (overlay.cpp) buffers taps and drags from those events.
 static int touch_primary = -1;       // the finger that is the mouse now (-1: none)
 static int touch_tap_finger = -1;    // the non-control finger that may still be a tap (-1: none)
+static int touch_item_finger = -1;   // the finger on the native hunt item bar (runtime/host_item.c)
 static float touch_tap_x, touch_tap_y;
 static uint64_t touch_tap_ns;
 static bool touch_was_controls;      // the last finger event's mode: the on-screen controls owned the touches
 
+enum { TOUCH_MENU_SLIDER = -4, TOUCH_MENU_PANEL = -5 };
+static int touch_menu_finger = -1;            // the finger on a game menu gesture (-1: none; one at a time)
+static int touch_menu_target = MENUPTR_NONE;  // what it landed on: a cell, page arrow, slider or panel
+static uint64_t touch_menu_id;                // the menu's identity when it landed (menuptr_menu_id)
+static bool touch_menu_slider;                // the gesture is on Skin Tone's screen: the slider or its panel
+static bool touch_menu_moved;                 // it went further from where it landed than a tap may
+static float touch_menu_x0, touch_menu_y0;    // where it landed (window fractions)
+static int touch_menu_hover = MENUPTR_NONE;   // the cell last selected under it
+
+static bool touch_window_size(int *ww, int *wh) {
+    SDL_Window *win = ui_window();
+    return win && SDL_GetWindowSize(win, ww, wh) && *ww > 0 && *wh > 0;
+}
+// A finger point on the game's picture, in the menu's 1280x720 layout (as host_input_menu_point in MHGU-Relink).
+static bool touch_menu_point(float fx, float fy, float *gx, float *gy) {
+    int ww = 0, wh = 0;
+    if (!touch_window_size(&ww, &wh) || !isfinite(fx) || !isfinite(fy) || fx < 0 || fx >= 1 || fy < 0 || fy >= 1) return false;
+    float asp = g_render_aspect > 0 ? g_render_aspect : 16.0f / 9.0f;
+    if (!isfinite(asp)) return false;
+    float mx = fx * (float)ww, my = fy * (float)wh, pw = (float)ww, ph = (float)wh;
+    if (pw / ph > asp) pw = ph * asp;
+    else ph = pw / asp;
+    if (mx < ((float)ww - pw) * 0.5f || mx >= ((float)ww + pw) * 0.5f || my < ((float)wh - ph) * 0.5f ||
+        my >= ((float)wh + ph) * 0.5f)
+        return false;
+    float left, top, sx, sy;
+    if (!menu_ptr_geometry(ui_window(), &left, &top, &sx, &sy) || !isfinite(left) || !isfinite(top) || !isfinite(sx) ||
+        !isfinite(sy) || sx <= 0.0f || sy <= 0.0f)
+        return false;
+    float x = (mx - left) / sx, y = (my - top) / sy;
+    if (!isfinite(x) || !isfinite(y)) return false;
+    if (gx) *gx = x;
+    if (gy) *gy = y;
+    return true;
+}
+// What a finger there lands on: Skin Tone's slider or its panel first (as the pointer does), else a cell or page arrow.
+static int touch_menu_at(float fx, float fy, float *gx, float *gy) {
+    if (host_input_mouse_free()) return MENUPTR_NONE;  // (a mod's free pointer: as the pointer, it has no menu then)
+    float x, y;
+    if (!touch_menu_point(fx, fy, &x, &y)) return MENUPTR_NONE;
+    if (gx) *gx = x;
+    if (gy) *gy = y;
+    if (menuptr_slider_open())
+        return menuptr_slider_hit(x, y) ? TOUCH_MENU_SLIDER : menuptr_slider_panel(x, y) ? TOUCH_MENU_PANEL : MENUPTR_NONE;
+    return menuptr_hit(x, y);
+}
+static bool touch_menu_valid(void) {
+    return !host_input_mouse_free() && menuptr_open() && menuptr_menu_id() == touch_menu_id &&
+           menuptr_slider_open() == touch_menu_slider;
+}
+static void touch_menu_release(void) {
+    touch_menu_finger = -1;
+    touch_menu_target = MENUPTR_NONE;
+    touch_menu_hover = MENUPTR_NONE;
+    touch_menu_moved = false;
+    touch_menu_slider = false;
+    touch_menu_id = 0;
+}
+// A menu that closed or changed under the finger (another menu, a slider screen, a host menu): no confirm on release.
+static void touch_menu_check(void) {
+    if (touch_menu_finger >= 0 && !touch_menu_valid()) touch_menu_release();
+}
+// Far enough from where it landed to be a drag, not a tap (MHGU-Relink's menu_touch_event: 2.5% of the height).
+static bool touch_menu_far(float fx, float fy) {
+    int ww = 0, wh = 0;
+    if (!touch_window_size(&ww, &wh)) return true;
+    float dx = (fx - touch_menu_x0) * (float)ww, dy = (fy - touch_menu_y0) * (float)wh, thr = 0.025f * (float)wh;
+    return dx * dx + dy * dy > thr * thr;
+}
+// A finger landing on a known menu's row, page arrow or Skin Tone slider/panel owns its gesture. Down selects the row
+// or sets the tone; motion follows a row or drags the tone; release on the same target confirms / turns the page /
+// presses Confirm on the panel. Returns true when the touch was the menu's.
+static bool touch_menu_down(int finger, float fx, float fy) {
+    float gx, gy;
+    int target = touch_menu_at(fx, fy, &gx, &gy);
+    if (target == MENUPTR_NONE) return false;
+    if (touch_menu_finger >= 0 && touch_menu_finger != finger) return true;  // (one menu gesture: a second ignored)
+    touch_menu_finger = finger;
+    touch_menu_target = target;
+    touch_menu_id = menuptr_menu_id();
+    touch_menu_slider = target == TOUCH_MENU_SLIDER || target == TOUCH_MENU_PANEL;
+    touch_menu_moved = false;
+    touch_menu_x0 = fx, touch_menu_y0 = fy;
+    touch_menu_hover = target >= 0 ? target : MENUPTR_NONE;
+    if (target >= 0) {
+        // (the row already selected needs no jump: re-asking it can nudge a quiet cursor - a prompt - before the release)
+        if (target != menuptr_row()) menuptr_select_at(target, false, gx, gy);
+    } else if (target == TOUCH_MENU_SLIDER) {
+        menuptr_slider_set(gx, false);
+    }
+    return true;
+}
+static void touch_menu_motion(float fx, float fy) {
+    if (touch_menu_far(fx, fy)) touch_menu_moved = true;
+    if (touch_menu_target == TOUCH_MENU_SLIDER) {  // (the tone follows the finger anywhere on the picture)
+        float gx, gy;
+        if (touch_menu_point(fx, fy, &gx, &gy)) menuptr_slider_set(gx, false);
+        return;
+    }
+    if (touch_menu_target == TOUCH_MENU_PANEL) return;  // (a panel finger is a tap, not a drag of the tone)
+    float gx, gy;
+    int target = touch_menu_at(fx, fy, &gx, &gy);
+    if (target >= 0 && target != touch_menu_hover && target != menuptr_row()) menuptr_select_at(target, false, gx, gy);
+    touch_menu_hover = target;
+}
+static void touch_menu_up(bool canceled, float fx, float fy) {
+    const int landed = touch_menu_target;
+    if (!canceled) {
+        if (touch_menu_far(fx, fy)) touch_menu_moved = true;
+        if (landed == TOUCH_MENU_SLIDER) {
+            float gx, gy;
+            if (touch_menu_point(fx, fy, &gx, &gy)) menuptr_slider_set(gx, false);  // (the tone where it lifted)
+        } else if (!touch_menu_moved) {
+            float gx, gy;
+            int target = touch_menu_at(fx, fy, &gx, &gy);
+            if (target == landed) {
+                if (target >= 0) menuptr_select_at(target, true, gx, gy);
+                else if (target == MENUPTR_PAGE_LEFT) menuptr_page_turn(-1);
+                else if (target == MENUPTR_PAGE_RIGHT) menuptr_page_turn(1);
+                else if (target == TOUCH_MENU_PANEL) host_input_press("A", 12);
+            }
+        }
+    }
+    touch_menu_release();
+}
 static void touch_route_reset(void) {
     touch_primary = -1;
     touch_tap_finger = -1;
+    touch_item_finger = -1;
+    host_item_reset();
+    touch_menu_release();
 }
 static void touch_mouse_push(SDL_EventType type, float x, float y, bool down) {
     SDL_Event ev;
@@ -1171,15 +1304,36 @@ static bool android_touch_event(const SDL_Event *e) {
         }
         return true;
     }
-    // The on-screen controls are the game's: controls take fingers that land on them, the rest turn the camera / tap.
+    touch_menu_check();  // (a menu that closed or changed under a finger: no confirm on its release)
+    // The on-screen controls are the game's: controls take fingers that land on them, the rest turn the camera / tap,
+    // unless they landed on a known menu (its own gesture, below).
     if (e->type == SDL_EVENT_FINGER_DOWN) {
         const int ctl = touch_control_at(fx, fy, aspect);
+        if (ctl < 0 && touch_menu_down(finger, fx, fy)) return true;
+        // The hunt's native item bar: its own press/swipe gesture (host_item.c), away from game menus and controls.
+        if (ctl < 0 && touch_item_finger < 0 && !menuptr_open() && !menuptr_slider_open() && !menuptr_spinner_open()) {
+            float ix0, iy0, ix1, iy1, px = fx * (float)ww, py = fy * (float)wh;
+            if (hud_touch_item_rect((float)ww, (float)wh, &ix0, &iy0, &ix1, &iy1) &&
+                host_item_hit(px, py, ix0, iy0, ix1, iy1, (float)ww, (float)wh) &&
+                host_item_begin(finger, px, py, ix0, iy0, ix1, iy1, (float)ww, (float)wh, plat_now_ns())) {
+                touch_item_finger = finger;
+                return true;
+            }
+        }
         touch_finger_down(finger, fx, fy, aspect);
         if (ctl < 0 && touch_tap_finger < 0) {
             touch_tap_finger = finger;
             touch_tap_x = fx, touch_tap_y = fy, touch_tap_ns = plat_now_ns();
         }
     } else if (e->type == SDL_EVENT_FINGER_MOTION) {
+        if (finger == touch_menu_finger) {
+            touch_menu_motion(fx, fy);
+            return true;
+        }
+        if (finger == touch_item_finger) {
+            host_item_move(finger, fx * (float)ww, fy * (float)wh, (float)ww, (float)wh, plat_now_ns());
+            return true;
+        }
         touch_finger_motion(finger, fx, fy, aspect);
         if (finger == touch_tap_finger) {
             const float dx = (fx - touch_tap_x) * (float)ww, dy = (fy - touch_tap_y) * (float)wh;
@@ -1187,6 +1341,16 @@ static bool android_touch_event(const SDL_Event *e) {
             if (dx * dx + dy * dy > thr * thr) touch_tap_finger = -1;  // (a camera drag, not a tap)
         }
     } else {
+        if (finger == touch_menu_finger) {
+            touch_menu_up(e->type == SDL_EVENT_FINGER_CANCELED, fx, fy);
+            return true;
+        }
+        if (finger == touch_item_finger) {
+            host_item_end(finger, fx * (float)ww, fy * (float)wh, (float)ww, (float)wh, plat_now_ns(),
+                          e->type == SDL_EVENT_FINGER_CANCELED);
+            touch_item_finger = -1;
+            return true;
+        }
         touch_finger_up(finger);
         if (finger == touch_tap_finger) {
             touch_tap_finger = -1;
@@ -1367,6 +1531,9 @@ void host_input_mouse_status(void) {
 }
 
 static void mouse_update(int *rx, int *ry) {
+#ifdef __ANDROID__
+    touch_menu_check();  // (a menu that closed or changed under a finger: no confirm on its release)
+#endif
     // (Forge's menu, the chat box, a mod's free pointer: the pointer is theirs)
     // A click captures the mouse anywhere and Esc lets it go (MouseCapture = Click, the default). With MouseCapture = Hunt
     // it is also captured by itself while the hunt camera is the mouse's, and let go again when that camera stops (the
@@ -1838,14 +2005,32 @@ void host_input_update(void) {
     if (touch_active != touch_active_prev) {
         touch_active_prev = touch_active;
         touch_fingers_reset();
+        host_item_reset();
 #ifdef __ANDROID__
         touch_route_reset();
 #endif
     }
+    // The native hunt item bar: with on-screen controls showing, it moves to the bottom middle (MoveHUD) and takes the
+    // layout's manual offset; runtime/hud_touch.c reports the placed pieces to the touch layer. Off: native HUD as before.
+    const bool item_hud_on = touch_active || (config_live_touch_enable() && touch_edit_active());
+    hud_touch_set_move(item_hud_on);
+    hud_touch_set_active(item_hud_on);
+    {
+        const TouchLayout *hl = touch_edit_active() ? touch_edit_layout() : touch_layout_current();
+        if (hl && item_hud_on) hud_touch_set_item_offset(hl->item_dx, hl->item_dy);
+        else hud_touch_set_item_offset(0.0f, 0.0f);
+    }
     if (config_live_touch_enable()) {
+        const uint64_t before_touch = b;
+        const bool item_l = touch_active && host_item_tick(plat_now_ns());  // (a held finger on the bar: the game's L)
         const unsigned want = touch_input(&b, &lx, &ly, &rx, &ry, input_view_weapon(),
-                                          input_view_weapon_drawn() && !strcmp(input_view_context(), "FIELD"),
+                                          input_view_weapon_drawn(),  // (complete weapon-out state; false in town/menus/Prowler)
                                           touch_active);
+        if (item_l) b |= B(BTN_L);
+        // Touch buttons are the game's own buttons, with no controller or keyboard behind them. actions.c/input_view.c
+        // rewrite every managed button from its physical sources (act_sw_sources) and would clear these raw bits; mark
+        // them scripted, as MHGU_INPUT's presses are, so act_sample delivers their default actions.
+        script_b |= b & ~before_touch;
         if (want & TOUCH_WANT_MENU) overlay_toggle_settings();
         if (want & TOUCH_WANT_SCREENSHOT) {
             static int nshot_touch;

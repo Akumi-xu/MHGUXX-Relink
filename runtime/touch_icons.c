@@ -196,15 +196,22 @@ static bool set_icon_name(char *out, size_t size, const char *name) {
 bool touch_icon_for_control(int ctl, const TouchIconState *state, char *out, size_t size) {
     if (out && size) out[0] = '\0';
     if (!out || size == 0) return false;
+    static const char *const prowler_type_names[8] = {
+        "charisma", "fight", "guard", "assist", "heal", "bomber", "collect", "beast",
+    };
 
     // A NULL state (or a weapon/style outside the known range) is treated as unknown: -1.
     int weapon = -1;
     int style = -1;
     bool drawn = false;
+    int ptype = -1;
+    bool beast = false;
     if (state) {
         if (state->weapon >= 0 && state->weapon <= TOUCH_ICON_WEAPON_MAX) weapon = state->weapon;
         if (state->style >= 0 && state->style <= 5) style = state->style;  // Guild, Striker, Aerial, Adept, Alchemy, Valor
         drawn = state->drawn;
+        if (state->prowler_type >= 0 && state->prowler_type <= 7) ptype = state->prowler_type;
+        beast = state->beast;
     }
     bool prowler = weapon == TOUCH_ICON_WEAPON_PROWLER;
     char buf[64];
@@ -216,19 +223,23 @@ bool touch_icon_for_control(int ctl, const TouchIconState *state, char *out, siz
 
     case TOUCH_CTL_A:
         if (weapon < 0) return set_icon_name(out, size, "a-gs");
-        if (prowler) return set_icon_name(out, size, "nyan-a");
+        if (prowler) {
+            if (ptype == 7 && beast) return set_icon_name(out, size, "nyan-a-beast");
+            if (ptype == 3 || ptype == 4 || ptype == 6) return set_icon_name(out, size, "nyan-a-3");  // Assist / Heal / Collect
+            return set_icon_name(out, size, "nyan-a");
+        }
         snprintf(buf, sizeof buf, "a-%s", k_weapon_abbrev[weapon]);
         return set_icon_name(out, size, buf);
 
     case TOUCH_CTL_X:
         if (weapon < 0) return set_icon_name(out, size, "x-gs");
-        if (prowler) return set_icon_name(out, size, "nyan-x");
+        if (prowler) return set_icon_name(out, size, ptype == 7 && beast ? "nyan-x-beast" : "nyan-x");
         snprintf(buf, sizeof buf, "x-%s", k_weapon_abbrev[weapon]);
         return set_icon_name(out, size, buf);
 
     case TOUCH_CTL_XA:
         if (weapon < 0) return set_icon_name(out, size, "x-gs");  // (the pack has no xa-gs fallback rule; see header)
-        if (prowler) return set_icon_name(out, size, "nyan-xa");
+        if (prowler) return set_icon_name(out, size, ptype == 7 && beast ? "nyan-xa-beast" : "nyan-xa");
         if (weapon == 2 || weapon == 12) {  // Hammer and Insect Glaive have no X+A while drawn: their X icon
             snprintf(buf, sizeof buf, "x-%s", k_weapon_abbrev[weapon]);
         } else {
@@ -237,10 +248,14 @@ bool touch_icon_for_control(int ctl, const TouchIconState *state, char *out, siz
         return set_icon_name(out, size, buf);
 
     case TOUCH_CTL_Y:
+        if (prowler && ptype >= 0) {
+            snprintf(buf, sizeof buf, "nyan-y-%s", prowler_type_names[ptype]);
+            return set_icon_name(out, size, buf);
+        }
         return set_icon_name(out, size, prowler ? "nyan-y" : "y");
 
     case TOUCH_CTL_B:
-        if (prowler) return set_icon_name(out, size, "nyan-b-air");
+        if (prowler) return set_icon_name(out, size, ptype == 5 ? "nyan-b-just" : "nyan-b-air");  // Bomber: Just Evade
         switch (style) {
         case 1: return set_icon_name(out, size, "b-striker");
         case 2: return set_icon_name(out, size, "b-aerial");
@@ -250,7 +265,11 @@ bool touch_icon_for_control(int ctl, const TouchIconState *state, char *out, siz
         }
 
     case TOUCH_CTL_R:
-        if (prowler) return set_icon_name(out, size, "nyan-r");
+        if (prowler) {
+            if (ptype == 7 && beast) return set_icon_name(out, size, "nyan-r-beast");
+            if (ptype == 2) return set_icon_name(out, size, "nyan-r-just");  // Guard: Just Guard
+            return set_icon_name(out, size, "nyan-r");
+        }
         if (drawn && weapon >= 0) {
             snprintf(buf, sizeof buf, "r-%s", k_weapon_abbrev[weapon]);
             return set_icon_name(out, size, buf);

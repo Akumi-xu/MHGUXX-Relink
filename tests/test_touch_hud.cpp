@@ -20,6 +20,8 @@ static int s_enable = 1, s_set = 0, s_look = 0, s_opacity = 100;
 static int s_weapon = 0, s_style = 0;
 static bool s_drawn = true;
 static const char *s_context = "FIELD";
+extern "C" float g_render_aspect = 16.f / 9.f;
+extern "C" float g_ui_anchor_aspect = 16.f / 9.f;
 extern "C" int config_live_touch_enable(void) { return s_enable; }
 extern "C" int config_live_touch_icon_set(void) { return s_set; }
 extern "C" int config_live_touch_look(void) { return s_look; }
@@ -28,6 +30,28 @@ extern "C" int input_view_weapon(void) { return s_weapon; }
 extern "C" int input_view_style(void) { return s_style; }
 extern "C" const char *input_view_context(void) { return s_context; }
 extern "C" bool input_view_weapon_drawn(void) { return s_drawn; }
+extern "C" int input_view_prowler_type(void) { return -1; }
+extern "C" bool input_view_beast_state(void) { return false; }
+// The native item bar pieces come from the renderer (runtime/hud_touch.c); none are seen in this host test.
+extern "C" bool hud_touch_item_rect(float, float, float *, float *, float *, float *) { return false; }
+// The layout editor's item-bar handle: a fixed rectangle away from the default controls (window pixels).
+static const float kItemX0 = 850.f, kItemY0 = 300.f, kItemX1 = 1150.f, kItemY1 = 380.f;
+extern "C" bool hud_touch_editor_item_rect(float, float, float *x0, float *y0, float *x1, float *y1) {
+    if (x0) *x0 = kItemX0;
+    if (y0) *y0 = kItemY0;
+    if (x1) *x1 = kItemX1;
+    if (y1) *y1 = kItemY1;
+    return true;
+}
+extern "C" void hud_touch_set_move(int) {}
+extern "C" void hud_touch_set_active(int) {}
+extern "C" void hud_touch_set_item_offset(float, float) {}
+extern "C" void host_item_arrow(int, float, float, float, float, float, float, float *, float *, float *) {}
+extern "C" void host_item_flash(int *dir, uint64_t *until) {
+    if (dir) *dir = 0;
+    if (until) *until = 0;
+}
+extern "C" uint64_t plat_now_ns(void) { return 0; }
 
 static int failures;
 #define CHECK(cond)                                                                                                  \
@@ -121,6 +145,28 @@ int main() {
     CHECK(std::fabs((moved.ctl[a].y - before.ctl[a].y) * h + 80.f) < 12.f);
     CHECK(std::fabs((moved.ctl[a].size - before.ctl[a].size)) < 1e-4f);
     CHECK(touch_edit_active());
+    // ---- the native item bar's handle: dragging it changes item_dx/dy in the 1280x720 canvas units, not the controls
+    const TouchLayout before_item = *touch_edit_layout();
+    const float ix = (kItemX0 + kItemX1) * .5f, iy = (kItemY0 + kItemY1) * .5f;
+    io.AddMousePosEvent(ix, iy);
+    frame(editor);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    frame(editor);
+    io.AddMousePosEvent(ix - 40.f, iy - 20.f);
+    frame(editor);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    frame(editor);
+    {
+        const TouchLayout *edited = touch_edit_layout();
+        CHECK(edited != nullptr);
+        if (edited) {
+            // (40 px at 1920 wide = 26.667 of the 1280 canvas; 20 px at 1080 high = 13.333 of the 720 canvas)
+            CHECK(std::fabs((edited->item_dx - before_item.item_dx) + 26.6667f) < 2.f);
+            CHECK(std::fabs((edited->item_dy - before_item.item_dy) + 13.3333f) < 2.f);
+            CHECK(std::fabs(edited->ctl[a].x - moved.ctl[a].x) < 1e-6f);
+            CHECK(std::fabs(edited->ctl[a].y - moved.ctl[a].y) < 1e-6f);
+        }
+    }
     // Escape cancels: the live layout stays as it was and the editor closes
     io.AddKeyEvent(ImGuiKey_Escape, true);
     frame(editor);
@@ -129,6 +175,8 @@ int main() {
     const TouchLayout *live = touch_layout_current();
     CHECK(std::fabs(live->ctl[a].x - before.ctl[a].x) < 1e-4f);
     CHECK(std::fabs(live->ctl[a].y - before.ctl[a].y) < 1e-4f);
+    CHECK(std::fabs(live->item_dx - before.item_dx) < 1e-4f);
+    CHECK(std::fabs(live->item_dy - before.item_dy) < 1e-4f);
     remove(path);
 
     ImGui::DestroyContext();

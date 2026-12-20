@@ -21,11 +21,14 @@ enum { TOUCH_ICON_SETS = 4, TOUCH_ICON_LOOKS = 8, TOUCH_ICON_STYLES = TOUCH_ICON
 // The state the dynamic icons follow: the local hunter's weapon class (actions.h order: 0 GreatSword, 1 SnS, 2 Hammer,
 // 3 Lance, 4 HBG, 5 LBG, 6 LongSword, 7 SwitchAxe, 8 Gunlance, 9 Bow, 10 DualBlades, 11 Horn, 12 InsectGlaive,
 // 13 ChargeBlade, 14 Prowler; -1 unknown), hunting style (0 Guild, 1 Striker, 2 Aerial, 3 Adept, 4 Alchemy, 5 Valor;
-// -1 unknown) and whether the weapon is drawn.
+// -1 unknown) and whether the weapon is drawn. For a Prowler: its support type (game order: 0 Charisma, 1 Fight,
+// 2 Guard, 3 Assist, 4 Heal, 5 Bomber, 6 Collect, 7 Beast; -1 unknown) and whether it is in Beast state.
 typedef struct {
     int weapon;
     int style;
     bool drawn;
+    int prowler_type;  // 0 Charisma .. 7 Beast (-1: unknown): the Palico's support type
+    bool beast;        // the Prowler is in Beast state (only Beast cats: nyan-a/x/xa/r-beast)
 } TouchIconState;
 
 // "white-official-01-bronze" for 0, ..., "hand-drawn-08-flat-color-nofire" for 31; NULL when out of range.
@@ -36,10 +39,13 @@ const char *touch_icon_root(void);
 
 // The asset name (without ".svg") a control shows: static ones ("l", "zl", "dpad", "stick-base", ...) and the dynamic
 // ones the state decides:
-//   A:  a-<weapon>   (Prowler: nyan-a)          X:  x-<weapon>   (Prowler: nyan-x)
-//   XA: xa-<weapon>  (Prowler: nyan-xa; Hammer and Insect Glaive have no X+A: x-<weapon>)   Y:  y (Prowler: nyan-y)
-//   B:  b (Guild / Alchemy), b-striker, b-aerial, b-adept, b-valor (Prowler: nyan-b-air)
-//   R:  r (sheathed or unknown), r-<weapon> while drawn (Prowler: nyan-r)
+//   A:  a-<weapon>   (Prowler: nyan-a; Assist/Heal/Collect: nyan-a-3; Beast in Beast state: nyan-a-beast)
+//   X:  x-<weapon>   (Prowler: nyan-x; Beast in Beast state: nyan-x-beast)
+//   XA: xa-<weapon>  (Prowler: nyan-xa; Beast in Beast state: nyan-xa-beast; Hammer and Insect Glaive have no X+A:
+//       x-<weapon>)   Y:  y (Prowler: nyan-y-<type>; unknown type: nyan-y)
+//   B:  b (Guild / Alchemy), b-striker, b-aerial, b-adept, b-valor (Prowler: nyan-b-just for Bomber, else nyan-b-air)
+//   R:  r (sheathed or unknown), r-<weapon> while drawn (Prowler: nyan-r; Guard: nyan-r-just; Beast in Beast state:
+//       nyan-r-beast)
 // weapon abbreviations: gs sns hammer lance hbg lbg ls sa gl bow db horn ig cb; a weapon of -1 shows the Great Sword's
 // (xa: x-gs). Both sticks show "stick-base"; the HUD draws "stick-knob" over it. Returns false for a control without
 // an icon.

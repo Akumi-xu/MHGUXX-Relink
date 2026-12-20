@@ -24,6 +24,7 @@
 #endif
 
 #include "../../kernel.h"
+#include "../../hud_touch.h"
 #include "fsr.h"
 #include "hdr.h"
 #include "shaders.h"
@@ -31,6 +32,8 @@
 #ifdef MHGU_DUAL_SCREEN
 #include "bottom_hud.h"
 #endif
+
+int presence_in_quest(void);  // (runtime/hle/presence.c: a quest is being played)
 
 static uint64_t stat_draws, stat_skipped, stat_passes, stat_dispatches, stat_snapshots;
 // (MHGU_VK_STATS) time spent: translating command lists, waiting for the GPU, guest memory copied per submission
@@ -954,6 +957,9 @@ static VkFormat pass_color[8], pass_depth;
 static uint32_t pass_hdr;  // (begin_pass) PL_* of the pass's targets
 static bool pass_d24_as_float;  // the depth attachment is a DEPTH24_STENCIL8 made as D32S8 (polygon offsets in D24 steps)
 static uint32_t pass_ncolor, pass_samples = 1, pass_w, pass_h;
+// Touch controls (runtime/hud_touch.c): MoveHUD moves the hunt's right-side item group (the item bar, x 992..1238, and
+// the bowgun's ammo list above it) to the bottom middle of the 1280x720 canvas.
+#define ITEM_BAR_DX (-475.0f)  // (x 992..1238 -> 517..763: the middle)
 static bool ui_relax_scissor;  // the draw being set up moved a HUD piece out from under the game's scissor
 #ifdef MHGU_DUAL_SCREEN
 static int ui_bottom = -1;  // the draw being set up is a HUD piece of this bottom group (bottom_hud.c), -1 none
@@ -977,6 +983,10 @@ static uint32_t ui_nrecent, ui_pass_recent;  // (quads recorded so far, the slot
                                              // this pass began)
 static bool ui_loading_pass;  // this pass draws the loading screen (its backdrop, layer 110, came first)
 static unsigned ui_loading_rows;  // the loading backdrop's rows seen in this pass (1: y 168, 2: 433, 4: 570)
+// The same rows for the hunt HUD's gate (runtime/hud_touch.c): only the backdrop's tiles (x -30, 549, 1128: one
+// every 579), not a reticle or lock-on marker crossing one of those heights mid-hunt (old hud_loading_row).
+static unsigned ui_loading_hunt_rows;
+static uint64_t ui_loading_seen_frame;  // the frame its backdrop strips were last seen (loading can span passes)
 static bool ui_title_pass;  // this pass draws the title screen (its layout, layer 108 at the canvas centre, came first)
 static bool ui_frontend_pass;  // this pass draws a front-end screen (Main Menu, Character Select: its 16:9 backdrop, layer
                                // 250 at the canvas centre, came first)
@@ -1940,6 +1950,7 @@ static void begin_pass(void) {
     pass_w = minw; pass_h = minh;
     ui_loading_pass = false;
     ui_loading_rows = 0;
+    ui_loading_hunt_rows = 0;
     ui_title_pass = false;
     ui_frontend_pass = ui_frontend_frame == g_present_count;
     ui_stamp_pass = false;
@@ -3739,7 +3750,7 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
         menulearn_piece((const float *)G2H((uint32_t)r.addr));
     }
     if (screen_pass && !st.ds[0] &&
-        fabsf(g_render_aspect - 16.0f / 9.0f) > 0.01f) {
+        (fabsf(g_render_aspect - 16.0f / 9.0f) > 0.01f || hud_touch_active())) {
         if (size >= 64) {
             float m[16];
             memcpy(m, G2H((uint32_t)r.addr), 64);
@@ -3773,6 +3784,16 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     // The loading screen once the backdrop has shown two of its rows: a reticle or lock-on marker passing
                     // through one of those heights mid-hunt made the pass a loading screen, and the HUD drawn after it for
                     // that frame sat centred (its top pieces ~94 px lower at 16:10, the item bar higher): a flash.
+                    // (The hunt HUD's own gate takes only the tiles' x phase, so a reticle at one of those heights does
+                    // not hold the item bar back; the old loading-row rule.)
+                    // (the backdrop tiles' x phase: x -30 + 579 k; avoid remainderf, which needs a newer glibc)
+                    float tile_x = pos_x + 30.0f, tile_q = tile_x * (1.0f / 579.0f);
+                    float tile_d = tile_x -
+                                   579.0f * (float)(tile_q >= 0.0f ? (int)(tile_q + 0.5f) : (int)(tile_q - 0.5f));
+                    if (loading_strip && fabsf(tile_d) < 0.3f) {
+                        ui_loading_hunt_rows |= row;
+                        ui_loading_seen_frame = g_present_count;
+                    }
                     ui_loading_rows |= row;
                     if (ui_loading_rows & (ui_loading_rows - 1)) ui_loading_pass = true;
                     if (loading_strip || ui_loading_pass) sy = 1.0f;
@@ -3792,6 +3813,15 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                 bool grouped = false;
                 int vgroup = 1;
                 float zgroup = pos_z;  // (the layer its group is on: a menu window's text, 94, joins the window's 97)
+                // The hunt's HUD (not a menu, the results, a loading screen, the title): its item bar is what the
+                // touch controls' MoveHUD moves and reports (runtime/hud_touch.c); town windows share layer 103 and
+                // must not inherit a quest's moved bar or saved item offset.
+                bool loading_candidate = ui_loading_hunt_rows != 0 ||
+                                         (ui_loading_seen_frame && g_present_count >= ui_loading_seen_frame &&
+                                          g_present_count - ui_loading_seen_frame <= 2);
+                bool hunt_hud = presence_in_quest() && !ui_menu_pass && !ui_results_pass && !ui_results_last &&
+                                !ui_loading_pass && !loading_candidate && !ui_title_pass && !ui_meownster_pass;
+                bool item_bar_move = false, item_bar_part = false, item_zone = false;
 
                 if (is_3d_overlay && g_hudtrace_active)
                     LOG("[hud] z %.1f pos %.1f,%.1f m %.2f %.2f %.2f %.2f: 3D overlay, not moved\n", pos_z, pos_x, pos_y, m[0], m[1], m[4], m[5]);
@@ -3876,6 +3906,14 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                             vanchor = V_BOTTOM;
                             // the item bar is drawn through a scissor sized for the original layout; it cut the moved bar
                             ui_relax_scissor = true;
+                            // Touch controls (runtime/hud_touch.c): the whole right-side item group goes to the canvas
+                            // centre with MoveHUD; the item bar itself (y >= 500) is reported for hit tests/editor.
+                            item_zone = hunt_hud;
+                            item_bar_part = hunt_hud && pos_y >= 500.0f;
+                            if (hud_touch_move() && hunt_hud) {
+                                anchor = ANCHOR_CENTER;
+                                item_bar_move = true;
+                            }
                         }
                     } else if (fabsf(pos_z - 105.0f) < 0.5f) {
                         // 105.0: Minimap & Target Cam
@@ -3937,6 +3975,7 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     } else {
                         new_pos_x = 640.0f + (pos_x - 640.0f) * s;
                     }
+                    if (item_bar_move) new_pos_x += ITEM_BAR_DX * s;
                     int v = vanchor == V_TOP ? 0 : vanchor == V_BOTTOM ? 2 : 1;
                     ui_recent[ui_nrecent % UI_RECENT].x = pos_x, ui_recent[ui_nrecent % UI_RECENT].y = pos_y;
                     ui_recent[ui_nrecent % UI_RECENT].z = pos_z;
@@ -3946,6 +3985,18 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     if (vanchor == V_TOP) new_pos_y = pos_y * sy;
                     else if (vanchor == V_BOTTOM) new_pos_y = 720.0f - (720.0f - pos_y) * sy;
                     else new_pos_y = 360.0f + (pos_y - 360.0f) * sy;
+                    // Touch controls (runtime/hud_touch.c): manual item-bar placement (1280x720 canvas units), after
+                    // anchoring and scaled like old HudTouchOffset; only the right-side item group takes it.
+                    float off_x = 0.0f, off_y = 0.0f;
+                    if (item_zone && hud_touch_active()) {
+                        float dx, dy;
+                        hud_touch_get_item_offset(&dx, &dy);
+                        off_x = dx * s, off_y = dy * sy;
+                        new_pos_x += off_x, new_pos_y += off_y;
+                        if (off_x != 0.0f || off_y != 0.0f) ui_relax_scissor = true;
+                    }
+                    if (item_bar_part)
+                        hud_touch_piece(HUD_TOUCH_ITEM, pos_x, pos_y, new_pos_x, new_pos_y, off_x, off_y);
                     // One anchor per window (ui_group_end), on a picture narrower than 16:9. Not for the hunt's status HUD
                     // and item bar (103), the minimap (105), the loading screen, or the bars that belong to an edge (a
                     // cinematic's at y 0 / 720, the Quest Complete border sliding in from y 739).

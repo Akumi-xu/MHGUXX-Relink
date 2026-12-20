@@ -197,6 +197,7 @@ void touch_layout_defaults(TouchLayout *out, float aspect) {
         out->ctl[i].size = d->size;
         out->ctl[i].hidden = d->hidden;
     }
+    out->item_dx = 0.0f, out->item_dy = 0.0f;
 }
 
 // (Re)build the live layout from the hard-coded defaults (the editor's reset uses touch_layout_defaults).
@@ -245,12 +246,21 @@ static bool parse_hidden_tok(const char *s, bool *out) {
     return true;
 }
 
-// One touch.txt line: "<name> <x> <y> <size> <hidden>", '#' comments. Anything that doesn't parse is skipped.
+// One touch.txt line: "<name> <x> <y> <size> <hidden>", '#' comments, and old-MHGU-Relink's item-bar placement line
+// "hud_items <dx> <dy> 1" (the third field ignored). Anything that doesn't parse is skipped.
 static void load_entry_line(TouchLayout *out, const char *line, const TouchDefault *defs) {
     const char *p = line;
     char name[32], sx[48], sy[48], ss[48], sh[48];
     bool over = false, hidden = false;
     if (!next_token(&p, name, sizeof name, &over) || over) return;  // blank or comment
+    if (!strcmp(name, "hud_items")) {
+        float dx, dy;
+        if (!next_token(&p, sx, sizeof sx, &over) || over || !parse_float_tok(sx, &dx)) return;
+        if (!next_token(&p, sy, sizeof sy, &over) || over || !parse_float_tok(sy, &dy)) return;
+        if (fabsf(dx) > 1400.0f || fabsf(dy) > 800.0f) return;  // (the old range clamp)
+        out->item_dx = dx, out->item_dy = dy;
+        return;
+    }
     if (!next_token(&p, sx, sizeof sx, &over) || over) return;
     if (!next_token(&p, sy, sizeof sy, &over) || over) return;
     if (!next_token(&p, ss, sizeof ss, &over) || over) return;
@@ -302,13 +312,18 @@ bool touch_layout_load(TouchLayout *out, float aspect) {
 static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
     if (fputs("# MHGURecomp touch controls: <name> <x> <y> <size> <hidden>\n"
              "# x, y: centre as fractions of the window's width and height; size: diameter as a fraction of the\n"
-             "# height; hidden: 0 shown, 1 hidden (the editor still shows it)\n", f) == EOF) return false;
+             "# height; hidden: 0 shown, 1 hidden (the editor still shows it)\n"
+             "# hud_items: native hunt item bar manual placement in 1280x720 canvas units (the old format)\n",
+             f) == EOF)
+        return false;
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
         const TouchLayoutEntry *e = &layout->ctl[i];
         float x = clamp01(e->x), y = clamp01(e->y), size = clampf(e->size, TOUCH_MIN_SIZE, TOUCH_MAX_SIZE);
         if (fprintf(f, "%s %.6g %.6g %.6g %d\n", s_ctl_names[i], (double)x, (double)y, (double)size, e->hidden ? 1 : 0) < 0)
             return false;
     }
+    float dx = clampf(layout->item_dx, -1400.0f, 1400.0f), dy = clampf(layout->item_dy, -800.0f, 800.0f);
+    if (fprintf(f, "hud_items %.6g %.6g 1\n", (double)dx, (double)dy) < 0) return false;
     return true;
 }
 
@@ -402,6 +417,8 @@ void touch_edit_commit(void) {
         e->y = clamp01(e->y);
         e->size = clampf(e->size, TOUCH_MIN_SIZE, TOUCH_MAX_SIZE);
     }
+    s_edit.item_dx = clampf(s_edit.item_dx, -1400.0f, 1400.0f);
+    s_edit.item_dy = clampf(s_edit.item_dy, -800.0f, 800.0f);
     touch_layout_save(&s_edit);
     s_live = s_edit;
     s_live_loaded = true;
@@ -433,7 +450,9 @@ typedef struct {
 } TouchFinger;
 
 static TouchFinger s_fingers[TOUCH_MAX_FINGERS];
-static bool s_autorun;    // auto-run locked on (tap AUTORUN)
+static bool s_autorun;    // auto-run locked on (left stick slid onto the AUTORUN control, or a tap on it)
+static int s_autorun_finger = -1;  // the finger whose left-stick slide latched auto-run (-1: none / tapped)
+static bool s_autorun_ok = true;   // the last input state allows auto-run (a hunter with the weapon completely sheathed)
 static unsigned s_wants;  // TOUCH_WANT_* taps queued for the next touch_input
 
 static TouchFinger *find_finger(int id) {
@@ -448,6 +467,21 @@ static bool ctl_held(int ctl) {
     for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
         if (s_fingers[i].used && s_fingers[i].ctl == ctl) return true;
     return false;
+}
+static bool finger_holds(int finger, int ctl) {
+    const TouchFinger *f = find_finger(finger);
+    return f && f->ctl == ctl;
+}
+// The slide-lock target: auto-run's control shows only while the left stick is being dragged (the finger can slide
+// up to it) or while auto-run is latched, when it shows the on state. Hidden by the layout: never shown or hit.
+static bool autorun_shown(void) {
+    return s_autorun_ok && (s_autorun || ctl_held(TOUCH_CTL_STICK_L) || ctl_held(TOUCH_CTL_AUTORUN));
+}
+// Auto-run only suits a hunter with the weapon completely sheathed: `drawn` is the complete state (input_view_weapon_drawn),
+// true while out, drawing or still in the sheathe animation, since R is a weapon action until the sheathe has finished.
+// The Prowler (14) has no run it adds; an unknown class (-1) counts as a hunter and keeps the old policy.
+static bool autorun_allowed(int weapon, bool drawn) {
+    return weapon != 14 && !(weapon >= 0 && weapon < 14 && drawn);
 }
 
 static bool camera_finger_used(void) {
@@ -471,6 +505,7 @@ int touch_control_at(float x, float y, float aspect) {
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
         const TouchLayoutEntry *e = &l->ctl[i];
         if (e->hidden) continue;
+        if (i == TOUCH_CTL_AUTORUN && !autorun_shown()) continue;  // (only while the left stick slides, or latched on)
         float dx = (x - e->x) * a, dy = y - e->y;
         float r = e->size * 0.5f;
         float d2 = dx * dx + dy * dy;
@@ -482,7 +517,7 @@ int touch_control_at(float x, float y, float aspect) {
     return best;
 }
 
-void touch_fingers_reset(void) { memset(s_fingers, 0, sizeof s_fingers); }
+void touch_fingers_reset(void) { memset(s_fingers, 0, sizeof s_fingers); s_autorun_finger = -1; }
 
 void touch_finger_down(int finger, float x, float y, float aspect) {
     if (!isfinite(x) || !isfinite(y)) return;
@@ -526,12 +561,13 @@ void touch_finger_motion(int finger, float x, float y, float aspect) {
 void touch_finger_up(int finger) {
     TouchFinger *f = find_finger(finger);
     if (!f) return;
+    if (s_autorun_finger == finger) s_autorun_finger = -1;  // (the latched auto-run stays on after the slide ends)
     if (f->ctl >= 0 && !live_layout()->ctl[f->ctl].hidden) {
         const TouchLayoutEntry *e = &live_layout()->ctl[f->ctl];
         // Taps act on release, only while the finger is still on the control it captured.
         if (inside_control(f->x, f->y, f->aspect, e)) {
             switch (f->ctl) {
-            case TOUCH_CTL_AUTORUN: s_autorun = !s_autorun; break;
+            case TOUCH_CTL_AUTORUN: s_autorun = !s_autorun, s_autorun_finger = -1; break;
             case TOUCH_CTL_HOME: s_wants |= TOUCH_WANT_MENU; break;
             case TOUCH_CTL_CAPTURE: s_wants |= TOUCH_WANT_SCREENSHOT; break;
             case TOUCH_CTL_ANVIL: s_wants |= TOUCH_WANT_FORGE; break;
@@ -671,8 +707,9 @@ static uint64_t dpad_bits_now(void) {
 unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active) {
     unsigned wants = s_wants;
     s_wants = 0;
+    s_autorun_ok = autorun_allowed(weapon, drawn);
     if (!active) {
-        s_autorun = false;  // a menu (or anything else taking the controls) stops auto-run
+        s_autorun = false, s_autorun_finger = -1;  // a menu (or anything else taking the controls) stops auto-run
         return 0;
     }
 
@@ -696,16 +733,32 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
         ay_r += axis_int(-vy);
     }
 
-    // Auto-run: locked forward while on. Off when the weapon is drawn (a hunter's), when the Prowler is out, or
-    // when the left stick is touched; while on, forward on the left stick's y and R held (sheathed running) unless
-    // the weapon is drawn (or a class that isn't a hunter's).
+    // Auto-run: locked forward while on. The lock's control appears while the left stick is dragged; sliding the
+    // stick finger onto it latches auto-run (the finger that did so keeps it on until it lifts; a new touch of the
+    // stick turns it off). Off while the weapon is out, drawing or still being sheathed (complete drawn state) or the
+    // Prowler is out; while on, forward on the left stick's y and R held (running) only when the hunter's weapon is
+    // completely away (a drawn or sheathing weapon's R is its own action).
     if (s_autorun) {
-        if (weapon == 14 || (weapon >= 0 && weapon < 14 && drawn) || ctl_held(TOUCH_CTL_STICK_L)) s_autorun = false;
+        bool still_locking = s_autorun_finger >= 0 && finger_holds(s_autorun_finger, TOUCH_CTL_STICK_L);
+        bool stick_touched = ctl_held(TOUCH_CTL_STICK_L) && !still_locking;
+        if (!s_autorun_ok || stick_touched) s_autorun = false, s_autorun_finger = -1;
+    }
+    if (!s_autorun && s_autorun_ok) {
+        const TouchLayoutEntry *e = &live_layout()->ctl[TOUCH_CTL_AUTORUN];
+        if (!e->hidden) {
+            for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++) {
+                const TouchFinger *f = &s_fingers[i];
+                if (f->used && f->ctl == TOUCH_CTL_STICK_L && inside_control(f->x, f->y, f->aspect, e)) {
+                    s_autorun = true, s_autorun_finger = f->id;
+                    break;
+                }
+            }
+        }
     }
     if (s_autorun) {
         ay_l += 32767;
         bool hunter = weapon == -1 || (weapon >= 0 && weapon < 14);
-        if (hunter && !drawn) b |= 1ull << BTN_R;
+        if (hunter && !drawn) b |= 1ull << BTN_R;  // (only once completely sheathed)
     }
 
     ax_l = clamp_axis(ax_l);
@@ -727,6 +780,7 @@ bool touch_control_rect(int ctl, float display_w, float display_h, float *cx, fl
     const TouchLayout *l = live_layout();
     const TouchLayoutEntry *e = &l->ctl[ctl];
     if (e->hidden) return false;
+    if (ctl == TOUCH_CTL_AUTORUN && !autorun_shown()) return false;  // (the HUD draws the slide-lock target only while sliding / on)
     if (cx) *cx = e->x * display_w;
     if (cy) *cy = e->y * display_h;
     if (r) *r = e->size * display_h * 0.5f;

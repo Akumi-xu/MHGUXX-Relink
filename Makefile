@@ -771,6 +771,21 @@ test-touch:
 	$(CC) -O2 -Iruntime tests/test_touch.c runtime/touch.c -lm -o $(O)/settings-test/test-touch$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-touch$(if $(filter windows,$(PLATFORM)),.exe)
 
+# The native item bar's touch gestures (runtime/host_item.c): tap uses Y, swipe turns through itembar's touch slot,
+# hold asks for L, the arrows turn/flash; stubs for the host press and itembar calls.
+.PHONY: test-host-item
+test-host-item:
+	@mkdir -p $(O)/settings-test
+	$(CC) -O2 -Iruntime tests/test_host_item.c runtime/host_item.c -lm -o $(O)/settings-test/test-host-item$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-host-item$(if $(filter windows,$(PLATFORM)),.exe)
+
+# The renderer's item-bar HUD move / rect reporting (runtime/hud_touch.c): pure geometry, offsets, staleness.
+.PHONY: test-hud-touch
+test-hud-touch:
+	@mkdir -p $(O)/settings-test
+	$(CC) -O2 -Iruntime tests/test_hud_touch.c runtime/hud_touch.c -lm -lpthread -o $(O)/settings-test/test-hud-touch$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-hud-touch$(if $(filter windows,$(PLATFORM)),.exe)
+
 # The touch icon sets: names, dynamic per-weapon/style icons, and the SVG rasterizer (NanoSVG).
 .PHONY: test-touch-icons
 test-touch-icons:

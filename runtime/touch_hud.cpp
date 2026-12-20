@@ -16,6 +16,9 @@
 #include "imgui_internal.h"
 
 #include "config.h"
+#include "host_item.h"
+#include "hud_touch.h"
+#include "platform.h"
 #include "touch.h"
 #include "touch_icons.h"
 #include "hle/input_view.h"
@@ -40,6 +43,8 @@ TouchIconState icon_state(void) {
     TouchIconState st;
     st.weapon = input_view_weapon();
     st.style = input_view_style();
+    st.prowler_type = input_view_prowler_type();
+    st.beast = input_view_beast_state();
     const char *ctx = input_view_context();
     st.drawn = input_view_weapon_drawn() && ctx && !strcmp(ctx, "FIELD");
     return st;
@@ -151,6 +156,54 @@ const char *control_label(int ctl) {
     return ctl >= 0 && ctl < TOUCH_CTL_COUNT ? labels[ctl] : "?";
 }
 
+// The native item bar's two circles beside its reported rectangle (runtime/host_item.c), lit while a turn is fresh.
+void draw_item_arrows(ImDrawList *dl, float w, float h, float alpha) {
+    float x0, y0, x1, y1;
+    const char *ctx = input_view_context();
+    if (!ctx || std::strcmp(ctx, "FIELD") != 0) return;  // (a game menu or the town: no item bar arrows)
+    if (!hud_touch_item_rect(w, h, &x0, &y0, &x1, &y1)) return;
+    int dir = 0;
+    uint64_t until = 0;
+    host_item_flash(&dir, &until);
+    const uint64_t now = plat_now_ns();
+    for (int d = -1; d <= 1; d += 2) {
+        float cx, cy, r;
+        host_item_arrow(d, x0, y0, x1, y1, w, h, &cx, &cy, &r);
+        const bool lit = d == dir && now < until;
+        const float a = std::clamp(alpha, 0.0f, 1.0f);
+        dl->AddCircleFilled(ImVec2(cx, cy), r, lit ? IM_COL32(255, 214, 92, (int)(215 * a))
+                                                  : IM_COL32(28, 20, 15, (int)(170 * a)), 32);
+        dl->AddCircle(ImVec2(cx, cy), r, IM_COL32(222, 186, 96, (int)(230 * a)), 32, std::max(1.5f, r * 0.06f));
+        const float q = r * 0.42f;
+        dl->AddTriangleFilled(ImVec2(cx + d * q, cy), ImVec2(cx - d * q * 0.6f, cy - q), ImVec2(cx - d * q * 0.6f, cy + q),
+                              lit ? IM_COL32(28, 20, 15, (int)(255 * a)) : IM_COL32(244, 232, 200, (int)(255 * a)));
+    }
+}
+
+// The picture's squeeze and extent for turning a window-pixel drag into the HUD's 1280x720 canvas units (old
+// touch.cpp editor_zone_rect: dx * 1280 / picture width / horizontal squeeze).
+void item_drag_to_canvas(float dx, float dy, float w, float h, float *cdx, float *cdy) {
+    float a = g_render_aspect > 0.0f ? g_render_aspect : w / h;
+    float pw = w, ph = w / a;
+    if (ph > h) ph = h, pw = h * a;
+    const float sx = a > 16.0f / 9.0f ? (16.0f / 9.0f) / a : 1.0f;
+    const float sy = a > 0.0f && a < 16.0f / 9.0f ? a / (16.0f / 9.0f) : 1.0f;
+    *cdx = pw > 0.0f ? dx * 1280.0f / pw / sx : 0.0f;
+    *cdy = ph > 0.0f ? dy * 720.0f / ph / sy : 0.0f;
+}
+
+void dashed_rect(ImDrawList *dl, float x0, float y0, float x1, float y1, ImU32 col, float th) {
+    const float seg = std::max(8.0f, (x1 - x0) * 0.055f);
+    for (float x = x0; x < x1; x += seg * 2.0f) {
+        dl->AddLine(ImVec2(x, y0), ImVec2(std::min(x + seg, x1), y0), col, th);
+        dl->AddLine(ImVec2(x, y1), ImVec2(std::min(x + seg, x1), y1), col, th);
+    }
+    for (float y = y0; y < y1; y += seg * 2.0f) {
+        dl->AddLine(ImVec2(x0, y), ImVec2(x0, std::min(y + seg, y1)), col, th);
+        dl->AddLine(ImVec2(x1, y), ImVec2(x1, std::min(y + seg, y1)), col, th);
+    }
+}
+
 }  // namespace
 
 extern "C" void touch_hud_draw(void) {
@@ -181,15 +234,18 @@ extern "C" void touch_hud_draw(void) {
             touch_stick_offset(ctl, &kx, &ky);
         draw_control(dl, ctl, cx, cy, r, style, alpha, st, touch_control_pressed(ctl), kx, ky, true);
     }
+    draw_item_arrows(dl, w, h, alpha);
 }
 
 // ---- layout editor (the settings menu's Touch tab: Customize layout)
 extern "C" void touch_editor_draw(void) {
     static int selected = -1;
+    static bool selected_item = false;  // the native item bar's placement handle
     static bool prev_active = false;
     static bool focus_tools = false;
     if (!touch_edit_active()) {
         selected = -1;
+        selected_item = false;
         prev_active = false;
         return;
     }
@@ -200,9 +256,14 @@ extern "C" void touch_editor_draw(void) {
     TouchLayout *lay = touch_edit_layout();
     if (!lay)
         return;
+    // The edited layout's item-bar placement previews live while dragging (the native bar moves under the canvas).
+    hud_touch_set_move(1);
+    hud_touch_set_active(1);
+    hud_touch_set_item_offset(lay->item_dx, lay->item_dy);
     if (!prev_active) {
         prev_active = true;
         selected = -1;
+        selected_item = false;
         focus_tools = true;  // (brings the toolbar above the canvas once; focusing it every frame would steal an active drag)
     }
     ImGuiViewport *vp = ImGui::GetMainViewport();
@@ -224,6 +285,15 @@ extern "C" void touch_editor_draw(void) {
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImDrawList *dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(0, 0, 0, 140));
+    // The native item bar handle (old "Items: tap to use, swipe to change - drag to move"): drawn behind the controls.
+    float ix0 = 0, iy0 = 0, ix1 = 0, iy1 = 0;
+    const bool item_ok = hud_touch_editor_item_rect(w, h, &ix0, &iy0, &ix1, &iy1);
+    if (item_ok) {
+        dashed_rect(dl, ix0, iy0, ix1, iy1, selected_item ? IM_COL32(255, 214, 92, 240) : IM_COL32(222, 186, 96, 190),
+                    selected_item ? 3.0f : 2.0f);
+        dl->AddText(ImVec2(ix0, std::max(4.0f, iy0 - ImGui::GetFontSize() - 4.0f)), IM_COL32(244, 232, 200, 230),
+                    "Items: tap to use, swipe to change - drag to move");
+    }
     for (int ctl = 0; ctl < TOUCH_CTL_COUNT; ++ctl) {
         TouchLayoutEntry &e = lay->ctl[ctl];
         const float cx = e.x * w, cy = e.y * h, r = e.size * h * 0.5f;
@@ -239,11 +309,37 @@ extern "C" void touch_editor_draw(void) {
         ImGui::InvisibleButton("ctl", ImVec2(2.f * rr, 2.f * rr));
         ImGui::PopID();
         if (ImGui::IsItemActivated())
-            selected = ctl;
+            selected = ctl, selected_item = false;
         if (selected == ctl && ImGui::IsItemActive()) {
             const ImVec2 d = io.MouseDelta;
             e.x = std::clamp(e.x + d.x / w, 0.01f, 0.99f);
             e.y = std::clamp(e.y + d.y / h, 0.01f, 0.99f);
+        }
+    }
+    if (item_ok) {
+        // Controls keep priority on their circles (old rule: HUD handles beat only their enlarged touch areas); the
+        // bar's invisible handle is created here, after the controls, and only when the pointer is off every control.
+        bool over_control = false;
+        const ImVec2 mp = io.MousePos;
+        for (int ctl = 0; ctl < TOUCH_CTL_COUNT && !over_control; ++ctl) {
+            const TouchLayoutEntry &e = lay->ctl[ctl];
+            const float cx = e.x * w, cy = e.y * h, rr = std::max(e.size * h * 0.5f, 24.0f);
+            over_control = (mp.x - cx) * (mp.x - cx) + (mp.y - cy) * (mp.y - cy) <= rr * rr;
+        }
+        if (!over_control) {
+            ImGui::SetCursorScreenPos(ImVec2(ix0, iy0));
+            ImGui::PushID("hud_items");
+            ImGui::InvisibleButton("hud_items", ImVec2(std::max(1.0f, ix1 - ix0), std::max(1.0f, iy1 - iy0)));
+            ImGui::PopID();
+            if (ImGui::IsItemActivated())
+                selected = -1, selected_item = true;
+            if (selected_item && ImGui::IsItemActive()) {
+                const ImVec2 d = io.MouseDelta;
+                float cdx, cdy;
+                item_drag_to_canvas(d.x, d.y, w, h, &cdx, &cdy);
+                lay->item_dx = std::clamp(lay->item_dx + cdx, -1400.0f, 1400.0f);
+                lay->item_dy = std::clamp(lay->item_dy + cdy, -800.0f, 800.0f);
+            }
         }
     }
     ImGui::End();
@@ -299,12 +395,16 @@ extern "C" void touch_editor_draw(void) {
     }
     {
         char info[160];
-        if (selected >= 0 && lay) {
+        if (selected_item && lay) {
+            std::snprintf(info, sizeof info, "Items bar   offset %.0f, %.0f   drag to move", (double)lay->item_dx,
+                          (double)lay->item_dy);
+        } else if (selected >= 0 && lay) {
             const TouchLayoutEntry &e = lay->ctl[selected];
             std::snprintf(info, sizeof info, "%s   size %d%%   %s", control_label(selected),
                           (int)(e.size * 100.f + 0.5f), e.hidden ? "hidden" : "shown");
         } else {
-            std::snprintf(info, sizeof info, "%s", "Tap a control to select it, drag it to move it. Done saves touch.txt.");
+            std::snprintf(info, sizeof info, "%s",
+                          "Tap a control or the item bar to select it, drag to move it. Done saves touch.txt.");
         }
         ImGui::TextUnformatted(info);
     }
@@ -315,10 +415,12 @@ extern "C" void touch_editor_draw(void) {
     if (done) {
         touch_edit_commit();
         selected = -1;
+        selected_item = false;
         prev_active = false;
     } else if (cancel) {
         touch_edit_cancel();
         selected = -1;
+        selected_item = false;
         prev_active = false;
     }
 }

@@ -14,7 +14,12 @@ void input_view_init(void);
 bool input_view_dash_zr(void);       // the game's Control Type makes ZR the dash role (any thread; a frame late)
 int input_view_weapon(void);         // the weapon class the local hunter holds, 0..14 (-1: none seen)
 int input_view_style(void);          // the hunting style the local hunter uses, 0 Guild .. 5 Valor (-1: none seen)
-bool input_view_weapon_drawn(void);  // the local hunter's weapon is out (a hunt; false/town: the town avatar has none out)
+bool input_view_weapon_drawn(void);  // complete weapon-out state for the local hunter: out or being drawn, or still in the
+                                     // sheathe animation (false only once fully sheathed; false in town/menus/no hunter,
+                                     // and for a Prowler); any thread (published on the game's thread)
+int input_view_prowler_type(void);   // a Prowler's support type: 0 Charisma, 1 Fight, 2 Guard, 3 Assist, 4 Heal, 5 Bomber, 6 Collect,
+                                     // 7 Beast (-1: not a Prowler / none seen); read from the Palico record even in town
+bool input_view_beast_state(void);   // a Beast Prowler is in Beast state (nyan-*-beast icons)
 const char *input_view_context(void);  // "FIELD", "TOWN" or "MENU" (the last frames)
 bool input_view_hunt_menu_open(void);  // a hunt's pause menu (or the pouch...) is open: its handler stopped running (any thread)
 void input_view_hunt_menu_reset(void); // (the host, when no hunt is running: a new hunt starts with no menu)
