@@ -46,12 +46,12 @@ extern "C" bool hud_touch_editor_item_rect(float, float, float *x0, float *y0, f
 extern "C" void hud_touch_set_move(int) {}
 extern "C" void hud_touch_set_active(int) {}
 extern "C" void hud_touch_set_item_offset(float, float) {}
-extern "C" void host_item_arrow(int, float, float, float, float, float, float, float *, float *, float *) {}
-extern "C" void host_item_flash(int *dir, uint64_t *until) {
-    if (dir) *dir = 0;
-    if (until) *until = 0;
+extern "C" int hud_touch_art_flash_row(uint64_t *remaining_ns) {
+    if (remaining_ns) *remaining_ns = 0;
+    return -1;
 }
-extern "C" uint64_t plat_now_ns(void) { return 0; }
+extern "C" bool hud_touch_arts_rect(float, float, float *, float *, float *, float *) { return false; }
+extern "C" bool hud_touch_art_row_rect(int, float, float, float *, float *, float *, float *) { return false; }
 
 static int failures;
 #define CHECK(cond)                                                                                                  \

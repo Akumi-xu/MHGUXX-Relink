@@ -1,4 +1,4 @@
-// Host test for runtime/touch_icons.c: style names, the control -> icon rules, the bundled SVGs (32 styles x 103
+// Host test for runtime/touch_icons.c: style names, the control -> icon rules, the bundled SVGs (32 styles x 110
 // icons) and NanoSVG rasterization (non-empty pixels, transparent corners, straight alpha). Plain C, no SDL, no game
 // files. Run from the repo root (extras/touch-icons is found there; MHGU_TOUCH_ICON_DIR overrides):
 //   gcc -std=c11 -O2 -Iruntime -Ithird_party/nanosvg tests/test_touch_icons.c runtime/touch_icons.c -lm -o /tmp/test_touch_icons
@@ -33,26 +33,26 @@ static int g_checks;
         }                                                                                           \
     } while (0)
 
-// The 103 icons every style folder must hold: 27 basic, 54 weapons, 22 prowler.
+// The 110 icons every style folder must hold: 34 basic, 54 weapons, 22 prowler.
 static const char *const k_all_icons[] = {
     "anvil", "autorun", "b", "b-adept", "b-aerial", "b-striker",
     "b-valor", "capture", "dpad", "dpad-down", "dpad-left", "dpad-right",
     "dpad-up", "home", "l", "l3", "minus", "plus",
     "r", "r3", "stick-base", "stick-knob", "stick-left", "stick-right",
-    "y", "zl", "zr", "a-bow", "a-cb", "a-db",
+    "y", "zl", "zr", "a-bow", "a-cb", "a-db", "a-gather",
     "a-gl", "a-gs", "a-hammer", "a-hbg", "a-horn", "a-ig",
     "a-lance", "a-lbg", "a-ls", "a-sa", "a-sns", "r-bow",
     "r-cb", "r-db", "r-gl", "r-gs", "r-hammer", "r-hbg",
     "r-horn", "r-ig", "r-lance", "r-lbg", "r-ls", "r-sa",
-    "r-sns", "x-bow", "x-cb", "x-db", "x-gl", "x-gs",
+    "r-sns", "x-adept", "x-aerial", "x-bow", "x-cb", "x-db", "x-draw", "x-gl", "x-gs",
     "x-hammer", "x-hbg", "x-horn", "x-ig", "x-lance", "x-lbg",
-    "x-ls", "x-sa", "x-sns", "xa-bow", "xa-cb", "xa-db",
+    "x-ls", "x-sa", "x-sns", "x-valor", "xa-bow", "xa-cb", "xa-db",
     "xa-gl", "xa-gs", "xa-hbg", "xa-horn", "xa-lance", "xa-lbg",
     "xa-ls", "xa-sa", "xa-sns", "nyan-a", "nyan-a-3", "nyan-a-beast",
     "nyan-a-gather", "nyan-b-air", "nyan-b-just", "nyan-r", "nyan-r-beast", "nyan-r-just",
     "nyan-x", "nyan-x-beast", "nyan-xa", "nyan-xa-beast", "nyan-y", "nyan-y-assist",
     "nyan-y-beast", "nyan-y-bomber", "nyan-y-charisma", "nyan-y-collect", "nyan-y-fight", "nyan-y-guard",
-    "nyan-y-heal",
+    "nyan-y-heal", "y-item", "y-valor",
 };
 
 // The 32 style folder names (set * 8 + look, see touch_icons.h).
@@ -123,12 +123,15 @@ static void test_control_rules(void) {
         "sa", "gl", "bow", "db", "horn", "ig", "cb",
     };
     static const char *const b_by_style[6] = { "b", "b-striker", "b-aerial", "b-adept", "b", "b-valor" };
+    static const char *const x_by_style[6] = { NULL, NULL, "x-aerial", "x-adept", NULL, "x-valor" };
     static const struct { int ctl; const char *icon; } statics[] = {
         { TOUCH_CTL_STICK_L, "stick-base" }, { TOUCH_CTL_STICK_R, "stick-base" },
         { TOUCH_CTL_L, "l" }, { TOUCH_CTL_ZL, "zl" }, { TOUCH_CTL_ZR, "zr" },
         { TOUCH_CTL_PLUS, "plus" }, { TOUCH_CTL_MINUS, "minus" }, { TOUCH_CTL_DPAD, "dpad" },
         { TOUCH_CTL_L3, "l3" }, { TOUCH_CTL_R3, "r3" }, { TOUCH_CTL_AUTORUN, "autorun" },
         { TOUCH_CTL_HOME, "home" }, { TOUCH_CTL_CAPTURE, "capture" }, { TOUCH_CTL_ANVIL, "anvil" },
+        { TOUCH_CTL_COMBO1, "stick-base" }, { TOUCH_CTL_COMBO6, "stick-base" },
+        { TOUCH_CTL_RSTICK_TOGGLE, "stick-base" }, { TOUCH_CTL_DPAD_TOGGLE, "dpad" },
     };
     char want[64];
 
@@ -139,28 +142,60 @@ static void test_control_rules(void) {
         expect_icon(statics[i].ctl, -1, -1, true, statics[i].icon);
     }
 
-    // Each hunter weapon: A, X, X+A, R (sheathed/drawn), Y and B (all styles).
+    // Each hunter weapon and style: the sheathed icons (a-gather / x-draw / y-item / plain b / r) and the drawn icons
+    // (weapon A/X+A/R, style X, sheathe Y with Valor's y-valor, style B). Drawn is the complete weapon-out state.
     for (int w = 0; w < 14; w++) {
-        snprintf(want, sizeof want, "a-%s", weapons[w]);
-        expect_icon(TOUCH_CTL_A, w, 0, false, want);
-        snprintf(want, sizeof want, "x-%s", weapons[w]);
-        expect_icon(TOUCH_CTL_X, w, 0, false, want);
-        if (w == 2 || w == 12) {  // Hammer and Insect Glaive have no X+A: their X icon
-            snprintf(want, sizeof want, "x-%s", weapons[w]);
-        } else {
-            snprintf(want, sizeof want, "xa-%s", weapons[w]);
-        }
-        expect_icon(TOUCH_CTL_XA, w, 0, true, want);
-        expect_icon(TOUCH_CTL_XA, w, 3, false, want);
-        snprintf(want, sizeof want, "r-%s", weapons[w]);
-        expect_icon(TOUCH_CTL_R, w, 0, true, want);
-        expect_icon(TOUCH_CTL_R, w, 0, false, "r");
-        expect_icon(TOUCH_CTL_R, w, 4, false, "r");
-        expect_icon(TOUCH_CTL_Y, w, 0, false, "y");
         for (int style = 0; style < 6; style++) {
-            expect_icon(TOUCH_CTL_B, w, style, false, b_by_style[style]);
-            expect_icon(TOUCH_CTL_Y, w, style, true, "y");
+            // sheathed: the pack's draw/sheathe-state icons, a plain roll and running
+            expect_icon(TOUCH_CTL_A, w, style, false, "a-gather");
+            expect_icon(TOUCH_CTL_X, w, style, false, "x-draw");
+            expect_icon(TOUCH_CTL_XA, w, style, false, "x-draw");
+            expect_icon(TOUCH_CTL_Y, w, style, false, "y-item");
+            expect_icon(TOUCH_CTL_B, w, style, false, "b");
+            expect_icon(TOUCH_CTL_R, w, style, false, "r");
+            // drawn
+            snprintf(want, sizeof want, "a-%s", weapons[w]);
+            expect_icon(TOUCH_CTL_A, w, style, true, want);
+            if (x_by_style[style])
+                expect_icon(TOUCH_CTL_X, w, style, true, x_by_style[style]);
+            else {
+                snprintf(want, sizeof want, "x-%s", weapons[w]);
+                expect_icon(TOUCH_CTL_X, w, style, true, want);
+            }
+            if (w == 2 || w == 12) {  // Hammer and Insect Glaive have no X+A: their X icon
+                if (x_by_style[style])
+                    expect_icon(TOUCH_CTL_XA, w, style, true, x_by_style[style]);
+                else {
+                    snprintf(want, sizeof want, "x-%s", weapons[w]);
+                    expect_icon(TOUCH_CTL_XA, w, style, true, want);
+                }
+            } else {
+                snprintf(want, sizeof want, "xa-%s", weapons[w]);
+                expect_icon(TOUCH_CTL_XA, w, style, true, want);
+            }
+            expect_icon(TOUCH_CTL_Y, w, style, true, style == 5 ? "y-valor" : "y");
+            expect_icon(TOUCH_CTL_B, w, style, true, b_by_style[style]);
+            snprintf(want, sizeof want, "r-%s", weapons[w]);
+            expect_icon(TOUCH_CTL_R, w, style, true, want);
         }
+        // unknown style (-1, 6..): weapon state icons, plain b / x-<weapon> / y; sheathed still shows the state icons
+        expect_icon(TOUCH_CTL_A, w, -1, false, "a-gather");
+        expect_icon(TOUCH_CTL_X, w, -1, false, "x-draw");
+        expect_icon(TOUCH_CTL_Y, w, -1, false, "y-item");
+        expect_icon(TOUCH_CTL_B, w, -1, false, "b");
+        snprintf(want, sizeof want, "a-%s", weapons[w]);
+        expect_icon(TOUCH_CTL_A, w, -1, true, want);
+        snprintf(want, sizeof want, "x-%s", weapons[w]);
+        expect_icon(TOUCH_CTL_X, w, -1, true, want);
+        if (w == 2 || w == 12) expect_icon(TOUCH_CTL_XA, w, -1, true, want);
+        else {
+            snprintf(want, sizeof want, "xa-%s", weapons[w]);
+            expect_icon(TOUCH_CTL_XA, w, -1, true, want);
+        }
+        expect_icon(TOUCH_CTL_Y, w, -1, true, "y");
+        expect_icon(TOUCH_CTL_B, w, -1, true, "b");
+        snprintf(want, sizeof want, "r-%s", weapons[w]);
+        expect_icon(TOUCH_CTL_R, w, -1, true, want);
     }
 
     // Prowler (weapon 14): generic nyan-* when the support type is unknown; style and drawn do not change them.
@@ -223,9 +258,9 @@ static void test_control_rules(void) {
     }
 
     // Unknown style (other than -1; only -1 is documented, the rest is the same fallback): B is the Guild b.
-    expect_icon(TOUCH_CTL_B, 0, -1, false, "b");
+    expect_icon(TOUCH_CTL_B, 0, -1, true, "b");
     for (int style = 6; style <= 20; style++) {
-        expect_icon(TOUCH_CTL_B, 0, style, false, "b");
+        expect_icon(TOUCH_CTL_B, 0, style, true, "b");
         expect_icon(TOUCH_CTL_B, 14, style, false, "nyan-b-air");
     }
 
@@ -265,7 +300,7 @@ static void test_control_rules(void) {
 }
 
 // Every control in every weapon/style/drawn state resolves to a name, and every resolved icon (deduplicated) is one
-// of the 103 bundled icons. Expects exactly the 80 icons the HUD can ask for.
+// of the 110 bundled icons. Expects every icon the HUD can ask for.
 static char g_resolved[128][64];
 static int g_nresolved;
 
@@ -301,7 +336,7 @@ static void test_all_controls_resolve(void) {
             }
         }
     }
-    CHECK(g_nresolved == 95);
+    CHECK(g_nresolved == 102);
     for (int r = 0; r < g_nresolved; r++) {
         bool known = false;
         for (size_t i = 0; i < sizeof k_all_icons / sizeof k_all_icons[0]; i++) {
@@ -312,7 +347,7 @@ static void test_all_controls_resolve(void) {
         }
         g_checks++;
         if (!known) {
-            fprintf(stderr, "FAIL: resolved icon \"%s\" is not one of the 103 bundled icons\n", g_resolved[r]);
+            fprintf(stderr, "FAIL: resolved icon \"%s\" is not one of the 110 bundled icons\n", g_resolved[r]);
             exit(1);
         }
     }
@@ -348,7 +383,7 @@ static char *read_whole_file(const char *path, size_t *size) {
 }
 
 static void test_svg_assets(const char *root) {
-    CHECK(sizeof k_all_icons / sizeof k_all_icons[0] == 103);
+    CHECK(sizeof k_all_icons / sizeof k_all_icons[0] == 110);
     for (int s = 0; s < TOUCH_ICON_STYLES; s++) {
         for (size_t i = 0; i < sizeof k_all_icons / sizeof k_all_icons[0]; i++) {
             size_t size = 0;
@@ -606,7 +641,7 @@ static void test_raster_all_icons(void) {
             rendered++;
         }
     }
-    CHECK(rendered == 515);
+    CHECK(rendered == 550);
 }
 
 // MHGU_TOUCH_ICON_DIR: honored as given (even a bad path -> no icons), default root is extras/touch-icons from the

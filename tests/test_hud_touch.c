@@ -1,5 +1,6 @@
-// Host-only test of the touch HUD item-bar module (runtime/hud_touch.c): rect math, manual offset, editor fallback,
-// staleness and MoveHUD gating. No game, SDL or renderer needed: the renderer's globals and clock are fixtures here.
+// Host-only test of the touch HUD module (runtime/hud_touch.c): item-bar rect math, manual offset, editor fallback,
+// staleness and MoveHUD gating; Hunter Arts piece grouping, row/panel rects, hit test, flash and per-zone staleness.
+// No game, SDL or renderer needed: the renderer's globals and clock are fixtures here.
 // Build (from the repo root): clang -O2 -Wall -Wextra -Iruntime tests/test_hud_touch.c runtime/hud_touch.c -lm -lpthread
 #include <math.h>
 #include <stdint.h>
@@ -64,6 +65,31 @@ static void default_rect_is(const char *what, float w, float h, float ex0, float
 
 static void piece(float x, float y, float ox, float oy) {
     hud_touch_piece(HUD_TOUCH_ITEM, x - ox, y - oy, x, y, ox, oy);
+}
+
+static void art_piece(float game_y, float x, float y) {
+    hud_touch_piece(HUD_TOUCH_ARTS, 0.0f, game_y, x, y, 0.0f, 0.0f);
+}
+
+static void arts_rect_is(const char *what, float w, float h, float ex0, float ey0, float ex1, float ey1) {
+    float x0 = -1, y0 = -1, x1 = -1, y1 = -1;
+    bool ok = hud_touch_arts_rect(w, h, &x0, &y0, &x1, &y1);
+    rect_is(what, ok, x0, y0, x1, y1, ex0, ey0, ex1, ey1);
+}
+
+static void art_row_rect_is(const char *what, int row, float w, float h, float ex0, float ey0, float ex1, float ey1) {
+    float x0 = -1, y0 = -1, x1 = -1, y1 = -1;
+    bool ok = hud_touch_art_row_rect(row, w, h, &x0, &y0, &x1, &y1);
+    rect_is(what, ok, x0, y0, x1, y1, ex0, ey0, ex1, ey1);
+}
+
+static void art_at_is(const char *what, float w, float h, float px, float py, int want) {
+    checks++;
+    int got = hud_touch_art_at(w, h, px, py);
+    if (got != want) {
+        fprintf(stderr, "FAIL %s: art_at(%.1f,%.1f) got %d want %d\n", what, px, py, got, want);
+        exit(1);
+    }
 }
 
 int main(void) {
@@ -259,6 +285,262 @@ int main(void) {
     hud_touch_set_active(0);
     CHECK(!hud_touch_active());
     hud_touch_set_item_offset(0.0f, 0.0f);
+
+    // ---- Hunter Arts (HUD_TOUCH_ARTS): old TZ_ARTS margins {17,13,115,11} + slop 10, grouping gap 22, rows/panel
+    //      rects, hit test, flash and per-zone staleness. First settle the smoothed frame time back to ~16 ms (the
+    //      slow-frame test above left it ~100 ms) so stale_limit clamps to 250 ms.
+    CHECK(HUD_TOUCH_ITEM == 0 && HUD_TOUCH_ARTS == 1 && HUD_TOUCH_ZONE_COUNT == 2);
+    g_render_aspect = 16.0f / 9.0f;
+    g_ui_anchor_aspect = 16.0f / 9.0f;
+    hud_touch_set_move(0);
+    hud_touch_set_active(0);
+    fake_now = 100000000000ull;
+    for (int i = 0; i < 40; i++, fake_now += 16 * 1000000ull) hud_touch_frame();
+
+    // Nothing seen yet: all Arts reads are empty/false, flash is off.
+    CHECK(hud_touch_arts_rows() == 0);
+    CHECK(!hud_touch_arts_rect(1280, 720, NULL, NULL, NULL, NULL));
+    CHECK(!hud_touch_art_row_rect(0, 1280, 720, NULL, NULL, NULL, NULL));
+    art_at_is("no arts yet", 1280, 720, 1100, 50, -1);
+    {
+        uint64_t rem = 12345;
+        CHECK(hud_touch_art_flash_row(&rem) == -1);
+        CHECK(rem == 0);
+    }
+
+    // Three rows (reported out of order), old TZ_ARTS margins/slop:
+    //   row0: game_y 587, canvas x 1020..1150 y 41   -> rect 993..1275, 18..62
+    //   row1: game_y 631, canvas x 1037..1153 y 89   -> rect 1010..1278, 66..110
+    //   row2: game_y 679, canvas x 1037..1153 y 137  -> rect 1010..1278, 114..158
+    //   panel: canvas x 1020..1153, y 41..137        -> rect 993..1278, 18..158
+    // Item pieces in the same frame stay independent (item rect 446..858, 593..653 as before).
+    fake_now = 200000000000ull;
+    art_piece(679.0f, 1037.0f, 137.0f);
+    art_piece(679.0f, 1153.0f, 137.0f);
+    art_piece(631.0f, 1037.0f, 89.0f);
+    art_piece(631.0f, 1153.0f, 89.0f);
+    art_piece(587.0f, 1020.0f, 41.0f);
+    art_piece(587.0f, 1150.0f, 41.0f);
+    hud_touch_piece(HUD_TOUCH_ARTS, 0.0f, NAN, 1100.0f, 50.0f, 0.0f, 0.0f);  // ignored (non-finite game_y)
+    hud_touch_piece(HUD_TOUCH_ARTS, 0.0f, 600.0f, NAN, 50.0f, 0.0f, 0.0f);  // ignored (non-finite canvas_x)
+    piece(517, 620, 0, 0);
+    piece(763, 620, 0, 0);
+    hud_touch_frame();
+    CHECK(hud_touch_arts_rows() == 3);
+    arts_rect_is("arts 3-row panel", 1280, 720, 993, 18, 1278, 158);
+    art_row_rect_is("arts row0", 0, 1280, 720, 993, 18, 1275, 62);
+    art_row_rect_is("arts row1", 1, 1280, 720, 1010, 66, 1278, 110);
+    art_row_rect_is("arts row2", 2, 1280, 720, 1010, 114, 1278, 158);
+    CHECK(!hud_touch_art_row_rect(3, 1280, 720, NULL, NULL, NULL, NULL));
+    CHECK(!hud_touch_art_row_rect(-1, 1280, 720, NULL, NULL, NULL, NULL));
+    CHECK(!hud_touch_art_row_rect(0, 0, 720, NULL, NULL, NULL, NULL));
+    CHECK(!hud_touch_arts_rect(0, 720, NULL, NULL, NULL, NULL));
+    item_rect_is("item beside arts", 1280, 720, 446, 593, 858, 653);
+    // Hit test (old art_touch_begin): inside the whole panel, then the vertically nearest row (ties keep the earlier
+    // row); outside the panel is -1.
+    art_at_is("arts hit row0", 1280, 720, 1100, 50, 0);
+    art_at_is("arts hit row1", 1280, 720, 1100, 90, 1);
+    art_at_is("arts hit row2", 1280, 720, 1100, 130, 2);
+    art_at_is("arts hit row1 left of row x", 1280, 720, 1000, 90, 1);  // whole panel covers x 993.., row1 starts 1010
+    art_at_is("arts hit tie row0/row1", 1280, 720, 1100, 64, 0);      // 2 px from each row rect
+    art_at_is("arts hit tie row1/row2", 1280, 720, 1100, 112, 1);
+    art_at_is("arts hit panel left edge", 1280, 720, 993, 140, 2);
+    art_at_is("arts hit panel right edge", 1280, 720, 1278, 140, 2);
+    art_at_is("arts miss left", 1280, 720, 992, 50, -1);
+    art_at_is("arts miss right", 1280, 720, 1279, 50, -1);
+    art_at_is("arts miss top", 1280, 720, 1100, 17, -1);
+    art_at_is("arts miss bottom", 1280, 720, 1100, 159, -1);
+    art_at_is("arts miss invalid window", 0, 720, 1100, 50, -1);
+    art_at_is("arts miss nan", 1280, 720, NAN, 50, -1);
+    // Flash: 250 ms from the tap; row must exist in the fresh snapshot; stale/expired has no row.
+    {
+        const uint64_t t = fake_now;
+        uint64_t rem = 12345;
+        hud_touch_art_flash(1);
+        CHECK(hud_touch_art_flash_row(&rem) == 1);
+        CHECK(rem == 250 * 1000000ull);
+        CHECK(hud_touch_art_flash_row(NULL) == 1);  // (remaining_ns may be NULL)
+        fake_now = t + 100 * 1000000ull;
+        rem = 0;
+        CHECK(hud_touch_art_flash_row(&rem) == 1);
+        CHECK(rem == 150 * 1000000ull);
+        fake_now = t + 249 * 1000000ull;
+        rem = 0;
+        CHECK(hud_touch_art_flash_row(&rem) == 1);
+        CHECK(rem == 1000000ull);
+        fake_now = t + 250 * 1000000ull;
+        rem = 12345;
+        CHECK(hud_touch_art_flash_row(&rem) == -1);
+        CHECK(rem == 0);
+        // Snapshot freshness is inclusive at exactly 250 ms (old stale: now - ns > limit).
+        CHECK(hud_touch_arts_rows() == 3);
+        hud_touch_art_flash(2);
+        rem = 0;
+        CHECK(hud_touch_art_flash_row(&rem) == 2);
+        CHECK(rem == 250 * 1000000ull);
+        hud_touch_art_flash(5);  // invalid row clears the flash
+        rem = 99;
+        CHECK(hud_touch_art_flash_row(&rem) == -1);
+        CHECK(rem == 0);
+        hud_touch_art_flash(2);
+        hud_touch_art_flash(-1);  // cancel clears the flash
+        rem = 99;
+        CHECK(hud_touch_art_flash_row(&rem) == -1);
+        CHECK(rem == 0);
+    }
+
+    // Grouping boundary: gap exactly 22 stays in one row; gap 23 starts a new row. Also tests row x ranges (row 0
+    // 400..500, row 1 500..500) against the whole panel.
+    fake_now = 300000000000ull;  // (>= 2 s gap: does not smooth the frame-time average)
+    art_piece(422.0f, 410.0f, 130.0f);
+    art_piece(400.0f, 400.0f, 100.0f);
+    art_piece(400.0f, 500.0f, 100.0f);
+    hud_touch_frame();
+    CHECK(hud_touch_arts_rows() == 1);
+    arts_rect_is("arts gap 22 panel", 1280, 720, 373, 77, 625, 151);
+    art_row_rect_is("arts gap 22 row0", 0, 1280, 720, 373, 77, 625, 151);
+    fake_now += 16 * 1000000ull;
+    art_piece(423.0f, 500.0f, 144.0f);
+    art_piece(400.0f, 400.0f, 100.0f);
+    hud_touch_frame();
+    CHECK(hud_touch_arts_rows() == 2);
+    arts_rect_is("arts gap 23 panel", 1280, 720, 373, 77, 625, 165);
+    art_row_rect_is("arts gap 23 row0", 0, 1280, 720, 373, 77, 525, 121);
+    art_row_rect_is("arts gap 23 row1", 1, 1280, 720, 473, 121, 625, 165);
+    {
+        uint64_t rem = 123;
+        hud_touch_art_flash(2);  // only rows 0 and 1 exist
+        CHECK(hud_touch_art_flash_row(&rem) == -1);
+        CHECK(rem == 0);
+        hud_touch_art_flash(-1);
+    }
+
+    // At most 3 rows: a fourth separated group is ignored for rows but stays in the whole-panel bounds.
+    fake_now += 16 * 1000000ull;
+    art_piece(100.0f, 600.0f, 100.0f);
+    art_piece(200.0f, 600.0f, 200.0f);
+    art_piece(300.0f, 600.0f, 300.0f);
+    art_piece(400.0f, 600.0f, 400.0f);
+    hud_touch_frame();
+    CHECK(hud_touch_arts_rows() == 3);
+    arts_rect_is("arts 4 groups panel", 1280, 720, 573, 77, 725, 421);
+    art_row_rect_is("arts 4 groups row0", 0, 1280, 720, 573, 77, 725, 121);
+    art_row_rect_is("arts 4 groups row1", 1, 1280, 720, 573, 177, 725, 221);
+    art_row_rect_is("arts 4 groups row2", 2, 1280, 720, 573, 277, 725, 321);
+    art_at_is("arts 4 groups hit row2", 1280, 720, 600, 350, 2);
+
+    // 21:9 (2520x1080): squeeze 16/21 scales the x margins, not the y margins; picture is full window.
+    //   row0 pieces canvas x 800..900 y 50  -> x (800-27*16/21)*2520/1280=1534.5 .. (900+125*16/21)*=1959.375,
+    //                                          y (50-23)*1.5=40.5 .. (50+21)*1.5=106.5
+    //   row1 canvas x 800..900 y 120         -> y (120-23)*1.5=145.5 .. (120+21)*1.5=211.5
+    fake_now = 400000000000ull;
+    g_render_aspect = 21.0f / 9.0f;
+    g_ui_anchor_aspect = 16.0f / 9.0f;
+    art_piece(587.0f, 800.0f, 50.0f);
+    art_piece(587.0f, 900.0f, 50.0f);
+    art_piece(631.0f, 800.0f, 120.0f);
+    art_piece(631.0f, 900.0f, 120.0f);
+    hud_touch_frame();
+    arts_rect_is("21:9 arts panel", 2520, 1080, 1534.5f, 40.5f, 1959.375f, 211.5f);
+    art_row_rect_is("21:9 arts row0", 0, 2520, 1080, 1534.5f, 40.5f, 1959.375f, 106.5f);
+    art_row_rect_is("21:9 arts row1", 1, 2520, 1080, 1534.5f, 145.5f, 1959.375f, 211.5f);
+    art_at_is("21:9 arts hit", 2520, 1080, 1600, 80, 0);
+
+    // 16:10 (1280x800): squeeze 1 (horizontal), picture full window; margins/slop y not scaled by sy like the item
+    // zone (old zone_rect): row0 canvas x 800..900 y 100 -> 773..1025, y (100-23)*800/720=85.5556..134.4444;
+    // row1 one piece canvas (850,150) -> x 823..975, y 141.1111..190.0.
+    fake_now += 16 * 1000000ull;
+    g_render_aspect = 16.0f / 10.0f;
+    g_ui_anchor_aspect = 16.0f / 10.0f;
+    art_piece(587.0f, 800.0f, 100.0f);
+    art_piece(587.0f, 900.0f, 100.0f);
+    art_piece(631.0f, 850.0f, 150.0f);
+    hud_touch_frame();
+    arts_rect_is("16:10 arts panel", 1280, 800, 773, 85.5556f, 1025, 190.0f);
+    art_row_rect_is("16:10 arts row0", 0, 1280, 800, 773, 85.5556f, 1025, 134.4444f);
+    art_row_rect_is("16:10 arts row1", 1, 1280, 800, 823, 141.1111f, 975, 190.0f);
+    art_at_is("16:10 arts hit row1", 1280, 800, 850, 170, 1);
+
+    // 21:9 picture letterboxed in a 1280x1024 window: picture p.y0=(1024-548.5714)/2=237.7143, h=548.5714.
+    fake_now += 16 * 1000000ull;
+    g_render_aspect = 21.0f / 9.0f;
+    g_ui_anchor_aspect = 16.0f / 9.0f;
+    art_piece(587.0f, 640.0f, 40.0f);
+    art_piece(631.0f, 640.0f, 100.0f);
+    hud_touch_frame();
+    arts_rect_is("letterbox arts panel", 1280, 1024, 619.4286f, 250.6667f, 735.2381f, 329.9048f);
+    art_row_rect_is("letterbox arts row0", 0, 1280, 1024, 619.4286f, 250.6667f, 735.2381f, 284.1905f);
+    art_row_rect_is("letterbox arts row1", 1, 1280, 1024, 619.4286f, 296.3810f, 735.2381f, 329.9048f);
+
+    // Per-zone staleness: item-only frames keep the Arts snapshot and age it from when Arts were last reported;
+    // Arts-only frames keep the item snapshot; an empty frame refreshes neither.
+    g_render_aspect = 16.0f / 9.0f;
+    g_ui_anchor_aspect = 16.0f / 9.0f;
+    fake_now = 500000000000ull;
+    for (int i = 0; i < 40; i++, fake_now += 16 * 1000000ull) hud_touch_frame();
+    const uint64_t t = 600000000000ull;
+    fake_now = t;
+    art_piece(587.0f, 1020.0f, 41.0f);
+    art_piece(587.0f, 1150.0f, 41.0f);
+    art_piece(631.0f, 1037.0f, 89.0f);
+    art_piece(631.0f, 1153.0f, 89.0f);
+    piece(517, 620, 0, 0);
+    piece(763, 620, 0, 0);
+    hud_touch_frame();
+    arts_rect_is("both fresh arts", 1280, 720, 993, 18, 1278, 110);
+    art_row_rect_is("both fresh row1", 1, 1280, 720, 1010, 66, 1278, 110);
+    item_rect_is("both fresh item", 1280, 720, 446, 593, 858, 653);
+    fake_now = t + 100 * 1000000ull;
+    piece(517, 620, 0, 0);
+    piece(763, 620, 0, 0);
+    hud_touch_frame();  // item-only: Arts snapshot stays at t, item snapshot at t+100
+    fake_now = t + 240 * 1000000ull;
+    CHECK(hud_touch_arts_rows() == 2);  // 240 ms since Arts: fresh
+    arts_rect_is("arts 240ms", 1280, 720, 993, 18, 1278, 110);
+    item_rect_is("item 140ms", 1280, 720, 446, 593, 858, 653);
+    fake_now = t + 260 * 1000000ull;
+    CHECK(hud_touch_arts_rows() == 0);  // 260 ms > 250 ms: Arts stale
+    CHECK(!hud_touch_arts_rect(1280, 720, NULL, NULL, NULL, NULL));
+    CHECK(!hud_touch_art_row_rect(0, 1280, 720, NULL, NULL, NULL, NULL));
+    art_at_is("arts stale", 1280, 720, 1100, 50, -1);
+    item_rect_is("item 160ms", 1280, 720, 446, 593, 858, 653);
+    fake_now = t + 270 * 1000000ull;
+    art_piece(587.0f, 1000.0f, 50.0f);
+    art_piece(587.0f, 1100.0f, 50.0f);
+    hud_touch_frame();  // Arts-only: item snapshot stays at t+100
+    CHECK(hud_touch_arts_rows() == 1);
+    arts_rect_is("arts-only fresh", 1280, 720, 973, 27, 1225, 71);
+    fake_now = t + 420 * 1000000ull;
+    CHECK(!hud_touch_item_rect(1280, 720, NULL, NULL, NULL, NULL));  // item 320 ms: stale
+    CHECK(hud_touch_arts_rows() == 1);                               // Arts 150 ms: fresh
+    arts_rect_is("arts-only 150ms", 1280, 720, 973, 27, 1225, 71);
+    fake_now = t + 430 * 1000000ull;
+    hud_touch_frame();  // empty frame: refreshes neither snapshot
+    CHECK(hud_touch_arts_rows() == 1);
+    CHECK(!hud_touch_item_rect(1280, 720, NULL, NULL, NULL, NULL));
+    {
+        uint64_t rem = 0;
+        hud_touch_art_flash(0);
+        CHECK(hud_touch_art_flash_row(&rem) == 0);
+        CHECK(rem == 250 * 1000000ull);
+        fake_now = t + 530 * 1000000ull;  // Arts stale again (260 ms): flash row hidden while stale
+        rem = 99;
+        CHECK(hud_touch_art_flash_row(&rem) == -1);
+        CHECK(rem == 0);
+        CHECK(hud_touch_arts_rows() == 0);
+        fake_now = t + 540 * 1000000ull;
+        art_piece(587.0f, 1000.0f, 50.0f);
+        art_piece(587.0f, 1100.0f, 50.0f);
+        hud_touch_frame();  // fresh again within the 250 ms flash: the old flash row is visible for its remainder
+        rem = 0;
+        CHECK(hud_touch_art_flash_row(&rem) == 0);
+        CHECK(rem == 140 * 1000000ull);
+        fake_now = t + 680 * 1000000ull;  // flash expires at t+430+250
+        rem = 99;
+        CHECK(hud_touch_art_flash_row(&rem) == -1);
+        CHECK(rem == 0);
+        CHECK(hud_touch_arts_rows() == 1);  // (Arts itself is still fresh: 140 ms since t+540)
+    }
 
     printf("PASS: hud_touch (%d checks)\n", checks);
     return 0;

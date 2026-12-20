@@ -16,9 +16,7 @@
 #include "imgui_internal.h"
 
 #include "config.h"
-#include "host_item.h"
 #include "hud_touch.h"
-#include "platform.h"
 #include "touch.h"
 #include "touch_icons.h"
 #include "hle/input_view.h"
@@ -126,6 +124,59 @@ void draw_icon(ImDrawList *dl, int style, const char *name, float cx, float cy, 
                  ImVec2(1, 1), col);
 }
 
+// Text fitted inside a (max_w x max_h) box, centred on (cx, cy), with a dark drop shadow so it reads on any style.
+void draw_text_fit(ImDrawList *dl, const char *text, float cx, float cy, float max_w, float max_h, float alpha) {
+    if (!text || !*text || alpha <= 0.0f || max_w <= 1.0f || max_h <= 1.0f) return;
+    ImFont *font = ImGui::GetFont();
+    if (!font) return;
+    float size = max_h;
+    ImVec2 sz = font->CalcTextSizeA(size, 1e30f, 0.0f, text);
+    if (sz.x > max_w && sz.x > 0.0f) {
+        size *= max_w / sz.x;
+        sz = font->CalcTextSizeA(size, 1e30f, 0.0f, text);
+    }
+    if (sz.y > max_h && sz.y > 0.0f) {
+        size *= max_h / sz.y;
+        sz = font->CalcTextSizeA(size, 1e30f, 0.0f, text);
+    }
+    if (size < 7.0f) size = 7.0f;
+    const float a = std::clamp(alpha, 0.0f, 1.0f);
+    const ImVec2 p(cx - sz.x * 0.5f, cy - sz.y * 0.5f);
+    dl->AddText(font, size, ImVec2(p.x + std::max(1.0f, size * 0.06f), p.y + std::max(1.0f, size * 0.06f)),
+                IM_COL32(20, 14, 10, (int)(210 * a)), text);
+    dl->AddText(font, size, p, IM_COL32(244, 232, 200, (int)(255 * a)), text);
+}
+
+// A combined button: the configured (or "Combo N") label over the active style's stick-base disc.
+void draw_combo(ImDrawList *dl, int ctl, float cx, float cy, float r, int style, float alpha, bool pressed) {
+    const float half = r * (pressed ? 0.93f : 1.0f);
+    draw_icon(dl, style, "stick-base", cx, cy, half, alpha);
+    char label[TOUCH_COMBO_LABEL_MAX];
+    touch_combo_label_at(ctl - TOUCH_CTL_COMBO1, label, sizeof label);
+    draw_text_fit(dl, label, cx, cy, r * 1.45f, r * 0.60f, alpha);
+}
+
+// The right stick / D-pad visibility toggle: its icon on a disc, a gold ring when shown, a slash when hidden.
+void draw_toggle(ImDrawList *dl, int ctl, float cx, float cy, float r, int style, float alpha, bool pressed) {
+    const bool on = touch_control_toggled(ctl);
+    const float a = std::clamp(alpha, 0.0f, 1.0f), half = r * (pressed ? 0.93f : 1.0f);
+    draw_icon(dl, style, "stick-base", cx, cy, half, alpha);
+    if (ctl == TOUCH_CTL_DPAD_TOGGLE)
+        draw_icon(dl, style, "dpad", cx, cy, half * 0.72f, a * (on ? 1.0f : 0.55f));
+    else
+        draw_icon(dl, style, "stick-knob", cx, cy, half * 0.62f, a * (on ? 1.0f : 0.55f));
+    if (on) {
+        dl->AddCircle(ImVec2(cx, cy), half * 0.98f, IM_COL32(255, 214, 92, (int)(235 * a)), 40,
+                      std::max(2.0f, half * 0.07f));
+    } else {  // (hidden: a slash across the icon)
+        const float q = half * 0.62f;
+        dl->AddLine(ImVec2(cx - q, cy + q), ImVec2(cx + q, cy - q), IM_COL32(20, 14, 10, (int)(225 * a)),
+                    std::max(3.0f, half * 0.13f));
+        dl->AddLine(ImVec2(cx - q, cy + q), ImVec2(cx + q, cy - q), IM_COL32(244, 232, 200, (int)(190 * a)),
+                    std::max(1.0f, half * 0.035f));
+    }
+}
+
 // One control at (cx, cy) with radius r (half the icon's square), in display pixels. pressed: the live state; knob
 // offset: the live stick offset (0 for the editor's preview).
 void draw_control(ImDrawList *dl, int ctl, float cx, float cy, float r, int style, float alpha,
@@ -141,6 +192,16 @@ void draw_control(ImDrawList *dl, int ctl, float cx, float cy, float r, int styl
         (void)live;
         return;
     }
+    if (ctl >= TOUCH_CTL_COMBO1 && ctl <= TOUCH_CTL_COMBO6) {
+        draw_combo(dl, ctl, cx, cy, r, style, alpha, pressed);
+        (void)st;
+        return;
+    }
+    if (ctl == TOUCH_CTL_RSTICK_TOGGLE || ctl == TOUCH_CTL_DPAD_TOGGLE) {
+        draw_toggle(dl, ctl, cx, cy, r, style, alpha, pressed);
+        (void)st;
+        return;
+    }
     char name[48];
     if (!touch_icon_for_control(ctl, &st, name, sizeof name))
         return;
@@ -152,32 +213,9 @@ const char *control_label(int ctl) {
     static const char *const labels[TOUCH_CTL_COUNT] = {
         "Move stick", "Camera stick", "A", "B", "X", "Y", "X+A", "L", "R", "ZL", "ZR", "Plus", "Minus",
         "D-pad", "L3", "R3", "Auto-run", "Home / menu", "Screenshot", "Forge menu",
+        "Combo 1", "Combo 2", "Combo 3", "Combo 4", "Combo 5", "Combo 6", "Right stick toggle", "D-pad toggle",
     };
     return ctl >= 0 && ctl < TOUCH_CTL_COUNT ? labels[ctl] : "?";
-}
-
-// The native item bar's two circles beside its reported rectangle (runtime/host_item.c), lit while a turn is fresh.
-void draw_item_arrows(ImDrawList *dl, float w, float h, float alpha) {
-    float x0, y0, x1, y1;
-    const char *ctx = input_view_context();
-    if (!ctx || std::strcmp(ctx, "FIELD") != 0) return;  // (a game menu or the town: no item bar arrows)
-    if (!hud_touch_item_rect(w, h, &x0, &y0, &x1, &y1)) return;
-    int dir = 0;
-    uint64_t until = 0;
-    host_item_flash(&dir, &until);
-    const uint64_t now = plat_now_ns();
-    for (int d = -1; d <= 1; d += 2) {
-        float cx, cy, r;
-        host_item_arrow(d, x0, y0, x1, y1, w, h, &cx, &cy, &r);
-        const bool lit = d == dir && now < until;
-        const float a = std::clamp(alpha, 0.0f, 1.0f);
-        dl->AddCircleFilled(ImVec2(cx, cy), r, lit ? IM_COL32(255, 214, 92, (int)(215 * a))
-                                                  : IM_COL32(28, 20, 15, (int)(170 * a)), 32);
-        dl->AddCircle(ImVec2(cx, cy), r, IM_COL32(222, 186, 96, (int)(230 * a)), 32, std::max(1.5f, r * 0.06f));
-        const float q = r * 0.42f;
-        dl->AddTriangleFilled(ImVec2(cx + d * q, cy), ImVec2(cx - d * q * 0.6f, cy - q), ImVec2(cx - d * q * 0.6f, cy + q),
-                              lit ? IM_COL32(28, 20, 15, (int)(255 * a)) : IM_COL32(244, 232, 200, (int)(255 * a)));
-    }
 }
 
 // The picture's squeeze and extent for turning a window-pixel drag into the HUD's 1280x720 canvas units (old
@@ -234,7 +272,17 @@ extern "C" void touch_hud_draw(void) {
             touch_stick_offset(ctl, &kx, &ky);
         draw_control(dl, ctl, cx, cy, r, style, alpha, st, touch_control_pressed(ctl), kx, ky, true);
     }
-    draw_item_arrows(dl, w, h, alpha);
+    // Hunter Art tap feedback: an outline around the tapped row while the flash lasts (old touch.cpp art_flash).
+    {
+        uint64_t remaining = 0;
+        const int row = hud_touch_art_flash_row(&remaining);
+        float ax0, ay0, ax1, ay1, rx0, ry0, rx1, ry1;
+        if (row >= 0 && hud_touch_arts_rect(w, h, &ax0, &ay0, &ax1, &ay1) &&
+            hud_touch_art_row_rect(row, w, h, &rx0, &ry0, &rx1, &ry1)) {
+            const float th = std::max(2.0f, 0.005f * h), a = std::clamp(alpha, 0.0f, 1.0f);
+            dl->AddRect(ImVec2(ax0, ry0), ImVec2(ax1, ry1), IM_COL32(255, 214, 92, (int)(230 * a)), 6.0f, 0, th);
+        }
+    }
 }
 
 // ---- layout editor (the settings menu's Touch tab: Customize layout)
@@ -298,7 +346,10 @@ extern "C" void touch_editor_draw(void) {
         TouchLayoutEntry &e = lay->ctl[ctl];
         const float cx = e.x * w, cy = e.y * h, r = e.size * h * 0.5f;
         const float rr = std::max(r, 24.0f);  // (a small control is still easy to grab)
-        draw_control(dl, ctl, cx, cy, r, style, alpha * (e.hidden ? 0.35f : 1.0f), st, false, 0.f, 0.f, false);
+        float ea = alpha * (e.hidden ? 0.35f : 1.0f);
+        if (ctl >= TOUCH_CTL_COMBO1 && ctl <= TOUCH_CTL_COMBO6 && !touch_combo_defined(ctl - TOUCH_CTL_COMBO1))
+            ea *= 0.6f;  // (not configured yet: shown ghosted so it can still be positioned)
+        draw_control(dl, ctl, cx, cy, r, style, ea, st, false, 0.f, 0.f, false);
         if (selected == ctl)
             dl->AddCircle(ImVec2(cx, cy), rr, IM_COL32(255, 220, 110, 240), 0, 3.5f);
         else

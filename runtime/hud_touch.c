@@ -1,8 +1,9 @@
-// Touch controls' native HUD tracking: the renderer reports the hunt item bar's pieces as it places them each frame
-// (nvn/vulkan/exec.c), the presented frame commits them (nvn/vulkan/device.c), and the touch layer reads the bar's
-// rectangle on the window / moves it (runtime/touch.c, runtime/touch_hud.cpp, runtime/host_input.c).
-// Ported from MHGU-Relink's TZ_ITEM path (touch_hud_piece / touch_hud_frame / zone_rect / editor_zone_rect) and the
-// MoveHUD / HudTouchOffset placement in its nvn/vulkan/exec.c.
+// Touch controls' native HUD tracking: the renderer reports the hunt item bar's and Hunter Arts panels' pieces as it
+// places them each frame (nvn/vulkan/exec.c), the presented frame commits them (nvn/vulkan/device.c), and the touch
+// layer reads their rectangles on the window / moves the item bar and Arts (runtime/touch.c, runtime/touch_hud.cpp,
+// runtime/host_input.c). Ported from MHGU-Relink's TZ_ITEM / TZ_ARTS paths (touch_hud_piece / touch_hud_frame /
+// finish_art_frame / zone_rect / editor_zone_rect) and the MoveHUD / HudTouchOffset placement in its
+// nvn/vulkan/exec.c.
 #include "hud_touch.h"
 
 #include <math.h>
@@ -31,7 +32,17 @@
 #define ITEM_DEFAULT_Y 720.0f
 #define ITEM_DEFAULT_Y_OFF 80.0f
 
+// The Hunter Arts panel's touch zone and row grouping (old touch.cpp TZ_ARTS, MARGIN[TZ_ARTS], ART_ROW_GAP).
+#define ARTS_MARGIN_L 17.0f
+#define ARTS_MARGIN_T 13.0f
+#define ARTS_MARGIN_R 115.0f
+#define ARTS_MARGIN_B 11.0f
+#define ART_ROW_GAP 22.0f
+#define MAX_ART_ROWS 3
+#define ART_FLASH_NS (250ull * MS)
+
 #define MAX_PIECES 64
+#define MAX_ART_PIECES 256
 
 typedef struct {
     float x0, y0, x1, y1;
@@ -41,6 +52,18 @@ typedef struct {
     float canvas_x, canvas_y;  // final placed canvas position (including MoveHUD and the manual offset)
     float offset_x, offset_y;  // scaled manual offset included in canvas_x / canvas_y
 } Piece;
+
+// One reported Hunter Arts piece (old ArtPiece: game_y plus where it ended up on the canvas) and one grouped row
+// (old ArtRow plus the row's canvas x range, so a row rect covers only its own pieces).
+typedef struct {
+    float game_y;
+    float canvas_x, canvas_y;
+} ArtPiece;
+
+typedef struct {
+    float game_y0, game_y1;
+    float canvas_x0, canvas_x1, canvas_y0, canvas_y1;
+} ArtRow;
 
 typedef struct {
     float x0, y0, w, h;
@@ -68,6 +91,18 @@ static float g_last_aspect, g_last_anchor_aspect;
 static bool g_last_moved;
 static Bounds g_last_final;  // final canvas bounds (after MoveHUD and manual offset)
 static Bounds g_last_pre;    // canvas bounds before the manual offset (anchored place)
+
+// Hunter Arts: the frame being recorded by the render thread, and the last committed snapshot (independent of the
+// item bar's: item-only frames keep the Arts snapshot, Arts-only frames keep the item snapshot).
+static ArtPiece g_build_arts[MAX_ART_PIECES];
+static int g_build_arts_n;
+static ArtRow g_last_art_rows[MAX_ART_ROWS];
+static int g_last_art_n;
+static Bounds g_last_arts_panel;  // final canvas bounds of all Arts pieces (old zone_rect(TZ_ARTS))
+static uint64_t g_last_arts_ns;   // when the Arts snapshot was last committed
+static bool g_last_arts_have;
+static int g_art_flash_row = -1;
+static uint64_t g_art_flash_until;
 
 // Old touch.cpp stale_limit: 3 presented frame times, at least 250 ms and at most 1.5 s.
 static uint64_t g_frame_ns = 16 * MS;
@@ -149,20 +184,37 @@ static void default_base(float w, float h, float *bx, float *by) {
     *by = ITEM_DEFAULT_Y - ITEM_DEFAULT_Y_OFF * sy;
 }
 
-// Old zone_rect(TZ_ITEM): final canvas bounds -> window pixels, margins scaled sideways by the squeeze.
-static void zone_rect(const Bounds *b, float w, float h, float *x0, float *y0, float *x1, float *y1) {
+// Old zone_rect: final canvas bounds -> window pixels, margins scaled sideways by the squeeze.
+static void zone_rect_m(const Bounds *b, float ml, float mt, float mr, float mb, float w, float h,
+                        float *x0, float *y0, float *x1, float *y1) {
     float s = squeeze_h(w, h);
     Pic p = picture(w, h);
-    float rx0 = p.x0 + (b->x0 - (ITEM_MARGIN_L + ZONE_SLOP) * s) * p.w / 1280.0f;
-    float rx1 = p.x0 + (b->x1 + (ITEM_MARGIN_R + ZONE_SLOP) * s) * p.w / 1280.0f;
-    float ry0 = p.y0 + (b->y0 - (ITEM_MARGIN_T + ZONE_SLOP)) * p.h / 720.0f;
-    float ry1 = p.y0 + (b->y1 + (ITEM_MARGIN_B + ZONE_SLOP)) * p.h / 720.0f;
+    float rx0 = p.x0 + (b->x0 - (ml + ZONE_SLOP) * s) * p.w / 1280.0f;
+    float rx1 = p.x0 + (b->x1 + (mr + ZONE_SLOP) * s) * p.w / 1280.0f;
+    float ry0 = p.y0 + (b->y0 - (mt + ZONE_SLOP)) * p.h / 720.0f;
+    float ry1 = p.y0 + (b->y1 + (mb + ZONE_SLOP)) * p.h / 720.0f;
     out4(x0, y0, x1, y1, rx0, ry0, rx1, ry1);
+}
+
+// Old zone_rect(TZ_ITEM) and zone_rect(TZ_ARTS): the same mapping with the item / Arts margins.
+static void zone_rect(const Bounds *b, float w, float h, float *x0, float *y0, float *x1, float *y1) {
+    zone_rect_m(b, ITEM_MARGIN_L, ITEM_MARGIN_T, ITEM_MARGIN_R, ITEM_MARGIN_B, w, h, x0, y0, x1, y1);
+}
+static void arts_zone_rect(const Bounds *b, float w, float h, float *x0, float *y0, float *x1, float *y1) {
+    zone_rect_m(b, ARTS_MARGIN_L, ARTS_MARGIN_T, ARTS_MARGIN_R, ARTS_MARGIN_B, w, h, x0, y0, x1, y1);
 }
 
 // ---- renderer -> module
 void hud_touch_piece(int zone, float game_x, float game_y, float canvas_x, float canvas_y,
                      float offset_x, float offset_y) {
+    if (zone == HUD_TOUCH_ARTS) {
+        if (!isfinite(game_y) || !isfinite(canvas_x) || !isfinite(canvas_y)) return;
+        pthread_mutex_lock(&g_mu);
+        if (g_build_arts_n < MAX_ART_PIECES)
+            g_build_arts[g_build_arts_n++] = (ArtPiece){game_y, canvas_x, canvas_y};
+        pthread_mutex_unlock(&g_mu);
+        return;
+    }
     (void)game_x, (void)game_y;
     if (zone != HUD_TOUCH_ITEM) return;
     if (!isfinite(canvas_x) || !isfinite(canvas_y) || !isfinite(offset_x) || !isfinite(offset_y)) return;
@@ -177,11 +229,63 @@ void hud_touch_piece(int zone, float game_x, float game_y, float canvas_x, float
     pthread_mutex_unlock(&g_mu);
 }
 
+// Old finish_art_frame: sort this frame's Arts pieces by game y (top to bottom), group them into up to 3 rows (a
+// gap greater than ART_ROW_GAP starts a new row; pieces past the third row stay in the panel bounds but not in the
+// rows), and keep the whole panel's canvas bounds. Called with g_mu held.
+static void commit_arts_locked(uint64_t now) {
+    int n = g_build_arts_n;
+    if (n <= 0) return;
+    for (int i = 1; i < n; i++) {  // (insertion sort: stable for equal game_y, tiny n)
+        ArtPiece p = g_build_arts[i];
+        int j = i - 1;
+        while (j >= 0 && g_build_arts[j].game_y > p.game_y) {
+            g_build_arts[j + 1] = g_build_arts[j];
+            j--;
+        }
+        g_build_arts[j + 1] = p;
+    }
+    Bounds panel = {g_build_arts[0].canvas_x, g_build_arts[0].canvas_y,
+                    g_build_arts[0].canvas_x, g_build_arts[0].canvas_y};
+    ArtRow rows[MAX_ART_ROWS];
+    int nr = 0;
+    for (int i = 0; i < n; i++) {
+        const ArtPiece *p = &g_build_arts[i];
+        if (p->canvas_x < panel.x0) panel.x0 = p->canvas_x;
+        if (p->canvas_x > panel.x1) panel.x1 = p->canvas_x;
+        if (p->canvas_y < panel.y0) panel.y0 = p->canvas_y;
+        if (p->canvas_y > panel.y1) panel.y1 = p->canvas_y;
+        if (!nr || p->game_y - rows[nr - 1].game_y1 > ART_ROW_GAP) {
+            if (nr < MAX_ART_ROWS)
+                rows[nr++] = (ArtRow){p->game_y, p->game_y, p->canvas_x, p->canvas_x, p->canvas_y, p->canvas_y};
+        } else {
+            ArtRow *r = &rows[nr - 1];
+            r->game_y1 = p->game_y;
+            if (p->canvas_x < r->canvas_x0) r->canvas_x0 = p->canvas_x;
+            if (p->canvas_x > r->canvas_x1) r->canvas_x1 = p->canvas_x;
+            if (p->canvas_y < r->canvas_y0) r->canvas_y0 = p->canvas_y;
+            if (p->canvas_y > r->canvas_y1) r->canvas_y1 = p->canvas_y;
+        }
+    }
+    memcpy(g_last_art_rows, rows, (size_t)nr * sizeof rows[0]);
+    g_last_art_n = nr;
+    g_last_arts_panel = panel;
+    g_last_arts_ns = now;
+    g_last_arts_have = true;
+}
+
+// The last committed Arts snapshot is fresh (old stale(z, TZ_ARTS)); g_mu held.
+static bool arts_fresh_locked(uint64_t now) {
+    return g_last_arts_have && g_last_art_n > 0 && now >= g_last_arts_ns &&
+           now - g_last_arts_ns <= stale_limit_locked();
+}
+
 void hud_touch_frame(void) {
     uint64_t now = plat_now_ns();
     bool log_now = false;
     int log_pieces = 0;
     Bounds log_bounds = {0};
+    int log_arts = 0;
+    Bounds log_arts_bounds = {0};
     pthread_mutex_lock(&g_mu);
     if (g_frame_seen && now >= g_frame_last_ns && now - g_frame_last_ns < 2000 * MS)
         g_frame_ns = (g_frame_ns * 7 + (now - g_frame_last_ns)) / 8;
@@ -211,18 +315,25 @@ void hud_touch_frame(void) {
         }
         g_last_final = fin, g_last_pre = pre;
     }
+    if (g_build_arts_n > 0) commit_arts_locked(now);
     if (g_log < 0) g_log = getenv("MHGU_HUD_TOUCH_LOG") != NULL;
     if (g_log && now >= g_log_next) {
         g_log_next = now + 1000000000ull;
         log_now = true;
         log_pieces = g_last_have ? g_last_n : 0;
         log_bounds = g_last_final;
+        log_arts = g_last_arts_have ? g_last_art_n : 0;
+        log_arts_bounds = g_last_arts_panel;
     }
     g_build_n = 0;
+    g_build_arts_n = 0;
     pthread_mutex_unlock(&g_mu);
-    if (log_now)
+    if (log_now) {
         rt_log("[hud-touch] move=%d pieces=%d canvas x %.1f..%.1f y %.1f..%.1f\n", hud_touch_move(), log_pieces,
                log_bounds.x0, log_bounds.x1, log_bounds.y0, log_bounds.y1);
+        rt_log("[hud-touch] arts rows=%d canvas x %.1f..%.1f y %.1f..%.1f\n", log_arts, log_arts_bounds.x0,
+               log_arts_bounds.x1, log_arts_bounds.y0, log_arts_bounds.y1);
+    }
 }
 
 // ---- touch layer reads
@@ -256,6 +367,92 @@ bool hud_touch_item_bounds_canvas(float *x0, float *y0, float *x1, float *y1) {
     if (!ok) return false;
     out4(x0, y0, x1, y1, b.x0, b.y0, b.x1, b.y1);
     return true;
+}
+
+// ---- Hunter Arts reads (old arts_rows / zone_rect(TZ_ARTS) / art_touch_begin / art flash)
+int hud_touch_arts_rows(void) {
+    uint64_t now = plat_now_ns();
+    pthread_mutex_lock(&g_mu);
+    int n = arts_fresh_locked(now) ? g_last_art_n : 0;
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
+
+bool hud_touch_arts_rect(float window_w, float window_h, float *x0, float *y0, float *x1, float *y1) {
+    if (!valid_window(window_w, window_h)) return false;
+    uint64_t now = plat_now_ns();
+    Bounds panel;
+    pthread_mutex_lock(&g_mu);
+    bool ok = arts_fresh_locked(now);
+    panel = g_last_arts_panel;
+    pthread_mutex_unlock(&g_mu);
+    if (!ok) return false;
+    arts_zone_rect(&panel, window_w, window_h, x0, y0, x1, y1);
+    return true;
+}
+
+bool hud_touch_art_row_rect(int row, float window_w, float window_h, float *x0, float *y0, float *x1, float *y1) {
+    if (!valid_window(window_w, window_h) || row < 0 || row >= MAX_ART_ROWS) return false;
+    uint64_t now = plat_now_ns();
+    ArtRow r;
+    pthread_mutex_lock(&g_mu);
+    bool ok = arts_fresh_locked(now) && row < g_last_art_n;
+    if (ok) r = g_last_art_rows[row];
+    pthread_mutex_unlock(&g_mu);
+    if (!ok) return false;
+    Bounds b = {r.canvas_x0, r.canvas_y0, r.canvas_x1, r.canvas_y1};
+    arts_zone_rect(&b, window_w, window_h, x0, y0, x1, y1);
+    return true;
+}
+
+int hud_touch_art_at(float window_w, float window_h, float px, float py) {
+    if (!valid_window(window_w, window_h) || !isfinite(px) || !isfinite(py)) return -1;
+    uint64_t now = plat_now_ns();
+    Bounds panel;
+    ArtRow rows[MAX_ART_ROWS];
+    int nr;
+    pthread_mutex_lock(&g_mu);
+    bool ok = arts_fresh_locked(now);
+    nr = ok ? g_last_art_n : 0;
+    panel = g_last_arts_panel;
+    if (ok) memcpy(rows, g_last_art_rows, (size_t)nr * sizeof rows[0]);
+    pthread_mutex_unlock(&g_mu);
+    if (!ok || nr <= 0) return -1;
+    float x0, y0, x1, y1;
+    arts_zone_rect(&panel, window_w, window_h, &x0, &y0, &x1, &y1);
+    if (px < x0 || px > x1 || py < y0 || py > y1) return -1;  // (old Rect::in: inclusive)
+    int best = -1;
+    float best_d = INFINITY;
+    for (int i = 0; i < nr; i++) {
+        Bounds b = {rows[i].canvas_x0, rows[i].canvas_y0, rows[i].canvas_x1, rows[i].canvas_y1};
+        float rx0, ry0, rx1, ry1;
+        arts_zone_rect(&b, window_w, window_h, &rx0, &ry0, &rx1, &ry1);
+        float d = py < ry0 ? ry0 - py : py > ry1 ? py - ry1 : 0.0f;
+        if (d < best_d) best_d = d, best = i;
+    }
+    return best;
+}
+
+void hud_touch_art_flash(int row) {
+    uint64_t now = plat_now_ns();
+    pthread_mutex_lock(&g_mu);
+    if (row >= 0 && row < MAX_ART_ROWS) g_art_flash_row = row, g_art_flash_until = now + ART_FLASH_NS;
+    else g_art_flash_row = -1, g_art_flash_until = 0;
+    pthread_mutex_unlock(&g_mu);
+}
+
+int hud_touch_art_flash_row(uint64_t *remaining_ns) {
+    uint64_t now = plat_now_ns();
+    int row = -1;
+    uint64_t rem = 0;
+    pthread_mutex_lock(&g_mu);
+    if (arts_fresh_locked(now) && g_art_flash_row >= 0 && g_art_flash_row < g_last_art_n && now < g_art_flash_until) {
+        row = g_art_flash_row;
+        rem = g_art_flash_until - now;
+    }
+    pthread_mutex_unlock(&g_mu);
+    if (remaining_ns) *remaining_ns = rem;
+    return row;
 }
 
 // The editor handle: fresh pieces of the current placement state (pre-offset bounds + live manual offset), else the

@@ -905,6 +905,12 @@ static inline const char *settings_text_zh(const char *english) {
         {"How opaque the on-screen controls are: 30% (faint) to 100% (solid).", "屏幕控件的不透明度：30%（很淡）到 100%（完全不透明）。"},
         {"Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, reset, done or cancel.", "在游戏画面上打开布局编辑器：拖动控件即可移动，轻点即可选中，用顶部栏的按键调整大小、隐藏、重置、完成或取消。"},
         {"Puts every touch control back at its default place and size and shows the hidden ones again. The saved layout is removed.", "把所有触屏控件恢复到默认位置和大小，并重新显示隐藏的控件。已保存的布局会被删除。"},
+        {"Combined buttons", "组合按键"},
+        {"Combo %d buttons", "组合 %d 按键"},
+        {"Combo %d name", "组合 %d 名称"},
+        {"The game's buttons this combined button presses together, joined with +: A+X, ZL+R, L+Up. Button names: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3. Empty: the button is hidden.", "此组合按键同时按下的游戏按键，用 + 连接：A+X、ZL+R、L+Up。按键名称：A、B、X、Y、L、R、ZL、ZR、Plus、Minus、Up、Down、Left、Right、L3、R3。留空：隐藏此按键。"},
+        {"The name shown on this combined button, for example Heal or A+X. Empty: the button names are shown (A+X).", "此组合按键上显示的名称，例如 回复 或 A+X。留空：显示按键名称（A+X）。"},
+        {"Enter the buttons joined with +, such as A+X, ZL+R or L+Up, or leave it empty.", "请用 + 连接按键（例如 A+X、ZL+R、L+Up），或留空。"},
         {"MHGU CLOUD", "MHGU CLOUD"},
     };
     for (unsigned i = 0; i < sizeof zh / sizeof *zh; i++)
@@ -1816,6 +1822,12 @@ static inline const char *settings_text_ko(const char *english) {
         {"How opaque the on-screen controls are: 30% (faint) to 100% (solid).", "화면 조작의 불투명도입니다. 30%(흐림)에서 100%(완전 불투명)까지입니다."},
         {"Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, reset, done or cancel.", "게임 화면 위에 레이아웃 편집기를 엽니다. 조작을 끌어 옮기고, 탭해서 선택하며, 막대에서 크기, 숨기기, 초기화, 완료, 취소를 고릅니다."},
         {"Puts every touch control back at its default place and size and shows the hidden ones again. The saved layout is removed.", "모든 터치 조작을 기본 위치와 크기로 되돌리고 숨긴 조작을 다시 표시합니다. 저장된 레이아웃은 삭제됩니다."},
+        {"Combined buttons", "조합 버튼"},
+        {"Combo %d buttons", "조합 %d 버튼"},
+        {"Combo %d name", "조합 %d 이름"},
+        {"The game's buttons this combined button presses together, joined with +: A+X, ZL+R, L+Up. Button names: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3. Empty: the button is hidden.", "이 조합 버튼이 함께 누르는 게임 버튼을 +로 연결합니다: A+X, ZL+R, L+Up. 버튼 이름: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3. 비워 두면 버튼이 숨겨집니다."},
+        {"The name shown on this combined button, for example Heal or A+X. Empty: the button names are shown (A+X).", "이 조합 버튼에 표시할 이름입니다(예: 회복, A+X). 비워 두면 버튼 이름이 표시됩니다(A+X)."},
+        {"Enter the buttons joined with +, such as A+X, ZL+R or L+Up, or leave it empty.", "버튼을 +로 연결해 입력하세요(예: A+X, ZL+R, L+Up). 비워 두면 버튼이 숨겨집니다."},
         {"MHGU CLOUD", "MHGU CLOUD"},
     };
     for (unsigned i = 0; i < sizeof ko / sizeof *ko; i++)
@@ -2645,6 +2657,12 @@ static inline const char *settings_text(int language, const char *english) {
         {"How opaque the on-screen controls are: 30% (faint) to 100% (solid).", "Cuán opacos son los controles en pantalla: del 30% (tenue) al 100% (sólido)."},
         {"Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, reset, done or cancel.", "Abre el editor de diseño sobre el juego: arrastra un control para moverlo, tócalo para seleccionarlo y usa la barra para tamaño, ocultar, restablecer, listo o cancelar."},
         {"Puts every touch control back at its default place and size and shows the hidden ones again. The saved layout is removed.", "Devuelve cada control táctil a su posición y tamaño predeterminados y vuelve a mostrar los ocultos. Se elimina el diseño guardado."},
+        {"Combined buttons", "Botones combinados"},
+        {"Combo %d buttons", "Botones del combo %d"},
+        {"Combo %d name", "Nombre del combo %d"},
+        {"The game's buttons this combined button presses together, joined with +: A+X, ZL+R, L+Up. Button names: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3. Empty: the button is hidden.", "Los botones del juego que este botón combinado pulsa a la vez, unidos con +: A+X, ZL+R, L+Up. Nombres de botón: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3. Vacío: el botón no se muestra."},
+        {"The name shown on this combined button, for example Heal or A+X. Empty: the button names are shown (A+X).", "El nombre que se muestra en este botón combinado, por ejemplo Curar o A+X. Vacío: se muestran los nombres de los botones (A+X)."},
+        {"Enter the buttons joined with +, such as A+X, ZL+R or L+Up, or leave it empty.", "Escribe los botones unidos con +, como A+X, ZL+R o L+Up, o déjalo vacío."},
         {"MHGU CLOUD", "MHGU CLOUD"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)

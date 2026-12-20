@@ -1,6 +1,7 @@
 // Atomic INI persistence and live settings. Cold boot state is never mutated;
 // each consumer reads hot values atomically on its own thread.
 #include "config.h"
+#include "touch_combo.h"
 #include <SDL3/SDL.h>
 #include <ctype.h>
 #include <errno.h>
@@ -75,6 +76,10 @@ static SDL_AtomicInt live_mouse, live_mouse_y, live_mouse_invert, live_mouse_smo
 static SDL_AtomicInt live_menu_mouse = {1}, live_mouse_input = {1};
 // [Touch]
 static SDL_AtomicInt live_touch_enable, live_touch_icon_set, live_touch_look, live_touch_opacity = {100};
+// [Touch] Combo1..6: the parsed BTN_* masks and trimmed display names (runtime/touch_combo.c), read on any thread
+static SDL_SpinLock live_touch_combo_lock;
+static uint32_t live_touch_combo_mask[TOUCH_COMBOS];
+static char live_touch_combo_name[TOUCH_COMBOS][TOUCH_COMBO_NAME];
 // [Keybinds]
 static SDL_AtomicInt live_binds[BINDS][BIND_KEYS];
 // [Multiplayer]
@@ -116,6 +121,15 @@ static void set_float(SDL_AtomicInt *slot, float value) {
 static float get_float(SDL_AtomicInt *slot) {
     int bits = SDL_GetAtomicInt(slot); float value; memcpy(&value, &bits, sizeof value); return value;
 }
+static void trim_copy(char *dst, size_t size, const char *src) {
+    while (isspace((unsigned char)*src)) src++;
+    const char *end = src + strlen(src);
+    while (end > src && isspace((unsigned char)end[-1])) end--;
+    size_t n = (size_t)(end - src);
+    if (n >= size) n = size - 1;
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
 static SDL_SpinLock live_ldn_lock;  // [Multiplayer] Server / Key / Join: read by the network threads (runtime/net/ldn.c)
 static char live_ldn_server[sizeof saved.ldn_server], live_ldn_key[sizeof saved.ldn_key], live_ldn_join[sizeof saved.ldn_join];
 static SDL_SpinLock live_hp_lock;  // [Monster HP], HubHP: read when a large monster's HP is set (runtime/hle/hpscale.c)
@@ -136,6 +150,15 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->touch_icon_set != saved.touch_icon_set) SDL_SetAtomicInt(&live_touch_icon_set, c->touch_icon_set);
     if (all || c->touch_look != saved.touch_look) SDL_SetAtomicInt(&live_touch_look, c->touch_look);
     if (all || c->touch_opacity != saved.touch_opacity) SDL_SetAtomicInt(&live_touch_opacity, c->touch_opacity);
+    for (int i = 0; i < TOUCH_COMBOS; i++) {
+        bool text = all || strcmp(c->touch_combo[i], saved.touch_combo[i]);
+        bool name = all || strcmp(c->touch_combo_name[i], saved.touch_combo_name[i]);
+        if (!text && !name) continue;
+        SDL_LockSpinlock(&live_touch_combo_lock);
+        if (text) live_touch_combo_mask[i] = touch_combo_mask(c->touch_combo[i]);
+        if (name) trim_copy(live_touch_combo_name[i], sizeof live_touch_combo_name[i], c->touch_combo_name[i]);
+        SDL_UnlockSpinlock(&live_touch_combo_lock);
+    }
     if (all || c->draw_distance != saved.draw_distance) set_float(&live_draw, c->draw_distance);
     if (all || c->fxaa != saved.fxaa) SDL_SetAtomicInt(&live_fxaa, c->fxaa);
     if (all || c->msaa != saved.msaa) SDL_SetAtomicInt(&live_msaa, c->msaa);
@@ -328,6 +351,15 @@ int config_live_touch_enable(void) { return SDL_GetAtomicInt(&live_touch_enable)
 int config_live_touch_icon_set(void) { return SDL_GetAtomicInt(&live_touch_icon_set); }
 int config_live_touch_look(void) { return SDL_GetAtomicInt(&live_touch_look); }
 int config_live_touch_opacity(void) { return SDL_GetAtomicInt(&live_touch_opacity); }
+void config_live_touch_combo(int i, uint32_t *mask, char *name, size_t name_size) {
+    if (mask) *mask = 0;
+    if (name && name_size) name[0] = 0;
+    if (i < 0 || i >= TOUCH_COMBOS) return;
+    SDL_LockSpinlock(&live_touch_combo_lock);
+    if (mask) *mask = live_touch_combo_mask[i];
+    if (name && name_size) SDL_strlcpy(name, live_touch_combo_name[i], name_size);
+    SDL_UnlockSpinlock(&live_touch_combo_lock);
+}
 int config_live_ldn_direct(void) { return SDL_GetAtomicInt(&live_ldn_direct); }
 int config_live_autokick(void) { return SDL_GetAtomicInt(&live_autokick); }
 int config_live_friend_requests(void) { return SDL_GetAtomicInt(&live_friend_requests); }

@@ -1,4 +1,4 @@
-// Touch control icons: the 32 icon sets in extras/touch-icons (4 sets x 8 looks, 103 SVGs each) and the icon each
+// Touch control icons: the 32 icon sets in extras/touch-icons (4 sets x 8 looks, 110 SVGs each) and the icon each
 // control shows for the hunter's weapon, hunting style and drawn state. Rasterized from the SVGs with NanoSVG
 // (third_party/nanosvg) at the size the HUD asks for, on demand.
 //
@@ -39,11 +39,17 @@ const char *touch_icon_root(void);
 
 // The asset name (without ".svg") a control shows: static ones ("l", "zl", "dpad", "stick-base", ...) and the dynamic
 // ones the state decides:
-//   A:  a-<weapon>   (Prowler: nyan-a; Assist/Heal/Collect: nyan-a-3; Beast in Beast state: nyan-a-beast)
-//   X:  x-<weapon>   (Prowler: nyan-x; Beast in Beast state: nyan-x-beast)
-//   XA: xa-<weapon>  (Prowler: nyan-xa; Beast in Beast state: nyan-xa-beast; Hammer and Insect Glaive have no X+A:
-//       x-<weapon>)   Y:  y (Prowler: nyan-y-<type>; unknown type: nyan-y)
-//   B:  b (Guild / Alchemy), b-striker, b-aerial, b-adept, b-valor (Prowler: nyan-b-just for Bomber, else nyan-b-air)
+//   Hunter, sheathed (drawn=false; the complete weapon-out state): the pack's sheathed icons
+//       A: a-gather (interact / gather), X: x-draw (drawing attack), X+A: x-draw, Y: y-item (use item), B: b (roll),
+//       R: r (running).
+//   Hunter, drawn (drawn=true):
+//       A: a-<weapon>;  X: style variant for Aerial/Adept/Valor (x-aerial / x-adept / x-valor), else x-<weapon>;
+//       X+A: xa-<weapon> (Hammer and Insect Glaive have no X+A: their X icon, style variant included);
+//       Y: y-valor for Valor, else y (sheathe);  B: b (Guild / Alchemy), b-striker, b-aerial, b-adept, b-valor;
+//       R: r-<weapon>.
+//   Prowler: A nyan-a (Assist/Heal/Collect: nyan-a-3; Beast in Beast state: nyan-a-beast); X nyan-x / nyan-x-beast;
+//       X+A nyan-xa / nyan-xa-beast; Y nyan-y-<type> (unknown type: nyan-y); B nyan-b-just for Bomber, else
+//       nyan-b-air; R nyan-r (Guard: nyan-r-just; Beast in Beast state: nyan-r-beast).
 //   R:  r (sheathed or unknown), r-<weapon> while drawn (Prowler: nyan-r; Guard: nyan-r-just; Beast in Beast state:
 //       nyan-r-beast)
 // weapon abbreviations: gs sns hammer lance hbg lbg ls sa gl bow db horn ig cb; a weapon of -1 shows the Great Sword's

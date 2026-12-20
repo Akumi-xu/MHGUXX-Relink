@@ -291,7 +291,7 @@ all: $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(UPDATER) $(if $(filter windows,$(PLATF
 .PHONY: test-settings
 test-settings: $(LIB_STAMPS)
 	@mkdir -p $(O)/settings-test
-	$(CC) $(RTFLAGS) tests/test_settings.c runtime/config.c runtime/log.c runtime/config_store.c $(SDL_LIBS) -lm -o $(O)/settings-test/test-settings$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) $(RTFLAGS) tests/test_settings.c runtime/config.c runtime/log.c runtime/config_store.c runtime/touch_combo.c $(SDL_LIBS) -lm -o $(O)/settings-test/test-settings$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-settings$(if $(filter windows,$(PLATFORM)),.exe) $(O)/settings-test/settings.ini
 
 # Host-only test of the SGSR 2 uniform layout and motion conversion (no game dump or Vulkan headers).
@@ -305,7 +305,7 @@ test-sgsr2:
 .PHONY: test-actions
 test-actions: $(LIB_STAMPS)
 	@mkdir -p $(O)/settings-test
-	$(CC) $(RTFLAGS) tests/test_actions.c runtime/actions.c runtime/config.c runtime/log.c runtime/config_store.c $(SDL_LIBS) -lm -o $(O)/settings-test/test-actions$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) $(RTFLAGS) tests/test_actions.c runtime/actions.c runtime/config.c runtime/log.c runtime/config_store.c runtime/touch_combo.c $(SDL_LIBS) -lm -o $(O)/settings-test/test-actions$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-actions$(if $(filter windows,$(PLATFORM)),.exe)
 
 # Host-only test of the custom-driver startup guard (runtime/nvn/vulkan/driver_recovery.c): the marker written before a
@@ -341,7 +341,7 @@ test-engine-modules: $(LIB_STAMPS)
 	printf 'int unrelated;\n' > $(ENGMOD_TEST)/t/notamodule.c
 	$(ENGMOD_CC) $(ENGMOD_TEST)/t/notamodule.c -o $(ENGMOD_TEST)/t/notamodule/notamodule.$(ENGMOD_EXT)
 	printf '\357\273\277good\n# the loader test\n  badapi  \nnoapi\ndeclines\nnotamodule\nnosuch\n../evil\ngood\n' > $(ENGMOD_TEST)/t/enabled.txt
-	$(CC) $(RTFLAGS) tests/test_engine_module.c runtime/engine_module.c runtime/config.c runtime/log.c runtime/config_store.c $(SDL_LIBS) -lm -o $(ENGMOD_TEST)/test-engine-module$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) $(RTFLAGS) tests/test_engine_module.c runtime/engine_module.c runtime/config.c runtime/log.c runtime/config_store.c runtime/touch_combo.c $(SDL_LIBS) -lm -o $(ENGMOD_TEST)/test-engine-module$(if $(filter windows,$(PLATFORM)),.exe)
 	MHGU_ENGINE_MODULES_DIR=$(ENGMOD_TEST)/t $(ENGMOD_TEST)/test-engine-module$(if $(filter windows,$(PLATFORM)),.exe) > $(ENGMOD_TEST)/t/out.txt 2>&1 || { cat $(ENGMOD_TEST)/t/out.txt; exit 1; }
 	@cat $(ENGMOD_TEST)/t/out.txt
 	@for want in 'good: starting' 'good: loaded (Example' '\[example\] port test-version' 'badapi: built for engine module API 99' \
@@ -747,7 +747,7 @@ endif
 $(O)/settings-test/panel.o: runtime/settings_panel.cpp $(O)/version.id $(LIB_STAMPS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) -DMHGU_VERSION='"$(VERSION)"' -Iruntime -c $< -o $@
-test-settings-panel: $(O)/settings-test/panel.o $(O)/rt/binding_view.o $(O)/rt/actions.o $(O)/rt/modorder.o $(O)/rt/arcmerge.o $(O)/rt/config.o $(O)/rt/config_store.o $(O)/rt/log.o $(O)/rt/touch.o $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/imgui/imgui/imgui_tables.o $(O)/imgui/imgui/imgui_widgets.o $(LIB_STAMPS)
+test-settings-panel: $(O)/settings-test/panel.o $(O)/rt/binding_view.o $(O)/rt/actions.o $(O)/rt/modorder.o $(O)/rt/arcmerge.o $(O)/rt/config.o $(O)/rt/config_store.o $(O)/rt/log.o $(O)/rt/touch.o $(O)/rt/touch_combo.o $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/imgui/imgui/imgui_tables.o $(O)/imgui/imgui/imgui_widgets.o $(LIB_STAMPS)
 	@mkdir -p $(O)/settings-test
 	$(CXX) $(IMGUIFLAGS) -Iruntime tests/test_settings_panel.cpp $(filter %.o,$^) $(SDL_LIBS) -o $(O)/settings-test/test-settings-panel$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-settings-panel$(if $(filter windows,$(PLATFORM)),.exe)
@@ -785,6 +785,20 @@ test-hud-touch:
 	@mkdir -p $(O)/settings-test
 	$(CC) -O2 -Iruntime tests/test_hud_touch.c runtime/hud_touch.c -lm -lpthread -o $(O)/settings-test/test-hud-touch$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-hud-touch$(if $(filter windows,$(PLATFORM)),.exe)
+
+# Combined touch buttons: the [Touch] Combo1..6 text format (A+X, ZL+R, L+Up), canonical labels and custom names.
+.PHONY: test-touch-combo
+test-touch-combo:
+	@mkdir -p $(O)/settings-test
+	$(CC) -O2 -Iruntime tests/test_touch_combo.c runtime/touch_combo.c -lm -o $(O)/settings-test/test-touch-combo$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-touch-combo$(if $(filter windows,$(PLATFORM)),.exe)
+
+# Hunter Art touch buttons: the game's Hunter Art control-type option -> Npad button / right-stick-direction mask.
+.PHONY: test-touch-arts
+test-touch-arts:
+	@mkdir -p $(O)/settings-test
+	$(CC) -O2 -Wall -Wextra -Iruntime tests/test_touch_arts.c runtime/touch_arts.c -lm -o $(O)/settings-test/test-touch-arts$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-touch-arts$(if $(filter windows,$(PLATFORM)),.exe)
 
 # The touch icon sets: names, dynamic per-weapon/style icons, and the SVG rasterizer (NanoSVG).
 .PHONY: test-touch-icons

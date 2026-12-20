@@ -215,11 +215,25 @@ bool touch_icon_for_control(int ctl, const TouchIconState *state, char *out, siz
     }
     bool prowler = weapon == TOUCH_ICON_WEAPON_PROWLER;
     char buf[64];
+    const bool hunter = weapon >= 0 && weapon < 14;
+
+    // The style's own X icon (Aerial: jump attack; Adept: just-evade counter; Valor: sheathe-cancel attack); other
+    // styles (Guild, Striker, Alchemy, unknown) show the weapon's X icon. Drawn only.
+    #define STYLE_X() (style == 2 ? "x-aerial" : style == 3 ? "x-adept" : style == 5 ? "x-valor" : NULL)
 
     switch (ctl) {
     case TOUCH_CTL_STICK_L:
     case TOUCH_CTL_STICK_R:
         return set_icon_name(out, size, "stick-base");  // the HUD draws stick-knob over it
+    case TOUCH_CTL_RSTICK_TOGGLE: return set_icon_name(out, size, "stick-base");  // (the HUD overlays the knob/slash)
+    case TOUCH_CTL_DPAD_TOGGLE: return set_icon_name(out, size, "dpad");
+    case TOUCH_CTL_COMBO1:
+    case TOUCH_CTL_COMBO2:
+    case TOUCH_CTL_COMBO3:
+    case TOUCH_CTL_COMBO4:
+    case TOUCH_CTL_COMBO5:
+    case TOUCH_CTL_COMBO6:
+        return set_icon_name(out, size, "stick-base");  // (the HUD draws the combo label over this base)
 
     case TOUCH_CTL_A:
         if (weapon < 0) return set_icon_name(out, size, "a-gs");
@@ -228,19 +242,24 @@ bool touch_icon_for_control(int ctl, const TouchIconState *state, char *out, siz
             if (ptype == 3 || ptype == 4 || ptype == 6) return set_icon_name(out, size, "nyan-a-3");  // Assist / Heal / Collect
             return set_icon_name(out, size, "nyan-a");
         }
+        if (hunter && !drawn) return set_icon_name(out, size, "a-gather");  // sheathed: interact / gather
         snprintf(buf, sizeof buf, "a-%s", k_weapon_abbrev[weapon]);
         return set_icon_name(out, size, buf);
 
     case TOUCH_CTL_X:
         if (weapon < 0) return set_icon_name(out, size, "x-gs");
         if (prowler) return set_icon_name(out, size, ptype == 7 && beast ? "nyan-x-beast" : "nyan-x");
+        if (hunter && !drawn) return set_icon_name(out, size, "x-draw");  // sheathed: drawing attack
+        if (STYLE_X()) return set_icon_name(out, size, STYLE_X());
         snprintf(buf, sizeof buf, "x-%s", k_weapon_abbrev[weapon]);
         return set_icon_name(out, size, buf);
 
     case TOUCH_CTL_XA:
         if (weapon < 0) return set_icon_name(out, size, "x-gs");  // (the pack has no xa-gs fallback rule; see header)
         if (prowler) return set_icon_name(out, size, ptype == 7 && beast ? "nyan-xa-beast" : "nyan-xa");
+        if (hunter && !drawn) return set_icon_name(out, size, "x-draw");  // sheathed: X draws; no sheathed X+A icon
         if (weapon == 2 || weapon == 12) {  // Hammer and Insect Glaive have no X+A while drawn: their X icon
+            if (STYLE_X()) return set_icon_name(out, size, STYLE_X());
             snprintf(buf, sizeof buf, "x-%s", k_weapon_abbrev[weapon]);
         } else {
             snprintf(buf, sizeof buf, "xa-%s", k_weapon_abbrev[weapon]);
@@ -252,10 +271,15 @@ bool touch_icon_for_control(int ctl, const TouchIconState *state, char *out, siz
             snprintf(buf, sizeof buf, "nyan-y-%s", prowler_type_names[ptype]);
             return set_icon_name(out, size, buf);
         }
+        if (hunter) {
+            if (!drawn) return set_icon_name(out, size, "y-item");  // sheathed: use the item
+            if (style == 5) return set_icon_name(out, size, "y-valor");  // Valor: sheathe stance continues
+        }
         return set_icon_name(out, size, prowler ? "nyan-y" : "y");
 
     case TOUCH_CTL_B:
         if (prowler) return set_icon_name(out, size, ptype == 5 ? "nyan-b-just" : "nyan-b-air");  // Bomber: Just Evade
+        if (hunter && !drawn) return set_icon_name(out, size, "b");  // sheathed: a plain roll, whatever the style
         switch (style) {
         case 1: return set_icon_name(out, size, "b-striker");
         case 2: return set_icon_name(out, size, "b-aerial");

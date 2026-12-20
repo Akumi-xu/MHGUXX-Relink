@@ -7,6 +7,7 @@
 #include "settings_locale.h"
 #include "settings_icons.h"
 #include "touch.h"
+#include "touch_combo.h"
 #include "app_actions.h"
 #include "cheats.h"
 #include "forge.h"
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -523,6 +525,9 @@ bool equal(const Config &a, const Config &b) {
 #undef SAME
     if (memcmp(a.binds, b.binds, sizeof a.binds))
         return false;
+    if (memcmp(a.touch_combo, b.touch_combo, sizeof a.touch_combo) ||
+        memcmp(a.touch_combo_name, b.touch_combo_name, sizeof a.touch_combo_name))
+        return false;
     if (strcmp(a.ldn_join, b.ldn_join) || strcmp(a.ldn_server, b.ldn_server) || strcmp(a.ldn_key, b.ldn_key) ||
         strcmp(a.chat_key, b.chat_key) || strcmp(a.pause_key, b.pause_key) || strcmp(a.forge_key, b.forge_key) || strcmp(a.controller, b.controller) || strcmp(a.save_dir, b.save_dir) || strcmp(a.save_location, b.save_location) || strcmp(a.backup_location, b.backup_location) || strcmp(a.game_dir, b.game_dir))
         return false;
@@ -927,27 +932,32 @@ void changelog_box(float room) {
     }
     ImGui::EndChild();
 }
-// A text setting (a char array of the draft, size bytes) typed on the on-screen keyboard; shown: its row's value
+// A text setting (a char array of the draft, size bytes) typed on the on-screen keyboard; shown: its row's value.
+// check, when set, refuses the typed text after config_validate (for a format config_validate cannot judge).
 void text(std::vector<Row> &rows, const char *id, const char *name, char *field, size_t size, const std::string &shown,
-          const char *key) {
+          const char *key, std::function<bool(const char *, std::string &)> check = {}) {
     size_t at = (size_t)(field - (char *)&s.draft);
     Row r;
     r.id = id;
     r.title = tr(name);
     r.value = shown;
     keyed(r, key);
-    r.activate = [name, at, size]() {
-        keyboard(tr(name), (char *)&s.draft + at, size - 1, [at, size](const std::string &typed, std::string &error) {
-            Config temp = s.draft;
-            SDL_strlcpy((char *)&temp + at, typed.c_str(), size);
-            char why[512];
-            if (!config_validate(&temp, why, sizeof why)) {
-                error = settings_text(s.draft.language, why);
-                return false;
-            }
-            s.draft = temp;
-            return true;
-        });
+    const std::string title = r.title;
+    r.activate = [title, at, size, check]() {
+        keyboard(title, (char *)&s.draft + at, size - 1,
+                 [at, size, check](const std::string &typed, std::string &error) {
+                     Config temp = s.draft;
+                     SDL_strlcpy((char *)&temp + at, typed.c_str(), size);
+                     char why[512];
+                     if (!config_validate(&temp, why, sizeof why)) {
+                         error = settings_text(s.draft.language, why);
+                         return false;
+                     }
+                     if (check && !check(typed.c_str(), error))
+                         return false;
+                     s.draft = temp;
+                     return true;
+                 });
     };
     rows.push_back(std::move(r));
 }
@@ -2397,6 +2407,8 @@ void reset_section() {
         c.touch_icon_set = f.touch_icon_set;
         c.touch_look = f.touch_look;
         c.touch_opacity = f.touch_opacity;
+        memcpy(c.touch_combo, f.touch_combo, sizeof c.touch_combo);
+        memcpy(c.touch_combo_name, f.touch_combo_name, sizeof c.touch_combo_name);
         break;
 #ifdef __ANDROID__
     case ANDROID_PAGE:
@@ -3233,6 +3245,37 @@ std::vector<Row> main_rows() {
         r.back().help = tr("The look of the icons: bronze or color, with or without fire; the flat looks have no shading.");
         number(r, "touch.opacity", "Opacity (%)", &c.touch_opacity, 30, 100, 5, ini("Opacity"));
         r.back().help = tr("How opaque the on-screen controls are: 30% (faint) to 100% (solid).");
+        header(r, "touch.combos.header", tr("Combined buttons"));
+        {
+            static const char *const combo_keys[TOUCH_COMBOS] = {
+                ini("Combo1"), ini("Combo2"), ini("Combo3"), ini("Combo4"), ini("Combo5"), ini("Combo6")};
+            static const char *const combo_name_keys[TOUCH_COMBOS] = {
+                ini("Combo1Name"), ini("Combo2Name"), ini("Combo3Name"), ini("Combo4Name"), ini("Combo5Name"),
+                ini("Combo6Name")};
+            for (int k = 0; k < TOUCH_COMBOS; ++k) {
+                const std::string buttons_id = "combo.buttons." + std::to_string(k);
+                const std::string name_id = "combo.name." + std::to_string(k);
+                text(r, buttons_id.c_str(), fmt("Combo %d buttons", k + 1).c_str(), c.touch_combo[k],
+                     sizeof c.touch_combo[k], c.touch_combo[k], combo_keys[k],
+                     [](const char *typed, std::string &error) {
+                         const char *p = typed;
+                         while (std::isspace((unsigned char)*p)) p++;
+                         if (*p && !touch_combo_mask(typed)) {
+                             error = tr("Enter the buttons joined with +, such as A+X, ZL+R or L+Up, or leave it empty.");
+                             return false;
+                         }
+                         return true;
+                     });
+                r.back().help = tr("The game's buttons this combined button presses together, joined with +: A+X, ZL+R, L+Up. Button names: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3. Empty: the button is hidden.");
+                uint32_t mask = touch_combo_mask(c.touch_combo[k]);
+                char label[TOUCH_COMBO_TEXT + TOUCH_COMBO_NAME + 8];
+                touch_combo_label(mask, c.touch_combo_name[k], label, sizeof label);
+                text(r, name_id.c_str(), fmt("Combo %d name", k + 1).c_str(), c.touch_combo_name[k],
+                     sizeof c.touch_combo_name[k], *c.touch_combo_name[k] ? c.touch_combo_name[k] : label,
+                     combo_name_keys[k]);
+                r.back().help = tr("The name shown on this combined button, for example Heal or A+X. Empty: the button names are shown (A+X).");
+            }
+        }
         action(r, "touch.edit", tr("Customize layout"), []() { touch_edit_begin(0.0f); }, c.touch_enable);
         r.back().help = tr("Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, reset, done or cancel.");
         action(r, "touch.reset", tr("Reset layout"), []() { touch_layout_reset(0.0f); }, c.touch_enable);

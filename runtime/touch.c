@@ -27,6 +27,12 @@
 // Camera drag: full deflection at 0.10 of the window's height, deadzone 0.012 of the full deflection.
 #define TOUCH_CAM_FULL 0.10f
 #define TOUCH_CAM_DEAD 0.012f
+// Rim run: the left thumb dragged just past the stick's base radius holds the game's R (sprinting); the knob's full
+// deflection is at 0.42 * size = 0.84 of that radius. Start past the rim, hold with hysteresis; the stick must also be
+// tilted past 30% so a stray finger resting outside the rim does not press R. Only a hunter completely sheathed.
+#define TOUCH_RUN_START 1.08f
+#define TOUCH_RUN_HOLD 0.95f
+#define TOUCH_RUN_MIN_AXIS 0.30f
 // D-pad: directions start 0.18 * radius from its centre; the dominant axis wins.
 #define TOUCH_DPAD_DEAD 0.18f
 
@@ -35,6 +41,7 @@
 static const char *const s_ctl_names[TOUCH_CTL_COUNT] = {
     "stick_l", "stick_r", "a", "b", "x", "y", "xa", "l", "r", "zl", "zr", "plus", "minus", "dpad", "l3", "r3",
     "autorun", "home", "capture", "anvil",
+    "combo1", "combo2", "combo3", "combo4", "combo5", "combo6", "right_stick_toggle", "dpad_toggle",
 };
 
 enum { ANCHOR_LEFT, ANCHOR_RIGHT, ANCHOR_CENTER };
@@ -77,6 +84,16 @@ static const TouchDefault s_defaults_wide[TOUCH_CTL_COUNT] = {
     {ANCHOR_LEFT, 0.070f, 0.075f, 0.080f, false},
     {ANCHOR_LEFT, 0.070f, 0.285f, 0.070f, true},
     {ANCHOR_LEFT, 0.070f, 0.180f, 0.070f, false},
+    // combined buttons (six; hidden until [Touch] Combo1..6 is set): two columns in the free middle
+    {ANCHOR_CENTER, -0.095f, 0.360f, 0.085f, false},
+    {ANCHOR_CENTER, -0.095f, 0.470f, 0.085f, false},
+    {ANCHOR_CENTER, -0.095f, 0.580f, 0.085f, false},
+    {ANCHOR_CENTER, 0.085f, 0.360f, 0.085f, false},
+    {ANCHOR_CENTER, 0.085f, 0.470f, 0.085f, false},
+    {ANCHOR_CENTER, 0.085f, 0.580f, 0.085f, false},
+    // visibility toggles: right stick (right of centre) and D-pad (left of centre) near the bottom
+    {ANCHOR_CENTER, 0.050f, 0.900f, 0.075f, false},
+    {ANCHOR_CENTER, -0.050f, 0.900f, 0.075f, false},
 };
 static const TouchDefault s_defaults_narrow[TOUCH_CTL_COUNT] = {
     // stick_l, stick_r
@@ -105,6 +122,16 @@ static const TouchDefault s_defaults_narrow[TOUCH_CTL_COUNT] = {
     {ANCHOR_LEFT, 0.070f, 0.075f, 0.080f, false},
     {ANCHOR_LEFT, 0.070f, 0.285f, 0.070f, true},
     {ANCHOR_LEFT, 0.070f, 0.180f, 0.070f, false},
+    // combined buttons (six; hidden until configured): two columns in the free middle
+    {ANCHOR_CENTER, -0.095f, 0.360f, 0.085f, false},
+    {ANCHOR_CENTER, -0.095f, 0.470f, 0.085f, false},
+    {ANCHOR_CENTER, -0.095f, 0.580f, 0.085f, false},
+    {ANCHOR_CENTER, 0.085f, 0.360f, 0.085f, false},
+    {ANCHOR_CENTER, 0.085f, 0.470f, 0.085f, false},
+    {ANCHOR_CENTER, 0.085f, 0.580f, 0.085f, false},
+    // visibility toggles: right stick and D-pad, clear of the narrow table's D-pad and R3 (both hidden at start)
+    {ANCHOR_CENTER, 0.1033f, 0.900f, 0.070f, false},
+    {ANCHOR_CENTER, 0.0283f, 0.900f, 0.070f, false},
 };
 
 static const TouchDefault *default_table(float aspect) {
@@ -450,10 +477,67 @@ typedef struct {
 } TouchFinger;
 
 static TouchFinger s_fingers[TOUCH_MAX_FINGERS];
-static bool s_autorun;    // auto-run locked on (left stick slid onto the AUTORUN control, or a tap on it)
-static int s_autorun_finger = -1;  // the finger whose left-stick slide latched auto-run (-1: none / tapped)
-static bool s_autorun_ok = true;   // the last input state allows auto-run (a hunter with the weapon completely sheathed)
+static bool s_autorun;        // latched forward-only auto-run (left stick slid onto the lock and released, or a tap on it)
+static bool s_autorun_armed;  // the left-stick finger is over the lock now: it shows pressed; release latches it
+static bool s_rim_run;        // R held this frame from the thumb dragged past the stick's rim (with hysteresis)
+static bool s_autorun_ok = true;  // the last input state allows auto-run / rim running (hunter, weapon completely sheathed)
+static uint32_t s_combo_masks[TOUCH_COMBO_COUNT];  // combined buttons: the game buttons each presses (0: not set)
+static char s_combo_labels[TOUCH_COMBO_COUNT][TOUCH_COMBO_LABEL_MAX];
+static bool s_show_dpad, s_show_rstick;  // the right stick and D-pad start hidden; their toggle buttons flip these
 static unsigned s_wants;  // TOUCH_WANT_* taps queued for the next touch_input
+
+// ---- combined buttons and visibility toggles
+void touch_set_combos(const uint32_t masks[TOUCH_COMBO_COUNT], const char *const labels[TOUCH_COMBO_COUNT]) {
+    for (int i = 0; i < TOUCH_COMBO_COUNT; i++) {
+        s_combo_masks[i] = masks ? masks[i] : 0;
+        const char *src = labels ? labels[i] : NULL;
+        if (!src || !s_combo_masks[i]) s_combo_labels[i][0] = '\0';
+        else {
+            size_t n = strlen(src);
+            if (n >= sizeof s_combo_labels[i]) n = sizeof s_combo_labels[i] - 1;
+            memcpy(s_combo_labels[i], src, n);
+            s_combo_labels[i][n] = '\0';
+        }
+    }
+}
+
+bool touch_combo_defined(int index) {
+    return index >= 0 && index < TOUCH_COMBO_COUNT && s_combo_masks[index] != 0;
+}
+
+const char *touch_combo_label_at(int index, char *buf, size_t size) {
+    if (!buf || size == 0) return "";
+    if (index < 0 || index >= TOUCH_COMBO_COUNT) {
+        buf[0] = '\0';
+        return buf;
+    }
+    if (s_combo_masks[index] && s_combo_labels[index][0])
+        snprintf(buf, size, "%s", s_combo_labels[index]);
+    else
+        snprintf(buf, size, "Combo %d", index + 1);  // (the editor's handle before the button is configured)
+    return buf;
+}
+
+bool touch_control_toggled(int ctl) {
+    if (ctl == TOUCH_CTL_DPAD_TOGGLE) return s_show_dpad;
+    if (ctl == TOUCH_CTL_RSTICK_TOGGLE) return s_show_rstick;
+    return false;
+}
+
+static void release_ctl(int ctl) {
+    for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
+        if (s_fingers[i].used && s_fingers[i].ctl == ctl) memset(&s_fingers[i], 0, sizeof s_fingers[i]);
+}
+
+void touch_set_show(int ctl, bool shown) {
+    if (ctl == TOUCH_CTL_STICK_R) {
+        s_show_rstick = shown;
+        if (!shown) release_ctl(TOUCH_CTL_STICK_R);
+    } else if (ctl == TOUCH_CTL_DPAD) {
+        s_show_dpad = shown;
+        if (!shown) release_ctl(TOUCH_CTL_DPAD);
+    }
+}
 
 static TouchFinger *find_finger(int id) {
     for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
@@ -468,14 +552,20 @@ static bool ctl_held(int ctl) {
         if (s_fingers[i].used && s_fingers[i].ctl == ctl) return true;
     return false;
 }
-static bool finger_holds(int finger, int ctl) {
-    const TouchFinger *f = find_finger(finger);
-    return f && f->ctl == ctl;
-}
 // The slide-lock target: auto-run's control shows only while the left stick is being dragged (the finger can slide
 // up to it) or while auto-run is latched, when it shows the on state. Hidden by the layout: never shown or hit.
 static bool autorun_shown(void) {
     return s_autorun_ok && (s_autorun || ctl_held(TOUCH_CTL_STICK_L) || ctl_held(TOUCH_CTL_AUTORUN));
+}
+// Whether a control is on the screen now: not hidden by the layout, the right stick / D-pad shown by their toggles,
+// an auto-run target while the left stick is dragged or it is latched, and a combined button once it is configured.
+static bool ctl_shown(int ctl) {
+    if (!valid_ctl(ctl) || live_layout()->ctl[ctl].hidden) return false;
+    if (ctl == TOUCH_CTL_STICK_R) return s_show_rstick;
+    if (ctl == TOUCH_CTL_DPAD) return s_show_dpad;
+    if (ctl == TOUCH_CTL_AUTORUN) return autorun_shown();
+    if (ctl >= TOUCH_CTL_COMBO1 && ctl <= TOUCH_CTL_COMBO6) return s_combo_masks[ctl - TOUCH_CTL_COMBO1] != 0;
+    return true;
 }
 // Auto-run only suits a hunter with the weapon completely sheathed: `drawn` is the complete state (input_view_weapon_drawn),
 // true while out, drawing or still in the sheathe animation, since R is a weapon action until the sheathe has finished.
@@ -504,8 +594,7 @@ int touch_control_at(float x, float y, float aspect) {
     float best_d2 = 0.0f;
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
         const TouchLayoutEntry *e = &l->ctl[i];
-        if (e->hidden) continue;
-        if (i == TOUCH_CTL_AUTORUN && !autorun_shown()) continue;  // (only while the left stick slides, or latched on)
+        if (!ctl_shown(i)) continue;
         float dx = (x - e->x) * a, dy = y - e->y;
         float r = e->size * 0.5f;
         float d2 = dx * dx + dy * dy;
@@ -517,7 +606,11 @@ int touch_control_at(float x, float y, float aspect) {
     return best;
 }
 
-void touch_fingers_reset(void) { memset(s_fingers, 0, sizeof s_fingers); s_autorun_finger = -1; }
+void touch_fingers_reset(void) {
+    memset(s_fingers, 0, sizeof s_fingers);
+    s_autorun_armed = false;
+    s_rim_run = false;
+}
 
 void touch_finger_down(int finger, float x, float y, float aspect) {
     if (!isfinite(x) || !isfinite(y)) return;
@@ -561,18 +654,27 @@ void touch_finger_motion(int finger, float x, float y, float aspect) {
 void touch_finger_up(int finger) {
     TouchFinger *f = find_finger(finger);
     if (!f) return;
-    if (s_autorun_finger == finger) s_autorun_finger = -1;  // (the latched auto-run stays on after the slide ends)
     if (f->ctl >= 0 && !live_layout()->ctl[f->ctl].hidden) {
         const TouchLayoutEntry *e = &live_layout()->ctl[f->ctl];
         // Taps act on release, only while the finger is still on the control it captured.
         if (inside_control(f->x, f->y, f->aspect, e)) {
             switch (f->ctl) {
-            case TOUCH_CTL_AUTORUN: s_autorun = !s_autorun, s_autorun_finger = -1; break;
+            case TOUCH_CTL_AUTORUN: s_autorun = !s_autorun; break;
+            case TOUCH_CTL_RSTICK_TOGGLE: touch_set_show(TOUCH_CTL_STICK_R, !s_show_rstick); break;
+            case TOUCH_CTL_DPAD_TOGGLE: touch_set_show(TOUCH_CTL_DPAD, !s_show_dpad); break;
             case TOUCH_CTL_HOME: s_wants |= TOUCH_WANT_MENU; break;
             case TOUCH_CTL_CAPTURE: s_wants |= TOUCH_WANT_SCREENSHOT; break;
             case TOUCH_CTL_ANVIL: s_wants |= TOUCH_WANT_FORGE; break;
             default: break;  // buttons, sticks and the D-pad are read while held
             }
+        }
+        // Releasing the left thumb while it is over the lock latches forward-only auto-run. While the finger is still
+        // down nothing is latched, so the stick keeps steering normally and can be slid off the lock again.
+        if (f->ctl == TOUCH_CTL_STICK_L) {
+            const TouchLayoutEntry *ae = &live_layout()->ctl[TOUCH_CTL_AUTORUN];
+            if (!ae->hidden && s_autorun_ok && inside_control(f->x, f->y, f->aspect, ae)) s_autorun = true;
+            s_autorun_armed = false;
+            s_rim_run = false;
         }
     }
     memset(f, 0, sizeof *f);
@@ -588,7 +690,7 @@ static bool stick_raw(int ctl, float *nx, float *ny) {
         if (s_fingers[i].used && s_fingers[i].ctl == ctl) f = &s_fingers[i];
     if (!f) return false;
     const TouchLayoutEntry *e = &live_layout()->ctl[ctl];
-    if (e->hidden) return false;
+    if (e->hidden || (ctl == TOUCH_CTL_STICK_R && !s_show_rstick)) return false;
     float full = TOUCH_STICK_FULL * e->size;
     if (!(full > 1e-6f)) full = 1e-6f;
     float x = ((f->x - e->x) * f->aspect) / full;
@@ -679,6 +781,8 @@ static uint64_t button_bits_now(void) {
     for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
         if (ctl_held(map[i].ctl)) b |= 1ull << map[i].btn;
     if (ctl_held(TOUCH_CTL_XA)) b |= (1ull << BTN_X) | (1ull << BTN_A);
+    for (int i = 0; i < TOUCH_COMBO_COUNT; i++)
+        if (s_combo_masks[i] && ctl_held(TOUCH_CTL_COMBO1 + i)) b |= s_combo_masks[i];
     return b;
 }
 
@@ -686,7 +790,7 @@ static uint64_t button_bits_now(void) {
 static uint64_t dpad_bits_now(void) {
     uint64_t b = 0;
     const TouchLayoutEntry *e = &live_layout()->ctl[TOUCH_CTL_DPAD];
-    if (e->hidden) return 0;
+    if (e->hidden || !s_show_dpad) return 0;
     float r = e->size * 0.5f;
     for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++) {
         const TouchFinger *f = &s_fingers[i];
@@ -709,7 +813,7 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
     s_wants = 0;
     s_autorun_ok = autorun_allowed(weapon, drawn);
     if (!active) {
-        s_autorun = false, s_autorun_finger = -1;  // a menu (or anything else taking the controls) stops auto-run
+        s_autorun = false, s_autorun_armed = false, s_rim_run = false;  // (a menu or anything else taking the controls)
         return 0;
     }
 
@@ -722,34 +826,34 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
     b |= dpad_bits_now();
 
     // The left stick: screen y down -> stick y up.
-    float vx, vy;
-    if (stick_axis(TOUCH_CTL_STICK_L, &vx, &vy)) {
-        ax_l += axis_int(vx);
-        ay_l += axis_int(-vy);
+    float lvx = 0.0f, lvy = 0.0f;
+    const bool lheld = stick_axis(TOUCH_CTL_STICK_L, &lvx, &lvy);
+    if (lheld) {
+        ax_l += axis_int(lvx);
+        ay_l += axis_int(-lvy);
     }
     // The right stick, or the camera-drag finger when no finger holds the right stick (the stick takes precedence).
+    float vx, vy;
     if (camera_axis(&vx, &vy)) {
         ax_r += axis_int(vx);
         ay_r += axis_int(-vy);
     }
 
-    // Auto-run: locked forward while on. The lock's control appears while the left stick is dragged; sliding the
-    // stick finger onto it latches auto-run (the finger that did so keeps it on until it lifts; a new touch of the
-    // stick turns it off). Off while the weapon is out, drawing or still being sheathed (complete drawn state) or the
-    // Prowler is out; while on, forward on the left stick's y and R held (running) only when the hunter's weapon is
-    // completely away (a drawn or sheathing weapon's R is its own action).
-    if (s_autorun) {
-        bool still_locking = s_autorun_finger >= 0 && finger_holds(s_autorun_finger, TOUCH_CTL_STICK_L);
-        bool stick_touched = ctl_held(TOUCH_CTL_STICK_L) && !still_locking;
-        if (!s_autorun_ok || stick_touched) s_autorun = false, s_autorun_finger = -1;
-    }
-    if (!s_autorun && s_autorun_ok) {
+    // Auto-run (the padlock): the lock shows while the left stick is dragged. Sliding the left-stick finger over it
+    // only arms it (the lock shows pressed); the latch takes effect when that finger is lifted there. While the finger
+    // is still down nothing is forced, so the stick keeps steering and the finger can slide off the lock again. Once
+    // latched, auto-run holds forward by itself and R (a running hunter); a new touch of the left stick or a tap on
+    // the lock turns it off; a drawn weapon or a Prowler turns it off (R would be a weapon action). A new touch of the
+    // stick is never the latching finger, because the latching finger has just lifted.
+    if (s_autorun && (!s_autorun_ok || ctl_held(TOUCH_CTL_STICK_L))) s_autorun = false;
+    s_autorun_armed = false;
+    if (s_autorun_ok && !s_autorun) {
         const TouchLayoutEntry *e = &live_layout()->ctl[TOUCH_CTL_AUTORUN];
         if (!e->hidden) {
             for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++) {
                 const TouchFinger *f = &s_fingers[i];
                 if (f->used && f->ctl == TOUCH_CTL_STICK_L && inside_control(f->x, f->y, f->aspect, e)) {
-                    s_autorun = true, s_autorun_finger = f->id;
+                    s_autorun_armed = true;
                     break;
                 }
             }
@@ -760,6 +864,25 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
         bool hunter = weapon == -1 || (weapon >= 0 && weapon < 14);
         if (hunter && !drawn) b |= 1ull << BTN_R;  // (only once completely sheathed)
     }
+
+    // Rim run: pushing the left thumb past the stick's rim holds the game's R (sprinting; the stick still steers) with
+    // hysteresis, only while a hunter's weapon is completely sheathed. Inside the rim the stick only walks. The lock
+    // is at 1.6+ radii from the stick, so sliding up to it already runs; releasing there then keeps the direction.
+    bool rim = false;
+    if (s_autorun_ok && lheld && !s_autorun) {
+        const TouchLayoutEntry *e = &live_layout()->ctl[TOUCH_CTL_STICK_L];
+        const TouchFinger *sf = NULL;
+        for (unsigned i = 0; i < TOUCH_MAX_FINGERS && !sf; i++)
+            if (s_fingers[i].used && s_fingers[i].ctl == TOUCH_CTL_STICK_L) sf = &s_fingers[i];
+        if (sf && !e->hidden && e->size > 0.0f) {
+            const float r = e->size * 0.5f;  // the stick's base radius
+            const float dx = (sf->x - e->x) * sf->aspect, dy = sf->y - e->y;
+            const float dist = hypotf(dx, dy), mag = hypotf(lvx, lvy);
+            rim = mag > TOUCH_RUN_MIN_AXIS && dist > r * (s_rim_run ? TOUCH_RUN_HOLD : TOUCH_RUN_START);
+        }
+    }
+    s_rim_run = rim;
+    if (rim) b |= 1ull << BTN_R;
 
     ax_l = clamp_axis(ax_l);
     ay_l = clamp_axis(ay_l);
@@ -779,8 +902,7 @@ bool touch_control_rect(int ctl, float display_w, float display_h, float *cx, fl
     if (!valid_ctl(ctl)) return false;
     const TouchLayout *l = live_layout();
     const TouchLayoutEntry *e = &l->ctl[ctl];
-    if (e->hidden) return false;
-    if (ctl == TOUCH_CTL_AUTORUN && !autorun_shown()) return false;  // (the HUD draws the slide-lock target only while sliding / on)
+    if (!ctl_shown(ctl)) return false;  // (layout hidden, right stick / D-pad toggles, autorun, unset combos)
     if (cx) *cx = e->x * display_w;
     if (cy) *cy = e->y * display_h;
     if (r) *r = e->size * display_h * 0.5f;
@@ -797,8 +919,8 @@ bool touch_edit_rect(int ctl, float display_w, float display_h, float *cx, float
 }
 
 bool touch_control_pressed(int ctl) {
-    if (!valid_ctl(ctl) || live_layout()->ctl[ctl].hidden) return false;
-    if (ctl == TOUCH_CTL_AUTORUN) return s_autorun || ctl_held(ctl);
+    if (!valid_ctl(ctl) || !ctl_shown(ctl)) return false;
+    if (ctl == TOUCH_CTL_AUTORUN) return s_autorun || s_autorun_armed || ctl_held(ctl);
     return ctl_held(ctl);
 }
 

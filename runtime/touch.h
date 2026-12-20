@@ -24,12 +24,25 @@ typedef enum {
     TOUCH_CTL_PLUS, TOUCH_CTL_MINUS,
     TOUCH_CTL_DPAD,         // one D-pad (the cross icon): up / down / left / right around its centre
     TOUCH_CTL_L3, TOUCH_CTL_R3,
-    TOUCH_CTL_AUTORUN,      // slide the left stick onto it: latch forward running; shown while the stick is dragged / on
+    TOUCH_CTL_AUTORUN,      // slide the left stick onto it and lift there: latch forward-only auto-run; shown while the
+                            // stick is dragged / on
     TOUCH_CTL_HOME,         // tap: open the host settings menu
     TOUCH_CTL_CAPTURE,      // tap: save a screenshot
     TOUCH_CTL_ANVIL,        // tap: open Forge's menu (the mods' settings; the Forge menu key as a touch button)
+    // Appended (the values above keep their order for touch.txt and the tests):
+    TOUCH_CTL_COMBO1,       // combined buttons A..F (six slots): press several game buttons together; shown when set
+    TOUCH_CTL_COMBO2,
+    TOUCH_CTL_COMBO3,
+    TOUCH_CTL_COMBO4,
+    TOUCH_CTL_COMBO5,
+    TOUCH_CTL_COMBO6,
+    TOUCH_CTL_RSTICK_TOGGLE,  // tap: show / hide the on-screen right stick (hidden at start, like the old layout)
+    TOUCH_CTL_DPAD_TOGGLE,    // tap: show / hide the D-pad (hidden at start)
     TOUCH_CTL_COUNT
 } TouchControl;
+
+#define TOUCH_COMBO_COUNT 6
+#define TOUCH_COMBO_LABEL_MAX 48
 
 // touch_input's return value: taps that are not gamepad buttons (bit set once).
 #define TOUCH_WANT_MENU       1u
@@ -89,6 +102,10 @@ void touch_finger_up(int finger);
 //   drawn:  complete weapon-out state (input_view_weapon_drawn): out or being drawn, or still in the sheathe animation;
 //           R shows the weapon icon and auto-run stays off until the weapon is completely sheathed
 //   active: the controls own the fingers now (no host/Forge menu open, not typing); false adds nothing
+// While a hunter's weapon is completely sheathed, dragging the left thumb past the stick's rim holds R (rim run, with
+// hysteresis); the lock appears while the stick is dragged, shows pressed while the thumb is on it, and latches
+// forward-only auto-run when the thumb is lifted there. A latched lock is turned off by a new touch of the stick, a
+// tap on the lock, a drawn weapon, the Prowler or an inactive frame.
 unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active);
 
 // Drawing (runtime/touch_hud.cpp, overlay frame on the game thread). A control's circle on a display of this size in
@@ -97,8 +114,18 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
 // The editor uses the same with its own edit layout:
 bool touch_control_rect(int ctl, float display_w, float display_h, float *cx, float *cy, float *r);
 bool touch_edit_rect(int ctl, float display_w, float display_h, float *cx, float *cy, float *r);
-// What the HUD draws pressed: a button held, a stick's knob offset (-1..1), the camera drag, auto-run on.
+// What the HUD draws pressed: a button held, a stick's knob offset (-1..1), the camera drag, auto-run on or armed.
 bool touch_control_pressed(int ctl);
+// Whether the right stick / D-pad are shown now (both hidden at start; their toggle buttons flip them), or whether a
+// control is a toggle that is currently on. `touch_set_show` is for the toggle buttons' state and tests.
+bool touch_control_toggled(int ctl);
+void touch_set_show(int ctl, bool shown);  // STICK_R / DPAD only; other controls ignored
+// Combined buttons: the six masks (OR of 1ull << BTN_*) and their display labels ("" for none), set each frame by
+// host_input from [Touch] Combo1..6 / Combo1Name..6Name. A zero mask hides that button. Label query returns the
+// configured label, else "Combo N" (the editor shows all six so they can be placed before being set).
+void touch_set_combos(const uint32_t masks[TOUCH_COMBO_COUNT], const char *const labels[TOUCH_COMBO_COUNT]);
+bool touch_combo_defined(int index);
+const char *touch_combo_label_at(int index, char *buf, size_t size);
 void touch_stick_offset(int ctl, float *dx, float *dy);  // STICK_L / STICK_R: knob offset, each -1..1
 bool touch_camera_dragging(void);                        // a finger is turning the camera
 bool touch_autorun_on(void);

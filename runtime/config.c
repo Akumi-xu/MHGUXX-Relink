@@ -189,6 +189,8 @@
     .touch_icon_set = 0,                                                                            \
     .touch_look = 0,                                                                                \
     .touch_opacity = 100,                                                                           \
+    .touch_combo = {"", "", "", "", "", ""},                                                        \
+    .touch_combo_name = {"", "", "", "", "", ""},                                                   \
     .second_display = 0,                                                                            \
     .bottom_panels = BOTTOM_PANELS_DEFAULT,                                                         \
     .bottom_background = BOTTOM_BG_DARK,                                                            \
@@ -831,6 +833,25 @@ static const char DEFAULT_INI[] =
     "; Default: 100\n"
     "Opacity = 100\n"
     "\n"
+    "; Combined buttons: six extra on-screen buttons, each pressing several of the game's buttons together\n"
+    "; (for example A+X, ZL+R, L+Up). Button names: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3.\n"
+    "; Join them with + or spaces (L3 and R3 are the stick clicks). Empty: no such button\n"
+    "Combo1 =\n"
+    "Combo2 =\n"
+    "Combo3 =\n"
+    "Combo4 =\n"
+    "Combo5 =\n"
+    "Combo6 =\n"
+    "\n"
+    "; Combined button names: the label shown on each on-screen button. Empty: the button names are shown (A+X).\n"
+    "; One line, without ';' or '#'\n"
+    "Combo1Name =\n"
+    "Combo2Name =\n"
+    "Combo3Name =\n"
+    "Combo4Name =\n"
+    "Combo5Name =\n"
+    "Combo6Name =\n"
+    "\n"
     "[Android]\n"
     "; Android only. The folder the save is kept in, so syncing software can keep it in step: the one that holds save_0. Empty: the app's own\n"
     "; folder. Set it with Save folder in the settings menu (Android tab): the app needs Android's \"All files access\"\n"
@@ -1107,6 +1128,16 @@ const ConfigSetting g_settings[] = {
      "06-flat-color|FlatColor|flat-color,07-flat-bronze-nofire|FlatBronzeNoFire|flat-bronze-nofire,"
      "08-flat-color-nofire|FlatColorNoFire|flat-color-nofire", NULL, false, ERR_MISC},
     {"Touch", "Opacity", SET_INT, F(touch_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
+#define COMBO(n)                                                                                                \
+    {"Touch", "Combo" #n, SET_TEXT, F(touch_combo[n - 1]), sizeof g_config.touch_combo[0], 0, 0, NULL, NULL, false, \
+     ERR_MISC}
+#define COMBO_NAME(n)                                                                                           \
+    {"Touch", "Combo" #n "Name", SET_TEXT, F(touch_combo_name[n - 1]), sizeof g_config.touch_combo_name[0], 0, 0, \
+     NULL, NULL, false, ERR_MISC}
+    COMBO(1), COMBO(2), COMBO(3), COMBO(4), COMBO(5), COMBO(6),
+    COMBO_NAME(1), COMBO_NAME(2), COMBO_NAME(3), COMBO_NAME(4), COMBO_NAME(5), COMBO_NAME(6),
+#undef COMBO_NAME
+#undef COMBO
     KEYS("MoveUp", BIND_MOVE_UP), KEYS("MoveDown", BIND_MOVE_DOWN), KEYS("MoveLeft", BIND_MOVE_LEFT),
     KEYS("MoveRight", BIND_MOVE_RIGHT), KEYS("Walk", BIND_WALK), KEYS("A", BIND_A), KEYS("B", BIND_B), KEYS("X", BIND_X),
     KEYS("Y", BIND_Y), KEYS("L", BIND_L), KEYS("R", BIND_R), KEYS("ZL", BIND_ZL), KEYS("ZR", BIND_ZR),

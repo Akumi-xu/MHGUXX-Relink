@@ -49,7 +49,9 @@
 #include "settings_panel.h"
 #include "rt.h"
 #include "textinput.h"
+#include "touch_arts.h"
 #include "touch.h"
+#include "touch_combo.h"
 
 #define B(x) (1ull << (x))
 
@@ -283,6 +285,22 @@ static bool add_step(const char *name, uint64_t start, uint64_t len) {
 // host_input_update), like the control file.
 bool host_input_press(const char *button, unsigned frames) {
     return add_step(button, g_present_count + 1, frames);
+}
+
+// A raw controller-state pulse (Hunter Art buttons and their right-stick directions), from the next presented frame.
+static bool press_mask(uint64_t buttons, unsigned frames) {
+    int32_t rx = 0, ry = 0;
+    const bool stick = touch_art_stick_axes(buttons, &rx, &ry);
+    ScriptStep st = {g_present_count + 1, frames, buttons, stick ? 1 : -1, rx, ry};
+    if (nscript == MAX_STEPS) {
+        int k = 0;
+        for (int i = 0; i < nscript; i++)
+            if (script[i].start + script[i].len > g_present_count) script[k++] = script[i];
+        nscript = k;
+        if (nscript == MAX_STEPS) return false;
+    }
+    script[nscript++] = st;
+    return true;
 }
 
 static void script_parse(void) {
@@ -1121,6 +1139,10 @@ static bool touch_mouse(const SDL_Event *e) {
 static int touch_primary = -1;       // the finger that is the mouse now (-1: none)
 static int touch_tap_finger = -1;    // the non-control finger that may still be a tap (-1: none)
 static int touch_item_finger = -1;   // the finger on the native hunt item bar (runtime/host_item.c)
+static int touch_art_finger = -1;    // the finger on a Hunter Arts row (pressed on release; a drag becomes the camera)
+static int touch_art_row = -1;       // its row 0..2 (Hunter Art slot, top to bottom)
+static float touch_art_x, touch_art_y;  // where it landed (window fractions)
+int presence_in_quest(void);         // (runtime/hle/presence.c: a quest is being played)
 static float touch_tap_x, touch_tap_y;
 static uint64_t touch_tap_ns;
 static bool touch_was_controls;      // the last finger event's mode: the on-screen controls owned the touches
@@ -1254,6 +1276,9 @@ static void touch_route_reset(void) {
     touch_primary = -1;
     touch_tap_finger = -1;
     touch_item_finger = -1;
+    touch_art_finger = -1;
+    touch_art_row = -1;
+    hud_touch_art_flash(-1);
     host_item_reset();
     touch_menu_release();
 }
@@ -1282,6 +1307,7 @@ static bool android_touch_event(const SDL_Event *e) {
     const float fx = e->tfinger.x, fy = e->tfinger.y;
     const float aspect = (float)ww / (float)wh;
     const int finger = (int)e->tfinger.fingerID;
+    g_last_dev = 0;  // (a finger on the controls is the gamepad: the game's prompts show controller glyphs)
     const bool controls =
         config_live_touch_enable() && !overlay_menu_open() && !textinput_active() && !chat_active();
     if (controls != touch_was_controls) {
@@ -1315,8 +1341,20 @@ static bool android_touch_event(const SDL_Event *e) {
             float ix0, iy0, ix1, iy1, px = fx * (float)ww, py = fy * (float)wh;
             if (hud_touch_item_rect((float)ww, (float)wh, &ix0, &iy0, &ix1, &iy1) &&
                 host_item_hit(px, py, ix0, iy0, ix1, iy1, (float)ww, (float)wh) &&
-                host_item_begin(finger, px, py, ix0, iy0, ix1, iy1, (float)ww, (float)wh, plat_now_ns())) {
+                host_item_begin(finger, px, py, plat_now_ns())) {
                 touch_item_finger = finger;
+                return true;
+            }
+        }
+        // Hunter Arts (moved to the top right by MoveHUD): a tap on a row presses that art's native controller input
+        // on release (runtime/touch_arts.c); dragging off becomes the camera, as old touch.cpp's F_ARTS -> F_CAMERA.
+        if (ctl < 0 && touch_art_finger < 0 && touch_item_finger < 0 && !menuptr_open() && !menuptr_slider_open() &&
+            !menuptr_spinner_open() && !touch_edit_active() && presence_in_quest()) {
+            const int row = hud_touch_art_at((float)ww, (float)wh, fx * (float)ww, fy * (float)wh);
+            if (row >= 0) {
+                touch_art_finger = finger;
+                touch_art_row = row;
+                touch_art_x = fx, touch_art_y = fy;
                 return true;
             }
         }
@@ -1328,6 +1366,18 @@ static bool android_touch_event(const SDL_Event *e) {
     } else if (e->type == SDL_EVENT_FINGER_MOTION) {
         if (finger == touch_menu_finger) {
             touch_menu_motion(fx, fy);
+            return true;
+        }
+        if (finger == touch_art_finger) {
+            const float thr = fmaxf(16.f, 0.025f * (float)wh);
+            const float dx = (fx - touch_art_x) * (float)ww, dy = (fy - touch_art_y) * (float)wh;
+            if (dx * dx + dy * dy > thr * thr) {  // a drag: the camera from the press point (old F_ARTS -> F_CAMERA)
+                const float a = (float)ww / (float)wh;
+                touch_finger_down(finger, touch_art_x, touch_art_y, a);
+                touch_finger_motion(finger, fx, fy, a);
+                touch_art_finger = -1;
+                touch_art_row = -1;
+            }
             return true;
         }
         if (finger == touch_item_finger) {
@@ -1343,6 +1393,20 @@ static bool android_touch_event(const SDL_Event *e) {
     } else {
         if (finger == touch_menu_finger) {
             touch_menu_up(e->type == SDL_EVENT_FINGER_CANCELED, fx, fy);
+            return true;
+        }
+        if (finger == touch_art_finger) {
+            const float thr = fmaxf(16.f, 0.025f * (float)wh);
+            const float dx = (fx - touch_art_x) * (float)ww, dy = (fy - touch_art_y) * (float)wh;
+            const int row = touch_art_row;
+            touch_art_finger = -1, touch_art_row = -1;
+            if (e->type == SDL_EVENT_FINGER_UP && dx * dx + dy * dy <= thr * thr && row >= 0 && presence_in_quest()) {
+                const uint64_t mask = touch_art_buttons(row);
+                if (mask) {
+                    press_mask(mask, 8);  // (~120 ms at 60 fps: the old art pulse, buttons and right-stick directions)
+                    hud_touch_art_flash(row);
+                }
+            }
             return true;
         }
         if (finger == touch_item_finger) {
@@ -1810,8 +1874,10 @@ static int pad_capture_poll(bool capturing) {
     return pressed;
 }
 
-// For the settings menu's Game actions screen: which scheme to show first, and what Tier 0 reads for a Switch button
-int host_input_last_device(void) { return g_last_dev >= 0 ? g_last_dev : pad ? 0 : 1; }
+// For the settings menu's Game actions screen: which scheme to show first, and what Tier 0 reads for a Switch button.
+// The on-screen controls are the controller: until a real keyboard/mouse or pad is used, a touch device defaults to
+// the controller prompts (old Android behaviour: virtual buttons look like gamepad buttons, not keyboard keys).
+int host_input_last_device(void) { return g_last_dev >= 0 ? g_last_dev : (pad || config_live_touch_enable()) ? 0 : 1; }
 int host_input_sw_sources(int btn, int dev, int *out, int max) { return act_sw_sources(NULL, btn, dev, out, max); }
 // The inputs that are down right now, for the settings menu's drawing of the controller or the keyboard (it lights them):
 // SDL scancodes, KEY_MOUSE + button, the wheel while a notch is a press, and ACT_PAD + the controller's buttons
@@ -2019,6 +2085,18 @@ void host_input_update(void) {
         const TouchLayout *hl = touch_edit_active() ? touch_edit_layout() : touch_layout_current();
         if (hl && item_hud_on) hud_touch_set_item_offset(hl->item_dx, hl->item_dy);
         else hud_touch_set_item_offset(0.0f, 0.0f);
+    }
+    {  // combined buttons: [Touch] Combo1..6 (buttons joined by +) and their optional labels
+        uint32_t masks[TOUCH_COMBO_COUNT] = {0};
+        char label_buf[TOUCH_COMBO_COUNT][TOUCH_COMBO_LABEL_MAX];
+        const char *labels[TOUCH_COMBO_COUNT];
+        for (int i = 0; i < TOUCH_COMBO_COUNT; i++) {
+            char name[TOUCH_COMBO_LABEL_MAX];
+            config_live_touch_combo(i, &masks[i], name, sizeof name);
+            if (masks[i] && touch_combo_label(masks[i], name, label_buf[i], sizeof label_buf[i])) labels[i] = label_buf[i];
+            else masks[i] = 0, labels[i] = "";
+        }
+        touch_set_combos(masks, labels);
     }
     if (config_live_touch_enable()) {
         const uint64_t before_touch = b;

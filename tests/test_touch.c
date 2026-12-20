@@ -148,6 +148,10 @@ static void fresh(void) {
     frame(&s, -1, false, false);  // clears auto-run and pending taps
     touch_layout_reset(asp_16_9());
     touch_set_aspect(asp_16_9());
+    // Most tests drive the right stick and D-pad; the game starts with them hidden behind their toggle buttons.
+    touch_set_show(TOUCH_CTL_STICK_R, true);
+    touch_set_show(TOUCH_CTL_DPAD, true);
+    touch_set_combos(NULL, NULL);
     (void)remove(TMP_TMP_PATH);
 }
 
@@ -172,6 +176,11 @@ static const TestDef defs_wide[TOUCH_CTL_COUNT] = {
     {"l3", TL, 0.330f, 0.940f, 0.070f, false},      {"r3", TR, 0.600f, 0.940f, 0.070f, false},
     {"autorun", TL, 0.205f, 0.470f, 0.085f, false}, {"home", TL, 0.070f, 0.075f, 0.080f, false},
     {"capture", TL, 0.070f, 0.285f, 0.070f, true},  {"anvil", TL, 0.070f, 0.180f, 0.070f, false},
+    {"combo1", TC, -0.095f, 0.360f, 0.085f, false}, {"combo2", TC, -0.095f, 0.470f, 0.085f, false},
+    {"combo3", TC, -0.095f, 0.580f, 0.085f, false}, {"combo4", TC, 0.085f, 0.360f, 0.085f, false},
+    {"combo5", TC, 0.085f, 0.470f, 0.085f, false},  {"combo6", TC, 0.085f, 0.580f, 0.085f, false},
+    {"right_stick_toggle", TC, 0.050f, 0.900f, 0.075f, false},
+    {"dpad_toggle", TC, -0.050f, 0.900f, 0.075f, false},
 };
 static const TestDef defs_narrow[TOUCH_CTL_COUNT] = {
     {"stick_l", TL, 0.205f, 0.735f, 0.300f, false}, {"stick_r", TR, 0.500f, 0.735f, 0.240f, false},
@@ -184,6 +193,11 @@ static const TestDef defs_narrow[TOUCH_CTL_COUNT] = {
     {"l3", TL, 0.330f, 0.940f, 0.070f, false},      {"r3", TR, 0.500f, 0.940f, 0.070f, false},
     {"autorun", TL, 0.205f, 0.470f, 0.085f, false}, {"home", TL, 0.070f, 0.075f, 0.080f, false},
     {"capture", TL, 0.070f, 0.285f, 0.070f, true},  {"anvil", TL, 0.070f, 0.180f, 0.070f, false},
+    {"combo1", TC, -0.095f, 0.360f, 0.085f, false}, {"combo2", TC, -0.095f, 0.470f, 0.085f, false},
+    {"combo3", TC, -0.095f, 0.580f, 0.085f, false}, {"combo4", TC, 0.085f, 0.360f, 0.085f, false},
+    {"combo5", TC, 0.085f, 0.470f, 0.085f, false},  {"combo6", TC, 0.085f, 0.580f, 0.085f, false},
+    {"right_stick_toggle", TC, 0.1033f, 0.900f, 0.070f, false},
+    {"dpad_toggle", TC, 0.0283f, 0.900f, 0.070f, false},
 };
 
 static const TestDef *test_defs(float aspect) { return aspect >= 1.60f ? defs_wide : defs_narrow; }
@@ -267,7 +281,11 @@ static void test_registry_and_names(void) {
     CHECK(!strcmp(touch_control_name(TOUCH_CTL_STICK_L), "stick_l"), "stick_l first");
     CHECK(!strcmp(touch_control_name(TOUCH_CTL_XA), "xa"), "xa at its enum");
     CHECK(!strcmp(touch_control_name(TOUCH_CTL_AUTORUN), "autorun"), "autorun at its enum");
-    CHECK(!strcmp(touch_control_name(TOUCH_CTL_ANVIL), "anvil"), "anvil last");
+    CHECK(!strcmp(touch_control_name(TOUCH_CTL_ANVIL), "anvil"), "anvil at its enum");
+    CHECK(!strcmp(touch_control_name(TOUCH_CTL_COMBO1), "combo1"), "combo1 at its enum");
+    CHECK(!strcmp(touch_control_name(TOUCH_CTL_COMBO6), "combo6"), "combo6 at its enum");
+    CHECK(!strcmp(touch_control_name(TOUCH_CTL_RSTICK_TOGGLE), "right_stick_toggle"), "right_stick_toggle at its enum");
+    CHECK(!strcmp(touch_control_name(TOUCH_CTL_DPAD_TOGGLE), "dpad_toggle"), "dpad_toggle at its enum");
 }
 
 // The defaults must not overlap each other (height units) and their circles must stay inside the window.
@@ -384,8 +402,9 @@ static void test_defaults(void) {
         check_defaults(l, a, "live defaults");
         for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
             int hit = touch_control_at(l->ctl[i].x, l->ctl[i].y, a);
-            // autorun is the slide-lock target: hidden until the left stick is dragged (or auto-run is on)
-            if (l->ctl[i].hidden || i == TOUCH_CTL_AUTORUN)
+            // autorun is the slide-lock target: hidden until the left stick is dragged (or auto-run is on); combined
+            // buttons start unset (hidden until [Touch] Combo1..6 is set)
+            if (l->ctl[i].hidden || i == TOUCH_CTL_AUTORUN || (i >= TOUCH_CTL_COMBO1 && i <= TOUCH_CTL_COMBO6))
                 CHECK(hit != i && hit == -1, "aspect %g hidden %s centre hits %d", (double)a, defs[i].name, hit);
             else
                 CHECK(hit == i, "aspect %g visible %s centre hits %d", (double)a, defs[i].name, hit);
@@ -737,7 +756,7 @@ static void test_rects_and_at(void) {
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
         float cx = -1, cy = -1, r = -1;
         bool ok = touch_control_rect(i, w, h, &cx, &cy, &r);
-        if (l->ctl[i].hidden || i == TOUCH_CTL_AUTORUN) {
+        if (l->ctl[i].hidden || i == TOUCH_CTL_AUTORUN || (i >= TOUCH_CTL_COMBO1 && i <= TOUCH_CTL_COMBO6)) {
             CHECK(!ok, "control_rect hidden %s false", defs[i].name);
         } else {
             CHECK(ok, "control_rect %s true", defs[i].name);
@@ -1377,6 +1396,8 @@ static void test_autorun(void) {
     State s;
     float ox, oy;
     float x, y;
+    const float size = touch_layout_current()->ctl[TOUCH_CTL_STICK_L].size;  // 0.320 at 16:9
+    const float r = size * 0.5f;  // the stick's base radius (height units)
 
     // idle: the slide-lock target is hidden and takes no taps
     CHECK(!touch_autorun_on() && !touch_control_pressed(TOUCH_CTL_AUTORUN), "idle: auto-run off, not pressed");
@@ -1388,27 +1409,74 @@ static void test_autorun(void) {
     frame_zero(&s, 0, false);
     CHECK(s.ly == 0 && s.b == 0 && !touch_autorun_on(), "idle: no auto-run");
 
-    // dragging the left stick shows the lock target; sliding the finger onto it latches auto-run
+    // ---- rim run: dragging the left thumb past the stick's rim holds R (hysteresis); inside the rim it only walks
     finger_down_ctl(2, TOUCH_CTL_STICK_L);
+    frame_zero(&s, 0, false);
+    CHECK(s.ly == 0 && s.b == 0, "stick at centre: no R");
+    finger_move_ctl(2, TOUCH_CTL_STICK_L, 0.0f, -r);  // at the rim: the axis is already full, still no R
+    frame_zero(&s, 0, false);
+    CHECK(s.ly == 32767 && s.b == 0, "stick at rim: full axis, no R (ly=%d b=%llx)", s.ly, (unsigned long long)s.b);
+    finger_move_ctl(2, TOUCH_CTL_STICK_L, 0.0f, -1.10f * r);  // 10% past the rim
+    frame_zero(&s, 0, false);
+    CHECK(s.ly == 32767 && s.b == (1ull << BTN_R), "past rim: R held (b=%llx)", (unsigned long long)s.b);
+    finger_move_ctl(2, TOUCH_CTL_STICK_L, 0.0f, -1.0f * r);  // back to the rim: hysteresis keeps R
+    frame_zero(&s, 0, false);
+    CHECK(s.b == (1ull << BTN_R), "back at rim while running: R stays (b=%llx)", (unsigned long long)s.b);
+    finger_move_ctl(2, TOUCH_CTL_STICK_L, 0.0f, -0.90f * r);  // inside the rim: stops
+    frame_zero(&s, 0, false);
+    CHECK(s.b == 0, "inside rim: R off (b=%llx)", (unsigned long long)s.b);
+    finger_move_ctl(2, TOUCH_CTL_STICK_L, 0.0f, -1.0f * r);  // at the rim again: not enough to start again
+    frame_zero(&s, 0, false);
+    CHECK(s.b == 0, "rim after stopping: still walking (b=%llx)", (unsigned long long)s.b);
+    finger_move_ctl(2, TOUCH_CTL_STICK_L, 0.0f, -1.10f * r);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == (1ull << BTN_R), "past rim again: R");
+    // sideways past the rim also runs: R is the game's run button whichever way the stick steers
+    finger_move_ctl(2, TOUCH_CTL_STICK_L, 1.20f * r, 0.0f);
+    frame_zero(&s, 0, false);
+    CHECK(s.lx == 32767 && s.ly == 0 && s.b == (1ull << BTN_R), "sideways past rim: R (lx=%d b=%llx)", s.lx,
+          (unsigned long long)s.b);
+    frame_zero(&s, 0, true);  // drawn: no rim R
+    CHECK(s.b == 0, "drawn weapon: no rim R (b=%llx)", (unsigned long long)s.b);
+    frame_zero(&s, 14, false);  // Prowler: no rim R
+    CHECK(s.b == 0, "Prowler: no rim R (b=%llx)", (unsigned long long)s.b);
+    touch_finger_up(2);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == 0, "stick lifted: no rim R");
+
+    // ---- the padlock: shown while the left stick is dragged. Sliding the stick finger onto it only arms it (it
+    // shows pressed); nothing is latched or forced while the finger is down, so the stick keeps steering and can be
+    // slid off again. Releasing the finger over the lock latches forward-only auto-run.
+    finger_down_ctl(3, TOUCH_CTL_STICK_L);
     CHECK(touch_control_rect(TOUCH_CTL_AUTORUN, 1920.0f, 1080.0f, NULL, NULL, NULL), "stick held: lock shown");
     CHECK(touch_control_at(x, y, asp_16_9()) == TOUCH_CTL_AUTORUN, "stick held: lock hit");
     frame_zero(&s, 0, false);
     CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "stick held at centre: no auto-run");
-    finger_move_to_ctl(2, TOUCH_CTL_AUTORUN);
+    CHECK(!touch_control_pressed(TOUCH_CTL_AUTORUN), "stick at centre: lock not armed");
+    finger_move_to_ctl(3, TOUCH_CTL_AUTORUN);
     frame_zero(&s, 0, false);
-    CHECK(touch_autorun_on(), "sliding onto lock latches auto-run");
-    CHECK(s.ly == 32767 && s.b == (1ull << BTN_R), "latched: forward + R (ly=%d b=%llx)", s.ly, (unsigned long long)s.b);
+    CHECK(!touch_autorun_on(), "over the lock, still holding: not latched");
+    CHECK(touch_control_pressed(TOUCH_CTL_AUTORUN), "over the lock: shown armed/pressed");
+    CHECK(s.ly == 32767 && s.b == (1ull << BTN_R), "over the lock: the stick steers forward and is past its rim (R)");
+    finger_move_to_ctl(3, TOUCH_CTL_STICK_L);  // back off before lifting: disarms, latches nothing
+    frame_zero(&s, 0, false);
+    CHECK(!touch_control_pressed(TOUCH_CTL_AUTORUN), "back on the stick: disarmed");
+    touch_finger_up(3);
+    frame_zero(&s, 0, false);
+    CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "lifted off the lock: no latch");
+
+    // slide onto the lock and lift there: the latch takes effect on release
+    finger_down_ctl(4, TOUCH_CTL_STICK_L);
+    finger_move_to_ctl(4, TOUCH_CTL_AUTORUN);
+    frame_zero(&s, 0, false);
+    CHECK(!touch_autorun_on() && touch_control_pressed(TOUCH_CTL_AUTORUN), "armed before release");
+    touch_finger_up(4);
+    CHECK(touch_autorun_on(), "lifted over the lock: latched");
+    frame_zero(&s, 0, false);
+    CHECK(touch_autorun_on() && s.ly == 32767 && s.b == (1ull << BTN_R), "latched: forward + R (ly=%d b=%llx)", s.ly,
+          (unsigned long long)s.b);
     CHECK(touch_control_pressed(TOUCH_CTL_AUTORUN), "latched: lock shown pressed");
-    // moving back off the lock with the same finger still holding the stick keeps the latch
-    finger_move_to_ctl(2, TOUCH_CTL_STICK_L);
-    frame_zero(&s, 0, false);
-    CHECK(touch_autorun_on() && s.ly == 32767 && s.b == (1ull << BTN_R), "same finger back on the stick: remains latched");
-    touch_finger_up(2);
-    CHECK(touch_autorun_on(), "finger lifted: auto-run stays on");
-    frame_zero(&s, 0, false);
-    CHECK(touch_autorun_on() && s.ly == 32767 && s.b == (1ull << BTN_R), "after lift: forward + R");
     CHECK(touch_control_rect(TOUCH_CTL_AUTORUN, 1920.0f, 1080.0f, NULL, NULL, NULL), "latched: lock shown as on state");
-    CHECK(touch_control_pressed(TOUCH_CTL_AUTORUN), "latched: pressed");
 
     // every hunter weapon class 0..13 and unknown -1 sheathed: forward + R while on
     for (int w = -1; w < 14; w++) {
@@ -1434,90 +1502,98 @@ static void test_autorun(void) {
     CHECK(s.ly == 0 && s.b == 0 && !touch_autorun_on(), "drawn while off: nothing");
 
     // drawn is the complete state (input_view_weapon_drawn): it stays true through the sheathe animation, so sliding
-    // onto the lock while the weapon is still being put away latches nothing and delivers no R; only fully sheathed
-    // (drawn false) can auto-run run again.
-    finger_down_ctl(4, TOUCH_CTL_STICK_L);
-    finger_move_to_ctl(4, TOUCH_CTL_AUTORUN);
+    // onto the lock while the weapon is still being put away latches nothing and delivers no R; after the lift, fully
+    // sheathed, it stays off until slid onto the lock and released there again.
+    finger_down_ctl(5, TOUCH_CTL_STICK_L);
+    finger_move_to_ctl(5, TOUCH_CTL_AUTORUN);
     frame_zero(&s, 3, true);
-    CHECK(!touch_autorun_on() && s.b == 0, "sheathing (complete drawn): no auto-run, no R (%llx)", (unsigned long long)s.b);
-    CHECK(!touch_control_rect(TOUCH_CTL_AUTORUN, 1920.0f, 1080.0f, NULL, NULL, NULL), "sheathing (complete drawn): lock hidden while sliding");
-    touch_finger_up(4);
+    CHECK(!touch_autorun_on() && s.b == 0, "sheathing (complete drawn): no auto-run, no R (%llx)",
+          (unsigned long long)s.b);
+    CHECK(!touch_control_rect(TOUCH_CTL_AUTORUN, 1920.0f, 1080.0f, NULL, NULL, NULL),
+          "sheathing (complete drawn): lock hidden while sliding");
+    touch_finger_up(5);
     frame_zero(&s, 3, false);
-    CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "fully sheathed: still off until slid (ly=%d b=%llx)", s.ly, (unsigned long long)s.b);
+    CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "fully sheathed: no latch from the drawn slide (ly=%d b=%llx)",
+          s.ly, (unsigned long long)s.b);
 
     // a Prowler (weapon 14) has no auto-run: sliding to the lock spot does nothing and hides the target
-    finger_down_ctl(3, TOUCH_CTL_STICK_L);
-    finger_move_to_ctl(3, TOUCH_CTL_AUTORUN);
+    finger_down_ctl(6, TOUCH_CTL_STICK_L);
+    finger_move_to_ctl(6, TOUCH_CTL_AUTORUN);
     frame_zero(&s, 14, false);
-    CHECK(!touch_autorun_on() && s.b == 0, "Prowler: slide lock does nothing (b=%llx; the stick itself is still tilted)", (unsigned long long)s.b);
-    CHECK(!touch_control_rect(TOUCH_CTL_AUTORUN, 1920.0f, 1080.0f, NULL, NULL, NULL), "Prowler: lock target hidden while sliding");
-    touch_finger_up(3);
+    CHECK(!touch_autorun_on() && s.b == 0, "Prowler: slide lock does nothing (b=%llx)", (unsigned long long)s.b);
+    CHECK(!touch_control_rect(TOUCH_CTL_AUTORUN, 1920.0f, 1080.0f, NULL, NULL, NULL),
+          "Prowler: lock target hidden while sliding");
+    touch_finger_up(6);
     frame_zero(&s, 14, false);
     CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "Prowler: stays off");
     frame_zero(&s, 0, false);
     CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "hunter again: off until slid");
 
-    // slide the left stick onto the lock and release
-    finger_down_ctl(4, TOUCH_CTL_STICK_L);
-    finger_move_to_ctl(4, TOUCH_CTL_AUTORUN);
+    // latch again for the rest
+    finger_down_ctl(7, TOUCH_CTL_STICK_L);
+    finger_move_to_ctl(7, TOUCH_CTL_AUTORUN);
     frame_zero(&s, 0, false);
-    CHECK(touch_autorun_on(), "lock latched");
-    touch_finger_up(4);
+    CHECK(!touch_autorun_on(), "held over the lock: not yet");
+    touch_finger_up(7);
+    CHECK(touch_autorun_on(), "released over the lock: on");
     frame_zero(&s, 0, false);
 
     // a new touch of the left stick turns latched auto-run off; the target still shows while that stick is held
-    finger_down_ctl(5, TOUCH_CTL_STICK_L);
+    finger_down_ctl(8, TOUCH_CTL_STICK_L);
     frame_zero(&s, 0, false);
-    CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "new stick touch stops auto-run (ly=%d b=%llx)", s.ly, (unsigned long long)s.b);
+    CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "new stick touch stops auto-run (ly=%d b=%llx)", s.ly,
+          (unsigned long long)s.b);
     CHECK(touch_control_rect(TOUCH_CTL_AUTORUN, 1920.0f, 1080.0f, NULL, NULL, NULL), "stick held: target still shown");
-    // sliding that same stick on to the lock latches again
-    finger_move_to_ctl(5, TOUCH_CTL_AUTORUN);
+    // sliding that stick onto the lock and lifting latches again
+    finger_move_to_ctl(8, TOUCH_CTL_AUTORUN);
     frame_zero(&s, 0, false);
-    CHECK(touch_autorun_on(), "sliding again latches");
-    touch_finger_up(5);
+    CHECK(!touch_autorun_on() && touch_control_pressed(TOUCH_CTL_AUTORUN), "sliding again arms only");
+    touch_finger_up(8);
     frame_zero(&s, 0, false);
-    CHECK(touch_autorun_on(), "lifted: on");
+    CHECK(touch_autorun_on(), "released on the lock: on again");
 
     // tapping the lock while it shows the on state turns auto-run off
-    tap_ctl(6, TOUCH_CTL_AUTORUN);
+    tap_ctl(9, TOUCH_CTL_AUTORUN);
     CHECK(!touch_autorun_on(), "tap lock while on turns it off");
     frame_zero(&s, 0, false);
     CHECK(s.ly == 0 && s.b == 0 && !touch_autorun_on(), "off: no forward/R");
     CHECK(!touch_control_rect(TOUCH_CTL_AUTORUN, 1920.0f, 1080.0f, NULL, NULL, NULL), "off: lock hidden again");
 
-    // a second finger tapping the lock while the stick is held: on, then the held stick turns it straight off
-    finger_down_ctl(7, TOUCH_CTL_STICK_L);
-    tap_ctl(8, TOUCH_CTL_AUTORUN);
-    CHECK(touch_autorun_on(), "tap lock while stick held turns it on");
+    // a second finger tapping the lock while the stick is held: on for the tap, then the held stick turns it off
+    finger_down_ctl(10, TOUCH_CTL_STICK_L);
+    tap_ctl(11, TOUCH_CTL_AUTORUN);
+    CHECK(touch_autorun_on(), "tap lock while stick held: momentarily on");
     frame_zero(&s, 0, false);
-    CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "held stick (not the latching finger) turns it off");
+    CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "held stick turns it off");
     // a tap released outside the lock does not toggle
     {
         float lx, ly;
         ctl_center(TOUCH_CTL_AUTORUN, &lx, &ly);
-        touch_finger_down(9, lx, ly, asp_16_9());
-        touch_finger_motion(9, 0.5f, 0.5f, asp_16_9());
-        touch_finger_up(9);
+        touch_finger_down(12, lx, ly, asp_16_9());
+        touch_finger_motion(12, 0.5f, 0.5f, asp_16_9());
+        touch_finger_up(12);
     }
     CHECK(!touch_autorun_on(), "AUTORUN released outside: no toggle");
-    touch_finger_up(7);
+    touch_finger_up(10);
     frame_zero(&s, 0, false);
     CHECK(s.ly == 0 && s.b == 0 && !touch_autorun_on(), "after stick lifted: off");
 
-    // the left stick itself still works while auto-run stays off
-    finger_down_ctl(10, TOUCH_CTL_STICK_L);
-    finger_move_ctl(10, TOUCH_CTL_STICK_L, 0.0f, -0.42f * touch_layout_current()->ctl[TOUCH_CTL_STICK_L].size);
+    // the left stick inside the rim still walks at full tilt without R (0.42 * size = 0.84 x radius is full axis)
+    finger_down_ctl(13, TOUCH_CTL_STICK_L);
+    finger_move_ctl(13, TOUCH_CTL_STICK_L, 0.0f, -0.42f * size);
     frame_zero(&s, 0, false);
-    CHECK(!touch_autorun_on() && s.ly == 32767 && s.b == 0, "stick up only: ly=%d b=%llx", s.ly, (unsigned long long)s.b);
-    touch_finger_up(10);
+    CHECK(!touch_autorun_on() && s.ly == 32767 && s.b == 0, "stick full inside the rim: walks, no R (ly=%d b=%llx)", s.ly,
+          (unsigned long long)s.b);
+    touch_finger_up(13);
     frame_zero(&s, 0, false);
 
-    // caller's physical inputs: forward added and clamped; buttons OR-ed
-    finger_down_ctl(11, TOUCH_CTL_STICK_L);
-    finger_move_to_ctl(11, TOUCH_CTL_AUTORUN);
+    // caller's physical inputs: forward added and clamped; buttons OR-ed (latch via slide + release)
+    finger_down_ctl(14, TOUCH_CTL_STICK_L);
+    finger_move_to_ctl(14, TOUCH_CTL_AUTORUN);
+    frame_zero(&s, 0, false);
+    touch_finger_up(14);
     frame_zero(&s, 0, false);
     CHECK(touch_autorun_on(), "latched for caller merge");
-    touch_finger_up(11);
     s = state_zero();
     s.b = 1ull << BTN_A;
     s.lx = 50;
@@ -1533,7 +1609,7 @@ static void test_autorun(void) {
     frame(&s, 0, false, true);
     CHECK(s.ly == 32767, "caller ly 1000 + 32767 clamped: %d", s.ly);
 
-    // !active clears auto-run and the latch, and adds nothing
+    // !active clears auto-run and rim run, and adds nothing
     s = state_zero();
     s.b = 1ull << BTN_B;
     s.lx = 11;
@@ -1547,25 +1623,31 @@ static void test_autorun(void) {
     frame_zero(&s, 0, false);
     CHECK(s.ly == 0 && s.b == 0, "auto-run stays off after inactive frame");
 
-    // resetting the fingers (focus lost / menu) drops the latching finger; a latched auto-run stays on
-    finger_down_ctl(12, TOUCH_CTL_STICK_L);
-    finger_move_to_ctl(12, TOUCH_CTL_AUTORUN);
+    // resetting the fingers (focus lost / menu) drops the armed slide; an already latched auto-run stays on
+    finger_down_ctl(15, TOUCH_CTL_STICK_L);
+    finger_move_to_ctl(15, TOUCH_CTL_AUTORUN);
+    frame_zero(&s, 0, false);
+    touch_finger_up(15);
     frame_zero(&s, 0, false);
     CHECK(touch_autorun_on(), "latched before reset");
     touch_fingers_reset();
     frame_zero(&s, 0, false);
     CHECK(touch_autorun_on() && s.ly == 32767 && s.b == (1ull << BTN_R), "reset fingers: latched auto-run stays on");
 
-    // an autorun hidden by the layout is neither shown nor a slide target
+    // an autorun hidden by the layout is neither shown nor a latch target (the stick still steers; sliding up to
+    // the hidden lock spot is past the rim, so rim R may show while the finger is there, but lifting latches nothing)
     fresh();
     CHECK(write_text(TMP_PATH, "autorun 0.205 0.470 0.085 1\n"), "write hidden autorun fixture");
     touch_layout_reload(asp_16_9());
-    finger_down_ctl(13, TOUCH_CTL_STICK_L);
-    finger_move_to_ctl(13, TOUCH_CTL_AUTORUN);
+    finger_down_ctl(16, TOUCH_CTL_STICK_L);
+    finger_move_to_ctl(16, TOUCH_CTL_AUTORUN);
     frame_zero(&s, 0, false);
-    CHECK(!touch_autorun_on(), "layout-hidden autorun: slide lock does nothing");
+    CHECK(!touch_autorun_on(), "layout-hidden autorun: slide does not latch");
     CHECK(!touch_control_rect(TOUCH_CTL_AUTORUN, 1920.0f, 1080.0f, NULL, NULL, NULL), "layout-hidden autorun: not shown");
-    touch_finger_up(13);
+    CHECK(!touch_control_pressed(TOUCH_CTL_AUTORUN), "layout-hidden autorun: not pressed");
+    touch_finger_up(16);
+    frame_zero(&s, 0, false);
+    CHECK(!touch_autorun_on() && s.ly == 0 && s.b == 0, "layout-hidden autorun: release does not latch");
 
     touch_stick_offset(TOUCH_CTL_STICK_L, &ox, &oy);
     CHECK(ox == 0.0f && oy == 0.0f, "no stick offset");
@@ -1622,6 +1704,142 @@ static void test_inactive_reset_wants(void) {
     frame_zero(&s, 0, false);
     CHECK(s.b == (1ull << BTN_A), "pressed again: %llx", (unsigned long long)s.b);
     touch_fingers_reset();
+    fresh();
+}
+
+static void test_toggles_and_combos(void) {
+    fresh();
+    State s;
+    float x, y;
+
+    // Game start: the right stick and D-pad are hidden, but their toggle buttons are shown; target controls are not
+    // hit or drawn while hidden.
+    touch_set_show(TOUCH_CTL_STICK_R, false);
+    touch_set_show(TOUCH_CTL_DPAD, false);
+    ctl_center(TOUCH_CTL_STICK_R, &x, &y);
+    CHECK(touch_control_at(x, y, asp_16_9()) != TOUCH_CTL_STICK_R, "default: right stick not hit");
+    CHECK(!touch_control_rect(TOUCH_CTL_STICK_R, 1920.0f, 1080.0f, NULL, NULL, NULL), "default: right stick not shown");
+    ctl_center(TOUCH_CTL_DPAD, &x, &y);
+    CHECK(touch_control_at(x, y, asp_16_9()) != TOUCH_CTL_DPAD, "default: D-pad not hit");
+    CHECK(!touch_control_rect(TOUCH_CTL_DPAD, 1920.0f, 1080.0f, NULL, NULL, NULL), "default: D-pad not shown");
+    ctl_center(TOUCH_CTL_RSTICK_TOGGLE, &x, &y);
+    CHECK(touch_control_at(x, y, asp_16_9()) == TOUCH_CTL_RSTICK_TOGGLE, "right stick toggle hit");
+    CHECK(touch_control_rect(TOUCH_CTL_RSTICK_TOGGLE, 1920.0f, 1080.0f, NULL, NULL, NULL), "right stick toggle shown");
+    ctl_center(TOUCH_CTL_DPAD_TOGGLE, &x, &y);
+    CHECK(touch_control_at(x, y, asp_16_9()) == TOUCH_CTL_DPAD_TOGGLE, "D-pad toggle hit");
+    CHECK(touch_control_rect(TOUCH_CTL_DPAD_TOGGLE, 1920.0f, 1080.0f, NULL, NULL, NULL), "D-pad toggle shown");
+    CHECK(!touch_control_toggled(TOUCH_CTL_RSTICK_TOGGLE) && !touch_control_toggled(TOUCH_CTL_DPAD_TOGGLE),
+          "default: both toggled off");
+    CHECK(!touch_control_toggled(TOUCH_CTL_A), "non-toggle: toggled false");
+
+    // Tap the right-stick toggle: shown and hittable; tap again: hidden. The toggle itself adds no buttons or axes.
+    tap_ctl(1, TOUCH_CTL_RSTICK_TOGGLE);
+    CHECK(touch_control_toggled(TOUCH_CTL_RSTICK_TOGGLE), "right stick toggled on");
+    CHECK(touch_control_rect(TOUCH_CTL_STICK_R, 1920.0f, 1080.0f, NULL, NULL, NULL), "right stick shown after toggle");
+    ctl_center(TOUCH_CTL_STICK_R, &x, &y);
+    CHECK(touch_control_at(x, y, asp_16_9()) == TOUCH_CTL_STICK_R, "right stick hit after toggle");
+    frame_zero(&s, 0, false);
+    CHECK(s.b == 0 && s.rx == 0 && s.ry == 0, "toggle adds nothing");
+    finger_down_ctl(2, TOUCH_CTL_STICK_R);
+    finger_move_ctl(2, TOUCH_CTL_STICK_R, 0.0f, -0.05f);
+    tap_ctl(3, TOUCH_CTL_RSTICK_TOGGLE);  // (a second finger hides it: the held right-stick finger is dropped)
+    CHECK(!touch_control_toggled(TOUCH_CTL_RSTICK_TOGGLE) && !touch_control_pressed(TOUCH_CTL_STICK_R),
+          "hiding the right stick releases its finger");
+    frame_zero(&s, 0, false);
+    CHECK(s.rx == 0 && s.ry == 0, "hidden right stick adds no camera axes (rx=%d ry=%d)", s.rx, s.ry);
+    touch_finger_up(2);
+
+    // D-pad toggle: D-pad works when shown; hiding it drops a held D-pad finger and its directions.
+    tap_ctl(4, TOUCH_CTL_DPAD_TOGGLE);
+    CHECK(touch_control_toggled(TOUCH_CTL_DPAD_TOGGLE), "D-pad toggled on");
+    CHECK(touch_control_rect(TOUCH_CTL_DPAD, 1920.0f, 1080.0f, NULL, NULL, NULL), "D-pad shown after toggle");
+    finger_down_ctl(5, TOUCH_CTL_DPAD);
+    finger_move_ctl(5, TOUCH_CTL_DPAD, 0.0f, -0.10f);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == (1ull << BTN_UP), "shown D-pad up: b=%llx", (unsigned long long)s.b);
+    tap_ctl(6, TOUCH_CTL_DPAD_TOGGLE);
+    CHECK(!touch_control_toggled(TOUCH_CTL_DPAD_TOGGLE) && !touch_control_pressed(TOUCH_CTL_DPAD),
+          "hiding the D-pad releases its finger");
+    frame_zero(&s, 0, false);
+    CHECK(s.b == 0, "hidden D-pad adds no direction: b=%llx", (unsigned long long)s.b);
+    touch_finger_up(5);
+
+    // A toggle hidden by the layout is neither shown nor hit; tapping where it was changes nothing.
+    CHECK(write_text(TMP_PATH, "right_stick_toggle 0.4625 0.9 0.075 1\n"), "write hidden right-stick toggle fixture");
+    touch_layout_reload(asp_16_9());
+    ctl_center(TOUCH_CTL_RSTICK_TOGGLE, &x, &y);
+    CHECK(touch_control_at(x, y, asp_16_9()) != TOUCH_CTL_RSTICK_TOGGLE, "layout-hidden toggle not hit");
+    CHECK(!touch_control_rect(TOUCH_CTL_RSTICK_TOGGLE, 1920.0f, 1080.0f, NULL, NULL, NULL),
+          "layout-hidden toggle not shown");
+    tap_ctl(7, TOUCH_CTL_RSTICK_TOGGLE);
+    CHECK(!touch_control_toggled(TOUCH_CTL_RSTICK_TOGGLE), "layout-hidden toggle tap does nothing");
+
+    // Combined buttons: hidden while unset; once set they hit, show their labels, and press the OR of their buttons.
+    fresh();
+    char label[TOUCH_COMBO_LABEL_MAX];
+    ctl_center(TOUCH_CTL_COMBO1, &x, &y);
+    CHECK(touch_control_at(x, y, asp_16_9()) != TOUCH_CTL_COMBO1, "unset combo not hit");
+    CHECK(!touch_control_rect(TOUCH_CTL_COMBO1, 1920.0f, 1080.0f, NULL, NULL, NULL), "unset combo not shown");
+    CHECK(!touch_combo_defined(0), "combo 1 undefined");
+    CHECK(!strcmp(touch_combo_label_at(0, label, sizeof label), "Combo 1"), "unset combo placeholder label: %s", label);
+    CHECK(touch_combo_label_at(-1, label, sizeof label)[0] == '\0' &&
+              touch_combo_label_at(TOUCH_COMBO_COUNT, label, sizeof label)[0] == '\0',
+          "bad combo indices give empty labels");
+    unsigned long long want_bits[6] = {
+        (1ull << BTN_A) | (1ull << BTN_X),
+        (1ull << BTN_ZL) | (1ull << BTN_R),
+        (1ull << BTN_L) | (1ull << BTN_UP),
+        0,
+        (1ull << BTN_Y),
+        (1ull << BTN_B),
+    };
+    uint32_t masks[TOUCH_COMBO_COUNT] = {
+        (uint32_t)want_bits[0], (uint32_t)want_bits[1], (uint32_t)want_bits[2], 0, (uint32_t)want_bits[4],
+        (uint32_t)want_bits[5],
+    };
+    const char *labels[TOUCH_COMBO_COUNT] = {"A+X", "Guard+R", "L+Up", "", "Potion", "B"};
+    touch_set_combos(masks, labels);
+    CHECK(touch_combo_defined(0) && touch_combo_defined(1) && touch_combo_defined(2) && !touch_combo_defined(3) &&
+              touch_combo_defined(4) && touch_combo_defined(5),
+          "defined combos follow the masks");
+    CHECK(touch_combo_defined(-1) == false && touch_combo_defined(TOUCH_COMBO_COUNT) == false, "bad combo index");
+    CHECK(!strcmp(touch_combo_label_at(0, label, sizeof label), "A+X"), "combo 1 label: %s", label);
+    CHECK(!strcmp(touch_combo_label_at(4, label, sizeof label), "Potion"), "custom combo label: %s", label);
+    CHECK(touch_control_rect(TOUCH_CTL_COMBO1, 1920.0f, 1080.0f, NULL, NULL, NULL), "set combo 1 shown");
+    CHECK(!touch_control_rect(TOUCH_CTL_COMBO4, 1920.0f, 1080.0f, NULL, NULL, NULL), "unset combo 4 not shown");
+    ctl_center(TOUCH_CTL_COMBO1, &x, &y);
+    CHECK(touch_control_at(x, y, asp_16_9()) == TOUCH_CTL_COMBO1, "set combo 1 hit");
+    finger_down_ctl(10, TOUCH_CTL_COMBO1);
+    CHECK(touch_control_pressed(TOUCH_CTL_COMBO1), "combo 1 pressed");
+    frame_zero(&s, 0, false);
+    CHECK(s.b == want_bits[0], "combo 1 presses A+X: b=%llx", (unsigned long long)s.b);
+    finger_down_ctl(11, TOUCH_CTL_COMBO2);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == (want_bits[0] | want_bits[1]), "combo 1 + combo 2 OR their buttons: b=%llx", (unsigned long long)s.b);
+    touch_finger_up(10);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == want_bits[1], "release combo 1 leaves combo 2: b=%llx", (unsigned long long)s.b);
+    touch_finger_up(11);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == 0, "combos released: b=%llx", (unsigned long long)s.b);
+    // A combo's own button bits combine with the caller's physical buttons (OR-ed, not replaced).
+    finger_down_ctl(12, TOUCH_CTL_COMBO5);
+    s = state_zero();
+    s.b = 1ull << BTN_A;
+    frame(&s, 0, false, true);
+    CHECK(s.b == ((1ull << BTN_A) | want_bits[4]), "combo ORs caller buttons: b=%llx", (unsigned long long)s.b);
+    touch_finger_up(12);
+    frame_zero(&s, 0, false);
+    // Hiding a combo in the layout hides it; setting its mask to 0 hides it too.
+    CHECK(write_text(TMP_PATH, "combo1 0.4465 0.36 0.085 1\n"), "write hidden combo fixture");
+    touch_layout_reload(asp_16_9());
+    CHECK(!touch_control_rect(TOUCH_CTL_COMBO1, 1920.0f, 1080.0f, NULL, NULL, NULL), "layout-hidden combo not shown");
+    ctl_center(TOUCH_CTL_COMBO1, &x, &y);
+    CHECK(touch_control_at(x, y, asp_16_9()) != TOUCH_CTL_COMBO1, "layout-hidden combo not hit");
+    masks[0] = 0;
+    touch_set_combos(masks, labels);
+    CHECK(!touch_combo_defined(0) && !touch_control_rect(TOUCH_CTL_COMBO2, 1920.0f, 1080.0f, NULL, NULL, NULL) == false,
+          "clearing one mask leaves the others");
     fresh();
 }
 
@@ -1829,6 +2047,7 @@ int main(void) {
     RUN(test_camera_drag);
     RUN(test_autorun);
     RUN(test_inactive_reset_wants);
+    RUN(test_toggles_and_combos);
     RUN(test_editor);
 #undef RUN
 

@@ -1,8 +1,10 @@
 // Host-only persistence regression test. No game files or live save are used.
 // clang -Iruntime tests/test_settings.c runtime/config.c runtime/config_store.c -lSDL3 -o test-settings.exe
 #include "config.h"
+#include "hle/input.h"
 #include "menu_confirm.h"
 #include "settings_locale.h"
+#include "touch_combo.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <math.h>
@@ -312,6 +314,100 @@ int main(int argc, char **argv) {
         g_config = initial; config_load();  // (the file now there: what it says)
         assert(g_config.language == (i == 3 ? 0 : 3 - i));
         remove(path);
+    }
+    {  // [Touch] Combo1..6 / Combo1Name..6Name: default template, save/load, live masks, trimmed names
+        assert(config_defaults().touch_combo[0][0] == 0 && config_defaults().touch_combo[TOUCH_COMBOS - 1][0] == 0);
+        assert(config_defaults().touch_combo_name[0][0] == 0 &&
+               config_defaults().touch_combo_name[TOUCH_COMBOS - 1][0] == 0);
+        assert(config_help("Combo1", help, sizeof help) && strstr(help, "A+X") && strstr(help, "Empty"));
+        assert(config_help("Combo6", help, sizeof help) && strstr(help, "A+X") && strstr(help, "Empty"));
+        assert(config_help("Combo1Name", help, sizeof help) && strstr(help, "label") && strstr(help, "A+X"));
+        assert(config_help("Combo6Name", help, sizeof help) && strstr(help, "One line"));
+        for (int k = 0; k < TOUCH_COMBOS; k++) {  // every row in the settings table, under its ini key, live
+            char key[32];
+            snprintf(key, sizeof key, "Combo%d", k + 1);
+            const ConfigSetting *s = config_setting(key);
+            assert(s && s->kind == SET_TEXT && !s->restart && s->field2 == TOUCH_COMBO_TEXT);
+            snprintf(key, sizeof key, "Combo%dName", k + 1);
+            s = config_setting(key);
+            assert(s && s->kind == SET_TEXT && !s->restart && s->field2 == TOUCH_COMBO_NAME);
+        }
+        char combo_path[1200];
+        snprintf(combo_path, sizeof combo_path, "%s.combos", path);
+        remove(combo_path);
+        set_env("MHGU_CONFIG", combo_path);
+        g_config = initial; config_load();  // (missing: writes the default template)
+        text = read_file(combo_path);
+        assert(strstr(text, "Combined buttons: six extra on-screen buttons"));
+        assert(strstr(text, "Combo1 =\n") || strstr(text, "Combo1 =\r\n"));
+        assert(strstr(text, "Combo6 =\n") || strstr(text, "Combo6 =\r\n"));
+        assert(strstr(text, "Combo1Name =\n") || strstr(text, "Combo1Name =\r\n"));
+        assert(strstr(text, "Combo6Name =\n") || strstr(text, "Combo6Name =\r\n"));
+        free(text);
+        Config combos = config_editable();
+        assert(!combos.touch_combo[0][0] && !combos.touch_combo_name[0][0]);
+        snprintf(combos.touch_combo[0], sizeof combos.touch_combo[0], "A+X");
+        snprintf(combos.touch_combo_name[0], sizeof combos.touch_combo_name[0], "  Heal  ");
+        snprintf(combos.touch_combo[1], sizeof combos.touch_combo[1], "zl + r");
+        snprintf(combos.touch_combo[2], sizeof combos.touch_combo[2], "L+Up");
+        snprintf(combos.touch_combo_name[2], sizeof combos.touch_combo_name[2], "Jump");
+        snprintf(combos.touch_combo[3], sizeof combos.touch_combo[3], "Bad+Button");  // (saved; the parser: no mask)
+        snprintf(combos.touch_combo_name[3], sizeof combos.touch_combo_name[3], "  Bad  ");
+        snprintf(combos.touch_combo[4], sizeof combos.touch_combo[4], "A+A");  // (duplicates: one bit)
+        snprintf(combos.touch_combo_name[5], sizeof combos.touch_combo_name[5], "   ");  // (blank: "")
+        assert(config_save(&combos, error, sizeof error));
+        text = read_file(combo_path);
+        assert(strstr(text, "Combo1 = A+X") && strstr(text, "Combo2 = zl + r") && strstr(text, "Combo3 = L+Up"));
+        assert(strstr(text, "Combo1Name =   Heal  ") && strstr(text, "Combo3Name = Jump"));
+        free(text);
+        uint32_t mask;
+        char name[TOUCH_COMBO_NAME];
+        config_live_touch_combo(0, &mask, name, sizeof name);
+        assert(mask == ((1u << BTN_A) | (1u << BTN_X)) && !strcmp(name, "Heal"));
+        config_live_touch_combo(1, &mask, name, sizeof name);
+        assert(mask == ((1u << BTN_ZL) | (1u << BTN_R)) && !name[0]);
+        config_live_touch_combo(2, &mask, name, sizeof name);
+        assert(mask == ((1u << BTN_L) | (1u << BTN_UP)) && !strcmp(name, "Jump"));
+        config_live_touch_combo(3, &mask, name, sizeof name);
+        assert(mask == 0 && !strcmp(name, "Bad"));
+        config_live_touch_combo(4, &mask, name, sizeof name);
+        assert(mask == (1u << BTN_A) && !name[0]);
+        config_live_touch_combo(5, &mask, name, sizeof name);
+        assert(mask == 0 && !name[0]);
+        config_live_touch_combo(-1, &mask, name, sizeof name);
+        assert(mask == 0 && !name[0]);
+        config_live_touch_combo(TOUCH_COMBOS, &mask, name, sizeof name);
+        assert(mask == 0 && !name[0]);
+        name[0] = '!';
+        config_live_touch_combo(0, NULL, name, sizeof name);
+        assert(!strcmp(name, "Heal"));
+        config_live_touch_combo(0, &mask, NULL, 0);
+        assert(mask == ((1u << BTN_A) | (1u << BTN_X)));
+        g_config = initial; config_load();  // reload from the file: names trimmed, invalid text kept, mask 0
+        Config reloaded = config_editable();
+        assert(!strcmp(reloaded.touch_combo[0], "A+X") && !strcmp(reloaded.touch_combo_name[0], "Heal"));
+        assert(!strcmp(reloaded.touch_combo[1], "zl + r") && !reloaded.touch_combo_name[1][0]);
+        assert(!strcmp(reloaded.touch_combo[2], "L+Up") && !strcmp(reloaded.touch_combo_name[2], "Jump"));
+        assert(!strcmp(reloaded.touch_combo[3], "Bad+Button") && !strcmp(reloaded.touch_combo_name[3], "Bad"));
+        assert(!strcmp(reloaded.touch_combo[4], "A+A") && !reloaded.touch_combo_name[4][0]);
+        assert(!reloaded.touch_combo[5][0] && !reloaded.touch_combo_name[5][0]);
+        config_live_touch_combo(0, &mask, name, sizeof name);
+        assert(mask == ((1u << BTN_A) | (1u << BTN_X)) && !strcmp(name, "Heal"));
+        config_live_touch_combo(3, &mask, name, sizeof name);
+        assert(mask == 0 && !strcmp(name, "Bad"));
+        // A changed name only updates the live name (the mask stays); clearing a combination updates both.
+        snprintf(reloaded.touch_combo_name[1], sizeof reloaded.touch_combo_name[1], "  ZL R  ");
+        assert(config_save(&reloaded, error, sizeof error));
+        config_live_touch_combo(1, &mask, name, sizeof name);
+        assert(mask == ((1u << BTN_ZL) | (1u << BTN_R)) && !strcmp(name, "ZL R"));
+        reloaded.touch_combo[0][0] = 0;
+        reloaded.touch_combo_name[0][0] = 0;
+        assert(config_save(&reloaded, error, sizeof error));
+        config_live_touch_combo(0, &mask, name, sizeof name);
+        assert(mask == 0 && !name[0]);
+        remove(combo_path);
+        set_env("MHGU_CONFIG", path);
+        g_config = initial; config_load();
     }
     puts("PASS: INI round trip, Auto/Desktop, environment overrides, comments/unknown keys, duplicate aliases, quest removal, invalid input, atomic write failure, live volume and English/Spanish, icons, hot settings, keybinds and restart classification, a new player's menu language.");
     return 0;

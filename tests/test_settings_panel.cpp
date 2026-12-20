@@ -1,7 +1,9 @@
 // Controller navigation exercised against the real ImGui frame loop.
 #include "settings_panel.h"
 #include "config.h"
+#include "hle/input.h"
 #include "touch.h"
+#include "touch_combo.h"
 #include "app_actions.h"
 #include "actions.h"
 #include "overlay.h"
@@ -955,7 +957,7 @@ int main() {
         press(ImGuiKey_GamepadL1);
         selected("touch.enable");
         // Touch controls off: Customize layout and Reset layout are disabled and navigation skips them
-        down(4);  // (Icon set, Icon look, Opacity, then past the disabled actions and the disabled Save)
+        down(16);  // (Icon set, Icon look, Opacity, 12 combined-button rows, then past the disabled actions and Save)
         selected("reset");
         assert(!touch_edit_active());
         // Turning Touch controls on in the draft switches the menu to its touch-friendly layout at once
@@ -1036,6 +1038,34 @@ int main() {
         click_at(opacity_rect.Min.x + font * 2.f, opacity_rect.GetCenter().y);
         clear_mouse();
         selected("touch.opacity");
+        // Combined buttons: Combo 1 presses A+X and shows the custom name Heal
+        down();
+        selected("combo.buttons.0");
+        confirm();
+        selected("key.0");
+        io.AddInputCharactersUTF8("a+x");
+        idle();
+        press(ImGuiKey_Enter);
+        selected("combo.buttons.0");
+        down();
+        selected("combo.name.0");
+        confirm();
+        selected("key.0");
+        io.AddInputCharactersUTF8("Heal");
+        idle();
+        press(ImGuiKey_Enter);
+        selected("combo.name.0");
+        // An invalid combination (A+Q) is refused by the keyboard: the row is kept, the keyboard stays open
+        down();
+        selected("combo.buttons.1");
+        confirm();
+        selected("key.0");
+        io.AddInputCharactersUTF8("A+Q");
+        idle();
+        press(ImGuiKey_Enter);
+        selected("key.0");
+        back();  // (cancel: Combo 2 stays empty)
+        selected("combo.buttons.1");
         // The pinned footer Save: enabled while there are changes, saves everything (and applies it live)
         click_touch_footer(true, root);
         assert(!settings_panel_dirty());
@@ -1043,6 +1073,16 @@ int main() {
         assert(config_editable().touch_icon_set == 2 && config_live_touch_icon_set() == 2);
         assert(config_editable().touch_look == 7 && config_live_touch_look() == 7);
         assert(config_editable().touch_opacity == 80 && config_live_touch_opacity() == 80);
+        assert(!strcmp(config_editable().touch_combo[0], "a+x") && !strcmp(config_editable().touch_combo_name[0], "Heal"));
+        assert(!config_editable().touch_combo[1][0] && !config_editable().touch_combo_name[1][0]);
+        {
+            uint32_t mask = 0;
+            char name[TOUCH_COMBO_NAME];
+            config_live_touch_combo(0, &mask, name, sizeof name);
+            assert(mask == ((1u << BTN_A) | (1u << BTN_X)) && !strcmp(name, "Heal"));
+            config_live_touch_combo(1, &mask, name, sizeof name);
+            assert(mask == 0 && !name[0]);
+        }
         selected("reset");  // (as the Save row: saved, then Reset is focused)
         click_touch_footer(true, root);  // (nothing changed: Save is disabled and does nothing)
         assert(!settings_panel_dirty() && opened);
@@ -1050,7 +1090,7 @@ int main() {
         // when it ends)
         press(ImGuiKey_Home);
         selected("touch.enable");
-        down(4);
+        down(16);  // (Icon set, Icon look, Opacity, 12 combined-button rows)
         selected("touch.edit");
         confirm();
         assert(touch_edit_active() && touch_edit_layout() != nullptr);
