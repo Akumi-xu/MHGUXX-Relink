@@ -957,7 +957,7 @@ void plat_standalone(void) {
     }
 }
 
-// $XDG_DATA_HOME/MHGUXX-Relunk, else ~/.local/share/MHGUXX-Relunk (docs/STATUS.md "Save data", runtime/platform.h).
+// $XDG_DATA_HOME/MHGUXX-Relink, else ~/.local/share/MHGUXX-Relink (docs/STATUS.md "Save data", runtime/platform.h).
 static bool mkdir_p(const char *path) {
     char buf[PATH_MAX];
     snprintf(buf, sizeof buf, "%s", path);
@@ -984,7 +984,7 @@ bool plat_user_dir(char *buf, size_t size) {
         base = fallback;
     }
     char dir[PATH_MAX], old[PATH_MAX];
-    if (snprintf(dir, sizeof dir, "%s/MHGUXX-Relunk", base) >= (int)sizeof dir) return false;
+    if (snprintf(dir, sizeof dir, "%s/MHGUXX-Relink", base) >= (int)sizeof dir) return false;
     struct stat st;
     // One-time migration from the folder the project used before the rename.
     if (stat(dir, &st) != 0 && snprintf(old, sizeof old, "%s/MHGURecomp", base) < (int)sizeof old &&
@@ -1088,14 +1088,14 @@ void plat_error_box(const char *msg) {
         argv[0] = (char *)"zenity";
         argv[1] = (char *)"--error";
         argv[2] = (char *)"--title";
-        argv[3] = (char *)"MHGUXX-Relunk";
+        argv[3] = (char *)"MHGUXX-Relink";
         argv[4] = (char *)"--text";
         argv[5] = (char *)msg;
         argv[6] = NULL;
     } else {
         argv[0] = (char *)"kdialog";
         argv[1] = (char *)"--title";
-        argv[2] = (char *)"MHGUXX-Relunk";
+        argv[2] = (char *)"MHGUXX-Relink";
         argv[3] = (char *)"--error";
         argv[4] = (char *)msg;
         argv[5] = NULL;
@@ -1158,7 +1158,7 @@ void plat_fatal_notice(void) {
     android_mark_crash();
 #endif
     if (g_own_log)
-        plat_error_box("The game stopped because of an error. The details are in log.txt, next to mhguxx-relunk.");
+        plat_error_box("The game stopped because of an error. The details are in log.txt, next to mhguxx-relink.");
 }
 
 // ---- diagnostics
@@ -1167,7 +1167,7 @@ const char *plat_symbol(uint64_t pc, uint64_t *offset) {
     Dl_info di;
     if (!dladdr((void *)(uintptr_t)pc, &di) || !di.dli_fname) return NULL;
     if (!exe[0] && !plat_exe_path(exe, sizeof exe)) snprintf(exe, sizeof exe, "-");
-    if (!strcmp(di.dli_fname, exe)) return NULL;  // (the caller prints "mhguxx-relunk+<off>" for the executable itself)
+    if (!strcmp(di.dli_fname, exe)) return NULL;  // (the caller prints "mhguxx-relink+<off>" for the executable itself)
     const char *slash = strrchr(di.dli_fname, '/');
     snprintf(name, sizeof name, "%s", slash ? slash + 1 : di.dli_fname);
     if (offset) *offset = pc - (uint64_t)(uintptr_t)di.dli_fbase;
@@ -1186,7 +1186,7 @@ void plat_print_backtrace(void) {
         const char *s = rt_host_fn_name(pc, &off);
         if (!s) s = plat_symbol(pc, &off);
         if (s) rt_log("  #%-2d %016llx %s+%llx\n", i, (unsigned long long)pc, s, (unsigned long long)off);
-        else rt_log("  #%-2d %016llx mhguxx-relunk+%llx\n", i, (unsigned long long)pc,
+        else rt_log("  #%-2d %016llx mhguxx-relink+%llx\n", i, (unsigned long long)pc,
                      (unsigned long long)(exe ? pc - exe : 0));
     }
 }

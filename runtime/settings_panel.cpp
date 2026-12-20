@@ -2764,7 +2764,7 @@ void dual_screen_rows(std::vector<Row> &r) {
         names.push_back(tr(bottom_layouts[i].name));
         if (!strcmp(c.bottom_panels, bottom_layouts[i].panels)) now = i;
     }
-    if (now == n) names.push_back(tr("Custom (from mhguxx-relunk.ini)"));
+    if (now == n) names.push_back(tr("Custom (from mhguxx-relink.ini)"));
     add_choice(
         r, "dual.panels", "Bottom screen panels", now, names,
         [](int v) {
@@ -3230,7 +3230,7 @@ std::vector<Row> main_rows() {
         r.back().help = tr("Opens your system's folder picker to choose the save folder.");
         action(r, "save.location.reset", tr("Use the default folder"), []() { s.draft.save_location[0] = 0; },
                *c.save_location != 0);
-        r.back().help = tr("Keeps the save in the default folder again (%APPDATA%\\MHGUXX-Relunk\\save on Windows, ~/.local/share/MHGUXX-Relunk/save on Linux) after Save and a restart. The save in the other folder is left where it is.");
+        r.back().help = tr("Keeps the save in the default folder again (%APPDATA%\\MHGUXX-Relink\\save on Windows, ~/.local/share/MHGUXX-Relink/save on Linux) after Save and a restart. The save in the other folder is left where it is.");
         add_bool(r, "backups", "Save backups", &c.backups_on, ini("Backups"));
         r.back().help = tr("Each time the game saves, the save's files are copied to a folder named after the date and time. To restore one, close the game and copy its files into save_0. Off: no backups are made; those already made stay where they are.");
         number(r, "backups.kept", "Backups to keep", &c.save_backups, (int)lo("BackupsKept"), (int)hi("BackupsKept"), 1, ini("BackupsKept"));

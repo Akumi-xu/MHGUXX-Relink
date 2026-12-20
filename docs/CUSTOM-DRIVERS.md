@@ -19,7 +19,7 @@ SDL, exactly as before.
 The log shows which driver is in use:
 
 ```
-[vk] custom driver: /data/user/0/io.github.morerokk.mhguxxrelunk/files/drivers/TurnipZ-0.5.0/libvulkan_freedreno.so
+[vk] custom driver: /data/user/0/io.github.morerokk.mhguxxrelink/files/drivers/TurnipZ-0.5.0/libvulkan_freedreno.so
 [vk] gpu 0: Turnip Adreno (TM) 740 (api 1.4.363)
 ```
 
@@ -125,7 +125,7 @@ again. An `AlarmManager` restart was tried first, but Android delayed it by up t
 `APP_ID` changes the package name (and the log provider's authority), so a test build installs next to the release:
 
 ```sh
-make PLATFORM=android ABI=arm64-v8a APP_ID=io.github.morerokk.mhguxxrelunk.test
+make PLATFORM=android ABI=arm64-v8a APP_ID=io.github.morerokk.mhguxxrelink.test
 ```
 
 ## Limits

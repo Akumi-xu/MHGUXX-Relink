@@ -1,20 +1,20 @@
-// MHGUXX-Relunk updater: started in place of the game (a shortcut, or Steam's non-Steam game entry), it asks GitHub for
+// MHGUXX-Relink updater: started in place of the game (a shortcut, or Steam's non-Steam game entry), it asks GitHub for
 // the latest release, installs it over the game folder it sits in when it is newer than this build, and starts the game
 // (with the arguments it was given). The game itself never updates: it starts as ever without this.
 //
 // - Only GitHub's "latest" release: never a draft, a pre-release or an older version than this one (MHGU_VERSION, the
 //   build's tag; a build that is not exactly a tag, e.g. 0.10.3-4-gabc or -dirty, is left alone: --update-force).
 // - The archive must match its asset's size and SHA-256 (the digest GitHub keeps for every upload).
-// - Never written: data/, mods/, engine_modules/, cheats/, bonus/, cache/, shots/, save/, mhguxx-relunk.ini and log.txt (the player's), only
+// - Never written: data/, mods/, engine_modules/, cheats/, bonus/, cache/, shots/, save/, mhguxx-relink.ini and log.txt (the player's), only
 //   the files the release carries besides those. Each file replaced is kept in update/backup/ until the next start, and
 //   put back if the install stops halfway.
 // - The game's files can't be replaced under a running game: the check looks for the game's own process (not for a
-//   write lock on mhguxx-relunk.exe, which an antivirus scan or a sync tool holds for a moment too). The checked download
+//   write lock on mhguxx-relink.exe, which an antivirus scan or a sync tool holds for a moment too). The checked download
 //   is then kept, and Try again installs it without asking GitHub or the network again.
 // - No connection, GitHub's rate limit (60 checks an hour per address; an unchanged release is answered "304" from its
 //   ETag, without the JSON again), a cancelled or failed update: the game starts as it is, when the player asks for it.
 //   (A failure leaves the window open, with Try again and Start game: it never counts down and starts the game by itself.)
-// - [Application] Updates in mhguxx-relunk.ini: Ask (the default), Auto (no question), Off (start the game at once).
+// - [Application] Updates in mhguxx-relink.ini: Ask (the default), Auto (no question), Off (start the game at once).
 //   The question offers Update & launch, Update only and Not now. Update only (until Try again asks again) is
 //   --update-no-launch for this run: no game after the install, a cancel or a failure (Close, not Start game), and
 //   the window stays on "Updated to" with Close. (The flag itself closes it by itself, as with the game.)
@@ -36,7 +36,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <tlhelp32.h>
-#define GAME_EXE "mhguxx-relunk.exe"
+#define GAME_EXE "mhguxx-relink.exe"
 #define GAME_LIB "mhgugame.dll"
 #define ASSET_PREFIXES "Windows-"
 #else
@@ -44,15 +44,15 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#define GAME_EXE "mhguxx-relunk"
+#define GAME_EXE "mhguxx-relink"
 #define GAME_LIB "mhgugame.so"
 #define ASSET_PREFIXES "Linux-,ArchLinux-"  // (ArchLinux-: up to 0.11.4)
 #endif
-#define LATEST_URL "https://api.github.com/repos/MHRelink/MHGUXX-Relunk/releases/latest"
+#define LATEST_URL "https://api.github.com/repos/MHRelink/MHGUXX-Relink/releases/latest"
 
 // what the archive must never write (first path component, any case): the player's
 static const char *const KEEP[] = {"data", "mods", "engine_modules", "cheats", "bonus", "cache", "shots", "save", "update",
-                                   "mhguxx-relunk.ini", "log.txt"};
+                                   "mhguxx-relink.ini", "log.txt"};
 
 static char root[1024];  // the game folder (this executable's), with the separator at its end
 static SDL_IOStream *logf;
@@ -132,8 +132,8 @@ static void squash(char *s) {
 static int read_mode(void) {
     char ini[1100];
     const char *home = SDL_getenv("MHGU_HOME");  // (run-game.bat: the settings are there)
-    if (home && *home) snprintf(ini, sizeof ini, "%s/mhguxx-relunk.ini", home);
-    else path(ini, sizeof ini, "mhguxx-relunk.ini");
+    if (home && *home) snprintf(ini, sizeof ini, "%s/mhguxx-relink.ini", home);
+    else path(ini, sizeof ini, "mhguxx-relink.ini");
     char *text = SDL_LoadFile(ini, NULL);
     int mode = MODE_ASK;
     bool app = false;
@@ -175,7 +175,7 @@ static bool same_file(const FileId *a, const FileId *b) {
 }
 
 // (A write lock on the .exe used to answer this, and it answered wrong: an antivirus scan, a cloud sync or Explorer's
-// handler opens a just-started program without write sharing for a moment, so every attempt said "MHGUXX-Relunk is
+// handler opens a just-started program without write sharing for a moment, so every attempt said "MHGUXX-Relink is
 // running" and left the update undone. Only a process whose image is this file is the game now.)
 static bool game_running(void) {
     char exe[1100];
@@ -336,7 +336,7 @@ typedef struct { char rel[512]; unsigned mode; } Item;
 typedef struct {
     Item *items;
     int n, cap;
-    char top[256];  // the archive's one top folder (Windows-MHGUXX-Relunk/), left out
+    char top[256];  // the archive's one top folder (Windows-MHGUXX-Relink/), left out
     bool bad;
     char why[300];
 } Extract;
@@ -421,7 +421,7 @@ static bool install(const Extract *x, char *why, size_t why_size) {
 #ifndef _WIN32
         // (a zip made on Windows has no permissions: the programs and libraries by name)
         const char *base = strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel;
-        bool program = !strcmp(base, GAME_EXE) || !strcmp(base, "mhguxx-relunk-updater") || strstr(base, ".so");
+        bool program = !strcmp(base, GAME_EXE) || !strcmp(base, "mhguxx-relink-updater") || strstr(base, ".so");
         unsigned m = x->items[i].mode & 0777;
         if (!m || program) m = program ? 0755 : 0644;
         chmod(src, m);
@@ -622,7 +622,7 @@ static int SDLCALL worker(void *arg) {
     set_state(ST_INSTALLING);
     if (game_running()) {
         no_launch = true;
-        return failed("MHGUXX-Relunk is running: close it, then press Try again.");  // (the download is kept)
+        return failed("MHGUXX-Relink is running: close it, then press Try again.");  // (the download is kept)
     }
 #ifdef _WIN32
     // (an antivirus scan or a sync tool may hold one of the files for a moment: wait for it, then go on: the install
@@ -704,7 +704,7 @@ static int draw(SDL_Renderer *rd, int st, const Button *b, int nb) {
     SDL_SetRenderDrawColor(rd, 24, 26, 32, 255);
     SDL_RenderClear(rd);
     SDL_SetRenderDrawColor(rd, 240, 180, 60, 255);
-    text(rd, 32, 28, "MHGUXX-Relunk updater", 3);
+    text(rd, 32, 28, "MHGUXX-Relink updater", 3);
     SDL_SetRenderDrawColor(rd, 230, 230, 235, 255);
     char msg[512];
     SDL_LockMutex(lock);
@@ -785,11 +785,11 @@ static int act(int st, int action) {
     return st == ST_FAILED;
 }
 
-// The window's icon: a Palico, the game's is a greatsword. Windows takes it from the exe (extras/icon/mhguxx-relunk-updater.rc),
-// Linux from extras/icon/mhguxx-relunk-updater-128.png, built in here (the path is relative to the repo, where make runs).
+// The window's icon: a Palico, the game's is a greatsword. Windows takes it from the exe (extras/icon/mhguxx-relink-updater.rc),
+// Linux from extras/icon/mhguxx-relink-updater-128.png, built in here (the path is relative to the repo, where make runs).
 #ifndef _WIN32
 __asm__(".pushsection .rodata\n.globl mhgu_updater_icon_png\nmhgu_updater_icon_png:\n"
-        ".incbin \"extras/icon/mhguxx-relunk-updater-128.png\"\n"
+        ".incbin \"extras/icon/mhguxx-relink-updater-128.png\"\n"
         ".globl mhgu_updater_icon_png_end\nmhgu_updater_icon_png_end:\n.popsection");
 extern const unsigned char mhgu_updater_icon_png[], mhgu_updater_icon_png_end[];
 
@@ -810,10 +810,10 @@ static bool run_window(SDL_Thread *th) {
     SDL_Thread *thread = th;
 #ifndef _WIN32
     // (the game's app id, so the window goes with the game's app menu launcher: runtime/ui.c, install_launcher)
-    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, "mhguxx-relunk");
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, "mhguxx-relink");
 #endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) &&
-        SDL_CreateWindowAndRenderer("MHGUXX-Relunk updater", W, H, SDL_WINDOW_HIDDEN, &win, &rd)) {
+        SDL_CreateWindowAndRenderer("MHGUXX-Relink updater", W, H, SDL_WINDOW_HIDDEN, &win, &rd)) {
         SDL_SetRenderVSync(rd, 1);
         set_window_icon(win);
     }
@@ -939,7 +939,7 @@ static int launch(int argc, char **argv) {
     if (!CreateProcessW(wexe, wcmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
         char msg[1300];
         snprintf(msg, sizeof msg, "Can't start %s (error %lu).", exe, GetLastError());
-        MessageBoxA(NULL, msg, "MHGUXX-Relunk updater", MB_ICONERROR);
+        MessageBoxA(NULL, msg, "MHGUXX-Relink updater", MB_ICONERROR);
         return 1;
     }
     free(wcmd);
@@ -978,7 +978,7 @@ int main(int argc, char **argv) {
     SDL_CreateDirectory(p);
     path(p, sizeof p, "update/updater.log");
     logf = SDL_IOFromFile(p, "w");
-    ulog("[update] MHGUXX-Relunk updater %s in %s\n", MHGU_VERSION, root);
+    ulog("[update] MHGUXX-Relink updater %s in %s\n", MHGU_VERSION, root);
     // leftovers of the last update (Windows can't remove a running program's files)
     path(p, sizeof p, "update/backup");
     rm_tree(p);
@@ -990,14 +990,14 @@ int main(int argc, char **argv) {
         ulog("[update] %s is not here\n", p);
         char msg[1300];
         snprintf(msg, sizeof msg, "%s was not found: the updater belongs in the game folder, next to it.", p);
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MHGUXX-Relunk updater", msg, NULL);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MHGUXX-Relink updater", msg, NULL);
         return 1;
     }
     mode = read_mode();
     int have[4];
     bool clean;
     if (mode == MODE_OFF) {
-        ulog("[update] off in mhguxx-relunk.ini (Updates)\n");
+        ulog("[update] off in mhguxx-relink.ini (Updates)\n");
     } else if ((!version(MHGU_VERSION, have, &clean) || !clean) && !force) {
         ulog("[update] %s is a development build: not updated (--update-force)\n", MHGU_VERSION);
     } else {

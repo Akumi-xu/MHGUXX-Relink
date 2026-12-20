@@ -30,7 +30,7 @@ static const char *app_folder(void) {
     static char dir[1024];
     if (!dir[0]) {
         const char *p = SDL_GetAndroidExternalStoragePath();  // (SDL's Java activity has set up JNI before SDL_main)
-        snprintf(dir, sizeof dir, "%s", p ? p : "/sdcard/MHGUXX-Relunk");
+        snprintf(dir, sizeof dir, "%s", p ? p : "/sdcard/MHGUXX-Relink");
         mkdir(dir, 0777);
     }
     return dir;
@@ -127,7 +127,7 @@ void android_mark_crash(void) {
 }
 
 void android_error_box(const char *msg) {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MHGUXX-Relunk", msg, NULL);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MHGUXX-Relink", msg, NULL);
 }
 
 // ------------------------------------------------------------------ [Android] GameFolder
@@ -196,7 +196,7 @@ static char picked_path[1100];
 static SDL_AtomicInt picked_ready;  // the kind of import (4 or 7) that chose picked_path
 
 static int ask(const char *text, const SDL_MessageBoxButtonData *buttons, int n) {
-    const SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, NULL, "MHGUXX-Relunk", text, n, buttons, NULL};
+    const SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, NULL, "MHGUXX-Relink", text, n, buttons, NULL};
     int pressed = -1;
     if (!SDL_ShowMessageBox(&box, &pressed)) return -1;
     return pressed;
@@ -280,7 +280,7 @@ bool android_import(int what, bool running) {
     jclass ac = (*env)->GetObjectClass(env, act);
     jobject loader = (*env)->CallObjectMethod(env, act, (*env)->GetMethodID(env, ac, "getClassLoader", "()Ljava/lang/ClassLoader;"));
     jclass lc = (*env)->FindClass(env, "java/lang/ClassLoader");
-    jstring name = (*env)->NewStringUTF(env, "io.github.morerokk.mhguxxrelunk.ImportActivity");
+    jstring name = (*env)->NewStringUTF(env, "io.github.morerokk.mhguxxrelink.ImportActivity");
     jclass c = (jclass)(*env)->CallObjectMethod(env, loader, (*env)->GetMethodID(env, lc, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;"), name);
     jmethodID begin = c ? (*env)->GetStaticMethodID(env, c, "begin", "(Landroid/app/Activity;ILjava/lang/String;Z)V") : NULL;
     jmethodID state = c ? (*env)->GetStaticMethodID(env, c, "state", "()I") : NULL;
@@ -340,7 +340,7 @@ bool android_offer_import(const char *msg, char *data, size_t size) {
         {0, 2, "Use where they are"},
         {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Import game files"},
     };
-    const SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, NULL, "MHGUXX-Relunk", text, 3, buttons, NULL};
+    const SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, NULL, "MHGUXX-Relink", text, 3, buttons, NULL};
     int pressed = 0;
     if (!SDL_ShowMessageBox(&box, &pressed)) return false;
     if (pressed == 1 && android_import(1, false)) {
@@ -384,7 +384,7 @@ void android_first_start(void) {
         }
         if (strcmp(android_home(), app_folder()) || access(marker, F_OK) == 0) return;  // (chosen and used, or asked before)
         if (SDL_GetAndroidSDKVersion() < 30) return;  // (a chosen folder takes "All files access": Android 11 on)
-        snprintf(ini, sizeof ini, "%s/mhguxx-relunk.ini", app_folder());
+        snprintf(ini, sizeof ini, "%s/mhguxx-relink.ini", app_folder());
         char old_ini[1100];
         snprintf(old_ini, sizeof old_ini, "%s/mhgurecomp.ini", app_folder());
         bool had = access(ini, F_OK) == 0 || access(old_ini, F_OK) == 0;

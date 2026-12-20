@@ -38,7 +38,7 @@ static void set_env(const char *k, const char *v) {
 #define TMP_PATH TMP_DIR "/touch.txt"
 #define TMP_TMP_PATH TMP_DIR "/touch.txt.tmp"
 #define TMP_CFG_DIR TMP_DIR "/cfg"
-#define TMP_CFG_INI TMP_CFG_DIR "/mhguxx-relunk.ini"
+#define TMP_CFG_INI TMP_CFG_DIR "/mhguxx-relink.ini"
 #define TMP_CFG_TOUCH TMP_CFG_DIR "/touch.txt"
 
 static int failures, checks;

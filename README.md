@@ -1,26 +1,26 @@
 <p align="center">
-  <img src="docs/images/app-icon.svg" alt="MHGUXX-Relunk app icon" width="128">
+  <img src="docs/images/app-icon.svg" alt="MHGUXX-Relink app icon" width="128">
   &nbsp;
-  <img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="560">
+  <img src="docs/images/logo.webp" alt="MHGUXX-Relink" width="560">
 </p>
 
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center">
-  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relunk?style=flat-square&label=release&labelColor=1d1e22&color=c58a2e" alt="Latest release"></a>
-  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relunk/total?style=flat-square&label=downloads&labelColor=1d1e22&color=c58a2e" alt="Downloads of all releases"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relink?style=flat-square&label=release&labelColor=1d1e22&color=c58a2e" alt="Latest release"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relink/total?style=flat-square&label=downloads&labelColor=1d1e22&color=c58a2e" alt="Downloads of all releases"></a>
   <a href="#requirements"><img src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c58a2e?style=flat-square&labelColor=1d1e22" alt="Platforms: Windows, Linux and Android"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relunk?style=flat-square&labelColor=1d1e22&color=c58a2e" alt="License: MulanPSL-2.0"></a>
-  <a href="https://github.com/MHRelink/MHGUXX-Relunk/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relunk?style=flat-square&label=stars&labelColor=1d1e22&color=c58a2e" alt="GitHub stars"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relink?style=flat-square&labelColor=1d1e22&color=c58a2e" alt="License: MulanPSL-2.0"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relink/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relink?style=flat-square&label=stars&labelColor=1d1e22&color=c58a2e" alt="GitHub stars"></a>
 </p>
 
 <p align="center">
   <a href="https://discord.gg/mdNPWfKBXf"><img src="https://img.shields.io/badge/Discord-MHGU%20Mod%20Community-5865f2?style=flat-square&logo=discord&logoColor=white&labelColor=1d1e22" alt="Join the MHGU Mod Community Discord"></a>
-  <a href="https://github.com/Oddity-git/MHGURecomp-mods"><img src="https://img.shields.io/badge/mods-tested%20mod%20list-2ea44f?style=flat-square&logo=github&labelColor=1d1e22" alt="Mods tested with MHGUXX-Relunk"></a>
+  <a href="https://github.com/Oddity-git/MHGURecomp-mods"><img src="https://img.shields.io/badge/mods-tested%20mod%20list-2ea44f?style=flat-square&logo=github&labelColor=1d1e22" alt="Mods tested with MHGUXX-Relink"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><b>Download</b></a> ·
   <a href="#installation">Install</a> ·
   <a href="#android">Android</a> ·
   <a href="#controls">Controls</a> ·
@@ -30,7 +30,7 @@
   <a href="FAQ.md">FAQ</a>
 </p>
 
-# MHGUXX-Relunk
+# MHGUXX-Relink
 
 A native recompilation runtime for **Monster Hunter** on Nintendo Switch. It currently runs **Monster Hunter
 Generations Ultimate** (Switch, version 1.4.0); the **XX** in the name is because the runtime is being extended to
@@ -39,12 +39,12 @@ run **Monster Hunter XX** (Switch) as well. MHXX support is planned, not availab
 The game's 32-bit ARM code is statically recompiled to C and run on a host runtime. Switch system services and the
 NVN graphics API are reimplemented on Windows, Linux and Android, with Vulkan for rendering.
 
-> **Name and migration:** the project was previously MHGU Recomp and is now **MHGUXX-Relunk** (the XX is for the
-> planned MHXX/Switch runtime support). The technical names are renamed too: executable `mhguxx-relunk`, config
-> `mhguxx-relunk.ini`, data folder `MHGUXX-Relunk`, and Android package `io.github.morerokk.mhguxxrelunk`.
+> **Name and migration:** the project was previously MHGU Recomp and is now **MHGUXX-Relink** (the XX is for the
+> planned MHXX/Switch runtime support). The technical names are renamed too: executable `mhguxx-relink`, config
+> `mhguxx-relink.ini`, data folder `MHGUXX-Relink`, and Android package `io.github.morerokk.mhguxxrelink`.
 > On Windows/Linux the old data folder (`MHGURecomp`) and `mhgurecomp.ini` are moved to the new names automatically
 > on first start; an old build's updater cannot install this renamed release (it looks for the old executable names),
-> so unpack it once by hand and start `mhguxx-relunk` / `mhguxx-relunk-updater`. On Android the new package is a separate app: see
+> so unpack it once by hand and start `mhguxx-relink` / `mhguxx-relink-updater`. On Android the new package is a separate app: see
 > [Upgrading from the old Android app](#upgrading-from-the-old-android-app). Wire-protocol salts and IDs keep their
 > historical `MHGURecomp` strings so old and new builds, servers and friends stay compatible; they are not visible
 > names.
@@ -52,7 +52,7 @@ NVN graphics API are reimplemented on Windows, Linux and Android, with Vulkan fo
 > **No game files are included.** You need your own copy of the game, dumped from your own Switch. This project does
 > not explain how to dump it and does not provide game files, keys or links to them.
 
-**Status: fully playable**, singleplayer and multiplayer. There will probably be some bugs here and there, please [open an issue](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose) with your `log.txt` if you run into one.
+**Status: fully playable**, singleplayer and multiplayer. There will probably be some bugs here and there, please [open an issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) with your `log.txt` if you run into one.
 
 ## What it adds over the Switch version
 
@@ -73,7 +73,7 @@ NVN graphics API are reimplemented on Windows, Linux and Android, with Vulkan fo
 | **Mods** | Almost all mods that work on emulators also work here. Natively supports Forge plugins ([Mods](#mods)), too! |
 | **Cheat codes** | Almost all emulator cheat codes work here, too. See ([Cheats](#cheats)). |
 
-**For AMD FSR 4 support, use this module: https://github.com/Huss3A/mhguxx-relunk-fsr4-module**
+**For AMD FSR 4 support, use this module: https://github.com/Huss3A/mhguxx-relink-fsr4-module**
 
 ## Requirements
 
@@ -95,18 +95,18 @@ NVN graphics API are reimplemented on Windows, Linux and Android, with Vulkan fo
 
 ## Installation
 
-[Download the latest prebuilt release from the Releases page. Make sure you download the right ZIP file for your desired platform.](https://github.com/MHRelink/MHGUXX-Relunk/releases)
+[Download the latest prebuilt release from the Releases page. Make sure you download the right ZIP file for your desired platform.](https://github.com/MHRelink/MHGUXX-Relink/releases)
 
 You need the `exefs` and `romfs` folders from Monster Hunter Generations Ultimate 1.4.0. If you are coming from Ryujinx, you can right-click the game (make sure the 1.4.0 title update is applied), and Extract the game files with the patches pre-applied. Similar functionality also exists in Yuzu, or you can use other tools to extract the game files.
 
 You may be able to extract the files with another tool, just make sure that you extract both the base game files and the 1.4.0 title update. The title update's `exefs` and `romfs` files should be copied on top of the base game's.
 
-1. Extract the release zip anywhere, for example `C:\Games\MHGUXX-Relunk\`.
+1. Extract the release zip anywhere, for example `C:\Games\MHGUXX-Relink\`.
 2. Put the game's `exefs` and `romfs` folders in the `data` subfolder. It should look like this:
 
    ```
-   MHGUXX-Relunk\
-     mhguxx-relunk.exe
+   MHGUXX-Relink\
+     mhguxx-relink.exe
      mhgugame.dll
      (other .dll files)
      data\
@@ -123,11 +123,11 @@ You may be able to extract the files with another tool, just make sure that you 
 
    `exefs` must come from the 1.4.0 update, and `romfs` must be the base game's romfs with the update's files
    merged over it. You should have about 35,500 files, 12.3 GB.
-3. Start `mhguxx-relunk.exe`.
+3. Start `mhguxx-relink.exe`.
 
 ### Staying up to date
 
-Releases may come out pretty often. To update automatically, start `mhguxx-relunk-updater.exe` (`mhguxx-relunk-updater` on Linux). The updater has controller support, so you can safely use it as your main shortcut or add it as a non-Steam game.
+Releases may come out pretty often. To update automatically, start `mhguxx-relink-updater.exe` (`mhguxx-relink-updater` on Linux). The updater has controller support, so you can safely use it as your main shortcut or add it as a non-Steam game.
 
 - The updater always checks against the latest release on GitHub. Sometimes pre-releases might be available, these won't be offered by the auto-updater since they might be broken.
 - Only the recomp files are replaced on update, all other folders (including `data` and `mods` and such) are kept.
@@ -140,8 +140,8 @@ Releases may come out pretty often. To update automatically, start `mhguxx-relun
 
 | What | Where |
 | --- | --- |
-| Settings | `mhguxx-relunk.ini` (safe to delete if you need to reset your settings) |
-| Save data | `%APPDATA%\MHGUXX-Relunk\save\` (Linux: `~/.local/share/MHGUXX-Relunk/save/`), or the folder set as Save folder in the settings menu (Menu Options tab, `SaveLocation` in `mhguxx-relunk.ini`) |
+| Settings | `mhguxx-relink.ini` (safe to delete if you need to reset your settings) |
+| Save data | `%APPDATA%\MHGUXX-Relink\save\` (Linux: `~/.local/share/MHGUXX-Relink/save/`), or the folder set as Save folder in the settings menu (Menu Options tab, `SaveLocation` in `mhguxx-relink.ini`) |
 | Log | `log.txt`, please attach this file when opening an issue |
 | Screenshots | `shots\` (press F12) |
 | Mods | `mods\` one folder per mod (see below) |
@@ -149,7 +149,7 @@ Releases may come out pretty often. To update automatically, start `mhguxx-relun
 | Cheats | `cheats\` `.txt` files with cheat codes (see below) |
 | Shader cache | `cache\` |
 
-To import your existing saves from the Switch, put the `system` and `system_backup` files in `%APPDATA%\MHGUXX-Relunk\save\save_0\` (Linux: `~/.local/share/MHGUXX-Relunk/save/save_0/`).
+To import your existing saves from the Switch, put the `system` and `system_backup` files in `%APPDATA%\MHGUXX-Relink\save\save_0\` (Linux: `~/.local/share/MHGUXX-Relink/save/save_0/`).
 
 ### Android
 
@@ -162,11 +162,11 @@ To import your existing saves from the Switch, put the `system` and `system_back
   editor and touch-friendly settings menu are described in [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)).
 - About 13 GB of free storage for the game files (26 GB while the app copies them in from another folder).
 
-1. Download `Android-MHGUXX-Relunk.<version>.apk` from the
-   [Releases page](https://github.com/MHRelink/MHGUXX-Relunk/releases) and open it on the device. Android asks you to
+1. Download `Android-MHGUXX-Relink.<version>.apk` from the
+   [Releases page](https://github.com/MHRelink/MHGUXX-Relink/releases) and open it on the device. Android asks you to
    allow installing apps from your browser or file manager the first time.
 2. Put the game's `exefs` and `romfs` folders anywhere on the device (for example in `Download`, or on an SD card),
-   both in one folder. Start **MHGUXX-Relunk**: it says the game files were not found and offers **Import game files**.
+   both in one folder. Start **MHGUXX-Relink**: it says the game files were not found and offers **Import game files**.
    Pick the folder that holds `exefs` and `romfs`, and the app copies them into its own folder (a few minutes). You
    can delete your copy afterwards.
 
@@ -174,11 +174,11 @@ To import your existing saves from the Switch, put the `system` and `system_back
    copied, and the game reads them from that folder, so the drive has to stay connected while you play. Android asks you
    to allow "All files access" for the app. With a large USB drive, the first start can take a couple of minutes.
 3. Or copy them from a PC instead: start the app once (it makes its folder), connect the device to your PC with USB
-   and choose **File transfer** on the device. On the PC, open the device's storage, go to `Android\data\io.github.morerokk.mhguxxrelunk\files\` and copy the game's `exefs` and `romfs` folders
+   and choose **File transfer** on the device. On the PC, open the device's storage, go to `Android\data\io.github.morerokk.mhguxxrelink\files\` and copy the game's `exefs` and `romfs` folders
    into the `data` folder there:
 
    ```
-   Android/data/io.github.morerokk.mhguxxrelunk/files/
+   Android/data/io.github.morerokk.mhguxxrelink/files/
      data/
        exefs/
          main
@@ -191,30 +191,30 @@ To import your existing saves from the Switch, put the `system` and `system_back
    If the PC doesn't show the `files` or `data` folder, restart the device and connect it again (or create `data`
    yourself). The device's own file manager can't open `Android/data` on Android 11 and newer, so use a PC.
    With [adb](https://developer.android.com/tools/adb) you can push them from a terminal instead:
-   `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelunk/files/data/`
+   `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files/data/`
 4. Connect your controller (if you use one) and start the game.
 
 ### Upgrading from the old Android app
 
-The package name changed (`io.github.morerokk.mhgurecomp` → `io.github.morerokk.mhguxxrelunk`), so Android treats
-MHGUXX-Relunk as a new app and cannot install it over the old one. The old app stays installed beside it.
+The package name changed (`io.github.morerokk.mhgurecomp` → `io.github.morerokk.mhguxxrelink`), so Android treats
+MHGUXX-Relink as a new app and cannot install it over the old one. The old app stays installed beside it.
 
 - If the old app used a chosen **Files folder** (Android tab), install the new app, choose the same folder and start
-  it: saves, mods and settings stay there, and the old `mhgurecomp.ini` is moved to `mhguxx-relunk.ini`.
+  it: saves, mods and settings stay there, and the old `mhgurecomp.ini` is moved to `mhguxx-relink.ini`.
 - If the old app used its own app folder, copy its `save`, `mods`, `cheats`, `shots`, `bonus` and `mhgurecomp.ini`
   from `Android/data/io.github.morerokk.mhgurecomp/files/` into the new app's folder
-  (`Android/data/io.github.morerokk.mhguxxrelunk/files/`) or a shared folder you choose, then start the new app (its
+  (`Android/data/io.github.morerokk.mhguxxrelink/files/`) or a shared folder you choose, then start the new app (its
   old ini is migrated then). The old folder can be reached with adb or the old app's export; Android 11+ does not let
   file managers open `Android/data` directly.
 - Cloud-save credentials are per-app: sign in again in the new app. The old app can be uninstalled afterwards.
 
 Everything lives in that `files` folder. Its contents match the PC version's game folder:
 
-| What | Where (in `Android/data/io.github.morerokk.mhguxxrelunk/files/`) |
+| What | Where (in `Android/data/io.github.morerokk.mhguxxrelink/files/`) |
 | --- | --- |
 | Game files | `data/exefs/`, `data/romfs/` |
 | Save data | `save/save_0/` |
-| Settings | `mhguxx-relunk.ini` (or the in-game settings menu: `Plus`+`Minus`) |
+| Settings | `mhguxx-relink.ini` (or the in-game settings menu: `Plus`+`Minus`) |
 | Log | `log.txt` |
 | Mods, cheats | `mods/`, `cheats/` |
 | Shader cache | `cache/` |
@@ -278,7 +278,7 @@ the game's own menus. A controller still works beside them. Details:
 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
 
 There is no Restart in the menu on Android (the app can't start itself again): use Exit game and open it again. From the PC version, copy the
-contents of `%APPDATA%\MHGUXX-Relunk\save\save_0\` (Linux: `~/.local/share/MHGUXX-Relunk/save/save_0/`). From a Switch,
+contents of `%APPDATA%\MHGUXX-Relink\save\save_0\` (Linux: `~/.local/share/MHGUXX-Relink/save/save_0/`). From a Switch,
 use the same files you'd use on PC. Copy `save/save_0/` back to your PC now and then as a backup.
 
 Public internet hubs on Android are shared with PC players on the default hub server (`hub.mekcck.online`). A matchmaking key (settings
@@ -330,11 +330,11 @@ Other useful keybinds:
 
 You can open the settings menu with F1 on keyboard, or `Plus`+`Minus` (`Start`+`Select`) on controller.
 
-Every setting is also in `mhguxx-relunk.ini`, with a comment above each one that explains it. Details:
+Every setting is also in `mhguxx-relink.ini`, with a comment above each one that explains it. Details:
 [docs/SETTINGS_UI.md](docs/SETTINGS_UI.md).
 
 <details>
-<summary><b>All settings, by section of <code>mhguxx-relunk.ini</code></b></summary>
+<summary><b>All settings, by section of <code>mhguxx-relink.ini</code></b></summary>
 
 
 - `[Display]`: `Mode` (Borderless / Fullscreen / Windowed), `Resolution`, `RenderResolution` (the 3D resolution),
@@ -343,7 +343,7 @@ Every setting is also in `mhguxx-relunk.ini`, with a comment above each one that
   to the sides). The window opens where it was when the game last closed, at that size (until `Resolution` changes) and on
   the same monitor (full screen too), windowed or full screen as it was left with F11 / Alt+Enter (until `Mode`
   changes),
-  kept in `window.txt` beside `mhguxx-relunk.ini` (not on Wayland, where programs can't place their windows)
+  kept in `window.txt` beside `mhguxx-relink.ini` (not on Wayland, where programs can't place their windows)
 - `[Anti-aliasing]`: `MSAA` (Off / 2x / 4x / 8x), `FXAA` (On / Off), `FXAAMode` (Original / 3_11: FXAA 3.11 in
   place of GU's FXAA, sharper textures; default Original)
 - `[Upscaler]`: `FSR` (Off / On, default Off), `Method` (FSR3 / SGSR2, default FSR3), `FSRQuality` (NativeAA /
@@ -397,11 +397,11 @@ Every setting is also in `mhguxx-relunk.ini`, with a comment above each one that
   device's name as the settings menu lists it: always that device, silent while it's unplugged; applies on Save)
 - `[Application]`: `ConfirmExit` (ask before the window closes), and the settings menu's `Language` (English /
   Spanish / 中文, Simplified Chinese / 한국어, Korean; a new player gets the system's language when it is one of these,
-  else English, and a saved Language always stays. The Chinese and Korean glyphs come from `mhguxx-relunk-cjk.otf`
+  else English, and a saved Language always stays. The Chinese and Korean glyphs come from `mhguxx-relink-cjk.otf`
   beside the program, else from the system's fonts (Android: Noto Sans CJK); a mod can bring its
   own as romfs `nativeNX/forge/fonts/MHGU-CJK.ttf`), `ButtonIcons` (Xbox / Switch /
   PlayStation), `Theme` (Hunter, the default / Gold / Blue: the settings menu's colours) and
-  `MenuScale` (50 to 200 percent), and `Updates` (Ask / Auto / Off: what `mhguxx-relunk-updater` does, see "Staying up
+  `MenuScale` (50 to 200 percent), and `Updates` (Ask / Auto / Off: what `mhguxx-relink-updater` does, see "Staying up
   to date"). With the mouse, drag the top of the settings menu (its tabs) to move it, and the grip at its bottom right
   corner to size it; Menu Options > Attach menu puts it back in place.
 
@@ -434,14 +434,14 @@ These need a hub server that knows them (the default one does). In the F1 menu, 
 - **Friend requests** (On by default): a request you reject stays rejected until you restart the game, unless you add that player yourself. Turn it off to get no requests at all; your friend code is then not shared in hubs either, and you can still add others by code.
 - **Remove friends**: a friend you remove is kept in a removed list (in `friends.txt`), so their requests don't come back until you add them again yourself, and their game drops you from its list too (with an up-to-date hub server).
 - **Discord**: with Rich Presence on, friends on Discord can use "Join" on your profile while you're in a hub with room left.
-- Your friend code and friends list are kept in the save folder (`friends-id.bin`, `friends.txt`), not in `mhguxx-relunk.ini`, so sharing your settings never shares them. Keep `friends-id.bin` when you move your saves to keep your friend code.
+- Your friend code and friends list are kept in the save folder (`friends-id.bin`, `friends.txt`), not in `mhguxx-relink.ini`, so sharing your settings never shares them. Keep `friends-id.bin` when you move your saves to keep your friend code.
 
 ### Crossplay with emulators (experimental)
 
-You can also play with people on Ryujinx / Ryubing, and on suyu, yuzu, Eden, Citron and the other forks that kept their multiplayer rooms. This is still experimental: it has been tested against the emulators' server software, but not yet in real hunts with real emulator players. Please [open an issue](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose) with your `log.txt` if something goes wrong.
+You can also play with people on Ryujinx / Ryubing, and on suyu, yuzu, Eden, Citron and the other forks that kept their multiplayer rooms. This is still experimental: it has been tested against the emulators' server software, but not yet in real hunts with real emulator players. Please [open an issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) with your `log.txt` if something goes wrong.
 
 Some things to know first:
-- Crossplay is set up in the F1 menu, on the Network page under Emulator Crossplay, or in `mhguxx-relunk.ini` under `[Multiplayer]` (the settings below). Changes take effect after a restart.
+- Crossplay is set up in the F1 menu, on the Network page under Emulator Crossplay, or in `mhguxx-relink.ini` under `[Multiplayer]` (the settings below). Changes take effect after a restart.
 - Everyone needs game version 1.4.0, the emulator players too.
 - This port's extras (small monster sync, HP scaling) are off in a hub with emulator players: only players on this port understand them.
 
@@ -477,9 +477,9 @@ With both servers on, Ryujinx players and room players all play in the same hub.
 The build also includes **MHGU CLOUD**, a cloud save panel for Windows (inside this settings menu) and an Android screen. It backs up your save to a local ZIP, uploads it to JianguoYun (Nutstore) WebDAV, lists, downloads and restores saves, and converts between MHGU and 3DS MHXX saves in either direction. Local archives are kept in `MHGUCloud/archives` (beside `save_0` on Windows; in the chosen files folder on Android). Restoring replaces all three character slots and makes a backup of the current save first unless you turn that off.
 
 - Open it from the settings menu: **F1** (or `Plus`+`Minus`) → **MHGU CLOUD** at the top of the Display page. On Windows it draws the MHGU CLOUD panel over the menu; on Android it opens the MHGU CLOUD screen.
-- In **Connection settings**, enter your JianguoYun login email and an application password made for "MHGU CLOUD" (Nutstore website → Account information → Security → Third-party apps), then save and test the connection. Credentials are kept in the Windows Credential Manager / Android Keystore, not in `mhguxx-relunk.ini`.
+- In **Connection settings**, enter your JianguoYun login email and an application password made for "MHGU CLOUD" (Nutstore website → Account information → Security → Third-party apps), then save and test the connection. Credentials are kept in the Windows Credential Manager / Android Keystore, not in `mhguxx-relink.ini`.
 - **Create an MHGU save first**, and return to the game's title screen before restoring or overwriting a save; don't enter the game or save while an upload, download or restore runs. On Windows, before the first use create the `MH存档` folder in the root of your Nutstore drive with the `MHGU` and `MHXX` folders inside; Android creates `MHGU` on the first upload.
-- **Windows** needs `mhgu_cloud.dll` beside `mhguxx-relunk.exe`, and Cargo (Rust stable) to build it; the normal build and release archive put it there. **Android** has the screen and its network libraries built in (`android/libs/`).
+- **Windows** needs `mhgu_cloud.dll` beside `mhguxx-relink.exe`, and Cargo (Rust stable) to build it; the normal build and release archive put it there. **Android** has the screen and its network libraries built in (`android/libs/`).
 - The full guide — directory conventions, how each action works and where archives go, build and offline check commands, and the Android WebDAV list compatibility test — is in [cloud/README.md](cloud/README.md). The feature is under the repository's MulanPSL-2.0 license; its authors' attribution (MEKCCK and NovemLaurant, CLOUD integration) is retained in `THIRD_PARTY_NOTICES`, and its third-party dependency notices are in [cloud/licenses/](cloud/licenses/) (shipped in `licenses/` as `MHGUCloud-ThirdParty.txt`). Never commit personal saves or account credentials.
 
 ## Bonus content
@@ -604,7 +604,7 @@ The build recompiles the game code from your own copy of the game. Nothing in th
    ```
 
 4. For the Windows MHGU CLOUD save panel, install [Rust](https://rustup.rs/) stable (with Cargo) and make sure `cargo`
-   is available in the UCRT64 shell: the build compiles `cloud/pc` into `mhgu_cloud.dll` beside `mhguxx-relunk.exe`
+   is available in the UCRT64 shell: the build compiles `cloud/pc` into `mhgu_cloud.dll` beside `mhguxx-relink.exe`
    (see [cloud/README.md](cloud/README.md)). Linux builds don't need Rust.
 
 ### 2. Recompile and build
@@ -622,7 +622,7 @@ builds only recompile what changed.
 
 `make` turns `build\` into a ready-to-run game folder, and puts nothing else there (the compiler's own files go
 to `obj\`):
-- `mhguxx-relunk.exe`, the runtime;
+- `mhguxx-relink.exe`, the runtime;
 - `mhgugame.dll`, the recompiled game code;
 - the MSYS2 DLLs they need;
 - `mhgu_cloud.dll`, the MHGU CLOUD save panel's Rust library (loaded from beside the exe; see [Cloud saves](#cloud-saves-mhgu-cloud));
@@ -630,9 +630,9 @@ to `obj\`):
 
 To play from another folder, copy the contents of `build\` there; to update that folder, copy them over it (`data\`
 can be skipped when it is already there). The build never contains settings, caches, mods or logs, so your
-`mhguxx-relunk.ini` and the rest stay as they are. Or start `run-game.bat`: it runs `build\mhguxx-relunk.exe` with the
+`mhguxx-relink.ini` and the rest stay as they are. Or start `run-game.bat`: it runs `build\mhguxx-relink.exe` with the
 settings, caches, `mods\` and `log.txt` in `run\` (`MHGU_HOME`), keeping `build\` clean. Starting
-`build\mhguxx-relunk.exe` directly also works, but then it writes those into `build\`.
+`build\mhguxx-relink.exe` directly also works, but then it writes those into `build\`.
 
 Useful targets and options:
 
@@ -668,18 +668,18 @@ git fetch --tags                          # (so builds between releases know the
 make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 ```
 
-On Windows that writes `dist\Windows-MHGUXX-Relunk.0.10.4.zip`; on Linux (or in WSL, with `B=build-linux
-O=obj-linux`) `dist/Linux-MHGUXX-Relunk.0.10.4.tar.gz`, which keeps the programs executable. Each holds one folder
-with `mhguxx-relunk(.exe)`, `mhgugame.dll` / `.so`, `mhguxx-relunk-updater(.exe)`, the bundled DLLs, `licenses\`,
+On Windows that writes `dist\Windows-MHGUXX-Relink.0.10.4.zip`; on Linux (or in WSL, with `B=build-linux
+O=obj-linux`) `dist/Linux-MHGUXX-Relink.0.10.4.tar.gz`, which keeps the programs executable. Each holds one folder
+with `mhguxx-relink(.exe)`, `mhgugame.dll` / `.so`, `mhguxx-relink-updater(.exe)`, the bundled DLLs, `licenses\`,
 `bonus\system` (from `BONUS`, else left empty), and empty `data\`, `mods\` and `cheats\` folders; never anything of
 the game's, or the build folder's settings, caches or mods. `make dist` prints each archive's SHA-256. It stops if
 `tools/gen.py` or the other translator sources changed since the last `make gen`: run that first.
 
 On Windows, when the Android SDK is installed (see [docs/research/android.md](docs/research/android.md)), `make dist`
-then also writes `dist\Android-MHGUXX-Relunk.0.10.4.apk`: arm64 only, with `pipelines.list`, `licenses`, `touch-icons`, the
+then also writes `dist\Android-MHGUXX-Relink.0.10.4.apk`: arm64 only, with `pipelines.list`, `licenses`, `touch-icons`, the
 MHGU CLOUD screen (with `android/libs/`) and the bonus save inside, signed with the release key. `ANDROID_DIST=` leaves it out. Android only installs an update signed with
-the same key as the installed app, so every release needs that key: `%USERPROFILE%\.android\mhguxx-relunk-release.keystore`
-and its password in `mhguxx-relunk-release.keystore.pass` beside it. Keep both backed up and copy them to every PC that
+the same key as the installed app, so every release needs that key: `%USERPROFILE%\.android\mhguxx-relink-release.keystore`
+and its password in `mhguxx-relink-release.keystore.pass` beside it. Keep both backed up and copy them to every PC that
 makes releases. `make dist` stops when the key isn't there; it never makes a new one by itself. A new key means
 players have to uninstall first, and uninstalling deletes their game files and saves. (`make PLATFORM=android
 release-key` made it once.)
@@ -738,13 +738,13 @@ needs:
 python3 -m venv tools/venv && tools/venv/bin/pip install -r tools/requirements.txt
 make gen GAME=../mhgu/game       # as above: the folder holding exefs/ and romfs/
 make -j8 GAME=../mhgu/game
-cd build && ./mhguxx-relunk
+cd build && ./mhguxx-relink
 ```
 
-`build/` becomes the game folder exactly as on Windows: `mhguxx-relunk`, `mhgugame.so` with the recompiled game
+`build/` becomes the game folder exactly as on Windows: `mhguxx-relink`, `mhgugame.so` with the recompiled game
 code and `data/` as hard links to your game files, nothing else; the ini, caches and `mods/` are written beside
 them when it runs (`MHGU_HOME=<folder>` puts those there instead). Saves go to
-`$XDG_DATA_HOME/MHGUXX-Relunk/save`, default `~/.local/share/MHGUXX-Relunk/save` — the folder the Windows build
+`$XDG_DATA_HOME/MHGUXX-Relink/save`, default `~/.local/share/MHGUXX-Relink/save` — the folder the Windows build
 keeps them in under `%APPDATA%`, same layout, so moving a save across is copying `save_0`.
 
 From Windows, the Linux build can be made in WSL with Arch Linux (`wsl --install -d archlinux`), straight from the
@@ -771,7 +771,7 @@ buttons), and screenshots come out black there.
 | --- | --- |
 | `tools/` | the recompiler: `lifter.py` (ARM to C), `neon.py` (NEON / VFP), `gen.py` (whole modules), `nso.py`, test and research tools |
 | `runtime/` | the host side: CPU state, kernel and threads, Switch services (`services/`, `hle/`), networking (`net/`), the NVN graphics API on Vulkan (`nvn/`), settings, input, mods, the touch controls and the Windows cloud panel |
-| `updater/` | `mhguxx-relunk-updater`: installs the latest GitHub release over the game folder, then starts the game |
+| `updater/` | `mhguxx-relink-updater`: installs the latest GitHub release over the game folder, then starts the game |
 | `docs/` | `STATUS.md`: progress, design notes, reverse-engineering findings, debug options; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | the Android app: manifest, Java activities (including the MHGU CLOUD screen and `mhsave` converters), `android/libs/` cloud JARs and the APK build (`apk.mk`) |
 | `server/` | the hub (LDN) servers for online multiplayer: `server/original/` (original Go server, [build and run](server/original/README.md)) and `server/federated/` (Go, Python and Rust MHGF v3 federation); overview in [server/README.md](server/README.md) |
@@ -782,7 +782,7 @@ buttons), and screenshots come out black there.
 
 ## License
 
-MHGUXX-Relunk in this repository — including the MHGU CLOUD save feature (`cloud/`) and the federated hub servers
+MHGUXX-Relink in this repository — including the MHGU CLOUD save feature (`cloud/`) and the federated hub servers
 (`server/federated/`) — is under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0, `LICENSE`),
 Copyright (c) 2026 MEKCCK. This repository is a fork of
 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp), Copyright (c) 2026 Rokk (originally published under

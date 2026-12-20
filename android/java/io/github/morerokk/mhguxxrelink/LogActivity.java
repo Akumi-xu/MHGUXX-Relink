@@ -6,7 +6,7 @@
 //     run's, or the one being written) and never starts the game
 // It runs in a process of its own (AndroidManifest.xml), so the dialog stays up if the game, starting behind it,
 // crashes again. LogProvider hands the file to the other app.
-package io.github.morerokk.mhguxxrelunk;
+package io.github.morerokk.mhguxxrelink;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -20,7 +20,7 @@ import android.widget.Toast;
 import java.io.File;
 
 public class LogActivity extends Activity {
-    public static final String CRASH = "io.github.morerokk.mhguxxrelunk.CRASH";
+    public static final String CRASH = "io.github.morerokk.mhguxxrelink.CRASH";
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -53,7 +53,7 @@ public class LogActivity extends Activity {
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_STREAM, uri);
-        send.putExtra(Intent.EXTRA_SUBJECT, "MHGUXX-Relunk " + name);
+        send.putExtra(Intent.EXTRA_SUBJECT, "MHGUXX-Relink " + name);
         send.setClipData(ClipData.newRawUri(name, uri));  // (the read grant goes with the chooser to the app picked)
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {

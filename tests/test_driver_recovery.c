@@ -81,7 +81,7 @@ static int there(const char *home, const char *name) {
 static void case_marker(void) {
     const char *home = folder("marker");
     char driver[1024] = "x";
-    const char *bad = "/data/user/0/io.github.morerokk.mhguxxrelunk/files/drivers/Turnip/libvulkan_freedreno.so";
+    const char *bad = "/data/user/0/io.github.morerokk.mhguxxrelink/files/drivers/Turnip/libvulkan_freedreno.so";
     CHECK(!driver_recovery_interrupted(home, driver, sizeof driver) && !driver[0]);
     CHECK(driver_recovery_arm(home, bad));
     CHECK(driver_recovery_interrupted(home, driver, sizeof driver) && !strcmp(driver, bad));

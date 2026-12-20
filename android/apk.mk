@@ -2,10 +2,10 @@
 # SDL's Java sources (javac + d8 -> classes.dex), the manifest (aapt2), the assets, then the libraries (without their
 # debug info, stored uncompressed and 16 KB aligned: Android maps them straight from the APK; the build folder keeps
 # them whole, for symbols in crash backtraces), aligned (zipalign) and signed (apksigner).
-#   make PLATFORM=android ABI=x86_64            build-android/MHGUXX-Relunk.apk: every ABI built so far
+#   make PLATFORM=android ABI=x86_64            build-android/MHGUXX-Relink.apk: every ABI built so far
 #                                                 (build-android/lib/<abi>/), signed with the SDK's debug key
 #   make PLATFORM=android ABI=x86_64 install    that APK onto the running emulator / the connected phone (adb)
-#   make PLATFORM=android dist VERSION=0.13.0   the release: dist/Android-MHGUXX-Relunk.<version>.apk, arm64-v8a only,
+#   make PLATFORM=android dist VERSION=0.13.0   the release: dist/Android-MHGUXX-Relink.<version>.apk, arm64-v8a only,
 #                                                 signed with the release key (on Windows, make dist does this too)
 #   make PLATFORM=android release-key           that key, once ever (below)
 # The assets are what a PC release has beside the exe: pipelines.list, licenses/ and bonus/system (BONUS), which the
@@ -15,10 +15,10 @@ BUILD_TOOLS := $(lastword $(sort $(wildcard $(ANDROID_SDK)/build-tools/*)))
 ANDROID_JAR := $(lastword $(sort $(wildcard $(ANDROID_SDK)/platforms/android-*/android.jar)))
 TARGET_API  := $(patsubst android-%,%,$(notdir $(patsubst %/,%,$(dir $(ANDROID_JAR)))))
 ADB         := $(ANDROID_SDK)/platform-tools/adb
-APK         := $(B)/MHGUXX-Relunk.apk
+APK         := $(B)/MHGUXX-Relink.apk
 APK_O       := obj-android/apk
 JAVA_SRC    := $(SDL3_DIR)/src/android-project/app/src/main/java/org/libsdl/app
-APP_JAVA    := $(wildcard android/java/io/github/morerokk/mhguxxrelunk/*.java)  # (the app's own: the import)
+APP_JAVA    := $(wildcard android/java/io/github/morerokk/mhguxxrelink/*.java)  # (the app's own: the import)
 APP_JAVA    += $(wildcard android/java/io/github/mhsave/*.java)  # (cloud saves: WebDAV, save conversion, ZIP)
 CLOUD_JARS  := $(wildcard android/libs/*.jar)  # (the cloud page's dependencies: okhttp, okio, kotlin-stdlib, annotations)
 APP_RES     := $(wildcard android/res/*/*)  # (the Android TV home screen's banner, the launcher icon)
@@ -28,7 +28,7 @@ DEBUG_KEY   := $(HOME)/.android/debug.keystore
 # with a random password in the .pass file beside it: keep both safe, and copy them to every PC that makes releases.
 # (In the Windows profile's .android, where the SDK keeps its own: MSYS2's HOME isn't the same in every shell, and
 # make dist never makes a new key by itself.)
-RELEASE_KEY ?= $(or $(call to_unix,$(USERPROFILE)),$(HOME))/.android/mhguxx-relunk-release.keystore
+RELEASE_KEY ?= $(or $(call to_unix,$(USERPROFILE)),$(HOME))/.android/mhguxx-relink-release.keystore
 RELEASE_PASS = $(RELEASE_KEY).pass
 # versionCode: the commits so far (grows with every build of a newer commit); versionName: the build's VERSION
 APK_VERSION_CODE := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
@@ -44,7 +44,7 @@ DEBUG_SIGN   = --ks "$(call win_path,$(DEBUG_KEY))" --ks-pass pass:android --key
 # serves adb's incremental install, and would leave an .idsig file beside the APK in dist/)
 RELEASE_SIGN = --ks "$(call win_path,$(RELEASE_KEY))" --ks-pass "file:$(call win_path,$(RELEASE_PASS))" \
                --v4-signing-enabled false
-DIST_APK     = $(DIST)/Android-MHGUXX-Relunk.$(VERSION).apk
+DIST_APK     = $(DIST)/Android-MHGUXX-Relink.$(VERSION).apk
 
 # $(call pack_apk,<apk>,<ABIs>,<apksigner's key options>)
 define pack_apk
@@ -88,7 +88,7 @@ release-key:
 	@$(PY) -c "import secrets; print(secrets.token_urlsafe(24), end='')" > "$(RELEASE_PASS)"
 	"$(JDK)/bin/keytool" -genkeypair -keystore "$(call win_path,$(RELEASE_KEY))" -storetype PKCS12 \
 	    -storepass:file "$(call win_path,$(RELEASE_PASS))" -keypass:file "$(call win_path,$(RELEASE_PASS))" \
-	    -alias mhguxx-relunk -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=MHGUXX-Relunk"
+	    -alias mhguxx-relink -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=MHGUXX-Relink"
 	@echo "apk: made the release key $(RELEASE_KEY) (password in $(RELEASE_PASS)): back both up, every release needs them"
 $(RELEASE_KEY):
 	@echo "dist: no release key $@: copy it (with its .pass) from the PC that made the earlier releases,"; \

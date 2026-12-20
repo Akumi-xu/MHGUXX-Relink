@@ -7,7 +7,7 @@
 
 #include "updater.h"
 
-#define USER_AGENT "MHGUXX-Relunk-updater/" MHGU_VERSION
+#define USER_AGENT "MHGUXX-Relink-updater/" MHGU_VERSION
 #define GITHUB_JSON "application/vnd.github+json"
 
 #ifdef _WIN32

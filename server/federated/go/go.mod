@@ -1,4 +1,4 @@
-module github.com/MHRelink/MHGUXX-Relunk/server/federated/go
+module github.com/MHRelink/MHGUXX-Relink/server/federated/go
 
 go 1.22
 

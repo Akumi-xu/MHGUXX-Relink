@@ -7,7 +7,7 @@
 //
 // Started by runtime/platform/android.c (begin), which waits for state() to leave RUNNING. Its own window is see
 // through: only its dialogs show, over the game.
-package io.github.morerokk.mhguxxrelunk;
+package io.github.morerokk.mhguxxrelink;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -102,9 +102,9 @@ public class ImportActivity extends Activity {
             ? "Pick a mod's folder (for example in Download). The app checks it has the layout the game loads mods "
               + "from, offers to fix it if it doesn't, and copies it into the mods folder. Restart the app afterwards to load it."
             : mode == FILES_FOLDER
-            ? "Pick a folder for the app's files: the settings (mhguxx-relunk.ini), the save, mods, cheats, screenshots and log.txt, "
+            ? "Pick a folder for the app's files: the settings (mhguxx-relink.ini), the save, mods, cheats, screenshots and log.txt, "
               + "so you can open them with the file managers on this device (the app's own folder, in Android/data, can't be "
-              + "opened by them). For example a new MHGUXX-Relunk folder in the device's storage; if you used one before (and "
+              + "opened by them). For example a new MHGUXX-Relink folder in the device's storage; if you used one before (and "
               + "reinstalled the app), pick it again. The app copies its files there (it asks before replacing older files already there) and uses "
               + "that folder from now on" + (closes ? ", then closes: start it again to play." : ".") + " The game files are not "
               + "copied: they are used where they are. The app reads and writes the folder itself, so Android asks you to allow "
@@ -728,7 +728,7 @@ public class ImportActivity extends Activity {
         if (path.contains("/Android/data") || path.contains("/Android/obb")) {
             fail("Android doesn't let apps use other apps' Android/data folders: pick another folder."); return;
         }
-        if (path.length() > 240 || path.matches("(?s).*[;#\\r\\n].*")) {  // (what mhguxx-relunk.ini can hold: runtime/config.c)
+        if (path.length() > 240 || path.matches("(?s).*[;#\\r\\n].*")) {  // (what mhguxx-relink.ini can hold: runtime/config.c)
             fail("The app can't remember that folder (" + path + "): pick one with a shorter name, without ; or #."); return;
         }
         folderPath = path;
@@ -737,7 +737,7 @@ public class ImportActivity extends Activity {
         dialog().setTitle(title())
             .setMessage((mode == GAME_FOLDER ? "To read the game files in that folder itself" : mode == FILES_FOLDER ? "To keep its files in that folder"
                          : "To read and write the save in that folder itself")
-                        + ", the app needs \"All files access\". The next screen is Android's own: turn it on for MHGUXX-Relunk, then go back.")
+                        + ", the app needs \"All files access\". The next screen is Android's own: turn it on for MHGUXX-Relink, then go back.")
             .setPositiveButton("Continue", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int w) {
                     try {
@@ -790,7 +790,7 @@ public class ImportActivity extends Activity {
     // then point at them) nor the shader cache (made again) nor this run's log. The native side
     // (runtime/platform/android.c) then notes the folder in files-folder.txt.
     private static final Set<String> COPIED = new LinkedHashSet<>(java.util.Arrays.asList(
-        "mhguxx-relunk.ini", "save", "mods", "cheats", "shots", "bonus", "env.txt", "crash-log.txt", "pipelines.list",
+        "mhguxx-relink.ini", "save", "mods", "cheats", "shots", "bonus", "env.txt", "crash-log.txt", "pipelines.list",
         "chat_box.txt", "forge_imgui.ini"));
 
     private void copyFiles(final File to) {
@@ -875,7 +875,7 @@ public class ImportActivity extends Activity {
             @Override public void run() {
                 String error = null;
                 final int[] counts = new int[3];  // copied, kept, replaced
-                final boolean existing = new File(to, "mhguxx-relunk.ini").isFile();
+                final boolean existing = new File(to, "mhguxx-relink.ini").isFile();
                 try {
                     long total = 0;
                     for (File f : files) total += f.length();
@@ -944,7 +944,7 @@ public class ImportActivity extends Activity {
     // of its own or its settings name a game files folder already.
     private static void pointGameFolder(File from, File to) throws IOException {
         if (!new File(from, "data/exefs/main").isFile() || new File(to, "data/exefs/main").isFile()) return;
-        File ini = new File(to, "mhguxx-relunk.ini");
+        File ini = new File(to, "mhguxx-relink.ini");
         List<String> lines = new ArrayList<>();
         if (ini.isFile()) {
             try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(ini))) {

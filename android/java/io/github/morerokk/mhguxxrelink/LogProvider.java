@@ -1,7 +1,7 @@
 // The logs as content:// links for LogActivity's share (Android gives no app a file:// path of another's): only
 // log.txt and crash-log.txt of the app's files folder (FilesFolder), read only, to the app the player shared them with (a grant per share;
 // not exported). In LogActivity's process.
-package io.github.morerokk.mhguxxrelunk;
+package io.github.morerokk.mhguxxrelink;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -15,7 +15,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 
 public class LogProvider extends ContentProvider {
-    public static final String AUTHORITY = "io.github.morerokk.mhguxxrelunk.logs";
+    public static final String AUTHORITY = "io.github.morerokk.mhguxxrelink.logs";
     public static final String LOG = "log.txt", CRASH_LOG = "crash-log.txt";
 
     public static Uri uri(String name) { return Uri.parse("content://" + AUTHORITY + "/" + name); }
@@ -44,7 +44,7 @@ public class LogProvider extends ContentProvider {
         MatrixCursor c = new MatrixCursor(projection, 1);
         Object[] row = new Object[projection.length];
         for (int i = 0; i < projection.length; i++)
-            row[i] = OpenableColumns.DISPLAY_NAME.equals(projection[i]) ? "MHGUXX-Relunk-" + f.getName()
+            row[i] = OpenableColumns.DISPLAY_NAME.equals(projection[i]) ? "MHGUXX-Relink-" + f.getName()
                    : OpenableColumns.SIZE.equals(projection[i]) ? (Object)f.length() : null;
         c.addRow(row);
         return c;

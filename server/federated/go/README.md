@@ -192,7 +192,7 @@ player_names(friend_code TEXT, name TEXT, first_seen INTEGER, last_seen INTEGER,
 > 封禁表 `banned_ips` 使用联合主键 `(ip, friend_code)`：同一 IP 可以同时归属多个被封好友码；解封其中一个不会误放仍被其他好友码封禁的 IP。启动时会自动把旧版单主键 `(ip)` 的数据库迁移成联合主键。
 
 
-> link protocol 5（MHGUXX-Relunk 0.23.0+）：默认 `-link-pool 3-5`；支持 HOST 附带 mod/作弊码列表、HOSTED flags、MODS(9) 更新、HUBS5(23) 返回列表。联邦远程 hub 的 mod 列表暂不跨节点传递（返回空列表）。
+> link protocol 5（MHGUXX-Relink 0.23.0+）：默认 `-link-pool 3-5`；支持 HOST 附带 mod/作弊码列表、HOSTED flags、MODS(9) 更新、HUBS5(23) 返回列表。联邦远程 hub 的 mod 列表暂不跨节点传递（返回空列表）。
 
 
 > MHGF v3.5：HELLO3 尾部能力字节 + 扩展帧 64/65，联邦 hub 广告可携带 host 的 mod 列表，旧 v3 节点自动回退到原格式（mod 列表仅对新版节点可见）。详见 `docs/FEDERATION-V3.md`。

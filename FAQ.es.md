@@ -6,28 +6,28 @@
 
 ## ¿Cómo paso mis partidas guardadas desde un emulador?
 
-Inicia MHGUXX-Relunk una vez para que se cree la carpeta de guardado. Deberías tener una carpeta de guardado en esta
+Inicia MHGUXX-Relink una vez para que se cree la carpeta de guardado. Deberías tener una carpeta de guardado en esta
 ubicación:
-- **Windows:** `%AppData%/MHGUXX-Relunk/save/`
-- **Linux:** `~/.local/share/MHGUXX-Relunk/save/`
-	- Si `$XDG_DATA_HOME` está definida, está en `$XDG_DATA_HOME/MHGUXX-Relunk/save/`
+- **Windows:** `%AppData%/MHGUXX-Relink/save/`
+- **Linux:** `~/.local/share/MHGUXX-Relink/save/`
+	- Si `$XDG_DATA_HOME` está definida, está en `$XDG_DATA_HOME/MHGUXX-Relink/save/`
 
 Copia los archivos `system` y `system_backup` de tu emulador a esta carpeta.
 
 Si quieres volver a jugar en un emulador, simplemente copia estas partidas de vuelta. Las partidas guardadas son
-compatibles entre MHGUXX-Relunk y los emuladores, y siempre lo serán.
+compatibles entre MHGUXX-Relink y los emuladores, y siempre lo serán.
 
 ## ¿Cómo actualizo desde la antigua app de Android?
 
-El paquete de Android cambió de `io.github.morerokk.mhgurecomp` a `io.github.morerokk.mhguxxrelunk`, así que
-MHGUXX-Relunk es una app aparte y no se instala encima de la antigua (la antigua queda al lado).
+El paquete de Android cambió de `io.github.morerokk.mhgurecomp` a `io.github.morerokk.mhguxxrelink`, así que
+MHGUXX-Relink es una app aparte y no se instala encima de la antigua (la antigua queda al lado).
 
 - Si la antigua app usaba una **carpeta de archivos** elegida (pestaña Android), instala la nueva y elige la misma
-  carpeta: las partidas, mods y ajustes siguen ahí, y el antiguo `mhgurecomp.ini` pasa a `mhguxx-relunk.ini` al
+  carpeta: las partidas, mods y ajustes siguen ahí, y el antiguo `mhgurecomp.ini` pasa a `mhguxx-relink.ini` al
   primer arranque.
 - Si la antigua usaba su propia carpeta de app, copia `save`, `mods`, `cheats`, `shots`, `bonus` y `mhgurecomp.ini`
   de `Android/data/io.github.morerokk.mhgurecomp/files/` a la carpeta de la nueva app
-  (`Android/data/io.github.morerokk.mhguxxrelunk/files/`) o a una carpeta compartida elegida, y luego inicia la
+  (`Android/data/io.github.morerokk.mhguxxrelink/files/`) o a una carpeta compartida elegida, y luego inicia la
   nueva app. Usa adb o la exportación/importación de la antigua app; Android 11+ oculta `Android/data` a los gestores
   de archivos.
 - Las credenciales de la nube son por app: inicia sesión otra vez en la nueva. Después puedes desinstalar la antigua.
@@ -36,7 +36,7 @@ En Windows/Linux, la antigua carpeta de datos `MHGURecomp` y `mhgurecomp.ini` se
 
 ## ¿Cómo me mantengo al día con las actualizaciones?
 
-Puedes iniciar el juego con `mhguxx-relunk-updater.exe` en Windows (o simplemente `mhguxx-relunk-updater` en Linux). Si hay
+Puedes iniciar el juego con `mhguxx-relink-updater.exe` en Windows (o simplemente `mhguxx-relink-updater` en Linux). Si hay
 una actualización disponible, el juego se actualizará; si no, se iniciará automáticamente. Puedes usarlo como acceso
 directo principal para iniciar el juego, o simplemente ejecutarlo de vez en cuando.
 
@@ -67,17 +67,17 @@ segunda pantalla al estilo de MHXX. No tengo el tiempo ni la energía para dar s
 Sí. Hay [juego cruzado con emuladores](README.es.md#juego-cruzado-con-emuladores-experimental) en el menú de ajustes
 F1, que incluye servidores compatibles con emuladores ya integrados.
 
-Haz que un jugador de MHGUXX-Relunk aloje el tipo de servidor adecuado y únete a él desde el emulador. Para ello, el
+Haz que un jugador de MHGUXX-Relink aloje el tipo de servidor adecuado y únete a él desde el emulador. Para ello, el
 anfitrión tendrá que abrir puertos (port forwarding) o usar una LAN virtual como Radmin o tailscale.
 
 Evita jugar en servidores públicos de emuladores sin el permiso de quien aloja ese servidor.
 
-### Cómo configurar Ryujinx para jugar con jugadores de MHGUXX-Relunk
+### Cómo configurar Ryujinx para jugar con jugadores de MHGUXX-Relink
 
 Ryujinx y Ryubing lo han puesto irritantemente difícil: no se puede configurar un servidor LDN desde la interfaz, hay
 que ponerlo en el archivo config.json.
 
-**Lo ideal es que el jugador de MHGUXX-Relunk sea el anfitrión y siga estos pasos:**
+**Lo ideal es que el jugador de MHGUXX-Relink sea el anfitrión y siga estos pasos:**
 
 - Averigua tu IP pública (por ejemplo, en whatismyip.com)
 - Asegúrate de que el puerto predeterminado (30456) está redirigido a tu PC, tanto TCP como UDP
@@ -96,13 +96,13 @@ que ponerlo en el archivo config.json.
 
 Sí, con la función de [juego cruzado con emuladores](README.es.md#juego-cruzado-con-emuladores-experimental).
 
-Haz que un jugador de MHGUXX-Relunk aloje RyuServe, y que los jugadores de gu-native se unan mediante el juego cruzado de
+Haz que un jugador de MHGUXX-Relink aloje RyuServe, y que los jugadores de gu-native se unan mediante el juego cruzado de
 Ryujinx. Para ello, el anfitrión tendrá que abrir puertos (port forwarding) o usar una LAN virtual como Radmin o
 tailscale.
 
 Ahora mismo *no es posible* jugar con gu-native en el servidor LDN público predeterminado (el que no es de
 emuladores): son dos proyectos distintos y la red funciona de otra manera. Por favor, no intentes poner la dirección
-del servidor predeterminado de MHGUXX-Relunk en gu-native, no funcionará.
+del servidor predeterminado de MHGUXX-Relink en gu-native, no funcionará.
 
 ## He oído que el juego da fallos a tasas de fotogramas altas. ¿Debería limitarlo a 30 FPS?
 
@@ -116,12 +116,12 @@ En emuladores, usa el mod [High FPS Fixes](https://gamebanana.com/mods/739130), 
 
 ## ¡Mi juego se cierra / he encontrado un error!
 
-[Abre un issue.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose) Asegúrate de incluir el archivo log.txt de
+[Abre un issue.](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) Asegúrate de incluir el archivo log.txt de
 la carpeta del juego.
 
 ## ¿Dónde puedo pedir nuevas funciones?
 
-[Abre un issue.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)
+[Abre un issue.](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)
 
 ## ¿Dónde puedo encontrar mods?
 
@@ -130,5 +130,5 @@ la carpeta del juego.
 - Discord de MHGU Mod Community: https://discord.gg/mdNPWfKBXf
 - Otras fuentes en internet
 
-Los mods que funcionan en emuladores también funcionan en MHGUXX-Relunk. Lo mismo ocurre a la inversa: casi todos los mods
-de MHGUXX-Relunk funcionan también en emuladores.
+Los mods que funcionan en emuladores también funcionan en MHGUXX-Relink. Lo mismo ocurre a la inversa: casi todos los mods
+de MHGUXX-Relink funcionan también en emuladores.

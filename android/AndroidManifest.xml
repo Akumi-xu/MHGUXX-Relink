@@ -25,7 +25,7 @@
     <!-- Settings > Android > Save folder: a folder outside the app's own (for syncing the save), only when chosen -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
-    <application android:label="MHGUXX-Relunk"
+    <application android:label="MHGUXX-Relink"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
         android:allowBackup="false"
@@ -37,8 +37,8 @@
         android:enableOnBackInvokedCallback="false"
         android:hardwareAccelerated="true">
 
-        <activity android:name="io.github.morerokk.mhguxxrelunk.MHGUActivity"
-            android:label="MHGUXX-Relunk"
+        <activity android:name="io.github.morerokk.mhguxxrelink.MHGUActivity"
+            android:label="MHGUXX-Relink"
             android:screenOrientation="sensorLandscape"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"
@@ -56,25 +56,25 @@
         <!-- log.txt out to another app (android/java: LogActivity.java): after a crash, or from the Share log shortcut. A
              process of its own, so its dialog outlives the game crashing again behind it. Exported: the launcher starts
              it from the shortcut (all it can do is offer the log to share). -->
-        <activity android:name="io.github.morerokk.mhguxxrelunk.LogActivity"
+        <activity android:name="io.github.morerokk.mhguxxrelink.LogActivity"
             android:process=":log"
-            android:taskAffinity="io.github.morerokk.mhguxxrelunk.log"
+            android:taskAffinity="io.github.morerokk.mhguxxrelink.log"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true"
             android:exported="true" />
-        <provider android:name="io.github.morerokk.mhguxxrelunk.LogProvider"
+        <provider android:name="io.github.morerokk.mhguxxrelink.LogProvider"
             android:authorities="__APP_ID__.logs"
             android:process=":log"
             android:exported="false"
             android:grantUriPermissions="true" />
         <!-- the game files / save import (android/java: ImportActivity.java): see through, its dialogs over the game -->
-        <activity android:name="io.github.morerokk.mhguxxrelunk.ImportActivity"
+        <activity android:name="io.github.morerokk.mhguxxrelink.ImportActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true"
             android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false" />
         <!-- restarts the app after a driver choice (RestartActivity.java): its own process, so it outlives the app's -->
-        <activity android:name="io.github.morerokk.mhguxxrelunk.RestartActivity"
+        <activity android:name="io.github.morerokk.mhguxxrelink.RestartActivity"
             android:process=":restart"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true"
@@ -82,7 +82,7 @@
         <!-- the cloud save page (android/java: CloudActivity.java): its layout is drawn for 1280x720 landscape and
              scaled to the screen, so landscape; its screens and state survive the changes it lists. Started by
              MHGUActivity.openCloud (the settings menu's MHGU CLOUD row, runtime/settings_panel.cpp). -->
-        <activity android:name="io.github.morerokk.mhguxxrelunk.CloudActivity"
+        <activity android:name="io.github.morerokk.mhguxxrelink.CloudActivity"
             android:exported="false" android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|uiMode" />
     </application>

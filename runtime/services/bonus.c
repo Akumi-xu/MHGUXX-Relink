@@ -4,8 +4,8 @@
 // (`system`), so every character slot sees them. The quests' own files are in the RomFS; the server only said which
 // ones were out, and the item packs and Palicos came from it. That server can't be reached from the port, so the
 // downloads are taken from a save that has them instead: a "donor" `system` file in the bonus folder beside
-// mhguxx-relunk.exe (bonus\system; with a game folder argument: in the current folder), else in the player's folder
-// (%APPDATA%\MHGUXX-Relunk\bonus\system); MHGU_BONUS_DIR overrides both.
+// mhguxx-relink.exe (bonus\system; with a game folder argument: in the current folder), else in the player's folder
+// (%APPDATA%\MHGUXX-Relink\bonus\system); MHGU_BONUS_DIR overrides both.
 //
 // Save file layout (MHGU v1.4.0, 0x4eb8bc bytes): a 0x24-byte header (+0x1c: data size, +0x34/+0x38/+0x3c: the three
 // character slots, relative to 0x24), then the shared data. Two regions hold the downloads, and in a save that never
@@ -17,7 +17,7 @@
 //                     [u32 size][ARC], 0x1c00 apart), then the challenge quests' records
 // When both are all zero in a save, the donor's are copied in; nothing else in the file is touched. A save that has
 // downloads of its own is left alone (claims, deleted quests and so on stay the game's business).
-// Only with BonusContent = On in mhguxx-relunk.ini (the default; Off: saves are never touched).
+// Only with BonusContent = On in mhguxx-relink.ini (the default; Off: saves are never touched).
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,7 +100,7 @@ void bonus_fill(const char *host_path) {
     if (strcmp(base, "system") && strcmp(base, "system_backup")) return;
     if (!config_live_bonus_content()) {  // (as saved now: a Save in the settings menu counts from the next open)
         static bool said;
-        if (!said) LOG("[bonus] bonus content off (mhguxx-relunk.ini BonusContent): saves left as they are\n");
+        if (!said) LOG("[bonus] bonus content off (mhguxx-relink.ini BonusContent): saves left as they are\n");
         said = true;
         return;
     }

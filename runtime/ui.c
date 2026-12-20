@@ -1,7 +1,7 @@
 // The game window and the host main thread's event loop (the guest runs on its own threads). The window is created
 // before the guest starts so the renderer can attach to it from the game's graphics thread.
 //   MHGU_HIDDEN=1     no visible window (test runs; controls then come only from MHGU_INPUT)
-// Display mode, size and the 3D resolution come from the settings (runtime/config.c, mhguxx-relunk.ini).
+// Display mode, size and the 3D resolution come from the settings (runtime/config.c, mhguxx-relink.ini).
 #include <stdlib.h>
 
 #include <SDL3/SDL.h>
@@ -108,7 +108,7 @@ static void fit_desktop(SDL_DisplayID d, int *w, int *h) {
 }
 
 // Where the window was when the game last closed, so it opens there again, on that monitor (issue #425): window.txt
-// beside mhguxx-relunk.ini, "x y maximized w h resolution-w resolution-h full mode", x and y the desktop position of the
+// beside mhguxx-relink.ini, "x y maximized w h resolution-w resolution-h full mode", x and y the desktop position of the
 // window's inside (SDL's), w and h its size, full whether it was closed full screen (Mode's: load_place). Only the windowed place is kept: full screen and maximized keep the place they
 // leave to, and follow the window to another monitor (Win+Shift+arrow) by moving it to the middle of that one, so full
 // screen opens on the monitor it was last on too. The size dragged to is kept while Resolution is the one it was kept
@@ -251,10 +251,10 @@ static void set_fullscreen(bool on) {
     if (on && !overlay_menu_open() && !chat_active() && !host_input_mouse_free()) SDL_HideCursor(); else SDL_ShowCursor();
 }
 
-// The window's icon. Windows takes it from the exe (extras/icon/mhguxx-relunk.rc) and Android from the launcher icon, so only
-// Linux sets one: extras/icon/mhguxx-relunk-128.png, built into the program (the path is relative to the repo, where make runs).
+// The window's icon. Windows takes it from the exe (extras/icon/mhguxx-relink.rc) and Android from the launcher icon, so only
+// Linux sets one: extras/icon/mhguxx-relink-128.png, built into the program (the path is relative to the repo, where make runs).
 #if !defined(_WIN32) && !defined(__ANDROID__)
-__asm__(".pushsection .rodata\n.globl mhgu_icon_png\nmhgu_icon_png:\n.incbin \"extras/icon/mhguxx-relunk-128.png\"\n"
+__asm__(".pushsection .rodata\n.globl mhgu_icon_png\nmhgu_icon_png:\n.incbin \"extras/icon/mhguxx-relink-128.png\"\n"
         ".globl mhgu_icon_png_end\nmhgu_icon_png_end:\n.popsection");
 extern const unsigned char mhgu_icon_png[], mhgu_icon_png_end[];
 #include <limits.h>
@@ -265,11 +265,11 @@ extern const unsigned char mhgu_icon_png[], mhgu_icon_png_end[];
 #include "platform.h"
 
 // A Linux executable can't carry an icon for the file manager, so the desktop finds the game through a launcher:
-// $XDG_DATA_HOME/applications/mhguxx-relunk.desktop (~/.local/share/applications) and the icon beside it in
-// icons/hicolor/128x128/apps/mhguxx-relunk.png, and a copy as "MHGUXX-Relunk.desktop" in the game's folder. Written at each
-// start when missing or out of date (the folder moved), so the app menu starts this copy: mhguxx-relunk-updater when it is
+// $XDG_DATA_HOME/applications/mhguxx-relink.desktop (~/.local/share/applications) and the icon beside it in
+// icons/hicolor/128x128/apps/mhguxx-relink.png, and a copy as "MHGUXX-Relink.desktop" in the game's folder. Written at each
+// start when missing or out of date (the folder moved), so the app menu starts this copy: mhguxx-relink-updater when it is
 // beside the game (it starts the game, and with Updates = Off only that), else the game. A launcher without the
-// X-MHGUXX-Relunk line is the player's own and left alone. The windows' app id is the launcher's name (SDL: the
+// X-MHGUXX-Relink line is the player's own and left alone. The windows' app id is the launcher's name (SDL: the
 // executable's name; the updater sets it), so the taskbar shows the icon too.
 static bool write_if_changed(const char *path, const void *data, size_t size) {
     FILE *f = fopen(path, "rb");
@@ -317,7 +317,7 @@ static void install_launcher(void) {
     else return;
     char *slash = strrchr(exe, '/');
     char run[PATH_MAX + 32];
-    snprintf(run, sizeof run, "%.*s/mhguxx-relunk-updater", (int)(slash - exe), exe);
+    snprintf(run, sizeof run, "%.*s/mhguxx-relink-updater", (int)(slash - exe), exe);
     if (access(run, X_OK) != 0) snprintf(run, sizeof run, "%s", exe);
 
     // Drop the pre-rename launchers and icon from the app menu and the game's folder.
@@ -329,18 +329,18 @@ static void install_launcher(void) {
     snprintf(legacy, sizeof legacy, "%s/icons/hicolor/128x128/apps/mhgurecomp.png", data);
     unlink(legacy);
 
-    snprintf(path, sizeof path, "%s/applications/mhguxx-relunk.desktop", data);
+    snprintf(path, sizeof path, "%s/applications/mhguxx-relink.desktop", data);
     FILE *f = fopen(path, "rb");
     if (f) {
         char old[8192];
         size_t n = fread(old, 1, sizeof old - 1, f);
         fclose(f);
         old[n] = 0;
-        if (!strstr(old, "\nX-MHGUXX-Relunk=true\n")) return;
+        if (!strstr(old, "\nX-MHGUXX-Relink=true\n")) return;
     }
     snprintf(dir, sizeof dir, "%s/icons/hicolor/128x128/apps", data);
     mkdirs(dir);
-    snprintf(path, sizeof path, "%s/mhguxx-relunk.png", dir);
+    snprintf(path, sizeof path, "%s/mhguxx-relink.png", dir);
     if (!write_if_changed(path, mhgu_icon_png, (size_t)(mhgu_icon_png_end - mhgu_icon_png))) {
         LOG("[ui] no app menu launcher: can't write %s\n", path);
         return;
@@ -349,18 +349,18 @@ static void install_launcher(void) {
     // and a copy dragged to Plasma's desktop showed a "?")
     char entry[4 * PATH_MAX + 512];
         int n = snprintf(entry, sizeof entry,
-                     "[Desktop Entry]\nType=Application\nName=MHGUXX-Relunk\nComment=MHGUXX-Relunk: Monster Hunter Generations Ultimate native runtime (MHXX support planned)\n"
+                     "[Desktop Entry]\nType=Application\nName=MHGUXX-Relink\nComment=MHGUXX-Relink: Monster Hunter Generations Ultimate native runtime (MHXX support planned)\n"
                      "Exec=\"%s\"\nPath=%.*s\nIcon=%s\nTerminal=false\nCategories=Game;\n"
-                     "StartupWMClass=mhguxx-relunk\nX-MHGUXX-Relunk=true\n",
+                     "StartupWMClass=mhguxx-relink\nX-MHGUXX-Relink=true\n",
                      run, (int)(slash - exe), exe, path);
     if (n <= 0 || (size_t)n >= sizeof entry) return;
     snprintf(dir, sizeof dir, "%s/applications", data);
     mkdirs(dir);
-    snprintf(path, sizeof path, "%s/mhguxx-relunk.desktop", dir);
+    snprintf(path, sizeof path, "%s/mhguxx-relink.desktop", dir);
     if (!write_if_changed(path, entry, (size_t)n)) LOG("[ui] no app menu launcher: can't write %s\n", path);
     // The same launcher beside the game, so the folder has something to click with the icon (file managers start an
     // executable .desktop file; a read-only folder just goes without)
-    snprintf(path, sizeof path, "%.*s/MHGUXX-Relunk.desktop", (int)(slash - exe), exe);
+    snprintf(path, sizeof path, "%.*s/MHGUXX-Relink.desktop", (int)(slash - exe), exe);
     if (write_if_changed(path, entry, (size_t)n)) chmod(path, 0755);
 }
 

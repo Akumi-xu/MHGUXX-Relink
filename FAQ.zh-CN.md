@@ -6,28 +6,28 @@
 
 ## 如何把模拟器上的存档转移过来？
 
-先运行一次 MHGUXX-Relunk，让它生成存档文件夹。存档文件夹应位于以下位置：
-- **Windows：** `%AppData%/MHGUXX-Relunk/save/`
-- **Linux：** `~/.local/share/MHGUXX-Relunk/save/`
-	- 如果设置了 `$XDG_DATA_HOME`，则位于 `$XDG_DATA_HOME/MHGUXX-Relunk/save/`
+先运行一次 MHGUXX-Relink，让它生成存档文件夹。存档文件夹应位于以下位置：
+- **Windows：** `%AppData%/MHGUXX-Relink/save/`
+- **Linux：** `~/.local/share/MHGUXX-Relink/save/`
+	- 如果设置了 `$XDG_DATA_HOME`，则位于 `$XDG_DATA_HOME/MHGUXX-Relink/save/`
 
 把模拟器中的 `system` 和 `system_backup` 文件复制到这个文件夹中。
 
-如果你想回到模拟器上玩，只需把这些存档复制回去即可。存档在 MHGUXX-Relunk 和模拟器之间可以互通，并且永远都会如此。
+如果你想回到模拟器上玩，只需把这些存档复制回去即可。存档在 MHGUXX-Relink 和模拟器之间可以互通，并且永远都会如此。
 
 ## 如何从旧版安卓应用升级？
 
-Android 包名已从 `io.github.morerokk.mhgurecomp` 改为 `io.github.morerokk.mhguxxrelunk`，因此 MHGUXX-Relunk 是独立应用，不能直接覆盖旧版（旧应用会保留在旁边）。
+Android 包名已从 `io.github.morerokk.mhgurecomp` 改为 `io.github.morerokk.mhguxxrelink`，因此 MHGUXX-Relink 是独立应用，不能直接覆盖旧版（旧应用会保留在旁边）。
 
-- 如果旧应用使用了自己选择的**文件文件夹**（Android 标签页），安装新应用并选择同一个文件夹：存档、模组和设置都在原处，旧的 `mhgurecomp.ini` 会在首次启动时改名为 `mhguxx-relunk.ini`。
-- 如果旧应用使用的是它自己的应用文件夹，请把 `Android/data/io.github.morerokk.mhgurecomp/files/` 里的 `save`、`mods`、`cheats`、`shots`、`bonus` 和 `mhgurecomp.ini` 复制到新应用的文件夹（`Android/data/io.github.morerokk.mhguxxrelunk/files/`）或你选择的共享文件夹，再启动新应用；旧文件夹可以用 adb 或旧应用的导出/导入功能访问（Android 11 及以上的文件管理器不能直接打开 `Android/data`）。
+- 如果旧应用使用了自己选择的**文件文件夹**（Android 标签页），安装新应用并选择同一个文件夹：存档、模组和设置都在原处，旧的 `mhgurecomp.ini` 会在首次启动时改名为 `mhguxx-relink.ini`。
+- 如果旧应用使用的是它自己的应用文件夹，请把 `Android/data/io.github.morerokk.mhgurecomp/files/` 里的 `save`、`mods`、`cheats`、`shots`、`bonus` 和 `mhgurecomp.ini` 复制到新应用的文件夹（`Android/data/io.github.morerokk.mhguxxrelink/files/`）或你选择的共享文件夹，再启动新应用；旧文件夹可以用 adb 或旧应用的导出/导入功能访问（Android 11 及以上的文件管理器不能直接打开 `Android/data`）。
 - 云存档凭据按应用隔离，需要在新应用里重新登录；之后可以卸载旧应用。
 
 Windows/Linux 上，旧的 `MHGURecomp` 数据目录和 `mhgurecomp.ini` 会在首次启动时自动迁移。
 
 ## 如何保持最新版本？
 
-在 Windows 上可以用 `mhguxx-relunk-updater.exe` 启动游戏（Linux 上为 `mhguxx-relunk-updater`）。如果有可用的更新，游戏会自动更新；如果没有，就会直接启动游戏。你可以把它当作默认的启动快捷方式，也可以只是偶尔运行一下。
+在 Windows 上可以用 `mhguxx-relink-updater.exe` 启动游戏（Linux 上为 `mhguxx-relink-updater`）。如果有可用的更新，游戏会自动更新；如果没有，就会直接启动游戏。你可以把它当作默认的启动快捷方式，也可以只是偶尔运行一下。
 
 更新器完全支持手柄操作，所以比如在 Steam Deck 上，你可以把它设为默认的游戏启动方式。
 
@@ -49,15 +49,15 @@ Android 版面向的是 AYN Thor 之类的掌机、NVIDIA SHIELD 之类的 Andro
 
 可以。F1 设置菜单中有[与模拟器跨平台联机](README.zh-CN.md#与模拟器跨平台联机实验性)功能，并内置了与模拟器兼容的服务器。
 
-让一名 MHGUXX-Relunk 玩家架设对应类型的服务器，然后从模拟器加入即可。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
+让一名 MHGUXX-Relink 玩家架设对应类型的服务器，然后从模拟器加入即可。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
 
 未经服务器架设者许可，请不要在公共模拟器服务器上游玩。
 
-### 如何设置 Ryujinx 来和 MHGUXX-Relunk 玩家一起玩
+### 如何设置 Ryujinx 来和 MHGUXX-Relink 玩家一起玩
 
 Ryujinx 和 Ryubing 把这件事弄得非常麻烦：界面里无法设置 LDN 服务器，必须在 config.json 文件中设置。
 
-**最好由 MHGUXX-Relunk 玩家做主机，并按以下步骤操作：**
+**最好由 MHGUXX-Relink 玩家做主机，并按以下步骤操作：**
 
 - 获取你的公网 IP（例如通过 whatismyip.com）
 - 确保默认端口（30456）的 TCP 和 UDP 都已转发到你的电脑
@@ -76,9 +76,9 @@ Ryujinx 和 Ryubing 把这件事弄得非常麻烦：界面里无法设置 LDN �
 
 可以，使用[与模拟器跨平台联机](README.zh-CN.md#与模拟器跨平台联机实验性)功能即可。
 
-让一名 MHGUXX-Relunk 玩家架设 RyuServe，gu-native 玩家则通过 Ryujinx 跨平台联机加入。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
+让一名 MHGUXX-Relink 玩家架设 RyuServe，gu-native 玩家则通过 Ryujinx 跨平台联机加入。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
 
-目前*无法*在默认的公共 LDN 服务器（非模拟器服务器）上与 gu-native 一起玩：它们是两个独立的项目，网络实现也不同。请不要尝试把 MHGUXX-Relunk 的默认服务器地址填进 gu-native，那样是行不通的。
+目前*无法*在默认的公共 LDN 服务器（非模拟器服务器）上与 gu-native 一起玩：它们是两个独立的项目，网络实现也不同。请不要尝试把 MHGUXX-Relink 的默认服务器地址填进 gu-native，那样是行不通的。
 
 ## 听说游戏在高帧率下会出 bug。我应该把帧率锁在 30 FPS 吗？
 
@@ -92,11 +92,11 @@ Ryujinx 和 Ryubing 把这件事弄得非常麻烦：界面里无法设置 LDN �
 
 ## 我的游戏崩溃了 / 我发现了一个 bug！
 
-[提交 issue。](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)请务必附上游戏文件夹中的 log.txt 文件。
+[提交 issue。](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)请务必附上游戏文件夹中的 log.txt 文件。
 
 ## 功能建议可以提在哪里？
 
-[提交 issue。](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)
+[提交 issue。](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)
 
 ## 在哪里可以找到模组？
 
@@ -105,4 +105,4 @@ Ryujinx 和 Ryubing 把这件事弄得非常麻烦：界面里无法设置 LDN �
 - MHGU Mod Community Discord：https://discord.gg/mdNPWfKBXf
 - 网上的其他各种来源
 
-能在模拟器上使用的模组，在 MHGUXX-Relunk 上也能用。反过来也一样，几乎所有 MHGUXX-Relunk 模组也能在模拟器上使用。
+能在模拟器上使用的模组，在 MHGUXX-Relink 上也能用。反过来也一样，几乎所有 MHGUXX-Relink 模组也能在模拟器上使用。

@@ -39,7 +39,7 @@ typedef struct MhguHost {
     uint32_t api;   // MHGU_ENGINE_MODULE_API of the host: at least the module's
     // Writes a line to the port's log (printf formats; the module adds its own [tag]).
     void (*log)(const char *fmt, ...);
-    // A setting by its key in mhguxx-relunk.ini ("FSR", "Resolution"...), spelled as the file spells it. It is the value the game
+    // A setting by its key in mhguxx-relink.ini ("FSR", "Resolution"...), spelled as the file spells it. It is the value the game
     // started with (environment overrides included), not a later Save in the settings menu. false: no such setting.
     bool (*setting)(const char *key, char *out, size_t out_size);
     // The module's own folder (absolute, with no trailing slash): where it keeps its files and the libraries it brings. A path

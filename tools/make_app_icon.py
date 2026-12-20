@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Rasterize the MHGUXX-Relunk app icon source (extras/icon/app-icon-h.svg) into the build's icon files.
+"""Rasterize the MHGUXX-Relink app icon source (extras/icon/app-icon-h.svg) into the build's icon files.
 
 usage: python3 tools/make_app_icon.py [<svg>]
 
 Needs: rsvg-convert (librsvg) and Pillow. Outputs:
-  extras/icon/mhguxx-relunk-128.png                 Linux window/launcher icon (runtime/ui.c)
-  extras/icon/mhguxx-relunk.ico                     Windows executable icon (16..256 px, extras/icon/mhguxx-relunk.rc)
-  extras/icon/mhguxx-relunk-updater-128.png / .ico  left as the updater's own Palico icon
+  extras/icon/mhguxx-relink-128.png                 Linux window/launcher icon (runtime/ui.c)
+  extras/icon/mhguxx-relink.ico                     Windows executable icon (16..256 px, extras/icon/mhguxx-relink.rc)
+  extras/icon/mhguxx-relink-updater-128.png / .ico  left as the updater's own Palico icon
   android/res/drawable-nodpi/ic_launcher_foreground.png  adaptive-icon foreground (icon centered in the 66/108 safe zone)
   android/res/drawable-nodpi/banner.png          Android TV banner (640x360)
 The source keeps its GPL-3.0-only header and license: see extras/icon/README.md and extras/icon/LICENSE.
@@ -59,11 +59,11 @@ def main():
     big = render(1024)
 
     # Linux window/launcher icon (runtime/ui.c embeds this file).
-    big.resize((128, 128), Image.LANCZOS).save(os.path.join(ICON_DIR, 'mhguxx-relunk-128.png'))
+    big.resize((128, 128), Image.LANCZOS).save(os.path.join(ICON_DIR, 'mhguxx-relink-128.png'))
 
     # Windows executable icon (16..256; the 256 entry is PNG-compressed by Pillow).
     sizes = [16, 24, 32, 48, 64, 128, 256]
-    big.resize((256, 256), Image.LANCZOS).save(os.path.join(ICON_DIR, 'mhguxx-relunk.ico'), format='ICO',
+    big.resize((256, 256), Image.LANCZOS).save(os.path.join(ICON_DIR, 'mhguxx-relink.ico'), format='ICO',
                                                 sizes=[(s, s) for s in sizes])
 
     # Adaptive icon foreground: 108dp canvas (432 px here), full icon at 72/108 (288 px) centered. The main ring
@@ -92,7 +92,7 @@ def main():
     banner.paste(icon, (34, 68), icon)
     bd = ImageDraw.Draw(banner)
     cx = 438
-    tracked(bd, 'MHGUXX-Relunk', font(40), cx, 101, GOLD, track=0.5, shadow=(0, 0, 0))
+    tracked(bd, 'MHGUXX-Relink', font(40), cx, 101, GOLD, track=0.5, shadow=(0, 0, 0))
     tracked(bd, 'MONSTER HUNTER', font(19), cx, 168, CREAM, track=3.2)
     tracked(bd, 'NATIVE RECOMPILATION RUNTIME', font(14), cx, 205, DIM, track=1.4)
     bd.line((294, 250, 600, 250), fill=(92, 66, 30), width=2)

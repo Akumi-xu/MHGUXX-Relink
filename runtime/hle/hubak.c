@@ -1,6 +1,6 @@
 // [Multiplayer] AutokickCheaters as a row of the game's own Create Hub window: page 1's last row, under Passcode (also in
 // the Hub's Hub Settings, the same window). It is the settings menu's setting itself: A on the row turns it on or off and
-// saves mhguxx-relunk.ini at once, and the row shows the setting as it is. Nothing about the hub changes.
+// saves mhguxx-relink.ini at once, and the row shows the setting as it is. Nothing about the hub changes.
 //
 // The window (main v1.4.0): its update 0x7e2bc8 (+0x18 on) runs a function by its state +0x50 (0 page 1, which +0x5a
 // makes Hub Settings; 1 page 2; 4 / 5 the searches). Its layout is eng\GUI\04_lobby\common\mtgP_set.gui

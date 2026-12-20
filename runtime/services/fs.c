@@ -97,7 +97,7 @@ static void writing(int d) { __atomic_add_fetch(&g_writing, d, __ATOMIC_ACQ_REL)
 bool fs_writing(void) { return __atomic_load_n(&g_writing, __ATOMIC_ACQUIRE) > 0; }
 
 #ifdef __ANDROID__
-// Event-driven auto cloud save prompt (XTH's cloud save improvements, MHGU-Xth 0.2.6, adapted to MHGUXX-Relunk's
+// Event-driven auto cloud save prompt (XTH's cloud save improvements, MHGU-Xth 0.2.6, adapted to MHGUXX-Relink's
 // save_0 layout): never scan/poll saves or copy them without the player's approval. A save of the main slot is two
 // commits a second or so apart (system, then system_backup); only when both committed is the save complete and Java
 // told (MHGUActivity.onGameSaveCompleted). nativeCloudSaveSnapshot returns the immutable system file only then and
@@ -120,7 +120,7 @@ static void cloud_save_completed(void) {
 // MHGUActivity.nativeCloudSaveSnapshot: the live system file (0x4eb8bc bytes) when no save write or commit is in
 // progress. The auto cloud save prompt uploads this snapshot; cloud_save_mu is the same mutex the commit updates
 // cloud_system_committed under, so a snapshot cannot see a half-committed pair.
-JNIEXPORT jbyteArray JNICALL Java_io_github_morerokk_mhguxxrelunk_MHGUActivity_nativeCloudSaveSnapshot(JNIEnv *env, jclass cls) {
+JNIEXPORT jbyteArray JNICALL Java_io_github_morerokk_mhguxxrelink_MHGUActivity_nativeCloudSaveSnapshot(JNIEnv *env, jclass cls) {
     (void)cls;
     jbyteArray result = NULL;
     pthread_mutex_lock(&cloud_save_mu);

@@ -3,7 +3,7 @@
 #   make PLATFORM=android ABI=x86_64      (the emulator)        make PLATFORM=android ABI=arm64-v8a      (phones)
 #
 # Each ABI builds its libraries into build-android/lib/<abi>/ (objects in obj-android/<abi>/), and the APK
-# (build-android/MHGUXX-Relunk.apk) holds every ABI built so far:
+# (build-android/MHGUXX-Relink.apk) holds every ABI built so far:
 #   libSDL3.so      SDL 3 (its Java activity in the APK starts the game)
 #   libmain.so      the runtime (SDL_main), with shaderc and FFmpeg linked in
 #   libmhgugame.so  the recompiled game code, linked against libmain.so for the runtime's functions
@@ -26,8 +26,8 @@ CXX       := $(LLVM)/clang++ --target=$(TRIPLE) -fPIC
 # 16 KB pages (newer phones): every library's segments aligned for them
 PAGE16    := -Wl,-z,max-page-size=16384
 
-# APP_ID: the package name in the built APK (a test build can sit next to the release: APP_ID=io.github.morerokk.mhguxxrelunk.test)
-APP_ID    ?= io.github.morerokk.mhguxxrelunk
+# APP_ID: the package name in the built APK (a test build can sit next to the release: APP_ID=io.github.morerokk.mhguxxrelink.test)
+APP_ID    ?= io.github.morerokk.mhguxxrelink
 
 EXE       := $(B)/lib/$(ABI)/libmain.so
 GAMELIB   := $(B)/lib/$(ABI)/libmhgugame.so

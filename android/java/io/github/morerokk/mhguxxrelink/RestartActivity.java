@@ -1,4 +1,4 @@
-package io.github.morerokk.mhguxxrelunk;
+package io.github.morerokk.mhguxxrelink;
 
 import android.app.Activity;
 import android.content.Intent;

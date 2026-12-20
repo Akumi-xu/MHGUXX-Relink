@@ -641,7 +641,7 @@ smithy, equipment box, item box, shop, map, options: hover there is unknown (the
 1. Build as usual (`make`). In the game: F1 (or Plus + Minus) > Controls > Game actions. Turn "Rebind game actions" and
    "Also in the game's menus" on, choose Controller or Keyboard and mouse, Confirm on an action > Set > press the input.
    Back, Save. It applies at once.
-2. Or in `mhguxx-relunk.ini`, for example Confirm on the bottom button and Cancel on the right one (menus and town), a
+2. Or in `mhguxx-relink.ini`, for example Confirm on the bottom button and Cancel on the right one (menus and town), a
    separate Interact, and mouse menus:
    ```ini
    [Actions]

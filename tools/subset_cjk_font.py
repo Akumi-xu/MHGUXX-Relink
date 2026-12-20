@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make extras/mhguxx-relunk-cjk.otf, the glyphs the menus' font (ImGui's ProggyVector: ASCII and Latin-1) lacks, shipped
+"""Make extras/mhguxx-relink-cjk.otf, the glyphs the menus' font (ImGui's ProggyVector: ASCII and Latin-1) lacks, shipped
 beside the program and merged into the menus' font from the start (runtime/overlay.cpp), from Noto Sans CJK SC.
 
 It is for the menu's own translations (runtime/settings_locale.h: Chinese, Korean) and for the text it shows but does
@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = "extras/mhguxx-relunk-cjk.otf"
+OUT = "extras/mhguxx-relink-cjk.otf"
 BLOCKS = [
     (0x2000, 0x206F),  # General Punctuation
     (0x2100, 0x214F),  # Letterlike Symbols

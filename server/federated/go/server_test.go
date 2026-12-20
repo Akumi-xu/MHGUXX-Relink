@@ -161,7 +161,7 @@ func TestMinProto(t *testing.T) {
 }
 
 // MaxProto: by default (100) a protocol of another port (MH4U's 0x4D01) is refused for every request;
-// MHGUXX-Relunk's protocols up to 100 and MHXX/MH Rise's own are served; 0 serves any. Lowering it while the
+// MHGUXX-Relink's protocols up to 100 and MHXX/MH Rise's own are served; 0 serves any. Lowering it while the
 // server runs takes the newer MHGU-compatible hubs off.
 func TestMaxProto(t *testing.T) {
 	const unknown = 0x4D01

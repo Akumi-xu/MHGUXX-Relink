@@ -1,16 +1,16 @@
 # Guidance for mod makers
 
-If you want to make a mod for Monster Hunter Generations Ultimate and you're using MHGUXX-Relunk to develop/build/test with, you should consider the following guidance.
+If you want to make a mod for Monster Hunter Generations Ultimate and you're using MHGUXX-Relink to develop/build/test with, you should consider the following guidance.
 
-There has been an increase lately in Forge plugins that could quite easily work on both emulators and MHGUXX-Relunk, but instead only work on MHGUXX-Relunk. This breaks cross-platform compatibility. It also means your mod is probably going to break a lot whenever I update MHGUXX-Relunk.
+There has been an increase lately in Forge plugins that could quite easily work on both emulators and MHGUXX-Relink, but instead only work on MHGUXX-Relink. This breaks cross-platform compatibility. It also means your mod is probably going to break a lot whenever I update MHGUXX-Relink.
 
 # Claude-written guidance ahead (proofread and edited by a real human)
 
-**Make normal Forge plugins that work on emulators.** MHGUXX-Relunk runs Forge plugins itself, so a plugin that works on
+**Make normal Forge plugins that work on emulators.** MHGUXX-Relink runs Forge plugins itself, so a plugin that works on
 Ryujinx with Forge works here too, with no extra effort. A plugin made "for the recomp" only works here, often only on
-the one version it was tested with, and leaves out everyone who plays on an emulator, and your mod is **VERY** likely to break on newer MHGUXX-Relunk versions.
+the one version it was tested with, and leaves out everyone who plays on an emulator, and your mod is **VERY** likely to break on newer MHGUXX-Relink versions.
 
-I can *only* absolutely 100% guarantee full compatibility with proper Forge mods. If your mod assumes recomp memory layouts, be prepared to spend a lot of time chasing strange bugs caused by MHGUXX-Relunk updates, and you will only have yourself to blame.
+I can *only* absolutely 100% guarantee full compatibility with proper Forge mods. If your mod assumes recomp memory layouts, be prepared to spend a lot of time chasing strange bugs caused by MHGUXX-Relink updates, and you will only have yourself to blame.
 
 ## Do
 

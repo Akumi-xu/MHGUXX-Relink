@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const OVERALL_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_DOWNLOAD: usize = 16 * 1024 * 1024;
-const USER_AGENT: &str = "MHGUXX-Relunk/0.1 (cloud saves)";
+const USER_AGENT: &str = "MHGUXX-Relink/0.1 (cloud saves)";
 const PROPFIND_BODY: &[u8] = br#"<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:"><d:prop><d:getlastmodified/><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>"#;
 

@@ -5,7 +5,7 @@
 //
 // Coordinates: window fractions (x 0..1 left to right, y 0..1 top to bottom, as SDL's finger events report); every
 // control is a circle of diameter size * the window's height, centred at (x, y) * the window's size. touch.txt beside
-// mhguxx-relunk.ini keeps a changed layout, one "name x y size hidden" a line.
+// mhguxx-relink.ini keeps a changed layout, one "name x y size hidden" a line.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>

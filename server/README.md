@@ -27,9 +27,9 @@ LIST/HOST/JOIN/ATTACH, HUBS4, session codes, PRESENCE, TCP splice and UDP relay 
 
 ```sh
 cd server/original
-go build -o mhguxx-relunk-hubserver .
+go build -o mhguxx-relink-hubserver .
 go test ./...
-./mhguxx-relunk-hubserver -addr :39510
+./mhguxx-relink-hubserver -addr :39510
 ```
 
 Flags, settings, Docker, systemd and the protocol reference (including link protocols 4 and 5):

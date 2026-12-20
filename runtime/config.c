@@ -1,4 +1,4 @@
-// Player settings (config.h): mhguxx-relunk.ini in the game folder (next to the executable, or MHGU_HOME; with a game
+// Player settings (config.h): mhguxx-relink.ini in the game folder (next to the executable, or MHGU_HOME; with a game
 // folder argument, the current folder). A missing file is written with the defaults, so
 // deleting it resets everything; keys that are missing or not understood keep their defaults (the log says which).
 //   MHGU_CONFIG=<path>   another settings file
@@ -214,7 +214,7 @@ uint32_t g_fsr_output[2];
 float g_fsr_lod_bias;
 
 static const char DEFAULT_INI[] =
-    "; MHGUXX-Relunk settings. Delete this file to reset to default settings, the file is regenerated.\n"
+    "; MHGUXX-Relink settings. Delete this file to reset to default settings, the file is regenerated.\n"
     "\n"
     "[Display]\n"
     "; Fullscreen, Windowed, Borderless\n"
@@ -805,14 +805,14 @@ static const char DEFAULT_INI[] =
     "; Default: 100\n"
     "MenuScale = 100\n"
     "\n"
-    "; What mhguxx-relunk-updater does when it is started: check GitHub for a newer release and ask before installing it,\n"
-    "; install it without asking, or only start the game. Starting mhguxx-relunk itself never checks or updates.\n"
+    "; What mhguxx-relink-updater does when it is started: check GitHub for a newer release and ask before installing it,\n"
+    "; install it without asking, or only start the game. Starting mhguxx-relink itself never checks or updates.\n"
     "; Ask, Auto, Off\n"
     "; Default: Ask\n"
     "Updates = Ask\n"
     "\n"
     "; PC only. The folder the save is kept in (the one that holds save_0), for example on another drive or in a synced\n"
-    "; folder. Empty: the default (%APPDATA%\\MHGUXX-Relunk\\save on Windows, ~/.local/share/MHGUXX-Relunk/save on Linux).\n"
+    "; folder. Empty: the default (%APPDATA%\\MHGUXX-Relink\\save on Windows, ~/.local/share/MHGUXX-Relink/save on Linux).\n"
     "; Your save is not moved: copy save_0 there yourself. Takes effect at the next start\n"
     "SaveLocation =\n"
     "\n"
@@ -928,7 +928,7 @@ static const char DEFAULT_INI[] =
 void config_path(char *buf, size_t size) {
     const char *e = getenv("MHGU_CONFIG");
     if (e && *e) { snprintf(buf, size, "%s", e); return; }
-    snprintf(buf, size, "mhguxx-relunk.ini");  // (started on its own the game runs in its folder, or MHGU_HOME: main.c)
+    snprintf(buf, size, "mhguxx-relink.ini");  // (started on its own the game runs in its folder, or MHGU_HOME: main.c)
 }
 
 // lower case, spaces and '_' / '-' removed: "Borderless Window" == "borderlesswindow"
@@ -1634,7 +1634,7 @@ static void migrate_hdr_scene(const char *path) {
 }
 #endif
 
-// The settings menu's language for a new player (no mhguxx-relunk.ini yet): the first of the system's preferred languages
+// The settings menu's language for a new player (no mhguxx-relink.ini yet): the first of the system's preferred languages
 // the menu has (Chinese for every zh locale: the translation is Simplified Chinese, closer to Traditional than English
 // is), else English. A saved Language always stays. MHGU_LOCALE=<language[-country]> (debug) stands for the system's.
 static int system_language(void) {

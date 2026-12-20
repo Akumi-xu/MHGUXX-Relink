@@ -25,24 +25,24 @@ Needs the Android SDK (default /c/Android/Sdk, or ANDROID_HOME) with `ndk`, `cma
 
     make PLATFORM=android ABI=x86_64 -j16        # the emulator's ABI: build-android/lib/x86_64, the APK
     make PLATFORM=android ABI=arm64-v8a -j16     # phones; the APK then holds both ABIs
-    make PLATFORM=android ABI=x86_64 install     # adb install -r build-android/MHGUXX-Relunk.apk
+    make PLATFORM=android ABI=x86_64 install     # adb install -r build-android/MHGUXX-Relink.apk
 
 The release (`make dist VERSION=...` on Windows, or `make PLATFORM=android dist VERSION=...`) is
-`dist/Android-MHGUXX-Relunk.<version>.apk`: arm64-v8a only (x86_64 is for the emulator; it would double the download),
-signed with the release key in `%USERPROFILE%\.android\mhguxx-relunk-release.keystore` (+ `.pass`; README.md "Making a
+`dist/Android-MHGUXX-Relink.<version>.apk`: arm64-v8a only (x86_64 is for the emulator; it would double the download),
+signed with the release key in `%USERPROFILE%\.android\mhguxx-relink-release.keystore` (+ `.pass`; README.md "Making a
 release"). The development APK is signed with the SDK's debug key instead, so the two can't update each other: switching
 between them on one device means uninstalling (and losing the app's folder).
 
 The first build of an ABI also builds SDL3 (shared, for SDL's Java activity), shaderc and FFmpeg for it (~3 min);
 objects go to obj-android/<abi>/. The APK is ~115 MB per ABI, nearly all of it the game code (libmhgugame.so).
 
-On the device everything lives in the app's folder, /sdcard/Android/data/io.github.morerokk.mhguxxrelunk/files (Android
+On the device everything lives in the app's folder, /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files (Android
 creates it at the first start, which then says the game files are missing): the game files in `data/exefs` and
-`data/romfs`, and beside them mhguxx-relunk.ini, log.txt, save/, mods/, cheats/, cache/, shots/. Copying the game files
+`data/romfs`, and beside them mhguxx-relink.ini, log.txt, save/, mods/, cheats/, cache/, shots/. Copying the game files
 with adb (from MSYS2: `MSYS_NO_PATHCONV=1`, Windows paths for the local side):
 
-    adb push C:/MHGURecompile/mhgu/game/exefs /sdcard/Android/data/io.github.morerokk.mhguxxrelunk/files/data/
-    adb push C:/MHGURecompile/mhgu/game/romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelunk/files/data/
+    adb push C:/MHGURecompile/mhgu/game/exefs /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files/data/
+    adb push C:/MHGURecompile/mhgu/game/romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files/data/
 
 (12.3 GB: ~3 minutes into the emulator.) Android starts apps without environment variables, so the debug ones come
 from `env.txt` in that folder, one `NAME=value` per line (runtime/platform/android.c): e.g. `MHGU_QUICKHUNT=101`,
@@ -172,7 +172,7 @@ its log: textures are checked by hashing, which may be part of that CPU time.
 
 - Home screen: a LEANBACK_LAUNCHER category beside LAUNCHER on the one activity, `android.software.leanback` not required
   (so phones are unaffected), and android:banner = android/res/drawable-nodpi/banner.png, the app icon
-  (extras/icon/app-icon-h.svg) with the MHGUXX-Relunk wordmark (it was a vector "MHGU" in drawable/banner.xml before
+  (extras/icon/app-icon-h.svg) with the MHGUXX-Relink wordmark (it was a vector "MHGU" in drawable/banner.xml before
   the icon/rename; apk.mk: aapt2 compile, then link). Android TV lists it under Installed Games.
 - `[Android] GameFolder` (config.c) is the folder holding exefs/ and romfs/, used in place: a Shield has less room than the
   12.3 GB they need, and adb can't create files in the app's Android/data folder on a USB drive set up as portable storage.

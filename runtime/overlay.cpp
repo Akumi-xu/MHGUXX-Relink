@@ -537,7 +537,7 @@ static void forge_style(ImGuiStyle &style) {  // Forge's own (source/forge/graph
 // The font the menus draw with (ImGui's default), which the glyphs of a translation are merged into
 static ImFont *g_ui_font;
 static std::string g_ui_cjk;  // a mod's MHGU-CJK.ttf merged into g_ui_font ("": none)
-static bool g_ui_release;     // the release's mhguxx-relunk-cjk.otf was merged into g_ui_font
+static bool g_ui_release;     // the release's mhguxx-relink-cjk.otf was merged into g_ui_font
 static bool g_han_tried;      // the system's Chinese glyphs were merged into g_ui_font, or no font for them was found
 static bool g_hangul_tried;   // the Korean glyphs were merged into g_ui_font, or no font for them was found
 
@@ -562,7 +562,7 @@ static std::string beside_program(const char *name) {
 }
 #endif
 
-// The release's glyphs beyond ImGui's font, beside the program: mhguxx-relunk-cjk.otf, a subset of Noto Sans CJK SC
+// The release's glyphs beyond ImGui's font, beside the program: mhguxx-relink-cjk.otf, a subset of Noto Sans CJK SC
 // (1.7 MB, made by tools/subset_cjk_font.py) with the translations' Chinese and Korean (runtime/settings_locale.h),
 // kana, and the arrows and shapes cheats and mods name buttons with. Merged from the start, the loading box included,
 // so the Language list's 中文 and 한국어 show in every language. On Android it is in the APK's assets (android/apk.mk):
@@ -726,10 +726,10 @@ static bool context_init(const char *font_path, const char *cjk_font, float font
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
         ImGuiIO &io = ImGui::GetIO();
-        io.IniFilename = "forge_imgui.ini";  // (window positions; in the game folder, beside mhguxx-relunk.ini)
+        io.IniFilename = "forge_imgui.ini";  // (window positions; in the game folder, beside mhguxx-relink.ini)
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
         io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-        io.BackendPlatformName = "mhguxx-relunk";
+        io.BackendPlatformName = "mhguxx-relink";
     }
     ImGuiIO &io = ImGui::GetIO();
     g_font_size = font_size > 0 ? font_size : 12.0f;
@@ -752,7 +752,7 @@ static bool context_init(const char *font_path, const char *cjk_font, float font
         if (font_merge(ui, mod.c_str())) g_ui_cjk = mod;
         else LOG("[overlay] Chinese glyphs: %s did not load\n", mod.c_str());
     }
-    std::string release = g_ui_release ? std::string() : release_font("mhguxx-relunk-cjk.otf");
+    std::string release = g_ui_release ? std::string() : release_font("mhguxx-relink-cjk.otf");
     if (!release.empty()) {
         if (font_merge(ui, release.c_str())) g_ui_release = true;
         else LOG("[overlay] CJK glyphs: %s did not load\n", release.c_str());

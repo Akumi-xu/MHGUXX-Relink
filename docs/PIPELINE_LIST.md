@@ -26,14 +26,14 @@ render state, nothing of the game itself.
 
 ## Steps (Windows)
 
-You need a build from this repository at or after commit 7cc82f1 (`make`; the game is `build\mhguxx-relunk.exe`).
+You need a build from this repository at or after commit 7cc82f1 (`make`; the game is `build\mhguxx-relink.exe`).
 
-1. Set the MSAA you want to record (F1 menu, Graphics & Audio, or `MSAA` in `build\mhguxx-relunk.ini`), restart if asked.
+1. Set the MSAA you want to record (F1 menu, Graphics & Audio, or `MSAA` in `build\mhguxx-relink.ini`), restart if asked.
 2. Play: walk through the town and do a few hunts in different areas. Everything you see is recorded in
    `build\cache\pipelines.bin` as you play; nothing else to do.
 3. Quit the game. Export, from the repository folder in PowerShell:
    ```powershell
-   $env:MHGU_PIPELIST_EXPORT = "$PWD\pipelines.list.new"; Start-Process build\mhguxx-relunk.exe
+   $env:MHGU_PIPELIST_EXPORT = "$PWD\pipelines.list.new"; Start-Process build\mhguxx-relink.exe
    ```
    The export happens at the first frame the game draws. `build\log.txt` then has a line like
    `[vk] pipeline list exported: ...\pipelines.list.new (1520 pipelines)`. Quit the game.
@@ -46,7 +46,7 @@ You need a build from this repository at or after commit 7cc82f1 (`make`; the ga
    list only grows.
 6. Commit `extras/pipelines.list`.
 
-On Linux the same, with `MHGU_PIPELIST_EXPORT=$PWD/pipelines.list.new ./build-linux/mhguxx-relunk` (or wherever the build
+On Linux the same, with `MHGU_PIPELIST_EXPORT=$PWD/pipelines.list.new ./build-linux/mhguxx-relink` (or wherever the build
 is) in step 3.
 
 ## Things to know

@@ -1,6 +1,6 @@
 # Mid-quest join (XTH live-join port)
 
-MHGUXX-Relunk adds **joining a quest that is already in progress** (中途加入 / live join), ported from the XTH
+MHGUXX-Relink adds **joining a quest that is already in progress** (中途加入 / live join), ported from the XTH
 fork of the original MHGU Recomp project (MHGU-Xth 0.2.6). Both the host of an ongoing quest and the hunter
 joining it can be in any of this project's network modes; the admission protocol rides in ordinary virtual UDP
 packets, so it needs no new transport.
@@ -23,7 +23,7 @@ Each ported file starts with:
 ```
 
 The wire formats, game-memory offsets, admission state machines, actor adapter and minimap/HUD hooks are
-XTH's. MHGUXX-Relunk's adaptation is in the network prerequisites and integration (see below); XTH's own backend
+XTH's. MHGUXX-Relink's adaptation is in the network prerequisites and integration (see below); XTH's own backend
 dispatch was not copied because this project has a single unified LDN transport.
 
 ## How to use
@@ -57,10 +57,10 @@ multiplayer departure state, so the game closes the hub/room when the quest load
 disconnected instead of kept in the hub). The same applies to a hub host using the debug command; the
 normal flow keeps the host's room online while the host is in the quest.
 
-## How the protocol runs on MHGUXX-Relunk's transport
+## How the protocol runs on MHGUXX-Relink's transport
 
 XTH's headers were written for its own backend split (`network_backend()` 0 = native/room, 1 = Relink,
-2 = old). MHGUXX-Relunk has one transport in `runtime/net/ldn.c` plus `runtime/net/vsock.c`, so:
+2 = old). MHGUXX-Relink has one transport in `runtime/net/ldn.c` plus `runtime/net/vsock.c`, so:
 
 - `network_backend()` is implemented in `runtime/net/ldn.c` and returns **0**. All copied backend gates then
   accept this project's transport: direct/LAN, hub-server relay (including hole-punched direct UDP),
@@ -225,7 +225,7 @@ Clean runtime compile and link (kept out of the main `obj/`/`build/` so the lead
 
 ```sh
 make -j12 O=obj-midjoin B=build-midjoin SDL3=system SHADERC=system ZSTD=system FFMPEG=system \
-     build-midjoin/mhguxx-relunk
+     build-midjoin/mhguxx-relink
 ```
 
 Host tests:

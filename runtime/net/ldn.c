@@ -862,7 +862,7 @@ static Hello make_hello(bool scan_only, const uint8_t *user_name, uint16_t versi
 }
 
 // ---- the virtual network's packets (vsock.c -> here)
-// MHGUXX-Relunk has one unified transport (direct/LAN, hub-server relay, Ryujinx LDN server and suyu rooms all live
+// MHGUXX-Relink has one unified transport (direct/LAN, hub-server relay, Ryujinx LDN server and suyu rooms all live
 // in this file). XTH's mid-quest join headers gate on network_backend(): 0 is their native/room backend and is the
 // one that admits 2-4 player party join, so we report 0 and serve every transport through the same hooks.
 int network_backend(void) { return 0; }
@@ -1541,7 +1541,7 @@ static void hub_report(int what, const char *srv, int state, int ms, int hubs) {
     case HUB_VERSION:
         title = UI_TEXT("The hub server %s runs another version");
         if (!strcmp(srv, LDN_DEFAULT_SERVER))  // (kept current: a refusal there means this game is the old one)
-            title = UI_TEXT("The hub server %s runs another version, please update MHGUXX-Relunk");
+            title = UI_TEXT("The hub server %s runs another version, please update MHGUXX-Relink");
         break;
     case HUB_REFUSED: title = UI_TEXT("The hub server %s refused the request"); break;
     default: title = UI_TEXT("The hub server %s did not answer"); break;
@@ -2393,7 +2393,7 @@ static void friends_save_locked(void) {
     snprintf(tmp, sizeof tmp, "%s.new", path);
     FILE *f = fopen(tmp, "w");
     if (!f) { LOG("[ldn] can't write %s\n", tmp); return; }
-    fprintf(f, "# MHGUXX-Relunk friends: a friend code and a name a line (the settings menu's Friends tab edits it)\n");
+    fprintf(f, "# MHGUXX-Relink friends: a friend code and a name a line (the settings menu's Friends tab edits it)\n");
     for (int i = 0; i < F.n; i++) {
         char t[17];
         friend_text(F.ids[i], t);

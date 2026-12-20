@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MulanPSL-2.0
 // Copyright (c) 2026 XTH (cloud save improvements and auto cloud save; adapted from MHGU-Xth 0.2.6)
-// Copyright (c) 2026 MEKCCK and NovemLaurant (MHGUXX-Relunk save layout)
-package io.github.morerokk.mhguxxrelunk;
+// Copyright (c) 2026 MEKCCK and NovemLaurant (MHGUXX-Relink save layout)
+package io.github.morerokk.mhguxxrelink;
 
 import android.content.Context;
 
@@ -17,13 +17,13 @@ import java.util.Locale;
  * <ol>
  *   <li>{@code MHGU_SAVE_DIR} from {@code env.txt}, when non-empty (fs.c open_host_fs overrides
  *       g_save_dir with it; runtime/settings_panel.cpp open_cloud prefers it too);</li>
- *   <li>{@code [Android] SaveFolder} from {@code mhguxx-relunk.ini}, when non-empty (runtime/ui.c);</li>
+ *   <li>{@code [Android] SaveFolder} from {@code mhguxx-relink.ini}, when non-empty (runtime/ui.c);</li>
  *   <li>{@code <files folder>/save} (runtime/main.c).</li>
  * </ol>
  * A relative path is relative to the files folder (the runtime's working directory).
  *
  * <p>XTH's SaveLayout also handled its {@code Saves/} layout and the migration from
- * {@code MHGUXX-Relunk/save/save_0}; MHGUXX-Relunk has always used {@code save/save_0}, so no migration
+ * {@code MHGUXX-Relink/save/save_0}; MHGUXX-Relink has always used {@code save/save_0}, so no migration
  * is needed here.</p>
  */
 final class CloudLayout {
@@ -70,14 +70,14 @@ final class CloudLayout {
     }
 
     /**
-     * A value from {@code mhguxx-relunk.ini}, read as runtime/config.c config_load reads it: lines
+     * A value from {@code mhguxx-relink.ini}, read as runtime/config.c config_load reads it: lines
      * trimmed, empty lines and lines starting with ';', '#' or '[' skipped, comments after ';' or '#'
      * cut, names and values trimmed, keys global, the last occurrence wins. Null when absent.
      */
     static String iniValue(File home, String key) {
         String found = null;
         boolean actions = false;  // ([Actions*] sections belong to runtime/actions.c; config_load skips them)
-        try (BufferedReader r = new BufferedReader(new FileReader(new File(home, "mhguxx-relunk.ini")))) {
+        try (BufferedReader r = new BufferedReader(new FileReader(new File(home, "mhguxx-relink.ini")))) {
             for (String raw; (raw = r.readLine()) != null; ) {
                 String line = raw.trim();
                 if (line.startsWith("[")) {

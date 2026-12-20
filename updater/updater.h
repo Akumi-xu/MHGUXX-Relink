@@ -1,4 +1,4 @@
-// MHGUXX-Relunk updater (updater/updater.c): installs the latest GitHub release over the game folder it sits in, then
+// MHGUXX-Relink updater (updater/updater.c): installs the latest GitHub release over the game folder it sits in, then
 // starts the game. The pieces: HTTPS (http.c), SHA-256 (sha256.c), .zip / .tar.gz reading (archive.c), the
 // release's JSON (json.c).
 #pragma once

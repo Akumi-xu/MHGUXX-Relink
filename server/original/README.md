@@ -1,15 +1,15 @@
-# MHGUXX-Relunk hub server
+# MHGUXX-Relink hub server
 
 This is the original Go hub server (no federation), the reference for the game-facing protocol. The
 federated implementations live in [`../federated/`](../federated/); all hub servers are listed in
 [`../README.md`](../README.md).
 
-The lobby / relay server for internet hubs: MHGUXX-Relunk players find each other's Local Play hubs through it and
-play together without forwarding a port. Like an LDN server for Ryujinx, but for this port only (it lists MHGUXX-Relunk
+The lobby / relay server for internet hubs: MHGUXX-Relink players find each other's Local Play hubs through it and
+play together without forwarding a port. Like an LDN server for Ryujinx, but for this port only (it lists MHGUXX-Relink
 hubs of the same port version, no Ryujinx players).
 
 - A hub created in the game is listed here for players with the same **matchmaking key** (`[Multiplayer] Key` in
-  `mhguxx-relunk.ini`, or the settings menu). Friends who all enter the same key only see each other's hubs; without a
+  `mhguxx-relink.ini`, or the settings menu). Friends who all enter the same key only see each other's hubs; without a
   key a hub is public and seen by everyone else without a key. The game sends a hash of the key, never the key.
 - Joining goes through the server: it pipes the player's connection to one the host opens for them, and passes the
   game's UDP packets between the two. Nobody needs a forwarded port. When both players allow direct connections
@@ -26,16 +26,16 @@ Go 1.22 or newer (https://go.dev/dl/):
 
 ```
 cd server/original
-go build -o mhguxx-relunk-hubserver .
+go build -o mhguxx-relink-hubserver .
 go test ./...
 ```
 
-`GOOS=linux GOARCH=amd64 go build -o mhguxx-relunk-hubserver .` builds a Linux server on any OS (also `arm64`).
+`GOOS=linux GOARCH=amd64 go build -o mhguxx-relink-hubserver .` builds a Linux server on any OS (also `arm64`).
 
 ## Run
 
 ```
-./mhguxx-relunk-hubserver -addr :39510
+./mhguxx-relink-hubserver -addr :39510
 ```
 
 Open the port for **TCP and UDP** in the firewall (and forward it, if the server is behind a router). Options:
@@ -64,15 +64,15 @@ Open the port for **TCP and UDP** in the firewall (and forward it, if the server
 dropped. Put them in a file:
 
 ```
-# /etc/mhguxx-relunk-hubserver.conf
+# /etc/mhguxx-relink-hubserver.conf
 min-proto = 3          # a number; 0: any version
 max-proto = 100        # a number; 0: no newest
 link-pool = 3-5        # low-high, or off
 separate-phones = on   # on / off
 ```
 
-start the server with `-settings /etc/mhguxx-relunk-hubserver.conf`, and after editing the file send it SIGHUP
-(`systemctl reload mhguxx-relunk-hubserver` with the unit below, or `kill -HUP <pid>`). The log says what changed. A
+start the server with `-settings /etc/mhguxx-relink-hubserver.conf`, and after editing the file send it SIGHUP
+(`systemctl reload mhguxx-relink-hubserver` with the unit below, or `kill -HUP <pid>`). The log says what changed. A
 file that can't be read or has a mistake (an unknown key, a bad value, a `max-proto` below `min-proto`) changes nothing and the log says why; at the
 start it stops the server instead. Windows has no SIGHUP: there the file is only read at the start.
 
@@ -84,18 +84,18 @@ start it stops the server instead. Windows has no SIGHUP: there the file is only
   nobody reconnects.
 - A server older than `link-pool` refuses a file that has it (an unknown key): add it only after updating the server.
 
-With Docker: `docker build -t mhguxx-relunk-hubserver server/original` and
-`docker run -d --restart unless-stopped -p 39510:39510/tcp -p 39510:39510/udp mhguxx-relunk-hubserver`.
+With Docker: `docker build -t mhguxx-relink-hubserver server/original` and
+`docker run -d --restart unless-stopped -p 39510:39510/tcp -p 39510:39510/udp mhguxx-relink-hubserver`.
 
-As a systemd service (Linux), `/etc/systemd/system/mhguxx-relunk-hubserver.service`:
+As a systemd service (Linux), `/etc/systemd/system/mhguxx-relink-hubserver.service`:
 
 ```
 [Unit]
-Description=MHGUXX-Relunk hub server
+Description=MHGUXX-Relink hub server
 After=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/mhguxx-relunk-hubserver -addr :39510 -settings /etc/mhguxx-relunk-hubserver.conf
+ExecStart=/usr/local/bin/mhguxx-relink-hubserver -addr :39510 -settings /etc/mhguxx-relink-hubserver.conf
 ExecReload=/bin/kill -HUP $MAINPID
 DynamicUser=yes
 Restart=always
@@ -104,12 +104,12 @@ Restart=always
 WantedBy=multi-user.target
 ```
 
-then `systemctl enable --now mhguxx-relunk-hubserver`. Create `/etc/mhguxx-relunk-hubserver.conf` first (empty is fine: the
+then `systemctl enable --now mhguxx-relink-hubserver`. Create `/etc/mhguxx-relink-hubserver.conf` first (empty is fine: the
 flags' values), or leave `-settings` and `ExecReload` out if you don't need to change settings while it runs.
 
 ## Using it in the game
 
-`[Multiplayer] Server = your.host.name` (or `host:port` for another port) in `mhguxx-relunk.ini`, or "Hub server" in the
+`[Multiplayer] Server = your.host.name` (or `host:port` for another port) in `mhguxx-relink.ini`, or "Hub server" in the
 settings menu (Multiplayer page). Empty means the default server built into the game, `Off` no internet hubs.
 Everyone who wants to see each other's hubs must use the same server.
 
@@ -141,7 +141,7 @@ older than this simply keeps every game on the relay.
 
 ### Link protocol 4
 
-MHGUXX-Relunk 0.19 speaks link protocol 4, which plays with 3: its hosts accept a protocol 3 player and its players
+MHGUXX-Relink 0.19 speaks link protocol 4, which plays with 3: its hosts accept a protocol 3 player and its players
 speak 3 to a protocol 3 host (the link frames are the same). The server keeps 3 and 4 in one pool (`-link-pool`), so
 players of either version see and join each other's hubs, and `min-proto 4` can retire 3 once few games still use it.
 A game asking under 4 also gets:

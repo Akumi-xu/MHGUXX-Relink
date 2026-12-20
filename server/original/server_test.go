@@ -152,7 +152,7 @@ func TestMinProto(t *testing.T) {
 	}
 }
 
-// MaxProto: by default (100) a nonsensical protocol is refused for every request, MHGUXX-Relunk's
+// MaxProto: by default (100) a nonsensical protocol is refused for every request, MHGUXX-Relink's
 // protocols up to 100 are served, and 0 serves any. Lowering it while the server runs takes the newer hubs off.
 func TestMaxProto(t *testing.T) {
 	const rise = 0x5201

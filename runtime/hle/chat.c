@@ -36,7 +36,7 @@
 static atomic_bool g_composing;
 static float g_left = .016f, g_bottom = .74f, g_box[4];  // (above the game's chat window, bottom left)
 static bool g_loaded;
-#define POSITION_FILE "chat_box.txt"  // (beside mhguxx-relunk.ini)
+#define POSITION_FILE "chat_box.txt"  // (beside mhguxx-relink.ini)
 
 bool chat_active(void) { return atomic_load(&g_composing); }
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher icon (AndroidManifest.xml): the MHGUXX-Relunk app icon (extras/icon/app-icon-h.svg, GPL-3.0-only;
+<!-- The launcher icon (AndroidManifest.xml): the MHGUXX-Relink app icon (extras/icon/app-icon-h.svg, GPL-3.0-only;
      rasterized by tools/make_app_icon.py) on its dark ground. An adaptive icon, so the launcher masks it to its own
      shape; ic_launcher_foreground.png holds the icon in the middle 66 of the 108 dp, the part every mask keeps. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">

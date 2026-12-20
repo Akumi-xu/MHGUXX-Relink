@@ -104,7 +104,7 @@ static jclass dual_class(JNIEnv *env) {
     jclass ac = (*env)->GetObjectClass(env, act);
     jobject loader = (*env)->CallObjectMethod(env, act, (*env)->GetMethodID(env, ac, "getClassLoader", "()Ljava/lang/ClassLoader;"));
     jclass lc = (*env)->FindClass(env, "java/lang/ClassLoader");
-    jstring name = (*env)->NewStringUTF(env, "io.github.morerokk.mhguxxrelunk.DualScreen");
+    jstring name = (*env)->NewStringUTF(env, "io.github.morerokk.mhguxxrelink.DualScreen");
     jclass c = (jclass)(*env)->CallObjectMethod(env, loader, (*env)->GetMethodID(env, lc, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;"), name);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env), c = NULL;
     if (c) cls = (jclass)(*env)->NewGlobalRef(env, c);
@@ -135,7 +135,7 @@ void second_display_tick(void) {
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
 }
 
-JNIEXPORT void JNICALL Java_io_github_morerokk_mhguxxrelunk_DualScreen_nativeAvailable(JNIEnv *env, jclass cls, jboolean yes) {
+JNIEXPORT void JNICALL Java_io_github_morerokk_mhguxxrelink_DualScreen_nativeAvailable(JNIEnv *env, jclass cls, jboolean yes) {
     (void)env, (void)cls;
     if (config_second_display_available() != (yes != 0)) SD_LOG("%s\n", yes ? "a second display is there" : "no second display");
     config_set_second_display_available(yes != 0);
@@ -143,7 +143,7 @@ JNIEXPORT void JNICALL Java_io_github_morerokk_mhguxxrelunk_DualScreen_nativeAva
 
 // The bottom screen's surface (UI thread): the Presentation's, or with SwapScreens the view over SDL's in the activity;
 // a new one or its new size, or NULL when it goes (dismissed, display gone).
-JNIEXPORT void JNICALL Java_io_github_morerokk_mhguxxrelunk_DualScreen_nativeSurface(JNIEnv *env, jclass cls, jobject surface, jint w, jint h) {
+JNIEXPORT void JNICALL Java_io_github_morerokk_mhguxxrelink_DualScreen_nativeSurface(JNIEnv *env, jclass cls, jobject surface, jint w, jint h) {
     (void)cls;
     pthread_mutex_lock(&win_lock);
     if (win) ANativeWindow_release(win), win = NULL;
@@ -176,7 +176,7 @@ void second_display_game_window_using(void *window) { atomic_store(&game_in_use,
 // its size first (or SDL's own back). A surface that goes is used no more once this returns: the renderer moves the
 // game back to SDL's window at its next frame, waited for here a little (Android asks that of surfaceDestroyed; the
 // hold keeps the window valid if the renderer is slower than that, its frames then failing until it moves).
-JNIEXPORT void JNICALL Java_io_github_morerokk_mhguxxrelunk_DualScreen_nativeGameSurface(JNIEnv *env, jclass cls, jobject surface, jint w, jint h) {
+JNIEXPORT void JNICALL Java_io_github_morerokk_mhguxxrelink_DualScreen_nativeGameSurface(JNIEnv *env, jclass cls, jobject surface, jint w, jint h) {
     (void)cls;
     ANativeWindow *now = surface && w > 0 && h > 0 ? ANativeWindow_fromSurface(env, surface) : NULL;
     pthread_mutex_lock(&win_lock);
@@ -200,7 +200,7 @@ JNIEXPORT void JNICALL Java_io_github_morerokk_mhguxxrelunk_DualScreen_nativeGam
 }
 
 // A finger on the Presentation's view (UI thread), in its pixels, or lifted.
-JNIEXPORT void JNICALL Java_io_github_morerokk_mhguxxrelunk_DualScreen_nativeTouch(JNIEnv *env, jclass cls, jboolean down, jfloat x, jfloat y) {
+JNIEXPORT void JNICALL Java_io_github_morerokk_mhguxxrelink_DualScreen_nativeTouch(JNIEnv *env, jclass cls, jboolean down, jfloat x, jfloat y) {
     (void)env, (void)cls;
     uint32_t sw = atomic_load(&surf_w), sh = atomic_load(&surf_h), pw, ph;
     bottom_hud_size(&pw, &ph);

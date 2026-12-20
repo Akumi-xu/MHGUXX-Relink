@@ -6,24 +6,24 @@
 
 ## 에뮬레이터의 세이브 데이터는 어떻게 옮기나요?
 
-먼저 MHGUXX-Relunk를 한 번 실행해 세이브 폴더를 만드세요. 세이브 폴더는 다음 위치에 있습니다.
-- **Windows:** `%AppData%/MHGUXX-Relunk/save/`
-- **Linux:** `~/.local/share/MHGUXX-Relunk/save/`
-	- `$XDG_DATA_HOME`이 설정되어 있으면 `$XDG_DATA_HOME/MHGUXX-Relunk/save/`에 있습니다
+먼저 MHGUXX-Relink를 한 번 실행해 세이브 폴더를 만드세요. 세이브 폴더는 다음 위치에 있습니다.
+- **Windows:** `%AppData%/MHGUXX-Relink/save/`
+- **Linux:** `~/.local/share/MHGUXX-Relink/save/`
+	- `$XDG_DATA_HOME`이 설정되어 있으면 `$XDG_DATA_HOME/MHGUXX-Relink/save/`에 있습니다
 
 에뮬레이터에서 `system`과 `system_backup` 파일을 이 폴더로 복사하세요.
 
-다시 에뮬레이터에서 플레이하고 싶다면 이 세이브 파일을 그대로 다시 복사하면 됩니다. 세이브 데이터는 MHGUXX-Relunk와 에뮬레이터 사이에서 서로 호환되며, 앞으로도 항상 그럴 것입니다.
+다시 에뮬레이터에서 플레이하고 싶다면 이 세이브 파일을 그대로 다시 복사하면 됩니다. 세이브 데이터는 MHGUXX-Relink와 에뮬레이터 사이에서 서로 호환되며, 앞으로도 항상 그럴 것입니다.
 
 ## 이전 Android 앱에서 업그레이드하려면 어떻게 하나요?
 
-Android 패키지 이름이 `io.github.morerokk.mhgurecomp`에서 `io.github.morerokk.mhguxxrelunk`로 바뀌어
-MHGUXX-Relunk는 별도 앱이며 이전 앱 위에 설치할 수 없습니다(이전 앱은 옆에 남습니다).
+Android 패키지 이름이 `io.github.morerokk.mhgurecomp`에서 `io.github.morerokk.mhguxxrelink`로 바뀌어
+MHGUXX-Relink는 별도 앱이며 이전 앱 위에 설치할 수 없습니다(이전 앱은 옆에 남습니다).
 
 - 이전 앱이 직접 고른 **파일 폴더**(Android 탭)를 썼다면 새 앱을 설치하고 같은 폴더를 고르세요. 세이브, 모드,
-  설정이 그대로 남고 이전 `mhgurecomp.ini`는 첫 실행 때 `mhguxx-relunk.ini`로 바뀝니다.
+  설정이 그대로 남고 이전 `mhgurecomp.ini`는 첫 실행 때 `mhguxx-relink.ini`로 바뀝니다.
 - 이전 앱이 자체 앱 폴더를 썼다면 `Android/data/io.github.morerokk.mhgurecomp/files/`의 `save`, `mods`, `cheats`,
-  `shots`, `bonus`, `mhgurecomp.ini`를 새 앱 폴더(`Android/data/io.github.morerokk.mhguxxrelunk/files/`)나 직접
+  `shots`, `bonus`, `mhgurecomp.ini`를 새 앱 폴더(`Android/data/io.github.morerokk.mhguxxrelink/files/`)나 직접
   고른 공유 폴더로 복사한 뒤 새 앱을 시작하세요. adb 또는 이전 앱의 내보내기/가져오기를 이용하세요. Android 11
   이상 파일 관리자는 `Android/data`를 볼 수 없습니다.
 - 클라우드 저장 자격 증명은 앱별로 따로입니다. 새 앱에서 다시 로그인한 뒤 이전 앱을 삭제할 수 있습니다.
@@ -32,7 +32,7 @@ Windows/Linux에서는 이전 `MHGURecomp` 데이터 폴더와 `mhgurecomp.ini`�
 
 ## 업데이트는 어떻게 받나요?
 
-Windows에서는 `mhguxx-relunk-updater.exe`(Linux에서는 `mhguxx-relunk-updater`)로 게임을 실행하면 됩니다. 업데이트가 있으면 게임이 업데이트되고, 없으면 자동으로 게임이 시작됩니다. 이것을 기본 실행 바로 가기로 써도 되고, 가끔씩만 실행해도 됩니다.
+Windows에서는 `mhguxx-relink-updater.exe`(Linux에서는 `mhguxx-relink-updater`)로 게임을 실행하면 됩니다. 업데이트가 있으면 게임이 업데이트되고, 없으면 자동으로 게임이 시작됩니다. 이것을 기본 실행 바로 가기로 써도 되고, 가끔씩만 실행해도 됩니다.
 
 업데이터는 컨트롤러를 완전히 지원하므로, 예를 들어 Steam Deck에서 게임을 실행하는 기본 방법으로 설정해 둘 수 있습니다.
 
@@ -54,15 +54,15 @@ Android 버전은 AYN Thor 같은 휴대용 기기, NVIDIA SHIELD 같은 Android
 
 네. F1 설정 메뉴에 [에뮬레이터 크로스플레이](README.ko.md#에뮬레이터와-크로스플레이-실험적) 기능이 있으며, 에뮬레이터와 호환되는 서버 호스팅이 내장되어 있습니다.
 
-MHGUXX-Relunk 플레이어가 알맞은 종류의 서버를 호스팅하고, 에뮬레이터에서 그 서버에 접속하면 됩니다. 이를 위해 호스트는 포트 포워딩을 설정하거나 Radmin, tailscale 같은 가상 LAN을 사용해야 합니다.
+MHGUXX-Relink 플레이어가 알맞은 종류의 서버를 호스팅하고, 에뮬레이터에서 그 서버에 접속하면 됩니다. 이를 위해 호스트는 포트 포워딩을 설정하거나 Radmin, tailscale 같은 가상 LAN을 사용해야 합니다.
 
 서버를 호스팅하는 사람의 허락 없이 공개 에뮬레이터 서버에서 플레이하는 것은 피해 주세요.
 
-### MHGUXX-Relunk 플레이어와 플레이하도록 Ryujinx 설정하기
+### MHGUXX-Relink 플레이어와 플레이하도록 Ryujinx 설정하기
 
 Ryujinx와 Ryubing은 이걸 짜증 날 만큼 어렵게 만들어 놨습니다. UI에서 LDN 서버를 설정할 수 없어서 config.json 파일에서 직접 설정해야 합니다.
 
-**가능하면 MHGUXX-Relunk 플레이어가 호스트를 맡고, 다음 단계를 따르세요.**
+**가능하면 MHGUXX-Relink 플레이어가 호스트를 맡고, 다음 단계를 따르세요.**
 
 - 공인 IP를 확인하세요(예: whatismyip.com)
 - 기본 포트(30456)가 TCP와 UDP 모두 내 PC로 포워딩되어 있는지 확인하세요
@@ -81,9 +81,9 @@ Ryujinx와 Ryubing은 이걸 짜증 날 만큼 어렵게 만들어 놨습니다.
 
 네, [에뮬레이터 크로스플레이](README.ko.md#에뮬레이터와-크로스플레이-실험적) 기능으로 가능합니다.
 
-MHGUXX-Relunk 플레이어가 RyuServe를 호스팅하고, gu-native 플레이어는 Ryujinx 크로스플레이로 접속하면 됩니다. 이를 위해 호스트는 포트 포워딩을 설정하거나 Radmin, tailscale 같은 가상 LAN을 사용해야 합니다.
+MHGUXX-Relink 플레이어가 RyuServe를 호스팅하고, gu-native 플레이어는 Ryujinx 크로스플레이로 접속하면 됩니다. 이를 위해 호스트는 포트 포워딩을 설정하거나 Radmin, tailscale 같은 가상 LAN을 사용해야 합니다.
 
-에뮬레이터용이 아닌 기본 공개 LDN 서버에서 gu-native와 함께 플레이하는 것은 현재 *불가능*합니다. 둘은 별개의 프로젝트이고 네트워크 방식도 다릅니다. MHGUXX-Relunk의 기본 서버 주소를 gu-native에 넣어 보려고 하지 마세요. 작동하지 않습니다.
+에뮬레이터용이 아닌 기본 공개 LDN 서버에서 gu-native와 함께 플레이하는 것은 현재 *불가능*합니다. 둘은 별개의 프로젝트이고 네트워크 방식도 다릅니다. MHGUXX-Relink의 기본 서버 주소를 gu-native에 넣어 보려고 하지 마세요. 작동하지 않습니다.
 
 ## 프레임레이트가 높으면 게임에 버그가 생긴다고 들었어요. 30 FPS로 고정해야 하나요?
 
@@ -97,11 +97,11 @@ MHGUXX-Relunk 플레이어가 RyuServe를 호스팅하고, gu-native 플레이�
 
 ## 게임이 튕겨요 / 버그를 발견했어요!
 
-[이슈를 등록하세요.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose) 게임 폴더에 있는 log.txt 파일을 꼭 첨부해 주세요.
+[이슈를 등록하세요.](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) 게임 폴더에 있는 log.txt 파일을 꼭 첨부해 주세요.
 
 ## 기능 요청은 어디에 하나요?
 
-[이슈를 등록하세요.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)
+[이슈를 등록하세요.](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)
 
 ## 모드는 어디서 찾을 수 있나요?
 
@@ -110,4 +110,4 @@ MHGUXX-Relunk 플레이어가 RyuServe를 호스팅하고, gu-native 플레이�
 - MHGU Mod Community Discord: https://discord.gg/mdNPWfKBXf
 - 그 밖의 여러 온라인 출처
 
-에뮬레이터에서 작동하는 모드는 MHGUXX-Relunk에서도 작동합니다. 그 반대도 마찬가지로, 거의 모든 MHGUXX-Relunk 모드는 에뮬레이터에서도 작동합니다.
+에뮬레이터에서 작동하는 모드는 MHGUXX-Relink에서도 작동합니다. 그 반대도 마찬가지로, 거의 모든 MHGUXX-Relink 모드는 에뮬레이터에서도 작동합니다.

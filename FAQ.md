@@ -4,25 +4,25 @@
 
 ## How do I transfer my savegames from an emulator?
 
-Run MHGUXX-Relunk once to generate the save folder. You should have a save folder in the following location:
-- **Windows:** `%AppData%/MHGUXX-Relunk/save/`
-- **Linux:** `~/.local/share/MHGUXX-Relunk/save/`
-	- If `$XDG_DATA_HOME` is set, they are in `$XDG_DATA_HOME/MHGUXX-Relunk/save/` instead
+Run MHGUXX-Relink once to generate the save folder. You should have a save folder in the following location:
+- **Windows:** `%AppData%/MHGUXX-Relink/save/`
+- **Linux:** `~/.local/share/MHGUXX-Relink/save/`
+	- If `$XDG_DATA_HOME` is set, they are in `$XDG_DATA_HOME/MHGUXX-Relink/save/` instead
 
 Copy the `system` and `system_backup` files from your emulator setup into this folder.
 
-If you want to go back to playing on an emulator, simply copy these savegames back. Savegames are cross-compatible between MHGUXX-Relunk and emulators, and they always will be.
+If you want to go back to playing on an emulator, simply copy these savegames back. Savegames are cross-compatible between MHGUXX-Relink and emulators, and they always will be.
 
 ## How do I upgrade from the old Android app?
 
-The Android package name changed from `io.github.morerokk.mhgurecomp` to `io.github.morerokk.mhguxxrelunk`, so
-MHGUXX-Relunk is a separate app and cannot be installed over the old one (the old app stays beside it).
+The Android package name changed from `io.github.morerokk.mhgurecomp` to `io.github.morerokk.mhguxxrelink`, so
+MHGUXX-Relink is a separate app and cannot be installed over the old one (the old app stays beside it).
 
 - If the old app used a chosen **Files folder** (Android tab), install the new app and choose the same folder: saves,
-  mods and settings stay there, and the old `mhgurecomp.ini` is renamed to `mhguxx-relunk.ini` on first start.
+  mods and settings stay there, and the old `mhgurecomp.ini` is renamed to `mhguxx-relink.ini` on first start.
 - If the old app used its own app folder, copy `save`, `mods`, `cheats`, `shots`, `bonus` and `mhgurecomp.ini` from
   `Android/data/io.github.morerokk.mhgurecomp/files/` into the new app's folder
-  (`Android/data/io.github.morerokk.mhguxxrelunk/files/`) or a chosen shared folder, then start the new app. Use adb
+  (`Android/data/io.github.morerokk.mhguxxrelink/files/`) or a chosen shared folder, then start the new app. Use adb
   or the old app's export/import flow for that; Android 11+ hides `Android/data` from file managers.
 - Cloud-save credentials are per-app: sign in again in the new app. The old app can then be uninstalled.
 
@@ -30,7 +30,7 @@ On Windows/Linux, the old `MHGURecomp` data folder and `mhgurecomp.ini` are migr
 
 ## How do I keep up with updates?
 
-You can launch the game with `mhguxx-relunk-updater.exe` on Windows (or just `mhguxx-relunk-updater` on Linux). The game will update if one is available, if not, it will automatically start. You can use this as the default launch shortcut, or just run it occasionally.
+You can launch the game with `mhguxx-relink-updater.exe` on Windows (or just `mhguxx-relink-updater` on Linux). The game will update if one is available, if not, it will automatically start. You can use this as the default launch shortcut, or just run it occasionally.
 
 The updater is fully controller-enabled, so you can set it as default way to launch the game on Steam Deck for example.
 
@@ -50,17 +50,17 @@ The Android version is aimed at handheld devices like the AYN Thor, Android TV d
 
 ## Can I play with friends who are on an emulator?
 
-Yes. There is [emulator crossplay](https://github.com/MHRelink/MHGUXX-Relunk#crossplay-with-emulators-experimental) in the F1 settings menu, which comes with emulator-compatible server hosting built in.
+Yes. There is [emulator crossplay](https://github.com/MHRelink/MHGUXX-Relink#crossplay-with-emulators-experimental) in the F1 settings menu, which comes with emulator-compatible server hosting built in.
 
-Have an MHGUXX-Relunk player host the right kind of server, and join it from the emulator. This will require the host to setup port-forwarding, or use a Virtual LAN like Radmin or tailscale.
+Have an MHGUXX-Relink player host the right kind of server, and join it from the emulator. This will require the host to setup port-forwarding, or use a Virtual LAN like Radmin or tailscale.
 
 You should avoid playing on public emulator servers without permission from the person hosting said server.
 
-### How to setup Ryujinx to play with MHGUXX-Relunk players
+### How to setup Ryujinx to play with MHGUXX-Relink players
 
 Ryujinx and Ryubing have made this irritatingly difficult, since you cannot configure an LDN server in the UI, you have to set it in the config.json file.
 
-**The MHGUXX-Relunk player should ideally host, and follow these steps:**
+**The MHGUXX-Relink player should ideally host, and follow these steps:**
 
 - Obtain your public IP (such as from whatismyip.com)
 - Make sure the default port (30456) is forwarded to your PC, both TCP and UDP
@@ -77,11 +77,11 @@ Ryujinx and Ryubing have made this irritatingly difficult, since you cannot conf
 
 ## Can I play with friends who are playing on gu-native?
 
-Yes, with the [emulator crossplay](https://github.com/MHRelink/MHGUXX-Relunk#crossplay-with-emulators-experimental) feature.
+Yes, with the [emulator crossplay](https://github.com/MHRelink/MHGUXX-Relink#crossplay-with-emulators-experimental) feature.
 
-Have an MHGUXX-Relunk player host RyuServe, and have the gu-native players join it via Ryujinx crossplay. This will require the host to setup port-forwarding, or use a Virtual LAN like Radmin or tailscale.
+Have an MHGUXX-Relink player host RyuServe, and have the gu-native players join it via Ryujinx crossplay. This will require the host to setup port-forwarding, or use a Virtual LAN like Radmin or tailscale.
 
-Playing on the non-emulator public default LDN server with gu-native is currently *not possible,* they are two separate projects and the networking is different. Please don't try to put MHGUXX-Relunk's default server address into gu-native, it won't work.
+Playing on the non-emulator public default LDN server with gu-native is currently *not possible,* they are two separate projects and the networking is different. Please don't try to put MHGUXX-Relink's default server address into gu-native, it won't work.
 
 ## I heard the game gets buggy at higher framerates. Should I lock my framerate to 30 FPS?
 
@@ -95,11 +95,11 @@ Use the [High FPS Fixes](https://gamebanana.com/mods/739130) mod on emulators, i
 
 ## My game is crashing/I found a bug!
 
-[Open an issue.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose) Make sure to include a log.txt file from your game folder.
+[Open an issue.](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) Make sure to include a log.txt file from your game folder.
 
 ## Where can I put feature requests?
 
-[Open an issue.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)
+[Open an issue.](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)
 
 ## Where can I find mods?
 
@@ -108,4 +108,4 @@ Use the [High FPS Fixes](https://gamebanana.com/mods/739130) mod on emulators, i
 - MHGU Mod Community Discord: https://discord.gg/mdNPWfKBXf
 - Various other sources online
 
-Mods that work on emulators work on MHGUXX-Relunk, too. The same is also true the other way around, almost all MHGUXX-Relunk mods also work on emulators.
+Mods that work on emulators work on MHGUXX-Relink, too. The same is also true the other way around, almost all MHGUXX-Relink mods also work on emulators.

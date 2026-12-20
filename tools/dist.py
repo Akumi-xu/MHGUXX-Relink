@@ -2,7 +2,7 @@
 
 usage: python tools/dist.py <build dir> <out dir> <windows|linux> <version> [--bonus <file>]
 
-Windows: <out>/Windows-MHGUXX-Relunk.<version>.zip; Linux: <out>/Linux-MHGUXX-Relunk.<version>.tar.gz (the programs
+Windows: <out>/Windows-MHGUXX-Relink.<version>.zip; Linux: <out>/Linux-MHGUXX-Relink.<version>.tar.gz (the programs
 keep their executable permission). Inside, one folder of the same name holds what a player copies: the game, its code
 library, the updater, the DLLs (Windows), pipelines.list, licenses/, bonus/system (--bonus: the donor save of the free downloads) and
 the empty data/, mods/ and cheats/ folders, with a note in data/ of what goes there. Nothing else of the build folder:
@@ -24,10 +24,10 @@ DATA_NOTE = ('Put your own dump of Monster Hunter Generations Ultimate 1.4.0 her
 def files(build, platform):
     """(path in the archive, file on disk, executable) of everything shipped from the build folder."""
     if platform == 'windows':
-        programs = ['mhguxx-relunk.exe', 'mhgugame.dll', 'mhguxx-relunk-updater.exe']
+        programs = ['mhguxx-relink.exe', 'mhgugame.dll', 'mhguxx-relink-updater.exe']
         extra = sorted(n for n in os.listdir(build) if n.lower().endswith('.dll') and n not in programs)
     else:
-        programs = ['mhguxx-relunk', 'mhgugame.so', 'mhguxx-relunk-updater']
+        programs = ['mhguxx-relink', 'mhgugame.so', 'mhguxx-relink-updater']
         extra = []
     out = []
     for n in programs + extra:
@@ -46,7 +46,7 @@ def files(build, platform):
         for n in sorted(names):
             p = os.path.join(d, n)
             out.append(('licenses/' + os.path.relpath(p, lic).replace(os.sep, '/'), p, False))
-    n = 'mhguxx-relunk-cjk.otf'  # (the menus' Chinese, Korean and symbol glyphs: overlay.cpp)
+    n = 'mhguxx-relink-cjk.otf'  # (the menus' Chinese, Korean and symbol glyphs: overlay.cpp)
     font = os.path.join(build, n)
     if not os.path.isfile(font):
         sys.exit(f'dist: {font} is missing (make first)')
@@ -56,9 +56,9 @@ def files(build, platform):
 
 def check_version(build, platform, version):
     """The updater must be this version's: it compares its own with GitHub's latest release."""
-    p = os.path.join(build, 'mhguxx-relunk-updater' + ('.exe' if platform == 'windows' else ''))
+    p = os.path.join(build, 'mhguxx-relink-updater' + ('.exe' if platform == 'windows' else ''))
     with open(p, 'rb') as f:
-        if b'MHGUXX-Relunk-updater/' + version.encode() + b'\0' not in f.read():
+        if b'MHGUXX-Relink-updater/' + version.encode() + b'\0' not in f.read():
             sys.exit(f'dist: {p} was not built as version {version} (make dist VERSION={version} rebuilds it)')
 
 
@@ -74,7 +74,7 @@ def main():
     build, out_dir, platform, version = args
     check_version(build, platform, version)
     # (Linux-: up to 0.11.4 ArchLinux-, when it needed Arch's SDL3 and shaderc; every updater takes both)
-    top = ('Windows' if platform == 'windows' else 'Linux') + '-MHGUXX-Relunk'
+    top = ('Windows' if platform == 'windows' else 'Linux') + '-MHGUXX-Relink'
     name = f'{top}.{version}' + ('.zip' if platform == 'windows' else '.tar.gz')
     entries = files(build, platform)
     if bonus:

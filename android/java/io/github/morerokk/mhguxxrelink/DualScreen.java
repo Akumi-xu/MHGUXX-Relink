@@ -12,7 +12,7 @@
 // draws the game there, and a SurfaceView over SDL's in the activity shows the bottom screen. SDL is told its window has
 // the Presentation's size, and the Presentation's touches go to SDL's view, scaled to it: the game, its menus and the
 // touch pointer follow the picture. The keys stay with the activity. Applied at once, both ways.
-package io.github.morerokk.mhguxxrelunk;
+package io.github.morerokk.mhguxxrelink;
 
 import android.app.Activity;
 import android.app.Presentation;
@@ -38,7 +38,7 @@ import android.view.WindowManager;
 import org.libsdl.app.SDLActivity;
 
 final class DualScreen {
-    private static final String TAG = "MHGUXX-Relunk";
+    private static final String TAG = "MHGUXX-Relink";
     private static Activity activity;
     private static DisplayManager displays;
     private static final Handler ui = new Handler(Looper.getMainLooper());

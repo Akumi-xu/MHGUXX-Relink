@@ -1,26 +1,26 @@
 <p align="center">
-  <img src="docs/images/app-icon.svg" alt="MHGUXX-Relunk app icon" width="128">
+  <img src="docs/images/app-icon.svg" alt="MHGUXX-Relink app icon" width="128">
   &nbsp;
-  <img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="560">
+  <img src="docs/images/logo.webp" alt="MHGUXX-Relink" width="560">
 </p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.es.md">Español</a> · <b>简体中文</b> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center">
-  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relunk?style=flat-square&label=%E7%89%88%E6%9C%AC&labelColor=1d1e22&color=c58a2e" alt="最新版本"></a>
-  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relunk/total?style=flat-square&label=%E4%B8%8B%E8%BD%BD%E9%87%8F&labelColor=1d1e22&color=c58a2e" alt="所有版本的下载量"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relink?style=flat-square&label=%E7%89%88%E6%9C%AC&labelColor=1d1e22&color=c58a2e" alt="最新版本"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relink/total?style=flat-square&label=%E4%B8%8B%E8%BD%BD%E9%87%8F&labelColor=1d1e22&color=c58a2e" alt="所有版本的下载量"></a>
   <a href="#系统要求"><img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c58a2e?style=flat-square&labelColor=1d1e22" alt="平台：Windows、Linux 和 Android"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relunk?style=flat-square&label=%E8%AE%B8%E5%8F%AF%E8%AF%81&labelColor=1d1e22&color=c58a2e" alt="许可证：MulanPSL-2.0"></a>
-  <a href="https://github.com/MHRelink/MHGUXX-Relunk/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relunk?style=flat-square&label=%E6%98%9F%E6%A0%87&labelColor=1d1e22&color=c58a2e" alt="GitHub 星标"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relink?style=flat-square&label=%E8%AE%B8%E5%8F%AF%E8%AF%81&labelColor=1d1e22&color=c58a2e" alt="许可证：MulanPSL-2.0"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relink/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relink?style=flat-square&label=%E6%98%9F%E6%A0%87&labelColor=1d1e22&color=c58a2e" alt="GitHub 星标"></a>
 </p>
 
 <p align="center">
   <a href="https://discord.gg/mdNPWfKBXf"><img src="https://img.shields.io/badge/Discord-MHGU%20Mod%20Community-5865f2?style=flat-square&logo=discord&logoColor=white&labelColor=1d1e22" alt="加入 MHGU Mod Community 的 Discord"></a>
-  <a href="https://github.com/Oddity-git/MHGURecomp-mods"><img src="https://img.shields.io/badge/%E6%A8%A1%E7%BB%84-%E5%B7%B2%E6%B5%8B%E8%AF%95%E6%A8%A1%E7%BB%84%E5%88%97%E8%A1%A8-2ea44f?style=flat-square&logo=github&labelColor=1d1e22" alt="经 MHGUXX-Relunk 测试的模组"></a>
+  <a href="https://github.com/Oddity-git/MHGURecomp-mods"><img src="https://img.shields.io/badge/%E6%A8%A1%E7%BB%84-%E5%B7%B2%E6%B5%8B%E8%AF%95%E6%A8%A1%E7%BB%84%E5%88%97%E8%A1%A8-2ea44f?style=flat-square&logo=github&labelColor=1d1e22" alt="经 MHGUXX-Relink 测试的模组"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases/latest"><b>下载</b></a> ·
+  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><b>下载</b></a> ·
   <a href="#安装">安装</a> ·
   <a href="#android">Android</a> ·
   <a href="#操作">操作</a> ·
@@ -30,17 +30,17 @@
   <a href="FAQ.zh-CN.md">常见问题</a>
 </p>
 
-# MHGUXX-Relunk
+# MHGUXX-Relink
 
 **怪物猎人**（Nintendo Switch）的原生重编译运行时。目前运行 **Monster Hunter Generations Ultimate**（Switch，1.4.0 版）；名字里的 **XX** 是因为后续计划扩展运行时，让它也能运行 Switch 的 **Monster Hunter XX**。MHXX 支持尚未加入，属于后续计划。
 
 游戏原本的 32 位 ARM 代码被静态重编译为 C 代码并运行在宿主运行时之上；Switch 的系统服务和 NVN 图形 API 在 Windows、Linux 和 Android 上重新实现，渲染使用 Vulkan。
 
-> **名称与迁移**：项目此前名为 MHGU Recomp，现名 **MHGUXX-Relunk**（XX 代表后续计划扩展运行 Switch 的 MHXX）。技术名称也一并更换：可执行文件 `mhguxx-relunk`、配置 `mhguxx-relunk.ini`、数据目录 `MHGUXX-Relunk`、安卓包名 `io.github.morerokk.mhguxxrelunk`。Windows/Linux 首次启动会自动把旧数据目录（`MHGURecomp`）和 `mhgurecomp.ini` 迁移到新名；旧版自带的更新器按旧文件名校验，无法直接安装这次改名的版本，请手动解压一次新包，然后启动 `mhguxx-relunk` / `mhguxx-relunk-updater`。Android 的新包名是独立应用，详见[从旧版安卓应用升级](#从旧版安卓应用升级)。联机协议中的盐/ID 仍保留历史 `MHGURecomp` 字符串，以保证新旧客户端、服务器和好友兼容；它们不是可见名称。
+> **名称与迁移**：项目此前名为 MHGU Recomp，现名 **MHGUXX-Relink**（XX 代表后续计划扩展运行 Switch 的 MHXX）。技术名称也一并更换：可执行文件 `mhguxx-relink`、配置 `mhguxx-relink.ini`、数据目录 `MHGUXX-Relink`、安卓包名 `io.github.morerokk.mhguxxrelink`。Windows/Linux 首次启动会自动把旧数据目录（`MHGURecomp`）和 `mhgurecomp.ini` 迁移到新名；旧版自带的更新器按旧文件名校验，无法直接安装这次改名的版本，请手动解压一次新包，然后启动 `mhguxx-relink` / `mhguxx-relink-updater`。Android 的新包名是独立应用，详见[从旧版安卓应用升级](#从旧版安卓应用升级)。联机协议中的盐/ID 仍保留历史 `MHGURecomp` 字符串，以保证新旧客户端、服务器和好友兼容；它们不是可见名称。
 
 > **本项目不包含任何游戏文件**。你需要自己的游戏副本，从你自己的 Switch 中导出。本项目不讲解如何导出，也不提供游戏文件、密钥或指向它们的链接。
 
-**状态：完全可玩**，单人和多人均可。难免还会有一些 bug，如果遇到了，请附上你的 `log.txt` [提交 issue](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)。
+**状态：完全可玩**，单人和多人均可。难免还会有一些 bug，如果遇到了，请附上你的 `log.txt` [提交 issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)。
 
 > 本文是[英文 README](README.md) 的翻译。如果两者内容不一致，以英文版为准。
 
@@ -62,7 +62,7 @@
 | **模组** | 几乎所有能在模拟器上使用的模组在这里也能用。还原生支持 Forge 插件（[模组](#模组)）！ |
 | **金手指** | 几乎所有模拟器金手指在这里也能用。参见（[金手指](#金手指)）。 |
 
-**如需 AMD FSR 4 支持，请使用这个模块：https://github.com/Huss3A/mhguxx-relunk-fsr4-module**
+**如需 AMD FSR 4 支持，请使用这个模块：https://github.com/Huss3A/mhguxx-relink-fsr4-module**
 
 ## 系统要求
 
@@ -84,18 +84,18 @@
 
 ## 安装
 
-[从 Releases 页面下载最新的预编译版本。请确认下载的是对应你所用平台的 ZIP 文件。](https://github.com/MHRelink/MHGUXX-Relunk/releases)
+[从 Releases 页面下载最新的预编译版本。请确认下载的是对应你所用平台的 ZIP 文件。](https://github.com/MHRelink/MHGUXX-Relink/releases)
 
 你需要怪物猎人 XX 超究极版 1.4.0 的 `exefs` 和 `romfs` 文件夹。如果你用的是 Ryujinx，可以右键点击游戏（确保已安装 1.4.0 更新），然后选择提取游戏文件并预先打好补丁。Yuzu 也有类似功能，你也可以用其他工具提取游戏文件。
 
 你也可以用别的工具提取文件，只要确保同时提取了本体游戏文件和 1.4.0 更新即可。更新的 `exefs` 和 `romfs` 文件应覆盖复制到本体文件之上。
 
-1. 把发布版的 zip 解压到任意位置，例如 `C:\Games\MHGUXX-Relunk\`。
+1. 把发布版的 zip 解压到任意位置，例如 `C:\Games\MHGUXX-Relink\`。
 2. 把游戏的 `exefs` 和 `romfs` 文件夹放进 `data` 子文件夹。结构应如下所示：
 
    ```
-   MHGUXX-Relunk\
-     mhguxx-relunk.exe
+   MHGUXX-Relink\
+     mhguxx-relink.exe
      mhgugame.dll
      (other .dll files)
      data\
@@ -111,11 +111,11 @@
    ```
 
    `exefs` 必须来自 1.4.0 更新，`romfs` 必须是本体的 romfs 再合并上更新中的文件。合并后大约有 35,500 个文件，共 12.3 GB。
-3. 运行 `mhguxx-relunk.exe`。
+3. 运行 `mhguxx-relink.exe`。
 
 ### 保持最新
 
-新版本可能发布得相当频繁。如需自动更新，请运行 `mhguxx-relunk-updater.exe`（Linux 上为 `mhguxx-relunk-updater`）。更新器支持手柄操作，所以你可以放心地把它当作主快捷方式，或者添加为非 Steam 游戏。
+新版本可能发布得相当频繁。如需自动更新，请运行 `mhguxx-relink-updater.exe`（Linux 上为 `mhguxx-relink-updater`）。更新器支持手柄操作，所以你可以放心地把它当作主快捷方式，或者添加为非 Steam 游戏。
 
 - 更新器始终以 GitHub 上的最新正式版本为准。有时会有预发布版本，但它们可能存在问题，所以自动更新器不会提供它们。
 - 更新时只替换重编译程序本身的文件，其他所有文件夹（包括 `data`、`mods` 等）都会保留。
@@ -126,8 +126,8 @@
 
 | 内容 | 位置 |
 | --- | --- |
-| 设置 | `mhguxx-relunk.ini`（如需重置设置，可以放心删除） |
-| 存档数据 | `%APPDATA%\MHGUXX-Relunk\save\`（Linux：`~/.local/share/MHGUXX-Relunk/save/`），或设置菜单中「存档文件夹」（Save folder）所指定的文件夹（「菜单选项」标签页，即 `mhguxx-relunk.ini` 中的 `SaveLocation`） |
+| 设置 | `mhguxx-relink.ini`（如需重置设置，可以放心删除） |
+| 存档数据 | `%APPDATA%\MHGUXX-Relink\save\`（Linux：`~/.local/share/MHGUXX-Relink/save/`），或设置菜单中「存档文件夹」（Save folder）所指定的文件夹（「菜单选项」标签页，即 `mhguxx-relink.ini` 中的 `SaveLocation`） |
 | 日志 | `log.txt`，提交 issue 时请附上此文件 |
 | 截图 | `shots\`（按 F12） |
 | 模组 | `mods\`，每个模组一个文件夹（见下文） |
@@ -135,7 +135,7 @@
 | 金手指 | `cheats\`，存放金手指代码的 `.txt` 文件（见下文） |
 | 着色器缓存 | `cache\` |
 
-如需导入你在 Switch 上已有的存档，请把 `system` 和 `system_backup` 文件放到 `%APPDATA%\MHGUXX-Relunk\save\save_0\`（Linux：`~/.local/share/MHGUXX-Relunk/save/save_0/`）。
+如需导入你在 Switch 上已有的存档，请把 `system` 和 `system_backup` 文件放到 `%APPDATA%\MHGUXX-Relink\save\save_0\`（Linux：`~/.local/share/MHGUXX-Relink/save/save_0/`）。
 
 ### Android
 
@@ -145,14 +145,14 @@
 - 一个手柄（蓝牙或 USB），或屏幕触控（Android 上默认开启；32 套图标、布局编辑器和触屏友好的设置菜单见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)）。
 - 约 13 GB 的可用存储空间存放游戏文件（应用从其他文件夹复制文件期间需要 26 GB）。
 
-1. 从 [Releases 页面](https://github.com/MHRelink/MHGUXX-Relunk/releases)下载 `Android-MHGUXX-Relunk.<version>.apk`，并在设备上打开它。第一次安装时，Android 会要求你允许浏览器或文件管理器安装应用。
-2. 把游戏的 `exefs` 和 `romfs` 文件夹放在设备上的任意位置（例如 `Download` 中，或 SD 卡上），两者放在同一个文件夹里。启动 **MHGUXX-Relunk**：它会提示找不到游戏文件，并提供 **Import game files**（导入游戏文件）选项。选择包含 `exefs` 和 `romfs` 的文件夹，应用会把它们复制到自己的文件夹中（需要几分钟）。之后你可以删除自己那份副本。
+1. 从 [Releases 页面](https://github.com/MHRelink/MHGUXX-Relink/releases)下载 `Android-MHGUXX-Relink.<version>.apk`，并在设备上打开它。第一次安装时，Android 会要求你允许浏览器或文件管理器安装应用。
+2. 把游戏的 `exefs` 和 `romfs` 文件夹放在设备上的任意位置（例如 `Download` 中，或 SD 卡上），两者放在同一个文件夹里。启动 **MHGUXX-Relink**：它会提示找不到游戏文件，并提供 **Import game files**（导入游戏文件）选项。选择包含 `exefs` 和 `romfs` 的文件夹，应用会把它们复制到自己的文件夹中（需要几分钟）。之后你可以删除自己那份副本。
 
    空间不够，或者文件在 U 盘或 SD 卡上？那就改选 **Use where they are**（在原位置使用）：不会复制任何文件，游戏直接从那个文件夹读取，所以游玩期间该驱动器必须保持连接。Android 会要求你为应用开启“所有文件访问权限”。如果是大容量 U 盘，第一次启动可能需要几分钟。
-3. 也可以改为从 PC 复制：先启动一次应用（它会创建自己的文件夹），用 USB 把设备连接到 PC，并在设备上选择 **文件传输**（File transfer）。在 PC 上打开设备的存储，进入 `Android\data\io.github.morerokk.mhguxxrelunk\files\`，把游戏的 `exefs` 和 `romfs` 文件夹复制到其中的 `data` 文件夹里：
+3. 也可以改为从 PC 复制：先启动一次应用（它会创建自己的文件夹），用 USB 把设备连接到 PC，并在设备上选择 **文件传输**（File transfer）。在 PC 上打开设备的存储，进入 `Android\data\io.github.morerokk.mhguxxrelink\files\`，把游戏的 `exefs` 和 `romfs` 文件夹复制到其中的 `data` 文件夹里：
 
    ```
-   Android/data/io.github.morerokk.mhguxxrelunk/files/
+   Android/data/io.github.morerokk.mhguxxrelink/files/
      data/
        exefs/
          main
@@ -163,24 +163,24 @@
    ```
 
    如果 PC 上看不到 `files` 或 `data` 文件夹，请重启设备后重新连接（或自己创建 `data`）。在 Android 11 及更高版本上，设备自带的文件管理器无法打开 `Android/data`，所以请使用 PC。有 [adb](https://developer.android.com/tools/adb) 的话，也可以在终端里推送：
-   `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelunk/files/data/`
+   `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files/data/`
 4. 连接手柄（如果使用的话），开始游戏。
 
 ### 从旧版安卓应用升级
 
-包名已从 `io.github.morerokk.mhgurecomp` 改为 `io.github.morerokk.mhguxxrelunk`，所以 Android 会把 MHGUXX-Relunk 当成新应用，不能直接覆盖旧版；旧应用仍会保留在旁边。
+包名已从 `io.github.morerokk.mhgurecomp` 改为 `io.github.morerokk.mhguxxrelink`，所以 Android 会把 MHGUXX-Relink 当成新应用，不能直接覆盖旧版；旧应用仍会保留在旁边。
 
-- 如果旧应用使用了自己选择的**文件文件夹**（Android 标签页），安装新应用后选择同一个文件夹并启动即可：存档、模组和设置都在原处，旧的 `mhgurecomp.ini` 会改名为 `mhguxx-relunk.ini`。
-- 如果旧应用使用的是它自己的应用文件夹，请把 `Android/data/io.github.morerokk.mhgurecomp/files/` 里的 `save`、`mods`、`cheats`、`shots`、`bonus` 和 `mhgurecomp.ini` 复制到新应用的文件夹（`Android/data/io.github.morerokk.mhguxxrelunk/files/`）或你选择共享文件夹，再启动新应用；旧 ini 会在启动时迁移。旧文件夹可以用 adb 或旧应用的导出功能访问；Android 11 及以上的文件管理器不能直接打开 `Android/data`。
+- 如果旧应用使用了自己选择的**文件文件夹**（Android 标签页），安装新应用后选择同一个文件夹并启动即可：存档、模组和设置都在原处，旧的 `mhgurecomp.ini` 会改名为 `mhguxx-relink.ini`。
+- 如果旧应用使用的是它自己的应用文件夹，请把 `Android/data/io.github.morerokk.mhgurecomp/files/` 里的 `save`、`mods`、`cheats`、`shots`、`bonus` 和 `mhgurecomp.ini` 复制到新应用的文件夹（`Android/data/io.github.morerokk.mhguxxrelink/files/`）或你选择共享文件夹，再启动新应用；旧 ini 会在启动时迁移。旧文件夹可以用 adb 或旧应用的导出功能访问；Android 11 及以上的文件管理器不能直接打开 `Android/data`。
 - 云存档凭据按应用隔离，需要在新应用里重新登录。之后可以卸载旧应用。
 
 所有东西都在那个 `files` 文件夹里。其内容与 PC 版的游戏文件夹一致：
 
-| 内容 | 位置（在 `Android/data/io.github.morerokk.mhguxxrelunk/files/` 中） |
+| 内容 | 位置（在 `Android/data/io.github.morerokk.mhguxxrelink/files/` 中） |
 | --- | --- |
 | 游戏文件 | `data/exefs/`、`data/romfs/` |
 | 存档数据 | `save/save_0/` |
-| 设置 | `mhguxx-relunk.ini`（或游戏内的设置菜单：`Plus`+`Minus`） |
+| 设置 | `mhguxx-relink.ini`（或游戏内的设置菜单：`Plus`+`Minus`） |
 | 日志 | `log.txt` |
 | 模组、金手指 | `mods/`、`cheats/` |
 | 着色器缓存 | `cache/` |
@@ -200,7 +200,7 @@
 
 **触控操作：** Android 上默认开启。左上角的「主页」按钮打开主机设置菜单，菜单本身支持触屏：点按行、数字行用 `−`/`+` 调节、拖动列表滚动，底部固定显示 **返回**（Back）与 **保存**（Save）按钮，文本输入使用屏幕键盘；设置中的 **触控**（Touch）标签页可选择 32 套图标与 8 种外观、调节不透明度，并打开布局编辑器，**重置布局**（Reset layout）恢复默认。主页按钮下方的铁砧（`anvil`）小按钮用于打开 **Forge 菜单**（插件的设置），与 Forge 菜单键效果相同。图标会跟随手中的武器、狩猎风格和猎猫变化，触控控件不会妨碍点击游戏自身的菜单；手柄仍然可以同时使用。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
 
-Android 上的菜单中没有「重启」（应用无法自行重新启动）：请使用「退出游戏」后再重新打开。从 PC 版迁移存档时，复制 `%APPDATA%\MHGUXX-Relunk\save\save_0\`（Linux：`~/.local/share/MHGUXX-Relunk/save/save_0/`）中的内容即可。从 Switch 迁移时，使用与 PC 版相同的文件。请时不时把 `save/save_0/` 复制回 PC 作为备份。
+Android 上的菜单中没有「重启」（应用无法自行重新启动）：请使用「退出游戏」后再重新打开。从 PC 版迁移存档时，复制 `%APPDATA%\MHGUXX-Relink\save\save_0\`（Linux：`~/.local/share/MHGUXX-Relink/save/save_0/`）中的内容即可。从 Switch 迁移时，使用与 PC 版相同的文件。请时不时把 `save/save_0/` 复制回 PC 作为备份。
 
 在默认的大厅服务器（`hub.mekcck.online`）上，Android 上的公开互联网集会所与 PC 玩家共享。填写同一个匹配密钥（设置菜单的「网络」标签页）的好友仍然只会看到彼此的集会所。
 
@@ -246,13 +246,13 @@ Escape、Insert、F1 以及 F7 到 F12 被重编译层保留，无法绑定。
 
 在键盘上按 F1，或在手柄上按 `Plus`+`Minus`（`Start`+`Select`），即可打开设置菜单。
 
-所有设置也都在 `mhguxx-relunk.ini` 中，每一项上方都有一行注释加以说明。详情：[docs/SETTINGS_UI.md](docs/SETTINGS_UI.md)。
+所有设置也都在 `mhguxx-relink.ini` 中，每一项上方都有一行注释加以说明。详情：[docs/SETTINGS_UI.md](docs/SETTINGS_UI.md)。
 
 <details>
-<summary><b>全部设置，按 <code>mhguxx-relunk.ini</code> 的分节列出</b></summary>
+<summary><b>全部设置，按 <code>mhguxx-relink.ini</code> 的分节列出</b></summary>
 
 
-- `[Display]`：`Mode`（Borderless / Fullscreen / Windowed），`Resolution`，`RenderResolution`（3D 渲染分辨率），`AspectRatio`（Auto 跟随窗口：16:10 及更宽的比例会填满窗口，更窄的则显示为带黑边的 16:10），`FOV`（1.0 = 游戏原始值），`UIAnchor`（Center 在超宽屏上把 HUD 保持在中间的 16:9 区域内，Edges 则把它铺到两侧）。窗口会以上次关闭游戏时的位置和大小（直到更改 `Resolution`）在同一台显示器上打开（全屏也是如此），并保持用 F11 / Alt+Enter 切换后的窗口或全屏状态（直到更改 `Mode`），位置保存在 `mhguxx-relunk.ini` 旁边的 `window.txt` 中（Wayland 除外，那里程序无法自行放置窗口）
+- `[Display]`：`Mode`（Borderless / Fullscreen / Windowed），`Resolution`，`RenderResolution`（3D 渲染分辨率），`AspectRatio`（Auto 跟随窗口：16:10 及更宽的比例会填满窗口，更窄的则显示为带黑边的 16:10），`FOV`（1.0 = 游戏原始值），`UIAnchor`（Center 在超宽屏上把 HUD 保持在中间的 16:9 区域内，Edges 则把它铺到两侧）。窗口会以上次关闭游戏时的位置和大小（直到更改 `Resolution`）在同一台显示器上打开（全屏也是如此），并保持用 F11 / Alt+Enter 切换后的窗口或全屏状态（直到更改 `Mode`），位置保存在 `mhguxx-relink.ini` 旁边的 `window.txt` 中（Wayland 除外，那里程序无法自行放置窗口）
 - `[Anti-aliasing]`：`MSAA`（Off / 2x / 4x / 8x），`FXAA`（On / Off），`FXAAMode`（Original / 3_11：用 FXAA 3.11 代替 GU 自带的 FXAA，纹理更锐利；默认 Original）
 - `[Upscaler]`：`FSR`（Off / On，默认 Off），`Method`（FSR3 / SGSR2，默认 FSR3），`FSRQuality`（NativeAA / Quality / Balanced / Performance / UltraPerformance），`Sharpness`。FSR 开启时会取代 MSAA 和 FXAA。详情：`docs/FSR-PORT.md`、`docs/SGSR2-PORT.md`
 - `[Graphics]`：`DrawDistance`（村庄和集会所中的人物在多远距离内仍会被绘制：1 = 游戏原始值，2 = 两倍距离，0.5 = 一半，0 = 无限制；最大 10）
@@ -267,7 +267,7 @@ Escape、Insert、F1 以及 F7 到 F12 被重编译层保留，无法绑定。
 - `[Discord]`：`RichPresence`（默认 On：你的 Discord 个人资料会显示你所在的位置、正在狩猎的怪物和地图，以及你的集会所或任务中有几个人；Discord 必须在同一台电脑上运行），`ShowHunter`（默认 On：同时显示你的猎人名称、HR 和武器种类）
 - `[Bonus Content]`：`BonusContent`（默认 On），见下文
 - `[Audio]`：`Volume`（0 到 100：整个游戏的音量），`MuteInBackground`（On / Off，默认 Off：游戏窗口位于后台时不发声），`Output`（Stereo，默认 / 5.1：游戏本身以 5.1 混音，与 Switch 的环绕声输出相同；5.1 在环绕声系统上播放，Stereo 则合并为两个声道；按「保存」后生效），`Device`（Default，默认：系统的默认设备，游戏运行中更改也会跟随 / 设置菜单中列出的设备名称：始终使用该设备，断开期间没有声音；按「保存」后生效）
-- `[Application]`：`ConfirmExit`（关闭窗口前先询问），以及设置菜单的 `Language`（English / Spanish / 中文，即简体中文 / 한국어，即韩语；新玩家会使用系统语言（如果是其中之一），否则为英语，已保存的 Language 始终保持不变。中文和韩文字形来自程序旁边的 `mhguxx-relunk-cjk.otf`，否则来自系统字体（Android：Noto Sans CJK）；模组可以以 romfs `nativeNX/forge/fonts/MHGU-CJK.ttf` 的形式自带字体），`ButtonIcons`（Xbox / Switch / PlayStation），`Theme`（Hunter，默认 / Gold / Blue：设置菜单的配色）和 `MenuScale`（50 到 200 百分比），以及 `Updates`（Ask / Auto / Off：`mhguxx-relunk-updater` 的行为，见“保持最新”）。使用鼠标时，拖动设置菜单顶部（标签页）可移动它，拖动右下角的手柄可调整大小；「菜单选项」>「固定菜单」（Menu Options > Attach menu）可把它放回原位。
+- `[Application]`：`ConfirmExit`（关闭窗口前先询问），以及设置菜单的 `Language`（English / Spanish / 中文，即简体中文 / 한국어，即韩语；新玩家会使用系统语言（如果是其中之一），否则为英语，已保存的 Language 始终保持不变。中文和韩文字形来自程序旁边的 `mhguxx-relink-cjk.otf`，否则来自系统字体（Android：Noto Sans CJK）；模组可以以 romfs `nativeNX/forge/fonts/MHGU-CJK.ttf` 的形式自带字体），`ButtonIcons`（Xbox / Switch / PlayStation），`Theme`（Hunter，默认 / Gold / Blue：设置菜单的配色）和 `MenuScale`（50 到 200 百分比），以及 `Updates`（Ask / Auto / Off：`mhguxx-relink-updater` 的行为，见“保持最新”）。使用鼠标时，拖动设置菜单顶部（标签页）可移动它，拖动右下角的手柄可调整大小；「菜单选项」>「固定菜单」（Menu Options > Attach menu）可把它放回原位。
 
 </details>
 
@@ -291,10 +291,10 @@ Escape、Insert、F1 以及 F7 到 F12 被重编译层保留，无法绑定。
 
 ### 与模拟器跨平台联机（实验性）
 
-你也可以与使用 Ryujinx / Ryubing 的玩家一起玩，还有 suyu、yuzu、Eden、Citron 以及其他保留了多人房间功能的分支。这仍处于实验阶段：已经针对这些模拟器的服务器软件进行过测试，但尚未与真实的模拟器玩家在实际狩猎中测试过。如果出了问题，请附上你的 `log.txt` [提交 issue](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)。
+你也可以与使用 Ryujinx / Ryubing 的玩家一起玩，还有 suyu、yuzu、Eden、Citron 以及其他保留了多人房间功能的分支。这仍处于实验阶段：已经针对这些模拟器的服务器软件进行过测试，但尚未与真实的模拟器玩家在实际狩猎中测试过。如果出了问题，请附上你的 `log.txt` [提交 issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)。
 
 先了解几点：
-- 跨平台联机可以在 F1 菜单“网络”页的“模拟器跨平台联机”下设置，也可以在 `mhguxx-relunk.ini` 的 `[Multiplayer]` 下设置（即下面这些设置）。更改在重启后生效。
+- 跨平台联机可以在 F1 菜单“网络”页的“模拟器跨平台联机”下设置，也可以在 `mhguxx-relink.ini` 的 `[Multiplayer]` 下设置（即下面这些设置）。更改在重启后生效。
 - 所有人都需要 1.4.0 版游戏，模拟器玩家也一样。
 - 在有模拟器玩家的集会所中，本移植版的额外功能（小型怪物同步、体力缩放）会关闭：只有使用本移植版的玩家才能识别它们。
 
@@ -330,7 +330,7 @@ RoomPassword =       ; optional: a password for the room
 本构建还包含 **MHGU CLOUD**：Windows 上位于主机设置菜单内的云存档面板，以及 Android 上独立的云存档界面。它可以把存档备份为本地 ZIP、上传到坚果云（JianguoYun / Nutstore）WebDAV、列出/下载并恢复存档，还支持 MHGU 与 3DS MHXX 存档的双向转换。本地归档保存在 `MHGUCloud/archives`（Windows 在 `save_0` 旁；Android 在所选文件文件夹中）。恢复存档会替换全部三个角色槽，默认会先备份当前存档（可关闭）。
 
 - 从设置菜单打开：**F1**（或 `Plus`+`Minus`）→「显示」页顶部的 **MHGU CLOUD**。Windows 会在设置菜单上绘制 MHGU CLOUD 面板；Android 会打开 MHGU CLOUD 界面。
-- 在「连接设置」中填写坚果云登录邮箱，以及为「MHGU CLOUD」生成的应用密码（坚果云网页版 → 账户信息 → 安全选项 → 第三方应用管理），然后保存并测试连接。凭据保存在 Windows 凭据管理器 / Android Keystore 中，不写入 `mhguxx-relunk.ini`。
+- 在「连接设置」中填写坚果云登录邮箱，以及为「MHGU CLOUD」生成的应用密码（坚果云网页版 → 账户信息 → 安全选项 → 第三方应用管理），然后保存并测试连接。凭据保存在 Windows 凭据管理器 / Android Keystore 中，不写入 `mhguxx-relink.ini`。
 - **请先在本机建立 MHGU 存档**，并在恢复或覆盖存档前回到游戏标题界面；上传、下载或恢复期间不要进入游戏或保存进度。Windows 首次使用前，请在坚果云根目录创建 `MH存档` 文件夹，并在其中创建 `MHGU` 和 `MHXX` 两个子目录；Android 首次上传会自动创建 `MHGU`。
 - **Windows** 需要程序旁有 `mhgu_cloud.dll`，并需要 Cargo（Rust stable）来构建它；正常构建和发布包会放在那里。**Android** 已内置该界面和网络依赖（`android/libs/`）。
 - 完整说明（目录约定、各操作说明、归档位置、构建与离线测试命令、Android WebDAV 列表兼容性测试）见 [cloud/README.md](cloud/README.md)。该功能随本仓库采用 MulanPSL-2.0 许可；作者署名（MEKCCK 与 NovemLaurant，CLOUD integration）保留在 `THIRD_PARTY_NOTICES`，第三方依赖声明见 [cloud/licenses/](cloud/licenses/)（发布物以 `licenses/MHGUCloud-ThirdParty.txt` 分发）。请勿提交个人存档或账号凭据。
@@ -417,7 +417,7 @@ RoomPassword =       ; optional: a password for the room
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
-4. 如要使用 Windows 的 MHGU CLOUD 云存档面板，请安装 [Rust](https://rustup.rs/) stable（含 Cargo），并确保 UCRT64 shell 中能运行 `cargo`：构建会把 `cloud/pc` 编译成 `mhguxx-relunk.exe` 旁的 `mhgu_cloud.dll`（见 [cloud/README.md](cloud/README.md)）。Linux 构建不需要 Rust。
+4. 如要使用 Windows 的 MHGU CLOUD 云存档面板，请安装 [Rust](https://rustup.rs/) stable（含 Cargo），并确保 UCRT64 shell 中能运行 `cargo`：构建会把 `cloud/pc` 编译成 `mhguxx-relink.exe` 旁的 `mhgu_cloud.dll`（见 [cloud/README.md](cloud/README.md)）。Linux 构建不需要 Rust。
 
 ### 2. 重编译与构建
 
@@ -431,13 +431,13 @@ make -j4 GAME=/c/path/to/game      # compile everything into build/
 首次完整构建需要一段时间（在 4 核 Haswell 上使用 `-j4` 约 8 分钟；核心更多就用更大的 `-j`）。之后的构建只会重新编译改动过的部分。
 
 `make` 会把 `build\` 变成一个可直接运行的游戏文件夹，其中不放任何其他东西（编译器自己的文件放在 `obj\`）：
-- `mhguxx-relunk.exe`，运行时；
+- `mhguxx-relink.exe`，运行时；
 - `mhgugame.dll`，重编译后的游戏代码；
 - 它们所需的 MSYS2 DLL；
 - `mhgu_cloud.dll`，MHGU CLOUD 云存档面板的 Rust 库（从 exe 旁边加载；见[云存档（MHGU CLOUD）](#云存档mhgu-cloud)）；
 - `data\exefs` 和 `data\romfs`，指向你游戏文件的硬链接，因此不占用额外的磁盘空间。
 
-如果要在其他文件夹中游玩，把 `build\` 的内容复制过去即可；要更新那个文件夹，就把它们覆盖复制过去（如果 `data\` 已经存在，可以跳过）。构建结果中从不包含设置、缓存、模组或日志，所以你的 `mhguxx-relunk.ini` 等文件都会保持原样。或者运行 `run-game.bat`：它会运行 `build\mhguxx-relunk.exe`，并把设置、缓存、`mods\` 和 `log.txt` 放在 `run\` 中（`MHGU_HOME`），让 `build\` 保持干净。直接运行 `build\mhguxx-relunk.exe` 也可以，但这些文件就会写进 `build\`。
+如果要在其他文件夹中游玩，把 `build\` 的内容复制过去即可；要更新那个文件夹，就把它们覆盖复制过去（如果 `data\` 已经存在，可以跳过）。构建结果中从不包含设置、缓存、模组或日志，所以你的 `mhguxx-relink.ini` 等文件都会保持原样。或者运行 `run-game.bat`：它会运行 `build\mhguxx-relink.exe`，并把设置、缓存、`mods\` 和 `log.txt` 放在 `run\` 中（`MHGU_HOME`），让 `build\` 保持干净。直接运行 `build\mhguxx-relink.exe` 也可以，但这些文件就会写进 `build\`。
 
 实用的目标和选项：
 
@@ -465,9 +465,9 @@ git fetch --tags                          # (so builds between releases know the
 make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 ```
 
-在 Windows 上会生成 `dist\Windows-MHGUXX-Relunk.0.10.4.zip`；在 Linux 上（或在 WSL 中，配合 `B=build-linux O=obj-linux`）会生成 `dist/Linux-MHGUXX-Relunk.0.10.4.tar.gz`，它会保留程序的可执行权限。每个包中都有一个文件夹，内含 `mhguxx-relunk(.exe)`、`mhgugame.dll` / `.so`、`mhguxx-relunk-updater(.exe)`、附带的 DLL、`licenses\`、`bonus\system`（来自 `BONUS`，否则留空），以及空的 `data\`、`mods\` 和 `cheats\` 文件夹；绝不会包含任何游戏的内容，也不会包含构建文件夹中的设置、缓存或模组。`make dist` 会输出每个压缩包的 SHA-256。如果自上次 `make gen` 以来 `tools/gen.py` 或其他转换器源码有改动，它会停止：请先运行 `make gen`。
+在 Windows 上会生成 `dist\Windows-MHGUXX-Relink.0.10.4.zip`；在 Linux 上（或在 WSL 中，配合 `B=build-linux O=obj-linux`）会生成 `dist/Linux-MHGUXX-Relink.0.10.4.tar.gz`，它会保留程序的可执行权限。每个包中都有一个文件夹，内含 `mhguxx-relink(.exe)`、`mhgugame.dll` / `.so`、`mhguxx-relink-updater(.exe)`、附带的 DLL、`licenses\`、`bonus\system`（来自 `BONUS`，否则留空），以及空的 `data\`、`mods\` 和 `cheats\` 文件夹；绝不会包含任何游戏的内容，也不会包含构建文件夹中的设置、缓存或模组。`make dist` 会输出每个压缩包的 SHA-256。如果自上次 `make gen` 以来 `tools/gen.py` 或其他转换器源码有改动，它会停止：请先运行 `make gen`。
 
-在 Windows 上，如果安装了 Android SDK（见 [docs/research/android.md](docs/research/android.md)），`make dist` 还会生成 `dist\Android-MHGUXX-Relunk.0.10.4.apk`：仅限 arm64，内含 `pipelines.list`、`licenses`、`touch-icons`、MHGU CLOUD 界面（含 `android/libs/`）和赠送存档，并用发布密钥签名。`ANDROID_DIST=` 可跳过它。Android 只会安装与已安装应用使用同一密钥签名的更新，所以每个版本都需要这个密钥：`%USERPROFILE%\.android\mhguxx-relunk-release.keystore`，以及同目录下 `mhguxx-relunk-release.keystore.pass` 中的密码。请备份好这两个文件，并把它们复制到每台用于发布版本的 PC 上。密钥不存在时 `make dist` 会停止；它绝不会自行生成新密钥。换用新密钥意味着玩家必须先卸载，而卸载会删除他们的游戏文件和存档。（密钥是用 `make PLATFORM=android release-key` 生成过一次的。）
+在 Windows 上，如果安装了 Android SDK（见 [docs/research/android.md](docs/research/android.md)），`make dist` 还会生成 `dist\Android-MHGUXX-Relink.0.10.4.apk`：仅限 arm64，内含 `pipelines.list`、`licenses`、`touch-icons`、MHGU CLOUD 界面（含 `android/libs/`）和赠送存档，并用发布密钥签名。`ANDROID_DIST=` 可跳过它。Android 只会安装与已安装应用使用同一密钥签名的更新，所以每个版本都需要这个密钥：`%USERPROFILE%\.android\mhguxx-relink-release.keystore`，以及同目录下 `mhguxx-relink-release.keystore.pass` 中的密码。请备份好这两个文件，并把它们复制到每台用于发布版本的 PC 上。密钥不存在时 `make dist` 会停止；它绝不会自行生成新密钥。换用新密钥意味着玩家必须先卸载，而卸载会删除他们的游戏文件和存档。（密钥是用 `make PLATFORM=android release-key` 生成过一次的。）
 
 把这些压缩包（以及 APK）上传到一个标签与版本号完全一致（`0.10.4`，不带 `v`）的 GitHub release，作为正式版本发布，而不是预发布版本。更新器只看 GitHub 的“latest”版本，把它的标签与自身版本按数字比较（0.10.10 比 0.10.9 新），并选择以 `Windows-`（`.zip`）或 `Linux-`（`.tar.gz`，否则 `.zip`；也包括 `ArchLinux-`，这是 0.11.4 及以前使用的名称）开头的文件。GitHub 会记录每个上传文件的 SHA-256，更新器会校验它。如果要撤回一个有问题的版本，把它改为草稿或预发布版本即可：更新器就会把上一个版本当作最新版本。
 
@@ -493,10 +493,10 @@ exe 首次启动时会创建 `mods` 和 `cheats` 文件夹以及 ini 文件。�
 python3 -m venv tools/venv && tools/venv/bin/pip install -r tools/requirements.txt
 make gen GAME=../mhgu/game       # as above: the folder holding exefs/ and romfs/
 make -j8 GAME=../mhgu/game
-cd build && ./mhguxx-relunk
+cd build && ./mhguxx-relink
 ```
 
-`build/` 会和在 Windows 上一样成为游戏文件夹：`mhguxx-relunk`、包含重编译游戏代码的 `mhgugame.so`，以及作为指向你游戏文件的硬链接的 `data/`，此外别无他物；运行时，ini、缓存和 `mods/` 会写在它们旁边（`MHGU_HOME=<folder>` 可改为写到指定文件夹）。存档保存在 `$XDG_DATA_HOME/MHGUXX-Relunk/save`，默认为 `~/.local/share/MHGUXX-Relunk/save`，对应 Windows 版保存在 `%APPDATA%` 下的那个文件夹，结构相同，所以迁移存档只需复制 `save_0`。
+`build/` 会和在 Windows 上一样成为游戏文件夹：`mhguxx-relink`、包含重编译游戏代码的 `mhgugame.so`，以及作为指向你游戏文件的硬链接的 `data/`，此外别无他物；运行时，ini、缓存和 `mods/` 会写在它们旁边（`MHGU_HOME=<folder>` 可改为写到指定文件夹）。存档保存在 `$XDG_DATA_HOME/MHGUXX-Relink/save`，默认为 `~/.local/share/MHGUXX-Relink/save`，对应 Windows 版保存在 `%APPDATA%` 下的那个文件夹，结构相同，所以迁移存档只需复制 `save_0`。
 
 在 Windows 上，可以在装有 Arch Linux 的 WSL（`wsl --install -d archlinux`）中构建 Linux 版，直接使用 Windows 上的代码仓库，构建到独立的文件夹中，不影响 Windows 版的构建：
 
@@ -516,7 +516,7 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 | --- | --- |
 | `tools/` | 重编译器：`lifter.py`（ARM 转 C）、`neon.py`（NEON / VFP）、`gen.py`（整个模块）、`nso.py`，以及测试和研究工具 |
 | `runtime/` | 宿主端：CPU 状态、内核与线程、Switch 服务（`services/`、`hle/`）、网络（`net/`）、基于 Vulkan 的 NVN 图形 API（`nvn/`）、设置、输入、模组、触控操作以及 Windows 云存档面板 |
-| `updater/` | `mhguxx-relunk-updater`：把 GitHub 上的最新版本安装到游戏文件夹中，然后启动游戏 |
+| `updater/` | `mhguxx-relink-updater`：把 GitHub 上的最新版本安装到游戏文件夹中，然后启动游戏 |
 | `docs/` | `STATUS.md`：进度、设计笔记、逆向工程发现、调试选项；`TOUCH-CONTROLS.md`、`FEDERATION.md`、`FEDERATION-V3.md`、`RELEASE-V3.md`、`SETTINGS_UI.md` |
 | `android/` | Android 应用：清单文件、Java Activity（含 MHGU CLOUD 界面与 `mhsave` 转换器）、`android/libs/` 云存档 JAR 以及 APK 构建（`apk.mk`） |
 | `server/` | 用于在线多人游戏的大厅（LDN）服务器：`server/original/`（原版 Go 服务器，[构建与运行](server/original/README.md)）与 `server/federated/`（Go、Python、Rust 的 MHGF v3 联邦实现）；总览见 [server/README.md](server/README.md) |
@@ -527,7 +527,7 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 
 ## 许可证
 
-本仓库中的 MHGUXX-Relunk（包括 `cloud/` 的 MHGU CLOUD 云存档功能与 `server/federated/` 的联邦服务器）采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)，原项目版权归 Rokk 所有（Copyright (c) 2026 Rokk，原以 MIT 许可证发布），其 MIT 许可声明保留在 `THIRD_PARTY_NOTICES` 中。MHGU CLOUD 云存档功能由 MEKCCK 与 NovemLaurant（CLOUD integration）编写；联邦服务器由 MEKCCK / MHRelink 编写，基于原版 hub 服务器（Copyright (c) 2026 Rokk）。它们的署名保留在 `THIRD_PARTY_NOTICES` 中（其中也保留了原上游项目与原版 hub 服务器的 MIT 声明）。第三方代码（LAS Recomp、Forge、cimgui、Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）、FSR-Vulkan 以及云存档依赖）各自保留其许可证，许可文本见 `THIRD_PARTY_NOTICES` 与 `cloud/licenses/`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。应用图标（`extras/icon/app-icon-h.svg` 及其光栅化副本）版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/icon/LICENSE`，见 `extras/icon/README.md`），与 MulanPSL-2.0 代码是分开的作品。
+本仓库中的 MHGUXX-Relink（包括 `cloud/` 的 MHGU CLOUD 云存档功能与 `server/federated/` 的联邦服务器）采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)，原项目版权归 Rokk 所有（Copyright (c) 2026 Rokk，原以 MIT 许可证发布），其 MIT 许可声明保留在 `THIRD_PARTY_NOTICES` 中。MHGU CLOUD 云存档功能由 MEKCCK 与 NovemLaurant（CLOUD integration）编写；联邦服务器由 MEKCCK / MHRelink 编写，基于原版 hub 服务器（Copyright (c) 2026 Rokk）。它们的署名保留在 `THIRD_PARTY_NOTICES` 中（其中也保留了原上游项目与原版 hub 服务器的 MIT 声明）。第三方代码（LAS Recomp、Forge、cimgui、Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）、FSR-Vulkan 以及云存档依赖）各自保留其许可证，许可文本见 `THIRD_PARTY_NOTICES` 与 `cloud/licenses/`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。应用图标（`extras/icon/app-icon-h.svg` 及其光栅化副本）版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/icon/LICENSE`，见 `extras/icon/README.md`），与 MulanPSL-2.0 代码是分开的作品。
 
 ## 法律声明
 
