@@ -214,7 +214,7 @@ uint32_t g_fsr_output[2];
 float g_fsr_lod_bias;
 
 static const char DEFAULT_INI[] =
-    "; MHGU Recomp settings. Delete this file to reset to default settings, the file is regenerated.\n"
+    "; MHGUXX-Relunk settings. Delete this file to reset to default settings, the file is regenerated.\n"
     "\n"
     "[Display]\n"
     "; Fullscreen, Windowed, Borderless\n"

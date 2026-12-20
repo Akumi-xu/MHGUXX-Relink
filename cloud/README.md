@@ -1,4 +1,4 @@
-# MHGU CLOUD · MHRelink
+# MHGU CLOUD · MHGUXX-Relunk
 
 本目录的 CLOUD 集成和存档转换代码随本仓库采用木兰宽松许可证第 2 版（MulanPSL-2.0，见仓库根目录 `../LICENSE`），作者署名为 MEKCCK 与 NovemLaurant (CLOUD integration)，署名保留在仓库根目录 [`../THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES)。第三方依赖保留各自的许可，见 [`licenses/Android-dependencies.txt`](licenses/Android-dependencies.txt) 和 [`licenses/PC-dependencies.txt`](licenses/PC-dependencies.txt)。
 

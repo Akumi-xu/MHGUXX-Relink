@@ -22,7 +22,7 @@ import struct
 import sys
 
 NEVER = {'vulkan-1.dll'}
-PROJECT = 'https://github.com/morerokk/MHGURecomp'
+PROJECT = 'https://github.com/MHRelink/MHGUXX-Relunk'
 
 
 def imports(path):
@@ -117,7 +117,7 @@ def write_licenses(src, out, dlls, extra):
     for n in os.listdir(out):  # (the package folders are all this script's: made anew)
         if os.path.isdir(os.path.join(out, n)):
             shutil.rmtree(os.path.join(out, n))
-    lines = ['Licenses of the third-party software in this game folder, besides LICENSE.txt (MHGU Recomp itself, Mulan PSL v2),',
+    lines = ['Licenses of the third-party software in this game folder, besides LICENSE.txt (MHGUXX-Relunk itself, Mulan PSL v2),',
              'THIRD_PARTY_NOTICES.txt (upstream attribution, third-party notices and code compiled into mhgurecomp.exe),',
              'FFmpeg.txt and SDL3.txt.',
              '',
@@ -147,7 +147,7 @@ def write_licenses(src, out, dlls, extra):
     if gpl:
         lines += ['Written offer: for at least three years after this copy of the program was released, the complete',
                   'corresponding source code of these (L)GPL-licensed parts, in the versions included here, is available from',
-                  f'the MHGU Recomp project on request ({PROJECT}/issues), besides MSYS2\'s addresses above:']
+                  f'the MHGUXX-Relunk project on request ({PROJECT}/issues), besides MSYS2\'s addresses above:']
         lines += [f'    {g}' for g in gpl] + ['']
     with open(os.path.join(out, 'README.txt'), 'w', newline='\r\n') as f:
         f.write('\n'.join(lines))

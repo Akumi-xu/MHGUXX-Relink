@@ -251,13 +251,13 @@ better than native + FXAA. Quality and below pay off on slower GPUs or very high
 ## Test commands (Git Bash; the game must not be running while building)
 
     cd /c/msys64 && MSYSTEM=UCRT64 CHERE_INVOKING=1 ./usr/bin/bash.exe -lc \
-        "cd /e/Gaming/GU/MHGURecomp-src && make -j8 GAME=../Windows-MHGURecomp/data"
+        "cd /e/Gaming/GU/MHGUXX-Relunk-src && make -j8 GAME=../Windows-MHGUXX-Relunk/data"
 
 Unattended run into a quest on a copy of the save (the real save in %APPDATA% is never touched), FSR on, screenshot,
 GPU profile, then quit:
 
     cp -r "$APPDATA/MHGURecomp/save/save_0" <test>/save_0
-    cd /e/Gaming/GU/MHGURecomp-src/build && : > ctl.txt
+    cd /e/Gaming/GU/MHGUXX-Relunk-src/build && : > ctl.txt
     MHGU_SAVE_DIR=<test> MHGU_WINDOW=1920x1080 MHGU_QUICKHUNT=101 MHGU_CONTROL=ctl.txt MHGU_FPS=1 \
     MHGU_FSR=1 MHGU_FSR_LOG=1 DISABLE_RTSS_LAYER=1 DISABLE_VULKAN_OW_OVERLAY_LAYER=1 ./mhgurecomp.exe > out.txt 2>&1 &
     # ~20 s later "[quickhunt] in town: ordered quest 101" is in out.txt; ~30 s after that the hunt has started:

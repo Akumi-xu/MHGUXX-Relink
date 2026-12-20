@@ -3,7 +3,7 @@ name = "mhgu-cloud"
 version = "0.1.0"
 edition = "2021"
 license = "MulanPSL-2.0"
-description = "JianguoYun WebDAV cloud saves for MHRelink: blocking HTTPS, safe ZIP packing, C ABI."
+description = "JianguoYun WebDAV cloud saves for MHGUXX-Relunk: blocking HTTPS, safe ZIP packing, C ABI."
 
 [lib]
 name = "mhgu_cloud"

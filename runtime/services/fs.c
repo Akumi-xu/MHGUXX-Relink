@@ -97,7 +97,7 @@ static void writing(int d) { __atomic_add_fetch(&g_writing, d, __ATOMIC_ACQ_REL)
 bool fs_writing(void) { return __atomic_load_n(&g_writing, __ATOMIC_ACQUIRE) > 0; }
 
 #ifdef __ANDROID__
-// Event-driven auto cloud save prompt (XTH's cloud save improvements, MHGU-Xth 0.2.6, adapted to MHGURecomp's
+// Event-driven auto cloud save prompt (XTH's cloud save improvements, MHGU-Xth 0.2.6, adapted to MHGUXX-Relunk's
 // save_0 layout): never scan/poll saves or copy them without the player's approval. A save of the main slot is two
 // commits a second or so apart (system, then system_backup); only when both committed is the save complete and Java
 // told (MHGUActivity.onGameSaveCompleted). nativeCloudSaveSnapshot returns the immutable system file only then and

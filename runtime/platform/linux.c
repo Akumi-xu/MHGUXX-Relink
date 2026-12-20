@@ -1084,14 +1084,14 @@ void plat_error_box(const char *msg) {
         argv[0] = (char *)"zenity";
         argv[1] = (char *)"--error";
         argv[2] = (char *)"--title";
-        argv[3] = (char *)"MHGU Recomp";
+        argv[3] = (char *)"MHGUXX-Relunk";
         argv[4] = (char *)"--text";
         argv[5] = (char *)msg;
         argv[6] = NULL;
     } else {
         argv[0] = (char *)"kdialog";
         argv[1] = (char *)"--title";
-        argv[2] = (char *)"MHGU Recomp";
+        argv[2] = (char *)"MHGUXX-Relunk";
         argv[3] = (char *)"--error";
         argv[4] = (char *)msg;
         argv[5] = NULL;

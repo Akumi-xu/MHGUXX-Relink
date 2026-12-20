@@ -28,7 +28,7 @@ Needs the Android SDK (default /c/Android/Sdk, or ANDROID_HOME) with `ndk`, `cma
     make PLATFORM=android ABI=x86_64 install     # adb install -r build-android/mhgurecomp.apk
 
 The release (`make dist VERSION=...` on Windows, or `make PLATFORM=android dist VERSION=...`) is
-`dist/Android-MHGURecomp.<version>.apk`: arm64-v8a only (x86_64 is for the emulator; it would double the download),
+`dist/Android-MHGUXX-Relunk.<version>.apk`: arm64-v8a only (x86_64 is for the emulator; it would double the download),
 signed with the release key in `%USERPROFILE%\.android\mhgurecomp-release.keystore` (+ `.pass`; README.md "Making a
 release"). The development APK is signed with the SDK's debug key instead, so the two can't update each other: switching
 between them on one device means uninstalling (and losing the app's folder).
@@ -41,8 +41,8 @@ creates it at the first start, which then says the game files are missing): the 
 `data/romfs`, and beside them mhgurecomp.ini, log.txt, save/, mods/, cheats/, cache/, shots/. Copying the game files
 with adb (from MSYS2: `MSYS_NO_PATHCONV=1`, Windows paths for the local side):
 
-    adb push C:/MHGURecompile/mhgu/game/exefs /sdcard/Android/data/io.github.morerokk.mhgurecomp/files/data/
-    adb push C:/MHGURecompile/mhgu/game/romfs /sdcard/Android/data/io.github.morerokk.mhgurecomp/files/data/
+    adb push C:/MHGUXX-Relunkile/mhgu/game/exefs /sdcard/Android/data/io.github.morerokk.mhgurecomp/files/data/
+    adb push C:/MHGUXX-Relunkile/mhgu/game/romfs /sdcard/Android/data/io.github.morerokk.mhgurecomp/files/data/
 
 (12.3 GB: ~3 minutes into the emulator.) Android starts apps without environment variables, so the debug ones come
 from `env.txt` in that folder, one `NAME=value` per line (runtime/platform/android.c): e.g. `MHGU_QUICKHUNT=101`,

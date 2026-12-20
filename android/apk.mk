@@ -5,7 +5,7 @@
 #   make PLATFORM=android ABI=x86_64            build-android/mhgurecomp.apk: every ABI built so far
 #                                                 (build-android/lib/<abi>/), signed with the SDK's debug key
 #   make PLATFORM=android ABI=x86_64 install    that APK onto the running emulator / the connected phone (adb)
-#   make PLATFORM=android dist VERSION=0.13.0   the release: dist/Android-MHGURecomp.<version>.apk, arm64-v8a only,
+#   make PLATFORM=android dist VERSION=0.13.0   the release: dist/Android-MHGUXX-Relunk.<version>.apk, arm64-v8a only,
 #                                                 signed with the release key (on Windows, make dist does this too)
 #   make PLATFORM=android release-key           that key, once ever (below)
 # The assets are what a PC release has beside the exe: pipelines.list, licenses/ and bonus/system (BONUS), which the
@@ -43,7 +43,7 @@ DEBUG_SIGN   = --ks "$(call win_path,$(DEBUG_KEY))" --ks-pass pass:android --key
 # serves adb's incremental install, and would leave an .idsig file beside the APK in dist/)
 RELEASE_SIGN = --ks "$(call win_path,$(RELEASE_KEY))" --ks-pass "file:$(call win_path,$(RELEASE_PASS))" \
                --v4-signing-enabled false
-DIST_APK     = $(DIST)/Android-MHGURecomp.$(VERSION).apk
+DIST_APK     = $(DIST)/Android-MHGUXX-Relunk.$(VERSION).apk
 
 # $(call pack_apk,<apk>,<ABIs>,<apksigner's key options>)
 define pack_apk

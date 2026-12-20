@@ -58,7 +58,7 @@ func main() {
 	if err := s.Listen(); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("MHGURecomp hub server on %s (TCP and UDP)", s.Addr())
+	log.Printf("MHGUXX-Relunk hub server on %s (TCP and UDP)", s.Addr())
 	if cfg.MinProto > 0 {
 		log.Printf("refusing games older than link protocol %d", cfg.MinProto)
 	}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MulanPSL-2.0
 // Copyright (c) 2026 XTH (mid-join / live-join; adapted from MHGU-Xth 0.2.6)
-// Adapted for MHGURecomp's unified LDN transport (runtime/net/ldn.c + vsock.c):
+// Adapted for MHGUXX-Relunk's unified LDN transport (runtime/net/ldn.c + vsock.c):
 // network_backend() is 0, peer discovery is ldn_join_has_peer()/ldn_trial_peer(), and
 // packets arrive through vsock_deliver(). Game-memory offsets, wire formats and the
 // admission state machines are XTH's.

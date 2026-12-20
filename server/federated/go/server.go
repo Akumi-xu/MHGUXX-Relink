@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MulanPSL-2.0
 // Federation code Copyright (c) 2026 MEKCCK / MHRelink; based on the original hub server, Copyright (c) 2026 Rokk; its MIT notice is in the repository's THIRD_PARTY_NOTICES.
 
-// The lobby / relay server for MHGURecomp's Local Play over the internet (runtime/net/ldn.c "internet hubs").
+// The lobby / relay server for MHGUXX-Relunk's Local Play over the internet (runtime/net/ldn.c "internet hubs").
 //
 // A hub's host keeps one connection here (HOST): its hub is listed for players with the same matchmaking key and
 // port version (LIST). A player who picks it (JOIN) gets a ticket sent to the host, the host opens a second
@@ -18,7 +18,7 @@
 // PROTO_VERSION: only hubs of the same one, or of one it plays with - see Settings.group - are listed or joined), room[16]
 // (the first 16 bytes of SHA-256 of the matchmaking key, all zero without a key).
 //
-// Link protocol 4 (MHGURecomp 0.19) plays with 3: its hosts take a protocol 3 player's hello, and its players say 3
+// Link protocol 4 (MHGUXX-Relunk 0.19) plays with 3: its hosts take a protocol 3 player's hello, and its players say 3
 // to a protocol 3 host, the link frames being the same. So 3 and 4 share one pool of hubs, and a game of either sees
 // and joins the others' hubs. A game asking under 4 gets more:
 //   - LIST answers HUBS4, which tells each hub's link protocol and session code.
@@ -186,7 +186,7 @@ type Config struct {
 	// values at the start.
 	MinProto uint16 // the oldest link protocol (PROTO_VERSION) served; older games get errVersion (0: any)
 	// the newest link protocol served; newer ones get errVersion (0: any). Other ports that borrow this server under
-	// a link protocol of their own (MH Rise's sends 0x5201) are above it, as long as MHGURecomp's stays below it.
+	// a link protocol of their own (MH Rise's sends 0x5201) are above it, as long as MHGUXX-Relunk's stays below it.
 	MaxProto uint16
 	// The link protocols from LinkPoolLow to LinkPoolHigh play together: their hubs are listed and joined across them
 	// (the game tells HUBS4 askers each hub's protocol, and speaks the lower one). Others play with their own only.

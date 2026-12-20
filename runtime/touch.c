@@ -340,7 +340,7 @@ bool touch_layout_load(TouchLayout *out, float aspect) {
 
 // Write every control, clamped, in the file's format. False on any write error.
 static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
-    if (fputs("# MHGURecomp touch controls: <name> <x> <y> <size> <hidden>\n"
+    if (fputs("# MHGUXX-Relunk touch controls: <name> <x> <y> <size> <hidden>\n"
              "# x, y: centre as fractions of the window's width and height; size: diameter as a fraction of the\n"
              "# height; hidden: 0 shown, 1 hidden (the editor still shows it)\n"
              "# hud_items: native hunt item bar manual placement in 1280x720 canvas units (the old format)\n",

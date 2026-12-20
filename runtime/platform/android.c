@@ -127,7 +127,7 @@ void android_mark_crash(void) {
 }
 
 void android_error_box(const char *msg) {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MHGU Recomp", msg, NULL);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MHGUXX-Relunk", msg, NULL);
 }
 
 // ------------------------------------------------------------------ [Android] GameFolder
@@ -196,7 +196,7 @@ static char picked_path[1100];
 static SDL_AtomicInt picked_ready;  // the kind of import (4 or 7) that chose picked_path
 
 static int ask(const char *text, const SDL_MessageBoxButtonData *buttons, int n) {
-    const SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, NULL, "MHGU Recomp", text, n, buttons, NULL};
+    const SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, NULL, "MHGUXX-Relunk", text, n, buttons, NULL};
     int pressed = -1;
     if (!SDL_ShowMessageBox(&box, &pressed)) return -1;
     return pressed;
@@ -340,7 +340,7 @@ bool android_offer_import(const char *msg, char *data, size_t size) {
         {0, 2, "Use where they are"},
         {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Import game files"},
     };
-    const SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, NULL, "MHGU Recomp", text, 3, buttons, NULL};
+    const SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, NULL, "MHGUXX-Relunk", text, 3, buttons, NULL};
     int pressed = 0;
     if (!SDL_ShowMessageBox(&box, &pressed)) return false;
     if (pressed == 1 && android_import(1, false)) {

@@ -1,8 +1,12 @@
-MHGU Recomp in this repository, including the MHGU CLOUD save feature and the federated hub servers, is distributed
+MHGUXX-Relunk in this repository, including the MHGU CLOUD save feature and the federated hub servers, is distributed
 under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0), Copyright (c) 2026 MEKCCK; see LICENSE.
 It is a fork of the original project at https://github.com/morerokk/MHGURecomp, Copyright (c) 2026 Rokk
 (originally published under the MIT License). The original upstream MIT notice, the attribution of the federation
 implementations and the notices of third-party code are retained in this file.
+
+The project was renamed from MHGU Recomp to MHGUXX-Relunk (the XX is for the planned MHXX/Switch runtime support).
+The executable (`mhgurecomp`), config file (`mhgurecomp.ini`), data folders (`MHGURecomp`) and Android package
+(`io.github.morerokk.mhgurecomp`) keep their technical names for save, settings and update compatibility.
 
 The mid-join feature (joining a quest already in progress; `runtime/hle/quest_*`, `runtime/net/quest_*` and their
 net/input hooks) and the Android cloud-save improvements and automatic cloud-save prompt (`CloudCore`,
@@ -28,7 +32,7 @@ retained here. They are based on the original hub server in server/original/, Co
 notice is retained here and reproduced below; see server/federated/NOTICE.md. Third-party libraries used by them
 keep their own licenses.
 
-MHGU Recomp includes or is derived from the following third-party software. Each keeps its own license, reproduced
+MHGUXX-Relunk includes or is derived from the following third-party software. Each keeps its own license, reproduced
 below.
 
 - MHGURecomp upstream (github.com/morerokk/MHGURecomp): the original project this repository is forked from,

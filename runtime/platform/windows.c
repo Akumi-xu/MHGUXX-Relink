@@ -321,7 +321,7 @@ bool plat_list_dir(const char *dir, PlatListFn fn, void *arg) {
     return ok;
 }
 
-void plat_error_box(const char *msg) { MessageBoxA(NULL, msg, "MHGU Recomp", MB_OK | MB_ICONERROR); }
+void plat_error_box(const char *msg) { MessageBoxA(NULL, msg, "MHGUXX-Relunk", MB_OK | MB_ICONERROR); }
 
 void plat_fatal_notice(void) {
     if (g_own_log)

@@ -1,11 +1,11 @@
-# MHGURecomp hub server
+# MHGUXX-Relunk hub server
 
 This is the original Go hub server (no federation), the reference for the game-facing protocol. The
 federated implementations live in [`../federated/`](../federated/); all hub servers are listed in
 [`../README.md`](../README.md).
 
-The lobby / relay server for internet hubs: MHGURecomp players find each other's Local Play hubs through it and
-play together without forwarding a port. Like an LDN server for Ryujinx, but for this port only (it lists MHGURecomp
+The lobby / relay server for internet hubs: MHGUXX-Relunk players find each other's Local Play hubs through it and
+play together without forwarding a port. Like an LDN server for Ryujinx, but for this port only (it lists MHGUXX-Relunk
 hubs of the same port version, no Ryujinx players).
 
 - A hub created in the game is listed here for players with the same **matchmaking key** (`[Multiplayer] Key` in
@@ -91,7 +91,7 @@ As a systemd service (Linux), `/etc/systemd/system/mhgurecomp-hubserver.service`
 
 ```
 [Unit]
-Description=MHGURecomp hub server
+Description=MHGUXX-Relunk hub server
 After=network-online.target
 
 [Service]
@@ -141,7 +141,7 @@ older than this simply keeps every game on the relay.
 
 ### Link protocol 4
 
-MHGURecomp 0.19 speaks link protocol 4, which plays with 3: its hosts accept a protocol 3 player and its players
+MHGUXX-Relunk 0.19 speaks link protocol 4, which plays with 3: its hosts accept a protocol 3 player and its players
 speak 3 to a protocol 3 host (the link frames are the same). The server keeps 3 and 4 in one pool (`-link-pool`), so
 players of either version see and join each other's hubs, and `min-proto 4` can retire 3 once few games still use it.
 A game asking under 4 also gets:

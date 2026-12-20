@@ -1,4 +1,4 @@
-// The lobby / relay server for MHGURecomp's Local Play over the internet (runtime/net/ldn.c "internet hubs").
+// The lobby / relay server for MHGUXX-Relunk's Local Play over the internet (runtime/net/ldn.c "internet hubs").
 //
 // A hub's host keeps one connection here (HOST): its hub is listed for players with the same matchmaking key and
 // port version (LIST). A player who picks it (JOIN) gets a ticket sent to the host, the host opens a second
@@ -15,7 +15,7 @@
 // PROTO_VERSION: only hubs of the same one, or of one it plays with - see Settings.group - are listed or joined), room[16]
 // (the first 16 bytes of SHA-256 of the matchmaking key, all zero without a key).
 //
-// Link protocol 4 (MHGURecomp 0.19) plays with 3: its hosts take a protocol 3 player's hello, and its players say 3
+// Link protocol 4 (MHGUXX-Relunk 0.19) plays with 3: its hosts take a protocol 3 player's hello, and its players say 3
 // to a protocol 3 host, the link frames being the same. So 3 and 4 share one pool of hubs, and a game of either sees
 // and joins the others' hubs. A game asking under 4 gets more:
 //   - LIST answers HUBS4, which tells each hub's link protocol and session code.
@@ -30,7 +30,7 @@
 //     was online in the last presenceTTL, with their friend codes and what they were doing. A player's state is told
 //     only to the players it lists that list it back, and not at all while it appears offline (stateHidden).
 //
-// Link protocol 5 (MHGURecomp after 0.21.8) plays with 4 and 3 the same way (its games tell each other in the hub which mods
+// Link protocol 5 (MHGUXX-Relunk after 0.21.8) plays with 4 and 3 the same way (its games tell each other in the hub which mods
 // and cheat codes they run, a link message older games pass over), and adds the host's own such list to its listing:
 //   - HOST may carry, after the code, u16 n and n bytes (at most modsMax): the host's mod list (see modsOf). HOSTED
 //     then ends with a flags byte, hostedMods: the server keeps the list, and the host sends MODS (u16 n, list) on
@@ -185,7 +185,7 @@ type Config struct {
 	// values at the start.
 	MinProto uint16 // the oldest link protocol (PROTO_VERSION) served; older games get errVersion (0: any)
 	// the newest link protocol served; newer ones get errVersion (0: any). Other ports that borrow this server under
-	// a link protocol of their own (MH Rise's sends 0x5201) are above it, as long as MHGURecomp's stays below it.
+	// a link protocol of their own (MH Rise's sends 0x5201) are above it, as long as MHGUXX-Relunk's stays below it.
 	MaxProto uint16
 	// The link protocols from LinkPoolLow to LinkPoolHigh play together: their hubs are listed and joined across them
 	// (the game tells HUBS4 askers each hub's protocol, and speaks the lower one). Others play with their own only.

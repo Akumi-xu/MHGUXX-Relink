@@ -32,7 +32,7 @@ typedef struct {
     } while (0)
 
 // ldn.c
-int network_backend(void);       // 0: MHGURecomp's unified LDN transport (XTH's live-join headers gate on backend 0/1)
+int network_backend(void);       // 0: MHGUXX-Relunk's unified LDN transport (XTH's live-join headers gate on backend 0/1)
 bool ldn_net_up(void);           // a network exists (hosting with it created, or joined)
 bool ldn_hosting(void);          // we host it
 bool ldn_offline(void);          // no network of any kind, hosted, joined or searched for (Hunter Search): Pause/Suspend

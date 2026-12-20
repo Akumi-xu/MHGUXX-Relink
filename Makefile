@@ -1,4 +1,4 @@
-# MHGU Recomp build
+# MHGUXX-Relunk build
 # Windows: MSYS2 UCRT64 (clang, lld, make; see README.md). Linux: clang (planned).
 #
 #   make gen GAME=<folder with exefs/ and romfs/>   recompile the game code from your own dump into generated/
@@ -642,7 +642,7 @@ $(B)/licenses/FFmpeg.txt: $(FFMPEG_DIR)/.built
 	@{ echo "This program contains FFmpeg $(FFMPEG_VER) (libavformat, libavcodec, libavutil), linked statically, under the"; \
 	   echo "GNU Lesser General Public License 2.1 or later (below). Its source code is the release at"; \
 	   echo "https://ffmpeg.org/releases/ffmpeg-$(FFMPEG_VER).tar.xz, built with the options in this program's Makefile (FFMPEG_CONF);"; \
-	   echo "the program's own source is at https://github.com/MHRelink/MHGURecomp (a fork of https://github.com/morerokk/MHGURecomp), to rebuild it with a changed FFmpeg."; \
+	   echo "the program's own source is at https://github.com/MHRelink/MHGUXX-Relunk (a fork of https://github.com/morerokk/MHGURecomp), to rebuild it with a changed FFmpeg."; \
 	   echo; cat $(FFMPEG_DIR)/src/COPYING.LGPLv2.1; } > $@
 
 $(B)/licenses/SDL3.txt: $(SDL3_DIR)/.built
@@ -718,11 +718,11 @@ clean:  # (keeps $(B)/data, and the settings, caches and saves wherever the game
 	rm -rf $(O) $(B)/*.dll $(B)/*.so $(EXE) $(UPDATER) $(B)/vkprobe.exe
 
 # make dist VERSION=0.10.4: the release archive of the build folder, for GitHub (tools/dist.py): in $(DIST)/,
-# Windows-MHGURecomp.<version>.zip or Linux-MHGURecomp.<version>.tar.gz (permissions kept), holding the programs,
+# Windows-MHGUXX-Relunk.<version>.zip or Linux-MHGUXX-Relunk.<version>.tar.gz (permissions kept), holding the programs,
 # the game code, the DLLs, licenses/, BONUS (the donor save for bonus/system, when given) and the empty folders the
 # player fills; never the game files, mods, settings or caches of $(B). It prints each archive's size and SHA-256.
 # On Windows, with the Android SDK installed (android/android.mk), it then makes the Android one too (android/apk.mk):
-# Android-MHGURecomp.<version>.apk, arm64 only, signed with the release key. ANDROID_DIST= leaves it out.
+# Android-MHGUXX-Relunk.<version>.apk, arm64 only, signed with the release key. ANDROID_DIST= leaves it out.
 DIST  ?= dist
 BONUS ?= $(wildcard $(B)/bonus/system)
 ANDROID_DIST ?= $(if $(filter windows,$(PLATFORM)),$(wildcard $(if $(ANDROID_HOME),$(shell cygpath -u '$(ANDROID_HOME)'),/c/Android/Sdk)/ndk/*))

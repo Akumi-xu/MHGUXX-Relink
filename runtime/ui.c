@@ -266,7 +266,7 @@ extern const unsigned char mhgu_icon_png[], mhgu_icon_png_end[];
 
 // A Linux executable can't carry an icon for the file manager, so the desktop finds the game through a launcher:
 // $XDG_DATA_HOME/applications/mhgurecomp.desktop (~/.local/share/applications) and the icon beside it in
-// icons/hicolor/128x128/apps/mhgurecomp.png, and a copy as "MHGU Recomp.desktop" in the game's folder. Written at each
+// icons/hicolor/128x128/apps/mhgurecomp.png, and a copy as "MHGUXX-Relunk.desktop" in the game's folder. Written at each
 // start when missing or out of date (the folder moved), so the app menu starts this copy: mhgurecomp-updater when it is
 // beside the game (it starts the game, and with Updates = Off only that), else the game. A launcher without the
 // X-MHGURecomp line is the player's own and left alone. The windows' app id is the launcher's name (SDL: the
@@ -328,9 +328,9 @@ static void install_launcher(void) {
     // (Icon: the file's full path, which every desktop finds; a theme name only works where the icon cache has caught up,
     // and a copy dragged to Plasma's desktop showed a "?")
     char entry[4 * PATH_MAX + 512];
-    int n = snprintf(entry, sizeof entry,
-                     "[Desktop Entry]\nType=Application\nName=MHGU Recomp\nComment=Monster Hunter Generations Ultimate, "
-                     "recompiled\nExec=\"%s\"\nPath=%.*s\nIcon=%s\nTerminal=false\nCategories=Game;\n"
+        int n = snprintf(entry, sizeof entry,
+                     "[Desktop Entry]\nType=Application\nName=MHGUXX-Relunk\nComment=MHGUXX-Relunk: Monster Hunter Generations Ultimate native runtime (MHXX support planned)\n"
+                     "Exec=\"%s\"\nPath=%.*s\nIcon=%s\nTerminal=false\nCategories=Game;\n"
                      "StartupWMClass=mhgurecomp\nX-MHGURecomp=true\n",
                      run, (int)(slash - exe), exe, path);
     if (n <= 0 || (size_t)n >= sizeof entry) return;
@@ -340,7 +340,7 @@ static void install_launcher(void) {
     if (!write_if_changed(path, entry, (size_t)n)) LOG("[ui] no app menu launcher: can't write %s\n", path);
     // The same launcher beside the game, so the folder has something to click with the icon (file managers start an
     // executable .desktop file; a read-only folder just goes without)
-    snprintf(path, sizeof path, "%.*s/MHGU Recomp.desktop", (int)(slash - exe), exe);
+    snprintf(path, sizeof path, "%.*s/MHGUXX-Relunk.desktop", (int)(slash - exe), exe);
     if (write_if_changed(path, entry, (size_t)n)) chmod(path, 0755);
 }
 

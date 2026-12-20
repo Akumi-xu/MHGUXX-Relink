@@ -6,7 +6,7 @@
 
 ## ¿Cómo paso mis partidas guardadas desde un emulador?
 
-Inicia MHGURecomp una vez para que se cree la carpeta de guardado. Deberías tener una carpeta de guardado en esta
+Inicia MHGUXX-Relunk una vez para que se cree la carpeta de guardado. Deberías tener una carpeta de guardado en esta
 ubicación:
 - **Windows:** `%AppData%/MHGURecomp/save/`
 - **Linux:** `~/.local/share/MHGURecomp/save/`
@@ -15,7 +15,7 @@ ubicación:
 Copia los archivos `system` y `system_backup` de tu emulador a esta carpeta.
 
 Si quieres volver a jugar en un emulador, simplemente copia estas partidas de vuelta. Las partidas guardadas son
-compatibles entre MHGURecomp y los emuladores, y siempre lo serán.
+compatibles entre MHGUXX-Relunk y los emuladores, y siempre lo serán.
 
 ## ¿Cómo me mantengo al día con las actualizaciones?
 
@@ -50,17 +50,17 @@ segunda pantalla al estilo de MHXX. No tengo el tiempo ni la energía para dar s
 Sí. Hay [juego cruzado con emuladores](README.es.md#juego-cruzado-con-emuladores-experimental) en el menú de ajustes
 F1, que incluye servidores compatibles con emuladores ya integrados.
 
-Haz que un jugador de MHGURecomp aloje el tipo de servidor adecuado y únete a él desde el emulador. Para ello, el
+Haz que un jugador de MHGUXX-Relunk aloje el tipo de servidor adecuado y únete a él desde el emulador. Para ello, el
 anfitrión tendrá que abrir puertos (port forwarding) o usar una LAN virtual como Radmin o tailscale.
 
 Evita jugar en servidores públicos de emuladores sin el permiso de quien aloja ese servidor.
 
-### Cómo configurar Ryujinx para jugar con jugadores de MHGURecomp
+### Cómo configurar Ryujinx para jugar con jugadores de MHGUXX-Relunk
 
 Ryujinx y Ryubing lo han puesto irritantemente difícil: no se puede configurar un servidor LDN desde la interfaz, hay
 que ponerlo en el archivo config.json.
 
-**Lo ideal es que el jugador de MHGURecomp sea el anfitrión y siga estos pasos:**
+**Lo ideal es que el jugador de MHGUXX-Relunk sea el anfitrión y siga estos pasos:**
 
 - Averigua tu IP pública (por ejemplo, en whatismyip.com)
 - Asegúrate de que el puerto predeterminado (30456) está redirigido a tu PC, tanto TCP como UDP
@@ -79,13 +79,13 @@ que ponerlo en el archivo config.json.
 
 Sí, con la función de [juego cruzado con emuladores](README.es.md#juego-cruzado-con-emuladores-experimental).
 
-Haz que un jugador de MHGURecomp aloje RyuServe, y que los jugadores de gu-native se unan mediante el juego cruzado de
+Haz que un jugador de MHGUXX-Relunk aloje RyuServe, y que los jugadores de gu-native se unan mediante el juego cruzado de
 Ryujinx. Para ello, el anfitrión tendrá que abrir puertos (port forwarding) o usar una LAN virtual como Radmin o
 tailscale.
 
 Ahora mismo *no es posible* jugar con gu-native en el servidor LDN público predeterminado (el que no es de
 emuladores): son dos proyectos distintos y la red funciona de otra manera. Por favor, no intentes poner la dirección
-del servidor predeterminado de MHGURecomp en gu-native, no funcionará.
+del servidor predeterminado de MHGUXX-Relunk en gu-native, no funcionará.
 
 ## He oído que el juego da fallos a tasas de fotogramas altas. ¿Debería limitarlo a 30 FPS?
 
@@ -99,12 +99,12 @@ En emuladores, usa el mod [High FPS Fixes](https://gamebanana.com/mods/739130), 
 
 ## ¡Mi juego se cierra / he encontrado un error!
 
-[Abre un issue.](https://github.com/morerokk/MHGURecomp/issues/new/choose) Asegúrate de incluir el archivo log.txt de
+[Abre un issue.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose) Asegúrate de incluir el archivo log.txt de
 la carpeta del juego.
 
 ## ¿Dónde puedo pedir nuevas funciones?
 
-[Abre un issue.](https://github.com/morerokk/MHGURecomp/issues/new/choose)
+[Abre un issue.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)
 
 ## ¿Dónde puedo encontrar mods?
 
@@ -113,5 +113,5 @@ la carpeta del juego.
 - Discord de MHGU Mod Community: https://discord.gg/mdNPWfKBXf
 - Otras fuentes en internet
 
-Los mods que funcionan en emuladores también funcionan en MHGURecomp. Lo mismo ocurre a la inversa: casi todos los mods
-de MHGURecomp funcionan también en emuladores.
+Los mods que funcionan en emuladores también funcionan en MHGUXX-Relunk. Lo mismo ocurre a la inversa: casi todos los mods
+de MHGUXX-Relunk funcionan también en emuladores.

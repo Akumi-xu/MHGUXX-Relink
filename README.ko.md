@@ -1,22 +1,22 @@
-<p align="center"><img src="docs/images/logo.webp" alt="GU Recomp" width="481"></p>
+<p align="center"><img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="640"></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a> · <b>한국어</b></p>
 
 <p align="center">
-  <a href="https://github.com/morerokk/MHGURecomp/releases/latest"><img src="https://img.shields.io/github/v/release/morerokk/MHGURecomp?style=flat-square&label=%EB%A6%B4%EB%A6%AC%EC%8A%A4&labelColor=1d1e22&color=c58a2e" alt="최신 릴리스"></a>
-  <a href="https://github.com/morerokk/MHGURecomp/releases"><img src="https://img.shields.io/github/downloads/morerokk/MHGURecomp/total?style=flat-square&label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&labelColor=1d1e22&color=c58a2e" alt="전체 릴리스 다운로드 수"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relunk?style=flat-square&label=%EB%A6%B4%EB%A6%AC%EC%8A%A4&labelColor=1d1e22&color=c58a2e" alt="최신 릴리스"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relunk/total?style=flat-square&label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&labelColor=1d1e22&color=c58a2e" alt="전체 릴리스 다운로드 수"></a>
   <a href="#요구-사항"><img src="https://img.shields.io/badge/%ED%94%8C%EB%9E%AB%ED%8F%BC-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c58a2e?style=flat-square&labelColor=1d1e22" alt="플랫폼: Windows, Linux, Android"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGURecomp?style=flat-square&label=%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4&labelColor=1d1e22&color=c58a2e" alt="라이선스: MulanPSL-2.0"></a>
-  <a href="https://github.com/morerokk/MHGURecomp/stargazers"><img src="https://img.shields.io/github/stars/morerokk/MHGURecomp?style=flat-square&label=%EC%8A%A4%ED%83%80&labelColor=1d1e22&color=c58a2e" alt="GitHub 스타"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relunk?style=flat-square&label=%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4&labelColor=1d1e22&color=c58a2e" alt="라이선스: MulanPSL-2.0"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relunk/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relunk?style=flat-square&label=%EC%8A%A4%ED%83%80&labelColor=1d1e22&color=c58a2e" alt="GitHub 스타"></a>
 </p>
 
 <p align="center">
   <a href="https://discord.gg/mdNPWfKBXf"><img src="https://img.shields.io/badge/Discord-MHGU%20Mod%20Community-5865f2?style=flat-square&logo=discord&logoColor=white&labelColor=1d1e22" alt="MHGU Mod Community Discord 참가하기"></a>
-  <a href="https://github.com/Oddity-git/MHGURecomp-mods"><img src="https://img.shields.io/badge/%EB%AA%A8%EB%93%9C-%ED%85%8C%EC%8A%A4%ED%8A%B8%EB%90%9C%20%EB%AA%A8%EB%93%9C%20%EB%AA%A9%EB%A1%9D-2ea44f?style=flat-square&logo=github&labelColor=1d1e22" alt="MHGU Recomp에서 테스트된 모드"></a>
+  <a href="https://github.com/Oddity-git/MHGURecomp-mods"><img src="https://img.shields.io/badge/%EB%AA%A8%EB%93%9C-%ED%85%8C%EC%8A%A4%ED%8A%B8%EB%90%9C%20%EB%AA%A8%EB%93%9C%20%EB%AA%A9%EB%A1%9D-2ea44f?style=flat-square&logo=github&labelColor=1d1e22" alt="MHGUXX-Relunk에서 테스트된 모드"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/morerokk/MHGURecomp/releases/latest"><b>다운로드</b></a> ·
+  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases/latest"><b>다운로드</b></a> ·
   <a href="#설치">설치</a> ·
   <a href="#android">Android</a> ·
   <a href="#조작">조작</a> ·
@@ -26,16 +26,23 @@
   <a href="FAQ.ko.md">자주 묻는 질문</a>
 </p>
 
-# MHGU Recomp
+# MHGUXX-Relunk
 
-**Monster Hunter Generations Ultimate**(Nintendo Switch, 버전 1.4.0)의 네이티브 PC 포트입니다. 게임의 32비트 ARM 코드를
-C로 정적 리컴파일하고, 이를 호스트 런타임 위에서 실행합니다. Switch 시스템 서비스와 NVN 그래픽 API를 Windows, Linux,
-Android에서 다시 구현했으며, 렌더링에는 Vulkan을 사용합니다.
+Nintendo Switch용 **Monster Hunter** 게임을 위한 네이티브 리컴파일 런타임입니다. 현재는 **Monster Hunter Generations
+Ultimate**(Switch, 버전 1.4.0)를 실행하며, 이름에 **XX**가 들어간 것은 앞으로 런타임을 확장해 Switch용 **Monster
+Hunter XX**도 실행할 수 있게 하려는 계획 때문입니다. MHXX 지원은 아직 제공되지 않으며 추후 계획입니다.
+
+게임의 32비트 ARM 코드를 C로 정적 리컴파일해 호스트 런타임에서 실행합니다. Switch 시스템 서비스와 NVN 그래픽 API는
+Windows, Linux, Android에서 다시 구현했으며 렌더링에는 Vulkan을 사용합니다.
+
+> **이름 및 호환성:** 프로젝트 이름은 **MHGUXX-Relunk**로 바뀌었습니다(이전 이름 MHGU Recomp). 기존 세이브, 설정,
+> 업데이트, Android 덮어쓰기 설치가 계속 작동하도록 실행 파일(`mhgurecomp`), 설정 파일(`mhgurecomp.ini`), 데이터
+> 폴더(`MHGURecomp`), Android 패키지(`io.github.morerokk.mhgurecomp`)는 당분간 기존 기술 이름을 유지합니다.
 
 > **게임 파일은 포함되어 있지 않습니다.** 본인의 Switch에서 직접 덤프한 게임 사본이 필요합니다. 이 프로젝트는 덤프
 > 방법을 설명하지 않으며, 게임 파일이나 키, 또는 그 링크를 제공하지 않습니다.
 
-**상태: 완전히 플레이 가능**하며, 싱글플레이와 멀티플레이 모두 됩니다. 여기저기 버그가 있을 수 있으니, 버그를 발견하면 `log.txt`를 첨부해 [이슈를 등록](https://github.com/morerokk/MHGURecomp/issues/new/choose)해 주세요.
+**상태: 완전히 플레이 가능**하며, 싱글플레이와 멀티플레이 모두 됩니다. 여기저기 버그가 있을 수 있으니, 버그를 발견하면 `log.txt`를 첨부해 [이슈를 등록](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)해 주세요.
 
 > 이 문서는 [영어 README](README.md)의 번역본입니다. 내용이 서로 다르면 영어 원문이 우선합니다.
 
@@ -78,17 +85,17 @@ Android에서 다시 구현했으며, 렌더링에는 Vulkan을 사용합니다.
 
 ## 설치
 
-[Releases 페이지에서 미리 빌드된 최신 릴리스를 다운로드하세요. 사용할 플랫폼에 맞는 ZIP 파일을 받았는지 꼭 확인하세요.](https://github.com/morerokk/MHGURecomp/releases)
+[Releases 페이지에서 미리 빌드된 최신 릴리스를 다운로드하세요. 사용할 플랫폼에 맞는 ZIP 파일을 받았는지 꼭 확인하세요.](https://github.com/MHRelink/MHGUXX-Relunk/releases)
 
 Monster Hunter Generations Ultimate 1.4.0의 `exefs`와 `romfs` 폴더가 필요합니다. Ryujinx를 쓰고 있었다면 게임을 우클릭해(1.4.0 타이틀 업데이트가 적용되어 있는지 확인하세요) 패치가 적용된 상태로 게임 파일을 추출(Extract)할 수 있습니다. Yuzu에도 비슷한 기능이 있으며, 다른 도구로 게임 파일을 추출해도 됩니다.
 
 다른 도구로 파일을 추출할 수도 있지만, 기본 게임 파일과 1.4.0 타이틀 업데이트를 모두 추출해야 합니다. 타이틀 업데이트의 `exefs`와 `romfs` 파일은 기본 게임 파일 위에 덮어써야 합니다.
 
-1. 릴리스 zip을 원하는 곳에 압축 해제하세요. 예: `C:\Games\MHGURecomp\`.
+1. 릴리스 zip을 원하는 곳에 압축 해제하세요. 예: `C:\Games\MHGUXX-Relunk\`.
 2. 게임의 `exefs`와 `romfs` 폴더를 `data` 하위 폴더에 넣으세요. 다음과 같은 구조가 되어야 합니다:
 
    ```
-   MHGURecomp\
+   MHGUXX-Relunk\
      mhgurecomp.exe
      mhgugame.dll
      (기타 .dll 파일)
@@ -142,11 +149,11 @@ Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일
 - 컨트롤러(블루투스 또는 USB) 또는 화면 터치 조작(Android에서 기본 켜짐; 32세트 아이콘, 레이아웃 편집기, 터치에 맞춘 설정 메뉴는 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) 참고).
 - 게임 파일을 위한 약 13GB의 여유 공간(앱이 다른 폴더에서 파일을 복사해 오는 동안에는 26GB).
 
-1. [Releases 페이지](https://github.com/morerokk/MHGURecomp/releases)에서 `Android-MHGURecomp.<버전>.apk`를
+1. [Releases 페이지](https://github.com/MHRelink/MHGUXX-Relunk/releases)에서 `Android-MHGUXX-Relunk.<버전>.apk`를
    다운로드해 기기에서 여세요. 처음에는 Android가 브라우저나 파일 관리자에서 앱을 설치하도록 허용할지
    묻습니다.
 2. 게임의 `exefs`와 `romfs` 폴더를 기기의 아무 곳(예: `Download` 폴더나 SD 카드)에 한 폴더 안에 함께 넣으세요.
-   **MHGU Recomp**를 실행하면 게임 파일을 찾을 수 없다는 메시지와 함께 **Import game files**(게임 파일 가져오기)를 제안합니다.
+   **MHGUXX-Relunk**를 실행하면 게임 파일을 찾을 수 없다는 메시지와 함께 **Import game files**(게임 파일 가져오기)를 제안합니다.
    `exefs`와 `romfs`가 들어 있는 폴더를 선택하면 앱이 자체 폴더로 복사합니다(몇 분 걸립니다). 복사가 끝나면
    원본은 삭제해도 됩니다.
 
@@ -364,7 +371,7 @@ LAN이나 VLAN에서는 별도 설정 없이 바로 작동합니다. 같은 네�
 
 ### 에뮬레이터와 크로스플레이 (실험적)
 
-Ryujinx / Ryubing 사용자, 그리고 suyu, yuzu, Eden, Citron 등 멀티플레이 룸 기능을 유지한 포크 사용자와도 함께 플레이할 수 있습니다. 아직 실험적인 기능입니다. 에뮬레이터의 서버 소프트웨어로는 테스트했지만, 실제 에뮬레이터 플레이어와 실제로 수렵하며 테스트하지는 않았습니다. 문제가 생기면 `log.txt`를 첨부해 [이슈를 등록](https://github.com/morerokk/MHGURecomp/issues/new/choose)해 주세요.
+Ryujinx / Ryubing 사용자, 그리고 suyu, yuzu, Eden, Citron 등 멀티플레이 룸 기능을 유지한 포크 사용자와도 함께 플레이할 수 있습니다. 아직 실험적인 기능입니다. 에뮬레이터의 서버 소프트웨어로는 테스트했지만, 실제 에뮬레이터 플레이어와 실제로 수렵하며 테스트하지는 않았습니다. 문제가 생기면 `log.txt`를 첨부해 [이슈를 등록](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)해 주세요.
 
 먼저 알아 둘 점:
 - 크로스플레이는 F1 메뉴의 네트워크 페이지에 있는 에뮬레이터 크로스플레이 항목이나, `mhgurecomp.ini`의 `[Multiplayer]` 아래(아래 설정)에서 설정합니다. 변경 사항은 재시작 후 적용됩니다.
@@ -587,15 +594,15 @@ git fetch --tags                          # (릴리스 사이의 빌드가 마�
 make dist VERSION=0.10.4 BONUS=<보너스 세이브의 system 파일 경로>
 ```
 
-Windows에서는 `dist\Windows-MHGURecomp.0.10.4.zip`이, Linux(또는 WSL에서 `B=build-linux O=obj-linux`로)에서는
-프로그램의 실행 권한이 유지되는 `dist/Linux-MHGURecomp.0.10.4.tar.gz`가 만들어집니다. 각 파일에는 폴더 하나가 들어 있으며,
+Windows에서는 `dist\Windows-MHGUXX-Relunk.0.10.4.zip`이, Linux(또는 WSL에서 `B=build-linux O=obj-linux`로)에서는
+프로그램의 실행 권한이 유지되는 `dist/Linux-MHGUXX-Relunk.0.10.4.tar.gz`가 만들어집니다. 각 파일에는 폴더 하나가 들어 있으며,
 그 안에 `mhgurecomp(.exe)`, `mhgugame.dll` / `.so`, `mhgurecomp-updater(.exe)`, 함께 배포하는 DLL, `licenses\`,
 `bonus\system`(`BONUS`에서 가져오며, 없으면 비워 둠), 빈 `data\`, `mods\`, `cheats\` 폴더가 있습니다. 게임의 파일이나
 빌드 폴더의 설정, 캐시, 모드는 절대 들어가지 않습니다. `make dist`는 각 아카이브의 SHA-256을 출력합니다. 마지막 `make gen` 이후
 `tools/gen.py`나 다른 변환기 소스가 바뀌었다면 중단되니, 먼저 `make gen`을 실행하세요.
 
 Windows에서 Android SDK가 설치되어 있으면([docs/research/android.md](docs/research/android.md) 참고) `make dist`는
-이어서 `dist\Android-MHGURecomp.0.10.4.apk`도 만듭니다. arm64 전용이며, `pipelines.list`, `licenses`, 보너스
+이어서 `dist\Android-MHGUXX-Relunk.0.10.4.apk`도 만듭니다. arm64 전용이며, `pipelines.list`, `licenses`, 보너스
 세이브가 들어 있고 릴리스 키로 서명됩니다. `ANDROID_DIST=`를 지정하면 APK를 만들지 않습니다. Android는 설치된 앱과 같은 키로 서명된
 업데이트만 설치하므로, 모든 릴리스에 그 키가 필요합니다: `%USERPROFILE%\.android\mhgurecomp-release.keystore`와
 그 옆의 `mhgurecomp-release.keystore.pass`에 든 비밀번호. 둘 다 백업해 두고 릴리스를 만드는 모든 PC에
@@ -697,7 +704,7 @@ Mesa의 소프트웨어 드라이버를 사용하세요. WSLg에서는 마우스
 
 ## 라이선스
 
-이 저장소의 MHGU Recomp(클라우드 저장 기능 `cloud/`와 연합 허브 서버 `server/federated/` 포함)는 Mulan Permissive
+이 저장소의 MHGUXX-Relunk(클라우드 저장 기능 `cloud/`와 연합 허브 서버 `server/federated/` 포함)는 Mulan Permissive
 Software License, Version 2(MulanPSL-2.0, `LICENSE`)를 따르며, Copyright (c) 2026 MEKCCK입니다. 이 저장소는
 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)의 포크이며, Copyright (c) 2026 Rokk(원래 MIT
 라이선스로 공개)의 원본 업스트림 MIT 고지는 `THIRD_PARTY_NOTICES`에 보존되어 있습니다. MHGU CLOUD 기능은

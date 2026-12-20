@@ -6,14 +6,14 @@
 
 ## 에뮬레이터의 세이브 데이터는 어떻게 옮기나요?
 
-먼저 MHGURecomp를 한 번 실행해 세이브 폴더를 만드세요. 세이브 폴더는 다음 위치에 있습니다.
+먼저 MHGUXX-Relunk를 한 번 실행해 세이브 폴더를 만드세요. 세이브 폴더는 다음 위치에 있습니다.
 - **Windows:** `%AppData%/MHGURecomp/save/`
 - **Linux:** `~/.local/share/MHGURecomp/save/`
 	- `$XDG_DATA_HOME`이 설정되어 있으면 `$XDG_DATA_HOME/MHGURecomp/save/`에 있습니다
 
 에뮬레이터에서 `system`과 `system_backup` 파일을 이 폴더로 복사하세요.
 
-다시 에뮬레이터에서 플레이하고 싶다면 이 세이브 파일을 그대로 다시 복사하면 됩니다. 세이브 데이터는 MHGURecomp와 에뮬레이터 사이에서 서로 호환되며, 앞으로도 항상 그럴 것입니다.
+다시 에뮬레이터에서 플레이하고 싶다면 이 세이브 파일을 그대로 다시 복사하면 됩니다. 세이브 데이터는 MHGUXX-Relunk와 에뮬레이터 사이에서 서로 호환되며, 앞으로도 항상 그럴 것입니다.
 
 ## 업데이트는 어떻게 받나요?
 
@@ -39,15 +39,15 @@ Android 버전은 AYN Thor 같은 휴대용 기기, NVIDIA SHIELD 같은 Android
 
 네. F1 설정 메뉴에 [에뮬레이터 크로스플레이](README.ko.md#에뮬레이터와-크로스플레이-실험적) 기능이 있으며, 에뮬레이터와 호환되는 서버 호스팅이 내장되어 있습니다.
 
-MHGURecomp 플레이어가 알맞은 종류의 서버를 호스팅하고, 에뮬레이터에서 그 서버에 접속하면 됩니다. 이를 위해 호스트는 포트 포워딩을 설정하거나 Radmin, tailscale 같은 가상 LAN을 사용해야 합니다.
+MHGUXX-Relunk 플레이어가 알맞은 종류의 서버를 호스팅하고, 에뮬레이터에서 그 서버에 접속하면 됩니다. 이를 위해 호스트는 포트 포워딩을 설정하거나 Radmin, tailscale 같은 가상 LAN을 사용해야 합니다.
 
 서버를 호스팅하는 사람의 허락 없이 공개 에뮬레이터 서버에서 플레이하는 것은 피해 주세요.
 
-### MHGURecomp 플레이어와 플레이하도록 Ryujinx 설정하기
+### MHGUXX-Relunk 플레이어와 플레이하도록 Ryujinx 설정하기
 
 Ryujinx와 Ryubing은 이걸 짜증 날 만큼 어렵게 만들어 놨습니다. UI에서 LDN 서버를 설정할 수 없어서 config.json 파일에서 직접 설정해야 합니다.
 
-**가능하면 MHGURecomp 플레이어가 호스트를 맡고, 다음 단계를 따르세요.**
+**가능하면 MHGUXX-Relunk 플레이어가 호스트를 맡고, 다음 단계를 따르세요.**
 
 - 공인 IP를 확인하세요(예: whatismyip.com)
 - 기본 포트(30456)가 TCP와 UDP 모두 내 PC로 포워딩되어 있는지 확인하세요
@@ -66,9 +66,9 @@ Ryujinx와 Ryubing은 이걸 짜증 날 만큼 어렵게 만들어 놨습니다.
 
 네, [에뮬레이터 크로스플레이](README.ko.md#에뮬레이터와-크로스플레이-실험적) 기능으로 가능합니다.
 
-MHGURecomp 플레이어가 RyuServe를 호스팅하고, gu-native 플레이어는 Ryujinx 크로스플레이로 접속하면 됩니다. 이를 위해 호스트는 포트 포워딩을 설정하거나 Radmin, tailscale 같은 가상 LAN을 사용해야 합니다.
+MHGUXX-Relunk 플레이어가 RyuServe를 호스팅하고, gu-native 플레이어는 Ryujinx 크로스플레이로 접속하면 됩니다. 이를 위해 호스트는 포트 포워딩을 설정하거나 Radmin, tailscale 같은 가상 LAN을 사용해야 합니다.
 
-에뮬레이터용이 아닌 기본 공개 LDN 서버에서 gu-native와 함께 플레이하는 것은 현재 *불가능*합니다. 둘은 별개의 프로젝트이고 네트워크 방식도 다릅니다. MHGURecomp의 기본 서버 주소를 gu-native에 넣어 보려고 하지 마세요. 작동하지 않습니다.
+에뮬레이터용이 아닌 기본 공개 LDN 서버에서 gu-native와 함께 플레이하는 것은 현재 *불가능*합니다. 둘은 별개의 프로젝트이고 네트워크 방식도 다릅니다. MHGUXX-Relunk의 기본 서버 주소를 gu-native에 넣어 보려고 하지 마세요. 작동하지 않습니다.
 
 ## 프레임레이트가 높으면 게임에 버그가 생긴다고 들었어요. 30 FPS로 고정해야 하나요?
 
@@ -82,11 +82,11 @@ MHGURecomp 플레이어가 RyuServe를 호스팅하고, gu-native 플레이어�
 
 ## 게임이 튕겨요 / 버그를 발견했어요!
 
-[이슈를 등록하세요.](https://github.com/morerokk/MHGURecomp/issues/new/choose) 게임 폴더에 있는 log.txt 파일을 꼭 첨부해 주세요.
+[이슈를 등록하세요.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose) 게임 폴더에 있는 log.txt 파일을 꼭 첨부해 주세요.
 
 ## 기능 요청은 어디에 하나요?
 
-[이슈를 등록하세요.](https://github.com/morerokk/MHGURecomp/issues/new/choose)
+[이슈를 등록하세요.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)
 
 ## 모드는 어디서 찾을 수 있나요?
 
@@ -95,4 +95,4 @@ MHGURecomp 플레이어가 RyuServe를 호스팅하고, gu-native 플레이어�
 - MHGU Mod Community Discord: https://discord.gg/mdNPWfKBXf
 - 그 밖의 여러 온라인 출처
 
-에뮬레이터에서 작동하는 모드는 MHGURecomp에서도 작동합니다. 그 반대도 마찬가지로, 거의 모든 MHGURecomp 모드는 에뮬레이터에서도 작동합니다.
+에뮬레이터에서 작동하는 모드는 MHGUXX-Relunk에서도 작동합니다. 그 반대도 마찬가지로, 거의 모든 MHGUXX-Relunk 모드는 에뮬레이터에서도 작동합니다.

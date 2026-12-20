@@ -1,4 +1,8 @@
-# MHGU Recomp: status and working notes
+# MHGUXX-Relunk: status and working notes
+
+The project is now **MHGUXX-Relunk** (formerly MHGU Recomp); it currently runs MHGU and the runtime is planned to
+also run Switch MHXX later. Technical names (`mhgurecomp`, `mhgurecomp.ini`, `MHGURecomp` data folders, Android
+package) are kept for save/settings/update compatibility.
 
 Static recompilation of *Monster Hunter Generations Ultimate* (Switch, v1.4.0, build id `FB08F1D2...`) to a native
 Windows executable, modeled on LAS Recomp (`../LASRecomp`). Goal: easy modding of game data (weapon / monster
@@ -1502,7 +1506,7 @@ itself has no networking for this and never changes: `mhgurecomp` always just st
 - Flow (updater/updater.c):
   - It reads `[Application] Updates` from mhgurecomp.ini. `Ask` (the default) or `Auto` checks for an update, `Off`
     goes straight to the game. The setting is a g_settings row and is in the settings menu; the game ignores it.
-  - It asks for `GET /repos/morerokk/MHGURecomp/releases/latest`, which never returns drafts or pre-releases (the
+  - It asks for `GET /repos/MHRelink/MHGUXX-Relunk/releases/latest`, which never returns drafts or pre-releases (the
     `draft` / `prerelease` fields are checked as well), with a 5 s timeout and the last ETag (`update/latest.etag`,
     `latest.json`: a 304 reuses the saved JSON).
   - It compares the tag numerically with its own MHGU_VERSION and only installs a strictly newer one.
@@ -1525,7 +1529,7 @@ itself has no networking for this and never changes: `mhgurecomp` always just st
   - No connection, GitHub's rate limit (403/429; 60 an hour unauthenticated, and a 304 still counts), no asset or
     digest, or "Not now": it starts the game without a word. A failed download or install shows the reason, then
     starts the game after 10 s.
-- Version: the Makefile's `VERSION ?= git describe --tags` goes into the updater and the game's log ("MHGU Recomp
+- Version: the Makefile's `VERSION ?= git describe --tags` goes into the updater and the game's log ("MHGUXX-Relunk
   <version>", runtime/main.c). Only an exact tag (`0.10.4`) updates itself: a build between tags or `unknown` is left
   alone unless `--update-force` is given. `make dist VERSION=x.y.z` packs the release (tools/dist.py): a .zip for
   Windows, a .tar.gz for Linux (modes kept). It refuses a VERSION that isn't x.y.z and an updater built with another

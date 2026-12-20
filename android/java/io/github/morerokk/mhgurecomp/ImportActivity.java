@@ -104,7 +104,7 @@ public class ImportActivity extends Activity {
             : mode == FILES_FOLDER
             ? "Pick a folder for the app's files: the settings (mhgurecomp.ini), the save, mods, cheats, screenshots and log.txt, "
               + "so you can open them with the file managers on this device (the app's own folder, in Android/data, can't be "
-              + "opened by them). For example a new MHGURecomp folder in the device's storage; if you used one before (and "
+              + "opened by them). For example a new MHGUXX-Relunk folder in the device's storage; if you used one before (and "
               + "reinstalled the app), pick it again. The app copies its files there (it asks before replacing older files already there) and uses "
               + "that folder from now on" + (closes ? ", then closes: start it again to play." : ".") + " The game files are not "
               + "copied: they are used where they are. The app reads and writes the folder itself, so Android asks you to allow "
@@ -737,7 +737,7 @@ public class ImportActivity extends Activity {
         dialog().setTitle(title())
             .setMessage((mode == GAME_FOLDER ? "To read the game files in that folder itself" : mode == FILES_FOLDER ? "To keep its files in that folder"
                          : "To read and write the save in that folder itself")
-                        + ", the app needs \"All files access\". The next screen is Android's own: turn it on for MHGU Recomp, then go back.")
+                        + ", the app needs \"All files access\". The next screen is Android's own: turn it on for MHGUXX-Relunk, then go back.")
             .setPositiveButton("Continue", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int w) {
                     try {

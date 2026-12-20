@@ -217,7 +217,7 @@ enum { BOTTOM_WINDOW_FULL, BOTTOM_WINDOW_WINDOWED };
 #define BOTTOM_PANELS_DEFAULT "itembar@0,0 map@0,1 arts3v@2,0"  // (MHXX's quest screen: item, map below, Hunter Arts right)
 // The hub server used when ini Server is empty (runtime/net/ldn.c, server/): the project's public one
 // (hub.mekcck.online). "" = no default.
-// Note: the below server address should ideally only be used by MHGURecomp, or any forks that intend to be fully network-compatible with it.
+// Note: the below server address should ideally only be used by MHGUXX-Relunk, or any forks that intend to be fully network-compatible with it.
 // If you are going to use the below server address on Android or iOS (mobile), please ensure that the "default" matchmaking key for public play is passed as `public-phone` and not empty.
 // This is to ensure gameplay remains stable on PC, while still allowing players to opt into crossplay by specifying a matchmaking key themselves.
 #define LDN_DEFAULT_SERVER "hub.mekcck.online"

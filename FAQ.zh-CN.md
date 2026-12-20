@@ -6,14 +6,14 @@
 
 ## 如何把模拟器上的存档转移过来？
 
-先运行一次 MHGURecomp，让它生成存档文件夹。存档文件夹应位于以下位置：
+先运行一次 MHGUXX-Relunk，让它生成存档文件夹。存档文件夹应位于以下位置：
 - **Windows：** `%AppData%/MHGURecomp/save/`
 - **Linux：** `~/.local/share/MHGURecomp/save/`
 	- 如果设置了 `$XDG_DATA_HOME`，则位于 `$XDG_DATA_HOME/MHGURecomp/save/`
 
 把模拟器中的 `system` 和 `system_backup` 文件复制到这个文件夹中。
 
-如果你想回到模拟器上玩，只需把这些存档复制回去即可。存档在 MHGURecomp 和模拟器之间可以互通，并且永远都会如此。
+如果你想回到模拟器上玩，只需把这些存档复制回去即可。存档在 MHGUXX-Relunk 和模拟器之间可以互通，并且永远都会如此。
 
 ## 如何保持最新版本？
 
@@ -39,15 +39,15 @@ Android 版面向的是 AYN Thor 之类的掌机、NVIDIA SHIELD 之类的 Andro
 
 可以。F1 设置菜单中有[与模拟器跨平台联机](README.zh-CN.md#与模拟器跨平台联机实验性)功能，并内置了与模拟器兼容的服务器。
 
-让一名 MHGURecomp 玩家架设对应类型的服务器，然后从模拟器加入即可。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
+让一名 MHGUXX-Relunk 玩家架设对应类型的服务器，然后从模拟器加入即可。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
 
 未经服务器架设者许可，请不要在公共模拟器服务器上游玩。
 
-### 如何设置 Ryujinx 来和 MHGURecomp 玩家一起玩
+### 如何设置 Ryujinx 来和 MHGUXX-Relunk 玩家一起玩
 
 Ryujinx 和 Ryubing 把这件事弄得非常麻烦：界面里无法设置 LDN 服务器，必须在 config.json 文件中设置。
 
-**最好由 MHGURecomp 玩家做主机，并按以下步骤操作：**
+**最好由 MHGUXX-Relunk 玩家做主机，并按以下步骤操作：**
 
 - 获取你的公网 IP（例如通过 whatismyip.com）
 - 确保默认端口（30456）的 TCP 和 UDP 都已转发到你的电脑
@@ -66,9 +66,9 @@ Ryujinx 和 Ryubing 把这件事弄得非常麻烦：界面里无法设置 LDN �
 
 可以，使用[与模拟器跨平台联机](README.zh-CN.md#与模拟器跨平台联机实验性)功能即可。
 
-让一名 MHGURecomp 玩家架设 RyuServe，gu-native 玩家则通过 Ryujinx 跨平台联机加入。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
+让一名 MHGUXX-Relunk 玩家架设 RyuServe，gu-native 玩家则通过 Ryujinx 跨平台联机加入。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
 
-目前*无法*在默认的公共 LDN 服务器（非模拟器服务器）上与 gu-native 一起玩：它们是两个独立的项目，网络实现也不同。请不要尝试把 MHGURecomp 的默认服务器地址填进 gu-native，那样是行不通的。
+目前*无法*在默认的公共 LDN 服务器（非模拟器服务器）上与 gu-native 一起玩：它们是两个独立的项目，网络实现也不同。请不要尝试把 MHGUXX-Relunk 的默认服务器地址填进 gu-native，那样是行不通的。
 
 ## 听说游戏在高帧率下会出 bug。我应该把帧率锁在 30 FPS 吗？
 
@@ -82,11 +82,11 @@ Ryujinx 和 Ryubing 把这件事弄得非常麻烦：界面里无法设置 LDN �
 
 ## 我的游戏崩溃了 / 我发现了一个 bug！
 
-[提交 issue。](https://github.com/morerokk/MHGURecomp/issues/new/choose)请务必附上游戏文件夹中的 log.txt 文件。
+[提交 issue。](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)请务必附上游戏文件夹中的 log.txt 文件。
 
 ## 功能建议可以提在哪里？
 
-[提交 issue。](https://github.com/morerokk/MHGURecomp/issues/new/choose)
+[提交 issue。](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)
 
 ## 在哪里可以找到模组？
 
@@ -95,4 +95,4 @@ Ryujinx 和 Ryubing 把这件事弄得非常麻烦：界面里无法设置 LDN �
 - MHGU Mod Community Discord：https://discord.gg/mdNPWfKBXf
 - 网上的其他各种来源
 
-能在模拟器上使用的模组，在 MHGURecomp 上也能用。反过来也一样，几乎所有 MHGURecomp 模组也能在模拟器上使用。
+能在模拟器上使用的模组，在 MHGUXX-Relunk 上也能用。反过来也一样，几乎所有 MHGUXX-Relunk 模组也能在模拟器上使用。

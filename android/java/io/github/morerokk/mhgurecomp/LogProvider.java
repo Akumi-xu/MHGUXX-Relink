@@ -44,7 +44,7 @@ public class LogProvider extends ContentProvider {
         MatrixCursor c = new MatrixCursor(projection, 1);
         Object[] row = new Object[projection.length];
         for (int i = 0; i < projection.length; i++)
-            row[i] = OpenableColumns.DISPLAY_NAME.equals(projection[i]) ? "MHGU-Recomp-" + f.getName()
+            row[i] = OpenableColumns.DISPLAY_NAME.equals(projection[i]) ? "MHGUXX-Relunk-" + f.getName()
                    : OpenableColumns.SIZE.equals(projection[i]) ? (Object)f.length() : null;
         c.addRow(row);
         return c;

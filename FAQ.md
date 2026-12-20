@@ -4,14 +4,14 @@
 
 ## How do I transfer my savegames from an emulator?
 
-Run MHGURecomp once to generate the save folder. You should have a save folder in the following location:
+Run MHGUXX-Relunk once to generate the save folder. You should have a save folder in the following location:
 - **Windows:** `%AppData%/MHGURecomp/save/`
 - **Linux:** `~/.local/share/MHGURecomp/save/`
 	- If `$XDG_DATA_HOME` is set, they are in `$XDG_DATA_HOME/MHGURecomp/save/` instead
 
 Copy the `system` and `system_backup` files from your emulator setup into this folder.
 
-If you want to go back to playing on an emulator, simply copy these savegames back. Savegames are cross-compatible between MHGURecomp and emulators, and they always will be.
+If you want to go back to playing on an emulator, simply copy these savegames back. Savegames are cross-compatible between MHGUXX-Relunk and emulators, and they always will be.
 
 ## How do I keep up with updates?
 
@@ -35,17 +35,17 @@ The Android version is aimed at handheld devices like the AYN Thor, Android TV d
 
 ## Can I play with friends who are on an emulator?
 
-Yes. There is [emulator crossplay](https://github.com/morerokk/MHGURecomp#crossplay-with-emulators-experimental) in the F1 settings menu, which comes with emulator-compatible server hosting built in.
+Yes. There is [emulator crossplay](https://github.com/MHRelink/MHGUXX-Relunk#crossplay-with-emulators-experimental) in the F1 settings menu, which comes with emulator-compatible server hosting built in.
 
-Have an MHGURecomp player host the right kind of server, and join it from the emulator. This will require the host to setup port-forwarding, or use a Virtual LAN like Radmin or tailscale.
+Have an MHGUXX-Relunk player host the right kind of server, and join it from the emulator. This will require the host to setup port-forwarding, or use a Virtual LAN like Radmin or tailscale.
 
 You should avoid playing on public emulator servers without permission from the person hosting said server.
 
-### How to setup Ryujinx to play with MHGURecomp players
+### How to setup Ryujinx to play with MHGUXX-Relunk players
 
 Ryujinx and Ryubing have made this irritatingly difficult, since you cannot configure an LDN server in the UI, you have to set it in the config.json file.
 
-**The MHGURecomp player should ideally host, and follow these steps:**
+**The MHGUXX-Relunk player should ideally host, and follow these steps:**
 
 - Obtain your public IP (such as from whatismyip.com)
 - Make sure the default port (30456) is forwarded to your PC, both TCP and UDP
@@ -62,11 +62,11 @@ Ryujinx and Ryubing have made this irritatingly difficult, since you cannot conf
 
 ## Can I play with friends who are playing on gu-native?
 
-Yes, with the [emulator crossplay](https://github.com/morerokk/MHGURecomp#crossplay-with-emulators-experimental) feature.
+Yes, with the [emulator crossplay](https://github.com/MHRelink/MHGUXX-Relunk#crossplay-with-emulators-experimental) feature.
 
-Have an MHGURecomp player host RyuServe, and have the gu-native players join it via Ryujinx crossplay. This will require the host to setup port-forwarding, or use a Virtual LAN like Radmin or tailscale.
+Have an MHGUXX-Relunk player host RyuServe, and have the gu-native players join it via Ryujinx crossplay. This will require the host to setup port-forwarding, or use a Virtual LAN like Radmin or tailscale.
 
-Playing on the non-emulator public default LDN server with gu-native is currently *not possible,* they are two separate projects and the networking is different. Please don't try to put MHGURecomp's default server address into gu-native, it won't work.
+Playing on the non-emulator public default LDN server with gu-native is currently *not possible,* they are two separate projects and the networking is different. Please don't try to put MHGUXX-Relunk's default server address into gu-native, it won't work.
 
 ## I heard the game gets buggy at higher framerates. Should I lock my framerate to 30 FPS?
 
@@ -80,11 +80,11 @@ Use the [High FPS Fixes](https://gamebanana.com/mods/739130) mod on emulators, i
 
 ## My game is crashing/I found a bug!
 
-[Open an issue.](https://github.com/morerokk/MHGURecomp/issues/new/choose) Make sure to include a log.txt file from your game folder.
+[Open an issue.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose) Make sure to include a log.txt file from your game folder.
 
 ## Where can I put feature requests?
 
-[Open an issue.](https://github.com/morerokk/MHGURecomp/issues/new/choose)
+[Open an issue.](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose)
 
 ## Where can I find mods?
 
@@ -93,4 +93,4 @@ Use the [High FPS Fixes](https://gamebanana.com/mods/739130) mod on emulators, i
 - MHGU Mod Community Discord: https://discord.gg/mdNPWfKBXf
 - Various other sources online
 
-Mods that work on emulators work on MHGURecomp, too. The same is also true the other way around, almost all MHGURecomp mods also work on emulators.
+Mods that work on emulators work on MHGUXX-Relunk, too. The same is also true the other way around, almost all MHGUXX-Relunk mods also work on emulators.

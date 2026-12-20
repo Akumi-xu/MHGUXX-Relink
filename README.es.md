@@ -1,22 +1,22 @@
-<p align="center"><img src="docs/images/logo.webp" alt="GU Recomp" width="481"></p>
+<p align="center"><img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="640"></p>
 
 <p align="center"><a href="README.md">English</a> · <b>Español</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center">
-  <a href="https://github.com/morerokk/MHGURecomp/releases/latest"><img src="https://img.shields.io/github/v/release/morerokk/MHGURecomp?style=flat-square&label=versi%C3%B3n&labelColor=1d1e22&color=c58a2e" alt="Última versión"></a>
-  <a href="https://github.com/morerokk/MHGURecomp/releases"><img src="https://img.shields.io/github/downloads/morerokk/MHGURecomp/total?style=flat-square&label=descargas&labelColor=1d1e22&color=c58a2e" alt="Descargas de todas las versiones"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relunk?style=flat-square&label=versi%C3%B3n&labelColor=1d1e22&color=c58a2e" alt="Última versión"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relunk/total?style=flat-square&label=descargas&labelColor=1d1e22&color=c58a2e" alt="Descargas de todas las versiones"></a>
   <a href="#requisitos"><img src="https://img.shields.io/badge/plataformas-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c58a2e?style=flat-square&labelColor=1d1e22" alt="Plataformas: Windows, Linux y Android"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGURecomp?style=flat-square&label=licencia&labelColor=1d1e22&color=c58a2e" alt="Licencia: MulanPSL-2.0"></a>
-  <a href="https://github.com/morerokk/MHGURecomp/stargazers"><img src="https://img.shields.io/github/stars/morerokk/MHGURecomp?style=flat-square&label=estrellas&labelColor=1d1e22&color=c58a2e" alt="Estrellas en GitHub"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relunk?style=flat-square&label=licencia&labelColor=1d1e22&color=c58a2e" alt="Licencia: MulanPSL-2.0"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relunk/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relunk?style=flat-square&label=estrellas&labelColor=1d1e22&color=c58a2e" alt="Estrellas en GitHub"></a>
 </p>
 
 <p align="center">
   <a href="https://discord.gg/mdNPWfKBXf"><img src="https://img.shields.io/badge/Discord-MHGU%20Mod%20Community-5865f2?style=flat-square&logo=discord&logoColor=white&labelColor=1d1e22" alt="Únete al Discord de MHGU Mod Community"></a>
-  <a href="https://github.com/Oddity-git/MHGURecomp-mods"><img src="https://img.shields.io/badge/mods-lista%20de%20mods%20probados-2ea44f?style=flat-square&logo=github&labelColor=1d1e22" alt="Mods probados con MHGU Recomp"></a>
+  <a href="https://github.com/Oddity-git/MHGURecomp-mods"><img src="https://img.shields.io/badge/mods-lista%20de%20mods%20probados-2ea44f?style=flat-square&logo=github&labelColor=1d1e22" alt="Mods probados con MHGUXX-Relunk"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/morerokk/MHGURecomp/releases/latest"><b>Descargar</b></a> ·
+  <a href="https://github.com/MHRelink/MHGUXX-Relunk/releases/latest"><b>Descargar</b></a> ·
   <a href="#instalación">Instalar</a> ·
   <a href="#android">Android</a> ·
   <a href="#controles">Controles</a> ·
@@ -26,18 +26,26 @@
   <a href="FAQ.es.md">Preguntas frecuentes</a>
 </p>
 
-# MHGU Recomp
+# MHGUXX-Relunk
 
-Un port nativo para PC de **Monster Hunter Generations Ultimate** (Nintendo Switch, versión 1.4.0), hecho
-recompilando de forma estática el código ARM de 32 bits del juego a C y ejecutándolo sobre un runtime propio. Los
-servicios del sistema de la Switch y la API gráfica NVN están reimplementados en Windows, Linux y Android, con Vulkan
-para el renderizado.
+Un runtime nativo de recompilación para **Monster Hunter** en Nintendo Switch. Ahora mismo ejecuta **Monster Hunter
+Generations Ultimate** (Switch, versión 1.4.0); el nombre lleva **XX** porque el runtime se está ampliando para
+ejecutar también **Monster Hunter XX** (Switch). El soporte de MHXX está previsto, todavía no disponible.
+
+El código ARM de 32 bits del juego se recompila estáticamente a C y se ejecuta sobre un runtime propio. Los servicios
+del sistema de Switch y la API gráfica NVN están reimplementados en Windows, Linux y Android, con Vulkan para el
+renderizado.
+
+> **Nombre y compatibilidad:** el proyecto pasa a llamarse **MHGUXX-Relunk** (antes MHGU Recomp). Para que sigan
+> funcionando las partidas, ajustes, actualizaciones e instalaciones de Android existentes, el ejecutable
+> (`mhgurecomp`), el archivo de ajustes (`mhgurecomp.ini`), las carpetas de datos (`MHGURecomp`) y el paquete de
+> Android (`io.github.morerokk.mhgurecomp`) conservan por ahora sus nombres técnicos.
 
 > **No se incluyen archivos del juego.** Necesitas tu propia copia del juego, volcada desde tu propia Switch. Este
 > proyecto no explica cómo volcarlo y no proporciona archivos del juego, claves ni enlaces a ellos.
 
 **Estado: totalmente jugable**, en solitario y en multijugador. Puede que aún haya errores: si encuentras uno,
-[abre un issue](https://github.com/morerokk/MHGURecomp/issues/new/choose) con tu `log.txt`.
+[abre un issue](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose) con tu `log.txt`.
 
 > Esta es una traducción del [README en inglés](README.md). Si algo no coincide, el inglés es el que vale.
 
@@ -80,17 +88,17 @@ para el renderizado.
 
 ## Instalación
 
-[Descarga la última versión compilada desde la página de Releases. Asegúrate de descargar el ZIP correcto para tu plataforma.](https://github.com/morerokk/MHGURecomp/releases)
+[Descarga la última versión compilada desde la página de Releases. Asegúrate de descargar el ZIP correcto para tu plataforma.](https://github.com/MHRelink/MHGUXX-Relunk/releases)
 
 Necesitas las carpetas `exefs` y `romfs` de Monster Hunter Generations Ultimate 1.4.0. Si vienes de Ryujinx, haz clic derecho en el juego (con la actualización 1.4.0 aplicada) y extrae los archivos del juego con los parches ya aplicados. Yuzu tiene una función parecida, o puedes usar otras herramientas para extraer los archivos del juego.
 
 Puede que puedas extraerlos con otra herramienta; solo asegúrate de extraer tanto los archivos del juego base como la actualización 1.4.0. Los archivos `exefs` y `romfs` de la actualización se copian encima de los del juego base.
 
-1. Extrae el zip de la versión donde quieras, por ejemplo en `C:\Games\MHGURecomp\`.
+1. Extrae el zip de la versión donde quieras, por ejemplo en `C:\Games\MHGUXX-Relunk\`.
 2. Pon las carpetas `exefs` y `romfs` del juego en la subcarpeta `data`. Debería quedar así:
 
    ```
-   MHGURecomp\
+   MHGUXX-Relunk\
      mhgurecomp.exe
      mhgugame.dll
      (otros archivos .dll)
@@ -145,11 +153,11 @@ Para importar tus partidas de la Switch, pon los archivos `system` y `system_bac
 - Un mando (Bluetooth o USB), o los controles táctiles en pantalla (activados por defecto en Android; 32 juegos de iconos, editor de diseño y menú de ajustes táctil en [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)).
 - Unos 13 GB libres para los archivos del juego (26 GB mientras la app los copia desde otra carpeta).
 
-1. Descarga `Android-MHGURecomp.<versión>.apk` desde la
-   [página de Releases](https://github.com/morerokk/MHGURecomp/releases) y ábrelo en el dispositivo. La primera vez,
+1. Descarga `Android-MHGUXX-Relunk.<versión>.apk` desde la
+   [página de Releases](https://github.com/MHRelink/MHGUXX-Relunk/releases) y ábrelo en el dispositivo. La primera vez,
    Android te pide que permitas instalar apps desde tu navegador o tu gestor de archivos.
 2. Pon las carpetas `exefs` y `romfs` del juego en cualquier lugar del dispositivo (por ejemplo en `Download`, o en una
-   tarjeta SD), las dos en la misma carpeta. Inicia **MHGU Recomp**: dirá que no encontró los archivos del juego y te
+   tarjeta SD), las dos en la misma carpeta. Inicia **MHGUXX-Relunk**: dirá que no encontró los archivos del juego y te
    ofrecerá **Import game files** (importar archivos del juego). Elige la carpeta que contiene `exefs` y `romfs`, y la
    app los copia a su propia carpeta (unos minutos). Después puedes borrar tu copia.
 
@@ -404,7 +412,7 @@ inalámbrica. Las opciones en línea no están disponibles y no hacen falta.
 También puedes jugar con gente en Ryujinx / Ryubing, y en suyu, yuzu, Eden, Citron y los demás forks que conservaron
 sus salas multijugador. Todavía es experimental: se ha probado con el software de servidor de los emuladores, pero aún
 no en cacerías reales con jugadores reales de emuladores. Si algo falla, [abre un
-issue](https://github.com/morerokk/MHGURecomp/issues/new/choose) con tu `log.txt`.
+issue](https://github.com/MHRelink/MHGUXX-Relunk/issues/new/choose) con tu `log.txt`.
 
 Antes de nada:
 - El juego cruzado se configura en el menú F1, en la página Red, bajo Juego cruzado con emuladores, o en `mhgurecomp.ini`,
@@ -662,15 +670,15 @@ git fetch --tags                          # (para que las compilaciones entre ve
 make dist VERSION=0.10.4 BONUS=<ruta al archivo system de la partida extra>
 ```
 
-En Windows eso escribe `dist\Windows-MHGURecomp.0.10.4.zip`; en Linux (o en WSL, con `B=build-linux O=obj-linux`)
-`dist/Linux-MHGURecomp.0.10.4.tar.gz`, que mantiene los programas ejecutables. Cada uno contiene una carpeta con
+En Windows eso escribe `dist\Windows-MHGUXX-Relunk.0.10.4.zip`; en Linux (o en WSL, con `B=build-linux O=obj-linux`)
+`dist/Linux-MHGUXX-Relunk.0.10.4.tar.gz`, que mantiene los programas ejecutables. Cada uno contiene una carpeta con
 `mhgurecomp(.exe)`, `mhgugame.dll` / `.so`, `mhgurecomp-updater(.exe)`, las DLL incluidas, `licenses\`,
 `bonus\system` (de `BONUS`, si no, vacío) y las carpetas vacías `data\`, `mods\` y `cheats\`; nunca nada del juego, ni
 los ajustes, cachés o mods de la carpeta de compilación. `make dist` muestra el SHA-256 de cada archivo. Se detiene si
 `tools/gen.py` u otras fuentes del traductor cambiaron desde el último `make gen`: ejecútalo antes.
 
 En Windows, cuando el SDK de Android está instalado (ver [docs/research/android.md](docs/research/android.md)),
-`make dist` escribe también `dist\Android-MHGURecomp.0.10.4.apk`: solo arm64, con `pipelines.list`, `licenses` y la
+`make dist` escribe también `dist\Android-MHGUXX-Relunk.0.10.4.apk`: solo arm64, con `pipelines.list`, `licenses` y la
 partida extra dentro, firmado con la clave de publicación. `ANDROID_DIST=` lo deja fuera. Android solo instala una
 actualización firmada con la misma clave que la app instalada, así que todas las versiones necesitan esa clave:
 `%USERPROFILE%\.android\mhgurecomp-release.keystore` y su contraseña en `mhgurecomp-release.keystore.pass` al lado.
@@ -781,7 +789,7 @@ como botones), y ahí las capturas de pantalla salen negras.
 
 ## Licencia
 
-El código de MHGU Recomp en este repositorio —incluida la función de guardado en la nube MHGU CLOUD (`cloud/`) y los
+El código de MHGUXX-Relunk en este repositorio —incluida la función de guardado en la nube MHGU CLOUD (`cloud/`) y los
 servidores hub federados (`server/federated/`)— está bajo la Licencia de Software Permisiva de Mulan, versión 2
 (MulanPSL-2.0, `LICENSE`), Copyright (c) 2026 MEKCCK. Este repositorio es un fork de
 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp), Copyright (c) 2026 Rokk (publicado originalmente bajo

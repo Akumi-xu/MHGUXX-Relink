@@ -1,4 +1,4 @@
-// MHGU Recomp entry: claim the guest window, load the modules, set up the kernel, run nn::init::Start on the
+// MHGUXX-Relunk entry: claim the guest window, load the modules, set up the kernel, run nn::init::Start on the
 // main thread.
 #include <stdbool.h>
 #include <stdlib.h>
@@ -283,7 +283,7 @@ int main(int argc, char **argv) {
             rt_exit(EXIT_CANT_START);
         }
     }
-    LOG("MHGU Recomp %s\n", MHGU_VERSION);
+    LOG("MHGUXX-Relunk %s\n", MHGU_VERSION);
     { void fnprof_init(void); fnprof_init(); }
     crash_handler_install();
     ui_init();
