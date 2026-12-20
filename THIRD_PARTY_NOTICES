@@ -1,7 +1,7 @@
-MHGU Recomp is a fork of the original project at https://github.com/morerokk/MHGURecomp, whose code is licensed
-under the MIT License, Copyright (c) 2026 Rokk. Its license is kept in LICENSE-MIT and reproduced below. Code added
-or changed in this fork is licensed under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0), Copyright
-(c) 2026 MEKCCK; see LICENSE.
+MHGU Recomp is a fork of the original project at https://github.com/morerokk/MHGURecomp, Copyright (c) 2026 Rokk
+(the original project was published under the MIT License); that attribution is retained here, as the MIT License
+requires. The fork's code is licensed under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0),
+Copyright (c) 2026 MEKCCK; see LICENSE.
 
 The touch controls' icon sets (extras/touch-icons, rasterized at run time by runtime/touch_icons.c) are Copyright
 (C) 2026 MEKCCK and MHRelink and licensed under the GNU General Public License, version 3.0 only (GPL-3.0-only): see
@@ -25,7 +25,7 @@ MHGU Recomp includes or is derived from the following third-party software. Each
 below.
 
 - MHGURecomp upstream (github.com/morerokk/MHGURecomp): the original project this repository is forked from.
-  MIT License, Copyright (c) 2026 Rokk; the license is kept in LICENSE-MIT and reproduced below.
+  Copyright (c) 2026 Rokk; attribution retained (the original project was published under the MIT License).
 - LAS Recomp: the runtime's kernel, IPC, loader, dispatch and NVN object code and the Maxwell shader translator
   (runtime/kernel.c, ipc.c, loader.c, dispatch.c, runtime/nvn/objects.c, cmdbuf.c, maxwell/translate.c and others)
   were ported from it and adapted to 32-bit ARM. MIT License.
@@ -75,34 +75,6 @@ Libraries the program uses that are not part of this repository (SDL3, shaderc, 
 the GCC runtime linked in) keep their own licenses. The Windows build collects those of everything it ships or links
 in into build/licenses (README.txt there lists each with its version and source); the Vulkan loader is the GPU
 driver's and is not shipped.
-
-
-================================================================================
-MHGURecomp upstream (github.com/morerokk/MHGURecomp)
-================================================================================
-
-MIT License
-
-Copyright (c) 2026 Rokk
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
 
 ================================================================================
 LAS Recomp

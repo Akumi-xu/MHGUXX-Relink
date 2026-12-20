@@ -48,11 +48,11 @@ Overview and two-hub examples: [`federated/README.md`](federated/README.md).
 
 ## License
 
-- [`original/`](original/) is the original Go hub server, Copyright (c) 2026 Rokk, under the MIT License
-  (see [`../LICENSE-MIT`](../LICENSE-MIT)).
+- [`original/`](original/) is the original Go hub server, Copyright (c) 2026 Rokk, under the MIT License; its MIT
+  notice is kept in [`federated/LICENSE-MIT`](federated/LICENSE-MIT) as attribution.
 - [`federated/`](federated/) is under the GNU General Public License, version 3 only (`GPL-3.0-only`):
   see [`federated/LICENSE`](federated/LICENSE), [`federated/NOTICE.md`](federated/NOTICE.md) and
   [`federated/LICENSE-MIT`](federated/LICENSE-MIT) (the upstream MIT notice, kept as attribution).
-- The rest of this fork keeps its own licenses: the fork's own code is under MulanPSL-2.0
-  (see [`../LICENSE`](../LICENSE)); upstream code is under the MIT License
-  (see [`../LICENSE-MIT`](../LICENSE-MIT)).
+- The rest of this fork keeps its own licenses: the fork's code is under MulanPSL-2.0
+  (see [`../LICENSE`](../LICENSE)); the original upstream project's attribution is retained in
+  [`../THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES).

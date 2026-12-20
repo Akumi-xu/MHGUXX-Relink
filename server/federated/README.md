@@ -46,6 +46,7 @@ The whole directory is distributed under the GNU General Public License, version
 [`NOTICE.md`](NOTICE.md). These servers are based on the original hub server in
 [`../original/`](../original/), Copyright (c) 2026 Rokk, and the MIT notice
 required for that code is kept in [`LICENSE-MIT`](LICENSE-MIT) as attribution.
-The original server in [`../original/`](../original/) stays under the MIT License;
-the rest of MHGU Recomp keeps its own licenses (this fork's own code under
-MulanPSL-2.0, upstream code under MIT).
+The original server in [`../original/`](../original/) keeps its MIT notice in
+[`LICENSE-MIT`](LICENSE-MIT) as attribution; the rest of MHGU Recomp keeps its own licenses
+(this fork's code under MulanPSL-2.0; the original upstream project's attribution is retained
+in [`../../THIRD_PARTY_NOTICES`](../../THIRD_PARTY_NOTICES)).

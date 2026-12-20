@@ -609,9 +609,9 @@ $(O)/rt/hle/movie.o: $(FFMPEG_DIR)/.built
 $(O)/rt/hle/movie.o: RTFLAGS += -I$(FFMPEG_DIR)/include
 endif
 
-# The licenses a copy of the game folder must carry, in $(B)/licenses: this program's own (LICENSE, plus LICENSE-MIT
-# for the original upstream code) and its THIRD_PARTY_NOTICES (code compiled in: LAS Recomp, Dear ImGui, cimgui,
-# VulkanMemoryAllocator), FFmpeg's LGPL (in the
+# The licenses a copy of the game folder must carry, in $(B)/licenses: this program's own (LICENSE) and its
+# THIRD_PARTY_NOTICES (third-party notices, upstream attribution and the code compiled in: LAS Recomp, Dear ImGui,
+# cimgui, VulkanMemoryAllocator), FFmpeg's LGPL (in the
 # executable), on Linux SDL3's and shaderc's (in the programs), and on Windows those of the MSYS2 packages behind the DLLs bundled and the libraries linked in
 # (bundle: tools/bundle_dlls.py, which lists them all with their versions and sources in licenses/README.txt).
 # The pipelines recorded in the common areas (extras/pipelines.list: the game's shader code hashes and render state,
@@ -631,7 +631,7 @@ $(B)/mhgurecomp-%.otf: extras/mhgurecomp-%.otf
 	cp $< $@
 cjkfont: $(addprefix $(B)/,$(CJK_FONTS))
 
-LICENSE_TXT = $(B)/licenses/LICENSE.txt $(B)/licenses/LICENSE-MIT.txt $(B)/licenses/THIRD_PARTY_NOTICES.txt $(if $(AV_DEPS),$(B)/licenses/FFmpeg.txt) \
+LICENSE_TXT = $(B)/licenses/LICENSE.txt $(B)/licenses/THIRD_PARTY_NOTICES.txt $(if $(AV_DEPS),$(B)/licenses/FFmpeg.txt) \
               $(if $(SDL_DEPS),$(B)/licenses/SDL3.txt) $(if $(SHADERC_DEPS),$(B)/licenses/shaderc.txt) \
               $(if $(ZSTD_DEPS),$(B)/licenses/zstd.txt)
 licenses: $(LICENSE_TXT)

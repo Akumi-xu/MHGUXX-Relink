@@ -690,8 +690,8 @@ nunca se actualiza sola, así que una versión de desarrollo nunca se sustituye 
 anula). Opciones para probar el actualizador: `--update-no-launch` (no iniciar el juego después) y
 `MHGU_UPDATE_API=<url>` (otra dirección de "latest release").
 
-`make` llena `licenses\` con todo lo que una copia tiene que llevar: el `LICENSE.txt` de este proyecto, su
-`LICENSE-MIT.txt` (el código original de aguas arriba), `THIRD_PARTY_NOTICES.txt` (código compilado dentro), la
+`make` llena `licenses\` con todo lo que una copia tiene que llevar: el `LICENSE.txt` de este proyecto (MulanPSL-2.0),
+`THIRD_PARTY_NOTICES.txt` (avisos de terceros, atribución de aguas arriba y código compilado dentro), la
 licencia de FFmpeg y, en Windows, las licencias de los
 paquetes de MSYS2 detrás de las DLL incluidas y de las bibliotecas enlazadas. `licenses\README.txt` las lista con sus
 versiones y dónde está su código fuente exacto, e incluye una oferta escrita del código fuente de la DLL LGPL entre
@@ -781,11 +781,11 @@ como botones), y ahí las capturas de pantalla salen negras.
 
 ## Licencia
 
-El código propio de MHGU Recomp en este fork está bajo la Licencia de Software Permisiva de Mulan, versión 2
+El código de MHGU Recomp en este fork está bajo la Licencia de Software Permisiva de Mulan, versión 2
 (MulanPSL-2.0, `LICENSE`), Copyright (c) 2026 MEKCCK. Este repositorio es un fork de
-[morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp); el código original de aguas arriba está bajo la
-Licencia MIT, Copyright (c) 2026 Rokk, y su aviso y licencia se conservan en `LICENSE-MIT` y se reproducen en
-`THIRD_PARTY_NOTICES`. Se basa en código de LAS Recomp y Forge, e incluye cimgui y Dear ImGui, el FidelityFX SDK de
+[morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp); el proyecto original de aguas arriba se publicó bajo
+la Licencia MIT, Copyright (c) 2026 Rokk, y su atribución se conserva en `THIRD_PARTY_NOTICES`. Se basa en código de
+LAS Recomp y Forge, e incluye cimgui y Dear ImGui, el FidelityFX SDK de
 AMD (FSR 3.1) y FSR-Vulkan, todos también bajo la Licencia MIT: ver `THIRD_PARTY_NOTICES`. La licencia no cubre el
 juego ni su código, incluido el código del juego recompilado que produce una compilación (`mhgugame.dll` / `mhgugame.so`).
 Los juegos de iconos táctiles de `extras/touch-icons` son una obra aparte, Copyright (C) 2026 MEKCCK y MHRelink, bajo

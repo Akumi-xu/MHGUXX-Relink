@@ -457,7 +457,7 @@ make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 
 版本号来自 `git describe --tags`。不是恰好对应某个标签的构建（`0.10.3-4-gabc1234`）永远不会自我更新，因此开发版构建不会被正式版本替换（`--update-force` 可以强制更新）。用于测试更新器的选项：`--update-no-launch`（更新后不启动游戏）和 `MHGU_UPDATE_API=<url>`（另一个“latest release”地址）。
 
-`make` 会在 `licenses\` 中放入每份副本必须附带的全部内容：本项目的 `LICENSE.txt`、上游代码的 `LICENSE-MIT.txt`、`THIRD_PARTY_NOTICES.txt`（编译进程序的代码）、FFmpeg 的许可证，在 Windows 上还有附带 DLL 所对应的 MSYS2 软件包以及链接进程序的库的许可证。MHGU CLOUD 功能自身的许可证与依赖声明以 `MHGUCloud.txt` 和 `MHGUCloud-ThirdParty.txt` 分发（APK 的 `assets/licenses/` 中也有）。`licenses\README.txt` 列出了它们的版本以及对应源码的确切位置，并包含一份针对其中 LGPL DLL（libiconv，SDL3 使用它）源码的书面提供承诺：发布版本的人就是作出这项承诺的人，所以请把这些源码保留三年（其中给出的 MSYS2 地址是一份副本）。
+`make` 会在 `licenses\` 中放入每份副本必须附带的全部内容：本项目的 `LICENSE.txt`（MulanPSL-2.0）、`THIRD_PARTY_NOTICES.txt`（第三方声明、上游署名与编译进程序的代码）、FFmpeg 的许可证，在 Windows 上还有附带 DLL 所对应的 MSYS2 软件包以及链接进程序的库的许可证。MHGU CLOUD 功能自身的许可证与依赖声明以 `MHGUCloud.txt` 和 `MHGUCloud-ThirdParty.txt` 分发（APK 的 `assets/licenses/` 中也有）。`licenses\README.txt` 列出了它们的版本以及对应源码的确切位置，并包含一份针对其中 LGPL DLL（libiconv，SDL3 使用它）源码的书面提供承诺：发布版本的人就是作出这项承诺的人，所以请把这些源码保留三年（其中给出的 MSYS2 地址是一份副本）。
 
 exe 首次启动时会创建 `mods` 和 `cheats` 文件夹以及 ini 文件。之后玩家按上文所述放入自己的 `data\`。
 
@@ -511,7 +511,7 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 
 ## 许可证
 
-本 fork 中 MHGU Recomp 自身的代码采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)；上游原版代码仍采用 MIT 许可证，Copyright (c) 2026 Rokk，其版权声明与许可文本保留在 `LICENSE-MIT` 中，并转载于 `THIRD_PARTY_NOTICES`。本项目基于 LAS Recomp 和 Forge 的代码，并附带 cimgui 和 Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）以及 FSR-Vulkan，它们同样采用 MIT 许可证：见 `THIRD_PARTY_NOTICES`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。
+本 fork 中 MHGU Recomp 的代码采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)；原上游项目采用 MIT 许可证，版权归 Rokk 所有（Copyright (c) 2026 Rokk），本仓库按 MIT 许可证的要求在 `THIRD_PARTY_NOTICES` 中保留其署名。本项目基于 LAS Recomp 和 Forge 的代码，并附带 cimgui 和 Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）以及 FSR-Vulkan，它们同样采用 MIT 许可证：见 `THIRD_PARTY_NOTICES`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。
 
 `cloud/` 中的 MHGU CLOUD 云存档集成与存档转换代码（Windows Rust 包、Android `mhsave` 转换器与 `CloudActivity`/`CloudFiles`、`android/libs/`、`runtime/cloud.h` 与 `runtime/cloud_panel.*`）是单独的作品，采用 MIT 许可证，版权归 MEKCCK、MHGU-Relink contributors 与 NovemLaurant（CLOUD integration）所有（Copyright (c) 2026 MEKCCK；Copyright (c) 2026 MHGU-Relink contributors；Copyright (c) 2026 NovemLaurant (CLOUD integration)）；见 `cloud/LICENSE`，其第三方依赖的许可见 `cloud/licenses/`。
 

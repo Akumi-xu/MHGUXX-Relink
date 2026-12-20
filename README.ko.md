@@ -614,8 +614,8 @@ release-key`로 한 번 만들었습니다.)
 옵션: `--update-no-launch`(업데이트 후 게임을 실행하지 않음), `MHGU_UPDATE_API=<url>`(다른 "latest
 release" 주소).
 
-`make`는 배포본에 반드시 포함해야 하는 모든 것으로 `licenses\`를 채웁니다: 이 프로젝트의 `LICENSE.txt`, 업스트림 코드의
-`LICENSE-MIT.txt`, `THIRD_PARTY_NOTICES.txt`(함께 컴파일된 코드), FFmpeg 라이선스, 그리고 Windows에서는 함께 배포하는 DLL과 링크된 라이브러리의 바탕이 되는
+`make`는 배포본에 반드시 포함해야 하는 모든 것으로 `licenses\`를 채웁니다: 이 프로젝트의 `LICENSE.txt`(MulanPSL-2.0),
+`THIRD_PARTY_NOTICES.txt`(서드파티 고지, 업스트림 출처 표시, 함께 컴파일된 코드), FFmpeg 라이선스, 그리고 Windows에서는 함께 배포하는 DLL과 링크된 라이브러리의 바탕이 되는
 MSYS2 패키지들의 라이선스. `licenses\README.txt`에는 이것들의 버전과 정확한 소스가 있는 위치가 적혀 있으며,
 그중 LGPL DLL(SDL3가 사용하는 libiconv)의 소스에 대한 서면 제공 약속도 들어 있습니다. 이 약속은 릴리스를
 게시하는 사람이 하는 것이므로, 해당 소스를 3년간 보관하세요(거기 적힌 MSYS2 주소가 사본 하나입니다).
@@ -697,10 +697,10 @@ Mesa의 소프트웨어 드라이버를 사용하세요. WSLg에서는 마우스
 
 ## 라이선스
 
-이 포크에서 MHGU Recomp 자체 코드는 Mulan Permissive Software License, Version 2(MulanPSL-2.0, `LICENSE`)를
+이 포크에서 MHGU Recomp의 코드는 Mulan Permissive Software License, Version 2(MulanPSL-2.0, `LICENSE`)를
 따르며, Copyright (c) 2026 MEKCCK입니다. 이 저장소는 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)의
-포크이며, 원본 업스트림 코드는 MIT 라이선스, Copyright (c) 2026 Rokk를 따르고 그 고지와 라이선스는 `LICENSE-MIT`에
-보존되어 있으며 `THIRD_PARTY_NOTICES`에 수록되어 있습니다. LAS Recomp와 Forge의 코드를 기반으로 하며, cimgui와
+포크이며, 원본 업스트림 프로젝트는 MIT 라이선스, Copyright (c) 2026 Rokk로 공개되었고 그 저작자 표시는
+`THIRD_PARTY_NOTICES`에 보존되어 있습니다. LAS Recomp와 Forge의 코드를 기반으로 하며, cimgui와
 Dear ImGui, AMD의 FidelityFX SDK(FSR 3.1), FSR-Vulkan을 함께 포함하고 있고, 이들도 모두 MIT 라이선스입니다.
 `THIRD_PARTY_NOTICES`를 참고하세요. 이 라이선스는 게임이나 게임 코드에는 적용되지 않으며, 빌드로 만들어지는
 리컴파일된 게임 코드(`mhgugame.dll` / `mhgugame.so`)에도 적용되지 않습니다. `extras/touch-icons`의 터치 아이콘 세트는

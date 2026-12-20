@@ -25,9 +25,10 @@ GPL-3.0-only; the original code remains available from its authors under MIT.
 Copies of this directory obtained before 2026-12-08 were distributed under MIT,
 as the project was then licensed. Everything outside this directory keeps its
 own license: this fork's own code is under MulanPSL-2.0 (see
-[`../../LICENSE`](../../LICENSE)), while upstream code — including
-[`../original/`](../original/) — is under the MIT License (see
-[`../../LICENSE-MIT`](../../LICENSE-MIT)).
+[`../../LICENSE`](../../LICENSE)); the original upstream project's attribution is
+retained in [`../../THIRD_PARTY_NOTICES`](../../THIRD_PARTY_NOTICES), and the MIT
+notice of the original hub server ([`../original/`](../original/)) is in
+[`LICENSE-MIT`](LICENSE-MIT).
 
 ## 中文说明
 
@@ -45,8 +46,9 @@ GPL-3.0-only 分发；原始代码仍可从其作者处按 MIT 获得。
 
 2026-12-08 之前获得的副本按当时项目的许可证以 MIT 分发。本目录之外的代码
 （runtime、android、tools 等）保持各自许可证：本分支自己的代码为 MulanPSL-2.0
-（见 [`../../LICENSE`](../../LICENSE)），上游代码（含 [`../original/`](../original/)）为 MIT
-（见 [`../../LICENSE-MIT`](../../LICENSE-MIT)）。
+（见 [`../../LICENSE`](../../LICENSE)）；原上游项目的署名保留在
+[`../../THIRD_PARTY_NOTICES`](../../THIRD_PARTY_NOTICES)，原版 hub 服务端
+（[`../original/`](../original/)）的 MIT 声明在 [`LICENSE-MIT`](LICENSE-MIT)。
 
 ## Acknowledgements / 致谢
 

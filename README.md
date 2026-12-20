@@ -655,8 +655,8 @@ itself, so a development build is never replaced by a release (`--update-force` 
 the updater: `--update-no-launch` (don't start the game afterwards) and `MHGU_UPDATE_API=<url>` (another "latest
 release" address).
 
-`make` fills `licenses\` with everything a copy has to carry: this project's `LICENSE.txt`, `LICENSE-MIT.txt` (the
-original upstream code's MIT license), `THIRD_PARTY_NOTICES.txt` (code compiled in), FFmpeg's license, and on Windows
+`make` fills `licenses\` with everything a copy has to carry: this project's `LICENSE.txt` (MulanPSL-2.0),
+`THIRD_PARTY_NOTICES.txt` (third-party notices, upstream attribution and code compiled in), FFmpeg's license, and on Windows
 the licenses of the MSYS2 packages behind the bundled DLLs and the libraries linked in. The MHGU CLOUD feature's own
 license and dependency notices are shipped as `MHGUCloud.txt` and `MHGUCloud-ThirdParty.txt` (also inside the APK's
 `assets/licenses/`). `licenses\README.txt` lists
@@ -743,11 +743,11 @@ buttons), and screenshots come out black there.
 
 ## License
 
-MHGU Recomp's own code in this fork is under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0,
+MHGU Recomp's code in this fork is under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0,
 `LICENSE`), Copyright (c) 2026 MEKCCK. This repository is a fork of
-[morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp); the original upstream code is under the MIT License,
-Copyright (c) 2026 Rokk, and its notice and license are retained in `LICENSE-MIT` and reproduced in
-`THIRD_PARTY_NOTICES`. It builds on code from LAS Recomp and Forge, and bundles cimgui and Dear ImGui, AMD's
+[morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp); the original upstream project is Copyright (c) 2026
+Rokk (originally published under the MIT License), and that attribution is retained in `THIRD_PARTY_NOTICES`, as
+the MIT License requires. It builds on code from LAS Recomp and Forge, and bundles cimgui and Dear ImGui, AMD's
 FidelityFX SDK (FSR 3.1) and FSR-Vulkan, all under the MIT License too: see `THIRD_PARTY_NOTICES`. The license does
 not cover the game or its code, including the recompiled game code a build produces (`mhgugame.dll` / `mhgugame.so`).
 The touch-control icon sets in `extras/touch-icons` are a separate work, Copyright (C) 2026 MEKCCK and MHRelink,
