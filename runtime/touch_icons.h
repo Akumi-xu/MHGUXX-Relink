@@ -1,4 +1,5 @@
-// Touch control icons: the 32 icon sets in extras/touch-icons (4 sets x 8 looks, 110 SVGs each) and the icon each
+// Touch control icons: the 32 icon sets in extras/touch-icons (4 sets x 8 looks, 112 SVGs each: the 110-icon pack
+// plus generated lock/lock-on) and the icon each
 // control shows for the hunter's weapon, hunting style and drawn state. Rasterized from the SVGs with NanoSVG
 // (third_party/nanosvg) at the size the HUD asks for, on demand.
 //
@@ -52,6 +53,8 @@ const char *touch_icon_root(void);
 //       nyan-b-air; R nyan-r (Guard: nyan-r-just; Beast in Beast state: nyan-r-beast).
 //   R:  r (sheathed or unknown), r-<weapon> while drawn (Prowler: nyan-r; Guard: nyan-r-just; Beast in Beast state:
 //       nyan-r-beast)
+//   lock: lock (the HUD draws lock-on instead while the monster lock-on is engaged); toggles: stick-base / dpad;
+//       combined buttons: stick-base (the HUD draws their labels over it).
 // weapon abbreviations: gs sns hammer lance hbg lbg ls sa gl bow db horn ig cb; a weapon of -1 shows the Great Sword's
 // (xa: x-gs). Both sticks show "stick-base"; the HUD draws "stick-knob" over it. Returns false for a control without
 // an icon.
