@@ -862,6 +862,10 @@ static Hello make_hello(bool scan_only, const uint8_t *user_name, uint16_t versi
 }
 
 // ---- the virtual network's packets (vsock.c -> here)
+// MHGURecomp has one unified transport (direct/LAN, hub-server relay, Ryujinx LDN server and suyu rooms all live
+// in this file). XTH's mid-quest join headers gate on network_backend(): 0 is their native/room backend and is the
+// one that admits 2-4 player party join, so we report 0 and serve every transport through the same hooks.
+int network_backend(void) { return 0; }
 uint32_t ldn_own_ip(void) { return L.own_ip; }
 uint32_t ldn_broadcast_ip(void) { return L.subnet ? L.subnet | (L.ryu ? ~L.ryu_mask : 0xFFu) : 0xFFFFFFFFu; }
 bool ldn_net_up(void) { return L.state == ST_AP_CREATED || L.state == ST_STATION_CONNECTED; }
@@ -891,6 +895,48 @@ bool ldn_party(int *n, int *max, char *id, size_t size) {
     }
     pthread_mutex_unlock(&L.mu);
     return up;
+}
+// Is ip a connected peer in our current network? The NetworkInfo node table is authoritative in every transport
+// (a direct/LAN hub fills it when a station joins, a station gets the host's table in its welcome, Ryujinx lobbies
+// come from the server and a room hub syncs it on every membership change); the live links are a fallback while the
+// table catches up. Never counts our own address as a peer.
+bool ldn_join_has_peer(uint32_t ip) {
+    if (!ip) return false;
+    bool found = false;
+    pthread_mutex_lock(&L.mu);
+    if (ldn_net_up() && ip != L.own_ip) {
+        for (int i = 0; i < MAX_NODES && !found; i++) {
+            uint8_t *nd = node_at(L.info, i);
+            if (nd[NODE_CONNECTED] && rd32(nd + NODE_IP) == ip) found = true;
+        }
+        if (!found && L.state == ST_AP_CREATED)
+            for (int i = 1; i < MAX_NODES && !found; i++)
+                if (L.nodes[i].alive && L.nodes[i].ip == ip) found = true;
+        if (!found && L.state == ST_STATION_CONNECTED && L.up.alive && L.up.ip == ip) found = true;
+    }
+    pthread_mutex_unlock(&L.mu);
+    return found;
+}
+// The sole other peer's IP (0 when there is none or more than one: two-player legacy live join only). The node
+// table gives this in every transport; the live links cover the moment before the table is filled.
+uint32_t ldn_trial_peer(void) {
+    uint32_t peer = 0;
+    unsigned count = 0;
+    pthread_mutex_lock(&L.mu);
+    if (ldn_net_up()) {
+        for (int i = 0; i < MAX_NODES; i++) {
+            uint8_t *nd = node_at(L.info, i);
+            uint32_t ip = rd32(nd + NODE_IP);
+            if (nd[NODE_CONNECTED] && ip && ip != L.own_ip) { peer = ip; count++; }
+        }
+        if (!count && L.state == ST_STATION_CONNECTED && L.up.alive && L.up.ip && L.up.ip != L.own_ip)
+            peer = L.up.ip, count = 1;
+        if (!count && L.state == ST_AP_CREATED)
+            for (int i = 1; i < MAX_NODES; i++)
+                if (L.nodes[i].alive && L.nodes[i].ip && L.nodes[i].ip != L.own_ip) { peer = L.nodes[i].ip; count++; }
+    }
+    pthread_mutex_unlock(&L.mu);
+    return count == 1 ? peer : 0;
 }
 
 static bool udp_usable(const Link *l) { return l->udp_up && plat_now_ns() - l->udp_rx_ns < UDP_SILENCE_NS; }
@@ -932,6 +978,12 @@ static void ryu_xmit(const VPacket *p, const void *data, uint32_t len) {
 }
 
 void ldn_send(const VPacket *p, const void *data, uint32_t len) {
+    // XTH's B-entry quarantine: while a joining player's game boots the host's quest locally, its native protocol
+    // is withheld so it cannot disturb the live quest; only the sidecar ports (47321/47322) keep talking.
+    if (quest_B_entry_blocks_native() &&
+        !(p->proto == VPROTO_UDP && ((p->src_port == 47321 && p->dst_port == 47321) ||
+                                     (p->src_port == 47322 && p->dst_port == 47322))))
+        return;
     if (L.ryu || L.room) { if (ldn_net_up()) ryu_xmit(p, data, len); return; }
     if (L.state == ST_AP_CREATED) { gap_note(&gap_tx, NULL, -1); host_route(0, p, data, len); return; }
     if (L.state != ST_STATION_CONNECTED) return;

@@ -68,7 +68,14 @@ uint64_t input_npad_state(int32_t sticks[4]) {
 
 // NpadFullKeyState (and the other styles: same layout): i64 sampling, u64 buttons, left stick {i32 x, y}, right
 // stick, u32 attributes. GetNpadState(state *, const NpadId &)
+void quest_B_entry_poll(Cpu *c);     // (XTH mid-join: B's local task preparation)
+void quest_live_join_poll(Cpu *c);   // (XTH mid-join: admission handshake / party join)
+void quest_join_actor_poll(Cpu *c);  // (XTH mid-join: staged remote task actor)
 static void fill_state(Cpu *c) {
+    // XTH mid-quest join (runtime/hle/quest_flow_trace.c): runs on the game thread before the other multiplayer ticks.
+    quest_B_entry_poll(c);
+    quest_live_join_poll(c);
+    quest_join_actor_poll(c);
     emsync_tick();  // (multiplayer small monster sync: on the game's thread, once a frame is plenty)
     hpscale_tick();  // (the hub host's [Monster HP] settings to the others)
     hitsync_tick();  // (multiplayer: tells the others this game reports its hunter's hits)

@@ -102,6 +102,7 @@ static void boot(const char *root) {
     camjit_init();  // (FSR: the main camera and its jitter: runtime/hle/camera_jitter.c)
     { void fs_commit_guard_init(void); fs_commit_guard_init(); }  // (save commits wait for other threads' writes: runtime/services/fs.c)
     mousecam_init();  // (mouse look on the hunt camera's angles: runtime/hle/mousecam.c)
+    { void quest_flow_trace_init(void); quest_flow_trace_init(); }  // (XTH mid-join / live-join: runtime/hle/quest_flow_trace.c)
     itembar_init();  // (the mouse wheel on the item bar: runtime/hle/itembar.c)
     { void menuptr_init(void); menuptr_init(); }  // (the mouse in the pause menu: runtime/hle/menuptr.c)
     { void prompts_init(void); prompts_init(); }  // (keyboard and mouse button prompts: runtime/hle/prompts.c)

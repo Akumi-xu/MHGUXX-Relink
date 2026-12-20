@@ -158,6 +158,7 @@
     .ldn_ryu_serve_port = 30456,                                                                    \
     .ldn_room_serve_port = 24872,                                                                   \
     .sync_small_monsters = 1,                                                                       \
+    .allow_live_join = 1,                                                                           \
     .lag_compensation = 1,                                                                          \
     .share_urgent = 1,                                                                              \
     .share_deviant = 1,                                                                             \
@@ -673,6 +674,10 @@ static const char DEFAULT_INI[] =
     "; posted it. This only changes your own save, the others in the quest have their own setting.\n"
     "; Default: On\n"
     "ShareDeviantCredit = On\n"
+    "\n"
+    "; Allow joining an ongoing quest and admitting new hunters to this quest.\n"
+    "; Default: On\n"
+    "AllowLiveJoin = On\n"
     "; Crossplay with Ryujinx players. RyuServers: Ryujinx LDN servers whose lobbies show up in Search Hubs next to\n"
     "; the others (host or host:port, comma separated; default port 30456). Empty: no crossplay. RyuHost: the server a\n"
     "; hub you create is made on, so Ryujinx players can join it (their LDN server = the same address); empty: a\n"
@@ -1181,6 +1186,7 @@ const ConfigSetting g_settings[] = {
     {"Multiplayer", "FriendStatus", SET_CHOICE, F(ldn_friend_status), 0, 0, 0,
      "Online,DoNotDisturb|DND|Busy,Offline|AppearOffline|Invisible", NULL, false, ERR_MISC},
     ON_OFF("Multiplayer", "SyncSmallMonsters", sync_small_monsters, false),
+    ON_OFF("Multiplayer", "AllowLiveJoin", allow_live_join, false),
     ON_OFF("Multiplayer", "LagCompensation", lag_compensation, false),
     ON_OFF("Multiplayer", "ShareUrgentCredit", share_urgent, false),
     ON_OFF("Multiplayer", "ShareDeviantCredit", share_deviant, false),

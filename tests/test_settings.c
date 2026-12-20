@@ -43,6 +43,7 @@ int main(int argc, char **argv) {
     Config initial = g_config;
     config_load();
     Config c = config_editable();
+    assert(config_live_allow_live_join() == 1);  // [Multiplayer] AllowLiveJoin default
     assert(c.width == 0 && c.height == 0 && c.render_w == 0 && c.render_h == 0);
     assert(fabsf(c.fov - 1.1f) < 0.001f);
     assert(g_config.width == 900 && fabsf(g_config.fov - 1.6f) < 0.001f);
@@ -81,9 +82,11 @@ int main(int argc, char **argv) {
     assert(live_hp.scale[2] == 3.5f && config_live_hp_village() == 1.5f && !config_live_village_in_hub());
     assert(!config_restart_key("1Player") && !config_restart_key("HubHP") && !config_restart_key("VillageQuestsInHub"));
     c.ldn_port = 40123; snprintf(c.ldn_join, sizeof c.ldn_join, "10.0.0.7:40124"); c.sync_small_monsters = 1;
+    c.allow_live_join = 0;  // (XTH mid-join: hot, takes effect at Save)
     assert(config_save(&c, error, sizeof error) && !config_restart_required(&c));  // the next hub / search / zone
     char join[256]; config_live_ldn_join(join, sizeof join);
     assert(config_live_ldn_port() == 40123 && !strcmp(join, "10.0.0.7:40124") && config_live_sync_small_monsters());
+    assert(!config_live_allow_live_join() && !config_restart_key("AllowLiveJoin"));
     assert(!config_restart_key("Port") && !config_restart_key("Join") && !config_restart_key("SyncSmallMonsters"));
     c.bonus_content = 0;  // (bonus content at the next open)
     assert(config_save(&c, error, sizeof error) && !config_restart_required(&c));
@@ -141,6 +144,7 @@ int main(int argc, char **argv) {
     g_config = initial; config_load();
     Config loaded = config_editable();
     assert(loaded.language == 1 && config_language() == 1 && loaded.button_icons == 2);
+    assert(!loaded.allow_live_join);  // (AllowLiveJoin persists as Off and stays hot)
     assert(loaded.menu_scale == 170 && loaded.menu_confirm == MENU_CONFIRM_SOUTH);
     assert(config_live_menu_confirm() == MENU_CONFIRM_SOUTH);
     assert(loaded.fps == 120 && loaded.volume == 25 && loaded.hp.quests == 1);
@@ -158,6 +162,8 @@ int main(int argc, char **argv) {
     assert(config_help("3Players", help, sizeof help) && !strncmp(help, "Playercount-specific HP multipliers", 35));
     assert(config_help("Server", help, sizeof help) && strstr(help, " and Search Hubs shows") && !strstr(help, "Default"));
     assert(config_help("Key", help, sizeof help) && !strncmp(help, "Matchmaking key:", 16));
+    assert(config_help("AllowLiveJoin", help, sizeof help) &&
+           !strcmp(help, "Allow joining an ongoing quest and admitting new hunters to this quest.\nDefault: On"));
     assert(config_help("DrawDistance", help, sizeof help) && strstr(help, "twice as far, 0.5 half") && strstr(help, "\nBetween 0"));
     assert(!config_help("NoSuchKey", help, sizeof help));
     // A second save must not append duplicate sections or change resolved Auto settings.
@@ -181,6 +187,7 @@ int main(int argc, char **argv) {
     assert(menu_confirm_position(MENU_CONFIRM_SOUTH,1,0,1)==1);
     Config fsr_config=config_editable();
     assert(config_defaults().sync_small_monsters==1);
+    assert(config_defaults().allow_live_join==1);
     assert(config_defaults().share_urgent==1);
     assert(config_defaults().share_deviant==1);
     assert(config_defaults().shader_prewarm==1);

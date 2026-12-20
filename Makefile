@@ -764,6 +764,14 @@ preview-bindings: $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/im
 test-settings-locale:
 	$(PY) tests/test_settings_locale.py
 
+# XTH mid-quest join's pure helpers (join identity, roster order, admission transaction) and the sidecar's VPacket
+# layout; no game dump, SDL or network needed.
+.PHONY: test-midjoin
+test-midjoin:
+	@mkdir -p $(O)/settings-test
+	$(CC) -std=c11 -O2 -Wall -Wextra -Iruntime tests/test_midjoin.c -o $(O)/settings-test/test-midjoin$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-midjoin$(if $(filter windows,$(PLATFORM)),.exe)
+
 # On-screen touch controls' pure logic (runtime/touch.c): no SDL or game files required.
 .PHONY: test-touch
 test-touch:

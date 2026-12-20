@@ -32,6 +32,7 @@ typedef struct {
     } while (0)
 
 // ldn.c
+int network_backend(void);       // 0: MHGURecomp's unified LDN transport (XTH's live-join headers gate on backend 0/1)
 bool ldn_net_up(void);           // a network exists (hosting with it created, or joined)
 bool ldn_hosting(void);          // we host it
 bool ldn_offline(void);          // no network of any kind, hosted, joined or searched for (Hunter Search): Pause/Suspend
@@ -42,6 +43,8 @@ void ldn_log_state(void);        // the state and the game's last state-changing
 bool ldn_party(int *n, int *max, char *id, size_t size);
 uint32_t ldn_own_ip(void);        // 0 without a network
 uint32_t ldn_broadcast_ip(void);
+bool ldn_join_has_peer(uint32_t ip);  // that IP is a live/connected peer in the current network (live join)
+uint32_t ldn_trial_peer(void);    // the sole other connected peer's IP, or 0 if none / ambiguous (live join)
 void ldn_send(const VPacket *p, const void *data, uint32_t len);  // from a local socket: into the network
 void ldn_send_aux(const void *data, uint32_t len);  // the port's own message to every other game (reliable)
 // The hub server (internet hubs) for the settings menu: its last known state for these settings (ini Server, Key),
@@ -138,6 +141,25 @@ void partsync_aux_received(const void *data, uint32_t len);  // an F_AUX message
 // hle/hpscale.c: large monster HP by the number of hunters; the host's settings go to the others
 void hpscale_tick(void);            // each frame, from the game's input polling
 void hpscale_aux_received(const void *data, uint32_t len);
+
+// Mid-quest join (XTH live-join; runtime/hle/quest_flow_trace.c, runtime/net/quest_join_trial.c):
+bool quest_join_trial_enabled(void);
+bool quest_join_trial_receive(const VPacket *p, const void *data, uint32_t len);
+// Game-thread, read-only two-peer native slot consistency check.
+bool quest_join_native_pair(uint32_t *local_slot, uint32_t *peer_slot);
+// A staged remote actor is not yet a participant in auxiliary monster sync.
+bool quest_join_actor_pending(unsigned slot);
+void quest_B_entry_request(void);
+bool quest_B_entry_blocks_native(void);
+void quest_live_join_request(void);
+const char *quest_live_join_status(void);
+bool quest_live_join_block_monster_action(uint32_t enemy);
+int quest_live_join_world_role(void);
+bool quest_live_join_receive(const VPacket *p, const void *data, uint32_t len);
+struct Cpu;
+void quest_B_entry_poll(struct Cpu *c);     // game thread, each frame (runtime/hle/input.c)
+void quest_live_join_poll(struct Cpu *c);   // game thread, each frame
+void quest_join_actor_poll(struct Cpu *c);  // game thread, each frame
 
 #ifdef __cplusplus
 }

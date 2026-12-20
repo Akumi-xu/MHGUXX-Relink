@@ -55,6 +55,7 @@ extern "C" bool plat_file_stamp(const char *, uint64_t *, int64_t *, int64_t *) 
 #endif
 extern "C" int ldn_hub_status(const char *, const char *, int *, int *) { return 0; }
 extern "C" void ldn_hub_check(const char *, const char *) {}
+extern "C" void quest_live_join_request(void) {}  // (XTH mid-join: the row only fires the request; no game thread here)
 extern "C" bool ldn_session_code(char *, size_t) { return false; }
 extern "C" bool ldn_join_code(const char *, const char *) { return true; }
 extern "C" int ldn_invite_state(char *code, size_t size) { if (code) snprintf(code, size, "ABCD-EFGH"); return 0; }
@@ -462,6 +463,13 @@ int main() {
     confirm();
     assert(config_live_bind(BIND_B, 0) == SDL_SCANCODE_SPACE && !config_live_bind(BIND_B, 1));
     tab();
+    selected("port");
+    // Mid-quest join (XTH live join): both Network rows exist; Join is enabled while Allow is on.
+    down_to("livejoin.allow");
+    selected("livejoin.allow");
+    down_to("livejoin.join");
+    selected("livejoin.join");
+    press(ImGuiKey_Home);
     selected("port");
     press(ImGuiKey_GamepadL1);
     selected("controller");

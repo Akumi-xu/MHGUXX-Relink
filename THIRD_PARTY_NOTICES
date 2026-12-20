@@ -4,6 +4,12 @@ It is a fork of the original project at https://github.com/morerokk/MHGURecomp, 
 (originally published under the MIT License). The original upstream MIT notice, the attribution of the federation
 implementations and the notices of third-party code are retained in this file.
 
+The mid-join feature (joining a quest already in progress; `runtime/hle/quest_*`, `runtime/net/quest_*` and their
+net/input hooks) and the Android cloud-save improvements and automatic cloud-save prompt (`CloudCore`,
+`CloudAccount`, `CloudSavePrompt`, the save-completion hooks and the improved cloud UI) were adapted from the
+MHGU-Xth 0.2.6 fork by XTH, with the author's permission. They are distributed as part of this repository under
+MulanPSL-2.0, with attribution to XTH retained here and in the source headers.
+
 The touch controls' icon sets (extras/touch-icons, rasterized at run time by runtime/touch_icons.c) are Copyright
 (C) 2026 MEKCCK and MHRelink and licensed under the GNU General Public License, version 3.0 only (GPL-3.0-only): see
 extras/touch-icons/LICENSE and extras/touch-icons/README.md. The official/ sets use CAPCOM's official weapon item
@@ -73,6 +79,9 @@ below.
   tests, examples and documentation, written by MEKCCK / MHRelink and distributed under MulanPSL-2.0 as part of
   this repository. They are based on the original Go hub server in server/original/, Copyright (c) 2026 Rokk, whose
   MIT notice is retained and reproduced below. Third-party dependencies keep their own licenses.
+- XTH (MHGU-Xth 0.2.6): the mid-join ("加入正在进行中的任务") feature and the cloud-save improvements and automatic
+  cloud-save prompt, Copyright (c) 2026 XTH; used with the author's permission and integrated into this repository
+  under MulanPSL-2.0, with attribution to XTH retained here and in the source headers.
 
 Libraries the program uses that are not part of this repository (SDL3, shaderc, the Vulkan loader, and on Windows
 the GCC runtime linked in) keep their own licenses. The Windows build collects those of everything it ships or links

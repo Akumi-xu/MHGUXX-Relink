@@ -1,65 +1,44 @@
 // SPDX-License-Identifier: MulanPSL-2.0
 // Copyright (c) 2026 MEKCCK and NovemLaurant
+// Download staging, account persistence and the restore flow follow XTH's cloud save improvements
+// (MHGU-Xth 0.2.6): CloudCore, CloudAccount, CloudLayout and CloudSavePrompt.
 package io.github.morerokk.mhgurecomp;
 
 import android.app.*;
-import android.content.SharedPreferences;
+import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.*;
 import android.widget.*;
-import android.security.keystore.*;
-import android.util.Base64;
+import io.github.mhsave.SaveArchive;
+import io.github.mhsave.SaveConverter;
 import io.github.mhsave.WebDavClient;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
-import java.security.KeyStore;
-import javax.crypto.*;
-import javax.crypto.spec.GCMParameterSpec;
 
 public final class CloudActivity extends Activity {
     private final ExecutorService tasks = Executors.newSingleThreadExecutor();
     private CloudFiles files;
+    private File home, slot;
     private LinearLayout page;
     private TextView status;
-    private SharedPreferences prefs;
-    private String email, password;
+    private String email = "", password = "";
     private boolean busy;
-    private static final String KEY = "mhrelink.cloud.dav";
-
-    private String protect(String value, boolean encrypt) throws Exception {
-        if (value.isEmpty()) return "";
-        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
-        store.load(null);
-        if (encrypt && !store.containsAlias(KEY)) {
-            KeyGenerator generator = KeyGenerator.getInstance("AES", "AndroidKeyStore");
-            generator.init(new KeyGenParameterSpec.Builder(KEY, KeyProperties.PURPOSE_ENCRYPT |
-                    KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());
-            generator.generateKey();
-        }
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        java.security.Key key = store.getKey(KEY, null);
-        if (encrypt) {
-            cipher.init(Cipher.ENCRYPT_MODE, key);
-            return Base64.encodeToString(cipher.getIV(), 2) + "." +
-                    Base64.encodeToString(cipher.doFinal(value.getBytes("UTF-8")), 2);
-        }
-        String[] parts = value.split("\\.");
-        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, Base64.decode(parts[0], 2)));
-        return new String(cipher.doFinal(Base64.decode(parts[1], 2)), "UTF-8");
-    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         String path = getIntent().getStringExtra("system");
-        File home = FilesFolder.get(this);
+        home = FilesFolder.get(this);
         if (path == null || home == null) { finish(); return; }
-        files = new CloudFiles(new File(path), new File(home, "MHGUCloud/archives"));
-        prefs = getSharedPreferences("mhrelink-cloud", MODE_PRIVATE);
-        email = prefs.getString("user", "");
+        File target = new File(path);
+        if (!target.isAbsolute()) target = new File(home, path);
+        // The native menu passes <save dir>/save_0/system: the slot is its parent folder.
+        slot = target.getParentFile();
+        if (slot == null) { finish(); return; }
+        files = new CloudFiles(target, new File(home, "MHGUCloud/archives"));
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN |
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
@@ -102,8 +81,15 @@ public final class CloudActivity extends Activity {
         frame.addView(foot,-1,px(50));
         setContentView(outside);
         menu();
-        try { password = protect(prefs.getString("secret",""), false); }
-        catch (Exception e) { password = ""; status.setText("请在连接设置重新输入应用密码"); }
+        String[] account = CloudAccount.load(this);
+        if (account != null) {
+            email = account[0];
+            password = account[1];
+        } else {
+            email = CloudAccount.legacyUser(this);
+            password = "";
+            if (!email.isEmpty()) status.setText("请在连接设置重新输入应用密码");
+        }
     }
 
     private float unit;
@@ -228,13 +214,25 @@ public final class CloudActivity extends Activity {
         tile(left,"MHGU","/MH存档/MHGU",()->list("MHGU"));
         tile(left,"MHXX","/MH存档/MHXX",()->list("MHXX"));
         tile(left,"本地存档","下载与备份",this::local);
+        tile(left,"云存档恢复", CloudCore.hasPending(home) ? "已暂存 · 重启后应用"
+            : CloudCore.latestFailureNote(home) != null ? "上次恢复被拒绝 · 查看记录" : "下载暂存与恢复记录", this::recover);
         split=choices.size();
         heading(right,"存档操作");
         tile(right,"备份与上传","上传至坚果云端",this::backupOptions);
         tile(right,"连接设置","",this::settings);
         tile(right,"使用说明","",()->guide(this::menu));
-        tile(right,"返回游戏","",this::finish);
+        tile(right,"返回游戏","",this::leave);
         choose(homeSlot,false);
+    }
+    // Leaving with a staged save: remind that it is not applied yet and that a later game save refuses the restore.
+    private void leave() {
+        if (!CloudCore.hasPending(home)) { finish(); return; }
+        screen("有暂存的云存档",this::menu);
+        prose("还有一个已下载的云存档没有应用。现在返回游戏不会替换存档；如果之后游戏又保存过，下次启动时恢复会被拒绝。\n\n"
+            +"建议先选择“重启并应用”，重启会关闭当前游戏（未保存的进度不会保留）。");
+        button("重启并应用",this::restartApp);
+        button("仍然返回游戏",this::finish);
+        button("返回云菜单",this::menu);
     }
     private void backupOptions() {
         screen("备份与上传",this::menu);
@@ -253,7 +251,8 @@ public final class CloudActivity extends Activity {
         prose("1   登录坚果云网页版，打开账户信息 → 安全选项 → 第三方应用管理。\n\n"
             +"2   添加应用 MHGU CLOUD，生成应用密码。在连接设置里填写登录邮箱和应用密码，选择测试连接。\n\n"
             +"3   上传至 /MH存档/MHGU。从 /MH存档/MHXX 下载会使用当前 MHGU 存档转换。\n\n"
-            +"4   请先在本机建立存档，回到标题界面再覆盖。三个角色槽会一起替换，完成后选择 Continue 读取。");
+            +"4   请先在本机建立存档。下载会先校验并暂存到 MHGUCloud/pending，当前存档不会改动；回到标题界面后选择“重启并应用”。重启时会先自动备份当前存档到 MHGUCloud/backups，再替换三个角色槽（system 与 system_backup）。若下载后游戏又保存过，恢复会被拒绝，以保护最新进度。\n\n"
+            +"5   本地归档保存在所选文件夹的 MHGUCloud/archives，备份到本地、仅下载和备份并上传都会在这里留下 ZIP。");
         button("连接设置",this::settings);
         button("返回",parent);
     }
@@ -275,36 +274,43 @@ public final class CloudActivity extends Activity {
         dialog.show(); field.requestFocus();
     }
     private boolean persist() {
-        try {
-            prefs.edit().putString("user",email).putString("secret",protect(password,true)).apply();
-            return true;
-        } catch (Exception e) { status.setText("手机密钥库不可用，凭据未保存"); return false; }
+        if (CloudAccount.enableSavePrompt(this, email, password)) return true;
+        status.setText(email.trim().isEmpty() || password.isEmpty()
+            ? "请先在连接设置填写邮箱和应用密码" : "凭据未保存，请重试");
+        return false;
+    }
+    // Keep the account for the auto cloud save prompt: after every explicit action (and when leaving the page).
+    // Empty or unfinished fields never erase a saved account (CloudAccount.enableSavePrompt refuses them).
+    private void rememberAccount() {
+        String user = email == null ? "" : email.trim();
+        if (!user.isEmpty() && password != null && !password.isEmpty())
+            CloudAccount.enableSavePrompt(this, user, password);
     }
     private void settings() {
         screen("连接设置",this::menu);
         tile(page,"坚果云邮箱",email.isEmpty()?"点击输入":email,()->input("坚果云邮箱",false));
         tile(page,"应用密码（可见）",password.isEmpty()?"点击输入第三方应用密码":password,()->input("应用密码（可见）",true));
-        boolean safe=prefs.getBoolean("backup",true);
-        button("下载覆盖前备份原档     "+(safe?"开启":"关闭"),()->{
-            prefs.edit().putBoolean("backup",!safe).apply(); settings(); choose(2,false);
-        });
         button("测试连接",()->{
-            if (configured() && persist()) run(()->{ client().test(); return "坚果云连接成功"; },status::setText);
+            if (configured() && persist()) {
+                final WebDavClient dav=client();
+                run(()->{ dav.test(); return "坚果云连接成功"; },status::setText);
+            }
         });
         button("配置教程",()->guide(this::settings));
         button("保存并返回",()->{ if(persist()) menu(); });
-        status.setText("固定目录  /MH存档/MHGU、/MH存档/MHXX");
+        status.setText("固定目录  /MH存档/MHGU、/MH存档/MHXX     ·     恢复前自动备份原档");
     }
     private boolean configured() {
         if (!email.isEmpty() && !password.isEmpty()) return true;
         status.setText("请先在连接设置填写邮箱和应用密码");
         return false;
     }
-    private WebDavClient client() { return new WebDavClient(email,password); }
+    private WebDavClient client() { return new WebDavClient(email.trim(),password); }
 
     interface Done<T> { void accept(T result); }
     private <T> void run(Callable<T> job, Done<T> done) {
         if (busy) return;
+        rememberAccount();
         busy = true;
         status.setText("正在处理，请稍候…");
         tasks.submit(()->{
@@ -321,15 +327,17 @@ public final class CloudActivity extends Activity {
     }
     private void backup(boolean upload) {
         if (upload && !configured()) return;
+        final WebDavClient dav = upload ? client() : null;
         run(()->{
             File file = files.snapshot("MHGU", files.current());
-            if (upload) client().upload("MHGU", file.getName(), CloudFiles.read(file));
+            if (upload) dav.upload("MHGU", file.getName(), CloudFiles.read(file));
             return upload ? "已备份、上传并回读校验" : "已备份到本地";
         },status::setText);
     }
     private void list(String folder) {
         if (!configured()) { settings(); return; }
-        run(()->client().list(folder),items->cloudList(folder,items,0));
+        final WebDavClient dav=client();
+        run(()->dav.list(folder),items->cloudList(folder,items,0));
         status.setText("正在读取云存档…");
     }
     private void cloudList(String folder,List<WebDavClient.Item> items,int focus) {
@@ -345,7 +353,7 @@ public final class CloudActivity extends Activity {
                 Runnable parent=()->cloudList(folder,items,index);
                 screen(item.name,parent);
                 button("返回",parent);
-                tile(page,"下载并覆盖",folder.equals("MHXX")?"转换为 MHGU 后替换三个角色槽":"替换三个角色槽",
+                tile(page,"下载并覆盖",folder.equals("MHXX")?"转换为 MHGU 后暂存，重启后替换":"先校验并暂存，重启后替换三个角色槽",
                     ()->confirm(item.name,parent,()->download(folder,item,true)));
                 tile(page,"仅下载","保存在本地存档，不覆盖游戏进度",()->download(folder,item,false));
             });
@@ -358,16 +366,30 @@ public final class CloudActivity extends Activity {
         }
     }
     private void download(String folder,WebDavClient.Item item,boolean apply) {
-        boolean safety=prefs.getBoolean("backup",true);
+        final WebDavClient dav=client();
         run(()->{
-            File file=files.download(folder,client().download(folder,item.name));
-            if (apply) files.restore(file,safety);
-            return file;
+            if (!apply) return files.download(folder,dav.download(folder,item.name));
+            // A download is staged, never written over the live save here: CloudCore keeps a journal and applies it
+            // on the next start (MHGUActivity.onCreate), refusing if the game saved in the meantime.
+            File pending=CloudCore.download(home,slot,folder,item.name,dav);
+            // Keep a copy in the local archives as before; the pending transaction is what will be applied.
+            try { files.snapshot("from_"+folder,CloudFiles.read(pending)); }
+            catch (IOException e) { android.util.Log.w("MHGU","cloud: downloaded save not kept in local archives: "+e.getMessage()); }
+            return pending;
         },file->{
-            if (apply) completed();
+            if (apply) staged();
             else { local(); status.setText("下载与校验完成，未改动游戏存档"); }
         });
         status.setText("正在下载并校验…");
+    }
+    // Validates a local archive (converting an MHXX save with the current MHGU save) and stages it for the next start.
+    private void stageLocal(File archive) throws IOException {
+        byte[] data=SaveArchive.extractRaw(CloudFiles.read(archive));
+        boolean xx=data.length==SaveConverter.SIZE_MHXX;
+        CloudFiles.check(data,xx);
+        if (xx) data=SaveConverter.toSwitch(data,files.current());
+        CloudFiles.check(data,false);
+        CloudCore.stage(home,slot,data);
     }
     private void local() {
         screen("本地存档",this::menu);
@@ -398,21 +420,53 @@ public final class CloudActivity extends Activity {
                 else status.setText("删除失败");
             });
         });
-        button("覆盖本地存档",()->confirm(f.getName(),()->localActions(f),()->
-            run(()->{ files.restore(f,prefs.getBoolean("backup",true));return true; },ignored->completed())));
+        tile(page,"覆盖本地存档","先校验并暂存，重启后替换三个角色槽",()->confirm(f.getName(),()->localActions(f),()->
+            run(()->{ stageLocal(f);return true; },ignored->staged())));
     }
     private void confirm(String name,Runnable parent,Runnable action) {
-        screen("覆盖本地存档",parent);
-        prose("三个角色槽会整体替换，请先回到标题界面。\n"+
-            (prefs.getBoolean("backup",true)?"覆盖前将备份原档。":"覆盖前备份已关闭。")+"\n\n"+name);
+        screen("确认恢复存档",parent);
+        prose("三个角色槽会在应用时整体替换。\n"+
+            "存档会先校验并暂存，当前存档不会改动；重启应用时自动备份当前存档到 MHGUCloud/backups，再写入 system 和 system_backup。\n"+
+            "如果暂存之后游戏又保存过，恢复会被拒绝，以保护最新进度。\n\n"+name);
         button("返回",parent);
-        button("确认覆盖",action);
+        button("校验并暂存",action);
     }
-    private void completed() {
-        screen("存档已覆盖并校验",this::menu);
-        prose("返回游戏后选择 Continue 读取存档。");
-        button("返回游戏",this::finish);
+    private void staged() {
+        screen("云存档已暂存",this::menu);
+        prose("存档已校验并暂存，当前游戏存档尚未改动。\n\n"
+            +"重启会关闭当前游戏（未保存的进度不会保留）。请先回到标题界面，再选择“重启并应用”：重启时会先自动备份当前存档到 MHGUCloud/backups，然后替换 system 和 system_backup。\n\n"
+            +"如果暂存之后游戏又保存过，恢复会被拒绝，以保护最新进度；拒绝原因会记录在“云存档恢复”页面。");
+        button("重启并应用",this::restartApp);
         button("返回云菜单",this::menu);
+    }
+    private void recover() {
+        screen("云存档恢复",this::menu);
+        if (CloudCore.hasPending(home)) {
+            prose("有一个已下载的云存档等待应用，当前存档尚未改动。\n\n"
+                +"选择“重启并应用”：重启会关闭当前游戏（未保存的进度不会保留），先把当前存档备份到 MHGUCloud/backups，再替换 system 和 system_backup。若暂存之后游戏又保存过，恢复会被拒绝，以保护最新进度。");
+            button("重启并应用",this::restartApp);
+        } else {
+            prose("没有等待应用的云存档。\n\n从云端选择“下载并覆盖”，或覆盖本地存档时，存档会先校验并暂存到这里，重启应用后生效。");
+        }
+        String failure=CloudCore.latestFailureNote(home);
+        if (failure!=null) {
+            prose("上一次暂存恢复未执行（为保护当前存档）：\n"+failure+"\n\n记录保存在 MHGUCloud/pending 的 failed-*.txt，可手动删除。");
+        }
+        button("返回",this::menu);
+    }
+    // Restarts the app (RestartActivity lives in its own process): MHGUActivity.onCreate then applies the staged save
+    // before the runtime opens the save folder.
+    private void restartApp() {
+        if (busy) return;
+        if (!CloudCore.hasPending(home)) { status.setText("没有等待应用的云存档"); return; }
+        try {
+            Intent i=new Intent(this,RestartActivity.class);
+            i.putExtra("pid",android.os.Process.myPid());
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            startActivity(i);
+        } catch (Exception e) {
+            status.setText("无法自动重启，请手动关闭并重新打开应用以应用存档");
+        }
     }
     private void move(int dx,int dy) {
         if (busy || choices.isEmpty()) return;
@@ -465,6 +519,10 @@ public final class CloudActivity extends Activity {
     @Override public void onBackPressed() {
         if (busy) return;
         if (back==null) finish(); else back.run();
+    }
+    @Override protected void onPause() {
+        rememberAccount();
+        super.onPause();
     }
     @Override protected void onDestroy() {
         tasks.shutdownNow();

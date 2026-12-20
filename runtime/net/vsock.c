@@ -145,6 +145,11 @@ static void send_tcp(VSock *s, int kind, const void *data, uint32_t len) {  // (
 
 // ---- from the network
 void vsock_deliver(const VPacket *p, const void *data, uint32_t len) {
+    // XTH mid-quest join sidecar (UDP 47322) and the retired trial protocol are consumed before any game socket;
+    // while a joining player's native protocol is quarantined, nothing else reaches its sockets either.
+    if (quest_live_join_receive(p, data, len)) return;
+    if (quest_join_trial_receive(p, data, len)) return;
+    if (quest_B_entry_blocks_native()) return;
     if (p->proto == VPROTO_UDP && p->dst_port == HITSYNC_UDP_PORT) hitsync_udp_received(p->src_ip, data, len);  // (crossplay: hitsync.c)
     VPacket reply = {0};
     bool send_reply = false;
@@ -408,6 +413,9 @@ static int do_send(Cpu *c, int fd, uint32_t buf, uint32_t len, int flags, uint32
 }
 
 static int do_recv(int fd, uint32_t buf, uint32_t len, int flags, uint32_t from, uint32_t fromlen) {
+    // XTH B-entry quarantine: a joining player's game must not consume its own native traffic (queued datagrams
+    // included) while the host's quest is being prepared; sidecar messages arrive through quest_live_join_receive.
+    if (quest_B_entry_blocks_native()) return fail(S_EAGAIN);
     int r;
     pthread_mutex_lock(&mu);
     VSock *s = get(fd);

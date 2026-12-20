@@ -47,6 +47,7 @@ static bool is_zako(uint32_t en, uint32_t *info) {
 
 // The zone of a player slot, -1: no such player.
 static int slot_area_raw(uint32_t splayer, int i) {
+    if (i < 0 || i > 3 || quest_join_actor_pending((unsigned)i)) return -1;  // (XTH live join: a staged actor is not a player yet)
     uint32_t p = LD32(splayer + 0x1c + 4u * (uint32_t)i);
     return sane(p) ? (int)LD8(p + PL_AREA) : -1;
 }
@@ -70,7 +71,10 @@ static void areas_update(uint32_t splayer, uint64_t now) {
         else if (now - g_sa[i].since >= STABLE_NS || g_sa[i].stable == -2) g_sa[i].stable = v;
     }
 }
-static int slot_area(uint32_t splayer, int i) { (void)splayer; return g_sa[i].stable; }
+static int slot_area(uint32_t splayer, int i) {
+    (void)splayer;
+    return i < 0 || i > 3 || quest_join_actor_pending((unsigned)i) ? -1 : g_sa[i].stable;
+}
 
 static void set_flags(uint32_t info, uint32_t set, uint32_t clear) {
     uint32_t *f = (uint32_t *)G2H(info + INFO_FLAGS);
@@ -136,7 +140,7 @@ void emsync_aux_received(const void *data, uint32_t len) {
     memcpy(&m, data, sizeof m);
     if (m.magic == CAP_MAGIC) { cap_received(data, len); return; }
     if (m.magic == LATCH_MAGIC) { latch_received(data, len); return; }
-    if (m.magic != CLAIM_MAGIC || m.slot > 3) return;
+    if (m.magic != CLAIM_MAGIC || m.slot > 3 || quest_join_actor_pending(m.slot)) return;  // (XTH live join: pending actor)
     g_claims[m.slot].area = m.area, g_claims[m.slot].claim = m.claim;
     g_claims[m.slot].at = plat_now_ns();
 }
@@ -220,6 +224,14 @@ static void cap_log(const char *how, uint32_t en, uint32_t info) {
 
 static void em_send(Cpu *c) {
     uint32_t en = c->r[0], info;
+    // XTH live join: a joining player's freshly loaded monsters must not replay their initial/AI actions onto the
+    // host's live quest. Only the action kind (1) is dropped; damage and the other native kinds stay.
+    if (c->r[1] == 1 && quest_live_join_world_role() == 2 && quest_live_join_block_monster_action(en)) {
+        static unsigned logged;
+        if (logged++ < 12) LOG("[live264-world] blocked B initial/AI action enemy=%08x; damage messages retained\n", en);
+        RET(0);
+        return;
+    }
     if (c->r[1] == 1 && is_zako(en, &info)) {
         uint16_t id = LD16(info + INFO_ID);
         uint64_t now = plat_now_ns();
@@ -281,7 +293,10 @@ static struct { uint16_t id; uint8_t state, sent_mode; uint64_t let_go, sent_at,
 // Theirs: what the others announced (written by the link thread, g_latch_mu)
 static struct { uint16_t id; uint8_t slot, mode; uint32_t kind; float off[3], scale; uint64_t heard; } g_rl[8];
 
-static uint32_t player_of(uint32_t spl, int slot) { return sane(spl) && slot >= 0 && slot <= 3 ? LD32(spl + 0x1c + 4u * (uint32_t)slot) : 0; }
+static uint32_t player_of(uint32_t spl, int slot) {
+    return sane(spl) && slot >= 0 && slot <= 3 && !quest_join_actor_pending((unsigned)slot)
+               ? LD32(spl + 0x1c + 4u * (uint32_t)slot) : 0;
+}
 
 // The latch's kind is a joint of the hunter it holds: each update the game asks the hunter's vtable +0xd0 (0x73aad8)
 // for that joint's matrix, by the low byte through the model's joint map (+0x498, 0xff: none; +0x494 the joints), and
@@ -594,6 +609,14 @@ void emsync_tick(void) {
 // messages from that hunter's game only (none while it is ours).
 int emsync_filter(Cpu *c) {
     uint32_t info;
+    // XTH live join: on the host, reject a joining player's monster actions for its still-running monsters; both
+    // sides keep HP/damage messages. The B-side sender check below drops anything from an actor still being staged.
+    if (quest_live_join_world_role() == 1 && quest_live_join_block_monster_action(c->r[0]) &&
+        sane(c->r[2] & ~3u) && LD8(c->r[2] + 3) == 1) {
+        static unsigned logged;
+        if (logged++ < 12) LOG("[live264-world] A rejected newcomer monster action sender=%u enemy=%08x\n", LD8(c->r[2] + 1), c->r[0]);
+        return 1;
+    }
     if (!is_zako(c->r[0], &info)) return 0;
     bool cap = false, fresh = false;
     if (sane(c->r[2] & ~3u) && LD8(c->r[2] + 3) == 1) {
@@ -611,6 +634,7 @@ int emsync_filter(Cpu *c) {
     }
     if (g_area < 0 || !config_live_sync_small_monsters()) return 0;
     int sender = sane(c->r[2] & ~3u) ? LD8(c->r[2] + 1) : -1;
+    if (sender >= 0 && sender <= 3 && quest_join_actor_pending((unsigned)sender)) return 1;  // (XTH live join)
     int holder = latch_sender(LD16(info + INFO_ID));  // (a monster holding on to a hunter: only that game's messages)
     if (holder >= 0) return holder == 4 || sender != holder;
     if (g_master) return 1;  // (a moment of two owners: keep ours)

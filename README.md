@@ -46,10 +46,10 @@ graphics API are reimplemented on Windows, Linux and Android, with Vulkan for re
 | **Frame rate** | Framerates anywhere between 30-240 fps, with fixes for bugs that GU normally has on emulators at high frame rates |
 | **Controls** | Almost any controller is supported (SDL), as well as native keyboard+mouse support. |
 | **Touch controls (Android)** | On-screen sticks (the right stick and D-pad start hidden behind toggle buttons), camera drag, face and shoulder buttons, six optional combined buttons and shortcuts, with 32 icon sets (112 icons each), icons that follow your weapon, complete drawn/sheathed state, style and Prowler, Hunter Art taps, item-bar swipe/tap, monster lock-on (target icon tap/hold, R3, padlock button) and a localized layout editor. Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **Cloud saves (Windows / Android)** | **MHGU CLOUD**: back up, upload, download and restore your save with JianguoYun (Nutstore) WebDAV, keep local ZIP archives, and convert between MHGU and 3DS MHXX saves in either direction. Details: [cloud/README.md](cloud/README.md) |
+| **Cloud saves (Windows / Android)** | **MHGU CLOUD**: back up, upload, download and restore your save with JianguoYun (Nutstore) WebDAV, keep local ZIP archives, and convert between MHGU and 3DS MHXX saves in either direction. On Android, finishing a game save offers to upload a fresh cloud copy right away, and downloaded saves are staged and applied safely at the next start (cloud-save improvements and automatic cloud-save prompt adapted from XTH). Details: [cloud/README.md](cloud/README.md) |
 | **Multiplayer** | Online play through the "Local Wireless" feature. Comes preloaded with an online server, but you can also host your own or directly connect to friends by forwarding port 39500. |
 | **Federated hub servers** | The hub server comes as the original Go implementation and as Go, Python and Rust **MHGF v3** federated implementations for linking hubs across servers over TLS with signed advertisements and direct/relayed peers: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
-| **Multiplayer options** | Small monsters are synced between players, monster HP optionally scaled by player count, Village quests playable in Multiplayer Hubs, Urgent and Deviant Quest credit for everyone |
+| **Multiplayer options** | Small monsters are synced between players, monster HP optionally scaled by player count, Village quests playable in Multiplayer Hubs, Urgent and Deviant Quest credit for everyone. **Mid-join** (adapted from XTH): players already together in a room can join a quest that is already in progress from the Network settings page (see [docs/MIDJOIN.md](docs/MIDJOIN.md)) |
 | **Quality of life** | Fast-forward unskippable cutscenes with A, an in-game PC settings menu (F1 or `Plus`+`Minus`), Discord Rich Presence |
 | **Lag compensation** | Networking fixes and improved netcode, similar to newer-gen Monster Hunter games. |
 | **Custom drivers (Android)** | The settings' Android tab runs the game on a Vulkan driver you supply (a Mesa Turnip build, say): `drivers/` folder, `.zip` import, system driver when none is chosen. Details: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
@@ -757,7 +757,9 @@ Copyright (c) 2026 MEKCCK. This repository is a fork of
 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp), Copyright (c) 2026 Rokk (originally published under
 the MIT License); the original upstream MIT notice is retained in `THIRD_PARTY_NOTICES`. The MHGU CLOUD feature
 was written by MEKCCK and NovemLaurant (CLOUD integration); the federated hub servers were written by MEKCCK /
-MHRelink and are based on the original hub server, Copyright (c) 2026 Rokk. Their attribution is retained in
+MHRelink and are based on the original hub server, Copyright (c) 2026 Rokk. The mid-join feature and the Android
+cloud-save improvements and automatic cloud-save prompt were adapted from MHGU-Xth 0.2.6 by XTH, with permission,
+and are distributed under MulanPSL-2.0 with attribution to XTH. Their attribution is retained in
 `THIRD_PARTY_NOTICES`, which also keeps the MIT notices of the upstream project and the original hub server.
 Third-party code (LAS Recomp, Forge, cimgui, Dear ImGui, AMD's FidelityFX SDK (FSR 3.1), FSR-Vulkan, and the cloud
 save dependencies) keeps its own license, reproduced in `THIRD_PARTY_NOTICES` and `cloud/licenses/`. The license does

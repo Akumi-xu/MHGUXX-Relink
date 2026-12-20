@@ -35,6 +35,27 @@ import java.io.OutputStream;
 import org.libsdl.app.SDLActivity;
 
 public class MHGUActivity extends SDLActivity {
+    // Staged cloud restore and the auto cloud save prompt: XTH's cloud save improvements (MHGU-Xth 0.2.6),
+    // adapted to MHGURecomp's save_0 layout (CloudCore, CloudSavePrompt, runtime/services/fs.c).
+    private CloudSavePrompt cloudSavePrompt;
+
+    // The immutable snapshot of the live save, taken by runtime/services/fs.c after a completed save
+    // (system + system_backup); the auto cloud save prompt uploads it when the player chooses Yes.
+    private static native byte[] nativeCloudSaveSnapshot();
+
+    static byte[] cloudSaveSnapshot() { return nativeCloudSaveSnapshot(); }
+
+    // Invoked through JNI by runtime/services/fs.c only after the main save slot's system and system_backup
+    // were both committed. The prompt does its work on the UI thread.
+    public static void onGameSaveCompleted() {
+        SDLActivity current = mSingleton;
+        if (!(current instanceof MHGUActivity)) return;
+        MHGUActivity game = (MHGUActivity) current;
+        game.runOnUiThread(() -> {
+            if (game.cloudSavePrompt != null) game.cloudSavePrompt.saved();
+        });
+    }
+
     public void openCloud(String path) {
         runOnUiThread(() -> {
             File home = FilesFolder.get(this);
@@ -49,6 +70,8 @@ public class MHGUActivity extends SDLActivity {
     protected void onCreate(Bundle saved) {
         syncDrivers();  // (before the runtime opens a driver: the linker only loads from the app's internal folder)
         if (saved == null) offerCrashLog();  // (before SDL starts the game, which starts log.txt over)
+        CloudCore.applyPending(this);  // (a staged cloud download: backup, then restore before the game reads the save)
+        cloudSavePrompt = new CloudSavePrompt(this);
         super.onCreate(saved);
         hideBars();
         hideBarsSoon();
@@ -59,7 +82,14 @@ public class MHGUActivity extends SDLActivity {
     @Override
     protected void onPause() {
         DualScreen.resumed(false);
+        if (cloudSavePrompt != null) cloudSavePrompt.pause();
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (cloudSavePrompt != null) cloudSavePrompt.close();
+        super.onDestroy();
     }
 
     // A Vulkan driver the player imported sits in the visible files folder (drivers/<name>/), where Android's linker
@@ -324,6 +354,7 @@ public class MHGUActivity extends SDLActivity {
         super.onResume();
         hideBars();
         DualScreen.resumed(true);
+        if (cloudSavePrompt != null) cloudSavePrompt.resume();
     }
 
     // Some devices (handhelds with their own Android builds) show the bar again a moment after the window appears, after the

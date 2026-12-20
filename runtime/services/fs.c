@@ -7,6 +7,10 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <jni.h>
+#include <SDL3/SDL.h>
+#endif
 
 #include "../config.h"
 #include "../hle.h"
@@ -91,6 +95,60 @@ typedef struct HostFile {
 static int g_writing;
 static void writing(int d) { __atomic_add_fetch(&g_writing, d, __ATOMIC_ACQ_REL); }
 bool fs_writing(void) { return __atomic_load_n(&g_writing, __ATOMIC_ACQUIRE) > 0; }
+
+#ifdef __ANDROID__
+// Event-driven auto cloud save prompt (XTH's cloud save improvements, MHGU-Xth 0.2.6, adapted to MHGURecomp's
+// save_0 layout): never scan/poll saves or copy them without the player's approval. A save of the main slot is two
+// commits a second or so apart (system, then system_backup); only when both committed is the save complete and Java
+// told (MHGUActivity.onGameSaveCompleted). nativeCloudSaveSnapshot returns the immutable system file only then and
+// only with no write or commit in progress. Everything here is Android-only: the Linux build is unchanged.
+static pthread_mutex_t cloud_save_mu = PTHREAD_MUTEX_INITIALIZER;
+static bool cloud_system_committed;  // the main slot's `system` commit happened; waiting for `system_backup`
+
+static void cloud_save_completed(void) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+    if (!activity) return;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID method = cls ? (*env)->GetStaticMethodID(env, cls, "onGameSaveCompleted", "()V") : NULL;
+    if (method) (*env)->CallStaticVoidMethod(env, cls, method);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (cls) (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
+}
+
+// MHGUActivity.nativeCloudSaveSnapshot: the live system file (0x4eb8bc bytes) when no save write or commit is in
+// progress. The auto cloud save prompt uploads this snapshot; cloud_save_mu is the same mutex the commit updates
+// cloud_system_committed under, so a snapshot cannot see a half-committed pair.
+JNIEXPORT jbyteArray JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeCloudSaveSnapshot(JNIEnv *env, jclass cls) {
+    (void)cls;
+    jbyteArray result = NULL;
+    pthread_mutex_lock(&cloud_save_mu);
+    // No half-committed save and no race against copy_over's in-place write.
+    if (!fs_writing() && !cloud_system_committed) {
+        // Same path as runtime/settings_panel.cpp open_cloud: MHGU_SAVE_DIR (when non-empty) or g_save_dir, /save_0.
+        const char *folder = getenv("MHGU_SAVE_DIR");
+        if (!folder || !*folder) folder = g_save_dir;
+        char slot[1100], path[1200];
+        snprintf(slot, sizeof slot, "%s/save_0", folder ? folder : "");
+        snprintf(path, sizeof path, "%s/system", slot);
+        FILE *file = fopen(path, "rb");
+        struct stat st;
+        if (file && !fstat(fileno(file), &st) && st.st_size == 0x4eb8bc) {
+            size_t size = (size_t)st.st_size;
+            unsigned char *data = malloc(size);
+            if (data && fread(data, 1, size, file) == size) {
+                result = (*env)->NewByteArray(env, (jsize)size);
+                if (result) (*env)->SetByteArrayRegion(env, result, 0, (jsize)size, (const jbyte *)data);
+            }
+            free(data);
+        }
+        if (file) fclose(file);
+    }
+    pthread_mutex_unlock(&cloud_save_mu);
+    return result;
+}
+#endif
 
 static double now_ms(void) {
     struct timespec t;
@@ -769,10 +827,44 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
     case 10:  // Commit
         if (fs->journal) {
             bool changed = fs->npending > 0;
+#ifdef __ANDROID__
+            // Auto cloud save: watch the main save slot's two-step save (system, then system_backup). The mutex is
+            // held across the commit so nativeCloudSaveSnapshot sees either the old pair or the new one, never one
+            // file replaced and the other not; the snapshot also refuses while cloud_system_committed is set.
+            bool notify_cloud = false, system_write = false, backup_write = false;
+            bool main_save = is_main_save(fs->root);
+            pthread_mutex_lock(&cloud_save_mu);
+            if (main_save) {
+                char system_path[1200], backup_path[1200];
+                snprintf(system_path, sizeof system_path, "%s/system", fs->root);
+                snprintf(backup_path, sizeof backup_path, "%s/system_backup", fs->root);
+                for (int i = 0; i < fs->npending; i++) {
+                    Pending *q = &fs->pending[i];
+                    if (!q->created) continue;
+                    if (!strcmp(q->path, system_path)) system_write = true;
+                    if (!strcmp(q->path, backup_path)) backup_write = true;
+                }
+            }
+#endif
             writing(1);
-            if (!fs_commit(fs)) resp->result = MAKE_RESULT(2, 4000);
+            bool committed = fs_commit(fs);
+            if (!committed) resp->result = MAKE_RESULT(2, 4000);
             else if (changed && is_main_save(fs->root)) save_backup(fs->root);
             writing(-1);
+#ifdef __ANDROID__
+            if (main_save) {
+                if (!committed) cloud_system_committed = false;
+                else {
+                    if (system_write) cloud_system_committed = true;
+                    if (backup_write && cloud_system_committed) {
+                        cloud_system_committed = false;
+                        notify_cloud = true;
+                    }
+                }
+            }
+            pthread_mutex_unlock(&cloud_save_mu);
+            if (notify_cloud) cloud_save_completed();
+#endif
         }
         break;
     case 11: case 12: OUT(int64_t, 0) = 0x40000000; resp_size(resp, 8); break;  // free / total space
