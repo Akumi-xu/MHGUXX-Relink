@@ -125,6 +125,8 @@
     .controller = "Auto",                                                                           \
     .menu_confirm = MENU_CONFIRM_ORIGINAL,                                                          \
     .background_input = 1,                                                                          \
+    .lock_on = 1,                                                                                   \
+    .persistent_lock_on = 0,                                                                        \
     .kbm_prompts = 1,                                                                               \
     .combo_window = COMBO_LENIENT,                                                                  \
     .chat_key = "/",                                                                                \
@@ -484,6 +486,17 @@ static const char DEFAULT_INI[] =
     "; Controller input is also registered if the window is out of focus\n"
     "; Default: On\n"
     "BackgroundInput = On\n"
+    "\n"
+    "; The lock-on, as in the newer games: the target icon, the on-screen lock button or the right stick's click keep\n"
+    "; the camera on a large monster; a tap on the target icon while locked takes the next large monster in the area.\n"
+    "; Off: the target icon turns the camera to it once, as in the original game\n"
+    "; Default: On\n"
+    "LockOn = On\n"
+    "\n"
+    "; Keep an enabled lock until it is manually cancelled; while aiming, track the selected monster's body.\n"
+    "; Tap the target icon to switch monsters; hold it for half a second or click the right stick to toggle the lock.\n"
+    "; Requires LockOn. Default: Off\n"
+    "PersistentLockOn = Off\n"
     "\n"
     "; While you play with the keyboard and mouse, the game's button prompts, such as (A) or (ZL), show the key or mouse\n"
     "; button that does it instead. A controller always gets the game's own prompts\n"
@@ -1104,6 +1117,8 @@ const ConfigSetting g_settings[] = {
     {"Controls", "Controller", SET_TEXT, F(controller), sizeof g_config.controller, 0, 0, NULL, NULL, false, ERR_MISC},
     {"Controls", "MenuConfirm", SET_CHOICE, F(menu_confirm), 0, 0, 0, "Original,South,East", NULL, false, ERR_CONFIRM},
     ON_OFF("Controls", "BackgroundInput", background_input, false),
+    ON_OFF("Controls", "LockOn", lock_on, false),
+    ON_OFF("Controls", "PersistentLockOn", persistent_lock_on, false),
     ON_OFF("Controls", "KeyboardPrompts", kbm_prompts, false),
     ON_OFF("Controls", "MenuChord", menu_chord, false),
     ON_OFF("Controls", "TitleBackExit", title_back_exit, false),

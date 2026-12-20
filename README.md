@@ -45,7 +45,7 @@ graphics API are reimplemented on Windows, Linux and Android, with Vulkan for re
 | **Screens** | Any widescreen aspect ratio (16:10, 16:9 or anything wider), with HUD adjustment options for ultrawide |
 | **Frame rate** | Framerates anywhere between 30-240 fps, with fixes for bugs that GU normally has on emulators at high frame rates |
 | **Controls** | Almost any controller is supported (SDL), as well as native keyboard+mouse support. |
-| **Touch controls (Android)** | On-screen sticks (the right stick and D-pad start hidden behind toggle buttons), camera drag, face and shoulder buttons, six optional combined buttons and shortcuts, with 32 icon sets (110 icons each), icons that follow your weapon, complete drawn/sheathed state, style and Prowler, Hunter Art taps, item-bar swipe/tap, a layout editor and a touch-friendly settings menu. Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **Touch controls (Android)** | On-screen sticks (the right stick and D-pad start hidden behind toggle buttons), camera drag, face and shoulder buttons, six optional combined buttons and shortcuts, with 32 icon sets (110 icons each), icons that follow your weapon, complete drawn/sheathed state, style and Prowler, Hunter Art taps, item-bar swipe/tap, monster lock-on (target icon tap/hold, R3, padlock button) and a localized layout editor. Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
 | **Cloud saves (Windows / Android)** | **MHGU CLOUD**: back up, upload, download and restore your save with JianguoYun (Nutstore) WebDAV, keep local ZIP archives, and convert between MHGU and 3DS MHXX saves in either direction. Details: [cloud/README.md](cloud/README.md) |
 | **Multiplayer** | Online play through the "Local Wireless" feature. Comes preloaded with an online server, but you can also host your own or directly connect to friends by forwarding port 39500. |
 | **Federated hub servers** | The hub server comes as the original Go implementation and as Go, Python and Rust **MHGF v3** federated implementations for linking hubs across servers over TLS with signed advertisements and direct/relayed peers: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
@@ -232,12 +232,17 @@ its own.
 works by touch: tap rows, use `-`/`+` on numbers, drag the list to scroll, and use the pinned **Back** / **Save**
 footer (or the on-screen keyboard for text). The settings' **Touch** tab picks one of the 32 icon sets and looks,
 the opacity, sets the six optional combined buttons (`A+X`, `ZL+R`, …), and opens the layout editor; **Reset layout**
-goes back to the defaults. The small `anvil` button under the home button opens **Forge's menu** (the plugins'
+goes back to the defaults. The layout editor's toolbar and hints follow the menu language, and a selected control
+can be dragged to move, resized with its gold corner dot, hidden/shown or reset; the toolbar itself drags by its
+title. The small `anvil` button under the home button opens **Forge's menu** (the plugins'
 settings), as the Forge menu key does. The right stick and D-pad start hidden; two toggle buttons near the bottom
 show them. Pushing the left thumb past the stick's rim runs, sliding it onto the padlock and lifting latches
 auto-run, and the icons follow the weapon in hand, the complete drawn/sheathed state, the hunting style and the
 Prowler. In a hunt the item bar can be tapped/swiped and the Hunter Arts rows tapped; the game shows controller
-button prompts while the touch controls are the last device used. The controls stay out of the way while you tap
+button prompts while the touch controls are the last device used. The target camera icon (moved left of the Hunter
+Arts) or the padlock button locks the camera on a large monster; tapping the target icon again switches to the next
+one, holding it half a second or clicking the right stick toggles the lock, and dragging the camera pauses the
+follow briefly (Settings > Controls: Lock-on / Persistent lock-on). The controls stay out of the way while you tap
 the game's own menus. A controller still works beside them. Details:
 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
 

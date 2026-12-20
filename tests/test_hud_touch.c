@@ -289,7 +289,7 @@ int main(void) {
     // ---- Hunter Arts (HUD_TOUCH_ARTS): old TZ_ARTS margins {17,13,115,11} + slop 10, grouping gap 22, rows/panel
     //      rects, hit test, flash and per-zone staleness. First settle the smoothed frame time back to ~16 ms (the
     //      slow-frame test above left it ~100 ms) so stale_limit clamps to 250 ms.
-    CHECK(HUD_TOUCH_ITEM == 0 && HUD_TOUCH_ARTS == 1 && HUD_TOUCH_ZONE_COUNT == 2);
+    CHECK(HUD_TOUCH_ITEM == 0 && HUD_TOUCH_ARTS == 1 && HUD_TOUCH_TARGET == 2 && HUD_TOUCH_ZONE_COUNT == 3);
     g_render_aspect = 16.0f / 9.0f;
     g_ui_anchor_aspect = 16.0f / 9.0f;
     hud_touch_set_move(0);
@@ -540,6 +540,43 @@ int main(void) {
         CHECK(hud_touch_art_flash_row(&rem) == -1);
         CHECK(rem == 0);
         CHECK(hud_touch_arts_rows() == 1);  // (Arts itself is still fresh: 140 ms since t+540)
+    }
+
+    // ---- target camera icon zone (old TZ_TARGET margins {30,26,30,13}+slop 10, independent freshness)
+    {
+        const uint64_t t2 = 800000000000ull;
+        fake_now = t2;
+        for (int i = 0; i < 40; i++, fake_now += 16 * 1000000ull) hud_touch_frame();
+        fake_now = t2 + 1000000000ull;
+        CHECK(!hud_touch_target_rect(1280, 720, NULL, NULL, NULL, NULL));
+        CHECK(!hud_touch_target_at(1280, 720, 950, 55));
+        hud_touch_piece(HUD_TOUCH_TARGET, 1200, 42, 950, 50, 0, 0);
+        hud_touch_piece(HUD_TOUCH_TARGET, 1210, 42, 960, 60, 0, 0);
+        hud_touch_frame();
+        float tx0, ty0, tx1, ty1;
+        CHECK(hud_touch_target_rect(1280, 720, &tx0, &ty0, &tx1, &ty1));
+        CHECK(fabsf(tx0 - 910) < 0.01f && fabsf(ty0 - 14) < 0.01f && fabsf(tx1 - 1000) < 0.01f &&
+              fabsf(ty1 - 83) < 0.01f);
+        CHECK(hud_touch_target_at(1280, 720, 950, 55));
+        CHECK(hud_touch_target_at(1280, 720, 910, 14));
+        CHECK(hud_touch_target_at(1280, 720, 1000, 83));
+        CHECK(!hud_touch_target_at(1280, 720, 909.9f, 55));
+        CHECK(!hud_touch_target_at(1280, 720, 950, 83.1f));
+        CHECK(!hud_touch_target_rect(0, 720, NULL, NULL, NULL, NULL));
+        // The target snapshot is fresh and independent of item/Arts; an empty frame does not refresh it.
+        fake_now = t2 + 1200000000ull;
+        hud_touch_frame();
+        CHECK(hud_touch_target_at(1280, 720, 950, 55));
+        fake_now = t2 + 1250000000ull;
+        CHECK(hud_touch_target_at(1280, 720, 950, 55));
+        fake_now = t2 + 1270000000ull;
+        CHECK(!hud_touch_target_at(1280, 720, 950, 55));
+        CHECK(!hud_touch_target_rect(1280, 720, NULL, NULL, NULL, NULL));
+        fake_now = t2 + 1300000000ull;
+        hud_touch_piece(HUD_TOUCH_TARGET, 1200, 42, 1000, 50, 0, 0);
+        hud_touch_frame();
+        CHECK(hud_touch_target_rect(1280, 720, &tx0, &ty0, &tx1, &ty1));
+        CHECK(fabsf(tx0 - 960) < 0.01f && fabsf(tx1 - 1040) < 0.01f);
     }
 
     printf("PASS: hud_touch (%d checks)\n", checks);

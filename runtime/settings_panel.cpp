@@ -494,6 +494,8 @@ bool equal(const Config &a, const Config &b) {
     SAME(mouse_capture);
     SAME(menu_mouse);
     SAME(mouse_input);
+    SAME(lock_on);
+    SAME(persistent_lock_on);
     SAME(aspect_ratio);
     SAME(fov);
     SAME(ui_anchor);
@@ -2352,6 +2354,8 @@ void reset_section() {
         c.mouse_capture = f.mouse_capture;
         c.menu_mouse = f.menu_mouse;
         c.mouse_input = f.mouse_input;
+        c.lock_on = f.lock_on;
+        c.persistent_lock_on = f.persistent_lock_on;
         SDL_strlcpy(c.chat_key, f.chat_key, sizeof c.chat_key);
         SDL_strlcpy(c.pause_key, f.pause_key, sizeof c.pause_key);
         SDL_strlcpy(c.forge_key, f.forge_key, sizeof c.forge_key);
@@ -3011,6 +3015,11 @@ std::vector<Row> main_rows() {
                    [](int v) { c.mouse_capture = v; }, ini("MouseCapture"));
         add_bool(r, "mouse.menus", "Mouse in menus", &c.menu_mouse, ini("MenuMouse"));
         add_bool(r, "mouse.input", "Mouse input", &c.mouse_input, ini("MouseInput"));
+        add_bool(r, "lock.on", "Lock-on", &c.lock_on, ini("LockOn"));
+        r.back().help = tr("Tap the target icon to lock on, then tap again to switch monsters. Hold it for half a second, or click a controller's right stick, to toggle the lock. Off: the icon turns the camera to the monster once, as in the original game.");
+        add_bool(r, "lock.persistent", "Persistent lock-on", &c.persistent_lock_on, ini("PersistentLockOn"));
+        r.back().enabled = c.lock_on != 0;
+        r.back().help = tr("Keep an enabled lock until you turn it off. Tap the target icon to switch monsters; hold it for half a second or click the right stick to unlock. Requires Lock-on. Default: Off.");
         action(r, "keybinds", tr("Keybinds"), []() { push(View::Keybinds, "bind.0"); });
         r.back().help = tr("The keys and mouse buttons for the Switch controller's buttons, for moving and for the item bar, and the chat key.");
         action(r, "actions", tr("Game actions"), []() { push(View::Actions, "act.enable"); });

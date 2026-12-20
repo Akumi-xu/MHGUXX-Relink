@@ -92,6 +92,8 @@ typedef struct {
     float fov;                // 3D camera field of view factor (1: the game's)
     int ui_anchor;            // where the HUD goes on a picture wider than 16:9: UI_*
     int background_input;     // the controller keeps working while the window is in the background (runtime/ui.c)
+    int lock_on;              // [Controls] LockOn: the target icon/R3 keep the camera on a large monster (runtime/lock_on.c)
+    int persistent_lock_on;   // [Controls] PersistentLockOn: keep the lock until cancelled, track while aiming too
     int volume;               // host master volume, 0..100; independent of the game's music / SFX settings
     int button_icons;         // 0: Xbox, 1: Switch, 2: PlayStation (visual guides only)
     int language;             // 0: English, 1: Spanish, 2: Simplified Chinese, 3: Korean (host menu only)
@@ -314,6 +316,8 @@ int config_live_controller(char *buf, size_t size);  // [Controls] Controller (a
 int config_live_kbm_prompts(void);  // [Controls] KeyboardPrompts (any thread)
 int config_live_menu_confirm(void);
 int config_live_background_input(void);
+int config_live_lock_on(void);            // [Controls] LockOn (any thread)
+int config_live_persistent_lock_on(void); // [Controls] PersistentLockOn (any thread)
 // [Dual Screen]: is there a display for the bottom screen (the backend tells, nvn/vulkan/second_display*.c; the settings
 // menu greys the row out without one), and SecondDisplay / its options changed in g_config (the settings menu's Save):
 // the UI thread applies it at its next turn (second_display_tick). Any thread.

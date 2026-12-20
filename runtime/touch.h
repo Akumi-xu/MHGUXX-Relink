@@ -1,7 +1,7 @@
 // On-screen touch controls for Android (and other touch screens): layout, finger tracking and the controller state
 // they make. Pure logic: no SDL, ImGui or Vulkan here (runtime/touch.c). host_input.c feeds finger events and asks
 // touch_input for the buttons/axes each frame; overlay.cpp / runtime/touch_hud.cpp draw the controls from the layout
-// and the state; runtime/touch_editor.cpp edits the layout.
+// and the state; runtime/touch_hud.cpp edits the layout.
 //
 // Coordinates: window fractions (x 0..1 left to right, y 0..1 top to bottom, as SDL's finger events report); every
 // control is a circle of diameter size * the window's height, centred at (x, y) * the window's size. touch.txt beside
@@ -38,6 +38,7 @@ typedef enum {
     TOUCH_CTL_COMBO6,
     TOUCH_CTL_RSTICK_TOGGLE,  // tap: show / hide the on-screen right stick (hidden at start, like the old layout)
     TOUCH_CTL_DPAD_TOGGLE,    // tap: show / hide the D-pad (hidden at start)
+    TOUCH_CTL_LOCK,           // tap: toggle the monster lock-on (shown in quests while [Controls] LockOn is on)
     TOUCH_CTL_COUNT
 } TouchControl;
 
@@ -48,6 +49,7 @@ typedef enum {
 #define TOUCH_WANT_MENU       1u
 #define TOUCH_WANT_SCREENSHOT 2u
 #define TOUCH_WANT_FORGE      4u
+#define TOUCH_WANT_LOCK       8u
 
 typedef struct {
     float x, y;   // centre, window fractions (0..1)
@@ -80,7 +82,7 @@ const char *touch_control_name(int ctl);        // "stick_l", "a", ... (touch.tx
 int touch_control_find(const char *name);       // -1: none
 int touch_control_count(void);                  // TOUCH_CTL_COUNT
 
-// The layout editor (runtime/touch_editor.cpp, opened from the settings menu's Touch tab): a copy of the live layout
+// The layout editor (runtime/touch_hud.cpp, opened from the settings menu's Touch tab): a copy of the live layout
 // the editor changes. Done saves touch.txt and makes it live; Cancel drops the copy.
 void touch_edit_begin(float aspect);            // aspect <= 0: touch_aspect()
 bool touch_edit_active(void);
@@ -120,6 +122,9 @@ bool touch_control_pressed(int ctl);
 // control is a toggle that is currently on. `touch_set_show` is for the toggle buttons' state and tests.
 bool touch_control_toggled(int ctl);
 void touch_set_show(int ctl, bool shown);  // STICK_R / DPAD only; other controls ignored
+// The monster lock-on button shows only in a quest while [Controls] LockOn is on; host_input sets this each frame
+// (the layout editor always draws it). A tap queues TOUCH_WANT_LOCK.
+void touch_set_lock_available(bool available);
 // Combined buttons: the six masks (OR of 1ull << BTN_*) and their display labels ("" for none), set each frame by
 // host_input from [Touch] Combo1..6 / Combo1Name..6Name. A zero mask hides that button. Label query returns the
 // configured label, else "Combo N" (the editor shows all six so they can be placed before being set).

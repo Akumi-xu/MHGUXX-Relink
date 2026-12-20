@@ -15,9 +15,9 @@
 extern "C" {
 #endif
 
-// Zones of the HUD parts a touch can move (same order as the old touch layer; the item bar and the Hunter Arts
-// panels are ported here). HUD_TOUCH_ITEM stays 0 for the existing callers/tests.
-enum { HUD_TOUCH_ITEM = 0, HUD_TOUCH_ARTS, HUD_TOUCH_ZONE_COUNT };
+// Zones of the HUD parts a touch can move (same order as the old touch layer; the item bar, the Hunter Arts panels
+// and the target camera icon are ported here). HUD_TOUCH_ITEM stays 0 for the existing callers/tests.
+enum { HUD_TOUCH_ITEM = 0, HUD_TOUCH_ARTS, HUD_TOUCH_TARGET, HUD_TOUCH_ZONE_COUNT };
 
 // ---- MoveHUD
 // While on, the hunt's item bar is moved to the bottom centre of the game's 1280x720 canvas (anchor centre, then the
@@ -125,6 +125,13 @@ void hud_touch_art_flash(int row);
 // The flashing row (0..2), or -1 when none/expired or the Arts snapshot is stale (old touch_draw required a fresh
 // TZ_ARTS zone as well). *remaining_ns (may be NULL) gets the time left in the flash, 0 when the return is -1.
 int hud_touch_art_flash_row(uint64_t *remaining_ns);
+
+// ---- target camera icon (HUD_TOUCH_TARGET; old touch.cpp TZ_TARGET / zone_rect / MARGIN[TZ_TARGET]): the icon a
+// finger taps to lock on / switch targets. The renderer reports its pieces with game_x/game_y = the game's own
+// position and canvas_x/canvas_y = their final place (after MoveHUD), offset 0. Margins left 30, top 26, right 30,
+// bottom 13 plus slop 10, the same picture/squeeze mapping as the item bar; independent freshness like Arts.
+bool hud_touch_target_rect(float window_w, float window_h, float *x0, float *y0, float *x1, float *y1);
+bool hud_touch_target_at(float window_w, float window_h, float px, float py);
 
 #ifdef __cplusplus
 }

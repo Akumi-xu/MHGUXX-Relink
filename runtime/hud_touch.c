@@ -41,6 +41,13 @@
 #define MAX_ART_ROWS 3
 #define ART_FLASH_NS (250ull * MS)
 
+// The target camera icon's touch zone (old touch.cpp TZ_TARGET, MARGIN {30, 26, 30, 13} + ZONE_SLOP).
+#define TARGET_MARGIN_L 30.0f
+#define TARGET_MARGIN_T 26.0f
+#define TARGET_MARGIN_R 30.0f
+#define TARGET_MARGIN_B 13.0f
+#define MAX_TARGET_PIECES 64
+
 #define MAX_PIECES 64
 #define MAX_ART_PIECES 256
 
@@ -103,6 +110,13 @@ static uint64_t g_last_arts_ns;   // when the Arts snapshot was last committed
 static bool g_last_arts_have;
 static int g_art_flash_row = -1;
 static uint64_t g_art_flash_until;
+
+// Target camera icon: pieces reported this frame and the last committed bounds (old zone_rect(TZ_TARGET)).
+static Piece g_build_target[MAX_TARGET_PIECES];
+static int g_build_target_n;
+static Bounds g_last_target;
+static uint64_t g_last_target_ns;
+static bool g_last_target_have;
 
 // Old touch.cpp stale_limit: 3 presented frame times, at least 250 ms and at most 1.5 s.
 static uint64_t g_frame_ns = 16 * MS;
@@ -203,6 +217,9 @@ static void zone_rect(const Bounds *b, float w, float h, float *x0, float *y0, f
 static void arts_zone_rect(const Bounds *b, float w, float h, float *x0, float *y0, float *x1, float *y1) {
     zone_rect_m(b, ARTS_MARGIN_L, ARTS_MARGIN_T, ARTS_MARGIN_R, ARTS_MARGIN_B, w, h, x0, y0, x1, y1);
 }
+static void target_zone_rect(const Bounds *b, float w, float h, float *x0, float *y0, float *x1, float *y1) {
+    zone_rect_m(b, TARGET_MARGIN_L, TARGET_MARGIN_T, TARGET_MARGIN_R, TARGET_MARGIN_B, w, h, x0, y0, x1, y1);
+}
 
 // ---- renderer -> module
 void hud_touch_piece(int zone, float game_x, float game_y, float canvas_x, float canvas_y,
@@ -212,6 +229,14 @@ void hud_touch_piece(int zone, float game_x, float game_y, float canvas_x, float
         pthread_mutex_lock(&g_mu);
         if (g_build_arts_n < MAX_ART_PIECES)
             g_build_arts[g_build_arts_n++] = (ArtPiece){game_y, canvas_x, canvas_y};
+        pthread_mutex_unlock(&g_mu);
+        return;
+    }
+    if (zone == HUD_TOUCH_TARGET) {
+        if (!isfinite(canvas_x) || !isfinite(canvas_y)) return;
+        pthread_mutex_lock(&g_mu);
+        if (g_build_target_n < MAX_TARGET_PIECES)
+            g_build_target[g_build_target_n++] = (Piece){canvas_x, canvas_y, 0.0f, 0.0f};
         pthread_mutex_unlock(&g_mu);
         return;
     }
@@ -316,6 +341,20 @@ void hud_touch_frame(void) {
         g_last_final = fin, g_last_pre = pre;
     }
     if (g_build_arts_n > 0) commit_arts_locked(now);
+    if (g_build_target_n > 0) {
+        Bounds tb = {g_build_target[0].canvas_x, g_build_target[0].canvas_y,
+                     g_build_target[0].canvas_x, g_build_target[0].canvas_y};
+        for (int i = 1; i < g_build_target_n; i++) {
+            const Piece *q = &g_build_target[i];
+            if (q->canvas_x < tb.x0) tb.x0 = q->canvas_x;
+            if (q->canvas_x > tb.x1) tb.x1 = q->canvas_x;
+            if (q->canvas_y < tb.y0) tb.y0 = q->canvas_y;
+            if (q->canvas_y > tb.y1) tb.y1 = q->canvas_y;
+        }
+        g_last_target = tb;
+        g_last_target_ns = now;
+        g_last_target_have = true;
+    }
     if (g_log < 0) g_log = getenv("MHGU_HUD_TOUCH_LOG") != NULL;
     if (g_log && now >= g_log_next) {
         g_log_next = now + 1000000000ull;
@@ -327,6 +366,7 @@ void hud_touch_frame(void) {
     }
     g_build_n = 0;
     g_build_arts_n = 0;
+    g_build_target_n = 0;
     pthread_mutex_unlock(&g_mu);
     if (log_now) {
         rt_log("[hud-touch] move=%d pieces=%d canvas x %.1f..%.1f y %.1f..%.1f\n", hud_touch_move(), log_pieces,
@@ -453,6 +493,27 @@ int hud_touch_art_flash_row(uint64_t *remaining_ns) {
     pthread_mutex_unlock(&g_mu);
     if (remaining_ns) *remaining_ns = rem;
     return row;
+}
+
+// ---- target camera icon read
+bool hud_touch_target_rect(float window_w, float window_h, float *x0, float *y0, float *x1, float *y1) {
+    if (!valid_window(window_w, window_h)) return false;
+    uint64_t now = plat_now_ns();
+    Bounds b;
+    pthread_mutex_lock(&g_mu);
+    bool ok = g_last_target_have && now >= g_last_target_ns && now - g_last_target_ns <= stale_limit_locked();
+    b = g_last_target;
+    pthread_mutex_unlock(&g_mu);
+    if (!ok) return false;
+    target_zone_rect(&b, window_w, window_h, x0, y0, x1, y1);
+    return true;
+}
+
+bool hud_touch_target_at(float window_w, float window_h, float px, float py) {
+    if (!valid_window(window_w, window_h) || !isfinite(px) || !isfinite(py)) return false;
+    float x0, y0, x1, y1;
+    return hud_touch_target_rect(window_w, window_h, &x0, &y0, &x1, &y1) && px >= x0 && px <= x1 && py >= y0 &&
+           py <= y1;
 }
 
 // The editor handle: fresh pieces of the current placement state (pre-offset bounds + live manual offset), else the

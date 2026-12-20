@@ -5,7 +5,8 @@ shoulder buttons, shortcuts and six optional combined buttons, drawn from a choi
 and the D-pad start hidden and have on-screen show/hide toggle buttons. The host settings menu itself works by touch
 while they are on. This document covers the controls, the icon sets, the layout editor and the code behind them. In
 a hunt the game's own item bar can be tapped, swiped and moved (`runtime/host_item.c`, `runtime/hud_touch.c`), the
-Hunter Arts rows can be tapped to activate the arts (`runtime/touch_arts.c`), and the game's menus can be tapped
+Hunter Arts rows can be tapped to activate the arts (`runtime/touch_arts.c`), the target camera icon and the padlock
+button work the monster lock-on (`runtime/lock_on.c`, `runtime/hle/mousecam.c`), and the game's menus can be tapped
 directly (press selects, release confirms). On a phone the game's button prompts show controller glyphs (the
 virtual buttons are laid out like the controller's), not keyboard keys.
 
@@ -46,6 +47,7 @@ Each control is a circle of diameter `size` × the window's height, centred at `
 | `plus`, `minus` | Plus (Start) / Minus (Select): the game's pause/menu and item bar buttons. | `plus`, `minus` |
 | `dpad` | One D-pad: up / down / left / right around its centre (the dominant direction; dead zone 18% of its radius). **Hidden at start**; the `dpad_toggle` button shows/hides it. | `dpad` |
 | `l3`, `r3` | Left / right stick click. | `l3`, `r3` |
+| `lock` | Tap: toggle the monster lock-on in a quest (shown only in a quest while `[Controls] LockOn` is on). Gold padlock and ring while locked; `r3` (right stick click) toggles it too. | drawn padlock on `stick-base` |
 | `autorun` | Slide the left stick finger onto it and **lift there** to latch forward running; while the finger is still down it only shows pressed and the stick keeps steering, so it can be slid off again. Once latched it holds the stick forward and R while the weapon is completely sheathed; a new touch of `stick_l`, a tap on the lock, drawing the weapon, still being in a sheathe animation or being a Prowler stops it. The target appears only while the left stick is dragged or auto-run is on. Pushing the left thumb past the stick's rim also runs (R) with hysteresis, without the lock. | `autorun` |
 | `home` | Tap: open the host settings menu (the gear button). | `home` |
 | `capture` | Tap: save a screenshot (`shots/shot_<time>_<n>.png`, as F12 does). | `capture` |
@@ -57,7 +59,8 @@ Each control is a circle of diameter `size` × the window's height, centred at `
 `home` and `anvil` are the two small buttons at the top left (home opens the host settings menu, anvil opens Forge's
 menu); `capture` is **hidden by default** (shown by the layout editor's **Show**). The two visibility toggles sit
 near the bottom centre (right-stick toggle to the right, D-pad toggle to the left); the six combined buttons occupy
-two columns in the middle when configured. `touch.txt` (below) has the default positions and sizes.
+two columns in the middle when configured; the lock-on padlock sits on the right at mid height (0.20 height units in
+from the right, 0.50 down) in quests. `touch.txt` (below) has the default positions and sizes.
 
 ![Default touch controls at 16:9](images/touch-controls-16x9.png)
 
@@ -180,6 +183,34 @@ gesture (`host_item.c`) rather than a camera drag or tap; `hud_touch.c` gets the
 renderer (`nvn/vulkan/exec.c` reports the moved item-bar pieces; `nvn/vulkan/device.c` commits them per presented
 frame, and `presence_in_quest()` gates the hunt HUD).
 
+## Monster lock-on
+
+The touch controls (and a controller or keyboard/mouse on any build) can keep the hunt camera on a large monster, as in
+the newer games (`runtime/lock_on.c`, `runtime/hle/mousecam.c`; ported from MHGU-Relink). The settings are in the
+**Controls** tab: **Lock-on** (`[Controls] LockOn`, default **On**) and **Persistent lock-on** (`[Controls]
+PersistentLockOn`, default **Off**).
+
+- **Target camera icon**: while the touch controls are showing, the hunt's target camera icon (native layer 100, top
+  right) is moved by MoveHUD into the free band left of the moved Hunter Arts (`TARGET_DX -350`), with a padlock
+  drawn beside it. A **tap** on it locks onto the nearest large monster in the hunter's zone (or, while already
+  locked, asks for the next large monster around). **Hold** it for half a second to toggle the lock off/on. A finger
+  that lands there and drags more than 2.5% of the window height turns the camera instead (no tap). With **Lock-on
+  Off**, a tap sends the game's own L once, as the original icon does.
+- **R3 / lock button**: clicking a controller's right stick (or the on-screen `r3`, which emits the same button) in a
+  hunt with Lock-on on toggles the lock; it no longer reaches the game's own R3 action there. The on-screen `lock`
+  control (a padlock on the right, shown only in quests while Lock-on is on) toggles it too; it lights gold with a
+  ring while locked.
+- **Camera follow**: while locked in a hunt, the hunt camera turns toward the nearest valid large monster (sEnemy
+  slots, live network id below 10000, same zone, within 6000 units; `lock_target`), easing yaw and pitch
+  (`lock_follow`; under the monster it fades out). Turning the camera yourself (mouse, right stick, or a touch drag)
+  pauses the follow for 400 ms, then it eases back; menus, the layout editor and non-hunt screens make the lock
+  inactive without forgetting the player's choice. With PersistentLockOn off, the lock turns itself off after 10 s
+  without a hunt camera, ranged weapon or aiming; with it on, the lock stays until turned off. Turning Lock-on off
+  drops the lock.
+- **Not ported**: the old project's locked shot redirection (`mousecam_lock_shot`, bow/bowgun shots to the monster)
+  and aimed reticle tracking (`lock_aim`) are not in this port; the lock turns the hunt camera only. The target
+  icon's slot metadata (`touch_hud_art_slot`) is not needed for the lock itself.
+
 ## The settings menu by touch
 
 While **Touch controls** is on (Android default), the host settings panel switches to its touch layout:
@@ -204,22 +235,31 @@ While **Touch controls** is on (Android default), the host settings panel switch
 
 ## Layout editor
 
-Open it with **Customize layout** in the Touch tab. It draws the controls at their places over a dimmed game with a
-floating toolbar in the middle:
+Open it with **Customize layout** in the Touch tab. It draws the controls at their places over a dimmed game, with
+all labels in the settings menu's current language (English, Spanish, Chinese or Korean) and a touch-sized toolbar
+at the bottom:
 
-- **Drag** a control to move it (any spot on the screen; it clamps to stay inside the window); **tap** one to select
-  it (a highlight ring).
+- **Tap** a control to select it (gold ring + resize dot). A touch down picks the control whose centre is nearest
+  within its enlarged grab radius (small controls are easier to hit, overlapping ones pick the nearest).
+- **Drag** it to move it: only after the finger passes a small threshold (a tap never nudges a control), dragged
+  controls stay fully inside the window, and they gently snap to the screen's centre lines and edges (a guide line
+  shows while snapped).
+- **Resize**: drag the gold corner dot at the selected control's lower right — outward grows it, inward shrinks it
+  (`size` is the diameter as a fraction of the window height, 0.04–0.80). The toolbar's **Shrink** / **Grow** buttons
+  still step it by about ±8% a tap.
 - **Drag the native item bar's handle** (the dashed rectangle labelled "Items: tap to use, swipe to change - drag to
-  move") to move the hunt's item bar: the offset is kept in the game's 1280×720 canvas units and saved as
-  `hud_items <dx> <dy> 1`; controls keep priority on their own circles, and the bar follows the drag live. The
+  move" in the chosen language) to move the hunt's item bar: the offset is kept in the game's 1280×720 canvas units
+  and saved as `hud_items <dx> <dy> 1`; controls keep priority over the bar, and the bar follows the drag live. The
   unconfigured combined buttons and the hidden right stick / D-pad are drawn ghosted in the editor so they can be
   placed too; at game time they show only when the combination is set / the visibility toggle is on.
-- Toolbar: **Done** (save to `touch.txt` and make live), **Cancel** (drop the changes), **Reset** (defaults for the
-  current aspect ratio into the edit copy), **Size −** / **Size +** (the selected control's diameter, about ±8% a
-  tap; `size` is a fraction of the window height), **Hide** / **Show** (a hidden control is drawn ghosted in the
-  editor so it can be brought back; it is not drawn and takes no touches in the game). `Esc` cancels.
-- The toolbar shows the selected control's name, size in percent of the height and shown/hidden state; with nothing
-  selected it says to tap a control.
+- **Toolbar** (bottom centre; drag its title **Layout tools** to move it off controls it covers): **Done** (save to
+  `touch.txt` and make live), **Cancel** (drop the changes), **Reset** (defaults for the current aspect ratio into the
+  edit copy), then the info line (selected control's name, size in percent of the height and shown/hidden state, the
+  item bar's offset, or how to start), **Shrink** / **Grow** / **Hide** / **Show** (disabled while no control is
+  selected; hidden controls are ghosted in the editor and take no touches in the game), and a short hint line. `Esc`
+  still cancels.
+- The toolbar moves with its title bar and is anchored above the bottom edge; the canvas covers the whole window
+  behind it. Left/right selection, resizing and hiding use the same edit copy; Reset clears the selection.
 - **Done** writes `touch.txt` beside `mhgurecomp.ini` (or `MHGU_TOUCH_PATH` if set) and reloads the live layout;
   Cancel leaves the file and live layout alone. Changing the icon set/look/opacity stays the Touch tab's job (they
   apply on Save, like the rest of the settings).
@@ -298,9 +338,12 @@ art) remain available for future states. The draw/sheathe icons follow the same 
 | `runtime/host_item.c/.h` | Touch gestures on the native hunt item bar: tap → Y pulse, horizontal swipe → `itembar_touch_scroll` (70 ms steps) and L held so the bar opens/turns with its animation, hold → L. No drawn arrows. |
 | `runtime/hud_touch.c/.h` | Thread-safe HUD tracking: MoveHUD flag, `hud_items` offset (canvas units), per-frame piece reporting from the renderer for the item bar and Hunter Arts, window-pixel rects/rows / editor handle / default handle, art row hit + flash; staleness like old `TZ_ITEM` / `TZ_ARTS`. |
 | `runtime/touch_arts.h`, `runtime/touch_arts.c` | Hunter Art tap masks from the game's Hunter Art control-type options (old `weapon_art_buttons`), plus right-stick axis conversion for stick-direction arts. |
+| `runtime/lock_on.h`, `runtime/lock_on.c` | Monster lock-on state: toggle/set/cycle, 400 ms camera-input pause, 10 s idle drop, PersistentLockOn, LockOn off (old touch.cpp lock state). |
+| `runtime/hle/mousecam.c`, `runtime/hle/mousecam.h` | Hunt camera mouse look and aim, plus the lock-on: large-monster target choice (`lock_target`), camera follow (`lock_follow`), target cycle, native aiming query (`FN_AIMING`). |
+| `runtime/hle/weapon.c`, `runtime/hle/weapon.h` | Weapon class/drawn/sheathed, plus bow/bowgun helpers for the lock-on (`weapon_ranged`, `weapon_bow_type`, `weapon_aiming`, `weapon_action`, `weapon_moving`). |
 | `runtime/hle/itembar.c/.h` | Item-bar handler hooks: mouse-wheel and touch-owned slot turns for hunters and Prowlers (`itembar_touch_scroll`/`itembar_touch_cancel`). |
 | `runtime/hle/presence.c` | Discord presence plus `presence_in_quest()` for the hunt-HUD gate. |
-| `runtime/nvn/vulkan/exec.c`, `device.c` | Places the hunt item group and the three Hunter Arts panels: reports moved/offset item-bar pieces and Hunter Arts pieces (`hud_touch_piece`), moves them for MoveHUD (item bar to bottom centre, Arts to top right), commits per presented frame (`hud_touch_frame`). |
+| `runtime/nvn/vulkan/exec.c`, `device.c` | Places the hunt item group, the three Hunter Arts panels and the target camera icon: reports moved/offset item-bar pieces, Hunter Arts pieces and target pieces (`hud_touch_piece`), moves them for MoveHUD (item bar to bottom centre, Arts to top right, target icon to the free top band), commits per presented frame (`hud_touch_frame`). |
 | `runtime/overlay.cpp` | Draws the HUD in every overlay frame while the controls are enabled; draws the editor instead of the settings panel while editing; buffers settings-menu touches into taps / drag scroll. |
 | `runtime/settings_panel.cpp/.h` | Touch tab, touch-mode rows/tabs, number `-`/`+` steppers, touch footer (Back/Save), `settings_panel_touch_scroll`. |
 | `runtime/config.c/.h`, `config_store.c` | `[Touch] Enable`, `IconSet`, `Look`, `Opacity`, `Combo1`…`Combo6`, `Combo1Name`…`Combo6Name` and their live getters (thread-safe combo masks/names). |
@@ -321,6 +364,7 @@ make test-touch-icons           # runtime/touch_icons.c: names, dynamic icons, S
 make test-touch-hud             # runtime/touch_hud.cpp with real ImGui (no GPU): icon textures, controls, item-bar drag, Escape
 make test-touch-combo           # runtime/touch_combo.c: A+X / ZL+R / L+Up parsing, canonical text, labels
 make test-touch-arts            # runtime/touch_arts.c: Hunter Art control-type option -> Npad mask / right-stick axes
+make test-lock                  # runtime/lock_on.c: toggle, follow pause, idle drop, PersistentLockOn, LockOn off
 python3 tests/test_settings_locale.py
 make SDL3=system SHADERC=system ZSTD=system test-settings-panel   # host ImGui panel: Touch tab, steppers, footer, scroll, combos
 make SDL3=system SHADERC=system ZSTD=system test-settings
@@ -364,6 +408,16 @@ on a PC does not ship the icon sets (touch controls default off there); from a s
 - The right-stick / D-pad visibility toggles are runtime state: both start hidden on every launch (the old project
   persisted the D-pad setting); the layout editor's hidden flag for `stick_r` / `dpad` is independent and should
   normally stay off.
+- Lock-on: the camera follow and target selection are ported from the old project (same large-monster scan and
+  easing), but the old project's locked shot redirection (bow/bowgun shots to the monster, `mousecam_lock_shot`) and
+  aimed reticle tracking (`lock_aim`) are **not** ported. The target camera icon is moved to the free band left of
+  the moved Hunter Arts; the target icon's own game slot metadata (`touch_hud_art_slot`) is not used for the lock.
+  The camera follow uses the game's sEnemy/hunter memory (verified only by the old measurements; the host has no
+  large-monster fixture, so it needs a hunt on a device for a live check; a PC smoke run in a town/quest without a
+  large monster confirmed toggling and the HUD padlock/ring).
+- Layout editor: one pointer (a finger, which the host turns into the mouse while editing), so no two-finger pinch;
+  resizing is the gold corner dot or the Shrink/Grow buttons. The toolbar is draggable by its title and starts at
+  the bottom centre; there is no grid or undo.
 - Combine's auto-combine / Stop-tap behavior from the old project's direct menu touch was not ported; normal Combine
   rows use the shared press-select / release-confirm path.
 - The `dpad-up/down/left/right` icons are alternatives for four separate buttons; the default D-pad is the single

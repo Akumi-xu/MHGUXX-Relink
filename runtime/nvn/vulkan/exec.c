@@ -964,6 +964,7 @@ static uint32_t pass_ncolor, pass_samples = 1, pass_w, pass_h;
 // right (old exec.c ARTS_DX / ARTS_TOP): x + 311 before the right-edge squeeze (x 709..957 -> 1020..1268 at 16:9),
 // the topmost row's first piece at y 41.
 #define ARTS_DX 311.0f
+#define TARGET_DX (-350.0f)  // target camera icon: x ~1200 -> ~850, in the free top band left of the moved Arts
 #define ARTS_TOP 41.0f
 // (old hud_layout.h): the game keeps the Arts rows it built below the 720-line canvas off-canvas; only rows on the
 // canvas are moved to the top and reported to the touch layer.
@@ -3832,7 +3833,7 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                 bool hunt_hud = presence_in_quest() && !ui_menu_pass && !ui_results_pass && !ui_results_last &&
                                 !ui_loading_pass && !loading_candidate && !ui_title_pass && !ui_meownster_pass;
                 bool item_bar_move = false, item_bar_part = false, item_zone = false;
-                bool arts_move = false, arts_part = false;
+                bool arts_move = false, arts_part = false, target_move = false, target_part = false;
 
                 if (is_3d_overlay && g_hudtrace_active)
                     LOG("[hud] z %.1f pos %.1f,%.1f m %.2f %.2f %.2f %.2f: 3D overlay, not moved\n", pos_z, pos_x, pos_y, m[0], m[1], m[4], m[5]);
@@ -3912,6 +3913,13 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                         if (hunt_hud && !ui_arts_menu_pass && pos_x >= 630.0f && pos_x <= 900.0f && pos_y > 560.0f) {
                             arts_part = true;
                             if (hud_touch_move()) vanchor = V_TOP, arts_move = true;
+                        }
+                        // The target camera icon (old hud_touch_target_piece: layer 100, x 1170..1230, y 16..95). A
+                        // finger on it locks on / switches targets (runtime/host_input.c, runtime/lock_on.c).
+                        if (hunt_hud && !stretched_window && !ui_arts_menu_pass && pos_x >= 1170.0f && pos_x <= 1230.0f &&
+                            pos_y >= 16.0f && pos_y <= 95.0f) {
+                            target_part = true;
+                            if (hud_touch_move()) target_move = true;
                         }
                     } else if (fabsf(pos_z - 103.0f) < 0.5f) {
                         // 103.0: In-hunt Status HUD & Item Selector
@@ -4002,6 +4010,7 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     // Hunter Arts with MoveHUD: x + ARTS_DX (709..957 -> 1020..1268 at 16:9), then pulled in from the
                     // screen's right edge by the squeeze (old exec.c arts_move).
                     if (arts_move) new_pos_x = 1280.0f - (1280.0f - (pos_x + ARTS_DX)) * s;
+                    if (target_move) new_pos_x = 1280.0f - (1280.0f - (pos_x + TARGET_DX)) * s;
                     int v = vanchor == V_TOP ? 0 : vanchor == V_BOTTOM ? 2 : 1;
                     ui_recent[ui_nrecent % UI_RECENT].x = pos_x, ui_recent[ui_nrecent % UI_RECENT].y = pos_y;
                     ui_recent[ui_nrecent % UI_RECENT].z = pos_z;
@@ -4046,11 +4055,13 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     // The rows below the game's 720-line canvas are not on screen: not moved to the top, not reported.
                     if (arts_part && hud_art_row_on_canvas(pos_y))
                         hud_touch_piece(HUD_TOUCH_ARTS, pos_x, pos_y, new_pos_x, new_pos_y, 0.0f, 0.0f);
+                    if (target_part)
+                        hud_touch_piece(HUD_TOUCH_TARGET, pos_x, pos_y, new_pos_x, new_pos_y, 0.0f, 0.0f);
                     // One anchor per window (ui_group_end), on a picture narrower than 16:9. Not for the hunt's status HUD
                     // and item bar (103), the minimap (105), the loading screen, or the bars that belong to an edge (a
                     // cinematic's at y 0 / 720, the Quest Complete border sliding in from y 739).
                     grouped = sy < 1.0f && !(ui_loading_pass && pos_z >= 94.0f && pos_z < 109.5f) && fabsf(pos_z - 103.0f) >= 0.5f &&
-                              fabsf(pos_z - 105.0f) >= 0.5f && pos_y >= 10.0f && pos_y <= 712.0f;
+                              fabsf(pos_z - 105.0f) >= 0.5f && pos_y >= 10.0f && pos_y <= 712.0f && !arts_move && !target_move;
                     // Wider than 16:9 one anchor per window sideways, for the menus (97, the text over them 98) and the
                     // windows and prompts of 100. By its own place a piece went left of x 430 and right of it (all of 100
                     // right): the item box's Manage Equipment submenu (x 333..563) lost its body and right corners to the
@@ -4063,7 +4074,7 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     // Old hud_touch_group_allowed: while the touch controls show, a Hunter Arts piece keeps the place
                     // MoveHUD/the anchor gave it (the group pass would otherwise re-anchor its x / y at 16:10), so the
                     // reported canvas coordinates stay its final ones. With touch off, the native grouping is unchanged.
-                    if (arts_part && hud_touch_active()) grouped = false;
+                    if ((arts_part || target_part) && hud_touch_active()) grouped = false;
                     vgroup = v;
                     if (menu_text) zgroup = 97.0f;
                     if (g_hudtrace_active)

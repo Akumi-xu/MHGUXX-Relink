@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 
 #include "config.h"
 #include "hle/input_view.h"
@@ -17,6 +18,7 @@
 
 // The state the overlay would provide (config.c / input_view.c live getters), stubbed here.
 static int s_enable = 1, s_set = 0, s_look = 0, s_opacity = 100;
+static int s_language = 0;
 static int s_weapon = 0, s_style = 0;
 static bool s_drawn = true;
 static const char *s_context = "FIELD";
@@ -26,6 +28,8 @@ extern "C" int config_live_touch_enable(void) { return s_enable; }
 extern "C" int config_live_touch_icon_set(void) { return s_set; }
 extern "C" int config_live_touch_look(void) { return s_look; }
 extern "C" int config_live_touch_opacity(void) { return s_opacity; }
+extern "C" int config_live_lock_on(void) { return 1; }
+extern "C" bool lock_on_locked(void) { return false; }
 extern "C" int input_view_weapon(void) { return s_weapon; }
 extern "C" int input_view_style(void) { return s_style; }
 extern "C" const char *input_view_context(void) { return s_context; }
@@ -52,6 +56,8 @@ extern "C" int hud_touch_art_flash_row(uint64_t *remaining_ns) {
 }
 extern "C" bool hud_touch_arts_rect(float, float, float *, float *, float *, float *) { return false; }
 extern "C" bool hud_touch_art_row_rect(int, float, float, float *, float *, float *, float *) { return false; }
+extern "C" bool hud_touch_target_rect(float, float, float *, float *, float *, float *) { return false; }
+int settings_panel_language(void) { return s_language; }
 
 static int failures;
 #define CHECK(cond)                                                                                                  \
@@ -145,6 +151,29 @@ int main() {
     CHECK(std::fabs((moved.ctl[a].y - before.ctl[a].y) * h + 80.f) < 12.f);
     CHECK(std::fabs((moved.ctl[a].size - before.ctl[a].size)) < 1e-4f);
     CHECK(touch_edit_active());
+    // ---- the selected control's resize dot: drag it outward and the control grows about twice the distance moved
+    {
+        const TouchLayout *el = touch_edit_layout();
+        const float cx2 = el->ctl[a].x * w, cy2 = el->ctl[a].y * h;
+        const float fs = ImGui::GetFontSize();
+        const float rr = std::max(el->ctl[a].size * h * 0.5f, fs * 1.6f);
+        const float hx = std::clamp(cx2 + rr * 0.72f, fs * 0.95f + 2.f, w - fs * 0.95f - 2.f);
+        const float hy = std::clamp(cy2 + rr * 0.72f, fs * 0.95f + 2.f, h - fs * 0.95f - 2.f);
+        const float size0 = el->ctl[a].size;
+        io.AddMousePosEvent(hx, hy);
+        frame(editor);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame(editor);
+        io.AddMousePosEvent(hx + 30.f, hy + 30.f);
+        frame(editor);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame(editor);
+        const float d0 = std::hypot(hx - cx2, hy - cy2), d1 = std::hypot(hx + 30.f - cx2, hy + 30.f - cy2);
+        const float want = std::clamp(size0 + 2.f * (d1 - d0) / h, 0.04f, 0.80f);
+        CHECK(std::fabs(el->ctl[a].size - want) < 0.01f);
+        CHECK(el->ctl[a].size > size0 + 0.05f);
+        CHECK(std::fabs(el->ctl[a].x - moved.ctl[a].x) < 1e-5f && std::fabs(el->ctl[a].y - moved.ctl[a].y) < 1e-5f);
+    }
     // ---- the native item bar's handle: dragging it changes item_dx/dy in the 1280x720 canvas units, not the controls
     const TouchLayout before_item = *touch_edit_layout();
     const float ix = (kItemX0 + kItemX1) * .5f, iy = (kItemY0 + kItemY1) * .5f;
@@ -168,6 +197,27 @@ int main() {
         }
     }
     // Escape cancels: the live layout stays as it was and the editor closes
+    {
+        // Drag the toolbar by its title grip: it moves by the pointer delta (so it can be pulled off controls).
+        ImGuiWindow *tools = ImGui::FindWindowByName("Touch layout##tools");
+        CHECK(tools != nullptr);
+        if (tools) {
+            const float gx = tools->Pos.x + 24.f, gy = tools->Pos.y + 24.f;
+            const float ox = tools->Pos.x, oy = tools->Pos.y;
+            io.AddMousePosEvent(gx, gy);
+            frame(editor);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            frame(editor);
+            io.AddMousePosEvent(gx + 24.f, gy - 90.f);
+            frame(editor);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            frame(editor);
+            CHECK(tools->Pos.x > ox + 10.f && tools->Pos.y < oy - 40.f);
+        }
+    }
+    s_language = 2;  // (the localized editor labels draw with the menu's CJK font in the game; no crash with the default font)
+    frame(editor);
+    s_language = 0;
     io.AddKeyEvent(ImGuiKey_Escape, true);
     frame(editor);
     io.AddKeyEvent(ImGuiKey_Escape, false);

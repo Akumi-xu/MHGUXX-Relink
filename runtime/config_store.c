@@ -74,6 +74,8 @@ static SDL_AtomicInt title_back_exit = {1};
 // [Mouse]
 static SDL_AtomicInt live_mouse, live_mouse_y, live_mouse_invert, live_mouse_smooth, live_mouse_capture;
 static SDL_AtomicInt live_menu_mouse = {1}, live_mouse_input = {1};
+// [Controls] LockOn / PersistentLockOn
+static SDL_AtomicInt live_lock_on = {1}, live_persistent_lock_on;
 // [Touch]
 static SDL_AtomicInt live_touch_enable, live_touch_icon_set, live_touch_look, live_touch_opacity = {100};
 // [Touch] Combo1..6: the parsed BTN_* masks and trimmed display names (runtime/touch_combo.c), read on any thread
@@ -178,6 +180,9 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->kbm_prompts != saved.kbm_prompts) SDL_SetAtomicInt(&live_kbm_prompts, c->kbm_prompts);
     if (all || c->menu_confirm != saved.menu_confirm) SDL_SetAtomicInt(&live_menu_confirm, c->menu_confirm);
     if (all || c->background_input != saved.background_input) SDL_SetAtomicInt(&live_background, c->background_input);
+    if (all || c->lock_on != saved.lock_on) SDL_SetAtomicInt(&live_lock_on, c->lock_on);
+    if (all || c->persistent_lock_on != saved.persistent_lock_on)
+        SDL_SetAtomicInt(&live_persistent_lock_on, c->persistent_lock_on);
     if (all || c->combo_window != saved.combo_window) SDL_SetAtomicInt(&live_combo, c->combo_window);
     if (all || strcmp(c->chat_key, saved.chat_key))
         SDL_SetAtomicInt(&live_chat_key, *c->chat_key ? (int)SDL_GetScancodeFromName(c->chat_key) : 0);
@@ -305,6 +310,8 @@ int config_live_controller(char *buf, size_t size) {
 }
 int config_live_kbm_prompts(void) { return SDL_GetAtomicInt(&live_kbm_prompts); }
 int config_live_background_input(void) { return SDL_GetAtomicInt(&live_background); }
+int config_live_lock_on(void) { return SDL_GetAtomicInt(&live_lock_on); }
+int config_live_persistent_lock_on(void) { return SDL_GetAtomicInt(&live_persistent_lock_on); }
 // [Dual Screen] (nvn/vulkan/second_display*.c): kept here so the settings menu needs nothing of the renderer
 static SDL_AtomicInt second_display_there, second_display_changed;
 int config_second_display_available(void) { return SDL_GetAtomicInt(&second_display_there); }

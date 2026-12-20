@@ -39,6 +39,7 @@
 #include "hle/menuptr.h"
 #include "hle/mousecam.h"
 #include "keymap.h"
+#include "lock_on.h"
 #ifdef MHGU_DUAL_SCREEN
 #include "net/net.h"
 #include "nvn/vulkan/bottom_hud.h"
@@ -54,6 +55,8 @@
 #include "touch_combo.h"
 
 #define B(x) (1ull << (x))
+
+int presence_in_quest(void);  // (runtime/hle/presence.c: a quest is being played)
 
 static bool keys[SDL_SCANCODE_COUNT];
 // What is held on the keyboard and the mouse as the window got it, also while Forge's menu or the settings menu has the input
@@ -1142,7 +1145,9 @@ static int touch_item_finger = -1;   // the finger on the native hunt item bar (
 static int touch_art_finger = -1;    // the finger on a Hunter Arts row (pressed on release; a drag becomes the camera)
 static int touch_art_row = -1;       // its row 0..2 (Hunter Art slot, top to bottom)
 static float touch_art_x, touch_art_y;  // where it landed (window fractions)
-int presence_in_quest(void);         // (runtime/hle/presence.c: a quest is being played)
+static int touch_target_finger = -1; // the finger on the target camera icon (tap locks/cycles; a drag becomes the camera)
+static float touch_target_x, touch_target_y;
+static uint64_t touch_target_ns;
 static float touch_tap_x, touch_tap_y;
 static uint64_t touch_tap_ns;
 static bool touch_was_controls;      // the last finger event's mode: the on-screen controls owned the touches
@@ -1278,6 +1283,7 @@ static void touch_route_reset(void) {
     touch_item_finger = -1;
     touch_art_finger = -1;
     touch_art_row = -1;
+    touch_target_finger = -1;
     hud_touch_art_flash(-1);
     host_item_reset();
     touch_menu_release();
@@ -1346,6 +1352,18 @@ static bool android_touch_event(const SDL_Event *e) {
                 return true;
             }
         }
+        // Target camera icon (moved left by MoveHUD): tap locks on / switches to the next large monster; hold half a
+        // second toggles the lock; with LockOn off a tap sends the game's own L once (old touch.cpp F_TARGET).
+        if (ctl < 0 && touch_target_finger < 0 && touch_item_finger < 0 && !menuptr_open() &&
+            !menuptr_slider_open() && !menuptr_spinner_open() && !touch_edit_active() && presence_in_quest()) {
+            const float px = fx * (float)ww, py = fy * (float)wh;
+            if (hud_touch_target_at((float)ww, (float)wh, px, py)) {
+                touch_target_finger = finger;
+                touch_target_x = fx, touch_target_y = fy;
+                touch_target_ns = plat_now_ns();
+                return true;
+            }
+        }
         // Hunter Arts (moved to the top right by MoveHUD): a tap on a row presses that art's native controller input
         // on release (runtime/touch_arts.c); dragging off becomes the camera, as old touch.cpp's F_ARTS -> F_CAMERA.
         if (ctl < 0 && touch_art_finger < 0 && touch_item_finger < 0 && !menuptr_open() && !menuptr_slider_open() &&
@@ -1366,6 +1384,17 @@ static bool android_touch_event(const SDL_Event *e) {
     } else if (e->type == SDL_EVENT_FINGER_MOTION) {
         if (finger == touch_menu_finger) {
             touch_menu_motion(fx, fy);
+            return true;
+        }
+        if (finger == touch_target_finger) {
+            const float thr = fmaxf(16.f, 0.025f * (float)wh);
+            const float dx = (fx - touch_target_x) * (float)ww, dy = (fy - touch_target_y) * (float)wh;
+            if (dx * dx + dy * dy > thr * thr) {  // a drag: the camera from the press point
+                const float a = (float)ww / (float)wh;
+                touch_finger_down(finger, touch_target_x, touch_target_y, a);
+                touch_finger_motion(finger, fx, fy, a);
+                touch_target_finger = -1;
+            }
             return true;
         }
         if (finger == touch_art_finger) {
@@ -1393,6 +1422,22 @@ static bool android_touch_event(const SDL_Event *e) {
     } else {
         if (finger == touch_menu_finger) {
             touch_menu_up(e->type == SDL_EVENT_FINGER_CANCELED, fx, fy);
+            return true;
+        }
+        if (finger == touch_target_finger) {
+            const float thr = fmaxf(16.f, 0.025f * (float)wh);
+            const float dx = (fx - touch_target_x) * (float)ww, dy = (fy - touch_target_y) * (float)wh;
+            const uint64_t held_ns = plat_now_ns() - touch_target_ns;
+            touch_target_finger = -1;
+            if (e->type == SDL_EVENT_FINGER_UP && dx * dx + dy * dy <= thr * thr && presence_in_quest()) {
+                if (held_ns >= 500000000ull) {  // (hold: toggle the lock)
+                    if (config_live_lock_on()) lock_on_toggle();
+                } else if (held_ns < 300000000ull) {  // (tap: lock on / next target; with LockOn off, the game's L once)
+                    if (!config_live_lock_on()) host_input_press("L", 4);
+                    else if (lock_on_locked()) lock_on_cycle();
+                    else lock_on_set(true);
+                }
+            }
             return true;
         }
         if (finger == touch_art_finger) {
@@ -1975,6 +2020,7 @@ void host_input_update(void) {
     int k = bind_held(BIND_WALK, true) ? 16000 : 32767;
     if (kx && ky) k = k * 7071 / 10000;  // diagonals: same length as straight
     lx += kx * k, ly += ky * k;
+    const bool mouse_moved = mouse_dx != 0 || mouse_dy != 0;
     mouse_update(&rx, &ry);
 
     if (pad) {
@@ -2052,13 +2098,17 @@ void host_input_update(void) {
     }
 
     uint64_t frame = g_present_count, script_b = 0;
+    int64_t art_rx = 0, art_ry = 0;
     for (int i = 0; i < nscript; i++) {
         const ScriptStep *st = &script[i];
         if (frame < st->start || frame >= st->start + st->len) continue;
         b |= st->buttons;
         script_b |= st->buttons;
         if (st->stick == 0) lx = st->x, ly = st->y;
-        if (st->stick == 1) rx = st->x, ry = st->y;
+        if (st->stick == 1) {
+            rx = st->x, ry = st->y;
+            if (st->buttons & 0xE00000ull) art_rx += st->x, art_ry += st->y;  // (Hunter Art stick pulses)
+        }
     }
     if (menu_a_hold) b |= B(BTN_A), script_b |= B(BTN_A);  // (a menu's left click held: no key behind it, as a press)
 
@@ -2117,12 +2167,29 @@ void host_input_update(void) {
                      nshot_touch++);
         }
         if (want & TOUCH_WANT_FORGE) overlay_toggle_forge();
+        if (want & TOUCH_WANT_LOCK) lock_on_toggle();
         if (want & (TOUCH_WANT_MENU | TOUCH_WANT_FORGE)) {
             touch_fingers_reset();
 #ifdef __ANDROID__
             touch_route_reset();
 #endif
         }
+    }
+
+    // Monster lock-on (runtime/lock_on.c; old touch_lock_buttons / host_input.c): the right stick's click toggles it
+    // in a hunt with LockOn on; turning the camera (mouse, right stick, a finger) pauses the follow for 400 ms.
+    static bool rstick_lock_was;
+    const bool rstick_lock = (b & B(BTN_RSTICK)) && mousecam_active() && config_live_lock_on();
+    if (rstick_lock && !rstick_lock_was) lock_on_toggle();
+    rstick_lock_was = rstick_lock;
+    if (rstick_lock) b &= ~B(BTN_RSTICK);
+    {
+        const int64_t look_x = (int64_t)rx - art_rx, look_y = (int64_t)ry - art_ry;
+        const bool cam_input = mouse_moved || look_x * look_x + look_y * look_y > 12000LL * 12000;
+        const bool lock_ok = config_live_lock_on() && presence_in_quest() && !overlay_menu_open() &&
+                             !input_view_hunt_menu_open() && !touch_edit_active() && !typing && !chat_active();
+        touch_set_lock_available(lock_ok && config_live_touch_enable());
+        lock_on_update(cam_input, lock_ok);
     }
 
     // A controller can reach host settings without needing a keyboard.

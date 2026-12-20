@@ -11,6 +11,7 @@
 // Which weapon: the classes are uPlayerQuest00 .. 15, in the order of the game's weapon numbers (no 05; 15 the Prowler):
 // 04 the heavy bowgun, 06 the light one, 10 the bow. Checked on a Motorola g06 with a heavy bowgun: 0x194bdc4.
 #include "../hle.h"
+#include "mousecam.h"
 #include "weapon.h"
 
 #define G_SPLAYER     0x1a85b58u
@@ -26,6 +27,11 @@
 #define LINK_B        0x3010u
 #define MAIN_LO       0x00200000u  // (main's image: a vtable is in it)
 #define MAIN_HI       0x02347000u
+#define VT_HEAVY      0x194bdc4u   // the ranged hunters' vtables (old weapon.c): heavy bowgun, light bowgun, bow
+#define VT_LIGHT      0x194c694u
+#define VT_BOW        0x194e9e0u
+#define PL_ACT_ST     0x2506u      // the current action (u16 act_st, act_no: hle/movelog.c)
+#define PL_ACT_NO     0x250au
 
 static bool sane(uint32_t a) { return a >= 0x08000000u && a < 0xF0000000u && !(a & 3); }
 
@@ -82,3 +88,23 @@ int weapon_sheathed(void) {
     if (LD8(h + PL_FLAGS) & 1) return 0;
     return LD8(h + PL_SHEATH_1) == 0 && LD8(h + PL_SHEATH_2) == 0;
 }
+
+int weapon_ranged(uint32_t h) {
+    uint32_t vt = h ? LD32(h) : 0;
+    return vt == VT_BOW ? WEAPON_BOW : vt == VT_HEAVY || vt == VT_LIGHT ? WEAPON_BOWGUN : 0;
+}
+
+int weapon_bow_type(void) {
+    uint32_t gc = LD32(G_GAMECONTROL);
+    return sane(gc) ? LD8(gc + 0x6c) == 1 : 0;
+}
+
+bool weapon_aiming(uint32_t h) {
+    if (!h || !weapon_ranged(h)) return false;
+    uint32_t st = LD16(h + PL_ACT_ST), no = LD16(h + PL_ACT_NO);
+    return (st == 1 && no >= 45 && no <= 48) || (st == 2 && no == 16) || mousecam_hunter_aiming(h);
+}
+
+unsigned weapon_action(uint32_t h) { return h ? (unsigned)LD16(h + PL_ACT_ST) << 16 | LD16(h + PL_ACT_NO) : 0; }
+
+bool weapon_moving(uint32_t h) { return h && (LD16(h + PL_ACT_ST) & 0x7fff) == 0x10; }

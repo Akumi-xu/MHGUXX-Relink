@@ -2,6 +2,7 @@
 // controls' R icon and auto-run (complete state: weapon out, being drawn or still in the sheathe animation).
 // Ported from MHGU-Relink's runtime/hle/weapon.c; the measurements are in docs/GAME-ACTIONS.md (Weapon out / away flag).
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -19,6 +20,18 @@ int weapon_drawn(void);
 // sheathe starts, but keeps +0x4B5 and +0x114C set until the weapon is actually away. 1 when there is no hunter
 // (town, hub, a menu).
 int weapon_sheathed(void);
+// --- bow / bowgun helpers (ported for the lock-on: aimed tracking and locked shots) ---
+enum { WEAPON_BOW = 1, WEAPON_BOWGUN };
+// 1 a bow, 2 a bowgun (heavy or light), 0 anything else (or no hunter)
+int weapon_ranged(uint32_t hunter);
+// The game's option Bow Controls: 0 Type 1, 1 Type 2
+int weapon_bow_type(void);
+// The hunter is aiming (R held / native aim actions / the aim handler ran this frame)
+bool weapon_aiming(uint32_t hunter);
+// The hunter's current action, st << 16 | no
+unsigned weapon_action(uint32_t hunter);
+// The hunter is in an action of the weapon's own (a shot, a reload), not a roll or a stagger
+bool weapon_moving(uint32_t hunter);
 
 #ifdef __cplusplus
 }

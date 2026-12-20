@@ -41,7 +41,7 @@
 static const char *const s_ctl_names[TOUCH_CTL_COUNT] = {
     "stick_l", "stick_r", "a", "b", "x", "y", "xa", "l", "r", "zl", "zr", "plus", "minus", "dpad", "l3", "r3",
     "autorun", "home", "capture", "anvil",
-    "combo1", "combo2", "combo3", "combo4", "combo5", "combo6", "right_stick_toggle", "dpad_toggle",
+    "combo1", "combo2", "combo3", "combo4", "combo5", "combo6", "right_stick_toggle", "dpad_toggle", "lock",
 };
 
 enum { ANCHOR_LEFT, ANCHOR_RIGHT, ANCHOR_CENTER };
@@ -94,6 +94,8 @@ static const TouchDefault s_defaults_wide[TOUCH_CTL_COUNT] = {
     // visibility toggles: right stick (right of centre) and D-pad (left of centre) near the bottom
     {ANCHOR_CENTER, 0.050f, 0.900f, 0.075f, false},
     {ANCHOR_CENTER, -0.050f, 0.900f, 0.075f, false},
+    // monster lock-on button (in quests while LockOn is on): 0.20 height units from the right edge, mid height
+    {ANCHOR_RIGHT, 0.200f, 0.500f, 0.048f, false},
 };
 static const TouchDefault s_defaults_narrow[TOUCH_CTL_COUNT] = {
     // stick_l, stick_r
@@ -132,6 +134,7 @@ static const TouchDefault s_defaults_narrow[TOUCH_CTL_COUNT] = {
     // visibility toggles: right stick and D-pad, clear of the narrow table's D-pad and R3 (both hidden at start)
     {ANCHOR_CENTER, 0.1033f, 0.900f, 0.070f, false},
     {ANCHOR_CENTER, 0.0283f, 0.900f, 0.070f, false},
+    {ANCHOR_RIGHT, 0.200f, 0.500f, 0.048f, false},
 };
 
 static const TouchDefault *default_table(float aspect) {
@@ -484,6 +487,7 @@ static bool s_autorun_ok = true;  // the last input state allows auto-run / rim 
 static uint32_t s_combo_masks[TOUCH_COMBO_COUNT];  // combined buttons: the game buttons each presses (0: not set)
 static char s_combo_labels[TOUCH_COMBO_COUNT][TOUCH_COMBO_LABEL_MAX];
 static bool s_show_dpad, s_show_rstick;  // the right stick and D-pad start hidden; their toggle buttons flip these
+static bool s_lock_available;            // the lock-on button shows in quests while LockOn is on (host_input sets it)
 static unsigned s_wants;  // TOUCH_WANT_* taps queued for the next touch_input
 
 // ---- combined buttons and visibility toggles
@@ -524,6 +528,8 @@ bool touch_control_toggled(int ctl) {
     return false;
 }
 
+void touch_set_lock_available(bool available) { s_lock_available = available; }
+
 static void release_ctl(int ctl) {
     for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
         if (s_fingers[i].used && s_fingers[i].ctl == ctl) memset(&s_fingers[i], 0, sizeof s_fingers[i]);
@@ -563,6 +569,7 @@ static bool ctl_shown(int ctl) {
     if (!valid_ctl(ctl) || live_layout()->ctl[ctl].hidden) return false;
     if (ctl == TOUCH_CTL_STICK_R) return s_show_rstick;
     if (ctl == TOUCH_CTL_DPAD) return s_show_dpad;
+    if (ctl == TOUCH_CTL_LOCK) return s_lock_available;
     if (ctl == TOUCH_CTL_AUTORUN) return autorun_shown();
     if (ctl >= TOUCH_CTL_COMBO1 && ctl <= TOUCH_CTL_COMBO6) return s_combo_masks[ctl - TOUCH_CTL_COMBO1] != 0;
     return true;
@@ -662,6 +669,7 @@ void touch_finger_up(int finger) {
             case TOUCH_CTL_AUTORUN: s_autorun = !s_autorun; break;
             case TOUCH_CTL_RSTICK_TOGGLE: touch_set_show(TOUCH_CTL_STICK_R, !s_show_rstick); break;
             case TOUCH_CTL_DPAD_TOGGLE: touch_set_show(TOUCH_CTL_DPAD, !s_show_dpad); break;
+            case TOUCH_CTL_LOCK: s_wants |= TOUCH_WANT_LOCK; break;
             case TOUCH_CTL_HOME: s_wants |= TOUCH_WANT_MENU; break;
             case TOUCH_CTL_CAPTURE: s_wants |= TOUCH_WANT_SCREENSHOT; break;
             case TOUCH_CTL_ANVIL: s_wants |= TOUCH_WANT_FORGE; break;

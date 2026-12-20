@@ -151,6 +151,7 @@ static void fresh(void) {
     // Most tests drive the right stick and D-pad; the game starts with them hidden behind their toggle buttons.
     touch_set_show(TOUCH_CTL_STICK_R, true);
     touch_set_show(TOUCH_CTL_DPAD, true);
+    touch_set_lock_available(true);
     touch_set_combos(NULL, NULL);
     (void)remove(TMP_TMP_PATH);
 }
@@ -181,6 +182,7 @@ static const TestDef defs_wide[TOUCH_CTL_COUNT] = {
     {"combo5", TC, 0.085f, 0.470f, 0.085f, false},  {"combo6", TC, 0.085f, 0.580f, 0.085f, false},
     {"right_stick_toggle", TC, 0.050f, 0.900f, 0.075f, false},
     {"dpad_toggle", TC, -0.050f, 0.900f, 0.075f, false},
+    {"lock", TR, 0.200f, 0.500f, 0.048f, false},
 };
 static const TestDef defs_narrow[TOUCH_CTL_COUNT] = {
     {"stick_l", TL, 0.205f, 0.735f, 0.300f, false}, {"stick_r", TR, 0.500f, 0.735f, 0.240f, false},
@@ -198,6 +200,7 @@ static const TestDef defs_narrow[TOUCH_CTL_COUNT] = {
     {"combo5", TC, 0.085f, 0.470f, 0.085f, false},  {"combo6", TC, 0.085f, 0.580f, 0.085f, false},
     {"right_stick_toggle", TC, 0.1033f, 0.900f, 0.070f, false},
     {"dpad_toggle", TC, 0.0283f, 0.900f, 0.070f, false},
+    {"lock", TR, 0.200f, 0.500f, 0.048f, false},
 };
 
 static const TestDef *test_defs(float aspect) { return aspect >= 1.60f ? defs_wide : defs_narrow; }
@@ -286,6 +289,7 @@ static void test_registry_and_names(void) {
     CHECK(!strcmp(touch_control_name(TOUCH_CTL_COMBO6), "combo6"), "combo6 at its enum");
     CHECK(!strcmp(touch_control_name(TOUCH_CTL_RSTICK_TOGGLE), "right_stick_toggle"), "right_stick_toggle at its enum");
     CHECK(!strcmp(touch_control_name(TOUCH_CTL_DPAD_TOGGLE), "dpad_toggle"), "dpad_toggle at its enum");
+    CHECK(!strcmp(touch_control_name(TOUCH_CTL_LOCK), "lock"), "lock at its enum");
 }
 
 // The defaults must not overlap each other (height units) and their circles must stay inside the window.
@@ -1711,6 +1715,21 @@ static void test_toggles_and_combos(void) {
     fresh();
     State s;
     float x, y;
+
+    // The monster lock-on button: shown only while host_input says a quest with LockOn is on; a tap queues
+    // TOUCH_WANT_LOCK (the host toggles the lock; the button itself only reports the tap).
+    touch_set_lock_available(false);
+    ctl_center(TOUCH_CTL_LOCK, &x, &y);
+    CHECK(touch_control_at(x, y, asp_16_9()) != TOUCH_CTL_LOCK, "unavailable lock button not hit");
+    CHECK(!touch_control_rect(TOUCH_CTL_LOCK, 1920.0f, 1080.0f, NULL, NULL, NULL), "unavailable lock button not shown");
+    tap_ctl(1, TOUCH_CTL_LOCK);
+    CHECK((frame_zero(&s, 0, false) & TOUCH_WANT_LOCK) == 0, "hidden lock button queues nothing");
+    touch_set_lock_available(true);
+    CHECK(touch_control_rect(TOUCH_CTL_LOCK, 1920.0f, 1080.0f, NULL, NULL, NULL), "available lock button shown");
+    CHECK(touch_control_at(x, y, asp_16_9()) == TOUCH_CTL_LOCK, "available lock button hit");
+    tap_ctl(1, TOUCH_CTL_LOCK);
+    CHECK((frame_zero(&s, 0, false) & TOUCH_WANT_LOCK) != 0, "lock button tap queues TOUCH_WANT_LOCK");
+    CHECK((frame_zero(&s, 0, false) & TOUCH_WANT_LOCK) == 0, "TOUCH_WANT_LOCK is one-shot");
 
     // Game start: the right stick and D-pad are hidden, but their toggle buttons are shown; target controls are not
     // hit or drawn while hidden.

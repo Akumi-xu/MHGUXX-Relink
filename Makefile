@@ -800,6 +800,13 @@ test-touch-arts:
 	$(CC) -O2 -Wall -Wextra -Iruntime tests/test_touch_arts.c runtime/touch_arts.c -lm -o $(O)/settings-test/test-touch-arts$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-touch-arts$(if $(filter windows,$(PLATFORM)),.exe)
 
+# Monster lock-on state and rules (runtime/lock_on.c): toggle, follow pause, idle drop, PersistentLockOn, menus.
+.PHONY: test-lock
+test-lock:
+	@mkdir -p $(O)/settings-test
+	$(CC) -O2 -Wall -Wextra -Iruntime tests/test_lock.c runtime/lock_on.c -lm -o $(O)/settings-test/test-lock$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-lock$(if $(filter windows,$(PLATFORM)),.exe)
+
 # The touch icon sets: names, dynamic per-weapon/style icons, and the SVG rasterizer (NanoSVG).
 .PHONY: test-touch-icons
 test-touch-icons:
