@@ -2,7 +2,7 @@
 # SDL's Java sources (javac + d8 -> classes.dex), the manifest (aapt2), the assets, then the libraries (without their
 # debug info, stored uncompressed and 16 KB aligned: Android maps them straight from the APK; the build folder keeps
 # them whole, for symbols in crash backtraces), aligned (zipalign) and signed (apksigner).
-#   make PLATFORM=android ABI=x86_64            build-android/mhgurecomp.apk: every ABI built so far
+#   make PLATFORM=android ABI=x86_64            build-android/MHGUXX-Relunk.apk: every ABI built so far
 #                                                 (build-android/lib/<abi>/), signed with the SDK's debug key
 #   make PLATFORM=android ABI=x86_64 install    that APK onto the running emulator / the connected phone (adb)
 #   make PLATFORM=android dist VERSION=0.13.0   the release: dist/Android-MHGUXX-Relunk.<version>.apk, arm64-v8a only,
@@ -15,7 +15,7 @@ BUILD_TOOLS := $(lastword $(sort $(wildcard $(ANDROID_SDK)/build-tools/*)))
 ANDROID_JAR := $(lastword $(sort $(wildcard $(ANDROID_SDK)/platforms/android-*/android.jar)))
 TARGET_API  := $(patsubst android-%,%,$(notdir $(patsubst %/,%,$(dir $(ANDROID_JAR)))))
 ADB         := $(ANDROID_SDK)/platform-tools/adb
-APK         := $(B)/mhgurecomp.apk
+APK         := $(B)/MHGUXX-Relunk.apk
 APK_O       := obj-android/apk
 JAVA_SRC    := $(SDL3_DIR)/src/android-project/app/src/main/java/org/libsdl/app
 APP_JAVA    := $(wildcard android/java/io/github/morerokk/mhgurecomp/*.java)  # (the app's own: the import)

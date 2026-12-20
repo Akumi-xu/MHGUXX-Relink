@@ -380,7 +380,7 @@ Makefile fetches and builds the pinned sources otherwise.) The Android APK build
 (the touch sources are picked up by the wildcard in `RT_SRC`/`RT_OBJ`, and `RTFLAGS` includes
 `third_party/nanosvg`). The icon rendering was compared against `rsvg-convert`, the pure logic and ImGui panel are
 covered by the host tests, and a real `arm64-v8a` APK was built here (without game code, which needs the game dump):
-`build-android/mhgurecomp.apk` held all 3584 SVGs + LICENSE/README under `assets/touch-icons/`, and `libmain.so`
+`build-android/MHGUXX-Relunk.apk` held all 3584 SVGs + LICENSE/README under `assets/touch-icons/`, and `libmain.so`
 defined the touch symbols (`nm` checked). An earlier APK was installed on a OnePlus phone (PLR110, Android 17) and
 the on-screen controls, host settings and save directory were exercised there; the newest batch (112-icon mapping,
 combined buttons, hidden-by-default right stick/D-pad with toggles, Hunter Art taps, release-latched auto-run/rim

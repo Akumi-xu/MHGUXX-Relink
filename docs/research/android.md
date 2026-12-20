@@ -25,7 +25,7 @@ Needs the Android SDK (default /c/Android/Sdk, or ANDROID_HOME) with `ndk`, `cma
 
     make PLATFORM=android ABI=x86_64 -j16        # the emulator's ABI: build-android/lib/x86_64, the APK
     make PLATFORM=android ABI=arm64-v8a -j16     # phones; the APK then holds both ABIs
-    make PLATFORM=android ABI=x86_64 install     # adb install -r build-android/mhgurecomp.apk
+    make PLATFORM=android ABI=x86_64 install     # adb install -r build-android/MHGUXX-Relunk.apk
 
 The release (`make dist VERSION=...` on Windows, or `make PLATFORM=android dist VERSION=...`) is
 `dist/Android-MHGUXX-Relunk.<version>.apk`: arm64-v8a only (x86_64 is for the emulator; it would double the download),
