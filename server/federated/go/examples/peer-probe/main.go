@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-only
-// Based on the MIT-licensed original hub server, Copyright (c) 2026 Rokk; MIT notice kept in LICENSE-MIT as attribution.
+// SPDX-License-Identifier: MulanPSL-2.0
+// Federation code Copyright (c) 2026 MEKCCK / MHRelink; based on the original hub server, Copyright (c) 2026 Rokk; its MIT notice is in the repository's THIRD_PARTY_NOTICES.
 
 // peer-probe is a standard-library-only example of the MHGF v3 control protocol.
 // See docs/FEDERATION.md for the wire format and a local example.

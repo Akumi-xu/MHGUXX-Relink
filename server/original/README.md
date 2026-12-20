@@ -195,3 +195,9 @@ without a new server, as long as it copes with this one ignoring the addition.
 Safety: sizes capped, every NetworkInfo checked before it is listed, LIST / JOIN / FIND / PRESENCE rate limited per IP address,
 connections and hubs per IP address limited, handshakes time out, the relay only forwards between the two ends of a
 pair it made (never to an address a client names) and a relayed datagram is always smaller than the one received.
+
+## License
+
+The original Go hub server is Copyright (c) 2026 Rokk; its MIT License notice is retained in
+[`../../THIRD_PARTY_NOTICES`](../../THIRD_PARTY_NOTICES). The rest of the servers and this fork are distributed under the
+repository's Mulan Permissive Software License, Version 2 ([`../../LICENSE`](../../LICENSE)).

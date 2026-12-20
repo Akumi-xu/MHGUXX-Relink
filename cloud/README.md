@@ -1,16 +1,12 @@
-# MHGU CLOUD · Relink
+# MHGU CLOUD · MHRelink
 
-本目录的 CLOUD 集成和存档转换代码按 MIT 许可提供，见 [LICENSE](LICENSE)。第三方依赖保留各自的许可，见 [Android](licenses/Android-dependencies.txt) 和 [Windows](licenses/PC-dependencies.txt)。宿主 Relink 沿用仓库根目录的 LICENSE 及 THIRD_PARTY_NOTICES。
+本目录的 CLOUD 集成和存档转换代码随本仓库采用木兰宽松许可证第 2 版（MulanPSL-2.0，见仓库根目录 `../LICENSE`），作者署名为 MEKCCK 与 NovemLaurant (CLOUD integration)，署名保留在仓库根目录 [`../THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES)。第三方依赖保留各自的许可，见 [`licenses/Android-dependencies.txt`](licenses/Android-dependencies.txt) 和 [`licenses/PC-dependencies.txt`](licenses/PC-dependencies.txt)。
 
-## 来源
+## 实现说明
 
-适配目标为 MHRelink/MHGU-XX-Relink，基线提交 `8fe0e4650367b66366e78a13f90eaf58c9990309`。
-
-转换和网络模块来自 MEKCCK 及 MHGU-Relink contributors 的 `MHGU-Relink-main.zip`。归档注释为 `f2420f096cc65d1582aa464a1858793945d2b9f1`，SHA-256 为 `3c2f632c1f82cb8c16808d769ebef6588aebc3bd18763de14260d3d0a006f4ad`。
-
-- 安卓采用原包的 `android/app/src/main/java/io/github/mhsave/` 和六个网络依赖 JAR。SaveConverter、SaveArchive 和 ZipExporter 沿用原文件。WebDavClient 在校验来源后按解码后的路径段匹配目录，兼容中文路径的大小写百分号编码，区分目录不存在和空目录。界面及存档写入由宿主包内的 CloudActivity 和 CloudFiles 负责。
-- Windows 使用原包的 `crates/mhgu-cloud`（本仓库位于 `cloud/pc`），独立构建 Cargo 包。转换器 convert.rs 保持原样。新增 local.rs 实现本地备份和安全写入。dav.rs 增加下载后布局检查，lib.rs 和 runtime/cloud.h 接入本地操作。runtime/cloud_panel.cpp 在游戏设置界面中调用 DLL。
-- 两端均使用现有游戏存档作为目标格式模板。转换库可双向转换。游戏里的下载操作将 MHXX 转为 MHGU，上传写入 MHGU 目录。
+- 安卓端位于 `android/java/io/github/mhsave/`（`SaveConverter`、`SaveArchive`、`ZipExporter`、`WebDavClient`）和 `android/libs/` 的六个网络依赖 JAR。`WebDavClient` 按解码后的路径段匹配目录，兼容中文路径的大小写百分号编码，区分目录不存在和空目录。界面及存档写入由 `CloudActivity` 和 `CloudFiles` 负责。
+- Windows 端为 `cloud/pc` 的独立 Cargo 包：`convert.rs` 负责存档转换，`local.rs` 负责本地备份和安全写入，`dav.rs` 处理 WebDAV 与下载后布局检查，`lib.rs` 与 `runtime/cloud.h`、`runtime/cloud_panel.cpp` 接入游戏设置界面。
+- 两端均使用现有游戏存档作为目标格式模板，转换库可双向转换。游戏里的下载操作将 MHXX 转为 MHGU，上传写入 MHGU 目录。
 
 ## 使用
 

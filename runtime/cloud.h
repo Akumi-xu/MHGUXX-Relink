@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MulanPSL-2.0
+// Copyright (c) 2026 MEKCCK and NovemLaurant
 // PC cloud saves (JianguoYun WebDAV). The Rust crate cloud/pc does the network, TLS, ZIP and
 // GU <-> MHXX conversion work; this is the C surface used by the settings/cloud page. All calls are blocking.
 #pragma once

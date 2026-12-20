@@ -41,12 +41,11 @@ code from them is used here — see [`NOTICE.md`](NOTICE.md).
 
 ## License
 
-The whole directory is distributed under the GNU General Public License, version
-3 only (`GPL-3.0-only`), not MIT: see [`LICENSE`](LICENSE) and
-[`NOTICE.md`](NOTICE.md). These servers are based on the original hub server in
-[`../original/`](../original/), Copyright (c) 2026 Rokk, and the MIT notice
-required for that code is kept in [`LICENSE-MIT`](LICENSE-MIT) as attribution.
-The original server in [`../original/`](../original/) keeps its MIT notice in
-[`LICENSE-MIT`](LICENSE-MIT) as attribution; the rest of MHGU Recomp keeps its own licenses
-(this fork's code under MulanPSL-2.0; the original upstream project's attribution is retained
-in [`../../THIRD_PARTY_NOTICES`](../../THIRD_PARTY_NOTICES)).
+The Go, Python and Rust federation implementations, tests, examples and documentation in
+this directory were written by MEKCCK / MHRelink and are distributed under the repository's
+Mulan Permissive Software License, Version 2 ([`../../LICENSE`](../../LICENSE)), Copyright
+(c) 2026 MEKCCK. They are based on the original hub server in
+[`../original/`](../original/), Copyright (c) 2026 Rokk; its attribution and original MIT
+notice are retained in [`../../THIRD_PARTY_NOTICES`](../../THIRD_PARTY_NOTICES) (see also
+[`NOTICE.md`](NOTICE.md)). Third-party dependencies keep their own licenses (Go modules,
+Python `cryptography`, Rust crates).

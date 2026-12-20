@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 MHGU-Relink contributors
+// SPDX-License-Identifier: MulanPSL-2.0
+// Copyright (c) 2026 MEKCCK and NovemLaurant
 
 //! Deterministic MHGU (Switch) <-> MHXX (3DS) save conversion.
 //!

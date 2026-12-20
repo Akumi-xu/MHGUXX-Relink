@@ -1,7 +1,7 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 MHGU-Relink contributors
+// SPDX-License-Identifier: MulanPSL-2.0
+// Copyright (c) 2026 MEKCCK and NovemLaurant
 
-//! JianguoYun WebDAV cloud saves for MHGU Relink.
+//! JianguoYun WebDAV cloud saves for MHRelink.
 //!
 //! This crate implements the small C surface declared in `runtime/cloud.h`: blocking
 //! connection tests, folder listing, upload with a read-back check, and download with

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 NovemLaurant
+// SPDX-License-Identifier: MulanPSL-2.0
+// Copyright (c) 2026 MEKCCK and NovemLaurant
 package io.github.morerokk.mhgurecomp;
 
 import io.github.mhsave.*;

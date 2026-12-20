@@ -1,10 +1,11 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MulanPSL-2.0
+# Federation code Copyright (c) 2026 MEKCCK / MHRelink; based on the original hub server, Copyright (c) 2026 Rokk; its MIT notice is in the repository's THIRD_PARTY_NOTICES.
 
 [package]
 name = "mhgu-hub"
 version = "0.3.1"
 edition = "2021"
-license = "GPL-3.0-only"
+license = "MulanPSL-2.0"
 description = "MHGU hub server with MHGF v3 federation"
 
 [dependencies]

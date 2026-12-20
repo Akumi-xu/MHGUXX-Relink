@@ -267,7 +267,7 @@ Escape、Insert、F1 以及 F7 到 F12 被重编译层保留，无法绑定。
 
 ### 联邦服务器
 
-除了 [server/original/](server/original/) 中的原版 Go 服务器（[构建与运行](server/original/README.md)），仓库还在 [server/federated/](server/federated/) 下提供了 Go、Python/asyncio 和 Rust/tokio 三种联邦服务器。它们保持原版服务器面向游戏的协议不变，并增加 **MHGF v3**：TLS 控制面、签名服务器广告、对等发现（`PEERS3`），以及直连或打洞连接（中继作为后备），让不同大厅服务器上的玩家能够互相发现并加入对方的集会所（同一游戏端口还同时支持五款游戏）。参见 [server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md)、[docs/FEDERATION-V3.md](docs/FEDERATION-V3.md) 和发布说明 [docs/RELEASE-V3.md](docs/RELEASE-V3.md)。`server/federated/` 是单独的作品，采用 **GPL-3.0-only**；见[许可证](#许可证)。
+除了 [server/original/](server/original/) 中的原版 Go 服务器（[构建与运行](server/original/README.md)），仓库还在 [server/federated/](server/federated/) 下提供了 Go、Python/asyncio 和 Rust/tokio 三种联邦服务器。它们保持原版服务器面向游戏的协议不变，并增加 **MHGF v3**：TLS 控制面、签名服务器广告、对等发现（`PEERS3`），以及直连或打洞连接（中继作为后备），让不同大厅服务器上的玩家能够互相发现并加入对方的集会所（同一游戏端口还同时支持五款游戏）。参见 [server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md)、[docs/FEDERATION-V3.md](docs/FEDERATION-V3.md) 和发布说明 [docs/RELEASE-V3.md](docs/RELEASE-V3.md)。联邦服务器由 MEKCCK / MHRelink 编写，随本仓库采用 MulanPSL-2.0 许可；原版 hub 服务器的 MIT 声明保留在 `THIRD_PARTY_NOTICES` 中。
 
 如果想和好友一起玩，也可以不用 LDN 服务器进行多人游戏。主机需要转发相应端口（默认 39500 TCP/UDP），所有客户端都要在 .ini 文件中填写主机的 IP 地址。（`Join = xxx.xxx.xxx.xxx`）
 
@@ -317,7 +317,7 @@ RoomPassword =       ; optional: a password for the room
 - 在「连接设置」中填写坚果云登录邮箱，以及为「MHGU CLOUD」生成的应用密码（坚果云网页版 → 账户信息 → 安全选项 → 第三方应用管理），然后保存并测试连接。凭据保存在 Windows 凭据管理器 / Android Keystore 中，不写入 `mhgurecomp.ini`。
 - **请先在本机建立 MHGU 存档**，并在恢复或覆盖存档前回到游戏标题界面；上传、下载或恢复期间不要进入游戏或保存进度。Windows 首次使用前，请在坚果云根目录创建 `MH存档` 文件夹，并在其中创建 `MHGU` 和 `MHXX` 两个子目录；Android 首次上传会自动创建 `MHGU`。
 - **Windows** 需要程序旁有 `mhgu_cloud.dll`，并需要 Cargo（Rust stable）来构建它；正常构建和发布包会放在那里。**Android** 已内置该界面和网络依赖（`android/libs/`）。
-- 完整说明（目录约定、各操作说明、归档位置、构建与离线测试命令、Android WebDAV 列表兼容性测试）见 [cloud/README.md](cloud/README.md)。该功能是单独的 MIT 许可作品；版权人与依赖声明见 [cloud/LICENSE](cloud/LICENSE) 和 [cloud/licenses/](cloud/licenses/)，发布物会以 `licenses/MHGUCloud.txt` 与 `MHGUCloud-ThirdParty.txt` 分发。请勿提交个人存档或账号凭据。
+- 完整说明（目录约定、各操作说明、归档位置、构建与离线测试命令、Android WebDAV 列表兼容性测试）见 [cloud/README.md](cloud/README.md)。该功能随本仓库采用 MulanPSL-2.0 许可；作者署名（MEKCCK 与 NovemLaurant，CLOUD integration）保留在 `THIRD_PARTY_NOTICES`，第三方依赖声明见 [cloud/licenses/](cloud/licenses/)（发布物以 `licenses/MHGUCloud-ThirdParty.txt` 分发）。请勿提交个人存档或账号凭据。
 
 ## 赠送内容
 
@@ -457,7 +457,7 @@ make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 
 版本号来自 `git describe --tags`。不是恰好对应某个标签的构建（`0.10.3-4-gabc1234`）永远不会自我更新，因此开发版构建不会被正式版本替换（`--update-force` 可以强制更新）。用于测试更新器的选项：`--update-no-launch`（更新后不启动游戏）和 `MHGU_UPDATE_API=<url>`（另一个“latest release”地址）。
 
-`make` 会在 `licenses\` 中放入每份副本必须附带的全部内容：本项目的 `LICENSE.txt`（MulanPSL-2.0）、`THIRD_PARTY_NOTICES.txt`（第三方声明、上游署名与编译进程序的代码）、FFmpeg 的许可证，在 Windows 上还有附带 DLL 所对应的 MSYS2 软件包以及链接进程序的库的许可证。MHGU CLOUD 功能自身的许可证与依赖声明以 `MHGUCloud.txt` 和 `MHGUCloud-ThirdParty.txt` 分发（APK 的 `assets/licenses/` 中也有）。`licenses\README.txt` 列出了它们的版本以及对应源码的确切位置，并包含一份针对其中 LGPL DLL（libiconv，SDL3 使用它）源码的书面提供承诺：发布版本的人就是作出这项承诺的人，所以请把这些源码保留三年（其中给出的 MSYS2 地址是一份副本）。
+`make` 会在 `licenses\` 中放入每份副本必须附带的全部内容：本项目的 `LICENSE.txt`（MulanPSL-2.0）、`THIRD_PARTY_NOTICES.txt`（第三方声明、上游与原贡献的署名/MIT 声明以及编译进程序的代码）、FFmpeg 的许可证，在 Windows 上还有附带 DLL 所对应的 MSYS2 软件包以及链接进程序的库的许可证。MHGU CLOUD 的第三方依赖声明以 `MHGUCloud-ThirdParty.txt` 分发（APK 的 `assets/licenses/` 中也有）。`licenses\README.txt` 列出了它们的版本以及对应源码的确切位置，并包含一份针对其中 LGPL DLL（libiconv，SDL3 使用它）源码的书面提供承诺：发布版本的人就是作出这项承诺的人，所以请把这些源码保留三年（其中给出的 MSYS2 地址是一份副本）。
 
 exe 首次启动时会创建 `mods` 和 `cheats` 文件夹以及 ini 文件。之后玩家按上文所述放入自己的 `data\`。
 
@@ -503,19 +503,15 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 | `updater/` | `mhgurecomp-updater`：把 GitHub 上的最新版本安装到游戏文件夹中，然后启动游戏 |
 | `docs/` | `STATUS.md`：进度、设计笔记、逆向工程发现、调试选项；`TOUCH-CONTROLS.md`、`FEDERATION.md`、`FEDERATION-V3.md`、`RELEASE-V3.md`、`SETTINGS_UI.md` |
 | `android/` | Android 应用：清单文件、Java Activity（含 MHGU CLOUD 界面与 `mhsave` 转换器）、`android/libs/` 云存档 JAR 以及 APK 构建（`apk.mk`） |
-| `server/` | 用于在线多人游戏的大厅（LDN）服务器：`server/original/`（原版 Go 服务器，[构建与运行](server/original/README.md)）与 `server/federated/`（Go、Python、Rust 的 MHGF v3 联邦实现，GPL-3.0-only）；总览见 [server/README.md](server/README.md) |
-| `cloud/` | MHGU CLOUD：Windows Rust 包（`cloud/pc`）、Java 转换器与测试、`cloud/LICENSE`、`cloud/licenses/` 依赖声明与 [cloud/README.md](cloud/README.md) 说明 |
+| `server/` | 用于在线多人游戏的大厅（LDN）服务器：`server/original/`（原版 Go 服务器，[构建与运行](server/original/README.md)）与 `server/federated/`（Go、Python、Rust 的 MHGF v3 联邦实现）；总览见 [server/README.md](server/README.md) |
+| `cloud/` | MHGU CLOUD：Windows Rust 包（`cloud/pc`）、Java 转换器与测试、`cloud/licenses/` 依赖声明与 [cloud/README.md](cloud/README.md) 说明 |
 | `tests/` | 仅在宿主端运行、不需要游戏文件的测试（设置、设置菜单、翻译） |
 | `third_party/` | 编译进程序的库的固定版本源码（SDL3、shaderc、FFmpeg、ImGui、FSR） |
 | `extras/` | `cheats/`：玩家可以复制到自己 `cheats` 文件夹中的金手指文件；`pipelines.list`；`touch-icons/`：32 套触控图标（GPL-3.0-only，见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)） |
 
 ## 许可证
 
-本 fork 中 MHGU Recomp 的代码采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)；原上游项目采用 MIT 许可证，版权归 Rokk 所有（Copyright (c) 2026 Rokk），本仓库按 MIT 许可证的要求在 `THIRD_PARTY_NOTICES` 中保留其署名。本项目基于 LAS Recomp 和 Forge 的代码，并附带 cimgui 和 Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）以及 FSR-Vulkan，它们同样采用 MIT 许可证：见 `THIRD_PARTY_NOTICES`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。
-
-`cloud/` 中的 MHGU CLOUD 云存档集成与存档转换代码（Windows Rust 包、Android `mhsave` 转换器与 `CloudActivity`/`CloudFiles`、`android/libs/`、`runtime/cloud.h` 与 `runtime/cloud_panel.*`）是单独的作品，采用 MIT 许可证，版权归 MEKCCK、MHGU-Relink contributors 与 NovemLaurant（CLOUD integration）所有（Copyright (c) 2026 MEKCCK；Copyright (c) 2026 MHGU-Relink contributors；Copyright (c) 2026 NovemLaurant (CLOUD integration)）；见 `cloud/LICENSE`，其第三方依赖的许可见 `cloud/licenses/`。
-
-例外：`server/federated/` 下的联邦服务端是单独的作品，以 GNU 通用公共许可证第 3 版、且仅限此版本（`GPL-3.0-only`）发布，见 `server/federated/LICENSE` 与 `server/federated/NOTICE.md`。它们基于 `server/original/` 的原版 Go 服务端（MIT 许可证，Copyright (c) 2026 Rokk），其 MIT 声明按 MIT 许可证的要求保留在 `server/federated/LICENSE-MIT` 中作为署名。原版服务端及 MHGU Recomp 其余代码仍保持各自的许可证。
+本仓库中的 MHGU Recomp（包括 `cloud/` 的 MHGU CLOUD 云存档功能与 `server/federated/` 的联邦服务器）采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)，原项目版权归 Rokk 所有（Copyright (c) 2026 Rokk，原以 MIT 许可证发布），其 MIT 许可声明保留在 `THIRD_PARTY_NOTICES` 中。MHGU CLOUD 云存档功能由 MEKCCK 与 NovemLaurant（CLOUD integration）编写；联邦服务器由 MEKCCK / MHRelink 编写，基于原版 hub 服务器（Copyright (c) 2026 Rokk）。它们的署名保留在 `THIRD_PARTY_NOTICES` 中（其中也保留了原上游项目与原版 hub 服务器的 MIT 声明）。第三方代码（LAS Recomp、Forge、cimgui、Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）、FSR-Vulkan 以及云存档依赖）各自保留其许可证，许可文本见 `THIRD_PARTY_NOTICES` 与 `cloud/licenses/`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。
 
 ## 法律声明
 

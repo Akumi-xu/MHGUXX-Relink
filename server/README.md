@@ -6,7 +6,7 @@ implementation; federation implementations share that base and differ only in MH
 | Directory | What |
 |---|---|
 | [`original/`](original/) | the original Go hub server (client protocol reference, no federation; MIT) |
-| [`federated/`](federated/) | federated hub servers (MHGF v3; GPL-3.0-only): overview, shared license/notice, examples |
+| [`federated/`](federated/) | federated hub servers (MHGF v3; MulanPSL-2.0): overview, notice, examples |
 | [`federated/go/`](federated/go/) | Go federation implementation (MHGF v3) |
 | [`federated/python/`](federated/python/) | Python/asyncio federation implementation (MHGF v3) |
 | [`federated/rust/`](federated/rust/) | Rust/tokio federation implementation (MHGF v3) |
@@ -48,11 +48,12 @@ Overview and two-hub examples: [`federated/README.md`](federated/README.md).
 
 ## License
 
-- [`original/`](original/) is the original Go hub server, Copyright (c) 2026 Rokk, under the MIT License; its MIT
-  notice is kept in [`federated/LICENSE-MIT`](federated/LICENSE-MIT) as attribution.
-- [`federated/`](federated/) is under the GNU General Public License, version 3 only (`GPL-3.0-only`):
-  see [`federated/LICENSE`](federated/LICENSE), [`federated/NOTICE.md`](federated/NOTICE.md) and
-  [`federated/LICENSE-MIT`](federated/LICENSE-MIT) (the upstream MIT notice, kept as attribution).
-- The rest of this fork keeps its own licenses: the fork's code is under MulanPSL-2.0
-  (see [`../LICENSE`](../LICENSE)); the original upstream project's attribution is retained in
-  [`../THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES).
+The hub servers in this directory are distributed under the repository's Mulan Permissive Software License,
+Version 2 ([`../LICENSE`](../LICENSE)), Copyright (c) 2026 MEKCCK.
+
+- [`original/`](original/) is the original Go hub server, Copyright (c) 2026 Rokk; its MIT License notice is
+  retained in [`../THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES).
+- [`federated/`](federated/) (Go, Python and Rust) was written by MEKCCK / MHRelink and is based on `original/`;
+  its attribution and the original MIT notice of the hub server are retained in
+  [`../THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES) (see also [`federated/NOTICE.md`](federated/NOTICE.md)).
+- Third-party libraries keep their own licenses (Go module dependencies, Python `cryptography`, Rust crates).

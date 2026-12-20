@@ -404,10 +404,9 @@ $(O)/rt/cloud_panel.o: runtime/cloud_panel.cpp runtime/cloud_panel.h runtime/clo
 	@mkdir -p $(dir $@)
 	$(CXX) -std=c++17 $(IMGUIFLAGS) -Wall -Iruntime -c $< -o $@
 
-$(B)/mhgu_cloud.dll: cloud/pc/Cargo.toml cloud/pc/Cargo.lock $(wildcard cloud/pc/src/*.rs) cloud/LICENSE cloud/licenses/PC-dependencies.txt
+$(B)/mhgu_cloud.dll: cloud/pc/Cargo.toml cloud/pc/Cargo.lock $(wildcard cloud/pc/src/*.rs) cloud/licenses/PC-dependencies.txt
 	@mkdir -p $(B)/licenses
 	cargo build --manifest-path cloud/pc/Cargo.toml --target-dir $(O)/cloud --locked --release
-	cp cloud/LICENSE $(B)/licenses/MHGUCloud.txt
 	cp cloud/licenses/PC-dependencies.txt $(B)/licenses/MHGUCloud-ThirdParty.txt
 	cp $(O)/cloud/release/mhgu_cloud.dll $@
 $(EXE): | $(B)/mhgu_cloud.dll

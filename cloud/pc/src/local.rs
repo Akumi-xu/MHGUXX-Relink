@@ -1,6 +1,6 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 NovemLaurant
-//! Local snapshots for the Relink menu. Downloads never target the live file.
+// SPDX-License-Identifier: MulanPSL-2.0
+// Copyright (c) 2026 MEKCCK and NovemLaurant
+//! Local snapshots for the MHGU CLOUD menu. Downloads never target the live file.
 use super::*;
 use std::io::Read;
 use std::path::Path;
@@ -103,7 +103,7 @@ mod tests {
     use super::*;
     #[test]
     fn verified_restore_and_busy_guard() {
-        let dir = std::env::temp_dir().join(format!("relink-local-{}-{}", std::process::id(),
+        let dir = std::env::temp_dir().join(format!("mhrelink-local-{}-{}", std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir(&dir).unwrap();
         let live = dir.join("system");

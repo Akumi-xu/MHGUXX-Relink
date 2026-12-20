@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MulanPSL-2.0
+// Federation code Copyright (c) 2026 MEKCCK / MHRelink; based on the original hub server, Copyright (c) 2026 Rokk; its MIT notice is in the repository's THIRD_PARTY_NOTICES.
 
 // MHGF v3.5 federation data sync: merged player observations (full snapshot pull every
 // minute) and signed global-ban proposals/votes (2-of-N approval, no unilateral global bans).

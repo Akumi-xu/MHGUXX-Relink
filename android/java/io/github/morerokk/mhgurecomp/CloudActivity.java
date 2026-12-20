@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 NovemLaurant
+// SPDX-License-Identifier: MulanPSL-2.0
+// Copyright (c) 2026 MEKCCK and NovemLaurant
 package io.github.morerokk.mhgurecomp;
 
 import android.app.*;
@@ -28,7 +28,7 @@ public final class CloudActivity extends Activity {
     private SharedPreferences prefs;
     private String email, password;
     private boolean busy;
-    private static final String KEY = "relink.cloud.dav";
+    private static final String KEY = "mhrelink.cloud.dav";
 
     private String protect(String value, boolean encrypt) throws Exception {
         if (value.isEmpty()) return "";
@@ -58,7 +58,7 @@ public final class CloudActivity extends Activity {
         File home = FilesFolder.get(this);
         if (path == null || home == null) { finish(); return; }
         files = new CloudFiles(new File(path), new File(home, "MHGUCloud/archives"));
-        prefs = getSharedPreferences("relink-cloud", MODE_PRIVATE);
+        prefs = getSharedPreferences("mhrelink-cloud", MODE_PRIVATE);
         email = prefs.getString("user", "");
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN |
@@ -160,7 +160,7 @@ public final class CloudActivity extends Activity {
         page.removeAllViews();
         choices.clear(); selected=0; split=0; back=parent; refresh=null;
         exit.setText(parent==null?"关闭":"返回");
-        subtitle.setText("Android  ·  Relink 3.1.0  ·  MIT.5      ");
+        subtitle.setText("Android  ·  MHRelink 3.1.0  ·  MulanPSL-2.0      ");
         help.setText("轻触选项也可操作");
         status.setText("");
         scroller.scrollTo(0,0);

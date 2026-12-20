@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 MHGU-Relink contributors
+// SPDX-License-Identifier: MulanPSL-2.0
+// Copyright (c) 2026 MEKCCK and NovemLaurant
 package io.github.mhsave;
 
 import java.io.ByteArrayInputStream;
@@ -43,8 +43,8 @@ import org.xml.sax.SAXException;
  * 15 s connect / 180 s overall limit. Responses are size-capped. Uploads use
  * {@code If-None-Match: *} (never overwrite) and are read back for a byte comparison.</p>
  *
- * <p>This class is independent MIT code: XML, ZIP and WebDAV handling were written for
- * MHGU-Relink. No credentials are ever logged.</p>
+ * <p>This class is independent code: XML, ZIP and WebDAV handling were written for
+ * MHRelink. No credentials are ever logged.</p>
  */
 public final class WebDavClient {
     public static final String BASE = "https://dav.jianguoyun.com/dav/";
@@ -182,7 +182,7 @@ public final class WebDavClient {
                 .url(url)
                 .header("Authorization", authorization)
                 .header("Accept-Encoding", "identity")
-                .header("User-Agent", "MHGU-Relink");
+                .header("User-Agent", "MHRelink");
     }
 
     private static HttpUrl rootUrl() {

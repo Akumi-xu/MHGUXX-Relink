@@ -1,54 +1,28 @@
-# License
+# License and attribution
 
-The **whole** `server/federated/` directory — the Go, Python and Rust
-implementations, their tests, examples and documentation — is licensed under the
-**GNU General Public License, version 3 only** (`GPL-3.0-only`). The full text is
-in [`LICENSE`](LICENSE).
+The Go, Python and Rust federation implementations, their tests, examples and documentation in `server/federated/`
+were written by MEKCCK / MHRelink and are distributed under the repository's Mulan Permissive Software License,
+Version 2 ([`../../LICENSE`](../../LICENSE)), Copyright (c) 2026 MEKCCK.
 
-There is deliberately no "or later" clause and no linking exception: if you
-modify one of these servers and let others use it, or distribute it, you must
-make the corresponding source available under GPL-3.0-only.
+They are based on the original hub server in [`../original/`](../original/), Copyright (c) 2026 Rokk, which was
+published under the MIT License. That attribution, and the original MIT notice, are retained in
+[`../../THIRD_PARTY_NOTICES`](../../THIRD_PARTY_NOTICES) (`MIT License`, reproduced there).
 
-## Attribution: the MIT notice
-
-These servers are based on the original hub server in
-[`../original/`](../original/), Copyright (c) 2026 Rokk, which was released under
-the MIT License. The Python and Rust implementations follow the same base design,
-and the federation layer is built on top of it.
-
-The MIT copyright and permission notice is reproduced in
-[`LICENSE-MIT`](LICENSE-MIT) and kept with every copy **because the MIT License
-requires that notice to accompany the code it covers** — it is attribution, not a
-second license for this directory. Every file here is distributed under
-GPL-3.0-only; the original code remains available from its authors under MIT.
-
-Copies of this directory obtained before 2026-12-08 were distributed under MIT,
-as the project was then licensed. Everything outside this directory keeps its
-own license: this fork's own code is under MulanPSL-2.0 (see
-[`../../LICENSE`](../../LICENSE)); the original upstream project's attribution is
-retained in [`../../THIRD_PARTY_NOTICES`](../../THIRD_PARTY_NOTICES), and the MIT
-notice of the original hub server ([`../original/`](../original/)) is in
-[`LICENSE-MIT`](LICENSE-MIT).
+Third-party dependencies keep their own licenses: Go module dependencies (`go.mod` / `go.sum`), Python's
+`cryptography` (`requirements.txt` / `pyproject.toml`), and the Rust crates (`Cargo.toml` / `Cargo.lock`).
 
 ## 中文说明
 
-`server/federated/` 目录下的**全部内容**——Go、Python、Rust 三套实现，连同测试、示例与文档——
-都按 GNU 通用公共许可证第 3 版、且**仅限此版本**（GPL-3.0-only）授权，完整文本见
-[`LICENSE`](LICENSE)。这里刻意不写 "or later"，也没有链接例外：修改后让他人使用或分发时，
-必须以 GPL-3.0-only 提供对应的完整源码。
+`server/federated/` 下的 Go、Python、Rust 三套联邦实现，连同测试、示例与文档，由 MEKCCK / MHRelink 编写，
+按本仓库的木兰宽松许可证第 2 版（[`../../LICENSE`](../../LICENSE)）分发，版权归 MEKCCK 所有
+（Copyright (c) 2026 MEKCCK）。
 
-这些服务端基于 [`../original/`](../original/) 的原版 Go 服务端（版权归 Rokk (c) 2026，原以 MIT
-发布），Python 和 Rust 版沿用同一套基础设计，联邦层在其上构建。
+它们基于 [`../original/`](../original/) 的原版 Go hub 服务端（Copyright (c) 2026 Rokk，原以 MIT 许可证发布）。
+该署名与原始 MIT 许可声明保留在 [`../../THIRD_PARTY_NOTICES`](../../THIRD_PARTY_NOTICES) 中（其中转载了
+`MIT License`）。
 
-[`LICENSE-MIT`](LICENSE-MIT) 中保留 MIT 的版权与许可声明，**只是因为 MIT 许可证要求该声明随其
-覆盖的代码一起分发**——它在这里是署名声明，不是本目录的第二许可证。本目录每个文件都按
-GPL-3.0-only 分发；原始代码仍可从其作者处按 MIT 获得。
-
-2026-12-08 之前获得的副本按当时项目的许可证以 MIT 分发。本目录之外的代码
-（runtime、android、tools 等）保持各自许可证：本分支自己的代码为 MulanPSL-2.0
-（见 [`../../LICENSE`](../../LICENSE)）；原上游项目的署名保留在
-[`../../THIRD_PARTY_NOTICES`](../../THIRD_PARTY_NOTICES)，原版 hub 服务端
-（[`../original/`](../original/)）的 MIT 声明在 [`LICENSE-MIT`](LICENSE-MIT)。
+第三方依赖各自保留其许可证：Go 模块依赖（`go.mod` / `go.sum`）、Python 的 `cryptography`
+（`requirements.txt` / `pyproject.toml`）以及 Rust crates（`Cargo.toml` / `Cargo.lock`）。
 
 ## Acknowledgements / 致谢
 

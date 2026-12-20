@@ -379,7 +379,7 @@ See [server/original/README.md](server/original/README.md) if you want to host y
 
 ### Federated hub servers
 
-Next to the original Go server in [server/original/](server/original/) ([build and run](server/original/README.md)), the repository carries federated hub servers in Go, Python/asyncio and Rust/tokio under [server/federated/](server/federated/). They keep the game-facing protocol of the original server and add **MHGF v3**: a TLS control plane, signed server advertisements, peer discovery (`PEERS3`) and direct or hole-punched connections with the relay as fallback, so players on different hub servers can find and join each other's hubs (and the five supported games share the game port). See [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md), [docs/FEDERATION-V3.md](docs/FEDERATION-V3.md) and the release notes in [docs/RELEASE-V3.md](docs/RELEASE-V3.md). `server/federated/` is a separate work under **GPL-3.0-only**; see [License](#license).
+Next to the original Go server in [server/original/](server/original/) ([build and run](server/original/README.md)), the repository carries federated hub servers in Go, Python/asyncio and Rust/tokio under [server/federated/](server/federated/). They keep the game-facing protocol of the original server and add **MHGF v3**: a TLS control plane, signed server advertisements, peer discovery (`PEERS3`) and direct or hole-punched connections with the relay as fallback, so players on different hub servers can find and join each other's hubs (and the five supported games share the game port). See [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md), [docs/FEDERATION-V3.md](docs/FEDERATION-V3.md) and the release notes in [docs/RELEASE-V3.md](docs/RELEASE-V3.md). The federation implementations were written by MEKCCK / MHRelink and are under the repository's MulanPSL-2.0 license; the original hub server's MIT notice is retained in `THIRD_PARTY_NOTICES`.
 
 You can also play multiplayer without an LDN server if you want to play with your friends. The host needs to forward the right port (39500 TCP/UDP by default), and all clients need to configure the host's IP address in their .ini file. (`Join = xxx.xxx.xxx.xxx`)
 
@@ -440,7 +440,7 @@ The build also includes **MHGU CLOUD**, a cloud save panel for Windows (inside t
 - In **Connection settings**, enter your JianguoYun login email and an application password made for "MHGU CLOUD" (Nutstore website → Account information → Security → Third-party apps), then save and test the connection. Credentials are kept in the Windows Credential Manager / Android Keystore, not in `mhgurecomp.ini`.
 - **Create an MHGU save first**, and return to the game's title screen before restoring or overwriting a save; don't enter the game or save while an upload, download or restore runs. On Windows, before the first use create the `MH存档` folder in the root of your Nutstore drive with the `MHGU` and `MHXX` folders inside; Android creates `MHGU` on the first upload.
 - **Windows** needs `mhgu_cloud.dll` beside `mhgurecomp.exe`, and Cargo (Rust stable) to build it; the normal build and release archive put it there. **Android** has the screen and its network libraries built in (`android/libs/`).
-- The full guide — directory conventions, how each action works and where archives go, build and offline check commands, and the Android WebDAV list compatibility test — is in [cloud/README.md](cloud/README.md). The feature is a separate MIT-licensed work; its copyright holders and dependency notices are in [cloud/LICENSE](cloud/LICENSE) and [cloud/licenses/](cloud/licenses/), and releases ship them in `licenses/` (as `MHGUCloud.txt` and `MHGUCloud-ThirdParty.txt`). Never commit personal saves or account credentials.
+- The full guide — directory conventions, how each action works and where archives go, build and offline check commands, and the Android WebDAV list compatibility test — is in [cloud/README.md](cloud/README.md). The feature is under the repository's MulanPSL-2.0 license; its authors' attribution (MEKCCK and NovemLaurant, CLOUD integration) is retained in `THIRD_PARTY_NOTICES`, and its third-party dependency notices are in [cloud/licenses/](cloud/licenses/) (shipped in `licenses/` as `MHGUCloud-ThirdParty.txt`). Never commit personal saves or account credentials.
 
 ## Bonus content
 
@@ -656,10 +656,9 @@ the updater: `--update-no-launch` (don't start the game afterwards) and `MHGU_UP
 release" address).
 
 `make` fills `licenses\` with everything a copy has to carry: this project's `LICENSE.txt` (MulanPSL-2.0),
-`THIRD_PARTY_NOTICES.txt` (third-party notices, upstream attribution and code compiled in), FFmpeg's license, and on Windows
-the licenses of the MSYS2 packages behind the bundled DLLs and the libraries linked in. The MHGU CLOUD feature's own
-license and dependency notices are shipped as `MHGUCloud.txt` and `MHGUCloud-ThirdParty.txt` (also inside the APK's
-`assets/licenses/`). `licenses\README.txt` lists
+`THIRD_PARTY_NOTICES.txt` (third-party notices, upstream and original-contribution attribution/MIT notices and code compiled in), FFmpeg's license, and on Windows
+the licenses of the MSYS2 packages behind the bundled DLLs and the libraries linked in. MHGU CLOUD's third-party
+dependency notices are shipped as `MHGUCloud-ThirdParty.txt` (also inside the APK's `assets/licenses/`). `licenses\README.txt` lists
 those with their versions and where their exact source is, and
 holds a written offer for the source of the LGPL DLL among them (libusb, which SDL3 uses): whoever publishes the
 release makes that offer, so keep those sources at hand for three years (the MSYS2 address it gives is one copy).
@@ -735,34 +734,28 @@ buttons), and screenshots come out black there.
 | `updater/` | `mhgurecomp-updater`: installs the latest GitHub release over the game folder, then starts the game |
 | `docs/` | `STATUS.md`: progress, design notes, reverse-engineering findings, debug options; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | the Android app: manifest, Java activities (including the MHGU CLOUD screen and `mhsave` converters), `android/libs/` cloud JARs and the APK build (`apk.mk`) |
-| `server/` | the hub (LDN) servers for online multiplayer: `server/original/` (original Go server, [build and run](server/original/README.md)) and `server/federated/` (Go, Python and Rust MHGF v3 federation, GPL-3.0-only); overview in [server/README.md](server/README.md) |
-| `cloud/` | MHGU CLOUD: Windows Rust crate (`cloud/pc`), Java converters and tests, `cloud/LICENSE`, `cloud/licenses/` dependency notices and the [cloud/README.md](cloud/README.md) guide |
+| `server/` | the hub (LDN) servers for online multiplayer: `server/original/` (original Go server, [build and run](server/original/README.md)) and `server/federated/` (Go, Python and Rust MHGF v3 federation); overview in [server/README.md](server/README.md) |
+| `cloud/` | MHGU CLOUD: Windows Rust crate (`cloud/pc`), Java converters and tests, `cloud/licenses/` dependency notices and the [cloud/README.md](cloud/README.md) guide |
 | `tests/` | host-only tests (settings, settings menu, translations) that need no game files |
 | `third_party/` | pinned sources of the libraries built in (SDL3, shaderc, FFmpeg, ImGui, FSR) |
 | `extras/` | `cheats/`: cheat files players can copy into their `cheats` folder; `pipelines.list`; `touch-icons/`: the 32 touch-control icon sets (GPL-3.0-only, see [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)) |
 
 ## License
 
-MHGU Recomp's code in this fork is under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0,
-`LICENSE`), Copyright (c) 2026 MEKCCK. This repository is a fork of
-[morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp); the original upstream project is Copyright (c) 2026
-Rokk (originally published under the MIT License), and that attribution is retained in `THIRD_PARTY_NOTICES`, as
-the MIT License requires. It builds on code from LAS Recomp and Forge, and bundles cimgui and Dear ImGui, AMD's
-FidelityFX SDK (FSR 3.1) and FSR-Vulkan, all under the MIT License too: see `THIRD_PARTY_NOTICES`. The license does
+MHGU Recomp in this repository — including the MHGU CLOUD save feature (`cloud/`) and the federated hub servers
+(`server/federated/`) — is under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0, `LICENSE`),
+Copyright (c) 2026 MEKCCK. This repository is a fork of
+[morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp), Copyright (c) 2026 Rokk (originally published under
+the MIT License); the original upstream MIT notice is retained in `THIRD_PARTY_NOTICES`. The MHGU CLOUD feature
+was written by MEKCCK and NovemLaurant (CLOUD integration); the federated hub servers were written by MEKCCK /
+MHRelink and are based on the original hub server, Copyright (c) 2026 Rokk. Their attribution is retained in
+`THIRD_PARTY_NOTICES`, which also keeps the MIT notices of the upstream project and the original hub server.
+Third-party code (LAS Recomp, Forge, cimgui, Dear ImGui, AMD's FidelityFX SDK (FSR 3.1), FSR-Vulkan, and the cloud
+save dependencies) keeps its own license, reproduced in `THIRD_PARTY_NOTICES` and `cloud/licenses/`. The license does
 not cover the game or its code, including the recompiled game code a build produces (`mhgugame.dll` / `mhgugame.so`).
 The touch-control icon sets in `extras/touch-icons` are a separate work, Copyright (C) 2026 MEKCCK and MHRelink,
 licensed under GPL-3.0-only (`extras/touch-icons/LICENSE`); the `official*` sets' weapon art belongs to CAPCOM and
 is not covered by that license.
-
-The MHGU CLOUD save feature (`cloud/`, the Android `mhsave` converters and `CloudActivity`/`CloudFiles`, `android/libs/`,
-`runtime/cloud.h` and `runtime/cloud_panel.*`) is a separate work under the MIT License, Copyright (c) 2026 MEKCCK,
-Copyright (c) 2026 MHGU-Relink contributors and Copyright (c) 2026 NovemLaurant (CLOUD integration): see
-`cloud/LICENSE`; its third-party dependencies keep their own licenses in `cloud/licenses/`.
-
-Exception: the federated hub servers under `server/federated/` are a separate work under GPL-3.0-only
-(`server/federated/LICENSE` and `NOTICE.md`), based on the original hub server in `server/original/` (MIT License,
-Copyright (c) 2026 Rokk; its MIT notice is kept in `server/federated/LICENSE-MIT` as attribution). `server/original/`
-and the rest of MHGU Recomp keep their own licenses.
 
 ## Legal
 

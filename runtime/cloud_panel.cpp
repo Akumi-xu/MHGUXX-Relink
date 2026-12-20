@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 NovemLaurant
+// SPDX-License-Identifier: MulanPSL-2.0
+// Copyright (c) 2026 MEKCCK and NovemLaurant
 #include "cloud_panel.h"
 #include "cloud.h"
 #include "imgui.h"
@@ -47,7 +47,7 @@ struct Api {
         return list && test && download && upload && snapshot;
     }
 };
-constexpr wchar_t account[] = L"MHGU-Relink/Cloud/Nutstore";
+constexpr wchar_t account[] = L"MHRelink/Cloud/Nutstore";
 struct Panel {
     Api api;
     bool visible = false, ready = false, backup = true, initialized = false;
@@ -233,7 +233,7 @@ void draw_page() {
         ImGui::InputText("应用密码（可见）",ui.password,sizeof ui.password);
         if (ImGui::Checkbox("覆盖前备份原档",&ui.backup)) {
             DWORD enabled = ui.backup ? 1 : 0;
-            if (RegSetKeyValueW(HKEY_CURRENT_USER,L"Software\\MHGU-Relink\\Cloud",L"Backup",REG_DWORD,
+            if (RegSetKeyValueW(HKEY_CURRENT_USER,L"Software\\MHRelink\\Cloud",L"Backup",REG_DWORD,
                                 &enabled,sizeof enabled) != ERROR_SUCCESS) ui.status = "备份设置仅本次有效";
         }
         if (button("保存并测试连接")) start(Job::Test);
@@ -289,7 +289,7 @@ void cloud_open(const std::string &system) {
     if (!ui.initialized) {
         load_account();
         DWORD enabled = 1, size = sizeof enabled;
-        if (RegGetValueW(HKEY_CURRENT_USER,L"Software\\MHGU-Relink\\Cloud",L"Backup",RRF_RT_REG_DWORD,
+        if (RegGetValueW(HKEY_CURRENT_USER,L"Software\\MHRelink\\Cloud",L"Backup",RRF_RT_REG_DWORD,
                          nullptr,&enabled,&size) == ERROR_SUCCESS) ui.backup = enabled != 0;
         ui.initialized = true;
     }
@@ -318,7 +318,7 @@ void cloud_draw(bool back) {
     PushStyleColor(ImGuiCol_ButtonHovered,IM_COL32(101,77,36,255));
     PushStyleColor(ImGuiCol_ButtonActive,IM_COL32(135,98,37,255));
     PushStyleColor(ImGuiCol_Text,IM_COL32(249,249,244,255));
-    Begin("MHGU CLOUD###relink-cloud",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings);
+    Begin("MHGU CLOUD###mhrelink-cloud",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings);
     TextUnformatted("MHGU CLOUD");
     Separator();
     BeginDisabled(ui.worker.valid());

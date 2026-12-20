@@ -356,7 +356,7 @@ LAN이나 VLAN에서는 별도 설정 없이 바로 작동합니다. 같은 네�
 
 ### 연합 허브 서버
 
-[server/original/](server/original/)의 원본 Go 서버([빌드 및 실행](server/original/README.md))와 함께, 저장소에는 [server/federated/](server/federated/)에 Go, Python/asyncio, Rust/tokio로 구현한 연합 허브 서버가 있습니다. 게임과 통신하는 프로토콜은 원본 서버와 같게 유지하면서 **MHGF v3**를 추가합니다: TLS 제어 평면, 서명된 서버 광고, 피어 발견(`PEERS3`), 그리고 릴레이를 대비책으로 둔 직접/홀펀칭 연결을 통해 서로 다른 허브 서버의 플레이어가 서로의 집회소를 찾아 참가할 수 있습니다(지원하는 다섯 게임이 같은 게임 포트를 공유합니다). [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md), [docs/FEDERATION-V3.md](docs/FEDERATION-V3.md), 릴리스 노트 [docs/RELEASE-V3.md](docs/RELEASE-V3.md)를 참고하세요. `server/federated/`는 **GPL-3.0-only**의 별도 저작물입니다([라이선스](#라이선스) 참고).
+[server/original/](server/original/)의 원본 Go 서버([빌드 및 실행](server/original/README.md))와 함께, 저장소에는 [server/federated/](server/federated/)에 Go, Python/asyncio, Rust/tokio로 구현한 연합 허브 서버가 있습니다. 게임과 통신하는 프로토콜은 원본 서버와 같게 유지하면서 **MHGF v3**를 추가합니다: TLS 제어 평면, 서명된 서버 광고, 피어 발견(`PEERS3`), 그리고 릴레이를 대비책으로 둔 직접/홀펀칭 연결을 통해 서로 다른 허브 서버의 플레이어가 서로의 집회소를 찾아 참가할 수 있습니다(지원하는 다섯 게임이 같은 게임 포트를 공유합니다). [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md), [docs/FEDERATION-V3.md](docs/FEDERATION-V3.md), 릴리스 노트 [docs/RELEASE-V3.md](docs/RELEASE-V3.md)를 참고하세요. 연합 서버는 MEKCCK / MHRelink가 작성했으며 저장소의 MulanPSL-2.0 라이선스를 따릅니다. 원본 허브 서버의 MIT 고지는 `THIRD_PARTY_NOTICES`에 보존되어 있습니다.
 
 친구와 함께 플레이할 때는 LDN 서버 없이도 멀티플레이를 할 수 있습니다. 호스트는 해당 포트(기본값 39500 TCP/UDP)를 포워딩해야 하고, 모든 클라이언트는 .ini 파일에 호스트의 IP 주소를 설정해야 합니다. (`Join = xxx.xxx.xxx.xxx`)
 
@@ -406,7 +406,7 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
 - **Connection settings**(연결 설정)에서 JianguoYun 로그인 이메일과 "MHGU CLOUD"용으로 만든 애플리케이션 비밀번호(Nutstore 웹 → 계정 정보 → 보안 → 서드파티 앱)를 입력하고 저장한 뒤 연결을 테스트하세요. 자격 증명은 Windows 자격 증명 관리자 / Android Keystore에 보관되며 `mhgurecomp.ini`에는 기록되지 않습니다.
 - **먼저 MHGU 세이브를 만든 뒤**, 복원하거나 덮어쓰기 전에 게임 타이틀 화면으로 돌아가세요. 업로드·다운로드·복원 중에는 게임에 들어가거나 저장하지 마세요. Windows에서는 처음 사용 전에 Nutstore 드라이브 루트에 `MH存档` 폴더를 만들고 그 안에 `MHGU`, `MHXX` 폴더를 만드세요. Android는 첫 업로드 때 `MHGU`를 자동으로 만듭니다.
 - **Windows**는 `mhgurecomp.exe` 옆에 `mhgu_cloud.dll`이 있어야 하며, 이를 빌드하려면 Cargo(Rust stable)가 필요합니다. 일반 빌드와 릴리스 아카이브가 함께 넣어 줍니다. **Android**는 해당 화면과 네트워크 라이브러리(`android/libs/`)가 이미 포함되어 있습니다.
-- 전체 안내(폴더 규칙, 각 작업 설명, 보관 위치, 빌드 및 오프라인 검사 명령, Android WebDAV 목록 호환성 테스트)는 [cloud/README.md](cloud/README.md)에 있습니다. 이 기능은 MIT 라이선스의 별도 저작물이며, 저작권자와 의존성 고지는 [cloud/LICENSE](cloud/LICENSE)와 [cloud/licenses/](cloud/licenses/)에 있고, 릴리스에는 `licenses/`의 `MHGUCloud.txt`와 `MHGUCloud-ThirdParty.txt`로 함께 배포됩니다. 개인 세이브나 계정 자격 증명을 저장소에 올리지 마세요.
+- 전체 안내(폴더 규칙, 각 작업 설명, 보관 위치, 빌드 및 오프라인 검사 명령, Android WebDAV 목록 호환성 테스트)는 [cloud/README.md](cloud/README.md)에 있습니다. 이 기능은 저장소의 MulanPSL-2.0 라이선스를 따르며, 작성자 표시(MEKCCK, NovemLaurant, CLOUD integration)는 `THIRD_PARTY_NOTICES`에 보존되어 있고, 서드파티 의존성 고지는 [cloud/licenses/](cloud/licenses/)에 있습니다(릴리스에는 `licenses/MHGUCloud-ThirdParty.txt`로 포함). 개인 세이브나 계정 자격 증명을 저장소에 올리지 마세요.
 
 ## 보너스 콘텐츠
 
@@ -615,7 +615,7 @@ release-key`로 한 번 만들었습니다.)
 release" 주소).
 
 `make`는 배포본에 반드시 포함해야 하는 모든 것으로 `licenses\`를 채웁니다: 이 프로젝트의 `LICENSE.txt`(MulanPSL-2.0),
-`THIRD_PARTY_NOTICES.txt`(서드파티 고지, 업스트림 출처 표시, 함께 컴파일된 코드), FFmpeg 라이선스, 그리고 Windows에서는 함께 배포하는 DLL과 링크된 라이브러리의 바탕이 되는
+`THIRD_PARTY_NOTICES.txt`(서드파티 고지, 업스트림 및 원 기여 출처 표시, 함께 컴파일된 코드), FFmpeg 라이선스, 그리고 Windows에서는 함께 배포하는 DLL과 링크된 라이브러리의 바탕이 되는
 MSYS2 패키지들의 라이선스. `licenses\README.txt`에는 이것들의 버전과 정확한 소스가 있는 위치가 적혀 있으며,
 그중 LGPL DLL(SDL3가 사용하는 libiconv)의 소스에 대한 서면 제공 약속도 들어 있습니다. 이 약속은 릴리스를
 게시하는 사람이 하는 것이므로, 해당 소스를 3년간 보관하세요(거기 적힌 MSYS2 주소가 사본 하나입니다).
@@ -689,32 +689,26 @@ Mesa의 소프트웨어 드라이버를 사용하세요. WSLg에서는 마우스
 | `updater/` | `mhgurecomp-updater`: GitHub의 최신 릴리스를 게임 폴더에 설치한 뒤 게임을 실행 |
 | `docs/` | `STATUS.md`: 진행 상황, 설계 메모, 리버스 엔지니어링 결과, 디버그 옵션; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | Android 앱: 매니페스트, Java 액티비티(MHGU CLOUD 화면과 `mhsave` 변환기 포함), `android/libs/` 클라우드 JAR, APK 빌드(`apk.mk`) |
-| `server/` | 온라인 멀티플레이용 집회소(LDN) 서버: `server/original/`(원본 Go 서버, [빌드 및 실행](server/original/README.md))과 `server/federated/`(Go·Python·Rust MHGF v3 연합 구현, GPL-3.0-only); 개요는 [server/README.md](server/README.md) |
-| `cloud/` | MHGU CLOUD: Windows Rust 패키지(`cloud/pc`), Java 변환기와 테스트, `cloud/LICENSE`, `cloud/licenses/` 의존성 고지, [cloud/README.md](cloud/README.md) 안내 |
+| `server/` | 온라인 멀티플레이용 집회소(LDN) 서버: `server/original/`(원본 Go 서버, [빌드 및 실행](server/original/README.md))과 `server/federated/`(Go·Python·Rust MHGF v3 연합 구현); 개요는 [server/README.md](server/README.md) |
+| `cloud/` | MHGU CLOUD: Windows Rust 패키지(`cloud/pc`), Java 변환기와 테스트, `cloud/licenses/` 의존성 고지, [cloud/README.md](cloud/README.md) 안내 |
 | `tests/` | 게임 파일이 필요 없는 호스트 전용 테스트(설정, 설정 메뉴, 번역) |
 | `third_party/` | 함께 빌드되는 라이브러리의 고정 소스(SDL3, shaderc, FFmpeg, ImGui, FSR) |
 | `extras/` | `cheats/`: 플레이어가 자신의 `cheats` 폴더에 복사할 수 있는 치트 파일, `pipelines.list` |
 
 ## 라이선스
 
-이 포크에서 MHGU Recomp의 코드는 Mulan Permissive Software License, Version 2(MulanPSL-2.0, `LICENSE`)를
-따르며, Copyright (c) 2026 MEKCCK입니다. 이 저장소는 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)의
-포크이며, 원본 업스트림 프로젝트는 MIT 라이선스, Copyright (c) 2026 Rokk로 공개되었고 그 저작자 표시는
-`THIRD_PARTY_NOTICES`에 보존되어 있습니다. LAS Recomp와 Forge의 코드를 기반으로 하며, cimgui와
-Dear ImGui, AMD의 FidelityFX SDK(FSR 3.1), FSR-Vulkan을 함께 포함하고 있고, 이들도 모두 MIT 라이선스입니다.
-`THIRD_PARTY_NOTICES`를 참고하세요. 이 라이선스는 게임이나 게임 코드에는 적용되지 않으며, 빌드로 만들어지는
+이 저장소의 MHGU Recomp(클라우드 저장 기능 `cloud/`와 연합 허브 서버 `server/federated/` 포함)는 Mulan Permissive
+Software License, Version 2(MulanPSL-2.0, `LICENSE`)를 따르며, Copyright (c) 2026 MEKCCK입니다. 이 저장소는
+[morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)의 포크이며, Copyright (c) 2026 Rokk(원래 MIT
+라이선스로 공개)의 원본 업스트림 MIT 고지는 `THIRD_PARTY_NOTICES`에 보존되어 있습니다. MHGU CLOUD 기능은
+MEKCCK과 NovemLaurant (CLOUD integration)이 작성했고, 연합 허브 서버는 MEKCCK / MHRelink가 작성했으며 원본 허브
+서버(Copyright (c) 2026 Rokk)를 기반으로 합니다. 각각의 작성자 표시는 `THIRD_PARTY_NOTICES`에 보존되어 있으며,
+이 파일에는 원본 업스트림 프로젝트와 원본 허브 서버의 MIT 고지도 함께 보존되어 있습니다. 서드파티 코드(LAS Recomp, Forge, cimgui, Dear ImGui,
+AMD FidelityFX SDK(FSR 3.1), FSR-Vulkan 및 클라우드 의존성)는 자체 라이선스를 유지하며 `THIRD_PARTY_NOTICES`와
+`cloud/licenses/`에 수록되어 있습니다. 이 라이선스는 게임이나 게임 코드에는 적용되지 않으며, 빌드로 만들어지는
 리컴파일된 게임 코드(`mhgugame.dll` / `mhgugame.so`)에도 적용되지 않습니다. `extras/touch-icons`의 터치 아이콘 세트는
 별도의 저작물로 Copyright (C) 2026 MEKCCK, MHRelink, GPL-3.0-only(`extras/touch-icons/LICENSE`)이며, `official*`
 세트의 무기 그림은 CAPCOM 소유로 그 라이선스에 포함되지 않습니다.
-
-MHGU CLOUD 클라우드 저장 기능(`cloud/`, Android `mhsave` 변환기와 `CloudActivity`/`CloudFiles`, `android/libs/`,
-`runtime/cloud.h`, `runtime/cloud_panel.*`)은 MIT 라이선스의 별도 저작물이며, Copyright (c) 2026 MEKCCK,
-Copyright (c) 2026 MHGU-Relink contributors, Copyright (c) 2026 NovemLaurant (CLOUD integration)입니다: `cloud/LICENSE`
-참고. 서드파티 의존성은 각자의 라이선스를 `cloud/licenses/`에 유지합니다.
-
-예외: `server/federated/`의 연합 허브 서버는 GPL-3.0-only의 별도 저작물(`server/federated/LICENSE`, `NOTICE.md`)이며,
-`server/original/`의 원본 서버(MIT 라이선스, Copyright (c) 2026 Rokk; MIT 고지는 `server/federated/LICENSE-MIT`에
-출처 표시로 보존)를 기반으로 합니다. `server/original/`과 MHGU Recomp의 나머지는 각자의 라이선스를 유지합니다.
 
 ## 법적 고지
 
