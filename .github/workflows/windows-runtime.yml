@@ -51,7 +51,10 @@ jobs:
         shell: msys2 {0}
         run: |
           set -eo pipefail
-          make -j"$(nproc)" 2>&1 | tee build-windows.log
+          # (explicit clean version: the Windows checkout's line endings can make git describe --dirty say dirty)
+          version="$(git describe --tags --always)"
+          echo "$version" > build-version.txt
+          make -j"$(nproc)" VERSION="$version" 2>&1 | tee build-windows.log
           echo '--- build folder ---'
           ls -la build
 
@@ -66,8 +69,9 @@ jobs:
           cp obj/mhguxx-relink.dll.a windows-runtime/
           cp obj/gamelib.id windows-runtime/
           cp build-windows.log windows-runtime/
+          cp build-version.txt windows-runtime/
           {
-            echo "version=$(git describe --tags --always --dirty)"
+            echo "version=$(cat build-version.txt)"
             echo "commit=$(git rev-parse HEAD)"
             echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             sha256sum build/mhguxx-relink.exe build/mhguxx-relink-updater.exe build/mhgu_cloud.dll obj/mhguxx-relink.dll.a
