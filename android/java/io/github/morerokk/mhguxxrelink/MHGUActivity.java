@@ -3,10 +3,9 @@
 // the bars stayed over the game on some devices. A swipe from the edge still shows them for a moment (and they hide
 // again by themselves).
 // It also asks to share the log after a crash (LogActivity), before the game starts and writes a new one, and shows
-// SDL_ShowMessageBox's boxes as plain AlertDialogs (messageboxCreateAndShow).
+// SDL_ShowMessageBox's boxes with the app's own themed dialog (messageboxCreateAndShow -> AppDialog).
 package io.github.morerokk.mhguxxrelink;
 
-import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Build;
@@ -269,51 +268,45 @@ public class MHGUActivity extends SDLActivity {
         startActivity(new Intent(this, LogActivity.class).putExtra(LogActivity.CRASH, true));
     }
 
-    // SDL's own box puts the text and the buttons in a plain layout, so a text taller than the screen (a phone held
-    // sideways, a large font) pushed the buttons off it and the box couldn't be answered; Back didn't answer it either.
-    // An AlertDialog's message scrolls and its buttons stay on screen. SDL's thread waits on messageboxSelection until
-    // the dialog is dismissed. The last of SDL's buttons (the main choice in the app's boxes) goes in the positive slot,
-    // the one before it in the negative one, a first of three in the neutral one; where they sit is up to the theme
-    // (this one puts the positive first). Back, Escape and a controller's B press the escape button, Enter the return
-    // one when no button has the focus.
+    // SDL's message boxes (the first-run questions, errors, and anything SDL itself asks) are shown with the app's own
+    // dark bronze dialog (AppDialog): icon and wordmark, scrollable message, gold buttons and Chinese text on Chinese
+    // systems. SDL's thread waits on messageboxSelection until the dialog is dismissed. The last of SDL's buttons
+    // (the main choice in the app's boxes) is the primary one; order is kept as SDL gives it. Back, Escape and a
+    // controller's B press the escape button, Enter the return one when no button has the focus.
     @Override
     protected void messageboxCreateAndShow(Bundle args) {
         final int[] flags = args.getIntArray("buttonFlags"), ids = args.getIntArray("buttonIds");
         final String[] texts = args.getStringArray("buttonTexts");
         if (texts == null || flags == null || ids == null || texts.length == 0 || texts.length > 3) {
-            super.messageboxCreateAndShow(args);  // (AlertDialog has three button slots; the app never asks more)
+            super.messageboxCreateAndShow(args);  // (the app never asks for more than three buttons)
             return;
         }
-        final AlertDialog dialog = new AlertDialog.Builder(this)
+        AppDialog.Builder b = new AppDialog.Builder(this)
                 .setTitle(args.getString("title"))
                 .setMessage(args.getString("message"))
-                .create();
-        dialog.setCancelable(false);
-        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override
-            public void onDismiss(DialogInterface unused) {
-                synchronized (messageboxSelection) {
-                    messageboxSelection.notify();
-                }
-            }
-        });
-        final int[] slots = {DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_NEUTRAL};
+                .setCancelable(false);
         int escape = -1, enter = -1;
         for (int i = 0; i < texts.length; i++) {
             final int id = ids[i];
-            dialog.setButton(slots[texts.length - 1 - i], texts[i], new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int which) {
-                    messageboxSelection[0] = id;  // (AlertDialog dismisses itself after this)
+            b.addButton(texts[i], i == texts.length - 1, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    messageboxSelection[0] = id;
                 }
             });
             if ((flags[i] & 1) != 0) enter = id;   // SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT
             if ((flags[i] & 2) != 0) escape = id;  // SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT
         }
+        final AppDialog dialog = b.create();
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface unused) {
+                synchronized (messageboxSelection) {
+                    messageboxSelection.notify();
+                }
+            }
+        });
         final int escapeId = escape, enterId = enter;
         dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
-            @Override
-            public boolean onKey(DialogInterface d, int keyCode, KeyEvent event) {
+            @Override public boolean onKey(DialogInterface d, int keyCode, KeyEvent event) {
                 int id;
                 if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_BUTTON_B) id = escapeId;
                 else if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {

@@ -10,7 +10,6 @@
 package io.github.morerokk.mhguxxrelink;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.DialogInterface;
@@ -74,10 +73,10 @@ public class ImportActivity extends Activity {
     }
 
     private volatile boolean stop;
-    private AlertDialog progress;
+    private AppDialog progress;
 
-    private AlertDialog.Builder dialog() {
-        return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setCancelable(false);
+    private AppDialog.Builder dialog() {
+        return new AppDialog.Builder(this).setCancelable(false);
     }
 
     @Override
@@ -175,9 +174,9 @@ public class ImportActivity extends Activity {
         if (result != RESULT_OK || data == null) { end(CANCELLED); return; }
         if (mode == FOLDER || mode == GAME_FOLDER || mode == FILES_FOLDER) { folderPicked(data.getData()); return; }
         if (mode == MOD_ZIP || mode == MOD_FOLDER) { modPicked(data.getData()); return; }
-        progress = dialog().setTitle(title()).setMessage("Starting...")
+        progress = dialog().setProgress(true).setTitle(title()).setMessage("Starting...")
             .setNegativeButton("Stop", null).show();
-        progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
+        progress.getButton(AppDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 stop = true;
                 show("Stopping...");
@@ -482,8 +481,8 @@ public class ImportActivity extends Activity {
 
     private void modPicked(final Uri src) {
         modSource = src;
-        progress = dialog().setTitle(title()).setMessage("Looking at the mod...").setNegativeButton("Stop", null).show();
-        progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
+        progress = dialog().setProgress(true).setTitle(title()).setMessage("Looking at the mod...").setNegativeButton("Stop", null).show();
+        progress.getButton(AppDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { stop = true; }
         });
         new Thread(new Runnable() {
@@ -613,8 +612,8 @@ public class ImportActivity extends Activity {
     }
 
     private void installMods(final List<Group> groups) {
-        progress = dialog().setTitle(title()).setMessage("Starting...").setNegativeButton("Stop", null).show();
-        progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
+        progress = dialog().setProgress(true).setTitle(title()).setMessage("Starting...").setNegativeButton("Stop", null).show();
+        progress.getButton(AppDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { stop = true; show("Stopping..."); }
         });
         new Thread(new Runnable() {
@@ -799,9 +798,9 @@ public class ImportActivity extends Activity {
         try { a = from.getCanonicalPath(); b = to.getCanonicalPath(); } catch (IOException e) { a = from.getPath(); b = to.getPath(); }
         if (a.equals(b)) { fail("That is the folder the app's files are in already."); return; }
         if (b.startsWith(a + "/")) { fail("That folder is inside the one the app's files are in now: pick another one."); return; }
-        progress = dialog().setTitle(title()).setMessage("Looking at the app's files...")
+        progress = dialog().setProgress(true).setTitle(title()).setMessage("Looking at the app's files...")
             .setNegativeButton("Stop", null).show();
-        progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
+        progress.getButton(AppDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { stop = true; show("Stopping..."); }
         });
         new Thread(new Runnable() {
@@ -1102,7 +1101,7 @@ public class ImportActivity extends Activity {
                 && new File(current).getParentFile().getName().equals(dirs.get(i).getName())) checked = i + 1;
         }
         items[items.length - 1] = "Import driver (.zip)...";
-        AlertDialog d = dialog().setTitle("Vulkan driver")
+        AppDialog d = dialog().setTitle("Vulkan driver")
             .setSingleChoiceItems(items, checked, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     if (which == items.length - 1) { dialog.dismiss(); pickDriverZip(); return; }
@@ -1137,8 +1136,8 @@ public class ImportActivity extends Activity {
     }
 
     private void driverZipPicked(final Uri src) {
-        progress = dialog().setTitle("Vulkan driver").setMessage("Unpacking the driver...").setNegativeButton("Stop", null).show();
-        progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
+        progress = dialog().setProgress(true).setTitle("Vulkan driver").setMessage("Unpacking the driver...").setNegativeButton("Stop", null).show();
+        progress.getButton(AppDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { stop = true; }
         });
         new Thread(new Runnable() {

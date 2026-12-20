@@ -194,6 +194,10 @@ To import your existing saves from the Switch, put the `system` and `system_back
    `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files/data/`
 4. Connect your controller (if you use one) and start the game.
 
+The first-start choices, folder prompts, permission notes, copy progress and errors use the app's own dark
+bronze/gold dialogs (app icon, wordmark, and Chinese text on Chinese systems or when the menu language is 中文);
+Android's own folder picker follows the system language. Other system languages show these dialogs in English for now.
+
 ### Upgrading from the old Android app
 
 The package name changed (`io.github.morerokk.mhgurecomp` → `io.github.morerokk.mhguxxrelink`), so Android treats

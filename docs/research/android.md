@@ -248,3 +248,18 @@ quick series of sizes, F11 both ways, Wallpaper, the kept place). MHGU_SECOND_DI
 - Minimum device: arm64; Android 10+, Vulkan 1.1 with shaderInt64; a Shield TV (3 GB RAM) runs it; other devices roughly Snapdragon 865 /
   Adreno 650 class or better, 6 GB RAM.
 - Multiplayer works the same over Wi-Fi (Local Play over IP; the internet hubs plan in internet-hubs.md).
+
+## First-run dialogs: Chinese translation and app theme (2026-12-21)
+
+- `AppDialog.java` is the app's own dialog for the first-start choices, folder/permission prompts, import progress
+  and errors: a dark bronze panel with the MHGUXX-Relink icon and wordmark, gold primary/secondary buttons, a
+  scrollable message, an indeterminate progress bar and single-choice rows, with keyboard/controller Back/Escape,
+  Enter and D-pad handling. `ImportActivity` uses it for every dialog (replacing `AlertDialog`), and
+  `MHGUActivity.messageboxCreateAndShow` uses it for SDL's message boxes, keeping SDL's button ids, return/escape
+  flags and `messageboxSelection` wake-up. The first-start / import dialogs are therefore the same theme as the app
+  icon and TV banner; Android's own documents picker still follows the system UI language.
+- `UiText.java` translates those strings to Chinese: the menu language when set (as `CloudLayout.language` reads
+  it), else the system language (`zh`). It covers the first-start prompts, missing/wrong/incomplete game-file
+  messages, folder validation, "All files access" notes, copy progress and errors, done/close messages and the
+  import mode prompts; other system languages keep the English text. `tools/make_app_icon.py` supplies the icon asset
+  `icon/mhguxx-relink-128.png` that the dialog header loads.

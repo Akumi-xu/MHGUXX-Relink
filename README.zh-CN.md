@@ -166,6 +166,8 @@
    `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files/data/`
 4. 连接手柄（如果使用的话），开始游戏。
 
+首次启动的选项、文件夹提示、权限说明、复制进度和错误都使用应用自己的深色青铜/金色弹窗（带应用图标和字标；中文系统或菜单语言设为中文时显示中文）；系统自带的文件夹选择器跟随 Android 系统语言。其他系统语言目前显示英文。
+
 ### 从旧版安卓应用升级
 
 包名已从 `io.github.morerokk.mhgurecomp` 改为 `io.github.morerokk.mhguxxrelink`，所以 Android 会把 MHGUXX-Relink 当成新应用，不能直接覆盖旧版；旧应用仍会保留在旁边。

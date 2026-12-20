@@ -197,6 +197,11 @@ Para importar tus partidas de la Switch, pon los archivos `system` y `system_bac
    `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files/data/`
 4. Conecta tu mando e inicia el juego.
 
+Las preguntas del primer inicio, los avisos de carpetas y permisos, el progreso de copia y los errores usan los
+diálogos propios de la app en bronce oscuro y dorado (icono, logotipo y texto en chino en sistemas chinos o cuando el
+idioma del menú es 中文); el selector de carpetas de Android sigue el idioma del sistema. Otros idiomas del sistema
+muestran estos diálogos en inglés por ahora.
+
 ### Actualizar desde la antigua app de Android
 
 El paquete cambió de `io.github.morerokk.mhgurecomp` a `io.github.morerokk.mhguxxrelink`, así que Android ve

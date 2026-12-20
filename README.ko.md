@@ -189,6 +189,10 @@ Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일
    `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files/data/`
 4. 컨트롤러를 연결하고 게임을 시작하세요.
 
+첫 실행 선택지, 폴더/권한 안내, 복사 진행률과 오류는 앱 자체의 어두운 청동/금색 대화상자(앱 아이콘·워드마크,
+중국어 시스템 또는 메뉴 언어가 中文일 때 중국어)로 표시됩니다. Android 자체 폴더 선택기는 시스템 언어를 따릅니다.
+다른 시스템 언어는 현재 이 대화상자들을 영어로 표시합니다.
+
 ### 이전 Android 앱에서 업그레이드하기
 
 패키지 이름이 `io.github.morerokk.mhgurecomp`에서 `io.github.morerokk.mhguxxrelink`로 바뀌어 Android는
