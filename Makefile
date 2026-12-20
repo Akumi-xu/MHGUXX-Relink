@@ -162,7 +162,8 @@ GAMELIB_LDFLAGS := -shared -fuse-ld=lld -static-libgcc $(O)/mhgurecomp.dll.a
 UPDATER  := $(B)/mhgurecomp-updater.exe
 # (a window program; zlib linked in, WinHTTP is Windows')
 UPD_LDFLAGS := -fuse-ld=lld -mwindows $(SDL_LIBS) -lwinhttp -Wl,-Bstatic -lz -Wl,-Bdynamic -static-libgcc
-# the executables' icons (extras/icon/mhgurecomp.rc, mhgurecomp-updater.rc); llvm-windres comes with MSYS2's llvm-tools,
+# the executables' icons (extras/icon/mhgurecomp.rc, mhgurecomp-updater.rc; app icon source: extras/icon/README.md);
+# llvm-windres comes with MSYS2's llvm-tools,
 # which not every setup has: binutils' windres makes them too
 WINDRES  ?= $(if $(shell command -v llvm-windres 2>/dev/null),llvm-windres,windres)
 ICON_RES := $(O)/icon.res.o
@@ -632,9 +633,16 @@ cjkfont: $(addprefix $(B)/,$(CJK_FONTS))
 
 LICENSE_TXT = $(B)/licenses/LICENSE.txt $(B)/licenses/THIRD_PARTY_NOTICES.txt $(if $(AV_DEPS),$(B)/licenses/FFmpeg.txt) \
               $(if $(SDL_DEPS),$(B)/licenses/SDL3.txt) $(if $(SHADERC_DEPS),$(B)/licenses/shaderc.txt) \
-              $(if $(ZSTD_DEPS),$(B)/licenses/zstd.txt)
+              $(if $(ZSTD_DEPS),$(B)/licenses/zstd.txt) \
+              $(B)/licenses/AppIcon-GPL-3.0-only.txt $(B)/licenses/AppIcon-source.svg
 licenses: $(LICENSE_TXT)
 $(B)/licenses/%.txt: %
+	@mkdir -p $(dir $@)
+	cp $< $@
+$(B)/licenses/AppIcon-GPL-3.0-only.txt: extras/icon/LICENSE
+	@mkdir -p $(dir $@)
+	cp $< $@
+$(B)/licenses/AppIcon-source.svg: extras/icon/app-icon-h.svg
 	@mkdir -p $(dir $@)
 	cp $< $@
 $(B)/licenses/FFmpeg.txt: $(FFMPEG_DIR)/.built

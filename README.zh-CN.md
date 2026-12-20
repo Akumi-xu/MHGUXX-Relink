@@ -1,4 +1,8 @@
-<p align="center"><img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="640"></p>
+<p align="center">
+  <img src="docs/images/app-icon.svg" alt="MHGUXX-Relunk app icon" width="128">
+  &nbsp;
+  <img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="560">
+</p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.es.md">Español</a> · <b>简体中文</b> · <a href="README.ko.md">한국어</a></p>
 
@@ -515,7 +519,7 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 
 ## 许可证
 
-本仓库中的 MHGUXX-Relunk（包括 `cloud/` 的 MHGU CLOUD 云存档功能与 `server/federated/` 的联邦服务器）采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)，原项目版权归 Rokk 所有（Copyright (c) 2026 Rokk，原以 MIT 许可证发布），其 MIT 许可声明保留在 `THIRD_PARTY_NOTICES` 中。MHGU CLOUD 云存档功能由 MEKCCK 与 NovemLaurant（CLOUD integration）编写；联邦服务器由 MEKCCK / MHRelink 编写，基于原版 hub 服务器（Copyright (c) 2026 Rokk）。它们的署名保留在 `THIRD_PARTY_NOTICES` 中（其中也保留了原上游项目与原版 hub 服务器的 MIT 声明）。第三方代码（LAS Recomp、Forge、cimgui、Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）、FSR-Vulkan 以及云存档依赖）各自保留其许可证，许可文本见 `THIRD_PARTY_NOTICES` 与 `cloud/licenses/`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。
+本仓库中的 MHGUXX-Relunk（包括 `cloud/` 的 MHGU CLOUD 云存档功能与 `server/federated/` 的联邦服务器）采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)，原项目版权归 Rokk 所有（Copyright (c) 2026 Rokk，原以 MIT 许可证发布），其 MIT 许可声明保留在 `THIRD_PARTY_NOTICES` 中。MHGU CLOUD 云存档功能由 MEKCCK 与 NovemLaurant（CLOUD integration）编写；联邦服务器由 MEKCCK / MHRelink 编写，基于原版 hub 服务器（Copyright (c) 2026 Rokk）。它们的署名保留在 `THIRD_PARTY_NOTICES` 中（其中也保留了原上游项目与原版 hub 服务器的 MIT 声明）。第三方代码（LAS Recomp、Forge、cimgui、Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）、FSR-Vulkan 以及云存档依赖）各自保留其许可证，许可文本见 `THIRD_PARTY_NOTICES` 与 `cloud/licenses/`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。应用图标（`extras/icon/app-icon-h.svg` 及其光栅化副本）版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/icon/LICENSE`，见 `extras/icon/README.md`），与 MulanPSL-2.0 代码是分开的作品。
 
 ## 法律声明
 

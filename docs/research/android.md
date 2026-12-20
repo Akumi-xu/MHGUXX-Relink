@@ -171,8 +171,9 @@ its log: textures are checked by hashing, which may be part of that CPU time.
 ## Android TV and game files on a drive (2026-11-02, branch feat/android-tv)
 
 - Home screen: a LEANBACK_LAUNCHER category beside LAUNCHER on the one activity, `android.software.leanback` not required
-  (so phones are unaffected), and android:banner = android/res/drawable/banner.xml, a vector drawing of "MHGU" with
-  nothing of the game's (apk.mk: aapt2 compile, then link). Android TV lists it under Installed Games.
+  (so phones are unaffected), and android:banner = android/res/drawable-nodpi/banner.png, the app icon
+  (extras/icon/app-icon-h.svg) with the MHGUXX-Relunk wordmark (it was a vector "MHGU" in drawable/banner.xml before
+  the icon/rename; apk.mk: aapt2 compile, then link). Android TV lists it under Installed Games.
 - `[Android] GameFolder` (config.c) is the folder holding exefs/ and romfs/, used in place: a Shield has less room than the
   12.3 GB they need, and adb can't create files in the app's Android/data folder on a USB drive set up as portable storage.
   Set from Game files folder in the settings' Android tab, or Use where they are at the first start (android.c

@@ -1,4 +1,8 @@
-<p align="center"><img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="640"></p>
+<p align="center">
+  <img src="docs/images/app-icon.svg" alt="MHGUXX-Relunk app icon" width="128">
+  &nbsp;
+  <img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="560">
+</p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a> · <b>한국어</b></p>
 
@@ -715,7 +719,9 @@ AMD FidelityFX SDK(FSR 3.1), FSR-Vulkan 및 클라우드 의존성)는 자체 �
 `cloud/licenses/`에 수록되어 있습니다. 이 라이선스는 게임이나 게임 코드에는 적용되지 않으며, 빌드로 만들어지는
 리컴파일된 게임 코드(`mhgugame.dll` / `mhgugame.so`)에도 적용되지 않습니다. `extras/touch-icons`의 터치 아이콘 세트는
 별도의 저작물로 Copyright (C) 2026 MEKCCK, MHRelink, GPL-3.0-only(`extras/touch-icons/LICENSE`)이며, `official*`
-세트의 무기 그림은 CAPCOM 소유로 그 라이선스에 포함되지 않습니다.
+세트의 무기 그림은 CAPCOM 소유로 그 라이선스에 포함되지 않습니다. 앱 아이콘(`extras/icon/app-icon-h.svg` 및 이를
+래스터화한 파일)은 Copyright (C) 2026 MEKCCK, MHRelink 소유이며 GPL-3.0-only(`extras/icon/LICENSE`,
+`extras/icon/README.md` 참고)로 배포됩니다. MulanPSL-2.0 코드와는 별개의 저작물입니다.
 
 ## 법적 고지
 

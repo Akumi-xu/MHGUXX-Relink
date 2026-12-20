@@ -1,4 +1,8 @@
-<p align="center"><img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="640"></p>
+<p align="center">
+  <img src="docs/images/app-icon.svg" alt="MHGUXX-Relunk app icon" width="128">
+  &nbsp;
+  <img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="560">
+</p>
 
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ko.md">한국어</a></p>
 
@@ -774,7 +778,9 @@ save dependencies) keeps its own license, reproduced in `THIRD_PARTY_NOTICES` an
 not cover the game or its code, including the recompiled game code a build produces (`mhgugame.dll` / `mhgugame.so`).
 The touch-control icon sets in `extras/touch-icons` are a separate work, Copyright (C) 2026 MEKCCK and MHRelink,
 licensed under GPL-3.0-only (`extras/touch-icons/LICENSE`); the `official*` sets' weapon art belongs to CAPCOM and
-is not covered by that license.
+is not covered by that license. The app icon (`extras/icon/app-icon-h.svg` and the copies rasterized from it) is
+Copyright (C) 2026 MEKCCK and MHRelink and licensed under GPL-3.0-only (`extras/icon/LICENSE`; see
+`extras/icon/README.md`); it is a separate work from the MulanPSL-2.0 code.
 
 ## Legal
 

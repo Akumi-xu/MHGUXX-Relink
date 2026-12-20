@@ -1,0 +1,300 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<!-- SPDX-License-Identifier: GPL-3.0-only | Copyright (C) 2026 MEKCCK <asd8761425@gmail.com> and MHRelink <asd8761425@gmail.com> -->
+<!-- 方案 H · 熔接大链环：青铜巨链环 + 熔缝闪电 + 龙瞳 + GU + 烈焰 -->
+<defs>
+  <!-- 底板 -->
+  <linearGradient id="bgGrad" x1="0" y1="0" x2=".55" y2="1">
+    <stop offset="0" stop-color="#241c16"/><stop offset=".45" stop-color="#1b1511"/><stop offset="1" stop-color="#120e0b"/>
+  </linearGradient>
+  <!-- 青铜环 -->
+  <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#f3dca4"/><stop offset=".32" stop-color="#c9a25a"/><stop offset=".66" stop-color="#8a6630"/><stop offset="1" stop-color="#4a3416"/>
+  </linearGradient>
+  <linearGradient id="studGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#f9e9b8"/><stop offset=".5" stop-color="#c9a25a"/><stop offset="1" stop-color="#6e4f22"/>
+  </linearGradient>
+  <!-- 红镶线 -->
+  <linearGradient id="redGrad" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#e0482a"/><stop offset=".5" stop-color="#c8321e"/><stop offset="1" stop-color="#8c1c10"/>
+  </linearGradient>
+  <!-- 内盘 -->
+  <radialGradient id="discGrad" cx=".44" cy=".32" r=".84">
+    <stop offset="0" stop-color="#3d3026"/><stop offset=".5" stop-color="#1e1713"/><stop offset="1" stop-color="#0c0907"/>
+  </radialGradient>
+  <radialGradient id="ember" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#e0482a" stop-opacity=".6"/><stop offset=".55" stop-color="#c8321e" stop-opacity=".2"/><stop offset="1" stop-color="#c8321e" stop-opacity="0"/>
+  </radialGradient>
+  <!-- 主链环金属 -->
+  <linearGradient id="linkGrad" x1="0" y1="0" x2=".8" y2="1">
+    <stop offset="0" stop-color="#fff7dc"/><stop offset=".18" stop-color="#f6dfa4"/><stop offset=".4" stop-color="#d9ae62"/><stop offset=".64" stop-color="#b0813f"/><stop offset=".84" stop-color="#755021"/><stop offset="1" stop-color="#483012"/>
+  </linearGradient>
+  <!-- 后链环金属（更暗） -->
+  <linearGradient id="backGrad" x1="0" y1="0" x2=".8" y2="1">
+    <stop offset="0" stop-color="#e3c27c"/><stop offset=".3" stop-color="#b98d4a"/><stop offset=".64" stop-color="#8a622e"/><stop offset="1" stop-color="#3d2910"/>
+  </linearGradient>
+  <!-- 链环棱边受光 -->
+  <linearGradient id="bevelGrad" x1="0" y1="-78" x2="0" y2="78" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#fffbe8" stop-opacity=".9"/><stop offset=".32" stop-color="#ffeab6" stop-opacity=".38"/><stop offset=".55" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#2a190a" stop-opacity=".55"/>
+  </linearGradient>
+  <linearGradient id="bevelInv" x1="0" y1="-42" x2="0" y2="42" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#33210d" stop-opacity=".7"/><stop offset=".45" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#ffe6ae" stop-opacity=".55"/>
+  </linearGradient>
+  <!-- 熔缝光晕 -->
+  <radialGradient id="seamGlow" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#fff8d8" stop-opacity=".95"/><stop offset=".22" stop-color="#ffb04a" stop-opacity=".8"/><stop offset=".5" stop-color="#e0482a" stop-opacity=".42"/><stop offset="1" stop-color="#e0482a" stop-opacity="0"/>
+  </radialGradient>
+  <!-- 火焰 -->
+  <linearGradient id="flameGrad" x1="0" y1="350" x2="0" y2="460" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffc35e"/><stop offset=".35" stop-color="#f06838"/><stop offset=".62" stop-color="#e0482a"/><stop offset=".86" stop-color="#9a2416"/><stop offset="1" stop-color="#7a140e"/>
+  </linearGradient>
+  <!-- 龙瞳 -->
+  <linearGradient id="eyeGrad" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#f0683a"/><stop offset=".45" stop-color="#d43a22"/><stop offset="1" stop-color="#7e170d"/>
+  </linearGradient>
+  <radialGradient id="irisGrad" cx=".4" cy=".38" r=".7">
+    <stop offset="0" stop-color="#fff6b0"/><stop offset=".45" stop-color="#ffb02a"/><stop offset="1" stop-color="#c8421a"/>
+  </radialGradient>
+  <!-- GU 骨色 -->
+  <linearGradient id="guGrad" x1="0" y1="0" x2="0" y2="106" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#fffbea"/><stop offset=".4" stop-color="#f4ecd6"/><stop offset="1" stop-color="#d3b885"/>
+  </linearGradient>
+  <clipPath id="fieldClip"><circle cx="256" cy="256" r="199.5"/></clipPath>
+</defs>
+
+<!-- ===== 底板 ===== -->
+<rect width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+<rect x="8" y="8" width="496" height="496" rx="106" fill="none" stroke="#c9a25a" stroke-opacity=".26" stroke-width="4"/>
+
+<!-- ===== 青铜环 ===== -->
+<circle cx="256" cy="256" r="247" fill="#0b0806"/>
+<circle cx="256" cy="256" r="239.5" fill="url(#ringGrad)"/>
+<circle cx="256" cy="256" r="237.4" fill="none" stroke="#fff2cc" stroke-opacity=".38" stroke-width="1.8"/>
+<circle cx="256" cy="256" r="229" fill="none" stroke="#0b0806" stroke-opacity=".42" stroke-width="9" stroke-dasharray="4 40.97"/>
+<circle cx="256" cy="256" r="222" fill="none" stroke="#3a2a14" stroke-opacity=".5" stroke-width="2"/>
+<path d="M 82.4 118.7 A 216 216 0 0 1 333.3 42.1" fill="none" stroke="#fff6dc" stroke-opacity=".45" stroke-width="4" stroke-linecap="round"/>
+<path d="M 452.6 333.3 A 216 216 0 0 1 226.4 464.5" fill="none" stroke="#1c1208" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/>
+
+<!-- 凹槽 + 红镶线 -->
+<circle cx="256" cy="256" r="213" fill="#0b0806"/>
+<circle cx="256" cy="256" r="208.5" fill="url(#redGrad)"/>
+<circle cx="256" cy="256" r="206" fill="none" stroke="#ff8a66" stroke-opacity=".4" stroke-width="1.2"/>
+<circle cx="256" cy="256" r="203" fill="#0b0806"/>
+
+<!-- 内盘 -->
+<circle cx="256" cy="256" r="199.5" fill="url(#discGrad)"/>
+
+<!-- ===== 盘内主图案 ===== -->
+<g clip-path="url(#fieldClip)">
+  <!-- 底部余烬光 -->
+  <circle cx="256" cy="408" r="172" fill="url(#ember)"/>
+  <!-- 熔缝氛围光 -->
+  <circle cx="278" cy="142" r="72" fill="url(#seamGlow)" opacity=".55"/>
+
+  <!-- ===== 底部火焰 ===== -->
+  <g stroke-linejoin="round">
+    <!-- 左侧火舌（绕 GU 两侧升起）-->
+    <path d="M 238 466
+             C 228 446 226 426 232 404
+             C 220 416 212 428 210 440
+             C 202 422 198 398 204 368
+             C 188 386 176 402 170 420
+             C 158 396 142 368 148 338
+             C 132 358 124 382 128 406
+             C 114 388 104 366 110 344
+             C 92 370 82 404 88 440
+             C 84 448 80 458 78 466 Z"
+          fill="url(#flameGrad)" stroke="#6e120c" stroke-width="4.5"/>
+    <!-- 右侧火舌 -->
+    <path d="M 274 466
+             C 282 446 284 426 278 404
+             C 292 416 300 428 304 440
+             C 312 422 316 398 310 368
+             C 326 386 338 402 346 420
+             C 356 396 370 368 364 336
+             C 380 358 388 382 384 406
+             C 398 386 408 364 402 342
+             C 420 368 432 402 426 438
+             C 430 448 434 458 436 466 Z"
+          fill="url(#flameGrad)" stroke="#6e120c" stroke-width="4.5"/>
+    <!-- 火舌亮芯 -->
+    <g fill="#ffd685" opacity=".88">
+      <path d="M 214 444 C 212 426 213 412 217 398 C 223 414 225 430 221 448 Z"/>
+      <path d="M 144 430 C 141 406 141 380 144 352 C 152 378 156 406 153 434 Z"/>
+      <path d="M 112 436 C 109 414 108 392 110 366 C 119 390 123 416 120 440 Z"/>
+      <path d="M 97 448 C 94 434 94 420 96 406 C 103 422 106 438 103 452 Z"/>
+      <path d="M 166 440 C 164 426 164 414 166 402 C 173 416 176 430 173 444 Z"/>
+      <path d="M 290 444 C 288 426 289 412 293 398 C 299 414 301 430 297 448 Z"/>
+      <path d="M 368 432 C 365 406 365 378 368 350 C 376 378 380 408 377 436 Z"/>
+      <path d="M 400 436 C 398 418 398 398 400 376 C 408 398 411 420 408 440 Z"/>
+      <path d="M 342 440 C 340 426 340 414 342 402 C 349 416 352 430 349 444 Z"/>
+      <path d="M 416 450 C 414 434 414 418 416 402 C 423 420 426 438 423 454 Z"/>
+    </g>
+  </g>
+
+  <!-- ===== 后链环（斜向左上，穿过主环环孔）===== -->
+  <g transform="translate(150 165) rotate(30) scale(0.82)">
+    <path d="M -70 -78 H 70 A 78 78 0 0 1 70 78 H -70 A 78 78 0 0 1 -70 -78 Z
+             M -70 -42 H 70 A 42 42 0 0 1 70 42 H -70 A 42 42 0 0 1 -70 -42 Z"
+          transform="translate(8 10)" fill="#000" fill-opacity=".5" stroke="#050403" stroke-opacity=".5" stroke-width="11" fill-rule="evenodd"/>
+    <path d="M -70 -78 H 70 A 78 78 0 0 1 70 78 H -70 A 78 78 0 0 1 -70 -78 Z
+             M -70 -42 H 70 A 42 42 0 0 1 70 42 H -70 A 42 42 0 0 1 -70 -42 Z"
+          fill="url(#backGrad)" fill-rule="evenodd" stroke="#0b0806" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M -70 -73.5 H 70 A 73.5 73.5 0 0 1 70 73.5 H -70 A 73.5 73.5 0 0 1 -70 -73.5 Z"
+          fill="none" stroke="url(#bevelGrad)" stroke-width="5"/>
+    <path d="M -70 -46.5 H 70 A 46.5 46.5 0 0 1 70 46.5 H -70 A 46.5 46.5 0 0 1 -70 -46.5 Z"
+          fill="none" stroke="url(#bevelInv)" stroke-width="4.5"/>
+    <path d="M -70 -60 H 70 A 60 60 0 0 1 70 60 H -70 A 60 60 0 0 1 -70 -60 Z"
+          fill="none" stroke="#3a2610" stroke-opacity=".42" stroke-width="3.4"/>
+  </g>
+
+  <!-- ===== 主链环（巨型横环）===== -->
+  <g transform="translate(256 218) rotate(-14)">
+    <!-- 投影 -->
+    <path d="M -70 -78 H 70 A 78 78 0 0 1 70 78 H -70 A 78 78 0 0 1 -70 -78 Z
+             M -70 -42 H 70 A 42 42 0 0 1 70 42 H -70 A 42 42 0 0 1 -70 -42 Z"
+          transform="translate(8 11)" fill="#000" fill-opacity=".55" stroke="#050403" stroke-opacity=".55" stroke-width="12" fill-rule="evenodd"/>
+    <!-- 金属环体 -->
+    <path d="M -70 -78 H 70 A 78 78 0 0 1 70 78 H -70 A 78 78 0 0 1 -70 -78 Z
+             M -70 -42 H 70 A 42 42 0 0 1 70 42 H -70 A 42 42 0 0 1 -70 -42 Z"
+          fill="url(#linkGrad)" fill-rule="evenodd" stroke="#0b0806" stroke-width="10" stroke-linejoin="round"/>
+    <!-- 外棱受光 / 内棱暗边 -->
+    <path d="M -70 -73.5 H 70 A 73.5 73.5 0 0 1 70 73.5 H -70 A 73.5 73.5 0 0 1 -70 -73.5 Z"
+          fill="none" stroke="url(#bevelGrad)" stroke-width="5.5"/>
+    <path d="M -70 -46.5 H 70 A 46.5 46.5 0 0 1 70 46.5 H -70 A 46.5 46.5 0 0 1 -70 -46.5 Z"
+          fill="none" stroke="url(#bevelInv)" stroke-width="4.5"/>
+    <!-- 锻造中线凹槽 -->
+    <path d="M -70 -60 H 70 A 60 60 0 0 1 70 60 H -70 A 60 60 0 0 1 -70 -60 Z"
+          fill="none" stroke="#3d2a12" stroke-opacity=".5" stroke-width="3.6"/>
+    <!-- 手锻高光与暗面 -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M -122 -37 C -108 -58 -84 -69 -56 -68 L 4 -68" stroke="#fff8de" stroke-opacity=".65" stroke-width="5"/>
+      <path d="M 100 55 C 122 48 138 28 142 4" stroke="#ffe7ac" stroke-opacity=".32" stroke-width="4"/>
+      <path d="M -52 66 L 50 66" stroke="#3a2610" stroke-opacity=".45" stroke-width="4.5"/>
+      <path d="M 20 -33 L 56 -33" stroke="#fff5d0" stroke-opacity=".28" stroke-width="3.5"/>
+    </g>
+    <!-- 铆钉 -->
+    <g stroke="#0b0806" stroke-width="2.6">
+      <g transform="translate(-130 0)"><circle r="7" fill="#5a3d1b"/><circle r="3.4" fill="url(#studGrad)" stroke="none"/></g>
+      <g transform="translate(130 0)"><circle r="7" fill="#5a3d1b"/><circle r="3.4" fill="url(#studGrad)" stroke="none"/></g>
+      <g transform="translate(-38 60)"><circle r="6" fill="#5a3d1b"/><circle r="2.9" fill="url(#studGrad)" stroke="none"/></g>
+      <g transform="translate(38 60)"><circle r="6" fill="#5a3d1b"/><circle r="2.9" fill="url(#studGrad)" stroke="none"/></g>
+      <g transform="translate(-48 -60)"><circle r="6" fill="#5a3d1b"/><circle r="2.9" fill="url(#studGrad)" stroke="none"/></g>
+    </g>
+
+    <!-- ===== 熔接缝：白热芯 → 橙 → 红晕 ===== -->
+    <circle cx="38" cy="-66" r="58" fill="url(#seamGlow)"/>
+    <g fill="none" stroke-linejoin="miter" stroke-linecap="round">
+      <path d="M 56 -92 L 38 -81 L 50 -73 L 28 -63 L 42 -55 L 22 -46 L 32 -36"
+            stroke="#3a0d08" stroke-width="21" opacity=".9"/>
+      <path d="M 56 -92 L 38 -81 L 50 -73 L 28 -63 L 42 -55 L 22 -46 L 32 -36"
+            stroke="#8f1c0e" stroke-width="15"/>
+      <path d="M 56 -92 L 38 -81 L 50 -73 L 28 -63 L 42 -55 L 22 -46 L 32 -36"
+            stroke="#e0482a" stroke-width="10.5"/>
+      <path d="M 56 -92 L 38 -81 L 50 -73 L 28 -63 L 42 -55 L 22 -46 L 32 -36"
+            stroke="#ffb04a" stroke-width="6.5"/>
+      <path d="M 56 -92 L 38 -81 L 50 -73 L 28 -63 L 42 -55 L 22 -46 L 32 -36"
+            stroke="#fffbe2" stroke-width="3.6"/>
+      <!-- 分叉裂纹 -->
+      <path d="M 44 -74 L 64 -80 L 70 -74" stroke="#8f1c0e" stroke-width="5"/>
+      <path d="M 44 -74 L 64 -80 L 70 -74" stroke="#ffb04a" stroke-width="2.2"/>
+      <path d="M 29 -62 L 10 -68 L 2 -62" stroke="#8f1c0e" stroke-width="5"/>
+      <path d="M 29 -62 L 10 -68 L 2 -62" stroke="#e0482a" stroke-width="2.2"/>
+    </g>
+    <g fill="#fffbe2">
+      <circle cx="39" cy="-79" r="4.8"/><circle cx="39" cy="-62" r="5.2"/><circle cx="28" cy="-48" r="3.8"/>
+    </g>
+
+    <!-- ===== 龙瞳（环孔右侧）===== -->
+    <circle cx="64" cy="2" r="46" fill="url(#seamGlow)" opacity=".28"/>
+    <path d="M 24 12 C 38 -8 66 -23 103 -8 C 88 12 62 25 24 12 Z"
+          fill="url(#eyeGrad)" stroke="#0b0806" stroke-width="5.5" stroke-linejoin="round"/>
+    <path d="M 31 8 C 44 -5 64 -15 90 -11" fill="none" stroke="#ff9a6e" stroke-opacity=".6" stroke-width="2.4" stroke-linecap="round"/>
+    <ellipse cx="63" cy="3" rx="14.5" ry="19.5" fill="url(#irisGrad)" stroke="#0b0806" stroke-width="4.5"/>
+    <ellipse cx="63" cy="3" rx="4.4" ry="15.5" fill="#0b0806"/>
+    <circle cx="57.5" cy="-5" r="3" fill="#fffbe6"/>
+
+    <!-- ===== 熔缝闪电与火星 ===== -->
+    <g fill="none" stroke-linejoin="miter" stroke-linecap="round">
+      <!-- 右上主电弧 -->
+      <path d="M 44 -84 L 64 -101 L 50 -106 L 78 -126" stroke="#7a140e" stroke-width="10"/>
+      <path d="M 44 -84 L 64 -101 L 50 -106 L 78 -126" stroke="#e0482a" stroke-width="6.4"/>
+      <path d="M 44 -84 L 64 -101 L 50 -106 L 78 -126" stroke="#ffb04a" stroke-width="3.8"/>
+      <path d="M 44 -84 L 64 -101 L 50 -106 L 78 -126" stroke="#fffbe2" stroke-width="1.7"/>
+      <!-- 左上电弧 -->
+      <path d="M 20 -82 L 6 -98 L 14 -103 L -4 -117" stroke="#7a140e" stroke-width="8"/>
+      <path d="M 20 -82 L 6 -98 L 14 -103 L -4 -117" stroke="#e0482a" stroke-width="5"/>
+      <path d="M 20 -82 L 6 -98 L 14 -103 L -4 -117" stroke="#ffcf7a" stroke-width="2.4"/>
+      <!-- 右侧短弧 -->
+      <path d="M 58 -64 L 78 -58 L 72 -50 L 94 -44" stroke="#7a140e" stroke-width="7.5"/>
+      <path d="M 58 -64 L 78 -58 L 72 -50 L 94 -44" stroke="#ffb04a" stroke-width="3.8"/>
+      <path d="M 58 -64 L 78 -58 L 72 -50 L 94 -44" stroke="#fffbe2" stroke-width="1.5"/>
+    </g>
+  </g>
+
+  <!-- 链环外火星 -->
+  <g stroke="#7a140e" stroke-width="2.4" stroke-linejoin="round">
+    <path d="M 334 92 Q 335.6 101.4 345 103 Q 335.6 104.6 334 114 Q 332.4 104.6 323 103 Q 332.4 101.4 334 92 Z" fill="#ffcf7a"/>
+    <path d="M 204 95 Q 205.4 103.6 214 105 Q 205.4 106.4 204 115 Q 202.6 106.4 194 105 Q 202.6 103.6 204 95 Z" fill="#ffb04a"/>
+    <path d="M 360 134 Q 361.2 141.8 369 143 Q 361.2 144.2 360 152 Q 358.8 144.2 351 143 Q 358.8 141.8 360 134 Z" fill="#ffcf7a"/>
+  </g>
+  <g stroke="#7a140e" stroke-width="2.4">
+    <circle cx="288" cy="76" r="4.2" fill="#ffb04a"/>
+    <circle cx="226" cy="80" r="3.4" fill="#ffb04a"/>
+    <circle cx="316" cy="88" r="3" fill="#ffcf7a"/>
+    <circle cx="372" cy="170" r="4" fill="#ffb04a"/>
+    <circle cx="188" cy="134" r="3.6" fill="#ffb04a"/>
+  </g>
+
+  <!-- ===== GU 大字（纯描边路径）===== -->
+  <g transform="translate(256 367) scale(0.84) translate(-105 -52)" fill="none" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="8">
+    <g transform="translate(4 5)" stroke="#3a0a07" stroke-width="36" opacity=".8">
+      <path d="M 82 30 L 68 16 L 30 16 L 16 30 L 16 74 L 30 88 L 66 88 L 82 74 L 82 54 L 52 54"/>
+      <path d="M 132 16 L 132 74 L 146 88 L 180 88 L 194 74 L 194 16"/>
+    </g>
+    <g stroke="#0b0806" stroke-width="35.5">
+      <path d="M 82 30 L 68 16 L 30 16 L 16 30 L 16 74 L 30 88 L 66 88 L 82 74 L 82 54 L 52 54"/>
+      <path d="M 132 16 L 132 74 L 146 88 L 180 88 L 194 74 L 194 16"/>
+    </g>
+    <g stroke="url(#guGrad)" stroke-width="22">
+      <path d="M 82 30 L 68 16 L 30 16 L 16 30 L 16 74 L 30 88 L 66 88 L 82 74 L 82 54 L 52 54"/>
+      <path d="M 132 16 L 132 74 L 146 88 L 180 88 L 194 74 L 194 16"/>
+    </g>
+    <!-- 字面高光 -->
+    <g stroke="#fffdf2" stroke-linecap="round" stroke-width="3.4">
+      <path d="M 36 8.5 L 65 8.5" opacity=".8"/>
+      <path d="M 124.5 28 L 124.5 62" opacity=".5"/>
+      <path d="M 7.5 36 L 7.5 64" opacity=".45"/>
+      <path d="M 141 8.5 L 168 8.5" opacity=".55"/>
+      <path d="M 185.5 28 L 185.5 56" opacity=".45"/>
+    </g>
+  </g>
+
+  <!-- 余烬小点 -->
+  <g fill="#ffb04a">
+    <circle cx="112" cy="184" r="3.6" opacity=".8"/>
+    <circle cx="398" cy="228" r="3.2" opacity=".75"/>
+    <circle cx="408" cy="305" r="4.2" fill="#ffcf7a"/>
+    <circle cx="100" cy="292" r="3" opacity=".7"/>
+  </g>
+</g>
+
+<!-- 内盘收边 -->
+<circle cx="256" cy="256" r="199.5" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="5"/>
+<circle cx="256" cy="256" r="201.3" fill="none" stroke="#e8cd93" stroke-opacity=".35" stroke-width="1.6"/>
+
+<!-- 斜角小菱饰 -->
+<g stroke="#0b0806" stroke-linejoin="round" stroke-width="3.5">
+  <path d="M 404.8 415.8 L 415.8 402.8 L 426.8 415.8 L 415.8 428.8 Z" fill="#0b0806" stroke-width="5"/><path d="M 85.2 96.2 L 96.2 83.2 L 107.2 96.2 L 96.2 109.2 Z" fill="#0b0806" stroke-width="5"/><path d="M 85.2 415.8 L 96.2 402.8 L 107.2 415.8 L 96.2 428.8 Z" fill="#0b0806" stroke-width="5"/><path d="M 404.8 96.2 L 415.8 83.2 L 426.8 96.2 L 415.8 109.2 Z" fill="#0b0806" stroke-width="5"/>
+  <path d="M 409.8 415.8 L 415.8 408.3 L 421.8 415.8 L 415.8 423.3 Z" fill="url(#studGrad)" stroke-width="2"/><path d="M 90.2 96.2 L 96.2 88.7 L 102.2 96.2 L 96.2 103.7 Z" fill="url(#studGrad)" stroke-width="2"/><path d="M 90.2 415.8 L 96.2 408.3 L 102.2 415.8 L 96.2 423.3 Z" fill="url(#studGrad)" stroke-width="2"/><path d="M 409.8 96.2 L 415.8 88.7 L 421.8 96.2 L 415.8 103.7 Z" fill="url(#studGrad)" stroke-width="2"/>
+</g>
+
+<!-- 左右菱形铆钉 -->
+<g stroke="#0b0806" stroke-linejoin="round">
+  <path d="M 8 256 L 30 229 L 52 256 L 30 283 Z" fill="#0b0806" stroke-width="5"/>
+  <path d="M 15 256 L 30 237 L 45 256 L 30 275 Z" fill="url(#studGrad)" stroke-width="3"/>
+  <path d="M 23.5 256 L 30 247.5 L 36.5 256 L 30 264.5 Z" fill="#c8321e" stroke-width="2"/>
+  <path d="M 460 256 L 482 229 L 504 256 L 482 283 Z" fill="#0b0806" stroke-width="5"/>
+  <path d="M 467 256 L 482 237 L 497 256 L 482 275 Z" fill="url(#studGrad)" stroke-width="3"/>
+  <path d="M 475.5 256 L 482 247.5 L 488.5 256 L 482 264.5 Z" fill="#c8321e" stroke-width="2"/>
+</g>
+</svg>

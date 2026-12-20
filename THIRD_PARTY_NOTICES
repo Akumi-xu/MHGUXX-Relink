@@ -19,6 +19,11 @@ The touch controls' icon sets (extras/touch-icons, rasterized at run time by run
 extras/touch-icons/LICENSE and extras/touch-icons/README.md. The official/ sets use CAPCOM's official weapon item
 icons, whose copyright belongs to CAPCOM and is not covered by that license.
 
+The app icon (extras/icon/app-icon-h.svg, design "方案 H · 熔接大链环", and the copies rasterized from it for the
+Windows/Linux executables, Android launcher, Android TV banner and README) is Copyright (C) 2026 MEKCCK and MHRelink
+and licensed under GPL-3.0-only: see extras/icon/LICENSE and extras/icon/README.md. It is a separate work from the
+MulanPSL-2.0 code. Its source SVG and licence are included in the release's licenses/ folder and the Android assets.
+
 The MHGU CLOUD save feature (cloud/, android/java/io/github/mhsave/, android/java/io/github/morerokk/mhgurecomp/
 CloudActivity.java and CloudFiles.java, android/libs/, runtime/cloud.h, runtime/cloud_panel.h and
 runtime/cloud_panel.cpp) was written by MEKCCK and NovemLaurant (CLOUD integration) and is distributed as part of

@@ -1,4 +1,8 @@
-<p align="center"><img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="640"></p>
+<p align="center">
+  <img src="docs/images/app-icon.svg" alt="MHGUXX-Relunk app icon" width="128">
+  &nbsp;
+  <img src="docs/images/logo.webp" alt="MHGUXX-Relunk" width="560">
+</p>
 
 <p align="center"><a href="README.md">English</a> · <b>Español</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ko.md">한국어</a></p>
 
@@ -802,7 +806,9 @@ la nube) conserva su propia licencia, reproducida en `THIRD_PARTY_NOTICES` y `cl
 juego ni su código, incluido el código del juego recompilado que produce una compilación (`mhgugame.dll` / `mhgugame.so`).
 Los juegos de iconos táctiles de `extras/touch-icons` son una obra aparte, Copyright (C) 2026 MEKCCK y MHRelink, bajo
 GPL-3.0-only (`extras/touch-icons/LICENSE`); el arte de armas de los conjuntos `official*` pertenece a CAPCOM y no está
-cubierto por esa licencia.
+cubierto por esa licencia. El icono de la aplicación (`extras/icon/app-icon-h.svg` y las copias rasterizadas) es
+Copyright (C) 2026 MEKCCK y MHRelink, está bajo GPL-3.0-only (`extras/icon/LICENSE`; ver `extras/icon/README.md`) y es
+una obra separada del código MulanPSL-2.0.
 
 ## Aviso legal
 
