@@ -1,0 +1,95 @@
+# Builds the Windows runtime from the public repository on a GitHub-hosted Windows runner.
+#
+# The recompiled game code (generated/ -> mhgugame.dll) is derived from the player's own game dump and is never
+# committed or uploaded to Actions (see .gitignore: /generated/ and README "Building from source"). This workflow
+# therefore builds everything except mhgugame.dll: mhguxx-relink.exe, mhguxx-relink-updater.exe, mhgu_cloud.dll,
+# the runtime DLLs, licenses, font and pipelines.list, plus the import library (obj/mhguxx-relink.dll.a) and
+# gamelib.id needed to link a locally compiled mhgugame.dll against the same executable. The game DLL is compiled
+# locally from generated/ and combined with this artifact afterwards (tools/package-windows.py / manual zip).
+name: Windows runtime (no game DLL)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-runtime:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python tools venv
+        shell: pwsh
+        run: |
+          python -m venv tools/venv
+          tools/venv/Scripts/python.exe -m pip install --upgrade pip
+          tools/venv/Scripts/python.exe -m pip install -r tools/requirements.txt
+
+      - name: Install MSYS2 UCRT64 toolchain and libraries
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make git diffutils curl
+            mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-shaderc
+            mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader
+            mingw-w64-ucrt-x86_64-vulkan-memory-allocator mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-zstd
+            mingw-w64-ucrt-x86_64-rust
+
+      - name: Build Windows runtime (game library intentionally absent)
+        shell: msys2 {0}
+        run: |
+          set -eo pipefail
+          make -j"$(nproc)" 2>&1 | tee build-windows.log
+          echo '--- build folder ---'
+          ls -la build
+
+      - name: Prepare artifact for local game-DLL link/package
+        if: success()
+        shell: msys2 {0}
+        run: |
+          set -eo pipefail
+          rm -rf windows-runtime
+          mkdir -p windows-runtime
+          cp -a build/. windows-runtime/
+          cp obj/mhguxx-relink.dll.a windows-runtime/
+          cp obj/gamelib.id windows-runtime/
+          cp build-windows.log windows-runtime/
+          {
+            echo "version=$(git describe --tags --always --dirty)"
+            echo "commit=$(git rev-parse HEAD)"
+            echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            sha256sum build/mhguxx-relink.exe build/mhguxx-relink-updater.exe build/mhgu_cloud.dll obj/mhguxx-relink.dll.a
+          } > windows-runtime/build-info.txt
+          echo '--- artifact files ---'
+          ls -la windows-runtime
+          if [ -e windows-runtime/mhgugame.dll ]; then echo 'ERROR: game DLL must not be in the CI artifact'; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: windows-runtime-no-gamedll
+          path: windows-runtime
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: windows-build-log
+          path: |
+            build-windows.log
+            obj
+          if-no-files-found: ignore
+          retention-days: 3
