@@ -3,6 +3,7 @@
 // events, host_input_update asks touch_input for each frame's buttons and axes, overlay.cpp / touch_hud.cpp draw
 // from the layout and the accessors, and touch_editor.cpp edits the copy touch_edit_layout returns.
 #include "touch.h"
+#include "touch_float.h"
 #include "hle/input.h"
 
 #include <ctype.h>
@@ -304,8 +305,6 @@ static void load_entry_line(TouchLayout *out, const char *line, const TouchDefau
     if (ctl < 0) return;
     float x, y, size;
     if (!parse_float_tok(sx, &x) || !parse_float_tok(sy, &y) || !parse_float_tok(ss, &size)) return;
-    x = clamp01(x);
-    y = clamp01(y);
     if (size == 0.0f) size = defs[ctl].size;  // 0: that control's default size (for this aspect's table)
     size = clampf(size, TOUCH_MIN_SIZE, TOUCH_MAX_SIZE);
     out->ctl[ctl].x = x;
@@ -338,7 +337,15 @@ bool touch_layout_load(TouchLayout *out, float aspect) {
     return true;
 }
 
-// Write every control, clamped, in the file's format. False on any write error.
+// A control may straddle an edge or be moved off-screen. Only its size has bounds.
+static TouchLayoutEntry checked_entry(TouchLayoutEntry e) {
+    if (!isfinite(e.x)) e.x = 0.0f;
+    if (!isfinite(e.y)) e.y = 0.0f;
+    e.size = clampf(e.size, TOUCH_MIN_SIZE, TOUCH_MAX_SIZE);
+    return e;
+}
+
+// Write every control in the file's format. False on any write error.
 static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
     if (fputs("# MHGUXX-Relink touch controls: <name> <x> <y> <size> <hidden>\n"
              "# x, y: centre as fractions of the window's width and height; size: diameter as a fraction of the\n"
@@ -347,9 +354,8 @@ static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
              f) == EOF)
         return false;
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
-        const TouchLayoutEntry *e = &layout->ctl[i];
-        float x = clamp01(e->x), y = clamp01(e->y), size = clampf(e->size, TOUCH_MIN_SIZE, TOUCH_MAX_SIZE);
-        if (fprintf(f, "%s %.6g %.6g %.6g %d\n", s_ctl_names[i], (double)x, (double)y, (double)size, e->hidden ? 1 : 0) < 0)
+        const TouchLayoutEntry e = checked_entry(layout->ctl[i]);
+        if (fprintf(f, "%s %.6g %.6g %.6g %d\n", s_ctl_names[i], (double)e.x, (double)e.y, (double)e.size, e.hidden ? 1 : 0) < 0)
             return false;
     }
     float dx = clampf(layout->item_dx, -1400.0f, 1400.0f), dy = clampf(layout->item_dy, -800.0f, 800.0f);
@@ -441,12 +447,7 @@ void touch_edit_begin(float aspect) {
 
 void touch_edit_commit(void) {
     if (!s_edit_active) return;
-    for (int i = 0; i < TOUCH_CTL_COUNT; i++) {  // keep the live copy in the same range as the saved file
-        TouchLayoutEntry *e = &s_edit.ctl[i];
-        e->x = clamp01(e->x);
-        e->y = clamp01(e->y);
-        e->size = clampf(e->size, TOUCH_MIN_SIZE, TOUCH_MAX_SIZE);
-    }
+    for (int i = 0; i < TOUCH_CTL_COUNT; i++) s_edit.ctl[i] = checked_entry(s_edit.ctl[i]);
     s_edit.item_dx = clampf(s_edit.item_dx, -1400.0f, 1400.0f);
     s_edit.item_dy = clampf(s_edit.item_dy, -800.0f, 800.0f);
     touch_layout_save(&s_edit);
@@ -480,6 +481,7 @@ typedef struct {
 } TouchFinger;
 
 static TouchFinger s_fingers[TOUCH_MAX_FINGERS];
+static TouchFloat s_float;
 static bool s_autorun;        // latched forward-only auto-run (left stick slid onto the lock and released, or a tap on it)
 static bool s_autorun_armed;  // the left-stick finger is over the lock now: it shows pressed; release latches it
 static bool s_rim_run;        // R held this frame from the thumb dragged past the stick's rim (with hysteresis)
@@ -535,6 +537,18 @@ static void release_ctl(int ctl) {
         if (s_fingers[i].used && s_fingers[i].ctl == ctl) memset(&s_fingers[i], 0, sizeof s_fingers[i]);
 }
 
+void touch_set_floating_left(bool enabled) {
+    if (s_float.enabled == enabled) return;
+    release_ctl(TOUCH_CTL_STICK_L);
+    release_ctl(TOUCH_CTL_AUTORUN);
+    s_autorun = s_autorun_armed = s_rim_run = false;
+    s_float.enabled = enabled;
+}
+
+static const TouchLayoutEntry *play_entry(int ctl) {
+    return touch_float_entry(&s_float, live_layout(), ctl);
+}
+
 void touch_set_show(int ctl, bool shown) {
     if (ctl == TOUCH_CTL_STICK_R) {
         s_show_rstick = shown;
@@ -567,6 +581,7 @@ static bool autorun_shown(void) {
 // an auto-run target while the left stick is dragged or it is latched, and a combined button once it is configured.
 static bool ctl_shown(int ctl) {
     if (!valid_ctl(ctl) || live_layout()->ctl[ctl].hidden) return false;
+    if (ctl == TOUCH_CTL_STICK_L && s_float.enabled) return ctl_held(ctl);
     if (ctl == TOUCH_CTL_STICK_R) return s_show_rstick;
     if (ctl == TOUCH_CTL_DPAD) return s_show_dpad;
     if (ctl == TOUCH_CTL_LOCK) return s_lock_available;
@@ -596,12 +611,13 @@ static bool inside_control(float x, float y, float aspect, const TouchLayoutEntr
 // The visible control whose circle holds (x, y), nearest centre if several; -1 none.
 int touch_control_at(float x, float y, float aspect) {
     float a = effective_aspect(aspect);
-    const TouchLayout *l = live_layout();
     int best = -1;
     float best_d2 = 0.0f;
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
-        const TouchLayoutEntry *e = &l->ctl[i];
+        // A floating base and its slide target must not block a second finger's buttons, menu rows or HUD.
+        if (s_float.enabled && (i == TOUCH_CTL_STICK_L || (i == TOUCH_CTL_AUTORUN && !s_autorun))) continue;
         if (!ctl_shown(i)) continue;
+        const TouchLayoutEntry *e = play_entry(i);
         float dx = (x - e->x) * a, dy = y - e->y;
         float r = e->size * 0.5f;
         float d2 = dx * dx + dy * dy;
@@ -615,13 +631,13 @@ int touch_control_at(float x, float y, float aspect) {
 
 void touch_fingers_reset(void) {
     memset(s_fingers, 0, sizeof s_fingers);
+    if (s_float.enabled) s_autorun = false;
     s_autorun_armed = false;
     s_rim_run = false;
 }
 
-void touch_finger_down(int finger, float x, float y, float aspect) {
-    if (!isfinite(x) || !isfinite(y)) return;
-    float a = effective_aspect(aspect);
+static TouchFinger *begin_finger(int finger, float x, float y, float aspect) {
+    if (!isfinite(x) || !isfinite(y)) return NULL;
     TouchFinger *slot = find_finger(finger);
     if (!slot) {
         for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
@@ -629,7 +645,7 @@ void touch_finger_down(int finger, float x, float y, float aspect) {
                 slot = &s_fingers[i];
                 break;
             }
-        if (!slot) return;  // more than ten fingers: the extra one is not tracked
+        if (!slot) return NULL;  // more than ten fingers: the extra one is not tracked
     }
     memset(slot, 0, sizeof *slot);
     slot->used = true;
@@ -637,17 +653,36 @@ void touch_finger_down(int finger, float x, float y, float aspect) {
     slot->ctl = -1;
     slot->x = slot->down_x = x;
     slot->y = slot->down_y = y;
-    slot->aspect = a;
+    slot->aspect = effective_aspect(aspect);
+    return slot;
+}
 
-    int hit = touch_control_at(x, y, a);
+void touch_camera_down(int finger, float x, float y, float aspect) {
+    TouchFinger *slot = begin_finger(finger, x, y, aspect);
+    if (slot) slot->camera = !camera_finger_used();
+}
+
+bool touch_finger_down(int finger, float x, float y, float aspect) {
+    TouchFinger *slot = begin_finger(finger, x, y, aspect);
+    if (!slot) return true;
+    int hit = touch_control_at(x, y, slot->aspect);
     if (hit >= 0) {
         // The sticks and the D-pad take one finger; with one already down the new finger is ignored (it landed on a
         // visible control, so it is not a camera drag either). Buttons and taps accept several fingers at once.
         bool single = hit == TOUCH_CTL_STICK_L || hit == TOUCH_CTL_STICK_R || hit == TOUCH_CTL_DPAD;
         if (!single || !ctl_held(hit)) slot->ctl = hit;
-    } else if (!camera_finger_used()) {
-        slot->camera = true;  // first finger on no visible control drags the camera
+        return true;
     }
+    if (touch_float_zone(&s_float, live_layout(), x, y)) {
+        if (!ctl_held(TOUCH_CTL_STICK_L)) {
+            touch_float_place(&s_float, live_layout(), x, y);
+            s_autorun = false;
+            slot->ctl = TOUCH_CTL_STICK_L;
+        }
+        return true;
+    }
+    slot->camera = !camera_finger_used();
+    return false;
 }
 
 void touch_finger_motion(int finger, float x, float y, float aspect) {
@@ -658,11 +693,21 @@ void touch_finger_motion(int finger, float x, float y, float aspect) {
     if (aspect > 0.1f) f->aspect = aspect;
 }
 
+static void drop_finger(TouchFinger *f) {
+    if (f->ctl == TOUCH_CTL_STICK_L) s_autorun_armed = s_rim_run = false;
+    memset(f, 0, sizeof *f);
+}
+
+void touch_finger_cancel(int finger) {
+    TouchFinger *f = find_finger(finger);
+    if (f) drop_finger(f);
+}
+
 void touch_finger_up(int finger) {
     TouchFinger *f = find_finger(finger);
     if (!f) return;
     if (f->ctl >= 0 && !live_layout()->ctl[f->ctl].hidden) {
-        const TouchLayoutEntry *e = &live_layout()->ctl[f->ctl];
+        const TouchLayoutEntry *e = play_entry(f->ctl);
         // Taps act on release, only while the finger is still on the control it captured.
         if (inside_control(f->x, f->y, f->aspect, e)) {
             switch (f->ctl) {
@@ -679,13 +724,11 @@ void touch_finger_up(int finger) {
         // Releasing the left thumb while it is over the lock latches forward-only auto-run. While the finger is still
         // down nothing is latched, so the stick keeps steering normally and can be slid off the lock again.
         if (f->ctl == TOUCH_CTL_STICK_L) {
-            const TouchLayoutEntry *ae = &live_layout()->ctl[TOUCH_CTL_AUTORUN];
+            const TouchLayoutEntry *ae = play_entry(TOUCH_CTL_AUTORUN);
             if (!ae->hidden && s_autorun_ok && inside_control(f->x, f->y, f->aspect, ae)) s_autorun = true;
-            s_autorun_armed = false;
-            s_rim_run = false;
         }
     }
-    memset(f, 0, sizeof *f);
+    drop_finger(f);
 }
 
 // ---- control state
@@ -697,7 +740,7 @@ static bool stick_raw(int ctl, float *nx, float *ny) {
     for (unsigned i = 0; i < TOUCH_MAX_FINGERS && !f; i++)
         if (s_fingers[i].used && s_fingers[i].ctl == ctl) f = &s_fingers[i];
     if (!f) return false;
-    const TouchLayoutEntry *e = &live_layout()->ctl[ctl];
+    const TouchLayoutEntry *e = play_entry(ctl);
     if (e->hidden || (ctl == TOUCH_CTL_STICK_R && !s_show_rstick)) return false;
     float full = TOUCH_STICK_FULL * e->size;
     if (!(full > 1e-6f)) full = 1e-6f;
@@ -794,7 +837,12 @@ static uint64_t button_bits_now(void) {
     return b;
 }
 
-// The D-pad's direction: the dominant axis only, past deadzone 0.18 * radius.
+// One direction even on a diagonal: moving a row must not also turn the page.
+static uint64_t direction_bit(float dx, float dy) {
+    if (fabsf(dx) >= fabsf(dy)) return 1ull << (dx > 0 ? BTN_RIGHT : BTN_LEFT);
+    return 1ull << (dy < 0 ? BTN_UP : BTN_DOWN);
+}
+
 static uint64_t dpad_bits_now(void) {
     uint64_t b = 0;
     const TouchLayoutEntry *e = &live_layout()->ctl[TOUCH_CTL_DPAD];
@@ -804,22 +852,15 @@ static uint64_t dpad_bits_now(void) {
         const TouchFinger *f = &s_fingers[i];
         if (!f->used || f->ctl != TOUCH_CTL_DPAD) continue;
         float dx = (f->x - e->x) * f->aspect, dy = f->y - e->y;
-        if (hypotf(dx, dy) <= TOUCH_DPAD_DEAD * r) continue;
-        if (fabsf(dx) >= fabsf(dy)) {
-            if (dx > 0.0f) b |= 1ull << BTN_RIGHT;
-            else if (dx < 0.0f) b |= 1ull << BTN_LEFT;
-        } else {
-            if (dy < 0.0f) b |= 1ull << BTN_UP;
-            else if (dy > 0.0f) b |= 1ull << BTN_DOWN;
-        }
+        if (hypotf(dx, dy) > TOUCH_DPAD_DEAD * r) b |= direction_bit(dx, dy);
     }
     return b;
 }
 
-unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active) {
+unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active, bool menu_stick) {
     unsigned wants = s_wants;
     s_wants = 0;
-    s_autorun_ok = autorun_allowed(weapon, drawn);
+    s_autorun_ok = !menu_stick && autorun_allowed(weapon, drawn);
     if (!active) {
         s_autorun = false, s_autorun_armed = false, s_rim_run = false;  // (a menu or anything else taking the controls)
         return 0;
@@ -836,7 +877,10 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
     // The left stick: screen y down -> stick y up.
     float lvx = 0.0f, lvy = 0.0f;
     const bool lheld = stick_axis(TOUCH_CTL_STICK_L, &lvx, &lvy);
-    if (lheld) {
+    if (lheld && menu_stick) {
+        const uint64_t directions = (1ull << BTN_UP) | (1ull << BTN_DOWN) | (1ull << BTN_LEFT) | (1ull << BTN_RIGHT);
+        if (!(b & directions) && hypotf(lvx, lvy) > 0.5f) b |= direction_bit(lvx, lvy);
+    } else if (lheld) {
         ax_l += axis_int(lvx);
         ay_l += axis_int(-lvy);
     }
@@ -856,7 +900,7 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
     if (s_autorun && (!s_autorun_ok || ctl_held(TOUCH_CTL_STICK_L))) s_autorun = false;
     s_autorun_armed = false;
     if (s_autorun_ok && !s_autorun) {
-        const TouchLayoutEntry *e = &live_layout()->ctl[TOUCH_CTL_AUTORUN];
+        const TouchLayoutEntry *e = play_entry(TOUCH_CTL_AUTORUN);
         if (!e->hidden) {
             for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++) {
                 const TouchFinger *f = &s_fingers[i];
@@ -878,7 +922,7 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
     // is at 1.6+ radii from the stick, so sliding up to it already runs; releasing there then keeps the direction.
     bool rim = false;
     if (s_autorun_ok && lheld && !s_autorun) {
-        const TouchLayoutEntry *e = &live_layout()->ctl[TOUCH_CTL_STICK_L];
+        const TouchLayoutEntry *e = play_entry(TOUCH_CTL_STICK_L);
         const TouchFinger *sf = NULL;
         for (unsigned i = 0; i < TOUCH_MAX_FINGERS && !sf; i++)
             if (s_fingers[i].used && s_fingers[i].ctl == TOUCH_CTL_STICK_L) sf = &s_fingers[i];
@@ -907,10 +951,8 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
 // ---- state for the HUD
 
 bool touch_control_rect(int ctl, float display_w, float display_h, float *cx, float *cy, float *r) {
-    if (!valid_ctl(ctl)) return false;
-    const TouchLayout *l = live_layout();
-    const TouchLayoutEntry *e = &l->ctl[ctl];
     if (!ctl_shown(ctl)) return false;  // (layout hidden, right stick / D-pad toggles, autorun, unset combos)
+    const TouchLayoutEntry *e = play_entry(ctl);
     if (cx) *cx = e->x * display_w;
     if (cy) *cy = e->y * display_h;
     if (r) *r = e->size * display_h * 0.5f;

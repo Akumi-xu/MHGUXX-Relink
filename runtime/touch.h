@@ -43,7 +43,7 @@ typedef enum {
 } TouchControl;
 
 #define TOUCH_COMBO_COUNT 6
-#define TOUCH_COMBO_LABEL_MAX 48
+#define TOUCH_COMBO_LABEL_MAX 64
 
 // touch_input's return value: taps that are not gamepad buttons (bit set once).
 #define TOUCH_WANT_MENU       1u
@@ -52,7 +52,7 @@ typedef enum {
 #define TOUCH_WANT_LOCK       8u
 
 typedef struct {
-    float x, y;   // centre, window fractions (0..1)
+    float x, y;   // centre in window fractions; may extend past the edges
     float size;   // diameter, fraction of the window's height
     bool hidden;  // not drawn and takes no touches (the editor shows it so it can be brought back)
 } TouchLayoutEntry;
@@ -72,7 +72,7 @@ float touch_aspect(void);
 // that control's default size.
 void touch_layout_defaults(TouchLayout *out, float aspect);
 // Load touch.txt (false: missing or unreadable, out filled with the defaults). A control missing from the file keeps
-// its default. Everything out of range is clamped; an entry that doesn't parse is skipped.
+// its default. Sizes are clamped; an entry that doesn't parse is skipped.
 bool touch_layout_load(TouchLayout *out, float aspect);
 bool touch_layout_save(const TouchLayout *layout);
 void touch_layout_reset(float aspect);          // remove touch.txt and make the defaults live again
@@ -92,23 +92,26 @@ void touch_edit_cancel(void);
 void touch_edit_reset(float aspect);            // the edit copy back to the defaults (not saved until commit)
 
 // Finger input (host_input.c, the host main thread). x, y: window fractions; aspect: window width / height.
-// Several fingers at once: every finger is tracked by its id. Controls take the fingers that land on them; any other
-// finger on the game turns the camera (the right stick's axes from its movement).
+// Controls take priority, then the optional floating left stick, then a camera drag / tap.
+void touch_set_floating_left(bool enabled);
 void touch_fingers_reset(void);                 // every finger lifted (menu opened, controls off, focus lost)
-void touch_finger_down(int finger, float x, float y, float aspect);
+bool touch_finger_down(int finger, float x, float y, float aspect);  // true: consumed, never synthesize a tap
+void touch_camera_down(int finger, float x, float y, float aspect);  // HUD gesture converted to a camera drag
 void touch_finger_motion(int finger, float x, float y, float aspect);
 void touch_finger_up(int finger);
+void touch_finger_cancel(int finger);           // release without a tap or auto-run latch
 // Per frame (host_input_update): add the controls' gamepad state into *buttons / axes (runtime/hle/input.h BTN_* bits,
 // axes -32767..32767, y up), and return the TOUCH_WANT_* taps since the last call.
 //   weapon: the local hunter's class 0..14 (actions.h order; 14 the Prowler) or -1 unknown
 //   drawn:  complete weapon-out state (input_view_weapon_drawn): out or being drawn, or still in the sheathe animation;
 //           R shows the weapon icon and auto-run stays off until the weapon is completely sheathed
 //   active: the controls own the fingers now (no host/Forge menu open, not typing); false adds nothing
+//   menu_stick: the on-screen left stick navigates as the D-pad instead of walking or running
 // While a hunter's weapon is completely sheathed, dragging the left thumb past the stick's rim holds R (rim run, with
 // hysteresis); the lock appears while the stick is dragged, shows pressed while the thumb is on it, and latches
 // forward-only auto-run when the thumb is lifted there. A latched lock is turned off by a new touch of the stick, a
 // tap on the lock, a drawn weapon, the Prowler or an inactive frame.
-unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active);
+unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active, bool menu_stick);
 
 // Drawing (runtime/touch_hud.cpp, overlay frame on the game thread). A control's circle on a display of this size in
 // display pixels: centre and radius; false when hidden or the layout isn't loaded, and for autorun while it isn't
@@ -134,7 +137,7 @@ const char *touch_combo_label_at(int index, char *buf, size_t size);
 void touch_stick_offset(int ctl, float *dx, float *dy);  // STICK_L / STICK_R: knob offset, each -1..1
 bool touch_camera_dragging(void);                        // a finger is turning the camera
 bool touch_autorun_on(void);
-// The visible control whose circle holds the window point (same hit test as a finger landing there), or -1.
+// Control at this point, before menus/HUD and the floating-stick fallback, or -1.
 int touch_control_at(float x, float y, float aspect);
 
 #ifdef __cplusplus

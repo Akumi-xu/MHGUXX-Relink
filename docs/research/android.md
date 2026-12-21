@@ -92,7 +92,7 @@ loops a second as on PC). A phone has neither cost. Measure on a phone.
    every pipeline would fail. Check the target GPUs (gpuinfo.org), or make the translator do without int64.
 3. Controls by hand. Note: SDL took the emulator's keyboard ("qwerty2", 0627:0001) for a gamepad ("[input] gamepad
    in use"); a real controller should be preferred over it. The on-screen keyboard comes up only for a real text box
-   (the game's entries, the chat, a Forge plugin's field: textinput.c), not for the settings menu with its own keys.
+   (game entries, chat, combined-button names and Forge fields: textinput.c), not for the menu's own grid of keys.
    (Fork: the on-screen touch controls and the touch-friendly host menu are implemented — docs/TOUCH-CONTROLS.md;
    the controls by hand on a real phone are still to be tried.)
 4. (done) pipelines.list and bonus/system: in the APK's assets, copied into the app's folder at start (android.c:

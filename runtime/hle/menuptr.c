@@ -73,6 +73,8 @@ static char g_learned_path[1200];
 // Banner lists whose chosen row is drawn 32 further left (no highlight of its own moves: nothing to learn), measured
 // from the HUD pieces and screenshots (2026-11-11, the Soaratorium)
 #define CALL_BISTRO        0x931d1cu  // the Bistro: Order a Meal, Use Voucher, Use Gourmet Voucher, Request Rife Roast
+#define CALL_SMITH_TYPES   0x8f1cdcu  // the Smithy: equipment categories (seven weapon types per page)
+#define CALL_SMITH_LIST    0x8f4598u  // ... the items to forge
 #define CALL_QUEST_RANK    0x9839b8u  // the Quest Counter: Training, Low, High, Hunt of the Day
 #define CALL_QUEST_STARS   0x984314u  // ... a rank's star levels
 #define CALL_QUEST_LIST    0x981f1cu  // ... a level's quests (the list widget's caller: list_widget)
@@ -815,6 +817,10 @@ bool menuptr_open(void) {
     // (Skin Tone's slider, a "how many?", a message waiting for Confirm: pointer screens too)
     return pointer_menu(&c) || menuptr_slider_open() || menuptr_click_confirms();
 }
+bool menuptr_smithy_open(void) {
+    Cursor c;
+    return pointer_menu(&c) && ((c.lr == CALL_SMITH_TYPES && c.pages > 1) || c.lr == CALL_SMITH_LIST);
+}
 int menuptr_row(void) {
     Cursor c;
     return pointer_menu(&c) ? c.row * c.cols + c.col : -1;
@@ -896,6 +902,8 @@ int menuptr_hit(float x, float y) {
     if (!pointer_menu(&c) || !menuptr_geometry(&g)) return MENUPTR_NONE;
     static const struct { uint32_t lr; float y0, y1, lx0, lx1, rx0, rx1; } arrows[] = {  // (page arrows, 1280x720)
         {CALL_PAUSE_MENU, 64, 97, 1108, 1146, 1214, 1252},
+        {CALL_SMITH_TYPES, 10, 52, 1119, 1159, 1223, 1263},
+        {CALL_SMITH_LIST, 60, 100, 1106, 1146, 1214, 1254},
         {CALL_QUEST_LIST, 146, 184, 1144, 1182, 1236, 1274},
     };
     for (unsigned i = 0; i < sizeof arrows / sizeof *arrows; i++)

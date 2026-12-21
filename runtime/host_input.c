@@ -1224,10 +1224,14 @@ static bool touch_menu_far(float fx, float fy) {
 // A finger landing on a known menu's row, page arrow or Skin Tone slider/panel owns its gesture. Down selects the row
 // or sets the tone; motion follows a row or drags the tone; release on the same target confirms / turns the page /
 // presses Confirm on the panel. Returns true when the touch was the menu's.
-static bool touch_menu_down(int finger, float fx, float fy) {
+static bool touch_menu_down(int finger, float fx, float fy, int ctl) {
+    // At the Smithy the rim of X+A covers the last row and R overlaps the previous-page arrow.
+    if (ctl >= 0 && ((ctl != TOUCH_CTL_XA && ctl != TOUCH_CTL_R) || !menuptr_smithy_open())) return false;
     float gx, gy;
     int target = touch_menu_at(fx, fy, &gx, &gy);
     if (target == MENUPTR_NONE) return false;
+    if (ctl == TOUCH_CTL_XA && target != menuptr_rows() - 1) return false;
+    if (ctl == TOUCH_CTL_R && target != MENUPTR_PAGE_LEFT && target != MENUPTR_PAGE_RIGHT) return false;
     if (touch_menu_finger >= 0 && touch_menu_finger != finger) return true;  // (one menu gesture: a second ignored)
     touch_menu_finger = finger;
     touch_menu_target = target;
@@ -1254,7 +1258,8 @@ static void touch_menu_motion(float fx, float fy) {
     if (touch_menu_target == TOUCH_MENU_PANEL) return;  // (a panel finger is a tap, not a drag of the tone)
     float gx, gy;
     int target = touch_menu_at(fx, fy, &gx, &gy);
-    if (target >= 0 && target != touch_menu_hover && target != menuptr_row()) menuptr_select_at(target, false, gx, gy);
+    // The finger can return to the selected row before the game consumes the previous move.
+    if (target >= 0 && target != touch_menu_hover) menuptr_select_at(target, false, gx, gy);
     touch_menu_hover = target;
 }
 static void touch_menu_up(bool canceled, float fx, float fy) {
@@ -1341,7 +1346,7 @@ static bool android_touch_event(const SDL_Event *e) {
     // unless they landed on a known menu (its own gesture, below).
     if (e->type == SDL_EVENT_FINGER_DOWN) {
         const int ctl = touch_control_at(fx, fy, aspect);
-        if (ctl < 0 && touch_menu_down(finger, fx, fy)) return true;
+        if (touch_menu_down(finger, fx, fy, ctl)) return true;
         // The hunt's native item bar: its own press/swipe gesture (host_item.c), away from game menus and controls.
         if (ctl < 0 && touch_item_finger < 0 && !menuptr_open() && !menuptr_slider_open() && !menuptr_spinner_open()) {
             float ix0, iy0, ix1, iy1, px = fx * (float)ww, py = fy * (float)wh;
@@ -1376,8 +1381,7 @@ static bool android_touch_event(const SDL_Event *e) {
                 return true;
             }
         }
-        touch_finger_down(finger, fx, fy, aspect);
-        if (ctl < 0 && touch_tap_finger < 0) {
+        if (!touch_finger_down(finger, fx, fy, aspect) && touch_tap_finger < 0) {
             touch_tap_finger = finger;
             touch_tap_x = fx, touch_tap_y = fy, touch_tap_ns = plat_now_ns();
         }
@@ -1391,7 +1395,7 @@ static bool android_touch_event(const SDL_Event *e) {
             const float dx = (fx - touch_target_x) * (float)ww, dy = (fy - touch_target_y) * (float)wh;
             if (dx * dx + dy * dy > thr * thr) {  // a drag: the camera from the press point
                 const float a = (float)ww / (float)wh;
-                touch_finger_down(finger, touch_target_x, touch_target_y, a);
+                touch_camera_down(finger, touch_target_x, touch_target_y, a);
                 touch_finger_motion(finger, fx, fy, a);
                 touch_target_finger = -1;
             }
@@ -1402,7 +1406,7 @@ static bool android_touch_event(const SDL_Event *e) {
             const float dx = (fx - touch_art_x) * (float)ww, dy = (fy - touch_art_y) * (float)wh;
             if (dx * dx + dy * dy > thr * thr) {  // a drag: the camera from the press point (old F_ARTS -> F_CAMERA)
                 const float a = (float)ww / (float)wh;
-                touch_finger_down(finger, touch_art_x, touch_art_y, a);
+                touch_camera_down(finger, touch_art_x, touch_art_y, a);
                 touch_finger_motion(finger, fx, fy, a);
                 touch_art_finger = -1;
                 touch_art_row = -1;
@@ -1460,7 +1464,8 @@ static bool android_touch_event(const SDL_Event *e) {
             touch_item_finger = -1;
             return true;
         }
-        touch_finger_up(finger);
+        if (e->type == SDL_EVENT_FINGER_CANCELED) touch_finger_cancel(finger);
+        else touch_finger_up(finger);
         if (finger == touch_tap_finger) {
             touch_tap_finger = -1;
             const float dx = (fx - touch_tap_x) * (float)ww, dy = (fy - touch_tap_y) * (float)wh;
@@ -2117,6 +2122,7 @@ void host_input_update(void) {
     // (a host menu opens or closes, typing starts, they are turned off) every finger is let go, so no button is left
     // held after a menu opened while a finger was on it.
     static bool touch_active_prev;
+    touch_set_floating_left(config_live_touch_floating_left());
     const bool touch_active = config_live_touch_enable() && !typing && !chat_active() && !overlay_menu_open();
     if (touch_active != touch_active_prev) {
         touch_active_prev = touch_active;
@@ -2153,7 +2159,7 @@ void host_input_update(void) {
         const bool item_l = touch_active && host_item_tick(plat_now_ns());  // (a held finger on the bar: the game's L)
         const unsigned want = touch_input(&b, &lx, &ly, &rx, &ry, input_view_weapon(),
                                           input_view_weapon_drawn(),  // (complete weapon-out state; false in town/menus/Prowler)
-                                          touch_active);
+                                          touch_active, touch_active && menuptr_smithy_open());
         if (item_l) b |= B(BTN_L);
         // Touch buttons are the game's own buttons, with no controller or keyboard behind them. actions.c/input_view.c
         // rewrite every managed button from its physical sources (act_sw_sources) and would clear these raw bits; mark
