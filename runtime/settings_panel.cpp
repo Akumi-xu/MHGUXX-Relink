@@ -643,8 +643,9 @@ const char *ohos_tab_name(int page) {
     case 6: return tr("Mods & Cheats");    // 模组与金手指
     case 7: return tr("Cheats");           // 金手指
     case 8: return tr("Menu Options");     // 菜单选项
-    case 9: return tr("OHOS");             // OHOS (the pre-existing 10th tab)
-    case 10: return tr("MHGU Database");   // MHGU 百科 (encyclopedia)
+    case 9: return tr("Touch");            // 触屏（TOUCH_PAGE）
+    case 10: return tr("OHOS");            // OHOS 页（ANDROID_PAGE，平台的自己的设置）
+    case 11: return tr("MHGU Database");   // MHGU 百科（DB_PAGE，encyclopedia）
     default: return tr("System");
     }
 }
@@ -658,6 +659,9 @@ const char *ohos_page_subtitle(int page) {
     case 3: return tr("Network");
     case 6: return tr("Mods");
     case 7: return tr("Cheats");
+    case 9: return tr("Touch");            // TOUCH_PAGE
+    case 10: return tr("App files");       // ANDROID/OHOS 页的第一节
+    case 11: return tr("MHGU Database");   // DB_PAGE
     default: return "";
     }
 }
@@ -2461,8 +2465,8 @@ void reset_section() {
         memcpy(c.touch_combo, f.touch_combo, sizeof c.touch_combo);
         memcpy(c.touch_combo_name, f.touch_combo_name, sizeof c.touch_combo_name);
         break;
-#ifdef __ANDROID__
-    case ANDROID_PAGE:
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
+    case ANDROID_PAGE:  // (OHOS: the same page; without this, Save silently dropped its rows' edits)
         SDL_strlcpy(c.save_dir, f.save_dir, sizeof c.save_dir);
         c.backups_on = f.backups_on;
         c.save_backups = f.save_backups;
@@ -3352,8 +3356,10 @@ std::vector<Row> main_rows() {
         action(r, "touch.reset", tr("Reset layout"), []() { touch_layout_reset(0.0f); }, c.touch_enable);
         r.back().help = tr("Puts every touch control back at its default place and size and shows the hidden ones again. The saved layout is removed.");
         break;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
     case ANDROID_PAGE: {  // (Android/data can't be written by the player's file managers: the app copies files in and out)
+        // (OHOS: the same page. Its body already had MHGU_OHOS branches, but this outer guard kept the whole case
+        // out of OHOS builds, so page 10 drew an empty tab.)
         header(r, "files.header", tr("App files"));
 #ifdef MHGU_OHOS
         const char *files = std::getenv("MHGU_HOME");
@@ -3431,9 +3437,8 @@ std::vector<Row> main_rows() {
     }
     spacer(r, "actions.gap");  // (Save and Reset this tab, and on Menu Options Restart and Exit game, apart)
     if (s.page == APP_PAGE) {
-#if !defined(__ANDROID__) && !defined(MHGU_OHOS)  // (Android/OHOS can't start the app again from itself: close it and open it again)
+        // (OHOS: the shell restarts the app through restartApp(); Android: RestartActivity)
         action(r, "restart", tr("Restart"), []() { push(View::Restart, "dialog.cancel"); });
-#endif
         action(r, "exit", tr("Exit game"), []() { push(View::Exit, "dialog.cancel"); });
     }
     action(r, "save", tr("Save"), []() { s.command = Command::Save; }, dirty());

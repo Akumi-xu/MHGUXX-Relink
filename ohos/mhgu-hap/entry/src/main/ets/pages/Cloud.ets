@@ -6,16 +6,39 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { CancelFlag, DavItem, WebDavClient } from '../common/WebDav';
 import { isMhxx, toSwitch } from '../common/SaveConvert';
-import { encryptSecret, decryptSecret } from '../common/SecureStore';
+import { encryptSecret, decryptSecretEx, DecryptResult } from '../common/SecureStore';
 
 const PREF_STORE: string = 'relink-cloud';
 const K_EMAIL: string = 'user';
 const K_PASSWORD: string = 'app_password';
 const DECODER: util.TextDecoder = new util.TextDecoder();
+
+// 对齐安卓 CloudFiles：条目数与解压总量上限（防投毒/畸形包撑爆内存）
+const MAX_ENTRIES: number = 128;
+const MAX_EXPANDED: number = 32 * 1024 * 1024;
+
 const ENCODER: util.TextEncoder = new util.TextEncoder();
 
 class CloudParams {
   system: string = '';
+}
+
+// MHGU 存档的结构校验（对齐安卓 CloudFiles.check）：光看 5,159,100 字节不够，垃圾数据一样能这个大小。
+// 版本号 198 + 3 个角色槽标记(bit0 置 0) + 5 项分区表偏移，任一不符就拒绝，避免把云端坏包写进玩家存档。
+const MHGU_SAVE_LAYOUT: number[] = [28, 0xb281, 0x18cc78, 0x2ac53c, 0x3cbe00];
+const MHGU_SAVE_BASE: number = 36;
+
+function checkMhguSave(bytes: Uint8Array): string {
+  if (bytes.length !== 5159100) return '存档大小不对（' + bytes.length + ' 字节）';
+  const dv: DataView = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (dv.getInt32(MHGU_SAVE_BASE, true) !== 198) return '不支持此存档版本';
+  for (let i: number = 0; i < 3; i++) {
+    if ((bytes[MHGU_SAVE_BASE + 4 + i] & 0xfe) !== 0) return '角色槽标记错误';
+  }
+  for (let i: number = 0; i < MHGU_SAVE_LAYOUT.length; i++) {
+    if (dv.getInt32(MHGU_SAVE_BASE + 8 + i * 4, true) !== MHGU_SAVE_LAYOUT[i]) return '存档分区表错误';
+  }
+  return '';  // 空串 = 通过
 }
 
 class ZipFormatError extends Error {}
@@ -72,6 +95,7 @@ class LocalZip {
     }
     if (eocd < 0) throw new ZipFormatError('不是 ZIP 文件（未找到 EOCD）');
     const count: number = dv.getUint16(eocd + 10, true);
+    if (count > MAX_ENTRIES) throw new ZipFormatError('ZIP 条目过多（最多 ' + MAX_ENTRIES + ' 个）');
     let p: number = dv.getUint32(eocd + 16, true);
     for (let i: number = 0; i < count; i++) {
       if (p + 46 > data.length || dv.getUint32(p, true) !== 0x02014b50) {
@@ -92,6 +116,7 @@ class LocalZip {
         const lxLen: number = dv.getUint16(lh + 28, true);
         const start: number = lh + 30 + lnLen + lxLen;
         if (start + size > data.length) throw new ZipFormatError('ZIP 数据越界');
+        if (size > MAX_EXPANDED) throw new ZipFormatError('ZIP 条目过大');
         return data.slice(start, start + size);
       }
       p += 46 + nameLen + extraLen + commentLen;
@@ -190,6 +215,7 @@ struct Cloud {
   private store: preferences.Preferences | null = null;
   private cancel: CancelFlag | null = null;
   private currentItem: DavItem | null = null;
+  private pwdProblem: string = '';  // 密码读不出来的原因（HUKS 密钥失效等），空表示没问题
   private currentLocal: string = '';
 
   async aboutToAppear(): Promise<void> {
@@ -204,7 +230,9 @@ struct Cloud {
       fs.mkdirSync(this.archiveDir, true);
       this.store = preferences.getPreferencesSync(c, { name: PREF_STORE });
       this.email = String(this.store.getSync(K_EMAIL, ''));
-      this.password = await decryptSecret(String(this.store.getSync(K_PASSWORD, '')));
+      const dec: DecryptResult = await decryptSecretEx(String(this.store.getSync(K_PASSWORD, '')));
+      this.password = dec.value;
+      if (!dec.ok) this.pwdProblem = dec.reason;  // 密钥失效/密文损坏：明确告诉玩家，而不是当作没密码
     } catch (e) {
       this.status = '初始化失败：' + errText(e);
     }
@@ -315,15 +343,46 @@ struct Cloud {
     }
   }
 
+  // 原子写：先写 <path>.part，校验长度，再把原文件改名成 <path>.bak（留一份后悔药），最后改名覆盖。
+  // 中途断电/写失败都不会留下半个存档（安卓 CloudCore.stage/applyPending 的等价物，之前是直接 TRUNC 写活的存档）。
   private writeFile(path: string, bytes: Uint8Array): void {
-    const f: fs.File = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    const part: string = path + '.part';
+    const f: fs.File = fs.openSync(part, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    let wrote: number = 0;
     try {
       let off: number = 0;
       while (off < bytes.length) {
-        off += fs.writeSync(f.fd, bytes.buffer, { offset: off, length: Math.min(1 << 20, bytes.length - off) });
+        const n: number = fs.writeSync(f.fd, bytes.buffer, { offset: off, length: Math.min(1 << 20, bytes.length - off) });
+        if (n <= 0) throw new Error('写入存档失败（磁盘空间不足？）');
+        off += n;
+        wrote = off;
       }
-    } finally {
-      fs.closeSync(f.fd);
+    } catch (e) {
+      try { fs.closeSync(f.fd); } catch (e2) { /* ignore */ }
+      try { fs.unlinkSync(part); } catch (e3) { /* ignore */ }
+      throw e as Error;
+    }
+    fs.closeSync(f.fd);
+    if (wrote !== bytes.length) {
+      try { fs.unlinkSync(part); } catch (e3) { /* ignore */ }
+      throw new Error('写入存档不完整（' + wrote + '/' + bytes.length + ' 字节）');
+    }
+    // 原文件已有内容时先留 .bak：恢复错了还能手动找回来
+    let existed: boolean = false;
+    try { existed = fs.accessSync(path); } catch (e) { existed = false; }
+    if (existed) {
+      try {
+        if (fs.accessSync(path + '.bak')) fs.unlinkSync(path + '.bak');
+      } catch (e) { /* ignore */ }
+      try { fs.renameSync(path, path + '.bak'); } catch (e) {
+        try { fs.copyFileSync(path, path + '.bak'); fs.unlinkSync(path); } catch (e2) { /* 留不住也继续 */ }
+      }
+    }
+    try {
+      fs.renameSync(part, path);
+    } catch (e) {
+      try { fs.unlinkSync(part); } catch (e2) { /* ignore */ }
+      throw new Error('替换存档失败：' + errText(e));
     }
   }
 
@@ -383,6 +442,8 @@ struct Cloud {
         system = toSwitch(system, template);
       }
       if (apply) {
+        const problem: string = checkMhguSave(system);
+        if (problem.length > 0) throw new Error('云端存档未通过校验：' + problem + '（未改动你的存档）');
         const target: string = this.systemPath.length > 0 ? this.systemPath : this.zipPath();
         this.writeFile(target, system);
         this.status = '已恢复到存档并覆盖三个角色槽，请回标题界面选 Continue';
@@ -529,6 +590,11 @@ struct Cloud {
           .fontSize(14).fontColor('#C8D6CB').lineHeight(24).width('100%')
       }
 
+      // 密码读不出来（HUKS 密钥失效）时必须显眼提示，否则玩家会以为"本来就该再填一次"
+      if (this.pwdProblem.length > 0) {
+        Text('⚠ ' + this.pwdProblem).fontSize(12).fontColor('#FF9678')
+          .width('100%').padding(10).backgroundColor('#1E1210').borderRadius(6)
+      }
       if (this.status.length > 0) {
         Text(this.status).fontSize(12).fontColor(this.busy ? '#DEB243' : '#9AC7AC')
           .width('100%').padding(10).backgroundColor('#101714').borderRadius(6)

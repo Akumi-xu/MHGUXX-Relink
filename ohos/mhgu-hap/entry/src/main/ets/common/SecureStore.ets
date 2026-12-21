@@ -80,20 +80,21 @@ export async function encryptSecret(plain: string): Promise<string> {
   return B64.encodeToStringSync(iv) + '.' + B64.encodeToStringSync(sealed);
 }
 
-export async function decryptSecret(stored: string): Promise<string> {
-  if (stored.length === 0) {
-    return '';
-  }
+// 解密结果带原因：null = 本来就没存；'' 且 ok=false 说明密钥丢了/密文坏了（要让玩家知道，别静默当空密码）
+export interface DecryptResult {
+  ok: boolean;
+  value: string;
+  reason: string;
+}
+
+export async function decryptSecretEx(stored: string): Promise<DecryptResult> {
+  if (stored.length === 0) return { ok: true, value: '', reason: '' };  // 本来就没存
   try {
     const parts: string[] = stored.split('.');
-    if (parts.length !== 2) {
-      return '';
-    }
+    if (parts.length !== 2) return { ok: false, value: '', reason: '保存的密码格式不对' };
     const iv: Uint8Array = B64.decodeSync(parts[0]);
     const sealed: Uint8Array = B64.decodeSync(parts[1]);
-    if (sealed.length <= AE_TAG_BYTES) {
-      return '';
-    }
+    if (sealed.length <= AE_TAG_BYTES) return { ok: false, value: '', reason: '保存的密码不完整' };
     const cipher: Uint8Array = sealed.subarray(0, sealed.length - AE_TAG_BYTES);
     const tag: Uint8Array = sealed.subarray(sealed.length - AE_TAG_BYTES);
     const options = cipherOptions(iv);
@@ -103,8 +104,16 @@ export async function decryptSecret(stored: string): Promise<string> {
     const session = await huks.initSession(KEY_ALIAS, cipherOptions(iv));
     await huks.updateSession(session.handle, cipherOptions(iv));
     const result = await huks.finishSession(session.handle, options);
-    return result.outData === undefined ? '' : DECODER.decodeToString(result.outData);
+    if (result.outData === undefined) return { ok: false, value: '', reason: '解出的内容为空' };
+    return { ok: true, value: DECODER.decodeToString(result.outData), reason: '' };
   } catch (_error) {
-    return '';
+    // 最可能：HUKS 密钥被系统清掉（恢复出厂/换机/清数据）。玩家必须重新输入应用密码。
+    return { ok: false, value: '', reason: '本机密钥已失效（重装或恢复出厂会这样），请重新输入应用密码' };
   }
 }
+
+export async function decryptSecret(stored: string): Promise<string> {
+  const r: DecryptResult = await decryptSecretEx(stored);
+  return r.ok ? r.value : '';
+}
+

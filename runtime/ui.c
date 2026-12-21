@@ -57,6 +57,14 @@ int ui_take_picked_folder(char *out, size_t size) {
 }
 bool ui_action_failed(void) { return SDL_SetAtomicInt(&action_failed, 0) != 0; }
 static bool restart_application(void) {
+#if defined(MHGU_OHOS)
+    // OHOS: the runtime and the ArkTS shell are one app process. Ask the shell (UI request channel, what = 99) to
+    // call UIAbilityContext.restartApp(); the system restarts the process. Same as XTH's port.
+    extern void ohos_ui_request(int what, const char *from, const char *to, bool running);
+    ohos_ui_request(99, "", "", true);
+    LOG("[ui] restart: asked the ArkTS shell to restart the app\n");
+    return true;
+#else
     char exe[4096], wait[80];
     if (!plat_exe_path(exe, sizeof exe)) return false;
     const char **args = calloc((size_t)launch_argc + 3, sizeof *args);
@@ -80,6 +88,7 @@ static bool restart_application(void) {
         SDL_GetProcessProperties(child), SDL_PROP_PROCESS_PID_NUMBER, 0), plat_process_id());
     SDL_DestroyProcess(child);
     return true;
+#endif
 }
 
 volatile uint64_t g_present_count;
@@ -377,8 +386,9 @@ static void set_window_icon(void) {}
 #endif
 
 void ui_init(void) {
-#ifdef __ANDROID__
-    // SDL's poll sentinel makes SDL_WaitEventTimeout spin on Android: every pump pushes one, and pushing an event queues
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
+    // SDL's poll sentinel makes SDL_WaitEventTimeout spin on Android (and OHOS, whose backend pumps the same way):
+    // every pump pushes one, and pushing an event queues
     // a WAKE lifecycle event that releases the next wait at once, so the wait never blocks (this thread sat at 100% of a
     // core, with no syscalls). Without the sentinel it blocks until an event arrives or the timeout is up.
     SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
@@ -418,7 +428,7 @@ void ui_init(void) {
 #endif
     config_load();
     { extern int g_interp_jit; g_interp_jit = g_config.jit; }  // ([Performance] JIT, read at the first interpreted call)
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
     if (g_config.save_dir[0]) g_save_dir = g_config.save_dir;  // ([Android] SaveFolder: MHGU_SAVE_DIR still wins, fs.c)
     android_config_loaded();
 #else
@@ -446,9 +456,9 @@ void ui_init(void) {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, g_config.background_input ? "1" : "0");
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) FATAL("SDL_InitSubSystem: %s\n", SDL_GetError());
     win_w = g_config.width, win_h = g_config.height;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
     // (a resizable window may turn any way on Android, whatever the manifest says: landscape only. The window
-    // fills the screen there, so the settings' size does not apply.)
+    // fills the screen there, so the settings' size does not apply. OHOS's window is the XComponent, same deal.)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -490,7 +500,7 @@ void ui_init(void) {
     // (NULL but on X11: a controller unplugged mid-request must not close the game, platform/linux.c)
     plat_x11_display(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL));
     set_window_icon();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
     if (g_config.display_mode != DISPLAY_WINDOWED) set_fullscreen(true);
 #else
     // (Mode, or how the game was closed: windowed after F11 from full screen, or full screen after F11 from Windowed -

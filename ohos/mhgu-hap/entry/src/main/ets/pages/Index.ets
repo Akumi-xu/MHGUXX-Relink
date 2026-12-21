@@ -1,4 +1,4 @@
-import { common, abilityAccessCtrl, Permissions } from '@kit.AbilityKit';
+import { common, abilityAccessCtrl, Permissions, Want } from '@kit.AbilityKit';
 import { picker, fileIo as fs, fileUri, fileShare } from '@kit.CoreFileKit';
 import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -102,6 +102,12 @@ struct Index {
         const raw: string = mhgu.takeUiRequest();
         const req = parseUiRequest(raw);
         if (req !== null && this.ctx !== null) {
+          if (req.what === 99) {
+            // 设置面板的「重启」：runtime 通过 UI 请求通道请外壳重启应用（安卓是 RestartActivity）
+            this.restartApp();
+            try { mhgu.finishUiRequest(1); } catch (e) { /* ignore */ }
+            return;
+          }
           executeUiRequest(req, this.ctx, this.ctx.filesDir + '/home',
             (text: string) => { this.status = text; }).then((r) => {
             this.status = r.status;
@@ -111,6 +117,29 @@ struct Index {
         }
       } catch (e) { /* core 还没起来时忽略，下一轮继续轮询 */ }
     }, 500);
+  }
+
+  // 重启整个应用（安卓 RestartActivity 等价物）：UIAbilityContext.restartApp 由系统重拉进程
+  private restartApp(): void {
+    const c = this.ctx;
+    probe(c, 'restartApp requested');
+    try {
+      this.halt('restart');
+      if (c !== null) {
+        // 重启自身：Want 指向本 ability（安卓 RestartActivity.relaunch 的等价物）
+        const want: Want = {
+          bundleName: c.abilityInfo.bundleName,
+          abilityName: c.abilityInfo.name,
+        };
+        c.restartApp(want).catch((e: Object) => {
+          hilog.error(DOMAIN, TAG, 'restartApp rejected: %{public}s', this.err(e));
+          this.status = '重启失败，请手动退出再打开';
+        });
+      }
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'restartApp failed: %{public}s', this.err(e));
+      this.status = '重启失败，请手动退出再打开';
+    }
   }
 
   onPageShow(): void {
@@ -132,9 +161,11 @@ struct Index {
     return false;
   }
 
+  // 停掉 runtime 并回到启动器。playing 必须跟着复位，否则游戏页再也退不出去（黑屏卡死）。
   private halt(why: string): void {
     if (this.errTimer >= 0) { clearInterval(this.errTimer); this.errTimer = -1; }
     this.startedSid = '';
+    this.playing = false;
     try {
       mhgu.stop();
       probe(this.ctx, 'stop (' + why + ')');
@@ -180,7 +211,7 @@ struct Index {
       message: '这次的日志已另存为 crash-log.txt。\n\n「导出」可选一个文件夹把日志保存出去，再发给作者；\n「复制」把日志尾部放进剪贴板。',
       buttons: [
         { value: '取消', action: () => {} },
-        { value: '复制', action: () => { this.copyText('MHGU XX crash log\n' + log); } },
+        { value: '复制', action: () => { this.copyText('MHGU' + 'XX-Relink crash log\n' + log); } },
         { value: '导出', fontColor: '#D4A94A', action: () => { this.exportLog(crashPath); } },
       ],
     });
@@ -558,8 +589,10 @@ struct Index {
     try {
       const msg: string = mhgu.pullError();
       if (msg.length === 0) return;
+      // native 走 plat_error_box 基本等于这次启动失败（同安卓：AlertDialog 之后回到启动前的界面）
+      this.halt('error');
       AlertDialog.show({
-        title: 'MHGU XX',
+        title: 'MHGUXX-Relink',
         message: msg,
         confirm: { value: '好', action: () => {} },
       });
@@ -690,7 +723,7 @@ struct Index {
   @Builder
   Launcher() {
     Column({ space: 18 }) {
-      Text('MHGU XX · 鸿蒙移植')
+      Text('MHGUXX-Relink · 鸿蒙移植')
         .fontSize(26)
         .fontWeight(FontWeight.Bold)
         .fontColor('#F2F2F7')

@@ -27,7 +27,10 @@
 
 #include <SDL3/SDL.h>
 
+#include "../config.h"
+
 #include "../log.h"
+#include "../rt.h"
 
 #if defined(__has_include)
 #if __has_include(<hilog/log.h>)
@@ -179,4 +182,39 @@ bool android_import(int what, bool running) {
     (void)what;
     (void)running;
     return false;
+}
+
+// [Android] GameFolder from the ini: the game files elsewhere than the app's data/. main.c needs it before the
+// settings can load (config_load wants the window system), so this reads that one line directly. Same as android.c's.
+void android_game_folder(char *out, size_t size) {
+    char path[1100];
+    config_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[1400];
+    while (fgets(line, sizeof line, f)) {
+        char *s = line;
+        while (*s == ' ' || *s == '\t') s++;
+        if (strncasecmp(s, "GameFolder", 10)) continue;
+        s += 10;
+        while (*s == ' ' || *s == '\t') s++;
+        if (*s++ != '=') continue;
+        while (*s == ' ' || *s == '\t') s++;
+        s[strcspn(s, ";#\r\n")] = 0;
+        for (char *e = s + strlen(s); e > s && (e[-1] == ' ' || e[-1] == '\t'); ) *--e = 0;
+        if (*s) snprintf(out, size, "%s", s);
+        break;
+    }
+    fclose(f);
+}
+
+// The settings have loaded (ui.c calls this after config_load). The ArkTS shell already put MHGU_GAME_DIR in the
+// environment before the runtime started, so there is nothing left to do here beyond noting an ini-only choice:
+// main.c read g_game_dir long ago, and a change needs the restart the panel asks for anyway.
+void android_config_loaded(void) {
+    const char *env = getenv("MHGU_GAME_DIR");
+    char folder[1100] = "";
+    android_game_folder(folder, sizeof folder);
+    if (folder[0] && (!env || strcmp(env, folder) != 0))
+        LOG("[ohos] ini GameFolder=%s differs from MHGU_GAME_DIR=%s: the restart applies it\n", folder, env ? env : "(unset)");
 }

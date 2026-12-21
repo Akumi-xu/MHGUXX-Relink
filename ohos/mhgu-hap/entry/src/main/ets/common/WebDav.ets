@@ -6,6 +6,10 @@ export const DAV_HOST: string = 'dav.jianguoyun.com';
 export const DAV_BASE: string = 'https://' + DAV_HOST + '/dav/';
 export const DAV_ROOT: string = 'MH存档';
 
+
+// 下载上限（对齐安卓 CloudFiles.MAX_DOWNLOAD）
+const MAX_DOWNLOAD: number = 16 * 1024 * 1024;
+
 export class DavItem {
   name: string = '';
   modified: string = '';
@@ -330,6 +334,10 @@ export class WebDavClient {
     const resp: RawBody = await requestHttp(this.token, 'GET', fileUrl(folder, name), undefined, cancel);
     checkCode(resp.code, '下载');
     if (resp.body.byteLength < 22) throw new Error('下载内容太小，不是有效的 ZIP');
+    // 安卓 CloudFiles.MAX_DOWNLOAD = 16 MiB：对端被替换/投毒返回大 body 时不能让它撑爆内存
+    if (resp.body.byteLength > MAX_DOWNLOAD) {
+      throw new Error('下载内容超过 16 MiB，拒绝处理（云端的存档包不应这么大）');
+    }
     return resp;
   }
 
