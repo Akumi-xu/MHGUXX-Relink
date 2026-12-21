@@ -1407,7 +1407,10 @@ static bool backend_ready(const OverlayTarget *t) {
 #ifdef VK_NO_PROTOTYPES
         ImGui_ImplVulkan_LoadFunctions(0, [](const char *name, void *) -> PFN_vkVoidFunction {
             PFN_vkGetInstanceProcAddr g = vk_driver_gipa() ? vk_driver_gipa() : vk_driver_system_gipa();
-            return g ? g(vk_driver_instance(), name) : nullptr;
+            PFN_vkVoidFunction fn = g ? g(vk_driver_instance(), name) : nullptr;
+            if (!fn) LOG("[forge] ImGui Vulkan function missing: %s (gipa=%p inst=%p)\n", name,
+                         (void *)(uintptr_t)g, (void *)(uintptr_t)vk_driver_instance());
+            return fn;
         }, nullptr);
 #endif
         if (!ImGui_ImplVulkan_Init(&info)) {

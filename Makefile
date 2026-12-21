@@ -479,9 +479,10 @@ $(O)/linkernsbypass/%.o: third_party/linkernsbypass/%.cpp $(wildcard third_party
 	@mkdir -p $(dir $@)
 	$(CXX) -O2 -w -c $< -o $@
 
+# VMA's vma_aligned_alloc needs __cplusplus >= 201703L; without it the header's fallback asserts at boot.
 $(O)/rt/nvn/vulkan/vma.o: runtime/nvn/vulkan/vma.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) -O2 -w $(VK_DEFS) -Ithird_party/vk_mem_alloc -c $< -o $@
+	$(CXX) -std=c++17 -O2 -w $(VK_DEFS) -Ithird_party/vk_mem_alloc -c $< -o $@
 
 # The SGSR 2 GLSL is data: .incbin paths are relative to where make runs, as with FSR's shaders above.
 $(O)/sgsr2/src/sgsr2_glsl.o: $(SGSR2)/src/sgsr2_glsl.c $(wildcard $(SGSR2_GLSL)/*.fs) third_party/sgsr2/src/sgsr2_glsl.h

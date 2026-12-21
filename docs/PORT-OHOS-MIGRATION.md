@@ -70,3 +70,21 @@ GENFLAGS 绑定，master 的 tools 变过则拒载——重跑 `make gen` 最稳
   OHOS 驱动）是真机验证过的，故迁移它；solo 路线留作后续升级。
 - 真机完整玩法验证（选目录 → core 加载 → Vulkan 出画面）待用户手动过一遍。
 - `mhgu-relink-v1-unsigned.hap` 是 solo 路线的早期产物，已无对应分支 HEAD，可删。
+
+## 6. 闪退排查经验（2026-12-21 真机）
+
+真机进游戏闪退，靠 stderr 双写到沙箱（`ohos_window.c` 的 `redirect_stderr` 固定写
+`/data/storage/.../files/mhgu_stderr.log`，hdc 可读）才抓到崩溃点。先后修了 4 个：
+
+1. **游戏代码库缺失**：HAP 里必须有 `libmhgugame.so`（109MB）。用 dump 走 `make gen` + 全量编译产出，
+   GAMELIB_ID 必须与 core 一致（core 里 `strings | grep 16位hex` 看需要的 ID）。
+2. **编译路径错乱**：Makefile 的 `O`/`B` 的 OHOS 分支必须在 `include ohos/ohos.mk` **之前**定义，
+   否则 `GEN_OBJ`（早期变量）算成 `obj/gen/...`，而对象是 `obj-ohos/arm64-v8a/gen/...`，
+   make gen 后找不到对象。
+3. **VMA 断言**：`vma.o` 规则必须显式 `-std=c++17`，否则 `vma_aligned_alloc` 走 fallback 断言失败。
+4. **ImGui Vulkan 断言**：OHOS 必须和 Android 一样用 `VK_NO_PROTOTYPES`（`VK_DEFS`/`IMGUI_VK`/
+   `IMGUI_VK_INC` 三处），否则 `g_FunctionsLoaded` 与 overlay 的 LoadFunctions 调用不一致。
+
+**最大的坑**：命令行宏（如 `VK_DEFS`）变化**不会触发 make 重编已有 .o**——曾出现 device.o（旧，无
+VK_NO_PROTOTYPES）+ imgui.o（新，有）混合，导致 `vk_driver_instance()` 返回 0、ImGui 加载函数失败。
+改这类配置后必须 `rm -rf obj-ohos/arm64-v8a` 全量重编。

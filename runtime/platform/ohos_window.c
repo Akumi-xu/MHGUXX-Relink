@@ -17,17 +17,21 @@
 
 static void flog(const char *fmt, ...) {
     char path[1100];
-    FILE *f = NULL;
+    // Write the sandbox copy first: hdc can always read it (the player-chosen folder is only reachable through the
+    // URI grant, so a native crash there leaves an unreadable log). Then also write the player's folder when possible.
+    const char *paths[2] = {"/data/storage/el2/base/haps/entry/files/ohos_boot.log", NULL};
     const char *home = getenv("MHGU_HOME");
-    if (home && *home) { snprintf(path, sizeof(path), "%s/ohos_boot.log", home); f = fopen(path, "a"); }
-    if (!f) f = fopen("/data/storage/el2/base/haps/entry/files/ohos_boot.log", "a");
-    if (!f) f = fopen("/data/local/tmp/ohos_boot.log", "a");
-    if (!f) return;
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(f, fmt, ap);
-    va_end(ap);
-    fclose(f);
+    if (home && *home) { snprintf(path, sizeof path, "%s/ohos_boot.log", home); paths[1] = path; }
+    for (int i = 0; i < 2; i++) {
+        if (!paths[i]) continue;
+        FILE *f = fopen(paths[i], "a");
+        if (!f) continue;
+        va_list ap;
+        va_start(ap, fmt);
+        vfprintf(f, fmt, ap);
+        va_end(ap);
+        fclose(f);
+    }
 }
 
 #include <SDL3/SDL.h>
@@ -76,10 +80,10 @@ void ohos_ime_start(void);                  // (runtime/platform/ohos_ime.c)
 static void redirect_stderr(void) {
     if (getenv("MHGU_STDERR_LOG")) return;
     // 日志放玩家选的配置文件夹（MHGU_HOME），跟存档/配置在一起；没选时才退到沙箱。
-    const char *home = getenv("MHGU_HOME");
-    const char *app = (home && *home) ? home : getenv("MHGU_APP_HOME");
+    // Always put stderr in the app sandbox: hdc can read it there even after a crash. The player-chosen folder's
+    // grant (MHGU_HOME) is not reachable from hdc, so a crash there used to leave an unreadable log.
     char path[1100];
-    snprintf(path, sizeof path, "%s/mhgu_stderr.log", app && *app ? app : "/data/storage/el2/base/haps/entry/files");
+    snprintf(path, sizeof path, "%s", "/data/storage/el2/base/haps/entry/files/mhgu_stderr.log");
     // 追加模式：崩溃后下次启动不能把上一次的现场覆盖掉。每次启动打一条分隔线。
     if (freopen(path, "a", stderr)) {
         setvbuf(stderr, NULL, _IONBF, 0);

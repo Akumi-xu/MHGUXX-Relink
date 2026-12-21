@@ -32,6 +32,11 @@ GENFLAGS := $(GENFLAGS) -fPIC
 # VK_NO_PROTOTYPES function-pointer table (runtime/nvn/vulkan/vk_globals.c), which is Android's custom-driver route:
 # with that table the globals are exported by the core and another copy wins at load time, so resolve_all wrote into
 # a library that did not own them and the first call jumped into .bss.
+# Vulkan: OHOS calls libvulkan.so directly with real prototypes (like the Linux build), NOT the Android
+# VK_NO_PROTOTYPES function-pointer table. That table exports globals from the core and a second copy wins at load
+# time, so resolve_all writes into a library that does not own them and the first call jumps into .bss (SIGSEGV).
+# Consequently ImGui's backend must NOT see VK_NO_PROTOTYPES either: then g_FunctionsLoaded defaults to true and
+# ImGui_ImplVulkan_Init does not demand LoadFunctions(). Keep all three empty so every unit agrees.
 VK_DEFS      :=
 IMGUI_VK     :=
 IMGUI_VK_INC :=
