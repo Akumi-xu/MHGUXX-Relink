@@ -12,6 +12,7 @@
 import { common } from '@kit.AbilityKit';
 import { picker, fileIo as fs, fileUri, fileShare } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { promptAction } from '@kit.ArkUI';
 import mhgu from 'libmhgu.so';
 
 export interface RequestResult {
@@ -38,34 +39,181 @@ export function parseUiRequest(raw: string): UiRequest | null {
   };
 }
 
-function copyDir(src: string, dst: string): number {
-  let files: number = 0;
-  fs.mkdirSync(dst, true);
-  const entries: string[] = fs.listFileSync(src);
-  for (const name of entries) {
-    const s: string = src + '/' + name;
-    const d: string = dst + '/' + name;
-    const st: fs.Stat = fs.statSync(s);
-    if (st.isDirectory()) {
-      files += copyDir(s, d);
-    } else {
-      const si: fs.File = fs.openSync(s, fs.OpenMode.READ_ONLY);
-      const di: fs.File = fs.openSync(d, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
-      try {
-        const buf: ArrayBuffer = new ArrayBuffer(1 << 20);
-        for (;;) {
-          const n: number = fs.readSync(si.fd, buf);
-          if (n <= 0) break;
-          fs.writeSync(di.fd, buf, { length: n });
+// 导入统计：copied 新拷入 / kept 目标里已有且不旧（保留原样）/ replaced 被新文件覆盖（旧文件留作 .bak）
+export interface CopyStats {
+  copied: number;
+  kept: number;
+  replaced: number;
+  failed: number;
+}
+
+// 进度累加器（ArkTS 不允许把对象字面量当类型用，所以要有具名 interface）
+export interface WalkCount {
+  done: number;
+  total: number;
+}
+
+// 两份内容是否逐字节相同（安卓 ImportActivity.sameContent 的同款判定：先比长度，再比字节）
+function sameContent(a: string, b: string): boolean {
+  try {
+    const sa: fs.Stat = fs.statSync(a);
+    const sb: fs.Stat = fs.statSync(b);
+    if (sa.size !== sb.size) return false;
+    const fa: fs.File = fs.openSync(a, fs.OpenMode.READ_ONLY);
+    const fb: fs.File = fs.openSync(b, fs.OpenMode.READ_ONLY);
+    try {
+      const x: ArrayBuffer = new ArrayBuffer(1 << 16);
+      const y: ArrayBuffer = new ArrayBuffer(1 << 16);
+      for (;;) {
+        const n: number = fs.readSync(fa.fd, x);
+        if (n <= 0) break;
+        let m: number = 0;
+        while (m < n) {
+          const r: number = fs.readSync(fb.fd, y, { offset: m, length: n - m });
+          if (r <= 0) return false;
+          m += r;
         }
-        files++;
-      } finally {
-        fs.closeSync(si.fd);
-        fs.closeSync(di.fd);
+        const xa: Uint8Array = new Uint8Array(x, 0, n);
+        const ya: Uint8Array = new Uint8Array(y, 0, n);
+        for (let i: number = 0; i < n; i++) if (xa[i] !== ya[i]) return false;
       }
+      return true;
+    } finally {
+      fs.closeSync(fa.fd);
+      fs.closeSync(fb.fd);
     }
+  } catch (e) {
+    return false;
   }
-  return files;
+}
+
+// 拷贝一个文件：先写 .part 再改名（中途失败不会留下半个文件），并保留源文件的 mtime（让「新/旧」判定连续）。
+function copyFile(src: string, dst: string): boolean {
+  const part: string = dst + '.part';
+  try {
+    const si: fs.File = fs.openSync(src, fs.OpenMode.READ_ONLY);
+    const di: fs.File = fs.openSync(part, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try {
+      const buf: ArrayBuffer = new ArrayBuffer(1 << 20);
+      for (;;) {
+        const n: number = fs.readSync(si.fd, buf);
+        if (n <= 0) break;
+        fs.writeSync(di.fd, buf, { length: n });
+      }
+    } finally {
+      fs.closeSync(si.fd);
+      fs.closeSync(di.fd);
+    }
+    try { fs.renameSync(part, dst); } catch (e) { fs.unlinkSync(part); return false; }
+    return true;
+  } catch (e) {
+    try { fs.unlinkSync(part); } catch (e2) { /* ignore */ }
+    return false;
+  }
+}
+
+// 递归拷贝目录（安卓 ImportActivity.copyAll 的同款语义）：
+//  - replace=false：目标已存在的一律保留（只补缺失的）
+//  - replace=true ：目标文件比源文件旧（>2s）且内容不同 → 覆盖，旧文件改名成 <name>.bak
+//  - 内容完全相同的跳过，不算覆盖
+// onProgress(fileName, doneBytes, totalBytes) 用于状态文案/进度
+export function copyDir(
+  src: string, dst: string,
+  replace: boolean = false,
+  stats: CopyStats = { copied: 0, kept: 0, replaced: 0, failed: 0 },
+  onProgress?: (name: string, done: number, total: number) => void,
+  base: string = '',
+  counters?: WalkCount
+): number {
+  const c: WalkCount = counters !== undefined ? counters : { done: 0, total: 0 };
+  if (base.length === 0) {
+    // 先算总字节数（进度用）
+    try {
+      const walk = (root: string): void => {
+        for (const name of fs.listFileSync(root)) {
+          const p: string = root + '/' + name;
+          const st: fs.Stat = fs.statSync(p);
+          if (st.isDirectory()) walk(p); else c.total += st.size;
+        }
+      };
+      walk(src);
+    } catch (e) { c.total = 0; }
+  }
+  fs.mkdirSync(dst, true);
+  for (const name of fs.listFileSync(src)) {
+    const sp: string = src + '/' + name;
+    const dp: string = dst + '/' + name;
+    const st: fs.Stat = fs.statSync(sp);
+    if (st.isDirectory()) {
+      copyDir(sp, dp, replace, stats, onProgress, base.length > 0 ? base : src, c);
+      continue;
+    }
+    const size: number = st.size;
+    let exists: boolean = false;
+    try { exists = fs.statSync(dp).isFile(); } catch (e) { exists = false; }
+    if (exists) {
+      let replacing: boolean = false;
+      if (replace && st.mtime * 1000 > fs.statSync(dp).mtime * 1000 + 2000 && !sameContent(sp, dp)) replacing = true;
+      if (!replacing) {
+        stats.kept++;
+        c.done += size;
+        if (onProgress !== undefined) onProgress(name, c.done, c.total);
+        continue;
+      }
+      // 旧文件留作 <name>.bak（安卓同款：rename 到 backupOf）
+      try { fs.renameSync(dp, dp + '.bak'); } catch (e) {
+        try { fs.copyFileSync(dp, dp + '.bak'); fs.unlinkSync(dp); } catch (e2) { /* 保不住就直写 */ }
+      }
+      if (copyFile(sp, dp)) stats.replaced++; else stats.failed++;
+    } else {
+      if (copyFile(sp, dp)) stats.copied++; else stats.failed++;
+    }
+    c.done += size;
+    if (onProgress !== undefined) onProgress(name, c.done, c.total);
+  }
+  return stats.copied + stats.replaced;
+}
+
+// 目标里已存在、且比源文件旧（>2s）内容又不同的文件：安卓 ImportActivity 拷之前会先问「替换 / 保留」。
+export function scanNewer(src: string, dst: string, out: string[] = [], rel: string = ''): string[] {
+  let entries: string[] = [];
+  try { entries = fs.listFileSync(src); } catch (e) { return out; }
+  for (const name of entries) {
+    const sp: string = src + '/' + name;
+    const dp: string = dst + '/' + name;
+    const r: string = rel.length > 0 ? rel + '/' + name : name;
+    let st: fs.Stat;
+    try { st = fs.statSync(sp); } catch (e) { continue; }
+    if (st.isDirectory()) {
+      scanNewer(sp, dp, out, r);
+      continue;
+    }
+    let dpst: fs.Stat;
+    try { dpst = fs.statSync(dp); } catch (e) { continue; }
+    if (!dpst.isFile()) continue;
+    if (st.mtime * 1000 > dpst.mtime * 1000 + 2000 && !sameContent(sp, dp)) out.push(r);
+  }
+  return out;
+}
+
+// 问玩家：目标里有 N 个更旧的文件，是否用新的覆盖（旧的留作 .bak）？
+async function askReplace(newer: string[], dst: string): Promise<boolean> {
+  const shown: string = newer.slice(0, 6).join('\n');
+  const more: string = newer.length > 6 ? '\n… 还有 ' + (newer.length - 6) + ' 个' : '';
+  try {
+    const res: promptAction.ShowDialogSuccessResponse = await promptAction.showDialog({
+      title: '目标文件夹里有更旧的文件',
+      message: dst + ' 里有 ' + newer.length + ' 个文件比要导入的旧：\n' + shown + more +
+        '\n\n用新的覆盖它们吗？被覆盖的旧文件会保存为 .bak。选「保留」则只补缺失的文件。',
+      buttons: [
+        { text: '保留现有', color: '#8A8A93' },
+        { text: '覆盖（留 .bak）', color: '#D4A94A' },
+      ],
+    });
+    return res.index === 1;
+  } catch (e) {
+    return false;  // 弹窗失败按保守策略：不覆盖
+  }
 }
 
 async function pickFolder(ctx: common.UIAbilityContext): Promise<string> {
@@ -88,16 +236,27 @@ async function pickFolder(ctx: common.UIAbilityContext): Promise<string> {
 
 // 处理一条请求，返回 '1' 完成 / '2' 取消 / '3' 失败，并给出给玩家看的状态文案。
 export async function executeUiRequest(
-  req: UiRequest, ctx: common.UIAbilityContext, home: string
+  req: UiRequest, ctx: common.UIAbilityContext, home: string,
+  onProgress?: (text: string) => void
 ): Promise<RequestResult> {
+  const prog = (name: string, done: number, total: number): void => {
+    if (onProgress === undefined) return;
+    const pct: number = total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 100;
+    onProgress('正在导入 ' + pct + '%（' + name + '）');
+  };
   try {
     switch (req.what) {
       case 1: {  // 导入游戏文件：从选中的文件夹拷 <files>/data（Android 同款）
         const from: string = await pickFolder(ctx);
         if (!from) return { result: 2, status: '已取消导入游戏文件' };
         if (!fs.accessSync(from + '/exefs/main')) return { result: 3, status: '所选文件夹缺 exefs/main' };
-        const n: number = copyDir(from, home + '/data');
-        return { result: 1, status: '游戏文件已导入（' + n + ' 个文件），请重启游戏' };
+        const dstData: string = home + '/data';
+        const newer1: string[] = scanNewer(from, dstData);
+        const replace1: boolean = newer1.length > 0 ? await askReplace(newer1, dstData) : false;
+        const st: CopyStats = { copied: 0, kept: 0, replaced: 0, failed: 0 };
+        const n: number = copyDir(from, dstData, replace1, st, prog);
+        return { result: 1, status: '游戏文件已导入：新增 ' + n + ' 个，已存在保留 ' + st.kept + ' 个' +
+          (st.failed > 0 ? '，失败 ' + st.failed + ' 个' : '') + '，请重启游戏' };
       }
       case 2: {  // 导入存档：选 zip 里的 system / 或直接选 save_0 文件夹
         const options = new picker.DocumentSelectOptions();
@@ -127,8 +286,10 @@ export async function executeUiRequest(
         if (!fs.accessSync(src)) return { result: 3, status: '没有可导出的存档' };
         const dir: string = home + '/export';
         fs.mkdirSync(dir, true);
-        const n: number = copyDir(home + '/saves/save_0', dir);
-        return { result: 1, status: '存档已导出到 ' + dir + '（' + n + ' 个文件）' };
+        const st3: CopyStats = { copied: 0, kept: 0, replaced: 0, failed: 0 };
+        const n: number = copyDir(home + '/saves/save_0', dir, true, st3, prog);
+        return { result: 1, status: '存档已导出到 ' + dir + '（写入 ' + n + ' 个，覆盖 ' + st3.replaced +
+          ' 个旧文件并留作 .bak，跳过相同 ' + st3.kept + ' 个）' };
       }
       case 4: {  // 选存档文件夹：picker 选完交给 native 的 picked 通路（ui_take_picked_folder 下一帧取走）
         const from: string = await pickFolder(ctx);
@@ -139,8 +300,14 @@ export async function executeUiRequest(
       case 5: case 6: {  // 导入 mod：选文件夹/zips 拷进 <home>/mods
         const from: string = await pickFolder(ctx);
         if (!from) return { result: 2, status: '已取消导入 mod' };
-        const n: number = copyDir(from, home + '/mods');
-        return { result: 1, status: 'mod 已导入（' + n + ' 个文件），请重启游戏' };
+        const dstMod: string = home + '/mods';
+        const newer5: string[] = scanNewer(from, dstMod);
+        const replace5: boolean = newer5.length > 0 ? await askReplace(newer5, dstMod) : false;
+        const st5: CopyStats = { copied: 0, kept: 0, replaced: 0, failed: 0 };
+        const n: number = copyDir(from, dstMod, replace5, st5, prog);
+        return { result: 1, status: 'mod 已导入：新增 ' + n + ' 个文件，已存在保留 ' + st5.kept + ' 个' +
+          (st5.replaced > 0 ? '，覆盖 ' + st5.replaced + ' 个（旧文件留作 .bak）' : '') +
+          (st5.failed > 0 ? '，失败 ' + st5.failed + ' 个' : '') + '，请重启游戏' };
       }
       case 7: {  // 选游戏文件夹：picker 选完交给 native（游戏直接读这个目录）
         const from: string = await pickFolder(ctx);

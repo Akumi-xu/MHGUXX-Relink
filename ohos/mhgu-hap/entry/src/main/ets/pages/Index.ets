@@ -102,7 +102,8 @@ struct Index {
         const raw: string = mhgu.takeUiRequest();
         const req = parseUiRequest(raw);
         if (req !== null && this.ctx !== null) {
-          executeUiRequest(req, this.ctx, this.ctx.filesDir + '/home').then((r) => {
+          executeUiRequest(req, this.ctx, this.ctx.filesDir + '/home',
+            (text: string) => { this.status = text; }).then((r) => {
             this.status = r.status;
             probe(this.ctx, 'uiRequest ' + req.what + ' -> ' + r.result + ' ' + r.status);
             try { mhgu.finishUiRequest(r.result); } catch (e) { /* ignore */ }
@@ -166,17 +167,67 @@ struct Index {
         log += '== ' + name + ' ==\n' + txt.slice(-3000) + '\n';
       } catch (e) { /* next */ }
     }
+    // 同安卓 LogActivity：把这一次的日志另存为 crash-log.txt（下一次启动不会再被覆盖），再让玩家决定怎么给出去
+    const crashPath = c.filesDir + '/home/crash-log.txt';
     try {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, 'MHGU XX crash log\n' + log);
-      pasteboard.getSystemPasteboard().setData(data).then(() => {
-        probe(c, 'crash log copied to clipboard (' + log.length + ' chars)');
-      }).catch((e: Object) => probe(c, 'clipboard failed: ' + JSON.stringify(e)));
-    } catch (e) { probe(c, 'clipboard setup failed: ' + JSON.stringify(e)); }
+      const f = fs.openSync(crashPath, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      fs.writeSync(f.fd, log);
+      fs.closeSync(f);
+      probe(c, 'crash log saved: ' + crashPath + ' (' + log.length + ' chars)');
+    } catch (e) { probe(c, 'crash log save failed: ' + JSON.stringify(e)); }
     AlertDialog.show({
       title: '上次运行异常退出',
-      message: '日志尾部已复制到剪贴板，可粘贴发给作者反馈。文件在应用目录 mhgu_stderr.log / home/log.txt。',
-      confirm: { value: '好', action: () => {} },
+      message: '这次的日志已另存为 crash-log.txt。\n\n「导出」可选一个文件夹把日志保存出去，再发给作者；\n「复制」把日志尾部放进剪贴板。',
+      buttons: [
+        { value: '取消', action: () => {} },
+        { value: '复制', action: () => { this.copyText('MHGU XX crash log\n' + log); } },
+        { value: '导出', fontColor: '#D4A94A', action: () => { this.exportLog(crashPath); } },
+      ],
     });
+  }
+
+  // 当前或上一次运行的日志（安卓 Share log 分享的同一个文件）
+  private latestLogPath(): string {
+    const c = this.ctx;
+    if (c === null) return '';
+    const cands: string[] = [c.filesDir + '/home/log.txt', c.filesDir + '/mhgu_stderr.log', c.filesDir + '/home/crash-log.txt'];
+    for (const p of cands) { try { if (fs.accessSync(p)) return p; } catch (e) { /* next */ } }
+    return cands[0];
+  }
+
+  private copyText(text: string): void {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      pasteboard.getSystemPasteboard().setData(data)
+        .then(() => { this.status = '已复制到剪贴板'; })
+        .catch((e: Object) => { this.status = '复制失败'; });
+    } catch (e) { this.status = '复制失败'; }
+  }
+
+  // 把文件另存到玩家选的文件夹（安卓「分享日志」的等价物：鸿蒙没装 ShareKit 时这是最直接的给法）
+  private async exportLog(path: string): Promise<void> {
+    const c = this.ctx;
+    if (c === null) return;
+    try {
+      const opt = new picker.DocumentSaveOptions();
+      opt.newFileNames = ['crash-log.txt'];
+      const uris = await new picker.DocumentViewPicker(c).save(opt);
+      if (uris.length === 0) { this.status = '已取消导出日志'; return; }
+      const dst = new fileUri.FileUri(uris[0]).path;
+      const src = fs.openSync(path, fs.OpenMode.READ_ONLY);
+      const out = fs.openSync(dst, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        const buf = new ArrayBuffer(1 << 16);
+        for (;;) {
+          const n = fs.readSync(src.fd, buf);
+          if (n <= 0) break;
+          fs.writeSync(out.fd, buf, { length: n });
+        }
+      } finally { fs.closeSync(src.fd); fs.closeSync(out.fd); }
+      this.status = '日志已导出：' + dst;
+    } catch (e) {
+      this.status = '导出失败: ' + this.err(e);
+    }
   }
 
   private async bootstrap(): Promise<void> {
@@ -724,6 +775,13 @@ struct Index {
         .textAlign(TextAlign.Center)
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+      // 安卓的「分享日志」是桌面长按图标的快捷方式；鸿蒙放在启动器里，同样不必先进游戏
+      Text('导出日志')
+        .fontSize(12)
+        .fontColor('#6E6E77')
+        .decoration({ type: TextDecorationType.Underline, color: '#6E6E77' })
+        .onClick(() => { this.exportLog(this.latestLogPath()); })
     }
     .width('100%')
     .height('100%')

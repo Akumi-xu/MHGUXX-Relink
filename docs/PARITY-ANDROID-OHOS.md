@@ -31,13 +31,13 @@
 | 6 | 导入存档（what=2） | `ImportActivity.SAVE` | `case 2`：选文件 → 拷 `save_0/system` | ✅ |
 | 7 | 导出存档（what=3） | `ImportActivity.EXPORT` | `case 3`：`save_0` → `<home>/export` | ✅ |
 | 8 | 选存档文件夹（what=4） | `ImportActivity.FOLDER` | **本次修**：真正弹 picker → `mhgu.pickFolder(4, path)` → native `ui_take_picked_folder` 回填 | ✅ |
-| 9 | 导入 mod（zip/文件夹，what=5/6） | `ImportActivity.MOD_ZIP/MOD_FOLDER` | `case 5/6`：选目录 → 拷 `<home>/mods` | ✅（安卓的冲突检测/备份更细，见 §3） |
+| 9 | 导入 mod（zip/文件夹，what=5/6） | `ImportActivity.MOD_ZIP/MOD_FOLDER` | `case 5/6`：先扫更旧文件 → 弹「保留 / 覆盖（留 .bak）」→ 拷贝 | ✅ |
 | 10 | 选游戏文件夹（what=7） | `ImportActivity.GAME_FOLDER` | **本次修**：真正弹 picker → 回填 | ✅ |
 | 11 | 选配置文件（what=8） | `ImportActivity.FILES_FOLDER` | **本次修**：真正弹 picker → 回填 | ✅ |
 | 12 | 用回应用自带目录（what=9） | `FILES_BACK` | `case 9` 直接回成功 | ✅ |
 | 13 | 选存档备份文件夹（what=11） | PC 的 Save backups 页 | **本次新增** `case 11` | ✅ |
 | 14 | Vulkan 驱动目录（what=13） | `DRIVERS` + adrenotools | OHOS 用系统驱动，面板行 `#ifndef MHGU_OHOS` 不显示；请求明确回「不支持」 | N/A（OHOS 无此概念） |
-| 15 | 崩溃日志分享 | `LogActivity` | 启动器 `offerCrashLog`（复制到剪贴板 + 提示） | ⚠️ 安卓用系统分享面板，OHOS 退到剪贴板 |
+| 15 | 崩溃日志分享 | `LogActivity` + `LogProvider`（系统分享面板） | 崩溃时另存 `crash-log.txt` 并弹「取消/复制/导出」；启动器常驻「导出日志」（等价安卓桌面长按快捷方式） | ✅（鸿蒙 ShareKit 在此 SDK 只有 stub，改用「导出到所选文件夹」） |
 | 16 | 重启应用 | `RestartActivity` | `ui.c` 的 `ohos_ui_request(99)` → 壳重启 | ✅ |
 | 17 | 添加金手指 | `settings_panel.cpp` 的 `add_cheat()` 粘贴框（安卓端也是粘贴框，不是文件选择） | 同一 native 面板，OHOS 走相同路径 | ✅ |
 | 18 | 触控按键图标/布局导入导出 | Android 无（Xth 独有） | 未实现（`case 14/15/16` 缺） | — Xth 独有，非安卓对齐项 |
@@ -48,14 +48,13 @@
 
 ## 3. 仍缺（诚实清单）
 
-1. **mod 导入的细致校验**：安卓会检查 mod 结构（romfs/exefs 深度、.pchtxt 位置）、遇到同名文件问
-   「替换 / 保留 / 取消」并写 `.bak`；OHOS 现在是无条件覆盖拷贝。
-2. **日志分享**：安卓走系统分享面板（`LogActivity` + `LogProvider`），OHOS 复制到剪贴板。
-   （XTH 的 HANDOVER 也记着 ShareKit 缺失，同一限制。）
-3. **导入进度与停止**：安卓 `ImportActivity` 有进度条和 Stop；OHOS 拷贝是一次性的，无进度回调。
+1. **系统分享面板**：安卓用 `ACTION_SEND` 直接分享到 Discord/邮箱等；鸿蒙这个 SDK 的
+   `@hms.collaboration.systemShare` 只是 stub（无 HMS 实现），改为「导出到玩家选的文件夹」，
+   再由文件管理器/聊天软件发出去。行为等价，多一步。
+2. **导入进度显示在启动器状态行**（`正在导入 62%（文件名）`），不是安卓那种带 Stop 的模态进度条；
+   目前没有中途停止（拷贝通常几秒，风险低）。
 
-以上 1-3 都不影响「能玩」；1 是安卓端有而 OHOS 没有的实际功能差距（冲突处理/备份），
-2-3 属于体验细节。
+mod 冲突备份（`.bak`）、同名文件保留/覆盖询问、日志导出都已在本次补齐。
 
 ## 4. 构建验证
 
