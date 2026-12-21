@@ -242,9 +242,15 @@ const Theme &theme() {
 }
 ImVec4 vec(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
 // The Mods tab: the mods folder's state (modorder.h), which is saved with the rest of the settings
-#if defined(__ANDROID__) || defined(MHGU_OHOS)
+// PAGES must match the pages[] array's item count per platform exactly: the tab bar reads pages[i] for
+// i < PAGES, and an over-count is an out-of-bounds read (Android crashed opening the settings when this was
+// 12 for every mobile platform while its array still had 11 items).
+#ifdef MHGU_OHOS
 constexpr int PAGES = 12, FRIENDS_PAGE = 4, MISC_PAGE = 5, MODS_PAGE = 6, CHEATS_PAGE = 7, APP_PAGE = 8,
-              TOUCH_PAGE = 9, ANDROID_PAGE = 10, DB_PAGE = 11;  // (mobile: touch, the platform's own tab, and on OHOS the MHGU encyclopedia last)
+              TOUCH_PAGE = 9, ANDROID_PAGE = 10, DB_PAGE = 11;  // (OHOS: touch, the platform's tab, the MHGU encyclopedia last)
+#elif defined(__ANDROID__)
+constexpr int PAGES = 11, FRIENDS_PAGE = 4, MISC_PAGE = 5, MODS_PAGE = 6, CHEATS_PAGE = 7, APP_PAGE = 8,
+              TOUCH_PAGE = 9, ANDROID_PAGE = 10;  // (Android: as the upstream release ships it)
 #else
 constexpr int PAGES = 11, FRIENDS_PAGE = 4, MISC_PAGE = 5, MODS_PAGE = 6, CHEATS_PAGE = 7, APP_PAGE = 8,
               TOUCH_PAGE = 10;
