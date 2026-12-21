@@ -252,8 +252,8 @@ constexpr int PAGES = 12, FRIENDS_PAGE = 4, MISC_PAGE = 5, MODS_PAGE = 6, CHEATS
 constexpr int PAGES = 11, FRIENDS_PAGE = 4, MISC_PAGE = 5, MODS_PAGE = 6, CHEATS_PAGE = 7, APP_PAGE = 8,
               TOUCH_PAGE = 9, ANDROID_PAGE = 10;  // (Android: as the upstream release ships it)
 #else
-constexpr int PAGES = 11, FRIENDS_PAGE = 4, MISC_PAGE = 5, MODS_PAGE = 6, CHEATS_PAGE = 7, APP_PAGE = 8,
-              TOUCH_PAGE = 10;
+constexpr int PAGES = 10, FRIENDS_PAGE = 4, MISC_PAGE = 5, MODS_PAGE = 6, CHEATS_PAGE = 7, APP_PAGE = 8,
+              TOUCH_PAGE = 9;  // (PC: as the upstream release ships it — PAGES must match pages[]'s 10 items)
 #endif
 struct ScanResult {
     std::vector<std::string> names;  // (the order ModConflict's indexes are in)
