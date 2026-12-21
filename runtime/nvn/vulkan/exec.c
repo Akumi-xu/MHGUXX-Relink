@@ -3324,8 +3324,8 @@ static void plist_load(void) {
     if (e && *e) {
         snprintf(path, sizeof path, "%s", e);
     } else {
-#ifdef __ANDROID__
-        snprintf(path, sizeof path, "pipelines.list");  // (the APK's copy, unpacked into the app's folder: android.c)
+#if defined(__ANDROID__) || defined(__OHOS__)
+        snprintf(path, sizeof path, "pipelines.list");  // (the APK's/HAP's copy, unpacked into the app's folder: android.c/ohos.c)
 #else
         char exe[1024];
         if (!plat_exe_path(exe, sizeof exe)) return;

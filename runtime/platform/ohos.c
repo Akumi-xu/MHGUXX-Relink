@@ -24,6 +24,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <pthread.h>
 
 #include <SDL3/SDL.h>
 
@@ -159,20 +160,29 @@ void android_error_box(const char *msg) {
 // files' folder (7) goes to the shell through ui.c's ohos path; the shell calls mhgu_ohos_pick_folder(what, path) with
 // what it chose, and the settings panel takes it from ui_take_picked_folder() on its next frame.
 static char picked_path[1100];
-static SDL_AtomicInt picked_ready;  // the kind (4 or 7) that chose picked_path
+static SDL_AtomicInt picked_ready;  // the kind (4/7/8/11) that chose picked_path
+// The ArkTS thread writes picked_path, the game thread reads it: the atomic flag is not enough to keep the reader from
+// seeing a half-copied path (the settings panel would then save a spliced directory).
+static pthread_mutex_t picked_mu = PTHREAD_MUTEX_INITIALIZER;
 
 void mhgu_ohos_pick_folder(int what, const char *path) {
     if (!path || !*path) {
         SDL_SetAtomicInt(&picked_ready, 0);
         return;
     }
+    pthread_mutex_lock(&picked_mu);
     snprintf(picked_path, sizeof picked_path, "%s", path);
+    pthread_mutex_unlock(&picked_mu);
     SDL_SetAtomicInt(&picked_ready, what);
 }
 
 int android_take_picked(char *out, size_t size) {
     int what = SDL_SetAtomicInt(&picked_ready, 0);
-    if (what) snprintf(out, size, "%s", picked_path);
+    if (what) {
+        pthread_mutex_lock(&picked_mu);
+        snprintf(out, size, "%s", picked_path);
+        pthread_mutex_unlock(&picked_mu);
+    }
     return what;
 }
 
@@ -217,4 +227,14 @@ void android_config_loaded(void) {
     android_game_folder(folder, sizeof folder);
     if (folder[0] && (!env || strcmp(env, folder) != 0))
         LOG("[ohos] ini GameFolder=%s differs from MHGU_GAME_DIR=%s: the restart applies it\n", folder, env ? env : "(unset)");
+}
+
+// main.c asks, when the game files are missing, whether the player wants to pick them now (Android opens
+// ImportActivity). On OHOS the ArkTS shell owns the picker and only does that from the launcher: the runtime's
+// message box already tells the player what to put where, so there is nothing to offer from here.
+bool android_offer_import(const char *msg, char *data, size_t size) {
+    (void)msg;
+    (void)data;
+    (void)size;
+    return false;
 }

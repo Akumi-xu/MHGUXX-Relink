@@ -4896,6 +4896,12 @@ void settings_panel(bool *open) {
 #if defined(__ANDROID__) || defined(MHGU_OHOS)
         if (which == 4) SDL_strlcpy(s.draft.save_dir, folder, sizeof s.draft.save_dir);
         if (which == 7) SDL_strlcpy(s.draft.game_dir, folder, sizeof s.draft.game_dir);
+#ifdef MHGU_OHOS
+        // The shell also offers 8 (the files folder = MHGU_HOME) and 11 (the save backups' folder). Without these the
+        // picker ran, the player chose a folder, and nothing happened (the flag was already cleared by the take).
+        if (which == 8) setenv("MHGU_HOME", folder, 1);  // (applies on the next start: MHGU_HOME is read at boot)
+        if (which == 11) SDL_strlcpy(s.draft.backup_location, folder, sizeof s.draft.backup_location);
+#endif
 #else
         Config temp = s.draft;  // (a folder whose path the settings file can't hold, with ';' or '#', is not taken)
         if (which == 4 && SDL_strlcpy(temp.save_location, folder, sizeof temp.save_location) < sizeof temp.save_location &&

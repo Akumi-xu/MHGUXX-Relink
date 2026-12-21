@@ -87,7 +87,20 @@ static void cb_enter(InputMethod_TextEditorProxy *p, InputMethod_EnterKeyType ty
     push_key(SDL_SCANCODE_RETURN, SDLK_RETURN);
 }
 
+// A detach is not the last thing the system does with the proxy: it may still run a teardown callback on it after
+// Detach returns. Destroying the proxy right away is a use-after-free (the callback then runs on freed memory), so the
+// objects of the previous session are parked here and only freed when the next attach starts (by then the system has
+// long finished) or at the second detach after that.
+static InputMethod_TextEditorProxy *g_retired_proxy;
+static InputMethod_AttachOptions *g_retired_opts;
+
+static void ime_free_retired(void) {
+    if (g_retired_proxy) { OH_TextEditorProxy_Destroy(g_retired_proxy); g_retired_proxy = NULL; }
+    if (g_retired_opts) { OH_AttachOptions_Destroy(g_retired_opts); g_retired_opts = NULL; }
+}
+
 static void ime_attach(void) {
+    ime_free_retired();  // (the previous session's objects, now safe to free)
     if (g_attached || !g_enabled) return;
     g_proxy = OH_TextEditorProxy_Create();
     if (!g_proxy) return;
@@ -111,9 +124,13 @@ static void ime_detach(void) {
     if (!g_attached) return;
     if (g_im) OH_InputMethodController_Detach(g_im);
     g_im = NULL;
-    if (g_opts) { OH_AttachOptions_Destroy(g_opts); g_opts = NULL; }
-    if (g_proxy) { OH_TextEditorProxy_Destroy(g_proxy); g_proxy = NULL; }
     g_attached = false;
+    // (free the session before this one: its teardown has finished by now)
+    ime_free_retired();
+    g_retired_proxy = g_proxy;
+    g_retired_opts = g_opts;
+    g_proxy = NULL;
+    g_opts = NULL;
     fprintf(stderr, "[ime] detached\n");
 }
 

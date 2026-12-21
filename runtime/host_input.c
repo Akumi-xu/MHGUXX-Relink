@@ -1130,8 +1130,8 @@ static bool touch_mouse(const SDL_Event *e) {
     return e->type == SDL_EVENT_MOUSE_MOTION && e->motion.which == SDL_TOUCH_MOUSEID;
 }
 
-#ifdef __ANDROID__
-// Touch on Android (runtime/touch.h, runtime/ui.c: SDL's touch -> mouse synthesis is off there): we route the finger
+#if defined(__ANDROID__) || defined(__OHOS__)
+// Touch on Android/OHOS (runtime/touch.h, runtime/ui.c: SDL's touch -> mouse synthesis is off there): we route the finger
 // events. The on-screen controls take the fingers that land on them (runtime/touch.c); a finger on a known game menu's
 // row, page arrow or Skin Tone slider is handled directly (touch_menu below, as in MHGU-Relink): press selects, release
 // on the same place confirms or turns the page, a drag follows a row or the tone. Any other finger on the game turns
@@ -1478,7 +1478,7 @@ static bool android_touch_event(const SDL_Event *e) {
 #endif
 
 void host_input_event(const SDL_Event *e) {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
     if (android_touch_event(e)) return;
 #endif
     bool touch = touch_mouse(e), mouse_on = config_live_mouse_input();
@@ -1604,7 +1604,7 @@ void host_input_event(const SDL_Event *e) {
         mouse_held = 0, mouse_grab = false, mouse_released = true;
         menu_lmb_down = menu_a_hold = false;
         touch_fingers_reset();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
         touch_route_reset();
 #endif
         config_window_focus(false);  // ([Audio] MuteInBackground)
@@ -2122,7 +2122,7 @@ void host_input_update(void) {
         touch_active_prev = touch_active;
         touch_fingers_reset();
         host_item_reset();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
         touch_route_reset();
 #endif
     }

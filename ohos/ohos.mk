@@ -26,7 +26,9 @@ O        := obj-ohos
 EXE      := $(B)/lib/libmhgucore.so
 GAMELIB  := $(B)/lib/libmhgugame.so
 UPDATER  :=
-OSFLAGS  := -DMHGU_OHOS=1
+# The sources use both spellings: MHGU_OHOS (most) and __OHOS__ (the port's own guards, linux.c/main.c).
+# Define both, so a guard written either way is honoured.
+OSFLAGS  := -DMHGU_OHOS=1 -D__OHOS__=1
 GENFLAGS := $(GENFLAGS) -fPIC
             # Vulkan: OHOS calls libvulkan.so directly with the real prototypes (like the Linux build), not through the
 # VK_NO_PROTOTYPES function-pointer table (runtime/nvn/vulkan/vk_globals.c), which is Android's custom-driver route:

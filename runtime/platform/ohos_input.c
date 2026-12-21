@@ -11,6 +11,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <errno.h>
 #include <string.h>
@@ -82,12 +83,16 @@ const char *mhgu_take_cloud_request(void) {
     return g_cloud_path;
 }
 
-// Read/write one key in mhgurecomp.ini (section/key). ArkTS's full-screen settings panel edits the same file the
-// runtime's config_load() reads. The game must be restarted for boot settings; the panel says so.
+// Read/write one key in the runtime's settings file (section/key). The ArkTS shell's panels edit the same file
+// config_load() reads; the game must be restarted for boot settings (the panel says so).
+// The name comes from config.c's config_path(): MHGU_CONFIG wins, else mhguxx-relink.ini in MHGU_HOME. Writing to a
+// hard-coded mhgurecomp.ini (as this did) meant the runtime never saw a single value the shell had saved.
 #include <ctype.h>
 static void ini_path(char *out, size_t n) {
+    const char *cfg = getenv("MHGU_CONFIG");
+    if (cfg && *cfg) { snprintf(out, n, "%s", cfg); return; }
     const char *home = getenv("MHGU_HOME");
-    snprintf(out, n, "%s/mhgurecomp.ini", home && *home ? home : ".");
+    snprintf(out, n, "%s/mhguxx-relink.ini", home && *home ? home : ".");
 }
 
 int mhgu_ohos_ini_get(const char *section, const char *key, char *out, size_t n) {
@@ -117,8 +122,10 @@ int mhgu_ohos_ini_get(const char *section, const char *key, char *out, size_t n)
         char *v = eq + 1;
         while (*v && isspace((unsigned char)*v)) v++;
         char *ve = v + strlen(v);
+        // (with a full 511-byte line, ve sits one past the buffer's last byte: trim first, then terminate only when
+        // there is a byte to write, or the old *ve = 0 wrote outside line[])
         while (ve > v && (isspace((unsigned char)ve[-1]) || ve[-1] == '\r')) ve--;
-        *ve = 0;
+        if (ve < line + sizeof line) *ve = 0; else v[sizeof line - 1 - (size_t)(v - line)] = 0;
         snprintf(out, n, "%s", v);
         found = 0;
         break;
@@ -194,19 +201,27 @@ typedef struct {
 } UiRequest;
 static UiRequest g_ui_req;
 static _Atomic int g_ui_pending;
+// The game thread writes g_ui_req (1100-byte paths), the ArkTS thread serializes it: the atomic flag alone only says
+// "something is pending", it does not stop a reader from seeing a half-written path. The mutex covers the struct.
+static pthread_mutex_t g_ui_mu = PTHREAD_MUTEX_INITIALIZER;
 void ohos_ui_request(int what, const char *from, const char *to, bool running) {
+    pthread_mutex_lock(&g_ui_mu);
     g_ui_req.what = what;
     snprintf(g_ui_req.from, sizeof g_ui_req.from, "%s", from ? from : "");
     snprintf(g_ui_req.to, sizeof g_ui_req.to, "%s", to ? to : "");
     g_ui_req.running = running;
+    pthread_mutex_unlock(&g_ui_mu);
     atomic_store(&g_ui_pending, 1);
 }
 
 // Serialize into "what|from|to|running" for the NAPI string return (empty when nothing pending).
 const char *mhgu_take_ui_request(void) {
     static char buf[2400];
+    static pthread_mutex_t take_mu = PTHREAD_MUTEX_INITIALIZER;
     if (!atomic_exchange(&g_ui_pending, 0)) return NULL;
+    pthread_mutex_lock(&g_ui_mu);
     snprintf(buf, sizeof buf, "%d|%s|%s|%d", g_ui_req.what, g_ui_req.from, g_ui_req.to, g_ui_req.running ? 1 : 0);
+    pthread_mutex_unlock(&g_ui_mu);
     return buf;
 }
 

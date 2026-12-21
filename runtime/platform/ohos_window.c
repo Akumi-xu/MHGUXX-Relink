@@ -113,6 +113,9 @@ int mhgu_ohos_start(const char *surface_id, int w, int h) {
     if (sid != known_sid) {
         OHNativeWindow *nw = NULL;
         if (OH_NativeWindow_CreateNativeWindowFromSurfaceId(sid, &nw) != 0 || !nw) return -2;
+        // (a rotation or a fold gives a new surface id: release the old wrapper, or every turn leaks a native window
+        // and its buffers. The driver is handed the new one right after, so the old pointer is not in use.)
+        if (known_nw) OH_NativeWindow_DestroyNativeWindow(known_nw);
         known_sid = sid;
         known_nw = nw;
     }
