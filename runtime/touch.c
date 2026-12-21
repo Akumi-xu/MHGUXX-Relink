@@ -391,6 +391,7 @@ bool touch_layout_save(const TouchLayout *layout) {
             ok = wr;
         }
     }
+    fprintf(stderr, "[touch] layout save %s: %s\n", ok ? "ok" : "FAILED", path);
     return ok;
 }
 
@@ -450,6 +451,7 @@ void touch_edit_commit(void) {
     s_edit.item_dx = clampf(s_edit.item_dx, -1400.0f, 1400.0f);
     s_edit.item_dy = clampf(s_edit.item_dy, -800.0f, 800.0f);
     touch_layout_save(&s_edit);
+    fprintf(stderr, "[touch] layout editor committed\n");
     s_live = s_edit;
     s_live_loaded = true;
     s_edit_active = false;

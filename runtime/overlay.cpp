@@ -73,7 +73,6 @@ extern "C" {
 #include "hle/chat.h"
 #include "settings_locale.h"
 #include "settings_panel.h"
-#include "encyclopedia.h"
 #include "touch.h"
 #include "touch_hud.h"
 
@@ -212,7 +211,7 @@ static void set_open(bool open) {
     g_forge_open = open;
     if (!open) g_forge_over = false;  // (the settings under it, if any, come back)
 #ifdef MHGU_OHOS
-    g_open = open || g_settings_open || encyclopedia_visible();  // (the encyclopedia can outlive the settings window)
+    g_open = open || g_settings_open;
 #else
     g_open = open || g_settings_open;
 #endif
@@ -779,9 +778,6 @@ void overlay_init_early(void) {
     g_enabled = true;
 #endif
 #ifdef MHGU_OHOS
-    fprintf(stderr, "[PROBE overlay] before encyclopedia_init\n");
-    encyclopedia_init();
-    fprintf(stderr, "[PROBE overlay] after encyclopedia_init\n");
 #endif
 }
 
@@ -1218,8 +1214,7 @@ void overlay_frame(void *cpu) {
     if (!g_ready) return;
     std::lock_guard<std::mutex> frame(g_frame_lock);
 #ifdef MHGU_OHOS
-    // The encyclopedia can be opened from the settings and stay open after it closes: keep the overlay alive.
-    if (g_open && !g_settings_open && !g_forge_open && !encyclopedia_visible()) set_open(false);
+    if (g_open && !g_settings_open && !g_forge_open) set_open(false);
 #endif
     if (!g_settings_open) { bool closed = false; settings_panel(&closed); }
     bool open = g_open, free_render = forge_plugins_have(FORGE_IMGUI_FREE_RENDER);
@@ -1325,9 +1320,6 @@ void overlay_frame(void *cpu) {
     }
     forge_imgui_run(cpu, FORGE_IMGUI_FREE_RENDER);
 #ifdef MHGU_OHOS
-    static int probe_draw_n; if (probe_draw_n++ < 2) fprintf(stderr, "[PROBE overlay] before encyclopedia_draw %d\n", probe_draw_n);
-    encyclopedia_draw((float)w, (float)h);
-    if (probe_draw_n <= 2) fprintf(stderr, "[PROBE overlay] after encyclopedia_draw\n");
 #endif
     if (!g_open && config_live_touch_enable() && !touch_edit_active()) touch_hud_draw();
     if (paused) draw_paused();

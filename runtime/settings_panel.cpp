@@ -12,7 +12,6 @@
 #include "cheats.h"
 #include "forge.h"
 #include "overlay.h"
-#include "encyclopedia.h"
 #include "keymap.h"
 #include "modorder.h"
 #include "net/net.h"
@@ -246,8 +245,8 @@ ImVec4 vec(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
 // i < PAGES, and an over-count is an out-of-bounds read (Android crashed opening the settings when this was
 // 12 for every mobile platform while its array still had 11 items).
 #ifdef MHGU_OHOS
-constexpr int PAGES = 12, FRIENDS_PAGE = 4, MISC_PAGE = 5, MODS_PAGE = 6, CHEATS_PAGE = 7, APP_PAGE = 8,
-              TOUCH_PAGE = 9, ANDROID_PAGE = 10, DB_PAGE = 11;  // (OHOS: touch, the platform's tab, the MHGU encyclopedia last)
+constexpr int PAGES = 11, FRIENDS_PAGE = 4, MISC_PAGE = 5, MODS_PAGE = 6, CHEATS_PAGE = 7, APP_PAGE = 8,
+              TOUCH_PAGE = 9, ANDROID_PAGE = 10;  // (OHOS: as the Android release ships it, the platform tab named HMOS)
 #elif defined(__ANDROID__)
 constexpr int PAGES = 11, FRIENDS_PAGE = 4, MISC_PAGE = 5, MODS_PAGE = 6, CHEATS_PAGE = 7, APP_PAGE = 8,
               TOUCH_PAGE = 9, ANDROID_PAGE = 10;  // (Android: as the upstream release ships it)
@@ -651,7 +650,6 @@ const char *ohos_tab_name(int page) {
     case 8: return tr("Menu Options");     // 菜单选项
     case 9: return tr("Touch");            // 触屏（TOUCH_PAGE）
     case 10: return tr("HMOS");            // HMOS 页（ANDROID_PAGE，平台自己的设置）
-    case 11: return tr("MHGU Database");   // MHGU 百科（DB_PAGE，encyclopedia）
     default: return tr("System");
     }
 }
@@ -667,7 +665,6 @@ const char *ohos_page_subtitle(int page) {
     case 7: return tr("Cheats");
     case 9: return tr("Touch");            // TOUCH_PAGE
     case 10: return tr("App files");       // ANDROID/OHOS 页的第一节
-    case 11: return tr("MHGU Database");   // DB_PAGE
     default: return "";
     }
 }
@@ -2849,15 +2846,6 @@ void dual_screen_rows(std::vector<Row> &r) {
 #endif
 }
 #endif
-#ifdef MHGU_OHOS
-// The MHGU encyclopedia: data is embedded in the executable (encyclopedia_init at boot); this row opens the window.
-void database_rows(std::vector<Row> &r) {
-    header(r, "db.head", tr("MHGU Database"));
-    action(r, "db.open", tr("Open the MHGU encyclopedia"), []() { encyclopedia_show(); });
-    r.back().value = tr("Monsters, items, quests, gear");
-    r.back().help = tr("Monsters with weak points, hitzones, materials and quests; items with prices, combines and sources; quests, weapons, armor, Palico gear, skills, decorations, Horn melodies and locations, in English and Chinese.");
-}
-#endif
 std::vector<Row> main_rows() {
     std::vector<Row> r;
     Config &c = s.draft;
@@ -3432,11 +3420,6 @@ std::vector<Row> main_rows() {
 #endif
         break;
     }
-#endif
-#ifdef MHGU_OHOS
-    case DB_PAGE:
-        database_rows(r);
-        break;
 #endif
     }
     spacer(r, "actions.gap");  // (Save and Reset this tab, and on Menu Options Restart and Exit game, apart)
@@ -4564,7 +4547,7 @@ void settings_panel(bool *open) {
 #ifdef __ANDROID__
                                , "Android"
 #elif defined(MHGU_OHOS)
-                               , "HMOS", "MHGU Database"
+                               , "HMOS"
 #endif
         };
         float avail = ImGui::GetContentRegionAvail().x;
