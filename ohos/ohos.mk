@@ -16,28 +16,26 @@ TARGET   := --target=aarch64-linux-ohos --sysroot=$(SYSROOT)
 
 CC       := $(SDK)/llvm/bin/clang $(TARGET) -fPIC
 CXX      := $(SDK)/llvm/bin/clang++ $(TARGET) -fPIC -std=c++17
-# (the runtime's ImGui-built files have their own rules without -std: without C++17 here std::clamp is missing)
+            # (the runtime's ImGui-built files have their own rules without -std: without C++17 here std::clamp is missing)
 READELF  := $(SDK)/llvm/bin/llvm-readelf
-# 16 KB pages (the kernel's page size on newer devices): every library's segments aligned for them
+            # 16 KB pages (the kernel's page size on newer devices): every library's segments aligned for them
 PAGE16   := -Wl,-z,max-page-size=16384
 
 B        := build-ohos
-O        ?= obj-ohos
+O        := obj-ohos
 EXE      := $(B)/lib/libmhgucore.so
 GAMELIB  := $(B)/lib/libmhgugame.so
 UPDATER  :=
 OSFLAGS  := -DMHGU_OHOS=1
 GENFLAGS := $(GENFLAGS) -fPIC
-
-# Vulkan: OHOS calls libvulkan.so directly with the real prototypes (like the Linux build), not through the
+            # Vulkan: OHOS calls libvulkan.so directly with the real prototypes (like the Linux build), not through the
 # VK_NO_PROTOTYPES function-pointer table (runtime/nvn/vulkan/vk_globals.c), which is Android's custom-driver route:
 # with that table the globals are exported by the core and another copy wins at load time, so resolve_all wrote into
 # a library that did not own them and the first call jumped into .bss.
 VK_DEFS      :=
 IMGUI_VK     :=
 IMGUI_VK_INC :=
-
-# The host layer: linux.c is the implementation, ohos.c the app-package half (the Makefile picks platform/ohos.c).
+                # The host layer: linux.c is the implementation, ohos.c the app-package half (the Makefile picks platform/ohos.c).
 RT_SRC   += runtime/platform/linux.c runtime/platform/ohos_window.c runtime/platform/ohos_input.c \
             runtime/platform/ohos_pad.c runtime/platform/ohos_gamepad.c runtime/platform/ohos_ime.c
 
@@ -49,18 +47,20 @@ SDL3_DIR    := /root/build/mhgu-ohos/sdl3-ohos
 SDL_INC     := /root/build/relink/deps/src/SDL3-3.4.18/include
 SHADERC_DIR := /root/build/relink/deps/out/arm64-v8a/shaderc
 SHADERC_INC := $(SHADERC_DIR)/include
-FFMPEG      := system   # (AV_LIBS points at the prebuilt static libs; the Makefile's own ffmpeg download/build stays off)
-# movie.o's rule depends on $(FFMPEG_DIR)/.built: point it at an already-stamped stub, or the build downloads an 11 MB
-# tarball from ffmpeg.org (8 KB/s here) and builds it for half an hour to get libraries we never link.
-# (the Makefile's download rule for the bundled FFmpeg: point the tarball at an already existing dummy, together with
-# the .built stamp below, so `rsync --delete` can't bring the 11 MB download back)
-FFMPEG_TAR  := /root/build/xx-ohos/deps/ffmpeg-dummy.tar.xz
-FFMPEG_LIB  := /root/build/mhgu-ohos/ffmpeg-out/lib
-FFMPEG_INC  := /root/build/mhgu-ohos/ffmpeg-out/include
+FFMPEG      := system
+               # (AV_LIBS points at the prebuilt static libs; the Makefile's own ffmpeg download/build stays off)
+# (the Makefile's bundled-FFmpeg rules: point FFMPEG_DIR at the prebuilt tree and make .built a no-op stamp, so the
+# licenses rule's dependency on it is satisfied without ever running ffmpeg's configure)
+FFMPEG_DIR  := $(abspath obj-ohos/arm64-v8a/ffmpeg-9.0.2)
+$(FFMPEG_DIR)/.built:
+	touch $@
+FFMPEG_TAR  := $(FFMPEG_DIR)/.configured
+FFMPEG_LIB  := $(FFMPEG_DIR)/lib
+FFMPEG_INC  := $(FFMPEG_DIR)/include
 ZLIB_LIB    := /root/build/mhgu-ohos/zlib-ohos/libz.a
 ZSTD_LIB    := /root/build/xx-ohos/deps/zstd-out/lib/libzstd.a
 ZSTD_INC    := /root/build/xx-ohos/deps/zstd-out/include
-# (SDL_DEPS/SHADERC_DEPS/ZSTD_DEPS stay empty: nothing is built here, so nothing needs a stamp)
+               # (SDL_DEPS/SHADERC_DEPS/ZSTD_DEPS stay empty: nothing is built here, so nothing needs a stamp)
 SDL_DEPS     :=
 SHADERC_DEPS :=
 ZSTD_DEPS    :=
@@ -73,7 +73,7 @@ ZSTD_LIBS    := $(ZSTD_LIB)
 AV_DEPS      :=
 FFMPEG_LIBS  :=
 AV_LIBS      := -L$(FFMPEG_LIB) -lavformat -lavcodec -lavutil
-# (AV_DEPS is what the link rule puts on the command line: the Makefile sets it to the bundled FFMPEG_DIR libs)
+                # (AV_DEPS is what the link rule puts on the command line: the Makefile sets it to the bundled FFMPEG_DIR libs)
 
 # ---- link -------------------------------------------------------------------------------------------
 # --no-undefined: musl's loader binds everything at load time, so a symbol the link leaves out is a dlopen failure on
@@ -90,3 +90,11 @@ LDFLAGS  := -shared -fPIC -fuse-ld=lld -Wl,--no-undefined -Wl,-soname,libmhgucor
 
 GAMELIB_LDFLAGS := -shared -fPIC -fuse-ld=lld $(PAGE16) -L$(B)/lib -lmhgucore
 UPD_LDFLAGS     :=
+
+# (the PC `licenses` bundle wants FFmpeg.txt, which depends on the bundled FFmpeg's build stamp; the HAP ships no
+                    #  license texts, so the target is empty here. THIRD_PARTY_NOTICES covers the source side.)
+licenses: ;
+
+# (master's movie.o gets its FFmpeg include only when the bundled FFmpeg builds: OHOS's prebuilt tree needs the same)
+$(O)/rt/hle/movie.o: $(FFMPEG_DIR)/.built
+$(O)/rt/hle/movie.o: RTFLAGS += -I$(FFMPEG_INC)

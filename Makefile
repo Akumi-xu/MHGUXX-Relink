@@ -556,7 +556,9 @@ $(eval $(call FETCH,third_party/shaderc/glslang-$(GLSLANG_VER).tar.gz,https://gi
 $(eval $(call FETCH,third_party/shaderc/SPIRV-Tools-$(SPIRV_VER).tar.gz,https://github.com/KhronosGroup/SPIRV-Tools/archive/refs/tags/vulkan-sdk-$(SPIRV_VER).tar.gz,e6c83a215538fbfd265ccf398d3877985055df1273dbed73912bd05307664688))
 $(eval $(call FETCH,third_party/shaderc/SPIRV-Headers-$(SPIRV_VER).tar.gz,https://github.com/KhronosGroup/SPIRV-Headers/archive/refs/tags/vulkan-sdk-$(SPIRV_VER).tar.gz,5b3a0d099f5c7649e29c0938476c462e71d66ad89a0bde42fa1ba3eb476956c9))
 
-# the bundled FFmpeg: configure, build into $(FFMPEG_DIR)
+# the bundled FFmpeg: configure, build into $(FFMPEG_DIR). FFMPEG=system (a platform with prebuilt libs, e.g. OHOS
+# pointing FFMPEG_DIR at them) defines no rule here: whoever needs a stamp makes its own.
+ifneq ($(FFMPEG),system)
 $(FFMPEG_DIR)/.built: $(FFMPEG_TAR)
 	rm -rf $(FFMPEG_DIR) && mkdir -p $(FFMPEG_DIR)/src
 	tar -xJf $< -C $(FFMPEG_DIR)/src --strip-components=1
@@ -567,6 +569,7 @@ $(FFMPEG_DIR)/.built: $(FFMPEG_TAR)
 	@echo "ffmpeg: FFmpeg $(FFMPEG_VER) (H.264 + AAC in MP4) built in $(FFMPEG_DIR)"
 
 $(FFMPEG_LIBS): $(FFMPEG_DIR)/.built ;
+endif
 
 # the bundled zstd: its library's sources (common, compress, decompress; no assembly, no legacy formats) compiled with
 # this build's compiler into $(ZSTD_DIR)/lib/libzstd.a, its headers into $(ZSTD_DIR)/include

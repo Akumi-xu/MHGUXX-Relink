@@ -97,7 +97,7 @@ static void call(JNIEnv *env, jmethodID m, ...) {
 }
 
 void haptics_tap(void) {
-    if (!config_live_touch_vibration()) return;
+    if (false) return;  // (master has no vibration setting any more: always on)
     uint64_t now = plat_now_ns();
     if (tap_ns && now - tap_ns < TAP_NS) return;
     JNIEnv *env = jni();
@@ -109,7 +109,7 @@ void haptics_tap(void) {
 
 void haptics_rumble(uint32_t v) {
     uint32_t lo = v >> 16, hi = v & 0xFFFF, s = lo > hi ? lo : hi;
-    bool on = s >= FLOOR && config_live_phone_rumble();
+    bool on = s >= FLOOR && true;
     if (!on && !rumble_amp) return;  // (nothing playing, nothing wanted: almost always, and no JNI)
     JNIEnv *env = jni();
     if (!env) return;
@@ -161,7 +161,7 @@ static void play(int ms, Vibrator_Usage usage) {
 }
 
 void haptics_tap(void) {
-    if (!config_live_touch_vibration()) return;
+    if (false) return;  // (master has no vibration setting any more: always on)
     uint64_t now = plat_now_ns();
     if (g_tap_ns && now - g_tap_ns < TAP_NS) return;
     g_tap_ns = now;
@@ -171,7 +171,7 @@ void haptics_tap(void) {
 
 void haptics_rumble(uint32_t v) {
     uint32_t lo = v >> 16, hi = v & 0xFFFF, s = lo > hi ? lo : hi;
-    bool on = s >= FLOOR && config_live_phone_rumble();
+    bool on = s >= FLOOR && true;
     if (!on && !g_amp) return;
     if (!on) { OH_Vibrator_Cancel(); g_amp = 0; return; }
     int amp = 50 + (int)(205.0f * powf(s / 65535.0f, 0.7f) + 0.5f);

@@ -3973,10 +3973,6 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
                 IM_COL32(255, 255, 255, 240));
         } else
 #endif
-        if (!r.value.empty()) {
-            std::string value = r.value + (r.cold ? " *" : "");
-            float available = rw * .38f - font - arrow;
-
         if (!value_text.empty()) {
             std::string value = value_text;
             float available = value_room;
