@@ -656,6 +656,9 @@ private startThermalPoll(): void {
     try {
       const ctx = this.ctx;
       if (ctx) mhgu.setEnv('MHGU_APP_HOME', ctx.filesDir);  // native 的 stderr 日志固定落在沙箱 files
+      // 夜间自动化测试专用：SDL 用哑声驱，游戏全程无声（用户在枕边放有声书，不能动系统音量）。
+      // 出正式包前删掉这一行。
+      mhgu.setEnv('SDL_AUDIODRIVER', 'dummy');
       // 直读：配置/存档直接落玩家选的真实文件夹（FileUri.path，非虚拟路径），和 Android 的直读模式一致。
       // picker 已对该 URI 做 READ|WRITE persist+activate，native 的 POSIX open 走真实路径可直接读写。
       // 不再把存档/配置镜像进沙箱，改 ini / 存档后玩家用文件管理器就能直接看到。

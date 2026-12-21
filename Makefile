@@ -402,7 +402,9 @@ $(O)/rt/main.o: RTFLAGS += -DMHGU_VERSION='"$(VERSION)"'
 ifeq ($(PLATFORM),windows)
 RT_OBJ += $(O)/rt/cloud_panel.o
 LDFLAGS += -ladvapi32
-$(O)/rt/settings_panel.o $(O)/rt/overlay.o: IMGUIFLAGS += -DMHGU_CLOUD_WINDOWS
+# The settings panel and the overlay are platform-aware (MHGU_OHOS guards their platform page, the MHGU CLOUD row
+# and the pages[] table): their rules below pass $(OSFLAGS) directly — a target-specific IMGUIFLAGS += here did not
+# reach the pattern rule's recipe, and the panel compiled as the PC variant (blank tabs, no cloud row).
 $(O)/rt/settings_panel.o $(O)/rt/overlay.o: runtime/cloud_panel.h
 $(O)/rt/cloud_panel.o: runtime/cloud_panel.cpp runtime/cloud_panel.h runtime/cloud.h
 	@mkdir -p $(dir $@)
@@ -434,11 +436,11 @@ $(O)/rt/encyclopedia_ui.o: runtime/encyclopedia_ui.cpp runtime/encyclopedia.h ru
 $(O)/rt/overlay.o: runtime/overlay.cpp runtime/overlay.h runtime/forge.h
 
 	@mkdir -p $(dir $@)
-	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(if $(filter 1,$(NULL_GPU)),-DMHGU_NULL_BACKEND) -Wall -Iruntime -c $< -o $@
+	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(OSFLAGS) $(if $(filter 1,$(NULL_GPU)),-DMHGU_NULL_BACKEND) -Wall -Iruntime -c $< -o $@
 
 $(O)/rt/settings_panel.o: runtime/settings_panel.cpp runtime/settings_panel.h runtime/modorder.h runtime/config.h runtime/settings_locale.h runtime/settings_icons.h runtime/app_actions.h runtime/overlay.h runtime/net/net.h
 	@mkdir -p $(dir $@)
-	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) -Wall -Iruntime -c $< -o $@
+	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(OSFLAGS) -Wall -Iruntime -c $< -o $@
 
 $(O)/rt/binding_view.o: runtime/binding_view.cpp runtime/binding_view.h runtime/config.h runtime/keymap.h
 	@mkdir -p $(dir $@)
