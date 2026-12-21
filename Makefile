@@ -13,12 +13,13 @@ else
 PLATFORM := linux
 endif
 ANDROID  := $(filter android,$(PLATFORM))
+OHOS     := $(filter ohos,$(PLATFORM))
 ABI      ?= arm64-v8a
 
 GAME     ?= ../mhgu/game
 GEN      ?= generated
-B        ?= $(if $(ANDROID),build-android,build)
-O        ?= $(if $(ANDROID),obj-android/$(ABI),obj)
+B        ?= $(if $(ANDROID),build-android,$(if $(OHOS),build-ohos,build))
+O        ?= $(if $(ANDROID),obj-android/$(ABI),$(if $(OHOS),obj-ohos/$(ABI),obj))
 CC       := clang
 CXX      := clang++
 # x86-64-v2: SSE4.2 + POPCNT (Nehalem / AMD FX or newer), so CPUs without AVX2 (Sandy / Ivy Bridge, FX) run the game

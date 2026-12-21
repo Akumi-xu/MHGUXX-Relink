@@ -21,8 +21,6 @@ READELF  := $(SDK)/llvm/bin/llvm-readelf
             # 16 KB pages (the kernel's page size on newer devices): every library's segments aligned for them
 PAGE16   := -Wl,-z,max-page-size=16384
 
-B        := build-ohos
-O        := obj-ohos
 EXE      := $(B)/lib/libmhgucore.so
 GAMELIB  := $(B)/lib/libmhgugame.so
 UPDATER  :=

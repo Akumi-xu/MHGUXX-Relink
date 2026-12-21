@@ -19,8 +19,10 @@
 #include "net/discord.h"
 #include "net/net.h"
 #include "romfs.h"
-#if defined(__ANDROID__) || defined(__OHOS__)
-#include <SDL3/SDL_main.h>  // (main becomes SDL_main: SDL's Java activity calls it in libmain.so, OHOS: SDL dlopens libmain.so)
+#ifdef __ANDROID__
+#include <SDL3/SDL_main.h>  // (main becomes SDL_main: SDL's Java activity calls it in libmain.so)
+// OHOS deliberately does NOT include this: its ArkTS/napi shell calls the plain main() from a pthread
+// (ohos_window.c run_main). SDL_main.h would #define main SDL_main and break that entry.
 #endif
 
 #ifndef MHGU_VERSION

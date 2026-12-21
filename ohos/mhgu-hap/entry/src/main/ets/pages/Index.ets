@@ -1,6 +1,7 @@
 import { common, abilityAccessCtrl, Permissions, Want } from '@kit.AbilityKit';
 import { picker, fileIo as fs, fileUri, fileShare } from '@kit.CoreFileKit';
 import { preferences } from '@kit.ArkData';
+import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { router } from '@kit.ArkUI';
@@ -353,6 +354,28 @@ struct Index {
     }
   }
 
+  // 诊断：native 的日志写在玩家选的目录（hdc 无权读），启动时把它的尾部倒进沙箱的 ark_probe.log。
+  private dumpNativeLogs(fromHome: string): void {
+    for (const name of ['ohos_boot.log', 'log.txt', 'mhgu_stderr.log']) {
+      const src: string = fromHome + '/' + name;
+      try {
+        if (!fs.accessSync(src)) continue;
+        const st: fs.Stat = fs.statSync(src);
+        const size: number = st.size;
+        const take: number = size < 20000 ? size : 20000;
+        const fd: fs.File = fs.openSync(src, fs.OpenMode.READ_ONLY);
+        const buf: ArrayBuffer = new ArrayBuffer(take);
+        fs.readSync(fd.fd, buf, { offset: size - take, length: take });
+        fs.closeSync(fd.fd);
+        const dec: util.TextDecoder = new util.TextDecoder();
+        const txt: string = dec.decodeToString(new Uint8Array(buf));
+        probe(this.ctx, '== tail of ' + name + ' (' + size + ' bytes) ==\n' + txt);
+      } catch (e) {
+        probe(this.ctx, 'cannot dump ' + name + ': ' + this.err(e));
+      }
+    }
+  }
+
   private async bootstrap(): Promise<void> {
     const ctx = this.ctx;
     if (ctx === null) return;
@@ -364,6 +387,7 @@ struct Index {
       const cUri = await pref.get(K_CFG_URI, '') as string;
       if (cDir.length > 0) this.cfgDir = cDir;
       this.directMode = (await pref.get(K_DIRECT, 0) as number) === 1;
+      this.dumpNativeLogs(this.cfgDir);  // (每次启动留底：native 崩溃前最后写了什么)
       if (gDir.length > 0) this.gameDir = gDir;
       probe(ctx, 'restore game_dir=' + gDir + ' cfg_dir=' + this.cfgDir);
       // 恢复配置目录授权：activate 可能被系统拒（Operation not permitted），但只要 persist 授权还在就继续直读，
