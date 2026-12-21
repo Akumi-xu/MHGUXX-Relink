@@ -82,9 +82,15 @@ GENFLAGS 绑定，master 的 tools 变过则拒载——重跑 `make gen` 最稳
    否则 `GEN_OBJ`（早期变量）算成 `obj/gen/...`，而对象是 `obj-ohos/arm64-v8a/gen/...`，
    make gen 后找不到对象。
 3. **VMA 断言**：`vma.o` 规则必须显式 `-std=c++17`，否则 `vma_aligned_alloc` 走 fallback 断言失败。
-4. **ImGui Vulkan 断言**：OHOS 必须和 Android 一样用 `VK_NO_PROTOTYPES`（`VK_DEFS`/`IMGUI_VK`/
-   `IMGUI_VK_INC` 三处），否则 `g_FunctionsLoaded` 与 overlay 的 LoadFunctions 调用不一致。
+4. **ImGui Vulkan 断言**：OHOS 保持**原生 Vulkan 真实原型**（`VK_DEFS`/`IMGUI_VK`/`IMGUI_VK_INC` 三处全空），
+   ImGui 后端 `g_FunctionsLoaded` 默认 true，不需要 LoadFunctions()。
+   曾误改成 Android 式 `VK_NO_PROTOTYPES` 想让两边都对上，结果踩中 ohos.mk 注释警告的坑：
+   vk_globals 全局表被两份副本覆盖，resolve_all 写进不属于它的库，第一次调用跳进 .bss → SIGSEGV。
+   **OHOS 绝不能开 VK_NO_PROTOTYPES**，这是平台既定路线。
 
-**最大的坑**：命令行宏（如 `VK_DEFS`）变化**不会触发 make 重编已有 .o**——曾出现 device.o（旧，无
-VK_NO_PROTOTYPES）+ imgui.o（新，有）混合，导致 `vk_driver_instance()` 返回 0、ImGui 加载函数失败。
-改这类配置后必须 `rm -rf obj-ohos/arm64-v8a` 全量重编。
+**最大的坑**：命令行宏（如 `VK_DEFS`）变化**不会触发 make 重编已有 .o**——曾出现 device.o（旧）+ imgui.o（新）
+混合，产生各种隐蔽的断言/SIGSEGV。改这类配置后必须 `rm -rf obj-ohos/arm64-v8a` 全量重编。
+**清 obj 前先备份 `obj-ohos/arm64-v8a/ffmpeg-9.0.2`**（头/lib/.built 都在里面，ohos.mk 的 stamp 规则只 touch
+不重建），否则编译报 `touch .../ffmpeg-9.0.2/.built: No such file`。恢复：cp -a 备份回该目录 + touch .built。
+
+**最终验证**：真机稳定存活 20s+，log 显示 shader prewarm 5582 programs 完成、存档/字体/UI 全加载。
