@@ -17,6 +17,7 @@
 // one job keeps that file free of #ifdef pairs.
 #define _GNU_SOURCE
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -237,4 +238,24 @@ bool android_offer_import(const char *msg, char *data, size_t size) {
     (void)data;
     (void)size;
     return false;
+}
+
+// [Performance] ShowTemperature (runtime/overlay.cpp temperature_text): the battery's temperature in tenths of a
+// degree C, INT_MIN while not known. The ArkTS shell polls batteryInfo.batteryTemperature and thermal.getLevel()
+// every 2 s and hands them over through mhgu_ohos_thermal() (NAPI thermal()) — the same channel XTH's port uses,
+// because the OHOS SDK exposes neither to native code. Levels 0..6 line up with Android's thermal status.
+static SDL_AtomicInt g_temp_tenths = {INT_MIN};
+static SDL_AtomicInt g_thermal_level = {-1};
+
+int android_temperature(void) {
+    return SDL_GetAtomicInt(&g_temp_tenths);
+}
+
+int mhgu_ohos_thermal_level(void) {
+    return SDL_GetAtomicInt(&g_thermal_level);
+}
+
+void mhgu_ohos_thermal(int temp_tenths, int level) {
+    SDL_SetAtomicInt(&g_temp_tenths, temp_tenths);
+    SDL_SetAtomicInt(&g_thermal_level, level);
 }

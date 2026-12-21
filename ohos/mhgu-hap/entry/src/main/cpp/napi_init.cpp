@@ -266,6 +266,23 @@ static napi_value FinishUi(napi_env env, napi_callback_info info) {
   return undef;
 }
 
+// ArkTS 每 2 秒把电池温度(0.1°C)与 thermal level 推给 native（overlay 的温度显示）。
+static napi_value Thermal(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2] = {nullptr, nullptr};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  int32_t temp = -32768, level = -1;
+  if (argc >= 1) napi_get_value_int32(env, argv[0], &temp);
+  if (argc >= 2) napi_get_value_int32(env, argv[1], &level);
+  if (g_core) {
+    auto fn = reinterpret_cast<void (*)(int, int)>(dlsym(g_core, "mhgu_ohos_thermal"));
+    if (fn) fn((int)temp, (int)level);
+  }
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
 // ArkTS 系统输入法把输入内容送回 native：kind 0=插入文字(text) 1=退格 2=回车。
 // native 转成 SDL_TEXT_INPUT / SDL_KEY 事件，游戏 textinput.c 照常消费。
 static napi_value ImeInput(napi_env env, napi_callback_info info) {
@@ -360,6 +377,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     {"takeUiRequest", nullptr, TakeUiRequest, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"finishUiRequest", nullptr, FinishUi, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"imeInput", nullptr, ImeInput, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"thermal", nullptr, Thermal, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"pickFolder", nullptr, PickFolder, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"getEnv", nullptr, GetEnv, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"pullError", nullptr, PullError, nullptr, nullptr, nullptr, napi_default, nullptr},

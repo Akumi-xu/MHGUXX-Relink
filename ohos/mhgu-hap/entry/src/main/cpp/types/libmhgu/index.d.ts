@@ -15,3 +15,6 @@ export const pickFolder: (what: number, path: string) => void;
 // ArkTS 系统输入法 -> native：kind 0=插入 text，1=退格，2=回车
 export const imeInput: (text: string, kind: number) => void;
 export const getEnv: (key: string) => string;
+
+// ArkTS 每 2 秒推送电池温度(0.1°C)与 thermal level（overlay 温度显示）
+export const thermal: (tempTenths: number, level: number) => void;

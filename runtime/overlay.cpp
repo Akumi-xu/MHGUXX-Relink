@@ -56,7 +56,7 @@ static void ImGui_ImplVulkan_UpdateTexture(ImTextureData *) {}
 #endif
 
 #include "config.h"
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 #include "android_files.h"
 #endif
 #include "hdr_stats.h"
@@ -937,9 +937,10 @@ static bool battery_text(uint64_t now, char *out, size_t size) {
     return true;
 }
 
-#ifdef __ANDROID__
-// The device's temperature ([Performance] ShowTemperature), "36°C": the battery's (runtime/platform/android.c), the
-// number and unit only. false while it isn't known.
+#if defined(__ANDROID__) || defined(__OHOS__)
+// The device's temperature ([Performance] ShowTemperature), "36°C": the battery's (Android: JNI in
+// runtime/platform/android.c, OHOS: the shell polls batteryInfo into runtime/platform/ohos.c), the number and unit
+// only. false while it isn't known.
 static bool temperature_text(int unit, char *out, size_t size) {
     int tenths = android_temperature();
     if (tenths == INT_MIN) return false;
@@ -964,7 +965,7 @@ static void draw_fps(uint64_t now) {
         ms = n ? (now - t0) / 1e6f / n : 0;
         t0 = now, f0 = frames;
     }
-#ifdef __ANDROID__  // (a phone's battery and temperature: Android-only settings)
+#if defined(__ANDROID__) || defined(__OHOS__)  // (a phone's battery and temperature: mobile-only settings)
     int battery = config_show_battery(), unit = config_show_temperature();
     char temps[16];
     bool have_temps = unit != TEMP_OFF && temperature_text(unit, temps, sizeof temps);

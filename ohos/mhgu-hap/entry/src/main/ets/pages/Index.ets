@@ -3,7 +3,7 @@ import { picker, fileIo as fs, fileUri, fileShare } from '@kit.CoreFileKit';
 import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { pasteboard } from '@kit.BasicServicesKit';
+import { pasteboard, batteryInfo, thermal } from '@kit.BasicServicesKit';
 import { inputMethod } from '@kit.IMEKit';
 import { router } from '@kit.ArkUI';
 import mhgu from 'libmhgu.so';
@@ -141,6 +141,21 @@ struct Index {
       } catch (e) { /* core 还没起来时忽略，下一轮继续轮询 */ }
     }, 500);
   }
+
+// 每 2 秒把电池温度(0.1°C)与 thermal level 推给 native（同 XTH：batteryInfo.batteryTemperature +
+// thermal.getLevel()）。游戏 overlay 的温度显示设置（显示设置页的 Temperature）从这里拿数据。
+private startThermalPoll(): void {
+  const tick = (): void => {
+    try {
+      const t: number = batteryInfo.batteryTemperature;   // 0.1 °C
+      let level: number = -1;
+      try { level = thermal.getLevel() as number; } catch (e) { /* 部分设备没有 thermal */ }
+      mhgu.thermal(t, level);
+    } catch (e) { /* 读不到就保持 native 侧的 INT_MIN（不显示） */ }
+  };
+  tick();
+  setInterval(tick, 2000);
+}
 
   // 游戏内输入框要弹/收系统输入法（native C API Attach 在这台设备上因缺 UI 焦点返回 NULL_POINTER，
   // 只能由 ArkTS 在 UI 线程 attach）。回调把输入的文字/退格/回车送到 native 的 SDL 事件队列。
@@ -652,6 +667,7 @@ struct Index {
       mhgu.setHome(home);
       mhgu.setEnv('MHGU_GAME_DIR', this.gameDir);
       this.errTimer = setInterval(() => this.pollError(), 1500);
+      this.startThermalPoll();
       mhgu.setEnv('MHGU_SAVE_DIR', this.saveDirFor(home));
       probe(this.ctx, 'setHome(direct)=' + home + ' MHGU_GAME_DIR=' + this.gameDir);
       hilog.info(DOMAIN, TAG, 'direct home=%{public}s game=%{public}s', home, this.gameDir);
