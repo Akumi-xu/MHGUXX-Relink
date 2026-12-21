@@ -364,7 +364,18 @@ static const Letter *letter(uint32_t c) {
 
 // A TEX file's data as a version of a sheet, unless it is not the sheet's format, nor its size or 2 or 4 times it (a
 // mod's HD sheet: the HD texture mods' are the game's layout at that scale), or a version already
+static bool add_version_inner(Sheet *s, const uint8_t *t, uint32_t n, const char *from);
+
 static bool add_version(Sheet *s, const uint8_t *t, uint32_t n, const char *from) {
+    // (parallel arc readers share the sheets[] table: serialize the dedupe+insert, the reads stay parallel)
+    static pthread_mutex_t sheets_mu = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&sheets_mu);
+    bool kept = add_version_inner(s, t, n, from);
+    pthread_mutex_unlock(&sheets_mu);
+    return kept;
+}
+
+static bool add_version_inner(Sheet *s, const uint8_t *t, uint32_t n, const char *from) {
     uint32_t w, h;
     int fmt;
     const uint8_t *data = tex_data(t, n, &w, &h, &fmt);
@@ -411,6 +422,13 @@ static int load_arc_versions(const char *rpath, const char *from) {
     fclose(f);
     return found;
 }
+struct ArcJob { char rpath[160], from[24]; int found; };
+static void *run_arc(void *v) {
+    struct ArcJob *j = v;
+    j->found = load_arc_versions(j->rpath, j->from);
+    return NULL;
+}
+
 static void load_sheets(void) {
     int found = 0;
     for (int i = 0; i < NSHEETS; i++) {
@@ -432,14 +450,23 @@ static void load_sheets(void) {
         }
     }
     found += load_arc_versions(ARC_PATH, "resident.arc");
-    for (int l = 0; l < NLANG; l++) {
-        char rpath[160], from[24];
-        snprintf(rpath, sizeof rpath, "nativeNX/%s/arc/resident_%s.arc", langs[l], langs[l]);
-        snprintf(from, sizeof from, "resident_%s.arc", langs[l]);
-        found += load_arc_versions(rpath, from);
-        snprintf(rpath, sizeof rpath, "nativeNX/%s/arc/quest_%s.arc", langs[l], langs[l]);
-        snprintf(from, sizeof from, "quest_%s.arc", langs[l]);
-        found += load_arc_versions(rpath, from);
+    // The per-language arcs are independent files on the storage: read them in parallel (they take ~3 s serial on
+    // a phone; the shared sheets[] table is guarded inside add_version). Two threads per language, joined below.
+    {
+        struct ArcJob { char rpath[160], from[24]; int found; };
+        static struct ArcJob jobs[NLANG * 2];
+        for (int l = 0; l < NLANG; l++) {
+            snprintf(jobs[l * 2].rpath, sizeof jobs[0].rpath, "nativeNX/%s/arc/resident_%s.arc", langs[l], langs[l]);
+            snprintf(jobs[l * 2].from, sizeof jobs[0].from, "resident_%s.arc", langs[l]);
+            snprintf(jobs[l * 2 + 1].rpath, sizeof jobs[0].rpath, "nativeNX/%s/arc/quest_%s.arc", langs[l], langs[l]);
+            snprintf(jobs[l * 2 + 1].from, sizeof jobs[0].from, "quest_%s.arc", langs[l]);
+        }
+        pthread_t th[NLANG * 2];
+        int started = 0;
+        for (int j = 0; j < NLANG * 2; j++)
+            if (pthread_create(&th[started], NULL, run_arc, &jobs[j]) == 0) started++;
+        for (int j = 0; j < started; j++) pthread_join(th[j], NULL);
+        for (int j = 0; j < started; j++) found += jobs[j].found;
     }
     const char *path = romfs_host_path(ARC_PATH);
     FILE *f = path ? fopen(path, "rb") : NULL;
