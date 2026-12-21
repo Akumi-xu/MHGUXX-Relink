@@ -24,7 +24,8 @@
 | # | 功能 | 安卓实现 | OHOS 现状 | 判定 |
 |---|---|---|---|---|
 | 1 | 设置面板全部页（显示/画质/控制/触屏/应用/好友/杂项/模组/金手指/百科） | `settings_panel.cpp` | 同一个 native 面板，`MHGU_OHOS` 分支 38 处适配 | ✅ 同源 |
-| 2 | 应用页 Cloud saves（坚果云云存档） | `CloudActivity` + `CloudCore` | `pages/Cloud.ets` + `WebDav.ets`（PROPFIND/PUT/GET，UA=MHGU-Relink-OHOS） | ✅ |
+| 2 | 应用页 Cloud saves（坚果云云存档） | `CloudActivity` + `CloudCore` | `pages/Cloud.ets` + `common/CloudArchive.ets` + `WebDav.ets` | ✅ |
+| 2b | **存档后自动提示上云** | `CloudSavePrompt`（native 存档完成事件 → 弹框 → 上传快照） | `services/fs.c` 状态机 → `ohos_ui_request(20)` → 启动器 `offerCloudSave()` 弹框 → `uploadSave()` | ✅ |
 | 3 | 云存档相册式 UI / 打包校验 / MHXX 存档转换 | `CloudLayout` `CloudFiles` `SaveConvert` | `Cloud.ets` + `common/SaveConvert.ets`（与 XTH 逐字节相同） | ✅ |
 | 4 | 云密码加密存储 | `CloudAccount`（Android Keystore） | `common/SecureStore.ets`（HUKS 等价件，与 XTH 相同） | ✅ |
 | 5 | 导入游戏文件（what=1） | `ImportActivity.GAME` | `UiRequests case 1`：选目录 → 校验 `exefs/main` → 拷 `<home>/data` | ✅ |

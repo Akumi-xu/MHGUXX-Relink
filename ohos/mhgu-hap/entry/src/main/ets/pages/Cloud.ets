@@ -7,6 +7,7 @@ import { util } from '@kit.ArkTS';
 import { CancelFlag, DavItem, WebDavClient } from '../common/WebDav';
 import { isMhxx, toSwitch } from '../common/SaveConvert';
 import { encryptSecret, decryptSecretEx, DecryptResult } from '../common/SecureStore';
+import { SaveArchive, ZipFormatError, MHGU_SAVE_SIZE, snapshotName } from '../common/CloudArchive';
 
 const PREF_STORE: string = 'relink-cloud';
 const K_EMAIL: string = 'user';
@@ -41,142 +42,6 @@ function checkMhguSave(bytes: Uint8Array): string {
   return '';  // 空串 = 通过
 }
 
-class ZipFormatError extends Error {}
-
-class LocalZip {
-  readonly bytes: Uint8Array;
-
-  constructor(data: Uint8Array) {
-    this.bytes = data;
-  }
-
-  static async fromFile(path: string): Promise<LocalZip> {
-    const f: fs.File = fs.openSync(path, fs.OpenMode.READ_ONLY);
-    try {
-      const info: fs.Stat = fs.statSync(f.fd);
-      if (info.size > 64 * 1024 * 1024) throw new Error('存档太大，拒绝打包（上限 64 MiB）');
-      const local: Uint8Array = LocalZip.localHeader();
-      const central: Uint8Array = LocalZip.centralHeader();
-      const eocd: Uint8Array = LocalZip.eocd();
-      const out: Uint8Array = new Uint8Array(local.length + info.size + central.length + eocd.length);
-      out.set(local, 0);
-      const buf: ArrayBuffer = new ArrayBuffer(info.size);
-      let off: number = 0;
-      while (off < info.size) {
-        const n: number = fs.readSync(f.fd, buf, { offset: off, length: Math.min(1 << 20, info.size - off) });
-        if (n <= 0) break;
-        off += n;
-      }
-      if (off !== info.size) throw new Error('读取存档不完整');
-      const crc: number = LocalZip.crc32(new Uint8Array(buf));
-      LocalZip.u32(local, 14, crc);
-      LocalZip.u32(local, 18, info.size);
-      LocalZip.u32(local, 22, info.size);
-      out.set(new Uint8Array(buf), local.length);
-      LocalZip.u32(central, 16, crc);
-      LocalZip.u32(central, 20, info.size);
-      LocalZip.u32(central, 24, info.size);
-      LocalZip.u32(central, 42, local.length);
-      out.set(central, local.length + info.size);
-      LocalZip.u32(eocd, 16, local.length);
-      LocalZip.u32(eocd, 20, local.length + info.size + central.length);
-      out.set(eocd, local.length + info.size + central.length);
-      return new LocalZip(out);
-    } finally {
-      fs.closeSync(f.fd);
-    }
-  }
-
-  static parse(data: Uint8Array, wantEntry: string): Uint8Array {
-    const dv: DataView = new DataView(data.buffer, data.byteOffset, data.byteLength);
-    let eocd: number = -1;
-    for (let i: number = data.length - 22; i >= 0 && i >= data.length - 65557; i--) {
-      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-    }
-    if (eocd < 0) throw new ZipFormatError('不是 ZIP 文件（未找到 EOCD）');
-    const count: number = dv.getUint16(eocd + 10, true);
-    if (count > MAX_ENTRIES) throw new ZipFormatError('ZIP 条目过多（最多 ' + MAX_ENTRIES + ' 个）');
-    let p: number = dv.getUint32(eocd + 16, true);
-    for (let i: number = 0; i < count; i++) {
-      if (p + 46 > data.length || dv.getUint32(p, true) !== 0x02014b50) {
-        throw new ZipFormatError('ZIP 中央目录损坏');
-      }
-      const method: number = dv.getUint16(p + 10, true);
-      const comp: number = dv.getUint32(p + 20, true);
-      const size: number = dv.getUint32(p + 24, true);
-      const nameLen: number = dv.getUint16(p + 28, true);
-      const extraLen: number = dv.getUint16(p + 30, true);
-      const commentLen: number = dv.getUint16(p + 32, true);
-      const name: string = DECODER.decodeToString(data.subarray(p + 46, p + 46 + nameLen));
-      const lh: number = dv.getUint32(p + 42, true);
-      if (name === wantEntry && lh + 30 <= data.length && dv.getUint32(lh, true) === 0x04034b50) {
-        if (method !== 0 || comp !== size) throw new ZipFormatError('只接受未压缩的 system 条目');
-        if (size !== 5159100) throw new ZipFormatError('system 大小不是 5,159,100 字节');
-        const lnLen: number = dv.getUint16(lh + 26, true);
-        const lxLen: number = dv.getUint16(lh + 28, true);
-        const start: number = lh + 30 + lnLen + lxLen;
-        if (start + size > data.length) throw new ZipFormatError('ZIP 数据越界');
-        if (size > MAX_EXPANDED) throw new ZipFormatError('ZIP 条目过大');
-        return data.slice(start, start + size);
-      }
-      p += 46 + nameLen + extraLen + commentLen;
-    }
-    throw new ZipFormatError('ZIP 里没有 ' + wantEntry + ' 条目');
-  }
-
-  private static localHeader(): Uint8Array {
-    const a: Uint8Array = new Uint8Array(36);
-    const v: DataView = new DataView(a.buffer);
-    v.setUint32(0, 0x04034b50, true);
-    v.setUint16(4, 20, true);
-    v.setUint16(26, 6, true);
-    a.set(ENCODER.encode('system'), 30);
-    return a;
-  }
-
-  private static centralHeader(): Uint8Array {
-    const a: Uint8Array = new Uint8Array(52);
-    const v: DataView = new DataView(a.buffer);
-    v.setUint32(0, 0x02014b50, true);
-    v.setUint16(4, 20, true);
-    v.setUint16(6, 20, true);
-    v.setUint16(28, 6, true);
-    a.set(ENCODER.encode('system'), 46);
-    return a;
-  }
-
-  private static eocd(): Uint8Array {
-    const a: Uint8Array = new Uint8Array(22);
-    const v: DataView = new DataView(a.buffer);
-    v.setUint32(0, 0x06054b50, true);
-    v.setUint16(8, 1, true);
-    v.setUint16(10, 1, true);
-    v.setUint32(12, 52, true);
-    return a;
-  }
-
-  private static u32(a: Uint8Array, off: number, value: number): void {
-    new DataView(a.buffer, a.byteOffset, a.byteLength).setUint32(off, value >>> 0, true);
-  }
-
-  private static crc32(data: Uint8Array): number {
-    let crc: number = 0xFFFFFFFF;
-    for (let i: number = 0; i < data.length; i++) {
-      crc ^= data[i];
-      for (let k: number = 0; k < 8; k++) {
-        crc = ((crc >>> 1) ^ (0xEDB88320 & (0 - (crc & 1)))) >>> 0;
-      }
-    }
-    return (crc ^ 0xFFFFFFFF) >>> 0;
-  }
-}
-
-function stamp(): string {
-  const d: Date = new Date();
-  const p: (n: number) => string = (n: number): string => n.toString().padStart(2, '0');
-  return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours())
-    + p(d.getMinutes()) + p(d.getSeconds()) + '.zip';
-}
 
 function displayDate(raw: string): string {
   if (raw.length === 0) return '日期未知';
@@ -322,8 +187,9 @@ struct Cloud {
     return this.homeDir + '/saves/save_0/system';
   }
 
+  // 与安卓 CloudCore 同一个命名：Android_MHGU_<毫秒>.zip（两端上传的文件在云端一眼能分清来源）
   private backupName(): string {
-    return 'MHGU_' + stamp();
+    return snapshotName();
   }
 
   private readWhole(path: string): Uint8Array {
@@ -389,7 +255,7 @@ struct Cloud {
   private backupLocal(): void {
     const name: string = this.backupName();
     this.task('备份到本地', async (_flag: CancelFlag): Promise<void> => {
-      const zip: LocalZip = await LocalZip.fromFile(this.zipPath());
+      const zip: SaveArchive = await SaveArchive.fromFile(this.zipPath());
       this.writeFile(this.archiveDir + '/' + name, zip.bytes);
       this.localItems = this.listLocal();
       this.status = '已备份到本地：' + name;
@@ -402,7 +268,7 @@ struct Cloud {
     const name: string = this.backupName();
     try { client = this.client(); } catch (e) { this.status = errText(e); return; }
     this.task('备份并上传', async (flag: CancelFlag): Promise<void> => {
-      const zip: LocalZip = await LocalZip.fromFile(this.zipPath());
+      const zip: SaveArchive = await SaveArchive.fromFile(this.zipPath());
       await client.upload(folder, name, zip.bytes, flag);
       this.status = '已备份并上传：' + name;
     });
@@ -432,7 +298,7 @@ struct Cloud {
     try { client = this.client(); } catch (e) { this.status = errText(e); return; }
     this.task(apply ? '下载并恢复' : '下载存档', async (flag: CancelFlag): Promise<void> => {
       const raw: Uint8Array = new Uint8Array((await client.download(folder, item.name, flag)).body);
-      let system: Uint8Array = LocalZip.parse(raw, 'system');
+      let system: Uint8Array = SaveArchive.parse(raw, 'system');
       this.writeFile(this.archiveDir + '/' + item.name, raw);
       // MHXX(3DS) 存档：用当前 MHGU 存档当模板转成 MHGU 再写回（对齐 Android 的 CloudFiles.download）
       if (isMhxx(system)) {
@@ -469,7 +335,7 @@ struct Cloud {
       } finally {
         fs.closeSync(f.fd);
       }
-      const system: Uint8Array = LocalZip.parse(raw, 'system');
+      const system: Uint8Array = SaveArchive.parse(raw, 'system');
       const target: string = this.systemPath.length > 0 ? this.systemPath : this.zipPath();
       this.writeFile(target, system);
       this.status = '已恢复本地存档，请回标题界面选 Continue';

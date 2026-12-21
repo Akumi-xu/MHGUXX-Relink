@@ -6,6 +6,9 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { router } from '@kit.ArkUI';
 import mhgu from 'libmhgu.so';
 import { parseUiRequest, executeUiRequest } from '../common/UiRequests';
+import { uploadSave, snapshotName } from '../common/CloudArchive';
+import { WebDavClient } from '../common/WebDav';
+import { decryptSecretEx, DecryptResult } from '../common/SecureStore';
 
 const DOMAIN: number = 0x4D4755;
 const TAG: string = 'MHGUShell';
@@ -66,6 +69,10 @@ struct Index {
   @State private gameDir: string = '';
   @State private cfgDir: string = '';
   @State private startError: string = '';
+  private cloudAsking: boolean = false;  // 云存档提示框是否已弹出（防叠框）
+  private cloudPendingPath: string = '';   // 后台期间积压的云存档询问（回前台再弹）
+  private cloudPendingEmail: string = '';
+  private cloudPendingPassword: string = '';
 
   private gameUri: string = '';
   private cfgUri: string = '';
@@ -102,6 +109,12 @@ struct Index {
         const raw: string = mhgu.takeUiRequest();
         const req = parseUiRequest(raw);
         if (req !== null && this.ctx !== null) {
+          if (req.what === 20) {
+            // 存档完成（runtime/services/fs.c）：问玩家要不要传一份云存档（安卓 CloudSavePrompt 的对应物）
+            this.offerCloudSave(req.from);
+            try { mhgu.finishUiRequest(1); } catch (e) { /* ignore */ }
+            return;
+          }
           if (req.what === 99) {
             // 设置面板的「重启」：runtime 通过 UI 请求通道请外壳重启应用（安卓是 RestartActivity）
             this.restartApp();
@@ -117,6 +130,60 @@ struct Index {
         }
       } catch (e) { /* core 还没起来时忽略，下一轮继续轮询 */ }
     }, 500);
+  }
+
+  // 云存档账号的 preferences（与 Cloud.ets 同一份）
+  private static readonly CLOUD_STORE: string = 'relink-cloud';
+
+  // 存档完成后的云存档提示（安卓 CloudSavePrompt 的对应物）。没配过账号就完全不打扰——同安卓
+  // CloudAccount.authenticated()==null 时直接 return。
+  private async offerCloudSave(systemPath: string): Promise<void> {
+    const c = this.ctx;
+    if (c === null) return;
+    let email: string = '';
+    let password: string = '';
+    try {
+      const store: preferences.Preferences = preferences.getPreferencesSync(c, { name: Index.CLOUD_STORE });
+      email = String(store.getSync('user', ''));
+      const dec: DecryptResult = await decryptSecretEx(String(store.getSync('app_password', '')));
+      password = dec.ok ? dec.value : '';
+    } catch (e) {
+      return;  // 读不到账号就当没配置
+    }
+    if (email.length === 0 || password.length === 0) return;
+    // 同安卓 CloudSavePrompt 的 resumed 门控：在后台时弹框没人看得见，先记下来，回前台再弹
+    if (AppStorage.get<boolean>('inForeground') === false) {
+      this.cloudPendingPath = systemPath;
+      this.cloudPendingEmail = email;
+      this.cloudPendingPassword = password;
+      return;
+    }
+    if (this.cloudAsking) return;  // 已经在问，别叠框
+    this.cloudAsking = true;
+    AlertDialog.show({
+      title: '云存档',
+      message: '游戏保存完成，是否保存一份云存档？',
+      autoCancel: true,
+      cancel: () => { this.cloudAsking = false; },
+      buttons: [
+        { value: '否', action: () => { this.cloudAsking = false; } },
+        { value: '是', fontColor: '#D4A94A', action: () => { this.doCloudUpload(systemPath, email, password); } },
+      ],
+    });
+  }
+
+  private doCloudUpload(systemPath: string, email: string, password: string): void {
+    this.status = '正在上传云存档…';
+    const client = new WebDavClient(email, password);
+    uploadSave(client, systemPath, snapshotName()).then((name: string) => {
+      this.cloudAsking = false;
+      this.status = '云存档已上传：' + name;
+    }).catch((e: Object) => {
+      this.cloudAsking = false;
+      // 上传失败不能影响本地存档（本地已经在盘上了），只是提示重试
+      this.status = '云存档上传失败，本地存档已保存，可到云存档页面重试';
+      hilog.warn(DOMAIN, TAG, 'cloud upload failed: %{public}s', this.err(e));
+    });
   }
 
   // 重启整个应用（安卓 RestartActivity 等价物）：UIAbilityContext.restartApp 由系统重拉进程
@@ -145,6 +212,31 @@ struct Index {
   onPageShow(): void {
     // 从 Cloud 页返回后恢复轮询；appEvent 由 EntryAbility 的前后台回调负责。
     this.pollCloud();
+    this.flushCloudPending();
+  }
+
+  // 回到前台时，把后台期间积压的「是否上传云存档」问一次
+  private flushCloudPending(): void {
+    if (this.cloudPendingPath.length === 0) return;
+    if (this.cloudAsking) return;
+    const path: string = this.cloudPendingPath;
+    const email: string = this.cloudPendingEmail;
+    const password: string = this.cloudPendingPassword;
+    this.cloudPendingPath = '';
+    this.cloudPendingEmail = '';
+    this.cloudPendingPassword = '';
+    if (email.length === 0 || password.length === 0) return;
+    this.cloudAsking = true;
+    AlertDialog.show({
+      title: '云存档',
+      message: '游戏保存完成，是否保存一份云存档？',
+      autoCancel: true,
+      cancel: () => { this.cloudAsking = false; },
+      buttons: [
+        { value: '否', action: () => { this.cloudAsking = false; } },
+        { value: '是', fontColor: '#D4A94A', action: () => { this.doCloudUpload(path, email, password); } },
+      ],
+    });
   }
 
   onPageHide(): void {

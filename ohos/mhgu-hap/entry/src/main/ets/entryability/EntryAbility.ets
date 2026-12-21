@@ -17,9 +17,11 @@ function probe(dir: string, line: string): void {
 export default class EntryAbility extends UIAbility {
   // 前后台 -> SDL 生命周期事件（runtime 在 WILL_ENTER_BACKGROUND 重置触屏按键、停震动；Android 的 SDL Activity 同款）
   onBackground(): void {
+    AppStorage.setOrCreate<boolean>('inForeground', false);  // (云存档提示：后台不弹，回来再弹)
     try { mhgu.appEvent(1); } catch (e) { /* core not loaded yet */ }
   }
   onForeground(): void {
+    AppStorage.setOrCreate<boolean>('inForeground', true);
     try { mhgu.appEvent(0); } catch (e) { /* ignore */ }
   }
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
