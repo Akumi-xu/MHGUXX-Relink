@@ -607,6 +607,7 @@ struct Index {
       const home = (this.directMode && this.cfgDir.length > 0 && !this.cfgDir.startsWith(sandbox))
         ? this.cfgDir : sandbox;
       this.ensureCjkFont(ctx, home);
+      this.ensureTouchIcons(ctx, home);
       mhgu.setHome(home);
       mhgu.setEnv('MHGU_GAME_DIR', this.gameDir);
       this.errTimer = setInterval(() => this.pollError(), 1500);
@@ -623,15 +624,15 @@ struct Index {
   // 旧版 Relink 的配置文件夹用 <cfg>/Saves；两种都认（有 save_0 的那个优先），玩家不用手动搬。
 
 
-  // 设置面板的 ImGui 字体需要 extras/mhgurecomp-cjk.otf（Noto Sans CJK 子集）：HAP rawfile 里带一份，
-  // 首次启动落到 MHGU_HOME（cwd），runtime 的 release_font 会按相对名找到它，中文/韩文不再是 ?。
+  // 设置面板的 ImGui 字体 mhguxx-relink-cjk.otf（Noto Sans CJK 子集）：HAP rawfile 里带一份，
+  // 首次启动落到 MHGU_HOME（cwd）；runtime 的 release_font() 按这个相对名找它，中文/韩文不再是方框。
   private ensureCjkFont(ctx: common.UIAbilityContext | null, home: string): void {
     if (ctx === null) return;
     try {
       mkdirs(home);
-      const dst = home + '/mhgurecomp-cjk.otf';
+      const dst = home + '/mhguxx-relink-cjk.otf';
       try { if (fs.accessSync(dst)) return; } catch (e) { /* copy below */ }
-      const bytes: Uint8Array = ctx.resourceManager.getRawFileContentSync('mhgurecomp-cjk.otf');
+      const bytes: Uint8Array = ctx.resourceManager.getRawFileContentSync('mhguxx-relink-cjk.otf');
       const f = fs.openSync(dst, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
       fs.writeSync(f.fd, bytes.buffer);
       fs.closeSync(f);
@@ -639,6 +640,42 @@ struct Index {
     } catch (e) {
       probe(ctx, 'cjk font failed: ' + JSON.stringify(e));
     }
+  }
+
+  // 触控按键图标（3586 个 SVG，32 套样式）打包在 HAP rawfile/touch-icons 里，首次启动递归拷到
+  // MHGU_HOME/touch-icons；runtime 的 touch_icon_root() 按相对名 "touch-icons" 从 cwd 读到它们。
+  // 用 rawfileList 递归而不是打 zip：文件是纯 SVG 文本，rawfile 原生支持子目录，省掉 native 解压。
+  private ensureTouchIcons(ctx: common.UIAbilityContext | null, home: string): void {
+    if (ctx === null) return;
+    const marker: string = home + '/touch-icons/white-official-01-bronze/b';
+    try { if (fs.accessSync(marker)) return; } catch (e) { /* copy below */ }
+    const copyTree = (rawDir: string, dstDir: string): void => {
+      mkdirs(dstDir);
+      let names: string[] = [];
+      try { names = ctx.resourceManager.getRawFileListSync(rawDir); } catch (e) { return; }
+      for (const name of names) {
+        const rawPath: string = rawDir.length > 0 ? rawDir + '/' + name : name;
+        const dstPath: string = dstDir + '/' + name;
+        // 目录名无扩展名（white-official-01-bronze 等），文件都有 .svg/.md 或叫 LICENSE。
+        // 用扩展名判断，避免对每个文件都调一次 getRawFileListSync（3586 次调用太慢）。
+        const isFile: boolean = name.endsWith('.svg') || name.endsWith('.md') || name.endsWith('.txt')
+          || name === 'LICENSE';
+        if (!isFile) {
+          copyTree(rawPath, dstPath);
+        } else {
+          try {
+            const bytes: Uint8Array = ctx.resourceManager.getRawFileContentSync(rawPath);
+            const f: fs.File = fs.openSync(dstPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+            fs.writeSync(f.fd, bytes.buffer);
+            fs.closeSync(f);
+          } catch (e) {
+            probe(this.ctx, 'touch-icon copy failed: ' + rawPath + ' ' + this.err(e));
+          }
+        }
+      }
+    };
+    copyTree('touch-icons', home + '/touch-icons');
+    probe(this.ctx, 'touch-icons copied to ' + home + '/touch-icons');
   }
 
   // 把所选配置文件夹里的存档（saves/ Saves/ save/ 或自身下的 save_0）导入沙箱 home/saves/save_0。
