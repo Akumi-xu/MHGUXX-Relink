@@ -631,7 +631,8 @@ struct Index {
   }
 
   private primaryLabel(): string {
-    return (this.gameDir.length > 0 && !this.needPick) ? '开始游戏' : '选择游戏文件夹';
+    // 对齐安卓直觉：主按钮恒为「开始游戏」，没选目录时点了会先弹文件夹选择器
+    return '开始游戏';
   }
 
   /* ---------- UI ---------- */

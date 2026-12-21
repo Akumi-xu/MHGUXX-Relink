@@ -188,6 +188,7 @@ static napi_value IniGet(napi_env env, napi_callback_info info) {
   if (argc >= 1) { size_t n = 0; napi_get_value_string_utf8(env, argv[0], sec, sizeof(sec), &n); }
   if (argc >= 2) { size_t n = 0; napi_get_value_string_utf8(env, argv[1], key, sizeof(key), &n); }
   int rc = -1;
+  LoadCore();  // (idempotent: the launcher's settings panel reads the ini before any game start)
   if (g_core) {
     auto fn = reinterpret_cast<IniGetFn>(dlsym(g_core, "mhgu_ohos_ini_get"));
     if (fn) rc = fn(sec, key, val, sizeof(val));
@@ -205,6 +206,7 @@ static napi_value IniSet(napi_env env, napi_callback_info info) {
   if (argc >= 2) { size_t n = 0; napi_get_value_string_utf8(env, argv[1], key, sizeof(key), &n); }
   if (argc >= 3) { size_t n = 0; napi_get_value_string_utf8(env, argv[2], val, sizeof(val), &n); }
   int rc = -1;
+  LoadCore();
   if (g_core) {
     auto fn = reinterpret_cast<IniSetFn>(dlsym(g_core, "mhgu_ohos_ini_set"));
     if (fn) rc = fn(sec, key, val);
