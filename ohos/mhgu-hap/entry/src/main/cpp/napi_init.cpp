@@ -216,6 +216,26 @@ static napi_value IniSet(napi_env env, napi_callback_info info) {
   return out;
 }
 
+// 设置面板要选文件夹（what 4 存档 / 7 游戏文件）时，壳用 picker 选完再把路径交回 native：
+// ui.c 的 ui_take_picked_folder() 下一帧取走，settings_panel 用它替换对应条目。
+using PickFolderFn = void (*)(int, const char *);
+static napi_value PickFolder(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2] = {nullptr, nullptr};
+  int32_t what = 0;
+  char path[1100] = {0};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  if (argc >= 1) napi_get_value_int32(env, argv[0], &what);
+  if (argc >= 2) { size_t n = 0; napi_get_value_string_utf8(env, argv[1], path, sizeof(path), &n); }
+  if (LoadCore()) {
+    auto fn = reinterpret_cast<PickFolderFn>(dlsym(g_core, "mhgu_ohos_pick_folder"));
+    if (fn) fn((int)what, path);
+  }
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
 // 设置面板的导入/导出/文件夹选择请求：native 排队 -> ArkTS 取走执行
 static napi_value TakeUiRequest(napi_env env, napi_callback_info info) {
   (void)info;
@@ -312,6 +332,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     {"iniSet", nullptr, IniSet, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"takeUiRequest", nullptr, TakeUiRequest, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"finishUiRequest", nullptr, FinishUi, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"pickFolder", nullptr, PickFolder, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"getEnv", nullptr, GetEnv, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"pullError", nullptr, PullError, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"start", nullptr, Start, nullptr, nullptr, nullptr, napi_default, nullptr},

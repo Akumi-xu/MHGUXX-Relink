@@ -28,13 +28,14 @@ void ui_request_exit_menu(void) { SDL_SetAtomicInt(&requested_action, 12); }  //
 void ui_request_import(int what) { SDL_SetAtomicInt(&requested_action, 2 + what); }
 static SDL_AtomicInt away;
 bool ui_window_away(void) { return SDL_GetAtomicInt(&away) != 0; }
-#ifdef __ANDROID__
-bool android_import(int what, bool running);  // (runtime/platform/android.c)
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
+bool android_import(int what, bool running);  // (runtime/platform/android.c, ohos.c)
 int android_take_picked(char *out, size_t size);
 void android_config_loaded(void);
 #endif
 #ifndef __ANDROID__
-// PC: the system's folder picker (SDL_ShowOpenFolderDialog), for request 4. SDL may call back on another thread.
+// PC (+ OHOS: compiled for its fallback path, which never runs there because request 4/11 go to the shell).
+// The system's folder picker (SDL_ShowOpenFolderDialog), for request 4. SDL may call back on another thread.
 static char picked_path[1100];
 static SDL_AtomicInt picked_ready;
 static void folder_picked(void *what, const char *const *list, int filter) {
@@ -46,7 +47,7 @@ static void folder_picked(void *what, const char *const *list, int filter) {
 }
 #endif
 int ui_take_picked_folder(char *out, size_t size) {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
     return android_take_picked(out, size);
 #else
     int what = SDL_SetAtomicInt(&picked_ready, 0);

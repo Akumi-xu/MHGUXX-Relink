@@ -25,6 +25,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <SDL3/SDL.h>
+
 #include "../log.h"
 
 #if defined(__has_include)
@@ -147,4 +149,34 @@ void android_error_box(const char *msg) {
     (void)msg;
 #endif
     fflush(stderr);
+}
+
+// ------------------------------------------------------------------ the settings panel's folder pickers
+// The ArkTS shell owns the picker (native cannot persist-pick a URI). A request for the save's folder (4) or the game
+// files' folder (7) goes to the shell through ui.c's ohos path; the shell calls mhgu_ohos_pick_folder(what, path) with
+// what it chose, and the settings panel takes it from ui_take_picked_folder() on its next frame.
+static char picked_path[1100];
+static SDL_AtomicInt picked_ready;  // the kind (4 or 7) that chose picked_path
+
+void mhgu_ohos_pick_folder(int what, const char *path) {
+    if (!path || !*path) {
+        SDL_SetAtomicInt(&picked_ready, 0);
+        return;
+    }
+    snprintf(picked_path, sizeof picked_path, "%s", path);
+    SDL_SetAtomicInt(&picked_ready, what);
+}
+
+int android_take_picked(char *out, size_t size) {
+    int what = SDL_SetAtomicInt(&picked_ready, 0);
+    if (what) snprintf(out, size, "%s", picked_path);
+    return what;
+}
+
+// android_import: on Android the app copies files in and out itself in Java. On OHOS the shell does it (what 1..9, 13
+// in UiRequests.ets) and reports back through mhgu_finish_ui_request; nothing to do here.
+bool android_import(int what, bool running) {
+    (void)what;
+    (void)running;
+    return false;
 }

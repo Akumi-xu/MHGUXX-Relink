@@ -630,9 +630,8 @@ struct Index {
     this.onSurface('area');
   }
 
-  private primaryLabel(): string {
-    // 对齐安卓直觉：主按钮恒为「开始游戏」，没选目录时点了会先弹文件夹选择器
-    return '开始游戏';
+  private canEnter(): boolean {
+    return this.gameDir.length > 0 && !this.needPick && !this.busy;
   }
 
   /* ---------- UI ---------- */
@@ -664,13 +663,13 @@ struct Index {
         .onClick(() => { this.showHelp = !this.showHelp; })
         if (this.showHelp) {
           Column({ space: 8 }) {
-            Text('① 游戏文件夹：选一个包含 exefs 和 romfs 的文件夹（就是你自己的游戏文件，必须 1.4.0 版本）。游戏直接读这个文件夹，不复制进来。')
+            Text('① 设置文件夹（配置文件夹）：应用把自己的文件（设置、存档、模组、金手指、截图、log.txt）保存在这里。建议到「下载」目录新建一个英文名文件夹（如 MHGU 或 GameSaves），不要带中文或空格。能写的真实文件夹会自动开启直读；虚拟或只读目录会退回应用沙箱并弹窗提醒。')
               .fontSize(12).fontColor('#C8CDD4').width('100%')
-            Text('② 配置文件夹：存档、设置、模组、截图都放这里。建议到「下载」目录新建一个英文名文件夹（如 MHGU 或 GameSaves），不要带中文或空格。能写的真实文件夹会自动开启直读，文件管理器里就能直接看到存档；虚拟或只读目录会自动退回应用沙箱并弹窗提醒。')
+            Text('② 游戏文件夹：选一个包含 exefs 和 romfs 的文件夹（就是你自己的游戏文件，必须 1.4.0 版本）。游戏直接读这个文件夹，不复制进来。')
               .fontSize(12).fontColor('#C8CDD4').width('100%')
             Text('③ 导入游戏文件 / 存档：在启动器选好游戏文件夹即可直接玩；需要把游戏文件拷进应用目录时，用设置面板里的「导入游戏文件」，会显示扫描进度，可随时停止。')
               .fontSize(12).fontColor('#C8CDD4').width('100%')
-            Text('④ 重装或换机后，重新选同一批文件夹即可继续；云存档在「设置 / 云存档」里。')
+            Text('④ 重装或换机后，重新选同一批文件夹即可继续；云存档在游戏内「设置 → 应用」的 Cloud saves 里。')
               .fontSize(12).fontColor('#8A8A93').width('100%')
           }
           .padding({ top: 8 })
@@ -681,14 +680,7 @@ struct Index {
       .backgroundColor('#1C1C22')
       .borderRadius(10)
 
-      Button(this.primaryLabel())
-        .width('68%')
-        .height(48)
-        .fontSize(17)
-        .fontWeight(FontWeight.Medium)
-        .enabled(!this.busy)
-        .onClick(() => { this.primary(); })
-
+      // 对齐 XTH 版启动器：设置文件夹在上、游戏文件夹其次、进入游戏是主按钮（不再有旧的「设置 / 云存档」独立页）
       Button('选择配置文件夹')
         .width('68%')
         .height(42)
@@ -698,30 +690,26 @@ struct Index {
         .enabled(!this.busy)
         .onClick(() => { this.pick(false); })
 
-      Button('设置 / 云存档')
+      Button((this.gameDir.length > 0 && !this.needPick) ? '重新选择游戏文件夹' : '选择游戏文件夹')
         .width('68%')
         .height(42)
         .fontSize(15)
-        .backgroundColor('#1E2C28')
-        .fontColor('#D8E8DF')
+        .backgroundColor('#2C2C33')
+        .fontColor('#E6E6EB')
         .enabled(!this.busy)
-        .onClick(() => {
-          // 独立全屏触控面板：设置 + 云存档（对齐 Android 的独立 Activity）
-          try { router.pushUrl({ url: 'pages/SettingsPanel' }); } catch (e) { /* ignore */ }
-        })
+        .onClick(() => { this.pick(true); })
 
-      if (this.gameDir.length > 0) {
-        Button('重新选择游戏文件夹')
-          .width('68%')
-          .height(38)
-          .fontSize(13)
-          .backgroundColor('#202027')
-          .fontColor('#B9B9C2')
-          .enabled(!this.busy)
-          .onClick(() => { this.pick(true); })
-      }
+      Button('进入游戏')
+        .width('68%')
+        .height(50)
+        .fontSize(18)
+        .fontWeight(FontWeight.Bold)
+        .backgroundColor(this.canEnter() ? '#D4A94A' : '#3A3A42')
+        .fontColor(this.canEnter() ? '#1A1A1E' : '#8A8A93')
+        .enabled(this.canEnter())
+        .onClick(() => { this.primary(); })
 
-      Text('游戏目录: ' + (this.gameDir.length > 0 ? this.gameDir : '（未选择）'))
+      Text('设置目录: ' + this.cfgDir)
         .fontSize(11)
         .fontColor('#6E6E77')
         .width('88%')
@@ -729,7 +717,7 @@ struct Index {
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-      Text('配置目录: ' + this.cfgDir)
+      Text('游戏目录: ' + (this.gameDir.length > 0 ? this.gameDir : '（未选择）'))
         .fontSize(11)
         .fontColor('#6E6E77')
         .width('88%')

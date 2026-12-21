@@ -5,12 +5,14 @@
 // what（见 runtime/app_actions.h）：
 //   1 导入游戏文件（exefs/romfs 拷进 app data）  2 导入存档  3 导出存档  4 选存档文件夹
 //   5 从 zip 导入 mod  6 从文件夹导入 mod  7 选游戏文件夹  8 选配置文件夹  9 用回 app 自带文件夹
+//   11 选存档备份文件夹  13 Vulkan 驱动目录（OHOS 无此概念，明确回「不支持」）
 // result： 1 完成  2 取消  3 失败
 // 由于这版 OHOS 上 native 写不了玩家选的 Download 目录（READ_WRITE_DOWNLOAD_DIRECTORY 不可授予），
 // 游戏文件走「直读」（MHGU_GAME_DIR 指过去，只读），这里只实现真正需要的：存档导入导出 + mod + 文件夹选择。
 import { common } from '@kit.AbilityKit';
 import { picker, fileIo as fs, fileUri, fileShare } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import mhgu from 'libmhgu.so';
 
 export interface RequestResult {
   result: number;
@@ -128,8 +130,11 @@ export async function executeUiRequest(
         const n: number = copyDir(home + '/saves/save_0', dir);
         return { result: 1, status: '存档已导出到 ' + dir + '（' + n + ' 个文件）' };
       }
-      case 4: {  // 选存档文件夹：这版 native 写不了外部目录，提示走云面板
-        return { result: 3, status: '此系统不支持把存档直接写到外部文件夹，请用「设置 / 云存档」备份' };
+      case 4: {  // 选存档文件夹：picker 选完交给 native 的 picked 通路（ui_take_picked_folder 下一帧取走）
+        const from: string = await pickFolder(ctx);
+        if (!from) return { result: 2, status: '已取消选择存档文件夹' };
+        mhgu.pickFolder(4, from);
+        return { result: 1, status: '存档文件夹: ' + from + '（点「保存」后重启生效）' };
       }
       case 5: case 6: {  // 导入 mod：选文件夹/zips 拷进 <home>/mods
         const from: string = await pickFolder(ctx);
@@ -137,11 +142,23 @@ export async function executeUiRequest(
         const n: number = copyDir(from, home + '/mods');
         return { result: 1, status: 'mod 已导入（' + n + ' 个文件），请重启游戏' };
       }
-      case 7: {  // 选游戏文件夹：启动器已经做过，提示重新选择
-        return { result: 3, status: '请在启动器点「重新选择游戏文件夹」' };
+      case 7: {  // 选游戏文件夹：picker 选完交给 native（游戏直接读这个目录）
+        const from: string = await pickFolder(ctx);
+        if (!from) return { result: 2, status: '已取消选择游戏文件夹' };
+        mhgu.pickFolder(7, from);
+        return { result: 1, status: '游戏文件夹: ' + from + '（点「保存」后重启生效）' };
       }
-      case 8: {  // 选配置文件夹：同 4
-        return { result: 3, status: '配置目录固定为应用沙箱，请用启动器的「选择配置文件夹」' };
+      case 8: {  // 选配置文件（设置/存档/mod 都在里面）：启动器与设置面板共用同一个 picker
+        const from: string = await pickFolder(ctx);
+        if (!from) return { result: 2, status: '已取消选择配置文件夹' };
+        mhgu.pickFolder(8, from);
+        return { result: 1, status: '配置文件夹: ' + from + '（点「保存」后重启生效）' };
+      }
+      case 11: {  // 选存档备份文件夹（PC 的 Save backups 页里那个）
+        const from: string = await pickFolder(ctx);
+        if (!from) return { result: 2, status: '已取消选择备份文件夹' };
+        mhgu.pickFolder(11, from);
+        return { result: 1, status: '备份文件夹: ' + from + '（点「保存」后重启生效）' };
       }
       case 9: {
         return { result: 1, status: '已使用应用自带目录' };
