@@ -13,6 +13,7 @@ import { common } from '@kit.AbilityKit';
 import { picker, fileIo as fs, fileUri, fileShare } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { promptAction } from '@kit.ArkUI';
+import { planMods, ModPlan, cleanPath, isJunk, MARKER_DEPTH } from './ModCheck';
 import mhgu from 'libmhgu.so';
 
 export interface RequestResult {
@@ -216,6 +217,52 @@ async function askReplace(newer: string[], dst: string): Promise<boolean> {
   }
 }
 
+// 扫一个 mod 来源的目录树，返回清洗后的相对路径（对齐安卓：跳过 __MACOSX/.DS_Store 等垃圾条目）
+function scanModTree(root: string, out: string[] = [], prefix: string = ''): string[] {
+  let entries: string[] = [];
+  try { entries = fs.listFileSync(root); } catch (e) { return out; }
+  for (const name of entries) {
+    const full: string = root + '/' + name;
+    const rel: string = prefix.length > 0 ? prefix + '/' + name : name;
+    let st: fs.Stat;
+    try { st = fs.statSync(full); } catch (e) { continue; }
+    if (st.isDirectory()) {
+      scanModTree(full, out, rel);
+    } else {
+      const c: string = cleanPath(rel);
+      if (c.length > 0 && !isJunk(c)) out.push(c);
+    }
+  }
+  return out;
+}
+
+// 导入前问玩家怎么处理形状不对的 mod（对齐安卓 offerFix）
+async function askModFix(plan: ModPlan): Promise<string> {
+  const detail: string = plan.problems.join('\n');
+  if (plan.unknown && !plan.needsFix) {
+    const r = await promptAction.showDialog({
+      title: '这看起来不是 MHGU 的 mod',
+      message: detail + '\n\n仍然导入吗？',
+      buttons: [
+        { text: '取消', color: '#8A8A93' },
+        { text: '仍然导入', color: '#D4A94A' },
+      ],
+    });
+    return r.index === 1 ? 'asis' : 'cancel';
+  }
+  const r = await promptAction.showDialog({
+    title: '这个 mod 的结构和应用加载的方式不一致',
+    message: detail + '\n\n导入时修正吗？（只把文件挪到别的位置，内容不改）',
+    buttons: [
+      { text: '取消', color: '#8A8A93' },
+      { text: '原样导入', color: '#6E6E77' },
+      { text: '修正并导入', color: '#D4A94A' },
+    ],
+  });
+  if (r.index === 0) return 'cancel';
+  return r.index === 2 ? 'fix' : 'asis';
+}
+
 async function pickFolder(ctx: common.UIAbilityContext): Promise<string> {
   const options = new picker.DocumentSelectOptions();
   options.selectMode = picker.DocumentSelectMode.FOLDER;
@@ -297,15 +344,38 @@ export async function executeUiRequest(
         mhgu.pickFolder(4, from);
         return { result: 1, status: '存档文件夹: ' + from + '（点「保存」后重启生效）' };
       }
-      case 5: case 6: {  // 导入 mod：选文件夹/zips 拷进 <home>/mods
+      case 5: case 6: {  // 导入 mod：先按安卓的规则检查结构，再拷进 <home>/mods
         const from: string = await pickFolder(ctx);
         if (!from) return { result: 2, status: '已取消导入 mod' };
+        // 安卓 ImportActivity.plan：扫一遍，形状不对就问玩家（修正 / 原样 / 取消）
+        const sourceName: string = from.substring(from.lastIndexOf('/') + 1) || 'mod';
+        const tree: string[] = scanModTree(from);
+        if (tree.length === 0) return { result: 3, status: '所选文件夹是空的' };
+        const plan: ModPlan = planMods(tree, sourceName);
+        let how: string = 'asis';
+        if (plan.needsFix || plan.unknown) {
+          how = await askModFix(plan);
+          if (how === 'cancel') return { result: 2, status: '已取消导入 mod' };
+        }
+        // 'fix'：按 plan 里下沉过的 root 拷（游戏文件提到应用能找到的层级）
+        let copyFrom: string = from;
+        let note: string = '';
+        if (how === 'fix') {
+          // plan 已经把 'up' 组的 root 下沉到含游戏文件的那层：去掉末尾的 / 就是相对来源目录的路径
+          const g = plan.groups[0];
+          if (g !== undefined && g.fix === 'up' && g.root.length > 0) {
+            copyFrom = from + '/' + g.root.replace(/[/]+$/, '');
+            note = '（已把游戏文件提到应用能找到的层级）';
+          } else {
+            note = '（结构无需修正，按原样导入）';
+          }
+        }
         const dstMod: string = home + '/mods';
-        const newer5: string[] = scanNewer(from, dstMod);
+        const newer5: string[] = scanNewer(copyFrom, dstMod);
         const replace5: boolean = newer5.length > 0 ? await askReplace(newer5, dstMod) : false;
         const st5: CopyStats = { copied: 0, kept: 0, replaced: 0, failed: 0 };
-        const n: number = copyDir(from, dstMod, replace5, st5, prog);
-        return { result: 1, status: 'mod 已导入：新增 ' + n + ' 个文件，已存在保留 ' + st5.kept + ' 个' +
+        const n: number = copyDir(copyFrom, dstMod, replace5, st5, prog);
+        return { result: 1, status: 'mod 已导入' + note + '：新增 ' + n + ' 个文件，已存在保留 ' + st5.kept + ' 个' +
           (st5.replaced > 0 ? '，覆盖 ' + st5.replaced + ' 个（旧文件留作 .bak）' : '') +
           (st5.failed > 0 ? '，失败 ' + st5.failed + ' 个' : '') + '，请重启游戏' };
       }

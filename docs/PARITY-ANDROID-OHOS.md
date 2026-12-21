@@ -32,7 +32,7 @@
 | 6 | 导入存档（what=2） | `ImportActivity.SAVE` | `case 2`：选文件 → 拷 `save_0/system` | ✅ |
 | 7 | 导出存档（what=3） | `ImportActivity.EXPORT` | `case 3`：`save_0` → `<home>/export` | ✅ |
 | 8 | 选存档文件夹（what=4） | `ImportActivity.FOLDER` | **本次修**：真正弹 picker → `mhgu.pickFolder(4, path)` → native `ui_take_picked_folder` 回填 | ✅ |
-| 9 | 导入 mod（zip/文件夹，what=5/6） | `ImportActivity.MOD_ZIP/MOD_FOLDER` | `case 5/6`：先扫更旧文件 → 弹「保留 / 覆盖（留 .bak）」→ 拷贝 | ✅ |
+| 9 | 导入 mod（zip/文件夹，what=5/6） | `ImportActivity.MOD_ZIP/MOD_FOLDER`：`plan()` 结构扫描 → `offerFix()` 问修不修 | `case 5/6`：`common/ModCheck.ets` 移植 `plan()` 全套规则 → 弹「取消/原样导入/修正并导入」→ 再问覆盖 → 拷贝 | ✅ |
 | 10 | 选游戏文件夹（what=7） | `ImportActivity.GAME_FOLDER` | **本次修**：真正弹 picker → 回填 | ✅ |
 | 11 | 选配置文件（what=8） | `ImportActivity.FILES_FOLDER` | **本次修**：真正弹 picker → 回填 | ✅ |
 | 12 | 用回应用自带目录（what=9） | `FILES_BACK` | `case 9` 直接回成功 | ✅ |

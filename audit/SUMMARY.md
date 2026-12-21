@@ -82,7 +82,7 @@ UI 只显示「请先填写邮箱和应用密码」，玩家不会知道要重�
 | 3 | 下载上传无 `Content-Length` 解析、204 当失败（C5） | cloud | 边界误判 | 小修 |
 | 4 | 「下载并恢复」无二次确认；文案说「覆盖三个角色槽」但只写 `system` | cloud C8 | 误操作风险 + 文案不准 | 加确认框、改文案 |
 | 5 | 存档转换 `to3ds` 已移植但无调用点（MHXX 导出方向没接） | cloud | MHXX 只能导入不能导出 | 接进导出流程 |
-| 6 | mod 导入的安卓级校验（结构深度 MARKER_DEPTH=3、路径 `;#` 拒绝、`.pchtxt` 位置） | lead 自查 | 导错 mod 时不提示 | 移植 ImportActivity 的 scan 逻辑 |
+| 6 | ~~mod 导入的安卓级校验~~ | lead 自查 | — | ✅ 已补（见下） |
 | 7 | 系统分享面板（ShareKit 本 SDK 为 stub） | 已知 | 日志只能「导出到文件夹」 | 等 HMS 真实现 |
 
 ## 四、验证状态
@@ -91,3 +91,13 @@ UI 只显示「请先填写邮箱和应用密码」，玩家不会知道要重�
 - hvigor 出包成功；ArkTS 编译通过
 - **设备离线（`hdc list targets` = Empty），以上修复均未上机验证**。S1/S2/S4/S5 建议上机后重点复测：
   设置页改动 → Save → 重启后是否保留；崩溃后是否能回启动器；云存档恢复后 `.bak` 是否生成。
+
+## 五、补充项（2026-12-21 后续）
+
+- **mod 结构校验已移植**：`ohos/mhgu-hap/entry/src/main/ets/common/ModCheck.ets` 完整移植安卓
+  `ImportActivity.plan/markerLevel/junk/patch/clean` 规则（MARKER_DEPTH=3、wrapper 判定、多 mod 分包、
+  `up`/`patches`/`none` 三种修复分类），`UiRequests.ets` case 5/6 接上「取消 / 原样导入 / 修正并导入」。
+  自检：`node ohos/tests/modcheck_selftest.mjs`（34 项断言，全过）。
+- **存档后自动云提示已接**：见 `PARITY-ANDROID-OHOS.md` 第 2b 项。
+
+剩余未对齐：仅「系统分享面板」（本 SDK 的 ShareKit 是 stub，改走「导出到文件夹」）。
