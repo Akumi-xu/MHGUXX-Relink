@@ -12,4 +12,6 @@ export const iniSet: (section: string, key: string, value: string) => number;
 export const takeUiRequest: () => string;
 export const finishUiRequest: (result: number) => void;
 export const pickFolder: (what: number, path: string) => void;
+// ArkTS 系统输入法 -> native：kind 0=插入 text，1=退格，2=回车
+export const imeInput: (text: string, kind: number) => void;
 export const getEnv: (key: string) => string;

@@ -6,6 +6,7 @@
 typedef __CHAR16_TYPE__ char16_t;  // the C API headers are C++-flavoured: they use char16_t before any C header defines it
 #include <SDL3/SDL.h>
 #include <inputmethod/inputmethod_attach_options_capi.h>
+#include <inputmethod/inputmethod_text_config_capi.h>
 #include <inputmethod/inputmethod_controller_capi.h>
 #include <inputmethod/inputmethod_text_editor_proxy_capi.h>
 #include <pthread.h>
@@ -25,7 +26,7 @@ static InputMethod_AttachOptions *g_opts;
 static volatile bool g_attached;
 static volatile bool g_enabled = true;
 
-static void push_text(const char *s) {
+static void push_text_impl(const char *s) {
     // SDL3's SDL_TextInputEvent.text is a pointer: the event queue copies the struct, not the string, so the text has
     // to stay alive past the push — a ring of static buffers does that without an allocator per keystroke.
     static char ring[8][64];
@@ -39,7 +40,7 @@ static void push_text(const char *s) {
     SDL_PushEvent(&e);
 }
 
-static void push_key(SDL_Scancode sc, SDL_Keycode key) {
+static void push_key_impl(SDL_Scancode sc, SDL_Keycode key) {
     SDL_Event e;
     SDL_zero(e);
     e.type = SDL_EVENT_KEY_DOWN;
@@ -51,6 +52,13 @@ static void push_key(SDL_Scancode sc, SDL_Keycode key) {
     e.key.down = false;
     SDL_PushEvent(&e);
 }
+
+// Public entry points for the ArkTS shell's system keyboard (the OHOS InputMethod C API cannot Attach from this
+// native pthread: it needs a UIContext/focus only the ArkTS UI thread has). ArkTS attaches the keyboard and forwards
+// insertText/deleteLeft/enter here; we turn them into SDL events the game's textinput.c already consumes.
+void ohos_ime_insert_text(const char *s) { push_text_impl(s); }
+void ohos_ime_delete_left(void) { push_key_impl(SDL_SCANCODE_BACKSPACE, SDLK_BACKSPACE); }
+void ohos_ime_enter(void) { push_key_impl(SDL_SCANCODE_RETURN, SDLK_RETURN); }
 
 static void utf16_to_utf8(const char16_t *src, size_t len, char *dst, size_t dstsz) {
     size_t o = 0;
@@ -72,19 +80,29 @@ static void cb_insert(InputMethod_TextEditorProxy *p, const char16_t *text, size
     (void)p;
     char buf[512];
     utf16_to_utf8(text, len, buf, sizeof buf);
-    push_text(buf);
+    push_text_impl(buf);
 }
 static void cb_del_back(InputMethod_TextEditorProxy *p, int32_t len) {
     (void)p; (void)len;
-    push_key(SDL_SCANCODE_BACKSPACE, SDLK_BACKSPACE);
+    push_key_impl(SDL_SCANCODE_BACKSPACE, SDLK_BACKSPACE);
 }
 static void cb_del_fwd(InputMethod_TextEditorProxy *p, int32_t len) {
     (void)p; (void)len;
-    push_key(SDL_SCANCODE_DELETE, SDLK_DELETE);
+    push_key_impl(SDL_SCANCODE_DELETE, SDLK_DELETE);
 }
+// The IME framework calls this during Attach to learn the editor's input type. It is MANDATORY: without it
+// OH_InputMethodController_Attach fails with IME_ERR_NULL_POINTER (12802000) even though every pointer we pass is
+// non-null. The config memory is only valid inside this callback.
+static void cb_get_text_config(InputMethod_TextEditorProxy *p, InputMethod_TextConfig *config) {
+    (void)p;
+    if (!config) return;
+    OH_TextConfig_SetInputType(config, IME_TEXT_INPUT_TYPE_TEXT);
+    OH_TextConfig_SetEnterKeyType(config, IME_ENTER_KEY_DONE);
+}
+
 static void cb_enter(InputMethod_TextEditorProxy *p, InputMethod_EnterKeyType type) {
     (void)p; (void)type;
-    push_key(SDL_SCANCODE_RETURN, SDLK_RETURN);
+    push_key_impl(SDL_SCANCODE_RETURN, SDLK_RETURN);
 }
 
 // A detach is not the last thing the system does with the proxy: it may still run a teardown callback on it after
@@ -104,16 +122,20 @@ static void ime_attach(void) {
     if (g_attached || !g_enabled) return;
     g_proxy = OH_TextEditorProxy_Create();
     if (!g_proxy) return;
+    OH_TextEditorProxy_SetGetTextConfigFunc(g_proxy, cb_get_text_config);
     OH_TextEditorProxy_SetInsertTextFunc(g_proxy, cb_insert);
     OH_TextEditorProxy_SetDeleteBackwardFunc(g_proxy, cb_del_back);
     OH_TextEditorProxy_SetDeleteForwardFunc(g_proxy, cb_del_fwd);
     OH_TextEditorProxy_SetSendEnterKeyFunc(g_proxy, cb_enter);
     g_opts = OH_AttachOptions_Create(true);  // show the keyboard
     if (!g_opts) { OH_TextEditorProxy_Destroy(g_proxy); g_proxy = NULL; return; }
-    if (OH_InputMethodController_Attach(g_proxy, g_opts, &g_im) != IME_ERR_OK) {
+    int32_t rc = OH_InputMethodController_Attach(g_proxy, g_opts, &g_im);
+    if (rc != IME_ERR_OK) {
+        fprintf(stderr, "[ime] attach failed rc=%d (want=%d proxy=%p opts=%p im=%p)\n", rc,
+                (int)(textinput_active() || overlay_wants_text()),
+                (void *)g_proxy, (void *)g_opts, (void *)g_im);
         OH_AttachOptions_Destroy(g_opts); g_opts = NULL;
         OH_TextEditorProxy_Destroy(g_proxy); g_proxy = NULL;
-        fprintf(stderr, "[ime] attach failed\n");
         return;
     }
     g_attached = true;
@@ -139,11 +161,16 @@ static void ime_detach(void) {
 static void *ime_watch(void *arg) {
     (void)arg;
     bool was = false;
+    extern void ohos_ui_request(int what, const char *from, const char *to, bool running);
     for (;;) {
         bool want = g_enabled && (textinput_active() || overlay_wants_text());
-        if (want && !was) ime_attach();
-        else if (!want && was) ime_detach();
-        was = want;
+        if (want != was) {
+            // The C API Attach needs a UIContext/focus that only the ArkTS UI thread has. Ask the shell to
+            // attach/detach the system keyboard through @ohos.inputMethod; it forwards text back through imeInput().
+            ohos_ui_request(22, want ? "1" : "0", "", want);
+            fprintf(stderr, "[ime] requested ArkTS keyboard want=%d\n", (int)want);
+            was = want;
+        }
         usleep(100 * 1000);
     }
     return NULL;

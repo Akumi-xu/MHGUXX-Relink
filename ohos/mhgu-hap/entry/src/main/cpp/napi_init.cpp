@@ -266,6 +266,33 @@ static napi_value FinishUi(napi_env env, napi_callback_info info) {
   return undef;
 }
 
+// ArkTS 系统输入法把输入内容送回 native：kind 0=插入文字(text) 1=退格 2=回车。
+// native 转成 SDL_TEXT_INPUT / SDL_KEY 事件，游戏 textinput.c 照常消费。
+static napi_value ImeInput(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2] = {nullptr, nullptr};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  if (g_core) {
+    char text[512] = {0};
+    int32_t kind = 0;
+    if (argc >= 1) { size_t n = 0; napi_get_value_string_utf8(env, argv[0], text, sizeof(text), &n); }
+    if (argc >= 2) napi_get_value_int32(env, argv[1], &kind);
+    if (kind == 0 && text[0]) {
+      auto fn = reinterpret_cast<void (*)(const char *)>(dlsym(g_core, "ohos_ime_insert_text"));
+      if (fn) fn(text);
+    } else if (kind == 1) {
+      auto fn = reinterpret_cast<void (*)()>(dlsym(g_core, "ohos_ime_delete_left"));
+      if (fn) fn();
+    } else if (kind == 2) {
+      auto fn = reinterpret_cast<void (*)()>(dlsym(g_core, "ohos_ime_enter"));
+      if (fn) fn();
+    }
+  }
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
 // 读取 native 的启动环境（MHGU_SAVE_DIR / MHGU_HOME），让全屏面板/云面板跟随直读模式选的目录
 static napi_value GetEnv(napi_env env, napi_callback_info info) {
   size_t argc = 1;
@@ -332,6 +359,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     {"iniSet", nullptr, IniSet, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"takeUiRequest", nullptr, TakeUiRequest, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"finishUiRequest", nullptr, FinishUi, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"imeInput", nullptr, ImeInput, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"pickFolder", nullptr, PickFolder, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"getEnv", nullptr, GetEnv, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"pullError", nullptr, PullError, nullptr, nullptr, nullptr, napi_default, nullptr},

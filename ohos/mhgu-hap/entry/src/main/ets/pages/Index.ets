@@ -4,6 +4,7 @@ import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { inputMethod } from '@kit.IMEKit';
 import { router } from '@kit.ArkUI';
 import mhgu from 'libmhgu.so';
 import { parseUiRequest, executeUiRequest } from '../common/UiRequests';
@@ -71,6 +72,7 @@ struct Index {
   @State private cfgDir: string = '';
   @State private startError: string = '';
   private cloudAsking: boolean = false;  // 云存档提示框是否已弹出（防叠框）
+  private imeShown: boolean = false;     // 系统输入法是否已 attach（游戏内输入框）
   private cloudPendingPath: string = '';   // 后台期间积压的云存档询问（回前台再弹）
   private cloudPendingEmail: string = '';
   private cloudPendingPassword: string = '';
@@ -110,6 +112,13 @@ struct Index {
         const raw: string = mhgu.takeUiRequest();
         const req = parseUiRequest(raw);
         if (req !== null && this.ctx !== null) {
+          if (req.what === 22) {
+            // 游戏内输入框（角色命名/聊天）要弹系统输入法：native 的 C API Attach 缺 UI 焦点，
+            // 由 ArkTS 在 UI 线程 attach，输入内容经 mhgu.imeInput 回送 native。
+            this.setIme(req.running);
+            try { mhgu.finishUiRequest(1); } catch (e) { /* ignore */ }
+            return;
+          }
           if (req.what === 20) {
             // 存档完成（runtime/services/fs.c）：问玩家要不要传一份云存档（安卓 CloudSavePrompt 的对应物）
             this.offerCloudSave(req.from);
@@ -131,6 +140,38 @@ struct Index {
         }
       } catch (e) { /* core 还没起来时忽略，下一轮继续轮询 */ }
     }, 500);
+  }
+
+  // 游戏内输入框要弹/收系统输入法（native C API Attach 在这台设备上因缺 UI 焦点返回 NULL_POINTER，
+  // 只能由 ArkTS 在 UI 线程 attach）。回调把输入的文字/退格/回车送到 native 的 SDL 事件队列。
+  private setIme(show: boolean): void {
+    if (show === this.imeShown) return;
+    const ctrl = inputMethod.getInputMethodController();
+    try {
+      if (show) {
+        const attr: inputMethod.InputAttribute = {
+          textInputType: inputMethod.TextInputType.TEXT,
+          enterKeyType: inputMethod.EnterKeyType.DONE,
+        };
+        const cfg: inputMethod.TextConfig = { inputAttribute: attr };
+        // attach first: registering the editor callbacks before the client is attached throws 12800009 (DETACHED).
+        ctrl.attach(true, cfg).then((): void => {
+          this.imeShown = true;
+          ctrl.on('insertText', (text: string): void => { mhgu.imeInput(text, 0); });
+          ctrl.on('deleteLeft', (_len: number): void => { mhgu.imeInput('', 1); });
+          ctrl.on('deleteRight', (_len: number): void => { mhgu.imeInput('', 1); });
+          probe(this.ctx, 'IME attached');
+        }).catch((e: Object): void => {
+          probe(this.ctx, 'IME attach failed: ' + JSON.stringify(e));
+        });
+      } else {
+        ctrl.stopInputSession().catch((): void => { /* ignore */ });
+        this.imeShown = false;
+        probe(this.ctx, 'IME detached');
+      }
+    } catch (e) {
+      probe(this.ctx, 'setIme failed: ' + JSON.stringify(e));
+    }
   }
 
   // 云存档账号的 preferences（与 Cloud.ets 同一份）
