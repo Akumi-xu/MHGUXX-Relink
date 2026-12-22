@@ -49,19 +49,24 @@ export class SaveArchive {
       const eocd: Uint8Array = SaveArchive.eocd();
       const out: Uint8Array = new Uint8Array(local.length + info.size + central.length + eocd.length);
       out.set(local, 0);
-      const buf: ArrayBuffer = new ArrayBuffer(info.size);
+      const buf: Uint8Array = new Uint8Array(info.size);
       let off: number = 0;
       while (off < info.size) {
-        const n: number = fs.readSync(f.fd, buf, { offset: off, length: Math.min(1 << 20, info.size - off) });
+        // fs.readSync 的 offset 是「文件里的读取位置」，写入总是从传入 buffer 的开头开始 ——
+        // 直接对整块 buf 循环读会每轮覆盖前 1MB（存档数据被搅乱 →「不支持此存档版本」）。
+        // 所以每轮读进新的分块 buffer，再 set 到目标偏移。
+        const chunk: ArrayBuffer = new ArrayBuffer(Math.min(1 << 20, info.size - off));
+        const n: number = fs.readSync(f.fd, chunk, { offset: off, length: chunk.byteLength });
         if (n <= 0) break;
+        buf.set(new Uint8Array(chunk, 0, n), off);
         off += n;
       }
       if (off !== info.size) throw new Error('读取存档不完整');
-      const crc: number = SaveArchive.crc32(new Uint8Array(buf));
+      const crc: number = SaveArchive.crc32(buf);
       SaveArchive.u32(local, 14, crc);
       SaveArchive.u32(local, 18, info.size);
       SaveArchive.u32(local, 22, info.size);
-      out.set(new Uint8Array(buf), local.length);
+      out.set(buf, local.length);
       SaveArchive.u32(central, 16, crc);
       SaveArchive.u32(central, 20, info.size);
       SaveArchive.u32(central, 24, info.size);
@@ -123,7 +128,8 @@ export class SaveArchive {
         if (method === 8) {
           const ab: ArrayBuffer = new ArrayBuffer(packed.byteLength);
           new Uint8Array(ab).set(packed);
-          const plain: Uint8Array = mhgu.zipInflate(ab);
+          const outAb: ArrayBuffer = mhgu.zipInflate(ab);   // napi_create_arraybuffer 返回 ArrayBuffer
+          const plain: Uint8Array = new Uint8Array(outAb);
           if (plain.length !== size) throw new ZipFormatError('deflate 解压长度不符');
           return plain;
         }

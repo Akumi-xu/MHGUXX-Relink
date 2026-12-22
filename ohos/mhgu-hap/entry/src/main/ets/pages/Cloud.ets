@@ -239,14 +239,16 @@ struct Cloud {
     const f: fs.File = fs.openSync(path, fs.OpenMode.READ_ONLY);
     try {
       const size: number = fs.statSync(f.fd).size;
-      const buf: ArrayBuffer = new ArrayBuffer(size);
+      const buf: Uint8Array = new Uint8Array(size);
       let off: number = 0;
       while (off < size) {
-        const n: number = fs.readSync(f.fd, buf, { offset: off, length: Math.min(1 << 20, size - off) });
+        const chunk: ArrayBuffer = new ArrayBuffer(Math.min(1 << 20, size - off));
+        const n: number = fs.readSync(f.fd, chunk, { offset: off, length: chunk.byteLength });
         if (n <= 0) break;
+        buf.set(new Uint8Array(chunk, 0, n), off);
         off += n;
       }
-      return new Uint8Array(buf, 0, off);
+      return buf.subarray(0, off);
     } finally {
       fs.closeSync(f.fd);
     }
@@ -374,7 +376,11 @@ struct Cloud {
         raw = new Uint8Array(size);
         let off: number = 0;
         while (off < size) {
-          off += fs.readSync(f.fd, raw.buffer, { offset: off, length: Math.min(1 << 20, size - off) });
+          const chunk: ArrayBuffer = new ArrayBuffer(Math.min(1 << 20, size - off));
+          const n: number = fs.readSync(f.fd, chunk, { offset: off, length: chunk.byteLength });
+          if (n <= 0) break;
+          raw.set(new Uint8Array(chunk, 0, n), off);
+          off += n;
         }
       } finally {
         fs.closeSync(f.fd);
