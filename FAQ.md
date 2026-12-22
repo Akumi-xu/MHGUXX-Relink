@@ -13,21 +13,6 @@ Copy the `system` and `system_backup` files from your emulator setup into this f
 
 If you want to go back to playing on an emulator, simply copy these savegames back. Savegames are cross-compatible between MHGUXX-Relink and emulators, and they always will be.
 
-## How do I upgrade from the old Android app?
-
-The Android package name changed from `io.github.morerokk.mhgurecomp` to `io.github.morerokk.mhguxxrelink`, so
-MHGUXX-Relink is a separate app and cannot be installed over the old one (the old app stays beside it).
-
-- If the old app used a chosen **Files folder** (Android tab), install the new app and choose the same folder: saves,
-  mods and settings stay there, and the old `mhgurecomp.ini` is renamed to `mhguxx-relink.ini` on first start.
-- If the old app used its own app folder, copy `save`, `mods`, `cheats`, `shots`, `bonus` and `mhgurecomp.ini` from
-  `Android/data/io.github.morerokk.mhgurecomp/files/` into the new app's folder
-  (`Android/data/io.github.morerokk.mhguxxrelink/files/`) or a chosen shared folder, then start the new app. Use adb
-  or the old app's export/import flow for that; Android 11+ hides `Android/data` from file managers.
-- Cloud-save credentials are per-app: sign in again in the new app. The old app can then be uninstalled.
-
-On Windows/Linux, the old `MHGURecomp` data folder and `mhgurecomp.ini` are migrated automatically on first start.
-
 ## How do I keep up with updates?
 
 You can launch the game with `mhguxx-relink-updater.exe` on Windows (or just `mhguxx-relink-updater` on Linux). The game will update if one is available, if not, it will automatically start. You can use this as the default launch shortcut, or just run it occasionally.

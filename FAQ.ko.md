@@ -15,21 +15,6 @@
 
 다시 에뮬레이터에서 플레이하고 싶다면 이 세이브 파일을 그대로 다시 복사하면 됩니다. 세이브 데이터는 MHGUXX-Relink와 에뮬레이터 사이에서 서로 호환되며, 앞으로도 항상 그럴 것입니다.
 
-## 이전 Android 앱에서 업그레이드하려면 어떻게 하나요?
-
-Android 패키지 이름이 `io.github.morerokk.mhgurecomp`에서 `io.github.morerokk.mhguxxrelink`로 바뀌어
-MHGUXX-Relink는 별도 앱이며 이전 앱 위에 설치할 수 없습니다(이전 앱은 옆에 남습니다).
-
-- 이전 앱이 직접 고른 **파일 폴더**(Android 탭)를 썼다면 새 앱을 설치하고 같은 폴더를 고르세요. 세이브, 모드,
-  설정이 그대로 남고 이전 `mhgurecomp.ini`는 첫 실행 때 `mhguxx-relink.ini`로 바뀝니다.
-- 이전 앱이 자체 앱 폴더를 썼다면 `Android/data/io.github.morerokk.mhgurecomp/files/`의 `save`, `mods`, `cheats`,
-  `shots`, `bonus`, `mhgurecomp.ini`를 새 앱 폴더(`Android/data/io.github.morerokk.mhguxxrelink/files/`)나 직접
-  고른 공유 폴더로 복사한 뒤 새 앱을 시작하세요. adb 또는 이전 앱의 내보내기/가져오기를 이용하세요. Android 11
-  이상 파일 관리자는 `Android/data`를 볼 수 없습니다.
-- 클라우드 저장 자격 증명은 앱별로 따로입니다. 새 앱에서 다시 로그인한 뒤 이전 앱을 삭제할 수 있습니다.
-
-Windows/Linux에서는 이전 `MHGURecomp` 데이터 폴더와 `mhgurecomp.ini`가 첫 실행 때 자동으로 마이그레이션됩니다.
-
 ## 업데이트는 어떻게 받나요?
 
 Windows에서는 `mhguxx-relink-updater.exe`(Linux에서는 `mhguxx-relink-updater`)로 게임을 실행하면 됩니다. 업데이트가 있으면 게임이 업데이트되고, 없으면 자동으로 게임이 시작됩니다. 이것을 기본 실행 바로 가기로 써도 되고, 가끔씩만 실행해도 됩니다.

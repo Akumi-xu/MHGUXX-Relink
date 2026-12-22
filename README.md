@@ -40,16 +40,6 @@ run **Monster Hunter XX** (Switch) as well. MHXX support is planned, not availab
 The game's 32-bit ARM code is statically recompiled to C and run on a host runtime. Switch system services and the
 NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phones, with Vulkan for rendering. **HarmonyOS PC is under research and not supported yet.**
 
-> **Name and migration:** the project was previously MHGU Recomp and is now **MHGUXX-Relink** (the XX is for the
-> planned MHXX/Switch runtime support). The technical names are renamed too: executable `mhguxx-relink`, config
-> `mhguxx-relink.ini`, data folder `MHGUXX-Relink`, and Android package `io.github.morerokk.mhguxxrelink`.
-> On Windows/Linux the old data folder (`MHGURecomp`) and `mhgurecomp.ini` are moved to the new names automatically
-> on first start; an old build's updater cannot install this renamed release (it looks for the old executable names),
-> so unpack it once by hand and start `mhguxx-relink` / `mhguxx-relink-updater`. On Android the new package is a separate app: see
-> [Upgrading from the old Android app](#upgrading-from-the-old-android-app). Wire-protocol salts and IDs keep their
-> historical `MHGURecomp` strings so old and new builds, servers and friends stay compatible; they are not visible
-> names.
-
 > **No game files are included.** You need your own copy of the game, dumped from your own Switch. This project does
 > not explain how to dump it and does not provide game files, keys or links to them.
 
@@ -201,102 +191,6 @@ To import your existing saves from the Switch, put the `system` and `system_back
 The first-start choices, folder prompts, permission notes, copy progress and errors use the app's own dark
 bronze/gold dialogs (app icon, wordmark, and Chinese text on Chinese systems or when the menu language is 中文);
 Android's own folder picker follows the system language. Other system languages show these dialogs in English for now.
-
-### Upgrading from the old Android app
-
-The package name changed (`io.github.morerokk.mhgurecomp` → `io.github.morerokk.mhguxxrelink`), so Android treats
-MHGUXX-Relink as a new app and cannot install it over the old one. The old app stays installed beside it.
-
-- If the old app used a chosen **Files folder** (Android tab), install the new app, choose the same folder and start
-  it: saves, mods and settings stay there, and the old `mhgurecomp.ini` is moved to `mhguxx-relink.ini`.
-- If the old app used its own app folder, copy its `save`, `mods`, `cheats`, `shots`, `bonus` and `mhgurecomp.ini`
-  from `Android/data/io.github.morerokk.mhgurecomp/files/` into the new app's folder
-  (`Android/data/io.github.morerokk.mhguxxrelink/files/`) or a shared folder you choose, then start the new app (its
-  old ini is migrated then). The old folder can be reached with adb or the old app's export; Android 11+ does not let
-  file managers open `Android/data` directly.
-- Cloud-save credentials are per-app: sign in again in the new app. The old app can be uninstalled afterwards.
-
-Everything lives in that `files` folder. Its contents match the PC version's game folder:
-
-| What | Where (in `Android/data/io.github.morerokk.mhguxxrelink/files/`) |
-| --- | --- |
-| Game files | `data/exefs/`, `data/romfs/` |
-| Save data | `save/save_0/` |
-| Settings | `mhguxx-relink.ini` (or the in-game settings menu: `Plus`+`Minus`) |
-| Log | `log.txt` |
-| Mods, cheats | `mods/`, `cheats/` |
-| Shader cache | `cache/` |
-
-The settings menu has an **Android** tab (the last one) for what the device's file managers can't do in
-`Android/data`:
-
-- **Files folder:** keeps the app's files (settings, save, mods, cheats, screenshots, `log.txt`, `env.txt`) in a folder
-  you pick instead of `Android/data`, so the device's own file managers can open them. The app copies its files there
-  (files missing there are copied; if files there are older than the app's, the save after playing elsewhere for
-  example, it asks whether to replace them, keeping the replaced ones as `.bak`; not the game files, which are then used where they are, nor the shader cache, which is
-  made again) and closes; start it again. Android asks you to allow "All files access". **Use the app's folder** copies
-  them back, with a progress dialog either way. The app asks once at the first start too (and after a reinstall, which
-  forgets the folder: choose it again and what's in it is used; game files left in the app's own folder are deleted by
-  the uninstall and need importing again). If the chosen folder can't be used at a start ("All files access" turned
-  off, the folder moved or deleted, its drive gone), the app says so and offers to choose it again or use its own folder
-  for that time; **Use the app's folder** then forgets it for good.
-- **Import save:** pick the `system` and `system_backup` files from anywhere on the device. The app copies them in,
-  keeping your current save in `save/save_0.before-import-<date>`, and closes; start it again to play. (Over USB you
-  can also put the two files in `save/save_0/` yourself.)
-- **Export save:** copies the save's two files out to a folder you pick, as a backup or to move it elsewhere.
-- **Save folder:** keeps the save in a folder you pick (the one that holds `save_0`), so file syncing software
-  can keep it in step between devices: pick the same folder on each. Android asks you to allow "All files access" for it, since
-  the app reads and writes that folder itself. Press Save and start the app again. Your current save isn't moved: use
-  **Export save** first to put it in the folder. **Use the app's folder** goes back to the default.
-- **Game files folder:** uses the game files where they are (the **Use where they are** of the first start), for
-  example on a USB drive or SD card. Android asks you to allow "All files access". Press Save and start the app again.
-  **Use the app's folder** goes back to the default.
-- **Import game files:** the same import as at the first start (see above), for replacing the game files. They then
-  replace any Game files folder as well.
-- **Import mod (zip)** and **Import mod (folder):** pick a mod's `.zip` or folder from anywhere on the device, and the
-  app puts it in `mods/`. It checks the layout first: the game finds a mod's files in a `romfs`, `exefs` or `nativeNX`
-  folder at most three folders down in the mod's folder. If the files are buried deeper (a zip with folders wrapped
-  around the mod), or the patch files (`.pchtxt`, `.ips`) aren't in an `exefs` folder, it says so and offers to fix it
-  while importing (the files are only moved, never changed). A zip with none of those folders is flagged as not
-  looking like a mod, and you can still import it. Close and reopen the app to load the mod.
-- **Vulkan driver:** runs the game on this device's own Vulkan driver (the default) or on one you supply, such as a
-  Mesa Turnip build for Adreno GPUs. **Import driver (.zip)** unpacks a driver zip into the app's private internal
-  `drivers/<name>/` and selects it (pick it in the list; the app restarts on it). Only drivers imported in that screen
-  are used: after updating from an older version, pick yours once more (hand-placed `drivers/`, `vulkan_driver.txt` and
-  `MHGU_VK_DRIVER` in `env.txt` no longer choose one). A driver that can't be opened is logged and the game starts on
-  the system driver. Details: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md).
-
-The FPS counter has a **Battery indicator** next to it (Graphics & Audio): off, in the FPS counter's box, or in a box of
-its own.
-
-**Touch controls:** on by default on Android. The home button at the top left opens the host settings menu, which
-works by touch: tap rows, use `-`/`+` on numbers, drag the list to scroll, and use the pinned **Back** / **Save**
-footer (or the on-screen keyboard for text). The settings' **Touch** tab picks one of the 32 icon sets and looks,
-the opacity, sets the six optional combined buttons (`A+X`, `ZL+R`, …), and opens the layout editor; **Reset layout**
-goes back to the defaults. The layout editor's toolbar and hints follow the menu language, and a selected control
-can be dragged to move, resized with its gold corner dot, hidden/shown or reset; the toolbar itself drags by its
-title. The small `anvil` button under the home button opens **Forge's menu** (the plugins'
-settings), as the Forge menu key does. The right stick and D-pad start hidden; two toggle buttons near the bottom
-show them. Pushing the left thumb past the stick's rim runs, sliding it onto the padlock and lifting latches
-auto-run, and the icons follow the weapon in hand, the complete drawn/sheathed state, the hunting style and the
-Prowler. In a hunt the item bar can be tapped/swiped and the Hunter Arts rows tapped; the game shows controller
-button prompts while the touch controls are the last device used. The target camera icon (moved left of the Hunter
-Arts) or the padlock button locks the camera on a large monster; tapping the target icon again switches to the next
-one, holding it half a second or clicking the right stick toggles the lock, and dragging the camera pauses the
-follow briefly (Settings > Controls: Lock-on / Persistent lock-on). The controls stay out of the way while you tap
-the game's own menus. A controller still works beside them. Details:
-[docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
-
-There is no Restart in the menu on Android (the app can't start itself again): use Exit game and open it again. From the PC version, copy the
-contents of `%APPDATA%\MHGUXX-Relink\save\save_0\` (Linux: `~/.local/share/MHGUXX-Relink/save/save_0/`). From a Switch,
-use the same files you'd use on PC. Copy `save/save_0/` back to your PC now and then as a backup.
-
-Public internet hubs on Android are shared with PC players on the default hub server (`hub.mekcck.online`). A matchmaking key (settings
-menu, Network tab) still keeps a group of friends to itself.
-
-To update, install the newer APK over the old one: your game files, saves and settings stay. **Don't uninstall it
-first.** Uninstalling deletes the whole `files` folder, game files and saves included. Android may offer to keep the
-app's data; say yes if you mean to reinstall.
 
 ### HarmonyOS
 

@@ -17,23 +17,6 @@ Copia los archivos `system` y `system_backup` de tu emulador a esta carpeta.
 Si quieres volver a jugar en un emulador, simplemente copia estas partidas de vuelta. Las partidas guardadas son
 compatibles entre MHGUXX-Relink y los emuladores, y siempre lo serán.
 
-## ¿Cómo actualizo desde la antigua app de Android?
-
-El paquete de Android cambió de `io.github.morerokk.mhgurecomp` a `io.github.morerokk.mhguxxrelink`, así que
-MHGUXX-Relink es una app aparte y no se instala encima de la antigua (la antigua queda al lado).
-
-- Si la antigua app usaba una **carpeta de archivos** elegida (pestaña Android), instala la nueva y elige la misma
-  carpeta: las partidas, mods y ajustes siguen ahí, y el antiguo `mhgurecomp.ini` pasa a `mhguxx-relink.ini` al
-  primer arranque.
-- Si la antigua usaba su propia carpeta de app, copia `save`, `mods`, `cheats`, `shots`, `bonus` y `mhgurecomp.ini`
-  de `Android/data/io.github.morerokk.mhgurecomp/files/` a la carpeta de la nueva app
-  (`Android/data/io.github.morerokk.mhguxxrelink/files/`) o a una carpeta compartida elegida, y luego inicia la
-  nueva app. Usa adb o la exportación/importación de la antigua app; Android 11+ oculta `Android/data` a los gestores
-  de archivos.
-- Las credenciales de la nube son por app: inicia sesión otra vez en la nueva. Después puedes desinstalar la antigua.
-
-En Windows/Linux, la antigua carpeta de datos `MHGURecomp` y `mhgurecomp.ini` se migran solos en el primer arranque.
-
 ## ¿Cómo me mantengo al día con las actualizaciones?
 
 Puedes iniciar el juego con `mhguxx-relink-updater.exe` en Windows (o simplemente `mhguxx-relink-updater` en Linux). Si hay

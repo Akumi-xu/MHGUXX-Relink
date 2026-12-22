@@ -41,17 +41,6 @@ El código ARM de 32 bits del juego se recompila estáticamente a C y se ejecuta
 del sistema de Switch y la API gráfica NVN están reimplementados en Windows, Linux, Android y teléfonos HarmonyOS,
 con Vulkan para el renderizado. **HarmonyOS PC está en investigación y todavía no es compatible.**
 
-> **Nombre y migración:** el proyecto antes se llamaba MHGU Recomp y ahora es **MHGUXX-Relink** (el XX es por el
-> soporte planificado para MHXX/Switch). Los nombres técnicos también cambian: ejecutable `mhguxx-relink`, ajustes
-> `mhguxx-relink.ini`, carpeta de datos `MHGUXX-Relink` y paquete Android `io.github.morerokk.mhguxxrelink`. En
-> Windows/Linux la antigua carpeta de datos (`MHGURecomp`) y `mhgurecomp.ini` se mueven solos a los nombres nuevos en
-> el primer arranque; el actualizador de una build antigua no puede instalar esta versión renombrada (busca los nombres
-> viejos de ejecutable), así que descomprímela una vez a mano e inicia `mhguxx-relink` / `mhguxx-relink-updater`. En
-> Android el paquete nuevo es otra app: consulta
-> [Actualizar desde la antigua app de Android](#actualizar-desde-la-antigua-app-de-android). Las sales/IDs del
-> protocolo conservan sus cadenas históricas `MHGURecomp` para que clientes, servidores y amigos antiguos y nuevos
-> sigan siendo compatibles; no son nombres visibles.
-
 > **No se incluyen archivos del juego.** Necesitas tu propia copia del juego, volcada desde tu propia Switch. Este
 > proyecto no explica cómo volcarlo y no proporciona archivos del juego, claves ni enlaces a ellos.
 
@@ -205,93 +194,6 @@ Las preguntas del primer inicio, los avisos de carpetas y permisos, el progreso 
 diálogos propios de la app en bronce oscuro y dorado (icono, logotipo y texto en chino en sistemas chinos o cuando el
 idioma del menú es 中文); el selector de carpetas de Android sigue el idioma del sistema. Otros idiomas del sistema
 muestran estos diálogos en inglés por ahora.
-
-### Actualizar desde la antigua app de Android
-
-El paquete cambió de `io.github.morerokk.mhgurecomp` a `io.github.morerokk.mhguxxrelink`, así que Android ve
-MHGUXX-Relink como una app nueva y no puede instalarla encima de la antigua; la antigua sigue instalada al lado.
-
-- Si la antigua app usaba una **carpeta de archivos** elegida (pestaña Android), instala la nueva, elige la misma
-  carpeta e iníciala: las partidas, mods y ajustes siguen ahí, y el antiguo `mhgurecomp.ini` pasa a
-  `mhguxx-relink.ini`.
-- Si usaba su propia carpeta, copia `save`, `mods`, `cheats`, `shots`, `bonus` y `mhgurecomp.ini` de
-  `Android/data/io.github.morerokk.mhgurecomp/files/` a la carpeta de la nueva app
-  (`Android/data/io.github.morerokk.mhguxxrelink/files/`) o a una carpeta compartida que elijas, y luego inicia la
-  nueva app (entonces migra el ini antiguo). Se puede acceder a la carpeta antigua con adb o la exportación de la app
-  antigua; desde Android 11 los gestores de archivos no abren `Android/data` directamente.
-- Las credenciales de la nube son por app: vuelve a iniciar sesión en la nueva. Después puedes desinstalar la antigua.
-
-Todo está en esa carpeta `files`. Su contenido es el mismo que la carpeta del juego de la versión de PC:
-
-| Qué | Dónde (en `Android/data/io.github.morerokk.mhguxxrelink/files/`) |
-| --- | --- |
-| Archivos del juego | `data/exefs/`, `data/romfs/` |
-| Partida guardada | `save/save_0/` |
-| Ajustes | `mhguxx-relink.ini` (o el menú de ajustes del juego: `Plus`+`Minus`) |
-| Registro | `log.txt` |
-| Mods, trucos | `mods/`, `cheats/` |
-| Caché de shaders | `cache/` |
-
-El menú de ajustes tiene una pestaña **Android** (la última) para lo que los gestores de archivos del dispositivo no
-pueden hacer en `Android/data`:
-
-- **Carpeta de archivos:** guarda los archivos de la app (ajustes, partida, mods, trucos, capturas, `log.txt`,
-  `env.txt`) en una carpeta que elijas en lugar de `Android/data`, para que los gestores de archivos del propio
-  dispositivo puedan abrirlos. La app copia ahí sus archivos (se copian los que faltan; si los de ahí son más antiguos
-  que los de la app, por ejemplo la partida después de jugar en otro sitio, pregunta si reemplazarlos y conserva los
-  reemplazados como `.bak`; no los archivos del juego, que se usan entonces donde están, ni la caché de shaders, que se
-  vuelve a crear) y se cierra; vuelve a iniciarla. Android te pide que permitas el "Acceso a todos los archivos".
-  **Usar la carpeta de la aplicación** los vuelve a copiar a la app, con un diálogo de progreso en ambos casos. La app
-  también lo pregunta una vez en el primer inicio (y después de reinstalarla, que olvida la carpeta: vuelve a elegirla
-  y se usa lo que haya en ella; los archivos del juego que quedaran en la carpeta propia de la app se borran al
-  desinstalar y hay que volver a importarlos). Si la carpeta elegida no se puede usar al iniciar ("Acceso a todos los
-  archivos" desactivado, la carpeta movida o borrada, su unidad desconectada), la app lo dice y ofrece elegirla de
-  nuevo o usar su propia carpeta esa vez; **Usar la carpeta de la aplicación** la olvida entonces para siempre.
-- **Importar partida guardada:** elige los archivos `system` y `system_backup` desde cualquier lugar del dispositivo.
-  La app los copia, guarda tu partida actual en `save/save_0.before-import-<fecha>` y se cierra; vuelve a iniciarla
-  para jugar. (Por USB también puedes poner tú mismo los dos archivos en `save/save_0/`.)
-- **Exportar partida guardada:** copia los dos archivos de la partida a una carpeta que elijas, como copia de
-  seguridad o para llevarla a otro sitio.
-- **Carpeta de la partida:** guarda la partida en una carpeta que elijas (la que contiene `save_0`), para que un
-  programa de sincronización la mantenga igual entre dispositivos: elige la misma carpeta en cada uno. Android te
-  pide que permitas el "Acceso a todos los archivos", ya que la app lee y escribe esa carpeta ella misma. Pulsa
-  Guardar y vuelve a iniciar la app. Tu partida actual no se mueve: usa antes **Exportar partida guardada** para
-  ponerla en la carpeta. **Usar la carpeta de la aplicación** vuelve a la opción predeterminada.
-- **Carpeta de archivos del juego:** usa los archivos del juego donde están (el **Use where they are** del primer
-  inicio), por ejemplo en una unidad USB o una tarjeta SD. Android te pide que permitas el "Acceso a todos los
-  archivos". Pulsa Guardar y vuelve a iniciar la app. **Usar la carpeta de la aplicación** vuelve a la opción
-  predeterminada.
-- **Importar archivos del juego:** la misma importación del primer inicio (ver arriba), para reemplazar los archivos
-  del juego. También sustituyen a cualquier Carpeta de archivos del juego que hubiera.
-- **Importar mod (zip)** e **Importar mod (carpeta):** elige el `.zip` o la carpeta de un mod desde cualquier lugar
-  del dispositivo, y la app lo pone en `mods/`. Antes comprueba la estructura: el juego encuentra los archivos de un
-  mod en una carpeta `romfs`, `exefs` o `nativeNX` como mucho tres carpetas por debajo de la carpeta del mod. Si los
-  archivos están más hondo (un zip con carpetas de más alrededor del mod), o los archivos de parches (`.pchtxt`,
-  `.ips`) no están en una carpeta `exefs`, te lo dice y ofrece arreglarlo al importar (los archivos solo se mueven,
-  nunca se modifican). Un zip sin ninguna de esas carpetas se marca como que no parece un mod, y aun así puedes
-  importarlo. Cierra y vuelve a abrir la app para cargar el mod.
-- **Controlador Vulkan:** ejecuta el juego con el controlador Vulkan del propio dispositivo (por defecto) o con uno que
-  aportes tú, como una compilación de Mesa Turnip para GPU Adreno. **Import driver (.zip)** descomprime el zip de un
-  controlador en la carpeta interna privada `drivers/<nombre>/` de la app y lo elige (también puedes elegirlo en la
-  lista; la app se reinicia con él). Solo se usan los controladores importados en esa pantalla: tras actualizar desde una
-  versión antigua, elige el tuyo una vez más (un `drivers/` copiado a mano, `vulkan_driver.txt` o `MHGU_VK_DRIVER` en
-  `env.txt` ya no eligen ninguno). Si un controlador no se puede abrir, se anota en el registro y el juego arranca con el
-  del sistema. Detalles: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md).
-
-El contador de FPS tiene un **Indicador de batería** al lado (Gráficos y audio): desactivado, dentro del recuadro del
-contador de FPS o en un recuadro propio.
-
-En Android no hay Reiniciar en el menú (la app no puede volver a iniciarse sola): usa Salir del juego y ábrela de
-nuevo. Desde la versión de PC, copia el contenido de `%APPDATA%\MHGUXX-Relink\save\save_0\` (Linux:
-`~/.local/share/MHGUXX-Relink/save/save_0/`). Desde una Switch, usa los mismos archivos que usarías en PC. De vez en
-cuando, copia `save/save_0/` a tu PC como copia de seguridad.
-
-Las salas públicas por internet en Android se comparten con los jugadores de PC en el servidor de salas por defecto (`hub.mekcck.online`).
-Una clave de emparejamiento (menú de ajustes, pestaña Red) sigue reservando las salas a un grupo de amigos.
-
-Para actualizar, instala el APK nuevo encima del antiguo: tus archivos del juego, partidas y ajustes se conservan.
-**No lo desinstales antes.** Desinstalar borra toda la carpeta `files`, incluidos los archivos del juego y las
-partidas. Android puede ofrecerte conservar los datos de la app; di que sí si piensas reinstalarla.
 
 ### HarmonyOS
 

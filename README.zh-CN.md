@@ -37,8 +37,6 @@
 
 游戏原本的 32 位 ARM 代码被静态重编译为 C 代码并运行在宿主运行时之上；Switch 的系统服务和 NVN 图形 API 在 Windows、Linux、Android 和鸿蒙手机上重新实现，渲染使用 Vulkan。目前支持 Windows、Linux、Android 和鸿蒙手机；**鸿蒙 PC 正在研究中**，暂不支持。
 
-> **名称与迁移**：项目此前名为 MHGU Recomp，现名 **MHGUXX-Relink**（XX 代表后续计划扩展运行 Switch 的 MHXX）。技术名称也一并更换：可执行文件 `mhguxx-relink`、配置 `mhguxx-relink.ini`、数据目录 `MHGUXX-Relink`、安卓包名 `io.github.morerokk.mhguxxrelink`。Windows/Linux 首次启动会自动把旧数据目录（`MHGURecomp`）和 `mhgurecomp.ini` 迁移到新名；旧版自带的更新器按旧文件名校验，无法直接安装这次改名的版本，请手动解压一次新包，然后启动 `mhguxx-relink` / `mhguxx-relink-updater`。Android 的新包名是独立应用，详见[从旧版安卓应用升级](#从旧版安卓应用升级)。联机协议中的盐/ID 仍保留历史 `MHGURecomp` 字符串，以保证新旧客户端、服务器和好友兼容；它们不是可见名称。
-
 > **本项目不包含任何游戏文件**。你需要自己的游戏副本，从你自己的 Switch 中导出。本项目不讲解如何导出，也不提供游戏文件、密钥或指向它们的链接。
 
 **状态：完全可玩**，单人和多人均可。难免还会有一些 bug，如果遇到了，请附上你的 `log.txt` [提交 issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)。
@@ -171,46 +169,6 @@ Releases 目前提供 Windows、Linux 和 Android 安装包；**鸿蒙手机**�
 4. 连接手柄（如果使用的话），开始游戏。
 
 首次启动的选项、文件夹提示、权限说明、复制进度和错误都使用应用自己的深色青铜/金色弹窗（带应用图标和字标；中文系统或菜单语言设为中文时显示中文）；系统自带的文件夹选择器跟随 Android 系统语言。其他系统语言目前显示英文。
-
-### 从旧版安卓应用升级
-
-包名已从 `io.github.morerokk.mhgurecomp` 改为 `io.github.morerokk.mhguxxrelink`，所以 Android 会把 MHGUXX-Relink 当成新应用，不能直接覆盖旧版；旧应用仍会保留在旁边。
-
-- 如果旧应用使用了自己选择的**文件文件夹**（Android 标签页），安装新应用后选择同一个文件夹并启动即可：存档、模组和设置都在原处，旧的 `mhgurecomp.ini` 会改名为 `mhguxx-relink.ini`。
-- 如果旧应用使用的是它自己的应用文件夹，请把 `Android/data/io.github.morerokk.mhgurecomp/files/` 里的 `save`、`mods`、`cheats`、`shots`、`bonus` 和 `mhgurecomp.ini` 复制到新应用的文件夹（`Android/data/io.github.morerokk.mhguxxrelink/files/`）或你选择共享文件夹，再启动新应用；旧 ini 会在启动时迁移。旧文件夹可以用 adb 或旧应用的导出功能访问；Android 11 及以上的文件管理器不能直接打开 `Android/data`。
-- 云存档凭据按应用隔离，需要在新应用里重新登录。之后可以卸载旧应用。
-
-所有东西都在那个 `files` 文件夹里。其内容与 PC 版的游戏文件夹一致：
-
-| 内容 | 位置（在 `Android/data/io.github.morerokk.mhguxxrelink/files/` 中） |
-| --- | --- |
-| 游戏文件 | `data/exefs/`、`data/romfs/` |
-| 存档数据 | `save/save_0/` |
-| 设置 | `mhguxx-relink.ini`（或游戏内的设置菜单：`Plus`+`Minus`） |
-| 日志 | `log.txt` |
-| 模组、金手指 | `mods/`、`cheats/` |
-| 着色器缓存 | `cache/` |
-
-设置菜单中有一个 **Android** 标签页（最后一个），用来完成设备上的文件管理器在 `Android/data` 里做不到的事：
-
-- **文件文件夹**（Files folder）：把应用的文件（设置、存档、模组、金手指、截图、`log.txt`、`env.txt`）保存在你选择的文件夹中，而不是 `Android/data`，这样设备自带的文件管理器就能打开它们。应用会把文件复制过去（那里缺少的文件会被复制；如果那里的文件比应用里的旧，例如你在别处玩过之后的存档，会询问是否替换，被替换的文件保留为 `.bak`；游戏文件不复制，之后直接在原处使用，着色器缓存也不复制，会重新生成），然后自动关闭；请重新启动。Android 会要求你开启“所有文件访问权限”。**使用应用文件夹**（Use the app's folder）会把它们复制回来，两种方向都会显示进度对话框。首次启动时应用也会询问一次（重新安装之后也会，因为重装会忘记这个文件夹：再次选择它，里面的内容就会被使用；留在应用自己文件夹中的游戏文件会在卸载时被删除，需要重新导入）。如果某次启动时所选文件夹无法使用（“所有文件访问权限”被关闭、文件夹被移动或删除、所在驱动器不见了），应用会提示，并让你重新选择，或者这一次先使用它自己的文件夹；之后点 **使用应用文件夹** 会永久忘记那个文件夹。
-- **导入存档**（Import save）：从设备上任意位置选择 `system` 和 `system_backup` 文件。应用会把它们复制进来，并把你当前的存档保留在 `save/save_0.before-import-<date>` 中，然后自动关闭；重新启动即可游玩。（通过 USB 时，你也可以自己把这两个文件放进 `save/save_0/`。）
-- **导出存档**（Export save）：把存档的两个文件复制到你选择的文件夹，用于备份或转移到别处。
-- **存档文件夹**（Save folder）：把存档保存在你选择的文件夹中（存放 `save_0` 的那个文件夹），这样文件同步软件就能让它在多台设备之间保持一致：在每台设备上选择同一个文件夹。由于应用要自己读写这个文件夹，Android 会要求你为它开启“所有文件访问权限”。按「保存」后重新启动应用。你当前的存档不会被移动：请先用 **导出存档** 把它放进那个文件夹。**使用应用文件夹** 可恢复默认设置。
-- **游戏文件文件夹**（Game files folder）：在原位置使用游戏文件（即首次启动时的 **Use where they are**），例如在 U 盘或 SD 卡上。Android 会要求你开启“所有文件访问权限”。按「保存」后重新启动应用。**使用应用文件夹** 可恢复默认设置。
-- **导入游戏文件**（Import game files）：与首次启动时相同的导入（见上文），用于替换游戏文件。导入后它们也会取代已设置的游戏文件文件夹。
-- **导入模组（zip）** 和 **导入模组（文件夹）**（Import mod (zip) / Import mod (folder)）：从设备上任意位置选择一个模组的 `.zip` 或文件夹，应用会把它放进 `mods/`。它会先检查目录结构：游戏会在模组文件夹中最多往下三层的 `romfs`、`exefs` 或 `nativeNX` 文件夹里查找模组文件。如果文件埋得更深（zip 中模组外面还包了几层文件夹），或者补丁文件（`.pchtxt`、`.ips`）不在 `exefs` 文件夹中，应用会提示，并可在导入时帮你修正（文件只会被移动，绝不会被修改）。如果 zip 中这些文件夹一个都没有，会被标记为看起来不像模组，但你仍然可以导入。关闭并重新打开应用即可加载该模组。
-- **Vulkan 驱动**（Vulkan driver）：让游戏使用本设备自带的 Vulkan 驱动（默认），或你提供的驱动，例如适用于 Adreno GPU 的 Mesa Turnip 构建。**Import driver (.zip)** 会把驱动 zip 解压到应用的私有内部目录 `drivers/<名称>/` 并选中它（也可在列表中再次选择；应用会用它重新启动）。只有在该界面导入的驱动才会生效：从旧版本升级后需重新选一次（手动放进 `drivers/` 文件夹、`vulkan_driver.txt` 或 `env.txt` 里的 `MHGU_VK_DRIVER` 不再作为选择依据）。无法打开的驱动会记录到日志，游戏改用系统驱动启动。详情见 [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md)。
-
-帧率显示旁边有一个 **电量指示**（Battery indicator，在「画面与音频」中）：可设为关闭、显示在帧率框内，或单独显示在一个框里。
-
-**触控操作：** Android 上默认开启。左上角的「主页」按钮打开主机设置菜单，菜单本身支持触屏：点按行、数字行用 `−`/`+` 调节、拖动列表滚动，底部固定显示 **返回**（Back）与 **保存**（Save）按钮，文本输入使用屏幕键盘；设置中的 **触控**（Touch）标签页可选择 32 套图标与 8 种外观、调节不透明度，并打开布局编辑器，**重置布局**（Reset layout）恢复默认。主页按钮下方的铁砧（`anvil`）小按钮用于打开 **Forge 菜单**（插件的设置），与 Forge 菜单键效果相同。图标会跟随手中的武器、狩猎风格和猎猫变化，触控控件不会妨碍点击游戏自身的菜单；手柄仍然可以同时使用。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
-
-Android 上的菜单中没有「重启」（应用无法自行重新启动）：请使用「退出游戏」后再重新打开。从 PC 版迁移存档时，复制 `%APPDATA%\MHGUXX-Relink\save\save_0\`（Linux：`~/.local/share/MHGUXX-Relink/save/save_0/`）中的内容即可。从 Switch 迁移时，使用与 PC 版相同的文件。请时不时把 `save/save_0/` 复制回 PC 作为备份。
-
-在默认的大厅服务器（`hub.mekcck.online`）上，Android 上的公开互联网集会所与 PC 玩家共享。填写同一个匹配密钥（设置菜单的「网络」标签页）的好友仍然只会看到彼此的集会所。
-
-更新时，直接把新版 APK 覆盖安装在旧版之上即可：你的游戏文件、存档和设置都会保留。**不要先卸载**。卸载会删除整个 `files` 文件夹，包括游戏文件和存档。Android 可能会询问是否保留应用数据；如果你打算重新安装，请选择保留。
 
 <a id="harmonyos"></a>
 
