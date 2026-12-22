@@ -144,8 +144,8 @@ export class SaveArchive {
     v.setUint16(14, 0, true);
     v.setUint32(18, 0, true);  // crc, filled later
     v.setUint32(22, 0, true);
-    v.setUint32(26, 0, true);
-    v.setUint16(28, 6, true);
+    v.setUint16(26, 6, true);  // nameLen（ZIP 规范 26-27；此前错位成 26=0/28=6 导致解析出空名称条目）
+    v.setUint16(28, 0, true);  // extraLen
     a.set([0x73, 0x79, 0x73, 0x74, 0x65, 0x6d], 30);  // "system"
     return a;
   }
@@ -163,13 +163,13 @@ export class SaveArchive {
     v.setUint16(16, 0, true);
     v.setUint32(20, 0, true);
     v.setUint32(24, 0, true);
-    v.setUint32(28, 0, true);
-    v.setUint16(32, 6, true);
-    v.setUint16(34, 0, true);
-    v.setUint16(36, 0, true);
-    v.setUint16(38, 0, true);
-    v.setUint16(40, 0, true);
-    v.setUint32(42, 0, true);
+    v.setUint16(28, 6, true);  // nameLen（规范 28-29）
+    v.setUint16(30, 0, true);  // extraLen（30-31）
+    v.setUint16(32, 0, true);  // commentLen（32-33）
+    v.setUint16(34, 0, true);  // disk start
+    v.setUint16(36, 0, true);  // internal attrs
+    v.setUint32(38, 0, true);  // external attrs
+    v.setUint32(42, 0, true);  // local header offset
     a.set([0x73, 0x79, 0x73, 0x74, 0x65, 0x6d], 46);
     return a;
   }
