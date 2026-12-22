@@ -4,6 +4,13 @@
 
 > Esta es una traducción de las [preguntas frecuentes en inglés](FAQ.md). Si no coinciden, manda la versión en inglés.
 
+## ¿Dónde descargo las builds compiladas?
+
+Las builds compiladas **no** se publican en este repositorio ni en GitHub Releases. Se distribuyen a través de nuestro
+**netdisk** (los reenvíos del netdisk ayudan a mantener los costes de desarrollo); consulta el anuncio de la comunidad
+o pide la dirección de descarga a los mantenedores. Este repositorio es solo de código: también puedes compilarlo tú
+mismo (consulta la sección Compilar desde el código fuente del README).
+
 ## ¿Cómo paso mis partidas guardadas desde un emulador?
 
 Inicia MHGUXX-Relink una vez para que se cree la carpeta de guardado. Deberías tener una carpeta de guardado en esta
@@ -19,14 +26,10 @@ compatibles entre MHGUXX-Relink y los emuladores, y siempre lo serán.
 
 ## ¿Cómo me mantengo al día con las actualizaciones?
 
-Puedes iniciar el juego con `mhguxx-relink-updater.exe` en Windows (o simplemente `mhguxx-relink-updater` en Linux). Si hay
-una actualización disponible, el juego se actualizará; si no, se iniciará automáticamente. Puedes usarlo como acceso
-directo principal para iniciar el juego, o simplemente ejecutarlo de vez en cuando.
-
-El actualizador funciona por completo con mando, así que, por ejemplo, puedes ponerlo como forma predeterminada de
-iniciar el juego en Steam Deck.
-
-En Android, para actualizar tendrás que descargar el APK más reciente e instalarlo.
+Las builds nuevas se publican en nuestro netdisk. Descarga el paquete nuevo y descomprímelo sobre los archivos
+antiguos (Windows/Linux), o instala el APK nuevo encima de la app antigua (Android/teléfono HarmonyOS): las partidas,
+mods, archivos del juego y ajustes se conservan. El actualizador automático de GitHub (`mhguxx-relink-updater`) no se
+usa para esta distribución.
 
 ## ¿Cómo juego solo con amigos?
 
@@ -52,8 +55,9 @@ Táctil de los ajustes (botón de engranaje o F1). Un mando también funciona a 
 `com.mhgu.relink.ohos`). Los controles táctiles, ajustes, guardado en la nube, mods y el trabajo de interfaz del port
 Android se comparten o están alineados. Pasos de compilación, firma e instalación y notas de dispositivo:
 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md),
-[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). Las descargas de Releases incluyen por ahora Windows, Linux
-y Android; las builds para teléfonos HarmonyOS se compilan desde el código fuente con la cadena de herramientas OHOS, y
+[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). No se publican builds compiladas en este repositorio ni en
+GitHub Releases: las builds para Windows, Linux, Android y teléfonos HarmonyOS se distribuyen mediante nuestro netdisk
+(las de teléfonos HarmonyOS también se pueden compilar desde el código fuente con la cadena de herramientas OHOS), y
 sigues necesitando tus propios archivos `exefs`/`romfs`. **HarmonyOS PC está en investigación y todavía no es
 compatible.**
 

@@ -7,8 +7,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a> · <b>한국어</b></p>
 
 <p align="center">
-  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relink?style=flat-square&label=%EB%A6%B4%EB%A6%AC%EC%8A%A4&labelColor=1d1e22&color=c58a2e" alt="최신 릴리스"></a>
-  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relink/total?style=flat-square&label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&labelColor=1d1e22&color=c58a2e" alt="전체 릴리스 다운로드 수"></a>
+  <a href="#설치"><img src="https://img.shields.io/badge/builds-netdisk%20only-c58a2e?style=flat-square&labelColor=1d1e22" alt="컴파일된 빌드는 저장소가 아닌 netdisk로 배포됩니다"></a>
   <a href="#요구-사항"><img src="https://img.shields.io/badge/%ED%94%8C%EB%9E%AB%ED%8F%BC-Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20HarmonyOS-c58a2e?style=flat-square&labelColor=1d1e22" alt="플랫폼: Windows, Linux, Android, HarmonyOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relink?style=flat-square&label=%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4&labelColor=1d1e22&color=c58a2e" alt="라이선스: MulanPSL-2.0"></a>
   <a href="https://github.com/MHRelink/MHGUXX-Relink/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relink?style=flat-square&label=%EC%8A%A4%ED%83%80&labelColor=1d1e22&color=c58a2e" alt="GitHub 스타"></a>
@@ -20,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><b>다운로드</b></a> ·
+  <a href="#설치"><b>다운로드</b></a> ·
   <a href="#설치">설치</a> ·
   <a href="#android">Android</a> ·
   <a href="#harmonyos">HarmonyOS</a> ·
@@ -87,9 +86,7 @@ Windows, Linux, Android, HarmonyOS 휴대폰에서 다시 구현했으며 렌더
 
 ## 설치
 
-[Releases 페이지에서 미리 빌드된 최신 릴리스를 다운로드하세요. 사용할 플랫폼에 맞는 ZIP 파일을 받았는지 꼭 확인하세요.](https://github.com/MHRelink/MHGUXX-Relink/releases)
-
-Releases에는 Windows, Linux, Android 패키지가 제공되며, **HarmonyOS 휴대폰** 빌드는 현재 OHOS 툴체인으로 소스에서 빌드합니다([HarmonyOS](#harmonyos) 참고).
+**이 저장소는 소스 코드만 제공합니다.** 이 저장소와 GitHub Releases에는 컴파일된 프로그램, 설치 파일, APK, HAP 또는 기타 빌드 산출물을 게시하지 않습니다. 컴파일된 빌드(Windows, Linux, Android, HarmonyOS 휴대폰)는 우리 **netdisk**를 통해 배포하며, netdisk 재전송이 개발 비용 유지에 쓰입니다. 다운로드 주소는 커뮤니티 공지에서 확인하거나 관리자에게 문의하세요. [소스에서 빌드](#소스에서-빌드하기)도 가능합니다.
 
 Monster Hunter Generations Ultimate 1.4.0의 `exefs`와 `romfs` 폴더가 필요합니다. Ryujinx를 쓰고 있었다면 게임을 우클릭해(1.4.0 타이틀 업데이트가 적용되어 있는지 확인하세요) 패치가 적용된 상태로 게임 파일을 추출(Extract)할 수 있습니다. Yuzu에도 비슷한 기능이 있으며, 다른 도구로 게임 파일을 추출해도 됩니다.
 
@@ -121,12 +118,7 @@ Monster Hunter Generations Ultimate 1.4.0의 `exefs`와 `romfs` 폴더가 필요
 
 ### 최신 버전 유지
 
-릴리스는 꽤 자주 나올 수 있습니다. 자동으로 업데이트하려면 `mhguxx-relink-updater.exe`(Linux에서는 `mhguxx-relink-updater`)를 실행하세요. 업데이터는 컨트롤러를 지원하므로 기본 바로 가기로 쓰거나 비 Steam 게임으로 추가해도 괜찮습니다.
-
-- 업데이터는 항상 GitHub의 최신 릴리스를 확인합니다. 가끔 프리릴리스가 올라오기도 하지만, 문제가 있을 수 있으므로 자동 업데이터는 이를 제공하지 않습니다.
-- 업데이트할 때는 리컴프 파일만 교체되며, 다른 모든 폴더(`data`, `mods` 등 포함)는 그대로 유지됩니다.
-- 자동 업데이터의 동작은 설정에서 바꿀 수 있습니다.
-- 문제가 생기면 `updater.log`에서 자세한 정보를 확인할 수 있습니다.
+새 빌드는 우리 netdisk에 게시됩니다. 업데이트하려면 새 패키지를 내려받아 기존 파일 위에 압축을 풀거나(Windows/Linux), 새 APK를 기존 앱 위에 설치하세요(Android/HarmonyOS 휴대폰). 세이브, 모드, 게임 파일, 설정은 그대로 유지됩니다. GitHub 릴리스 자동 업데이터(`mhguxx-relink-updater`)는 이 배포에 사용하지 않습니다. 저장소와 GitHub Releases에 컴파일된 산출물을 게시하지 않기 때문입니다.
 
 ### 파일 위치
 
@@ -153,9 +145,8 @@ Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일
 - 컨트롤러(블루투스 또는 USB) 또는 화면 터치 조작(Android에서 기본 켜짐; 32세트 아이콘, 레이아웃 편집기, 터치에 맞춘 설정 메뉴는 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) 참고).
 - 게임 파일을 위한 약 13GB의 여유 공간(앱이 다른 폴더에서 파일을 복사해 오는 동안에는 26GB).
 
-1. [Releases 페이지](https://github.com/MHRelink/MHGUXX-Relink/releases)에서 `Android-MHGUXX-Relink.<버전>.apk`를
-   다운로드해 기기에서 여세요. 처음에는 Android가 브라우저나 파일 관리자에서 앱을 설치하도록 허용할지
-   묻습니다.
+1. 우리 netdisk에서 `Android-MHGUXX-Relink.<버전>.apk`를 내려받아 기기에서 여세요. 처음에는 Android가 브라우저나
+   파일 관리자에서 앱을 설치하도록 허용할지 묻습니다.
 2. 게임의 `exefs`와 `romfs` 폴더를 기기의 아무 곳(예: `Download` 폴더나 SD 카드)에 한 폴더 안에 함께 넣으세요.
    **MHGUXX-Relink**를 실행하면 게임 파일을 찾을 수 없다는 메시지와 함께 **Import game files**(게임 파일 가져오기)를 제안합니다.
    `exefs`와 `romfs`가 들어 있는 폴더를 선택하면 앱이 자체 폴더로 복사합니다(몇 분 걸립니다). 복사가 끝나면
@@ -196,8 +187,9 @@ Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일
 설정 메뉴, 클라우드 저장, 모드 등은 Android 포트와 런타임을 공유하거나 맞춰져 있습니다. 빌드·서명·설치 단계와
 실기기 검증 기록은 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md),
 [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)를
-참고하세요. 현재 Releases에는 Windows, Linux, Android 패키지가 올라가 있으며, HarmonyOS 휴대폰 빌드는 OHOS 툴체인으로
-소스에서 빌드합니다. 게임 파일(`exefs`, `romfs`)은 여전히 직접 준비해야 합니다.
+참고하세요. 이 저장소와 GitHub Releases에는 컴파일된 빌드를 게시하지 않으며, Windows, Linux, Android, HarmonyOS 휴대폰
+빌드는 우리 netdisk를 통해 배포합니다(HarmonyOS 휴대폰 빌드는 OHOS 툴체인으로 소스에서 빌드할 수도 있습니다).
+게임 파일(`exefs`, `romfs`)은 여전히 직접 준비해야 합니다.
 
 **HarmonyOS PC는 연구 중**이며 아직 지원되지 않습니다. 현재 저장소에는 HarmonyOS PC용 빌드나 설치 방법이 없습니다.
 
@@ -549,7 +541,7 @@ Linux 빌드는 FFmpeg 버전에 상관없이(설치되어 있지 않아도) 어
 <details>
 <summary>관리자용: 릴리스 빌드 및 게시</summary>
 
-`make dist VERSION=<릴리스 태그>`는 해당 버전으로 모든 것을 빌드하고 GitHub용으로 패키징합니다:
+`make dist VERSION=<릴리스 태그>`는 해당 버전으로 모든 것을 빌드하고 배포용으로 패키징합니다:
 
 ```bash
 git fetch --tags                          # (릴리스 사이의 빌드가 마지막 릴리스를 알 수 있도록)
@@ -572,16 +564,12 @@ Windows에서 Android SDK가 설치되어 있으면([docs/research/android.md](d
 플레이어가 먼저 앱을 제거해야 하고, 제거하면 게임 파일과 세이브가 삭제됩니다. (`make PLATFORM=android
 release-key`로 한 번 만들었습니다.)
 
-아카이브(와 APK)를 태그가 정확히 그 버전(`0.10.4`, `v` 없이)인 GitHub 릴리스에 프리릴리스가 아닌
-일반 릴리스로 업로드하세요. 업데이터는 GitHub의 "latest" 릴리스만 확인하고, 그 태그를 자신의 버전과
-숫자로 비교하며(0.10.10이 0.10.9보다 최신), `Windows-`(`.zip`) 또는 `Linux-`
-(`.tar.gz`, 없으면 `.zip`. 0.11.4까지 쓰던 이름인 `ArchLinux-`도 포함)로 시작하는 에셋을 고릅니다. GitHub는 업로드마다 SHA-256을 기록하며, 업데이터가 이를 검증합니다. 문제가 있는 릴리스를
-보류하려면 초안이나 프리릴리스로 바꾸세요. 그러면 업데이터는 이전 릴리스를 최신으로 봅니다.
+아카이브(와 APK/HAP)는 저장소나 GitHub Releases가 아니라 우리 **netdisk**에 업로드하세요. 저장소는 소스 전용으로
+유지하며, netdisk 재전송이 개발 비용 유지에 쓰입니다. 패키지 버전은 태그와 맞추세요. 이 빌드에는 GitHub
+릴리스/자동 업데이터 흐름을 사용하지 않습니다.
 
-버전은 `git describe --tags`에서 가져옵니다. 정확히 태그와 일치하지 않는 빌드(`0.10.3-4-gabc1234`)는 스스로
-업데이트하지 않으므로, 개발 빌드가 릴리스로 교체되는 일은 없습니다(`--update-force`로 무시할 수 있습니다). 업데이터 테스트용
-옵션: `--update-no-launch`(업데이트 후 게임을 실행하지 않음), `MHGU_UPDATE_API=<url>`(다른 "latest
-release" 주소).
+버전은 `git describe --tags`에서 나옵니다. 태그와 정확히 일치하지 않는 빌드(`0.10.3-4-gabc1234`)는 개발
+빌드이므로 릴리스로 배포하지 마세요.
 
 `make`는 배포본에 반드시 포함해야 하는 모든 것으로 `licenses\`를 채웁니다: 이 프로젝트의 `LICENSE.txt`(MulanPSL-2.0),
 `THIRD_PARTY_NOTICES.txt`(서드파티 고지, 업스트림 및 원 기여 출처 표시, 함께 컴파일된 코드), FFmpeg 라이선스, 그리고 Windows에서는 함께 배포하는 DLL과 링크된 라이브러리의 바탕이 되는
@@ -655,7 +643,7 @@ Mesa의 소프트웨어 드라이버를 사용하세요. WSLg에서는 마우스
 | --- | --- |
 | `tools/` | 리컴파일러: `lifter.py`(ARM → C), `neon.py`(NEON / VFP), `gen.py`(모듈 전체), `nso.py`, 테스트 및 분석 도구 |
 | `runtime/` | 호스트 측: CPU 상태, 커널과 스레드, Switch 서비스(`services/`, `hle/`), 네트워킹(`net/`), Vulkan 기반 NVN 그래픽 API(`nvn/`), 설정, 입력, 모드, 터치 조작과 Windows 클라우드 패널 |
-| `updater/` | `mhguxx-relink-updater`: GitHub의 최신 릴리스를 게임 폴더에 설치한 뒤 게임을 실행 |
+| `updater/` | `mhguxx-relink-updater`: GitHub 릴리스 업데이터. 우리 컴파일 빌드는 netdisk로 배포하므로 사용하지 않습니다 |
 | `docs/` | `STATUS.md`: 진행 상황, 설계 메모, 리버스 엔지니어링 결과, 디버그 옵션; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | Android 앱: 매니페스트, Java 액티비티(MHGU CLOUD 화면과 `mhsave` 변환기 포함), `android/libs/` 클라우드 JAR, APK 빌드(`apk.mk`) |
 | `ohos/` | HarmonyOS(OHOS) 포트: 런타임 빌드 규칙(`ohos/ohos.mk`), HAP 런처 프로젝트(`ohos/mhgu-hap/`), 빌드/서명 스크립트, 검증·파리티 기록(`ohos/docs/`, `docs/PORT-OHOS-MIGRATION.md`, `docs/PARITY-ANDROID-OHOS.md`) |

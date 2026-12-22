@@ -7,8 +7,7 @@
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center">
-  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relink?style=flat-square&label=release&labelColor=1d1e22&color=c58a2e" alt="Latest release"></a>
-  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relink/total?style=flat-square&label=downloads&labelColor=1d1e22&color=c58a2e" alt="Downloads of all releases"></a>
+  <a href="#installation"><img src="https://img.shields.io/badge/builds-netdisk%20only-c58a2e?style=flat-square&labelColor=1d1e22" alt="Compiled builds are distributed via netdisk, not in this repository"></a>
   <a href="#requirements"><img src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20HarmonyOS-c58a2e?style=flat-square&labelColor=1d1e22" alt="Platforms: Windows, Linux, Android and HarmonyOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relink?style=flat-square&labelColor=1d1e22&color=c58a2e" alt="License: MulanPSL-2.0"></a>
   <a href="https://github.com/MHRelink/MHGUXX-Relink/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relink?style=flat-square&label=stars&labelColor=1d1e22&color=c58a2e" alt="GitHub stars"></a>
@@ -20,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><b>Download</b></a> ·
+  <a href="#installation"><b>Download</b></a> ·
   <a href="#installation">Install</a> ·
   <a href="#android">Android</a> ·
   <a href="#harmonyos">HarmonyOS</a> ·
@@ -87,9 +86,7 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 
 ## Installation
 
-[Download the latest prebuilt release from the Releases page. Make sure you download the right ZIP file for your desired platform.](https://github.com/MHRelink/MHGUXX-Relink/releases)
-
-Windows, Linux and Android packages are in the Releases downloads; **HarmonyOS phone** builds are currently built from source with the OHOS toolchain (see [HarmonyOS](#harmonyos)).
+**This repository is source only.** No compiled programs, installers, APKs, HAPs or other build artifacts are published in this repository or in GitHub Releases. Compiled builds (Windows, Linux, Android and HarmonyOS phones) are distributed through our **netdisk** — netdisk reshares support the project's development costs; see our community post or ask the maintainers for the download address. You can also [build from source](#building-from-source).
 
 You need the `exefs` and `romfs` folders from Monster Hunter Generations Ultimate 1.4.0. If you are coming from Ryujinx, you can right-click the game (make sure the 1.4.0 title update is applied), and Extract the game files with the patches pre-applied. Similar functionality also exists in Yuzu, or you can use other tools to extract the game files.
 
@@ -121,14 +118,7 @@ You may be able to extract the files with another tool, just make sure that you 
 
 ### Staying up to date
 
-Releases may come out pretty often. To update automatically, start `mhguxx-relink-updater.exe` (`mhguxx-relink-updater` on Linux). The updater has controller support, so you can safely use it as your main shortcut or add it as a non-Steam game.
-
-- The updater always checks against the latest release on GitHub. Sometimes pre-releases might be available, these won't be offered by the auto-updater since they might be broken.
-- Only the recomp files are replaced on update, all other folders (including `data` and `mods` and such) are kept.
-- When an update is found (with `Updates = Ask`, the default), choose **Update & launch** to start the game right after, or **Update only** to just install it: the updater then shows "Updated to …" with a **Close** button instead of starting the game. **Not now** starts the game without updating.
-- To never start the game from the updater, add `--update-no-launch` to its shortcut. It then closes by itself once the update is installed.
-- You can change the auto-updater behavior in the settings.
-- If you run into any issues, `updater.log` has more information.
+New builds are posted on our netdisk. To update, download the new package from there and unpack it over the old files (Windows/Linux) or install the new APK over the old app (Android/HarmonyOS phone); saves, mods, game files and settings stay. The GitHub-release auto-updater (`mhguxx-relink-updater`) is not used for this distribution, because no compiled assets are published in the repository or on GitHub Releases.
 
 ### Where things are
 
@@ -156,8 +146,7 @@ To import your existing saves from the Switch, put the `system` and `system_back
   editor and touch-friendly settings menu are described in [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)).
 - About 13 GB of free storage for the game files (26 GB while the app copies them in from another folder).
 
-1. Download `Android-MHGUXX-Relink.<version>.apk` from the
-   [Releases page](https://github.com/MHRelink/MHGUXX-Relink/releases) and open it on the device. Android asks you to
+1. Download `Android-MHGUXX-Relink.<version>.apk` from our netdisk and open it on the device. Android asks you to
    allow installing apps from your browser or file manager the first time.
 2. Put the game's `exefs` and `romfs` folders anywhere on the device (for example in `Download`, or on an SD card),
    both in one folder. Start **MHGUXX-Relink**: it says the game files were not found and offers **Import game files**.
@@ -199,9 +188,9 @@ Android's own folder picker follows the system language. Other system languages 
 touch controls, settings menu, cloud saves, mods and the Android-side layout/UI work are shared or aligned with the
 Android port; the build, signing and installation steps and the device validation notes are in
 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)
-and [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). The Releases downloads currently contain the Windows,
-Linux and Android packages; HarmonyOS phone builds are made from source with the OHOS toolchain. You still need your
-own `exefs` and `romfs` game files.
+and [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). Compiled builds are not published in this repository or GitHub Releases: Windows, Linux, Android and HarmonyOS phone
+builds are distributed through our netdisk (HarmonyOS phone builds can also be built from source with the OHOS
+toolchain). You still need your own `exefs` and `romfs` game files.
 
 **HarmonyOS PC is under research** and is not supported yet; there is no build or installation path for it in this
 repository today.
@@ -579,7 +568,7 @@ distribution package would; that build then only runs with that FFmpeg version.
 <details>
 <summary>For maintainers: building and publishing a release</summary>
 
-`make dist VERSION=<the release's tag>` builds everything with that version and packs it for GitHub:
+`make dist VERSION=<the release's tag>` builds everything with that version and packs it for distribution:
 
 ```bash
 git fetch --tags                          # (so builds between releases know the last one)
@@ -602,16 +591,12 @@ makes releases. `make dist` stops when the key isn't there; it never makes a new
 players have to uninstall first, and uninstalling deletes their game files and saves. (`make PLATFORM=android
 release-key` made it once.)
 
-Upload the archives (and the APK) to a GitHub release whose tag is exactly that version (`0.10.4`, no `v`), as a normal release,
-not a pre-release. The updater only looks at GitHub's "latest" release, compares its tag with its own version as
-numbers (0.10.10 is newer than 0.10.9), and picks the asset starting with `Windows-` (`.zip`) or `Linux-`
-(`.tar.gz`, else `.zip`; `ArchLinux-`, the name up to 0.11.4, as well). GitHub records each upload's SHA-256, which the updater checks. To hold a broken release
-back, make it a draft or pre-release: the updater then sees the previous one as the latest.
+Upload the archives (and the APK/HAP) to our **netdisk**, not to the repository or GitHub Releases: the repository
+stays source only, and netdisk reshares support the project's development costs. Keep the package version consistent
+with the tag. The GitHub-release/auto-updater flow is not used for these builds.
 
-The version comes from `git describe --tags`. A build that isn't exactly a tag (`0.10.3-4-gabc1234`) never updates
-itself, so a development build is never replaced by a release (`--update-force` overrides that). Options for testing
-the updater: `--update-no-launch` (don't start the game afterwards) and `MHGU_UPDATE_API=<url>` (another "latest
-release" address).
+The version comes from `git describe --tags`; a build that isn't exactly a tag (`0.10.3-4-gabc1234`) is a development
+build and should not be distributed as a release.
 
 `make` fills `licenses\` with everything a copy has to carry: this project's `LICENSE.txt` (MulanPSL-2.0),
 `THIRD_PARTY_NOTICES.txt` (third-party notices, upstream and original-contribution attribution/MIT notices and code compiled in), FFmpeg's license, and on Windows
@@ -689,7 +674,7 @@ buttons), and screenshots come out black there.
 | --- | --- |
 | `tools/` | the recompiler: `lifter.py` (ARM to C), `neon.py` (NEON / VFP), `gen.py` (whole modules), `nso.py`, test and research tools |
 | `runtime/` | the host side: CPU state, kernel and threads, Switch services (`services/`, `hle/`), networking (`net/`), the NVN graphics API on Vulkan (`nvn/`), settings, input, mods, the touch controls and the Windows cloud panel |
-| `updater/` | `mhguxx-relink-updater`: installs the latest GitHub release over the game folder, then starts the game |
+| `updater/` | `mhguxx-relink-updater`: the GitHub-release updater; our compiled builds are distributed via netdisk, so it is not used for them |
 | `docs/` | `STATUS.md`: progress, design notes, reverse-engineering findings, debug options; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | the Android app: manifest, Java activities (including the MHGU CLOUD screen and `mhsave` converters), `android/libs/` cloud JARs and the APK build (`apk.mk`) |
 | `ohos/` | the HarmonyOS (OHOS) port: runtime build rules (`ohos/ohos.mk`), the HAP launcher project (`ohos/mhgu-hap/`), build/sign scripts and validation/parity notes (`ohos/docs/`, `docs/PORT-OHOS-MIGRATION.md`, `docs/PARITY-ANDROID-OHOS.md`) |

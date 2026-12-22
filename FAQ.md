@@ -2,6 +2,13 @@
 
 # Frequently Asked Questions
 
+## Where do I download the compiled builds?
+
+Compiled builds are **not** published in this repository or on GitHub Releases. They are distributed through our
+**netdisk** (netdisk reshares support the project's development costs); see our community post or ask the maintainers
+for the download address. This repository is source only — you can also build it yourself (see the README's Building
+from source section).
+
 ## How do I transfer my savegames from an emulator?
 
 Run MHGUXX-Relink once to generate the save folder. You should have a save folder in the following location:
@@ -15,11 +22,9 @@ If you want to go back to playing on an emulator, simply copy these savegames ba
 
 ## How do I keep up with updates?
 
-You can launch the game with `mhguxx-relink-updater.exe` on Windows (or just `mhguxx-relink-updater` on Linux). The game will update if one is available, if not, it will automatically start. You can use this as the default launch shortcut, or just run it occasionally.
-
-The updater is fully controller-enabled, so you can set it as default way to launch the game on Steam Deck for example.
-
-On Android, you will have to download the latest APK and install it to update.
+New builds are posted on our netdisk. Download the new package from there and unpack it over the old files
+(Windows/Linux), or install the new APK over the old app (Android/HarmonyOS phone): saves, mods, game files and
+settings stay. The GitHub-release auto-updater (`mhguxx-relink-updater`) is not used for this distribution.
 
 ## How do I play only with friends?
 
@@ -33,7 +38,7 @@ Android and HarmonyOS phone builds have on-screen touch controls, on by default:
 
 ## Does it run on HarmonyOS phones? What about HarmonyOS PC?
 
-**HarmonyOS phones are supported** through the OHOS port in `ohos/`: the same runtime is built as `libmhgucore.so` (`make PLATFORM=ohos`) and started by the native HAP launcher in `ohos/mhgu-hap` (bundle `com.mhgu.relink.ohos`). Touch controls, settings, cloud saves, mods and the Android-side UI work are shared or aligned with Android. Build/sign/install steps and device notes: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). The Releases downloads currently contain the Windows, Linux and Android packages; HarmonyOS phone builds are made from source with the OHOS toolchain, and you still need your own `exefs`/`romfs` game files. **HarmonyOS PC is under research and not supported yet.**
+**HarmonyOS phones are supported** through the OHOS port in `ohos/`: the same runtime is built as `libmhgucore.so` (`make PLATFORM=ohos`) and started by the native HAP launcher in `ohos/mhgu-hap` (bundle `com.mhgu.relink.ohos`). Touch controls, settings, cloud saves, mods and the Android-side UI work are shared or aligned with Android. Build/sign/install steps and device notes: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). Compiled builds are not published in this repository or GitHub Releases: Windows, Linux, Android and HarmonyOS phone builds are distributed via our netdisk (HarmonyOS phone builds can also be built from source with the OHOS toolchain), and you still need your own `exefs`/`romfs` game files. **HarmonyOS PC is under research and not supported yet.**
 
 ## Can I play with friends who are on an emulator?
 

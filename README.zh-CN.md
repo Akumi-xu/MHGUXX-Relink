@@ -7,8 +7,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.es.md">Español</a> · <b>简体中文</b> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center">
-  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relink?style=flat-square&label=%E7%89%88%E6%9C%AC&labelColor=1d1e22&color=c58a2e" alt="最新版本"></a>
-  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relink/total?style=flat-square&label=%E4%B8%8B%E8%BD%BD%E9%87%8F&labelColor=1d1e22&color=c58a2e" alt="所有版本的下载量"></a>
+  <a href="#安装"><img src="https://img.shields.io/badge/builds-netdisk%20only-c58a2e?style=flat-square&labelColor=1d1e22" alt="编译好的版本通过网盘分发，不在仓库发布"></a>
   <a href="#系统要求"><img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20HarmonyOS-c58a2e?style=flat-square&labelColor=1d1e22" alt="平台：Windows、Linux、Android 和 HarmonyOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relink?style=flat-square&label=%E8%AE%B8%E5%8F%AF%E8%AF%81&labelColor=1d1e22&color=c58a2e" alt="许可证：MulanPSL-2.0"></a>
   <a href="https://github.com/MHRelink/MHGUXX-Relink/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relink?style=flat-square&label=%E6%98%9F%E6%A0%87&labelColor=1d1e22&color=c58a2e" alt="GitHub 星标"></a>
@@ -20,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><b>下载</b></a> ·
+  <a href="#安装"><b>下载</b></a> ·
   <a href="#安装">安装</a> ·
   <a href="#android">Android</a> ·
   <a href="#harmonyos">鸿蒙</a> ·
@@ -84,9 +83,7 @@
 
 ## 安装
 
-[从 Releases 页面下载最新的预编译版本。请确认下载的是对应你所用平台的 ZIP 文件。](https://github.com/MHRelink/MHGUXX-Relink/releases)
-
-Releases 目前提供 Windows、Linux 和 Android 安装包；**鸿蒙手机**版目前使用 OHOS 工具链从源码构建（参见 [鸿蒙](#harmonyos)）。
+**本仓库只提供源代码。** 本仓库和 GitHub Releases 都不发布任何编译好的程序、安装包、APK、HAP 或其他构建产物。编译好的版本（Windows、Linux、Android、鸿蒙手机）通过我们的**网盘**发布——网盘转存用于维持开发开支；下载地址见社区公告或向维护者获取。也可以[从源码构建](#从源码构建)。
 
 你需要怪物猎人 XX 超究极版 1.4.0 的 `exefs` 和 `romfs` 文件夹。如果你用的是 Ryujinx，可以右键点击游戏（确保已安装 1.4.0 更新），然后选择提取游戏文件并预先打好补丁。Yuzu 也有类似功能，你也可以用其他工具提取游戏文件。
 
@@ -117,12 +114,7 @@ Releases 目前提供 Windows、Linux 和 Android 安装包；**鸿蒙手机**�
 
 ### 保持最新
 
-新版本可能发布得相当频繁。如需自动更新，请运行 `mhguxx-relink-updater.exe`（Linux 上为 `mhguxx-relink-updater`）。更新器支持手柄操作，所以你可以放心地把它当作主快捷方式，或者添加为非 Steam 游戏。
-
-- 更新器始终以 GitHub 上的最新正式版本为准。有时会有预发布版本，但它们可能存在问题，所以自动更新器不会提供它们。
-- 更新时只替换重编译程序本身的文件，其他所有文件夹（包括 `data`、`mods` 等）都会保留。
-- 你可以在设置中更改自动更新器的行为。
-- 如果遇到任何问题，`updater.log` 中有更多信息。
+新版本会发布在我们的网盘上。更新时，从网盘下载新包并覆盖解压到旧文件上（Windows/Linux），或把新 APK 覆盖安装到旧应用上（Android/鸿蒙手机）；存档、模组、游戏文件和设置都会保留。GitHub release 自动更新器（`mhguxx-relink-updater`）不用于本项目的分发——本仓库和 GitHub Releases 都不发布编译产物。
 
 ### 文件位置
 
@@ -147,7 +139,7 @@ Releases 目前提供 Windows、Linux 和 Android 安装包；**鸿蒙手机**�
 - 一个手柄（蓝牙或 USB），或屏幕触控（Android 上默认开启；32 套图标、布局编辑器和触屏友好的设置菜单见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)）。
 - 约 13 GB 的可用存储空间存放游戏文件（应用从其他文件夹复制文件期间需要 26 GB）。
 
-1. 从 [Releases 页面](https://github.com/MHRelink/MHGUXX-Relink/releases)下载 `Android-MHGUXX-Relink.<version>.apk`，并在设备上打开它。第一次安装时，Android 会要求你允许浏览器或文件管理器安装应用。
+1. 从我们的网盘下载 `Android-MHGUXX-Relink.<version>.apk`，并在设备上打开它。第一次安装时，Android 会要求你允许浏览器或文件管理器安装应用。
 2. 把游戏的 `exefs` 和 `romfs` 文件夹放在设备上的任意位置（例如 `Download` 中，或 SD 卡上），两者放在同一个文件夹里。启动 **MHGUXX-Relink**：它会提示找不到游戏文件，并提供 **Import game files**（导入游戏文件）选项。选择包含 `exefs` 和 `romfs` 的文件夹，应用会把它们复制到自己的文件夹中（需要几分钟）。之后你可以删除自己那份副本。
 
    空间不够，或者文件在 U 盘或 SD 卡上？那就改选 **Use where they are**（在原位置使用）：不会复制任何文件，游戏直接从那个文件夹读取，所以游玩期间该驱动器必须保持连接。Android 会要求你为应用开启“所有文件访问权限”。如果是大容量 U 盘，第一次启动可能需要几分钟。
@@ -174,7 +166,7 @@ Releases 目前提供 Windows、Linux 和 Android 安装包；**鸿蒙手机**�
 
 ### 鸿蒙（HarmonyOS）
 
-**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置界面、云存档、模组等与 Android 端共用运行时或已对齐；编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md) 与 [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。当前 Releases 提供的安装包是 Windows、Linux 和 Android；鸿蒙手机版目前用 OHOS 工具链从源码构建。仍然需要你自己的 `exefs`、`romfs` 游戏文件。
+**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置界面、云存档、模组等与 Android 端共用运行时或已对齐；编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md) 与 [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。本仓库和 GitHub Releases 不发布编译产物；Windows、Linux、Android 和鸿蒙手机版通过我们的网盘发布（鸿蒙手机版也可以用 OHOS 工具链从源码构建）。仍然需要你自己的 `exefs`、`romfs` 游戏文件。
 
 **鸿蒙 PC 正在研究中**，暂不支持；目前仓库里没有鸿蒙 PC 的构建或安装方式。
 
@@ -430,7 +422,7 @@ make -j4 GAME=/c/path/to/game      # compile everything into build/
 <details>
 <summary>面向维护者：构建并发布一个版本</summary>
 
-`make dist VERSION=<the release's tag>` 会以该版本号构建所有内容，并打包用于 GitHub：
+`make dist VERSION=<the release's tag>` 会以该版本号构建所有内容，并打包用于分发：
 
 ```bash
 git fetch --tags                          # (so builds between releases know the last one)
@@ -441,9 +433,9 @@ make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 
 在 Windows 上，如果安装了 Android SDK（见 [docs/research/android.md](docs/research/android.md)），`make dist` 还会生成 `dist\Android-MHGUXX-Relink.0.10.4.apk`：仅限 arm64，内含 `pipelines.list`、`licenses`、`touch-icons`、MHGU CLOUD 界面（含 `android/libs/`）和赠送存档，并用发布密钥签名。`ANDROID_DIST=` 可跳过它。Android 只会安装与已安装应用使用同一密钥签名的更新，所以每个版本都需要这个密钥：`%USERPROFILE%\.android\mhguxx-relink-release.keystore`，以及同目录下 `mhguxx-relink-release.keystore.pass` 中的密码。请备份好这两个文件，并把它们复制到每台用于发布版本的 PC 上。密钥不存在时 `make dist` 会停止；它绝不会自行生成新密钥。换用新密钥意味着玩家必须先卸载，而卸载会删除他们的游戏文件和存档。（密钥是用 `make PLATFORM=android release-key` 生成过一次的。）
 
-把这些压缩包（以及 APK）上传到一个标签与版本号完全一致（`0.10.4`，不带 `v`）的 GitHub release，作为正式版本发布，而不是预发布版本。更新器只看 GitHub 的“latest”版本，把它的标签与自身版本按数字比较（0.10.10 比 0.10.9 新），并选择以 `Windows-`（`.zip`）或 `Linux-`（`.tar.gz`，否则 `.zip`；也包括 `ArchLinux-`，这是 0.11.4 及以前使用的名称）开头的文件。GitHub 会记录每个上传文件的 SHA-256，更新器会校验它。如果要撤回一个有问题的版本，把它改为草稿或预发布版本即可：更新器就会把上一个版本当作最新版本。
+把这些压缩包（以及 APK/HAP）上传到我们的**网盘**，不要上传到仓库或 GitHub Releases：本仓库保持仅源码，网盘转存用于维持开发开支。包内版本号应与标签一致。这些构建不使用 GitHub release/自动更新器流程。
 
-版本号来自 `git describe --tags`。不是恰好对应某个标签的构建（`0.10.3-4-gabc1234`）永远不会自我更新，因此开发版构建不会被正式版本替换（`--update-force` 可以强制更新）。用于测试更新器的选项：`--update-no-launch`（更新后不启动游戏）和 `MHGU_UPDATE_API=<url>`（另一个“latest release”地址）。
+版本号来自 `git describe --tags`；不是恰好对应标签的构建（`0.10.3-4-gabc1234`）属于开发版，不要作为正式版分发。
 
 `make` 会在 `licenses\` 中放入每份副本必须附带的全部内容：本项目的 `LICENSE.txt`（MulanPSL-2.0）、`THIRD_PARTY_NOTICES.txt`（第三方声明、上游与原贡献的署名/MIT 声明以及编译进程序的代码）、FFmpeg 的许可证，在 Windows 上还有附带 DLL 所对应的 MSYS2 软件包以及链接进程序的库的许可证。MHGU CLOUD 的第三方依赖声明以 `MHGUCloud-ThirdParty.txt` 分发（APK 的 `assets/licenses/` 中也有）。`licenses\README.txt` 列出了它们的版本以及对应源码的确切位置，并包含一份针对其中 LGPL DLL（libiconv，SDL3 使用它）源码的书面提供承诺：发布版本的人就是作出这项承诺的人，所以请把这些源码保留三年（其中给出的 MSYS2 地址是一份副本）。
 
@@ -488,7 +480,7 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 | --- | --- |
 | `tools/` | 重编译器：`lifter.py`（ARM 转 C）、`neon.py`（NEON / VFP）、`gen.py`（整个模块）、`nso.py`，以及测试和研究工具 |
 | `runtime/` | 宿主端：CPU 状态、内核与线程、Switch 服务（`services/`、`hle/`）、网络（`net/`）、基于 Vulkan 的 NVN 图形 API（`nvn/`）、设置、输入、模组、触控操作以及 Windows 云存档面板 |
-| `updater/` | `mhguxx-relink-updater`：把 GitHub 上的最新版本安装到游戏文件夹中，然后启动游戏 |
+| `updater/` | `mhguxx-relink-updater`：GitHub release 更新器；本项目的编译版通过网盘分发，因此不使用它 |
 | `docs/` | `STATUS.md`：进度、设计笔记、逆向工程发现、调试选项；`TOUCH-CONTROLS.md`、`FEDERATION.md`、`FEDERATION-V3.md`、`RELEASE-V3.md`、`SETTINGS_UI.md` |
 | `android/` | Android 应用：清单文件、Java Activity（含 MHGU CLOUD 界面与 `mhsave` 转换器）、`android/libs/` 云存档 JAR 以及 APK 构建（`apk.mk`） |
 | `ohos/` | 鸿蒙（OHOS）移植：运行时构建规则（`ohos/ohos.mk`）、HAP 启动器工程（`ohos/mhgu-hap/`）、构建/签名脚本以及验证与对齐记录（`ohos/docs/`、`docs/PORT-OHOS-MIGRATION.md`、`docs/PARITY-ANDROID-OHOS.md`） |

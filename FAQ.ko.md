@@ -4,6 +4,12 @@
 
 > 이 문서는 [영어 FAQ](FAQ.md)의 번역본입니다. 내용이 서로 다르면 영어 원문이 우선합니다.
 
+## 컴파일된 빌드는 어디서 다운로드하나요?
+
+컴파일된 빌드는 이 저장소나 GitHub Releases에 **게시되지 않습니다**. 우리 **netdisk**를 통해 배포하며, netdisk
+재전송이 개발 비용 유지에 쓰입니다. 다운로드 주소는 커뮤니티 공지에서 확인하거나 관리자에게 문의하세요. 이
+저장소는 소스 전용이며, 직접 소스에서 빌드할 수도 있습니다(README의 소스에서 빌드하기 참고).
+
 ## 에뮬레이터의 세이브 데이터는 어떻게 옮기나요?
 
 먼저 MHGUXX-Relink를 한 번 실행해 세이브 폴더를 만드세요. 세이브 폴더는 다음 위치에 있습니다.
@@ -17,11 +23,9 @@
 
 ## 업데이트는 어떻게 받나요?
 
-Windows에서는 `mhguxx-relink-updater.exe`(Linux에서는 `mhguxx-relink-updater`)로 게임을 실행하면 됩니다. 업데이트가 있으면 게임이 업데이트되고, 없으면 자동으로 게임이 시작됩니다. 이것을 기본 실행 바로 가기로 써도 되고, 가끔씩만 실행해도 됩니다.
-
-업데이터는 컨트롤러를 완전히 지원하므로, 예를 들어 Steam Deck에서 게임을 실행하는 기본 방법으로 설정해 둘 수 있습니다.
-
-Android에서는 최신 APK를 다운로드해 설치해야 업데이트됩니다.
+새 빌드는 우리 netdisk에 게시됩니다. 새 패키지를 내려받아 기존 파일 위에 압축을 풀거나(Windows/Linux), 새 APK를
+기존 앱 위에 설치하세요(Android/HarmonyOS 휴대폰). 세이브, 모드, 게임 파일, 설정은 그대로 유지됩니다. GitHub
+릴리스 자동 업데이터(`mhguxx-relink-updater`)는 이 배포에 사용하지 않습니다.
 
 ## 친구끼리만 플레이하려면 어떻게 하나요?
 
@@ -35,7 +39,7 @@ Android와 HarmonyOS 휴대폰 버전에는 화면 터치 조작이 기본으로
 
 ## HarmonyOS 휴대폰에서도 되나요? HarmonyOS PC는요?
 
-**HarmonyOS 휴대폰은 지원됩니다**: `ohos/`의 OHOS 포트를 통해 동일한 런타임을 `libmhgucore.so`로 빌드하고(`make PLATFORM=ohos`) `ohos/mhgu-hap`의 네이티브 HAP 런처(패키지 `com.mhgu.relink.ohos`)로 실행합니다. 터치 조작, 설정, 클라우드 저장, 모드와 Android 포트의 UI 작업은 런타임을 공유하거나 맞춰져 있습니다. 빌드·서명·설치 단계와 기기 검증 기록: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). 현재 Releases에는 Windows, Linux, Android 패키지가 올라가 있으며, HarmonyOS 휴대폰 빌드는 OHOS 툴체인으로 소스에서 빌드합니다. 게임 파일(`exefs`/`romfs`)은 여전히 직접 준비해야 합니다. **HarmonyOS PC는 연구 중이며 아직 지원되지 않습니다.**
+**HarmonyOS 휴대폰은 지원됩니다**: `ohos/`의 OHOS 포트를 통해 동일한 런타임을 `libmhgucore.so`로 빌드하고(`make PLATFORM=ohos`) `ohos/mhgu-hap`의 네이티브 HAP 런처(패키지 `com.mhgu.relink.ohos`)로 실행합니다. 터치 조작, 설정, 클라우드 저장, 모드와 Android 포트의 UI 작업은 런타임을 공유하거나 맞춰져 있습니다. 빌드·서명·설치 단계와 기기 검증 기록: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). 이 저장소와 GitHub Releases에는 컴파일된 빌드를 게시하지 않으며, Windows, Linux, Android, HarmonyOS 휴대폰 빌드는 우리 netdisk를 통해 배포합니다(HarmonyOS 휴대폰 빌드는 OHOS 툴체인으로 소스에서 빌드할 수도 있습니다). 게임 파일(`exefs`/`romfs`)은 여전히 직접 준비해야 합니다. **HarmonyOS PC는 연구 중이며 아직 지원되지 않습니다.**
 
 ## 에뮬레이터로 플레이하는 친구와 같이 할 수 있나요?
 

@@ -4,6 +4,10 @@
 
 > 本文是[英文常见问题](FAQ.md)的翻译。如果两者内容不一致，以英文版为准。
 
+## 去哪里下载编译好的版本？
+
+编译好的版本**不会**在本仓库或 GitHub Releases 发布，统一通过我们的**网盘**分发（网盘转存用于维持开发开支）；下载地址见社区公告或向维护者获取。本仓库只提供源代码，也可以自行从源码构建（见 README 的「从源码构建」）。
+
 ## 如何把模拟器上的存档转移过来？
 
 先运行一次 MHGUXX-Relink，让它生成存档文件夹。存档文件夹应位于以下位置：
@@ -17,11 +21,7 @@
 
 ## 如何保持最新版本？
 
-在 Windows 上可以用 `mhguxx-relink-updater.exe` 启动游戏（Linux 上为 `mhguxx-relink-updater`）。如果有可用的更新，游戏会自动更新；如果没有，就会直接启动游戏。你可以把它当作默认的启动快捷方式，也可以只是偶尔运行一下。
-
-更新器完全支持手柄操作，所以比如在 Steam Deck 上，你可以把它设为默认的游戏启动方式。
-
-在 Android 上，你需要下载并安装最新的 APK 来更新。
+新版本会发布在我们的网盘上。从网盘下载新包并覆盖解压到旧文件上（Windows/Linux），或把新 APK 覆盖安装到旧应用上（Android/鸿蒙手机）；存档、模组、游戏文件和设置都会保留。GitHub release 自动更新器（`mhguxx-relink-updater`）不用于本项目的分发。
 
 ## 如何只和好友一起玩？
 
@@ -35,7 +35,7 @@ Android 和鸿蒙手机版默认带有屏幕触控操作：移动摇杆、拖动
 
 ## 支持鸿蒙手机吗？鸿蒙 PC 呢？
 
-**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置界面、云存档、模组等与 Android 端共用运行时或已对齐。编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)、[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。当前 Releases 提供的安装包是 Windows、Linux 和 Android；鸿蒙手机版目前用 OHOS 工具链从源码构建，仍然需要你自己的 `exefs`、`romfs` 游戏文件。**鸿蒙 PC 正在研究中，暂不支持。**
+**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置界面、云存档、模组等与 Android 端共用运行时或已对齐。编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)、[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。本仓库和 GitHub Releases 不发布编译产物：Windows、Linux、Android 和鸿蒙手机版通过我们的网盘发布（鸿蒙手机版也可以用 OHOS 工具链从源码构建），仍然需要你自己的 `exefs`、`romfs` 游戏文件。**鸿蒙 PC 正在研究中，暂不支持。**
 
 ## 我能和使用模拟器的好友一起玩吗？
 
