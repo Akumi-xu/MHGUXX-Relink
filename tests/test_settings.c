@@ -98,6 +98,15 @@ int main(int argc, char **argv) {
     assert(!config_restart_required(&restored));
     assert(!strcmp(settings_text(1, "Language"), "Idioma"));
     assert(!strcmp(settings_text(0, "Language"), "Language"));
+    assert(!strcmp(settings_text(4, "Language"), "言語"));
+    assert(!strcmp(settings_text(4, "SETTINGS"), "設定"));
+    assert(!strcmp(settings_text(5, "Language"), "Langue"));
+    assert(!strcmp(settings_text(5, "SETTINGS"), "PARAMÈTRES"));
+    assert(!strcmp(settings_text(6, "Language"), "Sprache"));
+    assert(!strcmp(settings_text(6, "SETTINGS"), "EINSTELLUNGEN"));
+    assert(!strcmp(settings_text(7, "Language"), "Язык"));
+    assert(!strcmp(settings_text(7, "SETTINGS"), "НАСТРОЙКИ"));
+    assert(!strcmp(settings_text(1, "Gameplay"), "Jugabilidad"));  // (the formerly missing 131 Spanish strings)
     assert(!strcmp(settings_text(1, "Duplicate quest ID."), "ID de misión repetido."));
     char *text = read_file(path);
     assert(strstr(text, "; Keep this comment\r\n"));
@@ -118,7 +127,7 @@ int main(int argc, char **argv) {
     bad.menu_scale=201;assert(!config_save(&bad,error,sizeof error));
     bad = c; bad.button_icons = 3;
     assert(!config_save(&bad, error, sizeof error));
-    bad = c; bad.language = 4;  // (0-3: English, Spanish, Chinese, Korean)
+    bad = c; bad.language = 8;  // (0-7: English, Spanish, Chinese, Korean, Japanese, French, German, Russian)
     assert(!config_save(&bad, error, sizeof error));
     bad = c; bad.fov = NAN;
     assert(!config_save(&bad, error, sizeof error));
@@ -309,19 +318,39 @@ int main(int argc, char **argv) {
     remove(path);
     // A new player (no file yet): the menu in the system's language, when the menu has it, written to the new file;
     // a file that is there keeps its own (English above, with no Language line)
-    const char *const locales[][2] = {{"ko-KR", "\nLanguage = 한국어"}, {"zh_TW", "\nLanguage = 中文"},
-                                      {"es", "\nLanguage = Spanish"}, {"fr-FR", "\nLanguage = English"}};
-    for (int i = 0; i < 4; i++) {
+    const char *const locales[][2] = {
+        {"ko-KR", "\nLanguage = 한국어"}, {"zh_TW", "\nLanguage = 中文"}, {"es", "\nLanguage = Spanish"},
+        {"ja-JP", "\nLanguage = 日本語"}, {"fr-FR", "\nLanguage = Français"}, {"de-DE", "\nLanguage = Deutsch"},
+        {"ru-RU", "\nLanguage = Русский"}, {"pt-BR", "\nLanguage = English"}, {"en-US", "\nLanguage = English"}};
+    const int want_lang[] = {3, 2, 1, 4, 5, 6, 7, 0, 0};
+    for (int i = 0; i < (int)(sizeof locales / sizeof locales[0]); i++) {
         set_env("MHGU_LOCALE", locales[i][0]);
         g_config = initial; config_load();
         text = read_file(path);
         const char *at = strstr(text, locales[i][1]);  // (the platform's line ends)
-        assert(g_config.language == (i == 3 ? 0 : 3 - i) && at && strchr("\r\n", at[strlen(locales[i][1])]));
+        assert(g_config.language == want_lang[i] && at && strchr("\r\n", at[strlen(locales[i][1])]));
         free(text);
         g_config = initial; config_load();  // (the file now there: what it says)
-        assert(g_config.language == (i == 3 ? 0 : 3 - i));
+        assert(g_config.language == want_lang[i]);
         remove(path);
     }
+    // The new languages save and reload through [Application] Language (the canonical names and the aliases).
+    for (int i = 4; i < 8; i++) {
+        Config lc = initial;
+        lc.language = i;
+        assert(config_save(&lc, error, sizeof error));
+        text = read_file(path);
+        assert(text && strstr(text, locales[i - 1][1]));  // ja/fr/de/ru are locales[3..6]
+        free(text);
+        g_config = initial; config_load();
+        assert(config_editable().language == i && config_language() == i);
+        remove(path);
+    }
+#ifdef _WIN32
+    set_env("MHGU_LOCALE", NULL);
+#else
+    unsetenv("MHGU_LOCALE");
+#endif
     {  // [Touch] Floating stick and combos: default template, save/load, live masks, trimmed names
         assert(!config_defaults().touch_floating_left);
         assert(config_defaults().touch_combo[0][0] == 0 && config_defaults().touch_combo[TOUCH_COMBOS - 1][0] == 0);

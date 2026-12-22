@@ -2,25 +2,30 @@
 """Make extras/mhguxx-relink-cjk.otf, the glyphs the menus' font (ImGui's ProggyVector: ASCII and Latin-1) lacks, shipped
 beside the program and merged into the menus' font from the start (runtime/overlay.cpp), from Noto Sans CJK SC.
 
-It is for the menu's own translations (runtime/settings_locale.h: Chinese, Korean) and for the text it shows but does
-not write: cheat names (SELECT+↑), mod names, Forge plugins' windows. The full font is 16 MB, and every player
-downloads the release's copy with each update; the subset (1.7 MB) keeps:
+It is for the menu's own translations (runtime/settings_locale.h and runtime/settings_locale_{ja,fr,de,ru}.h: Chinese,
+Korean, Japanese, French, German, Russian) and for the text it shows but does not write: cheat names (SELECT+↑), mod
+names, Forge plugins' windows. The full font is 16 MB, and every player downloads the release's copy with each update;
+the subset keeps:
 - the 2,500 Chinese characters in common use (ImGui's GetGlyphRangesChineseSimplifiedCommon, read from
   third_party/cimgui) and every character of the Chinese table;
 - the 2,350 Hangul syllables of KS X 1001 (the ones EUC-KR has), Hangul compatibility jamo and every character of the
   Korean table (Noto Sans CJK's Hangul is Noto Sans KR's);
+- every character of the Japanese table (kanji, hiragana, katakana) and the Russian table, plus the whole Cyrillic
+  block; French/German accents are Latin-1 (in the base font) and their extra punctuation is in the blocks below;
 - hiragana and katakana, CJK punctuation and full-width forms;
 - the symbols controllers and the game are described with: arrows (the D-pad), geometric shapes (△○□ ▲▼◀▶), ①②,
   ★♪, box drawing, letterlike and number forms, math operators and technical symbols.
-Uncommon hanzi (Traditional ones among them) and kanji are left out: Big5's level 1 alone would make it 4.4 MB.
+Uncommon hanzi (Traditional ones among them) and kanji not used by the menu translations are left out.
 tests/test_settings_locale.py fails when a line uses a character the font has not: run this again.
 
 Noto Sans CJK is under the SIL Open Font License 1.1 (THIRD_PARTY_NOTICES), with Reserved Font Name 'Source': the
 subset keeps the font's own name (Noto Sans CJK SC), which does not use it.
 
     pip install fonttools
+    # a single-face OTF, or a .ttc collection (face 2 = Noto Sans CJK SC; see --face)
     curl -LO https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf
     python tools/subset_cjk_font.py NotoSansCJKsc-Regular.otf
+    python tools/subset_cjk_font.py NotoSansCJK-Regular.ttc
 
 (the release's: version 2.004, SHA-256 2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b)
 """
@@ -32,6 +37,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = "extras/mhguxx-relink-cjk.otf"
 BLOCKS = [
+    (0x0100, 0x017F),  # Latin Extended-A (French œ/Œ etc.)
+    (0x0400, 0x04FF),  # Cyrillic (Russian)
     (0x2000, 0x206F),  # General Punctuation
     (0x2100, 0x214F),  # Letterlike Symbols
     (0x2150, 0x218F),  # Number Forms
@@ -68,20 +75,28 @@ def ks_x_1001():
     return {c for c in range(0xAC00, 0xD7A4) if len(chr(c).encode("euc_kr")) == 2} | set(range(0x3130, 0x3190))
 
 
-def table_chars(function):
-    """Every non-ASCII character of one table of runtime/settings_locale.h (settings_text_zh, settings_text_ko)."""
-    text = (ROOT / "runtime/settings_locale.h").read_text(encoding="utf-8")
-    start = text.index(function + "(")
+def table_chars(function, path="runtime/settings_locale.h"):
+    """Every non-ASCII character of one translation table (or the Spanish messages[] table)."""
+    text = (ROOT / path).read_text(encoding="utf-8")
+    start = text.index(function)
     table = text[start:text.index("\n    };", start)]
     return {ord(c) for c in table if ord(c) > 0x7F}
 
 
-def make(source):
+def make(source, face=2):
     from fontTools import subset
-    from fontTools.ttLib import TTFont
-    font = TTFont(source)
+    from fontTools.ttLib import TTCollection, TTFont
+    lowered = source.lower()
+    font = TTCollection(source).fonts[face] if lowered.endswith(".ttc") else TTFont(source)
     have = set(font.getBestCmap())
-    used = table_chars("settings_text_zh") | table_chars("settings_text_ko")
+    used = (table_chars("settings_text_zh") | table_chars("settings_text_ko")
+            | table_chars("messages[] = {")  # Spanish
+            | table_chars("settings_text_ja", "runtime/settings_locale_ja.h")
+            | table_chars("settings_text_fr", "runtime/settings_locale_fr.h")
+            | table_chars("settings_text_de", "runtime/settings_locale_de.h")
+            | table_chars("settings_text_ru", "runtime/settings_locale_ru.h"))
+    # The Language list's own names are shown in every language (runtime/settings_panel.cpp).
+    used |= {ord(c) for c in "EnglishEspañol中文한국어日本語FrançaisDeutschРусский"}
     wanted = used | imgui_common() | ks_x_1001()
     for lo, hi in BLOCKS:
         wanted |= set(range(lo, hi + 1))
@@ -104,8 +119,10 @@ def make(source):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("source", help="NotoSansCJKsc-Regular.otf")
-    make(parser.parse_args().source)
+    parser.add_argument("source", help="NotoSansCJKsc-Regular.otf or a .ttc collection")
+    parser.add_argument("--face", type=int, default=2, help="face index in a .ttc (default: 2 = Simplified Chinese)")
+    args = parser.parse_args()
+    make(args.source, args.face)
 
 
 if __name__ == "__main__":

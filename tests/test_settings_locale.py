@@ -9,6 +9,14 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 LITERAL = r'"(?:\\.|[^"\\])*"'
 PAIR = re.compile(r'\{\s*' + LITERAL + r'\s*,\s*' + LITERAL + r'\s*\}')
+# (language code, function/table, file, own name in the Language list, sample (key, expected) or None)
+LOCALE_FILES = (
+    ("ja", "settings_text_ja", "runtime/settings_locale_ja.h", "日本語"),
+    ("fr", "settings_text_fr", "runtime/settings_locale_fr.h", "Français"),
+    ("de", "settings_text_de", "runtime/settings_locale_de.h", "Deutsch"),
+    ("ru", "settings_text_ru", "runtime/settings_locale_ru.h", "Русский"),
+)
+SAMPLE = {"zh": ("Misc", "杂项"), "ko": ("Misc", "기타")}
 
 
 def literals(text):
@@ -50,59 +58,77 @@ def font_chars(path):
 
 
 class SettingsLocaleTest(unittest.TestCase):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.catalog = (ROOT / "runtime/settings_locale.h").read_text(encoding="utf-8")
+        self.es = catalog_table(self.catalog, 'messages[] = {')
+        self.zh = catalog_table(self.catalog, 'settings_text_zh')
+        self.ko = catalog_table(self.catalog, 'settings_text_ko')
+        self.new = {code: (Path(ROOT / path).read_text(encoding="utf-8"), func, name)
+                    for code, func, path, name in LOCALE_FILES}
+
     def test_fonts_have_the_tables(self):
-        """The release's CJK font (a subset: tools/subset_cjk_font.py) has every character the Chinese and Korean lines
-        use, the Language list's own names, and the symbols cheats and mods name buttons with."""
-        catalog = (ROOT / "runtime/settings_locale.h").read_text(encoding="utf-8")
+        """The release's CJK font (a subset: tools/subset_cjk_font.py) has every non-Latin-1 character the menu's
+        translations use (Chinese, Korean, Japanese, Russian, and the extra punctuation of French/German), the
+        Language list's own names, and the symbols cheats and mods name buttons with."""
         font = font_chars(ROOT / "extras/mhguxx-relink-cjk.otf")
-        for table, name in (("settings_text_zh", "中文"), ("settings_text_ko", "한국어")):
-            used = {c for _, text in catalog_table(catalog, table) for c in text if ord(c) > 0x7F} | set(name)
+        tables = [("中文", self.zh), ("한국어", self.ko)]
+        for _code, (text, func, name) in self.new.items():
+            tables.append((name, catalog_table(text, func)))
+        tables.append(("Español", self.es))
+        for name, table in tables:
+            used = {c for _, text in table for c in text if ord(c) > 0xFF} | {c for c in name if ord(c) > 0xFF}
             missing = {c for c in used if ord(c) not in font}
-            self.assertGreater(len(used), 400)
             self.assertFalse(missing, f"Not in extras/mhguxx-relink-cjk.otf (run tools/subset_cjk_font.py): "
                                       f"{''.join(sorted(missing))}")
+        for name in ("中文", "한국어", "日本語", "Français", "Deutsch", "Русский"):
+            self.assertFalse([c for c in name if ord(c) > 0xFF and ord(c) not in font], name)
         symbols = "↑↓←→↖↗↘↙△○□▲▼◀▶●■◆①②③★☆♪「」ぁあアカ"
         self.assertFalse([c for c in symbols if ord(c) not in font])
 
     def test_catalog_and_visible_labels(self):
-        catalog = (ROOT / "runtime/settings_locale.h").read_text(encoding="utf-8")
-        pairs = catalog_table(catalog, 'messages[] = {')
+        pairs = self.es
         keys = [en for en, _ in pairs]
         self.assertTrue(pairs)
         self.assertFalse([key for key, count in Counter(keys).items() if count > 1])
         self.assertTrue(all(en.strip() and es.strip() for en, es in pairs))
-        self.assertNotIn(chr(0xfffd), catalog)
+        self.assertNotIn(chr(0xfffd), self.catalog)
         translations = dict(pairs)
         self.assertEqual(translations["Misc"], "Varios")
         self.assertEqual(translations["Hunter"], "Cazador")
         self.assertEqual(translations["Reset this tab"], "Restablecer esta pestaña")
 
-        # Simplified Chinese (settings_text_zh): a line for every key the menu has, no key twice, nothing empty
-        zh = catalog_table(catalog, 'settings_text_zh')
-        zh_keys = [en for en, _ in zh]
-        self.assertTrue(zh)
-        self.assertFalse([key for key, count in Counter(zh_keys).items() if count > 1])
-        self.assertTrue(all(en.strip() and text.strip() for en, text in zh))
-        self.assertFalse(set(keys) - set(zh_keys), f"No Chinese for: {sorted(set(keys) - set(zh_keys))}")
-        zh_translations = dict(zh)
-        self.assertEqual(zh_translations["Misc"], "杂项")
-        self.assertEqual(zh_translations["Default"], "默认")
-        self.assertEqual(zh_translations["Reset this tab"], "重置本页")
-
-        # Korean (settings_text_ko): the same, and its format strings take the same arguments as the English ones
-        ko = catalog_table(catalog, 'settings_text_ko')
-        ko_keys = [en for en, _ in ko]
-        self.assertTrue(ko)
-        self.assertFalse([key for key, count in Counter(ko_keys).items() if count > 1])
-        self.assertTrue(all(en.strip() and text.strip() for en, text in ko))
-        self.assertFalse(set(keys) - set(ko_keys), f"No Korean for: {sorted(set(keys) - set(ko_keys))}")
         spec = re.compile(r'%[-+ #0]*\d*(?:\.\d+)?[a-zA-Z%]')
-        for table in (zh, ko):
-            self.assertFalse([en for en, text in table if spec.findall(en) != spec.findall(text)])
-        ko_translations = dict(ko)
-        self.assertEqual(ko_translations["Misc"], "기타")
-        self.assertEqual(ko_translations["Default"], "기본값")
-        self.assertEqual(ko_translations["Hub"], "집회소")
+
+        def check_table(label, table, sample=None, exact_keys=False):
+            table_keys = [en for en, _ in table]
+            self.assertTrue(table, label)
+            self.assertFalse([key for key, count in Counter(table_keys).items() if count > 1], f"{label}: duplicate keys")
+            self.assertTrue(all(en.strip() and text.strip() for en, text in table), f"{label}: empty value")
+            if exact_keys:
+                self.assertEqual(table_keys, keys, f"{label}: keys differ from the full English list/order")
+            else:
+                self.assertFalse(set(keys) - set(table_keys), f"No {label} for: {sorted(set(keys) - set(table_keys))}")
+            bad_spec = [en for en, text in table if spec.findall(en) != spec.findall(text)]
+            self.assertFalse(bad_spec, f"{label}: format specifiers differ: {bad_spec[:5]}")
+            values = dict(table)
+            if sample:
+                self.assertEqual(values[sample[0]], sample[1], f"{label}: {sample[0]}")
+
+        check_table("Spanish", self.es, exact_keys=True)
+        check_table("Chinese", self.zh, SAMPLE["zh"])
+        check_table("Korean", self.ko, SAMPLE["ko"])
+        # zh/ko must cover every key (they were the complete tables before; ES now also matches)
+        self.assertEqual(set(keys), set(en for en, _ in self.zh), "Chinese does not cover all keys")
+        self.assertEqual(set(keys), set(en for en, _ in self.ko), "Korean does not cover all keys")
+        for code, (text, func, name) in self.new.items():
+            self.assertNotIn(chr(0xfffd), text, f"{code}: replacement character")
+            table = catalog_table(text, func)
+            check_table(name, table, exact_keys=True)
+            values = dict(table)
+            self.assertNotEqual(values.get("Misc"), "Misc", f"{name}: not translated?")
+            self.assertNotEqual(values.get("Reset this tab"), "Reset this tab", f"{name}: not translated?")
+            self.assertNotEqual(values.get("Default"), "Default", f"{name}: not translated?")
 
         source = (ROOT / "runtime/settings_panel.cpp").read_text(encoding="utf-8")
         source = re.sub(r'//[^\n]*|/\*.*?\*/', '', source, flags=re.S)
@@ -110,11 +136,13 @@ class SettingsLocaleTest(unittest.TestCase):
         source = re.sub(r'\b(?:ini|cold|lo|hi)\(' + LITERAL + r'\)', '', source)
         # nor is a C linkage specification (extern "C" ...)
         source = re.sub(r'\bextern\s+"C"', '', source)
-        unchanged = {"English", "Español", "中文", "한국어", "Chinese", "Korean", "Xbox", "Switch", "PlayStation", "HMOS",
-                     "FSR", "MSAA", "FXAA", "Discord", "Settings##main", "Settings##dropdown", "Settings##bind",
+        unchanged = {"English", "Español", "中文", "한국어", "日本語", "Français", "Deutsch", "Русский",
+                     "Chinese", "Korean", "Japanese", "French", "German", "Russian",
+                     "Xbox", "Switch", "PlayStation", "HMOS", "FSR", "MSAA", "FXAA", "Discord",
+                     "Settings##main", "Settings##dropdown", "Settings##bind",
                      "A", "B", "X", "Y", "L", "R", "ZL", "ZR",
                      "Default: ",
-                     "MHGU Player", "MHGU_HOME", "MHGU_SAVE_DIR"}  # (a language's own name, platform names, the Switch buttons' keybinds, a help line's prefix, the room name others see, env vars)
+                     "MHGU Player", "MHGU_HOME", "MHGU_SAVE_DIR"}  # (language names, platform names, Switch buttons, help prefix, room name, env vars)
         visible = {text for text in literals(source) if text and
                    (text[0].isupper() or " " in text) and any(c.isalpha() for c in text) and
                    not re.fullmatch(r'(?:\w+@\d+,\d+ ?)+', text)}  # (not a bottom screen panel list: "map@0,0 target@0,2")

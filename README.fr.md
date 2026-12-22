@@ -304,8 +304,8 @@ Chaque réglage est aussi présent dans `mhguxx-relink.ini`, avec un commentaire
   `Device` (Default, par défaut : le périphérique par défaut du système, suivi s'il change pendant que le jeu tourne / un
   nom de périphérique tel que le liste le menu des paramètres : toujours ce périphérique, muet quand il est débranché ; s'applique à l'enregistrement)
 - `[Application]` : `ConfirmExit` (demander avant que la fenêtre se ferme), et le `Language` du menu des paramètres (English /
-  Spanish / 中文, chinois simplifié / 한국어, coréen ; un nouveau joueur reçoit la langue du système quand celle-ci fait partie de ces choix,
-  sinon l'anglais, et une langue enregistrée est toujours conservée. Les glyphes chinois et coréens proviennent de `mhguxx-relink-cjk.otf`
+  Spanish / 中文, chinois simplifié / 한국어, coréen / 日本語, japonais / Français, français / Deutsch, allemand / Русский, russe ; un nouveau joueur reçoit la langue du système quand celle-ci fait partie de ces choix,
+  sinon l'anglais, et une langue enregistrée est toujours conservée. Les glyphes chinois, coréens, japonais et russes proviennent de `mhguxx-relink-cjk.otf`
   à côté du programme, sinon des polices du système (Android : Noto Sans CJK) ; un mod peut apporter les
   siens sous la forme romfs `nativeNX/forge/fonts/MHGU-CJK.ttf`), `ButtonIcons` (Xbox / Switch /
   PlayStation), `Theme` (Hunter, par défaut / Gold / Blue : les couleurs du menu des paramètres) et

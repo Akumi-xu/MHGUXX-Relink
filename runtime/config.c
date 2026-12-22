@@ -787,7 +787,7 @@ static const char DEFAULT_INI[] =
     "ConfirmExit = On\n"
     "\n"
     "; Language of the settings menu (F1, or Minus + Plus on a controller)\n"
-    "; English, Spanish, Chinese, Korean\n"
+    "; English, Spanish, Chinese, Korean, Japanese, French, German, Russian\n"
     "; Default: English\n"
     "Language = English\n"
     "\n"
@@ -1223,7 +1223,9 @@ const ConfigSetting g_settings[] = {
     {"Audio", "Output", SET_CHOICE, F(audio_output), 0, 0, 0, "Stereo|2.0,5.1|surround|5.1surround", NULL, false, ERR_MISC},
     {"Audio", "Device", SET_TEXT, F(audio_device), sizeof g_config.audio_device, 0, 0, NULL, NULL, false, ERR_MISC},
     ON_OFF("Application", "ConfirmExit", confirm_exit, false),
-    {"Application", "Language", SET_CHOICE, F(language), 0, 0, 0, "English|en,Spanish|es,中文|zh|chinese,한국어|ko|korean", NULL, false, ERR_LANGUAGE},
+    {"Application", "Language", SET_CHOICE, F(language), 0, 0, 0,
+     "English|en,Spanish|es,中文|zh|chinese,한국어|ko|korean,日本語|ja|japanese,Français|fr|french,Deutsch|de|german,Русский|ru|russian",
+     NULL, false, ERR_LANGUAGE},
     {"Application", "ButtonIcons", SET_CHOICE, F(button_icons), 0, 0, 0, "Xbox,Switch,PlayStation", NULL, false, ERR_ICONS},
     {"Application", "Theme", SET_CHOICE, F(menu_theme), 0, 0, 0, "Gold,Blue,Hunter", NULL, false, ERR_MISC},
     {"Application", "MenuScale", SET_INT, F(menu_scale), 0, 50, 200, NULL, NULL, false, ERR_SCALE},
@@ -1644,14 +1646,15 @@ static void migrate_hdr_scene(const char *path) {
 // the menu has (Chinese for every zh locale: the translation is Simplified Chinese, closer to Traditional than English
 // is), else English. A saved Language always stays. MHGU_LOCALE=<language[-country]> (debug) stands for the system's.
 static int system_language(void) {
-    static const char *const codes[] = {"en", "es", "zh", "ko"};  // (the indices of [Application] Language)
+    static const char *const codes[] = {"en", "es", "zh", "ko", "ja", "fr", "de", "ru"};  // (the indices of [Application] Language)
+    const int code_count = (int)(sizeof codes / sizeof *codes);
     const char *env = getenv("MHGU_LOCALE");
     int count = 0, language = 0;
     SDL_Locale **locales = env ? NULL : SDL_GetPreferredLocales(&count);
     for (int i = 0; env ? i < 1 : i < count; i++) {
         const char *code = env ? env : locales[i]->language;
         int found = -1;
-        for (int l = 0; l < 4; l++)
+        for (int l = 0; l < code_count; l++)
             if (!strncasecmp(code, codes[l], 2) && !isalpha((unsigned char)code[2])) found = l;
         if (found >= 0) { language = found; break; }
     }
@@ -1696,7 +1699,8 @@ void config_load(void) {
     }
     if (!f) {
         // (DEFAULT_INI, with the system's language in place of English when the menu has it)
-        static const char *const names[] = {"English", "Spanish", "中文", "한국어"}, line[] = "\nLanguage = English\n";
+        static const char *const names[] = {"English", "Spanish", "中文", "한국어", "日本語", "Français", "Deutsch", "Русский"},
+                               line[] = "\nLanguage = English\n";
         g_config.language = system_language();
         const char *at = strstr(DEFAULT_INI, line);
         FILE *o = fopen(path, "w");

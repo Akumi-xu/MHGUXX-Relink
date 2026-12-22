@@ -368,7 +368,8 @@ float touch_footer_height() {
 }
 // A row's help at the bottom, wrapped as ImGui wraps it (so its height is what CalcTextSize measured), with the
 // warnings in it (shout) in bright red.
-void draw_help(ImDrawList *draw, ImVec2 pos, ImU32 col, const std::string &text, float wrap) {
+void draw_help(ImDrawList *draw, ImVec2 pos, ImU32 col, const std::string &text, float wrap,
+               float bottom = FLT_MAX) {
     static const char *const shout[] = {"NOT FOR HDR400 DISPLAYS"};
     const ImU32 red = IM_COL32(255, 20, 20, 255);
     std::vector<bool> loud(text.size(), false);
@@ -380,10 +381,12 @@ void draw_help(ImDrawList *draw, ImVec2 pos, ImU32 col, const std::string &text,
     float size = ImGui::GetFontSize(), y = pos.y;
     const char *base = text.c_str(), *end = base + text.size();
     for (const char *line = base; line <= end;) {
+        if (y + size > bottom) break;
         const char *nl = (const char *)memchr(line, '\n', (size_t)(end - line));
         const char *line_end = nl ? nl : end;
         const char *s = line;
         do {
+            if (y + size > bottom) break;
             const char *eol = line_end > s ? ImFontCalcWordWrapPositionEx(font, size, s, line_end, wrap) : s;
             if (eol <= s && s < line_end) eol = s + 1;
             float x = pos.x;
@@ -398,7 +401,7 @@ void draw_help(ImDrawList *draw, ImVec2 pos, ImU32 col, const std::string &text,
             y += size;
             s = eol < line_end ? ImTextCalcWordWrapNextLineStart(eol, line_end) : line_end;
         } while (s < line_end);
-        if (!nl) break;
+        if (!nl || y + size > bottom) break;
         line = nl + 1;
     }
 }
@@ -3240,7 +3243,10 @@ std::vector<Row> main_rows() {
     case APP_PAGE:
         header(r, "look.header", tr("Appearance"));
         add_choice(r, "language", "Language", c.language,
-                   {"English", "Español", language_name("中文", "Chinese", 0x4E2D), language_name("한국어", "Korean", 0xD55C)},
+                   {"English", "Español", language_name("中文", "Chinese", 0x4E2D),
+                    language_name("한국어", "Korean", 0xD55C), language_name("日本語", "Japanese", 0x65E5),
+                    language_name("Français", "French", 0xE7), language_name("Deutsch", "German", 0x44),
+                    language_name("Русский", "Russian", 0x420)},
                    [](int v) { c.language = v; }, ini("Language"));
         add_choice(r, "theme", "Menu theme", c.menu_theme, {tr("Gold"), tr("Blue"), tr("Hunter")},
                    [](int v) { c.menu_theme = v; }, ini("Theme"));
@@ -4554,7 +4560,12 @@ void settings_panel(bool *open) {
         guides = guide_layout(ImGui::GetContentRegionAvail().x);
     float footer_h = pinned_footer ? (touch ? touch_footer_height() : guides.height) : 0.f;
     // pinned above the guides: the help of the row focused or pointed at, with room for the longest of the tab
-    float help_area = pinned_guides && s.help_height > 0 ? s.help_height + spacing * 2 : 0;
+    // (capped to a share of the room left above the footer: on a small window at a large scale, or with a long
+    // translation, the tallest help of a tab could otherwise leave no room for the rows at all. The help is clipped
+    // to its area below; this keeps the list and its pinned footer usable.)
+    float help_room = std::max(0.f, window->InnerClipRect.GetHeight() - footer_h - spacing * 3.f);
+    float help_cap = help_room * 0.45f;
+    float help_area = pinned_guides && s.help_height > 0 ? std::min(s.help_height, help_cap) + spacing * 2 : 0;
     s.guide_height = pinned_footer ? footer_h + help_area : 0;
     float guide_top =
         std::max(window->Pos.y + window->Size.y - ImGui::GetStyle().WindowPadding.y - footer_h,
@@ -4863,7 +4874,8 @@ void settings_panel(bool *open) {
                             ImGui::GetColorU32(ImGuiCol_WindowBg) | IM_COL32_A_MASK);
         draw->AddLine(ImVec2(x0 + pad, help_top), ImVec2(x1 - pad, help_top), look.divider);
         if (!help.empty())
-            draw_help(draw, ImVec2(x0 + pad, help_top + spacing), look.text_dim, help, help_wrap);
+            draw_help(draw, ImVec2(x0 + pad, help_top + spacing), look.text_dim, help, help_wrap,
+                      guide_top - 1.f);
     }
     if (pinned_footer) {
         if (touch)  // (large Back / Save buttons, replacing the controller guide glyphs)

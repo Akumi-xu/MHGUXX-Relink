@@ -553,6 +553,8 @@ static std::string g_ui_cjk;  // a mod's MHGU-CJK.ttf merged into g_ui_font ("":
 static bool g_ui_release;     // the release's mhguxx-relink-cjk.otf was merged into g_ui_font
 static bool g_han_tried;      // the system's Chinese glyphs were merged into g_ui_font, or no font for them was found
 static bool g_hangul_tried;   // the Korean glyphs were merged into g_ui_font, or no font for them was found
+static bool g_japanese_tried; // the Japanese glyphs were merged into g_ui_font, or no font for them was found
+static bool g_cyrillic_tried; // the Russian (Cyrillic) glyphs were merged into g_ui_font, or no font for them was found
 
 static bool can_read(const char *path) {  // (an absolute path; SDL: UTF-8 on Windows too)
     SDL_IOStream *io = SDL_IOFromFile(utf8_path(path).c_str(), "rb");
@@ -576,9 +578,10 @@ static std::string beside_program(const char *name) {
 #endif
 
 // The release's glyphs beyond ImGui's font, beside the program: mhguxx-relink-cjk.otf, a subset of Noto Sans CJK SC
-// (1.7 MB, made by tools/subset_cjk_font.py) with the translations' Chinese and Korean (runtime/settings_locale.h),
-// kana, and the arrows and shapes cheats and mods name buttons with. Merged from the start, the loading box included,
-// so the Language list's 中文 and 한국어 show in every language. On Android it is in the APK's assets (android/apk.mk):
+// (made by tools/subset_cjk_font.py) with the translations' Chinese, Korean, Japanese and Russian
+// (runtime/settings_locale*.h), kana, Cyrillic, and the arrows and shapes cheats and mods name buttons with. Merged
+// from the start, the loading box included, so the Language list's 中文, 한국어, 日本語 and Русский show in every
+// language. On Android it is in the APK's assets (android/apk.mk):
 // the name alone, which font_file finds there. ("": not there)
 static std::string release_font(const char *name) {
 #if defined(__ANDROID__) || defined(__OHOS__)
@@ -803,6 +806,24 @@ static FontFile hangul_font_find(void) {
     });
 }
 
+// The Russian menu's glyphs when the release's font is not there: a system font with Cyrillic (Segoe UI / Arial on
+// Windows, Roboto on Android, DejaVu Sans / Liberation Sans / Noto Sans on Linux desktops).
+static FontFile cyrillic_font_find(void) {
+    return system_font({
+#ifdef _WIN32
+        {windows_font("segoeui.ttf"), 0}, {windows_font("arial.ttf"), 0}, {windows_font("tahoma.ttf"), 0},
+#elif defined(__ANDROID__)
+        {"/system/fonts/Roboto-Regular.ttf", 0}, {"/system/fonts/NotoSans-Regular.ttf", 0},
+        {"/system/fonts/DroidSans.ttf", 0},
+#else
+        {"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0},
+        {"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", 0},
+        {"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", 0},
+        {"/usr/share/fonts/noto/NotoSans-Regular.ttf", 0},
+#endif
+    });
+}
+
 // A system font for a translation, merged the first time the menu is in that language (before a NewFrame, under
 // g_frame_lock), not at the start: a system's font is large (Malgun Gothic is 13 MB in memory), and ImGui loads only
 // the glyphs that are drawn. Not when the menus' font has the glyphs already (the release's, a mod's MHGU-CJK.ttf).
@@ -818,6 +839,8 @@ static void language_font_merge(int language) {
     static const Script scripts[] = {
         {2, &g_han_tried, 0x8BBE, "Chinese", han_font_find},       // (设)
         {3, &g_hangul_tried, 0xD55C, "Korean", hangul_font_find},  // (한)
+        {4, &g_japanese_tried, 0x65E5, "Japanese", han_font_find}, // (日; the CJK system font has kana and kanji)
+        {7, &g_cyrillic_tried, 0x0420, "Russian", cyrillic_font_find},  // (Р)
     };
     for (const Script &s : scripts) {
         if (language != s.language || *s.tried) continue;
@@ -1052,7 +1075,7 @@ static bool context_init(const char *font_path, const char *cjk_font, float font
     ImFont *ui = io.FontDefault ? io.FontDefault : io.Fonts->Fonts[0];
     if (ui != g_ui_font) {  // (a new font for the menus: the translations' glyphs merge into it again)
         g_ui_cjk.clear();
-        g_ui_release = g_han_tried = g_hangul_tried = false;
+        g_ui_release = g_han_tried = g_hangul_tried = g_japanese_tried = g_cyrillic_tried = false;
     }
     g_ui_font = ui;
     if (!mod.empty() && g_ui_cjk.empty()) {

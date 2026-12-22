@@ -97,7 +97,8 @@ typedef struct {
     int persistent_lock_on;   // [Controls] PersistentLockOn: keep the lock until cancelled, track while aiming too
     int volume;               // host master volume, 0..100; independent of the game's music / SFX settings
     int button_icons;         // 0: Xbox, 1: Switch, 2: PlayStation (visual guides only)
-    int language;             // 0: English, 1: Spanish, 2: Simplified Chinese, 3: Korean (host menu only)
+    int language;             // 0: English, 1: Spanish, 2: Simplified Chinese, 3: Korean, 4: Japanese,
+                              // 5: French, 6: German, 7: Russian (host menu only)
     int menu_scale;           // host UI text/layout scale, 50..200 percent
     int menu_confirm;         // independent confirmation policy for the host settings menu
     int confirm_exit;         // ask before closing the application

@@ -295,9 +295,9 @@ Escape、Insert、F1、および F7～F12 はリコンパイル側で予約さ�
   / 5.1：ゲームは Switch のサラウンド出力と同様に 5.1 チャンネルで音をミックスします。5.1 はサラウンドシステムで再生し、Stereo は 2 チャンネルにダウンミックスします。**Save**
   を押すと適用）、`Device`（Default、既定：システムの既定デバイスで、ゲーム実行中に変更された場合も追従します / 設定メニューに表示されるデバイス名：常にそのデバイスを使用し、
   接続が外れている間は無音になります。**Save** を押すと適用）
-- `[Application]`：`ConfirmExit`（ウィンドウを閉じる前に確認する）、および設定メニューの `Language`（English / Spanish / 中文（簡体字中国語）/ 한국어（韓国語）。
+- `[Application]`：`ConfirmExit`（ウィンドウを閉じる前に確認する）、および設定メニューの `Language`（English / Spanish / 中文（簡体字中国語）/ 한국어（韓国語）/ 日本語 / Français（フランス語）/ Deutsch（ドイツ語）/ Русский（ロシア語）。
   新規プレイヤーは、システム言語がこれらのいずれかであればその言語になり、そうでなければ English になります。一度保存された Language は常に維持されます。
-  中国語と韓国語の字形は、プログラムの隣にある `mhguxx-relink-cjk.otf` から、なければシステムのフォント（Android：Noto Sans CJK）から取得します。MOD は romfs の
+  中国語・韓国語・日本語・ロシア語の字形は、プログラムの隣にある `mhguxx-relink-cjk.otf` から、なければシステムのフォント（Android：Noto Sans CJK）から取得します。MOD は romfs の
   `nativeNX/forge/fonts/MHGU-CJK.ttf` として独自のフォントを持ち込めます）、`ButtonIcons`（Xbox / Switch / PlayStation）、`Theme`（Hunter、既定 / Gold /
   Blue：設定メニューの配色）、`MenuScale`（50～200 パーセント）、および `Updates`（Ask / Auto / Off：`mhguxx-relink-updater` の動作を指定。「最新の状態に保つ」を参照）。
   マウス使用時は、設定メニューの上部（タブ部分）をドラッグして移動し、右下角のグリップをドラッグしてサイズを変更できます。**Menu Options** > **Attach menu** で元の位置に戻せます。

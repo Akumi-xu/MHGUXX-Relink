@@ -303,8 +303,9 @@ Every setting is also in `mhguxx-relink.ini`, with a comment above each one that
   `Device` (Default, the default: the system's default device, followed when it changes while the game runs / a
   device's name as the settings menu lists it: always that device, silent while it's unplugged; applies on Save)
 - `[Application]`: `ConfirmExit` (ask before the window closes), and the settings menu's `Language` (English /
-  Spanish / 中文, Simplified Chinese / 한국어, Korean; a new player gets the system's language when it is one of these,
-  else English, and a saved Language always stays. The Chinese and Korean glyphs come from `mhguxx-relink-cjk.otf`
+  Spanish / 中文, Simplified Chinese / 한국어, Korean / 日本語, Japanese / Français, French / Deutsch, German /
+  Русский, Russian; a new player gets the system's language when it is one of these,
+  else English, and a saved Language always stays. The Chinese, Korean, Japanese and Russian glyphs come from `mhguxx-relink-cjk.otf`
   beside the program, else from the system's fonts (Android: Noto Sans CJK); a mod can bring its
   own as romfs `nativeNX/forge/fonts/MHGU-CJK.ttf`), `ButtonIcons` (Xbox / Switch /
   PlayStation), `Theme` (Hunter, the default / Gold / Blue: the settings menu's colours) and

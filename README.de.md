@@ -304,8 +304,8 @@ Jede Einstellung steht auch in `mhguxx-relink.ini`, mit einem Kommentar darüber
   `Device` (Default, der Standard: das Standardgerät des Systems, dem gefolgt wird, wenn es sich während des Spielens ändert / der
   Name eines Geräts, wie das Einstellungsmenü es auflistet: immer dieses Gerät, stumm, solange es nicht angeschlossen ist; gilt beim Speichern)
 - `[Application]`: `ConfirmExit` (vor dem Schließen des Fensters fragen) und im Einstellungsmenü `Language` (English /
-  Spanish / 中文, Vereinfachtes Chinesisch / 한국어, Koreanisch; ein neuer Spieler bekommt die Systemsprache, wenn sie eine dieser Sprachen ist,
-  sonst Englisch, und eine gespeicherte Language bleibt immer. Die chinesischen und koreanischen Zeichen kommen aus `mhguxx-relink-cjk.otf`
+  Spanish / 中文, Vereinfachtes Chinesisch / 한국어, Koreanisch / 日本語, Japanisch / Français, Französisch / Deutsch / Русский, Russisch; ein neuer Spieler bekommt die Systemsprache, wenn sie eine dieser Sprachen ist,
+  sonst Englisch, und eine gespeicherte Language bleibt immer. Die chinesischen, koreanischen, japanischen und russischen Zeichen kommen aus `mhguxx-relink-cjk.otf`
   neben dem Programm, sonst aus den Schriften des Systems (Android: Noto Sans CJK); ein Mod kann seine eigene Schrift
   als romfs `nativeNX/forge/fonts/MHGU-CJK.ttf` mitbringen), `ButtonIcons` (Xbox / Switch /
   PlayStation), `Theme` (Hunter, der Standard / Gold / Blue: die Farben des Einstellungsmenüs) und

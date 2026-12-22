@@ -322,8 +322,8 @@ Detalles: [docs/SETTINGS_UI.md](docs/SETTINGS_UI.md).
   también si cambia con el juego abierto / el nombre de un dispositivo como lo muestra el menú de ajustes: siempre ese
   dispositivo, sin sonido mientras está desconectado; se aplica al guardar)
 - `[Application]`: `ConfirmExit` (preguntar antes de cerrar la ventana), y para el menú de ajustes `Language`
-  (English / Spanish / 中文, chino simplificado / 한국어, coreano; un jugador nuevo recibe el idioma del sistema si es
-  uno de estos, si no, inglés, y un Language guardado siempre se mantiene. Los caracteres chinos y coreanos salen de
+  (English / Spanish / 中文, chino simplificado / 한국어, coreano / 日本語, japonés / Français, francés / Deutsch, alemán / Русский, ruso; un jugador nuevo recibe el idioma del sistema si es
+  uno de estos, si no, inglés, y un Language guardado siempre se mantiene. Los caracteres chinos, coreanos, japoneses y rusos salen de
   `mhguxx-relink-cjk.otf`, junto al programa, o si no de las fuentes del sistema (Android: Noto Sans
   CJK); un mod puede traer la suya como romfs `nativeNX/forge/fonts/MHGU-CJK.ttf`), `ButtonIcons` (Xbox / Switch / PlayStation), `Theme` (Hunter, el predeterminado / Gold / Blue:
   los colores del menú de ajustes) y `MenuScale` (del 50 al 200 por ciento), y `Updates` (Ask / Auto / Off: qué hace
