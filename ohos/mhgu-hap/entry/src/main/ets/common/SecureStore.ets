@@ -3,9 +3,21 @@ import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import fs from '@ohos.file.fs';
+import mhgu from 'libmhgu.so';
 
-// 诊断探针：hdc shell "hilog -x | grep SEC" 可读（2026-12-22 保存 Invalid parameters 定位用）
-const SECLOG = (m: string): void => hilog.info(0x0000, 'SEC', '%{public}s', m);
+// 诊断探针：双写 hilog（内网 hdc 可读）+ <MHGU_HOME>/mhgu_sec.log（玩家文件管理器直接可见，
+// 手机不在内网时用户把文件发回来即可）。2026-12-22 保存 Invalid parameters 定位用。
+const SECLOG = (m: string): void => {
+  hilog.info(0x0000, 'SEC', '%{public}s', m);
+  try {
+    const home: string = mhgu.getEnv('MHGU_HOME');
+    if (!home || home.length === 0) return;
+    const f = fs.openSync(home + '/mhgu_sec.log', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
+    fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] ' + m + '\n');
+    fs.closeSync(f.fd);
+  } catch (e0) { /* 日志写不进去不碍事 */ }
+};
 const SECERR = (step: string, e: Object): void => {
   const be = e as BusinessError;
   SECLOG(`${step} FAIL code=${be.code} msg=${be.message ?? ''}`);
