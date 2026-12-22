@@ -206,6 +206,13 @@ async function requestHttp(token: string, method: string, url: string,
   };
   if (method === 'PUT') headers['Content-Type'] = 'application/zip';
   else if (body !== undefined) headers['Content-Type'] = 'application/xml; charset=utf-8';
+  // body 必须是独立的完整 ArrayBuffer：传入共享视图（byteOffset≠0 或底层 buffer 更大）时
+  // netstack 会报 "getIndex +elementSize > viewSize"。统一复制成干净 buffer。
+  let safeBody: ArrayBuffer | undefined = undefined;
+  if (body !== undefined) {
+    safeBody = new ArrayBuffer(body.byteLength);
+    new Uint8Array(safeBody).set(new Uint8Array(body));
+  }
   try {
     const methodValue: Object = (http.RequestMethod as Record<string, Object>)[method] !== undefined
       ? (http.RequestMethod as Record<string, Object>)[method]
@@ -218,7 +225,7 @@ async function requestHttp(token: string, method: string, url: string,
       usingProxy: false,
       connectTimeout: 15000,
       readTimeout: 30000,
-      body: body
+      body: safeBody
     };
     if (cancel && cancel.cancelled) { req.destroy(); throw new Error('已取消'); }
     // 请求级探针（诊断 409）：记录实际 method + URL + 响应码，写 <MHGU_HOME>/mhgu_sec.log
