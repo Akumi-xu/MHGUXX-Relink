@@ -3,6 +3,7 @@ import { socket } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import fs from '@ohos.file.fs';
 import mhgu from 'libmhgu.so';
+import { buffer, util } from '@kit.ArkTS';
 // 诊断探针：双写 hilog + <MHGU_HOME>/mhgu_sec.log（用户文件管理器可取）
 const SECLOG = (m: string): void => {
   hilog.info(0x0000, 'SEC', '%{public}s', m);
@@ -14,7 +15,7 @@ const SECLOG = (m: string): void => {
     fs.closeSync(f.fd);
   } catch (e0) { /* ignore */ }
 };
-import { buffer, util } from '@kit.ArkTS';
+const B64H: util.Base64Helper = new util.Base64Helper();
 
 export const DAV_HOST: string = 'dav.jianguoyun.com';
 export const DAV_BASE: string = 'https://' + DAV_HOST + '/dav/';
