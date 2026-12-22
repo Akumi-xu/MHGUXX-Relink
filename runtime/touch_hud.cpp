@@ -218,6 +218,16 @@ void draw_control(ImDrawList *dl, int ctl, float cx, float cy, float r, int styl
     } else if (ctl == TOUCH_CTL_RSTICK_TOGGLE || ctl == TOUCH_CTL_DPAD_TOGGLE) {
         draw_toggle(dl, ctl, cx, cy, half, style, alpha);
     }
+    if (ctl == TOUCH_CTL_XA && !st.drawn && st.weapon >= 0 && st.weapon < 14) {
+        // Sheathed, the X+A button is the R+X+A special draw (draw Guard Point, guard draw, ...). There is no
+        // dedicated icon for it, so the x-draw icon gets a small "R+A" chord badge: the button shows X but also
+        // holds R+A.
+        const float bw = r * 0.86f, bh = r * 0.36f;
+        const float by = cy + half * 0.64f;
+        dl->AddRectFilled(ImVec2(cx - bw * 0.5f, by - bh * 0.5f), ImVec2(cx + bw * 0.5f, by + bh * 0.5f),
+                          IM_COL32(20, 16, 12, (int)(215 * std::clamp(alpha, 0.0f, 1.0f))), bh * 0.5f);
+        draw_text_fit(dl, "R+A", cx, by, bw * 0.86f, bh * 0.74f, alpha);
+    }
 }
 
 // Distance to the outer edge along a unit direction, in icon half-widths. Scan inward through the transparent

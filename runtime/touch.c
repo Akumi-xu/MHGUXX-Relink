@@ -500,6 +500,7 @@ static TouchFloat s_float;
 static bool s_autorun;        // latched forward-only auto-run (left stick slid onto the lock and released, or a tap on it)
 static bool s_autorun_armed;  // the left-stick finger is over the lock now: it shows pressed; release latches it
 static bool s_rim_run;        // R held this frame from the thumb dragged past the stick's rim (with hysteresis)
+static bool s_xa_special;     // X+A press began sheathed: hold the R+X+A special-draw chord until the finger lifts
 static bool s_autorun_ok = true;  // the last input state allows auto-run / rim running (hunter, weapon completely sheathed)
 static uint32_t s_combo_masks[TOUCH_COMBO_COUNT];  // combined buttons: the game buttons each presses (0: not set)
 static char s_combo_labels[TOUCH_COMBO_COUNT][TOUCH_COMBO_LABEL_MAX];
@@ -836,11 +837,12 @@ static int axis_int(float v) {
     return (int)lroundf(s);
 }
 
-// What the held buttons make. XA presses the game's X+A action only while the icon really is an X+A icon: once the
-// hunter is drawn, and only for weapons that have a drawn X+A action (Prowler: always). While sheathed the button shows
-// the plain x-draw icon and draws with X; Hammer and Insect Glaive, whose drawn icon is their plain X icon (they have
-// no X+A action), likewise send only X. Sending A together with X there would not match the icon and could trigger an
-// unintended A action on top of the draw/X attack. Unknown weapon keeps X+A (before the hunter is known).
+// What the held buttons make. The XA button is the special-draw button while sheathed: every weapon has an X+A+R
+// unsheathe action (the Valor Long Sword's draw Guard Point, a shield weapon's guard draw, the Great Sword's special
+// draw, etc.), so a sheathed press sends R+X+A and keeps that chord until released, even if the draw finishes while
+// the finger is still down. Once drawn it is the weapon's X+A action; Hammer and Insect Glaive, whose drawn icon is
+// their plain X icon (they have no X+A action), send only X, and a Prowler sends X+A (nyan-xa). Unknown weapon keeps
+// X+A (before the hunter is known).
 // (weapon order: actions.h / runtime/touch_icons.h: 0 GS, 2 Hammer, 12 Insect Glaive, 14 Prowler.)
 static uint64_t button_bits_now(int weapon, bool drawn) {
     enum { WEAPON_HAMMER = 2, WEAPON_INSECT_GLAIVE = 12 };
@@ -854,9 +856,12 @@ static uint64_t button_bits_now(int weapon, bool drawn) {
         if (ctl_held(map[i].ctl)) b |= 1ull << map[i].btn;
     if (ctl_held(TOUCH_CTL_XA)) {
         const bool hunter = weapon >= 0 && weapon < 14;
-        const bool plain_x = hunter && (!drawn || weapon == WEAPON_HAMMER || weapon == WEAPON_INSECT_GLAIVE);
-        b |= 1ull << BTN_X;
-        if (!plain_x) b |= 1ull << BTN_A;
+        if (hunter && (s_xa_special || !drawn))
+            b |= (1ull << BTN_R) | (1ull << BTN_X) | (1ull << BTN_A);
+        else if (hunter && (weapon == WEAPON_HAMMER || weapon == WEAPON_INSECT_GLAIVE))
+            b |= 1ull << BTN_X;
+        else
+            b |= (1ull << BTN_X) | (1ull << BTN_A);
     }
     for (int i = 0; i < TOUCH_COMBO_COUNT; i++)
         if (s_combo_masks[i] && ctl_held(TOUCH_CTL_COMBO1 + i)) b |= s_combo_masks[i];
@@ -888,7 +893,7 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
     s_wants = 0;
     s_autorun_ok = !menu_stick && autorun_allowed(weapon, drawn);
     if (!active) {
-        s_autorun = false, s_autorun_armed = false, s_rim_run = false;  // (a menu or anything else taking the controls)
+        s_autorun = false, s_autorun_armed = false, s_rim_run = false, s_xa_special = false;  // (a menu or anything else taking the controls)
         return 0;
     }
 
@@ -896,7 +901,13 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
     int ax_l = lx ? *lx : 0, ay_l = ly ? *ly : 0;
     int ax_r = rx ? *rx : 0, ay_r = ry ? *ry : 0;
 
-    // Buttons, XA and the D-pad.
+    // Buttons, XA and the D-pad. A sheathed hunter's XA press starts the R+X+A special-draw chord and latches it
+    // until the finger lifts; resetting here also covers a press that began before a state change.
+    if (ctl_held(TOUCH_CTL_XA)) {
+        if (weapon >= 0 && weapon < 14 && !drawn) s_xa_special = true;
+    } else {
+        s_xa_special = false;
+    }
     b |= button_bits_now(weapon, drawn);
     b |= dpad_bits_now();
 

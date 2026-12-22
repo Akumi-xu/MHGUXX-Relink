@@ -44,7 +44,7 @@ Each control is a circle of diameter `size` × the window's height, centred at `
 | `stick_l` | Movement, the left stick's axes (`lx`, `ly`); full tilt at 42% of its diameter from the centre, dead zone 10%. | `stick-base` + `stick-knob` (the knob follows the finger) |
 | `stick_r` | Camera, the right stick's axes. **Hidden at start**; the `right_stick_toggle` button shows/hides it. Dragging in unclaimed space also turns the camera (a floating drag: full tilt 10% of the height from where the finger went down, dead zone 1.2%); a finger on `stick_r` takes precedence. | `stick-base` + `stick-knob` |
 | `a`, `b`, `x`, `y` | A / B / X / Y. With the weapon completely sheathed A interacts/gathers, X draws and attacks, Y uses the item and B is a plain roll; while drawn (or still drawing / sheathing) they follow the weapon and style. | `a-<weapon>` / `a-gather`; `x-<weapon>` or the style's `x-aerial` / `x-adept` / `x-valor` / `x-draw`; `y` / `y-valor` / `y-item`; `b` / `b-<style>` per the state (below) |
-| `xa` | The X+A button. While the weapon is drawn it presses X and A together (the weapon's X+A action); while sheathed the game has no X+A action, so it draws by sending **X only** (matching its `x-draw` icon). Hammer and Insect Glaive have no drawn X+A action either: they show their X icon (style variant included) and send only X. A Prowler shows `nyan-xa` and sends X+A in both states. | `xa-<weapon>` (Prowler `nyan-xa`; sheathed and Hammer/Insect Glaive: `x-draw` / `x-<weapon>`) |
+| `xa` | The X+A button, which is the **special draw attack** button while sheathed: every weapon and hunting style has an R+X+A unsheathe action (the Valor Long Sword's draw Guard Point, a shield weapon's guard draw, the Great Sword's special draw, and so on), so a sheathed press sends **R+X+A** (kept for as long as the finger holds it, even after the draw starts); it shows `x-draw` with a small **`R+A`** badge. While the weapon is drawn it presses X and A together (the weapon's X+A action); Hammer and Insect Glaive have no drawn X+A action: they show their X icon (style variant included) and send only X. A Prowler shows `nyan-xa` and sends X+A in both states. | `xa-<weapon>` / `x-draw` / `x-<weapon>` (Prowler `nyan-xa`) |
 | `l`, `r`, `zl`, `zr` | L / R / ZL / ZR. `r` shows the weapon's R-action while the weapon is out or being drawn, or still in the sheathe animation; once it is fully away it shows the running R. | `l`, `r` / `r-<weapon>` / `zl`, `zr` |
 | `plus`, `minus` | Plus (Start) / Minus (Select): the game's pause/menu and item bar buttons. | `plus`, `minus` |
 | `dpad` | One D-pad: up / down / left / right around its centre (the dominant direction; dead zone 18% of its radius). **Hidden at start**; the `dpad_toggle` button shows/hides it. | `dpad` |
@@ -79,8 +79,9 @@ The icon a control shows follows the local hunter, read from the game (`runtime/
   the weapon is out or being drawn, or still in the sheathe animation, the hunter is **drawn**; only once the weapon
   is fully away (a hunt just sheathed, or town/menus) the hunter is **sheathed**. The icons change with that state,
   matching the 112-icon set:
-  - **Sheathed**: A `a-gather` (interact/gather), X `x-draw` (draw attack), X+A `x-draw` (the button draws with X only;
-    it does not send A), Y `y-item` (use item), B `b` (plain roll, whatever the style), R `r` (running).
+  - **Sheathed**: A `a-gather` (interact/gather), X `x-draw` (normal draw attack), X+A `x-draw` with an `R+A` badge
+    (the special draw attack: sends R+X+A, e.g. the Valor Long Sword's draw Guard Point), Y `y-item` (use item),
+    B `b` (plain roll, whatever the style), R `r` (running).
   - **Drawn**: A `a-<weapon>`, X+A `xa-<weapon>` (sends X+A; Hammer and Insect Glaive have no X+A: their X icon and
     X-only instead),
     R `r-<weapon>`, Y `y` (sheathe) except Valor's `y-valor` (sheathe continuation), B the style's own icon and X

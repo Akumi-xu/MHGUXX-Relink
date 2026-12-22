@@ -904,12 +904,22 @@ static void test_buttons_and_taps(void) {
     frame_zero(&s, -1, false);
     CHECK(s.b == 0, "XA released");
 
-    // XA follows what its icon shows: while sheathed (x-draw) it sends only X, so the draw does not also press A;
-    // while drawn it sends the weapon's X+A action (xa-<weapon>). Hammer (2) and Insect Glaive (12) have no drawn X+A
-    // action and show their X icon, so they send only X too; a Prowler (14) always shows nyan-xa and sends X+A.
+    // XA is the special-draw button while sheathed: every weapon and style has an R+X+A unsheathe action (the Valor
+    // Long Sword's draw Guard Point, a shield weapon's guard draw, the Great Sword's special draw, ...), so a sheathed
+    // press sends R+X+A and keeps that chord until released, even if the draw finishes while the finger is still down.
+    // Once drawn it sends the weapon's X+A action (xa-<weapon>); Hammer (2) and Insect Glaive (12) have no drawn X+A
+    // action and show their X icon, so they send only X; a Prowler (14) shows nyan-xa and sends X+A in both states.
     finger_down_ctl(4, TOUCH_CTL_XA);
     frame_zero(&s, 0, false);
-    CHECK(s.b == (1ull << BTN_X), "sheathed hunter XA -> X only: %llx", (unsigned long long)s.b);
+    CHECK(s.b == ((1ull << BTN_R) | (1ull << BTN_X) | (1ull << BTN_A)), "sheathed hunter XA -> R+X+A: %llx",
+          (unsigned long long)s.b);
+    frame_zero(&s, 0, true);
+    CHECK(s.b == ((1ull << BTN_R) | (1ull << BTN_X) | (1ull << BTN_A)), "sheathed-press chord stays latched: %llx",
+          (unsigned long long)s.b);
+    touch_finger_up(4);
+    frame_zero(&s, 0, true);
+    CHECK(s.b == 0, "latched XA released: %llx", (unsigned long long)s.b);
+    finger_down_ctl(4, TOUCH_CTL_XA);
     frame_zero(&s, 0, true);
     CHECK(s.b == ((1ull << BTN_X) | (1ull << BTN_A)), "drawn hunter XA -> X+A: %llx", (unsigned long long)s.b);
     frame_zero(&s, 2, true);
