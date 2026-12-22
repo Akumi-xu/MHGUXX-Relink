@@ -4,6 +4,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import mhgu from 'libmhgu.so';
 import { WebDavClient } from './WebDav';
+import { SIZE_MHXX } from './SaveConvert';
 
 const DECODER: util.TextDecoder = new util.TextDecoder();
 
@@ -29,6 +30,31 @@ export function snapshotName(): string {
 // 手动备份用的时间戳文件名
 export function backupName(): string {
   return CLOUD_FOLDER_MHGU + '_' + stamp() + '.zip';
+}
+
+const ZIP_TITLE: string = '0100770008DD8000';
+
+// 安卓 SaveArchive.classify：只接受根目录 system/system_backup/目录，或 0100770008DD8000/ 下同名项；
+// 其余名称、路径穿越（..）、绝对路径、NUL/反斜杠/冒号一律拒绝。
+function classifyEntry(name: string): string {
+  if (name.length === 0) throw new ZipFormatError('压缩包里有意外的文件（unexpected file）：空名称。');
+  if (name.indexOf('\0') >= 0 || name.indexOf('\\') >= 0 || name.indexOf(':') >= 0 || name.startsWith('/')) {
+    throw new ZipFormatError('压缩包里的路径不安全（unsafe）：' + name);
+  }
+  const parts: string[] = name.split('/');
+  for (const seg of parts) {
+    if (seg === '..') throw new ZipFormatError('压缩包里的路径不安全（unsafe）：' + name);
+  }
+  if (parts.length === 1) {
+    if (parts[0] === 'system') return 'system';
+    if (parts[0] === 'system_backup') return 'backup';
+    if (parts[0] === '') return 'dir';
+  } else if (parts.length === 2 && parts[0] === ZIP_TITLE) {
+    if (parts[1] === 'system') return 'system';
+    if (parts[1] === 'system_backup') return 'backup';
+    if (parts[1] === '') return 'dir';
+  }
+  throw new ZipFormatError('压缩包里有意外的文件（unexpected file）：' + name);
 }
 
 export class SaveArchive {
@@ -111,8 +137,11 @@ export class SaveArchive {
     return out;
   }
 
-  // 解开 ZIP 取 system（只接受未压缩、大小正确的那一条）
+  // 解开 ZIP 取 system（对齐安卓 SaveArchive.extractEntry：名称白名单、单 system、CRC 校验、
+  // 加密位拒绝、EOCD 计数一致；接受 MHGU 5,159,100 与 MHXX 4,726,152 两种大小）
   static parse(data: Uint8Array, wantEntry: string): Uint8Array {
+    if (data == null || data.length === 0) throw new ZipFormatError('压缩包是空的（ZIP）。');
+    if (data.length > 16 * 1024 * 1024) throw new ZipFormatError('压缩包太大（ZIP）：上限 16 MiB。');
     const dv: DataView = new DataView(data.buffer, data.byteOffset, data.byteLength);
     let eocd: number = -1;
     for (let i: number = data.length - 22; i >= 0 && i >= data.length - 65557; i--) {
@@ -122,10 +151,12 @@ export class SaveArchive {
     const count: number = dv.getUint16(eocd + 10, true);
     if (count > 128) throw new ZipFormatError('ZIP 条目过多');
     let p: number = dv.getUint32(eocd + 16, true);
+    let system: Uint8Array | null = null;
     for (let i: number = 0; i < count; i++) {
       if (p + 46 > data.length || dv.getUint32(p, true) !== 0x02014b50) {
         throw new ZipFormatError('ZIP 中央目录损坏');
       }
+      const flags: number = dv.getUint16(p + 8, true);
       const method: number = dv.getUint16(p + 10, true);
       const comp: number = dv.getUint32(p + 20, true);
       const size: number = dv.getUint32(p + 24, true);
@@ -134,38 +165,44 @@ export class SaveArchive {
       const commentLen: number = dv.getUint16(p + 32, true);
       const name: string = DECODER.decodeToString(data.subarray(p + 46, p + 46 + nameLen));
       const lh: number = dv.getUint32(p + 42, true);
-      if (name === wantEntry && lh + 30 <= data.length && dv.getUint32(lh, true) === 0x04034b50) {
-        // method 0 = stored（自家/安卓打包）；method 8 = deflate（XTH 早期版本打包的，兼容读取）
-        if (method !== 0 && method !== 8) {
-          try {
-            const lf = fs.openSync(mhgu.getEnv('MHGU_HOME') + '/mhgu_sec.log',
-              fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
-            fs.writeSync(lf.fd, '[' + new Date().toLocaleString() + '] [zip] parse FAIL method=' + method +
-              ' comp=' + comp + ' size=' + size + '\n');
-            fs.closeSync(lf.fd);
-          } catch (e0) { /* ignore */ }
-          throw new ZipFormatError('只接受未压缩的 system 条目');
-        }
+      const kind: string = classifyEntry(name);
+      if (kind === 'system') {
+        if (system !== null) throw new ZipFormatError('压缩包里有多个 system 文件（more than one）。');
+        if ((flags & 1) !== 0) throw new ZipFormatError('压缩包里的 system 是加密的（unsupported）');
+        if (method !== 0 && method !== 8) throw new ZipFormatError('只接受未压缩或 deflate 的 system 条目');
         if (method === 0 && comp !== size) throw new ZipFormatError('只接受未压缩的 system 条目');
-        if (size !== MHGU_SAVE_SIZE) throw new ZipFormatError('system 大小不是 5,159,100 字节');
+        if (size !== MHGU_SAVE_SIZE && size !== SIZE_MHXX) throw new ZipFormatError('system 大小不对（' + size + ' 字节）');
+        if (lh + 30 > data.length || dv.getUint32(lh, true) !== 0x04034b50) throw new ZipFormatError('ZIP 本地头损坏');
+        const lFlags: number = dv.getUint16(lh + 6, true);
+        if ((lFlags & 1) !== 0) throw new ZipFormatError('压缩包里的 system 是加密的（unsupported）');
         const lnLen: number = dv.getUint16(lh + 26, true);
         const lxLen: number = dv.getUint16(lh + 28, true);
+        const lname: string = DECODER.decodeToString(data.subarray(lh + 30, lh + 30 + lnLen));
+        if (lname !== name) throw new ZipFormatError('ZIP 本地头与中央目录名称不一致');
         const start: number = lh + 30 + lnLen + lxLen;
         if (start + comp > data.length) throw new ZipFormatError('ZIP 数据越界');
         const packed: Uint8Array = data.slice(start, start + comp);
+        let plain: Uint8Array;
         if (method === 8) {
           const ab: ArrayBuffer = new ArrayBuffer(packed.byteLength);
           new Uint8Array(ab).set(packed);
-          const outAb: ArrayBuffer = mhgu.zipInflate(ab);   // napi_create_arraybuffer 返回 ArrayBuffer
-          const plain: Uint8Array = new Uint8Array(outAb);
+          const outAb: ArrayBuffer = mhgu.zipInflate(ab, size);   // 带输出上限（防 zip bomb）
+          plain = new Uint8Array(outAb);
           if (plain.length !== size) throw new ZipFormatError('deflate 解压长度不符');
-          return plain;
+        } else {
+          plain = packed;
         }
-        return packed;
+        // CRC-32 校验（安卓 ZipInputStream 同样校验）
+        const crcWant: number = dv.getUint32(p + 16, true);
+        const crcGot: number = SaveArchive.crc32(plain);
+        if (crcWant !== crcGot) throw new ZipFormatError('system 的 CRC-32 校验失败');
+        system = plain;
       }
       p += 46 + nameLen + extraLen + commentLen;
     }
-    throw new ZipFormatError('ZIP 里没有 ' + wantEntry + ' 条目');
+    if (p < eocd && dv.getUint32(p, true) === 0x02014b50) throw new ZipFormatError('EOCD 条目数与中央目录不符');
+    if (system === null) throw new ZipFormatError('ZIP 里没有 ' + wantEntry + ' 条目');
+    return system;
   }
 
   private static localHeader(): Uint8Array {

@@ -74,6 +74,7 @@ struct Index {
   @State private cfgDir: string = '';
   @State private startError: string = '';
   private cloudAsking: boolean = false;  // 云存档提示框是否已弹出（防叠框）
+  private cloudUploading: boolean = false;  // 自动上传进行中（安卓 CloudSavePrompt.uploading）
   private imeShown: boolean = false;     // 系统输入法是否已 attach（游戏内输入框）
   private cloudPendingPath: string = '';   // 后台期间积压的云存档询问（回前台再弹）
   private cloudPendingEmail: string = '';
@@ -133,8 +134,12 @@ struct Index {
             try { mhgu.finishUiRequest(1); } catch (e) { /* ignore */ }
             return;
           }
-          executeUiRequest(req, this.ctx, this.ctx.filesDir + '/home',
-            (text: string) => { this.status = text; }).then((r) => {
+          const sandboxHome: string = this.ctx.filesDir + '/home';
+          const realHome: string = (this.directMode && this.cfgDir.length > 0 && !this.cfgDir.startsWith(sandboxHome))
+            ? this.cfgDir : sandboxHome;
+          const realSaveDir: string = this.saveDir.length > 0 ? this.saveDir : realHome + '/Saves';
+          executeUiRequest(req, this.ctx, realHome,
+            (text: string) => { this.status = text; }, realSaveDir).then((r) => {
             this.status = r.status;
             probe(this.ctx, 'uiRequest ' + req.what + ' -> ' + r.result + ' ' + r.status);
             try { mhgu.finishUiRequest(r.result); } catch (e) { /* ignore */ }
@@ -217,7 +222,7 @@ private startThermalPoll(): void {
       this.cloudPendingPassword = password;
       return;
     }
-    if (this.cloudAsking) return;  // 已经在问，别叠框
+    if (this.cloudAsking || this.cloudUploading) return;  // 已经在问/上传中，别叠框
     this.cloudAsking = true;
     AlertDialog.show({
       title: '云存档',
@@ -232,12 +237,16 @@ private startThermalPoll(): void {
   }
 
   private doCloudUpload(systemPath: string, email: string, password: string): void {
+    if (this.cloudUploading) return;
+    this.cloudUploading = true;
     this.status = '正在上传云存档…';
     const client = new WebDavClient(email, password);
     uploadSave(client, systemPath, snapshotName()).then((name: string) => {
+      this.cloudUploading = false;
       this.cloudAsking = false;
       this.status = '云存档已上传：' + name;
     }).catch((e: Object) => {
+      this.cloudUploading = false;
       this.cloudAsking = false;
       // 上传失败不能影响本地存档（本地已经在盘上了），只是提示重试
       this.status = '云存档上传失败，本地存档已保存，可到云存档页面重试';
@@ -449,7 +458,7 @@ private startThermalPoll(): void {
       const cDir = await pref.get(K_CFG_DIR, '') as string;
       const cUri = await pref.get(K_CFG_URI, '') as string;
       if (cDir.length > 0) this.cfgDir = cDir;
-      this.directMode = (await pref.get(K_DIRECT, 0) as number) === 1;
+      this.directMode = String(await pref.get(K_DIRECT, '0')) === '1';
       this.dumpNativeLogs(this.cfgDir);  // (每次启动留底：native 崩溃前最后写了什么)
       if (gDir.length > 0) this.gameDir = gDir;
       probe(ctx, 'restore game_dir=' + gDir + ' cfg_dir=' + this.cfgDir);
@@ -607,9 +616,9 @@ private startThermalPoll(): void {
         this.gameDir = mapped;
         await this.persistGrant(uri, false); // 只读：游戏文件不该被写
         const miss = this.checkGameDir(mapped);
-        this.needPick = false;
+        this.needPick = miss.length > 0;   // 缺 exefs/main 或 romfs 时不放行（primary 只复核授权，不复核目录）
         this.status = miss.length > 0
-          ? '游戏文件夹: ' + mapped + '（' + miss + '）'
+          ? '游戏文件夹: ' + mapped + '（' + miss + '，请选含 exefs/ 与 romfs/ 的目录）'
           : '游戏文件夹: ' + mapped;
         await this.savePref([K_GAME_DIR, mapped, K_GAME_URI, uri]);
         probe(ctx, 'pickGame ok ' + mapped + ' miss=' + miss);
@@ -657,6 +666,7 @@ private startThermalPoll(): void {
   /* ---------- 开始游戏：setHome / setEnv 先落地，surface 就绪再 start ---------- */
 
   private beginPlay(): void {
+    if (this.playing) return;   // 防重入：restore 与 primary 都可能调到，重复 applyPending 会误判
     this.startError = '';
     this.playing = true;
     this.status = '游戏目录: ' + this.gameDir;

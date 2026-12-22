@@ -210,13 +210,14 @@ function parseRaw(raw: ArrayBuffer): RawBody {
 // connect 挂死/报 No bind socket，而 netstack 的 http 工作正常（DSH 同栈长期使用）。
 // PROPFIND/MKCOL/DELETE 不是 RequestMethod 枚举值——底层 curl 支持任意 method，字符串传入即可。
 async function requestHttp(token: string, method: string, url: string,
-  body: ArrayBuffer | undefined, cancel: CancelFlag | undefined): Promise<RawBody> {
+  body: ArrayBuffer | undefined, cancel: CancelFlag | undefined, extraHeaders: string = ''): Promise<RawBody> {
   const req: http.HttpRequest = http.createHttp();
   const headers: Record<string, string> = {
     'Authorization': token,
     'User-Agent': 'MHGU-Relink-OHOS',
     'Accept-Encoding': 'identity'
   };
+  if (extraHeaders.indexOf('If-None-Match') >= 0) headers['If-None-Match'] = '*';
   if (method === 'PUT') headers['Content-Type'] = 'application/zip';
   else if (body !== undefined) headers['Content-Type'] = 'application/xml; charset=utf-8';
   // body 必须是独立的完整 ArrayBuffer：传入共享视图（byteOffset≠0 或底层 buffer 更大）时
@@ -360,7 +361,7 @@ export class WebDavClient {
     SECLOG('ensureFolder done');
     const buf: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     SECLOG(`body sliced len=${buf.byteLength}`);
-    const resp: RawBody = await requestHttp(this.token, 'PUT', fileUrl(folder, name), buf, cancel);
+    const resp: RawBody = await requestHttp(this.token, 'PUT', fileUrl(folder, name), buf, cancel, 'If-None-Match: *\r\n');
     SECLOG(`PUT -> ${resp.code}`);
     checkCode(resp.code, '上传');
 

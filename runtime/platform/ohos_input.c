@@ -66,6 +66,11 @@ int mhgu_ohos_app(int state) {
     int rc = SDL_PushEvent(&e) ? 0 : -1;
     e.type = state ? SDL_EVENT_DID_ENTER_BACKGROUND : SDL_EVENT_DID_ENTER_FOREGROUND;
     if (!SDL_PushEvent(&e)) rc = -1;
+    // host_input.c 消费的是 WINDOW_FOCUS_LOST/GAINED（清按键/触屏、Audio MuteInBackground 静音）；
+    // 上面两个后台事件全仓无消费者，只推它们会让切后台继续出声、按键残留。
+    SDL_zero(e);
+    e.type = state ? SDL_EVENT_WINDOW_FOCUS_LOST : SDL_EVENT_WINDOW_FOCUS_GAINED;
+    if (!SDL_PushEvent(&e)) rc = -1;
     return rc;
 }
 

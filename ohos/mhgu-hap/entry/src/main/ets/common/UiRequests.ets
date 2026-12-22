@@ -13,6 +13,8 @@ import { common } from '@kit.AbilityKit';
 import { picker, fileIo as fs, fileUri, fileShare } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { promptAction } from '@kit.ArkUI';
+import { zlib } from '@kit.BasicServicesKit';
+import { preferences } from '@kit.ArkData';
 import { planMods, ModPlan, cleanPath, isJunk, MARKER_DEPTH } from './ModCheck';
 import mhgu from 'libmhgu.so';
 
@@ -70,8 +72,13 @@ function sameContent(a: string, b: string): boolean {
         if (n <= 0) break;
         let m: number = 0;
         while (m < n) {
-          const r: number = fs.readSync(fb.fd, y, { offset: m, length: n - m });
+          // readSync 的 offset 是「文件里的读取位置」，数据总写到传入 buffer 的开头 ——
+          // 之前用 offset:m 会把每次读都落在文件开头，>64KB 的相同文件全被判为「不同」。
+          // 这里顺序读（不传 offset，文件位置自动前进），分块写入 y 的目标偏移。
+          const chunk: ArrayBuffer = new ArrayBuffer(n - m);
+          const r: number = fs.readSync(fb.fd, chunk, { length: n - m });
           if (r <= 0) return false;
+          new Uint8Array(y).set(new Uint8Array(chunk, 0, r), m);
           m += r;
         }
         const xa: Uint8Array = new Uint8Array(x, 0, n);
@@ -92,6 +99,8 @@ function sameContent(a: string, b: string): boolean {
 function copyFile(src: string, dst: string): boolean {
   const part: string = dst + '.part';
   try {
+    let srcMtime: number = 0;
+    try { srcMtime = fs.statSync(src).mtime; } catch (e0) { /* ignore */ }
     const si: fs.File = fs.openSync(src, fs.OpenMode.READ_ONLY);
     const di: fs.File = fs.openSync(part, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
     try {
@@ -105,12 +114,32 @@ function copyFile(src: string, dst: string): boolean {
       fs.closeSync(si.fd);
       fs.closeSync(di.fd);
     }
-    try { fs.renameSync(part, dst); } catch (e) { fs.unlinkSync(part); return false; }
+    try {
+      fs.renameSync(part, dst);
+    } catch (e) {
+      // 目标已存在时 rename 可能失败：先删目标再改名（Android export/import 也是替换语义）
+      try { fs.unlinkSync(dst); } catch (e1) { /* not there */ }
+      try { fs.renameSync(part, dst); } catch (e2) { try { fs.unlinkSync(part); } catch (e3) { /* ignore */ } return false; }
+    }
+    // 保留源 mtime（utimes 单位毫秒；Stat.mtime 单位秒）：否则拷贝后目标比源新，下次导入永远走 kept
+    if (srcMtime > 0) { try { fs.utimes(dst, srcMtime * 1000); } catch (e4) { /* ignore */ } }
     return true;
   } catch (e) {
     try { fs.unlinkSync(part); } catch (e2) { /* ignore */ }
     return false;
   }
+}
+
+// 旧文件留作备份：<name>.bak，已存在则 .2.bak/.3.bak…（安卓 ImportActivity.backupOf：绝不覆盖已有备份）
+function backupOf(p: string): string {
+  let bak: string = p + '.bak';
+  for (let i: number = 2; i < 1000; i++) {
+    let exists: boolean = false;
+    try { exists = fs.accessSync(bak); } catch (e) { exists = false; }
+    if (!exists) break;
+    bak = p + '.' + i + '.bak';
+  }
+  return bak;
 }
 
 // 递归拷贝目录（安卓 ImportActivity.copyAll 的同款语义）：
@@ -161,9 +190,10 @@ export function copyDir(
         if (onProgress !== undefined) onProgress(name, c.done, c.total);
         continue;
       }
-      // 旧文件留作 <name>.bak（安卓同款：rename 到 backupOf）
-      try { fs.renameSync(dp, dp + '.bak'); } catch (e) {
-        try { fs.copyFileSync(dp, dp + '.bak'); fs.unlinkSync(dp); } catch (e2) { /* 保不住就直写 */ }
+      // 旧文件留作 <name>.bak（安卓同款：rename 到 backupOf，递增不覆盖已有备份）
+      const bak: string = backupOf(dp);
+      try { fs.renameSync(dp, bak); } catch (e) {
+        try { fs.copyFileSync(dp, bak); fs.unlinkSync(dp); } catch (e2) { /* 保不住就直写 */ }
       }
       if (copyFile(sp, dp)) stats.replaced++; else stats.failed++;
     } else {
@@ -281,10 +311,24 @@ async function pickFolder(ctx: common.UIAbilityContext): Promise<string> {
   try { return new fileUri.FileUri(uris[0]).path; } catch (e) { return ''; }
 }
 
+// 递归删除一个目录（mod zip 解压的临时目录清理）
+function rmrf(p: string): void {
+  try {
+    const st: fs.Stat = fs.statSync(p);
+    if (st.isDirectory()) {
+      for (const name of fs.listFileSync(p)) rmrf(p + '/' + name);
+      fs.rmdirSync(p);
+    } else {
+      fs.unlinkSync(p);
+    }
+  } catch (e) { /* not there / ignore */ }
+}
+
 // 处理一条请求，返回 '1' 完成 / '2' 取消 / '3' 失败，并给出给玩家看的状态文案。
+// saveDir：实际存档目录（Index.ets 的 saveDirFor：跟随真实大小写）；空则回退 home + '/saves'。
 export async function executeUiRequest(
   req: UiRequest, ctx: common.UIAbilityContext, home: string,
-  onProgress?: (text: string) => void
+  onProgress?: (text: string) => void, saveDir: string = ''
 ): Promise<RequestResult> {
   const prog = (name: string, done: number, total: number): void => {
     if (onProgress === undefined) return;
@@ -305,38 +349,74 @@ export async function executeUiRequest(
         return { result: 1, status: '游戏文件已导入：新增 ' + n + ' 个，已存在保留 ' + st.kept + ' 个' +
           (st.failed > 0 ? '，失败 ' + st.failed + ' 个' : '') + '，请重启游戏' };
       }
-      case 2: {  // 导入存档：选 zip 里的 system / 或直接选 save_0 文件夹
+      case 2: {  // 导入存档：选 system 文件 → 校验大小 → 暂存 .import.part → 旧档改名 → 原子替换
         const options = new picker.DocumentSelectOptions();
         const uris: string[] = await new picker.DocumentViewPicker(ctx).select(options);
         if (uris.length === 0) return { result: 2, status: '已取消导入存档' };
         const pol: fileShare.PolicyInfo[] = [{ uri: uris[0], operationMode: fileShare.OperationMode.READ_MODE }];
         try { await fileShare.activatePermission(pol); } catch (e) { /* best effort */ }
         const path: string = new fileUri.FileUri(uris[0]).path;
-        const dst: string = home + '/saves/save_0/system';
+        const saveBase: string = saveDir.length > 0 ? saveDir : home + '/saves';
+        const save0: string = saveBase + '/save_0';
+        try { fs.mkdirSync(save0, true); } catch (e0) { /* exists */ }
+        const dst: string = save0 + '/system';
+        const part: string = dst + '.import.part';
+        try { fs.unlinkSync(part); } catch (e0) { /* none */ }
+        let total: number = 0;
         const si: fs.File = fs.openSync(path, fs.OpenMode.READ_ONLY);
-        const di: fs.File = fs.openSync(dst, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+        const di: fs.File = fs.openSync(part, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
         try {
           const buf: ArrayBuffer = new ArrayBuffer(1 << 20);
           for (;;) {
             const n: number = fs.readSync(si.fd, buf);
             if (n <= 0) break;
             fs.writeSync(di.fd, buf, { length: n });
+            total += n;
           }
         } finally {
           fs.closeSync(si.fd);
           fs.closeSync(di.fd);
         }
-        return { result: 1, status: '存档已导入，请回标题界面 Continue' };
+        // 安卓 ImportActivity:1020 同款：大小必须正好是 MHGU 存档 5,159,100（0x4eb8bc）
+        if (total !== 5159100) {
+          try { fs.unlinkSync(part); } catch (e1) { /* ignore */ }
+          return { result: 3, status: '这不是 MHGU 存档（' + total + ' 字节，应为 5159100 字节），未改动现有存档' };
+        }
+        // 旧档留一份 system.before-import-<时间戳>，再原子替换（安卓 :1023-1027）
+        try {
+          if (fs.accessSync(dst)) {
+            const d: Date = new Date();
+            const p2: (n: number) => string = (n: number): string => n.toString().padStart(2, '0');
+            const stamp: string = '' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-'
+              + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
+            fs.renameSync(dst, dst + '.before-import-' + stamp);
+          }
+        } catch (e2) {
+          try { fs.unlinkSync(part); } catch (e3) { /* ignore */ }
+          return { result: 3, status: '无法把当前存档移开，导入取消' };
+        }
+        try {
+          fs.renameSync(part, dst);
+        } catch (e4) {
+          try { fs.unlinkSync(part); } catch (e5) { /* ignore */ }
+          return { result: 3, status: '存档替换失败：' + JSON.stringify(e4) };
+        }
+        return { result: 1, status: '存档已导入（旧档留作 .before-import），请重启游戏' };
       }
-      case 3: {  // 导出存档：<files>/export/system（玩家可用文件管理器取走）
-        const src: string = home + '/saves/save_0/system';
-        if (!fs.accessSync(src)) return { result: 3, status: '没有可导出的存档' };
-        const dir: string = home + '/export';
-        fs.mkdirSync(dir, true);
-        const st3: CopyStats = { copied: 0, kept: 0, replaced: 0, failed: 0 };
-        const n: number = copyDir(home + '/saves/save_0', dir, true, st3, prog);
-        return { result: 1, status: '存档已导出到 ' + dir + '（写入 ' + n + ' 个，覆盖 ' + st3.replaced +
-          ' 个旧文件并留作 .bak，跳过相同 ' + st3.kept + ' 个）' };
+      case 3: {  // 导出存档：选一个文件夹，把 save_0/system(+system_backup) 写进去（安卓 exportSave 同款）
+        const saveBase: string = saveDir.length > 0 ? saveDir : home + '/saves';
+        const save0: string = saveBase + '/save_0';
+        if (!fs.accessSync(save0 + '/system')) return { result: 3, status: '没有可导出的存档' };
+        const dir: string = await pickFolder(ctx);
+        if (!dir) return { result: 2, status: '已取消导出存档' };
+        let n: number = 0;
+        for (const f of ['system', 'system_backup']) {
+          const sp: string = save0 + '/' + f;
+          try { if (!fs.accessSync(sp)) continue; } catch (e) { continue; }
+          if (!copyFile(sp, dir + '/' + f)) return { result: 3, status: '写入失败：' + dir + '/' + f };
+          n++;
+        }
+        return { result: 1, status: '存档已导出到 ' + dir + '（' + n + ' 个文件）' };
       }
       case 4: {  // 选存档文件夹：picker 选完交给 native 的 picked 通路（ui_take_picked_folder 下一帧取走）
         const from: string = await pickFolder(ctx);
@@ -344,18 +424,44 @@ export async function executeUiRequest(
         mhgu.pickFolder(4, from);
         return { result: 1, status: '存档文件夹: ' + from + '（点「保存」后重启生效）' };
       }
-      case 5: case 6: {  // 导入 mod：先按安卓的规则检查结构，再拷进 <home>/mods
-        const from: string = await pickFolder(ctx);
-        if (!from) return { result: 2, status: '已取消导入 mod' };
+      case 5: case 6: {  // 导入 mod：case 5 选 .zip 解压，case 6 选文件夹；之后同走 planMods 检查 + 拷进 <home>/mods
+        let from: string = '';
+        let sourceName: string = '';
+        let tempDir: string = '';
+        if (req.what === 5) {
+          const fo = new picker.DocumentSelectOptions();
+          fo.maxSelectNumber = 1;
+          fo.fileSuffixFilters = ['.zip'];
+          const uris: string[] = await new picker.DocumentViewPicker(ctx).select(fo);
+          if (uris.length === 0) return { result: 2, status: '已取消导入 mod' };
+          const pol5: fileShare.PolicyInfo[] = [{ uri: uris[0], operationMode: fileShare.OperationMode.READ_MODE }];
+          try { await fileShare.activatePermission(pol5); } catch (e) { /* best effort */ }
+          const zipPath: string = new fileUri.FileUri(uris[0]).path;
+          const baseName: string = zipPath.substring(zipPath.lastIndexOf('/') + 1);
+          sourceName = baseName.replace(/\.zip$/i, '') || 'mod';
+          tempDir = home + '/.mod-import-tmp';
+          rmrf(tempDir);
+          fs.mkdirSync(tempDir, true);
+          try {
+            await zlib.decompressFile(zipPath, tempDir);
+          } catch (e) {
+            rmrf(tempDir);
+            return { result: 3, status: '无法解压这个 zip：' + JSON.stringify(e) };
+          }
+          from = tempDir;
+        } else {
+          from = await pickFolder(ctx);
+          if (!from) return { result: 2, status: '已取消导入 mod' };
+          sourceName = from.substring(from.lastIndexOf('/') + 1) || 'mod';
+        }
         // 安卓 ImportActivity.plan：扫一遍，形状不对就问玩家（修正 / 原样 / 取消）
-        const sourceName: string = from.substring(from.lastIndexOf('/') + 1) || 'mod';
         const tree: string[] = scanModTree(from);
-        if (tree.length === 0) return { result: 3, status: '所选文件夹是空的' };
+        if (tree.length === 0) { rmrf(tempDir); return { result: 3, status: '所选文件夹是空的' }; }
         const plan: ModPlan = planMods(tree, sourceName);
         let how: string = 'asis';
         if (plan.needsFix || plan.unknown) {
           how = await askModFix(plan);
-          if (how === 'cancel') return { result: 2, status: '已取消导入 mod' };
+          if (how === 'cancel') { rmrf(tempDir); return { result: 2, status: '已取消导入 mod' }; }
         }
         // 'fix'：按 plan 里下沉过的 root 拷（游戏文件提到应用能找到的层级）
         let copyFrom: string = from;
@@ -375,6 +481,7 @@ export async function executeUiRequest(
         const replace5: boolean = newer5.length > 0 ? await askReplace(newer5, dstMod) : false;
         const st5: CopyStats = { copied: 0, kept: 0, replaced: 0, failed: 0 };
         const n: number = copyDir(copyFrom, dstMod, replace5, st5, prog);
+        rmrf(tempDir);
         return { result: 1, status: 'mod 已导入' + note + '：新增 ' + n + ' 个文件，已存在保留 ' + st5.kept + ' 个' +
           (st5.replaced > 0 ? '，覆盖 ' + st5.replaced + ' 个（旧文件留作 .bak）' : '') +
           (st5.failed > 0 ? '，失败 ' + st5.failed + ' 个' : '') + '，请重启游戏' };
@@ -397,8 +504,34 @@ export async function executeUiRequest(
         mhgu.pickFolder(11, from);
         return { result: 1, status: '备份文件夹: ' + from + '（点「保存」后重启生效）' };
       }
-      case 9: {
-        return { result: 1, status: '已使用应用自带目录' };
+      case 9: {  // 用回应用自带目录（安卓 FILES_BACK）：把配置/存档拷回默认沙箱 home，再告知 native
+        const defHome: string = ctx.filesDir + '/home';
+        if (home === defHome) return { result: 1, status: '已在使用应用自带目录' };
+        const copiedNames: string[] = ['mhguxx-relink.ini', 'save', 'saves', 'Saves', 'mods', 'cheats', 'shots',
+          'bonus', 'env.txt', 'crash-log.txt', 'pipelines.list', 'chat_box.txt', 'forge_imgui.ini', 'MHGUCloud'];
+        let copied9: number = 0;
+        for (const name of copiedNames) {
+          const sp: string = home + '/' + name;
+          try { if (!fs.accessSync(sp)) continue; } catch (e) { continue; }
+          const st9: fs.Stat = fs.statSync(sp);
+          if (st9.isDirectory()) {
+            const cs: CopyStats = { copied: 0, kept: 0, replaced: 0, failed: 0 };
+            copyDir(sp, defHome + '/' + name, true, cs, prog);
+            copied9 += cs.copied + cs.replaced;
+          } else if (copyFile(sp, defHome + '/' + name)) {
+            copied9++;
+          }
+        }
+        // 下次启动走默认沙箱：清掉启动器的配置目录记忆（否则 Index 还会用旧 cfgDir）
+        try {
+          const pref: preferences.Preferences = await preferences.getPreferences(ctx, 'mhgu_launcher');
+          await pref.put('config_dir', '');
+          await pref.put('config_uri', '');
+          await pref.put('direct_mode', '0');
+          await pref.flush();
+        } catch (e) { /* ignore */ }
+        try { mhgu.pickFolder(8, defHome); } catch (e) { /* ignore */ }
+        return { result: 1, status: '已拷回应用自带目录（' + copied9 + ' 个文件），请重启应用' };
       }
       case 13: {
         return { result: 3, status: '此系统不支持外部驱动目录' };

@@ -1640,7 +1640,7 @@ void host_input_mouse_status(void) {
 }
 
 static void mouse_update(int *rx, int *ry) {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
     touch_menu_check();  // (a menu that closed or changed under a finger: no confirm on its release)
 #endif
     // (Forge's menu, the chat box, a mod's free pointer: the pointer is theirs)
@@ -2170,7 +2170,7 @@ void host_input_update(void) {
         if (want & TOUCH_WANT_LOCK) lock_on_toggle();
         if (want & (TOUCH_WANT_MENU | TOUCH_WANT_FORGE)) {
             touch_fingers_reset();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
             touch_route_reset();
 #endif
         }

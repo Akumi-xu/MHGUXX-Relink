@@ -388,6 +388,10 @@ static napi_value ZipInflate(napi_env env, napi_callback_info info) {
     napi_throw_error(env, nullptr, "zipInflate: bad input");
     return nullptr;
   }
+  // 可选第二参数：输出上限（字节，0=不限）。防 zip bomb：声明 5MB 的条目配超高压缩比流
+  // 不能先耗尽内存再在 ArkTS 侧比长度。
+  int32_t maxOut = 0;
+  if (argc >= 2) napi_get_value_int32(env, argv[1], &maxOut);
   auto init2 = reinterpret_cast<int (*)(MhguZStream*, int, const char*, int)>(dlsym(g_core, "inflateInit2_"));
   auto inf = reinterpret_cast<int (*)(MhguZStream*, int)>(dlsym(g_core, "inflate"));
   auto endf = reinterpret_cast<int (*)(MhguZStream*)>(dlsym(g_core, "inflateEnd"));
@@ -396,6 +400,7 @@ static napi_value ZipInflate(napi_env env, napi_callback_info info) {
     return nullptr;
   }
   size_t cap = inLen * 24 + 4096;
+  if (maxOut > 0 && cap > (size_t)maxOut) cap = (size_t)maxOut;
   auto* out = (unsigned char*)malloc(cap);
   if (!out) return nullptr;
   MhguZStream zs;
@@ -416,7 +421,13 @@ static napi_value ZipInflate(napi_env env, napi_callback_info info) {
     if (rc == 0 /*Z_OK*/) {
       if (zs.avail_out == 0) {
         size_t used = zs.next_out - out;
+        if (maxOut > 0 && cap >= (size_t)maxOut) {
+          endf(&zs); free(out);
+          napi_throw_error(env, nullptr, "zipInflate: output exceeds limit");
+          return nullptr;
+        }
         cap *= 2;
+        if (maxOut > 0 && cap > (size_t)maxOut) cap = (size_t)maxOut;
         auto* bigger = (unsigned char*)realloc(out, cap);
         if (!bigger) { endf(&zs); free(out); napi_throw_error(env, nullptr, "oom"); return nullptr; }
         out = bigger;

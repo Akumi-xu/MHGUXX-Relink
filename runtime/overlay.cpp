@@ -1224,7 +1224,7 @@ void overlay_frame(void *cpu) {
     bool chat = chat_composing(line, sizeof line);
     ImGuiIO &io = ImGui::GetIO();
     g_wants_text = open && io.WantTextInput;  // (as of the last frame; the window side reads it: runtime/textinput.c)
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
     bool fps = config_show_fps() || config_show_battery() == BATTERY_ALONE || config_show_temperature() != TEMP_OFF;
 #else
     bool fps = config_show_fps();

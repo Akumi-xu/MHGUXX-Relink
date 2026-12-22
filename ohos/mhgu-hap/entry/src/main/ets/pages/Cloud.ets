@@ -32,6 +32,10 @@ const XX_LAYOUT: number[] = [28, 0xb280, 0x126474, 0x244c34, 0x3633f4];
 function checkSave(bytes: Uint8Array, xx: boolean): string {
   const want: number = xx ? SIZE_MHXX : SIZE_MHGU;
   if (bytes.length !== want) return '存档大小不对（' + bytes.length + ' 字节）';
+  // 安卓 SaveConverter.requireMhgu 的标记校验：偏移 0x14 必须是 74 ee b2 36（MHGU 存档签名）
+  if (!xx && (bytes[0x14] !== 0x74 || bytes[0x15] !== 0xee || bytes[0x16] !== 0xb2 || bytes[0x17] !== 0x36)) {
+    return '存档标记不正确（marker）：偏移 0x14 处不是 74 ee b2 36';
+  }
   const dv: DataView = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const base: number = xx ? 0 : 36;
   const layout: number[] = xx ? XX_LAYOUT : GU_LAYOUT;
@@ -164,6 +168,10 @@ struct Cloud {
   }
 
   aboutToDisappear(): void {
+    // 安卓 CloudActivity.onPause 调 rememberAccount：玩家输入邮箱/密码后直接返回也要保存
+    if (this.email.trim().length > 0 && this.password.trim().length > 0) {
+      this.saveCredentials();
+    }
     this.cancel = null;
   }
 
@@ -365,9 +373,10 @@ struct Cloud {
       const data: Uint8Array = this.currentSave();
       const zip: SaveArchive = await SaveArchive.fromBytes(data);
       const name: string = snapshotName();
+      // 安卓 CloudActivity.backup：先把快照落盘到 archives 并校验，再上传这个文件（失败要报错，不能假称已备份）
+      this.writeFile(this.archiveDir + '/' + snapshotFile('MHGU'), zip.bytes);
+      this.localItems = this.listLocal();
       await client.upload('MHGU', name, zip.bytes, flag);
-      // 安卓 backup(upload=true) 同时在本地 archives 留一份
-      try { this.writeFile(this.archiveDir + '/' + snapshotFile('MHGU'), zip.bytes); this.localItems = this.listLocal(); } catch (e0) { /* 留档失败不挡上传成功 */ }
       return '已备份、上传并回读校验';
     });
   }

@@ -140,6 +140,10 @@ export function fail(home: string, reason: string): void {
       + d.getMilliseconds().toString().padStart(3, '0');
     writeAtomic(dir + '/failed-' + stamp + '.txt', ENC.encodeInto(reason));
   } catch (e) { /* ignore */ }
+  // 安卓 CloudCore.fail 同款：拒绝即销毁待应用的暂存，只留 failed 记录 ——
+  // 否则 hasPending 永久为真、每次启动重复失败、recover 页一直显示「已暂存」。
+  try { fs.unlinkSync(journalPath(home)); } catch (e1) { /* ignore */ }
+  try { fs.unlinkSync(pendingSavePath(home)); } catch (e2) { /* ignore */ }
 }
 
 function stampS(): string {
