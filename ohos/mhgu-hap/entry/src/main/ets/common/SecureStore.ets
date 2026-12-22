@@ -103,16 +103,16 @@ export async function encryptSecret(plain: string): Promise<string> {
     const session = await huks.initSession(KEY_ALIAS, cipherOptions(iv));
     g_handles['cur'] = session.handle;
     SECLOG(`init ok handle=${session.handle}`);
-  } catch (e) { SECERR('init', e); throw e; }
+  } catch (e) { SECERR('init', e); throw (e as Error); }
   try {
     await huks.updateSession(g_handles['cur'], cipherOptions(iv));
     SECLOG('update ok');
-  } catch (e) { SECERR('update', e); throw e; }
+  } catch (e) { SECERR('update', e); throw (e as Error); }
   let result: huks.HuksReturnResult;
   try {
     result = await huks.finishSession(session_handle_of(handleStr), cipherOptions(iv, ENCODER.encodeInto(plain)));
     SECLOG('finish ok outLen=' + (result.outData ? result.outData.length : -1));
-  } catch (e) { SECERR('finish', e); throw e; }
+  } catch (e) { SECERR('finish', e); throw (e as Error); }
   const tag = aeTagOf(result);
   if (result.outData === undefined || tag === undefined || tag.length !== AE_TAG_BYTES) {
     SECLOG(`tag problem: out=${result.outData ? result.outData.length : 'undef'} tag=${tag ? tag.length : 'undef'}`);
