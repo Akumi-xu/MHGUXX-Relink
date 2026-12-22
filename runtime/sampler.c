@@ -122,15 +122,100 @@ static void write_map(const char *path) {
     fclose(f);
 }
 
+#elif defined(__OHOS__)
+// POSIX port (OHOS/Android): ITIMER_PROF stops every busy thread ~every millisecond; the SIGPROF handler
+// (async-signal-safe: clock_gettime, SYS_gettid, an atomic ring slot) records that thread's pc into a big
+// pre-mmap ring, and a plain thread flushes new entries to <file> a few times a second. tools/samples.py's
+// map file here is /proc/self/maps plus the same guest fn table, so pc -> function attribution works.
+#include <stdatomic.h>
+#include <sys/mman.h>
+#include <stdlib.h>
+#include <pthread.h>
+#include <signal.h>
+#include <sys/syscall.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+#include "gamelib.h"
+#include "rt.h"
+
+static FILE *out;
+static uint64_t *ring;                 // (time, tid, pc) triples
+#define RING (1u << 20)
+static atomic_uint ring_w;
+static atomic_uint ring_flushed;
+
+static uint64_t now_ns() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + ts.tv_nsec;
+}
+
+static void handler(int, siginfo_t *si, void *uc) {
+    (void)si;
+    const ucontext_t *c = (const ucontext_t *)uc;
+    uint64_t pc = (uint64_t)c->uc_mcontext.pc;
+    unsigned w = atomic_fetch_add(&ring_w, 3);
+    if (w + 3 > RING) { atomic_store(&ring_w, 0); return; }  // (wrapped: the flusher catches up, this sample is lost)
+    ring[w] = now_ns();
+    ring[w + 1] = (uint64_t)syscall(SYS_gettid);
+    ring[w + 2] = pc;
+}
+
+static void write_map(const char *base) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s.map", base);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    FILE *maps = fopen("/proc/self/maps", "rb");
+    if (maps) {
+        char line[512];
+        while (fgets(line, sizeof line, maps)) fputs(line, f);
+        fclose(maps);
+    }
+    const GameLibTables *t = gamelib_tables();
+    if (t) {
+        for (uint32_t i = 0; i < *t->main_count; i++)
+            fprintf(f, "fn %llx main %x\n", (unsigned long long)(uintptr_t)t->main_fns[i], t->main_addrs[i]);
+        for (uint32_t i = 0; i < *t->sdk_count; i++)
+            fprintf(f, "fn %llx sdk %x\n", (unsigned long long)(uintptr_t)t->sdk_fns[i], t->sdk_addrs[i]);
+    }
+    fclose(f);
+}
+
+static void *flusher(void *) {
+    for (;;) {
+        usleep(250 * 1000);
+        unsigned w = atomic_load(&ring_w), done = atomic_load(&ring_flushed);
+        for (; done + 3 <= w && done + 3 <= RING; done += 3)
+            fprintf(out, "S %llu %llu %llu 1 %llu\n",
+                    (unsigned long long)ring[done], (unsigned long long)ring[done + 1],
+                    (unsigned long long)ring[done + 2], (unsigned long long)ring[done]);
+        fflush(out);
+        atomic_store(&ring_flushed, done);
+    }
+    return NULL;
+}
+
 void sampler_init(void) {
     const char *path = getenv("MHGU_SAMPLE");
     if (!path || !*path) return;
     out = fopen(path, "wb");
     if (!out) { LOG("[sampler] cannot write %s\n", path); return; }
-    setvbuf(out, NULL, _IOFBF, 1 << 20);
+    ring = (uint64_t *)mmap(NULL, RING * sizeof(uint64_t), PROT_READ | PROT_WRITE,
+                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (ring == MAP_FAILED) { LOG("[sampler] no ring\n"); out = NULL; return; }
     write_map(path);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = handler;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigaction(SIGPROF, &sa, NULL);
+    struct itimerval it = {{0, 1000}, {0, 1000}};  // 1 ms of process CPU time per tick
+    setitimer(ITIMER_PROF, &it, NULL);
+    pthread_t th;
+    pthread_create(&th, NULL, flusher, NULL);
     LOG("[sampler] sampling to %s\n", path);
-    CreateThread(NULL, 0, sampler, NULL, 0, NULL);
 }
 #else
 void sampler_init(void) {}

@@ -56,7 +56,7 @@ static void ImGui_ImplVulkan_UpdateTexture(ImTextureData *) {}
 #endif
 
 #include "config.h"
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 #include "android_files.h"
 #endif
 #include "hdr_stats.h"
@@ -210,7 +210,11 @@ static ImGuiKey key_of(SDL_Scancode sc, SDL_Keycode kc) {
 static void set_open(bool open) {
     g_forge_open = open;
     if (!open) g_forge_over = false;  // (the settings under it, if any, come back)
+#ifdef MHGU_OHOS
     g_open = open || g_settings_open;
+#else
+    g_open = open || g_settings_open;
+#endif
     SDL_Window *w = ui_window();
     if (g_open) SDL_ShowCursor();  // (full screen hides it: runtime/ui.c)
     else if (w && (SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN)) SDL_HideCursor();
@@ -577,7 +581,8 @@ static std::string beside_program(const char *name) {
 // so the Language list's 中文 and 한국어 show in every language. On Android it is in the APK's assets (android/apk.mk):
 // the name alone, which font_file finds there. ("": not there)
 static std::string release_font(const char *name) {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
+    // OHOS: the same relative name, from the working directory (the launcher puts the font in MHGU_HOME).
     SDL_IOStream *io = SDL_IOFromFile(name, "rb");  // (a relative path: the APK's assets)
     if (io) SDL_CloseIO(io);
     return io ? std::string(name) : std::string();
@@ -784,6 +789,8 @@ void overlay_init_early(void) {
     context_init(nullptr, nullptr, 0);
     g_enabled = true;
 #endif
+#ifdef MHGU_OHOS
+#endif
 }
 
 void overlay_init(const char *font_path, const char *cjk_font, float font_size) {
@@ -938,9 +945,10 @@ static bool battery_text(uint64_t now, char *out, size_t size) {
     return true;
 }
 
-#ifdef __ANDROID__
-// The device's temperature ([Performance] ShowTemperature), "36°C": the battery's (runtime/platform/android.c), the
-// number and unit only. false while it isn't known.
+#if defined(__ANDROID__) || defined(__OHOS__)
+// The device's temperature ([Performance] ShowTemperature), "36°C": the battery's (Android: JNI in
+// runtime/platform/android.c, OHOS: the shell polls batteryInfo into runtime/platform/ohos.c), the number and unit
+// only. false while it isn't known.
 static bool temperature_text(int unit, char *out, size_t size) {
     int tenths = android_temperature();
     if (tenths == INT_MIN) return false;
@@ -965,7 +973,7 @@ static void draw_fps(uint64_t now) {
         ms = n ? (now - t0) / 1e6f / n : 0;
         t0 = now, f0 = frames;
     }
-#ifdef __ANDROID__  // (a phone's battery and temperature: Android-only settings)
+#if defined(__ANDROID__) || defined(__OHOS__)  // (a phone's battery and temperature: mobile-only settings)
     int battery = config_show_battery(), unit = config_show_temperature();
     char temps[16];
     bool have_temps = unit != TEMP_OFF && temperature_text(unit, temps, sizeof temps);
@@ -1217,6 +1225,9 @@ static bool tex_create_failed(ImTextureData *) { return false; }
 void overlay_frame(void *cpu) {
     if (!g_ready) return;
     std::lock_guard<std::mutex> frame(g_frame_lock);
+#ifdef MHGU_OHOS
+    if (g_open && !g_settings_open && !g_forge_open) set_open(false);
+#endif
     if (!g_settings_open) { bool closed = false; settings_panel(&closed); }
     bool open = g_open, free_render = forge_plugins_have(FORGE_IMGUI_FREE_RENDER);
     uint64_t now = SDL_GetTicksNS();
@@ -1225,7 +1236,7 @@ void overlay_frame(void *cpu) {
     bool chat = chat_composing(line, sizeof line);
     ImGuiIO &io = ImGui::GetIO();
     g_wants_text = open && io.WantTextInput;  // (as of the last frame; the window side reads it: runtime/textinput.c)
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
     bool fps = config_show_fps() || config_show_battery() == BATTERY_ALONE || config_show_temperature() != TEMP_OFF;
 #else
     bool fps = config_show_fps();
@@ -1320,6 +1331,8 @@ void overlay_frame(void *cpu) {
         if (!keep) set_open(false);
     }
     forge_imgui_run(cpu, FORGE_IMGUI_FREE_RENDER);
+#ifdef MHGU_OHOS
+#endif
     if (!g_open && config_live_touch_enable() && !touch_edit_active()) touch_hud_draw();
     if (paused) draw_paused();
     if (notice) draw_notice(now, scale);
@@ -1399,7 +1412,10 @@ static bool backend_ready(const OverlayTarget *t) {
 #ifdef VK_NO_PROTOTYPES
         ImGui_ImplVulkan_LoadFunctions(0, [](const char *name, void *) -> PFN_vkVoidFunction {
             PFN_vkGetInstanceProcAddr g = vk_driver_gipa() ? vk_driver_gipa() : vk_driver_system_gipa();
-            return g ? g(vk_driver_instance(), name) : nullptr;
+            PFN_vkVoidFunction fn = g ? g(vk_driver_instance(), name) : nullptr;
+            if (!fn) LOG("[forge] ImGui Vulkan function missing: %s (gipa=%p inst=%p)\n", name,
+                         (void *)(uintptr_t)g, (void *)(uintptr_t)vk_driver_instance());
+            return fn;
         }, nullptr);
 #endif
         if (!ImGui_ImplVulkan_Init(&info)) {

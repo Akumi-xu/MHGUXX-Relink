@@ -13,19 +13,20 @@ else
 PLATFORM := linux
 endif
 ANDROID  := $(filter android,$(PLATFORM))
+OHOS     := $(filter ohos,$(PLATFORM))
 ABI      ?= arm64-v8a
 
 GAME     ?= ../mhgu/game
 GEN      ?= generated
-B        ?= $(if $(ANDROID),build-android,build)
-O        ?= $(if $(ANDROID),obj-android/$(ABI),obj)
+B        ?= $(if $(ANDROID),build-android,$(if $(OHOS),build-ohos,build))
+O        ?= $(if $(ANDROID),obj-android/$(ABI),$(if $(OHOS),obj-ohos/$(ABI),obj))
 CC       := clang
 CXX      := clang++
 # x86-64-v2: SSE4.2 + POPCNT (Nehalem / AMD FX or newer), so CPUs without AVX2 (Sandy / Ivy Bridge, FX) run the game
 # too. x86-64-v3 (AVX2 + FMA) gave the game code 0.8% fewer instructions and no measurable speed-up on a Ryzen; the
 # game's float maths is scalar and fused multiply-adds are off (-ffp-contract=off). Android: the ABI's baseline
 # (arm64-v8a: ARMv8.0, x86_64: SSE4.2)
-GENARCH  ?= $(if $(ANDROID),,-march=x86-64-v2)
+GENARCH  ?= $(if $(filter linux windows,$(PLATFORM)),-march=x86-64-v2)
 # -O2: 3 copies of quest 101 sharing one core of the 9800X3D drew 298 fps in all against 248 at -O1 (two A/B pairs,
 # scratch-nonavx series_o2.sh); phones gain too, and the arm64 objects come out ~3 % smaller.
 # Guest loads are plain C reads (cpu.h LD32...): a guest spin-wait on a flag without a barrier could be hoisted out of
@@ -170,6 +171,8 @@ ICON_RES := $(O)/icon.res.o
 UPD_ICON_RES := $(O)/updater-icon.res.o
 else ifeq ($(PLATFORM),android)
 include android/android.mk
+else ifeq ($(PLATFORM),ohos)
+include ohos/ohos.mk
 else
 EXE      := $(B)/mhguxx-relink
 OSFLAGS  :=
@@ -244,6 +247,10 @@ IMGUI_OBJ := $(patsubst $(IMGUI)/%.cpp,$(O)/imgui/%.o,$(IMGUI_SRC))
 # system ImGui (MangoHud -> libimgui.so.1) binds its HUD's calls into ours: its 1.91 ImFontAtlas handed to our 1.92
 # code crashes at swap-chain creation. Our own code and the Forge plugins' ImGui thunks bind inside the executable.)
 IMGUIFLAGS := -O2 -g -fvisibility=hidden -DCIMGUI_NO_EXPORT -I$(IMGUI) -I$(IMGUI)/imgui $(LIB_INC) $(IMGUI_VK)
+# settings_panel.o / overlay.o are platform-aware: OHOS needs OSFLAGS (MHGU_OHOS/__OHOS__); Windows needs the
+# MHGU_CLOUD_WINDOWS that upstream passed as a target-specific IMGUIFLAGS (which never reached the recipe). Other
+# platforms get nothing extra, exactly as upstream.
+PANEL_OSFLAGS := $(if $(OHOS),$(OSFLAGS),$(if $(filter windows,$(PLATFORM)),-DMHGU_CLOUD_WINDOWS,))
 # (vendored VulkanMemoryAllocator fallback: -I on a missing dir is ignored, so MSYS2 builds
 # with the system vulkan-memory-allocator package are unaffected)
 RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ithird_party/vk_mem_alloc -Ithird_party/nanosvg -I$(IMGUI) -Ithird_party/enet/include -Ithird_party/sgsr2/src $(OSFLAGS) $(LIB_INC) $(VK_DEFS)
@@ -399,7 +406,10 @@ $(O)/rt/main.o: RTFLAGS += -DMHGU_VERSION='"$(VERSION)"'
 ifeq ($(PLATFORM),windows)
 RT_OBJ += $(O)/rt/cloud_panel.o
 LDFLAGS += -ladvapi32
-$(O)/rt/settings_panel.o $(O)/rt/overlay.o: IMGUIFLAGS += -DMHGU_CLOUD_WINDOWS
+# The settings panel and the overlay are platform-aware (MHGU_OHOS guards their platform page, the MHGU CLOUD row
+# and the pages[] table): their rules below pass $(OSFLAGS) directly — a target-specific IMGUIFLAGS += here did not
+# reach the pattern rule's recipe, and the panel compiled as the PC variant (blank tabs, no cloud row).
+# (Windows: -DMHGU_CLOUD_WINDOWS in PANEL_OSFLAGS above; Android is __ANDROID__; OHOS is MHGU_OHOS via OSFLAGS.)
 $(O)/rt/settings_panel.o $(O)/rt/overlay.o: runtime/cloud_panel.h
 $(O)/rt/cloud_panel.o: runtime/cloud_panel.cpp runtime/cloud_panel.h runtime/cloud.h
 	@mkdir -p $(dir $@)
@@ -425,12 +435,13 @@ $(O)/rt/forge_imgui.o: runtime/forge_imgui_thunks.inc $(IMGUI)/cimgui.h
 $(O)/rt/forge_imgui.o: RTFLAGS += -DCIMGUI_NO_EXPORT -Wno-unused-variable
 
 $(O)/rt/overlay.o: runtime/overlay.cpp runtime/overlay.h runtime/forge.h
+
 	@mkdir -p $(dir $@)
-	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(if $(filter 1,$(NULL_GPU)),-DMHGU_NULL_BACKEND) -Wall -Iruntime -c $< -o $@
+	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(PANEL_OSFLAGS) $(if $(filter 1,$(NULL_GPU)),-DMHGU_NULL_BACKEND) -Wall -Iruntime -c $< -o $@
 
 $(O)/rt/settings_panel.o: runtime/settings_panel.cpp runtime/settings_panel.h runtime/modorder.h runtime/config.h runtime/settings_locale.h runtime/settings_icons.h runtime/app_actions.h runtime/overlay.h runtime/net/net.h
 	@mkdir -p $(dir $@)
-	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) -Wall -Iruntime -c $< -o $@
+	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(PANEL_OSFLAGS) -Wall -Iruntime -c $< -o $@
 
 $(O)/rt/binding_view.o: runtime/binding_view.cpp runtime/binding_view.h runtime/config.h runtime/keymap.h
 	@mkdir -p $(dir $@)
@@ -471,9 +482,10 @@ $(O)/linkernsbypass/%.o: third_party/linkernsbypass/%.cpp $(wildcard third_party
 	@mkdir -p $(dir $@)
 	$(CXX) -O2 -w -c $< -o $@
 
+# VMA's vma_aligned_alloc needs __cplusplus >= 201703L; without it the header's fallback asserts at boot.
 $(O)/rt/nvn/vulkan/vma.o: runtime/nvn/vulkan/vma.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) -O2 -w $(VK_DEFS) -Ithird_party/vk_mem_alloc -c $< -o $@
+	$(CXX) -std=c++17 -O2 -w $(VK_DEFS) -Ithird_party/vk_mem_alloc -c $< -o $@
 
 # The SGSR 2 GLSL is data: .incbin paths are relative to where make runs, as with FSR's shaders above.
 $(O)/sgsr2/src/sgsr2_glsl.o: $(SGSR2)/src/sgsr2_glsl.c $(wildcard $(SGSR2_GLSL)/*.fs) third_party/sgsr2/src/sgsr2_glsl.h
@@ -549,7 +561,9 @@ $(eval $(call FETCH,third_party/shaderc/glslang-$(GLSLANG_VER).tar.gz,https://gi
 $(eval $(call FETCH,third_party/shaderc/SPIRV-Tools-$(SPIRV_VER).tar.gz,https://github.com/KhronosGroup/SPIRV-Tools/archive/refs/tags/vulkan-sdk-$(SPIRV_VER).tar.gz,e6c83a215538fbfd265ccf398d3877985055df1273dbed73912bd05307664688))
 $(eval $(call FETCH,third_party/shaderc/SPIRV-Headers-$(SPIRV_VER).tar.gz,https://github.com/KhronosGroup/SPIRV-Headers/archive/refs/tags/vulkan-sdk-$(SPIRV_VER).tar.gz,5b3a0d099f5c7649e29c0938476c462e71d66ad89a0bde42fa1ba3eb476956c9))
 
-# the bundled FFmpeg: configure, build into $(FFMPEG_DIR)
+# the bundled FFmpeg: configure, build into $(FFMPEG_DIR). FFMPEG=system (a platform with prebuilt libs, e.g. OHOS
+# pointing FFMPEG_DIR at them) defines no rule here: whoever needs a stamp makes its own.
+ifneq ($(FFMPEG),system)
 $(FFMPEG_DIR)/.built: $(FFMPEG_TAR)
 	rm -rf $(FFMPEG_DIR) && mkdir -p $(FFMPEG_DIR)/src
 	tar -xJf $< -C $(FFMPEG_DIR)/src --strip-components=1
@@ -560,6 +574,7 @@ $(FFMPEG_DIR)/.built: $(FFMPEG_TAR)
 	@echo "ffmpeg: FFmpeg $(FFMPEG_VER) (H.264 + AAC in MP4) built in $(FFMPEG_DIR)"
 
 $(FFMPEG_LIBS): $(FFMPEG_DIR)/.built ;
+endif
 
 # the bundled zstd: its library's sources (common, compress, decompress; no assembly, no legacy formats) compiled with
 # this build's compiler into $(ZSTD_DIR)/lib/libzstd.a, its headers into $(ZSTD_DIR)/include

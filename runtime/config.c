@@ -27,7 +27,7 @@
     {SDL_SCANCODE_BACKSPACE}, {SDL_SCANCODE_UP}, {SDL_SCANCODE_DOWN}, {SDL_SCANCODE_LEFT}, {SDL_SCANCODE_RIGHT},          \
     {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL}, {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT}, {KEY_WHEEL_UP}, {KEY_WHEEL_DOWN}}
 // [Graphics] BoldText: on by default on Android (a phone's small screen reads the bolder letters more easily)
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 #define BOLD_TEXT_DEFAULT 1
 #define BOLD_TEXT_DEFAULT_INI "On"
 #else
@@ -36,7 +36,7 @@
 #endif
 // [HDR] UnclampedScene: off by default on Android (every scene target in 16-bit float doubles the frame's colour
 // bandwidth, which phones' GPUs can least afford: HDR was reported very laggy there)
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 #define HDR_SCENE_DEFAULT 0
 #define HDR_SCENE_DEFAULT_INI "Off"
 #else
@@ -52,7 +52,7 @@
 #define FXAA_DEFAULT_INI "On"
 #endif
 // [Touch] Enable: on by default on Android (phones have no controller); off on PC
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 #define TOUCH_ENABLE_DEFAULT 1
 #define TOUCH_ENABLE_DEFAULT_INI "On"
 #else
@@ -1608,8 +1608,8 @@ static void append_missing_sections(const char *path, const char *seen) {
     if (o) fclose(o);
 }
 
-#ifdef __ANDROID__
-// [HDR] UnclampedScene's default became Off on Android (HDR_SCENE_DEFAULT). An ini written before says On right under
+#if defined(__ANDROID__) || defined(__OHOS__)
+// [HDR] UnclampedScene's default became Off on Android/OHOS (HDR_SCENE_DEFAULT). An ini written before says On right under
 // the old "; Default: On" line: the template wrote that pair, not the player (it is not in the settings menu), so it is
 // turned to the new default once. A changed value or comment is left alone; the new comment never matches again.
 static void migrate_hdr_scene(const char *path) {
@@ -1686,7 +1686,7 @@ static void config_migrate_old(const char *path) {
 void config_load(void) {
     char path[1100];
     config_path(path, sizeof path);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
     migrate_hdr_scene(path);
 #endif
     FILE *f = fopen(path, "r");

@@ -20,7 +20,9 @@
 #include "net/net.h"
 #include "romfs.h"
 #ifdef __ANDROID__
-#include <SDL3/SDL_main.h>  // (main becomes SDL_main, which SDL's Java activity calls in libmain.so)
+#include <SDL3/SDL_main.h>  // (main becomes SDL_main: SDL's Java activity calls it in libmain.so)
+// OHOS deliberately does NOT include this: its ArkTS/napi shell calls the plain main() from a pthread
+// (ohos_window.c run_main). SDL_main.h would #define main SDL_main and break that entry.
 #endif
 
 #ifndef MHGU_VERSION
@@ -30,7 +32,10 @@
 const char *g_game_dir = "game";  // folder holding exefs/ and romfs/ (the player's own dump)
 
 // where the player puts the game files, for the messages below
-#ifdef __ANDROID__
+#ifdef __OHOS__
+#define DATA_FOLDER "the app's data/ folder (GameFolder in config.ini can point elsewhere)"
+#define DATA_SUB(s) "data/" s
+#elif defined(__ANDROID__)
 #define DATA_FOLDER "Android/data/io.github.morerokk.mhguxxrelink/files/data on this device"
 #define DATA_SUB(s) "data/" s
 #else
@@ -228,8 +233,8 @@ static bool game_files_problem(const char *data, char *msg, size_t size) {
     return false;
 }
 
-#ifdef __ANDROID__
-bool android_offer_import(const char *msg, char *data, size_t size);  // (runtime/platform/android.c)
+#if defined(__ANDROID__) || defined(__OHOS__)
+bool android_offer_import(const char *msg, char *data, size_t size);  // (runtime/platform/android.c, ohos.c)
 void android_game_folder(char *out, size_t size);
 #endif
 
@@ -256,7 +261,7 @@ int main(int argc, char **argv) {
             if (s2 > s) s = s2;
             if (s) *s = 0, snprintf(data, sizeof data, "%s/data", exe);
         }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
         android_game_folder(data, sizeof data);  // ([Android] GameFolder: the game files on a USB drive, an SD card...)
 #endif
         // (MHGU_DATA_DIR: the game files elsewhere, also on a PC; on Android from env.txt)
@@ -264,7 +269,7 @@ int main(int argc, char **argv) {
         g_game_dir = data;
         mods_make_dir();
         cheats_make_dir();
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(__OHOS__)
         engine_modules_make_dir();
 #endif
         static char save[1024];
@@ -276,7 +281,7 @@ int main(int argc, char **argv) {
         }
         for (char msg[900]; game_files_problem(data, msg, sizeof msg);) {
             LOG("%s\n", msg);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
             if (android_offer_import(msg, data, sizeof data)) continue;  // (from a folder the player picked: check again)
 #endif
             plat_error_box(msg);
@@ -287,14 +292,14 @@ int main(int argc, char **argv) {
     { void fnprof_init(void); fnprof_init(); }
     crash_handler_install();
     ui_init();
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(__OHOS__)
     engine_modules_init(MHGU_VERSION);  // (the ones engine_modules/enabled.txt lists: runtime/engine_module.c)
 #endif
     {   // The renderer now rather than at the game's nvnDeviceInitialize, so the loading screen shows while the game
         // starts (Android: still there, this thread mustn't wait for a window the app may not have yet)
         void backend_init(void), backend_loading_screen(void), overlay_init_early(void);
         overlay_init_early();  // (its indicator: ImGui's font until Forge's config is read in boot)
-#if !defined(__ANDROID__) && !defined(MHGU_NULL_BACKEND)
+#if !defined(__ANDROID__) && !defined(__OHOS__) && !defined(MHGU_NULL_BACKEND)
         backend_init();
 #endif
         backend_loading_screen();

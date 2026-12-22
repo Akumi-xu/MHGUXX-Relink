@@ -32,6 +32,10 @@
 #include <android/native_window.h>
 #include <vulkan/vulkan_android.h>
 #endif
+#ifdef __OHOS__
+#include <native_window/external_window.h>
+#include <vulkan/vulkan_ohos.h>
+#endif
 #ifdef MHGU_DUAL_SCREEN
 #include "bottom_hud.h"
 #include "second_display.h"
@@ -697,7 +701,7 @@ static void hdr_send_metadata(bool force) {
 // Android takes the app's window away when it leaves the screen (minimised, a file picker over it) and makes a new one
 // when it comes back. A surface dies with its window: everything on it says VK_ERROR_SURFACE_LOST_KHR from then on, so
 // frame_begin makes a new surface (surface_ready). The window can also go while a swapchain is being made: not fatal.
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 static bool surface_lost;
 #define SURFACE_CHECK(x) do { VkResult sr_ = (x); \
         if (sr_ == VK_ERROR_SURFACE_LOST_KHR || sr_ == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) { surface_lost = true; return; } \
@@ -751,7 +755,7 @@ static void create_swapchain(void) {
     VkSurfaceFormatKHR fmts[64];
     if (nf > 64) nf = 64;
     vkGetPhysicalDeviceSurfaceFormatsKHR(g_vk.phys, g_vk.surface, &nf, fmts);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
     if (!nf) { surface_lost = true; return; }
 #endif
     // scanout shows the bytes the game wrote: a UNORM swapchain (sRGB game images are read through UNORM views)
@@ -874,23 +878,35 @@ static VkSemaphore binary_semaphore(void) {
     return s;
 }
 
-#ifdef __ANDROID__
-static void *surface_window;  // the window g_vk.surface was made for, held (ANativeWindow_acquire) while it is
+#if defined(__ANDROID__) || defined(__OHOS__)
+static void *surface_window;  // the window g_vk.surface was made for (Android: held with ANativeWindow_acquire)
 
+#ifdef __ANDROID__
 static void *android_window(void) {
     return SDL_GetPointerProperty(SDL_GetWindowProperties(ui_window()), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
 }
+#else
+// OHOS: SDL's OHOS video driver publishes the OHNativeWindow under the Android property name and updates it on
+// rotation/fold (SDL_OHOS_SetWindow). No refcount API here: the pointer is owned by ohos_window.c.
+static void *ohos_window_ptr(void) {
+    return SDL_GetPointerProperty(SDL_GetWindowProperties(ui_window()), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
+}
+#endif
 
-// The window the game's picture goes on, held for the caller (ANativeWindow_release it): the second display's while
-// [Dual Screen] SwapScreens has the game there (second_display_android.c), else SDL's. NULL: none now (the app away).
+// The window the game's picture goes on, held for the caller (Android: ANativeWindow_release it): the second
+// display's while [Dual Screen] SwapScreens has the game there, else SDL's. NULL: none now (the app away).
 static void *game_window_hold(void) {
-#ifdef MHGU_DUAL_SCREEN
+#ifdef __ANDROID__
+#if defined(MHGU_DUAL_SCREEN)
     void *w = second_display_game_window();
     if (w) return w;
 #endif
     void *s = android_window();
     if (s) ANativeWindow_acquire((ANativeWindow *)s);
     return s;
+#else
+    return ohos_window_ptr();
+#endif
 }
 #endif
 
@@ -908,13 +924,28 @@ static bool make_surface(void *win) {
         if (r != VK_SUCCESS) SDL_SetError("vkCreateAndroidSurfaceKHR: %d", (int)r);
         return r == VK_SUCCESS;
     }
+#elif defined(__OHOS__)
+    // OHOS: SDL_OHOS_SetWindow updates the window property (what ohos_window_ptr reads) but not SDL's
+    // window->internal->native_window, so SDL_Vulkan_CreateSurface would use the stale pointer after rotation.
+    // Build the OHOS surface from the current OHNativeWindow directly.
+    if (win != NULL) {
+        PFN_vkCreateSurfaceOHOS create = (PFN_vkCreateSurfaceOHOS)vkGetInstanceProcAddr(g_vk.inst, "vkCreateSurfaceOHOS");
+        if (!create) { SDL_SetError("vkCreateSurfaceOHOS not found"); return false; }
+        VkSurfaceCreateInfoOHOS ci;
+        memset(&ci, 0, sizeof ci);
+        ci.sType = VK_STRUCTURE_TYPE_SURFACE_CREATE_INFO_OHOS;
+        ci.window = (OHNativeWindow *)win;
+        VkResult r = create(g_vk.inst, &ci, NULL, &g_vk.surface);
+        if (r != VK_SUCCESS) { SDL_SetError("vkCreateSurfaceOHOS: %d", (int)r); return false; }
+        return true;
+    }
 #else
     (void)win;
 #endif
     return SDL_Vulkan_CreateSurface(ui_window(), g_vk.inst, NULL, &g_vk.surface);
 }
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 static void surface_destroy(void) {
     vk_wait_seq(vk_pending_seq() - 1);
     vkDeviceWaitIdle(g_vk.dev);
@@ -935,9 +966,11 @@ static void surface_destroy(void) {
     if (vk_driver_custom()) vk_driver_destroy_surface(g_vk.inst, g_vk.surface);
     else SDL_Vulkan_DestroySurface(g_vk.inst, g_vk.surface, NULL);
     g_vk.surface = VK_NULL_HANDLE;
+#ifdef __ANDROID__
     if (surface_window) ANativeWindow_release((ANativeWindow *)surface_window);
+#endif
     surface_window = NULL;
-#ifdef MHGU_DUAL_SCREEN
+#if defined(MHGU_DUAL_SCREEN) && defined(__ANDROID__)
     second_display_game_window_using(NULL);  // (the second display's window, if it was that, may go now)
 #endif
 }
@@ -948,7 +981,9 @@ static void surface_destroy(void) {
 static bool surface_ready(void) {
     void *win = game_window_hold();
     if (win && win == surface_window && !surface_lost) {
+#ifdef __ANDROID__
         ANativeWindow_release((ANativeWindow *)win);  // (surface_window holds it already)
+#endif
         return true;
     }
     if (g_vk.swapchain) LOG("[vk] the window went away: surface closed\n");
@@ -959,11 +994,13 @@ static bool surface_ready(void) {
         if (!vk_driver_custom()) LOG("[vk] no new surface yet: %s\n", SDL_GetError());
         else LOG("[vk] no new surface yet (driver %s)\n", vk_driver_name());
         g_vk.surface = VK_NULL_HANDLE;
+#ifdef __ANDROID__
         ANativeWindow_release((ANativeWindow *)win);
+#endif
         return false;
     }
     surface_window = win;  // (keeps the hold)
-#ifdef MHGU_DUAL_SCREEN
+#if defined(MHGU_DUAL_SCREEN) && defined(__ANDROID__)
     second_display_game_window_using(win);
 #endif
     create_swapchain();
@@ -1009,7 +1046,7 @@ static bool frame_begin(bool direct) {
         swapchain_ready = false;
         return false;
     }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
     if (!surface_ready()) return false;
 #endif
     // All GPU mutations happen here under vk_lock(), after resolving the old
@@ -1039,7 +1076,7 @@ static bool frame_begin(bool direct) {
         r =vkAcquireNextImageKHR(g_vk.dev, g_vk.swapchain, UINT64_MAX, acquire_sem[slot], VK_NULL_HANDLE, &cur_frame.image);
         step_end();
     }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
     if (r == VK_ERROR_SURFACE_LOST_KHR) { surface_lost = true; return false; }
 #endif
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) { LOG("[vk] acquire failed: %d\n", r); return false; }
@@ -1156,7 +1193,7 @@ static bool frame_end(const char *shot_path, bool shot_notify) {
     bool presented = r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR;
     // (Android says SUBOPTIMAL whenever the system turns the image: a new swapchain would be no better. A new
     // window size is caught in frame_begin.)
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
     if (r == VK_ERROR_OUT_OF_DATE_KHR) recreate_swapchain();
     if (r == VK_ERROR_SURFACE_LOST_KHR) surface_lost = true;
 #else
@@ -1408,6 +1445,9 @@ void backend_init(void) {
     while (!android_window()) SDL_Delay(50);  // (minimised right at the start: no window until the app comes back)
     void *first = android_window();  // (SDL's: SwapScreens moves the game at the first frame, surface_ready)
     ANativeWindow_acquire((ANativeWindow *)first);
+#elif defined(__OHOS__)
+    void *first = game_window_hold();
+    while (!first) { SDL_Delay(50); first = game_window_hold(); }
 #else
     void *first = NULL;
 #endif
@@ -1415,7 +1455,7 @@ void backend_init(void) {
         if (!vk_driver_custom()) FATAL("SDL_Vulkan_CreateSurface: %s\n", SDL_GetError());
         FATAL("the chosen Vulkan driver (%s) made no surface\n", vk_driver_name());
     }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
     surface_window = first;
 #endif
     pick_device();

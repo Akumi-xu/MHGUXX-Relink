@@ -28,13 +28,14 @@ void ui_request_exit_menu(void) { SDL_SetAtomicInt(&requested_action, 12); }  //
 void ui_request_import(int what) { SDL_SetAtomicInt(&requested_action, 2 + what); }
 static SDL_AtomicInt away;
 bool ui_window_away(void) { return SDL_GetAtomicInt(&away) != 0; }
-#ifdef __ANDROID__
-bool android_import(int what, bool running);  // (runtime/platform/android.c)
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
+bool android_import(int what, bool running);  // (runtime/platform/android.c, ohos.c)
 int android_take_picked(char *out, size_t size);
 void android_config_loaded(void);
 #endif
 #ifndef __ANDROID__
-// PC: the system's folder picker (SDL_ShowOpenFolderDialog), for request 4. SDL may call back on another thread.
+// PC (+ OHOS: compiled for its fallback path, which never runs there because request 4/11 go to the shell).
+// The system's folder picker (SDL_ShowOpenFolderDialog), for request 4. SDL may call back on another thread.
 static char picked_path[1100];
 static SDL_AtomicInt picked_ready;
 static void folder_picked(void *what, const char *const *list, int filter) {
@@ -46,7 +47,7 @@ static void folder_picked(void *what, const char *const *list, int filter) {
 }
 #endif
 int ui_take_picked_folder(char *out, size_t size) {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
     return android_take_picked(out, size);
 #else
     int what = SDL_SetAtomicInt(&picked_ready, 0);
@@ -56,6 +57,14 @@ int ui_take_picked_folder(char *out, size_t size) {
 }
 bool ui_action_failed(void) { return SDL_SetAtomicInt(&action_failed, 0) != 0; }
 static bool restart_application(void) {
+#if defined(MHGU_OHOS)
+    // OHOS: the runtime and the ArkTS shell are one app process. Ask the shell (UI request channel, what = 99) to
+    // call UIAbilityContext.restartApp(); the system restarts the process.
+    extern void ohos_ui_request(int what, const char *from, const char *to, bool running);
+    ohos_ui_request(99, "", "", true);
+    LOG("[ui] restart: asked the ArkTS shell to restart the app\n");
+    return true;
+#else
     char exe[4096], wait[80];
     if (!plat_exe_path(exe, sizeof exe)) return false;
     const char **args = calloc((size_t)launch_argc + 3, sizeof *args);
@@ -79,6 +88,7 @@ static bool restart_application(void) {
         SDL_GetProcessProperties(child), SDL_PROP_PROCESS_PID_NUMBER, 0), plat_process_id());
     SDL_DestroyProcess(child);
     return true;
+#endif
 }
 
 volatile uint64_t g_present_count;
@@ -122,6 +132,9 @@ static bool place_gone;  // (the kept place is on a monitor that is gone: kept f
 static Uint64 place_dirty;  // (when it changed, unsaved: SDL_GetTicks; 0 = saved)
 
 static void save_place(void) {
+#ifdef __OHOS__
+    return;  // (no window place to keep on the fullscreen surface)
+#endif
     if (!place_dirty) return;
     place_dirty = 0;
     FILE *f = fopen(PLACE_FILE, "w");
@@ -136,6 +149,10 @@ static void save_place(void) {
 // and Resolution in it are always the last ones the game ran with: a Mode set back later does not find an old state.
 // Not with MHGU_WINDOW (a test run's window, which must not take the player's place nor leave its own).
 static void load_place(void) {
+#ifdef __OHOS__
+    return;  // (one fullscreen surface: the kept place is a PC window position — applying it shifted and shrank
+             //  the window on the 2848x1320 screen, blackening the frame and shifting every touch hit-test)
+#endif
     win_full = g_config.display_mode != DISPLAY_WINDOWED;
     if (getenv("MHGU_HIDDEN") || getenv("MHGU_WINDOW") || !SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland")) return;
     place_kept = true;
@@ -376,8 +393,9 @@ static void set_window_icon(void) {}
 #endif
 
 void ui_init(void) {
-#ifdef __ANDROID__
-    // SDL's poll sentinel makes SDL_WaitEventTimeout spin on Android: every pump pushes one, and pushing an event queues
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
+    // SDL's poll sentinel makes SDL_WaitEventTimeout spin on Android (and OHOS, whose backend pumps the same way):
+    // every pump pushes one, and pushing an event queues
     // a WAKE lifecycle event that releases the next wait at once, so the wait never blocks (this thread sat at 100% of a
     // core, with no syscalls). Without the sentinel it blocks until an event arrives or the timeout is up.
     SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
@@ -417,7 +435,7 @@ void ui_init(void) {
 #endif
     config_load();
     { extern int g_interp_jit; g_interp_jit = g_config.jit; }  // ([Performance] JIT, read at the first interpreted call)
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
     if (g_config.save_dir[0]) g_save_dir = g_config.save_dir;  // ([Android] SaveFolder: MHGU_SAVE_DIR still wins, fs.c)
     android_config_loaded();
 #else
@@ -445,9 +463,9 @@ void ui_init(void) {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, g_config.background_input ? "1" : "0");
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) FATAL("SDL_InitSubSystem: %s\n", SDL_GetError());
     win_w = g_config.width, win_h = g_config.height;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
     // (a resizable window may turn any way on Android, whatever the manifest says: landscape only. The window
-    // fills the screen there, so the settings' size does not apply.)
+    // fills the screen there, so the settings' size does not apply. OHOS's window is the XComponent, same deal.)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -489,7 +507,7 @@ void ui_init(void) {
     // (NULL but on X11: a controller unplugged mid-request must not close the game, platform/linux.c)
     plat_x11_display(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL));
     set_window_icon();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
     if (g_config.display_mode != DISPLAY_WINDOWED) set_fullscreen(true);
 #else
     // (Mode, or how the game was closed: windowed after F11 from full screen, or full screen after F11 from Windowed -
@@ -568,6 +586,44 @@ int ui_run(void) {
         if (action == 13)  // (request 11: the save backups' folder)
             SDL_ShowOpenFolderDialog(folder_picked, (void *)(intptr_t)11, window,
                                      g_config.backup_location[0] ? g_config.backup_location : NULL, false);
+#ifdef MHGU_OHOS
+        // OHOS: the same folder/import/export requests as Android go to the ArkTS shell (which owns the picker and
+        // file access): what = action - 2 (1 game files, 2 save in, 3 save out, 4 save folder, 5/6 mods, 7 game folder,
+        // 8 files folder, 9 app folder), plus the folder/source and whether the game is running.
+        if ((action >= 3 && action <= 11) || action == 15) {
+            char from[1100] = "", to[1100] = "";
+            switch (action - 2) {
+                case 1: snprintf(from, sizeof from, "%s", g_game_dir); break;  // import game files
+                case 2: case 3: snprintf(from, sizeof from, "%s/save_0",
+                            getenv("MHGU_SAVE_DIR") ? getenv("MHGU_SAVE_DIR") : g_save_dir); break;
+                case 4: snprintf(from, sizeof from, "%s", g_config.save_location); break;
+                case 5: case 6: snprintf(from, sizeof from, "%s", mods_dir()); break;
+                case 7: snprintf(from, sizeof from, "%s", g_game_dir); break;
+                case 8: case 9: snprintf(from, sizeof from, "%s", getenv("MHGU_HOME") ? getenv("MHGU_HOME") : "."); break;
+                case 13: snprintf(from, sizeof from, "%s", g_config.backup_location); break;
+                default: break;
+            }
+            extern void ohos_ui_request(int what, const char *from, const char *to, bool running);
+            extern int mhgu_take_ui_result(void);
+            (void)mhgu_take_ui_result();  // (清掉旧请求残留的结果，避免误判本次完成)
+            // Same as Android: the picker covers the window (away: the renderer draws nothing) and this thread waits
+            // for the shell's result. Without this the game keeps committing while a save is exported, and after an
+            // import it still holds the old files open (Android closes the app after 1, 2, 8, 9, 11).
+            SDL_SetAtomicInt(&away, 1);
+            ohos_ui_request(action - 2, from, to, true);
+            int result = 0;
+            for (int waited = 0; result == 0 && waited < 600 * 1000; waited += 20) {
+                result = mhgu_take_ui_result();
+                if (result == 0) SDL_Delay(20);
+            }
+            SDL_SetAtomicInt(&away, 0);
+            if (result == 0) LOG("[ui] OHOS import request %d: no result from the shell (timed out)\n", action - 2);
+            else if (result == 1 && (action <= 4 || action >= 10)) {
+                LOG("[ui] imported: closing\n");
+                rt_exit(EXIT_NORMAL);
+            }
+        }
+#endif
 #endif
         host_input_update();
         cheats_frame();

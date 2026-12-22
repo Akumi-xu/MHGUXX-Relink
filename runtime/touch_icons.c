@@ -15,8 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__ANDROID__)
-#include <SDL3/SDL.h>
+#if defined(__ANDROID__) || defined(__OHOS__)
+#include <SDL3/SDL.h>   // (OHOS: the same I/O, so a relative path finds the HAP's rawfile)
 #endif
 
 #define NANOSVG_IMPLEMENTATION
@@ -88,7 +88,7 @@ static bool build_icon_path(const char *root, int style_id, const char *name, ch
 
 // Whether a file can be opened for reading (the root probe; only the non-Android and Android file APIs differ).
 static bool file_readable(const char *path) {
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__OHOS__)
     SDL_IOStream *io = SDL_IOFromFile(path, "rb");
     if (!io) return false;
     SDL_CloseIO(io);
@@ -113,7 +113,7 @@ const char *touch_icon_root(void) {
     for (size_t i = 0; i < sizeof candidates / sizeof candidates[0]; i++) {
         if (root_has_icons(candidates[i])) return candidates[i];
     }
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__OHOS__)
     return TOUCH_ICON_ROOT_ASSET;
 #else
     return TOUCH_ICON_ROOT_SOURCE;
@@ -125,7 +125,7 @@ const char *touch_icon_root(void) {
 static unsigned char *read_file(const char *path, size_t *size) {
     if (size) *size = 0;
     if (!path || !*path) return NULL;
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__OHOS__)
     SDL_IOStream *io = SDL_IOFromFile(path, "rb");
     if (!io) return NULL;
     size_t n = 0;

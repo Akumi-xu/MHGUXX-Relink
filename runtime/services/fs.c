@@ -96,7 +96,7 @@ static int g_writing;
 static void writing(int d) { __atomic_add_fetch(&g_writing, d, __ATOMIC_ACQ_REL); }
 bool fs_writing(void) { return __atomic_load_n(&g_writing, __ATOMIC_ACQUIRE) > 0; }
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 // Event-driven auto cloud save prompt (XTH's cloud save improvements, MHGU-Xth 0.2.6, adapted to MHGUXX-Relink's
 // save_0 layout): never scan/poll saves or copy them without the player's approval. A save of the main slot is two
 // commits a second or so apart (system, then system_backup); only when both committed is the save complete and Java
@@ -106,6 +106,17 @@ static pthread_mutex_t cloud_save_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool cloud_system_committed;  // the main slot's `system` commit happened; waiting for `system_backup`
 
 static void cloud_save_completed(void) {
+#ifdef __OHOS__
+    // The ArkTS shell polls the UI request channel: what=20 means "a save just finished, offer the cloud upload".
+    extern void ohos_ui_request(int what, const char *from, const char *to, bool running);
+    const char *folder = getenv("MHGU_SAVE_DIR");
+    if (!folder || !*folder) folder = g_save_dir;
+    char slot[1100];
+    snprintf(slot, sizeof slot, "%s/save_0/system", folder ? folder : "");
+    ohos_ui_request(20, slot, "", true);
+    (void)slot;
+    return;
+#else
     JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
     jobject activity = env ? (jobject)SDL_GetAndroidActivity() : NULL;
     if (!activity) return;
@@ -115,8 +126,10 @@ static void cloud_save_completed(void) {
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     if (cls) (*env)->DeleteLocalRef(env, cls);
     (*env)->DeleteLocalRef(env, activity);
+#endif
 }
 
+#ifdef __ANDROID__
 // MHGUActivity.nativeCloudSaveSnapshot: the live system file (0x4eb8bc bytes) when no save write or commit is in
 // progress. The auto cloud save prompt uploads this snapshot; cloud_save_mu is the same mutex the commit updates
 // cloud_system_committed under, so a snapshot cannot see a half-committed pair.
@@ -148,7 +161,41 @@ JNIEXPORT jbyteArray JNICALL Java_io_github_morerokk_mhguxxrelink_MHGUActivity_n
     pthread_mutex_unlock(&cloud_save_mu);
     return result;
 }
-#endif
+#endif  // __ANDROID__ (nativeCloudSaveSnapshot)
+
+#ifdef __OHOS__
+// OHOS equivalent of MHGUActivity.nativeCloudSaveSnapshot: the live system file (0x4eb8bc bytes) when no save
+// write or commit is in progress (same cloud_save_mu / fs_writing / cloud_system_committed guard as Android).
+// Returns a malloc'd buffer the caller frees, or NULL when busy/none. Exposed through NAPI as mhgu.cloudSnapshot().
+unsigned char *mhgu_ohos_cloud_snapshot(size_t *out_size) {
+    if (out_size) *out_size = 0;
+    unsigned char *result = NULL;
+    pthread_mutex_lock(&cloud_save_mu);
+    if (!fs_writing() && !cloud_system_committed) {
+        const char *folder = getenv("MHGU_SAVE_DIR");
+        if (!folder || !*folder) folder = g_save_dir;
+        char slot[1100], path[1200];
+        snprintf(slot, sizeof slot, "%s/save_0", folder ? folder : "");
+        snprintf(path, sizeof path, "%s/system", slot);
+        FILE *file = fopen(path, "rb");
+        struct stat st;
+        if (file && !fstat(fileno(file), &st) && st.st_size == 0x4eb8bc) {
+            size_t size = (size_t)st.st_size;
+            unsigned char *data = malloc(size);
+            if (data && fread(data, 1, size, file) == size) {
+                result = data;
+                if (out_size) *out_size = size;
+            } else {
+                free(data);
+            }
+        }
+        if (file) fclose(file);
+    }
+    pthread_mutex_unlock(&cloud_save_mu);
+    return result;
+}
+#endif  // __OHOS__ (mhgu_ohos_cloud_snapshot)
+#endif  // __ANDROID__ || __OHOS__ (the shared auto cloud save state machine)
 
 static double now_ms(void) {
     struct timespec t;
@@ -827,7 +874,7 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
     case 10:  // Commit
         if (fs->journal) {
             bool changed = fs->npending > 0;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
             // Auto cloud save: watch the main save slot's two-step save (system, then system_backup). The mutex is
             // held across the commit so nativeCloudSaveSnapshot sees either the old pair or the new one, never one
             // file replaced and the other not; the snapshot also refuses while cloud_system_committed is set.
@@ -851,7 +898,7 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
             if (!committed) resp->result = MAKE_RESULT(2, 4000);
             else if (changed && is_main_save(fs->root)) save_backup(fs->root);
             writing(-1);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
             if (main_save) {
                 if (!committed) cloud_system_committed = false;
                 else {
