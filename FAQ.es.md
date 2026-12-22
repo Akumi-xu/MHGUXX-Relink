@@ -55,12 +55,24 @@ También puedes hacer que un jugador sea el anfitrión abriendo un puerto. Mira 
 
 ## Estoy jugando la versión de Android, ¡pero no hay botones! ¿Cómo juego?
 
-La versión de Android no tiene controles táctiles. Usa un mando, una aplicación de mando virtual superpuesto, o prueba
-[gu-native](https://github.com/khorne-hub/gu-native) en su lugar.
+Las versiones de Android y de teléfonos HarmonyOS tienen controles táctiles en pantalla, activados por defecto: stick
+de movimiento, arrastre de cámara, botones frontales y de hombro, atajos y seis botones combinados opcionales, con 32
+juegos de iconos y editor de diseño. Si no los ves, comprueba que **Controles táctiles** esté activado en la pestaña
+Táctil de los ajustes (botón de engranaje o F1). Un mando también funciona a la vez, y
+[gu-native](https://github.com/khorne-hub/gu-native) es una alternativa. Detalles:
+[docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
 
-La versión de Android está pensada para dispositivos portátiles como la AYN Thor, dispositivos Android TV como la
-NVIDIA SHIELD, o teléfonos con un mando acoplado. Si tienes una portátil de doble pantalla, también puedes activar la
-segunda pantalla al estilo de MHXX. No tengo el tiempo ni la energía para dar soporte a controles táctiles.
+## ¿Funciona en teléfonos HarmonyOS? ¿Y en HarmonyOS PC?
+
+**Los teléfonos HarmonyOS son compatibles** mediante el port OHOS de `ohos/`: el mismo runtime se compila como
+`libmhgucore.so` (`make PLATFORM=ohos`) y lo inicia el lanzador HAP nativo de `ohos/mhgu-hap` (paquete
+`com.mhgu.relink.ohos`). Los controles táctiles, ajustes, guardado en la nube, mods y el trabajo de interfaz del port
+Android se comparten o están alineados. Pasos de compilación, firma e instalación y notas de dispositivo:
+[docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md),
+[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). Las descargas de Releases incluyen por ahora Windows, Linux
+y Android; las builds para teléfonos HarmonyOS se compilan desde el código fuente con la cadena de herramientas OHOS, y
+sigues necesitando tus propios archivos `exefs`/`romfs`. **HarmonyOS PC está en investigación y todavía no es
+compatible.**
 
 ## ¿Puedo jugar con amigos que usan un emulador?
 

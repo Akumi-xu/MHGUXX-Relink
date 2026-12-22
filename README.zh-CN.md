@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relink?style=flat-square&label=%E7%89%88%E6%9C%AC&labelColor=1d1e22&color=c58a2e" alt="最新版本"></a>
   <a href="https://github.com/MHRelink/MHGUXX-Relink/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relink/total?style=flat-square&label=%E4%B8%8B%E8%BD%BD%E9%87%8F&labelColor=1d1e22&color=c58a2e" alt="所有版本的下载量"></a>
-  <a href="#系统要求"><img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c58a2e?style=flat-square&labelColor=1d1e22" alt="平台：Windows、Linux 和 Android"></a>
+  <a href="#系统要求"><img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20HarmonyOS-c58a2e?style=flat-square&labelColor=1d1e22" alt="平台：Windows、Linux、Android 和 HarmonyOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relink?style=flat-square&label=%E8%AE%B8%E5%8F%AF%E8%AF%81&labelColor=1d1e22&color=c58a2e" alt="许可证：MulanPSL-2.0"></a>
   <a href="https://github.com/MHRelink/MHGUXX-Relink/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relink?style=flat-square&label=%E6%98%9F%E6%A0%87&labelColor=1d1e22&color=c58a2e" alt="GitHub 星标"></a>
 </p>
@@ -23,6 +23,7 @@
   <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><b>下载</b></a> ·
   <a href="#安装">安装</a> ·
   <a href="#android">Android</a> ·
+  <a href="#harmonyos">鸿蒙</a> ·
   <a href="#操作">操作</a> ·
   <a href="#设置">设置</a> ·
   <a href="#模组">模组</a> ·
@@ -34,7 +35,7 @@
 
 **怪物猎人**（Nintendo Switch）的原生重编译运行时。目前运行 **Monster Hunter Generations Ultimate**（Switch，1.4.0 版）；名字里的 **XX** 是因为后续计划扩展运行时，让它也能运行 Switch 的 **Monster Hunter XX**。MHXX 支持尚未加入，属于后续计划。
 
-游戏原本的 32 位 ARM 代码被静态重编译为 C 代码并运行在宿主运行时之上；Switch 的系统服务和 NVN 图形 API 在 Windows、Linux 和 Android 上重新实现，渲染使用 Vulkan。
+游戏原本的 32 位 ARM 代码被静态重编译为 C 代码并运行在宿主运行时之上；Switch 的系统服务和 NVN 图形 API 在 Windows、Linux、Android 和鸿蒙手机上重新实现，渲染使用 Vulkan。目前支持 Windows、Linux、Android 和鸿蒙手机；**鸿蒙 PC 正在研究中**，暂不支持。
 
 > **名称与迁移**：项目此前名为 MHGU Recomp，现名 **MHGUXX-Relink**（XX 代表后续计划扩展运行 Switch 的 MHXX）。技术名称也一并更换：可执行文件 `mhguxx-relink`、配置 `mhguxx-relink.ini`、数据目录 `MHGUXX-Relink`、安卓包名 `io.github.morerokk.mhguxxrelink`。Windows/Linux 首次启动会自动把旧数据目录（`MHGURecomp`）和 `mhgurecomp.ini` 迁移到新名；旧版自带的更新器按旧文件名校验，无法直接安装这次改名的版本，请手动解压一次新包，然后启动 `mhguxx-relink` / `mhguxx-relink-updater`。Android 的新包名是独立应用，详见[从旧版安卓应用升级](#从旧版安卓应用升级)。联机协议中的盐/ID 仍保留历史 `MHGURecomp` 字符串，以保证新旧客户端、服务器和好友兼容；它们不是可见名称。
 
@@ -52,8 +53,8 @@
 | **屏幕** | 支持任意宽屏宽高比（16:10、16:9 或更宽），并为超宽屏提供 HUD 调整选项 |
 | **帧率** | 帧率可设在 30 到 240 fps 之间，并修复了 GU 在模拟器上高帧率运行时通常会出现的 bug |
 | **操作** | 几乎支持所有手柄（SDL），同时原生支持键盘鼠标。 |
-| **触控操作（Android）** | 屏幕虚拟摇杆、拖动视角、面板/肩键、十字键与快捷按钮；可选 32 套图标，图标随武器、狩猎风格和猎猫变化；带布局编辑器，设置菜单也支持触屏操作。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **云存档（Windows / Android）** | **MHGU CLOUD**：使用坚果云（JianguoYun / Nutstore）WebDAV 备份、上传、下载和恢复存档，保留本地 ZIP 归档，并支持 MHGU 与 3DS MHXX 存档双向转换。详情见 [cloud/README.md](cloud/README.md) |
+| **触控操作（Android / 鸿蒙手机）** | 屏幕虚拟摇杆、拖动视角、面板/肩键、十字键与快捷按钮；可选 32 套图标，图标随武器、狩猎风格和猎猫变化；带布局编辑器，设置菜单也支持触屏操作。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **云存档（Windows / Android / 鸿蒙手机）** | **MHGU CLOUD**：使用坚果云（JianguoYun / Nutstore）WebDAV 备份、上传、下载和恢复存档，保留本地 ZIP 归档，并支持 MHGU 与 3DS MHXX 存档双向转换。详情见 [cloud/README.md](cloud/README.md) |
 | **多人游戏** | 通过「本地联机」（Local Wireless）功能进行在线游戏。预置了一台在线服务器，你也可以自己架设服务器，或者转发 39500 端口直接与好友连接。 |
 | **联邦服务器** | 大厅服务器包含原版 Go 实现，以及 Go、Python、Rust 三种 **MHGF v3** 联邦实现：通过 TLS 控制面、签名服务器广告、对等发现和直连/打洞/中继，把不同服务器上的集会所连接起来。见 [server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md) |
 | **多人游戏选项** | 小型怪物在玩家之间同步，怪物体力可按玩家人数缩放，村任务可在多人集会所中进行，紧急任务对所有人计入 |
@@ -77,6 +78,7 @@
 - GPU：2016 年及以后的任意 GPU（需要支持 Vulkan 1.2），且至少 1GB 显存
 - 内存：4GB
 - Android（实验性）：Android 10 及以上、支持 Vulkan 1.1 的 64 位 ARM 设备；可以用手柄，也可以用屏幕触控。参见 [Android](#android)。
+- 鸿蒙手机：支持 Vulkan 1.1 的 64 位 ARM 鸿蒙（HarmonyOS NEXT）手机；可以用手柄，也可以用屏幕触控。OHOS 移植位于 `ohos/`；参见 [鸿蒙](#harmonyos)。**鸿蒙 PC 正在研究中，暂不支持。**
 - 怪物猎人 XX 超究极版 1.4.0 版的游戏文件。你可以从你的 Switch 或 Ryujinx 中提取已预先打好更新补丁的文件。
     - （Title ID `0100770008DD8000`，`main` 可执行文件的 build ID 以 `FB08F1D20FD1204F` 开头）
  
@@ -85,6 +87,8 @@
 ## 安装
 
 [从 Releases 页面下载最新的预编译版本。请确认下载的是对应你所用平台的 ZIP 文件。](https://github.com/MHRelink/MHGUXX-Relink/releases)
+
+Releases 目前提供 Windows、Linux 和 Android 安装包；**鸿蒙手机**版目前使用 OHOS 工具链从源码构建（参见 [鸿蒙](#harmonyos)）。
 
 你需要怪物猎人 XX 超究极版 1.4.0 的 `exefs` 和 `romfs` 文件夹。如果你用的是 Ryujinx，可以右键点击游戏（确保已安装 1.4.0 更新），然后选择提取游戏文件并预先打好补丁。Yuzu 也有类似功能，你也可以用其他工具提取游戏文件。
 
@@ -208,9 +212,17 @@ Android 上的菜单中没有「重启」（应用无法自行重新启动）：
 
 更新时，直接把新版 APK 覆盖安装在旧版之上即可：你的游戏文件、存档和设置都会保留。**不要先卸载**。卸载会删除整个 `files` 文件夹，包括游戏文件和存档。Android 可能会询问是否保留应用数据；如果你打算重新安装，请选择保留。
 
+<a id="harmonyos"></a>
+
+### 鸿蒙（HarmonyOS）
+
+**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置界面、云存档、模组等与 Android 端共用运行时或已对齐；编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md) 与 [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。当前 Releases 提供的安装包是 Windows、Linux 和 Android；鸿蒙手机版目前用 OHOS 工具链从源码构建。仍然需要你自己的 `exefs`、`romfs` 游戏文件。
+
+**鸿蒙 PC 正在研究中**，暂不支持；目前仓库里没有鸿蒙 PC 的构建或安装方式。
+
 ## 操作
 
-在 Android 上，屏幕触控可与手柄并用（也可以单独使用）：见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
+在 Android 和鸿蒙手机上，屏幕触控可与手柄并用（也可以单独使用）：见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
 
 只要支持 SDL，几乎所有手柄都能用。如果连接了不止一个（比如插了手柄的 Steam Deck），在你想用的那个上按一下按键即可。如果你确实想在非任天堂手柄上交换面板按键，可以打开 .ini 文件设置 `FaceButtons = Label`，不过我更推荐安装一个模组来让按键提示与手柄对应。
 
@@ -521,6 +533,7 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 | `updater/` | `mhguxx-relink-updater`：把 GitHub 上的最新版本安装到游戏文件夹中，然后启动游戏 |
 | `docs/` | `STATUS.md`：进度、设计笔记、逆向工程发现、调试选项；`TOUCH-CONTROLS.md`、`FEDERATION.md`、`FEDERATION-V3.md`、`RELEASE-V3.md`、`SETTINGS_UI.md` |
 | `android/` | Android 应用：清单文件、Java Activity（含 MHGU CLOUD 界面与 `mhsave` 转换器）、`android/libs/` 云存档 JAR 以及 APK 构建（`apk.mk`） |
+| `ohos/` | 鸿蒙（OHOS）移植：运行时构建规则（`ohos/ohos.mk`）、HAP 启动器工程（`ohos/mhgu-hap/`）、构建/签名脚本以及验证与对齐记录（`ohos/docs/`、`docs/PORT-OHOS-MIGRATION.md`、`docs/PARITY-ANDROID-OHOS.md`） |
 | `server/` | 用于在线多人游戏的大厅（LDN）服务器：`server/original/`（原版 Go 服务器，[构建与运行](server/original/README.md)）与 `server/federated/`（Go、Python、Rust 的 MHGF v3 联邦实现）；总览见 [server/README.md](server/README.md) |
 | `cloud/` | MHGU CLOUD：Windows Rust 包（`cloud/pc`）、Java 转换器与测试、`cloud/licenses/` 依赖声明与 [cloud/README.md](cloud/README.md) 说明 |
 | `tests/` | 仅在宿主端运行、不需要游戏文件的测试（设置、设置菜单、翻译） |

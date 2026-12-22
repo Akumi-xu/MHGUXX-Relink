@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relink?style=flat-square&label=%EB%A6%B4%EB%A6%AC%EC%8A%A4&labelColor=1d1e22&color=c58a2e" alt="최신 릴리스"></a>
   <a href="https://github.com/MHRelink/MHGUXX-Relink/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relink/total?style=flat-square&label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&labelColor=1d1e22&color=c58a2e" alt="전체 릴리스 다운로드 수"></a>
-  <a href="#요구-사항"><img src="https://img.shields.io/badge/%ED%94%8C%EB%9E%AB%ED%8F%BC-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c58a2e?style=flat-square&labelColor=1d1e22" alt="플랫폼: Windows, Linux, Android"></a>
+  <a href="#요구-사항"><img src="https://img.shields.io/badge/%ED%94%8C%EB%9E%AB%ED%8F%BC-Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20HarmonyOS-c58a2e?style=flat-square&labelColor=1d1e22" alt="플랫폼: Windows, Linux, Android, HarmonyOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relink?style=flat-square&label=%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4&labelColor=1d1e22&color=c58a2e" alt="라이선스: MulanPSL-2.0"></a>
   <a href="https://github.com/MHRelink/MHGUXX-Relink/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relink?style=flat-square&label=%EC%8A%A4%ED%83%80&labelColor=1d1e22&color=c58a2e" alt="GitHub 스타"></a>
 </p>
@@ -23,6 +23,7 @@
   <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><b>다운로드</b></a> ·
   <a href="#설치">설치</a> ·
   <a href="#android">Android</a> ·
+  <a href="#harmonyos">HarmonyOS</a> ·
   <a href="#조작">조작</a> ·
   <a href="#설정">설정</a> ·
   <a href="#모드">모드</a> ·
@@ -37,7 +38,7 @@ Ultimate**(Switch, 버전 1.4.0)를 실행하며, 이름에 **XX**가 들어간 
 Hunter XX**도 실행할 수 있게 하려는 계획 때문입니다. MHXX 지원은 아직 제공되지 않으며 추후 계획입니다.
 
 게임의 32비트 ARM 코드를 C로 정적 리컴파일해 호스트 런타임에서 실행합니다. Switch 시스템 서비스와 NVN 그래픽 API는
-Windows, Linux, Android에서 다시 구현했으며 렌더링에는 Vulkan을 사용합니다.
+Windows, Linux, Android, HarmonyOS 휴대폰에서 다시 구현했으며 렌더링에는 Vulkan을 사용합니다. 현재 Windows, Linux, Android, HarmonyOS 휴대폰을 지원하며, **HarmonyOS PC는 연구 중**이고 아직 지원되지 않습니다.
 
 > **이름 및 마이그레이션:** 프로젝트는 이전에 MHGU Recomp이었고 지금은 **MHGUXX-Relink**입니다(XX는 추후 예정된
 > MHXX/Switch 런타임 지원을 뜻합니다). 기술 이름도 함께 바뀝니다: 실행 파일 `mhguxx-relink`, 설정 `mhguxx-relink.ini`,
@@ -61,8 +62,8 @@ Windows, Linux, Android에서 다시 구현했으며 렌더링에는 Vulkan을 �
 | **그래픽** | 해상도, 렌더 해상도(슈퍼샘플링), MSAA, FXAA, FSR 3.1 업스케일링, HDR 출력, VSync, 더 먼 렌더 거리 |
 | **화면** | 모든 와이드스크린 화면 비율(16:10, 16:9 또는 그보다 넓은 비율) 지원, 울트라와이드용 HUD 조정 옵션 |
 | **프레임 레이트** | 30~240fps 사이의 원하는 프레임 레이트. 에뮬레이터에서 높은 프레임 레이트로 GU를 실행할 때 흔히 생기는 버그도 수정했습니다 |
-| **조작** | 거의 모든 컨트롤러 지원(SDL), 네이티브 키보드+마우스 지원. Android에는 32세트 아이콘, 레이아웃 편집기, 터치에 맞춘 설정 메뉴가 있는 화면 터치 조작도 있습니다: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **클라우드 저장(Windows / Android)** | **MHGU CLOUD**: JianguoYun(Nutstore) WebDAV로 세이브 백업·업로드·다운로드·복원, 로컬 ZIP 보관, MHGU와 3DS MHXX 세이브 양방향 변환을 지원합니다. 자세한 내용: [cloud/README.md](cloud/README.md) |
+| **조작** | 거의 모든 컨트롤러 지원(SDL), 네이티브 키보드+마우스 지원. Android와 HarmonyOS 휴대폰에는 32세트 아이콘, 레이아웃 편집기, 터치에 맞춘 설정 메뉴가 있는 화면 터치 조작도 있습니다: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **클라우드 저장(Windows / Android / HarmonyOS 휴대폰)** | **MHGU CLOUD**: JianguoYun(Nutstore) WebDAV로 세이브 백업·업로드·다운로드·복원, 로컬 ZIP 보관, MHGU와 3DS MHXX 세이브 양방향 변환을 지원합니다. 자세한 내용: [cloud/README.md](cloud/README.md) |
 | **멀티플레이** | "Local Wireless"(로컬 통신) 기능을 통한 온라인 플레이. 온라인 서버가 미리 설정되어 있지만, 직접 서버를 호스팅하거나 39500 포트를 포워딩해 친구와 직접 연결할 수도 있습니다. |
 | **연합 허브 서버** | 집회소 서버에는 원본 Go 구현과 Go·Python·Rust **MHGF v3** 연합 구현이 함께 있습니다. TLS 제어 평면, 서명된 서버 광고, 직접/릴레이 피어 연결로 서로 다른 서버의 집회소를 연결합니다: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **멀티플레이 옵션** | 플레이어 간 소형 몬스터 동기화, 플레이어 수에 따른 몬스터 체력 배율(선택), 멀티플레이 집회소에서 마을 퀘스트 플레이, 긴급 퀘스트 클리어를 모두에게 인정 |
@@ -86,6 +87,7 @@ Windows, Linux, Android에서 다시 구현했으며 렌더링에는 Vulkan을 �
 - GPU: 2016년 이후 출시된 GPU(Vulkan 1.2 지원 필요), VRAM 1GB 이상
 - RAM: 4GB
 - Android(실험적): Android 10 이상, Vulkan 1.1을 지원하는 64비트 ARM 기기. 컨트롤러 또는 화면 터치 조작과 함께 사용합니다. [Android](#android), [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) 참고.
+- HarmonyOS 휴대폰: Vulkan 1.1을 지원하는 64비트 ARM HarmonyOS NEXT 휴대폰. 컨트롤러 또는 화면 터치 조작을 사용합니다. OHOS 포트는 `ohos/`에 있으며 [HarmonyOS](#harmonyos)를 참고하세요. **HarmonyOS PC는 연구 중이며 아직 지원되지 않습니다.**
 - Monster Hunter Generations Ultimate 버전 1.4.0의 게임 파일. Switch나 Ryujinx에서 패치가 적용된 상태로 추출할 수 있습니다.
     - (타이틀 ID `0100770008DD8000`, `main` 실행 파일의 빌드 ID가 `FB08F1D20FD1204F`로 시작)
  
@@ -94,6 +96,8 @@ Windows, Linux, Android에서 다시 구현했으며 렌더링에는 Vulkan을 �
 ## 설치
 
 [Releases 페이지에서 미리 빌드된 최신 릴리스를 다운로드하세요. 사용할 플랫폼에 맞는 ZIP 파일을 받았는지 꼭 확인하세요.](https://github.com/MHRelink/MHGUXX-Relink/releases)
+
+Releases에는 Windows, Linux, Android 패키지가 제공되며, **HarmonyOS 휴대폰** 빌드는 현재 OHOS 툴체인으로 소스에서 빌드합니다([HarmonyOS](#harmonyos) 참고).
 
 Monster Hunter Generations Ultimate 1.4.0의 `exefs`와 `romfs` 폴더가 필요합니다. Ryujinx를 쓰고 있었다면 게임을 우클릭해(1.4.0 타이틀 업데이트가 적용되어 있는지 확인하세요) 패치가 적용된 상태로 게임 파일을 추출(Extract)할 수 있습니다. Yuzu에도 비슷한 기능이 있으며, 다른 도구로 게임 파일을 추출해도 됩니다.
 
@@ -269,7 +273,22 @@ Android의 공개 인터넷 집회소는 기본 집회소 서버(`hub.mekcck.onl
 마세요.** 제거하면 게임 파일과 세이브를 포함한 `files` 폴더 전체가 삭제됩니다. Android가 앱 데이터를 남겨 둘지 물어볼 수
 있는데, 다시 설치할 생각이라면 예를 선택하세요.
 
+### HarmonyOS
+
+**HarmonyOS 휴대폰은 지원됩니다**: `ohos/`의 OHOS 포트를 통해 동일한 런타임을 `libmhgucore.so`로 빌드하고
+(`make PLATFORM=ohos`) `ohos/mhgu-hap`의 네이티브 HAP 런처(패키지 `com.mhgu.relink.ohos`)로 실행합니다. 터치 조작,
+설정 메뉴, 클라우드 저장, 모드 등은 Android 포트와 런타임을 공유하거나 맞춰져 있습니다. 빌드·서명·설치 단계와
+실기기 검증 기록은 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md),
+[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)를
+참고하세요. 현재 Releases에는 Windows, Linux, Android 패키지가 올라가 있으며, HarmonyOS 휴대폰 빌드는 OHOS 툴체인으로
+소스에서 빌드합니다. 게임 파일(`exefs`, `romfs`)은 여전히 직접 준비해야 합니다.
+
+**HarmonyOS PC는 연구 중**이며 아직 지원되지 않습니다. 현재 저장소에는 HarmonyOS PC용 빌드나 설치 방법이 없습니다.
+
 ## 조작
+
+Android와 HarmonyOS 휴대폰에서는 화면 터치 조작이 컨트롤러와 함께(또는 단독으로) 작동합니다:
+[docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) 참고.
 
 SDL을 지원하기만 하면 세상의 거의 모든 컨트롤러가 작동할 겁니다. 두 대 이상 연결되어 있다면(예: 컨트롤러를 꽂은 Steam Deck) 사용하려는 컨트롤러의 버튼을 누르세요. Nintendo가 아닌 컨트롤러에서 페이스 버튼을 꼭 바꾸고 싶다면 .ini 파일을 열어 `FaceButtons = Label`로 설정하세요. 다만 그보다는 버튼 안내를 컨트롤러에 맞춰 주는 모드를 설치하는 것을 추천합니다.
 
@@ -723,6 +742,7 @@ Mesa의 소프트웨어 드라이버를 사용하세요. WSLg에서는 마우스
 | `updater/` | `mhguxx-relink-updater`: GitHub의 최신 릴리스를 게임 폴더에 설치한 뒤 게임을 실행 |
 | `docs/` | `STATUS.md`: 진행 상황, 설계 메모, 리버스 엔지니어링 결과, 디버그 옵션; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | Android 앱: 매니페스트, Java 액티비티(MHGU CLOUD 화면과 `mhsave` 변환기 포함), `android/libs/` 클라우드 JAR, APK 빌드(`apk.mk`) |
+| `ohos/` | HarmonyOS(OHOS) 포트: 런타임 빌드 규칙(`ohos/ohos.mk`), HAP 런처 프로젝트(`ohos/mhgu-hap/`), 빌드/서명 스크립트, 검증·파리티 기록(`ohos/docs/`, `docs/PORT-OHOS-MIGRATION.md`, `docs/PARITY-ANDROID-OHOS.md`) |
 | `server/` | 온라인 멀티플레이용 집회소(LDN) 서버: `server/original/`(원본 Go 서버, [빌드 및 실행](server/original/README.md))과 `server/federated/`(Go·Python·Rust MHGF v3 연합 구현); 개요는 [server/README.md](server/README.md) |
 | `cloud/` | MHGU CLOUD: Windows Rust 패키지(`cloud/pc`), Java 변환기와 테스트, `cloud/licenses/` 의존성 고지, [cloud/README.md](cloud/README.md) 안내 |
 | `tests/` | 게임 파일이 필요 없는 호스트 전용 테스트(설정, 설정 메뉴, 번역) |

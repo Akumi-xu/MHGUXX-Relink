@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><img src="https://img.shields.io/github/v/release/MHRelink/MHGUXX-Relink?style=flat-square&label=versi%C3%B3n&labelColor=1d1e22&color=c58a2e" alt="Última versión"></a>
   <a href="https://github.com/MHRelink/MHGUXX-Relink/releases"><img src="https://img.shields.io/github/downloads/MHRelink/MHGUXX-Relink/total?style=flat-square&label=descargas&labelColor=1d1e22&color=c58a2e" alt="Descargas de todas las versiones"></a>
-  <a href="#requisitos"><img src="https://img.shields.io/badge/plataformas-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c58a2e?style=flat-square&labelColor=1d1e22" alt="Plataformas: Windows, Linux y Android"></a>
+  <a href="#requisitos"><img src="https://img.shields.io/badge/plataformas-Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20HarmonyOS-c58a2e?style=flat-square&labelColor=1d1e22" alt="Plataformas: Windows, Linux, Android y HarmonyOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relink?style=flat-square&label=licencia&labelColor=1d1e22&color=c58a2e" alt="Licencia: MulanPSL-2.0"></a>
   <a href="https://github.com/MHRelink/MHGUXX-Relink/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relink?style=flat-square&label=estrellas&labelColor=1d1e22&color=c58a2e" alt="Estrellas en GitHub"></a>
 </p>
@@ -23,6 +23,7 @@
   <a href="https://github.com/MHRelink/MHGUXX-Relink/releases/latest"><b>Descargar</b></a> ·
   <a href="#instalación">Instalar</a> ·
   <a href="#android">Android</a> ·
+  <a href="#harmonyos">HarmonyOS</a> ·
   <a href="#controles">Controles</a> ·
   <a href="#ajustes">Ajustes</a> ·
   <a href="#mods">Mods</a> ·
@@ -37,8 +38,8 @@ Generations Ultimate** (Switch, versión 1.4.0); el nombre lleva **XX** porque e
 ejecutar también **Monster Hunter XX** (Switch). El soporte de MHXX está previsto, todavía no disponible.
 
 El código ARM de 32 bits del juego se recompila estáticamente a C y se ejecuta sobre un runtime propio. Los servicios
-del sistema de Switch y la API gráfica NVN están reimplementados en Windows, Linux y Android, con Vulkan para el
-renderizado.
+del sistema de Switch y la API gráfica NVN están reimplementados en Windows, Linux, Android y teléfonos HarmonyOS,
+con Vulkan para el renderizado. **HarmonyOS PC está en investigación y todavía no es compatible.**
 
 > **Nombre y migración:** el proyecto antes se llamaba MHGU Recomp y ahora es **MHGUXX-Relink** (el XX es por el
 > soporte planificado para MHXX/Switch). Los nombres técnicos también cambian: ejecutable `mhguxx-relink`, ajustes
@@ -66,8 +67,8 @@ renderizado.
 | **Gráficos** | Resolución, resolución de render (supermuestreo), MSAA, FXAA, escalado FSR 3.1, salida HDR, VSync, mayor distancia de dibujado |
 | **Pantallas** | Cualquier relación de aspecto panorámica (16:10, 16:9 o más ancha), con opciones para ajustar el HUD en ultrapanorámico |
 | **Tasa de fotogramas** | Cualquier tasa entre 30 y 240 fps, con correcciones para los fallos que GU suele tener en los emuladores a fps altos |
-| **Controles** | Casi cualquier mando funciona (a través de SDL), y también hay soporte nativo para teclado y ratón. En Android hay además controles táctiles en pantalla con 32 juegos de iconos, editor de diseño y un menú de ajustes adaptado al táctil: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **Guardado en la nube (Windows / Android)** | **MHGU CLOUD**: copia de seguridad, subida, descarga y restauración de la partida mediante WebDAV de JianguoYun (Nutstore), archivos ZIP locales y conversión entre partidas de MHGU y de MHXX de 3DS en ambos sentidos. Detalles: [cloud/README.md](cloud/README.md) |
+| **Controles** | Casi cualquier mando funciona (a través de SDL), y también hay soporte nativo para teclado y ratón. En Android y en teléfonos HarmonyOS hay además controles táctiles en pantalla con 32 juegos de iconos, editor de diseño y un menú de ajustes adaptado al táctil: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **Guardado en la nube (Windows / Android / HarmonyOS)** | **MHGU CLOUD**: copia de seguridad, subida, descarga y restauración de la partida mediante WebDAV de JianguoYun (Nutstore), archivos ZIP locales y conversión entre partidas de MHGU y de MHXX de 3DS en ambos sentidos. Detalles: [cloud/README.md](cloud/README.md) |
 | **Multijugador** | Juego en línea a través de la función "Local Wireless". Viene con un servidor en línea ya configurado, pero también puedes alojar el tuyo o conectarte directamente con amigos abriendo el puerto 39500 |
 | **Servidores hub federados** | El servidor de salas incluye la implementación original en Go y tres implementaciones federadas **MHGF v3** (Go, Python y Rust) para enlazar salas entre servidores con TLS, anuncios firmados y conexiones directas o por relé: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **Opciones multijugador** | Monstruos pequeños sincronizados entre jugadores, vida de los monstruos ajustable según el número de jugadores, misiones de la Aldea jugables en las Salas multijugador, misiones Urgentes completadas para todos |
@@ -91,6 +92,7 @@ renderizado.
 - GPU: cualquier GPU de 2016 o posterior (necesita Vulkan 1.2), con al menos 1 GB de VRAM
 - RAM: 4 GB
 - Android (experimental): un dispositivo ARM de 64 bits con Android 10 o más reciente y Vulkan 1.1, con un mando o los controles táctiles en pantalla. Consulta [Android](#android) y [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
+- Teléfono HarmonyOS: un teléfono HarmonyOS NEXT ARM de 64 bits con soporte de Vulkan 1.1, con un mando o los controles táctiles en pantalla. El port OHOS está en `ohos/`; consulta [HarmonyOS](#harmonyos). **HarmonyOS PC está en investigación y todavía no es compatible.**
 - Los archivos del juego de Monster Hunter Generations Ultimate, versión 1.4.0. Puedes extraerlos de tu Switch o de Ryujinx con los parches ya aplicados.
     - (Title ID `0100770008DD8000`; el build ID del ejecutable `main` empieza por `FB08F1D20FD1204F`)
 
@@ -99,6 +101,8 @@ renderizado.
 ## Instalación
 
 [Descarga la última versión compilada desde la página de Releases. Asegúrate de descargar el ZIP correcto para tu plataforma.](https://github.com/MHRelink/MHGUXX-Relink/releases)
+
+Las descargas de Releases incluyen paquetes para Windows, Linux y Android; la versión para **teléfonos HarmonyOS** se compila actualmente desde el código fuente con la cadena de herramientas OHOS (consulta [HarmonyOS](#harmonyos)).
 
 Necesitas las carpetas `exefs` y `romfs` de Monster Hunter Generations Ultimate 1.4.0. Si vienes de Ryujinx, haz clic derecho en el juego (con la actualización 1.4.0 aplicada) y extrae los archivos del juego con los parches ya aplicados. Yuzu tiene una función parecida, o puedes usar otras herramientas para extraer los archivos del juego.
 
@@ -289,7 +293,25 @@ Para actualizar, instala el APK nuevo encima del antiguo: tus archivos del juego
 **No lo desinstales antes.** Desinstalar borra toda la carpeta `files`, incluidos los archivos del juego y las
 partidas. Android puede ofrecerte conservar los datos de la app; di que sí si piensas reinstalarla.
 
+### HarmonyOS
+
+**Los teléfonos HarmonyOS son compatibles** mediante el port OHOS de `ohos/`: el mismo runtime se compila como
+`libmhgucore.so` (`make PLATFORM=ohos`) y lo inicia el lanzador HAP nativo de `ohos/mhgu-hap` (paquete
+`com.mhgu.relink.ohos`). Los controles táctiles, el menú de ajustes, el guardado en la nube, los mods y el trabajo de
+interfaz del port Android se comparten o están alineados; los pasos de compilación, firma e instalación y las notas de
+validación en dispositivo están en [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md),
+[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md) y
+[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). Las descargas de Releases incluyen por ahora los paquetes
+de Windows, Linux y Android; las builds para teléfonos HarmonyOS se compilan desde el código fuente con la cadena de
+herramientas OHOS. Sigues necesitando tus propios archivos `exefs` y `romfs`.
+
+**HarmonyOS PC está en investigación** y todavía no es compatible; hoy no hay ruta de compilación ni de instalación
+para él en este repositorio.
+
 ## Controles
+
+En Android y en teléfonos HarmonyOS, los controles táctiles en pantalla funcionan junto a un mando (y por sí solos):
+consulta [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
 
 Debería funcionar casi cualquier mando que exista, siempre que SDL lo admita. Si hay más de uno conectado (una Steam
 Deck con un mando enchufado, por ejemplo), pulsa un botón en el que quieras usar. Si de verdad quieres intercambiar
@@ -813,6 +835,7 @@ como botones), y ahí las capturas de pantalla salen negras.
 | `updater/` | `mhguxx-relink-updater`: instala la última release de GitHub sobre la carpeta del juego y luego inicia el juego |
 | `docs/` | `STATUS.md`: progreso, notas de diseño, hallazgos de ingeniería inversa, opciones de depuración; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | la app de Android: manifiesto, actividades Java (incluida la pantalla MHGU CLOUD y los conversores `mhsave`), JAR de nube en `android/libs/` y la compilación del APK (`apk.mk`) |
+| `ohos/` | el port de HarmonyOS (OHOS): reglas de build del runtime (`ohos/ohos.mk`), el proyecto del lanzador HAP (`ohos/mhgu-hap/`), scripts de build/firma y notas de validación/paridad (`ohos/docs/`, `docs/PORT-OHOS-MIGRATION.md`, `docs/PARITY-ANDROID-OHOS.md`) |
 | `server/` | los servidores de salas (LDN) para el multijugador en línea: `server/original/` (servidor original en Go, [compilar y ejecutar](server/original/README.md)) y `server/federated/` (federación MHGF v3 en Go, Python y Rust); resumen en [server/README.md](server/README.md) |
 | `cloud/` | MHGU CLOUD: paquete Rust de Windows (`cloud/pc`), conversores y pruebas Java, avisos de dependencias en `cloud/licenses/` y la guía [cloud/README.md](cloud/README.md) |
 | `tests/` | pruebas que solo usan el host (ajustes, menú de ajustes, traducciones) y no necesitan archivos del juego |

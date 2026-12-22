@@ -46,9 +46,11 @@ F1을 눌러 설정 메뉴를 여세요(컨트롤러에서는 `Start`+`Select`/`
 
 ## Android 버전을 하고 있는데 버튼이 없어요! 어떻게 플레이하나요?
 
-Android 버전에는 터치스크린 조작이 없습니다. 컨트롤러나 가상 컨트롤러 오버레이 앱을 사용하거나, 대신 [gu-native](https://github.com/khorne-hub/gu-native)를 사용해 보세요.
+Android와 HarmonyOS 휴대폰 버전에는 화면 터치 조작이 기본으로 켜져 있습니다: 이동 스틱, 카메라 드래그, 페이스·숄더 버튼, 단축 버튼, 6개의 선택 조합 버튼, 32세트 아이콘, 레이아웃 편집기까지 있습니다. 버튼이 보이지 않으면 설정의 터치 탭(우측 상단 톱니 버튼 또는 F1)에서 **터치 조작**이 켜져 있는지 확인하세요. 컨트롤러도 함께 쓸 수 있고, [gu-native](https://github.com/khorne-hub/gu-native)도 대안입니다. 자세한 내용: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
 
-Android 버전은 AYN Thor 같은 휴대용 기기, NVIDIA SHIELD 같은 Android TV 기기, 또는 컨트롤러를 장착한 휴대폰을 대상으로 합니다. 듀얼 스크린 휴대용 기기라면 MHXX 스타일의 두 번째 화면도 켤 수 있습니다. 터치 조작까지 지원할 시간과 여력은 없습니다.
+## HarmonyOS 휴대폰에서도 되나요? HarmonyOS PC는요?
+
+**HarmonyOS 휴대폰은 지원됩니다**: `ohos/`의 OHOS 포트를 통해 동일한 런타임을 `libmhgucore.so`로 빌드하고(`make PLATFORM=ohos`) `ohos/mhgu-hap`의 네이티브 HAP 런처(패키지 `com.mhgu.relink.ohos`)로 실행합니다. 터치 조작, 설정, 클라우드 저장, 모드와 Android 포트의 UI 작업은 런타임을 공유하거나 맞춰져 있습니다. 빌드·서명·설치 단계와 기기 검증 기록: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). 현재 Releases에는 Windows, Linux, Android 패키지가 올라가 있으며, HarmonyOS 휴대폰 빌드는 OHOS 툴체인으로 소스에서 빌드합니다. 게임 파일(`exefs`/`romfs`)은 여전히 직접 준비해야 합니다. **HarmonyOS PC는 연구 중이며 아직 지원되지 않습니다.**
 
 ## 에뮬레이터로 플레이하는 친구와 같이 할 수 있나요?
 

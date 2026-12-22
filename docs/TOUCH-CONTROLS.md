@@ -1,9 +1,10 @@
-# Touch controls (Android)
+# Touch controls (Android and HarmonyOS phones)
 
-The Android build has on-screen touch controls, on by default: a movement stick, camera drag, the face buttons, the
-shoulder buttons, shortcuts and six optional combined buttons, drawn from a choice of 32 icon sets. The right stick
-and the D-pad start hidden and have on-screen show/hide toggle buttons. The host settings menu itself works by touch
-while they are on. This document covers the controls, the icon sets, the layout editor and the code behind them. In
+The Android and HarmonyOS phone builds share the on-screen touch controls, on by default: a movement stick, camera
+drag, the face buttons, the shoulder buttons, shortcuts and six optional combined buttons, drawn from a choice of 32
+icon sets. The right stick and the D-pad start hidden and have on-screen show/hide toggle buttons. The host settings
+menu itself works by touch while they are on. This document covers the controls, the icon sets, the layout editor and
+the code behind them. In
 a hunt the game's own item bar can be tapped, swiped and moved (`runtime/host_item.c`, `runtime/hud_touch.c`), the
 Hunter Arts rows can be tapped to activate the arts (`runtime/touch_arts.c`), the target camera icon and the padlock
 button work the monster lock-on (`runtime/lock_on.c`, `runtime/hle/mousecam.c`), and the game's menus can be tapped

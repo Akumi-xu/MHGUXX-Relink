@@ -41,9 +41,11 @@ Windows/Linux 上，旧的 `MHGURecomp` 数据目录和 `mhgurecomp.ini` 会在�
 
 ## 我在玩 Android 版，但是屏幕上没有按键！怎么玩？
 
-Android 版没有触屏操作。请使用手柄、虚拟手柄覆盖层应用，或者改用 [gu-native](https://github.com/khorne-hub/gu-native)。
+Android 和鸿蒙手机版默认带有屏幕触控操作：移动摇杆、拖动视角、面板与肩键、快捷按钮、六个可选组合按键、32 套图标以及布局编辑器。如果没有看到按键，请检查设置「触控」标签页里的 **触控操作** 是否开启（左上角齿轮按钮或 F1 打开设置）。手柄也可以同时使用；也可以试试 [gu-native](https://github.com/khorne-hub/gu-native)。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
 
-Android 版面向的是 AYN Thor 之类的掌机、NVIDIA SHIELD 之类的 Android TV 设备，或者装有手柄配件的手机。如果你的掌机有双屏，还可以开启 MHXX 风格的第二屏幕。我没有时间和精力去支持触屏操作。
+## 支持鸿蒙手机吗？鸿蒙 PC 呢？
+
+**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置界面、云存档、模组等与 Android 端共用运行时或已对齐。编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)、[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。当前 Releases 提供的安装包是 Windows、Linux 和 Android；鸿蒙手机版目前用 OHOS 工具链从源码构建，仍然需要你自己的 `exefs`、`romfs` 游戏文件。**鸿蒙 PC 正在研究中，暂不支持。**
 
 ## 我能和使用模拟器的好友一起玩吗？
 

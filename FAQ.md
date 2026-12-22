@@ -44,9 +44,11 @@ Alternatively, you can have 1 player host by forwarding a port. Check the Networ
 
 ## I'm playing the Android version, but there are no buttons! How do I play the game?
 
-There are no touchscreen controls for the Android version. Use a controller, a virtual controller overlay app, or try [gu-native](https://github.com/khorne-hub/gu-native) instead.
+Android and HarmonyOS phone builds have on-screen touch controls, on by default: a movement stick, camera drag, face and shoulder buttons, shortcuts and six optional combined buttons, drawn from a choice of 32 icon sets, plus the layout editor. If you don't see them, check that **Touch controls** is on in the Touch tab of the settings (the gear button or F1). A controller also works beside them, and [gu-native](https://github.com/khorne-hub/gu-native) is an alternative. Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
 
-The Android version is aimed at handheld devices like the AYN Thor, Android TV devices like the NVIDIA SHIELD, or phones with controller attachments. If you have a dual-screen handheld, you can enable the MHXX-style second screen, too. I do not have the time or energy to support touch controls.
+## Does it run on HarmonyOS phones? What about HarmonyOS PC?
+
+**HarmonyOS phones are supported** through the OHOS port in `ohos/`: the same runtime is built as `libmhgucore.so` (`make PLATFORM=ohos`) and started by the native HAP launcher in `ohos/mhgu-hap` (bundle `com.mhgu.relink.ohos`). Touch controls, settings, cloud saves, mods and the Android-side UI work are shared or aligned with Android. Build/sign/install steps and device notes: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). The Releases downloads currently contain the Windows, Linux and Android packages; HarmonyOS phone builds are made from source with the OHOS toolchain, and you still need your own `exefs`/`romfs` game files. **HarmonyOS PC is under research and not supported yet.**
 
 ## Can I play with friends who are on an emulator?
 
