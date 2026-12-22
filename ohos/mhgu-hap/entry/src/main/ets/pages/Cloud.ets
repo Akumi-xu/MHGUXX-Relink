@@ -4,6 +4,8 @@ import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { CancelFlag, DavItem, WebDavClient } from '../common/WebDav';
 import { isMhxx, toSwitch } from '../common/SaveConvert';
 import { encryptSecret, decryptSecretEx, DecryptResult } from '../common/SecureStore';
@@ -146,13 +148,24 @@ struct Cloud {
   }
 
   private async saveCredentials(): Promise<void> {
+    // 每步探针（诊断 Invalid parameters）：hdc shell "hilog -x | grep SEC"
+    const step = (m: string): void => hilog.info(0x0000, 'SEC', '%{public}s', m);
     try {
-      if (!this.store) return;
+      if (!this.store) { step('store is null'); return; }
+      step('put email=' + this.email.trim().length + 'ch');
       this.store.putSync(K_EMAIL, this.email.trim());
-      this.store.putSync(K_PASSWORD, await encryptSecret(this.password.trim()));
+      const pw: string = this.password.trim();
+      step('encrypt pw=' + pw.length + 'ch');
+      const sealed: string = await encryptSecret(pw);
+      step('encrypt done sealed.len=' + sealed.length);
+      if (sealed.length === 0) { this.status = '保存失败：加密输出为空（见 SEC 日志）'; return; }
+      this.store.putSync(K_PASSWORD, sealed);
+      step('put password ok');
       this.store.flushSync();
+      step('flush ok');
       this.status = '连接设置已保存';
     } catch (e) {
+      hilog.error(0x0000, 'SEC', '%{public}s', 'saveCredentials FAIL: ' + (e as BusinessError).message);
       this.status = '保存失败：' + errText(e);
     }
   }

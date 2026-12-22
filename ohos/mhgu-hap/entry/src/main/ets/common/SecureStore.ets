@@ -1,6 +1,15 @@
 import huks from '@ohos.security.huks';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+
+// 诊断探针：hdc shell "hilog -x | grep SEC" 可读（2026-12-22 保存 Invalid parameters 定位用）
+const SECLOG = (m: string): void => hilog.info(0x0000, 'SEC', '%{public}s', m);
+const SECERR = (step: string, e: Object): void => {
+  const be = e as BusinessError;
+  SECLOG(`${step} FAIL code=${be.code} msg=${be.message ?? ''}`);
+};
 
 const KEY_ALIAS: string = 'relink.cloud.dav';
 const AE_TAG_BYTES: number = 16;
@@ -19,12 +28,15 @@ async function ensureKey(): Promise<void> {
   let exists: boolean = false;
   try {
     exists = await huks.isKeyItemExist(KEY_ALIAS, {});
+    SECLOG(`isKeyItemExist=${exists}`);
   } catch (e) {
     exists = false;
+    SECERR('isKeyItemExist', e);
   }
   if (exists) {
     return;
   }
+  SECLOG('generating key...');
   await huks.generateKeyItem(KEY_ALIAS, {
     properties: [
       param(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_AES),
@@ -37,6 +49,7 @@ async function ensureKey(): Promise<void> {
       param(huks.HuksTag.HUKS_TAG_AE_TAG_LEN, AE_TAG_BYTES)
     ]
   });
+  SECLOG('generateKeyItem ok');
 }
 
 function cipherOptions(iv: Uint8Array, data?: Uint8Array): huks.HuksOptions {
@@ -58,6 +71,14 @@ function cipherOptions(iv: Uint8Array, data?: Uint8Array): huks.HuksOptions {
   return options;
 }
 
+// huks 的句柄在 init 后是 number；探针版辅助（诊断期临时）
+const g_handles: Record<string, number> = {};
+function session_handle_of(key: string): number {
+  const h = g_handles[key];
+  if (h === undefined) throw new Error('no handle');
+  return h;
+}
+
 function aeTagOf(result: huks.HuksReturnResult): Uint8Array | undefined {
   if (result.properties === undefined) {
     return undefined;
@@ -76,11 +97,25 @@ export async function encryptSecret(plain: string): Promise<string> {
   }
   await ensureKey();
   const iv: Uint8Array = cryptoFramework.createRandom().generateRandomSync(12).data;
-  const session = await huks.initSession(KEY_ALIAS, cipherOptions(iv));
-  await huks.updateSession(session.handle, cipherOptions(iv));
-  const result = await huks.finishSession(session.handle, cipherOptions(iv, ENCODER.encodeInto(plain)));
+  SECLOG(`encrypt iv.len=${iv.length}`);
+  let handleStr = '';
+  try {
+    const session = await huks.initSession(KEY_ALIAS, cipherOptions(iv));
+    g_handles['cur'] = session.handle;
+    SECLOG(`init ok handle=${session.handle}`);
+  } catch (e) { SECERR('init', e); throw e; }
+  try {
+    await huks.updateSession(g_handles['cur'], cipherOptions(iv));
+    SECLOG('update ok');
+  } catch (e) { SECERR('update', e); throw e; }
+  let result: huks.HuksReturnResult;
+  try {
+    result = await huks.finishSession(session_handle_of(handleStr), cipherOptions(iv, ENCODER.encodeInto(plain)));
+    SECLOG('finish ok outLen=' + (result.outData ? result.outData.length : -1));
+  } catch (e) { SECERR('finish', e); throw e; }
   const tag = aeTagOf(result);
   if (result.outData === undefined || tag === undefined || tag.length !== AE_TAG_BYTES) {
+    SECLOG(`tag problem: out=${result.outData ? result.outData.length : 'undef'} tag=${tag ? tag.length : 'undef'}`);
     return '';
   }
   const sealed = new Uint8Array(result.outData.length + tag.length);
