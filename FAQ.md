@@ -1,103 +1,100 @@
-<p align="center"><b>English</b> · <a href="FAQ.es.md">Español</a> · <a href="FAQ.zh-CN.md">简体中文</a> · <a href="FAQ.ko.md">한국어</a></p>
+<p align="center"><b>简体中文</b> · <a href="FAQ.en.md">English</a> · <a href="FAQ.ja.md">日本語</a> · <a href="FAQ.ko.md">한국어</a> · <a href="FAQ.es.md">Español</a> · <a href="FAQ.fr.md">Français</a> · <a href="FAQ.de.md">Deutsch</a> · <a href="FAQ.ru.md">Русский</a></p>
 
-# Frequently Asked Questions
+# 常见问题
 
-## Where do I download the compiled builds?
+> 本文是[英文常见问题](FAQ.en.md)的翻译。如果两者内容不一致，以英文版为准。
 
-Compiled builds are **not** published in this repository or on GitHub Releases. They are distributed through our
-**netdisk** (netdisk reshares support the project's development costs); see our community post or ask the maintainers
-for the download address. This repository is source only — you can also build it yourself (see the README's Building
-from source section).
+## 去哪里下载编译好的版本？
 
-## How do I transfer my savegames from an emulator?
+编译好的版本**不会**在本仓库或 GitHub Releases 发布，统一通过我们的**网盘**分发（网盘转存用于维持开发开支）；下载地址见社区公告或向维护者获取。本仓库只提供源代码，也可以自行从源码构建（见 README 的「从源码构建」）。
 
-Run MHGUXX-Relink once to generate the save folder. You should have a save folder in the following location:
-- **Windows:** `%AppData%/MHGUXX-Relink/save/`
-- **Linux:** `~/.local/share/MHGUXX-Relink/save/`
-	- If `$XDG_DATA_HOME` is set, they are in `$XDG_DATA_HOME/MHGUXX-Relink/save/` instead
+## 如何把模拟器上的存档转移过来？
 
-Copy the `system` and `system_backup` files from your emulator setup into this folder.
+先运行一次 MHGUXX-Relink，让它生成存档文件夹。存档文件夹应位于以下位置：
+- **Windows：** `%AppData%/MHGUXX-Relink/save/`
+- **Linux：** `~/.local/share/MHGUXX-Relink/save/`
+	- 如果设置了 `$XDG_DATA_HOME`，则位于 `$XDG_DATA_HOME/MHGUXX-Relink/save/`
 
-If you want to go back to playing on an emulator, simply copy these savegames back. Savegames are cross-compatible between MHGUXX-Relink and emulators, and they always will be.
+把模拟器中的 `system` 和 `system_backup` 文件复制到这个文件夹中。
 
-## How do I keep up with updates?
+如果你想回到模拟器上玩，只需把这些存档复制回去即可。存档在 MHGUXX-Relink 和模拟器之间可以互通，并且永远都会如此。
 
-New builds are posted on our netdisk. Download the new package from there and unpack it over the old files
-(Windows/Linux), or install the new APK over the old app (Android/HarmonyOS phone): saves, mods, game files and
-settings stay. The GitHub-release auto-updater (`mhguxx-relink-updater`) is not used for this distribution.
+## 如何保持最新版本？
 
-## How do I play only with friends?
+新版本会发布在我们的网盘上。从网盘下载新包并覆盖解压到旧文件上（Windows/Linux），或把新 APK 覆盖安装到旧应用上（Android/鸿蒙手机）；存档、模组、游戏文件和设置都会保留。GitHub release 自动更新器（`mhguxx-relink-updater`）不用于本项目的分发。
 
-Press F1 to open the settings menu (or `Start`+`Select`/`+`+`-` on controller). Go to the `Network` tab and set a Matchmaking Key. Make sure you set the same matchmaking key between yourself and your friends, this will act as a "password" so you can only see each other.
+## 如何只和好友一起玩？
 
-Alternatively, you can have 1 player host by forwarding a port. Check the Network settings.
+按 F1 打开设置菜单（手柄上按 `Start`+`Select`/`+`+`-`）。进入 `Network`（网络）页并设置匹配密钥。请确保你和好友设置的是同一个匹配密钥，它相当于一个“密码”，这样你们就只能看到彼此。
 
-## I'm playing the Android version, but there are no buttons! How do I play the game?
+另外，也可以由 1 名玩家转发端口来做主机。请查看“网络”设置。
 
-Android and HarmonyOS phone builds have on-screen touch controls, on by default: a movement stick, camera drag, face and shoulder buttons, shortcuts and six optional combined buttons, drawn from a choice of 32 icon sets, plus the layout editor. If you don't see them, check that **Touch controls** is on in the Touch tab of the settings (the gear button or F1). A controller also works beside them, and [gu-native](https://github.com/khorne-hub/gu-native) is an alternative. Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
+## 我在玩 Android 版，但是屏幕上没有按键！怎么玩？
 
-## Does it run on HarmonyOS phones? What about HarmonyOS PC?
+Android 和鸿蒙手机版带有默认开启的屏幕触控操作：移动摇杆、拖动视角、面板与肩键、快捷按钮、六个可选组合按键，图标可从 32 套中选择，另有布局编辑器。如果没有看到这些按键，请检查设置「触控」标签页中的 **触控操作** 是否开启（齿轮按钮或 F1）。手柄也可以与触控同时使用；也可以试试 [gu-native](https://github.com/khorne-hub/gu-native)。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
 
-**HarmonyOS phones are supported** through the OHOS port in `ohos/`: the same runtime is built as `libmhgucore.so` (`make PLATFORM=ohos`) and started by the native HAP launcher in `ohos/mhgu-hap` (bundle `com.mhgu.relink.ohos`). Touch controls, settings, cloud saves, mods and the Android-side UI work are shared or aligned with Android. Build/sign/install steps and device notes: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). Compiled builds are not published in this repository or GitHub Releases: Windows, Linux, Android and HarmonyOS phone builds are distributed via our netdisk (HarmonyOS phone builds can also be built from source with the OHOS toolchain), and you still need your own `exefs`/`romfs` game files. **HarmonyOS PC is under research and not supported yet.**
+## 支持鸿蒙手机吗？鸿蒙 PC 呢？
 
-## Can I play with friends who are on an emulator?
+**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置、云存档（MHGU CLOUD：WebDAV 备份/恢复、存档转换和存档后自动上传提示）、模组以及 Android 端的 UI 工作由两端共用或已对齐。编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)、[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。本仓库和 GitHub Releases 不发布编译产物：Windows、Linux、Android 和鸿蒙手机版通过我们的网盘发布（鸿蒙手机版也可以用 OHOS 工具链从源码构建），仍然需要你自己的 `exefs`、`romfs` 游戏文件。**鸿蒙 PC 正在研究中，暂不支持。**
 
-Yes. There is [emulator crossplay](https://github.com/MHRelink/MHGUXX-Relink#crossplay-with-emulators-experimental) in the F1 settings menu, which comes with emulator-compatible server hosting built in.
+## 我能和使用模拟器的好友一起玩吗？
 
-Have an MHGUXX-Relink player host the right kind of server, and join it from the emulator. This will require the host to setup port-forwarding, or use a Virtual LAN like Radmin or tailscale.
+可以。F1 设置菜单中有[与模拟器跨平台联机](README.md#与模拟器跨平台联机实验性)功能，并内置了兼容模拟器的服务器托管功能。
 
-You should avoid playing on public emulator servers without permission from the person hosting said server.
+让一名 MHGUXX-Relink 玩家架设对应类型的服务器，然后从模拟器加入即可。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
 
-### How to setup Ryujinx to play with MHGUXX-Relink players
+未经服务器架设者许可，请不要在公共模拟器服务器上游玩。
 
-Ryujinx and Ryubing have made this irritatingly difficult, since you cannot configure an LDN server in the UI, you have to set it in the config.json file.
+### 如何设置 Ryujinx 来和 MHGUXX-Relink 玩家一起玩
 
-**The MHGUXX-Relink player should ideally host, and follow these steps:**
+Ryujinx 和 Ryubing 把这件事弄得非常麻烦：界面里无法设置 LDN 服务器，必须在 config.json 文件中设置。
 
-- Obtain your public IP (such as from whatismyip.com)
-- Make sure the default port (30456) is forwarded to your PC, both TCP and UDP
-- Give this IP address and port to your friends
-- Enable `RyuServe` in the Network settings (F1 menu)
-- Host a hub ingame
+**最好由 MHGUXX-Relink 玩家做主机，并按以下步骤操作：**
 
-**The Ryujinx players have to follow these steps:**
+- 获取你的公网 IP（例如通过 whatismyip.com）
+- 确保默认端口（30456）的 TCP 和 UDP 都已转发到你的电脑
+- 把这个 IP 地址和端口告诉你的好友
+- 在“网络”设置（F1 菜单）中启用 `RyuServe`
+- 在游戏中建立集会所
 
-- Open `%Appdata%\Ryujinx\Config.json`
-- Find the `"ldn_server": ""` entry
-- Change it to `"ldn_server": "xxx.xxx.xxx.xxx:30456"`
-- Search Hubs ingame, you should be able to find the recomp player's hub and join it
+**Ryujinx 玩家需要按以下步骤操作：**
 
-## Can I play with friends who are playing on gu-native?
+- 打开 `%Appdata%\Ryujinx\Config.json`
+- 找到 `"ldn_server": ""` 这一项
+- 把它改成 `"ldn_server": "xxx.xxx.xxx.xxx:30456"`
+- 在游戏中搜索集会所，应该就能找到 recomp 玩家的集会所并加入
 
-Yes, with the [emulator crossplay](https://github.com/MHRelink/MHGUXX-Relink#crossplay-with-emulators-experimental) feature.
+## 我能和在 gu-native 上玩的好友一起玩吗？
 
-Have an MHGUXX-Relink player host RyuServe, and have the gu-native players join it via Ryujinx crossplay. This will require the host to setup port-forwarding, or use a Virtual LAN like Radmin or tailscale.
+可以，使用[与模拟器跨平台联机](README.md#与模拟器跨平台联机实验性)功能即可。
 
-Playing on the non-emulator public default LDN server with gu-native is currently *not possible,* they are two separate projects and the networking is different. Please don't try to put MHGUXX-Relink's default server address into gu-native, it won't work.
+让一名 MHGUXX-Relink 玩家架设 RyuServe，gu-native 玩家则通过 Ryujinx 跨平台联机加入。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
 
-## I heard the game gets buggy at higher framerates. Should I lock my framerate to 30 FPS?
+目前*无法*在默认的公共 LDN 服务器（非模拟器服务器）上与 gu-native 一起玩：它们是两个独立的项目，网络实现也不同。请不要尝试把 MHGUXX-Relink 的默认服务器地址填进 gu-native，那样是行不通的。
 
-No. The recomp comes with fixes built-in for these issues in GU. Set it as high as you want.
+## 听说游戏在高帧率下会出 bug。我应该把帧率锁在 30 FPS 吗？
 
-Use the [High FPS Fixes](https://gamebanana.com/mods/739130) mod on emulators, it fixes the same issues.
+不需要。recomp 已经内置了针对 GU 中这些问题的修复。帧率想开多高就开多高。
 
-## Does this work with Monster Hunter XX? / これはMHXXでも使えますか？
+在模拟器上请使用 [High FPS Fixes](https://gamebanana.com/mods/739130) 模组，它修复的是同样的问题。
 
-[Use the MHXX Recomp instead. / 代わりにMHXXRecompを使用してください。](https://github.com/SDK1175/MHXXRecomp)
+## 这能用于怪物猎人 XX 吗？/ これはMHXXでも使えますか？
 
-## My game is crashing/I found a bug!
+[请改用 MHXX Recomp。/ 代わりにMHXXRecompを使用してください。](https://github.com/SDK1175/MHXXRecomp)
 
-[Open an issue.](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) Make sure to include a log.txt file from your game folder.
+## 我的游戏崩溃了 / 我发现了一个 bug！
 
-## Where can I put feature requests?
+[提交 issue。](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)请务必附上游戏文件夹中的 log.txt 文件。
 
-[Open an issue.](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)
+## 功能建议可以提在哪里？
 
-## Where can I find mods?
+[提交 issue。](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)
 
-- GameBanana: https://gamebanana.com/mods/games/17088
-- The MHGURecomp-mods repo: https://github.com/Oddity-git/MHGURecomp-mods
-- MHGU Mod Community Discord: https://discord.gg/mdNPWfKBXf
-- Various other sources online
+## 在哪里可以找到模组？
 
-Mods that work on emulators work on MHGUXX-Relink, too. The same is also true the other way around, almost all MHGUXX-Relink mods also work on emulators.
+- GameBanana：https://gamebanana.com/mods/games/17088
+- MHGURecomp-mods 仓库：https://github.com/Oddity-git/MHGURecomp-mods
+- MHGU Mod Community Discord：https://discord.gg/mdNPWfKBXf
+- 网上的其他各种来源
+
+能在模拟器上使用的模组，在 MHGUXX-Relink 上也能用。反过来也一样，几乎所有 MHGUXX-Relink 模组也能在模拟器上使用。

@@ -1,8 +1,8 @@
-<p align="center"><a href="FAQ.md">English</a> · <a href="FAQ.es.md">Español</a> · <b>简体中文</b> · <a href="FAQ.ko.md">한국어</a></p>
+<p align="center"><b>简体中文</b> · <a href="FAQ.en.md">English</a> · <a href="FAQ.ja.md">日本語</a> · <a href="FAQ.ko.md">한국어</a> · <a href="FAQ.es.md">Español</a> · <a href="FAQ.fr.md">Français</a> · <a href="FAQ.de.md">Deutsch</a> · <a href="FAQ.ru.md">Русский</a></p>
 
 # 常见问题
 
-> 本文是[英文常见问题](FAQ.md)的翻译。如果两者内容不一致，以英文版为准。
+> 本文是[英文常见问题](FAQ.en.md)的翻译。如果两者内容不一致，以英文版为准。
 
 ## 去哪里下载编译好的版本？
 
@@ -25,21 +25,21 @@
 
 ## 如何只和好友一起玩？
 
-按 F1 打开设置菜单（手柄上按 `Start`+`Select`/`+`+`-`）。进入“网络”页并设置匹配密钥。请确保你和好友设置的是同一个匹配密钥，它相当于一个“密码”，这样你们就只能看到彼此。
+按 F1 打开设置菜单（手柄上按 `Start`+`Select`/`+`+`-`）。进入 `Network`（网络）页并设置匹配密钥。请确保你和好友设置的是同一个匹配密钥，它相当于一个“密码”，这样你们就只能看到彼此。
 
 另外，也可以由 1 名玩家转发端口来做主机。请查看“网络”设置。
 
 ## 我在玩 Android 版，但是屏幕上没有按键！怎么玩？
 
-Android 和鸿蒙手机版默认带有屏幕触控操作：移动摇杆、拖动视角、面板与肩键、快捷按钮、六个可选组合按键、32 套图标以及布局编辑器。如果没有看到按键，请检查设置「触控」标签页里的 **触控操作** 是否开启（左上角齿轮按钮或 F1 打开设置）。手柄也可以同时使用；也可以试试 [gu-native](https://github.com/khorne-hub/gu-native)。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
+Android 和鸿蒙手机版带有默认开启的屏幕触控操作：移动摇杆、拖动视角、面板与肩键、快捷按钮、六个可选组合按键，图标可从 32 套中选择，另有布局编辑器。如果没有看到这些按键，请检查设置「触控」标签页中的 **触控操作** 是否开启（齿轮按钮或 F1）。手柄也可以与触控同时使用；也可以试试 [gu-native](https://github.com/khorne-hub/gu-native)。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
 
 ## 支持鸿蒙手机吗？鸿蒙 PC 呢？
 
-**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置界面、云存档、模组等与 Android 端共用运行时或已对齐。编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)、[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。本仓库和 GitHub Releases 不发布编译产物：Windows、Linux、Android 和鸿蒙手机版通过我们的网盘发布（鸿蒙手机版也可以用 OHOS 工具链从源码构建），仍然需要你自己的 `exefs`、`romfs` 游戏文件。**鸿蒙 PC 正在研究中，暂不支持。**
+**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置、云存档（MHGU CLOUD：WebDAV 备份/恢复、存档转换和存档后自动上传提示）、模组以及 Android 端的 UI 工作由两端共用或已对齐。编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)、[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。本仓库和 GitHub Releases 不发布编译产物：Windows、Linux、Android 和鸿蒙手机版通过我们的网盘发布（鸿蒙手机版也可以用 OHOS 工具链从源码构建），仍然需要你自己的 `exefs`、`romfs` 游戏文件。**鸿蒙 PC 正在研究中，暂不支持。**
 
 ## 我能和使用模拟器的好友一起玩吗？
 
-可以。F1 设置菜单中有[与模拟器跨平台联机](README.zh-CN.md#与模拟器跨平台联机实验性)功能，并内置了与模拟器兼容的服务器。
+可以。F1 设置菜单中有[与模拟器跨平台联机](README.md#与模拟器跨平台联机实验性)功能，并内置了兼容模拟器的服务器托管功能。
 
 让一名 MHGUXX-Relink 玩家架设对应类型的服务器，然后从模拟器加入即可。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
 
@@ -66,7 +66,7 @@ Ryujinx 和 Ryubing 把这件事弄得非常麻烦：界面里无法设置 LDN �
 
 ## 我能和在 gu-native 上玩的好友一起玩吗？
 
-可以，使用[与模拟器跨平台联机](README.zh-CN.md#与模拟器跨平台联机实验性)功能即可。
+可以，使用[与模拟器跨平台联机](README.md#与模拟器跨平台联机实验性)功能即可。
 
 让一名 MHGUXX-Relink 玩家架设 RyuServe，gu-native 玩家则通过 Ryujinx 跨平台联机加入。这需要主机设置端口转发，或使用 Radmin、tailscale 之类的虚拟局域网。
 

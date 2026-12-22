@@ -4,7 +4,7 @@
   <img src="docs/images/logo.webp" alt="MHGUXX-Relink" width="560">
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a> · <b>한국어</b></p>
+<p align="center"><a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a></p>
 
 <p align="center">
   <a href="#설치"><img src="https://img.shields.io/badge/builds-netdisk%20only-c58a2e?style=flat-square&labelColor=1d1e22" alt="컴파일된 빌드는 저장소가 아닌 netdisk로 배포됩니다"></a>
@@ -44,7 +44,7 @@ Windows, Linux, Android, HarmonyOS 휴대폰에서 다시 구현했으며 렌더
 
 **상태: 완전히 플레이 가능**하며, 싱글플레이와 멀티플레이 모두 됩니다. 여기저기 버그가 있을 수 있으니, 버그를 발견하면 `log.txt`를 첨부해 [이슈를 등록](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)해 주세요.
 
-> 이 문서는 [영어 README](README.md)의 번역본입니다. 내용이 서로 다르면 영어 원문이 우선합니다.
+> 이 문서는 [영어 README](README.en.md)의 번역본입니다. 내용이 서로 다르면 영어 원문이 우선합니다.
 
 ## Switch 버전 대비 추가된 기능
 
@@ -53,13 +53,15 @@ Windows, Linux, Android, HarmonyOS 휴대폰에서 다시 구현했으며 렌더
 | **그래픽** | 해상도, 렌더 해상도(슈퍼샘플링), MSAA, FXAA, FSR 3.1 업스케일링, HDR 출력, VSync, 더 먼 렌더 거리 |
 | **화면** | 모든 와이드스크린 화면 비율(16:10, 16:9 또는 그보다 넓은 비율) 지원, 울트라와이드용 HUD 조정 옵션 |
 | **프레임 레이트** | 30~240fps 사이의 원하는 프레임 레이트. 에뮬레이터에서 높은 프레임 레이트로 GU를 실행할 때 흔히 생기는 버그도 수정했습니다 |
-| **조작** | 거의 모든 컨트롤러 지원(SDL), 네이티브 키보드+마우스 지원. Android와 HarmonyOS 휴대폰에는 32세트 아이콘, 레이아웃 편집기, 터치에 맞춘 설정 메뉴가 있는 화면 터치 조작도 있습니다: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **클라우드 저장(Windows / Android / HarmonyOS 휴대폰)** | **MHGU CLOUD**: JianguoYun(Nutstore) WebDAV로 세이브 백업·업로드·다운로드·복원, 로컬 ZIP 보관, MHGU와 3DS MHXX 세이브 양방향 변환을 지원합니다. 자세한 내용: [cloud/README.md](cloud/README.md) |
+| **조작** | 거의 모든 컨트롤러 지원(SDL), 네이티브 키보드+마우스 지원. |
+| **터치 조작(Android / HarmonyOS 휴대폰)** | 화면 스틱(오른쪽 스틱과 방향 버튼은 토글 버튼 뒤에 숨겨진 상태로 시작), 카메라 드래그, 페이스·숄더 버튼, 6개의 선택 조합 버튼과 단축 버튼, 32세트 아이콘(세트당 112개), 무기에 따라 바뀌는 아이콘, 납도/발도 상태·스타일·오토모 아이루(Prowler)까지 완전 반영, 헌터 아트(수기) 탭, 아이템 바 스와이프/탭, 몬스터 록온(대상 아이콘 탭/길게 누르기, R3, 자물쇠 버튼), 현지화된 레이아웃 편집기. 자세한 내용: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **클라우드 저장(Windows / Android / HarmonyOS 휴대폰)** | **MHGU CLOUD**: JianguoYun(Nutstore) WebDAV로 세이브 백업·업로드·다운로드·복원, 로컬 ZIP 보관, MHGU와 3DS MHXX 세이브 양방향 변환을 지원합니다. Android와 HarmonyOS 휴대폰에서는 게임 세이브가 끝나면 새 클라우드 사본을 바로 업로드하도록 제안하며, 내려받은 세이브는 다음 시작 때 안전하게 적용되도록 대기시킵니다(클라우드 저장 개선과 자동 클라우드 저장 제안은 XTH에서 가져옴). 자세한 내용: [cloud/README.md](cloud/README.md) |
 | **멀티플레이** | "Local Wireless"(로컬 통신) 기능을 통한 온라인 플레이. 온라인 서버가 미리 설정되어 있지만, 직접 서버를 호스팅하거나 39500 포트를 포워딩해 친구와 직접 연결할 수도 있습니다. |
 | **연합 허브 서버** | 집회소 서버에는 원본 Go 구현과 Go·Python·Rust **MHGF v3** 연합 구현이 함께 있습니다. TLS 제어 평면, 서명된 서버 광고, 직접/릴레이 피어 연결로 서로 다른 서버의 집회소를 연결합니다: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
-| **멀티플레이 옵션** | 플레이어 간 소형 몬스터 동기화, 플레이어 수에 따른 몬스터 체력 배율(선택), 멀티플레이 집회소에서 마을 퀘스트 플레이, 긴급 퀘스트 클리어를 모두에게 인정 |
+| **멀티플레이 옵션** | 플레이어 간 소형 몬스터 동기화, 플레이어 수에 따른 몬스터 체력 배율(선택), 멀티플레이 집회소에서 마을 퀘스트 플레이, 긴급 및 이명 퀘스트 클리어를 모두에게 인정. **중간 합류**(Mid-join, XTH에서 가져옴): 이미 같은 방에 있는 플레이어가 진행 중인 퀘스트에 네트워크 설정 페이지에서 합류할 수 있습니다([docs/MIDJOIN.md](docs/MIDJOIN.md) 참고) |
 | **편의 기능** | 건너뛸 수 없는 컷신을 A로 빨리 감기, 게임 내 PC 설정 메뉴(F1 또는 `Plus`+`Minus`), Discord Rich Presence |
 | **랙 보정** | 최신 세대 몬스터 헌터 게임과 비슷한 네트워크 수정 및 개선된 넷코드 |
+| **커스텀 드라이버(Android)** | 설정의 Android 탭에서 직접 준비한 Vulkan 드라이버(예: Mesa Turnip 빌드)로 게임을 실행합니다: `drivers/` 폴더, `.zip` 가져오기, 선택하지 않으면 시스템 드라이버. 자세한 내용: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
 | **모드** | 에뮬레이터에서 작동하는 거의 모든 모드가 여기서도 작동합니다. Forge 플러그인도 네이티브로 지원합니다([모드](#모드))! |
 | **치트 코드** | 에뮬레이터용 치트 코드도 거의 모두 작동합니다. ([치트](#치트)) 참고. |
 
@@ -174,7 +176,7 @@ Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일
    만드세요). Android 11 이상에서는 기기 자체 파일 관리자로 `Android/data`를 열 수 없으므로 PC를 사용하세요.
    [adb](https://developer.android.com/tools/adb)가 있다면 터미널에서 푸시할 수도 있습니다:
    `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files/data/`
-4. 컨트롤러를 연결하고 게임을 시작하세요.
+4. 컨트롤러를 사용한다면 연결하고 게임을 시작하세요.
 
 첫 실행 선택지, 폴더/권한 안내, 복사 진행률과 오류는 앱 자체의 어두운 청동/금색 대화상자(앱 아이콘·워드마크,
 중국어 시스템 또는 메뉴 언어가 中文일 때 중국어)로 표시됩니다. Android 자체 폴더 선택기는 시스템 언어를 따릅니다.
@@ -184,7 +186,7 @@ Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일
 
 **HarmonyOS 휴대폰은 지원됩니다**: `ohos/`의 OHOS 포트를 통해 동일한 런타임을 `libmhgucore.so`로 빌드하고
 (`make PLATFORM=ohos`) `ohos/mhgu-hap`의 네이티브 HAP 런처(패키지 `com.mhgu.relink.ohos`)로 실행합니다. 터치 조작,
-설정 메뉴, 클라우드 저장, 모드 등은 Android 포트와 런타임을 공유하거나 맞춰져 있습니다. 빌드·서명·설치 단계와
+설정 메뉴, 클라우드 저장, 모드와 Android 측 레이아웃/UI 작업은 Android 포트와 공유하거나 맞춰져 있습니다. 빌드·서명·설치 단계와
 실기기 검증 기록은 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md),
 [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)를
 참고하세요. 이 저장소와 GitHub Releases에는 컴파일된 빌드를 게시하지 않으며, Windows, Linux, Android, HarmonyOS 휴대폰
@@ -250,7 +252,7 @@ Escape, Insert, F1, F7~F12는 리컴프가 사용하므로 지정할 수 없습�
 - `[Anti-aliasing]`: `MSAA` (Off / 2x / 4x / 8x), `FXAA` (On / Off), `FXAAMode` (Original / 3_11: GU의 FXAA 대신
   FXAA 3.11을 사용해 텍스처가 더 선명합니다. 기본값 Original)
 - `[Upscaler]`: `FSR` (Off / On, 기본값 Off), `Method` (FSR3 / SGSR2, 기본값 FSR3), `FSRQuality` (NativeAA / Quality / Balanced / Performance /
-  UltraPerformance), `Sharpness`. FSR을 켜면 MSAA와 FXAA를 대신합니다. 자세한 내용: `docs/FSR-PORT.md`, `docs/SGSR2-PORT.md`
+  UltraPerformance), `Sharpness`. FSR을 켜면 MSAA와 FXAA를 대신합니다. SGSR 2는 Adreno GPU용 Qualcomm의 모바일 업스케일러입니다. 자세한 내용: `docs/FSR-PORT.md`, `docs/SGSR2-PORT.md`
 - `[Graphics]`: `DrawDistance` (마을과 집회소의 사람들을 얼마나 멀리까지 그리는지: 1 = 게임 기본값,
   2 = 두 배, 0.5 = 절반, 0 = 제한 없음. 최대 10)
 - `[HDR]`: `HDR` (Off / On, 기본값 Off: HDR 디스플레이에서 네이티브 HDR10 또는 scRGB 출력. 이 게임용 RenoDX HDR 모드를
@@ -280,8 +282,9 @@ Escape, Insert, F1, F7~F12는 리컴프가 사용하므로 지정할 수 없습�
   나에게도 해금되어 있어야 합니다), `ShareDeviantCredit`(기본값 On: 이명 특수 허가 퀘스트도 마찬가지이며, 다음 레벨도
   나에게 해금됩니다)
 - `[Monster HP]`: 집회소 퀘스트에서 헌터 1~4명일 때의 몬스터 체력과 부위 내구도(경직, 부위 파괴, 절단) 배율, 그리고 퀘스트별 예외(기본값: 모두 1,
-  원래 게임과 동일)
-- `[Village Quests]`: `VillageQuestsInHub` (기본값 On), `HubHP` (기본값 1.6: 집회소에서 수주한 마을 퀘스트는
+  원래 게임과 동일). F1 메뉴의 재조정(Rebalanced) 버튼은 0.74, 1, 1.26, 1.48로 설정합니다. 이는 Monster Hunter Rise의 1, 1.35, 1.7, 2 배율을
+  적용하되 2인 헌터일 때를 게임 자체 체력으로 삼은 값입니다. 집회소에서는 집회소를 만든 플레이어의 값을 사용합니다
+- `[Village Quests]`: `VillageQuestsInHub` (기본값 On), `HubHP` (기본값 1.5: 집회소에서 수주한 마을 퀘스트는
   몬스터 체력과 부위 내구도에 먼저 이 값을 곱한 뒤 `[Monster HP]` 배율을 곱합니다)
 - `[Quest Rewards]`: `HoldASend` (기본값 On: 퀘스트가 끝날 때 보상 상자의 '아이템 박스로 보내기' 화면에서 A를 길게
   누르면 아이템을 하나씩 연달아 박스로 보냅니다. 아이루 상인과 냥터 헌터즈의 상자에서도 마찬가지입니다)
@@ -323,6 +326,17 @@ LAN이나 VLAN에서는 별도 설정 없이 바로 작동합니다. 같은 네�
 
 멀티플레이는 "Local Wireless" 옵션을 선택하세요. 이 포트는 근처에 있는 Switch가 무선으로 연결된 것처럼 동작하기 때문입니다. 온라인 옵션은 사용할 수 없으며, 필요하지도 않습니다.
 
+### 세션 코드와 친구
+
+이 기능들은 이를 지원하는 집회소 서버가 필요합니다(기본 서버가 지원합니다). F1 메뉴의 친구 탭에서 사용합니다:
+
+- **세션 코드**: 직접 호스팅한 집회소마다 `ABCD-EFGH` 같은 코드가 부여됩니다. 이 코드를 공유하면 다른 사람이 **코드로 참가**(Join by code)에 입력해 바로 집회소에 참가합니다. 매치메이킹 키가 있든 없든 참가되며, 퀘스트 중이라면 마을로 돌아온 뒤 참가합니다. 실패하면 10분 동안 Join Hub(집회소 목록) 맨 위에 그 집회소가 표시됩니다. 항목에서 확인(Confirm)을 누르면 코드가 복사됩니다.
+- **친구**: 집회소에 있으면 다른 헌터들이 그곳에 표시됩니다. 한 명에게 확인(Confirm)을 누르면 **친구 요청**을 보내고, 상대는 같은 페이지에서 수락하거나 거절합니다(알림이 표시됩니다). **친구 코드**(`ABCD-EFGH-JKMN-PQRS`)를 아무에게나 알려 주고, 상대의 코드는 **친구 추가**(Add a friend)로 등록할 수도 있습니다. 서로를 추가하면 상대가 온라인인지 집회소에 있는지 보이고, 집회소에 있는 친구에게 확인을 누르면 코드를 입력한 것처럼 그 집회소에 참가합니다. 게임 자체도 서로를 친구로 인식하므로, '친구 제외(Exclude Friends)' 패스코드가 걸린 집회소에도 친구는 들어올 수 있습니다. 친구가 집회소를 열거나(**친구 집회소 알림**) 온라인에 접속하면(**친구 접속 알림**) 알림을 받을 수 있으며, 두 알림 모두 기본값은 꺼짐입니다.
+- **친구 요청**(기본값 On): 거절한 요청은 게임을 재시작할 때까지, 또는 직접 그 플레이어를 추가하기 전까지 거절된 상태로 남습니다. 이 설정을 끄면 요청을 전혀 받지 않으며, 친구 코드도 집회소에서 공유되지 않지만 다른 사람을 코드로 추가하는 것은 여전히 가능합니다.
+- **친구 제거**: 삭제한 친구는 삭제 목록(`friends.txt`)에 남아, 직접 다시 추가하기 전까지 친구 요청이 돌아오지 않습니다. 상대 게임의 친구 목록에서도 내가 빠집니다(최신 집회소 서버 기준).
+- **Discord**: Rich Presence가 켜져 있으면, 자리가 남은 집회소에 있을 때 Discord 친구가 내 프로필의 "Join"으로 참가할 수 있습니다.
+- 친구 코드와 친구 목록은 `mhguxx-relink.ini`가 아니라 세이브 폴더(`friends-id.bin`, `friends.txt`)에 저장되므로 설정을 공유해도 이 정보는 공유되지 않습니다. 세이브를 옮길 때 친구 코드를 유지하려면 `friends-id.bin`을 함께 옮기세요.
+
 ### 에뮬레이터와 크로스플레이 (실험적)
 
 Ryujinx / Ryubing 사용자, 그리고 suyu, yuzu, Eden, Citron 등 멀티플레이 룸 기능을 유지한 포크 사용자와도 함께 플레이할 수 있습니다. 아직 실험적인 기능입니다. 에뮬레이터의 서버 소프트웨어로는 테스트했지만, 실제 에뮬레이터 플레이어와 실제로 수렵하며 테스트하지는 않았습니다. 문제가 생기면 `log.txt`를 첨부해 [이슈를 등록](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)해 주세요.
@@ -361,13 +375,13 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
 
 ## 클라우드 저장(MHGU CLOUD)
 
-이 빌드에는 **MHGU CLOUD**도 포함되어 있습니다. Windows에서는 호스트 설정 메뉴 안의 클라우드 저장 패널이고, Android에서는 별도의 화면입니다. 세이브를 로컬 ZIP으로 백업하고 JianguoYun(Nutstore) WebDAV에 업로드·목록 조회·다운로드·복원하며, MHGU와 3DS MHXX 세이브를 양방향으로 변환합니다. 로컬 보관 파일은 `MHGUCloud/archives`에 저장됩니다(Windows는 `save_0` 옆, Android는 선택한 파일 폴더 안). 복원 시 캐릭터 슬롯 세 개를 모두 바꾸며, 기본적으로 현재 세이브를 먼저 백업합니다.
+이 빌드에는 **MHGU CLOUD**도 포함되어 있습니다. Windows에서는 이 설정 메뉴 안의 클라우드 저장 패널이고, Android와 HarmonyOS 휴대폰에서는 전체 화면 클라우드 저장 페이지입니다. 세이브를 로컬 ZIP으로 백업하고 JianguoYun(Nutstore) WebDAV에 업로드·목록 조회·다운로드·복원하며, MHGU와 3DS MHXX 세이브를 양방향으로 변환합니다. 로컬 보관 파일은 `MHGUCloud/archives`에 저장됩니다(Windows는 `save_0` 옆, Android와 HarmonyOS 휴대폰은 선택한 파일 폴더 안). 복원 시 캐릭터 슬롯 세 개를 모두 바꾸며, 백업을 끄지 않는 한 현재 세이브를 먼저 백업합니다.
 
-- 설정 메뉴에서 엽니다: **F1**(또는 `Plus`+`Minus`) → 화면(Display) 페이지 맨 위의 **MHGU CLOUD**. Windows에서는 메뉴 위에 MHGU CLOUD 패널을 그리고, Android에서는 MHGU CLOUD 화면을 엽니다.
-- **Connection settings**(연결 설정)에서 JianguoYun 로그인 이메일과 "MHGU CLOUD"용으로 만든 애플리케이션 비밀번호(Nutstore 웹 → 계정 정보 → 보안 → 서드파티 앱)를 입력하고 저장한 뒤 연결을 테스트하세요. 자격 증명은 Windows 자격 증명 관리자 / Android Keystore에 보관되며 `mhguxx-relink.ini`에는 기록되지 않습니다.
-- **먼저 MHGU 세이브를 만든 뒤**, 복원하거나 덮어쓰기 전에 게임 타이틀 화면으로 돌아가세요. 업로드·다운로드·복원 중에는 게임에 들어가거나 저장하지 마세요. Windows에서는 처음 사용 전에 Nutstore 드라이브 루트에 `MH存档` 폴더를 만들고 그 안에 `MHGU`, `MHXX` 폴더를 만드세요. Android는 첫 업로드 때 `MHGU`를 자동으로 만듭니다.
-- **Windows**는 `mhguxx-relink.exe` 옆에 `mhgu_cloud.dll`이 있어야 하며, 이를 빌드하려면 Cargo(Rust stable)가 필요합니다. 일반 빌드와 릴리스 아카이브가 함께 넣어 줍니다. **Android**는 해당 화면과 네트워크 라이브러리(`android/libs/`)가 이미 포함되어 있습니다.
-- 전체 안내(폴더 규칙, 각 작업 설명, 보관 위치, 빌드 및 오프라인 검사 명령, Android WebDAV 목록 호환성 테스트)는 [cloud/README.md](cloud/README.md)에 있습니다. 이 기능은 저장소의 MulanPSL-2.0 라이선스를 따르며, 작성자 표시(MEKCCK, NovemLaurant, CLOUD integration)는 `THIRD_PARTY_NOTICES`에 보존되어 있고, 서드파티 의존성 고지는 [cloud/licenses/](cloud/licenses/)에 있습니다(릴리스에는 `licenses/MHGUCloud-ThirdParty.txt`로 포함). 개인 세이브나 계정 자격 증명을 저장소에 올리지 마세요.
+- 설정 메뉴에서 엽니다: **F1**(또는 `Plus`+`Minus`) → 화면(Display) 페이지 맨 위의 **MHGU CLOUD**. Windows에서는 메뉴 위에 MHGU CLOUD 패널을 그리고, Android와 HarmonyOS 휴대폰에서는 MHGU CLOUD 화면을 엽니다.
+- **Connection settings**(연결 설정)에서 JianguoYun 로그인 이메일과 "MHGU CLOUD"용으로 만든 애플리케이션 비밀번호(Nutstore 웹 → 계정 정보 → 보안 → 서드파티 앱)를 입력하고 저장한 뒤 연결을 테스트하세요. 자격 증명은 Windows 자격 증명 관리자 / Android Keystore / HarmonyOS 보안 저장소(HUKS)에 보관되며 `mhguxx-relink.ini`에는 기록되지 않습니다.
+- **먼저 MHGU 세이브를 만든 뒤**, 복원하거나 덮어쓰기 전에 게임 타이틀 화면으로 돌아가세요. 업로드·다운로드·복원 중에는 게임에 들어가거나 저장하지 마세요. Windows에서는 처음 사용 전에 Nutstore 드라이브 루트에 `MH存档` 폴더를 만들고 그 안에 `MHGU`, `MHXX` 폴더를 만드세요. Android와 HarmonyOS는 첫 업로드 때 `MHGU`를 자동으로 만듭니다.
+- **Windows**는 `mhguxx-relink.exe` 옆에 `mhgu_cloud.dll`이 있어야 하며, 이를 빌드하려면 Cargo(Rust stable)가 필요합니다. 일반 빌드와 릴리스 아카이브가 함께 넣어 줍니다. **Android**는 해당 화면과 네트워크 라이브러리(`android/libs/`)가 이미 포함되어 있습니다. **HarmonyOS 휴대폰**은 클라우드 저장 페이지와 WebDAV 클라이언트가 HAP 런처(`ohos/mhgu-hap`, `Cloud.ets` / `WebDav.ets`)에 내장되어 있으며, 세이브 후 업로드 제안도 동일하게 제공합니다.
+- 전체 안내(폴더 규칙, 각 작업 설명, 보관 위치, 빌드 및 오프라인 검사 명령, 모바일 WebDAV 목록 호환성 테스트)는 [cloud/README.md](cloud/README.md)에 있습니다. 이 기능은 저장소의 MulanPSL-2.0 라이선스를 따르며, 작성자 표시(MEKCCK, NovemLaurant, CLOUD integration)는 `THIRD_PARTY_NOTICES`에 보존되어 있고, 서드파티 의존성 고지는 [cloud/licenses/](cloud/licenses/)에 있습니다(릴리스에는 `licenses/`에 `MHGUCloud-ThirdParty.txt`로 포함). 개인 세이브나 계정 자격 증명을 저장소에 올리지 마세요.
 
 ## 보너스 콘텐츠
 
@@ -437,6 +451,8 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
 거의 모든 것을 할 수 있고, Forge 플러그인은 Switch와 에뮬레이터에서도 동작합니다. 엔진 모듈은 다른 업스케일러나 Steam 친구
 연동처럼 포트에서만 의미가 있는 기능을 위한 것입니다([자세히](docs/ENGINE-MODULES.md#use-forge-for-game-mods)).
 
+런처와 모드 관리자는 게임의 종료 코드로 게임이 정상 종료되었는지 충돌했는지, 그리고 충돌이 게임, 포트, Forge 플러그인, subsdk 모드, 엔진 모듈 중 어디에서 일어났는지 알 수 있습니다: [docs/EXIT-CODES.md](docs/EXIT-CODES.md).
+
 ## 치트
 
 치트는 F1 메뉴에서 설정할 수 있습니다. `cheats/` 하위 폴더에 .txt 파일을 넣어 직접 설정할 수도 있습니다.
@@ -469,13 +485,15 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
    ```bash
    pacman -S --needed make git diffutils \
      mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-pkgconf \
-     mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-shaderc mingw-w64-ucrt-x86_64-nasm \
-     mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader \
+     mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-shaderc \
+     mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader \
      mingw-w64-ucrt-x86_64-vulkan-memory-allocator
    ```
 
    FFmpeg(게임 동영상용)는 설치하지 않습니다. 첫 빌드 때 소스를 다운로드해 동영상에 필요한 작은 부분만
-   실행 파일에 넣어 빌드합니다(아래 "FFmpeg" 참고).
+   실행 파일에 넣어 빌드합니다(아래 "FFmpeg" 참고). SDL3도 설치하지 않습니다. 첫 빌드 때 SDL 릴리스를
+   다운로드해 libusb와 함께 `SDL3.dll`을 빌드합니다. MSYS2의 SDL3 패키지에는 libusb가 없는데 Switch 2
+   컨트롤러에 필요하기 때문입니다(`SDL3=system`을 쓰면 MSYS2 패키지를 대신 사용합니다).
 
 3. Windows용 [Python](https://www.python.org/) 3.10 이상을 설치하세요. 그런 다음 저장소 폴더에서 명령 프롬프트를 열고
    도구용 가상 환경을 만드세요(Makefile은 `tools\venv`가 있으면 그것을 사용합니다):
@@ -507,6 +525,7 @@ make -j4 GAME=/c/path/to/game      # 모두 컴파일해 build/에 저장
 - `mhguxx-relink.exe`: 런타임
 - `mhgugame.dll`: 리컴파일된 게임 코드
 - 이들이 필요로 하는 MSYS2 DLL
+- `mhgu_cloud.dll`: MHGU CLOUD 저장 패널의 Rust 라이브러리(exe 옆에서 로드됩니다. [클라우드 저장](#클라우드-저장mhgu-cloud) 참고)
 - `data\exefs`와 `data\romfs`: 게임 파일에 대한 하드 링크이므로 디스크 공간을 추가로 차지하지 않습니다.
 
 다른 폴더에서 플레이하려면 `build\`의 내용을 그곳에 복사하세요. 그 폴더를 업데이트할 때는 위에 덮어쓰면 됩니다(`data\`가
@@ -522,7 +541,8 @@ make -j4 GAME=/c/path/to/game      # 모두 컴파일해 build/에 저장
 - `GENARCH=-march=x86-64-v3`: 기본값인 SSE4.2(`-march=x86-64-v2`) 대신 AVX2 + FMA(Haswell 이상)로 게임 코드를
   컴파일합니다. 지금까지의 테스트에서는 눈에 띄게 빠르지 않았습니다.
 - `FFMPEG=system`: FFmpeg 라이브러리를 빌드하는 대신 시스템의 것을 링크합니다(아래 참고).
-- Linux: `SDL3=system`, `SHADERC=system`: SDL3 / shaderc를 빌드하는 대신 시스템의 것을 링크합니다(Linux 참고).
+- `SDL3=system`: SDL3를 빌드하는 대신 시스템의 것을 링크합니다(Windows: MSYS2의 것, Switch 2 컨트롤러는 지원하지 않음).
+- Linux: `SHADERC=system`: shaderc를 빌드하는 대신 시스템의 것을 링크합니다(Linux 참고).
 
 ### FFmpeg
 
@@ -556,8 +576,8 @@ Windows에서는 `dist\Windows-MHGUXX-Relink.0.10.4.zip`이, Linux(또는 WSL에
 `tools/gen.py`나 다른 변환기 소스가 바뀌었다면 중단되니, 먼저 `make gen`을 실행하세요.
 
 Windows에서 Android SDK가 설치되어 있으면([docs/research/android.md](docs/research/android.md) 참고) `make dist`는
-이어서 `dist\Android-MHGUXX-Relink.0.10.4.apk`도 만듭니다. arm64 전용이며, `pipelines.list`, `licenses`, 보너스
-세이브가 들어 있고 릴리스 키로 서명됩니다. `ANDROID_DIST=`를 지정하면 APK를 만들지 않습니다. Android는 설치된 앱과 같은 키로 서명된
+이어서 `dist\Android-MHGUXX-Relink.0.10.4.apk`도 만듭니다. arm64 전용이며, `pipelines.list`, `licenses`, `touch-icons`,
+MHGU CLOUD 화면(`android/libs/` 포함)과 보너스 세이브가 들어 있고 릴리스 키로 서명됩니다. `ANDROID_DIST=`를 지정하면 APK를 만들지 않습니다. Android는 설치된 앱과 같은 키로 서명된
 업데이트만 설치하므로, 모든 릴리스에 그 키가 필요합니다: `%USERPROFILE%\.android\mhguxx-relink-release.keystore`와
 그 옆의 `mhguxx-relink-release.keystore.pass`에 든 비밀번호. 둘 다 백업해 두고 릴리스를 만드는 모든 PC에
 복사하세요. 키가 없으면 `make dist`가 중단되며, 스스로 새 키를 만들지는 않습니다. 새 키를 쓰면
@@ -573,8 +593,8 @@ release-key`로 한 번 만들었습니다.)
 
 `make`는 배포본에 반드시 포함해야 하는 모든 것으로 `licenses\`를 채웁니다: 이 프로젝트의 `LICENSE.txt`(MulanPSL-2.0),
 `THIRD_PARTY_NOTICES.txt`(서드파티 고지, 업스트림 및 원 기여 출처 표시, 함께 컴파일된 코드), FFmpeg 라이선스, 그리고 Windows에서는 함께 배포하는 DLL과 링크된 라이브러리의 바탕이 되는
-MSYS2 패키지들의 라이선스. `licenses\README.txt`에는 이것들의 버전과 정확한 소스가 있는 위치가 적혀 있으며,
-그중 LGPL DLL(SDL3가 사용하는 libiconv)의 소스에 대한 서면 제공 약속도 들어 있습니다. 이 약속은 릴리스를
+MSYS2 패키지들의 라이선스. MHGU CLOUD의 서드파티 의존성 고지는 `MHGUCloud-ThirdParty.txt`로 배포됩니다(APK의 `assets/licenses/`에도 들어 있습니다). `licenses\README.txt`에는 이것들의 버전과 정확한 소스가 있는 위치가 적혀 있으며,
+그중 LGPL DLL(SDL3가 사용하는 libusb)의 소스에 대한 서면 제공 약속도 들어 있습니다. 이 약속은 릴리스를
 게시하는 사람이 하는 것이므로, 해당 소스를 3년간 보관하세요(거기 적힌 MSYS2 주소가 사본 하나입니다).
 
 exe는 첫 실행 때 `mods`와 `cheats` 폴더, ini를 만듭니다. 그다음 플레이어가 위에서 설명한 대로 자신의 `data\`를
@@ -591,7 +611,8 @@ Windows가 아니면 `runtime/platform/linux.c`를 선택하며, 나머지는 �
 - Vulkan 로더와 헤더, 그리고 FFmpeg 빌드를 위한 `curl`과 (선택) `nasm`(위 "FFmpeg" 참고. FFmpeg 패키지는
   필요 없습니다)
 - `cmake`와 SDL이 데스크톱에서 사용하는 것들의 개발 파일: X11(Xcursor, Xext, Xfixes, Xi, Xrandr,
-  Xss, Xtst 포함), Wayland(wayland-protocols, libxkbcommon, libdecor), PipeWire, PulseAudio, ALSA, libudev, D-Bus.
+  Xss, Xtst 포함), Wayland(wayland-protocols, libxkbcommon, libdecor), PipeWire, PulseAudio, ALSA, libudev, D-Bus,
+  libusb(Switch 2 컨트롤러용. 컨트롤러를 연결하면 SDL이 시스템의 libusb-1.0.so.0을 불러옵니다).
   FFmpeg처럼 첫 빌드 때 SDL3와 shaderc(glslang, SPIRV-Tools 포함)의 고정 릴리스를 `third_party/`에 다운로드해
   SHA-256으로 검증하고 정적으로 링크하므로, 둘 다 없는 배포판(Ubuntu 24.04에는 SDL3가 없습니다)에서도 게임이 실행되며,
   릴리스에는 glibc, libstdc++, Vulkan 로더 외에 아무것도 필요 없습니다. SDL은 실행할 때 여전히 시스템에서 X11 / Wayland와
@@ -625,7 +646,7 @@ Windows에서는 WSL의 Arch Linux(`wsl --install -d archlinux`)로 Windows 체�
 ```bash
 pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # 저장소에서, /mnt/c/... 아래
 ```
@@ -651,7 +672,7 @@ Mesa의 소프트웨어 드라이버를 사용하세요. WSLg에서는 마우스
 | `cloud/` | MHGU CLOUD: Windows Rust 패키지(`cloud/pc`), Java 변환기와 테스트, `cloud/licenses/` 의존성 고지, [cloud/README.md](cloud/README.md) 안내 |
 | `tests/` | 게임 파일이 필요 없는 호스트 전용 테스트(설정, 설정 메뉴, 번역) |
 | `third_party/` | 함께 빌드되는 라이브러리의 고정 소스(SDL3, shaderc, FFmpeg, ImGui, FSR) |
-| `extras/` | `cheats/`: 플레이어가 자신의 `cheats` 폴더에 복사할 수 있는 치트 파일, `pipelines.list` |
+| `extras/` | `cheats/`: 플레이어가 자신의 `cheats` 폴더에 복사할 수 있는 치트 파일, `pipelines.list`, `touch-icons/`: 32세트 터치 조작 아이콘(GPL-3.0-only, [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) 참고) |
 
 ## 라이선스
 
@@ -660,8 +681,9 @@ Software License, Version 2(MulanPSL-2.0, `LICENSE`)를 따르며, Copyright (c)
 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)의 포크이며, Copyright (c) 2026 Rokk(원래 MIT
 라이선스로 공개)의 원본 업스트림 MIT 고지는 `THIRD_PARTY_NOTICES`에 보존되어 있습니다. MHGU CLOUD 기능은
 MEKCCK과 NovemLaurant (CLOUD integration)이 작성했고, 연합 허브 서버는 MEKCCK / MHRelink가 작성했으며 원본 허브
-서버(Copyright (c) 2026 Rokk)를 기반으로 합니다. 각각의 작성자 표시는 `THIRD_PARTY_NOTICES`에 보존되어 있으며,
-이 파일에는 원본 업스트림 프로젝트와 원본 허브 서버의 MIT 고지도 함께 보존되어 있습니다. 서드파티 코드(LAS Recomp, Forge, cimgui, Dear ImGui,
+서버(Copyright (c) 2026 Rokk)를 기반으로 합니다. 중간 참가 기능과 Android 클라우드 저장 개선 및 자동 클라우드 저장
+제안은 XTH가 만든 MHGU-Xth 0.2.6에서 허가를 받아 각색했으며, XTH 출처 표시와 함께 MulanPSL-2.0으로 배포됩니다.
+이들의 출처 표시는 `THIRD_PARTY_NOTICES`에 보존되어 있으며, 이 파일에는 원본 업스트림 프로젝트와 원본 허브 서버의 MIT 고지도 함께 보존되어 있습니다. 서드파티 코드(LAS Recomp, Forge, cimgui, Dear ImGui,
 AMD FidelityFX SDK(FSR 3.1), FSR-Vulkan 및 클라우드 의존성)는 자체 라이선스를 유지하며 `THIRD_PARTY_NOTICES`와
 `cloud/licenses/`에 수록되어 있습니다. 이 라이선스는 게임이나 게임 코드에는 적용되지 않으며, 빌드로 만들어지는
 리컴파일된 게임 코드(`mhgugame.dll` / `mhgugame.so`)에도 적용되지 않습니다. `extras/touch-icons`의 터치 아이콘 세트는

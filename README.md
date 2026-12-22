@@ -4,96 +4,94 @@
   <img src="docs/images/logo.webp" alt="MHGUXX-Relink" width="560">
 </p>
 
-<p align="center"><b>English</b> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ko.md">한국어</a></p>
+<p align="center"><b>简体中文</b> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a></p>
 
 <p align="center">
-  <a href="#installation"><img src="https://img.shields.io/badge/builds-netdisk%20only-c58a2e?style=flat-square&labelColor=1d1e22" alt="Compiled builds are distributed via netdisk, not in this repository"></a>
-  <a href="#requirements"><img src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20HarmonyOS-c58a2e?style=flat-square&labelColor=1d1e22" alt="Platforms: Windows, Linux, Android and HarmonyOS"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relink?style=flat-square&labelColor=1d1e22&color=c58a2e" alt="License: MulanPSL-2.0"></a>
-  <a href="https://github.com/MHRelink/MHGUXX-Relink/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relink?style=flat-square&label=stars&labelColor=1d1e22&color=c58a2e" alt="GitHub stars"></a>
+  <a href="#安装"><img src="https://img.shields.io/badge/builds-netdisk%20only-c58a2e?style=flat-square&labelColor=1d1e22" alt="编译好的版本通过网盘分发，不在仓库发布"></a>
+  <a href="#系统要求"><img src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20HarmonyOS-c58a2e?style=flat-square&labelColor=1d1e22" alt="平台：Windows、Linux、Android 和 HarmonyOS"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MHRelink/MHGUXX-Relink?style=flat-square&labelColor=1d1e22&color=c58a2e" alt="许可证：MulanPSL-2.0"></a>
+  <a href="https://github.com/MHRelink/MHGUXX-Relink/stargazers"><img src="https://img.shields.io/github/stars/MHRelink/MHGUXX-Relink?style=flat-square&label=stars&labelColor=1d1e22&color=c58a2e" alt="GitHub 星标"></a>
 </p>
 
 <p align="center">
-  <a href="https://discord.gg/mdNPWfKBXf"><img src="https://img.shields.io/badge/Discord-MHGU%20Mod%20Community-5865f2?style=flat-square&logo=discord&logoColor=white&labelColor=1d1e22" alt="Join the MHGU Mod Community Discord"></a>
-  <a href="https://github.com/Oddity-git/MHGURecomp-mods"><img src="https://img.shields.io/badge/mods-tested%20mod%20list-2ea44f?style=flat-square&logo=github&labelColor=1d1e22" alt="Mods tested with MHGUXX-Relink"></a>
+  <a href="https://discord.gg/mdNPWfKBXf"><img src="https://img.shields.io/badge/Discord-MHGU%20Mod%20Community-5865f2?style=flat-square&logo=discord&logoColor=white&labelColor=1d1e22" alt="加入 MHGU Mod Community 的 Discord"></a>
+  <a href="https://github.com/Oddity-git/MHGURecomp-mods"><img src="https://img.shields.io/badge/mods-tested%20mod%20list-2ea44f?style=flat-square&logo=github&labelColor=1d1e22" alt="经 MHGUXX-Relink 测试的模组"></a>
 </p>
 
 <p align="center">
-  <a href="#installation"><b>Download</b></a> ·
-  <a href="#installation">Install</a> ·
+  <a href="#安装"><b>下载</b></a> ·
+  <a href="#安装">安装</a> ·
   <a href="#android">Android</a> ·
-  <a href="#harmonyos">HarmonyOS</a> ·
-  <a href="#controls">Controls</a> ·
-  <a href="#settings">Settings</a> ·
-  <a href="#mods">Mods</a> ·
-  <a href="#building-from-source">Build from source</a> ·
-  <a href="FAQ.md">FAQ</a>
+  <a href="#harmonyos">鸿蒙</a> ·
+  <a href="#操作">操作</a> ·
+  <a href="#设置">设置</a> ·
+  <a href="#模组">模组</a> ·
+  <a href="#从源码构建">从源码构建</a> ·
+  <a href="FAQ.md">常见问题</a>
 </p>
 
 # MHGUXX-Relink
 
-A native recompilation runtime for **Monster Hunter** on Nintendo Switch. It currently runs **Monster Hunter
-Generations Ultimate** (Switch, version 1.4.0); the **XX** in the name is because the runtime is being extended to
-run **Monster Hunter XX** (Switch) as well. MHXX support is planned, not available yet.
+**怪物猎人**（Nintendo Switch）的原生重编译运行时。目前运行 **Monster Hunter Generations Ultimate**（Switch，1.4.0 版）；名字里的 **XX** 是因为后续计划扩展运行时，让它也能运行 Switch 的 **Monster Hunter XX**。MHXX 支持尚未加入，属于后续计划。
 
-The game's 32-bit ARM code is statically recompiled to C and run on a host runtime. Switch system services and the
-NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phones, with Vulkan for rendering. **HarmonyOS PC is under research and not supported yet.**
+游戏原本的 32 位 ARM 代码被静态重编译为 C 代码并运行在宿主运行时之上。Switch 的系统服务和 NVN 图形 API 在 Windows、Linux、Android 和鸿蒙手机上重新实现，渲染使用 Vulkan。**鸿蒙 PC 正在研究中**，暂不支持。
 
-> **No game files are included.** You need your own copy of the game, dumped from your own Switch. This project does
-> not explain how to dump it and does not provide game files, keys or links to them.
+> **本项目不包含任何游戏文件**。你需要自己的游戏副本，从你自己的 Switch 中导出。本项目不讲解如何导出，也不提供游戏文件、密钥或指向它们的链接。
 
-**Status: fully playable**, singleplayer and multiplayer. There will probably be some bugs here and there, please [open an issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) with your `log.txt` if you run into one.
+**状态：完全可玩**，单人和多人均可。难免还会有一些 bug，如果遇到了，请附上你的 `log.txt` [提交 issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)。
 
-## What it adds over the Switch version
+> 本文是[英文 README](README.en.md) 的翻译。如果两者内容不一致，以英文版为准。
 
-| Area | What you get |
+## 相比 Switch 版新增的内容
+
+| 方面 | 你能得到什么 |
 | --- | --- |
-| **Graphics** | Resolution, render resolution (supersampling), MSAA, FXAA, FSR 3.1 upscaling, HDR output, VSync, longer draw distance |
-| **Screens** | Any widescreen aspect ratio (16:10, 16:9 or anything wider), with HUD adjustment options for ultrawide |
-| **Frame rate** | Framerates anywhere between 30-240 fps, with fixes for bugs that GU normally has on emulators at high frame rates |
-| **Controls** | Almost any controller is supported (SDL), as well as native keyboard+mouse support. |
-| **Touch controls (Android / HarmonyOS phones)** | On-screen sticks (the right stick and D-pad start hidden behind toggle buttons), camera drag, face and shoulder buttons, six optional combined buttons and shortcuts, with 32 icon sets (112 icons each), icons that follow your weapon, complete drawn/sheathed state, style and Prowler, Hunter Art taps, item-bar swipe/tap, monster lock-on (target icon tap/hold, R3, padlock button) and a localized layout editor. Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **Cloud saves (Windows / Android / HarmonyOS phones)** | **MHGU CLOUD**: back up, upload, download and restore your save with JianguoYun (Nutstore) WebDAV, keep local ZIP archives, and convert between MHGU and 3DS MHXX saves in either direction. On Android, finishing a game save offers to upload a fresh cloud copy right away, and downloaded saves are staged and applied safely at the next start (cloud-save improvements and automatic cloud-save prompt adapted from XTH). Details: [cloud/README.md](cloud/README.md) |
-| **Multiplayer** | Online play through the "Local Wireless" feature. Comes preloaded with an online server, but you can also host your own or directly connect to friends by forwarding port 39500. |
-| **Federated hub servers** | The hub server comes as the original Go implementation and as Go, Python and Rust **MHGF v3** federated implementations for linking hubs across servers over TLS with signed advertisements and direct/relayed peers: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
-| **Multiplayer options** | Small monsters are synced between players, monster HP optionally scaled by player count, Village quests playable in Multiplayer Hubs, Urgent and Deviant Quest credit for everyone. **Mid-join** (adapted from XTH): players already together in a room can join a quest that is already in progress from the Network settings page (see [docs/MIDJOIN.md](docs/MIDJOIN.md)) |
-| **Quality of life** | Fast-forward unskippable cutscenes with A, an in-game PC settings menu (F1 or `Plus`+`Minus`), Discord Rich Presence |
-| **Lag compensation** | Networking fixes and improved netcode, similar to newer-gen Monster Hunter games. |
-| **Custom drivers (Android)** | The settings' Android tab runs the game on a Vulkan driver you supply (a Mesa Turnip build, say): `drivers/` folder, `.zip` import, system driver when none is chosen. Details: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
-| **Mods** | Almost all mods that work on emulators also work here. Natively supports Forge plugins ([Mods](#mods)), too! |
-| **Cheat codes** | Almost all emulator cheat codes work here, too. See ([Cheats](#cheats)). |
+| **画面** | 分辨率、渲染分辨率（超采样）、MSAA、FXAA、FSR 3.1 超分辨率、HDR 输出、垂直同步、更远的绘制距离 |
+| **屏幕** | 支持任意宽屏宽高比（16:10、16:9 或更宽），并为超宽屏提供 HUD 调整选项 |
+| **帧率** | 帧率可设在 30 到 240 fps 之间，并修复了 GU 在模拟器上高帧率运行时通常会出现的 bug |
+| **操作** | 几乎支持所有手柄（SDL），同时原生支持键盘鼠标。 |
+| **触控操作（Android / 鸿蒙手机）** | 屏幕虚拟摇杆（右摇杆和十字键默认隐藏在切换按钮后）、拖动视角、面板与肩键、六个可选组合按键和快捷按钮；32 套图标（每套 112 个图标），图标会随武器、完整的拔刀/收刀状态、狩猎风格和猎猫变化；支持点按狩技、滑动/点击道具栏、怪物锁定（点按/长按目标图标、R3、挂锁按钮），并带有本地化的布局编辑器。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **云存档（Windows / Android / 鸿蒙手机）** | **MHGU CLOUD**：使用坚果云（JianguoYun / Nutstore）WebDAV 备份、上传、下载和恢复存档，保留本地 ZIP 归档，并支持 MHGU 与 3DS MHXX 存档双向转换。在 Android 和鸿蒙手机上，游戏存档完成时会提示立即上传一份新的云端备份，下载的存档会暂存并在下次启动时安全应用（云存档改进与自动上传提示移植自 XTH）。详情见 [cloud/README.md](cloud/README.md) |
+| **多人游戏** | 通过「本地联机」（Local Wireless）功能进行在线游戏。预置了一台在线服务器，你也可以自己架设服务器，或者转发 39500 端口直接与好友连接。 |
+| **联邦服务器** | 大厅服务器包含原版 Go 实现，以及 Go、Python、Rust 三种 **MHGF v3** 联邦实现：通过 TLS 控制面、签名服务器广告、对等发现和直连/打洞/中继，把不同服务器上的集会所连接起来。见 [server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md) |
+| **多人游戏选项** | 小型怪物在玩家之间同步，怪物体力可按玩家人数缩放，村任务可在多人集会所中进行，紧急任务与二名（Deviant）任务的完成记录对所有人计入。**中途加入（Mid-join）**（移植自 XTH）：已经同处一个房间的玩家可以在「网络」设置页面加入正在进行中的任务（见 [docs/MIDJOIN.md](docs/MIDJOIN.md)） |
+| **便利性改进** | 可按 A 快进无法跳过的过场动画，游戏内的 PC 设置菜单（F1 或 `Plus`+`Minus`），Discord 状态显示（Rich Presence） |
+| **延迟补偿** | 网络修复和改进的联机代码，与新世代的怪物猎人作品类似。 |
+| **自定义驱动（Android）** | 设置菜单的 Android 标签页可以用你提供的 Vulkan 驱动运行游戏（例如 Mesa Turnip 构建）：`drivers/` 文件夹、导入 `.zip`、未选择时使用系统驱动。详情见 [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
+| **模组** | 几乎所有能在模拟器上使用的模组在这里也能用。还原生支持 Forge 插件（[模组](#模组)）！ |
+| **金手指** | 几乎所有模拟器金手指在这里也能用。参见（[金手指](#金手指)）。 |
 
-**For AMD FSR 4 support, use this module: https://github.com/Huss3A/mhguxx-relink-fsr4-module**
+**如需 AMD FSR 4 支持，请使用这个模块：https://github.com/Huss3A/mhguxx-relink-fsr4-module**
 
-## Requirements
+## 系统要求
 
-- OS: Windows 10/11 64-bit, or Linux 64-bit with glibc 2.39 or newer. The following Linux distros are known to work (Vulkan support required):
+- 操作系统：64 位 Windows 10/11，或 glibc 2.39 及以上的 64 位 Linux。以下 Linux 发行版已知可以运行（需要 Vulkan 支持）：
     - Ubuntu 24.04
     - Linux Mint 22
     - Debian 13
     - SteamOS 3.7
     - Arch
     - Fedora 40
-- CPU: Any CPU from 2009 or newer (needs SSE4.2 support: Intel Core i3/i5/i7 1st generation or newer, AMD FX or Ryzen or newer)
-- GPU: Any GPU from 2016 or newer (needs Vulkan 1.2 support), and at least 1GB of VRAM
-- RAM: 4GB
-- Android (experimental): a 64-bit ARM device with Android 10+ and Vulkan 1.1, with a controller or the on-screen touch controls. See [Android](#android).
-- HarmonyOS phone: a 64-bit ARM HarmonyOS NEXT phone with Vulkan 1.1 support, with a controller or the on-screen touch controls. The OHOS port lives in `ohos/`; see [HarmonyOS](#harmonyos). **HarmonyOS PC is under research and not supported yet.**
-- The game files for Monster Hunter Generations Ultimate, version 1.4.0. You can extract these from your Switch or Ryujinx with patches pre-applied.
-    - (Title ID `0100770008DD8000`, the `main` executable's build ID starts with `FB08F1D20FD1204F`)
+- CPU：2009 年及以后的任意 CPU（需要支持 SSE4.2：Intel 第 1 代 Core i3/i5/i7 或更新，AMD FX 或 Ryzen 或更新）
+- GPU：2016 年及以后的任意 GPU（需要支持 Vulkan 1.2），且至少 1GB 显存
+- 内存：4GB
+- Android（实验性）：Android 10 及以上、支持 Vulkan 1.1 的 64 位 ARM 设备；可以用手柄，也可以用屏幕触控。参见 [Android](#android)。
+- 鸿蒙手机：支持 Vulkan 1.1 的 64 位 ARM 鸿蒙（HarmonyOS NEXT）手机；可以用手柄，也可以用屏幕触控。OHOS 移植位于 `ohos/`；参见 [鸿蒙](#harmonyos)。**鸿蒙 PC 正在研究中，暂不支持。**
+- 怪物猎人 XX 超究极版 1.4.0 版的游戏文件。你可以从你的 Switch 或 Ryujinx 中提取已预先打好更新补丁的文件。
+    - （Title ID `0100770008DD8000`，`main` 可执行文件的 build ID 以 `FB08F1D20FD1204F` 开头）
  
-**For Mac OSX support, please check out mhvuze's fork! https://github.com/mhvuze/MHGURecomp/releases**
+**如需 Mac OSX 支持，请查看 mhvuze 的分支！https://github.com/mhvuze/MHGURecomp/releases**
 
-## Installation
+## 安装
 
-**This repository is source only.** No compiled programs, installers, APKs, HAPs or other build artifacts are published in this repository or in GitHub Releases. Compiled builds (Windows, Linux, Android and HarmonyOS phones) are distributed through our **netdisk** — netdisk reshares support the project's development costs; see our community post or ask the maintainers for the download address. You can also [build from source](#building-from-source).
+**本仓库只提供源代码。** 本仓库和 GitHub Releases 都不发布任何编译好的程序、安装包、APK、HAP 或其他构建产物。编译好的版本（Windows、Linux、Android、鸿蒙手机）通过我们的**网盘**发布——网盘转存用于维持开发开支；下载地址见社区公告或向维护者获取。也可以[从源码构建](#从源码构建)。
 
-You need the `exefs` and `romfs` folders from Monster Hunter Generations Ultimate 1.4.0. If you are coming from Ryujinx, you can right-click the game (make sure the 1.4.0 title update is applied), and Extract the game files with the patches pre-applied. Similar functionality also exists in Yuzu, or you can use other tools to extract the game files.
+你需要怪物猎人 XX 超究极版 1.4.0 的 `exefs` 和 `romfs` 文件夹。如果你用的是 Ryujinx，可以右键点击游戏（确保已安装 1.4.0 更新），然后选择提取游戏文件并预先打好补丁。Yuzu 也有类似功能，你也可以用其他工具提取游戏文件。
 
-You may be able to extract the files with another tool, just make sure that you extract both the base game files and the 1.4.0 title update. The title update's `exefs` and `romfs` files should be copied on top of the base game's.
+你也可以用别的工具提取文件，只要确保同时提取了本体游戏文件和 1.4.0 更新即可。更新的 `exefs` 和 `romfs` 文件应覆盖复制到本体文件之上。
 
-1. Extract the release zip anywhere, for example `C:\Games\MHGUXX-Relink\`.
-2. Put the game's `exefs` and `romfs` folders in the `data` subfolder. It should look like this:
+1. 把发布版的 zip 解压到任意位置，例如 `C:\Games\MHGUXX-Relink\`。
+2. 把游戏的 `exefs` 和 `romfs` 文件夹放进 `data` 子文件夹。结构应如下所示：
 
    ```
    MHGUXX-Relink\
@@ -112,53 +110,41 @@ You may be able to extract the files with another tool, just make sure that you 
          (the rest of the game's romfs)
    ```
 
-   `exefs` must come from the 1.4.0 update, and `romfs` must be the base game's romfs with the update's files
-   merged over it. You should have about 35,500 files, 12.3 GB.
-3. Start `mhguxx-relink.exe`.
+   `exefs` 必须来自 1.4.0 更新，`romfs` 必须是本体的 romfs 再合并上更新中的文件。合并后大约有 35,500 个文件，共 12.3 GB。
+3. 运行 `mhguxx-relink.exe`。
 
-### Staying up to date
+### 保持最新
 
-New builds are posted on our netdisk. To update, download the new package from there and unpack it over the old files (Windows/Linux) or install the new APK over the old app (Android/HarmonyOS phone); saves, mods, game files and settings stay. The GitHub-release auto-updater (`mhguxx-relink-updater`) is not used for this distribution, because no compiled assets are published in the repository or on GitHub Releases.
+新版本会发布在我们的网盘上。更新时，从网盘下载新包并覆盖解压到旧文件上（Windows/Linux），或把新 APK 覆盖安装到旧应用上（Android/鸿蒙手机）；存档、模组、游戏文件和设置都会保留。GitHub release 自动更新器（`mhguxx-relink-updater`）不用于本项目的分发——本仓库和 GitHub Releases 都不发布编译产物。
 
-### Where things are
+### 文件位置
 
-| What | Where |
+| 内容 | 位置 |
 | --- | --- |
-| Settings | `mhguxx-relink.ini` (safe to delete if you need to reset your settings) |
-| Save data | `%APPDATA%\MHGUXX-Relink\save\` (Linux: `~/.local/share/MHGUXX-Relink/save/`), or the folder set as Save folder in the settings menu (Menu Options tab, `SaveLocation` in `mhguxx-relink.ini`) |
-| Log | `log.txt`, please attach this file when opening an issue |
-| Screenshots | `shots\` (press F12) |
-| Mods | `mods\` one folder per mod (see below) |
-| Engine modules | `engine_modules\` (see below) |
-| Cheats | `cheats\` `.txt` files with cheat codes (see below) |
-| Shader cache | `cache\` |
+| 设置 | `mhguxx-relink.ini`（如需重置设置，可以放心删除） |
+| 存档数据 | `%APPDATA%\MHGUXX-Relink\save\`（Linux：`~/.local/share/MHGUXX-Relink/save/`），或设置菜单中「存档文件夹」（Save folder）所指定的文件夹（「菜单选项」标签页，即 `mhguxx-relink.ini` 中的 `SaveLocation`） |
+| 日志 | `log.txt`，提交 issue 时请附上此文件 |
+| 截图 | `shots\`（按 F12） |
+| 模组 | `mods\`，每个模组一个文件夹（见下文） |
+| 引擎模块 | `engine_modules\`（见下文） |
+| 金手指 | `cheats\`，存放金手指代码的 `.txt` 文件（见下文） |
+| 着色器缓存 | `cache\` |
 
-To import your existing saves from the Switch, put the `system` and `system_backup` files in `%APPDATA%\MHGUXX-Relink\save\save_0\` (Linux: `~/.local/share/MHGUXX-Relink/save/save_0/`).
+如需导入你在 Switch 上已有的存档，请把 `system` 和 `system_backup` 文件放到 `%APPDATA%\MHGUXX-Relink\save\save_0\`（Linux：`~/.local/share/MHGUXX-Relink/save/save_0/`）。
 
 ### Android
 
-**The Android version is experimental!** You need:
+**Android 版仍处于实验阶段**！你需要：
 
-- A phone, tablet or Android TV device with a 64-bit ARM processor, Android 10 or newer, and a GPU driver with Vulkan
-  1.1 (FSR needs Vulkan 1.2). Expect a recent mid-range or high-end device (Snapdragon 865 or better) with 6 GB of RAM or
-  more; an NVIDIA Shield TV Pro 2019 (3 GB) runs it too, at 41-45 fps in a hunt.
-- A controller (Bluetooth or USB), or the on-screen touch controls (on by default on Android; the 32 icon sets, layout
-  editor and touch-friendly settings menu are described in [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)).
-- About 13 GB of free storage for the game files (26 GB while the app copies them in from another folder).
+- 一台搭载 64 位 ARM 处理器、Android 10 及以上、GPU 驱动支持 Vulkan 1.1（FSR 需要 Vulkan 1.2）的手机、平板或 Android TV 设备。建议使用较新的中高端设备（骁龙 865 或更好），内存 6 GB 及以上；NVIDIA Shield TV Pro 2019（3 GB）也能运行，狩猎中约 41-45 fps。
+- 一个手柄（蓝牙或 USB），或屏幕触控（Android 上默认开启；32 套图标、布局编辑器和触屏友好的设置菜单见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)）。
+- 约 13 GB 的可用存储空间存放游戏文件（应用从其他文件夹复制文件期间需要 26 GB）。
 
-1. Download `Android-MHGUXX-Relink.<version>.apk` from our netdisk and open it on the device. Android asks you to
-   allow installing apps from your browser or file manager the first time.
-2. Put the game's `exefs` and `romfs` folders anywhere on the device (for example in `Download`, or on an SD card),
-   both in one folder. Start **MHGUXX-Relink**: it says the game files were not found and offers **Import game files**.
-   Pick the folder that holds `exefs` and `romfs`, and the app copies them into its own folder (a few minutes). You
-   can delete your copy afterwards.
+1. 从我们的网盘下载 `Android-MHGUXX-Relink.<version>.apk`，并在设备上打开它。第一次安装时，Android 会要求你允许浏览器或文件管理器安装应用。
+2. 把游戏的 `exefs` 和 `romfs` 文件夹放在设备上的任意位置（例如 `Download` 中，或 SD 卡上），两者放在同一个文件夹里。启动 **MHGUXX-Relink**：它会提示找不到游戏文件，并提供 **Import game files**（导入游戏文件）选项。选择包含 `exefs` 和 `romfs` 的文件夹，应用会把它们复制到自己的文件夹中（需要几分钟）。之后你可以删除自己那份副本。
 
-   Not enough room, or the files are on a USB drive or SD card? Choose **Use where they are** instead: nothing is
-   copied, and the game reads them from that folder, so the drive has to stay connected while you play. Android asks you
-   to allow "All files access" for the app. With a large USB drive, the first start can take a couple of minutes.
-3. Or copy them from a PC instead: start the app once (it makes its folder), connect the device to your PC with USB
-   and choose **File transfer** on the device. On the PC, open the device's storage, go to `Android\data\io.github.morerokk.mhguxxrelink\files\` and copy the game's `exefs` and `romfs` folders
-   into the `data` folder there:
+   空间不够，或者文件在 U 盘或 SD 卡上？那就改选 **Use where they are**（在原位置使用）：不会复制任何文件，游戏直接从那个文件夹读取，所以游玩期间该驱动器必须保持连接。Android 会要求你为应用开启“所有文件访问权限”。如果是大容量 U 盘，第一次启动可能需要几分钟。
+3. 也可以改为从 PC 复制：先启动一次应用（它会创建自己的文件夹），用 USB 把设备连接到 PC，并在设备上选择 **文件传输**（File transfer）。在 PC 上打开设备的存储，进入 `Android\data\io.github.morerokk.mhguxxrelink\files\`，把游戏的 `exefs` 和 `romfs` 文件夹复制到其中的 `data` 文件夹里：
 
    ```
    Android/data/io.github.morerokk.mhguxxrelink/files/
@@ -171,188 +157,124 @@ To import your existing saves from the Switch, put the `system` and `system_back
          (the rest of the game's romfs)
    ```
 
-   If the PC doesn't show the `files` or `data` folder, restart the device and connect it again (or create `data`
-   yourself). The device's own file manager can't open `Android/data` on Android 11 and newer, so use a PC.
-   With [adb](https://developer.android.com/tools/adb) you can push them from a terminal instead:
+   如果 PC 上看不到 `files` 或 `data` 文件夹，请重启设备后重新连接（或自己创建 `data`）。在 Android 11 及更高版本上，设备自带的文件管理器无法打开 `Android/data`，所以请使用 PC。有 [adb](https://developer.android.com/tools/adb) 的话，也可以在终端里推送：
    `adb push exefs romfs /sdcard/Android/data/io.github.morerokk.mhguxxrelink/files/data/`
-4. Connect your controller (if you use one) and start the game.
+4. 连接手柄（如果使用的话），开始游戏。
 
-The first-start choices, folder prompts, permission notes, copy progress and errors use the app's own dark
-bronze/gold dialogs (app icon, wordmark, and Chinese text on Chinese systems or when the menu language is 中文);
-Android's own folder picker follows the system language. Other system languages show these dialogs in English for now.
+首次启动的选项、文件夹提示、权限说明、复制进度和错误都使用应用自己的深色青铜/金色弹窗（带应用图标和字标；中文系统或菜单语言设为中文时显示中文）；系统自带的文件夹选择器跟随 Android 系统语言。其他系统语言目前显示英文。
 
-### HarmonyOS
+<a id="harmonyos"></a>
 
-**HarmonyOS phones are supported** through the OHOS port in `ohos/`: the same runtime is built as `libmhgucore.so`
-(`make PLATFORM=ohos`) and started by the native HAP launcher in `ohos/mhgu-hap` (bundle `com.mhgu.relink.ohos`). The
-touch controls, settings menu, cloud saves, mods and the Android-side layout/UI work are shared or aligned with the
-Android port; the build, signing and installation steps and the device validation notes are in
-[docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)
-and [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). Compiled builds are not published in this repository or GitHub Releases: Windows, Linux, Android and HarmonyOS phone
-builds are distributed through our netdisk (HarmonyOS phone builds can also be built from source with the OHOS
-toolchain). You still need your own `exefs` and `romfs` game files.
+### 鸿蒙（HarmonyOS）
 
-**HarmonyOS PC is under research** and is not supported yet; there is no build or installation path for it in this
-repository today.
+**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置菜单、云存档、模组以及 Android 端的布局/UI 工作由两端共用或已对齐；编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md) 与 [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。本仓库和 GitHub Releases 不发布编译产物：Windows、Linux、Android 和鸿蒙手机版通过我们的网盘发布（鸿蒙手机版也可以用 OHOS 工具链从源码构建）。仍然需要你自己的 `exefs`、`romfs` 游戏文件。
 
-## Controls
+**鸿蒙 PC 正在研究中**，暂不支持；目前仓库里没有鸿蒙 PC 的构建或安装方式。
 
-On Android and HarmonyOS phones the on-screen touch controls work beside a controller (and by themselves): see
-[docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md).
+## 操作
 
-Almost every controller under the sun should work, as long as it has SDL support. With more than one connected (a Steam Deck with a controller plugged in, say), press a button on the one you want to use. If you really want to swap the face buttons on non-Nintendo controllers, open the .ini file and set `FaceButtons = Label`, but I recommend installing a mod to match the button prompts instead.
+在 Android 和鸿蒙手机上，屏幕触控可与手柄并用（也可以单独使用）：见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)。
 
-Keyboard and mouse support is also implemented, and currently surprisingly viable. Default keybinds:
+只要支持 SDL，几乎所有手柄都能用。如果连接了不止一个（比如插了手柄的 Steam Deck），在你想用的那个上按一下按键即可。如果你确实想在非任天堂手柄上交换面板按键，可以打开 .ini 文件设置 `FaceButtons = Label`，不过我更推荐安装一个模组来让按键提示与手柄对应。
 
-| Key | Switch button |
+键盘鼠标支持也已实现，而且目前出乎意料地好用。默认按键：
+
+| 按键 | Switch 按键 |
 | --- | --- |
-| W A S D | left stick (hold Left Shift to walk) |
-| Mouse | camera |
-| Left click / Right click | X / A |
-| Space / R or middle click | B / Y |
-| Mouse wheel | item bar: up = the item to the left, down = to the right (in a hunt, no need to hold L) |
+| W A S D | 左摇杆（按住左 Shift 慢走） |
+| 鼠标 | 视角 |
+| 左键 / 右键 | X / A |
+| 空格 / R 或中键 | B / Y |
+| 鼠标滚轮 | 道具栏：向上 = 左边的道具，向下 = 右边的道具（狩猎中无需按住 L） |
 | Q / E | L / R |
 | Tab / T | ZL / ZR |
 | Enter / Backspace | Plus / Minus |
-| Arrow keys | d-pad |
-| Ctrl / Alt | left / right stick click |
+| 方向键 | 十字键 |
+| Ctrl / Alt | 左 / 右摇杆按下 |
 
-You can change them in the Settings menu (F1), Controls, Keybinds. You can bind up to 2 keys at a time for a single action.
+你可以在设置菜单（F1）的「控制」>「按键绑定」中修改它们。同一个动作最多可以绑定 2 个按键。
 
-Escape, Insert, F1 and F7 to F12 cannot be bound, as they are reserved by the recomp.
+Escape、Insert、F1 以及 F7 到 F12 被重编译层保留，无法绑定。
 
-Sometimes the game might ask for keyboard input, such as naming your hunter or renaming item sets. Use the keyboard to enter text, `ENTER` to confirm, or `ESC` to cancel. You can use the `/` key to free-chat in multiplayer lobbies. In an online Hub or Hunters' Pub, the button prompts at the bottom right show that key as **Chat** (a keyboard key, also when playing on a controller), and the game's own ZR prompt for the shoutouts and the chat history is called **Chat Log**.
+有时游戏会要求你用键盘输入文字，比如给猎人起名或重命名道具组合。用键盘输入文字，`ENTER` 确认，`ESC` 取消。在多人游戏大厅中可以按 `/` 键自由聊天。在线的集会所或酒馆里，右下角的按键提示会把这个键显示为**聊天**（即使用手柄游玩也显示键盘按键），而游戏本身打开快捷短语和聊天记录的 ZR 提示会改名为**聊天记录**（使用游戏语言的原文）。
 
-Other useful keybinds:
+其他实用按键：
 
-- F1: settings menu
-- Alt+Enter or F11: switches between windowed and full screen
-- F7: Cycle MSAA
-- F12: screenshot
-- Pause: pauses the game, with **PAUSED** over the dimmed picture; Pause, `ESC` or `ENTER` resumes it. Offline only:
-  it does nothing in a Hub, with Hunter Search on, or while the game saves. Its key is **Pause/Suspend** in Controls,
-  Keybinds (`[Controls] PauseKey`)
+- F1：设置菜单
+- Alt+Enter 或 F11：在窗口和全屏之间切换
+- F7：切换 MSAA
+- F12：截图
+- Pause：暂停游戏，画面变暗并显示 **已暂停**；按 Pause、`ESC` 或 `ENTER` 继续。只能在离线时使用：在大厅中、开启猎人搜索时或
+  游戏保存时不起作用。按键在 控制 > 按键绑定 的 **暂停/挂起** 中修改（`[Controls] PauseKey`）
 
-## Settings
+## 设置
 
-You can open the settings menu with F1 on keyboard, or `Plus`+`Minus` (`Start`+`Select`) on controller.
+在键盘上按 F1，或在手柄上按 `Plus`+`Minus`（`Start`+`Select`），即可打开设置菜单。
 
-Every setting is also in `mhguxx-relink.ini`, with a comment above each one that explains it. Details:
-[docs/SETTINGS_UI.md](docs/SETTINGS_UI.md).
+所有设置也都在 `mhguxx-relink.ini` 中，每一项上方都有一行注释加以说明。详情：[docs/SETTINGS_UI.md](docs/SETTINGS_UI.md)。
 
 <details>
-<summary><b>All settings, by section of <code>mhguxx-relink.ini</code></b></summary>
+<summary><b>全部设置，按 <code>mhguxx-relink.ini</code> 的分节列出</b></summary>
 
 
-- `[Display]`: `Mode` (Borderless / Fullscreen / Windowed), `Resolution`, `RenderResolution` (the 3D resolution),
-  `AspectRatio` (Auto follows the window: 16:10 and anything wider fill it, narrower gets 16:10 with bars), `FOV`
-  (1.0 = the game's), `UIAnchor` (Center keeps the HUD in the middle 16:9 on an ultrawide screen, Edges spreads it
-  to the sides). The window opens where it was when the game last closed, at that size (until `Resolution` changes) and on
-  the same monitor (full screen too), windowed or full screen as it was left with F11 / Alt+Enter (until `Mode`
-  changes),
-  kept in `window.txt` beside `mhguxx-relink.ini` (not on Wayland, where programs can't place their windows)
-- `[Anti-aliasing]`: `MSAA` (Off / 2x / 4x / 8x), `FXAA` (On / Off), `FXAAMode` (Original / 3_11: FXAA 3.11 in
-  place of GU's FXAA, sharper textures; default Original)
-- `[Upscaler]`: `FSR` (Off / On, default Off), `Method` (FSR3 / SGSR2, default FSR3), `FSRQuality` (NativeAA /
-  Quality / Balanced / Performance / UltraPerformance), `Sharpness`. The upscaler replaces MSAA and FXAA while it
-  is on. SGSR 2 is Qualcomm's mobile upscaler for Adreno GPUs. Details: `docs/FSR-PORT.md`, `docs/SGSR2-PORT.md`
-- `[Graphics]`: `DrawDistance` (how far away people in the villages and the Hubs are still drawn: 1 = the game's,
-  2 = twice as far, 0.5 = half, 0 = no limit; up to 10)
-- `[HDR]`: `HDR` (Off / On, default Off: native HDR10 or scRGB output on an HDR display, a port of the RenoDX HDR mod
-  for this game; turn HDR on in the system's display settings first), `PeakBrightness`, `GameBrightness`,
-  `UIBrightness` (nits), `ToneMapper` (Vanilla / None / RenoDRT), `GammaCorrection` (Off / 2.2 / BT.1886),
-  `Exposure`, `Highlights`, `Shadows`, `Contrast`, `Saturation`, `HighlightSaturation`, `Flare`, `Bloom`,
-  `UnclampedScene`, `HDRFormat` (ini only). Use it with FSR off. Details: [docs/HDR.md](docs/HDR.md)
-- `[Performance]`: `FPS` (30 to 240), `VSync` (Off / On / Smooth. On, "Low latency" in the settings menu: no tearing and little delay, but with FPS at your
-  monitor's refresh rate it can stutter now and then. Smooth: every frame is shown in turn, the steadiest picture at
-  that FPS, with a frame more delay. Above your monitor's refresh rate, turn VSync off), `ShaderPrewarm`
-  (On / Off: translate all of the game's shaders in the background at startup, so fewer things are drawn black the
-  first time they appear; the first start takes about 20 s for it, during the logos, and the cache folder needs about
-  340 MB). `pipelines.list` next to the exe lists the shader combinations the common areas use; with the prewarm on,
-  they are prepared in the background as well, so entering those areas for the first time no longer shows surfaces
-  briefly black. Only made with MSAA Off; the rest is still prepared the first time it is needed. Recording more of
-  it: [docs/PIPELINE_LIST.md](docs/PIPELINE_LIST.md). `LoadingIndicator` (On / Off: the "Loading" box in the bottom
-  right corner while the game starts up and prepares its shaders; only in the ini, not in the settings menu)
-- `[Controls]`: `FaceButtons` (Position / Label), `MenuConfirm` (the settings menu's confirm button),
-  `BackgroundInput` (On / Off: the controller keeps working while the game's window is in the background, such as
-  with a wiki in front of it; default On), `ComboInputWindow` (Lenient / Strict: how long the game waits for a
-  second button for inputs like the Hunting Horn's X+A; Lenient, the default, as long as at 30 fps at any frame
-  rate, Strict a fixed number of frames, shorter the higher the frame rate)
-- `[Mouse]`: `MouseSensitivity` (1 = default, 0.1 to 10)
-- `[Multiplayer]`: `Port`, `Join` (addresses of hosts outside your LAN), `Server` (hub server for internet hubs:
-  empty = the default `hub.mekcck.online`, `Off` = none, or `host[:port]`), `Key` (matchmaking key: only players with the same key see
-  each other's hubs; empty = public), `SyncSmallMonsters`,
-  `ShareUrgentCredit` (default On: an Urgent quest someone else posted counts for you too when you clear it, if you
-  have unlocked it yourself), `ShareDeviantCredit` (default On: the same for Deviant / Special Permit quests, so the
-  next level unlocks for you too)
-- `[Monster HP]`: factors on monster HP and part HP (flinches, breaks, severs) for 1 to 4 hunters in Hub quests, and per-quest exceptions (default: all 1, the
-  original game). The F1 menu's Rebalanced button sets 0.74, 1, 1.26, 1.48: Monster Hunter Rise's 1, 1.35, 1.7, 2 with
-  2 hunters as the game's own HP. In a hub, the values of the player who created it are used
-- `[Village Quests]`: `VillageQuestsInHub` (default On), `HubHP` (default 1.5: Village quests posted in the Hub
-  multiply their monsters' HP and part HP by this first, then by the `[Monster HP]` factor)
-- `[Quest Rewards]`: `HoldASend` (default On: at the end of a quest, hold A on the Reward Box's Send to the Item Box
-  screen to send the items to the box one after another; the same on the Palico Trader's and the Meownster Hunters'
-  boxes)
-- `[Discord]`: `RichPresence` (default On: your Discord profile shows where you are, the monsters you're hunting
-  and the map, how many are in your hub or quest; Discord must be running on the same computer), `ShowHunter`
-  (default On: your hunter's name, HR and weapon type too)
-- `[Bonus Content]`: `BonusContent` (default On), see below
-- `[Audio]`: `Volume` (0 to 100: the whole game), `MuteInBackground` (On / Off, default Off: no sound while the
-  game's window is in the background), `Output` (Stereo, the default / 5.1: the game mixes its sound in 5.1 as on the
-  Switch's surround output; 5.1 plays it on a surround system, Stereo folds it down to two channels; applies on Save),
-  `Device` (Default, the default: the system's default device, followed when it changes while the game runs / a
-  device's name as the settings menu lists it: always that device, silent while it's unplugged; applies on Save)
-- `[Application]`: `ConfirmExit` (ask before the window closes), and the settings menu's `Language` (English /
-  Spanish / 中文, Simplified Chinese / 한국어, Korean; a new player gets the system's language when it is one of these,
-  else English, and a saved Language always stays. The Chinese and Korean glyphs come from `mhguxx-relink-cjk.otf`
-  beside the program, else from the system's fonts (Android: Noto Sans CJK); a mod can bring its
-  own as romfs `nativeNX/forge/fonts/MHGU-CJK.ttf`), `ButtonIcons` (Xbox / Switch /
-  PlayStation), `Theme` (Hunter, the default / Gold / Blue: the settings menu's colours) and
-  `MenuScale` (50 to 200 percent), and `Updates` (Ask / Auto / Off: what `mhguxx-relink-updater` does, see "Staying up
-  to date"). With the mouse, drag the top of the settings menu (its tabs) to move it, and the grip at its bottom right
-  corner to size it; Menu Options > Attach menu puts it back in place.
+- `[Display]`：`Mode`（Borderless / Fullscreen / Windowed），`Resolution`，`RenderResolution`（3D 渲染分辨率），`AspectRatio`（Auto 跟随窗口：16:10 及更宽的比例会填满窗口，更窄的则显示为带黑边的 16:10），`FOV`（1.0 = 游戏原始值），`UIAnchor`（Center 在超宽屏上把 HUD 保持在中间的 16:9 区域内，Edges 则把它铺到两侧）。窗口会以上次关闭游戏时的位置和大小（直到更改 `Resolution`）在同一台显示器上打开（全屏也是如此），并保持用 F11 / Alt+Enter 切换后的窗口或全屏状态（直到更改 `Mode`），位置保存在 `mhguxx-relink.ini` 旁边的 `window.txt` 中（Wayland 除外，那里程序无法自行放置窗口）
+- `[Anti-aliasing]`：`MSAA`（Off / 2x / 4x / 8x），`FXAA`（On / Off），`FXAAMode`（Original / 3_11：用 FXAA 3.11 代替 GU 自带的 FXAA，纹理更锐利；默认 Original）
+- `[Upscaler]`：`FSR`（Off / On，默认 Off），`Method`（FSR3 / SGSR2，默认 FSR3），`FSRQuality`（NativeAA / Quality / Balanced / Performance / UltraPerformance），`Sharpness`。FSR 开启时会取代 MSAA 和 FXAA。SGSR 2 是高通（Qualcomm）面向 Adreno GPU 的移动端超分辨率方案。详情：`docs/FSR-PORT.md`、`docs/SGSR2-PORT.md`
+- `[Graphics]`：`DrawDistance`（村庄和集会所中的人物在多远距离内仍会被绘制：1 = 游戏原始值，2 = 两倍距离，0.5 = 一半，0 = 无限制；最大 10）
+- `[HDR]`：`HDR`（Off / On，默认 Off：在 HDR 显示器上输出原生 HDR10 或 scRGB，移植自本游戏的 RenoDX HDR 模组；请先在系统的显示设置中开启 HDR），`PeakBrightness`、`GameBrightness`、`UIBrightness`（尼特），`ToneMapper`（Vanilla / None / RenoDRT），`GammaCorrection`（Off / 2.2 / BT.1886），`Exposure`、`Highlights`、`Shadows`、`Contrast`、`Saturation`、`HighlightSaturation`、`Flare`、`Bloom`、`UnclampedScene`，`HDRFormat`（仅限 ini）。请在关闭 FSR 时使用。详情：[docs/HDR.md](docs/HDR.md)
+- `[Performance]`：`FPS`（30 到 240），`VSync`（Off / On / Smooth。On 即设置菜单中的“低延迟”：没有撕裂，延迟也低，但帧率等于显示器刷新率时有时会卡顿。Smooth 即“流畅”：每一帧都按顺序显示，在该帧率下画面最稳定，但延迟多一帧。帧率高于显示器刷新率时请关闭 VSync），`ShaderPrewarm`（On / Off：启动时在后台转换游戏的全部着色器，这样首次出现时显示为黑色的东西会更少；首次启动时这需要约 20 秒，在 Logo 画面期间进行，缓存文件夹需要约 340 MB）。exe 旁边的 `pipelines.list` 列出了常见区域所用的着色器组合；开启预热后，它们也会在后台准备好，因此首次进入这些区域时不会再短暂出现黑色表面。该列表只在 MSAA 为 Off 时录制；其余部分仍会在首次需要时准备。录制更多组合：[docs/PIPELINE_LIST.md](docs/PIPELINE_LIST.md)。`LoadingIndicator`（On / Off：游戏启动并准备着色器期间，右下角显示的“Loading”框；仅限 ini，设置菜单中没有）
+- `[Controls]`：`FaceButtons`（Position / Label），`MenuConfirm`（设置菜单的确认键），`BackgroundInput`（On / Off：游戏窗口位于后台时手柄仍然有效，例如前面开着 wiki 的时候；默认 On），`ComboInputWindow`（Lenient / Strict：对于像狩猎笛 X+A 这样的输入，游戏等待第二个按键的时长；默认的 Lenient 在任何帧率下都与 30 fps 时一样长，Strict 为固定帧数，帧率越高越短）
+- `[Mouse]`：`MouseSensitivity`（1 = 默认，0.1 到 10）
+- `[Multiplayer]`：`Port`，`Join`（局域网之外的主机地址），`Server`（用于互联网集会所的大厅服务器：留空 = 默认服务器 `hub.mekcck.online`，`Off` = 不使用，或 `host[:port]`），`Key`（匹配密钥：只有密钥相同的玩家才能看到彼此的集会所；留空 = 公开），`SyncSmallMonsters`，`ShareUrgentCredit`（默认 On：别人发布的紧急任务，只要你自己也已解锁，完成后对你同样计入），`ShareDeviantCredit`（默认 On：二名特殊许可任务同样如此，下一等级也会为你解锁）
+- `[Monster HP]`：集会所任务中 1 到 4 名猎人时怪物体力和部位耐久（硬直、破坏、切断）的倍率，以及针对单个任务的例外设置（默认：全部为 1，即原版游戏）。F1 菜单的「重新平衡」（Rebalanced）按钮会将其设为 0.74、1、1.26、1.48：即《怪物猎人 崛起》中 1、1.35、1.7、2 的倍率，并以游戏自身的体力作为 2 名猎人时的数值。在大厅中，使用创建该大厅的玩家所设的值
+- `[Village Quests]`：`VillageQuestsInHub`（默认 On），`HubHP`（默认 1.5：在集会所发布的村任务会先把怪物体力和部位耐久乘以这个值，再乘以 `[Monster HP]` 的倍率）
+- `[Quest Rewards]`：`HoldASend`（默认 On：任务结束时，在奖励箱的“送入道具箱”画面长按 A，可把道具一个接一个地送入道具箱；猫商人和猫猎人队的箱子也一样）
+- `[Discord]`：`RichPresence`（默认 On：你的 Discord 个人资料会显示你所在的位置、正在狩猎的怪物和地图，以及你的集会所或任务中有几个人；Discord 必须在同一台电脑上运行），`ShowHunter`（默认 On：同时显示你的猎人名称、HR 和武器种类）
+- `[Bonus Content]`：`BonusContent`（默认 On），见下文
+- `[Audio]`：`Volume`（0 到 100：整个游戏的音量），`MuteInBackground`（On / Off，默认 Off：游戏窗口位于后台时不发声），`Output`（Stereo，默认 / 5.1：游戏本身以 5.1 混音，与 Switch 的环绕声输出相同；5.1 在环绕声系统上播放，Stereo 则合并为两个声道；按「保存」后生效），`Device`（Default，默认：系统的默认设备，游戏运行中更改也会跟随 / 设置菜单中列出的设备名称：始终使用该设备，断开期间没有声音；按「保存」后生效）
+- `[Application]`：`ConfirmExit`（关闭窗口前先询问），以及设置菜单的 `Language`（English / Spanish / 中文，即简体中文 / 한국어，即韩语；新玩家会使用系统语言（如果是其中之一），否则为英语，已保存的 Language 始终保持不变。中文和韩文字形来自程序旁边的 `mhguxx-relink-cjk.otf`，否则来自系统字体（Android：Noto Sans CJK）；模组可以以 romfs `nativeNX/forge/fonts/MHGU-CJK.ttf` 的形式自带字体），`ButtonIcons`（Xbox / Switch / PlayStation），`Theme`（Hunter，默认 / Gold / Blue：设置菜单的配色）和 `MenuScale`（50 到 200 百分比），以及 `Updates`（Ask / Auto / Off：`mhguxx-relink-updater` 的行为，见“保持最新”）。使用鼠标时，拖动设置菜单顶部（标签页）可移动它，拖动右下角的手柄可调整大小；「菜单选项」>「固定菜单」（Menu Options > Attach menu）可把它放回原位。
 
 </details>
 
-## Multiplayer
+## 多人游戏
 
-Over LAN or a VLAN, this should work out of the box. You can automatically see other hubs that are on the same network as you.
+在局域网或虚拟局域网中，开箱即可使用。你可以自动看到同一网络中的其他集会所。
 
-The game also comes with my own LDN server preloaded (server software for hosting your own is included in this repo). By default, this lets you see other online players and hubs by using the ingame "Local Wireless" option.
+游戏还预置了我自己的 LDN 服务器（用来自行架设服务器的软件也包含在本仓库中）。默认情况下，通过游戏内的「本地联机」（Local Wireless）选项，你就能看到其他在线玩家和集会所。
 
-If you only want to play with friends or premade groups, set a matchmaking key in the F1 menu. Everyone who has a matchmaking key set, can only see each other.
+如果你只想和好友或固定队伍一起玩，请在 F1 菜单中设置匹配密钥。设置了匹配密钥的玩家只能看到密钥相同的人。
 
-See [server/original/README.md](server/original/README.md) if you want to host your own LDN server. If the hub server can't be reached, a notice at the top of the screen will tell you. I try to keep the LDN server up 24/7.
+如果你想自己架设 LDN 服务器，请参阅 [server/original/README.md](server/original/README.md)。如果无法连接大厅服务器，屏幕顶部会出现提示。我会尽量让 LDN 服务器 24/7 在线。
 
-### Federated hub servers
+### 联邦服务器
 
-Next to the original Go server in [server/original/](server/original/) ([build and run](server/original/README.md)), the repository carries federated hub servers in Go, Python/asyncio and Rust/tokio under [server/federated/](server/federated/). They keep the game-facing protocol of the original server and add **MHGF v3**: a TLS control plane, signed server advertisements, peer discovery (`PEERS3`) and direct or hole-punched connections with the relay as fallback, so players on different hub servers can find and join each other's hubs (and the five supported games share the game port). See [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md), [docs/FEDERATION-V3.md](docs/FEDERATION-V3.md) and the release notes in [docs/RELEASE-V3.md](docs/RELEASE-V3.md). The federation implementations were written by MEKCCK / MHRelink and are under the repository's MulanPSL-2.0 license; the original hub server's MIT notice is retained in `THIRD_PARTY_NOTICES`.
+除了 [server/original/](server/original/) 中的原版 Go 服务器（[构建与运行](server/original/README.md)），仓库还在 [server/federated/](server/federated/) 下提供了 Go、Python/asyncio 和 Rust/tokio 三种联邦服务器。它们保持原版服务器面向游戏的协议不变，并增加 **MHGF v3**：TLS 控制面、签名服务器广告、对等发现（`PEERS3`），以及直连或打洞连接（中继作为后备），让不同大厅服务器上的玩家能够互相发现并加入对方的集会所（同一游戏端口还同时支持五款游戏）。参见 [server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md)、[docs/FEDERATION-V3.md](docs/FEDERATION-V3.md) 和发布说明 [docs/RELEASE-V3.md](docs/RELEASE-V3.md)。联邦服务器由 MEKCCK / MHRelink 编写，随本仓库采用 MulanPSL-2.0 许可；原版 hub 服务器的 MIT 声明保留在 `THIRD_PARTY_NOTICES` 中。
 
-You can also play multiplayer without an LDN server if you want to play with your friends. The host needs to forward the right port (39500 TCP/UDP by default), and all clients need to configure the host's IP address in their .ini file. (`Join = xxx.xxx.xxx.xxx`)
+如果想和好友一起玩，也可以不用 LDN 服务器进行多人游戏。主机需要转发相应端口（默认 39500 TCP/UDP），所有客户端都要在 .ini 文件中填写主机的 IP 地址。（`Join = xxx.xxx.xxx.xxx`）
 
-Choose the "Local Wireless" multiplayer options, as this port pretends to be a local nearby Switch with a wireless connection. The online options are unavailable and are unnecessary.
+请选择「本地联机」（Local Wireless）多人游戏选项，因为本移植版会伪装成一台附近通过无线连接的 Switch。在线选项不可用，也没有必要。
 
-### Session codes and friends
+### 会话码与好友
 
-These need a hub server that knows them (the default one does). In the F1 menu, Friends page:
+这些功能需要支持它们的大厅服务器（默认服务器支持）。在 F1 菜单的「好友」页面中：
 
-- **Session code**: every hub you host gets a code like `ABCD-EFGH`. Share it, and others enter it in **Join by code**: the game joins the hub right away, with or without your matchmaking key (from a quest, once they're back in a town). If that fails, the hub comes first in Join Hub for 10 minutes. Confirm on the row copies the code.
-- **Friends**: in a hub, the other hunters are listed there: Confirm on one sends them a **friend request**, which they accept or reject on the same page (a notice tells them). You can also give your **friend code** (`ABCD-EFGH-JKMN-PQRS`) to anyone and add theirs with **Add a friend**. Once you've both added each other, you see whether they're online or in a hub, Confirm on a friend in a hub joins it the way a code does, and the game itself counts them as friends: a hub's passcode for "everyone but friends" lets them in. Notices can tell you when a friend opens a hub (**Friend hub notices**) or comes online (**Friend online notices**); both are off by default.
-- **Friend requests** (On by default): a request you reject stays rejected until you restart the game, unless you add that player yourself. Turn it off to get no requests at all; your friend code is then not shared in hubs either, and you can still add others by code.
-- **Remove friends**: a friend you remove is kept in a removed list (in `friends.txt`), so their requests don't come back until you add them again yourself, and their game drops you from its list too (with an up-to-date hub server).
-- **Discord**: with Rich Presence on, friends on Discord can use "Join" on your profile while you're in a hub with room left.
-- Your friend code and friends list are kept in the save folder (`friends-id.bin`, `friends.txt`), not in `mhguxx-relink.ini`, so sharing your settings never shares them. Keep `friends-id.bin` when you move your saves to keep your friend code.
+- **会话代码（Session code）**：你创建的每个集会所都会获得一个类似 `ABCD-EFGH` 的代码。把它分享出去，其他人在**通过代码加入**（Join by code）中输入它：无论有没有你的匹配密钥，游戏都会立即加入该集会所（如果当时正在任务中，则会在回到城镇后加入）。如果加入失败，该集会所会在 10 分钟内排在「加入集会所」（Join Hub）列表的最前面。在该条目上按确认键可复制代码。
+- **好友（Friends）**：在集会所中，其他猎人会列在这里：在其中一位上按确认键即可向其发送**好友请求**，对方可以在同一页面接受或拒绝（会有提示通知对方）。你也可以把自己的**好友代码**（`ABCD-EFGH-JKMN-PQRS`）发给任何人，并通过**添加好友**（Add a friend）添加对方。双方互相添加后，你就能看到对方是在线还是在某个集会所中；在集会所中的好友上按确认键，会像输入代码一样加入该集会所；游戏本身也会把他们算作好友：设置了“除好友外所有人”密码的集会所会放他们进去。提示可以告诉你好友何时开设了集会所（**好友大厅提示**，Friend hub notices）或何时上线（**好友上线提示**，Friend online notices）；两者默认都关闭。
+- **好友请求**（Friend requests，默认开启）：你拒绝的请求会一直保持拒绝，直到重启游戏，除非你自己添加该玩家。关闭此选项后，你将完全收不到请求；你的好友代码也不会在集会所中共享，但你仍然可以通过代码添加其他人。
+- **移除好友（Remove friends）**：你移除的好友会保留在一个已移除列表中（位于 `friends.txt` 中），因此除非你再次自己添加对方，对方的请求不会回来；对方的游戏也会把你从它的好友列表中移除（需要较新的大厅服务器）。
+- **Discord**：开启 Rich Presence 后，当你在还有空位的集会所中时，Discord 上的好友可以在你的个人资料上使用「加入」（Join）加入你。
+- 你的好友代码和好友列表保存在存档文件夹中（`friends-id.bin`、`friends.txt`），而不是 `mhguxx-relink.ini`，因此分享设置永远不会分享它们。迁移存档时请保留 `friends-id.bin`，以保留你的好友代码。
 
-### Crossplay with emulators (experimental)
+### 与模拟器跨平台联机（实验性）
 
-You can also play with people on Ryujinx / Ryubing, and on suyu, yuzu, Eden, Citron and the other forks that kept their multiplayer rooms. This is still experimental: it has been tested against the emulators' server software, but not yet in real hunts with real emulator players. Please [open an issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) with your `log.txt` if something goes wrong.
+你也可以与使用 Ryujinx / Ryubing 的玩家一起玩，还有 suyu、yuzu、Eden、Citron 以及其他保留了多人房间功能的分支。这仍处于实验阶段：已经针对这些模拟器的服务器软件进行过测试，但尚未与真实的模拟器玩家在实际狩猎中测试过。如果出了问题，请附上你的 `log.txt` [提交 issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose)。
 
-Some things to know first:
-- Crossplay is set up in the F1 menu, on the Network page under Emulator Crossplay, or in `mhguxx-relink.ini` under `[Multiplayer]` (the settings below). Changes take effect after a restart.
-- Everyone needs game version 1.4.0, the emulator players too.
-- This port's extras (small monster sync, HP scaling) are off in a hub with emulator players: only players on this port understand them.
+先了解几点：
+- 跨平台联机可以在 F1 菜单“网络”页的“模拟器跨平台联机”下设置，也可以在 `mhguxx-relink.ini` 的 `[Multiplayer]` 下设置（即下面这些设置）。更改在重启后生效。
+- 所有人都需要 1.4.0 版游戏，模拟器玩家也一样。
+- 在有模拟器玩家的集会所中，本移植版的额外功能（小型怪物同步、体力缩放）会关闭：只有使用本移植版的玩家才能识别它们。
 
-**The easy way: one player on this port hosts everything.** The host turns on the servers that are built into the game:
+**简单的方法：由一名使用本移植版的玩家担任所有主机**。主机开启游戏内置的服务器：
 
 ```ini
 RyuServe = On        ; for Ryujinx / Ryubing players (TCP port 30456)
@@ -360,134 +282,101 @@ RoomServe = On       ; for suyu, yuzu, Eden, Citron... players (UDP port 24872)
 RoomPassword =       ; optional: a password for the room
 ```
 
-These only run while Local Wireless play is open, so the host creates a hub as usual. To play over the internet, the host forwards those ports, or everyone uses a VPN such as Radmin. Then:
-- **Ryujinx players** set their LDN server to the host's address (port 30456) and search for hubs in Local Play.
-- **suyu / Eden / Citron players** connect to a multiplayer room at the host's IP, port 24872 (with the room password, if there is one).
-- **Other players on this port** set `RyuServers = <the host's address>`, so the hub shows up in their Search Hubs.
+这些服务器只在本地联机开启时运行，所以主机照常创建集会所即可。如需通过互联网游玩，主机要转发这些端口，或者所有人使用 Radmin 之类的 VPN。然后：
+- **Ryujinx 玩家**把 LDN 服务器设为主机的地址（端口 30456），并在本地联机（Local Play）中搜索集会所。
+- **suyu / Eden / Citron 玩家**连接到主机 IP、端口 24872 上的多人房间（如果设置了房间密码，需要输入）。
+- **使用本移植版的其他玩家**设置 `RyuServers = <the host's address>`，这样该集会所就会出现在他们的「搜索集会所」（Search Hubs）中。
 
-With both servers on, Ryujinx players and room players all play in the same hub.
+两个服务器都开启时，Ryujinx 玩家和房间玩家都在同一个集会所中游玩。
 
-**Using a server that already exists:**
-- `RyuServers = host[:port], ...`: Ryujinx LDN servers whose lobbies show up in Search Hubs (default port 30456).
-- `RyuHost = host`: hubs you create are made on that server, so Ryujinx players on it can join them.
-- `RoomServer = host[:port]` and `RoomHost = On`: the same for a suyu-style multiplayer room (default port 24872). `RoomName` is your name in the room, `RoomPassword` its password.
-- `RyuHost` and `RoomHost` together make one hub that both Ryujinx and room players can join.
-- Please don't use Ryujinx's own public LDN server for this, it's meant for Ryujinx users. Run your own Ryujinx LdnServer, or just use `RyuServe`.
+**使用已有的服务器：**
+- `RyuServers = host[:port], ...`：这些 Ryujinx LDN 服务器上的大厅会出现在「搜索集会所」中（默认端口 30456）。
+- `RyuHost = host`：你创建的集会所会建在该服务器上，这样其上的 Ryujinx 玩家就能加入。
+- `RoomServer = host[:port]` 和 `RoomHost = On`：对 suyu 式多人房间的同样设置（默认端口 24872）。`RoomName` 是你在房间中的名字，`RoomPassword` 是房间密码。
+- 同时设置 `RyuHost` 和 `RoomHost`，会创建一个 Ryujinx 玩家和房间玩家都能加入的集会所。
+- 请不要为此使用 Ryujinx 官方的公共 LDN 服务器，它是给 Ryujinx 用户用的。请运行你自己的 Ryujinx LdnServer，或者直接使用 `RyuServe`。
 
-**Good to know:**
-- For a private group with Ryujinx players, set `RyuPassphrase` to `Ryujinx-` followed by exactly 8 hex digits (for example `Ryujinx-1a2b3c4d`), and have the Ryujinx players enter the same one. Anything else (a typo too) counts as no passphrase, which means your lobby is **public**. Ryujinx does the same.
-- Hubs with both Ryujinx and room players are the least tested. If something odd happens there (players not seeing each other in a quest, for example), try a hub with only Ryujinx players or only room players.
-- If things get strange after someone left and rejoined a crossplay hub, make a new hub.
+**值得注意：**
+- 如需与 Ryujinx 玩家组成私人队伍，请把 `RyuPassphrase` 设为 `Ryujinx-` 后接恰好 8 位十六进制数字（例如 `Ryujinx-1a2b3c4d`），并让 Ryujinx 玩家输入同一个口令。其他任何内容（包括打错字）都视为没有口令，也就是说你的大厅是**公开**的。Ryujinx 也是这样处理的。
+- 同时有 Ryujinx 玩家和房间玩家的集会所测试得最少。如果在那里遇到奇怪的情况（例如任务中玩家看不到彼此），请试试只有 Ryujinx 玩家或只有房间玩家的集会所。
+- 如果有人离开并重新加入跨平台集会所之后情况变得奇怪，请新建一个集会所。
 
-## Cloud saves (MHGU CLOUD)
+## 云存档（MHGU CLOUD）
 
-The build also includes **MHGU CLOUD**, a cloud save panel for Windows (inside this settings menu) and an Android screen. It backs up your save to a local ZIP, uploads it to JianguoYun (Nutstore) WebDAV, lists, downloads and restores saves, and converts between MHGU and 3DS MHXX saves in either direction. Local archives are kept in `MHGUCloud/archives` (beside `save_0` on Windows; in the chosen files folder on Android). Restoring replaces all three character slots and makes a backup of the current save first unless you turn that off.
+本构建还包含 **MHGU CLOUD**：Windows 上位于本设置菜单内的云存档面板，以及 Android 和鸿蒙手机上的全屏云存档页面。它可以把存档备份为本地 ZIP、上传到坚果云（JianguoYun / Nutstore）WebDAV、列出/下载并恢复存档，还支持 MHGU 与 3DS MHXX 存档的双向转换。本地归档保存在 `MHGUCloud/archives`（Windows 在 `save_0` 旁；Android 和鸿蒙手机在所选文件文件夹中）。恢复存档会替换全部三个角色槽，默认会先备份当前存档（可关闭）。
 
-- Open it from the settings menu: **F1** (or `Plus`+`Minus`) → **MHGU CLOUD** at the top of the Display page. On Windows it draws the MHGU CLOUD panel over the menu; on Android it opens the MHGU CLOUD screen.
-- In **Connection settings**, enter your JianguoYun login email and an application password made for "MHGU CLOUD" (Nutstore website → Account information → Security → Third-party apps), then save and test the connection. Credentials are kept in the Windows Credential Manager / Android Keystore, not in `mhguxx-relink.ini`.
-- **Create an MHGU save first**, and return to the game's title screen before restoring or overwriting a save; don't enter the game or save while an upload, download or restore runs. On Windows, before the first use create the `MH存档` folder in the root of your Nutstore drive with the `MHGU` and `MHXX` folders inside; Android creates `MHGU` on the first upload.
-- **Windows** needs `mhgu_cloud.dll` beside `mhguxx-relink.exe`, and Cargo (Rust stable) to build it; the normal build and release archive put it there. **Android** has the screen and its network libraries built in (`android/libs/`).
-- The full guide — directory conventions, how each action works and where archives go, build and offline check commands, and the Android WebDAV list compatibility test — is in [cloud/README.md](cloud/README.md). The feature is under the repository's MulanPSL-2.0 license; its authors' attribution (MEKCCK and NovemLaurant, CLOUD integration) is retained in `THIRD_PARTY_NOTICES`, and its third-party dependency notices are in [cloud/licenses/](cloud/licenses/) (shipped in `licenses/` as `MHGUCloud-ThirdParty.txt`). Never commit personal saves or account credentials.
+- 从设置菜单打开：**F1**（或 `Plus`+`Minus`）→「显示」页顶部的 **MHGU CLOUD**。Windows 会在设置菜单上绘制 MHGU CLOUD 面板；Android 和鸿蒙手机会打开 MHGU CLOUD 界面。
+- 在「连接设置」中填写坚果云登录邮箱，以及为「MHGU CLOUD」生成的应用密码（坚果云网页版 → 账户信息 → 安全选项 → 第三方应用管理），然后保存并测试连接。凭据保存在 Windows 凭据管理器 / Android Keystore / 鸿蒙安全存储（HUKS）中，不写入 `mhguxx-relink.ini`。
+- **请先在本机建立 MHGU 存档**，并在恢复或覆盖存档前回到游戏标题界面；上传、下载或恢复期间不要进入游戏或保存进度。Windows 首次使用前，请在坚果云根目录创建 `MH存档` 文件夹，并在其中创建 `MHGU` 和 `MHXX` 两个子目录；Android 和鸿蒙首次上传会自动创建 `MHGU`。
+- **Windows** 需要 `mhguxx-relink.exe` 旁边有 `mhgu_cloud.dll`，并需要 Cargo（Rust stable）来构建它；正常构建和发布包会放在那里。**Android** 已内置该界面和网络依赖（`android/libs/`）；**鸿蒙手机**的云存档页面和 WebDAV 客户端内置在 HAP 启动器中（`ohos/mhgu-hap`，`Cloud.ets` / `WebDav.ets`），同样支持存档完成后的自动上传提示。
+- 完整说明（目录约定、各操作说明、归档位置、构建与离线测试命令、移动端 WebDAV 列表兼容性测试）见 [cloud/README.md](cloud/README.md)。该功能随本仓库采用 MulanPSL-2.0 许可；作者署名（MEKCCK 与 NovemLaurant，CLOUD integration）保留在 `THIRD_PARTY_NOTICES`，第三方依赖声明见 [cloud/licenses/](cloud/licenses/)（发布物以 `licenses/` 下的 `MHGUCloud-ThirdParty.txt` 分发）。请勿提交个人存档或账号凭据。
 
-## Bonus content
+## 赠送内容
 
-By default, the `bonus` subfolder in releases contains a savegame with all the free online content (event quests, item packs, palicoes), which will be copied into your savegame when the game starts the 2nd time.
+默认情况下，发布版中的 `bonus` 子文件夹里有一个包含所有免费在线内容（活动任务、道具包、随从猫）的存档，游戏第 2 次启动时会把这些内容复制到你的存档中。
 
-If you don't want this, set `BonusContent = Off` or don't provide a savegame in the `bonus` subfolder. You can also provide your own savegame instead if you want. Note that this port will not attempt to copy bonus content if such bonus content already exists.
+如果你不想要这些，请设置 `BonusContent = Off`，或者不在 `bonus` 子文件夹中放存档。你也可以改为提供自己的存档。注意：如果你的存档中已经有这些赠送内容，本移植版不会尝试复制。
 
-## Mods
+## 模组
 
-To install a mod, put the mod folder in `mods\`. Remove the folder to uninstall said mod. Mods are layered over the game at startup.
-- romfs mods (files that replace or add game data) are found inside the mod's folder, including the
-  `atmosphere\contents\0100770008DD8000\romfs` layout.
-- When several mods ship the same game archive (such as `resident_eng.arc`), only the entries each mod changed from the
-  game's are applied, so mods that change different files in it work together. If two mods change the same entry,
-  the one later in load order wins, and the log says so ("changes ..., which an earlier mod changed too"). Mods load in
-  alphabetical order. To choose the order, make `mods\load_order.txt` with one mod folder name per line: then only
-  the mods listed load, in that order. The merged archives are kept in `cache\arcmerge\`.
-- Partial `.arc` files supported (so `.arc` files that only contain a single entry to replace also work). Entries match the game's by their internal name and type, and
-  the archive's version must be the game's (17). An archive that holds none of the game's entries still replaces it
-  entirely.
-- The **Mods** tab of the settings menu does this without editing files: it lists the mod folders, turns each on or
-  off, moves them up or down, and writes `mods\load_order.txt` when Save is pressed (restart to apply; mods you add
-  later load too, after the listed ones, until you turn them off; a mod turned off keeps its place in the order). It also compares the mods and lists the ones that change the same game files (and which of
-  the two is used), and can apply a suggested order, with the mods that change the most files first.
-- exefs patches (`.pchtxt`, `.ips` / IPS32) are applied, to data and to code. The game's code is precompiled, so a
-  function a patch changes runs in an interpreter instead (a little slower, only that function). A mod's own code
-  modules (`exefs\subsdk1` and so on, as in the
-  [MH4U Port](https://github.com/Scrimas/MH4U-port-to-MHGU)) are loaded and run in the interpreter too. The log says
-  what was patched and loaded (`[mods]` lines).
-- Forge plugins (`.nro` in `romfs\nativeNX\plugins\`) are loaded. Forge's own loader (the `exefs\subsdk9` that
-  Forge and mods with Forge plugins include) is not needed and is passed over: the port runs the plugins itself. Forge's menu with the plugins' settings opens with
-  Insert, or the key set as **Forge menu** in Controls, Keybinds (`[Controls] ForgeMenuKey`; Numpad 0 with Num Lock
-  off counts as Insert; Forge's own `config.ini`, if a mod includes Forge's files, can still set `[log] level`),
-  or, with a controller alone, with **Open the Forge menu** at the bottom of the settings' Mods tab;
-  use the mouse, keyboard or controller in it. On a controller, the button that cancels in the game's menus (when
-  nothing in the Forge window is left to cancel) or Start + Back closes it. While it is open the game gets no controller input. Window positions
-  are kept in `forge_imgui.ini`.
-- For mod makers: besides Forge's API, the port gives mods the mouse: `forge_input_getMouse` (the pointer on the
-  1280x720 screen and the buttons), `forge_input_getMouseMove` (the movement, also while the hunt camera has it) and
-  `forge_input_setMouseFree` (no capture while a mod's own menu is open), and keybinds: `forge_input_setKeybind` (other
-  keys for a `[Keybinds]` row for a while, without changing the player's settings), `forge_input_getKeybind`,
-  `forge_input_getModKeybind` (what a mod has set for a row, if any) and `forge_input_getKeyPressed` (the key just
-  pressed, by name, for a mod's own keybind menu). The settings menu shows which rows a mod has. See `runtime/forge.c`.
-- You do not need any resolution, FPS cap or connection fix mods. These features are included with this port.
+安装模组：把模组文件夹放进 `mods\`。删除该文件夹即可卸载这个模组。模组会在启动时叠加到游戏之上。
+- romfs 模组（替换或新增游戏数据的文件）会在模组文件夹中查找，包括 `atmosphere\contents\0100770008DD8000\romfs` 这种结构。
+- 当多个模组带有同一个游戏档案（例如 `resident_eng.arc`）时，只应用每个模组相对于游戏原版改动过的条目，因此修改其中不同文件的模组可以共存。如果两个模组修改了同一个条目，加载顺序靠后的那个生效，日志中会注明（“changes ..., which an earlier mod changed too”）。模组按字母顺序加载。如需自定义顺序，请创建 `mods\load_order.txt`，每行写一个模组文件夹名：此时只加载列出的模组，并按该顺序加载。合并后的档案保存在 `cache\arcmerge\` 中。
+- 支持不完整的 `.arc` 文件（因此只含一个待替换条目的 `.arc` 文件也能用）。条目按内部名称和类型与游戏中的条目匹配，档案版本必须与游戏一致（17）。如果档案中不含任何游戏原有条目，则仍会整个替换原档案。
+- 设置菜单的 **模组** 标签页可以免去手动编辑文件：它会列出模组文件夹，可逐个启用或停用、上移或下移，并在按下「保存」时写入 `mods\load_order.txt`（重启后生效；之后新增的模组也会加载，排在列出的模组之后，直到你停用它们；停用的模组会保留它在顺序中的位置）。它还会比较各个模组，列出修改了相同游戏文件的模组（以及两者中实际使用的是哪个），并可应用建议的顺序，把修改文件最多的模组排在最前面。
+- 会应用 exefs 补丁（`.pchtxt`、`.ips` / IPS32），对数据和代码都有效。游戏代码是预编译的，所以被补丁修改的函数会改为在解释器中运行（稍慢一些，且仅限该函数）。模组自带的代码模块（`exefs\subsdk1` 等，如 [MH4U Port](https://github.com/Scrimas/MH4U-port-to-MHGU) 中那样）也会被加载并在解释器中运行。日志中会写明打了哪些补丁、加载了什么（`[mods]` 行）。
+- 会加载 Forge 插件（`romfs\nativeNX\plugins\` 中的 `.nro`）。Forge 自己的加载器（Forge 及带 Forge 插件的模组所附带的 `exefs\subsdk9`）不需要，会被跳过：本移植版会自己运行这些插件。包含各插件设置的 Forge 菜单可用 Insert 打开，或用在「控制」→「按键绑定」中设为 **Forge 菜单** 的键（`[Controls] ForgeMenuKey`；关闭 Num Lock 时，小键盘 0 视为 Insert；模组附带的 Forge 自己的 `config.ini` 仍可设置 `[log] level`），只用手柄时，则通过设置菜单「模组」标签页底部的 **打开 Forge 菜单** 打开；在其中可以使用鼠标、键盘或手柄操作。使用手柄时，按游戏菜单中的取消键（当 Forge 窗口中已没有可取消的内容时）或 Start + Back 可关闭它。它打开期间，游戏不会接收手柄输入。窗口位置保存在 `forge_imgui.ini` 中。
+- 致模组作者：除了 Forge 的 API 之外，本移植版还向模组提供鼠标功能：`forge_input_getMouse`（1280x720 画面上的指针位置和按键），`forge_input_getMouseMove`（移动量，狩猎视角占用鼠标时同样可用）和 `forge_input_setMouseFree`（模组自己的菜单打开时不捕获鼠标）；以及按键绑定功能：`forge_input_setKeybind`（暂时为某个 `[Keybinds]` 行指定其他按键，而不改变玩家的设置），`forge_input_getKeybind`，`forge_input_getModKeybind`（模组为某行设置的按键，如果有的话）和 `forge_input_getKeyPressed`（刚按下的按键名称，供模组自己的按键绑定菜单使用）。设置菜单会显示哪些行被模组设置了。参见 `runtime/forge.c`。
+- 你不需要任何分辨率、帧率上限或连接修复类模组。这些功能本移植版都已内置。
 
-**Places to get mods:**
+**获取模组的地方：**
 
-- [The MHGURecomp-Mods Repo](https://github.com/Oddity-git/MHGURecomp-mods)
+- [MHGURecomp-Mods 仓库](https://github.com/Oddity-git/MHGURecomp-mods)
 - [MHGU GameBanana](https://gamebanana.com/mods/games/17088)
 
-**Modding resources:**
+**模组制作资源：**
 - [MHGU-Modding Wiki](https://github.com/RTHKKona/MHGU-Modding/wiki)
 - [Fexty's Forge](https://github.com/Fexty12573/forge)
 
-### For mod authors
+### 致模组作者
 
-Please refer to the [mod guidance document](modmaker-guidance.md) for guidelines on how to develop your mod.
+关于如何开发模组，请参阅[模组制作指南](modmaker-guidance.md)（英文）。
 
-## Engine modules
+## 引擎模块
 
-Engine modules are native programs that extend the port itself, not the game (for example a different upscaler). They aren't
-mods or Forge plugins, and **they run with the same rights as the game, so only install ones you trust**. Nothing loads unless
-you ask for it: put the module's folder in `engine_modules\` and add its folder name on a line of its own in
-`engine_modules\enabled.txt`. `log.txt` lists what was loaded. Details for module authors: [docs/ENGINE-MODULES.md](docs/ENGINE-MODULES.md).
+引擎模块是扩展本移植版本身（而不是游戏）的原生程序（例如另一种超分辨率方案）。它们不是模组，也不是 Forge 插件，而且**它们以与游戏相同的权限运行，所以只安装你信任的模块**。除非你主动要求，否则不会加载任何模块：把模块的文件夹放进 `engine_modules\`，并在 `engine_modules\enabled.txt` 中单独一行写上它的文件夹名。`log.txt` 会列出加载了哪些模块。面向模块作者的详细说明：[docs/ENGINE-MODULES.md](docs/ENGINE-MODULES.md)。
 
-For mod makers: mods of the game should always be Forge plugins (or data mods), not engine modules. Forge can already do just
-about anything with the game, and its plugins also run on a Switch and on emulators. Engine modules are for what only makes
-sense in the port, such as another upscaler or Steam Friends integration ([more](docs/ENGINE-MODULES.md#use-forge-for-game-mods)).
+致模组作者：游戏模组应该始终做成 Forge 插件（或数据模组），而不是引擎模块。Forge 几乎可以对游戏做任何修改，而且 Forge 插件在 Switch 和模拟器上同样能运行。引擎模块用于只在本移植版中才有意义的功能，例如另一种超分辨率方案或 Steam 好友集成（[详情](docs/ENGINE-MODULES.md#use-forge-for-game-mods)）。
 
-Launchers and mod managers can tell from the game's exit code whether it closed normally or crashed, and whether the crash
-was in the game, the port, a Forge plugin, a subsdk mod or an engine module: [docs/EXIT-CODES.md](docs/EXIT-CODES.md).
+启动器和模组管理器可以通过游戏的退出码判断它是正常关闭还是崩溃，以及崩溃发生在游戏、本移植版、Forge 插件、subsdk 模组还是引擎模块中：[docs/EXIT-CODES.md](docs/EXIT-CODES.md)。
 
-## Cheats
+## 金手指
 
-You can configure cheats in the F1 menu. You can also manually configure them by putting .txt files in the `cheats/` subfolder.
+你可以在 F1 菜单中配置金手指。也可以手动配置：把 .txt 文件放进 `cheats/` 子文件夹。
 
-Every cheat starts enabled by default, but can be disabled in the F1 menu. Any cheat code for GU should work, the same way as on an emulator. A file can hold any number of cheats, each
-starting with its name in square brackets:
+每个金手指默认都是启用的，但可以在 F1 菜单中停用。任何适用于 GU 的金手指代码都应该能用，用法与模拟器相同。一个文件可以包含任意数量的金手指，每个都以方括号中的名称开头：
 
 ```
 [Skill points x2]
 04000000 000DFAB4 E1A00080
 ```
 
-- Turn single cheats on and off in the settings menu (F1), on the Cheats tab. It takes effect immediately when you press Save. Cheat files added, edited or removed count the next time the settings menu opens.
-- To turn off a file without deleting it, start its name with `_`.
-- Cheats that change the game's code also work, but for each one used, you may experience *very* slight performance loss. For the vast majority of cheat codes, this won't matter.
-- `log.txt` lists the cheats it loaded, and any it couldn't read.
-- There are some example cheats listed in `extras\cheats\`. [For more, check out the Cheat Codes page on the MHGU Modding Wiki.](https://github.com/RTHKKona/MHGU-Modding/wiki/Cheat-Codes)
-    - The Valor Sheathe cheat in this repo does nothing unless you have MHGU Rebalanced installed.
-- **Please** notify other players in multiplayer if you're using cheat codes, and what codes you're using. Be nice.
+- 在设置菜单（F1）的「金手指」标签页中可以单独启用或关闭每个金手指。按「保存」后立即生效。新增、编辑或删除的金手指文件会在下次打开设置菜单时生效。
+- 想停用某个文件而不删除它，可以在文件名前加上 `_`。
+- 修改游戏代码的金手指也能用，但每使用一个，你可能会感受到*非常*轻微的性能损失。对于绝大多数金手指代码来说，这无关紧要。
+- `log.txt` 会列出已加载的金手指，以及无法读取的金手指。
+- `extras\cheats\` 中列出了一些示例金手指。[更多金手指请查看 MHGU Modding Wiki 上的 Cheat Codes 页面。](https://github.com/RTHKKona/MHGU-Modding/wiki/Cheat-Codes)
+    - 本仓库中的 Valor Sheathe（勇气风格纳刀）金手指只有在安装了 MHGU Rebalanced 时才有作用。
+- 多人游戏中如果使用金手指，**请**告知其他玩家，以及你用了哪些代码。友善一点。
 
-## Building from source
+## 从源码构建
 
-The build recompiles the game code from your own copy of the game. Nothing in this repository contains game code or data, so you will need the extracted game files first (see above).
+构建过程会从你自己的游戏副本重编译游戏代码。本仓库中不包含任何游戏代码或数据，所以你需要先准备好提取出的游戏文件（见上文）。
 
-### 1. Tools (Windows)
+### 1. 工具（Windows）
 
-1. Install [MSYS2](https://www.msys2.org/) to `C:\msys64`.
-2. In the **MSYS2 UCRT64** shell, install the compiler and libraries:
+1. 把 [MSYS2](https://www.msys2.org/) 安装到 `C:\msys64`。
+2. 在 **MSYS2 UCRT64** shell 中安装编译器和库：
 
    ```bash
    pacman -S --needed make git diffutils \
@@ -497,145 +386,87 @@ The build recompiles the game code from your own copy of the game. Nothing in th
      mingw-w64-ucrt-x86_64-vulkan-memory-allocator
    ```
 
-   FFmpeg (for the game's movies) isn't installed: the first build downloads its source and builds the small part the
-   movies need into the executable (see "FFmpeg" below). SDL3 isn't either: the first build downloads SDL's release
-   and builds `SDL3.dll` with libusb, which MSYS2's SDL3 package lacks and the Switch 2 controllers need (`SDL3=system`
-   uses MSYS2's package instead).
+   不需要安装 FFmpeg（用于游戏中的影片）：首次构建时会下载它的源码，只把影片所需的一小部分编译进可执行文件（见下文“FFmpeg”）。SDL3 也不需要安装：首次构建会下载 SDL 的发布版，并编译带 libusb 的 `SDL3.dll`；MSYS2 的 SDL3 软件包缺少 libusb，而 Switch 2 手柄需要它（`SDL3=system` 则改用 MSYS2 的软件包）。
 
-3. Install [Python](https://www.python.org/) 3.10 or newer for Windows. Then, in a Command Prompt in the repository
-   folder, make the tools' virtual environment (the Makefile uses `tools\venv` when it exists):
+3. 安装 Windows 版 [Python](https://www.python.org/) 3.10 或更高版本。然后在仓库文件夹中打开命令提示符，创建工具所用的虚拟环境（`tools\venv` 存在时 Makefile 会使用它）：
 
    ```bat
    py -3 -m venv tools\venv
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
-4. For the Windows MHGU CLOUD save panel, install [Rust](https://rustup.rs/) stable (with Cargo) and make sure `cargo`
-   is available in the UCRT64 shell: the build compiles `cloud/pc` into `mhgu_cloud.dll` beside `mhguxx-relink.exe`
-   (see [cloud/README.md](cloud/README.md)). Linux builds don't need Rust.
+4. 如要使用 Windows 的 MHGU CLOUD 云存档面板，请安装 [Rust](https://rustup.rs/) stable（含 Cargo），并确保 UCRT64 shell 中能运行 `cargo`：构建会把 `cloud/pc` 编译成 `mhguxx-relink.exe` 旁的 `mhgu_cloud.dll`（见 [cloud/README.md](cloud/README.md)）。Linux 构建不需要 Rust。
 
-### 2. Recompile and build
+### 2. 重编译与构建
 
-From the UCRT64 shell, in the repository folder, with your game files in a folder holding `exefs\` and `romfs\` (as
-under [Installation](#installation)):
+在 UCRT64 shell 中，于仓库文件夹下执行以下命令，游戏文件需放在一个包含 `exefs\` 和 `romfs\` 的文件夹中（与[安装](#安装)中相同）：
 
 ```bash
 make gen GAME=/c/path/to/game      # translate the game code to C in generated/ (~300 MB)
 make -j4 GAME=/c/path/to/game      # compile everything into build/
 ```
 
-The first full build takes a while (about 8 minutes on a 4-core Haswell with `-j4`; more cores: higher `-j`). Later
-builds only recompile what changed.
+首次完整构建需要一段时间（在 4 核 Haswell 上使用 `-j4` 约 8 分钟；核心更多就用更大的 `-j`）。之后的构建只会重新编译改动过的部分。
 
-`make` turns `build\` into a ready-to-run game folder, and puts nothing else there (the compiler's own files go
-to `obj\`):
-- `mhguxx-relink.exe`, the runtime;
-- `mhgugame.dll`, the recompiled game code;
-- the MSYS2 DLLs they need;
-- `mhgu_cloud.dll`, the MHGU CLOUD save panel's Rust library (loaded from beside the exe; see [Cloud saves](#cloud-saves-mhgu-cloud));
-- `data\exefs` and `data\romfs`, hard links to your game files, so they take no extra disk space.
+`make` 会把 `build\` 变成一个可直接运行的游戏文件夹，其中不放任何其他东西（编译器自己的文件放在 `obj\`）：
+- `mhguxx-relink.exe`，运行时；
+- `mhgugame.dll`，重编译后的游戏代码；
+- 它们所需的 MSYS2 DLL；
+- `mhgu_cloud.dll`，MHGU CLOUD 云存档面板的 Rust 库（从 exe 旁边加载；见[云存档（MHGU CLOUD）](#云存档mhgu-cloud)）；
+- `data\exefs` 和 `data\romfs`，指向你游戏文件的硬链接，因此不占用额外的磁盘空间。
 
-To play from another folder, copy the contents of `build\` there; to update that folder, copy them over it (`data\`
-can be skipped when it is already there). The build never contains settings, caches, mods or logs, so your
-`mhguxx-relink.ini` and the rest stay as they are. Or start `run-game.bat`: it runs `build\mhguxx-relink.exe` with the
-settings, caches, `mods\` and `log.txt` in `run\` (`MHGU_HOME`), keeping `build\` clean. Starting
-`build\mhguxx-relink.exe` directly also works, but then it writes those into `build\`.
+如果要在其他文件夹中游玩，把 `build\` 的内容复制过去即可；要更新那个文件夹，就把它们覆盖复制过去（如果 `data\` 已经存在，可以跳过）。构建结果中从不包含设置、缓存、模组或日志，所以你的 `mhguxx-relink.ini` 等文件都会保持原样。或者运行 `run-game.bat`：它会运行 `build\mhguxx-relink.exe`，并把设置、缓存、`mods\` 和 `log.txt` 放在 `run\` 中（`MHGU_HOME`），让 `build\` 保持干净。直接运行 `build\mhguxx-relink.exe` 也可以，但这些文件就会写进 `build\`。
 
-Useful targets and options:
+实用的目标和选项：
 
-- `make test-lift`: checks the recompiler against the Unicorn CPU emulator on thousands of the game's instructions.
-- `make clean`: removes the compiled files (`obj\` and the program files in `build\`). It keeps `build\data`.
-- `GENARCH=-march=x86-64-v3`: compiles the game code with AVX2 + FMA (Haswell or newer) instead of the default
-  SSE4.2 (`-march=x86-64-v2`). Not measurably faster in tests so far.
-- `FFMPEG=system`: links the system's FFmpeg libraries instead of building them (see below).
-- `SDL3=system`: links the system's SDL3 (Windows: MSYS2's, without the Switch 2 controllers) instead of building it.
-- Linux: `SHADERC=system`: links the system's shaderc instead of building it (see Linux).
+- `make test-lift`：在游戏的数千条指令上，用 Unicorn CPU 模拟器检验重编译器。
+- `make clean`：删除编译生成的文件（`obj\` 以及 `build\` 中的程序文件）。会保留 `build\data`。
+- `GENARCH=-march=x86-64-v3`：用 AVX2 + FMA（Haswell 或更新）编译游戏代码，而不是默认的 SSE4.2（`-march=x86-64-v2`）。目前的测试中没有明显更快。
+- `FFMPEG=system`：链接系统的 FFmpeg 库，而不是自行构建（见下文）。
+- `SDL3=system`：链接系统的 SDL3（Windows：MSYS2 的版本，不含 Switch 2 手柄支持），而不是自行构建。
+- Linux：`SHADERC=system`：链接系统的 shaderc，而不是自行构建（见 Linux 一节）。
 
 ### FFmpeg
 
-The game's movies are MP4 files with H.264 video and AAC audio. The first build downloads FFmpeg's source
-(`third_party/ffmpeg/`, a pinned release checked against its SHA-256), builds only the MP4 reader and those two
-decoders into `obj/`, and links them into the executable. Nothing of FFmpeg needs to be installed or shipped, and the
-Linux build runs on any distribution whatever FFmpeg version it has (or none). This needs `curl` and, for FFmpeg's
-fast x86 code, `nasm` (without it FFmpeg uses plain C, which is fast enough for these movies). It takes a few minutes,
-once. FFmpeg is LGPL 2.1; its license goes into `build/licenses/`.
+游戏中的影片是采用 H.264 视频和 AAC 音频的 MP4 文件。首次构建时会下载 FFmpeg 的源码（`third_party/ffmpeg/`，固定版本并校验 SHA-256），只把 MP4 读取器和这两个解码器编译到 `obj/` 中，并链接进可执行文件。无需安装或随附任何 FFmpeg 组件，Linux 版也能在任何发行版上运行，不论其 FFmpeg 版本如何（甚至没有也行）。这需要 `curl`，以及用于 FFmpeg 快速 x86 代码的 `nasm`（没有它的话 FFmpeg 会使用纯 C 代码，对这些影片来说已经足够快）。这一步只需执行一次，耗时几分钟。FFmpeg 采用 LGPL 2.1 许可证；其许可证文件会放进 `build/licenses/`。
 
-`make FFMPEG=system` links the system's avformat / avcodec / avutil instead (FFmpeg 5.1 or newer), as a
-distribution package would; that build then only runs with that FFmpeg version.
+`make FFMPEG=system` 会改为链接系统的 avformat / avcodec / avutil（FFmpeg 5.1 或更高版本），就像发行版的软件包那样；这样构建出的程序只能在那个 FFmpeg 版本下运行。
 
-### Making a release
+### 发布版本
 
 <details>
-<summary>For maintainers: building and publishing a release</summary>
+<summary>面向维护者：构建并发布一个版本</summary>
 
-`make dist VERSION=<the release's tag>` builds everything with that version and packs it for distribution:
+`make dist VERSION=<the release's tag>` 会以该版本号构建所有内容，并打包用于分发：
 
 ```bash
 git fetch --tags                          # (so builds between releases know the last one)
 make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 ```
 
-On Windows that writes `dist\Windows-MHGUXX-Relink.0.10.4.zip`; on Linux (or in WSL, with `B=build-linux
-O=obj-linux`) `dist/Linux-MHGUXX-Relink.0.10.4.tar.gz`, which keeps the programs executable. Each holds one folder
-with `mhguxx-relink(.exe)`, `mhgugame.dll` / `.so`, `mhguxx-relink-updater(.exe)`, the bundled DLLs, `licenses\`,
-`bonus\system` (from `BONUS`, else left empty), and empty `data\`, `mods\` and `cheats\` folders; never anything of
-the game's, or the build folder's settings, caches or mods. `make dist` prints each archive's SHA-256. It stops if
-`tools/gen.py` or the other translator sources changed since the last `make gen`: run that first.
+在 Windows 上会生成 `dist\Windows-MHGUXX-Relink.0.10.4.zip`；在 Linux 上（或在 WSL 中，配合 `B=build-linux O=obj-linux`）会生成 `dist/Linux-MHGUXX-Relink.0.10.4.tar.gz`，它会保留程序的可执行权限。每个包中都有一个文件夹，内含 `mhguxx-relink(.exe)`、`mhgugame.dll` / `.so`、`mhguxx-relink-updater(.exe)`、附带的 DLL、`licenses\`、`bonus\system`（来自 `BONUS`，否则留空），以及空的 `data\`、`mods\` 和 `cheats\` 文件夹；绝不会包含任何游戏的内容，也不会包含构建文件夹中的设置、缓存或模组。`make dist` 会输出每个压缩包的 SHA-256。如果自上次 `make gen` 以来 `tools/gen.py` 或其他转换器源码有改动，它会停止：请先运行 `make gen`。
 
-On Windows, when the Android SDK is installed (see [docs/research/android.md](docs/research/android.md)), `make dist`
-then also writes `dist\Android-MHGUXX-Relink.0.10.4.apk`: arm64 only, with `pipelines.list`, `licenses`, `touch-icons`, the
-MHGU CLOUD screen (with `android/libs/`) and the bonus save inside, signed with the release key. `ANDROID_DIST=` leaves it out. Android only installs an update signed with
-the same key as the installed app, so every release needs that key: `%USERPROFILE%\.android\mhguxx-relink-release.keystore`
-and its password in `mhguxx-relink-release.keystore.pass` beside it. Keep both backed up and copy them to every PC that
-makes releases. `make dist` stops when the key isn't there; it never makes a new one by itself. A new key means
-players have to uninstall first, and uninstalling deletes their game files and saves. (`make PLATFORM=android
-release-key` made it once.)
+在 Windows 上，如果安装了 Android SDK（见 [docs/research/android.md](docs/research/android.md)），`make dist` 还会生成 `dist\Android-MHGUXX-Relink.0.10.4.apk`：仅限 arm64，内含 `pipelines.list`、`licenses`、`touch-icons`、MHGU CLOUD 界面（含 `android/libs/`）和赠送存档，并用发布密钥签名。`ANDROID_DIST=` 可跳过它。Android 只会安装与已安装应用使用同一密钥签名的更新，所以每个版本都需要这个密钥：`%USERPROFILE%\.android\mhguxx-relink-release.keystore`，以及同目录下 `mhguxx-relink-release.keystore.pass` 中的密码。请备份好这两个文件，并把它们复制到每台用于发布版本的 PC 上。密钥不存在时 `make dist` 会停止；它绝不会自行生成新密钥。换用新密钥意味着玩家必须先卸载，而卸载会删除他们的游戏文件和存档。（密钥是用 `make PLATFORM=android release-key` 生成过一次的。）
 
-Upload the archives (and the APK/HAP) to our **netdisk**, not to the repository or GitHub Releases: the repository
-stays source only, and netdisk reshares support the project's development costs. Keep the package version consistent
-with the tag. The GitHub-release/auto-updater flow is not used for these builds.
+把这些压缩包（以及 APK/HAP）上传到我们的**网盘**，不要上传到仓库或 GitHub Releases：本仓库保持仅源码，网盘转存用于维持开发开支。包内版本号应与标签一致。这些构建不使用 GitHub release/自动更新器流程。
 
-The version comes from `git describe --tags`; a build that isn't exactly a tag (`0.10.3-4-gabc1234`) is a development
-build and should not be distributed as a release.
+版本号来自 `git describe --tags`；不是恰好对应标签的构建（`0.10.3-4-gabc1234`）属于开发版，不要作为正式版分发。
 
-`make` fills `licenses\` with everything a copy has to carry: this project's `LICENSE.txt` (MulanPSL-2.0),
-`THIRD_PARTY_NOTICES.txt` (third-party notices, upstream and original-contribution attribution/MIT notices and code compiled in), FFmpeg's license, and on Windows
-the licenses of the MSYS2 packages behind the bundled DLLs and the libraries linked in. MHGU CLOUD's third-party
-dependency notices are shipped as `MHGUCloud-ThirdParty.txt` (also inside the APK's `assets/licenses/`). `licenses\README.txt` lists
-those with their versions and where their exact source is, and
-holds a written offer for the source of the LGPL DLL among them (libusb, which SDL3 uses): whoever publishes the
-release makes that offer, so keep those sources at hand for three years (the MSYS2 address it gives is one copy).
+`make` 会在 `licenses\` 中放入每份副本必须附带的全部内容：本项目的 `LICENSE.txt`（MulanPSL-2.0）、`THIRD_PARTY_NOTICES.txt`（第三方声明、上游与原贡献的署名/MIT 声明以及编译进程序的代码）、FFmpeg 的许可证，在 Windows 上还有附带 DLL 所对应的 MSYS2 软件包以及链接进程序的库的许可证。MHGU CLOUD 的第三方依赖声明以 `MHGUCloud-ThirdParty.txt` 分发（APK 的 `assets/licenses/` 中也有）。`licenses\README.txt` 列出了它们的版本以及对应源码的确切位置，并包含一份针对其中 LGPL DLL（libusb，SDL3 使用它）源码的书面提供承诺：发布版本的人就是作出这项承诺的人，所以请把这些源码保留三年（其中给出的 MSYS2 地址是一份副本）。
 
-The exe creates the `mods` and `cheats` folders and the ini on first start. Players then add their own `data\` as
-described above.
+exe 首次启动时会创建 `mods` 和 `cheats` 文件夹以及 ini 文件。之后玩家按上文所述放入自己的 `data\`。
 
 </details>
 
 ### Linux
 
-Releases include a native Linux build (the Windows build also runs under Proton / Wine). The Makefile picks
-`runtime/platform/linux.c` when `uname -s` isn't Windows and everything else is shared. Besides `make`, `git`, `clang`, `lld` and Python 3.10 or newer it
-needs:
+发布版包含原生 Linux 版本（Windows 版也可以在 Proton / Wine 下运行）。当 `uname -s` 不是 Windows 时，Makefile 会选用 `runtime/platform/linux.c`，其余部分全部共用。除了 `make`、`git`、`clang`、`lld` 和 Python 3.10 或更高版本之外，还需要：
 
-- the Vulkan loader and headers, plus `curl` and optionally `nasm` for building FFmpeg (see "FFmpeg" above; no
-  FFmpeg package needed);
-- `cmake` and the development files of what SDL uses on a desktop: X11 (with Xcursor, Xext, Xfixes, Xi, Xrandr,
-  Xss, Xtst), Wayland (wayland-protocols, libxkbcommon, libdecor), PipeWire, PulseAudio, ALSA, libudev, D-Bus and
-  libusb (the Switch 2 controllers; SDL loads the system's libusb-1.0.so.0 when one is plugged in).
-  Like FFmpeg, the first build downloads pinned releases of SDL3 and shaderc (with glslang and SPIRV-Tools) to
-  `third_party/`, checked against their SHA-256, and links them in statically, so the game runs on distributions
-  that have neither (Ubuntu 24.04 has no SDL3) and the release needs nothing besides glibc, libstdc++ and the
-  Vulkan loader. SDL still loads X11 / Wayland and the audio server from the system when it runs, and when the system
-  has an SDL3 of the same version or newer (new controllers, fixes), the game uses that one instead: `log.txt` says
-  which (`[ui] SDL ...`), and `MHGU_SDL=bundled` keeps the built-in one. That takes a few
-  minutes, once; the build stops if SDL didn't find one of those (`SDL3_NEED`). `make SDL3=system SHADERC=system`
-  links the system's `libSDL3.so.0` / `libshaderc_shared.so.1` instead, as a distribution package would;
-- `vk_mem_alloc.h` (3.4.0) in `third_party/vk_mem_alloc/`, which the Makefile has on the include path (a
-  distro package that installs the header where the compiler looks by default works just as well);
-- `zenity` or `kdialog` for the dialog on a fatal error. Without either, the message goes to the terminal and
-  to `log.txt` as usual;
-- for the updater: zlib's headers to build it, and `libcurl.so.4` (curl) when it runs, which SteamOS and the
-  usual desktop distributions have. It loads libcurl itself, so without it the updater just starts the game.
+- Vulkan 加载器和头文件，以及用于构建 FFmpeg 的 `curl` 和可选的 `nasm`（见上文“FFmpeg”；不需要 FFmpeg 软件包）；
+- `cmake`，以及 SDL 在桌面环境下所用组件的开发文件：X11（含 Xcursor、Xext、Xfixes、Xi、Xrandr、Xss、Xtst）、Wayland（wayland-protocols、libxkbcommon、libdecor）、PipeWire、PulseAudio、ALSA、libudev、D-Bus 和 libusb（Switch 2 手柄；插入时 SDL 会加载系统的 libusb-1.0.so.0）。与 FFmpeg 一样，首次构建时会把固定版本的 SDL3 和 shaderc（含 glslang 和 SPIRV-Tools）下载到 `third_party/`，校验 SHA-256 后静态链接，因此游戏可以在两者都没有的发行版上运行（Ubuntu 24.04 没有 SDL3），发布版除了 glibc、libstdc++ 和 Vulkan 加载器之外不需要任何东西。SDL 运行时仍会从系统加载 X11 / Wayland 和音频服务器；如果系统中有版本相同或更新的 SDL3（支持新手柄、包含修复），游戏会改用系统的那个：`log.txt` 会写明用的是哪个（`[ui] SDL ...`），`MHGU_SDL=bundled` 则保持使用内置的版本。这一步只需执行一次，耗时几分钟；如果 SDL 没找到上述某个组件，构建会停止（`SDL3_NEED`）。`make SDL3=system SHADERC=system` 会改为链接系统的 `libSDL3.so.0` / `libshaderc_shared.so.1`，就像发行版的软件包那样；
+- `third_party/vk_mem_alloc/` 中的 `vk_mem_alloc.h`（3.4.0），Makefile 已将其加入包含路径（如果发行版软件包把这个头文件安装到编译器默认查找的位置，也同样可用）；
+- 用于显示致命错误对话框的 `zenity` 或 `kdialog`。两者都没有的话，消息会照常输出到终端和 `log.txt`；
+- 用于更新器：构建它需要 zlib 的头文件，运行时需要 `libcurl.so.4`（curl），SteamOS 和常见的桌面发行版都自带它。更新器会自行加载 libcurl，所以没有它时，更新器只会直接启动游戏。
 
 ```bash
 python3 -m venv tools/venv && tools/venv/bin/pip install -r tools/requirements.txt
@@ -644,14 +475,9 @@ make -j8 GAME=../mhgu/game
 cd build && ./mhguxx-relink
 ```
 
-`build/` becomes the game folder exactly as on Windows: `mhguxx-relink`, `mhgugame.so` with the recompiled game
-code and `data/` as hard links to your game files, nothing else; the ini, caches and `mods/` are written beside
-them when it runs (`MHGU_HOME=<folder>` puts those there instead). Saves go to
-`$XDG_DATA_HOME/MHGUXX-Relink/save`, default `~/.local/share/MHGUXX-Relink/save` — the folder the Windows build
-keeps them in under `%APPDATA%`, same layout, so moving a save across is copying `save_0`.
+`build/` 会和在 Windows 上一样成为游戏文件夹：`mhguxx-relink`、包含重编译游戏代码的 `mhgugame.so`，以及作为指向你游戏文件的硬链接的 `data/`，此外别无他物；运行时，ini、缓存和 `mods/` 会写在它们旁边（`MHGU_HOME=<folder>` 可改为写到指定文件夹）。存档保存在 `$XDG_DATA_HOME/MHGUXX-Relink/save`，默认为 `~/.local/share/MHGUXX-Relink/save`，对应 Windows 版保存在 `%APPDATA%` 下的那个文件夹，结构相同，所以迁移存档只需复制 `save_0`。
 
-From Windows, the Linux build can be made in WSL with Arch Linux (`wsl --install -d archlinux`), straight from the
-Windows checkout, into its own folders so the Windows build is left alone:
+在 Windows 上，可以在装有 Arch Linux 的 WSL（`wsl --install -d archlinux`）中构建 Linux 版，直接使用 Windows 上的代码仓库，构建到独立的文件夹中，不影响 Windows 版的构建：
 
 ```bash
 pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
@@ -661,52 +487,28 @@ mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_al
 make -j16 B=build-linux O=obj-linux     # in the repository, under /mnt/c/...
 ```
 
-Arch has no package for `vk_mem_alloc.h`; MSYS2's (3.4.0) is the one the Windows build uses. `build-linux/data` can
-hold links to the game files (`ln -s /mnt/c/.../exefs build-linux/data/exefs`, same for `romfs`, then
-`touch build-linux/data/.complete`) instead of a second copy. It also runs there, in a WSLg window, slowly: WSL's
-own Vulkan driver (dzn, Vulkan on Direct3D 12) can't create the renderer's pipeline layouts, so use Mesa's software
-one with `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json`. WSLg can't capture the mouse (clicks still work as
-buttons), and screenshots come out black there.
+Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Windows 版构建所用的。`build-linux/data` 中可以放指向游戏文件的链接（`ln -s /mnt/c/.../exefs build-linux/data/exefs`，`romfs` 同理，然后 `touch build-linux/data/.complete`），而不必再复制一份。游戏也能在那里的 WSLg 窗口中运行，但很慢：WSL 自带的 Vulkan 驱动（dzn，基于 Direct3D 12 的 Vulkan）无法创建渲染器的管线布局，所以请通过 `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json` 使用 Mesa 的软件渲染驱动。WSLg 无法捕获鼠标（点击仍可作为按键使用），截图在那里也会是黑的。
 
-## Repository layout
+## 仓库结构
 
-| Folder | What's in it |
+| 文件夹 | 内容 |
 | --- | --- |
-| `tools/` | the recompiler: `lifter.py` (ARM to C), `neon.py` (NEON / VFP), `gen.py` (whole modules), `nso.py`, test and research tools |
-| `runtime/` | the host side: CPU state, kernel and threads, Switch services (`services/`, `hle/`), networking (`net/`), the NVN graphics API on Vulkan (`nvn/`), settings, input, mods, the touch controls and the Windows cloud panel |
-| `updater/` | `mhguxx-relink-updater`: the GitHub-release updater; our compiled builds are distributed via netdisk, so it is not used for them |
-| `docs/` | `STATUS.md`: progress, design notes, reverse-engineering findings, debug options; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
-| `android/` | the Android app: manifest, Java activities (including the MHGU CLOUD screen and `mhsave` converters), `android/libs/` cloud JARs and the APK build (`apk.mk`) |
-| `ohos/` | the HarmonyOS (OHOS) port: runtime build rules (`ohos/ohos.mk`), the HAP launcher project (`ohos/mhgu-hap/`), build/sign scripts and validation/parity notes (`ohos/docs/`, `docs/PORT-OHOS-MIGRATION.md`, `docs/PARITY-ANDROID-OHOS.md`) |
-| `server/` | the hub (LDN) servers for online multiplayer: `server/original/` (original Go server, [build and run](server/original/README.md)) and `server/federated/` (Go, Python and Rust MHGF v3 federation); overview in [server/README.md](server/README.md) |
-| `cloud/` | MHGU CLOUD: Windows Rust crate (`cloud/pc`), Java converters and tests, `cloud/licenses/` dependency notices and the [cloud/README.md](cloud/README.md) guide |
-| `tests/` | host-only tests (settings, settings menu, translations) that need no game files |
-| `third_party/` | pinned sources of the libraries built in (SDL3, shaderc, FFmpeg, ImGui, FSR) |
-| `extras/` | `cheats/`: cheat files players can copy into their `cheats` folder; `pipelines.list`; `touch-icons/`: the 32 touch-control icon sets (GPL-3.0-only, see [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)) |
+| `tools/` | 重编译器：`lifter.py`（ARM 转 C）、`neon.py`（NEON / VFP）、`gen.py`（整个模块）、`nso.py`，以及测试和研究工具 |
+| `runtime/` | 宿主端：CPU 状态、内核与线程、Switch 服务（`services/`、`hle/`）、网络（`net/`）、基于 Vulkan 的 NVN 图形 API（`nvn/`）、设置、输入、模组、触控操作以及 Windows 云存档面板 |
+| `updater/` | `mhguxx-relink-updater`：GitHub release 更新器；本项目的编译版通过网盘分发，因此不使用它 |
+| `docs/` | `STATUS.md`：进度、设计笔记、逆向工程发现、调试选项；`TOUCH-CONTROLS.md`、`FEDERATION.md`、`FEDERATION-V3.md`、`RELEASE-V3.md`、`SETTINGS_UI.md` |
+| `android/` | Android 应用：清单文件、Java Activity（含 MHGU CLOUD 界面与 `mhsave` 转换器）、`android/libs/` 云存档 JAR 以及 APK 构建（`apk.mk`） |
+| `ohos/` | 鸿蒙（OHOS）移植：运行时构建规则（`ohos/ohos.mk`）、HAP 启动器工程（`ohos/mhgu-hap/`）、构建/签名脚本以及验证与对齐记录（`ohos/docs/`、`docs/PORT-OHOS-MIGRATION.md`、`docs/PARITY-ANDROID-OHOS.md`） |
+| `server/` | 用于在线多人游戏的大厅（LDN）服务器：`server/original/`（原版 Go 服务器，[构建与运行](server/original/README.md)）与 `server/federated/`（Go、Python、Rust 的 MHGF v3 联邦实现）；总览见 [server/README.md](server/README.md) |
+| `cloud/` | MHGU CLOUD：Windows Rust 包（`cloud/pc`）、Java 转换器与测试、`cloud/licenses/` 依赖声明与 [cloud/README.md](cloud/README.md) 说明 |
+| `tests/` | 仅在宿主端运行、不需要游戏文件的测试（设置、设置菜单、翻译） |
+| `third_party/` | 编译进程序的库的固定版本源码（SDL3、shaderc、FFmpeg、ImGui、FSR） |
+| `extras/` | `cheats/`：玩家可以复制到自己 `cheats` 文件夹中的金手指文件；`pipelines.list`；`touch-icons/`：32 套触控图标（GPL-3.0-only，见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)） |
 
-## License
+## 许可证
 
-MHGUXX-Relink in this repository — including the MHGU CLOUD save feature (`cloud/`) and the federated hub servers
-(`server/federated/`) — is under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0, `LICENSE`),
-Copyright (c) 2026 MEKCCK. This repository is a fork of
-[morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp), Copyright (c) 2026 Rokk (originally published under
-the MIT License); the original upstream MIT notice is retained in `THIRD_PARTY_NOTICES`. The MHGU CLOUD feature
-was written by MEKCCK and NovemLaurant (CLOUD integration); the federated hub servers were written by MEKCCK /
-MHRelink and are based on the original hub server, Copyright (c) 2026 Rokk. The mid-join feature and the Android
-cloud-save improvements and automatic cloud-save prompt were adapted from MHGU-Xth 0.2.6 by XTH, with permission,
-and are distributed under MulanPSL-2.0 with attribution to XTH. Their attribution is retained in
-`THIRD_PARTY_NOTICES`, which also keeps the MIT notices of the upstream project and the original hub server.
-Third-party code (LAS Recomp, Forge, cimgui, Dear ImGui, AMD's FidelityFX SDK (FSR 3.1), FSR-Vulkan, and the cloud
-save dependencies) keeps its own license, reproduced in `THIRD_PARTY_NOTICES` and `cloud/licenses/`. The license does
-not cover the game or its code, including the recompiled game code a build produces (`mhgugame.dll` / `mhgugame.so`).
-The touch-control icon sets in `extras/touch-icons` are a separate work, Copyright (C) 2026 MEKCCK and MHRelink,
-licensed under GPL-3.0-only (`extras/touch-icons/LICENSE`); the `official*` sets' weapon art belongs to CAPCOM and
-is not covered by that license. The app icon (`extras/icon/app-icon-h.svg` and the copies rasterized from it) is
-Copyright (C) 2026 MEKCCK and MHRelink and licensed under GPL-3.0-only (`extras/icon/LICENSE`; see
-`extras/icon/README.md`); it is a separate work from the MulanPSL-2.0 code.
+本仓库中的 MHGUXX-Relink（包括 `cloud/` 的 MHGU CLOUD 云存档功能与 `server/federated/` 的联邦服务器）采用木兰宽松许可证，第 2 版（MulanPSL-2.0，`LICENSE`），版权归 MEKCCK 所有（Copyright (c) 2026 MEKCCK）。本仓库 fork 自 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp)，原项目版权归 Rokk 所有（Copyright (c) 2026 Rokk，原以 MIT 许可证发布），其 MIT 许可声明保留在 `THIRD_PARTY_NOTICES` 中。MHGU CLOUD 云存档功能由 MEKCCK 与 NovemLaurant（CLOUD integration）编写；联邦服务器由 MEKCCK / MHRelink 编写，基于原版 hub 服务器（Copyright (c) 2026 Rokk）。中途加入功能以及 Android 端的云存档改进与自动云存档提示，经许可移植自 MHGU-Xth 0.2.6（作者 XTH），并以 MulanPSL-2.0 分发、署名 XTH。它们的署名保留在 `THIRD_PARTY_NOTICES` 中（其中也保留了原上游项目与原版 hub 服务器的 MIT 声明）。第三方代码（LAS Recomp、Forge、cimgui、Dear ImGui、AMD 的 FidelityFX SDK（FSR 3.1）、FSR-Vulkan 以及云存档依赖）各自保留其许可证，许可文本见 `THIRD_PARTY_NOTICES` 与 `cloud/licenses/`。该许可证不涵盖游戏本身或其代码，包括构建时生成的重编译游戏代码（`mhgugame.dll` / `mhgugame.so`）。`extras/touch-icons` 中的触控图标是单独的作品，版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/touch-icons/LICENSE`）；`official*` 套中的官方武器图形版权归 CAPCOM 所有，不在该许可证范围内。应用图标（`extras/icon/app-icon-h.svg` 及其光栅化副本）版权归 MEKCCK 与 MHRelink 所有（Copyright (C) 2026 MEKCCK, MHRelink），采用 GPL-3.0-only 许可证（`extras/icon/LICENSE`，见 `extras/icon/README.md`），与 MulanPSL-2.0 代码是分开的作品。
 
-## Legal
+## 法律声明
 
-This project is not affiliated with or endorsed by Capcom or Nintendo. Monster Hunter is a trademark of Capcom. The
-repository contains no game code, data or keys; the build reads them from a copy you provide. Please support the
-developers by owning the game.
+本项目与 Capcom 或任天堂无关，也未获得其认可。Monster Hunter 是 Capcom 的商标。本仓库不包含任何游戏代码、数据或密钥；构建过程会从你提供的副本中读取它们。请购买正版游戏，支持开发者。

@@ -2,7 +2,7 @@
 
 This is the original Go hub server (no federation), the reference for the game-facing protocol. The
 federated implementations live in [`../federated/`](../federated/); all hub servers are listed in
-[`../README.md`](../README.md).
+[`../README.en.md`](../README.en.md).
 
 The lobby / relay server for internet hubs: MHGUXX-Relink players find each other's Local Play hubs through it and
 play together without forwarding a port. Like an LDN server for Ryujinx, but for this port only (it lists MHGUXX-Relink

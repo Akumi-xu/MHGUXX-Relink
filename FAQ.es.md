@@ -1,8 +1,8 @@
-<p align="center"><a href="FAQ.md">English</a> · <b>Español</b> · <a href="FAQ.zh-CN.md">简体中文</a> · <a href="FAQ.ko.md">한국어</a></p>
+<p align="center"><a href="FAQ.md">简体中文</a> · <a href="FAQ.en.md">English</a> · <a href="FAQ.ja.md">日本語</a> · <a href="FAQ.ko.md">한국어</a> · <b>Español</b> · <a href="FAQ.fr.md">Français</a> · <a href="FAQ.de.md">Deutsch</a> · <a href="FAQ.ru.md">Русский</a></p>
 
 # Preguntas frecuentes
 
-> Esta es una traducción de las [preguntas frecuentes en inglés](FAQ.md). Si no coinciden, manda la versión en inglés.
+> Esta es una traducción de las [preguntas frecuentes en inglés](FAQ.en.md). Si no coinciden, prevalece la versión en inglés.
 
 ## ¿Dónde descargo las builds compiladas?
 
@@ -52,8 +52,9 @@ Táctil de los ajustes (botón de engranaje o F1). Un mando también funciona a 
 
 **Los teléfonos HarmonyOS son compatibles** mediante el port OHOS de `ohos/`: el mismo runtime se compila como
 `libmhgucore.so` (`make PLATFORM=ohos`) y lo inicia el lanzador HAP nativo de `ohos/mhgu-hap` (paquete
-`com.mhgu.relink.ohos`). Los controles táctiles, ajustes, guardado en la nube, mods y el trabajo de interfaz del port
-Android se comparten o están alineados. Pasos de compilación, firma e instalación y notas de dispositivo:
+`com.mhgu.relink.ohos`). Los controles táctiles, los ajustes, el guardado en la nube (MHGU CLOUD: copia de seguridad y
+restauración por WebDAV, conversión de partidas y aviso de subida tras guardar), los mods y el trabajo de interfaz del
+lado Android se comparten o están alineados con Android. Pasos de compilación, firma e instalación y notas de dispositivo:
 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md),
 [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). No se publican builds compiladas en este repositorio ni en
 GitHub Releases: las builds para Windows, Linux, Android y teléfonos HarmonyOS se distribuyen mediante nuestro netdisk

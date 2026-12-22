@@ -1,8 +1,8 @@
-<p align="center"><a href="FAQ.md">English</a> · <a href="FAQ.es.md">Español</a> · <a href="FAQ.zh-CN.md">简体中文</a> · <b>한국어</b></p>
+<p align="center"><a href="FAQ.md">简体中文</a> · <a href="FAQ.en.md">English</a> · <a href="FAQ.ja.md">日本語</a> · <b>한국어</b> · <a href="FAQ.es.md">Español</a> · <a href="FAQ.fr.md">Français</a> · <a href="FAQ.de.md">Deutsch</a> · <a href="FAQ.ru.md">Русский</a></p>
 
 # 자주 묻는 질문
 
-> 이 문서는 [영어 FAQ](FAQ.md)의 번역본입니다. 내용이 서로 다르면 영어 원문이 우선합니다.
+> 이 문서는 [영어 FAQ](FAQ.en.md)의 번역본입니다. 내용이 서로 다르면 영어 원문이 우선합니다.
 
 ## 컴파일된 빌드는 어디서 다운로드하나요?
 
@@ -39,7 +39,7 @@ Android와 HarmonyOS 휴대폰 버전에는 화면 터치 조작이 기본으로
 
 ## HarmonyOS 휴대폰에서도 되나요? HarmonyOS PC는요?
 
-**HarmonyOS 휴대폰은 지원됩니다**: `ohos/`의 OHOS 포트를 통해 동일한 런타임을 `libmhgucore.so`로 빌드하고(`make PLATFORM=ohos`) `ohos/mhgu-hap`의 네이티브 HAP 런처(패키지 `com.mhgu.relink.ohos`)로 실행합니다. 터치 조작, 설정, 클라우드 저장, 모드와 Android 포트의 UI 작업은 런타임을 공유하거나 맞춰져 있습니다. 빌드·서명·설치 단계와 기기 검증 기록: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). 이 저장소와 GitHub Releases에는 컴파일된 빌드를 게시하지 않으며, Windows, Linux, Android, HarmonyOS 휴대폰 빌드는 우리 netdisk를 통해 배포합니다(HarmonyOS 휴대폰 빌드는 OHOS 툴체인으로 소스에서 빌드할 수도 있습니다). 게임 파일(`exefs`/`romfs`)은 여전히 직접 준비해야 합니다. **HarmonyOS PC는 연구 중이며 아직 지원되지 않습니다.**
+**HarmonyOS 휴대폰은 지원됩니다**: `ohos/`의 OHOS 포트를 통해 동일한 런타임을 `libmhgucore.so`로 빌드하고(`make PLATFORM=ohos`) `ohos/mhgu-hap`의 네이티브 HAP 런처(패키지 `com.mhgu.relink.ohos`)로 실행합니다. 터치 조작, 설정, 클라우드 저장(MHGU CLOUD: WebDAV 백업/복원, 세이브 변환, 세이브 후 업로드 제안), 모드와 Android 측 UI 작업은 Android 포트와 공유하거나 맞춰져 있습니다. 빌드·서명·설치 단계와 기기 검증 기록: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md), [ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md), [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). 이 저장소와 GitHub Releases에는 컴파일된 빌드를 게시하지 않으며, Windows, Linux, Android, HarmonyOS 휴대폰 빌드는 우리 netdisk를 통해 배포합니다(HarmonyOS 휴대폰 빌드는 OHOS 툴체인으로 소스에서 빌드할 수도 있습니다). 게임 파일(`exefs`/`romfs`)은 여전히 직접 준비해야 합니다. **HarmonyOS PC는 연구 중이며 아직 지원되지 않습니다.**
 
 ## 에뮬레이터로 플레이하는 친구와 같이 할 수 있나요?
 

@@ -4,7 +4,7 @@
   <img src="docs/images/logo.webp" alt="MHGUXX-Relink" width="560">
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>Español</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ko.md">한국어</a></p>
+<p align="center"><a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <b>Español</b> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a></p>
 
 <p align="center">
   <a href="#instalación"><img src="https://img.shields.io/badge/builds-netdisk%20only-c58a2e?style=flat-square&labelColor=1d1e22" alt="Las builds compiladas se distribuyen por netdisk, no en este repositorio"></a>
@@ -46,7 +46,7 @@ con Vulkan para el renderizado. **HarmonyOS PC está en investigación y todaví
 **Estado: totalmente jugable**, en solitario y en multijugador. Puede que aún haya errores: si encuentras uno,
 [abre un issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) con tu `log.txt`.
 
-> Esta es una traducción del [README en inglés](README.md). Si algo no coincide, el inglés es el que vale.
+> Esta es una traducción del [README en inglés](README.en.md). Si algo no coincide, el inglés es el que vale.
 
 ## Qué añade respecto a la versión de Switch
 
@@ -55,13 +55,15 @@ con Vulkan para el renderizado. **HarmonyOS PC está en investigación y todaví
 | **Gráficos** | Resolución, resolución de render (supermuestreo), MSAA, FXAA, escalado FSR 3.1, salida HDR, VSync, mayor distancia de dibujado |
 | **Pantallas** | Cualquier relación de aspecto panorámica (16:10, 16:9 o más ancha), con opciones para ajustar el HUD en ultrapanorámico |
 | **Tasa de fotogramas** | Cualquier tasa entre 30 y 240 fps, con correcciones para los fallos que GU suele tener en los emuladores a fps altos |
-| **Controles** | Casi cualquier mando funciona (a través de SDL), y también hay soporte nativo para teclado y ratón. En Android y en teléfonos HarmonyOS hay además controles táctiles en pantalla con 32 juegos de iconos, editor de diseño y un menú de ajustes adaptado al táctil: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **Guardado en la nube (Windows / Android / HarmonyOS)** | **MHGU CLOUD**: copia de seguridad, subida, descarga y restauración de la partida mediante WebDAV de JianguoYun (Nutstore), archivos ZIP locales y conversión entre partidas de MHGU y de MHXX de 3DS en ambos sentidos. Detalles: [cloud/README.md](cloud/README.md) |
+| **Controles** | Casi cualquier mando funciona (a través de SDL), y también hay soporte nativo para teclado y ratón. |
+| **Controles táctiles (Android / teléfonos HarmonyOS)** | Sticks en pantalla (el stick derecho y la cruceta empiezan ocultos y se muestran con botones de activación), arrastre de cámara, botones frontales y de hombro, seis botones combinados opcionales y atajos, con 32 juegos de iconos (112 iconos cada uno), iconos que siguen tu arma, estado completo de arma desenvainada/guardada, estilo de caza y Prowler (Felyne), toques en las Artes de caza, deslizar/tocar la barra de objetos, fijado de monstruo (tocar/mantener el icono del objetivo, R3, botón de candado) y un editor de diseño localizado. Detalles: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
+| **Guardado en la nube (Windows / Android / teléfonos HarmonyOS)** | **MHGU CLOUD**: copia de seguridad, subida, descarga y restauración de la partida mediante WebDAV de JianguoYun (Nutstore), archivos ZIP locales y conversión entre partidas de MHGU y de MHXX de 3DS en ambos sentidos. En Android y teléfonos HarmonyOS, al terminar de guardar la partida se ofrece subir enseguida una copia nueva a la nube, y las partidas descargadas se preparan y aplican de forma segura en el siguiente inicio (mejoras del guardado en la nube y aviso automático de subida adaptados de XTH). Detalles: [cloud/README.md](cloud/README.md) |
 | **Multijugador** | Juego en línea a través de la función "Local Wireless". Viene con un servidor en línea ya configurado, pero también puedes alojar el tuyo o conectarte directamente con amigos abriendo el puerto 39500 |
 | **Servidores hub federados** | El servidor de salas incluye la implementación original en Go y tres implementaciones federadas **MHGF v3** (Go, Python y Rust) para enlazar salas entre servidores con TLS, anuncios firmados y conexiones directas o por relé: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
-| **Opciones multijugador** | Monstruos pequeños sincronizados entre jugadores, vida de los monstruos ajustable según el número de jugadores, misiones de la Aldea jugables en las Salas multijugador, misiones Urgentes completadas para todos |
+| **Opciones multijugador** | Monstruos pequeños sincronizados entre jugadores, vida de los monstruos ajustable según el número de jugadores, misiones de la Aldea jugables en las Salas multijugador, misiones Urgentes y de Desviante que cuentan para todos. **Unirse a una misión en curso** (adaptado de XTH): los jugadores que ya están juntos en una sala pueden unirse a una misión ya en curso desde la página de ajustes de Red (ver [docs/MIDJOIN.md](docs/MIDJOIN.md)) |
 | **Comodidades** | Avanzar rápido las escenas que no se pueden saltar con A, un menú de ajustes de PC dentro del juego (F1 o `Plus`+`Minus`), Discord Rich Presence |
 | **Compensación de latencia** | Correcciones de red y un netcode mejorado, parecido al de los Monster Hunter más recientes |
+| **Controladores personalizados (Android)** | La pestaña Android de los ajustes ejecuta el juego con un controlador Vulkan que tú aportes (una compilación de Mesa Turnip, por ejemplo): carpeta `drivers/`, importación de `.zip` y controlador del sistema si no eliges ninguno. Detalles: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
 | **Mods** | Casi todos los mods que funcionan en emuladores también funcionan aquí. ¡Y admite plugins de Forge de forma nativa ([Mods](#mods))! |
 | **Códigos de trucos** | Casi todos los códigos de trucos de emulador también funcionan aquí. Ver ([Trucos](#trucos)). |
 
@@ -269,7 +271,8 @@ Detalles: [docs/SETTINGS_UI.md](docs/SETTINGS_UI.md).
 - `[Anti-aliasing]`: `MSAA` (Off / 2x / 4x / 8x), `FXAA` (On / Off), `FXAAMode` (Original / 3_11: FXAA 3.11 en lugar
   del FXAA de GU, texturas más nítidas; Original por defecto)
 - `[Upscaler]`: `FSR` (Off / On, Off por defecto), `Method` (FSR3 / SGSR2, FSR3 por defecto), `FSRQuality` (NativeAA / Quality / Balanced / Performance /
-  UltraPerformance), `Sharpness`. FSR sustituye a MSAA y FXAA mientras está activado. Detalles: `docs/FSR-PORT.md`, `docs/SGSR2-PORT.md`
+  UltraPerformance), `Sharpness`. FSR sustituye a MSAA y FXAA mientras está activado. SGSR 2 es el escalador móvil de Qualcomm para
+  GPU Adreno. Detalles: `docs/FSR-PORT.md`, `docs/SGSR2-PORT.md`
 - `[Graphics]`: `DrawDistance` (hasta qué distancia se dibuja a la gente en las aldeas y las Salas: 1 = la del juego,
   2 = el doble, 0.5 = la mitad, 0 = sin límite; hasta 10)
 - `[HDR]`: `HDR` (Off / On, Off por defecto: salida HDR10 o scRGB nativa en una pantalla HDR, un port del mod HDR de
@@ -300,7 +303,8 @@ Detalles: [docs/SETTINGS_UI.md](docs/SETTINGS_UI.md).
   también cuenta para ti al completarla, si la tienes desbloqueada), `ShareDeviantCredit` (On por defecto: lo mismo
   para las misiones de permiso especial, así se te desbloquea también el siguiente nivel)
 - `[Monster HP]`: factores de vida de los monstruos y de sus partes (retrocesos, roturas, cortes) para 1 a 4 cazadores en las misiones de la Sala, y excepciones por misión (por
-  defecto: todos 1, como el juego original)
+  defecto: todos 1, como el juego original). El botón Reequilibrado del menú F1 pone 0.74, 1, 1.26 y 1.48: los 1, 1.35, 1.7 y 2 de
+  Monster Hunter Rise, con 2 cazadores como la vida propia del juego. En una sala se usan los valores del jugador que la creó
 - `[Village Quests]`: `VillageQuestsInHub` (On por defecto), `HubHP` (1.5 por defecto: las misiones de la Aldea
   publicadas en la Sala multiplican primero la vida de sus monstruos y de sus partes por este valor y luego por el factor de
   `[Monster HP]`)
@@ -354,6 +358,33 @@ correspondiente (39500 TCP/UDP por defecto), y todos los demás tienen que poner
 
 Elige las opciones multijugador de "Local Wireless", ya que este port se hace pasar por una Switch cercana con conexión
 inalámbrica. Las opciones en línea no están disponibles y no hacen falta.
+
+### Códigos de sesión y amigos
+
+Estos necesitan un servidor de salas que los conozca (el predeterminado lo hace). En el menú F1, página Amigos:
+
+- **Código de sesión**: cada sala que alojas recibe un código como `ABCD-EFGH`. Compártelo y los demás lo introducen en
+  **Unirse con código**: el juego se une a la sala al momento, con o sin tu clave de emparejamiento (si están en una
+  misión, en cuanto vuelvan a una aldea). Si falla, la sala aparece la primera al buscar salas durante 10 minutos.
+  Confirmar en la fila copia el código.
+- **Amigos**: en una sala, los demás cazadores aparecen ahí: Confirmar en uno le envía una **solicitud de amistad**, que
+  acepta o rechaza en la misma página (un aviso se lo indica). También puedes dar tu **código de amigo**
+  (`ABCD-EFGH-JKMN-PQRS`) a cualquiera y añadir el suyo con **Añadir un amigo**. Cuando os habéis añadido mutuamente, ves
+  si están en línea o en una sala; Confirmar en un amigo que está en una sala se une a ella igual que con un código, y
+  el propio juego los cuenta como amigos: la contraseña de una sala para "todos menos amigos" les deja entrar. Los
+  avisos pueden indicarte cuándo un amigo abre una sala (**Avisos de salas de amigos**) o se conecta
+  (**Avisos de amigos en línea**); ambos están desactivados por defecto.
+- **Solicitudes de amistad** (activadas por defecto): una solicitud que rechaces sigue rechazada hasta que reinicies el
+  juego, salvo que añadas tú a ese jugador. Desactívalas para no recibir ninguna solicitud; entonces tu código de amigo
+  tampoco se comparte en las salas, y puedes seguir añadiendo a otros por su código.
+- **Eliminar amigos**: un amigo al que eliminas queda en una lista de eliminados (en `friends.txt`), así que sus
+  solicitudes no vuelven hasta que lo añadas tú de nuevo, y su juego también te quita de su lista (con un servidor de
+  salas actualizado).
+- **Discord**: con Rich Presence activado, tus amigos de Discord pueden usar "Unirse" en tu perfil mientras estás en una
+  sala con sitio libre.
+- Tu código de amigo y tu lista de amigos se guardan en la carpeta de guardado (`friends-id.bin`, `friends.txt`), no en
+  `mhguxx-relink.ini`, así que compartir tus ajustes nunca los comparte. Conserva `friends-id.bin` cuando muevas tus
+  partidas para mantener tu código de amigo.
 
 ### Juego cruzado con emuladores (experimental)
 
@@ -413,13 +444,13 @@ Con los dos servidores activos, los jugadores de Ryujinx y los de las salas mult
 
 ## Guardado en la nube (MHGU CLOUD)
 
-La compilación incluye también **MHGU CLOUD**, un panel de guardado en la nube para Windows (dentro del menú de ajustes) y una pantalla propia en Android. Permite guardar la partida en un ZIP local, subirla a WebDAV de JianguoYun (Nutstore), listar, descargar y restaurar partidas, y convertir entre partidas de MHGU y de MHXX de 3DS en ambos sentidos. Los archivos locales se guardan en `MHGUCloud/archives` (junto a `save_0` en Windows; en la carpeta de archivos elegida en Android). Restaurar sustituye los tres espacios de personaje y, salvo que lo desactives, hace antes una copia de la partida actual.
+La compilación incluye también **MHGU CLOUD**, un panel de guardado en la nube para Windows (dentro del menú de ajustes) y una página de guardado en la nube a pantalla completa en Android y teléfonos HarmonyOS. Permite guardar la partida en un ZIP local, subirla a WebDAV de JianguoYun (Nutstore), listar, descargar y restaurar partidas, y convertir entre partidas de MHGU y de MHXX de 3DS en ambos sentidos. Los archivos locales se guardan en `MHGUCloud/archives` (junto a `save_0` en Windows; en la carpeta de archivos elegida en Android y teléfonos HarmonyOS). Restaurar sustituye los tres espacios de personaje y, salvo que lo desactives, hace antes una copia de la partida actual.
 
-- Ábrelo desde el menú de ajustes: **F1** (o `Plus`+`Minus`) → **MHGU CLOUD** en la parte superior de la página Pantalla. En Windows dibuja el panel MHGU CLOUD sobre el menú; en Android abre la pantalla MHGU CLOUD.
-- En **Connection settings** (ajustes de conexión), escribe tu correo de JianguoYun y una contraseña de aplicación creada para "MHGU CLOUD" (web de Nutstore → información de la cuenta → seguridad → aplicaciones de terceros), guarda y prueba la conexión. Las credenciales se guardan en el Administrador de credenciales de Windows / Android Keystore, no en `mhguxx-relink.ini`.
-- **Crea primero una partida de MHGU** y vuelve a la pantalla de título antes de restaurar o sobrescribir una partida; no entres en el juego ni guardes mientras se ejecuta una subida, descarga o restauración. En Windows, antes del primer uso crea la carpeta `MH存档` en la raíz de tu unidad Nutstore con las carpetas `MHGU` y `MHXX` dentro; Android crea `MHGU` en la primera subida.
-- **Windows** necesita `mhgu_cloud.dll` junto a `mhguxx-relink.exe` y Cargo (Rust stable) para compilarlo; la compilación normal y el archivo de versión lo colocan ahí. **Android** ya incluye la pantalla y sus bibliotecas de red (`android/libs/`).
-- La guía completa (convenciones de carpetas, cómo funciona cada acción, dónde van los archivos, comandos de compilación y comprobaciones sin conexión, y la prueba de compatibilidad de listas WebDAV en Android) está en [cloud/README.md](cloud/README.md). La función está bajo la licencia MulanPSL-2.0 del repositorio; la atribución de sus autores (MEKCCK y NovemLaurant, CLOUD integration) se conserva en `THIRD_PARTY_NOTICES`, y los avisos de sus dependencias de terceros están en [cloud/licenses/](cloud/licenses/) (se incluyen en `licenses/` como `MHGUCloud-ThirdParty.txt`). No subas nunca partidas personales ni credenciales de cuenta.
+- Ábrelo desde el menú de ajustes: **F1** (o `Plus`+`Minus`) → **MHGU CLOUD** en la parte superior de la página Pantalla. En Windows dibuja el panel MHGU CLOUD sobre el menú; en Android y teléfonos HarmonyOS abre la pantalla MHGU CLOUD.
+- En **Connection settings** (ajustes de conexión), escribe tu correo de JianguoYun y una contraseña de aplicación creada para "MHGU CLOUD" (web de Nutstore → información de la cuenta → seguridad → aplicaciones de terceros), guarda y prueba la conexión. Las credenciales se guardan en el Administrador de credenciales de Windows / Android Keystore / almacenamiento seguro de HarmonyOS (HUKS), no en `mhguxx-relink.ini`.
+- **Crea primero una partida de MHGU** y vuelve a la pantalla de título antes de restaurar o sobrescribir una partida; no entres en el juego ni guardes mientras se ejecuta una subida, descarga o restauración. En Windows, antes del primer uso crea la carpeta `MH存档` en la raíz de tu unidad Nutstore con las carpetas `MHGU` y `MHXX` dentro; Android y HarmonyOS crean `MHGU` en la primera subida.
+- **Windows** necesita `mhgu_cloud.dll` junto a `mhguxx-relink.exe` y Cargo (Rust stable) para compilarlo; la compilación normal y el archivo de versión lo colocan ahí. **Android** ya incluye la pantalla y sus bibliotecas de red (`android/libs/`); **los teléfonos HarmonyOS** tienen la página de guardado en la nube y el cliente WebDAV integrados en el lanzador HAP (`ohos/mhgu-hap`, `Cloud.ets` / `WebDav.ets`), con el mismo aviso de subida tras guardar.
+- La guía completa (convenciones de carpetas, cómo funciona cada acción, dónde van los archivos, comandos de compilación y comprobaciones sin conexión, y las pruebas de compatibilidad de listas WebDAV en móviles) está en [cloud/README.md](cloud/README.md). La función está bajo la licencia MulanPSL-2.0 del repositorio; la atribución de sus autores (MEKCCK y NovemLaurant, CLOUD integration) se conserva en `THIRD_PARTY_NOTICES`, y los avisos de sus dependencias de terceros están en [cloud/licenses/](cloud/licenses/) (se incluyen en `licenses/` como `MHGUCloud-ThirdParty.txt`). No subas nunca partidas personales ni credenciales de cuenta.
 
 ## Contenido extra
 
@@ -501,6 +532,10 @@ ya puede hacer casi cualquier cosa con el juego, y sus plugins también funciona
 motor son para lo que solo tiene sentido en el port, como otro escalador o la integración con los amigos de Steam
 ([más](docs/ENGINE-MODULES.md#use-forge-for-game-mods)).
 
+Los lanzadores y gestores de mods pueden saber por el código de salida del juego si se cerró con normalidad o falló, y si
+el fallo fue en el juego, en el port, en un plugin de Forge, en un mod de subsdk o en un módulo del motor:
+[docs/EXIT-CODES.md](docs/EXIT-CODES.md).
+
 ## Trucos
 
 Puedes configurar los trucos en el menú F1. También puedes configurarlos a mano poniendo archivos .txt en la
@@ -538,13 +573,15 @@ datos del juego, así que primero necesitas los archivos del juego extraídos (v
    ```bash
    pacman -S --needed make git diffutils \
      mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-pkgconf \
-     mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-shaderc mingw-w64-ucrt-x86_64-nasm \
-     mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader \
+     mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-shaderc \
+     mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader \
      mingw-w64-ucrt-x86_64-vulkan-memory-allocator
    ```
 
    FFmpeg (para los vídeos del juego) no se instala: la primera compilación descarga su código fuente y compila dentro
-   del ejecutable la pequeña parte que necesitan los vídeos (ver "FFmpeg" más abajo).
+   del ejecutable la pequeña parte que necesitan los vídeos (ver "FFmpeg" más abajo). SDL3 tampoco: la primera compilación
+   descarga la versión de SDL y compila `SDL3.dll` con libusb, que el paquete SDL3 de MSYS2 no incluye y los mandos de
+   Switch 2 necesitan (`SDL3=system` usa en su lugar el paquete de MSYS2).
 
 3. Instala [Python](https://www.python.org/) 3.10 o más reciente para Windows. Después, en un Símbolo del sistema en
    la carpeta del repositorio, crea el entorno virtual de las herramientas (el Makefile usa `tools\venv` si existe):
@@ -576,6 +613,7 @@ compilador van a `obj\`):
 - `mhguxx-relink.exe`, el runtime;
 - `mhgugame.dll`, el código del juego recompilado;
 - las DLL de MSYS2 que necesitan;
+- `mhgu_cloud.dll`, la biblioteca Rust del panel de guardado MHGU CLOUD (se carga desde junto al exe; ver [Guardado en la nube](#guardado-en-la-nube-mhgu-cloud));
 - `data\exefs` y `data\romfs`, enlaces duros a tus archivos del juego, así que no ocupan espacio extra.
 
 Para jugar desde otra carpeta, copia ahí el contenido de `build\`; para actualizar esa carpeta, cópialo encima (puedes
@@ -591,7 +629,8 @@ Objetivos y opciones útiles:
 - `GENARCH=-march=x86-64-v3`: compila el código del juego con AVX2 + FMA (Haswell o posterior) en lugar del SSE4.2
   por defecto (`-march=x86-64-v2`). En las pruebas hasta ahora no es más rápido de forma apreciable.
 - `FFMPEG=system`: enlaza las bibliotecas de FFmpeg del sistema en lugar de compilarlas (ver más abajo).
-- Linux: `SDL3=system`, `SHADERC=system`: enlaza el SDL3 / shaderc del sistema en lugar de compilarlos (ver Linux).
+- `SDL3=system`: enlaza el SDL3 del sistema (Windows: el de MSYS2, sin los mandos de Switch 2) en lugar de compilarlo.
+- Linux: `SHADERC=system`: enlaza el shaderc del sistema en lugar de compilarlo (ver Linux).
 
 ### FFmpeg
 
@@ -626,8 +665,9 @@ los ajustes, cachés o mods de la carpeta de compilación. `make dist` muestra e
 `tools/gen.py` u otras fuentes del traductor cambiaron desde el último `make gen`: ejecútalo antes.
 
 En Windows, cuando el SDK de Android está instalado (ver [docs/research/android.md](docs/research/android.md)),
-`make dist` escribe también `dist\Android-MHGUXX-Relink.0.10.4.apk`: solo arm64, con `pipelines.list`, `licenses` y la
-partida extra dentro, firmado con la clave de publicación. `ANDROID_DIST=` lo deja fuera. Android solo instala una
+`make dist` escribe también `dist\Android-MHGUXX-Relink.0.10.4.apk`: solo arm64, con `pipelines.list`, `licenses`,
+`touch-icons`, la pantalla MHGU CLOUD (con `android/libs/`) y la partida extra dentro, firmado con la clave de publicación.
+`ANDROID_DIST=` lo deja fuera. Android solo instala una
 actualización firmada con la misma clave que la app instalada, así que todas las versiones necesitan esa clave:
 `%USERPROFILE%\.android\mhguxx-relink-release.keystore` y su contraseña en `mhguxx-relink-release.keystore.pass` al lado.
 Guarda copias de las dos y cópialas a cada PC que publique versiones. `make dist` se detiene si la clave no está; nunca
@@ -644,9 +684,10 @@ es de desarrollo y no debe distribuirse como release.
 `make` llena `licenses\` con todo lo que una copia tiene que llevar: el `LICENSE.txt` de este proyecto (MulanPSL-2.0),
 `THIRD_PARTY_NOTICES.txt` (avisos de terceros, atribución de aguas arriba y de la contribución original, y código compilado dentro), la
 licencia de FFmpeg y, en Windows, las licencias de los
-paquetes de MSYS2 detrás de las DLL incluidas y de las bibliotecas enlazadas. `licenses\README.txt` las lista con sus
+paquetes de MSYS2 detrás de las DLL incluidas y de las bibliotecas enlazadas. Los avisos de dependencias de terceros de
+MHGU CLOUD se distribuyen como `MHGUCloud-ThirdParty.txt` (también dentro de `assets/licenses/` del APK). `licenses\README.txt` las lista con sus
 versiones y dónde está su código fuente exacto, e incluye una oferta escrita del código fuente de la DLL LGPL entre
-ellas (libiconv, que usa SDL3): quien publica la versión hace esa oferta, así que ten esos códigos fuente a mano
+ellas (libusb, que usa SDL3): quien publica la versión hace esa oferta, así que ten esos códigos fuente a mano
 durante tres años (la dirección de MSYS2 que indica es una copia).
 
 El exe crea las carpetas `mods` y `cheats` y el ini en el primer inicio. Después, los jugadores añaden su propio
@@ -663,8 +704,8 @@ Makefile elige `runtime/platform/linux.c` cuando `uname -s` no es Windows, y tod
 - el cargador y las cabeceras de Vulkan, más `curl` y opcionalmente `nasm` para compilar FFmpeg (ver "FFmpeg" arriba;
   no hace falta el paquete de FFmpeg);
 - `cmake` y los archivos de desarrollo de lo que usa SDL en un escritorio: X11 (con Xcursor, Xext, Xfixes, Xi,
-  Xrandr, Xss, Xtst), Wayland (wayland-protocols, libxkbcommon, libdecor), PipeWire, PulseAudio, ALSA, libudev y
-  D-Bus. Igual que con FFmpeg, la primera compilación descarga versiones fijadas de SDL3 y shaderc (con glslang y
+  Xrandr, Xss, Xtst), Wayland (wayland-protocols, libxkbcommon, libdecor), PipeWire, PulseAudio, ALSA, libudev, D-Bus
+  y libusb (los mandos de Switch 2; SDL carga el `libusb-1.0.so.0` del sistema cuando hay uno enchufado). Igual que con FFmpeg, la primera compilación descarga versiones fijadas de SDL3 y shaderc (con glslang y
   SPIRV-Tools) a `third_party/`, comprobadas con su SHA-256, y las enlaza de forma estática, así que el juego funciona
   en distribuciones que no tienen ninguna de las dos (Ubuntu 24.04 no tiene SDL3) y la versión publicada no necesita
   nada aparte de glibc, libstdc++ y el cargador de Vulkan. SDL sigue cargando X11 / Wayland y el servidor de audio del
@@ -702,7 +743,7 @@ Windows:
 ```bash
 pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # en el repositorio, bajo /mnt/c/...
 ```
@@ -729,7 +770,7 @@ como botones), y ahí las capturas de pantalla salen negras.
 | `cloud/` | MHGU CLOUD: paquete Rust de Windows (`cloud/pc`), conversores y pruebas Java, avisos de dependencias en `cloud/licenses/` y la guía [cloud/README.md](cloud/README.md) |
 | `tests/` | pruebas que solo usan el host (ajustes, menú de ajustes, traducciones) y no necesitan archivos del juego |
 | `third_party/` | código fuente fijado de las bibliotecas incluidas (SDL3, shaderc, FFmpeg, ImGui, FSR) |
-| `extras/` | `cheats/`: archivos de trucos que los jugadores pueden copiar a su carpeta `cheats`; `pipelines.list` |
+| `extras/` | `cheats/`: archivos de trucos que los jugadores pueden copiar a su carpeta `cheats`; `pipelines.list`; `touch-icons/`: los 32 juegos de iconos de controles táctiles (GPL-3.0-only, ver [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)) |
 
 ## Licencia
 
@@ -739,7 +780,9 @@ servidores hub federados (`server/federated/`)— está bajo la Licencia de Soft
 [morerokk/MHGURecomp](https://github.com/morerokk/MHGURecomp), Copyright (c) 2026 Rokk (publicado originalmente bajo
 la Licencia MIT); el aviso MIT original de aguas arriba se conserva en `THIRD_PARTY_NOTICES`. La función MHGU CLOUD
 fue escrita por MEKCCK y NovemLaurant (CLOUD integration); los servidores federados fueron escritos por MEKCCK /
-MHRelink y se basan en el servidor hub original, Copyright (c) 2026 Rokk. Su atribución se conserva en
+MHRelink y se basan en el servidor hub original, Copyright (c) 2026 Rokk. La función de unirse a una misión en curso,
+las mejoras del guardado en la nube de Android y el aviso automático de subida se adaptaron de MHGU-Xth 0.2.6 de XTH,
+con permiso, y se distribuyen bajo MulanPSL-2.0 con atribución a XTH. Todas estas atribuciones se conservan en
 `THIRD_PARTY_NOTICES`, que también conserva los avisos MIT del proyecto original y del servidor hub original. El código de
 terceros (LAS Recomp, Forge, cimgui, Dear ImGui, el FidelityFX SDK de AMD (FSR 3.1), FSR-Vulkan y las dependencias de
 la nube) conserva su propia licencia, reproducida en `THIRD_PARTY_NOTICES` y `cloud/licenses/`. La licencia no cubre el

@@ -10,7 +10,7 @@ Status (2026-10-31, branch feat/android-build): the APK builds (x86_64 for the e
 the Android 15 emulator the game boots, translates its shaders, and quick-hunts into quest 101 with everything drawn
 as on PC (also with BC textures decoded on the CPU, as a phone needs); the intro movie plays. Not yet tried: a real
 phone, controls by hand, sound, multiplayer, pausing / resuming the app. Released from 0.13.0 on (make dist, below);
-the player's side is README.md "Android".
+the player's side is README.en.md "Android".
 
 Status (2026-11-02, branch feat/vulkan-1.1): first real device, an NVIDIA Shield TV Pro 2019 (Tegra X1+, Android 11, 3 GB
 RAM, Vulkan 1.1.178): the arm64 build boots, translates its shaders and quick-hunts into quest 101, drawn correctly,
@@ -29,7 +29,7 @@ Needs the Android SDK (default /c/Android/Sdk, or ANDROID_HOME) with `ndk`, `cma
 
 The release (`make dist VERSION=...` on Windows, or `make PLATFORM=android dist VERSION=...`) is
 `dist/Android-MHGUXX-Relink.<version>.apk`: arm64-v8a only (x86_64 is for the emulator; it would double the download),
-signed with the release key in `%USERPROFILE%\.android\mhguxx-relink-release.keystore` (+ `.pass`; README.md "Making a
+signed with the release key in `%USERPROFILE%\.android\mhguxx-relink-release.keystore` (+ `.pass`; README.en.md "Making a
 release"). The development APK is signed with the SDK's debug key instead, so the two can't update each other: switching
 between them on one device means uninstalling (and losing the app's folder).
 

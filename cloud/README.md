@@ -6,16 +6,17 @@
 
 - 暂存式下载/恢复事务（`CloudCore`：校验、pending 暂存、journal 记录存档目录与当前存档 SHA-256、下次启动前备份并替换 `system`/`system_backup`、下载后游戏又保存过则拒绝恢复）。
 - 私有凭据持久化（`CloudAccount`：`AtomicFile` 权威存储、旧版偏好迁移、兼容镜像；凭据永不写入日志）。
-- 游戏保存完成后的自动云存档提示（`CloudSavePrompt` + `runtime/services/fs.c` 的 Android 提交事件钩子 + `MHGUActivity.nativeCloudSaveSnapshot`/`onGameSaveCompleted`）。
+- 游戏保存完成后的自动云存档提示（`CloudSavePrompt` + `runtime/services/fs.c` 的 Android 提交事件钩子 + `MHGUActivity.nativeCloudSaveSnapshot`/`onGameSaveCompleted`；鸿蒙端为同一 `fs.c` 钩子经 `ohos_ui_request(20)` 触发启动器的 `offerCloudSave()` 弹框并上传）。
 - `CloudLayout` 的存档目录解析（适配本仓库的 `save/save_0` 布局，不是 XTH 的 `Saves/`）。
 
-这些改进只在安卓端生效；`cloud/pc` 与 Windows 云存档面板的行为不变。
+这些改进在 Android 和鸿蒙手机端生效；`cloud/pc` 与 Windows 云存档面板的行为不变。
 
 ## 实现说明
 
 - 安卓端位于 `android/java/io/github/mhsave/`（`SaveConverter`、`SaveArchive`、`ZipExporter`、`WebDavClient`）和 `android/libs/` 的六个网络依赖 JAR。`WebDavClient` 按解码后的路径段匹配目录，兼容中文路径的大小写百分号编码，区分目录不存在和空目录。界面及存档写入由 `CloudActivity` 和 `CloudFiles` 负责。
 - 安卓端云存档事务与自动提示位于 `android/java/io/github/morerokk/mhguxxrelink/`：`CloudCore`、`CloudAccount`、`CloudSavePrompt`、`CloudLayout`，由 `CloudActivity` 和 `MHGUActivity` 调用。`CloudFiles` 仍负责本地归档（`MHGUCloud/archives`）与实时存档读取。安卓端不新增任何 JAR 依赖。
 - 存档槽为 `<存档目录>/save_0`。`CloudLayout` 按原生运行时相同的顺序解析存档目录：`env.txt` 中非空的 `MHGU_SAVE_DIR` → `mhguxx-relink.ini` 的 `[Android] SaveFolder`（非空）→ `<文件目录>/save`；相对路径以文件目录为基准。`runtime/settings_panel.cpp` 的 `open_cloud` 把实时 `system` 的绝对路径传给 `MHGUActivity.openCloud`，`CloudActivity` 用其父目录作为 `save_0` 槽。
+- **鸿蒙手机端（OHOS）** 由 HAP 启动器实现，功能与 Android 端对齐：`ohos/mhgu-hap/entry/src/main/ets/pages/Cloud.ets`（全屏云存档页）、`common/CloudArchive.ets`（本地归档/打包）、`common/CloudCore.ets`（暂存/恢复事务）、`common/WebDav.ets`（WebDAV）、`common/SaveConvert.ets`（MHGU/MHXX 转换，与 XTH 逐字节相同）、`common/SecureStore.ets`（HUKS 加密凭据）。启动器入口同时处理 `ohos_ui_request(20)` 的自动保存后上传提示；与 Android 的逐项对齐记录见 `docs/PARITY-ANDROID-OHOS.md`。
 - Windows 端为 `cloud/pc` 的独立 Cargo 包：`convert.rs` 负责存档转换，`local.rs` 负责本地备份和安全写入，`dav.rs` 处理 WebDAV 与下载后布局检查，`lib.rs` 与 `runtime/cloud.h`、`runtime/cloud_panel.cpp` 接入游戏设置界面。
 - 两端均使用现有游戏存档作为目标格式模板，转换库可双向转换。游戏里的下载操作将 MHXX 转为 MHGU，上传写入 MHGU 目录。
 

@@ -475,7 +475,7 @@ var phoneRoom = func() (r [16]byte) {
 
 // A room for the log: "public", "phone" (Android's public room) or "key" and the room: the key's hash as the game
 // sends it (the key itself never reaches the server). A guessed key's room, to compare: the first 16 bytes of
-// SHA-256("MHGURecomp matchmaking key:" + key), README.md.
+// SHA-256("MHGURecomp matchmaking key:" + key), README.en.md.
 func roomName(r [16]byte) string {
 	switch r {
 	case [16]byte{}:
