@@ -247,6 +247,10 @@ IMGUI_OBJ := $(patsubst $(IMGUI)/%.cpp,$(O)/imgui/%.o,$(IMGUI_SRC))
 # system ImGui (MangoHud -> libimgui.so.1) binds its HUD's calls into ours: its 1.91 ImFontAtlas handed to our 1.92
 # code crashes at swap-chain creation. Our own code and the Forge plugins' ImGui thunks bind inside the executable.)
 IMGUIFLAGS := -O2 -g -fvisibility=hidden -DCIMGUI_NO_EXPORT -I$(IMGUI) -I$(IMGUI)/imgui $(LIB_INC) $(IMGUI_VK)
+# settings_panel.o / overlay.o are platform-aware: OHOS needs OSFLAGS (MHGU_OHOS/__OHOS__); Windows needs the
+# MHGU_CLOUD_WINDOWS that upstream passed as a target-specific IMGUIFLAGS (which never reached the recipe). Other
+# platforms get nothing extra, exactly as upstream.
+PANEL_OSFLAGS := $(if $(OHOS),$(OSFLAGS),$(if $(filter windows,$(PLATFORM)),-DMHGU_CLOUD_WINDOWS,))
 # (vendored VulkanMemoryAllocator fallback: -I on a missing dir is ignored, so MSYS2 builds
 # with the system vulkan-memory-allocator package are unaffected)
 RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ithird_party/vk_mem_alloc -Ithird_party/nanosvg -I$(IMGUI) -Ithird_party/enet/include -Ithird_party/sgsr2/src $(OSFLAGS) $(LIB_INC) $(VK_DEFS)
@@ -405,6 +409,7 @@ LDFLAGS += -ladvapi32
 # The settings panel and the overlay are platform-aware (MHGU_OHOS guards their platform page, the MHGU CLOUD row
 # and the pages[] table): their rules below pass $(OSFLAGS) directly — a target-specific IMGUIFLAGS += here did not
 # reach the pattern rule's recipe, and the panel compiled as the PC variant (blank tabs, no cloud row).
+# (Windows: -DMHGU_CLOUD_WINDOWS in PANEL_OSFLAGS above; Android is __ANDROID__; OHOS is MHGU_OHOS via OSFLAGS.)
 $(O)/rt/settings_panel.o $(O)/rt/overlay.o: runtime/cloud_panel.h
 $(O)/rt/cloud_panel.o: runtime/cloud_panel.cpp runtime/cloud_panel.h runtime/cloud.h
 	@mkdir -p $(dir $@)
@@ -432,11 +437,11 @@ $(O)/rt/forge_imgui.o: RTFLAGS += -DCIMGUI_NO_EXPORT -Wno-unused-variable
 $(O)/rt/overlay.o: runtime/overlay.cpp runtime/overlay.h runtime/forge.h
 
 	@mkdir -p $(dir $@)
-	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(OSFLAGS) $(if $(filter 1,$(NULL_GPU)),-DMHGU_NULL_BACKEND) -Wall -Iruntime -c $< -o $@
+	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(PANEL_OSFLAGS) $(if $(filter 1,$(NULL_GPU)),-DMHGU_NULL_BACKEND) -Wall -Iruntime -c $< -o $@
 
 $(O)/rt/settings_panel.o: runtime/settings_panel.cpp runtime/settings_panel.h runtime/modorder.h runtime/config.h runtime/settings_locale.h runtime/settings_icons.h runtime/app_actions.h runtime/overlay.h runtime/net/net.h
 	@mkdir -p $(dir $@)
-	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(OSFLAGS) -Wall -Iruntime -c $< -o $@
+	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(PANEL_OSFLAGS) -Wall -Iruntime -c $< -o $@
 
 $(O)/rt/binding_view.o: runtime/binding_view.cpp runtime/binding_view.h runtime/config.h runtime/keymap.h
 	@mkdir -p $(dir $@)
