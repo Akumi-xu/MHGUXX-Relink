@@ -9,6 +9,7 @@ import { router } from '@kit.ArkUI';
 import mhgu from 'libmhgu.so';
 import { parseUiRequest, executeUiRequest } from '../common/UiRequests';
 import { uploadSave, snapshotName } from '../common/CloudArchive';
+import { applyPending } from '../common/CloudCore';
 import { WebDavClient } from '../common/WebDav';
 import { decryptSecretEx, DecryptResult } from '../common/SecureStore';
 
@@ -673,11 +674,22 @@ private startThermalPoll(): void {
         ? this.cfgDir : sandbox;
       this.ensureCjkFont(ctx, home);
       this.ensureTouchIcons(ctx, home);
+      this.saveDir = this.saveDirFor(home);   // 云面板用（跟随真实大小写，安卓 CloudLayout 语义）
+      // 云存档暂存应用（安卓 MHGUActivity.onCreate 的 CloudCore.applyPending）：
+      // 游戏读存档之前先核验（slot 未变 / sha256 未被改写 / 无 .mhgu-commit），
+      // 通过则先把当前存档备份到 MHGUCloud/backups，再替换 system 与 system_backup。
+      // 被拒时不动存档，拒因写 pending/failed-*.txt，云面板「云存档恢复」可见。
+      try {
+        if (applyPending(home, this.saveDir + '/save_0')) {
+          probe(this.ctx, 'applyPending ok slot=' + this.saveDir + '/save_0');
+        }
+      } catch (e0) {
+        probe(this.ctx, 'applyPending refused: ' + (e0 as Error).message);
+      }
       mhgu.setHome(home);
       mhgu.setEnv('MHGU_GAME_DIR', this.gameDir);
       this.errTimer = setInterval(() => this.pollError(), 1500);
       this.startThermalPoll();
-      this.saveDir = this.saveDirFor(home);   // 云面板用（跟随真实大小写，安卓 CloudLayout 语义）
       mhgu.setEnv('MHGU_SAVE_DIR', this.saveDir);
       probe(this.ctx, 'setHome(direct)=' + home + ' MHGU_GAME_DIR=' + this.gameDir);
       hilog.info(DOMAIN, TAG, 'direct home=%{public}s game=%{public}s', home, this.gameDir);

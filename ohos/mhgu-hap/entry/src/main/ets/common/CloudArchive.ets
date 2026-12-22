@@ -83,6 +83,34 @@ export class SaveArchive {
     }
   }
 
+  // 内存里的存档数据直接打包（安卓 ZipExporter.pack 的等价；Cloud 页备份用）
+  static fromBytes(data: Uint8Array): SaveArchive {
+    return new SaveArchive(SaveArchive.packRaw(data));
+  }
+
+  private static packRaw(buf: Uint8Array): Uint8Array {
+    const size: number = buf.length;
+    const local: Uint8Array = SaveArchive.localHeader();
+    const central: Uint8Array = SaveArchive.centralHeader();
+    const eocd: Uint8Array = SaveArchive.eocd();
+    const out: Uint8Array = new Uint8Array(local.length + size + central.length + eocd.length);
+    out.set(local, 0);
+    const crc: number = SaveArchive.crc32(buf);
+    SaveArchive.u32(local, 14, crc);
+    SaveArchive.u32(local, 18, size);
+    SaveArchive.u32(local, 22, size);
+    out.set(buf, local.length);
+    SaveArchive.u32(central, 16, crc);
+    SaveArchive.u32(central, 20, size);
+    SaveArchive.u32(central, 24, size);
+    SaveArchive.u32(central, 42, 0);
+    out.set(central, local.length + size);
+    SaveArchive.u32(eocd, 12, central.length);
+    SaveArchive.u32(eocd, 16, local.length + size);
+    out.set(eocd, local.length + size + central.length);
+    return out;
+  }
+
   // 解开 ZIP 取 system（只接受未压缩、大小正确的那一条）
   static parse(data: Uint8Array, wantEntry: string): Uint8Array {
     const dv: DataView = new DataView(data.buffer, data.byteOffset, data.byteLength);
