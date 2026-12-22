@@ -20,6 +20,16 @@
 - Windows 端为 `cloud/pc` 的独立 Cargo 包：`convert.rs` 负责存档转换，`local.rs` 负责本地备份和安全写入，`dav.rs` 处理 WebDAV 与下载后布局检查，`lib.rs` 与 `runtime/cloud.h`、`runtime/cloud_panel.cpp` 接入游戏设置界面。
 - 两端均使用现有游戏存档作为目标格式模板，转换库可双向转换。游戏里的下载操作将 MHXX 转为 MHGU，上传写入 MHGU 目录。
 
+## XTH 云存档压缩包兼容
+
+XTH 打包的云存档 ZIP 使用标准 ZIP method 8（deflate）：XTH Android 的 `ZipExporter` 用 Java `ZipOutputStream` 写出带 data descriptor 的 deflate 条目（本地头 CRC/大小为零，真实值在中央目录）；XTH PC 的 `pack_system` 写出 raw deflate 条目（本地头即带 CRC/大小）。这些 ZIP 和本项目的 ZIP 放在同一个坚果云目录里，所以**所有版本都必须能读取**：
+
+- **Windows 云存档面板**（`cloud/pc/src/zip.rs`）：`flate2::DeflateDecoder` 支持 method 0（存储）和 method 8（deflate），data descriptor 以中央目录为准；`cargo test` 中的 `xth_java_style_deflate_with_data_descriptor_is_accepted`、`xth_pc_style_raw_deflate_is_accepted`、`xth_style_deflate_accepts_the_title_folder_and_backup_too` 覆盖 XTH Java/PC 两种布局及目录/备份条目。
+- **Android**（`android/java/io/github/mhsave/SaveArchive.java`）：`java.util.zip.ZipInputStream` 支持存储、deflate 与 data descriptor；`cloud/tests/XthZipCompatTest.java` 覆盖 XTH Java/PC 布局、目录/备份条目、MHGU/MHXX 大小和 CRC 校验。
+- **鸿蒙手机**（`ohos/mhgu-hap/entry/src/main/ets/common/CloudArchive.ets`）：自定义解析器已在 `4fe7d9b` 补上 method 8（HAP 的 NAPI 从 `libmhgucore.so` 的 zlib 做 raw inflate）；上传文件名使用 `OHOS_MHGU_<毫秒>.zip`，与 Android 的 `Android_*`、PC 的 `PC_*` 一起被各端列表接受（列表只看 `.zip`，不按前缀过滤）。
+
+因此 XTH 早期版本上传的 deflate 压缩包现在 Windows、Android、鸿蒙三端都能下载/恢复；新增回归测试防止以后改动破坏兼容。
+
 ### 安卓端安全恢复流程（XTH 改进）
 
 - **下载只暂存，不直接覆盖**：从云端选择“下载并覆盖”，或从本地存档选择“覆盖本地存档”时，存档先校验（含完整的 Switch 分区表检查；MHXX 还会先检查 3DS 布局并用当前 MHGU 存档转换），随后写入 `MHGUCloud/pending/system` 与 `MHGUCloud/pending/restore.journal`。journal 记录 `save_0` 的规范路径和当前 `system` 的 SHA-256（没有当前存档时记为 `-`）。游戏存档此时完全不变。
@@ -73,6 +83,15 @@ javac -nowarn -Xlint:-options -source 8 -target 8 -encoding UTF-8 \
 `CloudCore` 的暂存/恢复事务与 `CloudLayout` 的路径、语言解析不依赖 Android 运行时，可在宿主机用普通 Java `main` 直接覆盖：暂存不改动实时存档、下载后存档改变/目录移动/暂存损坏时拒绝、`.mhgu-commit` 未完成时暂缓恢复、无实时存档时安装新档、MHXX 转换后应用、MHXX 模板导入校验、路径优先级（`MHGU_SAVE_DIR` > `[Android] SaveFolder` > `<文件目录>/save`）等。
 
 交叉验证可使用自行准备的临时目录，目录内放解压后的 xx、gu 文件以及对应的 xx.zip、gu.zip。不要使用真实游戏存档目录作为测试目录。先运行 `cargo run --locked --manifest-path cloud/pc/Cargo.toml --example check -- <临时目录>`。用 javac 以 UTF-8 编译 android/java/io/github/mhsave 下的 SaveConverter、SaveArchive、ZipExporter，以及宿主包的 CloudFiles 和 cloud/tests/Check.java。运行 `java -cp <类目录> io.github.morerokk.mhguxxrelink.Check <临时目录>`。测试会写入对照输出和临时存档副本，不需要连接坚果云。
+
+云存档 ZIP 兼容性测试（不需要游戏文件、网络或临时目录）：
+
+```sh
+javac -encoding UTF-8 -d build/xth-check \
+  android/java/io/github/mhsave/SaveArchive.java android/java/io/github/mhsave/SaveConverter.java \
+  cloud/tests/XthZipCompatTest.java
+java -cp build/xth-check io.github.morerokk.mhguxxrelink.XthZipCompatTest
+```
 
 请勿向仓库提交个人存档、登录凭据、游戏文件或签名密钥。
 

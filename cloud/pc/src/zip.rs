@@ -556,4 +556,90 @@ mod tests {
         archive[14..26].fill(0);
         assert_eq!(extract_system(&archive, payload.len()).unwrap(), payload);
     }
+
+    // XTH's Java Android `ZipExporter` writes one `system` entry with method 8 (DEFLATE), UTF-8 flag and bit 3:
+    // the local header leaves CRC and both sizes zero and a 16-byte data descriptor (signature + CRC + sizes)
+    // follows the compressed data, with the real values in the central directory. XTH's PC `pack_system`
+    // writes raw DEFLATE method 8 without a descriptor (covered by pack_and_extract_round_trip). All cloud
+    // versions must accept both, since players share one cloud folder.
+    #[test]
+    fn xth_java_style_deflate_with_data_descriptor_is_accepted() {
+        let payload = data(4096);
+        let mut archive = pack_system(&payload).unwrap();  // method 8, raw deflate, local sizes set
+        let eocd = archive.len() - EOCD_LEN;
+        let central = u32_at(&archive, eocd + 16).unwrap() as usize;
+        let crc = u32_at(&archive, central + 16).unwrap();
+        let compressed = u32_at(&archive, central + 20).unwrap();
+        let uncompressed = u32_at(&archive, central + 24).unwrap();
+        // UTF-8 (bit 11) | data descriptor (bit 3); local CRC and sizes zero; insert the descriptor before the
+        // central directory and point the EOCD at its new offset.
+        archive[6..8].copy_from_slice(&0x0808u16.to_le_bytes());
+        archive[14..26].fill(0);
+        let mut descriptor = Vec::with_capacity(16);
+        descriptor.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
+        descriptor.extend_from_slice(&crc.to_le_bytes());
+        descriptor.extend_from_slice(&compressed.to_le_bytes());
+        descriptor.extend_from_slice(&uncompressed.to_le_bytes());
+        archive.splice(central..central, descriptor);
+        let new_central = central + 16;
+        archive[eocd + 16 + 16..eocd + 16 + 20].copy_from_slice(&(new_central as u32).to_le_bytes());
+        assert_eq!(extract_system(&archive, payload.len()).unwrap(), payload);
+    }
+
+    #[test]
+    fn xth_pc_style_raw_deflate_is_accepted() {
+        let payload = data(4096);
+        // XTH PC pack_system: method 8, raw deflate, no data descriptor, flags 0.
+        let archive = pack_system(&payload).unwrap();
+        assert_eq!(u16_at(&archive, 6), Some(0));
+        assert_eq!(u16_at(&archive, 8), Some(8));
+        assert_eq!(extract_system(&archive, payload.len()).unwrap(), payload);
+    }
+
+    #[test]
+    fn xth_style_deflate_accepts_the_title_folder_and_backup_too() {
+        let payload = data(4096);
+        let mut archive = build(&[
+            Entry { name: b"0100770008DD8000/", data: b"", method: 0 },
+            Entry { name: b"0100770008DD8000/system", data: &payload, method: 8 },
+            Entry { name: b"0100770008DD8000/system_backup", data: b"old", method: 8 },
+        ])
+        .unwrap();
+        // Make the system entry a data-descriptor entry like Java's ZipOutputStream.
+        let eocd = archive.len() - EOCD_LEN;
+        let central = u32_at(&archive, eocd + 16).unwrap() as usize;
+        let count = u16_at(&archive, eocd + 10).unwrap() as usize;
+        let system_name = b"0100770008DD8000/system";
+        let mut pos = central;
+        let mut found = false;
+        for _ in 0..count {
+            let name_len = u16_at(&archive, pos + 28).unwrap() as usize;
+            let local = u32_at(&archive, pos + 42).unwrap() as usize;
+            let name = &archive[pos + CENTRAL_HEADER..pos + CENTRAL_HEADER + name_len];
+            if name == system_name {
+                let crc = u32_at(&archive, pos + 16).unwrap();
+                let compressed = u32_at(&archive, pos + 20).unwrap();
+                let uncompressed = u32_at(&archive, pos + 24).unwrap();
+                archive[local + 6..local + 8].copy_from_slice(&0x0808u16.to_le_bytes());
+                archive[local + 14..local + 26].fill(0);
+                let mut descriptor = Vec::with_capacity(16);
+                descriptor.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
+                descriptor.extend_from_slice(&crc.to_le_bytes());
+                descriptor.extend_from_slice(&compressed.to_le_bytes());
+                descriptor.extend_from_slice(&uncompressed.to_le_bytes());
+                archive.splice(central..central, descriptor);
+                let new_central = central + 16;
+                // The EOCD moves 16 bytes later; patch its central-directory offset.
+                let eocd2 = eocd + 16;
+                archive[eocd2 + 16..eocd2 + 20].copy_from_slice(&(new_central as u32).to_le_bytes());
+                found = true;
+                break;
+            }
+            let extra = u16_at(&archive, pos + 30).unwrap() as usize;
+            let comment = u16_at(&archive, pos + 32).unwrap() as usize;
+            pos += CENTRAL_HEADER + name_len + extra + comment;
+        }
+        assert!(found, "the test archive lost its system entry");
+        assert_eq!(extract_system(&archive, payload.len()).unwrap(), payload);
+    }
 }
