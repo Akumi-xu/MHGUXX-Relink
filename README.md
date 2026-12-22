@@ -256,9 +256,11 @@ The settings menu has an **Android** tab (the last one) for what the device's fi
   while importing (the files are only moved, never changed). A zip with none of those folders is flagged as not
   looking like a mod, and you can still import it. Close and reopen the app to load the mod.
 - **Vulkan driver:** runs the game on this device's own Vulkan driver (the default) or on one you supply, such as a
-  Mesa Turnip build for Adreno GPUs. **Import driver (.zip)** unpacks a driver zip into `drivers/<name>/` in the app's
-  folder; pick it from the list and the app restarts on it. A driver that can't be opened is logged and the game starts
-  on the system driver. Details: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md).
+  Mesa Turnip build for Adreno GPUs. **Import driver (.zip)** unpacks a driver zip into the app's private internal
+  `drivers/<name>/` and selects it (pick it in the list; the app restarts on it). Only drivers imported in that screen
+  are used: after updating from an older version, pick yours once more (hand-placed `drivers/`, `vulkan_driver.txt` and
+  `MHGU_VK_DRIVER` in `env.txt` no longer choose one). A driver that can't be opened is logged and the game starts on
+  the system driver. Details: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md).
 
 The FPS counter has a **Battery indicator** next to it (Graphics & Audio): off, in the FPS counter's box, or in a box of
 its own.

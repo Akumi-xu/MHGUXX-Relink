@@ -268,9 +268,11 @@ pueden hacer en `Android/data`:
   importarlo. Cierra y vuelve a abrir la app para cargar el mod.
 - **Controlador Vulkan:** ejecuta el juego con el controlador Vulkan del propio dispositivo (por defecto) o con uno que
   aportes tú, como una compilación de Mesa Turnip para GPU Adreno. **Import driver (.zip)** descomprime el zip de un
-  controlador en `drivers/<nombre>/` dentro de la carpeta de la app; elígelo en la lista y la app se reinicia con él.
-  Si un controlador no se puede abrir, se anota en el registro y el juego arranca con el del sistema. Detalles:
-  [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md).
+  controlador en la carpeta interna privada `drivers/<nombre>/` de la app y lo elige (también puedes elegirlo en la
+  lista; la app se reinicia con él). Solo se usan los controladores importados en esa pantalla: tras actualizar desde una
+  versión antigua, elige el tuyo una vez más (un `drivers/` copiado a mano, `vulkan_driver.txt` o `MHGU_VK_DRIVER` en
+  `env.txt` ya no eligen ninguno). Si un controlador no se puede abrir, se anota en el registro y el juego arranca con el
+  del sistema. Detalles: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md).
 
 El contador de FPS tiene un **Indicador de batería** al lado (Gráficos y audio): desactivado, dentro del recuadro del
 contador de FPS o en un recuadro propio.

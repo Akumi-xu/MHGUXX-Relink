@@ -262,6 +262,52 @@ newcomer's slot before the newcomer does keeps it (two claims: neither is kicked
 the same forged hello, probes, flood and slow hello against the 0.23.1 build reached both games, got 20 of 20
 answers, held 20 connections for 5 s, and let a 32 s hello through.
 
+## The rest of that review (2026-12-20, the overview report and the Android one)
+
+Every row that needed no design decision, checked against the code first (some were narrower than reported, a few
+wider), then fixed. Tested: a hidden game with the user's mods (six Forge plugins, HD packs) to a hunt and hits on the
+dummy, the Insert menu and its ini; two instances in a local play Hub with the forged station (scratch-sec), the host
+leaving; the Linux build in WSL to a quest; the Android APK built, not run; `go test -race` for server/; the room,
+ryuldn and test_jit/test_lift tests.
+- Other players and servers: room server ENet memory comes cleared and no message goes back to its sender (it echoed
+  uninitialised heap), its unreliable command kinds are refused (ENetHost.refusedCommands, set by roomsrv.c only),
+  unreliable fragments get the reliable path's checks, its loop gives way to stopping and to the reaper; the crossplay
+  connection is held with a use count while sent on (a send and a leave freed it under each other) and its reader
+  stops on a flag; the bundled Ryujinx server checks the passphrase on connect, takes ids from the OS and hands out no
+  MAC still in use; hit report values within what the game's own hits write (reaction kind <= 0x4b, the rank table;
+  attacker its own slot; f7 0/1; finite floats; sums held at the s16 ends); latch offsets and scale finite; a link's
+  socket is closed by its own reader outside Windows (a number closed under a reader could be the next socket's;
+  Windows' shutdown doesn't wake a blocked recv, tested, so there the closer still closes it) and a station thread of
+  a network already replaced leaves the new one's slot alone (L.netgen); mod lists 3 at once then one a second per
+  link; the welcome's own address must be in the host's /24; room member names terminated; a destroy reason 0-6;
+  friend names without control bytes; chat UTF-8 stepped by the bytes actually there. server/: 2 unconfirmed joins
+  per address per hub, IPv6 limits per /64, UPDATE/MODS the latest one a second, hidden players out of every list
+  (the deployed server is ldn-server-custom: not ported there yet).
+- Android: env.txt takes only a list of switches (android.c env_allowed), not MHGU_GAME_LIB, and the debug command
+  file is off there; a custom Vulkan driver is the app's own choice, kept in its private preferences with the file's
+  SHA-256 (docs/CUSTOM-DRIVERS.md: players re-pick once); a game import refuses a document name with `/` or `..`.
+- Files: forge_imgui.ini is read by the overlay itself and only [Window]/[Table] sections in range reach ImGui; mod
+  and plugin fonts are checked (sizes, tables) before ImGui, and stb_truetype reads a CFF (.otf) font only within its
+  CFF table (imstb_truetype.h "MHGU": the table's length instead of 512 MB, damaged INDEXes and dicts give empty
+  buffers instead of asserts; 0.23.3 had refused mods' CFF fonts outright, which broke WishFinder and the Skill
+  Simulator, Noto CJK .otf subsets: with 1200 byte-mangled copies of their fonts under ASan, stock stb made 4 memory
+  errors and 52 asserts, the patched one none, scratch-sec/linux/stbcff); the updater takes https only and asks GitHub again
+  before trusting a saved release that says there is something to install; movies only mov/H.264/AAC in range; the
+  NSO loader's LZ4 bounded; temporary files created exclusively; UNC and device paths refused as save folders.
+- Mod code reaching the host: a 4 GB guard is reserved after the guest window (PLAT_GUEST_GUARD); IPC counts and
+  buffers, svc handle types, map lengths and SetHeapSize (under g_klock) checked; VLDM/VSTM and odd Q registers bounded
+  in the interpreter (the JIT calls the same ops); libc thunks' spans in the window; texel, texture upload, audio
+  sample count, vsock, am storage and fs paths (no `..`, `\`, `:`) and writes bounded; cmd_ptr only for an allocated
+  extra slot; plugin ImGui: pointer, size and internal fields read-only, enums, buffers and counts range-checked, number
+  formats filtered, no file writes, shell opens or ini/log files (reading: RomFS files and, since 0.23.5, the port's
+  own mhguxx-relink.ini (and the legacy mhgurecomp.ini name), which Better Monster Information reads for its settings and 0.23.3 had refused), an unknown texture id draws nothing; Forge's thread
+  blocks kept on the host; inflate's state checked first (its first version refused a real stream: wnext is unset while
+  there is no window, seen at the title).
+Not done (decisions): the friend secret sent in plain to the hub server, passcodes enforced by the joiner only, direct
+UDP's address exchange on by default, mod/cheat lists shared without a setting, NVN host pointers in guest memory (a
+handle table), the remaining imgui_internal thunks, hardening flags and release builds without the debug switches,
+zstd's version (the reported CVE couldn't be checked), the station <-> player slot map from the game.
+
 ## Internet hubs through a hub server (2026-10-29, branch feat/ldn-server)
 
 Local Play over the internet without port forwarding, for friends (matchmaking key) and strangers (public), through
@@ -2580,6 +2626,28 @@ path can't be completed there. forge.c doesn't start a plugin named "Partial Arc
 it and leaves nativeNX/partial/ as plain files (tests). Checked: the user's four trimmed mods moved into partial/
 folders (7929 archives) give the same 7927 merges in cache/arcmerge, byte for byte, as an independent Python merge;
 quest 101 reached (scratch-partial).
+
+A hunter with no body who can't move (#573, 2026-12-22): the hunter's skeleton is the equipped chest armour's model, looked up
+once when its archive is "done", which counts a failed load as done; a lookup that finds nothing reads as "nothing equipped".
+Forced (body.arc failing for one quest) it gives what the reports show: only the camp, the map marker and the HUD, the game's own
+log of the hunter at 0 0 0. Base game code, no mod needed. Now: (1) runtime/hle/partmodel.c tries every file that
+fails to load again, up to 3 times ("[load]" lines): maps, weapons, monsters, all archives and loose files, at the loader
+thread's close of a file it couldn't load (0xdc7870), with the file opened anew (forced to fail twice each: 6 of 6 map files, 41
+of 41 weapon, monster, hunter and Palico files, 232 of 232 loose ones loaded). The waits are 0.35 s a file at most, and after 20
+files that never loaded nothing is tried again, so it can't go on for ever. It also asks again for a part whose model isn't there, up to 3 times: chest, arms, waist, legs, helmet, hair and face, and
+a Palico's body, eyes, tail, ears and helmet, which the same code loads (each forced to fail: back in the first area). The
+issue's first screenshots are such parts: no legs or hands. Armour without a piece has no archive for it, and every armour,
+hair and face archive the game has holds its model, so an archive that's there with no model found is a failed load; (2) a partial archive whose merge failed was used in the game's place, models missing, for the
+whole session: now the game's is kept and it's logged; the merge's temporary file has the process id in its name (two games
+sharing a cache/ each lost about half the merges, seen on Linux: 268 and 265 of 537; now 537 each) and the move is retried while
+something holds the file; (3) romfs reads that fail are tried 4 times and logged (they read as zeros without a word), and a
+descriptor is never closed under another thread's read. NOT found: what failed on the reporter's PC (Linux, full HD archives, so
+not (2)). Ruled out: late files (reads slowed to 1.5 s each: the loading screen waits), the engine heaps, the request pool, the
+resource table, and the loader's threads (~39,000 loads on Windows, ~11,000 on Linux, none bad). One of the issue's
+screenshots has the area's map missing together with the legs, so what fails isn't particular to armour. Not covered: data that
+is damaged but doesn't make the load fail. Text (.gmd) with a bad header is taken as it is, and a map archive with zeros in
+its middle (m01.arc at 0x20000) has the game write over a mutex and its loader thread wait on it for ever, with (1) off and
+the game's own inflate too. A map whose archives never load crashes the game (no function at 0, lr=81d6cc), also as before.
 
 Forge plugins (runtime/forge.c, interp.c; 2026-10-21): Forge (github.com/Fexty12573/forge) is a loader for code mods:
 its own module (exefs subsdk9) loads .nro plugins from the RomFS folder nativeNX/plugins/ and gives them hooks,

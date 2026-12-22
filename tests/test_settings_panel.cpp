@@ -50,8 +50,15 @@ extern "C" const char *plat_utf8_path(const char *path, char *buf, size_t size) 
 // working, and a real one, if it is ever linked, wins)
 #if defined(__GNUC__) || defined(__clang__)
 extern "C" __attribute__((weak)) bool plat_file_stamp(const char *, uint64_t *, int64_t *, int64_t *) { return false; }
+// (arcmerge.c's retry of a file move: platform.c is not linked in this test either)
+extern "C" __attribute__((weak)) unsigned long plat_process_id(void) { return 1; }
+extern "C" __attribute__((weak)) uint64_t plat_now_ns(void) { return 0; }
+extern "C" __attribute__((weak)) void plat_sleep_until_ns(uint64_t) {}
 #else
 extern "C" bool plat_file_stamp(const char *, uint64_t *, int64_t *, int64_t *) { return false; }
+extern "C" unsigned long plat_process_id(void) { return 1; }
+extern "C" uint64_t plat_now_ns(void) { return 0; }
+extern "C" void plat_sleep_until_ns(uint64_t) {}
 #endif
 extern "C" int ldn_hub_status(const char *, const char *, int *, int *) { return 0; }
 extern "C" void ldn_hub_check(const char *, const char *) {}

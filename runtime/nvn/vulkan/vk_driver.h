@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <vulkan/vulkan.h>
 
-// Reads the choice (`MHGU_VK_DRIVER`, else vulkan_driver.txt) and opens it. False: use the system driver - no choice,
+// Reads the choice (`MHGU_VK_DRIVER`, set by MHGUActivity from its private approved choice) and opens it. False: use the system driver - no choice,
 // a driver that couldn't be opened (logged, and the choice kept), or a start after one that died on the driver (the
 // startup guard, driver_recovery.c: the system driver, and the choice forgotten).
 bool vk_driver_init(void);
