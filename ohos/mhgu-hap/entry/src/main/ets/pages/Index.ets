@@ -63,6 +63,7 @@ struct Index {
   @State showHelp: boolean = false;
   private xc: XComponentController = new XComponentController();
   private ctx: common.UIAbilityContext | null = null;
+  private saveDir: string = '';
 
   @State private playing: boolean = false;
   @State private needPick: boolean = true;
@@ -106,7 +107,7 @@ struct Index {
       try {
         const path: string = mhgu.takeCloudRequest();
         if (path.length > 0) {
-          router.pushUrl({ url: 'pages/Cloud', params: { system: path } });
+          router.pushUrl({ url: 'pages/Cloud', params: { system: path, saveDir: this.saveDir } });
         }
         // 设置面板的导入/导出/文件夹选择请求（Android ImportActivity 对应物）
         const raw: string = mhgu.takeUiRequest();
@@ -676,7 +677,8 @@ private startThermalPoll(): void {
       mhgu.setEnv('MHGU_GAME_DIR', this.gameDir);
       this.errTimer = setInterval(() => this.pollError(), 1500);
       this.startThermalPoll();
-      mhgu.setEnv('MHGU_SAVE_DIR', this.saveDirFor(home));
+      this.saveDir = this.saveDirFor(home);   // 云面板用（跟随真实大小写，安卓 CloudLayout 语义）
+      mhgu.setEnv('MHGU_SAVE_DIR', this.saveDir);
       probe(this.ctx, 'setHome(direct)=' + home + ' MHGU_GAME_DIR=' + this.gameDir);
       hilog.info(DOMAIN, TAG, 'direct home=%{public}s game=%{public}s', home, this.gameDir);
     } catch (e) {

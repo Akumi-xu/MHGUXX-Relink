@@ -22,6 +22,7 @@ const ENCODER: util.TextEncoder = new util.TextEncoder();
 
 class CloudParams {
   system: string = '';
+  saveDir: string = '';   // 实际存档目录（Index.ets 的 saveDirFor：真实大小写），安卓 CloudLayout 同语义
 }
 
 // MHGU 存档的结构校验（对齐安卓 CloudFiles.check）：光看 5,159,100 字节不够，垃圾数据一样能这个大小。
@@ -75,6 +76,7 @@ struct Cloud {
 
   private ctx: common.UIAbilityContext | null = null;
   private systemPath: string = '';
+  private savePath: string = '';   // 实际存档目录（save_0 的父目录）
   private homeDir: string = '';
   private archiveDir: string = '';
   private store: preferences.Preferences | null = null;
@@ -86,6 +88,7 @@ struct Cloud {
   async aboutToAppear(): Promise<void> {
     const p: CloudParams = router.getParams() as CloudParams;
     this.systemPath = p && typeof p.system === 'string' ? p.system : '';
+    if (p && typeof p.saveDir === 'string' && p.saveDir.length > 0) this.savePath = p.saveDir;
     const c: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.ctx = c;
     const nativeHome: string = mhgu.getEnv('MHGU_HOME');
@@ -185,9 +188,10 @@ struct Cloud {
   }
 
   private zipPath(): string {
-    // 大小写必须与 MHGU_SAVE_DIR 一致（.../Saves/save_0/system）：OHOS 文件系统区分大小写，
-    // 小写 'saves' 读不到存档，备份时从这里开始整条链路失败。
-    return this.homeDir + '/Saves/save_0/system';
+    // 跟随实际存档目录（安卓 CloudLayout 语义：ini SaveFolder -> env -> 实际目录），不再硬编码大小写：
+    // OHOS 文件系统区分大小写，猜错就读不到存档、备份整条链路失败。回退旧版 Relink 的 Saves 布局。
+    const base: string = this.savePath.length > 0 ? this.savePath : this.homeDir + '/Saves';
+    return base + '/save_0/system';
   }
 
   // 与安卓 CloudCore 同一个命名：Android_MHGU_<毫秒>.zip（两端上传的文件在云端一眼能分清来源）
