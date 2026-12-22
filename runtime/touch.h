@@ -21,7 +21,8 @@ typedef enum {
     TOUCH_CTL_STICK_L = 0,  // movement stick: base + knob, the left stick's axes
     TOUCH_CTL_STICK_R,      // camera stick: base + knob, the right stick's axes (dragging anywhere else turns it too)
     TOUCH_CTL_A, TOUCH_CTL_B, TOUCH_CTL_X, TOUCH_CTL_Y,
-    TOUCH_CTL_XA,           // X+A pressed together (the weapon's X+A action)
+    TOUCH_CTL_XA,           // X+A button: sends X+A while drawn for weapons that have the action; draws with X only
+                            // while sheathed (x-draw) and for Hammer/Insect Glaive (their X icon)
     TOUCH_CTL_L, TOUCH_CTL_R, TOUCH_CTL_ZL, TOUCH_CTL_ZR,
     TOUCH_CTL_PLUS, TOUCH_CTL_MINUS,
     TOUCH_CTL_DPAD,         // one D-pad (the cross icon): up / down / left / right around its centre

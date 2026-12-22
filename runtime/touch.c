@@ -836,8 +836,14 @@ static int axis_int(float v) {
     return (int)lroundf(s);
 }
 
-// What the held buttons make, XA pressing X and A together. Hidden controls take no touches.
-static uint64_t button_bits_now(void) {
+// What the held buttons make. XA presses the game's X+A action only while the icon really is an X+A icon: once the
+// hunter is drawn, and only for weapons that have a drawn X+A action (Prowler: always). While sheathed the button shows
+// the plain x-draw icon and draws with X; Hammer and Insect Glaive, whose drawn icon is their plain X icon (they have
+// no X+A action), likewise send only X. Sending A together with X there would not match the icon and could trigger an
+// unintended A action on top of the draw/X attack. Unknown weapon keeps X+A (before the hunter is known).
+// (weapon order: actions.h / runtime/touch_icons.h: 0 GS, 2 Hammer, 12 Insect Glaive, 14 Prowler.)
+static uint64_t button_bits_now(int weapon, bool drawn) {
+    enum { WEAPON_HAMMER = 2, WEAPON_INSECT_GLAIVE = 12 };
     static const struct { int ctl; int btn; } map[] = {
         {TOUCH_CTL_A, BTN_A},       {TOUCH_CTL_B, BTN_B},       {TOUCH_CTL_X, BTN_X},     {TOUCH_CTL_Y, BTN_Y},
         {TOUCH_CTL_L, BTN_L},       {TOUCH_CTL_R, BTN_R},       {TOUCH_CTL_ZL, BTN_ZL},   {TOUCH_CTL_ZR, BTN_ZR},
@@ -846,7 +852,12 @@ static uint64_t button_bits_now(void) {
     uint64_t b = 0;
     for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
         if (ctl_held(map[i].ctl)) b |= 1ull << map[i].btn;
-    if (ctl_held(TOUCH_CTL_XA)) b |= (1ull << BTN_X) | (1ull << BTN_A);
+    if (ctl_held(TOUCH_CTL_XA)) {
+        const bool hunter = weapon >= 0 && weapon < 14;
+        const bool plain_x = hunter && (!drawn || weapon == WEAPON_HAMMER || weapon == WEAPON_INSECT_GLAIVE);
+        b |= 1ull << BTN_X;
+        if (!plain_x) b |= 1ull << BTN_A;
+    }
     for (int i = 0; i < TOUCH_COMBO_COUNT; i++)
         if (s_combo_masks[i] && ctl_held(TOUCH_CTL_COMBO1 + i)) b |= s_combo_masks[i];
     return b;
@@ -886,7 +897,7 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
     int ax_r = rx ? *rx : 0, ay_r = ry ? *ry : 0;
 
     // Buttons, XA and the D-pad.
-    b |= button_bits_now();
+    b |= button_bits_now(weapon, drawn);
     b |= dpad_bits_now();
 
     // The left stick: screen y down -> stick y up.

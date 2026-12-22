@@ -904,6 +904,26 @@ static void test_buttons_and_taps(void) {
     frame_zero(&s, -1, false);
     CHECK(s.b == 0, "XA released");
 
+    // XA follows what its icon shows: while sheathed (x-draw) it sends only X, so the draw does not also press A;
+    // while drawn it sends the weapon's X+A action (xa-<weapon>). Hammer (2) and Insect Glaive (12) have no drawn X+A
+    // action and show their X icon, so they send only X too; a Prowler (14) always shows nyan-xa and sends X+A.
+    finger_down_ctl(4, TOUCH_CTL_XA);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == (1ull << BTN_X), "sheathed hunter XA -> X only: %llx", (unsigned long long)s.b);
+    frame_zero(&s, 0, true);
+    CHECK(s.b == ((1ull << BTN_X) | (1ull << BTN_A)), "drawn hunter XA -> X+A: %llx", (unsigned long long)s.b);
+    frame_zero(&s, 2, true);
+    CHECK(s.b == (1ull << BTN_X), "drawn Hammer XA -> X only: %llx", (unsigned long long)s.b);
+    frame_zero(&s, 12, true);
+    CHECK(s.b == (1ull << BTN_X), "drawn Insect Glaive XA -> X only: %llx", (unsigned long long)s.b);
+    frame_zero(&s, 14, false);
+    CHECK(s.b == ((1ull << BTN_X) | (1ull << BTN_A)), "Prowler XA -> X+A: %llx", (unsigned long long)s.b);
+    frame_zero(&s, 14, true);
+    CHECK(s.b == ((1ull << BTN_X) | (1ull << BTN_A)), "drawn Prowler XA -> X+A: %llx", (unsigned long long)s.b);
+    touch_finger_up(4);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == 0, "XA hunter released");
+
     // Multi-touch on the same button: held while any finger holds it
     finger_down_ctl(5, TOUCH_CTL_A);
     finger_down_ctl(6, TOUCH_CTL_A);
