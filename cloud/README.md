@@ -28,7 +28,7 @@
 - 鸿蒙手机（`CloudArchive.snapshotName`，手动上传与存档完成后的自动提示共用）：`Relink_MHGU_<毫秒时间戳>.zip`。
 - Windows / Linux 面板（`runtime/cloud_panel.cpp`）：`Relink_MHGU_<yyyyMMdd_HHmmss_...>.zip`。
 
-同步的**读取端不按前缀过滤**：云端目录里任何 `.zip` 都会被列出、可下载/恢复，包括：
+同步的**读取端不按前缀过滤**：云端目录里任何 `.zip` 都会被列出、可下载/恢复（Android、鸿蒙和 Windows/Linux 桌面端现在都只列出 `.zip`，不区分大小写；目录里的其他文件会被忽略），包括：
 
 - 本项目各平台新上传的 `Relink_*`；
 - XTH 上传的 `OHOS_MHGU_*.zip`、`Android_MHGU_*.zip`、`PC_MHGU_*.zip`；

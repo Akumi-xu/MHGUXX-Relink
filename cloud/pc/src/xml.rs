@@ -161,6 +161,11 @@ fn finish_entry(
     let Some(name) = href_name(&entry.href, prefix) else {
         return;
     };
+    // Like Android and HarmonyOS, the PC list shows only save archives (any name or prefix ending in .zip, case
+    // insensitive); other files in the folder (notes, images, client sync files) are ignored.
+    if name.len() < 4 || !name.as_bytes()[name.len() - 4..].eq_ignore_ascii_case(b".zip") {
+        return;
+    }
     if files.len() >= MAX_LIST {
         *overflow = true;
         return;
@@ -463,10 +468,14 @@ mod tests {
           <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/PC_MHGU_20261129_120000.zip</href></response>
           <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/MHGU_1730000000003.zip</href></response>
           <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/system.zip</href></response>
+          <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/%E6%88%91%E7%9A%84%E5%AD%98%E6%A1%A3.ZIP</href></response>
+          <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/notes.txt</href></response>
+          <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/cover.png</href></response>
+          <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/sub%20folder/</href></response>
         </multistatus>"#;
         let files = parse_propfind(xml.as_bytes(), "MHGU", 100).unwrap();
         let names = names(&files);
-        assert_eq!(names.len(), 6);
+        assert_eq!(names.len(), 7);  // the six styles plus an upper-case .ZIP; .txt/.png/subfolder are skipped
         for expected in [
             "Relink_MHGU_1730000000000.zip",
             "OHOS_MHGU_1730000000001.zip",
@@ -474,9 +483,11 @@ mod tests {
             "PC_MHGU_20261129_120000.zip",
             "MHGU_1730000000003.zip",
             "system.zip",
+            "我的存档.ZIP",
         ] {
             assert!(names.contains(&expected), "missing {expected}: {names:?}");
         }
+        assert!(!names.iter().any(|name| name.ends_with(".txt") || name.ends_with(".png")));
     }
 
     #[test]

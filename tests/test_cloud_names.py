@@ -55,6 +55,7 @@ def main():
     rust = read("cloud/pc/src/dav.rs") + read("cloud/pc/src/xml.rs")
     for name in ["Relink_MHGU_", "OHOS_MHGU_", "Android_MHGU_", "PC_MHGU_", "MHGU_", "system.zip"]:
         check(name in rust, f"Rust naming coverage: {name}")
+    check('eq_ignore_ascii_case(b".zip")' in rust, "PC list must filter to .zip only (case-insensitive)")
     guide = read("cloud/README.md")
     for text in ["Relink_<folder>_<timestamp>.zip", "OHOS_MHGU_", "Android_MHGU_", "PC_MHGU_", "无前缀", "libmhgu_cloud.so"]:
         check(text in guide, f"cloud/README.md must document: {text}")
