@@ -284,3 +284,10 @@ export async function uploadSave(client: WebDavClient, systemPath: string, name:
   await client.upload(CLOUD_FOLDER_MHGU, name, zip.bytes);
   return name;
 }
+
+// 上传一份已校验的内存快照（自动云存档提示用：native cloudSnapshot 在互斥保护下返回的不可变字节）。
+export async function uploadSnapshot(client: WebDavClient, data: Uint8Array, name: string): Promise<string> {
+  const zip: SaveArchive = SaveArchive.fromBytes(data);
+  await client.upload(CLOUD_FOLDER_MHGU, name, zip.bytes);
+  return name;
+}

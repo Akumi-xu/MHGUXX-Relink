@@ -604,7 +604,24 @@ int ui_run(void) {
                 default: break;
             }
             extern void ohos_ui_request(int what, const char *from, const char *to, bool running);
+            extern int mhgu_take_ui_result(void);
+            (void)mhgu_take_ui_result();  // (清掉旧请求残留的结果，避免误判本次完成)
+            // Same as Android: the picker covers the window (away: the renderer draws nothing) and this thread waits
+            // for the shell's result. Without this the game keeps committing while a save is exported, and after an
+            // import it still holds the old files open (Android closes the app after 1, 2, 8, 9, 11).
+            SDL_SetAtomicInt(&away, 1);
             ohos_ui_request(action - 2, from, to, true);
+            int result = 0;
+            for (int waited = 0; result == 0 && waited < 600 * 1000; waited += 20) {
+                result = mhgu_take_ui_result();
+                if (result == 0) SDL_Delay(20);
+            }
+            SDL_SetAtomicInt(&away, 0);
+            if (result == 0) LOG("[ui] OHOS import request %d: no result from the shell (timed out)\n", action - 2);
+            else if (result == 1 && (action <= 4 || action >= 10)) {
+                LOG("[ui] imported: closing\n");
+                rt_exit(EXIT_NORMAL);
+            }
         }
 #endif
 #endif

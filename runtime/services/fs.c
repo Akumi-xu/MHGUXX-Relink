@@ -162,6 +162,39 @@ JNIEXPORT jbyteArray JNICALL Java_io_github_morerokk_mhguxxrelink_MHGUActivity_n
     return result;
 }
 #endif  // __ANDROID__ (nativeCloudSaveSnapshot)
+
+#ifdef __OHOS__
+// OHOS equivalent of MHGUActivity.nativeCloudSaveSnapshot: the live system file (0x4eb8bc bytes) when no save
+// write or commit is in progress (same cloud_save_mu / fs_writing / cloud_system_committed guard as Android).
+// Returns a malloc'd buffer the caller frees, or NULL when busy/none. Exposed through NAPI as mhgu.cloudSnapshot().
+unsigned char *mhgu_ohos_cloud_snapshot(size_t *out_size) {
+    if (out_size) *out_size = 0;
+    unsigned char *result = NULL;
+    pthread_mutex_lock(&cloud_save_mu);
+    if (!fs_writing() && !cloud_system_committed) {
+        const char *folder = getenv("MHGU_SAVE_DIR");
+        if (!folder || !*folder) folder = g_save_dir;
+        char slot[1100], path[1200];
+        snprintf(slot, sizeof slot, "%s/save_0", folder ? folder : "");
+        snprintf(path, sizeof path, "%s/system", slot);
+        FILE *file = fopen(path, "rb");
+        struct stat st;
+        if (file && !fstat(fileno(file), &st) && st.st_size == 0x4eb8bc) {
+            size_t size = (size_t)st.st_size;
+            unsigned char *data = malloc(size);
+            if (data && fread(data, 1, size, file) == size) {
+                result = data;
+                if (out_size) *out_size = size;
+            } else {
+                free(data);
+            }
+        }
+        if (file) fclose(file);
+    }
+    pthread_mutex_unlock(&cloud_save_mu);
+    return result;
+}
+#endif  // __OHOS__ (mhgu_ohos_cloud_snapshot)
 #endif  // __ANDROID__ || __OHOS__ (the shared auto cloud save state machine)
 
 static double now_ms(void) {

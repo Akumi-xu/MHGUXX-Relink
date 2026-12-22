@@ -10,7 +10,7 @@
 // 由于这版 OHOS 上 native 写不了玩家选的 Download 目录（READ_WRITE_DOWNLOAD_DIRECTORY 不可授予），
 // 游戏文件走「直读」（MHGU_GAME_DIR 指过去，只读），这里只实现真正需要的：存档导入导出 + mod + 文件夹选择。
 import { common } from '@kit.AbilityKit';
-import { picker, fileIo as fs, fileUri, fileShare } from '@kit.CoreFileKit';
+import { picker, fileIo as fs, fileUri, fileShare, statfs } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { promptAction } from '@kit.ArkUI';
 import { zlib } from '@kit.BasicServicesKit';
@@ -293,10 +293,13 @@ async function askModFix(plan: ModPlan): Promise<string> {
   return r.index === 2 ? 'fix' : 'asis';
 }
 
+let lastPickedUri: string = '';
+
 async function pickFolder(ctx: common.UIAbilityContext): Promise<string> {
   const options = new picker.DocumentSelectOptions();
   options.selectMode = picker.DocumentSelectMode.FOLDER;
   const uris: string[] = await new picker.DocumentViewPicker(ctx).select(options);
+  lastPickedUri = uris.length > 0 ? uris[0] : '';
   if (uris.length === 0) return '';
   const pol: fileShare.PolicyInfo[] = [{
     uri: uris[0],
@@ -337,17 +340,57 @@ export async function executeUiRequest(
   };
   try {
     switch (req.what) {
-      case 1: {  // 导入游戏文件：从选中的文件夹拷 <files>/data（Android 同款）
+      case 1: {  // 导入游戏文件：选含 exefs/ 与 romfs/ 的文件夹 → 拷到 data/import.part → 校验 → 原子替换
         const from: string = await pickFolder(ctx);
         if (!from) return { result: 2, status: '已取消导入游戏文件' };
         if (!fs.accessSync(from + '/exefs/main')) return { result: 3, status: '所选文件夹缺 exefs/main' };
+        let hasRomfs: boolean = false;
+        try { hasRomfs = fs.statSync(from + '/romfs').isDirectory(); } catch (e) { hasRomfs = false; }
+        if (!hasRomfs) return { result: 3, status: '所选文件夹缺 romfs/（需要同时有 exefs/ 与 romfs/）' };
         const dstData: string = home + '/data';
-        const newer1: string[] = scanNewer(from, dstData);
-        const replace1: boolean = newer1.length > 0 ? await askReplace(newer1, dstData) : false;
+        // 空间检查（安卓 StatFs + 200MB 余量；statfs 不可用时跳过）
+        let totalBytes: number = 0;
+        const countTree = (root: string): void => {
+          try {
+            for (const name of fs.listFileSync(root)) {
+              const p: string = root + '/' + name;
+              const st1: fs.Stat = fs.statSync(p);
+              if (st1.isDirectory()) countTree(p); else totalBytes += st1.size;
+            }
+          } catch (e) { /* ignore */ }
+        };
+        countTree(from + '/exefs');
+        countTree(from + '/romfs');
+        try {
+          const free: number = await statfs.getFreeSize(home);
+          const margin: number = 200 * 1024 * 1024;
+          if (free < totalBytes + margin) {
+            return { result: 3, status: '空间不足：需要 ' + Math.ceil(totalBytes / 1048576) + ' MB，可用 ' +
+              Math.floor(free / 1048576) + ' MB' };
+          }
+        } catch (e) { /* statfs unavailable: skip */ }
+        const part: string = dstData + '/import.part';
+        rmrf(part);
+        fs.mkdirSync(part, true);
         const st: CopyStats = { copied: 0, kept: 0, replaced: 0, failed: 0 };
-        const n: number = copyDir(from, dstData, replace1, st, prog);
-        return { result: 1, status: '游戏文件已导入：新增 ' + n + ' 个，已存在保留 ' + st.kept + ' 个' +
-          (st.failed > 0 ? '，失败 ' + st.failed + ' 个' : '') + '，请重启游戏' };
+        copyDir(from + '/exefs', part + '/exefs', true, st, prog);
+        copyDir(from + '/romfs', part + '/romfs', true, st, prog);
+        if (st.failed > 0) {
+          rmrf(part);
+          return { result: 3, status: '导入失败：' + st.failed + ' 个文件拷贝失败，已回滚' };
+        }
+        // 替换：旧 exefs/romfs 删掉 → 新目录 rename 到位（安卓 importGame 同款）
+        try {
+          rmrf(dstData + '/exefs');
+          rmrf(dstData + '/romfs');
+          fs.renameSync(part + '/exefs', dstData + '/exefs');
+          fs.renameSync(part + '/romfs', dstData + '/romfs');
+        } catch (e) {
+          rmrf(part);
+          return { result: 3, status: '替换游戏文件失败：' + JSON.stringify(e) };
+        }
+        rmrf(part);
+        return { result: 1, status: '游戏文件已导入（' + (st.copied + st.replaced) + ' 个文件），请重启游戏' };
       }
       case 2: {  // 导入存档：选 system 文件 → 校验大小 → 暂存 .import.part → 旧档改名 → 原子替换
         const options = new picker.DocumentSelectOptions();
@@ -495,6 +538,14 @@ export async function executeUiRequest(
       case 8: {  // 选配置文件（设置/存档/mod 都在里面）：启动器与设置面板共用同一个 picker
         const from: string = await pickFolder(ctx);
         if (!from) return { result: 2, status: '已取消选择配置文件夹' };
+        // 启动器 preferences 同步（否则下次启动 Index 又用旧 cfgDir 覆盖 MHGU_HOME）
+        try {
+          const pref8: preferences.Preferences = await preferences.getPreferences(ctx, 'mhgu_launcher');
+          await pref8.put('config_dir', from);
+          await pref8.put('config_uri', lastPickedUri);
+          await pref8.put('direct_mode', '0');
+          await pref8.flush();
+        } catch (e) { /* ignore */ }
         mhgu.pickFolder(8, from);
         return { result: 1, status: '配置文件夹: ' + from + '（点「保存」后重启生效）' };
       }

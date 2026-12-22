@@ -236,6 +236,30 @@ static napi_value PickFolder(napi_env env, napi_callback_info info) {
   return undef;
 }
 
+// 自动云上传的快照：与 Android nativeCloudSaveSnapshot 等价（cloud_save_mu + fs_writing 保护下读活存档）。
+// 返回 ArrayBuffer（0 字节 = 正在保存/读不到，调用方稍后重试）。
+static napi_value CloudSnapshot(napi_env env, napi_callback_info info) {
+  (void)info;
+  unsigned char *data = nullptr;
+  size_t size = 0;
+  if (g_core != nullptr) {
+    using Fn = unsigned char *(*)(size_t *);
+    auto fn = reinterpret_cast<Fn>(dlsym(g_core, "mhgu_ohos_cloud_snapshot"));
+    if (fn != nullptr) data = fn(&size);
+  }
+  napi_value ab = nullptr;
+  void *out = nullptr;
+  if (napi_create_arraybuffer(env, data ? size : 0, &out, &ab) != napi_ok) {
+    if (data) free(data);
+    napi_value undef = nullptr;
+    napi_get_undefined(env, &undef);
+    return undef;
+  }
+  if (data && size > 0 && out != nullptr) memcpy(out, data, size);
+  if (data) free(data);
+  return ab;
+}
+
 // 设置面板的导入/导出/文件夹选择请求：native 排队 -> ArkTS 取走执行
 static napi_value TakeUiRequest(napi_env env, napi_callback_info info) {
   (void)info;
@@ -467,6 +491,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     {"iniGet", nullptr, IniGet, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"iniSet", nullptr, IniSet, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"takeUiRequest", nullptr, TakeUiRequest, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"cloudSnapshot", nullptr, CloudSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"finishUiRequest", nullptr, FinishUi, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"imeInput", nullptr, ImeInput, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"thermal", nullptr, Thermal, nullptr, nullptr, nullptr, napi_default, nullptr},

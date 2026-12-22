@@ -97,6 +97,14 @@ const char *android_home(void) {
     return home_dir;
 }
 
+// The settings panel's Files folder picker changes the files folder at run time (what=8): update the cached
+// android_home() value together with the environment, so the two paths (getenv vs android_home) never disagree.
+void ohos_set_home(const char *dir) {
+    if (!dir || !*dir) return;
+    setenv("MHGU_HOME", dir, 1);
+    snprintf(home_dir, sizeof home_dir, "%s", dir);
+}
+
 void android_load_env(void) {
     char path[1100];
     snprintf(path, sizeof path, "%s/env.txt", android_home());

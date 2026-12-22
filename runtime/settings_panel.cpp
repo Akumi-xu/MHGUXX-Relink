@@ -50,6 +50,7 @@ extern "C" const char *g_save_dir;
 // OHOS: the ArkTS shell owns the cloud panel (as Android's Java CloudActivity does). Ask it through the action channel
 // (ui.c exposes the path via a native getter), the shell polls it and opens the page on its UI thread.
 extern "C" void ohos_cloud_request(const char *save_path);
+extern "C" void ohos_set_home(const char *dir);
 #else
 #include "cloud_panel.h"
 #endif
@@ -4764,7 +4765,7 @@ void settings_panel(bool *open) {
 #ifdef MHGU_OHOS
         // The shell also offers 8 (the files folder = MHGU_HOME) and 11 (the save backups' folder). Without these the
         // picker ran, the player chose a folder, and nothing happened (the flag was already cleared by the take).
-        if (which == 8) setenv("MHGU_HOME", folder, 1);  // (applies on the next start: MHGU_HOME is read at boot)
+        if (which == 8) ohos_set_home(folder);
         if (which == 11) SDL_strlcpy(s.draft.backup_location, folder, sizeof s.draft.backup_location);
 #endif
 #else

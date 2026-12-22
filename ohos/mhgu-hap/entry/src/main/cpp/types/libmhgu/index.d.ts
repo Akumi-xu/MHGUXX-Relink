@@ -7,6 +7,7 @@ export const key: (scancode: number, keycode: number, down: number) => number;
 export const pullError: () => string;
 export const appEvent: (state: number) => number;
 export const takeCloudRequest: () => string;
+export const cloudSnapshot: () => ArrayBuffer;
 export const iniGet: (section: string, key: string) => string;
 export const iniSet: (section: string, key: string, value: string) => number;
 export const takeUiRequest: () => string;

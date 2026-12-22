@@ -33,6 +33,17 @@
 | 22 | OHOS 只留温度时 overlay 提前 return（温度窗口永不出现） | `overlay.cpp:1227` | 同扩守卫 |
 | 23 | OHOS 从不发 WINDOW_FOCUS_LOST/GAINED → 切后台继续出声、按键残留 | `ohos_input.c` mhgu_ohos_app | 同时推 FOCUS_LOST/GAINED |
 
+## 一之二、第二轮已修（本提交）
+
+| # | 问题 | 位置 | 修法 |
+|---|---|---|---|
+| 24 | 旋转/折叠后永久黑屏：surface-lost 恢复全在 `#ifdef __ANDROID__` | `runtime/nvn/vulkan/device.c` | 把 `surface_lost`/`SURFACE_CHECK`/`surface_ready`/`surface_destroy`/acquire/present 的检查扩到 `__OHOS__`；OHOS 用窗口属性里的当前 `OHNativeWindow` 直接 `vkCreateSurfaceOHOS`（`SDL_OHOS_SetWindow` 旋转后只更新属性、不更新 `window->internal`，走 `SDL_Vulkan_CreateSurface` 会用旧指针）；双屏的 `second_display_game_window*` 仍限 Android |
+| 25 | 导入/选目录不置 `away`、不等结果、导入后不退出应用 | `runtime/ui.c` OHOS 分支 | 置 `away=1`（渲染器不画）→ 发请求 → 阻塞等 `mhgu_take_ui_result()`（超时 600s）→ `away=0`；结果 1 且 what∈{1,2,8,9,11} 时 `rt_exit`（对齐 Android） |
+| 26 | 自动云上传无快照保护（提示弹出期间游戏可能正在保存） | `runtime/services/fs.c` + `napi_init.cpp` + `Index.ets` | 新增 `mhgu_ohos_cloud_snapshot()`（与 Android `nativeCloudSaveSnapshot` 同用 `cloud_save_mu`/`fs_writing`/`cloud_system_committed`）→ NAPI `cloudSnapshot()` → ArkTS 重试 10×200ms 取快照，`uploadSnapshot` 上传内存字节 |
+| 27 | 导入游戏文件无事务/无空间检查/少 `romfs` 校验 | `UiRequests.ets` case 1 | 要求 `exefs/main` + `romfs/` 目录；`statfs.getFreeSize` + 200MB 余量；拷到 `data/import.part` → 失败回滚 → 旧 exefs/romfs 删掉 → rename 到位 |
+| 28 | 运行中改 `MHGU_HOME` 双家目录（`ohos.c` 的 `home_dir` 缓存不失效） | `runtime/platform/ohos.c` + `settings_panel.cpp` | 新增 `ohos_set_home()` 同时更新缓存与环境变量；设置面板 what=8 调它 |
+| 29 | 设置面板选配置文件夹后启动器 preferences 不更新（重启被旧 cfgDir 覆盖） | `UiRequests.ets` case 8 | 同步写 `mhgu_launcher` 的 config_dir/config_uri/direct_mode |
+
 ## 二、未修（已核实，按严重度）
 
 ### 严重

@@ -8,7 +8,7 @@ import { inputMethod } from '@kit.IMEKit';
 import { router } from '@kit.ArkUI';
 import mhgu from 'libmhgu.so';
 import { parseUiRequest, executeUiRequest } from '../common/UiRequests';
-import { uploadSave, snapshotName } from '../common/CloudArchive';
+import { uploadSnapshot, snapshotName } from '../common/CloudArchive';
 import { applyPending } from '../common/CloudCore';
 import { WebDavClient } from '../common/WebDav';
 import { decryptSecretEx, DecryptResult } from '../common/SecureStore';
@@ -236,12 +236,27 @@ private startThermalPoll(): void {
     });
   }
 
+  // 与 Android CloudSavePrompt.upload 相同：native 快照（cloud_save_mu + fs_writing 保护下读取活存档），
+  // 正在保存时返回空，重试 10 次 × 200ms；不再由 ArkTS 直接读活文件（提示弹出期间游戏可能正在保存）。
+  private async takeCloudSnapshot(): Promise<Uint8Array> {
+    for (let attempt: number = 0; attempt < 10; attempt++) {
+      const ab: ArrayBuffer = mhgu.cloudSnapshot();
+      if (ab.byteLength > 0) return new Uint8Array(ab);
+      await new Promise<void>((resolve: () => void) => {
+        setTimeout(() => { resolve(); }, 200);
+      });
+    }
+    throw new Error('save busy');
+  }
+
   private doCloudUpload(systemPath: string, email: string, password: string): void {
     if (this.cloudUploading) return;
     this.cloudUploading = true;
     this.status = '正在上传云存档…';
     const client = new WebDavClient(email, password);
-    uploadSave(client, systemPath, snapshotName()).then((name: string) => {
+    this.takeCloudSnapshot().then((data: Uint8Array) => {
+      return uploadSnapshot(client, data, snapshotName());
+    }).then((name: string) => {
       this.cloudUploading = false;
       this.cloudAsking = false;
       this.status = '云存档已上传：' + name;
