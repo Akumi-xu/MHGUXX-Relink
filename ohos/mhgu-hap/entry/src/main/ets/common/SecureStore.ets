@@ -47,7 +47,8 @@ function cipherOptions(iv: Uint8Array, data?: Uint8Array): huks.HuksOptions {
       huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_ENCRYPT | huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_DECRYPT),
     param(huks.HuksTag.HUKS_TAG_BLOCK_MODE, huks.HuksCipherMode.HUKS_MODE_GCM),
     param(huks.HuksTag.HUKS_TAG_PADDING, huks.HuksKeyPadding.HUKS_PADDING_NONE),
-    param(huks.HuksTag.HUKS_TAG_IV, iv),
+    // GCM 的 IV 参数是 HUKS_TAG_NONCE（HUKS_TAG_IV 是 CBC 等块的）：传错 tag = "Invalid parameters."
+    param(huks.HuksTag.HUKS_TAG_NONCE, iv),
     param(huks.HuksTag.HUKS_TAG_AE_TAG_LEN, AE_TAG_BYTES)
   ];
   const options: huks.HuksOptions = { properties };

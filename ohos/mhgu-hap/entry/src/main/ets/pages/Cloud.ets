@@ -375,7 +375,7 @@ struct Cloud {
       Column({ space: 3 }) {
         Text(title).fontSize(17).fontColor('#F2EED8')
         if (subtitle.length > 0) {
-          Text(subtitle).fontSize(11).fontColor('#8FA398')
+          Text(subtitle).fontSize(11).fontColor('#A8B8AF')
         }
       }
       .alignItems(HorizontalAlign.Start)
@@ -428,12 +428,13 @@ struct Cloud {
       } else if (this.page === 'settings') {
         Text('邮箱').fontSize(13).fontColor('#A8B8AF')
         TextInput({ text: this.email, placeholder: '坚果云登录邮箱' })
+          .placeholderColor('#A8B8AF').caretColor('#DEB243')
           .width('100%').height(42).backgroundColor('#18231F').fontColor('#F2EED8')
           .onChange((v: string) => { this.email = v; })
         Text('应用密码（不是登录密码）').fontSize(13).fontColor('#A8B8AF')
         TextInput({ text: this.password, placeholder: '坚果云第三方应用密码' })
-          .type(InputType.Password).width('100%').height(42)
-          .backgroundColor('#18231F').fontColor('#F2EED8')
+          .type(InputType.Password).placeholderColor('#A8B8AF').caretColor('#DEB243')
+          .width('100%').height(42).backgroundColor('#18231F').fontColor('#F2EED8')
           .onChange((v: string) => { this.password = v; })
         Row({ space: 10 }) {
           Button('保存').layoutWeight(1).enabled(!this.busy).onClick(() => { this.saveCredentials(); })
