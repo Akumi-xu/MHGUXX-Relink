@@ -22,7 +22,7 @@ function stamp(): string {
     + p(d.getMinutes()) + p(d.getSeconds());
 }
 
-// 上传文件名：OHOS_MHGU_<毫秒>.zip（与 XTH 端上传的命名一致，云端一眼分清来源）
+// 上传文件名：OHOS_MHGU_<毫秒>.zip（按平台加前缀，云端一眼分清来源）
 export function snapshotName(): string {
   return 'OHOS_' + CLOUD_FOLDER_MHGU + '_' + Date.now() + '.zip';
 }

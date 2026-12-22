@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 MHGU-Relink contributors
+// Copyright (c) 2026 MHGUXX-Relink contributors
 // Ported byte-for-byte from android/java/io/github/mhsave/SaveConverter.java.
 
 export const SIZE_MHGU: number = 5159100;

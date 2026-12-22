@@ -141,13 +141,6 @@ struct Cloud {
       this.store = preferences.getPreferencesSync(c, { name: PREF_STORE });
       this.email = String(this.store.getSync(K_EMAIL, ''));
       const storedPw: string = String(this.store.getSync(K_PASSWORD, ''));
-      // 探针：重进后密码为空的直接证据（stored 长度/头 12 字符 + 解密结果）
-      try {
-        const f = fs.openSync(this.homeDir + '/mhgu_sec.log', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
-        fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] [cred] aboutToAppear stored='
-          + storedPw.length + 'ch head=' + (storedPw.length > 12 ? storedPw.substring(0, 12) : storedPw) + '\n');
-        fs.closeSync(f.fd);
-      } catch (e1) { /* ignore */ }
       if (storedPw.length > 0) {
         const dec: DecryptResult = await decryptSecretEx(storedPw);
         if (dec.ok) {
@@ -233,13 +226,6 @@ struct Cloud {
       const done: string = await job(flag);
       if (!flag.cancelled) this.status = done.length > 0 ? done : label + '完成';
     } catch (e) {
-      // 异常堆栈落盘（Error.stack 精确到函数与行号）：定位 getIndex/viewSize 这类 TypedArray 越界
-      try {
-        const st: string = (e as Error).stack ?? '';
-        const f = fs.openSync(this.homeDir + '/mhgu_sec.log', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
-        fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] [stack] ' + label + ': ' + errText(e) + '\n' + st + '\n');
-        fs.closeSync(f.fd);
-      } catch (e0) { /* ignore */ }
       this.status = '操作失败 · ' + errText(e);
     } finally {
       this.busy = false;
@@ -248,34 +234,19 @@ struct Cloud {
   }
 
   private async saveCredentials(): Promise<void> {
-    // 每步探针写文件（hilog 的 app info 级日常模式会被系统过滤，实测拉不到）
-    const step = (m: string): void => {
-      hilog.info(0x0000, 'SEC', '%{public}s', m);
-      try {
-        const f = fs.openSync(this.homeDir + '/mhgu_sec.log', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
-        fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] [cred] ' + m + '\n');
-        fs.closeSync(f.fd);
-      } catch (e0) { /* ignore */ }
-    };
     try {
-      if (!this.store) { step('store is null'); return; }
-      step('put email=' + this.email.trim().length + 'ch');
+      if (!this.store) return;
       this.store.putSync(K_EMAIL, this.email.trim());
       const pw: string = this.password.trim();
-      step('encrypt pw=' + pw.length + 'ch');
       const sealed: string = await encryptSecret(pw);
-      step('encrypt done sealed.len=' + sealed.length + ' head=' + (sealed.length > 12 ? sealed.substring(0, 12) : sealed));
       this.store.putSync(K_PASSWORD, sealed);
-      step('put password ok, stored head=' + (sealed.length > 12 ? sealed.substring(0, 12) : sealed));
       await this.store.flush();
-      step('flush ok');
       this.status = '已保存';
       if (this.pwdProblem.length > 0) {
         // 重新保存成功后清掉旧警告
         this.pwdProblem = '';
       }
     } catch (e) {
-      step('saveCredentials FAIL: ' + (e as BusinessError).message);
       this.status = '保存失败：' + errText(e);
     }
   }

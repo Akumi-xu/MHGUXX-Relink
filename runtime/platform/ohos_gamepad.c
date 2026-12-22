@@ -1,6 +1,5 @@
 // Game Controller Kit (API 21+) -> the runtime's virtual Xbox gamepad.
-// Device detection, button mapping and axis decoding follow NX2Harmony's proven OHOS backend
-// (backends/KSA/native-harmonyos/ohos/frontend_gamepad_ohos.c): the Kit is loaded with dlopen, every
+// Device detection, button mapping and axis decoding: the Kit is loaded with dlopen, every
 // accessor is resolved with dlsym, axes are decoded by GetAxisSourceType (not by which monitor fired),
 // and a trigger's value is taken as the largest of all trigger-like axes. The decoded state is forwarded
 // to core_gamepad(), which drives the SDL virtual pad this runtime reads.
@@ -84,7 +83,7 @@ static double get(axis_get_fn f, const struct GamePad_AxisEvent *e) {
 
 
 static double axabs(double v) { return v < 0 ? -v : v; }
-static double axis_unit(double v) {           // -1..1, or raw 8/16-bit scaled down (NX2Harmony)
+static double axis_unit(double v) {           // -1..1, or raw 8/16-bit scaled down
     if (axabs(v) > 1.0001) v /= (axabs(v) <= 255.5 ? 255.0 : 32767.0);
     return v > 1 ? 1 : v < -1 ? -1 : v;
 }
@@ -148,7 +147,7 @@ static void on_axis(const struct GamePad_AxisEvent *e) {
 // ---- devices: only real gamepads matter (a watch is reported by the Kit as unknown) --------------
 static void on_device(const struct GameDevice_DeviceEvent *e) { (void)e; note_pad_input(); }
 
-// ---- register everything once, resolved at run time (NX2Harmony style) --------------------------
+// ---- register everything once, resolved at run time --------------------------------
 static bool g_monitors_registered = false;
 static void ensure_monitors(void) {
     if (g_monitors_registered) return;

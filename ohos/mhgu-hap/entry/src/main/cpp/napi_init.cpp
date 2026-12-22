@@ -4,7 +4,6 @@
 #include <stdlib.h>
 
 #include <cstring>
-#include <cstdarg>
 #include <cstdio>
 #include <sys/stat.h>
 
@@ -20,23 +19,6 @@
 namespace {
 void *g_core = nullptr;
 
-// File log next to the runtime's own (MHGU_HOME): hilog lines from an app do not always reach `hilog -x`, and a
-// crash report is unreadable from the shell; a plain file survives both.
-static void flog(const char *fmt, ...) {
-  static const char *const dirs[] = {"MHGU_HOME", "HOME", "OHOS_BOOT_LOG"};
-  char path[1100];
-  FILE *f = NULL;
-  const char *home = getenv("MHGU_HOME");
-  if (home && *home) { snprintf(path, sizeof(path), "%s/ohos_boot.log", home); f = fopen(path, "a"); }
-  if (!f) { f = fopen("/data/storage/el2/base/haps/entry/files/ohos_boot.log", "a"); }
-  if (!f) { f = fopen("/data/local/tmp/ohos_boot.log", "a"); }
-  if (!f) return;
-  va_list ap;
-  va_start(ap, fmt);
-  vfprintf(f, fmt, ap);
-  va_end(ap);
-  fclose(f);
-}
 using StartFn = int (*)(const char *, int, int);
 using ResizeFn = void (*)(int, int);
 }  // namespace
@@ -63,7 +45,6 @@ static napi_value SetHome(napi_env env, napi_callback_info info) {
   }
   setenv("MHGU_HOME", dir, 1);
   LOGI("setHome %{public}s", dir);
-  flog("[shell] setHome=%s\n", dir);
   napi_value undef = nullptr;
   napi_get_undefined(env, &undef);
   return undef;
@@ -78,7 +59,6 @@ static napi_value SetEnv(napi_env env, napi_callback_info info) {
   if (argc >= 1) { size_t n = 0; napi_get_value_string_utf8(env, argv[0], k, sizeof(k), &n); }
   if (argc >= 2) { size_t n = 0; napi_get_value_string_utf8(env, argv[1], v, sizeof(v), &n); }
   if (k[0]) setenv(k, v, 1);
-  flog("[shell] env %s=%s\n", k, v);
   napi_value undef = nullptr;
   napi_get_undefined(env, &undef);
   return undef;
@@ -361,17 +341,13 @@ static napi_value Start(napi_env env, napi_callback_info info) {
   if (argc >= 3) napi_get_value_int32(env, argv[2], &h);
   LOGI("start surfaceId=%{public}s %{public}dx%{public}d", sid, w, h);
   int rc = -1;
-  flog("[shell] start sid=%s %dx%d -> dlopen\n", sid, w, h);
   if (LoadCore()) {
-    flog("[shell] core loaded\n");
     auto fn = reinterpret_cast<StartFn>(dlsym(g_core, "mhgu_ohos_start"));
     if (fn == nullptr) {
       LOGE("mhgu_ohos_start missing: %{public}s", dlerror());
       rc = -2;
     } else {
-      flog("[shell] calling mhgu_ohos_start\n");
       rc = fn(sid, w, h);
-      flog("[shell] mhgu_ohos_start rc=%d\n", rc);
     }
   }
   napi_value out = nullptr;
@@ -389,7 +365,7 @@ static napi_value Stop(napi_env env, napi_callback_info info) {
 
 EXTERN_C_START
 
-// ---- zip method 8 条目的 raw inflate（兼容 XTH 打包的压缩存档）----
+// ---- zip method 8 条目的 raw inflate（兼容 deflate 压缩的云存档 zip）----
 // zlib 符号从 libmhgucore.so 里 dlsym（游戏核心链接了 zlib）；z_stream 用标准 64 位布局。
 struct MhguZStream {
   const unsigned char* next_in; unsigned int avail_in; unsigned long total_in;

@@ -59,7 +59,7 @@ bool ui_action_failed(void) { return SDL_SetAtomicInt(&action_failed, 0) != 0; }
 static bool restart_application(void) {
 #if defined(MHGU_OHOS)
     // OHOS: the runtime and the ArkTS shell are one app process. Ask the shell (UI request channel, what = 99) to
-    // call UIAbilityContext.restartApp(); the system restarts the process. Same as XTH's port.
+    // call UIAbilityContext.restartApp(); the system restarts the process.
     extern void ohos_ui_request(int what, const char *from, const char *to, bool running);
     ohos_ui_request(99, "", "", true);
     LOG("[ui] restart: asked the ArkTS shell to restart the app\n");

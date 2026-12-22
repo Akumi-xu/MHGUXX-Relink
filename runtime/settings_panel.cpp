@@ -633,7 +633,7 @@ void first_page(int page) {
     s.error.clear();
 }
 #ifdef MHGU_OHOS
-// ---- Chinese phone layout (OHOS): mirror the old MHGU-Relink screenshot. Everything here is presentation only;
+// ---- Chinese phone layout (OHOS): match the Android phone menu layout. Everything here is presentation only;
 // the page index still drives the same settings via page_rows()/first_page() as every other platform. ----
 // Display names for the (unchanged) pages, keyed by the same index as `pages[]` below. The old phone menu shows
 // eight Chinese tabs; the new base has ten pages, so the extra ones (Friends/Misc/Menu Options/OHOS) keep their

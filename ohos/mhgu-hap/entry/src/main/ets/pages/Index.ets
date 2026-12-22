@@ -37,16 +37,6 @@ function mkdirs(path: string): void {
   } catch (e) { /* best effort */ }
 }
 
-function probe(ctx: Object | null, line: string): void {
-  if (ctx === null) return;
-  try {
-    const path = (ctx as common.UIAbilityContext).filesDir + '/ark_probe.log';
-    const f = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.APPEND);
-    fs.writeSync(f.fd, line + '\n');
-    fs.closeSync(f);
-  } catch (e) { /* 探针本身失败不算错误，这里只吞掉 */ }
-}
-
 function exists(p: string): boolean {
   try {
     return fs.accessSync(p);
@@ -91,7 +81,6 @@ struct Index {
     const c = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.ctx = c;
     this.cfgDir = c.filesDir + '/home'; // 默认沙箱；玩家在启动器选了真实文件夹后 cfgDir 换成 FileUri.path 直读
-    probe(c, 'Index.aboutToAppear filesDir=' + c.filesDir);
     this.offerCrashLog(c);
     this.bootstrap();
     this.pollCloud();
@@ -99,7 +88,6 @@ struct Index {
 
   aboutToDisappear(): void {
     // 只是切后台/弹系统窗时不要停：Android 的 SDL Activity 在这些情况下只 pause。真正退出走返回键。
-    probe(this.ctx, 'Index.aboutToDisappear (runtime kept)');
   }
 
   // 设置面板的 MHGU CLOUD 行由 native 置标志；取到存档路径后进入独立云面板页。
@@ -141,7 +129,6 @@ struct Index {
           executeUiRequest(req, this.ctx, realHome,
             (text: string) => { this.status = text; }, realSaveDir).then((r) => {
             this.status = r.status;
-            probe(this.ctx, 'uiRequest ' + req.what + ' -> ' + r.result + ' ' + r.status);
             try { mhgu.finishUiRequest(r.result); } catch (e) { /* ignore */ }
           });
         }
@@ -149,7 +136,7 @@ struct Index {
     }, 500);
   }
 
-// 每 2 秒把电池温度(0.1°C)与 thermal level 推给 native（同 XTH：batteryInfo.batteryTemperature +
+// 每 2 秒把电池温度(0.1°C)与 thermal level 推给 native（batteryInfo.batteryTemperature +
 // thermal.getLevel()）。游戏 overlay 的温度显示设置（显示设置页的 Temperature）从这里拿数据。
 private startThermalPoll(): void {
   const tick = (): void => {
@@ -182,17 +169,13 @@ private startThermalPoll(): void {
           ctrl.on('insertText', (text: string): void => { mhgu.imeInput(text, 0); });
           ctrl.on('deleteLeft', (_len: number): void => { mhgu.imeInput('', 1); });
           ctrl.on('deleteRight', (_len: number): void => { mhgu.imeInput('', 1); });
-          probe(this.ctx, 'IME attached');
         }).catch((e: Object): void => {
-          probe(this.ctx, 'IME attach failed: ' + JSON.stringify(e));
         });
       } else {
         ctrl.stopInputSession().catch((): void => { /* ignore */ });
         this.imeShown = false;
-        probe(this.ctx, 'IME detached');
       }
     } catch (e) {
-      probe(this.ctx, 'setIme failed: ' + JSON.stringify(e));
     }
   }
 
@@ -274,8 +257,8 @@ private startThermalPoll(): void {
     const c = this.ctx;
     if (c === null) return;
     try {
-      // 对齐 XTH 的 restartAppNow：不 halt 游戏（面板的「保存并重启」在 native 侧已保存），
-      // 主线程直接 restartApp —— 先 halt 会破坏运行状态导致 restartApp 被拒（表现为只退出不重启）。
+      // 不 halt 游戏（面板的「保存并重启」在 native 侧已保存），直接 restartApp：
+      // 先 halt 会破坏运行状态导致 restartApp 被拒（表现为只退出不重启）。
       {
         // 重启自身：launchMode 是 standard（module.json5 未配），先让系统新建一个本 ability 的实例，
         // 500ms 后结束当前实例 —— 得到真正的重启。UIAbilityContext.restartApp() 在部分系统版本上
@@ -285,9 +268,7 @@ private startThermalPoll(): void {
           abilityName: c.abilityInfo.name,
         };
         c.restartApp(want).then(() => {
-          probe(c, 'restartApp ok');
         }).catch((e: Object) => {
-          probe(c, 'restartApp failed: ' + this.err(e));
           this.status = '重启失败，请手动退出再打开';
         });
       }
@@ -348,7 +329,6 @@ private startThermalPoll(): void {
     this.playing = false;
     try {
       mhgu.stop();
-      probe(this.ctx, 'stop (' + why + ')');
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'mhgu.stop failed: %{public}s', JSON.stringify(e));
     }
@@ -384,8 +364,7 @@ private startThermalPoll(): void {
       const f = fs.openSync(crashPath, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
       fs.writeSync(f.fd, log);
       fs.closeSync(f);
-      probe(c, 'crash log saved: ' + crashPath + ' (' + log.length + ' chars)');
-    } catch (e) { probe(c, 'crash log save failed: ' + JSON.stringify(e)); }
+    } catch (e) { /* ignore */ }
     AlertDialog.show({
       title: '上次运行异常退出',
       message: '这次的日志已另存为 crash-log.txt。\n\n「导出」可选一个文件夹把日志保存出去，再发给作者；\n「复制」把日志尾部放进剪贴板。',
@@ -441,28 +420,6 @@ private startThermalPoll(): void {
     }
   }
 
-  // 诊断：native 的日志写在玩家选的目录（hdc 无权读），启动时把它的尾部倒进沙箱的 ark_probe.log。
-  private dumpNativeLogs(fromHome: string): void {
-    for (const name of ['ohos_boot.log', 'log.txt', 'mhgu_stderr.log']) {
-      const src: string = fromHome + '/' + name;
-      try {
-        if (!fs.accessSync(src)) continue;
-        const st: fs.Stat = fs.statSync(src);
-        const size: number = st.size;
-        const take: number = size < 20000 ? size : 20000;
-        const fd: fs.File = fs.openSync(src, fs.OpenMode.READ_ONLY);
-        const buf: ArrayBuffer = new ArrayBuffer(take);
-        fs.readSync(fd.fd, buf, { offset: size - take, length: take });
-        fs.closeSync(fd.fd);
-        const dec: util.TextDecoder = new util.TextDecoder();
-        const txt: string = dec.decodeToString(new Uint8Array(buf));
-        probe(this.ctx, '== tail of ' + name + ' (' + size + ' bytes) ==\n' + txt);
-      } catch (e) {
-        probe(this.ctx, 'cannot dump ' + name + ': ' + this.err(e));
-      }
-    }
-  }
-
   private async bootstrap(): Promise<void> {
     const ctx = this.ctx;
     if (ctx === null) return;
@@ -474,9 +431,7 @@ private startThermalPoll(): void {
       const cUri = await pref.get(K_CFG_URI, '') as string;
       if (cDir.length > 0) this.cfgDir = cDir;
       this.directMode = String(await pref.get(K_DIRECT, '0')) === '1';
-      this.dumpNativeLogs(this.cfgDir);  // (每次启动留底：native 崩溃前最后写了什么)
       if (gDir.length > 0) this.gameDir = gDir;
-      probe(ctx, 'restore game_dir=' + gDir + ' cfg_dir=' + this.cfgDir);
       // 恢复配置目录授权：activate 可能被系统拒（Operation not permitted），但只要 persist 授权还在就继续直读，
       // 最终以写探针为准（fileprobe 实证：activate 失败但 native 能读写）。
       if (cUri.length > 0) {
@@ -490,11 +445,10 @@ private startThermalPoll(): void {
           const f: fs.File = fs.openSync(t, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
           fs.writeSync(f.fd, 'ok'); fs.closeSync(f.fd); fs.unlinkSync(t);
           writable = true;
-        } catch (e) { probe(ctx, 'restore write probe failed: ' + JSON.stringify(e)); }
+        } catch (e) { /* ignore */ }
         if (writable) {
           this.directMode = true;
           await this.savePref([K_DIRECT, '1']);
-          probe(ctx, 'restore: cfg became writable, direct on');
         } else {
           AlertDialog.show({
             title: '配置文件夹不可写',
@@ -504,7 +458,6 @@ private startThermalPoll(): void {
         }
       }
       if (gUri.length === 0) {
-        probe(ctx, 'restore: 无已保存的游戏目录，停在选择页');
         return;
       }
       this.gameUri = gUri;
@@ -513,14 +466,11 @@ private startThermalPoll(): void {
       if (!alive) {
         this.needPick = true;
         this.status = '授权已失效，请重新选择游戏文件夹';
-        probe(ctx, 'restore: 授权已失效');
         return;
       }
-      probe(ctx, 'restore: 授权有效，直接进入游戏');
       this.ensureFilePerm();  // 恢复路径也要申请：重装后这条权限会被收回
       this.beginPlay();
     } catch (e) {
-      probe(ctx, 'restore failed: ' + this.err(e));
       hilog.error(DOMAIN, TAG, 'restore failed: %{public}s', this.err(e));
     }
   }
@@ -541,7 +491,6 @@ private startThermalPoll(): void {
     } catch (e) {
       // 这版系统（HarmonyOS 6）上 activatePermission 会抛 Operation not permitted，但 persist 授权仍在，
       // native POSIX open 照样能读；不要因此放弃直读，交给后面的写探针去判定真实可用性。
-      probe(this.ctx, 'activatePermission failed (continuing with persisted grant): ' + this.err(e));
       try {
         const st = await fileShare.checkPersistentPermission(pol) as boolean[];
         return st.length > 0 && st[0];
@@ -560,7 +509,6 @@ private startThermalPoll(): void {
       await this.armGrant(uri, false); // 本进程内还得再 activate 一次才能 open
       return true;
     } catch (e) {
-      probe(this.ctx, 'checkPersistentPermission failed: ' + this.err(e));
       return false;
     }
   }
@@ -570,10 +518,8 @@ private startThermalPoll(): void {
     try {
       await fileShare.persistPermission(pol);
       await fileShare.activatePermission(pol);
-      probe(this.ctx, 'persist+activate ok: ' + uri);
     } catch (e) {
       // 有的设备 persist 会 EPERM（需 READ_MODE|WRITE_MODE 组合），activate 仍可能成功
-      probe(this.ctx, 'persist/activate failed: ' + this.err(e));
       await this.armGrant(uri, write);
     }
   }
@@ -588,7 +534,6 @@ private startThermalPoll(): void {
       }
       await pref.flush();
     } catch (e) {
-      probe(ctx, 'savePref failed: ' + this.err(e));
     }
   }
 
@@ -620,7 +565,6 @@ private startThermalPoll(): void {
       try {
         mapped = new fileUri.FileUri(uri).path;
       } catch (e0) {
-        probe(ctx, 'FileUri failed: ' + this.err(e0));
       }
       if (mapped.length === 0) {
         this.status = '无法解析所选文件夹的真实路径';
@@ -636,7 +580,6 @@ private startThermalPoll(): void {
           ? '游戏文件夹: ' + mapped + '（' + miss + '，请选含 exefs/ 与 romfs/ 的目录）'
           : '游戏文件夹: ' + mapped;
         await this.savePref([K_GAME_DIR, mapped, K_GAME_URI, uri]);
-        probe(ctx, 'pickGame ok ' + mapped + ' miss=' + miss);
       } else {
         this.cfgUri = uri;
         this.cfgDir = mapped;
@@ -650,7 +593,7 @@ private startThermalPoll(): void {
           fs.closeSync(f.fd);
           fs.unlinkSync(t);
           canWrite = true;
-        } catch (e) { probe(ctx, 'pick write probe failed: ' + JSON.stringify(e)); }
+        } catch (e) { /* ignore */ }
         this.directMode = canWrite;
         if (canWrite) {
           this.status = '配置文件夹: ' + mapped + '（直读，配置/存档直接落此目录）';
@@ -668,7 +611,6 @@ private startThermalPoll(): void {
           });
         }
         await this.savePref([K_CFG_DIR, mapped, K_CFG_URI, uri, K_DIRECT, canWrite ? '1' : '0']);
-        probe(ctx, 'pickConfig ok ' + mapped + ' canWrite=' + canWrite);
       }
     } catch (e) {
       this.status = (dirKind ? '选择游戏文件夹失败: ' : '选择配置文件夹失败: ') + this.err(e);
@@ -688,8 +630,6 @@ private startThermalPoll(): void {
     try {
       const ctx = this.ctx;
       if (ctx) mhgu.setEnv('MHGU_APP_HOME', ctx.filesDir);  // native 的 stderr 日志固定落在沙箱 files
-      // 性能采样诊断（测试包专用，出正式包前删）：MHGU_SAMPLE=<沙箱文件>，native 的 OHOS 采样器写这
-      if (ctx) mhgu.setEnv('MHGU_SAMPLE', ctx.filesDir + '/mhgu_sample.bin');
 
       // 直读：配置/存档直接落玩家选的真实文件夹（FileUri.path，非虚拟路径），和 Android 的直读模式一致。
       // picker 已对该 URI 做 READ|WRITE persist+activate，native 的 POSIX open 走真实路径可直接读写。
@@ -706,17 +646,14 @@ private startThermalPoll(): void {
       // 被拒时不动存档，拒因写 pending/failed-*.txt，云面板「云存档恢复」可见。
       try {
         if (applyPending(home, this.saveDir + '/save_0')) {
-          probe(this.ctx, 'applyPending ok slot=' + this.saveDir + '/save_0');
         }
       } catch (e0) {
-        probe(this.ctx, 'applyPending refused: ' + (e0 as Error).message);
       }
       mhgu.setHome(home);
       mhgu.setEnv('MHGU_GAME_DIR', this.gameDir);
       this.errTimer = setInterval(() => this.pollError(), 1500);
       this.startThermalPoll();
       mhgu.setEnv('MHGU_SAVE_DIR', this.saveDir);
-      probe(this.ctx, 'setHome(direct)=' + home + ' MHGU_GAME_DIR=' + this.gameDir);
       hilog.info(DOMAIN, TAG, 'direct home=%{public}s game=%{public}s', home, this.gameDir);
     } catch (e) {
       this.startError = '设置启动参数失败: ' + this.err(e);
@@ -740,9 +677,7 @@ private startThermalPoll(): void {
       const f = fs.openSync(dst, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
       fs.writeSync(f.fd, bytes.buffer);
       fs.closeSync(f);
-      probe(ctx, 'cjk font -> ' + dst + ' (' + bytes.byteLength + ' bytes)');
     } catch (e) {
-      probe(ctx, 'cjk font failed: ' + JSON.stringify(e));
     }
   }
 
@@ -773,13 +708,11 @@ private startThermalPoll(): void {
             fs.writeSync(f.fd, bytes.buffer);
             fs.closeSync(f);
           } catch (e) {
-            probe(this.ctx, 'touch-icon copy failed: ' + rawPath + ' ' + this.err(e));
           }
         }
       }
     };
     copyTree('touch-icons', home + '/touch-icons');
-    probe(this.ctx, 'touch-icons copied to ' + home + '/touch-icons');
   }
 
   // 把所选配置文件夹里的存档（saves/ Saves/ save/ 或自身下的 save_0）导入沙箱 home/saves/save_0。
@@ -800,12 +733,10 @@ private startThermalPoll(): void {
               n++;
             } catch (e) { /* skip one */ }
           }
-          probe(this.ctx, 'importSaves ' + c + ' -> ' + dst + ' (' + n + ' files)');
           if (n > 0) break;
         } catch (e) { /* not there */ }
       }
     } catch (e) {
-      probe(this.ctx, 'importSaves failed: ' + JSON.stringify(e));
     }
   }
 
@@ -813,13 +744,11 @@ private startThermalPoll(): void {
     // 用 listFileSync 读真实名字，不用 accessSync 猜大小写（大小写敏感 + URI 授权下 accessSync 不可靠）。
     try {
       const names: string[] = fs.listFileSync(cfg);
-      probe(this.ctx, 'cfg entries: ' + names.join(','));
       for (const n of names) {
         if (n.toLowerCase() === 'saves' || n.toLowerCase() === 'save') {
           try {
             const subs: string[] = fs.listFileSync(cfg + '/' + n);
             if (subs.indexOf('save_0') >= 0) {
-              probe(this.ctx, 'save dir = ' + cfg + '/' + n);
               return cfg + '/' + n;   // 真实大小写，例如 Saves
             }
           } catch (e) { /* keep looking */ }
@@ -828,14 +757,11 @@ private startThermalPoll(): void {
       // 目录存在但没有 save_0：仍用它（首次启动会创建 save_0）
       for (const n of names) {
         if (n.toLowerCase() === 'saves' || n.toLowerCase() === 'save') {
-          probe(this.ctx, 'save dir (no save_0 yet) = ' + cfg + '/' + n);
           return cfg + '/' + n;
         }
       }
     } catch (e) {
-      probe(this.ctx, 'saveDirFor list failed: ' + JSON.stringify(e));
     }
-    probe(this.ctx, 'save dir = ' + cfg + '/Saves (default)');
     try { fs.mkdirSync(cfg + '/Saves/save_0', true); } catch (e) { /* best effort */ }
     return cfg + '/Saves';
   }
@@ -872,22 +798,18 @@ private startThermalPoll(): void {
       if (!granted || force) {
         const r = await at.requestPermissionsFromUser(ctx, perms);
         granted = r.authResults.length > 0 && r.authResults[0] === 0;
-        probe(ctx, 'perm request authResults=' + JSON.stringify(r.authResults) + ' granted=' + granted);
         if (!granted) {
           // 这条权限在系统里是「受限/需引导」类：requestPermissionsFromUser 返回 2（未确定）不弹窗，要走设置引导弹窗
           try {
             const rs = await at.requestPermissionOnSetting(ctx, perms);
             granted = rs.length > 0 && rs[0] === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
-            probe(ctx, 'perm onSetting=' + JSON.stringify(rs) + ' granted=' + granted);
           } catch (e2) {
-            probe(ctx, 'perm onSetting failed: ' + JSON.stringify(e2));
           }
         }
       }
       this.filePerm = granted;
       return granted;
     } catch (e) {
-      probe(this.ctx, 'perm failed: ' + JSON.stringify(e));
       return false;
     }
   }
@@ -902,7 +824,6 @@ private startThermalPoll(): void {
     if (!(await this.grantAlive(this.gameUri))) {
       this.needPick = true;
       this.status = '授权已失效，请重新选择游戏文件夹';
-      probe(this.ctx, 'primary: 授权失效，回到选择页');
       return;
     }
     this.ensureFilePerm();
@@ -921,7 +842,6 @@ private startThermalPoll(): void {
       if (w <= 0 || h <= 0) return;
       this.startedSid = sid;
       const rc: number = mhgu.start(sid, w, h);
-      probe(this.ctx, 'start(' + why + ') sid=' + sid + ' ' + w + 'x' + h + ' rc=' + rc);
       hilog.info(DOMAIN, TAG, 'start %{public}s sid=%{public}s %{public}dx%{public}d rc=%{public}d',
         why, sid, w, h, rc);
       if (rc !== 0) {
@@ -930,7 +850,6 @@ private startThermalPoll(): void {
       }
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'start failed: %{public}s', this.err(e));
-      probe(this.ctx, 'start failed: ' + this.err(e));
     }
   }
 
@@ -1021,7 +940,7 @@ private startThermalPoll(): void {
       .backgroundColor('#1C1C22')
       .borderRadius(10)
 
-      // 对齐 XTH 版启动器：设置文件夹在上、游戏文件夹其次、进入游戏是主按钮（不再有旧的「设置 / 云存档」独立页）
+      // 启动器布局：设置文件夹在上、游戏文件夹其次、进入游戏是主按钮
       Button('选择配置文件夹')
         .width('68%')
         .height(42)

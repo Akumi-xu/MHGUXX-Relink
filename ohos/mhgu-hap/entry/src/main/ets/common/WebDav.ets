@@ -1,20 +1,6 @@
 import { http } from '@kit.NetworkKit';
 import { socket } from '@kit.NetworkKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
-import fs from '@ohos.file.fs';
-import mhgu from 'libmhgu.so';
 import { buffer, util } from '@kit.ArkTS';
-// 诊断探针：双写 hilog + <MHGU_HOME>/mhgu_sec.log（用户文件管理器可取）
-const SECLOG = (m: string): void => {
-  hilog.info(0x0000, 'SEC', '%{public}s', m);
-  try {
-    const home: string = mhgu.getEnv('MHGU_HOME');
-    if (!home || home.length === 0) return;
-    const f = fs.openSync(home + '/mhgu_sec.log', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
-    fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] [webdav] ' + m + '\n');
-    fs.closeSync(f.fd);
-  } catch (e0) { /* ignore */ }
-};
 const B64H: util.Base64Helper = new util.Base64Helper();
 
 export const DAV_HOST: string = 'dav.jianguoyun.com';
@@ -119,7 +105,7 @@ function checkCode(code: number, what: string): void {
 function makeHeaders(token: string, method: string, path: string, extra: string): string {
   let s: string = method + ' ' + path + ' HTTP/1.1\r\nHost: ' + DAV_HOST + '\r\n'
     + 'Authorization: ' + token + '\r\n'
-    + 'User-Agent: MHGU-Relink-OHOS\r\nAccept-Encoding: identity\r\nConnection: close\r\n';
+    + 'User-Agent: MHRelink\r\nAccept-Encoding: identity\r\nConnection: close\r\n';
   if (extra.length > 0) s += extra;
   return s;
 }
@@ -175,7 +161,7 @@ function requestTls(token: string, method: string, path: string, extraHeaders: s
     waitStart = Date.now();
 
     // （此前加过显式 bind({0.0.0.0, 0}) 试修 "No bind socket"，实测 connect 反而挂起 15 秒超时——
-    //  已回退，与 XTH 完全一致：不 bind，直接 connect。）
+    //  不 bind，直接 connect。）
     cli.connect({
       address: { address: DAV_HOST, port: 443, family: 1 },
       secureOptions: { ca: undefined },
@@ -214,7 +200,7 @@ async function requestHttp(token: string, method: string, url: string,
   const req: http.HttpRequest = http.createHttp();
   const headers: Record<string, string> = {
     'Authorization': token,
-    'User-Agent': 'MHGU-Relink-OHOS',
+    'User-Agent': 'MHRelink',
     'Accept-Encoding': 'identity'
   };
   if (extraHeaders.indexOf('If-None-Match') >= 0) headers['If-None-Match'] = '*';
@@ -242,15 +228,7 @@ async function requestHttp(token: string, method: string, url: string,
       body: safeBody
     };
     if (cancel && cancel.cancelled) { req.destroy(); throw new Error('已取消'); }
-    // 请求级探针（诊断 409）：记录实际 method + URL + 响应码，写 <MHGU_HOME>/mhgu_sec.log
     const res: http.HttpResponse = await req.request(url, opts);
-    try {
-      const f = fs.openSync(mhgu.getEnv('MHGU_HOME') + '/mhgu_sec.log',
-        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
-      fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] [webdav] ' + method + ' ' + url + ' -> ' +
-        res.responseCode + '\n');
-      fs.closeSync(f.fd);
-    } catch (e0) { /* ignore */ }
     const out: RawBody = new RawBody();
     out.code = res.responseCode as number;
     out.headers = String(res.header);
@@ -356,18 +334,12 @@ export class WebDavClient {
 
   async upload(folder: string, name: string, bytes: Uint8Array, cancel?: CancelFlag): Promise<void> {
     if (!clipName(name)) throw new Error('文件名不合法');
-    SECLOG(`upload ${name} bytes=${bytes.byteLength} off=${bytes.byteOffset} bufLen=${bytes.buffer.byteLength}`);
     await this.ensureFolder(folder, cancel);
-    SECLOG('ensureFolder done');
     const buf: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    SECLOG(`body sliced len=${buf.byteLength}`);
     const resp: RawBody = await requestHttp(this.token, 'PUT', fileUrl(folder, name), buf, cancel, 'If-None-Match: *\r\n');
-    SECLOG(`PUT -> ${resp.code}`);
     checkCode(resp.code, '上传');
 
-    SECLOG('readback downloading...');
     const readBack: RawBody = await this.download(folder, name, cancel);
-    SECLOG(`readback got ${readBack.body.byteLength}B`);
     if (readBack.body.byteLength !== buf.byteLength) {
       throw new Error('上传后回读大小不一致，请刷新确认，不要重复上传');
     }
