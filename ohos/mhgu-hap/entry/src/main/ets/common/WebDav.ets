@@ -308,7 +308,10 @@ export class WebDavClient {
 
   async mkcol(path: string, cancel?: CancelFlag): Promise<void> {
     const resp: RawBody = await requestHttp(this.token, 'MKCOL', DAV_BASE + encodePath(path) + '/', undefined, cancel);
-    if (resp.code !== 201 && resp.code !== 405) throw new Error('创建目录失败：' + statusText(resp.code));
+    // 405 = 已存在，409 = 父目录链上已有同名目录（坚果云对已存在目录返回 409 而不是 405）：
+    // 目标就是"目录存在"，这两种都算成功。
+    if (resp.code !== 201 && resp.code !== 405 && resp.code !== 409)
+      throw new Error('创建目录失败：' + statusText(resp.code));
   }
 
   async ensureFolder(folder: string, cancel?: CancelFlag): Promise<void> {
