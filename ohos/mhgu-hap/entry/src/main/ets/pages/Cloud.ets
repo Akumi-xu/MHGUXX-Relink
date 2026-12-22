@@ -514,7 +514,10 @@ struct Cloud {
     try {
       let off: number = 0;
       while (off < bytes.length) {
-        const n: number = fs.writeSync(f.fd, bytes.buffer, { offset: off, length: Math.min(1 << 20, bytes.length - off) });
+        // 同上：fs.writeSync 的 offset 是文件写入位置，数据总从 buffer 开头取 —— 每轮切独立 chunk。
+        const chunkLen: number = Math.min(1 << 20, bytes.length - off);
+        const chunk: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset + off, bytes.byteOffset + off + chunkLen);
+        const n: number = fs.writeSync(f.fd, chunk, { offset: off, length: chunkLen });
         if (n <= 0) throw new Error('写入存档失败（磁盘空间不足？）');
         off += n;
         wrote = off;

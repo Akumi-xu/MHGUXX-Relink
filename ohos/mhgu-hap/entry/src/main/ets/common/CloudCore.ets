@@ -80,7 +80,12 @@ export function writeAtomic(target: string, data: Uint8Array): void {
   try {
     let off: number = 0;
     while (off < data.length) {
-      const n: number = fs.writeSync(f.fd, data.buffer, { offset: off, length: Math.min(1 << 20, data.length - off) });
+      // fs.writeSync 的 offset 是「文件里的写入位置」，数据总是从传入 buffer 的开头开始写 ——
+      // 直接对整块 buffer 循环写会每轮把开头 1MB 重写到新偏移（5MB 存档被写成重复块 → 读档乱、闪退）。
+      // 每轮切出独立的 chunk buffer，再按文件偏移写入。
+      const chunkLen: number = Math.min(1 << 20, data.length - off);
+      const chunk: ArrayBuffer = data.buffer.slice(data.byteOffset + off, data.byteOffset + off + chunkLen);
+      const n: number = fs.writeSync(f.fd, chunk, { offset: off, length: chunkLen });
       if (n <= 0) throw new Error('写入失败（磁盘空间不足？）');
       off += n;
     }
