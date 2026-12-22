@@ -192,6 +192,7 @@
     .touch_icon_set = 0,                                                                            \
     .touch_look = 0,                                                                                \
     .touch_opacity = 100,                                                                           \
+    .touch_floating_left = 0,                                                                       \
     .touch_combo = {"", "", "", "", "", ""},                                                        \
     .touch_combo_name = {"", "", "", "", "", ""},                                                   \
     .second_display = 0,                                                                            \
@@ -851,6 +852,10 @@ static const char DEFAULT_INI[] =
     "; Default: 100\n"
     "Opacity = 100\n"
     "\n"
+    "; On: touch empty space on the left half to place the movement stick. Lift to hide it. Off: use its saved position.\n"
+    "; Default: Off\n"
+    "FloatingLeftStick = Off\n"
+    "\n"
     "; Combined buttons: six extra on-screen buttons, each pressing several of the game's buttons together\n"
     "; (for example A+X, ZL+R, L+Up). Button names: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3.\n"
     "; Join them with + or spaces (L3 and R3 are the stick clicks). Empty: no such button\n"
@@ -1148,6 +1153,7 @@ const ConfigSetting g_settings[] = {
      "06-flat-color|FlatColor|flat-color,07-flat-bronze-nofire|FlatBronzeNoFire|flat-bronze-nofire,"
      "08-flat-color-nofire|FlatColorNoFire|flat-color-nofire", NULL, false, ERR_MISC},
     {"Touch", "Opacity", SET_INT, F(touch_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
+    ON_OFF("Touch", "FloatingLeftStick", touch_floating_left, false),
 #define COMBO(n)                                                                                                \
     {"Touch", "Combo" #n, SET_TEXT, F(touch_combo[n - 1]), sizeof g_config.touch_combo[0], 0, 0, NULL, NULL, false, \
      ERR_MISC}

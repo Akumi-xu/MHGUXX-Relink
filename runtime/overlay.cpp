@@ -130,13 +130,13 @@ static bool is_menu_key(const SDL_KeyboardEvent &k) {
 }
 
 struct Ev {
-    enum { POS, BUTTON, WHEEL, KEY, TEXT, FOCUS, CLEAR } kind;
+    enum { POS, BUTTON, WHEEL, KEY, TEXT, IME_HIDDEN, FOCUS, CLEAR } kind;
     bool down;
     int button;
     float x, y;
     ImGuiKey key;
     SDL_Keymod mods;
-    char text[32];
+    char text[64];  // a whole combined-button name can arrive in one IME commit
 };
 static std::mutex g_in_lock;
 static std::vector<Ev> g_in;
@@ -354,8 +354,14 @@ bool overlay_event(const SDL_Event *e) {
     }
     case SDL_EVENT_TEXT_INPUT:
         v.kind = Ev::TEXT;
-        SDL_strlcpy(v.text, e->text.text, sizeof v.text);
+        SDL_utf8strlcpy(v.text, e->text.text, sizeof v.text);
         break;
+#ifdef __ANDROID__
+    case SDL_EVENT_SCREEN_KEYBOARD_HIDDEN:
+        if (!touch_menu || !w || SDL_TextInputActive(w)) return false;
+        v.kind = Ev::IME_HIDDEN;
+        break;
+#endif
     case SDL_EVENT_WINDOW_FOCUS_LOST: case SDL_EVENT_WINDOW_FOCUS_GAINED:
         v.kind = Ev::FOCUS, v.down = e->type == SDL_EVENT_WINDOW_FOCUS_GAINED;
         queue(v);
@@ -406,6 +412,9 @@ static void apply_input(ImGuiIO &io) {
             if (e.key != ImGuiKey_None) io.AddKeyEvent(e.key, e.down);
             break;
         case Ev::TEXT: io.AddInputCharactersUTF8(e.text); break;
+        case Ev::IME_HIDDEN:  // Android Back stopped SDL text input. A new tap should request it again.
+            if (ImGui::GetInputTextState(ImGui::GetActiveID())) ImGui::ClearActiveID();
+            break;
         case Ev::FOCUS: io.AddFocusEvent(e.down); break;
         case Ev::CLEAR:
             io.ClearInputKeys();
@@ -728,6 +737,9 @@ static bool context_init(const char *font_path, const char *cjk_font, float font
         ImGuiIO &io = ImGui::GetIO();
         io.IniFilename = "forge_imgui.ini";  // (window positions; in the game folder, beside mhguxx-relink.ini)
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+#ifdef __ANDROID__
+        io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
+#endif
         io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
         io.BackendPlatformName = "mhguxx-relink";
     }

@@ -322,7 +322,8 @@ int main(int argc, char **argv) {
         assert(g_config.language == (i == 3 ? 0 : 3 - i));
         remove(path);
     }
-    {  // [Touch] Combo1..6 / Combo1Name..6Name: default template, save/load, live masks, trimmed names
+    {  // [Touch] Floating stick and combos: default template, save/load, live masks, trimmed names
+        assert(!config_defaults().touch_floating_left);
         assert(config_defaults().touch_combo[0][0] == 0 && config_defaults().touch_combo[TOUCH_COMBOS - 1][0] == 0);
         assert(config_defaults().touch_combo_name[0][0] == 0 &&
                config_defaults().touch_combo_name[TOUCH_COMBOS - 1][0] == 0);
@@ -345,6 +346,7 @@ int main(int argc, char **argv) {
         set_env("MHGU_CONFIG", combo_path);
         g_config = initial; config_load();  // (missing: writes the default template)
         text = read_file(combo_path);
+        assert(strstr(text, "FloatingLeftStick = Off") && !config_live_touch_floating_left());
         assert(strstr(text, "Combined buttons: six extra on-screen buttons"));
         assert(strstr(text, "Combo1 =\n") || strstr(text, "Combo1 =\r\n"));
         assert(strstr(text, "Combo6 =\n") || strstr(text, "Combo6 =\r\n"));
@@ -352,6 +354,7 @@ int main(int argc, char **argv) {
         assert(strstr(text, "Combo6Name =\n") || strstr(text, "Combo6Name =\r\n"));
         free(text);
         Config combos = config_editable();
+        combos.touch_floating_left = 1;
         assert(!combos.touch_combo[0][0] && !combos.touch_combo_name[0][0]);
         snprintf(combos.touch_combo[0], sizeof combos.touch_combo[0], "A+X");
         snprintf(combos.touch_combo_name[0], sizeof combos.touch_combo_name[0], "  Heal  ");
@@ -364,6 +367,7 @@ int main(int argc, char **argv) {
         snprintf(combos.touch_combo_name[5], sizeof combos.touch_combo_name[5], "   ");  // (blank: "")
         assert(config_save(&combos, error, sizeof error));
         text = read_file(combo_path);
+        assert(strstr(text, "FloatingLeftStick = On") && config_live_touch_floating_left());
         assert(strstr(text, "Combo1 = A+X") && strstr(text, "Combo2 = zl + r") && strstr(text, "Combo3 = L+Up"));
         assert(strstr(text, "Combo1Name =   Heal  ") && strstr(text, "Combo3Name = Jump"));
         free(text);
@@ -392,6 +396,7 @@ int main(int argc, char **argv) {
         assert(mask == ((1u << BTN_A) | (1u << BTN_X)));
         g_config = initial; config_load();  // reload from the file: names trimmed, invalid text kept, mask 0
         Config reloaded = config_editable();
+        assert(reloaded.touch_floating_left && config_live_touch_floating_left());
         assert(!strcmp(reloaded.touch_combo[0], "A+X") && !strcmp(reloaded.touch_combo_name[0], "Heal"));
         assert(!strcmp(reloaded.touch_combo[1], "zl + r") && !reloaded.touch_combo_name[1][0]);
         assert(!strcmp(reloaded.touch_combo[2], "L+Up") && !strcmp(reloaded.touch_combo_name[2], "Jump"));

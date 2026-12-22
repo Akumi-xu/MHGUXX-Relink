@@ -76,9 +76,31 @@ static void frame(void (*draw)(void)) {
 static void hud(void) { touch_hud_draw(); }
 static void editor(void) { touch_editor_draw(); }
 
+static bool outline_near(float x, float y) {
+    ImGuiWindow *canvas = ImGui::FindWindowByName("Touch layout##canvas");
+    if (!canvas) return false;
+    for (const ImDrawVert &v : canvas->DrawList->VtxBuffer)
+        if (v.col == IM_COL32(255, 220, 110, 245) && std::hypot(v.pos.x - x, v.pos.y - y) < 6.f) return true;
+    return false;
+}
+
+// Aim at the rendered double arrow, not an assumed angle/radius on a circle.
+static ImVec2 resize_dot() {
+    ImRect arrow(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+    ImGuiWindow *canvas = ImGui::FindWindowByName("Touch layout##canvas");
+    if (canvas) for (const ImDrawVert &v : canvas->DrawList->VtxBuffer)
+        if (v.col == IM_COL32(255, 232, 170, 255)) arrow.Add(v.pos);
+    CHECK(!arrow.IsInverted());
+    return arrow.GetCenter();
+}
+
 int main() {
     const char *path = "obj/settings-test/test-touch-hud.txt";
+#ifdef _WIN32
+    _putenv_s("MHGU_TOUCH_PATH", path);
+#else
     setenv("MHGU_TOUCH_PATH", path, 1);
+#endif
     remove(path);
     touch_set_aspect(16.f / 9.f);
     touch_fingers_reset();
@@ -86,6 +108,7 @@ int main() {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO &io = ImGui::GetIO();
+    io.IniFilename = nullptr;
     io.DisplaySize = ImVec2(1920, 1080);
     io.DeltaTime = 1.f / 60.f;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
@@ -155,10 +178,9 @@ int main() {
     {
         const TouchLayout *el = touch_edit_layout();
         const float cx2 = el->ctl[a].x * w, cy2 = el->ctl[a].y * h;
-        const float fs = ImGui::GetFontSize();
-        const float rr = std::max(el->ctl[a].size * h * 0.5f, fs * 1.6f);
-        const float hx = std::clamp(cx2 + rr * 0.72f, fs * 0.95f + 2.f, w - fs * 0.95f - 2.f);
-        const float hy = std::clamp(cy2 + rr * 0.72f, fs * 0.95f + 2.f, h - fs * 0.95f - 2.f);
+        const ImVec2 dot = resize_dot();
+        const float hx = dot.x, hy = dot.y;
+        CHECK(hx > cx2 && hy > cy2);
         const float size0 = el->ctl[a].size;
         io.AddMousePosEvent(hx, hy);
         frame(editor);
@@ -173,6 +195,76 @@ int main() {
         CHECK(std::fabs(el->ctl[a].size - want) < 0.01f);
         CHECK(el->ctl[a].size > size0 + 0.05f);
         CHECK(std::fabs(el->ctl[a].x - moved.ctl[a].x) < 1e-5f && std::fabs(el->ctl[a].y - moved.ctl[a].y) < 1e-5f);
+    }
+    // R switches from a wide shoulder button to a round weapon icon, even while selected.
+    {
+        s_weapon = 0, s_drawn = false;
+        const auto &e = touch_edit_layout()->ctl[TOUCH_CTL_R];
+        const float x = e.x * w, y = e.y * h, r = e.size * h * 0.5f;
+        io.AddMousePosEvent(x, y);
+        frame(editor);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame(editor);
+        io.AddMousePosEvent(x - 70.f, y);
+        frame(editor);
+        CHECK(outline_near(x - 70.f, y - r * 0.75f));
+        CHECK(!outline_near(x - 70.f, y - r));
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        s_drawn = true;
+        frame(editor);
+        CHECK(outline_near(x - 70.f, y - r));
+    }
+    // A transparent D-pad corner isn't draggable. Its inner corner carries the outline and resize dot.
+    {
+        auto &e = touch_edit_layout()->ctl[TOUCH_CTL_DPAD];
+        e.x = 0.29f, e.y = 0.36f;
+        const float x = e.x * w, y = e.y * h, size = e.size, r = size * h * 0.5f;
+        auto drag = [&](float dx, float dy, float delta) {
+            io.AddMousePosEvent(x + dx, y + dy);
+            frame(editor);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            frame(editor);
+            io.AddMousePosEvent(x + dx + delta, y + dy + delta);
+            frame(editor);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            frame(editor);
+        };
+        drag(-r * 0.64f, -r * 0.64f, 30.f);
+        CHECK(e.x * w == x && e.y * h == y);
+        drag(0, 0, 0);
+        CHECK(outline_near(x - r * 0.4f, y - r * 0.4f));
+        CHECK(outline_near(x, y - r));
+        const ImVec2 dot = resize_dot();
+        CHECK(dot.x > x + r * 0.39f && dot.x < x + r * 0.65f);
+        drag(dot.x - x, dot.y - y, 30.f);
+        CHECK(e.size > size && e.x * w == x && e.y * h == y);
+        CHECK(outline_near(x, y - e.size * h * 0.48f));
+
+        // Start off-centre so even a finger inside the screen can move the centre past both edges.
+        io.AddMousePosEvent(x + 20, y + 20);
+        frame(editor);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame(editor);
+        io.AddMousePosEvent(w * .5f + 26, h * .5f + 15);
+        frame(editor);
+        CHECK(std::fabs(e.x * w - w * .5f - 6) < 1 && std::fabs(e.y * h - h * .5f + 5) < 1);
+        io.AddMousePosEvent(2, 4);
+        frame(editor);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame(editor);
+        CHECK(std::fabs(e.x * w + 18) < 1 && std::fabs(e.y * h + 16) < 1);
+        const ImVec2 corner = resize_dot();
+        const TouchLayoutEntry outside = e;
+        drag(corner.x - x, corner.y - y, 30.f);
+        CHECK(e.size > outside.size && e.x == outside.x && e.y == outside.y);
+        // The resize handle must not trap a button against the bottom right edge.
+        e.x = (w - 10) / w;
+        e.y = (h - 10) / h;
+        frame(editor);
+        const ImVec2 flipped = resize_dot();
+        CHECK(flipped.x < w - 60 && flipped.y < h - 60);
+        drag(w - 10 - x, h - 10 - y, -100.f);
+        CHECK(std::fabs(e.x * w - w + 110) < 1 && std::fabs(e.y * h - h + 110) < 1);
     }
     // ---- the native item bar's handle: dragging it changes item_dx/dy in the 1280x720 canvas units, not the controls
     const TouchLayout before_item = *touch_edit_layout();

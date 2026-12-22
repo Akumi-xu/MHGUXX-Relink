@@ -121,7 +121,7 @@ and close / Discard and close / Cancel) and **Save** on the main view; dragging 
 move past a small threshold, so a tap stays a click and a drag never presses a row). Every tap is delivered by the
 touch layer in `runtime/overlay.cpp` (`settings_panel_touch_scroll` feeds the drag), while a real mouse, keyboard and
 controller keep working as described above. The **Touch** tab (after Menu Options) holds Touch controls, Icon set,
-Icon look, Opacity, Customize layout (opens `runtime/touch_hud.cpp`'s layout editor over the game while this panel
+Icon look, Opacity, Floating left stick, Combined buttons, Customize layout (opens `runtime/touch_hud.cpp`'s layout editor over the game while this panel
 waits, and resumes this panel when the editor is done) and Reset layout. The controls themselves, the 32 icon sets
 and the layout editor are documented in [TOUCH-CONTROLS.md](TOUCH-CONTROLS.md).
 
