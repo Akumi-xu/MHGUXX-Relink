@@ -65,10 +65,12 @@ export class SaveArchive {
       SaveArchive.u32(central, 16, crc);
       SaveArchive.u32(central, 20, info.size);
       SaveArchive.u32(central, 24, info.size);
-      SaveArchive.u32(central, 42, local.length);
+      SaveArchive.u32(central, 42, 0);  // 本地头偏移：本地头就在文件开头（偏移 0），此前错写成 local.length
       out.set(central, local.length + info.size);
-      SaveArchive.u32(eocd, 16, local.length);
-      SaveArchive.u32(eocd, 20, local.length + info.size + central.length);
+      // EOCD 字段（ZIP 规范）：12-15 = 中央目录大小；16-19 = 中央目录偏移；20-21 = 注释长度（0，默认即 0）。
+      // 此前错位：12 从没写、16 写了 local.length（少加 info.size）、20 写了个大数（把 commentLen 弄脏）。
+      SaveArchive.u32(eocd, 12, central.length);
+      SaveArchive.u32(eocd, 16, local.length + info.size);
       out.set(eocd, local.length + info.size + central.length);
       return new SaveArchive(out);
     } finally {
