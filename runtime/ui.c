@@ -132,6 +132,9 @@ static bool place_gone;  // (the kept place is on a monitor that is gone: kept f
 static Uint64 place_dirty;  // (when it changed, unsaved: SDL_GetTicks; 0 = saved)
 
 static void save_place(void) {
+#ifdef __OHOS__
+    return;  // (no window place to keep on the fullscreen surface)
+#endif
     if (!place_dirty) return;
     place_dirty = 0;
     FILE *f = fopen(PLACE_FILE, "w");
@@ -146,6 +149,10 @@ static void save_place(void) {
 // and Resolution in it are always the last ones the game ran with: a Mode set back later does not find an old state.
 // Not with MHGU_WINDOW (a test run's window, which must not take the player's place nor leave its own).
 static void load_place(void) {
+#ifdef __OHOS__
+    return;  // (one fullscreen surface: the kept place is a PC window position — applying it shifted and shrank
+             //  the window on the 2848x1320 screen, blackening the frame and shifting every touch hit-test)
+#endif
     win_full = g_config.display_mode != DISPLAY_WINDOWED;
     if (getenv("MHGU_HIDDEN") || getenv("MHGU_WINDOW") || !SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland")) return;
     place_kept = true;
