@@ -148,6 +148,14 @@ struct Cloud {
       await job(flag);
       if (!flag.cancelled) this.status = label + '完成';
     } catch (e) {
+      // 异常堆栈落盘（Error.stack 精确到函数与行号）：定位 getIndex/viewSize 这类 TypedArray 越界
+      try {
+        const st: string = (e as Error).stack ?? '';
+        const f = fs.openSync(this.homeDir + '/mhgu_sec.log', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
+        fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] [stack] ' + label + ': ' + errText(e) + '\n' + st + '\n');
+        fs.closeSync(f.fd);
+      } catch (e0) { /* ignore */ }
+      hilog.error(0x0000, 'SEC', '%{public}s', label + ' FAIL: ' + errText(e) + '\n' + ((e as Error).stack ?? ''));
       if (!flag.cancelled) this.status = label + '失败：' + errText(e);
     } finally {
       this.busy = false;
