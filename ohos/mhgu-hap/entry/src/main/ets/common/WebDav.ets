@@ -328,9 +328,10 @@ export class WebDavClient {
   }
 
   async list(folder: string, cancel?: CancelFlag): Promise<DavItem[]> {
-    const path: string = '/dav/' + encodePath(DAV_ROOT + '/' + folder) + '/';
+    // 只 encode 一次、只拼一次 DAV_BASE（探针实锤：此前 '/dav//dav/' 双拼 + %25 双重编码 → 409）
+    const url: string = DAV_BASE + encodePath(DAV_ROOT + '/' + folder) + '/';
     const body: ArrayBuffer = bufferOf(XML_PROPFIND);
-    const resp: RawBody = await requestHttp(this.token, 'PROPFIND', DAV_BASE + encodePath(path), body, cancel);
+    const resp: RawBody = await requestHttp(this.token, 'PROPFIND', url, body, cancel);
     // 云端目录还没建过（从没上传过任何存档）时坚果云对 PROPFIND 回 404/409（父级不存在）：
     // 这是"空列表"的正常状态，不是错误——首次上传会经 ensureFolder 建目录。
     if (resp.code === 404 || resp.code === 409) return [];
