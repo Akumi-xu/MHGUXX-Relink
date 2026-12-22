@@ -191,7 +191,10 @@ function parseRaw(raw: ArrayBuffer): RawBody {
 }
 
 // GET/PUT 用 http 模块原生支持，省掉手工读取 socket 的大 body。
-async function requestHttp(token: string, method: 'GET' | 'PUT', url: string,
+// 全部 WebDAV 请求统一走 @ohos.net.http（netstack）：TLS socket（socket.TLSSocket）在这台设备上
+// connect 挂死/报 No bind socket，而 netstack 的 http 工作正常（DSH 同栈长期使用）。
+// PROPFIND/MKCOL/DELETE 不是 RequestMethod 枚举值——底层 curl 支持任意 method，字符串传入即可。
+async function requestHttp(token: string, method: string, url: string,
   body: ArrayBuffer | undefined, cancel: CancelFlag | undefined): Promise<RawBody> {
   const req: http.HttpRequest = http.createHttp();
   const headers: Record<string, string> = {
@@ -200,15 +203,19 @@ async function requestHttp(token: string, method: 'GET' | 'PUT', url: string,
     'Accept-Encoding': 'identity'
   };
   if (method === 'PUT') headers['Content-Type'] = 'application/zip';
+  else if (body !== undefined) headers['Content-Type'] = 'application/xml; charset=utf-8';
   try {
+    const methodValue: Object = (http.RequestMethod as Record<string, Object>)[method] !== undefined
+      ? (http.RequestMethod as Record<string, Object>)[method]
+      : method;  // PROPFIND/MKCOL 等自定义 method：字符串直接传（netstack 底层是 curl）
     const opts: http.HttpRequestOptions = {
-      method: method === 'GET' ? http.RequestMethod.GET : http.RequestMethod.PUT,
+      method: methodValue as http.RequestMethod,
       header: headers,
       expectDataType: http.HttpDataType.ARRAY_BUFFER,
       usingCache: false,
       usingProxy: false,
-      connectTimeout: 30000,
-      readTimeout: 60000,
+      connectTimeout: 15000,
+      readTimeout: 30000,
       body: body
     };
     if (cancel && cancel.cancelled) { req.destroy(); throw new Error('已取消'); }
@@ -285,9 +292,7 @@ export class WebDavClient {
 
   async test(cancel?: CancelFlag): Promise<void> {
     const body: ArrayBuffer = bufferOf(XML_PROPFIND);
-    const resp: RawBody = await requestTls(this.token, 'PROPFIND', '/dav/',
-      'Depth: 0\r\nContent-Type: application/xml; charset=utf-8\r\nContent-Length: ' + body.byteLength + '\r\n',
-      body, cancel);
+    const resp: RawBody = await requestHttp(this.token, 'PROPFIND', DAV_BASE, body, cancel);
     parseXml(resp);
     if (resp.code !== 207 && resp.code !== 200) throw new Error(statusText(resp.code));
   }
@@ -295,17 +300,14 @@ export class WebDavClient {
   async list(folder: string, cancel?: CancelFlag): Promise<DavItem[]> {
     const path: string = '/dav/' + encodePath(DAV_ROOT + '/' + folder) + '/';
     const body: ArrayBuffer = bufferOf(XML_PROPFIND);
-    const resp: RawBody = await requestTls(this.token, 'PROPFIND', path,
-      'Depth: 1\r\nContent-Type: application/xml; charset=utf-8\r\nContent-Length: ' + body.byteLength + '\r\n',
-      body, cancel);
+    const resp: RawBody = await requestHttp(this.token, 'PROPFIND', DAV_BASE + encodePath(path), body, cancel);
     const xml: string = parseXml(resp);
     if (resp.code !== 207 && resp.code !== 200) throw new Error(statusText(resp.code));
     return parsePropfind(xml);
   }
 
   async mkcol(path: string, cancel?: CancelFlag): Promise<void> {
-    const resp: RawBody = await requestTls(this.token, 'MKCOL', '/dav/' + encodePath(path) + '/',
-      'Content-Length: 0\r\n', undefined, cancel);
+    const resp: RawBody = await requestHttp(this.token, 'MKCOL', DAV_BASE + encodePath(path) + '/', undefined, cancel);
     if (resp.code !== 201 && resp.code !== 405) throw new Error('创建目录失败：' + statusText(resp.code));
   }
 
@@ -344,8 +346,8 @@ export class WebDavClient {
   }
 
   async remove(folder: string, name: string, cancel?: CancelFlag): Promise<void> {
-    const resp: RawBody = await requestTls(this.token, 'DELETE',
-      '/dav/' + encodePath(DAV_ROOT + '/' + folder + '/' + name) + '', 'Content-Length: 0\r\n', undefined, cancel);
+    const resp: RawBody = await requestHttp(this.token, 'DELETE',
+      DAV_BASE + encodePath(DAV_ROOT + '/' + folder + '/' + name), undefined, cancel);
     if (resp.code !== 200 && resp.code !== 204) throw new Error('删除失败：' + statusText(resp.code));
   }
 }
