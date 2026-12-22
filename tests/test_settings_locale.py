@@ -110,11 +110,11 @@ class SettingsLocaleTest(unittest.TestCase):
         source = re.sub(r'\b(?:ini|cold|lo|hi)\(' + LITERAL + r'\)', '', source)
         # nor is a C linkage specification (extern "C" ...)
         source = re.sub(r'\bextern\s+"C"', '', source)
-        unchanged = {"English", "Español", "中文", "한국어", "Chinese", "Korean", "Xbox", "Switch", "PlayStation",
+        unchanged = {"English", "Español", "中文", "한국어", "Chinese", "Korean", "Xbox", "Switch", "PlayStation", "HMOS",
                      "FSR", "MSAA", "FXAA", "Discord", "Settings##main", "Settings##dropdown", "Settings##bind",
                      "A", "B", "X", "Y", "L", "R", "ZL", "ZR",
                      "Default: ",
-                     "MHGU Player", "MHGU_SAVE_DIR"}  # (a language's own name, the Switch buttons' keybinds, a help line's prefix, the room name others see, an env var in open_cloud)
+                     "MHGU Player", "MHGU_HOME", "MHGU_SAVE_DIR"}  # (a language's own name, platform names, the Switch buttons' keybinds, a help line's prefix, the room name others see, env vars)
         visible = {text for text in literals(source) if text and
                    (text[0].isupper() or " " in text) and any(c.isalpha() for c in text) and
                    not re.fullmatch(r'(?:\w+@\d+,\d+ ?)+', text)}  # (not a bottom screen panel list: "map@0,0 target@0,2")
