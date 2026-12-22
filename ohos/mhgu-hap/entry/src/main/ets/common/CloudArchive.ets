@@ -164,7 +164,13 @@ export class SaveArchive {
   }
 
   private static u32(a: Uint8Array, off: number, value: number): void {
-    new DataView(a.buffer).setUint32(off, value, true);
+    // 纯下标写（小端）：不能用 new DataView(a.buffer)——跨函数返回的 Uint8Array 在方舟
+    // 运行时里 .buffer 的 viewSize 可能与 .length 不一致，DataView 构造直接抛
+    // "getIndex +elementSize > viewSize"（备份并上传闪断的根因，2026-12-22 堆栈实锤）。
+    a[off] = value & 0xff;
+    a[off + 1] = (value >>> 8) & 0xff;
+    a[off + 2] = (value >>> 16) & 0xff;
+    a[off + 3] = (value >>> 24) & 0xff;
   }
 
   private static crc32(data: Uint8Array): number {
