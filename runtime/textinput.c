@@ -137,8 +137,8 @@ void textinput_update(void) {
     bool want = textinput_active() || overlay_menu_open();  // (Forge's menu takes typed text too)
     SDL_Window *w = ui_window();
     if (!w) return;
-    // The on-screen keyboard comes up only for a real text box (the game's entries, the chat, a Forge plugin's field).
-    // The settings menu has its own on-screen keys, and a physical keyboard still types in it. Android's covers half the
+    // Only real text boxes (game entries, chat, Android combo names, Forge fields) need the screen keyboard.
+    // Other settings have their own on-screen keys and still take physical input. Android's keyboard covers half the
     // screen. A Steam Deck's (SteamOS opens it when Steam started the game: SDL_ENABLE_STEAM_SCREEN_KEYBOARD, X11) takes
     // the controller while it is up and types Escape and the like into the game: the menu flickered shut as Plus + Minus
     // let go, and Confirm on the Save / Exit questions came back as Back, the menu again instead of closing (issue #467).
