@@ -1,5 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { socket } from '@kit.NetworkKit';
+import fs from '@ohos.file.fs';
+import mhgu from 'libmhgu.so';
 import { buffer, util } from '@kit.ArkTS';
 
 export const DAV_HOST: string = 'dav.jianguoyun.com';
@@ -219,7 +221,15 @@ async function requestHttp(token: string, method: string, url: string,
       body: body
     };
     if (cancel && cancel.cancelled) { req.destroy(); throw new Error('已取消'); }
+    // 请求级探针（诊断 409）：记录实际 method + URL + 响应码，写 <MHGU_HOME>/mhgu_sec.log
     const res: http.HttpResponse = await req.request(url, opts);
+    try {
+      const f = fs.openSync(mhgu.getEnv('MHGU_HOME') + '/mhgu_sec.log',
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
+      fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] [webdav] ' + method + ' ' + url + ' -> ' +
+        res.responseCode + '\n');
+      fs.closeSync(f.fd);
+    } catch (e0) { /* ignore */ }
     const out: RawBody = new RawBody();
     out.code = res.responseCode as number;
     out.headers = String(res.header);
@@ -301,6 +311,9 @@ export class WebDavClient {
     const path: string = '/dav/' + encodePath(DAV_ROOT + '/' + folder) + '/';
     const body: ArrayBuffer = bufferOf(XML_PROPFIND);
     const resp: RawBody = await requestHttp(this.token, 'PROPFIND', DAV_BASE + encodePath(path), body, cancel);
+    // 云端目录还没建过（从没上传过任何存档）时坚果云对 PROPFIND 回 404/409（父级不存在）：
+    // 这是"空列表"的正常状态，不是错误——首次上传会经 ensureFolder 建目录。
+    if (resp.code === 404 || resp.code === 409) return [];
     const xml: string = parseXml(resp);
     if (resp.code !== 207 && resp.code !== 200) throw new Error(statusText(resp.code));
     return parsePropfind(xml);
