@@ -101,7 +101,15 @@ struct Cloud {
       // 目录已存在（第二次进云面板）时 mkdirSync 有的版本仍抛 "File exists"：预检后只在缺失时建。
       this.store = preferences.getPreferencesSync(c, { name: PREF_STORE });
       this.email = String(this.store.getSync(K_EMAIL, ''));
-      const dec: DecryptResult = await decryptSecretEx(String(this.store.getSync(K_PASSWORD, '')));
+      const storedPw: string = String(this.store.getSync(K_PASSWORD, ''));
+      // 探针：重进后密码为空的直接证据（stored 长度/头 12 字符 + 解密结果）
+      try {
+        const f = fs.openSync(this.homeDir + '/mhgu_sec.log', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
+        fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] [cred] aboutToAppear stored.len=' + storedPw.length +
+          ' head=' + (storedPw.length > 12 ? storedPw.substring(0, 12) : storedPw) + '\n');
+        fs.closeSync(f.fd);
+      } catch (e0) { /* ignore */ }
+      const dec: DecryptResult = await decryptSecretEx(storedPw);
       this.password = dec.value;
       if (!dec.ok) this.pwdProblem = dec.reason;  // 密钥失效/密文损坏：明确告诉玩家，而不是当作没密码
     } catch (e) {
@@ -148,8 +156,15 @@ struct Cloud {
   }
 
   private async saveCredentials(): Promise<void> {
-    // 每步探针（诊断 Invalid parameters）：hdc shell "hilog -x | grep SEC"
-    const step = (m: string): void => hilog.info(0x0000, 'SEC', '%{public}s', m);
+    // 每步探针写文件（hilog 的 app info 级日常模式会被系统过滤，实测拉不到）
+    const step = (m: string): void => {
+      hilog.info(0x0000, 'SEC', '%{public}s', m);
+      try {
+        const f = fs.openSync(this.homeDir + '/mhgu_sec.log', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
+        fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] [cred] ' + m + '\n');
+        fs.closeSync(f.fd);
+      } catch (e0) { /* ignore */ }
+    };
     try {
       if (!this.store) { step('store is null'); return; }
       step('put email=' + this.email.trim().length + 'ch');
@@ -157,15 +172,15 @@ struct Cloud {
       const pw: string = this.password.trim();
       step('encrypt pw=' + pw.length + 'ch');
       const sealed: string = await encryptSecret(pw);
-      step('encrypt done sealed.len=' + sealed.length);
+      step('encrypt done sealed.len=' + sealed.length + ' head=' + (sealed.length > 12 ? sealed.substring(0, 12) : sealed));
       if (sealed.length === 0) { this.status = '保存失败：加密输出为空（见 SEC 日志）'; return; }
       this.store.putSync(K_PASSWORD, sealed);
-      step('put password ok');
+      step('put password ok, stored head=' + (sealed.length > 12 ? sealed.substring(0, 12) : sealed));
       this.store.flushSync();
       step('flush ok');
       this.status = '连接设置已保存';
     } catch (e) {
-      hilog.error(0x0000, 'SEC', '%{public}s', 'saveCredentials FAIL: ' + (e as BusinessError).message);
+      step('saveCredentials FAIL: ' + (e as BusinessError).message);
       this.status = '保存失败：' + errText(e);
     }
   }
