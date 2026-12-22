@@ -159,6 +159,10 @@ function requestTls(token: string, method: string, path: string, extraHeaders: s
     }, 500);
     waitStart = Date.now();
 
+    // 显式 bind 通配地址（端口 0 = 系统分配）：某些系统版本不 bind 就 connect 会报 "No bind socket"。
+    try {
+      cli.bind({ address: '0.0.0.0', port: 0, family: 1 });
+    } catch (e0) { /* bind 失败不影响 connect（老版本自动 bind） */ }
     cli.connect({
       address: { address: DAV_HOST, port: 443, family: 1 },
       secureOptions: { ca: undefined },

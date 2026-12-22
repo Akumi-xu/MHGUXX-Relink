@@ -14,7 +14,15 @@ function param(tag: huks.HuksTag, value: number | Uint8Array): huks.HuksParam {
 }
 
 async function ensureKey(): Promise<void> {
-  if (await huks.isKeyItemExist(KEY_ALIAS, {})) {
+  // isKeyItemExist 对"密钥不存在"在某些系统版本上抛 "The entity does not exist." 而不是返回 false：
+  // 抛错按不存在处理（下面会生成），只有明确 true 才跳过。
+  let exists: boolean = false;
+  try {
+    exists = await huks.isKeyItemExist(KEY_ALIAS, {});
+  } catch (e) {
+    exists = false;
+  }
+  if (exists) {
     return;
   }
   await huks.generateKeyItem(KEY_ALIAS, {
