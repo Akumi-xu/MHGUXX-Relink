@@ -78,8 +78,12 @@ export async function encryptSecret(plain: string): Promise<string> {
     const iv: Uint8Array = cryptoFramework.createRandom().generateRandomSync(12).data;
     const cipher: cryptoFramework.Cipher = cryptoFramework.createCipher('AES256|GCM|NoPadding');
     await cipher.init(cryptoFramework.CryptoMode.ENCRYPT_MODE, key, gcmParams(iv));
-    const part: cryptoFramework.DataBlob = await cipher.update({ data: ENCODER.encodeInto(plain) });
-    const fin: cryptoFramework.DataBlob = await cipher.doFinal({ data: new Uint8Array(0) });
+    const part: cryptoFramework.DataBlob | null = await cipher.update({ data: ENCODER.encodeInto(plain) });
+    const fin: cryptoFramework.DataBlob | null = await cipher.doFinal({ data: new Uint8Array(0) });
+    if (fin === null || fin.data === null || fin.data.length !== AE_TAG_BYTES) {
+      SECLOG(`encrypt finish problem (fin null=${fin === null})`);
+      return '';
+    }
     const tag: Uint8Array = fin.data;
     if (tag.length !== AE_TAG_BYTES) {
       SECLOG(`authTag len ${tag.length} != 16`);
@@ -116,12 +120,15 @@ export async function decryptSecretEx(stored: string): Promise<DecryptResult> {
     const key: cryptoFramework.SymKey = await cipherKey(await keyMaterial());
     const cipher: cryptoFramework.Cipher = cryptoFramework.createCipher('AES256|GCM|NoPadding');
     await cipher.init(cryptoFramework.CryptoMode.DECRYPT_MODE, key, gcmParams(iv, tag));
-    const part: cryptoFramework.DataBlob = await cipher.update({ data: cipherText });
-    const fin: cryptoFramework.DataBlob = await cipher.doFinal({ data: new Uint8Array(0) });
-    const outLen: number = part.data.length + fin.data.length;
-    const out: Uint8Array = new Uint8Array(outLen);
-    out.set(part.data, 0);
-    out.set(fin.data, part.data.length);
+    // GCM 解密时 update 返回 null（输出全部延迟到 doFinal）——必须判空
+    const part: cryptoFramework.DataBlob | null = await cipher.update({ data: cipherText });
+    const fin: cryptoFramework.DataBlob | null = await cipher.doFinal({ data: new Uint8Array(0) });
+    if (fin === null || fin.data === null) return { ok: false, value: '', reason: '解密输出为空（密文或密码不对）' };
+    const partData: Uint8Array = part && part.data ? part.data : new Uint8Array(0);
+    const out: Uint8Array = new Uint8Array(partData.length + fin.data.length);
+    out.set(partData, 0);
+    out.set(fin.data, partData.length);
+    SECLOG('decrypt ok (' + out.length + 'B)');
     return { ok: true, value: DECODER.decodeToString(out), reason: '' };
   } catch (e) {
     SECERR('decrypt', e);

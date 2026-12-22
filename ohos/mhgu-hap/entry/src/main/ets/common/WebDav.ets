@@ -155,7 +155,7 @@ function requestTls(token: string, method: string, path: string, extraHeaders: s
     cli.on('close', onClose);
     timer = setInterval((): void => {
       if (cancel && cancel.cancelled) { finish(new Error('已取消')); return; }
-      if (!settled && Date.now() - waitStart > 30000) finish(new Error('网络请求超时（30 秒）'));
+      if (!settled && Date.now() - waitStart > 15000) finish(new Error('网络请求超时（15 秒）'));
     }, 500);
     waitStart = Date.now();
 
