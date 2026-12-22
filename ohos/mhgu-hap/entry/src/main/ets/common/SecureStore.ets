@@ -18,6 +18,7 @@ const SECLOG = (m: string): void => {
     fs.closeSync(f.fd);
   } catch (e0) { /* 日志写不进去不碍事 */ }
 };
+const g_handles: Record<string, number> = {};  // init 矩阵成功后：cur = 句柄，variant = 用的参数组合
 const SECERR = (step: string, e: Object): void => {
   const be = e as BusinessError;
   SECLOG(`${step} FAIL code=${be.code} msg=${be.message ?? ''}`);
@@ -64,18 +65,26 @@ async function ensureKey(): Promise<void> {
   SECLOG('generateKeyItem ok');
 }
 
-function cipherOptions(iv: Uint8Array, data?: Uint8Array): huks.HuksOptions {
+// variant：0 = 全参数；1 = 去 AE_TAG_LEN（它只属于密钥生成/finish，部分系统版本在 init 校验它报 401）；
+// 2 = 再去 KEY_SIZE（对称密钥 session 参数可省）。真机探针显示 init 报 401，由调用方逐变体尝试。
+function cipherOptions(iv: Uint8Array, data?: Uint8Array, variant: number = 0): huks.HuksOptions {
+  // init 参数矩阵（探针：init 401 Invalid parameters，而 XTH 的原版参数在同机可用）：
+  // 0 = XTH 原版（HUKS_TAG_IV + AE_TAG_LEN）；1 = NONCE 替代 IV；2 = 1 再去 AE_TAG_LEN；3 = 2 再去 KEY_SIZE。
+  const ivTag: huks.HuksTag = variant === 0 ? huks.HuksTag.HUKS_TAG_IV : huks.HuksTag.HUKS_TAG_NONCE;
   const properties: huks.HuksParam[] = [
-    param(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_AES),
-    param(huks.HuksTag.HUKS_TAG_KEY_SIZE, huks.HuksKeySize.HUKS_AES_KEY_SIZE_256),
-    param(huks.HuksTag.HUKS_TAG_PURPOSE,
-      huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_ENCRYPT | huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_DECRYPT),
-    param(huks.HuksTag.HUKS_TAG_BLOCK_MODE, huks.HuksCipherMode.HUKS_MODE_GCM),
-    param(huks.HuksTag.HUKS_TAG_PADDING, huks.HuksKeyPadding.HUKS_PADDING_NONE),
-    // GCM 的 IV 参数是 HUKS_TAG_NONCE（HUKS_TAG_IV 是 CBC 等块的）：传错 tag = "Invalid parameters."
-    param(huks.HuksTag.HUKS_TAG_NONCE, iv),
-    param(huks.HuksTag.HUKS_TAG_AE_TAG_LEN, AE_TAG_BYTES)
+    param(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_AES)
   ];
+  if (variant < 3) {
+    properties.push(param(huks.HuksTag.HUKS_TAG_KEY_SIZE, huks.HuksKeySize.HUKS_AES_KEY_SIZE_256));
+  }
+  properties.push(param(huks.HuksTag.HUKS_TAG_PURPOSE,
+    huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_ENCRYPT | huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_DECRYPT));
+  properties.push(param(huks.HuksTag.HUKS_TAG_BLOCK_MODE, huks.HuksCipherMode.HUKS_MODE_GCM));
+  properties.push(param(huks.HuksTag.HUKS_TAG_PADDING, huks.HuksKeyPadding.HUKS_PADDING_NONE));
+  properties.push(param(ivTag, iv));
+  if (variant < 2) {
+    properties.push(param(huks.HuksTag.HUKS_TAG_AE_TAG_LEN, AE_TAG_BYTES));
+  }
   const options: huks.HuksOptions = { properties };
   if (data !== undefined) {
     options.inData = data;
@@ -83,12 +92,20 @@ function cipherOptions(iv: Uint8Array, data?: Uint8Array): huks.HuksOptions {
   return options;
 }
 
-// huks 的句柄在 init 后是 number；探针版辅助（诊断期临时）
-const g_handles: Record<string, number> = {};
-function session_handle_of(key: string): number {
-  const h = g_handles[key];
-  if (h === undefined) throw new Error('no handle');
-  return h;
+// 逐变体 init：首个成功的记入 g_handles 并返回 'ok'；全败返回 null（探针记录每个变体的错误码）。
+async function initAnyVariant(iv: Uint8Array): Promise<string | null> {
+  for (let v = 0; v < 4; v++) {
+    try {
+      const session = await huks.initSession(KEY_ALIAS, cipherOptions(iv, undefined, v));
+      SECLOG(`init ok variant=${v} handle=${session.handle}`);
+      g_handles['cur'] = session.handle;
+      g_handles['variant'] = v;
+      return 'ok';
+    } catch (e) {
+      SECERR(`init v=${v}`, e);
+    }
+  }
+  return null;
 }
 
 function aeTagOf(result: huks.HuksReturnResult): Uint8Array | undefined {
@@ -110,19 +127,26 @@ export async function encryptSecret(plain: string): Promise<string> {
   await ensureKey();
   const iv: Uint8Array = cryptoFramework.createRandom().generateRandomSync(12).data;
   SECLOG(`encrypt iv.len=${iv.length}`);
-  let handleStr = '';
+  let started: string | null = await initAnyVariant(iv);
+  if (started === null) {
+    // 坏密钥自愈：删除 alias 的密钥重新生成，再试一轮矩阵
+    SECLOG('all init variants failed; regenerating key');
+    try { await huks.deleteKeyItem(KEY_ALIAS, {}); SECLOG('old key deleted'); } catch (e0) { SECERR('deleteKey', e0); }
+    await ensureKey();
+    started = await initAnyVariant(iv);
+    if (started === null) {
+      SECLOG('init failed after regeneration too');
+      throw new Error('HUKS init 全部变体失败（见 mhgu_sec.log）');
+    }
+  }
+  const variant: number = g_handles['variant'];
   try {
-    const session = await huks.initSession(KEY_ALIAS, cipherOptions(iv));
-    g_handles['cur'] = session.handle;
-    SECLOG(`init ok handle=${session.handle}`);
-  } catch (e) { SECERR('init', e); throw (e as Error); }
-  try {
-    await huks.updateSession(g_handles['cur'], cipherOptions(iv));
+    await huks.updateSession(g_handles['cur'], cipherOptions(iv, undefined, variant));
     SECLOG('update ok');
   } catch (e) { SECERR('update', e); throw (e as Error); }
   let result: huks.HuksReturnResult;
   try {
-    result = await huks.finishSession(session_handle_of(handleStr), cipherOptions(iv, ENCODER.encodeInto(plain)));
+    result = await huks.finishSession(g_handles['cur'], cipherOptions(iv, ENCODER.encodeInto(plain), variant));
     SECLOG('finish ok outLen=' + (result.outData ? result.outData.length : -1));
   } catch (e) { SECERR('finish', e); throw (e as Error); }
   const tag = aeTagOf(result);
@@ -153,13 +177,16 @@ export async function decryptSecretEx(stored: string): Promise<DecryptResult> {
     if (sealed.length <= AE_TAG_BYTES) return { ok: false, value: '', reason: '保存的密码不完整' };
     const cipher: Uint8Array = sealed.subarray(0, sealed.length - AE_TAG_BYTES);
     const tag: Uint8Array = sealed.subarray(sealed.length - AE_TAG_BYTES);
-    const options = cipherOptions(iv);
+    const startedD: string | null = await initAnyVariant(iv);
+    if (startedD === null) return { ok: false, value: '', reason: 'HUKS init 全部变体失败（见 mhgu_sec.log）' };
+    const handle: number = g_handles['cur'];
+    const variant: number = g_handles['variant'];
+    const options = cipherOptions(iv, undefined, variant);
     if (options.properties === undefined) options.properties = [];
     options.properties.push(param(huks.HuksTag.HUKS_TAG_AE_TAG, tag));
     options.inData = cipher;
-    const session = await huks.initSession(KEY_ALIAS, cipherOptions(iv));
-    await huks.updateSession(session.handle, cipherOptions(iv));
-    const result = await huks.finishSession(session.handle, options);
+    await huks.updateSession(handle, cipherOptions(iv, undefined, variant));
+    const result = await huks.finishSession(handle, options);
     if (result.outData === undefined) return { ok: false, value: '', reason: '解出的内容为空' };
     return { ok: true, value: DECODER.decodeToString(result.outData), reason: '' };
   } catch (_error) {
