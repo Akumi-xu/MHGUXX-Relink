@@ -48,7 +48,6 @@ export class SaveArchive {
       const central: Uint8Array = SaveArchive.centralHeader();
       const eocd: Uint8Array = SaveArchive.eocd();
       const out: Uint8Array = new Uint8Array(local.length + info.size + central.length + eocd.length);
-      out.set(local, 0);
       const buf: Uint8Array = new Uint8Array(info.size);
       let off: number = 0;
       while (off < info.size) {
@@ -66,6 +65,7 @@ export class SaveArchive {
       SaveArchive.u32(local, 14, crc);
       SaveArchive.u32(local, 18, info.size);
       SaveArchive.u32(local, 22, info.size);
+      out.set(local, 0);   // 必须在填完 crc/大小之后拷贝（之前先拷后填 → 本地头 CRC/大小全 0）
       out.set(buf, local.length);
       SaveArchive.u32(central, 16, crc);
       SaveArchive.u32(central, 20, info.size);
@@ -94,11 +94,11 @@ export class SaveArchive {
     const central: Uint8Array = SaveArchive.centralHeader();
     const eocd: Uint8Array = SaveArchive.eocd();
     const out: Uint8Array = new Uint8Array(local.length + size + central.length + eocd.length);
-    out.set(local, 0);
     const crc: number = SaveArchive.crc32(buf);
     SaveArchive.u32(local, 14, crc);
     SaveArchive.u32(local, 18, size);
     SaveArchive.u32(local, 22, size);
+    out.set(local, 0);   // 必须在填完 crc/大小之后拷贝
     out.set(buf, local.length);
     SaveArchive.u32(central, 16, crc);
     SaveArchive.u32(central, 20, size);
