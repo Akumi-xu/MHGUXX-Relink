@@ -49,6 +49,13 @@ from `env.txt` in that folder, one `NAME=value` per line (runtime/platform/andro
 `MHGU_SHOT_AT=...`, `MHGU_NO_BC=1`, `MHGU_FPS=1`, `MHGU_SAVE_DIR=<a folder adb made>` for a test save. Screenshots:
 `adb exec-out screencap -p > shot.png`.
 
+Write tracking needs no `env.txt` on Android/HarmonyOS: mobile builds use the mprotect tracking by default and do not
+probe userfaultfd (Android 10/11's seccomp traps syscall 282 with SIGSYS, which kills the process instead of returning
+an error; the probe used to run before the mobile default and made the game crash at startup unless
+`MHGU_WRITE_WATCH=mprotect` was in `env.txt`). An existing `MHGU_WRITE_WATCH=mprotect` line is still accepted and leads
+to the same mprotect mode; only `MHGU_WRITE_WATCH=sync` / `sync-old` asks for synchronous userfaultfd on mobile, which
+Android 10/11 may still trap.
+
 The emulator used here (avdmanager, `system-images/android-35/google_apis/x86_64`, device "mhgu"): 8 GB RAM, a
 48 GB data partition (`disk.dataPartition.size`), 1920x1080 landscape, `hw.gpu.mode=host`, `hw.keyboard=yes`; started
 with `emulator -avd mhgu -gpu host -no-snapshot`. Its Vulkan is the host GPU's through gfxstream (here the RTX 5070 Ti:
