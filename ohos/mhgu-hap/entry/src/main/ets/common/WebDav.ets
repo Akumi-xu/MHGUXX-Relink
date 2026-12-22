@@ -1,7 +1,19 @@
 import { http } from '@kit.NetworkKit';
 import { socket } from '@kit.NetworkKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import fs from '@ohos.file.fs';
 import mhgu from 'libmhgu.so';
+// 诊断探针：双写 hilog + <MHGU_HOME>/mhgu_sec.log（用户文件管理器可取）
+const SECLOG = (m: string): void => {
+  hilog.info(0x0000, 'SEC', '%{public}s', m);
+  try {
+    const home: string = mhgu.getEnv('MHGU_HOME');
+    if (!home || home.length === 0) return;
+    const f = fs.openSync(home + '/mhgu_sec.log', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
+    fs.writeSync(f.fd, '[' + new Date().toLocaleString() + '] [webdav] ' + m + '\n');
+    fs.closeSync(f.fd);
+  } catch (e0) { /* ignore */ }
+};
 import { buffer, util } from '@kit.ArkTS';
 
 export const DAV_HOST: string = 'dav.jianguoyun.com';
@@ -341,12 +353,18 @@ export class WebDavClient {
 
   async upload(folder: string, name: string, bytes: Uint8Array, cancel?: CancelFlag): Promise<void> {
     if (!clipName(name)) throw new Error('文件名不合法');
+    SECLOG(`upload ${name} bytes=${bytes.byteLength} off=${bytes.byteOffset} bufLen=${bytes.buffer.byteLength}`);
     await this.ensureFolder(folder, cancel);
+    SECLOG('ensureFolder done');
     const buf: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    SECLOG(`body sliced len=${buf.byteLength}`);
     const resp: RawBody = await requestHttp(this.token, 'PUT', fileUrl(folder, name), buf, cancel);
+    SECLOG(`PUT -> ${resp.code}`);
     checkCode(resp.code, '上传');
 
+    SECLOG('readback downloading...');
     const readBack: RawBody = await this.download(folder, name, cancel);
+    SECLOG(`readback got ${readBack.body.byteLength}B`);
     if (readBack.body.byteLength !== buf.byteLength) {
       throw new Error('上传后回读大小不一致，请刷新确认，不要重复上传');
     }

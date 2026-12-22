@@ -304,6 +304,7 @@ struct Cloud {
     try { client = this.client(); } catch (e) { this.status = errText(e); return; }
     this.task('备份并上传', async (flag: CancelFlag): Promise<void> => {
       const zip: SaveArchive = await SaveArchive.fromFile(this.zipPath());
+      hilog.info(0x0000, 'SEC', '%{public}s', `fromFile ok bytes=${zip.bytes.byteLength}`);
       await client.upload(folder, name, zip.bytes, flag);
       this.status = '已备份并上传：' + name;
     });
