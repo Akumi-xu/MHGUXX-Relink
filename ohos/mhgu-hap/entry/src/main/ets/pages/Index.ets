@@ -656,6 +656,8 @@ private startThermalPoll(): void {
     try {
       const ctx = this.ctx;
       if (ctx) mhgu.setEnv('MHGU_APP_HOME', ctx.filesDir);  // native 的 stderr 日志固定落在沙箱 files
+      // 性能采样诊断（测试包专用，出正式包前删）：MHGU_SAMPLE=<沙箱文件>，native 的 OHOS 采样器写这
+      if (ctx) mhgu.setEnv('MHGU_SAMPLE', ctx.filesDir + '/mhgu_sample.bin');
 
       // 直读：配置/存档直接落玩家选的真实文件夹（FileUri.path，非虚拟路径），和 Android 的直读模式一致。
       // picker 已对该 URI 做 READ|WRITE persist+activate，native 的 POSIX open 走真实路径可直接读写。

@@ -26,6 +26,14 @@ static void flog(const char *fmt, ...) {
         if (!paths[i]) continue;
         FILE *f = fopen(paths[i], "a");
         if (!f) continue;
+        // Timestamp every line: the boot log accumulates across runs (39 of them in one file by 2026-12-22), and
+        // without a time there was no way to line a crash or a black-screen report up with its run.
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        struct tm tm;
+        localtime_r(&ts.tv_sec, &tm);
+        fprintf(f, "[%02d:%02d:%02d.%03ld %02d-%02d] ", tm.tm_hour, tm.tm_min, tm.tm_sec,
+                ts.tv_nsec / 1000000, tm.tm_mon + 1, tm.tm_mday);
         va_list ap;
         va_start(ap, fmt);
         vfprintf(f, fmt, ap);
