@@ -11,6 +11,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "hud_touch.h"  // HUD_TOUCH_* zones (the HUD parts this layout places, runtime/hud_touch.h)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -58,9 +60,10 @@ typedef struct {
 } TouchLayoutEntry;
 typedef struct {
     TouchLayoutEntry ctl[TOUCH_CTL_COUNT];
-    // The hunt's native item bar manual placement, in the game's 1280x720 canvas units: added to the bar's
-    // MoveHUD place (runtime/hud_touch.h, nvn/vulkan/exec.c); saved in touch.txt as "hud_items <dx> <dy> 1".
-    float item_dx, item_dy;
+    // The hunt HUD parts' manual placements, in the game's 1280x720 canvas units: added to the native/MoveHUD place
+    // (runtime/hud_touch.h, nvn/vulkan/exec.c); saved in touch.txt as "hud_<zone> <dx> <dy> 1". Indexed by
+    // HUD_TOUCH_* (item bar, Hunter Arts, target camera, map, status/clock+HP, party roster).
+    float hud_dx[HUD_TOUCH_COUNT], hud_dy[HUD_TOUCH_COUNT];
 } TouchLayout;
 
 // The aspect ratio (width / height) the current window's layout is for: touch_control_rect and the editor's preview

@@ -15,9 +15,20 @@
 extern "C" {
 #endif
 
-// Zones of the HUD parts a touch can move (same order as the old touch layer; the item bar, the Hunter Arts panels
-// and the target camera icon are ported here). HUD_TOUCH_ITEM stays 0 for the existing callers/tests.
-enum { HUD_TOUCH_ITEM = 0, HUD_TOUCH_ARTS, HUD_TOUCH_TARGET, HUD_TOUCH_ZONE_COUNT };
+// Zones of the HUD parts a touch can move (same order as the old touch layer): the item bar, the Hunter Arts panels,
+// the target camera icon, the minimap, the status HUD (quest clock, HP/stamina bars, gauges, player name) and the party
+// roster. HUD_TOUCH_ITEM stays 0 for the existing callers/tests.
+enum {
+    HUD_TOUCH_NONE = -1,
+    HUD_TOUCH_ITEM = 0,
+    HUD_TOUCH_ARTS,
+    HUD_TOUCH_TARGET,
+    HUD_TOUCH_MAP,
+    HUD_TOUCH_STATUS,
+    HUD_TOUCH_ROSTER,
+    HUD_TOUCH_COUNT,
+    HUD_TOUCH_ZONE_COUNT = HUD_TOUCH_COUNT
+};
 
 // ---- MoveHUD
 // While on, the hunt's item bar is moved to the bottom centre of the game's 1280x720 canvas (anchor centre, then the
@@ -37,10 +48,15 @@ int hud_touch_move(void);
 void hud_touch_set_active(int on);
 int hud_touch_active(void);
 
-// ---- manual item offset
-// Added after anchoring, in 1280x720 canvas units: x is scaled by the HUD's horizontal squeeze (16:9 / aspect wider
-// than 16:9) and y by its vertical squeeze (aspect / (16:9) narrower than 16:9), as old hud_touch_offset. Default
-// 0,0. Non-finite values are ignored. Applied only while hud_touch_active().
+// ---- manual HUD offsets
+// Added after anchoring (and MoveHUD), in 1280x720 canvas units: x is scaled by the HUD's horizontal squeeze (16:9 /
+// aspect wider than 16:9) and y by its vertical squeeze (aspect / (16:9) narrower than 16:9), as old
+// hud_touch_offset. Default 0,0 per zone. Non-finite values are ignored. Applied only while hud_touch_active(): with
+// the touch controls off (and the editor closed) every HUD part stays at its native place, and comes back to its saved
+// offset when they are shown again.
+void hud_touch_set_zone_offset(int zone, float dx, float dy);
+void hud_touch_get_zone_offset(int zone, float *dx, float *dy);
+// Item zone wrappers (the editor and tests use them; equivalent to zone HUD_TOUCH_ITEM).
 void hud_touch_set_item_offset(float dx, float dy);
 void hud_touch_get_item_offset(float *dx, float *dy);
 
@@ -88,6 +104,11 @@ bool hud_touch_item_bounds_canvas(float *x0, float *y0, float *x1, float *y1);
 bool hud_touch_editor_item_rect(float window_w, float window_h, float *x0, float *y0, float *x1, float *y1);
 // The default handle only (ignores seen pieces): useful before the bar has appeared.
 bool hud_touch_item_default_rect(float window_w, float window_h, float *x0, float *y0, float *x1, float *y1);
+// The editable handle of any HUD zone (item, Hunter Arts, target camera, map, status, roster) in window pixels: fresh
+// committed pieces of the current render aspect / anchor aspect / MoveHUD state, before the saved offset, plus the live
+// saved offset (so a drag follows before the next presented frame) and the zone's margins/slop; otherwise a default
+// handle at the zone's native (or MoveHUD) place. False for an invalid zone or window.
+bool hud_touch_editor_zone_rect(int zone, float window_w, float window_h, float *x0, float *y0, float *x1, float *y1);
 
 // ---- Hunter Arts HUD (HUD_TOUCH_ARTS; old touch.cpp TZ_ARTS / arts_rows / art_touch_begin / art flash)
 // The renderer reports each Hunter Arts piece that is on the game's canvas (pos_y 0..720) as

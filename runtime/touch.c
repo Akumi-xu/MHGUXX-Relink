@@ -45,6 +45,11 @@ static const char *const s_ctl_names[TOUCH_CTL_COUNT] = {
     "combo1", "combo2", "combo3", "combo4", "combo5", "combo6", "right_stick_toggle", "dpad_toggle", "lock",
 };
 
+// touch.txt keys of the HUD parts' manual offsets, indexed by HUD_TOUCH_* (runtime/hud_touch.h).
+static const char *const s_zone_keys[HUD_TOUCH_COUNT] = {
+    "hud_items", "hud_arts", "hud_target", "hud_map", "hud_status", "hud_roster",
+};
+
 enum { ANCHOR_LEFT, ANCHOR_RIGHT, ANCHOR_CENTER };
 
 typedef struct {
@@ -228,7 +233,7 @@ void touch_layout_defaults(TouchLayout *out, float aspect) {
         out->ctl[i].size = d->size;
         out->ctl[i].hidden = d->hidden;
     }
-    out->item_dx = 0.0f, out->item_dy = 0.0f;
+    for (int k = 0; k < HUD_TOUCH_COUNT; k++) out->hud_dx[k] = 0.0f, out->hud_dy[k] = 0.0f;
 }
 
 // (Re)build the live layout from the hard-coded defaults (the editor's reset uses touch_layout_defaults).
@@ -277,19 +282,21 @@ static bool parse_hidden_tok(const char *s, bool *out) {
     return true;
 }
 
-// One touch.txt line: "<name> <x> <y> <size> <hidden>", '#' comments, and old-MHGU-Relink's item-bar placement line
-// "hud_items <dx> <dy> 1" (the third field ignored). Anything that doesn't parse is skipped.
+// One touch.txt line: "<name> <x> <y> <size> <hidden>", '#' comments, and old-MHGU-Relink's HUD placement lines
+// "hud_items|hud_arts|hud_target|hud_map|hud_status|hud_roster <dx> <dy> 1" (the third field ignored). Anything that
+// doesn't parse is skipped.
 static void load_entry_line(TouchLayout *out, const char *line, const TouchDefault *defs) {
     const char *p = line;
     char name[32], sx[48], sy[48], ss[48], sh[48];
     bool over = false, hidden = false;
     if (!next_token(&p, name, sizeof name, &over) || over) return;  // blank or comment
-    if (!strcmp(name, "hud_items")) {
+    for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
+        if (strcmp(name, s_zone_keys[k])) continue;
         float dx, dy;
         if (!next_token(&p, sx, sizeof sx, &over) || over || !parse_float_tok(sx, &dx)) return;
         if (!next_token(&p, sy, sizeof sy, &over) || over || !parse_float_tok(sy, &dy)) return;
         if (fabsf(dx) > 1400.0f || fabsf(dy) > 800.0f) return;  // (the old range clamp)
-        out->item_dx = dx, out->item_dy = dy;
+        out->hud_dx[k] = dx, out->hud_dy[k] = dy;
         return;
     }
     if (!next_token(&p, sx, sizeof sx, &over) || over) return;
@@ -347,10 +354,12 @@ static TouchLayoutEntry checked_entry(TouchLayoutEntry e) {
 
 // Write every control in the file's format. False on any write error.
 static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
-    if (fputs("# MHGUXX-Relink touch controls: <name> <x> <y> <size> <hidden>\n"
+        if (fputs("# MHGUXX-Relink touch controls: <name> <x> <y> <size> <hidden>\n"
              "# x, y: centre as fractions of the window's width and height; size: diameter as a fraction of the\n"
              "# height; hidden: 0 shown, 1 hidden (the editor still shows it)\n"
-             "# hud_items: native hunt item bar manual placement in 1280x720 canvas units (the old format)\n",
+             "# hud_items / hud_arts / hud_target / hud_map / hud_status / hud_roster: hunt HUD parts' manual\n"
+             "# placement in 1280x720 canvas units (dx dy 1; the old format). They apply while the touch controls show;\n"
+             "# with them off the HUD stays native.\n",
              f) == EOF)
         return false;
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
@@ -358,8 +367,12 @@ static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
         if (fprintf(f, "%s %.6g %.6g %.6g %d\n", s_ctl_names[i], (double)e.x, (double)e.y, (double)e.size, e.hidden ? 1 : 0) < 0)
             return false;
     }
-    float dx = clampf(layout->item_dx, -1400.0f, 1400.0f), dy = clampf(layout->item_dy, -800.0f, 800.0f);
-    if (fprintf(f, "hud_items %.6g %.6g 1\n", (double)dx, (double)dy) < 0) return false;
+    for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
+        float dx = clampf(layout->hud_dx[k], -1400.0f, 1400.0f), dy = clampf(layout->hud_dy[k], -800.0f, 800.0f);
+        // Keep the old file shape (only hud_items always written) unless one of the other HUD parts is moved.
+        if (k && dx == 0.0f && dy == 0.0f) continue;
+        if (fprintf(f, "%s %.6g %.6g 1\n", s_zone_keys[k], (double)dx, (double)dy) < 0) return false;
+    }
     return true;
 }
 
@@ -448,8 +461,10 @@ void touch_edit_begin(float aspect) {
 void touch_edit_commit(void) {
     if (!s_edit_active) return;
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) s_edit.ctl[i] = checked_entry(s_edit.ctl[i]);
-    s_edit.item_dx = clampf(s_edit.item_dx, -1400.0f, 1400.0f);
-    s_edit.item_dy = clampf(s_edit.item_dy, -800.0f, 800.0f);
+    for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
+        s_edit.hud_dx[k] = clampf(s_edit.hud_dx[k], -1400.0f, 1400.0f);
+        s_edit.hud_dy[k] = clampf(s_edit.hud_dy[k], -800.0f, 800.0f);
+    }
     touch_layout_save(&s_edit);
     s_live = s_edit;
     s_live_loaded = true;

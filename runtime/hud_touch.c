@@ -48,12 +48,30 @@
 #define TARGET_MARGIN_B 13.0f
 #define MAX_TARGET_PIECES 64
 
+// Per-zone touch margins (old touch.cpp MARGIN[zone]): item, arts, target, map, status, roster.
+static const float s_zone_margin[HUD_TOUCH_COUNT][4] = {
+    {ITEM_MARGIN_L, ITEM_MARGIN_T, ITEM_MARGIN_R, ITEM_MARGIN_B},
+    {ARTS_MARGIN_L, ARTS_MARGIN_T, ARTS_MARGIN_R, ARTS_MARGIN_B},
+    {TARGET_MARGIN_L, TARGET_MARGIN_T, TARGET_MARGIN_R, TARGET_MARGIN_B},
+    {0.0f, 0.0f, 0.0f, 0.0f},
+    {18.0f, 14.0f, 18.0f, 14.0f},
+    {24.0f, 20.0f, 180.0f, 26.0f},
+};
+
 #define MAX_PIECES 64
 #define MAX_ART_PIECES 256
 
 typedef struct {
     float x0, y0, x1, y1;
 } Bounds;
+
+// The editor's handle for one HUD zone: the zone's canvas bounds before the manual offset, with the placement state
+// they were measured in. (The item bar's handle keeps its own older path below; this serves the other zones.)
+typedef struct {
+    Bounds bounds;
+    float aspect, anchor;
+    bool moved, ok;
+} EditorZone;
 
 typedef struct {
     float canvas_x, canvas_y;  // final placed canvas position (including MoveHUD and the manual offset)
@@ -82,7 +100,10 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 volatile int g_hud_touch_move;      // MoveHUD on (old g_touch_hud)
 static volatile int g_touch_active;  // optional tracking-without-move
 
-static float g_item_dx, g_item_dy;  // manual item offset, 1280x720 canvas units
+static float g_zone_dx[HUD_TOUCH_COUNT], g_zone_dy[HUD_TOUCH_COUNT];  // manual offsets, 1280x720 canvas units
+
+// The editor's per-zone snapshots: the frame being recorded and the last committed one.
+static EditorZone g_edit_build[HUD_TOUCH_COUNT], g_edit_last[HUD_TOUCH_COUNT];
 
 // The frame being recorded by the render thread, and the last committed snapshot.
 static Piece g_build[MAX_PIECES];
@@ -131,21 +152,28 @@ int hud_touch_move(void) { return g_hud_touch_move; }
 void hud_touch_set_active(int on) { g_touch_active = on != 0; }
 int hud_touch_active(void) { return g_hud_touch_move || g_touch_active; }
 
-// ---- manual offset
-void hud_touch_set_item_offset(float dx, float dy) {
-    if (!isfinite(dx) || !isfinite(dy)) return;
+// ---- manual offsets
+void hud_touch_set_zone_offset(int zone, float dx, float dy) {
+    if (zone < 0 || zone >= HUD_TOUCH_COUNT || !isfinite(dx) || !isfinite(dy)) return;
     pthread_mutex_lock(&g_mu);
-    g_item_dx = dx, g_item_dy = dy;
+    g_zone_dx[zone] = dx, g_zone_dy[zone] = dy;
     pthread_mutex_unlock(&g_mu);
 }
 
-void hud_touch_get_item_offset(float *dx, float *dy) {
-    pthread_mutex_lock(&g_mu);
-    float x = g_item_dx, y = g_item_dy;
-    pthread_mutex_unlock(&g_mu);
+void hud_touch_get_zone_offset(int zone, float *dx, float *dy) {
+    float x = 0.0f, y = 0.0f;
+    if (zone >= 0 && zone < HUD_TOUCH_COUNT) {
+        pthread_mutex_lock(&g_mu);
+        x = g_zone_dx[zone], y = g_zone_dy[zone];
+        pthread_mutex_unlock(&g_mu);
+    }
     if (dx) *dx = x;
     if (dy) *dy = y;
 }
+
+void hud_touch_set_item_offset(float dx, float dy) { hud_touch_set_zone_offset(HUD_TOUCH_ITEM, dx, dy); }
+
+void hud_touch_get_item_offset(float *dx, float *dy) { hud_touch_get_zone_offset(HUD_TOUCH_ITEM, dx, dy); }
 
 // ---- geometry (old touch.cpp picture / squeeze / zone_rect / editor_zone_rect)
 static bool valid_window(float w, float h) { return isfinite(w) && isfinite(h) && w > 0.0f && h > 0.0f; }
@@ -224,8 +252,29 @@ static void target_zone_rect(const Bounds *b, float w, float h, float *x0, float
 // ---- renderer -> module
 void hud_touch_piece(int zone, float game_x, float game_y, float canvas_x, float canvas_y,
                      float offset_x, float offset_y) {
+    (void)game_x;
+    if (zone < 0 || zone >= HUD_TOUCH_COUNT) return;
+    if (!isfinite(canvas_x) || !isfinite(canvas_y)) return;
+    if (zone == HUD_TOUCH_ARTS && !isfinite(game_y)) return;
+    float ox = isfinite(offset_x) ? offset_x : 0.0f, oy = isfinite(offset_y) ? offset_y : 0.0f;
+    // The editor's handle: bounds before the manual offset, kept with the placement state they were measured in.
+    pthread_mutex_lock(&g_mu);
+    {
+        EditorZone *e = &g_edit_build[zone];
+        float bx = canvas_x - ox, by = canvas_y - oy;
+        bool moved = g_hud_touch_move != 0;
+        if (!e->ok || e->aspect != g_render_aspect || e->anchor != g_ui_anchor_aspect || e->moved != moved) {
+            e->bounds = (Bounds){bx, by, bx, by};
+            e->aspect = g_render_aspect, e->anchor = g_ui_anchor_aspect, e->moved = moved, e->ok = true;
+        } else {
+            if (bx < e->bounds.x0) e->bounds.x0 = bx;
+            if (bx > e->bounds.x1) e->bounds.x1 = bx;
+            if (by < e->bounds.y0) e->bounds.y0 = by;
+            if (by > e->bounds.y1) e->bounds.y1 = by;
+        }
+    }
+    pthread_mutex_unlock(&g_mu);
     if (zone == HUD_TOUCH_ARTS) {
-        if (!isfinite(game_y) || !isfinite(canvas_x) || !isfinite(canvas_y)) return;
         pthread_mutex_lock(&g_mu);
         if (g_build_arts_n < MAX_ART_PIECES)
             g_build_arts[g_build_arts_n++] = (ArtPiece){game_y, canvas_x, canvas_y};
@@ -233,16 +282,14 @@ void hud_touch_piece(int zone, float game_x, float game_y, float canvas_x, float
         return;
     }
     if (zone == HUD_TOUCH_TARGET) {
-        if (!isfinite(canvas_x) || !isfinite(canvas_y)) return;
         pthread_mutex_lock(&g_mu);
         if (g_build_target_n < MAX_TARGET_PIECES)
             g_build_target[g_build_target_n++] = (Piece){canvas_x, canvas_y, 0.0f, 0.0f};
         pthread_mutex_unlock(&g_mu);
         return;
     }
-    (void)game_x, (void)game_y;
-    if (zone != HUD_TOUCH_ITEM) return;
-    if (!isfinite(canvas_x) || !isfinite(canvas_y) || !isfinite(offset_x) || !isfinite(offset_y)) return;
+    if (zone != HUD_TOUCH_ITEM) return;  // map/status/roster are tracked for the editor above only
+    if (!isfinite(offset_x) || !isfinite(offset_y)) return;
     pthread_mutex_lock(&g_mu);
     if (g_build_n == 0) {  // (the frame's placement state: compared by the editor against the current one)
         g_build_aspect = g_render_aspect;
@@ -354,6 +401,10 @@ void hud_touch_frame(void) {
         g_last_target = tb;
         g_last_target_ns = now;
         g_last_target_have = true;
+    }
+    for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
+        if (g_edit_build[k].ok) g_edit_last[k] = g_edit_build[k];
+        g_edit_build[k] = (EditorZone){0};
     }
     if (g_log < 0) g_log = getenv("MHGU_HUD_TOUCH_LOG") != NULL;
     if (g_log && now >= g_log_next) {
@@ -525,7 +576,7 @@ static void editor_rect(float window_w, float window_h, bool allow_pieces, float
     float dx = 0.0f, dy = 0.0f;
     bool fresh = false;
     pthread_mutex_lock(&g_mu);
-    dx = g_item_dx, dy = g_item_dy;
+    dx = g_zone_dx[HUD_TOUCH_ITEM], dy = g_zone_dy[HUD_TOUCH_ITEM];
     if (allow_pieces && g_last_have && g_last_n > 0 && now >= g_last_ns && now - g_last_ns <= stale_limit_locked() &&
         g_last_aspect == g_render_aspect && g_last_anchor_aspect == g_ui_anchor_aspect && g_last_moved == moved) {
         fresh = true;
@@ -559,5 +610,61 @@ bool hud_touch_editor_item_rect(float window_w, float window_h, float *x0, float
 bool hud_touch_item_default_rect(float window_w, float window_h, float *x0, float *y0, float *x1, float *y1) {
     if (!valid_window(window_w, window_h)) return false;
     editor_rect(window_w, window_h, false, x0, y0, x1, y1);
+    return true;
+}
+
+bool hud_touch_editor_zone_rect(int zone, float window_w, float window_h, float *x0, float *y0, float *x1, float *y1) {
+    if (!valid_window(window_w, window_h) || zone < 0 || zone >= HUD_TOUCH_COUNT) return false;
+    if (zone == HUD_TOUCH_ITEM) return hud_touch_editor_item_rect(window_w, window_h, x0, y0, x1, y1);
+    EditorZone z;
+    float dx = 0.0f, dy = 0.0f;
+    pthread_mutex_lock(&g_mu);
+    z = g_edit_last[zone];
+    dx = g_zone_dx[zone], dy = g_zone_dy[zone];
+    pthread_mutex_unlock(&g_mu);
+    bool moved = hud_touch_move() != 0;
+    bool fresh = z.ok && z.aspect == g_render_aspect && z.anchor == g_ui_anchor_aspect && z.moved == moved;
+    float sx = squeeze_h(window_w, window_h), sy = squeeze_v(window_w, window_h);
+    Pic p = picture(window_w, window_h);
+    float aspect = render_aspect(window_w, window_h);
+    float anchor = g_ui_anchor_aspect;
+    if (!isfinite(anchor) || anchor <= 0.0f) anchor = aspect;
+    if (anchor > aspect) anchor = aspect;
+    float right = 640.0f * (1.0f + anchor / aspect);
+    Bounds b;
+    if (fresh) {
+        b = z.bounds;
+    } else {
+        // Default handles (old touch.cpp editor_zone_rect): the zone's place before it has been seen.
+        switch (zone) {
+        case HUD_TOUCH_ARTS:
+            b = moved ? (Bounds){1280.0f - 243.0f * sx, 41.0f * sy, 1280.0f - 127.0f * sx, 107.0f * sy}
+                      : (Bounds){right - 554.0f * sx, 720.0f - 89.0f * sy, right - 438.0f * sx, 720.0f - 23.0f * sy};
+            break;
+        case HUD_TOUCH_TARGET: {
+            // (MoveHUD's TARGET_DX is -350 in this port: x ~1200 -> ~850 at 16:9)
+            float x = moved ? 1280.0f - 430.0f * sx : right - 80.0f * sx;
+            b = (Bounds){x, 55.0f * sy, x, 82.0f * sy};
+            break;
+        }
+        case HUD_TOUCH_MAP:
+            b = (Bounds){right - 260.0f * sx, 0.0f, right, 260.0f * sy};
+            break;
+        case HUD_TOUCH_STATUS:
+            b = (Bounds){0.0f, 0.0f, 430.0f * sx, 90.0f * sy};
+            break;
+        case HUD_TOUCH_ROSTER:
+            b = (Bounds){18.0f * sx, 105.0f * sy, 240.0f * sx, 250.0f * sy};
+            break;
+        default:
+            return false;
+        }
+    }
+    const float *m = s_zone_margin[zone];
+    float rx0 = p.x0 + (b.x0 + (dx - m[0] - ZONE_SLOP) * sx) * p.w / 1280.0f;
+    float rx1 = p.x0 + (b.x1 + (dx + m[2] + ZONE_SLOP) * sx) * p.w / 1280.0f;
+    float ry0 = p.y0 + (b.y0 + (dy - m[1] - ZONE_SLOP) * sy) * p.h / 720.0f;
+    float ry1 = p.y0 + (b.y1 + (dy + m[3] + ZONE_SLOP) * sy) * p.h / 720.0f;
+    out4(x0, y0, x1, y1, rx0, ry0, rx1, ry1);
     return true;
 }

@@ -260,6 +260,30 @@ void draw_selection(ImDrawList *dl, const ImTextureData *tex, int style, float c
 // language applies even before Save).
 const char *ed_tr(const char *english) { return settings_text(settings_panel_language(), english); }
 
+const char *zone_name(int zone) {
+    switch (zone) {
+    case HUD_TOUCH_ITEM: return ed_tr("Items bar");
+    case HUD_TOUCH_ARTS: return ed_tr("Hunter Arts");
+    case HUD_TOUCH_TARGET: return ed_tr("Lock-on");
+    case HUD_TOUCH_MAP: return ed_tr("Map");
+    case HUD_TOUCH_STATUS: return ed_tr("Clock / HP / Stamina");
+    case HUD_TOUCH_ROSTER: return ed_tr("Party list");
+    default: return "?";
+    }
+}
+
+const char *zone_hint(int zone) {
+    switch (zone) {
+    case HUD_TOUCH_ITEM: return ed_tr("Items: tap to use, swipe to change - drag to move");
+    case HUD_TOUCH_ARTS: return ed_tr("Hunter Arts - drag to move");
+    case HUD_TOUCH_TARGET: return ed_tr("Lock-on - drag to move");
+    case HUD_TOUCH_MAP: return ed_tr("Map - drag to move");
+    case HUD_TOUCH_STATUS: return ed_tr("Clock / HP / Stamina - drag to move");
+    case HUD_TOUCH_ROSTER: return ed_tr("Party list - drag to move");
+    default: return "";
+    }
+}
+
 const char *control_label(int ctl) {
     static char combo[32];
     switch (ctl) {
@@ -384,19 +408,19 @@ extern "C" void touch_hud_draw(void) {
 // ---- layout editor (the settings menu's Touch tab: Customize layout)
 extern "C" void touch_editor_draw(void) {
     static int selected = -1;
-    static bool selected_item = false;  // the native item bar's placement handle
+    static int selected_zone = -1;       // the HUD part's placement handle (HUD_TOUCH_*, or -1)
     static bool prev_active = false;
     static bool focus_tools = false;
     // One pointer (a touch becomes the mouse while the editor is open): what the press is doing, and where it began.
-    enum { DRAG_NONE, DRAG_MOVE, DRAG_RESIZE, DRAG_ITEM };
-    static int drag_kind = DRAG_NONE, drag_ctl = -1;
+    enum { DRAG_NONE, DRAG_MOVE, DRAG_RESIZE, DRAG_ZONE };
+    static int drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1;
     static bool drag_moved = false;
     static ImVec2 drag_press;
     static float drag_x0, drag_y0, drag_size0, drag_item_dx, drag_item_dy;
     static float tool_off_x, tool_off_y;
     if (!touch_edit_active()) {
-        selected = -1, selected_item = false, prev_active = false;
-        drag_kind = DRAG_NONE, drag_ctl = -1, drag_moved = false;
+        selected = -1, selected_zone = -1, prev_active = false;
+        drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1, drag_moved = false;
         return;
     }
     ImGuiIO &io = ImGui::GetIO();
@@ -409,10 +433,10 @@ extern "C" void touch_editor_draw(void) {
     // The edited layout's item-bar placement previews live while dragging (the native bar moves under the canvas).
     hud_touch_set_move(1);
     hud_touch_set_active(1);
-    hud_touch_set_item_offset(lay->item_dx, lay->item_dy);
+    for (int k = 0; k < HUD_TOUCH_COUNT; k++) hud_touch_set_zone_offset(k, lay->hud_dx[k], lay->hud_dy[k]);
     if (!prev_active) {
         prev_active = true;
-        selected = -1, selected_item = false, drag_kind = DRAG_NONE, drag_ctl = -1, drag_moved = false;
+        selected = -1, selected_zone = -1, drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1, drag_moved = false;
         focus_tools = true;  // (brings the toolbar above the canvas once; focusing it every frame would steal a drag)
         tool_off_x = 0.0f, tool_off_y = -ImGui::GetFontSize() * 0.5f;
     }
@@ -426,8 +450,12 @@ extern "C" void touch_editor_draw(void) {
     const float drag_thr = std::max(fs * 0.45f, 5.0f);   // a tap selects; only a real drag moves (no accidental nudges)
     const float outline_width = std::max(2.5f, fs * 0.12f);
     const ImVec2 mouse = io.MousePos;
-    float ix0 = 0, iy0 = 0, ix1 = 0, iy1 = 0;
-    const bool item_ok = hud_touch_editor_item_rect(w, h, &ix0, &iy0, &ix1, &iy1);
+    float zx0[HUD_TOUCH_COUNT], zy0[HUD_TOUCH_COUNT], zx1[HUD_TOUCH_COUNT], zy1[HUD_TOUCH_COUNT];
+    bool zok[HUD_TOUCH_COUNT];
+    for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
+        zok[k] = k == HUD_TOUCH_ITEM ? hud_touch_editor_item_rect(w, h, &zx0[k], &zy0[k], &zx1[k], &zy1[k])
+                                     : hud_touch_editor_zone_rect(k, w, h, &zx0[k], &zy0[k], &zx1[k], &zy1[k]);
+    }
     // Keep the resize dot just outside the plate so it doesn't cover the button letter.
     struct Handle { float x, y, radius; };
     auto resize_handle = [&](const TouchLayoutEntry &e, const ImTextureData *tex) {
@@ -461,7 +489,7 @@ extern "C" void touch_editor_draw(void) {
     const bool pressed = ImGui::IsItemActivated(), held = ImGui::IsItemActive(), released = ImGui::IsItemDeactivated();
 
     if (pressed) {
-        drag_press = mouse, drag_moved = false, drag_kind = DRAG_NONE, drag_ctl = -1;
+        drag_press = mouse, drag_moved = false, drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1;
         bool on_handle = false;
         if (selected >= 0) {  // the selected control's resize dot wins over everything under it
             const TouchLayoutEntry &e = lay->ctl[selected];
@@ -489,15 +517,23 @@ extern "C" void touch_editor_draw(void) {
                 best = d, hit = ctl;
             }
             if (hit >= 0) {
-                selected = hit, selected_item = false;
+                selected = hit, selected_zone = -1;
                 drag_kind = DRAG_MOVE, drag_ctl = hit;
                 drag_x0 = lay->ctl[hit].x, drag_y0 = lay->ctl[hit].y;
-            } else if (item_ok && mouse.x >= ix0 - 6.0f && mouse.x <= ix1 + 6.0f && mouse.y >= iy0 - 6.0f &&
-                       mouse.y <= iy1 + 6.0f) {
-                selected = -1, selected_item = true;
-                drag_kind = DRAG_ITEM, drag_item_dx = lay->item_dx, drag_item_dy = lay->item_dy;
             } else {
-                selected = -1, selected_item = false;
+                hit = -1;
+                for (int k = 0; k < HUD_TOUCH_COUNT && hit < 0; k++) {
+                    if (zok[k] && mouse.x >= zx0[k] - 6.0f && mouse.x <= zx1[k] + 6.0f && mouse.y >= zy0[k] - 6.0f &&
+                        mouse.y <= zy1[k] + 6.0f)
+                        hit = k;
+                }
+                if (hit >= 0) {
+                    selected = -1, selected_zone = hit;
+                    drag_kind = DRAG_ZONE, drag_zone = hit;
+                    drag_item_dx = lay->hud_dx[hit], drag_item_dy = lay->hud_dy[hit];
+                } else {
+                    selected = -1, selected_zone = -1;
+                }
             }
         }
     }
@@ -515,20 +551,22 @@ extern "C" void touch_editor_draw(void) {
                 const float d0 = std::hypot(drag_press.x - cx, drag_press.y - cy);
                 const float d1 = std::hypot(mouse.x - cx, mouse.y - cy);
                 e.size = std::clamp(drag_size0 + 2.0f * (d1 - d0) / h, 0.04f, 0.80f);
-            } else if (drag_kind == DRAG_ITEM) {
+            } else if (drag_kind == DRAG_ZONE && drag_zone >= 0 && drag_zone < HUD_TOUCH_COUNT) {
                 float cdx, cdy;
                 item_drag_to_canvas(dx, dy, w, h, &cdx, &cdy);
-                lay->item_dx = std::clamp(drag_item_dx + cdx, -1400.0f, 1400.0f);
-                lay->item_dy = std::clamp(drag_item_dy + cdy, -800.0f, 800.0f);
+                lay->hud_dx[drag_zone] = std::clamp(drag_item_dx + cdx, -1400.0f, 1400.0f);
+                lay->hud_dy[drag_zone] = std::clamp(drag_item_dy + cdy, -800.0f, 800.0f);
             }
         }
     }
-    if (released) drag_kind = DRAG_NONE, drag_ctl = -1, drag_moved = false;
+    if (released) drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1, drag_moved = false;
 
-    // The native item bar's handle: drawn behind the controls (its label goes on top, after them).
-    if (item_ok) {
-        dashed_rect(dl, ix0, iy0, ix1, iy1, selected_item ? IM_COL32(255, 214, 92, 240) : IM_COL32(222, 186, 96, 190),
-                    selected_item ? 3.0f : 2.0f);
+    // The HUD parts' handles: drawn behind the controls (their labels go on top, after them).
+    for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
+        if (!zok[k]) continue;
+        dashed_rect(dl, zx0[k], zy0[k], zx1[k], zy1[k],
+                    selected_zone == k ? IM_COL32(255, 214, 92, 240) : IM_COL32(222, 186, 96, 190),
+                    selected_zone == k ? 3.0f : 2.0f);
     }
     // Every control at its place (hidden ones ghosted, unset combos dimmer), drawn before the selection extras.
     for (int ctl = 0; ctl < TOUCH_CTL_COUNT; ctl++) {
@@ -560,12 +598,14 @@ extern "C" void touch_editor_draw(void) {
         dl->AddLine(ImVec2(hx - q, hy - q), ImVec2(hx - q * 0.3f, hy - q), c, sw);
         dl->AddLine(ImVec2(hx - q, hy - q), ImVec2(hx - q, hy - q * 0.3f), c, sw);
     }
-    if (item_ok) {  // the item bar's label on top (so a control over its handle does not hide the words)
-        const char *label = ed_tr("Items: tap to use, swipe to change - drag to move");
+    for (int k = 0; k < HUD_TOUCH_COUNT; k++) {  // HUD part labels on top (a control over a handle does not hide the words)
+        if (!zok[k]) continue;
+        const char *label = zone_hint(k);
         const ImVec2 ts = ImGui::CalcTextSize(label);
-        const float lx = std::clamp(ix0 + ((ix1 - ix0) - ts.x) * 0.5f, fs * 0.25f, std::max(fs * 0.25f, w - ts.x - fs * 0.25f));
-        float ly = iy0 - ts.y - fs * 0.25f;
-        if (ly < fs * 0.25f) ly = std::min(h - ts.y - fs * 0.25f, iy1 + fs * 0.2f);
+        const float lx = std::clamp(zx0[k] + ((zx1[k] - zx0[k]) - ts.x) * 0.5f, fs * 0.25f, std::max(fs * 0.25f, w - ts.x - fs * 0.25f));
+        float ly = k == HUD_TOUCH_ITEM ? zy0[k] - ts.y - fs * 0.25f : zy1[k] + fs * 0.25f;
+        if (ly < fs * 0.25f) ly = std::min(h - ts.y - fs * 0.25f, zy1[k] + fs * 0.2f);
+        if (ly + ts.y > h - fs * 0.25f) ly = std::max(fs * 0.25f, zy0[k] - ts.y - fs * 0.25f);
         dl->AddRectFilled(ImVec2(lx - fs * 0.3f, ly - fs * 0.12f), ImVec2(lx + ts.x + fs * 0.3f, ly + ts.y + fs * 0.12f),
                           IM_COL32(20, 16, 12, 220), fs * 0.35f);
         dl->AddText(ImVec2(lx, ly), IM_COL32(244, 232, 200, 245), label);
@@ -643,26 +683,26 @@ extern "C" void touch_editor_draw(void) {
         touch_edit_reset(0.0f);
         lay = touch_edit_layout();
         if (lay) {
-            selected = -1, selected_item = false, drag_kind = DRAG_NONE, drag_ctl = -1, drag_moved = false;
-            hud_touch_set_item_offset(lay->item_dx, lay->item_dy);
+            selected = -1, selected_zone = -1, drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1, drag_moved = false;
+            for (int k = 0; k < HUD_TOUCH_COUNT; k++) hud_touch_set_zone_offset(k, lay->hud_dx[k], lay->hud_dy[k]);
         }
     }
-    // Info line: what is selected (name, size, shown/hidden), the item bar's offset, or how to start.
+    // Info line: what is selected (name, size, shown/hidden), a HUD part's offset, or how to start.
     {
         char info[256];
-        if (selected_item && lay) {
-            std::snprintf(info, sizeof info, ed_tr("Items bar   offset %.0f, %.0f   drag to move"), (double)lay->item_dx,
-                          (double)lay->item_dy);
+        if (selected_zone >= 0 && selected_zone < HUD_TOUCH_COUNT && lay) {
+            std::snprintf(info, sizeof info, ed_tr("%s   offset %.0f, %.0f   drag to move"), zone_name(selected_zone),
+                          (double)lay->hud_dx[selected_zone], (double)lay->hud_dy[selected_zone]);
         } else if (selected >= 0 && lay) {
             const TouchLayoutEntry &e = lay->ctl[selected];
             std::snprintf(info, sizeof info, ed_tr("%s   size %d%%   %s"), control_label(selected),
                           (int)(e.size * 100.f + 0.5f), ed_tr(e.hidden ? "hidden" : "shown"));
         } else {
             std::snprintf(info, sizeof info, "%s",
-                          ed_tr("Tap a control or the item bar to select it, drag to move it. Done saves touch.txt."));
+                          ed_tr("Tap a control or a HUD part to select it, drag to move it. Done saves touch.txt."));
         }
-        ImGui::PushStyleColor(ImGuiCol_Text, (selected >= 0 || selected_item) ? ImVec4(1.0f, 0.86f, 0.50f, 1.0f)
-                                                                               : ImVec4(0.96f, 0.91f, 0.80f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, (selected >= 0 || selected_zone >= 0) ? ImVec4(1.0f, 0.86f, 0.50f, 1.0f)
+                                                                                   : ImVec4(0.96f, 0.91f, 0.80f, 1.0f));
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
         ImGui::TextUnformatted(info);
         ImGui::PopTextWrapPos();
@@ -696,11 +736,11 @@ extern "C" void touch_editor_draw(void) {
 
     if (done) {
         touch_edit_commit();
-        selected = -1, selected_item = false, prev_active = false;
-        drag_kind = DRAG_NONE, drag_ctl = -1, drag_moved = false;
+        selected = -1, selected_zone = -1, prev_active = false;
+        drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1, drag_moved = false;
     } else if (cancel) {
         touch_edit_cancel();
-        selected = -1, selected_item = false, prev_active = false;
-        drag_kind = DRAG_NONE, drag_ctl = -1, drag_moved = false;
+        selected = -1, selected_zone = -1, prev_active = false;
+        drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1, drag_moved = false;
     }
 }

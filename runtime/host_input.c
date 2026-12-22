@@ -2144,8 +2144,11 @@ void host_input_update(void) {
     hud_touch_set_active(item_hud_on);
     {
         const TouchLayout *hl = touch_edit_active() ? touch_edit_layout() : touch_layout_current();
-        if (hl && item_hud_on) hud_touch_set_item_offset(hl->item_dx, hl->item_dy);
-        else hud_touch_set_item_offset(0.0f, 0.0f);
+        // All six HUD parts' manual placements: published while the touch controls show (or the editor is open); off,
+        // every offset is zero so the game's own HUD is left exactly as it is, and the saved placements return when
+        // the controls are turned back on.
+        for (int k = 0; k < HUD_TOUCH_COUNT; k++)
+            hud_touch_set_zone_offset(k, hl && item_hud_on ? hl->hud_dx[k] : 0.0f, hl && item_hud_on ? hl->hud_dy[k] : 0.0f);
     }
     {  // combined buttons: [Touch] Combo1..6 (buttons joined by +) and their optional labels
         uint32_t masks[TOUCH_COMBO_COUNT] = {0};

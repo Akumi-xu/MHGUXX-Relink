@@ -237,8 +237,12 @@ static void check_layout_close(const TouchLayout *a, const TouchLayout *b, float
         CHECK(a->ctl[i].hidden == b->ctl[i].hidden, "%s: %s hidden %d, want %d", what, defs[i].name,
               (int)a->ctl[i].hidden, (int)b->ctl[i].hidden);
     }
-    CHECK(nearf(a->item_dx, b->item_dx, eps), "%s: item_dx %g, want %g", what, (double)a->item_dx, (double)b->item_dx);
-    CHECK(nearf(a->item_dy, b->item_dy, eps), "%s: item_dy %g, want %g", what, (double)a->item_dy, (double)b->item_dy);
+    for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
+        CHECK(nearf(a->hud_dx[k], b->hud_dx[k], eps), "%s: hud_dx[%d] %g, want %g", what, k, (double)a->hud_dx[k],
+              (double)b->hud_dx[k]);
+        CHECK(nearf(a->hud_dy[k], b->hud_dy[k], eps), "%s: hud_dy[%d] %g, want %g", what, k, (double)a->hud_dy[k],
+              (double)b->hud_dy[k]);
+    }
 }
 
 // ---- tests
@@ -480,8 +484,8 @@ static void test_save_load(void) {
     custom.ctl[TOUCH_CTL_ANVIL].x = 0.33f;
     custom.ctl[TOUCH_CTL_ANVIL].y = 0.36f;
     custom.ctl[TOUCH_CTL_HOME].size = 0.07f;
-    custom.item_dx = -475.0f;
-    custom.item_dy = 36.5f;
+    custom.hud_dx[HUD_TOUCH_ITEM] = -475.0f;
+    custom.hud_dy[HUD_TOUCH_ITEM] = 36.5f;
 
     CHECK(touch_layout_save(&custom), "save custom layout");
     CHECK(!file_exists(TMP_TMP_PATH), "atomic save leaves no touch.txt.tmp");
@@ -525,16 +529,20 @@ static void test_save_load(void) {
     wild.ctl[TOUCH_CTL_R].y = INFINITY;
     wild.ctl[TOUCH_CTL_X].size = 5.0f;
     wild.ctl[TOUCH_CTL_Y].size = 0.001f;
-    wild.item_dx = 9999.0f;
-    wild.item_dy = -9999.0f;
+    wild.hud_dx[HUD_TOUCH_ITEM] = 9999.0f;
+    wild.hud_dy[HUD_TOUCH_ITEM] = -9999.0f;
+    wild.hud_dx[HUD_TOUCH_STATUS] = -9999.0f;
+    wild.hud_dy[HUD_TOUCH_STATUS] = 9999.0f;
     CHECK(touch_layout_save(&wild), "save out-of-range values");
     CHECK(touch_layout_load(&got, asp_16_9()), "load clamped values");
     CHECK(got.ctl[TOUCH_CTL_A].x == 2.0f && got.ctl[TOUCH_CTL_B].y == -1.0f, "off-screen centres round-trip");
     CHECK(got.ctl[TOUCH_CTL_R].x == 0.0f && got.ctl[TOUCH_CTL_R].y == 0.0f, "invalid coordinates not saved");
     CHECK(nearf(got.ctl[TOUCH_CTL_X].size, 0.8f, 1e-6f), "saved size clamped to 0.8: %g", (double)got.ctl[TOUCH_CTL_X].size);
     CHECK(nearf(got.ctl[TOUCH_CTL_Y].size, 0.03f, 1e-6f), "saved size clamped to 0.03: %g", (double)got.ctl[TOUCH_CTL_Y].size);
-    CHECK(nearf(got.item_dx, 1400.0f, 1e-6f) && nearf(got.item_dy, -800.0f, 1e-6f), "saved item offset clamped: %g,%g",
-          (double)got.item_dx, (double)got.item_dy);
+    CHECK(nearf(got.hud_dx[HUD_TOUCH_ITEM], 1400.0f, 1e-6f) && nearf(got.hud_dy[HUD_TOUCH_ITEM], -800.0f, 1e-6f),
+          "saved item offset clamped: %g,%g", (double)got.hud_dx[HUD_TOUCH_ITEM], (double)got.hud_dy[HUD_TOUCH_ITEM]);
+    CHECK(nearf(got.hud_dx[HUD_TOUCH_STATUS], -1400.0f, 1e-6f) && nearf(got.hud_dy[HUD_TOUCH_STATUS], 800.0f, 1e-6f),
+          "saved status offset clamped: %g,%g", (double)got.hud_dx[HUD_TOUCH_STATUS], (double)got.hud_dy[HUD_TOUCH_STATUS]);
 
     CHECK(!touch_layout_save(NULL), "save(NULL) false");
     // unwritable destination
@@ -666,8 +674,8 @@ static void test_parse(void) {
           "r duplicate: last wins");
     CHECK(l.ctl[TOUCH_CTL_AUTORUN].x == d.ctl[TOUCH_CTL_AUTORUN].x && l.ctl[TOUCH_CTL_AUTORUN].size == d.ctl[TOUCH_CTL_AUTORUN].size,
           "autorun untouched default");
-    CHECK(nearf(l.item_dx, 120.5f, 1e-6f) && nearf(l.item_dy, -45.25f, 1e-6f), "hud_items parsed: %g,%g",
-          (double)l.item_dx, (double)l.item_dy);
+    CHECK(nearf(l.hud_dx[HUD_TOUCH_ITEM], 120.5f, 1e-6f) && nearf(l.hud_dy[HUD_TOUCH_ITEM], -45.25f, 1e-6f),
+          "hud_items parsed: %g,%g", (double)l.hud_dx[HUD_TOUCH_ITEM], (double)l.hud_dy[HUD_TOUCH_ITEM]);
     CHECK(!l.ctl[TOUCH_CTL_ANVIL].hidden, "anvil untouched default shown");
 
     // hud_items: old offset-out-of-range lines and malformed ones are skipped; later lines win.
@@ -680,9 +688,50 @@ static void test_parse(void) {
                      "a 0.6 0.6 0.2 0\n"),
           "write hud_items fixture");
     CHECK(touch_layout_load(&l, asp_16_9()), "load hud_items fixture");
-    CHECK(nearf(l.item_dx, 44.0f, 1e-6f) && nearf(l.item_dy, 55.0f, 1e-6f), "hud_items last valid wins: %g,%g",
-          (double)l.item_dx, (double)l.item_dy);
+    CHECK(nearf(l.hud_dx[HUD_TOUCH_ITEM], 44.0f, 1e-6f) && nearf(l.hud_dy[HUD_TOUCH_ITEM], 55.0f, 1e-6f),
+          "hud_items last valid wins: %g,%g", (double)l.hud_dx[HUD_TOUCH_ITEM], (double)l.hud_dy[HUD_TOUCH_ITEM]);
     CHECK(nearf(l.ctl[TOUCH_CTL_A].x, 0.6f, 1e-6f), "control after hud_items parsed");
+
+    // Every HUD zone has its own placement line (arts, target camera, map, status, roster), independent of the item
+    // bar; a later valid line replaces an earlier one, and malformed / out-of-range lines leave the default.
+    CHECK(write_text(TMP_PATH,
+                     "hud_items 10 20 1\n"
+                     "hud_arts -54 -18 1\n"
+                     "hud_target -54 0 1\n"
+                     "hud_map 198 72 1\n"
+                     "hud_status -20 10 1\n"
+                     "hud_roster 240 5 1\n"
+                     "hud_map 9999 0 1\n"
+                     "hud_roster 12 nope 1\n"
+                     "hud_target -30 5 1\n"),
+          "write all HUD zone fixture");
+    CHECK(touch_layout_load(&l, asp_16_9()), "load all HUD zones");
+    CHECK(nearf(l.hud_dx[HUD_TOUCH_ITEM], 10.0f, 1e-6f) && nearf(l.hud_dy[HUD_TOUCH_ITEM], 20.0f, 1e-6f), "hud_items");
+    CHECK(nearf(l.hud_dx[HUD_TOUCH_ARTS], -54.0f, 1e-6f) && nearf(l.hud_dy[HUD_TOUCH_ARTS], -18.0f, 1e-6f), "hud_arts");
+    CHECK(nearf(l.hud_dx[HUD_TOUCH_TARGET], -30.0f, 1e-6f) && nearf(l.hud_dy[HUD_TOUCH_TARGET], 5.0f, 1e-6f),
+          "hud_target last valid wins");
+    CHECK(nearf(l.hud_dx[HUD_TOUCH_MAP], 198.0f, 1e-6f) && nearf(l.hud_dy[HUD_TOUCH_MAP], 72.0f, 1e-6f),
+          "hud_map valid kept (later out-of-range skipped)");
+    CHECK(nearf(l.hud_dx[HUD_TOUCH_STATUS], -20.0f, 1e-6f) && nearf(l.hud_dy[HUD_TOUCH_STATUS], 10.0f, 1e-6f), "hud_status");
+    CHECK(nearf(l.hud_dx[HUD_TOUCH_ROSTER], 240.0f, 1e-6f) && nearf(l.hud_dy[HUD_TOUCH_ROSTER], 5.0f, 1e-6f),
+          "hud_roster valid kept (later malformed skipped)");
+
+    // Saving writes every moved HUD zone, so the layout comes back unchanged; the item line is always kept.
+    {
+        TouchLayout zoned;
+        touch_layout_defaults(&zoned, asp_16_9());
+        zoned.hud_dx[HUD_TOUCH_MAP] = 198.0f, zoned.hud_dy[HUD_TOUCH_MAP] = 72.0f;
+        zoned.hud_dx[HUD_TOUCH_STATUS] = -20.0f, zoned.hud_dy[HUD_TOUCH_STATUS] = 10.0f;
+        zoned.hud_dx[HUD_TOUCH_ROSTER] = 240.0f;
+        CHECK(touch_layout_save(&zoned), "save zoned layout");
+        char *ztxt = read_text(TMP_PATH);
+        CHECK(ztxt && strstr(ztxt, "hud_map 198 72 1\n") && strstr(ztxt, "hud_status -20 10 1\n") &&
+                  strstr(ztxt, "hud_roster 240 0 1\n"),
+              "zoned HUD lines saved");
+        TouchLayout back;
+        CHECK(touch_layout_load(&back, asp_16_9()), "load zoned layout");
+        check_layout_close(&back, &zoned, 2e-6f, "zoned save/load");
+    }
 
     // tabs and CRLF
     CHECK(write_text(TMP_PATH, "  a\t0.6\t0.5\t0.2\t0\r\n"), "write tab/CRLF fixture");

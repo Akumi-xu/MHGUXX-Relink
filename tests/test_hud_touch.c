@@ -289,7 +289,7 @@ int main(void) {
     // ---- Hunter Arts (HUD_TOUCH_ARTS): old TZ_ARTS margins {17,13,115,11} + slop 10, grouping gap 22, rows/panel
     //      rects, hit test, flash and per-zone staleness. First settle the smoothed frame time back to ~16 ms (the
     //      slow-frame test above left it ~100 ms) so stale_limit clamps to 250 ms.
-    CHECK(HUD_TOUCH_ITEM == 0 && HUD_TOUCH_ARTS == 1 && HUD_TOUCH_TARGET == 2 && HUD_TOUCH_ZONE_COUNT == 3);
+    CHECK(HUD_TOUCH_ITEM == 0 && HUD_TOUCH_ARTS == 1 && HUD_TOUCH_TARGET == 2 && HUD_TOUCH_MAP == 3 && HUD_TOUCH_STATUS == 4 && HUD_TOUCH_ROSTER == 5 && HUD_TOUCH_ZONE_COUNT == 6);
     g_render_aspect = 16.0f / 9.0f;
     g_ui_anchor_aspect = 16.0f / 9.0f;
     hud_touch_set_move(0);
@@ -577,6 +577,87 @@ int main(void) {
         hud_touch_frame();
         CHECK(hud_touch_target_rect(1280, 720, &tx0, &ty0, &tx1, &ty1));
         CHECK(fabsf(tx0 - 960) < 0.01f && fabsf(tx1 - 1040) < 0.01f);
+    }
+
+    // ---- the other HUD parts (map, status/clock+HP, party roster): per-zone offsets, editor handles and the
+    //      pre-offset bounds the editor applies the live offset to.
+    {
+        g_render_aspect = 16.0f / 9.0f;
+        g_ui_anchor_aspect = 16.0f / 9.0f;
+        hud_touch_set_move(1);
+        hud_touch_set_active(1);
+        // get/set: each zone has its own offset; non-finite / invalid zones are ignored
+        hud_touch_set_zone_offset(HUD_TOUCH_MAP, 100.0f, 50.0f);
+        hud_touch_set_zone_offset(HUD_TOUCH_STATUS, -20.0f, 10.0f);
+        hud_touch_set_zone_offset(HUD_TOUCH_ROSTER, 12.5f, -7.5f);
+        hud_touch_set_zone_offset(HUD_TOUCH_MAP, NAN, 1.0f);
+        hud_touch_set_zone_offset(99, 5.0f, 5.0f);
+        float dx = 0.0f, dy = 0.0f;
+        hud_touch_get_zone_offset(HUD_TOUCH_MAP, &dx, &dy);
+        CHECK(fabsf(dx - 100.0f) < 1e-6f && fabsf(dy - 50.0f) < 1e-6f);
+        hud_touch_get_zone_offset(HUD_TOUCH_STATUS, &dx, &dy);
+        CHECK(fabsf(dx + 20.0f) < 1e-6f && fabsf(dy - 10.0f) < 1e-6f);
+        hud_touch_get_zone_offset(HUD_TOUCH_ROSTER, &dx, &dy);
+        CHECK(fabsf(dx - 12.5f) < 1e-6f && fabsf(dy + 7.5f) < 1e-6f);
+        hud_touch_get_zone_offset(HUD_TOUCH_ARTS, &dx, &dy);
+        CHECK(dx == 0.0f && dy == 0.0f);
+
+        // editor handles before that HUD part has been seen: the native/MoveHUD default place + live offset + margins
+        float x0, y0, x1, y1;
+        hud_touch_set_zone_offset(HUD_TOUCH_MAP, 100.0f, 50.0f);
+        CHECK(hud_touch_editor_zone_rect(HUD_TOUCH_MAP, 1280, 720, &x0, &y0, &x1, &y1));
+        // moved map: base 1020..1280 x 0..260, margins 0, slop 10, offset 100,50 -> 1110..1390, 40..320
+        CHECK(fabsf(x0 - 1110.0f) < 0.01f && fabsf(x1 - 1390.0f) < 0.01f && fabsf(y0 - 40.0f) < 0.01f &&
+              fabsf(y1 - 320.0f) < 0.01f);
+        hud_touch_set_zone_offset(HUD_TOUCH_STATUS, -20.0f, 10.0f);
+        CHECK(hud_touch_editor_zone_rect(HUD_TOUCH_STATUS, 1280, 720, &x0, &y0, &x1, &y1));
+        // status: base 0..430 x 0..90, margins 18/14/18/14, slop 10, offset -20,10 -> -48..438, -14..124
+        CHECK(fabsf(x0 + 48.0f) < 0.01f && fabsf(x1 - 438.0f) < 0.01f && fabsf(y0 + 14.0f) < 0.01f &&
+              fabsf(y1 - 124.0f) < 0.01f);
+        hud_touch_set_zone_offset(HUD_TOUCH_ROSTER, 0.0f, 0.0f);
+        CHECK(hud_touch_editor_zone_rect(HUD_TOUCH_ROSTER, 1280, 720, &x0, &y0, &x1, &y1));
+        // roster: base 18..240 x 105..250, margins 24/20/180/26, slop 10 -> -16..430, 75..286
+        CHECK(fabsf(x0 + 16.0f) < 0.01f && fabsf(x1 - 430.0f) < 0.01f && fabsf(y0 - 75.0f) < 0.01f &&
+              fabsf(y1 - 286.0f) < 0.01f);
+
+        // Committed pieces: the editor handle uses the pre-offset bounds plus the live offset; the reported offsets
+        // are the ones the renderer actually applied (the bounds minus them).
+        fake_now += 1000000000ull;
+        // map pieces at final 1100..1300 x 150..250 with applied offset 100,50 -> base 1000..1200 x 100..200
+        hud_touch_piece(HUD_TOUCH_MAP, 0, 0, 1100, 150, 100, 50);
+        hud_touch_piece(HUD_TOUCH_MAP, 0, 0, 1300, 250, 100, 50);
+        hud_touch_frame();
+        CHECK(hud_touch_editor_zone_rect(HUD_TOUCH_MAP, 1280, 720, &x0, &y0, &x1, &y1));
+        // base 1000..1200 x 100..200, offset 100,50, margins/slop 10 -> 1090..1310, 140..260
+        CHECK(fabsf(x0 - 1090.0f) < 0.01f && fabsf(x1 - 1310.0f) < 0.01f && fabsf(y0 - 140.0f) < 0.01f &&
+              fabsf(y1 - 260.0f) < 0.01f);
+
+        // status pieces at final 10..320 x 20..80 with applied offset -20,10 -> base 30..340 x 10..70
+        hud_touch_piece(HUD_TOUCH_STATUS, 0, 0, 10, 20, -20, 10);
+        hud_touch_piece(HUD_TOUCH_STATUS, 0, 0, 320, 80, -20, 10);
+        hud_touch_frame();
+        CHECK(hud_touch_editor_zone_rect(HUD_TOUCH_STATUS, 1280, 720, &x0, &y0, &x1, &y1));
+        // base 30..340 x 10..70, offset -20,10, margins 18/14/18/14+10 -> -18..348, -4..104
+        CHECK(fabsf(x0 + 18.0f) < 0.01f && fabsf(x1 - 348.0f) < 0.01f && fabsf(y0 + 4.0f) < 0.01f &&
+              fabsf(y1 - 104.0f) < 0.01f);
+
+        // roster pieces at final 50..200 x 120..240 with no offset -> base same; margins 24/20/180/26+10
+        hud_touch_set_zone_offset(HUD_TOUCH_ROSTER, 0.0f, 0.0f);
+        hud_touch_piece(HUD_TOUCH_ROSTER, 0, 0, 50, 120, 0, 0);
+        hud_touch_piece(HUD_TOUCH_ROSTER, 0, 0, 200, 240, 0, 0);
+        hud_touch_frame();
+        CHECK(hud_touch_editor_zone_rect(HUD_TOUCH_ROSTER, 1280, 720, &x0, &y0, &x1, &y1));
+        // 50-34=16 .. 200+190=390, 120-30=90 .. 240+36=276
+        CHECK(fabsf(x0 - 16.0f) < 0.01f && fabsf(x1 - 390.0f) < 0.01f && fabsf(y0 - 90.0f) < 0.01f &&
+              fabsf(y1 - 276.0f) < 0.01f);
+
+        CHECK(!hud_touch_editor_zone_rect(99, 1280, 720, &x0, &y0, &x1, &y1));
+        CHECK(!hud_touch_editor_zone_rect(HUD_TOUCH_MAP, 0, 720, &x0, &y0, &x1, &y1));
+        hud_touch_set_zone_offset(HUD_TOUCH_MAP, 0.0f, 0.0f);
+        hud_touch_set_zone_offset(HUD_TOUCH_STATUS, 0.0f, 0.0f);
+        hud_touch_set_zone_offset(HUD_TOUCH_ROSTER, 0.0f, 0.0f);
+        hud_touch_set_move(0);
+        hud_touch_set_active(0);
     }
 
     printf("PASS: hud_touch (%d checks)\n", checks);

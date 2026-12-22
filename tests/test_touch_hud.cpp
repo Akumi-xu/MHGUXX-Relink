@@ -47,9 +47,20 @@ extern "C" bool hud_touch_editor_item_rect(float, float, float *x0, float *y0, f
     if (y1) *y1 = kItemY1;
     return true;
 }
+// The other HUD parts' handles: a fixed map handle away from the controls and the item handle (the map drag test).
+static const float kMapX0 = 80.f, kMapY0 = 90.f, kMapX1 = 300.f, kMapY1 = 300.f;
+extern "C" bool hud_touch_editor_zone_rect(int zone, float, float, float *x0, float *y0, float *x1, float *y1) {
+    if (zone != HUD_TOUCH_MAP) return false;
+    if (x0) *x0 = kMapX0;
+    if (y0) *y0 = kMapY0;
+    if (x1) *x1 = kMapX1;
+    if (y1) *y1 = kMapY1;
+    return true;
+}
 extern "C" void hud_touch_set_move(int) {}
 extern "C" void hud_touch_set_active(int) {}
 extern "C" void hud_touch_set_item_offset(float, float) {}
+extern "C" void hud_touch_set_zone_offset(int, float, float) {}
 extern "C" int hud_touch_art_flash_row(uint64_t *remaining_ns) {
     if (remaining_ns) *remaining_ns = 0;
     return -1;
@@ -266,7 +277,7 @@ int main() {
         drag(w - 10 - x, h - 10 - y, -100.f);
         CHECK(std::fabs(e.x * w - w + 110) < 1 && std::fabs(e.y * h - h + 110) < 1);
     }
-    // ---- the native item bar's handle: dragging it changes item_dx/dy in the 1280x720 canvas units, not the controls
+    // ---- the native item bar's handle: dragging it changes hud_dx[HUD_TOUCH_ITEM]/dy in the 1280x720 canvas units, not the controls
     const TouchLayout before_item = *touch_edit_layout();
     const float ix = (kItemX0 + kItemX1) * .5f, iy = (kItemY0 + kItemY1) * .5f;
     io.AddMousePosEvent(ix, iy);
@@ -282,10 +293,32 @@ int main() {
         CHECK(edited != nullptr);
         if (edited) {
             // (40 px at 1920 wide = 26.667 of the 1280 canvas; 20 px at 1080 high = 13.333 of the 720 canvas)
-            CHECK(std::fabs((edited->item_dx - before_item.item_dx) + 26.6667f) < 2.f);
-            CHECK(std::fabs((edited->item_dy - before_item.item_dy) + 13.3333f) < 2.f);
+            CHECK(std::fabs((edited->hud_dx[HUD_TOUCH_ITEM] - before_item.hud_dx[HUD_TOUCH_ITEM]) + 26.6667f) < 2.f);
+            CHECK(std::fabs((edited->hud_dy[HUD_TOUCH_ITEM] - before_item.hud_dy[HUD_TOUCH_ITEM]) + 13.3333f) < 2.f);
             CHECK(std::fabs(edited->ctl[a].x - moved.ctl[a].x) < 1e-6f);
             CHECK(std::fabs(edited->ctl[a].y - moved.ctl[a].y) < 1e-6f);
+        }
+    }
+    // ---- a HUD part other than the item bar (the map handle): dragging it changes its own hud_dx/dy only
+    const TouchLayout before_map = *touch_edit_layout();
+    const float mx = (kMapX0 + kMapX1) * .5f, my = (kMapY0 + kMapY1) * .5f;
+    io.AddMousePosEvent(mx, my);
+    frame(editor);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    frame(editor);
+    io.AddMousePosEvent(mx - 80.f, my - 40.f);
+    frame(editor);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    frame(editor);
+    {
+        const TouchLayout *edited = touch_edit_layout();
+        CHECK(edited != nullptr);
+        if (edited) {
+            // (80 px at 1920 wide = 53.333 of the 1280 canvas; 40 px at 1080 high = 26.667 of the 720 canvas)
+            CHECK(std::fabs((edited->hud_dx[HUD_TOUCH_MAP] - before_map.hud_dx[HUD_TOUCH_MAP]) + 53.3333f) < 2.f);
+            CHECK(std::fabs((edited->hud_dy[HUD_TOUCH_MAP] - before_map.hud_dy[HUD_TOUCH_MAP]) + 26.6667f) < 2.f);
+            CHECK(std::fabs(edited->hud_dx[HUD_TOUCH_ITEM] - before_map.hud_dx[HUD_TOUCH_ITEM]) < 1e-6f);
+            CHECK(std::fabs(edited->hud_dy[HUD_TOUCH_ITEM] - before_map.hud_dy[HUD_TOUCH_ITEM]) < 1e-6f);
         }
     }
     // Escape cancels: the live layout stays as it was and the editor closes
@@ -317,8 +350,8 @@ int main() {
     const TouchLayout *live = touch_layout_current();
     CHECK(std::fabs(live->ctl[a].x - before.ctl[a].x) < 1e-4f);
     CHECK(std::fabs(live->ctl[a].y - before.ctl[a].y) < 1e-4f);
-    CHECK(std::fabs(live->item_dx - before.item_dx) < 1e-4f);
-    CHECK(std::fabs(live->item_dy - before.item_dy) < 1e-4f);
+    CHECK(std::fabs(live->hud_dx[HUD_TOUCH_ITEM] - before.hud_dx[HUD_TOUCH_ITEM]) < 1e-4f);
+    CHECK(std::fabs(live->hud_dy[HUD_TOUCH_ITEM] - before.hud_dy[HUD_TOUCH_ITEM]) < 1e-4f);
     remove(path);
 
     ImGui::DestroyContext();

@@ -27,7 +27,7 @@ tab, after **Menu Options** (and before **Android**), has:
 | **Floating left stick** | `[Touch] FloatingLeftStick` (default `Off`): **On** places the movement stick under your thumb until you lift it. **Off** uses the fixed position from the layout. Applies on **Save**. |
 | **Combined buttons** | Six custom buttons (`Combo 1` … `Combo 6`): each presses several game buttons together (e.g. `A+X`, `ZL+R`, `L+Up`), with an optional display name (`Combo 1 name` … `Combo 6 name`; empty shows the button names). Empty combination: that button is hidden. Stored as `[Touch] Combo1`…`Combo6` and `Combo1Name`…`Combo6Name` in `mhguxx-relink.ini`; saved by **Save**. |
 | **Customize layout** | Opens the layout editor over the game (see below). Enabled while Touch controls is on. |
-| **Reset layout** | Deletes `touch.txt` and puts every control back at its default place and size, showing the hidden ones, and the item bar back at its default place. |
+| **Reset layout** | Deletes `touch.txt` and puts every control back at its default place and size, showing the hidden ones, and the HUD parts back at their native / default places. |
 
 Icon set and look choose one of the 32 folders in `extras/touch-icons`:
 `white-official-01-bronze` … `white-official-08-flat-color-nofire`, `white-hand-drawn-…`, `official-…`,
@@ -135,6 +135,17 @@ hidden.
   or tap the arrows above the categories or weapon list. A drag starting on the last row (Lance or Bow) takes
   priority over the overlapping edge of X+A, and the page arrows take priority over R. The stick does not trigger
   sprint or auto-run in these lists.
+- **Movable hunt HUD parts** (`runtime/hud_touch.c`, `runtime/nvn/vulkan/hud_layout.h`, `runtime/nvn/vulkan/exec.c`):
+  while the touch controls are showing (or the layout editor is open), six parts of the hunt HUD can be moved with
+  their own saved offsets, in 1280×720 canvas units: the **item bar** (`hud_items`), the **Hunter Arts** panels
+  (`hud_arts`), the **target camera icon** (`hud_target`), the **map** (`hud_map`), the **status HUD** (`hud_status`:
+  quest clock, HP/stamina bars, gauges and the hunter name; these move together) and the **party roster** (`hud_roster`:
+  the other hunters' and Palicoes' rows). MoveHUD still moves the item bar to the bottom middle, the Arts to the top
+  right and the target icon left of them; a part's saved offset is added on top, and the map keeps its upper-right
+  anchor. The offsets apply **only** while the touch HUD is active: with **Touch controls** off (or while a host menu,
+  typing or chat is open) every part stays at its native place and appearance, and when the controls are shown again
+  the saved placements come back. The layout editor edits them (below); `touch.txt` stores them and **Reset** clears
+  them.
 - **The hunt's native item bar** (`runtime/host_item.c`, `runtime/hud_touch.c`): while the touch controls are showing,
   the hunt's item bar (with the bowgun's ammo list above it) moves from the right edge to the bottom middle of the
   HUD (MoveHUD; a layout offset adds to that). A finger on the bar's rectangle:
@@ -260,15 +271,19 @@ at the bottom:
 - **Resize**: drag the gold corner dot (it flips inward near an edge) — outward grows the control, inward shrinks it
   (`size` is the diameter as a fraction of the window height, 0.04–0.80). The toolbar's **Shrink** / **Grow** buttons
   still step it by about ±8% a tap.
-- **Drag the native item bar's handle** (the dashed rectangle labelled "Items: tap to use, swipe to change - drag to
-  move" in the chosen language) to move the hunt's item bar: the offset is kept in the game's 1280×720 canvas units
-  and saved as `hud_items <dx> <dy> 1`; controls keep priority over the bar, and the bar follows the drag live. The
+- **Drag a HUD part's handle** (the dashed rectangle labelled "Items: tap to use, swipe to change - drag to move",
+  "Hunter Arts - drag to move", "Lock-on - drag to move", "Map - drag to move", "Clock / HP / Stamina - drag to move"
+  or "Party list - drag to move" in the chosen language) to move that hunt HUD part: the offset is kept in the game's
+  1280×720 canvas units and saved as `hud_<part> <dx> <dy> 1` (`hud_items`, `hud_arts`, `hud_target`, `hud_map`,
+  `hud_status`, `hud_roster`). Controls keep priority over the HUD handles, and a moved part follows the drag live.
+  Clock, HP/stamina and the other status pieces share one handle; the party roster, map, Arts and item bar have their
+  own. Handles also appear before a part has been seen in the current scene, at its native / MoveHUD place. The
   unconfigured combined buttons and the hidden right stick / D-pad are drawn ghosted in the editor so they can be
   placed too; at game time they show only when the combination is set / the visibility toggle is on.
 - **Toolbar** (bottom centre; drag its title **Layout tools** to move it off controls it covers): **Done** (save to
   `touch.txt` and make live), **Cancel** (drop the changes), **Reset** (defaults for the current aspect ratio into the
   edit copy), then the info line (selected control's name, size in percent of the height and shown/hidden state, the
-  item bar's offset, or how to start), **Shrink** / **Grow** / **Hide** / **Show** (disabled while no control is
+  selected HUD part's name and offset, or how to start), **Shrink** / **Grow** / **Hide** / **Show** (disabled while no control is
   selected; hidden controls are ghosted in the editor and take no touches in the game), and a short hint line. `Esc`
   still cancels.
 - The toolbar moves with its title bar and is anchored above the bottom edge; the canvas covers the whole window
@@ -295,14 +310,22 @@ defaults. Since positions are window fractions, a layout saved on one aspect rat
 (say 20:9); **Reset** (or deleting `touch.txt`) re-anchors the defaults to the current window (the defaults are
 anchored to the left, right and centre with a narrow/wide table, `aspect < 1.6` vs `>= 1.6`, so 4:3 tablets fit too).
 
-One more line, in the old MHGU-Relink layout's format, places the native hunt item bar (MoveHUD already centres it):
+The HUD parts' placement lines, in the old MHGU-Relink layout's format (MoveHUD already centres the item bar and moves
+the Arts/target icon; these offsets are added on top; `hud_items` is always written, the other lines appear when that
+part has a non-zero offset):
 
 ```
 hud_items -140 -80 1
+hud_arts -54 -18 1
+hud_target -54 0 1
+hud_map 198 72 1
+hud_status -20 10 1
+hud_roster 240 5 1
 ```
 
-`dx`, `dy` are the offset from the centred bar in the 1280×720 canvas units (clamped ±1400 / ±800; the third field is
-ignored for compatibility). Missing/out-of-range/invalid lines leave the offset at 0, 0.
+`dx`, `dy` are the offset from the part's native / MoveHUD place in the 1280×720 canvas units (clamped ±1400 / ±800;
+the third field is ignored for compatibility). Missing/out-of-range/invalid lines leave that part's offset at 0, 0.
+Each line is independent: a bad `hud_map` line leaves the map at its native place without touching the other parts.
 
 ## Icon sets: files and licenses
 
@@ -354,14 +377,15 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 | `runtime/touch_hud.h`, `runtime/touch_hud.cpp` | The HUD and layout editor drawing, icon texture cache, style re-upload, combined-button labels, visibility toggle icons, Hunter Art flash outline. |
 | `runtime/host_input.c` | Android finger routing (`SDL_EVENT_FINGER_*` → controls, game menus directly (press selects, release confirms, page arrows, Skin Tone slider), item bar, Hunter Arts rows, camera taps or host-menu mouse), merges `touch_input` and combos into the pad state, `HOME`/`CAPTURE`/`ANVIL` taps, Hunter Art input pulses, controller prompts for touch. |
 | `runtime/host_item.c/.h` | Touch gestures on the native hunt item bar: tap → Y pulse, horizontal swipe → `itembar_touch_scroll` (70 ms steps) and L held so the bar opens/turns with its animation, hold → L. No drawn arrows. |
-| `runtime/hud_touch.c/.h` | Thread-safe HUD tracking: MoveHUD flag, `hud_items` offset (canvas units), per-frame piece reporting from the renderer for the item bar and Hunter Arts, window-pixel rects/rows / editor handle / default handle, art row hit + flash; staleness like old `TZ_ITEM` / `TZ_ARTS`. |
+| `runtime/hud_touch.c/.h` | Thread-safe HUD tracking: MoveHUD flag, per-zone offsets (canvas units) for the item bar, Arts, target camera, map, status and roster, per-frame piece reporting from the renderer, window-pixel rects/rows / editor handles / default handles for all six parts, art row hit + flash; staleness like old `TZ_ITEM` / `TZ_ARTS`. |
 | `runtime/touch_arts.h`, `runtime/touch_arts.c` | Hunter Art tap masks from the game's Hunter Art control-type options (old `weapon_art_buttons`), plus right-stick axis conversion for stick-direction arts. |
 | `runtime/lock_on.h`, `runtime/lock_on.c` | Monster lock-on state: toggle/set/cycle, 400 ms camera-input pause, 10 s idle drop, PersistentLockOn, LockOn off (old touch.cpp lock state). |
 | `runtime/hle/mousecam.c`, `runtime/hle/mousecam.h` | Hunt camera mouse look and aim, plus the lock-on: large-monster target choice (`lock_target`), camera follow (`lock_follow`), target cycle, native aiming query (`FN_AIMING`). |
 | `runtime/hle/weapon.c`, `runtime/hle/weapon.h` | Weapon class/drawn/sheathed, plus bow/bowgun helpers for the lock-on (`weapon_ranged`, `weapon_bow_type`, `weapon_aiming`, `weapon_action`, `weapon_moving`). |
 | `runtime/hle/itembar.c/.h` | Item-bar handler hooks: mouse-wheel and touch-owned slot turns for hunters and Prowlers (`itembar_touch_scroll`/`itembar_touch_cancel`). |
 | `runtime/hle/presence.c` | Discord presence plus `presence_in_quest()` for the hunt-HUD gate. |
-| `runtime/nvn/vulkan/exec.c`, `device.c` | Places the hunt item group, the three Hunter Arts panels and the target camera icon: reports moved/offset item-bar pieces, Hunter Arts pieces and target pieces (`hud_touch_piece`), moves them for MoveHUD (item bar to bottom centre, Arts to top right, target icon to the free top band), commits per presented frame (`hud_touch_frame`). |
+| `runtime/nvn/vulkan/hud_layout.h` | The hunt HUD's touch zones (item bar, Arts, target camera, map, status/clock+HP, roster) and the map's upper-right anchor (old `hud_layout.h`, adapted). |
+| `runtime/nvn/vulkan/exec.c`, `device.c` | Places the hunt item group, the three Hunter Arts panels, the target camera icon, the map and the status/roster pieces: classifies each piece's zone, reports pieces and applied offsets (`hud_touch_piece`), moves them for MoveHUD and each zone's saved offset while the touch HUD is active, commits per presented frame (`hud_touch_frame`). |
 | `runtime/overlay.cpp` | Draws the HUD in every overlay frame while the controls are enabled; draws the editor instead of the settings panel while editing; buffers settings-menu touches into taps / drag scroll. |
 | `runtime/settings_panel.cpp/.h` | Touch tab, touch-mode rows/tabs, number `-`/`+` steppers, touch footer (Back/Save), `settings_panel_touch_scroll`. |
 | `runtime/config.c/.h`, `config_store.c` | `[Touch] Enable`, `IconSet`, `Look`, `Opacity`, `FloatingLeftStick`, `Combo1`…`Combo6`, `Combo1Name`…`Combo6Name` and their live getters (thread-safe combo masks/names). |
@@ -377,7 +401,7 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 ```
 make test-touch                 # runtime/touch.c: defaults/save/load, fingers, sticks, camera, rim run/release-latch auto-run, combos/toggles, editor
 make test-host-item             # runtime/host_item.c: item-bar tap/swipe/hold gestures, L held while swiping
-make test-hud-touch             # runtime/hud_touch.c: MoveHUD/offset rects, item + Arts piece rows/rects/hit/flash, staleness, handles
+make test-hud-touch             # runtime/hud_touch.c: MoveHUD/offset rects, item + Arts + map/status/roster piece rects/handles, staleness
 make test-touch-icons           # runtime/touch_icons.c: names, dynamic icons, SVG rasterization (NanoSVG)
 make test-touch-hud             # runtime/touch_hud.cpp with real ImGui (no GPU): icon outlines, drag, resize, item bar, Escape
 make test-touch-combo           # runtime/touch_combo.c: A+X / ZL+R / L+Up parsing, canonical text, labels
@@ -407,6 +431,9 @@ on a PC does not ship the icon sets (touch controls default off there); from a s
 - Prowler Beast-state icons (`nyan-a-beast`, `nyan-x-beast`, `nyan-xa-beast`, `nyan-r-beast`, `nyan-y-beast`) are
   wired to `input_view_beast_state()`, but that state field has not been located yet (always false), so a Beast cat
   shows the normal type icons. The sheathed `nyan-a-gather` / generic `nyan-y` wait for a Prowler weapon-out state.
+- The HUD parts' placement offsets, Reset and the touch control on/off return-to-native behaviour are host-tested
+  (`test-hud-touch`, `test-touch`, `test-touch-hud`) and the moved HUD is built into the APK; the map/status/roster
+  classification is ported from MHGU-Xth's measured HUD regions and still needs an on-device visual pass in a hunt.
 - The item-bar touch gestures (no arrows now), MoveHUD/offsets, Hunter Art taps and direct game-menu gestures are
   host-tested / unit-tested and built into the APK; PC runs verified the complete weapon-out R icon during a sheathe,
   the moved/offset item bar and the prompt switch. The newest gestures (Hunter Art row taps, combos, toggles, prompt
