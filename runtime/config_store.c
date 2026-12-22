@@ -78,6 +78,7 @@ static SDL_AtomicInt live_menu_mouse = {1}, live_mouse_input = {1};
 static SDL_AtomicInt live_lock_on = {1}, live_persistent_lock_on;
 // [Touch]
 static SDL_AtomicInt live_touch_enable, live_touch_icon_set, live_touch_look, live_touch_opacity = {100};
+static SDL_AtomicInt live_touch_floating_left;
 // [Touch] Combo1..6: the parsed BTN_* masks and trimmed display names (runtime/touch_combo.c), read on any thread
 static SDL_SpinLock live_touch_combo_lock;
 static uint32_t live_touch_combo_mask[TOUCH_COMBOS];
@@ -153,6 +154,8 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->touch_icon_set != saved.touch_icon_set) SDL_SetAtomicInt(&live_touch_icon_set, c->touch_icon_set);
     if (all || c->touch_look != saved.touch_look) SDL_SetAtomicInt(&live_touch_look, c->touch_look);
     if (all || c->touch_opacity != saved.touch_opacity) SDL_SetAtomicInt(&live_touch_opacity, c->touch_opacity);
+    if (all || c->touch_floating_left != saved.touch_floating_left)
+        SDL_SetAtomicInt(&live_touch_floating_left, c->touch_floating_left);
     for (int i = 0; i < TOUCH_COMBOS; i++) {
         bool text = all || strcmp(c->touch_combo[i], saved.touch_combo[i]);
         bool name = all || strcmp(c->touch_combo_name[i], saved.touch_combo_name[i]);
@@ -361,6 +364,7 @@ int config_live_touch_enable(void) { return SDL_GetAtomicInt(&live_touch_enable)
 int config_live_touch_icon_set(void) { return SDL_GetAtomicInt(&live_touch_icon_set); }
 int config_live_touch_look(void) { return SDL_GetAtomicInt(&live_touch_look); }
 int config_live_touch_opacity(void) { return SDL_GetAtomicInt(&live_touch_opacity); }
+int config_live_touch_floating_left(void) { return SDL_GetAtomicInt(&live_touch_floating_left); }
 void config_live_touch_combo(int i, uint32_t *mask, char *name, size_t name_size) {
     if (mask) *mask = 0;
     if (name && name_size) name[0] = 0;

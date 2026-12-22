@@ -8,6 +8,7 @@
 #include "settings_icons.h"
 #include "touch.h"
 #include "touch_combo.h"
+#include "hle/input.h"
 #include "app_actions.h"
 #include "cheats.h"
 #include "forge.h"
@@ -88,7 +89,7 @@ struct Row {
     std::string id, title, value;
     std::string key, help;  // its ini key (config.c g_settings; its help: config_help), or a help text of its own
     bool enabled = true, cold = false, action = false, warn = false;
-    bool header = false, current = false;  // a section title (not a row to select); the choice a dropdown has now
+    bool header = false, current = false;  // a section title (not selectable); a chosen option or combo button
     bool menu = false;                     // Confirm opens a dropdown of its choices
     int pair = 0;  // one of two buttons side by side on one line (button_pair): 1 the left one, 2 the right one
     std::function<void(int)> adjust;
@@ -114,12 +115,13 @@ struct Dropdown {
     std::function<void(int)> set;
     ImRect anchor;  // that row on the screen, this frame (draw_rows)
 };
+enum class Editor { Keys, Paste, ComboButtons, ComboName };
 struct Keyboard {
     std::string title, original, buffer;
     size_t cursor = 0, capacity = 255;
     bool upper = false, select_all = false;
     std::function<bool(const std::string &, std::string &)> commit;
-    bool paste_only = false;  // (Add a cheat: Paste / Clear / Add / Cancel instead of the on-screen keys)
+    Editor editor = Editor::Keys;
 };
 struct State {
     Config draft = {}, saved = {};
@@ -537,6 +539,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(touch_icon_set);
     SAME(touch_look);
     SAME(touch_opacity);
+    SAME(touch_floating_left);
     SAME(updates);
     SAME(hp.village);
     SAME(hp.quests);
@@ -741,15 +744,13 @@ void ask_back(bool *open) {
         *open = false;
 }
 void keyboard(const std::string &title, const std::string &initial, size_t cap,
-              std::function<bool(const std::string &, std::string &)> commit) {
-    s.keyboard = {title, initial, initial, initial.size(), cap, false, false, std::move(commit)};
-    push(View::Keyboard, "key.0");
+              std::function<bool(const std::string &, std::string &)> commit, Editor editor = Editor::Keys) {
+    s.keyboard = {title, initial, initial, initial.size(), cap, false, false, std::move(commit), editor};
+    push(View::Keyboard, editor == Editor::Paste ? "key.paste" : editor == Editor::ComboName ? "key.accept" : "key.0");
+    if (editor == Editor::ComboName)
+        ImGui::ActivateItemByID(ImGui::GetID("##combo-name"));
 }
 void insert(const std::string &text);
-void paste_box(const std::string &title, size_t cap, std::function<bool(const std::string &, std::string &)> commit) {
-    s.keyboard = {title, "", "", 0, cap, false, false, std::move(commit), true};
-    push(View::Keyboard, "key.paste");
-}
 void paste_clipboard() {
     char *clip = SDL_GetClipboardText();
     if (clip) {
@@ -988,10 +989,10 @@ void changelog_box(float room) {
     }
     ImGui::EndChild();
 }
-// A text setting (a char array of the draft, size bytes) typed on the on-screen keyboard; shown: its row's value.
+// A text setting (a char array of the draft, size bytes); shown: its row's value.
 // check, when set, refuses the typed text after config_validate (for a format config_validate cannot judge).
 void text(std::vector<Row> &rows, const char *id, const char *name, char *field, size_t size, const std::string &shown,
-          const char *key, std::function<bool(const char *, std::string &)> check = {}) {
+          const char *key, Editor editor = Editor::Keys, std::function<bool(const char *, std::string &)> check = {}) {
     size_t at = (size_t)(field - (char *)&s.draft);
     Row r;
     r.id = id;
@@ -999,7 +1000,7 @@ void text(std::vector<Row> &rows, const char *id, const char *name, char *field,
     r.value = shown;
     keyed(r, key);
     const std::string title = r.title;
-    r.activate = [title, at, size, check]() {
+    r.activate = [title, at, size, editor, check]() {
         keyboard(title, (char *)&s.draft + at, size - 1,
                  [at, size, check](const std::string &typed, std::string &error) {
                      Config temp = s.draft;
@@ -1013,7 +1014,7 @@ void text(std::vector<Row> &rows, const char *id, const char *name, char *field,
                          return false;
                      s.draft = temp;
                      return true;
-                 });
+                 }, editor);
     };
     rows.push_back(std::move(r));
 }
@@ -2466,6 +2467,7 @@ void reset_section() {
         c.touch_icon_set = f.touch_icon_set;
         c.touch_look = f.touch_look;
         c.touch_opacity = f.touch_opacity;
+        c.touch_floating_left = f.touch_floating_left;
         memcpy(c.touch_combo, f.touch_combo, sizeof c.touch_combo);
         memcpy(c.touch_combo_name, f.touch_combo_name, sizeof c.touch_combo_name);
         break;
@@ -2578,7 +2580,7 @@ void conflict_rows(std::vector<Row> &r) {
 }
 // "Add a cheat": a text box to paste one into (Ctrl+V); Accept checks it, adds it to cheats/added.txt and turns it on
 void add_cheat() {
-    paste_box(tr("Copy a cheat (its [Name] line and its codes), then Paste and Add."), 65536,
+    keyboard(tr("Copy a cheat (its [Name] line and its codes), then Paste and Add."), "", 65536,
              [](const std::string &text, std::string &error) {
                  int before = cheats_count();
                  char err[256];
@@ -2591,7 +2593,7 @@ void add_cheat() {
                      cheat_tab.saved.push_back(1);
                  }
                  return true;
-             });
+             }, Editor::Paste);
 }
 void cheat_rows(std::vector<Row> &r) {
     action(r, "cheats.add", tr("Add a cheat"), []() { add_cheat(); });
@@ -3313,6 +3315,8 @@ std::vector<Row> main_rows() {
         r.back().help = tr("The look of the icons: bronze or color, with or without fire; the flat looks have no shading.");
         number(r, "touch.opacity", "Opacity (%)", &c.touch_opacity, 30, 100, 5, ini("Opacity"));
         r.back().help = tr("How opaque the on-screen controls are: 30% (faint) to 100% (solid).");
+        add_bool(r, "touch.floating_left", "Floating left stick", &c.touch_floating_left, ini("FloatingLeftStick"));
+        r.back().help = tr("On: touch empty space on the left half of the screen to place the stick. Lift to hide it. Off: use its saved position.");
         header(r, "touch.combos.header", tr("Combined buttons"));
         {
             static const char *const combo_keys[TOUCH_COMBOS] = {
@@ -3320,11 +3324,12 @@ std::vector<Row> main_rows() {
             static const char *const combo_name_keys[TOUCH_COMBOS] = {
                 ini("Combo1Name"), ini("Combo2Name"), ini("Combo3Name"), ini("Combo4Name"), ini("Combo5Name"),
                 ini("Combo6Name")};
+            bool mobile = ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_IsTouchScreen;
             for (int k = 0; k < TOUCH_COMBOS; ++k) {
                 const std::string buttons_id = "combo.buttons." + std::to_string(k);
                 const std::string name_id = "combo.name." + std::to_string(k);
                 text(r, buttons_id.c_str(), fmt("Combo %d buttons", k + 1).c_str(), c.touch_combo[k],
-                     sizeof c.touch_combo[k], c.touch_combo[k], combo_keys[k],
+                     sizeof c.touch_combo[k], c.touch_combo[k], combo_keys[k], mobile ? Editor::ComboButtons : Editor::Keys,
                      [](const char *typed, std::string &error) {
                          const char *p = typed;
                          while (std::isspace((unsigned char)*p)) p++;
@@ -3334,13 +3339,14 @@ std::vector<Row> main_rows() {
                          }
                          return true;
                      });
-                r.back().help = tr("The game's buttons this combined button presses together, joined with +: A+X, ZL+R, L+Up. Button names: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3. Empty: the button is hidden.");
+                r.back().help = mobile ? tr("Tap a controller button to add or remove it. Clear all buttons to hide this combo.")
+                                       : tr("The game's buttons this combined button presses together, joined with +: A+X, ZL+R, L+Up. Button names: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3. Empty: the button is hidden.");
                 uint32_t mask = touch_combo_mask(c.touch_combo[k]);
                 char label[TOUCH_COMBO_TEXT + TOUCH_COMBO_NAME + 8];
                 touch_combo_label(mask, c.touch_combo_name[k], label, sizeof label);
                 text(r, name_id.c_str(), fmt("Combo %d name", k + 1).c_str(), c.touch_combo_name[k],
                      sizeof c.touch_combo_name[k], *c.touch_combo_name[k] ? c.touch_combo_name[k] : label,
-                     combo_name_keys[k]);
+                     combo_name_keys[k], mobile ? Editor::ComboName : Editor::Keys);
                 r.back().help = tr("The name shown on this combined button, for example Heal or A+X. Empty: the button names are shown (A+X).");
             }
         }
@@ -3578,31 +3584,47 @@ std::vector<Row> rows_for_view(bool *open) {
     if (s.view == View::Main)
         return main_rows();
     std::vector<Row> r;
-    if (s.view == View::Keyboard && s.keyboard.paste_only) {
-        action(r, "key.paste", tr("Paste"), []() { paste_clipboard(); });
-        action(r, "key.clear", tr("Clear"), []() {
-            s.keyboard.buffer.clear();
-            s.keyboard.cursor = 0;
-        });
-        action(r, "key.accept", tr("Add"), []() { accept_keyboard(); });
-        action(r, "key.cancel", tr("Cancel"), []() { pop(); });
-    } else if (s.view == View::Keyboard) {
-        std::string chars = "1234567890abcdefghijklmnopqrstuvwxyz.:,-_/@";
-        if (s.keyboard.upper)
-            for (char &c : chars)
-                c = (char)SDL_toupper(c);
-        for (int i = 0; i < (int)chars.size(); i++) {
-            std::string ch(1, chars[i]);
-            action(r, "key." + std::to_string(i), ch, [ch]() { insert(ch); });
+    if (s.view == View::Keyboard) {
+        Editor editor = s.keyboard.editor;
+        if (editor == Editor::ComboButtons) {
+            static const int buttons[] = {BTN_A, BTN_B, BTN_X, BTN_Y, BTN_L, BTN_R, BTN_ZL, BTN_ZR,
+                                          BTN_PLUS, BTN_MINUS, BTN_LSTICK, BTN_RSTICK, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
+            uint32_t mask = touch_combo_mask(s.keyboard.buffer.c_str());
+            for (int i = 0; i < IM_ARRAYSIZE(buttons); ++i) {
+                uint32_t bit = 1u << buttons[i];
+                char name[TOUCH_COMBO_TEXT];
+                touch_combo_text(bit, name, sizeof name);
+                action(r, "key." + std::to_string(i), tr(name), [mask, bit]() {
+                    char combo[TOUCH_COMBO_TEXT];
+                    touch_combo_text(mask ^ bit, combo, sizeof combo);
+                    s.keyboard.buffer = combo;
+                    s.error.clear();
+                });
+                r.back().current = (mask & bit) != 0;
+            }
+        } else if (editor == Editor::Paste) {
+            action(r, "key.paste", tr("Paste"), []() { paste_clipboard(); });
+        } else if (editor == Editor::Keys) {
+            std::string chars = "1234567890abcdefghijklmnopqrstuvwxyz.:,-_/@";
+            if (s.keyboard.upper)
+                for (char &c : chars)
+                    c = (char)SDL_toupper(c);
+            for (int i = 0; i < (int)chars.size(); i++) {
+                std::string ch(1, chars[i]);
+                action(r, "key." + std::to_string(i), ch, [ch]() { insert(ch); });
+            }
+            action(r, "key.delete", tr("Delete"), []() { erase_previous(); });
         }
-        action(r, "key.delete", tr("Delete"), []() { erase_previous(); });
         action(r, "key.clear", tr("Clear"), []() {
             s.keyboard.buffer.clear();
             s.keyboard.cursor = 0;
+            s.error.clear();
         });
-        action(r, "key.space", tr("Space"), []() { insert(" "); });
-        action(r, "key.case", tr("Case"), []() { s.keyboard.upper = !s.keyboard.upper; });
-        action(r, "key.accept", tr("Accept"), []() { accept_keyboard(); });
+        if (editor == Editor::Keys) {
+            action(r, "key.space", tr("Space"), []() { insert(" "); });
+            action(r, "key.case", tr("Case"), []() { s.keyboard.upper = !s.keyboard.upper; });
+        }
+        action(r, "key.accept", tr(editor == Editor::Paste ? "Add" : "Accept"), []() { accept_keyboard(); });
         action(r, "key.cancel", tr("Cancel"), []() { pop(); });
     } else if (s.view == View::Conflicts) {
         conflict_rows(r);
@@ -3835,7 +3857,9 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
     bool keyboard_view = s.view == View::Keyboard && !list;
     bool passive = s.dropdown.open && !list;
     float gap = ImGui::GetStyle().ItemSpacing.x;
-    float cell = (width - 9 * gap) / 10;
+    bool pad = keyboard_view && s.keyboard.editor == Editor::ComboButtons;
+    int columns = pad ? 4 : 10;
+    float cell = (width - (columns - 1) * gap) / columns;
     if (!list) {
         s.targets.clear();
         s.hovered.clear();
@@ -3856,7 +3880,7 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
         }
         bool grid = keyboard_view && r.id.size() > 4 && r.id[4] >= '0' && r.id[4] <= '9';
         float rw = grid ? cell : r.pair ? (width - gap) / 2 : width;
-        if ((grid && i % 10) || r.pair == 2)
+        if ((grid && i % columns) || r.pair == 2)
             ImGui::SameLine();
         ImVec2 p = ImGui::GetCursorScreenPos();
         const Theme &t = theme();
@@ -3941,10 +3965,16 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
         w->DrawList->PushClipRect(rect.Min, rect.Max, true);
         ImU32 ink = !r.enabled ? t.text_off : selected && t.bar ? t.accent_bright : t.text;
         ImU32 value_ink = r.warn ? IM_COL32(255, 110, 96, 255) : ink;
-        if (r.current)  // (the dropdown's choice now: a bar on its left)
+        if (pad && grid) {  // Focus moves independently of which buttons are checked.
+            w->DrawList->AddRect(rect.Min, rect.Max, r.current ? t.accent_bright : t.divider, t.rounding, 0,
+                                 r.current ? 2.f : 1.f);
+            if (r.current && rw - label.x >= font * 3.f)
+                ImGui::RenderCheckMark(w->DrawList, ImVec2(p.x + font * .3f, p.y + (h - font) * .5f),
+                                       selected ? t.text : t.accent_bright, font);
+        } else if (r.current)  // (the dropdown's choice now: a bar on its left)
             w->DrawList->AddRectFilled(rect.Min, ImVec2(rect.Min.x + font * .22f, rect.Max.y), t.accent,
                                        t.rounding, ImDrawFlags_RoundCornersLeft);
-        float label_x = r.pair ? p.x + std::max(font * .5f, (rw - label.x) * .5f) : p.x + font * .5f;  // (a pair's: centred)
+        float label_x = p.x + (r.pair || (pad && grid) ? std::max(font * .5f, (rw - label.x) * .5f) : font * .5f);
         w->DrawList->AddText(ImGui::GetFont(), font, ImVec2(label_x, p.y + (h - label.y) * .5f), ink, r.title.c_str(),
                              nullptr, wrap);
         if (r.menu && r.enabled) {  // (Confirm opens a dropdown: an arrow after the value)
@@ -4325,7 +4355,7 @@ void settings_panel_before_frame(bool open) {
                              ImGuiKey_End};
     for (ImGuiKey key : keys)
         ImGui::SetKeyOwner(key, 0x6d686775, ImGuiInputFlags_LockThisFrame);
-    if (s.view == View::Keyboard) {
+    if (s.view == View::Keyboard && (s.keyboard.editor == Editor::Keys || s.keyboard.editor == Editor::Paste)) {
         ImGui::SetKeyOwner(ImGuiKey_Enter, 0x6d686775, ImGuiInputFlags_LockThisFrame);
         ImGui::SetKeyOwner(ImGuiKey_Space, 0x6d686775, ImGuiInputFlags_LockThisFrame);
     }
@@ -4662,7 +4692,26 @@ void settings_panel(bool *open) {
     }
     if (s.view == View::Changelog)  // (the room under the title the window has, less the Back row's)
         changelog_box(vp->WorkSize.y - 2 * margin - ImGui::GetCursorPosY() - ImGui::GetFontSize() * 4);
-    if (s.view == View::Keyboard) {
+    if (s.view == View::Keyboard && s.keyboard.editor == Editor::ComboButtons) {
+        ImGui::TextWrapped("%s", s.keyboard.buffer.empty() ? tr("None") : s.keyboard.buffer.c_str());
+    } else if (s.view == View::Keyboard && s.keyboard.editor == Editor::ComboName) {
+        // InputText requests the phone IME through overlay_wants_text() and textinput_update().
+        char name[TOUCH_COMBO_NAME];
+        SDL_strlcpy(name, s.keyboard.buffer.c_str(), sizeof name);
+        float padding = ImGui::GetFontSize() * .6f;
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, padding));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, vec(look.row_hover));
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        bool enter = ImGui::InputText("##combo-name", name, sizeof name, ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+        if (s.keyboard.buffer != name) {
+            s.keyboard.buffer = name;
+            s.error.clear();
+        }
+        if (enter)
+            accept_keyboard();
+    } else if (s.view == View::Keyboard) {
         ImGuiIO &io = ImGui::GetIO();
         for (ImWchar ch : io.InputQueueCharacters) {
             char utf8[5];

@@ -114,11 +114,16 @@ ImTextureData *icon_tex(int style, const char *name) {
     return e.tex;
 }
 
-void draw_icon(ImDrawList *dl, int style, const char *name, float cx, float cy, float half, float alpha) {
-    if (half <= 0.5f || alpha <= 0.0f)
-        return;
-    ImTextureData *tex = icon_tex(style, name);
-    if (!tex)
+// The outer plate is shared by the drawing and the layout editor (not the knob, label or toggle glyph).
+ImTextureData *control_tex(int ctl, int style, const TouchIconState &st) {
+    if (ctl == TOUCH_CTL_DPAD_TOGGLE) return icon_tex(style, "stick-base");
+    if (ctl == TOUCH_CTL_LOCK && lock_on_locked()) return icon_tex(style, "lock-on");
+    char name[48];
+    return touch_icon_for_control(ctl, &st, name, sizeof name) ? icon_tex(style, name) : nullptr;
+}
+
+void draw_icon(ImDrawList *dl, ImTextureData *tex, float cx, float cy, float half, float alpha) {
+    if (!tex || half <= 0.5f || alpha <= 0.0f)
         return;
     if (alpha > 1.0f)
         alpha = 1.0f;
@@ -151,9 +156,7 @@ void draw_text_fit(ImDrawList *dl, const char *text, float cx, float cy, float m
 }
 
 // A combined button: the configured (or "Combo N") label over the active style's stick-base disc.
-void draw_combo(ImDrawList *dl, int ctl, float cx, float cy, float r, int style, float alpha, bool pressed) {
-    const float half = r * (pressed ? 0.93f : 1.0f);
-    draw_icon(dl, style, "stick-base", cx, cy, half, alpha);
+void draw_combo_label(ImDrawList *dl, int ctl, float cx, float cy, float r, float alpha) {
     char label[TOUCH_COMBO_LABEL_MAX];
     const int index = ctl - TOUCH_CTL_COMBO1;
     if (!touch_combo_defined(index))  // (only the editor draws an unset button: its placeholder in the menu's language)
@@ -164,14 +167,13 @@ void draw_combo(ImDrawList *dl, int ctl, float cx, float cy, float r, int style,
 }
 
 // The right stick / D-pad visibility toggle: its icon on a disc, a gold ring when shown, a slash when hidden.
-void draw_toggle(ImDrawList *dl, int ctl, float cx, float cy, float r, int style, float alpha, bool pressed) {
+void draw_toggle(ImDrawList *dl, int ctl, float cx, float cy, float half, int style, float alpha) {
     const bool on = touch_control_toggled(ctl);
-    const float a = std::clamp(alpha, 0.0f, 1.0f), half = r * (pressed ? 0.93f : 1.0f);
-    draw_icon(dl, style, "stick-base", cx, cy, half, alpha);
+    const float a = std::clamp(alpha, 0.0f, 1.0f);
     if (ctl == TOUCH_CTL_DPAD_TOGGLE)
-        draw_icon(dl, style, "dpad", cx, cy, half * 0.72f, a * (on ? 1.0f : 0.55f));
+        draw_icon(dl, icon_tex(style, "dpad"), cx, cy, half * 0.72f, a * (on ? 1.0f : 0.55f));
     else
-        draw_icon(dl, style, "stick-knob", cx, cy, half * 0.62f, a * (on ? 1.0f : 0.55f));
+        draw_icon(dl, icon_tex(style, "stick-knob"), cx, cy, half * 0.62f, a * (on ? 1.0f : 0.55f));
     if (on) {
         dl->AddCircle(ImVec2(cx, cy), half * 0.98f, IM_COL32(255, 214, 92, (int)(235 * a)), 40,
                       std::max(2.0f, half * 0.07f));
@@ -198,49 +200,60 @@ void draw_padlock(ImDrawList *dl, float cx, float cy, float s, bool closed, ImU3
     dl->AddLine(P(0.0f, 0.3f), P(0.0f, 0.52f), deep, 0.08f * s);
 }
 
-// The monster lock-on button: the active icon set's own padlock button (lock.svg open, silver; lock-on.svg closed,
-// gold), drawn exactly like every other button (same ring, base, accents and pressed shrink).
-void draw_lock_button(ImDrawList *dl, float cx, float cy, float r, int style, float alpha, bool pressed) {
-    const bool locked = lock_on_locked();
-    const float half = r * (pressed ? 0.93f : 1.0f);
-    draw_icon(dl, style, locked ? "lock-on" : "lock", cx, cy, half, alpha);
-}
-
 // One control at (cx, cy) with radius r (half the icon's square), in display pixels. pressed: the live state; knob
 // offset: the live stick offset (0 for the editor's preview).
 void draw_control(ImDrawList *dl, int ctl, float cx, float cy, float r, int style, float alpha,
-                  const TouchIconState &st, bool pressed, float knob_dx, float knob_dy, bool live) {
+                  const TouchIconState &st, bool pressed, float knob_dx, float knob_dy) {
     if (r <= 0.5f)
         return;
-    if (ctl == TOUCH_CTL_STICK_L || ctl == TOUCH_CTL_STICK_R) {
-        draw_icon(dl, style, "stick-base", cx, cy, r, alpha);
+    const bool stick = ctl == TOUCH_CTL_STICK_L || ctl == TOUCH_CTL_STICK_R;
+    const float half = r * (pressed && !stick ? 0.93f : 1.0f);
+    draw_icon(dl, control_tex(ctl, style, st), cx, cy, half, alpha);
+    if (stick) {
         // (the knob's own 128 px canvas has the knob at ~0.48 of its width: draw it a little larger than the base to
         // match the combined stick-left / stick-right art, and keep its travel inside the base ring)
-        draw_icon(dl, style, "stick-knob", cx + knob_dx * r * 0.42f, cy + knob_dy * r * 0.42f, r * 1.15f, alpha);
-        (void)pressed;
-        (void)live;
-        return;
+        draw_icon(dl, icon_tex(style, "stick-knob"), cx + knob_dx * r * 0.42f, cy + knob_dy * r * 0.42f, r * 1.15f, alpha);
+    } else if (ctl >= TOUCH_CTL_COMBO1 && ctl <= TOUCH_CTL_COMBO6) {
+        draw_combo_label(dl, ctl, cx, cy, r, alpha);
+    } else if (ctl == TOUCH_CTL_RSTICK_TOGGLE || ctl == TOUCH_CTL_DPAD_TOGGLE) {
+        draw_toggle(dl, ctl, cx, cy, half, style, alpha);
     }
-    if (ctl >= TOUCH_CTL_COMBO1 && ctl <= TOUCH_CTL_COMBO6) {
-        draw_combo(dl, ctl, cx, cy, r, style, alpha, pressed);
-        (void)st;
-        return;
+}
+
+// Distance to the outer edge along a unit direction, in icon half-widths. Scan inward through the transparent
+// padding of the cached RGBA square, independent of the HUD opacity and any interior markings.
+float icon_edge(const ImTextureData *tex, float dx, float dy) {
+    if (!tex || !tex->Pixels) return 1.f;
+    const float mid = tex->Width * 0.5f;
+    for (float d = (mid - 0.5f) / std::max(std::fabs(dx), std::fabs(dy)); d > 0.f; d -= 0.5f) {
+        int x = (int)(mid + dx * d), y = (int)(mid + dy * d);
+        if (tex->Pixels[4 * (y * tex->Width + x) + 3] >= 32) return (d + 0.25f) / mid;
     }
-    if (ctl == TOUCH_CTL_RSTICK_TOGGLE || ctl == TOUCH_CTL_DPAD_TOGGLE) {
-        draw_toggle(dl, ctl, cx, cy, r, style, alpha, pressed);
-        (void)st;
-        return;
+    return 1.f;  // Missing/empty artwork must still be selectable.
+}
+
+void draw_selection(ImDrawList *dl, const ImTextureData *tex, int style, float cx, float cy, float r, float thickness) {
+    // All bundled plates (including the cross) have one outer edge per ray. Cache the selected plate in local
+    // coordinates: moving/resizing only transforms its vertices. Style changes replace pixels in the same texture.
+    constexpr int count = 128;
+    static ImVec2 edge[count];
+    static const ImTextureData *last_tex;
+    static int last_style = -1;
+    if (tex != last_tex || style != last_style) {
+        last_tex = tex, last_style = style;
+        for (int i = 0; i < count; ++i) {
+            const float a = (2.f * IM_PI / count) * i, dx = std::cos(a), dy = std::sin(a);
+            const float d = icon_edge(tex, dx, dy);
+            edge[i] = ImVec2(dx * d, dy * d);
+        }
     }
-    if (ctl == TOUCH_CTL_LOCK) {
-        draw_lock_button(dl, cx, cy, r, style, alpha, pressed);
-        (void)st;
-        return;
+    // Smooth out the half-pixel steps in the raster without rounding off the D-pad's notches.
+    const float scale = (r + thickness) * 0.25f;
+    for (int i = 0; i < count; ++i) {
+        const ImVec2 a = edge[(i + count - 1) % count], b = edge[i], c = edge[(i + 1) % count];
+        dl->PathLineTo(ImVec2(cx + (a.x + 2 * b.x + c.x) * scale, cy + (a.y + 2 * b.y + c.y) * scale));
     }
-    char name[48];
-    if (!touch_icon_for_control(ctl, &st, name, sizeof name))
-        return;
-    const float half = r * (pressed ? 0.93f : 1.0f);
-    draw_icon(dl, style, name, cx, cy, half, alpha);
+    dl->PathStroke(IM_COL32(255, 220, 110, 245), thickness, ImDrawFlags_Closed);
 }
 
 // The menu's current language (settings_locale.h; the editor is opened from the settings panel, so the picked
@@ -333,7 +346,7 @@ extern "C" void touch_hud_draw(void) {
         float kx = 0, ky = 0;
         if (ctl == TOUCH_CTL_STICK_L || ctl == TOUCH_CTL_STICK_R)
             touch_stick_offset(ctl, &kx, &ky);
-        draw_control(dl, ctl, cx, cy, r, style, alpha, st, touch_control_pressed(ctl), kx, ky, true);
+        draw_control(dl, ctl, cx, cy, r, style, alpha, st, touch_control_pressed(ctl), kx, ky);
     }
     // Hunter Art tap feedback: an outline around the tapped row while the flash lasts (old touch.cpp art_flash).
     {
@@ -409,18 +422,24 @@ extern "C" void touch_editor_draw(void) {
     const int style = current_style();
     const float alpha = current_opacity();
     const TouchIconState st = icon_state();
-    const float grab_pad = std::max(fs * 0.75f, 8.0f);   // extra room around a control's circle to grab it
+    const float grab_pad = std::max(fs * 0.75f, 8.0f);   // extra room around the icon for a finger
     const float drag_thr = std::max(fs * 0.45f, 5.0f);   // a tap selects; only a real drag moves (no accidental nudges)
-    auto ring_r = [&](const TouchLayoutEntry &e) { return std::max(e.size * h * 0.5f, fs * 1.6f); };
+    const float outline_width = std::max(2.5f, fs * 0.12f);
     const ImVec2 mouse = io.MousePos;
     float ix0 = 0, iy0 = 0, ix1 = 0, iy1 = 0;
     const bool item_ok = hud_touch_editor_item_rect(w, h, &ix0, &iy0, &ix1, &iy1);
-    // The selected control's resize handle: bottom-right of its ring (clamped onto the screen).
-    auto handle_center = [&](int ctl, float *hx, float *hy) {
-        const TouchLayoutEntry &e = lay->ctl[ctl];
-        const float cx = e.x * w, cy = e.y * h, rr = ring_r(e), hr = std::max(fs * 0.95f, rr * 0.25f);
-        *hx = std::clamp(cx + rr * 0.72f, hr + 2.0f, w - hr - 2.0f);
-        *hy = std::clamp(cy + rr * 0.72f, hr + 2.0f, h - hr - 2.0f);
+    // Keep the resize dot just outside the plate so it doesn't cover the button letter.
+    struct Handle { float x, y, radius; };
+    auto resize_handle = [&](const TouchLayoutEntry &e, const ImTextureData *tex) {
+        constexpr float diag = 0.70710678f;
+        const float r = e.size * h * 0.5f, hr = std::max(fs * 0.95f, r * 0.25f);
+        const float cx = e.x * w, cy = e.y * h;
+        // Flip the handle inward at the edges instead of covering the only grabbable part of the button.
+        const float dx = cx + r + hr > w ? -diag : diag, dy = cy + r + hr > h ? -diag : diag;
+        const float edge = (r + outline_width) * icon_edge(tex, dx, dy);
+        const float offset = std::max(edge + hr * 0.75f, fs * 1.6f);
+        return Handle{std::clamp(cx + dx * offset, hr + 2.f, w - hr - 2.f),
+                      std::clamp(cy + dy * offset, hr + 2.f, h - hr - 2.f), hr};
     };
 
     // ---- the canvas: everything in the layout being edited (hidden ones ghosted), dragged by one finger / the mouse
@@ -445,24 +464,29 @@ extern "C" void touch_editor_draw(void) {
         drag_press = mouse, drag_moved = false, drag_kind = DRAG_NONE, drag_ctl = -1;
         bool on_handle = false;
         if (selected >= 0) {  // the selected control's resize dot wins over everything under it
-            float hx, hy;
-            handle_center(selected, &hx, &hy);
-            const float rr = ring_r(lay->ctl[selected]), hr = std::max(fs * 1.05f, rr * 0.30f);
-            const float dx = mouse.x - hx, dy = mouse.y - hy;
+            const TouchLayoutEntry &e = lay->ctl[selected];
+            const Handle handle = resize_handle(e, control_tex(selected, style, st));
+            const float hr = std::max(fs * 1.05f, e.size * h * 0.15f);
+            const float dx = mouse.x - handle.x, dy = mouse.y - handle.y;
             if (dx * dx + dy * dy <= hr * hr) {
                 on_handle = true, drag_kind = DRAG_RESIZE, drag_ctl = selected, drag_size0 = lay->ctl[selected].size;
             }
         }
         if (!on_handle) {
-            // Nearest control centre within its grab radius (so overlapping controls pick the one under the finger).
+            // Nearest centre within the padded icon. Keep a minimum target for very small controls.
             int hit = -1;
             float best = 1e30f;
             for (int ctl = 0; ctl < TOUCH_CTL_COUNT; ctl++) {
                 const TouchLayoutEntry &e = lay->ctl[ctl];
                 const float cx = e.x * w, cy = e.y * h;
-                const float grab = std::max(e.size * h * 0.5f + grab_pad, fs * 1.8f);
-                const float dx = mouse.x - cx, dy = mouse.y - cy, d2 = dx * dx + dy * dy;
-                if (d2 <= grab * grab && d2 < best) best = d2, hit = ctl;
+                const float r = e.size * h * 0.5f, dx = mouse.x - cx, dy = mouse.y - cy;
+                const float d = std::hypot(dx, dy);
+                if (d >= best) continue;
+                if (d > fs * 1.8f) {
+                    if (std::max(std::fabs(dx), std::fabs(dy)) > r + grab_pad) continue;
+                    if (d > r * icon_edge(control_tex(ctl, style, st), dx / d, dy / d) + grab_pad) continue;
+                }
+                best = d, hit = ctl;
             }
             if (hit >= 0) {
                 selected = hit, selected_item = false;
@@ -477,33 +501,20 @@ extern "C" void touch_editor_draw(void) {
             }
         }
     }
-    if (held && drag_kind != DRAG_NONE) {
+    if (held && drag_kind != DRAG_NONE && ImGui::IsMousePosValid(&mouse)) {
         const float dx = mouse.x - drag_press.x, dy = mouse.y - drag_press.y;
         if (!drag_moved && std::hypot(dx, dy) >= drag_thr) drag_moved = true;
         if (drag_moved) {
             if (drag_kind == DRAG_MOVE && drag_ctl >= 0) {
                 TouchLayoutEntry &e = lay->ctl[drag_ctl];
-                float rx = e.size * h * 0.5f / w, ry = e.size * h * 0.5f / h;
-                rx = std::min(rx, 0.5f), ry = std::min(ry, 0.5f);
-                float nx = std::clamp(drag_x0 + dx / w, rx, 1.0f - rx);
-                float ny = std::clamp(drag_y0 + dy / h, ry, 1.0f - ry);
-                // Gentle snap to the centre and to the screen edges (within ~1.2% of the window).
-                const float tol = 0.012f;
-                if (std::fabs(nx - 0.5f) <= tol) nx = 0.5f;
-                if (nx - rx <= tol) nx = rx;
-                if ((1.0f - rx) - nx <= tol) nx = 1.0f - rx;
-                if (std::fabs(ny - 0.5f) <= tol) ny = 0.5f;
-                if (ny - ry <= tol) ny = ry;
-                if ((1.0f - ry) - ny <= tol) ny = 1.0f - ry;
-                e.x = nx, e.y = ny;
+                e.x = drag_x0 + dx / w;
+                e.y = drag_y0 + dy / h;
             } else if (drag_kind == DRAG_RESIZE && drag_ctl >= 0) {
                 TouchLayoutEntry &e = lay->ctl[drag_ctl];
                 const float cx = e.x * w, cy = e.y * h;
                 const float d0 = std::hypot(drag_press.x - cx, drag_press.y - cy);
                 const float d1 = std::hypot(mouse.x - cx, mouse.y - cy);
                 e.size = std::clamp(drag_size0 + 2.0f * (d1 - d0) / h, 0.04f, 0.80f);
-                const float rx = std::min(e.size * h * 0.5f / w, 0.5f), ry = std::min(e.size * h * 0.5f / h, 0.5f);
-                e.x = std::clamp(e.x, rx, 1.0f - rx), e.y = std::clamp(e.y, ry, 1.0f - ry);
             } else if (drag_kind == DRAG_ITEM) {
                 float cdx, cdy;
                 item_drag_to_canvas(dx, dy, w, h, &cdx, &cdy);
@@ -526,20 +537,19 @@ extern "C" void touch_editor_draw(void) {
         float ea = alpha * (e.hidden ? 0.45f : 1.0f);
         if (ctl >= TOUCH_CTL_COMBO1 && ctl <= TOUCH_CTL_COMBO6 && !touch_combo_defined(ctl - TOUCH_CTL_COMBO1))
             ea *= 0.6f;
-        draw_control(dl, ctl, cx, cy, r, style, ea, st, false, 0.f, 0.f, false);
+        draw_control(dl, ctl, cx, cy, r, style, ea, st, false, 0.f, 0.f);
     }
     if (selected >= 0) {
         const TouchLayoutEntry &e = lay->ctl[selected];
-        const float cx = e.x * w, cy = e.y * h, rr = ring_r(e);
-        dl->AddCircle(ImVec2(cx, cy), rr + 2.0f, IM_COL32(255, 220, 110, 245), 0, std::max(2.5f, fs * 0.12f));
-        if (drag_kind == DRAG_MOVE && drag_moved) {  // centre guides while snapping
-            if (std::fabs(e.x - 0.5f) < 1e-4f) dl->AddLine(ImVec2(w * 0.5f, 0.0f), ImVec2(w * 0.5f, h), IM_COL32(255, 214, 92, 90), 1.5f);
-            if (std::fabs(e.y - 0.5f) < 1e-4f) dl->AddLine(ImVec2(0.0f, h * 0.5f), ImVec2(w, h * 0.5f), IM_COL32(255, 214, 92, 90), 1.5f);
+        const float cx = e.x * w, cy = e.y * h, r = e.size * h * 0.5f;
+        const ImTextureData *tex = control_tex(selected, style, st);
+        draw_selection(dl, tex, style, cx, cy, r, outline_width);
+        if (drag_kind == DRAG_MOVE && drag_moved) {  // centre guides without snapping
+            if (std::fabs(e.x - 0.5f) < 0.012f) dl->AddLine(ImVec2(w * 0.5f, 0.0f), ImVec2(w * 0.5f, h), IM_COL32(255, 214, 92, 90), 1.5f);
+            if (std::fabs(e.y - 0.5f) < 0.012f) dl->AddLine(ImVec2(0.0f, h * 0.5f), ImVec2(w, h * 0.5f), IM_COL32(255, 214, 92, 90), 1.5f);
         }
         // Resize handle: a gold dot with a diagonal double arrow; drag it away from / toward the control's centre.
-        float hx, hy;
-        handle_center(selected, &hx, &hy);
-        const float hr = std::max(fs * 0.95f, rr * 0.25f);
+        const auto [hx, hy, hr] = resize_handle(e, tex);
         dl->AddCircleFilled(ImVec2(hx, hy), hr + 2.5f, IM_COL32(20, 15, 10, 235), 24);
         dl->AddCircle(ImVec2(hx, hy), hr, IM_COL32(255, 214, 92, 255), 24, std::max(2.0f, fs * 0.09f));
         const float q = hr * 0.48f, sw = std::max(1.5f, fs * 0.07f);

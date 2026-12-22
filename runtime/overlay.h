@@ -20,7 +20,7 @@ void overlay_init(const char *font_path, const char *cjk_font, float font_size);
 void overlay_init_early(void);
 bool overlay_enabled(void);
 bool overlay_menu_open(void);
-bool overlay_wants_text(void);  // a text field of the open menu (a Forge plugin's) has the focus
+bool overlay_wants_text(void);  // a menu text field (e.g. a combo name or a Forge field) has focus
 bool overlay_settings_dirty(void);
 void overlay_request_close(void); // Close / Alt+F4 routes to controller confirmation inside settings.
 void overlay_face_positions(const int positions[4]);

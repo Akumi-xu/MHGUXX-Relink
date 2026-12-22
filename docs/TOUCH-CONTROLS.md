@@ -24,6 +24,7 @@ tab, after **Menu Options** (and before **Android**), has:
 | **Icon set** | `[Touch] IconSet`: `WhiteOfficial` (default), `WhiteHandDrawn`, `Official` or `HandDrawn`. |
 | **Icon look** | `[Touch] Look`: `01-bronze` (default), `02-color`, `03-bronze-nofire`, `04-color-nofire`, `05-flat-bronze`, `06-flat-color`, `07-flat-bronze-nofire`, `08-flat-color-nofire`. |
 | **Opacity (%)** | `[Touch] Opacity`, 30 to 100 (default 100): how opaque the controls are. |
+| **Floating left stick** | `[Touch] FloatingLeftStick` (default `Off`): **On** places the movement stick under your thumb until you lift it. **Off** uses the fixed position from the layout. Applies on **Save**. |
 | **Combined buttons** | Six custom buttons (`Combo 1` … `Combo 6`): each presses several game buttons together (e.g. `A+X`, `ZL+R`, `L+Up`), with an optional display name (`Combo 1 name` … `Combo 6 name`; empty shows the button names). Empty combination: that button is hidden. Stored as `[Touch] Combo1`…`Combo6` and `Combo1Name`…`Combo6Name` in `mhguxx-relink.ini`; saved by **Save**. |
 | **Customize layout** | Opens the layout editor over the game (see below). Enabled while Touch controls is on. |
 | **Reset layout** | Deletes `touch.txt` and puts every control back at its default place and size, showing the hidden ones, and the item bar back at its default place. |
@@ -40,7 +41,7 @@ Each control is a circle of diameter `size` × the window's height, centred at `
 | Control (`touch.txt` name) | What it does | Icon (dynamic parts) |
 | --- | --- | --- |
 | `stick_l` | Movement, the left stick's axes (`lx`, `ly`); full tilt at 42% of its diameter from the centre, dead zone 10%. | `stick-base` + `stick-knob` (the knob follows the finger) |
-| `stick_r` | Camera, the right stick's axes. **Hidden at start**; the `right_stick_toggle` button shows/hides it. Dragging **anywhere else on the screen** not on a control also turns the camera (a floating drag: full tilt 10% of the height from where the finger went down, dead zone 1.2%); a finger on `stick_r` takes precedence. | `stick-base` + `stick-knob` |
+| `stick_r` | Camera, the right stick's axes. **Hidden at start**; the `right_stick_toggle` button shows/hides it. Dragging in unclaimed space also turns the camera (a floating drag: full tilt 10% of the height from where the finger went down, dead zone 1.2%); a finger on `stick_r` takes precedence. | `stick-base` + `stick-knob` |
 | `a`, `b`, `x`, `y` | A / B / X / Y. With the weapon completely sheathed A interacts/gathers, X draws and attacks, Y uses the item and B is a plain roll; while drawn (or still drawing / sheathing) they follow the weapon and style. | `a-<weapon>` / `a-gather`; `x-<weapon>` or the style's `x-aerial` / `x-adept` / `x-valor` / `x-draw`; `y` / `y-valor` / `y-item`; `b` / `b-<style>` per the state (below) |
 | `xa` | X and A pressed together (the weapon's X+A action). Sheathed it draws (`x-draw`); Hammer and Insect Glaive have no X+A and show their X icon (style variant included). | `xa-<weapon>` (Prowler `nyan-xa`; Hammer/Insect Glaive: `x-<weapon>`) |
 | `l`, `r`, `zl`, `zr` | L / R / ZL / ZR. `r` shows the weapon's R-action while the weapon is out or being drawn, or still in the sheathe animation; once it is fully away it shows the running R. | `l`, `r` / `r-<weapon>` / `zl`, `zr` |
@@ -115,6 +116,10 @@ hidden.
 
 - **Touching a control** presses it: fingers are tracked by id (up to 10); sliding off a button keeps it held until
   the finger lifts; a control takes one finger (a second one on the same stick/D-pad is ignored).
+- **Floating left stick**: press empty space on the left half to set a neutral centre. Drag to steer, lift to hide,
+  then press again to reposition. The auto-run lock moves with the base. The editor still shows the fixed position;
+  neither that position nor the lock's is overwritten. Hiding `stick_l` in the editor disables it in both modes.
+  Buttons, game menu rows and native HUD gestures take priority. A stick press never produces a click.
 - **Touching the screen elsewhere** turns the camera: the finger's movement from where it went down is the right
   stick's tilt. Holding still and lifting produces a tap, which becomes a mouse click where it landed: on screens with
   no known cells a tap is Confirm, like a click was before, while a tap beside a known menu's rows does nothing
@@ -126,6 +131,10 @@ hidden.
   controls still take the fingers that land on them, and another finger can tap the menu while a button is held; the
   rows and page arrows can also be used with the on-screen D-pad / A / B buttons. The touch controls stay where they
   are and are not rearranged when a menu opens.
+- **Smithy → Forge Weapons**: use the on-screen left stick up/down to select a row and left/right to turn the page,
+  or tap the arrows above the categories or weapon list. A drag starting on the last row (Lance or Bow) takes
+  priority over the overlapping edge of X+A, and the page arrows take priority over R. The stick does not trigger
+  sprint or auto-run in these lists.
 - **The hunt's native item bar** (`runtime/host_item.c`, `runtime/hud_touch.c`): while the touch controls are showing,
   the hunt's item bar (with the bowgun's ammo list above it) moves from the right edge to the bottom middle of the
   HUD (MoveHUD; a layout offset adds to that). A finger on the bar's rectangle:
@@ -174,7 +183,7 @@ hidden.
 On Android the app turns SDL's own touch-to-mouse synthesis off (`runtime/ui.c`: `SDL_HINT_TOUCH_MOUSE_EVENTS=0`,
 `SDL_HINT_MOUSE_TOUCH_EVENTS=0`) and routes `SDL_EVENT_FINGER_*` itself in `runtime/host_input.c`:
 the on-screen controls take the fingers that land on them; a finger on a known game menu's row, page arrow or Skin
-Tone slider (or its panel) is handled directly (above); other fingers become camera drags and taps; while a host menu,
+Tone slider (or its panel) is handled directly (above); free space goes to the floating stick or camera drags and taps. While a host menu,
 the layout editor, a text entry or chat is open the first finger becomes the mouse (with `SDL_TOUCH_MOUSEID`) so
 ImGui and the game menus keep working. The mouse events the routing pushes are a tap (motion + down + up at the same
 place) or continuous emulation for host menus.
@@ -221,7 +230,10 @@ While **Touch controls** is on (Android default), the host settings panel switch
   controller still adjust it.
 - **Choice rows** open their dropdown on Tap; the choices are tall rows and a tap picks one; tapping elsewhere closes
   it.
-- **Text rows** open the menu's own on-screen keyboard on Tap (and the phone's keyboard still types into it).
+- **Combined buttons** on Android: tap the controller buttons to select them, or tap again to remove them. The
+  combination is shown above the grid. Tap **Clear** to hide the combo. The **name** row opens the phone's keyboard;
+  an empty name uses the button names. **Accept** updates the draft; **Save** applies it.
+- Other **text rows** use the menu's own on-screen keyboard.
 - A pinned **footer** replaces the controller glyph guide in every view: **Back** (closes the dropdown, goes back, or
   on the main view closes the menu; with unsaved changes it opens the existing Save and close / Discard and close /
   Cancel question) and, on the main view, **Save** (enabled when there are changes; saves the draft, then Reset is
@@ -230,8 +242,8 @@ While **Touch controls** is on (Android default), the host settings panel switch
   by `settings_panel_touch_scroll`); a tap is a click (delivered as a press and release at the same spot). Scrolling
   only starts after the threshold, so a tap on a row or a button does not scroll or click by accident. While the
   layout editor or Forge's own menu is open, touches go straight to ImGui (dragging controls there works).
-- **Nothing else changed**: with Touch controls off (PC default), the menu is exactly as before; a real mouse, keyboard
-  and controller keep working in both layouts.
+- Android uses the same combo editors even with **Touch controls** off. On PC, both combo rows keep the menu's
+  on-screen keyboard. A mouse, keyboard and controller work in either layout.
 
 ## Layout editor
 
@@ -239,12 +251,13 @@ Open it with **Customize layout** in the Touch tab. It draws the controls at the
 all labels in the settings menu's current language (English, Spanish, Chinese or Korean) and a touch-sized toolbar
 at the bottom:
 
-- **Tap** a control to select it (gold ring + resize dot). A touch down picks the control whose centre is nearest
-  within its enlarged grab radius (small controls are easier to hit, overlapping ones pick the nearest).
-- **Drag** it to move it: only after the finger passes a small threshold (a tap never nudges a control), dragged
-  controls stay fully inside the window, and they gently snap to the screen's centre lines and edges (a guide line
-  shows while snapped).
-- **Resize**: drag the gold corner dot at the selected control's lower right — outward grows it, inward shrinks it
+- **Tap** a control to select it. The gold outline follows the current icon, including the shoulders' clipped corners,
+  the D-pad's cross and the change from a wide R to a round weapon button. The editor picks the nearest control
+  within its padded outline, with a minimum target for small buttons. Gameplay touch areas are unchanged.
+- **Drag** it freely, including across screen edges. A small threshold keeps taps from nudging a control. The centre
+  guides do not snap. Resizing keeps the centre in place. If you lose a button, **Cancel** discards the edit;
+  **Reset** restores the whole default layout, including buttons saved off-screen.
+- **Resize**: drag the gold corner dot (it flips inward near an edge) — outward grows the control, inward shrinks it
   (`size` is the diameter as a fraction of the window height, 0.04–0.80). The toolbar's **Shrink** / **Grow** buttons
   still step it by about ±8% a tap.
 - **Drag the native item bar's handle** (the dashed rectangle labelled "Items: tap to use, swipe to change - drag to
@@ -277,7 +290,7 @@ a 0.924 0.680 0.115 0
 
 `x`, `y` are window fractions (0 left/top to 1 right/bottom); `size` is the diameter as a fraction of the window
 height (0 there means that control's default size; clamped 0.03–0.80); `hidden` is 0 or 1. `#` starts a comment.
-Missing controls keep their defaults; unparseable lines are skipped; `x`/`y` are clamped. A missing file means the
+Missing controls keep their defaults; unparseable lines are skipped; `x`/`y` can be outside 0–1. A missing file means the
 defaults. Since positions are window fractions, a layout saved on one aspect ratio (say 16:9) is used as-is on another
 (say 20:9); **Reset** (or deleting `touch.txt`) re-anchors the defaults to the current window (the defaults are
 anchored to the left, right and centre with a narrow/wide table, `aspect < 1.6` vs `>= 1.6`, so 4:3 tablets fit too).
@@ -335,6 +348,7 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 | File | Role |
 | --- | --- |
 | `runtime/touch.h`, `runtime/touch.c` | Pure logic: default layout (right stick/D-pad hidden by default, toggles, combos), hit testing, multi-finger state, sticks/camera, rim run + release-latched auto-run, combined buttons, visibility toggles, tap actions, `touch.txt`, edit copy. |
+| `runtime/touch_float.h` | Floating left-stick zone and temporary stick/auto-run positions, separate from the saved layout. |
 | `runtime/touch_combo.h`, `runtime/touch_combo.c` | Pure combined-button text: `A+X` / `ZL+R` / `L+Up` → button mask, canonical `+` text, trimmed custom label. |
 | `runtime/touch_icons.h`, `runtime/touch_icons.c` | 32 style names, dynamic icon names per control/hunter state (complete drawn/sheathed, style X/B/Y, weapon, Prowler), SVG loading, NanoSVG rasterization. |
 | `runtime/touch_hud.h`, `runtime/touch_hud.cpp` | The HUD and layout editor drawing, icon texture cache, style re-upload, combined-button labels, visibility toggle icons, Hunter Art flash outline. |
@@ -350,7 +364,7 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 | `runtime/nvn/vulkan/exec.c`, `device.c` | Places the hunt item group, the three Hunter Arts panels and the target camera icon: reports moved/offset item-bar pieces, Hunter Arts pieces and target pieces (`hud_touch_piece`), moves them for MoveHUD (item bar to bottom centre, Arts to top right, target icon to the free top band), commits per presented frame (`hud_touch_frame`). |
 | `runtime/overlay.cpp` | Draws the HUD in every overlay frame while the controls are enabled; draws the editor instead of the settings panel while editing; buffers settings-menu touches into taps / drag scroll. |
 | `runtime/settings_panel.cpp/.h` | Touch tab, touch-mode rows/tabs, number `-`/`+` steppers, touch footer (Back/Save), `settings_panel_touch_scroll`. |
-| `runtime/config.c/.h`, `config_store.c` | `[Touch] Enable`, `IconSet`, `Look`, `Opacity`, `Combo1`…`Combo6`, `Combo1Name`…`Combo6Name` and their live getters (thread-safe combo masks/names). |
+| `runtime/config.c/.h`, `config_store.c` | `[Touch] Enable`, `IconSet`, `Look`, `Opacity`, `FloatingLeftStick`, `Combo1`…`Combo6`, `Combo1Name`…`Combo6Name` and their live getters (thread-safe combo masks/names). |
 | `runtime/hle/input_view.c/.h` | Exposes the local hunter's weapon class, hunting style, Prowler state and complete weapon-out state to the icon chooser and auto-run. |
 | `runtime/hle/weapon.c/.h` | The game's complete weapon drawn/sheathed detection: hunter vtable slot 94 (`FN_DRAWN`), `PL_FLAGS` bit 0, `PL_SHEATH_1` / `PL_SHEATH_2` (ported from MHGU-Relink's `runtime/hle/weapon.c`). |
 | `runtime/ui.c` | Turns SDL's touch mouse synthesis off on Android. |
@@ -365,7 +379,7 @@ make test-touch                 # runtime/touch.c: defaults/save/load, fingers, 
 make test-host-item             # runtime/host_item.c: item-bar tap/swipe/hold gestures, L held while swiping
 make test-hud-touch             # runtime/hud_touch.c: MoveHUD/offset rects, item + Arts piece rows/rects/hit/flash, staleness, handles
 make test-touch-icons           # runtime/touch_icons.c: names, dynamic icons, SVG rasterization (NanoSVG)
-make test-touch-hud             # runtime/touch_hud.cpp with real ImGui (no GPU): icon textures, controls, item-bar drag, Escape
+make test-touch-hud             # runtime/touch_hud.cpp with real ImGui (no GPU): icon outlines, drag, resize, item bar, Escape
 make test-touch-combo           # runtime/touch_combo.c: A+X / ZL+R / L+Up parsing, canonical text, labels
 make test-touch-arts            # runtime/touch_arts.c: Hunter Art control-type option -> Npad mask / right-stick axes
 make test-lock                  # runtime/lock_on.c: toggle, follow pause, idle drop, PersistentLockOn, LockOn off

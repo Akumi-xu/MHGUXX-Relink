@@ -965,7 +965,8 @@ int main() {
         press(ImGuiKey_GamepadL1);
         selected("touch.enable");
         // Touch controls off: Customize layout and Reset layout are disabled and navigation skips them
-        down(16);  // (Icon set, Icon look, Opacity, 12 combined-button rows, then past the disabled actions and Save)
+        down_to("combo.name.5");
+        down();  // past disabled actions and Save
         selected("reset");
         assert(!touch_edit_active());
         // Turning Touch controls on in the draft switches the menu to its touch-friendly layout at once
@@ -1046,6 +1047,10 @@ int main() {
         click_at(opacity_rect.Min.x + font * 2.f, opacity_rect.GetCenter().y);
         clear_mouse();
         selected("touch.opacity");
+        down();
+        selected("touch.floating_left");
+        confirm();
+        assert(!config_live_touch_floating_left());  // waits for Save
         // Combined buttons: Combo 1 presses A+X and shows the custom name Heal
         down();
         selected("combo.buttons.0");
@@ -1081,6 +1086,7 @@ int main() {
         assert(config_editable().touch_icon_set == 2 && config_live_touch_icon_set() == 2);
         assert(config_editable().touch_look == 7 && config_live_touch_look() == 7);
         assert(config_editable().touch_opacity == 80 && config_live_touch_opacity() == 80);
+        assert(config_editable().touch_floating_left && config_live_touch_floating_left());
         assert(!strcmp(config_editable().touch_combo[0], "a+x") && !strcmp(config_editable().touch_combo_name[0], "Heal"));
         assert(!config_editable().touch_combo[1][0] && !config_editable().touch_combo_name[1][0]);
         {
@@ -1094,12 +1100,68 @@ int main() {
         selected("reset");  // (as the Save row: saved, then Reset is focused)
         click_touch_footer(true, root);  // (nothing changed: Save is disabled and does nothing)
         assert(!settings_panel_dirty() && opened);
+        // Android: pick game buttons instead of typing. Reopen a+x, tap A off and add L with the controller.
+        io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
+        press(ImGuiKey_Home);
+        down_to("combo.buttons.0");
+        confirm();
+        assert(!io.WantTextInput);
+        ImVec2 a = focused_row_rect("key.0").GetCenter();
+        click_at(a.x, a.y);
+        clear_mouse();
+        down();
+        selected("key.4");
+        confirm();
+        io.AddInputCharactersUTF8("q");  // stray keyboard text must not enter a combo
+        idle();
+        down_to("key.accept");
+        confirm();
+        selected("combo.buttons.0");
+        down();
+        selected("combo.name.0");
+        confirm();
+        assert(io.WantTextInput);  // SDL opens the phone's IME for the name only
+        io.AddInputCharactersUTF8("回复");
+        idle();
+        ImVec2 caret = ImGui::GetCurrentContext()->PlatformImeData.InputPos;
+        ImGui::ClearActiveID();  // as when Android hides the IME
+        idle();
+        assert(!io.WantTextInput);
+        click_at(caret.x + 2, caret.y + 2);
+        clear_mouse();
+        assert(io.WantTextInput);
+        press(ImGuiKey_Enter);
+        selected("combo.name.0");
+        assert(!io.WantTextInput);
+        down();
+        selected("combo.buttons.1");
+        confirm();
+        for (int i = 0; i < 16; ++i) {
+            confirm();
+            press(ImGuiKey_Tab);
+        }
+        selected("key.clear");
+        down();
+        selected("key.accept");
+        confirm();
+        assert(!config_editable().touch_combo[1][0]);  // still a draft
+        click_touch_footer(true, root);
+        assert(!strcmp(config_editable().touch_combo[0], "X+L"));
+        assert(!strcmp(config_editable().touch_combo_name[0], "回复"));
+        assert(touch_combo_mask(config_editable().touch_combo[1]) == 0xffff);
+        press(ImGuiKey_Home);
+        down_to("combo.buttons.1");
+        confirm();
+        down_to("key.clear");
+        confirm();
+        back();
+        assert(!settings_panel_dirty());  // cancel discards Clear
+        io.ConfigFlags &= ~ImGuiConfigFlags_IsTouchScreen;
         // Customize layout opens the editor; the overlay draws the editor while touch_edit_active() (the panel resumes
         // when it ends)
         press(ImGuiKey_Home);
         selected("touch.enable");
-        down(16);  // (Icon set, Icon look, Opacity, 12 combined-button rows)
-        selected("touch.edit");
+        down_to("touch.edit");
         confirm();
         assert(touch_edit_active() && touch_edit_layout() != nullptr);
         touch_edit_cancel();
@@ -1171,6 +1233,10 @@ int main() {
         idle(3);
         root = ImGui::FindWindowByName("Settings##main");
         selected("touch.enable");
+        down_to("touch.floating_left");
+        confirm();
+        assert(settings_panel_dirty() && config_live_touch_floating_left());
+        press(ImGuiKey_Home);
         down(2);
         selected("touch.look");
         press(ImGuiKey_GamepadDpadRight);  // 0 -> 1 (draft)
@@ -1187,6 +1253,7 @@ int main() {
         }
         assert(!opened);
         assert(config_editable().touch_look == 0 && config_live_touch_look() == 0);
+        assert(config_editable().touch_floating_left && config_live_touch_floating_left());
         assert(!settings_panel_dirty());
         // Finger drag scrolling: settings_panel_touch_scroll moves the list (down for positive pixels), clamped
         opened = true;

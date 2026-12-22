@@ -101,7 +101,7 @@ static State state_zero(void) {
 
 // touch_input with the caller's physical inputs as in *s (which it adds to).
 static unsigned frame(State *s, int weapon, bool drawn, bool active) {
-    return touch_input(&s->b, &s->lx, &s->ly, &s->rx, &s->ry, weapon, drawn, active);
+    return touch_input(&s->b, &s->lx, &s->ly, &s->rx, &s->ry, weapon, drawn, active, false);
 }
 
 // A frame with no physical inputs.
@@ -143,6 +143,7 @@ static void tap_ctl(int id, int ctl) {
 static void fresh(void) {
     set_env("MHGU_TOUCH_PATH", TMP_PATH);
     set_env("MHGU_CONFIG", NULL);
+    touch_set_floating_left(false);
     touch_fingers_reset();
     State s = state_zero();
     frame(&s, -1, false, false);  // clears auto-run and pending taps
@@ -516,18 +517,20 @@ static void test_save_load(void) {
     CHECK(nearf(got.ctl[TOUCH_CTL_STICK_L].x, 0.25f, 2e-6f), "overwritten value: %g", (double)got.ctl[TOUCH_CTL_STICK_L].x);
     CHECK(!file_exists(TMP_TMP_PATH), "still no tmp file");
 
-    // save clamps what it writes
+    // Save preserves off-screen centres, but still validates coordinates, sizes and the item bar.
     TouchLayout wild = custom;
     wild.ctl[TOUCH_CTL_A].x = 2.0f;
     wild.ctl[TOUCH_CTL_B].y = -1.0f;
+    wild.ctl[TOUCH_CTL_R].x = NAN;
+    wild.ctl[TOUCH_CTL_R].y = INFINITY;
     wild.ctl[TOUCH_CTL_X].size = 5.0f;
     wild.ctl[TOUCH_CTL_Y].size = 0.001f;
     wild.item_dx = 9999.0f;
     wild.item_dy = -9999.0f;
     CHECK(touch_layout_save(&wild), "save out-of-range values");
     CHECK(touch_layout_load(&got, asp_16_9()), "load clamped values");
-    CHECK(nearf(got.ctl[TOUCH_CTL_A].x, 1.0f, 1e-6f), "saved x clamped to 1: %g", (double)got.ctl[TOUCH_CTL_A].x);
-    CHECK(nearf(got.ctl[TOUCH_CTL_B].y, 0.0f, 1e-6f), "saved y clamped to 0: %g", (double)got.ctl[TOUCH_CTL_B].y);
+    CHECK(got.ctl[TOUCH_CTL_A].x == 2.0f && got.ctl[TOUCH_CTL_B].y == -1.0f, "off-screen centres round-trip");
+    CHECK(got.ctl[TOUCH_CTL_R].x == 0.0f && got.ctl[TOUCH_CTL_R].y == 0.0f, "invalid coordinates not saved");
     CHECK(nearf(got.ctl[TOUCH_CTL_X].size, 0.8f, 1e-6f), "saved size clamped to 0.8: %g", (double)got.ctl[TOUCH_CTL_X].size);
     CHECK(nearf(got.ctl[TOUCH_CTL_Y].size, 0.03f, 1e-6f), "saved size clamped to 0.03: %g", (double)got.ctl[TOUCH_CTL_Y].size);
     CHECK(nearf(got.item_dx, 1400.0f, 1e-6f) && nearf(got.item_dy, -800.0f, 1e-6f), "saved item offset clamped: %g,%g",
@@ -631,9 +634,9 @@ static void test_parse(void) {
     CHECK(nearf(l.ctl[TOUCH_CTL_A].x, 0.9f, 1e-6f) && nearf(l.ctl[TOUCH_CTL_A].y, 0.5f, 1e-6f) &&
               nearf(l.ctl[TOUCH_CTL_A].size, 0.1f, 1e-6f) && l.ctl[TOUCH_CTL_A].hidden,
           "a entry hidden");
-    CHECK(nearf(l.ctl[TOUCH_CTL_B].x, 1.0f, 1e-6f) && nearf(l.ctl[TOUCH_CTL_B].y, 0.0f, 1e-6f) &&
+    CHECK(nearf(l.ctl[TOUCH_CTL_B].x, 2.0f, 1e-6f) && nearf(l.ctl[TOUCH_CTL_B].y, -1.0f, 1e-6f) &&
               nearf(l.ctl[TOUCH_CTL_B].size, 0.5f, 1e-6f) && !l.ctl[TOUCH_CTL_B].hidden,
-          "b clamped x=1 y=0");
+          "b outside the screen x=2 y=-1");
     CHECK(nearf(l.ctl[TOUCH_CTL_X].x, 0.5f, 1e-6f) && nearf(l.ctl[TOUCH_CTL_X].size, 0.115f, 1e-6f),
           "x size 0 -> default size: %g", (double)l.ctl[TOUCH_CTL_X].size);
     CHECK(nearf(l.ctl[TOUCH_CTL_Y].size, 0.8f, 1e-6f) && l.ctl[TOUCH_CTL_Y].hidden, "y size -> 0.8, hidden 2 -> 1");
@@ -1079,6 +1082,108 @@ static void test_dpad(void) {
         CHECK(s.b == 0, "hidden dpad adds no direction");
         touch_finger_up(4);
     }
+    fresh();
+}
+
+static void test_menu_stick(void) {
+    fresh();
+    touch_set_show(TOUCH_CTL_DPAD, false);
+    finger_down_ctl(1, TOUCH_CTL_STICK_L);
+    const struct { float x, y; uint64_t want; } moves[] = {
+        {0, 0.04f, 0}, {0.04f, 0.14f, 1ull << BTN_DOWN}, {0.18f, 0, 1ull << BTN_RIGHT},
+        {0, -0.265f, 1ull << BTN_UP}, {-0.14f, 0.04f, 1ull << BTN_LEFT}, {0, 0, 0},
+    };
+    for (unsigned i = 0; i < sizeof moves / sizeof *moves; ++i) {
+        finger_move_ctl(1, TOUCH_CTL_STICK_L, moves[i].x, moves[i].y);
+        State s = state_zero();
+        touch_input(&s.b, &s.lx, &s.ly, &s.rx, &s.ry, -1, false, true, true);
+        CHECK(s.b == moves[i].want && !s.lx && !s.ly, "menu stick %u: one direction, no walking or R", i);
+    }
+    finger_move_ctl(1, TOUCH_CTL_STICK_L, 0, -0.265f);  // The run lock would be here outside the menu.
+    uint64_t b = 1ull << BTN_DOWN;
+    touch_input(&b, NULL, NULL, NULL, NULL, -1, false, true, true);
+    CHECK(b == (1ull << BTN_DOWN), "an explicit D-pad direction wins");
+    touch_finger_up(1);
+    State s;
+    frame_zero(&s, -1, false);
+    CHECK(!s.b && !s.ly && !touch_autorun_on(), "leaving the menu does not start running");
+    fresh();
+}
+
+static void test_floating_left(void) {
+    fresh();
+    const float a = asp_20_9(), x = 0.28f, y = 0.62f;
+    touch_set_aspect(a);
+    const int stick = TOUCH_CTL_STICK_L, lock = TOUCH_CTL_AUTORUN;
+    touch_edit_begin(a);
+    touch_edit_layout()->ctl[stick] = (TouchLayoutEntry){0.12f, 0.75f, 0.24f, false};
+    touch_edit_layout()->ctl[lock] = (TouchLayoutEntry){0.14f, 0.50f, 0.08f, false};
+    touch_edit_commit();
+    State s;
+    float cx, cy, r, dx, dy;
+    touch_set_floating_left(true);
+    CHECK(!touch_control_rect(stick, 1, 1, NULL, NULL, NULL), "floating stick hidden at rest");
+    CHECK(touch_control_at(0.12f, 0.75f, a) < 0, "saved position doesn't intercept menus or HUD");
+    finger_down_ctl(1, TOUCH_CTL_HOME);
+    CHECK(!touch_control_pressed(stick), "visible button on left wins");
+    touch_finger_cancel(1);
+    CHECK(touch_finger_down(1, x, y, a), "left space consumed, not a tap");
+    CHECK(touch_control_rect(stick, 1, 1, &cx, &cy, &r) && cx == x && cy == y && r == 0.12f,
+          "floating centre at press with saved radius");
+    CHECK(!frame_zero(&s, 0, false) && !s.b && !s.lx && !s.ly && !touch_camera_dragging(), "neutral press, no cancel tap");
+    CHECK(touch_finger_down(2, 0.08f, 0.40f, a) && !touch_camera_dragging(), "second thumb cannot steal the stick");
+    CHECK(!touch_finger_down(3, 0.55f, 0.45f, a), "right side still allows camera and tap");
+    finger_down_ctl(4, TOUCH_CTL_A);
+    touch_finger_motion(1, x + 0.11f / a, y, a);
+    touch_finger_motion(3, 0.55f, 0.30f, a);
+    touch_set_floating_left(true);  // same setting is published every frame
+    frame_zero(&s, 0, false);
+    touch_stick_offset(stick, &dx, &dy);
+    CHECK(s.b == (1ull << BTN_A) && s.lx == 32767 && !s.ly && s.ry == 32767 && dx == 1 && dy == 0,
+          "independent stick, camera and button; no sprint inside the custom rim");
+    touch_finger_up(2);
+    touch_finger_up(3);
+    touch_finger_up(4);
+    CHECK(touch_control_rect(lock, 1, 1, &cx, &cy, NULL) && nearf(cx, x + 0.02f, 1e-6f) && nearf(cy, y - 0.25f, 1e-6f),
+          "lock preserves custom offset");
+    CHECK(touch_control_at(cx, cy, a) < 0, "slide target does not block a second finger on a menu or HUD");
+    touch_finger_motion(1, cx, cy, a);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == (1ull << BTN_R) && touch_control_pressed(lock), "rim sprint and lock follow the floating stick");
+    touch_finger_cancel(1);
+    CHECK(!touch_autorun_on() && !touch_control_rect(stick, 1, 1, NULL, NULL, NULL), "cancel hides without latching");
+    touch_finger_down(1, x, y, a);
+    touch_finger_motion(1, cx, cy, a);
+    touch_finger_up(1);
+    CHECK(touch_autorun_on() && touch_control_at(cx, cy, a) == lock && !touch_control_rect(stick, 1, 1, NULL, NULL, NULL),
+          "release on the lock hides only the stick");
+    touch_finger_down(1, cx, cy, a);
+    touch_finger_up(1);
+    CHECK(!touch_autorun_on(), "tap moved lock to stop");
+    touch_finger_down(1, 0.41f, 0.55f, a);
+    CHECK(touch_control_rect(stick, 1, 1, &cx, &cy, NULL) && cx == 0.41f && cy == 0.55f, "next press relocates");
+    touch_finger_motion(1, cx, cy + 0.20f, a);
+    s = state_zero();
+    touch_input(&s.b, &s.lx, &s.ly, &s.rx, &s.ry, 0, false, true, true);
+    CHECK(s.b == (1ull << BTN_DOWN) && !s.ly, "floating stick navigates smithy without sprinting");
+    touch_fingers_reset();
+    CHECK(!touch_control_rect(stick, 1, 1, NULL, NULL, NULL), "focus loss hides the stick");
+    touch_camera_down(1, x, y, a);
+    CHECK(touch_camera_dragging() && !touch_control_pressed(stick), "dragging off a HUD target stays a camera gesture");
+    touch_finger_up(1);
+    touch_edit_begin(a);
+    CHECK(touch_edit_rect(stick, 1, 1, &cx, &cy, NULL) && cx == 0.12f && cy == 0.75f, "editor still shows the fixed base");
+    touch_edit_cancel();
+    touch_finger_down(1, x, y, a);
+    finger_down_ctl(2, TOUCH_CTL_B);
+    touch_set_floating_left(false);
+    CHECK(!touch_control_pressed(stick) && touch_control_pressed(TOUCH_CTL_B), "switching drops only movement");
+    CHECK(touch_control_at(0.12f, 0.75f, a) == stick && touch_control_at(x, y, a) < 0, "saved fixed position restored");
+    touch_edit_begin(a);
+    touch_edit_layout()->ctl[stick].hidden = true;
+    touch_edit_commit();
+    touch_set_floating_left(true);
+    CHECK(!touch_finger_down(1, x, y, a) && touch_camera_dragging(), "explicitly hidden stick stays disabled");
     fresh();
 }
 
@@ -2000,18 +2105,18 @@ static void test_editor(void) {
     e = touch_edit_layout();
     CHECK(e && nearf(e->ctl[TOUCH_CTL_A].x, 0.5f, 1e-6f), "begin while active re-copies live A");
 
-    // commit clamps out-of-range edits for both the live layout and the file
+    // Commit keeps the centre outside the screen, even after reload; sizes are still clamped.
     if (e) {
-        e->ctl[TOUCH_CTL_A].x = 2.0f;
-        e->ctl[TOUCH_CTL_A].y = -1.0f;
+        e->ctl[TOUCH_CTL_A].x = -0.01f;
+        e->ctl[TOUCH_CTL_A].y = 1.02f;
         e->ctl[TOUCH_CTL_A].size = 5.0f;
         e->ctl[TOUCH_CTL_B].size = 0.0f;
     }
     touch_edit_commit();
     live = touch_layout_current();
-    CHECK(nearf(live->ctl[TOUCH_CTL_A].x, 1.0f, 1e-6f) && nearf(live->ctl[TOUCH_CTL_A].y, 0.0f, 1e-6f) &&
+    CHECK(nearf(live->ctl[TOUCH_CTL_A].x, -0.01f, 1e-6f) && nearf(live->ctl[TOUCH_CTL_A].y, 1.02f, 1e-6f) &&
               nearf(live->ctl[TOUCH_CTL_A].size, 0.8f, 1e-6f),
-          "commit clamps A: x=%g y=%g size=%g", (double)live->ctl[TOUCH_CTL_A].x, (double)live->ctl[TOUCH_CTL_A].y,
+          "commit clamps size only: x=%g y=%g size=%g", (double)live->ctl[TOUCH_CTL_A].x, (double)live->ctl[TOUCH_CTL_A].y,
           (double)live->ctl[TOUCH_CTL_A].size);
     CHECK(nearf(live->ctl[TOUCH_CTL_B].size, 0.03f, 1e-6f), "commit clamps B size 0 -> 0.03: %g",
           (double)live->ctl[TOUCH_CTL_B].size);
@@ -2062,6 +2167,8 @@ int main(void) {
     RUN(test_rects_and_at);
     RUN(test_buttons_and_taps);
     RUN(test_dpad);
+    RUN(test_menu_stick);
+    RUN(test_floating_left);
     RUN(test_sticks);
     RUN(test_camera_drag);
     RUN(test_autorun);
