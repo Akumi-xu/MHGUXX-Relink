@@ -54,7 +54,7 @@ Windows、Linux、Android、HarmonyOS スマートフォン向けに再実装さ
 | **フレームレート** | 30～240 fps の任意のフレームレートに対応し、GU がエミュレーター上で高フレームレート時に抱える通常の不具合も修正 |
 | **操作** | SDL に対応するほぼすべてのコントローラーに対応し、キーボード＋マウスもネイティブにサポート。 |
 | **タッチ操作（Android / HarmonyOS スマートフォン）** | 画面上のスティック（右スティックと十字キーは最初はトグルボタンの裏に隠れています）、カメラドラッグ、フェイスボタンとショルダーボタン、6 個のオプションの複合ボタンとショートカット、32 種類のアイコンセット（各 112 アイコン）、武器、完全な抜刀／納刀状態、狩猟スタイル、ニャンター（Prowler）に追随するアイコン、狩技のタップ、アイテムバーのスワイプ／タップ、モンスターロックオン（ターゲットアイコンのタップ／長押し、R3、パドロックボタン）、ローカライズされたレイアウトエディター。詳細：[docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **クラウドセーブ（Windows / Android / HarmonyOS スマートフォン）** | **MHGU CLOUD**：JianguoYun（Nutstore）の WebDAV を使ってセーブデータをバックアップ、アップロード、ダウンロード、復元でき、ローカルに ZIP アーカイブを保持し、MHGU と 3DS 版 MHXX のセーブデータを双方向に変換できます。Android および HarmonyOS スマートフォンでは、ゲームのセーブが完了すると、すぐに新しいクラウドコピーをアップロードするよう促され、ダウンロードしたセーブデータは次回起動時に安全に適用されます（クラウドセーブの改善と自動クラウドセーブプロンプトは XTH から改変）。詳細：[cloud/README.md](cloud/README.md) |
+| **クラウドセーブ（Windows / Linux / Android / HarmonyOS スマートフォン）** | **MHGU CLOUD**：JianguoYun（Nutstore）の WebDAV を使ってセーブデータをバックアップ、アップロード、ダウンロード、復元でき、ローカルに ZIP アーカイブを保持し、MHGU と 3DS 版 MHXX のセーブデータを双方向に変換できます。Windows と Linux では設定メニュー内のパネルを開き、Android および HarmonyOS スマートフォンでは全画面ページを使用します。Android および HarmonyOS スマートフォンでは、ゲームのセーブが完了すると、すぐに新しいクラウドコピーをアップロードするよう促され、ダウンロードしたセーブデータは次回起動時に安全に適用されます（クラウドセーブの改善と自動クラウドセーブプロンプトは XTH から改変）。詳細：[cloud/README.md](cloud/README.md) |
 | **マルチプレイ** | 「ローカル通信（Local Wireless）」機能を使ったオンラインプレイ。オンラインサーバーがプリセットされていますが、自分でホストしたり、ポート 39500 を転送してフレンドと直接接続したりもできます。 |
 | **フェデレーション型ハブサーバー** | ハブサーバーには、オリジナルの Go 実装に加え、Go、Python、Rust による **MHGF v3** フェデレーション実装が用意されています。署名付きアドバタイズを伴う TLS によりサーバー間のハブを連携し、ピア間は直接接続またはリレーで接続します：[server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md) |
 | **マルチプレイオプション** | 小型モンスターの同期、プレイヤー数に応じたモンスター体力の任意スケーリング、集会所でプレイ可能な村クエスト、緊急クエストや二名（Deviant）クエストのクリア実績を全員に付与。**途中参加（Mid-join）**（XTH から改変）：すでに同じ部屋にいるプレイヤーは、**Network** 設定ページ（F1 メニュー）から進行中のクエストに参加できます（[docs/MIDJOIN.md](docs/MIDJOIN.md) を参照） |
@@ -398,23 +398,31 @@ VPN を使用します。その後：
 
 ## クラウドセーブ（MHGU CLOUD）
 
-このビルドには **MHGU CLOUD** も含まれています。Windows ではこの設定メニュー内のクラウドセーブパネル、Android および HarmonyOS
+このビルドには **MHGU CLOUD** も含まれています。Windows と Linux ではこの設定メニュー内のクラウドセーブパネル、Android および HarmonyOS
 スマートフォンでは全画面のクラウドセーブページとして表示されます。セーブデータをローカルの ZIP にバックアップし、JianguoYun（Nutstore）の WebDAV
-にアップロードし、一覧表示・ダウンロード・復元を行い、MHGU と 3DS 版 MHXX のセーブデータを双方向に変換します。ローカルのアーカイブは `MHGUCloud/archives` に保存されます（Windows
-では `save_0` の隣、Android および HarmonyOS スマートフォンでは選択したファイルフォルダー内）。復元すると 3 つのキャラクタースロットがすべて置き換えられ、無効にしない限り、
-先に現在のセーブデータのバックアップが作成されます。
+にアップロードし、一覧表示・ダウンロード・復元を行い、MHGU と 3DS 版 MHXX のセーブデータを双方向に変換します。ローカルのアーカイブは `MHGUCloud/archives` に保存されます
+（Windows と Linux では `save_0` の隣、Android および HarmonyOS スマートフォンでは選択したファイルフォルダー内）。
+復元すると 3 つのキャラクタースロットがすべて置き換えられ、無効にしない限り、先に現在のセーブデータのバックアップが作成されます。
 
-- 設定メニューから開きます：**F1**（または `Plus`+`Minus`）→ **Display** ページ上部の **MHGU CLOUD**。Windows ではメニューの上に MHGU CLOUD パネルを描画し、Android および
+- 設定メニューから開きます：**F1**（または `Plus`+`Minus`）→ **Display** ページ上部の **MHGU CLOUD**。Windows と Linux ではメニューの上に MHGU CLOUD パネルを描画し、Android および
   HarmonyOS スマートフォンでは MHGU CLOUD 画面を開きます。
 - **Connection settings** で、JianguoYun のログイン用メールアドレスと、「MHGU CLOUD」用に作成したアプリパスワード（Nutstore の Web サイト → Account information → Security →
-  Third-party apps）を入力し、保存して接続をテストします。認証情報は Windows 資格情報マネージャー / Android Keystore / HarmonyOS のセキュアストレージ（HUKS）に保存され、
-  `mhguxx-relink.ini` には書き込まれません。
+  Third-party apps）を入力し、保存して接続をテストします。認証情報は Windows 資格情報マネージャー / Linux のローカルファイル
+  （`$XDG_CONFIG_HOME/mhguxx-relink/cloud.conf`、未設定時は `~/.config/mhguxx-relink/cloud.conf`、権限 `0600`、平文）/ Android Keystore / HarmonyOS のセキュアストレージ（HUKS）
+  に保存され、`mhguxx-relink.ini` には書き込まれません。Linux ではこのファイルに「上書き前にバックアップ」の設定も保存され、その内容がログに出力されることはありません。
+  **Clear saved credentials**（保存済みの認証情報を削除）を押すとこのファイルが削除されて入力欄がクリアされ、
+  `MHGU_CLOUD_CONFIG_DIR` 環境変数でディレクトリを上書きできます（テスト用）。
 - **まず MHGU のセーブデータを作成してください。** その後、セーブデータを復元または上書きする前にゲームのタイトル画面に戻ってください。アップロード、ダウンロード、復元の実行中は、
-  ゲームに入ったりセーブしたりしないでください。Windows では初回使用前に、Nutstore ドライブのルートに `MH存档` フォルダーを作成し、その中に `MHGU` と `MHXX`
+  ゲームに入ったりセーブしたりしないでください。Windows と Linux では初回使用前に、Nutstore ドライブのルートに `MH存档` フォルダーを作成し、その中に `MHGU` と `MHXX`
   フォルダーを作成してください。Android と HarmonyOS では、初回アップロード時に `MHGU` が作成されます。
-- **Windows** では `mhguxx-relink.exe` の隣に `mhgu_cloud.dll` が必要で、ビルドには Cargo（Rust stable）が必要です。通常のビルドとリリースアーカイブには含まれています。**Android**
-  は画面とネットワークライブラリを内蔵しています（`android/libs/`）。**HarmonyOS スマートフォン**は、クラウドセーブページと WebDAV クライアントを HAP
-  ランチャー（`ohos/mhgu-hap`、`Cloud.ets` / `WebDav.ets`）に内蔵しており、セーブ完了後のアップロードプロンプトも同じように表示されます。
+- **Windows** では `mhguxx-relink.exe` の隣に `mhgu_cloud.dll` が必要で、ビルドには Cargo（Rust stable）が必要です。通常のビルドとリリースアーカイブには含まれています。**Linux**
+  では同じパネルと Rust ライブラリを使います。ビルドは `libmhgu_cloud.so` を `mhguxx-relink` の隣（`build/libmhgu_cloud.so`）に生成し、`make dist` はライセンス
+  （`licenses/` の `MHGUCloud-ThirdParty.txt`）とともにこれを同梱します。Rust stable と Cargo も必要です。**Android** は画面とネットワークライブラリを内蔵しています
+  （`android/libs/`）。**HarmonyOS スマートフォン**は、クラウドセーブページと WebDAV クライアントを HAP ランチャー（`ohos/mhgu-hap`、`Cloud.ets` / `WebDav.ets`）に内蔵しており、
+  セーブ完了後のアップロードプロンプトも同じように表示されます。この自動アップロードのプロンプトは引き続き Android および HarmonyOS
+  スマートフォンのみで、Linux ではパネルから手動でバックアップ／アップロードします。
+- すべてのプラットフォームは、クラウドへのアップロード時に `Relink_<folder>_<timestamp>.zip` というファイル名を使用します。クラウド一覧を読み込む側は接頭辞で絞り込まないため、
+  XTH がアップロードした `OHOS_*`、`Android_*`、`PC_*` のアーカイブや、接頭辞のない旧 `*.zip` も引き続き一覧表示・ダウンロード・復元できます。
 - 詳細なガイド（ディレクトリの規約、各操作の仕組みとアーカイブの保存先、ビルドとオフラインチェックのコマンド、モバイル向け WebDAV リストの互換性テスト）は
   [cloud/README.md](cloud/README.md) にあります。この機能は本リポジトリの MulanPSL-2.0 ライセンスに従います。作者のクレジット（MEKCCK と NovemLaurant、CLOUD integration）は
   `THIRD_PARTY_NOTICES` に保持され、第三者依存関係の通知は [cloud/licenses/](cloud/licenses/) にあります（`licenses/` には `MHGUCloud-ThirdParty.txt` として同梱されます）。
@@ -537,8 +545,9 @@ MOD、エンジンモジュールのどこで起きたのかを判別できま�
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
-4. Windows の MHGU CLOUD セーブパネルを使うには、[Rust](https://rustup.rs/) stable（Cargo 付き）をインストールし、UCRT64 シェルで `cargo` が使えるようにします。ビルドは `cloud/pc`
-   をコンパイルして、`mhguxx-relink.exe` の隣に `mhgu_cloud.dll` を生成します（[cloud/README.md](cloud/README.md) を参照）。Linux 向けビルドに Rust は不要です。
+4. Windows または Linux の MHGU CLOUD セーブパネルを使うには、[Rust](https://rustup.rs/) stable（Cargo 付き）をインストールします。Windows の UCRT64 シェルと Linux
+   のビルド環境の両方で `cargo` が使える必要があります。Windows のビルドは `cloud/pc` をコンパイルして `mhguxx-relink.exe` の隣に `mhgu_cloud.dll` を生成し、Linux のビルドは
+   `mhguxx-relink` の隣に `libmhgu_cloud.so` を生成します（[cloud/README.md](cloud/README.md) を参照）。
 
 ### 2. リコンパイルとビルド
 
@@ -556,7 +565,8 @@ make -j4 GAME=/c/path/to/game      # compile everything into build/
 - `mhguxx-relink.exe`（ランタイム）
 - `mhgugame.dll`（再コンパイルされたゲームコード）
 - それらが必要とする MSYS2 の DLL
-- `mhgu_cloud.dll`（MHGU CLOUD セーブパネルの Rust ライブラリ。exe の隣から読み込まれます。[クラウドセーブ](#クラウドセーブmhgu-cloud)を参照）
+- `mhgu_cloud.dll`（MHGU CLOUD セーブパネルの Rust ライブラリ。exe の隣から読み込まれます。[クラウドセーブ](#クラウドセーブmhgu-cloud)を参照）。Linux 向けビルドでは
+  代わりに `build/libmhgu_cloud.so` を生成します。
 - `data\exefs` と `data\romfs`（ゲームファイルへのハードリンク。追加のディスク容量を消費しません）
 
 別のフォルダーで遊ぶには、`build\` の中身をそこにコピーします。そのフォルダーを更新するには、中身を上書きコピーします（`data\` がすでにある場合はスキップできます）。
@@ -599,7 +609,8 @@ make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 
 Windows では `dist\Windows-MHGUXX-Relink.0.10.4.zip` を生成します。Linux では（または WSL で `B=build-linux O=obj-linux` を指定した場合は）`dist/Linux-MHGUXX-Relink.0.10.4.tar.gz`
 を生成し、プログラムの実行権限を保持します。各アーカイブには 1 つのフォルダーが入っており、その中に `mhguxx-relink(.exe)`、`mhgugame.dll` /
-`.so`、`mhguxx-relink-updater(.exe)`、同梱の DLL、`licenses\`、`bonus\system`（`BONUS` から。指定しない場合は空）、および空の `data\`、`mods\`、`cheats\` フォルダーが含まれます。
+`.so`、`mhguxx-relink-updater(.exe)`、同梱の DLL（Windows）/ `libmhgu_cloud.so`（Linux）、`licenses\`、`bonus\system`（`BONUS` から。指定しない場合は空）、
+および空の `data\`、`mods\`、`cheats\` フォルダーが含まれます。
 ゲームのデータや、ビルドフォルダーの設定、キャッシュ、MOD は一切含まれません。`make dist` は各アーカイブの SHA-256 を出力します。前回の `make gen` 以降に `tools/gen.py`
 やその他の変換器のソースが変更されている場合は停止します。先に `make gen` を実行してください。
 
@@ -629,7 +640,8 @@ exe は初回起動時に `mods` と `cheats` フォルダー、および ini �
 ### Linux
 
 リリースにはネイティブの Linux ビルドも含まれています（Windows ビルドは Proton / Wine でも動作します）。Makefile は `uname -s` が Windows でない場合に `runtime/platform/linux.c`
-を選択し、それ以外はすべて共通です。`make`、`git`、`clang`、`lld`、Python 3.10 以降に加えて、以下が必要です：
+を選択し、それ以外はすべて共通です。`make`、`git`、`clang`、`lld`、Python 3.10 以降、および Rust stable と Cargo（Linux の MHGU CLOUD パネル用の
+`libmhgu_cloud.so` をビルドします。`make` が自動で行います）に加えて、以下が必要です：
 
 - Vulkan ローダーとヘッダー、および FFmpeg をビルドするための `curl` とオプションの `nasm`（前述の「FFmpeg」を参照。FFmpeg パッケージは不要）
 - `cmake`、およびデスクトップで SDL が使用するものの開発用ファイル：X11（Xcursor、Xext、Xfixes、Xi、Xrandr、Xss、Xtst を含む）、Wayland（wayland-protocols、libxkbcommon、
@@ -653,10 +665,10 @@ make -j8 GAME=../mhgu/game
 cd build && ./mhguxx-relink
 ```
 
-`build/` は Windows の場合とまったく同じようにゲームフォルダーになります：`mhguxx-relink`、再コンパイルされたゲームコードを含む `mhgugame.so`、ゲームファイルへのハードリンクである
-`data/` のみで、それ以外は何もありません。ini、キャッシュ、`mods/` は実行時にそれらの隣に書き込まれます（`MHGU_HOME=<folder>`
-を指定すると、それらを代わりにそのフォルダーに置きます）。セーブデータは `$XDG_DATA_HOME/MHGUXX-Relink/save`、既定では `~/.local/share/MHGUXX-Relink/save` に保存されます。これは
-Windows 版が `%APPDATA%` の下に保存するフォルダーと同じ構成なので、セーブデータの移行は `save_0` をコピーするだけです。
+`build/` は Windows の場合とまったく同じようにゲームフォルダーになります：`mhguxx-relink`、再コンパイルされたゲームコードを含む `mhgugame.so`、
+MHGU CLOUD パネル用の `libmhgu_cloud.so`、ゲームファイルへのハードリンクである `data/` のみで、それ以外は何もありません。ini、キャッシュ、`mods/` は実行時に
+それらの隣に書き込まれます（`MHGU_HOME=<folder>` を指定すると、それらを代わりにそのフォルダーに置きます）。セーブデータは `$XDG_DATA_HOME/MHGUXX-Relink/save`、既定では
+`~/.local/share/MHGUXX-Relink/save` に保存されます。これは Windows 版が `%APPDATA%` の下に保存するフォルダーと同じ構成なので、セーブデータの移行は `save_0` をコピーするだけです。
 
 Windows からは、Arch Linux を入れた WSL（`wsl --install -d archlinux`）で Linux ビルドを作成できます。Windows 上のチェックアウトから直接、独自のフォルダーにビルドして Windows
 版をそのままにできます：
@@ -664,7 +676,7 @@ Windows からは、Arch Linux を入れた WSL（`wsl --install -d archlinux`�
 ```bash
 pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # in the repository, under /mnt/c/...
 ```
@@ -680,13 +692,13 @@ Arch には `vk_mem_alloc.h` のパッケージがないため、Windows 版の�
 | フォルダー | 内容 |
 | --- | --- |
 | `tools/` | 再コンパイラー：`lifter.py`（ARM から C へ）、`neon.py`（NEON / VFP）、`gen.py`（モジュール全体）、`nso.py`、テストおよび研究用ツール |
-| `runtime/` | ホスト側：CPU 状態、カーネルとスレッド、Switch サービス（`services/`、`hle/`）、ネットワーキング（`net/`）、Vulkan 上の NVN グラフィックス API（`nvn/`）、設定、入力、MOD、タッチ操作、Windows のクラウドパネル |
+| `runtime/` | ホスト側：CPU 状態、カーネルとスレッド、Switch サービス（`services/`、`hle/`）、ネットワーキング（`net/`）、Vulkan 上の NVN グラフィックス API（`nvn/`）、設定、入力、MOD、タッチ操作、Windows/Linux のクラウドパネル |
 | `updater/` | `mhguxx-relink-updater`：GitHub リリース用のアップデーター。当プロジェクトのコンパイル済みビルドは netdisk で配布しているため、それらには使用されません |
 | `docs/` | `STATUS.md`：進捗、設計メモ、リバースエンジニアリングの知見、デバッグオプション。`TOUCH-CONTROLS.md`、`FEDERATION.md`、`FEDERATION-V3.md`、`RELEASE-V3.md`、`SETTINGS_UI.md` |
 | `android/` | Android アプリ：マニフェスト、Java アクティビティ（MHGU CLOUD 画面と `mhsave` コンバーターを含む）、`android/libs/` のクラウド用 JAR、APK ビルド（`apk.mk`） |
 | `ohos/` | HarmonyOS（OHOS）移植版：ランタイムのビルドルール（`ohos/ohos.mk`）、HAP ランチャープロジェクト（`ohos/mhgu-hap/`）、ビルド／署名スクリプト、検証・整合性の記録（`ohos/docs/`、`docs/PORT-OHOS-MIGRATION.md`、`docs/PARITY-ANDROID-OHOS.md`） |
 | `server/` | オンラインマルチプレイ用のハブ（LDN）サーバー：`server/original/`（オリジナルの Go サーバー、[ビルドと実行](server/original/README.md)）と `server/federated/`（Go、Python、Rust による MHGF v3 フェデレーション）。概要は [server/README.md](server/README.md) |
-| `cloud/` | MHGU CLOUD：Windows 用 Rust クレート（`cloud/pc`）、Java コンバーターとテスト、`cloud/licenses/` の依存関係通知、および [cloud/README.md](cloud/README.md) のガイド |
+| `cloud/` | MHGU CLOUD：Windows/Linux デスクトップ用 Rust クレート（`cloud/pc`）、Android/HarmonyOS の実装、Java コンバーターとテスト、`cloud/licenses/` の依存関係通知、および [cloud/README.md](cloud/README.md) のガイド |
 | `tests/` | ゲームファイルを必要としないホスト専用テスト（設定、設定メニュー、翻訳） |
 | `third_party/` | 組み込まれるライブラリの固定版ソース（SDL3、shaderc、FFmpeg、ImGui、FSR） |
 | `extras/` | `cheats/`：プレイヤーが自分の `cheats` フォルダーにコピーできるチートファイル。`pipelines.list`。`touch-icons/`：32 セットのタッチ操作アイコン（GPL-3.0-only。[docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) を参照） |

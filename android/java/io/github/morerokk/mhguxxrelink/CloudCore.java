@@ -308,7 +308,7 @@ final class CloudCore {
             SaveConverter.requireMhxx(save);
         }
         byte[] zip = ZipExporter.pack(save, new Date());
-        String name = "Android_" + folder + "_" + System.currentTimeMillis() + ".zip";
+        String name = CloudNames.upload(folder);
         client.upload(folder, name, zip);
         return name;
     }
@@ -318,7 +318,7 @@ final class CloudCore {
         SaveConverter.requireMhgu(save);
         CloudFiles.check(save, false);  // (the same full-layout check our backups and uploads have always used)
         byte[] zip = ZipExporter.pack(save, new Date());
-        String name = "Android_" + FOLDER_MHGU + "_" + System.currentTimeMillis() + ".zip";
+        String name = CloudNames.upload(FOLDER_MHGU);
         client.upload(FOLDER_MHGU, name, zip);
         return name;
     }

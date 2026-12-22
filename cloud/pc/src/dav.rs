@@ -350,6 +350,22 @@ mod tests {
     }
 
     #[test]
+    fn all_cloud_versions_and_xth_names_are_valid() {
+        // Our unified upload prefix, XTH's platform prefixes, and unprefixed legacy names all share one cloud folder.
+        for name in [
+            "Relink_MHGU_1730000000000.zip",
+            "Relink_MHXX_1730000000000.zip",
+            "OHOS_MHGU_1730000000000.zip",
+            "Android_MHGU_1730000000000.zip",
+            "PC_MHGU_20261129_120000.zip",
+            "MHGU_1730000000000.zip",
+            "system.zip",
+        ] {
+            validate_name(name).unwrap_or_else(|e| panic!("{name}: {}", e.message()));
+        }
+    }
+
+    #[test]
     fn credentials_are_validated_before_any_request() {
         assert!(Cloud::new("", "pass").is_err());
         assert!(Cloud::new("mail@example.com", "").is_err());

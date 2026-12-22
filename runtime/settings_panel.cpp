@@ -43,7 +43,7 @@
 extern "C" const char *plat_utf8_path(const char *path, char *buf, size_t size);  // (runtime/platform.h)
 
 
-#if defined(__ANDROID__) || defined(MHGU_CLOUD_WINDOWS) || defined(MHGU_OHOS)
+#if defined(__ANDROID__) || defined(MHGU_CLOUD_PC) || defined(MHGU_OHOS)
 extern "C" const char *g_save_dir;
 #ifdef __ANDROID__
 #include <jni.h>
@@ -56,7 +56,8 @@ extern "C" void ohos_set_home(const char *dir);
 #include "cloud_panel.h"
 #endif
 // The MHGU CLOUD saves (cloud/, cloud/README.md): the Android app's own CloudActivity (MHGUActivity.openCloud starts
-// it), or on Windows the panel drawn over this menu (runtime/cloud_panel.cpp, which loads mhgu_cloud.dll).
+// it), or on Windows/Linux the panel drawn over this menu (runtime/cloud_panel.cpp, which loads
+// mhgu_cloud.dll / libmhgu_cloud.so).
 static void open_cloud() {
     const char *folder = std::getenv("MHGU_SAVE_DIR");
     if (!folder || !*folder) folder = g_save_dir;
@@ -2857,7 +2858,7 @@ std::vector<Row> main_rows() {
     Config &c = s.draft;
     switch (s.page) {
     case 0:
-#if defined(__ANDROID__) || defined(MHGU_CLOUD_WINDOWS) || defined(MHGU_OHOS)
+#if defined(__ANDROID__) || defined(MHGU_CLOUD_PC) || defined(MHGU_OHOS)
         action(r, "cloud.open", "MHGU CLOUD", []() { open_cloud(); });
 #endif
         add_choice(
@@ -4330,7 +4331,7 @@ bool settings_panel_wheel(int notches) {
 void settings_panel_before_frame(bool open) {
     if (!open && !request_exit.load())
         return;
-#ifdef MHGU_CLOUD_WINDOWS
+#ifdef MHGU_CLOUD_PC
     // ImGui navigates the Cloud panel. Only reserve Cancel for its own back stack.
     if (cloud_visible()) {
         ImGui::SetKeyOwner(ImGuiKey_GamepadFaceRight, 0x6d686775, ImGuiInputFlags_LockThisFrame);
@@ -4371,7 +4372,7 @@ void settings_panel(bool *open) {
     screens_tick(*open);
 #endif
     if (!*open) {
-#ifdef MHGU_CLOUD_WINDOWS
+#ifdef MHGU_CLOUD_PC
         cloud_hide();
 #endif
         s.editing = false;
@@ -4412,7 +4413,7 @@ void settings_panel(bool *open) {
         touch_scroll_delta.store(0.f, std::memory_order_relaxed);
         s.touch_scroll_end = 0;
     }
-#ifdef MHGU_CLOUD_WINDOWS
+#ifdef MHGU_CLOUD_PC
     if (cloud_visible()) {
         cloud_draw(request_back.exchange(false) || pressed(ImGuiKey_GamepadFaceRight) || pressed(ImGuiKey_Escape));
         s.focus_request = true;

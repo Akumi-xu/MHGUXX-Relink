@@ -330,7 +330,8 @@ public final class CloudActivity extends Activity {
         final WebDavClient dav = upload ? client() : null;
         run(()->{
             File file = files.snapshot("MHGU", files.current());
-            if (upload) dav.upload("MHGU", file.getName(), CloudFiles.read(file));
+            // Local snapshot name stays as before; the cloud copy uses the unified Relink_ prefix.
+            if (upload) dav.upload("MHGU", CloudNames.upload("MHGU"), CloudFiles.read(file));
             return upload ? "已备份、上传并回读校验" : "已备份到本地";
         },status::setText);
     }
@@ -395,7 +396,7 @@ public final class CloudActivity extends Activity {
         screen("本地存档",this::menu);
         refresh=this::local;
         help.setText("X 刷新      L / R 翻页      轻触选项也可操作");
-        File[] items=files.library.listFiles(f->f.isFile() && f.getName().toLowerCase(Locale.ROOT).endsWith(".zip"));
+        File[] items=files.library.listFiles(f->f.isFile() && CloudNames.isArchive(f.getName()));
         if (items==null || items.length==0) {
             prose("尚无已下载或备份的存档");
             button("备份到本地",()->backup(false));

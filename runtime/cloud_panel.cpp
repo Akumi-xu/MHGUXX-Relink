@@ -4,22 +4,37 @@
 #include "cloud.h"
 #include "imgui.h"
 #include <SDL3/SDL.h>
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #include <wincred.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <vector>
 
 namespace {
 namespace fs = std::filesystem;
 using Strings = std::vector<std::string>;
+#ifdef _WIN32
+constexpr const char *cloud_library = "mhgu_cloud.dll";
+constexpr const char *credential_store = "Windows 凭据管理器";
+#else
+constexpr const char *cloud_library = "libmhgu_cloud.so";
+constexpr const char *credential_store = "本地凭据文件";
+#endif
 enum class Page { Home, Settings, Guide, List, Actions, Apply, Delete };
 struct Result {
     std::string message;
@@ -36,7 +51,7 @@ struct Api {
         if (!dll) {
             auto root = SDL_GetBasePath();
             if (!root) return false;
-            dll = SDL_LoadObject((std::string(root) + "mhgu_cloud.dll").c_str());
+            dll = SDL_LoadObject((std::string(root) + cloud_library).c_str());
         }
         if (!dll) return false;
         list = reinterpret_cast<decltype(list)>(SDL_LoadFunction(dll,"cloud_list"));
@@ -47,7 +62,9 @@ struct Api {
         return list && test && download && upload && snapshot;
     }
 };
+#ifdef _WIN32
 constexpr wchar_t account[] = L"MHRelink/Cloud/Nutstore";
+#endif
 struct Panel {
     Api api;
     bool visible = false, ready = false, backup = true, initialized = false;
@@ -69,6 +86,7 @@ struct Panel {
     }
 } ui;
 
+#ifdef _WIN32
 // Store the app password only in the current user's Windows credential vault.
 void load_account() {
     PCREDENTIALW c = nullptr;
@@ -91,11 +109,117 @@ bool remember() {
     c.CredentialBlobSize = static_cast<DWORD>(strlen(ui.password));
     return CredWriteW(&c,0);
 }
+bool clear_credentials() {
+    return CredDeleteW(account, CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
+}
+bool load_backup_setting() {
+    DWORD enabled = 1, size = sizeof enabled;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\MHRelink\\Cloud", L"Backup", RRF_RT_REG_DWORD,
+                     nullptr, &enabled, &size) == ERROR_SUCCESS)
+        return enabled != 0;
+    return true;
+}
+bool save_backup_setting(bool enabled) {
+    DWORD value = enabled ? 1 : 0;
+    return RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\MHRelink\\Cloud", L"Backup", REG_DWORD,
+                           &value, sizeof value) == ERROR_SUCCESS;
+}
+#else
+// Linux has no credential vault here: the app password lives in a user-only (0600) file under the XDG config
+// directory (MHGU_CLOUD_CONFIG_DIR overrides, for tests; then XDG_CONFIG_HOME, then ~/.config). The same file keeps
+// the "back up before overwriting" choice. It is never logged.
+std::string config_file() {
+    std::string dir;
+    if (const char *override_dir = std::getenv("MHGU_CLOUD_CONFIG_DIR"); override_dir && *override_dir)
+        dir = override_dir;
+    else if (const char *xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg)
+        dir = std::string(xdg) + "/mhguxx-relink";
+    else if (const char *home = std::getenv("HOME"); home && *home)
+        dir = std::string(home) + "/.config/mhguxx-relink";
+    else
+        dir = ".";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    return (fs::path(dir) / "cloud.conf").string();
+}
+struct Stored {
+    std::string user, password;
+    bool backup = true, has_backup = false;
+};
+Stored read_stored() {
+    Stored s;
+    std::ifstream in(config_file(), std::ios::binary);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+        if (key == "user") s.user = value;
+        else if (key == "password") s.password = value;
+        else if (key == "backup") { s.backup = value != "0"; s.has_backup = true; }
+    }
+    return s;
+}
+bool write_stored(const Stored &s) {
+    if (s.user.find_first_of("\r\n") != std::string::npos || s.password.find_first_of("\r\n") != std::string::npos)
+        return false;
+    const std::string path = config_file(), tmp = path + ".tmp";
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return false;
+    const std::string data = "user=" + s.user + "\npassword=" + s.password + "\nbackup=" + (s.backup ? "1" : "0") + "\n";
+    bool ok = ::write(fd, data.data(), data.size()) == static_cast<ssize_t>(data.size());
+    if (::close(fd) != 0) ok = false;
+    if (!ok) { ::unlink(tmp.c_str()); return false; }
+    if (::rename(tmp.c_str(), path.c_str()) != 0) { ::unlink(tmp.c_str()); return false; }
+    ::chmod(path.c_str(), 0600);
+    return true;
+}
+void load_account() {
+    const Stored s = read_stored();
+    if (s.user.size() < sizeof ui.user) std::strncpy(ui.user, s.user.c_str(), sizeof ui.user - 1);
+    if (s.password.size() < sizeof ui.password) std::strncpy(ui.password, s.password.c_str(), sizeof ui.password - 1);
+    ::chmod(config_file().c_str(), 0600);
+}
+bool remember() {
+    Stored s{ui.user, ui.password, ui.backup, true};
+    return write_stored(s);
+}
+bool clear_credentials() {
+    std::error_code ec;
+    fs::remove(config_file(), ec);
+    return !ec || !fs::exists(config_file());
+}
+bool load_backup_setting() {
+    const Stored s = read_stored();
+    return s.has_backup ? s.backup : true;
+}
+bool save_backup_setting(bool enabled) {
+    Stored s = read_stored();
+    if (ui.user[0]) s.user = ui.user;
+    if (ui.password[0]) s.password = ui.password;
+    s.backup = enabled;
+    s.has_backup = true;
+    return write_stored(s);
+}
+#endif
+void secure_zero(void *p, size_t n) {
+#ifdef _WIN32
+    SecureZeroMemory(p, n);
+#else
+    volatile unsigned char *v = static_cast<volatile unsigned char *>(p);
+    while (n--) *v++ = 0;
+#endif
+}
 
 std::string stamp() {
     auto now = std::time(nullptr);
     std::tm tm{};
+#ifdef _WIN32
     localtime_s(&tm,&now);
+#else
+    localtime_r(&now,&tm);
+#endif
     char date[32]{};
     std::strftime(date,sizeof date,"%Y%m%d_%H%M%S_",&tm);
     return date + std::to_string(std::chrono::system_clock::now().time_since_epoch().count() % 1000000000);
@@ -112,7 +236,7 @@ void start(Job job, bool apply = false) {
         return;
     }
     if (job == Job::Test && !remember()) {
-        ui.status = "无法保存到 Windows 凭据管理器";
+        ui.status = std::string("无法保存到") + credential_store;
         return;
     }
     const auto path = ui.library;
@@ -166,7 +290,7 @@ void start(Job job, bool apply = false) {
         std::string tag = stamp();
         auto safety = (path/("backup_"+tag+".zip")).u8string();
         if (job == Job::Backup || job == Job::Upload) {
-            std::string title = "MHGU_"+tag+".zip";
+            std::string title = "Relink_MHGU_"+tag+".zip";
             snapshot(save,(path/title).u8string());
             if (job == Job::Backup) return {"已备份到本地",{},{}};
             checked(api.upload(u,p,"MHGU",save.c_str(),nullptr,title.c_str(),error,sizeof error));
@@ -232,17 +356,15 @@ void draw_page() {
         ImGui::InputText("坚果云邮箱",ui.user,sizeof ui.user);
         ImGui::InputText("应用密码（可见）",ui.password,sizeof ui.password);
         if (ImGui::Checkbox("覆盖前备份原档",&ui.backup)) {
-            DWORD enabled = ui.backup ? 1 : 0;
-            if (RegSetKeyValueW(HKEY_CURRENT_USER,L"Software\\MHRelink\\Cloud",L"Backup",REG_DWORD,
-                                &enabled,sizeof enabled) != ERROR_SUCCESS) ui.status = "备份设置仅本次有效";
+            if (!save_backup_setting(ui.backup)) ui.status = "备份设置仅本次有效";
         }
         if (button("保存并测试连接")) start(Job::Test);
         if (button("清除已存凭据")) {
-            if (CredDeleteW(account,CRED_TYPE_GENERIC,0) || GetLastError()==ERROR_NOT_FOUND) {
-                SecureZeroMemory(ui.password,sizeof ui.password);
-                SecureZeroMemory(ui.user,sizeof ui.user);
+            if (clear_credentials()) {
+                secure_zero(ui.password,sizeof ui.password);
+                secure_zero(ui.user,sizeof ui.user);
                 ui.status = "已清除凭据";
-            } else ui.status = "清除失败，请检查 Windows 凭据管理器";
+            } else ui.status = std::string("清除失败，请检查") + credential_store;
         }
         break;
     case Page::List:
@@ -288,12 +410,10 @@ void cloud_open(const std::string &system) {
     ui.ready = ui.api.load();
     if (!ui.initialized) {
         load_account();
-        DWORD enabled = 1, size = sizeof enabled;
-        if (RegGetValueW(HKEY_CURRENT_USER,L"Software\\MHRelink\\Cloud",L"Backup",RRF_RT_REG_DWORD,
-                         nullptr,&enabled,&size) == ERROR_SUCCESS) ui.backup = enabled != 0;
+        ui.backup = load_backup_setting();
         ui.initialized = true;
     }
-    ui.status = ui.ready ? "请在游戏标题界面覆盖存档" : "无法加载 mhgu_cloud.dll，请检查版本";
+    ui.status = ui.ready ? "请在游戏标题界面覆盖存档" : std::string("无法加载 ") + cloud_library + "，请检查版本";
     ui.go(Page::Home);
 }
 void cloud_draw(bool back) {

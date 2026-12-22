@@ -56,7 +56,7 @@ Generations Ultimate** (Switch, версия 1.4.0); **XX** в названии 
 | **Частота кадров** | Частота кадров от 30 до 240 fps с исправлениями багов, которые обычно есть в GU на эмуляторах при высокой частоте кадров |
 | **Управление** | Поддерживается почти любой контроллер (SDL), а также нативные клавиатура и мышь. |
 | **Сенсорное управление (Android / телефоны HarmonyOS)** | Экранные стики (правый стик и D-pad изначально скрыты за кнопками-переключателями), перетаскивание камеры, лицевые и плечевые кнопки, шесть дополнительных комбинированных кнопок и сочетаний, 32 набора иконок (по 112 иконок в каждом), иконки, следующие за вашим оружием, полное состояние «в ножнах / обнажено», стиль и Prowler, нажатия Hunter Art, свайп/тап по панели предметов, захват монстра (тап/удержание иконки цели, R3, кнопка замка) и локализуемый редактор раскладки. Подробности: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **Облачные сохранения (Windows / Android / телефоны HarmonyOS)** | **MHGU CLOUD**: резервное копирование, загрузка, скачивание и восстановление сохранения через JianguoYun (Nutstore) WebDAV, локальные ZIP-архивы и конвертация сохранений MHGU и 3DS MHXX в обе стороны. На Android и телефонах HarmonyOS после сохранения игры сразу предлагается загрузить свежую облачную копию, а скачанные сохранения откладываются и безопасно применяются при следующем запуске (улучшения облачных сохранений и автоматическое предложение загрузки адаптированы из XTH). Подробности: [cloud/README.md](cloud/README.md) |
+| **Облачные сохранения (Windows / Linux / Android / телефоны HarmonyOS)** | **MHGU CLOUD**: резервное копирование, загрузка, скачивание и восстановление сохранения через JianguoYun (Nutstore) WebDAV, локальные ZIP-архивы и конвертация сохранений MHGU и 3DS MHXX в обе стороны. На Android и телефонах HarmonyOS после сохранения игры сразу предлагается загрузить свежую облачную копию, а скачанные сохранения откладываются и безопасно применяются при следующем запуске (улучшения облачных сохранений и автоматическое предложение загрузки адаптированы из XTH). Подробности: [cloud/README.md](cloud/README.md) |
 | **Мультиплеер** | Онлайн-игра через функцию «Local Wireless». В комплект уже включён онлайн-сервер, но вы можете поднять свой собственный или подключаться напрямую к друзьям, пробросив порт 39500. |
 | **Федеративные серверы хабов** | Сервер хабов поставляется в виде оригинальной реализации на Go и федеративных реализаций **MHGF v3** на Go, Python и Rust для связывания хабов между серверами по TLS с подписанными объявлениями и прямыми/ретранслируемыми пирами: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **Опции мультиплеера** | Мелкие монстры синхронизируются между игроками, HP монстров по желанию масштабируется по числу игроков, деревенские задания доступны в хабах мультиплеера, зачёт Urgent- и Deviant-заданий достаётся всем. **Mid-join** (адаптировано из XTH): игроки, уже собравшиеся в комнате, могут присоединиться к идущему заданию со страницы сетевых настроек (см. [docs/MIDJOIN.md](docs/MIDJOIN.md)) |
@@ -383,12 +383,15 @@ RoomPassword =       ; необязательно: пароль для комн�
 
 ## Облачные сохранения (MHGU CLOUD)
 
-Сборка также включает **MHGU CLOUD** — панель облачных сохранений для Windows (внутри этого меню настроек) и полноэкранную страницу облачных сохранений на телефонах Android и HarmonyOS. **MHGU CLOUD** делает резервную копию сохранения в локальный ZIP, загружает его в JianguoYun (Nutstore) WebDAV, показывает список, скачивает и восстанавливает сохранения, а также конвертирует сохранения MHGU и 3DS MHXX в обе стороны. Локальные архивы хранятся в `MHGUCloud/archives` (рядом с `save_0` в Windows; в выбранной папке с файлами на телефонах Android и HarmonyOS). Восстановление заменяет все три слота персонажей и сначала делает резервную копию текущего сохранения, если вы это не отключили.
+Сборка также включает **MHGU CLOUD** — панель облачных сохранений для Windows и Linux (внутри этого меню настроек) и полноэкранную страницу облачных сохранений на телефонах Android и HarmonyOS. **MHGU CLOUD** делает резервную копию сохранения в локальный ZIP, загружает его в JianguoYun (Nutstore) WebDAV, показывает список, скачивает и восстанавливает сохранения, а также конвертирует сохранения MHGU и 3DS MHXX в обе стороны. Локальные архивы хранятся в `MHGUCloud/archives` (в родительском каталоге `save_0` в Windows и Linux; в выбранной папке с файлами на телефонах Android и HarmonyOS). Восстановление заменяет все три слота персонажей и сначала делает резервную копию текущего сохранения, если вы это не отключили.
 
-- Открывается из меню настроек: **F1** (или `Plus`+`Minus`) → **MHGU CLOUD** вверху страницы **Display**. В Windows панель MHGU CLOUD рисуется поверх меню; на телефонах Android и HarmonyOS открывается экран MHGU CLOUD.
+- Открывается из меню настроек: **F1** (или `Plus`+`Minus`) → **MHGU CLOUD** вверху страницы **Display**. В Windows и Linux панель MHGU CLOUD рисуется поверх меню; на телефонах Android и HarmonyOS открывается экран MHGU CLOUD.
 - В **Connection settings** введите почту для входа в JianguoYun и пароль приложения, созданный для «MHGU CLOUD» (сайт Nutstore → Account information → Security → Third-party apps), затем сохраните и проверьте соединение. Учётные данные хранятся в Windows Credential Manager / Android Keystore / защищённом хранилище HarmonyOS (HUKS), а не в `mhguxx-relink.ini`.
-- **Сначала создайте сохранение MHGU** и вернитесь в главное меню игры перед восстановлением или перезаписью сохранения; не входите в игру и не сохраняйтесь, пока идёт загрузка, скачивание или восстановление. В Windows перед первым использованием создайте папку `MH存档` в корне вашего диска Nutstore с папками `MHGU` и `MHXX` внутри; Android и HarmonyOS создают `MHGU` при первой загрузке.
-- **Windows** требует `mhgu_cloud.dll` рядом с `mhguxx-relink.exe` и Cargo (стабильный Rust) для его сборки; обычная сборка и релизный архив кладут его туда. **Android** содержит экран и его сетевые библиотеки внутри (`android/libs/`); **телефоны HarmonyOS** имеют страницу облачных сохранений и WebDAV-клиент внутри HAP-лаунчера (`ohos/mhgu-hap`, `Cloud.ets` / `WebDav.ets`) с тем же предложением загрузки после сохранения.
+- В Linux нет диспетчера учётных данных Windows: почта, пароль приложения и параметр резервного копирования перед перезаписью хранятся в `$XDG_CONFIG_HOME/mhguxx-relink/cloud.conf` (или `~/.config/mhguxx-relink/cloud.conf`, если `XDG_CONFIG_HOME` не задан) в виде обычного текста и с правами `0600` (в лог они не записываются). Кнопка **Clear saved credentials** (очистить сохранённые учётные данные) удаляет этот файл; переменная `MHGU_CLOUD_CONFIG_DIR` позволяет переопределить каталог для тестов.
+- **Сначала создайте сохранение MHGU** и вернитесь в главное меню игры перед восстановлением или перезаписью сохранения; не входите в игру и не сохраняйтесь, пока идёт загрузка, скачивание или восстановление. В Windows и Linux перед первым использованием создайте папку `MH存档` в корне вашего диска Nutstore с папками `MHGU` и `MHXX` внутри; Android и HarmonyOS создают `MHGU` при первой загрузке.
+- **Windows** требует `mhgu_cloud.dll` рядом с `mhguxx-relink.exe` и Cargo (стабильный Rust) для его сборки; обычная сборка и релизный архив кладут его туда. **Linux** использует ту же панель и ту же библиотеку Rust: `make` компилирует `cloud/pc` в `build/libmhgu_cloud.so` (загружается рядом с `build/mhguxx-relink`), поэтому также требует Rust stable и Cargo; `make dist` включает `libmhgu_cloud.so` и её лицензии (`MHGUCloud-ThirdParty.txt` в `licenses/`). **Android** содержит экран и его сетевые библиотеки внутри (`android/libs/`); **телефоны HarmonyOS** имеют страницу облачных сохранений и WebDAV-клиент внутри HAP-лаунчера (`ohos/mhgu-hap`, `Cloud.ets` / `WebDav.ets`) с тем же предложением загрузки после сохранения.
+- Автоматическое предложение после сохранения игры («Игра сохранена. Загрузить облачную копию?») по-прежнему есть только на Android и телефонах HarmonyOS; в Linux используйте ручное резервное копирование и загрузку на панели.
+- Все платформы загружают облачные файлы как `Relink_<папка>_<метка времени>.zip`; при чтении список не фильтруется по префиксу, поэтому архивы XTH `OHOS_*`, `Android_*` и `PC_*`, а также старые `.zip` без префикса по-прежнему отображаются, скачиваются и восстанавливаются.
 - Полное руководство — соглашения о каталогах, как работает каждое действие и куда попадают архивы, команды сборки и офлайн-проверки, а также тесты совместимости списков мобильного WebDAV — находится в [cloud/README.md](cloud/README.md). Функция распространяется под лицензией MulanPSL-2.0 репозитория; атрибуция её авторов (MEKCCK и NovemLaurant, интеграция CLOUD) сохранена в `THIRD_PARTY_NOTICES`, а уведомления о сторонних зависимостях — в [cloud/licenses/](cloud/licenses/) (поставляются в `licenses/` как `MHGUCloud-ThirdParty.txt`). Никогда не коммитьте личные сохранения или учётные данные.
 
 ## Бонусный контент
@@ -512,9 +515,9 @@ RoomPassword =       ; необязательно: пароль для комн�
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
-4. Для панели сохранений MHGU CLOUD в Windows установите стабильный [Rust](https://rustup.rs/) (с Cargo) и убедитесь, что `cargo`
-   доступен в оболочке UCRT64: сборка компилирует `cloud/pc` в `mhgu_cloud.dll` рядом с `mhguxx-relink.exe`
-   (см. [cloud/README.md](cloud/README.md)). Сборкам для Linux Rust не нужен.
+4. Для панели сохранений MHGU CLOUD в Windows и Linux установите стабильный [Rust](https://rustup.rs/) (с Cargo) и убедитесь, что `cargo`
+   доступен в оболочке UCRT64 и в среде сборки Linux: сборка для Windows компилирует `cloud/pc` в `mhgu_cloud.dll` рядом с
+   `mhguxx-relink.exe`, а для Linux — в `libmhgu_cloud.so` рядом с `mhguxx-relink` (см. [cloud/README.md](cloud/README.md)).
 
 ### 2. Рекомпиляция и сборка
 
@@ -534,7 +537,7 @@ make -j4 GAME=/c/path/to/game      # скомпилировать всё в buil
 - `mhguxx-relink.exe` — рантайм;
 - `mhgugame.dll` — рекомпилированный код игры;
 - DLL из MSYS2, которые им нужны;
-- `mhgu_cloud.dll` — Rust-библиотека панели сохранений MHGU CLOUD (загружается рядом с exe; см. [Облачные сохранения](#облачные-сохранения-mhgu-cloud));
+- `mhgu_cloud.dll` — Rust-библиотека панели сохранений MHGU CLOUD (загружается рядом с exe; см. [Облачные сохранения](#облачные-сохранения-mhgu-cloud)); сборка для Linux создаёт `build/libmhgu_cloud.so`;
 - `data\exefs` и `data\romfs` — жёсткие ссылки на ваши игровые файлы, поэтому они не занимают лишнего места на диске.
 
 Чтобы играть из другой папки, скопируйте туда содержимое `build\`; чтобы обновить эту папку, скопируйте их поверх неё (`data\`
@@ -577,7 +580,7 @@ make dist VERSION=0.10.4 BONUS=<путь к файлу system бонусного
 ```
 
 В Windows это создаёт `dist\Windows-MHGUXX-Relink.0.10.4.zip`; в Linux (или в WSL с `B=build-linux O=obj-linux`) — `dist/Linux-MHGUXX-Relink.0.10.4.tar.gz`, где программы остаются исполняемыми. Каждый архив содержит одну папку
-с `mhguxx-relink(.exe)`, `mhgugame.dll` / `.so`, `mhguxx-relink-updater(.exe)`, входящими DLL, `licenses\`,
+с `mhguxx-relink(.exe)`, `mhgugame.dll` / `.so`, `mhguxx-relink-updater(.exe)`, входящими DLL (Windows) / `libmhgu_cloud.so` (Linux), `licenses\`,
 `bonus\system` (из `BONUS`, иначе пустая) и пустыми папками `data\`, `mods\` и `cheats\`; никогда — ничего из игры или
 настроек, кэшей и модов папки сборки. `make dist` печатает SHA-256 каждого архива. Он останавливается, если
 `tools/gen.py` или другие исходники транслятора изменились после последнего `make gen`: сначала выполните его.
@@ -613,6 +616,8 @@ Exe создаёт папки `mods` и `cheats` и ini при первом за
 Релизные сборки включают нативную сборку для Linux (сборка для Windows также работает под Proton / Wine). Makefile выбирает
 `runtime/platform/linux.c`, когда `uname -s` не Windows, а всё остальное общее. Помимо `make`, `git`, `clang`, `lld` и Python 3.10 или новее, нужны:
 
+- Rust stable и Cargo: они собирают `cloud/pc` в `build/libmhgu_cloud.so` — библиотеку панели MHGU CLOUD (`make` делает
+  это автоматически; без них `make` останавливается; см. [Облачные сохранения](#облачные-сохранения-mhgu-cloud));
 - загрузчик и заголовки Vulkan, а также `curl` и, при желании, `nasm` для сборки FFmpeg (см. «FFmpeg» выше; пакет
   FFmpeg не нужен);
 - `cmake` и файлы разработки того, что SDL использует на десктопе: X11 (с Xcursor, Xext, Xfixes, Xi, Xrandr,
@@ -641,8 +646,8 @@ cd build && ./mhguxx-relink
 ```
 
 `build/` становится папкой игры точно как в Windows: `mhguxx-relink`, `mhgugame.so` с рекомпилированным кодом
-игры и `data/` как жёсткие ссылки на ваши игровые файлы, и больше ничего; ini, кэши и `mods/` пишутся рядом при
-работе (`MHGU_HOME=<папка>` кладёт их туда). Сохранения идут в
+игры, `libmhgu_cloud.so` для панели MHGU CLOUD и `data/` как жёсткие ссылки на ваши игровые файлы, и больше
+ничего; ini, кэши и `mods/` пишутся рядом при работе (`MHGU_HOME=<папка>` кладёт их туда). Сохранения идут в
 `$XDG_DATA_HOME/MHGUXX-Relink/save`, по умолчанию `~/.local/share/MHGUXX-Relink/save` — папка, в которой сборка для Windows
 держит их под `%APPDATA%`, с той же структурой, так что перенос сохранения — это копирование `save_0`.
 
@@ -650,9 +655,9 @@ cd build && ./mhguxx-relink
 Windows-чекаута, в отдельные папки, чтобы не трогать Windows-сборку:
 
 ```bash
-pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
+pacman -Syu --needed make git clang lld python rust cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # в репозитории под /mnt/c/...
 ```
@@ -669,13 +674,13 @@ Vulkan в WSL (dzn, Vulkan поверх Direct3D 12) не может созда�
 | Папка | Что в ней |
 | --- | --- |
 | `tools/` | рекомпилятор: `lifter.py` (ARM в C), `neon.py` (NEON / VFP), `gen.py` (целые модули), `nso.py`, тестовые и исследовательские инструменты |
-| `runtime/` | хост-сторона: состояние CPU, ядро и потоки, сервисы Switch (`services/`, `hle/`), сеть (`net/`), графический API NVN на Vulkan (`nvn/`), настройки, ввод, моды, сенсорное управление и облачная панель для Windows |
+| `runtime/` | хост-сторона: состояние CPU, ядро и потоки, сервисы Switch (`services/`, `hle/`), сеть (`net/`), графический API NVN на Vulkan (`nvn/`), настройки, ввод, моды, сенсорное управление и облачная панель для Windows и Linux |
 | `updater/` | `mhguxx-relink-updater`: автообновлятор из GitHub Releases; наши скомпилированные сборки распространяются через netdisk, поэтому для них он не используется |
 | `docs/` | `STATUS.md`: прогресс, заметки по дизайну, результаты реверс-инжиниринга, параметры отладки; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | Android-приложение: манифест, Java-активности (включая экран MHGU CLOUD и конвертеры `mhsave`), облачные JAR в `android/libs/` и сборка APK (`apk.mk`) |
 | `ohos/` | порт для HarmonyOS (OHOS): правила сборки рантайма (`ohos/ohos.mk`), проект HAP-лаунчера (`ohos/mhgu-hap/`), скрипты сборки/подписи и заметки о валидации/паритете (`ohos/docs/`, `docs/PORT-OHOS-MIGRATION.md`, `docs/PARITY-ANDROID-OHOS.md`) |
 | `server/` | серверы хабов (LDN) для онлайн-мультиплеера: `server/original/` (оригинальный Go-сервер, [сборка и запуск](server/original/README.md)) и `server/federated/` (федерация MHGF v3 на Go, Python и Rust); обзор в [server/README.md](server/README.md) |
-| `cloud/` | MHGU CLOUD: Rust-крейт для Windows (`cloud/pc`), Java-конвертеры и тесты, уведомления о зависимостях в `cloud/licenses/` и руководство [cloud/README.md](cloud/README.md) |
+| `cloud/` | MHGU CLOUD: настольный Rust-крейт для Windows/Linux (`cloud/pc`), Java-конвертеры и тесты, уведомления о зависимостях в `cloud/licenses/` и руководство [cloud/README.md](cloud/README.md) |
 | `tests/` | хост-тесты (настройки, меню настроек, переводы), которым не нужны игровые файлы |
 | `third_party/` | закреплённые исходники встраиваемых библиотек (SDL3, shaderc, FFmpeg, ImGui, FSR) |
 | `extras/` | `cheats/`: файлы читов, которые игроки могут скопировать в свою папку `cheats`; `pipelines.list`; `touch-icons/`: 32 набора иконок сенсорного управления (GPL-3.0-only, см. [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)) |

@@ -97,6 +97,9 @@ def make(source, face=2):
             | table_chars("settings_text_ru", "runtime/settings_locale_ru.h"))
     # The Language list's own names are shown in every language (runtime/settings_panel.cpp).
     used |= {ord(c) for c in "EnglishEspañol中文한국어日本語FrançaisDeutschРусский"}
+    # The desktop cloud panel's own Chinese labels/help (runtime/cloud_panel.cpp) are not in the locale tables, and
+    # should not fall back to a system CJK font on Linux either.
+    used |= {ord(c) for c in (ROOT / "runtime/cloud_panel.cpp").read_text(encoding="utf-8") if ord(c) > 0x7F}
     wanted = used | imgui_common() | ks_x_1001()
     for lo, hi in BLOCKS:
         wanted |= set(range(lo, hi + 1))

@@ -83,6 +83,11 @@ class SettingsLocaleTest(unittest.TestCase):
                                       f"{''.join(sorted(missing))}")
         for name in ("中文", "한국어", "日本語", "Français", "Deutsch", "Русский"):
             self.assertFalse([c for c in name if ord(c) > 0xFF and ord(c) not in font], name)
+        # the desktop cloud panel's labels/help are hard-coded Chinese, not in the locale tables
+        cloud_panel = (ROOT / "runtime/cloud_panel.cpp").read_text(encoding="utf-8")
+        cloud_used = {c for c in cloud_panel if ord(c) > 0xFF}
+        cloud_missing = {c for c in cloud_used if ord(c) not in font}
+        self.assertFalse(cloud_missing, f"Not in extras/mhguxx-relink-cjk.otf (cloud panel): {''.join(sorted(cloud_missing))}")
         symbols = "↑↓←→↖↗↘↙△○□▲▼◀▶●■◆①②③★☆♪「」ぁあアカ"
         self.assertFalse([c for c in symbols if ord(c) not in font])
 

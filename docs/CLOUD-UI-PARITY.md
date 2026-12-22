@@ -58,7 +58,7 @@ OHOS 对应：`ohos/mhgu-hap/entry/src/main/ets/pages/Cloud.ets`、`common/Cloud
 
 ## 保持与安卓一致的保留项
 
-- OHOS 上传文件名用 `OHOS_MHGU_<ms>.zip`（安卓是 `Android_MHGU_<ms>.zip`；前缀区分来源是既定约定）。
+- 云端上传文件名在所有平台统一为 `Relink_MHGU_<ms>.zip`（Android/OHOS/Windows/Linux 一致）；XTH 的 `OHOS_`/`Android_`/`PC_` 与旧的无前缀 `.zip` 仍可列出、下载和恢复（列表不按前缀过滤）。
 - OHOS 的凭据存储（preferences + base64）不搬 Android 的 AndroidKeyStore 方案。
 - 无键盘/手柄导航（OHOS 无物理键，触屏直点）。
 

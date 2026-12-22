@@ -55,7 +55,7 @@ Windows, Linux, Android, HarmonyOS 휴대폰에서 다시 구현했으며 렌더
 | **프레임 레이트** | 30~240fps 사이의 원하는 프레임 레이트. 에뮬레이터에서 높은 프레임 레이트로 GU를 실행할 때 흔히 생기는 버그도 수정했습니다 |
 | **조작** | 거의 모든 컨트롤러 지원(SDL), 네이티브 키보드+마우스 지원. |
 | **터치 조작(Android / HarmonyOS 휴대폰)** | 화면 스틱(오른쪽 스틱과 방향 버튼은 토글 버튼 뒤에 숨겨진 상태로 시작), 카메라 드래그, 페이스·숄더 버튼, 6개의 선택 조합 버튼과 단축 버튼, 32세트 아이콘(세트당 112개), 무기에 따라 바뀌는 아이콘, 납도/발도 상태·스타일·오토모 아이루(Prowler)까지 완전 반영, 헌터 아트(수기) 탭, 아이템 바 스와이프/탭, 몬스터 록온(대상 아이콘 탭/길게 누르기, R3, 자물쇠 버튼), 현지화된 레이아웃 편집기. 자세한 내용: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **클라우드 저장(Windows / Android / HarmonyOS 휴대폰)** | **MHGU CLOUD**: JianguoYun(Nutstore) WebDAV로 세이브 백업·업로드·다운로드·복원, 로컬 ZIP 보관, MHGU와 3DS MHXX 세이브 양방향 변환을 지원합니다. Android와 HarmonyOS 휴대폰에서는 게임 세이브가 끝나면 새 클라우드 사본을 바로 업로드하도록 제안하며, 내려받은 세이브는 다음 시작 때 안전하게 적용되도록 대기시킵니다(클라우드 저장 개선과 자동 클라우드 저장 제안은 XTH에서 가져옴). 자세한 내용: [cloud/README.md](cloud/README.md) |
+| **클라우드 저장(Windows / Linux / Android / HarmonyOS 휴대폰)** | **MHGU CLOUD**: JianguoYun(Nutstore) WebDAV로 세이브 백업·업로드·다운로드·복원, 로컬 ZIP 보관, MHGU와 3DS MHXX 세이브 양방향 변환을 지원합니다. Windows와 Linux에서는 설정 메뉴 안에서 패널을 열고, Android와 HarmonyOS 휴대폰에서는 전체 화면 페이지를 사용합니다. Android와 HarmonyOS 휴대폰에서는 게임 세이브가 끝나면 새 클라우드 사본을 바로 업로드하도록 제안하며, 내려받은 세이브는 다음 시작 때 안전하게 적용되도록 대기시킵니다(클라우드 저장 개선과 자동 클라우드 저장 제안은 XTH에서 가져옴). 자세한 내용: [cloud/README.md](cloud/README.md) |
 | **멀티플레이** | "Local Wireless"(로컬 통신) 기능을 통한 온라인 플레이. 온라인 서버가 미리 설정되어 있지만, 직접 서버를 호스팅하거나 39500 포트를 포워딩해 친구와 직접 연결할 수도 있습니다. |
 | **연합 허브 서버** | 집회소 서버에는 원본 Go 구현과 Go·Python·Rust **MHGF v3** 연합 구현이 함께 있습니다. TLS 제어 평면, 서명된 서버 광고, 직접/릴레이 피어 연결로 서로 다른 서버의 집회소를 연결합니다: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **멀티플레이 옵션** | 플레이어 간 소형 몬스터 동기화, 플레이어 수에 따른 몬스터 체력 배율(선택), 멀티플레이 집회소에서 마을 퀘스트 플레이, 긴급 및 이명 퀘스트 클리어를 모두에게 인정. **중간 합류**(Mid-join, XTH에서 가져옴): 이미 같은 방에 있는 플레이어가 진행 중인 퀘스트에 네트워크 설정 페이지에서 합류할 수 있습니다([docs/MIDJOIN.md](docs/MIDJOIN.md) 참고) |
@@ -375,12 +375,13 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
 
 ## 클라우드 저장(MHGU CLOUD)
 
-이 빌드에는 **MHGU CLOUD**도 포함되어 있습니다. Windows에서는 이 설정 메뉴 안의 클라우드 저장 패널이고, Android와 HarmonyOS 휴대폰에서는 전체 화면 클라우드 저장 페이지입니다. 세이브를 로컬 ZIP으로 백업하고 JianguoYun(Nutstore) WebDAV에 업로드·목록 조회·다운로드·복원하며, MHGU와 3DS MHXX 세이브를 양방향으로 변환합니다. 로컬 보관 파일은 `MHGUCloud/archives`에 저장됩니다(Windows는 `save_0` 옆, Android와 HarmonyOS 휴대폰은 선택한 파일 폴더 안). 복원 시 캐릭터 슬롯 세 개를 모두 바꾸며, 백업을 끄지 않는 한 현재 세이브를 먼저 백업합니다.
+이 빌드에는 **MHGU CLOUD**도 포함되어 있습니다. Windows와 Linux에서는 이 설정 메뉴 안의 클라우드 저장 패널이고, Android와 HarmonyOS 휴대폰에서는 전체 화면 클라우드 저장 페이지입니다. 세이브를 로컬 ZIP으로 백업하고 JianguoYun(Nutstore) WebDAV에 업로드·목록 조회·다운로드·복원하며, MHGU와 3DS MHXX 세이브를 양방향으로 변환합니다. 로컬 보관 파일은 `MHGUCloud/archives`에 저장됩니다(Windows와 Linux는 `save_0` 옆, Android와 HarmonyOS 휴대폰은 선택한 파일 폴더 안). 복원 시 캐릭터 슬롯 세 개를 모두 바꾸며, 백업을 끄지 않는 한 현재 세이브를 먼저 백업합니다.
 
-- 설정 메뉴에서 엽니다: **F1**(또는 `Plus`+`Minus`) → 화면(Display) 페이지 맨 위의 **MHGU CLOUD**. Windows에서는 메뉴 위에 MHGU CLOUD 패널을 그리고, Android와 HarmonyOS 휴대폰에서는 MHGU CLOUD 화면을 엽니다.
-- **Connection settings**(연결 설정)에서 JianguoYun 로그인 이메일과 "MHGU CLOUD"용으로 만든 애플리케이션 비밀번호(Nutstore 웹 → 계정 정보 → 보안 → 서드파티 앱)를 입력하고 저장한 뒤 연결을 테스트하세요. 자격 증명은 Windows 자격 증명 관리자 / Android Keystore / HarmonyOS 보안 저장소(HUKS)에 보관되며 `mhguxx-relink.ini`에는 기록되지 않습니다.
-- **먼저 MHGU 세이브를 만든 뒤**, 복원하거나 덮어쓰기 전에 게임 타이틀 화면으로 돌아가세요. 업로드·다운로드·복원 중에는 게임에 들어가거나 저장하지 마세요. Windows에서는 처음 사용 전에 Nutstore 드라이브 루트에 `MH存档` 폴더를 만들고 그 안에 `MHGU`, `MHXX` 폴더를 만드세요. Android와 HarmonyOS는 첫 업로드 때 `MHGU`를 자동으로 만듭니다.
-- **Windows**는 `mhguxx-relink.exe` 옆에 `mhgu_cloud.dll`이 있어야 하며, 이를 빌드하려면 Cargo(Rust stable)가 필요합니다. 일반 빌드와 릴리스 아카이브가 함께 넣어 줍니다. **Android**는 해당 화면과 네트워크 라이브러리(`android/libs/`)가 이미 포함되어 있습니다. **HarmonyOS 휴대폰**은 클라우드 저장 페이지와 WebDAV 클라이언트가 HAP 런처(`ohos/mhgu-hap`, `Cloud.ets` / `WebDav.ets`)에 내장되어 있으며, 세이브 후 업로드 제안도 동일하게 제공합니다.
+- 설정 메뉴에서 엽니다: **F1**(또는 `Plus`+`Minus`) → 화면(Display) 페이지 맨 위의 **MHGU CLOUD**. Windows와 Linux에서는 메뉴 위에 MHGU CLOUD 패널을 그리고, Android와 HarmonyOS 휴대폰에서는 MHGU CLOUD 화면을 엽니다.
+- **Connection settings**(연결 설정)에서 JianguoYun 로그인 이메일과 "MHGU CLOUD"용으로 만든 애플리케이션 비밀번호(Nutstore 웹 → 계정 정보 → 보안 → 서드파티 앱)를 입력하고 저장한 뒤 연결을 테스트하세요. 자격 증명은 Windows 자격 증명 관리자 / Linux 로컬 파일(`$XDG_CONFIG_HOME/mhguxx-relink/cloud.conf`, 기본값 `~/.config/mhguxx-relink/cloud.conf`, 권한 `0600`, 평문) / Android Keystore / HarmonyOS 보안 저장소(HUKS)에 보관되며 `mhguxx-relink.ini`에는 기록되지 않습니다. Linux에서는 이 파일에 "덮어쓰기 전 백업" 설정도 저장되며 내용이 로그에 기록되지 않습니다. **Clear saved credentials**(저장된 자격 증명 지우기)를 누르면 이 파일이 삭제되고 입력란을 비우며, `MHGU_CLOUD_CONFIG_DIR` 환경 변수로 디렉터리를 바꿀 수 있습니다(테스트용).
+- **먼저 MHGU 세이브를 만든 뒤**, 복원하거나 덮어쓰기 전에 게임 타이틀 화면으로 돌아가세요. 업로드·다운로드·복원 중에는 게임에 들어가거나 저장하지 마세요. Windows와 Linux에서는 처음 사용 전에 Nutstore 드라이브 루트에 `MH存档` 폴더를 만들고 그 안에 `MHGU`, `MHXX` 폴더를 만드세요. Android와 HarmonyOS는 첫 업로드 때 `MHGU`를 자동으로 만듭니다.
+- **Windows**는 `mhguxx-relink.exe` 옆에 `mhgu_cloud.dll`이 있어야 하며, 이를 빌드하려면 Cargo(Rust stable)가 필요합니다. 일반 빌드와 릴리스 아카이브가 함께 넣어 줍니다. **Linux**는 같은 패널과 Rust 라이브러리를 사용합니다. 빌드는 `libmhgu_cloud.so`를 `mhguxx-relink` 옆(`build/libmhgu_cloud.so`)에 만들고, `make dist`는 라이선스(`licenses/`의 `MHGUCloud-ThirdParty.txt`)와 함께 이를 포함합니다. Rust stable과 Cargo도 필요합니다. **Android**는 해당 화면과 네트워크 라이브러리(`android/libs/`)가 이미 포함되어 있습니다. **HarmonyOS 휴대폰**은 클라우드 저장 페이지와 WebDAV 클라이언트가 HAP 런처(`ohos/mhgu-hap`, `Cloud.ets` / `WebDav.ets`)에 내장되어 있으며, 세이브 후 업로드 제안도 동일하게 제공합니다. 이 자동 제안은 계속 Android와 HarmonyOS 휴대폰에서만 제공되며, Linux에서는 패널에서 수동으로 백업·업로드합니다.
+- 모든 플랫폼은 클라우드에 업로드할 때 `Relink_<folder>_<timestamp>.zip` 파일 이름을 사용합니다. 클라우드 목록을 읽는 쪽은 접두사로 필터링하지 않으므로 XTH가 업로드한 `OHOS_*`, `Android_*`, `PC_*` 아카이브와 접두사가 없는 예전 `.zip` 파일도 계속 목록에 표시되며 다운로드·복원할 수 있습니다.
 - 전체 안내(폴더 규칙, 각 작업 설명, 보관 위치, 빌드 및 오프라인 검사 명령, 모바일 WebDAV 목록 호환성 테스트)는 [cloud/README.md](cloud/README.md)에 있습니다. 이 기능은 저장소의 MulanPSL-2.0 라이선스를 따르며, 작성자 표시(MEKCCK, NovemLaurant, CLOUD integration)는 `THIRD_PARTY_NOTICES`에 보존되어 있고, 서드파티 의존성 고지는 [cloud/licenses/](cloud/licenses/)에 있습니다(릴리스에는 `licenses/`에 `MHGUCloud-ThirdParty.txt`로 포함). 개인 세이브나 계정 자격 증명을 저장소에 올리지 마세요.
 
 ## 보너스 콘텐츠
@@ -503,9 +504,10 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
-4. Windows의 MHGU CLOUD 저장 패널을 쓰려면 [Rust](https://rustup.rs/) stable(Cargo 포함)을 설치하고 UCRT64 셸에서
-   `cargo`가 실행되는지 확인하세요. 빌드가 `cloud/pc`를 `mhguxx-relink.exe` 옆의 `mhgu_cloud.dll`로 컴파일합니다
-   ([cloud/README.md](cloud/README.md) 참고). Linux 빌드에는 Rust가 필요 없습니다.
+4. Windows 또는 Linux의 MHGU CLOUD 저장 패널을 쓰려면 [Rust](https://rustup.rs/) stable(Cargo 포함)을 설치하세요.
+   Windows의 UCRT64 셸과 Linux 빌드 환경 모두에서 `cargo`가 실행되어야 합니다. Windows 빌드는 `cloud/pc`를
+   `mhguxx-relink.exe` 옆의 `mhgu_cloud.dll`로 컴파일하고, Linux 빌드는 `mhguxx-relink` 옆의 `libmhgu_cloud.so`로
+   컴파일합니다([cloud/README.md](cloud/README.md) 참고).
 
 ### 2. 리컴파일 및 빌드
 
@@ -525,7 +527,8 @@ make -j4 GAME=/c/path/to/game      # 모두 컴파일해 build/에 저장
 - `mhguxx-relink.exe`: 런타임
 - `mhgugame.dll`: 리컴파일된 게임 코드
 - 이들이 필요로 하는 MSYS2 DLL
-- `mhgu_cloud.dll`: MHGU CLOUD 저장 패널의 Rust 라이브러리(exe 옆에서 로드됩니다. [클라우드 저장](#클라우드-저장mhgu-cloud) 참고)
+- `mhgu_cloud.dll`: MHGU CLOUD 저장 패널의 Rust 라이브러리(exe 옆에서 로드됩니다. [클라우드 저장](#클라우드-저장mhgu-cloud) 참고).
+  Linux 빌드에서는 대신 `build/libmhgu_cloud.so`를 만듭니다.
 - `data\exefs`와 `data\romfs`: 게임 파일에 대한 하드 링크이므로 디스크 공간을 추가로 차지하지 않습니다.
 
 다른 폴더에서 플레이하려면 `build\`의 내용을 그곳에 복사하세요. 그 폴더를 업데이트할 때는 위에 덮어쓰면 됩니다(`data\`가
@@ -570,7 +573,7 @@ make dist VERSION=0.10.4 BONUS=<보너스 세이브의 system 파일 경로>
 
 Windows에서는 `dist\Windows-MHGUXX-Relink.0.10.4.zip`이, Linux(또는 WSL에서 `B=build-linux O=obj-linux`로)에서는
 프로그램의 실행 권한이 유지되는 `dist/Linux-MHGUXX-Relink.0.10.4.tar.gz`가 만들어집니다. 각 파일에는 폴더 하나가 들어 있으며,
-그 안에 `mhguxx-relink(.exe)`, `mhgugame.dll` / `.so`, `mhguxx-relink-updater(.exe)`, 함께 배포하는 DLL, `licenses\`,
+그 안에 `mhguxx-relink(.exe)`, `mhgugame.dll` / `.so`, `mhguxx-relink-updater(.exe)`, 함께 배포하는 DLL(Windows) / `libmhgu_cloud.so`(Linux), `licenses\`,
 `bonus\system`(`BONUS`에서 가져오며, 없으면 비워 둠), 빈 `data\`, `mods\`, `cheats\` 폴더가 있습니다. 게임의 파일이나
 빌드 폴더의 설정, 캐시, 모드는 절대 들어가지 않습니다. `make dist`는 각 아카이브의 SHA-256을 출력합니다. 마지막 `make gen` 이후
 `tools/gen.py`나 다른 변환기 소스가 바뀌었다면 중단되니, 먼저 `make gen`을 실행하세요.
@@ -605,8 +608,8 @@ exe는 첫 실행 때 `mods`와 `cheats` 폴더, ini를 만듭니다. 그다음 
 ### Linux
 
 릴리스에는 네이티브 Linux 빌드가 포함되어 있습니다(Windows 빌드도 Proton / Wine에서 실행됩니다). Makefile은 `uname -s`가
-Windows가 아니면 `runtime/platform/linux.c`를 선택하며, 나머지는 모두 공통입니다. `make`, `git`, `clang`, `lld`, Python 3.10 이상 외에
-다음이 필요합니다:
+Windows가 아니면 `runtime/platform/linux.c`를 선택하며, 나머지는 모두 공통입니다. `make`, `git`, `clang`, `lld`, Python 3.10 이상,
+Rust stable과 Cargo(Linux MHGU CLOUD 패널용 `libmhgu_cloud.so`를 빌드합니다. `make`가 자동으로 빌드합니다) 외에 다음이 필요합니다:
 
 - Vulkan 로더와 헤더, 그리고 FFmpeg 빌드를 위한 `curl`과 (선택) `nasm`(위 "FFmpeg" 참고. FFmpeg 패키지는
   필요 없습니다)
@@ -635,8 +638,8 @@ cd build && ./mhguxx-relink
 ```
 
 `build/`는 Windows와 똑같이 게임 폴더가 됩니다: `mhguxx-relink`, 리컴파일된 게임 코드인 `mhgugame.so`,
-게임 파일에 대한 하드 링크인 `data/`만 있고 그 밖에는 없습니다. ini, 캐시, `mods/`는 실행할 때 그 옆에
-기록됩니다(`MHGU_HOME=<폴더>`로 지정하면 대신 그곳에 기록됩니다). 세이브는
+MHGU CLOUD 패널용 라이브러리인 `libmhgu_cloud.so`, 게임 파일에 대한 하드 링크인 `data/`만 있고 그 밖에는 없습니다. ini, 캐시,
+`mods/`는 실행할 때 그 옆에 기록됩니다(`MHGU_HOME=<폴더>`로 지정하면 대신 그곳에 기록됩니다). 세이브는
 `$XDG_DATA_HOME/MHGUXX-Relink/save`(기본값 `~/.local/share/MHGUXX-Relink/save`)에 저장됩니다. Windows 빌드가 `%APPDATA%` 아래에
 두는 폴더와 같은 구조이므로, 세이브를 옮기려면 `save_0`을 복사하면 됩니다.
 
@@ -646,7 +649,7 @@ Windows에서는 WSL의 Arch Linux(`wsl --install -d archlinux`)로 Windows 체�
 ```bash
 pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # 저장소에서, /mnt/c/... 아래
 ```
@@ -663,13 +666,13 @@ Mesa의 소프트웨어 드라이버를 사용하세요. WSLg에서는 마우스
 | 폴더 | 내용 |
 | --- | --- |
 | `tools/` | 리컴파일러: `lifter.py`(ARM → C), `neon.py`(NEON / VFP), `gen.py`(모듈 전체), `nso.py`, 테스트 및 분석 도구 |
-| `runtime/` | 호스트 측: CPU 상태, 커널과 스레드, Switch 서비스(`services/`, `hle/`), 네트워킹(`net/`), Vulkan 기반 NVN 그래픽 API(`nvn/`), 설정, 입력, 모드, 터치 조작과 Windows 클라우드 패널 |
+| `runtime/` | 호스트 측: CPU 상태, 커널과 스레드, Switch 서비스(`services/`, `hle/`), 네트워킹(`net/`), Vulkan 기반 NVN 그래픽 API(`nvn/`), 설정, 입력, 모드, 터치 조작과 Windows/Linux 클라우드 패널 |
 | `updater/` | `mhguxx-relink-updater`: GitHub 릴리스 업데이터. 우리 컴파일 빌드는 netdisk로 배포하므로 사용하지 않습니다 |
 | `docs/` | `STATUS.md`: 진행 상황, 설계 메모, 리버스 엔지니어링 결과, 디버그 옵션; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | Android 앱: 매니페스트, Java 액티비티(MHGU CLOUD 화면과 `mhsave` 변환기 포함), `android/libs/` 클라우드 JAR, APK 빌드(`apk.mk`) |
 | `ohos/` | HarmonyOS(OHOS) 포트: 런타임 빌드 규칙(`ohos/ohos.mk`), HAP 런처 프로젝트(`ohos/mhgu-hap/`), 빌드/서명 스크립트, 검증·파리티 기록(`ohos/docs/`, `docs/PORT-OHOS-MIGRATION.md`, `docs/PARITY-ANDROID-OHOS.md`) |
 | `server/` | 온라인 멀티플레이용 집회소(LDN) 서버: `server/original/`(원본 Go 서버, [빌드 및 실행](server/original/README.md))과 `server/federated/`(Go·Python·Rust MHGF v3 연합 구현); 개요는 [server/README.md](server/README.md) |
-| `cloud/` | MHGU CLOUD: Windows Rust 패키지(`cloud/pc`), Java 변환기와 테스트, `cloud/licenses/` 의존성 고지, [cloud/README.md](cloud/README.md) 안내 |
+| `cloud/` | MHGU CLOUD: Windows/Linux 데스크톱 Rust 패키지(`cloud/pc`), Android/HarmonyOS 구현, Java 변환기와 테스트, `cloud/licenses/` 의존성 고지, [cloud/README.md](cloud/README.md) 안내 |
 | `tests/` | 게임 파일이 필요 없는 호스트 전용 테스트(설정, 설정 메뉴, 번역) |
 | `third_party/` | 함께 빌드되는 라이브러리의 고정 소스(SDL3, shaderc, FFmpeg, ImGui, FSR) |
 | `extras/` | `cheats/`: 플레이어가 자신의 `cheats` 폴더에 복사할 수 있는 치트 파일, `pipelines.list`, `touch-icons/`: 32세트 터치 조작 아이콘(GPL-3.0-only, [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) 참고) |

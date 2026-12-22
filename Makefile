@@ -247,10 +247,10 @@ IMGUI_OBJ := $(patsubst $(IMGUI)/%.cpp,$(O)/imgui/%.o,$(IMGUI_SRC))
 # system ImGui (MangoHud -> libimgui.so.1) binds its HUD's calls into ours: its 1.91 ImFontAtlas handed to our 1.92
 # code crashes at swap-chain creation. Our own code and the Forge plugins' ImGui thunks bind inside the executable.)
 IMGUIFLAGS := -O2 -g -fvisibility=hidden -DCIMGUI_NO_EXPORT -I$(IMGUI) -I$(IMGUI)/imgui $(LIB_INC) $(IMGUI_VK)
-# settings_panel.o / overlay.o are platform-aware: OHOS needs OSFLAGS (MHGU_OHOS/__OHOS__); Windows needs the
-# MHGU_CLOUD_WINDOWS that upstream passed as a target-specific IMGUIFLAGS (which never reached the recipe). Other
-# platforms get nothing extra, exactly as upstream.
-PANEL_OSFLAGS := $(if $(OHOS),$(OSFLAGS),$(if $(filter windows,$(PLATFORM)),-DMHGU_CLOUD_WINDOWS,))
+# settings_panel.o / overlay.o are platform-aware: OHOS needs OSFLAGS (MHGU_OHOS/__OHOS__); Windows and Linux need
+# MHGU_CLOUD_PC for the MHGU CLOUD row and panel (runtime/cloud_panel.cpp; loaded from mhgu_cloud.dll /
+# libmhgu_cloud.so). Other platforms get nothing extra, exactly as upstream.
+PANEL_OSFLAGS := $(if $(OHOS),$(OSFLAGS),$(if $(filter windows linux,$(PLATFORM)),-DMHGU_CLOUD_PC,))
 # (vendored VulkanMemoryAllocator fallback: -I on a missing dir is ignored, so MSYS2 builds
 # with the system vulkan-memory-allocator package are unaffected)
 RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ithird_party/vk_mem_alloc -Ithird_party/nanosvg -I$(IMGUI) -Ithird_party/enet/include -Ithird_party/sgsr2/src $(OSFLAGS) $(LIB_INC) $(VK_DEFS)
@@ -403,24 +403,35 @@ $(O)/version.id: FORCE
 $(O)/rt/ui.o: extras/icon/mhguxx-relink-128.png
 $(O)/rt/main.o: $(O)/version.id
 $(O)/rt/main.o: RTFLAGS += -DMHGU_VERSION='"$(VERSION)"'
-ifeq ($(PLATFORM),windows)
+ifneq ($(filter windows linux,$(PLATFORM)),)
 RT_OBJ += $(O)/rt/cloud_panel.o
+ifeq ($(PLATFORM),windows)
 LDFLAGS += -ladvapi32
+endif
 # The settings panel and the overlay are platform-aware (MHGU_OHOS guards their platform page, the MHGU CLOUD row
 # and the pages[] table): their rules below pass $(OSFLAGS) directly — a target-specific IMGUIFLAGS += here did not
 # reach the pattern rule's recipe, and the panel compiled as the PC variant (blank tabs, no cloud row).
-# (Windows: -DMHGU_CLOUD_WINDOWS in PANEL_OSFLAGS above; Android is __ANDROID__; OHOS is MHGU_OHOS via OSFLAGS.)
+# (Windows/Linux: -DMHGU_CLOUD_PC in PANEL_OSFLAGS above; Android is __ANDROID__; OHOS is MHGU_OHOS via OSFLAGS.)
 $(O)/rt/settings_panel.o $(O)/rt/overlay.o: runtime/cloud_panel.h
 $(O)/rt/cloud_panel.o: runtime/cloud_panel.cpp runtime/cloud_panel.h runtime/cloud.h
 	@mkdir -p $(dir $@)
 	$(CXX) -std=c++17 $(IMGUIFLAGS) -Wall -Iruntime -c $< -o $@
 
+ifeq ($(PLATFORM),windows)
 $(B)/mhgu_cloud.dll: cloud/pc/Cargo.toml cloud/pc/Cargo.lock $(wildcard cloud/pc/src/*.rs) cloud/licenses/PC-dependencies.txt
 	@mkdir -p $(B)/licenses
 	cargo build --manifest-path cloud/pc/Cargo.toml --target-dir $(O)/cloud --locked --release
 	cp cloud/licenses/PC-dependencies.txt $(B)/licenses/MHGUCloud-ThirdParty.txt
 	cp $(O)/cloud/release/mhgu_cloud.dll $@
 $(EXE): | $(B)/mhgu_cloud.dll
+else
+$(B)/libmhgu_cloud.so: cloud/pc/Cargo.toml cloud/pc/Cargo.lock $(wildcard cloud/pc/src/*.rs) cloud/licenses/PC-dependencies.txt
+	@mkdir -p $(B)/licenses
+	cargo build --manifest-path cloud/pc/Cargo.toml --target-dir $(O)/cloud --locked --release
+	cp cloud/licenses/PC-dependencies.txt $(B)/licenses/MHGUCloud-ThirdParty.txt
+	cp $(O)/cloud/release/libmhgu_cloud.so $@
+$(EXE): | $(B)/libmhgu_cloud.so
+endif
 endif
 
 $(O)/rt/settings_panel.o: $(O)/version.id
@@ -785,6 +796,17 @@ preview-bindings: $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/im
 .PHONY: test-settings-locale
 test-settings-locale:
 	$(PY) tests/test_settings_locale.py
+
+# Cloud-save naming contract: unified Relink_ upload prefix across Android/OHOS/Windows/Linux, and readers that list
+# XTH's OHOS_/Android_/PC_ archives and unprefixed .zip files. No device, network or Rust needed.
+.PHONY: test-cloud-names
+test-cloud-names:
+	$(PY) tests/test_cloud_names.py
+
+# Linux cloud library smoke test (builds build/libmhgu_cloud.so first): C ABI load, snapshot, restore with backup.
+.PHONY: test-cloud-linux
+test-cloud-linux: $(B)/libmhgu_cloud.so
+	$(PY) cloud/tests/LinuxCloudSmoke.py $(B)/libmhgu_cloud.so
 
 # XTH mid-quest join's pure helpers (join identity, roster order, admission transaction) and the sidecar's VPacket
 # layout; no game dump, SDL or network needed.

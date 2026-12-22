@@ -51,7 +51,7 @@
 | **帧率** | 帧率可设在 30 到 240 fps 之间，并修复了 GU 在模拟器上高帧率运行时通常会出现的 bug |
 | **操作** | 几乎支持所有手柄（SDL），同时原生支持键盘鼠标。 |
 | **触控操作（Android / 鸿蒙手机）** | 屏幕虚拟摇杆（右摇杆和十字键默认隐藏在切换按钮后）、拖动视角、面板与肩键、六个可选组合按键和快捷按钮；32 套图标（每套 112 个图标），图标会随武器、完整的拔刀/收刀状态、狩猎风格和猎猫变化；支持点按狩技、滑动/点击道具栏、怪物锁定（点按/长按目标图标、R3、挂锁按钮），并带有本地化的布局编辑器。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **云存档（Windows / Android / 鸿蒙手机）** | **MHGU CLOUD**：使用坚果云（JianguoYun / Nutstore）WebDAV 备份、上传、下载和恢复存档，保留本地 ZIP 归档，并支持 MHGU 与 3DS MHXX 存档双向转换。在 Android 和鸿蒙手机上，游戏存档完成时会提示立即上传一份新的云端备份，下载的存档会暂存并在下次启动时安全应用（云存档改进与自动上传提示移植自 XTH）。详情见 [cloud/README.md](cloud/README.md) |
+| **云存档（Windows / Linux / Android / 鸿蒙手机）** | **MHGU CLOUD**：使用坚果云（JianguoYun / Nutstore）WebDAV 备份、上传、下载和恢复存档，保留本地 ZIP 归档，并支持 MHGU 与 3DS MHXX 存档双向转换。Windows/Linux 在设置菜单内打开面板，Android 和鸿蒙手机使用全屏页面；Android 和鸿蒙上游戏存档完成时会提示立即上传一份新的云端备份，下载的存档会暂存并在下次启动时安全应用（云存档改进与自动上传提示移植自 XTH）。详情见 [cloud/README.md](cloud/README.md) |
 | **多人游戏** | 通过「本地联机」（Local Wireless）功能进行在线游戏。预置了一台在线服务器，你也可以自己架设服务器，或者转发 39500 端口直接与好友连接。 |
 | **联邦服务器** | 大厅服务器包含原版 Go 实现，以及 Go、Python、Rust 三种 **MHGF v3** 联邦实现：通过 TLS 控制面、签名服务器广告、对等发现和直连/打洞/中继，把不同服务器上的集会所连接起来。见 [server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md) |
 | **多人游戏选项** | 小型怪物在玩家之间同步，怪物体力可按玩家人数缩放，村任务可在多人集会所中进行，紧急任务与二名（Deviant）任务的完成记录对所有人计入。**中途加入（Mid-join）**（移植自 XTH）：已经同处一个房间的玩家可以在「网络」设置页面加入正在进行中的任务（见 [docs/MIDJOIN.md](docs/MIDJOIN.md)） |
@@ -303,12 +303,13 @@ RoomPassword =       ; optional: a password for the room
 
 ## 云存档（MHGU CLOUD）
 
-本构建还包含 **MHGU CLOUD**：Windows 上位于本设置菜单内的云存档面板，以及 Android 和鸿蒙手机上的全屏云存档页面。它可以把存档备份为本地 ZIP、上传到坚果云（JianguoYun / Nutstore）WebDAV、列出/下载并恢复存档，还支持 MHGU 与 3DS MHXX 存档的双向转换。本地归档保存在 `MHGUCloud/archives`（Windows 在 `save_0` 旁；Android 和鸿蒙手机在所选文件文件夹中）。恢复存档会替换全部三个角色槽，默认会先备份当前存档（可关闭）。
+本构建还包含 **MHGU CLOUD**：Windows 和 Linux 上位于本设置菜单内的云存档面板，以及 Android 和鸿蒙手机上的全屏云存档页面。它可以把存档备份为本地 ZIP、上传到坚果云（JianguoYun / Nutstore）WebDAV、列出/下载并恢复存档，还支持 MHGU 与 3DS MHXX 存档的双向转换。本地归档保存在 `MHGUCloud/archives`（Windows/Linux 在 `save_0` 旁；Android 和鸿蒙手机在所选文件文件夹中）。恢复存档会替换全部三个角色槽，默认会先备份当前存档（可关闭）。
 
-- 从设置菜单打开：**F1**（或 `Plus`+`Minus`）→「显示」页顶部的 **MHGU CLOUD**。Windows 会在设置菜单上绘制 MHGU CLOUD 面板；Android 和鸿蒙手机会打开 MHGU CLOUD 界面。
-- 在「连接设置」中填写坚果云登录邮箱，以及为「MHGU CLOUD」生成的应用密码（坚果云网页版 → 账户信息 → 安全选项 → 第三方应用管理），然后保存并测试连接。凭据保存在 Windows 凭据管理器 / Android Keystore / 鸿蒙安全存储（HUKS）中，不写入 `mhguxx-relink.ini`。
-- **请先在本机建立 MHGU 存档**，并在恢复或覆盖存档前回到游戏标题界面；上传、下载或恢复期间不要进入游戏或保存进度。Windows 首次使用前，请在坚果云根目录创建 `MH存档` 文件夹，并在其中创建 `MHGU` 和 `MHXX` 两个子目录；Android 和鸿蒙首次上传会自动创建 `MHGU`。
-- **Windows** 需要 `mhguxx-relink.exe` 旁边有 `mhgu_cloud.dll`，并需要 Cargo（Rust stable）来构建它；正常构建和发布包会放在那里。**Android** 已内置该界面和网络依赖（`android/libs/`）；**鸿蒙手机**的云存档页面和 WebDAV 客户端内置在 HAP 启动器中（`ohos/mhgu-hap`，`Cloud.ets` / `WebDav.ets`），同样支持存档完成后的自动上传提示。
+- 从设置菜单打开：**F1**（或 `Plus`+`Minus`）→「显示」页顶部的 **MHGU CLOUD**。Windows 和 Linux 会在设置菜单上绘制 MHGU CLOUD 面板；Android 和鸿蒙手机会打开 MHGU CLOUD 界面。
+- 在「连接设置」中填写坚果云登录邮箱，以及为「MHGU CLOUD」生成的应用密码（坚果云网页版 → 账户信息 → 安全选项 → 第三方应用管理），然后保存并测试连接。凭据保存在 Windows 凭据管理器 / Linux 本地凭据文件（`$XDG_CONFIG_HOME/mhguxx-relink/cloud.conf`，默认 `~/.config/mhguxx-relink/cloud.conf`，权限 `0600`、明文）/ Android Keystore / 鸿蒙安全存储（HUKS）中，不写入 `mhguxx-relink.ini`。
+- **请先在本机建立 MHGU 存档**，并在恢复或覆盖存档前回到游戏标题界面；上传、下载或恢复期间不要进入游戏或保存进度。Windows/Linux 首次使用前，请在坚果云根目录创建 `MH存档` 文件夹，并在其中创建 `MHGU` 和 `MHXX` 两个子目录；Android 和鸿蒙首次上传会自动创建 `MHGU`。
+- **Windows** 需要 `mhguxx-relink.exe` 旁边有 `mhgu_cloud.dll`，并需要 Cargo（Rust stable）来构建它；正常构建和发布包会放在那里。**Linux** 用同一套面板和 Rust 库：构建生成 `libmhgu_cloud.so`（放在 `mhguxx-relink` 旁，`make dist` 会一并打包），同样需要 Rust stable 与 Cargo。**Android** 已内置该界面和网络依赖（`android/libs/`）；**鸿蒙手机**的云存档页面和 WebDAV 客户端内置在 HAP 启动器中（`ohos/mhgu-hap`，`Cloud.ets` / `WebDav.ets`），同样支持存档完成后的自动上传提示。
+- 所有平台上传的云端文件名统一为 `Relink_<folder>_<时间戳>.zip`；读取端不按前缀过滤，XTH 上传的 `OHOS_*`、`Android_*`、`PC_*` 以及旧的无前缀 `.zip` 仍会列出、下载和恢复。
 - 完整说明（目录约定、各操作说明、归档位置、构建与离线测试命令、移动端 WebDAV 列表兼容性测试）见 [cloud/README.md](cloud/README.md)。该功能随本仓库采用 MulanPSL-2.0 许可；作者署名（MEKCCK 与 NovemLaurant，CLOUD integration）保留在 `THIRD_PARTY_NOTICES`，第三方依赖声明见 [cloud/licenses/](cloud/licenses/)（发布物以 `licenses/` 下的 `MHGUCloud-ThirdParty.txt` 分发）。请勿提交个人存档或账号凭据。
 
 ## 赠送内容
@@ -395,7 +396,7 @@ RoomPassword =       ; optional: a password for the room
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
-4. 如要使用 Windows 的 MHGU CLOUD 云存档面板，请安装 [Rust](https://rustup.rs/) stable（含 Cargo），并确保 UCRT64 shell 中能运行 `cargo`：构建会把 `cloud/pc` 编译成 `mhguxx-relink.exe` 旁的 `mhgu_cloud.dll`（见 [cloud/README.md](cloud/README.md)）。Linux 构建不需要 Rust。
+4. 要使用 Windows 或 Linux 的 MHGU CLOUD 云存档面板，请安装 [Rust](https://rustup.rs/) stable（含 Cargo）。Windows 的 UCRT64 shell 和 Linux 构建环境都要能运行 `cargo`：Windows 构建把 `cloud/pc` 编译成 `mhguxx-relink.exe` 旁的 `mhgu_cloud.dll`，Linux 构建编译成 `mhguxx-relink` 旁的 `libmhgu_cloud.so`（见 [cloud/README.md](cloud/README.md)）。
 
 ### 2. 重编译与构建
 
@@ -412,7 +413,7 @@ make -j4 GAME=/c/path/to/game      # compile everything into build/
 - `mhguxx-relink.exe`，运行时；
 - `mhgugame.dll`，重编译后的游戏代码；
 - 它们所需的 MSYS2 DLL；
-- `mhgu_cloud.dll`，MHGU CLOUD 云存档面板的 Rust 库（从 exe 旁边加载；见[云存档（MHGU CLOUD）](#云存档mhgu-cloud)）；
+- `mhgu_cloud.dll`，MHGU CLOUD 云存档面板的 Rust 库（从 exe 旁边加载；见[云存档（MHGU CLOUD）](#云存档mhgu-cloud)）；Linux 构建对应 `build/libmhgu_cloud.so`；
 - `data\exefs` 和 `data\romfs`，指向你游戏文件的硬链接，因此不占用额外的磁盘空间。
 
 如果要在其他文件夹中游玩，把 `build\` 的内容复制过去即可；要更新那个文件夹，就把它们覆盖复制过去（如果 `data\` 已经存在，可以跳过）。构建结果中从不包含设置、缓存、模组或日志，所以你的 `mhguxx-relink.ini` 等文件都会保持原样。或者运行 `run-game.bat`：它会运行 `build\mhguxx-relink.exe`，并把设置、缓存、`mods\` 和 `log.txt` 放在 `run\` 中（`MHGU_HOME`），让 `build\` 保持干净。直接运行 `build\mhguxx-relink.exe` 也可以，但这些文件就会写进 `build\`。
@@ -444,7 +445,7 @@ git fetch --tags                          # (so builds between releases know the
 make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 ```
 
-在 Windows 上会生成 `dist\Windows-MHGUXX-Relink.0.10.4.zip`；在 Linux 上（或在 WSL 中，配合 `B=build-linux O=obj-linux`）会生成 `dist/Linux-MHGUXX-Relink.0.10.4.tar.gz`，它会保留程序的可执行权限。每个包中都有一个文件夹，内含 `mhguxx-relink(.exe)`、`mhgugame.dll` / `.so`、`mhguxx-relink-updater(.exe)`、附带的 DLL、`licenses\`、`bonus\system`（来自 `BONUS`，否则留空），以及空的 `data\`、`mods\` 和 `cheats\` 文件夹；绝不会包含任何游戏的内容，也不会包含构建文件夹中的设置、缓存或模组。`make dist` 会输出每个压缩包的 SHA-256。如果自上次 `make gen` 以来 `tools/gen.py` 或其他转换器源码有改动，它会停止：请先运行 `make gen`。
+在 Windows 上会生成 `dist\Windows-MHGUXX-Relink.0.10.4.zip`；在 Linux 上（或在 WSL 中，配合 `B=build-linux O=obj-linux`）会生成 `dist/Linux-MHGUXX-Relink.0.10.4.tar.gz`，它会保留程序的可执行权限。每个包中都有一个文件夹，内含 `mhguxx-relink(.exe)`、`mhgugame.dll` / `.so`、`mhguxx-relink-updater(.exe)`、附带的 DLL（Windows）/ `libmhgu_cloud.so`（Linux）、`licenses\`、`bonus\system`（来自 `BONUS`，否则留空），以及空的 `data\`、`mods\` 和 `cheats\` 文件夹；绝不会包含任何游戏的内容，也不会包含构建文件夹中的设置、缓存或模组。`make dist` 会输出每个压缩包的 SHA-256。如果自上次 `make gen` 以来 `tools/gen.py` 或其他转换器源码有改动，它会停止：请先运行 `make gen`。
 
 在 Windows 上，如果安装了 Android SDK（见 [docs/research/android.md](docs/research/android.md)），`make dist` 还会生成 `dist\Android-MHGUXX-Relink.0.10.4.apk`：仅限 arm64，内含 `pipelines.list`、`licenses`、`touch-icons`、MHGU CLOUD 界面（含 `android/libs/`）和赠送存档，并用发布密钥签名。`ANDROID_DIST=` 可跳过它。Android 只会安装与已安装应用使用同一密钥签名的更新，所以每个版本都需要这个密钥：`%USERPROFILE%\.android\mhguxx-relink-release.keystore`，以及同目录下 `mhguxx-relink-release.keystore.pass` 中的密码。请备份好这两个文件，并把它们复制到每台用于发布版本的 PC 上。密钥不存在时 `make dist` 会停止；它绝不会自行生成新密钥。换用新密钥意味着玩家必须先卸载，而卸载会删除他们的游戏文件和存档。（密钥是用 `make PLATFORM=android release-key` 生成过一次的。）
 
@@ -460,7 +461,7 @@ exe 首次启动时会创建 `mods` 和 `cheats` 文件夹以及 ini 文件。�
 
 ### Linux
 
-发布版包含原生 Linux 版本（Windows 版也可以在 Proton / Wine 下运行）。当 `uname -s` 不是 Windows 时，Makefile 会选用 `runtime/platform/linux.c`，其余部分全部共用。除了 `make`、`git`、`clang`、`lld` 和 Python 3.10 或更高版本之外，还需要：
+发布版包含原生 Linux 版本（Windows 版也可以在 Proton / Wine 下运行）。当 `uname -s` 不是 Windows 时，Makefile 会选用 `runtime/platform/linux.c`，其余部分全部共用。除了 `make`、`git`、`clang`、`lld`、Python 3.10 或更高版本，以及 Rust stable 与 Cargo（构建 `libmhgu_cloud.so`，供 Linux 的 MHGU CLOUD 面板使用；`make` 会自动构建）之外，还需要：
 
 - Vulkan 加载器和头文件，以及用于构建 FFmpeg 的 `curl` 和可选的 `nasm`（见上文“FFmpeg”；不需要 FFmpeg 软件包）；
 - `cmake`，以及 SDL 在桌面环境下所用组件的开发文件：X11（含 Xcursor、Xext、Xfixes、Xi、Xrandr、Xss、Xtst）、Wayland（wayland-protocols、libxkbcommon、libdecor）、PipeWire、PulseAudio、ALSA、libudev、D-Bus 和 libusb（Switch 2 手柄；插入时 SDL 会加载系统的 libusb-1.0.so.0）。与 FFmpeg 一样，首次构建时会把固定版本的 SDL3 和 shaderc（含 glslang 和 SPIRV-Tools）下载到 `third_party/`，校验 SHA-256 后静态链接，因此游戏可以在两者都没有的发行版上运行（Ubuntu 24.04 没有 SDL3），发布版除了 glibc、libstdc++ 和 Vulkan 加载器之外不需要任何东西。SDL 运行时仍会从系统加载 X11 / Wayland 和音频服务器；如果系统中有版本相同或更新的 SDL3（支持新手柄、包含修复），游戏会改用系统的那个：`log.txt` 会写明用的是哪个（`[ui] SDL ...`），`MHGU_SDL=bundled` 则保持使用内置的版本。这一步只需执行一次，耗时几分钟；如果 SDL 没找到上述某个组件，构建会停止（`SDL3_NEED`）。`make SDL3=system SHADERC=system` 会改为链接系统的 `libSDL3.so.0` / `libshaderc_shared.so.1`，就像发行版的软件包那样；
@@ -475,14 +476,14 @@ make -j8 GAME=../mhgu/game
 cd build && ./mhguxx-relink
 ```
 
-`build/` 会和在 Windows 上一样成为游戏文件夹：`mhguxx-relink`、包含重编译游戏代码的 `mhgugame.so`，以及作为指向你游戏文件的硬链接的 `data/`，此外别无他物；运行时，ini、缓存和 `mods/` 会写在它们旁边（`MHGU_HOME=<folder>` 可改为写到指定文件夹）。存档保存在 `$XDG_DATA_HOME/MHGUXX-Relink/save`，默认为 `~/.local/share/MHGUXX-Relink/save`，对应 Windows 版保存在 `%APPDATA%` 下的那个文件夹，结构相同，所以迁移存档只需复制 `save_0`。
+`build/` 会和在 Windows 上一样成为游戏文件夹：`mhguxx-relink`、包含重编译游戏代码的 `mhgugame.so`、云存档面板库 `libmhgu_cloud.so`，以及作为指向你游戏文件的硬链接的 `data/`，此外别无他物；运行时，ini、缓存和 `mods/` 会写在它们旁边（`MHGU_HOME=<folder>` 可改为写到指定文件夹）。存档保存在 `$XDG_DATA_HOME/MHGUXX-Relink/save`，默认为 `~/.local/share/MHGUXX-Relink/save`，对应 Windows 版保存在 `%APPDATA%` 下的那个文件夹，结构相同，所以迁移存档只需复制 `save_0`。
 
 在 Windows 上，可以在装有 Arch Linux 的 WSL（`wsl --install -d archlinux`）中构建 Linux 版，直接使用 Windows 上的代码仓库，构建到独立的文件夹中，不影响 Windows 版的构建：
 
 ```bash
 pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # in the repository, under /mnt/c/...
 ```
@@ -494,13 +495,13 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 | 文件夹 | 内容 |
 | --- | --- |
 | `tools/` | 重编译器：`lifter.py`（ARM 转 C）、`neon.py`（NEON / VFP）、`gen.py`（整个模块）、`nso.py`，以及测试和研究工具 |
-| `runtime/` | 宿主端：CPU 状态、内核与线程、Switch 服务（`services/`、`hle/`）、网络（`net/`）、基于 Vulkan 的 NVN 图形 API（`nvn/`）、设置、输入、模组、触控操作以及 Windows 云存档面板 |
+| `runtime/` | 宿主端：CPU 状态、内核与线程、Switch 服务（`services/`、`hle/`）、网络（`net/`）、基于 Vulkan 的 NVN 图形 API（`nvn/`）、设置、输入、模组、触控操作以及 Windows/Linux 云存档面板 |
 | `updater/` | `mhguxx-relink-updater`：GitHub release 更新器；本项目的编译版通过网盘分发，因此不使用它 |
 | `docs/` | `STATUS.md`：进度、设计笔记、逆向工程发现、调试选项；`TOUCH-CONTROLS.md`、`FEDERATION.md`、`FEDERATION-V3.md`、`RELEASE-V3.md`、`SETTINGS_UI.md` |
 | `android/` | Android 应用：清单文件、Java Activity（含 MHGU CLOUD 界面与 `mhsave` 转换器）、`android/libs/` 云存档 JAR 以及 APK 构建（`apk.mk`） |
 | `ohos/` | 鸿蒙（OHOS）移植：运行时构建规则（`ohos/ohos.mk`）、HAP 启动器工程（`ohos/mhgu-hap/`）、构建/签名脚本以及验证与对齐记录（`ohos/docs/`、`docs/PORT-OHOS-MIGRATION.md`、`docs/PARITY-ANDROID-OHOS.md`） |
 | `server/` | 用于在线多人游戏的大厅（LDN）服务器：`server/original/`（原版 Go 服务器，[构建与运行](server/original/README.md)）与 `server/federated/`（Go、Python、Rust 的 MHGF v3 联邦实现）；总览见 [server/README.md](server/README.md) |
-| `cloud/` | MHGU CLOUD：Windows Rust 包（`cloud/pc`）、Java 转换器与测试、`cloud/licenses/` 依赖声明与 [cloud/README.md](cloud/README.md) 说明 |
+| `cloud/` | MHGU CLOUD：Windows/Linux 桌面 Rust 包（`cloud/pc`）、Android/鸿蒙实现、Java 转换器与测试、`cloud/licenses/` 依赖声明与 [cloud/README.md](cloud/README.md) 说明 |
 | `tests/` | 仅在宿主端运行、不需要游戏文件的测试（设置、设置菜单、翻译） |
 | `third_party/` | 编译进程序的库的固定版本源码（SDL3、shaderc、FFmpeg、ImGui、FSR） |
 | `extras/` | `cheats/`：玩家可以复制到自己 `cheats` 文件夹中的金手指文件；`pipelines.list`；`touch-icons/`：32 套触控图标（GPL-3.0-only，见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)） |

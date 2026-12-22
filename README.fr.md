@@ -55,7 +55,7 @@ si vous en rencontrez un, merci d'[ouvrir une issue](https://github.com/MHRelink
 | **Fréquence d'images** | Des fréquences d'images entre 30 et 240 fps, avec des correctifs pour les bugs que GU présente normalement sur émulateur à haute fréquence d'images |
 | **Contrôles** | Presque toutes les manettes sont prises en charge (SDL), ainsi que le clavier et la souris en natif. |
 | **Contrôles tactiles (Android / téléphones HarmonyOS)** | Sticks à l'écran (le stick droit et la croix directionnelle sont masqués au départ derrière des boutons de bascule), glissement du doigt pour la caméra, boutons d'action et de tranche, six boutons combinés optionnels et raccourcis, avec 32 jeux d'icônes (112 icônes chacun), des icônes qui suivent votre arme, l'état complet arme sortie/rangée, le style et le Prowler, des appuis sur les Arts de chasseur, le balayage/appui sur la barre d'objets, le verrouillage des monstres (appui ou appui long sur l'icône de cible, R3, bouton cadenas) et un éditeur de disposition localisé. Détails : [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
-| **Sauvegardes cloud (Windows / Android / téléphones HarmonyOS)** | **MHGU CLOUD** : sauvegardez, envoyez, téléchargez et restaurez votre sauvegarde avec WebDAV de JianguoYun (Nutstore), conservez des archives ZIP locales et convertissez les sauvegardes MHGU et 3DS MHXX dans les deux sens. Sur Android et les téléphones HarmonyOS, lorsque le jeu termine une sauvegarde, il propose d'envoyer immédiatement une nouvelle copie cloud, et les sauvegardes téléchargées sont mises en attente puis appliquées en toute sécurité au démarrage suivant (améliorations des sauvegardes cloud et invite automatique de sauvegarde cloud adaptées de XTH). Détails : [cloud/README.md](cloud/README.md) |
+| **Sauvegardes cloud (Windows / Linux / Android / téléphones HarmonyOS)** | **MHGU CLOUD** : sauvegardez, envoyez, téléchargez et restaurez votre sauvegarde avec WebDAV de JianguoYun (Nutstore), conservez des archives ZIP locales et convertissez les sauvegardes MHGU et 3DS MHXX dans les deux sens. Sous Windows et Linux, le panneau s'ouvre dans le menu des paramètres ; sur Android et les téléphones HarmonyOS, une page plein écran propose en outre, lorsque le jeu termine une sauvegarde, d'envoyer immédiatement une nouvelle copie cloud, et les sauvegardes téléchargées sont mises en attente puis appliquées en toute sécurité au démarrage suivant (améliorations des sauvegardes cloud et invite automatique de sauvegarde cloud adaptées de XTH). Détails : [cloud/README.md](cloud/README.md) |
 | **Multijoueur** | Jeu en ligne via la fonction « Local Wireless » (Sans fil local). Livré avec un serveur en ligne préchargé, mais vous pouvez aussi héberger le vôtre ou vous connecter directement à des amis en redirigeant le port 39500. |
 | **Serveurs hub fédérés** | Le serveur hub existe dans son implémentation Go d'origine et dans des implémentations fédérées **MHGF v3** en Go, Python et Rust, qui relient les hubs entre serveurs via TLS, avec des annonces signées et des pairs directs ou relayés : [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **Options multijoueur** | Les petits monstres sont synchronisés entre les joueurs, les PV des monstres sont éventuellement mis à l'échelle selon le nombre de joueurs, les quêtes du village sont jouables dans les hubs multijoueur, et les quêtes urgentes comme déviantes sont créditées à tout le monde. **Mid-join** (adapté de XTH) : des joueurs déjà réunis dans une salle peuvent rejoindre une quête déjà en cours depuis la page **Network** (Réseau) des paramètres (voir [docs/MIDJOIN.md](docs/MIDJOIN.md)) |
@@ -382,12 +382,13 @@ Avec les deux serveurs activés, les joueurs Ryujinx et les joueurs de salon jou
 
 ## Sauvegardes dans le cloud (MHGU CLOUD)
 
-La version compilée inclut aussi **MHGU CLOUD**, un panneau de sauvegarde cloud pour Windows (à l'intérieur de ce menu des paramètres) et une page de sauvegarde cloud plein écran sur Android et les téléphones HarmonyOS. Il sauvegarde votre partie dans un ZIP local, l'envoie sur WebDAV de JianguoYun (Nutstore), liste, télécharge et restaure les sauvegardes, et convertit les sauvegardes MHGU et 3DS MHXX dans les deux sens. Les archives locales sont conservées dans `MHGUCloud/archives` (à côté de `save_0` sous Windows ; dans le dossier de fichiers choisi sur Android et les téléphones HarmonyOS). Restaurer remplace les trois emplacements de personnage et crée d'abord une copie de sauvegarde de l'actuelle, sauf si vous désactivez cette option.
+La version compilée inclut aussi **MHGU CLOUD**, un panneau de sauvegarde cloud pour Windows et Linux (à l'intérieur de ce menu des paramètres) et une page de sauvegarde cloud plein écran sur Android et les téléphones HarmonyOS. Il sauvegarde votre partie dans un ZIP local, l'envoie sur WebDAV de JianguoYun (Nutstore), liste, télécharge et restaure les sauvegardes, et convertit les sauvegardes MHGU et 3DS MHXX dans les deux sens. Les archives locales sont conservées dans `MHGUCloud/archives` (à côté de `save_0` sous Windows et Linux ; dans le dossier de fichiers choisi sur Android et les téléphones HarmonyOS). Restaurer remplace les trois emplacements de personnage et crée d'abord une copie de sauvegarde de l'actuelle, sauf si vous désactivez cette option.
 
-- Ouvrez-le depuis le menu des paramètres : **F1** (ou `Plus`+`Minus`) → **MHGU CLOUD** en haut de la page **Display** (Affichage). Sous Windows, il dessine le panneau MHGU CLOUD par-dessus le menu ; sur Android et les téléphones HarmonyOS, il ouvre l'écran MHGU CLOUD.
-- Dans **Connection settings** (paramètres de connexion), saisissez l'e-mail de connexion JianguoYun et un mot de passe d'application créé pour « MHGU CLOUD » (site Web de Nutstore → Account information → Security → Third-party apps), puis enregistrez et testez la connexion. Les identifiants sont conservés dans le Windows Credential Manager / Android Keystore / stockage sécurisé HarmonyOS (HUKS), et non dans `mhguxx-relink.ini`.
-- **Créez d'abord une sauvegarde MHGU**, et revenez à l'écran titre du jeu avant de restaurer ou d'écraser une sauvegarde ; n'entrez pas dans le jeu et ne sauvegardez pas pendant qu'un envoi, un téléchargement ou une restauration est en cours. Sous Windows, avant la première utilisation, créez le dossier `MH存档` à la racine de votre lecteur Nutstore avec les dossiers `MHGU` et `MHXX` à l'intérieur ; Android et HarmonyOS créent `MHGU` lors du premier envoi.
-- **Windows** a besoin de `mhgu_cloud.dll` à côté de `mhguxx-relink.exe`, et de Cargo (Rust stable) pour le compiler ; la compilation normale et l'archive de version l'y placent. **Android** intègre l'écran et ses bibliothèques réseau (`android/libs/`) ; **les téléphones HarmonyOS** ont la page de sauvegarde cloud et le client WebDAV intégrés au lanceur HAP (`ohos/mhgu-hap`, `Cloud.ets` / `WebDav.ets`), avec la même invite d'envoi après sauvegarde.
+- Ouvrez-le depuis le menu des paramètres : **F1** (ou `Plus`+`Minus`) → **MHGU CLOUD** en haut de la page **Display** (Affichage). Sous Windows et Linux, il dessine le panneau MHGU CLOUD par-dessus le menu ; sur Android et les téléphones HarmonyOS, il ouvre l'écran MHGU CLOUD.
+- Dans **Connection settings** (paramètres de connexion), saisissez l'e-mail de connexion JianguoYun et un mot de passe d'application créé pour « MHGU CLOUD » (site Web de Nutstore → Account information → Security → Third-party apps), puis enregistrez et testez la connexion. Les identifiants sont conservés dans le Windows Credential Manager / un fichier local Linux (`$XDG_CONFIG_HOME/mhguxx-relink/cloud.conf`, par défaut `~/.config/mhguxx-relink/cloud.conf`, permissions `0600`, texte en clair) / Android Keystore / stockage sécurisé HarmonyOS (HUKS), et non dans `mhguxx-relink.ini`. Sous Linux, ce fichier contient aussi l'option « sauvegarde avant écrasement » et son contenu n'est jamais écrit dans les journaux ; **Clear saved credentials** (effacer les identifiants enregistrés) le supprime et vide les champs, et `MHGU_CLOUD_CONFIG_DIR` peut remplacer son dossier (pour les tests).
+- **Créez d'abord une sauvegarde MHGU**, et revenez à l'écran titre du jeu avant de restaurer ou d'écraser une sauvegarde ; n'entrez pas dans le jeu et ne sauvegardez pas pendant qu'un envoi, un téléchargement ou une restauration est en cours. Sous Windows et Linux, avant la première utilisation, créez le dossier `MH存档` à la racine de votre lecteur Nutstore avec les dossiers `MHGU` et `MHXX` à l'intérieur ; Android et HarmonyOS créent `MHGU` lors du premier envoi.
+- **Windows** a besoin de `mhgu_cloud.dll` à côté de `mhguxx-relink.exe`, et de Cargo (Rust stable) pour le compiler ; la compilation normale et l'archive de version l'y placent. **Linux** utilise le même panneau et la même bibliothèque Rust : la compilation produit `build/libmhgu_cloud.so` (chargé à côté de `build/mhguxx-relink`), `make dist` l'inclut avec ses licences (`MHGUCloud-ThirdParty.txt` dans `licenses/`), et Linux a aussi besoin de Rust stable et Cargo. **Android** intègre l'écran et ses bibliothèques réseau (`android/libs/`) ; **les téléphones HarmonyOS** ont la page de sauvegarde cloud et le client WebDAV intégrés au lanceur HAP (`ohos/mhgu-hap`, `Cloud.ets` / `WebDav.ets`), avec la même invite d'envoi après sauvegarde. L'invite automatique « partie sauvegardée, envoyer une copie cloud ? » reste réservée à Android et aux téléphones HarmonyOS ; sous Linux, sauvegardez et envoyez manuellement depuis le panneau.
+- Toutes les plateformes envoient les archives cloud sous le nom `Relink_<dossier>_<horodatage>.zip` ; les lecteurs ne filtrent pas par préfixe, si bien que les archives `OHOS_*`, `Android_*` et `PC_*` de XTH ainsi que les anciens `.zip` sans préfixe restent listés, téléchargeables et restaurables.
 - Le guide complet — conventions de répertoires, fonctionnement de chaque action et emplacement des archives, commandes de compilation et de vérification hors ligne, et tests de compatibilité des listes WebDAV mobiles — se trouve dans [cloud/README.md](cloud/README.md). La fonctionnalité est sous licence MulanPSL-2.0 du dépôt ; l'attribution de ses auteurs (MEKCCK et NovemLaurant, CLOUD integration) est conservée dans `THIRD_PARTY_NOTICES`, et les avis de dépendances tierces se trouvent dans [cloud/licenses/](cloud/licenses/) (fournis dans `licenses/` sous le nom `MHGUCloud-ThirdParty.txt`). Ne commitez jamais de sauvegardes personnelles ni d'identifiants de compte.
 
 ## Contenu bonus
@@ -509,9 +510,10 @@ La compilation recompile le code du jeu à partir de votre propre copie du jeu. 
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
-4. Pour le panneau de sauvegarde Windows MHGU CLOUD, installez [Rust](https://rustup.rs/) stable (avec Cargo) et assurez-vous que `cargo`
-   est disponible dans le shell UCRT64 : la compilation compile `cloud/pc` en `mhgu_cloud.dll` à côté de `mhguxx-relink.exe`
-   (voir [cloud/README.md](cloud/README.md)). Les compilations Linux n'ont pas besoin de Rust.
+4. Pour le panneau de sauvegarde MHGU CLOUD sous Windows ou Linux, installez [Rust](https://rustup.rs/) stable (avec Cargo) :
+   `cargo` doit être disponible dans le shell UCRT64 sous Windows et dans l'environnement de compilation Linux. Sous Windows, la compilation
+   transforme `cloud/pc` en `mhgu_cloud.dll` à côté de `mhguxx-relink.exe` ; sous Linux, elle produit `libmhgu_cloud.so`
+   à côté de `mhguxx-relink` (voir [cloud/README.md](cloud/README.md)).
 
 ### 2. Recompiler et compiler
 
@@ -531,7 +533,7 @@ dans `obj\`) :
 - `mhguxx-relink.exe`, le runtime ;
 - `mhgugame.dll`, le code du jeu recompilé ;
 - les DLL MSYS2 dont ils ont besoin ;
-- `mhgu_cloud.dll`, la bibliothèque Rust du panneau de sauvegarde MHGU CLOUD (chargée depuis le dossier de l'exe ; voir [Sauvegardes dans le cloud](#sauvegardes-dans-le-cloud-mhgu-cloud)) ;
+- `mhgu_cloud.dll`, la bibliothèque Rust du panneau de sauvegarde MHGU CLOUD (chargée depuis le dossier de l'exe ; voir [Sauvegardes dans le cloud](#sauvegardes-dans-le-cloud-mhgu-cloud)) ; la compilation Linux produit `build/libmhgu_cloud.so` à la place ;
 - `data\exefs` et `data\romfs`, des liens physiques vers vos fichiers de jeu, qui ne prennent donc aucun espace disque supplémentaire.
 
 Pour jouer depuis un autre dossier, copiez-y le contenu de `build\` ; pour mettre à jour ce dossier, copiez-les par-dessus (`data\`
@@ -576,7 +578,7 @@ make dist VERSION=0.10.4 BONUS=<path to the bonus savegame's system file>
 
 Sous Windows, cela écrit `dist\Windows-MHGUXX-Relink.0.10.4.zip` ; sous Linux (ou dans WSL, avec `B=build-linux
 O=obj-linux`) `dist/Linux-MHGUXX-Relink.0.10.4.tar.gz`, qui conserve les programmes exécutables. Chaque archive contient un dossier
-avec `mhguxx-relink(.exe)`, `mhgugame.dll` / `.so`, `mhguxx-relink-updater(.exe)`, les DLL fournies, `licenses\`,
+avec `mhguxx-relink(.exe)`, `mhgugame.dll` / `.so`, `mhguxx-relink-updater(.exe)`, les DLL fournies (sous Windows) / `libmhgu_cloud.so` (sous Linux), `licenses\`,
 `bonus\system` (depuis `BONUS`, sinon laissé vide), et des dossiers vides `data\`, `mods\` et `cheats\` ; jamais rien
 du jeu, ni les paramètres, caches ou mods du dossier de build. `make dist` affiche la somme SHA-256 de chaque archive. Il s'arrête si
 `tools/gen.py` ou les autres sources du traducteur ont changé depuis le dernier `make gen` : lancez d'abord celui-ci.
@@ -615,6 +617,8 @@ Les versions incluent une compilation Linux native (la version Windows fonctionn
 `runtime/platform/linux.c` quand `uname -s` n'est pas Windows, et tout le reste est partagé. Outre `make`, `git`, `clang`, `lld` et Python 3.10 ou plus récent, il
 faut :
 
+- Rust stable et Cargo, pour compiler `cloud/pc` en `build/libmhgu_cloud.so`, la bibliothèque du panneau MHGU CLOUD
+  (voir [Sauvegardes dans le cloud](#sauvegardes-dans-le-cloud-mhgu-cloud)) ; sans eux, `make` s'arrête ;
 - le chargeur et les en-têtes Vulkan, plus `curl` et éventuellement `nasm` pour compiler FFmpeg (voir « FFmpeg » ci-dessus ; aucun
   paquet FFmpeg nécessaire) ;
 - `cmake` et les fichiers de développement de ce que SDL utilise sur un ordinateur de bureau : X11 (avec Xcursor, Xext, Xfixes, Xi, Xrandr,
@@ -643,8 +647,8 @@ cd build && ./mhguxx-relink
 ```
 
 `build/` devient le dossier de jeu exactement comme sous Windows : `mhguxx-relink`, `mhgugame.so` avec le code du jeu
-recompilé et `data/` en liens physiques vers vos fichiers de jeu, rien d'autre ; le fichier ini, les caches et `mods/` sont écrits à côté
-à l'exécution (`MHGU_HOME=<folder>` les place plutôt là). Les sauvegardes vont dans
+recompilé, `libmhgu_cloud.so` (la bibliothèque du panneau MHGU CLOUD) et `data/` en liens physiques vers vos fichiers de jeu, rien d'autre ;
+le fichier ini, les caches et `mods/` sont écrits à côté à l'exécution (`MHGU_HOME=<folder>` les place plutôt là). Les sauvegardes vont dans
 `$XDG_DATA_HOME/MHGUXX-Relink/save`, par défaut `~/.local/share/MHGUXX-Relink/save` — le dossier où la version Windows
 les conserve sous `%APPDATA%`, avec la même structure, si bien que déplacer une sauvegarde revient à copier `save_0`.
 
@@ -652,9 +656,9 @@ Depuis Windows, la compilation Linux peut se faire dans WSL avec Arch Linux (`ws
 copie Windows du dépôt, dans ses propres dossiers pour ne pas toucher à la compilation Windows :
 
 ```bash
-pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
+pacman -Syu --needed make git clang lld python rust cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # in the repository, under /mnt/c/...
 ```
@@ -671,13 +675,13 @@ des boutons), et les captures d'écran y sortent noires.
 | Dossier | Contenu |
 | --- | --- |
 | `tools/` | le recompilateur : `lifter.py` (ARM vers C), `neon.py` (NEON / VFP), `gen.py` (modules entiers), `nso.py`, outils de test et de recherche |
-| `runtime/` | le côté hôte : état du CPU, noyau et threads, services Switch (`services/`, `hle/`), réseau (`net/`), l'API graphique NVN sur Vulkan (`nvn/`), paramètres, entrées, mods, les contrôles tactiles et le panneau cloud Windows |
+| `runtime/` | le côté hôte : état du CPU, noyau et threads, services Switch (`services/`, `hle/`), réseau (`net/`), l'API graphique NVN sur Vulkan (`nvn/`), paramètres, entrées, mods, les contrôles tactiles et le panneau cloud Windows/Linux |
 | `updater/` | `mhguxx-relink-updater` : l'updater de GitHub release ; nos versions compilées sont distribuées via netdisk, il n'est donc pas utilisé pour elles |
 | `docs/` | `STATUS.md` : avancement, notes de conception, découvertes de rétro-ingénierie, options de débogage ; `TOUCH-CONTROLS.md`, `FEDERATION.md`, `FEDERATION-V3.md`, `RELEASE-V3.md`, `SETTINGS_UI.md` |
 | `android/` | l'application Android : manifeste, activités Java (dont l'écran MHGU CLOUD et les convertisseurs `mhsave`), JAR cloud dans `android/libs/` et la compilation de l'APK (`apk.mk`) |
 | `ohos/` | le port HarmonyOS (OHOS) : règles de compilation du runtime (`ohos/ohos.mk`), le projet de lanceur HAP (`ohos/mhgu-hap/`), scripts de compilation/signature et notes de validation/parité (`ohos/docs/`, `docs/PORT-OHOS-MIGRATION.md`, `docs/PARITY-ANDROID-OHOS.md`) |
 | `server/` | les serveurs hub (LDN) pour le multijoueur en ligne : `server/original/` (serveur Go d'origine, [compiler et lancer](server/original/README.md)) et `server/federated/` (fédération MHGF v3 en Go, Python et Rust) ; vue d'ensemble dans [server/README.md](server/README.md) |
-| `cloud/` | MHGU CLOUD : crate Rust Windows (`cloud/pc`), convertisseurs et tests Java, avis de dépendances dans `cloud/licenses/` et le guide [cloud/README.md](cloud/README.md) |
+| `cloud/` | MHGU CLOUD : crate Rust de bureau (Windows/Linux, `cloud/pc`), convertisseurs et tests Java, avis de dépendances dans `cloud/licenses/` et le guide [cloud/README.md](cloud/README.md) |
 | `tests/` | tests réservés à l'hôte (paramètres, menu des paramètres, traductions) qui n'ont besoin d'aucun fichier de jeu |
 | `third_party/` | sources épinglées des bibliothèques compilées dedans (SDL3, shaderc, FFmpeg, ImGui, FSR) |
 | `extras/` | `cheats/` : fichiers de triche que les joueurs peuvent copier dans leur dossier `cheats` ; `pipelines.list` ; `touch-icons/` : les 32 jeux d'icônes des contrôles tactiles (GPL-3.0-only, voir [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md)) |

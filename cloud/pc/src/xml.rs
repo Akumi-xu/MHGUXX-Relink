@@ -455,6 +455,31 @@ mod tests {
     }
 
     #[test]
+    fn relink_xth_and_unprefixed_archives_are_all_listed() {
+        let xml = r#"<multistatus xmlns="DAV:">
+          <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/Relink_MHGU_1730000000000.zip</href></response>
+          <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/OHOS_MHGU_1730000000001.zip</href></response>
+          <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/Android_MHGU_1730000000002.zip</href></response>
+          <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/PC_MHGU_20261129_120000.zip</href></response>
+          <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/MHGU_1730000000003.zip</href></response>
+          <response><href>/dav/MH%E5%AD%98%E6%A1%A3/MHGU/system.zip</href></response>
+        </multistatus>"#;
+        let files = parse_propfind(xml.as_bytes(), "MHGU", 100).unwrap();
+        let names = names(&files);
+        assert_eq!(names.len(), 6);
+        for expected in [
+            "Relink_MHGU_1730000000000.zip",
+            "OHOS_MHGU_1730000000001.zip",
+            "Android_MHGU_1730000000002.zip",
+            "PC_MHGU_20261129_120000.zip",
+            "MHGU_1730000000003.zip",
+            "system.zip",
+        ] {
+            assert!(names.contains(&expected), "missing {expected}: {names:?}");
+        }
+    }
+
+    #[test]
     fn dtds_and_entity_declarations_are_rejected() {
         let xml = br#"<!DOCTYPE x [<!ENTITY boom "boom">]><multistatus><response><href>x</href></response></multistatus>"#;
         assert!(parse_propfind(xml, "MHGU", 10).unwrap_err().message().contains("声明"));

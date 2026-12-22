@@ -22,9 +22,9 @@ function stamp(): string {
     + p(d.getMinutes()) + p(d.getSeconds());
 }
 
-// 上传文件名：OHOS_MHGU_<毫秒>.zip（按平台加前缀，云端一眼分清来源）
+// 上传文件名：Relink_MHGU_<毫秒>.zip（各平台统一前缀；XTH 的 OHOS_/Android_/PC_ 与无前缀旧包仍可列出/下载）
 export function snapshotName(): string {
-  return 'OHOS_' + CLOUD_FOLDER_MHGU + '_' + Date.now() + '.zip';
+  return 'Relink_' + CLOUD_FOLDER_MHGU + '_' + Date.now() + '.zip';
 }
 
 // 手动备份用的时间戳文件名

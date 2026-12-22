@@ -4,7 +4,8 @@ usage: python tools/dist.py <build dir> <out dir> <windows|linux> <version> [--b
 
 Windows: <out>/Windows-MHGUXX-Relink.<version>.zip; Linux: <out>/Linux-MHGUXX-Relink.<version>.tar.gz (the programs
 keep their executable permission). Inside, one folder of the same name holds what a player copies: the game, its code
-library, the updater, the DLLs (Windows), pipelines.list, licenses/, bonus/system (--bonus: the donor save of the free downloads) and
+library, the updater, the DLLs (Windows) / libmhgu_cloud.so (Linux cloud saves), pipelines.list, licenses/, bonus/system
+(--bonus: the donor save of the free downloads) and
 the empty data/, mods/ and cheats/ folders, with a note in data/ of what goes there. Nothing else of the build folder:
 not its game files, mods, settings, caches or log. The updater (updater/updater.c) installs the same archive, leaving
 data/, mods/, cheats/ and bonus/ alone. Prints the archive's size and SHA-256: GitHub shows that digest for the upload.
@@ -28,7 +29,7 @@ def files(build, platform):
         extra = sorted(n for n in os.listdir(build) if n.lower().endswith('.dll') and n not in programs)
     else:
         programs = ['mhguxx-relink', 'mhgugame.so', 'mhguxx-relink-updater']
-        extra = []
+        extra = ['libmhgu_cloud.so']
     out = []
     for n in programs + extra:
         p = os.path.join(build, n)

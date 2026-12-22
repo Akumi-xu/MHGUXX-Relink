@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-#ifdef MHGU_CLOUD_WINDOWS
+#ifdef MHGU_CLOUD_PC
 #include "cloud_panel.h"
 #endif
 #include "imgui.h"
@@ -1598,7 +1598,7 @@ void overlay_frame(void *cpu) {
         g_last_ns = 0;
         return;
     }
-#ifdef MHGU_CLOUD_WINDOWS
+#ifdef MHGU_CLOUD_PC
     // The bundled subset lacks some cloud labels and names. Merge before NewFrame.
     static ImFont *cloud_font;
     if (cloud_visible() && g_ui_font && cloud_font != g_ui_font) {
