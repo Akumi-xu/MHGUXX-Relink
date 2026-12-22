@@ -364,6 +364,87 @@ static napi_value Stop(napi_env env, napi_callback_info info) {
 }
 
 EXTERN_C_START
+
+// ---- zip method 8 条目的 raw inflate（兼容 XTH 打包的压缩存档）----
+// zlib 符号从 libmhgucore.so 里 dlsym（游戏核心链接了 zlib）；z_stream 用标准 64 位布局。
+struct MhguZStream {
+  const unsigned char* next_in; unsigned int avail_in; unsigned long total_in;
+  unsigned char* next_out; unsigned int avail_out; unsigned long total_out;
+  const char* msg; void* state;
+  void* (*zalloc)(void*, unsigned int, unsigned int);
+  void (*zfree)(void*, void*);
+  void* opaque;
+  int data_type; unsigned long adler; unsigned long reserved;
+};
+
+static napi_value ZipInflate(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1] = {nullptr};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  void* in = nullptr;
+  size_t inLen = 0;
+  if (argc < 1 || !g_core ||
+      napi_get_arraybuffer_info(env, argv[0], &in, &inLen) != napi_ok || !in || inLen == 0) {
+    napi_throw_error(env, nullptr, "zipInflate: bad input");
+    return nullptr;
+  }
+  auto init2 = reinterpret_cast<int (*)(MhguZStream*, int, const char*, int)>(dlsym(g_core, "inflateInit2_"));
+  auto inf = reinterpret_cast<int (*)(MhguZStream*, int)>(dlsym(g_core, "inflate"));
+  auto endf = reinterpret_cast<int (*)(MhguZStream*)>(dlsym(g_core, "inflateEnd"));
+  if (!init2 || !inf || !endf) {
+    napi_throw_error(env, nullptr, "zipInflate: zlib symbols not found");
+    return nullptr;
+  }
+  size_t cap = inLen * 24 + 4096;
+  auto* out = (unsigned char*)malloc(cap);
+  if (!out) return nullptr;
+  MhguZStream zs;
+  memset(&zs, 0, sizeof zs);
+  zs.next_in = (const unsigned char*)in;
+  zs.avail_in = (unsigned int)inLen;
+  zs.next_out = out;
+  zs.avail_out = (unsigned int)cap;
+  if (init2(&zs, -15 /*raw deflate*/, "1", (int)sizeof(MhguZStream)) != 0) {
+    free(out);
+    endf(&zs);
+    napi_throw_error(env, nullptr, "zipInflate: init failed");
+    return nullptr;
+  }
+  // 扩容循环：Z_OK 且输出耗尽就扩容续解；Z_STREAM_END 完成
+  while (true) {
+    int rc = inf(&zs, 4 /*Z_FINISH*/);
+    if (rc == 0 /*Z_OK*/) {
+      if (zs.avail_out == 0) {
+        size_t used = zs.next_out - out;
+        cap *= 2;
+        auto* bigger = (unsigned char*)realloc(out, cap);
+        if (!bigger) { endf(&zs); free(out); napi_throw_error(env, nullptr, "oom"); return nullptr; }
+        out = bigger;
+        zs.next_out = out + used;
+        zs.avail_out = (unsigned int)(cap - used);
+        continue;
+      }
+      if (zs.avail_in == 0) break;  // 输入耗尽
+      continue;
+    }
+    if (rc == 1 /*Z_STREAM_END*/) break;
+    endf(&zs);
+    free(out);
+    napi_throw_error(env, nullptr, "zipInflate: inflate failed");
+    return nullptr;
+  }
+  endf(&zs);
+  void* outData = nullptr;
+  napi_value ab = nullptr;
+  if (napi_create_arraybuffer(env, zs.total_out, &outData, &ab) != napi_ok) {
+    free(out);
+    return nullptr;
+  }
+  memcpy(outData, out, zs.total_out);
+  free(out);
+  return ab;
+}
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor desc[] = {
     {"setHome", nullptr, SetHome, nullptr, nullptr, nullptr, napi_default, nullptr},
@@ -383,6 +464,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     {"pullError", nullptr, PullError, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"start", nullptr, Start, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"stop", nullptr, Stop, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"zipInflate", nullptr, ZipInflate, nullptr, nullptr, nullptr, napi_default, nullptr},
   };
   napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
   return exports;

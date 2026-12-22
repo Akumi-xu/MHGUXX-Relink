@@ -2,6 +2,7 @@
 // ZIP 格式与安卓 ZipExporter 一致：单个未压缩的 `system` 条目，5,159,900 字节（0x4eb8bc）。
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
+import mhgu from 'libmhgu.so';
 import { WebDavClient } from './WebDav';
 
 const DECODER: util.TextDecoder = new util.TextDecoder();
@@ -20,9 +21,9 @@ function stamp(): string {
     + p(d.getMinutes()) + p(d.getSeconds());
 }
 
-// 与安卓一致的上传文件名：Android_MHGU_<毫秒>.zip
+// 上传文件名：OHOS_MHGU_<毫秒>.zip（与 XTH 端上传的命名一致，云端一眼分清来源）
 export function snapshotName(): string {
-  return 'Android_' + CLOUD_FOLDER_MHGU + '_' + Date.now() + '.zip';
+  return 'OHOS_' + CLOUD_FOLDER_MHGU + '_' + Date.now() + '.zip';
 }
 
 // 手动备份用的时间戳文件名
@@ -99,13 +100,32 @@ export class SaveArchive {
       const name: string = DECODER.decodeToString(data.subarray(p + 46, p + 46 + nameLen));
       const lh: number = dv.getUint32(p + 42, true);
       if (name === wantEntry && lh + 30 <= data.length && dv.getUint32(lh, true) === 0x04034b50) {
-        if (method !== 0 || comp !== size) throw new ZipFormatError('只接受未压缩的 system 条目');
+        // method 0 = stored（自家/安卓打包）；method 8 = deflate（XTH 早期版本打包的，兼容读取）
+        if (method !== 0 && method !== 8) {
+          try {
+            const lf = fs.openSync(mhgu.getEnv('MHGU_HOME') + '/mhgu_sec.log',
+              fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
+            fs.writeSync(lf.fd, '[' + new Date().toLocaleString() + '] [zip] parse FAIL method=' + method +
+              ' comp=' + comp + ' size=' + size + '\n');
+            fs.closeSync(lf.fd);
+          } catch (e0) { /* ignore */ }
+          throw new ZipFormatError('只接受未压缩的 system 条目');
+        }
+        if (method === 0 && comp !== size) throw new ZipFormatError('只接受未压缩的 system 条目');
         if (size !== MHGU_SAVE_SIZE) throw new ZipFormatError('system 大小不是 5,159,100 字节');
         const lnLen: number = dv.getUint16(lh + 26, true);
         const lxLen: number = dv.getUint16(lh + 28, true);
         const start: number = lh + 30 + lnLen + lxLen;
-        if (start + size > data.length) throw new ZipFormatError('ZIP 数据越界');
-        return data.slice(start, start + size);
+        if (start + comp > data.length) throw new ZipFormatError('ZIP 数据越界');
+        const packed: Uint8Array = data.slice(start, start + comp);
+        if (method === 8) {
+          const ab: ArrayBuffer = new ArrayBuffer(packed.byteLength);
+          new Uint8Array(ab).set(packed);
+          const plain: Uint8Array = mhgu.zipInflate(ab);
+          if (plain.length !== size) throw new ZipFormatError('deflate 解压长度不符');
+          return plain;
+        }
+        return packed;
       }
       p += 46 + nameLen + extraLen + commentLen;
     }

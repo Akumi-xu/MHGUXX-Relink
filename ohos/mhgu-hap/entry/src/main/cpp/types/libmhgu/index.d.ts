@@ -18,3 +18,4 @@ export const getEnv: (key: string) => string;
 
 // ArkTS 每 2 秒推送电池温度(0.1°C)与 thermal level（overlay 温度显示）
 export const thermal: (tempTenths: number, level: number) => void;
+export const zipInflate: (data: ArrayBuffer) => Uint8Array;
