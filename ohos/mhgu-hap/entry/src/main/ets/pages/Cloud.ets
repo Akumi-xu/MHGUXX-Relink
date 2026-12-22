@@ -92,7 +92,8 @@ struct Cloud {
     this.homeDir = nativeHome.length > 0 ? nativeHome : c.filesDir + '/home';
     this.archiveDir = this.homeDir + '/MHGUCloud/archives';
     try {
-      fs.mkdirSync(this.archiveDir, true);
+      try { fs.accessSync(this.archiveDir); } catch (e0) { fs.mkdirSync(this.archiveDir, true); }
+      // 目录已存在（第二次进云面板）时 mkdirSync 有的版本仍抛 "File exists"：预检后只在缺失时建。
       this.store = preferences.getPreferencesSync(c, { name: PREF_STORE });
       this.email = String(this.store.getSync(K_EMAIL, ''));
       const dec: DecryptResult = await decryptSecretEx(String(this.store.getSync(K_PASSWORD, '')));

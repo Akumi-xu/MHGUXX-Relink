@@ -250,13 +250,17 @@ private startThermalPoll(): void {
     try {
       this.halt('restart');
       if (c !== null) {
-        // 重启自身：Want 指向本 ability（安卓 RestartActivity.relaunch 的等价物）
+        // 重启自身：launchMode 是 standard（module.json5 未配），先让系统新建一个本 ability 的实例，
+        // 500ms 后结束当前实例 —— 得到真正的重启。UIAbilityContext.restartApp() 在部分系统版本上
+        // 会被拒绝（实测表现为游戏停止后应用直接退出，不再拉起）。
         const want: Want = {
           bundleName: c.abilityInfo.bundleName,
           abilityName: c.abilityInfo.name,
         };
-        c.restartApp(want).catch((e: Object) => {
-          hilog.error(DOMAIN, TAG, 'restartApp rejected: %{public}s', this.err(e));
+        c.startAbility(want).then(() => {
+          setTimeout(() => { try { c.terminateSelf(); } catch (e1) { /* already gone */ } }, 500);
+        }).catch((e: Object) => {
+          hilog.error(DOMAIN, TAG, 'restart via startAbility failed: %{public}s', this.err(e));
           this.status = '重启失败，请手动退出再打开';
         });
       }
