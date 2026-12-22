@@ -92,6 +92,7 @@ static void redirect_stderr(void) {
     // grant (MHGU_HOME) is not reachable from hdc, so a crash there used to leave an unreadable log.
     char path[1100];
     snprintf(path, sizeof path, "%s", "/data/storage/el2/base/haps/entry/files/mhgu_stderr.log");
+
     // 追加模式：崩溃后下次启动不能把上一次的现场覆盖掉。每次启动打一条分隔线。
     if (freopen(path, "a", stderr)) {
         setvbuf(stderr, NULL, _IONBF, 0);

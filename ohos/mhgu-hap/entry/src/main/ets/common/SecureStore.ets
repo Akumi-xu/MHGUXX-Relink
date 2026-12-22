@@ -21,7 +21,7 @@ const SECLOG = (m: string): void => {
 
 const B64: util.Base64Helper = new util.Base64Helper();
 const ENCODER: util.TextEncoder = new util.TextEncoder();
-const DECODER: util.TextDecoder = new util.TextDecoder();
+const DECODER: util.TextDecoder = new util.TextDecoder('utf-8');
 
 export async function encryptSecret(plain: string): Promise<string> {
   if (plain.length === 0) return '';
