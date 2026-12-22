@@ -185,7 +185,9 @@ struct Cloud {
   }
 
   private zipPath(): string {
-    return this.homeDir + '/saves/save_0/system';
+    // 大小写必须与 MHGU_SAVE_DIR 一致（.../Saves/save_0/system）：OHOS 文件系统区分大小写，
+    // 小写 'saves' 读不到存档，备份时从这里开始整条链路失败。
+    return this.homeDir + '/Saves/save_0/system';
   }
 
   // 与安卓 CloudCore 同一个命名：Android_MHGU_<毫秒>.zip（两端上传的文件在云端一眼能分清来源）

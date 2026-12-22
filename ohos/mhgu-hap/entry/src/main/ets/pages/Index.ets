@@ -246,10 +246,11 @@ private startThermalPoll(): void {
   // 重启整个应用（安卓 RestartActivity 等价物）：UIAbilityContext.restartApp 由系统重拉进程
   private restartApp(): void {
     const c = this.ctx;
-    probe(c, 'restartApp requested');
+    if (c === null) return;
     try {
-      this.halt('restart');
-      if (c !== null) {
+      // 对齐 XTH 的 restartAppNow：不 halt 游戏（面板的「保存并重启」在 native 侧已保存），
+      // 主线程直接 restartApp —— 先 halt 会破坏运行状态导致 restartApp 被拒（表现为只退出不重启）。
+      {
         // 重启自身：launchMode 是 standard（module.json5 未配），先让系统新建一个本 ability 的实例，
         // 500ms 后结束当前实例 —— 得到真正的重启。UIAbilityContext.restartApp() 在部分系统版本上
         // 会被拒绝（实测表现为游戏停止后应用直接退出，不再拉起）。
@@ -257,10 +258,10 @@ private startThermalPoll(): void {
           bundleName: c.abilityInfo.bundleName,
           abilityName: c.abilityInfo.name,
         };
-        c.startAbility(want).then(() => {
-          setTimeout(() => { try { c.terminateSelf(); } catch (e1) { /* already gone */ } }, 500);
+        c.restartApp(want).then(() => {
+          probe(c, 'restartApp ok');
         }).catch((e: Object) => {
-          hilog.error(DOMAIN, TAG, 'restart via startAbility failed: %{public}s', this.err(e));
+          probe(c, 'restartApp failed: ' + this.err(e));
           this.status = '重启失败，请手动退出再打开';
         });
       }
