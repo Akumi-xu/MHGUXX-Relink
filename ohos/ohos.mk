@@ -93,7 +93,7 @@ LDFLAGS  := -shared -fPIC -fuse-ld=lld -Wl,--no-undefined -Wl,-soname,libmhgucor
             -Wl,--whole-archive $(FFMPEG_LIB)/libavformat.a $(FFMPEG_LIB)/libavcodec.a $(FFMPEG_LIB)/libavutil.a \
             -Wl,--no-whole-archive $(SHADERC_LIBS) $(ZLIB_LIB) $(ZSTD_LIBS) $(SDL_LIBS) $(OHOS_SYS_LIBS) -lz -ldl -lm -lpthread
 
-GAMELIB_LDFLAGS := -shared -fPIC -fuse-ld=lld $(PAGE16) -L$(B)/lib -lmhgucore
+GAMELIB_LDFLAGS := -shared -fPIC -fuse-ld=lld -Wl,-soname,libmhgugame.so -Wl,--no-undefined $(PAGE16) -L$(B)/lib -lmhgucore
 UPD_LDFLAGS     :=
 
 # (the PC `licenses` bundle wants FFmpeg.txt, which depends on the bundled FFmpeg's build stamp; the HAP ships no
