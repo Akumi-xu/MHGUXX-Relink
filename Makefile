@@ -422,6 +422,8 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame -Wl,--export=on_nop tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-patch
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_patch_mod.c -o $(O)/runtime-mod-test/mods/wasm-patch/mod.wasm
+	@mkdir -p $(O)/runtime-mod-test/mods/wasm-p4
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_frame -Wl,--export=wasm_hud tests/wasm_p4_mod.c -o $(O)/runtime-mod-test/mods/wasm-p4/mod.wasm
 	@if [ -n "$(WAMRC)" ] && [ -x "$(WAMRC)" ]; then mkdir -p $(O)/runtime-mod-test/mods/wasm-aot && cp $(O)/runtime-mod-test/mods/wasm-test/mod.wasm $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm && "$(WAMRC)" -o $(O)/runtime-mod-test/mods/wasm-aot/mod.aot $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm >/dev/null; echo "wasm-aot built with $(WAMRC)"; else echo "WAMRC not found: AOT test skipped"; fi
 endif
 	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)

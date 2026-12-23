@@ -238,6 +238,7 @@ before = other
     -Wl,--export=rmod_init -Wl,--export=on_hit main.c -o wasm-hello.wasm
   ```
 - 导出：`rmod_init() -> i32`（0 成功）、hook `fn(i32 call_id)`、event `fn(i32 kind)`、action/panel `fn()`。
+- WASM 输入/键位/网络/HUD：`rm_input_down/pressed/released/key_pressed/mouse/mouse_free`、`rm_keybind_rows_count/row/get/mod/set`、`rm_net_tcp_*`/`rm_net_udp_*`/`rm_net_close/resolve`、`rm_ui_panel_ex`（HUD 参数）；与 Lua/native API 语义一致（键位行名/`Pad A` 约定见 §7.7）。
 - import 模块 `rm` 列表见头文件：`rm_log`、`rm_notify`、`rm_setting_bool/int/text/float/choice/action`、`rm_setting_locale`、`rm_config_get_bool/int/text/float`、`rm_hook_add/remove/add_addr`、`rm_insn_add/remove/skip`、`rm_event_add/remove`、`rm_call_arg/set_arg/result/set_result/next/skip`、`rm_guest_read/write_bytes`、`rm_guest_call/rm_guest_call8/rm_guest_alloc/rm_guest_free/rm_guest_exec/rm_guest_scan`、`rm_game_base`、`rm_mod_loaded/mod_version`、`rm_point_addr`、`rm_patch_add/remove`、`rm_ui_panel/rm_ui_panel_remove/rm_ui_text/rm_ui_button/rm_ui_checkbox/rm_ui_slider/rm_ui_input/rm_ui_select`。
 - Rust no_std 示例：[`examples/wasm-rust`](../sdk/runtime-mod/examples/wasm-rust)（`rustup target add wasm32-unknown-unknown`，`./build.sh`；`#[link(wasm_import_module = "rm")]`）。
 - AOT：`sdk/runtime-mod/fetch_wamrc.sh` 取预编译 `wamrc` 2.3.0；`wamrc -o mod.aot mod.wasm`（Android：`wamrc --target=aarch64 -o mod.aarch64.aot mod.wasm`）；manifest 同时给 `wasm = mod.wasm`（fallback）和 `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；运行时按主机架构优先 AOT，缺省回退 wasm；日志 `backend=aot|wasm`。
@@ -267,7 +268,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，399 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，408 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

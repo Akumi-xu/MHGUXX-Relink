@@ -1440,6 +1440,41 @@ static void test_memory_patches(void) {
 #endif
 
 #if defined(__linux__)
+static void test_wasm_p4(void) {
+    printf("\n== P4.3 WASM parity: keybinds, TCP/UDP loopback, HUD panel, input snapshot ==\n");
+    const char *ids[] = {"wasm-p4"};
+    g_in_mouse_free = 0;
+    g_notify_count = 0;
+    g_notice_title[0] = 0;
+    g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("wasm-p4: loaded=%d failed=%d err=%s panels=%d\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), runtime_mods_ui_panel_count());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_ui_panel_count() == 1 && runtime_mods_ui_panel_input(0) == 0);
+    float px = 0, py = 0, pw = 0, ph = 0;
+    CHECK(runtime_mods_ui_panel_pos(0, &px, &py) == 1 && px == 120.0f && py == 40.0f);
+    CHECK(runtime_mods_ui_panel_size(0, &pw, &ph) == 1 && pw == 160.0f && ph == 48.0f);
+    RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider, test_ui_input, test_ui_select,
+                       test_ui_table, test_ui_tree, test_ui_tree_end, test_ui_space, test_ui_rect, test_ui_line,
+                       test_ui_text_at, test_ui_image, test_ui_image_at, test_ui_progress, test_ui_content_w, test_ui_content_h};
+    g_ui_text_seen[0] = 0;
+    rm_ui_draw_bind(&ops);
+    CHECK(runtime_mods_ui_panel_draw(0) == 0);
+    rm_ui_draw_bind(NULL);
+    CHECK(!strcmp(g_ui_text_seen, "wasm hud"));
+    g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000; g_in_key = 44;
+    memset(&g_in_mouse, 0, sizeof g_in_mouse);
+    g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
+    runtime_mods_frame(0.016f);
+    printf("wasm-p4 notify=%d '%s/%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_title, g_notice_text, g_in_mouse_free,
+           runtime_mods_error_count("wasm-p4"));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm-p4") && !strcmp(g_notice_text, "input-ok"));
+    CHECK(g_in_mouse_free == 0);
+    CHECK(runtime_mods_error_count("wasm-p4") == 0);
+    stop();
+}
+
 static void test_wasm_aot(void) {
     printf("\n== WASM AOT (wamrc .aot loaded via aot_x86_64=) ==\n");
     if (access("obj/runtime-mod-test/mods/wasm-aot/mod.aot", F_OK) != 0) {
@@ -1447,6 +1482,7 @@ static void test_wasm_aot(void) {
         return;
     }
     mod("wasm-aot", "kind = wasm\nwasm = mod.wasm\naot_x86_64 = mod.aot\n[dependencies]\ndep-lib = >=2.0.0\n", "");
+    mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");
     const char *ids[] = {"wasm-aot", "dep-lib"};
     const char *want[] = {"dep-lib", "wasm-aot"};
     start(ids, 2);
@@ -1946,6 +1982,7 @@ int main(int argc, char **argv) {
     if (!(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1')) {
         test_wasm();
         test_wasm_aot();
+    test_wasm_p4();
     } else {
         printf("\n(skipping WASM tests: RM_TEST_SKIP_WASM=1; WAMR interp uses instructions valgrind cannot decode)\n");
     }

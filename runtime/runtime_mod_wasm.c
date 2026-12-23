@@ -419,6 +419,190 @@ static void n_setting_action(wasm_exec_env_t env, uint64_t *args) {
     free(id); free(page); free(label); free(help); free(fn);
     native_raw_set_return(rc);
 }
+// ---- P4.3 WASM parity: input / keybind / net / HUD panel (imports mirror the Lua/native APIs) ------------------
+static void *wasm_out(uint32_t p, uint32_t len) {
+    return (g_wasm && g_wasm->inst && p && len && wasm_runtime_validate_app_addr(g_wasm->inst, p, len))
+               ? wasm_runtime_addr_app_to_native(g_wasm->inst, p) : NULL;
+}
+static const char *const WASM_BIND_ROWS[] = {"MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Walk", "A", "B", "X", "Y",
+    "L", "R", "ZL", "ZR", "Plus", "Minus", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "LStick", "RStick", "ItemLeft", "ItemRight"};
+static void n_input_down(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, c, args);
+    native_raw_set_return(rm_host_input_down((int)c) ? 1u : 0u);
+}
+static void n_input_pressed(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, c, args);
+    native_raw_set_return(rm_host_input_pressed((int)c) ? 1u : 0u);
+}
+static void n_input_released(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, c, args);
+    native_raw_set_return(rm_host_input_released((int)c) ? 1u : 0u);
+}
+static void n_input_key_pressed(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    char buf[64]; void *out = wasm_out(bp, bl);
+    uint32_t rc = 0;
+    if (out && bl >= 2 && rm_host_input_key_pressed(buf, (int)sizeof buf)) { snprintf((char *)out, bl, "%s", buf); rc = 1; }
+    native_raw_set_return(rc);
+}
+static void n_input_mouse(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, xp, args); native_raw_get_arg(uint32_t, yp, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, ip, args);
+    native_raw_get_arg(uint32_t, dxp, args); native_raw_get_arg(uint32_t, dyp, args);
+    float x = 0, y = 0, dx = 0, dy = 0; uint32_t buttons = 0; int inside = 0;
+    rm_host_input_mouse(&x, &y, &buttons, &inside, &dx, &dy);
+    double gx = (double)x, gy = (double)y, gdx = (double)dx, gdy = (double)dy;
+    double *ox = wasm_out(xp, 8), *oy = wasm_out(yp, 8), *odx = wasm_out(dxp, 8), *ody = wasm_out(dyp, 8);
+    uint32_t *ob = wasm_out(bp, 4); int *oi = wasm_out(ip, 4);
+    if (ox) *ox = gx; if (oy) *oy = gy; if (odx) *odx = gdx; if (ody) *ody = gdy;
+    if (ob) *ob = buttons; if (oi) *oi = inside;
+    native_raw_set_return(0);
+}
+static void n_input_mouse_free(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, v, args);
+    rm_host_input_mouse_free((int)v); native_raw_set_return(0);
+}
+static void n_keybind_rows_count(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_set_return((uint32_t)(sizeof WASM_BIND_ROWS / sizeof *WASM_BIND_ROWS));
+}
+static void n_keybind_row(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, i, args); native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    void *out = wasm_out(bp, bl);
+    uint32_t rc = 0;
+    if (out && bl >= 2 && i < sizeof WASM_BIND_ROWS / sizeof *WASM_BIND_ROWS) { snprintf((char *)out, bl, "%s", WASM_BIND_ROWS[i]); rc = 1; }
+    native_raw_set_return(rc);
+}
+static void n_keybind_get(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, rp, args); native_raw_get_arg(uint32_t, rl, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    char *row = wasm_str(g_wasm, rp, rl); void *out = wasm_out(bp, bl);
+    int rc = -1;
+    if (row && out && bl >= 2) rc = rm_host_keybind_get(row, (char *)out, (int)bl);
+    free(row);
+    native_raw_set_return((uint32_t)rc);
+}
+static void n_keybind_mod(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, rp, args); native_raw_get_arg(uint32_t, rl, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    char *row = wasm_str(g_wasm, rp, rl); void *out = wasm_out(bp, bl);
+    int rc = -1;
+    if (row && out && bl >= 2) rc = rm_host_keybind_mod(row, (char *)out, (int)bl);
+    free(row);
+    native_raw_set_return((uint32_t)rc);
+}
+static void n_keybind_set(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, rp, args); native_raw_get_arg(uint32_t, rl, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    char *row = wasm_str(g_wasm, rp, rl), *keys = (kp && kl) ? wasm_str(g_wasm, kp, kl) : NULL;
+    int rc = -1;
+    if (row) rc = rm_host_keybind_set(row, keys);
+    free(row); free(keys);
+    native_raw_set_return((uint32_t)rc);
+}
+static void n_net_tcp_connect(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args);
+    native_raw_get_arg(uint32_t, port, args); native_raw_get_arg(uint32_t, to, args);
+    char *host = wasm_str(g_wasm, hp, hl);
+    int h = host ? rm_host_net_tcp_connect(host, (int)port, (int)to) : 0;
+    free(host);
+    native_raw_set_return((uint32_t)h);
+}
+static void n_net_tcp_listen(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, port, args); native_raw_get_arg(uint32_t, op, args);
+    int bound = 0, h = rm_host_net_tcp_listen((int)port, &bound);
+    int *o = wasm_out(op, 4); if (o) *o = bound;
+    native_raw_set_return((uint32_t)h);
+}
+static void n_net_accept(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, to, args);
+    native_raw_set_return((uint32_t)rm_host_net_accept((int)h, (int)to));
+}
+static void n_net_send(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    void *d = wasm_out(dp, dl);
+    int n = d ? rm_host_net_send((int)h, d, (int)dl) : -2;
+    native_raw_set_return((uint32_t)n);
+}
+static void n_net_recv(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, bp, args);
+    native_raw_get_arg(uint32_t, bl, args); native_raw_get_arg(uint32_t, to, args);
+    void *b = wasm_out(bp, bl);
+    int n = b ? rm_host_net_recv((int)h, b, (int)bl, (int)to) : -2;
+    native_raw_set_return((uint32_t)n);
+}
+static void n_net_udp_open(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, port, args); native_raw_get_arg(uint32_t, op, args);
+    int bound = 0, h = rm_host_net_udp_open((int)port, &bound);
+    int *o = wasm_out(op, 4); if (o) *o = bound;
+    native_raw_set_return((uint32_t)h);
+}
+static void n_net_sendto(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args);
+    native_raw_get_arg(uint32_t, port, args); native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *host = wasm_str(g_wasm, hp, hl); void *d = wasm_out(dp, dl);
+    int n = (host && d) ? rm_host_net_sendto((int)h, host, (int)port, d, (int)dl) : -2;
+    free(host);
+    native_raw_set_return((uint32_t)n);
+}
+static void n_net_recvfrom(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, bp, args);
+    native_raw_get_arg(uint32_t, bl, args); native_raw_get_arg(uint32_t, to, args);
+    native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args); native_raw_get_arg(uint32_t, pp, args);
+    void *b = wasm_out(bp, bl); char host[64] = ""; int port = 0;
+    int n = b ? rm_host_net_recvfrom((int)h, b, (int)bl, (int)to, host, (int)sizeof host, &port) : -2;
+    if (n >= 0) {
+        char *ho = wasm_out(hp, hl); if (ho && hl) snprintf(ho, hl, "%s", host);
+        int *po = wasm_out(pp, 4); if (po) *po = port;
+    }
+    native_raw_set_return((uint32_t)n);
+}
+static void n_net_close(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, h, args);
+    rm_host_net_close((int)h); native_raw_set_return(0);
+}
+static void n_net_resolve(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args);
+    native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, ol, args);
+    char *host = wasm_str(g_wasm, hp, hl); char ip[64] = ""; void *o = wasm_out(op, ol);
+    int rc = -1;
+    if (host && o && ol >= 8 && rm_host_net_resolve(host, ip, (int)sizeof ip) == 0) { snprintf((char *)o, ol, "%s", ip); rc = 0; }
+    free(host);
+    native_raw_set_return((uint32_t)rc);
+}
+static void n_ui_panel_ex(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
+    native_raw_get_arg(uint32_t, fp, args); native_raw_get_arg(uint32_t, fl, args);
+    native_raw_get_arg(uint32_t, input, args); native_raw_get_arg(uint32_t, has_pos, args);
+    native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
+    native_raw_get_arg(uint32_t, has_size, args); native_raw_get_arg(double, w, args); native_raw_get_arg(double, h, args);
+    char *title = wasm_str(g_wasm, tp, tl), *fn = wasm_str(g_wasm, fp, fl);
+    uint32_t rc = (uint32_t)-1;
+    if (title && fn) {
+        void *wfn = rm_wasm_lookup(g_wasm->owner, fn);
+        int hh = 0;
+        if (wfn && rm_host_ui_panel_add_ex(g_wasm->owner, title, 0, 0, NULL, NULL, 1, wfn, (int)input, (int)has_pos,
+                                           (float)x, (float)y, (int)has_size, (float)w, (float)h, &hh) == 0) rc = (uint32_t)hh;
+    }
+    free(title); free(fn);
+    native_raw_set_return(rc);
+}
 static void n_ui_panel(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
@@ -811,6 +995,28 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_insn_add", (void *)n_insn_add, NULL, NULL},
     {"rm_insn_skip", (void *)n_insn_skip, NULL, NULL},
     {"rm_ui_panel", (void *)n_ui_panel, NULL, NULL},
+    {"rm_ui_panel_ex", (void *)n_ui_panel_ex, NULL, NULL},
+    {"rm_input_down", (void *)n_input_down, NULL, NULL},
+    {"rm_input_pressed", (void *)n_input_pressed, NULL, NULL},
+    {"rm_input_released", (void *)n_input_released, NULL, NULL},
+    {"rm_input_key_pressed", (void *)n_input_key_pressed, NULL, NULL},
+    {"rm_input_mouse", (void *)n_input_mouse, NULL, NULL},
+    {"rm_input_mouse_free", (void *)n_input_mouse_free, NULL, NULL},
+    {"rm_keybind_rows_count", (void *)n_keybind_rows_count, NULL, NULL},
+    {"rm_keybind_row", (void *)n_keybind_row, NULL, NULL},
+    {"rm_keybind_get", (void *)n_keybind_get, NULL, NULL},
+    {"rm_keybind_mod", (void *)n_keybind_mod, NULL, NULL},
+    {"rm_keybind_set", (void *)n_keybind_set, NULL, NULL},
+    {"rm_net_tcp_connect", (void *)n_net_tcp_connect, NULL, NULL},
+    {"rm_net_tcp_listen", (void *)n_net_tcp_listen, NULL, NULL},
+    {"rm_net_accept", (void *)n_net_accept, NULL, NULL},
+    {"rm_net_send", (void *)n_net_send, NULL, NULL},
+    {"rm_net_recv", (void *)n_net_recv, NULL, NULL},
+    {"rm_net_udp_open", (void *)n_net_udp_open, NULL, NULL},
+    {"rm_net_sendto", (void *)n_net_sendto, NULL, NULL},
+    {"rm_net_recvfrom", (void *)n_net_recvfrom, NULL, NULL},
+    {"rm_net_close", (void *)n_net_close, NULL, NULL},
+    {"rm_net_resolve", (void *)n_net_resolve, NULL, NULL},
     {"rm_ui_panel_remove", (void *)n_ui_panel_remove, NULL, NULL},
     {"rm_ui_text", (void *)n_ui_text, NULL, NULL},
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},

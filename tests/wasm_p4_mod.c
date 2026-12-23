@@ -1,0 +1,53 @@
+// P4.3 WASM parity probe: input / keybind / TCP+UDP / HUD panel via rm_* imports.
+#include "rmod_wasm.h"
+#define S(x) (x), (int)(sizeof(x) - 1)
+
+typedef struct { double x, y, dx, dy; unsigned int buttons; int inside; } MouseOut;
+static int g_done;
+
+RM_EXPORT("wasm_hud") void wasm_hud(void) { rm_ui_text(S("wasm hud")); }
+
+RM_EXPORT("on_frame") void on_frame(int kind) {
+    if (kind != 1 || g_done) return;
+    g_done = 1;
+    MouseOut m = {0, 0, 0, 0, 0, 0};
+    rm_input_mouse(&m.x, &m.y, &m.buttons, &m.inside, &m.dx, &m.dy);
+    char key[32];
+    int kp = rm_input_key_pressed(key, (int)sizeof key);
+    int down = rm_input_down(44), pr = rm_input_pressed(44), pad = rm_input_down(0x2000);
+    rm_input_mouse_free(1);
+    if (down && pr && pad && kp && m.buttons == 1 && m.inside && m.x == 100.5 && key[0] == 'S')
+        rm_notify(S("wasm-p4"), S("input-ok"));
+    else
+        rm_notify(S("wasm-p4"), S("input-bad"));
+    rm_input_mouse_free(0);
+}
+
+RM_EXPORT("rmod_init") int rmod_init(void) {
+    if (rm_keybind_rows_count() != 23) return 2;
+    char row[32], kb[32];
+    if (!rm_keybind_row(0, row, (int)sizeof row) || row[0] != 'M') return 3;
+    if (rm_keybind_get(S("B"), kb, (int)sizeof kb) != 1 || kb[0] != 'S') return 4;
+    if (rm_keybind_set(S("B"), S("G")) != 1) return 5;
+    char mod[32];
+    if (rm_keybind_mod(S("B"), mod, (int)sizeof mod) != 1 || mod[0] != 'G') return 6;
+    if (rm_keybind_set(S("B"), 0, 0) != 1) return 7;
+    if (rm_keybind_mod(S("B"), mod, (int)sizeof mod) != 0) return 8;
+    int port = 0;
+    int ls = rm_net_tcp_listen(0, &port); if (ls <= 0) return 9;
+    int c = rm_net_tcp_connect(S("127.0.0.1"), port, 1000); if (c <= 0) return 10;
+    int s = rm_net_accept(ls, 1000); if (s <= 0) return 11;
+    if (rm_net_send(c, S("whello")) != 6) return 12;
+    char buf[32];
+    if (rm_net_recv(s, buf, 32, 1000) != 6 || buf[0] != 'w') return 13;
+    int u = rm_net_udp_open(0, &port); if (u <= 0) return 14;
+    if (rm_net_sendto(u, S("127.0.0.1"), port, S("wp")) != 2) return 15;
+    char rh[64]; int rp = 0;
+    if (rm_net_recvfrom(u, buf, 32, 1000, rh, (int)sizeof rh, &rp) != 2 || buf[0] != 'w') return 16;
+    rm_net_close(ls); rm_net_close(c); rm_net_close(s); rm_net_close(u);
+    char ip[32];
+    if (rm_net_resolve(S("localhost"), ip, (int)sizeof ip) != 0 || ip[0] != '1') return 17;
+    if (rm_ui_panel_ex(S("WASM HUD"), S("wasm_hud"), 0, 1, 120, 40, 1, 160, 48) <= 0) return 18;
+    if (rm_event_add(S("host.frame"), 0, S("on_frame")) < 1) return 19;
+    return 0;
+}

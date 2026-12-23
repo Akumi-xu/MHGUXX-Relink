@@ -67,6 +67,9 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.3 WASM 对等（已落地，本轮）**：`rmod_wasm.h` + imports 补齐：`rm_input_down/pressed/released/key_pressed/mouse/mouse_free`、`rm_keybind_rows_count/row/get/mod/set`、`rm_net_tcp_connect/listen/accept/send/recv`、`rm_net_udp_open/sendto/recvfrom`、`rm_net_close/resolve`、`rm_ui_panel_ex`（HUD 参数）。
+  - 测试：新增 `tests/wasm_p4_mod.c` + `test_wasm_p4`：WASM init 跑通 keybind 行/get/set/mod/restore、TCP/UDP 回环、`net_resolve`、HUD `rm_ui_panel_ex`；`host.frame` 回调读输入快照 → notify `wasm-p4/input-ok`；HUD 绘制 `wasm hud`；`test-runtime-mod` **408 checks** 双后端。
+  - 现在 **Lua / native (v9) / WASM** 三后端覆盖：hooks/events/patches/guest/asset/romfs/UI/纹理/自绘/输入/键位/网络/HUD；仍缺：native `guest_alloc/guest_free/guest_exec`（v9 未加；native 可直接宿主内存/代码）、WASM 摇杆/触摸、WASM 的 `ui_panel` HUD 参数已由 `rm_ui_panel_ex` 提供、WASM `guest_exec` 已有 import 但无专门测试。
 - **P4.3 native ABI v9 对等（已落地，本轮）**：`RM_NATIVE_API_VERSION = 9`，native mod 补齐本轮 Lua API：`input_down/pressed/released/key_pressed/mouse/mouse_free`、`keybind_rows/get/mod/set`、`net_tcp_connect/listen/accept/send/recv`、`net_udp_open/sendto/recvfrom`、`net_close`、`net_resolve`、`ui_panel_add_ex`（HUD 参数）；错误经 `api->last_error`。
   - 测试：新增 `tests/native_p4_mod.c` + `test_native_p4`：native init 跑通 keybind rows/get/set/mod/restore/未知行、`romfs_exists/read`、TCP/UDP 回环、`net_resolve`、HUD `ui_panel_add_ex`；`host.frame` 事件读输入快照 → `down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1`；HUD 绘制 `native hud` + progress；`test-runtime-mod` **399 checks** 双后端。
   - 缺口：WASM 的输入/键位/网络 imports 未接（WASM 已有 guest/asset/romfs/UI/纹理/自绘）；native 的 `romfs_read` 等已在 v8；HUD native/WASM also done via `ui_panel_add_ex`（WASM 仍旧 `rm_ui_panel`，无 HUD opts）；`guest_alloc/exec` native 仍缺（v9 未加；native 可直接用宿主内存/代码）。
