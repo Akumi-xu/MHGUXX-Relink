@@ -77,11 +77,14 @@ game = 1.4.0
 - 错误：Lua `pcall` 捕获；WASM trap 捕获；同一 mod 3 次错误禁用其钩子/事件/面板；管理页显示最近错误与 `kind=`。
 - 调试：`rm.log('info', ...)`；F1 → 模组 → 运行时模组（冲突/失败）；进程日志 `log.txt`；native 崩溃看 backtrace 与 exit 25；解释器统计 `MHGU_INTERP_STATS=1`。
 - 静态检查：`python3 sdk/runtime-mod/rmod_check.py runtime_mods/<id>`（未知 API/事件、locale 缺键、manifest/依赖、WASM magic 等）。
+- 脚手架（P3）：`python3 sdk/runtime-mod/rmod_new.py my-mod --kind lua|native|wasm [--dest DIR]`；native/wasm 会生成 `build.sh`（C 与 Rust 示例：[`examples/wasm-rust`](../sdk/runtime-mod/examples/wasm-rust)）。
+- 发布密钥/索引/安装（P3）：`rmod_pack.py keygen --out keys`（ed25519 密钥对）→ `pack ... --ed25519-key keys/ed25519.key` → `index repo/ --ed25519-pub keys/ed25519.pub` → `install repo/index.json my-mod --dest runtime_mods --ed25519-pub keys/ed25519.pub`（`--force` 覆盖；安装前校验 sha256/签名/rmod_check）。
 - 打包/校验（P3 starter）：
   ```sh
   python3 sdk/runtime-mod/rmod_pack.py pack runtime_mods/hello -o hello.rmod
   python3 sdk/runtime-mod/rmod_pack.py verify hello.rmod
-  python3 sdk/runtime-mod/rmod_pack.py pack runtime_mods/hello -o hello.rmod --key key.bin   # HMAC starter
-  python3 sdk/runtime-mod/rmod_pack.py verify hello.rmod --key key.bin
+  python3 sdk/runtime-mod/rmod_pack.py keygen --out keys
+  python3 sdk/runtime-mod/rmod_pack.py pack runtime_mods/hello -o hello.rmod --ed25519-key keys/ed25519.key
+  python3 sdk/runtime-mod/rmod_pack.py verify hello.rmod --ed25519-pub keys/ed25519.pub
   ```
-  详见 [`RUNTIME-MODS-PHASE3.md`](RUNTIME-MODS-PHASE3.md)（公钥签名/仓库索引为 P3 下一里程碑）。
+  详见 [`RUNTIME-MODS-PHASE3.md`](RUNTIME-MODS-PHASE3.md)。

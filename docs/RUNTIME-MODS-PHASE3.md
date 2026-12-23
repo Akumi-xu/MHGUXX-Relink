@@ -4,12 +4,12 @@
 
 ## 0. 进入 P3 前的已知缺口（不阻塞 P3 启动）
 
-1. **AOT**：已用官方预编译 `wamrc` 2.3.0 接入（`fetch_wamrc.sh`）；桌面 Fast-JIT + AOT、Android AOT 运行时均已构建；移动端实机验证待设备（见 Phase2 §1.2）。
+1. **AOT**：已用官方预编译 `wamrc` 2.3.0 接入（`fetch_wamrc.sh`）；桌面 Fast-JIT + AOT、Android AOT 运行时均已构建；移动端实机验证由项目方处理（见 Phase2 §1.2）。
 2. **移动端实机**：Android arm64 交叉构建通过、APK 产出；无设备/模拟器未实机运行；OHOS 无工具链（外部阻塞）；Android x86_64 未重编。
-3. **指令级钩子**：BEFORE/AFTER/skip 已落地；动态 ranges（不占共享 `interp_fns` 槽）与按 PC 截断块/JIT 集成未做（有钩子时全进程绕 JIT）。
-4. **自定义 UI**：仅文本/按钮面板；滑块/复选框/列表/输入框、每面板位置/大小持久化、动态顶层 tab、浮窗层级未做。
-5. **P1 外部项**：真实战斗 `game.hit` 触发（需自动进入任务夹具）、Windows 实测、OHOS 实机。
-6. **稳定性**：Lua/WASM/native 三后端仍缺统一 fuzz/回归夹具；真实游戏长时间运行（多 mod 同场）待压测。
+3. **指令级钩子**：BEFORE/AFTER/skip + RM 自有 forced-interpret 注册表（不占共享 `interp_fns`/`hooks` 槽）+ 动态 `interp.c` ranges + 按函数入口 JIT bypass 均已落地（真实游戏 BEFORE 验证；AFTER/skip 无头）。按 PC 截断块未做（钩子函数整函数走解释器，设计上等价；JIT 只对无钩子函数）。
+4. **自定义 UI**：文本/按钮/复选框/滑块面板 + overlay 输入捕获 + ImGui ini 位置/大小持久化已落地（真实游戏验证）；文本输入框/列表/树/动态顶层 F1 tab 未做——**决策**：自定义 UI 用独立 overlay 面板承载，不改 F1 顶层 tab 布局（控制器/几何/8 语言测试稳定），文档写明。
+5. **P1 外部项**：真实战斗 `game.hit` 触发、Windows 实测、OHOS 实机由项目方处理（外部）。
+6. **稳定性**：Lua/WASM/native 三后端 fuzz/长跑压测仍待做（P3 期间）。
 
 ## 1. P3 工作流
 
@@ -25,24 +25,33 @@
 - **仓库/索引**：`index.json`（id/version/api/game/deps/hash/signature）、安装/更新/回滚、冲突预检（用 `rmod_check` + 依赖求解）、离线/本地仓库。
 - **审核清单**：静态检查（`rmod_check`）、危险 API 标注（guest/patches/insn/native 等）、作者声明、变更日志、版本兼容（game version/api）。
 
-### P3-C Lua-on-WASM 评估
-- 目标：是否值得把 Lua 作为 WASM guest 运行（可移植/可审计 vs 当前信任模型下的性能/复杂度）。
-- 评估矩阵：LuaJIT（桌面，~5.1 ns/iter）/ Lua 5.4 / WASM Fast-JIT（~6.2 ns/iter）/ WASM interp（~63–68）/ Forge JIT（13.3–14.0）；WASM 内嵌 Lua（WAMR + Lua 5.4）可行性与体积；沙箱价值在信任模型下有限；建议：保持 Lua（宿主）与 WASM（独立）并行，不把 Lua-on-WASM 作为默认。
+### P3-C Lua-on-WASM 评估（结论：不设为默认）
+| 方案 | 性能（Phase0/实测） | 可移植 | 复杂度/体积 | 沙箱价值（信任模型下） |
+|---|---:|---|---|---|
+| 宿主 LuaJIT（桌面默认） | ~5.1 ns/iter（Phase0） | 桌面 Linux/Android? 当前桌面；Android 用 Lua 5.4 | 低（已有） | 低（信任模型） |
+| 宿主 Lua 5.4（Android/回退） | 与 LuaJIT 同量级偏低 | 全平台 | 低（已有） | 低 |
+| WASM Fast-JIT（桌面） | ~6.2 ns/iter（Phase0），实测 AOT/Fast-JIT 正常 | 跨平台（需 wasm 字节码/各架构 AOT） | 中（WAMR + 代码生成） | 中（边界/可移植；但信任模型下不依赖） |
+| WASM interp（Android 回退） | ~63–68 ns/iter | 全平台 | 低 | 中 |
+| Lua-on-WASM（WAMR + Lua 5.4） | 宿主机解+WASM 解释/编译叠加，预计低于宿主 LuaJIT | 可移植 | **高**（Lua 解释器+WASM 运行时+SDK/ABI/GC/分配器；体积/调试/错误模型复杂） | 有限（信任模型下无强需求） |
+| Forge JIT 插件（对照） | ~13.3–14.0 ns/iter 纯计算 | 桌面/Switch | 独立体系 | 不适用 |
+- **结论**：保持 **Lua（宿主，LuaJIT/Lua 5.4）与 WASM（WAMR；Fast-JIT/AOT）并行**，不把 Lua-on-WASM 作为默认或 P3 必做；若未来要求“不可信 mod 沙箱/审核分发”，可评估 WASM 作为推荐沙箱格式（Lua 源码静态检查 + WASM 运行），Lua 仍留宿主信任路径。
+- **AOT 评估**：已接入（预编译 wamrc 2.3.0）；移动端 AOT 是主要收益，桌面 Fast-JIT 足够；AOT 与架构/ABI 绑定 → 发布包按 `aot_x86_64`/`aot_aarch64` 附，`.wasm` fallback 必备。
 
-### P3-D `engine_modules` 并入 B 层预渲染阶段评估
-- 现状：引擎模块（FSR4 等）独立；B 层 `kind=native` 可做渲染/GPU 深度。
-- 评估：统一生命周期/崩溃归属/冲突/顺序 vs 保留独立；倾向保留独立，P3 仅做接口约定文档与共存测试。
+### P3-D `engine_modules` 并入 B 层预渲染阶段评估（结论：保留独立）
+- 现状：引擎模块（FSR4 等）独立（`engine_module.h`）；B 层 `kind=native` 提供宿主/GPU/渲染深度；RM 崩溃归因（exit 25）与冲突页不覆盖引擎模块。
+- 评估：并入 B 预渲染会牵动生命周期（加载/关闭）、崩溃归因（20/24/25 边界）、FSR4 自身 Vulkan 管线与设备管理、以及“不破坏 Forge/端口”约束；收益（统一顺序/冲突元数据）有限。
+- **结论**：保留独立引擎模块；P3 只做接口约定文档 + 共存 smoke（native mod + 引擎模块同场）；不把 FSR4 并入 RM B 层。
 
 ### P3-E 性能与稳定性收尾
 - 指令钩子动态 ranges/JIT 集成（让无钩子函数继续 JIT）；WASM AOT（LLVM 18/19）；移动端实机验证；真实战斗/任务夹具（P1 #13）；长跑/多 mod 压测；回归基线数值更新。
 
 ## 2. 里程碑
 
-- **P3.0（本轮启动）**：`RUNTIME-MODS-PHASE3.md` + `RUNTIME-MOD-AUTHORING.md` + `rmod_pack.py` + 示例（ui-panel、game-events）+ 测试；`rmod_check` 支持 `game.*` 事件；**AOT 用预编译 wamrc 接入**（`fetch_wamrc.sh` + manifest `aot_*` + 316 checks + 真实游戏 backend=aot + Android APK 重建）。
-- **P3.1**：`rmod_new.py` 脚手架 + 更多示例 + WASM Rust/Zig 模板；仓库索引/安装器原型。
-- **P3.2**：ed25519 签名 + 发布清单/审核工具；CI 化 `test-runtime-mods`。
-- **P3.3**：Lua-on-WASM 评估报告 + `engine_modules` 评估结论。
-- **P3.4**：Phase 2 收尾（动态 ranges/JIT 集成、UI 控件扩展、AOT/移动端实机、真实命中夹具）。
+- **P3.0（完成）**：`RUNTIME-MODS-PHASE3.md` + `RUNTIME-MOD-AUTHORING.md` + `rmod_pack.py` + 示例（ui-panel、game-events）+ 测试；`rmod_check` 支持 `game.*` 事件；**AOT 接入**（预编译 wamrc + `fetch_wamrc.sh` + manifest `aot_*` + 316 checks + 真实游戏 backend=aot + Android APK）。
+- **P3.1（完成）**：`rmod_new.py`（lua/native/wasm 脚手架 + build.sh + rmod_check）与 `tests/test_rmod_new.py`；`examples/wasm-rust`（no_std Rust，wasm32-unknown-unknown，真实游戏加载通过）；`rmod_check` 示例覆盖。
+- **P3.2（starter 完成）**：`rmod_pack.py` 新增 `keygen`（ed25519）、`--ed25519-key`/`--ed25519-pub` 签名校验、`index` 仓库索引、`install` 校验/解包/`--force`；legacy HMAC 保留；`tests/test_rmod_pack.py` 7 项；发布审核/CI 化仍可继续（P3.2+）。
+- **P3.3（完成）**：Lua-on-WASM 评估结论（不设默认，Lua/WASM 并行；见 P3-C）+ `engine_modules` 合并评估结论（保留独立；见 P3-D）+ AOT 评估。
+- **P3.4（后续）**：UI 文本输入/列表、动态 F1 tab（已决策用 overlay 面板替代）、长跑/多 mod 压测、发布审核清单迭代、CI 化 `test-runtime-mods`；移动端/真实命中/Windows/OHOS 实机由项目方处理。
 
 ## 3. 本轮已开始的 P3 交付
 

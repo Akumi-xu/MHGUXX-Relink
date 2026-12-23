@@ -45,3 +45,6 @@ server/federated/rust/target/
 *.egg-info/
 # the Windows cloud save crate's build folder (cloud/README.md)
 cloud/pc/target/
+
+# P3: Rust example build dir (wasm-rust.wasm itself is kept as a tiny built example artifact)
+sdk/runtime-mod/examples/wasm-rust/target/
