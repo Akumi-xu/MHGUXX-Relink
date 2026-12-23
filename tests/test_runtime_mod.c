@@ -30,11 +30,24 @@ uint32_t (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stub; the real ones are in
 uint32_t (*g_interp_insn_after)(Cpu *, uint32_t, uint32_t);
 int (*g_interp_insn_need_interp)(uint32_t entry);
 void interp_add_range(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; }
+static uint32_t g_fake_hle_next;
+uint32_t hle_try_alloc(uint32_t size) {
+    uint32_t a = g_fake_hle_next ? g_fake_hle_next : 0x240000u;
+    g_fake_hle_next = a + ((size + 63u) & ~63u);
+    return a;
+}
+static int g_interp_exec_runs;
+void interp_run(Cpu *c) {
+    g_interp_exec_runs++;
+    c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3];
+    if (c->r[13] && (c->r[13] & 0xF0000000u) == 0x10000000u)
+        c->r[0] += LD32(c->r[13]) + LD32(c->r[13] + 4) + LD32(c->r[13] + 8) + LD32(c->r[13] + 12);
+}
 
 static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
-        addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u) return dummy_fn;
+        addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -50,6 +63,7 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
     else if (c->pc == 0x5DA8FCu) c->r[0] += 100u;
     else if (c->pc == 0x267254u) c->r[0] = 7u;
+    else if (c->pc == 0x220000u) c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3] + LD32(c->r[13]) + LD32(c->r[13] + 4) + LD32(c->r[13] + 8) + LD32(c->r[13] + 12);
 }
 static Cpu *g_cur_cpu;
 Cpu *kernel_current_cpu(void) { return g_cur_cpu; }
@@ -305,6 +319,19 @@ static const char *LUA_RES_A = "rm.hook('game.hit', rm.AFTER, 10, function(c) rm
 static const char *LUA_RES_B = "rm.hook('game.hit', rm.AFTER, 0, function(c) rm.call_set_result(c, rm.call_result(c) + 2) end)\n";
 static const char *LUA_RES_OVER_A = "rm.hook('game.hit', rm.AFTER, 10, function(c) rm.call_set_result(c, 100) end)\n";
 static const char *LUA_RES_OVER_B = "rm.hook('game.hit', rm.AFTER, 0, function(c) rm.call_set_result(c, 200) end)\n";
+
+// P4 guest arena + 8-arg ABI + ARM execution (headless: interp_run stub sums args/stack; real game runs actual ARM bytes).
+static const char *LUA_GUEST_ALLOC =
+    "rm.hook('game.hit', rm.AFTER, 0, function(call)\n"
+    "  local a,e = rm.guest_alloc(128); if not a then error(e) end\n"
+    "  local b,e2 = rm.guest_alloc(128); if not b then error(e2) end\n"
+    "  if not rm.guest_free(a) then error('guest_free failed') end\n"
+    "  local c = rm.guest_alloc(64); if c ~= a then error('freed block not reused: '..tostring(a)..' vs '..tostring(c)) end\n"
+    "  local r1 = rm.guest_call(0x220000, 1,2,3,4,5,6,7,8)\n"
+    "  local r2 = rm.guest_exec(c, 1,2,3,4,5,6,7,8)\n"
+    "  rm.guest_free(b); rm.guest_free(c)\n"
+    "  rm.call_set_result(call, r1 + r2)\n"
+    "end)\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -1032,6 +1059,18 @@ static void test_limits(void) {
     stop();
 }
 
+static void test_guest_alloc_exec(void) {
+    printf("\n== P4 guest arena + guest_call 8 args + guest_exec (r0-r3 + 4 stack words) ==\n");
+    const char *ids[] = {"guest-alloc"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    uint32_t r = hit_call(5, 3, 2);
+    printf("guest_call/exec 8-arg sum: hit => %u (expected 72 = 36+36), errors=%d\n", r, runtime_mods_error_count("guest-alloc"));
+    CHECK(r == 72);
+    CHECK(runtime_mods_error_count("guest-alloc") == 0);
+    stop();
+}
+
 static void test_hook_write_merge(void) {
     printf("\n== two mods writing the same arg/result: RMW composes, identical merges, absolute overwrite records conflict ==\n");
     {
@@ -1450,6 +1489,7 @@ int main(int argc, char **argv) {
     mod("insn-skip", "", LUA_INSN_SKIP);
     mod("insn-after", "", LUA_INSN_AFTER);
     mod("ui-test", "", LUA_UI);
+    mod("guest-alloc", "", LUA_GUEST_ALLOC);
     mod("merge-a", "", LUA_MERGE_A); mod("merge-b", "", LUA_MERGE_B);
     mod("same-a", "", LUA_SAME_A); mod("same-b", "", LUA_SAME_B);
     mod("over-a", "", LUA_OVER_A); mod("over-b", "", LUA_OVER_B);
@@ -1466,6 +1506,7 @@ int main(int argc, char **argv) {
     test_f1_events();
     test_hook_chain();
     test_hook_write_merge();
+    test_guest_alloc_exec();
     test_short_replace_errors();
     test_init_failures();
     test_dependencies();

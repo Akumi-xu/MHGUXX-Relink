@@ -617,8 +617,8 @@ static int l_guest_call(lua_State *L) {
     if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xffffffffLL) return api_err(L, "guest_call: invalid guest address");
     int nargs = lua_gettop(L) - 1;
     if (nargs < 0) nargs = 0;
-    if (nargs > 4) return api_err(L, "guest_call: at most 4 arguments (r0..r3)");
-    uint32_t args[4] = {0, 0, 0, 0};
+    if (nargs > 8) return api_err(L, "guest_call: at most 8 arguments (r0..r3 + 4 stack words)");
+    uint32_t args[8] = {0};
     for (int i = 0; i < nargs; i++) {
         lua_Integer v;
         if (!arg_int(L, 2 + i, &v)) return api_err(L, "guest_call: argument %d must be integer", i);
@@ -626,6 +626,41 @@ static int l_guest_call(lua_State *L) {
     }
     uint32_t out = 0;
     if (rm_host_guest_call(m, (uint32_t)addr, args, nargs, &out) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)out);
+    return 1;
+}
+
+static int l_guest_alloc(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer size = 0;
+    if (!arg_int(L, 1, &size) || size < 1 || size > 16 * 1024 * 1024) return api_err(L, "guest_alloc: size 1..16MiB required");
+    uint32_t a = rm_host_guest_alloc(m, (uint32_t)size);
+    if (!a) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)a);
+    return 1;
+}
+static int l_guest_free(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer addr = 0;
+    if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xffffffffLL) return api_err(L, "guest_free: invalid guest address");
+    if (rm_host_guest_free(m, (uint32_t)addr) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_guest_exec(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer addr = 0;
+    if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xffffffffLL) return api_err(L, "guest_exec: invalid guest address");
+    int nargs = lua_gettop(L) - 1;
+    if (nargs > 8) return api_err(L, "guest_exec: at most 8 arguments (r0..r3 + 4 stack words)");
+    uint32_t args[8] = {0};
+    for (int i = 0; i < nargs; i++) {
+        lua_Integer v;
+        if (!arg_int(L, 2 + i, &v)) return api_err(L, "guest_exec: argument %d must be integer", i);
+        args[i] = (uint32_t)v;
+    }
+    uint32_t out = 0;
+    if (rm_host_guest_exec(m, (uint32_t)addr, args, nargs, &out) != 0) return api_err(L, "%s", rm_host_last_error());
     lua_pushinteger(L, (lua_Integer)out);
     return 1;
 }
@@ -785,6 +820,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"patch_add", l_patch_add},
         {"patch_remove", l_patch_remove},
         {"guest_call", l_guest_call},
+        {"guest_alloc", l_guest_alloc},
+        {"guest_free", l_guest_free},
+        {"guest_exec", l_guest_exec},
         {"guest_scan", l_guest_scan},
         {"point_addr", l_point_addr},
         {"game_base", l_game_base},

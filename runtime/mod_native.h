@@ -43,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 5
+#define RM_NATIVE_API_VERSION 6
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -130,6 +130,9 @@ struct RmHostApi {
     int (*guest_read_bytes)(const RmHostApi *api, uint32_t addr, void *out, int len);
     int (*guest_write_bytes)(const RmHostApi *api, uint32_t addr, const void *data, int len);
     int (*guest_call)(const RmHostApi *api, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
+    uint32_t (*guest_alloc)(const RmHostApi *api, uint32_t size);   // P4: zeroed guest block in the shared HLE heap
+    int (*guest_free)(const RmHostApi *api, uint32_t addr);          // P4: release a guest_alloc block (reused by later allocs)
+    int (*guest_exec)(const RmHostApi *api, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);  // P4: run ARM code in a guest_alloc block
     int (*guest_scan)(const RmHostApi *api, const void *pattern, int plen, uint32_t start, uint32_t size,
                       uint32_t *out, int max);
     int (*patch_add)(const RmHostApi *api, uint32_t addr, const void *bytes, int len, const char *label,

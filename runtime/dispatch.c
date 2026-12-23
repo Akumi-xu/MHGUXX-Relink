@@ -94,15 +94,24 @@ uint32_t guest_sym(const char *name) {
 }
 
 static uint32_t hle_next = HLE_HEAP;
-uint32_t hle_alloc(uint32_t size) {
+// Non-fatal variant: returns 0 when the shared 64MB HLE heap cannot fit the request (runtime mods' guest_alloc uses it;
+// Forge/HLE callers keep the historical FATAL behaviour through hle_alloc).
+uint32_t hle_try_alloc(uint32_t size) {
     static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+    uint32_t need = (size + 63) & ~63u;
+    if (need < 64) need = 64;
     pthread_mutex_lock(&m);
+    if (hle_next + need > HLE_HEAP + HLE_HEAP_SIZE) { pthread_mutex_unlock(&m); return 0; }
     uint32_t a = hle_next;
-    hle_next += (size + 63) & ~63u;
-    if (hle_next > HLE_HEAP + HLE_HEAP_SIZE) FATAL("HLE heap exhausted\n");
+    hle_next += need;
     pthread_mutex_unlock(&m);
-    plat_commit(GUEST_BASE + a, size);
-    memset(G2H(a), 0, size);
+    plat_commit(GUEST_BASE + a, need);
+    memset(G2H(a), 0, need);
+    return a;
+}
+uint32_t hle_alloc(uint32_t size) {
+    uint32_t a = hle_try_alloc(size);
+    if (!a) FATAL("HLE heap exhausted\n");
     return a;
 }
 

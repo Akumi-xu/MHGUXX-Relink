@@ -20,6 +20,19 @@ uint32_t (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stubs; real ones in runtim
 uint32_t (*g_interp_insn_after)(Cpu *, uint32_t, uint32_t);
 int (*g_interp_insn_need_interp)(uint32_t entry);
 void interp_add_range(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; }
+static uint32_t g_fake_hle_next;
+uint32_t hle_try_alloc(uint32_t size) {
+    uint32_t a = g_fake_hle_next ? g_fake_hle_next : 0x240000u;
+    g_fake_hle_next = a + ((size + 63u) & ~63u);
+    return a;
+}
+static int g_interp_exec_runs;
+void interp_run(Cpu *c) {
+    g_interp_exec_runs++;
+    c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3];
+    if (c->r[13] && (c->r[13] & 0xF0000000u) == 0x10000000u)
+        c->r[0] += LD32(c->r[13]) + LD32(c->r[13] + 4) + LD32(c->r[13] + 8) + LD32(c->r[13] + 12);
+}
 static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||

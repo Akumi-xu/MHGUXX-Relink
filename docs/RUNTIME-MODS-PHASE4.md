@@ -67,5 +67,9 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
-- P4.0 启动：本文档 + goal；P4.1 从 `RmUi` 扩展与图片/纹理/资源加载开始；P4.2 从 `guest_alloc/guest_exec/扩展 guest_call` 开始。
+- **P4.0 客机能力（已落地，本轮）**：
+  - `guest_call` 扩展为 **8 参数**（r0-r3 + 栈上 a4-a7，AAPCS；保留 4 参旧调用）；`rm.guest_alloc(size)` / `rm.guest_free(addr)`（HLE 共享堆上的可复用 guest 内存 arena，64B 对齐、1..16MiB/次、free 合并复用，耗尽返回错误不 FATAL）；`rm.guest_exec(addr [, a0..a7])` 在 `guest_alloc` 块内执行 ARM 代码（解释器/JIT；`bx lr` 返回到偶数哨兵；可调用重编译函数/HLE；游戏线程钩子/事件/动作内调用）。
+  - native ABI **v6**（新增 `guest_alloc/guest_free/guest_exec`）；Lua/WASM 同步（WASM 新 import：`rm_guest_call8`、`rm_guest_alloc`、`rm_guest_free`、`rm_guest_exec`）；`rmod_check` 已知 API 更新。
+  - 测试：`test-runtime-mod` **345 checks**（双后端）：`guest-alloc` 8 参 guest_call/exec 求和 72、free 后复用；真实游戏一次批处理启动：`guest-arm` 验证 `mov r0,#42`→42、`ldr r0,[sp]` 栈参数→0x1234、`mov+add`→12、`guest_alloc/free` 正常。
+  - 下一步：P4.1 UI/资源（自绘/图片/纹理/F1 自定义页/资源读取）、P4.2 内容（武器表逆向 + `mod-weapon` 示例，使用 guest_alloc/exec/扩展调用）；P4.0 剩余：guest 分配升级（游戏 heap/可配置分配器）、guest_exec 对游戏函数调用/异常/超时的更完整测试。
 - 既有 P1–P3 能力/测试保持：`test-runtime-mod` 342 checks（双后端）、`test-rmod-sdk`、`make ci`、`make leak-runtime-mod`、`benchmarks/`。

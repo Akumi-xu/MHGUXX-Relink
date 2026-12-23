@@ -58,7 +58,12 @@
 //   rm.event(name, [priority,] fn) -> handle / rm.event_remove(handle)
 //   rm.guest_read_u32(addr) / rm.guest_write_u32(addr, value)           mapped guest memory only
 //   rm.guest_read_bytes(addr, len) -> string / rm.guest_write_bytes(addr, string)   1..4096 bytes
-//   rm.guest_call(addr [, a0..a3]) -> r0 | nil, err                     call a recompiled function from a hook/event (game thread)
+//   rm.guest_call(addr [, a0..a7]) -> r0 | nil, err                     call a recompiled function from a hook/event (game thread);
+//                                                                    up to 8 args: r0-r3 + 4 stack words (AAPCS)
+//   rm.guest_alloc(size) -> addr | nil, err; rm.guest_free(addr)       guest memory arena (zeroed; HLE heap, freed blocks reused; never
+//                                                                    returned to the bump allocator; 1..16MiB/alloc)
+//   rm.guest_exec(addr [, a0..a7]) -> r0 | nil, err                    run ARM code inside a guest_alloc block (interpreter/JIT;
+//                                                                    same 8-arg ABI; game thread hook/event/action only)
 //   rm.guest_scan(pattern [, start [, size]]) -> {addr,...}             exact byte pattern, mapped pages, max 128 hits
 //   rm.point_addr(name) -> address | nil
 //   rm.patch_add(addr, bytes [, label]) -> handle | nil, err            1..64 bytes; data overlay OR code patch (switches the

@@ -16,7 +16,7 @@ KNOWN_API = {
     "config_get_text", "config_get_float", "hook", "hook_remove", "hook_insn", "insn_remove", "insn_skip", "event", "event_remove", "call_arg",
     "ui_panel", "ui_remove", "ui_text", "ui_button",
     "call_set_arg", "call_result", "call_set_result", "call_next", "call_skip", "guest_read_u32",
-    "guest_write_u32", "guest_read_bytes", "guest_write_bytes", "guest_call", "guest_scan", "point_addr",
+    "guest_write_u32", "guest_read_bytes", "guest_write_bytes", "guest_call", "guest_alloc", "guest_free", "guest_exec", "guest_scan", "point_addr",
     "patch_add", "patch_remove", "game_base",
     "mod_loaded", "mod_version", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",
 }

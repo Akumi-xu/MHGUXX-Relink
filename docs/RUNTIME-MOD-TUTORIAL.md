@@ -97,8 +97,8 @@ rm.patch_remove(h)
 ```
 - 数据区：分层叠加；重叠且字节相同合并；不同字节**冲突**（先注册者保留，记录冲突页/日志）；移除按剩余层+原始字节重算，不覆盖别人的补丁。
 - 代码区：补丁必须落在同一函数内；写入后自动切解释执行（`dispatch_interpret`/`interp`）；移除恢复字节但函数保持解释。改变语义的补丁需自测；可配合 `rm.guest_call`/钩子验证。
-- 客机访问：`rm.point_addr(name)`、`rm.game_base()`、`rm.guest_read_u32/write_u32`、`rm.guest_read_bytes/write_bytes`（1..4096B）、`rm.guest_scan(pattern [, start [, size]])`（精确字节，已映射页，≤256MiB，最多 128 命中）、`rm.guest_call(addr [, a0..a3])`（**仅游戏线程的钩子/事件/动作回调内**有效，返回 r0）。
-- `guest_call` 会拷贝当前 Cpu、SP 下移 32KiB（若已映射）、`rt_dispatch` 目标；只支持 4 个寄存器参数；调用前确认目标函数/参数安全。
+- 客机访问：`rm.point_addr(name)`、`rm.game_base()`、`rm.guest_read_u32/write_u32`、`rm.guest_read_bytes/write_bytes`（1..4096B）、`rm.guest_scan(pattern [, start [, size]])`（精确字节，已映射页，≤256MiB，最多 128 命中）、`rm.guest_call(addr [, a0..a7])`（**仅游戏线程的钩子/事件/动作回调内**有效，返回 r0；最多 8 参：r0-r3 + 栈上 a4-a7，AAPCS）。
+- **P4 客机内存/ARM 执行**：`rm.guest_alloc(size)`（1MiB..16MiB，HLE 共享堆 arena，64B 对齐清零，free 后复用）→ `rm.guest_write_bytes` 写代码/数据 → `rm.guest_exec(addr [, a0..a7])` 执行 ARM 代码（解释/JIT，`bx lr` 返回；`BL` 到重编译函数/HLE 走 `rt_dispatch`）→ `rm.guest_free(addr)`；`guest_call/exec` 会拷贝当前 Cpu、SP 下移 32KiB（若已映射）。示例字节：`mov r0,#42; bx lr` = `2A 00 A0 E3 1E FF 2F E1`；`ldr r0,[sp]; bx lr` = `00 00 9D E5 1E FF 2F E1`。**仅游戏线程钩子/事件/动作内调用**；guest_alloc/free 可在初始化/任意线程调用。限制：HLE 堆与端口/Forge 共享 64MiB（free 复用，耗尽报错不崩溃）；guest_exec 仅允许 `guest_alloc` 块内地址；无超时/看门狗（信任模型）；`guest_call` 仅重编译函数入口，`guest_exec` 只执行块内 ARM 代码（不能直接跳游戏代码地址，需 `guest_call` 或 `BL`）。
 
 ## 6. 指令级钩子（Phase 2，进阶）
 
@@ -168,11 +168,11 @@ before = other
     -Wl,--export=rmod_init -Wl,--export=on_hit main.c -o wasm-hello.wasm
   ```
 - 导出：`rmod_init() -> i32`（0 成功）、hook `fn(i32 call_id)`、event `fn(i32 kind)`、action/panel `fn()`。
-- import 模块 `rm` 列表见头文件：`rm_log`、`rm_notify`、`rm_setting_bool/int/text/float/choice/action`、`rm_setting_locale`、`rm_config_get_bool/int/text/float`、`rm_hook_add/remove/add_addr`、`rm_insn_add/remove/skip`、`rm_event_add/remove`、`rm_call_arg/set_arg/result/set_result/next/skip`、`rm_guest_read/write_bytes`、`rm_guest_call/scan`、`rm_game_base`、`rm_mod_loaded/mod_version`、`rm_point_addr`、`rm_patch_add/remove`、`rm_ui_panel/rm_ui_panel_remove/rm_ui_text/rm_ui_button/rm_ui_checkbox/rm_ui_slider/rm_ui_input/rm_ui_select`。
+- import 模块 `rm` 列表见头文件：`rm_log`、`rm_notify`、`rm_setting_bool/int/text/float/choice/action`、`rm_setting_locale`、`rm_config_get_bool/int/text/float`、`rm_hook_add/remove/add_addr`、`rm_insn_add/remove/skip`、`rm_event_add/remove`、`rm_call_arg/set_arg/result/set_result/next/skip`、`rm_guest_read/write_bytes`、`rm_guest_call/rm_guest_call8/rm_guest_alloc/rm_guest_free/rm_guest_exec/rm_guest_scan`、`rm_game_base`、`rm_mod_loaded/mod_version`、`rm_point_addr`、`rm_patch_add/remove`、`rm_ui_panel/rm_ui_panel_remove/rm_ui_text/rm_ui_button/rm_ui_checkbox/rm_ui_slider/rm_ui_input/rm_ui_select`。
 - Rust no_std 示例：[`examples/wasm-rust`](../sdk/runtime-mod/examples/wasm-rust)（`rustup target add wasm32-unknown-unknown`，`./build.sh`；`#[link(wasm_import_module = "rm")]`）。
 - AOT：`sdk/runtime-mod/fetch_wamrc.sh` 取预编译 `wamrc` 2.3.0；`wamrc -o mod.aot mod.wasm`（Android：`wamrc --target=aarch64 -o mod.aarch64.aot mod.wasm`）；manifest 同时给 `wasm = mod.wasm`（fallback）和 `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；运行时按主机架构优先 AOT，缺省回退 wasm；日志 `backend=aot|wasm`。
 - 运行平台：Linux 桌面 Fast-JIT 默认（`RM_WASM_INTERP=1` 退回解释器）；Android arm64 interp/AOT（交叉构建）；Windows/OHOS stub。
-- 限制：无 WASI libc（freestanding）；AOT 与架构/WAMR 版本绑定；`rm_guest_call` 仅游戏线程回调；回调中不要做长时间阻塞。
+- 限制：无 WASI libc（freestanding）；AOT 与架构/WAMR 版本绑定；`rm_guest_call`/`rm_guest_call8`/`rm_guest_exec` 仅游戏线程回调（`rm_guest_alloc`/`rm_guest_free` 任意）；回调中不要做长时间阻塞。
 
 ## 10. native（B 层，桌面 Linux/Windows）
 
@@ -197,7 +197,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，342 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，345 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

@@ -170,6 +170,8 @@ typedef struct {
     uint64_t seq;
 } RmUiPanel;
 
+typedef struct { uint32_t addr, size; int used; } RmGuestBlock;
+
 struct RmHost {
     int initialized;
     int active;
@@ -187,6 +189,7 @@ struct RmHost {
     RmPatch **patches; int npatches, cap_patches;
     RmPatchOrig *patch_orig; int npatch_orig, cap_patch_orig;
     RmConflict **conflicts; int nconflicts, cap_conflicts;
+    RmGuestBlock *guest_blocks; int nguest_blocks, cap_guest_blocks;  // guest_alloc arena (HLE heap + reuse)
     uint64_t next_seq;
     uint64_t next_call_id;
     RmCall *call_stack[RM_MAX_CALL_DEPTH];
@@ -1893,21 +1896,120 @@ uint32_t rm_host_point_addr(const char *name) {
     return p ? p->addr : 0;
 }
 
+// P4: up to 8 arguments (r0-r3 + stack words at [sp], AAPCS); the caller stack is moved down 32KiB when mapped so
+// the callee gets a clean frame. Shared by guest_call/guest_exec.
+static int guest_prepare_call(Cpu *cur, Cpu *tmp, const uint32_t *args, int nargs) {
+    if (nargs < 0) nargs = 0;
+    if (nargs > 8) { set_error("guest_call/guest_exec: at most 8 arguments (r0-r3 + 4 stack words)"); return -1; }
+    for (int i = 0; i < 8; i++) tmp->r[i] = i < nargs ? args[i] : 0;
+    uint32_t sp = cur->r[13];
+    if (sp > 0x8000u && kernel_mapped(sp - 0x8000u, 0x8000u)) sp -= 0x8000u;
+    sp &= ~15u;
+    if (nargs > 4) {
+        if (!kernel_mapped(sp, 16)) { set_error("guest_call/guest_exec: stack is not mapped for arguments 4..7"); return -1; }
+        for (int i = 4; i < nargs; i++) ST32(sp + 4u * (uint32_t)(i - 4), args[i]);
+    }
+    tmp->r[13] = sp;
+    tmp->r[14] = 0;
+    return 0;
+}
+
 int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
     (void)mod;
     if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("guest_call: %08x is not a recompiled function entry", addr); return -1; }
     Cpu *cur = kernel_current_cpu();
     if (!cur) { set_error("guest_call: only callable from a hook/event on the game thread"); return -1; }
-    if (nargs < 0) nargs = 0;
-    if (nargs > 4) nargs = 4;
     Cpu tmp = *cur;
-    for (int i = 0; i < 4; i++) tmp.r[i] = i < nargs ? args[i] : 0;
-    uint32_t sp = cur->r[13];
-    if (sp > 0x8000u && kernel_mapped(sp - 0x8000u, 0x8000u)) sp -= 0x8000u;
-    tmp.r[13] = sp & ~15u;
-    tmp.r[14] = 0;
+    if (guest_prepare_call(cur, &tmp, args, nargs) != 0) return -1;
     tmp.pc = addr;
     rt_dispatch(&tmp);
+    if (out) *out = tmp.r[0];
+    return 0;
+}
+
+// ---- P4 guest arena: guest_alloc/free (reuse inside the 64MiB HLE heap; freed blocks are reused, never returned to the bump allocator) ----
+static pthread_mutex_t g_guest_arena_lock = PTHREAD_MUTEX_INITIALIZER;
+static RmGuestBlock *guest_block_at(uint32_t addr) {
+    for (int i = 0; i < H->nguest_blocks; i++)
+        if (H->guest_blocks[i].used && addr >= H->guest_blocks[i].addr && addr + 4 <= H->guest_blocks[i].addr + H->guest_blocks[i].size)
+            return &H->guest_blocks[i];
+    return NULL;
+}
+uint32_t rm_host_guest_alloc(RmMod *mod, uint32_t size) {
+    (void)mod;
+    if (!size || size > 16u * 1024u * 1024u) { set_error("guest_alloc: size must be 1..16MiB"); return 0; }
+    uint32_t need = (size + 63u) & ~63u;
+    if (need < 64) need = 64;
+    pthread_mutex_lock(&g_guest_arena_lock);
+    for (int i = 0; i < H->nguest_blocks; i++) {
+        RmGuestBlock *b = &H->guest_blocks[i];
+        if (b->used || b->size < need) continue;
+        uint32_t a = b->addr;
+        if (b->size >= need + 64) {
+            RmGuestBlock *nb = vec_grow_contig((void **)&H->guest_blocks, &H->nguest_blocks, &H->cap_guest_blocks, sizeof *nb);
+            if (nb) {
+                nb->addr = a + need;
+                nb->size = b->size - need;
+                nb->used = 0;
+                H->nguest_blocks++;
+                H->guest_blocks[i].size = need;
+            }
+        }
+        H->guest_blocks[i].used = 1;
+        memset(G2H(a), 0, need);
+        pthread_mutex_unlock(&g_guest_arena_lock);
+        return a;
+    }
+    uint32_t a = hle_try_alloc(need);
+    if (!a) { pthread_mutex_unlock(&g_guest_arena_lock); set_error("guest_alloc: guest heap exhausted (64MiB HLE heap shared; freed blocks are reused)"); return 0; }
+    RmGuestBlock *b = vec_grow_contig((void **)&H->guest_blocks, &H->nguest_blocks, &H->cap_guest_blocks, sizeof *b);
+    if (!b) { pthread_mutex_unlock(&g_guest_arena_lock); set_error("guest_alloc: out of memory"); return 0; }
+    b->addr = a; b->size = need; b->used = 1;
+    H->nguest_blocks++;
+    memset(G2H(a), 0, need);
+    pthread_mutex_unlock(&g_guest_arena_lock);
+    return a;
+}
+int rm_host_guest_free(RmMod *mod, uint32_t addr) {
+    (void)mod;
+    if (!addr) { set_error("guest_free: null address"); return -1; }
+    pthread_mutex_lock(&g_guest_arena_lock);
+    for (int i = 0; i < H->nguest_blocks; i++) {
+        RmGuestBlock *b = &H->guest_blocks[i];
+        if (!b->used || b->addr != addr) continue;
+        b->used = 0;
+        for (int changed = 1; changed; ) {
+            changed = 0;
+            for (int j = 0; j < H->nguest_blocks; j++) {
+                RmGuestBlock *o = &H->guest_blocks[j];
+                if (o == b || o->used || !o->size) continue;
+                if (b->addr + b->size == o->addr) { b->size += o->size; o->size = 0; changed = 1; }
+                else if (o->addr + o->size == b->addr) { b->addr = o->addr; b->size += o->size; o->size = 0; changed = 1; }
+            }
+        }
+        pthread_mutex_unlock(&g_guest_arena_lock);
+        return 0;
+    }
+    pthread_mutex_unlock(&g_guest_arena_lock);
+    set_error("guest_free: %08x is not a live guest_alloc block", addr);
+    return -1;
+}
+int rm_host_guest_exec(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
+    (void)mod;
+    Cpu *cur = kernel_current_cpu();
+    if (!cur) { set_error("guest_exec: only callable from a hook/event/action on the game thread"); return -1; }
+    pthread_mutex_lock(&g_guest_arena_lock);
+    RmGuestBlock *b = guest_block_at(addr);
+    uint32_t lo = b ? b->addr : 0, hi = b ? b->addr + b->size : 0;
+    pthread_mutex_unlock(&g_guest_arena_lock);
+    if (!b) { set_error("guest_exec: %08x is not inside a guest_alloc block (use guest_alloc + guest_write_bytes)", addr); return -1; }
+    if (!kernel_mapped(lo, hi - lo)) { set_error("guest_exec: guest block is not mapped"); return -1; }
+    Cpu tmp = *cur;
+    if (guest_prepare_call(cur, &tmp, args, nargs) != 0) return -1;
+    tmp.r[14] = 0xFFFFFFFEu;  // even return sentinel: the interpreter stops when bx lr reaches it
+    tmp.pc = addr;
+    interp_add_range(lo, hi);
+    interp_run(&tmp);
     if (out) *out = tmp.r[0];
     return 0;
 }
@@ -2313,6 +2415,18 @@ static int n_guest_call(const RmHostApi *api, uint32_t addr, const uint32_t *arg
     RmMod *m = native_api_mod(api);
     return m ? rm_host_guest_call(m, addr, args, nargs, out) : -1;
 }
+static uint32_t n_guest_alloc(const RmHostApi *api, uint32_t size) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_guest_alloc(m, size) : 0;
+}
+static int n_guest_free(const RmHostApi *api, uint32_t addr) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_guest_free(m, addr) : -1;
+}
+static int n_guest_exec(const RmHostApi *api, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_guest_exec(m, addr, args, nargs, out) : -1;
+}
 static int n_guest_scan(const RmHostApi *api, const void *pat, int plen, uint32_t start, uint32_t size, uint32_t *out, int max) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_guest_scan(m, pat, plen, start, size, out, max) : -1;
@@ -2525,6 +2639,9 @@ static void init_native_api(void) {
     g_native_api.guest_read_bytes = n_guest_read_bytes;
     g_native_api.guest_write_bytes = n_guest_write_bytes;
     g_native_api.guest_call = n_guest_call;
+    g_native_api.guest_alloc = n_guest_alloc;
+    g_native_api.guest_free = n_guest_free;
+    g_native_api.guest_exec = n_guest_exec;
     g_native_api.guest_scan = n_guest_scan;
     g_native_api.patch_add = n_patch_add;
     g_native_api.patch_remove = n_patch_remove;
@@ -3418,6 +3535,7 @@ void runtime_mods_shutdown(void) {
     free(H->patch_orig); H->patch_orig = NULL; H->npatch_orig = H->cap_patch_orig = 0;
     for (int i = 0; i < H->nconflicts; i++) free(H->conflicts[i]);
     free(H->conflicts); H->conflicts = NULL; H->nconflicts = H->cap_conflicts = 0;
+    free(H->guest_blocks); H->guest_blocks = NULL; H->nguest_blocks = H->cap_guest_blocks = 0;
     H->q_count = H->q_head = 0;
     H->active = 0;
     H->initialized = 0;

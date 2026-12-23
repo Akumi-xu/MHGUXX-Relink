@@ -567,6 +567,41 @@ static void n_guest_call(wasm_exec_env_t env, uint64_t *args) {
     uint32_t in[4] = {a0, a1, a2, a3}, out = 0;
     native_raw_set_return(rm_host_guest_call(g_wasm->owner, addr, in, 4, &out) == 0 ? out : (uint32_t)-1);
 }
+static void n_guest_call8(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, addr, args);
+    uint32_t in[8];
+    native_raw_get_arg(uint32_t, a0, args); native_raw_get_arg(uint32_t, a1, args);
+    native_raw_get_arg(uint32_t, a2, args); native_raw_get_arg(uint32_t, a3, args);
+    native_raw_get_arg(uint32_t, a4, args); native_raw_get_arg(uint32_t, a5, args);
+    native_raw_get_arg(uint32_t, a6, args); native_raw_get_arg(uint32_t, a7, args);
+    in[0] = a0; in[1] = a1; in[2] = a2; in[3] = a3; in[4] = a4; in[5] = a5; in[6] = a6; in[7] = a7;
+    uint32_t out = 0;
+    native_raw_set_return(rm_host_guest_call(g_wasm->owner, addr, in, 8, &out) == 0 ? out : (uint32_t)-1);
+}
+static void n_guest_alloc(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, size, args);
+    uint32_t a = rm_host_guest_alloc(g_wasm->owner, size);
+    native_raw_set_return(a);
+}
+static void n_guest_free(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, addr, args);
+    native_raw_set_return(rm_host_guest_free(g_wasm->owner, addr) == 0 ? 1u : 0u);
+}
+static void n_guest_exec(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, addr, args);
+    uint32_t in[8];
+    native_raw_get_arg(uint32_t, a0, args); native_raw_get_arg(uint32_t, a1, args);
+    native_raw_get_arg(uint32_t, a2, args); native_raw_get_arg(uint32_t, a3, args);
+    native_raw_get_arg(uint32_t, a4, args); native_raw_get_arg(uint32_t, a5, args);
+    native_raw_get_arg(uint32_t, a6, args); native_raw_get_arg(uint32_t, a7, args);
+    in[0] = a0; in[1] = a1; in[2] = a2; in[3] = a3; in[4] = a4; in[5] = a5; in[6] = a6; in[7] = a7;
+    uint32_t out = 0;
+    native_raw_set_return(rm_host_guest_exec(g_wasm->owner, addr, in, 8, &out) == 0 ? out : (uint32_t)-1);
+}
 static void n_guest_scan(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
@@ -650,6 +685,10 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_call_next", (void *)n_call_next, NULL, NULL},
     {"rm_call_skip", (void *)n_call_skip, NULL, NULL},
     {"rm_guest_call", (void *)n_guest_call, NULL, NULL},
+    {"rm_guest_call8", (void *)n_guest_call8, NULL, NULL},
+    {"rm_guest_alloc", (void *)n_guest_alloc, NULL, NULL},
+    {"rm_guest_free", (void *)n_guest_free, NULL, NULL},
+    {"rm_guest_exec", (void *)n_guest_exec, NULL, NULL},
     {"rm_guest_scan", (void *)n_guest_scan, NULL, NULL},
     {"rm_game_base", (void *)n_game_base, NULL, NULL},
     {"rm_mod_version", (void *)n_mod_version, NULL, NULL},
