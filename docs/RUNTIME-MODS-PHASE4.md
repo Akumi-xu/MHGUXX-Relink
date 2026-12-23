@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 1：资源覆盖 + 目录枚举（已落地）**：
+  - **resource overlay**：`mods_romfs_layers` 现在同时把 `runtime_mods/<id>/romfs/`（`enabled.txt` 顺序，追加在 `mods/` 之后；romfs_open 中后者覆盖前者）作为 RomFS 覆盖层；无需 Forge 桥接即可替换游戏资源。真实游戏验证：`romfs-probe/romfs/nativeNX/serial.srt` = `OVERRIDE-1234` → `rm.romfs_read('app:/nativeNX/serial.srt')` 返回 `OVERRIDE-1234`；日志 `[mods] runtime mod romfs-probe: romfs ...` / `[romfs] mod ...: 1 files found ... applying them`。
+  - **枚举**（Lua）：`rm.romfs_list([dir])`（`romfs.c` 的 `romfs_list_count/at`，rpath 前缀大小写不敏感；每表上限 256）、`rm.asset_list([dir])`（mod 目录递归、返回相对 mod 目录路径、排序、上限 256）、`rm.data_list([dir])`（`data/` 递归、返回相对 data 目录路径、上限 256）。`rmod_check` 已知 API 更新；无头 `romfs-test`/`data-test`/`p4-ui` 覆盖。
+  - 真实游戏 `romfs-probe`：`override=OVERRIDE-1234 list_nativeNX=256 all=256 first=nativeNX/serial.srt`。
+  - 仍是 Lua 侧枚举（native/WASM 的 `romfs_list`/`asset_list`/`data_list` 未暴露）；覆盖层只读（运行时不能写游戏 RomFS；覆盖通过 mod 目录 `romfs/` 提供）；`romfs_list` 上限 256（后续可加 max/分页）。
 - **P4.3 存档/数据写三后端对齐（本轮）**：native ABI **v10** 新增 `save_read/write/delete/exists`、`data_read/write/delete/exists`（`asset_free` 释放读缓冲；写返回 0 成功/负错误）；WASM 新增 `rm_save_exists/read/write/delete`、`rm_data_exists/read/write/delete`；Lua 已有同套。
   - 测试：`native_p4_mod` init 实测 `save_write("/save_0/native-p4.txt")→read→delete` + `data_write("state/native.txt")→exists/read`；`wasm_p4_mod` init 实测 `rm_save_*`/`rm_data_*`；`test-runtime-mod` **419 checks** 双后端。
   - 注意：`save_write` 仍是**直接写 `g_save_dir` 文件（原子 rename）**，不经过游戏存档事务/校验（备份存档）；`data_*` 写 `runtime_mods/<id>/data/`（自动建嵌套目录、原子写）；read 缓冲用 `asset_free` 释放（native/WASM）。

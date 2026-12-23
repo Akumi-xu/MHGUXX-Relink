@@ -59,6 +59,21 @@ int host_input_key_code(const char *name) { return name && !strcmp(name, "Space"
 const char *host_input_key_name(int code) { return code == 44 ? "Space" : ""; }
 // P4.3 save-dir stub (the real one is runtime/services/fs.c)
 const char *g_save_dir = "obj/runtime-mod-test/save";
+int romfs_list_count(const char *dir) {
+    const char *all[] = {"nativeNX/romfs-test.txt", "nativeNX/sub/a.txt", "other/thing.bin"};
+    int n = 0;
+    for (int i = 0; i < 3; i++) if (!dir || !*dir || !strncasecmp(all[i], dir, strlen(dir))) n++;
+    return n;
+}
+int romfs_list_at(const char *dir, int index, char *out, int outsz) {
+    const char *all[] = {"nativeNX/romfs-test.txt", "nativeNX/sub/a.txt", "other/thing.bin"};
+    int n = 0;
+    for (int i = 0; i < 3; i++) {
+        if (dir && *dir && strncasecmp(all[i], dir, strlen(dir))) continue;
+        if (n++ == index) { snprintf(out, (size_t)outsz, "%s", all[i]); return 1; }
+    }
+    return 0;
+}
 // P4.3 romfs stub (the real one is runtime/romfs.c)
 const char *romfs_host_path(const char *rpath) {
     if (rpath && !strcmp(rpath, "nativeNX/romfs-test.txt")) return "obj/runtime-mod-test/romfs-test.txt";
@@ -416,7 +431,9 @@ static const char *LUA_P4_UI =
     "  rm.ui_progress(0,0,10,4,0.5,0x00FF00FF,0x333333FF)\n"
     "  local cw, ch = rm.ui_content_w(), rm.ui_content_h()\n"
     "  rm.ui_texture_destroy(t1); rm.ui_texture_destroy(t2)\n"
-    "  rm.ui_text('asset=' .. asset .. ' cw=' .. tostring(math.floor(cw)) .. ' ch=' .. tostring(math.floor(ch)))\n"
+    "  local al = rm.asset_list('data')\n"
+    "  local al2 = rm.asset_list()\n"
+    "  rm.ui_text('asset=' .. asset .. ' cw=' .. tostring(math.floor(cw)) .. ' ch=' .. tostring(math.floor(ch)) .. ' al=' .. tostring(#al) .. '/' .. tostring(#al2))\n"
     "end)\n"
     "if not h then error(e) end\n";
 
@@ -514,7 +531,9 @@ static const char *LUA_ROMFS =
     "local ex = rm.romfs_exists('app:/nativeNX/romfs-test.txt')\n"
     "local no = rm.romfs_exists('app:/nativeNX/nope.txt')\n"
     "local bad = rm.romfs_read('app:/../secret')\n"
-    "rm.notify('romfs-test', 'a=' .. tostring(a) .. ' b=' .. tostring(b) .. ' ex=' .. tostring(ex) .. ' no=' .. tostring(no) .. ' bad=' .. tostring(bad))\n";
+    "local l1 = rm.romfs_list('nativeNX')\n"
+    "local lall = rm.romfs_list()\n"
+    "rm.notify('romfs-test', 'a=' .. tostring(a) .. ' b=' .. tostring(b) .. ' ex=' .. tostring(ex) .. ' no=' .. tostring(no) .. ' bad=' .. tostring(bad) .. ' list=' .. tostring(#l1) .. '/' .. tostring(#lall))\n";
 
 static const char *LUA_SAVE =
     "local a = rm.save_read('save_0/system')\n"
@@ -532,7 +551,9 @@ static const char *LUA_DATA =
     "local w = rm.data_write('state/state.txt', 'persisted-value')\n"
     "if not w then error('data_write failed') end\n"
     "local r = rm.data_read('state/state.txt')\n"
-    "rm.notify('data-test', 'exists0=' .. tostring(rm.data_exists('state.txt')) .. ' wrote=' .. tostring(w) .. ' read=' .. tostring(r))\n";
+    "local dl = rm.data_list('state')\n"
+    "local dl2 = rm.data_list()\n"
+    "rm.notify('data-test', 'exists0=' .. tostring(rm.data_exists('state.txt')) .. ' wrote=' .. tostring(w) .. ' read=' .. tostring(r) .. ' list=' .. tostring(#dl) .. '/' .. tostring(#dl2))\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -1777,7 +1798,7 @@ static void test_romfs_api(void) {
            runtime_mods_last_init_error(), g_notify_count, g_notice_text);
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
     CHECK(g_notify_count == 1);
-    CHECK(strstr(g_notice_text, "a=romfs-hello b=romfs-hello ex=true no=false bad=nil") != NULL);
+    CHECK(strstr(g_notice_text, "a=romfs-hello b=romfs-hello ex=true no=false bad=nil list=2/3") != NULL);
     CHECK(runtime_mods_error_count("romfs-test") == 0);
     stop();
 }
@@ -1863,7 +1884,7 @@ static void test_data_api(void) {
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
     CHECK(g_notify_count == 2);
     CHECK(!strcmp(g_notice_title, "data-test"));
-    CHECK(strstr(g_notice_text, "wrote=true read=persisted-value") != NULL);
+    CHECK(strstr(g_notice_text, "wrote=true read=persisted-value list=1/1") != NULL);
     FILE *f = fopen(dpath, "rb");
     CHECK(f != NULL);
     if (f) fclose(f);
@@ -1902,7 +1923,7 @@ static void test_p4_ui_assets(void) {
     printf("p4-ui: text='%s' tex_created=%d tex_destroyed=%d space=%d rect=%d line=%d text_at=%d image=%d image_at=%d progress=%d errors=%d\n",
            g_ui_text_seen, g_tex_created, g_tex_destroyed, g_p4_space, g_p4_rect, g_p4_line, g_p4_text_at, g_p4_image,
            g_p4_image_at, g_p4_progress, runtime_mods_error_count("p4-ui"));
-    CHECK(!strcmp(g_ui_text_seen, "asset=hello-asset cw=320 ch=200"));
+    CHECK(strstr(g_ui_text_seen, "asset=hello-asset cw=320 ch=200 al=1/4") != NULL);
     CHECK(g_tex_created == 2 && g_tex_w == 1 && g_tex_h == 1);
     CHECK(g_tex_destroyed == 2);
     CHECK(g_p4_space == 1 && g_p4_rect == 1 && g_p4_line == 1 && g_p4_text_at == 1 && g_p4_image == 1 && g_p4_image_at == 1 && g_p4_progress == 1);

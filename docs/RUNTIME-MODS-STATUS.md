@@ -80,7 +80,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4.3 存档/数据写三后端（本轮）**：native v10 `save_*`/`data_*`、WASM `rm_save_*`/`rm_data_*`；native/wasm 探针实测读写删；419 checks 双后端；save 写仍为直接文件（无游戏事务）。
+- **P4 目标轮 1 资源覆盖/枚举（本轮）**：`runtime_mods/<id>/romfs/` 覆盖层（真实游戏 `serial.srt` 被替换为 `OVERRIDE-1234`）；`rm.romfs_list/asset_list/data_list`（Lua）；枚举/覆盖无头与真实游戏验证；仍缺 native/WASM 枚举与 >256 分页。
+- **P4.3 存档/数据写三后端（上轮）**：native v10 `save_*`/`data_*`、WASM `rm_save_*`/`rm_data_*`；native/wasm 探针实测读写删；419 checks 双后端；save 写仍为直接文件（无游戏事务）。
 - **P4.3 存档写 + 模组数据（上轮）**：`rm.save_write/save_delete`（`g_save_dir` 原子写，≤16MiB，不经过游戏存档事务——备份存档）；`rm.data_read/write/delete/exists`（`runtime_mods/<id>/data/` 私有持久化，自动建嵌套目录、原子写、≤8MiB）；`save-test` 扩展 + `data-test` 跨重启 → 419 checks 双后端；native/WASM 未暴露写。
 - **P4.3 存档只读（上轮）**：`rm.save_read/save_exists`（`g_save_dir` 下只读，禁 `..`，8MiB 默认/64MiB 上限）；`save-test` → 413 checks 双后端；写入/挂载/事务未做。
 - **P4.3 客机统一 API 实测（上轮）**：native/WASM `guest_alloc/free/exec`（mov r0,#42 → 42）在 `native_p4_mod`/`wasm_p4_mod` 中实测；无头 `interp_run` stub 识别该机器码；408 checks 双后端；Lua/native/WASM 三后端均实测覆盖客机分配/执行/调用/输入/键位/网络/HUD/资源。仍缺：C 版 content 库（仅 Lua `content.lua`）、存档读写、原生菜单武器名/图标、模型/音频、Android native、摇杆/触摸、Windows socket。

@@ -45,6 +45,8 @@ int mods_loaded(const char **out, int max) {
     return n < 0 ? 0 : n;
 }
 
+extern const char *runtime_mods_dir(void);  // runtime/runtime_mod.c (P4: runtime_mods/<id>/romfs overlays)
+
 int mods_romfs_layers(const char **out, int max) {
     list_mods();
     int k = 0;
@@ -55,6 +57,30 @@ int mods_romfs_layers(const char **out, int max) {
         if (!mods_romfs_of(g_names[i], path, sizeof path)) continue;
         out[k++] = strdup(path);
         LOG("[mods] %s: romfs %s\n", g_names[i], path);
+    }
+    // P4: runtime_mods/<id>/romfs overlays (enabled.txt order; later layers replace earlier ones in romfs_open).
+    const char *rdir = runtime_mods_dir ? runtime_mods_dir() : NULL;
+    if (rdir && *rdir) {
+        char listpath[1200];
+        snprintf(listpath, sizeof listpath, "%s/enabled.txt", rdir);
+        FILE *f = fopen(listpath, "rb");
+        if (f) {
+            char line[256];
+            while (fgets(line, sizeof line, f) && k < max) {
+                char *s = line;
+                while (*s == ' ' || *s == '\t') s++;
+                char *e = s + strlen(s);
+                while (e > s && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t')) *--e = 0;
+                if (!*s || *s == '#' || *s == ';') continue;
+                if (strchr(s, '/') || strchr(s, '\\') || strstr(s, "..")) continue;
+                char ov[1400];
+                snprintf(ov, sizeof ov, "%s/%s/romfs", rdir, s);
+                if (!is_dir(ov)) continue;
+                out[k++] = strdup(ov);
+                LOG("[mods] runtime mod %s: romfs %s\n", s, ov);
+            }
+            fclose(f);
+        }
     }
     return k;
 }

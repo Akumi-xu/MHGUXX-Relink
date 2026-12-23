@@ -1597,6 +1597,83 @@ int rm_host_data_delete(RmMod *mod, const char *rel) {
     return 0;
 }
 
+int rm_host_romfs_list_count(const char *dir) { return romfs_list_count(dir); }
+int rm_host_romfs_list_at(const char *dir, int index, char *out, int outsz) { return romfs_list_at(dir, index, out, outsz); }
+
+// P4: recursive file listing under a host folder (mod assets / mod data store), relative paths, sorted, max 256.
+#define RM_LIST_MAX 256
+static int list_walk(const char *base, const char *rel, const char *want_prefix, char out[][256], int n, int max) {
+    char dirp[PATH_MAX];
+    if (*rel) snprintf(dirp, sizeof dirp, "%s/%s", base, rel);
+    else snprintf(dirp, sizeof dirp, "%s", base);
+    DIR *d = opendir(dirp);
+    if (!d) return n;
+    struct dirent *e;
+    while ((e = readdir(d)) && n < max) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char child[300];
+        if (*rel) snprintf(child, sizeof child, "%s/%s", rel, e->d_name);
+        else snprintf(child, sizeof child, "%s", e->d_name);
+        char full[PATH_MAX];
+        snprintf(full, sizeof full, "%s/%s", base, child);
+        struct stat st;
+        if (stat(full, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) n = list_walk(base, child, want_prefix, out, n, max);
+        else if (S_ISREG(st.st_mode)) {
+            if (!*want_prefix || !strncmp(child, want_prefix, strlen(want_prefix))) {
+                snprintf(out[n], 256, "%s", child);
+                n++;
+            }
+        }
+    }
+    closedir(d);
+    return n;
+}
+static int list_cmp(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
+static char (*list_scan(const char *base, const char *dir, int *count))[256] {
+    static __thread char *buf;
+    if (!buf) buf = malloc((size_t)RM_LIST_MAX * 256);
+    if (!buf) { *count = 0; return NULL; }
+    char pref[256] = "";
+    if (dir) {
+        const char *p = dir;
+        while (*p == '/') p++;
+        snprintf(pref, sizeof pref, "%s", p);
+        if (*pref && pref[strlen(pref) - 1] != '/') snprintf(pref + strlen(pref), sizeof pref - strlen(pref), "/");
+        if (strstr(pref, "..") || strchr(pref, '\\')) { *count = 0; return NULL; }
+    }
+    int n = list_walk(base, "", pref, (char (*)[256])buf, 0, RM_LIST_MAX);
+    qsort(buf, (size_t)n, 256, list_cmp);
+    *count = n;
+    return (char (*)[256])buf;
+}
+int rm_host_asset_list_count(RmMod *mod, const char *dir) {
+    if (!mod) return 0;
+    int n = 0; list_scan(mod->dir, dir, &n); return n;
+}
+int rm_host_asset_list_at(RmMod *mod, const char *dir, int index, char *out, int outsz) {
+    if (!mod || !out || outsz < 2 || index < 0) return 0;
+    int n = 0; char (*l)[256] = list_scan(mod->dir, dir, &n);
+    if (!l || index >= n) return 0;
+    snprintf(out, (size_t)outsz, "%s", l[index]);
+    return 1;
+}
+int rm_host_data_list_count(RmMod *mod, const char *dir) {
+    if (!mod) return 0;
+    char base[PATH_MAX];
+    snprintf(base, sizeof base, "%s/data", mod->dir);
+    int n = 0; list_scan(base, dir, &n); return n;
+}
+int rm_host_data_list_at(RmMod *mod, const char *dir, int index, char *out, int outsz) {
+    if (!mod || !out || outsz < 2 || index < 0) return 0;
+    char base[PATH_MAX];
+    snprintf(base, sizeof base, "%s/data", mod->dir);
+    int n = 0; char (*l)[256] = list_scan(base, dir, &n);
+    if (!l || index >= n) return 0;
+    snprintf(out, (size_t)outsz, "%s", l[index]);
+    return 1;
+}
+
 int rm_host_romfs_exists(const char *path) {
     const char *rel = romfs_rel(path);
     if (!rel) return 0;

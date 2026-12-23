@@ -21,3 +21,6 @@ const char *romfs_file_at(uint64_t off);
 // The host file behind a RomFS path ("nativeNX/movie/movie00.mp4", a leading '/' allowed; a mod's copy if one
 // replaces it), or NULL.
 const char *romfs_host_path(const char *rpath);
+// P4: directory enumeration (rpaths; prefix "" = all; files only; case-insensitive prefix match)
+int romfs_list_count(const char *dir_prefix);
+int romfs_list_at(const char *dir_prefix, int index, char *out, int outsz);  // 1 and the rpath, 0 past the end

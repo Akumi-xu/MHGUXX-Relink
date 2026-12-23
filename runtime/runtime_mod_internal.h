@@ -151,6 +151,12 @@ int rm_host_data_read(RmMod *mod, const char *rel, void **out, int *out_len, int
 int rm_host_data_write(RmMod *mod, const char *rel, const void *data, int len);
 int rm_host_data_delete(RmMod *mod, const char *rel);
 int rm_host_save_read(const char *rel, void **out, int *out_len, int max);
+int rm_host_romfs_list_count(const char *dir);
+int rm_host_romfs_list_at(const char *dir, int index, char *out, int outsz);
+int rm_host_asset_list_count(RmMod *mod, const char *dir);
+int rm_host_asset_list_at(RmMod *mod, const char *dir, int index, char *out, int outsz);
+int rm_host_data_list_count(RmMod *mod, const char *dir);
+int rm_host_data_list_at(RmMod *mod, const char *dir, int index, char *out, int outsz);
 int rm_host_romfs_exists(const char *path);
 int rm_host_romfs_read(const char *path, void **out, int *out_len, int max);
 int rm_host_asset_read(RmMod *mod, const char *path, void **out, int *out_len);

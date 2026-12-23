@@ -40,6 +40,21 @@ void host_input_set_mouse_free(bool free) { g_in_mouse_free = free ? 1 : 0; }
 bool host_input_mouse_free(void) { return g_in_mouse_free != 0; }
 int host_input_key_code(const char *name) { return name && !strcmp(name, "Space") ? 44 : 0; }
 const char *host_input_key_name(int code) { return code == 44 ? "Space" : ""; }
+int romfs_list_count(const char *dir) {
+    const char *all[] = {"nativeNX/romfs-test.txt", "nativeNX/sub/a.txt", "other/thing.bin"};
+    int n = 0;
+    for (int i = 0; i < 3; i++) if (!dir || !*dir || !strncasecmp(all[i], dir, strlen(dir))) n++;
+    return n;
+}
+int romfs_list_at(const char *dir, int index, char *out, int outsz) {
+    const char *all[] = {"nativeNX/romfs-test.txt", "nativeNX/sub/a.txt", "other/thing.bin"};
+    int n = 0;
+    for (int i = 0; i < 3; i++) {
+        if (dir && *dir && strncasecmp(all[i], dir, strlen(dir))) continue;
+        if (n++ == index) { snprintf(out, (size_t)outsz, "%s", all[i]); return 1; }
+    }
+    return 0;
+}
 // P4.3 romfs stub (the real one is runtime/romfs.c)
 const char *romfs_host_path(const char *rpath) {
     if (rpath && !strcmp(rpath, "nativeNX/romfs-test.txt")) return "obj/runtime-mod-test/romfs-test.txt";

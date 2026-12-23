@@ -704,6 +704,40 @@ const char *romfs_file_at(uint64_t off) {
     return i >= 0 && off - DATA_START < g_files[i]->data_off + g_files[i]->size ? g_files[i]->rpath : NULL;
 }
 
+// P4: directory enumeration for Runtime Mods (romfs_list): count/at over the virtual index (rpaths, case-insensitive
+// prefix match; prefix "" lists everything; "nativeNX/" and "nativeNX" are the same prefix).
+static int romfs_prefix(const char *dir, char *out, size_t n) {
+    if (!dir) dir = "";
+    while (*dir == '/') dir++;
+    size_t l = strlen(dir);
+    if (l >= n - 1) return -1;
+    memcpy(out, dir, l);
+    out[l] = 0;
+    if (l && out[l - 1] != '/') { out[l] = '/'; out[l + 1] = 0; l++; }
+    return (int)l;
+}
+int romfs_list_count(const char *dir) {
+    char pref[256];
+    int pl = romfs_prefix(dir, pref, sizeof pref);
+    if (pl < 0) return 0;
+    int n = 0;
+    for (int i = 0; i < g_nfiles; i++)
+        if (!pl || !strncasecmp(g_files[i]->rpath, pref, (size_t)pl)) n++;
+    return n;
+}
+int romfs_list_at(const char *dir, int index, char *out, int outsz) {
+    if (!out || outsz < 2 || index < 0) return 0;
+    char pref[256];
+    int pl = romfs_prefix(dir, pref, sizeof pref);
+    if (pl < 0) return 0;
+    int n = 0;
+    for (int i = 0; i < g_nfiles; i++)
+        if (!pl || !strncasecmp(g_files[i]->rpath, pref, (size_t)pl)) {
+            if (n++ == index) { snprintf(out, (size_t)outsz, "%s", g_files[i]->rpath); return 1; }
+        }
+    return 0;
+}
+
 const char *romfs_host_path(const char *rpath) {
     while (*rpath == '/') rpath++;
     for (int i = 0; i < g_nfiles; i++)  // (rare: movies)

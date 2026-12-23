@@ -761,6 +761,42 @@ static int l_data_exists(lua_State *L) {
     lua_pushboolean(L, rm_host_data_exists(m, luaL_checkstring(L, 1)) != 0); return 1;
 }
 
+static int l_romfs_list(lua_State *L) {
+    const char *dir = luaL_optstring(L, 1, "");
+    int n = rm_host_romfs_list_count(dir);
+    if (n > 256) n = 256;
+    lua_createtable(L, n, 0);
+    char buf[256];
+    int k = 0;
+    for (int i = 0; i < n; i++)
+        if (rm_host_romfs_list_at(dir, i, buf, (int)sizeof buf)) { lua_pushstring(L, buf); lua_rawseti(L, -2, ++k); }
+    return 1;
+}
+static int l_asset_list(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *dir = luaL_optstring(L, 1, "");
+    int n = rm_host_asset_list_count(m, dir);
+    if (n > 256) n = 256;
+    lua_createtable(L, n, 0);
+    char buf[256];
+    int k = 0;
+    for (int i = 0; i < n; i++)
+        if (rm_host_asset_list_at(m, dir, i, buf, (int)sizeof buf)) { lua_pushstring(L, buf); lua_rawseti(L, -2, ++k); }
+    return 1;
+}
+static int l_data_list(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *dir = luaL_optstring(L, 1, "");
+    int n = rm_host_data_list_count(m, dir);
+    if (n > 256) n = 256;
+    lua_createtable(L, n, 0);
+    char buf[256];
+    int k = 0;
+    for (int i = 0; i < n; i++)
+        if (rm_host_data_list_at(m, dir, i, buf, (int)sizeof buf)) { lua_pushstring(L, buf); lua_rawseti(L, -2, ++k); }
+    return 1;
+}
+
 static int l_ui_texture(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *path = luaL_checkstring(L, 1);
@@ -1184,6 +1220,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"data_delete", l_data_delete},
         {"data_exists", l_data_exists},
         {"save_exists", l_save_exists},
+        {"romfs_list", l_romfs_list},
+        {"asset_list", l_asset_list},
+        {"data_list", l_data_list},
         {"romfs_read", l_romfs_read},
         {"romfs_exists", l_romfs_exists},
         {"ui_texture", l_ui_texture},

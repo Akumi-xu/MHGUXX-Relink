@@ -210,7 +210,10 @@ if rm.romfs_exists('app:/nativeNX/serial.srt') then ... end
 ```
 - 只能在 **RomFS 打开后**调用（真实游戏里 `runtime_mods_init` 早于 `romfs_open`：把读取放在首个 `game.update`/`host.frame`/事件/动作/UI 回调）；`rm.asset_read` 读 mod 目录在任何时候可用。
 - 只读；路径禁 `..`/反斜杠/其它冒号；含 `mods/<id>/romfs/` 覆盖后的文件；**存档读写/挂载（savedata）和目录枚举未做**；WASM 同名 `rm_romfs_exists/size/read`；native ABI v8 `romfs_read/romfs_exists`。
-- 真实验证：`romfs-probe` 读 `app:/nativeNX/serial.srt` → `len=22 head=5f434150`。
+- 真实验证：`romfs-probe` 读 `app:/nativeNX/serial.srt` → `len=22 head=5f434150`（无覆盖时）。
+- **资源覆盖（P4，本轮）**：把要替换的游戏文件放进 mod 的 `romfs/<原相对路径>`（如 `romfs/nativeNX/serial.srt`）；`runtime_mods/enabled.txt` 里启用的 mod 的 `romfs/` 会追加到 RomFS 覆盖层（在 `mods/` 之后，同路径后者覆盖前者）。真实游戏验证：覆盖后 `rm.romfs_read('app:/nativeNX/serial.srt')` 返回 mod 的内容。
+- **目录枚举（P4，本轮，Lua）**：`rm.romfs_list([dir])`（返回 rpath 列表，前缀过滤、上限 256）、`rm.asset_list([dir])`（递归 mod 目录，返回相对 mod 目录路径）、`rm.data_list([dir])`（递归 `data/`，返回相对 data 路径）；均排序。
+- `native`/`WASM` 的 `romfs_list/asset_list/data_list` 尚未暴露（Lua 先行）；更多结果需分批（上限 256）。
 - **存档读写（P4.3 起步）**：`rm.save_read('save_0/system' [,max])` / `rm.save_exists(...)` / **`rm.save_write(path, data)`** / **`rm.save_delete(path)`**（`g_save_dir` 下；禁 `..`；读 8MiB 默认/64MiB 上限，写 ≤16MiB 原子临时文件+rename）。**`save_write` 直接写存档文件，不经过游戏存档事务/校验（等同 Forge 插件直接写 savedata）；请备份存档、风险自担**；`forge_fs_mountSaveData` 的挂载/事务语义未做。
 - **模组私有数据（P4.3 起步）**：`rm.data_read(name [,max])` / `rm.data_write(name, data)` / `rm.data_delete(name)` / `rm.data_exists(name)` → `runtime_mods/<id>/data/`（自动建嵌套目录、原子写、≤8MiB、禁 `..`）；跨重启保留，适合内容 mod 保存自定义状态；与游戏存档分离。
 
