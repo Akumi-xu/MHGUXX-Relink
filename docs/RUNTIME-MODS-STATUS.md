@@ -82,14 +82,15 @@
 - **长跑/泄漏归因（P3.4）**：60s 长跑（8 mod + ForgeBench）首轮 RSS +576MB；子集隔离后定位为 **WASM per-thread exec env 缓存抖动**（多个 WASM mod 回调交错时每次新建 env 不释放，~8MB/s），修复为按模块 generation 的 per-thread env 缓存；修复后 mods-8 60s：**966→1107MB（+141MB，3527 次 host.frame）**，对照 forge-only 955→1096MB（+141MB）；t20 后平台（+2MB/40s）；`8 loaded, 0 failed`、0 错误/冲突/崩溃。valgrind（非 WASM 路径）285 checks、0 errors、**0 bytes in use at exit**（WASM 因 valgrind 无法解码 WAMR interp 而跳过）。
 - **同点写入合并/冲突（P3 新增）**：RMW 自动复合（arg +10/+100 → 115；result +1/+2 → +3）、相同绝对写合并、不同绝对写 last-wins + `RM_CONFLICT_HOOK_WRITE`（管理页/日志可见）；补丁相同字节合并/不同冲突、REPLACE/短路冲突不变；测试 `test_hook_write_merge`（+6 checks 至 341）。
 - **审核工具（P3）**：`docs/RUNTIME-MOD-REVIEW.md` + `rmod_audit.py`（风险分级/命中位置/检查表；3 tests）。
-- **P3.4**：UI `ui_table`/`ui_tree`/`ui_tree_end`（真实游戏截图验证，共 9 类控件）；CI `scripts/ci.sh` + `make ci` + `.github/workflows/ci.yml`（本地 `make ci` 通过）；`runtime_mods_shutdown` 全量释放 + valgrind 泄漏归因（285 checks、0 errors、0 bytes at exit；WASM 跳过）；`benchmarks/run_long_stress.sh` 60s×2 对比 + WASM env 缓存抖动泄漏定位/修复（见上）；**342 checks × 双后端**。
+- **P3.4**：UI `ui_table`/`ui_tree`/`ui_tree_end`（真实游戏截图验证，共 9 类控件）；CI `scripts/ci.sh` + `make ci` + `.github/workflows/ci.yml`（本地 `make ci` 通过）；`runtime_mods_shutdown` 全量释放 + valgrind 泄漏归因（当前 385 checks、0 errors、0 lost；still-reachable 3.8KB 来自 native 探针 loader；此前无 native 探针时 0 bytes at exit；WASM 跳过）；`benchmarks/run_long_stress.sh` 60s×2 对比 + WASM env 缓存抖动泄漏定位/修复（见上）；**342 checks × 双后端**。
 - **仍可继续的 P3.4**：文本输入/列表 UI、动态 F1 tab（已决策用 overlay 面板）、长跑压测迭代、发布审核清单/CI 化。
 
 
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4 目标轮 16 真实 save 布局调查（本轮）**：标题界面 `manager` 可读但装备表全 0（`mgr+0x38/0x5c/0x60/0x1c/...=0`），`lookup(7,1..3)=0`；探针已加 manager 表字段 + `[p]/[p+0x64]` 快照，真实布局需项目方 save 跑 `scripts/validate_mod_weapon.sh` 确认；461 checks 不变。
+- **P4 目标轮 17 泄漏/基线复验（本轮）**：`list_scan` 改调用方缓冲；valgrind 385 checks/0 errors/definite+indirect+possible lost=0，still reachable 3,821B/8 blocks（native 探针 loader 状态，非泄漏）；461 checks 双后端；SDK 8 示例 0 error/0 warning。
+- **P4 目标轮 16 真实 save 布局调查（上轮）**：标题界面 `manager` 可读但装备表全 0（`mgr+0x38/0x5c/0x60/0x1c/...=0`），`lookup(7,1..3)=0`；探针已加 manager 表字段 + `[p]/[p+0x64]` 快照，真实布局需项目方 save 跑 `scripts/validate_mod_weapon.sh` 确认；461 checks 不变。
 - **P4 目标轮 15 枚举分页（上轮）**：Lua `romfs_list/asset_list/data_list(dir[,offset[,max]])`（max≤4096）；`romfs-test` 分页断言；461 checks 双后端。
 - **P4 目标轮 14 WASM C slot 夹具（上轮）**：`wasm_weapon_mod` 两阶段（direct 0x7f01 → unregister → slot 0x7f02）验证 WASM C content 库 direct+slot（`0xCAFEBABE`）；WASM 单实例限制记录；461 checks 双后端。
 - **P4 目标轮 13 C 端 slot 夹具（上轮）**：`native_weapon_mod` 双武器（direct 0x7f01 + slot 0x7f02）；base2 假 slot→object，auto 判 slot，对象 patch 0xCAFEBABE/"SL"；460 checks 双后端；WASM slot 未单独夹具（同 header，direct 已测）；真实 save 布局待外部探针。
