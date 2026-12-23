@@ -207,6 +207,13 @@ game = 1.4.0
 - **若你希望提前**：可在 Phase 2a 之前先做 **桌面 `kind=wasm` MVP**（WAMR fast-jit 默认/interp 回退，imports 先覆盖现有 API，后续随 host API 扩展；AOT/移动后置）。这会把“多语言/重计算”提前，但游戏 API 面/管理 UI 的缺口仍在。**默认建议按 Phase 2a → Phase 2b**；需要提前请明确。
 
 
+## 8. 批量收尾增量（#8 客机访问 + #10 代码补丁，2026-12-23 后续）
+
+- **#8 客机访问**：`rm.guest_call(addr [, a0..a3])`（仅钩子/事件/游戏线程可调用；拷贝当前 Cpu、SP 下移 32KiB 若已映射、`rt_dispatch` 到目标函数；init/非游戏线程拒绝；无头桩验证 0x3FF308→105）；`rm.guest_scan(pattern [, start [, size]])`（精确字节、按页 `kernel_mapped`、≤256MiB、最多 128 命中）；`rm.point_addr(name)`；`rm.game_base()` 已有。真实游戏 smoke：`mem-check` 读取 `game.hit` 首 4 字节 `f0 41 2d e9`，`guest_scan` 用这 4 字节扫 `[game.hit, +0x1000)` 命中 `0x370968`；init 时 `guest_call` 被正确拒绝（仅钩子/事件可调用）。`guest_call` 在真实钩子内的调用未冒然验证（有崩溃风险），留待测试夹具；无通用符号表/结构 API，使用 `point_addr`/`game_base` + 版本偏移（SDK 文档）。
+- **#10 代码补丁**：`rm.patch_add` 允许游戏代码（`patch_addr_in_code` 命中 main/sdk text）：要求范围在同一重编译函数（`dispatch_function_at` 得 entry/next；跨函数拒绝）、写入后 `dispatch_interpret(entry,end)` 切解释器（失败回滚字节）；与数据补丁共用叠加/冲突/恢复/回滚（移除恢复原始字节，函数保持解释执行）。无头桩：`patch-code` 写 `0x370968={0xAA,0xBB}`、`dispatch_interpret` 调用 1 次、移除后恢复 0；真实游戏代码补丁未 smoke（风险），解释执行下 RM/Forge 钩子命中未验证。
+- **测试**：`test-runtime-mod` **226 checks / 0 failures**（LuaJIT + Lua 5.4）；新增 guest-call 钩子内调用、memtest 的 point_addr/guest_scan、code patch 全流程；`rmod_check` 已知 API 同步；真实游戏 smoke（mem-check + ForgeBench）通过且无 warning。
+- 仍剩：真实 `game.hit` 命中/优雅退出/钩子延迟基准/Forge 夹具（#13/#14）、崩溃归属/退出码 25 + B 对等/Windows（#12）、真实 guest_call/代码补丁验证、移动端（#15）。
+
 ## 7. P1 收尾增量（同会话后续，2026-12-23；提交 639c64d 原误标为 Phase 2a）
 
 在 Phase 1.5 基础上继续补“游戏 API 覆盖面”的第一步（仍无管理 UI/WASM/代码补丁）：

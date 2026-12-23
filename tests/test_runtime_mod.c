@@ -41,11 +41,24 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
     else if (addr == 0x3FF308u) c->r[0] += 100u;
     else c->r[0] = 0xABCDu;
 }
-void rt_dispatch(Cpu *c) { (void)c; }
+void rt_dispatch(Cpu *c) {
+    if (c->pc == 0x3FF308u) c->r[0] += 100u;
+    else if (c->pc == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
+    else if (c->pc == 0x5DA8FCu) c->r[0] += 100u;
+}
+static Cpu *g_cur_cpu;
+Cpu *kernel_current_cpu(void) { return g_cur_cpu; }
+static int g_interp_calls;
+int dispatch_interpret(uint32_t entry, uint32_t end) { (void)entry; (void)end; g_interp_calls++; return 1; }
+uint32_t dispatch_function_at(uint32_t addr, uint32_t *next) {
+    if (addr >= 0x370968u && addr < 0x370A00u) { if (next) *next = 0x370A00u; return 0x370968u; }
+    if (next) *next = 0;
+    return 0;
+}
 void fnhook_rm_update(uint32_t addr) { (void)addr; }
 bool kernel_mapped(uint64_t addr, uint32_t size) {
     if (addr >= 0x10000000ull && (uint64_t)size <= 0x1000ull && addr + size <= 0x10001000ull) return true;
-    return addr >= 0x200000ull && addr + size <= 0x2347000ull;  // (main image: code-patch rejection test only)
+    return addr >= 0x200000ull && addr + size <= 0x380000ull;  // (mapped fake code page for code-patch tests)
 }
 void overlay_notice(const char *title, const char *text) {
     g_notify_count++;
@@ -224,12 +237,25 @@ static const char *LUA_NET_ACTION =
     "local h,e = rm.hook('game.net.action', rm.BEFORE, 0, function(call) rm.call_set_arg(call, 0, rm.call_arg(call, 0) + 7) end)\n"
     "if not h then error(e) end\n";
 
+static const char *LUA_GUEST_CALL =
+    "local h,e = rm.hook('game.hit', rm.BEFORE, 10, function(call)\n"
+    "  local r, err = rm.guest_call(0x3FF308, 5)\n"
+    "  if r ~= 105 then error('guest_call expected 105, got '..tostring(r)..' ('..tostring(err)..')') end\n"
+    "  rm.log('info', 'guest_call ok '..tostring(r))\n"
+    "end)\n"
+    "if not h then error(e) end\n";
+
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
     "if type(b) ~= 'string' or #b ~= 4 then error('guest_read_bytes failed') end\n"
     "if not rm.guest_write_bytes(0x10000800, 'ABCD') then error('guest_write_bytes failed') end\n"
     "if rm.guest_read_u32(0x10000800) ~= 0x44434241 then error('guest u32 mismatch') end\n"
     "if rm.guest_write_bytes(0x10000800, 'x') ~= true then error('guest 1-byte write') end\n"
+    "if rm.point_addr('game.hit') ~= 0x370968 then error('point_addr') end\n"
+    "if rm.point_addr('no-such-point') ~= nil then error('point_addr unknown') end\n"
+    "if rm.guest_write_bytes(0x10000700, 'MGHU') ~= true then error('scan seed write') end\n"
+    "local hits = rm.guest_scan('MGHU', 0x10000000, 0x1000)\n"
+    "if type(hits) ~= 'table' or #hits < 1 or hits[1] ~= 0x10000700 then error('guest_scan: '..tostring(hits and hits[1])) end\n"
     "rm.log('info', 'memory checks passed')\n";
 
 static const char *LUA_PATCH_A =
@@ -252,8 +278,11 @@ static const char *LUA_PATCH_CONFLICT =
     "if not h then error(e) end\n";
 
 static const char *LUA_PATCH_CODE =
-    "local h,e = rm.patch_add(0x370968, {0}, 'code')\n"
-    "if not h then error(e) end\n";
+    "local h,e = rm.patch_add(0x370968, {0xAA, 0xBB}, 'code')\n"
+    "if not h then error(e) end\n"
+    "local done = false\n"
+    "local ev,ee = rm.event('host.frame', function() if not done then done = true; rm.patch_remove(h) end end)\n"
+    "if not ev then error(ee) end\n";
 
 static const char *LUA_DEP_LIB =
     "rm.log('info','dep-lib init')\n"
@@ -402,7 +431,9 @@ static uint32_t hit_call(uint32_t a0, uint32_t a1, uint32_t a2) {
     Cpu c;
     memset(&c, 0, sizeof c);
     c.r[0] = a0, c.r[1] = a1, c.r[2] = a2, c.r[13] = 0x10000000u;
+    g_cur_cpu = &c;
     runtime_mod_hook_enter(&c, 0x370968u);
+    g_cur_cpu = NULL;
     return c.r[0];
 }
 
@@ -817,6 +848,21 @@ static void test_addr_hooks(void) {
     }
 }
 
+static void test_guest_call(void) {
+    printf("\n== guest_call from a hook (host -> recompiled function) ==\n");
+    const char *ids[] = {"guest-call"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1);
+    g_original_calls = 0;
+    uint32_t r = hit_call(5, 3, 2);
+    printf("guest-call hit(5,3,2) => %u (expected 23), originals=%d, errors=%d\n", r, g_original_calls,
+           runtime_mods_error_count("guest-call"));
+    CHECK(r == 23);
+    CHECK(g_original_calls == 1);
+    CHECK(runtime_mods_error_count("guest-call") == 0);
+    stop();
+}
+
 #if defined(__linux__)
 static void test_memory_patches(void) {
     printf("\n== guest bytes + managed data patches (overlay/conflict/remove/restore) ==\n");
@@ -878,11 +924,19 @@ static void test_memory_patches(void) {
     }
     {
         const char *ids[] = {"patch-code"};
+        g_interp_calls = 0;
+        memset(G2H(0x370968), 0, 4);
         start(ids, 1);
-        printf("code patch: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
-        CHECK(runtime_mods_loaded_count() == 0);
-        CHECK(runtime_mods_failed_count() == 1);
-        CHECK(strstr(runtime_mods_last_init_error(), "game code") != NULL);
+        printf("code patch: loaded=%d failed=%d patches=%d interp=%d bytes=%02x %02x err=%s\n", runtime_mods_loaded_count(),
+               runtime_mods_failed_count(), runtime_mods_patch_count(), g_interp_calls, LD8(0x370968), LD8(0x370969),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1);
+        CHECK(runtime_mods_patch_count() == 1);
+        CHECK(g_interp_calls == 1);
+        CHECK(LD8(0x370968) == 0xAA && LD8(0x370969) == 0xBB);
+        runtime_mods_frame(0.016f);  // patch-code removes its layer -> original bytes restored
+        CHECK(runtime_mods_patch_count() == 0);
+        CHECK(LD8(0x370968) == 0x00 && LD8(0x370969) == 0x00);
         stop();
     }
 }
@@ -929,6 +983,10 @@ int main(int argc, char **argv) {
                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (fake == MAP_FAILED) { perror("mmap fake guest page"); return 2; }
     memset(fake, 0, 0x1000);
+    void *fake_code = mmap((void *)(uintptr_t)(GUEST_BASE + 0x200000ull), 0x180000, PROT_READ | PROT_WRITE,
+                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (fake_code == MAP_FAILED) { perror("mmap fake code page"); return 2; }
+    memset(fake_code, 0, 0x180000);
 #endif
     remove("obj/runtime-mod-test/trust-io.txt");
 
@@ -970,6 +1028,7 @@ int main(int argc, char **argv) {
     mod("addr-hook", "", LUA_ADDR_HOOK);
     mod("net-action", "", LUA_NET_ACTION);
     mod("memtest", "", LUA_MEMTEST);
+    mod("guest-call", "", LUA_GUEST_CALL);
     mod("patch-a", "", LUA_PATCH_A);
     mod("patch-b", "", LUA_PATCH_B);
     mod("patch-same", "", LUA_PATCH_SAME);
@@ -985,6 +1044,7 @@ int main(int argc, char **argv) {
     test_native();
     test_setting_types();
     test_addr_hooks();
+    test_guest_call();
 #if defined(__linux__)
     test_memory_patches();
 #endif

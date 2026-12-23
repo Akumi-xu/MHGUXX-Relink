@@ -1397,6 +1397,50 @@ int rm_host_guest_write_bytes(RmMod *mod, uint32_t addr, const void *data, int l
     return 0;
 }
 
+uint32_t rm_host_point_addr(const char *name) {
+    RmPoint *p = point_by_name(name);
+    return p ? p->addr : 0;
+}
+
+int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
+    (void)mod;
+    if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("guest_call: %08x is not a recompiled function entry", addr); return -1; }
+    Cpu *cur = kernel_current_cpu();
+    if (!cur) { set_error("guest_call: only callable from a hook/event on the game thread"); return -1; }
+    if (nargs < 0) nargs = 0;
+    if (nargs > 4) nargs = 4;
+    Cpu tmp = *cur;
+    for (int i = 0; i < 4; i++) tmp.r[i] = i < nargs ? args[i] : 0;
+    uint32_t sp = cur->r[13];
+    if (sp > 0x8000u && kernel_mapped(sp - 0x8000u, 0x8000u)) sp -= 0x8000u;
+    tmp.r[13] = sp & ~15u;
+    tmp.r[14] = 0;
+    tmp.pc = addr;
+    rt_dispatch(&tmp);
+    if (out) *out = tmp.r[0];
+    return 0;
+}
+
+int rm_host_guest_scan(RmMod *mod, const void *pat, int plen, uint32_t start, uint32_t size, uint32_t *out, int max) {
+    (void)mod;
+    if (!pat || plen < 1 || plen > 64 || size == 0 || size > 0x10000000u || !out || max < 1) {
+        set_error("guest_scan: pattern 1..64 bytes, size 1..256MiB, result buffer required");
+        return -1;
+    }
+    uint64_t end = (uint64_t)start + size;
+    if (end > 0x100000000ull) end = 0x100000000ull;
+    int n = 0;
+    for (uint64_t page = start & ~0xFFFull; page < end && n < max; page += 0x1000) {
+        uint32_t pg = (uint32_t)page;
+        if (!kernel_mapped(pg, 0x1000)) continue;
+        uint32_t s = pg < start ? start : pg;
+        uint32_t e = (uint32_t)(page + 0x1000 < end ? page + 0x1000 : end);
+        for (uint32_t a = s; a + (uint32_t)plen <= e && n < max; a++)
+            if (memcmp(G2H(a), pat, (size_t)plen) == 0) out[n++] = a;
+    }
+    return n;
+}
+
 // ---- managed data patches (overlay: non-overlap applies, identical bytes merge, differing bytes conflict and the
 // first writer is kept; removing a layer recomputes the effective bytes from the original bytes + remaining layers).
 // Code patches are refused in Phase 2a (hooking the function entry via rm.hook(addr, ...) is the supported path).
@@ -1446,9 +1490,15 @@ int rm_host_patch_add(RmMod *mod, uint32_t addr, const void *bytes, int len, con
     if (!mod || !bytes || len < 1 || len > RM_MAX_PATCH_LEN) { set_error("patch_add: 1..64 bytes required"); return -1; }
     if ((uint64_t)addr + (uint64_t)len > 0x100000000ull) { set_error("patch_add: address range overflows"); return -1; }
     if (!kernel_mapped(addr, (uint32_t)len)) { set_error("patch_add: guest address %08x..%08x is not mapped", addr, addr + (uint32_t)len); return -1; }
-    if (patch_addr_in_code(addr)) {
-        set_error("patch_add: %08x is game code; code patches are not available (hook the function entry with rm.hook(addr, ...) instead)", addr);
-        return -1;
+    int is_code = patch_addr_in_code(addr);
+    uint32_t code_entry = 0, code_end = 0;
+    if (is_code) {
+        uint32_t next = 0;
+        code_entry = dispatch_function_at(addr, &next);
+        if (!code_entry) { set_error("patch_add: no recompiled function entry holds %08x", addr); return -1; }
+        Module *m = &g_modules[addr >= SDK_BASE ? 1 : 0];
+        code_end = next ? next : m->base + m->text_off + m->text_size;
+        if ((uint64_t)addr + (uint64_t)len > code_end) { set_error("patch_add: code patch spans more than one function (%08x..%08x)", addr, code_end); return -1; }
     }
     const uint8_t *nb = (const uint8_t *)bytes;
     for (int i = 0; i < len; i++) {
@@ -1495,6 +1545,15 @@ int rm_host_patch_add(RmMod *mod, uint32_t addr, const void *bytes, int len, con
     snprintf(p->label, sizeof p->label, "%.47s", label ? label : "");
     p->seq = ++H->next_seq;
     for (int i = 0; i < len; i++) ST8(addr + (uint32_t)i, nb[i]);
+    if (is_code) {
+        int r = dispatch_interpret(code_entry, code_end);
+        if (r < 0) {
+            for (int i = 0; i < len; i++) { uint8_t o; if (patch_orig_find(addr + (uint32_t)i, &o)) ST8(addr + (uint32_t)i, o); }
+            p->active = 0;
+            set_error("patch_add: cannot switch %08x to the interpreter for this code patch", code_entry);
+            return -1;
+        }
+    }
     if (out_handle) *out_handle = slot + 1;
     return 0;
 }

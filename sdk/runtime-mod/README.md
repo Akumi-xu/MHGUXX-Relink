@@ -104,8 +104,11 @@ before = some-other-mod
 | `rm.call_next(call)` / `rm.call_skip(call, v)` | AROUND 专用；`call_next` 首次执行后续，后续调用返回缓存 |
 | `rm.event(name, [priority,] fn) -> handle` / `rm.event_remove` | `host.frame` / `host.settings_save` |
 | `rm.guest_read_u32(addr)` / `rm.guest_write_u32(addr, v)` | 已映射客机内存 32 位读写 |
-| `rm.guest_read_bytes(addr, len)` / `rm.guest_write_bytes(addr, string)` | 已映射客机内存 1..4096 字节读写 |
-| `rm.patch_add(addr, bytes [, label]) -> handle` / `rm.patch_remove(handle)` | 托管**数据补丁**（1..64 字节；非重叠生效、相同字节合并、不同字节冲突保留先到者并记录；移除时按剩余层+原始字节重算；**代码地址拒绝**，请用 `rm.hook(addr, ...)` 钩入口） |
+| `rm.guest_read_bytes(addr, len)` / `rm.guest_write_bytes(addr, string)` | 已映射客机内存 1..4096 字节读写（真实游戏读 `game.hit` 首 4 字节已验证） |
+| `rm.guest_call(addr [, a0..a3])` | 从钩子/事件（游戏线程）调用重编译函数；返回 r0；仅 4 个寄存器参数；栈用当前 SP 下移 32KiB（若已映射）；无头桩验证；**真实游戏内未验证** |
+| `rm.guest_scan(pattern [, start [, size]])` | 精确字节模式扫描已映射页（≤256MiB，最多 128 命中）；真实游戏扫描 `game.hit` 首字节命中已验证 |
+| `rm.point_addr(name)` | 命名点地址（`game.hit` 等）；未知名返回 nil |
+| `rm.patch_add(addr, bytes [, label]) -> handle` / `rm.patch_remove(handle)` | 托管补丁（1..64 字节；数据区叠加/冲突/恢复；**代码区**允许：须在同一重编译函数内，写入后调 `dispatch_interpret` 切解释器；移除恢复字节但函数保持解释执行；真实游戏代码补丁未 smoke，仅无头桩验证） |
 | `rm.game_base()` | 主模块 text 基址（本版本 `0x200000`；用于 `rm.hook(base+offset,...)`） |
 | `rm.mod_loaded(id)` / `rm.mod_version(id)` | 依赖/互操作查询 |
 

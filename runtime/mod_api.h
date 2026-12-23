@@ -56,7 +56,12 @@
 //   rm.event(name, [priority,] fn) -> handle / rm.event_remove(handle)
 //   rm.guest_read_u32(addr) / rm.guest_write_u32(addr, value)           mapped guest memory only
 //   rm.guest_read_bytes(addr, len) -> string / rm.guest_write_bytes(addr, string)   1..4096 bytes
-//   rm.patch_add(addr, bytes [, label]) -> handle | nil, err            managed DATA patches (1..64 bytes; code refused)
+//   rm.guest_call(addr [, a0..a3]) -> r0 | nil, err                     call a recompiled function from a hook/event (game thread)
+//   rm.guest_scan(pattern [, start [, size]]) -> {addr,...}             exact byte pattern, mapped pages, max 128 hits
+//   rm.point_addr(name) -> address | nil
+//   rm.patch_add(addr, bytes [, label]) -> handle | nil, err            1..64 bytes; data overlay OR code patch (switches the
+//       containing function to the interpreter via dispatch_interpret; code must stay within one function); conflicts/restore
+//       as data patches; removed code patches restore bytes in the interpreter (the function stays interpreted)
 //   rm.patch_remove(handle)                                            restore/recompute overlay
 //   rm.game_base() -> main text base (0x200000 in this build)
 //   rm.mod_loaded(id) -> bool / rm.mod_version(id) -> string | nil      dependency & interop queries
@@ -65,8 +70,9 @@
 // Points (Phase 2a): game.update, game.hit, game.monster.apply, game.monster.aggro, game.reaction.rank,
 // game.net.action, game.equip.lookup; plus any recompiled function entry by address via rm.hook(addr, ...).
 // Patch overlay: non-overlap applies; identical bytes merge; differing bytes conflict (first writer kept,
-// recorded; RM_CONFLICT_PATCH_BYTES); removing a layer recomputes from original bytes + remaining layers;
-// game-code addresses are refused (hook the entry instead). Code patches/instruction hooks/scan/call remain later.
+// recorded; RM_CONFLICT_PATCH_BYTES); removing a layer recomputes from original bytes + remaining layers.
+// Code patches are allowed (within one recompiled function; dispatch_interpret) and validated headless; real-game
+// code-patch smoke/hook-on-interpreted behavior still pending. Instruction hooks remain Phase 2.
 // Host events: host.frame {name, dt}, host.settings_save {name}. Other names are refused.
 // WASM (kind=wasm), text/custom UI, game.* events, management UI remain Phase 2b/later.
 //

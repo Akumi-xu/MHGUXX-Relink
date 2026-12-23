@@ -17,9 +17,9 @@
 | 5 | F1 声明式行（bool/int/choice） + dirty/Save/Reset/Discard + 配置 + 8 语言 | ✅ | 无 RM 时现有 F1 不变；真实 F1 界面仅 headless panel 验证（无真实截图） |
 | 6 | F1 独立 **Runtime Mods 管理子视图 / 冲突页 / 依赖与错误可视化** | ✅ | F1 Mods 页末尾动态 `Runtime Mods` 入口 → 独立子视图：列出已安装/已启用/已加载/失败 mod、依赖声明（requires/optional/conflicts）、启用/禁用（写 `enabled.txt`，显示 `* Restart required`）、冲突列表（REPLACE/短路/补丁）、最近加载错误；8 语言标签（Runtime Mods/Failed + 复用 Turn on/off）；无 RM 时无入口、原 F1 不变；`test-runtime-mod` + `test-settings-panel` 覆盖（缺：逐条依赖解析状态/每 mod 独立错误详情，仅声明+全局最近错误） |
 | 7 | F1 其它声明行：`text` / `action`（以及 float） | ✅ | `rm.setting_text`（单行 ≤127B，F1 键盘编辑/配置持久化）、`rm.setting_float`（min/max/step 步进）、`rm.setting_action`（`fn` 回调，不写配置/不 dirty）；`rm.config_get_text/float`；Lua-only，B 侧尚未对等；`test-runtime-mod` 219 checks（text/float/action 行/编辑/保存/重置/丢弃/重载 + action 通知）与 panel 测试（键盘打开/返回、float 步进、action 回调）覆盖 |
-| 8 | 客机访问：u32、bytes、`guest_call`、`guest_scan`、稳定符号/结构辅助 | ⚠️ | u32/bytes 已实现（无头 mmap 验证；**真实游戏已映射读写未在游戏内验证**）；`guest_call`、`guest_scan`、符号/结构 API ❌ |
+| 8 | 客机访问：u32、bytes、`guest_call`、`guest_scan`、稳定符号/结构辅助 | ⚠️ | u32/bytes/`guest_call`/`guest_scan`/`point_addr` 已实现；**真实游戏**：`game.hit` 映射读 4 字节 + `guest_scan` 命中已 smoke 验证；`guest_call` 仅无头桩验证（init 时正确拒绝，真实钩子内调用未验证）；无通用符号表/结构自动解析（用 `point_addr`/`game_base`+偏移） |
 | 9 | 托管补丁：数据补丁叠加/冲突/恢复 | ✅ | `rm.patch_add/remove`；无头假页验证；真实游戏数据补丁 smoke 未做 |
-| 10 | 托管补丁：**代码补丁** | ❌ **P1 阻塞** | 当前明确拒绝游戏代码地址（引导用 `rm.hook(addr,...)`）；需接 `dispatch_interpret`/`interp_code_changed` 并验证叠加/恢复/冲突 |
+| 10 | 托管补丁：**代码补丁** | ⚠️ | 已实现：同函数内代码补丁 + `dispatch_interpret` 切解释器、冲突/恢复/回滚；无头桩验证（写入→解释器→移除恢复）；**真实游戏代码补丁未 smoke**，解释执行下 RM/Forge 命中行为未验证 → 仍列 P1 待验证 |
 | 11 | 指令级钩子、`game.*` 事件、自定义 UI/浮窗、动态顶层 tab | — / Phase 2 | 设计文档明确为 Phase 2；不计入 P1 阻塞（P1 文档旧表已注明） |
 | 12 | 崩溃归属 / 退出码 25 / 崩溃报告（native B） | ❌ **P1 阻塞** | Lua 错误隔离已有；native 崩溃目前=进程崩溃；需 `rt_blame`/退出码/报告与冲突页入口 |
 | 13 | 真实游戏验证：`game.hit` 真实命中、`game.monster.apply/aggro` 调用、优雅退出、F1 实机 | ❌ **P1 阻塞** | `game.update`/`host.frame`/F1 行桥已真实 smoke；命中/怪物点/优雅退出未在真实游戏触发 |
@@ -34,7 +34,7 @@
 
 > 已完成：**#6 F1 Runtime Mods 管理/冲突子视图**、**#7 text/float/action 声明行**（2026-12-23）。下一项是 #8 客机访问补齐。
 
-1. **客机访问补齐**（#8）：`guest_call`（从宿主/事件/钩子调游戏函数，妥善处理栈与重入）、`guest_scan`（字节模式/掩码扫描已映射区）、稳定符号/结构辅助（先提供 `rm.game_base()` + 偏移约定与已验证的结构辅助）；真实游戏映射读写验证。
+1. **#8/#10 真实游戏收尾**：真实钩子内 `guest_call` 安全验证（选纯函数/测试函数）、真实代码补丁 smoke + 解释执行下钩子行为、结构偏移辅助（SDK 文档/常量表）；#8/#10 代码已落地，剩真实场景验证与符号/结构辅助。：`guest_call`（从宿主/事件/钩子调游戏函数，妥善处理栈与重入）、`guest_scan`（字节模式/掩码扫描已映射区）、稳定符号/结构辅助（先提供 `rm.game_base()` + 偏移约定与已验证的结构辅助）；真实游戏映射读写验证。
 2. **代码补丁**（#10）：`rm.patch_add` 支持代码区（`dispatch_interpret` + `interp_code_changed`，叠加/恢复/冲突），与数据补丁统一冲突模型；真实游戏验证。
 3. **崩溃归属/退出码 25/报告**（#12）与 **B 对等/Windows**（#4/#16）：native crash 归属、B 补丁/字节 API、B locale、Windows 验证（若环境允许）。
 4. **真实游戏验证与基准**（#13/#14）：自动进入任务触发 `game.hit`；`game.monster.*`；优雅退出；Forge hook/Lua/native 同点延迟；把 Forge 测试夹具正式入库。
@@ -43,7 +43,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**219 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 219/0）
+- `make test-runtime-mod`：**226 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 226/0）
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）
 - 真实游戏 smoke：4 mod（Lua + native + 依赖）+ ForgeBench 同场，7 命名点无 warning；`game.update` AROUND/`host.frame` 已验证（Phase 1）；`game.hit` 真实命中未触发

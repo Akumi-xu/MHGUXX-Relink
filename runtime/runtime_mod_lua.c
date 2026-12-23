@@ -454,6 +454,53 @@ static int l_game_base(lua_State *L) {
     return 1;
 }
 
+static int l_point_addr(lua_State *L) {
+    const char *name = luaL_checkstring(L, 1);
+    uint32_t a = rm_host_point_addr(name);
+    if (!a) { lua_pushnil(L); return 1; }
+    lua_pushinteger(L, (lua_Integer)a);
+    return 1;
+}
+
+static int l_guest_call(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer addr;
+    if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xffffffffLL) return api_err(L, "guest_call: invalid guest address");
+    int nargs = lua_gettop(L) - 1;
+    if (nargs < 0) nargs = 0;
+    if (nargs > 4) return api_err(L, "guest_call: at most 4 arguments (r0..r3)");
+    uint32_t args[4] = {0, 0, 0, 0};
+    for (int i = 0; i < nargs; i++) {
+        lua_Integer v;
+        if (!arg_int(L, 2 + i, &v)) return api_err(L, "guest_call: argument %d must be integer", i);
+        args[i] = (uint32_t)v;
+    }
+    uint32_t out = 0;
+    if (rm_host_guest_call(m, (uint32_t)addr, args, nargs, &out) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)out);
+    return 1;
+}
+
+static int l_guest_scan(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    size_t plen = 0;
+    const char *pat = lua_type(L, 1) == LUA_TSTRING ? lua_tolstring(L, 1, &plen) : NULL;
+    if (!pat || plen < 1 || plen > 64) return api_err(L, "guest_scan: pattern string of 1..64 bytes required");
+    lua_Integer start = 0x200000, size = 0x2200000;
+    if (lua_gettop(L) >= 2 && !lua_isnil(L, 2) && !arg_int(L, 2, &start)) return api_err(L, "guest_scan: start must be integer");
+    if (lua_gettop(L) >= 3 && !lua_isnil(L, 3) && !arg_int(L, 3, &size)) return api_err(L, "guest_scan: size must be integer");
+    if (start < 0 || start > 0xffffffffLL || size < 1 || size > 0x10000000LL) return api_err(L, "guest_scan: range must be start 0..0xffffffff, size 1..256MiB");
+    uint32_t found[128];
+    int n = rm_host_guest_scan(m, pat, (int)plen, (uint32_t)start, (uint32_t)size, found, 128);
+    if (n < 0) return api_err(L, "%s", rm_host_last_error());
+    lua_newtable(L);
+    for (int i = 0; i < n; i++) {
+        lua_pushinteger(L, (lua_Integer)found[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
 static int l_patch_add(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer addr;
@@ -574,6 +621,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"guest_write_bytes", l_guest_write_bytes},
         {"patch_add", l_patch_add},
         {"patch_remove", l_patch_remove},
+        {"guest_call", l_guest_call},
+        {"guest_scan", l_guest_scan},
+        {"point_addr", l_point_addr},
         {"game_base", l_game_base},
         {"mod_loaded", l_mod_loaded},
         {"mod_version", l_mod_version},

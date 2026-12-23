@@ -100,6 +100,9 @@ int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int
 int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int flags, int *out_handle);
 int rm_host_hook_remove(RmMod *mod, int handle);
 uint32_t rm_host_game_base(void);
+uint32_t rm_host_point_addr(const char *name);
+int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
+int rm_host_guest_scan(RmMod *mod, const void *pat, int plen, uint32_t start, uint32_t size, uint32_t *out, int max);
 int rm_host_event_add(RmMod *mod, const char *name, int priority, int fn_ref, int *out_handle);
 int rm_host_event_remove(RmMod *mod, int handle);
 int rm_host_mod_loaded(RmMod *mod, const char *id);
