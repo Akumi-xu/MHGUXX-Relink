@@ -39,7 +39,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 1
+#define RM_NATIVE_API_VERSION 2
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -78,6 +78,9 @@ struct RmHostApi {
     // ---- managed hooks: same points/phases/priority/REPLACE rules as Lua; flags = RM_HOOK_OVERRIDE
     int (*hook_add)(const RmHostApi *api, const char *point, int phase, int priority, RmHookFn fn, void *user,
                     int flags, int *out_handle);
+    // Hook any recompiled function entry by guest address (e.g. api->game_base() + main offset); same chain/conflict rules.
+    int (*hook_add_addr)(const RmHostApi *api, uint32_t addr, int phase, int priority, RmHookFn fn, void *user,
+                         int flags, int *out_handle);
     int (*hook_remove)(const RmHostApi *api, int handle);
     // Call helpers: return 0 on success, -1 on error. `index`: 0..3 registers, 4..7 stack words.
     int (*call_arg)(const RmHostApi *api, RmCallHandle *call, int index, uint32_t *out);
@@ -99,6 +102,7 @@ struct RmHostApi {
     void (*notify)(const RmHostApi *api, const char *title, const char *text);
     int (*mod_loaded)(const RmHostApi *api, const char *id);
     const char *(*mod_version)(const RmHostApi *api, const char *id);
+    uint32_t (*game_base)(const RmHostApi *api);  // main module text base (for absolute/offset targets)
     const char *(*last_error)(const RmHostApi *api);
 };
 

@@ -206,6 +206,19 @@ game = 1.4.0
 - **Phase 2b 范围（建议）**：vendor WAMR 2.3.0 + `kind=wasm` + `wasm = mod.wasm`；host imports 对齐 native/Lua 的 settings/hooks/call/events/guest/mod 查询；依赖/列表/加载顺序共用；Rust/C SDK + `rmod_check`；无头测试 + 真实游戏 smoke + 同负载基准；随后做 `wamrc` AOT + Android/OHOS 实机验证。
 - **若你希望提前**：可在 Phase 2a 之前先做 **桌面 `kind=wasm` MVP**（WAMR fast-jit 默认/interp 回退，imports 先覆盖现有 API，后续随 host API 扩展；AOT/移动后置）。这会把“多语言/重计算”提前，但游戏 API 面/管理 UI 的缺口仍在。**默认建议按 Phase 2a → Phase 2b**；需要提前请明确。
 
+
+## 7. Phase 2a 增量（同会话后续，2026-12-23）
+
+在 Phase 1.5 基础上继续补“游戏 API 覆盖面”的第一步（仍无管理 UI/WASM/代码补丁）：
+
+- **任意函数入口钩子**：`rm.hook(addr, phase, priority, fn [, flags])`（Lua）/ `api->hook_add_addr(...)`（native ABI v2）；`addr` 必须是重编译函数入口（`dispatch_lookup` 校验）；`rm.game_base()` / `api->game_base()` 返回主模块 text 基址（本版本 `0x200000`），可写 `rm.hook(rm.game_base() + offset, ...)`。与命名点共用同一 RM 注册表/优先级/冲突/REPLACE 规则；`runtime_mod_hook_enter` 不再要求命中预定义点名。
+- **更多命名点**（共 7 个）：新增 `game.reaction.rank`（`FN_RANK 0x267254`）、`game.net.action`（`FN_PL_ACTION 0x3ff308`）、`game.equip.lookup`（`FN_EQ_LOOKUP 0x33c208`），来源 `runtime/net/hitsync.c` 的主模块绝对地址；加载时与其余 4 点一起经真实 `dispatch_lookup` 校验（真实游戏 smoke 无 warning；无头 stub 覆盖 `game.net.action` 调用）。
+- **客机字节读写**：`rm.guest_read_bytes(addr, len)` / `rm.guest_write_bytes(addr, string)`（1..4096 字节，要求 `kernel_mapped`）；无头用 `mmap` 假客机页验证读写与越界/未映射错误；真实游戏已映射读写仍未在游戏内 smoke（但 `kernel_mapped` 路径相同）。
+- **托管数据补丁**：`rm.patch_add(addr, bytes|table, [label]) -> handle` / `rm.patch_remove(handle)`（1..64 字节；要求 mapped；**拒绝游戏代码地址**，代码请用 `rm.hook(addr,...)`）。叠加语义（PoC 设计迁入）：非重叠生效；相同字节合并；不同字节冲突时保留先到者、记录 `RM_CONFLICT_PATCH_BYTES`（`runtime_mods_conflicts_count(4)`）并返回 `nil, err`；移除任一补丁后按“原始字节 + 剩余活动补丁（按注册顺序最早者胜）”重算所有已改字节；mod 回滚/退出会撤销其补丁并恢复原始字节。无头 `mmap` 假页验证：`patch-a(0x10000000={0x11,0x22}) + patch-b(0x10000002=0x33)` → 内存 `11 22 33`；`host.frame` 移除 a → `00 00 33`；shutdown 移除 b → 全 0；`patch-a + patch-same`（共享 0x22）无冲突；`patch-b + patch-conflict(0x99@0x10000002)` → 冲突/失败/内存保持 `33`；`patch-code(@0x370968)` → 因 game code 拒绝。
+- **测试**：`test-runtime-mod` 从 148 → **181 checks / 0 failures**（LuaJIT 与 `RM_LUA=lua54` 均通过）；新增 `addr-hook`（`rm.game_base()+0x170968` 等价 `game.hit`，`hit(5,3,2)→28`）、`net-action`（`game.net.action` 命名点，`5→112`）、`memtest`、`patch-*` 场景；`rmod_check` 已知 API 同步更新。
+- **仍缺**：`rm.guest_call`（从宿主调游戏函数）、`rm.guest_scan`（模式/符号扫描）、稳定符号/结构偏移 API、代码补丁/指令级钩子、`game.*` 事件（任务/菜单/道具/存档）、F1 管理/冲突页、B 侧补丁/字节读写 API、WASM。
+- 真实游戏 smoke（本轮，14s）：`dep-user/dep-lib/native-hello/hello-f1` + ForgeBench 同场；4 loaded/0 failed；依赖顺序、native/Lua `host.frame`、Forge 基准正常；**7 个命名点均通过真实 `dispatch_lookup` 校验（无 `[rm] warning`）**；未触发 `game.hit`/补丁数据操作（由无头 181 checks 覆盖）。
+
 ## 6. 本轮改动文件
 
 - `runtime/runtime_mod.c`：依赖/版本解析与加载调度；信任模型（移除权限门槛、默认限额 0、事件/设置/钩子/客机无权限检查）；`rm.mod_loaded/version`；native 加载/API/回调/关闭；`runtime_mods_loaded_id`。

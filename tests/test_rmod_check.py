@@ -100,8 +100,8 @@ class RmodCheckTest(unittest.TestCase):
         lua = GOOD_LUA.replace("host.frame", "game.hit")
         e, _ = self.errors(self.make(lua=lua))
         self.assertTrue(any("game.hit" in x for x in e), e)
-        e, w = self.errors(self.make(lua=GOOD_LUA + "rm.patch_add(1, 'x')\n"))
-        self.assertTrue(any("rm.patch_add" in x for x in w), w)
+        e, w = self.errors(self.make(lua=GOOD_LUA + "rm.guest_call(1, 2)\n"))
+        self.assertTrue(any("rm.guest_call" in x for x in w), w)
 
     def test_missing_locale_key_warns(self):
         lua = GOOD_LUA.replace("label='Flag'", "label='Flag', label_key='label.flag'")

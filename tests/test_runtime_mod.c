@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -28,7 +29,8 @@ static char g_notice_title[128], g_notice_text[256];
 
 static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
-    if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u) return dummy_fn;
+    if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
+        addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -36,11 +38,15 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
     g_original_calls++;
     if (addr == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
     else if (addr == 0x5DA8FCu) c->r[0] += 100u;
+    else if (addr == 0x3FF308u) c->r[0] += 100u;
     else c->r[0] = 0xABCDu;
 }
 void rt_dispatch(Cpu *c) { (void)c; }
 void fnhook_rm_update(uint32_t addr) { (void)addr; }
-bool kernel_mapped(uint64_t addr, uint32_t size) { (void)addr; (void)size; return false; }
+bool kernel_mapped(uint64_t addr, uint32_t size) {
+    if (addr >= 0x10000000ull && (uint64_t)size <= 0x1000ull && addr + size <= 0x10001000ull) return true;
+    return addr >= 0x200000ull && addr + size <= 0x2347000ull;  // (main image: code-patch rejection test only)
+}
 void overlay_notice(const char *title, const char *text) {
     g_notify_count++;
     snprintf(g_notice_title, sizeof g_notice_title, "%s", title ? title : "");
@@ -199,6 +205,48 @@ static const char *LUA_TRUST_LEGACY_PERMS =
     "if not s then error(se) end\n"
     "local h,he=rm.hook('game.hit', rm.AFTER, 0, function(call) rm.call_set_result(call, rm.call_result(call)+1) end)\n"
     "if not h then error(he) end\n";
+
+static const char *LUA_ADDR_HOOK =
+    "local base = rm.game_base()\n"
+    "if base ~= 0x200000 then error('game_base='..tostring(base)) end\n"
+    "local h,e = rm.hook(base + 0x170968, rm.BEFORE, 0, function(call) rm.call_set_arg(call, 2, rm.call_arg(call, 2) + 5) end)\n"
+    "if not h then error(e) end\n"
+    "rm.log('info', 'addr hook installed')\n";
+
+static const char *LUA_NET_ACTION =
+    "local h,e = rm.hook('game.net.action', rm.BEFORE, 0, function(call) rm.call_set_arg(call, 0, rm.call_arg(call, 0) + 7) end)\n"
+    "if not h then error(e) end\n";
+
+static const char *LUA_MEMTEST =
+    "local b = rm.guest_read_bytes(0x10000800, 4)\n"
+    "if type(b) ~= 'string' or #b ~= 4 then error('guest_read_bytes failed') end\n"
+    "if not rm.guest_write_bytes(0x10000800, 'ABCD') then error('guest_write_bytes failed') end\n"
+    "if rm.guest_read_u32(0x10000800) ~= 0x44434241 then error('guest u32 mismatch') end\n"
+    "if rm.guest_write_bytes(0x10000800, 'x') ~= true then error('guest 1-byte write') end\n"
+    "rm.log('info', 'memory checks passed')\n";
+
+static const char *LUA_PATCH_A =
+    "local h,e = rm.patch_add(0x10000000, {0x11, 0x22}, 'a')\n"
+    "if not h then error(e) end\n"
+    "local done = false\n"
+    "local ev,ee = rm.event('host.frame', function() if not done then done = true; rm.patch_remove(h) end end)\n"
+    "if not ev then error(ee) end\n";
+
+static const char *LUA_PATCH_B =
+    "local h,e = rm.patch_add(0x10000002, '\\51', 'b')\n"
+    "if not h then error(e) end\n";
+
+static const char *LUA_PATCH_SAME =
+    "local h,e = rm.patch_add(0x10000001, {0x22}, 'same')\n"
+    "if not h then error(e) end\n";
+
+static const char *LUA_PATCH_CONFLICT =
+    "local h,e = rm.patch_add(0x10000002, {0x99}, 'c')\n"
+    "if not h then error(e) end\n";
+
+static const char *LUA_PATCH_CODE =
+    "local h,e = rm.patch_add(0x370968, {0}, 'code')\n"
+    "if not h then error(e) end\n";
 
 static const char *LUA_DEP_LIB =
     "rm.log('info','dep-lib init')\n"
@@ -629,6 +677,105 @@ static void test_native(void) {
     printf("native shutdown/log complete\n");
 }
 
+static void test_addr_hooks(void) {
+    printf("\n== address hooks: rm.hook(addr) / rm.game_base() / more named points ==\n");
+    {
+        const char *ids[] = {"addr-hook"};
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1);
+        CHECK(runtime_mods_hook_count() == 1);
+        g_original_calls = 0;
+        uint32_t r = hit_call(5, 3, 2);  // BEFORE r2 += 5 -> 3*5 + 2*3 + 7 = 28
+        printf("addr-hook hit(5,3,2) => %u (expected 28), originals=%d\n", r, g_original_calls);
+        CHECK(r == 28);
+        CHECK(g_original_calls == 1);
+        stop();
+    }
+    {
+        const char *ids[] = {"net-action"};
+        start(ids, 1);
+        CHECK(runtime_mods_hook_count() == 1);
+        Cpu c;
+        memset(&c, 0, sizeof c);
+        c.r[0] = 5, c.r[13] = 0x10000000u;
+        runtime_mod_hook_enter(&c, 0x3FF308u);  // game.net.action: BEFORE r0+7 -> 12; stub original adds 100
+        printf("game.net.action(5) => %u (expected 112)\n", c.r[0]);
+        CHECK(c.r[0] == 112);
+        stop();
+    }
+}
+
+#if defined(__linux__)
+static void test_memory_patches(void) {
+    printf("\n== guest bytes + managed data patches (overlay/conflict/remove/restore) ==\n");
+    {
+        const char *ids[] = {"memtest"};
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1);
+        CHECK(runtime_mods_failed_count() == 0);
+        CHECK((LD8(0x10000800) == 'x'));
+        stop();
+    }
+    // clear the test page between scenarios
+    memset(G2H(0x10000000), 0, 0x1000);
+    {
+        const char *ids[] = {"patch-a", "patch-b"};
+        start(ids, 2);
+        printf("patch-a+b: loaded=%d failed=%d patches=%d bytes=%02x %02x %02x\n", runtime_mods_loaded_count(),
+               runtime_mods_failed_count(), runtime_mods_patch_count(), LD8(0x10000000), LD8(0x10000001), LD8(0x10000002));
+        CHECK(runtime_mods_loaded_count() == 2);
+        CHECK(runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_patch_count() == 2);
+        CHECK(LD8(0x10000000) == 0x11 && LD8(0x10000001) == 0x22 && LD8(0x10000002) == 0x33);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_PATCH_BYTES) == 0);
+        runtime_mods_frame(0.016f);  // patch-a's host.frame removes its layer
+        printf("after patch-a remove: patches=%d bytes=%02x %02x %02x\n", runtime_mods_patch_count(), LD8(0x10000000),
+               LD8(0x10000001), LD8(0x10000002));
+        CHECK(runtime_mods_patch_count() == 1);
+        CHECK(LD8(0x10000000) == 0x00 && LD8(0x10000001) == 0x00 && LD8(0x10000002) == 0x33);
+        runtime_mods_frame(0.016f);
+        CHECK(LD8(0x10000002) == 0x33);
+        stop();  // shutdown removes patch-b and restores its original byte
+        CHECK(runtime_mods_patch_count() == 0);
+        CHECK(LD8(0x10000000) == 0x00 && LD8(0x10000001) == 0x00 && LD8(0x10000002) == 0x00);
+    }
+    memset(G2H(0x10000000), 0, 0x1000);
+    {
+        const char *ids[] = {"patch-a", "patch-same"};
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 2);
+        CHECK(runtime_mods_patch_count() == 2);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_PATCH_BYTES) == 0);
+        CHECK(LD8(0x10000000) == 0x11 && LD8(0x10000001) == 0x22);
+        stop();
+        CHECK(LD8(0x10000000) == 0x00 && LD8(0x10000001) == 0x00);
+    }
+    memset(G2H(0x10000000), 0, 0x1000);
+    {
+        const char *ids[] = {"patch-b", "patch-conflict"};
+        start(ids, 2);
+        printf("patch conflict: loaded=%d failed=%d conflicts=%d err=%s\n", runtime_mods_loaded_count(),
+               runtime_mods_failed_count(), runtime_mods_conflicts_count(RM_CONFLICT_PATCH_BYTES), runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1);
+        CHECK(runtime_mods_failed_count() == 1);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_PATCH_BYTES) == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "patch conflict") != NULL);
+        CHECK(LD8(0x10000002) == 0x33);
+        stop();
+        CHECK(LD8(0x10000002) == 0x00);
+    }
+    {
+        const char *ids[] = {"patch-code"};
+        start(ids, 1);
+        printf("code patch: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0);
+        CHECK(runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "game code") != NULL);
+        stop();
+    }
+}
+#endif
+
 static void test_manifest_and_optin(void) {
     printf("\n== enabled.txt opt-in / manifest validation ==\n");
     start(NULL, 0);
@@ -664,6 +811,13 @@ int main(int argc, char **argv) {
     mkdir(g_mods, 0755);
     g_modules[0].base = 0x200000u;
     g_modules[0].text_off = 0;
+    g_modules[0].text_size = 0x2147000u;
+#if defined(__linux__)
+    void *fake = mmap((void *)(uintptr_t)(GUEST_BASE + 0x10000000ull), 0x1000, PROT_READ | PROT_WRITE,
+                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (fake == MAP_FAILED) { perror("mmap fake guest page"); return 2; }
+    memset(fake, 0, 0x1000);
+#endif
     remove("obj/runtime-mod-test/trust-io.txt");
 
     // trust / legacy permissions / F1 / hooks / events
@@ -700,6 +854,14 @@ int main(int argc, char **argv) {
     mod("dep-cascade", "[dependencies]\ndep-old = >=1.0.0\n", LUA_DEP_LOG);
     mod("dep-after", "[load_order]\nafter = dep-lib\n", LUA_DEP_LOG);
     mod("dep-before", "[load_order]\nbefore = dep-lib\n", LUA_DEP_LOG);
+    mod("addr-hook", "", LUA_ADDR_HOOK);
+    mod("net-action", "", LUA_NET_ACTION);
+    mod("memtest", "", LUA_MEMTEST);
+    mod("patch-a", "", LUA_PATCH_A);
+    mod("patch-b", "", LUA_PATCH_B);
+    mod("patch-same", "", LUA_PATCH_SAME);
+    mod("patch-conflict", "", LUA_PATCH_CONFLICT);
+    mod("patch-code", "", LUA_PATCH_CODE);
 
     test_trust_full_lua();
     test_f1_events();
@@ -708,6 +870,10 @@ int main(int argc, char **argv) {
     test_init_failures();
     test_dependencies();
     test_native();
+    test_addr_hooks();
+#if defined(__linux__)
+    test_memory_patches();
+#endif
     test_manifest_and_optin();
 
     printf("\n[runtime-mod-test] %d checks, %d failures\n", checks, fails);

@@ -10,6 +10,7 @@ enum {
     RM_CONFLICT_REPLACE_MULTIPLE = 1,
     RM_CONFLICT_REPLACE_DETOUR = 2,
     RM_CONFLICT_SHORT_CIRCUIT = 3,
+    RM_CONFLICT_PATCH_BYTES = 4,
 };
 
 void fnhook_rm_update(uint32_t addr);  // in dispatch.c: recompute the g_fnhook bit after RM hooks change
@@ -40,6 +41,7 @@ int runtime_mods_failed_count(void);
 int runtime_mods_hook_count(void);
 int runtime_mods_setting_count(void);
 int runtime_mods_event_count(void);
+int runtime_mods_patch_count(void);
 int runtime_mods_conflicts_count(int kind);
 int runtime_mods_error_count(const char *mod_id);
 const char *runtime_mods_last_init_error(void);

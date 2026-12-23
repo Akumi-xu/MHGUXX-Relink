@@ -43,7 +43,9 @@
 //   rm.setting_bool/int/choice{ id, page, key, label, help, label_key, help_key, default, choices, choice_keys }
 //       page: mods (default), display, graphics, controls, multiplayer/network, friends, misc, cheats, menu
 //   rm.config_get_bool/int/choice(key)
-//   rm.hook(point, phase, priority, fn [, flags]) -> handle | nil, err
+//   rm.hook(point_or_addr, phase, priority, fn [, flags]) -> handle | nil, err
+//       point: a named point (below) or an integer guest address of a recompiled function entry
+//       (e.g. rm.game_base() + offset for this game version; validated with dispatch_lookup)
 //   rm.hook_remove(handle)
 //   rm.call_arg(call, index) / rm.call_set_arg(call, index, value)     r0..r3 (0..3), entry stack words (4..7)
 //   rm.call_result(call) / rm.call_set_result(call, value)
@@ -51,15 +53,24 @@
 //   rm.call_skip(call, value)  AROUND only
 //   rm.event(name, [priority,] fn) -> handle / rm.event_remove(handle)
 //   rm.guest_read_u32(addr) / rm.guest_write_u32(addr, value)           mapped guest memory only
+//   rm.guest_read_bytes(addr, len) -> string / rm.guest_write_bytes(addr, string)   1..4096 bytes
+//   rm.patch_add(addr, bytes [, label]) -> handle | nil, err            managed DATA patches (1..64 bytes; code refused)
+//   rm.patch_remove(handle)                                            restore/recompute overlay
+//   rm.game_base() -> main text base (0x200000 in this build)
 //   rm.mod_loaded(id) -> bool / rm.mod_version(id) -> string | nil      dependency & interop queries
 // Constants: rm.BEFORE, rm.AROUND, rm.AFTER, rm.REPLACE, rm.OVERRIDE (5th hook arg: allow REPLACE over an
 // existing Forge/port detour; otherwise REPLACE is refused and recorded as a conflict).
-// Phase 1.5 points: game.update, game.hit, game.monster.apply, game.monster.aggro.
+// Points (Phase 2a): game.update, game.hit, game.monster.apply, game.monster.aggro, game.reaction.rank,
+// game.net.action, game.equip.lookup; plus any recompiled function entry by address via rm.hook(addr, ...).
+// Patch overlay: non-overlap applies; identical bytes merge; differing bytes conflict (first writer kept,
+// recorded; RM_CONFLICT_PATCH_BYTES); removing a layer recomputes from original bytes + remaining layers;
+// game-code addresses are refused (hook the entry instead). Code patches/instruction hooks/scan/call remain later.
 // Host events: host.frame {name, dt}, host.settings_save {name}. Other names are refused.
-// Phase 2 adds patches, instruction hooks, scan/call, game.* events, text/custom UI, WASM (kind=wasm).
+// WASM (kind=wasm), text/custom UI, game.* events, management UI remain Phase 2b/later.
 //
 // Native B layer: include runtime/mod_native.h; export rmod_init(const RmHostApi*) (and optional
-// rmod_shutdown / rmod_last_error). It exposes the same settings/hooks/call/events/guest/mod-query surface.
+// rmod_shutdown / rmod_last_error). API v2 exposes the same settings/hooks/call/events/guest/mod-query
+// surface plus hook_add_addr (any function entry) and game_base; patches are currently Lua-only.
 #ifndef MHGU_RUNTIME_MOD_API_H
 #define MHGU_RUNTIME_MOD_API_H
 

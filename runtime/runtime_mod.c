@@ -120,12 +120,31 @@ typedef struct {
     int id;
 } RmPoint;
 
+#define RM_MAX_PATCHES 64
+#define RM_MAX_PATCH_LEN 64
+#define RM_MAX_PATCH_ORIG (RM_MAX_PATCHES * RM_MAX_PATCH_LEN)
+
+typedef struct {
+    int active;
+    RmMod *mod;
+    uint32_t addr;
+    int len;
+    uint8_t bytes[RM_MAX_PATCH_LEN];
+    char label[48];
+    uint64_t seq;
+} RmPatch;
+
+typedef struct {
+    uint32_t addr;
+    uint8_t orig;
+} RmPatchOrig;
+
 struct RmHost {
     int initialized;
     int active;
     char dir[PATH_MAX];
     char port_version[64];
-    RmPoint points[4];
+    RmPoint points[8];
     RmMod mods[RM_MAX_MODS];
     int nmods;
     RmSetting settings[RM_MAX_SETTINGS];
@@ -134,6 +153,10 @@ struct RmHost {
     int nhooks;
     RmEvent events[RM_MAX_EVENTS];
     int nevents;
+    RmPatch patches[RM_MAX_PATCHES];
+    int npatches;
+    RmPatchOrig patch_orig[RM_MAX_PATCH_ORIG];
+    int npatch_orig;
     RmConflict conflicts[RM_MAX_CONFLICTS];
     int nconflicts;
     uint64_t next_seq;
@@ -299,7 +322,11 @@ static void init_points(const char *port_version) {
     H->points[1] = (RmPoint){"game.hit", 0x170968u, 0, 2};
     H->points[2] = (RmPoint){"game.monster.apply", 0x97DDCu, 0, 3};
     H->points[3] = (RmPoint){"game.monster.aggro", 0x9DD40u, 0, 4};
-    for (int i = 0; i < 4; i++) {
+    // more main functions used by the port (absolute in hitsync.c; offsets from main base 0x200000)
+    H->points[4] = (RmPoint){"game.reaction.rank", 0x67254u, 0, 5};
+    H->points[5] = (RmPoint){"game.net.action", 0x1FF308u, 0, 6};
+    H->points[6] = (RmPoint){"game.equip.lookup", 0x13C208u, 0, 7};
+    for (int i = 0; i < 7; i++) {
         uint32_t a = main_text + H->points[i].off;
         if (dispatch_lookup(a)) {
             H->points[i].addr = a;
@@ -311,15 +338,23 @@ static void init_points(const char *port_version) {
 }
 
 static RmPoint *point_by_name(const char *name) {
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 7; i++)
         if (H->points[i].addr && !strcmp(H->points[i].name, name)) return &H->points[i];
     return NULL;
 }
 
 static RmPoint *point_by_addr(uint32_t addr) {
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 7; i++)
         if (H->points[i].addr == addr && addr) return &H->points[i];
     return NULL;
+}
+
+static const char *hook_name(uint32_t addr) {
+    RmPoint *p = point_by_addr(addr);
+    if (p) return p->name;
+    static __thread char buf[24];
+    snprintf(buf, sizeof buf, "%08x", addr);
+    return buf;
 }
 
 // ----------------------------------------------------------------------------- settings / config / F1 rows
@@ -737,31 +772,31 @@ static void record_conflict(int kind, const char *detail) {
     LOG("[rm] conflict: %s\n", c->detail);
 }
 
-static int hook_add_core(RmMod *mod, const char *point, int phase, int priority, int fn_ref, int flags,
-                         int is_native, void *nfn, void *nuser, int *out_handle) {
-    RmPoint *p = point_by_name(point);
-    if (!p) { set_error("unknown or unavailable hook point: %s", point ? point : "?"); return -1; }
+static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *pname, int phase, int priority,
+                           int fn_ref, int flags, int is_native, void *nfn, void *nuser, int *out_handle) {
+    if (!mod || !addr) { set_error("invalid hook target"); return -1; }
     if (phase < RM_HOOK_BEFORE || phase > RM_HOOK_REPLACE) { set_error("invalid hook phase"); return -1; }
     if (priority < -1000000 || priority > 1000000) priority = priority < 0 ? -1000000 : 1000000;
     if (H->nhooks >= RM_MAX_HOOKS) { set_error("too many runtime-mod hooks"); return -1; }
+    const char *name = pname ? pname : hook_name(addr);
     if (phase == RM_HOOK_REPLACE) {
         for (int i = 0; i < H->nhooks; i++) {
             RmHook *o = &H->hooks[i];
-            if (!o->active || o->phase != RM_HOOK_REPLACE || o->addr != p->addr) continue;
+            if (!o->active || o->phase != RM_HOOK_REPLACE || o->addr != addr) continue;
             char d[200];
-            snprintf(d, sizeof d, "REPLACE conflict at %s: %s already replaces it; %s rejected", p->name, o->mod->id, mod->id);
+            snprintf(d, sizeof d, "REPLACE conflict at %s: %s already replaces it; %s rejected", name, o->mod->id, mod->id);
             record_conflict(RM_CONFLICT_REPLACE_MULTIPLE, d);
-            set_error("replace conflict: %s is already replaced by %s", p->name, o->mod->id);
+            set_error("replace conflict: %s is already replaced by %s", name, o->mod->id);
             return -1;
         }
-        uint32_t existing = fnhook_get(p->addr);
+        uint32_t existing = fnhook_get(addr);
         if (existing && !(flags & RM_HOOK_OVERRIDE)) {
-            set_error("REPLACE blocked at %s: Forge/port hook present (use BEFORE/AROUND or RM_HOOK_OVERRIDE)", p->name);
+            set_error("REPLACE blocked at %s: Forge/port hook present (use BEFORE/AROUND or RM_HOOK_OVERRIDE)", name);
             return -1;
         }
         if (existing) {
             char d[200];
-            snprintf(d, sizeof d, "REPLACE at %s by %s overrides an existing Forge/port detour (RM_HOOK_OVERRIDE)", p->name, mod->id);
+            snprintf(d, sizeof d, "REPLACE at %s by %s overrides an existing Forge/port detour (RM_HOOK_OVERRIDE)", name, mod->id);
             record_conflict(RM_CONFLICT_REPLACE_DETOUR, d);
         }
     }
@@ -771,8 +806,8 @@ static int hook_add_core(RmMod *mod, const char *point, int phase, int priority,
     hk->active = 1;
     hk->slot = slot;
     hk->mod = mod;
-    hk->addr = p->addr;
-    hk->point_id = p->id;
+    hk->addr = addr;
+    hk->point_id = point_id;
     hk->phase = phase;
     hk->priority = priority;
     hk->seq = H->next_seq++;
@@ -787,7 +822,14 @@ static int hook_add_core(RmMod *mod, const char *point, int phase, int priority,
 }
 
 int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int fn_ref, int flags, int *out_handle) {
-    return hook_add_core(mod, point, phase, priority, fn_ref, flags, 0, NULL, NULL, out_handle);
+    RmPoint *p = point_by_name(point);
+    if (!p) { set_error("unknown or unavailable hook point: %s", point ? point : "?"); return -1; }
+    return hook_add_common(mod, p->addr, p->id, p->name, phase, priority, fn_ref, flags, 0, NULL, NULL, out_handle);
+}
+
+int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int flags, int *out_handle) {
+    if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("hook address %08x is not a recompiled function entry", addr); return -1; }
+    return hook_add_common(mod, addr, 0, NULL, phase, priority, fn_ref, flags, 0, NULL, NULL, out_handle);
 }
 
 int rm_host_hook_remove(RmMod *mod, int handle) {
@@ -915,7 +957,7 @@ static void run_terminal(RmCall *call) {
                 rep->mod->error_count++;
                 H->last_error[0] = 0;
                 snprintf(H->last_error, sizeof H->last_error, "[rm:%s] REPLACE error at %s: %.240s", rep->mod->id,
-                         point_by_addr(call->addr) ? point_by_addr(call->addr)->name : "?", err);
+                         hook_name(call->addr), err);
                 LOG("[rm] %s\n", H->last_error);
                 if (rep->mod->error_count >= RM_ERROR_LIMIT) rep->mod->hooks_disabled = 1;
                 call->replace_run = 0;
@@ -961,7 +1003,7 @@ static int run_hook(RmCall *call, RmHook *hk, int phase) {
         m->error_count++;
         H->last_error[0] = 0;
         snprintf(H->last_error, sizeof H->last_error, "[rm:%s] hook error at %s phase %d: %.240s", m->id,
-                 point_by_addr(call->addr) ? point_by_addr(call->addr)->name : "?", phase, err);
+                 hook_name(call->addr), phase, err);
         LOG("[rm] %s\n", H->last_error);
         if (m->error_count >= RM_ERROR_LIMIT && !m->hooks_disabled) {
             m->hooks_disabled = 1;
@@ -1001,7 +1043,7 @@ static void invoke_around(RmCall *call, int idx) {
             call->short_recorded = 1;
             call->short_by = hk->mod;
             char d[200];
-            snprintf(d, sizeof d, "AROUND short-circuit at %s by %s: remaining handlers/original skipped", point_by_addr(call->addr) ? point_by_addr(call->addr)->name : "?", hk->mod->id);
+            snprintf(d, sizeof d, "AROUND short-circuit at %s by %s: remaining handlers/original skipped", hook_name(call->addr), hk->mod->id);
             record_conflict(RM_CONFLICT_SHORT_CIRCUIT, d);
         }
     }
@@ -1051,13 +1093,16 @@ int rm_host_call_skip(RmMod *mod, long long call_id, uint32_t value) {
 }
 
 void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
+    int any = 0;
+    for (int i = 0; i < H->nhooks; i++)
+        if (H->hooks[i].active && H->hooks[i].addr == addr && !mod_skip(H->hooks[i].mod)) { any = 1; break; }
+    if (!any) return;
     RmPoint *p = point_by_addr(addr);
-    if (!p) return;
     RmCall call;
     memset(&call, 0, sizeof call);
     call.active = 1;
     call.id = ++H->next_call_id;
-    call.point_id = p->id;
+    call.point_id = p ? p->id : 0;
     call.addr = addr;
     call.cpu = c;
     call.entry_sp = c->r[13];
@@ -1107,7 +1152,153 @@ int rm_host_guest_write32(RmMod *mod, uint32_t addr, uint32_t value) {
     return 0;
 }
 
+int rm_host_guest_read_bytes(RmMod *mod, uint32_t addr, void *out, int len) {
+    (void)mod;
+    if (len <= 0 || len > 4096) { set_error("guest_read_bytes: length must be 1..4096"); return -1; }
+    if (!kernel_mapped(addr, (uint32_t)len)) { set_error("guest address %08x..%08x is not mapped", addr, addr + (uint32_t)len); return -1; }
+    memcpy(out, G2H(addr), (size_t)len);
+    return 0;
+}
+
+int rm_host_guest_write_bytes(RmMod *mod, uint32_t addr, const void *data, int len) {
+    (void)mod;
+    if (len <= 0 || len > 4096) { set_error("guest_write_bytes: length must be 1..4096"); return -1; }
+    if (!kernel_mapped(addr, (uint32_t)len)) { set_error("guest address %08x..%08x is not mapped", addr, addr + (uint32_t)len); return -1; }
+    memcpy(G2H(addr), data, (size_t)len);
+    return 0;
+}
+
+// ---- managed data patches (overlay: non-overlap applies, identical bytes merge, differing bytes conflict and the
+// first writer is kept; removing a layer recomputes the effective bytes from the original bytes + remaining layers).
+// Code patches are refused in Phase 2a (hooking the function entry via rm.hook(addr, ...) is the supported path).
+static int patch_addr_in_code(uint32_t addr) {
+    for (int i = 0; i < 2; i++) {
+        Module *m = &g_modules[i];
+        if (!m->base || !m->text_size) continue;
+        uint32_t lo = m->base + m->text_off, hi = lo + m->text_size;
+        if (addr >= lo && addr < hi) return 1;
+    }
+    return 0;
+}
+
+static int patch_effective(uint32_t addr, uint8_t *val) {
+    uint64_t best = UINT64_MAX;
+    int found = 0;
+    for (int i = 0; i < H->npatches; i++) {
+        RmPatch *p = &H->patches[i];
+        if (!p->active || addr < p->addr || addr >= p->addr + (uint32_t)p->len) continue;
+        if (p->seq < best) {
+            best = p->seq;
+            *val = p->bytes[addr - p->addr];
+            found = 1;
+        }
+    }
+    return found;
+}
+
+static int patch_orig_find(uint32_t addr, uint8_t *orig) {
+    for (int i = 0; i < H->npatch_orig; i++)
+        if (H->patch_orig[i].addr == addr) {
+            if (orig) *orig = H->patch_orig[i].orig;
+            return 1;
+        }
+    return 0;
+}
+
+static void patch_recompute(void) {
+    for (int i = 0; i < H->npatch_orig; i++) {
+        uint32_t a = H->patch_orig[i].addr;
+        uint8_t v;
+        ST8(a, patch_effective(a, &v) ? v : H->patch_orig[i].orig);
+    }
+}
+
+int rm_host_patch_add(RmMod *mod, uint32_t addr, const void *bytes, int len, const char *label, int *out_handle) {
+    if (!mod || !bytes || len < 1 || len > RM_MAX_PATCH_LEN) { set_error("patch_add: 1..64 bytes required"); return -1; }
+    if ((uint64_t)addr + (uint64_t)len > 0x100000000ull) { set_error("patch_add: address range overflows"); return -1; }
+    if (!kernel_mapped(addr, (uint32_t)len)) { set_error("patch_add: guest address %08x..%08x is not mapped", addr, addr + (uint32_t)len); return -1; }
+    if (patch_addr_in_code(addr)) {
+        set_error("patch_add: %08x is game code; code patches are not available (hook the function entry with rm.hook(addr, ...) instead)", addr);
+        return -1;
+    }
+    const uint8_t *nb = (const uint8_t *)bytes;
+    for (int i = 0; i < len; i++) {
+        uint8_t cur;
+        if (patch_effective(addr + (uint32_t)i, &cur) && cur != nb[i]) {
+            char d[220];
+            snprintf(d, sizeof d, "patch conflict at %08x: %s writes %02x, %s wants %02x; first writer kept", addr + (uint32_t)i,
+                     mod->id, cur, mod->id, nb[i]);
+            record_conflict(RM_CONFLICT_PATCH_BYTES, d);
+            set_error("patch conflict at %08x: another mod already wrote %02x (wanted %02x); first writer kept", addr + (uint32_t)i, cur, nb[i]);
+            return -1;
+        }
+    }
+    int slot = -1;
+    for (int i = 0; i < H->npatches; i++)
+        if (!H->patches[i].active) { slot = i; break; }
+    if (slot < 0) {
+        if (H->npatches >= RM_MAX_PATCHES) { set_error("too many runtime-mod patches"); return -1; }
+        slot = H->npatches++;
+    }
+    int new_orig = 0;
+    for (int i = 0; i < len; i++) {
+        uint32_t a = addr + (uint32_t)i;
+        if (!patch_orig_find(a, NULL)) new_orig++;
+    }
+    if (H->npatch_orig + new_orig > RM_MAX_PATCH_ORIG) { set_error("too many patched bytes"); return -1; }
+    for (int i = 0; i < len; i++) {
+        uint32_t a = addr + (uint32_t)i;
+        uint8_t orig;
+        if (!patch_orig_find(a, &orig)) {
+            orig = LD8(a);
+            H->patch_orig[H->npatch_orig].addr = a;
+            H->patch_orig[H->npatch_orig].orig = orig;
+            H->npatch_orig++;
+        }
+    }
+    RmPatch *p = &H->patches[slot];
+    memset(p, 0, sizeof *p);
+    p->active = 1;
+    p->mod = mod;
+    p->addr = addr;
+    p->len = len;
+    memcpy(p->bytes, nb, (size_t)len);
+    snprintf(p->label, sizeof p->label, "%.47s", label ? label : "");
+    p->seq = ++H->next_seq;
+    for (int i = 0; i < len; i++) ST8(addr + (uint32_t)i, nb[i]);
+    if (out_handle) *out_handle = slot + 1;
+    return 0;
+}
+
+int rm_host_patch_remove(RmMod *mod, int handle) {
+    if (handle < 1 || handle > H->npatches) { set_error("invalid patch handle"); return -1; }
+    RmPatch *p = &H->patches[handle - 1];
+    if (!p->active || p->mod != mod) { set_error("invalid patch handle"); return -1; }
+    p->active = 0;
+    patch_recompute();
+    return 0;
+}
+
+static void remove_mod_patches(RmMod *mod) {
+    int any = 0;
+    for (int i = 0; i < H->npatches; i++)
+        if (H->patches[i].active && H->patches[i].mod == mod) { H->patches[i].active = 0; any = 1; }
+    if (any) patch_recompute();
+}
+
+int runtime_mods_patch_count(void) {
+    int n = 0;
+    for (int i = 0; i < H->npatches; i++) if (H->patches[i].active) n++;
+    return n;
+}
+
 // ----------------------------------------------------------------------------- loaded-mod queries / B layer host API
+
+uint32_t rm_host_game_base(void) {
+    uint32_t base = 0x200000u;
+    if (g_modules[0].base) base = g_modules[0].base + g_modules[0].text_off;
+    return base;
+}
 
 int rm_host_mod_loaded(RmMod *mod, const char *id) {
     (void)mod;
@@ -1225,7 +1416,15 @@ static int n_config_get_choice(const RmHostApi *api, const char *key, char *out,
 static int n_hook_add(const RmHostApi *api, const char *point, int phase, int priority, RmHookFn fn, void *user, int flags, int *out_handle) {
     RmMod *m = native_api_mod(api);
     if (!m || !fn) { set_error("hook_add: invalid arguments"); return -1; }
-    return hook_add_core(m, point, phase, priority, 0, flags, 1, (void *)fn, user, out_handle);
+    RmPoint *p = point_by_name(point);
+    if (!p) { set_error("unknown or unavailable hook point: %s", point ? point : "?"); return -1; }
+    return hook_add_common(m, p->addr, p->id, p->name, phase, priority, 0, flags, 1, (void *)fn, user, out_handle);
+}
+static int n_hook_add_addr(const RmHostApi *api, uint32_t addr, int phase, int priority, RmHookFn fn, void *user, int flags, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !fn) { set_error("hook_add_addr: invalid arguments"); return -1; }
+    if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("hook address %08x is not a recompiled function entry", addr); return -1; }
+    return hook_add_common(m, addr, 0, NULL, phase, priority, 0, flags, 1, (void *)fn, user, out_handle);
 }
 static int n_hook_remove(const RmHostApi *api, int handle) {
     RmMod *m = native_api_mod(api);
@@ -1304,6 +1503,10 @@ static const char *n_mod_version(const RmHostApi *api, const char *id) {
     RmMod *m = native_api_mod(api);
     return rm_host_mod_version(m, id);
 }
+static uint32_t n_game_base(const RmHostApi *api) {
+    (void)api;
+    return rm_host_game_base();
+}
 static const char *n_last_error(const RmHostApi *api) {
     (void)api;
     return rm_host_last_error();
@@ -1321,6 +1524,7 @@ static void init_native_api(void) {
     g_native_api.config_get_int = n_config_get_int;
     g_native_api.config_get_choice = n_config_get_choice;
     g_native_api.hook_add = n_hook_add;
+    g_native_api.hook_add_addr = n_hook_add_addr;
     g_native_api.hook_remove = n_hook_remove;
     g_native_api.call_arg = n_call_arg;
     g_native_api.call_set_arg = n_call_set_arg;
@@ -1336,6 +1540,7 @@ static void init_native_api(void) {
     g_native_api.notify = n_notify;
     g_native_api.mod_loaded = n_mod_loaded;
     g_native_api.mod_version = n_mod_version;
+    g_native_api.game_base = n_game_base;
     g_native_api.last_error = n_last_error;
 }
 
@@ -1817,6 +2022,7 @@ static void rollback_mod(RmMod *m) {
     remove_mod_bits(m);
     for (int i = 0; i < H->nevents; i++)
         if (H->events[i].mod == m) H->events[i].active = 0;
+    remove_mod_patches(m);
     m->active = 0;
 }
 
@@ -2053,6 +2259,7 @@ void runtime_mods_shutdown(void) {
         RmMod *m = &H->mods[i];
         if (m->active || m->failed) {
             remove_mod_bits(m);
+            remove_mod_patches(m);
             if (m->is_native) close_native(m);
             else if (m->lua_priv) rm_lua_close(m);
             free_locales(m);

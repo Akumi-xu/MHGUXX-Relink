@@ -98,12 +98,15 @@ before = some-other-mod
 | `rm.log(level, msg)` / `rm.notify(title, text)` | 日志 / overlay 通知 |
 | `rm.setting_bool/int/choice{...}` | 注册 F1 行；返回槽位或 `nil, err` |
 | `rm.config_get_bool/int/choice(key)` | 读当前配置 |
-| `rm.hook(point, phase, priority, fn [, flags]) -> handle` / `rm.hook_remove` | 托管钩子 |
+| `rm.hook(point_or_addr, phase, priority, fn [, flags]) -> handle` / `rm.hook_remove` | 托管钩子；`point` 可为点名或**任意重编译函数入口地址**（整数，如 `rm.game_base()+offset`；加载时经 `dispatch_lookup` 校验） |
 | `rm.call_arg(call, i)` / `rm.call_set_arg(call, i, v)` | `i=0..3` r0..r3，`4..7` 入口栈字 |
 | `rm.call_result(call)` / `rm.call_set_result(call, v)` | r0 结果 |
 | `rm.call_next(call)` / `rm.call_skip(call, v)` | AROUND 专用；`call_next` 首次执行后续，后续调用返回缓存 |
 | `rm.event(name, [priority,] fn) -> handle` / `rm.event_remove` | `host.frame` / `host.settings_save` |
 | `rm.guest_read_u32(addr)` / `rm.guest_write_u32(addr, v)` | 已映射客机内存 32 位读写 |
+| `rm.guest_read_bytes(addr, len)` / `rm.guest_write_bytes(addr, string)` | 已映射客机内存 1..4096 字节读写 |
+| `rm.patch_add(addr, bytes [, label]) -> handle` / `rm.patch_remove(handle)` | 托管**数据补丁**（1..64 字节；非重叠生效、相同字节合并、不同字节冲突保留先到者并记录；移除时按剩余层+原始字节重算；**代码地址拒绝**，请用 `rm.hook(addr, ...)` 钩入口） |
+| `rm.game_base()` | 主模块 text 基址（本版本 `0x200000`；用于 `rm.hook(base+offset,...)`） |
 | `rm.mod_loaded(id)` / `rm.mod_version(id)` | 依赖/互操作查询 |
 
 ## 4. B 层原生（桌面 `.so`/`.dll`）
@@ -114,6 +117,7 @@ ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples
 - 导出：`int rmod_init(const RmHostApi *api)`（必需，返回 0 成功）；可选 `void rmod_shutdown(void)`、`const char *rmod_last_error(void)`。
 - `RmHostApi`（`size`/`version`/`ctx` + 函数指针）提供与 Lua 相同的：F1 `setting_bool/int/choice`、`config_get_*`、`hook_add/remove`、`call_arg/set_arg/result/set_result/next/skip`、`event_add/remove`、`guest_read/write_u32`、`log`/`notify`、`mod_loaded`/`mod_version`、`last_error`。
 - 钩子回调 `void fn(RmCallHandle *call, const RmHostApi *api, void *user)`；事件回调 `void fn(const RmHostApi *api, void *user, const char *name, double dt)`。
+- ABI v2 额外提供 `hook_add_addr(api, addr, ...)`（任意重编译入口）与 `game_base(api)`；数据补丁/字节读写目前 Lua-only（B 侧后续补）。
 - 生命周期：宿主加载库 → 调 `rmod_init`（此时必需依赖已加载）→ 注册的设置/钩子/事件与 Lua 共用同一注册表/链/冲突检测/F1/配置 → 退出时先移除注册再调 `rmod_shutdown` 并卸载库。
 - 与 Lua 混用：native + Lua 可互相依赖、同点共存（以优先级排序）、共享 F1 页与冲突规则。`game.hit` 上 native 与 Lua 同点链已在无头测试验证。
 - **未做**：B 崩溃归属/退出码 25、B 专用 locale 键（`label_key`）、B 的 `rm.*` 热重载、Windows 构建实测；B 的 F1 文本目前为 C 字符串（不做 `label_key` 本地化）。

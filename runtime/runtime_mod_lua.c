@@ -271,8 +271,13 @@ static int l_setting_choice(lua_State *L) { return l_setting(L, RM_SET_CHOICE); 
 
 static int l_hook(lua_State *L) {
     RmMod *m = lua_mod(L);
-    if (lua_type(L, 1) != LUA_TSTRING) return api_err(L, "hook: point name string required");
-    const char *point = lua_tostring(L, 1);
+    if (lua_type(L, 1) != LUA_TSTRING && lua_type(L, 1) != LUA_TNUMBER) return api_err(L, "hook: point name or function address required");
+    int is_addr = lua_type(L, 1) == LUA_TNUMBER;
+    lua_Integer addr = 0;
+    const char *point = NULL;
+    if (is_addr) {
+        if (!arg_int(L, 1, &addr) || addr < 0x1000 || addr > 0xffffffffLL) return api_err(L, "hook: invalid function address");
+    } else point = lua_tostring(L, 1);
     lua_Integer phase, prio = 0, flags = 0;
     if (!arg_int(L, 2, &phase)) return api_err(L, "hook: phase integer required");
     if (!lua_isnil(L, 3) && !arg_int(L, 3, &prio)) return api_err(L, "hook: priority must be integer");
@@ -281,7 +286,9 @@ static int l_hook(lua_State *L) {
     lua_pushvalue(L, 4);
     int ref = luaL_ref(L, LUA_REGISTRYINDEX);
     int handle = 0;
-    if (rm_host_hook_add(m, point, (int)phase, (int)prio, ref, (int)flags, &handle) != 0) {
+    int rc = is_addr ? rm_host_hook_add_addr(m, (uint32_t)addr, (int)phase, (int)prio, ref, (int)flags, &handle)
+                     : rm_host_hook_add(m, point, (int)phase, (int)prio, ref, (int)flags, &handle);
+    if (rc != 0) {
         luaL_unref(L, LUA_REGISTRYINDEX, ref);
         return api_err(L, "%s", rm_host_last_error());
     }
@@ -409,6 +416,78 @@ static int l_guest_write_u32(lua_State *L) {
     return 1;
 }
 
+static int l_game_base(lua_State *L) {
+    lua_pushinteger(L, (lua_Integer)rm_host_game_base());
+    return 1;
+}
+
+static int l_patch_add(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer addr;
+    if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xfffffffeLL) return api_err(L, "patch_add: invalid guest address");
+    uint8_t buf[64];
+    int len = 0;
+    if (lua_type(L, 2) == LUA_TSTRING) {
+        size_t n = 0;
+        const char *s = lua_tolstring(L, 2, &n);
+        if (!s || n < 1 || n > sizeof buf) return api_err(L, "patch_add: byte string must be 1..64 bytes");
+        memcpy(buf, s, n);
+        len = (int)n;
+    } else if (lua_type(L, 2) == LUA_TTABLE) {
+        int n = (int)lua_rawlen(L, 2);
+        if (n < 1 || n > (int)sizeof buf) return api_err(L, "patch_add: byte table must have 1..64 entries");
+        for (int i = 0; i < n; i++) {
+            lua_pushinteger(L, i + 1);
+            lua_gettable(L, 2);
+            lua_Integer v = 0;
+            int ok = arg_int(L, -1, &v);
+            lua_pop(L, 1);
+            if (!ok || v < 0 || v > 255) return api_err(L, "patch_add: byte %d must be 0..255", i + 1);
+            buf[i] = (uint8_t)v;
+        }
+        len = n;
+    } else {
+        return api_err(L, "patch_add: bytes must be a string or a table of 0..255");
+    }
+    const char *label = luaL_optstring(L, 3, "");
+    int handle = 0;
+    if (rm_host_patch_add(m, (uint32_t)addr, buf, len, label, &handle) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, handle);
+    return 1;
+}
+
+static int l_patch_remove(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer handle;
+    if (!arg_int(L, 1, &handle)) return api_err(L, "invalid patch handle");
+    if (rm_host_patch_remove(m, (int)handle) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int l_guest_read_bytes(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer addr, len;
+    if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xfffffffcLL) return api_err(L, "invalid guest address");
+    if (!arg_int(L, 2, &len) || len < 1 || len > 4096) return api_err(L, "length must be 1..4096");
+    char buf[4096];
+    if (rm_host_guest_read_bytes(m, (uint32_t)addr, buf, (int)len) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushlstring(L, buf, (size_t)len);
+    return 1;
+}
+
+static int l_guest_write_bytes(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer addr;
+    if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xfffffffcLL) return api_err(L, "invalid guest address");
+    size_t n = 0;
+    const char *s = lua_type(L, 2) == LUA_TSTRING ? lua_tolstring(L, 2, &n) : NULL;
+    if (!s || n < 1 || n > 4096) return api_err(L, "guest_write_bytes: byte string of 1..4096 required");
+    if (rm_host_guest_write_bytes(m, (uint32_t)addr, s, (int)n) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 // ----------------------------------------------------------------------------- loaded-mod queries (dependencies / interop)
 
 static int l_mod_loaded(lua_State *L) {
@@ -453,6 +532,11 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"call_skip", l_call_skip},
         {"guest_read_u32", l_guest_read_u32},
         {"guest_write_u32", l_guest_write_u32},
+        {"guest_read_bytes", l_guest_read_bytes},
+        {"guest_write_bytes", l_guest_write_bytes},
+        {"patch_add", l_patch_add},
+        {"patch_remove", l_patch_remove},
+        {"game_base", l_game_base},
         {"mod_loaded", l_mod_loaded},
         {"mod_version", l_mod_version},
         {NULL, NULL},
