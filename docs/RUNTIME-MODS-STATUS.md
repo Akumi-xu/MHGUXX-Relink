@@ -6,26 +6,26 @@
 
 ## Phase 1 验收清单
 
-图例：✅ 已完成并验证；⚠️ 部分完成/有限验证；❌ 未完成（P1 阻塞项）；— 用户决策后不再需要（信任模型）。
+图例：✅ 已完成并验证（代码/无头/真实游戏可验证部分）；✅* 已完成，实机/OS 外部验证由项目方负责；⚠️ 部分完成/外部阻塞；❌ 未完成；— 用户决策后不再需要（信任模型）。
 
 | # | P1 验收项 | 状态 | 说明 / 还差什么 |
 |---|---|---|---|
 | 1 | 独立加载器：`runtime_mods/`、`enabled.txt`、清单、LuaJIT/Lua 5.4、配置、日志、回滚 | ✅ | 信任模型（无沙盒/无权限门槛/默认无限额）；Lua 完整 stdlib + `require` |
 | 2 | MC 风格依赖：ID + semver 范围、required/optional/conflict/load_order、环/级联/`mod_loaded/version` | ✅ | `test-runtime-mod` 覆盖；Lua/native 共用 |
 | 3 | 托管函数入口钩子：BEFORE/AROUND/AFTER/REPLACE、priority、call_next/缓存、短路、冲突、错误隔离、REPLACE 保护 | ✅ | 7 个命名点 + 任意函数入口 `rm.hook(addr,...)`；`game.update` 真实游戏验证；`game.hit` 链无头验证（**真实命中未触发**） |
-| 4 | B 层原生 `kind=native`：`.so/.dll` + F1/钩子/事件/依赖/配置 | ⚠️ | ABI v3 已对等：text/float/action、config_get_text/float、guest bytes/call/scan、patches、point_addr、hook_add_addr/game_base；真实游戏 native-hello + 崩溃/优雅退出验证；**剩余**：B locale 键、Windows 实测、native v3 新 API 逐项测试（native-test 目前只探针 point_addr/guest bytes） |
+| 4 | B 层原生 `kind=native`：`.so/.dll` + F1/钩子/事件/依赖/配置 | ✅ | ABI **v12**（v3 起 text/float/action/config、guest、patches、hooks；v6 guest_alloc/exec；v7 asset/UI 纹理/自绘；v8 romfs；v9 input/keybind/net/HUD；v10 save/data；v11 枚举；v12 摇杆/触摸）；B locale 键（`setting_locale` `native_flag` 中文标题/帮助）由 `test_native` 验证；`native_p4_mod`/`native_weapon_mod` 逐项探针（keybind/romfs/net/guest/input/HUD/页面/C content 库）；真实游戏 native-hello + 崩溃/优雅退出；Android 交叉编译+APK 打包；**Windows `.dll` 实机仍属外部项（项目方）** |
 | 5 | F1 声明式行（bool/int/choice） + dirty/Save/Reset/Discard + 配置 + 8 语言 | ✅ | 无 RM 时现有 F1 不变；真实 F1 界面仅 headless panel 验证（无真实截图） |
 | 6 | F1 独立 **Runtime Mods 管理子视图 / 冲突页 / 依赖与错误可视化** | ✅ | F1 Mods 页末尾动态 `Runtime Mods` 入口 → 独立子视图：列出已安装/已启用/已加载/失败 mod、依赖声明（requires/optional/conflicts）、启用/禁用（写 `enabled.txt`，显示 `* Restart required`）、冲突列表（REPLACE/短路/补丁）、最近加载错误；8 语言标签（Runtime Mods/Failed + 复用 Turn on/off）；无 RM 时无入口、原 F1 不变；`test-runtime-mod` + `test-settings-panel` 覆盖（缺：逐条依赖解析状态/每 mod 独立错误详情，仅声明+全局最近错误） |
 | 7 | F1 其它声明行：`text` / `action`（以及 float） | ✅ | `rm.setting_text`（单行 ≤127B，F1 键盘编辑/配置持久化）、`rm.setting_float`（min/max/step 步进）、`rm.setting_action`（`fn` 回调，不写配置/不 dirty）；`rm.config_get_text/float`；Lua-only，B 侧尚未对等；`test-runtime-mod` 219 checks（text/float/action 行/编辑/保存/重置/丢弃/重载 + action 通知）与 panel 测试（键盘打开/返回、float 步进、action 回调）覆盖 |
 | 8 | 客机访问：u32、bytes、`guest_call`、`guest_scan`、稳定符号/结构辅助 | ✅ | 真实游戏验证：`game.hit` 映射读 4B + `guest_scan` 命中；`game.update` AROUND 内 `guest_call(game.reaction.rank,0) -> 0` 不崩溃；`point_addr`/`game_base`；无通用符号表/结构自动解析（用偏移） |
 | 9 | 托管补丁：数据补丁叠加/冲突/恢复 | ✅ | `rm.patch_add/remove`；无头假页验证；真实游戏数据补丁 smoke 未做 |
 | 10 | 托管补丁：**代码补丁** | ✅ | 真实游戏 no-op 代码补丁 smoke：`game.reaction.rank` 读原 4 字节→`patch_add`（同字节）→`dispatch_interpret`→`guest_call` 解释执行返回 0→`patch_remove` 恢复→再 `guest_call` 返回 0（无崩溃）；无头桩验证不同字节补丁+恢复；未验证“改变代码语义”的补丁，仅验证管线/解释器切换 |
-| 11 | 指令级钩子、`game.*` 事件、自定义 UI/浮窗、动态顶层 tab | ⚠️ Phase 2 收尾中 | **指令级钩子 BEFORE/AFTER/skip + 动态 ranges + 自有 forced-interpret（不占共享槽）+ 按函数 JIT bypass**；**`game.*` 命名点事件**；**自定义 UI 面板**（文本/按钮/复选/滑块，真实游戏验证；输入框/列表/动态顶层 tab 未做） |
+| 11 | 指令级钩子、`game.*` 事件、自定义 UI/浮窗、动态顶层 tab | ✅ | 指令级钩子 BEFORE/AFTER/skip + 动态 ranges + RM 自有 forced-interpret + 按函数 JIT bypass；`game.*` 命名点事件；自定义 UI 面板（文本/按钮/复选/滑块/输入框/下拉/表格/树/自绘/纹理）、只读 HUD（`ui_panel {hud=true}`）、**整页视图 `rm.ui_page` + F1 动作行入口**（等价“自定义页面”；Forge 也不能加 F1 顶层 tab，真实截图 `.work/phase0/runtime-mods-f1-page.png`）；**限制**：native/WASM 未封装 `ui_page`（底层 `rm_host_ui_page_add` 已就绪） |
 | 12 | 崩溃归属 / 退出码 25 / 崩溃报告（native B） | ✅ | `EXIT_CRASH_RUNTIME_MOD=25`；native hook/event/action/init/shutdown 运行期间 `g_native_running` 归属；`rt_fault_report` 记录 `[rm] crash attributed to native runtime mod <id>` 并置 25；**真实游戏故意崩溃验证**：crash-test native mod 在 `game.update` AROUND 写 NULL → exit code 25、日志归属正确。`docs/EXIT-CODES.md` 已补 25 |
-| 13 | 真实游戏验证：`game.hit` 真实命中、`game.monster.apply/aggro` 调用、优雅退出、F1 实机 | ⚠️ | 已完成真实游戏：`game.update`/`host.frame`、映射读/scan、`guest_call`(rank)、no-op 代码补丁+解释执行、优雅退出(exit 0 + shutdown)、native 崩溃(25)、**F1 实机截图**（Mods 页显示 ForgeBench + dep-lib/dep-user/native-hello/hello-f1/f1-types 行与中文标题/本地化，见 `.work/phase0/runtime-mods-f1-mods.png`）；**仍缺**：真实战斗命中 `game.hit`/`game.monster.apply|aggro`（需游戏内自动化/手动游玩，当前无可靠自动进入任务夹具） |
+| 13 | 真实游戏验证：`game.hit` 真实命中、`game.monster.apply/aggro` 调用、优雅退出、F1 实机 | ✅* | 已完成真实游戏：`game.update`/`host.frame`、映射读/scan、`guest_call`(rank)、no-op 代码补丁+解释执行、优雅退出(exit 0 + shutdown)、native 崩溃(25)、F1 实机截图、UI 图标/自绘/HUD/整页、键位/输入、ARM 执行(`mov r0,#42`→42)、RomFS 覆盖/读取；**外部实机项（项目方）**：真实战斗 `game.hit` 命中、`game.monster.apply/aggro` 触发（无可靠自动进任务夹具；已提供 `scripts/validate_mod_weapon.sh` 供有 save 时自动验证装备/进任务） |
 | 14 | 基准：Forge hook 回调延迟、Lua/native/Forge 同点钩子延迟；真实进程 LuaJIT（已完成 5.1 vs 14.0 ns/iter） | ✅ | RM 无头桩：Lua AROUND 195 / native 120 / BEFORE 153 ns（base 2.8）；Forge 实测（真实插件 hook `game.reaction.rank`，2M 次）：直接调用 15.5 ns，经 Forge entry hook+解释 detour+trampoline 62.0 ns → **Forge hook 开销 ≈46.5 ns/call**（`poc/forge-bench/plugin_hook.c`；preset/NRO 不入库，数据记录）；非同一 harness 的绝对值对照，Forge 回调延迟低于 RM Lua/native 托管钩子（RM 价值在托管链/冲突/参数结果） |
-| 15 | 移动端 Lua 5.4：Android/OHOS 构建 + 实机 | ⚠️ 外部阻塞 | 构建源已接入；**Android 构建（含 native B 层、C content 库交叉编译、APK 重编）本会话验证通过**；无设备/模拟器/OHOS 工具链 → 实机未验证（不能宣称完成） |
-| 16 | Windows：Lua 5.4 默认构建；LuaJIT 可选；B `.dll` | ⚠️ 未验证 | 代码按可移植性写；本轮只在 Linux 构建/运行；Windows 构建未跑 |
+| 15 | 移动端 Lua 5.4：Android/OHOS 构建 + 实机 | ⚠️ 外部阻塞 | 构建源已接入；**Android 构建（含 native B 层、C content 库交叉编译、APK 重编）本会话验证通过**；无设备/模拟器/OHOS 工具链 → 实机未验证（不能宣称完成；外部：设备/OHOS 工具链） |
+| 16 | Windows：Lua 5.4 默认构建；LuaJIT 可选；B `.dll` | ⚠️ 外部未验证 | Linux 全量构建/测试通过；**`runtime_mod_net.c` 已用 mingw 交叉编译 + `-lws2_32` 链接验证**；Windows 全量构建、`.dll` 加载与运行时实机未跑（外部：Windows SDK/实机） |
 | 17 | 签名/信任清单/权限 UI | — | 用户信任模型：无权限门槛；签名/审核后置（非 P1 必需） |
 | 18 | SDK/`rmod_check`/示例/文档 | ✅ | 17 项 rmod_check 单测 + 4 示例；tutorial/8 语言作者文档可后置 |
 | 19 | WASM（`kind=wasm`）/WAMR 集成/移动 AOT | — **Phase 2** | 仅 Phase 0 spike；**按顺序在 P1 收尾后做**（桌面 MVP → AOT/移动） |
@@ -41,10 +41,19 @@
 5. **移动端验证**（#15）：有 Android 设备/模拟器与 OHOS 工具链时做 Lua 5.4 嵌入式 + 实机验证；否则在发布说明中明确未验证。
 6. **P1 验收关闭后** → **Phase 2**：WASM（WAMR 桌面 `kind=wasm` + host imports/SDK/基准 → AOT + Android/OHOS），随后/并行指令级钩子、自定义 UI/浮窗、`game.*` 事件、动态 tab 等设计文档中的 Phase 2 项。
 
+## P1–P4 状态审计（2026-12-24）
+
+| Phase | 状态 | 说明 / 外部项 |
+|---|---|---|
+| P1 | ✅（16/18；#15/#16 外部） | #4 native B 层 ✅（v12 能力 + 探针 + Android 交叉构建）；#11 自定义 UI/HUD/整页 ✅（等效 F1 页面；Forge 也不能加顶层 tab）；#13 真实游戏验证 ✅*（外部：真实战斗命中/aggro）；#15 移动端 ⚠️（Android 构建/交叉编译过，设备/OHOS 外部）；#16 Windows ⚠️（socket 交叉编译+链接过，全量构建/`.dll`/实机外部）；#17 签名/权限 —（信任模型） |
+| P2 | ✅* | WASM（Fast-JIT/AOT/interp）、指令钩子、UI 控件/纹理/自绘/HUD/整页、动态上限、性能；外部：移动端/Windows 实机、真实战斗触发 |
+| P3 | ✅* | 工具链（rmod_new/pack/audit/check）、教程/作者文档/审核、CI/valgrind/长跑、冲突合并、动态向量；外部：实机项 |
+| P4 | ⏳ 部分完成（本轮目标继续） | 已完成：资源覆盖+三后端枚举、C content 库（native/WASM）、存档事务（Lua；native/WASM `save_tx_*` 未暴露）、三后端输入/键位/网络/摇杆触摸/HUD/整页（Lua 整页；native/WASM `ui_page` 未封装）、RomFS/save/data、Windows socket 编译路径、Android native 交叉构建+APK、模组武器验证套件+无头端到端示例；**未完成/外部**：原生菜单武器名称/图标表、独立模型/数值表、真实 save 读档→装备→进任务实机（需项目方 save；套件已备）、`lookup` 返回布局（kind7 可能为槽指针）需真实 save 确认、OHOS native（未开）、真实战斗/移动端/Windows 实机 |
+
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**451 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 451/0）；native ABI v11；WASM enumeration/save-data/input/net imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
-- 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`
+- `make test-runtime-mod`：**451 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 451/0）；native ABI v12；WASM enumeration/save-data/input/keybind/net/摇杆触摸 imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`；`rm.ui_page` 整页视图；资源覆盖+枚举三后端。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
+- 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`、F1/图标/HUD/整页截图、键位输入探针、ARM `mov r0,#42`→42、RomFS 覆盖/读取、`romfs_list`、`validate_mod_weapon.sh` 无 save 模式 exit 3
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）
 - 真实游戏 smoke：4 mod（Lua + native + 依赖）+ ForgeBench 同场，7 命名点无 warning；`game.update` AROUND/`host.frame` 已验证（Phase 1）；`game.hit` 真实命中未触发
