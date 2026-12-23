@@ -808,36 +808,48 @@ static int l_data_exists(lua_State *L) {
 
 static int l_romfs_list(lua_State *L) {
     const char *dir = luaL_optstring(L, 1, "");
+    int offset = (int)luaL_optinteger(L, 2, 0);
+    int max = (int)luaL_optinteger(L, 3, 256);
+    if (offset < 0) offset = 0;
+    if (max < 0) max = 0;
+    if (max > 4096) max = 4096;
     int n = rm_host_romfs_list_count(dir);
-    if (n > 256) n = 256;
-    lua_createtable(L, n, 0);
+    lua_createtable(L, max, 0);
     char buf[256];
     int k = 0;
-    for (int i = 0; i < n; i++)
+    for (int i = offset; i < n && k < max; i++)
         if (rm_host_romfs_list_at(dir, i, buf, (int)sizeof buf)) { lua_pushstring(L, buf); lua_rawseti(L, -2, ++k); }
     return 1;
 }
 static int l_asset_list(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *dir = luaL_optstring(L, 1, "");
+    int offset = (int)luaL_optinteger(L, 2, 0);
+    int max = (int)luaL_optinteger(L, 3, 256);
+    if (offset < 0) offset = 0;
+    if (max < 0) max = 0;
+    if (max > 4096) max = 4096;
     int n = rm_host_asset_list_count(m, dir);
-    if (n > 256) n = 256;
-    lua_createtable(L, n, 0);
+    lua_createtable(L, max, 0);
     char buf[256];
     int k = 0;
-    for (int i = 0; i < n; i++)
+    for (int i = offset; i < n && k < max; i++)
         if (rm_host_asset_list_at(m, dir, i, buf, (int)sizeof buf)) { lua_pushstring(L, buf); lua_rawseti(L, -2, ++k); }
     return 1;
 }
 static int l_data_list(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *dir = luaL_optstring(L, 1, "");
+    int offset = (int)luaL_optinteger(L, 2, 0);
+    int max = (int)luaL_optinteger(L, 3, 256);
+    if (offset < 0) offset = 0;
+    if (max < 0) max = 0;
+    if (max > 4096) max = 4096;
     int n = rm_host_data_list_count(m, dir);
-    if (n > 256) n = 256;
-    lua_createtable(L, n, 0);
+    lua_createtable(L, max, 0);
     char buf[256];
     int k = 0;
-    for (int i = 0; i < n; i++)
+    for (int i = offset; i < n && k < max; i++)
         if (rm_host_data_list_at(m, dir, i, buf, (int)sizeof buf)) { lua_pushstring(L, buf); lua_rawseti(L, -2, ++k); }
     return 1;
 }

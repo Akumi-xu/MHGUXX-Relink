@@ -555,7 +555,9 @@ static const char *LUA_ROMFS =
     "local bad = rm.romfs_read('app:/../secret')\n"
     "local l1 = rm.romfs_list('nativeNX')\n"
     "local lall = rm.romfs_list()\n"
-    "rm.notify('romfs-test', 'a=' .. tostring(a) .. ' b=' .. tostring(b) .. ' ex=' .. tostring(ex) .. ' no=' .. tostring(no) .. ' bad=' .. tostring(bad) .. ' list=' .. tostring(#l1) .. '/' .. tostring(#lall))\n";
+    "local lp = rm.romfs_list('nativeNX', 1, 1)\n"
+    "local late = rm.romfs_list('nativeNX', 9, 4)\n"
+    "rm.notify('romfs-test', 'a=' .. tostring(a) .. ' b=' .. tostring(b) .. ' ex=' .. tostring(ex) .. ' no=' .. tostring(no) .. ' bad=' .. tostring(bad) .. ' list=' .. tostring(#l1) .. '/' .. tostring(#lall) .. ' page=' .. tostring(#lp) .. '/' .. tostring(lp[1]) .. ' end=' .. tostring(#late))\n";
 
 static const char *LUA_SAVE =
     "local a = rm.save_read('save_0/system')\n"
@@ -1932,7 +1934,7 @@ static void test_romfs_api(void) {
            runtime_mods_last_init_error(), g_notify_count, g_notice_text);
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
     CHECK(g_notify_count == 1);
-    CHECK(strstr(g_notice_text, "a=romfs-hello b=romfs-hello ex=true no=false bad=nil list=2/3") != NULL);
+    CHECK(strstr(g_notice_text, "a=romfs-hello b=romfs-hello ex=true no=false bad=nil list=2/3 page=1/nativeNX/sub/a.txt end=0") != NULL);
     CHECK(runtime_mods_error_count("romfs-test") == 0);
     stop();
 }

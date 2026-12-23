@@ -89,7 +89,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4 目标轮 14 WASM C slot 夹具（本轮）**：`wasm_weapon_mod` 两阶段（direct 0x7f01 → unregister → slot 0x7f02）验证 WASM C content 库 direct+slot（`0xCAFEBABE`）；WASM 单实例限制记录；461 checks 双后端。
+- **P4 目标轮 15 枚举分页（本轮）**：Lua `romfs_list/asset_list/data_list(dir[,offset[,max]])`（max≤4096）；`romfs-test` 分页断言；461 checks 双后端。
+- **P4 目标轮 14 WASM C slot 夹具（上轮）**：`wasm_weapon_mod` 两阶段（direct 0x7f01 → unregister → slot 0x7f02）验证 WASM C content 库 direct+slot（`0xCAFEBABE`）；WASM 单实例限制记录；461 checks 双后端。
 - **P4 目标轮 13 C 端 slot 夹具（上轮）**：`native_weapon_mod` 双武器（direct 0x7f01 + slot 0x7f02）；base2 假 slot→object，auto 判 slot，对象 patch 0xCAFEBABE/"SL"；460 checks 双后端；WASM slot 未单独夹具（同 header，direct 已测）；真实 save 布局待外部探针。
 - **P4 目标轮 12 武器 lookup 槽/对象布局（上轮）**：`content.lua` `layout=auto/direct/slot` + `content_c.h` `RC_LAYOUT_*`；`auto` 首 word 指针探测；slot 模式克隆槽+对象、patch 对象、返回槽克隆；`content-slot-test` → 460 checks 双后端；direct 旧测试保持；真实 save 布局仍待探针确认。
 - **P4 目标轮 11 native/WASM save_tx + ui_page（上轮）**：native v13 `save_tx_*`/`ui_page_add`；WASM `rm_save_tx_*`/`rm_ui_page`；native/wasm 探针实测；457 checks 双后端；三后端 P4 能力对齐（除武器深水区/OHOS/外部）。

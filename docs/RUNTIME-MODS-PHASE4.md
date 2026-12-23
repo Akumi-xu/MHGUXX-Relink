@@ -67,6 +67,8 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 15：枚举分页（已落地）**：Lua `rm.romfs_list(dir [, offset [, max]])`、`rm.asset_list(...)`、`rm.data_list(...)` 支持 offset/max 分页（`max` 默认 256、上限 4096；原 `(*, 256)` 调用不变）；native/WASM 的 `*_list_count/at` 本就按 index 取，可直接分页。测试：`romfs-test` 增加 `list('nativeNX',1,1)` → `nativeNX/sub/a.txt`、`list('nativeNX',9,4)` → 空；`test-runtime-mod` **461 checks** 双后端。
+- **P4 目标轮 14：WASM C slot 夹具**：WASM `content_c.h` 两阶段 direct `0x7f01` + slot `0x7f02`（`0xCAFEBABE`）；WASM 单实例限制记录。
 - **P4 目标轮 14：WASM C slot 夹具 + 单实例限制记录（已落地）**：
   - WASM 的 `content_c.h` 回调使用模块全局 current 指针，**同一 WASM 模块同一时刻只能激活一个 `RmContent`**（native 用 user 指针可多实例）；`wasm_weapon_mod` 改为两阶段：第一次 `game.hit` 用 direct 武器 `0x7f01`（base1）lookup/clone/patch + equip(look=3) → 结果 `0xBABBCCDD`；随后 `rm_content_unregister` 并注册 slot 武器 `0x7f02`（base2，槽→对象），第二次 `game.hit` 校验槽对象 `+0x10=0xCAFEBABE`、`+0x20="SL"` → 结果 `0xCAFEBABE`；`test-runtime-mod` **461 checks** 双后端（+1：两次 hit 断言）。
   - 文档：WASM 单实例限制写入教程 §7.9/PHASE4/STATUS；native 双武器夹具仍覆盖 direct+slot 共存。
