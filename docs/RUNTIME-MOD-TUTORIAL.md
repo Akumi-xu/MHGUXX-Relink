@@ -228,6 +228,15 @@ rm.save_tx_recover()                       -- 从 manifest/bak 恢复中断的�
   - 语义：宿主 `g_save_dir` 上的 Forge `mountSaveData/openFile/commit` 安全近似（**不经过游戏 nn::fs 挂载/锁/自动 backups**）；请在游戏不保存时使用并保留备份；原子写+失败回滚+崩溃恢复，不是多版本备份。native/WASM 未暴露。
 - **模组私有数据（P4.3 起步）**：`rm.data_read(name [,max])` / `rm.data_write(name, data)` / `rm.data_delete(name)` / `rm.data_exists(name)` → `runtime_mods/<id>/data/`（自动建嵌套目录、原子写、≤8MiB、禁 `..`）；跨重启保留，适合内容 mod 保存自定义状态；与游戏存档分离。
 
+### native 模组在 Android 上（P4）
+
+Android 构建已启用 B 层（`native`）：把按设备 ABI（`arm64-v8a`/`x86_64`）编译的 `.so` 放进 `runtime_mods/<id>/` 并在 `mod.ini` 写 `kind = native`、`native = <lib>.so`；宿主用 `realpath`+`dlopen` 加载（失败为普通加载错误，不崩溃）。交叉编译示例：
+
+```sh
+NDK=/opt/android-ndk scripts/cross_rm_native.sh   # 编译 tests/native_*_mod.c（含 content_c.h）为 arm64-v8a / x86_64
+```
+- Android 上是否允许从 app 数据目录 `dlopen` 取决于设备的 linker 命名空间/targetSdk（需实机验证，外部）；OHOS 仍禁用 native（`RM_NATIVE_DESKTOP=0`），请用 Lua/WASM。Android 的资源/UI/输入与桌面共用同一实现，实机效果由项目方验证。
+
 ## 7.9 C 版内容库（native / WASM，P4）
 
 `sdk/runtime-mod/lib/content_c.h` 是 `content.lua` 的 C 等价（单头文件，native/WASM 同一套逻辑）：
@@ -316,7 +325,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，442 checks）；Windows socket 交叉编译/链接通过（未实机运行）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，442 checks）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

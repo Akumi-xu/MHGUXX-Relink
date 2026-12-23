@@ -24,7 +24,7 @@
 | 12 | 崩溃归属 / 退出码 25 / 崩溃报告（native B） | ✅ | `EXIT_CRASH_RUNTIME_MOD=25`；native hook/event/action/init/shutdown 运行期间 `g_native_running` 归属；`rt_fault_report` 记录 `[rm] crash attributed to native runtime mod <id>` 并置 25；**真实游戏故意崩溃验证**：crash-test native mod 在 `game.update` AROUND 写 NULL → exit code 25、日志归属正确。`docs/EXIT-CODES.md` 已补 25 |
 | 13 | 真实游戏验证：`game.hit` 真实命中、`game.monster.apply/aggro` 调用、优雅退出、F1 实机 | ⚠️ | 已完成真实游戏：`game.update`/`host.frame`、映射读/scan、`guest_call`(rank)、no-op 代码补丁+解释执行、优雅退出(exit 0 + shutdown)、native 崩溃(25)、**F1 实机截图**（Mods 页显示 ForgeBench + dep-lib/dep-user/native-hello/hello-f1/f1-types 行与中文标题/本地化，见 `.work/phase0/runtime-mods-f1-mods.png`）；**仍缺**：真实战斗命中 `game.hit`/`game.monster.apply|aggro`（需游戏内自动化/手动游玩，当前无可靠自动进入任务夹具） |
 | 14 | 基准：Forge hook 回调延迟、Lua/native/Forge 同点钩子延迟；真实进程 LuaJIT（已完成 5.1 vs 14.0 ns/iter） | ✅ | RM 无头桩：Lua AROUND 195 / native 120 / BEFORE 153 ns（base 2.8）；Forge 实测（真实插件 hook `game.reaction.rank`，2M 次）：直接调用 15.5 ns，经 Forge entry hook+解释 detour+trampoline 62.0 ns → **Forge hook 开销 ≈46.5 ns/call**（`poc/forge-bench/plugin_hook.c`；preset/NRO 不入库，数据记录）；非同一 harness 的绝对值对照，Forge 回调延迟低于 RM Lua/native 托管钩子（RM 价值在托管链/冲突/参数结果） |
-| 15 | 移动端 Lua 5.4：Android/OHOS 构建 + 实机 | ⚠️ 外部阻塞 | 构建源已接入；无设备/模拟器/OHOS 工具链 → 未验证（不能宣称完成）；需环境到位 |
+| 15 | 移动端 Lua 5.4：Android/OHOS 构建 + 实机 | ⚠️ 外部阻塞 | 构建源已接入；**Android 构建（含 native B 层、C content 库交叉编译、APK 重编）本会话验证通过**；无设备/模拟器/OHOS 工具链 → 实机未验证（不能宣称完成） |
 | 16 | Windows：Lua 5.4 默认构建；LuaJIT 可选；B `.dll` | ⚠️ 未验证 | 代码按可移植性写；本轮只在 Linux 构建/运行；Windows 构建未跑 |
 | 17 | 签名/信任清单/权限 UI | — | 用户信任模型：无权限门槛；签名/审核后置（非 P1 必需） |
 | 18 | SDK/`rmod_check`/示例/文档 | ✅ | 17 项 rmod_check 单测 + 4 示例；tutorial/8 语言作者文档可后置 |
@@ -80,7 +80,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4 目标轮 6 摇杆/触摸轴（本轮）**：`rm.input_sticks/input_touch`（Lua）、native v12 `input_sticks/touch`、WASM `rm_input_sticks/touch`；forge.c 同源导出；input/native_p4/wasm_p4 测试；442 checks 双后端。
+- **P4 目标轮 7 Android native 交叉构建（本轮）**：native B 层在 Android 启用（`realpath`+`dlopen`；OHOS 仍关）；`scripts/cross_rm_native.sh` 为 arm64-v8a/x86_64 编译 native 探针与 C content 库全部成功；`make PLATFORM=android ABI=arm64-v8a -j8` 重编+APK 打包成功；设备实机加载/资源 UI 外部验证。
+- **P4 目标轮 6 摇杆/触摸轴（上轮）**：`rm.input_sticks/input_touch`（Lua）、native v12 `input_sticks/touch`、WASM `rm_input_sticks/touch`；forge.c 同源导出；input/native_p4/wasm_p4 测试；442 checks 双后端。
 - **P4 目标轮 5 Windows socket 编译路径（上轮）**：`runtime_mod_net.c` winsock2 实现（WSAStartup/CRITICAL_SECTION/select/非阻塞/错误串）；mingw 交叉编译 + `-lws2_32` 链接通过；无 Windows 运行时验证（外部）；Linux 442 checks。
 - **P4 目标轮 4 存档事务（上轮）**：Lua `save_tx_begin/write/delete/commit/discard/status/recover`（staged tmp、manifest+bak 回滚/崩溃恢复）；`save-tx-test` + `save-tx-recover` → 442 checks 双后端；native/WASM 未暴露；不经过游戏 nn::fs 挂载/锁。
 - **P4 目标轮 3 C 版 content 库（上轮）**：`sdk/runtime-mod/lib/content_c.h`（native + WASM）；`native_weapon_mod`/`wasm_weapon_mod` + `test_native_weapon`/`test_wasm_weapon`：lookup 0x7f01→clone+patch→equip(look=3)→恢复；431 checks 双后端；单实例限制。

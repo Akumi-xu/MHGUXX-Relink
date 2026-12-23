@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 7：Android native 交叉构建（已落地）**：
+  - `runtime_mod.c`：native B 层门禁改为 **桌面 + Android**（`RM_NATIVE_DESKTOP=1`；仅 OHOS 仍 0）；Android 下 `native_open_lib` 先 `realpath` 再 `dlopen`（设备 ABI 的 `runtime_mods/<id>/<lib>.so`）；失败仍为普通加载错误（不崩溃）。**设备上 dlopen 是否被 Android linker 命名空间允许需实机验证（外部）**。
+  - 交叉构建验证：`scripts/cross_rm_native.sh` 用 NDK 为 `arm64-v8a`/`x86_64` 编译 `native_test_mod`、`native_p4_mod`、`native_weapon_mod`（含 `content_c.h`）全部成功；`make PLATFORM=android ABI=arm64-v8a -j8` 完整重编并通过，`build-android/MHGUXX-Relink.apk`（148M，arm64-v8a）重新打包成功。
+  - Android 的资源/UI（asset/romfs/纹理/自绘/面板/HUD）与桌面共用同一实现、无平台分支；Android 实机资源/UI/输入验证由项目方进行（外部）。
+  - 仍缺：OHOS native（门禁 0）；Android 实机测试（外部）；F1 整页；武器深水区；P1–P4 状态表转绿。
 - **P4 目标轮 6：摇杆/触摸轴（已落地）**：`runtime/forge.c` 导出 `forge_rm_input_sticks`/`forge_rm_input_touch`（与 Forge `forge_input_getStickL/R/getTouch` 同源：`in_sticks[4]` 原始值、`touch_down/touch_x/y`）；`runtime_mods_frame` 每帧快照归一化（-1..1）与触摸坐标；三后端：
   - Lua：`rm.input_sticks()` → `{lx,ly,rx,ry}`（-1..1）；`rm.input_touch()` → `x,y`（屏幕像素 1280×720）或 nil；
   - native ABI **v12**：`input_sticks(api,&lx,&ly,&rx,&ry)`、`input_touch(api,&x,&y)`（返回 1/0）；

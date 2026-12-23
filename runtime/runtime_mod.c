@@ -37,10 +37,10 @@
 #define rm_strcasecmp strcasecmp
 #endif
 
-#if defined(__ANDROID__) || defined(MHGU_OHOS)
-#define RM_NATIVE_DESKTOP 0  // B layer is desktop-only in Phase 1.5
+#if defined(MHGU_OHOS)
+#define RM_NATIVE_DESKTOP 0  // OHOS: no native B layer yet (dlopen from the HAP's data folder isn't wired)
 #else
-#define RM_NATIVE_DESKTOP 1
+#define RM_NATIVE_DESKTOP 1  // desktop + Android (`.so` built for the device ABI; dlopen from the app's runtime_mods/)
 #endif
 
 #define RM_MAX_CALL_DEPTH 64
@@ -3755,7 +3755,15 @@ static void *native_sym(void *lib, const char *name) { return lib ? (void *)GetP
 static void native_close_lib(void *lib) { if (lib) FreeLibrary((HMODULE)lib); }
 static const char *native_dl_error(void) { return "LoadLibrary failed (see GetLastError)"; }
 #else
-static void *native_open_lib(const char *path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
+static void *native_open_lib(const char *path) {
+    // (Android: the linker wants an absolute path; resolve it first; a relative path resolves against the cwd.)
+    char abs[PATH_MAX];
+    const char *use = path;
+#if defined(__ANDROID__)
+    if (realpath(path, abs)) use = abs;
+#endif
+    return dlopen(use, RTLD_NOW | RTLD_LOCAL);
+}
 static void *native_sym(void *lib, const char *name) { return lib ? dlsym(lib, name) : NULL; }
 static void native_close_lib(void *lib) { if (lib) dlclose(lib); }
 static const char *native_dl_error(void) { const char *e = dlerror(); return e ? e : "dlopen failed"; }
@@ -3810,7 +3818,7 @@ static void close_native(RmMod *m) {
 #else
 static int init_native(RmMod *m, char *err, size_t errsz) {
     (void)m;
-    snprintf(err, errsz, "native mods (kind=native) are desktop-only in Phase 1.5 (Linux/Windows)");
+    snprintf(err, errsz, "native mods (kind=native) are not supported on this build (OHOS; use Lua or WASM)");
     return -1;
 }
 static void close_native(RmMod *m) { (void)m; }
