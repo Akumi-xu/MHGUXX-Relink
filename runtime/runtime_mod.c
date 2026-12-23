@@ -190,6 +190,12 @@ struct RmHost {
     RmPatchOrig *patch_orig; int npatch_orig, cap_patch_orig;
     RmConflict **conflicts; int nconflicts, cap_conflicts;
     RmGuestBlock *guest_blocks; int nguest_blocks, cap_guest_blocks;  // guest_alloc arena (HLE heap + reuse)
+    // P4.3 input snapshots (polled once in runtime_mods_frame; independent of Forge's takes)
+    int input_key;
+    int input_codes[96], input_prev[96], ninput, nprev;
+    float mouse_x, mouse_y, mouse_dx, mouse_dy;
+    uint32_t mouse_buttons, mouse_prev;
+    int mouse_inside;
     uint64_t next_seq;
     uint64_t next_call_id;
     RmCall *call_stack[RM_MAX_CALL_DEPTH];
@@ -3652,7 +3658,66 @@ void runtime_mods_shutdown(void) {
     rm_ui_bind(NULL);
 }
 
+// ---- P4.3 input snapshot / queries (Forge forge_input_* parity starter) ------------------------------------------
+static const struct { const char *name; int code; } rm_pad_names[] = {
+    {"Pad A", 0x2000}, {"Pad B", 0x2001}, {"Pad X", 0x2002}, {"Pad Y", 0x2003},
+    {"Pad L", 0x2009}, {"Pad R", 0x200A}, {"Pad ZL", 0x2040}, {"Pad ZR", 0x2041},
+    {"Pad LStick", 0x2007}, {"Pad RStick", 0x2008}, {"Pad Plus", 0x2006}, {"Pad Minus", 0x2004},
+    {"Pad Up", 0x200B}, {"Pad Down", 0x200C}, {"Pad Left", 0x200D}, {"Pad Right", 0x200E},
+};
+static const char *rm_pad_name(int code) {
+    for (size_t i = 0; i < sizeof rm_pad_names / sizeof *rm_pad_names; i++)
+        if (rm_pad_names[i].code == code) return rm_pad_names[i].name;
+    return NULL;
+}
+int rm_host_input_code(const char *name) {
+    if (!name || !*name) return 0;
+    for (size_t i = 0; i < sizeof rm_pad_names / sizeof *rm_pad_names; i++)
+        if (!strcmp(rm_pad_names[i].name, name)) return rm_pad_names[i].code;
+    return host_input_key_code(name);
+}
+static int input_snap_has(const int *codes, int n, int code) {
+    for (int i = 0; i < n; i++) if (codes[i] == code) return 1;
+    return 0;
+}
+int rm_host_input_down(int code) { return input_snap_has(H->input_codes, H->ninput, code); }
+int rm_host_input_pressed(int code) { return input_snap_has(H->input_codes, H->ninput, code) && !input_snap_has(H->input_prev, H->nprev, code); }
+int rm_host_input_released(int code) { return !input_snap_has(H->input_codes, H->ninput, code) && input_snap_has(H->input_prev, H->nprev, code); }
+int rm_host_input_key_pressed(char *out, int outsz) {
+    if (!H->input_key || !out || outsz < 2) return 0;
+    const char *n = rm_pad_name(H->input_key);
+    if (!n) n = host_input_key_name(H->input_key);
+    if (!n || !*n) return 0;
+    snprintf(out, (size_t)outsz, "%s", n);
+    return 1;
+}
+void rm_host_input_mouse(float *x, float *y, uint32_t *buttons, int *inside, float *dx, float *dy) {
+    if (x) *x = H->mouse_x;
+    if (y) *y = H->mouse_y;
+    if (buttons) *buttons = H->mouse_buttons;
+    if (inside) *inside = H->mouse_inside;
+    if (dx) *dx = H->mouse_dx;
+    if (dy) *dy = H->mouse_dy;
+}
+void rm_host_input_mouse_free(int v) { host_input_set_mouse_free(v != 0); }
+int rm_host_input_mouse_free_state(void) { return host_input_mouse_free() ? 1 : 0; }
+static void input_snapshot(void) {
+    HostMouse m;
+    memset(&m, 0, sizeof m);
+    host_input_rm_mouse(&m);
+    H->mouse_x = m.x; H->mouse_y = m.y; H->mouse_inside = m.inside ? 1 : 0;
+    H->mouse_dx = m.dx; H->mouse_dy = m.dy;
+    H->mouse_prev = H->mouse_buttons;
+    H->mouse_buttons = m.buttons;
+    H->input_key = host_input_rm_key_take();
+    H->nprev = H->ninput;
+    memcpy(H->input_prev, H->input_codes, sizeof H->input_codes);
+    H->ninput = host_input_held(H->input_codes, (int)(sizeof H->input_codes / sizeof H->input_codes[0]));
+    if (H->ninput < 0) H->ninput = 0;
+}
+
 void runtime_mods_frame(float dt) {
+    input_snapshot();
     if (!H->initialized || !H->active) return;
     int have_frame = 0;
     for (int i = 0; i < H->nevents; i++)

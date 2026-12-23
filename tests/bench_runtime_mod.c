@@ -23,6 +23,18 @@ void interp_add_range(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; }
 int rm_ui_texture_create_raw(const void *rgba, int w, int h) { (void)rgba; (void)w; (void)h; return 0; }
 void rm_ui_texture_destroy(int handle) { (void)handle; }
 void rm_ui_textures_reset(void) {}
+// P4.3 input stubs (the real ones are in runtime/host_input.c)
+static int g_in_codes[8], g_in_n;
+static int g_in_key;
+static HostMouse g_in_mouse;
+static int g_in_mouse_free;
+int host_input_held(int *out, int max) { int n = g_in_n < max ? g_in_n : max; for (int i = 0; i < n; i++) out[i] = g_in_codes[i]; return n; }
+void host_input_rm_mouse(HostMouse *out) { *out = g_in_mouse; g_in_mouse.dx = g_in_mouse.dy = 0; }
+int host_input_rm_key_take(void) { int k = g_in_key; g_in_key = 0; return k; }
+void host_input_set_mouse_free(bool free) { g_in_mouse_free = free ? 1 : 0; }
+bool host_input_mouse_free(void) { return g_in_mouse_free != 0; }
+int host_input_key_code(const char *name) { return name && !strcmp(name, "Space") ? 44 : 0; }
+const char *host_input_key_name(int code) { return code == 44 ? "Space" : ""; }
 static uint32_t g_fake_hle_next;
 uint32_t hle_try_alloc(uint32_t size) {
     uint32_t a = g_fake_hle_next ? g_fake_hle_next : 0x240000u;

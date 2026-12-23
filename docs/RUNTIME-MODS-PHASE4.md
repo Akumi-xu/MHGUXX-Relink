@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.3 输入第一批（已落地，本轮）**：`runtime/host_input.c` 增加 Runtime Mods 独立输入快照（不影响 Forge 的 take）：`host_input_rm_mouse`、`host_input_rm_key_take`、`host_input_key_name/code`；`runtime_mods_frame` 每帧快照 held 列表/鼠标/首按键；Lua API：
+  - `rm.input_down(name|code)` / `rm.input_pressed(...)` / `rm.input_released(...)`：键盘/鼠标/滚轮用 `[Keybinds]` 名称（如 `"Space"`、`"Mouse Left"`、`"Wheel Up"`），手柄用 `"Pad A"`/`"Pad B"`/`"Pad X"`/`"Pad Y"`/`"Pad L"`/`"Pad R"`/`"Pad ZL"`/`"Pad ZR"`/`"Pad LStick"`/`"Pad RStick"`/`"Pad Plus"`/`"Pad Minus"`/`"Pad Up"`/`"Pad Down"`/`"Pad Left"`/`"Pad Right"`（或原始 code）。
+  - `rm.input_mouse()` → `{x,y,buttons,inside,dx,dy}`（窗口像素；`buttons` 含 held|pressed）；`rm.input_mouse_free([bool])` → 当前/设置鼠标自由（mod 指针，不被游戏捕获）；`rm.input_key_pressed()` → 本帧首个按键/鼠标/滚轮名（`"Pad A"` 等，无则 nil）。
+  - 无头测试 `input-test`：两帧快照模拟（Pad B 松开、Space+Pad A 按下、鼠标 x=100.5/buttons=1、key Space、mouse_free 开关）→ 位掩码 255；`test-runtime-mod` **368 checks** 双后端。
+  - 限制：Lua 先行；native/WASM 的输入 API 未接（native 可自行用宿主 SDL/平台输入）；鼠标坐标为窗口像素（Forge `forge_input_getMouse` 映射 1280×720 屏幕坐标，RM 未做 `window_to_screen` 映射）；无摇杆/触摸；自定义键位行注册/持久化（`rm.keybind_*`）未做，当前只查询/鼠标自由。
 - **P4.3 联机第一批（已落地，本轮）**：`runtime/runtime_mod_net.c` + Lua API（Forge `forge_socket_*` 对等起步；POSIX Linux/Android，Windows 构建当前返回“not supported in this build”）：
   - TCP：`rm.net_tcp_listen(port)`→`sock, bound_port`、`rm.net_tcp_connect(host, port [,timeout_ms])`、`rm.net_accept(sock [,timeout_ms])`、`rm.net_send(sock, data)`、`rm.net_recv(sock [,max [,timeout_ms]])`（`nil,"timeout"`/`nil,"closed"`）、`rm.net_close(sock)`。
   - UDP：`rm.net_udp_open([port])`→`sock, bound_port`、`rm.net_sendto(sock, host, port, data)`、`rm.net_recvfrom(sock [,max [,timeout_ms]])`→`data, host, port`。

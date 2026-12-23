@@ -156,6 +156,12 @@ bool host_input_mouse_free(void);
 // For a mod's keybind menu: the first key, mouse button or wheel notch pressed since the last take, whoever took it, as
 // [Keybinds] codes it (config.h: an SDL scancode, KEY_MOUSE + button, KEY_WHEEL_*; 0 none). Not the port's own keys but Esc.
 int host_input_key_take(void);
+// P4.3 Runtime Mods input: independent of Forge's takes (same event sources).
+void host_input_rm_mouse(HostMouse *out);   // held|pressed since the last call + movement since the last call
+int host_input_rm_key_take(void);           // first key/mouse/wheel pressed since the last call (0 none)
+const char *host_input_key_name(int code);  // [Keybinds] name (keyboard/mouse/wheel); "" if none
+int host_input_key_code(const char *name);  // inverse; 0 if unknown
+int host_input_held(int *out, int max);     // inputs down now (runtime/host_input.c; also settings_panel.h)
 void quickhunt_poll(void);               // (debug) MHGU_QUICKHUNT's presses (runtime/hle/quickhunt.c; UI thread)
 
 // ---- helpers

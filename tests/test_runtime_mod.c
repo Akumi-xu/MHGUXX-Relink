@@ -40,6 +40,18 @@ int rm_ui_texture_create_raw(const void *rgba, int w, int h) {
 }
 void rm_ui_texture_destroy(int handle) { (void)handle; g_tex_destroyed++; }
 void rm_ui_textures_reset(void) {}
+// P4.3 input stubs (the real ones are in runtime/host_input.c)
+static int g_in_codes[8], g_in_n;
+static int g_in_key;
+static HostMouse g_in_mouse;
+static int g_in_mouse_free;
+int host_input_held(int *out, int max) { int n = g_in_n < max ? g_in_n : max; for (int i = 0; i < n; i++) out[i] = g_in_codes[i]; return n; }
+void host_input_rm_mouse(HostMouse *out) { *out = g_in_mouse; g_in_mouse.dx = g_in_mouse.dy = 0; }
+int host_input_rm_key_take(void) { int k = g_in_key; g_in_key = 0; return k; }
+void host_input_set_mouse_free(bool free) { g_in_mouse_free = free ? 1 : 0; }
+bool host_input_mouse_free(void) { return g_in_mouse_free != 0; }
+int host_input_key_code(const char *name) { return name && !strcmp(name, "Space") ? 44 : 0; }
+const char *host_input_key_name(int code) { return code == 44 ? "Space" : ""; }
 static uint32_t g_fake_hle_next;
 uint32_t hle_try_alloc(uint32_t size) {
     uint32_t a = g_fake_hle_next ? g_fake_hle_next : 0x240000u;
@@ -432,6 +444,29 @@ static const char *LUA_NET =
     "rm.net_close(u)\n"
     "local ip = rm.net_resolve('localhost')\n"
     "rm.notify('net-test', 'tcp=' .. got .. '/' .. tostring(got2) .. ' n=' .. tostring(n1) .. ' udp=' .. d .. ' ' .. tostring(h) .. ':' .. tostring(p) .. ' ip=' .. tostring(ip))\n";
+
+static const char *LUA_INPUT =
+    "rm.hook('game.hit', rm.AFTER, 0, function(call)\n"
+    "  local down_space = rm.input_down('Space')\n"
+    "  local down_pad = rm.input_down('Pad A')\n"
+    "  local pressed_space = rm.input_pressed('Space')\n"
+    "  local pressed_pad = rm.input_pressed('Pad A')\n"
+    "  local released_b = rm.input_released('Pad B')\n"
+    "  local m = rm.input_mouse()\n"
+    "  local key = rm.input_key_pressed()\n"
+    "  local free_on = rm.input_mouse_free(true)\n"
+    "  local free_off = rm.input_mouse_free(false)\n"
+    "  local v = 0\n"
+    "  if down_space then v = v + 1 end\n"
+    "  if down_pad then v = v + 2 end\n"
+    "  if pressed_space then v = v + 4 end\n"
+    "  if pressed_pad then v = v + 8 end\n"
+    "  if released_b then v = v + 16 end\n"
+    "  if m.buttons == 1 and m.x == 100.5 and m.y == 20 and m.inside then v = v + 32 end\n"
+    "  if key == 'Space' then v = v + 64 end\n"
+    "  if free_on == true and free_off == false then v = v + 128 end\n"
+    "  rm.call_set_result(call, v)\n"
+    "end)\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -1561,6 +1596,28 @@ static void test_net_api(void) {
     stop();
 }
 
+static void test_input_api(void) {
+    printf("\n== P4.3 input: key/pad down/pressed/released, mouse state, key_pressed, mouse free ==\n");
+    const char *ids[] = {"input-test"};
+    g_in_mouse_free = 0;
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    g_in_n = 1; g_in_codes[0] = 0x2001;       // frame 1: Pad B held
+    memset(&g_in_mouse, 0, sizeof g_in_mouse);
+    g_in_key = 0;
+    runtime_mods_frame(0.016f);               // snapshot frame 1 (prev)
+    g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000;  // frame 2: Space + Pad A; Pad B released
+    g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
+    g_in_key = 44;
+    runtime_mods_frame(0.016f);               // snapshot frame 2 (current)
+    uint32_t r = hit_call(5, 3, 2);
+    printf("input snapshot: hit => %u (expected 255), errors=%d\n", r, runtime_mods_error_count("input-test"));
+    CHECK(r == 255);
+    CHECK(runtime_mods_error_count("input-test") == 0);
+    CHECK(g_in_mouse_free == 0);
+    stop();
+}
+
 static void test_p4_ui_assets(void) {
     printf("\n== P4 assets/image decode/textures/custom draw ==\n");
     int w = 0, h = 0;
@@ -1700,6 +1757,7 @@ int main(int argc, char **argv) {
     mod("p4-ui", "", LUA_P4_UI);
     mod("content-test", "", LUA_CONTENT);
     mod("net-test", "", LUA_NET);
+    mod("input-test", "", LUA_INPUT);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
@@ -1742,6 +1800,7 @@ int main(int argc, char **argv) {
 #endif
     test_content_api();
     test_net_api();
+    test_input_api();
     test_p4_ui_assets();
     test_manifest_and_optin();
 

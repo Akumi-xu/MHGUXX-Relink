@@ -120,6 +120,14 @@ int rm_host_ui_select(const char *label, const char *options, int index);
 int rm_host_ui_table(const char *label, const char *data);
 unsigned char *rm_image_decode_rgba(const unsigned char *data, int len, int *w, int *h);  // malloc'd RGBA8; free() it
 void rm_host_set_error(const char *fmt, ...);
+int rm_host_input_code(const char *name);
+int rm_host_input_down(int code);
+int rm_host_input_pressed(int code);
+int rm_host_input_released(int code);
+int rm_host_input_key_pressed(char *out, int outsz);
+void rm_host_input_mouse(float *x, float *y, uint32_t *buttons, int *inside, float *dx, float *dy);
+void rm_host_input_mouse_free(int v);
+int rm_host_input_mouse_free_state(void);
 int rm_host_net_tcp_connect(const char *host, int port, int timeout_ms);
 int rm_host_net_tcp_listen(int port, int *out_port);
 int rm_host_net_accept(int handle, int timeout_ms);

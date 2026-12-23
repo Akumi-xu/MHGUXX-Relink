@@ -173,7 +173,7 @@ static struct { int x, y; bool down, valid; } test_ptr;
 // then (let go if it was, captured again after if the player had clicked in), and a click is only the mod's: not a
 // capture, not a button the game sees.
 static SDL_SpinLock mods_lock;
-static struct { float x, y, dx, dy; bool inside; uint32_t held, pressed; } mods_mouse;
+static struct { float x, y, dx, dy; bool inside; uint32_t held, pressed; uint32_t rm_pressed; float rm_dx, rm_dy; } mods_mouse;  // (rm_*: Runtime Mods' own accumulate, independent of Forge's take)
 static SDL_AtomicInt mods_free;
 
 static int wheel_notches(const SDL_Event *e) {  // (> 0: up)
@@ -186,11 +186,12 @@ static void mods_mouse_event(const SDL_Event *e) {
     case SDL_EVENT_MOUSE_MOTION:  // (SDL sends it over the window, or captured)
         mods_mouse.x = e->motion.x, mods_mouse.y = e->motion.y, mods_mouse.inside = true;
         mods_mouse.dx += e->motion.xrel, mods_mouse.dy += e->motion.yrel;
+        mods_mouse.rm_dx += e->motion.xrel, mods_mouse.rm_dy += e->motion.yrel;
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
         if (e->button.button >= 1 && e->button.button <= SDL_BUTTON_X2) {
             uint32_t b = SDL_BUTTON_MASK(e->button.button);
-            if (e->button.down) mods_mouse.held |= b, mods_mouse.pressed |= b;
+            if (e->button.down) mods_mouse.held |= b, mods_mouse.pressed |= b, mods_mouse.rm_pressed |= b;
             else mods_mouse.held &= ~b;
         }
         break;
@@ -201,6 +202,17 @@ static void mods_mouse_event(const SDL_Event *e) {
         mods_mouse.held = 0;
         break;
     }
+    SDL_UnlockSpinlock(&mods_lock);
+}
+
+// Runtime Mods' own view of the mouse (P4.3 input): held+pressed since the last take, movement since the last take;
+// does not consume Forge's mods_mouse state.
+void host_input_rm_mouse(HostMouse *out) {
+    SDL_LockSpinlock(&mods_lock);
+    out->x = mods_mouse.x, out->y = mods_mouse.y, out->inside = mods_mouse.inside;
+    out->buttons = mods_mouse.held | mods_mouse.rm_pressed;
+    out->dx = mods_mouse.rm_dx, out->dy = mods_mouse.rm_dy;
+    mods_mouse.rm_pressed = 0, mods_mouse.rm_dx = mods_mouse.rm_dy = 0;
     SDL_UnlockSpinlock(&mods_lock);
 }
 
@@ -217,6 +229,7 @@ void host_input_mouse_take(HostMouse *out) {
 // notch since the last take, as [Keybinds] codes it, whoever took it. Not the port's own keys (keymap.h), which a row
 // can't have, but Esc: to cancel with, as the settings menu does. Nor the Forge menu's key ([Controls] ForgeMenuKey).
 static SDL_AtomicInt mods_key;
+static SDL_AtomicInt rm_key;  // Runtime Mods' first key/mouse/wheel since its last take (independent of Forge's)
 
 static void mods_key_event(const SDL_Event *e) {
     int code = 0;
@@ -233,11 +246,16 @@ static void mods_key_event(const SDL_Event *e) {
         break;
     }
     }
-    if (code && (code == SDL_SCANCODE_ESCAPE || (!key_reserved(code) && code != config_live_forge_key())))
+    if (code && (code == SDL_SCANCODE_ESCAPE || (!key_reserved(code) && code != config_live_forge_key()))) {
         SDL_CompareAndSwapAtomicInt(&mods_key, 0, code);
+        SDL_CompareAndSwapAtomicInt(&rm_key, 0, code);
+    }
 }
 
 int host_input_key_take(void) { return SDL_SetAtomicInt(&mods_key, 0); }
+int host_input_rm_key_take(void) { return SDL_SetAtomicInt(&rm_key, 0); }
+const char *host_input_key_name(int code) { return config_key_name(code); }
+int host_input_key_code(const char *name) { return config_key_code(name); }
 
 void host_input_set_mouse_free(bool free) {
     if (SDL_SetAtomicInt(&mods_free, free) != free) LOG("[input] %s\n", free ? "the mouse is free for a mod" : "the mouse is the game's again");

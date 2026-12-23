@@ -745,6 +745,61 @@ static int l_ui_progress(lua_State *L) {
 static int l_ui_content_w(lua_State *L) { lua_pushnumber(L, (lua_Number)rm_host_ui_content_w()); return 1; }
 static int l_ui_content_h(lua_State *L) { lua_pushnumber(L, (lua_Number)rm_host_ui_content_h()); return 1; }
 
+// ---- P4.3 input (Forge forge_input_* parity starter) ------------------------------------------------------------
+static int input_arg_code(lua_State *L, int idx, int *code) {
+    if (lua_isnumber(L, idx)) {
+        lua_Integer v = lua_tointeger(L, idx);
+        if (v < 0 || v > 0x7fffffff) return 0;
+        *code = (int)v;
+        return 1;
+    }
+    const char *name = lua_tostring(L, idx);
+    if (!name) return 0;
+    *code = rm_host_input_code(name);
+    return *code != 0;
+}
+static int l_input_down(lua_State *L) {
+    int code = 0;
+    if (!input_arg_code(L, 1, &code)) return api_err(L, "input_down: unknown input name (e.g. 'Space', 'Mouse Left', 'Pad A')");
+    lua_pushboolean(L, rm_host_input_down(code) != 0);
+    return 1;
+}
+static int l_input_pressed(lua_State *L) {
+    int code = 0;
+    if (!input_arg_code(L, 1, &code)) return api_err(L, "input_pressed: unknown input name");
+    lua_pushboolean(L, rm_host_input_pressed(code) != 0);
+    return 1;
+}
+static int l_input_released(lua_State *L) {
+    int code = 0;
+    if (!input_arg_code(L, 1, &code)) return api_err(L, "input_released: unknown input name");
+    lua_pushboolean(L, rm_host_input_released(code) != 0);
+    return 1;
+}
+static int l_input_mouse(lua_State *L) {
+    float x = 0, y = 0, dx = 0, dy = 0; uint32_t buttons = 0; int inside = 0;
+    rm_host_input_mouse(&x, &y, &buttons, &inside, &dx, &dy);
+    lua_newtable(L);
+    lua_pushnumber(L, (lua_Number)x); lua_setfield(L, -2, "x");
+    lua_pushnumber(L, (lua_Number)y); lua_setfield(L, -2, "y");
+    lua_pushinteger(L, (lua_Integer)buttons); lua_setfield(L, -2, "buttons");
+    lua_pushboolean(L, inside); lua_setfield(L, -2, "inside");
+    lua_pushnumber(L, (lua_Number)dx); lua_setfield(L, -2, "dx");
+    lua_pushnumber(L, (lua_Number)dy); lua_setfield(L, -2, "dy");
+    return 1;
+}
+static int l_input_mouse_free(lua_State *L) {
+    if (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) rm_host_input_mouse_free(lua_toboolean(L, 1) ? 1 : 0);
+    lua_pushboolean(L, rm_host_input_mouse_free_state() != 0);
+    return 1;
+}
+static int l_input_key_pressed(lua_State *L) {
+    char buf[64];
+    if (!rm_host_input_key_pressed(buf, (int)sizeof buf)) { lua_pushnil(L); return 1; }
+    lua_pushstring(L, buf);
+    return 1;
+}
+
 // ---- P4.3 networking (Forge forge_socket_* parity starter; TCP + UDP; non-blocking with timeouts) --------------
 static int l_net_tcp_connect(lua_State *L) {
     const char *host = luaL_checkstring(L, 1);
@@ -1006,6 +1061,12 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_progress", l_ui_progress},
         {"ui_content_w", l_ui_content_w},
         {"ui_content_h", l_ui_content_h},
+        {"input_down", l_input_down},
+        {"input_pressed", l_input_pressed},
+        {"input_released", l_input_released},
+        {"input_mouse", l_input_mouse},
+        {"input_mouse_free", l_input_mouse_free},
+        {"input_key_pressed", l_input_key_pressed},
         {"net_tcp_connect", l_net_tcp_connect},
         {"net_tcp_listen", l_net_tcp_listen},
         {"net_accept", l_net_accept},

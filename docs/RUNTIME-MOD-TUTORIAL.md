@@ -178,6 +178,20 @@ local ip = rm.net_resolve('localhost')
 - 限制：Linux/Android POSIX；Windows 构建当前返回不支持（native 可直接用宿主 socket）；WASM 网络 imports 未接；仅 IPv4；最多 64 socket；单次收发 ≤1MiB；不做版本/协议兼容（Forge `forge_socket_*` 的 guest HLE 语义不桥接，协议由作者自定）；在游戏线程调用时用短超时/非阻塞避免卡帧。
 - 示例：无头 `net-test`（`tests/test_runtime_mod.c`）覆盖 TCP/UDP 回环、超时、解析。
 
+## 7.7 输入/鼠标（P4.3 起步）
+
+```lua
+-- 每帧由宿主快照；在钩子/事件/动作/UI 回调里查询（键名同 [Keybinds]，手柄名带 "Pad " 前缀）
+if rm.input_pressed('Space') then rm.log('info', 'space pressed') end
+if rm.input_down('Pad A') then rm.notify('Input', 'holding A') end
+local m = rm.input_mouse()           -- { x, y, buttons, inside, dx, dy }；窗口像素；buttons: 1 左/2 中/4 右/8,16 侧键
+if m.inside and (m.buttons & 1) ~= 0 then rm.notify('Mouse', string.format('%.0f,%.0f', m.x, m.y)) end
+local key = rm.input_key_pressed()   -- 本帧首个按键/鼠标/滚轮（如 "Space"、"Pad A"），无则 nil（做自定义键位菜单用）
+rm.input_mouse_free(true)            -- 鼠标交给 mod 当指针（不被游戏捕获、点击不给游戏）；用完设 false
+```
+- 键名：`Space`、`W`、`Mouse Left`、`Wheel Up` 等（`config_key_name` 约定）；手柄：`Pad A/B/X/Y/L/R/ZL/ZR/LStick/RStick/Plus/Minus/Up/Down/Left/Right`；也可传原始 code（`rm.input_down(44)`）。`input_pressed/released` 由逐帧快照与前一帧比较得出。
+- 限制：Lua 先接（native/WASM 后续；native 可自行用 SDL/平台输入）；鼠标坐标是窗口像素（非 1280×720 屏幕坐标）；无摇杆/触摸轴；未做自定义键位行注册/持久化（`rm.keybind_*`）；`input_key_pressed` 每帧只保留首个按键（与 Forge `forge_input_getKeyPressed` 同语义）。
+
 ## 8. 依赖、加载顺序与冲突管理
 
 ```ini
@@ -233,7 +247,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，364 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，368 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 
