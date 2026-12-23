@@ -30,6 +30,7 @@ uint32_t (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stub; the real ones are in
 uint32_t (*g_interp_insn_after)(Cpu *, uint32_t, uint32_t);
 int (*g_interp_insn_need_interp)(uint32_t entry);
 void interp_add_range(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; }
+static uint32_t g_fake_weapon_data;
 static int g_tex_created, g_tex_destroyed, g_tex_w, g_tex_h;
 static int g_tex_next_handle = 1;
 int rm_ui_texture_create_raw(const void *rgba, int w, int h) {
@@ -65,6 +66,7 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
     if (addr == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
     else if (addr == 0x5DA8FCu) c->r[0] += 100u;
     else if (addr == 0x3FF308u) c->r[0] += 100u;
+    else if (addr == 0x33C208u) c->r[0] = (c->r[1] == 7u && c->r[2] == 1u) ? g_fake_weapon_data : 0u;
     else c->r[0] = 0xABCDu;
 }
 void rt_dispatch(Cpu *c) {
@@ -73,6 +75,7 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == 0x5DA8FCu) c->r[0] += 100u;
     else if (c->pc == 0x267254u) c->r[0] = 7u;
     else if (c->pc == 0x220000u) c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3] + LD32(c->r[13]) + LD32(c->r[13] + 4) + LD32(c->r[13] + 8) + LD32(c->r[13] + 12);
+    else if (c->pc == 0x33C208u) runtime_mod_hook_enter(c, 0x33C208u);
 }
 static Cpu *g_cur_cpu;
 Cpu *kernel_current_cpu(void) { return g_cur_cpu; }
@@ -87,6 +90,9 @@ uint32_t dispatch_function_at(uint32_t addr, uint32_t *next) {
 void fnhook_rm_update(uint32_t addr) { (void)addr; }
 bool kernel_mapped(uint64_t addr, uint32_t size) {
     if (addr >= 0x10000000ull && (uint64_t)size <= 0x1000ull && addr + size <= 0x10001000ull) return true;
+    if (addr >= 0x1a80000ull && addr + size <= 0x1aa0000ull) return true;  // (fake globals region: sPlayer/game control pointers)
+    if (addr >= 0x12000000ull && addr + size <= 0x12020000ull) return true; // (fake heap: manager/player/record/GOT slot)
+    if (addr >= 0x460000ull && addr + size <= 0x470000ull) return true;    // (fake GOT region)
     return addr >= 0x200000ull && addr + size <= 0x380000ull;  // (mapped fake code page for code-patch tests)
 }
 void overlay_notice(const char *title, const char *text) {
@@ -132,6 +138,17 @@ static void put_bytes(const char *rel, const unsigned char *data, int len) {
     if (!f) { fprintf(stderr, "cannot write %s\n", path); exit(2); }
     if (len) fwrite(data, 1, (size_t)len, f);
     fclose(f);
+}
+
+static void put_file(const char *rel, const char *srcpath) {
+    FILE *f = fopen(srcpath, "rb");
+    if (!f) { fprintf(stderr, "cannot read %s\n", srcpath); exit(2); }
+    fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
+    unsigned char *b = malloc((size_t)(n > 0 ? n : 1));
+    if (n > 0 && fread(b, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(b); exit(2); }
+    fclose(f);
+    put_bytes(rel, b, (int)n);
+    free(b);
 }
 
 static void mod(const char *id, const char *extra, const char *lua) {
@@ -377,6 +394,20 @@ static const char *LUA_P4_UI =
     "  rm.ui_text('asset=' .. asset .. ' cw=' .. tostring(math.floor(cw)) .. ' ch=' .. tostring(math.floor(ch)))\n"
     "end)\n"
     "if not h then error(e) end\n";
+
+static const char *LUA_CONTENT =
+    "local content = assert(load(rm.asset_read('lib/content.lua')))()\n"
+    "local reg, rerr = content.register_weapon{ id=0x7f01, base_id=1, name='Test Blade', size=0x80, patches={{offset=0x10, u32=0xAABBCCDD}, {offset=0x20, bytes='XY'}} }\n"
+    "if not reg then error('register_weapon: ' .. tostring(rerr)) end\n"
+    "rm.hook('game.hit', rm.AFTER, 0, function(call)\n"
+    "  local p = content.local_player(); if not p then error('no local player') end\n"
+    "  local ptr = content.lookup(7, 0x7f01); if not ptr then error('lookup failed') end\n"
+    "  local v = rm.guest_read_u32(ptr + 0x10); local b = rm.guest_read_bytes(ptr + 0x20, 2)\n"
+    "  local ok, e = content.weapon_equip(reg); if not ok then error('equip: ' .. tostring(e)) end\n"
+    "  local p2 = content.local_player()\n"
+    "  rm.log('info', 'content-test: ptr=' .. string.format('%x', ptr) .. ' v=' .. string.format('%x', v or 0) .. ' b=' .. tostring(b) .. ' pieceid=' .. tostring(p2.id))\n"
+    "  rm.call_set_result(call, v or 0)\n"
+    "end)\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -1453,6 +1484,42 @@ static void test_wasm(void) {
 }
 #endif
 
+static void test_content_api(void) {
+    printf("\n== P4 content API: mod weapon lookup/clone/patch + equip/unequip ==\n");
+    memset(G2H(0x1a80000), 0, 0x20000);
+    memset(G2H(0x460000), 0, 0x10000);
+    ST32(0x1a85b58, 0x12000000);           // sPlayer manager (heap)
+    ST32(0x1a8ca48, 0x12001000);           // game control
+    ST32(0x12001000 + 0x30, 0);            // local slot 0
+    ST32(0x12000000 + 0x1c, 0x12002000);   // player 0
+    ST32(0x12002000 + 0x13c4, 0x12003000); // equipment record
+    ST8(0x12003000 + 0x4d4, 0);            // class GS
+    ST8(0x12003000 + 0x4d9, 0);            // style Guild
+    ST16(0x12003018 + 4, 7);               // weapon kind 7 (GS)
+    ST16(0x12003018 + 6, 1);               // weapon id 1
+    ST16(0x12003018 + 8, 1);               // look
+    ST32(0x46ee4c, 0x100);                 // GOT offset
+    ST32(0x46ede8, 0x12004000);            // GOT slot -> &manager
+    ST32(0x12004000, 0x12005000);          // manager
+    g_fake_weapon_data = 0x10000200;
+    memset(G2H(0x10000200), 0x5A, 0x80);
+    ST32(0x10000200 + 0x14, 0x12345678);
+    printf("fake: sp=%x gc=%x pl=%x rec=%x kind=%u id=%u; mapped=%d\n", LD32(0x1a85b58), LD32(0x1a8ca48),
+           LD32(0x1200001c), LD32(0x12002000 + 0x13c4), LD16(0x12003018 + 4), LD16(0x12003018 + 6), kernel_mapped(0x1a85b58, 4));
+    const char *ids[] = {"content-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    uint32_t r = hit_call(5, 3, 2);
+    printf("content lookup+equip: result=0x%x (expected 0xaabbccdd), piece id now=%u (expected 32513), errors=%d\n", r,
+           LD16(0x12003018 + 6), runtime_mods_error_count("content-test"));
+    CHECK(r == 0xAABBCCDDu);
+    CHECK(LD16(0x12003018 + 6) == 0x7F01u);
+    CHECK(runtime_mods_error_count("content-test") == 0);
+    stop();
+    printf("after unload: piece id=%u (expected 1 restored by managed patch)\n", LD16(0x12003018 + 6));
+    CHECK(LD16(0x12003018 + 6) == 1u);
+}
+
 static void test_p4_ui_assets(void) {
     printf("\n== P4 assets/image decode/textures/custom draw ==\n");
     int w = 0, h = 0;
@@ -1530,6 +1597,18 @@ int main(int argc, char **argv) {
                            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (fake_code == MAP_FAILED) { perror("mmap fake code page"); return 2; }
     memset(fake_code, 0, 0x180000);
+    void *fake_content = mmap((void *)(uintptr_t)(GUEST_BASE + 0x1a80000ull), 0x20000, PROT_READ | PROT_WRITE,
+                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (fake_content == MAP_FAILED) { perror("mmap fake content region"); return 2; }
+    memset(fake_content, 0, 0x20000);
+    void *fake_heap = mmap((void *)(uintptr_t)(GUEST_BASE + 0x12000000ull), 0x20000, PROT_READ | PROT_WRITE,
+                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (fake_heap == MAP_FAILED) { perror("mmap fake heap region"); return 2; }
+    memset(fake_heap, 0, 0x20000);
+    void *fake_got = mmap((void *)(uintptr_t)(GUEST_BASE + 0x460000ull), 0x10000, PROT_READ | PROT_WRITE,
+                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (fake_got == MAP_FAILED) { perror("mmap fake GOT region"); return 2; }
+    memset(fake_got, 0, 0x10000);
 #endif
     remove("obj/runtime-mod-test/trust-io.txt");
 
@@ -1578,6 +1657,8 @@ int main(int argc, char **argv) {
     mod("insn-after", "", LUA_INSN_AFTER);
     mod("ui-test", "", LUA_UI);
     mod("p4-ui", "", LUA_P4_UI);
+    mod("content-test", "", LUA_CONTENT);
+    put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -1617,6 +1698,7 @@ int main(int argc, char **argv) {
         printf("\n(skipping WASM tests: RM_TEST_SKIP_WASM=1; WAMR interp uses instructions valgrind cannot decode)\n");
     }
 #endif
+    test_content_api();
     test_p4_ui_assets();
     test_manifest_and_optin();
 

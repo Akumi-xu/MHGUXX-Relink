@@ -67,6 +67,13 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.2 内容 API 第一批（已落地，本轮）**：
+  - `sdk/runtime-mod/lib/content.lua`：本地猎人记录读取（`local_player()`：`sPlayer`/`game control`/`player`/`record`/武器 piece kind/id/look/class/style；地址来自 `hitsync.c`/`input_view.c`/`equipcheck.c` 的已验证常量）、`manager()`（设备管理器 GOT 路径）、`lookup(kind,id)`（`game.equip.lookup` 调用）。
+  - **`register_weapon{ id, base_id=1, name, size=0x200, patches, kind }`**：挂钩 `game.equip.lookup`（BEFORE 把新 id 重写为 base id，AFTER 将基础武器数据克隆到 `guest_alloc` + 应用 `patches` 后返回），按职业缓存克隆（新武器适用于猎人当前武器职业 7..21）；`unregister()`。
+  - **`weapon_equip(reg)` / `weapon_unequip(reg)` / `weapon_equipped(reg)`**：用**托管 2 字节补丁**改本地猎人武器 piece id（+6）为模组 id（禁用/卸载自动恢复原 id；可选 look patch）；不改 class/style/kind，游戏按本职业基础武器数据运行；`weapon_equip` 仅在本地猎人已加载时成功（标题界面返回原因）。
+  - **示例 `examples/mod-weapon`**（`Relink Blade`，piece id `0x7f01`，base id 1）：`lib/content.lua` + `assets/blade.png` 图标 + 自定义面板（图标/名称/id/状态/进度条/Equip·Unequip 按钮/How it works 树）+ F1 动作；`game.update` 钩子在猎人加载后自动应用装备请求；诊断日志 `mod-weapon diag`。
+  - **验证**：无头 `test-runtime-mod` **359 checks**（双后端）：`content-test` 假游戏内存（sPlayer/record/GOT/manager/武器数据）验证 `local_player`→`lookup(7,0x7f01)` 克隆+patch（`0xaabbccdd`/`XY`）→`weapon_equip` 后 record piece id=`0x7f01` → `stop()` 托管补丁恢复为 `1`；真实游戏一次批处理启动：`mod-weapon` 加载、面板显示图标/名称/状态/按钮（`.work/phase0/runtime-mods-mod-weapon.png`）；标题界面 `local=false`、`manager` 可读、`lookup(7,1)` 返回 0（数据未加载，安全）；**真实读档/装备/进任务验证需 save，由项目方/后续外部验证**。
+  - **当前限制/下一步**：原生菜单仍显示基础武器名称/图标（需文本/图标表补丁或 UI 钩子）；新增**独立外观/模型/数值表**需要继续逆向武器数据字段并支持资源/模型替换；存档会记录 `0x7f01`，禁用 mod 后原版视为未知武器（请备份存档，等同 Forge mod 行为）；`lookup` 仅在游戏线程 hook/事件可用；无 save 自动加载/装备实机验证在本环境不可做。下一步：武器文本/图标/数值表补丁、`ui` 自定义页面/HUD、`mod-weapon` 真实存档验证与独立模型资源。
 - **P4.1 UI/资源（第一批，已落地）**：
   - **资源读取**：`rm.asset_read(path)`（mod 目录内相对路径，禁 `..`/绝对/盘符/反斜杠，≤8MiB；Lua 返回 string；native `asset_read/asset_free`；WASM `rm_asset_size/rm_asset_read`）。
   - **图片/纹理**：vendor `third_party/stb/stb_image.h`（v2.34，公共领域/MIT）在 `runtime_mod_ui.c` 解码 PNG/JPEG/BMP/GIF/PSD/TGA/HDR→RGBA8；`rm.ui_texture(path)`（解码+创建纹理，返回句柄）/`rm.ui_texture_raw(rgba_string,w,h)`/`rm.ui_texture_destroy(handle)`；overlay 用 ImGui 1.92 `ImTextureData` + 现有 Vulkan 纹理上传管线（`ImGui::RegisterUserTexture`，`WantDestroy` 延迟回收；64 槽、≤2048×2048）；`rm_ui_textures_reset` 随 shutdown 清理。

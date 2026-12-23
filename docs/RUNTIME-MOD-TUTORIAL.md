@@ -142,6 +142,24 @@ if not p then error(e) end
 - 限制：无表格/树/多窗口/自定义绘制；不新增 F1 顶层 tab（设计决策：用 overlay 面板承载，保持 F1 控制器/几何/8 语言稳定）；每面板位置/大小走 ImGui ini，不做业务状态持久化（业务状态请用 `setting_*`/`config_get_*` 或自己的文件）。
 - 示例：[`examples/ui-panel`](../sdk/runtime-mod/examples/ui-panel)。
 
+## 7.5 新增模组武器 / 内容 API（P4 起步）
+
+`lib/content.lua`（见 `sdk/runtime-mod/lib/content.lua`，复制到 mod 的 `lib/` 后用 `assert(load(rm.asset_read('lib/content.lua')))()` 加载）：
+```lua
+local content = assert(load(rm.asset_read('lib/content.lua')))()
+local reg = assert(content.register_weapon{ id = 0x7f01, base_id = 1, name = 'Relink Blade', size = 0x200 })
+-- 可选：patches = {{offset=0x10,u32=0x...}, {offset=0x20,bytes='XY'}}；kind = 7..21 限定职业（默认任意猎人武器职业）
+local h = rm.hook('game.update', rm.AROUND, 0, function(call) -- 在游戏线程应用装备（读档后）
+  rm.call_next(call)
+  local p = content.local_player()
+  if p and p.id ~= 0x7f01 then content.weapon_equip(reg) end
+end)
+```
+- `game.equip.lookup(kind, id)` 钩子：BEFORE 把 `0x7f01` 重写为 `base_id`，AFTER 将基础武器数据克隆到 `guest_alloc`（`size` 字节）+ 应用 `patches` 后返回；按职业缓存。
+- `weapon_equip(reg)`：用**托管 2 字节补丁**把本地猎人武器 piece `+6` 改为 `0x7f01`（`weapon_unequip` 或 mod 卸载/禁用时自动恢复原 id）；`local_player()` 返回 `kind/id/look/class/style/record`，标题界面/未读档时返回 nil+原因。
+- 限制：原生菜单仍显示基础武器的名称/图标（游戏文本/图标表未改）；独立模型/数值全表需继续逆向武器数据 + 资源/模型替换；存档会记录 `0x7f01`，禁用 mod 后原版视作未知武器——备份存档（等同 Forge mod 行为）；`lookup` 只能游戏线程 hook/事件调用。
+- 示例：[`examples/mod-weapon`](../sdk/runtime-mod/examples/mod-weapon)（Relink Blade：图标/状态/进度条/Equip·Unequip/How it works 树）；真实游戏截图 `.work/phase0/runtime-mods-mod-weapon.png`（标题界面等待猎人；读档/进任务验证需 save，外部）。
+
 ## 8. 依赖、加载顺序与冲突管理
 
 ```ini
@@ -197,7 +215,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，354 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，359 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 
