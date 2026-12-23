@@ -451,7 +451,7 @@ test-rmod-sdk:
 	python3 tests/test_rmod_pack.py
 	python3 tests/test_rmod_new.py
 	python3 tests/test_rmod_audit.py
-	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust
+	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust
 
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
 .PHONY: ci

@@ -20,6 +20,9 @@ uint32_t (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stubs; real ones in runtim
 uint32_t (*g_interp_insn_after)(Cpu *, uint32_t, uint32_t);
 int (*g_interp_insn_need_interp)(uint32_t entry);
 void interp_add_range(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; }
+int rm_ui_texture_create_raw(const void *rgba, int w, int h) { (void)rgba; (void)w; (void)h; return 0; }
+void rm_ui_texture_destroy(int handle) { (void)handle; }
+void rm_ui_textures_reset(void) {}
 static uint32_t g_fake_hle_next;
 uint32_t hle_try_alloc(uint32_t size) {
     uint32_t a = g_fake_hle_next ? g_fake_hle_next : 0x240000u;

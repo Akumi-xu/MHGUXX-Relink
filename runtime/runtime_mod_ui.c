@@ -1,6 +1,36 @@
 #include "runtime_mod_ui.h"
 
+#include <stdlib.h>
 #include <string.h>
+
+// P4: mod assets + image decoding (PNG/JPEG/BMP/GIF/PSD/TGA/HDR -> RGBA8). See third_party/stb/README.md.
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#pragma GCC diagnostic ignored "-Wimplicit-fallthrough"
+#endif
+#include "../third_party/stb/stb_image.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
+// Decode an image file's bytes to a malloc'd RGBA8 buffer (caller frees). NULL on failure; *w/*h set when decoded.
+unsigned char *rm_image_decode_rgba(const unsigned char *data, int len, int *w, int *h) {
+    if (!data || len < 4 || len > 16 * 1024 * 1024) return NULL;
+    int cw = 0, ch = 0, n = 0;
+    unsigned char *rgba = stbi_load_from_memory(data, len, &cw, &ch, &n, 4);
+    if (!rgba || cw < 1 || ch < 1 || cw > 4096 || ch > 4096 || (long long)cw * ch > 16ll * 1024 * 1024) {
+        if (rgba) stbi_image_free(rgba);
+        return NULL;
+    }
+    if (w) *w = cw;
+    if (h) *h = ch;
+    return rgba;
+}
 
 static const RmUiOps *g_ops;
 

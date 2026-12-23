@@ -30,6 +30,15 @@ uint32_t (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stub; the real ones are in
 uint32_t (*g_interp_insn_after)(Cpu *, uint32_t, uint32_t);
 int (*g_interp_insn_need_interp)(uint32_t entry);
 void interp_add_range(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; }
+static int g_tex_created, g_tex_destroyed, g_tex_w, g_tex_h;
+static int g_tex_next_handle = 1;
+int rm_ui_texture_create_raw(const void *rgba, int w, int h) {
+    if (!rgba || w < 1 || h < 1) return 0;
+    g_tex_created++; g_tex_w = w; g_tex_h = h;
+    return g_tex_next_handle++;
+}
+void rm_ui_texture_destroy(int handle) { (void)handle; g_tex_destroyed++; }
+void rm_ui_textures_reset(void) {}
 static uint32_t g_fake_hle_next;
 uint32_t hle_try_alloc(uint32_t size) {
     uint32_t a = g_fake_hle_next ? g_fake_hle_next : 0x240000u;
@@ -109,6 +118,19 @@ static void put(const char *rel, const char *text) {
     FILE *f = fopen(path, "wb");
     if (!f) { fprintf(stderr, "cannot write %s\n", path); exit(2); }
     fputs(text, f);
+    fclose(f);
+}
+
+static void put_bytes(const char *rel, const unsigned char *data, int len) {
+    char path[1400];
+    snprintf(path, sizeof path, "%s/%s", g_mods, rel);
+    char dir[1400];
+    snprintf(dir, sizeof dir, "%s", path);
+    for (char *p = dir + strlen(g_mods) + 1; *p; p++)
+        if (*p == '/') { *p = 0; mkdir(dir, 0755); *p = '/'; }
+    FILE *f = fopen(path, "wb");
+    if (!f) { fprintf(stderr, "cannot write %s\n", path); exit(2); }
+    if (len) fwrite(data, 1, (size_t)len, f);
     fclose(f);
 }
 
@@ -332,6 +354,29 @@ static const char *LUA_GUEST_ALLOC =
     "  rm.guest_free(b); rm.guest_free(c)\n"
     "  rm.call_set_result(call, r1 + r2)\n"
     "end)\n";
+
+static const unsigned char PNG_1X1_RED[70] = {
+    137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,120,218,99,252,207,192,80,15,0,4,133,1,128,132,169,140,33,0,0,0,0,73,69,78,68,174,66,96,130};
+
+static const char *LUA_P4_UI =
+    "local h,e = rm.ui_panel('P4 Assets', function()\n"
+    "  local asset = rm.asset_read('data/hello.txt') or 'ERR'\n"
+    "  local t1 = rm.ui_texture('icon.png')\n"
+    "  if not t1 then error('texture file: ' .. tostring(t1)) end\n"
+    "  local t2 = rm.ui_texture_raw(string.char(255,0,0,255), 1, 1)\n"
+    "  if not t2 then error('texture raw') end\n"
+    "  rm.ui_image(t1, 16, 16)\n"
+    "  rm.ui_image_at(t2, 2, 3, 8, 8)\n"
+    "  rm.ui_space(4)\n"
+    "  rm.ui_rect(0,0,10,6,0xFF0000FF)\n"
+    "  rm.ui_line(0,0,10,10,1,0x00FF00FF)\n"
+    "  rm.ui_text_at(1,2,'canvas',0xFFFFFFFF)\n"
+    "  rm.ui_progress(0,0,10,4,0.5,0x00FF00FF,0x333333FF)\n"
+    "  local cw, ch = rm.ui_content_w(), rm.ui_content_h()\n"
+    "  rm.ui_texture_destroy(t1); rm.ui_texture_destroy(t2)\n"
+    "  rm.ui_text('asset=' .. asset .. ' cw=' .. tostring(math.floor(cw)) .. ' ch=' .. tostring(math.floor(ch)))\n"
+    "end)\n"
+    "if not h then error(e) end\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -1019,6 +1064,16 @@ static int g_ui_tree_end_seen;
 static int test_ui_table(const char *l, const char *data) { (void)l; return (data && strstr(data, "Hits|12")) ? 1 : -1; }
 static int test_ui_tree(const char *l) { (void)l; return 1; }
 static void test_ui_tree_end(void) { g_ui_tree_end_seen++; }
+static int g_p4_space, g_p4_rect, g_p4_line, g_p4_text_at, g_p4_image, g_p4_image_at, g_p4_progress;
+static void test_ui_space(float h) { (void)h; g_p4_space++; }
+static void test_ui_rect(float x, float y, float w, float h, uint32_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; g_p4_rect++; }
+static void test_ui_line(float x1, float y1, float x2, float y2, float th, uint32_t c) { (void)x1; (void)y1; (void)x2; (void)y2; (void)th; (void)c; g_p4_line++; }
+static void test_ui_text_at(float x, float y, const char *s, uint32_t c) { (void)x; (void)y; (void)s; (void)c; g_p4_text_at++; }
+static void test_ui_image(int handle, float w, float h) { (void)handle; (void)w; (void)h; g_p4_image++; }
+static void test_ui_image_at(int handle, float x, float y, float w, float h) { (void)handle; (void)x; (void)y; (void)w; (void)h; g_p4_image_at++; }
+static void test_ui_progress(float x, float y, float w, float h, float f, uint32_t fg, uint32_t bg) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)fg; (void)bg; g_p4_progress++; }
+static float test_ui_content_w(void) { return 320.0f; }
+static float test_ui_content_h(void) { return 200.0f; }
 static void test_limits(void) {
     printf("\n== dynamic (no fixed caps): 200 mods, 5000 hooks, 2000 settings, 1000 events, 1000 insns, 300 patches, 100 panels ==\n");
     for (int i = 0; i < 200; i++) {
@@ -1136,7 +1191,8 @@ static void test_ui_panel(void) {
     CHECK(runtime_mods_ui_panel_title(0) && !strcmp(runtime_mods_ui_panel_title(0), "RM UI Test"));
     g_ui_text_seen[0] = 0; g_ui_button_seen = 0; g_notify_count = 0;
     RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider, test_ui_input, test_ui_select,
-                       test_ui_table, test_ui_tree, test_ui_tree_end};
+                       test_ui_table, test_ui_tree, test_ui_tree_end, test_ui_space, test_ui_rect, test_ui_line,
+                       test_ui_text_at, test_ui_image, test_ui_image_at, test_ui_progress, test_ui_content_w, test_ui_content_h};
     g_ui_tree_end_seen = 0;
     rm_ui_draw_bind(&ops);
     CHECK(runtime_mods_ui_panel_draw(0) == 0);
@@ -1397,6 +1453,38 @@ static void test_wasm(void) {
 }
 #endif
 
+static void test_p4_ui_assets(void) {
+    printf("\n== P4 assets/image decode/textures/custom draw ==\n");
+    int w = 0, h = 0;
+    unsigned char *rgba = rm_image_decode_rgba(PNG_1X1_RED, (int)sizeof PNG_1X1_RED, &w, &h);
+    printf("png decode: %dx%d rgba=%02x %02x %02x %02x\n", w, h, rgba ? rgba[0] : 0, rgba ? rgba[1] : 0,
+           rgba ? rgba[2] : 0, rgba ? rgba[3] : 0);
+    CHECK(rgba && w == 1 && h == 1 && rgba[0] > 200 && rgba[1] < 60 && rgba[2] < 60 && rgba[3] > 100);
+    free(rgba);
+    const char *bad = "not an image";
+    CHECK(rm_image_decode_rgba((const unsigned char *)bad, (int)strlen(bad), NULL, NULL) == NULL);
+    const char *ids[] = {"p4-ui"};
+    g_tex_created = g_tex_destroyed = 0; g_tex_next_handle = 1; g_p4_space = g_p4_rect = g_p4_line = g_p4_text_at = g_p4_image = g_p4_image_at = g_p4_progress = 0;
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    g_ui_text_seen[0] = 0;
+    RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider, test_ui_input, test_ui_select,
+                       test_ui_table, test_ui_tree, test_ui_tree_end, test_ui_space, test_ui_rect, test_ui_line,
+                       test_ui_text_at, test_ui_image, test_ui_image_at, test_ui_progress, test_ui_content_w, test_ui_content_h};
+    rm_ui_draw_bind(&ops);
+    CHECK(runtime_mods_ui_panel_draw(0) == 0);
+    rm_ui_draw_bind(NULL);
+    printf("p4-ui: text='%s' tex_created=%d tex_destroyed=%d space=%d rect=%d line=%d text_at=%d image=%d image_at=%d progress=%d errors=%d\n",
+           g_ui_text_seen, g_tex_created, g_tex_destroyed, g_p4_space, g_p4_rect, g_p4_line, g_p4_text_at, g_p4_image,
+           g_p4_image_at, g_p4_progress, runtime_mods_error_count("p4-ui"));
+    CHECK(!strcmp(g_ui_text_seen, "asset=hello-asset cw=320 ch=200"));
+    CHECK(g_tex_created == 2 && g_tex_w == 1 && g_tex_h == 1);
+    CHECK(g_tex_destroyed == 2);
+    CHECK(g_p4_space == 1 && g_p4_rect == 1 && g_p4_line == 1 && g_p4_text_at == 1 && g_p4_image == 1 && g_p4_image_at == 1 && g_p4_progress == 1);
+    CHECK(runtime_mods_error_count("p4-ui") == 0);
+    stop();
+}
+
 static void test_manifest_and_optin(void) {
     printf("\n== enabled.txt opt-in / manifest validation ==\n");
     start(NULL, 0);
@@ -1489,6 +1577,9 @@ int main(int argc, char **argv) {
     mod("insn-skip", "", LUA_INSN_SKIP);
     mod("insn-after", "", LUA_INSN_AFTER);
     mod("ui-test", "", LUA_UI);
+    mod("p4-ui", "", LUA_P4_UI);
+    put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
+    put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
     mod("merge-a", "", LUA_MERGE_A); mod("merge-b", "", LUA_MERGE_B);
     mod("same-a", "", LUA_SAME_A); mod("same-b", "", LUA_SAME_B);
@@ -1526,6 +1617,7 @@ int main(int argc, char **argv) {
         printf("\n(skipping WASM tests: RM_TEST_SKIP_WASM=1; WAMR interp uses instructions valgrind cannot decode)\n");
     }
 #endif
+    test_p4_ui_assets();
     test_manifest_and_optin();
 
     printf("\n[runtime-mod-test] %d checks, %d failures\n", checks, fails);

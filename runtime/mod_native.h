@@ -43,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 6
+#define RM_NATIVE_API_VERSION 7
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -123,6 +123,21 @@ struct RmHostApi {
     int (*ui_table)(const RmHostApi *api, const char *label, const char *data);  // "H1|H2\nC1|C2"; clicked row or -1
     int (*ui_tree)(const RmHostApi *api, const char *label);                    // 1 when open
     void (*ui_tree_end)(const RmHostApi *api);
+    // P4 custom drawing / textures / assets
+    int (*asset_read)(const RmHostApi *api, const char *path, void **out, int *len);  // malloc'd; asset_free it
+    void (*asset_free)(void *p);
+    int (*ui_texture_file)(const RmHostApi *api, const char *path);  // PNG/JPEG/... RGBA texture handle
+    int (*ui_texture_raw)(const RmHostApi *api, const void *rgba, int w, int h);
+    void (*ui_texture_destroy)(int handle);
+    void (*ui_space)(float h);
+    void (*ui_rect)(float x, float y, float w, float h, uint32_t color);
+    void (*ui_line)(float x1, float y1, float x2, float y2, float thickness, uint32_t color);
+    void (*ui_text_at)(float x, float y, const char *text, uint32_t color);
+    void (*ui_image)(int handle, float w, float h);
+    void (*ui_image_at)(int handle, float x, float y, float w, float h);
+    void (*ui_progress)(float x, float y, float w, float h, float frac, uint32_t fg, uint32_t bg);
+    float (*ui_content_w)(const RmHostApi *api);
+    float (*ui_content_h)(const RmHostApi *api);
 
     // ---- guest memory / logging / loaded mods (dependency + interop queries)
     int (*guest_read_u32)(const RmHostApi *api, uint32_t addr, uint32_t *out);

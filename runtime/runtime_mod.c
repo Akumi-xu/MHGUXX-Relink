@@ -1413,6 +1413,66 @@ int rm_host_ui_tree(const char *label) {
 void rm_host_ui_tree_end(void) {
     if (g_ui_draw.tree_end) g_ui_draw.tree_end();
 }
+
+// ---- P4 assets/textures/custom drawing ---------------------------------------------------------------------------
+static int asset_rel_ok(const char *path) {
+    if (!path || !*path || strlen(path) > 240) return 0;
+    if (path[0] == '/' || path[0] == '\\' || strchr(path, '\\') || strstr(path, "..")) return 0;
+    if (strchr(path, ':')) return 0;
+    return 1;
+}
+int rm_host_asset_read(RmMod *mod, const char *path, void **out, int *out_len) {
+    if (!mod || !out || !out_len || !asset_rel_ok(path)) { set_error("asset_read: invalid path (relative, no .., no drive/backslash)"); return -1; }
+    char full[PATH_MAX];
+    snprintf(full, sizeof full, "%s/%s", mod->dir, path);
+    FILE *f = fopen(full, "rb");
+    if (!f) { set_error("asset_read: cannot open %s", path); return -1; }
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); set_error("asset_read: seek failed"); return -1; }
+    long sz = ftell(f);
+    if (sz < 0 || sz > 8 * 1024 * 1024) { fclose(f); set_error("asset_read: file too large (max 8MiB)"); return -1; }
+    rewind(f);
+    unsigned char *buf = malloc((size_t)(sz ? sz : 1));
+    if (!buf) { fclose(f); set_error("asset_read: out of memory"); return -1; }
+    if (sz && fread(buf, 1, (size_t)sz, f) != (size_t)sz) { free(buf); fclose(f); set_error("asset_read: read failed"); return -1; }
+    fclose(f);
+    *out = buf;
+    *out_len = (int)sz;
+    return 0;
+}
+void rm_host_asset_free(void *p) { free(p); }
+int rm_host_ui_texture_raw(const void *rgba, int w, int h) {
+    if (!rgba || w < 1 || h < 1 || w > 2048 || h > 2048 || (long long)w * h > 4ll * 1024 * 1024) {
+        set_error("ui_texture_raw: RGBA8 size 1..2048 (max 4M pixels) required"); return 0;
+    }
+    int t = rm_ui_texture_create_raw(rgba, w, h);
+    if (!t) set_error("ui_texture_raw: no texture slot or overlay unavailable");
+    return t;
+}
+int rm_host_ui_texture_file(RmMod *mod, const char *path) {
+    void *raw = NULL; int len = 0, w = 0, h = 0;
+    if (rm_host_asset_read(mod, path, &raw, &len) != 0) return 0;
+    unsigned char *rgba = rm_image_decode_rgba((const unsigned char *)raw, len, &w, &h);
+    free(raw);
+    if (!rgba) { set_error("ui_texture_file: cannot decode image %s (PNG/JPEG/BMP/GIF/PSD/TGA/HDR)", path); return 0; }
+    int t = rm_ui_texture_create_raw(rgba, w, h);
+    free(rgba);
+    if (!t) set_error("ui_texture_file: no texture slot or overlay unavailable");
+    return t;
+}
+void rm_host_ui_texture_destroy(int handle) {
+    if (handle > 0) rm_ui_texture_destroy(handle);
+}
+void rm_host_ui_space(float h) { if (g_ui_draw.space) g_ui_draw.space(h); }
+void rm_host_ui_rect(float x, float y, float w, float h, uint32_t color) { if (g_ui_draw.rect) g_ui_draw.rect(x, y, w, h, color); }
+void rm_host_ui_line(float x1, float y1, float x2, float y2, float th, uint32_t color) { if (g_ui_draw.line) g_ui_draw.line(x1, y1, x2, y2, th, color); }
+void rm_host_ui_text_at(float x, float y, const char *text, uint32_t color) { if (g_ui_draw.text_at) g_ui_draw.text_at(x, y, text ? text : "", color); }
+void rm_host_ui_image(int handle, float w, float h) { if (g_ui_draw.image) g_ui_draw.image(handle, w, h); }
+void rm_host_ui_image_at(int handle, float x, float y, float w, float h) { if (g_ui_draw.image_at) g_ui_draw.image_at(handle, x, y, w, h); }
+void rm_host_ui_progress(float x, float y, float w, float h, float frac, uint32_t fg, uint32_t bg) {
+    if (g_ui_draw.progress) g_ui_draw.progress(x, y, w, h, frac, fg, bg);
+}
+float rm_host_ui_content_w(void) { return g_ui_draw.content_w ? g_ui_draw.content_w() : 0.0f; }
+float rm_host_ui_content_h(void) { return g_ui_draw.content_h ? g_ui_draw.content_h() : 0.0f; }
 int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!mod || !title || !*title || strlen(title) > 95) { set_error("ui_panel: title 1..95 bytes required"); return -1; }
     if (!fn_ref && !(is_native && nfn) && !(is_wasm && wfn)) { set_error("ui_panel: draw callback required"); return -1; }
@@ -2391,6 +2451,27 @@ static int n_ui_tree(const RmHostApi *api, const char *label) {
 static void n_ui_tree_end(const RmHostApi *api) {
     (void)api; rm_host_ui_tree_end();
 }
+int rm_host_asset_read(RmMod *mod, const char *path, void **out, int *out_len);
+static int n_asset_read(const RmHostApi *api, const char *path, void **out, int *len) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_asset_read(m, path, out, len) : -1;
+}
+static void n_asset_free(void *p) { rm_host_asset_free(p); }
+static int n_ui_texture_file(const RmHostApi *api, const char *path) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_ui_texture_file(m, path) : 0;
+}
+static int n_ui_texture_raw(const RmHostApi *api, const void *rgba, int w, int h) { (void)api; return rm_host_ui_texture_raw(rgba, w, h); }
+static void n_ui_texture_destroy(int handle) { rm_host_ui_texture_destroy(handle); }
+static void n_ui_space(float h) { rm_host_ui_space(h); }
+static void n_ui_rect(float x, float y, float w, float h, uint32_t c) { rm_host_ui_rect(x, y, w, h, c); }
+static void n_ui_line(float x1, float y1, float x2, float y2, float th, uint32_t c) { rm_host_ui_line(x1, y1, x2, y2, th, c); }
+static void n_ui_text_at(float x, float y, const char *s, uint32_t c) { rm_host_ui_text_at(x, y, s, c); }
+static void n_ui_image(int handle, float w, float h) { rm_host_ui_image(handle, w, h); }
+static void n_ui_image_at(int handle, float x, float y, float w, float h) { rm_host_ui_image_at(handle, x, y, w, h); }
+static void n_ui_progress(float x, float y, float w, float h, float frac, uint32_t fg, uint32_t bg) { rm_host_ui_progress(x, y, w, h, frac, fg, bg); }
+static float n_ui_content_w(const RmHostApi *api) { (void)api; return rm_host_ui_content_w(); }
+static float n_ui_content_h(const RmHostApi *api) { (void)api; return rm_host_ui_content_h(); }
 static int n_insn_add(const RmHostApi *api, uint32_t addr, int phase, int priority, RmHookFn fn, void *user, int *out_handle) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_insn_add(m, addr, phase, priority, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;
@@ -2660,6 +2741,20 @@ static void init_native_api(void) {
     g_native_api.ui_table = n_ui_table;
     g_native_api.ui_tree = n_ui_tree;
     g_native_api.ui_tree_end = n_ui_tree_end;
+    g_native_api.asset_read = n_asset_read;
+    g_native_api.asset_free = n_asset_free;
+    g_native_api.ui_texture_file = n_ui_texture_file;
+    g_native_api.ui_texture_raw = n_ui_texture_raw;
+    g_native_api.ui_texture_destroy = n_ui_texture_destroy;
+    g_native_api.ui_space = n_ui_space;
+    g_native_api.ui_rect = n_ui_rect;
+    g_native_api.ui_line = n_ui_line;
+    g_native_api.ui_text_at = n_ui_text_at;
+    g_native_api.ui_image = n_ui_image;
+    g_native_api.ui_image_at = n_ui_image_at;
+    g_native_api.ui_progress = n_ui_progress;
+    g_native_api.ui_content_w = n_ui_content_w;
+    g_native_api.ui_content_h = n_ui_content_h;
     g_native_api.log = n_log;
     g_native_api.notify = n_notify;
     g_native_api.mod_loaded = n_mod_loaded;
@@ -3543,6 +3638,7 @@ void runtime_mods_shutdown(void) {
     g_interp_insn_after = NULL;
     g_interp_insn_need_interp = NULL;
     rm_ui_draw_bind(NULL);
+    rm_ui_textures_reset();
     rm_ui_bind(NULL);
 }
 

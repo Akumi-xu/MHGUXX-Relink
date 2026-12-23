@@ -118,6 +118,21 @@ double rm_host_ui_slider(const char *label, double value, double min, double max
 int rm_host_ui_input(const char *label, char *buf, int size);
 int rm_host_ui_select(const char *label, const char *options, int index);
 int rm_host_ui_table(const char *label, const char *data);
+unsigned char *rm_image_decode_rgba(const unsigned char *data, int len, int *w, int *h);  // malloc'd RGBA8; free() it
+int rm_host_asset_read(RmMod *mod, const char *path, void **out, int *out_len);
+void rm_host_asset_free(void *p);
+int rm_host_ui_texture_raw(const void *rgba, int w, int h);
+int rm_host_ui_texture_file(RmMod *mod, const char *path);
+void rm_host_ui_texture_destroy(int handle);
+void rm_host_ui_space(float h);
+void rm_host_ui_rect(float x, float y, float w, float h, uint32_t color);
+void rm_host_ui_line(float x1, float y1, float x2, float y2, float thickness, uint32_t color);
+void rm_host_ui_text_at(float x, float y, const char *text, uint32_t color);
+void rm_host_ui_image(int handle, float w, float h);
+void rm_host_ui_image_at(int handle, float x, float y, float w, float h);
+void rm_host_ui_progress(float x, float y, float w, float h, float frac, uint32_t fg, uint32_t bg);
+float rm_host_ui_content_w(void);
+float rm_host_ui_content_h(void);
 int rm_host_ui_tree(const char *label);
 void rm_host_ui_tree_end(void);
 int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int flags, int *out_handle);

@@ -67,6 +67,12 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.1 UI/资源（第一批，已落地）**：
+  - **资源读取**：`rm.asset_read(path)`（mod 目录内相对路径，禁 `..`/绝对/盘符/反斜杠，≤8MiB；Lua 返回 string；native `asset_read/asset_free`；WASM `rm_asset_size/rm_asset_read`）。
+  - **图片/纹理**：vendor `third_party/stb/stb_image.h`（v2.34，公共领域/MIT）在 `runtime_mod_ui.c` 解码 PNG/JPEG/BMP/GIF/PSD/TGA/HDR→RGBA8；`rm.ui_texture(path)`（解码+创建纹理，返回句柄）/`rm.ui_texture_raw(rgba_string,w,h)`/`rm.ui_texture_destroy(handle)`；overlay 用 ImGui 1.92 `ImTextureData` + 现有 Vulkan 纹理上传管线（`ImGui::RegisterUserTexture`，`WantDestroy` 延迟回收；64 槽、≤2048×2048）；`rm_ui_textures_reset` 随 shutdown 清理。
+  - **自绘原语**（面板内容区坐标，颜色 `0xRRGGBBAA`）：`ui_space(h)`、`ui_rect(x,y,w,h,color)`、`ui_line(x1,y1,x2,y2,thickness,color)`、`ui_text_at(x,y,text,color)`、`ui_image(handle[,w,h])`（自动布局，0=原始尺寸）、`ui_image_at(handle,x,y,w,h)`、`ui_progress(x,y,w,h,frac,fg,bg)`、`ui_content_w()/ui_content_h()`；Lua/native/WASM 同步；native ABI **v7**；WASM 新 imports（`rm_asset_size/read`、`rm_ui_texture_file/raw/destroy`、`rm_ui_space/rect/line/text_at/image/image_at/progress/content_w/content_h`）；`rmod_check` 已知 API 更新。
+  - **验证**：`test-runtime-mod` **354 checks**（双后端）：PNG 解码（1×1 红）、非法图拒绝、`asset_read`、`ui_texture` 走真实解码+纹理 stub、`ui_image/image_at/space/rect/line/text_at/progress/content_w/h` 全调用、纹理销毁计数；**真实游戏一次批处理启动**：`ui-image` 模组显示 PNG 图标（64×64 剑/盾）、自绘血条矩形/进度条/分隔线/text_at、自动布局图标、表格、折叠树（`.work/phase0/runtime-mods-ui-p4.png`），无崩溃/错误。
+  - 仍需 P4.1 后续：F1 自定义子页面/HUD 门控（`View::RmPage`）、键位/输入/鼠标自由、纹理动态更新/图集/按钮；P4.2 新武器内容 API 与 `mod-weapon` 示例。
 - **P4.0 客机能力（已落地，本轮）**：
   - `guest_call` 扩展为 **8 参数**（r0-r3 + 栈上 a4-a7，AAPCS；保留 4 参旧调用）；`rm.guest_alloc(size)` / `rm.guest_free(addr)`（HLE 共享堆上的可复用 guest 内存 arena，64B 对齐、1..16MiB/次、free 合并复用，耗尽返回错误不 FATAL）；`rm.guest_exec(addr [, a0..a7])` 在 `guest_alloc` 块内执行 ARM 代码（解释器/JIT；`bx lr` 返回到偶数哨兵；可调用重编译函数/HLE；游戏线程钩子/事件/动作内调用）。
   - native ABI **v6**（新增 `guest_alloc/guest_free/guest_exec`）；Lua/WASM 同步（WASM 新 import：`rm_guest_call8`、`rm_guest_alloc`、`rm_guest_free`、`rm_guest_exec`）；`rmod_check` 已知 API 更新。

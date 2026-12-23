@@ -20,7 +20,22 @@ typedef struct {
     int (*table)(const char *label, const char *data);   // "H1|H2\nC1|C2\n..."; returns the clicked row (0-based) or -1
     int (*tree)(const char *label);                      // returns 1 when the node is open
     void (*tree_end)(void);                              // closes the last tree node (call when tree() returned 1)
+    // P4 custom drawing (coordinates relative to the panel content origin; colors 0xRRGGBBAA):
+    void (*space)(float h);
+    void (*rect)(float x, float y, float w, float h, uint32_t color);
+    void (*line)(float x1, float y1, float x2, float y2, float thickness, uint32_t color);
+    void (*text_at)(float x, float y, const char *text, uint32_t color);
+    void (*image)(int handle, float w, float h);                  // auto-layout like a widget; w/h 0 = natural size
+    void (*image_at)(int handle, float x, float y, float w, float h);  // canvas draw at (x,y)
+    void (*progress)(float x, float y, float w, float h, float frac, uint32_t fg, uint32_t bg);
+    float (*content_w)(void);
+    float (*content_h)(void);
 } RmUiDrawOps;
+
+// P4 textures (implemented by overlay.cpp; handle 1..RM_TEX_MAX, 0 = none). rgba is RGBA8, w*h*4 bytes.
+int rm_ui_texture_create_raw(const void *rgba, int w, int h);
+void rm_ui_texture_destroy(int handle);
+void rm_ui_textures_reset(void);
 void rm_ui_draw_bind(const RmUiDrawOps *ops);  // overlay.cpp binds ImGui text/button while drawing mod panels
 int runtime_mods_ui_panel_count(void);
 const char *runtime_mods_ui_panel_title(int index);

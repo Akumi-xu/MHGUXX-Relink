@@ -1565,6 +1565,97 @@ static void snap_texids_check(void) {
         }
 }
 
+// ---- P4 RM textures + custom drawing (origin-relative coordinates, colors 0xRRGGBBAA) ---------------------------
+#define RM_TEX_MAX 64
+struct RmTexSlot { ImTextureData *tex; int alive; int w, h; };
+static RmTexSlot g_rm_tex[RM_TEX_MAX];
+static ImVec2 g_rm_origin, g_rm_content;
+static ImU32 rm_col(uint32_t c) { return IM_COL32((c >> 24) & 255, (c >> 16) & 255, (c >> 8) & 255, c & 255); }
+static ImVec2 rm_pt(float x, float y) { return ImVec2(g_rm_origin.x + x, g_rm_origin.y + y); }
+static RmTexSlot *rm_tex_slot(int handle) {
+    if (handle < 1 || handle > RM_TEX_MAX) return NULL;
+    RmTexSlot *s = &g_rm_tex[handle - 1];
+    return s->tex && s->alive ? s : NULL;
+}
+int rm_ui_texture_create_raw(const void *rgba, int w, int h) {
+    if (!rgba || w < 1 || h < 1 || w > 2048 || h > 2048) return 0;
+    if (!ImGui::GetCurrentContext()) return 0;
+    for (int i = 0; i < RM_TEX_MAX; i++) {
+        if (g_rm_tex[i].tex) continue;
+        ImTextureData *t = IM_NEW(ImTextureData)();
+        t->Create(ImTextureFormat_RGBA32, w, h);
+        memcpy(t->Pixels, rgba, (size_t)w * h * 4);
+        ImGui::RegisterUserTexture(t);
+        g_rm_tex[i].tex = t;
+        g_rm_tex[i].alive = 1;
+        g_rm_tex[i].w = w;
+        g_rm_tex[i].h = h;
+        return i + 1;
+    }
+    return 0;
+}
+void rm_ui_texture_destroy(int handle) {
+    if (handle < 1 || handle > RM_TEX_MAX) return;
+    RmTexSlot *s = &g_rm_tex[handle - 1];
+    if (!s->tex || !s->alive) return;
+    s->alive = 0;
+    s->tex->WantDestroyNextFrame = true;  // ImGui sets WantDestroy, backend frees after ImageCount frames
+}
+void rm_ui_textures_reset(void) {
+    for (int i = 0; i < RM_TEX_MAX; i++)
+        if (g_rm_tex[i].tex && g_rm_tex[i].alive) {
+            g_rm_tex[i].alive = 0;
+            g_rm_tex[i].tex->WantDestroyNextFrame = true;
+        }
+}
+static void rm_tex_cleanup(void) {
+    if (!ImGui::GetCurrentContext()) return;
+    for (int i = 0; i < RM_TEX_MAX; i++) {
+        RmTexSlot *s = &g_rm_tex[i];
+        if (!s->tex || s->alive) continue;
+        if (s->tex->Status == ImTextureStatus_Destroyed) {
+            ImGui::UnregisterUserTexture(s->tex);
+            IM_DELETE(s->tex);
+            memset(s, 0, sizeof *s);
+        }
+    }
+}
+static void rm_ui_space_draw(float h) { ImGui::Dummy(ImVec2(0, h > 0 ? h : 0)); }
+static void rm_ui_rect_draw(float x, float y, float w, float h, uint32_t c) {
+    if (w > 0 && h > 0) ImGui::GetWindowDrawList()->AddRectFilled(rm_pt(x, y), rm_pt(x + w, y + h), rm_col(c));
+}
+static void rm_ui_line_draw(float x1, float y1, float x2, float y2, float th, uint32_t c) {
+    ImGui::GetWindowDrawList()->AddLine(rm_pt(x1, y1), rm_pt(x2, y2), rm_col(c), th > 0 ? th : 1.0f);
+}
+static void rm_ui_text_at_draw(float x, float y, const char *s, uint32_t c) {
+    if (s && *s) ImGui::GetWindowDrawList()->AddText(rm_pt(x, y), rm_col(c), s);
+}
+static void rm_ui_image_draw(int handle, float w, float h) {
+    RmTexSlot *s = rm_tex_slot(handle);
+    if (!s) return;
+    if (w <= 0) w = (float)s->w;
+    if (h <= 0) h = (float)s->h;
+    ImGui::Image(s->tex->GetTexRef(), ImVec2(w, h));
+}
+static void rm_ui_image_at_draw(int handle, float x, float y, float w, float h) {
+    RmTexSlot *s = rm_tex_slot(handle);
+    if (!s) return;
+    if (w <= 0) w = (float)s->w;
+    if (h <= 0) h = (float)s->h;
+    ImGui::GetWindowDrawList()->AddImage(s->tex->GetTexRef(), rm_pt(x, y), rm_pt(x + w, y + h));
+}
+static void rm_ui_progress_draw(float x, float y, float w, float h, float frac, uint32_t fg, uint32_t bg) {
+    if (w <= 0) return;
+    if (h <= 0) h = 8;
+    if (frac < 0) frac = 0;
+    if (frac > 1) frac = 1;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(rm_pt(x, y), rm_pt(x + w, y + h), rm_col(bg));
+    if (frac > 0) dl->AddRectFilled(rm_pt(x, y), rm_pt(x + w * frac, y + h), rm_col(fg));
+}
+static float rm_ui_content_w_draw(void) { return g_rm_content.x; }
+static float rm_ui_content_h_draw(void) { return g_rm_content.y; }
+
 static void rm_ui_text_draw(const char *s) { ImGui::TextUnformatted(s ? s : ""); }
 static int rm_ui_button_draw(const char *l) { return ImGui::Button(l ? l : "") ? 1 : 0; }
 static int rm_ui_checkbox_draw(const char *l, int v) {
@@ -1782,7 +1873,9 @@ void overlay_frame(void *cpu) {
     if (rm_ui_panels > 0) {  // Phase 2 custom mod panels: drawn on top of the game; callbacks may call rm_ui_text/button
         static const RmUiDrawOps ops = {rm_ui_text_draw, rm_ui_button_draw, rm_ui_checkbox_draw, rm_ui_slider_draw,
                                         rm_ui_input_draw, rm_ui_select_draw, rm_ui_table_draw, rm_ui_tree_draw,
-                                        rm_ui_tree_end_draw};
+                                        rm_ui_tree_end_draw, rm_ui_space_draw, rm_ui_rect_draw, rm_ui_line_draw,
+                                        rm_ui_text_at_draw, rm_ui_image_draw, rm_ui_image_at_draw, rm_ui_progress_draw,
+                                        rm_ui_content_w_draw, rm_ui_content_h_draw};
         rm_ui_draw_bind(&ops);
         for (int i = 0; i < rm_ui_panels; i++) {
             const char *title = runtime_mods_ui_panel_title(i);
@@ -1792,8 +1885,11 @@ void overlay_frame(void *cpu) {
             snprintf(wtitle, sizeof wtitle, "%s##rmui", title);
             ImGui::SetNextWindowPos(ImVec2(48 * scale, 96 * scale + i * 40 * scale), ImGuiCond_FirstUseEver);
             ImGui::SetNextWindowSize(ImVec2(380 * scale, 0), ImGuiCond_FirstUseEver);
-            if (ImGui::Begin(wtitle, &keep, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse))
+            if (ImGui::Begin(wtitle, &keep, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
+                g_rm_origin = ImGui::GetCursorScreenPos();
+                g_rm_content = ImGui::GetContentRegionAvail();
                 runtime_mods_ui_panel_draw(i);
+            }
             ImGui::End();
             if (!keep) runtime_mods_ui_panel_close(i);
         }
@@ -1814,6 +1910,7 @@ void overlay_frame(void *cpu) {
                 if (create && tex->TexID == ImTextureID_Invalid) tex_failed |= tex_create_failed(tex);
                 vk_unlock();
             }
+    rm_tex_cleanup();
     std::lock_guard<std::mutex> l(g_snap_lock);
     snap_clear();
     if (tex_failed) return;  // (nothing drawn this frame: a draw naming a texture with no descriptor set is an assert)

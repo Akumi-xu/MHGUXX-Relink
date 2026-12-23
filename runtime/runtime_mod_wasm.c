@@ -602,6 +602,125 @@ static void n_guest_exec(wasm_exec_env_t env, uint64_t *args) {
     uint32_t out = 0;
     native_raw_set_return(rm_host_guest_exec(g_wasm->owner, addr, in, 8, &out) == 0 ? out : (uint32_t)-1);
 }
+static void n_asset_size(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    char *path = wasm_str(g_wasm, pp, pl);
+    uint32_t rc = (uint32_t)-1;
+    if (path) {
+        void *buf = NULL; int len = 0;
+        if (rm_host_asset_read(g_wasm->owner, path, &buf, &len) == 0) { rc = (uint32_t)len; rm_host_asset_free(buf); }
+    }
+    free(path);
+    native_raw_set_return(rc);
+}
+static void n_asset_read(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    char *path = wasm_str(g_wasm, pp, pl);
+    uint32_t rc = (uint32_t)-1;
+    if (path && g_wasm->inst && bl > 0 && wasm_runtime_validate_app_addr(g_wasm->inst, bp, bl)) {
+        void *buf = NULL; int len = 0;
+        if (rm_host_asset_read(g_wasm->owner, path, &buf, &len) == 0) {
+            uint32_t n = (uint32_t)len < bl ? (uint32_t)len : bl;
+            memcpy(wasm_runtime_addr_app_to_native(g_wasm->inst, bp), buf, n);
+            rm_host_asset_free(buf);
+            rc = n;
+        }
+    }
+    free(path);
+    native_raw_set_return(rc);
+}
+static void n_ui_texture_file(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    char *path = wasm_str(g_wasm, pp, pl);
+    uint32_t rc = path ? (uint32_t)rm_host_ui_texture_file(g_wasm->owner, path) : 0;
+    free(path);
+    native_raw_set_return(rc);
+}
+static void n_ui_texture_raw(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, w, args); native_raw_get_arg(uint32_t, h, args);
+    uint32_t rc = 0;
+    if (g_wasm->inst && w >= 1 && h >= 1 && w <= 2048 && h <= 2048 && pl == (uint64_t)w * h * 4 &&
+        wasm_runtime_validate_app_addr(g_wasm->inst, pp, pl)) {
+        rc = (uint32_t)rm_host_ui_texture_raw(wasm_runtime_addr_app_to_native(g_wasm->inst, pp), (int)w, (int)h);
+    }
+    native_raw_set_return(rc);
+}
+static void n_ui_texture_destroy(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    rm_host_ui_texture_destroy((int)h);
+    native_raw_set_return(0);
+}
+static void n_ui_space(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(double, h, args);
+    rm_host_ui_space((float)h);
+    native_raw_set_return(0);
+}
+static void n_ui_rect(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
+    native_raw_get_arg(double, w, args); native_raw_get_arg(double, h, args);
+    native_raw_get_arg(uint32_t, c, args);
+    rm_host_ui_rect((float)x, (float)y, (float)w, (float)h, c);
+    native_raw_set_return(0);
+}
+static void n_ui_line(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(double, x1, args); native_raw_get_arg(double, y1, args);
+    native_raw_get_arg(double, x2, args); native_raw_get_arg(double, y2, args);
+    native_raw_get_arg(double, th, args); native_raw_get_arg(uint32_t, c, args);
+    rm_host_ui_line((float)x1, (float)y1, (float)x2, (float)y2, (float)th, c);
+    native_raw_set_return(0);
+}
+static void n_ui_text_at(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
+    native_raw_get_arg(uint32_t, sp, args); native_raw_get_arg(uint32_t, sl, args);
+    native_raw_get_arg(uint32_t, c, args);
+    char *s = wasm_str(g_wasm, sp, sl);
+    if (s) rm_host_ui_text_at((float)x, (float)y, s, c);
+    free(s);
+    native_raw_set_return(0);
+}
+static void n_ui_image(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, handle, args);
+    native_raw_get_arg(double, w, args); native_raw_get_arg(double, h, args);
+    rm_host_ui_image((int)handle, (float)w, (float)h);
+    native_raw_set_return(0);
+}
+static void n_ui_image_at(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, handle, args);
+    native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
+    native_raw_get_arg(double, w, args); native_raw_get_arg(double, h, args);
+    rm_host_ui_image_at((int)handle, (float)x, (float)y, (float)w, (float)h);
+    native_raw_set_return(0);
+}
+static void n_ui_progress(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
+    native_raw_get_arg(double, w, args); native_raw_get_arg(double, h, args);
+    native_raw_get_arg(double, frac, args);
+    native_raw_get_arg(uint32_t, fg, args); native_raw_get_arg(uint32_t, bg, args);
+    rm_host_ui_progress((float)x, (float)y, (float)w, (float)h, (float)frac, fg, bg);
+    native_raw_set_return(0);
+}
+static void n_ui_content_w(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(double, args);
+    native_raw_set_return((double)rm_host_ui_content_w());
+}
+static void n_ui_content_h(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(double, args);
+    native_raw_set_return((double)rm_host_ui_content_h());
+}
 static void n_guest_scan(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
@@ -662,6 +781,20 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_ui_table", (void *)n_ui_table, NULL, NULL},
     {"rm_ui_tree", (void *)n_ui_tree, NULL, NULL},
     {"rm_ui_tree_end", (void *)n_ui_tree_end, NULL, NULL},
+    {"rm_asset_size", (void *)n_asset_size, NULL, NULL},
+    {"rm_asset_read", (void *)n_asset_read, NULL, NULL},
+    {"rm_ui_texture_file", (void *)n_ui_texture_file, NULL, NULL},
+    {"rm_ui_texture_raw", (void *)n_ui_texture_raw, NULL, NULL},
+    {"rm_ui_texture_destroy", (void *)n_ui_texture_destroy, NULL, NULL},
+    {"rm_ui_space", (void *)n_ui_space, NULL, NULL},
+    {"rm_ui_rect", (void *)n_ui_rect, NULL, NULL},
+    {"rm_ui_line", (void *)n_ui_line, NULL, NULL},
+    {"rm_ui_text_at", (void *)n_ui_text_at, NULL, NULL},
+    {"rm_ui_image", (void *)n_ui_image, NULL, NULL},
+    {"rm_ui_image_at", (void *)n_ui_image_at, NULL, NULL},
+    {"rm_ui_progress", (void *)n_ui_progress, NULL, NULL},
+    {"rm_ui_content_w", (void *)n_ui_content_w, NULL, NULL},
+    {"rm_ui_content_h", (void *)n_ui_content_h, NULL, NULL},
     {"rm_ui_input", (void *)n_ui_input, NULL, NULL},
     {"rm_ui_select", (void *)n_ui_select, NULL, NULL},
     {"rm_insn_remove", (void *)n_insn_remove, NULL, NULL},

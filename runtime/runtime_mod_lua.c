@@ -665,6 +665,86 @@ static int l_guest_exec(lua_State *L) {
     return 1;
 }
 
+static int l_asset_read(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *path = luaL_checkstring(L, 1);
+    void *buf = NULL; int len = 0;
+    if (rm_host_asset_read(m, path, &buf, &len) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushlstring(L, (const char *)buf, (size_t)len);
+    rm_host_asset_free(buf);
+    return 1;
+}
+static int l_ui_texture(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *path = luaL_checkstring(L, 1);
+    int t = rm_host_ui_texture_file(m, path);
+    if (!t) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)t);
+    return 1;
+}
+static int l_ui_texture_raw(lua_State *L) {
+    size_t len = 0;
+    const char *rgba = luaL_checklstring(L, 1, &len);
+    lua_Integer w = luaL_checkinteger(L, 2), h = luaL_checkinteger(L, 3);
+    if (w < 1 || h < 1 || w > 2048 || h > 2048 || len != (size_t)w * (size_t)h * 4)
+        return api_err(L, "ui_texture_raw: need w*h*4 bytes (RGBA8, 1..2048)");
+    int t = rm_host_ui_texture_raw(rgba, (int)w, (int)h);
+    if (!t) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)t);
+    return 1;
+}
+static int l_ui_texture_destroy(lua_State *L) {
+    lua_Integer h = luaL_checkinteger(L, 1);
+    rm_host_ui_texture_destroy((int)h);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_ui_image(lua_State *L) {
+    int handle = (int)luaL_checkinteger(L, 1);
+    double w = luaL_optnumber(L, 2, 0), h = luaL_optnumber(L, 3, 0);
+    rm_host_ui_image(handle, (float)w, (float)h);
+    return 0;
+}
+static int l_ui_image_at(lua_State *L) {
+    int handle = (int)luaL_checkinteger(L, 1);
+    double x = luaL_optnumber(L, 2, 0), y = luaL_optnumber(L, 3, 0), w = luaL_optnumber(L, 4, 0), h = luaL_optnumber(L, 5, 0);
+    rm_host_ui_image_at(handle, (float)x, (float)y, (float)w, (float)h);
+    return 0;
+}
+static int l_ui_space(lua_State *L) {
+    rm_host_ui_space((float)luaL_optnumber(L, 1, 0));
+    return 0;
+}
+static int l_ui_rect(lua_State *L) {
+    double x = luaL_optnumber(L, 1, 0), y = luaL_optnumber(L, 2, 0), w = luaL_optnumber(L, 3, 0), h = luaL_optnumber(L, 4, 0);
+    lua_Integer c = luaL_optinteger(L, 5, 0xFFFFFFFFLL);
+    rm_host_ui_rect((float)x, (float)y, (float)w, (float)h, (uint32_t)c);
+    return 0;
+}
+static int l_ui_line(lua_State *L) {
+    double x1 = luaL_optnumber(L, 1, 0), y1 = luaL_optnumber(L, 2, 0), x2 = luaL_optnumber(L, 3, 0), y2 = luaL_optnumber(L, 4, 0);
+    double th = luaL_optnumber(L, 5, 1);
+    lua_Integer c = luaL_optinteger(L, 6, 0xFFFFFFFFLL);
+    rm_host_ui_line((float)x1, (float)y1, (float)x2, (float)y2, (float)th, (uint32_t)c);
+    return 0;
+}
+static int l_ui_text_at(lua_State *L) {
+    double x = luaL_optnumber(L, 1, 0), y = luaL_optnumber(L, 2, 0);
+    const char *s = luaL_optstring(L, 3, "");
+    lua_Integer c = luaL_optinteger(L, 4, 0xFFFFFFFFLL);
+    rm_host_ui_text_at((float)x, (float)y, s, (uint32_t)c);
+    return 0;
+}
+static int l_ui_progress(lua_State *L) {
+    double x = luaL_optnumber(L, 1, 0), y = luaL_optnumber(L, 2, 0), w = luaL_optnumber(L, 3, 0), h = luaL_optnumber(L, 4, 8);
+    double frac = luaL_optnumber(L, 5, 0);
+    lua_Integer fg = luaL_optinteger(L, 6, 0xFFFFFFFFLL), bg = luaL_optinteger(L, 7, 0x333333FFLL);
+    rm_host_ui_progress((float)x, (float)y, (float)w, (float)h, (float)frac, (uint32_t)fg, (uint32_t)bg);
+    return 0;
+}
+static int l_ui_content_w(lua_State *L) { lua_pushnumber(L, (lua_Number)rm_host_ui_content_w()); return 1; }
+static int l_ui_content_h(lua_State *L) { lua_pushnumber(L, (lua_Number)rm_host_ui_content_h()); return 1; }
+
 static int l_guest_scan(lua_State *L) {
     RmMod *m = lua_mod(L);
     size_t plen = 0;
@@ -804,6 +884,19 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_table", l_ui_table},
         {"ui_tree", l_ui_tree},
         {"ui_tree_end", l_ui_tree_end},
+        {"asset_read", l_asset_read},
+        {"ui_texture", l_ui_texture},
+        {"ui_texture_raw", l_ui_texture_raw},
+        {"ui_texture_destroy", l_ui_texture_destroy},
+        {"ui_image", l_ui_image},
+        {"ui_image_at", l_ui_image_at},
+        {"ui_space", l_ui_space},
+        {"ui_rect", l_ui_rect},
+        {"ui_line", l_ui_line},
+        {"ui_text_at", l_ui_text_at},
+        {"ui_progress", l_ui_progress},
+        {"ui_content_w", l_ui_content_w},
+        {"ui_content_h", l_ui_content_h},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
         {"event_remove", l_event_remove},

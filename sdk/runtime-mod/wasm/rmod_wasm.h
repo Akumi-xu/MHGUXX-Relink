@@ -50,6 +50,20 @@ RM_IMPORT("rm_ui_select") extern int rm_ui_select(const char *label, int ll, con
 RM_IMPORT("rm_ui_table") extern int rm_ui_table(const char *label, int ll, const char *data, int dl);  // "H1|H2\nC1|C2"; clicked row or -1
 RM_IMPORT("rm_ui_tree") extern int rm_ui_tree(const char *label, int ll);
 RM_IMPORT("rm_ui_tree_end") extern void rm_ui_tree_end(void);
+RM_IMPORT("rm_asset_size") extern int rm_asset_size(const char *path, int pl);
+RM_IMPORT("rm_asset_read") extern int rm_asset_read(const char *path, int pl, void *buf, int max);
+RM_IMPORT("rm_ui_texture_file") extern int rm_ui_texture_file(const char *path, int pl);
+RM_IMPORT("rm_ui_texture_raw") extern int rm_ui_texture_raw(const void *rgba, int len, int w, int h);
+RM_IMPORT("rm_ui_texture_destroy") extern void rm_ui_texture_destroy(int handle);
+RM_IMPORT("rm_ui_space") extern void rm_ui_space(double h);
+RM_IMPORT("rm_ui_rect") extern void rm_ui_rect(double x, double y, double w, double h, unsigned int color);
+RM_IMPORT("rm_ui_line") extern void rm_ui_line(double x1, double y1, double x2, double y2, double thickness, unsigned int color);
+RM_IMPORT("rm_ui_text_at") extern void rm_ui_text_at(double x, double y, const char *text, int tl, unsigned int color);
+RM_IMPORT("rm_ui_image") extern void rm_ui_image(int handle, double w, double h);
+RM_IMPORT("rm_ui_image_at") extern void rm_ui_image_at(int handle, double x, double y, double w, double h);
+RM_IMPORT("rm_ui_progress") extern void rm_ui_progress(double x, double y, double w, double h, double frac, unsigned int fg, unsigned int bg);
+RM_IMPORT("rm_ui_content_w") extern double rm_ui_content_w(void);
+RM_IMPORT("rm_ui_content_h") extern double rm_ui_content_h(void);
 RM_IMPORT("rm_event_add") extern int rm_event_add(const char *name, int nl, int priority, const char *fn, int fl);
 RM_IMPORT("rm_event_remove") extern int rm_event_remove(int handle);
 RM_IMPORT("rm_guest_read_bytes") extern int rm_guest_read_bytes(int addr, void *out, int len);
