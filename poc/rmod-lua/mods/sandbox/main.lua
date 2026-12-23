@@ -1,0 +1,23 @@
+local function check(c, msg) if not c then error("sandbox check failed: " .. msg) end end
+for _, name in ipairs({ "io", "os", "package", "debug", "coroutine", "require", "dofile", "loadfile", "load", "collectgarbage" }) do
+    check(_G[name] == nil, name .. " must be nil")
+end
+check(type(rm) == "userdata", "rm should be userdata")
+check(rm.api_version() == 1, "api version")
+local ok = pcall(function() rm.hook = function() end end)
+check(not ok, "assigning a field on rm must fail")
+local ok2 = pcall(rawset, rm, "hook", function() end)
+check(not ok2, "rawset on rm must fail")
+local a, e = rm.call_arg(999, 0)
+check(a == nil and type(e) == "string", "forged call handle must fail")
+local v = rm.guest_read_u32(0)
+check(type(v) == "number", "permitted guest read should work")
+local w, we = rm.guest_write_u32(0, 1)
+check(w == nil and type(we) == "string", "guest write must be denied without permission")
+local p, pe = rm.patch_add(0x100, "A")
+check(p == nil and type(pe) == "string", "patch must be denied without permission")
+local h, he = rm.hook("game.hit", rm.BEFORE, 0, function(call)
+    rm.call_set_arg(call, 3, 7)
+end)
+check(type(h) == "number", "permitted hook failed: " .. tostring(he))
+rm.log("info", "sandbox checks passed")

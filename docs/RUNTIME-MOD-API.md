@@ -1,25 +1,34 @@
 # 基于运行时的 Mod API：研究报告与设计草案（B+C 双轨：Lua/WASM 沙箱 + 原生）
 
-状态：研究/设计草案（尚未实现；v3：B+C 双轨；C 层 = Lua 轻量脚本为主 + WASM 编译型沙箱；Forge 只原样保留、不桥接）
+状态：研究/设计草案 + Phase 0 PoC 已完成（2026-12-23；尚未接入游戏运行时；v4：加入 Phase 0 实测与调整）
 
-日期：2026-12-23（v3：加入 Lua 轻量脚本层）
+日期：2026-12-23（v3：加入 Lua 轻量脚本层；v4：Phase 0 实测结果与性能调整）
 
 范围：MHGUXX-Relink。目标：引入一套**独立于 Forge 的全新运行时 Mod 体系**；Forge 只保留原有加载能力与内置 Forge，**不做任何桥接/扩展/互通**。
 
-> 目录：§0 结论摘要（B+C：Lua/WASM + 原生；不桥接 Forge）· §1 需求 · §2 现状/局限/冲突/方案比较（选 B+C）· §3 目标架构（B+C 双轨 / C 层 Lua+WASM）· §4 冲突最小化钩子模型（含 Lua/WASM 参与）· §5 宿主能力 · §6 F1 设置集成 · §7 加载器/清单/ABI/SDK（含 §7.4 Lua 沙箱、WASM 运行时、权限、移动端）· §8 安全/版本/崩溃 · §9 生态与跨平台 · §10 路线图与测试 · §11 决策与待确认 · §12 证据索引 · §13 端到端示例与文件落点 · §14 下一步
+> 目录：§0 结论摘要 + **Phase 0 实测**（B+C：Lua/WASM + 原生；不桥接 Forge）· §1 需求 · §2 现状/局限/冲突/方案比较（选 B+C）· §3 目标架构（B+C 双轨 / C 层 Lua+WASM）· §4 冲突最小化钩子模型（含 Lua/WASM 参与）· §5 宿主能力 · §6 F1 设置集成 · §7 加载器/清单/ABI/SDK（含 §7.4 Lua 沙箱、WASM 运行时、权限、移动端、Phase 0 性能实测）· §8 安全/版本/崩溃 · §9 生态与跨平台 · §10 路线图与测试 · §11 决策与待确认 · §12 证据索引 · §13 端到端示例与文件落点 · §14 下一步（Phase 0 → Phase 1）
 
 **已确认决策（v3）**
 
 1. **Forge 只原样保留**：移植版继续加载 `mods/.../nativeNX/plugins/*.nro`、继续内置 Forge 菜单与 Forge API；不新增 `forge_host_*`、不把 Forge 插件接入新体系的 F1/事件/设置/冲突页、不写 Forge 适配器、不改 Forge 行为。旧 Forge 生态与新生态各自独立。
 2. **新体系采用 B+C 双轨**，共享同一套宿主核心（清单/加载/配置/托管钩子与冲突/F1/事件/客机访问/诊断）：
    - **C 层：沙箱托管层（主力、默认、跨平台、覆盖 Windows/Linux/Android/鸿蒙）**，含两种模块格式、同一 host API/权限/F1/冲突语义：
-     - **C-Lua（轻量脚本，主力低门槛）**：`kind = lua`；Lua 5.4（MIT）嵌入宿主；脚本 + 清单/资源/语言文件；经 `rm.*` host API 暴露 F1 设置行、事件、托管钩子/补丁、客机读写/扫描/调用、文件/存档/配置等；受限标准库、权限由宿主强制、自定义内存分配器 + 指令/墙钟限额、`pcall` 捕获错误；**无需编译工具链**、文件小、启动快、跨平台/手机友好、Lua 模组生态熟悉；**深度 > Forge**、**性能目标 > Forge**（基准实测；简单脚本/回调通常比 Forge 客机解释更快，重计算交给 WASM/B）。
+     - **C-Lua（轻量脚本，主力低门槛）**：`kind = lua`；Lua 5.4（MIT）嵌入宿主；脚本 + 清单/资源/语言文件；经 `rm.*` host API 暴露 F1 设置行、事件、托管钩子/补丁、客机读写/扫描/调用、文件/存档/配置等；受限标准库、权限由宿主强制、自定义内存分配器 + 指令/墙钟限额、`pcall` 捕获错误；**无需编译工具链**、文件小、启动快、跨平台/手机友好、Lua 模组生态熟悉；**深度 > Forge**；性能实测：**Lua 5.4 纯计算快于 Forge 解释器但慢于 Forge JIT**（§7.4.5），重计算交给 WASM fast-jit/AOT；桌面可加 LuaJIT 性能模式（待确认）。
      - **C-WASM（编译型沙箱，强隔离/重逻辑）**：`kind = wasm`；WebAssembly 模块 + 清单/资源/语言；宿主嵌入 WASM 运行时（WAMR/Wasmtime/wasmi 候选）；模块只能访问线性内存 + 版本化 imports；硬沙箱、AOT/JIT 接近原生；适合作者用 Rust/C/C++ 编写较重逻辑、需要强内存安全边界的 Mod；与 Lua/B 共用托管链/权限/冲突。
    - **B 层：原生宿主层（桌面：Windows/Linux `.dll`/`.so`）**——给需要原生性能、宿主/GPU/OS 级深度、指令级钩子或 native 库的 Mod 提供上限；与 C 层共用同一核心、同一钩子组合/冲突模型、同一 F1/配置/命名点；权限声明仅信息性，原生代码不可沙箱，需更强 opt-in/信任提示。
    - **Lua 的定位与诚实边界**：Lua 是“轻量脚本/低门槛”首选，不是内存安全硬沙箱（Lua VM/宿主绑定是 C 代码，Lua 脚本仍不得直接获得宿主指针/系统调用，靠受限环境 + 权限 + 限额 + pcall 隔离错误；高保证/恶意对抗场景用 WASM，桌面极致用原生 B）；后续可选评估“Lua-on-WASM”（Lua VM 编进 WASM）作为强沙箱+Lua 易用性的合体，但 v1 不做。
    - **C 层内部优先级（建议）**：**Lua 为主力轻量脚本先落地**（验证 F1/钩子/冲突/权限/限额/跨平台/基准成本最低）；WASM 作为编译型沙箱与其共享核心随后加入；B 原生桌面层作为深度/性能上限（Phase 2）。
 3. **不桥接 Forge**：新体系不从 Forge 生态导入插件/配置，也不向 Forge 暴露新 API；沿用两套体系并行加载。新体系的新生态靠自己的 SDK/文档/示例/社区从零建设（可另做独立重写的旗舰 Mod，但不是 Forge 桥接）。
 4. **Lua 作为轻量脚本层（v3）**：Lua 5.4 嵌入宿主作为 C 层主力轻量脚本；WASM 保留为编译型沙箱/重逻辑格式；两者不缺省强制二选一——作者按 Mod 需求选 `kind = lua | wasm | native`。
+
+**Phase 0 实测结果（2026-12-23，详见 `poc/rmod-lua/RESULTS.md`）**
+
+- `poc/rmod-lua/` 独立 PoC：Lua 5.4.8 受限沙箱 + `rm.*` + F1 stub + 托管钩子/补丁/事件/回滚；`make test` = **152 checks / 0 failures**。验证了本报告 §4/§6/§7.4 的核心机制（独立注册表/不占 Forge 2048 表；按设计不改 `FN_ENTER`）；**真实游戏内集成（`FN_ENTER`/g_fnhook、真实 F1 UI）仍是 Phase 1**。
+- 同一负载/校验和（333,334,311,957，n=2,000,000；i7-10750H）纯计算实测：**WAMR fast-jit 6.2 ns/iter、LuaJIT 5.2、Forge JIT 13.3、Lua 5.4 52–57、WAMR 解释器 68、Forge 解释器 78.5、C 1.5**。
+  - **Lua 5.4 纯计算快于 Forge 解释器（约 1.4×），但慢于 Forge JIT（约 4×）**；**WAMR fast-jit 与桌面 LuaJIT 快于 Forge JIT（约 2–2.6×）**。
+  - Lua 5.4 托管钩子开销（PoC）：空点 ≈25 ns/call；1 个 AROUND ≈285 ns（+260）；2 个 ≈565 ns；Forge/WASM 钩子开销尚未测（Phase 1 夹具）。
+  - 因此：**重计算/移动端性能目标交给 WASM fast-jit/AOT；桌面 Lua 可评估 LuaJIT 性能模式（Lua 5.4 保留跨平台/移动/兼容回退）；Lua 5.4 定位轻量/事件/F1/配置/跨平台，不再笼统宣称“Lua 比 Forge 快”**（§7.4.5、§11.2）。
+- WASM spike：WAMR 2.3.0 x86-64 fast-jit + interp 构建/运行成功、校验和一致；**AOT/Android/OHOS 未验证**。Android Lua 5.4 + PoC 用 NDK 交叉编译成功（AArch64 PIE API 29，**未运行**）；OHOS 无工具链，未验证。
 
 **四个核心问题的直接回答**
 
@@ -37,7 +46,7 @@
 5. **新体系独立于 Forge**，面向新生态；**Forge 只保留原有加载能力与内置 Forge，不做桥接/扩展/互通**。
 6. **同时兼顾手机端与安全性**：C 层（Lua 轻量脚本 + WASM 编译型沙箱）覆盖 Windows/Linux/Android/鸿蒙；权限由宿主强制；Lua 受限环境/限额/pcall、WASM 硬沙箱/trap 隔离；原生 B 仅桌面并明确信任警告。
 7. 尽量降低新 Mod 作者门槛：**Lua 脚本零编译入门**（写 `.lua` 即可，F1/事件/钩子/逻辑）；Rust/C/C++/AssemblyScript 等编译到 WASM 供重逻辑/强沙箱；原生 B 供桌面高阶；SDK/模板/示例/文档齐全，并让新体系能长期维护（ABI/游戏版本更新/跨平台/安全/分发）。
-8. 性能验收：C 层（Lua 与 WASM 各自）在等价 Mod 逻辑/钩子路径上**优于 Forge**（基准实测；Lua 轻量逻辑/事件/钩子应不慢于 Forge 客机解释，重计算用 WASM/B）；B 层接近原生上限；不达标不宣传“比 Forge 好”，继续调运行时/模式或迁移重逻辑到 WASM/B。
+8. 性能验收（Phase 0 已实测，§7.4.5）：**WASM fast-jit/AOT 与桌面 LuaJIT 的纯计算 ≥ Forge JIT**（当前 WAMR fast-jit 6.2 vs Forge JIT 13.3 ns/iter）；**Lua 5.4 纯计算 ≥ Forge 解释器但 < Forge JIT**（52–57 vs 78.5/13.3）；重计算/高频循环必须走 WASM fast-jit/AOT 或桌面 LuaJIT/B；移动端需验证 AOT/fast-jit；不达标不宣传“比 Forge 好”。
 
 ## 2. 现状：Forge 与现有模组体系
 
@@ -140,7 +149,7 @@
 
 **选型：B+C 双轨，共享宿主核心；C 为主力/默认（跨平台 + 安全），B 为桌面深度/性能上限。** 理由：
 - 用户明确选择 B+C，且看重 **Lua 作为轻量脚本**：C 层以 **Lua 5.4 轻量脚本为主力/默认**（低门槛、跨平台、快、社区熟悉），**WASM 作为编译型沙箱**（重逻辑/强内存安全/Rust/C/C++ 作者）；B 层原生保留桌面深度/性能上限。
-- Lua/WASM 层深度虽低于原生但**高于 Forge**（F1/事件/托管钩子/冲突/客机访问/文件/存档），性能目标**优于 Forge**（基准实测；WASM AOT/JIT 接近原生；Lua 轻量逻辑/回调期望不慢于 Forge，重计算走 WASM/B）。
+- Lua/WASM 层深度虽低于原生但**高于 Forge**（F1/事件/托管钩子/冲突/客机访问/文件/存档）；**性能目标（Phase 0 实测）：WASM fast-jit/AOT 与桌面 LuaJIT 的纯计算 ≥ Forge JIT；Lua 5.4 只保证 ≥ Forge 解释器、< Forge JIT**（52–57 vs 78.5/13.3 ns/iter）；重计算走 WASM/LuaJIT/B（§7.4.5）。
 - C 解决 Forge 的三大痛点中的主要部分（无客机 32 位/2048 表限制、F1/宿主深度、冲突托管），并获得跨平台与权限/沙箱（Lua 为脚本沙箱+权限+限额；WASM 为硬内存沙箱；两者都不允许任意原生代码）；
 - B 保留原生性能与宿主/GPU/OS 级深度，给需要“极限修改”的桌面 Mod；不与 C 冲突，共享同一 API 语义与冲突模型。
 - Forge 原样保留但不桥接：两套生态并存、互不依赖；新生态以 **C（Lua 轻量脚本优先，WASM 编译型）**为主力建设。
@@ -201,7 +210,7 @@
 | 作者门槛 | **最低**：写 Lua 即用、无需编译/工具链；Lua 社区熟悉 | 中：Rust/C/C++/AS 编译到 wasm32；SDK/模板 | 高：C/C++ 原生库、平台/构建/ABI |
 | 安全 | 受限标准库 + 宿主权限 + 限额 + pcall；**非硬内存沙箱**（Lua/绑定是宿主 C 代码） | **硬沙箱**：线性内存 + imports；trap/权限/内存/超时限额 | 无沙箱；强 opt-in + 警告；权限仅展示；崩溃 exit 25 |
 | 深度 | F1/事件/托管钩子/补丁/客机 API/文件/存档/配置（经 `rm.*`）；无直接宿主指针/GPU/OS | 同左（经 host imports）；可承载重用 Rust/C 逻辑 | 同上 + 原生库/OS/GPU/线程/宿主服务/指令钩子/自定义 UI 上限 |
-| 性能 | Lua 5.4 解释器（C 实现、轻量）；简单逻辑/回调/事件预期快于 Forge 客机解释，重计算/高频密集回调应交 WASM/B；基准实测 | AOT/JIT 接近原生；目标明显优于 Forge | 原生上限 |
+| 性能（Phase 0 实测，§7.4.5） | Lua 5.4 纯计算 52–57 ns/iter：**快于 Forge 解释器 78.5，但慢于 Forge JIT 13.3**；LuaJIT 5.2、WAMR fast-jit 6.2 快于 Forge JIT；Lua 5.4 重计算/高频应交给 WASM/LuaJIT/B | WAMR fast-jit 6.2 ns/iter（x86-64 实测）；AOT/JIT 接近原生；移动端待验证 | 原生上限（C 1.5 参照） |
 | 错误/trap | `lua_pcall`/消息处理器 + 指令/墙钟限额按回调中断；错误隔离/默认继续下一层（§4.9） | WASM trap/内存/超时捕获；不退出游戏 | 原生崩溃可能带走进程；exit 25 |
 | 冲突模型 | 同一 Hook Manager/冲突注册表/补丁叠加/事件/配置/命名点 | 同左 | 同左 |
 | 适用 | 新生态入门/绝大多数 F1、数据、事件、逻辑、轻量钩子 Mod；手机端默认 | 重逻辑/高性能沙箱/需强内存安全（不受信 Mod）/Rust 生态 | 桌面极深修改/性能敏感/需要原生库或 GPU 的 Mod |
@@ -609,7 +618,7 @@ MHGU_RUNTIME_MOD_EXPORT bool mhgu_runtime_mod_entry(const RmHost *host, RmMod *m
 | | C-Lua（Lua 5.4 轻量脚本） | C-WASM（WebAssembly 编译型沙箱） |
 |---|---|---|
 | 作者门槛 | 最低：写 `.lua`，无需编译/工具链/交叉编译；修改快 | 中：Rust/C/C++/AS 等编到 `wasm32`；SDK/模板/工具链 |
-| 性能 | Lua 5.4 解释器（C 实现，轻量）；简单逻辑/回调/事件通常快于 Forge 客机解释；重计算/高频密集回调不如 WASM/B | AOT/JIT 接近原生；重逻辑/高频回调性能最佳沙箱层 |
+| 性能（Phase 0 实测） | Lua 5.4 纯计算 52–57 ns/iter vs Forge JIT 13.3（慢约 4×）、Forge 解释器 78.5（快约 1.4×）；**LuaJIT 5.2 ns/iter 才快于 Forge JIT**；重计算/高频不宜用 Lua 5.4 | WAMR fast-jit 6.2 ns/iter 快于 Forge JIT（2.1×）；interp 68；AOT/移动端待验证 |
 | 隔离强度 | 受限环境 + 权限 + 内存/指令/墙钟限额 + `pcall`；**非硬内存沙箱**（Lua VM/宿主绑定是 C 代码） | **硬沙箱**：线性内存 + imports；无指针/系统调用；trap 隔离 |
 | 跨平台/体积 | 可移植 C，嵌入极小，手机（Android/OHOS）最易；LuaJIT 可选但移动 JIT/W^X 限制，v1 先 Lua 5.4 | 嵌入 WASM 运行时体积较大；需选型/AOT 缓存；移动端可行但成本更高 |
 | 生态/语言 | Lua 在游戏模组社区非常常见，教程/作者多；零编译试错 | Rust/C/C++ 作者；可复用库/重逻辑 |
@@ -658,8 +667,10 @@ MHGU_RUNTIME_MOD_EXPORT bool mhgu_runtime_mod_entry(const RmHost *host, RmMod *m
 | **Wasmer** | 多后端 JIT；Rust/C API；体积/依赖较大 | 可 | 移动支持需评估 | MIT | 不是首选 |
 | **wasm3** | 极简解释器；MIT；无 JIT（部分后端） | 可 | 适合嵌入 | MIT | 性能/特性有限，作为轻量候选 |
 
-**建议**：Phase 0 用同一份 SDK/测试模块对比 **WAMR 与 Wasmtime**（桌面）以及 **WAMR/wasmi**（Android/OHOS 构建/运行，若本地有 NDK/OHOS 工具链；无则先做桌面 + 交叉编译/设计评估）；决策维度：桌面/移动性能（§7.4.5 基准）、是否支持 AOT/JIT 与移动端 W^X/可执行内存限制、二进制体积/启动时间、C ABI 成熟度、Android/OHOS 构建难度、许可证。允许**分平台选同一标准 WASM 的不同运行时**（`.wasm` 相同、host imports ABI 相同），但优先统一实现以降低维护面；SDK 不绑定运行时。
-- 安全默认：若移动端 JIT 受限，使用 **AOT（安装/首次启动编译并缓存）或解释器**；仍应满足“比 Forge 好/不慢”的基准目标（以实测为准；解释器仍需 benchmark）。
+**Phase 0 实测（2026-12-23）**：WAMR 2.3.0 按上述思路在 x86-64 Linux 以 `WAMR_BUILD_FAST_JIT=1` + fast-interp 构建成功（`libiwasm.a` 1.5 MB）；`bench_wasm.wasm`（426 B）导出 `bench_logic`，fast-jit **6.1–6.9 ns/iter**、解释器 63–68（§7.4.5）；**AOT（`wamrc`）/Android/OHOS 未构建/未测**。Wasmtime 尚未构建；wasmi 未测。
+
+**建议**：Phase 0 已确认 **WAMR fast-jit** 在桌面可行且快于 Forge JIT；下一步在 Phase 1/2 重点评估 **WAMR AOT（移动端/启动/体积）**，并保留 Wasmtime（桌面 JIT 对比）与 wasmi（纯解释兜底）作为备选；决策维度：桌面/移动性能（§7.4.5 基准）、是否支持 AOT/JIT 与移动端 W^X/可执行内存限制、二进制体积/启动时间、C ABI 成熟度、Android/OHOS 构建难度、许可证。允许**分平台选同一标准 WASM 的不同运行时**（`.wasm` 相同、host imports ABI 相同），但优先统一实现以降低维护面；SDK 不绑定运行时。
+- 安全默认：若移动端 JIT 受限，使用 **AOT（安装/首次启动编译并缓存）或解释器**；**目标 ≥ Forge JIT 需 AOT/fast-jit**——Phase 0 实测解释器 63–68 ns/iter 慢于 Forge JIT 13.3（仅快于 Forge 解释器 78.5）；移动端 AOT 未验证前不承诺 ≥ Forge JIT。
 - 不用 WASI 的默认文件/网络能力：WASM 模块的 I/O 全部走宿主自定义 imports（mod 目录读写、配置、事件等），避免 WASI 绕过权限模型；不向模块暴露宿主环境变量/时钟（时钟由 host import 提供，可受控）。
 
 #### 7.4.4 C 层 host API/ABI、权限与沙箱边界（Lua + WASM）
@@ -707,17 +718,35 @@ MHGU_RUNTIME_MOD_EXPORT bool mhgu_runtime_mod_entry(const RmHost *host, RmMod *m
 - **Lua**：脚本无原生代码/系统调用/指针；受限库 + 权限 + 限额 + pcall 提供轻量隔离与资源保护；但 Lua VM/宿主绑定为 C 代码，**不是硬内存沙箱**；面向轻量/信任/审核 Mod；不受信/高保证用 WASM。
 - **B 原生**：无沙箱；仅桌面、强 opt-in/警告；exit 25 归属。
 
-#### 7.4.5 深度与性能：相对 Forge 的验收（Lua / WASM / B）
+#### 7.4.5 深度与性能：相对 Forge 的验收（Phase 0 已实测）
 
-- **深度对照（C 层整体 > Forge）**：Lua/WASM 都能做到 Forge 做不到或做不好的：F1 声明式行/独立配置/8 语言、宿主事件（frame/present/settings/config/save commit/file hooks）、托管钩子/冲突组合、命名点、文件/存档/配置拦截、更稳定的 SDK/符号钩子；Forge 能做的客机内存读写/函数钩子/客机调用，Lua/WASM 通过 host API + 权限也能做；C 层不做/晚做：原生 GPU/Vulkan 对象、原生线程/宿主系统调用、直接宿主库、任意原生地址完全无限制访问（除非宿主 API 逐步开放）；原生 B 提供深度/性能上限。
-- **性能对照与验收（Phase 0/1 必须实测；不预先承诺倍数）**：
-  - **Forge 基准**：插件逻辑运行在 AArch32 解释器/JIT（guest code），进出游戏/HLE 还叠加 guest↔host 分发与 `g_fnhook`/trampoline 开销。
-  - **C-Lua**：Lua 5.4 解释器（C 实现，轻量，无 JIT）；每次回调经 C→Lua→C host API；**目标：轻量脚本/事件/配置/F1 回调/简单逻辑的吞吐与帧时间不慢于 Forge 等价实现**；重循环/数值密集/每帧数千次高频钩子可能慢于 WASM/B，需基准界定并把重逻辑迁 WASM/B。LuaJIT 可作未来桌面加速选项（移动/W^X/语义差异，v1 不默认；需单独基准/兼容评估）。
-  - **C-WASM**：AOT/JIT 逻辑运行在宿主原生架构；每次钩子回调有 host↔WASM 调用 + 线性内存搬运；**目标：≥ Forge（不慢于 Forge；AOT/JIT 下通常明显更好）**；移动端若只用解释器，需实测；不达标则评估 AOT/W^X/运行时选型或如实标注边界。
-  - **B 原生**：接近原生上限；高频/极深场景的首选。
-  - **基准方法**：选 2–3 个代表性 Mod 逻辑（伤害/条件计算、每帧 UI 状态、事件过滤/配置读取），各写 Forge `.nro`、Lua、WASM（必要处 B）等价实现；同一机器/构建/测试游戏点；测模组逻辑吞吐、单次钩子回调开销、帧时间、启动时间、内存/包体；结果公开并据此调优/选型；**未实测前不宣传“比 Forge 好”**。
-  - 运行时/诊断提供每 Mod/每钩子点调用次数与耗时统计，帮助作者选择 Lua/WASM/B；高频密集回调建议减少钩子或改 WASM/B。
-- **体积/启动**：Lua 5.4 嵌入体积/启动开销小（C 源码静态库）；WASM 运行时会增加可执行/APK 体积与首次编译/加载时间（AOT 缓存/按需/分平台裁剪）；Phase 0 记录各项开销，桌面/移动阈值由 PoC 决定。
+**深度对照（C 层整体 > Forge）**：Lua/WASM 都能做到 Forge 做不到或做不好的：F1 声明式行/独立配置/8 语言、宿主事件（frame/present/settings/config/save commit/file hooks）、托管钩子/冲突组合、命名点、文件/存档/配置拦截、更稳定的 SDK/符号钩子；Forge 能做的客机内存读写/函数钩子/客机调用，Lua/WASM 通过 host API + 权限也能做；C 层不做/晚做：原生 GPU/Vulkan 对象、原生线程/宿主系统调用、直接宿主库、任意原生地址完全无限制访问（除非宿主 API 逐步开放）；原生 B 提供深度/性能上限。
+
+**性能对照（Phase 0 实测；同负载、同校验和；详见 `poc/rmod-lua/RESULTS.md`）**：
+
+负载：`x=(i*1103+12345)%1000003; sum += x%3==0 ? x : -1`，n=2,000,000；校验和 **333,334,311,957**；i7-10750H / Linux x86-64；取 best-of-3（Forge 为 20 rep 单次平均，log 1ms 分辨率）。
+
+| 实现 | 形态/条件 | ns/iter | 相对 Forge JIT |
+|---|---|---:|---:|
+| C -O2 | 基准上限 | 1.5 | 0.11× |
+| LuaJIT 2.1 | 系统独立进程（未嵌入） | 5.0–5.5 | **0.39×（快 2.5×）** |
+| WAMR fast-jit | 嵌入 x86-64，20×2M | 6.1–6.9 | **0.47×（快 2.1×）** |
+| **Forge JIT on** | 真实游戏内 `forge_onInit`，20×2M | **13.3–13.7** | 1× |
+| **Lua 5.4.8** | 嵌入 PoC（C-Lua），2M | **52–57** | 4.3× 慢 |
+| WAMR fast-interp | 嵌入式解释器 | 63–68 | 5.1× 慢 |
+| **Forge JIT off** | 真实游戏内解释器（`MHGU_JIT=0`） | **78.5** | 5.9× 慢 |
+
+**结论与验收修正**：
+- **WASM fast-jit 与桌面 LuaJIT** 的纯计算实测 **≥ Forge JIT**（2–2.6× 快）；C 快约 9×。
+- **Lua 5.4 解释器** 纯计算 **快于 Forge 解释器约 1.4×，但慢于 Forge JIT 约 4×**；不得笼统宣称“Lua 比 Forge 快”。Lua 5.4 面向轻量/事件/配置/F1/跨平台；密集数值循环必须走 **WASM fast-jit/AOT** 或 **桌面 LuaJIT/B**。
+- WAMR 解释器单独（63–68 ns）**不能**在纯计算上超过 Forge JIT；移动端要满足“≥ Forge”，必须验证 **WAMR AOT/fast-jit**（或 LuaJIT 若可用，但 LuaJIT 无官方 ARM64）；否则移动端重计算降级用 B（不支持）或如实标注性能边界。
+- Forge 的 JIT 默认开启（`[interp] JIT on (x86-64)`）；比较应以 Forge 默认（JIT）为主、JIT off 作参考。
+
+**钩子回调开销（Lua 5.4 PoC，`game.hit` ×100k，best of 3）**：空钩子点 ≈25 ns/call；1 个 AROUND Lua 处理器 ≈285 ns/call（增量 ≈+260 ns）；2 个 ≈565 ns/call（≈+270/个）。注意这是 PoC 宿主调度（含 `lua_pcall`/C API/句柄记账），不含真实 `FN_ENTER` 集成；Forge hook/WASM host-import 回调开销 **未测**，Phase 1 必须用 Forge hook 夹具与 WAMR 托管钩子原型对比，才能下“钩子延迟优于 Forge”的结论。
+
+**体积/启动**：Lua 5.4 嵌入体积/启动小（源码静态库；PoC 状态内存峰值约 16–24 KiB，尚未测真实游戏内进程开销）；WAMR fast-jit 静态 harness ≈699 KB、`libiwasm.a` ≈1.5 MB（未含 AOT/移动裁剪）；WASM 模块 426 B；AOT/启动/内存/包体阈值在 Phase 1/2 实测。
+
+**待验证/Phase 1 基准**：Forge hook 回调开销；WASM host imports/托管钩子回调开销；WAMR AOT 与 Android/OHOS；LuaJIT 嵌入兼容与性能；真实游戏内 runner 开销。
 
 #### 7.4.6 移动端（Android/OHOS）嵌入
 
@@ -810,12 +839,13 @@ MHGU_RUNTIME_MOD_EXPORT bool mhgu_runtime_mod_entry(const RmHost *host, RmMod *m
 
 | 阶段 | 内容 | 产出 | 预估（单人） |
 |---|---|---|---|
-| 0（PoC） | **Lua 5.4 沙箱嵌入 + WASM 运行时选型**：嵌入 Lua 5.4，验证受限库/权限/内存+指令+墙钟限额/`pcall`/trap 隔离/线程归属；最小“Lua Mod 加 F1 行 + `game.hit` 钩子 + 两个 Lua Mod 同点共存/补丁冲突”原型；**Lua vs Forge 等价基准**；并行：WAMR/Wasmtime/wasmi 桌面嵌入 spike（ABI/权限/限额/trap）；Android/OHOS Lua 交叉编译 spike | 嵌入/选型结论；最小 Lua SDK/示例；WASM 运行时评估；基准数据；风险清单 | 约 1–2 周 |
-| 1（MVP，C-Lua 为主） | Host 核心：清单/加载/enabled/信任/依赖/顺序/配置/日志/版本；**Runtime Mods 管理子视图**（F1，独立于现有 Mods/Forge）；F1 声明式行 + dirty/Save/Reset/重启/帮助/8 语言；托管钩子（BEFORE/AROUND/AFTER/REPLACE）+ 冲突注册/诊断 + 分层 + 补丁叠加/冲突；客机内存/符号/扫描/调用、事件；初始宿主事件（frame/present/settings/config/save_commit）；**C-Lua 运行时/权限/限额/错误隔离/Lua SDK/模板/示例**（Windows/Linux 先行，Android/OHOS Lua 嵌入验证）；无头测试（`test-rmod-*`、`rmod_check`）；Forge 共存回归；基准 | 桌面/手机可用的 **Lua 轻量脚本新体系**；两个 Lua Mod 同函数共存示例；F1 新选项；Lua SDK/文档；基准 | 约 4–6 周（视 F1 集成/限额与线程/测试深度；Lua 嵌入本身成本低） |
-| 2（WASM 沙箱 + B 原生 + 深化） | **C-WASM 正式嵌入**（WAMR/Wasmtime/wasmi 选定；imports/exports、权限/限额/trap；Rust/C/C++ SDK；桌面 + Android/OHOS）；**B 层原生桌面后端**（加载器/API/SDK、原生深度：自定义 UI/指令钩子/文件/存档/渲染/网络/宿主服务/GPU 评估）；Lua/WASM/B 同链/冲突/管理；C 层扩展（自定义页面/UI ABI、指令钩子、文件/存档/事件、混合包）；冲突管理 UI；命名点扩展；性能/体积基准 | 完整 B+C 体系（Lua 主力 + WASM 强沙箱 + B 深度）；手机端 Lua/WASM；冲突页/管理完善；基准报告 | 约 6–10 周 |
+| 0（PoC）✅ **已完成（2026-12-23）** | Lua 5.4.8 沙箱嵌入 + `rm.*` + 权限/限额/pcall/事件线程 + F1 stub + 托管钩子/补丁/冲突 + 回滚（`poc/rmod-lua`，**152 checks 通过**）；同一负载基准（C/Lua 5.4/LuaJIT/Forge JIT/Forge 解释器，真实游戏内 Forge `.nro`）；WAMR 2.3.0 x86-64 fast-jit/interp spike；Android arm64 Lua 交叉编译（未运行）；OHOS 无工具链未验证 | PoC 源码/测试/基准；`poc/rmod-lua/RESULTS.md`；Forge/WASM 对照夹具；Phase 0 结论（§7.4.5/§11） | 已完成（本次会话主要项；未做 WAMR AOT/移动运行/LuaJIT 嵌入） |
+| 1（MVP，C-Lua 为主） | 真实宿主核心接入：`runtime/mod_api`/清单/`enabled.txt`/信任/依赖/顺序/配置/日志/版本；`FN_ENTER`/g_fnhook 托管层（不改 `FN_ENTER`）、真实命名点/事件；**Runtime Mods 管理子视图**（F1，独立于现有 Mods/Forge）；F1 声明式行 + dirty/Save/Reset/重启/帮助/8 语言；托管钩子/补丁/冲突/客机访问/初始事件；C-Lua 运行时/权限/限额/错误隔离/Lua SDK/模板/示例（Windows/Linux 先行 + Android Lua 嵌入验证）；无头测试（`test-rmod-*`、`rmod_check`）、Forge 共存回归；**Phase 0 遗留基准**：Forge hook 回调夹具、WAMR 托管钩子回调、**LuaJIT 桌面兼容性 spike（待确认是否做桌面默认/可选）**、WAMR AOT/移动端评估 | 桌面可用的真实 **Lua 轻量脚本新体系**；两个 Lua Mod 同函数共存示例；F1 新选项；Lua SDK/文档；性能/共存基准 | 约 4–6 周（视 F1 集成/钩子接入/测试深度；Phase 0 已验证核心机制） |
+| 2（WASM 沙箱 + B 原生 + 深化） | **C-WASM 正式嵌入**（WAMR fast-jit 已验证桌面；**AOT/`wamrc` 与 Android/OHOS fast-jit/AOT 验证**；imports/exports、权限/限额/trap；Rust/C/C++ SDK；桌面 + Android/OHOS）；**B 层原生桌面后端**（加载器/API/SDK、原生深度：自定义 UI/指令钩子/文件/存档/渲染/网络/宿主服务/GPU 评估）；Lua/WASM/B 同链/冲突/管理；C 层扩展（自定义页面/UI ABI、指令钩子、文件/存档/事件、混合包）；冲突管理 UI；命名点扩展；性能/体积/移动基准 | 完整 B+C 体系（Lua 轻量 + WASM 强沙箱/计算 + B 深度）；手机端 Lua/WASM；冲突页/管理完善；基准报告 | 约 6–10 周 |
+| （可选）LuaJIT 桌面性能模式 | 若确认需要“桌面 Lua 纯计算 ≥ Forge JIT”：做 LuaJIT 嵌入/兼容层（C API 差异、无 `utf8`、5.4 特性/语义差异、沙箱/限额适配、脚本兼容子集、权限/句柄校验）、与 Lua 5.4 的运行时选择/回退；只桌面 x64/支持平台 | 桌面 `kind=lua` 性能模式/可选默认；兼容性矩阵/基准；Lua 5.4 保留便携/移动 | 约 1–2 周（与 Phase 1 并行/紧随） |
 | 3（生态） | 新生态：Lua 教程/示例/模板/库；WASM SDK 语言扩展（AssemblyScript/Go/Zig 可选）；原生 B 示例；旗舰 Mod/独立重写示例；文档 8 语言；仓库/模板/教程；哈希/签名/信任清单；Mod 审核/分发；混合包成熟；LuaJIT 桌面加速 / Lua-on-WASM 评估；engine module 并入 pre-render B 阶段评估 | 可持续的新生态 | 持续 |
 
-> 估算是研究级粗估，需在 Phase 0/1 后按实际工作量修正。**建议先做 Lua MVP + Forge 共存回归 + Lua/WASM/Forge 基准**：Lua 嵌入/验证 F1/冲突/权限/限额/跨平台成本最低，能最快跑通“新体系 + 手机端 + 安全边界”；WASM 运行时在 Phase 0 spike、Phase 2 正式加入共享核心；B 层复用同一核心随后加桌面深度/性能上限。若你希望 WASM 或 B 层也在 MVP 同步交付，需相应增加工期/人力。
+> Phase 0 已在本次会话内完成核心 PoC/基准（见 §0/§7.4.5），原估 1–2 周偏保守。Phase 1/2 估算仍待实际验证。**下一步先做真实宿主接入 + F1 真实 UI + 托管钩子接入 + Forge hook 基准 + LuaJIT 兼容性 spike（若确认）/WAMR AOT 移动评估**；Lua 5.4 作为跨平台轻量层先落地，WASM 负责计算/强沙箱，B 随后提供桌面深度/性能上限。
 
 ### 10.2 测试与验收
 
@@ -831,36 +861,37 @@ MHGU_RUNTIME_MOD_EXPORT bool mhgu_runtime_mod_entry(const RmHost *host, RmMod *m
 - **钩子/冲突（Lua/WASM/B 同表）**：合成函数/测试桩 + 多 Lua/WASM/B 测试 Mod：BEFORE/AROUND/AFTER/REPLACE 顺序、优先级/加载顺序、原始只执行一次、重复 `next` 缓存、短路/REPLACE 告警、AFTER 仍运行、重入；**Lua 错误/WASM trap 在 BEFORE/AROUND 时默认继续**；Lua+WASM+B 混合链；补丁非重叠/同值合并/不同值默认不应用+override/恢复只撤销自己/代码补丁切解释/与指令钩重叠；命名点 `expect_words` 校验；游戏版本不符拒绝/显式调试开关。
 - **Forge 共存回归（不桥接）**：无 RM 时行为完全不变；有 RM 时 Forge 插件加载/钩子/补丁/Forge 菜单正常；端口 outer + RM + Forge 同地址顺序；RM REPLACE 对既有 detour 的默认拒绝/override；RM 托管补丁不破坏 Forge 入口/`kept[]`；Forge 裸写与 RM 裸写冲突不保证（文档/测试边界）；仓库当前无 Forge 钩子链自动化测试，需新增测试桩/夹具。
 - **F1 UI**：扩展 `tests/test_settings_panel.cpp` 无头框架：注入测试 Lua/WASM/B Mod 设置行（含 Lua 回调/校验/语言），验证行渲染/页面与顺序（零 Mod 时不变）、键盘+手柄+触屏导航、帮助/长帮助上限、dirty/CloseChanges/Exit、Save（写配置/清 dirty/错误保留草稿）、Reset（只重置本页/含子视图）、Discard、语言切换、`cold`/warn、冲突页/管理子视图；`test_settings_locale.py`/字体子集不被动态文本破坏；静态新标题补 8 语言。
-- **性能/体积**：同一 Mod 逻辑/钩子路径 Forge vs Lua vs WASM（+ B 参照）基准（吞吐/单次调用/帧时间/内存/启动/包体）；Lua 5.4 解释器 vs 可选 LuaJIT 评估；WASM AOT/JIT/解释器模式；桌面+Android；APK/可执行体积与启动时间回归；目标：**Lua 轻量逻辑/事件/回调不慢于 Forge；WASM ≥ Forge（AOT/JIT 通常更好）**；不达标场景记录并调整/迁移建议/宣传口径。
+- **性能/体积**：同一负载基准（Phase 0 已做纯逻辑 + Lua 钩子开销；Phase 1 补 Forge hook/WASM 托管钩子/真实游戏内）：实测 **WAMR fast-jit 6.2、LuaJIT 5.2、Forge JIT 13.3、Lua 5.4 52–57、WAMR interp 68、Forge interp 78.5 ns/iter**；**Lua 5.4 不满足纯计算 ≥ Forge JIT**；目标改为：WASM fast-jit/AOT 与桌面 LuaJIT ≥ Forge JIT；Lua 5.4 ≥ Forge 解释器（已满足）且用于轻量/事件；移动端必须验证 AOT/fast-jit；APK/可执行体积与启动回归；不达标如实标注/迁移重计算；不笼统宣传“比 Forge 快”。
 - **移动端**：Android arm64 构建 + 模拟器/真机（有则测，无则明确未验证）；OHOS HAP 构建/运行（需 OHOS 工具链/设备）；Lua 嵌入优先，WASM 运行时候选验证；权限/管理子视图/触屏 F1；Forge 旧插件回归。
 - **B 层原生**：加载/API gate/清单/依赖/回滚/卸载顺序/崩溃归属 exit 25/原生回调上下文；与 Lua/WASM 同表钩子/冲突；安全警告/信任提示。
-- **不夸大**：本报告尚未实现/未跑这些测试；以上为实施验收标准；Phase 0/1 后按实测更新估算与性能结论。
+- **不夸大**：Phase 0 的 PoC/基准已执行（`poc/rmod-lua/RESULTS.md`），但**尚未接入游戏运行时**、未测 Forge/WASM 钩子回调、未测移动端运行、未做 LuaJIT 嵌入/WAMR AOT；以上为 Phase 1/2 验收标准。
 
 ## 11. 决策与需要确认的问题（附建议默认）
 
-### 11.1 已确认（v3）
+### 11.1 已确认 + Phase 0 结论（v4）
 
 - **Forge 只原样保留**：继续加载 Forge 插件、继续内置 Forge 菜单/API；**不做桥接/扩展/互通**（不加 `forge_host_*`、不把 Forge 接入新 F1/事件/冲突页、不写适配器）。
 - **B+C 双轨**：**C 层 = 沙箱托管（Lua 5.4 轻量脚本为主力/默认 + WASM 编译型沙箱/重逻辑）**，跨 Windows/Linux/Android/鸿蒙；**B 层 = 原生桌面（Windows/Linux，深度/性能上限）**；C 层内部与 B 共享宿主核心、清单/配置/F1/冲突/命名点/管理页。
 - **Lua 作为轻量脚本层**：用户指定 Lua 是很好的选择；v3 采纳为 C 层主力/默认，零编译入门、手机端首选；WASM 保留作编译型/强沙箱/重逻辑；B 保留桌面深度。
-- **验收取舍**：C 层（Lua/WASM）修改深度**高于 Forge**（F1、宿主事件、托管钩子/冲突、客机访问、文件/存档等）；性能目标**优于 Forge**（基准实测；Lua 轻量逻辑/回调不慢于 Forge；重计算/高频交给 WASM/B）；低于原生 B 的深度/性能可接受。Forge 保持原样、不桥接。
+- **验收取舍**：C 层（Lua/WASM）修改深度**高于 Forge**（F1、宿主事件、托管钩子/冲突、客机访问、文件/存档等）；性能目标（Phase 0 实测）：**WASM fast-jit/AOT 与桌面 LuaJIT ≥ Forge JIT；Lua 5.4 ≥ Forge 解释器但 < Forge JIT**；重计算/高频交给 WASM/LuaJIT/B；低于原生 B 的深度/性能可接受。Forge 保持原样、不桥接。
 - **F1**：v1 现有页面加声明式行 + 独立 Runtime Mods 管理子视图；不混入现有数据模组/Forge 菜单；动态顶层 tab 后置。
 - **Lua 安全边界**：Lua 为受限脚本/轻量保护（权限/限额/pcall），**不是硬内存沙箱**；不受信/高保证用 WASM，桌面极限用 B。
+- **Phase 0 实测（2026-12-23）**：152 checks 通过；纯计算 WAMR fast-jit 6.2 / LuaJIT 5.2 / Forge JIT 13.3 / Lua 5.4 52–57 / WAMR interp 68 / Forge interp 78.5 / C 1.5 ns/iter；**Lua 5.4 只快于 Forge 解释器、慢于 Forge JIT；WASM fast-jit 与桌面 LuaJIT 快于 Forge JIT**。Lua 5.4 定位轻量/跨平台；重计算走 WASM fast-jit/AOT（移动需验证）；桌面是否加 LuaJIT 性能模式待确认（§11.2 #1/#12）。
 
 ### 11.2 待确认 / 建议默认（无特别偏好可按默认推进）
 
-1. **Lua 版本/引擎**：v1 采用 **Lua 5.4 官方 C 源码（MIT）** 直接嵌入/交叉编译；不默认 LuaJIT（移动 JIT/W^X/ARM 限制、与 5.4 语义差异）；LuaJIT 桌面加速作为 Phase 3 可选评估。**建议默认：Lua 5.4；v1 不开协程/不跨 host 调用 yield。**
+1. **Lua 版本/引擎（Phase 0 后需重新确认）**：Phase 0 实测 **Lua 5.4 纯计算（52–57 ns/iter）慢于 Forge JIT（13.3），只快于 Forge 解释器（78.5）**；系统 LuaJIT 实测 5.0–5.5 ns/iter（快于 Forge JIT），但未嵌入/未测 API 兼容与移动。建议：**Lua 5.4 保留跨平台/移动/兼容回退；桌面增加 LuaJIT 可选/默认性能模式（Phase 1 做兼容 spike：C API 适配、无 `utf8`、5.4 语义差异、沙箱/权限/限额、脚本兼容子集）；移动端重计算用 WASM AOT/fast-jit**。**请确认：桌面默认是否用 LuaJIT**（否则 Lua 5.4 + WASM/原生 B 承担重计算）。v1 不开协程/不跨 host yield。
 2. **Lua 信任/启用**：与 WASM 一样显式启用 + 首次权限/脚本说明确认 + `enabled.txt` + 管理页？签名/审核后是否允许自动启用？**建议默认：默认显式启用 + 权限清单确认；`trust.ini` 哈希后置；签名/审核后置；Lua 不因轻量而跳过权限确认。**
 3. **Lua API 形态**：`rm.*` 全局表 + 表参数调用（`rm.setting_bool{...}`/`rm.hook(point, phase, prio, fn)`）；v1 单 `main.lua`（SDK `rmod.lua` 辅助库）；多文件 `rm.include` 后置。**建议默认：按本报告 §7.4.4 语义；SDK 先随仓库提供 `sdk/runtime-mod/lua/`（文档/stub/示例/`rmod_check`）。**
 4. **SDK/语言顺序**：**Lua 第一优先**（零编译、示例/教程/文档先做）；随后 WASM 的 Rust + C/C++（同一 host API 语义）；AssemblyScript/Go/Zig、原生 B 模板后置。**建议默认：Lua → WASM(Rust/C++) → B 原生。**
-5. **WASM 运行时选型**：Phase 0/2 前用 PoC 对比 WAMR / Wasmtime（桌面）与 WAMR/wasmi（Android/OHOS 构建与性能），按“移动可行 + 性能达标 + 体积/启动可接受 + 许可”拍板；`.wasm`/ABI 不绑定运行时。**建议默认：WAMR 优先评估（移动/嵌入式/AOT），Wasmtime 作为桌面 JIT 候选；WASM 在 Lua MVP 后接入（Phase 2）。**
+5. **WASM 运行时选型（Phase 0 已缩小）**：**WAMR 2.3.0 fast-jit 已在 x86-64 实测 6.1–6.9 ns/iter（快于 Forge JIT）**；interp 63–68（慢于 Forge JIT）；Wasmtime 未构建、wasmi 未测。**下一步重点：WAMR AOT/`wamrc` 与 Android/OHOS fast-jit/AOT 可行性/性能**；Wasmtime 作为桌面 JIT 备选；`.wasm`/ABI 不绑定运行时。**建议默认：WAMR 为主候选（AOT 移动验证决定最终），Phase 2 正式接入。**
 6. **WASM ABI 形态**：最小自定义 `rm_*` imports/exports + 线性内存（不用 WASI 文件/网络）；还是 WASI/组件模型？**建议默认：自定义无 WASI 的最小 ABI（与 Lua 同一 host 能力/权限模型）。**
 7. **B 层原生交付时机**：Phase 1 同步还是 Phase 2 加入？**建议默认：Lua(MVP) → WASM 沙箱（Phase 2）→ B 原生（Phase 2 后半/并行）；C 先落地验证 F1/冲突/权限/跨平台/基准；若你希望桌面原生深度立刻可用，可并行 B 但工期/风险增加。**
 8. **权限默认集（Lua/WASM 共用）**：`ui.settings`、`guest.hooks`、`guest.memory.read`、`files.mod.read` 默认较安全；`guest.memory.write`、`patch.guest`、`guest.call`、`files.save.write`、`files.game.write`、`input`、`network` 高敏感需明确确认（v1 不提供网络 API）；raw guest write 默认关闭或仅高级权限。**建议默认：安全项仍列清单确认，高风险项逐项提示确认。**
 9. **F1 范围**：v1 现有页面加行 + Runtime Mods 管理子视图 + 每 Mod 设置子视图；自定义页面/浮窗（`RmUi` ABI）与动态顶层 tab Phase 2。**建议默认：按此。**
 10. **首批命名点**：`game.hit`、`game.monster.apply`、`game.monster.aggro`、`game.player.update`、`game.town.update`（已有端口钩子/结构较清晰，需实现时验证）；后续按社区需求增加 quest/菜单/道具等。**建议默认：先这几个 + 宿主事件表。**
-11. **移动端时间表/验证**：**Lua 嵌入在 Phase 1 先验证 Android（再 OHOS）**（纯 C，成本低）；WASM 运行时嵌入 Phase 2；OHOS 需工具链/设备才真验证，未验证前不宣称支持。**建议默认：Phase 1 Android/OHOS Lua spike + 桌面 MVP；Phase 2 正式移动端（Lua 先行、WASM 随后）；先 Android 后 OHOS。**
-12. **性能验收口径**：以代表性 Mod 逻辑/钩子路径的 **Forge vs Lua vs WASM（+ B 参照）** 基准为准；目标 Lua 轻量逻辑/事件/回调不慢于 Forge；WASM ≥ Forge（AOT/JIT 通常更好）；重计算/高频场景用 WASM/B；未达标不宣传“比 Forge 好”。**建议默认：Phase 0 先出 Lua vs Forge 基准；WASM 运行时选定后再补；移动端解释器/Lua 需实测并如实标注。**
+11. **移动端时间表/验证**：Phase 0 已用 NDK 交叉编译出 Android 29 AArch64 PIE（**未运行**，无设备/模拟器）；OHOS 无工具链未验证。**Lua 5.4 嵌入在 Phase 1 做 Android/OHOS 实机验证（若设备可用）；WASM 移动端必须验证 AOT/fast-jit（解释器 68 ns/iter 不够超过 Forge JIT 13.3）；OHOS 需工具链/设备才真验证，未验证前不宣称支持。**建议默认：先 Android 后 OHOS；Phase 2 正式移动端。
+12. **性能验收口径（Phase 0 已修正）**：纯计算已实测（§7.4.5）：**WAMR fast-jit 与桌面 LuaJIT ≥ Forge JIT**；**Lua 5.4 ≥ Forge 解释器但 < Forge JIT**；WAMR interp 也 < Forge JIT。新目标：WASM fast-jit/AOT + 桌面 LuaJIT 承担“≥ Forge JIT”；Lua 5.4 用于轻量/事件/F1/配置并保证 ≥ Forge 解释器；重计算/高频走 WASM/LuaJIT/B；**未测 Forge hook 回调/WASM host import 回调/LuaJIT 嵌入/移动端，Phase 1 补基准**；不笼统宣传“比 Forge 快”。
 13. **命名/目录/API 前缀**：`Relink Runtime Mods` / `runtime_mods/` / `kind = lua | wasm | native` / Lua `rm.*` / WASM `rm_*` / B `RmHost`。**建议默认：按本报告定稿。**
 14. **引擎模块**：保留独立（FSR4 等最早渲染用）；Phase 3 再评估是否并入 B 层 pre-render 阶段。**建议默认：保留独立。**
 15. **重启生效**：启用/停用/改顺序默认重启生效（Lua/WASM/B 一致；Lua 可设计更安全重载但 v1 先一致）；配置/设置项运行时生效。**建议默认：重启生效。**
@@ -879,7 +910,8 @@ MHGU_RUNTIME_MOD_EXPORT bool mhgu_runtime_mod_entry(const RmHost *host, RmMod *m
 - 调研附件（工作区 `.work/runtime-mod-api/`，不随仓库提交）：`forge-audit.md`（Forge 限制/冲突逐项审计，78 个 HLE 名、A–M 冲突分类、who-wins 表）；`runtime-seams.md`（钩子/事件/F1/加载器/崩溃接缝与行号）；`ecosystem-design.md`（冲突语义/Forge 共存/生态细化/候选命名点）。本报告已合并其中修正。
 - **Lua**：Lua 5.4 官方实现（MIT；C 源码可 vendor/交叉编译；约 30 余个 C 源文件）为 v3 轻量脚本方案；LuaJIT（MIT，桌面加速候选）仅作后续评估，移动 JIT/W^X/语义差异未验证；本仓库尚无 Lua 源码/嵌入/基准，Phase 0 必须实测（§7.4.2/§7.4.5）。
 - WASM 运行时候选（WAMR/Wasmtime/wasmi/Wasmer/wasm3）的许可/平台/特性为通用工程知识，**尚未在本仓库/本地环境实测**；Phase 0 必须以桌面构建 + Android/OHOS 构建/基准结果为准再拍板（§7.4.3）。Forge 限制/冲突/接缝的事实来自本仓库源码审计。
-- 与 Lua/WASM 运行库相关的体积/许可/构建集成需在 Phase 0/1 实测（Lua 5.4 MIT；WASM 运行时按选定项目许可纳入 `dist`/第三方声明）；本报告不宣称已有性能/体积数据。
+- 与 Lua/WASM 运行库相关的体积/许可/构建集成需在 Phase 0/1 实测（Lua 5.4 MIT；WASM 运行时按选定项目许可纳入 `dist`/第三方声明）。
+- **Phase 0 产物**：`poc/rmod-lua/`（PoC 源码/测试/基准，`RESULTS.md`）；`poc/rmod-wasm/`（WAMR 2.3.0 嵌入 spike）；`poc/forge-bench/`（真实游戏内 Forge 2.0.0 基准插件）；`third_party/lua/`（Lua 5.4.8 MIT 源码，未改）。WAMR 源码/Forge preset 仅在本地 `.work/phase0/`，未提交；Phase 1 需把 Forge 测试夹具/WAMR 版本/许可正式纳入仓库。
 
 ## 13. 端到端示例（目标形态示意）
 
@@ -997,14 +1029,19 @@ bool mhgu_runtime_mod_entry(const RmHost *host, RmMod *mod) {
 - 新增（B 层，Phase 2 后半/并行）：`runtime/runtime_mod_native.c`（LoadLibrary/dlopen、API gate、崩溃归属）；`sdk/runtime-mod/native/`（C/C++ 模板/示例）；`tests/test_rmod_native.c`。
 - 修改：`runtime/main.c`（`runtime_mods_load`/`runtime_mods_guest_ready` 时机；`runtime_mods_make_dir`/`enabled.txt`；桌面 B、C 全平台；移动端 C）；`runtime/dispatch.c`/`cpu.h`（`g_fnhook` 复用、RM 动态注册表、fnhook_enter/next/diverts、位维护；**不改 `FN_ENTER`**）；`runtime/interp.c`/`interp_jit.h`（指令钩子/强制解释/动态 ranges/入口分流，Phase 2）；`runtime/settings_panel.cpp`（`Row` 注入、`dirty/save/reset`、Runtime Mods 管理子视图入口、`View::RmPage` Phase 2）；`runtime/overlay.cpp`/`overlay.h`（通知/浮窗/输入仲裁 Phase 2）；`runtime/services/fs.c`/`romfs.c`/`hle.h`（文件/SDK/存档事件）；`runtime/exitcode.c`/`exitcode.h`/`docs/EXIT-CODES.md`（exit 25 仅 B 层原生崩溃；C trap 不退出）；`Makefile`（WASM 运行时依赖/源文件/`test-rmod-*`/`example-rmod-*`、`dist.py` 打包/许可）；`android/`/`ohos/` 构建集成（C 层 WASM 运行时随包）；`README*.md`、`docs/ENGINE-MODULES.md`、`docs/SETTINGS_UI.md`、`modmaker-guidance.md`（定位/文档）。
 
-## 14. 下一步建议
+## 14. 下一步建议（Phase 0 已结束 → Phase 1）
 
-1. 已确认方向：**B+C 双轨（C = Lua 轻量脚本为主 + WASM 编译型沙箱；B = 原生桌面）、Forge 只原样保留不桥接**；其余细节按 §11.2 建议默认推进即可（Lua API/限额、WASM 运行时选型、权限、B 层时机、移动端时间表等可在 Phase 0/1 实测后调整）。如需改默认值请直接指出。
-2. 建议下一步做 **Phase 0 PoC（约 1–2 周）**，**Lua 先行**：
-   - 嵌入 **Lua 5.4** 到一个小型宿主测试程序，验证受限库/权限/内存+指令+墙钟限额/`pcall` 错误隔离/线程归属（C shim 防 longjmp 穿 C++ 帧）；写一个最小 `rm.*` host API；
-   - 用 Lua 写最小测试 Mod：加一条 F1 行（先用无头设置测试桩）、在 `game.hit` 等测试点注册 AROUND/BEFORE，与另一个 Lua Mod 同点共存；再加一个“补丁重叠冲突”用例；
-   - 用同一逻辑写 Forge 等价测试插件/解释器基准，测 **Lua vs Forge** 的性能/启动数据；并做最小“错误/死循环/trap 不崩游戏”验证；
-   - 并行 spike：WAMR/Wasmtime/wasmi 桌面嵌入（ABI/权限/trap）；Android/OHOS Lua 交叉编译可行性（无 OHOS 工具链/设备则标记未验证，不宣称支持）。
-3. Phase 0 通过后进入 **Phase 1（C-Lua MVP）**：真实 `runtime_mod_api`/`runtime_mod*.c`/`rm_lua*.c`、F1 声明式行 + Runtime Mods 管理子视图、托管钩子/补丁/冲突/事件、客机 `rm.*` API、Lua SDK/模板/示例、无头测试与 Forge 共存回归、Lua vs Forge 基准；Phase 2 再加入 WASM 沙箱、B 原生与 Android/OHOS 正式集成。
+1. **Phase 0 已完成**（2026-12-23）：`poc/rmod-lua` 152 checks 通过；真实游戏内 Forge JIT/解释器基准；WAMR x86-64 fast-jit/interp spike；Android 交叉编译（未运行）；OHOS 未验证。完整数据/限制见 `poc/rmod-lua/RESULTS.md`。
+2. **需你确认一个性能决策**：Phase 0 发现 **Lua 5.4 纯计算慢于 Forge JIT（52–57 vs 13.3 ns/iter），只快于 Forge 解释器（78.5）；WAMR fast-jit（6.2）与桌面 LuaJIT（5.2）快于 Forge JIT**。建议：
+   - **桌面** `kind=lua` 增加 **LuaJIT 性能模式（可选或默认）**，Lua 5.4 保留跨平台/移动/兼容回退；Phase 1 做 LuaJIT 嵌入/API 兼容/沙箱/基准 spike；
+   - **重计算/移动端** 走 **WASM fast-jit/AOT**（WAMR AOT 与 Android/OHOS 验证是 Phase 1/2 关键）；
+   - Lua 5.4 定位轻量/事件/F1/配置，不宣传纯计算 ≥ Forge JIT。
+   若你更希望“Lua 5.4 单运行时、不引入 LuaJIT”，也可以接受“重计算用 WASM/B”；请告知偏好。
+3. **Phase 1 建议范围**（约 4–6 周）：
+   - 真实宿主接入：`runtime/mod_api`/清单/`enabled.txt`/信任/配置/日志；`FN_ENTER`/g_fnhook 托管层（不改 `FN_ENTER`）、真实命名点/事件、Runtime Mods 管理子视图、真实 F1 行（8 语言）、补丁/冲突 UI 入口、崩溃归属；
+   - Lua 5.4 SDK/示例/模板/测试（`test-rmod-*`、`rmod_check`）、Forge 共存回归；**Phase 0 遗留基准**：Forge hook 回调夹具、WAMR 托管钩子回调、LuaJIT 兼容 spike（若确认）、WAMR AOT/Android 构建；
+   - Android 真机/模拟器验证（若有设备）；OHOS 工具链获取后再做。
+4. Phase 2：C-WASM 正式接入（WAMR AOT/fast-jit + 权限/限额/trap/SDK）、B 原生桌面层、移动端正式验证、自定义 UI/指令钩子/文件/存档/事件、混合包。
+5. Phase 3：Lua 教程/示例/生态、WASM 多语言 SDK、签名/审核/分发、LuaJIT 桌面加速/Lua-on-WASM 评估。
 
-> 本报告为研究/设计草案；代码行号/上限来自当前仓库（`d8e22a5` 之后的工作树）；本轮仅更新设计文档，未修改运行时代码、未实现/未跑基准。
+> 本报告为研究/设计草案；代码行号/上限来自当前仓库（`d8e22a5` 之后的工作树）。Phase 0 已添加独立 PoC/基准（`poc/`、`third_party/lua/`），**尚未修改游戏运行时源码/未接入真实游戏**；Phase 0 数据见 `poc/rmod-lua/RESULTS.md`。
