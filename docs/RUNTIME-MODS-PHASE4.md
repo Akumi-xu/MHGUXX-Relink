@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 20：示例整合（已落地）**：`examples/mod-weapon` 增加 F1 动作行 `Open Relink Blade page`（`setting_action` → `game.update` 置 `want_page` → `rm.ui_page` 整页视图）：整页内显示图标/模组名/`mod piece id 0x7f01`/base id/进度条/本地猎人状态、`Equip Relink Blade`（置 `want_equip` 由游戏线程应用）、`Unequip`、`Close Page`；与面板/动作行并存。`luajit` 语法检查通过、`rmod_check` 0 error/0 warning、`test-rmod-sdk` 通过；461 checks 不变；未启动真实游戏（页面交互与 `f1-page` 同机制，后者已截图验证）。
 - **P4 目标轮 19：收尾状态表**：`docs/RUNTIME-MODS-STATUS.md` 增加“目标项逐项状态”表（1 ✅ / 2 ✅ / 3 ✅* / 4 ⚠️（原生名称/图标/模型/数值表 + 真实 save 实机外部）/ 5 ✅*（实机外部）/ 6 ✅ / 7 ✅）；461 checks 双后端、`make ci`、valgrind 385 checks/0 errors/0 lost、bench-runtime-mod 已复验；未再启动真实游戏。
 - **P4 目标轮 18：基准复验（无头，已落地）**：`make bench-runtime-mod`（2026-12-24）：baseline original 2.6 ns/call；BEFORE Lua ×1 **81.0**、×2 **153.4**；AROUND Lua call_next ×1 **124.1**、×2 **291.1**；AROUND native ×1 **47.9**、native+Lua **164.5** ns/call（stub dispatch；不含 Forge detour）。与早期（Lua AROUND 195 / native 120）相比无回退/更快；本轮未启动真实游戏（`bench-hooks-game` 属真实游戏基准，留待批量实机轮）。
 - **P4 目标轮 17：泄漏/基线复验（已落地）**：

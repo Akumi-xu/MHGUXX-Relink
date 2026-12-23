@@ -101,7 +101,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4 目标轮 18 基准复验（本轮）**：`bench-runtime-mod`：base 2.6；BEFORE Lua 81/153；AROUND Lua 124/291；AROUND native 48；native+Lua 165 ns/call（无回退）；未启动真实游戏。
+- **P4 目标轮 20 示例整合（本轮）**：`mod-weapon` 增加 F1 `Open Relink Blade page` → `rm.ui_page` 整页（图标/状态/Equip/Unequip/Close），与面板/动作行并存；rmod_check + sdk 通过；461 checks 不变。
+- **P4 目标轮 18 基准复验（上轮）**：`bench-runtime-mod`：base 2.6；BEFORE Lua 81/153；AROUND Lua 124/291；AROUND native 48；native+Lua 165 ns/call（无回退）；未启动真实游戏。
 - **P4 目标轮 17 泄漏/基线复验（上轮）**：`list_scan` 改调用方缓冲；valgrind 385 checks/0 errors/definite+indirect+possible lost=0，still reachable 3,821B/8 blocks（native 探针 loader 状态，非泄漏）；461 checks 双后端；SDK 8 示例 0 error/0 warning。
 - **P4 目标轮 16 真实 save 布局调查（上轮）**：标题界面 `manager` 可读但装备表全 0（`mgr+0x38/0x5c/0x60/0x1c/...=0`），`lookup(7,1..3)=0`；探针已加 manager 表字段 + `[p]/[p+0x64]` 快照，真实布局需项目方 save 跑 `scripts/validate_mod_weapon.sh` 确认；461 checks 不变。
 - **P4 目标轮 15 枚举分页（上轮）**：Lua `romfs_list/asset_list/data_list(dir[,offset[,max]])`（max≤4096）；`romfs-test` 分页断言；461 checks 双后端。

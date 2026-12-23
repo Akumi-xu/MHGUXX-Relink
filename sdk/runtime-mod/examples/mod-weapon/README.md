@@ -8,3 +8,7 @@
 - F1 → 模组：`Equip Relink Blade` / `Unequip Relink Blade` 动作；面板也有按钮与状态。
 - 真实限制：游戏原生菜单仍显示基础武器的名字/图标（未改文本/图标表）；装备后存档会记下 `0x7f01`，禁用 mod 后原版会视为未知武器——请备份存档；
   没有 save/实机战斗时真实装备路径由项目方验证；无头测试覆盖 lookup 重写/克隆/补丁/装备与卸载恢复。
+
+## F1 整页视图（`rm.ui_page`）
+
+示例同时注册 `Open Relink Blade page` 动作行：点击后由 `game.update` 打开 `rm.ui_page` 整页视图（图标、模组身份、状态、进度条、`Equip Relink Blade`/`Unequip`/`Close Page`）；与常驻面板并存，演示 F1 动作行 + 整页视图 + 模组武器内容 API 的组合。
