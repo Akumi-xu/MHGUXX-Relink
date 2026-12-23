@@ -49,3 +49,16 @@ Observed (2026-12-23, i7-10750H):
 - Timing resolution is 1 ms from log timestamps; single run per mode; warmup 2 calls before the bracket. Values are ±~2%, adequate for an order-of-magnitude Phase 0 comparison only.
 - `--target=armv7a-none-eabi` + clang/lld was used because `arm-none-eabi-gcc` was not installed; the presets come from the local plugin project. No Forge code or preset is modified; no bridge is added.
 - The game process ignores SIGTERM while running in this environment; Phase 0 used `timeout -s KILL` and cleaned up.
+
+## Hook-callback benchmark (Phase 1, `plugin_hook.c`)
+
+`plugin_hook.c` measures `forge_hook_create` on `game.reaction.rank` (main+0x67254; arg 0):
+- `plain`: plugin calls the target 2,000,000 times before hooking (baseline direct call);
+- `hooked`: after `forge_hook_create(g_hookmem, target, detour, &orig)`, the same 2M calls go through Forge's entry hook (`ldr pc`), the interpreted ARM detour (counter + call original trampoline) and the original.
+Host log timestamps (2026-12-23, same machine, JIT on):
+- plain: 26.293 → 26.324 = **31 ms / 2M = 15.5 ns/call**
+- hooked: 26.324 → 26.448 = **124 ms / 2M = 62.0 ns/call**
+- Forge entry-hook detour overhead ≈ **46.5 ns/call** (entry hook + interpreted detour + trampoline; 1 ms log resolution).
+Built like `plugin.c` (ARMv7 clang + lld + `elf_to_nro.py`; the presets (`crt0.s`, `switch32.ld`) come from the local plugin project and are not committed; the NRO is not committed). The hook `out` argument is the first parameter: `forge_hook_create(out_mem, target, detour, &original)`.
+
+Caveat: different call paths from the RM hook benchmark (`tests/bench_runtime_mod.c` is host-stub `runtime_mod_hook_enter`: Lua AROUND 194.6 / native 120 ns/call over 2.8 ns stub original); both are order-of-magnitude figures, not a same-harness A/B. Forge's interpreted detour is cheaper than a Lua/native managed hook here; RM's value is the managed chain/args/conflicts, not lower hook latency.
