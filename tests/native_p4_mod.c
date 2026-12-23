@@ -20,6 +20,9 @@ static void on_frame(const RmHostApi *api, void *user, const char *name, double 
     float x = 0, y = 0, dx = 0, dy = 0; uint32_t btn = 0; int inside = 0;
     api->input_mouse(api, &x, &y, &btn, &inside, &dx, &dy);
     int down = api->input_down(api, 44), pr = api->input_pressed(api, 44), pad = api->input_down(api, 0x2000);
+    float slx = 0, sly = 0, srx = 0, sry = 0, tx = 0, ty = 0;
+    api->input_sticks(api, &slx, &sly, &srx, &sry);
+    int touch = api->input_touch(api, &tx, &ty);
     api->input_mouse_free(api, 1);
     // v10 guest arena + ARM execution (headless stub sums args; real game executes mov/bx-lr bytes)
     uint32_t ga = api->guest_alloc(api, 64), gout = 0;
@@ -33,7 +36,8 @@ static void on_frame(const RmHostApi *api, void *user, const char *name, double 
         api->guest_free(api, ga);
     }
     char msg[220];
-    snprintf(msg, sizeof msg, "down=%d pressed=%d key=%s mouse=%.1f/%u/%d btn2=%d guest=%d/%u", down, pr, kp ? key : "-", x, btn, inside, pad, gok, gout);
+    snprintf(msg, sizeof msg, "down=%d pressed=%d key=%s mouse=%.1f/%u/%d btn2=%d guest=%d/%u sticks=%.1f/%.1f/%.1f/%.1f touch=%d/%.0f/%.0f",
+             down, pr, kp ? key : "-", x, btn, inside, pad, gok, gout, slx, sly, srx, sry, touch, tx, ty);
     api->notify(api, "native-p4", msg);
     api->input_mouse_free(api, 0);
 }

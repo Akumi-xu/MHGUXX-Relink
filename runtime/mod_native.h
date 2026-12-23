@@ -43,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 11
+#define RM_NATIVE_API_VERSION 12
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -167,6 +167,9 @@ struct RmHostApi {
     int (*asset_list_at)(const RmHostApi *api, const char *dir, int index, char *out, int outsz);
     int (*data_list_count)(const RmHostApi *api, const char *dir);
     int (*data_list_at)(const RmHostApi *api, const char *dir, int index, char *out, int outsz);
+    // P4 (v12): input axes: sticks (-1..1: left x,y, right x,y) and touch (screen pixels 1280x720)
+    void (*input_sticks)(const RmHostApi *api, float *lx, float *ly, float *rx, float *ry);
+    int (*input_touch)(const RmHostApi *api, float *x, float *y);
     int (*ui_texture_file)(const RmHostApi *api, const char *path);  // PNG/JPEG/... RGBA texture handle
     int (*ui_texture_raw)(const RmHostApi *api, const void *rgba, int w, int h);
     void (*ui_texture_destroy)(int handle);

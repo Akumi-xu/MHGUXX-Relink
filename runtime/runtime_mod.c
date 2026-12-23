@@ -202,6 +202,9 @@ struct RmHost {
     float mouse_x, mouse_y, mouse_dx, mouse_dy;
     uint32_t mouse_buttons, mouse_prev;
     int mouse_inside;
+    float stick_lx, stick_ly, stick_rx, stick_ry;
+    int touch_down;
+    float touch_x, touch_y;
     uint64_t next_seq;
     uint64_t next_call_id;
     RmCall *call_stack[RM_MAX_CALL_DEPTH];
@@ -2944,6 +2947,10 @@ static int n_asset_list_count(const RmHostApi *api, const char *dir) { RmMod *m 
 static int n_asset_list_at(const RmHostApi *api, const char *dir, int i, char *out, int outsz) { RmMod *m = native_api_mod(api); return m ? rm_host_asset_list_at(m, dir, i, out, outsz) : 0; }
 static int n_data_list_count(const RmHostApi *api, const char *dir) { RmMod *m = native_api_mod(api); return m ? rm_host_data_list_count(m, dir) : 0; }
 static int n_data_list_at(const RmHostApi *api, const char *dir, int i, char *out, int outsz) { RmMod *m = native_api_mod(api); return m ? rm_host_data_list_at(m, dir, i, out, outsz) : 0; }
+static void n_input_sticks(const RmHostApi *api, float *lx, float *ly, float *rx, float *ry) {
+    (void)api; rm_host_input_sticks(lx, ly, rx, ry);
+}
+static int n_input_touch(const RmHostApi *api, float *x, float *y) { (void)api; return rm_host_input_touch(x, y); }
 static int n_save_read(const RmHostApi *api, const char *rel, void **out, int *len, int max) { (void)api; return rm_host_save_read(rel, out, len, max); }
 static int n_save_write(const RmHostApi *api, const char *rel, const void *data, int len) { (void)api; return rm_host_save_write(rel, data, len); }
 static int n_save_delete(const RmHostApi *api, const char *rel) { (void)api; return rm_host_save_delete(rel); }
@@ -3270,6 +3277,8 @@ static void init_native_api(void) {
     g_native_api.asset_list_at = n_asset_list_at;
     g_native_api.data_list_count = n_data_list_count;
     g_native_api.data_list_at = n_data_list_at;
+    g_native_api.input_sticks = n_input_sticks;
+    g_native_api.input_touch = n_input_touch;
     g_native_api.input_down = n_input_down;
     g_native_api.input_pressed = n_input_pressed;
     g_native_api.input_released = n_input_released;
@@ -4237,10 +4246,30 @@ void rm_host_input_mouse(float *x, float *y, uint32_t *buttons, int *inside, flo
 }
 void rm_host_input_mouse_free(int v) { host_input_set_mouse_free(v != 0); }
 int rm_host_input_mouse_free_state(void) { return host_input_mouse_free() ? 1 : 0; }
+static float stick_norm(int32_t v) { float f = (float)v / 32767.0f; return f < -1.0f ? -1.0f : f > 1.0f ? 1.0f : f; }
+void rm_host_input_sticks(float *lx, float *ly, float *rx, float *ry) {
+    if (lx) *lx = H->stick_lx;
+    if (ly) *ly = H->stick_ly;
+    if (rx) *rx = H->stick_rx;
+    if (ry) *ry = H->stick_ry;
+}
+int rm_host_input_touch(float *x, float *y) {
+    if (!H->touch_down) return 0;
+    if (x) *x = H->touch_x;
+    if (y) *y = H->touch_y;
+    return 1;
+}
 static void input_snapshot(void) {
     HostMouse m;
     memset(&m, 0, sizeof m);
     host_input_rm_mouse(&m);
+    int32_t st[4] = {0, 0, 0, 0};
+    forge_rm_input_sticks(st);
+    H->stick_lx = stick_norm(st[0]); H->stick_ly = stick_norm(st[1]);
+    H->stick_rx = stick_norm(st[2]); H->stick_ry = stick_norm(st[3]);
+    float tx = 0, ty = 0;
+    H->touch_down = forge_rm_input_touch(&tx, &ty);
+    H->touch_x = tx; H->touch_y = ty;
     H->mouse_x = m.x; H->mouse_y = m.y; H->mouse_inside = m.inside ? 1 : 0;
     H->mouse_dx = m.dx; H->mouse_dy = m.dy;
     H->mouse_prev = H->mouse_buttons;

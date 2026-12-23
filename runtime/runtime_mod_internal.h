@@ -132,6 +132,8 @@ int rm_host_input_released(int code);
 int rm_host_input_key_pressed(char *out, int outsz);
 void rm_host_input_mouse(float *x, float *y, uint32_t *buttons, int *inside, float *dx, float *dy);
 void rm_host_input_mouse_free(int v);
+void rm_host_input_sticks(float *lx, float *ly, float *rx, float *ry);
+int rm_host_input_touch(float *x, float *y);
 int rm_host_input_mouse_free_state(void);
 int rm_host_net_tcp_connect(const char *host, int port, int timeout_ms);
 int rm_host_net_tcp_listen(int port, int *out_port);

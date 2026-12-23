@@ -67,6 +67,12 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 6：摇杆/触摸轴（已落地）**：`runtime/forge.c` 导出 `forge_rm_input_sticks`/`forge_rm_input_touch`（与 Forge `forge_input_getStickL/R/getTouch` 同源：`in_sticks[4]` 原始值、`touch_down/touch_x/y`）；`runtime_mods_frame` 每帧快照归一化（-1..1）与触摸坐标；三后端：
+  - Lua：`rm.input_sticks()` → `{lx,ly,rx,ry}`（-1..1）；`rm.input_touch()` → `x,y`（屏幕像素 1280×720）或 nil；
+  - native ABI **v12**：`input_sticks(api,&lx,&ly,&rx,&ry)`、`input_touch(api,&x,&y)`（返回 1/0）；
+  - WASM：`rm_input_sticks(double*,double*,double*,double*)`、`rm_input_touch(double*,double*)`（返回 1/0）。
+  - 测试：`input-test` 扩展（sticks=-1/0/1/0、touch=320/240 → 位掩码 1023）；`native_p4_mod` 通知含 `sticks=-1.0/0.0/1.0/0.0 touch=1/320/240`；`wasm_p4_mod` input-ok 含轴条件；`test-runtime-mod` **442 checks** 双后端（检查数不变，断言替换）。
+  - 仍缺：Android native/资源 UI；Windows 运行时实机；F1 整页；武器深水区。
 - **P4 目标轮 5：网络 Windows 编译路径（已落地）**：`runtime/runtime_mod_net.c` 去掉 Windows 的 "not supported" 桩，改为 winsock2：
   - `WSAStartup` 延迟初始化、`closesocket`、`WSAGetLastError` + `FormatMessageA` 错误串、`ioctlsocket(FIONBIO)`、`select`、`inet_pton/getaddrinfo`、`SO_REUSEADDR/SO_ERROR` 的 winsock 签名；锁在 Windows 用 `CRITICAL_SECTION`，POSIX 仍 `pthread_mutex_t`（不再依赖 Windows 的 pthread 头，任何 mingw 交叉工具链可编）。
   - 验证：Linux `make -j4` 对象编译无警告；`x86_64-w64-mingw32-gcc -c -Wall ... runtime_mod_net.c` 无警告；与带 `rm_host_set_error` 桩的 loopback 测试程序链接 `-lws2_32` 成功（`/tmp/win_net_test.exe`）；本环境无 wine/Windows，**Windows 运行时实机未跑**（外部验证）；Linux `test-runtime-mod` 仍 442 checks 双后端。

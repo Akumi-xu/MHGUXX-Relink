@@ -986,6 +986,24 @@ static int l_keybind_set(lua_State *L) {
     return 1;
 }
 
+static int l_input_sticks(lua_State *L) {
+    float lx = 0, ly = 0, rx = 0, ry = 0;
+    rm_host_input_sticks(&lx, &ly, &rx, &ry);
+    lua_newtable(L);
+    lua_pushnumber(L, (lua_Number)lx); lua_setfield(L, -2, "lx");
+    lua_pushnumber(L, (lua_Number)ly); lua_setfield(L, -2, "ly");
+    lua_pushnumber(L, (lua_Number)rx); lua_setfield(L, -2, "rx");
+    lua_pushnumber(L, (lua_Number)ry); lua_setfield(L, -2, "ry");
+    return 1;
+}
+static int l_input_touch(lua_State *L) {
+    float x = 0, y = 0;
+    if (!rm_host_input_touch(&x, &y)) { lua_pushnil(L); return 1; }
+    lua_pushnumber(L, (lua_Number)x);
+    lua_pushnumber(L, (lua_Number)y);
+    return 2;
+}
+
 static int l_input_key_pressed(lua_State *L) {
     char buf[64];
     if (!rm_host_input_key_pressed(buf, (int)sizeof buf)) { lua_pushnil(L); return 1; }
@@ -1279,6 +1297,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"input_released", l_input_released},
         {"input_mouse", l_input_mouse},
         {"input_mouse_free", l_input_mouse_free},
+        {"input_sticks", l_input_sticks},
+        {"input_touch", l_input_touch},
         {"input_key_pressed", l_input_key_pressed},
         {"keybind_rows", l_keybind_rows},
         {"keybind_get", l_keybind_get},

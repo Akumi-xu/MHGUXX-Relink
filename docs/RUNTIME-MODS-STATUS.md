@@ -80,7 +80,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4 目标轮 5 Windows socket 编译路径（本轮）**：`runtime_mod_net.c` winsock2 实现（WSAStartup/CRITICAL_SECTION/select/非阻塞/错误串）；mingw 交叉编译 + `-lws2_32` 链接通过；无 Windows 运行时验证（外部）；Linux 442 checks。
+- **P4 目标轮 6 摇杆/触摸轴（本轮）**：`rm.input_sticks/input_touch`（Lua）、native v12 `input_sticks/touch`、WASM `rm_input_sticks/touch`；forge.c 同源导出；input/native_p4/wasm_p4 测试；442 checks 双后端。
+- **P4 目标轮 5 Windows socket 编译路径（上轮）**：`runtime_mod_net.c` winsock2 实现（WSAStartup/CRITICAL_SECTION/select/非阻塞/错误串）；mingw 交叉编译 + `-lws2_32` 链接通过；无 Windows 运行时验证（外部）；Linux 442 checks。
 - **P4 目标轮 4 存档事务（上轮）**：Lua `save_tx_begin/write/delete/commit/discard/status/recover`（staged tmp、manifest+bak 回滚/崩溃恢复）；`save-tx-test` + `save-tx-recover` → 442 checks 双后端；native/WASM 未暴露；不经过游戏 nn::fs 挂载/锁。
 - **P4 目标轮 3 C 版 content 库（上轮）**：`sdk/runtime-mod/lib/content_c.h`（native + WASM）；`native_weapon_mod`/`wasm_weapon_mod` + `test_native_weapon`/`test_wasm_weapon`：lookup 0x7f01→clone+patch→equip(look=3)→恢复；431 checks 双后端；单实例限制。
 - **P4 目标轮 2 三后端枚举（上轮）**：native v11 + WASM `romfs/asset/data list` imports；native/wasm 探针实测；419 checks 双后端；真实游戏覆盖/枚举已验；仍缺 C content 库/存档事务/武器深水区/Android/摇杆/Windows/F1 整页。

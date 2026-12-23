@@ -460,6 +460,24 @@ static void n_input_mouse(wasm_exec_env_t env, uint64_t *args) {
     if (ob) *ob = buttons; if (oi) *oi = inside;
     native_raw_set_return(0);
 }
+static void n_input_sticks(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, lxp, args); native_raw_get_arg(uint32_t, lyp, args);
+    native_raw_get_arg(uint32_t, rxp, args); native_raw_get_arg(uint32_t, ryp, args);
+    float lx = 0, ly = 0, rx = 0, ry = 0;
+    rm_host_input_sticks(&lx, &ly, &rx, &ry);
+    double *ox = wasm_out(lxp, 8), *oy = wasm_out(lyp, 8), *orx = wasm_out(rxp, 8), *ory = wasm_out(ryp, 8);
+    if (ox) *ox = lx; if (oy) *oy = ly; if (orx) *orx = rx; if (ory) *ory = ry;
+    native_raw_set_return(0);
+}
+static void n_input_touch(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, xp, args); native_raw_get_arg(uint32_t, yp, args);
+    float x = 0, y = 0; int down = rm_host_input_touch(&x, &y);
+    double *ox = wasm_out(xp, 8), *oy = wasm_out(yp, 8);
+    if (down && ox) *ox = x; if (down && oy) *oy = y;
+    native_raw_set_return(down ? 1u : 0u);
+}
 static void n_input_mouse_free(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, v, args);
     rm_host_input_mouse_free((int)v); native_raw_set_return(0);
@@ -1103,6 +1121,8 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_input_key_pressed", (void *)n_input_key_pressed, NULL, NULL},
     {"rm_input_mouse", (void *)n_input_mouse, NULL, NULL},
     {"rm_input_mouse_free", (void *)n_input_mouse_free, NULL, NULL},
+    {"rm_input_sticks", (void *)n_input_sticks, NULL, NULL},
+    {"rm_input_touch", (void *)n_input_touch, NULL, NULL},
     {"rm_keybind_rows_count", (void *)n_keybind_rows_count, NULL, NULL},
     {"rm_keybind_row", (void *)n_keybind_row, NULL, NULL},
     {"rm_keybind_get", (void *)n_keybind_get, NULL, NULL},

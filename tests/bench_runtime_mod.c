@@ -24,6 +24,11 @@ int rm_ui_texture_create_raw(const void *rgba, int w, int h) { (void)rgba; (void
 void rm_ui_texture_destroy(int handle) { (void)handle; }
 void rm_ui_textures_reset(void) {}
 // P4.3 input stubs (the real ones are in runtime/host_input.c)
+static int32_t g_in_sticks[4];
+static int g_in_touch;
+static float g_in_touch_x, g_in_touch_y;
+void forge_rm_input_sticks(int32_t out[4]) { for (int i = 0; i < 4; i++) out[i] = g_in_sticks[i]; }
+int forge_rm_input_touch(float *x, float *y) { if (!g_in_touch) return 0; if (x) *x = g_in_touch_x; if (y) *y = g_in_touch_y; return 1; }
 static int g_in_codes[8], g_in_n;
 static int g_in_key;
 static HostMouse g_in_mouse;

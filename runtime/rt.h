@@ -162,6 +162,9 @@ int host_input_rm_key_take(void);           // first key/mouse/wheel pressed sin
 const char *host_input_key_name(int code);  // [Keybinds] name (keyboard/mouse/wheel); "" if none
 int host_input_key_code(const char *name);  // inverse; 0 if unknown
 int host_input_held(int *out, int max);     // inputs down now (runtime/host_input.c; also settings_panel.h)
+// P4.3 input axes for Runtime Mods (runtime/forge.c: the pad's sticks / first touch, as Forge sees them)
+void forge_rm_input_sticks(int32_t out[4]);  // raw -32768..32767: left x,y, right x,y
+int forge_rm_input_touch(float *x, float *y); // 1 when a finger is down; screen pixels (1280x720)
 // [Keybinds] rows for Runtime Mods (P4.3; Forge forge_input_*Keybind parity): 1 ok, 0 none/invalid, -1 no such row.
 int host_input_bind_get(const char *row, char *out, int outsz);  // the player's own keys for the row
 int host_input_bind_mod(const char *row, char *out, int outsz);  // what a mod set for the row (0: none)

@@ -190,6 +190,7 @@ local key = rm.input_key_pressed()   -- 本帧首个按键/鼠标/滚轮（如 "
 rm.input_mouse_free(true)            -- 鼠标交给 mod 当指针（不被游戏捕获、点击不给游戏）；用完设 false
 ```
 - 键名：`Space`、`W`、`Mouse Left`、`Wheel Up` 等（`config_key_name` 约定）；手柄：`Pad A/B/X/Y/L/R/ZL/ZR/LStick/RStick/Plus/Minus/Up/Down/Left/Right`；也可传原始 code（`rm.input_down(44)`）。`input_pressed/released` 由逐帧快照与前一帧比较得出。
+- **摇杆/触摸（P4，本轮）**：`rm.input_sticks()` → `{lx,ly,rx,ry}`（-1..1，左/右摇杆，含死区/映射后的宿主轴）；`rm.input_touch()` → `x,y`（1280×720 屏幕像素）或 nil；native v12 `input_sticks/input_touch`；WASM `rm_input_sticks/rm_input_touch`；在钩子/事件/动作/UI 回调中读取（每帧快照）。
 - **键位行（Forge `forge_input_*Keybind` 对等）**：
 ```lua
 local rows = rm.keybind_rows()            -- {"MoveUp",...,"B",...,"ItemRight"}（23 行，同 [Keybinds]）

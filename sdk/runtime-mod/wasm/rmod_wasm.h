@@ -48,6 +48,8 @@ RM_IMPORT("rm_input_released") extern int rm_input_released(int code);
 RM_IMPORT("rm_input_key_pressed") extern int rm_input_key_pressed(char *out, int outsz);
 RM_IMPORT("rm_input_mouse") extern void rm_input_mouse(double *x, double *y, unsigned int *buttons, int *inside, double *dx, double *dy);
 RM_IMPORT("rm_input_mouse_free") extern void rm_input_mouse_free(int free_mouse);
+RM_IMPORT("rm_input_sticks") extern void rm_input_sticks(double *lx, double *ly, double *rx, double *ry);
+RM_IMPORT("rm_input_touch") extern int rm_input_touch(double *x, double *y);
 RM_IMPORT("rm_keybind_rows_count") extern int rm_keybind_rows_count(void);
 RM_IMPORT("rm_keybind_row") extern int rm_keybind_row(int index, char *out, int outsz);
 RM_IMPORT("rm_keybind_get") extern int rm_keybind_get(const char *row, int rl, char *out, int outsz);

@@ -1374,6 +1374,14 @@ HLE_FUNC("forge_input_getKeyPressed", f_in_key_pressed) {
     if (ARG(0) && ARG(1)) snprintf((char *)G2H(ARG(0)), ARG(1), "%s", name);
     RET(1);
 }
+// P4: raw stick axes / touch for Runtime Mods (same state as Forge's forge_input_getStickL/R/getTouch; read-only).
+void forge_rm_input_sticks(int32_t out[4]) { for (int i = 0; i < 4; i++) out[i] = in_sticks[i]; }
+int forge_rm_input_touch(float *x, float *y) {
+    if (!touch_down) return 0;
+    if (x) *x = touch_x;
+    if (y) *y = touch_y;
+    return 1;
+}
 static float stick_value(int32_t v) { return fminf(fmaxf(v / 32767.0f, -1.0f), 1.0f); }
 static void stick(Cpu *c, int i) {
     if (ARG(0)) STF(ARG(0), stick_value(in_sticks[i]));

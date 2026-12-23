@@ -41,6 +41,11 @@ int rm_ui_texture_create_raw(const void *rgba, int w, int h) {
 void rm_ui_texture_destroy(int handle) { (void)handle; g_tex_destroyed++; }
 void rm_ui_textures_reset(void) {}
 // P4.3 input stubs (the real ones are in runtime/host_input.c)
+static int32_t g_in_sticks[4];
+static int g_in_touch;
+static float g_in_touch_x, g_in_touch_y;
+void forge_rm_input_sticks(int32_t out[4]) { for (int i = 0; i < 4; i++) out[i] = g_in_sticks[i]; }
+int forge_rm_input_touch(float *x, float *y) { if (!g_in_touch) return 0; if (x) *x = g_in_touch_x; if (y) *y = g_in_touch_y; return 1; }
 static int g_in_codes[8], g_in_n;
 static int g_in_key;
 static HostMouse g_in_mouse;
@@ -484,6 +489,8 @@ static const char *LUA_INPUT =
     "  local released_b = rm.input_released('Pad B')\n"
     "  local m = rm.input_mouse()\n"
     "  local key = rm.input_key_pressed()\n"
+    "  local s = rm.input_sticks()\n"
+    "  local tx, ty = rm.input_touch()\n"
     "  local free_on = rm.input_mouse_free(true)\n"
     "  local free_off = rm.input_mouse_free(false)\n"
     "  local v = 0\n"
@@ -495,6 +502,8 @@ static const char *LUA_INPUT =
     "  if m.buttons == 1 and m.x == 100.5 and m.y == 20 and m.inside then v = v + 32 end\n"
     "  if key == 'Space' then v = v + 64 end\n"
     "  if free_on == true and free_off == false then v = v + 128 end\n"
+    "  if s.lx == -1 and s.ly == 0 and s.rx == 1 and s.ry == 0 then v = v + 256 end\n"
+    "  if tx == 320 and ty == 240 then v = v + 512 end\n"
     "  rm.call_set_result(call, v)\n"
     "end)\n";
 
@@ -1531,6 +1540,8 @@ static void test_wasm_p4(void) {
     g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000; g_in_key = 44;
     memset(&g_in_mouse, 0, sizeof g_in_mouse);
     g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
+    g_in_sticks[0] = -32767; g_in_sticks[1] = 0; g_in_sticks[2] = 32767; g_in_sticks[3] = 0;
+    g_in_touch = 1; g_in_touch_x = 320.0f; g_in_touch_y = 240.0f;
     Cpu wcpu; memset(&wcpu, 0, sizeof wcpu); wcpu.r[13] = 0x10000000u; g_cur_cpu = &wcpu;
     runtime_mods_frame(0.016f);
     g_cur_cpu = NULL;
@@ -1804,10 +1815,12 @@ static void test_input_api(void) {
     g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000;  // frame 2: Space + Pad A; Pad B released
     g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
     g_in_key = 44;
+    g_in_sticks[0] = -32767; g_in_sticks[1] = 0; g_in_sticks[2] = 32767; g_in_sticks[3] = 0;
+    g_in_touch = 1; g_in_touch_x = 320.0f; g_in_touch_y = 240.0f;
     runtime_mods_frame(0.016f);               // snapshot frame 2 (current)
     uint32_t r = hit_call(5, 3, 2);
-    printf("input snapshot: hit => %u (expected 255), errors=%d\n", r, runtime_mods_error_count("input-test"));
-    CHECK(r == 255);
+    printf("input snapshot: hit => %u (expected 1023), errors=%d\n", r, runtime_mods_error_count("input-test"));
+    CHECK(r == 1023);
     CHECK(runtime_mods_error_count("input-test") == 0);
     CHECK(g_in_mouse_free == 0);
     stop();
@@ -1908,12 +1921,14 @@ static void test_native_p4(void) {
     g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000; g_in_key = 44;
     memset(&g_in_mouse, 0, sizeof g_in_mouse);
     g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
+    g_in_sticks[0] = -32767; g_in_sticks[1] = 0; g_in_sticks[2] = 32767; g_in_sticks[3] = 0;
+    g_in_touch = 1; g_in_touch_x = 320.0f; g_in_touch_y = 240.0f;
     Cpu cpu; memset(&cpu, 0, sizeof cpu); cpu.r[13] = 0x10000000u; g_cur_cpu = &cpu;
     runtime_mods_frame(0.016f);
     g_cur_cpu = NULL;
     printf("native-p4 notify=%d '%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_text, g_in_mouse_free, runtime_mods_error_count("native-p4"));
     CHECK(g_notify_count == 1);
-    CHECK(strstr(g_notice_text, "down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1 guest=1/42") != NULL);
+    CHECK(strstr(g_notice_text, "down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1 guest=1/42 sticks=-1.0/0.0/1.0/0.0 touch=1/320/240") != NULL);
     CHECK(g_in_mouse_free == 0);
     CHECK(runtime_mods_error_count("native-p4") == 0);
     stop();
