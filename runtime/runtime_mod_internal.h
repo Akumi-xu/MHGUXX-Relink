@@ -144,6 +144,13 @@ int rm_host_net_recvfrom(int handle, void *buf, int max, int timeout_ms, char *h
 void rm_host_net_close(int handle);
 int rm_host_net_resolve(const char *host, char *out, int outsz);
 int rm_host_save_exists(const char *rel);
+int rm_host_save_tx_begin(void);
+int rm_host_save_tx_write(const char *rel, const void *data, int len);
+int rm_host_save_tx_delete(const char *rel);
+int rm_host_save_tx_commit(void);
+int rm_host_save_tx_discard(void);
+int rm_host_save_tx_status(void);
+int rm_host_save_tx_recover(void);
 int rm_host_save_write(const char *rel, const void *data, int len);
 int rm_host_save_delete(const char *rel);
 int rm_host_data_exists(RmMod *mod, const char *rel);

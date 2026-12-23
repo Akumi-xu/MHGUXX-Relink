@@ -67,6 +67,10 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 4：存档事务（已落地，Lua）**：`rm.save_tx_begin()`（挂载/开始事务，自动先 `recover`）→ `save_tx_write(rel,data)` / `save_tx_delete(rel)`（暂存到 `*.mhgu-rm-tmp`，**提交前不改存档**）→ `save_tx_commit()`（写 `.mhgu-rm-journal` 清单；备份原文件 `*.mhgu-rm-bak`；逐个 rename/unlink 应用；任何失败**整体回滚**；成功后清理备份/清单）→ `save_tx_discard()` 丢弃暂存；`save_tx_status()`（未挂载 -1 / 待提交数）；`save_tx_recover()`（从清单+备份恢复中断的提交；新建文件无备份则删除半成品）。直接 `save_write/delete` 保留。
+  - 语义：宿主侧 `g_save_dir` 上的挂载/提交/备份/失败恢复（Forge `forge_fs_mountSaveData/openFile/commit` 的安全近似）；**不经过游戏 `nn::fs` 的挂载计数/提交锁**，不感知游戏同刻的存档写入；建议在游戏不保存时使用并保留备份；不写 `backups/` 自动备份（原子提交+失败回滚+崩溃恢复，不是版本备份）。
+  - 测试：`save-tx-test`（staged 不可见 → commit → 读回；写后 discard 保持旧值；delete+commit 移除）；`save-tx-recover`（模拟中途崩溃：base 被替换为 partial-new、bak=orig、journal=W → recover → 恢复 orig、bak 清理）；`test-runtime-mod` **442 checks** 双后端。
+  - 缺口：native/WASM 的 `save_tx_*` 未暴露（Lua 先行）；与游戏自身异步保存的互斥/挂起等待（`fs_writing`）未接；无时间戳多版本备份。
 - **P4 目标轮 3：C 版 content 库（已落地）**：`sdk/runtime-mod/lib/content_c.h`（单头文件、native 与 WASM 共用同一逻辑）：
   - 等价 `content.lua`：`rm_content_manager/local_player/lookup/register_weapon/unregister/weapon_equip/weapon_unequip/weapon_equipped/data`；`RmContentPatch` 支持 `RC_PATCH_U32/U16/U8/BYTES`；`RmContentPlayer`（manager/slot/player/record/piece/kind/id/look/class/style）；`game.equip.lookup` BEFORE/AFTER 地址钩子（150/0? 100/0）、克隆到 `guest_alloc`、托管补丁装备/恢复、look 补丁。
   - native：`#include "mod_native.h"` + `content_c.h`（`rm_content_init(&c, api)`）；WASM：`#define RM_CONTENT_WASM` + `rmod_wasm.h` + `content_c.h`（`rm_content_init(&c)`，header 定义并导出 `rm_content_before/rm_content_after`；另导出 `on_*` 回调与 `rmod_init`）。

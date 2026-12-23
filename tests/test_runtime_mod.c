@@ -546,6 +546,29 @@ static const char *LUA_SAVE =
     "local gone = rm.save_exists('save_0/probe.txt')\n"
     "rm.notify('save-test', 'a=' .. tostring(a) .. ' ex=' .. tostring(ex) .. ' no=' .. tostring(no) .. ' bad=' .. tostring(bad) .. ' w=' .. tostring(con and wr) .. ' d=' .. tostring(del) .. ' gone=' .. tostring(gone))\n";
 
+static const char *LUA_SAVE_TX =
+    "local b = rm.save_tx_begin()\n"
+    "local st0 = rm.save_tx_status()\n"
+    "local w = rm.save_tx_write('save_0/tx.txt', 'tx-value')\n"
+    "local st1 = rm.save_tx_status()\n"
+    "local before = rm.save_exists('save_0/tx.txt')\n"
+    "local c = rm.save_tx_commit()\n"
+    "local after = rm.save_read('save_0/tx.txt')\n"
+    "local b2 = rm.save_tx_begin()\n"
+    "local w2 = rm.save_tx_write('save_0/tx.txt', 'changed')\n"
+    "local d = rm.save_tx_discard()\n"
+    "local kept = rm.save_read('save_0/tx.txt')\n"
+    "local b3 = rm.save_tx_begin()\n"
+    "local del = rm.save_tx_delete('save_0/tx.txt')\n"
+    "local c2 = rm.save_tx_commit()\n"
+    "local gone = rm.save_exists('save_0/tx.txt')\n"
+    "rm.notify('save-tx-test', 'st=' .. tostring(st0) .. '/' .. tostring(st1) .. ' b=' .. tostring(before) .. ' a=' .. tostring(after) .. ' d=' .. tostring(kept) .. ' c=' .. tostring(c) .. '/' .. tostring(c2) .. ' gone=' .. tostring(gone))\n";
+
+static const char *LUA_SAVE_RECOVER =
+    "local ok = rm.save_tx_recover()\n"
+    "local v = rm.save_read('save_0/rec.txt')\n"
+    "rm.notify('save-tx-recover', 'ok=' .. tostring(ok) .. ' v=' .. tostring(v))\n";
+
 static const char *LUA_DATA =
     "rm.notify('data-test', 'exists0=' .. tostring(rm.data_exists('state.txt')))\n"
     "local w = rm.data_write('state/state.txt', 'persisted-value')\n"
@@ -1946,6 +1969,45 @@ static void test_data_api(void) {
     remove(dpath);
 }
 
+static void test_save_tx(void) {
+    printf("\n== P4 save transaction: begin/write(staged)/commit, discard, delete, crash recovery ==\n");
+    mkdir("obj/runtime-mod-test/save", 0755);
+    mkdir("obj/runtime-mod-test/save/save_0", 0755);
+    remove("obj/runtime-mod-test/save/save_0/tx.txt");
+    {
+        const char *ids[] = {"save-tx-test"};
+        g_notify_count = 0; g_notice_text[0] = 0;
+        start(ids, 1);
+        printf("save-tx-test: loaded=%d failed=%d err=%s notify=%d '%s' errors=%d\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error(), g_notify_count, g_notice_text, runtime_mods_error_count("save-tx-test"));
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 1);
+        CHECK(strstr(g_notice_text, "st=0/1 b=false a=tx-value d=tx-value c=true/true gone=false") != NULL);
+        CHECK(runtime_mods_error_count("save-tx-test") == 0);
+        stop();
+    }
+    // simulate a commit that stopped: base already replaced, backup + journal left behind
+    {
+        FILE *f;
+        f = fopen("obj/runtime-mod-test/save/save_0/rec.txt", "wb"); CHECK(f != NULL); if (f) { fputs("partial-new", f); fclose(f); }
+        f = fopen("obj/runtime-mod-test/save/save_0/rec.txt.mhgu-rm-bak", "wb"); CHECK(f != NULL); if (f) { fputs("orig", f); fclose(f); }
+        f = fopen("obj/runtime-mod-test/save/.mhgu-rm-journal", "wb"); CHECK(f != NULL); if (f) { fputs("W save_0/rec.txt\n", f); fclose(f); }
+        const char *ids[] = {"save-tx-recover"};
+        g_notify_count = 0; g_notice_text[0] = 0;
+        start(ids, 1);
+        printf("save-tx-recover: notify=%d '%s' errors=%d\n", g_notify_count, g_notice_text, runtime_mods_error_count("save-tx-recover"));
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 1 && strstr(g_notice_text, "ok=true v=orig") != NULL);
+        stop();
+        struct stat st;
+        CHECK(stat("obj/runtime-mod-test/save/save_0/rec.txt.mhgu-rm-bak", &st) != 0);
+        FILE *rf = fopen("obj/runtime-mod-test/save/save_0/rec.txt", "rb");
+        char rb[32] = ""; if (rf) { size_t n = fread(rb, 1, sizeof rb - 1, rf); rb[n] = 0; fclose(rf); }
+        CHECK(!strcmp(rb, "orig"));
+        remove("obj/runtime-mod-test/save/save_0/rec.txt");
+    }
+}
+
 static void test_p4_ui_assets(void) {
     printf("\n== P4 assets/image decode/textures/custom draw ==\n");
     int w = 0, h = 0;
@@ -2093,6 +2155,8 @@ int main(int argc, char **argv) {
     mod("romfs-test", "", LUA_ROMFS);
     mod("save-test", "", LUA_SAVE);
     mod("data-test", "", LUA_DATA);
+    mod("save-tx-test", "", LUA_SAVE_TX);
+    mod("save-tx-recover", "", LUA_SAVE_RECOVER);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
@@ -2160,6 +2224,7 @@ int main(int argc, char **argv) {
     test_keybind_api();
     test_hud_panel();
     test_romfs_api();
+    test_save_tx();
     test_save_api();
     test_data_api();
     test_p4_ui_assets();

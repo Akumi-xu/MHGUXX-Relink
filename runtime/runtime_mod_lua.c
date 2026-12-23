@@ -730,6 +730,36 @@ static int l_save_write(lua_State *L) {
     if (rm_host_save_write(rel, data, (int)len) != 0) return api_err(L, "%s", rm_host_last_error());
     lua_pushboolean(L, 1); return 1;
 }
+static int l_save_tx_begin(lua_State *L) {
+    if (rm_host_save_tx_begin() != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_save_tx_write(lua_State *L) {
+    const char *rel = luaL_checkstring(L, 1);
+    size_t len = 0; const char *data = luaL_checklstring(L, 2, &len);
+    if (rm_host_save_tx_write(rel, data, (int)len) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_save_tx_delete(lua_State *L) {
+    if (rm_host_save_tx_delete(luaL_checkstring(L, 1)) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_save_tx_commit(lua_State *L) {
+    if (rm_host_save_tx_commit() != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_save_tx_discard(lua_State *L) {
+    if (rm_host_save_tx_discard() != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_save_tx_status(lua_State *L) {
+    lua_pushinteger(L, rm_host_save_tx_status()); return 1;
+}
+static int l_save_tx_recover(lua_State *L) {
+    if (rm_host_save_tx_recover() != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+
 static int l_save_delete(lua_State *L) {
     if (rm_host_save_delete(luaL_checkstring(L, 1)) != 0) return api_err(L, "%s", rm_host_last_error());
     lua_pushboolean(L, 1); return 1;
@@ -1215,6 +1245,13 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"save_read", l_save_read},
         {"save_write", l_save_write},
         {"save_delete", l_save_delete},
+        {"save_tx_begin", l_save_tx_begin},
+        {"save_tx_write", l_save_tx_write},
+        {"save_tx_delete", l_save_tx_delete},
+        {"save_tx_commit", l_save_tx_commit},
+        {"save_tx_discard", l_save_tx_discard},
+        {"save_tx_status", l_save_tx_status},
+        {"save_tx_recover", l_save_tx_recover},
         {"data_read", l_data_read},
         {"data_write", l_data_write},
         {"data_delete", l_data_delete},

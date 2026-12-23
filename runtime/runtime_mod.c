@@ -1543,6 +1543,164 @@ int rm_host_save_delete(const char *rel) {
     if (remove(full) != 0) { set_error("save_delete: cannot remove %s", rel); return -1; }
     return 0;
 }
+// ---- P4 save transaction (Forge forge_fs_mountSaveData/openFile/commit semantics on the host save folder) ----------
+// begin (mount) -> writes/deletes staged in *.mhgu-rm-tmp -> commit applies all with backup+manifest, rollback on
+// failure, crash recovery (recover) from the manifest; discard drops staged changes. Direct save_write stays available.
+#define RM_TX_MAX 16
+static struct { int active; struct { char rel[220]; int created, deleted, had_orig; } p[RM_TX_MAX]; int n; } g_rm_tx;
+static int tx_copy_file(const char *from, const char *to) {
+    FILE *fi = fopen(from, "rb"); if (!fi) return -1;
+    FILE *fo = fopen(to, "wb"); if (!fo) { fclose(fi); return -1; }
+    char buf[8192]; size_t n; int ok = 0;
+    while ((n = fread(buf, 1, sizeof buf, fi)) > 0) if (fwrite(buf, 1, n, fo) != n) { ok = -1; break; }
+    fclose(fi); if (fclose(fo) != 0) ok = -1;
+    return ok;
+}
+static int tx_path(const char *rel, const char *suffix, char *out, size_t n) {
+    snprintf(out, n, "%s/%s%s", g_save_dir ? g_save_dir : "", rel, suffix ? suffix : "");
+    return 0;
+}
+static int tx_journal_path(char *out, size_t n) { snprintf(out, n, "%s/.mhgu-rm-journal", g_save_dir ? g_save_dir : ""); return 0; }
+// Roll back a commit that stopped part way (manifest + backups + new files).
+int rm_host_save_tx_recover(void) {
+    if (!g_save_dir || !*g_save_dir) { set_error("save_tx_recover: no save folder"); return -1; }
+    char jp[PATH_MAX]; tx_journal_path(jp, sizeof jp);
+    FILE *f = fopen(jp, "rb");
+    if (!f) return 0;  // nothing to recover
+    char line[300]; int actions[RM_TX_MAX], n = 0; char rels[RM_TX_MAX][220];
+    while (fgets(line, sizeof line, f) && n < RM_TX_MAX) {
+        char *e = line + strlen(line); while (e > line && (e[-1] == '\n' || e[-1] == '\r')) *--e = 0;
+        if (line[0] != 'W' && line[0] != 'D') continue;
+        char *r = line + 1; while (*r == ' ' || *r == '\t') r++;
+        if (!*r || strlen(r) >= 220) continue;
+        actions[n] = line[0]; snprintf(rels[n], sizeof rels[n], "%s", r); n++;
+    }
+    fclose(f);
+    for (int i = 0; i < n; i++) {
+        char base[PATH_MAX], bak[PATH_MAX], com[PATH_MAX], tmp[PATH_MAX];
+        tx_path(rels[i], "", base, sizeof base); tx_path(rels[i], ".mhgu-rm-bak", bak, sizeof bak);
+        tx_path(rels[i], ".mhgu-rm-commit", com, sizeof com); tx_path(rels[i], ".mhgu-rm-tmp", tmp, sizeof tmp);
+        if (tx_copy_file(bak, base) == 0) unlink(bak);
+        else if (actions[i] == 'W') unlink(base);  // a newly created file (no backup): remove the partial one
+        unlink(com); unlink(tmp);
+    }
+    unlink(jp);
+    return 0;
+}
+int rm_host_save_tx_status(void) { return g_rm_tx.active ? g_rm_tx.n : -1; }
+int rm_host_save_tx_begin(void) {
+    if (!g_save_dir || !*g_save_dir) { set_error("save_tx_begin: no save folder"); return -1; }
+    if (g_rm_tx.active) { set_error("save_tx_begin: a transaction is already mounted"); return -1; }
+    rm_host_save_tx_recover();
+    memset(&g_rm_tx, 0, sizeof g_rm_tx);
+    g_rm_tx.active = 1;
+    return 0;
+}
+static int tx_find(const char *rel) {
+    for (int i = 0; i < g_rm_tx.n; i++) if (!strcmp(g_rm_tx.p[i].rel, rel)) return i;
+    return -1;
+}
+int rm_host_save_tx_write(const char *rel, const void *data, int len) {
+    if (!g_rm_tx.active) { set_error("save_tx_write: no mounted transaction (save_tx_begin first)"); return -1; }
+    if (!save_rel_ok(rel)) { set_error("save_tx_write: invalid path"); return -1; }
+    if (len < 0 || len > 16 * 1024 * 1024) { set_error("save_tx_write: data 0..16MiB"); return -1; }
+    int idx = tx_find(rel);
+    if (idx < 0) {
+        if (g_rm_tx.n >= RM_TX_MAX) { set_error("save_tx_write: too many changes before commit (%d)", RM_TX_MAX); return -1; }
+        idx = g_rm_tx.n++;
+        memset(&g_rm_tx.p[idx], 0, sizeof g_rm_tx.p[idx]);
+        snprintf(g_rm_tx.p[idx].rel, sizeof g_rm_tx.p[idx].rel, "%s", rel);
+    }
+    char full[PATH_MAX], tmp[PATH_MAX];
+    tx_path(rel, "", full, sizeof full); tx_path(rel, ".mhgu-rm-tmp", tmp, sizeof tmp);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) { set_error("save_tx_write: cannot create staged file for %s", rel); return -1; }
+    if (len > 0 && fwrite(data, 1, (size_t)len, f) != (size_t)len) { fclose(f); remove(tmp); set_error("save_tx_write: short write"); return -1; }
+    if (fclose(f) != 0) { remove(tmp); set_error("save_tx_write: close failed"); return -1; }
+    g_rm_tx.p[idx].created = 1; g_rm_tx.p[idx].deleted = 0;
+    return 0;
+}
+int rm_host_save_tx_delete(const char *rel) {
+    if (!g_rm_tx.active) { set_error("save_tx_delete: no mounted transaction"); return -1; }
+    if (!save_rel_ok(rel)) { set_error("save_tx_delete: invalid path"); return -1; }
+    int idx = tx_find(rel);
+    if (idx < 0) {
+        if (g_rm_tx.n >= RM_TX_MAX) { set_error("save_tx_delete: too many changes before commit"); return -1; }
+        idx = g_rm_tx.n++;
+        memset(&g_rm_tx.p[idx], 0, sizeof g_rm_tx.p[idx]);
+        snprintf(g_rm_tx.p[idx].rel, sizeof g_rm_tx.p[idx].rel, "%s", rel);
+    }
+    char tmp[PATH_MAX]; tx_path(rel, ".mhgu-rm-tmp", tmp, sizeof tmp);
+    unlink(tmp);
+    g_rm_tx.p[idx].created = 0; g_rm_tx.p[idx].deleted = 1;
+    return 0;
+}
+int rm_host_save_tx_discard(void) {
+    if (!g_rm_tx.active) { set_error("save_tx_discard: no mounted transaction"); return -1; }
+    for (int i = 0; i < g_rm_tx.n; i++) {
+        char tmp[PATH_MAX]; tx_path(g_rm_tx.p[i].rel, ".mhgu-rm-tmp", tmp, sizeof tmp); unlink(tmp);
+    }
+    g_rm_tx.active = 0; g_rm_tx.n = 0;
+    return 0;
+}
+int rm_host_save_tx_commit(void) {
+    if (!g_rm_tx.active) { set_error("save_tx_commit: no mounted transaction"); return -1; }
+    char jp[PATH_MAX]; tx_journal_path(jp, sizeof jp);
+    if (g_rm_tx.n == 0) { unlink(jp); g_rm_tx.active = 0; return 0; }
+    // manifest (W = written/created, D = deleted); a crash before this point leaves only tmp files (discarded later)
+    FILE *j = fopen(jp, "wb");
+    if (!j) { set_error("save_tx_commit: cannot write journal"); return -1; }
+    for (int i = 0; i < g_rm_tx.n; i++) fprintf(j, "%c %s\n", g_rm_tx.p[i].created ? 'W' : 'D', g_rm_tx.p[i].rel);
+    fclose(j);
+    // phase 1: back up every existing original
+    for (int i = 0; i < g_rm_tx.n; i++) {
+        char base[PATH_MAX], bak[PATH_MAX];
+        tx_path(g_rm_tx.p[i].rel, "", base, sizeof base); tx_path(g_rm_tx.p[i].rel, ".mhgu-rm-bak", bak, sizeof bak);
+        struct stat st;
+        if (stat(base, &st) == 0 && S_ISREG(st.st_mode)) {
+            if (tx_copy_file(base, bak) != 0) {
+                for (int k = 0; k <= i; k++) { char b2[PATH_MAX]; tx_path(g_rm_tx.p[k].rel, ".mhgu-rm-bak", b2, sizeof b2); if (stat(b2, &st) == 0) unlink(b2); }
+                unlink(jp);
+                set_error("save_tx_commit: backup of %s failed; nothing changed", g_rm_tx.p[i].rel);
+                return -1;
+            }
+            g_rm_tx.p[i].had_orig = 1;
+        }
+    }
+    // phase 2: apply; a failure rolls everything back from the backups
+    int ok = 0;
+    for (int i = 0; i < g_rm_tx.n; i++) {
+        char base[PATH_MAX], tmp[PATH_MAX], bak[PATH_MAX];
+        tx_path(g_rm_tx.p[i].rel, "", base, sizeof base); tx_path(g_rm_tx.p[i].rel, ".mhgu-rm-tmp", tmp, sizeof tmp);
+        tx_path(g_rm_tx.p[i].rel, ".mhgu-rm-bak", bak, sizeof bak);
+        if (g_rm_tx.p[i].created) {
+            if (rename(tmp, base) != 0) { ok = -1; break; }
+        } else if (g_rm_tx.p[i].deleted) {
+            if (unlink(base) != 0 && errno != ENOENT) { ok = -1; break; }
+        }
+        (void)bak;
+    }
+    if (ok != 0) {
+        for (int i = 0; i < g_rm_tx.n; i++) {
+            char base[PATH_MAX], bak[PATH_MAX], tmp[PATH_MAX];
+            tx_path(g_rm_tx.p[i].rel, "", base, sizeof base); tx_path(g_rm_tx.p[i].rel, ".mhgu-rm-bak", bak, sizeof bak);
+            tx_path(g_rm_tx.p[i].rel, ".mhgu-rm-tmp", tmp, sizeof tmp);
+            struct stat st;
+            if (g_rm_tx.p[i].had_orig && stat(bak, &st) == 0) { tx_copy_file(bak, base); unlink(bak); }
+            else if (g_rm_tx.p[i].created && !g_rm_tx.p[i].had_orig) unlink(base);
+            unlink(tmp);
+        }
+        unlink(jp);
+        g_rm_tx.active = 0; g_rm_tx.n = 0;
+        set_error("save_tx_commit: apply failed; rolled back");
+        return -1;
+    }
+    for (int i = 0; i < g_rm_tx.n; i++) { char bak[PATH_MAX]; tx_path(g_rm_tx.p[i].rel, ".mhgu-rm-bak", bak, sizeof bak); unlink(bak); }
+    unlink(jp);
+    g_rm_tx.active = 0; g_rm_tx.n = 0;
+    return 0;
+}
+
 static int data_rel_ok(const char *rel) { return save_rel_ok(rel); }
 static int data_full(RmMod *mod, const char *rel, char *full, size_t n) {
     if (!mod || !data_rel_ok(rel)) { set_error("data: invalid name (relative, no ..)"); return -1; }

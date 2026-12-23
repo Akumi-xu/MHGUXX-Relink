@@ -215,6 +215,16 @@ if rm.romfs_exists('app:/nativeNX/serial.srt') then ... end
 - **目录枚举（P4，本轮，Lua）**：`rm.romfs_list([dir])`（返回 rpath 列表，前缀过滤、上限 256）、`rm.asset_list([dir])`（递归 mod 目录，返回相对 mod 目录路径）、`rm.data_list([dir])`（递归 `data/`，返回相对 data 路径）；均排序。
 - native ABI v11 `romfs_list_count/at`、`asset_list_count/at`、`data_list_count/at`；WASM `rm_romfs_list_count/at`、`rm_asset_list_count/at`、`rm_data_list_count/at`；每表上限 256（更多结果需分批）。
 - **存档读写（P4.3 起步）**：`rm.save_read('save_0/system' [,max])` / `rm.save_exists(...)` / **`rm.save_write(path, data)`** / **`rm.save_delete(path)`**（`g_save_dir` 下；禁 `..`；读 8MiB 默认/64MiB 上限，写 ≤16MiB 原子临时文件+rename）。**`save_write` 直接写存档文件，不经过游戏存档事务/校验（等同 Forge 插件直接写 savedata）；请备份存档、风险自担**；`forge_fs_mountSaveData` 的挂载/事务语义未做。
+- **存档事务（P4，Lua）**：
+```lua
+rm.save_tx_begin()                         -- 挂载事务（先自动 recover 上次中断的提交）
+rm.save_tx_write('save_0/custom.bin', data) -- 暂存：提交前不改存档
+rm.save_tx_delete('save_0/old.bin')
+local n = rm.save_tx_status()              -- 待提交变更数；未挂载 -1
+rm.save_tx_commit()                        -- 备份+清单+应用；失败整体回滚（或 rm.save_tx_discard() 丢弃）
+rm.save_tx_recover()                       -- 从 manifest/bak 恢复中断的提交（新建文件无 bak 则删除半成品）
+```
+  - 语义：宿主 `g_save_dir` 上的 Forge `mountSaveData/openFile/commit` 安全近似（**不经过游戏 nn::fs 挂载/锁/自动 backups**）；请在游戏不保存时使用并保留备份；原子写+失败回滚+崩溃恢复，不是多版本备份。native/WASM 未暴露。
 - **模组私有数据（P4.3 起步）**：`rm.data_read(name [,max])` / `rm.data_write(name, data)` / `rm.data_delete(name)` / `rm.data_exists(name)` → `runtime_mods/<id>/data/`（自动建嵌套目录、原子写、≤8MiB、禁 `..`）；跨重启保留，适合内容 mod 保存自定义状态；与游戏存档分离。
 
 ## 7.9 C 版内容库（native / WASM，P4）
@@ -305,7 +315,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，431 checks）；native/WASM C content 库探针通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，442 checks）；native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 
