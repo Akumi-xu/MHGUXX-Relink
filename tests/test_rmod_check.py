@@ -100,9 +100,13 @@ class RmodCheckTest(unittest.TestCase):
         self.assertTrue(any("after|before" in x for x in e), e)
 
     def test_bad_event_and_unknown_api(self):
-        lua = GOOD_LUA.replace("host.frame", "game.hit")
+        lua = GOOD_LUA.replace("host.frame", "game.quest")
         e, _ = self.errors(self.make(lua=lua))
-        self.assertTrue(any("game.hit" in x for x in e), e)
+        self.assertTrue(any("game.quest" in x for x in e), e)
+        lua2 = GOOD_LUA.replace("host.frame", "game.hit")
+        e2, w2 = self.errors(self.make(mod="gameev", lua=lua2))
+        self.assertEqual(e2, [])
+        self.assertEqual(w2, [])
         e, w = self.errors(self.make(lua=GOOD_LUA + "rm.magic_api(1, 2)\n"))
         self.assertTrue(any("rm.magic_api" in x for x in w), w)
 

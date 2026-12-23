@@ -437,7 +437,8 @@ bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 test-rmod-sdk:
 	@cmp -s runtime/mod_api.h sdk/runtime-mod/mod_api.h || { echo "sdk/runtime-mod/mod_api.h differs from runtime/mod_api.h"; exit 1; }
 	python3 tests/test_rmod_check.py
-	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user
+	python3 tests/test_rmod_pack.py
+	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/game-events
 
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
 .PHONY: test-runtime-mods

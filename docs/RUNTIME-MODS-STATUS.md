@@ -55,3 +55,10 @@
 - **WASM `kind=wasm` 桌面 MVP**：✅ 已落地（WAMR 2.3.0 vendored、离线 CMake 构建、**Fast-JIT 默认**、`RM_WASM_INTERP=1` 可退解释器；`wasm-test` + `dep-lib` 真实游戏 smoke 通过，`game.update` AROUND/`rm_guest_call`/`host.frame` 持续触发；F1 实机截图显示 WASM 的 bool/int/text/float/choice/action 行；265 checks 双后端；F1 六类行、locale 键（WASM/native zh 本地化）、config getter、guest bytes/call/scan、patches、hook/event add/remove/add_addr、game.* 命名点事件（`game.update`/`game.hit`/monster/rank/net/equip）、mod_version/game_base、跨 kind 依赖；`rmod_check` 支持 wasm；SDK wasm-hello 示例）。详见 [`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)。
 - **Phase 2 后续**：指令钩子 AFTER/skip 已落地（动态 ranges/按 PC 截断块待做）；自定义 UI 面板 MVP 已落地（滑块/复选/列表/动态 tab 待做）；**AOT 受 LLVM 版本阻塞**（WAMR 2.3 需 LLVM 18/19；系统 LLVM 23 API 不兼容，见 Phase2 §1.2）；Android 实机/模拟器运行与 x86_64 ABI；OHOS 交叉构建 + 实机（无工具链）；结构辅助/SDK 文档；管理行已显示 `kind=lua|native|wasm`；`game.*` 事件、locale、Android arm64 交叉构建已落地。
 - P1 遗留（外部/自动化受限）：真实 `game.hit`/`game.monster.*` 战斗触发；Android/OHOS 实机；Windows 实测；B locale 键。
+
+
+## Phase 3（筹备中）
+
+- 已启动 P3 交付：`docs/RUNTIME-MODS-PHASE3.md`（路线/里程碑/缺口）、`docs/RUNTIME-MOD-AUTHORING.md`（作者入门）、`sdk/runtime-mod/rmod_pack.py`（确定性打包/校验/HMAC 签名 starter）+ `tests/test_rmod_pack.py`、`examples/ui-panel`、`examples/game-events`；`rmod_check` 支持 `host.*` + 7 个 `game.*` 事件；`make test-rmod-sdk` 纳入打包测试。
+- Phase 2 收尾（P3 期间并行）：指令钩子动态 ranges/JIT 集成、UI 控件扩展（滑块/复选/列表/动态 tab）、AOT（需 LLVM 18/19）、Android 实机/x86_64、OHOS；P1 外部项（真实战斗命中、Windows、OHOS 实机）。
+- Phase 2 最终测试：`test-runtime-mod` **302 checks / 0 failures**（LuaJIT + Lua 5.4）；`test-rmod-sdk` 含 5 个打包测试 + 例子检查。

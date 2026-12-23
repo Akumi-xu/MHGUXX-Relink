@@ -20,7 +20,8 @@ KNOWN_API = {
     "patch_add", "patch_remove", "game_base",
     "mod_loaded", "mod_version", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",
 }
-EVENTS = {"host.frame", "host.settings_save"}
+EVENTS = {"host.frame", "host.settings_save", "game.update", "game.hit", "game.monster.apply", "game.monster.aggro",
+          "game.reaction.rank", "game.net.action", "game.equip.lookup"}
 PAGES = {"display", "graphics", "controls", "multiplayer", "network", "friends", "misc", "mods", "cheats", "menu"}
 KNOWN_SECTIONS = {"mod", "dependencies", "optional_dependencies", "conflicts", "load_order"}
 REQUIRED = ("id", "name", "version", "kind", "api", "game")
@@ -430,10 +431,7 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
             ev_calls = re.findall(r"\brm\.event\s*\(\s*['\"]([^'\"]+)['\"]", src)
             for ev in ev_calls:
                 if ev not in EVENTS:
-                    if ev.startswith("game."):
-                        errors.append(f"{entry}: event '{ev}' is reserved for Phase 2 (Phase 1.5 emits only {', '.join(sorted(EVENTS))})")
-                    else:
-                        errors.append(f"{entry}: event '{ev}' is not emitted in Phase 1.5 (only {', '.join(sorted(EVENTS))})")
+                    errors.append(f"{entry}: unknown event '{ev}' (allowed: {', '.join(sorted(EVENTS))})")
             for page in re.findall(r"\bpage\s*=\s*['\"]([^'\"]+)['\"]", src):
                 if page not in PAGES:
                     errors.append(f"{entry}: unknown F1 page '{page}' (allowed: {', '.join(sorted(PAGES))})")
