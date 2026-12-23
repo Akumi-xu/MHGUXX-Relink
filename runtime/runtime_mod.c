@@ -2703,6 +2703,26 @@ static int n_asset_read(const RmHostApi *api, const char *path, void **out, int 
     return m ? rm_host_asset_read(m, path, out, len) : -1;
 }
 static void n_asset_free(void *p) { rm_host_asset_free(p); }
+static int n_save_read(const RmHostApi *api, const char *rel, void **out, int *len, int max) { (void)api; return rm_host_save_read(rel, out, len, max); }
+static int n_save_write(const RmHostApi *api, const char *rel, const void *data, int len) { (void)api; return rm_host_save_write(rel, data, len); }
+static int n_save_delete(const RmHostApi *api, const char *rel) { (void)api; return rm_host_save_delete(rel); }
+static int n_save_exists(const RmHostApi *api, const char *rel) { (void)api; return rm_host_save_exists(rel); }
+static int n_data_read(const RmHostApi *api, const char *rel, void **out, int *len, int max) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_data_read(m, rel, out, len, max) : -1;
+}
+static int n_data_write(const RmHostApi *api, const char *rel, const void *data, int len) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_data_write(m, rel, data, len) : -1;
+}
+static int n_data_delete(const RmHostApi *api, const char *rel) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_data_delete(m, rel) : -1;
+}
+static int n_data_exists(const RmHostApi *api, const char *rel) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_data_exists(m, rel) : 0;
+}
 static int n_romfs_read(const RmHostApi *api, const char *path, void **out, int *len, int max) {
     (void)api; return rm_host_romfs_read(path, out, len, max);
 }
@@ -2995,6 +3015,14 @@ static void init_native_api(void) {
     g_native_api.asset_free = n_asset_free;
     g_native_api.romfs_read = n_romfs_read;
     g_native_api.romfs_exists = n_romfs_exists;
+    g_native_api.save_read = n_save_read;
+    g_native_api.save_write = n_save_write;
+    g_native_api.save_delete = n_save_delete;
+    g_native_api.save_exists = n_save_exists;
+    g_native_api.data_read = n_data_read;
+    g_native_api.data_write = n_data_write;
+    g_native_api.data_delete = n_data_delete;
+    g_native_api.data_exists = n_data_exists;
     g_native_api.input_down = n_input_down;
     g_native_api.input_pressed = n_input_pressed;
     g_native_api.input_released = n_input_released;

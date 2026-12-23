@@ -1969,6 +1969,7 @@ int main(int argc, char **argv) {
     memset(fake_got, 0, 0x10000);
 #endif
     remove("obj/runtime-mod-test/trust-io.txt");
+    mkdir("obj/runtime-mod-test/save/save_0", 0755);
 
     // trust / legacy permissions / F1 / hooks / events
     mod("trust", "", LUA_TRUST);

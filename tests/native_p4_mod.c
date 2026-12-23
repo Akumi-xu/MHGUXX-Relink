@@ -73,6 +73,16 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     api->net_close(api, ls); api->net_close(api, c); api->net_close(api, s); api->net_close(api, u);
     char ip[64] = "";
     if (api->net_resolve(api, "localhost", ip, (int)sizeof ip) != 0 || strcmp(ip, "127.0.0.1")) return 18;
+    // v10 save/data store
+    if (api->save_write(api, "save_0/native-p4.txt", "nsave", 5) != 0) return 21;
+    char sbuf[16]; void *sr = NULL; int srl = 0;
+    if (!api->save_exists(api, "save_0/native-p4.txt") || api->save_read(api, "save_0/native-p4.txt", &sr, &srl, 64) != 0 || srl != 5 || memcmp(sr, "nsave", 5)) return 22;
+    api->asset_free(sr);
+    if (api->save_delete(api, "save_0/native-p4.txt") != 0 || api->save_exists(api, "save_0/native-p4.txt")) return 23;
+    if (api->data_write(api, "state/native.txt", "ndata", 5) != 0) return 24;
+    if (!api->data_exists(api, "state/native.txt") || api->data_read(api, "state/native.txt", &sr, &srl, 64) != 0 || srl != 5 || memcmp(sr, "ndata", 5)) return 25;
+    api->asset_free(sr);
+    (void)sbuf;
     // HUD panel + host.frame event for input snapshot
     int hp = 0;
     if (api->ui_panel_add_ex(api, "P4 HUD", on_panel, NULL, 0, 1, 120, 40, 1, 160, 48, &hp) != 0) return 19;

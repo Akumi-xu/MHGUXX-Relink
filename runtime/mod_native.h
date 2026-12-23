@@ -43,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 9
+#define RM_NATIVE_API_VERSION 10
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -151,6 +151,15 @@ struct RmHostApi {
     int (*net_resolve)(const RmHostApi *api, const char *host, char *out, int outsz);
     int (*ui_panel_add_ex)(const RmHostApi *api, const char *title, RmActionFn fn, void *user, int input, int has_pos, float x,
                            float y, int has_size, float w, float h, int *out_handle);
+    // P4.3 (v10): save-data read/write (g_save_dir; direct files, no game save transaction) + mod-private data store
+    int (*save_read)(const RmHostApi *api, const char *rel, void **out, int *len, int max);  // asset_free it
+    int (*save_write)(const RmHostApi *api, const char *rel, const void *data, int len);
+    int (*save_delete)(const RmHostApi *api, const char *rel);
+    int (*save_exists)(const RmHostApi *api, const char *rel);
+    int (*data_read)(const RmHostApi *api, const char *rel, void **out, int *len, int max);   // asset_free it
+    int (*data_write)(const RmHostApi *api, const char *rel, const void *data, int len);
+    int (*data_delete)(const RmHostApi *api, const char *rel);
+    int (*data_exists)(const RmHostApi *api, const char *rel);
     int (*ui_texture_file)(const RmHostApi *api, const char *path);  // PNG/JPEG/... RGBA texture handle
     int (*ui_texture_raw)(const RmHostApi *api, const void *rgba, int w, int h);
     void (*ui_texture_destroy)(int handle);

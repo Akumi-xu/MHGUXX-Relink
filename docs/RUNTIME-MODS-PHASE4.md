@@ -67,6 +67,9 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.3 存档/数据写三后端对齐（本轮）**：native ABI **v10** 新增 `save_read/write/delete/exists`、`data_read/write/delete/exists`（`asset_free` 释放读缓冲；写返回 0 成功/负错误）；WASM 新增 `rm_save_exists/read/write/delete`、`rm_data_exists/read/write/delete`；Lua 已有同套。
+  - 测试：`native_p4_mod` init 实测 `save_write("/save_0/native-p4.txt")→read→delete` + `data_write("state/native.txt")→exists/read`；`wasm_p4_mod` init 实测 `rm_save_*`/`rm_data_*`；`test-runtime-mod` **419 checks** 双后端。
+  - 注意：`save_write` 仍是**直接写 `g_save_dir` 文件（原子 rename）**，不经过游戏存档事务/校验（备份存档）；`data_*` 写 `runtime_mods/<id>/data/`（自动建嵌套目录、原子写）；read 缓冲用 `asset_free` 释放（native/WASM）。
 - **P4.3 存档写/模组数据（本轮）**：
   - `rm.save_write(path, data)` / `rm.save_delete(path)`（Lua）：`g_save_dir` 下**原子写（临时文件+rename）**、≤16MiB、禁 `..`/绝对/冒号/反斜杠；**直接写存档文件，不经过游戏存档事务/校验（相当于 Forge 插件直接写 savedata；备份存档，风险自担）**。
   - `rm.data_read(name [,max])` / `rm.data_write(name, data)` / `rm.data_delete(name)` / `rm.data_exists(name)`（Lua）：mod 私有持久化目录 `runtime_mods/<id>/data/`（自动建嵌套目录、原子写、≤8MiB、禁 `..`）；适合内容 mod 保存自定义状态（如新武器配置），跨重启保留。

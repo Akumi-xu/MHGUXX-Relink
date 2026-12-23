@@ -786,6 +786,74 @@ static void n_guest_exec(wasm_exec_env_t env, uint64_t *args) {
     uint32_t out = 0;
     native_raw_set_return(rm_host_guest_exec(g_wasm->owner, addr, in, 8, &out) == 0 ? out : (uint32_t)-1);
 }
+static void n_save_exists(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    char *rel = wasm_str(g_wasm, pp, pl);
+    uint32_t rc = rel ? (uint32_t)rm_host_save_exists(rel) : 0;
+    free(rel); native_raw_set_return(rc);
+}
+static void n_save_read(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    char *rel = wasm_str(g_wasm, pp, pl); void *b = wasm_out(bp, bl);
+    uint32_t rc = (uint32_t)-1;
+    if (rel && b) {
+        void *buf = NULL; int len = 0;
+        if (rm_host_save_read(rel, &buf, &len, (int)bl) == 0) { uint32_t n = (uint32_t)len < bl ? (uint32_t)len : bl; memcpy(b, buf, n); rm_host_asset_free(buf); rc = n; }
+    }
+    free(rel); native_raw_set_return(rc);
+}
+static void n_save_write(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *rel = wasm_str(g_wasm, pp, pl); void *d = wasm_out(dp, dl);
+    uint32_t rc = (rel && d && rm_host_save_write(rel, d, (int)dl) == 0) ? 1u : 0u;
+    free(rel); native_raw_set_return(rc);
+}
+static void n_save_delete(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    char *rel = wasm_str(g_wasm, pp, pl);
+    uint32_t rc = (rel && rm_host_save_delete(rel) == 0) ? 1u : 0u;
+    free(rel); native_raw_set_return(rc);
+}
+static void n_data_exists(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    char *rel = wasm_str(g_wasm, pp, pl);
+    uint32_t rc = rel ? (uint32_t)rm_host_data_exists(g_wasm->owner, rel) : 0;
+    free(rel); native_raw_set_return(rc);
+}
+static void n_data_read(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    char *rel = wasm_str(g_wasm, pp, pl); void *b = wasm_out(bp, bl);
+    uint32_t rc = (uint32_t)-1;
+    if (rel && b) {
+        void *buf = NULL; int len = 0;
+        if (rm_host_data_read(g_wasm->owner, rel, &buf, &len, (int)bl) == 0) { uint32_t n = (uint32_t)len < bl ? (uint32_t)len : bl; memcpy(b, buf, n); rm_host_asset_free(buf); rc = n; }
+    }
+    free(rel); native_raw_set_return(rc);
+}
+static void n_data_write(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *rel = wasm_str(g_wasm, pp, pl); void *d = wasm_out(dp, dl);
+    uint32_t rc = (rel && d && rm_host_data_write(g_wasm->owner, rel, d, (int)dl) == 0) ? 1u : 0u;
+    free(rel); native_raw_set_return(rc);
+}
+static void n_data_delete(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    char *rel = wasm_str(g_wasm, pp, pl);
+    uint32_t rc = (rel && rm_host_data_delete(g_wasm->owner, rel) == 0) ? 1u : 0u;
+    free(rel); native_raw_set_return(rc);
+}
 static void n_romfs_exists(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
@@ -1025,6 +1093,14 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_ui_table", (void *)n_ui_table, NULL, NULL},
     {"rm_ui_tree", (void *)n_ui_tree, NULL, NULL},
     {"rm_ui_tree_end", (void *)n_ui_tree_end, NULL, NULL},
+    {"rm_save_exists", (void *)n_save_exists, NULL, NULL},
+    {"rm_save_read", (void *)n_save_read, NULL, NULL},
+    {"rm_save_write", (void *)n_save_write, NULL, NULL},
+    {"rm_save_delete", (void *)n_save_delete, NULL, NULL},
+    {"rm_data_exists", (void *)n_data_exists, NULL, NULL},
+    {"rm_data_read", (void *)n_data_read, NULL, NULL},
+    {"rm_data_write", (void *)n_data_write, NULL, NULL},
+    {"rm_data_delete", (void *)n_data_delete, NULL, NULL},
     {"rm_romfs_exists", (void *)n_romfs_exists, NULL, NULL},
     {"rm_romfs_size", (void *)n_romfs_size, NULL, NULL},
     {"rm_romfs_read", (void *)n_romfs_read, NULL, NULL},
