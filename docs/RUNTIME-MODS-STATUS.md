@@ -69,4 +69,5 @@
 - **P2 深度收尾（非外部）**：指令钩子 AFTER/PC skip + RM 自有 forced-interpret + 动态 interp ranges + 按函数入口 JIT bypass；UI 文本/按钮/复选/滑块 + 输入捕获 + ImGui ini 持久化；AOT（预编译 wamrc 2.3.0、桌面/Android、真实游戏 backend=aot）；测试 316（双后端）。
 - **P3 交付**：`rmod_new.py` 脚手架（lua/native/wasm + build.sh，4 tests）；`rmod_pack.py`（pack/verify/keygen/ed25519/HMAC/index/install，7 tests）；`examples/wasm-rust`（no_std Rust，构建 + 真实游戏加载通过）；作者入门/路线/评估（Lua-on-WASM 不设默认；engine_modules 保留独立）。
 - **外部项（项目方处理）**：移动端/OHOS 实机、真实战斗 `game.hit` 触发、Windows 实测；不计入本轮 P2/P3 完成标准。
-- **仍可继续的 P3.4**：文本输入/列表 UI、动态 F1 tab（已决策用 overlay 面板）、长跑/多 mod 压测、发布审核清单/CI 化。
+- **多 mod 共存 smoke**：真实游戏 16s：8 mod（5 Lua + native + WASM Rust + WASM AOT）+ ForgeBench → `8 loaded, 0 failed`，1022 行日志、825 次 host.frame、无错误/禁用/崩溃。
+- **仍可继续的 P3.4**：文本输入/列表 UI、动态 F1 tab（已决策用 overlay 面板）、长跑压测迭代、发布审核清单/CI 化。

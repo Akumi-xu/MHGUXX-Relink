@@ -51,7 +51,8 @@
 - **P3.1（完成）**：`rmod_new.py`（lua/native/wasm 脚手架 + build.sh + rmod_check）与 `tests/test_rmod_new.py`；`examples/wasm-rust`（no_std Rust，wasm32-unknown-unknown，真实游戏加载通过）；`rmod_check` 示例覆盖。
 - **P3.2（starter 完成）**：`rmod_pack.py` 新增 `keygen`（ed25519）、`--ed25519-key`/`--ed25519-pub` 签名校验、`index` 仓库索引、`install` 校验/解包/`--force`；legacy HMAC 保留；`tests/test_rmod_pack.py` 7 项；发布审核/CI 化仍可继续（P3.2+）。
 - **P3.3（完成）**：Lua-on-WASM 评估结论（不设默认，Lua/WASM 并行；见 P3-C）+ `engine_modules` 合并评估结论（保留独立；见 P3-D）+ AOT 评估。
-- **P3.4（后续）**：UI 文本输入/列表、动态 F1 tab（已决策用 overlay 面板替代）、长跑/多 mod 压测、发布审核清单迭代、CI 化 `test-runtime-mods`；移动端/真实命中/Windows/OHOS 实机由项目方处理。
+- **P3.4（后续）**：UI 文本输入/列表、动态 F1 tab（已决策用 overlay 面板替代）、长跑/多 mod 压测迭代、发布审核清单迭代、CI 化 `test-runtime-mods`；移动端/真实命中/Windows/OHOS 实机由项目方处理。
+- **多 mod 压力/共存 smoke（已做）**：真实游戏 16s 同场加载 8 个 mod（Lua dep-lib/dep-user/hello-f1/ui-panel/game-events + native-hello + wasm-rust + wasm-aot）+ ForgeBench：`Runtime Mods: 8 loaded, 0 failed`，1022 行日志、825 次 `host.frame` 回调、无 `load error`/`disabled`/`SIGSEGV`/崩溃；AOT 与 wasm、Rust 与 C、Lua/native/Forge 共存正常。
 
 ## 3. 本轮已开始的 P3 交付
 
