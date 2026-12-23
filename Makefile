@@ -69,15 +69,19 @@ else
 endif
 RT_HDRS += $(RM_LUA_HDRS)
 
-# Phase 2 WASM backend: WAMR 2.3.0 (vendored third_party/wamr, fast-jit+interp; asmjit vendored for offline build).
-# Linux desktop only for now (Android/OHOS/Windows get a stub that refuses kind=wasm).
-RM_WASM ?= $(if $(filter linux,$(PLATFORM)),1,0)
+# Phase 2 WASM backend: WAMR 2.3.0 (vendored third_party/wamr; asmjit vendored for offline build).
+# Linux desktop: fast-jit + interp; Android: interp-only (fast-jit is x86-64 only); OHOS/Windows: stub.
+RM_WASM ?= $(if $(filter linux android,$(PLATFORM)),1,0)
 ifeq ($(RM_WASM),1)
   WAMR_ROOT    := third_party/wamr
   WAMR_BUILD   := $(O)/wamr-build
-  WAMR_LIB     := $(WAMR_BUILD)/libiwasm.a
   WAMR_INC     := -I$(WAMR_ROOT)/core/iwasm/include
   RM_WASM_DEF  := -DRM_USE_WAMR=1
+  ifeq ($(PLATFORM),android)
+    WAMR_LIB   := $(WAMR_BUILD)/libvmlib.a
+  else
+    WAMR_LIB   := $(WAMR_BUILD)/libiwasm.a
+  endif
   RM_WASM_OBJS := $(WAMR_LIB)
 else
   RM_WASM_DEF  :=
@@ -518,10 +522,19 @@ $(O)/rt/settings_panel.o: IMGUIFLAGS += -DMHGU_VERSION='"$(VERSION)"'
 
 # WAMR static runtime (CMake; incremental). Network-free: asmjit vendored under core/deps/asmjit.
 ifeq ($(RM_WASM),1)
+ifeq ($(PLATFORM),android)
+# Android: NDK toolchain, AArch64/x86_64, interp-only (fast-jit is x86-64 only); the game's own SIGSEGV bounds
+# checks need WAMR's HW bound-check signal handler disabled, as on the desktop.
+$(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/android/CMakeLists.txt $(WAMR_ROOT)/build-scripts/runtime_lib.cmake
+	@mkdir -p $(WAMR_BUILD)
+	ANDROID_NDK_LATEST_HOME=$(NDK) ANDROID_HOME=$(ANDROID_SDK) cmake -S $(WAMR_ROOT)/product-mini/platforms/android -B $(WAMR_BUILD) -DCMAKE_TOOLCHAIN_FILE=$(NDK)/build/cmake/android.toolchain.cmake -DANDROID_ABI=$(ABI) -DANDROID_PLATFORM=android-$(API) -DANDROID_STL=c++_static -DWAMR_BUILD_TARGET=$(if $(filter arm64-v8a,$(ABI)),AARCH64,X86_64) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=0 -DWAMR_BUILD_AOT=0 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_DISABLE_HW_BOUND_CHECK=1 -DWAMR_DISABLE_STACK_HW_BOUND_CHECK=1 -DCMAKE_C_FLAGS="-DAPP_THREAD_STACK_SIZE_DEFAULT=1048576 -DAPP_THREAD_STACK_SIZE_MIN=24576" > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
+	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
+else
 $(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/linux/CMakeLists.txt $(WAMR_ROOT)/core/iwasm/fast-jit/iwasm_fast_jit.cmake $(WAMR_ROOT)/core/deps/asmjit/CMakeLists.txt
 	@mkdir -p $(WAMR_BUILD)
 	cmake -S $(WAMR_ROOT)/product-mini/platforms/linux -B $(WAMR_BUILD) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=1 -DWAMR_BUILD_LAZY_JIT=0 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_DISABLE_HW_BOUND_CHECK=1 -DWAMR_DISABLE_STACK_HW_BOUND_CHECK=1 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_BUILD_AOT=0 -DWAMR_BUILD_SPEC_TEST=0 -DFETCHCONTENT_SOURCE_DIR_ASMJIT=$(abspath $(WAMR_ROOT)/core/deps/asmjit) -DCMAKE_C_FLAGS="-DAPP_THREAD_STACK_SIZE_DEFAULT=1048576 -DAPP_THREAD_STACK_SIZE_MIN=24576" > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
+endif
 $(O)/rt/runtime_mod_wasm.o: $(WAMR_LIB)
 $(O)/rt/runtime_mod_wasm.o: RTFLAGS += $(RM_WASM_DEF) $(WAMR_INC)
 endif

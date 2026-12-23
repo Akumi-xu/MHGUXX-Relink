@@ -16,6 +16,12 @@
 - **真实游戏 smoke**：`wasm-test`（WASM）+ `dep-lib`（Lua）同场加载成功：Fast-JIT 下 `game.update` AROUND 钩子/`rm_guest_call`/`host.frame` 持续触发；F1 Mods 页真实截图显示 WASM Test 的 bool/int/text/float/choice/action 行（开/7/Hunter/1.50/High/Wasm action）与“运行时模组”入口（`.work/phase0/runtime-mods-wasm-f1.png`）。
 - **当前限制**：Linux 桌面 only（Android/OHOS/Windows 为 stub，`kind=wasm` 初始化报 “WASM backend not built”）；AOT（wamrc）未接；无 WASM 专门管理标识；Fast-JIT 默认开启、`RM_WASM_INTERP=1` 可退回解释器；`WASM_DISABLE_HW_BOUND_CHECK=1`（WAMR 不做内存硬件边界检查，依赖 wasm 线性内存软件边界；trust model 下可接受，需在文档注明）。
 
+## 1.1 Android 交叉构建（已通过）
+
+- `make PLATFORM=android ABI=arm64-v8a ANDROID_SDK=/opt/android-sdk ...` 已把 WAMR 编进 Android 的 `libmain.so` 并产出 APK（`build-android/MHGUXX-Relink.apk`，148M，arm64-v8a；`nm -D libmain.so` 可见 `rm_wasm_init`、`runtime_mods_init`；`runtime_mod_wasm.c` 以 `-DRM_USE_WAMR=1` 编译）。
+- Android 侧 `RM_WASM=1`（`product-mini/platforms/android` + NDK toolchain）；**interp-only**（fast-jit 仅 x86-64）；WAMR 同样禁用 HW bound check + 1MiB 线程栈；`libmain.so` 链接 `obj-android/<abi>/wamr-build/libvmlib.a`。
+- **未做/受限**：无 Android 设备/模拟器（`adb devices` 空），未实机跑 WASM；x86_64 ABI 未重编；OHOS 无工具链（外部阻塞）；Android AOT 未接。
+
 ## 2. P1 遗留（环境/自动化受限，已记录）
 
 1. 真实战斗 `game.hit` / `game.monster.apply|aggro` 触发（需要可靠自动进入任务/命中夹具；当前无自动化）。
