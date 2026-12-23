@@ -45,6 +45,7 @@ void rt_dispatch(Cpu *c) {
     if (c->pc == 0x3FF308u) c->r[0] += 100u;
     else if (c->pc == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
     else if (c->pc == 0x5DA8FCu) c->r[0] += 100u;
+    else if (c->pc == 0x267254u) c->r[0] = 7u;
 }
 static Cpu *g_cur_cpu;
 Cpu *kernel_current_cpu(void) { return g_cur_cpu; }
@@ -425,6 +426,16 @@ static void test_f1_events(void) {
     runtime_mods_frame(0.016f);
     CHECK(g_notify_count == 2);
     stop();
+}
+
+static uint32_t update_call(void) {
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[13] = 0x10000000u;
+    g_cur_cpu = &c;
+    runtime_mod_hook_enter(&c, 0x5DA8FCu);
+    g_cur_cpu = NULL;
+    return c.r[0];
 }
 
 static uint32_t hit_call(uint32_t a0, uint32_t a1, uint32_t a2) {
@@ -962,8 +973,8 @@ static void test_wasm(void) {
     CHECK(runtime_mods_loaded_count() == 2);
     CHECK(runtime_mods_failed_count() == 0);
     CHECK(order_is(want, 2));
-    CHECK(runtime_mods_setting_count() == 6);  // dep-lib 1 + wasm 5 (bool/int/text/float/choice)
-    CHECK(runtime_mods_hook_count() == 1);
+    CHECK(runtime_mods_setting_count() == 7);  // dep-lib 1 + wasm 6 (bool/int/text/float/choice/action)
+    CHECK(runtime_mods_hook_count() == 2);     // game.hit + game.update
     CHECK(runtime_mods_event_count() == 1);
     Rows b;
     memset(&b, 0, sizeof b);
@@ -975,6 +986,7 @@ static void test_wasm(void) {
     CHECK(row_value_is(row_find(&b, "rm.wasm-test.note"), "Hunter"));
     CHECK(row_value_is(row_find(&b, "rm.wasm-test.rate"), "1.50"));
     CHECK(row_value_is(row_find(&b, "rm.wasm-test.mode"), "High"));
+    CHECK(row_find(&b, "rm.wasm-test.action") && row_find(&b, "rm.wasm-test.action")->action);
     g_original_calls = 0;
     uint32_t r = hit_call(5, 3, 2);
     printf("wasm hook hit(5,3,2) => %u (expected 25), originals=%d, errors=%d\n", r, g_original_calls,
@@ -982,9 +994,16 @@ static void test_wasm(void) {
     CHECK(r == 25);
     CHECK(g_original_calls == 1);
     CHECK(runtime_mods_error_count("wasm-test") == 0);
+    uint32_t ur = update_call();
+    printf("wasm guest_call game.reaction.rank(0) => %u (expected 7)\n", ur);
+    CHECK(ur == 7);
+    CHECK(runtime_mods_error_count("wasm-test") == 0);
     g_notify_count = 0;
     runtime_mods_frame(0.016f);
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm") && !strcmp(g_notice_text, "host.frame"));
+    g_notify_count = 0;
+    rm_ui_activate("rm.wasm-test.action");
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm") && !strcmp(g_notice_text, "action"));
     rm_ui_adjust("rm.wasm-test.flag", -1);
     rm_ui_adjust("rm.wasm-test.count", 1);
     CHECK(rm_ui_set_text("rm.wasm-test.note", "Palico") == 0);

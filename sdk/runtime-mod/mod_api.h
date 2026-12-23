@@ -77,10 +77,10 @@
 // WASM (kind=wasm), text/custom UI, game.* events, management UI remain Phase 2b/later.
 //
 // WASM layer (Phase 2 MVP, Linux desktop): kind=wasm + wasm=file.wasm; guest ABI in sdk/runtime-mod/wasm/rmod_wasm.h
-// (WAMR 2.3.0, interpreter; imports under module "rm"; exports rmod_init, hook fn(i32 call_id), event fn(i32 kind));
-// see docs/RUNTIME-MODS-PHASE2.md and sdk/runtime-mod/wasm/rmod_wasm.h. Supports bool/int/text/float/choice F1 rows,
-// hooks add/remove, events add/remove, config getters, guest byte read/write, managed patches, mod_loaded/point_addr;
-// no action rows, guest_call/scan, or fast-jit/AOT yet.
+// (WAMR 2.3.0, Fast-JIT by default; imports under module "rm"; exports rmod_init, hook fn(i32 call_id), event fn(i32 kind),
+// action fn()); see docs/RUNTIME-MODS-PHASE2.md and sdk/runtime-mod/wasm/rmod_wasm.h. Supports bool/int/text/float/choice/
+// action F1 rows, hooks/events add/remove/add_addr, config getters, guest bytes/call/scan, managed patches, game_base,
+// mod_version, mod_loaded, point_addr; AOT and mobile builds are follow-ups.
 // Native B layer: include runtime/mod_native.h; export rmod_init(const RmHostApi*) (and optional
 // rmod_shutdown / rmod_last_error). API v2 exposes settings bool/int/choice, hooks/call/events, guest u32,
 // mod queries, hook_add_addr (any function entry) and game_base. Still Lua-only in B: text/float/action

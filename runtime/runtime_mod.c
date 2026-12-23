@@ -557,7 +557,19 @@ static void settings_activate(const char *row_id) {
     if (i < 0) return;
     RmSetting *s = &H->settings[i];
     if (s->spec.kind == RM_SET_BOOL) s->bval = !s->bval;
-    else if (s->spec.kind == RM_SET_ACTION && s->spec.is_native_action && s->spec.nfn) {
+    else if (s->spec.kind == RM_SET_ACTION && s->spec.is_wasm_action && s->spec.wfn) {
+        char err[300] = "";
+        if (rm_wasm_call_action(s->mod, s->spec.wfn, err, sizeof err) != 0) {
+            s->mod->error_count++;
+            H->last_error[0] = 0;
+            snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm action '%s' error: %.220s", s->mod->id, s->spec.id, err);
+            LOG("[rm] %s\n", H->last_error);
+            if (s->mod->error_count >= RM_ERROR_LIMIT && !s->mod->hooks_disabled) {
+                s->mod->hooks_disabled = 1;
+                LOG("[rm] disabled hooks/events for %s after %d errors\n", s->mod->id, s->mod->error_count);
+            }
+        }
+    } else if (s->spec.kind == RM_SET_ACTION && s->spec.is_native_action && s->spec.nfn) {
         RmMod *prev_run = (RmMod *)g_native_running;
         g_native_running = s->mod;
         ((RmActionFn)s->spec.nfn)((const RmHostApi *)s->mod->native_api, s->spec.nuser);
@@ -851,7 +863,7 @@ int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot) {
         snprintf(s->sdef, sizeof s->sdef, "%s", spec->def_text);
         snprintf(s->ssaved, sizeof s->ssaved, "%s", spec->def_text);
     } else if (spec->kind == RM_SET_ACTION) {
-        if (!spec->fn_ref && !(spec->is_native_action && spec->nfn)) { s->active = 0; set_error("action setting needs a callback"); return -1; }
+        if (!spec->fn_ref && !(spec->is_native_action && spec->nfn) && !(spec->is_wasm_action && spec->wfn)) { s->active = 0; set_error("action setting needs a callback"); return -1; }
     } else if (spec->kind == RM_SET_CHOICE) {
         if (spec->nchoices < 1 || spec->nchoices > 8) { s->active = 0; set_error("choice setting needs 1..8 choices"); return -1; }
         int def = 0;
@@ -1889,6 +1901,10 @@ int rm_host_wasm_hook_add(RmMod *mod, const char *point, int phase, int priority
     if (!p) { set_error("unknown or unavailable hook point: %s", point ? point : "?"); return -1; }
     if (!wfn) { set_error("wasm hook function missing"); return -1; }
     return hook_add_common(mod, p->addr, p->id, p->name, phase, priority, 0, flags, 0, NULL, NULL, 1, wfn, out_handle);
+}
+int rm_host_wasm_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, void *wfn, int flags, int *out_handle) {
+    if (!wfn) { set_error("wasm hook function missing"); return -1; }
+    return hook_add_common(mod, addr, 0, NULL, phase, priority, 0, flags, 0, NULL, NULL, 1, wfn, out_handle);
 }
 int rm_host_wasm_event_add(RmMod *mod, const char *name, int priority, void *wfn, int *out_handle) {
     if (!wfn) { set_error("wasm event function missing"); return -1; }

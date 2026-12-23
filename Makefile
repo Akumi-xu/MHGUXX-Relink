@@ -520,7 +520,7 @@ $(O)/rt/settings_panel.o: IMGUIFLAGS += -DMHGU_VERSION='"$(VERSION)"'
 ifeq ($(RM_WASM),1)
 $(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/linux/CMakeLists.txt $(WAMR_ROOT)/core/iwasm/fast-jit/iwasm_fast_jit.cmake $(WAMR_ROOT)/core/deps/asmjit/CMakeLists.txt
 	@mkdir -p $(WAMR_BUILD)
-	cmake -S $(WAMR_ROOT)/product-mini/platforms/linux -B $(WAMR_BUILD) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=0 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_BUILD_AOT=0 -DWAMR_BUILD_SPEC_TEST=0 -DFETCHCONTENT_SOURCE_DIR_ASMJIT=$(abspath $(WAMR_ROOT)/core/deps/asmjit) -DCMAKE_C_FLAGS="-DAPP_THREAD_STACK_SIZE_DEFAULT=1048576 -DAPP_THREAD_STACK_SIZE_MIN=24576" > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
+	cmake -S $(WAMR_ROOT)/product-mini/platforms/linux -B $(WAMR_BUILD) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=1 -DWAMR_BUILD_LAZY_JIT=0 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_DISABLE_HW_BOUND_CHECK=1 -DWAMR_DISABLE_STACK_HW_BOUND_CHECK=1 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_BUILD_AOT=0 -DWAMR_BUILD_SPEC_TEST=0 -DFETCHCONTENT_SOURCE_DIR_ASMJIT=$(abspath $(WAMR_ROOT)/core/deps/asmjit) -DCMAKE_C_FLAGS="-DAPP_THREAD_STACK_SIZE_DEFAULT=1048576 -DAPP_THREAD_STACK_SIZE_MIN=24576" > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
 $(O)/rt/runtime_mod_wasm.o: $(WAMR_LIB)
 $(O)/rt/runtime_mod_wasm.o: RTFLAGS += $(RM_WASM_DEF) $(WAMR_INC)

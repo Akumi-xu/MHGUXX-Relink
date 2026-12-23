@@ -77,6 +77,8 @@ typedef struct RmSettingSpec {
     int fn_ref;  // RM_SET_ACTION (Lua): registry ref
     void *nfn, *nuser;  // RM_SET_ACTION (native): RmActionFn + user
     int is_native_action;
+    int is_wasm_action;
+    void *wfn;  // RM_SET_ACTION (wasm): callback export
 } RmSettingSpec;
 
 typedef struct RmSetting {
@@ -108,6 +110,7 @@ uint32_t rm_host_game_base(void);
 uint32_t rm_host_point_addr(const char *name);
 int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
 int rm_host_wasm_hook_add(RmMod *mod, const char *point, int phase, int priority, void *wfn, int flags, int *out_handle);
+int rm_host_wasm_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, void *wfn, int flags, int *out_handle);
 int rm_host_wasm_event_add(RmMod *mod, const char *name, int priority, void *wfn, int *out_handle);
 int rm_host_wasm_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out);
 int rm_host_wasm_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value);

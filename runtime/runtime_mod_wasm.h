@@ -9,3 +9,4 @@ void rm_wasm_close(RmMod *mod);
 void *rm_wasm_lookup(RmMod *mod, const char *export_name);
 int rm_wasm_call_hook(RmMod *mod, void *fn, uint32_t call_id, int point_id, char *err, size_t errsz);
 int rm_wasm_call_event(RmMod *mod, void *fn, int kind, char *err, size_t errsz);
+int rm_wasm_call_action(RmMod *mod, void *fn, char *err, size_t errsz);
