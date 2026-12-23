@@ -43,7 +43,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**249 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 249/0）
+- `make test-runtime-mod`：**261 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 261/0）
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）
@@ -52,6 +52,6 @@
 
 ## Phase 2（进行中）
 
-- **WASM `kind=wasm` 桌面 MVP**：✅ 已落地（WAMR 2.3.0 vendored、离线 CMake 构建、interp-only；`wasm-test` + `dep-lib` + ForgeBench 真实游戏同场 smoke 通过；249 checks 双后端；`rmod_check` 支持 wasm；SDK wasm-hello 示例）。详见 [`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)。
-- **WASM 后续**：fast-jit/AOT（真实游戏 JIT 线程创建失败待解）、F1 choice/text/float/action、patches/guest 访问、hook/event remove、Android/OHOS 交叉构建、locale。
+- **WASM `kind=wasm` 桌面 MVP**：✅ 已落地（WAMR 2.3.0 vendored、离线 CMake 构建、interp-only；`wasm-test` + `dep-lib` 真实游戏 smoke 通过；261 checks 双后端；F1 bool/int/text/float/choice、config getter、guest bytes、patches、hook/event remove、跨 kind 依赖；`rmod_check` 支持 wasm；SDK wasm-hello 示例）。详见 [`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)。
+- **WASM 后续**：fast-jit/AOT（1MiB 线程栈可加载但游戏挂起待解）、F1 action、guest_call/scan/结构辅助、Android/OHOS 交叉构建、locale。
 - P1 遗留（外部/自动化受限）：真实 `game.hit`/`game.monster.*` 战斗触发；Android/OHOS 实机；Windows 实测；B locale 键。

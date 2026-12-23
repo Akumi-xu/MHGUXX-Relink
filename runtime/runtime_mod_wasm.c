@@ -12,20 +12,11 @@
 #include "wasm_export.h"
 
 typedef struct {
-    char name[64];
-    char fn[64];
-    int phase, priority, flags;
-    int kind;  // 1 hook, 2 event
-} RmWasPending;
-
-typedef struct {
     wasm_module_t mod;
     wasm_module_inst_t inst;
     wasm_exec_env_t env;
     uint8_t *raw;  // WASM loader keeps pointers into the input buffer (export names): keep until unload
     RmMod *owner;
-    RmWasPending pending[16];
-    int npending;
 } RmWasm;
 
 static RmWasm *g_wasm;  // the wasm module whose import/callback is running (game thread)
@@ -138,16 +129,18 @@ static void n_hook_add(wasm_exec_env_t env, uint64_t *args) {
     native_raw_get_arg(uint32_t, flags, args);
     char *point = wasm_str(g_wasm, pp, pl), *fn = wasm_str(g_wasm, fp, fl);
     uint32_t rc = (uint32_t)-1;
-    if (point && fn && g_wasm->npending < (int)(sizeof g_wasm->pending / sizeof g_wasm->pending[0])) {
-        RmWasPending *q = &g_wasm->pending[g_wasm->npending];
-        memset(q, 0, sizeof *q);
-        snprintf(q->name, sizeof q->name, "%.63s", point);
-        snprintf(q->fn, sizeof q->fn, "%.63s", fn);
-        q->phase = (int)phase; q->priority = (int)prio; q->flags = (int)flags; q->kind = 1;
-        rc = (uint32_t)(++g_wasm->npending);  // deferred: lookup the export after rmod_init returns
+    if (point && fn) {
+        void *wfn = rm_wasm_lookup(g_wasm->owner, fn);
+        int h = 0;
+        if (wfn && rm_host_wasm_hook_add(g_wasm->owner, point, (int)phase, (int)prio, wfn, (int)flags, &h) == 0) rc = (uint32_t)h;
     }
     free(point); free(fn);
     native_raw_set_return(rc);
+}
+static void n_hook_remove(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_hook_remove(g_wasm->owner, (int)h) == 0 ? 0 : (uint32_t)-1);
 }
 static void n_event_add(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
@@ -156,17 +149,18 @@ static void n_event_add(wasm_exec_env_t env, uint64_t *args) {
     native_raw_get_arg(uint32_t, fp, args); native_raw_get_arg(uint32_t, fl, args);
     char *name = wasm_str(g_wasm, np, nl), *fn = wasm_str(g_wasm, fp, fl);
     uint32_t rc = (uint32_t)-1;
-    if (name && fn && g_wasm->npending < (int)(sizeof g_wasm->pending / sizeof g_wasm->pending[0])) {
-        RmWasPending *q = &g_wasm->pending[g_wasm->npending];
-        memset(q, 0, sizeof *q);
-        snprintf(q->name, sizeof q->name, "%.63s", name);
-        snprintf(q->fn, sizeof q->fn, "%.63s", fn);
-        q->priority = (int)prio;
-        q->kind = 2;
-        rc = (uint32_t)(++g_wasm->npending);
+    if (name && fn) {
+        void *wfn = rm_wasm_lookup(g_wasm->owner, fn);
+        int h = 0;
+        if (wfn && rm_host_wasm_event_add(g_wasm->owner, name, (int)prio, wfn, &h) == 0) rc = (uint32_t)h;
     }
     free(name); free(fn);
     native_raw_set_return(rc);
+}
+static void n_event_remove(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_event_remove(g_wasm->owner, (int)h) == 0 ? 0 : (uint32_t)-1);
 }
 static void n_call_arg(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
@@ -216,15 +210,185 @@ static void n_point_addr(wasm_exec_env_t env, uint64_t *args) {
     free(name);
     native_raw_set_return(a);
 }
+static uint32_t wasm_setting_text(uint32_t ip, uint32_t il, uint32_t pp, uint32_t pl, uint32_t kp, uint32_t kl,
+                                  uint32_t lp, uint32_t ll, uint32_t hp, uint32_t hl, uint32_t dp, uint32_t dl) {
+    if (!g_wasm || !g_wasm->owner) return (uint32_t)-1;
+    char *id = wasm_str(g_wasm, ip, il), *page = wasm_str(g_wasm, pp, pl), *key = wasm_str(g_wasm, kp, kl);
+    char *label = wasm_str(g_wasm, lp, ll), *help = wasm_str(g_wasm, hp, hl), *def = wasm_str(g_wasm, dp, dl);
+    uint32_t rc = (uint32_t)-1;
+    if (id && page && key && label && help && def) {
+        RmSettingSpec s; memset(&s, 0, sizeof s); s.kind = RM_SET_TEXT;
+        snprintf(s.id, sizeof s.id, "%.39s", id); snprintf(s.page, sizeof s.page, "%.23s", page);
+        snprintf(s.key, sizeof s.key, "%.63s", key); snprintf(s.label, sizeof s.label, "%.199s", label);
+        snprintf(s.help, sizeof s.help, "%.511s", help); snprintf(s.def_text, sizeof s.def_text, "%.127s", def);
+        int slot = 0;
+        if (rm_host_setting_add(g_wasm->owner, &s, &slot) == 0) rc = (uint32_t)(slot + 1);
+    }
+    free(id); free(page); free(key); free(label); free(help); free(def);
+    return rc;
+}
+static uint32_t wasm_setting_float(uint32_t ip, uint32_t il, uint32_t pp, uint32_t pl, uint32_t kp, uint32_t kl,
+                                   uint32_t lp, uint32_t ll, uint32_t hp, uint32_t hl, double def, double min, double max, double step) {
+    if (!g_wasm || !g_wasm->owner) return (uint32_t)-1;
+    char *id = wasm_str(g_wasm, ip, il), *page = wasm_str(g_wasm, pp, pl), *key = wasm_str(g_wasm, kp, kl);
+    char *label = wasm_str(g_wasm, lp, ll), *help = wasm_str(g_wasm, hp, hl);
+    uint32_t rc = (uint32_t)-1;
+    if (id && page && key && label && help) {
+        RmSettingSpec s; memset(&s, 0, sizeof s); s.kind = RM_SET_FLOAT;
+        snprintf(s.id, sizeof s.id, "%.39s", id); snprintf(s.page, sizeof s.page, "%.23s", page);
+        snprintf(s.key, sizeof s.key, "%.63s", key); snprintf(s.label, sizeof s.label, "%.199s", label);
+        snprintf(s.help, sizeof s.help, "%.511s", help);
+        s.def_float = def; s.fmin = min; s.fmax = max; s.fstep = step;
+        int slot = 0;
+        if (rm_host_setting_add(g_wasm->owner, &s, &slot) == 0) rc = (uint32_t)(slot + 1);
+    }
+    free(id); free(page); free(key); free(label); free(help);
+    return rc;
+}
+static uint32_t wasm_setting_choice(uint32_t ip, uint32_t il, uint32_t pp, uint32_t pl, uint32_t kp, uint32_t kl,
+                                    uint32_t lp, uint32_t ll, uint32_t hp, uint32_t hl, uint32_t cp, uint32_t cl, int defidx) {
+    if (!g_wasm || !g_wasm->owner) return (uint32_t)-1;
+    char *id = wasm_str(g_wasm, ip, il), *page = wasm_str(g_wasm, pp, pl), *key = wasm_str(g_wasm, kp, kl);
+    char *label = wasm_str(g_wasm, lp, ll), *help = wasm_str(g_wasm, hp, hl), *ch = wasm_str(g_wasm, cp, cl);
+    uint32_t rc = (uint32_t)-1;
+    if (id && page && key && label && help && ch) {
+        RmSettingSpec s; memset(&s, 0, sizeof s); s.kind = RM_SET_CHOICE;
+        snprintf(s.id, sizeof s.id, "%.39s", id); snprintf(s.page, sizeof s.page, "%.23s", page);
+        snprintf(s.key, sizeof s.key, "%.63s", key); snprintf(s.label, sizeof s.label, "%.199s", label);
+        snprintf(s.help, sizeof s.help, "%.511s", help);
+        char *p = ch;
+        while (p && *p && s.nchoices < 8) {
+            char *bar = strchr(p, '|');
+            if (bar) *bar = 0;
+            if (*p) snprintf(s.choices[s.nchoices++], 64, "%.63s", p);
+            p = bar ? bar + 1 : NULL;
+        }
+        if (s.nchoices >= 2) {
+            if (defidx < 0 || defidx >= s.nchoices) defidx = 0;
+            snprintf(s.def_choice, sizeof s.def_choice, "%s", s.choices[defidx]);
+            int slot = 0;
+            if (rm_host_setting_add(g_wasm->owner, &s, &slot) == 0) rc = (uint32_t)(slot + 1);
+        }
+    }
+    free(id); free(page); free(key); free(label); free(help); free(ch);
+    return rc;
+}
+static void n_setting_text(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, il, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args);
+    native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    native_raw_set_return(wasm_setting_text(ip, il, pp, pl, kp, kl, lp, ll, hp, hl, dp, dl));
+}
+static void n_setting_float(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, il, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args);
+    native_raw_get_arg(double, def, args); native_raw_get_arg(double, min, args);
+    native_raw_get_arg(double, max, args); native_raw_get_arg(double, step, args);
+    native_raw_set_return(wasm_setting_float(ip, il, pp, pl, kp, kl, lp, ll, hp, hl, def, min, max, step));
+}
+static void n_setting_choice(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, il, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args);
+    native_raw_get_arg(uint32_t, cp, args); native_raw_get_arg(uint32_t, cl, args);
+    native_raw_get_arg(uint32_t, di, args);
+    native_raw_set_return(wasm_setting_choice(ip, il, pp, pl, kp, kl, lp, ll, hp, hl, cp, cl, (int)di));
+}
+static void n_config_get_text(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, ol, args);
+    char *k = wasm_str(g_wasm, kp, kl);
+    uint32_t rc = (uint32_t)-1;
+    if (k && g_wasm->inst && wasm_runtime_validate_app_addr(g_wasm->inst, op, ol) && ol > 0) {
+        char tmp[128] = "";
+        int kind = 0;
+        if (rm_host_config_get(g_wasm->owner, k, &kind, NULL, NULL, NULL, tmp, sizeof tmp) == 0 && kind == RM_SET_TEXT) {
+            snprintf((char *)wasm_runtime_addr_app_to_native(g_wasm->inst, op), ol, "%s", tmp);
+            rc = (uint32_t)strlen(tmp);
+        }
+    }
+    free(k);
+    native_raw_set_return(rc);
+}
+static void n_config_get_float(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(double, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    char *k = wasm_str(g_wasm, kp, kl);
+    double f = 0;
+    uint32_t ok = 0;
+    if (k) {
+        int kind = 0;
+        if (rm_host_config_get(g_wasm->owner, k, &kind, NULL, NULL, &f, NULL, 0) == 0 && kind == RM_SET_FLOAT) ok = 1;
+    }
+    free(k);
+    native_raw_set_return(ok ? f : 0.0);
+}
+static void n_guest_read_bytes(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, addr, args); native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, len, args);
+    uint32_t rc = (uint32_t)-1;
+    if (g_wasm->inst && wasm_runtime_validate_app_addr(g_wasm->inst, op, len) && rm_host_guest_read_bytes(g_wasm->owner, addr, wasm_runtime_addr_app_to_native(g_wasm->inst, op), (int)len) == 0) rc = 0;
+    native_raw_set_return(rc);
+}
+static void n_guest_write_bytes(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, addr, args); native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, len, args);
+    uint32_t rc = (uint32_t)-1;
+    if (g_wasm->inst && wasm_runtime_validate_app_addr(g_wasm->inst, ip, len) && rm_host_guest_write_bytes(g_wasm->owner, addr, wasm_runtime_addr_app_to_native(g_wasm->inst, ip), (int)len) == 0) rc = 0;
+    native_raw_set_return(rc);
+}
+static void n_patch_add(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, addr, args); native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    char *label = wasm_str(g_wasm, lp, ll);
+    uint32_t rc = (uint32_t)-1;
+    if (label && g_wasm->inst && bl >= 1 && bl <= 64 && wasm_runtime_validate_app_addr(g_wasm->inst, bp, bl)) {
+        const void *bytes = wasm_runtime_addr_app_to_native(g_wasm->inst, bp);
+        int h = 0;
+        if (rm_host_patch_add(g_wasm->owner, addr, bytes, (int)bl, label, &h) == 0) rc = (uint32_t)h;
+    }
+    free(label);
+    native_raw_set_return(rc);
+}
+static void n_patch_remove(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_patch_remove(g_wasm->owner, (int)h) == 0 ? 0 : (uint32_t)-1);
+}
+
 static NativeSymbol g_rm_natives[] = {
     {"rm_log", (void *)n_log, NULL, NULL},
     {"rm_notify", (void *)n_notify, NULL, NULL},
     {"rm_setting_bool", (void *)n_setting_bool, NULL, NULL},
     {"rm_setting_int", (void *)n_setting_int, NULL, NULL},
+    {"rm_setting_text", (void *)n_setting_text, NULL, NULL},
+    {"rm_setting_float", (void *)n_setting_float, NULL, NULL},
+    {"rm_setting_choice", (void *)n_setting_choice, NULL, NULL},
     {"rm_config_get_bool", (void *)n_config_get_bool, NULL, NULL},
     {"rm_config_get_int", (void *)n_config_get_int, NULL, NULL},
+    {"rm_config_get_text", (void *)n_config_get_text, NULL, NULL},
+    {"rm_config_get_float", (void *)n_config_get_float, NULL, NULL},
     {"rm_hook_add", (void *)n_hook_add, NULL, NULL},
+    {"rm_hook_remove", (void *)n_hook_remove, NULL, NULL},
     {"rm_event_add", (void *)n_event_add, NULL, NULL},
+    {"rm_event_remove", (void *)n_event_remove, NULL, NULL},
+    {"rm_guest_read_bytes", (void *)n_guest_read_bytes, NULL, NULL},
+    {"rm_guest_write_bytes", (void *)n_guest_write_bytes, NULL, NULL},
+    {"rm_patch_add", (void *)n_patch_add, NULL, NULL},
+    {"rm_patch_remove", (void *)n_patch_remove, NULL, NULL},
     {"rm_call_arg", (void *)n_call_arg, NULL, NULL},
     {"rm_call_set_arg", (void *)n_call_set_arg, NULL, NULL},
     {"rm_call_result", (void *)n_call_result, NULL, NULL},
@@ -244,8 +408,9 @@ static int wamr_ensure(char *err, size_t errsz) {
     ia.mem_alloc_type = Alloc_With_System_Allocator;
     ia.running_mode = Mode_Interp;
     if (!wasm_runtime_full_init(&ia)) return wasm_err(err, errsz, "WAMR full_init failed");
-    // WAMR is built interpreter-only for the MVP: enabling fast-jit made WAMR create JIT compile threads at load,
-    // which failed in the game process ("create orcjit compile thread failed"). Fast-jit/AOT are Phase 2 follow-ups.
+    // Interp-only build for now. Fast-jit experiments: with APP_THREAD_STACK_SIZE_DEFAULT=1MiB the module loaded in
+    // the real game, but the game then hung shortly after init (even with Mode_Interp; fast-jit compiled in); needs
+    // further investigation before enabling. See RUNTIME-MODS-PHASE2.md.
     wasm_runtime_init_thread_env();
     g_wamr_ready = 1;
     if (!g_natives_ready) {
@@ -296,15 +461,6 @@ int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
         return -1;
     }
     if (argv[0] != 0) { snprintf(err, errsz, "rmod_init returned %u", argv[0]); rm_wasm_close(mod); return -1; }
-    for (int i = 0; i < w->npending; i++) {
-        RmWasPending *q = &w->pending[i];
-        void *wfn = rm_wasm_lookup(mod, q->fn);
-        if (!wfn) { snprintf(err, errsz, "wasm export '%s' not found", q->fn); rm_wasm_close(mod); return -1; }
-        int h = 0;
-        int rc = q->kind == 1 ? rm_host_wasm_hook_add(mod, q->name, q->phase, q->priority, wfn, q->flags, &h)
-                              : rm_host_wasm_event_add(mod, q->name, q->priority, wfn, &h);
-        if (rc != 0) { snprintf(err, errsz, "%.200s", rm_host_last_error()); rm_wasm_close(mod); return -1; }
-    }
     return 0;
 }
 

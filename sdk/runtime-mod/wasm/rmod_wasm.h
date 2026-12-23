@@ -14,10 +14,26 @@ RM_IMPORT("rm_setting_bool") extern int rm_setting_bool(const char *id, int il, 
                                                         const char *label, int ll, const char *help, int hl, int def);
 RM_IMPORT("rm_setting_int") extern int rm_setting_int(const char *id, int il, const char *page, int pl, const char *key, int kl,
                                                       const char *label, int ll, const char *help, int hl, int def);
+RM_IMPORT("rm_setting_text") extern int rm_setting_text(const char *id, int il, const char *page, int pl, const char *key, int kl,
+                                                         const char *label, int ll, const char *help, int hl, const char *def, int dl);
+RM_IMPORT("rm_setting_float") extern int rm_setting_float(const char *id, int il, const char *page, int pl, const char *key, int kl,
+                                                          const char *label, int ll, const char *help, int hl,
+                                                          double def, double min, double max, double step);
+RM_IMPORT("rm_setting_choice") extern int rm_setting_choice(const char *id, int il, const char *page, int pl, const char *key, int kl,
+                                                            const char *label, int ll, const char *help, int hl,
+                                                            const char *choices, int cl, int def_index);
 RM_IMPORT("rm_config_get_bool") extern int rm_config_get_bool(const char *key, int kl);
 RM_IMPORT("rm_config_get_int") extern int rm_config_get_int(const char *key, int kl);
+RM_IMPORT("rm_config_get_text") extern int rm_config_get_text(const char *key, int kl, char *out, int out_len);
+RM_IMPORT("rm_config_get_float") extern double rm_config_get_float(const char *key, int kl);
 RM_IMPORT("rm_hook_add") extern int rm_hook_add(const char *point, int pl, int phase, int priority, const char *fn, int fl, int flags);
+RM_IMPORT("rm_hook_remove") extern int rm_hook_remove(int handle);
 RM_IMPORT("rm_event_add") extern int rm_event_add(const char *name, int nl, int priority, const char *fn, int fl);
+RM_IMPORT("rm_event_remove") extern int rm_event_remove(int handle);
+RM_IMPORT("rm_guest_read_bytes") extern int rm_guest_read_bytes(int addr, void *out, int len);
+RM_IMPORT("rm_guest_write_bytes") extern int rm_guest_write_bytes(int addr, const void *data, int len);
+RM_IMPORT("rm_patch_add") extern int rm_patch_add(int addr, const void *bytes, int len, const char *label, int ll);
+RM_IMPORT("rm_patch_remove") extern int rm_patch_remove(int handle);
 RM_IMPORT("rm_call_arg") extern int rm_call_arg(int call_id, int index);
 RM_IMPORT("rm_call_set_arg") extern int rm_call_set_arg(int call_id, int index, int value);
 RM_IMPORT("rm_call_result") extern int rm_call_result(int call_id);

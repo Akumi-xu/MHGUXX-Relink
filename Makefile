@@ -413,7 +413,9 @@ test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_test_mod.c -o $(O)/runtime-mod-test/mods/native-test/native-test-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 ifeq ($(RM_WASM),1)
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test
-	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame -Wl,--export=on_nop tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm
+	@mkdir -p $(O)/runtime-mod-test/mods/wasm-patch
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_patch_mod.c -o $(O)/runtime-mod-test/mods/wasm-patch/mod.wasm
 endif
 	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
@@ -518,7 +520,7 @@ $(O)/rt/settings_panel.o: IMGUIFLAGS += -DMHGU_VERSION='"$(VERSION)"'
 ifeq ($(RM_WASM),1)
 $(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/linux/CMakeLists.txt $(WAMR_ROOT)/core/iwasm/fast-jit/iwasm_fast_jit.cmake $(WAMR_ROOT)/core/deps/asmjit/CMakeLists.txt
 	@mkdir -p $(WAMR_BUILD)
-	cmake -S $(WAMR_ROOT)/product-mini/platforms/linux -B $(WAMR_BUILD) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=0 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_BUILD_AOT=0 -DWAMR_BUILD_SPEC_TEST=0 -DFETCHCONTENT_SOURCE_DIR_ASMJIT=$(abspath $(WAMR_ROOT)/core/deps/asmjit) > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
+	cmake -S $(WAMR_ROOT)/product-mini/platforms/linux -B $(WAMR_BUILD) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=0 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_BUILD_AOT=0 -DWAMR_BUILD_SPEC_TEST=0 -DFETCHCONTENT_SOURCE_DIR_ASMJIT=$(abspath $(WAMR_ROOT)/core/deps/asmjit) -DCMAKE_C_FLAGS="-DAPP_THREAD_STACK_SIZE_DEFAULT=1048576 -DAPP_THREAD_STACK_SIZE_MIN=24576" > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
 $(O)/rt/runtime_mod_wasm.o: $(WAMR_LIB)
 $(O)/rt/runtime_mod_wasm.o: RTFLAGS += $(RM_WASM_DEF) $(WAMR_INC)

@@ -962,7 +962,7 @@ static void test_wasm(void) {
     CHECK(runtime_mods_loaded_count() == 2);
     CHECK(runtime_mods_failed_count() == 0);
     CHECK(order_is(want, 2));
-    CHECK(runtime_mods_setting_count() == 3);  // dep-lib 1 + wasm 2
+    CHECK(runtime_mods_setting_count() == 6);  // dep-lib 1 + wasm 5 (bool/int/text/float/choice)
     CHECK(runtime_mods_hook_count() == 1);
     CHECK(runtime_mods_event_count() == 1);
     Rows b;
@@ -972,6 +972,9 @@ static void test_wasm(void) {
     const RmUiRow *wc = row_find(&b, "rm.wasm-test.count");
     CHECK(wf && wf->kind == RM_UI_BOOL && row_value_is(wf, "On"));
     CHECK(wc && wc->kind == RM_UI_INT && row_value_is(wc, "7"));
+    CHECK(row_value_is(row_find(&b, "rm.wasm-test.note"), "Hunter"));
+    CHECK(row_value_is(row_find(&b, "rm.wasm-test.rate"), "1.50"));
+    CHECK(row_value_is(row_find(&b, "rm.wasm-test.mode"), "High"));
     g_original_calls = 0;
     uint32_t r = hit_call(5, 3, 2);
     printf("wasm hook hit(5,3,2) => %u (expected 25), originals=%d, errors=%d\n", r, g_original_calls,
@@ -984,6 +987,9 @@ static void test_wasm(void) {
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm") && !strcmp(g_notice_text, "host.frame"));
     rm_ui_adjust("rm.wasm-test.flag", -1);
     rm_ui_adjust("rm.wasm-test.count", 1);
+    CHECK(rm_ui_set_text("rm.wasm-test.note", "Palico") == 0);
+    rm_ui_set_float("rm.wasm-test.rate", 2.5);
+    rm_ui_set_choice("rm.wasm-test.mode", 0);
     CHECK(rm_ui_dirty() == 1);
     CHECK(rm_ui_save() == 0);
     CHECK(rm_ui_dirty() == 0);
@@ -995,7 +1001,8 @@ static void test_wasm(void) {
         char buf[512] = "";
         if (f) { size_t rn = fread(buf, 1, sizeof buf - 1, f); buf[rn] = 0; fclose(f); }
         printf("wasm config: %s", buf);
-        CHECK(strstr(buf, "flag=false") != NULL && strstr(buf, "count=8") != NULL);
+        CHECK(strstr(buf, "flag=false") != NULL && strstr(buf, "count=8") != NULL && strstr(buf, "note=Palico") != NULL &&
+              strstr(buf, "rate=2.5") != NULL && strstr(buf, "mode=Low") != NULL);
     }
     rm_ui_reset_page(6);
     rm_ui_discard();
@@ -1005,7 +1012,21 @@ static void test_wasm(void) {
     rm_ui_rows(6, 0, collect, &b);
     CHECK(row_value_is(row_find(&b, "rm.wasm-test.flag"), "Off"));
     CHECK(row_value_is(row_find(&b, "rm.wasm-test.count"), "8"));
+    CHECK(row_value_is(row_find(&b, "rm.wasm-test.note"), "Palico"));
+    CHECK(row_value_is(row_find(&b, "rm.wasm-test.rate"), "2.50"));
+    CHECK(row_value_is(row_find(&b, "rm.wasm-test.mode"), "Low"));
     stop();
+    // managed data patch from a WASM guest (headless fake page 0x10000000)
+    mod("wasm-patch", "kind = wasm\nwasm = mod.wasm\n", "");
+    const char *pids[] = {"wasm-patch"};
+    memset(G2H(0x10000030), 0, 1);
+    start(pids, 1);
+    CHECK(runtime_mods_loaded_count() == 1);
+    CHECK(runtime_mods_patch_count() == 1);
+    CHECK(LD8(0x10000030) == 0x5A);
+    stop();
+    CHECK(runtime_mods_patch_count() == 0);
+    CHECK(LD8(0x10000030) == 0x00);
 }
 #endif
 
