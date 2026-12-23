@@ -43,7 +43,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**330 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 330/0）
+- `make test-runtime-mod`：**341 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 341/0）
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）
@@ -70,4 +70,7 @@
 - **P3 交付**：`rmod_new.py` 脚手架（lua/native/wasm + build.sh，4 tests）；`rmod_pack.py`（pack/verify/keygen/ed25519/HMAC/index/install，7 tests）；`examples/wasm-rust`（no_std Rust，构建 + 真实游戏加载通过）；**详细教程 `docs/RUNTIME-MOD-TUTORIAL.md`**；**性能/限制对比 `docs/RUNTIME-MODS-VS-FORGE.md` + `benchmarks/`**（`make bench-hooks-game`）；作者入门/路线/评估（Lua-on-WASM 不设默认；engine_modules 保留独立）。
 - **外部项（项目方处理）**：移动端/OHOS 实机、真实战斗 `game.hit` 触发、Windows 实测；不计入本轮 P2/P3 完成标准。
 - **多 mod 共存 smoke**：真实游戏 16s：8 mod（5 Lua + native + WASM Rust + WASM AOT）+ ForgeBench → `8 loaded, 0 failed`，1022 行日志、825 次 host.frame、无错误/禁用/崩溃。
+- **32s 长跑**：同 8 mod + ForgeBench → `8 loaded, 0 failed`，1983 行日志、1786 次 host.frame、无错误/冲突/崩溃；RSS 1.03→1.33GB（对照无 mod：0.98→1.12GB；游戏自身也在增长，更长泄漏归因待做）。
+- **同点写入合并/冲突（P3 新增）**：RMW 自动复合（arg +10/+100 → 115；result +1/+2 → +3）、相同绝对写合并、不同绝对写 last-wins + `RM_CONFLICT_HOOK_WRITE`（管理页/日志可见）；补丁相同字节合并/不同冲突、REPLACE/短路冲突不变；测试 `test_hook_write_merge`（+6 checks 至 341）。
+- **审核工具（P3）**：`docs/RUNTIME-MOD-REVIEW.md` + `rmod_audit.py`（风险分级/命中位置/检查表；3 tests）。
 - **仍可继续的 P3.4**：文本输入/列表 UI、动态 F1 tab（已决策用 overlay 面板）、长跑压测迭代、发布审核清单/CI 化。

@@ -99,6 +99,7 @@ struct RmCall {
     RmHook **around;  // points at runtime_mod_hook_enter's stack list (only used while that call is active)
     int naround;
     RmHook *replace;
+    struct { RmMod *writer; RmMod *reader; uint32_t value; } track[9];  // args 0..7, result 8 (hook write merge/conflict)
     int terminal_done;
     int insn_skip;
     uint32_t insn_next_pc;
@@ -1117,6 +1118,32 @@ static void record_conflict(int kind, const char *detail) {
     LOG("[rm] conflict: %s\n", c->detail);
 }
 
+// Hook write tracking: read-modify-write composes automatically (A +10, B sees +10 then +100 => +110); identical writes
+// merge; an absolute write over an earlier different writer without reading it is recorded as a conflict (last write
+// wins, like an override; fix by using call_arg/call_result or priority/load order).
+static const char *call_slot_name(int slot) {
+    static __thread char nm[8];
+    if (slot >= 0 && slot < 8) { snprintf(nm, sizeof nm, "r%d", slot); return nm; }
+    return "result";
+}
+static void call_note_read(RmCall *c, RmMod *mod, int slot) {
+    if (!c || slot < 0 || slot > 8) return;
+    c->track[slot].reader = mod;
+}
+static void call_note_write(RmCall *c, RmMod *mod, int slot, uint32_t value) {
+    if (!c || !mod || slot < 0 || slot > 8) return;
+    typeof(c->track[0]) *t = &c->track[slot];
+    if (t->writer && t->writer != mod && t->value != value && t->reader != mod) {
+        char d[220];
+        snprintf(d, sizeof d, "hook %s conflict at %s: %s set %u, %s writes %u without reading it (last write wins; read-modify-write to merge)",
+                 slot == 8 ? "result" : "arg", hook_name(c->addr), t->writer->id, t->value, mod->id, value);
+        record_conflict(RM_CONFLICT_HOOK_WRITE, d);
+    }
+    t->writer = mod;
+    t->value = value;
+    t->reader = NULL;
+}
+
 static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *pname, int phase, int priority,
                            int fn_ref, int flags, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!mod || !addr) { set_error("invalid hook target"); return -1; }
@@ -1490,8 +1517,8 @@ static RmCall *lua_ctx_call(RmMod *mod, long long call_id) {
 int rm_host_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out) {
     RmCall *c = lua_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
-    if (idx >= 0 && idx < 4) { *out = c->args[idx]; return 0; }
-    if (idx >= 4 && idx < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(idx - 4)); return 0; }
+    if (idx >= 0 && idx < 4) { *out = c->args[idx]; call_note_read(c, mod, idx); return 0; }
+    if (idx >= 4 && idx < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(idx - 4)); call_note_read(c, mod, idx); return 0; }
     set_error("argument index out of range (0..7)");
     return -1;
 }
@@ -1499,8 +1526,8 @@ int rm_host_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out) {
 int rm_host_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value) {
     RmCall *c = lua_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
-    if (idx >= 0 && idx < 4) { c->args[idx] = value; return 0; }
-    if (idx >= 4 && idx < 8) { ST32(c->entry_sp + 4u * (uint32_t)(idx - 4), value); return 0; }
+    if (idx >= 0 && idx < 4) { c->args[idx] = value; call_note_write(c, mod, idx, value); return 0; }
+    if (idx >= 4 && idx < 8) { ST32(c->entry_sp + 4u * (uint32_t)(idx - 4), value); call_note_write(c, mod, idx, value); return 0; }
     set_error("argument index out of range (0..7)");
     return -1;
 }
@@ -1509,6 +1536,7 @@ int rm_host_call_result(RmMod *mod, long long call_id, uint32_t *out) {
     RmCall *c = lua_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
     *out = c->result;
+    call_note_read(c, mod, 8);
     return 0;
 }
 
@@ -1516,6 +1544,7 @@ int rm_host_call_set_result(RmMod *mod, long long call_id, uint32_t value) {
     RmCall *c = lua_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
     c->result = value;
+    call_note_write(c, mod, 8, value);
     return 0;
 }
 
@@ -1528,6 +1557,9 @@ static void run_original_terminal(Cpu *c, uint32_t addr, RmCall *call) {
         fnhook_call_original(c, addr);
     }
     call->result = c->r[0];
+    call->track[8].writer = NULL;  // the original is not a mod writer: AFTER handlers conflict only with each other
+    call->track[8].reader = NULL;
+    call->track[8].value = call->result;
     call->terminal_done = 1;
 }
 
@@ -2301,26 +2333,30 @@ static RmCall *wasm_ctx_call(RmMod *mod, long long call_id) {
 int rm_host_wasm_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out) {
     RmCall *c = wasm_ctx_call(mod, call_id);
     if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
-    if (idx >= 0 && idx < 4) { *out = c->args[idx]; return 0; }
-    if (idx >= 4 && idx < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(idx - 4)); return 0; }
+    if (idx >= 0 && idx < 4) { *out = c->args[idx]; call_note_read(c, mod, idx); return 0; }
+    if (idx >= 4 && idx < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(idx - 4)); call_note_read(c, mod, idx); return 0; }
     set_error("argument index out of range (0..7)"); return -1;
 }
 int rm_host_wasm_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value) {
     RmCall *c = wasm_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
-    if (idx >= 0 && idx < 4) { c->args[idx] = value; return 0; }
-    if (idx >= 4 && idx < 8) { ST32(c->entry_sp + 4u * (uint32_t)(idx - 4), value); return 0; }
+    if (idx >= 0 && idx < 4) { c->args[idx] = value; call_note_write(c, mod, idx, value); return 0; }
+    if (idx >= 4 && idx < 8) { ST32(c->entry_sp + 4u * (uint32_t)(idx - 4), value); call_note_write(c, mod, idx, value); return 0; }
     set_error("argument index out of range (0..7)"); return -1;
 }
 int rm_host_wasm_call_result(RmMod *mod, long long call_id, uint32_t *out) {
     RmCall *c = wasm_ctx_call(mod, call_id);
     if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
-    *out = c->result; return 0;
+    *out = c->result;
+    call_note_read(c, mod, 8);
+    return 0;
 }
 int rm_host_wasm_call_set_result(RmMod *mod, long long call_id, uint32_t value) {
     RmCall *c = wasm_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
-    c->result = value; return 0;
+    c->result = value;
+    call_note_write(c, mod, 8, value);
+    return 0;
 }
 int rm_host_wasm_call_next(RmMod *mod, long long call_id) {
     RmCall *c = wasm_ctx_call(mod, call_id);
@@ -2353,30 +2389,36 @@ static int n_hook_remove(const RmHostApi *api, int handle) {
 
 static int n_call_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t *out) {
     RmCall *c = native_call_ctx(api, h);
+    RmMod *m = native_api_mod(api);
     if (!c || !out) { set_error("invalid call handle"); return -1; }
-    if (index >= 0 && index < 4) { *out = c->args[index]; return 0; }
-    if (index >= 4 && index < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(index - 4)); return 0; }
+    if (index >= 0 && index < 4) { *out = c->args[index]; call_note_read(c, m, index); return 0; }
+    if (index >= 4 && index < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(index - 4)); call_note_read(c, m, index); return 0; }
     set_error("argument index out of range (0..7)");
     return -1;
 }
 static int n_call_set_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t value) {
     RmCall *c = native_call_ctx(api, h);
+    RmMod *m = native_api_mod(api);
     if (!c) { set_error("invalid call handle"); return -1; }
-    if (index >= 0 && index < 4) { c->args[index] = value; return 0; }
-    if (index >= 4 && index < 8) { ST32(c->entry_sp + 4u * (uint32_t)(index - 4), value); return 0; }
+    if (index >= 0 && index < 4) { c->args[index] = value; call_note_write(c, m, index, value); return 0; }
+    if (index >= 4 && index < 8) { ST32(c->entry_sp + 4u * (uint32_t)(index - 4), value); call_note_write(c, m, index, value); return 0; }
     set_error("argument index out of range (0..7)");
     return -1;
 }
 static int n_call_result(const RmHostApi *api, RmCallHandle *h, uint32_t *out) {
     RmCall *c = native_call_ctx(api, h);
+    RmMod *m = native_api_mod(api);
     if (!c || !out) { set_error("invalid call handle"); return -1; }
     *out = c->result;
+    call_note_read(c, m, 8);
     return 0;
 }
 static int n_call_set_result(const RmHostApi *api, RmCallHandle *h, uint32_t value) {
     RmCall *c = native_call_ctx(api, h);
+    RmMod *m = native_api_mod(api);
     if (!c) { set_error("invalid call handle"); return -1; }
     c->result = value;
+    call_note_write(c, m, 8, value);
     return 0;
 }
 static int n_call_next(const RmHostApi *api, RmCallHandle *h) {

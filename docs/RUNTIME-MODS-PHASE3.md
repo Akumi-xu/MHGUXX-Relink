@@ -51,7 +51,7 @@
 - **P3.1（完成）**：`rmod_new.py`（lua/native/wasm 脚手架 + build.sh + rmod_check）与 `tests/test_rmod_new.py`；`examples/wasm-rust`（no_std Rust，wasm32-unknown-unknown，真实游戏加载通过）；`rmod_check` 示例覆盖。
 - **P3.2（starter 完成）**：`rmod_pack.py` 新增 `keygen`（ed25519）、`--ed25519-key`/`--ed25519-pub` 签名校验、`index` 仓库索引、`install` 校验/解包/`--force`；legacy HMAC 保留；`tests/test_rmod_pack.py` 7 项；发布审核/CI 化仍可继续（P3.2+）。
 - **P3.3（完成）**：Lua-on-WASM 评估结论（不设默认，Lua/WASM 并行；见 P3-C）+ `engine_modules` 合并评估结论（保留独立；见 P3-D）+ AOT 评估。
-- **P3.4（后续）**：长跑/多 mod 压测迭代、发布审核清单/CI 化 `test-runtime-mods`；移动端/真实命中/Windows/OHOS 实机由项目方处理。
+- **P3.4（已做/后续）**：**审核清单 `docs/RUNTIME-MOD-REVIEW.md` + `rmod_audit.py`（风险分级/命中位置/检查表，3 tests，纳入 `test-rmod-sdk`）**；**32s 长跑**（8 mod + ForgeBench 同场）：`8 loaded, 0 failed`、1983 行日志、1786 次 host.frame、无错误/冲突/崩溃；RSS 增长 1.03→1.33GB，对照无 mod 基线 0.98→1.12GB（游戏/Forge 本身也在增长；更长/泄漏归因待做）。**同点写入合并/冲突**：RMW/相同值自动合并，绝对覆盖 last-wins + `RM_CONFLICT_HOOK_WRITE`（`test_hook_write_merge`）。后续：CI 化 `test-runtime-mods`、泄漏归因、表格/树 UI；移动端/真实命中/Windows/OHOS 实机由项目方处理。
 - **P3 本轮补充（已完成）**：
   - **详细教程** `docs/RUNTIME-MOD-TUTORIAL.md`（15 章：从 hello world 到 F1/钩子/事件/补丁/客机/指令钩子/UI/依赖/WASM/native/工具/性能/Forge 迁移/排错/示例索引）。
   - **性能/限制对比** `docs/RUNTIME-MODS-VS-FORGE.md` + `benchmarks/`（`make bench-hooks-game`）：真实游戏同 harness 钩子延迟（base 46ns；Forge +57–63；RM native +62–64 持平；RM WASM AOT +128；RM Lua +142–156；RM WASM Fast-JIT +161）；纯计算 LuaJIT 5.1 / WASM Fast-JIT 6.1–6.9 vs Forge JIT 13.3–14.0（2.1–2.7×）；限制对比表。

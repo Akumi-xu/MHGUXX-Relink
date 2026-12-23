@@ -67,6 +67,14 @@ local h, e = rm.hook('game.hit', rm.AROUND, 100, function(call) ... end [, flags
 - `call` 是整数 call id；`rm.call_arg(call, 0..3)` 读 r0..r3（`4..7` 读调用者栈上参数），`rm.call_set_arg(call, i, v)` 写回；`rm.call_result(call)` / `rm.call_set_result(call, v)` 读写返回值；`rm.call_skip(call, value)` 跳过原函数（非 AROUND）。
 - AROUND 短路：未调 `call_next` 就返回会记录 `SHORT_CIRCUIT` 冲突（仍生效；慎用）。
 - 移除：`rm.hook_remove(handle)`。
+- 执行顺序：**BEFORE/AROUND** 按 priority 大者先、同 priority 先注册先；**AFTER** 按 priority 小者先、同 priority 后注册先（LIFO）；REPLACE 独占（第二个 REPLACE 被拒绝并记冲突）。
+- **两个 mod 改同一个东西时**：
+  - **读-改-写自动合并**：A `set_arg(0, arg(0)+10)`，B `set_arg(0, arg(0)+100)` → 顺序复合为 `+110`（返回值同理：AFTER 里 `set_result(result+1)` / `+2` → `+3`）；无需手动协调，按上述顺序执行。
+  - **相同绝对写合并**：都写 `7` → 结果为 7，不记冲突。
+  - **不同绝对写（覆盖）不会算术合并**：后写者生效（last-wins），并记录 `RM_CONFLICT_HOOK_WRITE`（F1→模组→运行时模组→Mod conflicts 可见：点/槽/双方值与“last write wins; read-modify-write to merge”）；审核/协作时改成 RMW 或用 priority/load_order 约定。
+  - **补丁**：不重叠都生效；重叠字节相同自动合并；不同字节冲突（先写者保留 + `RM_CONFLICT_PATCH_BYTES`）；移除按原始字节+剩余层重算。
+  - **REPLACE**：多 mod REPLACE 同点冲突拒绝；绕过 Forge/端口 detour 需 `rm.OVERRIDE` 且记录；**AROUND 短路**记 `RM_CONFLICT_SHORT_CIRCUIT`。
+  - **事件**：每个订阅者都收到，各自独立，无共享写合并问题；**指令钩子**同 PC 全部按 priority 执行，参数/结果写遵循同一 RMW/覆盖规则。
 - 与 Forge 顺序：端口 outer → RM BEFORE → RM AROUND → Forge/端口 detour → 原函数 → RM AFTER；REPLACE 默认不绕过既有 detour；Forge 槽/表不被 RM 占用。
 - 示例：[`sdk/runtime-mod/examples/hit-logger`](../sdk/runtime-mod/examples/hit-logger)；无头测试见 `tests/test_runtime_mod.c`。
 
@@ -143,7 +151,7 @@ before = other
 - 版本范围：比较符 `>= <= > < =`、`^`、`~`、`*`/`x`、逗号（AND）、`||`（OR）；`dep-lib` 语义版本。
 - 加载顺序：依赖先于使用者；`load_order` 约束；循环/缺失/冲突会失败并在管理页 `Failed` 显示原因（含 `requires ...` 等）。
 - 跨 kind（Lua/native/WASM）依赖与顺序统一；可选依赖缺失不阻塞，存在则按范围校验。
-- 管理页：`* Restart required`（enabled.txt 变化）、每 mod 标题+`kind=lua|native|wasm`（help 里）、开关动作、`Mod conflicts`（REPLACE 多写/绕过 detour、AROUND 短路、补丁字节冲突等）、最近加载错误。
+- 管理页：`* Restart required`（enabled.txt 变化）、每 mod 标题+`kind=lua|native|wasm`（help 里）、开关动作、`Mod conflicts`（REPLACE 多写/绕过 detour、AROUND 短路、补丁字节冲突、**hook arg/result 覆盖写冲突 `RM_CONFLICT_HOOK_WRITE`**）、最近加载错误。
 
 ## 9. WASM（C 与 Rust；Fast-JIT / AOT）
 
@@ -182,7 +190,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端 + SDK/打包/脚手架/面板/locale）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，341 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 
@@ -228,4 +236,4 @@ before = other
 - 示例目录 [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples)：`hello-f1`、`hit-logger`、`dep-lib`、`dep-user`、`native-hello`、`wasm-hello`、`wasm-rust`、`ui-panel`、`game-events`。
 - Lua API：[`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)；WASM ABI：[`sdk/runtime-mod/wasm/rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h)；native ABI：[`runtime/mod_native.h`](../runtime/mod_native.h)。
 - 设计/状态：[`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)、[`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)、[`RUNTIME-MODS-PHASE3.md`](RUNTIME-MODS-PHASE3.md)、[`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
-- 工具：`rmod_new.py`（脚手架）、`rmod_check.py`（静态检查）、`rmod_pack.py`（打包/ed25519/索引/安装）、`fetch_wamrc.sh`（AOT 编译器）。
+- 工具：`rmod_new.py`（脚手架）、`rmod_check.py`（静态检查）、`rmod_audit.py`（风险/审核报告）、`rmod_pack.py`（打包/ed25519/索引/安装）、`fetch_wamrc.sh`（AOT 编译器）；审核清单见 [`RUNTIME-MOD-REVIEW.md`](RUNTIME-MOD-REVIEW.md)。

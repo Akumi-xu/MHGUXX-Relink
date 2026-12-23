@@ -82,13 +82,21 @@ AROUND 中调用 `api->guest_call(api, game.reaction.rank, args, 4, &out)` 500,0
 | 限制 | 128 模块、2048 hooks、1024 interp、2048 kept、2048 ranges（固定表） | **动态向量无固定数量上限**（实测 200 mods/5000 hooks/2000 settings/1000 events/1000 insns/300 patches/100 panels）；独立表/动态 ranges/自有 forced-interpret |
 | 移动端 | 无 | Android arm64 交叉构建（Lua 5.4 + WAMR interp/AOT）；实机由项目方验证 |
 
+## 4.1 同点写入的合并/冲突语义（P3 新增可观测性）
+
+- **RMW 自动合并**：`call_arg`/`call_result` 读后写，按 phase/priority 顺序复合（A +10 → B 读到 15 再 +100 = 115；AFTER 返回值 +1/+2 = +3）；测试 `RMW arg` 353、`RMW result` 26，0 冲突。
+- **相同绝对写合并**：都写同一值 → 无冲突（测试 `same value arg` 29，0 冲突）。
+- **不同绝对写**：后写生效（last-wins；BEFORE/AROUND priority 大者先，AFTER priority 小者先、同 priority LIFO），记录 `RM_CONFLICT_HOOK_WRITE`（详情：点/槽/双方值与修复提示）；测试 `absolute overwrite arg` 35/1 冲突、`absolute overwrite result` 100/1 冲突。不会自动做算术/语义合并（无法知道两个任意绝对值如何组合）。
+- **补丁**：不重叠生效；相同字节合并；不同字节冲突（first-writer 保留、`RM_CONFLICT_PATCH_BYTES`）；**REPLACE** 多写/绕 detour 拒绝并记冲突；**AROUND 短路**记 `RM_CONFLICT_SHORT_CIRCUIT`。
+- 冲突在 F1→模组→运行时模组→`Mod conflicts` 与 `log.txt` 可见；测试 `test_hook_write_merge` 全部通过（341 checks）。
+
 ## 5. 如何复现
 
 ```sh
 make -j8
 make bench-runtime-mod                 # 无头钩子链（Lua/native；base 2.8ns stub）
 make bench-hooks-game                  # 真实游戏 RM vs Forge（需 wamrc + .work HookBench NRO）
-make test-runtime-mod                  # 330 checks（LuaJIT / RM_LUA=lua54）
+make test-runtime-mod                  # 341 checks（LuaJIT / RM_LUA=lua54）
 make test-rmod-sdk                     # checker + pack/new 测试 + 示例
 ```
 详见 `benchmarks/README.md`、`poc/forge-bench/README.md`、`poc/rmod-wasm/README.md`、`docs/RUNTIME-MODS-PHASE1.md`。

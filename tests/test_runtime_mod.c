@@ -290,6 +290,19 @@ static const char *LUA_LIMITS =
     "for i=1,300 do local ph,e=rm.patch_add(0x10000000 + i, string.char((i % 250) + 1), 'p'..i); if not ph then error(e) end end\n"
     "for i=1,100 do local p,e=rm.ui_panel('P'..i, function() end); if not p then error(e) end end\n";
 
+// Two mods touching the same arg/result: read-modify-write composes automatically, identical absolute writes merge,
+// different absolute writes (without reading) record RM_CONFLICT_HOOK_WRITE and last write wins.
+static const char *LUA_MERGE_A = "rm.hook('game.hit', rm.BEFORE, 10, function(c) rm.call_set_arg(c, 0, rm.call_arg(c, 0) + 10) end)\n";
+static const char *LUA_MERGE_B = "rm.hook('game.hit', rm.BEFORE, 0, function(c) rm.call_set_arg(c, 0, rm.call_arg(c, 0) + 100) end)\n";
+static const char *LUA_SAME_A = "rm.hook('game.hit', rm.BEFORE, 10, function(c) rm.call_set_arg(c, 0, 7) end)\n";
+static const char *LUA_SAME_B = "rm.hook('game.hit', rm.BEFORE, 0, function(c) rm.call_set_arg(c, 0, 7) end)\n";
+static const char *LUA_OVER_A = "rm.hook('game.hit', rm.BEFORE, 10, function(c) rm.call_set_arg(c, 0, 7) end)\n";
+static const char *LUA_OVER_B = "rm.hook('game.hit', rm.BEFORE, 0, function(c) rm.call_set_arg(c, 0, 9) end)\n";
+static const char *LUA_RES_A = "rm.hook('game.hit', rm.AFTER, 10, function(c) rm.call_set_result(c, rm.call_result(c) + 1) end)\n";
+static const char *LUA_RES_B = "rm.hook('game.hit', rm.AFTER, 0, function(c) rm.call_set_result(c, rm.call_result(c) + 2) end)\n";
+static const char *LUA_RES_OVER_A = "rm.hook('game.hit', rm.AFTER, 10, function(c) rm.call_set_result(c, 100) end)\n";
+static const char *LUA_RES_OVER_B = "rm.hook('game.hit', rm.AFTER, 0, function(c) rm.call_set_result(c, 200) end)\n";
+
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
     "if type(b) ~= 'string' or #b ~= 4 then error('guest_read_bytes failed') end\n"
@@ -1012,6 +1025,62 @@ static void test_limits(void) {
     stop();
 }
 
+static void test_hook_write_merge(void) {
+    printf("\n== two mods writing the same arg/result: RMW composes, identical merges, absolute overwrite records conflict ==\n");
+    {
+        const char *ids[] = {"merge-a", "merge-b"};
+        start(ids, 2);
+        uint32_t r = hit_call(5, 3, 2);
+        printf("RMW arg: hit(5,3,2) => %u (expected 353), conflicts=%d\n", r, runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE));
+        CHECK(r == 353);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE) == 0);
+        stop();
+    }
+    {
+        const char *ids[] = {"same-a", "same-b"};
+        start(ids, 2);
+        uint32_t r = hit_call(5, 3, 2);
+        printf("same value arg: hit(5,3,2) => %u (expected 29), conflicts=%d\n", r, runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE));
+        CHECK(r == 29);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE) == 0);
+        stop();
+    }
+    {
+        const char *ids[] = {"over-a", "over-b"};
+        start(ids, 2);
+        uint32_t r = hit_call(5, 3, 2);
+        printf("absolute overwrite arg: hit(5,3,2) => %u (expected 35 last-wins), conflicts=%d\n", r,
+               runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE));
+        CHECK(r == 35);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE) == 1);
+        Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *cf = row_find(&b, "rm.manage.conflict.0");
+        CHECK(cf && strstr(cf->title, "hook arg conflict at game.hit") && strstr(cf->title, "over-b writes 9"));
+        stop();
+    }
+    {
+        const char *ids[] = {"res-a", "res-b"};
+        start(ids, 2);
+        uint32_t r = hit_call(5, 3, 2);
+        printf("RMW result: hit(5,3,2) => %u (expected 26), conflicts=%d\n", r, runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE));
+        CHECK(r == 26);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE) == 0);
+        stop();
+    }
+    {
+        const char *ids[] = {"resover-a", "resover-b"};
+        start(ids, 2);
+        uint32_t r = hit_call(5, 3, 2);
+        printf("absolute overwrite result: hit(5,3,2) => %u (expected 100 last-wins: AFTER runs priority 0 then 10), conflicts=%d\n", r,
+               runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE));
+        CHECK(r == 100);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE) == 1);
+        stop();
+    }
+}
+
 static void test_ui_panel(void) {
     printf("\n== Phase 2 custom UI panels (rm.ui_panel / ui_text / ui_button) ==\n");
     const char *ids[] = {"ui-test"};
@@ -1371,6 +1440,11 @@ int main(int argc, char **argv) {
     mod("insn-skip", "", LUA_INSN_SKIP);
     mod("insn-after", "", LUA_INSN_AFTER);
     mod("ui-test", "", LUA_UI);
+    mod("merge-a", "", LUA_MERGE_A); mod("merge-b", "", LUA_MERGE_B);
+    mod("same-a", "", LUA_SAME_A); mod("same-b", "", LUA_SAME_B);
+    mod("over-a", "", LUA_OVER_A); mod("over-b", "", LUA_OVER_B);
+    mod("res-a", "", LUA_RES_A); mod("res-b", "", LUA_RES_B);
+    mod("resover-a", "", LUA_RES_OVER_A); mod("resover-b", "", LUA_RES_OVER_B);
     mod("limits", "", LUA_LIMITS);
     mod("patch-a", "", LUA_PATCH_A);
     mod("patch-b", "", LUA_PATCH_B);
@@ -1381,6 +1455,7 @@ int main(int argc, char **argv) {
     test_trust_full_lua();
     test_f1_events();
     test_hook_chain();
+    test_hook_write_merge();
     test_short_replace_errors();
     test_init_failures();
     test_dependencies();

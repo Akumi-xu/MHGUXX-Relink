@@ -30,6 +30,8 @@
 //   [dependencies]               required: id = range (missing/wrong version/failed load => mod refused)
 //   [optional_dependencies]      absent => fine; present => version must match; loads before dependent
 //   [conflicts]                  present + version matches => mod refused
+//   same-point writes: read-modify-write composes; identical absolute writes merge; differing absolute writes without
+//   reading the previous value => last write wins and RM_CONFLICT_HOOK_WRITE (5) is recorded (F1 manage/conflicts).
 //   [load_order]                 after = id, ... / before = id, ... (ordering vs enabled mods; missing ignored)
 //
 // Version ranges: 1.2.3 (exact), 1.2.x / 1.* (wildcard), >=1.0.0, >1.0.0, <=2.0.0, <2.0.0, =1.0.0,

@@ -29,6 +29,7 @@ enum {
     RM_CONFLICT_REPLACE_DETOUR = 2,
     RM_CONFLICT_SHORT_CIRCUIT = 3,
     RM_CONFLICT_PATCH_BYTES = 4,
+    RM_CONFLICT_HOOK_WRITE = 5,  // two mods wrote the same call arg/result; the later write did not read the earlier one (last write wins)
 };
 
 void fnhook_rm_update(uint32_t addr);  // in dispatch.c: recompute the g_fnhook bit after RM hooks change
