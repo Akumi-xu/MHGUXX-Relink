@@ -35,6 +35,7 @@ void runtime_mods_notify(const char *title, const char *text);
 
 // Introspection for tests/logs.
 int runtime_mods_loaded_count(void);
+const char *runtime_mods_loaded_id(int index);  // load order; NULL if out of range
 int runtime_mods_failed_count(void);
 int runtime_mods_hook_count(void);
 int runtime_mods_setting_count(void);

@@ -1,43 +1,190 @@
 #!/usr/bin/env python3
-"""Static checker for MHGUXX-Relink Runtime Mods (Phase 1: kind=lua).
+"""Static checker for MHGUXX-Relink Runtime Mods (Phase 1.5: trust model, dependencies, Lua + native).
 
 Usage: rmod_check.py [-q] MOD_DIR [MOD_DIR...]
 Exit status: 0 no errors (warnings allowed), 1 errors, 2 usage/I/O.
 """
 from __future__ import annotations
-import os
 import re
 import sys
 from pathlib import Path
 
 LANGS = ("en", "es", "zh", "ko", "ja", "fr", "de", "ru")
-SUPPORTED_PERMS = {"ui.settings", "guest.hooks", "guest.memory.read", "guest.memory.write", "event.host"}
-RESERVED_PERMS = {
-    "event.game", "files.mod.read", "files.mod.write", "ui.custom", "guest.instruction", "patch.guest",
-    "guest.call", "guest.scan",
-}
 KNOWN_API = {
     "api_version", "log", "notify", "setting_bool", "setting_int", "setting_choice", "config_get_bool",
     "config_get_int", "config_get_choice", "hook", "hook_remove", "event", "event_remove", "call_arg",
     "call_set_arg", "call_result", "call_set_result", "call_next", "call_skip", "guest_read_u32",
-    "guest_write_u32", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",
+    "guest_write_u32", "mod_loaded", "mod_version", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",
 }
 EVENTS = {"host.frame", "host.settings_save"}
 PAGES = {"display", "graphics", "controls", "multiplayer", "network", "friends", "misc", "mods", "cheats", "menu"}
-FORBIDDEN_GLOBALS = {
-    "io", "os", "package", "debug", "coroutine", "require", "dofile", "loadfile", "load", "loadstring",
-    "collectgarbage", "jit", "ffi", "bit", "setfenv", "getfenv", "module", "newproxy",
-}
-API_PERM = {
-    "setting_bool": "ui.settings", "setting_int": "ui.settings", "setting_choice": "ui.settings",
-    "hook": "guest.hooks", "hook_remove": "guest.hooks",
-    "guest_read_u32": "guest.memory.read", "guest_write_u32": "guest.memory.write",
-}
-REQUIRED = ("id", "name", "version", "kind", "api", "game", "lua")
+KNOWN_SECTIONS = {"mod", "dependencies", "optional_dependencies", "conflicts", "load_order"}
+REQUIRED = ("id", "name", "version", "kind", "api", "game")
+
+
+class SemVer:
+    __slots__ = ("major", "minor", "patch", "pre", "parts")
+
+    def __init__(self, major=0, minor=0, patch=0, pre="", parts=3):
+        self.major, self.minor, self.patch, self.pre, self.parts = major, minor, patch, pre, parts
+
+    def __repr__(self):
+        s = f"{self.major}.{self.minor}.{self.patch}"
+        return s + (f"-{self.pre}" if self.pre else "")
+
+
+def parse_version(s: str) -> SemVer | None:
+    if not isinstance(s, str):
+        return None
+    s = s.strip()
+    if s[:1] in ("v", "V"):
+        s = s[1:]
+    m = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$", s)
+    if not m:
+        return None
+    parts = 1 + (m.group(2) is not None) + (m.group(3) is not None)
+    vals = [int(m.group(1)), int(m.group(2) or 0), int(m.group(3) or 0)]
+    if any(v > 999999 for v in vals):
+        return None
+    return SemVer(vals[0], vals[1], vals[2], m.group(4) or "", parts)
+
+
+def _pre_id_cmp(a: str, b: str) -> int:
+    an, bn = a.isdigit(), b.isdigit()
+    if an and bn:
+        ai, bi = int(a), int(b)
+        return (ai > bi) - (ai < bi)
+    if an != bn:
+        return -1 if an else 1
+    return (a > b) - (a < b)
+
+
+def _pre_cmp(a: str, b: str) -> int:
+    aa, bb = a.split("."), b.split(".")
+    for x, y in zip(aa, bb):
+        c = _pre_id_cmp(x, y)
+        if c:
+            return c
+    return (len(aa) > len(bb)) - (len(aa) < len(bb))
+
+
+def ver_cmp(a: SemVer, b: SemVer) -> int:
+    for x, y in ((a.major, b.major), (a.minor, b.minor), (a.patch, b.patch)):
+        if x != y:
+            return -1 if x < y else 1
+    if not a.pre and not b.pre:
+        return 0
+    if not a.pre:
+        return 1
+    if not b.pre:
+        return -1
+    return _pre_cmp(a.pre, b.pre)
+
+
+def _range_token(v: SemVer, tok: str) -> bool:
+    tok = tok.strip()
+    if not tok or tok == "*":
+        return True
+    if tok[0] in "[(":
+        if tok[-1] not in "])":
+            raise ValueError(f"unterminated interval '{tok}'")
+        lo_inc, hi_inc = tok[0] == "[", tok[-1] == "]"
+        inside = tok[1:-1]
+        if "," not in inside:
+            if not (lo_inc and hi_inc):
+                raise ValueError(f"single-version interval needs [x]: '{tok}'")
+            a = parse_version(inside)
+            if a is None:
+                raise ValueError(f"invalid version in '{tok}'")
+            return ver_cmp(v, a) == 0
+        lo_s, hi_s = (x.strip() for x in inside.split(",", 1))
+        if lo_s:
+            a = parse_version(lo_s)
+            if a is None:
+                raise ValueError(f"invalid lower bound in '{tok}'")
+            c = ver_cmp(v, a)
+            if c < 0 or (c == 0 and not lo_inc):
+                return False
+        if hi_s:
+            b = parse_version(hi_s)
+            if b is None:
+                raise ValueError(f"invalid upper bound in '{tok}'")
+            c = ver_cmp(v, b)
+            if c > 0 or (c == 0 and not hi_inc):
+                return False
+        return True
+    m = re.match(r"^(>=|<=|==|=|>|<|\^|~)?\s*(.+)$", tok)
+    if not m:
+        raise ValueError(f"invalid range token '{tok}'")
+    op, rest = m.group(1) or "", m.group(2).strip()
+    if not op and ("x" in rest.lower() or "*" in rest):
+        want = []
+        for part in rest.split("."):
+            if part.lower() in ("x", "*"):
+                break
+            if not part.isdigit():
+                raise ValueError(f"invalid wildcard version '{tok}'")
+            want.append(int(part))
+        got = [v.major, v.minor, v.patch]
+        return got[:len(want)] == want
+    a = parse_version(rest)
+    if a is None:
+        raise ValueError(f"invalid version '{rest}' in '{tok}'")
+    c = ver_cmp(v, a)
+    if op == ">=":
+        return c >= 0
+    if op == "<=":
+        return c <= 0
+    if op in ("=", "=="):
+        return c == 0
+    if op == ">":
+        return c > 0
+    if op == "<":
+        return c < 0
+    if op == "^":
+        if a.major > 0:
+            hi = SemVer(a.major + 1, 0, 0)
+        elif a.parts == 1:
+            hi = SemVer(1, 0, 0)
+        elif a.minor > 0:
+            hi = SemVer(0, a.minor + 1, 0)
+        elif a.parts == 2:
+            hi = SemVer(0, 1, 0)
+        else:
+            hi = SemVer(0, 0, a.patch + 1)
+        return c >= 0 and ver_cmp(v, hi) < 0
+    if op == "~":
+        hi = SemVer(a.major + 1, 0, 0) if a.parts == 1 else SemVer(a.major, a.minor + 1, 0)
+        return c >= 0 and ver_cmp(v, hi) < 0
+    raise ValueError(f"invalid range operator in '{tok}'")
+
+
+def range_matches(version: str, rng: str) -> bool:
+    v = parse_version(version)
+    if v is None:
+        raise ValueError(f"invalid version '{version}'")
+    if rng is None or rng.strip() in ("", "*"):
+        return True
+    for alt in rng.split("||"):
+        alt = alt.strip()
+        if not alt:
+            continue
+        toks = [t for t in re.split(r"[,\s]+", alt) if t]
+        if all(_range_token(v, t) for t in toks):
+            return True
+    return False
+
+
+def range_valid(rng: str) -> tuple[bool, str]:
+    try:
+        range_matches("0.0.0", rng)
+        return True, ""
+    except ValueError as e:
+        return False, str(e)
 
 
 def strip_lua(src: str) -> str:
-    """Blank out Lua comments and string literals so identifier/permission checks do not see prose."""
+    """Blank out Lua comments and string literals so identifier/API checks do not see prose."""
     out = []
     i, n = 0, len(src)
     while i < n:
@@ -66,17 +213,13 @@ def strip_lua(src: str) -> str:
             if j < n and src[j] == "[":
                 close = "]" + "=" * eqs + "]"
                 end = src.find(close, j + 1)
-                if end < 0:
-                    end = n
-                else:
-                    end += len(close)
+                end = n if end < 0 else end + len(close)
                 out.append(" " * (end - i))
                 i = end
                 continue
         if c == "-" and i + 1 < n and src[i + 1] == "-":
             j = src.find("\n", i)
-            if j < 0:
-                j = n
+            j = n if j < 0 else j
             out.append(" " * (j - i))
             i = j
             continue
@@ -85,14 +228,20 @@ def strip_lua(src: str) -> str:
     return "".join(out)
 
 
-def parse_ini(text: str) -> tuple[dict[str, str], list[str]]:
-    values: dict[str, str] = {}
+def parse_ini_sections(text: str) -> tuple[dict[str, dict[str, str]], list[str]]:
+    sections: dict[str, dict[str, str]] = {"mod": {}}
     problems: list[str] = []
+    cur = "mod"
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#") or line.startswith(";"):
             continue
         if line.startswith("["):
+            if not line.endswith("]") or len(line) < 3:
+                problems.append(f"line {lineno}: bad section header")
+                continue
+            cur = line[1:-1].strip()
+            sections.setdefault(cur, {})
             continue
         if "=" not in line:
             problems.append(f"line {lineno}: expected key = value")
@@ -103,12 +252,20 @@ def parse_ini(text: str) -> tuple[dict[str, str], list[str]]:
         if not k:
             problems.append(f"line {lineno}: empty key")
             continue
-        values[k] = v
-    return values, problems
+        sections.setdefault(cur, {})[k] = v
+    return sections, problems
+
+
+def parse_ini(text: str) -> tuple[dict[str, str], list[str]]:
+    """Flattened view (all sections; later keys win) for simple callers."""
+    sections, probs = parse_ini_sections(text)
+    out: dict[str, str] = {}
+    for sec in sections.values():
+        out.update(sec)
+    return out, probs
 
 
 def setting_blocks(src: str, name: str) -> list[str]:
-    """Inner text of each `name{ ... }` call (balanced braces, strings skipped)."""
     out = []
     for m in re.finditer(r"\b" + re.escape(name) + r"\s*\{", src):
         i = m.end() - 1
@@ -126,17 +283,8 @@ def setting_blocks(src: str, name: str) -> list[str]:
                     if src[j] == q:
                         break
                     j += 1
-            elif c == "[" and j + 1 < len(src) and src[j + 1] in "[=":
-                # long bracket string
-                k = j + 1
-                eqs = 0
-                while k < len(src) and src[k] == "=":
-                    eqs += 1
-                    k += 1
-                if k < len(src) and src[k] == "[":
-                    close = "]" + "=" * eqs + "]"
-                    end = src.find(close, k + 1)
-                    j = len(src) if end < 0 else end + len(close) - 1
+            elif c == "{" and j == i:
+                depth += 1
             elif c == "{":
                 depth += 1
             elif c == "}":
@@ -148,45 +296,37 @@ def setting_blocks(src: str, name: str) -> list[str]:
     return out
 
 
-def check_lua_literals(src: str, clean: str) -> tuple[list[str], set[str], dict[str, str]]:
-    """Collect setting descriptors and locale keys from the raw source (heuristic but strict enough)."""
-    errors: list[str] = []
-    keys: set[str] = set()
-    labels: dict[str, str] = {}
-    for m in re.finditer(r"\b(label_key|help_key)\s*=\s*['\"]([^'\"]+)['\"]", src):
-        keys.add(m.group(2))
-    for m in re.finditer(r"\bchoice_keys\s*=\s*\{([^}]*)\}", src):
-        keys.update(re.findall(r"['\"]([^'\"]+)['\"]", m.group(1)))
-    # setting IDs must be unique and nonempty
-    ids = re.findall(r"\bsetting_(?:bool|int|choice)\s*\{\s*id\s*=\s*['\"]([^'\"]+)['\"]", src)
-    seen: set[str] = set()
-    for sid in ids:
-        if sid in seen:
-            errors.append(f"duplicate setting id '{sid}'")
-        seen.add(sid)
-    return errors, keys, labels
+def _common_manifest(mod_dir: Path) -> tuple[dict[str, dict[str, str]], list[str]]:
+    mf = mod_dir / "mod.ini"
+    if not mf.is_file():
+        return {}, ["missing mod.ini"]
+    try:
+        return parse_ini_sections(mf.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        return {}, ["mod.ini: not valid UTF-8"]
 
 
-def check_locales(mod_dir: Path) -> tuple[dict[str, str], list[str]]:
+def _sibling_versions(mod_dir: Path) -> dict[str, str]:
     out: dict[str, str] = {}
-    for f in sorted((mod_dir / "locales").glob("*.ini")) if (mod_dir / "locales").is_dir() else []:
-        if f.stem not in LANGS:
-            out[str(f)] = f"unknown language file '{f.name}' (expected one of {', '.join(LANGS)})"
+    parent = mod_dir.parent
+    if not parent.is_dir():
+        return out
+    for d in parent.iterdir():
+        if not d.is_dir() or d == mod_dir:
+            continue
+        mf = d / "mod.ini"
+        if not mf.is_file():
             continue
         try:
-            text = f.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            out[str(f)] = "not valid UTF-8"
-            continue
-        vals, probs = parse_ini(text)
-        for p in probs:
-            out[str(f)] = p
-        out[str(f)] = ""
-        for k, v in vals.items():
-            if k in out:
-                out[str(f)] = f"duplicate key '{k}'"
-            out[k] = v
-    return out, []
+            secs, _ = parse_ini_sections(mf.read_text(encoding="utf-8"))
+            m = secs.get("mod", {})
+            mid = m.get("id") or d.name
+            v = m.get("version", "")
+            if mid and parse_version(v) is not None:
+                out[mid] = v
+        except (UnicodeDecodeError, OSError):
+            pass
+    return out
 
 
 def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
@@ -202,135 +342,236 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
         text = mf_path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         return [f"{mod}/mod.ini: not valid UTF-8"], []
-    if not text.strip():
-        return [f"{mod}/mod.ini: empty"], []
-    mf, probs = parse_ini(text)
+    secs, probs = parse_ini_sections(text)
     for p in probs:
         errors.append(f"mod.ini: {p}")
+    for sec in secs:
+        if sec not in KNOWN_SECTIONS:
+            errors.append(f"mod.ini: unknown section [{sec}]")
+    mf = secs.get("mod", {})
     for k in REQUIRED:
-        if k not in mf or not mf[k]:
+        if not mf.get(k):
             errors.append(f"mod.ini: missing required field '{k}'")
     if mf.get("id") and mf["id"] != mod.name:
         errors.append(f"mod.ini: id '{mf['id']}' does not match folder name '{mod.name}'")
     if mf.get("id") and not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", mf["id"]):
         errors.append("mod.ini: id may only use [A-Za-z0-9._-], up to 48 chars")
-    if mf.get("kind") and mf["kind"] != "lua":
-        errors.append(f"mod.ini: kind '{mf['kind']}' is not available in Phase 1 (only kind = lua)")
+    kind = mf.get("kind", "lua")
+    if kind == "wasm":
+        errors.append("mod.ini: kind 'wasm' is not available yet (Phase 2; Phase 1.5 has lua|native)")
+    elif kind not in ("lua", "native"):
+        errors.append(f"mod.ini: unknown kind '{kind}' (lua|native)")
     if mf.get("api") and mf["api"] != "1":
         errors.append(f"mod.ini: api '{mf['api']}' is not supported (host supports api = 1)")
     if mf.get("game") and mf["game"] != "1.4.0":
         errors.append(f"mod.ini: game '{mf['game']}' is not 1.4.0")
+    if mf.get("version") and parse_version(mf["version"]) is None:
+        errors.append(f"mod.ini: invalid version '{mf['version']}' (use MAJOR.MINOR.PATCH[-pre])")
     if mf.get("engine", "auto") not in ("auto", "luajit", "lua54"):
         errors.append(f"mod.ini: engine '{mf.get('engine')}' must be auto, luajit or lua54")
     if mf.get("jit", "auto") not in ("auto", "on", "off", "0", "1"):
         errors.append(f"mod.ini: jit '{mf.get('jit')}' must be auto, on or off")
     for k in ("memory_max", "instruction_limit", "timeout_ms"):
-        if k in mf and not re.fullmatch(r"\d+[KkMm]?[iI]?[bB]?", mf[k]) and not re.fullmatch(r"\d+\s*[KkMm][iI]?[bB]?", mf[k]):
+        if k in mf and not re.fullmatch(r"\d+\s*([KkMm][iI]?[bB])?", mf[k]):
             errors.append(f"mod.ini: {k} must be a number (optional KiB/MiB suffix)")
-    perms = set(re.split(r"[\s,]+", mf.get("permissions", "").strip())) if mf.get("permissions") else set()
-    perms.discard("")
-    for p in sorted(perms):
-        if p in RESERVED_PERMS:
-            warnings.append(f"permission '{p}' is reserved for Phase 2; its API is not available yet")
-        elif p not in SUPPORTED_PERMS:
-            errors.append(f"mod.ini: unknown permission '{p}'")
-    entry = mf.get("lua") or "main.lua"
-    if "/" in entry or "\\" in entry or ".." in entry:
-        errors.append(f"mod.ini: lua entry '{entry}' must be a plain file name inside the mod folder")
-        return errors, warnings
-    lua_path = mod / entry
-    if not lua_path.is_file():
-        errors.append(f"missing Lua entry '{entry}'")
-        return errors, warnings
-    try:
-        src = lua_path.read_text(encoding="utf-8")
-    except UnicodeDecodeError:
-        errors.append(f"{entry}: not valid UTF-8")
-        return errors, warnings
-    if len(src.encode("utf-8")) > 1024 * 1024:
-        errors.append(f"{entry}: larger than 1 MiB")
-    clean = strip_lua(src)
-    # forbidden globals used as identifiers (not field names, not comments/strings)
-    for name in sorted(FORBIDDEN_GLOBALS):
-        if re.search(r"(?<![.:\w])" + re.escape(name) + r"\b", clean):
-            errors.append(f"{entry}: restricted global '{name}' is not available in the sandbox")
-    # rm.* surface and permissions
-    calls = re.findall(r"\brm\.([A-Za-z_]\w*)", clean)
-    for api in sorted(set(calls)):
-        if api not in KNOWN_API:
-            warnings.append(f"{entry}: rm.{api} is not a Phase 1 API (calling it raises)")
-        need = API_PERM.get(api)
-        if need and need not in perms:
-            errors.append(f"{entry}: uses rm.{api} but does not declare permission '{need}'")
-    # event names from raw string literals, conservative: any rm.event call's first literal host.*/game.*
-    ev_calls = re.findall(r"\brm\.event\s*\(\s*['\"]([^'\"]+)['\"]", src)
-    for ev in ev_calls:
-        if ev not in EVENTS:
-            if ev.startswith("game."):
-                errors.append(f"{entry}: event '{ev}' is reserved for Phase 2 (Phase 1 emits only {', '.join(sorted(EVENTS))})")
-            else:
-                errors.append(f"{entry}: event '{ev}' is not emitted in Phase 1 (only {', '.join(sorted(EVENTS))})")
-    if ev_calls and "event.host" not in perms:
-        errors.append(f"{entry}: uses rm.event but does not declare permission 'event.host'")
-    # setting page names and choice/default sanity (best effort)
-    for page in re.findall(r"\bpage\s*=\s*['\"]([^'\"]+)['\"]", src):
-        if page not in PAGES:
-            errors.append(f"{entry}: unknown F1 page '{page}' (allowed: {', '.join(sorted(PAGES))})")
-    for block in setting_blocks(src, "setting_choice"):
-        cm = re.search(r"\bchoices\s*=\s*\{([^}]*)\}", block, re.S)
-        if not cm:
-            errors.append(f"{entry}: setting_choice without choices={{...}}")
-        else:
-            names = re.findall(r"['\"]([^'\"]*)['\"]", cm.group(1))
-            if not 1 <= len(names) <= 8:
-                errors.append(f"{entry}: choice setting must have 1..8 choices (has {len(names)})")
-            dm = re.search(r"\bdefault\s*=\s*['\"]([^'\"]+)['\"]", block)
-            if dm and dm.group(1) not in names:
-                errors.append(f"{entry}: default choice '{dm.group(1)}' is not in choices")
-    lit_errors, locale_keys, _ = check_lua_literals(src, clean)
-    errors.extend(f"{entry}: {e}" for e in lit_errors)
-    # locales
-    loc_dir = mod / "locales"
-    loc_vals: dict[str, str] = {}
-    loc_problems: dict[str, str] = {}
-    if loc_dir.is_dir():
-        for f in sorted(loc_dir.glob("*.ini")):
-            name = f.name
-            if f.stem not in LANGS:
-                errors.append(f"locales/{name}: unknown language (allowed: {', '.join(LANGS)})")
-                continue
+    if "permissions" in mf:
+        warnings.append("mod.ini: 'permissions' is ignored under the trust model (no permission gating); it can be removed")
+
+    # entry files
+    if kind == "lua":
+        entry = mf.get("lua") or "main.lua"
+        if "/" in entry or "\\" in entry or ".." in entry:
+            errors.append(f"mod.ini: lua entry '{entry}' must be a plain file name inside the mod folder")
+        elif not (mod / entry).is_file():
+            errors.append(f"missing Lua entry '{entry}'")
+    elif kind == "native":
+        lib = mf.get("native", "")
+        if not lib:
+            errors.append("mod.ini: kind=native needs a 'native = <library>.so/.dll' field")
+        elif "/" in lib or "\\" in lib or ".." in lib:
+            errors.append(f"mod.ini: native entry '{lib}' must be a plain file name inside the mod folder")
+        elif not (mod / lib).is_file():
+            errors.append(f"missing native library '{lib}'")
+
+    # Lua source checks (Lua mods only)
+    src = ""
+    if kind == "lua":
+        entry = mf.get("lua") or "main.lua"
+        lua_path = mod / entry
+        if lua_path.is_file():
             try:
-                text_loc = f.read_text(encoding="utf-8")
+                src = lua_path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
-                errors.append(f"locales/{name}: not valid UTF-8")
-                continue
-            vals, probs = parse_ini(text_loc)
-            for p in probs:
-                errors.append(f"locales/{name}: {p}")
-            for k, v in vals.items():
-                if (f.stem, k) in loc_problems:
-                    errors.append(f"locales/{name}: duplicate key '{k}'")
-                loc_problems[(f.stem, k)] = v
-                loc_vals[k] = v
-    if locale_keys:
-        present_langs = sorted(f.stem for f in loc_dir.glob("*.ini") if f.stem in LANGS) if loc_dir.is_dir() else []
-        for key in sorted(locale_keys):
-            if key not in loc_vals:
-                warnings.append(f"locale key '{key}' is not defined in any locales/*.ini (falls back to the English label/help)")
-            else:
-                for lang in present_langs:
-                    if (lang, key) not in loc_problems:
-                        warnings.append(f"locale key '{key}' is missing in locales/{lang}.ini")
-    # enabled.txt (optional parent check)
-    parent_enabled = mod.parent / "enabled.txt"
-    if parent_enabled.is_file():
+                errors.append(f"{entry}: not valid UTF-8")
+                src = ""
+            if len(src.encode("utf-8")) > 1024 * 1024:
+                errors.append(f"{entry}: larger than 1 MiB")
+            clean = strip_lua(src)
+            calls = re.findall(r"\brm\.([A-Za-z_]\w*)", clean)
+            for api in sorted(set(calls)):
+                if api not in KNOWN_API:
+                    warnings.append(f"{entry}: rm.{api} is not a Phase 1.5 API (calling it raises)")
+            ev_calls = re.findall(r"\brm\.event\s*\(\s*['\"]([^'\"]+)['\"]", src)
+            for ev in ev_calls:
+                if ev not in EVENTS:
+                    if ev.startswith("game."):
+                        errors.append(f"{entry}: event '{ev}' is reserved for Phase 2 (Phase 1.5 emits only {', '.join(sorted(EVENTS))})")
+                    else:
+                        errors.append(f"{entry}: event '{ev}' is not emitted in Phase 1.5 (only {', '.join(sorted(EVENTS))})")
+            for page in re.findall(r"\bpage\s*=\s*['\"]([^'\"]+)['\"]", src):
+                if page not in PAGES:
+                    errors.append(f"{entry}: unknown F1 page '{page}' (allowed: {', '.join(sorted(PAGES))})")
+            for block in setting_blocks(src, "setting_choice"):
+                cm = re.search(r"\bchoices\s*=\s*\{([^}]*)\}", block, re.S)
+                if not cm:
+                    errors.append(f"{entry}: setting_choice without choices={{...}}")
+                else:
+                    names = re.findall(r"['\"]([^'\"]*)['\"]", cm.group(1))
+                    if not 1 <= len(names) <= 8:
+                        errors.append(f"{entry}: choice setting must have 1..8 choices (has {len(names)})")
+                    dm = re.search(r"\bdefault\s*=\s*['\"]([^'\"]+)['\"]", block)
+                    if dm and dm.group(1) not in names:
+                        errors.append(f"{entry}: default choice '{dm.group(1)}' is not in choices")
+            ids = re.findall(r"\bsetting_(?:bool|int|choice)\s*\{\s*id\s*=\s*['\"]([^'\"]+)['\"]", src)
+            seen: set[str] = set()
+            for sid in ids:
+                if sid in seen:
+                    errors.append(f"{entry}: duplicate setting id '{sid}'")
+                seen.add(sid)
+            keys: set[str] = set()
+            for m in re.finditer(r"\b(label_key|help_key)\s*=\s*['\"]([^'\"]+)['\"]", src):
+                keys.add(m.group(2))
+            for m in re.finditer(r"\bchoice_keys\s*=\s*\{([^}]*)\}", src):
+                keys.update(re.findall(r"['\"]([^'\"]+)['\"]", m.group(1)))
+            loc_dir = mod / "locales"
+            loc_problems: dict[tuple[str, str], str] = {}
+            if loc_dir.is_dir():
+                for f in sorted(loc_dir.glob("*.ini")):
+                    if f.stem not in LANGS:
+                        errors.append(f"locales/{f.name}: unknown language (allowed: {', '.join(LANGS)})")
+                        continue
+                    try:
+                        lt = f.read_text(encoding="utf-8")
+                    except UnicodeDecodeError:
+                        errors.append(f"locales/{f.name}: not valid UTF-8")
+                        continue
+                    vals, lprobs = parse_ini_sections(lt)
+                    for p in lprobs:
+                        errors.append(f"locales/{f.name}: {p}")
+                    for k, v in vals.get("mod", {}).items():
+                        if (f.stem, k) in loc_problems:
+                            errors.append(f"locales/{f.name}: duplicate key '{k}'")
+                        loc_problems[(f.stem, k)] = v
+            if keys:
+                present_langs = sorted(loc_problems_langs(loc_problems)) if loc_problems else []
+                for key in sorted(keys):
+                    if not any(k == key for (_l, k) in loc_problems):
+                        warnings.append(f"locale key '{key}' is not defined in any locales/*.ini (falls back to the English label/help)")
+                    else:
+                        for lang in present_langs:
+                            if (lang, key) not in loc_problems:
+                                warnings.append(f"locale key '{key}' is missing in locales/{lang}.ini")
+
+    # dependencies / conflicts / load order
+    deps = secs.get("dependencies", {})
+    optdeps = secs.get("optional_dependencies", {})
+    conflicts = secs.get("conflicts", {})
+    order = secs.get("load_order", {})
+    for k in order:
+        if k not in ("after", "before"):
+            errors.append(f"mod.ini: unknown [load_order] key '{k}' (after|before)")
+    siblings = _sibling_versions(mod)
+    enabled: set[str] | None = None
+    en = mod.parent / "enabled.txt"
+    if en.is_file():
         try:
-            listed = [ln.strip() for ln in parent_enabled.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.strip().startswith(("#", ";"))]
-            if mod.name not in listed:
-                warnings.append(f"'{mod.name}' is not listed in {parent_enabled} (it will not load)")
+            enabled = {ln.strip() for ln in en.read_text(encoding="utf-8").splitlines()
+                       if ln.strip() and not ln.strip().startswith(("#", ";"))}
         except UnicodeDecodeError:
-            warnings.append(f"{parent_enabled}: not valid UTF-8")
+            enabled = None
+    self_id = mf.get("id") or mod.name
+    for secname, table, kindname in (("dependencies", deps, "required"), ("optional_dependencies", optdeps, "optional"),
+                                     ("conflicts", conflicts, "conflict")):
+        for dep_id, rng in table.items():
+            if not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", dep_id):
+                errors.append(f"mod.ini: [{secname}] bad mod id '{dep_id}'")
+                continue
+            rng = rng or "*"
+            ok, why = range_valid(rng)
+            if not ok:
+                errors.append(f"mod.ini: [{secname}] bad version range for '{dep_id}' ('{rng}'): {why}")
+                continue
+            if dep_id == self_id:
+                errors.append(f"mod.ini: [{secname}] '{dep_id}' refers to this mod itself")
+                continue
+            if dep_id not in siblings:
+                if kindname == "required":
+                    warnings.append(f"required dependency '{dep_id}' is not in a sibling mod folder (it must be installed; runtime refuses to load without it)")
+                continue
+            if kindname == "conflict":
+                try:
+                    if range_matches(siblings[dep_id], rng):
+                        errors.append(f"mod.ini: conflicts with sibling '{dep_id}' version {siblings[dep_id]} (range {rng})")
+                except ValueError:
+                    pass
+            else:
+                try:
+                    if not range_matches(siblings[dep_id], rng):
+                        errors.append(f"mod.ini: {kindname} dependency '{dep_id}' needs {rng}, sibling is {siblings[dep_id]}")
+                except ValueError:
+                    pass
+            if kindname == "required" and enabled is not None and dep_id not in enabled:
+                warnings.append(f"required dependency '{dep_id}' is not listed in {en} (runtime will refuse to load this mod)")
+    for k in ("after", "before"):
+        for dep_id in re.split(r"[,\s]+", order.get(k, "")):
+            if dep_id and not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", dep_id):
+                errors.append(f"mod.ini: [load_order] {k} has bad mod id '{dep_id}'")
+
+    # required-dependency cycle among this mod and its sibling mods (static view only)
+    def reqs_of(d: Path) -> list[str]:
+        try:
+            s, _ = parse_ini_sections((d / "mod.ini").read_text(encoding="utf-8"))
+            return list(s.get("dependencies", {}).keys())
+        except (OSError, UnicodeDecodeError):
+            return []
+
+    graph: dict[str, list[str]] = {}
+    parent = mod.parent
+    if parent.is_dir():
+        for d in parent.iterdir():
+            if d.is_dir() and (d / "mod.ini").is_file():
+                try:
+                    s, _ = parse_ini_sections((d / "mod.ini").read_text(encoding="utf-8"))
+                    mid = s.get("mod", {}).get("id") or d.name
+                    graph[mid] = list(s.get("dependencies", {}).keys())
+                except (OSError, UnicodeDecodeError):
+                    pass
+    if self_id in graph:
+        seen_cycle: set[str] = set()
+        stack: list[str] = []
+
+        def dfs(node: str) -> None:
+            stack.append(node)
+            for nxt in graph.get(node, []):
+                if nxt == node:
+                    continue
+                if nxt in stack:
+                    cyc = stack[stack.index(nxt):] + [nxt]
+                    key = " -> ".join(cyc)
+                    if key not in seen_cycle and self_id in cyc:
+                        seen_cycle.add(key)
+                        errors.append(f"mod.ini: dependency cycle: {key}")
+                elif nxt in graph:
+                    dfs(nxt)
+            stack.pop()
+
+        dfs(self_id)
+
     return errors, warnings
+
+
+def loc_problems_langs(problems: dict[tuple[str, str], str]) -> set[str]:
+    return {lang for (lang, _k) in problems}
 
 
 def main(argv: list[str]) -> int:

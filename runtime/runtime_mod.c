@@ -17,17 +17,26 @@
 #include "runtime_mod_internal.h"
 #include "runtime_mod_lua.h"
 #include "runtime_mod_ui.h"
+#include "mod_native.h"
 #include "settings_locale.h"
 
 #ifdef _WIN32
 #include <direct.h>
+#include <windows.h>
 #define rm_mkdir(p) _mkdir(p)
 #define rm_strcasecmp _stricmp
 #define strtok_r strtok_s
 #else
+#include <dlfcn.h>
 #include <unistd.h>
 #define rm_mkdir(p) mkdir((p), 0755)
 #define rm_strcasecmp strcasecmp
+#endif
+
+#if defined(__ANDROID__) || defined(MHGU_OHOS)
+#define RM_NATIVE_DESKTOP 0  // B layer is desktop-only in Phase 1.5
+#else
+#define RM_NATIVE_DESKTOP 1
 #endif
 
 #define RM_MAX_MODS 16
@@ -51,6 +60,9 @@ typedef struct {
     uint64_t seq;
     int fn_ref;
     int flags;
+    int is_native;
+    void *nfn;
+    void *nuser;
 } RmHook;
 
 typedef struct {
@@ -60,6 +72,9 @@ typedef struct {
     int priority;
     uint64_t seq;
     int fn_ref;
+    int is_native;
+    void *nfn;
+    void *nuser;
 } RmEvent;
 
 typedef struct {
@@ -538,10 +553,6 @@ static const RmUiOps g_ui_ops = {ui_rows, settings_adjust, settings_activate, se
 // ----------------------------------------------------------------------------- settings / config API (Lua)
 
 int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot) {
-    if (!(mod->perms & RM_PERM_UI_SETTINGS)) {
-        set_error("permission denied: ui.settings");
-        return -1;
-    }
     if (H->nsettings >= RM_MAX_SETTINGS) { set_error("too many runtime-mod settings"); return -1; }
     int page = rm_ui_page_index(spec->page[0] ? spec->page : "mods");
     if (page < 0) { set_error("unknown settings page '%s'", spec->page); return -1; }
@@ -603,14 +614,12 @@ static const char *event_perm_name(const char *name) {
     return NULL;
 }
 
-int rm_host_event_add(RmMod *mod, const char *name, int priority, int fn_ref, int *out_handle) {
+static int event_add_core(RmMod *mod, const char *name, int priority, int fn_ref, int is_native, void *nfn, void *nuser, int *out_handle) {
     if (!name || strlen(name) > 39 || !event_perm_name(name)) { set_error("invalid event name"); return -1; }
     if (strcmp(name, "host.frame") && strcmp(name, "host.settings_save")) {
         set_error("event '%s' is not emitted in Phase 1 (host.frame, host.settings_save are)", name);
         return -1;
     }
-    if (!strncmp(name, "host.", 5) && !(mod->perms & RM_PERM_EVENT_HOST)) { set_error("permission denied: event.host"); return -1; }
-    if (!strncmp(name, "game.", 5) && !(mod->perms & RM_PERM_EVENT_GAME)) { set_error("permission denied: event.game"); return -1; }
     if (H->nevents >= RM_MAX_EVENTS) { set_error("too many event subscriptions"); return -1; }
     int slot = H->nevents++;
     RmEvent *ev = &H->events[slot];
@@ -620,9 +629,16 @@ int rm_host_event_add(RmMod *mod, const char *name, int priority, int fn_ref, in
     ev->priority = priority;
     ev->seq = H->next_seq++;
     ev->fn_ref = fn_ref;
+    ev->is_native = is_native;
+    ev->nfn = nfn;
+    ev->nuser = nuser;
     snprintf(ev->name, sizeof ev->name, "%s", name);
     if (out_handle) *out_handle = slot + 1;
     return 0;
+}
+
+int rm_host_event_add(RmMod *mod, const char *name, int priority, int fn_ref, int *out_handle) {
+    return event_add_core(mod, name, priority, fn_ref, 0, NULL, NULL, out_handle);
 }
 
 int rm_host_event_remove(RmMod *mod, int handle) {
@@ -672,6 +688,10 @@ int runtime_mods_events_drain(void) {
         for (int i = 0; i < n; i++) {
             RmEvent *ev = list[i];
             if (ev->mod->hooks_disabled) continue;
+            if (ev->is_native) {
+                ((RmEventFn)ev->nfn)((const RmHostApi *)ev->mod->native_api, ev->nuser, name, dt);
+                continue;
+            }
             char err[300] = "";
             if (rm_lua_call_event(ev->mod, ev->fn_ref, name, dt, err, sizeof err) != 0) {
                 ev->mod->error_count++;
@@ -717,8 +737,8 @@ static void record_conflict(int kind, const char *detail) {
     LOG("[rm] conflict: %s\n", c->detail);
 }
 
-int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int fn_ref, int flags, int *out_handle) {
-    if (!(mod->perms & RM_PERM_GUEST_HOOKS)) { set_error("permission denied: guest.hooks"); return -1; }
+static int hook_add_core(RmMod *mod, const char *point, int phase, int priority, int fn_ref, int flags,
+                         int is_native, void *nfn, void *nuser, int *out_handle) {
     RmPoint *p = point_by_name(point);
     if (!p) { set_error("unknown or unavailable hook point: %s", point ? point : "?"); return -1; }
     if (phase < RM_HOOK_BEFORE || phase > RM_HOOK_REPLACE) { set_error("invalid hook phase"); return -1; }
@@ -758,9 +778,16 @@ int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int
     hk->seq = H->next_seq++;
     hk->fn_ref = fn_ref;
     hk->flags = flags;
+    hk->is_native = is_native;
+    hk->nfn = nfn;
+    hk->nuser = nuser;
     fnhook_rm_update(hk->addr);
     if (out_handle) *out_handle = slot + 1;
     return 0;
+}
+
+int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int fn_ref, int flags, int *out_handle) {
+    return hook_add_core(mod, point, phase, priority, fn_ref, flags, 0, NULL, NULL, out_handle);
 }
 
 int rm_host_hook_remove(RmMod *mod, int handle) {
@@ -862,28 +889,41 @@ static void run_terminal(RmCall *call) {
     RmHook *rep = call->replace;
     if (rep && rep->active && !mod_skip(rep->mod)) {
         call->replace_run = 1;
-        RmMod *pm = call->cur_mod;
-        int pp = call->cur_phase;
-        call->cur_mod = rep->mod;
-        call->cur_phase = RM_HOOK_REPLACE;
-        H->lua_call = call;
-        char err[300] = "";
-        int rc = rm_lua_call_hook(rep->mod, rep->fn_ref, call->id, call->point_id, err, sizeof err);
-        H->lua_call = NULL;
-        call->cur_mod = pm;
-        call->cur_phase = pp;
-        if (rc != 0) {
-            rep->mod->error_count++;
-            H->last_error[0] = 0;
-            snprintf(H->last_error, sizeof H->last_error, "[rm:%s] REPLACE error at %s: %.240s", rep->mod->id,
-                     point_by_addr(call->addr) ? point_by_addr(call->addr)->name : "?", err);
-            LOG("[rm] %s\n", H->last_error);
-            if (rep->mod->error_count >= RM_ERROR_LIMIT) rep->mod->hooks_disabled = 1;
-            call->replace_run = 0;
-            run_original_terminal(c, call->addr, call);
-        } else {
+        if (rep->is_native) {
+            RmMod *pm = call->cur_mod;
+            int pp = call->cur_phase;
+            call->cur_mod = rep->mod;
+            call->cur_phase = RM_HOOK_REPLACE;
+            H->lua_call = NULL;
+            ((RmHookFn)rep->nfn)((RmCallHandle *)call, (const RmHostApi *)rep->mod->native_api, rep->nuser);
+            call->cur_mod = pm;
+            call->cur_phase = pp;
             c->r[0] = call->result;
             call->terminal_done = 1;
+        } else {
+            RmMod *pm = call->cur_mod;
+            int pp = call->cur_phase;
+            call->cur_mod = rep->mod;
+            call->cur_phase = RM_HOOK_REPLACE;
+            H->lua_call = call;
+            char err[300] = "";
+            int rc = rm_lua_call_hook(rep->mod, rep->fn_ref, call->id, call->point_id, err, sizeof err);
+            H->lua_call = NULL;
+            call->cur_mod = pm;
+            call->cur_phase = pp;
+            if (rc != 0) {
+                rep->mod->error_count++;
+                H->last_error[0] = 0;
+                snprintf(H->last_error, sizeof H->last_error, "[rm:%s] REPLACE error at %s: %.240s", rep->mod->id,
+                         point_by_addr(call->addr) ? point_by_addr(call->addr)->name : "?", err);
+                LOG("[rm] %s\n", H->last_error);
+                if (rep->mod->error_count >= RM_ERROR_LIMIT) rep->mod->hooks_disabled = 1;
+                call->replace_run = 0;
+                run_original_terminal(c, call->addr, call);
+            } else {
+                c->r[0] = call->result;
+                call->terminal_done = 1;
+            }
         }
     } else {
         run_original_terminal(c, call->addr, call);
@@ -901,6 +941,15 @@ static int run_hook(RmCall *call, RmHook *hk, int phase) {
     int prev_phase = call->cur_phase;
     call->cur_mod = m;
     call->cur_phase = phase;
+    if (hk->is_native) {
+        H->hook_calls_total++;
+        H->lua_call = NULL;  // native handlers use the call handle + cur_mod, not the Lua context
+        ((RmHookFn)hk->nfn)((RmCallHandle *)call, (const RmHostApi *)m->native_api, hk->nuser);
+        H->lua_call = prev_lua;
+        call->cur_mod = prev_mod;
+        call->cur_phase = prev_phase;
+        return 0;
+    }
     H->lua_call = call;
     H->hook_calls_total++;
     char err[300] = "";
@@ -959,9 +1008,7 @@ static void invoke_around(RmCall *call, int idx) {
     if (call->nframes > 0) call->frames[call->nframes - 1].cached = call->result;
 }
 
-int rm_host_call_next(RmMod *mod, long long call_id) {
-    RmCall *c = lua_ctx_call(mod, call_id);
-    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+static int call_next_impl(RmCall *c) {
     if (c->cur_phase != RM_HOOK_AROUND) { set_error("call_next is only valid in AROUND handlers"); return -1; }
     if (c->nframes <= 0) { set_error("no active around frame"); return -1; }
     int fi = c->nframes - 1;
@@ -985,12 +1032,22 @@ int rm_host_call_next(RmMod *mod, long long call_id) {
     return 0;
 }
 
-int rm_host_call_skip(RmMod *mod, long long call_id, uint32_t value) {
-    RmCall *c = lua_ctx_call(mod, call_id);
-    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+static int call_skip_impl(RmCall *c, uint32_t value) {
     if (c->cur_phase != RM_HOOK_AROUND) { set_error("call_skip is only valid in AROUND handlers"); return -1; }
     c->result = value;
     return 0;
+}
+
+int rm_host_call_next(RmMod *mod, long long call_id) {
+    RmCall *c = lua_ctx_call(mod, call_id);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_next_impl(c);
+}
+
+int rm_host_call_skip(RmMod *mod, long long call_id, uint32_t value) {
+    RmCall *c = lua_ctx_call(mod, call_id);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_skip_impl(c, value);
 }
 
 void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
@@ -1039,98 +1096,708 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
 // ----------------------------------------------------------------------------- guest memory access
 
 int rm_host_guest_read32(RmMod *mod, uint32_t addr, uint32_t *out) {
-    if (!(mod->perms & RM_PERM_GUEST_MEM_READ)) { set_error("permission denied: guest.memory.read"); return -1; }
     if (!kernel_mapped(addr, 4)) { set_error("guest address %08x is not mapped", addr); return -1; }
     *out = LD32(addr);
     return 0;
 }
 
 int rm_host_guest_write32(RmMod *mod, uint32_t addr, uint32_t value) {
-    if (!(mod->perms & RM_PERM_GUEST_MEM_WRITE)) { set_error("permission denied: guest.memory.write"); return -1; }
     if (!kernel_mapped(addr, 4)) { set_error("guest address %08x is not mapped", addr); return -1; }
     ST32(addr, value);
     return 0;
 }
 
+// ----------------------------------------------------------------------------- loaded-mod queries / B layer host API
+
+int rm_host_mod_loaded(RmMod *mod, const char *id) {
+    (void)mod;
+    if (!id) return 0;
+    for (int i = 0; i < H->nmods; i++)
+        if (H->mods[i].active && !strcmp(H->mods[i].id, id)) return 1;
+    return 0;
+}
+
+const char *rm_host_mod_version(RmMod *mod, const char *id) {
+    (void)mod;
+    for (int i = 0; i < H->nmods; i++)
+        if (H->mods[i].active && !strcmp(H->mods[i].id, id ? id : "")) return H->mods[i].version;
+    return NULL;
+}
+
+static RmHostApi g_native_api;
+
+static RmMod *native_api_mod(const RmHostApi *api) { return api && api->ctx ? (RmMod *)api->ctx : NULL; }
+
+static RmCall *native_call_ctx(const RmHostApi *api, RmCallHandle *handle) {
+    RmMod *m = native_api_mod(api);
+    RmCall *c = (RmCall *)handle;
+    if (!m || !m->is_native || !c || !c->active) return NULL;
+    int found = 0;
+    for (int i = 0; i < H->call_depth; i++)
+        if (H->call_stack[i] == c) { found = 1; break; }
+    if (!found || c->cur_mod != m) return NULL;
+    return c;
+}
+
+static int n_setting_bool(const RmHostApi *api, const char *id, const char *page, const char *key, const char *label, const char *help, int def) {
+    RmMod *m = native_api_mod(api);
+    if (!m) return -1;
+    RmSettingSpec s;
+    memset(&s, 0, sizeof s);
+    s.kind = RM_SET_BOOL;
+    if (!id || !*id) { set_error("setting_bool: id required"); return -1; }
+    snprintf(s.id, sizeof s.id, "%.39s", id);
+    snprintf(s.page, sizeof s.page, "%.23s", (page && *page) ? page : "mods");
+    snprintf(s.key, sizeof s.key, "%.63s", (key && *key) ? key : id);
+    snprintf(s.label, sizeof s.label, "%.199s", (label && *label) ? label : id);
+    snprintf(s.help, sizeof s.help, "%.511s", help ? help : "");
+    s.def_bool = def ? 1 : 0;
+    int slot = 0;
+    if (rm_host_setting_add(m, &s, &slot) != 0) return -1;
+    return slot + 1;
+}
+
+static int n_setting_int(const RmHostApi *api, const char *id, const char *page, const char *key, const char *label, const char *help, long def) {
+    RmMod *m = native_api_mod(api);
+    if (!m) return -1;
+    RmSettingSpec s;
+    memset(&s, 0, sizeof s);
+    s.kind = RM_SET_INT;
+    if (!id || !*id) { set_error("setting_int: id required"); return -1; }
+    snprintf(s.id, sizeof s.id, "%.39s", id);
+    snprintf(s.page, sizeof s.page, "%.23s", (page && *page) ? page : "mods");
+    snprintf(s.key, sizeof s.key, "%.63s", (key && *key) ? key : id);
+    snprintf(s.label, sizeof s.label, "%.199s", (label && *label) ? label : id);
+    snprintf(s.help, sizeof s.help, "%.511s", help ? help : "");
+    s.def_int = def;
+    int slot = 0;
+    if (rm_host_setting_add(m, &s, &slot) != 0) return -1;
+    return slot + 1;
+}
+
+static int n_setting_choice(const RmHostApi *api, const char *id, const char *page, const char *key, const char *label, const char *help,
+                            const char *const *choices, int nchoices, const char *def) {
+    RmMod *m = native_api_mod(api);
+    if (!m) return -1;
+    if (!choices || nchoices < 1 || nchoices > 8) { set_error("setting_choice: 1..8 choices required"); return -1; }
+    RmSettingSpec s;
+    memset(&s, 0, sizeof s);
+    s.kind = RM_SET_CHOICE;
+    if (!id || !*id) { set_error("setting_choice: id required"); return -1; }
+    snprintf(s.id, sizeof s.id, "%.39s", id);
+    snprintf(s.page, sizeof s.page, "%.23s", (page && *page) ? page : "mods");
+    snprintf(s.key, sizeof s.key, "%.63s", (key && *key) ? key : id);
+    snprintf(s.label, sizeof s.label, "%.199s", (label && *label) ? label : id);
+    snprintf(s.help, sizeof s.help, "%.511s", help ? help : "");
+    s.nchoices = nchoices;
+    for (int i = 0; i < nchoices; i++) snprintf(s.choices[i], sizeof s.choices[i], "%.63s", choices[i] ? choices[i] : "");
+    if (def && *def) snprintf(s.def_choice, sizeof s.def_choice, "%.63s", def);
+    int slot = 0;
+    if (rm_host_setting_add(m, &s, &slot) != 0) return -1;
+    return slot + 1;
+}
+
+static int n_config_get_bool(const RmHostApi *api, const char *key, int *out) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !key || !out) return -1;
+    int kind = 0, b = 0;
+    if (rm_host_config_get(m, key, &kind, &b, NULL, NULL, 0) != 0 || kind != RM_SET_BOOL) return -1;
+    *out = b;
+    return 0;
+}
+static int n_config_get_int(const RmHostApi *api, const char *key, long *out) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !key || !out) return -1;
+    int kind = 0;
+    long v = 0;
+    if (rm_host_config_get(m, key, &kind, NULL, &v, NULL, 0) != 0 || kind != RM_SET_INT) return -1;
+    *out = v;
+    return 0;
+}
+static int n_config_get_choice(const RmHostApi *api, const char *key, char *out, size_t n) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !key || !out || !n) return -1;
+    int kind = 0;
+    if (rm_host_config_get(m, key, &kind, NULL, NULL, out, n) != 0 || kind != RM_SET_CHOICE) return -1;
+    return 0;
+}
+
+static int n_hook_add(const RmHostApi *api, const char *point, int phase, int priority, RmHookFn fn, void *user, int flags, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !fn) { set_error("hook_add: invalid arguments"); return -1; }
+    return hook_add_core(m, point, phase, priority, 0, flags, 1, (void *)fn, user, out_handle);
+}
+static int n_hook_remove(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_hook_remove(m, handle) : -1;
+}
+
+static int n_call_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t *out) {
+    RmCall *c = native_call_ctx(api, h);
+    if (!c || !out) { set_error("invalid call handle"); return -1; }
+    if (index >= 0 && index < 4) { *out = c->args[index]; return 0; }
+    if (index >= 4 && index < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(index - 4)); return 0; }
+    set_error("argument index out of range (0..7)");
+    return -1;
+}
+static int n_call_set_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t value) {
+    RmCall *c = native_call_ctx(api, h);
+    if (!c) { set_error("invalid call handle"); return -1; }
+    if (index >= 0 && index < 4) { c->args[index] = value; return 0; }
+    if (index >= 4 && index < 8) { ST32(c->entry_sp + 4u * (uint32_t)(index - 4), value); return 0; }
+    set_error("argument index out of range (0..7)");
+    return -1;
+}
+static int n_call_result(const RmHostApi *api, RmCallHandle *h, uint32_t *out) {
+    RmCall *c = native_call_ctx(api, h);
+    if (!c || !out) { set_error("invalid call handle"); return -1; }
+    *out = c->result;
+    return 0;
+}
+static int n_call_set_result(const RmHostApi *api, RmCallHandle *h, uint32_t value) {
+    RmCall *c = native_call_ctx(api, h);
+    if (!c) { set_error("invalid call handle"); return -1; }
+    c->result = value;
+    return 0;
+}
+static int n_call_next(const RmHostApi *api, RmCallHandle *h) {
+    RmCall *c = native_call_ctx(api, h);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_next_impl(c);
+}
+static int n_call_skip(const RmHostApi *api, RmCallHandle *h, uint32_t value) {
+    RmCall *c = native_call_ctx(api, h);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_skip_impl(c, value);
+}
+
+static int n_event_add(const RmHostApi *api, const char *name, int priority, RmEventFn fn, void *user, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !fn) { set_error("event_add: invalid arguments"); return -1; }
+    return event_add_core(m, name, priority, 0, 1, (void *)fn, user, out_handle);
+}
+static int n_event_remove(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_event_remove(m, handle) : -1;
+}
+static int n_guest_read_u32(const RmHostApi *api, uint32_t addr, uint32_t *out) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_guest_read32(m, addr, out) : -1;
+}
+static int n_guest_write_u32(const RmHostApi *api, uint32_t addr, uint32_t value) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_guest_write32(m, addr, value) : -1;
+}
+static void n_log(const RmHostApi *api, int level, const char *msg) {
+    RmMod *m = native_api_mod(api);
+    if (m) rm_host_log(m, level, msg);
+}
+static void n_notify(const RmHostApi *api, const char *title, const char *text) {
+    RmMod *m = native_api_mod(api);
+    if (m) rm_host_notify(m, title, text);
+}
+static int n_mod_loaded(const RmHostApi *api, const char *id) {
+    RmMod *m = native_api_mod(api);
+    return rm_host_mod_loaded(m, id);
+}
+static const char *n_mod_version(const RmHostApi *api, const char *id) {
+    RmMod *m = native_api_mod(api);
+    return rm_host_mod_version(m, id);
+}
+static const char *n_last_error(const RmHostApi *api) {
+    (void)api;
+    return rm_host_last_error();
+}
+
+static void init_native_api(void) {
+    memset(&g_native_api, 0, sizeof g_native_api);
+    g_native_api.size = (uint32_t)sizeof g_native_api;
+    g_native_api.version = RM_NATIVE_API_VERSION;
+    g_native_api.ctx = NULL;
+    g_native_api.setting_bool = n_setting_bool;
+    g_native_api.setting_int = n_setting_int;
+    g_native_api.setting_choice = n_setting_choice;
+    g_native_api.config_get_bool = n_config_get_bool;
+    g_native_api.config_get_int = n_config_get_int;
+    g_native_api.config_get_choice = n_config_get_choice;
+    g_native_api.hook_add = n_hook_add;
+    g_native_api.hook_remove = n_hook_remove;
+    g_native_api.call_arg = n_call_arg;
+    g_native_api.call_set_arg = n_call_set_arg;
+    g_native_api.call_result = n_call_result;
+    g_native_api.call_set_result = n_call_set_result;
+    g_native_api.call_next = n_call_next;
+    g_native_api.call_skip = n_call_skip;
+    g_native_api.event_add = n_event_add;
+    g_native_api.event_remove = n_event_remove;
+    g_native_api.guest_read_u32 = n_guest_read_u32;
+    g_native_api.guest_write_u32 = n_guest_write_u32;
+    g_native_api.log = n_log;
+    g_native_api.notify = n_notify;
+    g_native_api.mod_loaded = n_mod_loaded;
+    g_native_api.mod_version = n_mod_version;
+    g_native_api.last_error = n_last_error;
+}
+
 // ----------------------------------------------------------------------------- loader / manifest
 
+#define RM_MAX_DEPS 16
+#define RM_MAX_ORDER 8
+
+enum { RM_DEP_REQUIRED = 1, RM_DEP_OPTIONAL = 2, RM_DEP_CONFLICT = 3 };
 typedef struct {
-    char id[32], name[64], version[16], kind[16], lua[128], engine[16], perms[256];
+    char id[48];
+    char range[128];
+    int kind;
+} RmDep;
+
+typedef struct {
+    char id[32], name[64], version[16], kind[16], lua[128], native[128], engine[16];
     uint32_t api;
     uint64_t memory_max, instruction_limit;
     int timeout_ms;
     int jit;  // 2 auto, 1 on, 0 off
+    RmDep deps[RM_MAX_DEPS];
+    int ndeps;
+    char after[RM_MAX_ORDER][48];
+    int nafter;
+    char before[RM_MAX_ORDER][48];
+    int nbefore;
 } RmManifest;
 
-static int parse_manifest(const char *path, RmManifest *mf) {
+// ----------------------------------------------------------------------------- version / range matching (MC-style semver ranges)
+
+typedef struct {
+    int major, minor, patch;
+    char pre[32];
+} RmVer;
+
+static int ver_parse_n(const char *s, RmVer *v, int *parts_out) {
+    memset(v, 0, sizeof *v);
+    if (!s) return -1;
+    while (isspace((unsigned char)*s)) s++;
+    if (*s == 'v' || *s == 'V') s++;
+    int parts = 0;
+    const char *p = s;
+    while (parts < 3) {
+        if (!isdigit((unsigned char)*p)) return -1;
+        char *end = NULL;
+        long n = strtol(p, &end, 10);
+        if (end == p || n < 0 || n > 999999) return -1;
+        if (parts == 0) v->major = (int)n;
+        else if (parts == 1) v->minor = (int)n;
+        else v->patch = (int)n;
+        parts++;
+        p = end;
+        if (*p != '.') break;
+        p++;
+        if (!isdigit((unsigned char)*p)) return -1;
+    }
+    if (parts < 3 && *p == '.') return -1;
+    if (*p == '-') {
+        p++;
+        size_t k = 0;
+        while (*p && *p != '+' && !isspace((unsigned char)*p)) {
+            if (k + 1 < sizeof v->pre) v->pre[k++] = *p;
+            p++;
+        }
+        v->pre[k] = 0;
+        if (!v->pre[0]) return -1;
+    }
+    if (*p == '+') {
+        p++;
+        if (!isalnum((unsigned char)*p)) return -1;
+        while (*p && (isalnum((unsigned char)*p) || *p == '.' || *p == '-')) p++;
+    }
+    while (isspace((unsigned char)*p)) p++;
+    if (*p) return -1;
+    if (parts_out) *parts_out = parts;
+    return 0;
+}
+
+static int ver_parse(const char *s, RmVer *v) { return ver_parse_n(s, v, NULL); }
+
+static int pre_id_cmp(const char *a, size_t alen, const char *b, size_t blen) {
+    int anum = alen > 0, bnum = blen > 0;
+    for (size_t i = 0; i < alen; i++) if (!isdigit((unsigned char)a[i])) anum = 0;
+    for (size_t i = 0; i < blen; i++) if (!isdigit((unsigned char)b[i])) bnum = 0;
+    if (anum && bnum) {
+        while (alen > 1 && *a == '0') a++, alen--;
+        while (blen > 1 && *b == '0') b++, blen--;
+        if (alen != blen) return alen < blen ? -1 : 1;
+        int c = memcmp(a, b, alen);
+        return c < 0 ? -1 : (c > 0 ? 1 : 0);
+    }
+    if (anum != bnum) return anum ? -1 : 1;  // numeric identifiers sort before alphanumeric
+    size_t n = alen < blen ? alen : blen;
+    int c = memcmp(a, b, n);
+    if (c) return c < 0 ? -1 : 1;
+    return alen == blen ? 0 : (alen < blen ? -1 : 1);
+}
+
+static int pre_cmp(const char *a, const char *b) {
+    while (*a || *b) {
+        const char *ae = strchr(a, '.'), *be = strchr(b, '.');
+        size_t alen = ae ? (size_t)(ae - a) : strlen(a);
+        size_t blen = be ? (size_t)(be - b) : strlen(b);
+        if (!*a && !b) return 0;
+        int c = pre_id_cmp(a, alen, b, blen);
+        if (c) return c;
+        if (!ae || !be) break;
+        a = ae + 1;
+        b = be + 1;
+    }
+    return 0;
+}
+
+static int ver_cmp(const RmVer *a, const RmVer *b) {
+    if (a->major != b->major) return a->major < b->major ? -1 : 1;
+    if (a->minor != b->minor) return a->minor < b->minor ? -1 : 1;
+    if (a->patch != b->patch) return a->patch < b->patch ? -1 : 1;
+    if (!a->pre[0] && !b->pre[0]) return 0;
+    if (!a->pre[0]) return 1;   // release > pre-release
+    if (!b->pre[0]) return -1;
+    return pre_cmp(a->pre, b->pre);
+}
+
+static int range_check_one(const RmVer *v, const char *raw, char *err, size_t errsz);
+
+static int range_check_alt(const RmVer *v, const char *alt, char *err, size_t errsz) {
+    const char *p = alt;
+    while (*p) {
+        while (*p && (isspace((unsigned char)*p) || *p == ',')) p++;
+        if (!*p) break;
+        if (*p == '[' || *p == '(') {
+            const char *close = strpbrk(p, "])");
+            if (!close) { snprintf(err, errsz, "unterminated range interval"); return -1; }
+            char inside[160];
+            size_t n = (size_t)(close - p - 1);
+            if (n >= sizeof inside) { snprintf(err, errsz, "range interval too long"); return -1; }
+            memcpy(inside, p + 1, n);
+            inside[n] = 0;
+            int lo_inc = *p == '[', hi_inc = *close == ']';
+            char *comma = strchr(inside, ',');
+            if (!comma) {
+                char *s = trim(inside);
+                RmVer a;
+                if (ver_parse(s, &a) != 0) { snprintf(err, errsz, "invalid version in interval '%s'", s); return -1; }
+                if (!lo_inc || !hi_inc) { snprintf(err, errsz, "single-version interval needs [x]"); return -1; }
+                if (ver_cmp(v, &a) != 0) return 0;
+            } else {
+                *comma = 0;
+                char *lo = trim(inside), *hi = trim(comma + 1);
+                if (*lo) {
+                    RmVer a;
+                    if (ver_parse(lo, &a) != 0) { snprintf(err, errsz, "invalid lower bound '%s'", lo); return -1; }
+                    int c = ver_cmp(v, &a);
+                    if (c < 0 || (c == 0 && !lo_inc)) return 0;
+                }
+                if (*hi) {
+                    RmVer b;
+                    if (ver_parse(hi, &b) != 0) { snprintf(err, errsz, "invalid upper bound '%s'", hi); return -1; }
+                    int c = ver_cmp(v, &b);
+                    if (c > 0 || (c == 0 && !hi_inc)) return 0;
+                }
+            }
+            p = close + 1;
+            continue;
+        }
+        const char *q = p;
+        while (*q && *q != ',' && !isspace((unsigned char)*q)) q++;
+        char tok[160];
+        size_t n = (size_t)(q - p);
+        if (n >= sizeof tok) { snprintf(err, errsz, "range token too long"); return -1; }
+        memcpy(tok, p, n);
+        tok[n] = 0;
+        int r = range_check_one(v, tok, err, errsz);
+        if (r <= 0) return r;
+        p = q;
+    }
+    return 1;
+}
+
+static int range_check_one(const RmVer *v, const char *raw, char *err, size_t errsz) {
+    char tok[160];
+    snprintf(tok, sizeof tok, "%s", raw);
+    char *t = trim(tok);
+    if (!*t || !strcmp(t, "*")) return 1;
+    const char *rest = t;
+    if (!strncmp(t, ">=", 2) || !strncmp(t, "<=", 2) || !strncmp(t, "==", 2)) rest = t + 2;
+    else if (*t == '>' || *t == '<' || *t == '=' || *t == '^' || *t == '~') rest = t + 1;
+    else rest = NULL;
+    if (!rest) {
+        // bare version or x/* wildcard (prefix match); e.g. 1.2.3, 1.2.x, 1.*
+        if (strchr(t, 'x') || strchr(t, 'X') || strchr(t, '*')) {
+            int want[3] = {0, 0, 0}, have = 0;
+            char copy[160];
+            snprintf(copy, sizeof copy, "%s", t);
+            char *save = NULL;
+            for (char *part = strtok_r(copy, ".", &save); part; part = strtok_r(NULL, ".", &save)) {
+                if (have >= 3) { snprintf(err, errsz, "invalid wildcard version '%s'", t); return -1; }
+                if (!strcmp(part, "x") || !strcmp(part, "X") || !strcmp(part, "*")) break;
+                char *end = NULL;
+                long n = strtol(part, &end, 10);
+                if (end == part || *end || n < 0 || n > 999999) { snprintf(err, errsz, "invalid wildcard version '%s'", t); return -1; }
+                want[have++] = (int)n;
+            }
+            int got[3] = {v->major, v->minor, v->patch};
+            for (int i = 0; i < have; i++) if (got[i] != want[i]) return 0;
+            return 1;
+        }
+        RmVer a;
+        if (ver_parse(t, &a) != 0) { snprintf(err, errsz, "invalid version '%s'", t); return -1; }
+        return ver_cmp(v, &a) == 0;
+    }
+    int parts = 0;
+    RmVer a;
+    if (ver_parse_n(rest, &a, &parts) != 0) { snprintf(err, errsz, "invalid version '%s'", rest); return -1; }
+    int c = ver_cmp(v, &a);
+    if (!strncmp(t, ">=", 2)) return c >= 0;
+    if (!strncmp(t, "<=", 2)) return c <= 0;
+    if (!strncmp(t, "==", 2) || *t == '=') return c == 0;
+    if (*t == '>') return c > 0;
+    if (*t == '<') return c < 0;
+    if (*t == '^') {
+        RmVer hi = a;
+        if (a.major > 0) { hi.major = a.major + 1; hi.minor = 0; hi.patch = 0; }
+        else if (parts == 1) { hi.major = 1; hi.minor = 0; hi.patch = 0; }
+        else if (a.minor > 0) { hi.major = 0; hi.minor = a.minor + 1; hi.patch = 0; }
+        else if (parts == 2) { hi.major = 0; hi.minor = 1; hi.patch = 0; }
+        else { hi.major = 0; hi.minor = 0; hi.patch = a.patch + 1; }
+        hi.pre[0] = 0;
+        return c >= 0 && ver_cmp(v, &hi) < 0;
+    }
+    if (*t == '~') {
+        RmVer hi = a;
+        if (parts == 1) { hi.major = a.major + 1; hi.minor = 0; hi.patch = 0; }
+        else { hi.minor = a.minor + 1; hi.patch = 0; }
+        hi.pre[0] = 0;
+        return c >= 0 && ver_cmp(v, &hi) < 0;
+    }
+    snprintf(err, errsz, "invalid range operator in '%s'", t);
+    return -1;
+}
+
+// 1: matches, 0: does not match, -1: invalid version/range (err filled)
+static int range_satisfies(const char *version, const char *range, char *err, size_t errsz) {
+    RmVer v;
+    if (ver_parse(version, &v) != 0) { snprintf(err, errsz, "invalid version '%s'", version ? version : ""); return -1; }
+    if (!range || !*range) return 1;
+    char copy[512];
+    snprintf(copy, sizeof copy, "%s", range);
+    char *r = trim(copy);
+    if (!*r || !strcmp(r, "*")) return 1;
+    char *save = NULL;
+    for (char *alt = strtok_r(r, "|", &save); alt; alt = strtok_r(NULL, "|", &save)) {
+        // strtok on single '|' leaves empty tokens for "||"; skip empties
+        char *a = trim(alt);
+        if (!*a) continue;
+        int rc = range_check_alt(&v, a, err, errsz);
+        if (rc < 0) return -1;
+        if (rc > 0) return 1;
+    }
+    return 0;
+}
+
+static int range_valid(const char *range, char *err, size_t errsz) {
+    return range_satisfies("0.0.0", range, err, errsz) < 0 ? -1 : 0;
+}
+
+// ----------------------------------------------------------------------------- manifest parsing
+
+static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t errsz) {
     memset(mf, 0, sizeof *mf);
     mf->api = 1;
-    mf->memory_max = 16ull * 1024 * 1024;
-    mf->instruction_limit = 200000;
-    mf->timeout_ms = 50;
+    mf->memory_max = 0;       // trust model default: unlimited (0)
+    mf->instruction_limit = 0;
+    mf->timeout_ms = 0;
     mf->jit = 2;
     snprintf(mf->kind, sizeof mf->kind, "lua");
     snprintf(mf->engine, sizeof mf->engine, "auto");
-    int game_seen = 0;
+    int game_seen = 0, version_seen = 0;
+    char section[32] = "mod";
     char *buf = read_file_alloc(path, NULL);
-    if (!buf) return -1;
+    if (!buf) { snprintf(err, errsz, "cannot read mod.ini"); return -1; }
     for (char *save = NULL, *line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
         char *t = trim(line);
-        if (!*t || *t == '#' || *t == ';' || *t == '[') continue;
+        if (!*t || *t == '#' || *t == ';') continue;
+        if (*t == '[') {
+            char *close = strchr(t, ']');
+            if (!close) { snprintf(err, errsz, "bad section header: %s", t); free(buf); return -1; }
+            *close = 0;
+            snprintf(section, sizeof section, "%s", trim(t + 1));
+            if (strcmp(section, "mod") && strcmp(section, "dependencies") && strcmp(section, "optional_dependencies") &&
+                strcmp(section, "conflicts") && strcmp(section, "load_order")) {
+                snprintf(err, errsz, "unknown section [%s]", section);
+                free(buf);
+                return -1;
+            }
+            continue;
+        }
         char *eq = strchr(t, '=');
         if (!eq) continue;
         *eq = 0;
         char *k = trim(t), *v = trim(eq + 1);
-        for (char *c = v; *c; c++)  // inline comment (# or ; at the start or after whitespace)
+        for (char *c = v; *c; c++)
             if ((*c == '#' || *c == ';') && (c == v || isspace((unsigned char)c[-1]))) { *c = 0; break; }
         v = trim(v);
+        if (!strcmp(section, "dependencies") || !strcmp(section, "optional_dependencies") || !strcmp(section, "conflicts")) {
+            if (!name_ok(k)) { snprintf(err, errsz, "[%s] bad mod id '%s'", section, k); free(buf); return -1; }
+            if (mf->ndeps >= RM_MAX_DEPS) { snprintf(err, errsz, "too many dependency entries"); free(buf); return -1; }
+            for (int i = 0; i < mf->ndeps; i++)
+                if (!strcmp(mf->deps[i].id, k)) { snprintf(err, errsz, "duplicate dependency entry '%s'", k); free(buf); return -1; }
+            RmDep *d = &mf->deps[mf->ndeps++];
+            memset(d, 0, sizeof *d);
+            snprintf(d->id, sizeof d->id, "%s", k);
+            snprintf(d->range, sizeof d->range, "%s", *v ? v : "*");
+            d->kind = !strcmp(section, "dependencies") ? RM_DEP_REQUIRED : !strcmp(section, "optional_dependencies") ? RM_DEP_OPTIONAL : RM_DEP_CONFLICT;
+            char rerr[160];
+            if (range_valid(d->range, rerr, sizeof rerr) != 0) {
+                snprintf(err, errsz, "bad version range for '%s' ('%s'): %s", k, d->range, rerr);
+                free(buf);
+                return -1;
+            }
+            continue;
+        }
+        if (!strcmp(section, "load_order")) {
+            if (strcmp(k, "after") && strcmp(k, "before")) { snprintf(err, errsz, "unknown [load_order] key '%s'", k); free(buf); return -1; }
+            char copy[256];
+            snprintf(copy, sizeof copy, "%s", v);
+            for (char *s2 = NULL, *tok = strtok_r(copy, ", \t", &s2); tok; tok = strtok_r(NULL, ", \t", &s2)) {
+                if (!name_ok(tok)) { snprintf(err, errsz, "bad mod id '%s' in [load_order] %s", tok, k); free(buf); return -1; }
+                if (!strcmp(k, "after")) {
+                    if (mf->nafter >= RM_MAX_ORDER) { snprintf(err, errsz, "too many load_order after entries"); free(buf); return -1; }
+                    snprintf(mf->after[mf->nafter++], 48, "%s", tok);
+                } else {
+                    if (mf->nbefore >= RM_MAX_ORDER) { snprintf(err, errsz, "too many load_order before entries"); free(buf); return -1; }
+                    snprintf(mf->before[mf->nbefore++], 48, "%s", tok);
+                }
+            }
+            continue;
+        }
+        // [mod]
         if (!strcmp(k, "id")) snprintf(mf->id, sizeof mf->id, "%s", v);
         else if (!strcmp(k, "name")) snprintf(mf->name, sizeof mf->name, "%s", v);
-        else if (!strcmp(k, "version")) snprintf(mf->version, sizeof mf->version, "%s", v);
+        else if (!strcmp(k, "version")) { snprintf(mf->version, sizeof mf->version, "%s", v); version_seen = 1; }
         else if (!strcmp(k, "kind")) snprintf(mf->kind, sizeof mf->kind, "%s", v);
         else if (!strcmp(k, "lua")) snprintf(mf->lua, sizeof mf->lua, "%s", v);
+        else if (!strcmp(k, "native")) snprintf(mf->native, sizeof mf->native, "%s", v);
         else if (!strcmp(k, "engine")) snprintf(mf->engine, sizeof mf->engine, "%s", v);
-        else if (!strcmp(k, "permissions")) snprintf(mf->perms, sizeof mf->perms, "%s", v);
         else if (!strcmp(k, "api")) mf->api = (uint32_t)strtoul(v, NULL, 10);
-        else if (!strcmp(k, "game")) { game_seen = 1; if (strcmp(v, RM_GAME_VERSION)) { free(buf); return -2; } }
-        else if (!strcmp(k, "memory_max")) { if (parse_size(v, &mf->memory_max) != 0) { free(buf); return -1; } }
+        else if (!strcmp(k, "game")) { game_seen = 1; if (strcmp(v, RM_GAME_VERSION)) { snprintf(err, errsz, "game version '%s' is not %s", v, RM_GAME_VERSION); free(buf); return -1; } }
+        else if (!strcmp(k, "memory_max")) { if (parse_size(v, &mf->memory_max) != 0) { snprintf(err, errsz, "bad memory_max '%s'", v); free(buf); return -1; } }
         else if (!strcmp(k, "instruction_limit")) mf->instruction_limit = strtoull(v, NULL, 10);
-        else if (!strcmp(k, "timeout_ms")) mf->timeout_ms = (int)strtol(v, NULL, 10);
+        else if (!strcmp(k, "timeout_ms")) { long x = strtol(v, NULL, 10); mf->timeout_ms = x > 0 ? (int)x : 0; }
         else if (!strcmp(k, "jit")) {
             if (!rm_strcasecmp(v, "off") || !strcmp(v, "0")) mf->jit = 0;
             else if (!rm_strcasecmp(v, "on") || !strcmp(v, "1")) mf->jit = 1;
             else if (!rm_strcasecmp(v, "auto")) mf->jit = 2;
+            else { snprintf(err, errsz, "bad jit '%s' (auto/on/off)", v); free(buf); return -1; }
         }
+        // permissions and unknown [mod] keys: accepted/ignored (trust model: no permission gating; forward-compatible metadata)
     }
     free(buf);
-    if (!game_seen) return -3;
-    if (mf->memory_max < 128 * 1024) mf->memory_max = 128 * 1024;
+    if (!mf->id[0]) { snprintf(err, errsz, "missing id"); return -1; }
+    if (!game_seen) { snprintf(err, errsz, "missing required field 'game'"); return -1; }
+    if (!version_seen || !mf->version[0]) { snprintf(err, errsz, "missing required field 'version'"); return -1; }
+    if (ver_parse(mf->version, &(RmVer){0}) != 0) { snprintf(err, errsz, "invalid version '%s' (use MAJOR.MINOR.PATCH[-pre])", mf->version); return -1; }
+    if (mf->memory_max && mf->memory_max < 64 * 1024) mf->memory_max = 64 * 1024;
     if (mf->memory_max > 256ull * 1024 * 1024) mf->memory_max = 256ull * 1024 * 1024;
-    if (!mf->instruction_limit) mf->instruction_limit = 200000;
     return 0;
 }
 
-static uint32_t parse_perms(const char *s, int *bad) {
-    uint32_t p = 0;
-    char copy[256];
-    snprintf(copy, sizeof copy, "%s", s ? s : "");
-    for (char *save = NULL, *tok = strtok_r(copy, ", \t", &save); tok; tok = strtok_r(NULL, ", \t", &save)) {
-        if (!strcmp(tok, "ui.settings")) p |= RM_PERM_UI_SETTINGS;
-        else if (!strcmp(tok, "event.host")) p |= RM_PERM_EVENT_HOST;
-        else if (!strcmp(tok, "event.game")) p |= RM_PERM_EVENT_GAME;
-        else if (!strcmp(tok, "guest.hooks")) p |= RM_PERM_GUEST_HOOKS;
-        else if (!strcmp(tok, "guest.memory.read")) p |= RM_PERM_GUEST_MEM_READ;
-        else if (!strcmp(tok, "guest.memory.write")) p |= RM_PERM_GUEST_MEM_WRITE;
-        else if (!strcmp(tok, "files.mod.read") || !strcmp(tok, "files.mod.write") || !strcmp(tok, "ui.custom") ||
-                 !strcmp(tok, "guest.instruction") || !strcmp(tok, "patch.guest") || !strcmp(tok, "guest.call") ||
-                 !strcmp(tok, "guest.scan")) {
-            // recognised but not available in Phase 1: ignore (the API is absent; the mod can check rm.api_version)
-        } else if (bad) {
-            (*bad)++;
-        }
+static int parse_mod(const char *id, RmManifest *mf, char *err, size_t errsz) {
+    char dir[PATH_MAX], path[PATH_MAX];
+    snprintf(dir, sizeof dir, "%s/%s", H->dir, id);
+    snprintf(path, sizeof path, "%s/mod.ini", dir);
+    if (parse_manifest(path, mf, err, errsz) != 0) return -1;
+    if (strcmp(mf->id, id)) { snprintf(err, errsz, "manifest id '%s' does not match folder", mf->id); return -1; }
+    if (strcmp(mf->kind, "lua") && strcmp(mf->kind, "native")) {
+        if (!strcmp(mf->kind, "wasm")) snprintf(err, errsz, "kind 'wasm' is not available yet (Phase 2; Phase 1.5 has kind=lua and kind=native)");
+        else snprintf(err, errsz, "unknown kind '%s' (lua|native)", mf->kind);
+        return -1;
     }
-    return p;
+    if (mf->api != RM_API_VERSION) { snprintf(err, errsz, "api %u, host supports %u", mf->api, RM_API_VERSION); return -1; }
+    if (strcmp(mf->engine, "auto") && strcmp(mf->engine, "luajit") && strcmp(mf->engine, "lua54")) { snprintf(err, errsz, "unknown engine '%s'", mf->engine); return -1; }
+    if (!strcmp(mf->kind, "lua")) {
+        if (!mf->lua[0] || strchr(mf->lua, '/') || strchr(mf->lua, '\\') || strstr(mf->lua, "..")) { snprintf(err, errsz, "invalid lua entry path"); return -1; }
+        char lp[PATH_MAX];
+        snprintf(lp, sizeof lp, "%s/%s", dir, mf->lua);
+        struct stat st;
+        if (stat(lp, &st) != 0 || !S_ISREG(st.st_mode)) { snprintf(err, errsz, "missing %s", mf->lua); return -1; }
+    } else {
+        if (!mf->native[0] || strchr(mf->native, '/') || strchr(mf->native, '\\') || strstr(mf->native, "..")) { snprintf(err, errsz, "invalid native library path"); return -1; }
+        char lp[PATH_MAX];
+        snprintf(lp, sizeof lp, "%s/%s", dir, mf->native);
+        struct stat st;
+        if (stat(lp, &st) != 0 || !S_ISREG(st.st_mode)) { snprintf(err, errsz, "missing %s", mf->native); return -1; }
+    }
+    return 0;
 }
+
+// ----------------------------------------------------------------------------- native (B layer) loading
+
+#if RM_NATIVE_DESKTOP
+#ifdef _WIN32
+static void *native_open_lib(const char *path) { return (void *)LoadLibraryA(path); }
+static void *native_sym(void *lib, const char *name) { return lib ? (void *)GetProcAddress((HMODULE)lib, name) : NULL; }
+static void native_close_lib(void *lib) { if (lib) FreeLibrary((HMODULE)lib); }
+static const char *native_dl_error(void) { return "LoadLibrary failed (see GetLastError)"; }
+#else
+static void *native_open_lib(const char *path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
+static void *native_sym(void *lib, const char *name) { return lib ? dlsym(lib, name) : NULL; }
+static void native_close_lib(void *lib) { if (lib) dlclose(lib); }
+static const char *native_dl_error(void) { const char *e = dlerror(); return e ? e : "dlopen failed"; }
+#endif
+
+static int init_native(RmMod *m, char *err, size_t errsz) {
+    typedef int (*RmInitFn)(const RmHostApi *);
+    typedef void (*RmShutdownFn)(void);
+    typedef const char *(*RmErrFn)(void);
+    void *lib = native_open_lib(m->native_path);
+    if (!lib) { snprintf(err, errsz, "cannot load %s: %s", m->native_path, native_dl_error()); return -1; }
+    RmInitFn init = (RmInitFn)native_sym(lib, "rmod_init");
+    if (!init) { snprintf(err, errsz, "missing export rmod_init in %s", m->native_path); native_close_lib(lib); return -1; }
+    RmHostApi *api = malloc(sizeof *api);
+    if (!api) { snprintf(err, errsz, "out of memory"); native_close_lib(lib); return -1; }
+    *api = g_native_api;
+    api->ctx = m;
+    m->native_lib = lib;
+    m->native_api = api;
+    int rc = init(api);
+    if (rc != 0) {
+        const char *msg = NULL;
+        RmErrFn ef = (RmErrFn)native_sym(lib, "rmod_last_error");
+        if (ef) msg = ef();
+        snprintf(err, errsz, "%s", (msg && *msg) ? msg : "rmod_init returned an error");
+        m->native_lib = NULL;
+        m->native_api = NULL;
+        free(api);
+        native_close_lib(lib);
+        return -1;
+    }
+    m->native_shutdown = (RmShutdownFn)native_sym(lib, "rmod_shutdown");
+    return 0;
+}
+
+static void close_native(RmMod *m) {
+    if (m->native_lib && m->native_shutdown) m->native_shutdown();
+    if (m->native_lib) native_close_lib(m->native_lib);
+    free(m->native_api);
+    m->native_lib = NULL;
+    m->native_api = NULL;
+    m->native_shutdown = NULL;
+}
+#else
+static int init_native(RmMod *m, char *err, size_t errsz) {
+    (void)m;
+    snprintf(err, errsz, "native mods (kind=native) are desktop-only in Phase 1.5 (Linux/Windows)");
+    return -1;
+}
+static void close_native(RmMod *m) { (void)m; }
+#endif
+
+// ----------------------------------------------------------------------------- init / rollback / resolution
 
 static void remove_mod_bits(RmMod *m) {
     for (int i = 0; i < H->nhooks; i++) {
@@ -1153,58 +1820,25 @@ static void rollback_mod(RmMod *m) {
     m->active = 0;
 }
 
-static int load_one(const char *id) {
-    if (!name_ok(id)) { set_init_error("bad mod folder name: %s", id ? id : "?"); return -1; }
-    for (int i = 0; i < H->nmods; i++)
-        if (!strcmp(H->mods[i].id, id)) { set_init_error("duplicate mod id: %s", id); return -1; }
-    if (H->nmods >= RM_MAX_MODS) { set_init_error("too many runtime mods"); return -1; }
-    char dir[PATH_MAX], mfpath[PATH_MAX];
-    snprintf(dir, sizeof dir, "%s/%s", H->dir, id);
-    snprintf(mfpath, sizeof mfpath, "%s/mod.ini", dir);
-    RmManifest mf;
-    int pr = parse_manifest(mfpath, &mf);
-    if (pr != 0) {
-        if (pr == -2) set_init_error("%s: game version is not %s", id, RM_GAME_VERSION);
-        else if (pr == -3) set_init_error("%s: mod.ini is missing the required 'game' field", id);
-        else set_init_error("%s: cannot read/parse mod.ini", id);
-        return -1;
-    }
-    if (strcmp(mf.id, id)) { set_init_error("%s: manifest id '%s' does not match folder", id, mf.id); return -1; }
-    if (strcmp(mf.kind, "lua")) {
-        set_init_error("%s: kind '%s' is not available in Phase 1 (only kind=lua; wasm/native come later)", id, mf.kind);
-        return -1;
-    }
-    if (mf.api != RM_API_VERSION) { set_init_error("%s: api %u, host supports %u", id, mf.api, RM_API_VERSION); return -1; }
-    if (!mf.lua[0] || strchr(mf.lua, '/') || strchr(mf.lua, '\\') || strstr(mf.lua, "..")) {
-        set_init_error("%s: invalid lua entry path", id);
-        return -1;
-    }
-    char lua_path[PATH_MAX];
-    snprintf(lua_path, sizeof lua_path, "%s/%s", dir, mf.lua);
-    struct stat st;
-    if (stat(lua_path, &st) != 0 || !S_ISREG(st.st_mode)) { set_init_error("%s: missing %s", id, mf.lua); return -1; }
-    int badperm = 0;
-    uint32_t perms = parse_perms(mf.perms, &badperm);
-    if (badperm) { set_init_error("%s: unknown permission(s) in manifest", id); return -1; }
+static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errsz) {
     RmMod *m = &H->mods[H->nmods++];
     memset(m, 0, sizeof *m);
     m->host = H;
     snprintf(m->id, sizeof m->id, "%s", id);
-    snprintf(m->name, sizeof m->name, "%s", mf.name[0] ? mf.name : id);
-    snprintf(m->version, sizeof m->version, "%s", mf.version[0] ? mf.version : "0.0.0");
-    snprintf(m->dir, sizeof m->dir, "%s", dir);
-    snprintf(m->lua_path, sizeof m->lua_path, "%s", lua_path);
-    snprintf(m->engine, sizeof m->engine, "%s", mf.engine);
-    m->jit = mf.jit;
-    m->memory_max = mf.memory_max;
-    m->instruction_limit = mf.instruction_limit;
-    m->timeout_ms = mf.timeout_ms;
-    m->perms = perms;
+    snprintf(m->name, sizeof m->name, "%s", mf->name[0] ? mf->name : id);
+    snprintf(m->version, sizeof m->version, "%s", mf->version);
+    snprintf(m->dir, sizeof m->dir, "%s/%s", H->dir, id);
+    m->is_native = !strcmp(mf->kind, "native");
+    if (m->is_native) snprintf(m->native_path, sizeof m->native_path, "%s/%s", m->dir, mf->native);
+    else snprintf(m->lua_path, sizeof m->lua_path, "%s/%s", m->dir, mf->lua);
+    snprintf(m->engine, sizeof m->engine, "%s", mf->engine);
+    m->jit = mf->jit;
+    m->memory_max = mf->memory_max;
+    m->instruction_limit = mf->instruction_limit;
+    m->timeout_ms = mf->timeout_ms;
     load_locales(m);
-    char err[400] = "";
-    if (rm_lua_init(m, err, sizeof err) != 0) {
-        set_init_error("%s: init error: %.300s", id, err);
-        H->nfailed--;  // (the failed mod itself is counted by runtime_mods_failed_count)
+    int rc = m->is_native ? init_native(m, err, errsz) : rm_lua_init(m, err, errsz);
+    if (rc != 0) {
         m->failed = 1;
         rollback_mod(m);
         free_locales(m);
@@ -1212,9 +1846,143 @@ static int load_one(const char *id) {
     }
     apply_config(m);
     m->active = 1;
-    LOG("[rm] loaded %s (%s %s) backend=%s jit=%s perms=0x%x\n", m->id, m->name, m->version, rm_lua_backend_name(),
-        strcmp(rm_lua_backend_name(), "luajit") ? "n/a" : ((m->jit == 0) ? "off" : "on"), m->perms);
+    if (m->is_native)
+        LOG("[rm] loaded %s (%s %s) kind=native\n", m->id, m->name, m->version);
+    else
+        LOG("[rm] loaded %s (%s %s) kind=lua backend=%s jit=%s\n", m->id, m->name, m->version, rm_lua_backend_name(),
+            !strcmp(rm_lua_backend_name(), "luajit") ? ((m->jit == 0) ? "off" : "on") : "n/a");
     return 0;
+}
+
+static int find_plan(RmManifest *plans, int n, const char *id) {
+    for (int i = 0; i < n; i++)
+        if (!strcmp(plans[i].id, id)) return i;
+    return -1;
+}
+
+enum { PLAN_PENDING = 0, PLAN_LOADED = 1, PLAN_FAILED = 2 };
+
+static void fail_plan(RmManifest *plans, int i, int *state, const char *fmt, ...) {
+    if (state[i] == PLAN_FAILED) return;
+    state[i] = PLAN_FAILED;
+    char msg[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    set_init_error("%s: %s", plans[i].id, msg);
+}
+
+static void load_plans(RmManifest *plans, int n, char ids[][64], int nids) {
+    int state[RM_MAX_MODS];
+    for (int i = 0; i < n; i++) state[i] = PLAN_PENDING;
+
+    // 1. validate declared dependencies: presence, version ranges, conflicts (optional present must match too)
+    for (int i = 0; i < n; i++) {
+        if (state[i] == PLAN_FAILED) continue;
+        for (int d = 0; d < plans[i].ndeps; d++) {
+            RmDep *dep = &plans[i].deps[d];
+            int di = find_plan(plans, n, dep->id);
+            if (di == i) {
+                fail_plan(plans, i, state, dep->kind == RM_DEP_CONFLICT ? "conflicts with itself" : "depends on itself");
+                break;
+            }
+            if (dep->kind == RM_DEP_REQUIRED) {
+                if (di < 0) {
+                    int listed = 0;
+                    for (int k = 0; k < nids; k++) if (!strcmp(ids[k], dep->id)) listed = 1;
+                    fail_plan(plans, i, state, "required dependency '%s' %s", dep->id,
+                              listed ? "failed to load (manifest error)" : "is not enabled (add it to enabled.txt)");
+                    break;
+                }
+                char rerr[160];
+                int ok = range_satisfies(plans[di].version, dep->range, rerr, sizeof rerr);
+                if (ok != 1) {
+                    fail_plan(plans, i, state, "requires %s %s, found %s", dep->id, dep->range, plans[di].version);
+                    break;
+                }
+            } else if (dep->kind == RM_DEP_OPTIONAL) {
+                if (di >= 0) {
+                    char rerr[160];
+                    int ok = range_satisfies(plans[di].version, dep->range, rerr, sizeof rerr);
+                    if (ok != 1) {
+                        fail_plan(plans, i, state, "optional dependency %s %s, found %s", dep->id, dep->range, plans[di].version);
+                        break;
+                    }
+                }
+            } else {  // conflict
+                if (di >= 0) {
+                    char rerr[160];
+                    int ok = range_satisfies(plans[di].version, dep->range, rerr, sizeof rerr);
+                    if (ok == 1) {
+                        fail_plan(plans, i, state, "conflicts with %s %s", dep->id, plans[di].version);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. dependency/load-order resolution: required deps first, optional deps and [load_order] when present
+    for (;;) {
+        int progress = 0;
+        for (int i = 0; i < n; i++) {
+            if (state[i] != PLAN_PENDING) continue;
+            for (int d = 0; d < plans[i].ndeps; d++) {
+                RmDep *dep = &plans[i].deps[d];
+                if (dep->kind != RM_DEP_REQUIRED) continue;
+                int di = find_plan(plans, n, dep->id);
+                if (di < 0 || state[di] == PLAN_FAILED) {
+                    fail_plan(plans, i, state, "required dependency '%s' failed to load", dep->id);
+                    progress = 1;
+                    break;
+                }
+            }
+        }
+        if (progress) continue;
+        int pick = -1;
+        for (int i = 0; i < n; i++) {
+            if (state[i] != PLAN_PENDING) continue;
+            int wait = 0;
+            for (int d = 0; d < plans[i].ndeps && !wait; d++) {
+                RmDep *dep = &plans[i].deps[d];
+                if (dep->kind == RM_DEP_CONFLICT) continue;
+                int di = find_plan(plans, n, dep->id);
+                if (di >= 0 && di != i && state[di] == PLAN_PENDING) wait = 1;
+            }
+            for (int k = 0; k < plans[i].nafter && !wait; k++) {
+                int di = find_plan(plans, n, plans[i].after[k]);
+                if (di >= 0 && di != i && state[di] == PLAN_PENDING) wait = 1;
+            }
+            for (int j = 0; j < n && !wait; j++) {
+                if (j == i || state[j] != PLAN_PENDING) continue;
+                for (int k = 0; k < plans[j].nbefore; k++)
+                    if (!strcmp(plans[j].before[k], plans[i].id)) { wait = 1; break; }
+            }
+            if (!wait) { pick = i; break; }
+        }
+        if (pick < 0) {
+            char cyc[400] = "";
+            for (int i = 0; i < n; i++)
+                if (state[i] == PLAN_PENDING) {
+                    if (strlen(cyc) + strlen(plans[i].id) + 3 < sizeof cyc) {
+                        if (cyc[0]) strcat(cyc, ", ");
+                        strcat(cyc, plans[i].id);
+                    }
+                }
+            for (int i = 0; i < n; i++)
+                if (state[i] == PLAN_PENDING) fail_plan(plans, i, state, "dependency/load-order cycle among: %s", cyc);
+            break;
+        }
+        char ierr[400] = "";
+        if (init_mod(plans[pick].id, &plans[pick], ierr, sizeof ierr) != 0) {
+            state[pick] = PLAN_FAILED;
+            set_init_error("%s: init error: %.300s", plans[pick].id, ierr);
+            H->nfailed--;  // the failed RmMod itself is counted by runtime_mods_failed_count
+        } else {
+            state[pick] = PLAN_LOADED;
+        }
+    }
 }
 
 const char *runtime_mods_dir(void) {
@@ -1232,6 +2000,7 @@ void runtime_mods_init(const char *port_version) {
     memset(H, 0, sizeof *H);
     snprintf(H->dir, sizeof H->dir, "%s", runtime_mods_dir());
     init_points(port_version);
+    init_native_api();
     rm_ui_bind(&g_ui_ops);
     H->initialized = 1;
     H->active = 1;
@@ -1247,20 +2016,35 @@ void runtime_mods_init(const char *port_version) {
     for (char *save = NULL, *line = strtok_r(list, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
         char *t = trim(line);
         if (!*t || *t == '#' || *t == ';') continue;
+        for (char *c = t; *c; c++)
+            if ((*c == '#' || *c == ';') && (c == t || isspace((unsigned char)c[-1]))) { *c = 0; break; }
+        t = trim(t);
+        if (!*t) continue;
         if (nids < RM_MAX_MODS) snprintf(ids[nids++], 64, "%s", t);
         else { set_init_error("enabled.txt has too many entries"); break; }
     }
     free(list);
+    RmManifest plans[RM_MAX_MODS];
+    int nplans = 0;
     for (int i = 0; i < nids; i++) {
         if (!name_ok(ids[i])) { set_init_error("bad mod name in enabled.txt: %s", ids[i]); continue; }
+        int dup = 0;
+        for (int j = 0; j < nplans; j++) if (!strcmp(plans[j].id, ids[i])) dup = 1;
+        if (dup) { set_init_error("duplicate mod id in enabled.txt: %s", ids[i]); continue; }
         char dir[PATH_MAX];
         snprintf(dir, sizeof dir, "%s/%s", H->dir, ids[i]);
         struct stat st;
         if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) { set_init_error("enabled mod folder not found: %s", ids[i]); continue; }
-        load_one(ids[i]);
+        char perr[360] = "";
+        if (parse_mod(ids[i], &plans[nplans], perr, sizeof perr) != 0) {
+            set_init_error("%s: %.300s", ids[i], perr);
+            continue;
+        }
+        nplans++;
     }
-    LOG("[rm] Runtime Mods: %d loaded, %d failed (backend %s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
-        rm_lua_backend_name());
+    load_plans(plans, nplans, ids, nids);
+    LOG("[rm] Runtime Mods: %d loaded, %d failed (Lua %s%s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+        rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");
 }
 
 void runtime_mods_shutdown(void) {
@@ -1269,7 +2053,8 @@ void runtime_mods_shutdown(void) {
         RmMod *m = &H->mods[i];
         if (m->active || m->failed) {
             remove_mod_bits(m);
-            if (m->lua_priv) rm_lua_close(m);
+            if (m->is_native) close_native(m);
+            else if (m->lua_priv) rm_lua_close(m);
             free_locales(m);
         }
     }
@@ -1296,6 +2081,15 @@ int runtime_mods_loaded_count(void) {
     int n = 0;
     for (int i = 0; i < H->nmods; i++) if (H->mods[i].active) n++;
     return n;
+}
+const char *runtime_mods_loaded_id(int index) {
+    int n = 0;
+    for (int i = 0; i < H->nmods; i++)
+        if (H->mods[i].active) {
+            if (n == index) return H->mods[i].id;
+            n++;
+        }
+    return NULL;
 }
 int runtime_mods_failed_count(void) {
     int n = H->nfailed;
@@ -1336,7 +2130,7 @@ void runtime_mods_report(void) {
     LOG("[rm] runtime mods: %d loaded, %d failed\n", loaded, failed);
     for (int i = 0; i < H->nmods; i++) {
         RmMod *m = &H->mods[i];
-        if (m->active) LOG("[rm]   %s %s (errors %d%s%s)\n", m->id, m->version, m->error_count, m->hooks_disabled ? ", hooks disabled" : "", m->jit == 0 ? ", jit off" : "");
+        if (m->active) LOG("[rm]   %s %s (%s%s%s)\n", m->id, m->version, m->is_native ? "native" : "lua", m->hooks_disabled ? ", hooks disabled" : "", m->jit == 0 && !m->is_native ? ", jit off" : "");
         else if (m->failed) LOG("[rm]   %s failed to load\n", m->id);
     }
 }

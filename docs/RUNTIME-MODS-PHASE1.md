@@ -1,5 +1,8 @@
 # Phase 1 实现与验证记录 — Runtime Mods（C-Lua MVP）
 
+> **历史记录（2026-12-23）**：Phase 1 的“受限 Lua 沙盒/权限门槛/默认限额”已在 **Phase 1.5 被信任模型取代**（完整 Lua 标准库、无权限门槛、默认无限额），并加入了 **MC 风格依赖/版本范围** 与 **B 层 `kind=native`**。最新状态与“距离能用来做模组还差多远”见 [`RUNTIME-MODS-PHASE1.5.md`](RUNTIME-MODS-PHASE1.5.md)；本文保留为 Phase 1 的历史实现/基准记录（其中 LuaJIT 性能、F1 行、钩子链、Forge 共存等结论仍有效）。
+
+
 > 对应设计文档：[`RUNTIME-MOD-API.md`](RUNTIME-MOD-API.md)（v5）。本文记录 Phase 1 **实际落地**的代码、行为、验证数据、与设计目标的差距和后续工作；不含未实现项的“已完成”声明。
 >
 > 用户已确认的路线（A）：**桌面 `kind=lua` 默认/可选 LuaJIT + 移动 Lua 5.4 + WASM AOT（Phase 2）**；重计算/移动端走 WASM fast-jit/AOT；Lua 5.4 定位跨平台轻量脚本/事件/F1/配置/兼容回退。Forge 保持原样、**不桥接**。

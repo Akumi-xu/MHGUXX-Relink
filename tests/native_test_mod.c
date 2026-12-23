@@ -1,0 +1,60 @@
+// B-layer (kind=native) test mod: built as a shared library by the Makefile test target.
+// Exercises the native host ABI: dependency queries, F1 settings, BEFORE/AROUND/AFTER hooks, host events, shutdown.
+#include "mod_native.h"
+
+#include <string.h>
+
+static const RmHostApi *g_api;
+
+static void on_before(RmCallHandle *call, const RmHostApi *api, void *user) {
+    (void)user;
+    uint32_t v = 0;
+    if (api->call_arg(api, call, 2, &v) == 0) api->call_set_arg(api, call, 2, v + 4);
+}
+
+static void on_around(RmCallHandle *call, const RmHostApi *api, void *user) {
+    (void)user;
+    if (api->call_next(api, call) == 0) {
+        uint32_t r = 0;
+        if (api->call_result(api, call, &r) == 0) api->call_set_result(api, call, r + 10);
+    }
+}
+
+static void on_after(RmCallHandle *call, const RmHostApi *api, void *user) {
+    (void)user;
+    uint32_t r = 0;
+    if (api->call_result(api, call, &r) == 0) api->call_set_result(api, call, r + 1);
+}
+
+static void on_event(const RmHostApi *api, void *user, const char *name, double dt) {
+    (void)user;
+    (void)dt;
+    api->notify(api, "native", name ? name : "event");
+}
+
+RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
+    g_api = api;
+    if (!api || api->size < sizeof(RmHostApi) || api->version != RM_NATIVE_API_VERSION) return 1;
+    // Dependency ordering: the host must have loaded dep-lib before this native mod's init.
+    if (!api->mod_loaded(api, "dep-lib")) return 2;
+    const char *v = api->mod_version(api, "dep-lib");
+    if (!v || strcmp(v, "2.1.0")) return 3;
+    int s = api->setting_bool(api, "native_flag", "mods", "native_flag", "Native flag", "Set by the native test mod", 1);
+    if (s < 1) return 4;
+    static const char *const choices[2] = {"One", "Two"};
+    s = api->setting_choice(api, "native_mode", "mods", "native_mode", "Native mode", "Native choice", choices, 2, "One");
+    if (s < 1) return 5;
+    int h = 0;
+    if (api->hook_add(api, "game.hit", RM_HOOK_BEFORE, 30, on_before, NULL, 0, &h) != 0) return 6;
+    if (api->hook_add(api, "game.hit", RM_HOOK_AROUND, 20, on_around, NULL, 0, &h) != 0) return 7;
+    if (api->hook_add(api, "game.hit", RM_HOOK_AFTER, 30, on_after, NULL, 0, &h) != 0) return 8;
+    if (api->event_add(api, "host.frame", 0, on_event, NULL, &h) != 0) return 9;
+    api->log(api, 0, "native-test init ok");
+    return 0;
+}
+
+RM_NATIVE_EXPORT void rmod_shutdown(void) {
+    if (g_api) g_api->log(g_api, 0, "native-test shutdown");
+}
+
+RM_NATIVE_EXPORT const char *rmod_last_error(void) { return "native-test rmod_init failed"; }

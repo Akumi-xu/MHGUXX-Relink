@@ -1,4 +1,5 @@
-// Headless Phase-1 Runtime Mods test: loader/enabled, Lua sandbox, F1 rows, events and managed hooks.
+// Headless test for Runtime Mods (Phase 1.5): trust model (full Lua, no sandbox/permissions/limits by default),
+// MC-style dependencies with semver ranges + load order, F1 rows, events, managed Lua + native hooks.
 // Host-only: dispatch/overlay/game symbols are small stubs below; no game files or generated code needed.
 #define _GNU_SOURCE
 #include <stdint.h>
@@ -73,9 +74,10 @@ static void put(const char *rel, const char *text) {
 }
 
 static void mod(const char *id, const char *extra, const char *lua) {
-    char rel[256], ini[2048];
+    char rel[256], ini[4096];
     snprintf(rel, sizeof rel, "%s/mod.ini", id);
-    snprintf(ini, sizeof ini, "[mod]\nid = %s\nname = %s\nversion = 1.0.0\nkind = lua\napi = 1\ngame = 1.4.0\nlua = main.lua\n%s\n", id, id, extra);
+    snprintf(ini, sizeof ini,
+             "[mod]\nid = %s\nname = %s\nversion = 1.0.0\nkind = lua\napi = 1\ngame = 1.4.0\nlua = main.lua\n%s\n", id, id, extra);
     put(rel, ini);
     snprintf(rel, sizeof rel, "%s/main.lua", id);
     put(rel, lua);
@@ -92,26 +94,24 @@ static void locale(const char *id, const char *lang, const char *text) {
 
 static void start(const char *const *ids, int n) {
     runtime_mods_shutdown();
-    char rel[256];
-    snprintf(rel, sizeof rel, "enabled.txt");
     char body[1024] = "";
     for (int i = 0; i < n; i++) {
         strncat(body, ids[i], sizeof body - strlen(body) - 2);
         strncat(body, "\n", sizeof body - strlen(body) - 2);
     }
-    put(rel, body);
+    put("enabled.txt", body);
     runtime_mods_init("test-version");
 }
 
 static void stop(void) { runtime_mods_shutdown(); }
 
 typedef struct {
-    RmUiRow rows[32];
+    RmUiRow rows[48];
     int n;
 } Rows;
 static void collect(void *ctx, const RmUiRow *r) {
     Rows *b = (Rows *)ctx;
-    if (b->n < 32) b->rows[b->n++] = *r;
+    if (b->n < 48) b->rows[b->n++] = *r;
 }
 static const RmUiRow *row_find(Rows *b, const char *id) {
     for (int i = 0; i < b->n; i++)
@@ -120,7 +120,7 @@ static const RmUiRow *row_find(Rows *b, const char *id) {
 }
 static int row_value_is(const RmUiRow *r, const char *v) { return r && !strcmp(r->value, v); }
 
-// ---- fixtures ----
+// ---- fixture Lua ----
 static const char *LUA_HIT_INFO =
     "rm.setting_bool{ id='show_damage', page='mods', key='show_damage', label='Show damage numbers', label_key='label.show_damage', "
     "help='Show the damage each hit dealt above the monster.', help_key='help.show_damage', default=true }\n"
@@ -172,45 +172,66 @@ static const char *LUA_ERRORS =
     "local h,e=rm.hook('game.hit', rm.AROUND, 5, function(call) error('deliberate failure') end)\n"
     "if not h then error(e) end\n";
 
-static const char *LUA_SANDBOX =
-    "local function check(c, msg) if not c then error('sandbox: '..msg) end end\n"
-    "for _,n in ipairs({'io','os','package','debug','coroutine','require','dofile','loadfile','load','loadstring','collectgarbage','jit','ffi','bit','setfenv','getfenv','module'}) do check(_G[n]==nil, n..' must be nil') end\n"
-    "check(type(rm)=='userdata', 'rm userdata')\n"
-    "check(rm.api_version()==1, 'api version')\n"
-    "check(not pcall(function() rm.hook = function() end end), 'rm field assign')\n"
-    "check(not pcall(rawset, rm, 'hook', function() end), 'rm rawset')\n"
-    "local a,e = rm.call_arg(999, 0); check(a==nil and type(e)=='string', 'forged handle')\n"
-    "local g,ge = rm.guest_read_u32(0x1000); check(g==nil and type(ge)=='string', 'unmapped guest read')\n"
-    "local w,we = rm.guest_write_u32(0x1000, 1); check(w==nil and type(we)=='string', 'guest write denied')\n"
-    "local h,he = rm.hook('game.hit', rm.BEFORE, 0, function(call) rm.call_set_arg(call, 3, 7) end)\n"
-    "check(type(h)=='number', 'permitted hook: '..tostring(he))\n"
-    "rm.log('info', 'sandbox checks passed')\n";
-
-static const char *LUA_BAD_PERM =
-    "local function denied(name, a, b) if a ~= nil or type(b) ~= 'string' then error(name..' not denied') end end\n"
-    "denied('hook', rm.hook('game.hit', rm.AROUND, 0, function() end))\n"
-    "denied('setting', rm.setting_bool{ id='x', label='X' })\n"
-    "denied('guest', rm.guest_read_u32(0x1000))\n"
-    "denied('event', rm.event('host.frame', function() end))\n"
-    "rm.log('info', 'bad-perm checks passed')\n";
-
 static const char *LUA_EVENTS =
     "local h,e=rm.event('host.frame', function(ev) rm.notify('events', 'frame:'..tostring(ev.name)..':'..tostring(ev.dt)) end)\n"
     "if not h then error(e) end\n"
     "local h2,e2=rm.event('host.settings_save', function(ev) rm.notify('events', 'save:'..tostring(ev.name)) end)\n"
     "if not h2 then error(e2) end\n";
 
+static const char *LUA_TRUST =
+    "local function check(c, msg) if not c then error('trust: '..msg) end end\n"
+    "for _,n in ipairs({'io','os','package','debug','coroutine','require','load','dofile','loadfile'}) do check(_G[n]~=nil, n..' available') end\n"
+    "check(type(rm)=='table', 'rm table')\n"
+    "check(rm.api_version()==1, 'api version')\n"
+    "local helper = require('helper')\n"
+    "check(helper==42, 'require helper: '..tostring(helper))\n"
+    "local f = io.open('obj/runtime-mod-test/trust-io.txt','w'); check(f, 'io write'); f:write('hello'); f:close()\n"
+    "f = io.open('obj/runtime-mod-test/trust-io.txt','r'); local s = f:read('*a'); f:close(); check(s=='hello', 'io read')\n"
+    "check(type(os.time())=='number', 'os.time')\n"
+    "local a,e = rm.call_arg(999, 0); check(a==nil and type(e)=='string', 'forged handle')\n"
+    "local g,ge = rm.guest_read_u32(0x1000); check(g==nil and type(ge)=='string', 'unmapped guest read')\n"
+    "local h,he = rm.hook('game.hit', rm.BEFORE, 0, function(call) rm.call_set_arg(call, 3, 7) end)\n"
+    "check(type(h)=='number', 'hook without permissions: '..tostring(he))\n"
+    "rm.log('info', 'trust checks passed')\n";
+
+static const char *LUA_TRUST_LEGACY_PERMS =
+    "local s,se=rm.setting_bool{ id='legacy', label='Legacy permissions ignored', default=true }\n"
+    "if not s then error(se) end\n"
+    "local h,he=rm.hook('game.hit', rm.AFTER, 0, function(call) rm.call_set_result(call, rm.call_result(call)+1) end)\n"
+    "if not h then error(he) end\n";
+
+static const char *LUA_DEP_LIB =
+    "rm.log('info','dep-lib init')\n"
+    "rm.setting_bool{ id='lib_on', label='Lib on', default=true }\n";
+
+static const char *LUA_DEP_USER =
+    "if not rm.mod_loaded('dep-lib') then error('dep-lib not loaded before dep-user') end\n"
+    "if rm.mod_version('dep-lib') ~= '2.1.0' then error('bad dep-lib version: '..tostring(rm.mod_version('dep-lib'))) end\n"
+    "rm.log('info','dep-user sees dep-lib '..tostring(rm.mod_version('dep-lib')))\n"
+    "local h,e=rm.hook('game.hit', rm.AFTER, 40, function(call) rm.call_set_result(call, rm.call_result(call)+1000) end)\n"
+    "if not h then error(e) end\n";
+
+static const char *LUA_DEP_OPTIONAL =
+    "if rm.mod_loaded('dep-lib') then rm.log('info','optional: dep-lib present '..tostring(rm.mod_version('dep-lib'))) "
+    "else rm.log('info','optional: dep-lib absent') end\n";
+
+static const char *LUA_DEP_LOG = "rm.log('info','loaded')\n";
+
 // ---- tests ----
-static void test_permissions_sandbox(void) {
-    printf("\n== permissions + sandbox ==\n");
-    const char *ids[] = {"sandbox", "bad-perm"};
+static void test_trust_full_lua(void) {
+    printf("\n== trust model: full Lua stdlib, require(), no permissions ==\n");
+    const char *ids[] = {"trust", "trust-perms"};
     start(ids, 2);
+    printf("trust: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
     CHECK(runtime_mods_loaded_count() == 2);
     CHECK(runtime_mods_failed_count() == 0);
-    CHECK(runtime_mods_error_count("sandbox") == 0);
-    CHECK(runtime_mods_error_count("bad-perm") == 0);
-    CHECK(runtime_mods_hook_count() == 1);
-    CHECK(runtime_mods_setting_count() == 0);
+    CHECK(runtime_mods_error_count("trust") == 0);
+    CHECK(runtime_mods_error_count("trust-perms") == 0);
+    CHECK(runtime_mods_hook_count() == 2);
+    CHECK(runtime_mods_setting_count() == 1);
+    char io_path[1400];
+    snprintf(io_path, sizeof io_path, "obj/runtime-mod-test/trust-io.txt");
+    CHECK(access(io_path, R_OK) == 0);
     stop();
 }
 
@@ -244,7 +265,6 @@ static void test_f1_events(void) {
     CHECK(sd && !strcmp(sd->title, "显示伤害数字") && row_value_is(sd, "开"));
     CHECK(sd && !strcmp(sd->help, "显示每次命中造成的伤害。"));
     CHECK(sty && row_value_is(sty, "紧凑") && !strcmp(sty->choices[1], "完整"));
-    // edit through the F1 bridge
     rm_ui_adjust("rm.hit-info.show_damage", -1);
     rm_ui_set_choice("rm.hit-info.style", 1);
     CHECK(rm_ui_dirty() == 1);
@@ -258,7 +278,7 @@ static void test_f1_events(void) {
     char cfg[1400];
     snprintf(cfg, sizeof cfg, "%s/hit-info/config.ini", g_mods);
     CHECK(access(cfg, R_OK) == 0);
-    CHECK(g_notify_count == 0);  // queued, not drained yet
+    CHECK(g_notify_count == 0);
     CHECK(runtime_mods_events_drain() == 1);
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "Hit Info") && !strcmp(g_notice_text, "settings saved"));
     CHECK(rm_ui_reset_page(6) == 0);
@@ -274,7 +294,6 @@ static void test_f1_events(void) {
     CHECK(row_value_is(row_find(&b, "rm.hit-info.show_damage"), "Off"));
     CHECK(row_value_is(row_find(&b, "rm.hit-info.style"), "Full"));
     stop();
-    // persistence across a restart
     start(ids, 1);
     memset(&b, 0, sizeof b);
     rm_ui_rows(6, 0, collect, &b);
@@ -284,7 +303,6 @@ static void test_f1_events(void) {
     rm_ui_reset_page(6);
     CHECK(rm_ui_dirty() == 1);
     stop();
-    // events: host.frame from runtime_mods_frame, host.settings_save from save
     const char *ev[] = {"events"};
     start(ev, 1);
     g_notify_count = 0;
@@ -305,7 +323,7 @@ static uint32_t hit_call(uint32_t a0, uint32_t a1, uint32_t a2) {
 }
 
 static void test_hook_chain(void) {
-    printf("\n== managed hook chain (BEFORE/AROUND/AFTER + priority + next twice) ==\n");
+    printf("\n== managed Lua hook chain (BEFORE/AROUND/AFTER + priority + next twice) ==\n");
     const char *ids[] = {"hit-info", "bonus-round"};
     start(ids, 2);
     CHECK(runtime_mods_loaded_count() == 2);
@@ -314,7 +332,7 @@ static void test_hook_chain(void) {
     uint32_t r = hit_call(5, 3, 2);
     printf("game.hit(5,3,2) => %u (expected 120), originals=%d\n", r, g_original_calls);
     CHECK(r == 120);
-    CHECK(g_original_calls == 1);  // the two rm.call_next calls run the original once
+    CHECK(g_original_calls == 1);
     r = hit_call(5, 3, 2);
     CHECK(r == 120);
     CHECK(g_original_calls == 2);
@@ -357,19 +375,16 @@ static void test_short_replace_errors(void) {
         for (int i = 0; i < 4; i++) {
             uint32_t r = hit_call(5, 3, 2);
             CHECK(r == 26);
-            if (i == 2) {
-                CHECK(runtime_mods_error_count("errors") == 3);
-            }
+            if (i == 2) CHECK(runtime_mods_error_count("errors") == 3);
         }
         printf("errors: count=%d originals=%d\n", runtime_mods_error_count("errors"), g_original_calls);
         CHECK(runtime_mods_error_count("errors") == 3);
         CHECK(runtime_mods_error_count("hit-info") == 0);
         CHECK(g_original_calls == 4);
-        CHECK(runtime_mods_hook_count() == 4);  // registered; disabled handlers are skipped
+        CHECK(runtime_mods_hook_count() == 4);
         stop();
     }
     {
-        // REPLACE must not silently take over an existing Forge/port detour without RM_HOOK_OVERRIDE.
         const char *ids[] = {"replace-a"};
         g_force_detour_addr = 0x370968u;
         g_force_detour = 0x1234u;
@@ -383,7 +398,7 @@ static void test_short_replace_errors(void) {
 }
 
 static void test_init_failures(void) {
-    printf("\n== init limits / OOM / rollback ==\n");
+    printf("\n== optional limits / OOM / rollback ==\n");
     struct { const char *id, *needle; } cases[] = {
         {"loop", "instruction limit"},
         {"slow", "timeout"},
@@ -414,25 +429,225 @@ static void test_init_failures(void) {
     stop();
 }
 
+static int order_is(const char *const *want, int n) {
+    if (runtime_mods_loaded_count() != n) return 0;
+    for (int i = 0; i < n; i++) {
+        const char *id = runtime_mods_loaded_id(i);
+        if (!id || strcmp(id, want[i])) return 0;
+    }
+    return 1;
+}
+
+static void test_dependencies(void) {
+    printf("\n== dependencies: required/optional/conflicts/version ranges/load order/cycles ==\n");
+    {
+        const char *ids[] = {"dep-user", "dep-lib"};
+        const char *want[] = {"dep-lib", "dep-user"};
+        start(ids, 2);
+        printf("dep order: loaded=%d failed=%d order=[%s,%s] err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_loaded_id(0) ? runtime_mods_loaded_id(0) : "-", runtime_mods_loaded_id(1) ? runtime_mods_loaded_id(1) : "-",
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 2);
+        CHECK(runtime_mods_failed_count() == 0);
+        CHECK(order_is(want, 2));
+        CHECK(runtime_mods_loaded_id(2) == NULL);
+        CHECK(hit_call(5, 3, 2) == 1023);  // 23 + dep-user AFTER 1000
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-lib", "dep-after"};
+        const char *want[] = {"dep-lib", "dep-after"};
+        start(ids, 2);
+        CHECK(order_is(want, 2));
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-before", "dep-lib"};
+        const char *want[] = {"dep-before", "dep-lib"};
+        start(ids, 2);
+        CHECK(order_is(want, 2));
+        CHECK(runtime_mods_loaded_count() == 2);
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-optional"};
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1);
+        CHECK(runtime_mods_failed_count() == 0);
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-optional", "dep-lib"};
+        const char *want[] = {"dep-lib", "dep-optional"};
+        start(ids, 2);
+        CHECK(order_is(want, 2));
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-optional-bad", "dep-lib"};
+        start(ids, 2);
+        printf("optional-bad + lib: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1);
+        CHECK(runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "optional dependency dep-lib >=9.0.0, found 2.1.0") != NULL);
+        stop();
+        const char *one[] = {"dep-optional-bad"};
+        start(one, 1);
+        CHECK(runtime_mods_loaded_count() == 1);  // optional absent: fine
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-conflict", "dep-lib"};
+        start(ids, 2);
+        printf("conflict + lib: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1);
+        CHECK(runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "conflicts with dep-lib 2.1.0") != NULL);
+        stop();
+        const char *one[] = {"dep-conflict"};
+        start(one, 1);
+        CHECK(runtime_mods_loaded_count() == 1);
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-missing"};
+        start(ids, 1);
+        printf("missing dep: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0);
+        CHECK(runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "required dependency 'not-there' is not enabled") != NULL);
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-old", "dep-lib"};
+        start(ids, 2);
+        printf("old dep: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1);
+        CHECK(runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "requires dep-lib >=3.0.0, found 2.1.0") != NULL);
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-cascade", "dep-old", "dep-lib"};
+        start(ids, 3);
+        printf("cascade: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1);
+        CHECK(runtime_mods_failed_count() == 2);
+        CHECK(strstr(runtime_mods_last_init_error(), "required dependency 'dep-old' failed to load") != NULL);
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-cycle-a", "dep-cycle-b", "dep-lib"};
+        start(ids, 3);
+        printf("cycle: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1);
+        CHECK(runtime_mods_failed_count() == 2);
+        CHECK(strstr(runtime_mods_last_init_error(), "cycle") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "dep-cycle-a") != NULL && strstr(runtime_mods_last_init_error(), "dep-cycle-b") != NULL);
+        stop();
+    }
+    {
+        // version range operators: ^ / ~ / bare / wildcard (via required deps on dep-lib 2.1.0)
+        struct { const char *name; const char *range; int ok; } ranges[] = {
+            {"range-caret-ok", "^2.0.0", 1},
+            {"range-tilde-ok", "~2.1.0", 1},
+            {"range-wild-ok", "2.1.x", 1},
+            {"range-or-ok", ">=3.0.0 || 2.1.0", 1},
+            {"range-bad", "^3.0.0", 0},
+        };
+        for (size_t i = 0; i < sizeof ranges / sizeof ranges[0]; i++) {
+            char rel[128];
+            snprintf(rel, sizeof rel, "%s/mod.ini", ranges[i].name);
+            char ini[1024];
+            snprintf(ini, sizeof ini,
+                     "[mod]\nid = %s\nname = %s\nversion = 1.0.0\nkind = lua\napi = 1\ngame = 1.4.0\nlua = main.lua\n"
+                     "[dependencies]\ndep-lib = %s\n",
+                     ranges[i].name, ranges[i].name, ranges[i].range);
+            put(rel, ini);
+            snprintf(rel, sizeof rel, "%s/main.lua", ranges[i].name);
+            put(rel, "rm.log('info','loaded')\n");
+        }
+        const char *ids[] = {"range-caret-ok", "range-tilde-ok", "range-wild-ok", "range-or-ok", "range-bad", "dep-lib"};
+        start(ids, 6);
+        printf("ranges: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 5);
+        CHECK(runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "requires dep-lib ^3.0.0, found 2.1.0") != NULL);
+        stop();
+    }
+}
+
+static void test_native(void) {
+    printf("\n== B layer: kind=native shared library (F1, hooks, events, dependency, shutdown) ==\n");
+#ifdef _WIN32
+    const char *native_lib = "native-test-mod.dll";
+#else
+    const char *native_lib = "native-test-mod.so";
+#endif
+    char extra[512];
+    snprintf(extra, sizeof extra, "kind = native\nnative = %s\n[dependencies]\ndep-lib = >=2.0.0\n", native_lib);
+    mod("native-test", extra, "");
+    const char *ids[] = {"native-test", "dep-lib", "hit-info"};
+    const char *want[] = {"dep-lib", "native-test", "hit-info"};
+    start(ids, 3);
+    printf("native: loaded=%d failed=%d err=%s order=[%s,%s,%s]\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), runtime_mods_loaded_id(0) ? runtime_mods_loaded_id(0) : "-",
+           runtime_mods_loaded_id(1) ? runtime_mods_loaded_id(1) : "-", runtime_mods_loaded_id(2) ? runtime_mods_loaded_id(2) : "-");
+    CHECK(runtime_mods_failed_count() == 0);
+    CHECK(order_is(want, 3));
+    CHECK(runtime_mods_hook_count() == 6);  // hit-info 3 + native 3
+    CHECK(runtime_mods_setting_count() == 5);  // dep-lib 1 + hit-info 2 + native 2
+    Rows b;
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 0, collect, &b);
+    const RmUiRow *nf = row_find(&b, "rm.native-test.native_flag");
+    const RmUiRow *nm = row_find(&b, "rm.native-test.native_mode");
+    printf("native rows: total=%d flag=%s mode=%s\n", b.n, nf ? nf->value : "?", nm ? nm->value : "?");
+    CHECK(nf && nf->kind == RM_UI_BOOL && row_value_is(nf, "On") && !strcmp(nf->title, "Native flag"));
+    CHECK(nm && nm->kind == RM_UI_CHOICE && row_value_is(nm, "One"));
+    g_original_calls = 0;
+    uint32_t r = hit_call(5, 3, 2);
+    printf("native+Lua hit(5,3,2) => %u (expected 41), originals=%d\n", r, g_original_calls);
+    CHECK(r == 41);
+    CHECK(g_original_calls == 1);
+    // F1 edit + save for native settings
+    rm_ui_adjust("rm.native-test.native_flag", -1);
+    CHECK(rm_ui_dirty() == 1);
+    g_notify_count = 0;
+    CHECK(rm_ui_save() == 0);
+    CHECK(runtime_mods_events_drain() == 1);  // hit-info host.settings_save
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "Hit Info"));
+    runtime_mods_frame(0.016f);  // native host.frame event
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "native") && !strcmp(g_notice_text, "host.frame"));
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 0, collect, &b);
+    CHECK(row_value_is(row_find(&b, "rm.native-test.native_flag"), "Off"));
+    rm_ui_reset_page(6);
+    CHECK(rm_ui_dirty() == 1);
+    rm_ui_discard();
+    stop();
+    printf("native shutdown/log complete\n");
+}
+
 static void test_manifest_and_optin(void) {
     printf("\n== enabled.txt opt-in / manifest validation ==\n");
-    // a folder that exists but is not in enabled.txt must not load
-    const char *none[] = {NULL};
-    start(none, 0);
+    start(NULL, 0);
     CHECK(runtime_mods_loaded_count() == 0);
     stop();
-    // bad manifests
     mod("bad-kind", "kind = wasm\n", "rm.log('x')");
     mod("bad-game", "game = 1.5.0\n", "rm.log('x')");
     mod("bad-api", "api = 2\n", "rm.log('x')");
-    mod("bad-perm", "permissions = nonsense.perm\n", "rm.log('x')");
-    const char *bad[] = {"bad-kind", "bad-game", "bad-api", "bad-perm"};
-    start(bad, 4);
+    mod("bad-version", "version = not-semver\n", "rm.log('x')");
+    mod("bad-range", "[dependencies]\ndep-lib = >=oops\n", "rm.log('x')");
+    mod("bad-section", "[nonsense]\nx = 1\n", "rm.log('x')");
+    mod("bad-id", "id = other\n", "rm.log('x')");
+    mod("bad-lua", "lua = nope.lua\n", "rm.log('x')");
+    const char *bad[] = {"bad-kind", "bad-game", "bad-api", "bad-version", "bad-range", "bad-section", "bad-id", "bad-lua"};
+    start(bad, 8);
     printf("bad manifests: loaded=%d failed=%d last=\"%s\"\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
     CHECK(runtime_mods_loaded_count() == 0);
-    CHECK(runtime_mods_failed_count() == 4);
+    CHECK(runtime_mods_failed_count() == 8);
     stop();
-    // missing folder in enabled.txt
     const char *missing[] = {"no-such-mod"};
     start(missing, 1);
     CHECK(runtime_mods_loaded_count() == 0);
@@ -449,33 +664,50 @@ int main(int argc, char **argv) {
     mkdir(g_mods, 0755);
     g_modules[0].base = 0x200000u;
     g_modules[0].text_off = 0;
+    remove("obj/runtime-mod-test/trust-io.txt");
 
-    // fixtures
-    mod("sandbox", "permissions = guest.hooks, guest.memory.read\ngame = 1.4.0\n", LUA_SANDBOX);
-    mod("bad-perm", "permissions =\n", LUA_BAD_PERM);
-    mod("hit-info", "permissions = ui.settings, guest.hooks, event.host\n", LUA_HIT_INFO);
+    // trust / legacy permissions / F1 / hooks / events
+    mod("trust", "", LUA_TRUST);
+    put("trust/helper.lua", "return 42\n");
+    mod("trust-perms", "permissions = legacy.unknown, ui.settings\n", LUA_TRUST_LEGACY_PERMS);
+    mod("hit-info", "", LUA_HIT_INFO);
     locale("hit-info", "zh", "name = 命中信息\nlabel.show_damage = 显示伤害数字\nhelp.show_damage = 显示每次命中造成的伤害。\n"
                              "label.style = 伤害样式\nhelp.style = 紧凑或完整显示。\nchoice.compact = 紧凑\nchoice.full = 完整\n");
-    mod("bonus-round", "permissions = guest.hooks\n", LUA_BONUS);
-    mod("short-circuit", "permissions = guest.hooks\n", LUA_SHORT);
-    mod("replace-a", "permissions = guest.hooks\n", LUA_REPLACE_A);
-    mod("replace-b", "permissions = guest.hooks\n", LUA_REPLACE_B);
-    mod("errors", "permissions = guest.hooks\n", LUA_ERRORS);
-    mod("events", "permissions = event.host\n", LUA_EVENTS);
-    mod("loop", "permissions =\ninstruction_limit = 20000\ntimeout_ms = 1000\njit = off\n", "while true do end\n");
-    mod("slow", "permissions =\ninstruction_limit = 1000000000\ntimeout_ms = 0\njit = off\n", "while true do end\n");
-    mod("oom", "permissions =\nmemory_max = 512KiB\ninstruction_limit = 2000000\ntimeout_ms = 1000\njit = off\n",
-        "rm.log('info','oom'); local t={}; for i=1,100000 do t[i]=string.rep('x',4096) end\n");
-    mod("half-init", "permissions = ui.settings, guest.hooks\n",
-        "local s,se=rm.setting_bool{id='ephemeral',label='Ephemeral'}; if not s then error(se) end\n"
-        "local h,he=rm.hook('game.hit', rm.BEFORE, 0, function(call) rm.call_set_arg(call,3,1) end); if not h then error(he) end\n"
-        "error('abort after register')\n");
+    mod("bonus-round", "", LUA_BONUS);
+    mod("short-circuit", "", LUA_SHORT);
+    mod("replace-a", "", LUA_REPLACE_A);
+    mod("replace-b", "", LUA_REPLACE_B);
+    mod("errors", "", LUA_ERRORS);
+    mod("events", "", LUA_EVENTS);
+    // optional limits (default is unlimited; these opt in explicitly)
+    mod("loop", "instruction_limit = 20000\ntimeout_ms = 1000\njit = off\n", "while true do end\n");
+    mod("slow", "instruction_limit = 0\ntimeout_ms = 1\njit = off\n", "while true do end\n");
+    mod("oom", "memory_max = 512KiB\ninstruction_limit = 2000000\ntimeout_ms = 1000\njit = off\n",
+        "local t={}; for i=1,100000 do t[i]=string.rep('x',4096) end\n");
+    mod("half-init", "", "local s,se=rm.setting_bool{id='ephemeral',label='Ephemeral'}; if not s then error(se) end\n"
+                          "local h,he=rm.hook('game.hit', rm.BEFORE, 0, function(call) rm.call_set_arg(call,3,1) end); if not h then error(he) end\n"
+                          "error('abort after register')\n");
+    // dependencies
+    mod("dep-lib", "version = 2.1.0\n", LUA_DEP_LIB);
+    mod("dep-user", "[dependencies]\ndep-lib = >=2.0.0, <3.0.0\n", LUA_DEP_USER);
+    mod("dep-old", "[dependencies]\ndep-lib = >=3.0.0\n", LUA_DEP_LOG);
+    mod("dep-optional", "[optional_dependencies]\ndep-lib = >=2.0.0\n", LUA_DEP_OPTIONAL);
+    mod("dep-optional-bad", "[optional_dependencies]\ndep-lib = >=9.0.0\n", LUA_DEP_OPTIONAL);
+    mod("dep-conflict", "[conflicts]\ndep-lib = >=2.0.0\n", LUA_DEP_LOG);
+    mod("dep-missing", "[dependencies]\nnot-there = >=1.0.0\n", LUA_DEP_LOG);
+    mod("dep-cycle-a", "[dependencies]\ndep-cycle-b = >=1.0.0\n", LUA_DEP_LOG);
+    mod("dep-cycle-b", "[dependencies]\ndep-cycle-a = >=1.0.0\n", LUA_DEP_LOG);
+    mod("dep-cascade", "[dependencies]\ndep-old = >=1.0.0\n", LUA_DEP_LOG);
+    mod("dep-after", "[load_order]\nafter = dep-lib\n", LUA_DEP_LOG);
+    mod("dep-before", "[load_order]\nbefore = dep-lib\n", LUA_DEP_LOG);
 
-    test_permissions_sandbox();
+    test_trust_full_lua();
     test_f1_events();
     test_hook_chain();
     test_short_replace_errors();
     test_init_failures();
+    test_dependencies();
+    test_native();
     test_manifest_and_optin();
 
     printf("\n[runtime-mod-test] %d checks, %d failures\n", checks, fails);

@@ -32,6 +32,7 @@ struct RmMod {
     char version[16];
     char dir[PATH_MAX];
     char lua_path[PATH_MAX];
+    char native_path[PATH_MAX];
     char engine[16];  // manifest engine ("" auto, "luajit", "lua54")
     int jit;          // 2 auto, 1 on, 0 off
     uint64_t memory_max;
@@ -39,6 +40,11 @@ struct RmMod {
     int timeout_ms;
     uint32_t perms;
     void *lua_priv;
+    // B layer (kind=native): shared library, optional rmod_shutdown, per-mod RmHostApi copy
+    int is_native;
+    void *native_lib;
+    void (*native_shutdown)(void);
+    void *native_api;
     char *locales[8];  // locales/<code>.ini contents, or NULL
     int active, failed;
     int error_count;
@@ -90,6 +96,8 @@ int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int
 int rm_host_hook_remove(RmMod *mod, int handle);
 int rm_host_event_add(RmMod *mod, const char *name, int priority, int fn_ref, int *out_handle);
 int rm_host_event_remove(RmMod *mod, int handle);
+int rm_host_mod_loaded(RmMod *mod, const char *id);
+const char *rm_host_mod_version(RmMod *mod, const char *id);
 int rm_host_guest_read32(RmMod *mod, uint32_t addr, uint32_t *out);
 int rm_host_guest_write32(RmMod *mod, uint32_t addr, uint32_t value);
 void rm_host_log(RmMod *mod, int level, const char *msg);

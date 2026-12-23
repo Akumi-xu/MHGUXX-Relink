@@ -1,4 +1,4 @@
-"""Tests for sdk/runtime-mod/rmod_check.py (no third-party packages)."""
+"""Tests for sdk/runtime-mod/rmod_check.py (trust model, dependencies/semver, native)."""
 import importlib.util
 import shutil
 import tempfile
@@ -19,6 +19,11 @@ if not ev then error(e2) end
 rm.log('info', 'ok')
 """
 
+BASE = {
+    "id": None, "name": "Test Mod", "version": "1.0.0", "kind": "lua", "api": "1",
+    "game": "1.4.0", "lua": "main.lua",
+}
+
 
 class RmodCheckTest(unittest.TestCase):
     def setUp(self):
@@ -27,18 +32,17 @@ class RmodCheckTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def make(self, mod="testmod", ini=None, lua=GOOD_LUA, locales=None):
+    def make(self, mod="testmod", fields=None, lua=GOOD_LUA, locales=None, extra=""):
         d = self.tmp / mod
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)
-        fields = {
-            "id": mod, "name": "Test Mod", "version": "1.0.0", "kind": "lua", "api": "1",
-            "game": "1.4.0", "lua": "main.lua",
-            "permissions": "ui.settings, guest.hooks, event.host",
-        }
-        if ini:
-            fields.update(ini)
-        text = "[mod]\n" + "".join(f"{k} = {v}\n" for k, v in fields.items() if v is not None)
+        f = dict(BASE)
+        f["id"] = mod
+        if fields:
+            f.update(fields)
+        text = "[mod]\n" + "".join(f"{k} = {v}\n" for k, v in f.items() if v is not None)
+        if extra:
+            text += "\n" + extra + "\n"
         (d / "mod.ini").write_text(text, encoding="utf-8")
         if lua is not None:
             (d / "main.lua").write_text(lua, encoding="utf-8")
@@ -48,11 +52,10 @@ class RmodCheckTest(unittest.TestCase):
         return d
 
     def errors(self, d):
-        e, w = rc.check_mod(d)
-        return e, w
+        return rc.check_mod(d)
 
     def test_examples_pass(self):
-        for name in ("hello-f1", "hit-logger"):
+        for name in ("hello-f1", "hit-logger", "dep-lib", "dep-user"):
             e, w = self.errors(ROOT / "sdk/runtime-mod/examples" / name)
             self.assertEqual(e, [], f"{name}: {e}")
             self.assertEqual(w, [], f"{name}: {w}")
@@ -62,29 +65,36 @@ class RmodCheckTest(unittest.TestCase):
         self.assertEqual(e, [])
         self.assertEqual(w, [])
 
-    def test_missing_permission(self):
-        e, _ = self.errors(self.make(ini={"permissions": "ui.settings, event.host"}))
-        self.assertTrue(any("guest.hooks" in x for x in e), e)
-
-    def test_restricted_global(self):
-        e, _ = self.errors(self.make(lua=GOOD_LUA + "os.time()\n"))
-        self.assertTrue(any("os" in x for x in e), e)
-
-    def test_restricted_global_in_comment_or_string_is_ignored(self):
-        e, _ = self.errors(self.make(lua=GOOD_LUA + "-- os.execute('x')\nlocal s = 'io.open os'\n"))
+    def test_trust_full_lua_no_forbidden_globals(self):
+        e, w = self.errors(self.make(lua=GOOD_LUA + "os.time()\nio.open('x')\nrequire('y')\n"))
         self.assertEqual(e, [])
+        self.assertEqual(w, [])
+
+    def test_permissions_ignored_warning(self):
+        e, w = self.errors(self.make(fields={"permissions": "ui.settings, nonsense.perm"}))
+        self.assertEqual(e, [])
+        self.assertTrue(any("permissions" in x for x in w), w)
 
     def test_bad_manifest(self):
-        for ini, needle in [
+        cases = [
             ({"game": "1.5.0"}, "1.4.0"),
-            ({"kind": "wasm"}, "kind"),
+            ({"kind": "wasm"}, "wasm"),
             ({"api": "2"}, "api"),
-            ({"permissions": "ui.settings, nonsense.perm"}, "nonsense.perm"),
             ({"id": "other"}, "match folder"),
+            ({"version": "not-semver"}, "invalid version"),
             ({"lua": "missing.lua"}, "missing"),
-        ]:
-            e, _ = self.errors(self.make(ini=ini, lua=GOOD_LUA if ini.get("lua") != "missing.lua" else GOOD_LUA))
-            self.assertTrue(any(needle in x for x in e), f"{ini}: {e}")
+        ]
+        for fields, needle in cases:
+            e, _ = self.errors(self.make(fields=fields, lua=GOOD_LUA if fields.get("lua") != "missing.lua" else GOOD_LUA))
+            self.assertTrue(any(needle in x for x in e), f"{fields}: {e}")
+
+    def test_bad_range_and_section(self):
+        e, _ = self.errors(self.make(extra="[dependencies]\ndep-lib = >=oops"))
+        self.assertTrue(any("bad version range" in x for x in e), e)
+        e, _ = self.errors(self.make(extra="[nonsense]\nx = 1"))
+        self.assertTrue(any("nonsense" in x for x in e), e)
+        e, _ = self.errors(self.make(extra="[load_order]\nsideways = dep-lib"))
+        self.assertTrue(any("after|before" in x for x in e), e)
 
     def test_bad_event_and_unknown_api(self):
         lua = GOOD_LUA.replace("host.frame", "game.hit")
@@ -94,11 +104,12 @@ class RmodCheckTest(unittest.TestCase):
         self.assertTrue(any("rm.patch_add" in x for x in w), w)
 
     def test_missing_locale_key_warns(self):
-        d = self.make(lua=GOOD_LUA.replace("label='Flag'", "label='Flag', label_key='label.flag'"), locales={"en.ini": "label.flag = Flag\n"})
+        lua = GOOD_LUA.replace("label='Flag'", "label='Flag', label_key='label.flag'")
+        d = self.make(lua=lua, locales={"en.ini": "label.flag = Flag\n"})
         e, w = self.errors(d)
         self.assertEqual(e, [])
         self.assertEqual(w, [])
-        d2 = self.make(mod="testmod2", lua=GOOD_LUA.replace("label='Flag'", "label='Flag', label_key='label.flag'"), locales={"zh.ini": "label.flag = 标志\n", "en.ini": "name = Test\n"})
+        d2 = self.make(mod="testmod2", lua=lua, locales={"zh.ini": "label.flag = 标志\n", "en.ini": "name = Test\n"})
         e, w = self.errors(d2)
         self.assertEqual(e, [])
         self.assertTrue(any("missing in locales/en.ini" in x for x in w), w)
@@ -120,6 +131,61 @@ class RmodCheckTest(unittest.TestCase):
         self.assertEqual(probs, [])
         self.assertEqual(vals["id"], "my-mod")
         self.assertEqual(vals["game"], "1.4.0")
+
+    def test_dependencies_present_and_version(self):
+        self.make("lib", fields={"version": "2.1.0"}, lua="rm.log('lib')\n")
+        d = self.make(extra="[dependencies]\nlib = >=2.0.0, <3.0.0")
+        e, w = self.errors(d)
+        self.assertEqual(e, [])
+        self.assertEqual(w, [])
+        d = self.make(mod="user2", extra="[dependencies]\nlib = >=3.0.0")
+        e, _ = self.errors(d)
+        self.assertTrue(any("needs >=3.0.0" in x for x in e), e)
+
+    def test_dependency_missing_warning(self):
+        d = self.make(extra="[dependencies]\nnot-here = >=1.0.0")
+        e, w = self.errors(d)
+        self.assertEqual(e, [])
+        self.assertTrue(any("not-here" in x and "not in a sibling" in x for x in w), w)
+
+    def test_dependency_enabled_txt_warning(self):
+        self.make("lib", fields={"version": "2.1.0"}, lua="rm.log('lib')\n")
+        (self.tmp / "enabled.txt").write_text("user\n", encoding="utf-8")
+        d = self.make(extra="[dependencies]\nlib = >=1.0.0")
+        e, w = self.errors(d)
+        self.assertEqual(e, [])
+        self.assertTrue(any("not listed" in x and "enabled.txt" in x for x in w), w)
+
+    def test_optional_and_conflict(self):
+        self.make("lib", fields={"version": "2.1.0"}, lua="rm.log('lib')\n")
+        e, _ = self.errors(self.make(extra="[optional_dependencies]\nlib = >=2.0.0"))
+        self.assertEqual(e, [])
+        e, _ = self.errors(self.make(extra="[optional_dependencies]\nlib = >=9.0.0"))
+        self.assertTrue(any("optional dependency 'lib' needs >=9.0.0" in x for x in e), e)
+        e, _ = self.errors(self.make(extra="[conflicts]\nlib = >=2.0.0"))
+        self.assertTrue(any("conflicts with sibling 'lib'" in x for x in e), e)
+        e, _ = self.errors(self.make(extra="[conflicts]\nlib = >=3.0.0"))
+        self.assertEqual(e, [])
+
+    def test_self_dependency_and_cycle(self):
+        e, _ = self.errors(self.make(extra="[dependencies]\ntestmod = >=1.0.0"))
+        self.assertTrue(any("itself" in x for x in e), e)
+        self.make("a", extra="[dependencies]\nb = >=1.0.0")
+        self.make("b", extra="[dependencies]\na = >=1.0.0")
+        e, _ = self.errors(self.tmp / "a")
+        self.assertTrue(any("dependency cycle" in x for x in e), e)
+
+    def test_native_mod(self):
+        d = self.make(fields={"kind": "native", "lua": None, "native": "libtest.so"}, lua=None)
+        e, _ = self.errors(d)
+        self.assertTrue(any("missing native library" in x for x in e), e)
+        (d / "libtest.so").write_bytes(b"\x7fELF")
+        e, w = self.errors(d)
+        self.assertEqual(e, [])
+        self.assertEqual(w, [])
+        d2 = self.make(mod="native2", fields={"kind": "native", "lua": None}, lua=None)
+        e, _ = self.errors(d2)
+        self.assertTrue(any("native = " in x for x in e), e)
 
 
 if __name__ == "__main__":

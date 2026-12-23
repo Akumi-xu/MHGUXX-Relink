@@ -392,7 +392,8 @@ test-engine-modules: $(LIB_STAMPS)
 # dispatch/overlay/game symbols; Lua backend is the current RM_LUA (desktop Linux: LuaJIT; RM_LUA=lua54 also runs).
 .PHONY: test-runtime-mod
 test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS)
-	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test
+	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test
+	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_test_mod.c -o $(O)/runtime-mod-test/mods/native-test/native-test-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_ui.c runtime/log.c $(RM_LUA_OBJS) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
 
@@ -401,7 +402,7 @@ test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS)
 test-rmod-sdk:
 	@cmp -s runtime/mod_api.h sdk/runtime-mod/mod_api.h || { echo "sdk/runtime-mod/mod_api.h differs from runtime/mod_api.h"; exit 1; }
 	python3 tests/test_rmod_check.py
-	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger
+	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user
 
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
 .PHONY: test-runtime-mods

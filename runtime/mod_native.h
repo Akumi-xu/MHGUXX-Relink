@@ -1,0 +1,108 @@
+// Relink Runtime Mods — B layer native ABI (desktop .so/.dll; Phase 1.5 MVP).
+//
+// A native mod is a shared library listed under runtime_mods/<id>/ with:
+//
+//   [mod]
+//   id = my-native-mod
+//   kind = native
+//   native = libmy-native-mod.so        ; Linux (.so) / Windows (.dll) in the mod folder
+//   version = 1.0.0
+//   api = 1
+//   game = 1.4.0
+//   [dependencies] ...                  ; same dependency/version/load-order system as kind=lua
+//
+// Trust model (same as Lua): you enable a mod because you trust it. Native code is not sandboxed; a bug or crash in
+// it crashes the game, as with Minecraft Java mods. There is no permission gating and no default limits.
+//
+// Exports (C ABI, hidden visibility by default):
+//   RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api);
+//       Required. Return 0 on success; on failure return non-zero and optionally export rmod_last_error().
+//       The host fills api->size/version/ctx and the function pointers; keep the pointer for callbacks.
+//   RM_NATIVE_EXPORT void rmod_shutdown(void);
+//       Optional. Called before the library is unloaded (hooks/settings/events are removed by the host).
+//   RM_NATIVE_EXPORT const char *rmod_last_error(void);
+//       Optional. Return a static error string when rmod_init fails.
+//
+// Callbacks run on the game thread. A hook callback receives the opaque call handle plus the API pointer; use
+// api->call_* (and api->call_next in AROUND) inside it. Event callbacks receive the event name and dt.
+// All host functions are thread-safe only on the game thread (the thread that runs game.update); F1 reads happen on
+// the game thread.
+#ifndef MHGU_RUNTIME_MOD_NATIVE_H
+#define MHGU_RUNTIME_MOD_NATIVE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "mod_api.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RM_NATIVE_API_VERSION 1
+
+#ifdef _WIN32
+#define RM_NATIVE_EXPORT __declspec(dllexport)
+#else
+#define RM_NATIVE_EXPORT __attribute__((visibility("default")))
+#endif
+
+typedef struct RmCallHandle RmCallHandle;
+typedef struct RmHostApi RmHostApi;
+
+// Hook callback. `call` is only valid during this callback (and nested call_next/terminal handling).
+// AROUND handlers must call api->call_next(api, call) to continue (cached on later calls); omitting it short-circuits.
+typedef void (*RmHookFn)(RmCallHandle *call, const RmHostApi *api, void *user);
+
+// Event callback (host.frame / host.settings_save).
+typedef void (*RmEventFn)(const RmHostApi *api, void *user, const char *name, double dt);
+
+struct RmHostApi {
+    uint32_t size;     // sizeof(RmHostApi) in this host; check it is at least what your build needs
+    uint32_t version;  // RM_NATIVE_API_VERSION
+    void *ctx;         // opaque handle for this mod, pass back unchanged (host functions use it)
+
+    // ---- F1 declarative rows (same pages/keys/locales as Lua; C strings are copied by the host)
+    // Return slot >= 1 on success, -1 on error (api->last_error).
+    int (*setting_bool)(const RmHostApi *api, const char *id, const char *page, const char *key,
+                        const char *label, const char *help, int def);
+    int (*setting_int)(const RmHostApi *api, const char *id, const char *page, const char *key,
+                       const char *label, const char *help, long def);
+    int (*setting_choice)(const RmHostApi *api, const char *id, const char *page, const char *key,
+                          const char *label, const char *help, const char *const *choices, int nchoices,
+                          const char *def);
+    int (*config_get_bool)(const RmHostApi *api, const char *key, int *out);
+    int (*config_get_int)(const RmHostApi *api, const char *key, long *out);
+    int (*config_get_choice)(const RmHostApi *api, const char *key, char *out, size_t n);
+
+    // ---- managed hooks: same points/phases/priority/REPLACE rules as Lua; flags = RM_HOOK_OVERRIDE
+    int (*hook_add)(const RmHostApi *api, const char *point, int phase, int priority, RmHookFn fn, void *user,
+                    int flags, int *out_handle);
+    int (*hook_remove)(const RmHostApi *api, int handle);
+    // Call helpers: return 0 on success, -1 on error. `index`: 0..3 registers, 4..7 stack words.
+    int (*call_arg)(const RmHostApi *api, RmCallHandle *call, int index, uint32_t *out);
+    int (*call_set_arg)(const RmHostApi *api, RmCallHandle *call, int index, uint32_t value);
+    int (*call_result)(const RmHostApi *api, RmCallHandle *call, uint32_t *out);
+    int (*call_set_result)(const RmHostApi *api, RmCallHandle *call, uint32_t value);
+    int (*call_next)(const RmHostApi *api, RmCallHandle *call);       // AROUND only; first call runs the rest
+    int (*call_skip)(const RmHostApi *api, RmCallHandle *call, uint32_t value);  // AROUND only
+
+    // ---- host events (host.frame, host.settings_save); Phase 1.5 refuses other names
+    int (*event_add)(const RmHostApi *api, const char *name, int priority, RmEventFn fn, void *user,
+                     int *out_handle);
+    int (*event_remove)(const RmHostApi *api, int handle);
+
+    // ---- guest memory / logging / loaded mods (dependency + interop queries)
+    int (*guest_read_u32)(const RmHostApi *api, uint32_t addr, uint32_t *out);
+    int (*guest_write_u32)(const RmHostApi *api, uint32_t addr, uint32_t value);
+    void (*log)(const RmHostApi *api, int level, const char *msg);
+    void (*notify)(const RmHostApi *api, const char *title, const char *text);
+    int (*mod_loaded)(const RmHostApi *api, const char *id);
+    const char *(*mod_version)(const RmHostApi *api, const char *id);
+    const char *(*last_error)(const RmHostApi *api);
+};
+
+#ifdef __cplusplus
+}
+#endif
+#endif

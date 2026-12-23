@@ -1,19 +1,32 @@
 # Copy this file next to main.lua as mod.ini and list the folder in runtime_mods/enabled.txt.
+# Trust model (user decision): enabling a mod means you trust it; there is no sandbox and no permission gating.
+# A mod may use the full Lua standard library, files, and host APIs.
 [mod]
 id = my-mod                 # must equal the folder name; [a-zA-Z0-9._-], up to 48 chars
 name = My Mod
-version = 1.0.0
-kind = lua                  # Phase 1: only lua (wasm/native later)
-api = 1                     # rm.api_version()
+version = 1.0.0             # required, MAJOR.MINOR.PATCH[-pre] (semver; used by dependency ranges)
+kind = lua                  # lua | native (wasm comes in Phase 2)
+api = 1                     # rm.api_version() / native API version
 game = 1.4.0                # required game version for this build
-lua = main.lua              # entry script inside the mod folder
+lua = main.lua              # kind=lua: entry script inside the mod folder
+# native = libmy-mod.so     # kind=native: shared library in the mod folder (Linux .so / Windows .dll); desktop only
 engine = auto               # auto | luajit | lua54 (must match the build; default auto)
-jit = auto                  # LuaJIT only: auto/on (fast) | off (enforces instruction/timeout limits)
-memory_max = 16MiB          # Lua memory cap (LuaJIT JIT traces are outside this cap)
-instruction_limit = 200000 # count-hook budget per callback (strict with Lua 5.4 or jit=off)
-timeout_ms = 50             # wall-clock cap per callback (strict with Lua 5.4 or jit=off; 0 = fail at once)
-permissions = ui.settings, guest.hooks, event.host
-# Supported permissions:
-#   ui.settings, guest.hooks, guest.memory.read, guest.memory.write, event.host
-#   (event.game reserved for Phase 2; files.mod.*, patch.guest, guest.instruction, guest.call, guest.scan accepted
-#    but their APIs are not available in Phase 1)
+jit = auto                  # LuaJIT only: auto/on (fast, default) | off (interpreter)
+# Optional developer limits. Defaults are 0 = UNLIMITED (trust model):
+# memory_max = 0            # Lua memory cap (e.g. 32MiB); LuaJIT JIT trace memory is outside it
+# instruction_limit = 0     # count-hook budget per callback (Lua 5.4; LuaJIT interpreter with jit=off)
+# timeout_ms = 0            # wall-clock cap per callback (Lua 5.4; LuaJIT interpreter with jit=off)
+# Legacy "permissions = ..." fields are accepted and ignored.
+
+# Optional MC-style dependencies (mod IDs + semver ranges):
+# [dependencies]            # required: missing/wrong version/failed load => this mod does not load
+# some-lib = >=1.0.0, <2.0.0
+# [optional_dependencies]   # absent => fine; present => version must match; loads before this mod if present
+# nice-lib = >=1.0.0
+# [conflicts]               # if present and version matches => this mod does not load
+# bad-mod = >=1.0.0
+# [load_order]              # ordering against mods that are enabled (missing targets are ignored)
+# after = some-lib
+# before = other-mod
+# Version ranges: 1.2.3 (exact), 1.2.x, >=1.0.0, >1.0.0, <=2.0.0, <2.0.0, =1.0.0, ^1.2.0, ~1.2.0,
+#   [1.0.0,2.0.0), (1.0.0,2.0.0], comma/space = AND, "||" = OR, "*" = any.

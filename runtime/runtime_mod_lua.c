@@ -73,7 +73,10 @@ static void *rm_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
         }
         return NULL;
     }
-    if (nsize > old && a->used + (nsize - old) > a->limit) return NULL;
+    if (nsize > old && a->limit) {
+        size_t grow = nsize - old;
+        if (grow > a->limit || a->used > a->limit - grow) return NULL;
+    }
     void *np = realloc(ptr, nsize);
     if (!np) return NULL;
     a->used = a->used - old + nsize;
@@ -86,10 +89,9 @@ static void budget_push(RmMod *m) {
     if (!p || p->bdepth >= (int)(sizeof p->budgets / sizeof p->budgets[0])) return;
     RmBudget *b = &p->budgets[p->bdepth++];
     b->used = 0;
-    b->limit = m->instruction_limit ? m->instruction_limit : 200000;
+    b->limit = m->instruction_limit;  // 0: no instruction limit (trust model default)
     b->start_ns = now_ns();
-    b->timeout_ns = (m->timeout_ms > 0 ? (uint64_t)m->timeout_ms : 0) * 1000000ull;
-    if (m->timeout_ms <= 0) b->timeout_ns = 1;  // 0 forces the wall-clock branch (tests)
+    b->timeout_ns = m->timeout_ms > 0 ? (uint64_t)m->timeout_ms * 1000000ull : 0;  // 0: no timeout
 }
 
 static void budget_pop(RmMod *m) {
@@ -105,7 +107,7 @@ static void limit_hook(lua_State *L, lua_Debug *ar) {
     if (p->bdepth <= 0) return;
     RmBudget *b = &p->budgets[p->bdepth - 1];
     b->used += 500;
-    if (b->used > b->limit) luaL_error(L, "rm: instruction limit exceeded");
+    if (b->limit && b->used > b->limit) luaL_error(L, "rm: instruction limit exceeded");
     if (b->timeout_ns && now_ns() - b->start_ns > b->timeout_ns) luaL_error(L, "rm: callback timeout (%d ms)", m->timeout_ms);
 }
 
@@ -127,13 +129,6 @@ static int api_err(lua_State *L, const char *fmt, ...) {
     lua_pushnil(L);
     lua_pushstring(L, buf);
     return 2;
-}
-
-static int deny(lua_State *L, uint32_t perm, const char *name) {
-    RmMod *m = lua_mod(L);
-    if (m->perms & perm) return 0;
-    api_err(L, "permission denied: %s", name);
-    return 1;
 }
 
 static int arg_int(lua_State *L, int idx, lua_Integer *out) {
@@ -211,7 +206,6 @@ static int nmax(int n, int max) { return n > max ? max : n; }
 
 static int l_setting(lua_State *L, int kind) {
     RmMod *m = lua_mod(L);
-    if (deny(L, RM_PERM_UI_SETTINGS, "ui.settings")) return 2;
     if (lua_type(L, 1) != LUA_TTABLE) return api_err(L, "setting descriptor must be a table");
     RmSettingSpec spec;
     memset(&spec, 0, sizeof spec);
@@ -277,7 +271,6 @@ static int l_setting_choice(lua_State *L) { return l_setting(L, RM_SET_CHOICE); 
 
 static int l_hook(lua_State *L) {
     RmMod *m = lua_mod(L);
-    if (deny(L, RM_PERM_GUEST_HOOKS, "guest.hooks")) return 2;
     if (lua_type(L, 1) != LUA_TSTRING) return api_err(L, "hook: point name string required");
     const char *point = lua_tostring(L, 1);
     lua_Integer phase, prio = 0, flags = 0;
@@ -398,7 +391,6 @@ static int l_call_skip(lua_State *L) {
 
 static int l_guest_read_u32(lua_State *L) {
     RmMod *m = lua_mod(L);
-    if (deny(L, RM_PERM_GUEST_MEM_READ, "guest.memory.read")) return 2;
     lua_Integer addr;
     if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xfffffffcLL) return api_err(L, "invalid guest address");
     uint32_t v = 0;
@@ -409,7 +401,6 @@ static int l_guest_read_u32(lua_State *L) {
 
 static int l_guest_write_u32(lua_State *L) {
     RmMod *m = lua_mod(L);
-    if (deny(L, RM_PERM_GUEST_MEM_WRITE, "guest.memory.write")) return 2;
     lua_Integer addr, val;
     if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xfffffffcLL) return api_err(L, "invalid guest address");
     if (!arg_int(L, 2, &val)) return api_err(L, "value must be integer");
@@ -418,9 +409,28 @@ static int l_guest_write_u32(lua_State *L) {
     return 1;
 }
 
+// ----------------------------------------------------------------------------- loaded-mod queries (dependencies / interop)
+
+static int l_mod_loaded(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *id = luaL_checkstring(L, 1);
+    lua_pushboolean(L, rm_host_mod_loaded(m, id));
+    return 1;
+}
+
+static int l_mod_version(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *id = luaL_checkstring(L, 1);
+    const char *v = rm_host_mod_version(m, id);
+    if (v) lua_pushstring(L, v);
+    else lua_pushnil(L);
+    return 1;
+}
+
 // ----------------------------------------------------------------------------- sandbox setup
 
-static void open_sandbox(lua_State *L) {
+static void open_libs(lua_State *L, const char *mod_dir) {
+    (void)mod_dir;
     static const luaL_Reg rm_funcs[] = {
         {"api_version", l_api_version},
         {"log", l_log},
@@ -443,28 +453,14 @@ static void open_sandbox(lua_State *L) {
         {"call_skip", l_call_skip},
         {"guest_read_u32", l_guest_read_u32},
         {"guest_write_u32", l_guest_write_u32},
+        {"mod_loaded", l_mod_loaded},
+        {"mod_version", l_mod_version},
         {NULL, NULL},
     };
-#ifdef RM_USE_LUAJIT
+    // Trust model (user decision): no sandbox. Full Lua/LuaJIT standard libraries, including io/os/debug/
+    // package/require; run a mod = trust it, as in the Minecraft Java mod scene. Keep error isolation (pcall)
+    // and optional limits only as optional developer safeguards.
     luaL_openlibs(L);
-    static const char *const drop[] = {"io", "os", "package", "debug", "coroutine", "require", "dofile", "loadfile",
-                                       "load", "loadstring", "collectgarbage", "jit", "ffi", "bit", "setfenv", "getfenv",
-                                       "module", "newproxy", "warn", NULL};
-    drop_globals(L, drop);
-#else
-    luaL_requiref(L, LUA_GNAME, luaopen_base, 1);
-    lua_pop(L, 1);
-    luaL_requiref(L, LUA_STRLIBNAME, luaopen_string, 1);
-    lua_pop(L, 1);
-    luaL_requiref(L, LUA_TABLIBNAME, luaopen_table, 1);
-    lua_pop(L, 1);
-    luaL_requiref(L, LUA_MATHLIBNAME, luaopen_math, 1);
-    lua_pop(L, 1);
-    luaL_requiref(L, LUA_UTF8LIBNAME, luaopen_utf8, 1);
-    lua_pop(L, 1);
-    static const char *const drop[] = {"dofile", "loadfile", "load", "require", "collectgarbage", "warn", NULL};
-    drop_globals(L, drop);
-#endif
     lua_newtable(L);
     for (const luaL_Reg *r = rm_funcs; r->name; r++) {
         lua_pushcfunction(L, r->func);
@@ -480,17 +476,6 @@ static void open_sandbox(lua_State *L) {
     lua_setfield(L, -2, "REPLACE");
     lua_pushinteger(L, RM_HOOK_OVERRIDE);
     lua_setfield(L, -2, "OVERRIDE");
-    // read-only `rm` userdata (rawset on userdata fails)
-    lua_newtable(L);                 // api, meta
-    lua_pushvalue(L, -2);            // api, meta, api
-    lua_setfield(L, -2, "__index");  // meta.__index = api
-    lua_pushliteral(L, "rm");
-    lua_setfield(L, -2, "__metatable");
-    new_userdata0(L);                // api, meta, ud
-    lua_pushvalue(L, -2);            // api, meta, ud, meta
-    lua_setmetatable(L, -2);         // api, meta, ud
-    lua_remove(L, -2);               // api, ud
-    lua_remove(L, -2);               // ud
     lua_setglobal(L, "rm");
 }
 
@@ -533,12 +518,25 @@ int rm_lua_init(RmMod *mod, char *err, size_t err_size) {
     lua_pushlightuserdata(L, mod);
     lua_rawset(L, LUA_REGISTRYINDEX);
     lua_atpanic(L, lua_panic);
-    lua_sethook(L, limit_hook, LUA_MASKCOUNT, 500);
-    open_sandbox(L);
+    open_libs(L, mod->dir);
+    // let Lua require other files in this mod folder (<mod>/foo.lua, <mod>/foo/init.lua) plus the normal paths
+    {
+        lua_getglobal(L, "package");
+        if (lua_istable(L, -1)) {
+            lua_getfield(L, -1, "path");
+            const char *old = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+            char path[4096];
+            snprintf(path, sizeof path, "%s/?.lua;%s/?/init.lua;%s", mod->dir, mod->dir, old);
+            lua_pop(L, 1);
+            lua_pushstring(L, path);
+            lua_setfield(L, -2, "path");
+        }
+        lua_pop(L, 1);
+    }
 #ifdef RM_USE_LUAJIT
     luaJIT_setmode(L, 0, LUAJIT_MODE_ENGINE | (p->jit_on ? LUAJIT_MODE_ON : LUAJIT_MODE_OFF));
 #endif
-    lua_sethook(L, limit_hook, LUA_MASKCOUNT, 500);
+    if (mod->instruction_limit || mod->timeout_ms > 0) lua_sethook(L, limit_hook, LUA_MASKCOUNT, 500);
     FILE *f = fopen(mod->lua_path, "rb");
     if (!f) { snprintf(err, err_size, "cannot read %s", mod->lua_path); rm_lua_close(mod); return -1; }
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); rm_lua_close(mod); return -1; }

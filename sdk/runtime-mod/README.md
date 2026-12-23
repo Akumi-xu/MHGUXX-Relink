@@ -1,8 +1,18 @@
-# Relink Runtime Mods SDK（Phase 1：Lua）
+# Relink Runtime Mods SDK（Phase 1.5：信任模型 + 依赖 + B 原生）
 
-新体系 **独立于 Forge**：不调用、不读取、也不桥接 Forge 的 API/配置/菜单；Forge 插件继续原样工作，两者只共享底层 dispatch/内存/UI。Runtime Mods 的脚本、清单、配置、设置行、冲突与生命周期都由本宿主管理。
+新体系 **独立于 Forge**：不调用、不读取、也不桥接 Forge 的 API/配置/菜单；Forge 插件继续原样工作。Runtime Mods 的清单、依赖、配置、F1 行、冲突与生命周期都由本宿主管理。
 
-> 设计全文见 [`docs/RUNTIME-MOD-API.md`](../../docs/RUNTIME-MOD-API.md)；Phase 1 实现与验证见 [`docs/RUNTIME-MODS-PHASE1.md`](../../docs/RUNTIME-MODS-PHASE1.md)。
+> 设计：[`docs/RUNTIME-MOD-API.md`](../../docs/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/RUNTIME-MODS-PHASE1.md`](../../docs/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/RUNTIME-MODS-PHASE1.5.md`](../../docs/RUNTIME-MODS-PHASE1.5.md)。
+
+## 0. 信任模型（用户决定，2026-12-23）
+
+**运行/启用一个 mod = 你信任它**，和 Minecraft Java 模组社区一致：
+
+- **没有沙盒**：Lua 模组使用完整 Lua/LuaJIT 标准库（`io`/`os`/`debug`/`package`/`require`/`load` 等），可读写文件、执行系统调用；`rm` 是普通表。
+- **没有权限门槛**：旧的 `permissions = ...` 字段仍被接受但**忽略**；任何 `rm.*` API 无需声明即可调用。
+- **没有默认内存/指令/时间限制**：`memory_max`/`instruction_limit`/`timeout_ms` 默认 `0` = 不限；仅在调试失控循环时可选设置（Lua 5.4 或 LuaJIT `jit=off` 下由 count hook 生效；`jit=on` 会绕过 count hook）。
+- **B 层原生**是普通 `.so`/`.dll` 代码，无沙箱；崩溃会带走游戏进程（与 MC Java 模组一致）。
+- 仍然保留 `pcall`/钩子错误隔离与 3 次错误禁用（防止一个 Lua 回调的普通错误反复刷屏/打断帧循环）；这不是安全边界。`enabled.txt` 是显式 opt-in；后续可加签名/审核/警告，但默认按信任处理。
 
 ## 1. 快速开始
 
@@ -15,10 +25,10 @@ printf 'hello-f1\n' > build/runtime_mods/enabled.txt
 cd build && ./mhguxx-relink
 ```
 
-- 启动日志出现 `[rm] loaded hello-f1 ...` 表示加载成功；F1 第 6 页 **Mods** 末尾会出现 `Hello F1` 标题行和两个设置行（`Show a greeting when settings are saved`、`Greeting style` ；中文环境从 `locales/zh.ini` 取值）。
-- 在 F1 按 Save：写 `runtime_mods/hello-f1/config.ini`，并触发 `host.settings_save` 事件（示例会弹一条通知）。
-- 目录位置：`runtime_mods/` 位于可执行文件/游戏目录旁（与 `mods/`、`engine_modules/` 同层）；`MHGU_RUNTIME_MODS_DIR=/path` 可覆盖；不写 `runtime_mods/enabled.txt` 时**不会加载任何 mod**（显式 opt-in）。
-- `enabled.txt` 每行一个文件夹名，`#`/`;` 开头为注释；加载顺序即文件里的顺序。
+- 启动日志 `[rm] loaded hello-f1 ...`；F1 第 6 页 **Mods** 末尾出现 `Hello F1` 标题行和两个设置行（中文环境读 `locales/zh.ini`）。
+- F1 Save：写 `runtime_mods/hello-f1/config.ini` 并触发 `host.settings_save`。
+- `runtime_mods/` 位于可执行文件/游戏目录旁（与 `mods/`、`engine_modules/` 同层）；`MHGU_RUNTIME_MODS_DIR=/path` 可覆盖；无 `enabled.txt` 时 0 加载。
+- `enabled.txt` 每行一个文件夹名；`#`/`;` 注释；顺序是独立 mod 的默认加载顺序。依赖/`[load_order]` 会覆盖它。
 
 ## 2. 目录与清单
 
@@ -27,159 +37,130 @@ runtime_mods/
   enabled.txt
   <id>/
     mod.ini
-    main.lua
-    config.ini            # 宿主在 F1 Save 时写入（不要手改运行中进程的它）
-    locales/
-      en.ini es.ini zh.ini ko.ini ja.ini fr.ini de.ini ru.ini
+    main.lua               # kind=lua
+    libfoo.so / foo.dll    # kind=native（桌面 B 层）
+    config.ini             # 宿主在 F1 Save 时写
+    locales/<lang>.ini     # en es zh ko ja fr de ru（可选）
 ```
 
-`mod.ini`（`[mod]` 节，INI；值里的行内 `#`/`;` 注释会被忽略）：
+`mod.ini`：
 
 | 字段 | 说明 |
 |---|---|
 | `id` | 必填；必须等于文件夹名；`[A-Za-z0-9._-]{1,48}` |
-| `name` / `version` | 显示名（可被 `locales/<lang>.ini` 的 `name=` 覆盖）和版本 |
-| `kind` | Phase 1 仅 `lua`；`wasm`/`native` 会被拒绝（后续阶段） |
-| `api` | 必填 `1`（`rm.api_version()`） |
+| `name` / `version` | 显示名（可被 `locales/<lang>.ini` 的 `name=` 覆盖）和版本；**`version` 必填且必须是 semver**（`MAJOR.MINOR.PATCH[-pre]`，用于依赖范围） |
+| `kind` | `lua` 或 `native`（`wasm` 为 Phase 2，当前拒绝） |
+| `api` | `1` |
 | `game` | 必填 `1.4.0` |
-| `lua` | 入口脚本（mod 文件夹内的纯文件名，默认 `main.lua`） |
-| `engine` | `auto`（默认）\| `luajit` \| `lua54`；必须与当前构建后端一致（Linux 桌面默认 LuaJIT；Android/OHOS/Windows 与 `make RM_LUA=lua54` 为 Lua 5.4） |
-| `jit` | LuaJIT 专用：`auto`/`on`（默认，快）\| `off`（严格指令/超时限额；见 §6） |
-| `memory_max` | Lua 状态内存上限，默认 `16MiB`（可 `KiB`/`MiB` 后缀；LuaJIT JIT trace 不计入） |
-| `instruction_limit` | 每个回调（init/钩子/事件）的指令计数预算，默认 `200000` |
-| `timeout_ms` | 每个回调的墙钟预算，默认 `50`；`0` 立即触发超时（测试用） |
-| `permissions` | 逗号分隔权限；未知权限拒绝加载 |
+| `lua` | `kind=lua` 的入口脚本（mod 目录内纯文件名，默认 `main.lua`） |
+| `native` | `kind=native` 的共享库文件名（mod 目录内纯文件名，如 `libfoo.so` / `foo.dll`；桌面） |
+| `engine` | `auto`（默认）\| `luajit` \| `lua54`；须与构建后端一致（Linux 桌面默认 LuaJIT；Android/OHOS/Windows 及 `RM_LUA=lua54` 为 Lua 5.4） |
+| `jit` | LuaJIT 专用：`auto`/`on`（默认）\| `off`（解释器；可选限额生效） |
+| `memory_max` / `instruction_limit` / `timeout_ms` | 可选开发者限额；默认 `0` = 不限；非 0 时见 §5 |
+| `permissions` | 旧字段，接受但忽略（信任模型） |
 
-**权限（Phase 1 强制）**：
+### 2.1 依赖、版本与加载顺序（MC 风格）
 
-| 权限 | 允许的 API |
-|---|---|
-| `ui.settings` | `rm.setting_bool/int/choice`（`rm.config_get_*` 不需要额外权限） |
-| `guest.hooks` | `rm.hook` / `rm.hook_remove` |
-| `guest.memory.read` | `rm.guest_read_u32` |
-| `guest.memory.write` | `rm.guest_write_u32` |
-| `event.host` | `rm.event("host.frame" \| "host.settings_save", ...)` |
+```ini
+[dependencies]              # 必需；缺失/版本不符/依赖加载失败 => 本 mod 不加载
+dep-lib = >=2.0.0, <3.0.0
+other = ^1.2.0
 
-保留/尚未提供 API 的权限名（接受但不生效，API 不存在）：`event.game`、`files.mod.read/write`、`ui.custom`、`guest.instruction`、`patch.guest`、`guest.call`、`guest.scan`。未知权限名直接报错。
+[optional_dependencies]     # 可缺省；若存在则版本必须匹配，且先于本 mod 加载；缺失/失败不影响本 mod
+nice-lib = >=1.0.0
 
-## 3. Lua 沙箱
+[conflicts]                 # 若存在且版本匹配 => 本 mod 不加载
+bad-mod = >=1.0.0
 
-- 只开放 `base`、`string`、`table`、`math`（Lua 5.4 另有 `utf8`）；无 `io/os/package/debug/coroutine`、无 `load*`/`dofile`/`require`/`collectgarbage`/`warn`；LuaJIT 还移除 `jit`/`ffi`/`bit`/`setfenv`/`getfenv` 等。
-- `rm` 是只读 userdata（字段赋值、`rawset` 都失败）。
-- 回调错误由 `pcall` 捕获并隔离：钩子/事件失败不打断游戏；同一 mod 连续 3 次错误后，其钩子/事件在本次运行内被禁用（`[rm] disabled hooks/events ...`）。
-- Lua 是**轻量脚本层**，不是强内存沙箱；不可信/恶意 mod 应等 WASM 层（Phase 2）。
-- 指令/墙钟限额通过 Lua count hook 实现。**LuaJIT 的 JIT 编译循环会绕过 count hook**：LuaJIT 默认 `jit = on` 时，`memory_max` 只限制 Lua 对象、不限制 JIT trace，指令/超时限额对 JIT 热循环不生效。需要严格限额的 mod 请设 `jit = off`，或用 Lua 5.4 后端/mod；LuaJIT 默认 JIT on 面向性能（实测见 §7）。
+[load_order]                # 仅影响启用 mod 的顺序；目标未启用则忽略
+after = dep-lib
+before = some-other-mod
+```
 
-## 4. `rm.*` API（Phase 1）
+- **版本范围**（semver）：精确 `1.2.3`；通配 `1.2.x`/`1.*`；比较 `>= > <= < = ==`；`^1.2.0`（`<2.0.0`，0.x 按 npm 规则）、`~1.2.0`（`<1.3.0`）；Maven 区间 `[1.0.0,2.0.0)`、`(1.0.0,2.0.0]`、`[1.0.0]`；逗号/空格 = AND；`||` = OR；`*` = 任意；支持 `-pre` 预发布（release > pre-release）。
+- **依赖必须先在 `enabled.txt` 中启用**（本体系 opt-in；宿主不会自动启用未列出的 mod）。缺失错误会说明“未启用/清单错误/加载失败”。
+- 加载器先解析所有清单，再做依赖校验与拓扑排序：必需依赖先加载；可选依赖（存在时）先加载；`after`/`before` 约束；独立 mod 保持 `enabled.txt` 顺序；循环依赖/顺序环会让涉及的 mod 失败并列出环上 ID。
+- 依赖失败会级联：`A` 依赖 `B`，`B` 初始化失败 → `A` 也失败（不运行半初始化状态）。
+- 运行时查询：`rm.mod_loaded(id)` / `rm.mod_version(id)`（原生：`api->mod_loaded` / `api->mod_version`）。依赖先于本 mod 加载，所以初始化时即可查询。
+- 依赖/冲突对 Lua 与 native 一视同仁，可互相依赖。
 
-完整注释在 [`mod_api.h`](mod_api.h)（与 `runtime/mod_api.h` 保持相同）。常量：`rm.BEFORE`、`rm.AROUND`、`rm.AFTER`、`rm.REPLACE`、`rm.OVERRIDE`。
+## 3. Lua（C 层）
+
+- 完整标准库（`io`/`os`/`package`/`debug`/`coroutine`/`string`/`table`/`math`/`utf8`；LuaJIT 另有 `jit`/`ffi`/`bit`）。
+- `package.path` 自动包含 `<mod>/?.lua;<mod>/?/init.lua;`，可用 `require('helper')` 组织多文件 mod。
+- `rm` 是普通表；API 见 [`mod_api.h`](mod_api.h) 与下表。
+- 错误：`pcall` 隔离；钩子/事件错误 fail-open；同一 mod 连续 3 次错误禁用其钩子/事件至重启（非安全边界，仅防刷屏/拖慢）；初始化错误回滚该 mod 已注册的设置/钩子/事件。
+- 限额默认不限。若显式设置 `memory_max`/`instruction_limit`/`timeout_ms`：Lua 5.4 与 LuaJIT `jit=off` 下由 count hook 生效；LuaJIT `jit=on` 的热循环会绕过（见 §5）。
 
 | API | 说明 |
 |---|---|
-| `rm.api_version()` | 返回 `1` |
-| `rm.log(level, msg)` | 写 `[rm:<id>]` 日志 |
-| `rm.notify(title, text)` | 游戏内 overlay 通知 |
-| `rm.setting_bool{...}` / `setting_int{...}` / `setting_choice{...}` | 注册 F1 声明式行；返回槽位或 `nil, err` |
-| `rm.config_get_bool/int/choice(key)` | 读取当前配置值 |
-| `rm.hook(point, phase, priority, fn [, flags]) -> handle` | 注册托管钩子；失败返回 `nil, err` |
-| `rm.hook_remove(handle)` | 移除钩子（立即生效） |
-| `rm.call_arg(call, i)` / `rm.call_set_arg(call, i, v)` | 读/写参数：`i=0..3` 为 r0..r3，`4..7` 为入口栈字 |
-| `rm.call_result(call)` / `rm.call_set_result(call, v)` | 读/写 r0 结果 |
-| `rm.call_next(call)` | AROUND 专用；继续链（首次真正执行后续/原函数，后续调用返回缓存结果） |
-| `rm.call_skip(call, v)` | AROUND 专用：设置短路结果（不调用 `call_next`） |
-| `rm.event(name, [priority,] fn) -> handle` / `rm.event_remove(handle)` | 订阅宿主事件 |
-| `rm.guest_read_u32(addr)` / `rm.guest_write_u32(addr, v)` | 已映射客机内存的 32 位读写；未映射/无权限返回 `nil, err` |
+| `rm.api_version()` | `1` |
+| `rm.log(level, msg)` / `rm.notify(title, text)` | 日志 / overlay 通知 |
+| `rm.setting_bool/int/choice{...}` | 注册 F1 行；返回槽位或 `nil, err` |
+| `rm.config_get_bool/int/choice(key)` | 读当前配置 |
+| `rm.hook(point, phase, priority, fn [, flags]) -> handle` / `rm.hook_remove` | 托管钩子 |
+| `rm.call_arg(call, i)` / `rm.call_set_arg(call, i, v)` | `i=0..3` r0..r3，`4..7` 入口栈字 |
+| `rm.call_result(call)` / `rm.call_set_result(call, v)` | r0 结果 |
+| `rm.call_next(call)` / `rm.call_skip(call, v)` | AROUND 专用；`call_next` 首次执行后续，后续调用返回缓存 |
+| `rm.event(name, [priority,] fn) -> handle` / `rm.event_remove` | `host.frame` / `host.settings_save` |
+| `rm.guest_read_u32(addr)` / `rm.guest_write_u32(addr, v)` | 已映射客机内存 32 位读写 |
+| `rm.mod_loaded(id)` / `rm.mod_version(id)` | 依赖/互操作查询 |
 
-`call` 句柄只在其钩子回调内有效；伪造/失效句柄返回 `nil, err`。`call_next` 只能出现在 AROUND 处理器里，允许调用多次（只执行一次后续，后续调用得到缓存结果），也允许完全不调用（短路）。
+## 4. B 层原生（桌面 `.so`/`.dll`）
 
-### 4.1 F1 设置行
+ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples/native-hello`](examples/native-hello)。
 
-```lua
-rm.setting_bool{ id='show', page='mods', key='show', label='Show damage', label_key='label.show',
-                 help='...', help_key='help.show', default=true }
-rm.setting_choice{ id='style', page='mods', key='style', label='Style', label_key='label.style',
-                   help='...', choices={'Compact','Full'}, choice_keys={'choice.compact','choice.full'},
-                   default='Compact' }
-rm.setting_int{ id='scale', page='mods', key='scale', label='Scale', default=100 }
-```
+- 清单：`kind = native`、`native = libfoo.so`（Linux）或 `foo.dll`（Windows）；仅桌面构建（Android/OHOS 拒绝 `kind=native`）。
+- 导出：`int rmod_init(const RmHostApi *api)`（必需，返回 0 成功）；可选 `void rmod_shutdown(void)`、`const char *rmod_last_error(void)`。
+- `RmHostApi`（`size`/`version`/`ctx` + 函数指针）提供与 Lua 相同的：F1 `setting_bool/int/choice`、`config_get_*`、`hook_add/remove`、`call_arg/set_arg/result/set_result/next/skip`、`event_add/remove`、`guest_read/write_u32`、`log`/`notify`、`mod_loaded`/`mod_version`、`last_error`。
+- 钩子回调 `void fn(RmCallHandle *call, const RmHostApi *api, void *user)`；事件回调 `void fn(const RmHostApi *api, void *user, const char *name, double dt)`。
+- 生命周期：宿主加载库 → 调 `rmod_init`（此时必需依赖已加载）→ 注册的设置/钩子/事件与 Lua 共用同一注册表/链/冲突检测/F1/配置 → 退出时先移除注册再调 `rmod_shutdown` 并卸载库。
+- 与 Lua 混用：native + Lua 可互相依赖、同点共存（以优先级排序）、共享 F1 页与冲突规则。`game.hit` 上 native 与 Lua 同点链已在无头测试验证。
+- **未做**：B 崩溃归属/退出码 25、B 专用 locale 键（`label_key`）、B 的 `rm.*` 热重载、Windows 构建实测；B 的 F1 文本目前为 C 字符串（不做 `label_key` 本地化）。
 
-- `page`：`mods`（默认）或已有 F1 页名：`display`、`graphics`、`controls`、`multiplayer`/`network`、`friends`、`misc`、`cheats`、`menu`。行追加在该页原有行之后、Save/Reset 操作行之前。
-- `id` 在 mod 内唯一；`key` 是 `config.ini` 的键（默认同 `id`）。
-- `label`/`help` 是英文回退；`label_key`/`help_key` 在 `locales/<lang>.ini` 里查同名键；`choice_keys` 逐项对应 `choices`；`name` 键可本地化 mod 标题行。
-- 语言按 F1 当前语言（0 en、1 es、2 zh、3 ko、4 ja、5 fr、6 de、7 ru）选择；缺键回退英文；`On`/`Off` 复用宿主现有 8 语言表。
-- 每个有设置行的 mod 在页内先显示一个不可选标题行（mod `name`/本地化 `name`），其后是该 mod 的设置行。
-- F1 的 dirty/Save/Reset this tab/Discard 都会包含 Runtime Mods 行：Save 写各 mod 的 `config.ini` 并触发 `host.settings_save`；Reset 只重置当前页的 RM 行；Discard 恢复上次保存值。保存不需要重启。
-- 当前没有加载任何 Runtime Mod 时，F1 页内容/行顺序/导航与原来完全一致（现有 `test-settings-panel` 回归通过）。
+## 5. 限额（可选，默认关闭）
 
-### 4.2 托管钩子
+- 默认 `0` = 不限：没有分配器上限、没有 count hook、没有超时。
+- 显式设置后（每回调预算）：`instruction_limit` 指令数、`timeout_ms` 墙钟、`memory_max` Lua 分配器上限。`timeout_ms` 仅在每次 count hook 触发时检查；`instruction_limit`/`timeout_ms` 需安装 count hook（每 500 条指令）。
+- **LuaJIT `jit=on` 的 JIT trace 绕过 count hook**：显式限额对热循环不生效；需要严格限额时设 `jit=off` 或用 Lua 5.4 构建。`memory_max` 只计 Lua 对象，不计 JIT trace 内存。
+- 测试里的 `loop`/`slow`/`oom` 用例显式开启限额（`jit=off`）；默认信任模式不限制。
 
-Phase 1 命名点（MHGU 1.4.0，按主模块 `g_modules[0].base + text_off` 解析并在加载时校验为真实重编译函数入口）：
+## 6. 性能（Phase 1 实测，2026-12-23，i7-10750H）
 
-| 点名 | 含义 | 备注 |
-|---|---|---|
-| `game.update` | `sApp` 帧更新入口（Forge `OFF_UPDATE`） | 包裹 Forge 的 `frame_update` detour；已在真实游戏验证 AROUND 每帧执行 |
-| `game.hit` | 命中派发 `fn_hit` | 包裹端口 `hitsync` 的 detour；注册/链路在无头测试验证 |
-| `game.monster.apply` | 怪物应用本帧命中 | 端口 `partsync`/`hitsync` 同一函数入口 |
-| `game.monster.aggro` | 怪物仇恨调用 | 端口 `hitsync` 同一入口 |
-
-分层：端口 outer → **RM BEFORE/AROUND** → 原有 detour（端口/Forge）→ 原函数 → **RM AFTER**。
-
-- BEFORE：优先级高者先；可改参数。
-- AROUND：优先级高者在外层；必须用 `rm.call_next(call)` 才继续；可多次调用（只执行一次）；不调用即短路（记录 short-circuit 冲突诊断，AFTER 仍执行）。
-- AFTER：优先级低者先；在原函数/短路/REPLACE/错误后都执行；可改结果。
-- REPLACE：独占；同一函数只允许一个 REPLACE（第二个被拒绝并记录冲突）；默认**不允许**覆盖已存在的 Forge/端口 detour（返回 `nil, err`）；只有显式 `rm.hook(..., rm.REPLACE, prio, fn, rm.OVERRIDE)` 才允许，并记录冲突。
-- RM 不占用 Forge 的 `hooks[]/tramps[]/kept[]`，不写入口字，不改 `FN_ENTER`；仅通过 `dispatch.c` 的 `g_fnhook` 位 + 自有 RM 注册表工作。
-- 可移除：`rm.hook_remove(handle)` 后同步清 `g_fnhook` 位（无其他 detour/outer/RM 钩子时）。
-
-### 4.3 事件
-
-Phase 1 只发出两个宿主事件：
-
-- `host.frame`：`{ name='host.frame', dt=<本帧 dt> }`；在 `forge.c` 的 `frame_update` 末尾排队并在同一帧 drain。注意：由于 RM `game.update` AROUND 包裹 Forge `frame_update`，`host.frame` 回调会嵌套在 `game.update` 钩子的 `call_next` 内部执行；事件回调里不能使用 `rm.call_*`（当前无活动 call），这是预期行为。
-- `host.settings_save`：F1 Save 写完 config 后触发（`{ name='host.settings_save' }`），下一帧 drain。
-
-回调按优先级高→低、同优先级注册先→后执行；错误隔离/3 次禁用规则同钩子。`game.*` 事件名在 Phase 1 会被 `rm.event` 拒绝（Phase 2 预留）。
-
-## 5. 配置
-
-每个 mod 的当前值保存在 `runtime_mods/<id>/config.ini`（`key=value`，bool 为 `true/false`）。F1 Save 原子写入（先 `.tmp` 再 rename）。首次加载时读取已有 `config.ini`；不存在则用清单默认值。详细帮助/说明仍由 `label/help` 提供，不会回写清单。
-
-## 6. 限额、错误与回滚
-
-- init（`main.lua` 顶层）、每个钩子回调、每个事件回调各有一份预算：`instruction_limit` 与 `timeout_ms`（Lua 5.4 或 LuaJIT `jit=off` 时严格；LuaJIT JIT on 见 §3/§7 的例外）。
-- 初始化失败（语法错误、Lua error、指令/超时/OOM、`rm.hook` 被拒、`error()`）会回滚该 mod 已注册的设置/钩子/事件并关闭状态，记录 `[rm] load error: ...`；其他 mod 继续加载。
-- 运行期回调错误：fail-open（继续执行后续处理器/原函数/其他 mod）；连续 3 次错误禁用该 mod 的钩子/事件（设置行保留，仍可在 F1 修改/保存）。
-- 崩溃归属/退出码 25 属于 B 原生层（Phase 2）；Lua 层错误不会退出进程。
-
-## 7. 性能（Phase 1 实测，2026-12-23，i7-10750H，同一负载/校验和 `6666686239140` = 20×2,000,000）
-
-真实游戏进程 `build/mhguxx-relink` 内、与 ForgeBench 插件同场加载：
+同一负载/校验和 `6666686239140` = 20×2,000,000，真实游戏进程 `build/mhguxx-relink` 内与 ForgeBench 插件同场：
 
 | 实现 | 时间 / 40M iter | ns/iter |
 |---|---:|---:|
 | Runtime Mod LuaJIT 2.1（嵌入，JIT on，默认） | 205 ms | **5.1** |
 | Forge 2.0 插件 JIT on（`forge_onInit` 同负载） | 561 ms | 14.0 |
-| Lua 5.4.8（Phase 0 嵌入 PoC，同负载） | 2.08–2.28 s | 52–57 |
+| Lua 5.4.8（Phase 0 嵌入 PoC） | 2.08–2.28 s | 52–57 |
 | Forge 解释器（`MHGU_JIT=0`，Phase 0） | 3.14 s | 78.5 |
 
-- 嵌入式 LuaJIT 默认 JIT on 的纯计算约为 Forge JIT 的 **2.7×**，满足桌面 `kind=lua` 性能模式目标；复用 Phase 0 的基准负载，校验和一致。
-- **Lua 5.4 纯计算仍慢于 Forge JIT**（52–57 vs 13.3–14.0 ns/iter），定位为跨平台/移动/轻量/事件/F1 与兼容回退；移动端重计算留给 WASM AOT/fast-jit（Phase 2，需实机验证）。
-- LuaJIT JIT on 下 count hook 不覆盖 JIT trace，所以该基准的指令/超时限额不构成约束；这是“性能 vs 严格限额”的显式取舍（`jit=off` 时独立测得 LuaJIT 解释器 ≈20.6 ns/iter，仍快于 Lua 5.4，但慢于 Forge JIT；此时限额严格生效）。
-- Forge 钩子回调开销、WASM host-import 回调开销、RM+Forge 同点钩子延迟尚未测（Phase 1 未完成项，见 docs）。
+- 桌面 LuaJIT 默认 JIT on 纯计算约 **2.7× Forge JIT**；35 帧/秒以上均远低于帧预算。
+- Lua 5.4 纯计算慢于 Forge JIT（52–57 vs 14），定位跨平台/移动/回退/轻量脚本；移动端重计算留给 WASM AOT/fast-jit（Phase 2，未实机验证）。
+- 嵌入式 Lua 5.4 回退构建（`RM_LUA=lua54`）已做真实游戏 smoke（加载/F1 行/`game.update`/`host.frame`/Forge 共存）；纯计算基准未单独重跑。
+- 钩子回调延迟（含 Lua/native/Forge 同点）尚未做正式基准。
 
-## 8. `rmod_check.py`
+## 7. `rmod_check.py`
 
 ```sh
-python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger
+python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1
 python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 ```
 
-检查项：`mod.ini` 必填/取值/id 与文件夹一致/权限/入口；沙箱禁用全局；`rm.*` 已知性及权限声明；事件名；F1 页名、choice 数量/default、setting id 重复；locales 语言/UTF-8/重复键/缺键警告；`enabled.txt` 未列出警告。退出码：`0` 无错误（可有警告）、`1` 有错误。
+检查：清单字段/版本 semver/依赖范围/冲突/顺序/循环、同层依赖版本匹配、`enabled.txt` 未列出警告；`kind=lua` 入口与 `rm.*` 已知 API/事件/页/设置/本地化；`kind=native` 库文件存在；`permissions` 旧字段警告。退出码：`0` 无错误（可有警告）、`1` 有错误。
 
-## 9. Phase 1 未提供（后续阶段）
+## 8. 距离“真正能用来做模组”还差什么
 
-- `kind=wasm` / `kind=native`；B 原生桌面层；WASM AOT/移动端。
-- F1 独立 **Runtime Mods 管理子视图**（启用/禁用、权限/信任确认、日志/错误页、冲突页）；Phase 1 通过手写 `enabled.txt` opt-in，`rmod_check.py` 静态检查。
-- 托管补丁（`rm.patch_*`）、指令级钩子、`guest.instruction`、扫描/调用、文本/自定义 UI、依赖/版本约束/加载顺序声明、签名/信任清单、崩溃退出码 25 与崩溃归属。
-- Windows LuaJIT 构建（Windows 当前默认 Lua 5.4）、Android/OHOS 实机验证（已加入构建源但未跑真机/模拟器）。
-- Forge hook 回调/WASM host-import 回调基准；LuaJIT `jit=on` 下的限额方案（如需严格安全且高性能，应走 WASM）。
+**现在可以做的**：写 Lua 或 native 脚本/库，声明依赖（ID+版本范围）、加 F1 设置、挂 `game.update`/`game.hit` 等 4 个函数点钩子、订阅 `host.frame`/`host.settings_save`、读写客机 u32、调用完整 Lua stdlib/文件、与 Forge 共存。小型数值/UI/日志/联动 mod 可实际使用。
+
+**仍缺（按对真实模组的影响排序）**：
+
+1. **游戏内 API 覆盖面**：只有 4 个命名点；没有 `rm.guest_call`（调用游戏函数）、`rm.guest_scan`、稳定符号/结构偏移 API；没有 `game.*` 事件（任务/菜单/道具/存档）；没有托管补丁/指令钩子 → 大部分 Forge/数据类模组无法直接迁移。
+2. **B 层的上限能力**：已能加载 `.so/.dll` 并做 F1/钩子/事件/依赖/配置；缺 B 崩溃归属/退出码 25、Windows 实测、B 的本地化/更多 API、B 示例的正式构建目标；B 的深度未超过 C（只多了原生代码与库能力）。
+3. **管理/冲突/诊断 UI**：没有 F1 的 Runtime Mods 管理子视图（启用/禁用/顺序、依赖/冲突/缺失依赖显示、错误日志、REPLACE/短路冲突页）；目前靠 `enabled.txt` + 日志 + `rmod_check`。
+4. **模组作者体验**：没有热重载/启用切换（改 `enabled.txt`/安装后需重启）；没有打包/分发/更新器集成、示例库、教程、8 语言作者文档；`rmod_check` 是启发式而非完整清单 linter；B 没有 pkg-config/CMake 模板。
+5. **移动端/跨平台**：Android/OHOS 的 Lua 5.4 构建已接源但未实机验证；WASM（Phase 2）未做；Windows 默认 Lua 5.4、LuaJIT 未接。
+6. **健壮性**：真实游戏内只验证了 `game.update`/`host.frame`/F1 行桥（无头）；`game.hit` 真实命中、`guest_*` 映射读写、优雅退出未在游戏内验证；B 无崩溃报告；事件在 `game.update` AROUND 内嵌套执行是已知行为。
+
+**建议路线**：先补**管理/冲突 UI + 依赖/启用可视化**与**真实 `game.hit`/客机访问验证** → 再加**补丁/指令钩子/客机调用/扫描 + 更多命名点/游戏事件 + 存档/文件事件**（这一层决定“能做什么 mod”）→ 然后 **Forge/WASM 钩子基准、WASM 强沙箱/重计算（可选，不再作为安全必需）、移动端验证、B 崩溃归属**。沙盒不再是阻塞项：信任模型下，LuaJIT/B 可直接作为可信 mod 的主力。

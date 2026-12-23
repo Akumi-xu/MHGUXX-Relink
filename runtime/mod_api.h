@@ -1,85 +1,80 @@
-// Relink Runtime Mods — public API description (Phase 1: Lua scripts).
+// Relink Runtime Mods — public API description (Phase 1.5: trust model; Lua + native B layer).
 //
-// This header is self-contained so a mod author can copy it alongside a mod; sdk/runtime-mod/mod_api.h
-// is the distributed copy (keep them identical; make test-rmod-sdk checks). The runtime embeds
-// Lua 5.4 (portable/Android/OHOS/desktop fallback) or LuaJIT 2.1 (desktop performance runtime).
-// Native C/WASM mods are later tiers (see docs/RUNTIME-MOD-API.md) and are not loaded yet.
+// Self-contained so a mod author can copy it; sdk/runtime-mod/mod_api.h is the distributed copy
+// (keep them identical; `make test-rmod-sdk` checks).
+//
+// TRUST MODEL (user decision, 2026-12-23): running/enabling a mod means you trust it, as with Minecraft Java
+// mods. There is NO sandbox, NO permission gating, and NO default memory/instruction/time limits. Lua mods get
+// the full Lua/LuaJIT standard library (io/os/debug/package/require/load, etc.), can read/write files, and
+// native (B layer) mods are plain .so/.dll code. `enabled.txt` is the explicit opt-in; a mod you enable is
+// trusted. Error isolation (pcall / hook error containment) still keeps a buggy Lua callback from crashing the
+// host, but it is not a security boundary. Optional developer limits (`memory_max`, `instruction_limit`,
+// `timeout_ms`) default to 0 = unlimited; set them only when debugging runaway loops.
 //
 // A mod is a folder under runtime_mods/ listed in runtime_mods/enabled.txt:
 //
 //   runtime_mods/<id>/mod.ini
-//   runtime_mods/<id>/main.lua
-//   runtime_mods/<id>/locales/<lang>.ini   (optional: en es zh ko ja fr de ru)
-//   runtime_mods/<id>/config.ini           (written by the runtime; F1 Save)
+//   runtime_mods/<id>/main.lua              kind = lua
+//   runtime_mods/<id>/libfoo.so | .dll      kind = native (B layer; desktop; see runtime/mod_native.h)
+//   runtime_mods/<id>/locales/<lang>.ini    optional: en es zh ko ja fr de ru
+//   runtime_mods/<id>/config.ini            written by the runtime on F1 Save
 //
-// mod.ini ([mod] section, INI):
-//   id, name, version, kind = lua, api = 1, game = 1.4.0, lua = main.lua
-//   engine = auto|luajit|lua54   (optional; default auto: LuaJIT on desktop, Lua 5.4 elsewhere)
-//   jit = on|off                 (LuaJIT only; default on. off enforces instruction/wall-clock limits!)
-//   memory_max = 16MiB, instruction_limit = 200000, timeout_ms = 50
-//   permissions = ui.settings, guest.hooks, guest.memory.read, guest.memory.write,
-//                 event.host, event.game, files.mod.read, files.mod.write
-//   game must be "1.4.0" for this build; api must be 1 (the runtime refuses newer).
+// mod.ini:
+//   [mod]
+//   id, name, version (semver MAJOR.MINOR.PATCH[-pre]), kind = lua | native
+//   api = 1, game = 1.4.0, lua = main.lua (lua) / native = libfoo.so (native)
+//   engine = auto|luajit|lua54   (optional; Lua backend, default auto)
+//   jit = on|off|auto            (LuaJIT only; default auto/on; off = interpreter)
+//   memory_max / instruction_limit / timeout_ms  (optional; default 0 = unlimited)
+//   permissions = ...            (legacy, accepted and ignored)
+//   [dependencies]               required: id = range (missing/wrong version/failed load => mod refused)
+//   [optional_dependencies]      absent => fine; present => version must match; loads before dependent
+//   [conflicts]                  present + version matches => mod refused
+//   [load_order]                 after = id, ... / before = id, ... (ordering vs enabled mods; missing ignored)
 //
-// Lua sandbox (Phase 1): base/string/table/math (+utf8 on Lua 5.4) only; no io/os/package/debug/
-// coroutine/ffi; no load/loadfile/dofile/require; `rm` is a read-only userdata. Permissions are
-// enforced by the host at each rm.* call. Errors/timeouts are caught and isolated; after 3 errors a
-// mod's hooks are disabled until restart. Lua is a lightweight script tier, NOT a hard memory
-// sandbox; untrusted or hostile mods belong in the WASM tier. LuaJIT's JIT bypasses count hooks:
-// strict instruction/wall-clock limits only hold with `jit = off` or the Lua 5.4 backend.
+// Version ranges: 1.2.3 (exact), 1.2.x / 1.* (wildcard), >=1.0.0, >1.0.0, <=2.0.0, <2.0.0, =1.0.0,
+//   ^1.2.0, ~1.2.0, intervals [1.0.0,2.0.0) (1.0.0,2.0.0], comma/space = AND, "||" = OR, "*" = any.
+// Load order: required dependencies load first; optional dependencies (when present) and [load_order]
+// constraints are respected; independent mods keep enabled.txt order; cycles fail the involved mods.
+//
+// Lua API (`rm` is a plain table):
+//   rm.api_version() -> 1
+//   rm.log(level, msg) / rm.notify(title, text)
+//   rm.setting_bool/int/choice{ id, page, key, label, help, label_key, help_key, default, choices, choice_keys }
+//       page: mods (default), display, graphics, controls, multiplayer/network, friends, misc, cheats, menu
+//   rm.config_get_bool/int/choice(key)
+//   rm.hook(point, phase, priority, fn [, flags]) -> handle | nil, err
+//   rm.hook_remove(handle)
+//   rm.call_arg(call, index) / rm.call_set_arg(call, index, value)     r0..r3 (0..3), entry stack words (4..7)
+//   rm.call_result(call) / rm.call_set_result(call, value)
+//   rm.call_next(call)         AROUND only; first call runs the rest, later calls return the cached result
+//   rm.call_skip(call, value)  AROUND only
+//   rm.event(name, [priority,] fn) -> handle / rm.event_remove(handle)
+//   rm.guest_read_u32(addr) / rm.guest_write_u32(addr, value)           mapped guest memory only
+//   rm.mod_loaded(id) -> bool / rm.mod_version(id) -> string | nil      dependency & interop queries
+// Constants: rm.BEFORE, rm.AROUND, rm.AFTER, rm.REPLACE, rm.OVERRIDE (5th hook arg: allow REPLACE over an
+// existing Forge/port detour; otherwise REPLACE is refused and recorded as a conflict).
+// Phase 1.5 points: game.update, game.hit, game.monster.apply, game.monster.aggro.
+// Host events: host.frame {name, dt}, host.settings_save {name}. Other names are refused.
+// Phase 2 adds patches, instruction hooks, scan/call, game.* events, text/custom UI, WASM (kind=wasm).
+//
+// Native B layer: include runtime/mod_native.h; export rmod_init(const RmHostApi*) (and optional
+// rmod_shutdown / rmod_last_error). It exposes the same settings/hooks/call/events/guest/mod-query surface.
 #ifndef MHGU_RUNTIME_MOD_API_H
 #define MHGU_RUNTIME_MOD_API_H
 
 #define RM_API_VERSION 1
 #define RM_GAME_VERSION "1.4.0"
 
-// Hook phases passed to rm.hook(point, phase, priority, fn)
+// Hook phases passed to rm.hook(point, phase, priority, fn) and native hook_add.
 enum {
-    RM_HOOK_BEFORE = 1,  // all run before the original; may change arguments
-    RM_HOOK_AROUND = 2,  // middleware chain; call rm.call_next(call) to continue (once; later calls cached)
-    RM_HOOK_AFTER = 3,   // all run after the result; reverse order; run even after short-circuit/REPLACE
-    RM_HOOK_REPLACE = 4, // exclusive replacement; no next; conflict if another REPLACE exists
+    RM_HOOK_BEFORE = 1,  // all run before the original; may change arguments; higher priority first
+    RM_HOOK_AROUND = 2,  // middleware chain; call_next(call) to continue (once; later calls cached); higher priority outer
+    RM_HOOK_AFTER = 3,   // all run after the result; lower priority first; run even after short-circuit/REPLACE/error
+    RM_HOOK_REPLACE = 4, // exclusive replacement; no next; second REPLACE is a conflict
 };
 
-// 5th argument to rm.hook(point, phase, priority, fn, flags): allow REPLACE over an existing
-// Forge/port detour (otherwise REFUSED to protect Forge/port hooks; see docs).
+// 5th argument to rm.hook(..., flags) / native hook_add flags: allow REPLACE over an existing Forge/port detour.
 #define RM_HOOK_OVERRIDE 1u
 
-// Permission names (manifest `permissions`), enforced by the host:
-//   ui.settings            rm.setting_bool / setting_int / setting_choice
-//   guest.hooks            rm.hook / rm.hook_remove
-//   guest.memory.read      rm.guest_read_u32
-//   guest.memory.write     rm.guest_write_u32
-//   event.host             rm.event("host.frame" | "host.settings_save", ...)
-//   event.game             reserved for game.* events (Phase 2; subscriptions are refused in Phase 1)
-// Named points in Phase 1 (MHGU 1.4.0):
-//   game.update           sApp frame update entry (wraps the Forge frame_update detour)
-//   game.hit              hit dispatch (fn_hit; wraps the port hitsync detour)
-//   game.monster.apply    monster update applies this update's hits (wraps partsync/hitsync)
-//   game.monster.aggro    monster aggro call
-// Host events in Phase 1: host.frame {name, dt}, host.settings_save {name}. Other host.*/game.* names are
-// refused at rm.event() in Phase 1; event.game is reserved for Phase 2.
-// Hook arguments: up to 4 register words r0..r3 (call_arg indices 0..3) plus stack words from index 4.
-// Result: r0 (call_result / call_set_result). Full register/float/64-bit helpers are planned.
-//
-// rm.* (Lua):
-//   rm.api_version() -> integer (1)
-//   rm.log(level, msg)                       log line under [rm:<id>]
-//   rm.notify(title, text)                   overlay notice
-//   rm.setting_bool{id,page,key,label,help,label_key,help_key,default}
-//   rm.setting_int{id,page,key,label,help,label_key,help_key,default}
-//   rm.setting_choice{id,page,key,label,help,label_key,help_key,choices={...},choice_keys={...},default}
-//       page: "mods" (default), "display", "graphics", "controls", "multiplayer", "friends", "misc", "cheats", "menu"
-//       label/help fall back to English; *_key looks up locales/<lang>.ini (key=text)
-//   rm.config_get_bool(key) / rm.config_get_int(key) / rm.config_get_choice(key)
-//   rm.hook(point, phase, priority, fn [, flags]) -> handle | nil, err
-//   rm.hook_remove(handle)
-//   rm.call_arg(call, index) / rm.call_set_arg(call, index, value)           returns value / true
-//   rm.call_result(call) / rm.call_set_result(call, value)
-//   rm.call_next(call)                        AROUND only; first call runs the rest, later calls return cached result
-//   rm.call_skip(call, value)                 set result (in AROUND/REPLACE; used when not calling next)
-//   rm.event(name, [priority,] fn) -> handle  host.frame / host.settings_save (host.*); game.* reserved (Phase 2)
-//   rm.event_remove(handle)
-//   rm.guest_read_u32(addr) / rm.guest_write_u32(addr, value)                mapped guest memory, permissions
-// Phase 2 adds managed patches, instruction hooks, guest scan/call, custom UI, text settings, etc.
 #endif
