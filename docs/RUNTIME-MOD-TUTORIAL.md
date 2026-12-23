@@ -188,7 +188,7 @@ before = other
 
 - **纯计算**（同负载）：LuaJIT **5.1 ns/iter**；WASM Fast-JIT **6.1–6.9**；Forge JIT **13.3–14.0**；Lua 5.4 52–57；WASM interp 63–68；Forge 解释器 78.5。计算密集型优先 LuaJIT（桌面）或 WASM Fast-JIT/AOT；Lua 5.4/interp 明显慢，适合逻辑/配置类。
 - **入口钩子回调**（真实游戏同 harness，`benchmarks/README.md`）：base `guest_call` 46 ns；Forge detour +57–63 ns；**RM native +62–64 ns（与 Forge 持平）**；RM WASM AOT +~128；RM Lua +~142–156；RM WASM Fast-JIT +~161。需要最低回调延迟选 **native**；Lua 便于开发；WASM 跨平台/可移植，AOT 优于 Fast-JIT（回退/跨平台用 `.wasm`）。
-- **运行限制**（P2 已提高，独立于 Forge）：mods 128、hooks 4096、events 512、settings 2048、patches 256（每补丁 ≤64B，总原始字节 16384）、instruction hooks 512、UI panels 32、conflicts 256、known 256；RM 的 forced-interpret/动态 ranges 不占 Forge/端口共享 2048 hooks/1024 interp/2048 kept/2048 ranges。Forge 插件仍受其自身 128 模块、2048 hooks、1024 interp、2048 kept、2048 ranges 限制。对比表见 [`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
+- **运行限制（P3：无固定数量 cap）**：mods、入口钩子、事件、F1 设置、托管补丁、指令钩子、UI 面板、known/冲突均为**动态向量**（按需堆增长，只受内存限制；实测同进程 200 mods / 5000 hooks / 2000 settings / 1000 events / 1000 insns / 300 patches / 100 panels）。少量结构性上限：环绕嵌套 128、调用栈 64、单补丁 64B（总原始字节动态）、`main.lua` 1MiB、依赖声明 64/load_order 32。RM 的 forced-interpret/动态 ranges 不占 Forge/端口共享 2048 hooks/1024 interp/2048 kept/2048 ranges；Forge 插件仍受其自身 128 模块（≤126 插件）、2048 hooks 等限制。对比表见 [`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
 - 建议：能用命名点/入口钩子就别用指令钩子；能 native 就 native；Lua 里避免每帧字符串拼接/大表；WASM 回调里避免重复分配；UI 回调每帧执行，保持轻量。
 
 ## 13. 从 Forge 迁移（不桥接，可共存）

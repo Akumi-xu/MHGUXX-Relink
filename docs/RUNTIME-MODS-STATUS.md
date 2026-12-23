@@ -43,7 +43,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**325 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 325/0）
+- `make test-runtime-mod`：**330 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 330/0）
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）

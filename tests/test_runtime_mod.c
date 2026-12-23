@@ -119,7 +119,7 @@ static void locale(const char *id, const char *lang, const char *text) {
 
 static void start(const char *const *ids, int n) {
     runtime_mods_shutdown();
-    char body[1024] = "";
+    char body[8192] = "";
     for (int i = 0; i < n; i++) {
         strncat(body, ids[i], sizeof body - strlen(body) - 2);
         strncat(body, "\n", sizeof body - strlen(body) - 2);
@@ -131,12 +131,12 @@ static void start(const char *const *ids, int n) {
 static void stop(void) { runtime_mods_shutdown(); }
 
 typedef struct {
-    RmUiRow rows[512];
+    RmUiRow rows[1024];
     int n;
 } Rows;
 static void collect(void *ctx, const RmUiRow *r) {
     Rows *b = (Rows *)ctx;
-    if (b->n < 512) b->rows[b->n++] = *r;
+    if (b->n < 1024) b->rows[b->n++] = *r;
 }
 static const RmUiRow *row_find(Rows *b, const char *id) {
     for (int i = 0; i < b->n; i++)
@@ -283,10 +283,12 @@ static const char *LUA_UI =
     "if not h then error(e) end\n";
 
 static const char *LUA_LIMITS =
-    "for i=1,1000 do local h,e=rm.hook('game.hit', rm.BEFORE, i % 97, function() end); if not h then error(e) end end\n"
-    "for i=1,300 do local s,e=rm.setting_int{id='s'..i,label='S'..i,default=i}; if not s then error(e) end end\n"
-    "for i=1,200 do local ev,e=rm.event('host.frame', function() end); if not ev then error(e) end end\n"
-    "for i=1,100 do local ih,e=rm.hook_insn(0x267254, 1, 0, function() end); if not ih then error(e) end end\n";
+    "for i=1,5000 do local h,e=rm.hook('game.hit', rm.BEFORE, i % 97, function() end); if not h then error(e) end end\n"
+    "for i=1,2000 do local s,e=rm.setting_int{id='s'..i,label='S'..i,default=i}; if not s then error(e) end end\n"
+    "for i=1,1000 do local ev,e=rm.event('host.frame', function() end); if not ev then error(e) end end\n"
+    "for i=1,1000 do local ih,e=rm.hook_insn(0x267254, 1, 0, function() end); if not ih then error(e) end end\n"
+    "for i=1,300 do local ph,e=rm.patch_add(0x10000000 + i, string.char((i % 250) + 1), 'p'..i); if not ph then error(e) end end\n"
+    "for i=1,100 do local p,e=rm.ui_panel('P'..i, function() end); if not p then error(e) end end\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -971,36 +973,42 @@ static double test_ui_slider(const char *l, double v, double mn, double mx, doub
 static int test_ui_input(const char *l, char *buf, int size) { (void)l; if (buf && size > 6) snprintf(buf, (size_t)size, "typed"); return 1; }
 static int test_ui_select(const char *l, const char *opts, int index) { (void)l; (void)opts; (void)index; return 2; }
 static void test_limits(void) {
-    printf("\n== raised limits: 40 mods, 1000 hooks, 300 settings, 200 events, 100 instruction hooks ==\n");
-    for (int i = 0; i < 40; i++) {
+    printf("\n== dynamic (no fixed caps): 200 mods, 5000 hooks, 2000 settings, 1000 events, 1000 insns, 300 patches, 100 panels ==\n");
+    for (int i = 0; i < 200; i++) {
         char id[32];
-        snprintf(id, sizeof id, "lim-mod-%02d", i);
+        snprintf(id, sizeof id, "lim-mod-%03d", i);
         mod(id, "", "rm.setting_bool{id='x',label='X',default=true}\n");
     }
     const char *ids[] = {"limits"};
     start(ids, 1);
-    printf("limits: loaded=%d failed=%d err=%s hooks=%d settings=%d events=%d insns=%d\n", runtime_mods_loaded_count(),
-           runtime_mods_failed_count(), runtime_mods_last_init_error(), runtime_mods_hook_count(),
-           runtime_mods_setting_count(), runtime_mods_event_count(), runtime_mods_insn_count());
+    printf("limits: loaded=%d failed=%d err=%s hooks=%d settings=%d events=%d insns=%d patches=%d panels=%d\n",
+           runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error(), runtime_mods_hook_count(),
+           runtime_mods_setting_count(), runtime_mods_event_count(), runtime_mods_insn_count(), runtime_mods_patch_count(),
+           runtime_mods_ui_panel_count());
     CHECK(runtime_mods_loaded_count() == 1);
     CHECK(runtime_mods_failed_count() == 0);
-    CHECK(runtime_mods_hook_count() == 1000);
-    CHECK(runtime_mods_setting_count() == 300);
-    CHECK(runtime_mods_event_count() == 200);
-    CHECK(runtime_mods_insn_count() == 100);
+    CHECK(runtime_mods_hook_count() == 5000);
+    CHECK(runtime_mods_setting_count() == 2000);
+    CHECK(runtime_mods_event_count() == 1000);
+    CHECK(runtime_mods_insn_count() == 1000);
+    CHECK(runtime_mods_patch_count() == 300);
+    CHECK(runtime_mods_ui_panel_count() == 100);
+    CHECK(hit_call(5, 3, 2) == 23);  // 5000 BEFORE hooks run through the dynamic list; original result unchanged
+    CHECK(runtime_mods_error_count("limits") == 0);
     stop();
-    const char *mids[40];
-    char names[40][32];
-    for (int i = 0; i < 40; i++) {
-        snprintf(names[i], sizeof names[i], "lim-mod-%02d", i);
+    CHECK(runtime_mods_patch_count() == 0 && runtime_mods_insn_count() == 0 && runtime_mods_ui_panel_count() == 0);
+    const char *mids[200];
+    char names[200][32];
+    for (int i = 0; i < 200; i++) {
+        snprintf(names[i], sizeof names[i], "lim-mod-%03d", i);
         mids[i] = names[i];
     }
-    start(mids, 40);
-    printf("limits: 40 mods loaded=%d failed=%d settings=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+    start(mids, 200);
+    printf("limits: 200 mods loaded=%d failed=%d settings=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
            runtime_mods_setting_count(), runtime_mods_last_init_error());
-    CHECK(runtime_mods_loaded_count() == 40);
+    CHECK(runtime_mods_loaded_count() == 200);
     CHECK(runtime_mods_failed_count() == 0);
-    CHECK(runtime_mods_setting_count() == 40);
+    CHECK(runtime_mods_setting_count() == 200);
     stop();
 }
 

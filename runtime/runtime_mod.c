@@ -42,14 +42,9 @@
 #define RM_NATIVE_DESKTOP 1
 #endif
 
-#define RM_MAX_MODS 128
-#define RM_MAX_HOOKS 4096
-#define RM_MAX_SETTINGS 2048
-#define RM_MAX_EVENTS 512
-#define RM_MAX_CONFLICTS 256
-#define RM_MAX_CALL_DEPTH 32
-#define RM_MAX_AROUND 64
-#define RM_MAX_FILE (256 * 1024)
+#define RM_MAX_CALL_DEPTH 64
+#define RM_MAX_AROUND 128
+#define RM_MAX_FILE (1024 * 1024)
 #define RM_ERROR_LIMIT 3
 
 typedef struct {
@@ -125,7 +120,6 @@ typedef struct {
     int id;
 } RmPoint;
 
-#define RM_MAX_KNOWN 256
 typedef struct {
     char id[48];
     char name[64];
@@ -137,9 +131,7 @@ typedef struct {
     char deps[220];    // required/optional/conflict declarations, for the management view
 } RmKnown;
 
-#define RM_MAX_PATCHES 256
 #define RM_MAX_PATCH_LEN 64
-#define RM_MAX_PATCH_ORIG (RM_MAX_PATCHES * RM_MAX_PATCH_LEN)
 
 typedef struct {
     int active;
@@ -156,7 +148,6 @@ typedef struct {
     uint8_t orig;
 } RmPatchOrig;
 
-#define RM_MAX_INSNS 512
 typedef struct {
     int active;
     RmMod *mod;
@@ -169,7 +160,6 @@ typedef struct {
     void *nfn, *nuser, *wfn;
 } RmInsnHook;
 
-#define RM_MAX_UI_PANELS 32
 typedef struct {
     int active;
     RmMod *mod;
@@ -185,26 +175,17 @@ struct RmHost {
     char dir[PATH_MAX];
     char port_version[64];
     RmPoint points[8];
-    RmMod mods[RM_MAX_MODS];
-    int nmods;
-    RmSetting settings[RM_MAX_SETTINGS];
-    int nsettings;
-    RmHook hooks[RM_MAX_HOOKS];
-    int nhooks;
-    RmInsnHook insns[RM_MAX_INSNS];
-    int ninsns;
-    RmUiPanel panels[RM_MAX_UI_PANELS];
-    int npanels;
-    RmEvent events[RM_MAX_EVENTS];
-    int nevents;
-    RmKnown known[RM_MAX_KNOWN];
-    int nknown;
-    RmPatch patches[RM_MAX_PATCHES];
-    int npatches;
-    RmPatchOrig patch_orig[RM_MAX_PATCH_ORIG];
-    int npatch_orig;
-    RmConflict conflicts[RM_MAX_CONFLICTS];
-    int nconflicts;
+    // Dynamic vectors (Phase 3): no fixed mod/hook/event/setting/... caps; grow on demand (memory-bound).
+    RmMod **mods; int nmods, cap_mods;
+    RmSetting **settings; int nsettings, cap_settings;
+    RmHook **hooks; int nhooks, cap_hooks;
+    RmInsnHook **insns; int ninsns, cap_insns;
+    RmUiPanel **panels; int npanels, cap_panels;
+    RmEvent **events; int nevents, cap_events;
+    RmKnown **known; int nknown, cap_known;
+    RmPatch **patches; int npatches, cap_patches;
+    RmPatchOrig *patch_orig; int npatch_orig, cap_patch_orig;
+    RmConflict **conflicts; int nconflicts, cap_conflicts;
     uint64_t next_seq;
     uint64_t next_call_id;
     RmCall *call_stack[RM_MAX_CALL_DEPTH];
@@ -224,6 +205,33 @@ struct RmHost {
 
 static RmHost g_host;
 static RmHost *H = &g_host;
+
+static void set_error(const char *fmt, ...);
+
+// Append a zeroed element to a pointer vector (arr is T**; n/cap are its count/capacity); NULL on OOM.
+static void *vec_new(void ***arr, int *n, int *cap, size_t sz) {
+    if (*n >= *cap) {
+        int nc = *cap ? *cap * 2 : 16;
+        void **na = realloc(*arr, (size_t)nc * sizeof *na);
+        if (!na) { set_error("out of memory"); return NULL; }
+        *arr = na;
+        *cap = nc;
+    }
+    void *p = calloc(1, sz);
+    if (!p) { set_error("out of memory"); return NULL; }
+    (*arr)[(*n)++] = p;
+    return p;
+}
+static void *vec_grow_contig(void **arr, int *n, int *cap, size_t elem_sz) {
+    if (*n >= *cap) {
+        int nc = *cap ? *cap * 2 : 64;
+        void *na = realloc(*arr, (size_t)nc * elem_sz);
+        if (!na) { set_error("out of memory"); return NULL; }
+        *arr = na;
+        *cap = nc;
+    }
+    return (char *)*arr + (size_t)(*n) * elem_sz;  // caller increments n
+}
 extern uint32_t (*g_interp_insn_hook)(Cpu *c, uint32_t pc);                // in interp.c: BEFORE
 extern uint32_t (*g_interp_insn_after)(Cpu *c, uint32_t pc, uint32_t next);  // in interp.c: AFTER (next override)
 extern int (*g_interp_insn_need_interp)(uint32_t entry);                     // in interp.c: per-function JIT bypass
@@ -419,7 +427,7 @@ static const char *hook_name(uint32_t addr) {
 
 static int find_setting_idx(const char *row_id) {
     for (int i = 0; i < H->nsettings; i++) {
-        RmSetting *s = &H->settings[i];
+        RmSetting *s = H->settings[i];
         if (!s->active) continue;
         char id[96];
         snprintf(id, sizeof id, "rm.%s.%s", s->mod->id, s->spec.id);
@@ -430,7 +438,7 @@ static int find_setting_idx(const char *row_id) {
 
 static RmSetting *find_setting_key(RmMod *mod, const char *key) {
     for (int i = 0; i < H->nsettings; i++) {
-        RmSetting *s = &H->settings[i];
+        RmSetting *s = H->settings[i];
         if (s->active && s->mod == mod && !strcmp(s->spec.key, key)) return s;
     }
     return NULL;
@@ -444,7 +452,7 @@ static void choice_set(RmSetting *s, int idx) {
 
 static void snapshot_mod_settings(RmMod *mod) {
     for (int i = 0; i < H->nsettings; i++) {
-        RmSetting *s = &H->settings[i];
+        RmSetting *s = H->settings[i];
         if (!s->active || s->mod != mod) continue;
         s->bsaved = s->bval;
         s->isaved = s->ival;
@@ -485,7 +493,7 @@ static void apply_config(RmMod *mod) {
 static int save_mod_config(RmMod *mod) {
     int count = 0;
     for (int i = 0; i < H->nsettings; i++)
-        if (H->settings[i].active && H->settings[i].mod == mod) count++;
+        if (H->settings[i]->active && H->settings[i]->mod == mod) count++;
     if (!count) return 0;
     char path[PATH_MAX], tmp[PATH_MAX];
     snprintf(path, sizeof path, "%s/config.ini", mod->dir);
@@ -496,7 +504,7 @@ static int save_mod_config(RmMod *mod) {
         return -1;
     }
     for (int i = 0; i < H->nsettings; i++) {
-        RmSetting *s = &H->settings[i];
+        RmSetting *s = H->settings[i];
         if (!s->active || s->mod != mod || s->spec.kind == RM_SET_ACTION) continue;
         if (s->spec.kind == RM_SET_BOOL) fprintf(f, "%s=%s\n", s->spec.key, s->bval ? "true" : "false");
         else if (s->spec.kind == RM_SET_INT) fprintf(f, "%s=%ld\n", s->spec.key, s->ival);
@@ -518,7 +526,7 @@ static int save_mod_config(RmMod *mod) {
 
 static int settings_dirty(void) {
     for (int i = 0; i < H->nsettings; i++) {
-        RmSetting *s = &H->settings[i];
+        RmSetting *s = H->settings[i];
         if (!s->active || s->spec.kind == RM_SET_ACTION) continue;
         if (s->spec.kind == RM_SET_BOOL) { if (s->bval != s->bsaved) return 1; }
         else if (s->spec.kind == RM_SET_INT) { if (s->ival != s->isaved) return 1; }
@@ -531,7 +539,7 @@ static int settings_dirty(void) {
 
 static int settings_save(void) {
     for (int i = 0; i < H->nmods; i++) {
-        RmMod *m = &H->mods[i];
+        RmMod *m = H->mods[i];
         if (!m->active) continue;
         if (save_mod_config(m) != 0) return -1;
         snapshot_mod_settings(m);
@@ -542,7 +550,7 @@ static int settings_save(void) {
 
 static int settings_reset_page(int page) {
     for (int i = 0; i < H->nsettings; i++) {
-        RmSetting *s = &H->settings[i];
+        RmSetting *s = H->settings[i];
         if (!s->active || s->page_index != page || s->spec.kind == RM_SET_ACTION) continue;
         s->bval = s->bdef;
         s->ival = s->idef;
@@ -555,7 +563,7 @@ static int settings_reset_page(int page) {
 
 static void settings_discard(void) {
     for (int i = 0; i < H->nsettings; i++) {
-        RmSetting *s = &H->settings[i];
+        RmSetting *s = H->settings[i];
         if (!s->active || s->spec.kind == RM_SET_ACTION) continue;
         s->bval = s->bsaved;
         s->ival = s->isaved;
@@ -572,7 +580,7 @@ static void rm_manage_toggle(const char *id);
 static void settings_adjust(const char *row_id, int delta) {
     int i = settings_find_row(row_id);
     if (i < 0) return;
-    RmSetting *s = &H->settings[i];
+    RmSetting *s = H->settings[i];
     if (s->spec.kind == RM_SET_BOOL) s->bval = delta > 0 ? 1 : 0;
     else if (s->spec.kind == RM_SET_INT) s->ival += delta;
     else if (s->spec.kind == RM_SET_CHOICE) {
@@ -588,7 +596,7 @@ static void settings_activate(const char *row_id) {
     }
     int i = settings_find_row(row_id);
     if (i < 0) return;
-    RmSetting *s = &H->settings[i];
+    RmSetting *s = H->settings[i];
     if (s->spec.kind == RM_SET_BOOL) s->bval = !s->bval;
     else if (s->spec.kind == RM_SET_ACTION && s->spec.is_wasm_action && s->spec.wfn) {
         char err[300] = "";
@@ -624,7 +632,7 @@ static void settings_activate(const char *row_id) {
 
 static RmSetting *setting_by_row(const char *row_id) {
     int i = settings_find_row(row_id);
-    return i >= 0 ? &H->settings[i] : NULL;
+    return i >= 0 ? H->settings[i] : NULL;
 }
 static double settings_get_float(const char *row_id) {
     RmSetting *s = setting_by_row(row_id);
@@ -652,19 +660,19 @@ static int settings_set_text(const char *row_id, const char *text) {
 static void settings_set_choice(const char *row_id, int index) {
     int i = settings_find_row(row_id);
     if (i < 0) return;
-    RmSetting *s = &H->settings[i];
+    RmSetting *s = H->settings[i];
     if (s->spec.kind == RM_SET_CHOICE) choice_set(s, index);
 }
 
 static RmKnown *known_find(const char *id) {
     for (int i = 0; i < H->nknown; i++)
-        if (!strcmp(H->known[i].id, id)) return &H->known[i];
+        if (!strcmp(H->known[i]->id, id)) return H->known[i];
     return NULL;
 }
 
 static int known_any_pending(void) {
     for (int i = 0; i < H->nknown; i++)
-        if (H->known[i].enabled != H->known[i].boot_enabled) return 1;
+        if (H->known[i]->enabled != H->known[i]->boot_enabled) return 1;
     return 0;
 }
 
@@ -734,7 +742,7 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     emit_manage_row(emit, ctx, "rm.manage.header", settings_text(language, "Runtime Mods"), "", 0);
     if (known_any_pending()) emit_manage_row(emit, ctx, "rm.manage.pending", settings_text(language, "* Restart required"), "", 0);
     for (int i = 0; i < H->nknown; i++) {
-        RmKnown *k = &H->known[i];
+        RmKnown *k = H->known[i];
         char title[200], id[96];
         snprintf(title, sizeof title, "%s%s%s", k->name, k->failed ? " - " : "", k->failed ? settings_text(language, "Failed") : "");
         char help[512];
@@ -755,10 +763,10 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
         emit_manage_row(emit, ctx, "rm.manage.no_conflicts", settings_text(language, "No conflicts found"), "", 0);
     } else {
         for (int i = 0; i < H->nconflicts; i++) {
-            if (!H->conflicts[i].active) continue;
+            if (!H->conflicts[i]->active) continue;
             char id[64];
             snprintf(id, sizeof id, "rm.manage.conflict.%d", i);
-            emit_manage_row(emit, ctx, id, H->conflicts[i].detail, H->conflicts[i].detail, 0);
+            emit_manage_row(emit, ctx, id, H->conflicts[i]->detail, H->conflicts[i]->detail, 0);
         }
     }
     if (H->nfailed > 0 || runtime_mods_last_init_error()[0]) {
@@ -774,11 +782,11 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
         return;
     }
     for (int mi = 0; mi < H->nmods; mi++) {
-        RmMod *m = &H->mods[mi];
+        RmMod *m = H->mods[mi];
         if (!m->active) continue;
         int has = 0;
         for (int i = 0; i < H->nsettings; i++)
-            if (H->settings[i].active && H->settings[i].mod == m && H->settings[i].page_index == page) has = 1;
+            if (H->settings[i]->active && H->settings[i]->mod == m && H->settings[i]->page_index == page) has = 1;
         if (!has) continue;
         RmUiRow header;
         memset(&header, 0, sizeof header);
@@ -789,7 +797,7 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
         header.enabled = 0;
         emit(ctx, &header);
         for (int i = 0; i < H->nsettings; i++) {
-            RmSetting *s = &H->settings[i];
+            RmSetting *s = H->settings[i];
             if (!s->active || s->mod != m || s->page_index != page) continue;
             RmUiRow row;
             memset(&row, 0, sizeof row);
@@ -857,18 +865,17 @@ static const RmUiOps g_ui_ops = {ui_rows, settings_adjust, settings_activate, se
 // ----------------------------------------------------------------------------- settings / config API (Lua)
 
 int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot) {
-    if (H->nsettings >= RM_MAX_SETTINGS) { set_error("too many runtime-mod settings"); return -1; }
     int page = rm_ui_page_index(spec->page[0] ? spec->page : "mods");
     if (page < 0) { set_error("unknown settings page '%s'", spec->page); return -1; }
     for (int i = 0; i < H->nsettings; i++) {
-        RmSetting *s = &H->settings[i];
+        RmSetting *s = H->settings[i];
         if (s->active && s->mod == mod && !strcmp(s->spec.id, spec->id)) {
             set_error("duplicate setting id: %s", spec->id);
             return -1;
         }
     }
-    RmSetting *s = &H->settings[H->nsettings++];
-    memset(s, 0, sizeof *s);
+    RmSetting *s = vec_new((void ***)&H->settings, &H->nsettings, &H->cap_settings, sizeof *s);
+    if (!s) return -1;
     s->active = 1;
     s->mod = mod;
     s->spec = *spec;
@@ -924,7 +931,7 @@ int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot) {
 int rm_host_setting_locale(RmMod *mod, const char *id, const char *label_key, const char *help_key) {
     if (!mod || !id || !*id) { set_error("setting_locale: id required"); return -1; }
     for (int i = 0; i < H->nsettings; i++) {
-        RmSetting *s = &H->settings[i];
+        RmSetting *s = H->settings[i];
         if (!s->active || s->mod != mod || strcmp(s->spec.id, id)) continue;
         if (label_key) {
             if (strlen(label_key) >= sizeof s->spec.label_key) { set_error("setting_locale: label_key too long"); return -1; }
@@ -965,10 +972,9 @@ static int event_add_core(RmMod *mod, const char *name, int priority, int fn_ref
         set_error("unknown or unavailable event '%s' (host.frame, host.settings_save, and the named game.* points are)", name);
         return -1;
     }
-    if (H->nevents >= RM_MAX_EVENTS) { set_error("too many event subscriptions"); return -1; }
-    int slot = H->nevents++;
-    RmEvent *ev = &H->events[slot];
-    memset(ev, 0, sizeof *ev);
+    int slot = H->nevents;
+    RmEvent *ev = vec_new((void ***)&H->events, &H->nevents, &H->cap_events, sizeof *ev);
+    if (!ev) return -1;
     ev->active = 1;
     ev->mod = mod;
     ev->priority = priority;
@@ -990,7 +996,7 @@ int rm_host_event_add(RmMod *mod, const char *name, int priority, int fn_ref, in
 
 int rm_host_event_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->nevents) { set_error("invalid event handle"); return -1; }
-    RmEvent *ev = &H->events[handle - 1];
+    RmEvent *ev = H->events[handle - 1];
     if (!ev->active || ev->mod != mod) { set_error("invalid event handle"); return -1; }
     ev->active = 0;
     return 0;
@@ -1016,10 +1022,10 @@ int runtime_mods_events_drain(void) {
         H->q_head = (H->q_head + 1) % (int)(sizeof H->event_q / sizeof H->event_q[0]);
         H->q_count--;
         drained++;
-        RmEvent *list[RM_MAX_EVENTS];
+        RmEvent **list = __builtin_alloca((size_t)(H->nevents ? H->nevents : 1) * sizeof *list);
         int n = 0;
         for (int i = 0; i < H->nevents; i++) {
-            RmEvent *ev = &H->events[i];
+            RmEvent *ev = H->events[i];
             if (ev->active && ev->mod->active && !ev->mod->hooks_disabled && !strcmp(ev->name, name)) list[n++] = ev;
         }
         for (int i = 0; i < n; i++)
@@ -1092,19 +1098,19 @@ void rm_host_log(RmMod *mod, int level, const char *msg) {
 int runtime_mod_hook_has(uint32_t addr) {
     if (!H->active) return 0;
     for (int i = 0; i < H->nhooks; i++)
-        if (H->hooks[i].active && H->hooks[i].addr == addr) return 1;
+        if (H->hooks[i]->active && H->hooks[i]->addr == addr) return 1;
     if (H->nevents) {
         RmPoint *p = point_by_addr(addr);
         if (p)
             for (int i = 0; i < H->nevents; i++)
-                if (H->events[i].active && H->events[i].mod->active && !strcmp(H->events[i].name, p->name)) return 1;
+                if (H->events[i]->active && H->events[i]->mod->active && !strcmp(H->events[i]->name, p->name)) return 1;
     }
     return 0;
 }
 
 static void record_conflict(int kind, const char *detail) {
-    if (H->nconflicts >= RM_MAX_CONFLICTS) return;
-    RmConflict *c = &H->conflicts[H->nconflicts++];
+    RmConflict *c = vec_new((void ***)&H->conflicts, &H->nconflicts, &H->cap_conflicts, sizeof *c);
+    if (!c) return;
     c->active = 1;
     c->kind = kind;
     snprintf(c->detail, sizeof c->detail, "%.239s", detail ? detail : "");
@@ -1116,11 +1122,10 @@ static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *
     if (!mod || !addr) { set_error("invalid hook target"); return -1; }
     if (phase < RM_HOOK_BEFORE || phase > RM_HOOK_REPLACE) { set_error("invalid hook phase"); return -1; }
     if (priority < -1000000 || priority > 1000000) priority = priority < 0 ? -1000000 : 1000000;
-    if (H->nhooks >= RM_MAX_HOOKS) { set_error("too many runtime-mod hooks"); return -1; }
     const char *name = pname ? pname : hook_name(addr);
     if (phase == RM_HOOK_REPLACE) {
         for (int i = 0; i < H->nhooks; i++) {
-            RmHook *o = &H->hooks[i];
+            RmHook *o = H->hooks[i];
             if (!o->active || o->phase != RM_HOOK_REPLACE || o->addr != addr) continue;
             char d[200];
             snprintf(d, sizeof d, "REPLACE conflict at %s: %s already replaces it; %s rejected", name, o->mod->id, mod->id);
@@ -1139,9 +1144,9 @@ static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *
             record_conflict(RM_CONFLICT_REPLACE_DETOUR, d);
         }
     }
-    int slot = H->nhooks++;
-    RmHook *hk = &H->hooks[slot];
-    memset(hk, 0, sizeof *hk);
+    int slot = H->nhooks;
+    RmHook *hk = vec_new((void ***)&H->hooks, &H->nhooks, &H->cap_hooks, sizeof *hk);
+    if (!hk) return -1;
     hk->active = 1;
     hk->slot = slot;
     hk->mod = mod;
@@ -1175,7 +1180,7 @@ int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, in
 
 int rm_host_hook_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->nhooks) { set_error("invalid hook handle"); return -1; }
-    RmHook *hk = &H->hooks[handle - 1];
+    RmHook *hk = H->hooks[handle - 1];
     if (!hk->active || hk->mod != mod) { set_error("invalid hook handle"); return -1; }
     hk->active = 0;
     fnhook_rm_update(hk->addr);
@@ -1195,14 +1200,14 @@ static uint32_t runtime_mod_insn_after(Cpu *c, uint32_t pc, uint32_t next) {
 }
 int runtime_mod_insn_active_at(uint32_t pc) {
     for (int i = 0; i < H->ninsns; i++) {
-        RmInsnHook *ih = &H->insns[i];
+        RmInsnHook *ih = H->insns[i];
         if (ih->active && pc >= ih->fn_lo && pc < ih->fn_hi) return 1;
     }
     return 0;
 }
 int runtime_mod_force_interp(uint32_t entry) {
     for (int i = 0; i < H->ninsns; i++) {
-        RmInsnHook *ih = &H->insns[i];
+        RmInsnHook *ih = H->insns[i];
         if (ih->active && ih->fn_lo == entry) return 1;
     }
     return 0;
@@ -1213,9 +1218,9 @@ static void insn_update_ptr(void) {
     g_interp_insn_need_interp = NULL;
     int any = 0;
     for (int i = 0; i < H->ninsns; i++) {
-        if (!H->insns[i].active) continue;
+        if (!H->insns[i]->active) continue;
         any = 1;
-        if (H->insns[i].phase == RM_HOOK_AFTER) g_interp_insn_after = runtime_mod_insn_after;
+        if (H->insns[i]->phase == RM_HOOK_AFTER) g_interp_insn_after = runtime_mod_insn_after;
         else g_interp_insn_hook = runtime_mod_insn_before;
     }
     if (any) g_interp_insn_need_interp = runtime_mod_insn_active_at;
@@ -1227,16 +1232,14 @@ int rm_host_insn_add(RmMod *mod, uint32_t addr, int phase, int priority, int fn_
     if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("insn hook: %08x is not a recompiled function address", addr); return -1; }
     if (!patch_addr_in_code(addr)) { set_error("insn hook: %08x is not game code", addr); return -1; }
     if (priority < -1000000 || priority > 1000000) priority = priority < 0 ? -1000000 : 1000000;
-    int slot = -1;
-    for (int i = 0; i < H->ninsns; i++) if (!H->insns[i].active) { slot = i; break; }
-    if (slot < 0) { if (H->ninsns >= RM_MAX_INSNS) { set_error("too many instruction hooks"); return -1; } slot = H->ninsns++; }
     uint32_t next = 0, entry = dispatch_function_at(addr, &next);
     if (!entry) { set_error("insn hook: no function entry holds %08x", addr); return -1; }
     Module *m = &g_modules[addr >= SDK_BASE ? 1 : 0];
     uint32_t end = next ? next : m->base + m->text_off + m->text_size;
     interp_add_range(entry, end);  // RM's own forced-interpret range: no dispatch_interpret slots/stubs/hook slots
-    RmInsnHook *ih = &H->insns[slot];
-    memset(ih, 0, sizeof *ih);
+    int slot = H->ninsns;
+    RmInsnHook *ih = vec_new((void ***)&H->insns, &H->ninsns, &H->cap_insns, sizeof *ih);
+    if (!ih) return -1;
     ih->active = 1; ih->mod = mod; ih->addr = addr; ih->fn_lo = entry; ih->fn_hi = end; ih->phase = phase; ih->priority = priority; ih->seq = ++H->next_seq;
     ih->fn_ref = fn_ref; ih->is_native = is_native; ih->is_wasm = is_wasm; ih->nfn = nfn; ih->nuser = nuser; ih->wfn = wfn;
     insn_update_ptr();
@@ -1246,7 +1249,7 @@ int rm_host_insn_add(RmMod *mod, uint32_t addr, int phase, int priority, int fn_
 }
 int rm_host_insn_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->ninsns) { set_error("invalid instruction hook handle"); return -1; }
-    RmInsnHook *ih = &H->insns[handle - 1];
+    RmInsnHook *ih = H->insns[handle - 1];
     if (!ih->active || ih->mod != mod) { set_error("invalid instruction hook handle"); return -1; }
     ih->active = 0;
     insn_update_ptr();
@@ -1261,18 +1264,18 @@ int rm_host_insn_skip(RmMod *mod, long long call_id, uint32_t next_pc) {
 }
 int runtime_mods_insn_count(void) {
     int n = 0;
-    for (int i = 0; i < H->ninsns; i++) if (H->insns[i].active) n++;
+    for (int i = 0; i < H->ninsns; i++) if (H->insns[i]->active) n++;
     return n;
 }
 static void remove_mod_insns(RmMod *m) {
     int any = 0;
-    uint32_t entries[RM_MAX_INSNS];
+    uint32_t *entries = __builtin_alloca((size_t)(H->ninsns ? H->ninsns : 1) * sizeof *entries);
     int nent = 0;
     for (int i = 0; i < H->ninsns; i++)
-        if (H->insns[i].active && H->insns[i].mod == m) {
-            H->insns[i].active = 0;
+        if (H->insns[i]->active && H->insns[i]->mod == m) {
+            H->insns[i]->active = 0;
             any = 1;
-            if (nent < RM_MAX_INSNS) entries[nent++] = H->insns[i].fn_lo;
+            entries[nent++] = H->insns[i]->fn_lo;
         }
     if (any) {
         insn_update_ptr();
@@ -1296,10 +1299,10 @@ static void insn_error(RmMod *m, uint32_t addr, const char *err) {
 }
 static uint32_t runtime_mod_insn_run(Cpu *c, uint32_t pc, int phase) {
     if (!H->active || !H->ninsns) return 0;
-    RmInsnHook *list[RM_MAX_INSNS];
+    RmInsnHook **list = __builtin_alloca((size_t)(H->ninsns ? H->ninsns : 1) * sizeof *list);
     int n = 0;
     for (int i = 0; i < H->ninsns; i++) {
-        RmInsnHook *ih = &H->insns[i];
+        RmInsnHook *ih = H->insns[i];
         if (ih->active && ih->phase == phase && ih->addr == pc && !mod_skip(ih->mod)) list[n++] = ih;
     }
     if (!n) return 0;
@@ -1374,11 +1377,9 @@ int rm_host_ui_select(const char *label, const char *options, int index) {
 int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!mod || !title || !*title || strlen(title) > 95) { set_error("ui_panel: title 1..95 bytes required"); return -1; }
     if (!fn_ref && !(is_native && nfn) && !(is_wasm && wfn)) { set_error("ui_panel: draw callback required"); return -1; }
-    int slot = -1;
-    for (int i = 0; i < H->npanels; i++) if (!H->panels[i].active) { slot = i; break; }
-    if (slot < 0) { if (H->npanels >= RM_MAX_UI_PANELS) { set_error("too many mod UI panels"); return -1; } slot = H->npanels++; }
-    RmUiPanel *p = &H->panels[slot];
-    memset(p, 0, sizeof *p);
+    int slot = H->npanels;
+    RmUiPanel *p = vec_new((void ***)&H->panels, &H->npanels, &H->cap_panels, sizeof *p);
+    if (!p) return -1;
     p->active = 1; p->mod = mod; snprintf(p->title, sizeof p->title, "%s", title);
     p->fn_ref = fn_ref; p->is_native = is_native; p->is_wasm = is_wasm; p->nfn = nfn; p->nuser = nuser; p->wfn = wfn;
     p->seq = ++H->next_seq;
@@ -1387,23 +1388,23 @@ int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_nativ
 }
 int rm_host_ui_panel_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->npanels) { set_error("invalid ui panel handle"); return -1; }
-    RmUiPanel *p = &H->panels[handle - 1];
+    RmUiPanel *p = H->panels[handle - 1];
     if (!p->active || p->mod != mod) { set_error("invalid ui panel handle"); return -1; }
     p->active = 0;
     return 0;
 }
 static void remove_mod_ui(RmMod *m) {
-    for (int i = 0; i < H->npanels; i++) if (H->panels[i].mod == m) H->panels[i].active = 0;
+    for (int i = 0; i < H->npanels; i++) if (H->panels[i]->mod == m) H->panels[i]->active = 0;
 }
 int runtime_mods_ui_panel_count(void) {
     int n = 0;
-    for (int i = 0; i < H->npanels; i++) if (H->panels[i].active && H->panels[i].mod->active && !H->panels[i].mod->hooks_disabled) n++;
+    for (int i = 0; i < H->npanels; i++) if (H->panels[i]->active && H->panels[i]->mod->active && !H->panels[i]->mod->hooks_disabled) n++;
     return n;
 }
 static RmUiPanel *ui_panel_at(int index) {
     int n = 0;
     for (int i = 0; i < H->npanels; i++) {
-        RmUiPanel *p = &H->panels[i];
+        RmUiPanel *p = H->panels[i];
         if (!p->active || !p->mod->active || p->mod->hooks_disabled) continue;
         if (n == index) return p;
         n++;
@@ -1757,12 +1758,12 @@ int rm_host_call_skip(RmMod *mod, long long call_id, uint32_t value) {
 void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     int any = 0;
     for (int i = 0; i < H->nhooks; i++)
-        if (H->hooks[i].active && H->hooks[i].addr == addr && !mod_skip(H->hooks[i].mod)) { any = 1; break; }
+        if (H->hooks[i]->active && H->hooks[i]->addr == addr && !mod_skip(H->hooks[i]->mod)) { any = 1; break; }
     RmPoint *p = point_by_addr(addr);
     int ev_any = 0;
     if (p)
         for (int i = 0; i < H->nevents; i++)
-            if (H->events[i].active && H->events[i].mod->active && !mod_skip(H->events[i].mod) && !strcmp(H->events[i].name, p->name)) { ev_any = 1; break; }
+            if (H->events[i]->active && H->events[i]->mod->active && !mod_skip(H->events[i]->mod) && !strcmp(H->events[i]->name, p->name)) { ev_any = 1; break; }
     if (!any && !ev_any) return;
     RmCall call;
     memset(&call, 0, sizeof call);
@@ -1774,14 +1775,24 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     call.entry_sp = c->r[13];
     for (int i = 0; i < 4; i++) call.args[i] = c->r[i];
     call.result = c->r[0];
-    RmHook *lists[3][RM_MAX_HOOKS];
     int counts[3] = {0, 0, 0};
     for (int i = 0; i < H->nhooks; i++) {
-        RmHook *hk = &H->hooks[i];
+        RmHook *hk = H->hooks[i];
         if (!hk->active || hk->addr != addr || mod_skip(hk->mod)) continue;
-        if (hk->phase == RM_HOOK_BEFORE) lists[0][counts[0]++] = hk;
-        else if (hk->phase == RM_HOOK_AROUND) lists[1][counts[1]++] = hk;
-        else if (hk->phase == RM_HOOK_AFTER) lists[2][counts[2]++] = hk;
+        if (hk->phase == RM_HOOK_BEFORE) counts[0]++;
+        else if (hk->phase == RM_HOOK_AROUND) counts[1]++;
+        else if (hk->phase == RM_HOOK_AFTER) counts[2]++;
+    }
+    size_t total = (size_t)(counts[0] + counts[1] + counts[2]);
+    RmHook **all = __builtin_alloca((total ? total : 1) * sizeof *all);
+    RmHook **lists[3] = {all, all + counts[0], all + counts[0] + counts[1]};
+    int fill[3] = {0, 0, 0};
+    for (int i = 0; i < H->nhooks; i++) {
+        RmHook *hk = H->hooks[i];
+        if (!hk->active || hk->addr != addr || mod_skip(hk->mod)) continue;
+        if (hk->phase == RM_HOOK_BEFORE) lists[0][fill[0]++] = hk;
+        else if (hk->phase == RM_HOOK_AROUND) lists[1][fill[1]++] = hk;
+        else if (hk->phase == RM_HOOK_AFTER) lists[2][fill[2]++] = hk;
         else if (hk->phase == RM_HOOK_REPLACE && !call.replace) call.replace = hk;
     }
     if (counts[0] > 1) qsort(lists[0], counts[0], sizeof(RmHook *), cmp_before);
@@ -1897,7 +1908,7 @@ static int patch_effective(uint32_t addr, uint8_t *val) {
     uint64_t best = UINT64_MAX;
     int found = 0;
     for (int i = 0; i < H->npatches; i++) {
-        RmPatch *p = &H->patches[i];
+        RmPatch *p = H->patches[i];
         if (!p->active || addr < p->addr || addr >= p->addr + (uint32_t)p->len) continue;
         if (p->seq < best) {
             best = p->seq;
@@ -1951,31 +1962,21 @@ int rm_host_patch_add(RmMod *mod, uint32_t addr, const void *bytes, int len, con
             return -1;
         }
     }
-    int slot = -1;
-    for (int i = 0; i < H->npatches; i++)
-        if (!H->patches[i].active) { slot = i; break; }
-    if (slot < 0) {
-        if (H->npatches >= RM_MAX_PATCHES) { set_error("too many runtime-mod patches"); return -1; }
-        slot = H->npatches++;
-    }
-    int new_orig = 0;
-    for (int i = 0; i < len; i++) {
-        uint32_t a = addr + (uint32_t)i;
-        if (!patch_orig_find(a, NULL)) new_orig++;
-    }
-    if (H->npatch_orig + new_orig > RM_MAX_PATCH_ORIG) { set_error("too many patched bytes"); return -1; }
+    int slot = H->npatches;
     for (int i = 0; i < len; i++) {
         uint32_t a = addr + (uint32_t)i;
         uint8_t orig;
         if (!patch_orig_find(a, &orig)) {
             orig = LD8(a);
-            H->patch_orig[H->npatch_orig].addr = a;
-            H->patch_orig[H->npatch_orig].orig = orig;
+            RmPatchOrig *po = vec_grow_contig((void **)&H->patch_orig, &H->npatch_orig, &H->cap_patch_orig, sizeof *po);
+            if (!po) return -1;
+            po->addr = a;
+            po->orig = orig;
             H->npatch_orig++;
         }
     }
-    RmPatch *p = &H->patches[slot];
-    memset(p, 0, sizeof *p);
+    RmPatch *p = vec_new((void ***)&H->patches, &H->npatches, &H->cap_patches, sizeof *p);
+    if (!p) return -1;
     p->active = 1;
     p->mod = mod;
     p->addr = addr;
@@ -1999,7 +2000,7 @@ int rm_host_patch_add(RmMod *mod, uint32_t addr, const void *bytes, int len, con
 
 int rm_host_patch_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->npatches) { set_error("invalid patch handle"); return -1; }
-    RmPatch *p = &H->patches[handle - 1];
+    RmPatch *p = H->patches[handle - 1];
     if (!p->active || p->mod != mod) { set_error("invalid patch handle"); return -1; }
     p->active = 0;
     patch_recompute();
@@ -2009,13 +2010,13 @@ int rm_host_patch_remove(RmMod *mod, int handle) {
 static void remove_mod_patches(RmMod *mod) {
     int any = 0;
     for (int i = 0; i < H->npatches; i++)
-        if (H->patches[i].active && H->patches[i].mod == mod) { H->patches[i].active = 0; any = 1; }
+        if (H->patches[i]->active && H->patches[i]->mod == mod) { H->patches[i]->active = 0; any = 1; }
     if (any) patch_recompute();
 }
 
 int runtime_mods_patch_count(void) {
     int n = 0;
-    for (int i = 0; i < H->npatches; i++) if (H->patches[i].active) n++;
+    for (int i = 0; i < H->npatches; i++) if (H->patches[i]->active) n++;
     return n;
 }
 
@@ -2031,14 +2032,14 @@ int rm_host_mod_loaded(RmMod *mod, const char *id) {
     (void)mod;
     if (!id) return 0;
     for (int i = 0; i < H->nmods; i++)
-        if (H->mods[i].active && !strcmp(H->mods[i].id, id)) return 1;
+        if (H->mods[i]->active && !strcmp(H->mods[i]->id, id)) return 1;
     return 0;
 }
 
 const char *rm_host_mod_version(RmMod *mod, const char *id) {
     (void)mod;
     for (int i = 0; i < H->nmods; i++)
-        if (H->mods[i].active && !strcmp(H->mods[i].id, id ? id : "")) return H->mods[i].version;
+        if (H->mods[i]->active && !strcmp(H->mods[i]->id, id ? id : "")) return H->mods[i]->version;
     return NULL;
 }
 
@@ -2989,7 +2990,7 @@ static void remove_mod_bits(RmMod *m) {
     remove_mod_insns(m);
     remove_mod_ui(m);
     for (int i = 0; i < H->nhooks; i++) {
-        RmHook *hk = &H->hooks[i];
+        RmHook *hk = H->hooks[i];
         if (hk->active && hk->mod == m) {
             hk->active = 0;
             fnhook_rm_update(hk->addr);
@@ -3001,17 +3002,17 @@ static void rollback_mod(RmMod *m) {
     if (m->rollback_done) return;
     m->rollback_done = 1;
     for (int i = 0; i < H->nsettings; i++)
-        if (H->settings[i].mod == m) H->settings[i].active = 0;
+        if (H->settings[i]->mod == m) H->settings[i]->active = 0;
     remove_mod_bits(m);
     for (int i = 0; i < H->nevents; i++)
-        if (H->events[i].mod == m) H->events[i].active = 0;
+        if (H->events[i]->mod == m) H->events[i]->active = 0;
     remove_mod_patches(m);
     m->active = 0;
 }
 
 static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errsz) {
-    RmMod *m = &H->mods[H->nmods++];
-    memset(m, 0, sizeof *m);
+    RmMod *m = vec_new((void ***)&H->mods, &H->nmods, &H->cap_mods, sizeof *m);
+    if (!m) { snprintf(err, errsz, "out of memory"); return -1; }
     m->host = H;
     snprintf(m->id, sizeof m->id, "%s", id);
     snprintf(m->name, sizeof m->name, "%s", mf->name[0] ? mf->name : id);
@@ -3071,7 +3072,8 @@ static void fail_plan(RmManifest *plans, int i, int *state, const char *fmt, ...
 }
 
 static void load_plans(RmManifest *plans, int n, char ids[][64], int nids) {
-    int state[RM_MAX_MODS];
+    int *state = calloc((size_t)(n ? n : 1), sizeof *state);
+    if (!state) { set_init_error("out of memory"); return; }
     for (int i = 0; i < n; i++) state[i] = PLAN_PENDING;
 
     // 1. validate declared dependencies: presence, version ranges, conflicts (optional present must match too)
@@ -3180,12 +3182,13 @@ static void load_plans(RmManifest *plans, int n, char ids[][64], int nids) {
             state[pick] = PLAN_LOADED;
         }
     }
+    free(state);
 }
 
 static void known_add(const char *id, int enabled, int loaded, int failed) {
-    if (H->nknown >= RM_MAX_KNOWN || known_find(id)) return;
-    RmKnown *k = &H->known[H->nknown++];
-    memset(k, 0, sizeof *k);
+    if (known_find(id)) return;
+    RmKnown *k = vec_new((void ***)&H->known, &H->nknown, &H->cap_known, sizeof *k);
+    if (!k) return;
     snprintf(k->id, sizeof k->id, "%s", id);
     snprintf(k->name, sizeof k->name, "%s", id);
     char path[PATH_MAX], err[200];
@@ -3216,7 +3219,7 @@ static void build_known(char ids[][64], int nids) {
         if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) continue;  // missing folder was reported as an error
         int loaded = 0;
         for (int m = 0; m < H->nmods; m++)
-            if (H->mods[m].active && !strcmp(H->mods[m].id, ids[i])) loaded = 1;
+            if (H->mods[m]->active && !strcmp(H->mods[m]->id, ids[i])) loaded = 1;
         known_add(ids[i], 1, loaded, loaded ? 0 : 1);
     }
     DIR *d = opendir(H->dir);
@@ -3262,8 +3265,8 @@ void runtime_mods_init(const char *port_version) {
         LOG("[rm] no runtime_mods/enabled.txt in %s; no runtime mods loaded\n", H->dir);
         return;
     }
-    char ids[RM_MAX_MODS][64];
-    int nids = 0;
+    char (*ids)[64] = NULL;
+    int nids = 0, cap_ids = 0;
     for (char *save = NULL, *line = strtok_r(list, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
         char *t = trim(line);
         if (!*t || *t == '#' || *t == ';') continue;
@@ -3271,11 +3274,18 @@ void runtime_mods_init(const char *port_version) {
             if ((*c == '#' || *c == ';') && (c == t || isspace((unsigned char)c[-1]))) { *c = 0; break; }
         t = trim(t);
         if (!*t) continue;
-        if (nids < RM_MAX_MODS) snprintf(ids[nids++], 64, "%s", t);
-        else { set_init_error("enabled.txt has too many entries"); break; }
+        if (nids >= cap_ids) {
+            int nc = cap_ids ? cap_ids * 2 : 32;
+            char (*ni)[64] = realloc(ids, (size_t)nc * sizeof *ni);
+            if (!ni) { set_init_error("out of memory"); break; }
+            ids = ni;
+            cap_ids = nc;
+        }
+        snprintf(ids[nids++], 64, "%s", t);
     }
     free(list);
-    RmManifest plans[RM_MAX_MODS];
+    RmManifest *plans = calloc((size_t)(nids ? nids : 1), sizeof *plans);
+    if (!plans) { free(ids); set_init_error("out of memory"); return; }
     int nplans = 0;
     for (int i = 0; i < nids; i++) {
         if (!name_ok(ids[i])) { set_init_error("bad mod name in enabled.txt: %s", ids[i]); continue; }
@@ -3295,6 +3305,8 @@ void runtime_mods_init(const char *port_version) {
     }
     load_plans(plans, nplans, ids, nids);
     build_known(ids, nids);
+    free(plans);
+    free(ids);
     LOG("[rm] Runtime Mods: %d loaded, %d failed (Lua %s%s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
         rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");
 }
@@ -3302,7 +3314,7 @@ void runtime_mods_init(const char *port_version) {
 void runtime_mods_shutdown(void) {
     if (!H->initialized) return;
     for (int i = 0; i < H->nmods; i++) {
-        RmMod *m = &H->mods[i];
+        RmMod *m = H->mods[i];
         if (m->active || m->failed) {
             remove_mod_bits(m);
             remove_mod_patches(m);
@@ -3327,7 +3339,7 @@ void runtime_mods_frame(float dt) {
     if (!H->initialized || !H->active) return;
     int have_frame = 0;
     for (int i = 0; i < H->nevents; i++)
-        if (H->events[i].active && H->events[i].mod->active && !H->events[i].mod->hooks_disabled && !strcmp(H->events[i].name, "host.frame")) {
+        if (H->events[i]->active && H->events[i]->mod->active && !H->events[i]->mod->hooks_disabled && !strcmp(H->events[i]->name, "host.frame")) {
             have_frame = 1;
             break;
         }
@@ -3339,47 +3351,47 @@ void runtime_mods_frame(float dt) {
 
 int runtime_mods_loaded_count(void) {
     int n = 0;
-    for (int i = 0; i < H->nmods; i++) if (H->mods[i].active) n++;
+    for (int i = 0; i < H->nmods; i++) if (H->mods[i]->active) n++;
     return n;
 }
 const char *runtime_mods_loaded_id(int index) {
     int n = 0;
     for (int i = 0; i < H->nmods; i++)
-        if (H->mods[i].active) {
-            if (n == index) return H->mods[i].id;
+        if (H->mods[i]->active) {
+            if (n == index) return H->mods[i]->id;
             n++;
         }
     return NULL;
 }
 int runtime_mods_failed_count(void) {
     int n = H->nfailed;
-    for (int i = 0; i < H->nmods; i++) if (H->mods[i].failed) n++;
+    for (int i = 0; i < H->nmods; i++) if (H->mods[i]->failed) n++;
     return n;
 }
 int runtime_mods_hook_count(void) {
     int n = 0;
-    for (int i = 0; i < H->nhooks; i++) if (H->hooks[i].active) n++;
+    for (int i = 0; i < H->nhooks; i++) if (H->hooks[i]->active) n++;
     return n;
 }
 int runtime_mods_setting_count(void) {
     int n = 0;
-    for (int i = 0; i < H->nsettings; i++) if (H->settings[i].active) n++;
+    for (int i = 0; i < H->nsettings; i++) if (H->settings[i]->active) n++;
     return n;
 }
 int runtime_mods_event_count(void) {
     int n = 0;
-    for (int i = 0; i < H->nevents; i++) if (H->events[i].active) n++;
+    for (int i = 0; i < H->nevents; i++) if (H->events[i]->active) n++;
     return n;
 }
 int runtime_mods_conflicts_count(int kind) {
     int n = 0;
     for (int i = 0; i < H->nconflicts; i++)
-        if (H->conflicts[i].active && (kind == 0 || H->conflicts[i].kind == kind)) n++;
+        if (H->conflicts[i]->active && (kind == 0 || H->conflicts[i]->kind == kind)) n++;
     return n;
 }
 int runtime_mods_error_count(const char *mod_id) {
     for (int i = 0; i < H->nmods; i++)
-        if (!strcmp(H->mods[i].id, mod_id ? mod_id : "")) return H->mods[i].error_count;
+        if (!strcmp(H->mods[i]->id, mod_id ? mod_id : "")) return H->mods[i]->error_count;
     return -1;
 }
 
@@ -3389,7 +3401,7 @@ void runtime_mods_report(void) {
     if (!loaded && !failed) return;
     LOG("[rm] runtime mods: %d loaded, %d failed\n", loaded, failed);
     for (int i = 0; i < H->nmods; i++) {
-        RmMod *m = &H->mods[i];
+        RmMod *m = H->mods[i];
         if (m->active) LOG("[rm]   %s %s (%s%s%s)\n", m->id, m->version, m->is_native ? "native" : m->is_wasm ? "wasm" : "lua", m->hooks_disabled ? ", hooks disabled" : "", m->jit == 0 && !m->is_native && !m->is_wasm ? ", jit off" : "");
         else if (m->failed) LOG("[rm]   %s failed to load\n", m->id);
     }

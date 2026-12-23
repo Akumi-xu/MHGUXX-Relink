@@ -55,7 +55,7 @@
 - **P3 本轮补充（已完成）**：
   - **详细教程** `docs/RUNTIME-MOD-TUTORIAL.md`（15 章：从 hello world 到 F1/钩子/事件/补丁/客机/指令钩子/UI/依赖/WASM/native/工具/性能/Forge 迁移/排错/示例索引）。
   - **性能/限制对比** `docs/RUNTIME-MODS-VS-FORGE.md` + `benchmarks/`（`make bench-hooks-game`）：真实游戏同 harness 钩子延迟（base 46ns；Forge +57–63；RM native +62–64 持平；RM WASM AOT +128；RM Lua +142–156；RM WASM Fast-JIT +161）；纯计算 LuaJIT 5.1 / WASM Fast-JIT 6.1–6.9 vs Forge JIT 13.3–14.0（2.1–2.7×）；限制对比表。
-  - **限制提高**：mods 128、hooks 4096、settings 2048、events 512、patches 256、insn hooks 512、UI panels 32、conflicts/known 256；`test_limits` 同进程 40 mods/1000 hooks/300 settings/200 events/100 insns；`RmCall` 改指针列表修复上限放大后的钩子延迟（~1.9µs → ~0.11µs）。
+  - **限制取消固定 cap（动态向量）**：mods/入口钩子/事件/设置/补丁/指令钩子/UI 面板/known/冲突改为按需堆增长（无 128/4096 等固定数）；`test_limits` 同进程 **200 mods / 5000 hooks / 2000 settings / 1000 events / 1000 insns / 300 patches / 100 panels**，330 checks 双后端；Forge 仍受自身 128 模块/2048 hooks/1024 interp/2048 ranges 限制，RM 不占其共享槽。
   - **UI 控件补齐**：`ui_input`（文本输入）、`ui_select`（下拉列表）；`ui_text/button/checkbox/slider/input/select` 六控件（Lua/native/WASM）。
 - **多 mod 压力/共存 smoke（已做）**：真实游戏 16s 同场加载 8 个 mod（Lua dep-lib/dep-user/hello-f1/ui-panel/game-events + native-hello + wasm-rust + wasm-aot）+ ForgeBench：`Runtime Mods: 8 loaded, 0 failed`，1022 行日志、825 次 `host.frame` 回调、无 `load error`/`disabled`/`SIGSEGV`/崩溃；AOT 与 wasm、Rust 与 C、Lua/native/Forge 共存正常。
 

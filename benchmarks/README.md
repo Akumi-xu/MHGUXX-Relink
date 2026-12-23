@@ -64,8 +64,12 @@ the JIT compile at load (mobile/startup), and the hook table above includes AOT 
 
 ## Limits comparison (see `docs/RUNTIME-MODS-VS-FORGE.md` for details)
 
-RM raised its own limits in P2 (tested: 40 mods, 1000 hooks, 300 settings, 200 events, 100 instruction hooks in one
-run): mods 128, hooks 4096, events 512, settings 2048, patches 256, instruction hooks 512, UI panels 32, conflicts 256.
-Forge's shared tables (2048 hooks, 1024 interpreted functions, 2048 kept, 2048 static ranges) are untouched by RM;
-RM uses its own hook/forced-interpret registry and dynamic interp ranges, so RM's instruction hooks/patching do not
-consume Forge/port slots. Forge plugins remain bounded by Forge's own 128-module total and 32-bit guest layout.
+**P3 removed fixed counts**: mods, hooks, events, settings, patches, instruction hooks, UI panels, known/conflict records
+are dynamic heap vectors (grow on demand; memory-bound). `test_limits` loads in one process:
+**200 mods, 5000 hooks, 2000 settings, 1000 events, 1000 instruction hooks, 300 patches, 100 UI panels** (and invokes
+`game.hit` through all 5000 BEFORE hooks), 0 failures; 330 checks on LuaJIT and Lua 5.4.
+Forge's fixed tables (128 modules total/≤126 plugins, 2048 hooks shared, 1024 interpreted functions, 2048 kept,
+2048 static ranges, 32-bit guest) are untouched by RM; RM uses its own vectors/forced-interpret registry and dynamic
+interp ranges, so RM's mods/hooks/instruction hooks/patching do not consume Forge/port slots. Remaining RM structural
+limits are per-item/depth only: around nesting 128, call depth 64, one patch 64 bytes, main.lua 1 MiB, deps 64 /
+load_order 32.

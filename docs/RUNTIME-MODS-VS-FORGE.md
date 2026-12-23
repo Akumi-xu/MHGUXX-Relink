@@ -30,18 +30,18 @@
 AROUND 中调用 `api->guest_call(api, game.reaction.rank, args, 4, &out)` 500,000 次（预热 10k），`clock_gettime` 计时；
 各场景只改变 `game.reaction.rank` 上装了什么。计时包含 `guest_call`/dispatch 本身（base≈46 ns）。
 
-| 场景 | 总 ns/call | 相对 base 增量（钩子开销） |
+| 场景 | 总 ns/call（多轮） | 相对 base 增量（钩子开销） |
 |---|---:|---:|
 | base（无钩子；guest_call + harness） | 46.2–46.6 | — |
 | **Forge**（`hookbench.nro`：`forge_hook_create` 入口 hook + 解释 ARM detour + trampoline） | 103.7–109.3 | **+57–63** |
-| **RM native AROUND**（`api->call_next`） | 108.5–109.9 | **+62–64** |
-| **RM WASM AOT**（`wamrc` `.aot`） | 173.9 | +~128 |
-| **RM Lua AROUND**（LuaJIT，`rm.call_next`） | 188.7–201.8 | +~142–156 |
-| **RM WASM Fast-JIT**（`.wasm`） | 206.9 | +~161 |
-| Forge + RM native（同点，RM 包住 Forge detour） | 152.7–155.3 | +~106–109 |
-| Forge + RM Lua（同点） | 242.0–242.1 | +~195–196 |
+| **RM native AROUND**（`api->call_next`） | 108.5–123.6 | **+62–77** |
+| **RM WASM AOT**（`wamrc` `.aot`） | 173.9–181.8 | +~128–135 |
+| **RM Lua AROUND**（LuaJIT，`rm.call_next`） | 188.7–227.0 | +~142–181 |
+| **RM WASM Fast-JIT**（`.wasm`） | 206.9–218.7 | +~161–172 |
+| Forge + RM native（同点，RM 包住 Forge detour） | 152.7–170.9 | +~106–125 |
+| Forge + RM Lua（同点） | 242.0–269.7 | +~195–223 |
 
-注：两轮 500k 次运行的范围；时钟/调度抖动约 ±5%；`forge` 场景需 `.work/phase0/forge-bench/hookbench.nro`
+注：多轮 500k 次运行的范围（机器负载不同会有 ±10–15% 波动；动态向量改造后 RM 钩子入口多一次收集遍历，约 +10ns）；`forge` 场景需 `.work/phase0/forge-bench/hookbench.nro`
 （构建见 `poc/forge-bench/README.md`；不存在时脚本跳过该场景）。`rm-native` 与 `forge` 的差在噪声内；
 `forge+rm-*` 显示 RM 在 Forge 外层叠加（AROUND 终端调 Forge detour）。
 - **解读**：裸入口钩子延迟 Forge detour 与 RM native 同级（RM native 甚至略高 1–5 ns，属噪声/管理链成本）；
@@ -57,24 +57,15 @@ AROUND 中调用 `api->guest_call(api, game.reaction.rank, args, 4, &out)` 500,0
 - `MAX_HOOKS = 2048`（端口 ~150 个 + 插件 + 每个解释函数 stub 共用）；`MAX_INTERP_FNS = 1024`；`MAX_KEPT = 2048`；`MAX_RANGES = 2048`（静态上限，满即 FATAL）。
 - 插件内钩/裸补丁会直接改客机代码/占共享表；冲突/生命周期由插件自行处理；无托管参数/结果/冲突页/事件/F1 行/配置/locale。
 
-### Runtime Mods（P2 已提高，独立于 Forge）
-| 资源 | 上限 | 说明 |
-|---|---:|---|
-| mods | **128** | 自有加载器；Lua/native/WASM 不占 `g_modules`/subsdk 槽（与 Forge 插件数互不挤占） |
-| 入口钩子 | **4096** | 自有表；不占 Forge `hooks[]`；多 mod 同点按 phase/priority/chain |
-| 事件订阅 | 512 | host.* + game.* |
-| F1 设置 | 2048 | 六类行 + locale |
-| 托管补丁 | 256（每补丁 ≤64B；原始字节 16384） | 数据/代码叠加、冲突、恢复 |
-| 指令级钩子 | 512 | RM 自有 forced-interpret，不占 `MAX_INTERP_FNS`/`hooks[]` |
-| 代码范围 | **动态**（无 2048 上限） | `interp.c` 动态数组；旧上限移除 |
-| UI 面板 | 32 | overlay 面板 |
-| 冲突记录 / 已知 mod | 256 / 256 | 管理页 |
-| 解释执行 | 含钩子函数按入口绕 JIT，其余函数继续 JIT | 无钩子时热路径不变 |
+### Runtime Mods（P3：不再有固定数量上限）
+- **改为动态向量（heap，按需增长）**：mods、入口钩子、事件、F1 设置、托管补丁、指令钩子、UI 面板、known mod、冲突记录都**没有固定数量 cap**——只受进程内存限制（每次 append 16/32 起步、翻倍增长；句柄为稳定槽位号）。
+- 仍有少量**结构性**上限（不是数量上限）：环绕嵌套深度 128、调用栈深度 64（`guest_call`/嵌套钩子）、单个补丁 64 字节（总原始字节动态）、`main.lua` 单文件 1MiB、依赖声明 64 条/load_order 32 条。
+- 实测（`test-runtime-mod` 的 `test_limits`，**330 checks**）**同一进程**：**200 个 mod、5000 个入口钩子、2000 个设置、1000 个事件、1000 个指令钩子、300 个补丁、100 个 UI 面板**全部成功，0 失败；再调用 `game.hit` 让 5000 个 BEFORE 钩子全部执行、原函数结果不变。`make test-runtime-mods` 全绿（LuaJIT/Lua 5.4）。
+- **与 Forge 的关系**：Forge 仍有 128 模块（插件≤126）、2048 hooks、1024 interp、2048 kept、2048 ranges 的固定表；RM 的表/范围完全独立、**不占用** Forge/端口共享槽。RM 的 mod 不走 Forge 的 32 位 guest/subsdk 布局；RM 的强制解释/动态 ranges 不消耗 Forge 1024 interp / 2048 ranges。
+- 内存/栈代价：`RmCall` 的钩子列表改为指针；`runtime_mod_hook_enter` 两遍收集 + 变长栈（alloca，按实际钩子数）——无固定上限、无每调用 malloc；`RmHost` 不再为未使用的上限预分配大数组（改为按需堆分配）。
+- 说明：Forge 自己的表仍按 Forge 限制工作；RM 的 5000 hooks/200 mods 是压测值，不是硬上限；实际可加载数量受内存/启动时间影响。
 
-实测（`test-runtime-mod` 的 `test_limits`，325 checks）在**同一进程**同时加载：**40 个 mod、1000 个入口钩子、300 个设置、
-200 个事件、100 个指令钩子**，全部成功、0 失败；`make test-runtime-mods` 全绿（LuaJIT/Lua 5.4）。
 - 说明：RM 的 4096 hooks/动态 ranges/自有强制解释是为了**不受 Forge 共享表约束**；Forge 自己的表仍按 Forge 限制工作。
-- 内存/栈代价：`RmCall` 的钩子列表改为指针（不再内嵌 `RM_MAX_HOOKS` 数组，钩子延迟从 ~1.9µs 降到 ~0.11µs —— 提高上限时的关键修复）；`runtime_mod_hook_enter` 的收集数组仍在栈上（~96KB），仅钩子调用时用到。
 
 ## 4. 功能面（简要）
 
@@ -88,7 +79,7 @@ AROUND 中调用 `api->guest_call(api, game.reaction.rank, args, 4, &out)` 500,0
 | 自定义 UI | ImGui（插件自有） | `rm.ui_panel`（文本/按钮/复选/滑块/输入/下拉），自动 overlay 输入捕获 |
 | 依赖/顺序 | 插件自行 | `dependencies`/`optional`/`conflicts`/`load_order`、版本范围、跨 kind |
 | 崩溃/错误 | 无归属 | Lua pcall+3 次禁用；WASM trap；native 崩溃归因退出码 25；F1 显示错误 |
-| 限制 | 128 模块、2048 hooks、1024 interp、2048 kept、2048 ranges | 128 mods、4096 hooks、动态 ranges、自有 forced-interpret、512 事件/2048 设置/256 补丁/512 insn/32 UI |
+| 限制 | 128 模块、2048 hooks、1024 interp、2048 kept、2048 ranges（固定表） | **动态向量无固定数量上限**（实测 200 mods/5000 hooks/2000 settings/1000 events/1000 insns/300 patches/100 panels）；独立表/动态 ranges/自有 forced-interpret |
 | 移动端 | 无 | Android arm64 交叉构建（Lua 5.4 + WAMR interp/AOT）；实机由项目方验证 |
 
 ## 5. 如何复现
@@ -97,7 +88,7 @@ AROUND 中调用 `api->guest_call(api, game.reaction.rank, args, 4, &out)` 500,0
 make -j8
 make bench-runtime-mod                 # 无头钩子链（Lua/native；base 2.8ns stub）
 make bench-hooks-game                  # 真实游戏 RM vs Forge（需 wamrc + .work HookBench NRO）
-make test-runtime-mod                  # 325 checks（LuaJIT / RM_LUA=lua54）
+make test-runtime-mod                  # 330 checks（LuaJIT / RM_LUA=lua54）
 make test-rmod-sdk                     # checker + pack/new 测试 + 示例
 ```
 详见 `benchmarks/README.md`、`poc/forge-bench/README.md`、`poc/rmod-wasm/README.md`、`docs/RUNTIME-MODS-PHASE1.md`。
