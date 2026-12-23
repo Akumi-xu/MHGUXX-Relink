@@ -427,6 +427,10 @@ endif
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
 
 # Hook-chain latency benchmark (host-only stubs; Lua + native chains). Not a Forge hook benchmark.
+.PHONY: bench-hooks-game
+bench-hooks-game:
+	sh benchmarks/run_hook_bench.sh
+
 .PHONY: bench-runtime-mod
 bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	@rm -rf $(O)/runtime-mod-test/benchmods && mkdir -p $(O)/runtime-mod-test/benchmods/bench-native

@@ -7,7 +7,7 @@
 1. **AOT**：已用官方预编译 `wamrc` 2.3.0 接入（`fetch_wamrc.sh`）；桌面 Fast-JIT + AOT、Android AOT 运行时均已构建；移动端实机验证由项目方处理（见 Phase2 §1.2）。
 2. **移动端实机**：Android arm64 交叉构建通过、APK 产出；无设备/模拟器未实机运行；OHOS 无工具链（外部阻塞）；Android x86_64 未重编。
 3. **指令级钩子**：BEFORE/AFTER/skip + RM 自有 forced-interpret 注册表（不占共享 `interp_fns`/`hooks` 槽）+ 动态 `interp.c` ranges + 按函数入口 JIT bypass 均已落地（真实游戏 BEFORE 验证；AFTER/skip 无头）。按 PC 截断块未做（钩子函数整函数走解释器，设计上等价；JIT 只对无钩子函数）。
-4. **自定义 UI**：文本/按钮/复选框/滑块面板 + overlay 输入捕获 + ImGui ini 位置/大小持久化已落地（真实游戏验证）；文本输入框/列表/树/动态顶层 F1 tab 未做——**决策**：自定义 UI 用独立 overlay 面板承载，不改 F1 顶层 tab 布局（控制器/几何/8 语言测试稳定），文档写明。
+4. **自定义 UI**：文本/按钮/复选框/滑块/**文本输入/下拉列表** + overlay 输入捕获 + ImGui ini 位置/大小持久化已落地；表格/树/多窗口未做；**决策**：自定义 UI 用独立 overlay 面板承载，不新增 F1 顶层 tab（保持控制器/几何/8 语言测试稳定）。
 5. **P1 外部项**：真实战斗 `game.hit` 触发、Windows 实测、OHOS 实机由项目方处理（外部）。
 6. **稳定性**：Lua/WASM/native 三后端 fuzz/长跑压测仍待做（P3 期间）。
 
@@ -47,11 +47,16 @@
 
 ## 2. 里程碑
 
-- **P3.0（完成）**：`RUNTIME-MODS-PHASE3.md` + `RUNTIME-MOD-AUTHORING.md` + `rmod_pack.py` + 示例（ui-panel、game-events）+ 测试；`rmod_check` 支持 `game.*` 事件；**AOT 接入**（预编译 wamrc + `fetch_wamrc.sh` + manifest `aot_*` + 316 checks + 真实游戏 backend=aot + Android APK）。
+- **P3.0（完成）**：`RUNTIME-MODS-PHASE3.md` + `RUNTIME-MOD-AUTHORING.md` + **`RUNTIME-MOD-TUTORIAL.md`（详细教程）** + **`RUNTIME-MODS-VS-FORGE.md`（性能/限制对比）** + `rmod_pack.py` + `benchmarks/` + 示例（ui-panel、game-events）+ 测试；`rmod_check` 支持 `game.*` 事件；**AOT 接入**（预编译 wamrc + `fetch_wamrc.sh` + manifest `aot_*` + 真实游戏 backend=aot + Android APK）。
 - **P3.1（完成）**：`rmod_new.py`（lua/native/wasm 脚手架 + build.sh + rmod_check）与 `tests/test_rmod_new.py`；`examples/wasm-rust`（no_std Rust，wasm32-unknown-unknown，真实游戏加载通过）；`rmod_check` 示例覆盖。
 - **P3.2（starter 完成）**：`rmod_pack.py` 新增 `keygen`（ed25519）、`--ed25519-key`/`--ed25519-pub` 签名校验、`index` 仓库索引、`install` 校验/解包/`--force`；legacy HMAC 保留；`tests/test_rmod_pack.py` 7 项；发布审核/CI 化仍可继续（P3.2+）。
 - **P3.3（完成）**：Lua-on-WASM 评估结论（不设默认，Lua/WASM 并行；见 P3-C）+ `engine_modules` 合并评估结论（保留独立；见 P3-D）+ AOT 评估。
-- **P3.4（后续）**：UI 文本输入/列表、动态 F1 tab（已决策用 overlay 面板替代）、长跑/多 mod 压测迭代、发布审核清单迭代、CI 化 `test-runtime-mods`；移动端/真实命中/Windows/OHOS 实机由项目方处理。
+- **P3.4（后续）**：长跑/多 mod 压测迭代、发布审核清单/CI 化 `test-runtime-mods`；移动端/真实命中/Windows/OHOS 实机由项目方处理。
+- **P3 本轮补充（已完成）**：
+  - **详细教程** `docs/RUNTIME-MOD-TUTORIAL.md`（15 章：从 hello world 到 F1/钩子/事件/补丁/客机/指令钩子/UI/依赖/WASM/native/工具/性能/Forge 迁移/排错/示例索引）。
+  - **性能/限制对比** `docs/RUNTIME-MODS-VS-FORGE.md` + `benchmarks/`（`make bench-hooks-game`）：真实游戏同 harness 钩子延迟（base 46ns；Forge +57–63；RM native +62–64 持平；RM WASM AOT +128；RM Lua +142–156；RM WASM Fast-JIT +161）；纯计算 LuaJIT 5.1 / WASM Fast-JIT 6.1–6.9 vs Forge JIT 13.3–14.0（2.1–2.7×）；限制对比表。
+  - **限制提高**：mods 128、hooks 4096、settings 2048、events 512、patches 256、insn hooks 512、UI panels 32、conflicts/known 256；`test_limits` 同进程 40 mods/1000 hooks/300 settings/200 events/100 insns；`RmCall` 改指针列表修复上限放大后的钩子延迟（~1.9µs → ~0.11µs）。
+  - **UI 控件补齐**：`ui_input`（文本输入）、`ui_select`（下拉列表）；`ui_text/button/checkbox/slider/input/select` 六控件（Lua/native/WASM）。
 - **多 mod 压力/共存 smoke（已做）**：真实游戏 16s 同场加载 8 个 mod（Lua dep-lib/dep-user/hello-f1/ui-panel/game-events + native-hello + wasm-rust + wasm-aot）+ ForgeBench：`Runtime Mods: 8 loaded, 0 failed`，1022 行日志、825 次 `host.frame` 回调、无 `load error`/`disabled`/`SIGSEGV`/崩溃；AOT 与 wasm、Rust 与 C、Lua/native/Forge 共存正常。
 
 ## 3. 本轮已开始的 P3 交付

@@ -118,6 +118,8 @@ struct RmHostApi {
     int (*ui_button)(const RmHostApi *api, const char *label);
     int (*ui_checkbox)(const RmHostApi *api, const char *label, int value);
     double (*ui_slider)(const RmHostApi *api, const char *label, double value, double min, double max, double step);
+    int (*ui_input)(const RmHostApi *api, const char *label, char *buf, int size);
+    int (*ui_select)(const RmHostApi *api, const char *label, const char *options, int index);
 
     // ---- guest memory / logging / loaded mods (dependency + interop queries)
     int (*guest_read_u32)(const RmHostApi *api, uint32_t addr, uint32_t *out);

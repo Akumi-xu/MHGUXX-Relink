@@ -15,6 +15,8 @@ typedef struct {
     int (*button)(const char *label);
     int (*checkbox)(const char *label, int value);                         // returns the new value
     double (*slider)(const char *label, double value, double min, double max, double step);  // returns the new value
+    int (*input)(const char *label, char *buf, int size);  // edits buf in place; returns 1 when changed
+    int (*select)(const char *label, const char *options, int index);  // options "A|B|C"; returns the selected index
 } RmUiDrawOps;
 void rm_ui_draw_bind(const RmUiDrawOps *ops);  // overlay.cpp binds ImGui text/button while drawing mod panels
 int runtime_mods_ui_panel_count(void);

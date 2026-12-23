@@ -42,13 +42,13 @@
 #define RM_NATIVE_DESKTOP 1
 #endif
 
-#define RM_MAX_MODS 16
-#define RM_MAX_HOOKS 256
-#define RM_MAX_SETTINGS 256
-#define RM_MAX_EVENTS 128
-#define RM_MAX_CONFLICTS 64
-#define RM_MAX_CALL_DEPTH 16
-#define RM_MAX_AROUND 32
+#define RM_MAX_MODS 128
+#define RM_MAX_HOOKS 4096
+#define RM_MAX_SETTINGS 2048
+#define RM_MAX_EVENTS 512
+#define RM_MAX_CONFLICTS 256
+#define RM_MAX_CALL_DEPTH 32
+#define RM_MAX_AROUND 64
 #define RM_MAX_FILE (256 * 1024)
 #define RM_ERROR_LIMIT 3
 
@@ -101,12 +101,8 @@ struct RmCall {
     uint32_t result;
     RmMod *cur_mod;
     int cur_phase;
-    RmHook *before[RM_MAX_HOOKS];
-    int nbefore;
-    RmHook *around[RM_MAX_HOOKS];
+    RmHook **around;  // points at runtime_mod_hook_enter's stack list (only used while that call is active)
     int naround;
-    RmHook *after[RM_MAX_HOOKS];
-    int nafter;
     RmHook *replace;
     int terminal_done;
     int insn_skip;
@@ -129,7 +125,7 @@ typedef struct {
     int id;
 } RmPoint;
 
-#define RM_MAX_KNOWN 64
+#define RM_MAX_KNOWN 256
 typedef struct {
     char id[48];
     char name[64];
@@ -141,7 +137,7 @@ typedef struct {
     char deps[220];    // required/optional/conflict declarations, for the management view
 } RmKnown;
 
-#define RM_MAX_PATCHES 64
+#define RM_MAX_PATCHES 256
 #define RM_MAX_PATCH_LEN 64
 #define RM_MAX_PATCH_ORIG (RM_MAX_PATCHES * RM_MAX_PATCH_LEN)
 
@@ -160,7 +156,7 @@ typedef struct {
     uint8_t orig;
 } RmPatchOrig;
 
-#define RM_MAX_INSNS 64
+#define RM_MAX_INSNS 512
 typedef struct {
     int active;
     RmMod *mod;
@@ -173,7 +169,7 @@ typedef struct {
     void *nfn, *nuser, *wfn;
 } RmInsnHook;
 
-#define RM_MAX_UI_PANELS 8
+#define RM_MAX_UI_PANELS 32
 typedef struct {
     int active;
     RmMod *mod;
@@ -1369,6 +1365,12 @@ int rm_host_ui_checkbox(const char *label, int value) {
 double rm_host_ui_slider(const char *label, double value, double min, double max, double step) {
     return g_ui_draw.slider ? g_ui_draw.slider(label ? label : "", value, min, max, step) : value;
 }
+int rm_host_ui_input(const char *label, char *buf, int size) {
+    return g_ui_draw.input ? g_ui_draw.input(label ? label : "", buf, size) : 0;
+}
+int rm_host_ui_select(const char *label, const char *options, int index) {
+    return g_ui_draw.select ? g_ui_draw.select(label ? label : "", options ? options : "", index) : index;
+}
 int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!mod || !title || !*title || strlen(title) > 95) { set_error("ui_panel: title 1..95 bytes required"); return -1; }
     if (!fn_ref && !(is_native && nfn) && !(is_wasm && wfn)) { set_error("ui_panel: draw callback required"); return -1; }
@@ -1782,13 +1784,11 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
         else if (hk->phase == RM_HOOK_AFTER) lists[2][counts[2]++] = hk;
         else if (hk->phase == RM_HOOK_REPLACE && !call.replace) call.replace = hk;
     }
-    qsort(lists[0], counts[0], sizeof(RmHook *), cmp_before);
-    qsort(lists[1], counts[1], sizeof(RmHook *), cmp_before);
-    qsort(lists[2], counts[2], sizeof(RmHook *), cmp_after);
-    call.nbefore = counts[0];
+    if (counts[0] > 1) qsort(lists[0], counts[0], sizeof(RmHook *), cmp_before);
+    if (counts[1] > 1) qsort(lists[1], counts[1], sizeof(RmHook *), cmp_before);
+    if (counts[2] > 1) qsort(lists[2], counts[2], sizeof(RmHook *), cmp_after);
     call.naround = counts[1];
-    call.nafter = counts[2];
-    for (int i = 0; i < counts[1]; i++) call.around[i] = lists[1][i];
+    call.around = lists[1];
     if (H->call_depth < RM_MAX_CALL_DEPTH) H->call_stack[H->call_depth++] = &call;
     RmCall *saved_lua = H->lua_call;
     H->lua_call = NULL;
@@ -2232,6 +2232,12 @@ static int n_ui_checkbox(const RmHostApi *api, const char *label, int value) {
 static double n_ui_slider(const RmHostApi *api, const char *label, double value, double min, double max, double step) {
     (void)api; return rm_host_ui_slider(label, value, min, max, step);
 }
+static int n_ui_input(const RmHostApi *api, const char *label, char *buf, int size) {
+    (void)api; return rm_host_ui_input(label, buf, size);
+}
+static int n_ui_select(const RmHostApi *api, const char *label, const char *options, int index) {
+    (void)api; return rm_host_ui_select(label, options, index);
+}
 static int n_insn_add(const RmHostApi *api, uint32_t addr, int phase, int priority, RmHookFn fn, void *user, int *out_handle) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_insn_add(m, addr, phase, priority, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;
@@ -2471,6 +2477,8 @@ static void init_native_api(void) {
     g_native_api.ui_button = n_ui_button;
     g_native_api.ui_checkbox = n_ui_checkbox;
     g_native_api.ui_slider = n_ui_slider;
+    g_native_api.ui_input = n_ui_input;
+    g_native_api.ui_select = n_ui_select;
     g_native_api.log = n_log;
     g_native_api.notify = n_notify;
     g_native_api.mod_loaded = n_mod_loaded;
@@ -2481,8 +2489,8 @@ static void init_native_api(void) {
 
 // ----------------------------------------------------------------------------- loader / manifest
 
-#define RM_MAX_DEPS 16
-#define RM_MAX_ORDER 8
+#define RM_MAX_DEPS 32
+#define RM_MAX_ORDER 16
 
 enum { RM_DEP_REQUIRED = 1, RM_DEP_OPTIONAL = 2, RM_DEP_CONFLICT = 3 };
 typedef struct {

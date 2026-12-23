@@ -1,5 +1,7 @@
 # Runtime Mod 作者入门（Lua / WASM / native）
 
+> 需要完整分步教程（含每个 API 的示例、Forge 迁移、排错、性能/限制）见 [`RUNTIME-MOD-TUTORIAL.md`](RUNTIME-MOD-TUTORIAL.md) 和 [`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
+>
 > 信任模型：**运行 mod = 信任 mod**（类似 MC Java 版）。没有沙箱/权限门槛；Lua 有 `pcall` 错误隔离与 3 次错误禁用（不是安全边界）；native 崩溃归因退出码 25。先看 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 与 [`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)。
 
 ## 1. 最小 Lua mod
@@ -47,7 +49,7 @@ bad-mod = >=0.1.0
 - **补丁**：`rm.patch_add(addr, bytes, label) -> handle`、`rm.patch_remove(handle)`；数据区叠加/冲突保留先到者/恢复；代码区（同一函数内）自动 `dispatch_interpret` 解释执行（移除后函数保持解释）。
 - **客机访问**：`rm.point_addr(name)`、`rm.game_base()`、`rm.guest_read_u32/write_u32`、`rm.guest_read_bytes/write_bytes`、`rm.guest_call(addr, a0..a3)`（仅钩子/事件/动作的游戏线程回调）、`rm.guest_scan(pattern [, start [, size]])`。
 - **指令级钩子**：`rm.hook_insn(addr, rm.BEFORE|rm.AFTER, priority, fn)` / `rm.insn_remove(h)` / `rm.insn_skip(call, new_pc)`；含 PC 的函数切解释器；有指令钩子时解释器 JIT 关闭（性能注意）；优先用入口/命名点。
-- **自定义 UI**：`rm.ui_panel(title, function() rm.ui_text('...'); if rm.ui_button('OK') then ... end end)` / `rm.ui_remove(h)`；面板存在时自动捕获 overlay 输入（不打开 Forge 窗口）；当前仅文本+按钮。
+- **自定义 UI**：`rm.ui_panel(title, function() ... end)` / `rm.ui_remove(h)`；控件 `ui_text`、`ui_button`、`ui_checkbox`、`ui_slider`、`ui_input`、`ui_select`；面板存在时自动捕获 overlay 输入（不打开 Forge 窗口）。
 - **其它**：`rm.notify(title, text)`、`rm.log(level, msg)`、`rm.mod_loaded(id)`、`rm.mod_version(id)`、`rm.api_version()`；完整列表见 [`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)。
 
 ## 3. WASM（`kind=wasm`，Linux 桌面 Fast-JIT / Android interp）

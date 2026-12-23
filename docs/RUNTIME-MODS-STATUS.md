@@ -43,7 +43,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**316 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 316/0）
+- `make test-runtime-mod`：**325 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 325/0）
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）
@@ -66,8 +66,8 @@
 
 ## Phase 3 进度（P3 工具/生态/签名已完成 starter）
 
-- **P2 深度收尾（非外部）**：指令钩子 AFTER/PC skip + RM 自有 forced-interpret + 动态 interp ranges + 按函数入口 JIT bypass；UI 文本/按钮/复选/滑块 + 输入捕获 + ImGui ini 持久化；AOT（预编译 wamrc 2.3.0、桌面/Android、真实游戏 backend=aot）；测试 316（双后端）。
-- **P3 交付**：`rmod_new.py` 脚手架（lua/native/wasm + build.sh，4 tests）；`rmod_pack.py`（pack/verify/keygen/ed25519/HMAC/index/install，7 tests）；`examples/wasm-rust`（no_std Rust，构建 + 真实游戏加载通过）；作者入门/路线/评估（Lua-on-WASM 不设默认；engine_modules 保留独立）。
+- **P2 深度收尾（非外部）**：指令钩子 AFTER/PC skip + RM 自有 forced-interpret + 动态 interp ranges + 按函数入口 JIT bypass；UI 文本/按钮/复选/滑块/**输入框/下拉选择** + 输入捕获 + ImGui ini 持久化；AOT（预编译 wamrc 2.3.0、桌面/Android、真实游戏 backend=aot）；**限制提高**（mods 16→128、hooks 256→4096、settings 256→2048、events 128→512、insns 64→512、patches 64→256、UI 32 等，测试 40 mods/1000 hooks/300 settings/200 events/100 insns）；测试 325（双后端）。
+- **P3 交付**：`rmod_new.py` 脚手架（lua/native/wasm + build.sh，4 tests）；`rmod_pack.py`（pack/verify/keygen/ed25519/HMAC/index/install，7 tests）；`examples/wasm-rust`（no_std Rust，构建 + 真实游戏加载通过）；**详细教程 `docs/RUNTIME-MOD-TUTORIAL.md`**；**性能/限制对比 `docs/RUNTIME-MODS-VS-FORGE.md` + `benchmarks/`**（`make bench-hooks-game`）；作者入门/路线/评估（Lua-on-WASM 不设默认；engine_modules 保留独立）。
 - **外部项（项目方处理）**：移动端/OHOS 实机、真实战斗 `game.hit` 触发、Windows 实测；不计入本轮 P2/P3 完成标准。
 - **多 mod 共存 smoke**：真实游戏 16s：8 mod（5 Lua + native + WASM Rust + WASM AOT）+ ForgeBench → `8 loaded, 0 failed`，1022 行日志、825 次 host.frame、无错误/禁用/崩溃。
 - **仍可继续的 P3.4**：文本输入/列表 UI、动态 F1 tab（已决策用 overlay 面板）、长跑压测迭代、发布审核清单/CI 化。

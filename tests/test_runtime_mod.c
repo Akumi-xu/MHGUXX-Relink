@@ -131,12 +131,12 @@ static void start(const char *const *ids, int n) {
 static void stop(void) { runtime_mods_shutdown(); }
 
 typedef struct {
-    RmUiRow rows[128];
+    RmUiRow rows[512];
     int n;
 } Rows;
 static void collect(void *ctx, const RmUiRow *r) {
     Rows *b = (Rows *)ctx;
-    if (b->n < 128) b->rows[b->n++] = *r;
+    if (b->n < 512) b->rows[b->n++] = *r;
 }
 static const RmUiRow *row_find(Rows *b, const char *id) {
     for (int i = 0; i < b->n; i++)
@@ -275,10 +275,18 @@ static const char *LUA_UI =
     "  rm.ui_text('hello from ui')\n"
     "  local c = rm.ui_checkbox('Check me', true)\n"
     "  local s = rm.ui_slider('Slide me', 1.5, 0, 10, 0.5)\n"
-    "  rm.ui_text('checkbox=' .. tostring(c) .. ' slider=' .. string.format('%.1f', s))\n"
+    "  local inp = rm.ui_input('Name', 'abc', 16)\n"
+    "  local sel = rm.ui_select('Choice', 'A|B|C', 0)\n"
+    "  rm.ui_text('checkbox=' .. tostring(c) .. ' slider=' .. string.format('%.1f', s) .. ' input=' .. inp .. ' select=' .. tostring(sel))\n"
     "  if rm.ui_button('Click me') then rm.notify('ui', 'clicked') end\n"
     "end)\n"
     "if not h then error(e) end\n";
+
+static const char *LUA_LIMITS =
+    "for i=1,1000 do local h,e=rm.hook('game.hit', rm.BEFORE, i % 97, function() end); if not h then error(e) end end\n"
+    "for i=1,300 do local s,e=rm.setting_int{id='s'..i,label='S'..i,default=i}; if not s then error(e) end end\n"
+    "for i=1,200 do local ev,e=rm.event('host.frame', function() end); if not ev then error(e) end end\n"
+    "for i=1,100 do local ih,e=rm.hook_insn(0x267254, 1, 0, function() end); if not ih then error(e) end end\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -960,6 +968,42 @@ static void test_ui_text(const char *s) { snprintf(g_ui_text_seen, sizeof g_ui_t
 static int test_ui_button(const char *l) { (void)l; g_ui_button_seen++; return 1; }
 static int test_ui_checkbox(const char *l, int v) { (void)l; return v ? 1 : 0; }
 static double test_ui_slider(const char *l, double v, double mn, double mx, double st) { (void)l; (void)v; (void)mn; (void)mx; (void)st; return 7.5; }
+static int test_ui_input(const char *l, char *buf, int size) { (void)l; if (buf && size > 6) snprintf(buf, (size_t)size, "typed"); return 1; }
+static int test_ui_select(const char *l, const char *opts, int index) { (void)l; (void)opts; (void)index; return 2; }
+static void test_limits(void) {
+    printf("\n== raised limits: 40 mods, 1000 hooks, 300 settings, 200 events, 100 instruction hooks ==\n");
+    for (int i = 0; i < 40; i++) {
+        char id[32];
+        snprintf(id, sizeof id, "lim-mod-%02d", i);
+        mod(id, "", "rm.setting_bool{id='x',label='X',default=true}\n");
+    }
+    const char *ids[] = {"limits"};
+    start(ids, 1);
+    printf("limits: loaded=%d failed=%d err=%s hooks=%d settings=%d events=%d insns=%d\n", runtime_mods_loaded_count(),
+           runtime_mods_failed_count(), runtime_mods_last_init_error(), runtime_mods_hook_count(),
+           runtime_mods_setting_count(), runtime_mods_event_count(), runtime_mods_insn_count());
+    CHECK(runtime_mods_loaded_count() == 1);
+    CHECK(runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_hook_count() == 1000);
+    CHECK(runtime_mods_setting_count() == 300);
+    CHECK(runtime_mods_event_count() == 200);
+    CHECK(runtime_mods_insn_count() == 100);
+    stop();
+    const char *mids[40];
+    char names[40][32];
+    for (int i = 0; i < 40; i++) {
+        snprintf(names[i], sizeof names[i], "lim-mod-%02d", i);
+        mids[i] = names[i];
+    }
+    start(mids, 40);
+    printf("limits: 40 mods loaded=%d failed=%d settings=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_setting_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 40);
+    CHECK(runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_setting_count() == 40);
+    stop();
+}
+
 static void test_ui_panel(void) {
     printf("\n== Phase 2 custom UI panels (rm.ui_panel / ui_text / ui_button) ==\n");
     const char *ids[] = {"ui-test"};
@@ -968,13 +1012,13 @@ static void test_ui_panel(void) {
     CHECK(runtime_mods_ui_panel_count() == 1);
     CHECK(runtime_mods_ui_panel_title(0) && !strcmp(runtime_mods_ui_panel_title(0), "RM UI Test"));
     g_ui_text_seen[0] = 0; g_ui_button_seen = 0; g_notify_count = 0;
-    RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider};
+    RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider, test_ui_input, test_ui_select};
     rm_ui_draw_bind(&ops);
     CHECK(runtime_mods_ui_panel_draw(0) == 0);
     rm_ui_draw_bind(NULL);
     printf("ui panel: text='%s' buttons=%d notify=%d errors=%d\n", g_ui_text_seen, g_ui_button_seen, g_notify_count,
            runtime_mods_error_count("ui-test"));
-    CHECK(!strcmp(g_ui_text_seen, "checkbox=true slider=7.5"));
+    CHECK(!strcmp(g_ui_text_seen, "checkbox=true slider=7.5 input=typed select=2"));
     CHECK(g_ui_button_seen == 1);
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "ui") && !strcmp(g_notice_text, "clicked"));
     CHECK(runtime_mods_error_count("ui-test") == 0);
@@ -1319,6 +1363,7 @@ int main(int argc, char **argv) {
     mod("insn-skip", "", LUA_INSN_SKIP);
     mod("insn-after", "", LUA_INSN_AFTER);
     mod("ui-test", "", LUA_UI);
+    mod("limits", "", LUA_LIMITS);
     mod("patch-a", "", LUA_PATCH_A);
     mod("patch-b", "", LUA_PATCH_B);
     mod("patch-same", "", LUA_PATCH_SAME);
@@ -1337,6 +1382,7 @@ int main(int argc, char **argv) {
     test_guest_call();
     test_insn_hooks();
     test_ui_panel();
+    test_limits();
 #if defined(__linux__)
     test_memory_patches();
     test_wasm();

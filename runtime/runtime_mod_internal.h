@@ -115,6 +115,8 @@ void rm_host_ui_text(const char *text);
 int rm_host_ui_button(const char *label);
 int rm_host_ui_checkbox(const char *label, int value);
 double rm_host_ui_slider(const char *label, double value, double min, double max, double step);
+int rm_host_ui_input(const char *label, char *buf, int size);
+int rm_host_ui_select(const char *label, const char *options, int index);
 int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int flags, int *out_handle);
 int rm_host_hook_remove(RmMod *mod, int handle);
 uint32_t rm_host_game_base(void);

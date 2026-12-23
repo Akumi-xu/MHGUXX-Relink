@@ -19,9 +19,14 @@ typedef struct {
     uint8_t *raw;  // WASM loader keeps pointers into the input buffer (export names): keep until unload
     RmMod *owner;
     pthread_t init_thread;
+    uint64_t gen;
 } RmWasm;
 
 static RmWasm *g_wasm;  // the wasm module whose import/callback is running (game thread)
+static uint64_t g_wasm_gen;
+static __thread wasm_exec_env_t t_env;  // per-thread cached exec env for callbacks on non-init threads
+static __thread wasm_module_inst_t t_inst;
+static __thread uint64_t t_env_gen;
 static int g_wamr_ready;
 static int g_natives_ready;
 
@@ -439,6 +444,30 @@ static void n_ui_text(wasm_exec_env_t env, uint64_t *args) {
     free(s);
     native_raw_set_return(0);
 }
+static void n_ui_input(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    char *label = wasm_str(g_wasm, lp, ll);
+    uint32_t rc = 0;
+    if (label && g_wasm->inst && bl >= 2 && bl <= 256 && wasm_runtime_validate_app_addr(g_wasm->inst, bp, bl)) {
+        char *buf = (char *)wasm_runtime_addr_app_to_native(g_wasm->inst, bp);
+        rc = rm_host_ui_input(label, buf, (int)bl) ? 1 : 0;
+    }
+    free(label);
+    native_raw_set_return(rc);
+}
+static void n_ui_select(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, ol, args);
+    native_raw_get_arg(uint32_t, idx, args);
+    char *label = wasm_str(g_wasm, lp, ll), *opts = wasm_str(g_wasm, op, ol);
+    uint32_t rc = (uint32_t)idx;
+    if (label && opts) rc = (uint32_t)rm_host_ui_select(label, opts, (int)idx);
+    free(label); free(opts);
+    native_raw_set_return(rc);
+}
 static void n_ui_checkbox(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
@@ -572,6 +601,8 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},
     {"rm_ui_checkbox", (void *)n_ui_checkbox, NULL, NULL},
     {"rm_ui_slider", (void *)n_ui_slider, NULL, NULL},
+    {"rm_ui_input", (void *)n_ui_input, NULL, NULL},
+    {"rm_ui_select", (void *)n_ui_select, NULL, NULL},
     {"rm_insn_remove", (void *)n_insn_remove, NULL, NULL},
     {"rm_config_get_bool", (void *)n_config_get_bool, NULL, NULL},
     {"rm_config_get_int", (void *)n_config_get_int, NULL, NULL},
@@ -639,6 +670,7 @@ int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
     if (!w) { free(buf); snprintf(err, errsz, "out of memory"); return -1; }
     w->owner = mod;
     w->init_thread = pthread_self();
+    w->gen = ++g_wasm_gen;
     w->raw = buf;
     char e[256] = "";
     w->mod = wasm_runtime_load(buf, (uint32_t)n, e, sizeof e);
@@ -680,25 +712,31 @@ void *rm_wasm_lookup(RmMod *mod, const char *export_name) {
     return (void *)wasm_runtime_lookup_function(w->inst, export_name);
 }
 
-static int wasm_call(RmWasm *w, void *fn, uint32_t arg, uint32_t *ret, char *err, size_t errsz) {
-    // WAMR exec envs and signal envs are per thread: hooks run on the game thread, init ran on the boot thread.
+// Exec envs are per thread; cache one per (thread, module instance) instead of creating/destroying on every callback
+// (that cost ~1.2 us/call on the game thread). Old envs are left to the thread's lifetime (tiny; modules rarely unload).
+static wasm_exec_env_t wasm_env_for(RmWasm *w, char *err, size_t errsz) {
     wasm_runtime_init_thread_env();
-    wasm_exec_env_t env = w->env;
-    int temp = 0;
-    if (!pthread_equal(pthread_self(), w->init_thread)) {
-        env = wasm_runtime_create_exec_env(w->inst, 64 * 1024);
-        if (!env) { snprintf(err, errsz, "cannot create per-thread wasm exec env"); return -1; }
-        temp = 1;
-    }
+    if (pthread_equal(pthread_self(), w->init_thread)) return w->env;
+    if (t_env && t_inst == w->inst && t_env_gen == w->gen) return t_env;
+    wasm_exec_env_t env = wasm_runtime_create_exec_env(w->inst, 64 * 1024);
+    if (!env) { snprintf(err, errsz, "cannot create per-thread wasm exec env"); return NULL; }
+    t_env = env;
+    t_inst = w->inst;
+    t_env_gen = w->gen;
+    return env;
+}
+
+static int wasm_call(RmWasm *w, void *fn, uint32_t arg, uint32_t *ret, char *err, size_t errsz) {
+    wasm_exec_env_t env = wasm_env_for(w, err, errsz);
+    if (!env) return -1;
     g_wasm = w;
     uint32_t argv[4] = {arg, 0, 0, 0};
     int ok = wasm_runtime_call_wasm(env, (wasm_function_inst_t)fn, 1, argv);
     if (!ok) {
         const char *ex = wasm_runtime_get_exception(w->inst);
         snprintf(err, errsz, "%.240s", ex ? ex : "trap");
+        return -1;
     }
-    if (temp) wasm_runtime_destroy_exec_env(env);
-    if (!ok) return -1;
     if (ret) *ret = argv[0];
     return 0;
 }
@@ -713,14 +751,8 @@ int rm_wasm_call_hook(RmMod *mod, void *fn, uint32_t call_id, int point_id, char
 int rm_wasm_call_action(RmMod *mod, void *fn, char *err, size_t errsz) {
     RmWasm *w = (RmWasm *)mod->wasm_priv;
     if (!w || !fn) { snprintf(err, errsz, "wasm function missing"); return -1; }
-    wasm_runtime_init_thread_env();
-    wasm_exec_env_t env = w->env;
-    int temp = 0;
-    if (!pthread_equal(pthread_self(), w->init_thread)) {
-        env = wasm_runtime_create_exec_env(w->inst, 64 * 1024);
-        if (!env) { snprintf(err, errsz, "cannot create per-thread wasm exec env"); return -1; }
-        temp = 1;
-    }
+    wasm_exec_env_t env = wasm_env_for(w, err, errsz);
+    if (!env) return -1;
     g_wasm = w;
     uint32_t argv[4] = {0, 0, 0, 0};
     int ok = wasm_runtime_call_wasm(env, (wasm_function_inst_t)fn, 0, argv);
@@ -728,7 +760,6 @@ int rm_wasm_call_action(RmMod *mod, void *fn, char *err, size_t errsz) {
         const char *ex = wasm_runtime_get_exception(w->inst);
         snprintf(err, errsz, "%.240s", ex ? ex : "trap");
     }
-    if (temp) wasm_runtime_destroy_exec_env(env);
     return ok ? 0 : -1;
 }
 

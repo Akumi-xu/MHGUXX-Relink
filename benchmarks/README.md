@@ -1,0 +1,71 @@
+# Runtime Mods — real-game hook benchmark vs Forge
+
+Same harness, same point (`game.reaction.rank`, `rm.game_base()+0x67254`): a native benchmark mod
+(`benchmarks/native_bench/bench.c`) registers a `game.update` AROUND hook; on the first frame it calls
+`api->guest_call(api, rank, args, 4, &out)` N times (warmup 10k, N=500,000 here) and logs ns/call.
+Scenarios change only what is installed at `game.reaction.rank`:
+
+| scenario | what is at `game.reaction.rank` |
+|---|---|
+| `base` | nothing (harness + `guest_call` only) |
+| `forge` | Forge hook (`poc/forge-bench/plugin_hook.c` -> `hookbench.nro`: `forge_hook_create` entry hook + interpreted ARM detour + trampoline) |
+| `rm-lua` | Lua mod AROUND hook: `rm.hook('game.reaction.rank', rm.AROUND, 0, function(call) rm.call_next(call) end)` |
+| `rm-native` | native mod AROUND hook: `api->call_next(api, call)` |
+| `rm-wasm-fastjit` | WASM mod (C, `.wasm`) AROUND hook, Fast-JIT |
+| `rm-wasm-aot` | same WASM mod compiled with `wamrc` (`.aot`), AOT |
+| `forge+rm-lua` / `forge+rm-native` | RM hook wraps Forge's detour at the same point |
+
+Run: `make bench-hooks-game` (or `benchmarks/run_hook_bench.sh`). Needs build/mhguxx-relink, cc, clang wasm32,
+`wamrc` (`sdk/runtime-mod/fetch_wamrc.sh`) and the Forge fixture `.work/phase0/forge-bench/hookbench.nro`
+(build instructions in `poc/forge-bench/README.md`; presets/NRO are not committed — the Forge scenario is skipped
+if the NRO is absent).
+
+## Results (2026-12-24, i7-10750H, Linux, Fast-JIT on, N=500,000, two runs shown where available)
+
+| scenario | total ns/call | overhead vs base |
+|---|---:|---:|
+| base (`guest_call` + harness) | 46.2–46.6 | — |
+| **forge** (Forge entry hook detour) | 103.7–109.3 | **57–63 ns** |
+| **rm-native** | 108.5–109.9 | **62–64 ns** |
+| **rm-wasm-aot** | 173.9 | ~128 ns |
+| **rm-lua** | 188.7–201.8 | ~142–156 ns |
+| **rm-wasm-fastjit** | 206.9 | ~161 ns |
+| forge+rm-native | 152.7–155.3 | ~106–109 ns |
+| forge+rm-lua | 242.0–242.1 | ~195–196 ns |
+
+Interpretation:
+- **RM native AROUND hook is at parity with a Forge entry hook** (~63 vs ~63 ns overhead; the difference is inside
+  run-to-run noise; note the harness itself is 46 ns of `guest_call`/dispatch).
+- **RM WASM AOT** adds ~128 ns, **Lua AROUND** ~150 ns, **WASM Fast-JIT** ~160 ns per callback: the cost of leaving
+  the guest, running a managed chain, marshalling args/results, and calling back into a host language. Forge's
+  detour is raw interpreted ARM code with no host call, so its bare callback latency is lower than host-language
+  hooks; the managed layers add args/results/`call_next`/conflicts/events/UI and cross-language support.
+- RM+Forge at the same point works (RM sits outside Forge's detour): ~153 ns native / ~242 ns Lua for both layers.
+- These numbers are **per callback on an entry hook**; pure computation is a different picture (see below and
+  `docs/RUNTIME-MODS-VS-FORGE.md`).
+
+## Pure-compute comparison (same workload: 20 × 2,000,000 iterations, checksum 6666686239140)
+
+From Phase 0/1 measurements (see `docs/RUNTIME-MODS-PHASE1.md` §4.2, `poc/rmod-wasm/README.md`,
+`poc/forge-bench/README.md`):
+
+| implementation | ns/iter |
+|---|---:|
+| RM LuaJIT (in real game) | **5.1** |
+| WAMR Fast-JIT (standalone) | **6.13–6.92** |
+| Forge JIT plugin (real game) | 13.25–14.0 |
+| RM LuaJIT `jit=off` | 20.6 |
+| Lua 5.4 (standalone PoC) | 52–57 |
+| WAMR fast-interp (standalone) | 63–68 |
+| Forge interpreter (JIT off) | 78.5 |
+
+So on pure compute **LuaJIT is ~2.7× faster than Forge JIT**, and **WASM Fast-JIT ~2.1× faster**; WASM AOT removes
+the JIT compile at load (mobile/startup), and the hook table above includes AOT end-to-end.
+
+## Limits comparison (see `docs/RUNTIME-MODS-VS-FORGE.md` for details)
+
+RM raised its own limits in P2 (tested: 40 mods, 1000 hooks, 300 settings, 200 events, 100 instruction hooks in one
+run): mods 128, hooks 4096, events 512, settings 2048, patches 256, instruction hooks 512, UI panels 32, conflicts 256.
+Forge's shared tables (2048 hooks, 1024 interpreted functions, 2048 kept, 2048 static ranges) are untouched by RM;
+RM uses its own hook/forced-interpret registry and dynamic interp ranges, so RM's instruction hooks/patching do not
+consume Forge/port slots. Forge plugins remain bounded by Forge's own 128-module total and 32-bit guest layout.

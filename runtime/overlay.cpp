@@ -1577,6 +1577,27 @@ static double rm_ui_slider_draw(const char *l, double v, double mn, double mx, d
     ImGui::DragFloat(l ? l : "", &f, (float)(st > 0 ? st : 0.1), (float)mn, (float)mx, "%.2f");
     return (double)f;
 }
+static int rm_ui_input_draw(const char *l, char *buf, int size) {
+    if (!buf || size < 2) return 0;
+    return ImGui::InputText(l ? l : "", buf, (size_t)size) ? 1 : 0;
+}
+static int rm_ui_select_draw(const char *l, const char *opts, int idx) {
+    char tmp[512];
+    snprintf(tmp, sizeof tmp, "%s", opts ? opts : "");
+    const char *items[32];
+    int n = 0;
+    char *p = tmp;
+    while (p && *p && n < 32) {
+        char *bar = strchr(p, '|');
+        if (bar) *bar = 0;
+        if (*p) items[n++] = p;
+        p = bar ? bar + 1 : nullptr;
+    }
+    if (n < 1) return idx;
+    if (idx < 0 || idx >= n) idx = 0;
+    ImGui::Combo(l ? l : "", &idx, items, n);
+    return idx;
+}
 
 void overlay_frame(void *cpu) {
     if (!g_ready) return;
@@ -1706,7 +1727,8 @@ void overlay_frame(void *cpu) {
     if (hdr_stats) draw_hdr_analysis(g_hdr_stats, scale);
     if (loading) draw_loading(now, scale, loading);
     if (rm_ui_panels > 0) {  // Phase 2 custom mod panels: drawn on top of the game; callbacks may call rm_ui_text/button
-        static const RmUiDrawOps ops = {rm_ui_text_draw, rm_ui_button_draw, rm_ui_checkbox_draw, rm_ui_slider_draw};
+        static const RmUiDrawOps ops = {rm_ui_text_draw, rm_ui_button_draw, rm_ui_checkbox_draw, rm_ui_slider_draw,
+                                        rm_ui_input_draw, rm_ui_select_draw};
         rm_ui_draw_bind(&ops);
         for (int i = 0; i < rm_ui_panels; i++) {
             const char *title = runtime_mods_ui_panel_title(i);

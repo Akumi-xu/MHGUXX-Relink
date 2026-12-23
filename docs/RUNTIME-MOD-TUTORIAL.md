@@ -1,0 +1,231 @@
+# Runtime Mods 详细制作教程（Lua / WASM / native）
+
+> 面向想从零写一个 mod 的作者。快速参考见 [`RUNTIME-MOD-AUTHORING.md`](RUNTIME-MOD-AUTHORING.md)，状态/限制见
+> [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)，性能/Forge 对比见 [`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
+> **信任模型**：运行 mod = 信任 mod（类似 MC Java 版）。不设沙箱/权限门槛；Lua 有 `pcall` 错误隔离与 3 次错误禁用（非安全边界）；
+> native 崩溃归因退出码 25；WASM 有线性内存/导入边界，但当前不依赖它做安全隔离。
+
+## 0. 准备与第一次运行
+
+1. 构建游戏：在仓库根目录 `make -j8`（桌面 Linux）；产物 `build/mhguxx-relink`，游戏目录 `build/`。
+2. mod 放在 `build/runtime_mods/<id>/`（或仓库根 `runtime_mods/`，内容随游戏目录）；`enabled.txt` 每行一个 id（`#` 注释）。
+3. 启动 `cd build && ./mhguxx-relink`；日志在 `build/log.txt`。F1 打开设置：**模组**页有各 mod 的 F1 行与 **运行时模组**（管理/冲突）入口。
+4. 校验：`python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/<id>`（manifest、依赖、locale、未知 API/事件、WASM/AOT magic）。
+5. 脚手架：`python3 sdk/runtime-mod/rmod_new.py my-mod --kind lua|native|wasm --dest build/runtime_mods`（自动生成 mod.ini、源码、README、native/wasm 的 build.sh）。
+
+## 1. 最小 Lua mod
+
+`build/runtime_mods/hello/mod.ini`：
+```ini
+[mod]
+id = hello
+name = Hello
+version = 1.0.0
+kind = lua
+api = 1
+game = 1.4.0
+lua = main.lua
+```
+`main.lua`：
+```lua
+rm.setting_bool{ id='enabled', page='mods', label='Hello enabled', help='Example toggle', default=true }
+local h, e = rm.hook('game.hit', rm.AROUND, 0, function(call)
+    rm.call_next(call)
+    rm.call_set_result(call, rm.call_result(call) + 1)
+end)
+if not h then error(e) end
+rm.log('info', 'hello loaded')
+```
+`enabled.txt` 写 `hello`，重启；`log.txt` 应出现 `[rm] loaded hello ... kind=lua backend=luajit jit=on`，F1→模组 有 "Hello enabled" 行。
+- 返回 `nil, err` 的 API 用 `if not x then error(e) end`；初始化抛错会让 mod 失败并在管理页显示失败原因（`Failed` + 最近错误）。
+- 运行时错误：回调里 `error()` 被隔离，累计 3 次后禁用该 mod 的钩子/事件/面板（管理页可见）。
+
+## 2. F1 设置行与持久化配置
+
+六类行（`page` 默认 `mods`；可取 `display/graphics/controls/multiplayer/network/friends/misc/mods/cheats/menu`）：
+```lua
+rm.setting_bool  { id='flag',  page='mods', key='flag',  label='Toggle', default=true }
+rm.setting_int   { id='count', key='count', label='Count', default=7 }
+rm.setting_choice{ id='mode',  key='mode',  label='Mode', choices={'Low','High'}, default='High' }
+rm.setting_text  { id='note',  key='note',  label='Note', default='Hunter' }          -- 单行 ≤127 字节
+rm.setting_float { id='rate',  key='rate',  label='Rate', default=1.5, min=0, max=10, step=0.5 }
+rm.setting_action{ id='ping',  label='Ping', help='Run callback', fn=function() rm.notify('Hello','ping') end }
+```
+- `key` 默认= `id`；写入 `build/runtime_mods/<id>/config.ini`（`flag=true` / `rate=1.5` / `note=Hunter` / `mode=High`），启动时自动加载。
+- `config_get_bool/int/choice/text/float(key)` 读当前值（`action` 无配置）。
+- 本地化：`label_key='label.flag'`、`help_key='help.flag'`，在 `locales/<lang>.ini`（`en,es,zh,ko,ja,fr,de,ru`）写 `label.flag = ...`；`name = ...` 可本地化 mod 标题。native/WASM 用 `setting_locale`/`rm_setting_locale(id, label_key, help_key)`。
+- 编辑后 F1 显示 `*`/dirty；Y 保存、重置、返回丢弃；管理页有运行时 mod 开关（改写 `enabled.txt`，提示 `* Restart required`）。
+
+## 3. 钩子（函数入口 / 命名点）
+
+```lua
+local h, e = rm.hook('game.hit', rm.AROUND, 100, function(call) ... end [, flags])
+```
+- 第一个参数：命名点或**任意函数入口地址**（`rm.game_base() + offset`，需为 main/sdk 代码里的重编译函数入口）。
+- 命名点：`game.update`、`game.hit`、`game.monster.apply`、`game.monster.aggro`、`game.reaction.rank`、`game.net.action`、`game.equip.lookup`（`rm.point_addr(name)` 取地址）。
+- 阶段：`rm.BEFORE=1`（按 priority 降序/注册顺序；可改参数）、`rm.AROUND=2`（按 priority/注册顺序嵌套；必须 `rm.call_next(call)` 调后继/原函数）、`rm.AFTER=3`（反向；可改结果）、`rm.REPLACE=4`（独占替换；若已有 Forge/端口 detour 默认拒绝，需 `rm.OVERRIDE` 并记录告警）。
+- `call` 是整数 call id；`rm.call_arg(call, 0..3)` 读 r0..r3（`4..7` 读调用者栈上参数），`rm.call_set_arg(call, i, v)` 写回；`rm.call_result(call)` / `rm.call_set_result(call, v)` 读写返回值；`rm.call_skip(call, value)` 跳过原函数（非 AROUND）。
+- AROUND 短路：未调 `call_next` 就返回会记录 `SHORT_CIRCUIT` 冲突（仍生效；慎用）。
+- 移除：`rm.hook_remove(handle)`。
+- 与 Forge 顺序：端口 outer → RM BEFORE → RM AROUND → Forge/端口 detour → 原函数 → RM AFTER；REPLACE 默认不绕过既有 detour；Forge 槽/表不被 RM 占用。
+- 示例：[`sdk/runtime-mod/examples/hit-logger`](../sdk/runtime-mod/examples/hit-logger)；无头测试见 `tests/test_runtime_mod.c`。
+
+## 4. 事件（宿主 + 命名点）
+
+```lua
+local ev, err = rm.event('host.frame', function(ev) rm.log('info', 'frame dt=' .. ev.dt) end)
+local evh, e2 = rm.event('game.hit', function(ev) rm.log('info', ev.name) end)
+```
+- 名称：`host.frame`（每帧）、`host.settings_save`（保存设置），以及 7 个 `game.*` 命名点（`game.update/hit/monster.apply/monster.aggro/reaction.rank/net.action/equip.lookup`）。
+- Lua 回调收到 `{name, dt}`（`game.*` 的 `dt=0`；在点执行后发出）；native `RmEventFn` 收到 `(api,user,name,dt)`；WASM 回调 `fn(kind)`：1 host.frame、2 host.settings_save、3..9 对应上表顺序。
+- 只订阅事件（不写钩子）也会自动让该点走 RM 调度（原函数/Forge 照常执行），不额外占用 Forge 槽。
+- 移除：`rm.event_remove(handle)`。示例：[`examples/game-events`](../sdk/runtime-mod/examples/game-events)。
+
+## 5. 托管补丁与客机内存
+
+```lua
+local h, e = rm.patch_add(addr, "\0\0\0\0", 'my-patch')   -- 1..64 字节；数据区或代码区
+rm.patch_remove(h)
+```
+- 数据区：分层叠加；重叠且字节相同合并；不同字节**冲突**（先注册者保留，记录冲突页/日志）；移除按剩余层+原始字节重算，不覆盖别人的补丁。
+- 代码区：补丁必须落在同一函数内；写入后自动切解释执行（`dispatch_interpret`/`interp`）；移除恢复字节但函数保持解释。改变语义的补丁需自测；可配合 `rm.guest_call`/钩子验证。
+- 客机访问：`rm.point_addr(name)`、`rm.game_base()`、`rm.guest_read_u32/write_u32`、`rm.guest_read_bytes/write_bytes`（1..4096B）、`rm.guest_scan(pattern [, start [, size]])`（精确字节，已映射页，≤256MiB，最多 128 命中）、`rm.guest_call(addr [, a0..a3])`（**仅游戏线程的钩子/事件/动作回调内**有效，返回 r0）。
+- `guest_call` 会拷贝当前 Cpu、SP 下移 32KiB（若已映射）、`rt_dispatch` 目标；只支持 4 个寄存器参数；调用前确认目标函数/参数安全。
+
+## 6. 指令级钩子（Phase 2，进阶）
+
+```lua
+local h, e = rm.hook_insn(addr, rm.BEFORE, 0, function(call)          -- addr 在函数内任意 PC
+    local v = rm.call_arg(call, 3)
+    rm.call_set_arg(call, 3, v + 1)
+    -- rm.insn_skip(call, new_pc)  -- BEFORE: 跳过该指令；AFTER: 覆盖下一 PC
+end)
+rm.insn_remove(h)
+```
+- 含该 PC 的函数自动切解释执行（RM 自有 forced-interpret，**不占** Forge/端口共享 `interp_fns`/`hooks` 槽；`interp.c` ranges 动态）；只有含钩子的函数绕过 JIT，其他函数继续 JIT；钩子全移除后恢复。
+- 同一 PC 多处理器按 priority（大优先）/注册顺序全部执行；BEFORE 在指令前、AFTER 在指令执行后；处理器通过 call id 读写 r0..r3（写回 CPU）；`rm.insn_skip(call, new_pc)` 跳过/改 PC（BEFORE 不执行当前指令；AFTER 覆盖分支/顺序下一 PC）。
+- 限制：不支持块内按 PC 截断（整个函数走解释器，性能上按函数粒度）；与 Forge 函数内钩同 PC 语义组合不在托管保证内；优先用入口/命名点；全函数解释的性能参考 `MHGU_INTERP_STATS=1`。
+- native：`api->insn_add(api, addr, phase, priority, fn, user, &h)`、`insn_remove`、`insn_skip(api, call, new_pc)`；WASM：`rm_insn_add(addr, phase, priority, fn_export)`、`rm_insn_remove`、`rm_insn_skip(call, new_pc)`。
+
+## 7. 自定义 UI 面板
+
+```lua
+local enabled, rate, name, choice = true, 1.5, 'Hunter', 0
+local p, e = rm.ui_panel('My Mod', function()
+    rm.ui_text('Hello!')
+    enabled = rm.ui_checkbox('Enable feature', enabled)
+    rate = rm.ui_slider('Rate', rate, 0, 10, 0.5)
+    name = rm.ui_input('Name', name, 32)
+    choice = rm.ui_select('Mode', 'Low|High|Custom', choice)
+    rm.ui_text('rate=' .. string.format('%.1f', rate) .. ' name=' .. name .. ' mode=' .. choice)
+    if rm.ui_button('Notify') then rm.notify('My Mod', 'clicked') end
+end)
+if not p then error(e) end
+```
+- 面板在 overlay 的 ImGui 帧内、游戏线程回调；`rm.ui_remove(handle)` 或点窗口 X 关闭；面板存在时自动捕获 overlay 输入（不打开 Forge 窗口），全部关闭后恢复；位置/大小由 overlay 的 ImGui ini 持久化（`FirstUseEver`，可拖动/缩放）。
+- 控件：`ui_text(s)`、`ui_button(label)->bool`、`ui_checkbox(label,value)->bool`、`ui_slider(label,value,min,max,step)->number`、`ui_input(label,value,maxlen)->string`、`ui_select(label,options,index)->number`（`options` 用 `|` 分隔）。native/WASM 同名接口（`ui_input` 直接改缓冲区；WASM `rm_ui_input(label,l, buf,len)` 就地改 guest 缓冲，`rm_ui_select(label,l, options,ol, index)`）。
+- 限制：无表格/树/多窗口/自定义绘制；不新增 F1 顶层 tab（设计决策：用 overlay 面板承载，保持 F1 控制器/几何/8 语言稳定）；每面板位置/大小走 ImGui ini，不做业务状态持久化（业务状态请用 `setting_*`/`config_get_*` 或自己的文件）。
+- 示例：[`examples/ui-panel`](../sdk/runtime-mod/examples/ui-panel)。
+
+## 8. 依赖、加载顺序与冲突管理
+
+```ini
+[dependencies]
+dep-lib = >=2.0.0, <3.0.0
+[optional_dependencies]
+extra = >=1.0.0
+[conflicts]
+bad-mod = >=0.1.0
+[load_order]
+after = dep-lib
+before = other
+```
+- 版本范围：比较符 `>= <= > < =`、`^`、`~`、`*`/`x`、逗号（AND）、`||`（OR）；`dep-lib` 语义版本。
+- 加载顺序：依赖先于使用者；`load_order` 约束；循环/缺失/冲突会失败并在管理页 `Failed` 显示原因（含 `requires ...` 等）。
+- 跨 kind（Lua/native/WASM）依赖与顺序统一；可选依赖缺失不阻塞，存在则按范围校验。
+- 管理页：`* Restart required`（enabled.txt 变化）、每 mod 标题+`kind=lua|native|wasm`（help 里）、开关动作、`Mod conflicts`（REPLACE 多写/绕过 detour、AROUND 短路、补丁字节冲突等）、最近加载错误。
+
+## 9. WASM（C 与 Rust；Fast-JIT / AOT）
+
+- C 示例：[`examples/wasm-hello`](../sdk/runtime-mod/examples/wasm-hello)；头文件 [`sdk/runtime-mod/wasm/rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h)：
+  ```sh
+  clang --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry \
+    -Wl,--export=rmod_init -Wl,--export=on_hit main.c -o wasm-hello.wasm
+  ```
+- 导出：`rmod_init() -> i32`（0 成功）、hook `fn(i32 call_id)`、event `fn(i32 kind)`、action/panel `fn()`。
+- import 模块 `rm` 列表见头文件：`rm_log`、`rm_notify`、`rm_setting_bool/int/text/float/choice/action`、`rm_setting_locale`、`rm_config_get_bool/int/text/float`、`rm_hook_add/remove/add_addr`、`rm_insn_add/remove/skip`、`rm_event_add/remove`、`rm_call_arg/set_arg/result/set_result/next/skip`、`rm_guest_read/write_bytes`、`rm_guest_call/scan`、`rm_game_base`、`rm_mod_loaded/mod_version`、`rm_point_addr`、`rm_patch_add/remove`、`rm_ui_panel/rm_ui_panel_remove/rm_ui_text/rm_ui_button/rm_ui_checkbox/rm_ui_slider/rm_ui_input/rm_ui_select`。
+- Rust no_std 示例：[`examples/wasm-rust`](../sdk/runtime-mod/examples/wasm-rust)（`rustup target add wasm32-unknown-unknown`，`./build.sh`；`#[link(wasm_import_module = "rm")]`）。
+- AOT：`sdk/runtime-mod/fetch_wamrc.sh` 取预编译 `wamrc` 2.3.0；`wamrc -o mod.aot mod.wasm`（Android：`wamrc --target=aarch64 -o mod.aarch64.aot mod.wasm`）；manifest 同时给 `wasm = mod.wasm`（fallback）和 `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；运行时按主机架构优先 AOT，缺省回退 wasm；日志 `backend=aot|wasm`。
+- 运行平台：Linux 桌面 Fast-JIT 默认（`RM_WASM_INTERP=1` 退回解释器）；Android arm64 interp/AOT（交叉构建）；Windows/OHOS stub。
+- 限制：无 WASI libc（freestanding）；AOT 与架构/WAMR 版本绑定；`rm_guest_call` 仅游戏线程回调；回调中不要做长时间阻塞。
+
+## 10. native（B 层，桌面 Linux/Windows）
+
+- 头文件 [`runtime/mod_native.h`](../runtime/mod_native.h)；ABI `RM_NATIVE_API_VERSION = 5`；导出 `rmod_init(const RmHostApi*) -> int`（0 成功）、可选 `rmod_shutdown`、`rmod_last_error`。
+- 编译：`cc -O2 -fPIC -shared -Iruntime native.c -o native.so`（Windows：`cl /LD` 或 `cc -shared`，文件名 `.dll`）；manifest `kind = native`、`native = native.so`。
+- 回调：`RmHookFn(call, api, user)`（`api->call_arg/call_set_arg/call_result/call_set_result/call_next/call_skip`）、`RmEventFn(api,user,name,dt)`、`RmActionFn(api,user)`/panel draw；`api->log`/`notify`、F1 六类行 + `setting_locale`、`guest_*`、`patch_add/remove`、`insn_add/remove/skip`、`ui_*`、`point_addr/game_base/mod_loaded/mod_version`。
+- 崩溃：native 回调内崩溃 → 日志 `[rm] crash attributed to native runtime mod <id>`，进程退出码 **25**（`docs/EXIT-CODES.md`）；Lua/WASM 错误不杀进程。
+- 示例：[`sdk/runtime-mod/examples/native-hello`](../sdk/runtime-mod/examples/native-hello)。
+
+## 11. 调试、测试与分发工具
+
+- 日志：`rm.log(level, msg)` → `log.txt`（`[rm:<id>] ...`）；`rm.notify(title,text)` 屏幕 toast；F1→模组→运行时模组 看失败/冲突/最近错误。
+- 崩溃/退出码：正常 0；native 崩溃 25；游戏/端口崩溃 20–24；`docs/EXIT-CODES.md`。
+- 静态检查：`rmod_check.py MOD_DIR`（未知 API 仅 warning；未知事件/locale 缺键/manifest/依赖/文件 magic 为 error/warning；`--quiet`）。
+- 脚手架：`rmod_new.py ID --kind lua|native|wasm [--dest DIR]`。
+- 打包/签名/仓库（P3）：
+  ```sh
+  rmod_pack.py keygen --out keys
+  rmod_pack.py pack build/runtime_mods/hello -o hello.rmod --ed25519-key keys/ed25519.key
+  rmod_pack.py verify hello.rmod --ed25519-pub keys/ed25519.pub
+  rmod_pack.py index repo/ -o repo/index.json --ed25519-pub keys/ed25519.pub
+  rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
+  ```
+  `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
+- 测试：`make test-runtime-mods`（Lua 双后端 + SDK/打包/脚手架/面板/locale）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+
+## 12. 性能与限制指南
+
+- **纯计算**（同负载）：LuaJIT **5.1 ns/iter**；WASM Fast-JIT **6.1–6.9**；Forge JIT **13.3–14.0**；Lua 5.4 52–57；WASM interp 63–68；Forge 解释器 78.5。计算密集型优先 LuaJIT（桌面）或 WASM Fast-JIT/AOT；Lua 5.4/interp 明显慢，适合逻辑/配置类。
+- **入口钩子回调**（真实游戏同 harness，`benchmarks/README.md`）：base `guest_call` 46 ns；Forge detour +57–63 ns；**RM native +62–64 ns（与 Forge 持平）**；RM WASM AOT +~128；RM Lua +~142–156；RM WASM Fast-JIT +~161。需要最低回调延迟选 **native**；Lua 便于开发；WASM 跨平台/可移植，AOT 优于 Fast-JIT（回退/跨平台用 `.wasm`）。
+- **运行限制**（P2 已提高，独立于 Forge）：mods 128、hooks 4096、events 512、settings 2048、patches 256（每补丁 ≤64B，总原始字节 16384）、instruction hooks 512、UI panels 32、conflicts 256、known 256；RM 的 forced-interpret/动态 ranges 不占 Forge/端口共享 2048 hooks/1024 interp/2048 kept/2048 ranges。Forge 插件仍受其自身 128 模块、2048 hooks、1024 interp、2048 kept、2048 ranges 限制。对比表见 [`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
+- 建议：能用命名点/入口钩子就别用指令钩子；能 native 就 native；Lua 里避免每帧字符串拼接/大表；WASM 回调里避免重复分配；UI 回调每帧执行，保持轻量。
+
+## 13. 从 Forge 迁移（不桥接，可共存）
+
+| Forge | Runtime Mods |
+|---|---|
+| `forge_onLoad/forge_onInit/forge_onUpdate` | `rmod_init`（Lua 顶层；WASM/native 导出）；事件 `host.frame` + 入口钩子 `game.update` |
+| `forge_log` | `rm_log` / `rm.log` |
+| `forge_hook_create(target, detour, &orig)` | `rm.hook(point_or_addr, phase, priority, fn)`；无入口字节改写；可组合/冲突管理 |
+| 插件函数内钩（写入口跳转） | `rm.hook_insn(addr,...)` 或 `rm.hook(addr,...)`（任意入口） |
+| `forge_patch_create/...` | `rm.patch_add/remove`（叠加/冲突/恢复；代码补丁自动解释执行） |
+| 插件 F1 设置（ImGui） | `rm.setting_*` F1 行 + `rm.ui_panel` 自定义面板 |
+| 插件 GUI 回调 | `rm.ui_*`；overlay 输入自动捕获 |
+| Forge 插件（`.nro`，32 位 guest，`mods/*/romfs/...`） | `runtime_mods/<id>/`，`kind=lua|native|wasm`；128 个 mod，独立表/动态 ranges |
+| Forge 2048 hooks / 1024 interp / 2048 kept / 2048 ranges | RM 4096 hooks / 512 insn hooks / 自有 forced-interpret / 动态 ranges；不占 Forge 槽 |
+| Forge 运行时（JIT） | LuaJIT（纯计算 ~2.7× Forge JIT）、WASM Fast-JIT/AOT、native |
+- **不桥接**：不调用 Forge API、不改 Forge 表/插件；两者可在同一游戏进程加载（`benchmarks/README.md` 的 forge+rm 场景；真实 smoke `forgebench.nro` + RM mods 同场）。顺序：端口 outer → RM BEFORE/AROUND → Forge detour → 原函数 → RM AFTER。
+- 注意：Forge 裸写/补丁仍可直接改内存/代码，与 RM 托管层的跨体系冲突不在 RM 冲突页保证内；RM 代码补丁/指令钩子不占 Forge 槽，但同一地址的 Forge 裸写与 RM 托管写入仍可能互相覆盖（用托管 API 可追踪）。
+
+## 14. 排错速查
+
+| 现象 | 原因/处理 |
+|---|---|
+| 管理页 `Failed` / `load error` | 看 `log.txt` 与 `rmod_check`：manifest id 与目录不一致、依赖缺失/版本不满足、lua/native/wasm 文件缺失、WASM/AOT magic、API/game 版本 |
+| 钩子没触发 | 命名点/地址是否重编译函数入口；`game.hit` 需真实命中（village/menu 不会调用）；`game.update` 每帧；检查 `hooks disabled`（3 次错误） |
+| 修改参数无效 | 在 `call_next` **之前**用 `call_set_arg`；AROUND 需调 `call_next`；AFTER 改结果用 `call_set_result` |
+| 指令钩子慢/游戏卡 | 含钩子函数整函数走解释器；用 `MHGU_INTERP_STATS=1` 看热点；优先入口/命名点；WASM/native 回调保持轻量 |
+| native 崩溃 | `log.txt` 看 `[rm] crash attributed...`、exit 25；`rmod_last_error` 提供初始化错误；用 ASan 在宿主侧调试 |
+| 事件没收到 | 事件名拼写/大小写；`game.*` 点未执行；WASM kind 映射 1..9；3 次错误后禁用 |
+| 配置不保存/不生效 | 行 id 与 key；`rm_ui_save()`/F1 Y；`action` 不持久化；改 `enabled.txt` 需重启 |
+| 面板不显示/点不到 | UI 回调报错（管理页/日志）；面板存在时 overlay 自动捕获输入；WASM/native 回调导出名/Lua 回调签名 |
+| WASM 加载失败 | `WAMR` 仅桌面/Android；AOT 架构/manifest 不匹配；`.aot` 与 WAMR 2.3 版本/ABI；回退 `.wasm`；看 `backend=` 日志 |
+| 性能不如预期 | 参考 §12；Lua 5.4/interp 慢；WASM Fast-JIT 首次加载有编译；AOT 无 JIT；避免每帧 `rm.ui_*` 重建大字符串 |
+
+## 15. 示例与参考
+
+- 示例目录 [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples)：`hello-f1`、`hit-logger`、`dep-lib`、`dep-user`、`native-hello`、`wasm-hello`、`wasm-rust`、`ui-panel`、`game-events`。
+- Lua API：[`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)；WASM ABI：[`sdk/runtime-mod/wasm/rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h)；native ABI：[`runtime/mod_native.h`](../runtime/mod_native.h)。
+- 设计/状态：[`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)、[`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)、[`RUNTIME-MODS-PHASE3.md`](RUNTIME-MODS-PHASE3.md)、[`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
+- 工具：`rmod_new.py`（脚手架）、`rmod_check.py`（静态检查）、`rmod_pack.py`（打包/ed25519/索引/安装）、`fetch_wamrc.sh`（AOT 编译器）。

@@ -43,8 +43,8 @@
 
 - API：Lua `rm.ui_panel(title, draw_fn)` → handle、`rm.ui_remove(handle)`、`rm.ui_text(s)`、`rm.ui_button(label) -> bool`；native v5 `ui_panel_add/remove/ui_text/ui_button`（`RmActionFn` 作为 draw 回调）；WASM `rm_ui_panel/rm_ui_panel_remove/rm_ui_text/rm_ui_button`。
 - 渲染：`runtime/overlay.cpp` 在 ImGui 帧内绑定 `RmUiDrawOps`（text/button），逐个面板 `ImGui::Begin("<title>##rmui", &keep, AlwaysAutoResize|NoCollapse)`，调用 mod 回调后再 `End`；关闭面板调用 `rm_ui_panel_close`。面板存在时 overlay 自动进入输入捕获（不打开 Forge 窗口，`g_open=true` 但 `g_forge_open` 保持 false）；全部关闭后恢复正常。
-- 回调运行在游戏线程的 ImGui 帧内（Lua `pcall`/WASM trap/native 均受既有 3 次错误禁用规则）；控件：`ui_text`、`ui_button`、**`ui_checkbox(label, value) -> bool`**、**`ui_slider(label, value, min, max, step) -> number`**（native/WASM 同名）；面板位置/大小由 ImGui `FirstUseEver` + overlay ini 持久化（用户可拖动/缩放）；无文本输入框/列表/树、无动态顶层 F1 tab（面板是独立 overlay 窗口）。
-- 测试：无头 `ui-test`（`runtime_mods_ui_panel_count/title/draw/close` + 假 `RmUiDrawOps`：文本、checkbox、slider、按钮返回真→`notify("ui","clicked")`）；**真实游戏**：`ui-probe` 面板显示 "RM Custom UI / Hello from a Runtime Mod panel! / Enable feature（勾选）/ Rate 1.50（滑块）/ Click me"，`menuat` 点击按钮后 toast "RM UI / button clicked 1"（`.work/phase0/runtime-mods-ui-panel.png`），无 Forge 窗口干扰。
+- 回调运行在游戏线程的 ImGui 帧内（Lua `pcall`/WASM trap/native 均受既有 3 次错误禁用规则）；控件：`ui_text`、`ui_button`、**`ui_checkbox(label, value) -> bool`**、**`ui_slider(label, value, min, max, step) -> number`**、**`ui_input(label, value, maxlen) -> string`**、**`ui_select(label, "A|B|C", index) -> number`**（native/WASM 同名）；面板位置/大小由 ImGui `FirstUseEver` + overlay ini 持久化（用户可拖动/缩放）；无表格/树/多窗口、无新增 F1 顶层 tab（决策：独立 overlay 面板）。
+- 测试：无头 `ui-test`（`runtime_mods_ui_panel_count/title/draw/close` + 假 `RmUiDrawOps`：文本、checkbox、slider、input、select、按钮返回真→`notify("ui","clicked")`）；**真实游戏**：`ui-probe` 面板显示 "RM Custom UI / Hello from a Runtime Mod panel! / Enable feature（勾选）/ Rate 1.50（滑块）/ Click me"，`menuat` 点击按钮后 toast "RM UI / button clicked 1"（`.work/phase0/runtime-mods-ui-panel.png`），无 Forge 窗口干扰。
 
 ## 2. P1 遗留（环境/自动化受限，已记录）
 

@@ -45,6 +45,8 @@ RM_IMPORT("rm_ui_text") extern void rm_ui_text(const char *text, int tl);
 RM_IMPORT("rm_ui_button") extern int rm_ui_button(const char *label, int ll);
 RM_IMPORT("rm_ui_checkbox") extern int rm_ui_checkbox(const char *label, int ll, int value);
 RM_IMPORT("rm_ui_slider") extern double rm_ui_slider(const char *label, int ll, double value, double min, double max, double step);
+RM_IMPORT("rm_ui_input") extern int rm_ui_input(const char *label, int ll, char *buf, int bl);
+RM_IMPORT("rm_ui_select") extern int rm_ui_select(const char *label, int ll, const char *options, int ol, int index);
 RM_IMPORT("rm_event_add") extern int rm_event_add(const char *name, int nl, int priority, const char *fn, int fl);
 RM_IMPORT("rm_event_remove") extern int rm_event_remove(int handle);
 RM_IMPORT("rm_guest_read_bytes") extern int rm_guest_read_bytes(int addr, void *out, int len);

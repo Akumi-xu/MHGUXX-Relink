@@ -391,6 +391,25 @@ static int l_ui_slider(lua_State *L) {
     lua_pushnumber(L, (lua_Number)rm_host_ui_slider(s, v, mn, mx, st));
     return 1;
 }
+static int l_ui_input(lua_State *L) {
+    const char *label = luaL_checkstring(L, 1);
+    const char *val = luaL_optstring(L, 2, "");
+    lua_Integer maxlen = luaL_optinteger(L, 3, 64);
+    if (maxlen < 2) maxlen = 2;
+    if (maxlen > 255) maxlen = 255;
+    char buf[256];
+    snprintf(buf, sizeof buf, "%s", val ? val : "");
+    rm_host_ui_input(label, buf, (int)maxlen + 1);
+    lua_pushstring(L, buf);
+    return 1;
+}
+static int l_ui_select(lua_State *L) {
+    const char *label = luaL_checkstring(L, 1);
+    const char *opts = luaL_checkstring(L, 2);
+    lua_Integer idx = luaL_optinteger(L, 3, 0);
+    lua_pushinteger(L, (lua_Integer)rm_host_ui_select(label, opts, (int)idx));
+    return 1;
+}
 static int l_insn_skip(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer call, npc;
@@ -693,6 +712,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_button", l_ui_button},
         {"ui_checkbox", l_ui_checkbox},
         {"ui_slider", l_ui_slider},
+        {"ui_input", l_ui_input},
+        {"ui_select", l_ui_select},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
         {"event_remove", l_event_remove},
