@@ -340,6 +340,7 @@ bool fnhook_diverts(uint32_t addr, uint32_t at) {
     uint32_t stubs = __atomic_load_n(&interp_stubs, __ATOMIC_ACQUIRE);
     if (stubs && at - stubs < MAX_INTERP_FNS * 8) return false;
     if (runtime_mod_hook_has(addr)) return true;
+    if (runtime_mod_force_interp(addr)) return true;
     uint32_t d = fnhook_outer(addr);
     if (!d) d = fnhook_get(addr);
     return d && !(stubs && d - stubs < MAX_INTERP_FNS * 8);
@@ -358,7 +359,14 @@ int fnhook_enter(Cpu *c, uint32_t addr) {
             return 1;
         }
         detour = fnhook_get(addr);
-        if (!detour) return 0;
+        if (!detour) {
+            if (runtime_mod_force_interp(addr)) {  // RM instruction hook / forced interpret: run the function interpreted
+                c->pc = addr;
+                interp_run(c);
+                return 1;
+            }
+            return 0;
+        }
     }
     c->pc = detour;  // (in the function's place: the detour returns to the function's caller)
     rt_dispatch(c);
@@ -387,14 +395,14 @@ void fnhook_rm_update(uint32_t addr) {
     int i = hook_find(addr);
     uint32_t detour = i >= 0 ? hooks[i].detour : 0, outer = i >= 0 ? hooks[i].outer : 0;
     uint8_t bit = (uint8_t)(1u << ((addr >> 2) & 7));
-    if (detour || outer || runtime_mod_hook_has(addr)) __atomic_fetch_or(&g_fnhook[addr >> 5], bit, __ATOMIC_RELEASE);
+    if (detour || outer || runtime_mod_hook_has(addr) || runtime_mod_force_interp(addr)) __atomic_fetch_or(&g_fnhook[addr >> 5], bit, __ATOMIC_RELEASE);
     else __atomic_fetch_and(&g_fnhook[addr >> 5], (uint8_t)~bit, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&hook_lock);
     interp_code_changed();
 }
 
 void fnhook_call_original(Cpu *c, uint32_t addr) {
-    if (interpreted(addr)) {  // (its code was changed: dispatch_interpret)
+    if (interpreted(addr) || runtime_mod_force_interp(addr)) {  // (code changed / RM forced interpret)
         c->pc = addr;
         interp_run(c);
         return;

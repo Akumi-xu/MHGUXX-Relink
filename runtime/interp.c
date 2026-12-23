@@ -1399,8 +1399,11 @@ uint32_t interp_exec(Cpu *c, uint32_t pc, uint32_t w, int *link) {
 // ================================================================ running interpreted functions
 // One per interpreted function at most (dispatch.c MAX_INTERP_FNS, 1024) - neighbours merge - plus the stubs, Forge's
 // stubs, plugins' and subsdks' code and cheats' code caves: a full table is FATAL, so it has room to spare.
-#define MAX_RANGES 2048
-static struct { uint32_t lo, hi; } ranges[MAX_RANGES];
+// (dynamic: instruction hooks / forced-interpret / code patches can add many ranges; the array is replaced and the
+// old one leaked, so lock-free readers never see it freed. 2048 was a hard FATAL before (Phase 2).)
+typedef struct { uint32_t lo, hi; } InterpRange;
+static InterpRange *ranges;
+static int ranges_cap;
 static volatile int nranges;
 static pthread_mutex_t range_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1429,7 +1432,14 @@ void interp_add_range(uint32_t lo, uint32_t hi) {
             return;
         }
     }
-    if (nranges == MAX_RANGES) FATAL("interp: too many code ranges\n");
+    if (nranges == ranges_cap) {
+        int nc = ranges_cap ? ranges_cap * 2 : 64;
+        InterpRange *nr = malloc((size_t)nc * sizeof *nr);
+        if (!nr) { pthread_mutex_unlock(&range_lock); FATAL("interp: no memory for code ranges\n"); }
+        if (ranges) memcpy(nr, ranges, (size_t)nranges * sizeof *nr);
+        __atomic_store_n(&ranges, nr, __ATOMIC_RELEASE);
+        ranges_cap = nc;
+    }
     ranges[nranges].lo = lo;
     ranges[nranges].hi = hi;
     __atomic_store_n(&nranges, nranges + 1, __ATOMIC_RELEASE);
@@ -1445,9 +1455,11 @@ int interp_owns(uint32_t pc) {
     if ((__atomic_load_n(&own_all[k >> 3], __ATOMIC_RELAXED) >> (k & 7)) & 1) return 1;
     if (!((__atomic_load_n(&own_some[k >> 3], __ATOMIC_RELAXED) >> (k & 7)) & 1)) return 0;
     int n = __atomic_load_n(&nranges, __ATOMIC_ACQUIRE), last = owns_last;
-    if (last < n && pc >= ranges[last].lo && pc < ranges[last].hi) return 1;
+    InterpRange *r = __atomic_load_n(&ranges, __ATOMIC_ACQUIRE);
+    if (!r) return 0;
+    if (last < n && pc >= r[last].lo && pc < r[last].hi) return 1;
     for (int i = 0; i < n; i++)
-        if (pc >= ranges[i].lo && pc < ranges[i].hi) {
+        if (pc >= r[i].lo && pc < r[i].hi) {
             owns_last = i;
             return 1;
         }
@@ -1581,6 +1593,9 @@ volatile uint32_t g_code_gen;
 // costs one predictable NULL test. It also disables the JIT run path (hooks need the interpreted loop).
 uint32_t (*g_interp_insn_hook)(Cpu *c, uint32_t pc);
 uint32_t (*g_interp_insn_after)(Cpu *c, uint32_t pc, uint32_t next);
+// returns 1 when this entry's function has an instruction hook (then the JIT is bypassed for it; other functions
+// keep running their JIT code, and calls into hooked functions go through rt_dispatch -> interp_run).
+int (*g_interp_insn_need_interp)(uint32_t entry);
 
 typedef struct Op Op;
 typedef uint32_t (*OpFn)(Cpu *c, const Op *o, uint32_t pc, int *link);
@@ -2041,7 +2056,8 @@ int g_interp_jit = 1;  // [Performance] JIT (ui.c sets it from the ini before an
 
 static void run_inner(Cpu *c) {
 #ifdef HAVE_JIT
-    if (!(g_interp_watch | read_hi) && !g_interp_insn_hook && !g_interp_insn_after && jit_enabled()) {
+    if (!(g_interp_watch | read_hi) && jit_enabled()
+        && !(g_interp_insn_need_interp && g_interp_insn_need_interp(c->pc))) {
         JitTls *t = jit_tls();
         if (t) {
             jit_run(c, t);

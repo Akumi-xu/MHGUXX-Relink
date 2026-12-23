@@ -116,6 +116,8 @@ struct RmHostApi {
     int (*ui_panel_remove)(const RmHostApi *api, int handle);
     void (*ui_text)(const RmHostApi *api, const char *text);
     int (*ui_button)(const RmHostApi *api, const char *label);
+    int (*ui_checkbox)(const RmHostApi *api, const char *label, int value);
+    double (*ui_slider)(const RmHostApi *api, const char *label, double value, double min, double max, double step);
 
     // ---- guest memory / logging / loaded mods (dependency + interop queries)
     int (*guest_read_u32)(const RmHostApi *api, uint32_t addr, uint32_t *out);

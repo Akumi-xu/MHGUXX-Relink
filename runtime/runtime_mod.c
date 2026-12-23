@@ -18,6 +18,7 @@
 #include "runtime_mod_internal.h"
 #include "runtime_mod_lua.h"
 #include "runtime_mod_wasm.h"
+#include "interp.h"
 #include "runtime_mod_ui.h"
 #include "mod_native.h"
 #include "settings_locale.h"
@@ -164,6 +165,7 @@ typedef struct {
     int active;
     RmMod *mod;
     uint32_t addr;
+    uint32_t fn_lo, fn_hi;  // the containing function (forced-interpret range / per-function JIT bypass)
     int phase;
     int priority;
     uint64_t seq;
@@ -228,6 +230,7 @@ static RmHost g_host;
 static RmHost *H = &g_host;
 extern uint32_t (*g_interp_insn_hook)(Cpu *c, uint32_t pc);                // in interp.c: BEFORE
 extern uint32_t (*g_interp_insn_after)(Cpu *c, uint32_t pc, uint32_t next);  // in interp.c: AFTER (next override)
+extern int (*g_interp_insn_need_interp)(uint32_t entry);                     // in interp.c: per-function JIT bypass
 static int patch_addr_in_code(uint32_t addr);
 static int mod_skip(RmMod *m);
 static RmCall *active_call_by_id(long long call_id);
@@ -1194,14 +1197,32 @@ static uint32_t runtime_mod_insn_after(Cpu *c, uint32_t pc, uint32_t next) {
     (void)next;
     return runtime_mod_insn_run(c, pc, RM_HOOK_AFTER);
 }
+int runtime_mod_insn_active_at(uint32_t pc) {
+    for (int i = 0; i < H->ninsns; i++) {
+        RmInsnHook *ih = &H->insns[i];
+        if (ih->active && pc >= ih->fn_lo && pc < ih->fn_hi) return 1;
+    }
+    return 0;
+}
+int runtime_mod_force_interp(uint32_t entry) {
+    for (int i = 0; i < H->ninsns; i++) {
+        RmInsnHook *ih = &H->insns[i];
+        if (ih->active && ih->fn_lo == entry) return 1;
+    }
+    return 0;
+}
 static void insn_update_ptr(void) {
     g_interp_insn_hook = NULL;
     g_interp_insn_after = NULL;
+    g_interp_insn_need_interp = NULL;
+    int any = 0;
     for (int i = 0; i < H->ninsns; i++) {
         if (!H->insns[i].active) continue;
+        any = 1;
         if (H->insns[i].phase == RM_HOOK_AFTER) g_interp_insn_after = runtime_mod_insn_after;
         else g_interp_insn_hook = runtime_mod_insn_before;
     }
+    if (any) g_interp_insn_need_interp = runtime_mod_insn_active_at;
 }
 int rm_host_insn_add(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int is_native, void *nfn, void *nuser,
                      int is_wasm, void *wfn, int *out_handle) {
@@ -1217,12 +1238,13 @@ int rm_host_insn_add(RmMod *mod, uint32_t addr, int phase, int priority, int fn_
     if (!entry) { set_error("insn hook: no function entry holds %08x", addr); return -1; }
     Module *m = &g_modules[addr >= SDK_BASE ? 1 : 0];
     uint32_t end = next ? next : m->base + m->text_off + m->text_size;
-    if (dispatch_interpret(entry, end) < 0) { set_error("insn hook: cannot switch %08x to the interpreter", entry); return -1; }
+    interp_add_range(entry, end);  // RM's own forced-interpret range: no dispatch_interpret slots/stubs/hook slots
     RmInsnHook *ih = &H->insns[slot];
     memset(ih, 0, sizeof *ih);
-    ih->active = 1; ih->mod = mod; ih->addr = addr; ih->phase = phase; ih->priority = priority; ih->seq = ++H->next_seq;
+    ih->active = 1; ih->mod = mod; ih->addr = addr; ih->fn_lo = entry; ih->fn_hi = end; ih->phase = phase; ih->priority = priority; ih->seq = ++H->next_seq;
     ih->fn_ref = fn_ref; ih->is_native = is_native; ih->is_wasm = is_wasm; ih->nfn = nfn; ih->nuser = nuser; ih->wfn = wfn;
     insn_update_ptr();
+    fnhook_rm_update(entry);  // g_fnhook bit so calls reach fnhook_enter -> runtime_mod_force_interp -> interp_run
     if (out_handle) *out_handle = slot + 1;
     return 0;
 }
@@ -1248,9 +1270,18 @@ int runtime_mods_insn_count(void) {
 }
 static void remove_mod_insns(RmMod *m) {
     int any = 0;
+    uint32_t entries[RM_MAX_INSNS];
+    int nent = 0;
     for (int i = 0; i < H->ninsns; i++)
-        if (H->insns[i].active && H->insns[i].mod == m) { H->insns[i].active = 0; any = 1; }
-    if (any) insn_update_ptr();
+        if (H->insns[i].active && H->insns[i].mod == m) {
+            H->insns[i].active = 0;
+            any = 1;
+            if (nent < RM_MAX_INSNS) entries[nent++] = H->insns[i].fn_lo;
+        }
+    if (any) {
+        insn_update_ptr();
+        for (int i = 0; i < nent; i++) fnhook_rm_update(entries[i]);
+    }
 }
 static int cmp_insn(const void *pa, const void *pb) {
     const RmInsnHook *a = *(const RmInsnHook *const *)pa, *b = *(const RmInsnHook *const *)pb;
@@ -1331,6 +1362,12 @@ void rm_host_ui_text(const char *text) {
 }
 int rm_host_ui_button(const char *label) {
     return g_ui_draw.button ? g_ui_draw.button(label ? label : "") : 0;
+}
+int rm_host_ui_checkbox(const char *label, int value) {
+    return g_ui_draw.checkbox ? g_ui_draw.checkbox(label ? label : "", value ? 1 : 0) : (value ? 1 : 0);
+}
+double rm_host_ui_slider(const char *label, double value, double min, double max, double step) {
+    return g_ui_draw.slider ? g_ui_draw.slider(label ? label : "", value, min, max, step) : value;
 }
 int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!mod || !title || !*title || strlen(title) > 95) { set_error("ui_panel: title 1..95 bytes required"); return -1; }
@@ -2189,6 +2226,12 @@ static void n_ui_text(const RmHostApi *api, const char *text) {
 static int n_ui_button(const RmHostApi *api, const char *label) {
     (void)api; return rm_host_ui_button(label);
 }
+static int n_ui_checkbox(const RmHostApi *api, const char *label, int value) {
+    (void)api; return rm_host_ui_checkbox(label, value);
+}
+static double n_ui_slider(const RmHostApi *api, const char *label, double value, double min, double max, double step) {
+    (void)api; return rm_host_ui_slider(label, value, min, max, step);
+}
 static int n_insn_add(const RmHostApi *api, uint32_t addr, int phase, int priority, RmHookFn fn, void *user, int *out_handle) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_insn_add(m, addr, phase, priority, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;
@@ -2426,6 +2469,8 @@ static void init_native_api(void) {
     g_native_api.ui_panel_remove = n_ui_panel_remove;
     g_native_api.ui_text = n_ui_text;
     g_native_api.ui_button = n_ui_button;
+    g_native_api.ui_checkbox = n_ui_checkbox;
+    g_native_api.ui_slider = n_ui_slider;
     g_native_api.log = n_log;
     g_native_api.notify = n_notify;
     g_native_api.mod_loaded = n_mod_loaded;
@@ -3195,6 +3240,7 @@ void runtime_mods_init(const char *port_version) {
     memset(H, 0, sizeof *H);
     g_interp_insn_hook = NULL;
     g_interp_insn_after = NULL;
+    g_interp_insn_need_interp = NULL;
     snprintf(H->dir, sizeof H->dir, "%s", runtime_mods_dir());
     init_points(port_version);
     init_native_api();
@@ -3264,6 +3310,7 @@ void runtime_mods_shutdown(void) {
     H->npanels = 0;
     g_interp_insn_hook = NULL;
     g_interp_insn_after = NULL;
+    g_interp_insn_need_interp = NULL;
     rm_ui_draw_bind(NULL);
     rm_ui_bind(NULL);
 }

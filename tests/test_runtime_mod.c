@@ -28,6 +28,8 @@ static int g_notify_count;
 static char g_notice_title[128], g_notice_text[256];
 uint32_t (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stub; the real ones are in runtime/interp.c)
 uint32_t (*g_interp_insn_after)(Cpu *, uint32_t, uint32_t);
+int (*g_interp_insn_need_interp)(uint32_t entry);
+void interp_add_range(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; }
 
 static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
@@ -271,6 +273,9 @@ static const char *LUA_INSN_AFTER =
 static const char *LUA_UI =
     "local h,e = rm.ui_panel('RM UI Test', function()\n"
     "  rm.ui_text('hello from ui')\n"
+    "  local c = rm.ui_checkbox('Check me', true)\n"
+    "  local s = rm.ui_slider('Slide me', 1.5, 0, 10, 0.5)\n"
+    "  rm.ui_text('checkbox=' .. tostring(c) .. ' slider=' .. string.format('%.1f', s))\n"
     "  if rm.ui_button('Click me') then rm.notify('ui', 'clicked') end\n"
     "end)\n"
     "if not h then error(e) end\n";
@@ -953,6 +958,8 @@ static char g_ui_text_seen[128];
 static int g_ui_button_seen;
 static void test_ui_text(const char *s) { snprintf(g_ui_text_seen, sizeof g_ui_text_seen, "%s", s ? s : ""); }
 static int test_ui_button(const char *l) { (void)l; g_ui_button_seen++; return 1; }
+static int test_ui_checkbox(const char *l, int v) { (void)l; return v ? 1 : 0; }
+static double test_ui_slider(const char *l, double v, double mn, double mx, double st) { (void)l; (void)v; (void)mn; (void)mx; (void)st; return 7.5; }
 static void test_ui_panel(void) {
     printf("\n== Phase 2 custom UI panels (rm.ui_panel / ui_text / ui_button) ==\n");
     const char *ids[] = {"ui-test"};
@@ -961,13 +968,13 @@ static void test_ui_panel(void) {
     CHECK(runtime_mods_ui_panel_count() == 1);
     CHECK(runtime_mods_ui_panel_title(0) && !strcmp(runtime_mods_ui_panel_title(0), "RM UI Test"));
     g_ui_text_seen[0] = 0; g_ui_button_seen = 0; g_notify_count = 0;
-    RmUiDrawOps ops = {test_ui_text, test_ui_button};
+    RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider};
     rm_ui_draw_bind(&ops);
     CHECK(runtime_mods_ui_panel_draw(0) == 0);
     rm_ui_draw_bind(NULL);
     printf("ui panel: text='%s' buttons=%d notify=%d errors=%d\n", g_ui_text_seen, g_ui_button_seen, g_notify_count,
            runtime_mods_error_count("ui-test"));
-    CHECK(!strcmp(g_ui_text_seen, "hello from ui"));
+    CHECK(!strcmp(g_ui_text_seen, "checkbox=true slider=7.5"));
     CHECK(g_ui_button_seen == 1);
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "ui") && !strcmp(g_notice_text, "clicked"));
     CHECK(runtime_mods_error_count("ui-test") == 0);

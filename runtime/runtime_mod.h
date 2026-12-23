@@ -13,6 +13,8 @@ struct Cpu;
 typedef struct {
     void (*text)(const char *text);
     int (*button)(const char *label);
+    int (*checkbox)(const char *label, int value);                         // returns the new value
+    double (*slider)(const char *label, double value, double min, double max, double step);  // returns the new value
 } RmUiDrawOps;
 void rm_ui_draw_bind(const RmUiDrawOps *ops);  // overlay.cpp binds ImGui text/button while drawing mod panels
 int runtime_mods_ui_panel_count(void);
@@ -64,6 +66,9 @@ void runtime_mods_report(void);
 // Native (B layer) crash attribution: id of the mod whose callback is running, or NULL.
 const char *runtime_mods_native_crash(void);
 int runtime_mods_insn_count(void);
+int runtime_mod_force_interp(uint32_t entry);      // 1: an active instruction hook forces entry to the interpreter
+int runtime_mod_insn_active_at(uint32_t pc);       // 1: pc is inside a function with an active instruction hook
+
 #ifdef __cplusplus
 }
 #endif

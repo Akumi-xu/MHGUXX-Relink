@@ -439,6 +439,27 @@ static void n_ui_text(wasm_exec_env_t env, uint64_t *args) {
     free(s);
     native_raw_set_return(0);
 }
+static void n_ui_checkbox(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
+    native_raw_get_arg(uint32_t, val, args);
+    char *s = wasm_str(g_wasm, tp, tl);
+    uint32_t rc = val ? 1 : 0;
+    if (s) rc = rm_host_ui_checkbox(s, (int)val) ? 1 : 0;
+    free(s);
+    native_raw_set_return(rc);
+}
+static void n_ui_slider(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(double, args);
+    native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
+    native_raw_get_arg(double, val, args); native_raw_get_arg(double, mn, args);
+    native_raw_get_arg(double, mx, args); native_raw_get_arg(double, st, args);
+    char *s = wasm_str(g_wasm, tp, tl);
+    double rc = val;
+    if (s) rc = rm_host_ui_slider(s, val, mn, mx, st);
+    free(s);
+    native_raw_set_return(rc);
+}
 static void n_ui_button(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
@@ -549,6 +570,8 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_ui_panel_remove", (void *)n_ui_panel_remove, NULL, NULL},
     {"rm_ui_text", (void *)n_ui_text, NULL, NULL},
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},
+    {"rm_ui_checkbox", (void *)n_ui_checkbox, NULL, NULL},
+    {"rm_ui_slider", (void *)n_ui_slider, NULL, NULL},
     {"rm_insn_remove", (void *)n_insn_remove, NULL, NULL},
     {"rm_config_get_bool", (void *)n_config_get_bool, NULL, NULL},
     {"rm_config_get_int", (void *)n_config_get_int, NULL, NULL},

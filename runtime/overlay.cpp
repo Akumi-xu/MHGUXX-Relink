@@ -1567,6 +1567,16 @@ static void snap_texids_check(void) {
 
 static void rm_ui_text_draw(const char *s) { ImGui::TextUnformatted(s ? s : ""); }
 static int rm_ui_button_draw(const char *l) { return ImGui::Button(l ? l : "") ? 1 : 0; }
+static int rm_ui_checkbox_draw(const char *l, int v) {
+    bool b = v != 0;
+    ImGui::Checkbox(l ? l : "", &b);
+    return b ? 1 : 0;
+}
+static double rm_ui_slider_draw(const char *l, double v, double mn, double mx, double st) {
+    float f = (float)v;
+    ImGui::DragFloat(l ? l : "", &f, (float)(st > 0 ? st : 0.1), (float)mn, (float)mx, "%.2f");
+    return (double)f;
+}
 
 void overlay_frame(void *cpu) {
     if (!g_ready) return;
@@ -1696,7 +1706,7 @@ void overlay_frame(void *cpu) {
     if (hdr_stats) draw_hdr_analysis(g_hdr_stats, scale);
     if (loading) draw_loading(now, scale, loading);
     if (rm_ui_panels > 0) {  // Phase 2 custom mod panels: drawn on top of the game; callbacks may call rm_ui_text/button
-        static const RmUiDrawOps ops = {rm_ui_text_draw, rm_ui_button_draw};
+        static const RmUiDrawOps ops = {rm_ui_text_draw, rm_ui_button_draw, rm_ui_checkbox_draw, rm_ui_slider_draw};
         rm_ui_draw_bind(&ops);
         for (int i = 0; i < rm_ui_panels; i++) {
             const char *title = runtime_mods_ui_panel_title(i);

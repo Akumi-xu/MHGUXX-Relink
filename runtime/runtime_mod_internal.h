@@ -113,6 +113,8 @@ int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_nativ
 int rm_host_ui_panel_remove(RmMod *mod, int handle);
 void rm_host_ui_text(const char *text);
 int rm_host_ui_button(const char *label);
+int rm_host_ui_checkbox(const char *label, int value);
+double rm_host_ui_slider(const char *label, double value, double min, double max, double step);
 int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int flags, int *out_handle);
 int rm_host_hook_remove(RmMod *mod, int handle);
 uint32_t rm_host_game_base(void);
