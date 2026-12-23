@@ -31,6 +31,7 @@ uint32_t (*g_interp_insn_after)(Cpu *, uint32_t, uint32_t);
 int (*g_interp_insn_need_interp)(uint32_t entry);
 void interp_add_range(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; }
 static uint32_t g_fake_weapon_data;
+static uint32_t g_fake_weapon_data2;  // base id 2 (slot/object layout probe)
 static int g_tex_created, g_tex_destroyed, g_tex_w, g_tex_h;
 static int g_tex_next_handle = 1;
 int rm_ui_texture_create_raw(const void *rgba, int w, int h) {
@@ -111,7 +112,7 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
     if (addr == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
     else if (addr == 0x5DA8FCu) c->r[0] += 100u;
     else if (addr == 0x3FF308u) c->r[0] += 100u;
-    else if (addr == 0x33C208u) c->r[0] = (c->r[1] == 7u && c->r[2] == 1u) ? g_fake_weapon_data : 0u;
+    else if (addr == 0x33C208u) c->r[0] = (c->r[1] == 7u && c->r[2] == 1u) ? g_fake_weapon_data : (c->r[1] == 7u && c->r[2] == 2u) ? g_fake_weapon_data2 : 0u;
     else c->r[0] = 0xABCDu;
 }
 void rt_dispatch(Cpu *c) {
@@ -1748,6 +1749,11 @@ static void setup_fake_player(void) {
     g_fake_weapon_data = 0x10000200;
     memset(G2H(0x10000200), 0x5A, 0x80);
     ST32(0x10000200 + 0x14, 0x12345678);
+    // base id 2: slot layout -> slot 0x10000600 whose first word points at object 0x10000680
+    g_fake_weapon_data2 = 0x10000600;
+    memset(G2H(0x10000600), 0, 0x180);
+    ST32(0x10000600, 0x10000680);
+    memset(G2H(0x10000680), 0x5A, 0x100);
 }
 
 static void test_content_api(void) {
@@ -1803,7 +1809,7 @@ static void test_native_weapon(void) {
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
     uint32_t r = hit_call(5, 3, 2);
     printf("native-weapon: result=0x%x piece=%u look=%u errors=%d\n", r, LD16(0x12003018 + 6), LD16(0x12003018 + 8), runtime_mods_error_count("native-weapon"));
-    CHECK((r & 0x0FFFFFFFu) == 0x0ABBCCDDu && (r & 0x10000000u));
+    CHECK((r & 0x0FFFFFFFu) == 0x0ABBCCDDu && (r & 0x50000000u) == 0x50000000u);  // direct + slot-layout probe both ok
     CHECK(LD16(0x12003018 + 6) == 0x7F01u);
     CHECK(LD16(0x12003018 + 8) == 3u);
     CHECK(runtime_mods_error_count("native-weapon") == 0);

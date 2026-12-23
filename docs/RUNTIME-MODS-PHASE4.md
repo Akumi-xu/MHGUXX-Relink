@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 13：C 端 slot 布局夹具 + 复核（已落地）**：
+  - `native_weapon_mod` 现在同时注册两把武器：`0x7f01`（base 1，direct 数据）与 `0x7f02`（base 2，slot→object）；测试夹具给 base 2 的假 lookup 返回槽 `0x10000600`（首 word=对象 `0x10000680`）；
+  - `content_c.h` 的 `layout=auto` 对 base 2 判为 slot：克隆槽+对象、对对象 patch（`+0x10=0xCAFEBABE`、`+0x20="SL"`）、槽首指向克隆对象、返回槽克隆；hook 内校验 slot 路径成功并置结果标记位（`0x40000000`），与 direct 路径（`0x10000000`）共同构成 `0xF...`；`test-runtime-mod` **460 checks** 双后端；`test_native_weapon` 通过。
+  - WASM 的 C content 库共用同一 `content_c.h`（direct 路径由 `wasm_weapon_mod` 实测；slot 路径未单独加 WASM 夹具，逻辑与 native/Lua 相同）。
+  - 真实 save 布局仍待 `scripts/validate_mod_weapon.sh` 外部确认；原生菜单名称/图标/模型/数值表仍未做。
 - **P4 目标轮 12：武器 lookup 布局（slot/object）支持（已落地）**：按 `f_33c208` 发现（kind7 返回 `[manager+0x38]+id*8` 槽指针，槽首 word 为对象指针）：
   - `content.lua`：`register_weapon{ layout="auto"|"direct"|"slot", slot_size=8 }`；`auto` 用首 word 是否为合理对齐指针（0x100000..0x80000000、!=base）判断；slot 模式下克隆槽 + 对象（`size` 字节）、对**对象**应用 `patches`、把槽首 word 指向克隆对象并返回槽克隆；`unregister` 同时释放槽与对象；日志记录 `layout=slot/direct`。
   - `content_c.h`：同逻辑 `RC_LAYOUT_AUTO/DIRECT/SLOT`，`rm_content_set_layout(&c, layout, slot_size)`；`rc_slotish` 自动探测；`object_clones` 单独释放。

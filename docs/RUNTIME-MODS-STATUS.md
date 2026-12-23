@@ -89,7 +89,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4 目标轮 12 武器 lookup 槽/对象布局（本轮）**：`content.lua` `layout=auto/direct/slot` + `content_c.h` `RC_LAYOUT_*`；`auto` 首 word 指针探测；slot 模式克隆槽+对象、patch 对象、返回槽克隆；`content-slot-test` → 460 checks 双后端；direct 旧测试保持；真实 save 布局仍待探针确认。
+- **P4 目标轮 13 C 端 slot 夹具（本轮）**：`native_weapon_mod` 双武器（direct 0x7f01 + slot 0x7f02）；base2 假 slot→object，auto 判 slot，对象 patch 0xCAFEBABE/"SL"；460 checks 双后端；WASM slot 未单独夹具（同 header，direct 已测）；真实 save 布局待外部探针。
+- **P4 目标轮 12 武器 lookup 槽/对象布局（上轮）**：`content.lua` `layout=auto/direct/slot` + `content_c.h` `RC_LAYOUT_*`；`auto` 首 word 指针探测；slot 模式克隆槽+对象、patch 对象、返回槽克隆；`content-slot-test` → 460 checks 双后端；direct 旧测试保持；真实 save 布局仍待探针确认。
 - **P4 目标轮 11 native/WASM save_tx + ui_page（上轮）**：native v13 `save_tx_*`/`ui_page_add`；WASM `rm_save_tx_*`/`rm_ui_page`；native/wasm 探针实测；457 checks 双后端；三后端 P4 能力对齐（除武器深水区/OHOS/外部）。
 - **P4 目标轮 9 武器验证套件 + 深水区调查（上轮）**：`scripts/validate_mod_weapon.sh` + `mod-weapon-verify` 探针（真实 save 自动装备/日志/截图；无 save 实测 exit 3 正确）；`docs/RUNTIME-MODS-WEAPON-VALIDATION.md`；发现 `f_33c208` kind7 返回槽指针，`content.lua` patch 语义需真实 save 验证（探针已打印 words）；原生菜单名称/图标/模型/数值表仍未实现（诚实留口）。
 - **P4 目标轮 8 整页视图（上轮）**：`rm.ui_page(title, fn)` 全屏整页窗口 + 标题栏关闭 + 输入捕获；`examples/f1-page`（F1 动作行打开，真实截图 `.work/phase0/runtime-mods-f1-page.png`）；`page-test` → 451 checks 双后端；P1 #11 的“自定义 UI/浮窗/页面”可标 ✅（动态顶层 tab 决策为 F1 动作行+整页视图，Forge 也不能加 tab）。
