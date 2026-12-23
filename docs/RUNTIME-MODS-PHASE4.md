@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.3 客机统一 API 验证（本轮）**：确认 native ABI v6 起已有 `guest_alloc/guest_free/guest_exec`（此前未测）；本轮给 `native_p4_mod` + `wasm_p4_mod` 增加真实调用验证：
+  - native：`guest_alloc(64)` → `guest_write_bytes(mov r0,#42; bx lr)` → `guest_exec` → 42 → `guest_free`；`host.frame` 通知 `... guest=1/42`。
+  - WASM：`rm_guest_alloc`/`rm_guest_write_bytes`/`rm_guest_exec`/`rm_guest_free` → 42；`host.frame` 通知 `wasm-p4/input-ok`。
+  - 无头测试的 `interp_run` stub 识别 `mov r0,#42` 机器码（0xE3A0002A）返回 42（否则按参数求和，供 guest-alloc 8 参测试）；`test-runtime-mod` **408 checks** 双后端（未增 API/版本，仍 native v9 / WASM imports 上一轮）。
+  - 因此 Lua/native/WASM 三后端现在都实测覆盖 `guest_alloc/free/exec`、8 参 `guest_call`、输入/键位/网络/HUD、资源（Lua/native/WASM romfs）、内容（Lua `content.lua`；native/WASM 可用 guest+pacth+hooks 组合，尚无 C 版 content 库）。
 - **P4.3 WASM 对等（已落地，本轮）**：`rmod_wasm.h` + imports 补齐：`rm_input_down/pressed/released/key_pressed/mouse/mouse_free`、`rm_keybind_rows_count/row/get/mod/set`、`rm_net_tcp_connect/listen/accept/send/recv`、`rm_net_udp_open/sendto/recvfrom`、`rm_net_close/resolve`、`rm_ui_panel_ex`（HUD 参数）。
   - 测试：新增 `tests/wasm_p4_mod.c` + `test_wasm_p4`：WASM init 跑通 keybind 行/get/set/mod/restore、TCP/UDP 回环、`net_resolve`、HUD `rm_ui_panel_ex`；`host.frame` 回调读输入快照 → notify `wasm-p4/input-ok`；HUD 绘制 `wasm hud`；`test-runtime-mod` **408 checks** 双后端。
   - 现在 **Lua / native (v9) / WASM** 三后端覆盖：hooks/events/patches/guest/asset/romfs/UI/纹理/自绘/输入/键位/网络/HUD；仍缺：native `guest_alloc/guest_free/guest_exec`（v9 未加；native 可直接宿主内存/代码）、WASM 摇杆/触摸、WASM 的 `ui_panel` HUD 参数已由 `rm_ui_panel_ex` 提供、WASM `guest_exec` 已有 import 但无专门测试。

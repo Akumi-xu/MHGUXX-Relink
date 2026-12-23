@@ -21,8 +21,19 @@ static void on_frame(const RmHostApi *api, void *user, const char *name, double 
     api->input_mouse(api, &x, &y, &btn, &inside, &dx, &dy);
     int down = api->input_down(api, 44), pr = api->input_pressed(api, 44), pad = api->input_down(api, 0x2000);
     api->input_mouse_free(api, 1);
-    char msg[200];
-    snprintf(msg, sizeof msg, "down=%d pressed=%d key=%s mouse=%.1f/%u/%d btn2=%d", down, pr, kp ? key : "-", x, btn, inside, pad);
+    // v10 guest arena + ARM execution (headless stub sums args; real game executes mov/bx-lr bytes)
+    uint32_t ga = api->guest_alloc(api, 64), gout = 0;
+    int gok = 0;
+    if (ga) {
+        const unsigned char code[8] = {0x2A, 0x00, 0xA0, 0xE3, 0x1E, 0xFF, 0x2F, 0xE1};  // mov r0,#42; bx lr
+        if (api->guest_write_bytes(api, ga, code, 8) == 0) {
+            uint32_t ga_args[2] = {3, 4};
+            if (api->guest_exec(api, ga, ga_args, 2, &gout) == 0 && gout == 42) gok = 1;
+        }
+        api->guest_free(api, ga);
+    }
+    char msg[220];
+    snprintf(msg, sizeof msg, "down=%d pressed=%d key=%s mouse=%.1f/%u/%d btn2=%d guest=%d/%u", down, pr, kp ? key : "-", x, btn, inside, pad, gok, gout);
     api->notify(api, "native-p4", msg);
     api->input_mouse_free(api, 0);
 }

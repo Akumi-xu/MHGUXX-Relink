@@ -80,7 +80,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4.3 WASM 对等（本轮）**：`rm_input_*`/`rm_keybind_*`/`rm_net_*`/`rm_ui_panel_ex` imports；`wasm_p4_mod` 实测 keybind/TCP+UDP/解析/HUD/输入快照 → notify `input-ok`；`test-runtime-mod` **408 checks** 双后端；三后端（Lua/native v9/WASM）本轮能力对齐；仍缺 native guest_alloc/exec、WASM guest_exec 测试。
+- **P4.3 客机统一 API 实测（本轮）**：native/WASM `guest_alloc/free/exec`（mov r0,#42 → 42）在 `native_p4_mod`/`wasm_p4_mod` 中实测；无头 `interp_run` stub 识别该机器码；408 checks 双后端；Lua/native/WASM 三后端均实测覆盖客机分配/执行/调用/输入/键位/网络/HUD/资源。仍缺：C 版 content 库（仅 Lua `content.lua`）、存档读写、原生菜单武器名/图标、模型/音频、Android native、摇杆/触摸、Windows socket。
+- **P4.3 WASM 对等（上轮）**：`rm_input_*`/`rm_keybind_*`/`rm_net_*`/`rm_ui_panel_ex` imports；`wasm_p4_mod` 实测 keybind/TCP+UDP/解析/HUD/输入快照 → notify `input-ok`；`test-runtime-mod` **408 checks** 双后端；三后端（Lua/native v9/WASM）本轮能力对齐；仍缺 native guest_alloc/exec、WASM guest_exec 测试。
 - **P4.3 native ABI v9（上轮）**：native 补齐 input/keybind net(romfs 已有)/HUD `ui_panel_add_ex`；`native_p4_mod` 实测 keybind/romfs/TCP+UDP 回环/输入快照/HUD 绘制；399 checks 双后端；WASM 输入/键位/网络 imports、native guest_alloc/exec 仍缺。
 - **P4.3 游戏资源/FS（上轮）**：`rm.romfs_read/romfs_exists`（Lua）、native ABI **v8** `romfs_read/romfs_exists`、WASM `rm_romfs_*`；读游戏 RomFS + mods 覆盖层（只读，`app:/`/相对路径，8MiB 默认/64MiB 上限）；真实游戏 `app:/nativeNX/serial.srt` 读成功（len=22 head=5f434150）；无头 romfs-test → 388 checks 双后端；注意真实游戏 mod 初始化早于 romfs_open，`romfs_read` 须在 boot 后（首次 game.update 等）调用；存档读写/枚举未做。
 - **P4.3 HUD 面板（上轮）**：`rm.ui_panel(..., {hud=true,x=,y=,w=,h=})` 只读 HUD（不捕获输入/无标题栏/固定坐标）；`examples/hud-panel` 真实截图验证（图标+HP 条，`.work/phase0/runtime-mods-hud-panel.png`）；`test_hud_panel` + 11 checks → 383 双后端。

@@ -71,6 +71,7 @@ uint32_t hle_try_alloc(uint32_t size) {
 static int g_interp_exec_runs;
 void interp_run(Cpu *c) {
     g_interp_exec_runs++;
+    if (LD32(c->pc) == 0xE3A0002Au) { c->r[0] = 42u; return; }  // mov r0,#42; bx lr
     c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3];
     if (c->r[13] && (c->r[13] & 0xF0000000u) == 0x10000000u)
         c->r[0] += LD32(c->r[13]) + LD32(c->r[13] + 4) + LD32(c->r[13] + 8) + LD32(c->r[13] + 12);
@@ -1466,7 +1467,9 @@ static void test_wasm_p4(void) {
     g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000; g_in_key = 44;
     memset(&g_in_mouse, 0, sizeof g_in_mouse);
     g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
+    Cpu wcpu; memset(&wcpu, 0, sizeof wcpu); wcpu.r[13] = 0x10000000u; g_cur_cpu = &wcpu;
     runtime_mods_frame(0.016f);
+    g_cur_cpu = NULL;
     printf("wasm-p4 notify=%d '%s/%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_title, g_notice_text, g_in_mouse_free,
            runtime_mods_error_count("wasm-p4"));
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm-p4") && !strcmp(g_notice_text, "input-ok"));
@@ -1794,10 +1797,12 @@ static void test_native_p4(void) {
     g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000; g_in_key = 44;
     memset(&g_in_mouse, 0, sizeof g_in_mouse);
     g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
+    Cpu cpu; memset(&cpu, 0, sizeof cpu); cpu.r[13] = 0x10000000u; g_cur_cpu = &cpu;
     runtime_mods_frame(0.016f);
+    g_cur_cpu = NULL;
     printf("native-p4 notify=%d '%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_text, g_in_mouse_free, runtime_mods_error_count("native-p4"));
     CHECK(g_notify_count == 1);
-    CHECK(strstr(g_notice_text, "down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1") != NULL);
+    CHECK(strstr(g_notice_text, "down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1 guest=1/42") != NULL);
     CHECK(g_in_mouse_free == 0);
     CHECK(runtime_mods_error_count("native-p4") == 0);
     stop();

@@ -16,7 +16,17 @@ RM_EXPORT("on_frame") void on_frame(int kind) {
     int kp = rm_input_key_pressed(key, (int)sizeof key);
     int down = rm_input_down(44), pr = rm_input_pressed(44), pad = rm_input_down(0x2000);
     rm_input_mouse_free(1);
-    if (down && pr && pad && kp && m.buttons == 1 && m.inside && m.x == 100.5 && key[0] == 'S')
+    int gok = 0;
+    int ga = rm_guest_alloc(64);
+    if (ga > 0) {
+        unsigned char code[8] = {0x2A, 0x00, 0xA0, 0xE3, 0x1E, 0xFF, 0x2F, 0xE1};
+        if (rm_guest_write_bytes(ga, code, 8) == 0) {
+            int gv = rm_guest_exec(ga, 3, 4, 0, 0, 0, 0, 0, 0);
+            if (gv == 42) gok = 1;
+        }
+        rm_guest_free(ga);
+    }
+    if (down && pr && pad && kp && m.buttons == 1 && m.inside && m.x == 100.5 && key[0] == 'S' && gok)
         rm_notify(S("wasm-p4"), S("input-ok"));
     else
         rm_notify(S("wasm-p4"), S("input-bad"));
