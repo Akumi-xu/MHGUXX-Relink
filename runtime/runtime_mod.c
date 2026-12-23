@@ -2,6 +2,7 @@
 // Forge is untouched and unbridged: this file never calls Forge APIs, and Forge does not call it.
 #define _GNU_SOURCE
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -120,6 +121,17 @@ typedef struct {
     int id;
 } RmPoint;
 
+#define RM_MAX_KNOWN 64
+typedef struct {
+    char id[48];
+    char name[64];
+    int enabled;       // enabled.txt now
+    int boot_enabled;  // enabled.txt when this run started
+    int loaded;
+    int failed;
+    char deps[220];    // required/optional/conflict declarations, for the management view
+} RmKnown;
+
 #define RM_MAX_PATCHES 64
 #define RM_MAX_PATCH_LEN 64
 #define RM_MAX_PATCH_ORIG (RM_MAX_PATCHES * RM_MAX_PATCH_LEN)
@@ -153,6 +165,8 @@ struct RmHost {
     int nhooks;
     RmEvent events[RM_MAX_EVENTS];
     int nevents;
+    RmKnown known[RM_MAX_KNOWN];
+    int nknown;
     RmPatch patches[RM_MAX_PATCHES];
     int npatches;
     RmPatchOrig patch_orig[RM_MAX_PATCH_ORIG];
@@ -500,6 +514,8 @@ static void settings_discard(void) {
 
 static int settings_find_row(const char *row_id) { return find_setting_idx(row_id); }
 
+static void rm_manage_toggle(const char *id);
+
 static void settings_adjust(const char *row_id, int delta) {
     int i = settings_find_row(row_id);
     if (i < 0) return;
@@ -513,6 +529,10 @@ static void settings_adjust(const char *row_id, int delta) {
 }
 
 static void settings_activate(const char *row_id) {
+    if (!strncmp(row_id, "rm.manage.toggle.", 17)) {
+        rm_manage_toggle(row_id + 17);
+        return;
+    }
     int i = settings_find_row(row_id);
     if (i < 0) return;
     RmSetting *s = &H->settings[i];
@@ -526,7 +546,122 @@ static void settings_set_choice(const char *row_id, int index) {
     if (s->spec.kind == RM_SET_CHOICE) choice_set(s, index);
 }
 
+static RmKnown *known_find(const char *id) {
+    for (int i = 0; i < H->nknown; i++)
+        if (!strcmp(H->known[i].id, id)) return &H->known[i];
+    return NULL;
+}
+
+static int known_any_pending(void) {
+    for (int i = 0; i < H->nknown; i++)
+        if (H->known[i].enabled != H->known[i].boot_enabled) return 1;
+    return 0;
+}
+
+// Rewrite runtime_mods/enabled.txt preserving comments/order: remove the id (disable) or append it (enable).
+static void rm_manage_toggle(const char *id) {
+    RmKnown *k = known_find(id);
+    if (!k) return;
+    int enabling = !k->enabled;
+    char path[PATH_MAX], tmp[PATH_MAX];
+    snprintf(path, sizeof path, "%s/enabled.txt", H->dir);
+    snprintf(tmp, sizeof tmp, "%s/enabled.txt.tmp", H->dir);
+    char out[8192];
+    size_t o = 0;
+    int present = 0;
+    char *buf = read_file_alloc(path, NULL);
+    if (buf) {
+        for (char *save = NULL, *line = strtok_r(buf, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+            char *t = trim(line);
+            int is_id = !strcmp(t, id);
+            if (is_id) present = 1;
+            if (is_id && !enabling) continue;
+            size_t n = strlen(t);
+            if (o + n + 2 < sizeof out) {
+                memcpy(out + o, t, n);
+                o += n;
+                out[o++] = '\n';
+            }
+        }
+        free(buf);
+    }
+    if (enabling && !present && o + strlen(id) + 2 < sizeof out) {
+        memcpy(out + o, id, strlen(id));
+        o += strlen(id);
+        out[o++] = '\n';
+    }
+    out[o] = 0;
+    FILE *f = fopen(tmp, "wb");
+    if (!f || fwrite(out, 1, o, f) != o || fclose(f) != 0) {
+        if (f) fclose(f);
+        remove(tmp);
+        set_error("cannot write %s", path);
+        return;
+    }
+    if (rename(tmp, path) != 0) {
+        remove(tmp);
+        set_error("cannot replace %s", path);
+        return;
+    }
+    k->enabled = enabling;
+    LOG("[rm] %s %s (restart required)\n", enabling ? "enabled" : "disabled", id);
+}
+
+static void emit_manage_row(RmUiEmit emit, void *ctx, const char *id, const char *title, const char *help, int action) {
+    RmUiRow row;
+    memset(&row, 0, sizeof row);
+    snprintf(row.id, sizeof row.id, "%s", id);
+    snprintf(row.title, sizeof row.title, "%.199s", title ? title : "");
+    snprintf(row.help, sizeof row.help, "%.511s", help ? help : "");
+    row.kind = action ? RM_UI_ACTION : RM_UI_HEADER;
+    row.header = !action;
+    row.action = action;
+    row.enabled = action ? 1 : 0;
+    emit(ctx, &row);
+}
+
+static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
+    emit_manage_row(emit, ctx, "rm.manage.header", settings_text(language, "Runtime Mods"), "", 0);
+    if (known_any_pending()) emit_manage_row(emit, ctx, "rm.manage.pending", settings_text(language, "* Restart required"), "", 0);
+    for (int i = 0; i < H->nknown; i++) {
+        RmKnown *k = &H->known[i];
+        char title[200], id[96];
+        snprintf(title, sizeof title, "%s%s%s", k->name, k->failed ? " - " : "", k->failed ? settings_text(language, "Failed") : "");
+        char help[512];
+        if (k->failed)
+            snprintf(help, sizeof help, "%s%s%s", k->deps, k->deps[0] ? "; " : "", runtime_mods_last_init_error());
+        else
+            snprintf(help, sizeof help, "%s", k->deps);
+        snprintf(id, sizeof id, "rm.manage.hdr.%s", k->id);
+        emit_manage_row(emit, ctx, id, title, help, 0);
+        const char *verb = k->enabled ? settings_text(language, "Turn off") : settings_text(language, "Turn on");
+        snprintf(title, sizeof title, "%s %s", verb, k->name);
+        snprintf(id, sizeof id, "rm.manage.toggle.%s", k->id);
+        emit_manage_row(emit, ctx, id, title, settings_text(language, "* Restart required"), 1);
+    }
+    emit_manage_row(emit, ctx, "rm.manage.conflicts", settings_text(language, "Mod conflicts"), "", 0);
+    if (H->nconflicts == 0) {
+        emit_manage_row(emit, ctx, "rm.manage.no_conflicts", settings_text(language, "No conflicts found"), "", 0);
+    } else {
+        for (int i = 0; i < H->nconflicts; i++) {
+            if (!H->conflicts[i].active) continue;
+            char id[64];
+            snprintf(id, sizeof id, "rm.manage.conflict.%d", i);
+            emit_manage_row(emit, ctx, id, H->conflicts[i].detail, H->conflicts[i].detail, 0);
+        }
+    }
+    if (H->nfailed > 0 || runtime_mods_last_init_error()[0]) {
+        char title[260];
+        snprintf(title, sizeof title, "%s: %s", settings_text(language, "Failed"), runtime_mods_last_init_error());
+        emit_manage_row(emit, ctx, "rm.manage.last_error", title, runtime_mods_last_init_error(), 0);
+    }
+}
+
 static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
+    if (page == RM_UI_PAGE_MANAGE) {
+        emit_manage_rows(language, emit, ctx);
+        return;
+    }
     for (int mi = 0; mi < H->nmods; mi++) {
         RmMod *m = &H->mods[mi];
         if (!m->active) continue;
@@ -578,6 +713,16 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
             }
             emit(ctx, &row);
         }
+    }
+    if (page == 6 && (H->nknown > 0 || H->nmods > 0 || H->nfailed > 0 || H->nconflicts > 0)) {
+        RmUiRow row;
+        memset(&row, 0, sizeof row);
+        snprintf(row.id, sizeof row.id, "rm.manage");
+        snprintf(row.title, sizeof row.title, "%s", settings_text(language, "Runtime Mods"));
+        row.kind = RM_UI_ACTION;
+        row.action = 1;
+        row.enabled = 1;
+        emit(ctx, &row);
     }
 }
 
@@ -2191,6 +2336,56 @@ static void load_plans(RmManifest *plans, int n, char ids[][64], int nids) {
     }
 }
 
+static void known_add(const char *id, int enabled, int loaded, int failed) {
+    if (H->nknown >= RM_MAX_KNOWN || known_find(id)) return;
+    RmKnown *k = &H->known[H->nknown++];
+    memset(k, 0, sizeof *k);
+    snprintf(k->id, sizeof k->id, "%s", id);
+    snprintf(k->name, sizeof k->name, "%s", id);
+    char path[PATH_MAX], err[200];
+    snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, id);
+    RmManifest tmp;
+    err[0] = 0;
+    if (parse_manifest(path, &tmp, err, sizeof err) == 0 && tmp.name[0]) snprintf(k->name, sizeof k->name, "%s", tmp.name);
+    if (err[0] || !tmp.id[0]) { /* manifest failed or not parsed: deps stay empty */ }
+    k->deps[0] = 0;
+    for (int i = 0; i < tmp.ndeps; i++) {
+        const char *kind = tmp.deps[i].kind == RM_DEP_REQUIRED ? "requires " : tmp.deps[i].kind == RM_DEP_OPTIONAL ? "optional " : "conflicts ";
+        size_t n = strlen(k->deps);
+        if (n + 1 < sizeof k->deps)
+            snprintf(k->deps + n, sizeof k->deps - n, "%s%s%s %s", n ? "; " : "", kind, tmp.deps[i].id, tmp.deps[i].range);
+    }
+    k->enabled = k->boot_enabled = enabled;
+    k->loaded = loaded;
+    k->failed = failed;
+}
+
+static void build_known(char ids[][64], int nids) {
+    H->nknown = 0;
+    for (int i = 0; i < nids; i++) {
+        char dir[PATH_MAX];
+        snprintf(dir, sizeof dir, "%s/%s", H->dir, ids[i]);
+        struct stat st;
+        if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) continue;  // missing folder was reported as an error
+        int loaded = 0;
+        for (int m = 0; m < H->nmods; m++)
+            if (H->mods[m].active && !strcmp(H->mods[m].id, ids[i])) loaded = 1;
+        known_add(ids[i], 1, loaded, loaded ? 0 : 1);
+    }
+    DIR *d = opendir(H->dir);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d))) {
+            if (e->d_name[0] == '.' || !name_ok(e->d_name) || known_find(e->d_name)) continue;
+            char path[PATH_MAX];
+            snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, e->d_name);
+            struct stat st;
+            if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) known_add(e->d_name, 0, 0, 0);
+        }
+        closedir(d);
+    }
+}
+
 const char *runtime_mods_dir(void) {
     const char *e = getenv("MHGU_RUNTIME_MODS_DIR");
     return (e && *e) ? e : "runtime_mods";
@@ -2249,6 +2444,7 @@ void runtime_mods_init(const char *port_version) {
         nplans++;
     }
     load_plans(plans, nplans, ids, nids);
+    build_known(ids, nids);
     LOG("[rm] Runtime Mods: %d loaded, %d failed (Lua %s%s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
         rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");
 }

@@ -162,9 +162,9 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 
 1. **游戏内 API 覆盖面**：只有 4 个命名点；没有 `rm.guest_call`（调用游戏函数）、`rm.guest_scan`、稳定符号/结构偏移 API；没有 `game.*` 事件（任务/菜单/道具/存档）；没有托管补丁/指令钩子 → 大部分 Forge/数据类模组无法直接迁移。
 2. **B 层的上限能力**：已能加载 `.so/.dll` 并做 F1/钩子/事件/依赖/配置；缺 B 崩溃归属/退出码 25、Windows 实测、B 的本地化/更多 API、B 示例的正式构建目标；B 的深度未超过 C（只多了原生代码与库能力）。
-3. **管理/冲突/诊断 UI**：没有 F1 的 Runtime Mods 管理子视图（启用/禁用/顺序、依赖/冲突/缺失依赖显示、错误日志、REPLACE/短路冲突页）；目前靠 `enabled.txt` + 日志 + `rmod_check`。
+3. **管理/冲突/诊断 UI**：**已补** F1 独立 Runtime Mods 管理子视图（已装/启用/加载/失败列表、启用/禁用写 `enabled.txt` + 重启提示、依赖声明、冲突列表、最近加载错误）；仍缺逐条依赖解析状态、每 mod 独立错误详情、排序/热启停。
 4. **模组作者体验**：没有热重载/启用切换（改 `enabled.txt`/安装后需重启）；没有打包/分发/更新器集成、示例库、教程、8 语言作者文档；`rmod_check` 是启发式而非完整清单 linter；B 没有 pkg-config/CMake 模板。
 5. **移动端/跨平台**：Android/OHOS 的 Lua 5.4 构建已接源但未实机验证；WASM（Phase 2）未做；Windows 默认 Lua 5.4、LuaJIT 未接。
 6. **健壮性**：真实游戏内只验证了 `game.update`/`host.frame`/F1 行桥（无头）；`game.hit` 真实命中、`guest_*` 映射读写、优雅退出未在游戏内验证；B 无崩溃报告；事件在 `game.update` AROUND 内嵌套执行是已知行为。
 
-**建议路线（按顺序）**：先把 P1 剩余闭环（管理/冲突 UI → text/action 行 → `guest_call/scan`/符号辅助 → 代码补丁 → 崩溃归属与 B 对等 → 真实 `game.hit`/钩子延迟/移动端验证）；**P1 完成后再进 P2（WASM 等）**。权威清单见 [`docs/RUNTIME-MODS-STATUS.md`](../../docs/RUNTIME-MODS-STATUS.md)。
+**建议路线（按顺序）**：先把 P1 剩余闭环（text/action 行 → `guest_call/scan`/符号辅助 → 代码补丁 → 崩溃归属与 B 对等 → 真实 `game.hit`/钩子延迟/移动端验证）；**P1 完成后再进 P2（WASM 等）**。权威清单见 [`docs/RUNTIME-MODS-STATUS.md`](../../docs/RUNTIME-MODS-STATUS.md)。

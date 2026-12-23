@@ -11,6 +11,8 @@
 extern "C" {
 #endif
 
+#define RM_UI_PAGE_MANAGE 100  // internal page for the Runtime Mods management/conflict subview
+
 enum {
     RM_UI_BOOL = 1,
     RM_UI_INT = 2,

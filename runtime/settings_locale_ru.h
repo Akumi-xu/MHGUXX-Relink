@@ -23,6 +23,8 @@ static inline const char *settings_text_ru(const char *english) {
         {"Misc", "Разное"},
         {"Menu Options", "Параметры меню"},
         {"Mods", "Моды"},
+        {"Runtime Mods", "Моды времени выполнения"},
+        {"Failed", "Ошибка загрузки"},
         {"Cheats", "Читы"},
         {"No cheats found in the cheats folder", "В папке cheats читы не найдены"},
         {"Always on", "Всегда включено"},

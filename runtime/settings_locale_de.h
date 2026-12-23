@@ -23,6 +23,8 @@ static inline const char *settings_text_de(const char *english) {
         {"Misc", "Sonstiges"},
         {"Menu Options", "Menüoptionen"},
         {"Mods", "Mods"},
+        {"Runtime Mods", "Laufzeit-Mods"},
+        {"Failed", "Laden fehlgeschlagen"},
         {"Cheats", "Cheats"},
         {"No cheats found in the cheats folder", "Keine Cheats im Ordner cheats gefunden"},
         {"Always on", "Immer an"},

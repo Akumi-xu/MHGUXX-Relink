@@ -112,12 +112,12 @@ static void start(const char *const *ids, int n) {
 static void stop(void) { runtime_mods_shutdown(); }
 
 typedef struct {
-    RmUiRow rows[48];
+    RmUiRow rows[128];
     int n;
 } Rows;
 static void collect(void *ctx, const RmUiRow *r) {
     Rows *b = (Rows *)ctx;
-    if (b->n < 48) b->rows[b->n++] = *r;
+    if (b->n < 128) b->rows[b->n++] = *r;
 }
 static const RmUiRow *row_find(Rows *b, const char *id) {
     for (int i = 0; i < b->n; i++)
@@ -297,7 +297,9 @@ static void test_f1_events(void) {
     printf("rows en=%d:", b.n);
     for (int i = 0; i < b.n; i++) printf(" [%s=%s]", b.rows[i].id, b.rows[i].value);
     printf("\n");
-    CHECK(b.n == 3);
+    CHECK(b.n == 4);  // header + 2 settings + "Runtime Mods" management entry
+    const RmUiRow *mg = row_find(&b, "rm.manage");
+    CHECK(mg && mg->action && !strcmp(mg->title, "Runtime Mods"));
     const RmUiRow *hdr = row_find(&b, "rm.hit-info.header");
     CHECK(hdr && hdr->kind == RM_UI_HEADER && hdr->header);
     const RmUiRow *sd = row_find(&b, "rm.hit-info.show_damage");
@@ -313,6 +315,33 @@ static void test_f1_events(void) {
     CHECK(sd && !strcmp(sd->title, "显示伤害数字") && row_value_is(sd, "开"));
     CHECK(sd && !strcmp(sd->help, "显示每次命中造成的伤害。"));
     CHECK(sty && row_value_is(sty, "紧凑") && !strcmp(sty->choices[1], "完整"));
+    // management/conflict subview rows + enable/disable toggle (writes enabled.txt; restart required)
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+    const RmUiRow *mh = row_find(&b, "rm.manage.header");
+    const RmUiRow *mt = row_find(&b, "rm.manage.toggle.hit-info");
+    CHECK(mh && mh->header && !strcmp(mh->title, "Runtime Mods"));
+    CHECK(mt && mt->action && !strcmp(mt->title, "Turn off hit-info"));
+    CHECK(row_find(&b, "rm.manage.conflicts") && row_find(&b, "rm.manage.no_conflicts"));
+    rm_ui_activate("rm.manage.toggle.hit-info");
+    char enbuf[1024] = "";
+    {
+        FILE *ef = fopen("obj/runtime-mod-test/mods/enabled.txt", "rb");
+        if (ef) { size_t rn = fread(enbuf, 1, sizeof enbuf - 1, ef); enbuf[rn] = 0; fclose(ef); }
+    }
+    CHECK(strstr(enbuf, "hit-info") == NULL);
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(RM_UI_PAGE_MANAGE, 2, collect, &b);
+    CHECK(row_find(&b, "rm.manage.pending") != NULL);
+    mt = row_find(&b, "rm.manage.toggle.hit-info");
+    CHECK(mt && !strcmp(mt->title, "启用 hit-info"));  // Turn on in zh
+    CHECK(row_find(&b, "rm.manage.header") && !strcmp(row_find(&b, "rm.manage.header")->title, "运行时模组"));
+    rm_ui_activate("rm.manage.toggle.hit-info");
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+    CHECK(row_find(&b, "rm.manage.pending") == NULL);
+    mt = row_find(&b, "rm.manage.toggle.hit-info");
+    CHECK(mt && !strcmp(mt->title, "Turn off hit-info"));
     rm_ui_adjust("rm.hit-info.show_damage", -1);
     rm_ui_set_choice("rm.hit-info.style", 1);
     CHECK(rm_ui_dirty() == 1);
@@ -414,6 +443,13 @@ static void test_short_replace_errors(void) {
         CHECK(g_original_calls == 0);
         CHECK(runtime_mods_conflicts_count(RM_CONFLICT_REPLACE_MULTIPLE) == 1);
         CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "replace-b") && strstr(g_notice_text, "replace conflict"));
+        {
+            Rows cb;
+            memset(&cb, 0, sizeof cb);
+            rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &cb);
+            const RmUiRow *c = row_find(&cb, "rm.manage.conflict.0");
+            CHECK(c && c->header && strstr(c->title, "REPLACE conflict"));
+        }
         stop();
     }
     {
@@ -500,6 +536,14 @@ static void test_dependencies(void) {
         CHECK(order_is(want, 2));
         CHECK(runtime_mods_loaded_id(2) == NULL);
         CHECK(hit_call(5, 3, 2) == 1023);  // 23 + dep-user AFTER 1000
+        {
+            Rows db;
+            memset(&db, 0, sizeof db);
+            rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &db);
+            const RmUiRow *du = row_find(&db, "rm.manage.hdr.dep-user");
+            CHECK(du && strstr(du->help, "requires dep-lib >=2.0.0, <3.0.0") != NULL);
+            CHECK(du && strstr(du->help, "after dep-lib") == NULL);
+        }
         stop();
     }
     {

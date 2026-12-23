@@ -8,7 +8,7 @@
 
 > 目录：§0 结论摘要 + **Phase 0 实测**（B+C：Lua/WASM + 原生；不桥接 Forge）· §1 需求 · §2 现状/局限/冲突/方案比较（选 B+C）· §3 目标架构（B+C 双轨 / C 层 Lua+WASM）· §4 冲突最小化钩子模型（含 Lua/WASM 参与）· §5 宿主能力 · §6 F1 设置集成 · §7 加载器/清单/ABI/SDK（含 §7.4 Lua 沙箱、WASM 运行时、权限、移动端、Phase 0 性能实测）· §8 安全/版本/崩溃 · §9 生态与跨平台 · §10 路线图与测试 · §11 决策与待确认 · §12 证据索引 · §13 端到端示例与文件落点 · §14 下一步（Phase 0 → Phase 1 MVP → Phase 2）
 
-> **P1 收尾增量（同会话；提交 `639c64d` 原误标为 Phase 2a）**：已补 `rm.hook(addr, ...)`/`rm.game_base()`（任意重编译函数入口）、3 个新命名点（共 7 个）、`guest_read/write_bytes`、托管**数据补丁**（叠加/冲突/恢复；拒绝代码地址）；`test-runtime-mod` 181 checks；详见 `RUNTIME-MODS-PHASE1.5.md` §7 与权威清单 `RUNTIME-MODS-STATUS.md`。管理/冲突 UI、text/action 行、`guest_call`/scan、代码补丁、崩溃归属、真实命中验证等 P1 剩余项仍未做；P2（WASM 等）在 P1 收尾后开始。
+> **P1 收尾增量（同会话；提交 `639c64d` 原误标为 Phase 2a）**：已补 `rm.hook(addr, ...)`/`rm.game_base()`（任意重编译函数入口）、3 个新命名点（共 7 个）、`guest_read/write_bytes`、托管**数据补丁**（叠加/冲突/恢复；拒绝代码地址）；`test-runtime-mod` 181 checks；详见 `RUNTIME-MODS-PHASE1.5.md` §7 与权威清单 `RUNTIME-MODS-STATUS.md`。管理/冲突子视图已补（`Runtime Mods` 入口 → 启用/禁用/依赖/冲突/错误；`test-runtime-mod` 194 checks）；text/action 行、`guest_call`/scan、代码补丁、崩溃归属、真实命中验证等 P1 剩余项仍未做；P2（WASM 等）在 P1 收尾后开始。
 >
 > **Phase 1.5 状态（v6，2026-12-23，最新）**：用户决定 **取消沙盒/权限门槛/默认限额（运行 mod = 信任 mod，与 MC Java 社区一致）**；**MC 风格依赖声明（Mod ID + semver 版本范围、required/optional/conflict/load_order）** 与 **B 层 `kind=native` 桌面原生 MVP** 已落地，详见 [`RUNTIME-MODS-PHASE1.5.md`](RUNTIME-MODS-PHASE1.5.md)。**本报告中 §3/§4/§6/§7/§8/§11 关于“受限 Lua”“权限强制”“默认限额”“WASM 作为安全必需”的早期设计已被 v6 取代**（保留为历史与后续参考）；WASM 现在定位为**可选**的多语言/重计算/移动 AOT 格式（Phase 2，尚未接入；`kind=wasm` 暂拒绝），不再是安全边界（信任模型下 LuaJIT 与 native 是主力）。
 >

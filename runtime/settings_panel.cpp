@@ -85,7 +85,7 @@ static void open_cloud() {
 #endif
 
 namespace {
-enum class View { Main, Keyboard, CloseChanges, Exit, Restart, Reset, Move, Conflicts, KeyCapture, Keybinds, Actions, Changelog, OfflineFriends, PadPick, KeepScreens };
+enum class View { Main, Keyboard, CloseChanges, Exit, Restart, Reset, Move, Conflicts, RmMods, KeyCapture, Keybinds, Actions, Changelog, OfflineFriends, PadPick, KeepScreens };
 enum class Command { None, Save };
 struct Row {
     std::string id, title, value;
@@ -2873,8 +2873,10 @@ void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
         row.header = u->header != 0;
         row.menu = u->menu != 0;
         const std::string id = row.id;
-        if (row.header || row.action) {
-            if (!row.header) row.activate = [id]() { rm_ui_activate(id.c_str()); };
+        if (row.header) {
+        } else if (row.action) {
+            if (id == "rm.manage") row.activate = []() { push(View::RmMods, "rm.manage.back"); };
+            else row.activate = [id]() { rm_ui_activate(id.c_str()); };
         } else {
             Row copy = row;
             row.adjust = [id](int d) { rm_ui_adjust(id.c_str(), d); };
@@ -3678,6 +3680,9 @@ std::vector<Row> rows_for_view(bool *open) {
         }
         action(r, "key.accept", tr(editor == Editor::Paste ? "Add" : "Accept"), []() { accept_keyboard(); });
         action(r, "key.cancel", tr("Cancel"), []() { pop(); });
+    } else if (s.view == View::RmMods) {
+        append_runtime_mod_rows(r, RM_UI_PAGE_MANAGE);
+        action(r, "rm.manage.back", tr("Back"), []() { pop(); });
     } else if (s.view == View::Conflicts) {
         conflict_rows(r);
         action(r, "conflicts.back", tr("Back"), []() { pop(); });
@@ -4736,6 +4741,7 @@ void settings_panel(bool *open) {
                                          ? "Keep the screens like this? If nothing is chosen, they switch back by themselves."
                                      : s.view == View::Move       ? "Move menu"
                                      : s.view == View::Conflicts  ? "Mod conflicts"
+                                     : s.view == View::RmMods     ? "Runtime Mods"
                                      : s.view == View::OfflineFriends ? "Offline friends"
                                      : s.view == View::PadPick ? "Press a button on the controller this window should use (Esc: cancel)"
                                      : s.view == View::Keybinds   ? "Keybinds"

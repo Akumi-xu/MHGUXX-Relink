@@ -233,8 +233,22 @@ static void confirm() { press(ImGuiKey_GamepadFaceDown); }
 // Runtime Mods F1 rows: a fake ops table so the panel's append/dirty/save/reset/discard/dropdown path is exercised
 // without Lua/game objects (the real runtime is covered by test-runtime-mod and the game smoke test).
 static int rm_bool_cur = 1, rm_bool_saved = 1, rm_choice_cur = 0, rm_choice_saved = 0;
-static int rm_dirty_flag, rm_saves, rm_resets, rm_discards;
+static int rm_dirty_flag, rm_saves, rm_resets, rm_discards, rm_toggles;
 static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
+    if (page == RM_UI_PAGE_MANAGE) {
+        RmUiRow h;
+        memset(&h, 0, sizeof h);
+        snprintf(h.id, sizeof h.id, "rm.manage.header");
+        snprintf(h.title, sizeof h.title, "Runtime Test Mods");
+        h.kind = RM_UI_HEADER, h.header = 1;
+        emit(ctx, &h);
+        memset(&h, 0, sizeof h);
+        snprintf(h.id, sizeof h.id, "rm.manage.toggle.test");
+        snprintf(h.title, sizeof h.title, "Toggle test mod");
+        h.kind = RM_UI_ACTION, h.action = 1, h.enabled = 1;
+        emit(ctx, &h);
+        return;
+    }
     if (page != 6) return;
     RmUiRow r;
     memset(&r, 0, sizeof r);
@@ -256,6 +270,11 @@ static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
     snprintf(r.choices[0], sizeof r.choices[0], "Alpha");
     snprintf(r.choices[1], sizeof r.choices[1], "Beta");
     emit(ctx, &r);
+    memset(&r, 0, sizeof r);
+    snprintf(r.id, sizeof r.id, "rm.manage");
+    snprintf(r.title, sizeof r.title, "Runtime Mods");
+    r.kind = RM_UI_ACTION, r.action = 1, r.enabled = 1;
+    emit(ctx, &r);
 }
 static void rm_fake_adjust(const char *id, int delta) {
     if (!strcmp(id, "rm.test.flag")) rm_bool_cur = delta > 0 ? 1 : 0;
@@ -263,6 +282,7 @@ static void rm_fake_adjust(const char *id, int delta) {
     rm_dirty_flag = rm_bool_cur != rm_bool_saved || rm_choice_cur != rm_choice_saved;
 }
 static void rm_fake_activate(const char *id) {
+    if (!strcmp(id, "rm.manage.toggle.test")) { rm_toggles++; return; }
     if (!strcmp(id, "rm.test.flag")) rm_bool_cur = !rm_bool_cur;
     rm_dirty_flag = rm_bool_cur != rm_bool_saved || rm_choice_cur != rm_choice_saved;
 }
@@ -1409,6 +1429,17 @@ int main() {
         idle();
         assert(rm_choice_cur == 1);
         assert(settings_panel_dirty());
+        down();  // the "Runtime Mods" entry row (appended after the fake settings rows)
+        selected("rm.manage");
+        confirm();
+        selected("rm.manage.back");  // management subview: header + toggle action + Back
+        press(ImGuiKey_GamepadDpadUp);
+        selected("rm.manage.toggle.test");
+        confirm();
+        assert(rm_toggles == 1);
+        back();
+        idle();
+        selected("rm.manage");
         press(ImGuiKey_GamepadFaceUp);  // Y saves from the tab
         idle();
         assert(rm_saves == 1 && !settings_panel_dirty());

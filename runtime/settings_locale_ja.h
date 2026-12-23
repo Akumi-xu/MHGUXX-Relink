@@ -23,6 +23,8 @@ static inline const char *settings_text_ja(const char *english) {
         {"Misc", "その他"},
         {"Menu Options", "メニューオプション"},
         {"Mods", "MOD"},
+        {"Runtime Mods", "ランタイムMOD"},
+        {"Failed", "読み込み失敗"},
         {"Cheats", "チート"},
         {"No cheats found in the cheats folder", "cheats フォルダーにチートが見つかりません"},
         {"Always on", "常にオン"},
