@@ -277,7 +277,10 @@ static const char *LUA_UI =
     "  local s = rm.ui_slider('Slide me', 1.5, 0, 10, 0.5)\n"
     "  local inp = rm.ui_input('Name', 'abc', 16)\n"
     "  local sel = rm.ui_select('Choice', 'A|B|C', 0)\n"
-    "  rm.ui_text('checkbox=' .. tostring(c) .. ' slider=' .. string.format('%.1f', s) .. ' input=' .. inp .. ' select=' .. tostring(sel))\n"
+    "  local tsel = rm.ui_table('Stats', {'Name','Value'}, {{'Hits','12'},{'Kills','3'}})\n"
+    "  local opened = rm.ui_tree('Section')\n"
+    "  if opened then rm.ui_text('inside tree'); rm.ui_tree_end() end\n"
+    "  rm.ui_text('checkbox=' .. tostring(c) .. ' slider=' .. string.format('%.1f', s) .. ' input=' .. inp .. ' select=' .. tostring(sel) .. ' table=' .. tostring(tsel) .. ' tree=' .. tostring(opened))\n"
     "  if rm.ui_button('Click me') then rm.notify('ui', 'clicked') end\n"
     "end)\n"
     "if not h then error(e) end\n";
@@ -985,6 +988,10 @@ static int test_ui_checkbox(const char *l, int v) { (void)l; return v ? 1 : 0; }
 static double test_ui_slider(const char *l, double v, double mn, double mx, double st) { (void)l; (void)v; (void)mn; (void)mx; (void)st; return 7.5; }
 static int test_ui_input(const char *l, char *buf, int size) { (void)l; if (buf && size > 6) snprintf(buf, (size_t)size, "typed"); return 1; }
 static int test_ui_select(const char *l, const char *opts, int index) { (void)l; (void)opts; (void)index; return 2; }
+static int g_ui_tree_end_seen;
+static int test_ui_table(const char *l, const char *data) { (void)l; return (data && strstr(data, "Hits|12")) ? 1 : -1; }
+static int test_ui_tree(const char *l) { (void)l; return 1; }
+static void test_ui_tree_end(void) { g_ui_tree_end_seen++; }
 static void test_limits(void) {
     printf("\n== dynamic (no fixed caps): 200 mods, 5000 hooks, 2000 settings, 1000 events, 1000 insns, 300 patches, 100 panels ==\n");
     for (int i = 0; i < 200; i++) {
@@ -1089,13 +1096,16 @@ static void test_ui_panel(void) {
     CHECK(runtime_mods_ui_panel_count() == 1);
     CHECK(runtime_mods_ui_panel_title(0) && !strcmp(runtime_mods_ui_panel_title(0), "RM UI Test"));
     g_ui_text_seen[0] = 0; g_ui_button_seen = 0; g_notify_count = 0;
-    RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider, test_ui_input, test_ui_select};
+    RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider, test_ui_input, test_ui_select,
+                       test_ui_table, test_ui_tree, test_ui_tree_end};
+    g_ui_tree_end_seen = 0;
     rm_ui_draw_bind(&ops);
     CHECK(runtime_mods_ui_panel_draw(0) == 0);
     rm_ui_draw_bind(NULL);
     printf("ui panel: text='%s' buttons=%d notify=%d errors=%d\n", g_ui_text_seen, g_ui_button_seen, g_notify_count,
            runtime_mods_error_count("ui-test"));
-    CHECK(!strcmp(g_ui_text_seen, "checkbox=true slider=7.5 input=typed select=2"));
+    CHECK(!strcmp(g_ui_text_seen, "checkbox=true slider=7.5 input=typed select=2 table=1 tree=true"));
+    CHECK(g_ui_tree_end_seen == 1);
     CHECK(g_ui_button_seen == 1);
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "ui") && !strcmp(g_notice_text, "clicked"));
     CHECK(runtime_mods_error_count("ui-test") == 0);
@@ -1468,8 +1478,12 @@ int main(int argc, char **argv) {
     test_limits();
 #if defined(__linux__)
     test_memory_patches();
-    test_wasm();
-    test_wasm_aot();
+    if (!(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1')) {
+        test_wasm();
+        test_wasm_aot();
+    } else {
+        printf("\n(skipping WASM tests: RM_TEST_SKIP_WASM=1; WAMR interp uses instructions valgrind cannot decode)\n");
+    }
 #endif
     test_manifest_and_optin();
 

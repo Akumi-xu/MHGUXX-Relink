@@ -24,9 +24,11 @@ typedef struct {
 
 static RmWasm *g_wasm;  // the wasm module whose import/callback is running (game thread)
 static uint64_t g_wasm_gen;
-static __thread wasm_exec_env_t t_env;  // per-thread cached exec env for callbacks on non-init threads
-static __thread wasm_module_inst_t t_inst;
-static __thread uint64_t t_env_gen;
+// Per-thread exec env cache keyed by module generation: callbacks from several WASM mods can interleave on the game
+// thread; a single cached env thrashed between modules and created a fresh env per callback (RSS grew ~8 MB/s).
+typedef struct { wasm_exec_env_t env; uint64_t gen; } RmTlsEnv;
+static __thread RmTlsEnv *t_envs;
+static __thread int t_nenvs, t_capenvs;
 static int g_wamr_ready;
 static int g_natives_ready;
 
@@ -444,6 +446,27 @@ static void n_ui_text(wasm_exec_env_t env, uint64_t *args) {
     free(s);
     native_raw_set_return(0);
 }
+static void n_ui_table(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *label = wasm_str(g_wasm, lp, ll), *data = wasm_str(g_wasm, dp, dl);
+    int rc = (label && data) ? rm_host_ui_table(label, data) : -1;
+    free(label); free(data);
+    native_raw_set_return((uint32_t)rc);
+}
+static void n_ui_tree(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    char *label = wasm_str(g_wasm, lp, ll);
+    uint32_t rc = label ? (uint32_t)rm_host_ui_tree(label) : 0;
+    free(label);
+    native_raw_set_return(rc);
+}
+static void n_ui_tree_end(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; (void)args;
+    rm_host_ui_tree_end();
+}
 static void n_ui_input(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
@@ -601,6 +624,9 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},
     {"rm_ui_checkbox", (void *)n_ui_checkbox, NULL, NULL},
     {"rm_ui_slider", (void *)n_ui_slider, NULL, NULL},
+    {"rm_ui_table", (void *)n_ui_table, NULL, NULL},
+    {"rm_ui_tree", (void *)n_ui_tree, NULL, NULL},
+    {"rm_ui_tree_end", (void *)n_ui_tree_end, NULL, NULL},
     {"rm_ui_input", (void *)n_ui_input, NULL, NULL},
     {"rm_ui_select", (void *)n_ui_select, NULL, NULL},
     {"rm_insn_remove", (void *)n_insn_remove, NULL, NULL},
@@ -717,12 +743,20 @@ void *rm_wasm_lookup(RmMod *mod, const char *export_name) {
 static wasm_exec_env_t wasm_env_for(RmWasm *w, char *err, size_t errsz) {
     wasm_runtime_init_thread_env();
     if (pthread_equal(pthread_self(), w->init_thread)) return w->env;
-    if (t_env && t_inst == w->inst && t_env_gen == w->gen) return t_env;
+    for (int i = 0; i < t_nenvs; i++)
+        if (t_envs[i].gen == w->gen) return t_envs[i].env;
     wasm_exec_env_t env = wasm_runtime_create_exec_env(w->inst, 64 * 1024);
     if (!env) { snprintf(err, errsz, "cannot create per-thread wasm exec env"); return NULL; }
-    t_env = env;
-    t_inst = w->inst;
-    t_env_gen = w->gen;
+    if (t_nenvs >= t_capenvs) {
+        int nc = t_capenvs ? t_capenvs * 2 : 8;
+        RmTlsEnv *na = realloc(t_envs, (size_t)nc * sizeof *na);
+        if (!na) { snprintf(err, errsz, "out of memory for wasm env cache"); return NULL; }
+        t_envs = na;
+        t_capenvs = nc;
+    }
+    t_envs[t_nenvs].env = env;
+    t_envs[t_nenvs].gen = w->gen;
+    t_nenvs++;
     return env;
 }
 

@@ -431,6 +431,11 @@ endif
 bench-hooks-game:
 	sh benchmarks/run_hook_bench.sh
 
+# Valgrind leak summary on the headless suite (WASM skipped: WAMR interp is not valgrind-decodable; native/Lua paths run).
+.PHONY: leak-runtime-mod
+leak-runtime-mod: test-runtime-mod
+	RM_TEST_SKIP_WASM=1 valgrind --leak-check=summary --show-leak-kinds=definite --errors-for-leak-kinds=definite --error-exitcode=1 $(O)/runtime-mod-test/test-runtime-mod $(O)/runtime-mod-test/mods
+
 .PHONY: bench-runtime-mod
 bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	@rm -rf $(O)/runtime-mod-test/benchmods && mkdir -p $(O)/runtime-mod-test/benchmods/bench-native
@@ -449,6 +454,12 @@ test-rmod-sdk:
 	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust
 
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
+.PHONY: ci
+ci:
+	$(MAKE) test-rmod-sdk
+	$(MAKE) test-runtime-mod
+	$(MAKE) RM_LUA=lua54 test-runtime-mod
+
 .PHONY: test-runtime-mods
 test-runtime-mods: test-rmod-sdk test-runtime-mod test-settings-panel test-settings-locale
 

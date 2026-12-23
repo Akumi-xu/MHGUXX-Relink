@@ -17,6 +17,9 @@ typedef struct {
     double (*slider)(const char *label, double value, double min, double max, double step);  // returns the new value
     int (*input)(const char *label, char *buf, int size);  // edits buf in place; returns 1 when changed
     int (*select)(const char *label, const char *options, int index);  // options "A|B|C"; returns the selected index
+    int (*table)(const char *label, const char *data);   // "H1|H2\nC1|C2\n..."; returns the clicked row (0-based) or -1
+    int (*tree)(const char *label);                      // returns 1 when the node is open
+    void (*tree_end)(void);                              // closes the last tree node (call when tree() returned 1)
 } RmUiDrawOps;
 void rm_ui_draw_bind(const RmUiDrawOps *ops);  // overlay.cpp binds ImGui text/button while drawing mod panels
 int runtime_mods_ui_panel_count(void);

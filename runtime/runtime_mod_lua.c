@@ -410,6 +410,58 @@ static int l_ui_select(lua_State *L) {
     lua_pushinteger(L, (lua_Integer)rm_host_ui_select(label, opts, (int)idx));
     return 1;
 }
+static lua_Integer lua_len_compat(lua_State *L, int idx) {
+#if LUA_VERSION_NUM >= 502
+    return (lua_Integer)lua_rawlen(L, idx);
+#else
+    return (lua_Integer)lua_objlen(L, idx);
+#endif
+}
+static int l_ui_table(lua_State *L) {
+    const char *label = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    luaL_checktype(L, 3, LUA_TTABLE);
+    char buf[2048];
+    size_t len = 0;
+    buf[0] = 0;
+    lua_Integer ncols = lua_len_compat(L, 2);
+    if (ncols < 1) ncols = 1;
+    if (ncols > 8) ncols = 8;
+    for (lua_Integer c = 1; c <= ncols && len < sizeof buf - 64; c++) {
+        lua_rawgeti(L, 2, c);
+        const char *s = lua_tostring(L, -1);
+        len += (size_t)snprintf(buf + len, sizeof buf - len, "%s%s", c > 1 ? "|" : "", s ? s : "");
+        lua_pop(L, 1);
+    }
+    lua_Integer nrows = lua_len_compat(L, 3);
+    if (nrows > 32) nrows = 32;
+    for (lua_Integer r = 1; r <= nrows && len < sizeof buf - 64; r++) {
+        len += (size_t)snprintf(buf + len, sizeof buf - len, "\n");
+        lua_rawgeti(L, 3, r);
+        if (lua_type(L, -1) == LUA_TTABLE) {
+            int rt = lua_gettop(L);
+            for (lua_Integer c = 1; c <= ncols && len < sizeof buf - 64; c++) {
+                lua_rawgeti(L, rt, c);
+                const char *s = lua_tostring(L, -1);
+                len += (size_t)snprintf(buf + len, sizeof buf - len, "%s%s", c > 1 ? "|" : "", s ? s : "");
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+    }
+    lua_pushinteger(L, (lua_Integer)rm_host_ui_table(label, buf));
+    return 1;
+}
+static int l_ui_tree(lua_State *L) {
+    const char *label = luaL_checkstring(L, 1);
+    lua_pushboolean(L, rm_host_ui_tree(label) ? 1 : 0);
+    return 1;
+}
+static int l_ui_tree_end(lua_State *L) {
+    (void)L;
+    rm_host_ui_tree_end();
+    return 0;
+}
 static int l_insn_skip(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer call, npc;
@@ -714,6 +766,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_slider", l_ui_slider},
         {"ui_input", l_ui_input},
         {"ui_select", l_ui_select},
+        {"ui_table", l_ui_table},
+        {"ui_tree", l_ui_tree},
+        {"ui_tree_end", l_ui_tree_end},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
         {"event_remove", l_event_remove},

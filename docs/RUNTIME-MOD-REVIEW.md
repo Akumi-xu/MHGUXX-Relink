@@ -44,10 +44,13 @@
 ## 4. 自动化/CI 建议
 
 ```sh
-make test-runtime-mods          # LuaJIT + Lua 5.4 后端回归（含 341 checks、极限/冲突/UI/AOT）
+make ci                         # scripts/ci.sh 等价：test-rmod-sdk + test-runtime-mod(LuaJIT) + RM_LUA=lua54 test-runtime-mod
+make test-runtime-mods          # + settings-panel/locale 回归（342 checks/后端、极限/冲突/UI/AOT）
 make test-rmod-sdk              # rmod_check + rmod_pack(7) + rmod_new(4) + rmod_audit(3) + 示例
+make leak-runtime-mod           # valgrind（RM_TEST_SKIP_WASM=1）：285 checks、0 errors、0 bytes at exit
 make bench-hooks-game           # 真实游戏 RM vs Forge 钩子基准
 python3 sdk/runtime-mod/rmod_audit.py repo/mods/* --json > audit.json
 ```
+- GitHub Actions：`.github/workflows/ci.yml`（ubuntu-24.04：clang/cmake/valgrind + `pip install cryptography` → `test-rmod-sdk` → 双后端 `test-runtime-mod` → `leak-runtime-mod`）。
 - 每个发布 PR 跑：`rmod_check` + `rmod_audit` + `rmod_pack verify` + 实机 smoke；高风险 mod 要求双人 review + 作者说明。
 - 长跑：`docs/RUNTIME-MODS-VS-FORGE.md`/`RUNTIME-MODS-STATUS.md` 记录 32s 8 mod + ForgeBench 同场（0 失败、无错误/冲突；RSS 增长与无 mod 基线对比见状态表；更长/valgrind 泄漏归因仍待做）。

@@ -1,0 +1,22 @@
+name: runtime-mods-ci
+on:
+  push:
+  pull_request:
+jobs:
+  runtime-mods:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build/test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang cmake make python3 python3-pip valgrind
+          python3 -m pip install --user cryptography
+      - name: Runtime Mods SDK tests (checker / pack / new / audit / examples)
+        run: make test-rmod-sdk
+      - name: Headless runtime-mod tests (LuaJIT)
+        run: make -j"$(nproc)" test-runtime-mod
+      - name: Headless runtime-mod tests (Lua 5.4)
+        run: make RM_LUA=lua54 -j"$(nproc)" test-runtime-mod
+      - name: Valgrind leak summary (WASM skipped; WAMR interp not valgrind-decodable)
+        run: make leak-runtime-mod

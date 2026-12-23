@@ -1581,6 +1581,59 @@ static int rm_ui_input_draw(const char *l, char *buf, int size) {
     if (!buf || size < 2) return 0;
     return ImGui::InputText(l ? l : "", buf, (size_t)size) ? 1 : 0;
 }
+static bool g_rm_tree[16];
+static int g_rm_tree_n;
+static int rm_ui_table_draw(const char *l, const char *data) {
+    char tmp[2048];
+    snprintf(tmp, sizeof tmp, "%s", data ? data : "");
+    const char *rows[33][8];
+    int ncols = 0, nrows = 0;
+    char *line = tmp;
+    while (line && *line && nrows < 33) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        if (*line) {
+            int c = 0;
+            char *p = line;
+            while (p && c < 8) {
+                char *bar = strchr(p, '|');
+                if (bar) *bar = 0;
+                rows[nrows][c++] = p;
+                p = bar ? bar + 1 : nullptr;
+            }
+            if (nrows == 0) ncols = c;
+            nrows++;
+        }
+        line = nl ? nl + 1 : nullptr;
+    }
+    if (nrows < 2 || ncols < 1) return -1;
+    int clicked = -1;
+    char id[160];
+    snprintf(id, sizeof id, "%s##rmtable", (l && *l) ? l : "table");
+    if (ImGui::BeginTable(id, ncols, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY, ImVec2(0, 120))) {
+        for (int c = 0; c < ncols; c++) ImGui::TableSetupColumn(rows[0][c]);
+        ImGui::TableHeadersRow();
+        for (int r = 1; r < nrows; r++) {
+            ImGui::TableNextRow();
+            for (int c = 0; c < ncols; c++) {
+                ImGui::TableSetColumnIndex(c);
+                if (ImGui::Selectable(rows[r][c], false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) clicked = r - 1;
+            }
+        }
+        ImGui::EndTable();
+    }
+    return clicked;
+}
+static int rm_ui_tree_draw(const char *l) {
+    bool open = ImGui::TreeNode(l ? l : "tree");
+    if (g_rm_tree_n < 16) g_rm_tree[g_rm_tree_n++] = open;
+    return open ? 1 : 0;
+}
+static void rm_ui_tree_end_draw(void) {
+    if (g_rm_tree_n > 0) {
+        if (g_rm_tree[--g_rm_tree_n]) ImGui::TreePop();
+    }
+}
 static int rm_ui_select_draw(const char *l, const char *opts, int idx) {
     char tmp[512];
     snprintf(tmp, sizeof tmp, "%s", opts ? opts : "");
@@ -1728,7 +1781,8 @@ void overlay_frame(void *cpu) {
     if (loading) draw_loading(now, scale, loading);
     if (rm_ui_panels > 0) {  // Phase 2 custom mod panels: drawn on top of the game; callbacks may call rm_ui_text/button
         static const RmUiDrawOps ops = {rm_ui_text_draw, rm_ui_button_draw, rm_ui_checkbox_draw, rm_ui_slider_draw,
-                                        rm_ui_input_draw, rm_ui_select_draw};
+                                        rm_ui_input_draw, rm_ui_select_draw, rm_ui_table_draw, rm_ui_tree_draw,
+                                        rm_ui_tree_end_draw};
         rm_ui_draw_bind(&ops);
         for (int i = 0; i < rm_ui_panels; i++) {
             const char *title = runtime_mods_ui_panel_title(i);

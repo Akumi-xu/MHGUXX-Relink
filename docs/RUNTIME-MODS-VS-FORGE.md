@@ -96,7 +96,9 @@ AROUND 中调用 `api->guest_call(api, game.reaction.rank, args, 4, &out)` 500,0
 make -j8
 make bench-runtime-mod                 # 无头钩子链（Lua/native；base 2.8ns stub）
 make bench-hooks-game                  # 真实游戏 RM vs Forge（需 wamrc + .work HookBench NRO）
-make test-runtime-mod                  # 341 checks（LuaJIT / RM_LUA=lua54）
-make test-rmod-sdk                     # checker + pack/new 测试 + 示例
+make test-runtime-mod                  # 342 checks（LuaJIT / RM_LUA=lua54）
+make test-rmod-sdk                     # checker + pack/new/audit 测试 + 示例
+make ci                                # SDK + LuaJIT + Lua 5.4（GitHub Actions 同款）
+make leak-runtime-mod                  # valgrind（WASM 跳过）：285 checks、0 errors、0 bytes at exit
 ```
 详见 `benchmarks/README.md`、`poc/forge-bench/README.md`、`poc/rmod-wasm/README.md`、`docs/RUNTIME-MODS-PHASE1.md`。

@@ -120,6 +120,9 @@ struct RmHostApi {
     double (*ui_slider)(const RmHostApi *api, const char *label, double value, double min, double max, double step);
     int (*ui_input)(const RmHostApi *api, const char *label, char *buf, int size);
     int (*ui_select)(const RmHostApi *api, const char *label, const char *options, int index);
+    int (*ui_table)(const RmHostApi *api, const char *label, const char *data);  // "H1|H2\nC1|C2"; clicked row or -1
+    int (*ui_tree)(const RmHostApi *api, const char *label);                    // 1 when open
+    void (*ui_tree_end)(const RmHostApi *api);
 
     // ---- guest memory / logging / loaded mods (dependency + interop queries)
     int (*guest_read_u32)(const RmHostApi *api, uint32_t addr, uint32_t *out);

@@ -1401,6 +1401,15 @@ int rm_host_ui_input(const char *label, char *buf, int size) {
 int rm_host_ui_select(const char *label, const char *options, int index) {
     return g_ui_draw.select ? g_ui_draw.select(label ? label : "", options ? options : "", index) : index;
 }
+int rm_host_ui_table(const char *label, const char *data) {
+    return g_ui_draw.table ? g_ui_draw.table(label ? label : "", data ? data : "") : -1;
+}
+int rm_host_ui_tree(const char *label) {
+    return g_ui_draw.tree ? g_ui_draw.tree(label ? label : "") : 0;
+}
+void rm_host_ui_tree_end(void) {
+    if (g_ui_draw.tree_end) g_ui_draw.tree_end();
+}
 int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!mod || !title || !*title || strlen(title) > 95) { set_error("ui_panel: title 1..95 bytes required"); return -1; }
     if (!fn_ref && !(is_native && nfn) && !(is_wasm && wfn)) { set_error("ui_panel: draw callback required"); return -1; }
@@ -2271,6 +2280,15 @@ static int n_ui_input(const RmHostApi *api, const char *label, char *buf, int si
 static int n_ui_select(const RmHostApi *api, const char *label, const char *options, int index) {
     (void)api; return rm_host_ui_select(label, options, index);
 }
+static int n_ui_table(const RmHostApi *api, const char *label, const char *data) {
+    (void)api; return rm_host_ui_table(label, data);
+}
+static int n_ui_tree(const RmHostApi *api, const char *label) {
+    (void)api; return rm_host_ui_tree(label);
+}
+static void n_ui_tree_end(const RmHostApi *api) {
+    (void)api; rm_host_ui_tree_end();
+}
 static int n_insn_add(const RmHostApi *api, uint32_t addr, int phase, int priority, RmHookFn fn, void *user, int *out_handle) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_insn_add(m, addr, phase, priority, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;
@@ -2522,6 +2540,9 @@ static void init_native_api(void) {
     g_native_api.ui_slider = n_ui_slider;
     g_native_api.ui_input = n_ui_input;
     g_native_api.ui_select = n_ui_select;
+    g_native_api.ui_table = n_ui_table;
+    g_native_api.ui_tree = n_ui_tree;
+    g_native_api.ui_tree_end = n_ui_tree_end;
     g_native_api.log = n_log;
     g_native_api.notify = n_notify;
     g_native_api.mod_loaded = n_mod_loaded;
@@ -3366,10 +3387,40 @@ void runtime_mods_shutdown(void) {
             free_locales(m);
         }
     }
+    // Free every dynamic vector (P3.4 leak hygiene / valgrind attribution). Handles are invalid after shutdown.
+    for (int i = 0; i < H->nmods; i++) {
+        RmMod *m = H->mods[i];
+        if (m->active || m->failed) {
+            remove_mod_bits(m);
+            remove_mod_patches(m);
+        }
+        if (!m->is_native || m->native_lib) close_native(m);
+        if (m->is_wasm && m->wasm_priv) rm_wasm_close(m);
+        if (!m->is_native && !m->is_wasm && m->lua_priv) rm_lua_close(m);
+        free_locales(m);
+        free(m);
+    }
+    free(H->mods); H->mods = NULL; H->nmods = H->cap_mods = 0;
+    for (int i = 0; i < H->nsettings; i++) free(H->settings[i]);
+    free(H->settings); H->settings = NULL; H->nsettings = H->cap_settings = 0;
+    for (int i = 0; i < H->nhooks; i++) free(H->hooks[i]);
+    free(H->hooks); H->hooks = NULL; H->nhooks = H->cap_hooks = 0;
+    for (int i = 0; i < H->ninsns; i++) free(H->insns[i]);
+    free(H->insns); H->insns = NULL; H->ninsns = H->cap_insns = 0;
+    for (int i = 0; i < H->npanels; i++) free(H->panels[i]);
+    free(H->panels); H->panels = NULL; H->npanels = H->cap_panels = 0;
+    for (int i = 0; i < H->nevents; i++) free(H->events[i]);
+    free(H->events); H->events = NULL; H->nevents = H->cap_events = 0;
+    for (int i = 0; i < H->nknown; i++) free(H->known[i]);
+    free(H->known); H->known = NULL; H->nknown = H->cap_known = 0;
+    for (int i = 0; i < H->npatches; i++) free(H->patches[i]);
+    free(H->patches); H->patches = NULL; H->npatches = H->cap_patches = 0;
+    free(H->patch_orig); H->patch_orig = NULL; H->npatch_orig = H->cap_patch_orig = 0;
+    for (int i = 0; i < H->nconflicts; i++) free(H->conflicts[i]);
+    free(H->conflicts); H->conflicts = NULL; H->nconflicts = H->cap_conflicts = 0;
+    H->q_count = H->q_head = 0;
     H->active = 0;
     H->initialized = 0;
-    H->ninsns = 0;
-    H->npanels = 0;
     g_interp_insn_hook = NULL;
     g_interp_insn_after = NULL;
     g_interp_insn_need_interp = NULL;

@@ -62,6 +62,18 @@ From Phase 0/1 measurements (see `docs/RUNTIME-MODS-PHASE1.md` §4.2, `poc/rmod-
 So on pure compute **LuaJIT is ~2.7× faster than Forge JIT**, and **WASM Fast-JIT ~2.1× faster**; WASM AOT removes
 the JIT compile at load (mobile/startup), and the hook table above includes AOT end-to-end.
 
+## Long-run / RSS stress (`benchmarks/run_long_stress.sh`)
+
+`sh benchmarks/run_long_stress.sh 60`: 60s per mode in the real game, ForgeBench loaded in both, VmRSS sampled every 5s:
+- `forge-only` baseline: **955MB → 1096MB** (+141MB initial load; plateau after ~t20), 0 errors/conflicts.
+- `mods-8` (5 Lua + native + WASM Rust + WASM AOT): **966MB → 1107MB** (+141MB, same as baseline; 3527 `host.frame`),
+  plateau +2MB/40s after t20; `8 loaded, 0 failed`; 0 errors/conflicts. (An earlier run showed +576MB/60s; subset isolation found a real bug: `wasm_env_for` cached one
+  exec env per thread keyed to one module, so interleaved callbacks from two WASM mods created and leaked an exec env
+  per callback (~8MB/s). Fixed with a per-thread env cache keyed by module generation; curve now plateaus like baseline.)
+- Valgrind on the headless Lua/native/limit/UI/conflict suite: **0 errors, 0 bytes in use at exit** (`make leak-runtime-mod`;
+  WASM skipped because WAMR interp uses instructions valgrind cannot decode). WASM-path leak attribution is therefore via
+  RSS/subset profiles, not valgrind.
+
 ## Limits comparison (see `docs/RUNTIME-MODS-VS-FORGE.md` for details)
 
 **P3 removed fixed counts**: mods, hooks, events, settings, patches, instruction hooks, UI panels, known/conflict records

@@ -127,11 +127,18 @@ local p, e = rm.ui_panel('My Mod', function()
     choice = rm.ui_select('Mode', 'Low|High|Custom', choice)
     rm.ui_text('rate=' .. string.format('%.1f', rate) .. ' name=' .. name .. ' mode=' .. choice)
     if rm.ui_button('Notify') then rm.notify('My Mod', 'clicked') end
+    local row = rm.ui_table('Stats', {'Name', 'Value'}, {{'Hits', '12'}, {'Kills', '3'}})
+    if row >= 0 then rm.ui_text('selected row ' .. row) end
+    if rm.ui_tree('Advanced') then
+        rm.ui_text('inside a tree node')
+        rm.ui_tree_end()   -- must be called when ui_tree returned true
+    end
 end)
 if not p then error(e) end
 ```
 - 面板在 overlay 的 ImGui 帧内、游戏线程回调；`rm.ui_remove(handle)` 或点窗口 X 关闭；面板存在时自动捕获 overlay 输入（不打开 Forge 窗口），全部关闭后恢复；位置/大小由 overlay 的 ImGui ini 持久化（`FirstUseEver`，可拖动/缩放）。
-- 控件：`ui_text(s)`、`ui_button(label)->bool`、`ui_checkbox(label,value)->bool`、`ui_slider(label,value,min,max,step)->number`、`ui_input(label,value,maxlen)->string`、`ui_select(label,options,index)->number`（`options` 用 `|` 分隔）。native/WASM 同名接口（`ui_input` 直接改缓冲区；WASM `rm_ui_input(label,l, buf,len)` 就地改 guest 缓冲，`rm_ui_select(label,l, options,ol, index)`）。
+- 控件：`ui_text(s)`、`ui_button(label)->bool`、`ui_checkbox(label,value)->bool`、`ui_slider(label,value,min,max,step)->number`、`ui_input(label,value,maxlen)->string`、`ui_select(label,options,index)->number`（`options` 用 `|` 分隔）、**`ui_table(label, headers, rows)->clicked_row`**（`headers` 字符串数组，`rows` 二维字符串数组；可滚动/可调列宽，点击行返回 0-based 行号，未点击 -1；最多 8 列/32 行）、**`ui_tree(label)->bool` / `ui_tree_end()`**（ImGui 树节点；返回 true 时内部可用任意控件，结束时必须 `ui_tree_end()`）。
+  - native：`ui_table(api,label,"H1|H2\nC1|C2")`、`ui_tree(api,label)`、`ui_tree_end(api)`；WASM：`rm_ui_table(label,l, data,d)`（数据格式同上 `H1|H2\nC1|C2`）、`rm_ui_tree(label,l)`、`rm_ui_tree_end()`；`ui_input` 直接改缓冲区/guest 缓冲。
 - 限制：无表格/树/多窗口/自定义绘制；不新增 F1 顶层 tab（设计决策：用 overlay 面板承载，保持 F1 控制器/几何/8 语言稳定）；每面板位置/大小走 ImGui ini，不做业务状态持久化（业务状态请用 `setting_*`/`config_get_*` 或自己的文件）。
 - 示例：[`examples/ui-panel`](../sdk/runtime-mod/examples/ui-panel)。
 
@@ -190,7 +197,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，341 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，342 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

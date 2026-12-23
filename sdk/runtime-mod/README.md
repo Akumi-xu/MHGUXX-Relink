@@ -106,7 +106,7 @@ before = some-other-mod
 | `rm.guest_read_u32(addr)` / `rm.guest_write_u32(addr, v)` | 已映射客机内存 32 位读写 |
 | `rm.guest_read_bytes(addr, len)` / `rm.guest_write_bytes(addr, string)` | 已映射客机内存 1..4096 字节读写（真实游戏读 `game.hit` 首 4 字节已验证） |
 | `rm.hook_insn(addr, phase, priority, fn)` / `rm.insn_remove(handle)` | **Phase 2 指令级钩子**：在已解释执行的函数内某个 PC 上装 BEFORE（1）或 AFTER（3）处理器；函数自动切解释器（`dispatch_interpret`）；`fn(call)` 用 `rm.call_arg/set_arg` 读写 r0..r3（写回 CPU）；`rm.insn_skip(call, new_pc)`：BEFORE 跳过当前指令跳到 new_pc，AFTER 覆盖下一 PC；有任一指令钩子时整体禁用 JIT 路径（性能注意）。Lua/native/WASM 同语义 |
-| `rm.ui_panel(title, draw_fn)` / `rm.ui_remove(handle)` | **Phase 2 自定义 UI**：注册一个标题面板；`draw_fn()` 每帧在 overlay 的 ImGui 帧内调用（游戏线程），可用 `rm.ui_text(s)`、`rm.ui_button(label) -> bool`、`rm.ui_checkbox(label, value) -> bool`、`rm.ui_slider(label, value, min, max, step) -> number`；面板存在时自动开启 overlay 输入捕获（不打开 Forge 窗口）；位置/大小由 ImGui ini 持久化；native/WASM 同语义 |
+| `rm.ui_panel(title, draw_fn)` / `rm.ui_remove(handle)` | **自定义 UI**：注册一个标题面板；`draw_fn()` 每帧在 overlay 的 ImGui 帧内调用（游戏线程）；控件：`rm.ui_text(s)`、`rm.ui_button(label) -> bool`、`rm.ui_checkbox(label, value) -> bool`、`rm.ui_slider(label, value, min, max, step) -> number`、`rm.ui_input(label, value, maxlen) -> string`、`rm.ui_select(label, options, index) -> number`、`rm.ui_table(label, headers, rows) -> clicked_row`、`rm.ui_tree(label) -> bool` + `rm.ui_tree_end()`；面板存在时自动开启 overlay 输入捕获（不打开 Forge 窗口）；位置/大小由 ImGui ini 持久化；native/WASM 同名接口（`ui_table` 数据格式 `H1|H2\nC1|C2`） |
 | `rm.guest_call(addr [, a0..a3])` | 从钩子/事件（游戏线程）调用重编译函数；返回 r0；仅 4 个寄存器参数；栈用当前 SP 下移 32KiB（若已映射）；无头桩验证；**真实游戏内未验证** |
 | `rm.guest_scan(pattern [, start [, size]])` | 精确字节模式扫描已映射页（≤256MiB，最多 128 命中）；真实游戏扫描 `game.hit` 首字节命中已验证 |
 | `rm.point_addr(name)` | 命名点地址（`game.hit` 等）；未知名返回 nil |
