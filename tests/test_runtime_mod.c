@@ -726,7 +726,7 @@ static void test_native(void) {
     CHECK(runtime_mods_failed_count() == 0);
     CHECK(order_is(want, 3));
     CHECK(runtime_mods_hook_count() == 6);  // hit-info 3 + native 3
-    CHECK(runtime_mods_setting_count() == 5);  // dep-lib 1 + hit-info 2 + native 2
+    CHECK(runtime_mods_setting_count() == 8);  // dep-lib 1 + hit-info 2 + native 5 (v3 text/float/action)
     Rows b;
     memset(&b, 0, sizeof b);
     rm_ui_rows(6, 0, collect, &b);
@@ -735,11 +735,18 @@ static void test_native(void) {
     printf("native rows: total=%d flag=%s mode=%s\n", b.n, nf ? nf->value : "?", nm ? nm->value : "?");
     CHECK(nf && nf->kind == RM_UI_BOOL && row_value_is(nf, "On") && !strcmp(nf->title, "Native flag"));
     CHECK(nm && nm->kind == RM_UI_CHOICE && row_value_is(nm, "One"));
+    CHECK(row_value_is(row_find(&b, "rm.native-test.native_note"), "hello"));
+    CHECK(row_value_is(row_find(&b, "rm.native-test.native_rate"), "1.50"));
+    CHECK(row_find(&b, "rm.native-test.native_ping") && row_find(&b, "rm.native-test.native_ping")->action);
     g_original_calls = 0;
     uint32_t r = hit_call(5, 3, 2);
     printf("native+Lua hit(5,3,2) => %u (expected 41), originals=%d\n", r, g_original_calls);
     CHECK(r == 41);
     CHECK(g_original_calls == 1);
+    // native action row calls the C callback (RmActionFn)
+    g_notify_count = 0;
+    rm_ui_activate("rm.native-test.native_ping");
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "native") && !strcmp(g_notice_text, "action"));
     // F1 edit + save for native settings
     rm_ui_adjust("rm.native-test.native_flag", -1);
     CHECK(rm_ui_dirty() == 1);

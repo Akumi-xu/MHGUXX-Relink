@@ -26,6 +26,11 @@ static void on_after(RmCallHandle *call, const RmHostApi *api, void *user) {
     if (api->call_result(api, call, &r) == 0) api->call_set_result(api, call, r + 1);
 }
 
+static void on_action(const RmHostApi *api, void *user) {
+    (void)user;
+    api->notify(api, "native", "action");
+}
+
 static void on_event(const RmHostApi *api, void *user, const char *name, double dt) {
     (void)user;
     (void)dt;
@@ -53,6 +58,21 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (api->point_addr(api, "game.hit") != 0x370968u) return 10;
     uint32_t gv = 0;
     if (api->guest_read_bytes(api, 0x10000800u, &gv, 4) != 0) return 11;
+    if (api->setting_text(api, "native_note", "mods", "native_note", "Native note", "v3 text row", "hello") < 1) return 12;
+    if (api->setting_float(api, "native_rate", "mods", "native_rate", "Native rate", "v3 float row", 1.5, 0, 10, 0.5) < 1) return 13;
+    if (api->setting_action(api, "native_ping", "mods", "Native ping", "v3 action row", on_action, NULL) < 1) return 14;
+    char note[32] = "";
+    double rate = 0;
+    if (api->config_get_text(api, "native_note", note, sizeof note) != 0 || strcmp(note, "hello")) return 15;
+    if (api->config_get_float(api, "native_rate", &rate) != 0 || rate != 1.5) return 16;
+    uint32_t hits[4];
+    if (api->guest_scan(api, "\0\0", 2, 0x10000000u, 0x1000u, hits, 4) < 1) return 17;
+    uint8_t b = 0x5A, out = 0;
+    int ph = 0;
+    if (api->patch_add(api, 0x10000030u, &b, 1, "native", &ph) != 0) return 18;
+    if (api->guest_read_bytes(api, 0x10000030u, &out, 1) != 0 || out != 0x5A) return 19;
+    if (api->patch_remove(api, ph) != 0) return 20;
+    if (api->guest_read_bytes(api, 0x10000030u, &out, 1) != 0 || out != 0) return 21;
     api->log(api, 0, "native-test init ok");
     return 0;
 }

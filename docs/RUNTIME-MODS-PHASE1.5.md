@@ -219,7 +219,8 @@ game = 1.4.0
 - **崩溃归属/退出码 25**：`runtime/exitcode.h` 新增 `EXIT_CRASH_RUNTIME_MOD = 25`（`docs/EXIT-CODES.md`）；native hook/event/action/init/shutdown 期间以 `g_native_running` 记录当前 mod；`rt_fault_report` 命中则日志 `[rm] crash attributed to native runtime mod <id>` 并 `rt_blame(25)`。真实游戏验证：`crash-test` native mod 在 `game.update` AROUND 写 NULL → exit code **25**、日志归属 `crash-test`。
 - **B 对等（ABI v3）**：`setting_text/float/action`（native action 经 `rm_ui_activate` 调 `RmActionFn`）、`config_get_text/float`、`guest_read/write_bytes`、`guest_call`、`guest_scan`、`patch_add/remove`、`point_addr`；`native-test` 探针 `point_addr`/`guest_read_bytes`；native v3 新 API 的逐项测试未全写（ABI 已接、size/version=3）。
 - **真实优雅退出**：`MHGU_CONTROL` 写 `sdlquit` → 进程 exit code **0**；日志 `[exit] code 0 (closed normally)` + `[rm:native-hello] native-hello shutdown`（4 mod + ForgeBench 同场）。
-- **测试**：`test-runtime-mod` 226 checks（LuaJIT/Lua 5.4）；真实 smoke 退出/崩溃通过。仍剩 #13 真实命中/`game.monster.*`/真实 F1 目视、真实钩子内 `guest_call`、真实代码补丁 smoke；#14 钩子延迟/Forge 夹具；#15 移动端。
+- **B v3 测试**：native-test 扩展覆盖 text/float/action 设置、`config_get_text/float`、`guest_scan`、`patch_add/remove`（写/读/移除恢复）、`RmActionFn` 经 F1 动作触发；`test-runtime-mod` **230 checks**（LuaJIT/Lua 5.4）。
+- **测试**：`test-runtime-mod` 226→230 checks（LuaJIT/Lua 5.4）；真实 smoke 退出/崩溃通过。仍剩 #13 真实命中/`game.monster.*`/真实 F1 目视、真实钩子内 `guest_call`、真实代码补丁 smoke；#14 钩子延迟/Forge 夹具；#15 移动端。
 
 ## 7. P1 收尾增量（同会话后续，2026-12-23；提交 639c64d 原误标为 Phase 2a）
 

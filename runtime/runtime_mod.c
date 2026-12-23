@@ -846,7 +846,7 @@ int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot) {
         snprintf(s->sdef, sizeof s->sdef, "%s", spec->def_text);
         snprintf(s->ssaved, sizeof s->ssaved, "%s", spec->def_text);
     } else if (spec->kind == RM_SET_ACTION) {
-        if (!spec->fn_ref) { s->active = 0; set_error("action setting needs a callback"); return -1; }
+        if (!spec->fn_ref && !(spec->is_native_action && spec->nfn)) { s->active = 0; set_error("action setting needs a callback"); return -1; }
     } else if (spec->kind == RM_SET_CHOICE) {
         if (spec->nchoices < 1 || spec->nchoices > 8) { s->active = 0; set_error("choice setting needs 1..8 choices"); return -1; }
         int def = 0;
