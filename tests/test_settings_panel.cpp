@@ -233,7 +233,9 @@ static void confirm() { press(ImGuiKey_GamepadFaceDown); }
 // Runtime Mods F1 rows: a fake ops table so the panel's append/dirty/save/reset/discard/dropdown path is exercised
 // without Lua/game objects (the real runtime is covered by test-runtime-mod and the game smoke test).
 static int rm_bool_cur = 1, rm_bool_saved = 1, rm_choice_cur = 0, rm_choice_saved = 0;
-static int rm_dirty_flag, rm_saves, rm_resets, rm_discards, rm_toggles;
+static int rm_dirty_flag, rm_saves, rm_resets, rm_discards, rm_toggles, rm_runs;
+static double rm_float_cur = 1.5;
+static char rm_text_cur[64] = "Abc";
 static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
     if (page == RM_UI_PAGE_MANAGE) {
         RmUiRow h;
@@ -275,6 +277,23 @@ static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
     snprintf(r.title, sizeof r.title, "Runtime Mods");
     r.kind = RM_UI_ACTION, r.action = 1, r.enabled = 1;
     emit(ctx, &r);
+    memset(&r, 0, sizeof r);
+    snprintf(r.id, sizeof r.id, "rm.test.text");
+    snprintf(r.title, sizeof r.title, "Test text");
+    snprintf(r.value, sizeof r.value, "%s", rm_text_cur);
+    r.kind = RM_UI_TEXT, r.enabled = 1;
+    emit(ctx, &r);
+    memset(&r, 0, sizeof r);
+    snprintf(r.id, sizeof r.id, "rm.test.rate");
+    snprintf(r.title, sizeof r.title, "Test rate");
+    snprintf(r.value, sizeof r.value, "%.2f", rm_float_cur);
+    r.kind = RM_UI_FLOAT, r.enabled = 1, r.fmin = 0, r.fmax = 10, r.fstep = 0.5;
+    emit(ctx, &r);
+    memset(&r, 0, sizeof r);
+    snprintf(r.id, sizeof r.id, "rm.test.run");
+    snprintf(r.title, sizeof r.title, "Run test");
+    r.kind = RM_UI_ACTION, r.action = 1, r.enabled = 1;
+    emit(ctx, &r);
 }
 static void rm_fake_adjust(const char *id, int delta) {
     if (!strcmp(id, "rm.test.flag")) rm_bool_cur = delta > 0 ? 1 : 0;
@@ -283,6 +302,7 @@ static void rm_fake_adjust(const char *id, int delta) {
 }
 static void rm_fake_activate(const char *id) {
     if (!strcmp(id, "rm.manage.toggle.test")) { rm_toggles++; return; }
+    if (!strcmp(id, "rm.test.run")) { rm_runs++; return; }
     if (!strcmp(id, "rm.test.flag")) rm_bool_cur = !rm_bool_cur;
     rm_dirty_flag = rm_bool_cur != rm_bool_saved || rm_choice_cur != rm_choice_saved;
 }
@@ -290,12 +310,22 @@ static void rm_fake_set_choice(const char *id, int index) {
     if (!strcmp(id, "rm.test.mode") && index >= 0 && index < 2) rm_choice_cur = index;
     rm_dirty_flag = rm_bool_cur != rm_bool_saved || rm_choice_cur != rm_choice_saved;
 }
+static double rm_fake_get_float(const char *id) { return !strcmp(id, "rm.test.rate") ? rm_float_cur : 0; }
+static void rm_fake_set_float(const char *id, double v) { if (!strcmp(id, "rm.test.rate")) { rm_float_cur = v; rm_dirty_flag = 1; } }
+static const char *rm_fake_get_text(const char *id) { return !strcmp(id, "rm.test.text") ? rm_text_cur : ""; }
+static int rm_fake_set_text(const char *id, const char *text) {
+    if (strcmp(id, "rm.test.text")) return -1;
+    snprintf(rm_text_cur, sizeof rm_text_cur, "%s", text);
+    rm_dirty_flag = 1;
+    return 0;
+}
 static int rm_fake_dirty(void) { return rm_dirty_flag; }
 static int rm_fake_save(void) { rm_bool_saved = rm_bool_cur; rm_choice_saved = rm_choice_cur; rm_dirty_flag = 0; rm_saves++; return 0; }
 static int rm_fake_reset_page(int page) { if (page == 6) { rm_bool_cur = 1; rm_choice_cur = 0; rm_dirty_flag = 1; rm_resets++; } return 0; }
 static void rm_fake_discard(void) { rm_bool_cur = rm_bool_saved; rm_choice_cur = rm_choice_saved; rm_dirty_flag = 0; rm_discards++; }
 static const char *rm_fake_last_error(void) { return ""; }
 static const RmUiOps rm_fake_ops = {rm_fake_rows, rm_fake_adjust, rm_fake_activate, rm_fake_set_choice,
+                                    rm_fake_get_float, rm_fake_set_float, rm_fake_get_text, rm_fake_set_text,
                                     rm_fake_dirty, rm_fake_save, rm_fake_reset_page, rm_fake_discard, rm_fake_last_error};
 
 int main() {
@@ -1440,6 +1470,21 @@ int main() {
         back();
         idle();
         selected("rm.manage");
+        down();
+        selected("rm.test.text");
+        confirm();  // opens the keyboard view
+        selected("key.0");
+        back();     // close it without changing
+        idle();
+        selected("rm.test.text");
+        down();
+        selected("rm.test.rate");
+        press(ImGuiKey_GamepadDpadRight);  // 1.5 + 0.5
+        assert(rm_float_cur == 2.0);
+        down();
+        selected("rm.test.run");
+        confirm();
+        assert(rm_runs == 1);
         press(ImGuiKey_GamepadFaceUp);  // Y saves from the tab
         idle();
         assert(rm_saves == 1 && !settings_panel_dirty());

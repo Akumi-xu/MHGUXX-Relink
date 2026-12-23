@@ -16,7 +16,7 @@
 | 4 | B 层原生 `kind=native`：`.so/.dll` + F1/钩子/事件/依赖/配置 | ⚠️ | MVP 已通（真实游戏 native-hello + Lua + Forge 同场）；**P1 剩余**：B 补丁/字节 API 对等、崩溃归属、Windows 实测、B locale |
 | 5 | F1 声明式行（bool/int/choice） + dirty/Save/Reset/Discard + 配置 + 8 语言 | ✅ | 无 RM 时现有 F1 不变；真实 F1 界面仅 headless panel 验证（无真实截图） |
 | 6 | F1 独立 **Runtime Mods 管理子视图 / 冲突页 / 依赖与错误可视化** | ✅ | F1 Mods 页末尾动态 `Runtime Mods` 入口 → 独立子视图：列出已安装/已启用/已加载/失败 mod、依赖声明（requires/optional/conflicts）、启用/禁用（写 `enabled.txt`，显示 `* Restart required`）、冲突列表（REPLACE/短路/补丁）、最近加载错误；8 语言标签（Runtime Mods/Failed + 复用 Turn on/off）；无 RM 时无入口、原 F1 不变；`test-runtime-mod` + `test-settings-panel` 覆盖（缺：逐条依赖解析状态/每 mod 独立错误详情，仅声明+全局最近错误） |
-| 7 | F1 其它声明行：`text` / `action`（以及 float） | ❌ **P1 阻塞（下一项）** | 目前仅 bool/int/choice + 自动 header；text/action/float 未开放给 mod |
+| 7 | F1 其它声明行：`text` / `action`（以及 float） | ✅ | `rm.setting_text`（单行 ≤127B，F1 键盘编辑/配置持久化）、`rm.setting_float`（min/max/step 步进）、`rm.setting_action`（`fn` 回调，不写配置/不 dirty）；`rm.config_get_text/float`；Lua-only，B 侧尚未对等；`test-runtime-mod` 219 checks（text/float/action 行/编辑/保存/重置/丢弃/重载 + action 通知）与 panel 测试（键盘打开/返回、float 步进、action 回调）覆盖 |
 | 8 | 客机访问：u32、bytes、`guest_call`、`guest_scan`、稳定符号/结构辅助 | ⚠️ | u32/bytes 已实现（无头 mmap 验证；**真实游戏已映射读写未在游戏内验证**）；`guest_call`、`guest_scan`、符号/结构 API ❌ |
 | 9 | 托管补丁：数据补丁叠加/冲突/恢复 | ✅ | `rm.patch_add/remove`；无头假页验证；真实游戏数据补丁 smoke 未做 |
 | 10 | 托管补丁：**代码补丁** | ❌ **P1 阻塞** | 当前明确拒绝游戏代码地址（引导用 `rm.hook(addr,...)`）；需接 `dispatch_interpret`/`interp_code_changed` 并验证叠加/恢复/冲突 |
@@ -32,19 +32,18 @@
 
 ## P1 剩余顺序（接下来按此做，不跳到 P2）
 
-> 已完成：**#6 F1 Runtime Mods 管理/冲突子视图**（本轮，2026-12-23；见上表与 Phase 1.5 §7）。下一项是 #7。
+> 已完成：**#6 F1 Runtime Mods 管理/冲突子视图**、**#7 text/float/action 声明行**（2026-12-23）。下一项是 #8 客机访问补齐。
 
-1. **F1 text / action（+ float）声明行**（#7），复用现有 F1 键盘/动作行/8 语言与字体；dirty/Save/Reset/Discard。
-2. **客机访问补齐**（#8）：`guest_call`（从宿主/事件/钩子调游戏函数，妥善处理栈与重入）、`guest_scan`（字节模式/掩码扫描已映射区）、稳定符号/结构辅助（先提供 `rm.game_base()` + 偏移约定与已验证的结构辅助）；真实游戏映射读写验证。
-3. **代码补丁**（#10）：`rm.patch_add` 支持代码区（`dispatch_interpret` + `interp_code_changed`，叠加/恢复/冲突），与数据补丁统一冲突模型；真实游戏验证。
-4. **崩溃归属/退出码 25/报告**（#12）与 **B 对等/Windows**（#4/#16）：native crash 归属、B 补丁/字节 API、B locale、Windows 验证（若环境允许）。
-5. **真实游戏验证与基准**（#13/#14）：自动进入任务触发 `game.hit`；`game.monster.*`；优雅退出；Forge hook/Lua/native 同点延迟；把 Forge 测试夹具正式入库。
-6. **移动端验证**（#15）：有 Android 设备/模拟器与 OHOS 工具链时做 Lua 5.4 嵌入式 + 实机验证；否则在发布说明中明确未验证。
-7. **P1 验收关闭后** → **Phase 2**：WASM（WAMR 桌面 `kind=wasm` + host imports/SDK/基准 → AOT + Android/OHOS），随后/并行指令级钩子、自定义 UI/浮窗、`game.*` 事件、动态 tab 等设计文档中的 Phase 2 项。
+1. **客机访问补齐**（#8）：`guest_call`（从宿主/事件/钩子调游戏函数，妥善处理栈与重入）、`guest_scan`（字节模式/掩码扫描已映射区）、稳定符号/结构辅助（先提供 `rm.game_base()` + 偏移约定与已验证的结构辅助）；真实游戏映射读写验证。
+2. **代码补丁**（#10）：`rm.patch_add` 支持代码区（`dispatch_interpret` + `interp_code_changed`，叠加/恢复/冲突），与数据补丁统一冲突模型；真实游戏验证。
+3. **崩溃归属/退出码 25/报告**（#12）与 **B 对等/Windows**（#4/#16）：native crash 归属、B 补丁/字节 API、B locale、Windows 验证（若环境允许）。
+4. **真实游戏验证与基准**（#13/#14）：自动进入任务触发 `game.hit`；`game.monster.*`；优雅退出；Forge hook/Lua/native 同点延迟；把 Forge 测试夹具正式入库。
+5. **移动端验证**（#15）：有 Android 设备/模拟器与 OHOS 工具链时做 Lua 5.4 嵌入式 + 实机验证；否则在发布说明中明确未验证。
+6. **P1 验收关闭后** → **Phase 2**：WASM（WAMR 桌面 `kind=wasm` + host imports/SDK/基准 → AOT + Android/OHOS），随后/并行指令级钩子、自定义 UI/浮窗、`game.*` 事件、动态 tab 等设计文档中的 Phase 2 项。
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**194 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 194/0）
+- `make test-runtime-mod`：**219 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 219/0）
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）
 - 真实游戏 smoke：4 mod（Lua + native + 依赖）+ ForgeBench 同场，7 命名点无 warning；`game.update` AROUND/`host.frame` 已验证（Phase 1）；`game.hit` 真实命中未触发

@@ -12,6 +12,7 @@ extern "C" {
 #endif
 
 #define RM_UI_PAGE_MANAGE 100  // internal page for the Runtime Mods management/conflict subview
+#define RM_UI_TEXT_MAX 128     // text setting value capacity (bytes incl. NUL)
 
 enum {
     RM_UI_BOOL = 1,
@@ -19,17 +20,20 @@ enum {
     RM_UI_CHOICE = 3,
     RM_UI_ACTION = 4,
     RM_UI_HEADER = 5,
+    RM_UI_TEXT = 6,
+    RM_UI_FLOAT = 7,
 };
 
 typedef struct RmUiRow {
     char id[96];        // "rm.<modid>.<setting id>" (also used as the Row id)
     char title[200];
-    char value[96];
+    char value[160];
     char help[512];
     int kind;           // RM_UI_*
     int enabled, cold, menu, header, action;
     int nchoices, selected;
     char choices[8][96];
+    double fmin, fmax, fstep;  // RM_UI_FLOAT bounds/step
 } RmUiRow;
 
 typedef void (*RmUiEmit)(void *ctx, const RmUiRow *row);
@@ -39,6 +43,10 @@ typedef struct RmUiOps {
     void (*adjust)(const char *row_id, int delta);
     void (*activate)(const char *row_id);
     void (*set_choice)(const char *row_id, int index);
+    double (*get_float)(const char *row_id);
+    void (*set_float)(const char *row_id, double value);
+    const char *(*get_text)(const char *row_id);
+    int (*set_text)(const char *row_id, const char *text);  // 0 ok, non-zero error
     int (*dirty)(void);
     int (*save)(void);              // 0: saved; non-zero: error
     int (*reset_page)(int page);    // 0: done
@@ -52,6 +60,10 @@ void rm_ui_rows(int page, int language, RmUiEmit emit, void *ctx);
 void rm_ui_adjust(const char *row_id, int delta);
 void rm_ui_activate(const char *row_id);
 void rm_ui_set_choice(const char *row_id, int index);
+double rm_ui_get_float(const char *row_id);
+void rm_ui_set_float(const char *row_id, double value);
+const char *rm_ui_get_text(const char *row_id);
+int rm_ui_set_text(const char *row_id, const char *text);
 int rm_ui_dirty(void);
 int rm_ui_save(void);
 int rm_ui_reset_page(int page);

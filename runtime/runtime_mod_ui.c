@@ -18,6 +18,14 @@ void rm_ui_activate(const char *row_id) {
 void rm_ui_set_choice(const char *row_id, int index) {
     if (g_ops && g_ops->set_choice) g_ops->set_choice(row_id, index);
 }
+double rm_ui_get_float(const char *row_id) { return g_ops && g_ops->get_float ? g_ops->get_float(row_id) : 0; }
+void rm_ui_set_float(const char *row_id, double value) {
+    if (g_ops && g_ops->set_float) g_ops->set_float(row_id, value);
+}
+const char *rm_ui_get_text(const char *row_id) { return g_ops && g_ops->get_text ? g_ops->get_text(row_id) : ""; }
+int rm_ui_set_text(const char *row_id, const char *text) {
+    return g_ops && g_ops->set_text ? g_ops->set_text(row_id, text) : -1;
+}
 int rm_ui_dirty(void) { return g_ops && g_ops->dirty ? g_ops->dirty() : 0; }
 int rm_ui_save(void) { return g_ops && g_ops->save ? g_ops->save() : 0; }
 int rm_ui_reset_page(int page) { return g_ops && g_ops->reset_page ? g_ops->reset_page(page) : 0; }

@@ -404,6 +404,7 @@ static void snapshot_mod_settings(RmMod *mod) {
         if (!s->active || s->mod != mod) continue;
         s->bsaved = s->bval;
         s->isaved = s->ival;
+        s->fsaved = s->fval;
         s->choice_saved = s->choice_index;
         snprintf(s->ssaved, sizeof s->ssaved, "%s", s->sval);
     }
@@ -425,7 +426,9 @@ static void apply_config(RmMod *mod) {
             if (!s) continue;
             if (s->spec.kind == RM_SET_BOOL) s->bval = (!rm_strcasecmp(v, "true") || !strcmp(v, "1") || !rm_strcasecmp(v, "on"));
             else if (s->spec.kind == RM_SET_INT) s->ival = strtol(v, NULL, 10);
-            else {
+            else if (s->spec.kind == RM_SET_FLOAT) s->fval = strtod(v, NULL);
+            else if (s->spec.kind == RM_SET_TEXT) snprintf(s->sval, sizeof s->sval, "%s", v);
+            else if (s->spec.kind == RM_SET_CHOICE) {
                 for (int i = 0; i < s->spec.nchoices; i++)
                     if (!strcmp(s->spec.choices[i], v)) { choice_set(s, i); break; }
             }
@@ -450,9 +453,10 @@ static int save_mod_config(RmMod *mod) {
     }
     for (int i = 0; i < H->nsettings; i++) {
         RmSetting *s = &H->settings[i];
-        if (!s->active || s->mod != mod) continue;
+        if (!s->active || s->mod != mod || s->spec.kind == RM_SET_ACTION) continue;
         if (s->spec.kind == RM_SET_BOOL) fprintf(f, "%s=%s\n", s->spec.key, s->bval ? "true" : "false");
         else if (s->spec.kind == RM_SET_INT) fprintf(f, "%s=%ld\n", s->spec.key, s->ival);
+        else if (s->spec.kind == RM_SET_FLOAT) fprintf(f, "%s=%.6g\n", s->spec.key, s->fval);
         else fprintf(f, "%s=%s\n", s->spec.key, s->sval);
     }
     if (fflush(f) != 0 || fclose(f) != 0) {
@@ -471,9 +475,11 @@ static int save_mod_config(RmMod *mod) {
 static int settings_dirty(void) {
     for (int i = 0; i < H->nsettings; i++) {
         RmSetting *s = &H->settings[i];
-        if (!s->active) continue;
+        if (!s->active || s->spec.kind == RM_SET_ACTION) continue;
         if (s->spec.kind == RM_SET_BOOL) { if (s->bval != s->bsaved) return 1; }
         else if (s->spec.kind == RM_SET_INT) { if (s->ival != s->isaved) return 1; }
+        else if (s->spec.kind == RM_SET_FLOAT) { if (s->fval != s->fsaved) return 1; }
+        else if (s->spec.kind == RM_SET_TEXT) { if (strcmp(s->sval, s->ssaved)) return 1; }
         else if (s->choice_index != s->choice_saved || strcmp(s->sval, s->ssaved)) return 1;
     }
     return 0;
@@ -493,10 +499,12 @@ static int settings_save(void) {
 static int settings_reset_page(int page) {
     for (int i = 0; i < H->nsettings; i++) {
         RmSetting *s = &H->settings[i];
-        if (!s->active || s->page_index != page) continue;
+        if (!s->active || s->page_index != page || s->spec.kind == RM_SET_ACTION) continue;
         s->bval = s->bdef;
         s->ival = s->idef;
-        choice_set(s, s->choice_def);
+        s->fval = s->fdef;
+        snprintf(s->sval, sizeof s->sval, "%s", s->sdef);
+        if (s->spec.kind == RM_SET_CHOICE) choice_set(s, s->choice_def);
     }
     return 0;
 }
@@ -504,9 +512,10 @@ static int settings_reset_page(int page) {
 static void settings_discard(void) {
     for (int i = 0; i < H->nsettings; i++) {
         RmSetting *s = &H->settings[i];
-        if (!s->active) continue;
+        if (!s->active || s->spec.kind == RM_SET_ACTION) continue;
         s->bval = s->bsaved;
         s->ival = s->isaved;
+        s->fval = s->fsaved;
         s->choice_index = s->choice_saved;
         snprintf(s->sval, sizeof s->sval, "%s", s->ssaved);
     }
@@ -537,6 +546,46 @@ static void settings_activate(const char *row_id) {
     if (i < 0) return;
     RmSetting *s = &H->settings[i];
     if (s->spec.kind == RM_SET_BOOL) s->bval = !s->bval;
+    else if (s->spec.kind == RM_SET_ACTION && s->spec.fn_ref) {
+        char err[300] = "";
+        if (rm_lua_call_event(s->mod, s->spec.fn_ref, "action", 0, err, sizeof err) != 0) {
+            s->mod->error_count++;
+            H->last_error[0] = 0;
+            snprintf(H->last_error, sizeof H->last_error, "[rm:%s] action '%s' error: %.220s", s->mod->id, s->spec.id, err);
+            LOG("[rm] %s\n", H->last_error);
+            if (s->mod->error_count >= RM_ERROR_LIMIT && !s->mod->hooks_disabled) {
+                s->mod->hooks_disabled = 1;
+                LOG("[rm] disabled hooks/events for %s after %d errors\n", s->mod->id, s->mod->error_count);
+            }
+        }
+    }
+}
+
+static RmSetting *setting_by_row(const char *row_id) {
+    int i = settings_find_row(row_id);
+    return i >= 0 ? &H->settings[i] : NULL;
+}
+static double settings_get_float(const char *row_id) {
+    RmSetting *s = setting_by_row(row_id);
+    return s && s->spec.kind == RM_SET_FLOAT ? s->fval : 0;
+}
+static void settings_set_float(const char *row_id, double value) {
+    RmSetting *s = setting_by_row(row_id);
+    if (s && s->spec.kind == RM_SET_FLOAT) s->fval = value;
+}
+static const char *settings_get_text(const char *row_id) {
+    RmSetting *s = setting_by_row(row_id);
+    return s && s->spec.kind == RM_SET_TEXT ? s->sval : "";
+}
+static int settings_set_text(const char *row_id, const char *text) {
+    RmSetting *s = setting_by_row(row_id);
+    if (!s || s->spec.kind != RM_SET_TEXT) return -1;
+    if (!text || strlen(text) >= RM_UI_TEXT_MAX || strchr(text, '\n') || strchr(text, '\r')) {
+        set_error("text value is too long or contains a newline (max %d bytes)", RM_UI_TEXT_MAX - 1);
+        return -1;
+    }
+    snprintf(s->sval, sizeof s->sval, "%s", text);
+    return 0;
 }
 
 static void settings_set_choice(const char *row_id, int index) {
@@ -695,6 +744,18 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
             } else if (s->spec.kind == RM_SET_INT) {
                 row.kind = RM_UI_INT;
                 snprintf(row.value, sizeof row.value, "%ld", s->ival);
+            } else if (s->spec.kind == RM_SET_FLOAT) {
+                row.kind = RM_UI_FLOAT;
+                row.fmin = s->spec.fmin;
+                row.fmax = s->spec.fmax;
+                row.fstep = s->spec.fstep;
+                snprintf(row.value, sizeof row.value, "%.2f", s->fval);
+            } else if (s->spec.kind == RM_SET_TEXT) {
+                row.kind = RM_UI_TEXT;
+                snprintf(row.value, sizeof row.value, "%s", s->sval);
+            } else if (s->spec.kind == RM_SET_ACTION) {
+                row.kind = RM_UI_ACTION;
+                row.action = 1;
             } else {
                 row.kind = RM_UI_CHOICE;
                 row.menu = 1;
@@ -727,6 +788,7 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
 }
 
 static const RmUiOps g_ui_ops = {ui_rows, settings_adjust, settings_activate, settings_set_choice,
+                                 settings_get_float, settings_set_float, settings_get_text, settings_set_text,
                                  settings_dirty, settings_save, settings_reset_page, settings_discard,
                                  rm_host_last_error};
 
@@ -753,6 +815,27 @@ int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot) {
         s->bval = s->bdef = s->bsaved = spec->def_bool ? 1 : 0;
     } else if (spec->kind == RM_SET_INT) {
         s->ival = s->idef = s->isaved = spec->def_int;
+    } else if (spec->kind == RM_SET_FLOAT) {
+        double lo = spec->fmin, hi = spec->fmax;
+        if (hi <= lo) { lo = -1000000.0; hi = 1000000.0; }
+        s->spec.fmin = lo;
+        s->spec.fmax = hi;
+        if (!(s->spec.fstep > 0)) s->spec.fstep = 0.1;
+        double d = spec->def_float;
+        if (d < lo) d = lo;
+        if (d > hi) d = hi;
+        s->fval = s->fdef = s->fsaved = d;
+    } else if (spec->kind == RM_SET_TEXT) {
+        if (strlen(spec->def_text) >= RM_UI_TEXT_MAX || strchr(spec->def_text, '\n') || strchr(spec->def_text, '\r')) {
+            s->active = 0;
+            set_error("text default is too long or contains a newline");
+            return -1;
+        }
+        snprintf(s->sval, sizeof s->sval, "%s", spec->def_text);
+        snprintf(s->sdef, sizeof s->sdef, "%s", spec->def_text);
+        snprintf(s->ssaved, sizeof s->ssaved, "%s", spec->def_text);
+    } else if (spec->kind == RM_SET_ACTION) {
+        if (!spec->fn_ref) { s->active = 0; set_error("action setting needs a callback"); return -1; }
     } else if (spec->kind == RM_SET_CHOICE) {
         if (spec->nchoices < 1 || spec->nchoices > 8) { s->active = 0; set_error("choice setting needs 1..8 choices"); return -1; }
         int def = 0;
@@ -776,12 +859,13 @@ int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot) {
     return 0;
 }
 
-int rm_host_config_get(RmMod *mod, const char *key, int *kind, int *bval, long *ival, char *sval, size_t sval_size) {
+int rm_host_config_get(RmMod *mod, const char *key, int *kind, int *bval, long *ival, double *fval, char *sval, size_t sval_size) {
     RmSetting *s = find_setting_key(mod, key);
-    if (!s) { set_error("config key not found: %s", key); return -1; }
+    if (!s || s->spec.kind == RM_SET_ACTION) { set_error("config key not found: %s", key); return -1; }
     if (kind) *kind = s->spec.kind;
     if (bval) *bval = s->bval;
     if (ival) *ival = s->ival;
+    if (fval) *fval = s->fval;
     if (sval && sval_size) snprintf(sval, sval_size, "%s", s->sval);
     return 0;
 }
@@ -1537,7 +1621,7 @@ static int n_config_get_bool(const RmHostApi *api, const char *key, int *out) {
     RmMod *m = native_api_mod(api);
     if (!m || !key || !out) return -1;
     int kind = 0, b = 0;
-    if (rm_host_config_get(m, key, &kind, &b, NULL, NULL, 0) != 0 || kind != RM_SET_BOOL) return -1;
+    if (rm_host_config_get(m, key, &kind, &b, NULL, NULL, NULL, 0) != 0 || kind != RM_SET_BOOL) return -1;
     *out = b;
     return 0;
 }
@@ -1546,7 +1630,7 @@ static int n_config_get_int(const RmHostApi *api, const char *key, long *out) {
     if (!m || !key || !out) return -1;
     int kind = 0;
     long v = 0;
-    if (rm_host_config_get(m, key, &kind, NULL, &v, NULL, 0) != 0 || kind != RM_SET_INT) return -1;
+    if (rm_host_config_get(m, key, &kind, NULL, &v, NULL, NULL, 0) != 0 || kind != RM_SET_INT) return -1;
     *out = v;
     return 0;
 }
@@ -1554,7 +1638,7 @@ static int n_config_get_choice(const RmHostApi *api, const char *key, char *out,
     RmMod *m = native_api_mod(api);
     if (!m || !key || !out || !n) return -1;
     int kind = 0;
-    if (rm_host_config_get(m, key, &kind, NULL, NULL, out, n) != 0 || kind != RM_SET_CHOICE) return -1;
+    if (rm_host_config_get(m, key, &kind, NULL, NULL, NULL, out, n) != 0 || kind != RM_SET_CHOICE) return -1;
     return 0;
 }
 

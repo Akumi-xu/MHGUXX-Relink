@@ -206,6 +206,13 @@ static const char *LUA_TRUST_LEGACY_PERMS =
     "local h,he=rm.hook('game.hit', rm.AFTER, 0, function(call) rm.call_set_result(call, rm.call_result(call)+1) end)\n"
     "if not h then error(he) end\n";
 
+static const char *LUA_TYPES =
+    "rm.setting_text{ id='label', page='mods', key='label', label='Custom label', help='A text setting', default='Hunter' }\n"
+    "rm.setting_float{ id='rate', page='mods', key='rate', label='Rate', help='A float setting', default=1.5, min=0, max=10, step=0.5 }\n"
+    "rm.setting_action{ id='ping', page='mods', label='Ping', help='Run an action', fn=function() rm.notify('types', 'ping') end }\n"
+    "if rm.config_get_text('label') ~= 'Hunter' then error('config_get_text default') end\n"
+    "if rm.config_get_float('rate') ~= 1.5 then error('config_get_float default') end\n";
+
 static const char *LUA_ADDR_HOOK =
     "local base = rm.game_base()\n"
     "if base ~= 0x200000 then error('game_base='..tostring(base)) end\n"
@@ -721,6 +728,67 @@ static void test_native(void) {
     printf("native shutdown/log complete\n");
 }
 
+static void test_setting_types(void) {
+    printf("\n== F1 text / float / action rows ==\n");
+    const char *ids[] = {"types"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1);
+    CHECK(runtime_mods_setting_count() == 3);
+    Rows b;
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 0, collect, &b);
+    const RmUiRow *tx = row_find(&b, "rm.types.label");
+    const RmUiRow *fl = row_find(&b, "rm.types.rate");
+    const RmUiRow *ac = row_find(&b, "rm.types.ping");
+    printf("types: text=%s kind=%d; float=%s kind=%d range=[%.1f,%.1f,%.2f]; action=%s kind=%d action=%d\n",
+           tx ? tx->value : "?", tx ? tx->kind : 0, fl ? fl->value : "?", fl ? fl->kind : 0,
+           fl ? fl->fmin : 0, fl ? fl->fmax : 0, fl ? fl->fstep : 0, ac ? ac->title : "?", ac ? ac->kind : 0, ac ? ac->action : 0);
+    CHECK(tx && tx->kind == RM_UI_TEXT && !strcmp(tx->value, "Hunter"));
+    CHECK(fl && fl->kind == RM_UI_FLOAT && !strcmp(fl->value, "1.50") && fl->fmin == 0 && fl->fmax == 10 && fl->fstep == 0.5);
+    CHECK(ac && ac->kind == RM_UI_ACTION && ac->action && !strcmp(ac->title, "Ping"));
+    CHECK(!strcmp(rm_ui_get_text("rm.types.label"), "Hunter"));
+    CHECK(rm_ui_get_float("rm.types.rate") == 1.5);
+    CHECK(rm_ui_set_text("rm.types.label", "Palico") == 0);
+    rm_ui_set_float("rm.types.rate", 3.25);
+    CHECK(rm_ui_dirty() == 1);
+    g_notify_count = 0;
+    rm_ui_activate("rm.types.ping");
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "types") && !strcmp(g_notice_text, "ping"));
+    CHECK(rm_ui_save() == 0);
+    CHECK(rm_ui_dirty() == 0);
+    char cfg[1400];
+    snprintf(cfg, sizeof cfg, "%s/types/config.ini", g_mods);
+    {
+        FILE *f = fopen(cfg, "rb");
+        CHECK(f != NULL);
+        char buf[512] = "";
+        if (f) { size_t rn = fread(buf, 1, sizeof buf - 1, f); buf[rn] = 0; fclose(f); }
+        printf("types config: %s", buf);
+        CHECK(strstr(buf, "label=Palico") != NULL && strstr(buf, "rate=3.25") != NULL && strstr(buf, "ping=") == NULL);
+    }
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 0, collect, &b);
+    CHECK(!strcmp(row_find(&b, "rm.types.label")->value, "Palico"));
+    CHECK(!strcmp(row_find(&b, "rm.types.rate")->value, "3.25"));
+    CHECK(rm_ui_reset_page(6) == 0);
+    CHECK(rm_ui_dirty() == 1);
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 0, collect, &b);
+    CHECK(!strcmp(row_find(&b, "rm.types.label")->value, "Hunter"));
+    CHECK(!strcmp(row_find(&b, "rm.types.rate")->value, "1.50"));
+    rm_ui_discard();
+    CHECK(rm_ui_dirty() == 0);
+    CHECK(!strcmp(rm_ui_get_text("rm.types.label"), "Palico") && rm_ui_get_float("rm.types.rate") == 3.25);
+    CHECK(rm_ui_set_text("rm.types.label", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") != 0);
+    stop();
+    start(ids, 1);
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 0, collect, &b);
+    CHECK(!strcmp(row_find(&b, "rm.types.label")->value, "Palico"));
+    CHECK(!strcmp(row_find(&b, "rm.types.rate")->value, "3.25"));
+    stop();
+}
+
 static void test_addr_hooks(void) {
     printf("\n== address hooks: rm.hook(addr) / rm.game_base() / more named points ==\n");
     {
@@ -898,6 +966,7 @@ int main(int argc, char **argv) {
     mod("dep-cascade", "[dependencies]\ndep-old = >=1.0.0\n", LUA_DEP_LOG);
     mod("dep-after", "[load_order]\nafter = dep-lib\n", LUA_DEP_LOG);
     mod("dep-before", "[load_order]\nbefore = dep-lib\n", LUA_DEP_LOG);
+    mod("types", "", LUA_TYPES);
     mod("addr-hook", "", LUA_ADDR_HOOK);
     mod("net-action", "", LUA_NET_ACTION);
     mod("memtest", "", LUA_MEMTEST);
@@ -914,6 +983,7 @@ int main(int argc, char **argv) {
     test_init_failures();
     test_dependencies();
     test_native();
+    test_setting_types();
     test_addr_hooks();
 #if defined(__linux__)
     test_memory_patches();

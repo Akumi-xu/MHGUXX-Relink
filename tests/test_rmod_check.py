@@ -12,6 +12,9 @@ spec.loader.exec_module(rc)
 
 GOOD_LUA = """rm.setting_bool{ id='flag', label='Flag', default=true }
 rm.setting_choice{ id='mode', label='Mode', choices={'A','B'}, default='A' }
+rm.setting_text{ id='note', label='Note', default='hi' }
+rm.setting_float{ id='rate', label='Rate', default=1.0, min=0, max=2, step=0.5 }
+rm.setting_action{ id='run', label='Run', fn=function() end }
 local h, e = rm.hook('game.hit', rm.BEFORE, 0, function(call) end)
 if not h then error(e) end
 local ev, e2 = rm.event('host.frame', function(ev) end)

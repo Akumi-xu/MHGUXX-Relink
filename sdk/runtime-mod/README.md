@@ -96,8 +96,8 @@ before = some-other-mod
 |---|---|
 | `rm.api_version()` | `1` |
 | `rm.log(level, msg)` / `rm.notify(title, text)` | 日志 / overlay 通知 |
-| `rm.setting_bool/int/choice{...}` | 注册 F1 行；返回槽位或 `nil, err` |
-| `rm.config_get_bool/int/choice(key)` | 读当前配置 |
+| `rm.setting_bool/int/choice/text/float/action{...}` | 注册 F1 行；返回槽位或 `nil, err`。`text`：单行文本（≤127 字节，F1 键盘编辑，`config.ini` 持久化）；`float`：`default/min/max/step`（F1 步进）；`action`：`fn=function() ... end`（按钮，不写配置、不 dirty） |
+| `rm.config_get_bool/int/choice/text/float(key)` | 读当前配置（`action` 无配置） |
 | `rm.hook(point_or_addr, phase, priority, fn [, flags]) -> handle` / `rm.hook_remove` | 托管钩子；`point` 可为点名或**任意重编译函数入口地址**（整数，如 `rm.game_base()+offset`；加载时经 `dispatch_lookup` 校验） |
 | `rm.call_arg(call, i)` / `rm.call_set_arg(call, i, v)` | `i=0..3` r0..r3，`4..7` 入口栈字 |
 | `rm.call_result(call)` / `rm.call_set_result(call, v)` | r0 结果 |
@@ -167,4 +167,4 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 5. **移动端/跨平台**：Android/OHOS 的 Lua 5.4 构建已接源但未实机验证；WASM（Phase 2）未做；Windows 默认 Lua 5.4、LuaJIT 未接。
 6. **健壮性**：真实游戏内只验证了 `game.update`/`host.frame`/F1 行桥（无头）；`game.hit` 真实命中、`guest_*` 映射读写、优雅退出未在游戏内验证；B 无崩溃报告；事件在 `game.update` AROUND 内嵌套执行是已知行为。
 
-**建议路线（按顺序）**：先把 P1 剩余闭环（text/action 行 → `guest_call/scan`/符号辅助 → 代码补丁 → 崩溃归属与 B 对等 → 真实 `game.hit`/钩子延迟/移动端验证）；**P1 完成后再进 P2（WASM 等）**。权威清单见 [`docs/RUNTIME-MODS-STATUS.md`](../../docs/RUNTIME-MODS-STATUS.md)。
+**建议路线（按顺序）**：先把 P1 剩余闭环（`guest_call/scan`/符号辅助 → 代码补丁 → 崩溃归属与 B 对等 → 真实 `game.hit`/钩子延迟/移动端验证）；**P1 完成后再进 P2（WASM 等）**。权威清单见 [`docs/RUNTIME-MODS-STATUS.md`](../../docs/RUNTIME-MODS-STATUS.md)。

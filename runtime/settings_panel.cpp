@@ -2873,6 +2873,36 @@ void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
         row.header = u->header != 0;
         row.menu = u->menu != 0;
         const std::string id = row.id;
+        if (u->kind == RM_UI_FLOAT) {
+            add_number(r, id, u->title,
+                       [id]() { return rm_ui_get_float(id.c_str()); },
+                       [id](double v) { rm_ui_set_float(id.c_str(), v); },
+                       u->fmin, u->fmax, u->fstep > 0 ? u->fstep : 0.1, false, nullptr);
+            r.back().help = u->help;
+            return;
+        }
+        if (u->kind == RM_UI_TEXT) {
+            Row t;
+            t.id = id;
+            t.title = u->title;
+            t.value = u->value;
+            t.help = u->help;
+            t.enabled = u->enabled != 0;
+            t.cold = u->cold != 0;
+            const std::string title = t.title;
+            t.activate = [id, title]() {
+                keyboard(title, rm_ui_get_text(id.c_str()), RM_UI_TEXT_MAX - 1,
+                         [id](const std::string &typed, std::string &error) {
+                             if (rm_ui_set_text(id.c_str(), typed.c_str()) != 0) {
+                                 error = rm_ui_last_error();
+                                 return false;
+                             }
+                             return true;
+                         });
+            };
+            r.push_back(std::move(t));
+            return;
+        }
         if (row.header) {
         } else if (row.action) {
             if (id == "rm.manage") row.activate = []() { push(View::RmMods, "rm.manage.back"); };

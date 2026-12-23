@@ -40,9 +40,11 @@
 // Lua API (`rm` is a plain table):
 //   rm.api_version() -> 1
 //   rm.log(level, msg) / rm.notify(title, text)
-//   rm.setting_bool/int/choice{ id, page, key, label, help, label_key, help_key, default, choices, choice_keys }
+//   rm.setting_bool/int/choice/text/float/action{ ... }
+//       bool/int/choice/text/float: persisted in config.ini; action has fn=function() ... end (no config, no dirty)
+//       text: default='...' (max 127 bytes, single line); float: default/min/max/step (F1 stepper)
 //       page: mods (default), display, graphics, controls, multiplayer/network, friends, misc, cheats, menu
-//   rm.config_get_bool/int/choice(key)
+//   rm.config_get_bool/int/choice/text/float(key)
 //   rm.hook(point_or_addr, phase, priority, fn [, flags]) -> handle | nil, err
 //       point: a named point (below) or an integer guest address of a recompiled function entry
 //       (e.g. rm.game_base() + offset for this game version; validated with dispatch_lookup)
@@ -69,8 +71,9 @@
 // WASM (kind=wasm), text/custom UI, game.* events, management UI remain Phase 2b/later.
 //
 // Native B layer: include runtime/mod_native.h; export rmod_init(const RmHostApi*) (and optional
-// rmod_shutdown / rmod_last_error). API v2 exposes the same settings/hooks/call/events/guest/mod-query
-// surface plus hook_add_addr (any function entry) and game_base; patches are currently Lua-only.
+// rmod_shutdown / rmod_last_error). API v2 exposes settings bool/int/choice, hooks/call/events, guest u32,
+// mod queries, hook_add_addr (any function entry) and game_base. Still Lua-only in B: text/float/action
+// settings, patches, guest bytes, config_get_text/float (B parity tracked in RUNTIME-MODS-STATUS.md).
 #ifndef MHGU_RUNTIME_MOD_API_H
 #define MHGU_RUNTIME_MOD_API_H
 

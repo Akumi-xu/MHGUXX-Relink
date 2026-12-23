@@ -52,7 +52,7 @@ struct RmMod {
     int rollback_done;
 };
 
-enum { RM_SET_BOOL = 1, RM_SET_INT = 2, RM_SET_CHOICE = 3 };
+enum { RM_SET_BOOL = 1, RM_SET_INT = 2, RM_SET_CHOICE = 3, RM_SET_TEXT = 4, RM_SET_FLOAT = 5, RM_SET_ACTION = 6 };
 
 typedef struct RmSettingSpec {
     int kind;
@@ -65,10 +65,13 @@ typedef struct RmSettingSpec {
     char help_key[48];
     int def_bool;
     long def_int;
+    double def_float, fmin, fmax, fstep;
+    char def_text[128];
     char def_choice[64];
     int nchoices;
     char choices[8][64];
     char choice_keys[8][48];
+    int fn_ref;  // RM_SET_ACTION: Lua registry ref (owned by runtime_mod_lua)
 } RmSettingSpec;
 
 typedef struct RmSetting {
@@ -78,7 +81,8 @@ typedef struct RmSetting {
     int page_index;
     int bval, bdef, bsaved;
     long ival, idef, isaved;
-    char sval[64], sdef[64], ssaved[64];
+    double fval, fdef, fsaved;
+    char sval[128], sdef[128], ssaved[128];
     int choice_index, choice_def, choice_saved;
 } RmSetting;
 
@@ -91,7 +95,7 @@ int rm_host_call_set_result(RmMod *mod, long long call_id, uint32_t value);
 int rm_host_call_next(RmMod *mod, long long call_id);
 int rm_host_call_skip(RmMod *mod, long long call_id, uint32_t value);
 int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot);
-int rm_host_config_get(RmMod *mod, const char *key, int *kind, int *bval, long *ival, char *sval, size_t sval_size);
+int rm_host_config_get(RmMod *mod, const char *key, int *kind, int *bval, long *ival, double *fval, char *sval, size_t sval_size);
 int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int fn_ref, int flags, int *out_handle);
 int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int flags, int *out_handle);
 int rm_host_hook_remove(RmMod *mod, int handle);

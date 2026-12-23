@@ -190,17 +190,21 @@ static int l_config_get(lua_State *L, int want_kind) {
     const char *key = luaL_checkstring(L, 1);
     int kind = 0, b = 0;
     long i = 0;
-    char s[80] = "";
-    if (rm_host_config_get(m, key, &kind, &b, &i, s, sizeof s) != 0 || kind != want_kind)
+    double f = 0;
+    char s[200] = "";
+    if (rm_host_config_get(m, key, &kind, &b, &i, &f, s, sizeof s) != 0 || kind != want_kind)
         return api_err(L, "%s", rm_host_last_error());
     if (kind == 1) lua_pushboolean(L, b);
     else if (kind == 2) lua_pushinteger(L, (lua_Integer)i);
+    else if (kind == 5) lua_pushnumber(L, (lua_Number)f);
     else lua_pushstring(L, s);
     return 1;
 }
 static int l_config_get_bool(lua_State *L) { return l_config_get(L, 1); }
 static int l_config_get_int(lua_State *L) { return l_config_get(L, 2); }
 static int l_config_get_choice(lua_State *L) { return l_config_get(L, 3); }
+static int l_config_get_text(lua_State *L) { return l_config_get(L, 4); }
+static int l_config_get_float(lua_State *L) { return l_config_get(L, 5); }
 
 static int nmax(int n, int max) { return n > max ? max : n; }
 
@@ -229,6 +233,29 @@ static int l_setting(lua_State *L, int kind) {
         lua_Integer v = lua_tointegerx(L, -1, &isnum);
         lua_pop(L, 1);
         spec.def_int = isnum ? (long)v : 0;
+    } else if (kind == RM_SET_FLOAT) {
+        lua_getfield(L, 1, "default");
+        spec.def_float = lua_isnumber(L, -1) ? (double)lua_tonumber(L, -1) : 0.0;
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "min");
+        spec.fmin = lua_isnumber(L, -1) ? (double)lua_tonumber(L, -1) : -1000000.0;
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "max");
+        spec.fmax = lua_isnumber(L, -1) ? (double)lua_tonumber(L, -1) : 1000000.0;
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "step");
+        spec.fstep = lua_isnumber(L, -1) && lua_tonumber(L, -1) > 0 ? (double)lua_tonumber(L, -1) : 0.1;
+        lua_pop(L, 1);
+    } else if (kind == RM_SET_TEXT) {
+        field_str(L, 1, "default", spec.def_text, sizeof spec.def_text);
+    } else if (kind == RM_SET_ACTION) {
+        lua_getfield(L, 1, "fn");
+        if (lua_type(L, -1) != LUA_TFUNCTION) { lua_pop(L, 1); return api_err(L, "setting_action needs fn = function() ... end"); }
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "fn");
+        lua_pushvalue(L, -1);
+        spec.fn_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+        lua_pop(L, 1);
     } else {
         lua_getfield(L, 1, "choices");
         if (!lua_istable(L, -1)) { lua_pop(L, 1); return api_err(L, "choice setting needs choices={...}"); }
@@ -261,13 +288,19 @@ static int l_setting(lua_State *L, int kind) {
         lua_pop(L, 1);
     }
     int slot = 0;
-    if (rm_host_setting_add(m, &spec, &slot) != 0) return api_err(L, "%s", rm_host_last_error());
+    if (rm_host_setting_add(m, &spec, &slot) != 0) {
+        if (spec.fn_ref) luaL_unref(L, LUA_REGISTRYINDEX, spec.fn_ref);
+        return api_err(L, "%s", rm_host_last_error());
+    }
     lua_pushinteger(L, slot + 1);
     return 1;
 }
 static int l_setting_bool(lua_State *L) { return l_setting(L, RM_SET_BOOL); }
 static int l_setting_int(lua_State *L) { return l_setting(L, RM_SET_INT); }
 static int l_setting_choice(lua_State *L) { return l_setting(L, RM_SET_CHOICE); }
+static int l_setting_text(lua_State *L) { return l_setting(L, RM_SET_TEXT); }
+static int l_setting_float(lua_State *L) { return l_setting(L, RM_SET_FLOAT); }
+static int l_setting_action(lua_State *L) { return l_setting(L, RM_SET_ACTION); }
 
 static int l_hook(lua_State *L) {
     RmMod *m = lua_mod(L);
@@ -517,9 +550,14 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"config_get_bool", l_config_get_bool},
         {"config_get_int", l_config_get_int},
         {"config_get_choice", l_config_get_choice},
+        {"config_get_text", l_config_get_text},
+        {"config_get_float", l_config_get_float},
         {"setting_bool", l_setting_bool},
         {"setting_int", l_setting_int},
         {"setting_choice", l_setting_choice},
+        {"setting_text", l_setting_text},
+        {"setting_float", l_setting_float},
+        {"setting_action", l_setting_action},
         {"hook", l_hook},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
