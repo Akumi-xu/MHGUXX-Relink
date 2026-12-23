@@ -16,6 +16,7 @@
 
 #include <SDL3/SDL.h>
 #include <native_window/external_window.h>
+#include "ohos_sched.h"
 
 extern void SDL_OHOS_SetWindow(void *nw, int w, int h);  // (runtime/sdl3-ohos-overlay video driver)
 extern int main(int argc, char **argv);
@@ -26,6 +27,8 @@ static volatile int g_started;
 
 static void *run_main(void *arg) {
     (void)arg;
+    // The runtime's UI/event thread: user-facing work, let the system scheduler know (QoS).
+    ohos_qos_set(OHOS_QOS_USER_INTERACTIVE);
     char name[] = "mhgu";
     char *argv[] = {name, NULL};
     main(1, argv);
@@ -50,21 +53,35 @@ static void set_gamelib_path(void) {
 void core_gamepad_register_monitors(void);  // (runtime/platform/ohos_gamepad.c)
 void ohos_ime_start(void);                  // (runtime/platform/ohos_ime.c)
 
-// The runtime logs to stderr (log.txt when the folder is writable, which a player-chosen folder need not be); an
-// app's stderr is dropped, so redirect it to a file the app always owns before main() starts: every FATAL, every
-// SDL error and any crash note is then on disk.
+// The runtime logs to stderr; an app's stderr is dropped, so redirect it to a file before main() starts: every
+// FATAL, every SDL error and any crash note is then on disk. The file is the settings folder's log.txt (MHGU_HOME,
+// the folder the player picked: settings, saves, mods, log.txt all together, and the phone's file manager can open
+// it without going back through the launcher). A folder the shell could not write leaves it in the app sandbox's
+// files folder (mhgu_stderr.log) instead, where hdc can still read it after a crash.
 static void redirect_stderr(void) {
     static bool done;
     if (done || getenv("MHGU_STDERR_LOG")) return;
     done = true;
-    // stderr goes to a file in the app sandbox: an app's stderr is dropped otherwise, and hdc can read the
-    // sandbox file even after a crash (the player-chosen folder's grant is not reachable from hdc).
-    const char *path = "/data/storage/el2/base/haps/entry/files/mhgu_stderr.log";
-    // Append: a crash must not wipe the previous session's output; a divider marks each run.
-    if (freopen(path, "a", stderr)) {
-        setvbuf(stderr, NULL, _IONBF, 0);
-        fprintf(stderr, "\n===== session %llu =====\n", (unsigned long long)time(NULL));
+    char path[1200];
+    const char *home = getenv("MHGU_HOME");
+    FILE *f = NULL;
+    if (home && *home) {
+        snprintf(path, sizeof path, "%s/log.txt", home);
+        f = fopen(path, "a");
     }
+    if (!f) {
+        const char *app = getenv("MHGU_APP_HOME");
+        snprintf(path, sizeof path, "%s/mhgu_stderr.log",
+                 app && *app ? app : "/data/storage/el2/base/haps/entry/files");
+        f = fopen(path, "a");
+    }
+    if (!f) return;
+    // Append: a crash must not wipe the previous session's output; a divider marks each run (and names the file).
+    if (dup2(fileno(f), STDERR_FILENO) >= 0) {
+        setvbuf(stderr, NULL, _IONBF, 0);
+        fprintf(stderr, "\n===== session %llu log=%s =====\n", (unsigned long long)time(NULL), path);
+    }
+    fclose(f);
 }
 
 int mhgu_ohos_start(const char *surface_id, int w, int h) {

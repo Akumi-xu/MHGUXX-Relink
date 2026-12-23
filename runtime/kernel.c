@@ -9,6 +9,9 @@
 #include "hle.h"
 #include "kernel.h"
 #include "pause.h"
+#ifdef MHGU_OHOS
+#include "platform/ohos_sched.h"
+#endif
 
 // ------------------------------------------------------------------ results
 #define R_OK_ 0
@@ -204,9 +207,16 @@ void rt_unwind_point(void) {
     if (__builtin_expect(g_rt_unwind, 0) && t_cur) longjmp(t_cur->unwind, 1);
 }
 
+static KThread *g_main_guest_thread;  // (the NPDM main thread: the game's logic and present thread)
+
 static void *thread_main(void *arg) {
     KThread *t = arg;
     t_cur = t;
+#ifdef MHGU_OHOS
+    // The game's main thread does the frame's logic and nvnQueuePresentTexture: user-interactive QoS (the scheduler
+    // then favours it over the system's other work). Other guest threads keep the default policy.
+    if (t == g_main_guest_thread) ohos_qos_set(OHOS_QOS_USER_INTERACTIVE);
+#endif
     crash_handler_install();
     if (!setjmp(t->unwind)) guest_call(&t->cpu, t->entry);
     pthread_mutex_lock(&g_klock);
@@ -262,6 +272,7 @@ KThread *kernel_create_main_thread(uint32_t entry, uint32_t stack_size, int prio
     region_add(stack, stack_size, 0xB, 3);
     KThread *t = thread_new(entry, 0, stack + stack_size, prio, 0);
     t->handle = kernel_new_handle(&t->obj);
+    g_main_guest_thread = t;
     return t;
 }
 

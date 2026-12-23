@@ -21,6 +21,9 @@
 
 #include "runtime_mod.h"
 #include "../../config.h"
+#ifdef MHGU_OHOS
+#include "../../platform/ohos_perf.h"
+#endif
 #include "../../engine_module.h"
 #include "../../hud_touch.h"
 #include "../../overlay.h"
@@ -829,6 +832,10 @@ static void create_swapchain(void) {
     }
     g_vk.sc_format = sf.format;
     g_vk.sc_extent = ext;
+#ifdef MHGU_OHOS
+    // GamePerformance: the window output size / the game's frame rate setting (and anti-aliasing) to the system.
+    ohos_perf_config((int)ext.width, (int)ext.height, (int)(config_live_fps() + 0.5f), config_live_msaa() > 1);
+#endif
     if (out && !compose_make(ext)) {  // (no memory for it: SDR from now on, the swapchain made again)
         LOG("[hdr] could not create the %ux%u composition image: SDR\n", ext.width, ext.height);
         hdr_broken = true;

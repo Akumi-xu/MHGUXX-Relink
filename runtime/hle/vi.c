@@ -5,6 +5,10 @@
 #include "../hle.h"
 #include "../config.h"
 #include "../kernel.h"
+#ifdef MHGU_OHOS
+#include "../platform/ohos_sched.h"
+#include "../platform/ohos_perf.h"
+#endif
 
 static uint32_t vsync_r, vsync_w;
 static KEvent *vsync_event;
@@ -27,24 +31,46 @@ void vi_apply_framerate(void) {  // (also called per presented frame: runtime/nv
     if (obj < HEAP_BASE || obj >= HEAP_BASE + HEAP_MAX) return;  // (not created yet)
     float cur = LDF(obj + 0x3c);
     if (cur != want) STF(obj + 0x3c, want);
+#ifdef MHGU_OHOS
+    ohos_perf_tick((int)(want + 0.5f));  // (GamePerformance scene heartbeat: once a second)
+    ohos_rate_hint_set(want);            // (DisplaySoloist expected frame rate: the game paces itself, no vi vsync)
+#endif
+}
+
+static void vsync_step(void) {
+    vi_apply_framerate();
+    __atomic_add_fetch(&g_vsync_count, 1, __ATOMIC_RELAXED);
+    pthread_mutex_lock(&g_klock);
+    kernel_signal(vsync_event);
+    pthread_mutex_unlock(&g_klock);
 }
 
 // The display's vsync event: 60 Hz, or the frame rate target when that is higher (the game waits for it per frame).
 static void *vsync_thread(void *arg) {
     (void)arg;
+#ifdef MHGU_OHOS
+    ohos_qos_set(OHOS_QOS_DEADLINE_REQUEST);  // the frame clock: this thread's wake latency is the frame pacing
+#endif
     uint64_t next = plat_now_ns();
     for (;;) {
         float fr = framerate();
-        const uint64_t period = (uint64_t)(1e9 / (fr > 60.0f ? fr : 60.0f));
+        const float rate = fr > 60.0f ? fr : 60.0f;  // (the vsync rate)
+#ifdef MHGU_OHOS
+        // Display-synced ticks up to 120 Hz: the system's DisplaySoloist also tells the system the frame rate the
+        // game wants (its expected frame rate range). Above 120 Hz it cannot help and the timer below paces.
+        if (rate <= 120.0f && ohos_frame_wait((int)(rate + 0.5f))) {
+            vsync_step();
+            next = plat_now_ns();
+            continue;
+        }
+        ohos_frame_stop();  // (leaving the DisplaySoloist path for the timer, or it was not running)
+#endif
+        const uint64_t period = (uint64_t)(1e9 / rate);
         next += period;
         plat_sleep_until_ns(next);
         uint64_t now = plat_now_ns();
         if (now > next + period * 3) next = now;  // don't burst-signal to catch up
-        vi_apply_framerate();
-        __atomic_add_fetch(&g_vsync_count, 1, __ATOMIC_RELAXED);
-        pthread_mutex_lock(&g_klock);
-        kernel_signal(vsync_event);
-        pthread_mutex_unlock(&g_klock);
+        vsync_step();
     }
     return NULL;
 }

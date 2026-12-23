@@ -380,7 +380,9 @@ private startThermalPoll(): void {
   private latestLogPath(): string {
     const c = this.ctx;
     if (c === null) return '';
-    const cands: string[] = [c.filesDir + '/home/log.txt', c.filesDir + '/mhgu_stderr.log', c.filesDir + '/home/crash-log.txt'];
+    const cands: string[] = [];
+    if (this.cfgDir.length > 0) cands.push(this.cfgDir + '/log.txt');  // (the runtime's log: settings folder first)
+    cands.push(c.filesDir + '/home/log.txt', c.filesDir + '/mhgu_stderr.log', c.filesDir + '/home/crash-log.txt');
     for (const p of cands) { try { if (fs.accessSync(p)) return p; } catch (e) { /* next */ } }
     return cands[0];
   }
