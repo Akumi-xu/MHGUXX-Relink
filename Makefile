@@ -69,6 +69,22 @@ else
 endif
 RT_HDRS += $(RM_LUA_HDRS)
 
+# Phase 2 WASM backend: WAMR 2.3.0 (vendored third_party/wamr, fast-jit+interp; asmjit vendored for offline build).
+# Linux desktop only for now (Android/OHOS/Windows get a stub that refuses kind=wasm).
+RM_WASM ?= $(if $(filter linux,$(PLATFORM)),1,0)
+ifeq ($(RM_WASM),1)
+  WAMR_ROOT    := third_party/wamr
+  WAMR_BUILD   := $(O)/wamr-build
+  WAMR_LIB     := $(WAMR_BUILD)/libiwasm.a
+  WAMR_INC     := -I$(WAMR_ROOT)/core/iwasm/include
+  RM_WASM_DEF  := -DRM_USE_WAMR=1
+  RM_WASM_OBJS := $(WAMR_LIB)
+else
+  RM_WASM_DEF  :=
+  RM_WASM_INC  :=
+  RM_WASM_OBJS :=
+endif
+
 # FFmpeg (the game's movies, runtime/hle/movie.c): by default a small static build of a pinned FFmpeg release, made
 # here from its source (downloaded once to third_party/ffmpeg/, checked against FFMPEG_SHA256) with only what the movies
 # use: MP4 holding H.264 video and AAC audio. Nothing to install or ship (Linux distributions carry different FFmpeg
@@ -250,6 +266,7 @@ RT_OBJ   = $(patsubst runtime/%.c,$(O)/rt/%.o,$(RT_SRC)) $(RYUSRV_OBJ) $(RT_CXX)
            $(O)/updater/sha256.o $(ICON_RES) $(ENET_OBJ)
 # Runtime Mods Lua backend objects/libs (LuaJIT archive on Linux desktop; Lua 5.4 objects everywhere else/fallback)
 RT_OBJ += $(RM_LUA_OBJS)
+RT_OBJ += $(RM_WASM_OBJS)
 # The Ryujinx LDN server this game can run itself (runtime/net/ryusrv/: C++)
 RYUSRV_OBJ := $(patsubst runtime/net/ryusrv/%.cpp,$(O)/rt/net/ryusrv/%.o,$(wildcard runtime/net/ryusrv/*.cpp))
 $(O)/rt/net/ryusrv/%.o: runtime/net/ryusrv/%.cpp $(wildcard runtime/net/ryusrv/*.h) runtime/net/ryusrv.h
@@ -391,18 +408,22 @@ test-engine-modules: $(LIB_STAMPS)
 # Runtime Mods (Phase 1: Lua host core, F1 bridge, hooks, events, limits). Host-only: test stubs replace the
 # dispatch/overlay/game symbols; Lua backend is the current RM_LUA (desktop Linux: LuaJIT; RM_LUA=lua54 also runs).
 .PHONY: test-runtime-mod
-test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS)
+test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_test_mod.c -o $(O)/runtime-mod-test/mods/native-test/native-test-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
-	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_ui.c runtime/log.c $(RM_LUA_OBJS) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+ifeq ($(RM_WASM),1)
+	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm
+endif
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
 
 # Hook-chain latency benchmark (host-only stubs; Lua + native chains). Not a Forge hook benchmark.
 .PHONY: bench-runtime-mod
-bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS)
+bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	@rm -rf $(O)/runtime-mod-test/benchmods && mkdir -p $(O)/runtime-mod-test/benchmods/bench-native
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_bench_mod.c -o $(O)/runtime-mod-test/benchmods/bench-native/native-bench.so
-	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) -Iruntime tests/bench_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_ui.c runtime/log.c $(RM_LUA_OBJS) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/bench_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/benchmods
 
 # Runtime Mods SDK checks: examples pass rmod_check, the bash/unit tests pass, and the SDK mod_api.h copy matches.
@@ -492,6 +513,16 @@ endif
 $(O)/rt/settings_panel.o: $(O)/version.id
 $(O)/imgui/imgui/backends/imgui_impl_vulkan.o: IMGUI_VK_INC :=
 $(O)/rt/settings_panel.o: IMGUIFLAGS += -DMHGU_VERSION='"$(VERSION)"'
+
+# WAMR static runtime (CMake; incremental). Network-free: asmjit vendored under core/deps/asmjit.
+ifeq ($(RM_WASM),1)
+$(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/linux/CMakeLists.txt $(WAMR_ROOT)/core/iwasm/fast-jit/iwasm_fast_jit.cmake $(WAMR_ROOT)/core/deps/asmjit/CMakeLists.txt
+	@mkdir -p $(WAMR_BUILD)
+	cmake -S $(WAMR_ROOT)/product-mini/platforms/linux -B $(WAMR_BUILD) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=0 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_BUILD_AOT=0 -DWAMR_BUILD_SPEC_TEST=0 -DFETCHCONTENT_SOURCE_DIR_ASMJIT=$(abspath $(WAMR_ROOT)/core/deps/asmjit) > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
+	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
+$(O)/rt/runtime_mod_wasm.o: $(WAMR_LIB)
+$(O)/rt/runtime_mod_wasm.o: RTFLAGS += $(RM_WASM_DEF) $(WAMR_INC)
+endif
 
 # Runtime Mods Lua objects and backend switch stamp (switching RM_LUA rebuilds runtime_mod_lua.o)
 $(O)/rm_lua.id: FORCE

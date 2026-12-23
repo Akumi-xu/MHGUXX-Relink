@@ -42,6 +42,9 @@ struct RmMod {
     void *lua_priv;
     // B layer (kind=native): shared library, optional rmod_shutdown, per-mod RmHostApi copy
     int is_native;
+    int is_wasm;
+    void *wasm_priv;
+    char wasm_path[PATH_MAX];
     void *native_lib;
     void (*native_shutdown)(void);
     void *native_api;
@@ -104,6 +107,14 @@ int rm_host_hook_remove(RmMod *mod, int handle);
 uint32_t rm_host_game_base(void);
 uint32_t rm_host_point_addr(const char *name);
 int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
+int rm_host_wasm_hook_add(RmMod *mod, const char *point, int phase, int priority, void *wfn, int flags, int *out_handle);
+int rm_host_wasm_event_add(RmMod *mod, const char *name, int priority, void *wfn, int *out_handle);
+int rm_host_wasm_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out);
+int rm_host_wasm_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value);
+int rm_host_wasm_call_result(RmMod *mod, long long call_id, uint32_t *out);
+int rm_host_wasm_call_set_result(RmMod *mod, long long call_id, uint32_t value);
+int rm_host_wasm_call_next(RmMod *mod, long long call_id);
+int rm_host_wasm_call_skip(RmMod *mod, long long call_id, uint32_t value);
 int rm_host_guest_scan(RmMod *mod, const void *pat, int plen, uint32_t start, uint32_t size, uint32_t *out, int max);
 int rm_host_event_add(RmMod *mod, const char *name, int priority, int fn_ref, int *out_handle);
 int rm_host_event_remove(RmMod *mod, int handle);

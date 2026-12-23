@@ -178,6 +178,21 @@ class RmodCheckTest(unittest.TestCase):
         e, _ = self.errors(self.tmp / "a")
         self.assertTrue(any("dependency cycle" in x for x in e), e)
 
+    def test_wasm_mod(self):
+        d = self.make(fields={"kind": "wasm", "lua": None, "wasm": "mod.wasm"}, lua=None)
+        e, _ = self.errors(d)
+        self.assertTrue(any("missing wasm module" in x for x in e), e)
+        (d / "mod.wasm").write_bytes(b"not wasm")
+        e, _ = self.errors(d)
+        self.assertTrue(any("bad magic" in x for x in e), e)
+        (d / "mod.wasm").write_bytes(b"\0asm\x01\0\0\0")
+        e, w = self.errors(d)
+        self.assertEqual(e, [])
+        self.assertEqual(w, [])
+        d2 = self.make(mod="wasm2", fields={"kind": "wasm", "lua": None}, lua=None)
+        e, _ = self.errors(d2)
+        self.assertTrue(any("wasm = " in x for x in e), e)
+
     def test_native_mod(self):
         d = self.make(fields={"kind": "native", "lua": None, "native": "libtest.so"}, lua=None)
         e, _ = self.errors(d)

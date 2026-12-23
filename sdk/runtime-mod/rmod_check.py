@@ -360,10 +360,8 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
     if mf.get("id") and not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", mf["id"]):
         errors.append("mod.ini: id may only use [A-Za-z0-9._-], up to 48 chars")
     kind = mf.get("kind", "lua")
-    if kind == "wasm":
-        errors.append("mod.ini: kind 'wasm' is not available yet (Phase 2; Phase 1.5 has lua|native)")
-    elif kind not in ("lua", "native"):
-        errors.append(f"mod.ini: unknown kind '{kind}' (lua|native)")
+    if kind not in ("lua", "native", "wasm"):
+        errors.append(f"mod.ini: unknown kind '{kind}' (lua|native|wasm)")
     if mf.get("api") and mf["api"] != "1":
         errors.append(f"mod.ini: api '{mf['api']}' is not supported (host supports api = 1)")
     if mf.get("game") and mf["game"] != "1.4.0":
@@ -387,6 +385,20 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
             errors.append(f"mod.ini: lua entry '{entry}' must be a plain file name inside the mod folder")
         elif not (mod / entry).is_file():
             errors.append(f"missing Lua entry '{entry}'")
+    elif kind == "wasm":
+        wasm = mf.get("wasm", "")
+        if not wasm:
+            errors.append("mod.ini: kind=wasm needs a 'wasm = <module>.wasm' field")
+        elif "/" in wasm or "\\" in wasm or ".." in wasm:
+            errors.append(f"mod.ini: wasm entry '{wasm}' must be a plain file name inside the mod folder")
+        elif not (mod / wasm).is_file():
+            errors.append(f"missing wasm module '{wasm}'")
+        else:
+            try:
+                if (mod / wasm).read_bytes()[:4] != b"\0asm":
+                    errors.append(f"{wasm}: not a WebAssembly binary (bad magic; expected \\0asm)")
+            except OSError:
+                errors.append(f"{wasm}: cannot read")
     elif kind == "native":
         lib = mf.get("native", "")
         if not lib:

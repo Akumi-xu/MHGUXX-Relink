@@ -171,3 +171,8 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 6. **健壮性**：真实游戏内只验证了 `game.update`/`host.frame`/F1 行桥（无头）；`game.hit` 真实命中、`guest_*` 映射读写、优雅退出未在游戏内验证；B 无崩溃报告；事件在 `game.update` AROUND 内嵌套执行是已知行为。
 
 **建议路线（按顺序）**：先把 P1 剩余闭环（`guest_call/scan`/符号辅助 → 代码补丁 → 崩溃归属与 B 对等 → 真实 `game.hit`/钩子延迟/移动端验证）；**P1 完成后再进 P2（WASM 等）**。权威清单见 [`docs/RUNTIME-MODS-STATUS.md`](../../docs/RUNTIME-MODS-STATUS.md)。
+
+
+## WASM（Phase 2 MVP）
+
+`kind = wasm` + `wasm = mod.wasm`；WAMR 2.3.0 解释器，import 模块 `rm`、导出 `rmod_init`/hook/event 回调；ABI 见 [`wasm/rmod_wasm.h`](wasm/rmod_wasm.h)，示例 [`examples/wasm-hello`](examples/wasm-hello)，状态与限制见 [`docs/RUNTIME-MODS-PHASE2.md`](../../docs/RUNTIME-MODS-PHASE2.md)。当前支持 bool/int F1、hooks/events、依赖、config getter、notify/log、mod_loaded/point_addr；Linux 桌面 only。

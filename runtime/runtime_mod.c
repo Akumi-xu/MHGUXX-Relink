@@ -17,6 +17,7 @@
 #include "runtime_mod.h"
 #include "runtime_mod_internal.h"
 #include "runtime_mod_lua.h"
+#include "runtime_mod_wasm.h"
 #include "runtime_mod_ui.h"
 #include "mod_native.h"
 #include "settings_locale.h"
@@ -62,8 +63,10 @@ typedef struct {
     int fn_ref;
     int flags;
     int is_native;
+    int is_wasm;
     void *nfn;
     void *nuser;
+    void *wfn;
 } RmHook;
 
 typedef struct {
@@ -74,8 +77,10 @@ typedef struct {
     uint64_t seq;
     int fn_ref;
     int is_native;
+    int is_wasm;
     void *nfn;
     void *nuser;
+    void *wfn;
 } RmEvent;
 
 typedef struct {
@@ -889,7 +894,7 @@ static const char *event_perm_name(const char *name) {
     return NULL;
 }
 
-static int event_add_core(RmMod *mod, const char *name, int priority, int fn_ref, int is_native, void *nfn, void *nuser, int *out_handle) {
+static int event_add_core(RmMod *mod, const char *name, int priority, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!name || strlen(name) > 39 || !event_perm_name(name)) { set_error("invalid event name"); return -1; }
     if (strcmp(name, "host.frame") && strcmp(name, "host.settings_save")) {
         set_error("event '%s' is not emitted in Phase 1 (host.frame, host.settings_save are)", name);
@@ -905,15 +910,17 @@ static int event_add_core(RmMod *mod, const char *name, int priority, int fn_ref
     ev->seq = H->next_seq++;
     ev->fn_ref = fn_ref;
     ev->is_native = is_native;
+    ev->is_wasm = is_wasm;
     ev->nfn = nfn;
     ev->nuser = nuser;
+    ev->wfn = wfn;
     snprintf(ev->name, sizeof ev->name, "%s", name);
     if (out_handle) *out_handle = slot + 1;
     return 0;
 }
 
 int rm_host_event_add(RmMod *mod, const char *name, int priority, int fn_ref, int *out_handle) {
-    return event_add_core(mod, name, priority, fn_ref, 0, NULL, NULL, out_handle);
+    return event_add_core(mod, name, priority, fn_ref, 0, NULL, NULL, 0, NULL, out_handle);
 }
 
 int rm_host_event_remove(RmMod *mod, int handle) {
@@ -963,6 +970,21 @@ int runtime_mods_events_drain(void) {
         for (int i = 0; i < n; i++) {
             RmEvent *ev = list[i];
             if (ev->mod->hooks_disabled) continue;
+            if (ev->is_wasm) {
+                int kind = !strcmp(name, "host.frame") ? 1 : 2;
+                char err[300] = "";
+                if (rm_wasm_call_event(ev->mod, ev->wfn, kind, err, sizeof err) != 0) {
+                    ev->mod->error_count++;
+                    H->last_error[0] = 0;
+                    snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm event %s error: %.220s", ev->mod->id, name, err);
+                    LOG("[rm] %s\n", H->last_error);
+                    if (ev->mod->error_count >= RM_ERROR_LIMIT && !ev->mod->hooks_disabled) {
+                        ev->mod->hooks_disabled = 1;
+                        LOG("[rm] disabled hooks/events for %s after %d errors\n", ev->mod->id, ev->mod->error_count);
+                    }
+                }
+                continue;
+            }
             if (ev->is_native) {
                 RmMod *prev_run = (RmMod *)g_native_running;
                 g_native_running = ev->mod;
@@ -1016,7 +1038,7 @@ static void record_conflict(int kind, const char *detail) {
 }
 
 static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *pname, int phase, int priority,
-                           int fn_ref, int flags, int is_native, void *nfn, void *nuser, int *out_handle) {
+                           int fn_ref, int flags, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!mod || !addr) { set_error("invalid hook target"); return -1; }
     if (phase < RM_HOOK_BEFORE || phase > RM_HOOK_REPLACE) { set_error("invalid hook phase"); return -1; }
     if (priority < -1000000 || priority > 1000000) priority = priority < 0 ? -1000000 : 1000000;
@@ -1057,8 +1079,10 @@ static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *
     hk->fn_ref = fn_ref;
     hk->flags = flags;
     hk->is_native = is_native;
+    hk->is_wasm = is_wasm;
     hk->nfn = nfn;
     hk->nuser = nuser;
+    hk->wfn = wfn;
     fnhook_rm_update(hk->addr);
     if (out_handle) *out_handle = slot + 1;
     return 0;
@@ -1067,12 +1091,12 @@ static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *
 int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int fn_ref, int flags, int *out_handle) {
     RmPoint *p = point_by_name(point);
     if (!p) { set_error("unknown or unavailable hook point: %s", point ? point : "?"); return -1; }
-    return hook_add_common(mod, p->addr, p->id, p->name, phase, priority, fn_ref, flags, 0, NULL, NULL, out_handle);
+    return hook_add_common(mod, p->addr, p->id, p->name, phase, priority, fn_ref, flags, 0, NULL, NULL, 0, NULL, out_handle);
 }
 
 int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int flags, int *out_handle) {
     if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("hook address %08x is not a recompiled function entry", addr); return -1; }
-    return hook_add_common(mod, addr, 0, NULL, phase, priority, fn_ref, flags, 0, NULL, NULL, out_handle);
+    return hook_add_common(mod, addr, 0, NULL, phase, priority, fn_ref, flags, 0, NULL, NULL, 0, NULL, out_handle);
 }
 
 int rm_host_hook_remove(RmMod *mod, int handle) {
@@ -1174,7 +1198,29 @@ static void run_terminal(RmCall *call) {
     RmHook *rep = call->replace;
     if (rep && rep->active && !mod_skip(rep->mod)) {
         call->replace_run = 1;
-        if (rep->is_native) {
+        if (rep->is_wasm) {
+            RmMod *pm = call->cur_mod;
+            int pp = call->cur_phase;
+            call->cur_mod = rep->mod;
+            call->cur_phase = RM_HOOK_REPLACE;
+            H->lua_call = NULL;
+            char err[300] = "";
+            int rc = rm_wasm_call_hook(rep->mod, rep->wfn, call->id, call->point_id, err, sizeof err);
+            call->cur_mod = pm;
+            call->cur_phase = pp;
+            if (rc != 0) {
+                rep->mod->error_count++;
+                H->last_error[0] = 0;
+                snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm REPLACE error at %s: %.220s", rep->mod->id, hook_name(call->addr), err);
+                LOG("[rm] %s\n", H->last_error);
+                if (rep->mod->error_count >= RM_ERROR_LIMIT) rep->mod->hooks_disabled = 1;
+                call->replace_run = 0;
+                run_original_terminal(c, call->addr, call);
+            } else {
+                c->r[0] = call->result;
+                call->terminal_done = 1;
+            }
+        } else if (rep->is_native) {
             RmMod *pm = call->cur_mod;
             int pp = call->cur_phase;
             call->cur_mod = rep->mod;
@@ -1239,6 +1285,27 @@ static int run_hook(RmCall *call, RmHook *hk, int phase) {
         H->lua_call = prev_lua;
         call->cur_mod = prev_mod;
         call->cur_phase = prev_phase;
+        return 0;
+    }
+    if (hk->is_wasm) {
+        H->hook_calls_total++;
+        H->lua_call = NULL;
+        char err[300] = "";
+        int rc = rm_wasm_call_hook(m, hk->wfn, call->id, call->point_id, err, sizeof err);
+        H->lua_call = prev_lua;
+        call->cur_mod = prev_mod;
+        call->cur_phase = prev_phase;
+        if (rc != 0) {
+            m->error_count++;
+            H->last_error[0] = 0;
+            snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm hook error at %s phase %d: %.220s", m->id, hook_name(call->addr), phase, err);
+            LOG("[rm] %s\n", H->last_error);
+            if (m->error_count >= RM_ERROR_LIMIT && !m->hooks_disabled) {
+                m->hooks_disabled = 1;
+                LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
+            }
+            return -1;
+        }
         return 0;
     }
     H->lua_call = call;
@@ -1817,18 +1884,68 @@ static uint32_t n_point_addr(const RmHostApi *api, const char *name) {
     (void)api;
     return rm_host_point_addr(name);
 }
+int rm_host_wasm_hook_add(RmMod *mod, const char *point, int phase, int priority, void *wfn, int flags, int *out_handle) {
+    RmPoint *p = point_by_name(point);
+    if (!p) { set_error("unknown or unavailable hook point: %s", point ? point : "?"); return -1; }
+    if (!wfn) { set_error("wasm hook function missing"); return -1; }
+    return hook_add_common(mod, p->addr, p->id, p->name, phase, priority, 0, flags, 0, NULL, NULL, 1, wfn, out_handle);
+}
+int rm_host_wasm_event_add(RmMod *mod, const char *name, int priority, void *wfn, int *out_handle) {
+    if (!wfn) { set_error("wasm event function missing"); return -1; }
+    return event_add_core(mod, name, priority, 0, 0, NULL, NULL, 1, wfn, out_handle);
+}
+static RmCall *wasm_ctx_call(RmMod *mod, long long call_id) {
+    RmCall *c = active_call_by_id(call_id);
+    if (!c || c->cur_mod != mod) return NULL;
+    return c;
+}
+int rm_host_wasm_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
+    if (idx >= 0 && idx < 4) { *out = c->args[idx]; return 0; }
+    if (idx >= 4 && idx < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(idx - 4)); return 0; }
+    set_error("argument index out of range (0..7)"); return -1;
+}
+int rm_host_wasm_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    if (idx >= 0 && idx < 4) { c->args[idx] = value; return 0; }
+    if (idx >= 4 && idx < 8) { ST32(c->entry_sp + 4u * (uint32_t)(idx - 4), value); return 0; }
+    set_error("argument index out of range (0..7)"); return -1;
+}
+int rm_host_wasm_call_result(RmMod *mod, long long call_id, uint32_t *out) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
+    *out = c->result; return 0;
+}
+int rm_host_wasm_call_set_result(RmMod *mod, long long call_id, uint32_t value) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    c->result = value; return 0;
+}
+int rm_host_wasm_call_next(RmMod *mod, long long call_id) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_next_impl(c);
+}
+int rm_host_wasm_call_skip(RmMod *mod, long long call_id, uint32_t value) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_skip_impl(c, value);
+}
+
 static int n_hook_add(const RmHostApi *api, const char *point, int phase, int priority, RmHookFn fn, void *user, int flags, int *out_handle) {
     RmMod *m = native_api_mod(api);
     if (!m || !fn) { set_error("hook_add: invalid arguments"); return -1; }
     RmPoint *p = point_by_name(point);
     if (!p) { set_error("unknown or unavailable hook point: %s", point ? point : "?"); return -1; }
-    return hook_add_common(m, p->addr, p->id, p->name, phase, priority, 0, flags, 1, (void *)fn, user, out_handle);
+    return hook_add_common(m, p->addr, p->id, p->name, phase, priority, 0, flags, 1, (void *)fn, user, 0, NULL, out_handle);
 }
 static int n_hook_add_addr(const RmHostApi *api, uint32_t addr, int phase, int priority, RmHookFn fn, void *user, int flags, int *out_handle) {
     RmMod *m = native_api_mod(api);
     if (!m || !fn) { set_error("hook_add_addr: invalid arguments"); return -1; }
     if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("hook address %08x is not a recompiled function entry", addr); return -1; }
-    return hook_add_common(m, addr, 0, NULL, phase, priority, 0, flags, 1, (void *)fn, user, out_handle);
+    return hook_add_common(m, addr, 0, NULL, phase, priority, 0, flags, 1, (void *)fn, user, 0, NULL, out_handle);
 }
 static int n_hook_remove(const RmHostApi *api, int handle) {
     RmMod *m = native_api_mod(api);
@@ -1877,7 +1994,7 @@ static int n_call_skip(const RmHostApi *api, RmCallHandle *h, uint32_t value) {
 static int n_event_add(const RmHostApi *api, const char *name, int priority, RmEventFn fn, void *user, int *out_handle) {
     RmMod *m = native_api_mod(api);
     if (!m || !fn) { set_error("event_add: invalid arguments"); return -1; }
-    return event_add_core(m, name, priority, 0, 1, (void *)fn, user, out_handle);
+    return event_add_core(m, name, priority, 0, 1, (void *)fn, user, 0, NULL, out_handle);
 }
 static int n_event_remove(const RmHostApi *api, int handle) {
     RmMod *m = native_api_mod(api);
@@ -1973,7 +2090,7 @@ typedef struct {
 } RmDep;
 
 typedef struct {
-    char id[32], name[64], version[16], kind[16], lua[128], native[128], engine[16];
+    char id[32], name[64], version[16], kind[16], lua[128], native[128], wasm[128], engine[16];
     uint32_t api;
     uint64_t memory_max, instruction_limit;
     int timeout_ms;
@@ -2303,6 +2420,7 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
         else if (!strcmp(k, "kind")) snprintf(mf->kind, sizeof mf->kind, "%s", v);
         else if (!strcmp(k, "lua")) snprintf(mf->lua, sizeof mf->lua, "%s", v);
         else if (!strcmp(k, "native")) snprintf(mf->native, sizeof mf->native, "%s", v);
+        else if (!strcmp(k, "wasm")) snprintf(mf->wasm, sizeof mf->wasm, "%s", v);
         else if (!strcmp(k, "engine")) snprintf(mf->engine, sizeof mf->engine, "%s", v);
         else if (!strcmp(k, "api")) mf->api = (uint32_t)strtoul(v, NULL, 10);
         else if (!strcmp(k, "game")) { game_seen = 1; if (strcmp(v, RM_GAME_VERSION)) { snprintf(err, errsz, "game version '%s' is not %s", v, RM_GAME_VERSION); free(buf); return -1; } }
@@ -2333,9 +2451,8 @@ static int parse_mod(const char *id, RmManifest *mf, char *err, size_t errsz) {
     snprintf(path, sizeof path, "%s/mod.ini", dir);
     if (parse_manifest(path, mf, err, errsz) != 0) return -1;
     if (strcmp(mf->id, id)) { snprintf(err, errsz, "manifest id '%s' does not match folder", mf->id); return -1; }
-    if (strcmp(mf->kind, "lua") && strcmp(mf->kind, "native")) {
-        if (!strcmp(mf->kind, "wasm")) snprintf(err, errsz, "kind 'wasm' is not available yet (Phase 2; Phase 1.5 has kind=lua and kind=native)");
-        else snprintf(err, errsz, "unknown kind '%s' (lua|native)", mf->kind);
+    if (strcmp(mf->kind, "lua") && strcmp(mf->kind, "native") && strcmp(mf->kind, "wasm")) {
+        snprintf(err, errsz, "unknown kind '%s' (lua|native|wasm)", mf->kind);
         return -1;
     }
     if (mf->api != RM_API_VERSION) { snprintf(err, errsz, "api %u, host supports %u", mf->api, RM_API_VERSION); return -1; }
@@ -2346,12 +2463,18 @@ static int parse_mod(const char *id, RmManifest *mf, char *err, size_t errsz) {
         snprintf(lp, sizeof lp, "%s/%s", dir, mf->lua);
         struct stat st;
         if (stat(lp, &st) != 0 || !S_ISREG(st.st_mode)) { snprintf(err, errsz, "missing %s", mf->lua); return -1; }
-    } else {
+    } else if (!strcmp(mf->kind, "native")) {
         if (!mf->native[0] || strchr(mf->native, '/') || strchr(mf->native, '\\') || strstr(mf->native, "..")) { snprintf(err, errsz, "invalid native library path"); return -1; }
         char lp[PATH_MAX];
         snprintf(lp, sizeof lp, "%s/%s", dir, mf->native);
         struct stat st;
         if (stat(lp, &st) != 0 || !S_ISREG(st.st_mode)) { snprintf(err, errsz, "missing %s", mf->native); return -1; }
+    } else {
+        if (!mf->wasm[0] || strchr(mf->wasm, '/') || strchr(mf->wasm, '\\') || strstr(mf->wasm, "..")) { snprintf(err, errsz, "invalid wasm module path"); return -1; }
+        char lp[PATH_MAX];
+        snprintf(lp, sizeof lp, "%s/%s", dir, mf->wasm);
+        struct stat st;
+        if (stat(lp, &st) != 0 || !S_ISREG(st.st_mode)) { snprintf(err, errsz, "missing %s", mf->wasm); return -1; }
     }
     return 0;
 }
@@ -2459,7 +2582,9 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     snprintf(m->version, sizeof m->version, "%s", mf->version);
     snprintf(m->dir, sizeof m->dir, "%s/%s", H->dir, id);
     m->is_native = !strcmp(mf->kind, "native");
+    m->is_wasm = !strcmp(mf->kind, "wasm");
     if (m->is_native) snprintf(m->native_path, sizeof m->native_path, "%s/%s", m->dir, mf->native);
+    else if (m->is_wasm) snprintf(m->wasm_path, sizeof m->wasm_path, "%s/%s", m->dir, mf->wasm);
     else snprintf(m->lua_path, sizeof m->lua_path, "%s/%s", m->dir, mf->lua);
     snprintf(m->engine, sizeof m->engine, "%s", mf->engine);
     m->jit = mf->jit;
@@ -2467,7 +2592,7 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     m->instruction_limit = mf->instruction_limit;
     m->timeout_ms = mf->timeout_ms;
     load_locales(m);
-    int rc = m->is_native ? init_native(m, err, errsz) : rm_lua_init(m, err, errsz);
+    int rc = m->is_native ? init_native(m, err, errsz) : m->is_wasm ? rm_wasm_init(m, err, errsz) : rm_lua_init(m, err, errsz);
     if (rc != 0) {
         m->failed = 1;
         rollback_mod(m);
@@ -2478,6 +2603,8 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     m->active = 1;
     if (m->is_native)
         LOG("[rm] loaded %s (%s %s) kind=native\n", m->id, m->name, m->version);
+    else if (m->is_wasm)
+        LOG("[rm] loaded %s (%s %s) kind=wasm\n", m->id, m->name, m->version);
     else
         LOG("[rm] loaded %s (%s %s) kind=lua backend=%s jit=%s\n", m->id, m->name, m->version, rm_lua_backend_name(),
             !strcmp(rm_lua_backend_name(), "luajit") ? ((m->jit == 0) ? "off" : "on") : "n/a");
@@ -2736,6 +2863,7 @@ void runtime_mods_shutdown(void) {
             remove_mod_bits(m);
             remove_mod_patches(m);
             if (m->is_native) close_native(m);
+            else if (m->is_wasm) rm_wasm_close(m);
             else if (m->lua_priv) rm_lua_close(m);
             free_locales(m);
         }
@@ -2812,7 +2940,7 @@ void runtime_mods_report(void) {
     LOG("[rm] runtime mods: %d loaded, %d failed\n", loaded, failed);
     for (int i = 0; i < H->nmods; i++) {
         RmMod *m = &H->mods[i];
-        if (m->active) LOG("[rm]   %s %s (%s%s%s)\n", m->id, m->version, m->is_native ? "native" : "lua", m->hooks_disabled ? ", hooks disabled" : "", m->jit == 0 && !m->is_native ? ", jit off" : "");
+        if (m->active) LOG("[rm]   %s %s (%s%s%s)\n", m->id, m->version, m->is_native ? "native" : m->is_wasm ? "wasm" : "lua", m->hooks_disabled ? ", hooks disabled" : "", m->jit == 0 && !m->is_native && !m->is_wasm ? ", jit off" : "");
         else if (m->failed) LOG("[rm]   %s failed to load\n", m->id);
     }
 }

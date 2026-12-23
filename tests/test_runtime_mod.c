@@ -949,6 +949,66 @@ static void test_memory_patches(void) {
 }
 #endif
 
+#if defined(__linux__)
+static void test_wasm(void) {
+    printf("\n== WASM (kind=wasm, WAMR 2.3.0): dependency + F1 rows + AROUND hook + event ==\n");
+    mod("wasm-test", "kind = wasm\nwasm = mod.wasm\n[dependencies]\ndep-lib = >=2.0.0\n", "");
+    const char *ids[] = {"wasm-test", "dep-lib"};
+    const char *want[] = {"dep-lib", "wasm-test"};
+    start(ids, 2);
+    printf("wasm: loaded=%d failed=%d err=%s order=[%s,%s]\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), runtime_mods_loaded_id(0) ? runtime_mods_loaded_id(0) : "-",
+           runtime_mods_loaded_id(1) ? runtime_mods_loaded_id(1) : "-");
+    CHECK(runtime_mods_loaded_count() == 2);
+    CHECK(runtime_mods_failed_count() == 0);
+    CHECK(order_is(want, 2));
+    CHECK(runtime_mods_setting_count() == 3);  // dep-lib 1 + wasm 2
+    CHECK(runtime_mods_hook_count() == 1);
+    CHECK(runtime_mods_event_count() == 1);
+    Rows b;
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 0, collect, &b);
+    const RmUiRow *wf = row_find(&b, "rm.wasm-test.flag");
+    const RmUiRow *wc = row_find(&b, "rm.wasm-test.count");
+    CHECK(wf && wf->kind == RM_UI_BOOL && row_value_is(wf, "On"));
+    CHECK(wc && wc->kind == RM_UI_INT && row_value_is(wc, "7"));
+    g_original_calls = 0;
+    uint32_t r = hit_call(5, 3, 2);
+    printf("wasm hook hit(5,3,2) => %u (expected 25), originals=%d, errors=%d\n", r, g_original_calls,
+           runtime_mods_error_count("wasm-test"));
+    CHECK(r == 25);
+    CHECK(g_original_calls == 1);
+    CHECK(runtime_mods_error_count("wasm-test") == 0);
+    g_notify_count = 0;
+    runtime_mods_frame(0.016f);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm") && !strcmp(g_notice_text, "host.frame"));
+    rm_ui_adjust("rm.wasm-test.flag", -1);
+    rm_ui_adjust("rm.wasm-test.count", 1);
+    CHECK(rm_ui_dirty() == 1);
+    CHECK(rm_ui_save() == 0);
+    CHECK(rm_ui_dirty() == 0);
+    char cfg[1400];
+    snprintf(cfg, sizeof cfg, "%s/wasm-test/config.ini", g_mods);
+    {
+        FILE *f = fopen(cfg, "rb");
+        CHECK(f != NULL);
+        char buf[512] = "";
+        if (f) { size_t rn = fread(buf, 1, sizeof buf - 1, f); buf[rn] = 0; fclose(f); }
+        printf("wasm config: %s", buf);
+        CHECK(strstr(buf, "flag=false") != NULL && strstr(buf, "count=8") != NULL);
+    }
+    rm_ui_reset_page(6);
+    rm_ui_discard();
+    stop();
+    start(ids, 2);
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 0, collect, &b);
+    CHECK(row_value_is(row_find(&b, "rm.wasm-test.flag"), "Off"));
+    CHECK(row_value_is(row_find(&b, "rm.wasm-test.count"), "8"));
+    stop();
+}
+#endif
+
 static void test_manifest_and_optin(void) {
     printf("\n== enabled.txt opt-in / manifest validation ==\n");
     start(NULL, 0);
@@ -1054,6 +1114,7 @@ int main(int argc, char **argv) {
     test_guest_call();
 #if defined(__linux__)
     test_memory_patches();
+    test_wasm();
 #endif
     test_manifest_and_optin();
 

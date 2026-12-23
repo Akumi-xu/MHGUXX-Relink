@@ -76,6 +76,10 @@
 // Host events: host.frame {name, dt}, host.settings_save {name}. Other names are refused.
 // WASM (kind=wasm), text/custom UI, game.* events, management UI remain Phase 2b/later.
 //
+// WASM layer (Phase 2 MVP, Linux desktop): kind=wasm + wasm=file.wasm; guest ABI in sdk/runtime-mod/wasm/rmod_wasm.h
+// (WAMR 2.3.0, interpreter; imports under module "rm"; exports rmod_init, hook fn(i32 call_id), event fn(i32 kind));
+// see docs/RUNTIME-MODS-PHASE2.md. Supports bool/int F1 rows, game.hit/game.update hooks, host.frame/settings_save
+// events, config getters, mod_loaded/point_addr; no choice/text/float/action, patches or guest access yet.
 // Native B layer: include runtime/mod_native.h; export rmod_init(const RmHostApi*) (and optional
 // rmod_shutdown / rmod_last_error). API v2 exposes settings bool/int/choice, hooks/call/events, guest u32,
 // mod queries, hook_add_addr (any function entry) and game_base. Still Lua-only in B: text/float/action

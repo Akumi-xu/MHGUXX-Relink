@@ -1,0 +1,380 @@
+// WAMR-backed `kind=wasm` runtime (Phase 2 MVP): one module instance per mod; host imports under module "rm";
+// callbacks are exported WASM functions looked up by name (hooks: fn(i32 call_id); events: fn(i32 kind)).
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "runtime_mod_internal.h"
+#include "runtime_mod_wasm.h"
+
+#ifdef RM_USE_WAMR
+#include "wasm_export.h"
+
+typedef struct {
+    char name[64];
+    char fn[64];
+    int phase, priority, flags;
+    int kind;  // 1 hook, 2 event
+} RmWasPending;
+
+typedef struct {
+    wasm_module_t mod;
+    wasm_module_inst_t inst;
+    wasm_exec_env_t env;
+    uint8_t *raw;  // WASM loader keeps pointers into the input buffer (export names): keep until unload
+    RmMod *owner;
+    RmWasPending pending[16];
+    int npending;
+} RmWasm;
+
+static RmWasm *g_wasm;  // the wasm module whose import/callback is running (game thread)
+static int g_wamr_ready;
+static int g_natives_ready;
+
+static int wasm_err(char *err, size_t n, const char *msg) {
+    snprintf(err, n, "%.280s", msg ? msg : "wasm error");
+    return -1;
+}
+
+static char *wasm_str(RmWasm *w, uint32_t ptr, uint32_t len) {
+    if (!w || !w->inst || len > 400 || !wasm_runtime_validate_app_addr(w->inst, ptr, len)) return NULL;
+    char *s = malloc((size_t)len + 1);
+    if (!s) return NULL;
+    memcpy(s, wasm_runtime_addr_app_to_native(w->inst, ptr), len);
+    s[len] = 0;
+    return s;
+}
+
+static uint32_t wasm_setting(int kind, uint32_t ip, uint32_t il, uint32_t pp, uint32_t pl, uint32_t kp, uint32_t kl,
+                             uint32_t lp, uint32_t ll, uint32_t hp, uint32_t hl, int def) {
+    if (!g_wasm || !g_wasm->owner) return (uint32_t)-1;
+    char *id = wasm_str(g_wasm, ip, il), *page = wasm_str(g_wasm, pp, pl), *key = wasm_str(g_wasm, kp, kl);
+    char *label = wasm_str(g_wasm, lp, ll), *help = wasm_str(g_wasm, hp, hl);
+    uint32_t rc = (uint32_t)-1;
+    if (id && page && key && label && help) {
+        RmSettingSpec s;
+        memset(&s, 0, sizeof s);
+        s.kind = kind;
+        snprintf(s.id, sizeof s.id, "%.39s", id);
+        snprintf(s.page, sizeof s.page, "%.23s", page);
+        snprintf(s.key, sizeof s.key, "%.63s", key);
+        snprintf(s.label, sizeof s.label, "%.199s", label);
+        snprintf(s.help, sizeof s.help, "%.511s", help);
+        if (kind == RM_SET_BOOL) s.def_bool = def ? 1 : 0;
+        else s.def_int = def;
+        int slot = 0;
+        if (rm_host_setting_add(g_wasm->owner, &s, &slot) == 0) rc = (uint32_t)(slot + 1);
+    }
+    free(id); free(page); free(key); free(label); free(help);
+    return rc;
+}
+
+// ---- raw native imports (module "rm"): args are the wasm argument slots, args[0] receives an i32 return.
+static void n_log(wasm_exec_env_t env, uint64_t *args) {
+    (void)env;
+    native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, level, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    native_raw_get_arg(uint32_t, len, args);
+    char *s = wasm_str(g_wasm, ptr, len);
+    if (s) { rm_host_log(g_wasm->owner, (int)level, s); free(s); }
+    native_raw_set_return(0);
+}
+static void n_notify(wasm_exec_env_t env, uint64_t *args) {
+    (void)env;
+    native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, tp, args);
+    native_raw_get_arg(uint32_t, tl, args);
+    native_raw_get_arg(uint32_t, xp, args);
+    native_raw_get_arg(uint32_t, xl, args);
+    char *t = wasm_str(g_wasm, tp, tl), *x = wasm_str(g_wasm, xp, xl);
+    if (t && x) rm_host_notify(g_wasm->owner, t, x);
+    free(t); free(x);
+    native_raw_set_return(0);
+}
+#define WSTR_ARGS() \
+    native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, il, args); \
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args); \
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args); \
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args); \
+    native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args); \
+    native_raw_get_arg(uint32_t, def, args)
+static void n_setting_bool(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args); WSTR_ARGS();
+    native_raw_set_return(wasm_setting(RM_SET_BOOL, ip, il, pp, pl, kp, kl, lp, ll, hp, hl, (int)def));
+}
+static void n_setting_int(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args); WSTR_ARGS();
+    native_raw_set_return(wasm_setting(RM_SET_INT, ip, il, pp, pl, kp, kl, lp, ll, hp, hl, (int)def));
+}
+#undef WSTR_ARGS
+static void n_config_get_bool(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    char *k = wasm_str(g_wasm, kp, kl);
+    int kind = 0, b = 0;
+    long i = 0;
+    uint32_t rc = (uint32_t)-1;
+    if (k && rm_host_config_get(g_wasm->owner, k, &kind, &b, &i, NULL, NULL, 0) == 0 && kind == RM_SET_BOOL) rc = b ? 1 : 0;
+    free(k);
+    native_raw_set_return(rc);
+}
+static void n_config_get_int(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    char *k = wasm_str(g_wasm, kp, kl);
+    int kind = 0; long i = 0;
+    uint32_t rc = (uint32_t)-1;
+    if (k && rm_host_config_get(g_wasm->owner, k, &kind, NULL, &i, NULL, NULL, 0) == 0 && kind == RM_SET_INT) rc = (uint32_t)i;
+    free(k);
+    native_raw_set_return(rc);
+}
+static void n_hook_add(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, phase, args); native_raw_get_arg(uint32_t, prio, args);
+    native_raw_get_arg(uint32_t, fp, args); native_raw_get_arg(uint32_t, fl, args);
+    native_raw_get_arg(uint32_t, flags, args);
+    char *point = wasm_str(g_wasm, pp, pl), *fn = wasm_str(g_wasm, fp, fl);
+    uint32_t rc = (uint32_t)-1;
+    if (point && fn && g_wasm->npending < (int)(sizeof g_wasm->pending / sizeof g_wasm->pending[0])) {
+        RmWasPending *q = &g_wasm->pending[g_wasm->npending];
+        memset(q, 0, sizeof *q);
+        snprintf(q->name, sizeof q->name, "%.63s", point);
+        snprintf(q->fn, sizeof q->fn, "%.63s", fn);
+        q->phase = (int)phase; q->priority = (int)prio; q->flags = (int)flags; q->kind = 1;
+        rc = (uint32_t)(++g_wasm->npending);  // deferred: lookup the export after rmod_init returns
+    }
+    free(point); free(fn);
+    native_raw_set_return(rc);
+}
+static void n_event_add(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
+    native_raw_get_arg(uint32_t, prio, args);
+    native_raw_get_arg(uint32_t, fp, args); native_raw_get_arg(uint32_t, fl, args);
+    char *name = wasm_str(g_wasm, np, nl), *fn = wasm_str(g_wasm, fp, fl);
+    uint32_t rc = (uint32_t)-1;
+    if (name && fn && g_wasm->npending < (int)(sizeof g_wasm->pending / sizeof g_wasm->pending[0])) {
+        RmWasPending *q = &g_wasm->pending[g_wasm->npending];
+        memset(q, 0, sizeof *q);
+        snprintf(q->name, sizeof q->name, "%.63s", name);
+        snprintf(q->fn, sizeof q->fn, "%.63s", fn);
+        q->priority = (int)prio;
+        q->kind = 2;
+        rc = (uint32_t)(++g_wasm->npending);
+    }
+    free(name); free(fn);
+    native_raw_set_return(rc);
+}
+static void n_call_arg(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, id, args); native_raw_get_arg(uint32_t, idx, args);
+    uint32_t v = 0;
+    native_raw_set_return(rm_host_wasm_call_arg(g_wasm->owner, id, (int)idx, &v) == 0 ? v : (uint32_t)-1);
+}
+static void n_call_set_arg(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, id, args); native_raw_get_arg(uint32_t, idx, args); native_raw_get_arg(uint32_t, val, args);
+    native_raw_set_return(rm_host_wasm_call_set_arg(g_wasm->owner, id, (int)idx, val) == 0 ? 0 : (uint32_t)-1);
+}
+static void n_call_result(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, id, args);
+    uint32_t v = 0;
+    native_raw_set_return(rm_host_wasm_call_result(g_wasm->owner, id, &v) == 0 ? v : (uint32_t)-1);
+}
+static void n_call_set_result(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, id, args); native_raw_get_arg(uint32_t, val, args);
+    native_raw_set_return(rm_host_wasm_call_set_result(g_wasm->owner, id, val) == 0 ? 0 : (uint32_t)-1);
+}
+static void n_call_next(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, id, args);
+    native_raw_set_return(rm_host_wasm_call_next(g_wasm->owner, id) == 0 ? 0 : (uint32_t)-1);
+}
+static void n_call_skip(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, id, args); native_raw_get_arg(uint32_t, val, args);
+    native_raw_set_return(rm_host_wasm_call_skip(g_wasm->owner, id, val) == 0 ? 0 : (uint32_t)-1);
+}
+static void n_mod_loaded(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, il, args);
+    char *id = wasm_str(g_wasm, ip, il);
+    uint32_t rc = id && rm_host_mod_loaded(g_wasm->owner, id) ? 1 : 0;
+    free(id);
+    native_raw_set_return(rc);
+}
+static void n_point_addr(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
+    char *name = wasm_str(g_wasm, np, nl);
+    uint32_t a = name ? rm_host_point_addr(name) : 0;
+    free(name);
+    native_raw_set_return(a);
+}
+static NativeSymbol g_rm_natives[] = {
+    {"rm_log", (void *)n_log, NULL, NULL},
+    {"rm_notify", (void *)n_notify, NULL, NULL},
+    {"rm_setting_bool", (void *)n_setting_bool, NULL, NULL},
+    {"rm_setting_int", (void *)n_setting_int, NULL, NULL},
+    {"rm_config_get_bool", (void *)n_config_get_bool, NULL, NULL},
+    {"rm_config_get_int", (void *)n_config_get_int, NULL, NULL},
+    {"rm_hook_add", (void *)n_hook_add, NULL, NULL},
+    {"rm_event_add", (void *)n_event_add, NULL, NULL},
+    {"rm_call_arg", (void *)n_call_arg, NULL, NULL},
+    {"rm_call_set_arg", (void *)n_call_set_arg, NULL, NULL},
+    {"rm_call_result", (void *)n_call_result, NULL, NULL},
+    {"rm_call_set_result", (void *)n_call_set_result, NULL, NULL},
+    {"rm_call_next", (void *)n_call_next, NULL, NULL},
+    {"rm_call_skip", (void *)n_call_skip, NULL, NULL},
+    {"rm_mod_loaded", (void *)n_mod_loaded, NULL, NULL},
+    {"rm_point_addr", (void *)n_point_addr, NULL, NULL},
+};
+
+int rm_wasm_available(void) { return 1; }
+
+static int wamr_ensure(char *err, size_t errsz) {
+    if (g_wamr_ready) return 0;
+    RuntimeInitArgs ia;
+    memset(&ia, 0, sizeof ia);
+    ia.mem_alloc_type = Alloc_With_System_Allocator;
+    ia.running_mode = Mode_Interp;
+    if (!wasm_runtime_full_init(&ia)) return wasm_err(err, errsz, "WAMR full_init failed");
+    // WAMR is built interpreter-only for the MVP: enabling fast-jit made WAMR create JIT compile threads at load,
+    // which failed in the game process ("create orcjit compile thread failed"). Fast-jit/AOT are Phase 2 follow-ups.
+    wasm_runtime_init_thread_env();
+    g_wamr_ready = 1;
+    if (!g_natives_ready) {
+        if (!wasm_runtime_register_natives_raw("rm", g_rm_natives, (uint32_t)(sizeof g_rm_natives / sizeof g_rm_natives[0])))
+            return wasm_err(err, errsz, "WAMR native registration failed");
+        g_natives_ready = 1;
+    }
+    return 0;
+}
+
+int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
+    if (wamr_ensure(err, errsz) != 0) return -1;
+    FILE *f = fopen(mod->wasm_path, "rb");
+    if (!f) { snprintf(err, errsz, "cannot read %s", mod->wasm_path); return -1; }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n <= 0 || n > 8 * 1024 * 1024) { fclose(f); snprintf(err, errsz, "wasm file missing or larger than 8MiB"); return -1; }
+    uint8_t *buf = malloc((size_t)n);
+    if (!buf || fread(buf, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(buf); snprintf(err, errsz, "cannot read wasm file"); return -1; }
+    fclose(f);
+    RmWasm *w = calloc(1, sizeof *w);
+    if (!w) { free(buf); snprintf(err, errsz, "out of memory"); return -1; }
+    w->owner = mod;
+    w->raw = buf;
+    char e[256] = "";
+    w->mod = wasm_runtime_load(buf, (uint32_t)n, e, sizeof e);
+    if (!w->mod) { snprintf(err, errsz, "load: %.200s", e); free(buf); free(w); return -1; }
+    w->inst = wasm_runtime_instantiate(w->mod, 64 * 1024, 64 * 1024, e, sizeof e);
+    if (!w->inst) { wasm_runtime_unload(w->mod); free(buf); snprintf(err, errsz, "instantiate: %.200s", e); free(w); return -1; }
+    w->env = wasm_runtime_create_exec_env(w->inst, 64 * 1024);
+    if (!w->env) { wasm_runtime_deinstantiate(w->inst); wasm_runtime_unload(w->mod); free(buf); snprintf(err, errsz, "exec env failed"); free(w); return -1; }
+    mod->wasm_priv = w;
+    g_wasm = w;
+    wasm_function_inst_t init = wasm_runtime_lookup_function(w->inst, "rmod_init");
+    if (!init) {
+        char dbg[240];
+        snprintf(dbg, sizeof dbg, "lookup rmod_init failed; module=%p inst=%p exports=%u on_hit=%p", (void *)w->mod, (void *)w->inst,
+                 (unsigned)wasm_runtime_get_export_count(w->mod), (void *)wasm_runtime_lookup_function(w->inst, "on_hit"));
+        rm_host_log(mod, 0, dbg);
+        snprintf(err, errsz, "missing export rmod_init"); rm_wasm_close(mod); return -1;
+    }
+    uint32_t argv[4] = {0, 0, 0, 0};
+    if (!wasm_runtime_call_wasm(w->env, init, 0, argv)) {
+        const char *ex = wasm_runtime_get_exception(w->inst);
+        snprintf(err, errsz, "rmod_init trap: %.200s", ex ? ex : "?");
+        rm_wasm_close(mod);
+        return -1;
+    }
+    if (argv[0] != 0) { snprintf(err, errsz, "rmod_init returned %u", argv[0]); rm_wasm_close(mod); return -1; }
+    for (int i = 0; i < w->npending; i++) {
+        RmWasPending *q = &w->pending[i];
+        void *wfn = rm_wasm_lookup(mod, q->fn);
+        if (!wfn) { snprintf(err, errsz, "wasm export '%s' not found", q->fn); rm_wasm_close(mod); return -1; }
+        int h = 0;
+        int rc = q->kind == 1 ? rm_host_wasm_hook_add(mod, q->name, q->phase, q->priority, wfn, q->flags, &h)
+                              : rm_host_wasm_event_add(mod, q->name, q->priority, wfn, &h);
+        if (rc != 0) { snprintf(err, errsz, "%.200s", rm_host_last_error()); rm_wasm_close(mod); return -1; }
+    }
+    return 0;
+}
+
+void rm_wasm_close(RmMod *mod) {
+    RmWasm *w = (RmWasm *)mod->wasm_priv;
+    if (!w) return;
+    if (g_wasm == w) g_wasm = NULL;
+    if (w->env) wasm_runtime_destroy_exec_env(w->env);
+    if (w->inst) wasm_runtime_deinstantiate(w->inst);
+    if (w->mod) wasm_runtime_unload(w->mod);
+    free(w->raw);
+    free(w);
+    mod->wasm_priv = NULL;
+}
+
+void *rm_wasm_lookup(RmMod *mod, const char *export_name) {
+    RmWasm *w = (RmWasm *)mod->wasm_priv;
+    if (!w || !w->inst || !export_name) return NULL;
+    void *f = (void *)wasm_runtime_lookup_function(w->inst, export_name);
+    if (!f) {
+        char b[256];
+        uint32_t n = wasm_runtime_get_export_count(w->mod), off = 0;
+        off += snprintf(b + off, sizeof b - off, "wasm lookup '%s' failed; exports:", export_name);
+        for (uint32_t i = 0; i < n && off + 70 < sizeof b; i++) {
+            wasm_export_t e;
+            memset(&e, 0, sizeof e);
+            wasm_runtime_get_export_type(w->mod, (int32_t)i, &e);
+            off += snprintf(b + off, sizeof b - off, " %s(k%d)", e.name ? e.name : "?", (int)e.kind);
+        }
+        void *r2 = (void *)wasm_runtime_lookup_function(w->inst, "rmod_init");
+        snprintf(b + strlen(b), sizeof b - strlen(b), "; rmod_init=%p", r2);
+        rm_host_log(mod, 0, b);
+    }
+    return f;
+}
+
+static int wasm_call(RmWasm *w, void *fn, uint32_t arg, uint32_t *ret, char *err, size_t errsz) {
+    // WAMR needs a per-thread signal env on every thread that executes wasm (hooks/events run on the game thread).
+    wasm_runtime_init_thread_env();
+    g_wasm = w;
+    uint32_t argv[4] = {arg, 0, 0, 0};
+    if (!wasm_runtime_call_wasm(w->env, (wasm_function_inst_t)fn, 1, argv)) {
+        const char *ex = wasm_runtime_get_exception(w->inst);
+        snprintf(err, errsz, "%.240s", ex ? ex : "trap");
+        return -1;
+    }
+    if (ret) *ret = argv[0];
+    return 0;
+}
+
+int rm_wasm_call_hook(RmMod *mod, void *fn, uint32_t call_id, int point_id, char *err, size_t errsz) {
+    (void)point_id;
+    RmWasm *w = (RmWasm *)mod->wasm_priv;
+    if (!w || !fn) { snprintf(err, errsz, "wasm function missing"); return -1; }
+    return wasm_call(w, fn, call_id, NULL, err, errsz);
+}
+
+int rm_wasm_call_event(RmMod *mod, void *fn, int kind, char *err, size_t errsz) {
+    RmWasm *w = (RmWasm *)mod->wasm_priv;
+    if (!w || !fn) { snprintf(err, errsz, "wasm function missing"); return -1; }
+    return wasm_call(w, fn, (uint32_t)kind, NULL, err, errsz);
+}
+
+#else  // !RM_USE_WAMR
+
+int rm_wasm_available(void) { return 0; }
+int rm_wasm_init(RmMod *mod, char *err, size_t errsz) { (void)mod; snprintf(err, errsz, "WASM backend not built on this platform (Linux desktop only for now)"); return -1; }
+void rm_wasm_close(RmMod *mod) { (void)mod; }
+void *rm_wasm_lookup(RmMod *mod, const char *n) { (void)mod; (void)n; return NULL; }
+int rm_wasm_call_hook(RmMod *mod, void *fn, uint32_t c, int p, char *err, size_t n) { (void)mod; (void)fn; (void)c; (void)p; snprintf(err, n, "WASM backend not built"); return -1; }
+int rm_wasm_call_event(RmMod *mod, void *fn, int k, char *err, size_t n) { (void)mod; (void)fn; (void)k; snprintf(err, n, "WASM backend not built"); return -1; }
+
+#endif

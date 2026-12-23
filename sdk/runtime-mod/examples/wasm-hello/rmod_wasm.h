@@ -1,0 +1,35 @@
+// Guest-side ABI for Runtime Mods WASM modules (Phase 2 MVP; clang --target=wasm32 freestanding).
+// Import module "rm"; callback exports are looked up by name:
+//   rmod_init() -> i32 (0 ok; non-zero = load error)
+//   hook callbacks: fn(i32 call_id)   (use rm_call_* inside)
+//   event callbacks: fn(i32 kind)     (1 = host.frame, 2 = host.settings_save)
+// Strings are (ptr, len) pairs into the module's linear memory (read-only, copied by the host).
+#ifndef RMOD_WASM_H
+#define RMOD_WASM_H
+#define RM_IMPORT(name) __attribute__((import_module("rm"), import_name(name)))
+#define RM_EXPORT(name) __attribute__((export_name(name)))
+RM_IMPORT("rm_log") extern void rm_log(int level, const char *msg, int len);
+RM_IMPORT("rm_notify") extern void rm_notify(const char *title, int tlen, const char *text, int xlen);
+RM_IMPORT("rm_setting_bool") extern int rm_setting_bool(const char *id, int il, const char *page, int pl, const char *key, int kl,
+                                                        const char *label, int ll, const char *help, int hl, int def);
+RM_IMPORT("rm_setting_int") extern int rm_setting_int(const char *id, int il, const char *page, int pl, const char *key, int kl,
+                                                      const char *label, int ll, const char *help, int hl, int def);
+RM_IMPORT("rm_config_get_bool") extern int rm_config_get_bool(const char *key, int kl);
+RM_IMPORT("rm_config_get_int") extern int rm_config_get_int(const char *key, int kl);
+RM_IMPORT("rm_hook_add") extern int rm_hook_add(const char *point, int pl, int phase, int priority, const char *fn, int fl, int flags);
+RM_IMPORT("rm_event_add") extern int rm_event_add(const char *name, int nl, int priority, const char *fn, int fl);
+RM_IMPORT("rm_call_arg") extern int rm_call_arg(int call_id, int index);
+RM_IMPORT("rm_call_set_arg") extern int rm_call_set_arg(int call_id, int index, int value);
+RM_IMPORT("rm_call_result") extern int rm_call_result(int call_id);
+RM_IMPORT("rm_call_set_result") extern int rm_call_set_result(int call_id, int value);
+RM_IMPORT("rm_call_next") extern int rm_call_next(int call_id);
+RM_IMPORT("rm_call_skip") extern int rm_call_skip(int call_id, int value);
+RM_IMPORT("rm_mod_loaded") extern int rm_mod_loaded(const char *id, int il);
+RM_IMPORT("rm_point_addr") extern int rm_point_addr(const char *name, int nl);
+#define RM_BEFORE 1
+#define RM_AROUND 2
+#define RM_AFTER 3
+#define RM_REPLACE 4
+#define RM_HOOK_OVERRIDE 1
+#define RM_STR(s) s, (int)(sizeof(s) - 1)
+#endif
