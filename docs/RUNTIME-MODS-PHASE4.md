@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 18：基准复验（无头，已落地）**：`make bench-runtime-mod`（2026-12-24）：baseline original 2.6 ns/call；BEFORE Lua ×1 **81.0**、×2 **153.4**；AROUND Lua call_next ×1 **124.1**、×2 **291.1**；AROUND native ×1 **47.9**、native+Lua **164.5** ns/call（stub dispatch；不含 Forge detour）。与早期（Lua AROUND 195 / native 120）相比无回退/更快；本轮未启动真实游戏（`bench-hooks-game` 属真实游戏基准，留待批量实机轮）。
 - **P4 目标轮 17：泄漏/基线复验（已落地）**：
   - `list_scan` 改为调用方分配/释放（移除 `__thread` 静态 64KiB 缓冲，避免退出时驻留）；`make leak-runtime-mod`（`RM_TEST_SKIP_WASM=1`）：**385 checks / 0 failures**、**0 errors**、`definitely/indirectly/possibly lost = 0`；`still reachable: 3,821 bytes in 8 blocks`（native 探针 `dlopen/dlclose` 的 loader 残留；非泄漏；此前无 native 探针时为 0）。`make test-runtime-mod` **461 checks** 双后端；`make test-rmod-sdk`（含 `f1-page` 等 8 示例）0 error/0 warning。
   - 文档如实记录 still-reachable 变化；后续如需恢复 0 bytes at exit 可在 `close_native` 后检查 `dlclose`/loader 保留（低优先级）。
