@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 16：真实 save 布局调查（标题界面探针，一次启动）**：真实游戏标题界面 `manager=0x19ad2350` 可读，但 `mgr+0x1c/0x38/0x3c/0x50..0x84/0xf8/0x1d0/0x1d4` **全部为 0**（装备各表未初始化，`lookup(7,1/2/3)` 全返回 0/`piece not found`）；证明必须读入存档/进入游戏后 `manager` 表才可用，`lookup` 返回布局的真实确认只能由项目方用 save 跑 `scripts/validate_mod_weapon.sh`。已把 `manager` 表字段 + `[p]/[p+0x64]` 快照加入探针日志，便于项目方回报；本次未新增代码/测试（461 checks 不变）。
 - **P4 目标轮 15：枚举分页（已落地）**：Lua `rm.romfs_list(dir [, offset [, max]])`、`rm.asset_list(...)`、`rm.data_list(...)` 支持 offset/max 分页（`max` 默认 256、上限 4096；原 `(*, 256)` 调用不变）；native/WASM 的 `*_list_count/at` 本就按 index 取，可直接分页。测试：`romfs-test` 增加 `list('nativeNX',1,1)` → `nativeNX/sub/a.txt`、`list('nativeNX',9,4)` → 空；`test-runtime-mod` **461 checks** 双后端。
 - **P4 目标轮 14：WASM C slot 夹具**：WASM `content_c.h` 两阶段 direct `0x7f01` + slot `0x7f02`（`0xCAFEBABE`）；WASM 单实例限制记录。
 - **P4 目标轮 14：WASM C slot 夹具 + 单实例限制记录（已落地）**：

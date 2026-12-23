@@ -55,6 +55,17 @@ rm.hook('game.update', rm.AROUND, 0, function(call)
     return
   end
   log(string.format('local_player kind=%s id=0x%x class=%s piece=0x%x', tostring(p.kind), p.id or 0, tostring(p.class), p.piece or 0))
+  local mgr = content.manager()
+  if mgr then
+    local f = {}
+    for _, off in ipairs({0x1c, 0x38, 0x5c, 0x60, 0x1d4}) do
+      local v = rm.guest_read_u32(mgr + off) or 0
+      local extra = ''
+      if v ~= 0 then extra = string.format('([p]=0x%x [p+0x64]=0x%x)', rm.guest_read_u32(v) or 0, rm.guest_read_u32(v + 0x64) or 0) end
+      f[#f + 1] = string.format('+0x%x=0x%x%s', off, v, extra)
+    end
+    log('manager=0x' .. string.format('%x', mgr) .. ' ' .. table.concat(f, ' '))
+  end
   local ptr, lerr = content.lookup(7, 0x7f01)
   if ptr then
     local w0 = rm.guest_read_u32(ptr) or 0

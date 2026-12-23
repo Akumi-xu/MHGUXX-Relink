@@ -14,6 +14,9 @@ scripts/validate_mod_weapon.sh --save-dir /path/to/save --seconds 40
 - `3`：没有本地猎人（无 save/标题界面）——本环境当前结果（见日志 `local_player unavailable: local player not loaded`）；
 - `1`：其它失败（看 `run dir` 里的 `log.txt`）。
 
+## 本环境探测结果（2026-12-24，标题界面）
+`manager=0x19ad2350` 可读，但 `mgr+0x1c/0x38/0x3c/0x50..0x84/0xf8/0x1d0/0x1d4` 全为 0，`lookup(7,1/2/3)` 均返回 0（`piece not found`）：装备各表在标题界面尚未初始化，**必须读档/进入游戏后才会填充**，因此真实 `lookup` 布局只能由项目方用 save 验证。探针现在会记录 `manager=... +0x1c=... +0x38=... +0x5c=... +0x60=... +0x1d4=...` 及非零表指针的 `[p]`、`[p+0x64]`，请连同 `lookup` words 一起回报。
+
 ## 请项目方确认/回报
 1. `mod-weapon-verify: local_player ...`、`lookup(7,0x7f01)=0x... words=...`、`equipped=true` 是否出现；
 2. 原生装备/道具界面：Relink Blade 是否以基础武器（Great Sword）名称/图标显示、还是空白/未知；装备后模型、攻击动作、伤害数值（`patch` 当前只证明 clone 数据可改，真实数值字段偏移未验证；若 `lookup` 返回的是对象槽指针而非对象本体，`patches` 的语义需按日志 words 调整——见 `docs/RUNTIME-MODS-PHASE4.md` 目标轮 9 记录）；
