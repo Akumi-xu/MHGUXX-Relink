@@ -4,7 +4,7 @@
 
 ## 0. 进入 P3 前的已知缺口（不阻塞 P3 启动）
 
-1. **AOT**：受 LLVM 版本阻塞（WAMR 2.3 wamrc 需 LLVM 18/19；系统 LLVM 23 API 不兼容，见 Phase2 §1.2）；当前桌面用 Fast-JIT、Android interp。
+1. **AOT**：已用官方预编译 `wamrc` 2.3.0 接入（`fetch_wamrc.sh`）；桌面 Fast-JIT + AOT、Android AOT 运行时均已构建；移动端实机验证待设备（见 Phase2 §1.2）。
 2. **移动端实机**：Android arm64 交叉构建通过、APK 产出；无设备/模拟器未实机运行；OHOS 无工具链（外部阻塞）；Android x86_64 未重编。
 3. **指令级钩子**：BEFORE/AFTER/skip 已落地；动态 ranges（不占共享 `interp_fns` 槽）与按 PC 截断块/JIT 集成未做（有钩子时全进程绕 JIT）。
 4. **自定义 UI**：仅文本/按钮面板；滑块/复选框/列表/输入框、每面板位置/大小持久化、动态顶层 tab、浮窗层级未做。
@@ -38,7 +38,7 @@
 
 ## 2. 里程碑
 
-- **P3.0（本轮启动）**：`RUNTIME-MODS-PHASE3.md` + `RUNTIME-MOD-AUTHORING.md` + `rmod_pack.py` + 示例（ui-panel、game-events）+ 测试；`rmod_check` 支持 `game.*` 事件。
+- **P3.0（本轮启动）**：`RUNTIME-MODS-PHASE3.md` + `RUNTIME-MOD-AUTHORING.md` + `rmod_pack.py` + 示例（ui-panel、game-events）+ 测试；`rmod_check` 支持 `game.*` 事件；**AOT 用预编译 wamrc 接入**（`fetch_wamrc.sh` + manifest `aot_*` + 316 checks + 真实游戏 backend=aot + Android APK 重建）。
 - **P3.1**：`rmod_new.py` 脚手架 + 更多示例 + WASM Rust/Zig 模板；仓库索引/安装器原型。
 - **P3.2**：ed25519 签名 + 发布清单/审核工具；CI 化 `test-runtime-mods`。
 - **P3.3**：Lua-on-WASM 评估报告 + `engine_modules` 评估结论。

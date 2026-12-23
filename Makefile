@@ -75,6 +75,7 @@ RM_WASM ?= $(if $(filter linux android,$(PLATFORM)),1,0)
 ifeq ($(RM_WASM),1)
   WAMR_ROOT    := third_party/wamr
   WAMR_BUILD   := $(O)/wamr-build
+  WAMRC        ?= $(firstword $(wildcard ../.work/phase0/wamrc/wamrc third_party/wamr/wamrc/wamrc third_party/wamr/wamrc/wamrc.exe))
   WAMR_INC     := -I$(WAMR_ROOT)/core/iwasm/include
   RM_WASM_DEF  := -DRM_USE_WAMR=1
   ifeq ($(PLATFORM),android)
@@ -420,6 +421,7 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame -Wl,--export=on_nop tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-patch
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_patch_mod.c -o $(O)/runtime-mod-test/mods/wasm-patch/mod.wasm
+	@if [ -n "$(WAMRC)" ] && [ -x "$(WAMRC)" ]; then mkdir -p $(O)/runtime-mod-test/mods/wasm-aot && cp $(O)/runtime-mod-test/mods/wasm-test/mod.wasm $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm && "$(WAMRC)" -o $(O)/runtime-mod-test/mods/wasm-aot/mod.aot $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm >/dev/null; echo "wasm-aot built with $(WAMRC)"; else echo "WAMRC not found: AOT test skipped"; fi
 endif
 	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
@@ -528,12 +530,12 @@ ifeq ($(PLATFORM),android)
 # checks need WAMR's HW bound-check signal handler disabled, as on the desktop.
 $(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/android/CMakeLists.txt $(WAMR_ROOT)/build-scripts/runtime_lib.cmake
 	@mkdir -p $(WAMR_BUILD)
-	ANDROID_NDK_LATEST_HOME=$(NDK) ANDROID_HOME=$(ANDROID_SDK) cmake -S $(WAMR_ROOT)/product-mini/platforms/android -B $(WAMR_BUILD) -DCMAKE_TOOLCHAIN_FILE=$(NDK)/build/cmake/android.toolchain.cmake -DANDROID_ABI=$(ABI) -DANDROID_PLATFORM=android-$(API) -DANDROID_STL=c++_static -DWAMR_BUILD_TARGET=$(if $(filter arm64-v8a,$(ABI)),AARCH64,X86_64) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=0 -DWAMR_BUILD_AOT=0 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_DISABLE_HW_BOUND_CHECK=1 -DWAMR_DISABLE_STACK_HW_BOUND_CHECK=1 -DCMAKE_C_FLAGS="-DAPP_THREAD_STACK_SIZE_DEFAULT=1048576 -DAPP_THREAD_STACK_SIZE_MIN=24576" > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
+	ANDROID_NDK_LATEST_HOME=$(NDK) ANDROID_HOME=$(ANDROID_SDK) cmake -S $(WAMR_ROOT)/product-mini/platforms/android -B $(WAMR_BUILD) -DCMAKE_TOOLCHAIN_FILE=$(NDK)/build/cmake/android.toolchain.cmake -DANDROID_ABI=$(ABI) -DANDROID_PLATFORM=android-$(API) -DANDROID_STL=c++_static -DWAMR_BUILD_TARGET=$(if $(filter arm64-v8a,$(ABI)),AARCH64,X86_64) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=0 -DWAMR_BUILD_AOT=1 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_DISABLE_HW_BOUND_CHECK=1 -DWAMR_DISABLE_STACK_HW_BOUND_CHECK=1 -DCMAKE_C_FLAGS="-DAPP_THREAD_STACK_SIZE_DEFAULT=1048576 -DAPP_THREAD_STACK_SIZE_MIN=24576" > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
 else
 $(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/linux/CMakeLists.txt $(WAMR_ROOT)/core/iwasm/fast-jit/iwasm_fast_jit.cmake $(WAMR_ROOT)/core/deps/asmjit/CMakeLists.txt
 	@mkdir -p $(WAMR_BUILD)
-	cmake -S $(WAMR_ROOT)/product-mini/platforms/linux -B $(WAMR_BUILD) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=1 -DWAMR_BUILD_LAZY_JIT=0 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_DISABLE_HW_BOUND_CHECK=1 -DWAMR_DISABLE_STACK_HW_BOUND_CHECK=1 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_BUILD_AOT=0 -DWAMR_BUILD_SPEC_TEST=0 -DFETCHCONTENT_SOURCE_DIR_ASMJIT=$(abspath $(WAMR_ROOT)/core/deps/asmjit) -DCMAKE_C_FLAGS="-DAPP_THREAD_STACK_SIZE_DEFAULT=1048576 -DAPP_THREAD_STACK_SIZE_MIN=24576" > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
+	cmake -S $(WAMR_ROOT)/product-mini/platforms/linux -B $(WAMR_BUILD) -DCMAKE_BUILD_TYPE=Release -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_JIT=1 -DWAMR_BUILD_LAZY_JIT=0 -DWAMR_BUILD_LIBC_WASI=0 -DWAMR_DISABLE_HW_BOUND_CHECK=1 -DWAMR_DISABLE_STACK_HW_BOUND_CHECK=1 -DWAMR_BUILD_LIBC_BUILTIN=0 -DWAMR_BUILD_AOT=1 -DWAMR_BUILD_SPEC_TEST=0 -DFETCHCONTENT_SOURCE_DIR_ASMJIT=$(abspath $(WAMR_ROOT)/core/deps/asmjit) -DCMAKE_C_FLAGS="-DAPP_THREAD_STACK_SIZE_DEFAULT=1048576 -DAPP_THREAD_STACK_SIZE_MIN=24576" > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
 endif
 $(O)/rt/runtime_mod_wasm.o: $(WAMR_LIB)

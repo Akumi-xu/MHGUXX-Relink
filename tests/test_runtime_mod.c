@@ -1072,6 +1072,46 @@ static void test_memory_patches(void) {
 #endif
 
 #if defined(__linux__)
+static void test_wasm_aot(void) {
+    printf("\n== WASM AOT (wamrc .aot loaded via aot_x86_64=) ==\n");
+    if (access("obj/runtime-mod-test/mods/wasm-aot/mod.aot", F_OK) != 0) {
+        printf("(wasm-aot/mod.aot not built: wamrc missing; AOT test skipped)\n");
+        return;
+    }
+    mod("wasm-aot", "kind = wasm\nwasm = mod.wasm\naot_x86_64 = mod.aot\n[dependencies]\ndep-lib = >=2.0.0\n", "");
+    const char *ids[] = {"wasm-aot", "dep-lib"};
+    const char *want[] = {"dep-lib", "wasm-aot"};
+    start(ids, 2);
+    printf("wasm-aot: loaded=%d failed=%d err=%s order=[%s,%s]\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), runtime_mods_loaded_id(0) ? runtime_mods_loaded_id(0) : "-",
+           runtime_mods_loaded_id(1) ? runtime_mods_loaded_id(1) : "-");
+    CHECK(runtime_mods_loaded_count() == 2);
+    CHECK(runtime_mods_failed_count() == 0);
+    CHECK(order_is(want, 2));
+    CHECK(runtime_mods_setting_count() == 7);
+    CHECK(runtime_mods_hook_count() == 2);
+    CHECK(runtime_mods_event_count() == 2);
+    CHECK(runtime_mods_insn_count() == 1);
+    Rows b;
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 0, collect, &b);
+    CHECK(row_value_is(row_find(&b, "rm.wasm-aot.flag"), "On"));
+    CHECK(row_value_is(row_find(&b, "rm.wasm-aot.note"), "Hunter"));
+    g_original_calls = 0;
+    uint32_t r = hit_call(5, 3, 2);
+    printf("wasm-aot hit(5,3,2) => %u (expected 25), errors=%d\n", r, runtime_mods_error_count("wasm-aot"));
+    CHECK(r == 25);
+    CHECK(runtime_mods_error_count("wasm-aot") == 0);
+    g_notify_count = 0;
+    runtime_mods_frame(0.016f);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm") && !strcmp(g_notice_text, "host.frame"));
+    uint32_t ur = update_call();
+    printf("wasm-aot guest_call game.reaction.rank(0) => %u (expected 7)\n", ur);
+    CHECK(ur == 7);
+    CHECK(runtime_mods_error_count("wasm-aot") == 0);
+    stop();
+}
+
 static void test_wasm(void) {
     printf("\n== WASM (kind=wasm, WAMR 2.3.0): dependency + F1 rows + AROUND hook + event ==\n");
     mod("wasm-test", "kind = wasm\nwasm = mod.wasm\n[dependencies]\ndep-lib = >=2.0.0\n", "");
@@ -1293,6 +1333,7 @@ int main(int argc, char **argv) {
 #if defined(__linux__)
     test_memory_patches();
     test_wasm();
+    test_wasm_aot();
 #endif
     test_manifest_and_optin();
 

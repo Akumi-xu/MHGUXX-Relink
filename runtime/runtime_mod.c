@@ -2447,7 +2447,7 @@ typedef struct {
 } RmDep;
 
 typedef struct {
-    char id[32], name[64], version[16], kind[16], lua[128], native[128], wasm[128], engine[16];
+    char id[32], name[64], version[16], kind[16], lua[128], native[128], wasm[128], aot[128], aot_x86_64[128], aot_aarch64[128], engine[16];
     uint32_t api;
     uint64_t memory_max, instruction_limit;
     int timeout_ms;
@@ -2778,6 +2778,9 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
         else if (!strcmp(k, "lua")) snprintf(mf->lua, sizeof mf->lua, "%s", v);
         else if (!strcmp(k, "native")) snprintf(mf->native, sizeof mf->native, "%s", v);
         else if (!strcmp(k, "wasm")) snprintf(mf->wasm, sizeof mf->wasm, "%s", v);
+        else if (!strcmp(k, "aot")) snprintf(mf->aot, sizeof mf->aot, "%s", v);
+        else if (!strcmp(k, "aot_x86_64")) snprintf(mf->aot_x86_64, sizeof mf->aot_x86_64, "%s", v);
+        else if (!strcmp(k, "aot_aarch64")) snprintf(mf->aot_aarch64, sizeof mf->aot_aarch64, "%s", v);
         else if (!strcmp(k, "engine")) snprintf(mf->engine, sizeof mf->engine, "%s", v);
         else if (!strcmp(k, "api")) mf->api = (uint32_t)strtoul(v, NULL, 10);
         else if (!strcmp(k, "game")) { game_seen = 1; if (strcmp(v, RM_GAME_VERSION)) { snprintf(err, errsz, "game version '%s' is not %s", v, RM_GAME_VERSION); free(buf); return -1; } }
@@ -2799,6 +2802,28 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
     if (ver_parse(mf->version, &(RmVer){0}) != 0) { snprintf(err, errsz, "invalid version '%s' (use MAJOR.MINOR.PATCH[-pre])", mf->version); return -1; }
     if (mf->memory_max && mf->memory_max < 64 * 1024) mf->memory_max = 64 * 1024;
     if (mf->memory_max > 256ull * 1024 * 1024) mf->memory_max = 256ull * 1024 * 1024;
+    return 0;
+}
+
+// AOT: an arch-specific .aot (aot_x86_64/aot_aarch64, or a single-arch generic aot) is preferred on its host arch;
+// otherwise fall back to the portable .wasm. AOT is compiled by wamrc 2.3.0 for the same WAMR version/ABI.
+static const char *wasm_select(const RmManifest *mf, int *is_aot) {
+    if (is_aot) *is_aot = 0;
+#if defined(__x86_64__) || defined(_M_X64)
+    if (mf->aot_x86_64[0]) { if (is_aot) *is_aot = 1; return mf->aot_x86_64; }
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    if (mf->aot_aarch64[0]) { if (is_aot) *is_aot = 1; return mf->aot_aarch64; }
+#endif
+    if (mf->aot[0]) { if (is_aot) *is_aot = 1; return mf->aot; }
+    if (mf->wasm[0]) return mf->wasm;
+    return NULL;
+}
+static int check_modfile(const char *dir, const char *rel, char *err, size_t errsz) {
+    if (strchr(rel, '/') || strchr(rel, '\\') || strstr(rel, "..")) { snprintf(err, errsz, "invalid module path '%s'", rel); return -1; }
+    char lp[PATH_MAX];
+    snprintf(lp, sizeof lp, "%s/%s", dir, rel);
+    struct stat st;
+    if (stat(lp, &st) != 0 || !S_ISREG(st.st_mode)) { snprintf(err, errsz, "missing %s", rel); return -1; }
     return 0;
 }
 
@@ -2827,11 +2852,10 @@ static int parse_mod(const char *id, RmManifest *mf, char *err, size_t errsz) {
         struct stat st;
         if (stat(lp, &st) != 0 || !S_ISREG(st.st_mode)) { snprintf(err, errsz, "missing %s", mf->native); return -1; }
     } else {
-        if (!mf->wasm[0] || strchr(mf->wasm, '/') || strchr(mf->wasm, '\\') || strstr(mf->wasm, "..")) { snprintf(err, errsz, "invalid wasm module path"); return -1; }
-        char lp[PATH_MAX];
-        snprintf(lp, sizeof lp, "%s/%s", dir, mf->wasm);
-        struct stat st;
-        if (stat(lp, &st) != 0 || !S_ISREG(st.st_mode)) { snprintf(err, errsz, "missing %s", mf->wasm); return -1; }
+        if (!wasm_select(mf, NULL)) { snprintf(err, errsz, "wasm or aot module required (wasm= / aot= / aot_x86_64= / aot_aarch64=)"); return -1; }
+        const char *rels[4] = {mf->wasm, mf->aot, mf->aot_x86_64, mf->aot_aarch64};
+        for (int i = 0; i < 4; i++)
+            if (rels[i][0] && check_modfile(dir, rels[i], err, errsz) != 0) return -1;
     }
     return 0;
 }
@@ -2943,8 +2967,12 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     m->is_native = !strcmp(mf->kind, "native");
     m->is_wasm = !strcmp(mf->kind, "wasm");
     if (m->is_native) snprintf(m->native_path, sizeof m->native_path, "%s/%s", m->dir, mf->native);
-    else if (m->is_wasm) snprintf(m->wasm_path, sizeof m->wasm_path, "%s/%s", m->dir, mf->wasm);
-    else snprintf(m->lua_path, sizeof m->lua_path, "%s/%s", m->dir, mf->lua);
+    else if (m->is_wasm) {
+        int aot = 0;
+        const char *sel = wasm_select(mf, &aot);
+        m->wasm_aot = aot;
+        snprintf(m->wasm_path, sizeof m->wasm_path, "%s/%s", m->dir, sel ? sel : mf->wasm);
+    } else snprintf(m->lua_path, sizeof m->lua_path, "%s/%s", m->dir, mf->lua);
     snprintf(m->engine, sizeof m->engine, "%s", mf->engine);
     m->jit = mf->jit;
     m->memory_max = mf->memory_max;
@@ -2963,7 +2991,7 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     if (m->is_native)
         LOG("[rm] loaded %s (%s %s) kind=native\n", m->id, m->name, m->version);
     else if (m->is_wasm)
-        LOG("[rm] loaded %s (%s %s) kind=wasm\n", m->id, m->name, m->version);
+        LOG("[rm] loaded %s (%s %s) kind=wasm backend=%s\n", m->id, m->name, m->version, m->wasm_aot ? "aot" : "wasm");
     else
         LOG("[rm] loaded %s (%s %s) kind=lua backend=%s jit=%s\n", m->id, m->name, m->version, rm_lua_backend_name(),
             !strcmp(rm_lua_backend_name(), "luajit") ? ((m->jit == 0) ? "off" : "on") : "n/a");

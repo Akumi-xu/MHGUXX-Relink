@@ -22,12 +22,13 @@
 - Android 侧 `RM_WASM=1`（`product-mini/platforms/android` + NDK toolchain）；**interp-only**（fast-jit 仅 x86-64）；WAMR 同样禁用 HW bound check + 1MiB 线程栈；`libmain.so` 链接 `obj-android/<abi>/wamr-build/libvmlib.a`。
 - **未做/受限**：无 Android 设备/模拟器（`adb devices` 空），未实机跑 WASM；x86_64 ABI 未重编；OHOS 无工具链（外部阻塞）；Android AOT 未接。
 
-## 1.2 AOT（`wamrc`）— 当前阻塞
+## 1.2 AOT（`wamrc`）— 已接入（预编译 `wamrc` 2.3.0）
 
-- 目标：`wamrc` 把 `.wasm` 预编译为 `.aot`，`kind=wasm` 直接加载 AOT（移动端/启动性能）。
-- 现状：系统 LLVM 是 **23.1.7**；WAMR 2.3.0 的 `wamr-compiler` 只兼容更早 LLVM（约 18/19）。用 `-DWAMR_BUILD_WITH_CUSTOM_LLVM=1 -DLLVM_DIR=$(llvm-config --cmakedir)` 配置可通过，但编译失败于 LLVM 23 API 变化：`LLVMOrcThreadSafeContextGetContext` 已移除、`llvm::TargetOptions::StackUsageOutput` 改名、`PGOOptions` 构造签名变化、`MCSubtargetInfo` 改为指针等（已试补丁一处，仍有多处）；`wamrc` 未产出。
-- 结论：AOT 需要 **LLVM 18/19 工具链或预编译 `wamrc`**（当前环境无）；`wamr-compiler` 未 vendored、AOT 加载未接。Fast-JIT 已覆盖桌面性能路径；Android 当前 interp-only。
-- 下一步：装 LLVM 18/19 或 vendored `wamrc` 二进制后，接 `WAMR_BUILD_AOT=1` + `.aot` 加载；移动端 AOT（aarch64）同法。
+- **方案**：用 WAMR 官方 2.3.0 预编译 `wamrc`（x86_64 Ubuntu 22.04；78 MB，不提交仓库；`sdk/runtime-mod/fetch_wamrc.sh` 下载并校验 sha256；也可以把 wamrc 放到 `third_party/wamr/wamrc/wamrc`，Makefile 的 `WAMRC` 会自动发现）。`wamrc` 支持 `--target=x86_64` 与 `--target=aarch64`，可交叉出 Android 的 `.aot`。
+- **运行时**：WAMR 桌面与 Android 构建都开 `WAMR_BUILD_AOT=1`（桌面仍带 Fast-JIT；`.wasm` 走 Fast-JIT/解释器，`.aot` 走 AOT 引擎）；`wasm_runtime_load` 按 magic(`\0aot`) 自动识别。**Linux/Android AOT 均已接入**；OHOS/Windows 仍 stub。
+- **manifest**：`kind=wasm` 需要 `wasm = mod.wasm`（可移植 fallback）和/或 `aot = mod.aot`、`aot_x86_64 = ...`、`aot_aarch64 = ...`；运行时按 host 架构优先选 AOT（x86_64→`aot_x86_64`，aarch64→`aot_aarch64`，否则通用 `aot`），没有对应 AOT 时回退 `wasm`；日志 `kind=wasm backend=aot|wasm`。`rmod_check` 校验 wasm magic `\0asm` / AOT magic `\0aot`；`rmod_pack` 会打包 `.aot` 一起分发。
+- **验证**：`test-runtime-mod` **316 checks / 0 failures**（LuaJIT 与 Lua 5.4）：`wasm-aot` 夹具（`wasm=mod.wasm` + `aot_x86_64=mod.aot`，Makefile 在找到 `WAMRC` 时用 wamrc 生成 `.aot`；无 wamrc 时测试自动跳过）验证依赖、F1 行、`game.hit` AROUND、`host.frame`、`game.update`/instruction hook、`guest_call` 均走 AOT；**真实游戏**：`wasm-aot` 日志 `backend=aot`，`wasm insn hook hit` 与 `host.frame` 持续触发、无错误。**Android**：`wamrc --target=aarch64` 产出 `.aot`；APK 用 `WAMR_BUILD_AOT=1` 重新构建成功（148M，`libmain.so` 含 AOT 运行时），**无设备未实机**。
+- **限制**：`.aot` 与架构 + WAMR 版本/ABI 绑定（发布包需按 ABI 附 `.aot` 或保留 `.wasm` fallback）；AOT 功能与 wasm 字节码语义一致；OHOS 无工具链；移动端 AOT 实机验证待设备；wamrc 二进制不入库。
 
 ## 1.3 指令级钩子（Phase 2 MVP，已落地）
 

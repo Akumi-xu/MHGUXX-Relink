@@ -76,8 +76,9 @@
 // Host events: host.frame {name, dt}, host.settings_save {name}. Other names are refused.
 // WASM (kind=wasm), text/custom UI, game.* events, management UI remain Phase 2b/later.
 //
-// WASM layer (Phase 2 MVP, Linux desktop): kind=wasm + wasm=file.wasm; guest ABI in sdk/runtime-mod/wasm/rmod_wasm.h
-// (WAMR 2.3.0, Fast-JIT by default; imports under module "rm"; exports rmod_init, hook fn(i32 call_id), event fn(i32 kind),
+// WASM layer (Phase 2, Linux desktop + Android arm64): kind=wasm + wasm=file.wasm and optional aot/aot_x86_64/
+// aot_aarch64 (wamrc 2.3.0; host arch prefers AOT else wasm; desktop .wasm uses Fast-JIT by default, Android interp/AOT);
+// guest ABI in sdk/runtime-mod/wasm/rmod_wasm.h (WAMR 2.3.0, Fast-JIT by default; imports under module "rm"; exports rmod_init, hook fn(i32 call_id), event fn(i32 kind),
 // action fn()); see docs/RUNTIME-MODS-PHASE2.md and sdk/runtime-mod/wasm/rmod_wasm.h. Supports bool/int/text/float/choice/
 // action F1 rows, hooks/events add/remove/add_addr, config getters, guest bytes/call/scan, managed patches, game_base,
 // mod_version, mod_loaded, point_addr; game.* events for the named points (game.update/hit/monster.*/rank/net/equip)

@@ -43,6 +43,7 @@ struct RmMod {
     // B layer (kind=native): shared library, optional rmod_shutdown, per-mod RmHostApi copy
     int is_native;
     int is_wasm;
+    int wasm_aot;
     void *wasm_priv;
     char wasm_path[PATH_MAX];
     void *native_lib;

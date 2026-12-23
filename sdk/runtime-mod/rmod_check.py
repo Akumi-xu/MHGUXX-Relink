@@ -388,19 +388,22 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
         elif not (mod / entry).is_file():
             errors.append(f"missing Lua entry '{entry}'")
     elif kind == "wasm":
-        wasm = mf.get("wasm", "")
-        if not wasm:
-            errors.append("mod.ini: kind=wasm needs a 'wasm = <module>.wasm' field")
-        elif "/" in wasm or "\\" in wasm or ".." in wasm:
-            errors.append(f"mod.ini: wasm entry '{wasm}' must be a plain file name inside the mod folder")
-        elif not (mod / wasm).is_file():
-            errors.append(f"missing wasm module '{wasm}'")
-        else:
-            try:
-                if (mod / wasm).read_bytes()[:4] != b"\0asm":
-                    errors.append(f"{wasm}: not a WebAssembly binary (bad magic; expected \\0asm)")
-            except OSError:
-                errors.append(f"{wasm}: cannot read")
+        entries = [(k, mf.get(k, "")) for k in ("wasm", "aot", "aot_x86_64", "aot_aarch64") if mf.get(k, "")]
+        if not entries:
+            errors.append("mod.ini: kind=wasm needs wasm = <module>.wasm and/or aot/ aot_x86_64/ aot_aarch64 = <module>.aot")
+        for key, rel in entries:
+            if "/" in rel or "\\" in rel or ".." in rel:
+                errors.append(f"mod.ini: {key} entry '{rel}' must be a plain file name inside the mod folder")
+            elif not (mod / rel).is_file():
+                errors.append(f"missing {key} module '{rel}'")
+            else:
+                try:
+                    magic = (mod / rel).read_bytes()[:4]
+                    want = b"\0aot" if key != "wasm" else b"\0asm"
+                    if magic != want:
+                        errors.append(f"{rel}: bad magic (expected {'\\0aot for AOT' if key != 'wasm' else '\\0asm for wasm'})")
+                except OSError:
+                    errors.append(f"{rel}: cannot read")
     elif kind == "native":
         lib = mf.get("native", "")
         if not lib:

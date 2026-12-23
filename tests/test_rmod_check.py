@@ -197,6 +197,19 @@ class RmodCheckTest(unittest.TestCase):
         e, _ = self.errors(d2)
         self.assertTrue(any("wasm = " in x for x in e), e)
 
+    def test_wasm_aot_mod(self):
+        d = self.make(fields={"kind": "wasm", "lua": None, "wasm": "mod.wasm", "aot_x86_64": "mod.aot"}, lua=None)
+        (d / "mod.wasm").write_bytes(b"\0asm\x01\0\0\0")
+        e, _ = self.errors(d)
+        self.assertTrue(any("missing aot_x86_64" in x for x in e), e)
+        (d / "mod.aot").write_bytes(b"nope")
+        e, _ = self.errors(d)
+        self.assertTrue(any("mod.aot" in x and "bad magic" in x for x in e), e)
+        (d / "mod.aot").write_bytes(b"\0aot\x04\0\0\0")
+        e, w = self.errors(d)
+        self.assertEqual(e, [])
+        self.assertEqual(w, [])
+
     def test_native_mod(self):
         d = self.make(fields={"kind": "native", "lua": None, "native": "libtest.so"}, lua=None)
         e, _ = self.errors(d)
