@@ -2,7 +2,9 @@
 // Import module "rm"; callback exports are looked up by name:
 //   rmod_init() -> i32 (0 ok; non-zero = load error)
 //   hook callbacks: fn(i32 call_id)   (use rm_call_* inside)
-//   event callbacks: fn(i32 kind)     (1 = host.frame, 2 = host.settings_save)
+//   event callbacks: fn(i32 kind)     (1 = host.frame, 2 = host.settings_save, 3 = game.update, 4 = game.hit,
+//                                     5 = game.monster.apply, 6 = game.monster.aggro, 7 = game.reaction.rank,
+//                                     8 = game.net.action, 9 = game.equip.lookup)
 // Strings are (ptr, len) pairs into the module's linear memory (read-only, copied by the host).
 #ifndef RMOD_WASM_H
 #define RMOD_WASM_H

@@ -908,8 +908,8 @@ static const char *event_perm_name(const char *name) {
 
 static int event_add_core(RmMod *mod, const char *name, int priority, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!name || strlen(name) > 39 || !event_perm_name(name)) { set_error("invalid event name"); return -1; }
-    if (strcmp(name, "host.frame") && strcmp(name, "host.settings_save")) {
-        set_error("event '%s' is not emitted in Phase 1 (host.frame, host.settings_save are)", name);
+    if (strcmp(name, "host.frame") && strcmp(name, "host.settings_save") && !point_by_name(name)) {
+        set_error("unknown or unavailable event '%s' (host.frame, host.settings_save, and the named game.* points are)", name);
         return -1;
     }
     if (H->nevents >= RM_MAX_EVENTS) { set_error("too many event subscriptions"); return -1; }
@@ -983,7 +983,10 @@ int runtime_mods_events_drain(void) {
             RmEvent *ev = list[i];
             if (ev->mod->hooks_disabled) continue;
             if (ev->is_wasm) {
-                int kind = !strcmp(name, "host.frame") ? 1 : 2;
+                int kind = !strcmp(name, "host.frame") ? 1 : !strcmp(name, "host.settings_save") ? 2
+                         : !strcmp(name, "game.update") ? 3 : !strcmp(name, "game.hit") ? 4
+                         : !strcmp(name, "game.monster.apply") ? 5 : !strcmp(name, "game.monster.aggro") ? 6
+                         : !strcmp(name, "game.reaction.rank") ? 7 : !strcmp(name, "game.net.action") ? 8 : 9;
                 char err[300] = "";
                 if (rm_wasm_call_event(ev->mod, ev->wfn, kind, err, sizeof err) != 0) {
                     ev->mod->error_count++;
@@ -1034,9 +1037,15 @@ void rm_host_log(RmMod *mod, int level, const char *msg) {
 // ----------------------------------------------------------------------------- hook registry / dispatch
 
 int runtime_mod_hook_has(uint32_t addr) {
-    if (!H->active || !H->nhooks) return 0;
+    if (!H->active) return 0;
     for (int i = 0; i < H->nhooks; i++)
         if (H->hooks[i].active && H->hooks[i].addr == addr) return 1;
+    if (H->nevents) {
+        RmPoint *p = point_by_addr(addr);
+        if (p)
+            for (int i = 0; i < H->nevents; i++)
+                if (H->events[i].active && H->events[i].mod->active && !strcmp(H->events[i].name, p->name)) return 1;
+    }
     return 0;
 }
 
@@ -1424,8 +1433,12 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     int any = 0;
     for (int i = 0; i < H->nhooks; i++)
         if (H->hooks[i].active && H->hooks[i].addr == addr && !mod_skip(H->hooks[i].mod)) { any = 1; break; }
-    if (!any) return;
     RmPoint *p = point_by_addr(addr);
+    int ev_any = 0;
+    if (p)
+        for (int i = 0; i < H->nevents; i++)
+            if (H->events[i].active && H->events[i].mod->active && !mod_skip(H->events[i].mod) && !strcmp(H->events[i].name, p->name)) { ev_any = 1; break; }
+    if (!any && !ev_any) return;
     RmCall call;
     memset(&call, 0, sizeof call);
     call.active = 1;
@@ -1464,6 +1477,10 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     c->r[0] = call.result;
     if (H->call_depth > 0) H->call_depth--;
     call.active = 0;
+    if (ev_any && p) {
+        runtime_mods_events_emit(p->name, 0);
+        runtime_mods_events_drain();
+    }
 }
 
 // ----------------------------------------------------------------------------- guest memory access

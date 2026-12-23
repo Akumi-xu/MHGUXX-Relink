@@ -80,7 +80,8 @@
 // (WAMR 2.3.0, Fast-JIT by default; imports under module "rm"; exports rmod_init, hook fn(i32 call_id), event fn(i32 kind),
 // action fn()); see docs/RUNTIME-MODS-PHASE2.md and sdk/runtime-mod/wasm/rmod_wasm.h. Supports bool/int/text/float/choice/
 // action F1 rows, hooks/events add/remove/add_addr, config getters, guest bytes/call/scan, managed patches, game_base,
-// mod_version, mod_loaded, point_addr; AOT and mobile builds are follow-ups.
+// mod_version, mod_loaded, point_addr; game.* events for the named points (game.update/hit/monster.*/rank/net/equip)
+// are emitted after the point runs (kind 3..9 in WASM). AOT and mobile builds are follow-ups.
 // Native B layer: include runtime/mod_native.h; export rmod_init(const RmHostApi*) (and optional
 // rmod_shutdown / rmod_last_error). API v2 exposes settings bool/int/choice, hooks/call/events, guest u32,
 // mod queries, hook_add_addr (any function entry) and game_base. Still Lua-only in B: text/float/action

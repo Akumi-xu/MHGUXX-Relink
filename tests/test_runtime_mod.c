@@ -455,6 +455,7 @@ static void test_hook_chain(void) {
     CHECK(runtime_mods_loaded_count() == 2);
     CHECK(runtime_mods_hook_count() == 6);
     g_original_calls = 0;
+    g_notify_count = 0;
     uint32_t r = hit_call(5, 3, 2);
     printf("game.hit(5,3,2) => %u (expected 120), originals=%d\n", r, g_original_calls);
     CHECK(r == 120);
@@ -975,7 +976,7 @@ static void test_wasm(void) {
     CHECK(order_is(want, 2));
     CHECK(runtime_mods_setting_count() == 7);  // dep-lib 1 + wasm 6 (bool/int/text/float/choice/action)
     CHECK(runtime_mods_hook_count() == 2);     // game.hit + game.update
-    CHECK(runtime_mods_event_count() == 1);
+    CHECK(runtime_mods_event_count() == 2);    // host.frame + game.hit
     Rows b;
     memset(&b, 0, sizeof b);
     rm_ui_rows(6, 0, collect, &b);
@@ -988,12 +989,15 @@ static void test_wasm(void) {
     CHECK(row_value_is(row_find(&b, "rm.wasm-test.mode"), "High"));
     CHECK(row_find(&b, "rm.wasm-test.action") && row_find(&b, "rm.wasm-test.action")->action);
     g_original_calls = 0;
+    g_notify_count = 0;
     uint32_t r = hit_call(5, 3, 2);
     printf("wasm hook hit(5,3,2) => %u (expected 25), originals=%d, errors=%d\n", r, g_original_calls,
            runtime_mods_error_count("wasm-test"));
     CHECK(r == 25);
     CHECK(g_original_calls == 1);
     CHECK(runtime_mods_error_count("wasm-test") == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm") && !strcmp(g_notice_text, "game.hit"));
+    g_notify_count = 0;
     uint32_t ur = update_call();
     printf("wasm guest_call game.reaction.rank(0) => %u (expected 7)\n", ur);
     CHECK(ur == 7);

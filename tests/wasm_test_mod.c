@@ -30,6 +30,9 @@ RM_EXPORT("on_frame") void on_frame(int kind) {
     if (kind == 1) {
         rm_log(0, RM_STR("wasm host.frame event"));
         rm_notify(RM_STR("wasm"), RM_STR("host.frame"));
+    } else if (kind == 4) {
+        rm_log(0, RM_STR("wasm game.hit event"));
+        rm_notify(RM_STR("wasm"), RM_STR("game.hit"));
     }
 }
 
@@ -58,6 +61,7 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (rm_hook_add(RM_STR("game.update"), RM_AROUND, 10, RM_STR("on_update"), 0) < 1) return 27;
     if (rm_hook_add(RM_STR("game.hit"), RM_AROUND, 10, RM_STR("on_hit"), 0) < 1) return 5;
     if (rm_event_add(RM_STR("host.frame"), 0, RM_STR("on_frame")) < 1) return 6;
+    if (rm_event_add(RM_STR("game.hit"), 0, RM_STR("on_frame")) < 1) return 28;
     int eh = rm_event_add(RM_STR("host.settings_save"), 0, RM_STR("on_frame"));
     if (eh < 1 || rm_event_remove(eh) != 0) return 21;
     rm_log(0, RM_STR("wasm init ok"));
