@@ -114,37 +114,70 @@ function M.register_weapon(opts)
     local id = math.floor(opts.id or 0)
     if id < 1 or id > 0xffff then return nil, "register_weapon: id must be 1..65535 (0xffff)" end
     if id == (opts.base_id or 1) then return nil, "register_weapon: id must differ from base_id" end
+    local layout = opts.layout or "auto"  -- "auto" | "direct" | "slot": what game.equip.lookup returns for this kind
+    local slot_size = math.floor(opts.slot_size or 8)
     local state = {
         id = id, base_id = math.floor(opts.base_id or 1), kind = opts.kind, name = opts.name or ("Mod weapon " .. id),
-        size = math.floor(opts.size or 0x200), patches = opts.patches or {}, clones = {}, hooks = {}, pending = {},
-        errors = 0,
+        size = math.floor(opts.size or 0x200), patches = opts.patches or {}, clones = {}, objects = {}, hooks = {},
+        pending = {}, errors = 0, layout = layout, slot_size = slot_size,
     }
     local function ours(kind, pid)
         if pid ~= id then return false end
         if opts.kind then return kind == opts.kind end
         return M.ADDR.KINDS[kind] == true
     end
+    -- Some lookups return a pointer to an object slot whose first word is the object pointer (e.g. the Great Sword table
+    -- [manager+0x38] + id*8): clone the slot + the object, patch the object, point the slot at the clone. Others return
+    -- the data pointer itself: clone that directly. "auto" guesses from the first word (a plausible aligned pointer).
+    local function slot_like(base)
+        local w0 = r32(base)
+        return w0 ~= nil and w0 ~= 0 and w0 ~= base and (w0 % 4) == 0 and w0 >= 0x100000 and w0 < 0x80000000
+    end
+    local function copy_block(dst, src, n, what)
+        local off = 0
+        while off < n do
+            local k = math.min(256, n - off)
+            local b, e = rm.guest_read_bytes(src + off, k)
+            if not b then return nil, what .. " read failed at +" .. off .. ": " .. tostring(e) end
+            local ok, we = rm.guest_write_bytes(dst + off, b)
+            if not ok then return nil, what .. " write failed at +" .. off .. ": " .. tostring(we) end
+            off = off + k
+        end
+        return true
+    end
     local function clone(kind, base)
         if state.clones[kind] then return state.clones[kind] end
         if not base or base == 0 then return nil, "base weapon lookup returned 0" end
+        local slot = (layout == "slot") or (layout == "auto" and slot_like(base))
+        local obj = base
+        if slot then
+            local p = r32(base)
+            if not p or p == 0 then return nil, "slot pointer at base is 0" end
+            obj = p
+        end
         local data = rm.guest_alloc(state.size)
         if not data then return nil, "guest_alloc failed" end
-        local off = 0
-        while off < state.size do
-            local n = math.min(256, state.size - off)
-            local b, e = rm.guest_read_bytes(base + off, n)
-            if not b then rm.guest_free(data); return nil, "clone read failed at +" .. off .. ": " .. tostring(e) end
-            local ok, we = rm.guest_write_bytes(data + off, b)
-            if not ok then rm.guest_free(data); return nil, "clone write failed at +" .. off .. ": " .. tostring(we) end
-            off = off + n
-        end
+        local ok, err = copy_block(data, obj, state.size, "clone")
+        if not ok then rm.guest_free(data); return nil, err end
         for i, p in ipairs(state.patches) do
-            local ok, e = write_patch(data, p)
-            if not ok then rm.guest_free(data); return nil, "patch " .. i .. ": " .. tostring(e) end
+            local pok, e = write_patch(data, p)
+            if not pok then rm.guest_free(data); return nil, "patch " .. i .. ": " .. tostring(e) end
         end
-        state.clones[kind] = data
-        rm.log("info", "content: cloned base weapon kind=" .. tostring(kind) .. " -> mod id " .. string.format("0x%x", id) .. " data=0x" .. string.format("%x", data))
-        return data
+        local ret = data
+        if slot then
+            local sl = rm.guest_alloc(state.slot_size)
+            if not sl then rm.guest_free(data); return nil, "guest_alloc slot failed" end
+            local sok, serr = copy_block(sl, base, state.slot_size, "slot clone")
+            if not sok then rm.guest_free(data); rm.guest_free(sl); return nil, serr end
+            local w = rm.guest_write_u32(sl, data)
+            if w == nil then rm.guest_free(data); rm.guest_free(sl); return nil, "slot write failed" end
+            state.objects[kind] = data
+            ret = sl
+        end
+        state.clones[kind] = ret
+        rm.log("info", "content: cloned base weapon kind=" .. tostring(kind) .. " -> mod id " .. string.format("0x%x", id) ..
+            " layout=" .. (slot and "slot" or "direct") .. " data=0x" .. string.format("%x", ret))
+        return ret
     end
     state.arg_hook = rm.hook(M.ADDR.LOOKUP, rm.BEFORE, 100, function(call)
         local k = rm.call_arg(call, 1)
@@ -175,6 +208,10 @@ function M.register_weapon(opts)
         for k, p in pairs(state.clones) do
             rm.guest_free(p)
             state.clones[k] = nil
+        end
+        for k, p in pairs(state.objects) do
+            rm.guest_free(p)
+            state.objects[k] = nil
         end
     end
     function state.data(kind)

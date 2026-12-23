@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 12：武器 lookup 布局（slot/object）支持（已落地）**：按 `f_33c208` 发现（kind7 返回 `[manager+0x38]+id*8` 槽指针，槽首 word 为对象指针）：
+  - `content.lua`：`register_weapon{ layout="auto"|"direct"|"slot", slot_size=8 }`；`auto` 用首 word 是否为合理对齐指针（0x100000..0x80000000、!=base）判断；slot 模式下克隆槽 + 对象（`size` 字节）、对**对象**应用 `patches`、把槽首 word 指向克隆对象并返回槽克隆；`unregister` 同时释放槽与对象；日志记录 `layout=slot/direct`。
+  - `content_c.h`：同逻辑 `RC_LAYOUT_AUTO/DIRECT/SLOT`，`rm_content_set_layout(&c, layout, slot_size)`；`rc_slotish` 自动探测；`object_clones` 单独释放。
+  - 测试：新增 `content-slot-test`（假 lookup 返回槽 `0x10000280` → 对象 `0x10000300`，auto → 返回槽克隆、对象 +0x10=`0xCAFEBABE`、+0x20=`SL`）→ `0xCAFEBABE`；原有 `content-test`/`native-weapon`/`wasm-weapon`（direct 假数据首 word `0x5A5A5A5A` → auto 判 direct）保持通过；`test-runtime-mod` **460 checks** 双后端。
+  - 真实 save 行为仍待项目方用 `scripts/validate_mod_weapon.sh` 确认（探针打印 `words` 与 `layout`；若真实返回不是槽/对象两种之一，再按 words 调整）；原生菜单名称/图标、模型/数值表仍未做。
 - **P4 目标轮 11：native/WASM `save_tx_*` + `ui_page`（已落地）**：三后端最后一块对齐：
   - native ABI **v13**：`save_tx_begin/write/delete/commit/discard/status/recover`、`ui_page_add(api,title,fn,user,&h)`；
   - WASM：`rm_ui_page(title,pl,fn,fl)`、`rm_save_tx_begin/write/delete/commit/discard/status/recover`；

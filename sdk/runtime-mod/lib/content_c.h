@@ -36,6 +36,9 @@
 #define RC_MAX_PENDING  8
 #define RC_CLONES       32
 
+#define RC_LAYOUT_AUTO 0    // look at the first word: a plausible aligned pointer means a slot (object pointer inside)
+#define RC_LAYOUT_DIRECT 1  // lookup returns the data pointer itself
+#define RC_LAYOUT_SLOT 2    // lookup returns a slot whose first word is the object pointer
 #define RC_PATCH_U32 0
 #define RC_PATCH_U16 1
 #define RC_PATCH_U8  2
@@ -67,10 +70,12 @@ typedef struct RmContent {
 #else
     const RmHostApi *api;
 #endif
-    unsigned int id, base_id, kind_filter, size;
+    unsigned int id, base_id, kind_filter, size, slot_size;
+    int layout;
     RmContentPatch patches[RC_MAX_PATCHES];
     int npatches;
-    unsigned int clones[RC_CLONES];
+    unsigned int clones[RC_CLONES];   // returned to lookup callers (slot clone in slot layout, object otherwise)
+    unsigned int object_clones[RC_CLONES];  // cloned objects (slot layout)
     RmContentCallKey pending_call[RC_MAX_PENDING];
     unsigned int pending_kind[RC_MAX_PENDING];
     int npending;
@@ -215,21 +220,48 @@ static int rc_write_patch(RmContent *c, unsigned int data, const RmContentPatch 
     return -1;
 }
 
+static int rc_copy(RmContent *c, unsigned int dst, unsigned int src, unsigned int n) {
+    unsigned char tmp[256];
+    for (unsigned int off = 0; off < n;) {
+        unsigned int k = n - off < 256 ? n - off : 256;
+        if (RC_READ(c, src + off, tmp, k) != 0 || RC_WRITE(c, dst + off, tmp, k) != 0) return -1;
+        off += k;
+    }
+    return 0;
+}
+static int rc_slotish(RmContent *c, unsigned int base) {
+    unsigned int w0 = 0;
+    if (rc_read_u32(c, base, &w0) != 0) return 0;
+    return w0 && w0 != base && (w0 & 3u) == 0 && w0 >= 0x100000u && w0 < 0x80000000u;
+}
+// Layout auto/direct/slot (P4): some lookups return a slot pointer whose first word is the object pointer (GS:
+// [manager+0x38] + id*8); clone the slot + object, patch the object, point the slot clone at it and return the slot.
 static int rc_clone(RmContent *c, unsigned int kind, unsigned int base, unsigned int *out) {
     if (kind < RC_CLONES && c->clones[kind]) { *out = c->clones[kind]; return 0; }
     if (!base) return -1;
+    int slot = c->layout == RC_LAYOUT_SLOT || (c->layout == RC_LAYOUT_AUTO && rc_slotish(c, base));
+    unsigned int obj = base;
+    if (slot) {
+        if (rc_read_u32(c, base, &obj) != 0 || !obj) return -1;
+    }
     unsigned int data = RC_ALLOC(c, c->size);
     if (!data) return -1;
-    unsigned char tmp[256];
-    for (unsigned int off = 0; off < c->size;) {
-        unsigned int n = c->size - off < 256 ? c->size - off : 256;
-        if (RC_READ(c, base + off, tmp, n) != 0 || RC_WRITE(c, data + off, tmp, n) != 0) { RC_FREE(c, data); return -1; }
-        off += n;
-    }
+    if (rc_copy(c, data, obj, c->size) != 0) { RC_FREE(c, data); return -1; }
     for (int i = 0; i < c->npatches; i++)
         if (rc_write_patch(c, data, &c->patches[i]) != 0) { RC_FREE(c, data); return -1; }
-    if (kind < RC_CLONES) c->clones[kind] = data;
-    *out = data;
+    unsigned int ret = data;
+    if (slot) {
+        unsigned int sl = RC_ALLOC(c, c->slot_size ? c->slot_size : 8);
+        if (!sl) { RC_FREE(c, data); return -1; }
+        if (rc_copy(c, sl, base, c->slot_size ? c->slot_size : 8) != 0) { RC_FREE(c, data); RC_FREE(c, sl); return -1; }
+        unsigned char w[4]; w[0] = (unsigned char)(data & 0xff); w[1] = (unsigned char)((data >> 8) & 0xff);
+        w[2] = (unsigned char)((data >> 16) & 0xff); w[3] = (unsigned char)((data >> 24) & 0xff);
+        if (RC_WRITE(c, sl, w, 4) != 0) { RC_FREE(c, data); RC_FREE(c, sl); return -1; }
+        if (kind < RC_CLONES) c->object_clones[kind] = data;
+        ret = sl;
+    }
+    if (kind < RC_CLONES) c->clones[kind] = ret;
+    *out = ret;
     return 0;
 }
 
@@ -315,7 +347,11 @@ static void rm_content_unregister(RmContent *c) {
     if (c->res_hook) RC_HOOK_REMOVE(c, c->res_hook);
     c->arg_hook = c->res_hook = 0;
     for (int i = 0; i < RC_CLONES; i++) if (c->clones[i]) { RC_FREE(c, c->clones[i]); c->clones[i] = 0; }
+    for (int i = 0; i < RC_CLONES; i++) if (c->object_clones[i]) { RC_FREE(c, c->object_clones[i]); c->object_clones[i] = 0; }
     c->npending = 0;
+}
+static void rm_content_set_layout(RmContent *c, int layout, unsigned int slot_size) {
+    c->layout = layout; c->slot_size = slot_size ? slot_size : 8;
 }
 
 static int rm_content_weapon_equip(RmContent *c, int look) {

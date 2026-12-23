@@ -22,5 +22,5 @@ scripts/validate_mod_weapon.sh --save-dir /path/to/save --seconds 40
 
 ## 已知限制（未完成/未验证）
 - **原生菜单名称/图标表补丁、独立模型/数值表**：未实现；当前 `mod-weapon` 用基础武器数据克隆 + 托管补丁 + 自定义 UI（面板/整页/图标）展示模组身份；原生 UI 可能仍显示基础武器名/图标。
-- `lookup` 返回结构需真实 save 确认：从 `generated/main/main_019.c` 的 `f_33c208` 看，`kind=7` 分支返回 `[manager+0x38] + id*8`（槽数组指针，首 word 再指向对象），与 `content.lua` 当前“直接克隆 `size` 字节并 patch 偏移”的假设可能不一致；探针已打印 `words` 以便按真实布局调整（若需“对象克隆 + 槽指针”模式，可在此基础上扩展）。
+- `lookup` 返回结构：从 `generated/main/main_019.c` 的 `f_33c208` 看，`kind=7` 分支返回 `[manager+0x38] + id*8`（槽数组指针，首 word 再指向对象）。`content.lua` / `content_c.h` 已支持 `layout="auto"/"direct"/"slot"`（auto 按首 word 指针探测；slot 模式克隆槽+对象、patch 对象、返回槽克隆）；探针仍打印 `words`，若真实行为不符请回报以调整。
 - 真实攻击/伤害数值字段偏移、模型/音频资源加载未做。

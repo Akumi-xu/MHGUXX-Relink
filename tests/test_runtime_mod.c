@@ -456,6 +456,18 @@ static const char *LUA_CONTENT =
     "  rm.call_set_result(call, v or 0)\n"
     "end)\n";
 
+static const char *LUA_CONTENT_SLOT =
+    "local content = assert(load(rm.asset_read('lib/content.lua')))()\n"
+    "local reg, rerr = content.register_weapon{ id=0x7f02, base_id=1, name='Slot Blade', size=0x60, patches={{offset=0x10, u32=0xCAFEBABE}, {offset=0x20, bytes='SL'}} }\n"
+    "if not reg then error('register_weapon: ' .. tostring(rerr)) end\n"
+    "rm.hook('game.hit', rm.AFTER, 0, function(call)\n"
+    "  local ptr, e = content.lookup(7, 0x7f02); if not ptr then error('lookup: ' .. tostring(e)) end\n"
+    "  local obj = rm.guest_read_u32(ptr)\n"
+    "  local v = rm.guest_read_u32(obj + 0x10); local b = rm.guest_read_bytes(obj + 0x20, 2)\n"
+    "  rm.log('info', 'content-slot-test: slot=' .. string.format('%x', ptr) .. ' obj=' .. string.format('%x', obj or 0) .. ' v=' .. string.format('%x', v or 0) .. ' b=' .. tostring(b))\n"
+    "  rm.call_set_result(call, v or 0)\n"
+    "end)\n";
+
 static const char *LUA_NET =
     "local ls, port = rm.net_tcp_listen(0)\n"
     "if not ls then error('listen: ' .. tostring(port)) end\n"
@@ -1800,6 +1812,24 @@ static void test_native_weapon(void) {
     CHECK(LD16(0x12003018 + 6) == 1u && LD16(0x12003018 + 8) == 1u);
 }
 
+static void test_content_slot_layout(void) {
+    printf("\n== P4 content slot layout: lookup returns slot -> clone slot+object, patch object (auto) ==\n");
+    setup_fake_player();
+    g_fake_weapon_data = 0x10000280;            // slot entry returned by lookup for base id 1
+    memset(G2H(0x10000280), 0, 0x200);
+    ST32(0x10000280, 0x10000300);               // slot[0] = object pointer
+    memset(G2H(0x10000300), 0x5A, 0x100);
+    ST32(0x10000300 + 0x14, 0x12345678);
+    const char *ids[] = {"content-slot-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    uint32_t r = hit_call(5, 3, 2);
+    printf("content slot: result=0x%x (expected 0xcafebabe), errors=%d\n", r, runtime_mods_error_count("content-slot-test"));
+    CHECK(r == 0xCAFEBABEu);
+    CHECK(runtime_mods_error_count("content-slot-test") == 0);
+    stop();
+}
+
 static void test_net_api(void) {
     printf("\n== P4.3 network: loopback TCP listen/connect/accept/send/recv/timeout + UDP sendto/recvfrom + resolve ==\n");
     const char *ids[] = {"net-test"};
@@ -2207,6 +2237,7 @@ int main(int argc, char **argv) {
     mod("ui-test", "", LUA_UI);
     mod("p4-ui", "", LUA_P4_UI);
     mod("content-test", "", LUA_CONTENT);
+    mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("net-test", "", LUA_NET);
     mod("input-test", "", LUA_INPUT);
@@ -2219,6 +2250,7 @@ int main(int argc, char **argv) {
     mod("save-tx-test", "", LUA_SAVE_TX);
     mod("save-tx-recover", "", LUA_SAVE_RECOVER);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("content-slot-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -2279,6 +2311,7 @@ int main(int argc, char **argv) {
 #endif
     test_content_api();
     test_native_weapon();
+    test_content_slot_layout();
     test_net_api();
     test_native_p4();
     test_input_api();
