@@ -383,6 +383,21 @@ static int l_ui_panel(lua_State *L) {
     lua_pushinteger(L, h);
     return 1;
 }
+static int l_ui_page(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *title = luaL_checkstring(L, 1);
+    if (lua_type(L, 2) != LUA_TFUNCTION) return api_err(L, "ui_page: draw function required");
+    lua_pushvalue(L, 2);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    int h = 0;
+    if (rm_host_ui_page_add(m, title, ref, 0, NULL, NULL, 0, NULL, &h) != 0) {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        return api_err(L, "%s", rm_host_last_error());
+    }
+    lua_pushinteger(L, h);
+    return 1;
+}
+
 static int l_ui_remove(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer h;
@@ -1249,6 +1264,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"insn_remove", l_insn_remove},
         {"insn_skip", l_insn_skip},
         {"ui_panel", l_ui_panel},
+        {"ui_page", l_ui_page},
         {"ui_remove", l_ui_remove},
         {"ui_text", l_ui_text},
         {"ui_button", l_ui_button},

@@ -269,6 +269,25 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
 - API：`rm_content_manager`、`rm_content_local_player(&c, &p)`（`RmContentPlayer`）、`rm_content_lookup(&c, kind, id, &ptr)`、`rm_content_register_weapon`、`rm_content_unregister`、`rm_content_weapon_equip(&c, look)`（`look<0` 不改）、`rm_content_weapon_unequip`、`rm_content_weapon_equipped`、`rm_content_data`。
 - 限制：单实例（每 mod 一次注册；`RmContent` 内含克隆/补丁/待处理调用数组，无 malloc）；`game.equip.lookup` 的 BEFORE/AFTER 地址钩子（100/0）与 `content.lua` 同；`weapon_equip` 须在游戏线程 hook/event/action 调用；示例见 `tests/native_weapon_mod.c`、`tests/wasm_weapon_mod.c`。
 
+## 7.10 整页视图（`rm.ui_page`，P4）
+
+```lua
+local page_h
+local function open_page()
+  page_h = rm.ui_page('Relink Blade', function()
+    local w = rm.ui_content_w()
+    rm.ui_image_at(tex, 16, 12, 64, 64)
+    rm.ui_text_at(96, 20, 'Relink Blade  (mod weapon 0x7f01)')
+    rm.ui_progress(16, 96, w - 32, 10, 0.82, 0x50D070FF, 0x223344FF)
+    if rm.ui_button('Close Page') then rm.ui_remove(page_h); page_h = nil end
+  end)
+end
+rm.setting_action('open_page', 'mods', 'Open Relink Blade page', 'Full-page custom view', open_page)
+```
+- 整页窗口：铺满 overlay（1280×720 逻辑缩放到显示尺寸）、标题栏带 X、捕获输入、`AlwaysAutoResize` 关闭（用 `ui_content_w/h` 取可用区域）；`rm.ui_remove(handle)` 或标题栏 X 关闭。
+- 入口：F1 Mods 页 `setting_action` 动作行（推荐，见 `examples/f1-page`）、`game.update`/事件/按钮回调；Forge 不能加 F1 顶层 tab，这是等效整页视图（另有 `rm.ui_panel` 面板/HUD）。native/WASM 暂未封装 `ui_page`（后续可用 `rm_host_ui_page_add`）。
+- 示例：`sdk/runtime-mod/examples/f1-page`；真实截图 `.work/phase0/runtime-mods-f1-page.png`。
+
 ## 8. 依赖、加载顺序与冲突管理
 
 ```ini
@@ -325,7 +344,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，442 checks）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，451 checks）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

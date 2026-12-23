@@ -587,6 +587,15 @@ static const char *LUA_DATA =
     "local dl2 = rm.data_list()\n"
     "rm.notify('data-test', 'exists0=' .. tostring(rm.data_exists('state.txt')) .. ' wrote=' .. tostring(w) .. ' read=' .. tostring(r) .. ' list=' .. tostring(#dl) .. '/' .. tostring(#dl2))\n";
 
+static const char *LUA_PAGE =
+    "local page_h\n"
+    "local h, e = rm.ui_page('Page Test', function()\n"
+    "  rm.ui_text('page body')\n"
+    "  if rm.ui_button('Close Page') then rm.ui_remove(page_h) end\n"
+    "end)\n"
+    "if not h then error(tostring(e)) end\n"
+    "page_h = h\n";
+
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
     "if type(b) ~= 'string' or #b ~= 4 then error('guest_read_bytes failed') end\n"
@@ -2023,6 +2032,30 @@ static void test_save_tx(void) {
     }
 }
 
+static void test_page_view(void) {
+    printf("\n== P4 full-page view: ui_page (fills overlay, captures input, title close / in-page close) ==\n");
+    const char *ids[] = {"page-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_ui_panel_count() == 1);
+    CHECK(runtime_mods_ui_panel_page(0) == 1);
+    CHECK(runtime_mods_ui_input_any() == 1);
+    CHECK(runtime_mods_ui_panel_input(0) == 1);
+    RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider, test_ui_input, test_ui_select,
+                       test_ui_table, test_ui_tree, test_ui_tree_end, test_ui_space, test_ui_rect, test_ui_line,
+                       test_ui_text_at, test_ui_image, test_ui_image_at, test_ui_progress, test_ui_content_w, test_ui_content_h};
+    g_ui_text_seen[0] = 0; g_ui_button_seen = 0;
+    rm_ui_draw_bind(&ops);
+    CHECK(runtime_mods_ui_panel_draw(0) == 0);
+    rm_ui_draw_bind(NULL);
+    printf("page: text='%s' buttons=%d count=%d errors=%d\n", g_ui_text_seen, g_ui_button_seen, runtime_mods_ui_panel_count(),
+           runtime_mods_error_count("page-test"));
+    CHECK(!strcmp(g_ui_text_seen, "page body") && g_ui_button_seen == 1);
+    CHECK(runtime_mods_ui_panel_count() == 0);  // in-page Close Page button removed the page
+    CHECK(runtime_mods_error_count("page-test") == 0);
+    stop();
+}
+
 static void test_p4_ui_assets(void) {
     printf("\n== P4 assets/image decode/textures/custom draw ==\n");
     int w = 0, h = 0;
@@ -2167,6 +2200,7 @@ int main(int argc, char **argv) {
     mod("input-test", "", LUA_INPUT);
     mod("keybind-test", "", LUA_KEYBIND);
     mod("hud-test", "", LUA_HUD);
+    mod("page-test", "", LUA_PAGE);
     mod("romfs-test", "", LUA_ROMFS);
     mod("save-test", "", LUA_SAVE);
     mod("data-test", "", LUA_DATA);
@@ -2238,6 +2272,7 @@ int main(int argc, char **argv) {
     test_input_api();
     test_keybind_api();
     test_hud_panel();
+    test_page_view();
     test_romfs_api();
     test_save_tx();
     test_save_api();

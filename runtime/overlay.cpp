@@ -1884,15 +1884,22 @@ void overlay_frame(void *cpu) {
             char wtitle[160];
             snprintf(wtitle, sizeof wtitle, "%s##rmui", title);
             const int wants_input = runtime_mods_ui_panel_input(i);
+            const int is_page = runtime_mods_ui_panel_page(i);
             float hx = 0, hy = 0, pw = 0, ph = 0;
             int has_pos = runtime_mods_ui_panel_pos(i, &hx, &hy);
             int has_size = runtime_mods_ui_panel_size(i, &pw, &ph);
-            if (has_pos) ImGui::SetNextWindowPos(ImVec2(hx * scale, hy * scale), ImGuiCond_Always);
+            if (is_page) {
+                ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
+                ImGui::SetNextWindowSize(ImVec2((float)w, (float)h), ImGuiCond_Always);
+            } else if (has_pos) ImGui::SetNextWindowPos(ImVec2(hx * scale, hy * scale), ImGuiCond_Always);
             else ImGui::SetNextWindowPos(ImVec2(48 * scale, 96 * scale + i * 40 * scale), ImGuiCond_FirstUseEver);
-            if (has_size) ImGui::SetNextWindowSize(ImVec2(pw * scale, ph * scale), ImGuiCond_Always);
+            if (is_page) { /* full-page: size set to the display above */ }
+            else if (has_size) ImGui::SetNextWindowSize(ImVec2(pw * scale, ph * scale), ImGuiCond_Always);
             else if (!wants_input) ImGui::SetNextWindowSize(ImVec2(240 * scale, 80 * scale), ImGuiCond_Always);
             else ImGui::SetNextWindowSize(ImVec2(380 * scale, 0), ImGuiCond_FirstUseEver);
-            ImGuiWindowFlags wf = wants_input ? (ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse) : (ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+            ImGuiWindowFlags wf = is_page ? (ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)
+                                : wants_input ? (ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)
+                                : (ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
             if (ImGui::Begin(wtitle, &keep, wf)) {
                 g_rm_origin = ImGui::GetCursorScreenPos();
                 g_rm_content = ImGui::GetContentRegionAvail();

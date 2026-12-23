@@ -169,6 +169,7 @@ typedef struct {
     float pos_x, pos_y;
     int has_size;   // optional explicit size (HUD: content is raw draw list, so auto-resize cannot see it)
     float w, h;
+    int page;       // 1 = full-page view (rm.ui_page): fills the overlay, title bar with close, captures input
     RmMod *mod;
     char title[96];
     int fn_ref, is_native, is_wasm;
@@ -1912,6 +1913,19 @@ int rm_host_ui_panel_add_ex(RmMod *mod, const char *title, int fn_ref, int is_na
 }
 int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     return rm_host_ui_panel_add_ex(mod, title, fn_ref, is_native, nfn, nuser, is_wasm, wfn, 1, 0, 0, 0, 0, 0, 0, out_handle);
+}
+// P4: full-page view (the equivalent of a mod's own F1 page): a modal-like window filling the overlay, title bar with
+// close, input captured; drawn through the same rm_host_ui_panel_add_ex machinery with page=1.
+int rm_host_ui_page_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
+    int h = 0;
+    if (rm_host_ui_panel_add_ex(mod, title, fn_ref, is_native, nfn, nuser, is_wasm, wfn, 1, 1, 0, 0, 1, 1280, 720, &h) != 0) return -1;
+    if (h >= 1 && h <= H->npanels) H->panels[h - 1]->page = 1;
+    if (out_handle) *out_handle = h;
+    return 0;
+}
+int runtime_mods_ui_panel_page(int index) {
+    if (index < 0 || index >= H->npanels || !H->panels[index]->active) return 0;
+    return H->panels[index]->page ? 1 : 0;
 }
 int rm_host_ui_panel_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->npanels) { set_error("invalid ui panel handle"); return -1; }
@@ -3757,9 +3771,9 @@ static const char *native_dl_error(void) { return "LoadLibrary failed (see GetLa
 #else
 static void *native_open_lib(const char *path) {
     // (Android: the linker wants an absolute path; resolve it first; a relative path resolves against the cwd.)
-    char abs[PATH_MAX];
     const char *use = path;
 #if defined(__ANDROID__)
+    char abs[PATH_MAX];
     if (realpath(path, abs)) use = abs;
 #endif
     return dlopen(use, RTLD_NOW | RTLD_LOCAL);

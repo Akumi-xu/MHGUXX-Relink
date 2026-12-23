@@ -67,6 +67,10 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 8：整页视图 `rm.ui_page`（已落地）**：`rm.ui_page(title, draw_fn)` 创建**铺满 overlay 的整页窗口**（标题栏 + 关闭 X；`page=1` 时 overlay 用 `SetNextWindowPos(0,0)` + `SetNextWindowSize(显示宽高)`、不自动尺寸；捕获输入；`rm.ui_remove(handle)` 关闭）。F1 入口：`rm.setting_action(..., 'mods', ...)` 动作行 → 打开整页；也可从 `game.update`/事件/按钮打开。`rust`/native/WASM 暂未暴露 `ui_page`（Lua 先行；底层 `rm_host_ui_page_add` 已供 native 后续封装）。
+  - 测试：`page-test`（`ui_page` → `panel_page==1`、`input_any==1`；绘制 `page body` + `Close Page` 按钮 → 页面被移除、count 0）；`test-runtime-mod` **451 checks** 双后端。
+  - 真实游戏截图：`examples/f1-page`（F1 动作行 `Open Relink Blade page` + 演示用首帧自动打开）→ `.work/phase0/runtime-mods-f1-page.png`：整页窗口（标题栏 `Relink Blade`）、图标/文本/进度条/`Close Page` 按钮全屏渲染；无错误。
+  - 说明：Forge 不能给 F1 加顶层 tab；RM 通过 F1 动作行 + 整页 overlay（或管理页/面板/HUD）提供等效“自定义页面”。
 - **P4 目标轮 7：Android native 交叉构建（已落地）**：
   - `runtime_mod.c`：native B 层门禁改为 **桌面 + Android**（`RM_NATIVE_DESKTOP=1`；仅 OHOS 仍 0）；Android 下 `native_open_lib` 先 `realpath` 再 `dlopen`（设备 ABI 的 `runtime_mods/<id>/<lib>.so`）；失败仍为普通加载错误（不崩溃）。**设备上 dlopen 是否被 Android linker 命名空间允许需实机验证（外部）**。
   - 交叉构建验证：`scripts/cross_rm_native.sh` 用 NDK 为 `arm64-v8a`/`x86_64` 编译 `native_test_mod`、`native_p4_mod`、`native_weapon_mod`（含 `content_c.h`）全部成功；`make PLATFORM=android ABI=arm64-v8a -j8` 完整重编并通过，`build-android/MHGUXX-Relink.apk`（148M，arm64-v8a）重新打包成功。
