@@ -242,5 +242,5 @@ before = other
 
 - 示例目录 [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples)：`hello-f1`、`hit-logger`、`dep-lib`、`dep-user`、`native-hello`、`wasm-hello`、`wasm-rust`、`ui-panel`、`game-events`。
 - Lua API：[`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)；WASM ABI：[`sdk/runtime-mod/wasm/rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h)；native ABI：[`runtime/mod_native.h`](../runtime/mod_native.h)。
-- 设计/状态：[`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)、[`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)、[`RUNTIME-MODS-PHASE3.md`](RUNTIME-MODS-PHASE3.md)、[`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
+- 设计/状态：[`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)、[`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)、[`RUNTIME-MODS-PHASE3.md`](RUNTIME-MODS-PHASE3.md)、[`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)、[`RUNTIME-MODS-PHASE4.md`](RUNTIME-MODS-PHASE4.md)（替代 Forge 的对等路线）。
 - 工具：`rmod_new.py`（脚手架）、`rmod_check.py`（静态检查）、`rmod_audit.py`（风险/审核报告）、`rmod_pack.py`（打包/ed25519/索引/安装）、`fetch_wamrc.sh`（AOT 编译器）；审核清单见 [`RUNTIME-MOD-REVIEW.md`](RUNTIME-MOD-REVIEW.md)。

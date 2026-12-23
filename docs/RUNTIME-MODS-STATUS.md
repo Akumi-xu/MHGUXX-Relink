@@ -75,3 +75,11 @@
 - **审核工具（P3）**：`docs/RUNTIME-MOD-REVIEW.md` + `rmod_audit.py`（风险分级/命中位置/检查表；3 tests）。
 - **P3.4**：UI `ui_table`/`ui_tree`/`ui_tree_end`（真实游戏截图验证，共 9 类控件）；CI `scripts/ci.sh` + `make ci` + `.github/workflows/ci.yml`（本地 `make ci` 通过）；`runtime_mods_shutdown` 全量释放 + valgrind 泄漏归因（285 checks、0 errors、0 bytes at exit；WASM 跳过）；`benchmarks/run_long_stress.sh` 60s×2 对比 + WASM env 缓存抖动泄漏定位/修复（见上）；**342 checks × 双后端**。
 - **仍可继续的 P3.4**：文本输入/列表 UI、动态 F1 tab（已决策用 overlay 面板）、长跑压测迭代、发布审核清单/CI 化。
+
+
+## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
+
+- 目标升级：**替代 Forge**（不只是并行保留）。详见 [`RUNTIME-MODS-PHASE4.md`](RUNTIME-MODS-PHASE4.md)：Forge 能力面 = 任意 ARM guest 代码 + 完整 ImGui/纹理 + FS/资源 + 图形/NVN + 输入/网络 + 内存/补丁/钩子 + 分配器；RM 当前差 UI 自绘/图片/顶层页、guest 分配/扩展调用/任意 ARM、武器/装备/道具内容 API、图形/模型/音频、Android native、socket/输入/键位。
+- P4 顺序：**P4.1 UI/资源（即时模式 UI 扩展、PNG/SVG/纹理、自定义子页面/HUD、输入）→ P4.2 客机/内容（guest_alloc/free、8 参数/浮点 guest_call、guest_exec、武器/装备/道具表 + 新武器示例）→ P4.3 图形/联机/Android → P4.4 对等清单/迁移指南**。
+- 验收样例：新增一把模组武器（新 ID/名称/描述/图标/数值/可装备可获取 + 自定义 UI），真实游戏批处理验证。
+- 流程约束：真实游戏验证合并为批处理脚本，减少重启次数（用户反馈）。

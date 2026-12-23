@@ -1,0 +1,71 @@
+# Runtime Mods — Phase 4：功能/样式对等 Forge（替代 Forge）
+
+> 目标升级（2026-12-24）：**Runtime Mods 的长期目标是替代 Forge**，不是“只做托管小模组 + 永久保留 Forge 做内容模组”。
+> Forge 已有 `.nro` 二进制不保证直接加载（架构/ABI 代差大；是否做可选 NRO 兼容层以后单独评估），但**Forge 模组能做到的功能/样式，RM 必须都能做**：
+> 新增武器/装备/道具、自定义图标/文本/资源、自定义 UI/HUD/新页面、任意客机逻辑、文件/网络/输入/图形等。
+> 验收样例：**新增一把模组武器 + 自定义图标/文本/UI + 可装备/可获取**。
+> 外部实机项（移动端/真实战斗命中/Windows/OHOS 实机）由项目方负责；本阶段覆盖可自动化/桌面可验证部分。
+
+## 1. Forge 模组能力面（来自 `runtime/forge.c` / `forge_imgui.c` / `RUNTIME-MOD-API.md`）
+
+- **任意 ARM guest 代码**：`.nro` 在客机内存执行（解释/JIT），完整 ARM ABI（r0-r3 + 栈参数、浮点/NEON）、可跑循环/算法、调用游戏/SDK 函数（`rt_dispatch`）、使用游戏 heap/HLE heap；插件自带代码与数据段（低区 12MB/高区 128MB）。
+- **客机内存/补丁/钩子**：`forge_mem_get*`、`forge_hook_*`、`forge_patch_*`、单例、`forge_map_regions`、`forge_alloc_import`（malloc/free HLE）。
+- **完整 ImGui 镜像**：1423 个 cimgui thunk + 32 个手写桥接（`forge_imgui.c`）；独立 Forge 菜单窗口中可画任意 ImGui（窗口、表格、树、图表、自绘 DrawList、图片/纹理上传 `ImTextureData` 等）；`forge_onImGuiInit/Render/FreeRender`。
+- **文件/存档/资源**：`forge_fs_*`（open/read/write/close/exists、mountSaveData、getRomFsMountPoint/GetSaveDataMountPoint）；可读/覆盖 romfs、存档。
+- **图形/渲染**：`forge_graphics_*`、`forge_nvn_*`、`forge_onNvnInit/Ready/Render`（NVN 设备/窗口纹理/自绘）；`forge_socket_*` 网络；`forge_input_*` 输入/键位/鼠标。
+- **UI 位置**：Forge 插件只能画在独立 Forge 菜单（Insert/ForgeMenuKey），**不能**往 F1 设置页面加行/页；RM 的 F1 行/管理页是额外优势。
+- **平台**：Forge 插件是 guest 代码，随 Forge 支持的平台运行；本移植版的 Forge 插件走解释/JIT（x86-64/AArch64 宿主可 JIT）。
+
+## 2. RM 现状 vs Forge（差距清单）
+
+| 能力 | 当前 RM | P4 目标 |
+|---|---|---|
+| 函数/指令钩子、托管补丁、事件、冲突、依赖、F1 行、locale、管理页、动态上限、签名/分发 | ✅ 已领先 | 保持 |
+| 自定义 UI 控件 | ⚠️ 9 类（text/button/checkbox/slider/input/select/table/tree）+ overlay 面板 | **P4.1**：即时模式 UI ABI 扩展（draw list/rect/line/circle/progress/child/columns/plot/颜色/字体/图片）、图片/纹理/字体加载、HUD/浮动/子页面、动态 F1 页或等效整页视图、输入/鼠标/键位 |
+| 资源/FS | ❌ 仅 mod 目录文件（Lua `io`）；无游戏资源挂载/覆盖/纹理/模型/音频 | **P4.1/P4.3**：`asset_*`（mod 资源）、PNG/SVG/raw 纹理上传、游戏 FS/romfs 读取/覆盖、模型/音频/文本表接入 |
+| 客机内存分配 | ❌ 无 `guest_alloc/free` | **P4.2**：托管 guest 分配（HLE heap / 游戏 heap / 可配置分配器） |
+| 客机调用 ABI | ⚠️ `guest_call` 仅 4 个寄存器参数（r0-r3），限游戏线程钩子/事件/动作 | **P4.2**：扩展 8 参数（r0-r3 + 栈）、浮点参数/返回、可选通用调用（非仅 hook 回调） |
+| 任意客机代码 | ❌ 只能 `patch_add`（≤64B/块）+ 已有函数入口；无通用 ARM 执行 | **P4.2**：`guest_exec`（ARM 代码 blob 装入可执行客机区、解释/JIT 执行；支持调用游戏函数/返回）或 NRO 风格加载（评估） |
+| 新武器/装备/道具内容 | ⚠️ 可改现有武器数值/掉落/`game.equip.lookup`；无法新增条目/资产/UI/联机同步 | **P4.2/P4.3**：武器/装备/道具表与文本/图标/掉落/商店 API + 示例；端到端“新武器”验收 |
+| 图形/模型/自绘 | ❌ 无 NVN/图形/模型/贴图注册 | **P4.3**：纹理/UI 自绘先行；模型/音频/游戏渲染挂钩按内容 mod 需求逐项补 |
+| 网络/输入 | ⚠️ 桌面 native 可 socket；Lua 无 socket；无输入查询/鼠标释放/键位注册 | **P4.3**：socket API、输入/键位/鼠标、联机同步约定 |
+| 平台 | ⚠️ native 仅桌面；Android 只有 Lua 5.4 + WASM（interp/AOT），无 native/资源/渲染 | **P4.3**：Android native 或 Android 资源/UI 对等；Windows native 实测由项目方/后续 |
+| 脚本/WASM 可移植性、性能、审核、valgrind、CI | ✅ 已领先 | 保持 |
+
+## 3. P4 里程碑
+
+### P4.0 设计/基建（进行中）
+- 本文档 + 与 `RUNTIME-MOD-API.md` §6.2（即时模式 UI ABI）对齐；确定 `RmUi` / `RmGuest` / `RmAsset` / `RmContent` 四组新 ABI（原生 v6 + Lua + WASM imports，保持 `api=1` 向后兼容）。
+- 建立**能力对等清单**（按 Forge HLE 78 个名称 + ImGui 能力逐项映射到 RM API 或明确不做），CI 加 `rmod_audit` 能力检查；示例脚手架。
+- 真实游戏验证改为**批处理脚本**（一次启动跑多场景/多子集；避免频繁重启）；用户对频繁重启的反馈作为流程约束。
+
+### P4.1 UI/资源对等（第一优先）
+- 立即可做：`RmUi` 扩展（draw list：`rect`、`line`、`circle`、`text_at`、`image`、`progress`、`separator`、`spacing`、`child_begin/end`、`plot`、颜色/压暗、focus/输入）；图片/纹理加载（PNG/SVG/raw RGBA；复用 overlay 的 Vulkan 纹理上传 / ImGui `ImTextureData`）；`asset_*` 读 mod 资源。
+- 新页面：优先“Runtime Mods 管理页 → `<Mod> 页面`”的自定义子视图（`View::RmPage`，不破坏 F1 顶层页/几何/测试）；顶层动态 tab 评估后再做。
+- HUD/输入：`ui_window` 位置/尺寸/层级、输入捕获、鼠标自由、键位注册/查询。
+- 验收：`ui-custom` 示例（自绘图标/进度条/图片 + 列表）、真实游戏截图；无头测试扩展。
+
+### P4.2 客机/内容对等（新武器核心）
+- `guest_alloc/free`（先 HLE heap；评估游戏 heap/可配置分配器）、`guest_read/write` 已有；扩展 `guest_call` 8 参数/浮点；`guest_exec` 执行 ARM blob（解释器；可选 JIT）。
+- 武器/装备/道具内容 API：逆向定位武器表/装备表/文本表/图标/掉落/商店/保存字段（以当前游戏版本为准，做版本标注与运行时校验）；提供 `rm.content` 高层 API + 直接内存/表操作两层。
+- 验收样例 `mod-weapon`：注册新武器 ID/名称/描述/图标/数值/模型（复用或替换）、可装备/获取、UI 显示；含数据表/文本/图标资源；真实游戏验证（批量启动）。
+- 新 UI 配套：武器列表/详情面板（`ui_table` + `ui_image` + 自绘）；商店/掉落/联机同步评估。
+
+### P4.3 图形/联机/平台
+- 模型/贴图/音频/字体资源与渲染挂钩（按内容 mod 需求逐项）；`forge_graphics/NVN` 对等能力评估（是否提供 RM 图形/纹理/渲染钩子）。
+- socket/输入/键位/鼠标；联机同步约定（新武器跨端一致；由项目方实机联调）。
+- Android：native mod 加载或 Android 侧资源/UI 对等；桌面 Windows 构建实测（外部）。
+
+### P4.4 验证/发布
+- 每个能力：无头单测 + `rmod_audit` + 示例 + 至少一次批处理真实游戏 smoke；性能不回退（`benchmarks/`）。
+- Forge 对等清单逐项打勾；发布 `P4` 迁移指南（Forge 插件作者如何用 RM 重写，含“新武器 + UI”完整教程）。
+
+## 4. 非目标/边界（当前）
+- 不直接加载 Forge `.nro`（可选评估 NRO/ARM ELF 兼容层；架构代差大，优先让功能可重写实现）。
+- 不在本阶段承诺完整 3D 模型/Material/Shader 注入；先做数据/UI/图标/2D 资源与可复用模型替换，模型渲染按需求再攻。
+- 外部实机验证（移动端/真实战斗命中/Windows/OHOS）仍由项目方负责；本阶段只做可自动化/桌面验证。
+- 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
+
+## 5. 当前状态
+- P4.0 启动：本文档 + goal；P4.1 从 `RmUi` 扩展与图片/纹理/资源加载开始；P4.2 从 `guest_alloc/guest_exec/扩展 guest_call` 开始。
+- 既有 P1–P3 能力/测试保持：`test-runtime-mod` 342 checks（双后端）、`test-rmod-sdk`、`make ci`、`make leak-runtime-mod`、`benchmarks/`。
