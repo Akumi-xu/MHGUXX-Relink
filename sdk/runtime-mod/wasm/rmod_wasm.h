@@ -27,6 +27,8 @@ RM_IMPORT("rm_setting_choice") extern int rm_setting_choice(const char *id, int 
 RM_IMPORT("rm_setting_action") extern int rm_setting_action(const char *id, int il, const char *page, int pl,
                                                              const char *label, int ll, const char *help, int hl,
                                                              const char *fn, int fl);
+RM_IMPORT("rm_setting_locale") extern int rm_setting_locale(const char *id, int il, const char *label_key, int lk,
+                                                             const char *help_key, int hk);
 RM_IMPORT("rm_config_get_bool") extern int rm_config_get_bool(const char *key, int kl);
 RM_IMPORT("rm_config_get_int") extern int rm_config_get_int(const char *key, int kl);
 RM_IMPORT("rm_config_get_text") extern int rm_config_get_text(const char *key, int kl, char *out, int out_len);

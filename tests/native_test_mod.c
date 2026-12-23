@@ -61,6 +61,7 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (api->setting_text(api, "native_note", "mods", "native_note", "Native note", "v3 text row", "hello") < 1) return 12;
     if (api->setting_float(api, "native_rate", "mods", "native_rate", "Native rate", "v3 float row", 1.5, 0, 10, 0.5) < 1) return 13;
     if (api->setting_action(api, "native_ping", "mods", "Native ping", "v3 action row", on_action, NULL) < 1) return 14;
+    if (api->setting_locale(api, "native_flag", "native.flag", "native.help") != 0) return 22;
     char note[32] = "";
     double rate = 0;
     if (api->config_get_text(api, "native_note", note, sizeof note) != 0 || strcmp(note, "hello")) return 15;

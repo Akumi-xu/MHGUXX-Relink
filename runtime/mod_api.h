@@ -83,9 +83,9 @@
 // mod_version, mod_loaded, point_addr; game.* events for the named points (game.update/hit/monster.*/rank/net/equip)
 // are emitted after the point runs (kind 3..9 in WASM). AOT and mobile builds are follow-ups.
 // Native B layer: include runtime/mod_native.h; export rmod_init(const RmHostApi*) (and optional
-// rmod_shutdown / rmod_last_error). API v2 exposes settings bool/int/choice, hooks/call/events, guest u32,
-// mod queries, hook_add_addr (any function entry) and game_base. Still Lua-only in B: text/float/action
-// settings, patches, guest bytes, config_get_text/float (B parity tracked in RUNTIME-MODS-STATUS.md).
+// rmod_shutdown / rmod_last_error). API v4 exposes F1 settings bool/int/choice/text/float/action + setting_locale,
+// config_get_* (bool/int/choice/text/float), hooks/call/events, guest u32/bytes/call/scan, managed patches,
+// mod queries/version, hook_add_addr and game_base; WASM uses the same managed surface via imports.
 #ifndef MHGU_RUNTIME_MOD_API_H
 #define MHGU_RUNTIME_MOD_API_H
 

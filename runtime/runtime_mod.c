@@ -887,6 +887,25 @@ int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot) {
     return 0;
 }
 
+int rm_host_setting_locale(RmMod *mod, const char *id, const char *label_key, const char *help_key) {
+    if (!mod || !id || !*id) { set_error("setting_locale: id required"); return -1; }
+    for (int i = 0; i < H->nsettings; i++) {
+        RmSetting *s = &H->settings[i];
+        if (!s->active || s->mod != mod || strcmp(s->spec.id, id)) continue;
+        if (label_key) {
+            if (strlen(label_key) >= sizeof s->spec.label_key) { set_error("setting_locale: label_key too long"); return -1; }
+            snprintf(s->spec.label_key, sizeof s->spec.label_key, "%s", label_key);
+        }
+        if (help_key) {
+            if (strlen(help_key) >= sizeof s->spec.help_key) { set_error("setting_locale: help_key too long"); return -1; }
+            snprintf(s->spec.help_key, sizeof s->spec.help_key, "%s", help_key);
+        }
+        return 0;
+    }
+    set_error("setting_locale: no active setting '%s'", id);
+    return -1;
+}
+
 int rm_host_config_get(RmMod *mod, const char *key, int *kind, int *bval, long *ival, double *fval, char *sval, size_t sval_size) {
     RmSetting *s = find_setting_key(mod, key);
     if (!s || s->spec.kind == RM_SET_ACTION) { set_error("config key not found: %s", key); return -1; }
@@ -1885,6 +1904,10 @@ static int n_setting_action(const RmHostApi *api, const char *id, const char *pa
     if (rm_host_setting_add(m, &s, &slot) != 0) return -1;
     return slot + 1;
 }
+static int n_setting_locale(const RmHostApi *api, const char *id, const char *label_key, const char *help_key) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_setting_locale(m, id, label_key, help_key) : -1;
+}
 static int n_guest_read_bytes(const RmHostApi *api, uint32_t addr, void *out, int len) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_guest_read_bytes(m, addr, out, len) : -1;
@@ -2082,6 +2105,7 @@ static void init_native_api(void) {
     g_native_api.setting_text = n_setting_text;
     g_native_api.setting_float = n_setting_float;
     g_native_api.setting_action = n_setting_action;
+    g_native_api.setting_locale = n_setting_locale;
     g_native_api.hook_add = n_hook_add;
     g_native_api.hook_add_addr = n_hook_add_addr;
     g_native_api.hook_remove = n_hook_remove;

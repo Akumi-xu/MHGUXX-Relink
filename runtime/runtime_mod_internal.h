@@ -103,6 +103,7 @@ int rm_host_call_next(RmMod *mod, long long call_id);
 int rm_host_call_skip(RmMod *mod, long long call_id, uint32_t value);
 int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot);
 int rm_host_config_get(RmMod *mod, const char *key, int *kind, int *bval, long *ival, double *fval, char *sval, size_t sval_size);
+int rm_host_setting_locale(RmMod *mod, const char *id, const char *label_key, const char *help_key);
 int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int fn_ref, int flags, int *out_handle);
 int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int flags, int *out_handle);
 int rm_host_hook_remove(RmMod *mod, int handle);

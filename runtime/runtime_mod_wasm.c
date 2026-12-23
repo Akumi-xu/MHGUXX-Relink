@@ -412,6 +412,19 @@ static void n_setting_action(wasm_exec_env_t env, uint64_t *args) {
     free(id); free(page); free(label); free(help); free(fn);
     native_raw_set_return(rc);
 }
+static void n_setting_locale(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, il, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args);
+    char *id = wasm_str(g_wasm, ip, il), *lk = wasm_str(g_wasm, kp, kl), *hk = wasm_str(g_wasm, hp, hl);
+    uint32_t rc = (uint32_t)-1;
+    if (id) {
+        if (rm_host_setting_locale(g_wasm->owner, id, lk ? lk : "", hk ? hk : "") == 0) rc = 0;
+    }
+    free(id); free(lk); free(hk);
+    native_raw_set_return(rc);
+}
 static void n_guest_call(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, addr, args);
@@ -468,6 +481,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_setting_float", (void *)n_setting_float, NULL, NULL},
     {"rm_setting_choice", (void *)n_setting_choice, NULL, NULL},
     {"rm_setting_action", (void *)n_setting_action, NULL, NULL},
+    {"rm_setting_locale", (void *)n_setting_locale, NULL, NULL},
     {"rm_config_get_bool", (void *)n_config_get_bool, NULL, NULL},
     {"rm_config_get_int", (void *)n_config_get_int, NULL, NULL},
     {"rm_config_get_text", (void *)n_config_get_text, NULL, NULL},

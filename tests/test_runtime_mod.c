@@ -729,6 +729,7 @@ static void test_native(void) {
     char extra[512];
     snprintf(extra, sizeof extra, "kind = native\nnative = %s\n[dependencies]\ndep-lib = >=2.0.0\n", native_lib);
     mod("native-test", extra, "");
+    locale("native-test", "zh", "name=原生测试\nnative.flag=原生开关\nnative.help=原生帮助\n");
     const char *ids[] = {"native-test", "dep-lib", "hit-info"};
     const char *want[] = {"dep-lib", "native-test", "hit-info"};
     start(ids, 3);
@@ -750,6 +751,10 @@ static void test_native(void) {
     CHECK(row_value_is(row_find(&b, "rm.native-test.native_note"), "hello"));
     CHECK(row_value_is(row_find(&b, "rm.native-test.native_rate"), "1.50"));
     CHECK(row_find(&b, "rm.native-test.native_ping") && row_find(&b, "rm.native-test.native_ping")->action);
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 2, collect, &b);
+    CHECK(row_find(&b, "rm.native-test.native_flag") && !strcmp(row_find(&b, "rm.native-test.native_flag")->title, "原生开关") &&
+          !strcmp(row_find(&b, "rm.native-test.native_flag")->help, "原生帮助"));
     g_original_calls = 0;
     uint32_t r = hit_call(5, 3, 2);
     printf("native+Lua hit(5,3,2) => %u (expected 41), originals=%d\n", r, g_original_calls);
@@ -965,6 +970,7 @@ static void test_memory_patches(void) {
 static void test_wasm(void) {
     printf("\n== WASM (kind=wasm, WAMR 2.3.0): dependency + F1 rows + AROUND hook + event ==\n");
     mod("wasm-test", "kind = wasm\nwasm = mod.wasm\n[dependencies]\ndep-lib = >=2.0.0\n", "");
+    locale("wasm-test", "zh", "name=WASM 测试\nlabel.note=中文注释\nhelp.note=中文帮助\n");
     const char *ids[] = {"wasm-test", "dep-lib"};
     const char *want[] = {"dep-lib", "wasm-test"};
     start(ids, 2);
@@ -988,6 +994,10 @@ static void test_wasm(void) {
     CHECK(row_value_is(row_find(&b, "rm.wasm-test.rate"), "1.50"));
     CHECK(row_value_is(row_find(&b, "rm.wasm-test.mode"), "High"));
     CHECK(row_find(&b, "rm.wasm-test.action") && row_find(&b, "rm.wasm-test.action")->action);
+    memset(&b, 0, sizeof b);
+    rm_ui_rows(6, 2, collect, &b);
+    CHECK(row_find(&b, "rm.wasm-test.note") && !strcmp(row_find(&b, "rm.wasm-test.note")->title, "中文注释") &&
+          !strcmp(row_find(&b, "rm.wasm-test.note")->help, "中文帮助"));
     g_original_calls = 0;
     g_notify_count = 0;
     uint32_t r = hit_call(5, 3, 2);

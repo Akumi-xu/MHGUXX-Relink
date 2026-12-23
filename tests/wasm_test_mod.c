@@ -44,6 +44,7 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (rm_setting_float(RM_STR("rate"), RM_STR("mods"), RM_STR("rate"), RM_STR("Wasm rate"), RM_STR("Wasm float setting"), 1.5, 0.0, 10.0, 0.5) < 1) return 15;
     if (rm_setting_choice(RM_STR("mode"), RM_STR("mods"), RM_STR("mode"), RM_STR("Wasm mode"), RM_STR("Wasm choice setting"), RM_STR("Low|High"), 1) < 1) return 16;
     if (rm_setting_action(RM_STR("action"), RM_STR("mods"), RM_STR("Wasm action"), RM_STR("Wasm action row"), RM_STR("on_action")) < 1) return 22;
+    if (rm_setting_locale(RM_STR("note"), RM_STR("label.note"), RM_STR("help.note")) != 0) return 29;
     char vb[16];
     if (rm_mod_version(RM_STR("dep-lib"), vb, 16) < 1) return 23;
     unsigned int scanout[4];

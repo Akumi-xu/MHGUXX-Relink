@@ -25,6 +25,7 @@
 //
 // A native callback crash is reported with exit code 25 and attributed to the mod (runtime/exitcode.h).
 // v3 adds text/float/action settings, config_get_text/float, guest bytes/call/scan, patches and point_addr.
+// v4 adds setting_locale (label_key/help_key for the mod locales/*.ini F1 localization).
 // Callbacks run on the game thread. A hook callback receives the opaque call handle plus the API pointer; use
 // api->call_* (and api->call_next in AROUND) inside it. Event callbacks receive the event name and dt.
 // All host functions are thread-safe only on the game thread (the thread that runs game.update); F1 reads happen on
@@ -41,7 +42,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 3
+#define RM_NATIVE_API_VERSION 4
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -86,6 +87,7 @@ struct RmHostApi {
                          const char *label, const char *help, double def, double min, double max, double step);
     int (*setting_action)(const RmHostApi *api, const char *id, const char *page, const char *label,
                           const char *help, RmActionFn fn, void *user);
+    int (*setting_locale)(const RmHostApi *api, const char *id, const char *label_key, const char *help_key);
 
     // ---- managed hooks: same points/phases/priority/REPLACE rules as Lua; flags = RM_HOOK_OVERRIDE
     int (*hook_add)(const RmHostApi *api, const char *point, int phase, int priority, RmHookFn fn, void *user,

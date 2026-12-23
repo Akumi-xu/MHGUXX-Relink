@@ -123,7 +123,7 @@ ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples
 - ABI v2 额外提供 `hook_add_addr(api, addr, ...)`（任意重编译入口）与 `game_base(api)`；数据补丁/字节读写目前 Lua-only（B 侧后续补）。
 - 生命周期：宿主加载库 → 调 `rmod_init`（此时必需依赖已加载）→ 注册的设置/钩子/事件与 Lua 共用同一注册表/链/冲突检测/F1/配置 → 退出时先移除注册再调 `rmod_shutdown` 并卸载库。
 - 与 Lua 混用：native + Lua 可互相依赖、同点共存（以优先级排序）、共享 F1 页与冲突规则。`game.hit` 上 native 与 Lua 同点链已在无头测试验证。
-- **未做**：B 崩溃归属/退出码 25、B 专用 locale 键（`label_key`）、B 的 `rm.*` 热重载、Windows 构建实测；B 的 F1 文本目前为 C 字符串（不做 `label_key` 本地化）。
+- **未做**：B 的 `rm.*` 热重载、Windows 构建实测；B 崩溃归属/退出码 25 与 `setting_locale` locale 键已在 v4 落地。
 
 ## 5. 限额（可选，默认关闭）
 
