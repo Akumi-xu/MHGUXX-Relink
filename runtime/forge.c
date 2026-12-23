@@ -34,6 +34,7 @@
 #include "interp.h"
 #include "mods.h"
 #include "overlay.h"
+#include "runtime_mod.h"
 
 #define FORGE_MAJOR 2
 #define FORGE_MINOR 0
@@ -1673,6 +1674,7 @@ static void frame_update(Cpu *c) {
     input_frame();  // (Forge reads the input when it draws, after the updates: the plugins' view is the last frame's)
     overlay_frame(c);
     c->r[0] = ret[0], c->r[1] = ret[1], c->v.f[0] = s0;
+    runtime_mods_frame(dt);  // (host.frame / host.settings_save events; independent of Forge plugins)
 }
 
 // a path under dir, matched without regard to case (mods come from every kind of system); false if missing

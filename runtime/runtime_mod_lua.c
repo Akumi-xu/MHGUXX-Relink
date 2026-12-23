@@ -1,0 +1,624 @@
+// Lua backend for Runtime Mods: sandbox, limits and the rm.* API.
+// Compiled once per build: desktop default uses LuaJIT (RM_USE_LUAJIT); Android/OHOS/fallback use Lua 5.4.
+#define _GNU_SOURCE
+#include <ctype.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "platform.h"
+#include "runtime_mod_internal.h"
+#include "runtime_mod_lua.h"
+
+#ifdef RM_USE_LUAJIT
+#include <luajit.h>
+#else
+#define LUA_USE_POSIX 1
+#endif
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+
+#ifdef RM_USE_LUAJIT
+#define RM_BACKEND_NAME "luajit"
+#ifndef lua_rawlen
+#define lua_rawlen(L, i) lua_objlen((L), (i))
+#endif
+#else
+#define RM_BACKEND_NAME "lua54"
+#endif
+
+typedef struct {
+    size_t used, peak, limit;
+} RmLuaAlloc;
+
+typedef struct {
+    uint64_t used;
+    uint64_t limit;
+    uint64_t start_ns;
+    uint64_t timeout_ns;
+} RmBudget;
+
+typedef struct {
+    lua_State *L;
+    RmLuaAlloc alloc;
+    RmBudget budgets[8];
+    int bdepth;
+    int jit_on;
+} RmModLua;
+
+static const char g_rm_mod_key = 0;
+
+static uint64_t now_ns(void) { return plat_now_ns(); }
+
+static RmMod *lua_mod(lua_State *L) {
+    lua_pushlightuserdata(L, (void *)&g_rm_mod_key);
+    lua_rawget(L, LUA_REGISTRYINDEX);
+    RmMod *m = (RmMod *)lua_touserdata(L, -1);
+    lua_pop(L, 1);
+    return m;
+}
+
+static void *rm_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
+    RmLuaAlloc *a = (RmLuaAlloc *)ud;
+    size_t old = ptr ? osize : 0;
+    if (nsize == 0) {
+        if (ptr) {
+            if (a->used >= old) a->used -= old;
+            else a->used = 0;
+            free(ptr);
+        }
+        return NULL;
+    }
+    if (nsize > old && a->used + (nsize - old) > a->limit) return NULL;
+    void *np = realloc(ptr, nsize);
+    if (!np) return NULL;
+    a->used = a->used - old + nsize;
+    if (a->used > a->peak) a->peak = a->used;
+    return np;
+}
+
+static void budget_push(RmMod *m) {
+    RmModLua *p = (RmModLua *)m->lua_priv;
+    if (!p || p->bdepth >= (int)(sizeof p->budgets / sizeof p->budgets[0])) return;
+    RmBudget *b = &p->budgets[p->bdepth++];
+    b->used = 0;
+    b->limit = m->instruction_limit ? m->instruction_limit : 200000;
+    b->start_ns = now_ns();
+    b->timeout_ns = (m->timeout_ms > 0 ? (uint64_t)m->timeout_ms : 0) * 1000000ull;
+    if (m->timeout_ms <= 0) b->timeout_ns = 1;  // 0 forces the wall-clock branch (tests)
+}
+
+static void budget_pop(RmMod *m) {
+    RmModLua *p = (RmModLua *)m->lua_priv;
+    if (p && p->bdepth > 0) p->bdepth--;
+}
+
+static void limit_hook(lua_State *L, lua_Debug *ar) {
+    (void)ar;
+    RmMod *m = lua_mod(L);
+    if (!m || !m->lua_priv) return;
+    RmModLua *p = (RmModLua *)m->lua_priv;
+    if (p->bdepth <= 0) return;
+    RmBudget *b = &p->budgets[p->bdepth - 1];
+    b->used += 500;
+    if (b->used > b->limit) luaL_error(L, "rm: instruction limit exceeded");
+    if (b->timeout_ns && now_ns() - b->start_ns > b->timeout_ns) luaL_error(L, "rm: callback timeout (%d ms)", m->timeout_ms);
+}
+
+static int lua_panic(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *msg = lua_tostring(L, -1);
+    fprintf(stderr, "[rm] LUA PANIC (%s): %s\n", m ? m->id : "?", msg ? msg : "?");
+    fflush(stderr);
+    abort();
+    return 0;
+}
+
+static int api_err(lua_State *L, const char *fmt, ...) {
+    char buf[320];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    lua_pushnil(L);
+    lua_pushstring(L, buf);
+    return 2;
+}
+
+static int deny(lua_State *L, uint32_t perm, const char *name) {
+    RmMod *m = lua_mod(L);
+    if (m->perms & perm) return 0;
+    api_err(L, "permission denied: %s", name);
+    return 1;
+}
+
+static int arg_int(lua_State *L, int idx, lua_Integer *out) {
+    int isnum = 0;
+    lua_Integer v = lua_tointegerx(L, idx, &isnum);
+    if (!isnum) return 0;
+    *out = v;
+    return 1;
+}
+
+static int field_str(lua_State *L, int table, const char *name, char *out, size_t n) {
+    lua_getfield(L, table, name);
+    const char *v = lua_isstring(L, -1) ? lua_tostring(L, -1) : NULL;
+    if (v) snprintf(out, n, "%s", v);
+    lua_pop(L, 1);
+    return v ? 1 : 0;
+}
+
+static void drop_globals(lua_State *L, const char *const *names) {
+    for (int i = 0; names[i]; i++) {
+        lua_pushnil(L);
+        lua_setglobal(L, names[i]);
+    }
+}
+
+static void *new_userdata0(lua_State *L) {
+#ifdef RM_USE_LUAJIT
+    return lua_newuserdata(L, 0);
+#else
+    return lua_newuserdatauv(L, 0, 0);
+#endif
+}
+
+// ----------------------------------------------------------------------------- rm.* functions
+
+static int l_api_version(lua_State *L) { lua_pushinteger(L, RM_API_VERSION); return 1; }
+
+static int l_log(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *level = luaL_optstring(L, 1, "info");
+    const char *msg = luaL_optstring(L, 2, "");
+    char b[520];
+    snprintf(b, sizeof b, "%.500s", msg);
+    rm_host_log(m, 0, b);
+    (void)level;
+    return 0;
+}
+
+static int l_notify(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *title = luaL_optstring(L, 1, "");
+    const char *text = luaL_optstring(L, 2, "");
+    rm_host_notify(m, title, text);
+    return 0;
+}
+
+static int l_config_get(lua_State *L, int want_kind) {
+    RmMod *m = lua_mod(L);
+    const char *key = luaL_checkstring(L, 1);
+    int kind = 0, b = 0;
+    long i = 0;
+    char s[80] = "";
+    if (rm_host_config_get(m, key, &kind, &b, &i, s, sizeof s) != 0 || kind != want_kind)
+        return api_err(L, "%s", rm_host_last_error());
+    if (kind == 1) lua_pushboolean(L, b);
+    else if (kind == 2) lua_pushinteger(L, (lua_Integer)i);
+    else lua_pushstring(L, s);
+    return 1;
+}
+static int l_config_get_bool(lua_State *L) { return l_config_get(L, 1); }
+static int l_config_get_int(lua_State *L) { return l_config_get(L, 2); }
+static int l_config_get_choice(lua_State *L) { return l_config_get(L, 3); }
+
+static int nmax(int n, int max) { return n > max ? max : n; }
+
+static int l_setting(lua_State *L, int kind) {
+    RmMod *m = lua_mod(L);
+    if (deny(L, RM_PERM_UI_SETTINGS, "ui.settings")) return 2;
+    if (lua_type(L, 1) != LUA_TTABLE) return api_err(L, "setting descriptor must be a table");
+    RmSettingSpec spec;
+    memset(&spec, 0, sizeof spec);
+    spec.kind = kind;
+    if (!field_str(L, 1, "id", spec.id, sizeof spec.id) || !spec.id[0]) return api_err(L, "setting id required");
+    if (strlen(spec.id) > 39 || strchr(spec.id, '=') || strchr(spec.id, '\n')) return api_err(L, "invalid setting id");
+    if (!field_str(L, 1, "page", spec.page, sizeof spec.page)) snprintf(spec.page, sizeof spec.page, "mods");
+    if (!field_str(L, 1, "key", spec.key, sizeof spec.key)) snprintf(spec.key, sizeof spec.key, "%s", spec.id);
+    if (strlen(spec.key) > 63 || strchr(spec.key, '=') || strchr(spec.key, '\n')) return api_err(L, "invalid config key");
+    if (!field_str(L, 1, "label", spec.label, sizeof spec.label)) snprintf(spec.label, sizeof spec.label, "%s", spec.id);
+    field_str(L, 1, "help", spec.help, sizeof spec.help);
+    field_str(L, 1, "label_key", spec.label_key, sizeof spec.label_key);
+    field_str(L, 1, "help_key", spec.help_key, sizeof spec.help_key);
+    if (kind == RM_SET_BOOL) {
+        lua_getfield(L, 1, "default");
+        spec.def_bool = lua_isnil(L, -1) ? 1 : lua_toboolean(L, -1);
+        lua_pop(L, 1);
+    } else if (kind == RM_SET_INT) {
+        lua_getfield(L, 1, "default");
+        int isnum = 0;
+        lua_Integer v = lua_tointegerx(L, -1, &isnum);
+        lua_pop(L, 1);
+        spec.def_int = isnum ? (long)v : 0;
+    } else {
+        lua_getfield(L, 1, "choices");
+        if (!lua_istable(L, -1)) { lua_pop(L, 1); return api_err(L, "choice setting needs choices={...}"); }
+        int n = (int)lua_rawlen(L, -1);
+        if (n < 1 || n > 8) { lua_pop(L, 1); return api_err(L, "choice setting needs 1..8 choices"); }
+        spec.nchoices = n;
+        for (int i = 0; i < n; i++) {
+            lua_pushinteger(L, i + 1);
+            lua_gettable(L, -2);
+            const char *v = lua_isstring(L, -1) ? lua_tostring(L, -1) : NULL;
+            if (!v || strlen(v) > 63 || strchr(v, '\n')) { lua_pop(L, 2); return api_err(L, "choice %d must be a string", i + 1); }
+            snprintf(spec.choices[i], sizeof spec.choices[i], "%s", v);
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "choice_keys");
+        if (lua_istable(L, -1)) {
+            for (int i = 0; i < n; i++) {
+                lua_pushinteger(L, i + 1);
+                lua_gettable(L, -2);
+                const char *v = lua_isstring(L, -1) ? lua_tostring(L, -1) : NULL;
+                if (v) snprintf(spec.choice_keys[i], sizeof spec.choice_keys[i], "%s", v);
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "default");
+        const char *def = lua_isstring(L, -1) ? lua_tostring(L, -1) : NULL;
+        if (def) snprintf(spec.def_choice, sizeof spec.def_choice, "%s", def);
+        lua_pop(L, 1);
+    }
+    int slot = 0;
+    if (rm_host_setting_add(m, &spec, &slot) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, slot + 1);
+    return 1;
+}
+static int l_setting_bool(lua_State *L) { return l_setting(L, RM_SET_BOOL); }
+static int l_setting_int(lua_State *L) { return l_setting(L, RM_SET_INT); }
+static int l_setting_choice(lua_State *L) { return l_setting(L, RM_SET_CHOICE); }
+
+static int l_hook(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    if (deny(L, RM_PERM_GUEST_HOOKS, "guest.hooks")) return 2;
+    if (lua_type(L, 1) != LUA_TSTRING) return api_err(L, "hook: point name string required");
+    const char *point = lua_tostring(L, 1);
+    lua_Integer phase, prio = 0, flags = 0;
+    if (!arg_int(L, 2, &phase)) return api_err(L, "hook: phase integer required");
+    if (!lua_isnil(L, 3) && !arg_int(L, 3, &prio)) return api_err(L, "hook: priority must be integer");
+    if (lua_type(L, 4) != LUA_TFUNCTION) return api_err(L, "hook: handler function required");
+    if (lua_gettop(L) >= 5 && !lua_isnil(L, 5) && !arg_int(L, 5, &flags)) return api_err(L, "hook: flags must be integer");
+    lua_pushvalue(L, 4);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    int handle = 0;
+    if (rm_host_hook_add(m, point, (int)phase, (int)prio, ref, (int)flags, &handle) != 0) {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        return api_err(L, "%s", rm_host_last_error());
+    }
+    lua_pushinteger(L, handle);
+    return 1;
+}
+
+static int l_hook_remove(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer handle;
+    if (!arg_int(L, 1, &handle)) return api_err(L, "invalid hook handle");
+    if (rm_host_hook_remove(m, (int)handle) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int l_event(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    if (lua_type(L, 1) != LUA_TSTRING) return api_err(L, "event: name string required");
+    const char *name = lua_tostring(L, 1);
+    lua_Integer prio = 0;
+    int fnidx;
+    if (lua_isfunction(L, 2)) fnidx = 2;
+    else {
+        if (!arg_int(L, 2, &prio) || lua_type(L, 3) != LUA_TFUNCTION) return api_err(L, "event: (name, fn) or (name, priority, fn)");
+        fnidx = 3;
+    }
+    lua_pushvalue(L, fnidx);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    int handle = 0;
+    if (rm_host_event_add(m, name, (int)prio, ref, &handle) != 0) {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        return api_err(L, "%s", rm_host_last_error());
+    }
+    lua_pushinteger(L, handle);
+    return 1;
+}
+
+static int l_event_remove(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer handle;
+    if (!arg_int(L, 1, &handle)) return api_err(L, "invalid event handle");
+    if (rm_host_event_remove(m, (int)handle) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int l_call_arg(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer id, idx;
+    if (!arg_int(L, 1, &id)) return api_err(L, "invalid call handle");
+    if (!arg_int(L, 2, &idx) || idx < 0 || idx > 7) return api_err(L, "argument index out of range (0..7)");
+    uint32_t v = 0;
+    if (rm_host_call_arg(m, (long long)id, (int)idx, &v) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)v);
+    return 1;
+}
+
+static int l_call_set_arg(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer id, idx, val;
+    if (!arg_int(L, 1, &id)) return api_err(L, "invalid call handle");
+    if (!arg_int(L, 2, &idx)) return api_err(L, "argument index required");
+    if (!arg_int(L, 3, &val)) return api_err(L, "argument value must be integer");
+    if (rm_host_call_set_arg(m, (long long)id, (int)idx, (uint32_t)val) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int l_call_result(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer id;
+    if (!arg_int(L, 1, &id)) return api_err(L, "invalid call handle");
+    uint32_t v = 0;
+    if (rm_host_call_result(m, (long long)id, &v) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)v);
+    return 1;
+}
+
+static int l_call_set_result(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer id, val;
+    if (!arg_int(L, 1, &id)) return api_err(L, "invalid call handle");
+    if (!arg_int(L, 2, &val)) return api_err(L, "result must be integer");
+    if (rm_host_call_set_result(m, (long long)id, (uint32_t)val) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int l_call_next(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer id;
+    if (!arg_int(L, 1, &id)) return api_err(L, "invalid call handle");
+    if (rm_host_call_next(m, (long long)id) != 0) return api_err(L, "%s", rm_host_last_error());
+    return 0;
+}
+
+static int l_call_skip(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer id, val;
+    if (!arg_int(L, 1, &id)) return api_err(L, "invalid call handle");
+    if (!arg_int(L, 2, &val)) return api_err(L, "result must be integer");
+    if (rm_host_call_skip(m, (long long)id, (uint32_t)val) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int l_guest_read_u32(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    if (deny(L, RM_PERM_GUEST_MEM_READ, "guest.memory.read")) return 2;
+    lua_Integer addr;
+    if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xfffffffcLL) return api_err(L, "invalid guest address");
+    uint32_t v = 0;
+    if (rm_host_guest_read32(m, (uint32_t)addr, &v) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)v);
+    return 1;
+}
+
+static int l_guest_write_u32(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    if (deny(L, RM_PERM_GUEST_MEM_WRITE, "guest.memory.write")) return 2;
+    lua_Integer addr, val;
+    if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xfffffffcLL) return api_err(L, "invalid guest address");
+    if (!arg_int(L, 2, &val)) return api_err(L, "value must be integer");
+    if (rm_host_guest_write32(m, (uint32_t)addr, (uint32_t)val) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// ----------------------------------------------------------------------------- sandbox setup
+
+static void open_sandbox(lua_State *L) {
+    static const luaL_Reg rm_funcs[] = {
+        {"api_version", l_api_version},
+        {"log", l_log},
+        {"notify", l_notify},
+        {"config_get_bool", l_config_get_bool},
+        {"config_get_int", l_config_get_int},
+        {"config_get_choice", l_config_get_choice},
+        {"setting_bool", l_setting_bool},
+        {"setting_int", l_setting_int},
+        {"setting_choice", l_setting_choice},
+        {"hook", l_hook},
+        {"hook_remove", l_hook_remove},
+        {"event", l_event},
+        {"event_remove", l_event_remove},
+        {"call_arg", l_call_arg},
+        {"call_set_arg", l_call_set_arg},
+        {"call_result", l_call_result},
+        {"call_set_result", l_call_set_result},
+        {"call_next", l_call_next},
+        {"call_skip", l_call_skip},
+        {"guest_read_u32", l_guest_read_u32},
+        {"guest_write_u32", l_guest_write_u32},
+        {NULL, NULL},
+    };
+#ifdef RM_USE_LUAJIT
+    luaL_openlibs(L);
+    static const char *const drop[] = {"io", "os", "package", "debug", "coroutine", "require", "dofile", "loadfile",
+                                       "load", "loadstring", "collectgarbage", "jit", "ffi", "bit", "setfenv", "getfenv",
+                                       "module", "newproxy", "warn", NULL};
+    drop_globals(L, drop);
+#else
+    luaL_requiref(L, LUA_GNAME, luaopen_base, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_STRLIBNAME, luaopen_string, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_TABLIBNAME, luaopen_table, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_MATHLIBNAME, luaopen_math, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_UTF8LIBNAME, luaopen_utf8, 1);
+    lua_pop(L, 1);
+    static const char *const drop[] = {"dofile", "loadfile", "load", "require", "collectgarbage", "warn", NULL};
+    drop_globals(L, drop);
+#endif
+    lua_newtable(L);
+    for (const luaL_Reg *r = rm_funcs; r->name; r++) {
+        lua_pushcfunction(L, r->func);
+        lua_setfield(L, -2, r->name);
+    }
+    lua_pushinteger(L, RM_HOOK_BEFORE);
+    lua_setfield(L, -2, "BEFORE");
+    lua_pushinteger(L, RM_HOOK_AROUND);
+    lua_setfield(L, -2, "AROUND");
+    lua_pushinteger(L, RM_HOOK_AFTER);
+    lua_setfield(L, -2, "AFTER");
+    lua_pushinteger(L, RM_HOOK_REPLACE);
+    lua_setfield(L, -2, "REPLACE");
+    lua_pushinteger(L, RM_HOOK_OVERRIDE);
+    lua_setfield(L, -2, "OVERRIDE");
+    // read-only `rm` userdata (rawset on userdata fails)
+    lua_newtable(L);                 // api, meta
+    lua_pushvalue(L, -2);            // api, meta, api
+    lua_setfield(L, -2, "__index");  // meta.__index = api
+    lua_pushliteral(L, "rm");
+    lua_setfield(L, -2, "__metatable");
+    new_userdata0(L);                // api, meta, ud
+    lua_pushvalue(L, -2);            // api, meta, ud, meta
+    lua_setmetatable(L, -2);         // api, meta, ud
+    lua_remove(L, -2);               // api, ud
+    lua_remove(L, -2);               // ud
+    lua_setglobal(L, "rm");
+}
+
+// ----------------------------------------------------------------------------- init / close / callbacks
+
+int rm_lua_init(RmMod *mod, char *err, size_t err_size) {
+    err[0] = 0;
+    const int is_jit_build =
+#ifdef RM_USE_LUAJIT
+        1;
+#else
+        0;
+#endif
+    if (mod->engine[0] && strcmp(mod->engine, "auto") && strcmp(mod->engine, "lua54") && strcmp(mod->engine, "luajit")) {
+        snprintf(err, err_size, "unknown engine '%s'", mod->engine);
+        return -1;
+    }
+    if (is_jit_build && !strcmp(mod->engine, "lua54")) {
+        snprintf(err, err_size, "this build has the LuaJIT backend; engine=lua54 needs a build with RM_LUA=lua54");
+        return -1;
+    }
+    if (!is_jit_build && !strcmp(mod->engine, "luajit")) {
+        snprintf(err, err_size, "this build has the Lua 5.4 backend; engine=luajit is desktop-only");
+        return -1;
+    }
+    RmModLua *p = calloc(1, sizeof *p);
+    if (!p) { snprintf(err, err_size, "out of memory"); return -1; }
+    mod->lua_priv = p;
+    p->alloc.limit = (size_t)mod->memory_max;
+    p->jit_on =
+#ifdef RM_USE_LUAJIT
+        (mod->jit != 0);
+#else
+        0;
+#endif
+    p->L = lua_newstate(rm_alloc, &p->alloc);
+    if (!p->L) { snprintf(err, err_size, "cannot create Lua state"); free(p); mod->lua_priv = NULL; return -1; }
+    lua_State *L = p->L;
+    lua_pushlightuserdata(L, (void *)&g_rm_mod_key);
+    lua_pushlightuserdata(L, mod);
+    lua_rawset(L, LUA_REGISTRYINDEX);
+    lua_atpanic(L, lua_panic);
+    lua_sethook(L, limit_hook, LUA_MASKCOUNT, 500);
+    open_sandbox(L);
+#ifdef RM_USE_LUAJIT
+    luaJIT_setmode(L, 0, LUAJIT_MODE_ENGINE | (p->jit_on ? LUAJIT_MODE_ON : LUAJIT_MODE_OFF));
+#endif
+    lua_sethook(L, limit_hook, LUA_MASKCOUNT, 500);
+    FILE *f = fopen(mod->lua_path, "rb");
+    if (!f) { snprintf(err, err_size, "cannot read %s", mod->lua_path); rm_lua_close(mod); return -1; }
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); rm_lua_close(mod); return -1; }
+    long n = ftell(f);
+    if (n < 0 || n > 1024 * 1024) { fclose(f); snprintf(err, err_size, "script too large"); rm_lua_close(mod); return -1; }
+    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); rm_lua_close(mod); return -1; }
+    char *src = malloc((size_t)n + 1);
+    if (!src) { fclose(f); rm_lua_close(mod); return -1; }
+    if (fread(src, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(src); rm_lua_close(mod); return -1; }
+    fclose(f);
+    src[n] = 0;
+    int st = luaL_loadbufferx(L, src, (size_t)n, "@main.lua", "t");
+    free(src);
+    if (st != LUA_OK) {
+        const char *msg = lua_tostring(L, -1);
+        snprintf(err, err_size, "syntax error: %.280s", msg ? msg : "?");
+        lua_pop(L, 1);
+        rm_lua_close(mod);
+        return -1;
+    }
+    budget_push(mod);
+    st = lua_pcall(L, 0, 0, 0);
+    budget_pop(mod);
+    if (st != LUA_OK) {
+        const char *msg = lua_tostring(L, -1);
+        snprintf(err, err_size, "%.300s", msg ? msg : "(error)");
+        lua_pop(L, 1);
+        rm_lua_close(mod);
+        return -1;
+    }
+    return 0;
+}
+
+void rm_lua_close(RmMod *mod) {
+    RmModLua *p = (RmModLua *)mod->lua_priv;
+    if (!p) return;
+    if (p->L) lua_close(p->L);
+    free(p);
+    mod->lua_priv = NULL;
+}
+
+int rm_lua_call_hook(RmMod *mod, int fn_ref, uint32_t call_id, int point_id, char *err, size_t err_size) {
+    RmModLua *p = (RmModLua *)mod->lua_priv;
+    if (!p || !p->L) { snprintf(err, err_size, "mod not initialized"); return -1; }
+    lua_State *L = p->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, fn_ref);
+    lua_pushinteger(L, (lua_Integer)call_id);
+    lua_pushinteger(L, (lua_Integer)point_id);
+    budget_push(mod);
+    int st = lua_pcall(L, 2, 0, 0);
+    budget_pop(mod);
+    if (st != LUA_OK) {
+        const char *msg = lua_tostring(L, -1);
+        snprintf(err, err_size, "%.280s", msg ? msg : "(error)");
+        lua_pop(L, 1);
+        return -1;
+    }
+    return 0;
+}
+
+int rm_lua_call_event(RmMod *mod, int fn_ref, const char *name, double dt, char *err, size_t err_size) {
+    RmModLua *p = (RmModLua *)mod->lua_priv;
+    if (!p || !p->L) { snprintf(err, err_size, "mod not initialized"); return -1; }
+    lua_State *L = p->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, fn_ref);
+    lua_newtable(L);
+    lua_pushstring(L, name);
+    lua_setfield(L, -2, "name");
+    lua_pushnumber(L, (lua_Number)dt);
+    lua_setfield(L, -2, "dt");
+    budget_push(mod);
+    int st = lua_pcall(L, 1, 0, 0);
+    budget_pop(mod);
+    if (st != LUA_OK) {
+        const char *msg = lua_tostring(L, -1);
+        snprintf(err, err_size, "%.280s", msg ? msg : "(error)");
+        lua_pop(L, 1);
+        return -1;
+    }
+    return 0;
+}
+
+const char *rm_lua_backend_name(void) { return RM_BACKEND_NAME; }

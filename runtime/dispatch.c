@@ -11,6 +11,7 @@
 #include "interp.h"
 #include "kernel.h"
 #include "mods.h"
+#include "runtime_mod.h"
 
 typedef struct { const uint32_t *addrs; const GuestFn *fns; uint32_t count, lo, hi; } FnTable;
 static FnTable tables[2];
@@ -287,7 +288,7 @@ bool fnhook_set(uint32_t addr, uint32_t detour) {
     }
     __atomic_store_n(&hooks[i].detour, detour, __ATOMIC_RELEASE);
     uint8_t bit = (uint8_t)(1u << ((addr >> 2) & 7));
-    if (detour || hooks[i].outer) __atomic_fetch_or(&g_fnhook[addr >> 5], bit, __ATOMIC_RELEASE);
+    if (detour || hooks[i].outer || runtime_mod_hook_has(addr)) __atomic_fetch_or(&g_fnhook[addr >> 5], bit, __ATOMIC_RELEASE);
     else __atomic_fetch_and(&g_fnhook[addr >> 5], (uint8_t)~bit, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&hook_lock);
     interp_code_changed();  // (code_word reads the bit)
@@ -311,7 +312,7 @@ bool fnhook_set_outer(uint32_t addr, uint32_t detour) {
     }
     __atomic_store_n(&hooks[i].outer, detour, __ATOMIC_RELEASE);
     uint8_t bit = (uint8_t)(1u << ((addr >> 2) & 7));
-    if (detour || hooks[i].detour) __atomic_fetch_or(&g_fnhook[addr >> 5], bit, __ATOMIC_RELEASE);
+    if (detour || hooks[i].detour || runtime_mod_hook_has(addr)) __atomic_fetch_or(&g_fnhook[addr >> 5], bit, __ATOMIC_RELEASE);
     else __atomic_fetch_and(&g_fnhook[addr >> 5], (uint8_t)~bit, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&hook_lock);
     interp_code_changed();
@@ -338,6 +339,7 @@ static uint32_t fnhook_outer(uint32_t addr) {
 bool fnhook_diverts(uint32_t addr, uint32_t at) {
     uint32_t stubs = __atomic_load_n(&interp_stubs, __ATOMIC_ACQUIRE);
     if (stubs && at - stubs < MAX_INTERP_FNS * 8) return false;
+    if (runtime_mod_hook_has(addr)) return true;
     uint32_t d = fnhook_outer(addr);
     if (!d) d = fnhook_get(addr);
     return d && !(stubs && d - stubs < MAX_INTERP_FNS * 8);
@@ -349,15 +351,26 @@ int fnhook_enter(Cpu *c, uint32_t addr) {
         return 0;
     }
     uint32_t detour = fnhook_outer(addr);
-    if (!detour) detour = fnhook_get(addr);
-    if (!detour) return 0;
+    if (!detour) {
+        // Runtime Mods sit between the port's outer layer and the Forge/port detour (docs/RUNTIME-MOD-API.md section 4.5).
+        if (runtime_mod_hook_has(addr)) {
+            runtime_mod_hook_enter(c, addr);
+            return 1;
+        }
+        detour = fnhook_get(addr);
+        if (!detour) return 0;
+    }
     c->pc = detour;  // (in the function's place: the detour returns to the function's caller)
     rt_dispatch(c);
     return 1;
 }
 
-// From an outer layer: on to the hook behind it (a mod's), or the function itself when there is none
+// From an outer layer: on to the hook behind it (Runtime Mods, then a mod's), or the function itself when there is none
 void fnhook_call_next(Cpu *c, uint32_t addr) {
+    if (runtime_mod_hook_has(addr)) {
+        runtime_mod_hook_enter(c, addr);
+        return;
+    }
     uint32_t next = fnhook_get(addr);
     if (!next) {
         fnhook_call_original(c, addr);
@@ -365,6 +378,19 @@ void fnhook_call_next(Cpu *c, uint32_t addr) {
     }
     c->pc = next;
     rt_dispatch(c);
+}
+
+// Runtime Mods added/removed a hook at addr: keep the g_fnhook bit set while any outer/detour/RM hook remains.
+void fnhook_rm_update(uint32_t addr) {
+    if (addr >= HLE_BASE || !dispatch_lookup(addr)) return;
+    pthread_mutex_lock(&hook_lock);
+    int i = hook_find(addr);
+    uint32_t detour = i >= 0 ? hooks[i].detour : 0, outer = i >= 0 ? hooks[i].outer : 0;
+    uint8_t bit = (uint8_t)(1u << ((addr >> 2) & 7));
+    if (detour || outer || runtime_mod_hook_has(addr)) __atomic_fetch_or(&g_fnhook[addr >> 5], bit, __ATOMIC_RELEASE);
+    else __atomic_fetch_and(&g_fnhook[addr >> 5], (uint8_t)~bit, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&hook_lock);
+    interp_code_changed();
 }
 
 void fnhook_call_original(Cpu *c, uint32_t addr) {

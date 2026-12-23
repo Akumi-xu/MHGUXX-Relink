@@ -1,4 +1,5 @@
 #include "settings_panel.h"
+#include "runtime_mod_ui.h"
 #include "actions.h"
 #include "android_files.h"
 #include "binding_view.h"
@@ -579,7 +580,7 @@ bool equal(const Config &a, const Config &b) {
     return true;
 }
 bool actions_dirty() { return memcmp(&acts().draft, &acts().saved, sizeof(ActProfile)) != 0; }
-bool dirty() { return !equal(s.draft, s.saved) || mods_dirty() || cheats_dirty() || actions_dirty(); }
+bool dirty() { return !equal(s.draft, s.saved) || mods_dirty() || cheats_dirty() || actions_dirty() || rm_ui_dirty(); }
 bool pending_text() {
     bool editing = s.view == View::Keyboard;
     for (const auto &o : s.origins)
@@ -682,6 +683,7 @@ void discard() {
     acts().draft = acts().saved;
     mods.draft = mods.saved;
     cheat_tab.draft = cheat_tab.saved;
+    rm_ui_discard();
     quest_keys();
     s.error.clear();
     s.saved_notice = false;
@@ -2507,6 +2509,7 @@ void reset_section() {
         c.bonus_content = f.bonus_content;
         break;
     }
+    rm_ui_reset_page(s.page);
     pop();
 }
 // Suggested order: the mods that replace each other's files keep their places among the mods that are on, with the
@@ -2853,6 +2856,42 @@ void dual_screen_rows(std::vector<Row> &r) {
 #endif
 }
 #endif
+// Rows contributed by Runtime Mods: appended at the end of the page they name, only while mods are loaded,
+// so with no runtime mods the page contents and the navigation tests stay exactly as before.
+void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
+    const int language = s.draft.language;
+    rm_ui_rows(page, language, [](void *ctx, const RmUiRow *u) {
+        auto &r = *(std::vector<Row> *)ctx;
+        Row row;
+        row.id = u->id;
+        row.title = u->title;
+        row.value = u->value;
+        row.help = u->help;
+        row.enabled = u->enabled != 0;
+        row.cold = u->cold != 0;
+        row.action = u->action != 0;
+        row.header = u->header != 0;
+        row.menu = u->menu != 0;
+        const std::string id = row.id;
+        if (row.header || row.action) {
+            if (!row.header) row.activate = [id]() { rm_ui_activate(id.c_str()); };
+        } else {
+            Row copy = row;
+            row.adjust = [id](int d) { rm_ui_adjust(id.c_str(), d); };
+            if (row.menu) {
+                std::vector<std::string> names;
+                for (int i = 0; i < u->nchoices; ++i) names.push_back(u->choices[i]);
+                const int selected = u->selected;
+                row.activate = [copy, names, selected, id]() {
+                    choices(copy, names, selected, [id](int v) { rm_ui_set_choice(id.c_str(), v); });
+                };
+            } else if (u->kind == RM_UI_BOOL) {
+                row.activate = [id]() { rm_ui_activate(id.c_str()); };
+            }
+        }
+        r.push_back(std::move(row));
+    }, &rows);
+}
 std::vector<Row> main_rows() {
     std::vector<Row> r;
     Config &c = s.draft;
@@ -3436,6 +3475,7 @@ std::vector<Row> main_rows() {
     }
 #endif
     }
+    append_runtime_mod_rows(r, s.page);
     spacer(r, "actions.gap");  // (Save and Reset this tab, and on Menu Options Restart and Exit game, apart)
     if (s.page == APP_PAGE) {
         // (OHOS: the shell restarts the app through restartApp(); Android: RestartActivity)
@@ -3491,6 +3531,11 @@ bool save() {
         act_use_profile(&acts().draft);  // in use from the next frame
         input_view_apply();
         acts().saved = acts().draft;
+    }
+    if (rm_ui_dirty() && rm_ui_save() != 0) {
+        s.error = rm_ui_last_error();
+        if (s.error.empty()) s.error = tr("Could not save the game actions.");
+        return false;
     }
     s.saved = s.draft;
 #ifdef MHGU_DUAL_SCREEN

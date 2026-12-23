@@ -1,0 +1,48 @@
+// Host-side entry points for Runtime Mods. Include from main.c, dispatch.c, forge.c, device.c and tests.
+#ifndef MHGU_RUNTIME_MOD_H
+#define MHGU_RUNTIME_MOD_H
+
+#include <stdint.h>
+
+struct Cpu;
+
+enum {
+    RM_CONFLICT_REPLACE_MULTIPLE = 1,
+    RM_CONFLICT_REPLACE_DETOUR = 2,
+    RM_CONFLICT_SHORT_CIRCUIT = 3,
+};
+
+void fnhook_rm_update(uint32_t addr);  // in dispatch.c: recompute the g_fnhook bit after RM hooks change
+void runtime_mods_make_dir(void);
+const char *runtime_mods_dir(void);
+void runtime_mods_init(const char *port_version);
+void runtime_mods_shutdown(void);
+
+// Called on the game thread once per frame (runtime/forge.c frame_update); drains events and emits host.frame.
+void runtime_mods_frame(float dt);
+
+// From dispatch.c: does any Runtime Mod hook live at addr? Called only after the g_fnhook bit is set.
+int runtime_mod_hook_has(uint32_t addr);
+// From dispatch.c: run the Runtime Mod BEFORE/AROUND/AFTER chain at addr (terminal = Forge/port detour or original).
+void runtime_mod_hook_enter(struct Cpu *c, uint32_t addr);
+// From dispatch.c: recompute the g_fnhook bit at addr after Runtime Mod hooks were added/removed.
+void fnhook_rm_update(uint32_t addr);
+
+// Event queue (host.settings_save is queued by the F1 Save; host.frame by runtime_mods_frame).
+void runtime_mods_events_emit(const char *name, double dt);
+int runtime_mods_events_drain(void);
+void runtime_mods_notify(const char *title, const char *text);
+
+// Introspection for tests/logs.
+int runtime_mods_loaded_count(void);
+int runtime_mods_failed_count(void);
+int runtime_mods_hook_count(void);
+int runtime_mods_setting_count(void);
+int runtime_mods_event_count(void);
+int runtime_mods_conflicts_count(int kind);
+int runtime_mods_error_count(const char *mod_id);
+const char *runtime_mods_last_init_error(void);
+const char *runtime_mods_last_error(void);
+void runtime_mods_report(void);
+
+#endif

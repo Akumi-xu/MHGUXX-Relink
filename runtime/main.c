@@ -14,6 +14,7 @@
 #include "hle/mousecam.h"
 #include "kernel.h"
 #include "mods.h"
+#include "runtime_mod.h"
 #include "engine_module.h"
 #include "app_actions.h"
 #include "net/discord.h"
@@ -128,6 +129,7 @@ static void boot(const char *root) {
     discord_init();  // (Discord Rich Presence: runtime/net/discord.c, runtime/hle/presence.c)
     { void ldn_friends_start(void); ldn_friends_start(); }  // (friends on the hub server: runtime/net/ldn.c; after ui_init's SaveLocation)
     { void sampler_init(void); sampler_init(); }  // (debug, Windows, MHGU_SAMPLE: runtime/sampler.c)
+    runtime_mods_init(MHGU_VERSION);  // (runtime_mods/ + enabled.txt; independent of Forge, never bridged)
 
     uint32_t stack_size = 0x100000;
     int prio = 44;
@@ -273,6 +275,7 @@ int main(int argc, char **argv) {
 #if !defined(__ANDROID__) && !defined(__OHOS__)
         engine_modules_make_dir();
 #endif
+        runtime_mods_make_dir();
         static char save[1024];
         if (plat_user_dir(save, sizeof save - 8)) {
             strcat(save, "/save");

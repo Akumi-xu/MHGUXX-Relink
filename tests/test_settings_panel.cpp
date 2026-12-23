@@ -1,5 +1,6 @@
 // Controller navigation exercised against the real ImGui frame loop.
 #include "settings_panel.h"
+#include "runtime_mod_ui.h"
 #include "config.h"
 #include "hle/input.h"
 #include "touch.h"
@@ -229,6 +230,54 @@ static void tab_to(const char *name, ImGuiKey key = ImGuiKey_GamepadR1) {
 }
 static void back() { press(ImGuiKey_GamepadFaceRight); }
 static void confirm() { press(ImGuiKey_GamepadFaceDown); }
+// Runtime Mods F1 rows: a fake ops table so the panel's append/dirty/save/reset/discard/dropdown path is exercised
+// without Lua/game objects (the real runtime is covered by test-runtime-mod and the game smoke test).
+static int rm_bool_cur = 1, rm_bool_saved = 1, rm_choice_cur = 0, rm_choice_saved = 0;
+static int rm_dirty_flag, rm_saves, rm_resets, rm_discards;
+static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
+    if (page != 6) return;
+    RmUiRow r;
+    memset(&r, 0, sizeof r);
+    snprintf(r.id, sizeof r.id, "rm.test.header");
+    snprintf(r.title, sizeof r.title, "Runtime Test Mod");
+    r.kind = RM_UI_HEADER, r.header = 1;
+    emit(ctx, &r);
+    memset(&r, 0, sizeof r);
+    snprintf(r.id, sizeof r.id, "rm.test.flag");
+    snprintf(r.title, sizeof r.title, "Test flag");
+    snprintf(r.value, sizeof r.value, "%s", rm_bool_cur ? "On" : "Off");
+    r.kind = RM_UI_BOOL, r.enabled = 1;
+    emit(ctx, &r);
+    memset(&r, 0, sizeof r);
+    snprintf(r.id, sizeof r.id, "rm.test.mode");
+    snprintf(r.title, sizeof r.title, "Test mode");
+    snprintf(r.value, sizeof r.value, "%s", rm_choice_cur ? "Beta" : "Alpha");
+    r.kind = RM_UI_CHOICE, r.enabled = 1, r.menu = 1, r.nchoices = 2, r.selected = rm_choice_cur;
+    snprintf(r.choices[0], sizeof r.choices[0], "Alpha");
+    snprintf(r.choices[1], sizeof r.choices[1], "Beta");
+    emit(ctx, &r);
+}
+static void rm_fake_adjust(const char *id, int delta) {
+    if (!strcmp(id, "rm.test.flag")) rm_bool_cur = delta > 0 ? 1 : 0;
+    else if (!strcmp(id, "rm.test.mode")) rm_choice_cur = ((rm_choice_cur + delta) % 2 + 2) % 2;
+    rm_dirty_flag = rm_bool_cur != rm_bool_saved || rm_choice_cur != rm_choice_saved;
+}
+static void rm_fake_activate(const char *id) {
+    if (!strcmp(id, "rm.test.flag")) rm_bool_cur = !rm_bool_cur;
+    rm_dirty_flag = rm_bool_cur != rm_bool_saved || rm_choice_cur != rm_choice_saved;
+}
+static void rm_fake_set_choice(const char *id, int index) {
+    if (!strcmp(id, "rm.test.mode") && index >= 0 && index < 2) rm_choice_cur = index;
+    rm_dirty_flag = rm_bool_cur != rm_bool_saved || rm_choice_cur != rm_choice_saved;
+}
+static int rm_fake_dirty(void) { return rm_dirty_flag; }
+static int rm_fake_save(void) { rm_bool_saved = rm_bool_cur; rm_choice_saved = rm_choice_cur; rm_dirty_flag = 0; rm_saves++; return 0; }
+static int rm_fake_reset_page(int page) { if (page == 6) { rm_bool_cur = 1; rm_choice_cur = 0; rm_dirty_flag = 1; rm_resets++; } return 0; }
+static void rm_fake_discard(void) { rm_bool_cur = rm_bool_saved; rm_choice_cur = rm_choice_saved; rm_dirty_flag = 0; rm_discards++; }
+static const char *rm_fake_last_error(void) { return ""; }
+static const RmUiOps rm_fake_ops = {rm_fake_rows, rm_fake_adjust, rm_fake_activate, rm_fake_set_choice,
+                                    rm_fake_dirty, rm_fake_save, rm_fake_reset_page, rm_fake_discard, rm_fake_last_error};
+
 int main() {
 #ifdef _WIN32
     _putenv_s("MHGU_CONFIG", "obj/settings-test/panel-settings.ini");
@@ -1332,6 +1381,60 @@ int main() {
             config_store_loaded(&done);
             config_runtime_init(&done);
         }
+    }
+    // Runtime Mods rows: appended to the Mods page after the normal rows, only while loaded. Navigate to them,
+    // toggle the bool and the choice through the controller, Save, Reset and Discard.
+    {
+        rm_ui_bind(&rm_fake_ops);
+        opened = true;
+        idle(4);
+        tab_to("display.mode", ImGuiKey_GamepadL1);
+        tab();
+        tab();
+        tab();
+        tab();
+        tab();
+        tab();  // Mods page
+        down_to("rm.test.flag");
+        press(ImGuiKey_GamepadDpadLeft);  // On -> Off
+        assert(rm_bool_cur == 0);
+        assert(settings_panel_dirty());
+        down();  // (the header, flag, then this choice; the normal rows follow)
+        selected("rm.test.mode");
+        confirm();
+        selected("choice.0");  // Alpha (the current choice gets the focus first)
+        down();
+        selected("choice.1");  // Beta
+        confirm();
+        idle();
+        assert(rm_choice_cur == 1);
+        assert(settings_panel_dirty());
+        press(ImGuiKey_GamepadFaceUp);  // Y saves from the tab
+        idle();
+        assert(rm_saves == 1 && !settings_panel_dirty());
+        assert(rm_bool_cur == 0 && rm_choice_cur == 1);
+        press(ImGuiKey_End);
+        selected("reset");
+        confirm();
+        selected("dialog.cancel");
+        down();
+        selected("dialog.reset");
+        confirm();
+        idle();
+        assert(rm_resets == 1);
+        assert(rm_bool_cur == 1 && rm_choice_cur == 0);
+        assert(settings_panel_dirty());
+        back();
+        selected("dialog.cancel");
+        down(2);
+        confirm();  // Discard and close
+        idle();
+        assert(rm_discards == 1);
+        assert(rm_bool_cur == 0 && rm_choice_cur == 1);
+        assert(!settings_panel_dirty());
+        assert(!opened);
+        rm_ui_bind(nullptr);
+        frame();
     }
     ImGui::DestroyContext();
     remove("obj/settings-test/panel-settings.ini");

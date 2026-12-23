@@ -44,6 +44,31 @@ RT_SRC   := $(wildcard runtime/*.c) $(wildcard runtime/hle/*.c) $(wildcard runti
 # and runtime/interp.c uses them too)
 RT_HDRS  := $(wildcard runtime/*.h) $(wildcard runtime/hle/*.h) $(wildcard runtime/net/*.h) $(wildcard runtime/platform/*.h) $(wildcard runtime/nvn/*.h) $(wildcard runtime/nvn/*/*.h) third_party/sgsr2/src/sgsr2_glsl.h $(wildcard third_party/nanosvg/*.h)
 
+# Runtime Mods Lua backend: desktop Linux default LuaJIT (MIT, third_party/luajit); Lua 5.4 (MIT,
+# third_party/lua) for Windows/Android/OHOS and as desktop fallback (RM_LUA=lua54). LuaJIT's JIT bypasses
+# instruction-count hooks: strict limits need jit=off in the mod or the Lua 5.4 build (docs/RUNTIME-MOD-API.md).
+RM_LUA ?= $(if $(filter linux,$(PLATFORM)),luajit,lua54)
+ifeq ($(RM_LUA),luajit)
+  ifneq ($(PLATFORM),linux)
+    $(error RM_LUA=luajit is only wired for Linux in Phase 1; use RM_LUA=lua54 on $(PLATFORM))
+  endif
+  RM_LUA_DEF   := -DRM_USE_LUAJIT=1
+  RM_LUA_INC   := -Ithird_party/luajit/src
+  RM_LUA_LIB   := $(O)/luajit/libluajit.a
+  RM_LUA_OBJS  := $(RM_LUA_LIB)
+  RM_LUA_HDRS  := $(wildcard third_party/luajit/src/*.h)
+else ifeq ($(RM_LUA),lua54)
+  RM_LUA_DEF   :=
+  RM_LUA_INC   := -Ithird_party/lua/src
+  LUA54_SRCS   := $(filter-out third_party/lua/src/lua.c third_party/lua/src/luac.c,$(wildcard third_party/lua/src/*.c))
+  LUA54_OBJS   := $(patsubst third_party/lua/src/%.c,$(O)/lua54/%.o,$(LUA54_SRCS))
+  RM_LUA_OBJS  := $(LUA54_OBJS)
+  RM_LUA_HDRS  := $(wildcard third_party/lua/src/*.h)
+else
+  $(error RM_LUA must be luajit or lua54)
+endif
+RT_HDRS += $(RM_LUA_HDRS)
+
 # FFmpeg (the game's movies, runtime/hle/movie.c): by default a small static build of a pinned FFmpeg release, made
 # here from its source (downloaded once to third_party/ffmpeg/, checked against FFMPEG_SHA256) with only what the movies
 # use: MP4 holding H.264 video and AAC audio. Nothing to install or ship (Linux distributions carry different FFmpeg
@@ -223,6 +248,8 @@ VERSION ?= $(shell git describe --tags 2>/dev/null || echo unknown)
 
 RT_OBJ   = $(patsubst runtime/%.c,$(O)/rt/%.o,$(RT_SRC)) $(RYUSRV_OBJ) $(RT_CXX) $(O)/rt/overlay.o $(O)/rt/settings_panel.o $(O)/rt/binding_view.o $(O)/rt/touch_hud.o $(IMGUI_OBJ) \
            $(O)/updater/sha256.o $(ICON_RES) $(ENET_OBJ)
+# Runtime Mods Lua backend objects/libs (LuaJIT archive on Linux desktop; Lua 5.4 objects everywhere else/fallback)
+RT_OBJ += $(RM_LUA_OBJS)
 # The Ryujinx LDN server this game can run itself (runtime/net/ryusrv/: C++)
 RYUSRV_OBJ := $(patsubst runtime/net/ryusrv/%.cpp,$(O)/rt/net/ryusrv/%.o,$(wildcard runtime/net/ryusrv/*.cpp))
 $(O)/rt/net/ryusrv/%.o: runtime/net/ryusrv/%.cpp $(wildcard runtime/net/ryusrv/*.h) runtime/net/ryusrv.h
@@ -361,6 +388,25 @@ test-engine-modules: $(LIB_STAMPS)
 	@test "$$(grep -c 'good: loaded' $(ENGMOD_TEST)/t/out.txt)" = 1 || { echo "good loaded twice"; exit 1; }
 	@echo "test-engine-modules: OK"
 
+# Runtime Mods (Phase 1: Lua host core, F1 bridge, hooks, events, limits). Host-only: test stubs replace the
+# dispatch/overlay/game symbols; Lua backend is the current RM_LUA (desktop Linux: LuaJIT; RM_LUA=lua54 also runs).
+.PHONY: test-runtime-mod
+test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS)
+	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_ui.c runtime/log.c $(RM_LUA_OBJS) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
+
+# Runtime Mods SDK checks: examples pass rmod_check, the bash/unit tests pass, and the SDK mod_api.h copy matches.
+.PHONY: test-rmod-sdk
+test-rmod-sdk:
+	@cmp -s runtime/mod_api.h sdk/runtime-mod/mod_api.h || { echo "sdk/runtime-mod/mod_api.h differs from runtime/mod_api.h"; exit 1; }
+	python3 tests/test_rmod_check.py
+	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger
+
+# All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
+.PHONY: test-runtime-mods
+test-runtime-mods: test-rmod-sdk test-runtime-mod test-settings-panel test-settings-locale
+
 # Host-only test of the cheats folder being read again: no game dump or generated code required.
 .PHONY: test-cheats
 test-cheats: $(LIB_STAMPS)
@@ -438,6 +484,24 @@ $(O)/rt/settings_panel.o: $(O)/version.id
 $(O)/imgui/imgui/backends/imgui_impl_vulkan.o: IMGUI_VK_INC :=
 $(O)/rt/settings_panel.o: IMGUIFLAGS += -DMHGU_VERSION='"$(VERSION)"'
 
+# Runtime Mods Lua objects and backend switch stamp (switching RM_LUA rebuilds runtime_mod_lua.o)
+$(O)/rm_lua.id: FORCE
+	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(RM_LUA)' ] || echo '$(RM_LUA)' > $@
+$(O)/rt/runtime_mod_lua.o: $(O)/rm_lua.id
+$(O)/rt/runtime_mod_lua.o: RTFLAGS += $(RM_LUA_DEF) $(RM_LUA_INC)
+
+ifeq ($(RM_LUA),luajit)
+$(O)/luajit/libluajit.a: $(wildcard third_party/luajit/src/*.c) $(wildcard third_party/luajit/src/*.h) $(wildcard third_party/luajit/src/host/*.c) $(wildcard third_party/luajit/src/host/*.h) $(wildcard third_party/luajit/src/jit/*.lua) $(wildcard third_party/luajit/dynasm/*) third_party/luajit/Makefile
+	@mkdir -p $(O)/luajit
+	rm -rf $(O)/luajit-src && cp -a third_party/luajit $(O)/luajit-src
+	MAKEFLAGS= $(MAKE) -C $(O)/luajit-src/src BUILDMODE=static CC="$(CC)" HOST_CC="$(CC)" > $(O)/luajit-build.log 2>&1 || { tail -30 $(O)/luajit-build.log; exit 1; }
+	cp $(O)/luajit-src/src/libluajit.a $(O)/luajit/libluajit.a
+else
+$(O)/lua54/%.o: third_party/lua/src/%.c
+	@mkdir -p $(O)/lua54
+	$(CC) -O2 -fPIC -w -DLUA_USE_POSIX -Ithird_party/lua/src -c $< -o $@
+endif
+
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(RTFLAGS) -c $< -o $@
@@ -449,7 +513,7 @@ $(O)/rt/overlay.o: runtime/overlay.cpp runtime/overlay.h runtime/forge.h $(IMGUI
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(PANEL_OSFLAGS) $(if $(filter 1,$(NULL_GPU)),-DMHGU_NULL_BACKEND) -Wall -Iruntime -c $< -o $@
 
-$(O)/rt/settings_panel.o: runtime/settings_panel.cpp runtime/settings_panel.h runtime/modorder.h runtime/config.h runtime/settings_locale.h runtime/settings_icons.h runtime/app_actions.h runtime/overlay.h runtime/net/net.h $(IMGUI)/imgui/imconfig.h
+$(O)/rt/settings_panel.o: runtime/settings_panel.cpp runtime/settings_panel.h runtime/runtime_mod_ui.h runtime/modorder.h runtime/config.h runtime/settings_locale.h runtime/settings_icons.h runtime/app_actions.h runtime/overlay.h runtime/net/net.h $(IMGUI)/imgui/imconfig.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(PANEL_OSFLAGS) -Wall -Iruntime -c $< -o $@
 
@@ -780,7 +844,7 @@ endif
 $(O)/settings-test/panel.o: runtime/settings_panel.cpp $(O)/version.id $(LIB_STAMPS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) -DMHGU_VERSION='"$(VERSION)"' -Iruntime -c $< -o $@
-test-settings-panel: $(O)/settings-test/panel.o $(O)/rt/binding_view.o $(O)/rt/actions.o $(O)/rt/modorder.o $(O)/rt/arcmerge.o $(O)/rt/config.o $(O)/rt/config_store.o $(O)/rt/log.o $(O)/rt/touch.o $(O)/rt/touch_combo.o $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/imgui/imgui/imgui_tables.o $(O)/imgui/imgui/imgui_widgets.o $(LIB_STAMPS)
+test-settings-panel: $(O)/settings-test/panel.o $(O)/rt/binding_view.o $(O)/rt/actions.o $(O)/rt/modorder.o $(O)/rt/arcmerge.o $(O)/rt/config.o $(O)/rt/config_store.o $(O)/rt/log.o $(O)/rt/touch.o $(O)/rt/touch_combo.o $(O)/rt/runtime_mod_ui.o $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/imgui/imgui/imgui_tables.o $(O)/imgui/imgui/imgui_widgets.o $(LIB_STAMPS)
 	@mkdir -p $(O)/settings-test
 	$(CXX) $(IMGUIFLAGS) -Iruntime tests/test_settings_panel.cpp $(filter %.o,$^) $(SDL_LIBS) -o $(O)/settings-test/test-settings-panel$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-settings-panel$(if $(filter windows,$(PLATFORM)),.exe)

@@ -1,0 +1,19 @@
+# Copy this file next to main.lua as mod.ini and list the folder in runtime_mods/enabled.txt.
+[mod]
+id = my-mod                 # must equal the folder name; [a-zA-Z0-9._-], up to 48 chars
+name = My Mod
+version = 1.0.0
+kind = lua                  # Phase 1: only lua (wasm/native later)
+api = 1                     # rm.api_version()
+game = 1.4.0                # required game version for this build
+lua = main.lua              # entry script inside the mod folder
+engine = auto               # auto | luajit | lua54 (must match the build; default auto)
+jit = auto                  # LuaJIT only: auto/on (fast) | off (enforces instruction/timeout limits)
+memory_max = 16MiB          # Lua memory cap (LuaJIT JIT traces are outside this cap)
+instruction_limit = 200000 # count-hook budget per callback (strict with Lua 5.4 or jit=off)
+timeout_ms = 50             # wall-clock cap per callback (strict with Lua 5.4 or jit=off; 0 = fail at once)
+permissions = ui.settings, guest.hooks, event.host
+# Supported permissions:
+#   ui.settings, guest.hooks, guest.memory.read, guest.memory.write, event.host
+#   (event.game reserved for Phase 2; files.mod.*, patch.guest, guest.instruction, guest.call, guest.scan accepted
+#    but their APIs are not available in Phase 1)

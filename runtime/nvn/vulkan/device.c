@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "runtime_mod.h"
 #include "../../config.h"
 #include "../../engine_module.h"
 #include "../../hud_touch.h"
@@ -1387,6 +1388,7 @@ static void exit_handler(void) {
         vkDeviceWaitIdle(g_vk.dev);
         pipeline_cache_save();
     }
+    runtime_mods_shutdown();  // (close Lua states, clear RM hook bits; before the engine modules)
     engine_modules_shutdown();  // (its own atexit handler was registered before this one, so it would never run)
     fflush(stdout);
     fflush(stderr);

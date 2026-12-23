@@ -1,0 +1,99 @@
+// Internal definitions shared by runtime_mod.c / runtime_mod_lua.c (not a public header).
+#ifndef MHGU_RUNTIME_MOD_INTERNAL_H
+#define MHGU_RUNTIME_MOD_INTERNAL_H
+
+#include <limits.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "mod_api.h"
+#include "runtime_mod.h"
+#include "runtime_mod_ui.h"
+
+typedef struct RmHost RmHost;
+typedef struct RmCall RmCall;
+typedef struct RmMod RmMod;
+
+// permission bits
+enum {
+    RM_PERM_UI_SETTINGS = 1u << 0,
+    RM_PERM_EVENT_HOST = 1u << 1,
+    RM_PERM_EVENT_GAME = 1u << 2,
+    RM_PERM_GUEST_HOOKS = 1u << 3,
+    RM_PERM_GUEST_MEM_READ = 1u << 4,
+    RM_PERM_GUEST_MEM_WRITE = 1u << 5,
+};
+
+struct RmMod {
+    RmHost *host;
+    char id[32];
+    char name[64];
+    char version[16];
+    char dir[PATH_MAX];
+    char lua_path[PATH_MAX];
+    char engine[16];  // manifest engine ("" auto, "luajit", "lua54")
+    int jit;          // 2 auto, 1 on, 0 off
+    uint64_t memory_max;
+    uint64_t instruction_limit;
+    int timeout_ms;
+    uint32_t perms;
+    void *lua_priv;
+    char *locales[8];  // locales/<code>.ini contents, or NULL
+    int active, failed;
+    int error_count;
+    int hooks_disabled;
+    int rollback_done;
+};
+
+enum { RM_SET_BOOL = 1, RM_SET_INT = 2, RM_SET_CHOICE = 3 };
+
+typedef struct RmSettingSpec {
+    int kind;
+    char id[40];
+    char page[24];
+    char key[64];
+    char label[200];
+    char help[512];
+    char label_key[48];
+    char help_key[48];
+    int def_bool;
+    long def_int;
+    char def_choice[64];
+    int nchoices;
+    char choices[8][64];
+    char choice_keys[8][48];
+} RmSettingSpec;
+
+typedef struct RmSetting {
+    int active;
+    RmMod *mod;
+    RmSettingSpec spec;
+    int page_index;
+    int bval, bdef, bsaved;
+    long ival, idef, isaved;
+    char sval[64], sdef[64], ssaved[64];
+    int choice_index, choice_def, choice_saved;
+} RmSetting;
+
+// ---- host operations used by runtime_mod_lua.c (all return 0 ok, -1 error; message via rm_host_last_error)
+int rm_host_current_phase(RmMod *mod);
+int rm_host_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out);
+int rm_host_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value);
+int rm_host_call_result(RmMod *mod, long long call_id, uint32_t *out);
+int rm_host_call_set_result(RmMod *mod, long long call_id, uint32_t value);
+int rm_host_call_next(RmMod *mod, long long call_id);
+int rm_host_call_skip(RmMod *mod, long long call_id, uint32_t value);
+int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot);
+int rm_host_config_get(RmMod *mod, const char *key, int *kind, int *bval, long *ival, char *sval, size_t sval_size);
+int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int fn_ref, int flags, int *out_handle);
+int rm_host_hook_remove(RmMod *mod, int handle);
+int rm_host_event_add(RmMod *mod, const char *name, int priority, int fn_ref, int *out_handle);
+int rm_host_event_remove(RmMod *mod, int handle);
+int rm_host_guest_read32(RmMod *mod, uint32_t addr, uint32_t *out);
+int rm_host_guest_write32(RmMod *mod, uint32_t addr, uint32_t value);
+void rm_host_log(RmMod *mod, int level, const char *msg);
+void rm_host_notify(RmMod *mod, const char *title, const char *text);
+const char *rm_host_last_error(void);
+
+#endif

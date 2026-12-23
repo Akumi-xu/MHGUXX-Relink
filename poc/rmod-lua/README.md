@@ -1,4 +1,6 @@
 # Phase-0 PoC — C-Lua 轻量脚本层（Relink Runtime Mods）
+> **Phase 1 已落地**：真实游戏运行时接入/F1/托管钩子/事件/LuaJIT 默认/SDK 见 [`docs/RUNTIME-MODS-PHASE1.md`](../../docs/RUNTIME-MODS-PHASE1.md)；本目录保留为 Phase 0 独立 PoC/基准（补丁叠加等 PoC 语义尚未迁入运行时）。
+
 
 这是 `docs/RUNTIME-MOD-API.md` 中 **C-Lua（Lua 5.4 轻量脚本层）** 的 Phase 0 验证原型，**独立于游戏运行**，用于在写正式运行时之前验证：
 
