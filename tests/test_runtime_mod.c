@@ -1668,6 +1668,27 @@ static void test_wasm(void) {
 }
 #endif
 
+static void setup_fake_player(void) {
+    memset(G2H(0x1a80000), 0, 0x20000);
+    memset(G2H(0x460000), 0, 0x10000);
+    ST32(0x1a85b58, 0x12000000);
+    ST32(0x1a8ca48, 0x12001000);
+    ST32(0x12001000 + 0x30, 0);
+    ST32(0x12000000 + 0x1c, 0x12002000);
+    ST32(0x12002000 + 0x13c4, 0x12003000);
+    ST8(0x12003000 + 0x4d4, 0);
+    ST8(0x12003000 + 0x4d9, 0);
+    ST16(0x12003018 + 4, 7);
+    ST16(0x12003018 + 6, 1);
+    ST16(0x12003018 + 8, 1);
+    ST32(0x46ee4c, 0x100);
+    ST32(0x46ede8, 0x12004000);
+    ST32(0x12004000, 0x12005000);
+    g_fake_weapon_data = 0x10000200;
+    memset(G2H(0x10000200), 0x5A, 0x80);
+    ST32(0x10000200 + 0x14, 0x12345678);
+}
+
 static void test_content_api(void) {
     printf("\n== P4 content API: mod weapon lookup/clone/patch + equip/unequip ==\n");
     memset(G2H(0x1a80000), 0, 0x20000);
@@ -1702,6 +1723,32 @@ static void test_content_api(void) {
     stop();
     printf("after unload: piece id=%u (expected 1 restored by managed patch)\n", LD16(0x12003018 + 6));
     CHECK(LD16(0x12003018 + 6) == 1u);
+}
+
+static void test_native_weapon(void) {
+    printf("\n== P4 C content library (native): register/lookup/clone/patch/equip/unequip ==\n");
+    setup_fake_player();
+#ifdef _WIN32
+    const char *lib = "native-weapon-mod.dll";
+#else
+    const char *lib = "native-weapon-mod.so";
+#endif
+    char extra[256];
+    snprintf(extra, sizeof extra, "kind = native\nnative = %s\n", lib);
+    mod("native-weapon", extra, "");
+    const char *ids[] = {"native-weapon"};
+    start(ids, 1);
+    printf("native-weapon: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    uint32_t r = hit_call(5, 3, 2);
+    printf("native-weapon: result=0x%x piece=%u look=%u errors=%d\n", r, LD16(0x12003018 + 6), LD16(0x12003018 + 8), runtime_mods_error_count("native-weapon"));
+    CHECK((r & 0x0FFFFFFFu) == 0x0ABBCCDDu && (r & 0x10000000u));
+    CHECK(LD16(0x12003018 + 6) == 0x7F01u);
+    CHECK(LD16(0x12003018 + 8) == 3u);
+    CHECK(runtime_mods_error_count("native-weapon") == 0);
+    stop();
+    printf("native-weapon after unload: piece=%u look=%u (expected 1/1)\n", LD16(0x12003018 + 6), LD16(0x12003018 + 8));
+    CHECK(LD16(0x12003018 + 6) == 1u && LD16(0x12003018 + 8) == 1u);
 }
 
 static void test_net_api(void) {
@@ -2038,6 +2085,7 @@ int main(int argc, char **argv) {
     mod("ui-test", "", LUA_UI);
     mod("p4-ui", "", LUA_P4_UI);
     mod("content-test", "", LUA_CONTENT);
+    mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("net-test", "", LUA_NET);
     mod("input-test", "", LUA_INPUT);
     mod("keybind-test", "", LUA_KEYBIND);
@@ -2082,11 +2130,30 @@ int main(int argc, char **argv) {
         test_wasm();
         test_wasm_aot();
     test_wasm_p4();
+    {
+        printf("\n== P4 C content library (WASM): register/lookup/clone/patch/equip/unequip ==\n");
+        setup_fake_player();
+        const char *ids[] = {"wasm-weapon"};
+        start(ids, 1);
+        printf("wasm-weapon: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        uint32_t r = hit_call(5, 3, 2);
+        printf("wasm-weapon: result=0x%x piece=%u look=%u errors=%d\n", r, LD16(0x12003018 + 6), LD16(0x12003018 + 8),
+               runtime_mods_error_count("wasm-weapon"));
+        CHECK((r & 0x0FFFFFFFu) == 0x0ABBCCDDu && (r & 0x10000000u));
+        CHECK(LD16(0x12003018 + 6) == 0x7F01u);
+        CHECK(LD16(0x12003018 + 8) == 3u);
+        CHECK(runtime_mods_error_count("wasm-weapon") == 0);
+        stop();
+        printf("wasm-weapon after unload: piece=%u look=%u (expected 1/1)\n", LD16(0x12003018 + 6), LD16(0x12003018 + 8));
+        CHECK(LD16(0x12003018 + 6) == 1u && LD16(0x12003018 + 8) == 1u);
+    }
     } else {
         printf("\n(skipping WASM tests: RM_TEST_SKIP_WASM=1; WAMR interp uses instructions valgrind cannot decode)\n");
     }
 #endif
     test_content_api();
+    test_native_weapon();
     test_net_api();
     test_native_p4();
     test_input_api();

@@ -43,7 +43,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**419 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 419/0）；native ABI v10（save/data 写）；WASM save/data imports。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
+- `make test-runtime-mod`：**431 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 431/0）；native ABI v11；WASM enumeration/save-data/input/net imports；C `content_c.h`（native/WASM）。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）
@@ -80,7 +80,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4 目标轮 2 三后端枚举（本轮）**：native v11 + WASM `romfs/asset/data list` imports；native/wasm 探针实测；419 checks 双后端；真实游戏覆盖/枚举已验；仍缺 C content 库/存档事务/武器深水区/Android/摇杆/Windows/F1 整页。
+- **P4 目标轮 3 C 版 content 库（本轮）**：`sdk/runtime-mod/lib/content_c.h`（native + WASM）；`native_weapon_mod`/`wasm_weapon_mod` + `test_native_weapon`/`test_wasm_weapon`：lookup 0x7f01→clone+patch→equip(look=3)→恢复；431 checks 双后端；单实例限制。
+- **P4 目标轮 2 三后端枚举（上轮）**：native v11 + WASM `romfs/asset/data list` imports；native/wasm 探针实测；419 checks 双后端；真实游戏覆盖/枚举已验；仍缺 C content 库/存档事务/武器深水区/Android/摇杆/Windows/F1 整页。
 - **P4 目标轮 1 资源覆盖/枚举（上轮）**：`runtime_mods/<id>/romfs/` 覆盖层（真实游戏 `serial.srt` 被替换为 `OVERRIDE-1234`）；`rm.romfs_list/asset_list/data_list`（Lua）；枚举/覆盖无头与真实游戏验证；仍缺 native/WASM 枚举与 >256 分页。
 - **P4.3 存档/数据写三后端（上轮）**：native v10 `save_*`/`data_*`、WASM `rm_save_*`/`rm_data_*`；native/wasm 探针实测读写删；419 checks 双后端；save 写仍为直接文件（无游戏事务）。
 - **P4.3 存档写 + 模组数据（上轮）**：`rm.save_write/save_delete`（`g_save_dir` 原子写，≤16MiB，不经过游戏存档事务——备份存档）；`rm.data_read/write/delete/exists`（`runtime_mods/<id>/data/` 私有持久化，自动建嵌套目录、原子写、≤8MiB）；`save-test` 扩展 + `data-test` 跨重启 → 419 checks 双后端；native/WASM 未暴露写。

@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 3：C 版 content 库（已落地）**：`sdk/runtime-mod/lib/content_c.h`（单头文件、native 与 WASM 共用同一逻辑）：
+  - 等价 `content.lua`：`rm_content_manager/local_player/lookup/register_weapon/unregister/weapon_equip/weapon_unequip/weapon_equipped/data`；`RmContentPatch` 支持 `RC_PATCH_U32/U16/U8/BYTES`；`RmContentPlayer`（manager/slot/player/record/piece/kind/id/look/class/style）；`game.equip.lookup` BEFORE/AFTER 地址钩子（150/0? 100/0）、克隆到 `guest_alloc`、托管补丁装备/恢复、look 补丁。
+  - native：`#include "mod_native.h"` + `content_c.h`（`rm_content_init(&c, api)`）；WASM：`#define RM_CONTENT_WASM` + `rmod_wasm.h` + `content_c.h`（`rm_content_init(&c)`，header 定义并导出 `rm_content_before/rm_content_after`；另导出 `on_*` 回调与 `rmod_init`）。
+  - 测试：`tests/native_weapon_mod.c` + `tests/wasm_weapon_mod.c`；`test_native_weapon` / `test_wasm_weapon`（假玩家内存，与 Lua `content-test` 同夹具）：`lookup(7,0x7f01)` → clone+patch `0xAABBCCDD`/`XY` → `equip(look=3)`（piece id `0x7f01`、look 3）→ 卸载恢复 `1/1`；结果 `0xBABBCCDD`（高位标记）；`test-runtime-mod` **431 checks** 双后端。
+  - 限制：单实例（每 mod 一个 `RmContent`/一次注册）；无 C 版 `on_base_error`/命名表；WASM 需要静态内存（无 malloc）；`content.lua` 仍保留（Lua 可用）。
 - **P4 目标轮 2：三后端枚举（已落地）**：native ABI **v11** 新增 `romfs_list_count/at`、`asset_list_count/at`、`data_list_count/at`；WASM 新增 `rm_romfs_list_count/at`、`rm_asset_list_count/at`、`rm_data_list_count/at`；与 Lua `rm.romfs_list/asset_list/data_list` 语义一致（rpath 前缀 / mod 相对 / data 相对；排序；上限 256）。
   - 测试：`native_p4_mod` init 实测 `romfs_list_count("nativeNX")==2` + `romfs_list_at`、`asset_list_count("")>=2`、`data_list_count("state")==1` + `data_list_at`；`wasm_p4_mod` init 同样实测；`test-runtime-mod` **419 checks** 双后端。真实游戏覆盖/枚举验证见上轮（`serial.srt` → `OVERRIDE-1234`）。
   - 仍缺：`romfs_list` 每表 256 上限（native/WASM 同 Lua）；asset/data 写覆盖（`data_*` 已可写；romfs 覆盖通过 mod 目录 `romfs/`）；C 版 content 库；存档事务；武器深水区；Android/摇杆/Windows；F1 整页。
