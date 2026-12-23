@@ -214,6 +214,13 @@ game = 1.4.0
 - **测试**：`test-runtime-mod` **226 checks / 0 failures**（LuaJIT + Lua 5.4）；新增 guest-call 钩子内调用、memtest 的 point_addr/guest_scan、code patch 全流程；`rmod_check` 已知 API 同步；真实游戏 smoke（mem-check + ForgeBench）通过且无 warning。
 - 仍剩：真实 `game.hit` 命中/优雅退出/钩子延迟基准/Forge 夹具（#13/#14）、崩溃归属/退出码 25 + B 对等/Windows（#12）、真实 guest_call/代码补丁验证、移动端（#15）。
 
+## 9. 批量收尾增量 II（#12 崩溃归属/B 对等 + 真实退出/崩溃验证，2026-12-23 后续）
+
+- **崩溃归属/退出码 25**：`runtime/exitcode.h` 新增 `EXIT_CRASH_RUNTIME_MOD = 25`（`docs/EXIT-CODES.md`）；native hook/event/action/init/shutdown 期间以 `g_native_running` 记录当前 mod；`rt_fault_report` 命中则日志 `[rm] crash attributed to native runtime mod <id>` 并 `rt_blame(25)`。真实游戏验证：`crash-test` native mod 在 `game.update` AROUND 写 NULL → exit code **25**、日志归属 `crash-test`。
+- **B 对等（ABI v3）**：`setting_text/float/action`（native action 经 `rm_ui_activate` 调 `RmActionFn`）、`config_get_text/float`、`guest_read/write_bytes`、`guest_call`、`guest_scan`、`patch_add/remove`、`point_addr`；`native-test` 探针 `point_addr`/`guest_read_bytes`；native v3 新 API 的逐项测试未全写（ABI 已接、size/version=3）。
+- **真实优雅退出**：`MHGU_CONTROL` 写 `sdlquit` → 进程 exit code **0**；日志 `[exit] code 0 (closed normally)` + `[rm:native-hello] native-hello shutdown`（4 mod + ForgeBench 同场）。
+- **测试**：`test-runtime-mod` 226 checks（LuaJIT/Lua 5.4）；真实 smoke 退出/崩溃通过。仍剩 #13 真实命中/`game.monster.*`/真实 F1 目视、真实钩子内 `guest_call`、真实代码补丁 smoke；#14 钩子延迟/Forge 夹具；#15 移动端。
+
 ## 7. P1 收尾增量（同会话后续，2026-12-23；提交 639c64d 原误标为 Phase 2a）
 
 在 Phase 1.5 基础上继续补“游戏 API 覆盖面”的第一步（仍无管理 UI/WASM/代码补丁）：

@@ -20,6 +20,7 @@ const char *rt_exit_meaning(int code) {
     case EXIT_CRASH_FORGE: return "a crash in a Forge plugin";
     case EXIT_CRASH_SUBSDK: return "a crash in a mod's subsdk";
     case EXIT_CRASH_ENGINE: return "a crash in an engine module";
+    case EXIT_CRASH_RUNTIME_MOD: return "a crash in a Runtime Mod's native code";
     case EXIT_CANT_START: return "can't start on this PC";
     case EXIT_RESTART: return "closed to restart";
     default: return "?";

@@ -39,3 +39,8 @@ Codes the port never uses on purpose, so they mean something else:
   (access violation) or `0xC00000FD` (stack overflow) are crashes the handler couldn't catch.
 
 Treat any other nonzero code as "crashed, cause unknown". A game that hangs never exits, so it gets no code at all.
+
+
+## 25 — Runtime Mod native crash (Phase 1.5)
+
+`EXIT_CRASH_RUNTIME_MOD = 25`: a crash inside a Runtime Mod's **native (B layer, `kind=native`)** callback (hook/event/action/init/shutdown). The crash report logs `[rm] crash attributed to native runtime mod <id>`. Lua mod errors are caught by `pcall` and never exit the process. Bounded to native callbacks: a crash outside them uses the normal codes (20–24).

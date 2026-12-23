@@ -12,6 +12,7 @@ enum {
     EXIT_CRASH_FORGE = 22,   // a crash in a Forge plugin's code
     EXIT_CRASH_SUBSDK = 23,  // a crash in a mod's subsdk code, or a mod's subsdk that can't be loaded
     EXIT_CRASH_ENGINE = 24,  // a crash in an engine module's native code (or a library it brought)
+    EXIT_CRASH_RUNTIME_MOD = 25,  // a crash inside a Runtime Mod's native callback (B layer, kind=native)
     EXIT_CANT_START = 30,    // can't start on this PC: the processor, the GPU driver, the game files (a message box said why)
     EXIT_RESTART = 31,       // closed to restart (the settings menu): a new process takes over
 };

@@ -631,7 +631,13 @@ void rt_fault_report(const char *what, uint64_t fa, uint64_t pc, uint64_t lr) {
     LOG("\n    host pc %llx (%s+%llx)\n    host lr %llx (%s)\n", (unsigned long long)pc, ps ? ps : "?",
             (unsigned long long)po, (unsigned long long)lr, ls ? ls : "?");
     engine_modules_report();
-    rt_blame(rt_blame_host(pc));
+    const char *rm_native = runtime_mods_native_crash();
+    if (rm_native) {
+        LOG("[rm] crash attributed to native runtime mod %s\n", rm_native);
+        rt_blame(EXIT_CRASH_RUNTIME_MOD);
+    } else {
+        rt_blame(rt_blame_host(pc));
+    }
     rt_fatal_trace();
 }
 

@@ -23,6 +23,8 @@
 //   RM_NATIVE_EXPORT const char *rmod_last_error(void);
 //       Optional. Return a static error string when rmod_init fails.
 //
+// A native callback crash is reported with exit code 25 and attributed to the mod (runtime/exitcode.h).
+// v3 adds text/float/action settings, config_get_text/float, guest bytes/call/scan, patches and point_addr.
 // Callbacks run on the game thread. A hook callback receives the opaque call handle plus the API pointer; use
 // api->call_* (and api->call_next in AROUND) inside it. Event callbacks receive the event name and dt.
 // All host functions are thread-safe only on the game thread (the thread that runs game.update); F1 reads happen on
@@ -39,7 +41,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 2
+#define RM_NATIVE_API_VERSION 3
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -56,6 +58,8 @@ typedef void (*RmHookFn)(RmCallHandle *call, const RmHostApi *api, void *user);
 
 // Event callback (host.frame / host.settings_save).
 typedef void (*RmEventFn)(const RmHostApi *api, void *user, const char *name, double dt);
+// Action row callback (F1 confirm on a setting_action row).
+typedef void (*RmActionFn)(const RmHostApi *api, void *user);
 
 struct RmHostApi {
     uint32_t size;     // sizeof(RmHostApi) in this host; check it is at least what your build needs
@@ -74,6 +78,14 @@ struct RmHostApi {
     int (*config_get_bool)(const RmHostApi *api, const char *key, int *out);
     int (*config_get_int)(const RmHostApi *api, const char *key, long *out);
     int (*config_get_choice)(const RmHostApi *api, const char *key, char *out, size_t n);
+    int (*config_get_text)(const RmHostApi *api, const char *key, char *out, size_t n);
+    int (*config_get_float)(const RmHostApi *api, const char *key, double *out);
+    int (*setting_text)(const RmHostApi *api, const char *id, const char *page, const char *key,
+                        const char *label, const char *help, const char *def);
+    int (*setting_float)(const RmHostApi *api, const char *id, const char *page, const char *key,
+                         const char *label, const char *help, double def, double min, double max, double step);
+    int (*setting_action)(const RmHostApi *api, const char *id, const char *page, const char *label,
+                          const char *help, RmActionFn fn, void *user);
 
     // ---- managed hooks: same points/phases/priority/REPLACE rules as Lua; flags = RM_HOOK_OVERRIDE
     int (*hook_add)(const RmHostApi *api, const char *point, int phase, int priority, RmHookFn fn, void *user,
@@ -98,6 +110,15 @@ struct RmHostApi {
     // ---- guest memory / logging / loaded mods (dependency + interop queries)
     int (*guest_read_u32)(const RmHostApi *api, uint32_t addr, uint32_t *out);
     int (*guest_write_u32)(const RmHostApi *api, uint32_t addr, uint32_t value);
+    int (*guest_read_bytes)(const RmHostApi *api, uint32_t addr, void *out, int len);
+    int (*guest_write_bytes)(const RmHostApi *api, uint32_t addr, const void *data, int len);
+    int (*guest_call)(const RmHostApi *api, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
+    int (*guest_scan)(const RmHostApi *api, const void *pattern, int plen, uint32_t start, uint32_t size,
+                      uint32_t *out, int max);
+    int (*patch_add)(const RmHostApi *api, uint32_t addr, const void *bytes, int len, const char *label,
+                     int *out_handle);
+    int (*patch_remove)(const RmHostApi *api, int handle);
+    uint32_t (*point_addr)(const RmHostApi *api, const char *name);
     void (*log)(const RmHostApi *api, int level, const char *msg);
     void (*notify)(const RmHostApi *api, const char *title, const char *text);
     int (*mod_loaded)(const RmHostApi *api, const char *id);

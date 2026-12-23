@@ -49,6 +49,10 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (api->hook_add(api, "game.hit", RM_HOOK_AROUND, 20, on_around, NULL, 0, &h) != 0) return 7;
     if (api->hook_add(api, "game.hit", RM_HOOK_AFTER, 30, on_after, NULL, 0, &h) != 0) return 8;
     if (api->event_add(api, "host.frame", 0, on_event, NULL, &h) != 0) return 9;
+    // v3 parity probes: point_addr + guest bytes (headless test maps a fake guest page)
+    if (api->point_addr(api, "game.hit") != 0x370968u) return 10;
+    uint32_t gv = 0;
+    if (api->guest_read_bytes(api, 0x10000800u, &gv, 4) != 0) return 11;
     api->log(api, 0, "native-test init ok");
     return 0;
 }

@@ -192,6 +192,12 @@ struct RmHost {
 
 static RmHost g_host;
 static RmHost *H = &g_host;
+static volatile RmMod *g_native_running;  // native (B layer) callback currently on this thread, for crash attribution
+
+const char *runtime_mods_native_crash(void) {
+    RmMod *m = (RmMod *)g_native_running;
+    return m ? m->id : NULL;
+}
 
 static uint64_t now_ns(void) { return plat_now_ns(); }
 
@@ -546,7 +552,12 @@ static void settings_activate(const char *row_id) {
     if (i < 0) return;
     RmSetting *s = &H->settings[i];
     if (s->spec.kind == RM_SET_BOOL) s->bval = !s->bval;
-    else if (s->spec.kind == RM_SET_ACTION && s->spec.fn_ref) {
+    else if (s->spec.kind == RM_SET_ACTION && s->spec.is_native_action && s->spec.nfn) {
+        RmMod *prev_run = (RmMod *)g_native_running;
+        g_native_running = s->mod;
+        ((RmActionFn)s->spec.nfn)((const RmHostApi *)s->mod->native_api, s->spec.nuser);
+        g_native_running = prev_run;
+    } else if (s->spec.kind == RM_SET_ACTION && s->spec.fn_ref) {
         char err[300] = "";
         if (rm_lua_call_event(s->mod, s->spec.fn_ref, "action", 0, err, sizeof err) != 0) {
             s->mod->error_count++;
@@ -953,7 +964,10 @@ int runtime_mods_events_drain(void) {
             RmEvent *ev = list[i];
             if (ev->mod->hooks_disabled) continue;
             if (ev->is_native) {
+                RmMod *prev_run = (RmMod *)g_native_running;
+                g_native_running = ev->mod;
                 ((RmEventFn)ev->nfn)((const RmHostApi *)ev->mod->native_api, ev->nuser, name, dt);
+                g_native_running = prev_run;
                 continue;
             }
             char err[300] = "";
@@ -1166,7 +1180,10 @@ static void run_terminal(RmCall *call) {
             call->cur_mod = rep->mod;
             call->cur_phase = RM_HOOK_REPLACE;
             H->lua_call = NULL;
+            RmMod *prev_run = (RmMod *)g_native_running;
+            g_native_running = rep->mod;
             ((RmHookFn)rep->nfn)((RmCallHandle *)call, (const RmHostApi *)rep->mod->native_api, rep->nuser);
+            g_native_running = prev_run;
             call->cur_mod = pm;
             call->cur_phase = pp;
             c->r[0] = call->result;
@@ -1215,7 +1232,10 @@ static int run_hook(RmCall *call, RmHook *hk, int phase) {
     if (hk->is_native) {
         H->hook_calls_total++;
         H->lua_call = NULL;  // native handlers use the call handle + cur_mod, not the Lua context
+        RmMod *prev_run = (RmMod *)g_native_running;
+        g_native_running = m;
         ((RmHookFn)hk->nfn)((RmCallHandle *)call, (const RmHostApi *)m->native_api, hk->nuser);
+        g_native_running = prev_run;
         H->lua_call = prev_lua;
         call->cur_mod = prev_mod;
         call->cur_phase = prev_phase;
@@ -1701,6 +1721,102 @@ static int n_config_get_choice(const RmHostApi *api, const char *key, char *out,
     return 0;
 }
 
+static int n_config_get_text(const RmHostApi *api, const char *key, char *out, size_t n) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !key || !out || !n) return -1;
+    int kind = 0;
+    if (rm_host_config_get(m, key, &kind, NULL, NULL, NULL, out, n) != 0 || kind != RM_SET_TEXT) return -1;
+    return 0;
+}
+static int n_config_get_float(const RmHostApi *api, const char *key, double *out) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !key || !out) return -1;
+    int kind = 0;
+    double f = 0;
+    if (rm_host_config_get(m, key, &kind, NULL, NULL, &f, NULL, 0) != 0 || kind != RM_SET_FLOAT) return -1;
+    *out = f;
+    return 0;
+}
+static int n_setting_text(const RmHostApi *api, const char *id, const char *page, const char *key, const char *label, const char *help, const char *def) {
+    RmMod *m = native_api_mod(api);
+    if (!m) return -1;
+    RmSettingSpec s;
+    memset(&s, 0, sizeof s);
+    s.kind = RM_SET_TEXT;
+    if (!id || !*id) { set_error("setting_text: id required"); return -1; }
+    snprintf(s.id, sizeof s.id, "%.39s", id);
+    snprintf(s.page, sizeof s.page, "%.23s", (page && *page) ? page : "mods");
+    snprintf(s.key, sizeof s.key, "%.63s", (key && *key) ? key : id);
+    snprintf(s.label, sizeof s.label, "%.199s", (label && *label) ? label : id);
+    snprintf(s.help, sizeof s.help, "%.511s", help ? help : "");
+    snprintf(s.def_text, sizeof s.def_text, "%.127s", def ? def : "");
+    int slot = 0;
+    if (rm_host_setting_add(m, &s, &slot) != 0) return -1;
+    return slot + 1;
+}
+static int n_setting_float(const RmHostApi *api, const char *id, const char *page, const char *key, const char *label, const char *help, double def, double min, double max, double step) {
+    RmMod *m = native_api_mod(api);
+    if (!m) return -1;
+    RmSettingSpec s;
+    memset(&s, 0, sizeof s);
+    s.kind = RM_SET_FLOAT;
+    if (!id || !*id) { set_error("setting_float: id required"); return -1; }
+    snprintf(s.id, sizeof s.id, "%.39s", id);
+    snprintf(s.page, sizeof s.page, "%.23s", (page && *page) ? page : "mods");
+    snprintf(s.key, sizeof s.key, "%.63s", (key && *key) ? key : id);
+    snprintf(s.label, sizeof s.label, "%.199s", (label && *label) ? label : id);
+    snprintf(s.help, sizeof s.help, "%.511s", help ? help : "");
+    s.def_float = def, s.fmin = min, s.fmax = max, s.fstep = step;
+    int slot = 0;
+    if (rm_host_setting_add(m, &s, &slot) != 0) return -1;
+    return slot + 1;
+}
+static int n_setting_action(const RmHostApi *api, const char *id, const char *page, const char *label, const char *help, RmActionFn fn, void *user) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !fn || !id || !*id) { set_error("setting_action: id and fn required"); return -1; }
+    RmSettingSpec s;
+    memset(&s, 0, sizeof s);
+    s.kind = RM_SET_ACTION;
+    snprintf(s.id, sizeof s.id, "%.39s", id);
+    snprintf(s.page, sizeof s.page, "%.23s", (page && *page) ? page : "mods");
+    snprintf(s.key, sizeof s.key, "%.63s", id);
+    snprintf(s.label, sizeof s.label, "%.199s", (label && *label) ? label : id);
+    snprintf(s.help, sizeof s.help, "%.511s", help ? help : "");
+    s.is_native_action = 1;
+    s.nfn = (void *)fn;
+    s.nuser = user;
+    int slot = 0;
+    if (rm_host_setting_add(m, &s, &slot) != 0) return -1;
+    return slot + 1;
+}
+static int n_guest_read_bytes(const RmHostApi *api, uint32_t addr, void *out, int len) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_guest_read_bytes(m, addr, out, len) : -1;
+}
+static int n_guest_write_bytes(const RmHostApi *api, uint32_t addr, const void *data, int len) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_guest_write_bytes(m, addr, data, len) : -1;
+}
+static int n_guest_call(const RmHostApi *api, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_guest_call(m, addr, args, nargs, out) : -1;
+}
+static int n_guest_scan(const RmHostApi *api, const void *pat, int plen, uint32_t start, uint32_t size, uint32_t *out, int max) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_guest_scan(m, pat, plen, start, size, out, max) : -1;
+}
+static int n_patch_add(const RmHostApi *api, uint32_t addr, const void *bytes, int len, const char *label, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_patch_add(m, addr, bytes, len, label, out_handle) : -1;
+}
+static int n_patch_remove(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_patch_remove(m, handle) : -1;
+}
+static uint32_t n_point_addr(const RmHostApi *api, const char *name) {
+    (void)api;
+    return rm_host_point_addr(name);
+}
 static int n_hook_add(const RmHostApi *api, const char *point, int phase, int priority, RmHookFn fn, void *user, int flags, int *out_handle) {
     RmMod *m = native_api_mod(api);
     if (!m || !fn) { set_error("hook_add: invalid arguments"); return -1; }
@@ -1811,6 +1927,11 @@ static void init_native_api(void) {
     g_native_api.config_get_bool = n_config_get_bool;
     g_native_api.config_get_int = n_config_get_int;
     g_native_api.config_get_choice = n_config_get_choice;
+    g_native_api.config_get_text = n_config_get_text;
+    g_native_api.config_get_float = n_config_get_float;
+    g_native_api.setting_text = n_setting_text;
+    g_native_api.setting_float = n_setting_float;
+    g_native_api.setting_action = n_setting_action;
     g_native_api.hook_add = n_hook_add;
     g_native_api.hook_add_addr = n_hook_add_addr;
     g_native_api.hook_remove = n_hook_remove;
@@ -1824,6 +1945,13 @@ static void init_native_api(void) {
     g_native_api.event_remove = n_event_remove;
     g_native_api.guest_read_u32 = n_guest_read_u32;
     g_native_api.guest_write_u32 = n_guest_write_u32;
+    g_native_api.guest_read_bytes = n_guest_read_bytes;
+    g_native_api.guest_write_bytes = n_guest_write_bytes;
+    g_native_api.guest_call = n_guest_call;
+    g_native_api.guest_scan = n_guest_scan;
+    g_native_api.patch_add = n_patch_add;
+    g_native_api.patch_remove = n_patch_remove;
+    g_native_api.point_addr = n_point_addr;
     g_native_api.log = n_log;
     g_native_api.notify = n_notify;
     g_native_api.mod_loaded = n_mod_loaded;
@@ -2257,7 +2385,10 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
     api->ctx = m;
     m->native_lib = lib;
     m->native_api = api;
+    RmMod *prev_run = (RmMod *)g_native_running;
+    g_native_running = m;
     int rc = init(api);
+    g_native_running = prev_run;
     if (rc != 0) {
         const char *msg = NULL;
         RmErrFn ef = (RmErrFn)native_sym(lib, "rmod_last_error");
@@ -2274,7 +2405,12 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
 }
 
 static void close_native(RmMod *m) {
-    if (m->native_lib && m->native_shutdown) m->native_shutdown();
+    if (m->native_lib && m->native_shutdown) {
+        RmMod *prev_run = (RmMod *)g_native_running;
+        g_native_running = m;
+        m->native_shutdown();
+        g_native_running = prev_run;
+    }
     if (m->native_lib) native_close_lib(m->native_lib);
     free(m->native_api);
     m->native_lib = NULL;

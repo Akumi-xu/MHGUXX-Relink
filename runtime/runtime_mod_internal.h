@@ -71,7 +71,9 @@ typedef struct RmSettingSpec {
     int nchoices;
     char choices[8][64];
     char choice_keys[8][48];
-    int fn_ref;  // RM_SET_ACTION: Lua registry ref (owned by runtime_mod_lua)
+    int fn_ref;  // RM_SET_ACTION (Lua): registry ref
+    void *nfn, *nuser;  // RM_SET_ACTION (native): RmActionFn + user
+    int is_native_action;
 } RmSettingSpec;
 
 typedef struct RmSetting {
