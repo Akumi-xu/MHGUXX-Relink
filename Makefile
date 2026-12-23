@@ -397,6 +397,14 @@ test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS)
 	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_ui.c runtime/log.c $(RM_LUA_OBJS) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
 
+# Hook-chain latency benchmark (host-only stubs; Lua + native chains). Not a Forge hook benchmark.
+.PHONY: bench-runtime-mod
+bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS)
+	@rm -rf $(O)/runtime-mod-test/benchmods && mkdir -p $(O)/runtime-mod-test/benchmods/bench-native
+	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_bench_mod.c -o $(O)/runtime-mod-test/benchmods/bench-native/native-bench.so
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) -Iruntime tests/bench_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_lua.c runtime/runtime_mod_ui.c runtime/log.c $(RM_LUA_OBJS) $(if $(filter windows,$(PLATFORM)),,-ldl) -lm -pthread -o $(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/benchmods
+
 # Runtime Mods SDK checks: examples pass rmod_check, the bash/unit tests pass, and the SDK mod_api.h copy matches.
 .PHONY: test-rmod-sdk
 test-rmod-sdk:

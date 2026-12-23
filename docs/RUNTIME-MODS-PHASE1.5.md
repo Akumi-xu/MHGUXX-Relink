@@ -222,6 +222,12 @@ game = 1.4.0
 - **B v3 测试**：native-test 扩展覆盖 text/float/action 设置、`config_get_text/float`、`guest_scan`、`patch_add/remove`（写/读/移除恢复）、`RmActionFn` 经 F1 动作触发；`test-runtime-mod` **230 checks**（LuaJIT/Lua 5.4）。
 - **测试**：`test-runtime-mod` 226→230 checks（LuaJIT/Lua 5.4）；真实 smoke 退出/崩溃通过。仍剩 #13 真实命中/`game.monster.*`/真实 F1 目视、真实钩子内 `guest_call`、真实代码补丁 smoke；#14 钩子延迟/Forge 夹具；#15 移动端。
 
+## 10. 批量收尾增量 III（#14 钩子延迟基准 + B v3 测试，2026-12-23 后续）
+
+- **RM 钩子链延迟**（`make bench-runtime-mod`，无头桩、LuaJIT、200k 次 `game.hit`）：原函数直调 2.8 ns/call；BEFORE 空 Lua 153 ns（×2 249）；AROUND Lua 195 ns（×2 301）；AROUND native 120 ns；native+Lua 226 ns/call。包含 Lua 回调、参数/结果同步、链调度；**不含 Forge detour**（Forge 回调仍需 Forge hook 夹具；当前 Forge 只有纯计算 13.3–14.0 ns/iter）。
+- **B v3 测试**：native-test 覆盖 text/float/action、config_get_text/float、guest_read_bytes/guest_scan、patch_add/remove、point_addr、RmActionFn（F1 动作触发 notify）；`test-runtime-mod` 230 checks（LuaJIT/Lua 5.4）；构建通过。
+- 仍剩 P1：Forge hook 夹具/延迟；真实 `game.hit`/`game.monster.*` 命中与真实 F1 目视、真实钩子内 `guest_call`、真实代码补丁；Android/OHOS 实机（外部阻塞）；B locale/Windows。
+
 ## 7. P1 收尾增量（同会话后续，2026-12-23；提交 639c64d 原误标为 Phase 2a）
 
 在 Phase 1.5 基础上继续补“游戏 API 覆盖面”的第一步（仍无管理 UI/WASM/代码补丁）：

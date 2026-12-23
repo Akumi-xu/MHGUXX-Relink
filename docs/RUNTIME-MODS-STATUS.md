@@ -23,7 +23,7 @@
 | 11 | 指令级钩子、`game.*` 事件、自定义 UI/浮窗、动态顶层 tab | — / Phase 2 | 设计文档明确为 Phase 2；不计入 P1 阻塞（P1 文档旧表已注明） |
 | 12 | 崩溃归属 / 退出码 25 / 崩溃报告（native B） | ✅ | `EXIT_CRASH_RUNTIME_MOD=25`；native hook/event/action/init/shutdown 运行期间 `g_native_running` 归属；`rt_fault_report` 记录 `[rm] crash attributed to native runtime mod <id>` 并置 25；**真实游戏故意崩溃验证**：crash-test native mod 在 `game.update` AROUND 写 NULL → exit code 25、日志归属正确。`docs/EXIT-CODES.md` 已补 25 |
 | 13 | 真实游戏验证：`game.hit` 真实命中、`game.monster.apply/aggro` 调用、优雅退出、F1 实机 | ⚠️ | 已完成真实游戏：`game.update`/`host.frame`、依赖/native/Forge 同场、映射读+`guest_scan`、**优雅退出**（`MHGU_CONTROL` `sdlquit` → exit 0、`native-hello shutdown`、`[exit] code 0`）、native 崩溃归属（25）；**仍缺**：真实战斗命中触发 `game.hit`/`game.monster.apply/aggro`、真实 F1 目视/截图、真实钩子内 `guest_call`、真实代码补丁 smoke |
-| 14 | 基准：Forge hook 回调延迟、Lua/native/Forge 同点钩子延迟；真实进程 LuaJIT（已完成 5.1 vs 14.0 ns/iter） | ❌ **P1 阻塞（下一批）** | LuaJIT in-game 纯计算已测；钩子回调延迟基准（Lua/native/Forge 同点）与 Forge hook 夹具尚未做 |
+| 14 | 基准：Forge hook 回调延迟、Lua/native/Forge 同点钩子延迟；真实进程 LuaJIT（已完成 5.1 vs 14.0 ns/iter） | ⚠️ | `make bench-runtime-mod`（无头桩，LuaJIT）：原函数 2.8 ns；BEFORE 空 Lua 153 ns、×2 249；AROUND Lua 195、×2 301；AROUND native 120；native+Lua 226 ns/call。**仍缺**：Forge hook 回调延迟与 Forge hook 夹具（当前仅 Phase0 纯计算 ForgeBench 13.3–14.0 ns/iter） |
 | 15 | 移动端 Lua 5.4：Android/OHOS 构建 + 实机 | ⚠️ 外部阻塞 | 构建源已接入；无设备/模拟器/OHOS 工具链 → 未验证（不能宣称完成）；需环境到位 |
 | 16 | Windows：Lua 5.4 默认构建；LuaJIT 可选；B `.dll` | ⚠️ 未验证 | 代码按可移植性写；本轮只在 Linux 构建/运行；Windows 构建未跑 |
 | 17 | 签名/信任清单/权限 UI | — | 用户信任模型：无权限门槛；签名/审核后置（非 P1 必需） |
