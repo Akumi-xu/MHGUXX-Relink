@@ -67,6 +67,10 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 14：WASM C slot 夹具 + 单实例限制记录（已落地）**：
+  - WASM 的 `content_c.h` 回调使用模块全局 current 指针，**同一 WASM 模块同一时刻只能激活一个 `RmContent`**（native 用 user 指针可多实例）；`wasm_weapon_mod` 改为两阶段：第一次 `game.hit` 用 direct 武器 `0x7f01`（base1）lookup/clone/patch + equip(look=3) → 结果 `0xBABBCCDD`；随后 `rm_content_unregister` 并注册 slot 武器 `0x7f02`（base2，槽→对象），第二次 `game.hit` 校验槽对象 `+0x10=0xCAFEBABE`、`+0x20="SL"` → 结果 `0xCAFEBABE`；`test-runtime-mod` **461 checks** 双后端（+1：两次 hit 断言）。
+  - 文档：WASM 单实例限制写入教程 §7.9/PHASE4/STATUS；native 双武器夹具仍覆盖 direct+slot 共存。
+  - 真实 save 布局仍待项目方 `scripts/validate_mod_weapon.sh` 确认；原生菜单名称/图标/模型/数值表仍未做。
 - **P4 目标轮 13：C 端 slot 布局夹具 + 复核（已落地）**：
   - `native_weapon_mod` 现在同时注册两把武器：`0x7f01`（base 1，direct 数据）与 `0x7f02`（base 2，slot→object）；测试夹具给 base 2 的假 lookup 返回槽 `0x10000600`（首 word=对象 `0x10000680`）；
   - `content_c.h` 的 `layout=auto` 对 base 2 判为 slot：克隆槽+对象、对对象 patch（`+0x10=0xCAFEBABE`、`+0x20="SL"`）、槽首指向克隆对象、返回槽克隆；hook 内校验 slot 路径成功并置结果标记位（`0x40000000`），与 direct 路径（`0x10000000`）共同构成 `0xF...`；`test-runtime-mod` **460 checks** 双后端；`test_native_weapon` 通过。

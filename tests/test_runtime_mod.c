@@ -2301,11 +2301,14 @@ int main(int argc, char **argv) {
         printf("wasm-weapon: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
         CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
         uint32_t r = hit_call(5, 3, 2);
-        printf("wasm-weapon: result=0x%x piece=%u look=%u errors=%d\n", r, LD16(0x12003018 + 6), LD16(0x12003018 + 8),
+        printf("wasm-weapon hit1 (direct): result=0x%x piece=%u look=%u errors=%d\n", r, LD16(0x12003018 + 6), LD16(0x12003018 + 8),
                runtime_mods_error_count("wasm-weapon"));
         CHECK((r & 0x0FFFFFFFu) == 0x0ABBCCDDu && (r & 0x10000000u));
         CHECK(LD16(0x12003018 + 6) == 0x7F01u);
         CHECK(LD16(0x12003018 + 8) == 3u);
+        uint32_t r2 = hit_call(5, 3, 2);
+        printf("wasm-weapon hit2 (slot): result=0x%x errors=%d\n", r2, runtime_mods_error_count("wasm-weapon"));
+        CHECK(r2 == 0xCAFEBABEu);
         CHECK(runtime_mods_error_count("wasm-weapon") == 0);
         stop();
         printf("wasm-weapon after unload: piece=%u look=%u (expected 1/1)\n", LD16(0x12003018 + 6), LD16(0x12003018 + 8));
