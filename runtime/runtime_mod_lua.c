@@ -745,6 +745,115 @@ static int l_ui_progress(lua_State *L) {
 static int l_ui_content_w(lua_State *L) { lua_pushnumber(L, (lua_Number)rm_host_ui_content_w()); return 1; }
 static int l_ui_content_h(lua_State *L) { lua_pushnumber(L, (lua_Number)rm_host_ui_content_h()); return 1; }
 
+// ---- P4.3 networking (Forge forge_socket_* parity starter; TCP + UDP; non-blocking with timeouts) --------------
+static int l_net_tcp_connect(lua_State *L) {
+    const char *host = luaL_checkstring(L, 1);
+    lua_Integer port = luaL_checkinteger(L, 2);
+    lua_Integer to = luaL_optinteger(L, 3, 3000);
+    int h = rm_host_net_tcp_connect(host, (int)port, (int)to);
+    if (!h) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_net_tcp_listen(lua_State *L) {
+    lua_Integer port = luaL_optinteger(L, 1, 0);
+    int bound = 0;
+    int h = rm_host_net_tcp_listen((int)port, &bound);
+    if (!h) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    lua_pushinteger(L, (lua_Integer)bound);
+    return 2;
+}
+static int l_net_accept(lua_State *L) {
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    lua_Integer to = luaL_optinteger(L, 2, 0);
+    int c = rm_host_net_accept((int)handle, (int)to);
+    if (c > 0) { lua_pushinteger(L, (lua_Integer)c); return 1; }
+    if (c == 0) { lua_pushnil(L); lua_pushliteral(L, "timeout"); return 2; }
+    return api_err(L, "%s", rm_host_last_error());
+}
+static int l_net_send(lua_State *L) {
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    size_t len = 0;
+    const char *data = luaL_checklstring(L, 2, &len);
+    int n = rm_host_net_send((int)handle, data, (int)len);
+    if (n < 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)n);
+    return 1;
+}
+static int l_net_recv(lua_State *L) {
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    lua_Integer max = luaL_optinteger(L, 2, 4096);
+    lua_Integer to = luaL_optinteger(L, 3, 0);
+    if (max < 1 || max > 1024 * 1024) return api_err(L, "net_recv: max 1..1048576 bytes");
+    char stackbuf[8192];
+    char *buf = max <= (lua_Integer)sizeof stackbuf ? stackbuf : malloc((size_t)max);
+    if (!buf) return api_err(L, "net_recv: out of memory");
+    int n = rm_host_net_recv((int)handle, buf, (int)max, (int)to);
+    int nret = 1;
+    if (n > 0) lua_pushlstring(L, buf, (size_t)n);
+    else if (n == 0) { lua_pushnil(L); lua_pushliteral(L, "timeout"); nret = 2; }
+    else if (n == -1) { lua_pushnil(L); lua_pushliteral(L, "closed"); nret = 2; }
+    else { lua_pushnil(L); lua_pushstring(L, rm_host_last_error()); nret = 2; }
+    if (buf != stackbuf) free(buf);
+    return nret;
+}
+static int l_net_udp_open(lua_State *L) {
+    lua_Integer port = luaL_optinteger(L, 1, 0);
+    int bound = 0;
+    int h = rm_host_net_udp_open((int)port, &bound);
+    if (!h) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    lua_pushinteger(L, (lua_Integer)bound);
+    return 2;
+}
+static int l_net_sendto(lua_State *L) {
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    const char *host = luaL_checkstring(L, 2);
+    lua_Integer port = luaL_checkinteger(L, 3);
+    size_t len = 0;
+    const char *data = luaL_checklstring(L, 4, &len);
+    int n = rm_host_net_sendto((int)handle, host, (int)port, data, (int)len);
+    if (n < 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)n);
+    return 1;
+}
+static int l_net_recvfrom(lua_State *L) {
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    lua_Integer max = luaL_optinteger(L, 2, 4096);
+    lua_Integer to = luaL_optinteger(L, 3, 0);
+    if (max < 1 || max > 1024 * 1024) return api_err(L, "net_recvfrom: max 1..1048576 bytes");
+    char *buf = malloc((size_t)max);
+    if (!buf) return api_err(L, "net_recvfrom: out of memory");
+    char host[64] = "";
+    int port = 0;
+    int n = rm_host_net_recvfrom((int)handle, buf, (int)max, (int)to, host, (int)sizeof host, &port);
+    if (n > 0) {
+        lua_pushlstring(L, buf, (size_t)n);
+        lua_pushstring(L, host);
+        lua_pushinteger(L, (lua_Integer)port);
+        free(buf);
+        return 3;
+    }
+    free(buf);
+    if (n == 0) { lua_pushnil(L); lua_pushliteral(L, "timeout"); return 2; }
+    lua_pushnil(L);
+    lua_pushstring(L, rm_host_last_error());
+    return 2;
+}
+static int l_net_close(lua_State *L) {
+    rm_host_net_close((int)luaL_checkinteger(L, 1));
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_net_resolve(lua_State *L) {
+    const char *host = luaL_checkstring(L, 1);
+    char ip[64] = "";
+    if (rm_host_net_resolve(host, ip, (int)sizeof ip) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushstring(L, ip);
+    return 1;
+}
+
 static int l_guest_scan(lua_State *L) {
     RmMod *m = lua_mod(L);
     size_t plen = 0;
@@ -897,6 +1006,16 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_progress", l_ui_progress},
         {"ui_content_w", l_ui_content_w},
         {"ui_content_h", l_ui_content_h},
+        {"net_tcp_connect", l_net_tcp_connect},
+        {"net_tcp_listen", l_net_tcp_listen},
+        {"net_accept", l_net_accept},
+        {"net_send", l_net_send},
+        {"net_recv", l_net_recv},
+        {"net_udp_open", l_net_udp_open},
+        {"net_sendto", l_net_sendto},
+        {"net_recvfrom", l_net_recvfrom},
+        {"net_close", l_net_close},
+        {"net_resolve", l_net_resolve},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
         {"event_remove", l_event_remove},

@@ -409,6 +409,30 @@ static const char *LUA_CONTENT =
     "  rm.call_set_result(call, v or 0)\n"
     "end)\n";
 
+static const char *LUA_NET =
+    "local ls, port = rm.net_tcp_listen(0)\n"
+    "if not ls then error('listen: ' .. tostring(port)) end\n"
+    "local c = rm.net_tcp_connect('127.0.0.1', port, 1000)\n"
+    "if not c then error('connect: ' .. tostring(c)) end\n"
+    "local s = rm.net_accept(ls, 1000)\n"
+    "if not s then error('accept: ' .. tostring(s)) end\n"
+    "local n1 = rm.net_send(c, 'hello')\n"
+    "local got, why = rm.net_recv(s, 16, 1000)\n"
+    "if got ~= 'hello' then error('recv: ' .. tostring(got) .. ' ' .. tostring(why)) end\n"
+    "rm.net_send(s, 'world')\n"
+    "local got2 = rm.net_recv(c, 16, 1000)\n"
+    "local to, tw = rm.net_recv(s, 16, 20)\n"
+    "if to ~= nil or tw ~= 'timeout' then error('timeout: ' .. tostring(to) .. ' ' .. tostring(tw)) end\n"
+    "rm.net_close(ls); rm.net_close(c); rm.net_close(s)\n"
+    "local u, uport = rm.net_udp_open(0)\n"
+    "if not u then error('udp: ' .. tostring(uport)) end\n"
+    "rm.net_sendto(u, '127.0.0.1', uport, 'ping')\n"
+    "local d, h, p = rm.net_recvfrom(u, 16, 1000)\n"
+    "if d ~= 'ping' then error('udp recv: ' .. tostring(d)) end\n"
+    "rm.net_close(u)\n"
+    "local ip = rm.net_resolve('localhost')\n"
+    "rm.notify('net-test', 'tcp=' .. got .. '/' .. tostring(got2) .. ' n=' .. tostring(n1) .. ' udp=' .. d .. ' ' .. tostring(h) .. ':' .. tostring(p) .. ' ip=' .. tostring(ip))\n";
+
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
     "if type(b) ~= 'string' or #b ~= 4 then error('guest_read_bytes failed') end\n"
@@ -1520,6 +1544,23 @@ static void test_content_api(void) {
     CHECK(LD16(0x12003018 + 6) == 1u);
 }
 
+static void test_net_api(void) {
+    printf("\n== P4.3 network: loopback TCP listen/connect/accept/send/recv/timeout + UDP sendto/recvfrom + resolve ==\n");
+    const char *ids[] = {"net-test"};
+    g_notify_count = 0;
+    g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("net-test: loaded=%d failed=%d err=%s notify=%d '%s' errors=%d\n", runtime_mods_loaded_count(),
+           runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count, g_notice_text,
+           runtime_mods_error_count("net-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1);
+    CHECK(strstr(g_notice_text, "tcp=hello/world n=5 udp=ping 127.0.0.1:") != NULL);
+    CHECK(strstr(g_notice_text, "ip=127.0.0.1") != NULL);
+    CHECK(runtime_mods_error_count("net-test") == 0);
+    stop();
+}
+
 static void test_p4_ui_assets(void) {
     printf("\n== P4 assets/image decode/textures/custom draw ==\n");
     int w = 0, h = 0;
@@ -1658,6 +1699,7 @@ int main(int argc, char **argv) {
     mod("ui-test", "", LUA_UI);
     mod("p4-ui", "", LUA_P4_UI);
     mod("content-test", "", LUA_CONTENT);
+    mod("net-test", "", LUA_NET);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
@@ -1699,6 +1741,7 @@ int main(int argc, char **argv) {
     }
 #endif
     test_content_api();
+    test_net_api();
     test_p4_ui_assets();
     test_manifest_and_optin();
 

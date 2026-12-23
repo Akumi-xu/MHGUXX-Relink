@@ -211,6 +211,7 @@ static RmHost g_host;
 static RmHost *H = &g_host;
 
 static void set_error(const char *fmt, ...);
+void rm_host_set_error(const char *fmt, ...);
 
 // Append a zeroed element to a pointer vector (arr is T**; n/cap are its count/capacity); NULL on OOM.
 static void *vec_new(void ***arr, int *n, int *cap, size_t sz) {
@@ -261,6 +262,15 @@ static void set_error(const char *fmt, ...) {
     vsnprintf(H->last_error, sizeof H->last_error, fmt, ap);
     va_end(ap);
     LOG("[rm] %s\n", H->last_error);
+}
+
+void rm_host_set_error(const char *fmt, ...) {
+    va_list ap;
+    char msg[300];
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    set_error("%s", msg);
 }
 
 static void set_init_error(const char *fmt, ...) {

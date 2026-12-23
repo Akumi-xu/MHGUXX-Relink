@@ -67,6 +67,12 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.3 联机第一批（已落地，本轮）**：`runtime/runtime_mod_net.c` + Lua API（Forge `forge_socket_*` 对等起步；POSIX Linux/Android，Windows 构建当前返回“not supported in this build”）：
+  - TCP：`rm.net_tcp_listen(port)`→`sock, bound_port`、`rm.net_tcp_connect(host, port [,timeout_ms])`、`rm.net_accept(sock [,timeout_ms])`、`rm.net_send(sock, data)`、`rm.net_recv(sock [,max [,timeout_ms]])`（`nil,"timeout"`/`nil,"closed"`）、`rm.net_close(sock)`。
+  - UDP：`rm.net_udp_open([port])`→`sock, bound_port`、`rm.net_sendto(sock, host, port, data)`、`rm.net_recvfrom(sock [,max [,timeout_ms]])`→`data, host, port`。
+  - 工具：`rm.net_resolve(host)`→IPv4；非阻塞 + select 超时（0..60000ms，默认 0 非阻塞；connect 默认 3000ms）；最多 64 个 socket；收发缓冲 1MiB 上限；`MSG_NOSIGNAL` 未设但 SIGPIPE 风险（Linux 默认关闭才安全；后续处理）；仅 IPv4。
+  - 测试：无头 `net-test` 回环验证 TCP listen/connect/accept/send/recv（hello/world）+ 20ms 超时 + UDP sendto/recvfrom（ping）+ `localhost` 解析；`test-runtime-mod` **364 checks** 双后端。
+  - 说明：Forge 的 socket 为 guest HLE；RM 为宿主 socket；native mod 可直接用宿主 socket（Windows/Linux）；WASM 网络 imports 未接（P4.3 后续）；不做协议兼容（Forge 插件之间的自有协议需作者自行实现）。
 - **P4.2 内容 API 第一批（已落地，本轮）**：
   - `sdk/runtime-mod/lib/content.lua`：本地猎人记录读取（`local_player()`：`sPlayer`/`game control`/`player`/`record`/武器 piece kind/id/look/class/style；地址来自 `hitsync.c`/`input_view.c`/`equipcheck.c` 的已验证常量）、`manager()`（设备管理器 GOT 路径）、`lookup(kind,id)`（`game.equip.lookup` 调用）。
   - **`register_weapon{ id, base_id=1, name, size=0x200, patches, kind }`**：挂钩 `game.equip.lookup`（BEFORE 把新 id 重写为 base id，AFTER 将基础武器数据克隆到 `guest_alloc` + 应用 `patches` 后返回），按职业缓存克隆（新武器适用于猎人当前武器职业 7..21）；`unregister()`。

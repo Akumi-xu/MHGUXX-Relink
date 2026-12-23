@@ -160,6 +160,24 @@ end)
 - 限制：原生菜单仍显示基础武器的名称/图标（游戏文本/图标表未改）；独立模型/数值全表需继续逆向武器数据 + 资源/模型替换；存档会记录 `0x7f01`，禁用 mod 后原版视作未知武器——备份存档（等同 Forge mod 行为）；`lookup` 只能游戏线程 hook/事件调用。
 - 示例：[`examples/mod-weapon`](../sdk/runtime-mod/examples/mod-weapon)（Relink Blade：图标/状态/进度条/Equip·Unequip/How it works 树）；真实游戏截图 `.work/phase0/runtime-mods-mod-weapon.png`（标题界面等待猎人；读档/进任务验证需 save，外部）。
 
+## 7.6 联机/网络（P4.3 起步）
+
+```lua
+-- Lua 宿主 socket（POSIX；仅 TCP/UDP IPv4；超时毫秒，0=非阻塞）
+local ls, port = rm.net_tcp_listen(0)                 -- 0 = 临时端口；port 为实际绑定端口
+local c = rm.net_tcp_connect('127.0.0.1', port, 1000)
+local s, why = rm.net_accept(ls, 1000)                -- s 或 nil,"timeout"
+rm.net_send(c, 'hello')
+local data = rm.net_recv(s, 16, 1000)                 -- data 或 nil,"timeout" / nil,"closed"
+local u, uport = rm.net_udp_open(0)
+rm.net_sendto(u, '127.0.0.1', uport, 'ping')
+local d, host, rport = rm.net_recvfrom(u, 16, 1000)   -- d, host, port 或 nil, reason
+rm.net_close(ls); rm.net_close(c); rm.net_close(s); rm.net_close(u)
+local ip = rm.net_resolve('localhost')
+```
+- 限制：Linux/Android POSIX；Windows 构建当前返回不支持（native 可直接用宿主 socket）；WASM 网络 imports 未接；仅 IPv4；最多 64 socket；单次收发 ≤1MiB；不做版本/协议兼容（Forge `forge_socket_*` 的 guest HLE 语义不桥接，协议由作者自定）；在游戏线程调用时用短超时/非阻塞避免卡帧。
+- 示例：无头 `net-test`（`tests/test_runtime_mod.c`）覆盖 TCP/UDP 回环、超时、解析。
+
 ## 8. 依赖、加载顺序与冲突管理
 
 ```ini
@@ -215,7 +233,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，359 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，364 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

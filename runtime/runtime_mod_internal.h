@@ -119,6 +119,17 @@ int rm_host_ui_input(const char *label, char *buf, int size);
 int rm_host_ui_select(const char *label, const char *options, int index);
 int rm_host_ui_table(const char *label, const char *data);
 unsigned char *rm_image_decode_rgba(const unsigned char *data, int len, int *w, int *h);  // malloc'd RGBA8; free() it
+void rm_host_set_error(const char *fmt, ...);
+int rm_host_net_tcp_connect(const char *host, int port, int timeout_ms);
+int rm_host_net_tcp_listen(int port, int *out_port);
+int rm_host_net_accept(int handle, int timeout_ms);
+int rm_host_net_send(int handle, const void *data, int len);
+int rm_host_net_recv(int handle, void *buf, int max, int timeout_ms);
+int rm_host_net_udp_open(int port, int *out_port);
+int rm_host_net_sendto(int handle, const char *host, int port, const void *data, int len);
+int rm_host_net_recvfrom(int handle, void *buf, int max, int timeout_ms, char *host, int hostsz, int *port);
+void rm_host_net_close(int handle);
+int rm_host_net_resolve(const char *host, char *out, int outsz);
 int rm_host_asset_read(RmMod *mod, const char *path, void **out, int *out_len);
 void rm_host_asset_free(void *p);
 int rm_host_ui_texture_raw(const void *rgba, int w, int h);
