@@ -67,6 +67,9 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 9：模组武器真实 save 验证套件 + 深水区调查（已落地）**：
+  - 新增 `scripts/validate_mod_weapon.sh`（+ 探针 `mod-weapon-verify`）：安装 `mod-weapon` 到临时 `runtime_mods/`、以 `MHGU_SAVE_DIR`/`MHGU_CONTROL` 启动、每 60 帧记录 `local_player`、`lookup(7,0x7f01)` 指针与 words、托管补丁装备、截图、汇总；退出码 0（通过）/3（无本地猎人）/1；无 save 模式实测（本环境）→ 正确输出 `local_player unavailable: local player not loaded`，exit 3，`log` 含 `mod-weapon diag: local=false mgr=... lookup(7,1)=nil ...`。步骤/回报清单见 `docs/RUNTIME-MODS-WEAPON-VALIDATION.md`。
+  - **深水区调查（诚实记录）**：`generated/main/main_019.c` 的 `f_33c208(kind=7)` 返回 `[manager+0x38] + id*8`（槽数组指针，调用方再 `LD32` 取对象），而 `content.lua` 当前假设 lookup 返回可直接克隆/打补丁的数据指针；真实 save 上 `patches` 的偏移语义可能需改为“克隆对象 + 槽指针”；验证探针打印 `words` 供项目方确认并指导后续修正。**原生菜单名称/图标表、独立模型/数值表未实现**；`mod-weapon` 仍以基础武器数据 + 托管补丁 + 自定义 UI 展示模组身份。
 - **P4 目标轮 8：整页视图 `rm.ui_page`（已落地）**：`rm.ui_page(title, draw_fn)` 创建**铺满 overlay 的整页窗口**（标题栏 + 关闭 X；`page=1` 时 overlay 用 `SetNextWindowPos(0,0)` + `SetNextWindowSize(显示宽高)`、不自动尺寸；捕获输入；`rm.ui_remove(handle)` 关闭）。F1 入口：`rm.setting_action(..., 'mods', ...)` 动作行 → 打开整页；也可从 `game.update`/事件/按钮打开。`rust`/native/WASM 暂未暴露 `ui_page`（Lua 先行；底层 `rm_host_ui_page_add` 已供 native 后续封装）。
   - 测试：`page-test`（`ui_page` → `panel_page==1`、`input_any==1`；绘制 `page body` + `Close Page` 按钮 → 页面被移除、count 0）；`test-runtime-mod` **451 checks** 双后端。
   - 真实游戏截图：`examples/f1-page`（F1 动作行 `Open Relink Blade page` + 演示用首帧自动打开）→ `.work/phase0/runtime-mods-f1-page.png`：整页窗口（标题栏 `Relink Blade`）、图标/文本/进度条/`Close Page` 按钮全屏渲染；无错误。

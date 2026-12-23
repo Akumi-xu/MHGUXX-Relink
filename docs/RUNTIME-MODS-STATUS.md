@@ -80,7 +80,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4 目标轮 8 整页视图（本轮）**：`rm.ui_page(title, fn)` 全屏整页窗口 + 标题栏关闭 + 输入捕获；`examples/f1-page`（F1 动作行打开，真实截图 `.work/phase0/runtime-mods-f1-page.png`）；`page-test` → 451 checks 双后端；P1 #11 的“自定义 UI/浮窗/页面”可标 ✅（动态顶层 tab 决策为 F1 动作行+整页视图，Forge 也不能加 tab）。
+- **P4 目标轮 9 武器验证套件 + 深水区调查（本轮）**：`scripts/validate_mod_weapon.sh` + `mod-weapon-verify` 探针（真实 save 自动装备/日志/截图；无 save 实测 exit 3 正确）；`docs/RUNTIME-MODS-WEAPON-VALIDATION.md`；发现 `f_33c208` kind7 返回槽指针，`content.lua` patch 语义需真实 save 验证（探针已打印 words）；原生菜单名称/图标/模型/数值表仍未实现（诚实留口）。
+- **P4 目标轮 8 整页视图（上轮）**：`rm.ui_page(title, fn)` 全屏整页窗口 + 标题栏关闭 + 输入捕获；`examples/f1-page`（F1 动作行打开，真实截图 `.work/phase0/runtime-mods-f1-page.png`）；`page-test` → 451 checks 双后端；P1 #11 的“自定义 UI/浮窗/页面”可标 ✅（动态顶层 tab 决策为 F1 动作行+整页视图，Forge 也不能加 tab）。
 - **P4 目标轮 7 Android native 交叉构建（上轮）**：native B 层在 Android 启用（`realpath`+`dlopen`；OHOS 仍关）；`scripts/cross_rm_native.sh` 为 arm64-v8a/x86_64 编译 native 探针与 C content 库全部成功；`make PLATFORM=android ABI=arm64-v8a -j8` 重编+APK 打包成功；设备实机加载/资源 UI 外部验证。
 - **P4 目标轮 6 摇杆/触摸轴（上轮）**：`rm.input_sticks/input_touch`（Lua）、native v12 `input_sticks/touch`、WASM `rm_input_sticks/touch`；forge.c 同源导出；input/native_p4/wasm_p4 测试；442 checks 双后端。
 - **P4 目标轮 5 Windows socket 编译路径（上轮）**：`runtime_mod_net.c` winsock2 实现（WSAStartup/CRITICAL_SECTION/select/非阻塞/错误串）；mingw 交叉编译 + `-lws2_32` 链接通过；无 Windows 运行时验证（外部）；Linux 442 checks。

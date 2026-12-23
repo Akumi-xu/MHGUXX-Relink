@@ -288,6 +288,10 @@ rm.setting_action('open_page', 'mods', 'Open Relink Blade page', 'Full-page cust
 - 入口：F1 Mods 页 `setting_action` 动作行（推荐，见 `examples/f1-page`）、`game.update`/事件/按钮回调；Forge 不能加 F1 顶层 tab，这是等效整页视图（另有 `rm.ui_panel` 面板/HUD）。native/WASM 暂未封装 `ui_page`（后续可用 `rm_host_ui_page_add`）。
 - 示例：`sdk/runtime-mod/examples/f1-page`；真实截图 `.work/phase0/runtime-mods-f1-page.png`。
 
+## 7.11 模组武器验证（真实 save，外部）
+
+`scripts/validate_mod_weapon.sh [--save-dir DIR] [--seconds 30]`：自动装 `examples/mod-weapon` + `mod-weapon-verify` 探针，启动游戏、记录 `local_player`/`lookup(7,0x7f01)`/装备状态、截图；退出码 `0` 通过 / `3` 无本地猎人 / `1` 失败。步骤与需要项目方回报的内容见 `docs/RUNTIME-MODS-WEAPON-VALIDATION.md`。**当前环境无 save**：实测结果为 exit 3（`local_player unavailable`）。原生菜单名称/图标、独立模型/数值表尚未实现；`lookup` 返回值布局（kind7 可能为槽指针）需真实 save 确认。
+
 ## 8. 依赖、加载顺序与冲突管理
 
 ```ini

@@ -1,0 +1,26 @@
+# 模组武器真实 save 验证套件（项目方/外部）
+
+本环境没有测试存档（`testsave` 不存在，标题界面 `local_player` 未加载），所以“读档→装备 Relink Blade→进任务”需要项目方用真实 save 跑一次。已提供自动夹具：
+
+```sh
+# 1) 备份你的存档目录（脚本不会写存档；但请先备份）
+# 2) 运行（--save-dir 指向存档根目录，里面应有 save_0/system 等；不给则用默认存档位置）
+scripts/validate_mod_weapon.sh --save-dir /path/to/save --seconds 40
+```
+脚本会：创建临时 `runtime_mods/`（`examples/mod-weapon` + `mod-weapon-verify` 探针）→ 以 `MHGU_RUNTIME_MODS_DIR` 启动游戏 → 探针每 60 帧记录 `local_player` / `lookup(7,0x7f01)`（指针与前几个 word）/ 用托管补丁把本地武器 piece id 改为 `0x7f01` → 截图 `01-boot.png`/`02-after.png`（`shots/` 复制到运行目录）→ 汇总日志。
+
+退出码：
+- `0`：探针看到本地猎人、`lookup(7,0x7f01)` 非 0、`equipped=true`；
+- `3`：没有本地猎人（无 save/标题界面）——本环境当前结果（见日志 `local_player unavailable: local player not loaded`）；
+- `1`：其它失败（看 `run dir` 里的 `log.txt`）。
+
+## 请项目方确认/回报
+1. `mod-weapon-verify: local_player ...`、`lookup(7,0x7f01)=0x... words=...`、`equipped=true` 是否出现；
+2. 原生装备/道具界面：Relink Blade 是否以基础武器（Great Sword）名称/图标显示、还是空白/未知；装备后模型、攻击动作、伤害数值（`patch` 当前只证明 clone 数据可改，真实数值字段偏移未验证；若 `lookup` 返回的是对象槽指针而非对象本体，`patches` 的语义需按日志 words 调整——见 `docs/RUNTIME-MODS-PHASE4.md` 目标轮 9 记录）；
+3. 进任务后动作/命中是否正常、存档里武器 id 是否保持 `0x7f01`（禁用 mod 后原版把未知武器当空/替换，请保留备份）；
+4. 需要截图：F1 的 `mod-weapon` 面板、装备后道具栏/状态、进任务画面。
+
+## 已知限制（未完成/未验证）
+- **原生菜单名称/图标表补丁、独立模型/数值表**：未实现；当前 `mod-weapon` 用基础武器数据克隆 + 托管补丁 + 自定义 UI（面板/整页/图标）展示模组身份；原生 UI 可能仍显示基础武器名/图标。
+- `lookup` 返回结构需真实 save 确认：从 `generated/main/main_019.c` 的 `f_33c208` 看，`kind=7` 分支返回 `[manager+0x38] + id*8`（槽数组指针，首 word 再指向对象），与 `content.lua` 当前“直接克隆 `size` 字节并 patch 偏移”的假设可能不一致；探针已打印 `words` 以便按真实布局调整（若需“对象克隆 + 槽指针”模式，可在此基础上扩展）。
+- 真实攻击/伤害数值字段偏移、模型/音频资源加载未做。
