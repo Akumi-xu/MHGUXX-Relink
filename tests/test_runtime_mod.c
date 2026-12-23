@@ -57,6 +57,8 @@ void host_input_set_mouse_free(bool free) { g_in_mouse_free = free ? 1 : 0; }
 bool host_input_mouse_free(void) { return g_in_mouse_free != 0; }
 int host_input_key_code(const char *name) { return name && !strcmp(name, "Space") ? 44 : 0; }
 const char *host_input_key_name(int code) { return code == 44 ? "Space" : ""; }
+// P4.3 save-dir stub (the real one is runtime/services/fs.c)
+const char *g_save_dir = "obj/runtime-mod-test/save";
 // P4.3 romfs stub (the real one is runtime/romfs.c)
 const char *romfs_host_path(const char *rpath) {
     if (rpath && !strcmp(rpath, "nativeNX/romfs-test.txt")) return "obj/runtime-mod-test/romfs-test.txt";
@@ -513,6 +515,13 @@ static const char *LUA_ROMFS =
     "local no = rm.romfs_exists('app:/nativeNX/nope.txt')\n"
     "local bad = rm.romfs_read('app:/../secret')\n"
     "rm.notify('romfs-test', 'a=' .. tostring(a) .. ' b=' .. tostring(b) .. ' ex=' .. tostring(ex) .. ' no=' .. tostring(no) .. ' bad=' .. tostring(bad))\n";
+
+static const char *LUA_SAVE =
+    "local a = rm.save_read('save_0/system')\n"
+    "local ex = rm.save_exists('save_0/system')\n"
+    "local no = rm.save_exists('save_0/nope')\n"
+    "local bad = rm.save_read('../escape')\n"
+    "rm.notify('save-test', 'a=' .. tostring(a) .. ' ex=' .. tostring(ex) .. ' no=' .. tostring(no) .. ' bad=' .. tostring(bad))\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -1808,6 +1817,26 @@ static void test_native_p4(void) {
     stop();
 }
 
+static void test_save_api(void) {
+    printf("\n== P4.3 save data (read-only): save_read/save_exists, missing, unsafe path ==\n");
+    mkdir("obj/runtime-mod-test/save", 0755);
+    mkdir("obj/runtime-mod-test/save/save_0", 0755);
+    FILE *f = fopen("obj/runtime-mod-test/save/save_0/system", "wb");
+    CHECK(f != NULL);
+    if (f) { fputs("save-hello", f); fclose(f); }
+    const char *ids[] = {"save-test"};
+    g_notify_count = 0;
+    g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("save-test: loaded=%d failed=%d err=%s notify=%d '%s'\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), g_notify_count, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1);
+    CHECK(strstr(g_notice_text, "a=save-hello ex=true no=false bad=nil") != NULL);
+    CHECK(runtime_mods_error_count("save-test") == 0);
+    stop();
+}
+
 static void test_p4_ui_assets(void) {
     printf("\n== P4 assets/image decode/textures/custom draw ==\n");
     int w = 0, h = 0;
@@ -1951,6 +1980,7 @@ int main(int argc, char **argv) {
     mod("keybind-test", "", LUA_KEYBIND);
     mod("hud-test", "", LUA_HUD);
     mod("romfs-test", "", LUA_ROMFS);
+    mod("save-test", "", LUA_SAVE);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
@@ -1999,6 +2029,7 @@ int main(int argc, char **argv) {
     test_keybind_api();
     test_hud_panel();
     test_romfs_api();
+    test_save_api();
     test_p4_ui_assets();
     test_manifest_and_optin();
 

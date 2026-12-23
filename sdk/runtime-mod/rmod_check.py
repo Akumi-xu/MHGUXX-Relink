@@ -18,7 +18,7 @@ KNOWN_API = {
     "ui_table", "ui_tree", "ui_tree_end",
     "call_set_arg", "call_result", "call_set_result", "call_next", "call_skip", "guest_read_u32",
     "guest_write_u32", "guest_read_bytes", "guest_write_bytes", "guest_call", "guest_alloc", "guest_free", "guest_exec", "guest_scan", "point_addr",
-    "asset_read", "romfs_read", "romfs_exists", "ui_texture", "ui_texture_raw", "ui_texture_destroy", "ui_image", "ui_image_at", "ui_space",
+    "asset_read", "save_read", "save_exists", "romfs_read", "romfs_exists", "ui_texture", "ui_texture_raw", "ui_texture_destroy", "ui_image", "ui_image_at", "ui_space",
     "ui_rect", "ui_line", "ui_text_at", "ui_progress", "ui_content_w", "ui_content_h",
     "patch_add", "patch_remove", "game_base",
     "mod_loaded", "mod_version", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",

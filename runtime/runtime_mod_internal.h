@@ -143,6 +143,8 @@ int rm_host_net_sendto(int handle, const char *host, int port, const void *data,
 int rm_host_net_recvfrom(int handle, void *buf, int max, int timeout_ms, char *host, int hostsz, int *port);
 void rm_host_net_close(int handle);
 int rm_host_net_resolve(const char *host, char *out, int outsz);
+int rm_host_save_exists(const char *rel);
+int rm_host_save_read(const char *rel, void **out, int *out_len, int max);
 int rm_host_romfs_exists(const char *path);
 int rm_host_romfs_read(const char *path, void **out, int *out_len, int max);
 int rm_host_asset_read(RmMod *mod, const char *path, void **out, int *out_len);

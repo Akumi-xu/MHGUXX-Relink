@@ -1483,6 +1483,41 @@ static const char *romfs_rel(const char *path) {
     }
     return path;
 }
+// P4.3 save-data read (Forge forge_fs_* savedata read-only starter): files under g_save_dir (host folder), read-only.
+static int save_rel_ok(const char *path) {
+    if (!path || !*path || strlen(path) > 220) return 0;
+    if (path[0] == '/' || strchr(path, '\\') || strchr(path, ':') || strstr(path, "..")) return 0;
+    return 1;
+}
+int rm_host_save_exists(const char *rel) {
+    if (!save_rel_ok(rel) || !g_save_dir || !*g_save_dir) return 0;
+    char full[PATH_MAX];
+    snprintf(full, sizeof full, "%s/%s", g_save_dir, rel);
+    struct stat st;
+    return stat(full, &st) == 0 && S_ISREG(st.st_mode);
+}
+int rm_host_save_read(const char *rel, void **out, int *out_len, int max) {
+    if (!out || !out_len) { set_error("save_read: invalid output"); return -1; }
+    if (!save_rel_ok(rel) || !g_save_dir || !*g_save_dir) { set_error("save_read: invalid path or save folder"); return -1; }
+    if (max <= 0) max = 8 * 1024 * 1024;
+    if (max > 64 * 1024 * 1024) max = 64 * 1024 * 1024;
+    char full[PATH_MAX];
+    snprintf(full, sizeof full, "%s/%s", g_save_dir, rel);
+    FILE *f = fopen(full, "rb");
+    if (!f) { set_error("save_read: cannot open %s", rel); return -1; }
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); set_error("save_read: seek failed"); return -1; }
+    long sz = ftell(f);
+    if (sz < 0 || sz > max) { fclose(f); set_error("save_read: file too large (%ld > %d bytes)", sz, max); return -1; }
+    rewind(f);
+    unsigned char *buf = malloc((size_t)(sz ? sz : 1));
+    if (!buf) { fclose(f); set_error("save_read: out of memory"); return -1; }
+    if (sz && fread(buf, 1, (size_t)sz, f) != (size_t)sz) { free(buf); fclose(f); set_error("save_read: read failed"); return -1; }
+    fclose(f);
+    *out = buf;
+    *out_len = (int)sz;
+    return 0;
+}
+
 int rm_host_romfs_exists(const char *path) {
     const char *rel = romfs_rel(path);
     if (!rel) return 0;

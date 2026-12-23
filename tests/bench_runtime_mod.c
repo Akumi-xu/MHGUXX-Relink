@@ -45,6 +45,8 @@ const char *romfs_host_path(const char *rpath) {
     if (rpath && !strcmp(rpath, "nativeNX/romfs-test.txt")) return "obj/runtime-mod-test/romfs-test.txt";
     return NULL;
 }
+// P4.3 save-dir stub (the real one is runtime/services/fs.c)
+const char *g_save_dir = "save";
 static uint32_t g_fake_hle_next;
 uint32_t hle_try_alloc(uint32_t size) {
     uint32_t a = g_fake_hle_next ? g_fake_hle_next : 0x240000u;
