@@ -793,6 +793,46 @@ static int l_input_mouse_free(lua_State *L) {
     lua_pushboolean(L, rm_host_input_mouse_free_state() != 0);
     return 1;
 }
+static const char *const RM_BIND_ROWS[] = {
+    "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Walk",
+    "A", "B", "X", "Y", "L", "R", "ZL", "ZR", "Plus", "Minus",
+    "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "LStick", "RStick", "ItemLeft", "ItemRight",
+};
+static int l_keybind_rows(lua_State *L) {
+    lua_createtable(L, (int)(sizeof RM_BIND_ROWS / sizeof *RM_BIND_ROWS), 0);
+    for (size_t i = 0; i < sizeof RM_BIND_ROWS / sizeof *RM_BIND_ROWS; i++) {
+        lua_pushstring(L, RM_BIND_ROWS[i]);
+        lua_rawseti(L, -2, (lua_Integer)(i + 1));
+    }
+    return 1;
+}
+static int l_keybind_get(lua_State *L) {
+    const char *row = luaL_checkstring(L, 1);
+    char buf[160];
+    int rc = rm_host_keybind_get(row, buf, (int)sizeof buf);
+    if (rc < 0) { lua_pushnil(L); return api_err(L, "keybind_get: unknown bind row '%s'", row); }
+    lua_pushstring(L, buf);
+    return 1;
+}
+static int l_keybind_mod(lua_State *L) {
+    const char *row = luaL_checkstring(L, 1);
+    char buf[160];
+    int rc = rm_host_keybind_mod(row, buf, (int)sizeof buf);
+    if (rc < 0) { lua_pushnil(L); return api_err(L, "keybind_mod: unknown bind row '%s'", row); }
+    if (rc == 0) { lua_pushnil(L); return 1; }
+    lua_pushstring(L, buf);
+    return 1;
+}
+static int l_keybind_set(lua_State *L) {
+    const char *row = luaL_checkstring(L, 1);
+    const char *text = lua_isnoneornil(L, 2) ? NULL : luaL_checkstring(L, 2);
+    int rc = rm_host_keybind_set(row, text);
+    if (rc < 0) { lua_pushnil(L); return api_err(L, "keybind_set: unknown bind row '%s'", row); }
+    if (rc == 0) { lua_pushnil(L); return api_err(L, "keybind_set: invalid keys (up to two names, e.g. 'Q, Mouse 4'; 'None'; not chat/pause/Forge keys)"); }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 static int l_input_key_pressed(lua_State *L) {
     char buf[64];
     if (!rm_host_input_key_pressed(buf, (int)sizeof buf)) { lua_pushnil(L); return 1; }
@@ -1067,6 +1107,10 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"input_mouse", l_input_mouse},
         {"input_mouse_free", l_input_mouse_free},
         {"input_key_pressed", l_input_key_pressed},
+        {"keybind_rows", l_keybind_rows},
+        {"keybind_get", l_keybind_get},
+        {"keybind_mod", l_keybind_mod},
+        {"keybind_set", l_keybind_set},
         {"net_tcp_connect", l_net_tcp_connect},
         {"net_tcp_listen", l_net_tcp_listen},
         {"net_accept", l_net_accept},

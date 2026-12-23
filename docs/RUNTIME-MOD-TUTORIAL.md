@@ -190,7 +190,16 @@ local key = rm.input_key_pressed()   -- 本帧首个按键/鼠标/滚轮（如 "
 rm.input_mouse_free(true)            -- 鼠标交给 mod 当指针（不被游戏捕获、点击不给游戏）；用完设 false
 ```
 - 键名：`Space`、`W`、`Mouse Left`、`Wheel Up` 等（`config_key_name` 约定）；手柄：`Pad A/B/X/Y/L/R/ZL/ZR/LStick/RStick/Plus/Minus/Up/Down/Left/Right`；也可传原始 code（`rm.input_down(44)`）。`input_pressed/released` 由逐帧快照与前一帧比较得出。
-- 限制：Lua 先接（native/WASM 后续；native 可自行用 SDL/平台输入）；鼠标坐标是窗口像素（非 1280×720 屏幕坐标）；无摇杆/触摸轴；未做自定义键位行注册/持久化（`rm.keybind_*`）；`input_key_pressed` 每帧只保留首个按键（与 Forge `forge_input_getKeyPressed` 同语义）。
+- **键位行（Forge `forge_input_*Keybind` 对等）**：
+```lua
+local rows = rm.keybind_rows()            -- {"MoveUp",...,"B",...,"ItemRight"}（23 行，同 [Keybinds]）
+local mine = rm.keybind_get('B')          -- 玩家自己的键（如 "Space"、"Q, Mouse 4"）
+local ok = rm.keybind_set('B', 'G')       -- mod 临时把 B 改成 G（不写 ini；"Q, Mouse 4" 两键；"None" 清空）
+local over = rm.keybind_mod('B')          -- "G"（无覆盖则 nil）
+rm.keybind_set('B', nil)                  -- 归还玩家的键
+```
+  - 拒绝：无效键名、空串、聊天/暂停/Forge 菜单键保留键；未知行返回 nil,err。不持久化（mod 卸载/重启恢复玩家设置）。
+- 限制：Lua 先接（native/WASM 后续；native 可自行用 SDL/平台输入）；鼠标坐标是窗口像素（非 1280×720 屏幕坐标）；无摇杆/触摸轴；**不能新增键位行**（仅覆盖既有 23 行；Forge 同样不能新增 F1 键位行）；`input_key_pressed` 每帧只保留首个按键（与 Forge `forge_input_getKeyPressed` 同语义）。
 
 ## 8. 依赖、加载顺序与冲突管理
 
@@ -247,7 +256,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，368 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，372 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

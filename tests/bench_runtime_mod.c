@@ -28,6 +28,11 @@ static int g_in_codes[8], g_in_n;
 static int g_in_key;
 static HostMouse g_in_mouse;
 static int g_in_mouse_free;
+static int g_kb_mod_set;
+static int kb_known(const char *row) { return row && (!strcmp(row, "A") || !strcmp(row, "B") || !strcmp(row, "MoveUp")); }
+int host_input_bind_get(const char *row, char *out, int outsz) { if (!kb_known(row)) return -1; snprintf(out, (size_t)outsz, "%s", !strcmp(row, "B") ? "Space" : "Q"); return 1; }
+int host_input_bind_mod(const char *row, char *out, int outsz) { if (!kb_known(row)) return -1; if (!g_kb_mod_set) return 0; snprintf(out, (size_t)outsz, "G"); return 1; }
+int host_input_bind_set(const char *row, const char *text) { if (!kb_known(row)) return -1; if (!text) { g_kb_mod_set = 0; return 1; } if (strcmp(text, "G")) return 0; g_kb_mod_set = 1; return 1; }
 int host_input_held(int *out, int max) { int n = g_in_n < max ? g_in_n : max; for (int i = 0; i < n; i++) out[i] = g_in_codes[i]; return n; }
 void host_input_rm_mouse(HostMouse *out) { *out = g_in_mouse; g_in_mouse.dx = g_in_mouse.dy = 0; }
 int host_input_rm_key_take(void) { int k = g_in_key; g_in_key = 0; return k; }

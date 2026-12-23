@@ -3658,6 +3658,10 @@ void runtime_mods_shutdown(void) {
     rm_ui_bind(NULL);
 }
 
+int rm_host_keybind_get(const char *row, char *out, int outsz) { return host_input_bind_get(row, out, outsz); }
+int rm_host_keybind_mod(const char *row, char *out, int outsz) { return host_input_bind_mod(row, out, outsz); }
+int rm_host_keybind_set(const char *row, const char *text) { return host_input_bind_set(row, text); }
+
 // ---- P4.3 input snapshot / queries (Forge forge_input_* parity starter) ------------------------------------------
 static const struct { const char *name; int code; } rm_pad_names[] = {
     {"Pad A", 0x2000}, {"Pad B", 0x2001}, {"Pad X", 0x2002}, {"Pad Y", 0x2003},

@@ -45,6 +45,11 @@ static int g_in_codes[8], g_in_n;
 static int g_in_key;
 static HostMouse g_in_mouse;
 static int g_in_mouse_free;
+static int g_kb_mod_set;
+static int kb_known(const char *row) { return row && (!strcmp(row, "A") || !strcmp(row, "B") || !strcmp(row, "MoveUp")); }
+int host_input_bind_get(const char *row, char *out, int outsz) { if (!kb_known(row)) return -1; snprintf(out, (size_t)outsz, "%s", !strcmp(row, "B") ? "Space" : "Q"); return 1; }
+int host_input_bind_mod(const char *row, char *out, int outsz) { if (!kb_known(row)) return -1; if (!g_kb_mod_set) return 0; snprintf(out, (size_t)outsz, "G"); return 1; }
+int host_input_bind_set(const char *row, const char *text) { if (!kb_known(row)) return -1; if (!text) { g_kb_mod_set = 0; return 1; } if (strcmp(text, "G")) return 0; g_kb_mod_set = 1; return 1; }
 int host_input_held(int *out, int max) { int n = g_in_n < max ? g_in_n : max; for (int i = 0; i < n; i++) out[i] = g_in_codes[i]; return n; }
 void host_input_rm_mouse(HostMouse *out) { *out = g_in_mouse; g_in_mouse.dx = g_in_mouse.dy = 0; }
 int host_input_rm_key_take(void) { int k = g_in_key; g_in_key = 0; return k; }
@@ -465,6 +470,29 @@ static const char *LUA_INPUT =
     "  if m.buttons == 1 and m.x == 100.5 and m.y == 20 and m.inside then v = v + 32 end\n"
     "  if key == 'Space' then v = v + 64 end\n"
     "  if free_on == true and free_off == false then v = v + 128 end\n"
+    "  rm.call_set_result(call, v)\n"
+    "end)\n";
+
+static const char *LUA_KEYBIND =
+    "rm.hook('game.hit', rm.AFTER, 0, function(call)\n"
+    "  local rows = rm.keybind_rows()\n"
+    "  local r1 = rm.keybind_get('B')\n"
+    "  local mod0 = rm.keybind_mod('B')\n"
+    "  local set = rm.keybind_set('B', 'G')\n"
+    "  local mod1 = rm.keybind_mod('B')\n"
+    "  local unset = rm.keybind_set('B', nil)\n"
+    "  local mod2 = rm.keybind_mod('B')\n"
+    "  local bad, berr = rm.keybind_set('Nope', 'G')\n"
+    "  local inv = rm.keybind_set('B', 'Not A Key')\n"
+    "  local v = 0\n"
+    "  if rows and #rows == 23 then v = v + 1 end\n"
+    "  if r1 == 'Space' then v = v + 2 end\n"
+    "  if mod0 == nil then v = v + 4 end\n"
+    "  if set then v = v + 8 end\n"
+    "  if mod1 == 'G' then v = v + 16 end\n"
+    "  if unset and mod2 == nil then v = v + 32 end\n"
+    "  if bad == nil and berr ~= nil then v = v + 64 end\n"
+    "  if inv == nil then v = v + 128 end\n"
     "  rm.call_set_result(call, v)\n"
     "end)\n";
 
@@ -1618,6 +1646,20 @@ static void test_input_api(void) {
     stop();
 }
 
+static void test_keybind_api(void) {
+    printf("\n== P4.3 keybinds: rows, get/mod/set/restore, unknown row, invalid keys ==\n");
+    const char *ids[] = {"keybind-test"};
+    g_kb_mod_set = 0;
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    uint32_t r = hit_call(5, 3, 2);
+    printf("keybind api: hit => %u (expected 255), mod_set=%d, errors=%d\n", r, g_kb_mod_set, runtime_mods_error_count("keybind-test"));
+    CHECK(r == 255);
+    CHECK(g_kb_mod_set == 0);
+    CHECK(runtime_mods_error_count("keybind-test") == 0);
+    stop();
+}
+
 static void test_p4_ui_assets(void) {
     printf("\n== P4 assets/image decode/textures/custom draw ==\n");
     int w = 0, h = 0;
@@ -1758,6 +1800,7 @@ int main(int argc, char **argv) {
     mod("content-test", "", LUA_CONTENT);
     mod("net-test", "", LUA_NET);
     mod("input-test", "", LUA_INPUT);
+    mod("keybind-test", "", LUA_KEYBIND);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
@@ -1801,6 +1844,7 @@ int main(int argc, char **argv) {
     test_content_api();
     test_net_api();
     test_input_api();
+    test_keybind_api();
     test_p4_ui_assets();
     test_manifest_and_optin();
 

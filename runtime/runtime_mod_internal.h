@@ -121,6 +121,9 @@ int rm_host_ui_table(const char *label, const char *data);
 unsigned char *rm_image_decode_rgba(const unsigned char *data, int len, int *w, int *h);  // malloc'd RGBA8; free() it
 void rm_host_set_error(const char *fmt, ...);
 int rm_host_input_code(const char *name);
+int rm_host_keybind_get(const char *row, char *out, int outsz);
+int rm_host_keybind_mod(const char *row, char *out, int outsz);
+int rm_host_keybind_set(const char *row, const char *text);
 int rm_host_input_down(int code);
 int rm_host_input_pressed(int code);
 int rm_host_input_released(int code);

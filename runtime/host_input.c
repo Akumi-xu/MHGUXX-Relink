@@ -257,6 +257,43 @@ int host_input_rm_key_take(void) { return SDL_SetAtomicInt(&rm_key, 0); }
 const char *host_input_key_name(int code) { return config_key_name(code); }
 int host_input_key_code(const char *name) { return config_key_code(name); }
 
+// ---- [Keybinds] rows for Runtime Mods (Forge forge_input_*Keybind parity; P4.3) ------------------------------
+static int rm_bind_of(const char *row) {
+    const ConfigSetting *s = row ? config_setting(row) : NULL;
+    for (int i = 0; s && i < BINDS; i++)
+        if (config_bind_setting(i) == s) return i;
+    return -1;
+}
+int host_input_bind_get(const char *row, char *out, int outsz) {
+    int b = rm_bind_of(row);
+    if (b < 0 || !out || outsz < 2) return b < 0 ? -1 : 0;
+    int keys[BIND_KEYS];
+    for (int k = 0; k < BIND_KEYS; k++) keys[k] = config_player_bind(b, k);
+    config_format_keys(keys, out, (size_t)outsz);
+    return 1;
+}
+int host_input_bind_mod(const char *row, char *out, int outsz) {
+    int b = rm_bind_of(row);
+    if (b < 0 || !out || outsz < 2) return b < 0 ? -1 : 0;
+    if (!config_mod_bound(b)) return 0;
+    int keys[BIND_KEYS];
+    for (int k = 0; k < BIND_KEYS; k++) keys[k] = config_live_bind(b, k);
+    config_format_keys(keys, out, (size_t)outsz);
+    return 1;
+}
+int host_input_bind_set(const char *row, const char *text) {
+    int b = rm_bind_of(row);
+    if (b < 0) return -1;
+    if (!text) { config_mod_bind(b, NULL); return 1; }
+    int keys[BIND_KEYS], chat = config_live_chat_key(), pause = config_live_pause_key(), menu = config_live_forge_key();
+    if (!config_parse_keys(text, keys)) return 0;
+    if (!keys[0] && SDL_strncasecmp(text + strspn(text, " \t"), "none", 4)) return 0;
+    for (int k = 0; k < BIND_KEYS; k++)
+        if (keys[k] && (keys[k] == chat || keys[k] == pause || keys[k] == menu)) return 0;
+    config_mod_bind(b, keys);
+    return 1;
+}
+
 void host_input_set_mouse_free(bool free) {
     if (SDL_SetAtomicInt(&mods_free, free) != free) LOG("[input] %s\n", free ? "the mouse is free for a mod" : "the mouse is the game's again");
 }
