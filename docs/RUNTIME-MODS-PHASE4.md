@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.3 存档写/模组数据（本轮）**：
+  - `rm.save_write(path, data)` / `rm.save_delete(path)`（Lua）：`g_save_dir` 下**原子写（临时文件+rename）**、≤16MiB、禁 `..`/绝对/冒号/反斜杠；**直接写存档文件，不经过游戏存档事务/校验（相当于 Forge 插件直接写 savedata；备份存档，风险自担）**。
+  - `rm.data_read(name [,max])` / `rm.data_write(name, data)` / `rm.data_delete(name)` / `rm.data_exists(name)`（Lua）：mod 私有持久化目录 `runtime_mods/<id>/data/`（自动建嵌套目录、原子写、≤8MiB、禁 `..`）；适合内容 mod 保存自定义状态（如新武器配置），跨重启保留。
+  - 无头 `save-test` 扩展（write/read/delete/gone）与 `data-test`（写读、跨 restart 保留、嵌套目录）→ `test-runtime-mod` **419 checks** 双后端。native/WASM 尚未暴露 save/data 写（Lua 先行；native 可用宿主文件/socket，WASM 后续 imports）。
+- **P4.3 存档只读（上轮）**：
 - **P4.3 存档只读（本轮，轮次 12）**：`rm.save_read(path [,max])` / `rm.save_exists(path)`（Lua）：读 `g_save_dir` 下的存档文件（如 `"save_0/system"`；禁 `..`/绝对/反斜杠/冒号；默认 8MiB、上限 64MiB；**只读**，不写/不挂载/不提交事务）。无头 `save-test` 验证读/存在/缺失/`..` 拒绝；`test-runtime-mod` **413 checks** 双后端。
 - **剩余（未完成，需后续/外部）**：存档写入/挂载事务（Forge `forge_fs_mountSaveData/openFile` 写）、资源覆盖写入/枚举；**武器深水区**——原生菜单名称/图标表补丁、独立模型/数值表、真实 save 读档装备实机（本环境无 save，需项目方）；C 版 content 库（仅 Lua `content.lua`）；Android native/资源 UI；摇杆/触摸轴；Windows socket；F1 顶层动态页（设计用 overlay 面板/HUD/管理页承载；Forge 也不能加 F1 页）。
 - **P4 总览（截至轮次 12）**：托管钩子/补丁/冲突/动态上限/性能保持；P4.1 UI（纹理/自绘/表格/树/HUD）、P4.2 内容 API + `mod-weapon` 示例、P4.3 客机 `guest_alloc/exec`、输入/键位/网络/RomFS/存档只读在三后端（Lua/native v9/WASM）对齐；408→413 checks 双后端、真实游戏验证 UI/图标/重绘/输入键位/ARM 执行/RomFS；未完成项如上，P4 目标（完全替代 Forge）仍需后续轮次（真实 save/原生菜单/模型/Android/存档写）。

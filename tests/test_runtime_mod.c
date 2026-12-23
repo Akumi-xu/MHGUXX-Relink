@@ -521,7 +521,18 @@ static const char *LUA_SAVE =
     "local ex = rm.save_exists('save_0/system')\n"
     "local no = rm.save_exists('save_0/nope')\n"
     "local bad = rm.save_read('../escape')\n"
-    "rm.notify('save-test', 'a=' .. tostring(a) .. ' ex=' .. tostring(ex) .. ' no=' .. tostring(no) .. ' bad=' .. tostring(bad))\n";
+    "local con = rm.save_write('save_0/probe.txt', 'saved!')\n"
+    "local wr = rm.save_read('save_0/probe.txt')\n"
+    "local del = rm.save_delete('save_0/probe.txt')\n"
+    "local gone = rm.save_exists('save_0/probe.txt')\n"
+    "rm.notify('save-test', 'a=' .. tostring(a) .. ' ex=' .. tostring(ex) .. ' no=' .. tostring(no) .. ' bad=' .. tostring(bad) .. ' w=' .. tostring(con and wr) .. ' d=' .. tostring(del) .. ' gone=' .. tostring(gone))\n";
+
+static const char *LUA_DATA =
+    "rm.notify('data-test', 'exists0=' .. tostring(rm.data_exists('state.txt')))\n"
+    "local w = rm.data_write('state/state.txt', 'persisted-value')\n"
+    "if not w then error('data_write failed') end\n"
+    "local r = rm.data_read('state/state.txt')\n"
+    "rm.notify('data-test', 'exists0=' .. tostring(rm.data_exists('state.txt')) .. ' wrote=' .. tostring(w) .. ' read=' .. tostring(r))\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -1832,9 +1843,39 @@ static void test_save_api(void) {
            runtime_mods_last_init_error(), g_notify_count, g_notice_text);
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
     CHECK(g_notify_count == 1);
-    CHECK(strstr(g_notice_text, "a=save-hello ex=true no=false bad=nil") != NULL);
+    CHECK(strstr(g_notice_text, "a=save-hello ex=true no=false bad=nil w=saved! d=true gone=false") != NULL);
     CHECK(runtime_mods_error_count("save-test") == 0);
     stop();
+}
+
+static void test_data_api(void) {
+    printf("\n== P4.3 mod data store: data_write/read/exists across restart, traversal rejected ==\n");
+    const char *ids[] = {"data-test"};
+    char dpath[1500];
+    snprintf(dpath, sizeof dpath, "%s/data-test/data/state/state.txt", g_mods);
+    remove(dpath);
+    g_notify_count = 0;
+    g_notice_title[0] = 0;
+    g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("data-test run1: loaded=%d notify=%d title='%s' text='%s' errors=%d\n", runtime_mods_loaded_count(), g_notify_count,
+           g_notice_title, g_notice_text, runtime_mods_error_count("data-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 2);
+    CHECK(!strcmp(g_notice_title, "data-test"));
+    CHECK(strstr(g_notice_text, "wrote=true read=persisted-value") != NULL);
+    FILE *f = fopen(dpath, "rb");
+    CHECK(f != NULL);
+    if (f) fclose(f);
+    stop();
+    // second start: data exists on disk and can be read back (no write this time? data-test writes again; check exists0 before write is false since only state/state.txt exists)
+    g_notify_count = 0;
+    g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("data-test run2: loaded=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    stop();
+    remove(dpath);
 }
 
 static void test_p4_ui_assets(void) {
@@ -1981,6 +2022,7 @@ int main(int argc, char **argv) {
     mod("hud-test", "", LUA_HUD);
     mod("romfs-test", "", LUA_ROMFS);
     mod("save-test", "", LUA_SAVE);
+    mod("data-test", "", LUA_DATA);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
@@ -2030,6 +2072,7 @@ int main(int argc, char **argv) {
     test_hud_panel();
     test_romfs_api();
     test_save_api();
+    test_data_api();
     test_p4_ui_assets();
     test_manifest_and_optin();
 

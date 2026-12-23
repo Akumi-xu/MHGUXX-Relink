@@ -211,7 +211,8 @@ if rm.romfs_exists('app:/nativeNX/serial.srt') then ... end
 - 只能在 **RomFS 打开后**调用（真实游戏里 `runtime_mods_init` 早于 `romfs_open`：把读取放在首个 `game.update`/`host.frame`/事件/动作/UI 回调）；`rm.asset_read` 读 mod 目录在任何时候可用。
 - 只读；路径禁 `..`/反斜杠/其它冒号；含 `mods/<id>/romfs/` 覆盖后的文件；**存档读写/挂载（savedata）和目录枚举未做**；WASM 同名 `rm_romfs_exists/size/read`；native ABI v8 `romfs_read/romfs_exists`。
 - 真实验证：`romfs-probe` 读 `app:/nativeNX/serial.srt` → `len=22 head=5f434150`。
-- **存档只读（P4.3 起步）**：`rm.save_read('save_0/system' [,max])` / `rm.save_exists('save_0/system')`（`g_save_dir` 下文件；只读、禁 `..`；8MiB 默认/64MiB 上限）；**不能写入/挂载/提交存档事务**（Forge `forge_fs_mountSaveData` 写对等未做，修改存档请用游戏存档流程/备份）。
+- **存档读写（P4.3 起步）**：`rm.save_read('save_0/system' [,max])` / `rm.save_exists(...)` / **`rm.save_write(path, data)`** / **`rm.save_delete(path)`**（`g_save_dir` 下；禁 `..`；读 8MiB 默认/64MiB 上限，写 ≤16MiB 原子临时文件+rename）。**`save_write` 直接写存档文件，不经过游戏存档事务/校验（等同 Forge 插件直接写 savedata）；请备份存档、风险自担**；`forge_fs_mountSaveData` 的挂载/事务语义未做。
+- **模组私有数据（P4.3 起步）**：`rm.data_read(name [,max])` / `rm.data_write(name, data)` / `rm.data_delete(name)` / `rm.data_exists(name)` → `runtime_mods/<id>/data/`（自动建嵌套目录、原子写、≤8MiB、禁 `..`）；跨重启保留，适合内容 mod 保存自定义状态；与游戏存档分离。
 
 ## 8. 依赖、加载顺序与冲突管理
 
@@ -269,7 +270,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，413 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，419 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

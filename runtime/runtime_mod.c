@@ -1518,6 +1518,85 @@ int rm_host_save_read(const char *rel, void **out, int *out_len, int max) {
     return 0;
 }
 
+// ---- P4.3 save write / mod-private data store (atomic temp+rename; Lua first) ---------------------------------
+static int write_file_atomic(const char *full, const void *data, int len) {
+    char tmp[PATH_MAX + 32];
+    snprintf(tmp, sizeof tmp, "%s.mhgu-rmtmp", full);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) { set_error("write: cannot create temporary file"); return -1; }
+    if (len > 0 && fwrite(data, 1, (size_t)len, f) != (size_t)len) { fclose(f); remove(tmp); set_error("write: short write"); return -1; }
+    if (fclose(f) != 0) { remove(tmp); set_error("write: close failed"); return -1; }
+    if (rename(tmp, full) != 0) { remove(tmp); set_error("write: rename failed"); return -1; }
+    return 0;
+}
+int rm_host_save_write(const char *rel, const void *data, int len) {
+    if (!save_rel_ok(rel) || !g_save_dir || !*g_save_dir) { set_error("save_write: invalid path or save folder"); return -1; }
+    if (len < 0 || len > 16 * 1024 * 1024) { set_error("save_write: data 0..16MiB"); return -1; }
+    char full[PATH_MAX];
+    snprintf(full, sizeof full, "%s/%s", g_save_dir, rel);
+    return write_file_atomic(full, data, len);
+}
+int rm_host_save_delete(const char *rel) {
+    if (!save_rel_ok(rel) || !g_save_dir || !*g_save_dir) { set_error("save_delete: invalid path or save folder"); return -1; }
+    char full[PATH_MAX];
+    snprintf(full, sizeof full, "%s/%s", g_save_dir, rel);
+    if (remove(full) != 0) { set_error("save_delete: cannot remove %s", rel); return -1; }
+    return 0;
+}
+static int data_rel_ok(const char *rel) { return save_rel_ok(rel); }
+static int data_full(RmMod *mod, const char *rel, char *full, size_t n) {
+    if (!mod || !data_rel_ok(rel)) { set_error("data: invalid name (relative, no ..)"); return -1; }
+    char dir[PATH_MAX];
+    snprintf(dir, sizeof dir, "%s/data", mod->dir);
+    mkdir(dir, 0755);
+    snprintf(full, n, "%s/%s", dir, rel);
+    // create intermediate folders ("state/state.txt" -> data/state) so nested names work
+    char *slash = full + strlen(dir) + 1;
+    for (; (slash = strchr(slash, '/')) != NULL; slash++) {
+        *slash = 0;
+        mkdir(full, 0755);
+        *slash = '/';
+    }
+    return 0;
+}
+int rm_host_data_exists(RmMod *mod, const char *rel) {
+    char full[PATH_MAX];
+    if (data_full(mod, rel, full, sizeof full) != 0) return 0;
+    struct stat st;
+    return stat(full, &st) == 0 && S_ISREG(st.st_mode);
+}
+int rm_host_data_read(RmMod *mod, const char *rel, void **out, int *out_len, int max) {
+    if (!out || !out_len) { set_error("data_read: invalid output"); return -1; }
+    char full[PATH_MAX];
+    if (data_full(mod, rel, full, sizeof full) != 0) return -1;
+    if (max <= 0) max = 8 * 1024 * 1024;
+    if (max > 64 * 1024 * 1024) max = 64 * 1024 * 1024;
+    FILE *f = fopen(full, "rb");
+    if (!f) { set_error("data_read: cannot open %s", rel); return -1; }
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); set_error("data_read: seek failed"); return -1; }
+    long sz = ftell(f);
+    if (sz < 0 || sz > max) { fclose(f); set_error("data_read: file too large"); return -1; }
+    rewind(f);
+    unsigned char *buf = malloc((size_t)(sz ? sz : 1));
+    if (!buf) { fclose(f); set_error("data_read: out of memory"); return -1; }
+    if (sz && fread(buf, 1, (size_t)sz, f) != (size_t)sz) { free(buf); fclose(f); set_error("data_read: read failed"); return -1; }
+    fclose(f);
+    *out = buf; *out_len = (int)sz;
+    return 0;
+}
+int rm_host_data_write(RmMod *mod, const char *rel, const void *data, int len) {
+    if (len < 0 || len > 8 * 1024 * 1024) { set_error("data_write: data 0..8MiB"); return -1; }
+    char full[PATH_MAX];
+    if (data_full(mod, rel, full, sizeof full) != 0) return -1;
+    return write_file_atomic(full, data, len);
+}
+int rm_host_data_delete(RmMod *mod, const char *rel) {
+    char full[PATH_MAX];
+    if (data_full(mod, rel, full, sizeof full) != 0) return -1;
+    if (remove(full) != 0) { set_error("data_delete: cannot remove %s", rel); return -1; }
+    return 0;
+}
+
 int rm_host_romfs_exists(const char *path) {
     const char *rel = romfs_rel(path);
     if (!rel) return 0;
