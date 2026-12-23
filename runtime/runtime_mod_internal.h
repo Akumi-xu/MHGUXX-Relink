@@ -110,6 +110,8 @@ int rm_host_insn_add(RmMod *mod, uint32_t addr, int phase, int priority, int fn_
 int rm_host_insn_remove(RmMod *mod, int handle);
 int rm_host_insn_skip(RmMod *mod, long long call_id, uint32_t next_pc);
 int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle);
+int rm_host_ui_panel_add_ex(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm,
+                            void *wfn, int input, int has_pos, float px, float py, int has_size, float pw, float ph, int *out_handle);
 int rm_host_ui_panel_remove(RmMod *mod, int handle);
 void rm_host_ui_text(const char *text);
 int rm_host_ui_button(const char *label);

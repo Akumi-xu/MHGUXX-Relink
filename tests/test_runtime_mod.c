@@ -496,6 +496,10 @@ static const char *LUA_KEYBIND =
     "  rm.call_set_result(call, v)\n"
     "end)\n";
 
+static const char *LUA_HUD =
+    "local h,e = rm.ui_panel('HUD Test', function() rm.ui_text('hud text') end, { hud = true, x = 100, y = 50 })\n"
+    "if not h then error(e) end\n";
+
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
     "if type(b) ~= 'string' or #b ~= 4 then error('guest_read_bytes failed') end\n"
@@ -1660,6 +1664,34 @@ static void test_keybind_api(void) {
     stop();
 }
 
+static void test_hud_panel(void) {
+    printf("\n== P4.3 HUD panel: input=false (NoInputs) + fixed position; normal panels still capture input ==\n");
+    const char *hids[] = {"hud-test"};
+    start(hids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_ui_panel_count() == 1);
+    CHECK(runtime_mods_ui_panel_input(0) == 0);
+    CHECK(runtime_mods_ui_input_any() == 0);
+    float px = 0, py = 0;
+    CHECK(runtime_mods_ui_panel_pos(0, &px, &py) == 1 && px == 100.0f && py == 50.0f);
+    RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider, test_ui_input, test_ui_select,
+                       test_ui_table, test_ui_tree, test_ui_tree_end, test_ui_space, test_ui_rect, test_ui_line,
+                       test_ui_text_at, test_ui_image, test_ui_image_at, test_ui_progress, test_ui_content_w, test_ui_content_h};
+    g_ui_text_seen[0] = 0;
+    rm_ui_draw_bind(&ops);
+    CHECK(runtime_mods_ui_panel_draw(0) == 0);
+    rm_ui_draw_bind(NULL);
+    CHECK(!strcmp(g_ui_text_seen, "hud text"));
+    CHECK(runtime_mods_error_count("hud-test") == 0);
+    stop();
+    const char *nids[] = {"ui-test"};
+    start(nids, 1);
+    CHECK(runtime_mods_ui_panel_input(0) == 1);
+    CHECK(runtime_mods_ui_input_any() == 1);
+    CHECK(runtime_mods_ui_panel_pos(0, NULL, NULL) == 0);
+    stop();
+}
+
 static void test_p4_ui_assets(void) {
     printf("\n== P4 assets/image decode/textures/custom draw ==\n");
     int w = 0, h = 0;
@@ -1801,6 +1833,7 @@ int main(int argc, char **argv) {
     mod("net-test", "", LUA_NET);
     mod("input-test", "", LUA_INPUT);
     mod("keybind-test", "", LUA_KEYBIND);
+    mod("hud-test", "", LUA_HUD);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
@@ -1845,6 +1878,7 @@ int main(int argc, char **argv) {
     test_net_api();
     test_input_api();
     test_keybind_api();
+    test_hud_panel();
     test_p4_ui_assets();
     test_manifest_and_optin();
 

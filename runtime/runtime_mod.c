@@ -163,6 +163,11 @@ typedef struct {
 
 typedef struct {
     int active;
+    int input;      // default 1; 0 = HUD: no input capture, NoInputs window
+    int has_pos;    // HUD fixed position (logical 1280x720 space)
+    float pos_x, pos_y;
+    int has_size;   // optional explicit size (HUD: content is raw draw list, so auto-resize cannot see it)
+    float w, h;
     RmMod *mod;
     char title[96];
     int fn_ref, is_native, is_wasm;
@@ -1489,7 +1494,8 @@ void rm_host_ui_progress(float x, float y, float w, float h, float frac, uint32_
 }
 float rm_host_ui_content_w(void) { return g_ui_draw.content_w ? g_ui_draw.content_w() : 0.0f; }
 float rm_host_ui_content_h(void) { return g_ui_draw.content_h ? g_ui_draw.content_h() : 0.0f; }
-int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
+int rm_host_ui_panel_add_ex(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm,
+                            void *wfn, int input, int has_pos, float px, float py, int has_size, float pw, float ph, int *out_handle) {
     if (!mod || !title || !*title || strlen(title) > 95) { set_error("ui_panel: title 1..95 bytes required"); return -1; }
     if (!fn_ref && !(is_native && nfn) && !(is_wasm && wfn)) { set_error("ui_panel: draw callback required"); return -1; }
     int slot = H->npanels;
@@ -1497,9 +1503,14 @@ int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_nativ
     if (!p) return -1;
     p->active = 1; p->mod = mod; snprintf(p->title, sizeof p->title, "%s", title);
     p->fn_ref = fn_ref; p->is_native = is_native; p->is_wasm = is_wasm; p->nfn = nfn; p->nuser = nuser; p->wfn = wfn;
+    p->input = input ? 1 : 0; p->has_pos = has_pos ? 1 : 0; p->pos_x = px; p->pos_y = py;
+    p->has_size = has_size ? 1 : 0; p->w = pw; p->h = ph;
     p->seq = ++H->next_seq;
     if (out_handle) *out_handle = slot + 1;
     return 0;
+}
+int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
+    return rm_host_ui_panel_add_ex(mod, title, fn_ref, is_native, nfn, nuser, is_wasm, wfn, 1, 0, 0, 0, 0, 0, 0, out_handle);
 }
 int rm_host_ui_panel_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->npanels) { set_error("invalid ui panel handle"); return -1; }
@@ -1510,6 +1521,27 @@ int rm_host_ui_panel_remove(RmMod *mod, int handle) {
 }
 static void remove_mod_ui(RmMod *m) {
     for (int i = 0; i < H->npanels; i++) if (H->panels[i]->mod == m) H->panels[i]->active = 0;
+}
+int runtime_mods_ui_panel_input(int index) {
+    if (index < 0 || index >= H->npanels || !H->panels[index]->active) return 1;
+    return H->panels[index]->input ? 1 : 0;
+}
+int runtime_mods_ui_input_any(void) {
+    for (int i = 0; i < H->npanels; i++)
+        if (H->panels[i]->active && H->panels[i]->input) return 1;
+    return 0;
+}
+int runtime_mods_ui_panel_pos(int index, float *x, float *y) {
+    if (index < 0 || index >= H->npanels || !H->panels[index]->active || !H->panels[index]->has_pos) return 0;
+    if (x) *x = H->panels[index]->pos_x;
+    if (y) *y = H->panels[index]->pos_y;
+    return 1;
+}
+int runtime_mods_ui_panel_size(int index, float *w, float *h) {
+    if (index < 0 || index >= H->npanels || !H->panels[index]->active || !H->panels[index]->has_size) return 0;
+    if (w) *w = H->panels[index]->w;
+    if (h) *h = H->panels[index]->h;
+    return 1;
 }
 int runtime_mods_ui_panel_count(void) {
     int n = 0;

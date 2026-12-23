@@ -67,6 +67,13 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.3 HUD/只读面板（已落地，本轮）**：`rm.ui_panel(title, draw_fn, opts)` 支持 `{hud=true}`（等价 `input=false`）与可选 `{x=,y=,w=,h=}`：
+  - HUD 面板不捕获输入（overlay 仅在存在 input 面板时自动打开输入/`g_open`；HUD 窗口 `NoInputs|NoTitleBar|NoMove|NoResize|NoSavedSettings`），坐标/尺寸为 1280×720 逻辑空间随缩放；普通面板行为不变（自动输入捕获/可移动/ImGui ini 持久化）。
+  - 原因：HUD 用 `ui_image_at`/`ui_text_at`/`ui_progress` 等原始 draw list 绘制，ImGui 自动尺寸看不到这些项，故 HUD 支持显式 `w/h`（默认 240×80）；`ui_content_w/h` 返回面板可用区域。
+  - API：`runtime_mods_ui_panel_input(i)`、`runtime_mods_ui_input_any()`、`runtime_mods_ui_panel_pos(i,&x,&y)`、`runtime_mods_ui_panel_size(i,&w,&h)`；`rm_host_ui_panel_add_ex`（native/WASM 后续暴露参数）。
+  - 示例 `examples/hud-panel`：图标 + 名称 + HP 文本 + 进度条，固定 (900,36)、200×60，无标题栏/不抢输入；真实游戏截图 `.work/phase0/runtime-mods-hud-panel.png`（HUD 正确渲染）。
+  - 测试：`test_hud_panel`（HUD input=0/any=0/pos=100,50/绘制文本；普通面板 input=1/any=1/无 pos）；`test-runtime-mod` **383 checks** 双后端。
+  - 限制：Lua 先支持 opts（native/WASM 仍需旧 `ui_panel_add`，无 HUD 参数；可后续扩展）；HUD 仍走 overlay 帧（不打开 Forge 窗口/不抢输入），但与 F1/Forge 菜单的输入互斥仍由宿主 overlay 仲裁；原始 draw list 不参与 ImGui 自动布局（HUD 用显式 w/h + 绝对坐标，普通面板继续用控件布局）。
 - **P4.3 输入第一批（已落地，本轮）**：`runtime/host_input.c` 增加 Runtime Mods 独立输入快照（不影响 Forge 的 take）：`host_input_rm_mouse`、`host_input_rm_key_take`、`host_input_key_name/code`；`runtime_mods_frame` 每帧快照 held 列表/鼠标/首按键；Lua API：
   - `rm.input_down(name|code)` / `rm.input_pressed(...)` / `rm.input_released(...)`：键盘/鼠标/滚轮用 `[Keybinds]` 名称（如 `"Space"`、`"Mouse Left"`、`"Wheel Up"`），手柄用 `"Pad A"`/`"Pad B"`/`"Pad X"`/`"Pad Y"`/`"Pad L"`/`"Pad R"`/`"Pad ZL"`/`"Pad ZR"`/`"Pad LStick"`/`"Pad RStick"`/`"Pad Plus"`/`"Pad Minus"`/`"Pad Up"`/`"Pad Down"`/`"Pad Left"`/`"Pad Right"`（或原始 code）。
   - `rm.input_mouse()` → `{x,y,buttons,inside,dx,dy}`（窗口像素；`buttons` 含 held|pressed）；`rm.input_mouse_free([bool])` → 当前/设置鼠标自由（mod 指针，不被游戏捕获）；`rm.input_key_pressed()` → 本帧首个按键/鼠标/滚轮名（`"Pad A"` 等，无则 nil）。

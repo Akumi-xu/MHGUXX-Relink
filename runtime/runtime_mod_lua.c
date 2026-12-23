@@ -353,8 +353,30 @@ static int l_ui_panel(lua_State *L) {
     if (lua_type(L, 2) != LUA_TFUNCTION) return api_err(L, "ui_panel: draw function required");
     lua_pushvalue(L, 2);
     int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    int input = 1, has_pos = 0, has_size = 0;
+    float px = 0, py = 0, pw = 0, ph = 0;
+    if (lua_gettop(L) >= 3 && lua_type(L, 3) == LUA_TTABLE) {
+        lua_getfield(L, 3, "input");
+        if (lua_isboolean(L, -1) && !lua_toboolean(L, -1)) input = 0;
+        lua_pop(L, 1);
+        lua_getfield(L, 3, "hud");
+        if (lua_isboolean(L, -1) && lua_toboolean(L, -1)) input = 0;
+        lua_pop(L, 1);
+        lua_getfield(L, 3, "x");
+        if (lua_isnumber(L, -1)) { px = (float)lua_tonumber(L, -1); has_pos = 1; }
+        lua_pop(L, 1);
+        lua_getfield(L, 3, "y");
+        if (lua_isnumber(L, -1)) { py = (float)lua_tonumber(L, -1); has_pos = 1; }
+        lua_pop(L, 1);
+        lua_getfield(L, 3, "w");
+        if (lua_isnumber(L, -1)) { pw = (float)lua_tonumber(L, -1); has_size = 1; }
+        lua_pop(L, 1);
+        lua_getfield(L, 3, "h");
+        if (lua_isnumber(L, -1)) { ph = (float)lua_tonumber(L, -1); has_size = 1; }
+        lua_pop(L, 1);
+    }
     int h = 0;
-    if (rm_host_ui_panel_add(m, title, ref, 0, NULL, NULL, 0, NULL, &h) != 0) {
+    if (rm_host_ui_panel_add_ex(m, title, ref, 0, NULL, NULL, 0, NULL, input, has_pos, px, py, has_size, pw, ph, &h) != 0) {
         luaL_unref(L, LUA_REGISTRYINDEX, ref);
         return api_err(L, "%s", rm_host_last_error());
     }

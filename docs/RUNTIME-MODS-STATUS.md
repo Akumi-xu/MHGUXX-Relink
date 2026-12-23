@@ -43,7 +43,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**372 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 372/0）；`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
+- `make test-runtime-mod`：**383 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 383/0）；`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）
@@ -80,7 +80,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4.3 输入/键位已落地（本轮）**：`rm.input_down/pressed/released`（键盘/鼠标/滚轮名 + `Pad A..Pad Right`）、`rm.input_mouse()`、`rm.input_mouse_free()`、`rm.input_key_pressed()`；`rm.keybind_rows/get/mod/set`（既有 23 行键位临时覆盖/归还，拒绝无效键/保留键，不写 ini）；host_input RM 独立快照（不抢 Forge）；无头 372 checks 双后端；真实游戏一次启动 `rows=23 B=Space set=true mod=G unset=true mod2=nil`、鼠标可读；限制：Lua only、窗口像素坐标、无摇杆/触摸/新键位行。
+- **P4.3 HUD 面板（本轮）**：`rm.ui_panel(..., {hud=true,x=,y=,w=,h=})` 只读 HUD（不捕获输入/无标题栏/固定坐标）；`examples/hud-panel` 真实截图验证（图标+HP 条，`.work/phase0/runtime-mods-hud-panel.png`）；`test_hud_panel` + 11 checks → 383 双后端。
+- **P4.3 输入/键位已落地（上轮）**：`rm.input_down/pressed/released`（键盘/鼠标/滚轮名 + `Pad A..Pad Right`）、`rm.input_mouse()`、`rm.input_mouse_free()`、`rm.input_key_pressed()`；`rm.keybind_rows/get/mod/set`（既有 23 行键位临时覆盖/归还，拒绝无效键/保留键，不写 ini）；host_input RM 独立快照（不抢 Forge）；无头 372 checks 双后端；真实游戏一次启动 `rows=23 B=Space set=true mod=G unset=true mod2=nil`、鼠标可读；限制：Lua only、窗口像素坐标、无摇杆/触摸/新键位行。
 - **P4.3 联机第一批已落地（上轮）**：TCP/UDP socket API（Lua：`net_tcp_listen/connect/accept/send/recv/close`、`net_udp_open/sendto/recvfrom`、`net_resolve`；宿主 POSIX sockets，非阻塞+超时）→ 无头回环测试（TCP hello/world、20ms 超时、UDP ping、localhost 解析）通过；364 checks 双后端；Windows 构建暂 stub、WASM 网络 imports 未接。
 - **P4.2 内容 API 第一批已落地（上轮）**：`sdk/runtime-mod/lib/content.lua`（`local_player/manager/lookup/register_weapon/weapon_equip/unequip/equipped`；lookup 钩子重写+克隆+patch；托管补丁改武器 piece id，卸载恢复）；`examples/mod-weapon`（Relink Blade `0x7f01`，PNG 图标+自定义面板+F1 动作）；无头 `content-test` 覆盖 lookup/克隆/patch/装备/恢复（359 checks 双后端）；真实游戏加载/面板/诊断：标题界面 `local=false`、`manager` 可读、`lookup(7,1)` 安全返回 0（无 save 无法验证真实读档装备，留项目方/外部）；原生菜单名称/图标仍为基础武器（需文本/图标表补丁）；存档会记录模组 id（备份存档）。
 - **P4.1 UI/资源第一批已落地（上轮）**：`asset_read`（mod 资源，8MiB）；stb_image 解码 PNG/JPEG/BMP/GIF/PSD/TGA/HDR；`ui_texture`/`ui_texture_raw`/`ui_texture_destroy`（overlay ImGui 1.92 纹理上传，64 槽）；自绘 `ui_space/rect/line/text_at/image/image_at/progress/content_w/h`（0xRRGGBBAA，面板内容原点）；Lua/native ABI **v7**/WASM 同步；真实游戏 `ui-image` 截图验证 PNG 图标+自绘血条/进度/表格/树；**354 checks 双后端**。下一步：F1 自定义子页/HUD/输入键位 + P4.2 新武器内容 API/`mod-weapon` 示例。

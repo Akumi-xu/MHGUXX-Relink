@@ -1751,7 +1751,7 @@ void overlay_frame(void *cpu) {
     if (g_open && !g_settings_open && !g_forge_open && rm_ui_panels == 0) set_open(false);
 #endif
     if (!g_settings_open) { bool closed = false; settings_panel(&closed); }
-    if (rm_ui_panels > 0 && !g_open && !g_settings_open) {  // capture input for mod panels without opening the forge window
+    if (rm_ui_panels > 0 && runtime_mods_ui_input_any() && !g_open && !g_settings_open) {  // capture input only if a panel wants it
         g_open = true;
         SDL_Window *w = ui_window();
         if (w) SDL_ShowCursor();
@@ -1883,9 +1883,17 @@ void overlay_frame(void *cpu) {
             bool keep = true;
             char wtitle[160];
             snprintf(wtitle, sizeof wtitle, "%s##rmui", title);
-            ImGui::SetNextWindowPos(ImVec2(48 * scale, 96 * scale + i * 40 * scale), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(380 * scale, 0), ImGuiCond_FirstUseEver);
-            if (ImGui::Begin(wtitle, &keep, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
+            const int wants_input = runtime_mods_ui_panel_input(i);
+            float hx = 0, hy = 0, pw = 0, ph = 0;
+            int has_pos = runtime_mods_ui_panel_pos(i, &hx, &hy);
+            int has_size = runtime_mods_ui_panel_size(i, &pw, &ph);
+            if (has_pos) ImGui::SetNextWindowPos(ImVec2(hx * scale, hy * scale), ImGuiCond_Always);
+            else ImGui::SetNextWindowPos(ImVec2(48 * scale, 96 * scale + i * 40 * scale), ImGuiCond_FirstUseEver);
+            if (has_size) ImGui::SetNextWindowSize(ImVec2(pw * scale, ph * scale), ImGuiCond_Always);
+            else if (!wants_input) ImGui::SetNextWindowSize(ImVec2(240 * scale, 80 * scale), ImGuiCond_Always);
+            else ImGui::SetNextWindowSize(ImVec2(380 * scale, 0), ImGuiCond_FirstUseEver);
+            ImGuiWindowFlags wf = wants_input ? (ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse) : (ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+            if (ImGui::Begin(wtitle, &keep, wf)) {
                 g_rm_origin = ImGui::GetCursorScreenPos();
                 g_rm_content = ImGui::GetContentRegionAvail();
                 runtime_mods_ui_panel_draw(i);
