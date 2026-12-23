@@ -28,6 +28,7 @@
 #ifdef MHGU_CLOUD_PC
 #include "cloud_panel.h"
 #endif
+#include "runtime_mod.h"
 #include "imgui.h"
 #include "imgui_internal.h"  // (the Forge window's Cancel: ImGui's active item, popups and nav window)
 // stb_truetype's own copy (ImGui's is static to imgui_draw.cpp): a font file is checked with it before ImGui gets it,
@@ -1564,13 +1565,25 @@ static void snap_texids_check(void) {
         }
 }
 
+static void rm_ui_text_draw(const char *s) { ImGui::TextUnformatted(s ? s : ""); }
+static int rm_ui_button_draw(const char *l) { return ImGui::Button(l ? l : "") ? 1 : 0; }
+
 void overlay_frame(void *cpu) {
     if (!g_ready) return;
     std::lock_guard<std::mutex> frame(g_frame_lock);
+    const int rm_ui_panels = runtime_mods_ui_panel_count();
 #ifdef MHGU_OHOS
-    if (g_open && !g_settings_open && !g_forge_open) set_open(false);
+    if (g_open && !g_settings_open && !g_forge_open && rm_ui_panels == 0) set_open(false);
 #endif
     if (!g_settings_open) { bool closed = false; settings_panel(&closed); }
+    if (rm_ui_panels > 0 && !g_open && !g_settings_open) {  // capture input for mod panels without opening the forge window
+        g_open = true;
+        SDL_Window *w = ui_window();
+        if (w) SDL_ShowCursor();
+        Ev e = {};
+        e.kind = Ev::CLEAR;
+        queue(e);
+    }
     bool open = g_open, free_render = forge_plugins_have(FORGE_IMGUI_FREE_RENDER);
     uint64_t now = SDL_GetTicksNS();
     bool notice = notice_due(now) && !g_notice_hold;
@@ -1591,7 +1604,7 @@ void overlay_frame(void *cpu) {
 #endif
     bool paused = pause_held();
     const bool touch_game = config_live_touch_enable() && !open && !touch_edit_active();  // (the on-screen controls)
-    if (!open && !free_render && !notice && !chat && !fps && !loading && !hdr_stats && !paused && !touch_game) {  // (nothing to draw)
+    if (!open && !free_render && !notice && !chat && !fps && !loading && !hdr_stats && !paused && !touch_game && rm_ui_panels == 0) {  // (nothing to draw)
         std::lock_guard<std::mutex> l(g_snap_lock);
         if (g_snap.Valid) snap_clear();
         apply_input(io);  // (keep the queue short)
@@ -1682,6 +1695,24 @@ void overlay_frame(void *cpu) {
     if (fps) draw_fps(now);
     if (hdr_stats) draw_hdr_analysis(g_hdr_stats, scale);
     if (loading) draw_loading(now, scale, loading);
+    if (rm_ui_panels > 0) {  // Phase 2 custom mod panels: drawn on top of the game; callbacks may call rm_ui_text/button
+        static const RmUiDrawOps ops = {rm_ui_text_draw, rm_ui_button_draw};
+        rm_ui_draw_bind(&ops);
+        for (int i = 0; i < rm_ui_panels; i++) {
+            const char *title = runtime_mods_ui_panel_title(i);
+            if (!title) continue;
+            bool keep = true;
+            char wtitle[160];
+            snprintf(wtitle, sizeof wtitle, "%s##rmui", title);
+            ImGui::SetNextWindowPos(ImVec2(48 * scale, 96 * scale + i * 40 * scale), ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowSize(ImVec2(380 * scale, 0), ImGuiCond_FirstUseEver);
+            if (ImGui::Begin(wtitle, &keep, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse))
+                runtime_mods_ui_panel_draw(i);
+            ImGui::End();
+            if (!keep) runtime_mods_ui_panel_close(i);
+        }
+        rm_ui_draw_bind(nullptr);
+    }
     ImGui::Render();
     ini_save_if_wanted();
 

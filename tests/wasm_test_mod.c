@@ -66,7 +66,7 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     int ah = rm_hook_add_addr(0x33C208, RM_BEFORE, 0, RM_STR("on_nop"), 0);
     if (ah < 1 || rm_hook_remove(ah) != 0) return 26;
     if (rm_hook_add(RM_STR("game.update"), RM_AROUND, 10, RM_STR("on_update"), 0) < 1) return 27;
-    if (rm_insn_add(rm_point_addr(RM_STR("game.reaction.rank")), 0, RM_STR("on_insn")) < 1) return 30;
+    if (rm_insn_add(rm_point_addr(RM_STR("game.reaction.rank")), RM_BEFORE, 0, RM_STR("on_insn")) < 1) return 30;
     if (rm_hook_add(RM_STR("game.hit"), RM_AROUND, 10, RM_STR("on_hit"), 0) < 1) return 5;
     if (rm_event_add(RM_STR("host.frame"), 0, RM_STR("on_frame")) < 1) return 6;
     if (rm_event_add(RM_STR("game.hit"), 0, RM_STR("on_frame")) < 1) return 28;

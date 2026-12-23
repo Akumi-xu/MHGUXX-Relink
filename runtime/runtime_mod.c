@@ -108,6 +108,8 @@ struct RmCall {
     int nafter;
     RmHook *replace;
     int terminal_done;
+    int insn_skip;
+    uint32_t insn_next_pc;
     int replace_run;
     int short_recorded;
     RmMod *short_by;
@@ -162,11 +164,22 @@ typedef struct {
     int active;
     RmMod *mod;
     uint32_t addr;
+    int phase;
     int priority;
     uint64_t seq;
     int fn_ref, is_native, is_wasm;
     void *nfn, *nuser, *wfn;
 } RmInsnHook;
+
+#define RM_MAX_UI_PANELS 8
+typedef struct {
+    int active;
+    RmMod *mod;
+    char title[96];
+    int fn_ref, is_native, is_wasm;
+    void *nfn, *nuser, *wfn;
+    uint64_t seq;
+} RmUiPanel;
 
 struct RmHost {
     int initialized;
@@ -182,6 +195,8 @@ struct RmHost {
     int nhooks;
     RmInsnHook insns[RM_MAX_INSNS];
     int ninsns;
+    RmUiPanel panels[RM_MAX_UI_PANELS];
+    int npanels;
     RmEvent events[RM_MAX_EVENTS];
     int nevents;
     RmKnown known[RM_MAX_KNOWN];
@@ -211,9 +226,11 @@ struct RmHost {
 
 static RmHost g_host;
 static RmHost *H = &g_host;
-extern void (*g_interp_insn_hook)(Cpu *c, uint32_t pc);  // in interp.c: instruction-level hooks (Phase 2)
+extern uint32_t (*g_interp_insn_hook)(Cpu *c, uint32_t pc);                // in interp.c: BEFORE
+extern uint32_t (*g_interp_insn_after)(Cpu *c, uint32_t pc, uint32_t next);  // in interp.c: AFTER (next override)
 static int patch_addr_in_code(uint32_t addr);
 static int mod_skip(RmMod *m);
+static RmCall *active_call_by_id(long long call_id);
 static volatile RmMod *g_native_running;  // native (B layer) callback currently on this thread, for crash attribution
 
 const char *runtime_mods_native_crash(void) {
@@ -1166,21 +1183,30 @@ int rm_host_hook_remove(RmMod *mod, int handle) {
     return 0;
 }
 
-// ---- instruction-level hooks (Phase 2 MVP): BEFORE handlers on PC(s) inside an interpreted function.
-// The function is switched to the interpreter (dispatch_interpret); each instruction at a hooked PC calls the
-// handlers with a call handle (r0..r3 in args 0..3; writes to args 0..3 are copied back to the CPU after all
-// handlers). No PC skip, no AFTER; all hooks on a PC run in priority then registration order. The function stays
-// interpreted after the last hook is removed.
-static void runtime_mod_insn_step(Cpu *c, uint32_t pc);
-
+// ---- instruction-level hooks (Phase 2): BEFORE/AFTER handlers on PC(s) inside an interpreted function.
+// The containing function is switched to the interpreter (dispatch_interpret). Each instruction at a hooked PC runs
+// the handlers with a call handle (r0..r3 in args 0..3; args 0..3 are copied back to the CPU after the handlers).
+// A BEFORE/AFTER handler may call rm.insn_skip(call, new_pc) to skip/redirect (AFTER: override the next PC; BEFORE: do
+// not execute the instruction and continue at new_pc). The function stays interpreted after the last hook is removed.
+static uint32_t runtime_mod_insn_run(Cpu *c, uint32_t pc, int phase);
+static uint32_t runtime_mod_insn_before(Cpu *c, uint32_t pc) { return runtime_mod_insn_run(c, pc, RM_HOOK_BEFORE); }
+static uint32_t runtime_mod_insn_after(Cpu *c, uint32_t pc, uint32_t next) {
+    (void)next;
+    return runtime_mod_insn_run(c, pc, RM_HOOK_AFTER);
+}
 static void insn_update_ptr(void) {
     g_interp_insn_hook = NULL;
-    for (int i = 0; i < H->ninsns; i++)
-        if (H->insns[i].active) { g_interp_insn_hook = runtime_mod_insn_step; break; }
+    g_interp_insn_after = NULL;
+    for (int i = 0; i < H->ninsns; i++) {
+        if (!H->insns[i].active) continue;
+        if (H->insns[i].phase == RM_HOOK_AFTER) g_interp_insn_after = runtime_mod_insn_after;
+        else g_interp_insn_hook = runtime_mod_insn_before;
+    }
 }
-int rm_host_insn_add(RmMod *mod, uint32_t addr, int priority, int fn_ref, int is_native, void *nfn, void *nuser,
+int rm_host_insn_add(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int is_native, void *nfn, void *nuser,
                      int is_wasm, void *wfn, int *out_handle) {
     if (!mod || !addr) { set_error("insn hook: invalid target"); return -1; }
+    if (phase != RM_HOOK_BEFORE && phase != RM_HOOK_AFTER) { set_error("insn hook: only BEFORE (1) and AFTER (3) are supported"); return -1; }
     if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("insn hook: %08x is not a recompiled function address", addr); return -1; }
     if (!patch_addr_in_code(addr)) { set_error("insn hook: %08x is not game code", addr); return -1; }
     if (priority < -1000000 || priority > 1000000) priority = priority < 0 ? -1000000 : 1000000;
@@ -1194,7 +1220,7 @@ int rm_host_insn_add(RmMod *mod, uint32_t addr, int priority, int fn_ref, int is
     if (dispatch_interpret(entry, end) < 0) { set_error("insn hook: cannot switch %08x to the interpreter", entry); return -1; }
     RmInsnHook *ih = &H->insns[slot];
     memset(ih, 0, sizeof *ih);
-    ih->active = 1; ih->mod = mod; ih->addr = addr; ih->priority = priority; ih->seq = ++H->next_seq;
+    ih->active = 1; ih->mod = mod; ih->addr = addr; ih->phase = phase; ih->priority = priority; ih->seq = ++H->next_seq;
     ih->fn_ref = fn_ref; ih->is_native = is_native; ih->is_wasm = is_wasm; ih->nfn = nfn; ih->nuser = nuser; ih->wfn = wfn;
     insn_update_ptr();
     if (out_handle) *out_handle = slot + 1;
@@ -1206,6 +1232,13 @@ int rm_host_insn_remove(RmMod *mod, int handle) {
     if (!ih->active || ih->mod != mod) { set_error("invalid instruction hook handle"); return -1; }
     ih->active = 0;
     insn_update_ptr();
+    return 0;
+}
+int rm_host_insn_skip(RmMod *mod, long long call_id, uint32_t next_pc) {
+    RmCall *c = active_call_by_id(call_id);
+    if (!c || c->cur_mod != mod) { set_error("invalid or inactive call handle"); return -1; }
+    c->insn_skip = 1;
+    c->insn_next_pc = next_pc;
     return 0;
 }
 int runtime_mods_insn_count(void) {
@@ -1234,15 +1267,15 @@ static void insn_error(RmMod *m, uint32_t addr, const char *err) {
         LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
     }
 }
-static void runtime_mod_insn_step(Cpu *c, uint32_t pc) {
-    if (!H->active || !H->ninsns) return;
+static uint32_t runtime_mod_insn_run(Cpu *c, uint32_t pc, int phase) {
+    if (!H->active || !H->ninsns) return 0;
     RmInsnHook *list[RM_MAX_INSNS];
     int n = 0;
     for (int i = 0; i < H->ninsns; i++) {
         RmInsnHook *ih = &H->insns[i];
-        if (ih->active && ih->addr == pc && !mod_skip(ih->mod)) list[n++] = ih;
+        if (ih->active && ih->phase == phase && ih->addr == pc && !mod_skip(ih->mod)) list[n++] = ih;
     }
-    if (!n) return;
+    if (!n) return 0;
     if (n > 1) qsort(list, (size_t)n, sizeof list[0], cmp_insn);
     RmCall call;
     memset(&call, 0, sizeof call);
@@ -1259,7 +1292,7 @@ static void runtime_mod_insn_step(Cpu *c, uint32_t pc) {
         RmInsnHook *ih = list[k];
         RmMod *m = ih->mod;
         call.cur_mod = m;
-        call.cur_phase = RM_HOOK_BEFORE;
+        call.cur_phase = phase;
         if (ih->is_native) {
             H->lua_call = NULL;
             RmMod *prev_run = (RmMod *)g_native_running;
@@ -1283,6 +1316,103 @@ static void runtime_mod_insn_step(Cpu *c, uint32_t pc) {
     H->lua_call = saved_lua;
     if (H->call_depth > 0) H->call_depth--;
     call.active = 0;
+    return call.insn_skip ? call.insn_next_pc : 0;
+}
+// ---- custom UI panels (Phase 2 MVP): mods register a titled panel with a draw callback called each ImGui frame while
+// the overlay builds its frame (overlay.cpp binds text/button drawing through rm_ui_draw_bind). rm.ui_panel / text /
+// button; the callback runs on the game thread inside the ImGui frame. Errors follow the 3-strike hook/event rule.
+static RmUiDrawOps g_ui_draw;
+void rm_ui_draw_bind(const RmUiDrawOps *ops) {
+    if (ops) g_ui_draw = *ops;
+    else memset(&g_ui_draw, 0, sizeof g_ui_draw);
+}
+void rm_host_ui_text(const char *text) {
+    if (g_ui_draw.text) g_ui_draw.text(text ? text : "");
+}
+int rm_host_ui_button(const char *label) {
+    return g_ui_draw.button ? g_ui_draw.button(label ? label : "") : 0;
+}
+int rm_host_ui_panel_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
+    if (!mod || !title || !*title || strlen(title) > 95) { set_error("ui_panel: title 1..95 bytes required"); return -1; }
+    if (!fn_ref && !(is_native && nfn) && !(is_wasm && wfn)) { set_error("ui_panel: draw callback required"); return -1; }
+    int slot = -1;
+    for (int i = 0; i < H->npanels; i++) if (!H->panels[i].active) { slot = i; break; }
+    if (slot < 0) { if (H->npanels >= RM_MAX_UI_PANELS) { set_error("too many mod UI panels"); return -1; } slot = H->npanels++; }
+    RmUiPanel *p = &H->panels[slot];
+    memset(p, 0, sizeof *p);
+    p->active = 1; p->mod = mod; snprintf(p->title, sizeof p->title, "%s", title);
+    p->fn_ref = fn_ref; p->is_native = is_native; p->is_wasm = is_wasm; p->nfn = nfn; p->nuser = nuser; p->wfn = wfn;
+    p->seq = ++H->next_seq;
+    if (out_handle) *out_handle = slot + 1;
+    return 0;
+}
+int rm_host_ui_panel_remove(RmMod *mod, int handle) {
+    if (handle < 1 || handle > H->npanels) { set_error("invalid ui panel handle"); return -1; }
+    RmUiPanel *p = &H->panels[handle - 1];
+    if (!p->active || p->mod != mod) { set_error("invalid ui panel handle"); return -1; }
+    p->active = 0;
+    return 0;
+}
+static void remove_mod_ui(RmMod *m) {
+    for (int i = 0; i < H->npanels; i++) if (H->panels[i].mod == m) H->panels[i].active = 0;
+}
+int runtime_mods_ui_panel_count(void) {
+    int n = 0;
+    for (int i = 0; i < H->npanels; i++) if (H->panels[i].active && H->panels[i].mod->active && !H->panels[i].mod->hooks_disabled) n++;
+    return n;
+}
+static RmUiPanel *ui_panel_at(int index) {
+    int n = 0;
+    for (int i = 0; i < H->npanels; i++) {
+        RmUiPanel *p = &H->panels[i];
+        if (!p->active || !p->mod->active || p->mod->hooks_disabled) continue;
+        if (n == index) return p;
+        n++;
+    }
+    return NULL;
+}
+const char *runtime_mods_ui_panel_title(int index) {
+    RmUiPanel *p = ui_panel_at(index);
+    return p ? p->title : NULL;
+}
+void runtime_mods_ui_panel_close(int index) {
+    RmUiPanel *p = ui_panel_at(index);
+    if (p) p->active = 0;
+}
+int runtime_mods_ui_panel_draw(int index) {
+    RmUiPanel *p = ui_panel_at(index);
+    if (!p) return -1;
+    RmMod *m = p->mod;
+    char err[300] = "";
+    int rc = 0;
+    RmCall *saved_lua = H->lua_call;
+    if (p->is_native) {
+        H->lua_call = NULL;
+        RmMod *prev_run = (RmMod *)g_native_running;
+        g_native_running = m;
+        ((RmActionFn)p->nfn)((const RmHostApi *)m->native_api, p->nuser);
+        g_native_running = prev_run;
+        H->lua_call = saved_lua;
+    } else if (p->is_wasm) {
+        H->lua_call = NULL;
+        rc = rm_wasm_call_action(m, p->wfn, err, sizeof err);
+        H->lua_call = saved_lua;
+    } else {
+        H->lua_call = NULL;
+        rc = rm_lua_call_ui(m, p->fn_ref, err, sizeof err);
+        H->lua_call = saved_lua;
+    }
+    if (rc != 0) {
+        m->error_count++;
+        H->last_error[0] = 0;
+        snprintf(H->last_error, sizeof H->last_error, "[rm:%s] ui panel '%s' error: %.200s", m->id, p->title, err);
+        LOG("[rm] %s\n", H->last_error);
+        if (m->error_count >= RM_ERROR_LIMIT && !m->hooks_disabled) {
+            m->hooks_disabled = 1;
+            LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
+        }
+    }
+    return rc;
 }
 
 static int cmp_before(const void *pa, const void *pb) {
@@ -2045,9 +2175,27 @@ static int n_setting_locale(const RmHostApi *api, const char *id, const char *la
     RmMod *m = native_api_mod(api);
     return m ? rm_host_setting_locale(m, id, label_key, help_key) : -1;
 }
-static int n_insn_add(const RmHostApi *api, uint32_t addr, int priority, RmHookFn fn, void *user, int *out_handle) {
+static int n_ui_panel_add(const RmHostApi *api, const char *title, RmActionFn fn, void *user, int *out_handle) {
     RmMod *m = native_api_mod(api);
-    return m ? rm_host_insn_add(m, addr, priority, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;
+    return m ? rm_host_ui_panel_add(m, title, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;
+}
+static int n_ui_panel_remove(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_ui_panel_remove(m, handle) : -1;
+}
+static void n_ui_text(const RmHostApi *api, const char *text) {
+    (void)api; rm_host_ui_text(text);
+}
+static int n_ui_button(const RmHostApi *api, const char *label) {
+    (void)api; return rm_host_ui_button(label);
+}
+static int n_insn_add(const RmHostApi *api, uint32_t addr, int phase, int priority, RmHookFn fn, void *user, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_insn_add(m, addr, phase, priority, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;
+}
+static int n_insn_skip(const RmHostApi *api, RmCallHandle *call, uint32_t next_pc) {
+    RmMod *m = native_api_mod(api);
+    return (m && call) ? rm_host_insn_skip(m, (long long)((RmCall *)call)->id, next_pc) : -1;
 }
 static int n_insn_remove(const RmHostApi *api, int handle) {
     RmMod *m = native_api_mod(api);
@@ -2273,6 +2421,11 @@ static void init_native_api(void) {
     g_native_api.point_addr = n_point_addr;
     g_native_api.insn_add = n_insn_add;
     g_native_api.insn_remove = n_insn_remove;
+    g_native_api.insn_skip = n_insn_skip;
+    g_native_api.ui_panel_add = n_ui_panel_add;
+    g_native_api.ui_panel_remove = n_ui_panel_remove;
+    g_native_api.ui_text = n_ui_text;
+    g_native_api.ui_button = n_ui_button;
     g_native_api.log = n_log;
     g_native_api.notify = n_notify;
     g_native_api.mod_loaded = n_mod_loaded;
@@ -2757,6 +2910,7 @@ static void close_native(RmMod *m) { (void)m; }
 
 static void remove_mod_bits(RmMod *m) {
     remove_mod_insns(m);
+    remove_mod_ui(m);
     for (int i = 0; i < H->nhooks; i++) {
         RmHook *hk = &H->hooks[i];
         if (hk->active && hk->mod == m) {
@@ -3012,6 +3166,7 @@ void runtime_mods_init(const char *port_version) {
     if (H->initialized) return;
     memset(H, 0, sizeof *H);
     g_interp_insn_hook = NULL;
+    g_interp_insn_after = NULL;
     snprintf(H->dir, sizeof H->dir, "%s", runtime_mods_dir());
     init_points(port_version);
     init_native_api();
@@ -3078,7 +3233,10 @@ void runtime_mods_shutdown(void) {
     H->active = 0;
     H->initialized = 0;
     H->ninsns = 0;
+    H->npanels = 0;
     g_interp_insn_hook = NULL;
+    g_interp_insn_after = NULL;
+    rm_ui_draw_bind(NULL);
     rm_ui_bind(NULL);
 }
 

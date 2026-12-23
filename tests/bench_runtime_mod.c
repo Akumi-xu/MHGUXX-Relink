@@ -16,7 +16,8 @@
 Module g_modules[MAX_MODULES];
 int g_nmodules, g_nexefs;
 static volatile uint32_t g_sink;
-void (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stub; real one in runtime/interp.c)
+uint32_t (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stubs; real ones in runtime/interp.c)
+uint32_t (*g_interp_insn_after)(Cpu *, uint32_t, uint32_t);
 static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||

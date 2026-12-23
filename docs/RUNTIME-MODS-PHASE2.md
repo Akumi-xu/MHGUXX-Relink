@@ -33,10 +33,17 @@
 
 - API：`rm.hook_insn(addr, phase, priority, fn)` / `rm.insn_remove(handle)`（Lua）；native `insn_add/insn_remove`（ABI v5）；WASM `rm_insn_add/rm_insn_remove`。当前只支持 `BEFORE`（phase 1）。
 - 实现：`runtime_mod.c` 的 `RmInsnHook` 表 + `runtime_mod_insn_step`；`interp.c` 增加 `g_interp_insn_hook` 指针（NULL 时热路径只有一次可预测分支；非 NULL 时 `run_inner` 绕过 JIT 走 `interp_run_inner`，并在每条指令前调用钩子）；包含该 PC 的函数通过 `dispatch_interpret` 切解释器（沿用共享 `MAX_INTERP_FNS` 槽，属设计文档 v1 PoC；正式动态 ranges 仍待做）。
-- 语义：同一 PC 多处理器按 priority/seq 排序全部运行；处理器用 call handle 读写 r0..r3（`rm.call_arg/set_arg`，WASM 同导入；native `call_arg/call_set_arg`），写回 CPU；原指令仍执行；不支持跳过 PC/AFTER。函数在最后一个钩子移除后仍保持解释执行。
-- 测试：`test-runtime-mod` **284 checks / 0 failures**（LuaJIT 与 Lua 5.4）：Lua `insn-test`（r3 5→47）、`insn-rem`（注册+移除→计数 0/指针 NULL）、WASM `wasm-test` 在 `game.reaction.rank` 的指令钩子（r3→77）与 `rm_insn_remove` 导入。
+- 语义：同一 PC 多处理器按 priority/seq 排序全部运行；处理器用 call handle 读写 r0..r3（`rm.call_arg/set_arg`，WASM 同导入；native `call_arg/call_set_arg`），写回 CPU；原指令仍执行。**AFTER（phase 3）** 在指令执行后运行，可覆盖下一 PC；**`rm.insn_skip(call, new_pc)` / `rm_insn_skip` / native `insn_skip`**：BEFORE 跳过当前指令并从 new_pc 继续，AFTER 覆盖分支/顺序 PC。函数在最后一个钩子移除后仍保持解释执行。
+- 测试：`test-runtime-mod` **302 checks / 0 failures**（LuaJIT 与 Lua 5.4）：Lua `insn-test`（r3 5→47）、`insn-rem`（注册+移除→计数 0/指针 NULL）、`insn-skip`（BEFORE 返回 0x267300）、`insn-after`（AFTER r3 10→17）、WASM `wasm-test` 在 `game.reaction.rank` 的指令钩子（r3→77）与 `rm_insn_remove` 导入。
 - 真实游戏验证：`wasm-test` 对 `game.reaction.rank` 装指令钩子，`game.update` AROUND 内 `rm_guest_call(rank)` 触发 `wasm insn hook hit`（日志一次），函数解释执行、后续 `host.frame` 正常，无错误/无禁用。
-- 限制：全进程有指令钩子时禁用解释器 JIT（性能下降，符合设计文档“指令钩子是高级功能”）；无 AFTER/跳过 PC/按 PC 截断块；共享 `interp_fns` 槽上限未解；与 Forge 函数内钩同 PC 的组合不在托管保证内。
+- 限制：全进程有指令钩子时禁用解释器 JIT（性能下降，符合设计文档“指令钩子是高级功能”）；无按 PC 截断块/动态 ranges（仍共享 `interp_fns` 槽）；与 Forge 函数内钩同 PC 的组合不在托管保证内；真实游戏只验证了 BEFORE（AFTER/skip 为无头单测）。
+
+## 1.4 自定义 UI 面板（Phase 2 MVP，已落地）
+
+- API：Lua `rm.ui_panel(title, draw_fn)` → handle、`rm.ui_remove(handle)`、`rm.ui_text(s)`、`rm.ui_button(label) -> bool`；native v5 `ui_panel_add/remove/ui_text/ui_button`（`RmActionFn` 作为 draw 回调）；WASM `rm_ui_panel/rm_ui_panel_remove/rm_ui_text/rm_ui_button`。
+- 渲染：`runtime/overlay.cpp` 在 ImGui 帧内绑定 `RmUiDrawOps`（text/button），逐个面板 `ImGui::Begin("<title>##rmui", &keep, AlwaysAutoResize|NoCollapse)`，调用 mod 回调后再 `End`；关闭面板调用 `rm_ui_panel_close`。面板存在时 overlay 自动进入输入捕获（不打开 Forge 窗口，`g_open=true` 但 `g_forge_open` 保持 false）；全部关闭后恢复正常。
+- 回调运行在游戏线程的 ImGui 帧内（Lua `pcall`/WASM trap/native 均受既有 3 次错误禁用规则）；MVP 只提供文本与按钮（无滑块/复选框/列表/输入框、无每面板位置/大小状态、无动态顶层 tab）。
+- 测试：无头 `ui-test`（`runtime_mods_ui_panel_count/title/draw/close` + 假 `RmUiDrawOps`：文本 "hello from ui"、按钮返回真→`notify("ui","clicked")`）；**真实游戏**：`ui-probe` 面板显示 "RM Custom UI / Hello from a Runtime Mod panel! / Click me"，`menuat` 点击按钮后 toast 显示 "RM UI / button clicked 1"（`.work/phase0/runtime-mods-ui-panel.png`），无 Forge 窗口干扰。
 
 ## 2. P1 遗留（环境/自动化受限，已记录）
 

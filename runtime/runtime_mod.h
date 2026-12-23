@@ -4,7 +4,21 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct Cpu;
+
+typedef struct {
+    void (*text)(const char *text);
+    int (*button)(const char *label);
+} RmUiDrawOps;
+void rm_ui_draw_bind(const RmUiDrawOps *ops);  // overlay.cpp binds ImGui text/button while drawing mod panels
+int runtime_mods_ui_panel_count(void);
+const char *runtime_mods_ui_panel_title(int index);
+int runtime_mods_ui_panel_draw(int index);
+void runtime_mods_ui_panel_close(int index);
 
 enum {
     RM_CONFLICT_REPLACE_MULTIPLE = 1,
@@ -50,5 +64,8 @@ void runtime_mods_report(void);
 // Native (B layer) crash attribution: id of the mod whose callback is running, or NULL.
 const char *runtime_mods_native_crash(void);
 int runtime_mods_insn_count(void);
+#ifdef __cplusplus
+}
+#endif
 
 #endif

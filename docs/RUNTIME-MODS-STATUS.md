@@ -20,7 +20,7 @@
 | 8 | 客机访问：u32、bytes、`guest_call`、`guest_scan`、稳定符号/结构辅助 | ✅ | 真实游戏验证：`game.hit` 映射读 4B + `guest_scan` 命中；`game.update` AROUND 内 `guest_call(game.reaction.rank,0) -> 0` 不崩溃；`point_addr`/`game_base`；无通用符号表/结构自动解析（用偏移） |
 | 9 | 托管补丁：数据补丁叠加/冲突/恢复 | ✅ | `rm.patch_add/remove`；无头假页验证；真实游戏数据补丁 smoke 未做 |
 | 10 | 托管补丁：**代码补丁** | ✅ | 真实游戏 no-op 代码补丁 smoke：`game.reaction.rank` 读原 4 字节→`patch_add`（同字节）→`dispatch_interpret`→`guest_call` 解释执行返回 0→`patch_remove` 恢复→再 `guest_call` 返回 0（无崩溃）；无头桩验证不同字节补丁+恢复；未验证“改变代码语义”的补丁，仅验证管线/解释器切换 |
-| 11 | 指令级钩子、`game.*` 事件、自定义 UI/浮窗、动态顶层 tab | ⚠️ Phase 2 进行中 | **指令级钩子 BEFORE MVP 已落地**（Lua/native v5/WASM；`rm.hook_insn`/`insn_remove`；真实游戏 `game.reaction.rank` 验证；限制见 Phase2 §1.3）；**`game.*` 命名点事件已落地**；自定义 UI/浮窗、动态 tab、AFTER/PC 跳过、动态 ranges 仍待做 |
+| 11 | 指令级钩子、`game.*` 事件、自定义 UI/浮窗、动态顶层 tab | ⚠️ Phase 2 收尾中 | **指令级钩子 BEFORE/AFTER/skip**（Lua/native v5/WASM；真实游戏 BEFORE 验证；AFTER/skip 无头验证；动态 ranges/按 PC 截断块待做）；**`game.*` 命名点事件**；**自定义 UI 面板 MVP**（文本/按钮；真实游戏点击验证；滑块/复选/列表/动态 tab/每面板状态待做） |
 | 12 | 崩溃归属 / 退出码 25 / 崩溃报告（native B） | ✅ | `EXIT_CRASH_RUNTIME_MOD=25`；native hook/event/action/init/shutdown 运行期间 `g_native_running` 归属；`rt_fault_report` 记录 `[rm] crash attributed to native runtime mod <id>` 并置 25；**真实游戏故意崩溃验证**：crash-test native mod 在 `game.update` AROUND 写 NULL → exit code 25、日志归属正确。`docs/EXIT-CODES.md` 已补 25 |
 | 13 | 真实游戏验证：`game.hit` 真实命中、`game.monster.apply/aggro` 调用、优雅退出、F1 实机 | ⚠️ | 已完成真实游戏：`game.update`/`host.frame`、映射读/scan、`guest_call`(rank)、no-op 代码补丁+解释执行、优雅退出(exit 0 + shutdown)、native 崩溃(25)、**F1 实机截图**（Mods 页显示 ForgeBench + dep-lib/dep-user/native-hello/hello-f1/f1-types 行与中文标题/本地化，见 `.work/phase0/runtime-mods-f1-mods.png`）；**仍缺**：真实战斗命中 `game.hit`/`game.monster.apply|aggro`（需游戏内自动化/手动游玩，当前无可靠自动进入任务夹具） |
 | 14 | 基准：Forge hook 回调延迟、Lua/native/Forge 同点钩子延迟；真实进程 LuaJIT（已完成 5.1 vs 14.0 ns/iter） | ✅ | RM 无头桩：Lua AROUND 195 / native 120 / BEFORE 153 ns（base 2.8）；Forge 实测（真实插件 hook `game.reaction.rank`，2M 次）：直接调用 15.5 ns，经 Forge entry hook+解释 detour+trampoline 62.0 ns → **Forge hook 开销 ≈46.5 ns/call**（`poc/forge-bench/plugin_hook.c`；preset/NRO 不入库，数据记录）；非同一 harness 的绝对值对照，Forge 回调延迟低于 RM Lua/native 托管钩子（RM 价值在托管链/冲突/参数结果） |
@@ -43,7 +43,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**284 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 284/0）
+- `make test-runtime-mod`：**302 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 302/0）
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）
@@ -53,5 +53,5 @@
 ## Phase 2（进行中）
 
 - **WASM `kind=wasm` 桌面 MVP**：✅ 已落地（WAMR 2.3.0 vendored、离线 CMake 构建、**Fast-JIT 默认**、`RM_WASM_INTERP=1` 可退解释器；`wasm-test` + `dep-lib` 真实游戏 smoke 通过，`game.update` AROUND/`rm_guest_call`/`host.frame` 持续触发；F1 实机截图显示 WASM 的 bool/int/text/float/choice/action 行；265 checks 双后端；F1 六类行、locale 键（WASM/native zh 本地化）、config getter、guest bytes/call/scan、patches、hook/event add/remove/add_addr、game.* 命名点事件（`game.update`/`game.hit`/monster/rank/net/equip）、mod_version/game_base、跨 kind 依赖；`rmod_check` 支持 wasm；SDK wasm-hello 示例）。详见 [`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)。
-- **Phase 2 后续**：**指令级钩子 BEFORE MVP 已落地**（见 Phase2 §1.3；AFTER/跳过/动态 ranges 待做）；**自定义 UI/浮窗/动态 tab 待做**；**AOT 受 LLVM 版本阻塞**（WAMR 2.3 需 LLVM 18/19；系统 LLVM 23 API 不兼容，见 Phase2 §1.2）；Android 实机/模拟器运行与 x86_64 ABI；OHOS 交叉构建 + 实机（无工具链）；结构辅助/SDK 文档；管理行已显示 `kind=lua|native|wasm`；`game.*` 事件、locale、Android arm64 交叉构建已落地。
+- **Phase 2 后续**：指令钩子 AFTER/skip 已落地（动态 ranges/按 PC 截断块待做）；自定义 UI 面板 MVP 已落地（滑块/复选/列表/动态 tab 待做）；**AOT 受 LLVM 版本阻塞**（WAMR 2.3 需 LLVM 18/19；系统 LLVM 23 API 不兼容，见 Phase2 §1.2）；Android 实机/模拟器运行与 x86_64 ABI；OHOS 交叉构建 + 实机（无工具链）；结构辅助/SDK 文档；管理行已显示 `kind=lua|native|wasm`；`game.*` 事件、locale、Android arm64 交叉构建已落地。
 - P1 遗留（外部/自动化受限）：真实 `game.hit`/`game.monster.*` 战斗触发；Android/OHOS 实机；Windows 实测；B locale 键。

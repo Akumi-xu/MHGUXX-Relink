@@ -12,6 +12,7 @@ int rm_lua_init(RmMod *mod, char *err, size_t err_size);
 void rm_lua_close(RmMod *mod);
 int rm_lua_call_hook(RmMod *mod, int fn_ref, uint32_t call_id, int point_id, char *err, size_t err_size);
 int rm_lua_call_event(RmMod *mod, int fn_ref, const char *name, double dt, char *err, size_t err_size);
+int rm_lua_call_ui(RmMod *mod, int fn_ref, char *err, size_t err_size);
 const char *rm_lua_backend_name(void);
 
 #endif

@@ -1579,7 +1579,8 @@ void interp_run(Cpu *c) {
 volatile uint32_t g_code_gen;
 // Phase 2 instruction-level hooks: set by runtime_mod.c while any PC hook is active; calling it from the fast path
 // costs one predictable NULL test. It also disables the JIT run path (hooks need the interpreted loop).
-void (*g_interp_insn_hook)(Cpu *c, uint32_t pc);
+uint32_t (*g_interp_insn_hook)(Cpu *c, uint32_t pc);
+uint32_t (*g_interp_insn_after)(Cpu *c, uint32_t pc, uint32_t next);
 
 typedef struct Op Op;
 typedef uint32_t (*OpFn)(Cpu *c, const Op *o, uint32_t pc, int *link);
@@ -1963,9 +1964,13 @@ static void interp_run_inner(Cpu *c) {
         int link = 0;
         t_trail[t_ntrail++ & 31] = pc;
         if (__builtin_expect(g_interp_watch | read_hi, 0)) {
-            if (__builtin_expect(g_interp_insn_hook != NULL, 0)) g_interp_insn_hook(c, pc);
-            next = step_watched(c, pc, &link);
-            n++;
+            uint32_t sk = g_interp_insn_hook ? g_interp_insn_hook(c, pc) : 0;
+            if (sk) { next = sk; n++; }
+            else {
+                next = step_watched(c, pc, &link);
+                n++;
+                if (g_interp_insn_after) { uint32_t np = g_interp_insn_after(c, pc, next); if (np) next = np; }
+            }
             b = nb = NULL;
         } else {  // a block's ops while they run in sequence (pc: the op running)
             b = nb ? nb : block_at(pc);
@@ -1973,7 +1978,8 @@ static void interp_run_inner(Cpu *c) {
             uint32_t epoch = t_blocks->epoch;
             const Op *o = b->ops, *end = o + b->n;
             for (;;) {
-                if (__builtin_expect(g_interp_insn_hook != NULL, 0)) g_interp_insn_hook(c, pc);
+                uint32_t sk = g_interp_insn_hook ? g_interp_insn_hook(c, pc) : 0;
+                if (sk) { next = sk; break; }
                 g_ip_pc = g_ip_last = pc;
                 if (__builtin_expect(*(const uint32_t *)G2H(pc) != o->mem, 0)) {  // (the code changed)
                     b = block_build(t_blocks, pc);
@@ -1981,6 +1987,7 @@ static void interp_run_inner(Cpu *c) {
                 }
                 n++;
                 next = o->cond != 14 && !cond_ok(c, o->cond) ? pc + 4 : o->fn(c, o, pc, &link);
+                if (g_interp_insn_after) { uint32_t np = g_interp_insn_after(c, pc, next); if (np) next = np; }
                 if (next != pc + 4 || link || ++o == end || next == ret) break;
                 pc = next;
             }
@@ -2034,7 +2041,7 @@ int g_interp_jit = 1;  // [Performance] JIT (ui.c sets it from the ini before an
 
 static void run_inner(Cpu *c) {
 #ifdef HAVE_JIT
-    if (!(g_interp_watch | read_hi) && !g_interp_insn_hook && jit_enabled()) {
+    if (!(g_interp_watch | read_hi) && !g_interp_insn_hook && !g_interp_insn_after && jit_enabled()) {
         JitTls *t = jit_tls();
         if (t) {
             jit_run(c, t);

@@ -335,16 +335,56 @@ static int l_hook_insn(lua_State *L) {
     if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xffffffffLL) return api_err(L, "hook_insn: invalid address");
     if (lua_gettop(L) >= 2 && !lua_isnil(L, 2) && !arg_int(L, 2, &phase)) return api_err(L, "hook_insn: phase must be integer");
     if (lua_gettop(L) >= 3 && !lua_isnil(L, 3) && !arg_int(L, 3, &prio)) return api_err(L, "hook_insn: priority must be integer");
-    if (phase != RM_HOOK_BEFORE) return api_err(L, "hook_insn: only BEFORE (1) is supported in Phase 2 MVP");
+    if (phase != RM_HOOK_BEFORE && phase != RM_HOOK_AFTER) return api_err(L, "hook_insn: phase must be BEFORE (1) or AFTER (3)");
     if (lua_type(L, 4) != LUA_TFUNCTION) return api_err(L, "hook_insn: handler function required as the 4th argument");
     lua_pushvalue(L, 4);
     int ref = luaL_ref(L, LUA_REGISTRYINDEX);
     int h = 0;
-    if (rm_host_insn_add(m, (uint32_t)addr, (int)prio, ref, 0, NULL, NULL, 0, NULL, &h) != 0) {
+    if (rm_host_insn_add(m, (uint32_t)addr, (int)phase, (int)prio, ref, 0, NULL, NULL, 0, NULL, &h) != 0) {
         luaL_unref(L, LUA_REGISTRYINDEX, ref);
         return api_err(L, "%s", rm_host_last_error());
     }
     lua_pushinteger(L, h);
+    return 1;
+}
+static int l_ui_panel(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *title = luaL_checkstring(L, 1);
+    if (lua_type(L, 2) != LUA_TFUNCTION) return api_err(L, "ui_panel: draw function required");
+    lua_pushvalue(L, 2);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    int h = 0;
+    if (rm_host_ui_panel_add(m, title, ref, 0, NULL, NULL, 0, NULL, &h) != 0) {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        return api_err(L, "%s", rm_host_last_error());
+    }
+    lua_pushinteger(L, h);
+    return 1;
+}
+static int l_ui_remove(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h;
+    if (!arg_int(L, 1, &h)) return api_err(L, "ui_remove: handle must be integer");
+    if (rm_host_ui_panel_remove(m, (int)h) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_ui_text(lua_State *L) {
+    const char *s = luaL_checkstring(L, 1);
+    rm_host_ui_text(s);
+    return 0;
+}
+static int l_ui_button(lua_State *L) {
+    const char *s = luaL_checkstring(L, 1);
+    lua_pushboolean(L, rm_host_ui_button(s) ? 1 : 0);
+    return 1;
+}
+static int l_insn_skip(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer call, npc;
+    if (!arg_int(L, 1, &call) || !arg_int(L, 2, &npc)) return api_err(L, "insn_skip: call id and new pc required");
+    if (rm_host_insn_skip(m, (long long)call, (uint32_t)npc) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
     return 1;
 }
 static int l_insn_remove(lua_State *L) {
@@ -634,6 +674,11 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"hook", l_hook},
         {"hook_insn", l_hook_insn},
         {"insn_remove", l_insn_remove},
+        {"insn_skip", l_insn_skip},
+        {"ui_panel", l_ui_panel},
+        {"ui_remove", l_ui_remove},
+        {"ui_text", l_ui_text},
+        {"ui_button", l_ui_button},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
         {"event_remove", l_event_remove},
@@ -787,6 +832,23 @@ int rm_lua_call_hook(RmMod *mod, int fn_ref, uint32_t call_id, int point_id, cha
     lua_pushinteger(L, (lua_Integer)point_id);
     budget_push(mod);
     int st = lua_pcall(L, 2, 0, 0);
+    budget_pop(mod);
+    if (st != LUA_OK) {
+        const char *msg = lua_tostring(L, -1);
+        snprintf(err, err_size, "%.280s", msg ? msg : "(error)");
+        lua_pop(L, 1);
+        return -1;
+    }
+    return 0;
+}
+
+int rm_lua_call_ui(RmMod *mod, int fn_ref, char *err, size_t err_size) {
+    RmModLua *p = (RmModLua *)mod->lua_priv;
+    if (!p || !p->L) { snprintf(err, err_size, "mod not initialized"); return -1; }
+    lua_State *L = p->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, fn_ref);
+    budget_push(mod);
+    int st = lua_pcall(L, 0, 0, 0);
     budget_pop(mod);
     if (st != LUA_OK) {
         const char *msg = lua_tostring(L, -1);

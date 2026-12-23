@@ -26,7 +26,8 @@ static int g_original_calls;
 static uint32_t g_force_detour_addr, g_force_detour;
 static int g_notify_count;
 static char g_notice_title[128], g_notice_text[256];
-void (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stub; the real one is in runtime/interp.c)
+uint32_t (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stub; the real ones are in runtime/interp.c)
+uint32_t (*g_interp_insn_after)(Cpu *, uint32_t, uint32_t);
 
 static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
@@ -259,6 +260,20 @@ static const char *LUA_INSN_REM =
     "if not h then error(e) end\n"
     "local ok,e2 = rm.insn_remove(h)\n"
     "if not ok then error(e2) end\n";
+
+static const char *LUA_INSN_SKIP =
+    "local h,e = rm.hook_insn(0x267254, 1, 0, function(call) rm.insn_skip(call, 0x267300) end)\n"
+    "if not h then error(e) end\n";
+static const char *LUA_INSN_AFTER =
+    "local h,e = rm.hook_insn(0x267254, 3, 0, function(call) local v = rm.call_arg(call, 3); rm.call_set_arg(call, 3, v + 7) end)\n"
+    "if not h then error(e) end\n";
+
+static const char *LUA_UI =
+    "local h,e = rm.ui_panel('RM UI Test', function()\n"
+    "  rm.ui_text('hello from ui')\n"
+    "  if rm.ui_button('Click me') then rm.notify('ui', 'clicked') end\n"
+    "end)\n"
+    "if not h then error(e) end\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -888,7 +903,6 @@ static void test_addr_hooks(void) {
 
 static void test_insn_hooks(void) {
     printf("\n== Phase 2 instruction-level hooks (BEFORE on a PC; interpreted function) ==\n");
-    extern void (*g_interp_insn_hook)(Cpu *, uint32_t);
     const char *ids[] = {"insn-test"};
     start(ids, 1);
     CHECK(runtime_mods_loaded_count() == 1);
@@ -910,6 +924,57 @@ static void test_insn_hooks(void) {
     CHECK(runtime_mods_insn_count() == 0);
     CHECK(g_interp_insn_hook == NULL);
     stop();
+    // BEFORE skip: the hook returns the new PC instead of executing the instruction
+    const char *skids[] = {"insn-skip"};
+    start(skids, 1);
+    CHECK(runtime_mods_insn_count() == 1 && g_interp_insn_hook != NULL);
+    memset(&c, 0, sizeof c);
+    uint32_t sk = g_interp_insn_hook ? g_interp_insn_hook(&c, 0x267254u) : 0;
+    printf("insn BEFORE skip -> next pc %08x (expected 00267300), errors=%d\n", sk, runtime_mods_error_count("insn-skip"));
+    CHECK(sk == 0x267300u);
+    CHECK(runtime_mods_error_count("insn-skip") == 0);
+    stop();
+    // AFTER: sees the post-instruction state and edits registers
+    const char *aids[] = {"insn-after"};
+    start(aids, 1);
+    CHECK(runtime_mods_insn_count() == 1 && g_interp_insn_hook == NULL && g_interp_insn_after != NULL);
+    memset(&c, 0, sizeof c);
+    c.r[3] = 10;
+    uint32_t nxt = g_interp_insn_after ? g_interp_insn_after(&c, 0x267254u, 0x267258u) : 1;
+    printf("insn AFTER: r3 10 -> %u (expected 17), next=%x\n", c.r[3], nxt);
+    CHECK(c.r[3] == 17);
+    CHECK(nxt == 0);
+    CHECK(runtime_mods_error_count("insn-after") == 0);
+    stop();
+    CHECK(runtime_mods_insn_count() == 0 && g_interp_insn_hook == NULL && g_interp_insn_after == NULL);
+}
+
+static char g_ui_text_seen[128];
+static int g_ui_button_seen;
+static void test_ui_text(const char *s) { snprintf(g_ui_text_seen, sizeof g_ui_text_seen, "%s", s ? s : ""); }
+static int test_ui_button(const char *l) { (void)l; g_ui_button_seen++; return 1; }
+static void test_ui_panel(void) {
+    printf("\n== Phase 2 custom UI panels (rm.ui_panel / ui_text / ui_button) ==\n");
+    const char *ids[] = {"ui-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1);
+    CHECK(runtime_mods_ui_panel_count() == 1);
+    CHECK(runtime_mods_ui_panel_title(0) && !strcmp(runtime_mods_ui_panel_title(0), "RM UI Test"));
+    g_ui_text_seen[0] = 0; g_ui_button_seen = 0; g_notify_count = 0;
+    RmUiDrawOps ops = {test_ui_text, test_ui_button};
+    rm_ui_draw_bind(&ops);
+    CHECK(runtime_mods_ui_panel_draw(0) == 0);
+    rm_ui_draw_bind(NULL);
+    printf("ui panel: text='%s' buttons=%d notify=%d errors=%d\n", g_ui_text_seen, g_ui_button_seen, g_notify_count,
+           runtime_mods_error_count("ui-test"));
+    CHECK(!strcmp(g_ui_text_seen, "hello from ui"));
+    CHECK(g_ui_button_seen == 1);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "ui") && !strcmp(g_notice_text, "clicked"));
+    CHECK(runtime_mods_error_count("ui-test") == 0);
+    runtime_mods_ui_panel_close(0);
+    CHECK(runtime_mods_ui_panel_count() == 0);
+    stop();
+    CHECK(runtime_mods_ui_panel_count() == 0);
 }
 
 static void test_guest_call(void) {
@@ -1025,7 +1090,6 @@ static void test_wasm(void) {
     CHECK(runtime_mods_event_count() == 2);    // host.frame + game.hit
     CHECK(runtime_mods_insn_count() == 1);     // instruction hook at game.reaction.rank
     {
-        extern void (*g_interp_insn_hook)(Cpu *, uint32_t);
         CHECK(g_interp_insn_hook != NULL);
         Cpu ic; memset(&ic, 0, sizeof ic); ic.r[3] = 0;
         if (g_interp_insn_hook) g_interp_insn_hook(&ic, 0x267254u);
@@ -1205,6 +1269,9 @@ int main(int argc, char **argv) {
     mod("guest-call", "", LUA_GUEST_CALL);
     mod("insn-test", "", LUA_INSN);
     mod("insn-rem", "", LUA_INSN_REM);
+    mod("insn-skip", "", LUA_INSN_SKIP);
+    mod("insn-after", "", LUA_INSN_AFTER);
+    mod("ui-test", "", LUA_UI);
     mod("patch-a", "", LUA_PATCH_A);
     mod("patch-b", "", LUA_PATCH_B);
     mod("patch-same", "", LUA_PATCH_SAME);
@@ -1222,6 +1289,7 @@ int main(int argc, char **argv) {
     test_addr_hooks();
     test_guest_call();
     test_insn_hooks();
+    test_ui_panel();
 #if defined(__linux__)
     test_memory_patches();
     test_wasm();

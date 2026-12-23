@@ -412,19 +412,61 @@ static void n_setting_action(wasm_exec_env_t env, uint64_t *args) {
     free(id); free(page); free(label); free(help); free(fn);
     native_raw_set_return(rc);
 }
+static void n_ui_panel(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
+    native_raw_get_arg(uint32_t, fp, args); native_raw_get_arg(uint32_t, fl, args);
+    char *title = wasm_str(g_wasm, tp, tl), *fn = wasm_str(g_wasm, fp, fl);
+    uint32_t rc = (uint32_t)-1;
+    if (title && fn) {
+        void *wfn = rm_wasm_lookup(g_wasm->owner, fn);
+        int h = 0;
+        if (wfn && rm_host_ui_panel_add(g_wasm->owner, title, 0, 0, NULL, NULL, 1, wfn, &h) == 0) rc = (uint32_t)h;
+    }
+    free(title); free(fn);
+    native_raw_set_return(rc);
+}
+static void n_ui_panel_remove(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_ui_panel_remove(g_wasm->owner, (int)h) == 0 ? 0 : (uint32_t)-1);
+}
+static void n_ui_text(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
+    char *s = wasm_str(g_wasm, tp, tl);
+    if (s) rm_host_ui_text(s);
+    free(s);
+    native_raw_set_return(0);
+}
+static void n_ui_button(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
+    char *s = wasm_str(g_wasm, tp, tl);
+    uint32_t rc = 0;
+    if (s) rc = rm_host_ui_button(s) ? 1 : 0;
+    free(s);
+    native_raw_set_return(rc);
+}
 static void n_insn_add(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
-    native_raw_get_arg(uint32_t, addr, args); native_raw_get_arg(uint32_t, prio, args);
+    native_raw_get_arg(uint32_t, addr, args); native_raw_get_arg(uint32_t, phase, args);
+    native_raw_get_arg(uint32_t, prio, args);
     native_raw_get_arg(uint32_t, fp, args); native_raw_get_arg(uint32_t, fl, args);
     char *fn = wasm_str(g_wasm, fp, fl);
     uint32_t rc = (uint32_t)-1;
     if (fn) {
         void *wfn = rm_wasm_lookup(g_wasm->owner, fn);
         int h = 0;
-        if (wfn && rm_host_insn_add(g_wasm->owner, addr, (int)prio, 0, 0, NULL, NULL, 1, wfn, &h) == 0) rc = (uint32_t)h;
+        if (wfn && rm_host_insn_add(g_wasm->owner, addr, (int)phase, (int)prio, 0, 0, NULL, NULL, 1, wfn, &h) == 0) rc = (uint32_t)h;
     }
     free(fn);
     native_raw_set_return(rc);
+}
+static void n_insn_skip(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, call, args); native_raw_get_arg(uint32_t, npc, args);
+    native_raw_set_return(rm_host_insn_skip(g_wasm->owner, (long long)call, npc) == 0 ? 0 : (uint32_t)-1);
 }
 static void n_insn_remove(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
@@ -502,6 +544,11 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_setting_action", (void *)n_setting_action, NULL, NULL},
     {"rm_setting_locale", (void *)n_setting_locale, NULL, NULL},
     {"rm_insn_add", (void *)n_insn_add, NULL, NULL},
+    {"rm_insn_skip", (void *)n_insn_skip, NULL, NULL},
+    {"rm_ui_panel", (void *)n_ui_panel, NULL, NULL},
+    {"rm_ui_panel_remove", (void *)n_ui_panel_remove, NULL, NULL},
+    {"rm_ui_text", (void *)n_ui_text, NULL, NULL},
+    {"rm_ui_button", (void *)n_ui_button, NULL, NULL},
     {"rm_insn_remove", (void *)n_insn_remove, NULL, NULL},
     {"rm_config_get_bool", (void *)n_config_get_bool, NULL, NULL},
     {"rm_config_get_int", (void *)n_config_get_int, NULL, NULL},

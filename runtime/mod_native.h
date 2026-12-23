@@ -109,8 +109,13 @@ struct RmHostApi {
     int (*event_add)(const RmHostApi *api, const char *name, int priority, RmEventFn fn, void *user,
                      int *out_handle);
     int (*event_remove)(const RmHostApi *api, int handle);
-    int (*insn_add)(const RmHostApi *api, uint32_t addr, int priority, RmHookFn fn, void *user, int *out_handle);
+    int (*insn_add)(const RmHostApi *api, uint32_t addr, int phase, int priority, RmHookFn fn, void *user, int *out_handle);
     int (*insn_remove)(const RmHostApi *api, int handle);
+    int (*insn_skip)(const RmHostApi *api, RmCallHandle *call, uint32_t next_pc);
+    int (*ui_panel_add)(const RmHostApi *api, const char *title, RmActionFn fn, void *user, int *out_handle);
+    int (*ui_panel_remove)(const RmHostApi *api, int handle);
+    void (*ui_text)(const RmHostApi *api, const char *text);
+    int (*ui_button)(const RmHostApi *api, const char *label);
 
     // ---- guest memory / logging / loaded mods (dependency + interop queries)
     int (*guest_read_u32)(const RmHostApi *api, uint32_t addr, uint32_t *out);

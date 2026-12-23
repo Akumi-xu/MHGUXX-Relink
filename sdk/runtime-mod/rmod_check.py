@@ -13,7 +13,8 @@ LANGS = ("en", "es", "zh", "ko", "ja", "fr", "de", "ru")
 KNOWN_API = {
     "api_version", "log", "notify", "setting_bool", "setting_int", "setting_choice", "setting_text",
     "setting_float", "setting_action", "config_get_bool", "config_get_int", "config_get_choice",
-    "config_get_text", "config_get_float", "hook", "hook_remove", "hook_insn", "insn_remove", "event", "event_remove", "call_arg",
+    "config_get_text", "config_get_float", "hook", "hook_remove", "hook_insn", "insn_remove", "insn_skip", "event", "event_remove", "call_arg",
+    "ui_panel", "ui_remove", "ui_text", "ui_button",
     "call_set_arg", "call_result", "call_set_result", "call_next", "call_skip", "guest_read_u32",
     "guest_write_u32", "guest_read_bytes", "guest_write_bytes", "guest_call", "guest_scan", "point_addr",
     "patch_add", "patch_remove", "game_base",
