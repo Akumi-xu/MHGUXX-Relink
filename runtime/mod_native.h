@@ -43,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 7
+#define RM_NATIVE_API_VERSION 8
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -126,6 +126,8 @@ struct RmHostApi {
     // P4 custom drawing / textures / assets
     int (*asset_read)(const RmHostApi *api, const char *path, void **out, int *len);  // malloc'd; asset_free it
     void (*asset_free)(void *p);
+    int (*romfs_read)(const RmHostApi *api, const char *path, void **out, int *len, int max);  // game RomFS (+ mod overlays); asset_free it
+    int (*romfs_exists)(const RmHostApi *api, const char *path);
     int (*ui_texture_file)(const RmHostApi *api, const char *path);  // PNG/JPEG/... RGBA texture handle
     int (*ui_texture_raw)(const RmHostApi *api, const void *rgba, int w, int h);
     void (*ui_texture_destroy)(int handle);

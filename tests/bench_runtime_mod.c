@@ -40,6 +40,11 @@ void host_input_set_mouse_free(bool free) { g_in_mouse_free = free ? 1 : 0; }
 bool host_input_mouse_free(void) { return g_in_mouse_free != 0; }
 int host_input_key_code(const char *name) { return name && !strcmp(name, "Space") ? 44 : 0; }
 const char *host_input_key_name(int code) { return code == 44 ? "Space" : ""; }
+// P4.3 romfs stub (the real one is runtime/romfs.c)
+const char *romfs_host_path(const char *rpath) {
+    if (rpath && !strcmp(rpath, "nativeNX/romfs-test.txt")) return "obj/runtime-mod-test/romfs-test.txt";
+    return NULL;
+}
 static uint32_t g_fake_hle_next;
 uint32_t hle_try_alloc(uint32_t size) {
     uint32_t a = g_fake_hle_next ? g_fake_hle_next : 0x240000u;

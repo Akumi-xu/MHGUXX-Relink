@@ -50,6 +50,9 @@ RM_IMPORT("rm_ui_select") extern int rm_ui_select(const char *label, int ll, con
 RM_IMPORT("rm_ui_table") extern int rm_ui_table(const char *label, int ll, const char *data, int dl);  // "H1|H2\nC1|C2"; clicked row or -1
 RM_IMPORT("rm_ui_tree") extern int rm_ui_tree(const char *label, int ll);
 RM_IMPORT("rm_ui_tree_end") extern void rm_ui_tree_end(void);
+RM_IMPORT("rm_romfs_exists") extern int rm_romfs_exists(const char *path, int pl);
+RM_IMPORT("rm_romfs_size") extern int rm_romfs_size(const char *path, int pl);
+RM_IMPORT("rm_romfs_read") extern int rm_romfs_read(const char *path, int pl, void *buf, int max);
 RM_IMPORT("rm_asset_size") extern int rm_asset_size(const char *path, int pl);
 RM_IMPORT("rm_asset_read") extern int rm_asset_read(const char *path, int pl, void *buf, int max);
 RM_IMPORT("rm_ui_texture_file") extern int rm_ui_texture_file(const char *path, int pl);

@@ -67,6 +67,12 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.3 游戏资源/FS 第一批（已落地，本轮）**：`rm.romfs_read(path [,max])` / `rm.romfs_exists(path)`（Lua）；native ABI **v8** `romfs_read/romfs_exists`（`asset_free` 释放）；WASM `rm_romfs_exists/rm_romfs_size/rm_romfs_read`。
+  - 路径：相对路径或 `app:/…`/`rom:/…`/`romfs:/…` 前缀（禁 `..`/反斜杠/其他冒号）；通过 `romfs_host_path` 读游戏 RomFS（含 `mods/<id>/romfs/` 覆盖层，即 Forge `forge_fs_*` 的 `app:/` 只读对等）；只读、默认最大 8MiB（可传 `max`，上限 64MiB）。
+  - **时序**：真实游戏里 `runtime_mods_init` 早于 `romfs_open`（日志：mod 加载在同帧 19.815，romfs 打开 19.820），所以 `romfs_read` 必须在启动后（首次 `game.update`/`host.frame`/事件/动作/UI 回调）调用；`rm.asset_read`（mod 目录）在初始化即可用。
+  - 验证：无头 `romfs-test`（`app:/nativeNX/romfs-test.txt`、裸相对路径、exists/缺失/`..` 拒绝）→ 388 checks 双后端；真实游戏一次启动：`romfs-probe` 读 `app:/nativeNX/serial.srt` → `len=22 head=5f434150 exists=true missing=false`（与 `build/data/romfs/nativeNX/serial.srt` 一致）。
+  - 未做：存档读写/挂载（Forge `forge_fs_mountSaveData/openFile` 写/存档；RM 需要 save 服务或 host 路径 API）；游戏资源覆盖写入；WASM 的 romfs 已接（需在 boot 后调用）；路径列表/目录枚举。
+- **P4.3 HUD/只读面板（上轮）**：
 - **P4.3 HUD/只读面板（已落地，本轮）**：`rm.ui_panel(title, draw_fn, opts)` 支持 `{hud=true}`（等价 `input=false`）与可选 `{x=,y=,w=,h=}`：
   - HUD 面板不捕获输入（overlay 仅在存在 input 面板时自动打开输入/`g_open`；HUD 窗口 `NoInputs|NoTitleBar|NoMove|NoResize|NoSavedSettings`），坐标/尺寸为 1280×720 逻辑空间随缩放；普通面板行为不变（自动输入捕获/可移动/ImGui ini 持久化）。
   - 原因：HUD 用 `ui_image_at`/`ui_text_at`/`ui_progress` 等原始 draw list 绘制，ImGui 自动尺寸看不到这些项，故 HUD 支持显式 `w/h`（默认 240×80）；`ui_content_w/h` 返回面板可用区域。

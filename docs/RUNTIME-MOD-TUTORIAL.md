@@ -201,6 +201,17 @@ rm.keybind_set('B', nil)                  -- 归还玩家的键
   - 拒绝：无效键名、空串、聊天/暂停/Forge 菜单键保留键；未知行返回 nil,err。不持久化（mod 卸载/重启恢复玩家设置）。
 - 限制：Lua 先接（native/WASM 后续；native 可自行用 SDL/平台输入）；鼠标坐标是窗口像素（非 1280×720 屏幕坐标）；无摇杆/触摸轴；**不能新增键位行**（仅覆盖既有 23 行；Forge 同样不能新增 F1 键位行）；`input_key_pressed` 每帧只保留首个按键（与 Forge `forge_input_getKeyPressed` 同语义）。
 
+## 7.8 游戏资源/FS（P4.3 起步）
+
+```lua
+-- 读游戏 RomFS（含 mods/<id>/romfs/ 覆盖层；Forge forge_fs_* 的 app:/ 只读对等）
+local bytes = rm.romfs_read('app:/nativeNX/serial.srt')      -- 或 'nativeNX/serial.srt'；可选第二参 max 字节（默认 8MiB，上限 64MiB）
+if rm.romfs_exists('app:/nativeNX/serial.srt') then ... end
+```
+- 只能在 **RomFS 打开后**调用（真实游戏里 `runtime_mods_init` 早于 `romfs_open`：把读取放在首个 `game.update`/`host.frame`/事件/动作/UI 回调）；`rm.asset_read` 读 mod 目录在任何时候可用。
+- 只读；路径禁 `..`/反斜杠/其它冒号；含 `mods/<id>/romfs/` 覆盖后的文件；**存档读写/挂载（savedata）和目录枚举未做**；WASM 同名 `rm_romfs_exists/size/read`；native ABI v8 `romfs_read/romfs_exists`。
+- 真实验证：`romfs-probe` 读 `app:/nativeNX/serial.srt` → `len=22 head=5f434150`。
+
 ## 8. 依赖、加载顺序与冲突管理
 
 ```ini
@@ -256,7 +267,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
-- 测试：`make test-runtime-mods`（Lua 双后端，383 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，388 checks）；`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

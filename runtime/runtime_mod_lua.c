@@ -696,6 +696,20 @@ static int l_asset_read(lua_State *L) {
     rm_host_asset_free(buf);
     return 1;
 }
+static int l_romfs_read(lua_State *L) {
+    const char *path = luaL_checkstring(L, 1);
+    lua_Integer max = luaL_optinteger(L, 2, 8 * 1024 * 1024);
+    void *buf = NULL; int len = 0;
+    if (rm_host_romfs_read(path, &buf, &len, (int)max) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushlstring(L, (const char *)buf, (size_t)len);
+    rm_host_asset_free(buf);
+    return 1;
+}
+static int l_romfs_exists(lua_State *L) {
+    lua_pushboolean(L, rm_host_romfs_exists(luaL_checkstring(L, 1)) != 0);
+    return 1;
+}
+
 static int l_ui_texture(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *path = luaL_checkstring(L, 1);
@@ -1111,6 +1125,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_tree", l_ui_tree},
         {"ui_tree_end", l_ui_tree_end},
         {"asset_read", l_asset_read},
+        {"romfs_read", l_romfs_read},
+        {"romfs_exists", l_romfs_exists},
         {"ui_texture", l_ui_texture},
         {"ui_texture_raw", l_ui_texture_raw},
         {"ui_texture_destroy", l_ui_texture_destroy},

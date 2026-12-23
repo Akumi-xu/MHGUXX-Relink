@@ -19,6 +19,7 @@
 #include "runtime_mod_lua.h"
 #include "runtime_mod_wasm.h"
 #include "interp.h"
+#include "romfs.h"
 #include "runtime_mod_ui.h"
 #include "mod_native.h"
 #include "settings_locale.h"
@@ -1461,6 +1462,54 @@ int rm_host_asset_read(RmMod *mod, const char *path, void **out, int *out_len) {
     return 0;
 }
 void rm_host_asset_free(void *p) { free(p); }
+
+// P4.3 game resources (Forge forge_fs_* app:/ read parity): read files from the game's RomFS through romfs_host_path
+// (which already resolves the mods' romfs overlays). Read-only; paths are relative (app:/ or rom:/ prefix accepted).
+static const char *romfs_rel(const char *path) {
+    if (!path || !*path || strlen(path) > 240 || strstr(path, "..") || strchr(path, '\\') || strchr(path, ':')) {
+        // allow exactly one leading app:/ or rom:/ or romfs:/ prefix
+        static __thread char rel[240];
+        if (path) {
+            const char *p = path;
+            if (!strncmp(p, "app:/", 5)) p += 5;
+            else if (!strncmp(p, "rom:/", 5)) p += 5;
+            else if (!strncmp(p, "romfs:/", 7)) p += 7;
+            else return NULL;
+            if (!*p || strlen(p) > 200 || strstr(p, "..") || strchr(p, '\\') || strchr(p, ':')) return NULL;
+            snprintf(rel, sizeof rel, "%s", p);
+            return rel;
+        }
+        return NULL;
+    }
+    return path;
+}
+int rm_host_romfs_exists(const char *path) {
+    const char *rel = romfs_rel(path);
+    if (!rel) return 0;
+    return romfs_host_path(rel) != NULL;
+}
+int rm_host_romfs_read(const char *path, void **out, int *out_len, int max) {
+    if (!out || !out_len) { set_error("romfs_read: invalid output"); return -1; }
+    const char *rel = romfs_rel(path);
+    if (!rel) { set_error("romfs_read: invalid path (relative, or app:/..., no .. / backslash)"); return -1; }
+    const char *hp = romfs_host_path(rel);
+    if (!hp) { set_error("romfs_read: %s not found in the game's RomFS (or mods' overlays)", path); return -1; }
+    if (max <= 0) max = 8 * 1024 * 1024;
+    if (max > 64 * 1024 * 1024) max = 64 * 1024 * 1024;
+    FILE *f = fopen(hp, "rb");
+    if (!f) { set_error("romfs_read: cannot open %s", path); return -1; }
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); set_error("romfs_read: seek failed"); return -1; }
+    long sz = ftell(f);
+    if (sz < 0 || sz > max) { fclose(f); set_error("romfs_read: file too large (%ld > %d bytes)", sz, max); return -1; }
+    rewind(f);
+    unsigned char *buf = malloc((size_t)(sz ? sz : 1));
+    if (!buf) { fclose(f); set_error("romfs_read: out of memory"); return -1; }
+    if (sz && fread(buf, 1, (size_t)sz, f) != (size_t)sz) { free(buf); fclose(f); set_error("romfs_read: read failed"); return -1; }
+    fclose(f);
+    *out = buf;
+    *out_len = (int)sz;
+    return 0;
+}
 int rm_host_ui_texture_raw(const void *rgba, int w, int h) {
     if (!rgba || w < 1 || h < 1 || w > 2048 || h > 2048 || (long long)w * h > 4ll * 1024 * 1024) {
         set_error("ui_texture_raw: RGBA8 size 1..2048 (max 4M pixels) required"); return 0;
@@ -2505,6 +2554,10 @@ static int n_asset_read(const RmHostApi *api, const char *path, void **out, int 
     return m ? rm_host_asset_read(m, path, out, len) : -1;
 }
 static void n_asset_free(void *p) { rm_host_asset_free(p); }
+static int n_romfs_read(const RmHostApi *api, const char *path, void **out, int *len, int max) {
+    (void)api; return rm_host_romfs_read(path, out, len, max);
+}
+static int n_romfs_exists(const RmHostApi *api, const char *path) { (void)api; return rm_host_romfs_exists(path); }
 static int n_ui_texture_file(const RmHostApi *api, const char *path) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_ui_texture_file(m, path) : 0;
@@ -2791,6 +2844,8 @@ static void init_native_api(void) {
     g_native_api.ui_tree_end = n_ui_tree_end;
     g_native_api.asset_read = n_asset_read;
     g_native_api.asset_free = n_asset_free;
+    g_native_api.romfs_read = n_romfs_read;
+    g_native_api.romfs_exists = n_romfs_exists;
     g_native_api.ui_texture_file = n_ui_texture_file;
     g_native_api.ui_texture_raw = n_ui_texture_raw;
     g_native_api.ui_texture_destroy = n_ui_texture_destroy;
