@@ -105,6 +105,8 @@ int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot);
 int rm_host_config_get(RmMod *mod, const char *key, int *kind, int *bval, long *ival, double *fval, char *sval, size_t sval_size);
 int rm_host_setting_locale(RmMod *mod, const char *id, const char *label_key, const char *help_key);
 int rm_host_hook_add(RmMod *mod, const char *point, int phase, int priority, int fn_ref, int flags, int *out_handle);
+int rm_host_insn_add(RmMod *mod, uint32_t addr, int priority, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle);
+int rm_host_insn_remove(RmMod *mod, int handle);
 int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int flags, int *out_handle);
 int rm_host_hook_remove(RmMod *mod, int handle);
 uint32_t rm_host_game_base(void);

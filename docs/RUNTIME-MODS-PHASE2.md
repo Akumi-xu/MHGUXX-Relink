@@ -29,6 +29,15 @@
 - 结论：AOT 需要 **LLVM 18/19 工具链或预编译 `wamrc`**（当前环境无）；`wamr-compiler` 未 vendored、AOT 加载未接。Fast-JIT 已覆盖桌面性能路径；Android 当前 interp-only。
 - 下一步：装 LLVM 18/19 或 vendored `wamrc` 二进制后，接 `WAMR_BUILD_AOT=1` + `.aot` 加载；移动端 AOT（aarch64）同法。
 
+## 1.3 指令级钩子（Phase 2 MVP，已落地）
+
+- API：`rm.hook_insn(addr, phase, priority, fn)` / `rm.insn_remove(handle)`（Lua）；native `insn_add/insn_remove`（ABI v5）；WASM `rm_insn_add/rm_insn_remove`。当前只支持 `BEFORE`（phase 1）。
+- 实现：`runtime_mod.c` 的 `RmInsnHook` 表 + `runtime_mod_insn_step`；`interp.c` 增加 `g_interp_insn_hook` 指针（NULL 时热路径只有一次可预测分支；非 NULL 时 `run_inner` 绕过 JIT 走 `interp_run_inner`，并在每条指令前调用钩子）；包含该 PC 的函数通过 `dispatch_interpret` 切解释器（沿用共享 `MAX_INTERP_FNS` 槽，属设计文档 v1 PoC；正式动态 ranges 仍待做）。
+- 语义：同一 PC 多处理器按 priority/seq 排序全部运行；处理器用 call handle 读写 r0..r3（`rm.call_arg/set_arg`，WASM 同导入；native `call_arg/call_set_arg`），写回 CPU；原指令仍执行；不支持跳过 PC/AFTER。函数在最后一个钩子移除后仍保持解释执行。
+- 测试：`test-runtime-mod` **284 checks / 0 failures**（LuaJIT 与 Lua 5.4）：Lua `insn-test`（r3 5→47）、`insn-rem`（注册+移除→计数 0/指针 NULL）、WASM `wasm-test` 在 `game.reaction.rank` 的指令钩子（r3→77）与 `rm_insn_remove` 导入。
+- 真实游戏验证：`wasm-test` 对 `game.reaction.rank` 装指令钩子，`game.update` AROUND 内 `rm_guest_call(rank)` 触发 `wasm insn hook hit`（日志一次），函数解释执行、后续 `host.frame` 正常，无错误/无禁用。
+- 限制：全进程有指令钩子时禁用解释器 JIT（性能下降，符合设计文档“指令钩子是高级功能”）；无 AFTER/跳过 PC/按 PC 截断块；共享 `interp_fns` 槽上限未解；与 Forge 函数内钩同 PC 的组合不在托管保证内。
+
 ## 2. P1 遗留（环境/自动化受限，已记录）
 
 1. 真实战斗 `game.hit` / `game.monster.apply|aggro` 触发（需要可靠自动进入任务/命中夹具；当前无自动化）。

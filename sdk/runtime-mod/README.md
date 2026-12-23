@@ -105,6 +105,7 @@ before = some-other-mod
 | `rm.event(name, [priority,] fn) -> handle` / `rm.event_remove` | `host.frame` / `host.settings_save` |
 | `rm.guest_read_u32(addr)` / `rm.guest_write_u32(addr, v)` | 已映射客机内存 32 位读写 |
 | `rm.guest_read_bytes(addr, len)` / `rm.guest_write_bytes(addr, string)` | 已映射客机内存 1..4096 字节读写（真实游戏读 `game.hit` 首 4 字节已验证） |
+| `rm.hook_insn(addr, phase, priority, fn)` / `rm.insn_remove(handle)` | **Phase 2 指令级钩子（MVP）**：在已解释执行的函数内某个 PC 上装 BEFORE 处理器；函数自动切解释器（`dispatch_interpret`）；`fn(call)` 用 `rm.call_arg/set_arg` 读写 r0..r3（写回 CPU）；不支持 PC 跳过/AFTER；有任一指令钩子时整体禁用 JIT 路径（性能注意）。Lua/native/WASM 同语义 |
 | `rm.guest_call(addr [, a0..a3])` | 从钩子/事件（游戏线程）调用重编译函数；返回 r0；仅 4 个寄存器参数；栈用当前 SP 下移 32KiB（若已映射）；无头桩验证；**真实游戏内未验证** |
 | `rm.guest_scan(pattern [, start [, size]])` | 精确字节模式扫描已映射页（≤256MiB，最多 128 命中）；真实游戏扫描 `game.hit` 首字节命中已验证 |
 | `rm.point_addr(name)` | 命名点地址（`game.hit` 等）；未知名返回 nil |

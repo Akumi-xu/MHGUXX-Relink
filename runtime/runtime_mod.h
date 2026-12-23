@@ -49,5 +49,6 @@ const char *runtime_mods_last_error(void);
 void runtime_mods_report(void);
 // Native (B layer) crash attribution: id of the mod whose callback is running, or NULL.
 const char *runtime_mods_native_crash(void);
+int runtime_mods_insn_count(void);
 
 #endif

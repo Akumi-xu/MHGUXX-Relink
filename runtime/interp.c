@@ -1577,6 +1577,9 @@ void interp_run(Cpu *c) {
 // word: decoded again); a hook set or an entry's words kept (dispatch.c) bump g_code_gen, which drops the thread's
 // blocks at its next block.
 volatile uint32_t g_code_gen;
+// Phase 2 instruction-level hooks: set by runtime_mod.c while any PC hook is active; calling it from the fast path
+// costs one predictable NULL test. It also disables the JIT run path (hooks need the interpreted loop).
+void (*g_interp_insn_hook)(Cpu *c, uint32_t pc);
 
 typedef struct Op Op;
 typedef uint32_t (*OpFn)(Cpu *c, const Op *o, uint32_t pc, int *link);
@@ -1960,6 +1963,7 @@ static void interp_run_inner(Cpu *c) {
         int link = 0;
         t_trail[t_ntrail++ & 31] = pc;
         if (__builtin_expect(g_interp_watch | read_hi, 0)) {
+            if (__builtin_expect(g_interp_insn_hook != NULL, 0)) g_interp_insn_hook(c, pc);
             next = step_watched(c, pc, &link);
             n++;
             b = nb = NULL;
@@ -1969,6 +1973,7 @@ static void interp_run_inner(Cpu *c) {
             uint32_t epoch = t_blocks->epoch;
             const Op *o = b->ops, *end = o + b->n;
             for (;;) {
+                if (__builtin_expect(g_interp_insn_hook != NULL, 0)) g_interp_insn_hook(c, pc);
                 g_ip_pc = g_ip_last = pc;
                 if (__builtin_expect(*(const uint32_t *)G2H(pc) != o->mem, 0)) {  // (the code changed)
                     b = block_build(t_blocks, pc);
@@ -2029,7 +2034,7 @@ int g_interp_jit = 1;  // [Performance] JIT (ui.c sets it from the ini before an
 
 static void run_inner(Cpu *c) {
 #ifdef HAVE_JIT
-    if (!(g_interp_watch | read_hi) && jit_enabled()) {
+    if (!(g_interp_watch | read_hi) && !g_interp_insn_hook && jit_enabled()) {
         JitTls *t = jit_tls();
         if (t) {
             jit_run(c, t);

@@ -412,6 +412,25 @@ static void n_setting_action(wasm_exec_env_t env, uint64_t *args) {
     free(id); free(page); free(label); free(help); free(fn);
     native_raw_set_return(rc);
 }
+static void n_insn_add(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, addr, args); native_raw_get_arg(uint32_t, prio, args);
+    native_raw_get_arg(uint32_t, fp, args); native_raw_get_arg(uint32_t, fl, args);
+    char *fn = wasm_str(g_wasm, fp, fl);
+    uint32_t rc = (uint32_t)-1;
+    if (fn) {
+        void *wfn = rm_wasm_lookup(g_wasm->owner, fn);
+        int h = 0;
+        if (wfn && rm_host_insn_add(g_wasm->owner, addr, (int)prio, 0, 0, NULL, NULL, 1, wfn, &h) == 0) rc = (uint32_t)h;
+    }
+    free(fn);
+    native_raw_set_return(rc);
+}
+static void n_insn_remove(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_insn_remove(g_wasm->owner, (int)h) == 0 ? 0 : (uint32_t)-1);
+}
 static void n_setting_locale(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, il, args);
@@ -482,6 +501,8 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_setting_choice", (void *)n_setting_choice, NULL, NULL},
     {"rm_setting_action", (void *)n_setting_action, NULL, NULL},
     {"rm_setting_locale", (void *)n_setting_locale, NULL, NULL},
+    {"rm_insn_add", (void *)n_insn_add, NULL, NULL},
+    {"rm_insn_remove", (void *)n_insn_remove, NULL, NULL},
     {"rm_config_get_bool", (void *)n_config_get_bool, NULL, NULL},
     {"rm_config_get_int", (void *)n_config_get_int, NULL, NULL},
     {"rm_config_get_text", (void *)n_config_get_text, NULL, NULL},

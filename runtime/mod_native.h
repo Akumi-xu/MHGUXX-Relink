@@ -26,6 +26,7 @@
 // A native callback crash is reported with exit code 25 and attributed to the mod (runtime/exitcode.h).
 // v3 adds text/float/action settings, config_get_text/float, guest bytes/call/scan, patches and point_addr.
 // v4 adds setting_locale (label_key/help_key for the mod locales/*.ini F1 localization).
+// v5 adds insn_add/insn_remove (Phase 2 instruction-level hooks: BEFORE handlers on a PC inside an interpreted function).
 // Callbacks run on the game thread. A hook callback receives the opaque call handle plus the API pointer; use
 // api->call_* (and api->call_next in AROUND) inside it. Event callbacks receive the event name and dt.
 // All host functions are thread-safe only on the game thread (the thread that runs game.update); F1 reads happen on
@@ -42,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 4
+#define RM_NATIVE_API_VERSION 5
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -108,6 +109,8 @@ struct RmHostApi {
     int (*event_add)(const RmHostApi *api, const char *name, int priority, RmEventFn fn, void *user,
                      int *out_handle);
     int (*event_remove)(const RmHostApi *api, int handle);
+    int (*insn_add)(const RmHostApi *api, uint32_t addr, int priority, RmHookFn fn, void *user, int *out_handle);
+    int (*insn_remove)(const RmHostApi *api, int handle);
 
     // ---- guest memory / logging / loaded mods (dependency + interop queries)
     int (*guest_read_u32)(const RmHostApi *api, uint32_t addr, uint32_t *out);

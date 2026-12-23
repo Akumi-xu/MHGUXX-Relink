@@ -36,6 +36,8 @@ RM_IMPORT("rm_config_get_float") extern double rm_config_get_float(const char *k
 RM_IMPORT("rm_hook_add") extern int rm_hook_add(const char *point, int pl, int phase, int priority, const char *fn, int fl, int flags);
 RM_IMPORT("rm_hook_add_addr") extern int rm_hook_add_addr(int addr, int phase, int priority, const char *fn, int fl, int flags);
 RM_IMPORT("rm_hook_remove") extern int rm_hook_remove(int handle);
+RM_IMPORT("rm_insn_add") extern int rm_insn_add(int addr, int priority, const char *fn, int fl);
+RM_IMPORT("rm_insn_remove") extern int rm_insn_remove(int handle);
 RM_IMPORT("rm_event_add") extern int rm_event_add(const char *name, int nl, int priority, const char *fn, int fl);
 RM_IMPORT("rm_event_remove") extern int rm_event_remove(int handle);
 RM_IMPORT("rm_guest_read_bytes") extern int rm_guest_read_bytes(int addr, void *out, int len);

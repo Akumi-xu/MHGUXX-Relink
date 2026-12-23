@@ -329,6 +329,32 @@ static int l_hook(lua_State *L) {
     return 1;
 }
 
+static int l_hook_insn(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer addr, phase = RM_HOOK_BEFORE, prio = 0;
+    if (!arg_int(L, 1, &addr) || addr < 0 || addr > 0xffffffffLL) return api_err(L, "hook_insn: invalid address");
+    if (lua_gettop(L) >= 2 && !lua_isnil(L, 2) && !arg_int(L, 2, &phase)) return api_err(L, "hook_insn: phase must be integer");
+    if (lua_gettop(L) >= 3 && !lua_isnil(L, 3) && !arg_int(L, 3, &prio)) return api_err(L, "hook_insn: priority must be integer");
+    if (phase != RM_HOOK_BEFORE) return api_err(L, "hook_insn: only BEFORE (1) is supported in Phase 2 MVP");
+    if (lua_type(L, 4) != LUA_TFUNCTION) return api_err(L, "hook_insn: handler function required as the 4th argument");
+    lua_pushvalue(L, 4);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    int h = 0;
+    if (rm_host_insn_add(m, (uint32_t)addr, (int)prio, ref, 0, NULL, NULL, 0, NULL, &h) != 0) {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        return api_err(L, "%s", rm_host_last_error());
+    }
+    lua_pushinteger(L, h);
+    return 1;
+}
+static int l_insn_remove(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h;
+    if (!arg_int(L, 1, &h)) return api_err(L, "insn_remove: handle must be integer");
+    if (rm_host_insn_remove(m, (int)h) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
 static int l_hook_remove(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer handle;
@@ -606,6 +632,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"setting_float", l_setting_float},
         {"setting_action", l_setting_action},
         {"hook", l_hook},
+        {"hook_insn", l_hook_insn},
+        {"insn_remove", l_insn_remove},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
         {"event_remove", l_event_remove},

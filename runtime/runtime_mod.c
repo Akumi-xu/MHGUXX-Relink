@@ -157,6 +157,17 @@ typedef struct {
     uint8_t orig;
 } RmPatchOrig;
 
+#define RM_MAX_INSNS 64
+typedef struct {
+    int active;
+    RmMod *mod;
+    uint32_t addr;
+    int priority;
+    uint64_t seq;
+    int fn_ref, is_native, is_wasm;
+    void *nfn, *nuser, *wfn;
+} RmInsnHook;
+
 struct RmHost {
     int initialized;
     int active;
@@ -169,6 +180,8 @@ struct RmHost {
     int nsettings;
     RmHook hooks[RM_MAX_HOOKS];
     int nhooks;
+    RmInsnHook insns[RM_MAX_INSNS];
+    int ninsns;
     RmEvent events[RM_MAX_EVENTS];
     int nevents;
     RmKnown known[RM_MAX_KNOWN];
@@ -198,6 +211,9 @@ struct RmHost {
 
 static RmHost g_host;
 static RmHost *H = &g_host;
+extern void (*g_interp_insn_hook)(Cpu *c, uint32_t pc);  // in interp.c: instruction-level hooks (Phase 2)
+static int patch_addr_in_code(uint32_t addr);
+static int mod_skip(RmMod *m);
 static volatile RmMod *g_native_running;  // native (B layer) callback currently on this thread, for crash attribution
 
 const char *runtime_mods_native_crash(void) {
@@ -1150,6 +1166,125 @@ int rm_host_hook_remove(RmMod *mod, int handle) {
     return 0;
 }
 
+// ---- instruction-level hooks (Phase 2 MVP): BEFORE handlers on PC(s) inside an interpreted function.
+// The function is switched to the interpreter (dispatch_interpret); each instruction at a hooked PC calls the
+// handlers with a call handle (r0..r3 in args 0..3; writes to args 0..3 are copied back to the CPU after all
+// handlers). No PC skip, no AFTER; all hooks on a PC run in priority then registration order. The function stays
+// interpreted after the last hook is removed.
+static void runtime_mod_insn_step(Cpu *c, uint32_t pc);
+
+static void insn_update_ptr(void) {
+    g_interp_insn_hook = NULL;
+    for (int i = 0; i < H->ninsns; i++)
+        if (H->insns[i].active) { g_interp_insn_hook = runtime_mod_insn_step; break; }
+}
+int rm_host_insn_add(RmMod *mod, uint32_t addr, int priority, int fn_ref, int is_native, void *nfn, void *nuser,
+                     int is_wasm, void *wfn, int *out_handle) {
+    if (!mod || !addr) { set_error("insn hook: invalid target"); return -1; }
+    if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("insn hook: %08x is not a recompiled function address", addr); return -1; }
+    if (!patch_addr_in_code(addr)) { set_error("insn hook: %08x is not game code", addr); return -1; }
+    if (priority < -1000000 || priority > 1000000) priority = priority < 0 ? -1000000 : 1000000;
+    int slot = -1;
+    for (int i = 0; i < H->ninsns; i++) if (!H->insns[i].active) { slot = i; break; }
+    if (slot < 0) { if (H->ninsns >= RM_MAX_INSNS) { set_error("too many instruction hooks"); return -1; } slot = H->ninsns++; }
+    uint32_t next = 0, entry = dispatch_function_at(addr, &next);
+    if (!entry) { set_error("insn hook: no function entry holds %08x", addr); return -1; }
+    Module *m = &g_modules[addr >= SDK_BASE ? 1 : 0];
+    uint32_t end = next ? next : m->base + m->text_off + m->text_size;
+    if (dispatch_interpret(entry, end) < 0) { set_error("insn hook: cannot switch %08x to the interpreter", entry); return -1; }
+    RmInsnHook *ih = &H->insns[slot];
+    memset(ih, 0, sizeof *ih);
+    ih->active = 1; ih->mod = mod; ih->addr = addr; ih->priority = priority; ih->seq = ++H->next_seq;
+    ih->fn_ref = fn_ref; ih->is_native = is_native; ih->is_wasm = is_wasm; ih->nfn = nfn; ih->nuser = nuser; ih->wfn = wfn;
+    insn_update_ptr();
+    if (out_handle) *out_handle = slot + 1;
+    return 0;
+}
+int rm_host_insn_remove(RmMod *mod, int handle) {
+    if (handle < 1 || handle > H->ninsns) { set_error("invalid instruction hook handle"); return -1; }
+    RmInsnHook *ih = &H->insns[handle - 1];
+    if (!ih->active || ih->mod != mod) { set_error("invalid instruction hook handle"); return -1; }
+    ih->active = 0;
+    insn_update_ptr();
+    return 0;
+}
+int runtime_mods_insn_count(void) {
+    int n = 0;
+    for (int i = 0; i < H->ninsns; i++) if (H->insns[i].active) n++;
+    return n;
+}
+static void remove_mod_insns(RmMod *m) {
+    int any = 0;
+    for (int i = 0; i < H->ninsns; i++)
+        if (H->insns[i].active && H->insns[i].mod == m) { H->insns[i].active = 0; any = 1; }
+    if (any) insn_update_ptr();
+}
+static int cmp_insn(const void *pa, const void *pb) {
+    const RmInsnHook *a = *(const RmInsnHook *const *)pa, *b = *(const RmInsnHook *const *)pb;
+    if (a->priority != b->priority) return a->priority > b->priority ? -1 : 1;
+    return a->seq < b->seq ? -1 : (a->seq > b->seq ? 1 : 0);
+}
+static void insn_error(RmMod *m, uint32_t addr, const char *err) {
+    m->error_count++;
+    H->last_error[0] = 0;
+    snprintf(H->last_error, sizeof H->last_error, "[rm:%s] instruction hook at %08x error: %.200s", m->id, addr, err ? err : "?");
+    LOG("[rm] %s\n", H->last_error);
+    if (m->error_count >= RM_ERROR_LIMIT && !m->hooks_disabled) {
+        m->hooks_disabled = 1;
+        LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
+    }
+}
+static void runtime_mod_insn_step(Cpu *c, uint32_t pc) {
+    if (!H->active || !H->ninsns) return;
+    RmInsnHook *list[RM_MAX_INSNS];
+    int n = 0;
+    for (int i = 0; i < H->ninsns; i++) {
+        RmInsnHook *ih = &H->insns[i];
+        if (ih->active && ih->addr == pc && !mod_skip(ih->mod)) list[n++] = ih;
+    }
+    if (!n) return;
+    if (n > 1) qsort(list, (size_t)n, sizeof list[0], cmp_insn);
+    RmCall call;
+    memset(&call, 0, sizeof call);
+    call.active = 1;
+    call.id = ++H->next_call_id;
+    call.addr = pc;
+    call.cpu = c;
+    call.entry_sp = c->r[13];
+    for (int i = 0; i < 4; i++) call.args[i] = c->r[i];
+    call.result = c->r[0];
+    if (H->call_depth < RM_MAX_CALL_DEPTH) H->call_stack[H->call_depth++] = &call;
+    RmCall *saved_lua = H->lua_call;
+    for (int k = 0; k < n; k++) {
+        RmInsnHook *ih = list[k];
+        RmMod *m = ih->mod;
+        call.cur_mod = m;
+        call.cur_phase = RM_HOOK_BEFORE;
+        if (ih->is_native) {
+            H->lua_call = NULL;
+            RmMod *prev_run = (RmMod *)g_native_running;
+            g_native_running = m;
+            ((RmHookFn)ih->nfn)((RmCallHandle *)&call, (const RmHostApi *)m->native_api, ih->nuser);
+            g_native_running = prev_run;
+            H->lua_call = saved_lua;
+        } else if (ih->is_wasm) {
+            H->lua_call = NULL;
+            char err[300] = "";
+            if (rm_wasm_call_hook(m, ih->wfn, (uint32_t)call.id, 0, err, sizeof err) != 0) insn_error(m, pc, err);
+            H->lua_call = saved_lua;
+        } else {
+            H->lua_call = &call;
+            char err[300] = "";
+            if (rm_lua_call_hook(m, ih->fn_ref, (long long)call.id, 0, err, sizeof err) != 0) insn_error(m, pc, err);
+            H->lua_call = saved_lua;
+        }
+    }
+    for (int i = 0; i < 4; i++) c->r[i] = call.args[i];
+    H->lua_call = saved_lua;
+    if (H->call_depth > 0) H->call_depth--;
+    call.active = 0;
+}
+
 static int cmp_before(const void *pa, const void *pb) {
     const RmHook *a = *(const RmHook *const *)pa, *b = *(const RmHook *const *)pb;
     if (a->priority != b->priority) return a->priority > b->priority ? -1 : 1;
@@ -1910,6 +2045,14 @@ static int n_setting_locale(const RmHostApi *api, const char *id, const char *la
     RmMod *m = native_api_mod(api);
     return m ? rm_host_setting_locale(m, id, label_key, help_key) : -1;
 }
+static int n_insn_add(const RmHostApi *api, uint32_t addr, int priority, RmHookFn fn, void *user, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_insn_add(m, addr, priority, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;
+}
+static int n_insn_remove(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_insn_remove(m, handle) : -1;
+}
 static int n_guest_read_bytes(const RmHostApi *api, uint32_t addr, void *out, int len) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_guest_read_bytes(m, addr, out, len) : -1;
@@ -2128,6 +2271,8 @@ static void init_native_api(void) {
     g_native_api.patch_add = n_patch_add;
     g_native_api.patch_remove = n_patch_remove;
     g_native_api.point_addr = n_point_addr;
+    g_native_api.insn_add = n_insn_add;
+    g_native_api.insn_remove = n_insn_remove;
     g_native_api.log = n_log;
     g_native_api.notify = n_notify;
     g_native_api.mod_loaded = n_mod_loaded;
@@ -2611,6 +2756,7 @@ static void close_native(RmMod *m) { (void)m; }
 // ----------------------------------------------------------------------------- init / rollback / resolution
 
 static void remove_mod_bits(RmMod *m) {
+    remove_mod_insns(m);
     for (int i = 0; i < H->nhooks; i++) {
         RmHook *hk = &H->hooks[i];
         if (hk->active && hk->mod == m) {
@@ -2865,6 +3011,7 @@ void runtime_mods_make_dir(void) {
 void runtime_mods_init(const char *port_version) {
     if (H->initialized) return;
     memset(H, 0, sizeof *H);
+    g_interp_insn_hook = NULL;
     snprintf(H->dir, sizeof H->dir, "%s", runtime_mods_dir());
     init_points(port_version);
     init_native_api();
@@ -2930,6 +3077,8 @@ void runtime_mods_shutdown(void) {
     }
     H->active = 0;
     H->initialized = 0;
+    H->ninsns = 0;
+    g_interp_insn_hook = NULL;
     rm_ui_bind(NULL);
 }
 

@@ -26,6 +26,7 @@ static int g_original_calls;
 static uint32_t g_force_detour_addr, g_force_detour;
 static int g_notify_count;
 static char g_notice_title[128], g_notice_text[256];
+void (*g_interp_insn_hook)(Cpu *, uint32_t);  // (stub; the real one is in runtime/interp.c)
 
 static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
@@ -53,6 +54,7 @@ static int g_interp_calls;
 int dispatch_interpret(uint32_t entry, uint32_t end) { (void)entry; (void)end; g_interp_calls++; return 1; }
 uint32_t dispatch_function_at(uint32_t addr, uint32_t *next) {
     if (addr >= 0x370968u && addr < 0x370A00u) { if (next) *next = 0x370A00u; return 0x370968u; }
+    if (addr >= 0x267254u && addr < 0x267300u) { if (next) *next = 0x267300u; return 0x267254u; }
     if (next) *next = 0;
     return 0;
 }
@@ -245,6 +247,18 @@ static const char *LUA_GUEST_CALL =
     "  rm.log('info', 'guest_call ok '..tostring(r))\n"
     "end)\n"
     "if not h then error(e) end\n";
+
+static const char *LUA_INSN =
+    "local h,e = rm.hook_insn(0x267254, 1, 0, function(call)\n"
+    "  local v = rm.call_arg(call, 3)\n"
+    "  rm.call_set_arg(call, 3, v + 42)\n"
+    "end)\n"
+    "if not h then error(e) end\n";
+static const char *LUA_INSN_REM =
+    "local h,e = rm.hook_insn(0x267254, 1, 0, function(call) rm.call_set_arg(call, 3, 1) end)\n"
+    "if not h then error(e) end\n"
+    "local ok,e2 = rm.insn_remove(h)\n"
+    "if not ok then error(e2) end\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -872,6 +886,32 @@ static void test_addr_hooks(void) {
     }
 }
 
+static void test_insn_hooks(void) {
+    printf("\n== Phase 2 instruction-level hooks (BEFORE on a PC; interpreted function) ==\n");
+    extern void (*g_interp_insn_hook)(Cpu *, uint32_t);
+    const char *ids[] = {"insn-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1);
+    CHECK(runtime_mods_insn_count() == 1);
+    CHECK(g_interp_insn_hook != NULL);
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[3] = 5;
+    if (g_interp_insn_hook) g_interp_insn_hook(&c, 0x267254u);
+    printf("insn hook: r3 5 -> %u (expected 47), errors=%d\n", c.r[3], runtime_mods_error_count("insn-test"));
+    CHECK(c.r[3] == 47);
+    CHECK(runtime_mods_error_count("insn-test") == 0);
+    stop();
+    CHECK(runtime_mods_insn_count() == 0);
+    CHECK(g_interp_insn_hook == NULL);
+    const char *rids[] = {"insn-rem"};
+    start(rids, 1);
+    CHECK(runtime_mods_loaded_count() == 1);
+    CHECK(runtime_mods_insn_count() == 0);
+    CHECK(g_interp_insn_hook == NULL);
+    stop();
+}
+
 static void test_guest_call(void) {
     printf("\n== guest_call from a hook (host -> recompiled function) ==\n");
     const char *ids[] = {"guest-call"};
@@ -983,6 +1023,15 @@ static void test_wasm(void) {
     CHECK(runtime_mods_setting_count() == 7);  // dep-lib 1 + wasm 6 (bool/int/text/float/choice/action)
     CHECK(runtime_mods_hook_count() == 2);     // game.hit + game.update
     CHECK(runtime_mods_event_count() == 2);    // host.frame + game.hit
+    CHECK(runtime_mods_insn_count() == 1);     // instruction hook at game.reaction.rank
+    {
+        extern void (*g_interp_insn_hook)(Cpu *, uint32_t);
+        CHECK(g_interp_insn_hook != NULL);
+        Cpu ic; memset(&ic, 0, sizeof ic); ic.r[3] = 0;
+        if (g_interp_insn_hook) g_interp_insn_hook(&ic, 0x267254u);
+        CHECK(ic.r[3] == 77);
+        CHECK(runtime_mods_error_count("wasm-test") == 0);
+    }
     Rows b;
     memset(&b, 0, sizeof b);
     rm_ui_rows(6, 0, collect, &b);
@@ -1154,6 +1203,8 @@ int main(int argc, char **argv) {
     mod("net-action", "", LUA_NET_ACTION);
     mod("memtest", "", LUA_MEMTEST);
     mod("guest-call", "", LUA_GUEST_CALL);
+    mod("insn-test", "", LUA_INSN);
+    mod("insn-rem", "", LUA_INSN_REM);
     mod("patch-a", "", LUA_PATCH_A);
     mod("patch-b", "", LUA_PATCH_B);
     mod("patch-same", "", LUA_PATCH_SAME);
@@ -1170,6 +1221,7 @@ int main(int argc, char **argv) {
     test_setting_types();
     test_addr_hooks();
     test_guest_call();
+    test_insn_hooks();
 #if defined(__linux__)
     test_memory_patches();
     test_wasm();
