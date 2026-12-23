@@ -41,6 +41,18 @@
 5. **移动端验证**（#15）：有 Android 设备/模拟器与 OHOS 工具链时做 Lua 5.4 嵌入式 + 实机验证；否则在发布说明中明确未验证。
 6. **P1 验收关闭后** → **Phase 2**：WASM（WAMR 桌面 `kind=wasm` + host imports/SDK/基准 → AOT + Android/OHOS），随后/并行指令级钩子、自定义 UI/浮窗、`game.*` 事件、动态 tab 等设计文档中的 Phase 2 项。
 
+## 目标项逐项状态（2026-12-24 收尾）
+
+| 目标项 | 状态 | 证据 / 剩余 |
+|---|---|---|
+| 1 资源系统：枚举 + runtime_mods romfs 覆盖 + 生效验证 | ✅ | `runtime_mods/<id>/romfs/` 真实游戏覆盖 `serial.srt`→`OVERRIDE-1234`；`romfs_list/asset_list/data_list`（Lua 分页 offset/max；native v11/WASM imports）；`romfs_read/exists` + 真实游戏读取 |
+| 2 C 版 content 库（native/WASM mod-weapon） | ✅ | `lib/content_c.h`；`native_weapon_mod`（direct 0x7f01 + slot 0x7f02）、`wasm_weapon_mod`（两阶段 direct+slot）；C 端 slot 夹具；与 `content.lua` 等价 API |
+| 3 存档挂载/事务 | ✅* | 宿主侧 `save_tx_*`（begin/write/delete/commit/discard/status/recover；staged tmp、manifest+bak 回滚、崩溃恢复）+ 直接 `save_write`；**不经过游戏 nn::fs 挂载计数/提交锁**（语义近似，文档已注明；游戏不保存时使用） |
+| 4 新武器深水区 | ⚠️ | 已做：`content` lookup 布局 direct/slot/auto（Lua+C，三后端夹具）、验证套件 `scripts/validate_mod_weapon.sh` + 探针、标题界面调查（装备表需读档后才有）；**未做/外部**：原生菜单名称/图标表、独立模型/数值表、真实 save 读档→装备→进任务（需项目方 save；实测结果反馈后可调整布局默认） |
+| 5 平台/输入 | ✅* | 摇杆/触摸轴三后端；Windows socket winsock2（mingw 交叉编译+`-lws2_32` 链接）；Android native 启用（realpath+dlopen、交叉编译脚本、APK 重编）；资源/UI 共用实现；**实机外部**：Android/Windows/OHOS |
+| 6 F1 自定义页面/整页视图 | ✅ | `rm.ui_page`（铺满 overlay、标题栏关闭、捕获输入）+ F1 `setting_action` 入口；`examples/f1-page` 真实截图 `.work/phase0/runtime-mods-f1-page.png`；native v13/WASM `ui_page` |
+| 7 P1–P4 状态审计 | ✅ | P1 #4/#11/#13 转 ✅/✅*；#15/#16 标 ⚠️ 外部（构建/交叉编译已验证）；P2/P3 ✅*；外部项单列 |
+
 ## P1–P4 状态审计（2026-12-24）
 
 | Phase | 状态 | 说明 / 外部项 |
