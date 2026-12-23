@@ -1,0 +1,72 @@
+// P4.3 native ABI v9 probe mod: keybind rows, RomFS read, TCP/UDP loopback, HUD panel, input snapshot.
+#include "mod_native.h"
+#include <stdio.h>
+#include <string.h>
+
+static int g_frame_done;
+
+static void on_panel(const RmHostApi *api, void *user) {
+    (void)user;
+    api->ui_text(api, "native hud");
+    api->ui_progress(0, 0, 100, 8, 0.5f, 0x50D070FFu, 0x223344FFu);
+}
+
+static void on_frame(const RmHostApi *api, void *user, const char *name, double dt) {
+    (void)user; (void)name; (void)dt;
+    if (g_frame_done) return;
+    g_frame_done = 1;
+    char key[64] = "";
+    int kp = api->input_key_pressed(api, key, (int)sizeof key);
+    float x = 0, y = 0, dx = 0, dy = 0; uint32_t btn = 0; int inside = 0;
+    api->input_mouse(api, &x, &y, &btn, &inside, &dx, &dy);
+    int down = api->input_down(api, 44), pr = api->input_pressed(api, 44), pad = api->input_down(api, 0x2000);
+    api->input_mouse_free(api, 1);
+    char msg[200];
+    snprintf(msg, sizeof msg, "down=%d pressed=%d key=%s mouse=%.1f/%u/%d btn2=%d", down, pr, kp ? key : "-", x, btn, inside, pad);
+    api->notify(api, "native-p4", msg);
+    api->input_mouse_free(api, 0);
+}
+
+RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
+    if (!api || api->size < sizeof(RmHostApi) || api->version != RM_NATIVE_API_VERSION) return 1;
+    // keybind rows
+    const char *rows[32];
+    int nrows = api->keybind_rows(api, rows, 32);
+    if (nrows != 23) return 2;
+    char kb[64] = "";
+    if (api->keybind_get(api, "B", kb, (int)sizeof kb) != 1 || strcmp(kb, "Space")) return 3;
+    if (api->keybind_set(api, "B", "G") != 1) return 4;
+    if (api->keybind_mod(api, "B", kb, (int)sizeof kb) != 1 || strcmp(kb, "G")) return 5;
+    if (api->keybind_set(api, "B", NULL) != 1 || api->keybind_mod(api, "B", kb, (int)sizeof kb) != 0) return 6;
+    if (api->keybind_set(api, "Nope", "G") != -1) return 7;
+    // RomFS
+    void *rb = NULL; int rl = 0;
+    if (!api->romfs_exists(api, "app:/nativeNX/romfs-test.txt")) return 8;
+    if (api->romfs_read(api, "app:/nativeNX/romfs-test.txt", &rb, &rl, 4096) != 0 || !rb || rl != 11 || memcmp(rb, "romfs-hello", 11)) {
+        if (rb) api->asset_free(rb);
+        return 9;
+    }
+    api->asset_free(rb);
+    // TCP/UDP loopback
+    int port = 0;
+    int ls = api->net_tcp_listen(api, 0, &port); if (ls <= 0) return 10;
+    int c = api->net_tcp_connect(api, "127.0.0.1", port, 1000); if (c <= 0) return 11;
+    int s = api->net_accept(api, ls, 1000); if (s <= 0) return 12;
+    if (api->net_send(api, c, "nhello", 6) != 6) return 13;
+    char buf[32]; memset(buf, 0, sizeof buf);
+    if (api->net_recv(api, s, buf, 32, 1000) != 6 || memcmp(buf, "nhello", 6)) return 14;
+    int u = api->net_udp_open(api, 0, &port); if (u <= 0) return 15;
+    if (api->net_sendto(api, u, "127.0.0.1", port, "np", 2) != 2) return 16;
+    int rp = 0; char rh[64] = "";
+    if (api->net_recvfrom(api, u, buf, 32, 1000, rh, (int)sizeof rh, &rp) != 2 || memcmp(buf, "np", 2)) return 17;
+    api->net_close(api, ls); api->net_close(api, c); api->net_close(api, s); api->net_close(api, u);
+    char ip[64] = "";
+    if (api->net_resolve(api, "localhost", ip, (int)sizeof ip) != 0 || strcmp(ip, "127.0.0.1")) return 18;
+    // HUD panel + host.frame event for input snapshot
+    int hp = 0;
+    if (api->ui_panel_add_ex(api, "P4 HUD", on_panel, NULL, 0, 1, 120, 40, 1, 160, 48, &hp) != 0) return 19;
+    int h = 0;
+    if (api->event_add(api, "host.frame", 0, on_frame, NULL, &h) != 0) return 20;
+    api->log(api, 0, "native-p4 init ok");
+    return 0;
+}

@@ -414,8 +414,9 @@ test-engine-modules: $(LIB_STAMPS)
 # dispatch/overlay/game symbols; Lua backend is the current RM_LUA (desktop Linux: LuaJIT; RM_LUA=lua54 also runs).
 .PHONY: test-runtime-mod
 test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
-	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test
+	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_test_mod.c -o $(O)/runtime-mod-test/mods/native-test/native-test-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
+	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 ifeq ($(RM_WASM),1)
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame -Wl,--export=on_nop tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm

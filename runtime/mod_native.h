@@ -43,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 8
+#define RM_NATIVE_API_VERSION 9
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -128,6 +128,29 @@ struct RmHostApi {
     void (*asset_free)(void *p);
     int (*romfs_read)(const RmHostApi *api, const char *path, void **out, int *len, int max);  // game RomFS (+ mod overlays); asset_free it
     int (*romfs_exists)(const RmHostApi *api, const char *path);
+    // P4.3 (v9): input / keybind rows / sockets / HUD panel options
+    int (*input_down)(const RmHostApi *api, int code);
+    int (*input_pressed)(const RmHostApi *api, int code);
+    int (*input_released)(const RmHostApi *api, int code);
+    int (*input_key_pressed)(const RmHostApi *api, char *out, int outsz);
+    void (*input_mouse)(const RmHostApi *api, float *x, float *y, uint32_t *buttons, int *inside, float *dx, float *dy);
+    void (*input_mouse_free)(const RmHostApi *api, int free_mouse);
+    int (*keybind_rows)(const RmHostApi *api, const char **out, int max);  // returns count, fills row-name pointers
+    int (*keybind_get)(const RmHostApi *api, const char *row, char *out, int outsz);  // 1 ok, 0 none, -1 unknown
+    int (*keybind_mod)(const RmHostApi *api, const char *row, char *out, int outsz);
+    int (*keybind_set)(const RmHostApi *api, const char *row, const char *keys);  // NULL: restore player's keys; -1 unknown, 0 invalid
+    int (*net_tcp_connect)(const RmHostApi *api, const char *host, int port, int timeout_ms);
+    int (*net_tcp_listen)(const RmHostApi *api, int port, int *out_port);
+    int (*net_accept)(const RmHostApi *api, int handle, int timeout_ms);
+    int (*net_send)(const RmHostApi *api, int handle, const void *data, int len);
+    int (*net_recv)(const RmHostApi *api, int handle, void *buf, int max, int timeout_ms);
+    int (*net_udp_open)(const RmHostApi *api, int port, int *out_port);
+    int (*net_sendto)(const RmHostApi *api, int handle, const char *host, int port, const void *data, int len);
+    int (*net_recvfrom)(const RmHostApi *api, int handle, void *buf, int max, int timeout_ms, char *host, int hostsz, int *port);
+    void (*net_close)(const RmHostApi *api, int handle);
+    int (*net_resolve)(const RmHostApi *api, const char *host, char *out, int outsz);
+    int (*ui_panel_add_ex)(const RmHostApi *api, const char *title, RmActionFn fn, void *user, int input, int has_pos, float x,
+                           float y, int has_size, float w, float h, int *out_handle);
     int (*ui_texture_file)(const RmHostApi *api, const char *path);  // PNG/JPEG/... RGBA texture handle
     int (*ui_texture_raw)(const RmHostApi *api, const void *rgba, int w, int h);
     void (*ui_texture_destroy)(int handle);

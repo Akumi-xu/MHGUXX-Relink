@@ -2549,6 +2549,41 @@ static void n_ui_tree_end(const RmHostApi *api) {
     (void)api; rm_host_ui_tree_end();
 }
 int rm_host_asset_read(RmMod *mod, const char *path, void **out, int *out_len);
+static int n_input_down(const RmHostApi *api, int code) { (void)api; return rm_host_input_down(code); }
+static int n_input_pressed(const RmHostApi *api, int code) { (void)api; return rm_host_input_pressed(code); }
+static int n_input_released(const RmHostApi *api, int code) { (void)api; return rm_host_input_released(code); }
+static int n_input_key_pressed(const RmHostApi *api, char *out, int outsz) { (void)api; return rm_host_input_key_pressed(out, outsz); }
+static void n_input_mouse(const RmHostApi *api, float *x, float *y, uint32_t *buttons, int *inside, float *dx, float *dy) {
+    (void)api; rm_host_input_mouse(x, y, buttons, inside, dx, dy);
+}
+static void n_input_mouse_free(const RmHostApi *api, int v) { (void)api; rm_host_input_mouse_free(v); }
+static int n_keybind_rows(const RmHostApi *api, const char **out, int max) {
+    (void)api;
+    static const char *const rows[] = {"MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Walk", "A", "B", "X", "Y", "L", "R",
+                                       "ZL", "ZR", "Plus", "Minus", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "LStick",
+                                       "RStick", "ItemLeft", "ItemRight"};
+    int n = (int)(sizeof rows / sizeof *rows);
+    if (out) { if (n > max) n = max; for (int i = 0; i < n; i++) out[i] = rows[i]; }
+    return n;
+}
+static int n_keybind_get(const RmHostApi *api, const char *row, char *out, int outsz) { (void)api; return rm_host_keybind_get(row, out, outsz); }
+static int n_keybind_mod(const RmHostApi *api, const char *row, char *out, int outsz) { (void)api; return rm_host_keybind_mod(row, out, outsz); }
+static int n_keybind_set(const RmHostApi *api, const char *row, const char *keys) { (void)api; return rm_host_keybind_set(row, keys); }
+static int n_net_tcp_connect(const RmHostApi *api, const char *host, int port, int to) { (void)api; return rm_host_net_tcp_connect(host, port, to); }
+static int n_net_tcp_listen(const RmHostApi *api, int port, int *out_port) { (void)api; return rm_host_net_tcp_listen(port, out_port); }
+static int n_net_accept(const RmHostApi *api, int h, int to) { (void)api; return rm_host_net_accept(h, to); }
+static int n_net_send(const RmHostApi *api, int h, const void *d, int len) { (void)api; return rm_host_net_send(h, d, len); }
+static int n_net_recv(const RmHostApi *api, int h, void *b, int max, int to) { (void)api; return rm_host_net_recv(h, b, max, to); }
+static int n_net_udp_open(const RmHostApi *api, int port, int *out_port) { (void)api; return rm_host_net_udp_open(port, out_port); }
+static int n_net_sendto(const RmHostApi *api, int h, const char *host, int port, const void *d, int len) { (void)api; return rm_host_net_sendto(h, host, port, d, len); }
+static int n_net_recvfrom(const RmHostApi *api, int h, void *b, int max, int to, char *host, int hs, int *port) { (void)api; return rm_host_net_recvfrom(h, b, max, to, host, hs, port); }
+static void n_net_close(const RmHostApi *api, int h) { (void)api; rm_host_net_close(h); }
+static int n_net_resolve(const RmHostApi *api, const char *host, char *out, int outsz) { (void)api; return rm_host_net_resolve(host, out, outsz); }
+static int n_ui_panel_add_ex(const RmHostApi *api, const char *title, RmActionFn fn, void *user, int input, int has_pos, float x,
+                             float y, int has_size, float w, float h, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_ui_panel_add_ex(m, title, 0, 1, (void *)fn, user, 0, NULL, input, has_pos, x, y, has_size, w, h, out_handle) : -1;
+}
 static int n_asset_read(const RmHostApi *api, const char *path, void **out, int *len) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_asset_read(m, path, out, len) : -1;
@@ -2846,6 +2881,27 @@ static void init_native_api(void) {
     g_native_api.asset_free = n_asset_free;
     g_native_api.romfs_read = n_romfs_read;
     g_native_api.romfs_exists = n_romfs_exists;
+    g_native_api.input_down = n_input_down;
+    g_native_api.input_pressed = n_input_pressed;
+    g_native_api.input_released = n_input_released;
+    g_native_api.input_key_pressed = n_input_key_pressed;
+    g_native_api.input_mouse = n_input_mouse;
+    g_native_api.input_mouse_free = n_input_mouse_free;
+    g_native_api.keybind_rows = n_keybind_rows;
+    g_native_api.keybind_get = n_keybind_get;
+    g_native_api.keybind_mod = n_keybind_mod;
+    g_native_api.keybind_set = n_keybind_set;
+    g_native_api.net_tcp_connect = n_net_tcp_connect;
+    g_native_api.net_tcp_listen = n_net_tcp_listen;
+    g_native_api.net_accept = n_net_accept;
+    g_native_api.net_send = n_net_send;
+    g_native_api.net_recv = n_net_recv;
+    g_native_api.net_udp_open = n_net_udp_open;
+    g_native_api.net_sendto = n_net_sendto;
+    g_native_api.net_recvfrom = n_net_recvfrom;
+    g_native_api.net_close = n_net_close;
+    g_native_api.net_resolve = n_net_resolve;
+    g_native_api.ui_panel_add_ex = n_ui_panel_add_ex;
     g_native_api.ui_texture_file = n_ui_texture_file;
     g_native_api.ui_texture_raw = n_ui_texture_raw;
     g_native_api.ui_texture_destroy = n_ui_texture_destroy;

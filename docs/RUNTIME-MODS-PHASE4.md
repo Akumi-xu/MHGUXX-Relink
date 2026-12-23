@@ -67,6 +67,10 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4.3 native ABI v9 对等（已落地，本轮）**：`RM_NATIVE_API_VERSION = 9`，native mod 补齐本轮 Lua API：`input_down/pressed/released/key_pressed/mouse/mouse_free`、`keybind_rows/get/mod/set`、`net_tcp_connect/listen/accept/send/recv`、`net_udp_open/sendto/recvfrom`、`net_close`、`net_resolve`、`ui_panel_add_ex`（HUD 参数）；错误经 `api->last_error`。
+  - 测试：新增 `tests/native_p4_mod.c` + `test_native_p4`：native init 跑通 keybind rows/get/set/mod/restore/未知行、`romfs_exists/read`、TCP/UDP 回环、`net_resolve`、HUD `ui_panel_add_ex`；`host.frame` 事件读输入快照 → `down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1`；HUD 绘制 `native hud` + progress；`test-runtime-mod` **399 checks** 双后端。
+  - 缺口：WASM 的输入/键位/网络 imports 未接（WASM 已有 guest/asset/romfs/UI/纹理/自绘）；native 的 `romfs_read` 等已在 v8；HUD native/WASM also done via `ui_panel_add_ex`（WASM 仍旧 `rm_ui_panel`，无 HUD opts）；`guest_alloc/exec` native 仍缺（v9 未加；native 可直接用宿主内存/代码）。
+- **P4.3 游戏资源/FS 第一批（上轮）**：
 - **P4.3 游戏资源/FS 第一批（已落地，本轮）**：`rm.romfs_read(path [,max])` / `rm.romfs_exists(path)`（Lua）；native ABI **v8** `romfs_read/romfs_exists`（`asset_free` 释放）；WASM `rm_romfs_exists/rm_romfs_size/rm_romfs_read`。
   - 路径：相对路径或 `app:/…`/`rom:/…`/`romfs:/…` 前缀（禁 `..`/反斜杠/其他冒号）；通过 `romfs_host_path` 读游戏 RomFS（含 `mods/<id>/romfs/` 覆盖层，即 Forge `forge_fs_*` 的 `app:/` 只读对等）；只读、默认最大 8MiB（可传 `max`，上限 64MiB）。
   - **时序**：真实游戏里 `runtime_mods_init` 早于 `romfs_open`（日志：mod 加载在同帧 19.815，romfs 打开 19.820），所以 `romfs_read` 必须在启动后（首次 `game.update`/`host.frame`/事件/动作/UI 回调）调用；`rm.asset_read`（mod 目录）在初始化即可用。

@@ -1723,6 +1723,50 @@ static void test_romfs_api(void) {
     stop();
 }
 
+static void test_native_p4(void) {
+    printf("\n== P4.3 native ABI v9: keybinds, RomFS, TCP/UDP loopback, HUD panel, input snapshot ==\n");
+    FILE *f = fopen("obj/runtime-mod-test/romfs-test.txt", "wb");
+    CHECK(f != NULL);
+    if (f) { fputs("romfs-hello", f); fclose(f); }
+#ifdef _WIN32
+    const char *lib = "native-p4-mod.dll";
+#else
+    const char *lib = "native-p4-mod.so";
+#endif
+    char extra[256];
+    snprintf(extra, sizeof extra, "kind = native\nnative = %s\n", lib);
+    mod("native-p4", extra, "");
+    const char *ids[] = {"native-p4"};
+    g_in_mouse_free = 0;
+    g_notify_count = 0;
+    g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("native-p4: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_ui_panel_count() == 1 && runtime_mods_ui_panel_input(0) == 0);
+    float px = 0, py = 0, pw = 0, ph = 0;
+    CHECK(runtime_mods_ui_panel_pos(0, &px, &py) == 1 && px == 120.0f && py == 40.0f);
+    CHECK(runtime_mods_ui_panel_size(0, &pw, &ph) == 1 && pw == 160.0f && ph == 48.0f);
+    RmUiDrawOps ops = {test_ui_text, test_ui_button, test_ui_checkbox, test_ui_slider, test_ui_input, test_ui_select,
+                       test_ui_table, test_ui_tree, test_ui_tree_end, test_ui_space, test_ui_rect, test_ui_line,
+                       test_ui_text_at, test_ui_image, test_ui_image_at, test_ui_progress, test_ui_content_w, test_ui_content_h};
+    g_ui_text_seen[0] = 0; g_p4_progress = 0;
+    rm_ui_draw_bind(&ops);
+    CHECK(runtime_mods_ui_panel_draw(0) == 0);
+    rm_ui_draw_bind(NULL);
+    CHECK(!strcmp(g_ui_text_seen, "native hud") && g_p4_progress == 1);
+    g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000; g_in_key = 44;
+    memset(&g_in_mouse, 0, sizeof g_in_mouse);
+    g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
+    runtime_mods_frame(0.016f);
+    printf("native-p4 notify=%d '%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_text, g_in_mouse_free, runtime_mods_error_count("native-p4"));
+    CHECK(g_notify_count == 1);
+    CHECK(strstr(g_notice_text, "down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1") != NULL);
+    CHECK(g_in_mouse_free == 0);
+    CHECK(runtime_mods_error_count("native-p4") == 0);
+    stop();
+}
+
 static void test_p4_ui_assets(void) {
     printf("\n== P4 assets/image decode/textures/custom draw ==\n");
     int w = 0, h = 0;
@@ -1908,6 +1952,7 @@ int main(int argc, char **argv) {
 #endif
     test_content_api();
     test_net_api();
+    test_native_p4();
     test_input_api();
     test_keybind_api();
     test_hud_panel();
