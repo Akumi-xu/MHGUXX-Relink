@@ -207,7 +207,7 @@ game = 1.4.0
 - **若你希望提前**：可在 Phase 2a 之前先做 **桌面 `kind=wasm` MVP**（WAMR fast-jit 默认/interp 回退，imports 先覆盖现有 API，后续随 host API 扩展；AOT/移动后置）。这会把“多语言/重计算”提前，但游戏 API 面/管理 UI 的缺口仍在。**默认建议按 Phase 2a → Phase 2b**；需要提前请明确。
 
 
-## 7. Phase 2a 增量（同会话后续，2026-12-23）
+## 7. P1 收尾增量（同会话后续，2026-12-23；提交 639c64d 原误标为 Phase 2a）
 
 在 Phase 1.5 基础上继续补“游戏 API 覆盖面”的第一步（仍无管理 UI/WASM/代码补丁）：
 

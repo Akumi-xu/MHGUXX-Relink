@@ -167,4 +167,4 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 5. **移动端/跨平台**：Android/OHOS 的 Lua 5.4 构建已接源但未实机验证；WASM（Phase 2）未做；Windows 默认 Lua 5.4、LuaJIT 未接。
 6. **健壮性**：真实游戏内只验证了 `game.update`/`host.frame`/F1 行桥（无头）；`game.hit` 真实命中、`guest_*` 映射读写、优雅退出未在游戏内验证；B 无崩溃报告；事件在 `game.update` AROUND 内嵌套执行是已知行为。
 
-**建议路线**：先补**管理/冲突 UI + 依赖/启用可视化**与**真实 `game.hit`/客机访问验证** → 再加**补丁/指令钩子/客机调用/扫描 + 更多命名点/游戏事件 + 存档/文件事件**（这一层决定“能做什么 mod”）→ 然后 **Forge/WASM 钩子基准、WASM 强沙箱/重计算（可选，不再作为安全必需）、移动端验证、B 崩溃归属**。沙盒不再是阻塞项：信任模型下，LuaJIT/B 可直接作为可信 mod 的主力。
+**建议路线（按顺序）**：先把 P1 剩余闭环（管理/冲突 UI → text/action 行 → `guest_call/scan`/符号辅助 → 代码补丁 → 崩溃归属与 B 对等 → 真实 `game.hit`/钩子延迟/移动端验证）；**P1 完成后再进 P2（WASM 等）**。权威清单见 [`docs/RUNTIME-MODS-STATUS.md`](../../docs/RUNTIME-MODS-STATUS.md)。
