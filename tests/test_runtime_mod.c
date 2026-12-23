@@ -995,6 +995,10 @@ static void test_wasm(void) {
     CHECK(row_value_is(row_find(&b, "rm.wasm-test.mode"), "High"));
     CHECK(row_find(&b, "rm.wasm-test.action") && row_find(&b, "rm.wasm-test.action")->action);
     memset(&b, 0, sizeof b);
+    rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+    CHECK(row_find(&b, "rm.manage.hdr.wasm-test") && strstr(row_find(&b, "rm.manage.hdr.wasm-test")->help, "kind=wasm") != NULL);
+    CHECK(row_find(&b, "rm.manage.hdr.dep-lib") && strstr(row_find(&b, "rm.manage.hdr.dep-lib")->help, "kind=lua") != NULL);
+    memset(&b, 0, sizeof b);
     rm_ui_rows(6, 2, collect, &b);
     CHECK(row_find(&b, "rm.wasm-test.note") && !strcmp(row_find(&b, "rm.wasm-test.note")->title, "中文注释") &&
           !strcmp(row_find(&b, "rm.wasm-test.note")->help, "中文帮助"));

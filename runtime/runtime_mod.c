@@ -134,6 +134,7 @@ typedef struct {
     int boot_enabled;  // enabled.txt when this run started
     int loaded;
     int failed;
+    char kind[16];     // lua|native|wasm (management view)
     char deps[220];    // required/optional/conflict declarations, for the management view
 } RmKnown;
 
@@ -706,9 +707,10 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
         snprintf(title, sizeof title, "%s%s%s", k->name, k->failed ? " - " : "", k->failed ? settings_text(language, "Failed") : "");
         char help[512];
         if (k->failed)
-            snprintf(help, sizeof help, "%s%s%s", k->deps, k->deps[0] ? "; " : "", runtime_mods_last_init_error());
+            snprintf(help, sizeof help, "kind=%s%s%s%s%s", k->kind[0] ? k->kind : "?", k->deps[0] ? "; " : "", k->deps,
+                     (k->deps[0] || k->kind[0]) ? "; " : "", runtime_mods_last_init_error());
         else
-            snprintf(help, sizeof help, "%s", k->deps);
+            snprintf(help, sizeof help, "kind=%s%s%s", k->kind[0] ? k->kind : "?", k->deps[0] ? "; " : "", k->deps);
         snprintf(id, sizeof id, "rm.manage.hdr.%s", k->id);
         emit_manage_row(emit, ctx, id, title, help, 0);
         const char *verb = k->enabled ? settings_text(language, "Turn off") : settings_text(language, "Turn on");
@@ -2811,6 +2813,7 @@ static void known_add(const char *id, int enabled, int loaded, int failed) {
     err[0] = 0;
     if (parse_manifest(path, &tmp, err, sizeof err) == 0 && tmp.name[0]) snprintf(k->name, sizeof k->name, "%s", tmp.name);
     if (err[0] || !tmp.id[0]) { /* manifest failed or not parsed: deps stay empty */ }
+    snprintf(k->kind, sizeof k->kind, "%s", (tmp.kind[0] && !err[0]) ? tmp.kind : "?");
     k->deps[0] = 0;
     for (int i = 0; i < tmp.ndeps; i++) {
         const char *kind = tmp.deps[i].kind == RM_DEP_REQUIRED ? "requires " : tmp.deps[i].kind == RM_DEP_OPTIONAL ? "optional " : "conflicts ";

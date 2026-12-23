@@ -22,6 +22,13 @@
 - Android 侧 `RM_WASM=1`（`product-mini/platforms/android` + NDK toolchain）；**interp-only**（fast-jit 仅 x86-64）；WAMR 同样禁用 HW bound check + 1MiB 线程栈；`libmain.so` 链接 `obj-android/<abi>/wamr-build/libvmlib.a`。
 - **未做/受限**：无 Android 设备/模拟器（`adb devices` 空），未实机跑 WASM；x86_64 ABI 未重编；OHOS 无工具链（外部阻塞）；Android AOT 未接。
 
+## 1.2 AOT（`wamrc`）— 当前阻塞
+
+- 目标：`wamrc` 把 `.wasm` 预编译为 `.aot`，`kind=wasm` 直接加载 AOT（移动端/启动性能）。
+- 现状：系统 LLVM 是 **23.1.7**；WAMR 2.3.0 的 `wamr-compiler` 只兼容更早 LLVM（约 18/19）。用 `-DWAMR_BUILD_WITH_CUSTOM_LLVM=1 -DLLVM_DIR=$(llvm-config --cmakedir)` 配置可通过，但编译失败于 LLVM 23 API 变化：`LLVMOrcThreadSafeContextGetContext` 已移除、`llvm::TargetOptions::StackUsageOutput` 改名、`PGOOptions` 构造签名变化、`MCSubtargetInfo` 改为指针等（已试补丁一处，仍有多处）；`wamrc` 未产出。
+- 结论：AOT 需要 **LLVM 18/19 工具链或预编译 `wamrc`**（当前环境无）；`wamr-compiler` 未 vendored、AOT 加载未接。Fast-JIT 已覆盖桌面性能路径；Android 当前 interp-only。
+- 下一步：装 LLVM 18/19 或 vendored `wamrc` 二进制后，接 `WAMR_BUILD_AOT=1` + `.aot` 加载；移动端 AOT（aarch64）同法。
+
 ## 2. P1 遗留（环境/自动化受限，已记录）
 
 1. 真实战斗 `game.hit` / `game.monster.apply|aggro` 触发（需要可靠自动进入任务/命中夹具；当前无自动化）。
