@@ -48,11 +48,11 @@
 | P1 | ✅（16/18；#15/#16 外部） | #4 native B 层 ✅（v12 能力 + 探针 + Android 交叉构建）；#11 自定义 UI/HUD/整页 ✅（等效 F1 页面；Forge 也不能加顶层 tab）；#13 真实游戏验证 ✅*（外部：真实战斗命中/aggro）；#15 移动端 ⚠️（Android 构建/交叉编译过，设备/OHOS 外部）；#16 Windows ⚠️（socket 交叉编译+链接过，全量构建/`.dll`/实机外部）；#17 签名/权限 —（信任模型） |
 | P2 | ✅* | WASM（Fast-JIT/AOT/interp）、指令钩子、UI 控件/纹理/自绘/HUD/整页、动态上限、性能；外部：移动端/Windows 实机、真实战斗触发 |
 | P3 | ✅* | 工具链（rmod_new/pack/audit/check）、教程/作者文档/审核、CI/valgrind/长跑、冲突合并、动态向量；外部：实机项 |
-| P4 | ⏳ 部分完成（本轮目标继续） | 已完成：资源覆盖+三后端枚举、C content 库（native/WASM）、存档事务（Lua；native/WASM `save_tx_*` 未暴露）、三后端输入/键位/网络/摇杆触摸/HUD/整页（Lua 整页；native/WASM `ui_page` 未封装）、RomFS/save/data、Windows socket 编译路径、Android native 交叉构建+APK、模组武器验证套件+无头端到端示例；**未完成/外部**：原生菜单武器名称/图标表、独立模型/数值表、真实 save 读档→装备→进任务实机（需项目方 save；套件已备）、`lookup` 返回布局（kind7 可能为槽指针）需真实 save 确认、OHOS native（未开）、真实战斗/移动端/Windows 实机 |
+| P4 | ⏳ 部分完成（三后端能力已对齐；剩武器深水区/OHOS/外部） | 已完成：资源覆盖+三后端枚举、C content 库（native/WASM）、存档事务（**三后端** `save_tx_*`）、三后端输入/键位/网络/摇杆触摸/HUD/整页（native v13/WASM `ui_page`）、RomFS/save/data、Windows socket 编译路径、Android native 交叉构建+APK、模组武器验证套件+无头端到端示例；**未完成/外部**：原生菜单武器名称/图标表、独立模型/数值表、真实 save 读档→装备→进任务实机（需项目方 save；套件已备）、`lookup` 返回布局（kind7 可能为槽指针）需真实 save 确认、OHOS native（未开）、真实战斗/移动端/Windows 实机 |
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**451 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 451/0）；native ABI v12；WASM enumeration/save-data/input/keybind/net/摇杆触摸 imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`；`rm.ui_page` 整页视图；资源覆盖+枚举三后端。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
+- `make test-runtime-mod`：**457 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 457/0）；native ABI v13；WASM enumeration/save-data/input/keybind/net/摇杆触摸 imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`；`rm.ui_page` 整页视图；资源覆盖+枚举三后端。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`、F1/图标/HUD/整页截图、键位输入探针、ARM `mov r0,#42`→42、RomFS 覆盖/读取、`romfs_list`、`validate_mod_weapon.sh` 无 save 模式 exit 3
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）
@@ -89,7 +89,8 @@
 ## Phase 4（进行中）：功能/样式对等 Forge（替代 Forge）
 
 - **P4.0 客机能力已落地（本轮）**：`guest_call` 8 参数（r0-r3+栈）、`guest_alloc/free`（HLE 堆 arena 复用）、`guest_exec`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）；native ABI **v6**；Lua/WASM（`rm_guest_call8/alloc/free/exec`）同步；真实游戏一次批处理验证 `mov r0,#42`→42、栈参数→0x1234、add→12；无头 345 checks 双后端。
-- **P4 目标轮 9 武器验证套件 + 深水区调查（本轮）**：`scripts/validate_mod_weapon.sh` + `mod-weapon-verify` 探针（真实 save 自动装备/日志/截图；无 save 实测 exit 3 正确）；`docs/RUNTIME-MODS-WEAPON-VALIDATION.md`；发现 `f_33c208` kind7 返回槽指针，`content.lua` patch 语义需真实 save 验证（探针已打印 words）；原生菜单名称/图标/模型/数值表仍未实现（诚实留口）。
+- **P4 目标轮 11 native/WASM save_tx + ui_page（本轮）**：native v13 `save_tx_*`/`ui_page_add`；WASM `rm_save_tx_*`/`rm_ui_page`；native/wasm 探针实测；457 checks 双后端；三后端 P4 能力对齐（除武器深水区/OHOS/外部）。
+- **P4 目标轮 9 武器验证套件 + 深水区调查（上轮）**：`scripts/validate_mod_weapon.sh` + `mod-weapon-verify` 探针（真实 save 自动装备/日志/截图；无 save 实测 exit 3 正确）；`docs/RUNTIME-MODS-WEAPON-VALIDATION.md`；发现 `f_33c208` kind7 返回槽指针，`content.lua` patch 语义需真实 save 验证（探针已打印 words）；原生菜单名称/图标/模型/数值表仍未实现（诚实留口）。
 - **P4 目标轮 8 整页视图（上轮）**：`rm.ui_page(title, fn)` 全屏整页窗口 + 标题栏关闭 + 输入捕获；`examples/f1-page`（F1 动作行打开，真实截图 `.work/phase0/runtime-mods-f1-page.png`）；`page-test` → 451 checks 双后端；P1 #11 的“自定义 UI/浮窗/页面”可标 ✅（动态顶层 tab 决策为 F1 动作行+整页视图，Forge 也不能加 tab）。
 - **P4 目标轮 7 Android native 交叉构建（上轮）**：native B 层在 Android 启用（`realpath`+`dlopen`；OHOS 仍关）；`scripts/cross_rm_native.sh` 为 arm64-v8a/x86_64 编译 native 探针与 C content 库全部成功；`make PLATFORM=android ABI=arm64-v8a -j8` 重编+APK 打包成功；设备实机加载/资源 UI 外部验证。
 - **P4 目标轮 6 摇杆/触摸轴（上轮）**：`rm.input_sticks/input_touch`（Lua）、native v12 `input_sticks/touch`、WASM `rm_input_sticks/touch`；forge.c 同源导出；input/native_p4/wasm_p4 测试；442 checks 双后端。

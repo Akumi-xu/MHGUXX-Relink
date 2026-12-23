@@ -40,6 +40,14 @@ RM_IMPORT("rm_insn_add") extern int rm_insn_add(int addr, int phase, int priorit
 RM_IMPORT("rm_insn_remove") extern int rm_insn_remove(int handle);
 RM_IMPORT("rm_insn_skip") extern int rm_insn_skip(int call, int next_pc);
 RM_IMPORT("rm_ui_panel") extern int rm_ui_panel(const char *title, int tl, const char *fn, int fl);
+RM_IMPORT("rm_ui_page") extern int rm_ui_page(const char *title, int tl, const char *fn, int fl);
+RM_IMPORT("rm_save_tx_begin") extern int rm_save_tx_begin(void);
+RM_IMPORT("rm_save_tx_write") extern int rm_save_tx_write(const char *path, int pl, const void *data, int len);
+RM_IMPORT("rm_save_tx_delete") extern int rm_save_tx_delete(const char *path, int pl);
+RM_IMPORT("rm_save_tx_commit") extern int rm_save_tx_commit(void);
+RM_IMPORT("rm_save_tx_discard") extern int rm_save_tx_discard(void);
+RM_IMPORT("rm_save_tx_status") extern int rm_save_tx_status(void);
+RM_IMPORT("rm_save_tx_recover") extern int rm_save_tx_recover(void);
 RM_IMPORT("rm_ui_panel_ex") extern int rm_ui_panel_ex(const char *title, int tl, const char *fn, int fl, int input, int has_pos,
                                                        double x, double y, int has_size, double w, double h);
 RM_IMPORT("rm_input_down") extern int rm_input_down(int code);

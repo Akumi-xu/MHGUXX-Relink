@@ -424,7 +424,7 @@ ifeq ($(RM_WASM),1)
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-patch
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_patch_mod.c -o $(O)/runtime-mod-test/mods/wasm-patch/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-p4 $(O)/runtime-mod-test/mods/wasm-weapon
-	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_frame -Wl,--export=wasm_hud tests/wasm_p4_mod.c -o $(O)/runtime-mod-test/mods/wasm-p4/mod.wasm
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_frame -Wl,--export=wasm_hud -Wl,--export=wasm_page tests/wasm_p4_mod.c -o $(O)/runtime-mod-test/mods/wasm-p4/mod.wasm
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Isdk/runtime-mod/lib -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=rm_content_before -Wl,--export=rm_content_after tests/wasm_weapon_mod.c -o $(O)/runtime-mod-test/mods/wasm-weapon/mod.wasm
 	@if [ -n "$(WAMRC)" ] && [ -x "$(WAMRC)" ]; then mkdir -p $(O)/runtime-mod-test/mods/wasm-aot && cp $(O)/runtime-mod-test/mods/wasm-test/mod.wasm $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm && "$(WAMRC)" -o $(O)/runtime-mod-test/mods/wasm-aot/mod.aot $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm >/dev/null; echo "wasm-aot built with $(WAMRC)"; else echo "WAMRC not found: AOT test skipped"; fi
 endif

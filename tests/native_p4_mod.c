@@ -11,6 +11,11 @@ static void on_panel(const RmHostApi *api, void *user) {
     api->ui_progress(0, 0, 100, 8, 0.5f, 0x50D070FFu, 0x223344FFu);
 }
 
+static void on_page(const RmHostApi *api, void *user) {
+    (void)user;
+    api->ui_text(api, "native page");
+}
+
 static void on_frame(const RmHostApi *api, void *user, const char *name, double dt) {
     (void)user; (void)name; (void)dt;
     if (g_frame_done) return;
@@ -97,6 +102,17 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     // HUD panel + host.frame event for input snapshot
     int hp = 0;
     if (api->ui_panel_add_ex(api, "P4 HUD", on_panel, NULL, 0, 1, 120, 40, 1, 160, 48, &hp) != 0) return 19;
+    // v13: full-page view + save transaction
+    int pg = 0;
+    if (api->ui_page_add(api, "P4 Page", on_page, NULL, &pg) != 0) return 20;
+    if (api->save_tx_begin(api) != 0 || api->save_tx_status(api) != 0) return 31;
+    if (api->save_tx_write(api, "save_0/native-tx.txt", "ntx", 3) != 0) return 32;
+    if (api->save_tx_status(api) != 1) return 33;
+    if (api->save_exists(api, "save_0/native-tx.txt")) return 34;
+    if (api->save_tx_commit(api) != 0) return 35;
+    if (!api->save_exists(api, "save_0/native-tx.txt")) return 36;
+    if (api->save_tx_begin(api) != 0 || api->save_tx_delete(api, "save_0/native-tx.txt") != 0 || api->save_tx_commit(api) != 0) return 37;
+    if (api->save_exists(api, "save_0/native-tx.txt")) return 38;
     int h = 0;
     if (api->event_add(api, "host.frame", 0, on_frame, NULL, &h) != 0) return 20;
     api->log(api, 0, "native-p4 init ok");

@@ -621,6 +621,55 @@ static void n_ui_panel_ex(wasm_exec_env_t env, uint64_t *args) {
     free(title); free(fn);
     native_raw_set_return(rc);
 }
+static void n_ui_page(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
+    native_raw_get_arg(uint32_t, fp, args); native_raw_get_arg(uint32_t, fl, args);
+    char *title = wasm_str(g_wasm, tp, tl), *fn = wasm_str(g_wasm, fp, fl);
+    uint32_t rc = (uint32_t)-1;
+    if (title && fn) {
+        void *wfn = rm_wasm_lookup(g_wasm->owner, fn);
+        int h = 0;
+        if (wfn && rm_host_ui_page_add(g_wasm->owner, title, 0, 0, NULL, NULL, 1, wfn, &h) == 0) rc = (uint32_t)h;
+    }
+    free(title); free(fn);
+    native_raw_set_return(rc);
+}
+static void n_save_tx_begin(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_set_return(rm_host_save_tx_begin() == 0 ? 1u : 0u);
+}
+static void n_save_tx_write(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *rel = wasm_str(g_wasm, pp, pl); void *d = wasm_out(dp, dl);
+    uint32_t rc = (rel && d && rm_host_save_tx_write(rel, d, (int)dl) == 0) ? 1u : 0u;
+    free(rel); native_raw_set_return(rc);
+}
+static void n_save_tx_delete(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    char *rel = wasm_str(g_wasm, pp, pl);
+    uint32_t rc = (rel && rm_host_save_tx_delete(rel) == 0) ? 1u : 0u;
+    free(rel); native_raw_set_return(rc);
+}
+static void n_save_tx_commit(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_set_return(rm_host_save_tx_commit() == 0 ? 1u : 0u);
+}
+static void n_save_tx_discard(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_set_return(rm_host_save_tx_discard() == 0 ? 1u : 0u);
+}
+static void n_save_tx_status(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_set_return((uint32_t)rm_host_save_tx_status());
+}
+static void n_save_tx_recover(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_set_return(rm_host_save_tx_recover() == 0 ? 1u : 0u);
+}
 static void n_ui_panel(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, tp, args); native_raw_get_arg(uint32_t, tl, args);
@@ -1114,6 +1163,14 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_insn_add", (void *)n_insn_add, NULL, NULL},
     {"rm_insn_skip", (void *)n_insn_skip, NULL, NULL},
     {"rm_ui_panel", (void *)n_ui_panel, NULL, NULL},
+    {"rm_ui_page", (void *)n_ui_page, NULL, NULL},
+    {"rm_save_tx_begin", (void *)n_save_tx_begin, NULL, NULL},
+    {"rm_save_tx_write", (void *)n_save_tx_write, NULL, NULL},
+    {"rm_save_tx_delete", (void *)n_save_tx_delete, NULL, NULL},
+    {"rm_save_tx_commit", (void *)n_save_tx_commit, NULL, NULL},
+    {"rm_save_tx_discard", (void *)n_save_tx_discard, NULL, NULL},
+    {"rm_save_tx_status", (void *)n_save_tx_status, NULL, NULL},
+    {"rm_save_tx_recover", (void *)n_save_tx_recover, NULL, NULL},
     {"rm_ui_panel_ex", (void *)n_ui_panel_ex, NULL, NULL},
     {"rm_input_down", (void *)n_input_down, NULL, NULL},
     {"rm_input_pressed", (void *)n_input_pressed, NULL, NULL},

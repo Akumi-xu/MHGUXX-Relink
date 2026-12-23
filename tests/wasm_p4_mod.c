@@ -6,6 +6,7 @@ typedef struct { double x, y, dx, dy; unsigned int buttons; int inside; } MouseO
 static int g_done;
 
 RM_EXPORT("wasm_hud") void wasm_hud(void) { rm_ui_text(S("wasm hud")); }
+RM_EXPORT("wasm_page") void wasm_page(void) { rm_ui_text(S("wasm page")); }
 
 RM_EXPORT("on_frame") void on_frame(int kind) {
     if (kind != 1 || g_done) return;
@@ -76,6 +77,13 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (rm_data_list_count(S("state")) != 1) return 28;
     if (!rm_data_list_at(S("state"), 0, en, (int)sizeof en) || en[0] != 's') return 29;
     if (rm_ui_panel_ex(S("WASM HUD"), S("wasm_hud"), 0, 1, 120, 40, 1, 160, 48) <= 0) return 18;
+    if (rm_ui_page(S("WASM Page"), S("wasm_page")) <= 0) return 30;
+    if (!rm_save_tx_begin() || rm_save_tx_status() != 0) return 31;
+    if (!rm_save_tx_write(S("save_0/wasm-tx.txt"), S("wtx")) || rm_save_tx_status() != 1) return 32;
+    if (rm_save_exists(S("save_0/wasm-tx.txt"))) return 33;
+    if (!rm_save_tx_commit() || !rm_save_exists(S("save_0/wasm-tx.txt"))) return 34;
+    if (!rm_save_tx_begin() || !rm_save_tx_delete(S("save_0/wasm-tx.txt")) || !rm_save_tx_commit()) return 35;
+    if (rm_save_exists(S("save_0/wasm-tx.txt"))) return 36;
     if (rm_event_add(S("host.frame"), 0, S("on_frame")) < 1) return 19;
     return 0;
 }

@@ -1534,7 +1534,8 @@ static void test_wasm_p4(void) {
     printf("wasm-p4: loaded=%d failed=%d err=%s panels=%d\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
            runtime_mods_last_init_error(), runtime_mods_ui_panel_count());
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
-    CHECK(runtime_mods_ui_panel_count() == 1 && runtime_mods_ui_panel_input(0) == 0);
+    CHECK(runtime_mods_ui_panel_count() == 2 && runtime_mods_ui_panel_input(0) == 0 && runtime_mods_ui_panel_page(0) == 0);
+    CHECK(runtime_mods_ui_panel_input(1) == 1 && runtime_mods_ui_panel_page(1) == 1);
     float px = 0, py = 0, pw = 0, ph = 0;
     CHECK(runtime_mods_ui_panel_pos(0, &px, &py) == 1 && px == 120.0f && py == 40.0f);
     CHECK(runtime_mods_ui_panel_size(0, &pw, &ph) == 1 && pw == 160.0f && ph == 48.0f);
@@ -1546,6 +1547,11 @@ static void test_wasm_p4(void) {
     CHECK(runtime_mods_ui_panel_draw(0) == 0);
     rm_ui_draw_bind(NULL);
     CHECK(!strcmp(g_ui_text_seen, "wasm hud"));
+    g_ui_text_seen[0] = 0;
+    rm_ui_draw_bind(&ops);
+    CHECK(runtime_mods_ui_panel_draw(1) == 0);
+    rm_ui_draw_bind(NULL);
+    CHECK(!strcmp(g_ui_text_seen, "wasm page"));
     g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000; g_in_key = 44;
     memset(&g_in_mouse, 0, sizeof g_in_mouse);
     g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
@@ -1915,7 +1921,8 @@ static void test_native_p4(void) {
     start(ids, 1);
     printf("native-p4: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
-    CHECK(runtime_mods_ui_panel_count() == 1 && runtime_mods_ui_panel_input(0) == 0);
+    CHECK(runtime_mods_ui_panel_count() == 2 && runtime_mods_ui_panel_input(0) == 0 && runtime_mods_ui_panel_page(0) == 0);
+    CHECK(runtime_mods_ui_panel_input(1) == 1 && runtime_mods_ui_panel_page(1) == 1);
     float px = 0, py = 0, pw = 0, ph = 0;
     CHECK(runtime_mods_ui_panel_pos(0, &px, &py) == 1 && px == 120.0f && py == 40.0f);
     CHECK(runtime_mods_ui_panel_size(0, &pw, &ph) == 1 && pw == 160.0f && ph == 48.0f);
@@ -1927,6 +1934,11 @@ static void test_native_p4(void) {
     CHECK(runtime_mods_ui_panel_draw(0) == 0);
     rm_ui_draw_bind(NULL);
     CHECK(!strcmp(g_ui_text_seen, "native hud") && g_p4_progress == 1);
+    g_ui_text_seen[0] = 0;
+    rm_ui_draw_bind(&ops);
+    CHECK(runtime_mods_ui_panel_draw(1) == 0);
+    rm_ui_draw_bind(NULL);
+    CHECK(!strcmp(g_ui_text_seen, "native page"));
     g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000; g_in_key = 44;
     memset(&g_in_mouse, 0, sizeof g_in_mouse);
     g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;

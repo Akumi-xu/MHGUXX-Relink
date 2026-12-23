@@ -43,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 12
+#define RM_NATIVE_API_VERSION 13
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -170,6 +170,15 @@ struct RmHostApi {
     // P4 (v12): input axes: sticks (-1..1: left x,y, right x,y) and touch (screen pixels 1280x720)
     void (*input_sticks)(const RmHostApi *api, float *lx, float *ly, float *rx, float *ry);
     int (*input_touch)(const RmHostApi *api, float *x, float *y);
+    // P4 (v13): save transactions + full-page view (Lua parity)
+    int (*save_tx_begin)(const RmHostApi *api);
+    int (*save_tx_write)(const RmHostApi *api, const char *rel, const void *data, int len);
+    int (*save_tx_delete)(const RmHostApi *api, const char *rel);
+    int (*save_tx_commit)(const RmHostApi *api);
+    int (*save_tx_discard)(const RmHostApi *api);
+    int (*save_tx_status)(const RmHostApi *api);
+    int (*save_tx_recover)(const RmHostApi *api);
+    int (*ui_page_add)(const RmHostApi *api, const char *title, RmActionFn fn, void *user, int *out_handle);
     int (*ui_texture_file)(const RmHostApi *api, const char *path);  // PNG/JPEG/... RGBA texture handle
     int (*ui_texture_raw)(const RmHostApi *api, const void *rgba, int w, int h);
     void (*ui_texture_destroy)(int handle);

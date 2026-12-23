@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 11：native/WASM `save_tx_*` + `ui_page`（已落地）**：三后端最后一块对齐：
+  - native ABI **v13**：`save_tx_begin/write/delete/commit/discard/status/recover`、`ui_page_add(api,title,fn,user,&h)`；
+  - WASM：`rm_ui_page(title,pl,fn,fl)`、`rm_save_tx_begin/write/delete/commit/discard/status/recover`；
+  - 测试：`native_p4_mod` init 实测 save_tx（begin→staged 不可见→status=1→commit→可见→delete+commit→消失）+ `ui_page`（第 2 面板 page=1/input=1，绘制 `native page`）；`wasm_p4_mod` init 同样实测 + `rm_ui_page`（`wasm page`）；`test-runtime-mod` **457 checks** 双后端。
+  - 现在 Lua/native v13/WASM 三后端覆盖：hooks/events/patches/guest/asset/romfs/枚举/输入/键位/网络/摇杆触摸/HUD/整页/save+data/save_tx/C content 库；剩余差距集中在武器深水区（原生菜单名称/图标、模型/数值表、真实 save 结论）、OHOS native、外部实机。
 - **P4 目标轮 9：模组武器真实 save 验证套件 + 深水区调查（已落地）**：
   - 新增 `scripts/validate_mod_weapon.sh`（+ 探针 `mod-weapon-verify`）：安装 `mod-weapon` 到临时 `runtime_mods/`、以 `MHGU_SAVE_DIR`/`MHGU_CONTROL` 启动、每 60 帧记录 `local_player`、`lookup(7,0x7f01)` 指针与 words、托管补丁装备、截图、汇总；退出码 0（通过）/3（无本地猎人）/1；无 save 模式实测（本环境）→ 正确输出 `local_player unavailable: local player not loaded`，exit 3，`log` 含 `mod-weapon diag: local=false mgr=... lookup(7,1)=nil ...`。步骤/回报清单见 `docs/RUNTIME-MODS-WEAPON-VALIDATION.md`。
   - **深水区调查（诚实记录）**：`generated/main/main_019.c` 的 `f_33c208(kind=7)` 返回 `[manager+0x38] + id*8`（槽数组指针，调用方再 `LD32` 取对象），而 `content.lua` 当前假设 lookup 返回可直接克隆/打补丁的数据指针；真实 save 上 `patches` 的偏移语义可能需改为“克隆对象 + 槽指针”；验证探针打印 `words` 供项目方确认并指导后续修正。**原生菜单名称/图标表、独立模型/数值表未实现**；`mod-weapon` 仍以基础武器数据 + 托管补丁 + 自定义 UI 展示模组身份。

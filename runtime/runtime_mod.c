@@ -2965,6 +2965,17 @@ static void n_input_sticks(const RmHostApi *api, float *lx, float *ly, float *rx
     (void)api; rm_host_input_sticks(lx, ly, rx, ry);
 }
 static int n_input_touch(const RmHostApi *api, float *x, float *y) { (void)api; return rm_host_input_touch(x, y); }
+static int n_save_tx_begin(const RmHostApi *api) { (void)api; return rm_host_save_tx_begin(); }
+static int n_save_tx_write(const RmHostApi *api, const char *rel, const void *data, int len) { (void)api; return rm_host_save_tx_write(rel, data, len); }
+static int n_save_tx_delete(const RmHostApi *api, const char *rel) { (void)api; return rm_host_save_tx_delete(rel); }
+static int n_save_tx_commit(const RmHostApi *api) { (void)api; return rm_host_save_tx_commit(); }
+static int n_save_tx_discard(const RmHostApi *api) { (void)api; return rm_host_save_tx_discard(); }
+static int n_save_tx_status(const RmHostApi *api) { (void)api; return rm_host_save_tx_status(); }
+static int n_save_tx_recover(const RmHostApi *api) { (void)api; return rm_host_save_tx_recover(); }
+static int n_ui_page_add(const RmHostApi *api, const char *title, RmActionFn fn, void *user, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_ui_page_add(m, title, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;
+}
 static int n_save_read(const RmHostApi *api, const char *rel, void **out, int *len, int max) { (void)api; return rm_host_save_read(rel, out, len, max); }
 static int n_save_write(const RmHostApi *api, const char *rel, const void *data, int len) { (void)api; return rm_host_save_write(rel, data, len); }
 static int n_save_delete(const RmHostApi *api, const char *rel) { (void)api; return rm_host_save_delete(rel); }
@@ -3293,6 +3304,14 @@ static void init_native_api(void) {
     g_native_api.data_list_at = n_data_list_at;
     g_native_api.input_sticks = n_input_sticks;
     g_native_api.input_touch = n_input_touch;
+    g_native_api.save_tx_begin = n_save_tx_begin;
+    g_native_api.save_tx_write = n_save_tx_write;
+    g_native_api.save_tx_delete = n_save_tx_delete;
+    g_native_api.save_tx_commit = n_save_tx_commit;
+    g_native_api.save_tx_discard = n_save_tx_discard;
+    g_native_api.save_tx_status = n_save_tx_status;
+    g_native_api.save_tx_recover = n_save_tx_recover;
+    g_native_api.ui_page_add = n_ui_page_add;
     g_native_api.input_down = n_input_down;
     g_native_api.input_pressed = n_input_pressed;
     g_native_api.input_released = n_input_released;
