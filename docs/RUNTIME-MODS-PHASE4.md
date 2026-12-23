@@ -67,6 +67,10 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 5：网络 Windows 编译路径（已落地）**：`runtime/runtime_mod_net.c` 去掉 Windows 的 "not supported" 桩，改为 winsock2：
+  - `WSAStartup` 延迟初始化、`closesocket`、`WSAGetLastError` + `FormatMessageA` 错误串、`ioctlsocket(FIONBIO)`、`select`、`inet_pton/getaddrinfo`、`SO_REUSEADDR/SO_ERROR` 的 winsock 签名；锁在 Windows 用 `CRITICAL_SECTION`，POSIX 仍 `pthread_mutex_t`（不再依赖 Windows 的 pthread 头，任何 mingw 交叉工具链可编）。
+  - 验证：Linux `make -j4` 对象编译无警告；`x86_64-w64-mingw32-gcc -c -Wall ... runtime_mod_net.c` 无警告；与带 `rm_host_set_error` 桩的 loopback 测试程序链接 `-lws2_32` 成功（`/tmp/win_net_test.exe`）；本环境无 wine/Windows，**Windows 运行时实机未跑**（外部验证）；Linux `test-runtime-mod` 仍 442 checks 双后端。
+  - 仍缺：Windows 全区构建/实机 socket 运行（外部）；Android native、摇杆/触摸轴。
 - **P4 目标轮 4：存档事务（已落地，Lua）**：`rm.save_tx_begin()`（挂载/开始事务，自动先 `recover`）→ `save_tx_write(rel,data)` / `save_tx_delete(rel)`（暂存到 `*.mhgu-rm-tmp`，**提交前不改存档**）→ `save_tx_commit()`（写 `.mhgu-rm-journal` 清单；备份原文件 `*.mhgu-rm-bak`；逐个 rename/unlink 应用；任何失败**整体回滚**；成功后清理备份/清单）→ `save_tx_discard()` 丢弃暂存；`save_tx_status()`（未挂载 -1 / 待提交数）；`save_tx_recover()`（从清单+备份恢复中断的提交；新建文件无备份则删除半成品）。直接 `save_write/delete` 保留。
   - 语义：宿主侧 `g_save_dir` 上的挂载/提交/备份/失败恢复（Forge `forge_fs_mountSaveData/openFile/commit` 的安全近似）；**不经过游戏 `nn::fs` 的挂载计数/提交锁**，不感知游戏同刻的存档写入；建议在游戏不保存时使用并保留备份；不写 `backups/` 自动备份（原子提交+失败回滚+崩溃恢复，不是版本备份）。
   - 测试：`save-tx-test`（staged 不可见 → commit → 读回；写后 discard 保持旧值；delete+commit 移除）；`save-tx-recover`（模拟中途崩溃：base 被替换为 partial-new、bak=orig、journal=W → recover → 恢复 orig、bak 清理）；`test-runtime-mod` **442 checks** 双后端。
