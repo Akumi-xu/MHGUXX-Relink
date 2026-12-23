@@ -2780,6 +2780,12 @@ static int n_asset_read(const RmHostApi *api, const char *path, void **out, int 
     return m ? rm_host_asset_read(m, path, out, len) : -1;
 }
 static void n_asset_free(void *p) { rm_host_asset_free(p); }
+static int n_romfs_list_count(const RmHostApi *api, const char *dir) { (void)api; return rm_host_romfs_list_count(dir); }
+static int n_romfs_list_at(const RmHostApi *api, const char *dir, int i, char *out, int outsz) { (void)api; return rm_host_romfs_list_at(dir, i, out, outsz); }
+static int n_asset_list_count(const RmHostApi *api, const char *dir) { RmMod *m = native_api_mod(api); return m ? rm_host_asset_list_count(m, dir) : 0; }
+static int n_asset_list_at(const RmHostApi *api, const char *dir, int i, char *out, int outsz) { RmMod *m = native_api_mod(api); return m ? rm_host_asset_list_at(m, dir, i, out, outsz) : 0; }
+static int n_data_list_count(const RmHostApi *api, const char *dir) { RmMod *m = native_api_mod(api); return m ? rm_host_data_list_count(m, dir) : 0; }
+static int n_data_list_at(const RmHostApi *api, const char *dir, int i, char *out, int outsz) { RmMod *m = native_api_mod(api); return m ? rm_host_data_list_at(m, dir, i, out, outsz) : 0; }
 static int n_save_read(const RmHostApi *api, const char *rel, void **out, int *len, int max) { (void)api; return rm_host_save_read(rel, out, len, max); }
 static int n_save_write(const RmHostApi *api, const char *rel, const void *data, int len) { (void)api; return rm_host_save_write(rel, data, len); }
 static int n_save_delete(const RmHostApi *api, const char *rel) { (void)api; return rm_host_save_delete(rel); }
@@ -3100,6 +3106,12 @@ static void init_native_api(void) {
     g_native_api.data_write = n_data_write;
     g_native_api.data_delete = n_data_delete;
     g_native_api.data_exists = n_data_exists;
+    g_native_api.romfs_list_count = n_romfs_list_count;
+    g_native_api.romfs_list_at = n_romfs_list_at;
+    g_native_api.asset_list_count = n_asset_list_count;
+    g_native_api.asset_list_at = n_asset_list_at;
+    g_native_api.data_list_count = n_data_list_count;
+    g_native_api.data_list_at = n_data_list_at;
     g_native_api.input_down = n_input_down;
     g_native_api.input_pressed = n_input_pressed;
     g_native_api.input_released = n_input_released;

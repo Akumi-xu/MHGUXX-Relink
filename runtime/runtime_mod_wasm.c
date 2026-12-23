@@ -786,6 +786,39 @@ static void n_guest_exec(wasm_exec_env_t env, uint64_t *args) {
     uint32_t out = 0;
     native_raw_set_return(rm_host_guest_exec(g_wasm->owner, addr, in, 8, &out) == 0 ? out : (uint32_t)-1);
 }
+static void n_list_count(wasm_exec_env_t env, uint64_t *args, int which) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *dir = wasm_str(g_wasm, dp, dl);
+    int n = 0;
+    if (dir) {
+        if (which == 0) n = rm_host_romfs_list_count(dir);
+        else if (which == 1) n = rm_host_asset_list_count(g_wasm->owner, dir);
+        else n = rm_host_data_list_count(g_wasm->owner, dir);
+    }
+    free(dir);
+    native_raw_set_return((uint32_t)n);
+}
+static void n_romfs_list_count(wasm_exec_env_t env, uint64_t *args) { n_list_count(env, args, 0); }
+static void n_asset_list_count(wasm_exec_env_t env, uint64_t *args) { n_list_count(env, args, 1); }
+static void n_data_list_count(wasm_exec_env_t env, uint64_t *args) { n_list_count(env, args, 2); }
+static void n_list_at(wasm_exec_env_t env, uint64_t *args, int which) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    native_raw_get_arg(uint32_t, idx, args); native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    char *dir = wasm_str(g_wasm, dp, dl); void *out = wasm_out(bp, bl);
+    int rc = 0;
+    if (dir && out && bl >= 2) {
+        if (which == 0) rc = rm_host_romfs_list_at(dir, (int)idx, (char *)out, (int)bl);
+        else if (which == 1) rc = rm_host_asset_list_at(g_wasm->owner, dir, (int)idx, (char *)out, (int)bl);
+        else rc = rm_host_data_list_at(g_wasm->owner, dir, (int)idx, (char *)out, (int)bl);
+    }
+    free(dir);
+    native_raw_set_return((uint32_t)rc);
+}
+static void n_romfs_list_at(wasm_exec_env_t env, uint64_t *args) { n_list_at(env, args, 0); }
+static void n_asset_list_at(wasm_exec_env_t env, uint64_t *args) { n_list_at(env, args, 1); }
+static void n_data_list_at(wasm_exec_env_t env, uint64_t *args) { n_list_at(env, args, 2); }
 static void n_save_exists(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
@@ -1093,6 +1126,12 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_ui_table", (void *)n_ui_table, NULL, NULL},
     {"rm_ui_tree", (void *)n_ui_tree, NULL, NULL},
     {"rm_ui_tree_end", (void *)n_ui_tree_end, NULL, NULL},
+    {"rm_romfs_list_count", (void *)n_romfs_list_count, NULL, NULL},
+    {"rm_romfs_list_at", (void *)n_romfs_list_at, NULL, NULL},
+    {"rm_asset_list_count", (void *)n_asset_list_count, NULL, NULL},
+    {"rm_asset_list_at", (void *)n_asset_list_at, NULL, NULL},
+    {"rm_data_list_count", (void *)n_data_list_count, NULL, NULL},
+    {"rm_data_list_at", (void *)n_data_list_at, NULL, NULL},
     {"rm_save_exists", (void *)n_save_exists, NULL, NULL},
     {"rm_save_read", (void *)n_save_read, NULL, NULL},
     {"rm_save_write", (void *)n_save_write, NULL, NULL},

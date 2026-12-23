@@ -73,6 +73,12 @@ RM_IMPORT("rm_ui_select") extern int rm_ui_select(const char *label, int ll, con
 RM_IMPORT("rm_ui_table") extern int rm_ui_table(const char *label, int ll, const char *data, int dl);  // "H1|H2\nC1|C2"; clicked row or -1
 RM_IMPORT("rm_ui_tree") extern int rm_ui_tree(const char *label, int ll);
 RM_IMPORT("rm_ui_tree_end") extern void rm_ui_tree_end(void);
+RM_IMPORT("rm_romfs_list_count") extern int rm_romfs_list_count(const char *dir, int dl);
+RM_IMPORT("rm_romfs_list_at") extern int rm_romfs_list_at(const char *dir, int dl, int index, char *out, int outsz);
+RM_IMPORT("rm_asset_list_count") extern int rm_asset_list_count(const char *dir, int dl);
+RM_IMPORT("rm_asset_list_at") extern int rm_asset_list_at(const char *dir, int dl, int index, char *out, int outsz);
+RM_IMPORT("rm_data_list_count") extern int rm_data_list_count(const char *dir, int dl);
+RM_IMPORT("rm_data_list_at") extern int rm_data_list_at(const char *dir, int dl, int index, char *out, int outsz);
 RM_IMPORT("rm_save_exists") extern int rm_save_exists(const char *path, int pl);
 RM_IMPORT("rm_save_read") extern int rm_save_read(const char *path, int pl, void *buf, int max);
 RM_IMPORT("rm_save_write") extern int rm_save_write(const char *path, int pl, const void *data, int len);

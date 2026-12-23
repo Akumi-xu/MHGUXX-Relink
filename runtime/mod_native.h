@@ -43,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 10
+#define RM_NATIVE_API_VERSION 11
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -160,6 +160,13 @@ struct RmHostApi {
     int (*data_write)(const RmHostApi *api, const char *rel, const void *data, int len);
     int (*data_delete)(const RmHostApi *api, const char *rel);
     int (*data_exists)(const RmHostApi *api, const char *rel);
+    // P4 (v11): enumeration (romfs/asset/data), Lua parity
+    int (*romfs_list_count)(const RmHostApi *api, const char *dir);
+    int (*romfs_list_at)(const RmHostApi *api, const char *dir, int index, char *out, int outsz);
+    int (*asset_list_count)(const RmHostApi *api, const char *dir);
+    int (*asset_list_at)(const RmHostApi *api, const char *dir, int index, char *out, int outsz);
+    int (*data_list_count)(const RmHostApi *api, const char *dir);
+    int (*data_list_at)(const RmHostApi *api, const char *dir, int index, char *out, int outsz);
     int (*ui_texture_file)(const RmHostApi *api, const char *path);  // PNG/JPEG/... RGBA texture handle
     int (*ui_texture_raw)(const RmHostApi *api, const void *rgba, int w, int h);
     void (*ui_texture_destroy)(int handle);

@@ -83,6 +83,13 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (!api->data_exists(api, "state/native.txt") || api->data_read(api, "state/native.txt", &sr, &srl, 64) != 0 || srl != 5 || memcmp(sr, "ndata", 5)) return 25;
     api->asset_free(sr);
     (void)sbuf;
+    // v11 enumeration
+    if (api->romfs_list_count(api, "nativeNX") != 2) return 26;
+    char ln[128];
+    if (!api->romfs_list_at(api, "nativeNX", 0, ln, (int)sizeof ln) || strncmp(ln, "nativeNX/", 9)) return 27;
+    if (api->asset_list_count(api, "") < 2) return 28;  // mod.ini + main.lua
+    if (api->data_list_count(api, "state") != 1) return 29;
+    if (!api->data_list_at(api, "state", 0, ln, (int)sizeof ln) || strcmp(ln, "state/native.txt")) return 30;
     // HUD panel + host.frame event for input snapshot
     int hp = 0;
     if (api->ui_panel_add_ex(api, "P4 HUD", on_panel, NULL, 0, 1, 120, 40, 1, 160, 48, &hp) != 0) return 19;

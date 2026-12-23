@@ -67,6 +67,9 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P4 目标轮 2：三后端枚举（已落地）**：native ABI **v11** 新增 `romfs_list_count/at`、`asset_list_count/at`、`data_list_count/at`；WASM 新增 `rm_romfs_list_count/at`、`rm_asset_list_count/at`、`rm_data_list_count/at`；与 Lua `rm.romfs_list/asset_list/data_list` 语义一致（rpath 前缀 / mod 相对 / data 相对；排序；上限 256）。
+  - 测试：`native_p4_mod` init 实测 `romfs_list_count("nativeNX")==2` + `romfs_list_at`、`asset_list_count("")>=2`、`data_list_count("state")==1` + `data_list_at`；`wasm_p4_mod` init 同样实测；`test-runtime-mod` **419 checks** 双后端。真实游戏覆盖/枚举验证见上轮（`serial.srt` → `OVERRIDE-1234`）。
+  - 仍缺：`romfs_list` 每表 256 上限（native/WASM 同 Lua）；asset/data 写覆盖（`data_*` 已可写；romfs 覆盖通过 mod 目录 `romfs/`）；C 版 content 库；存档事务；武器深水区；Android/摇杆/Windows；F1 整页。
 - **P4 目标轮 1：资源覆盖 + 目录枚举（已落地）**：
   - **resource overlay**：`mods_romfs_layers` 现在同时把 `runtime_mods/<id>/romfs/`（`enabled.txt` 顺序，追加在 `mods/` 之后；romfs_open 中后者覆盖前者）作为 RomFS 覆盖层；无需 Forge 桥接即可替换游戏资源。真实游戏验证：`romfs-probe/romfs/nativeNX/serial.srt` = `OVERRIDE-1234` → `rm.romfs_read('app:/nativeNX/serial.srt')` 返回 `OVERRIDE-1234`；日志 `[mods] runtime mod romfs-probe: romfs ...` / `[romfs] mod ...: 1 files found ... applying them`。
   - **枚举**（Lua）：`rm.romfs_list([dir])`（`romfs.c` 的 `romfs_list_count/at`，rpath 前缀大小写不敏感；每表上限 256）、`rm.asset_list([dir])`（mod 目录递归、返回相对 mod 目录路径、排序、上限 256）、`rm.data_list([dir])`（`data/` 递归、返回相对 data 目录路径、上限 256）。`rmod_check` 已知 API 更新；无头 `romfs-test`/`data-test`/`p4-ui` 覆盖。

@@ -64,6 +64,13 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (!rm_save_delete(S("save_0/wasm-p4.txt")) || rm_save_exists(S("save_0/wasm-p4.txt"))) return 22;
     if (!rm_data_write(S("state/wasm.txt"), S("wdata"))) return 23;
     if (!rm_data_exists(S("state/wasm.txt")) || rm_data_read(S("state/wasm.txt"), sb, (int)sizeof sb) != 5 || sb[0] != 'w') return 24;
+    // enumeration
+    if (rm_romfs_list_count(S("nativeNX")) != 2) return 25;
+    char en[128];
+    if (!rm_romfs_list_at(S("nativeNX"), 0, en, (int)sizeof en) || en[0] != 'n') return 26;
+    if (rm_asset_list_count(S("")) < 2) return 27;
+    if (rm_data_list_count(S("state")) != 1) return 28;
+    if (!rm_data_list_at(S("state"), 0, en, (int)sizeof en) || en[0] != 's') return 29;
     if (rm_ui_panel_ex(S("WASM HUD"), S("wasm_hud"), 0, 1, 120, 40, 1, 160, 48) <= 0) return 18;
     if (rm_event_add(S("host.frame"), 0, S("on_frame")) < 1) return 19;
     return 0;
