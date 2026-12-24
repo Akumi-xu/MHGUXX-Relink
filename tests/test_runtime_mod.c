@@ -721,6 +721,12 @@ static const char *LUA_SNAPSHOT =
     "  .. ' stale=' .. tostring(stale) .. ' old=' .. tostring(old) .. ' bad=' .. tostring(bad) .. ' ended=' .. tostring(ecur) .. ' err=' .. tostring(e)\n"
     "rm.notify('snapshot-test', msg)\n";
 
+static const char *LUA_HIT_ATTR =
+    "rm.hook('game.hit.settle', rm.AFTER, 0, function(call)\n"
+    "  local h = rm.hit_context(call)\n"
+    "  rm.notify('hit-attr', h.attribution .. ' atk=' .. tostring(h.attack) .. ' inst=' .. tostring(h.attack_instance_id) .. ' idx=' .. tostring(h.hit_index) .. ' hp=' .. tostring(h.hp_before) .. '/' .. tostring(h.hp_after) .. ' dmg=' .. tostring(h.damage))\n"
+    "end)\n";
+
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
     "if type(b) ~= 'string' or #b ~= 4 then error('guest_read_bytes failed') end\n"
@@ -2021,15 +2027,18 @@ static void hit_fake_setup(uint32_t attack, uint16_t num) {
     ST8(attack + 0x3a, 0x12);
     ST32(attack + 0x70, 0);
 }
-static void hit_fake_settle(uint32_t attack, uint32_t *out_result) {
-    hit_call(0, attack, 0x12006000);
+static void hit_fake_settle_at(uint32_t target, uint32_t *out_result) {
     Cpu sc;
     memset(&sc, 0, sizeof sc);
-    sc.r[0] = 0x12006000; sc.r[1] = 3; sc.r[2] = 30; sc.r[3] = 2; sc.r[13] = 0x10000000;
+    sc.r[0] = target; sc.r[1] = 3; sc.r[2] = 30; sc.r[3] = 2; sc.r[13] = 0x10000000;
     g_cur_cpu = &sc;
     runtime_mod_hook_enter(&sc, 0x29d6f8u);
     g_cur_cpu = NULL;
     if (out_result) *out_result = sc.r[0];
+}
+static void hit_fake_settle(uint32_t attack, uint32_t *out_result) {
+    hit_call(0, attack, 0x12006000);
+    hit_fake_settle_at(0x12006000, out_result);
 }
 
 static void test_hit_context_backends(void) {
@@ -2074,6 +2083,46 @@ static void test_hit_context_backends(void) {
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm-hit") && !strcmp(g_notice_text, "ok"));
     CHECK(runtime_mods_error_count("wasm-hit") == 0);
     CHECK(LD32(0x12007000 + 0x370) == 70u);
+    stop();
+}
+
+static void test_hit_attribution(void) {
+    printf("\n== P5 hit attribution: unknown (no track, never cross-target) / ambiguous (two pending, oldest picked) / matched ==\n");
+    const char *ids[] = {"hit-attr-test"};
+    g_notify_count = 0; g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    // unknown: fresh target 0x1200B000 (status 0x1200C000, HP 50) with no tracked game.hit on it
+    hit_fake_setup(0x12008C00, 90);  // resets shared target 0x12006000 / also sets player
+    ST32(0x1200B000 + 0x1428, 0x1200C000);
+    ST16(0x1200C000 + 0x1b6, 4321);
+    ST32(0x1200C000 + 0x370, 50);
+    ST32(0x1200C000 + 0x374, 50);
+    g_notify_count = 0; g_notice_title[0] = g_notice_text[0] = 0;
+    hit_fake_settle_at(0x1200B000, NULL);
+    printf("hit-attr unknown: '%s' hp=%u errors=%d\n", g_notice_text, LD32(0x1200C000 + 0x370), runtime_mods_error_count("hit-attr-test"));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "hit-attr"));
+    CHECK(strstr(g_notice_text, "unknown atk=0 inst=0 idx=0 hp=50/20 dmg=30") != NULL);
+    CHECK(LD32(0x1200C000 + 0x370) == 20u);
+    // ambiguous: two attacks on the same target before one settle (A=0x12008C00/90 oldest, B=0x12008D00/91)
+    hit_fake_setup(0x12008C00, 90);
+    ST32(0x12008D00 + 0x0c, 0x12002000); ST16(0x12008D00 + 0x34, 91); ST16(0x12008D00 + 0x38, 60);
+    ST8(0x12008D00 + 0x6d, 1); ST8(0x12008D00 + 0x3a, 0x12); ST32(0x12008D00 + 0x70, 0);
+    hit_call(0, 0x12008C00, 0x12006000);
+    hit_call(0, 0x12008D00, 0x12006000);
+    g_notify_count = 0; g_notice_title[0] = g_notice_text[0] = 0;
+    hit_fake_settle_at(0x12006000, NULL);
+    printf("hit-attr ambiguous: '%s' hp=%u\n", g_notice_text, LD32(0x12007000 + 0x370));
+    CHECK(g_notify_count == 1 && strstr(g_notice_text, "ambiguous atk=302025728 inst=") != NULL);  // 0x13230000? see below
+    CHECK(strstr(g_notice_text, " idx=1 hp=100/70 dmg=30") != NULL);
+    // second settle: only B remains pending -> matched, B's instance starts at hit_index 1
+    g_notify_count = 0; g_notice_title[0] = g_notice_text[0] = 0;
+    hit_fake_settle_at(0x12006000, NULL);
+    printf("hit-attr matched: '%s' hp=%u\n", g_notice_text, LD32(0x12007000 + 0x370));
+    CHECK(g_notify_count == 1 && strstr(g_notice_text, "matched atk=302025984 inst=") != NULL);
+    CHECK(strstr(g_notice_text, " idx=1 hp=70/40 dmg=30") != NULL);
+    CHECK(LD32(0x12007000 + 0x370) == 40u);
+    CHECK(runtime_mods_error_count("hit-attr-test") == 0);
     stop();
 }
 
@@ -2527,6 +2576,7 @@ int main(int argc, char **argv) {
     mod("shared-test", "", LUA_SHARED);
     mod("icon-rect-test", "", LUA_ICON_RECT);
     mod("snapshot-test", "", LUA_SNAPSHOT);
+    mod("hit-attr-test", "", LUA_HIT_ATTR);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -2572,6 +2622,7 @@ int main(int argc, char **argv) {
     test_fp_call();
     test_hit_settle();
     test_hit_context_backends();
+    test_hit_attribution();
     test_icon_hook();
     test_shared_api();
     test_snapshot_helper();
