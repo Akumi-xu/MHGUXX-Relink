@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P5 路线图 + M1 硬浮点调用（本轮）**：新增 `docs/RUNTIME-MODS-ROADMAP-P5.md`（5 项调研/计划/里程碑）。落地 `guest_call_fp`（Lua `rm.guest_call_fp(addr, {ints, floats, doubles}) -> r0,f0,d0`；native ABI **v14** `guest_call_fp`；AAPCS VFP 硬浮点：整数 r0-r3+栈，float s0-s15 或 double d0-d7（混用报错）；WASM/真实浮点函数验证后续）；无头 `fp-test`（int+float s0、int+double d0、混用拒绝）→ `test-runtime-mod` **464 checks** 双后端；`rmod_check` 已知 API 更新。
 - **GitHub Actions 修复（2026-12-24）**：Windows `windows-runtime.yml` 与 Ubuntu `runtime-mods-ci` 在 HEAD `e3249be` 均绿；根因/修复：Lua 5.4 Windows 去掉 `LUA_USE_POSIX`（`sys/wait.h`）、恢复 Windows `sampler_init`（被 OHOS `#elif` 分支截走）、CI 补 SDL3 的 X11/Wayland/EGL/音频等开发包、WASM 头加 weak freestanding `memset/memcpy/memmove`（Clang 18 `-nostdlib` 生成 `memset`）、LuaJIT `luajit.h` 从构建副本包含、测试 fixture 在干净 checkout 下创建顺序/父目录修复；详见 STATUS “GitHub Actions 修复”。
 - **P4 目标轮 20：示例整合（已落地）**：`examples/mod-weapon` 增加 F1 动作行 `Open Relink Blade page`（`setting_action` → `game.update` 置 `want_page` → `rm.ui_page` 整页视图）：整页内显示图标/模组名/`mod piece id 0x7f01`/base id/进度条/本地猎人状态、`Equip Relink Blade`（置 `want_equip` 由游戏线程应用）、`Unequip`、`Close Page`；与面板/动作行并存。`luajit` 语法检查通过、`rmod_check` 0 error/0 warning、`test-rmod-sdk` 通过；461 checks 不变；未启动真实游戏（页面交互与 `f1-page` 同机制，后者已截图验证）。
 - **P4 目标轮 19：收尾状态表**：`docs/RUNTIME-MODS-STATUS.md` 增加“目标项逐项状态”表（1 ✅ / 2 ✅ / 3 ✅* / 4 ⚠️（原生名称/图标/模型/数值表 + 真实 save 实机外部）/ 5 ✅*（实机外部）/ 6 ✅ / 7 ✅）；461 checks 双后端、`make ci`、valgrind 385 checks/0 errors/0 lost、bench-runtime-mod 已复验；未再启动真实游戏。

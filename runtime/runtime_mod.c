@@ -2462,6 +2462,30 @@ int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int narg
     return 0;
 }
 
+// P5: hard-float guest calls (AAPCS VFP): integer args r0-r3 (+stack, same as guest_call), then float args in
+// s0-s15 (floats array) OR double args in d0-d7 (doubles array); returns (r0, s0/f0, d0). Mixed float+double args in
+// one call are rejected (s/d share the register bank; separate calls or a typed wrapper would be needed).
+int rm_host_guest_call_fp(RmMod *mod, uint32_t addr, const uint32_t *ints, int nints,
+                          const float *floats, int nfloats, const double *doubles, int ndoubles,
+                          uint32_t *out_r0, float *out_f0, double *out_d0) {
+    (void)mod;
+    if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("guest_call_fp: %08x is not a recompiled function entry", addr); return -1; }
+    if (nfloats < 0 || nfloats > 16 || ndoubles < 0 || ndoubles > 8) { set_error("guest_call_fp: up to 16 floats (s0-s15) or 8 doubles (d0-d7)"); return -1; }
+    if (nfloats > 0 && ndoubles > 0) { set_error("guest_call_fp: use floats or doubles, not both (s/d share the bank)"); return -1; }
+    Cpu *cur = kernel_current_cpu();
+    if (!cur) { set_error("guest_call_fp: only callable from a hook/event on the game thread"); return -1; }
+    Cpu tmp = *cur;
+    if (guest_prepare_call(cur, &tmp, ints, nints) != 0) return -1;
+    for (int i = 0; i < nfloats; i++) tmp.v.f[i] = floats[i];
+    for (int i = 0; i < ndoubles; i++) tmp.v.df[i] = doubles[i];
+    tmp.pc = addr;
+    rt_dispatch(&tmp);
+    if (out_r0) *out_r0 = tmp.r[0];
+    if (out_f0) *out_f0 = tmp.v.f[0];
+    if (out_d0) *out_d0 = tmp.v.df[0];
+    return 0;
+}
+
 // ---- P4 guest arena: guest_alloc/free (reuse inside the 64MiB HLE heap; freed blocks are reused, never returned to the bump allocator) ----
 static pthread_mutex_t g_guest_arena_lock = PTHREAD_MUTEX_INITIALIZER;
 static RmGuestBlock *guest_block_at(uint32_t addr) {
@@ -3063,6 +3087,12 @@ static int n_guest_exec(const RmHostApi *api, uint32_t addr, const uint32_t *arg
     RmMod *m = native_api_mod(api);
     return m ? rm_host_guest_exec(m, addr, args, nargs, out) : -1;
 }
+static int n_guest_call_fp(const RmHostApi *api, uint32_t addr, const uint32_t *ints, int nints,
+                           const float *floats, int nfloats, const double *doubles, int ndoubles,
+                           uint32_t *out_r0, float *out_f0, double *out_d0) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_guest_call_fp(m, addr, ints, nints, floats, nfloats, doubles, ndoubles, out_r0, out_f0, out_d0) : -1;
+}
 static int n_guest_scan(const RmHostApi *api, const void *pat, int plen, uint32_t start, uint32_t size, uint32_t *out, int max) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_guest_scan(m, pat, plen, start, size, out, max) : -1;
@@ -3278,6 +3308,7 @@ static void init_native_api(void) {
     g_native_api.guest_alloc = n_guest_alloc;
     g_native_api.guest_free = n_guest_free;
     g_native_api.guest_exec = n_guest_exec;
+    g_native_api.guest_call_fp = n_guest_call_fp;
     g_native_api.guest_scan = n_guest_scan;
     g_native_api.patch_add = n_patch_add;
     g_native_api.patch_remove = n_patch_remove;

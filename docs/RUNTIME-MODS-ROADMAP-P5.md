@@ -1,0 +1,77 @@
+# Runtime Mods P5 路线图（模组开发者反馈的 5 项）— 调研 + 计划 + 进度
+
+来源：模组开发者问题（Windows 试跑、命中结算事件、硬浮点/骨骼矩阵/顶点缓冲、Forge↔RM 状态共享、独立武器自定义模型/名称/图标/数值）。
+状态按提交更新；能无头/真实游戏验证的先做，外部实机项明确标注。
+
+## 1. Windows 完整测试版 + 与 Forge 插件共存试跑
+
+**调研**
+- `windows-runtime.yml` 只产出 `windows-runtime-no-gamedll` artifact（`mhguxx-relink.exe`、updater、`mhgu_cloud.dll`、DLL/字体/pipelines、`mhgugame.dll.a`、`gamelib.id`）；`mhgugame.dll` 由各自游戏 dump 生成，不能上传/分发（版权 + 体积）。
+- Windows 默认 `RM_LUA=lua54`、`RM_WASM=0`（WASM 仅 Linux/Android）；LuaJIT 仅 Linux。P4/P5 API 均在 Windows 运行时里（native `.dll`、Lua 5.4）。
+- Forge 插件在 `mods/nativeNX/plugins/*.nro`，RM 在 `runtime_mods/` + `enabled.txt`，加载器独立；之前真实游戏 smoke 做过 ForgeBench + RM 同场（P4 新 UI/输入未与 Forge 同场复测）。
+
+**计划**
+- [x] 修复 Windows 工作流（Lua POSIX、`sampler_init`、CI 依赖；见 STATUS "GitHub Actions 修复"）。
+- [ ] `docs/WINDOWS-COEXIST-TEST.md` + 脚本：本地 `make gen` + `make` 或 CI artifact + 本地 `mhgugame.dll` 打包步骤；Forge+RM 共存测试矩阵（目录、F1、HUD/整页与 Forge 菜单互斥、同点 hook 冲突观察、日志检查）。
+- [ ] 提供 `scripts/check_windows_coexist.sh`（Linux 侧可先检查产物/清单/日志；Windows 实机由项目方跑）。
+- 外部：`mhgugame.dll` 本地构建与实机试跑、Forge 插件共存真机验证。
+
+## 2. 命中结算事件（attacker / target / part / actual damage / attack instance）
+
+**调研**
+- `game.hit`（`0x370968`）是命中分发：`(hit system, attack, target, ...)`；`dummy.c`/`hitsync.c` 提供布局：attack `+0xc` owner、`+0x34` u16 attack number、`+0x38` s16 motion value、`+0x5c/+0x60` 帧窗口、`+0x6d`/`+0x3a` attack kind/type、`+0x70` shooter（shells）。
+- 实际扣血：`FN_EN_DAMAGE = 0x29d6f8` `(enemy, part, damage, kind)`（dummy 把它改成 1 即每击 1 HP；说明 r2 是最终伤害、r1 是部位、r3 是伤害类型）；monster HP：`enemy + 0x1428` → status，HP `+0x370`、max `+0x374`（hpscale）；部位/状态字段在 status `+0x488` 等；`0x297ddc` 在 owner 上把本 update 命中结算进 HP/部位/KO。
+- 攻击者是玩家还是怪物：owner 指针与 `sPlayer` 4 槽比较；目标 id：status `+0x1b6`。
+
+**计划**
+- [x] 命名点 `game.hit` 保留；新增命名点 `game.hit.settle`（`0x29d6f8`，args: enemy, part, damage, kind），BEFORE 可改 damage（如减伤/免疫）。
+- [ ] 宿主始终追踪 `game.hit` → attack context 环（attack ptr、owner、attack number、motion value、kind/type、target）；`game.hit.settle` 进入时记录 HP before（BEFORE）并在 AFTER 读 HP after。
+- [ ] `rm.hit_context(call)`（Lua）/ native `hit_context`（后续）/ WASM 返回表：attacker、attacker_is_player、attacker_slot、target、target_id、part、damage、kind、hp_before、hp_after、attack、attack_number、motion_value、attack_kind、attack_type。以 hook 内 `rm.call_arg` + `rm.hit_context` 组合使用；后续可加事件 payload 封装。
+- [ ] 测试：无头夹具（假 attack/status/player 内存 + 触发 0x370968 → 0x29d6f8）验证字段/HP 前后/改 damage；真实战斗验证脚本（`MHGU_DUMMY` 或真实任务）交项目方。
+- [ ] 可选：Lua `lib/hit.lua` 提供 `on_settle(fn(info))` 便捷封装。
+
+## 3. ARM 硬浮点调用 + 模型绘制前后/骨骼矩阵/顶点缓冲
+
+**调研**
+- `Cpu.v`：`f[64]`/`s[64]`/`df[32]`/`d[32]` 联合（s0..s15 = f[0..15]，d0..d7 = df[0..7]）；`f_2b0870(enemy, speed s0)` 实际从 `c->v.f[0]` 取 s0，保存/恢复 `c->v.d[8]`；AAPCS VFP 硬浮点。
+- `dummy.c` 已有内部 `guest_call(c, FN_EN_SPEED)` 设 `c->v.f[0]` 的用法；RM 之前 `guest_call` 只暴露整数 r0-r3。
+- 图形：RM 尚无 NVN/模型钩子（`runtime/nvn/` 有 device/queue/window/present）；模型/骨架/顶点更新点需用 `runtime/nvn/*` + `generated/main` 调研（Forge 通过 hook NVN 实现）。
+
+**计划**
+- [x] `guest_call_fp`（P5 M1，本批）：`rm.guest_call_fp(addr, {ints, floats, doubles}) -> r0, f0, d0`；native ABI v14 `guest_call_fp`；整数 r0-r3(+栈) + floats s0-s15 或 doubles d0-d7（混用报错）；无头夹具验证 int+float、int+double、混用拒绝。
+- [ ] WASM `rm_guest_call_fp`（布局：out 指针/独立 float/double 输出）；真实游戏调用已知浮点函数验证（如 `FN_EN_SPEED` 安全场景/独立任务）。
+- [ ] 模型/骨架：调研 NVN 模型 draw/骨骼矩阵更新点（`generated/main` + `runtime/nvn`）；先加只读命名点/事件：`game.model.before_draw`/`game.model.after_draw` + 骨骼矩阵（每根骨骼世界矩阵、模型实例、部件 id）、模型/材质 id；再做可写。
+- [ ] 顶点缓冲：绘制前暴露 VB/IB 指针/顶点数/格式/stride（Android Vulkan 路径同抽象），先只读后可选 dirty/upload；需真实画面验证（外部实机）。
+- [ ] 安全：守卫 guest 指针范围（`kernel_mapped`）、矩阵/网格尺寸上限、避免在渲染线程做阻塞调用。
+
+## 4. Forge ↔ Runtime Mods 状态共享
+
+**调研**
+- 当前加载器完全独立（`runtime_mods_init` 独立于 Forge；Forge 插件为 NRO，ABI/生命周期/线程模型不同；不互相导出符号）。真实共享不能靠隐式符号。
+- 可用中性媒介：`runtime_mods/shared/` 文件 KV（原子写）、guest 内存块（RM `guest_alloc` + 地址发布）、或 host 侧 socket/事件；Forge 插件需能读/写该媒介（Forge `forge_fs_*` 仅 app:/savedata:，guest 内存需其 SDK 能力/地址发布）。
+
+**计划**
+- [ ] 设计 **opt-in host 中介共享**：`rm.shared_set(key, value)` / `rm.shared_get(key)` / `rm.shared_delete` / `rm.shared_keys` / `rm.shared_publish`；存储 `runtime_mods/shared/<key>`（原子写、大小/字符白名单、≤64KiB/值）；Lua + native + WASM。
+- [ ] 发布 guest 共享块（`rm.shared_guest_alloc` → 固定布局 KV + magic/version，写地址到 `runtime_mods/shared/guest.addr`），供 Forge 插件通过 guest 内存读取（若 Forge SDK 支持）；并写 `docs/RUNTIME-MODS-FORGE-SHARED-STATE.md` 说明 schema/版本/所有者和 Forge 侧适配器最小示例（NRO 侧伪代码）。
+- [ ] 测试：Lua/native/WASM 读写/删除/并发/大小限制/重启持久化；Forge 侧由外部适配器验证。
+
+## 5. 独立武器：自定义模型、名称、图标、完整数值
+
+**调研（截至当前）**
+- 已实现：`content.lua`/`content_c.h` 注册（`game.equip.lookup` 钩子重写 base id、克隆槽+对象、`patches` 任意偏移改字节、托管补丁装备/卸载）；`layout=auto/direct/slot`；RM 自定义 UI 图标/名称（面板/HUD/整页）。
+- 真实 save 标题界面探针：`manager=0x19ad2350`，装备各表全 0（需读档后才初始化）；`lookup(7,1..3)` 均 0 → 真实对象/槽布局与字段偏移需项目方 save 验证（`scripts/validate_mod_weapon.sh`）。
+- 图标：`0x760918(manager, kind, value, float rect[4])`，`kind 4` = 武器 class → 图集 `eng\GUI\99_texture\HD_cmn_icon_GSM_NOMIP` 的 rect；`0x76e6a8(ui, slot, element, kind, value)` 应用。原生菜单武器名/数值表位置未知（需逆向/实机）。
+
+**计划**
+- [ ] **P5-A 真实 save 确认**：项目方跑 `scripts/validate_mod_weapon.sh`；确认 `lookup` 布局/对象字段、`patches` 语义；据结果固定默认布局。
+- [ ] **P5-B 完整数值**：定位武器参数表/对象字段（攻击、会心、斩味、属性/状态、孔位、防御、模型/音效关联）；`register_weapon{ stats={...} }` 命名配置（由偏移表生成 `patches`），校验范围；无头夹具 + 真实 save 验证。
+- [ ] **P5-C 原生名称/图标**：名称——定位装备名查询/文本表按 piece id 的入口，钩子覆盖或表项替换；图标——按 class/piece id 钩 `0x760918` 返回自定义 rect，或替换/扩展图集纹理并在 `0x76e6a8` 应用。先在真实 save 上验证。
+- [ ] **P5-D 模型**：克隆 lookup 数据并替换模型/部件指针；先“映射到已有模型/外观”，再评估自定义网格/骨骼资源加载（需模型格式与加载器，工作量大）。
+- [ ] **P5-E 可获取**：装备箱/道具表/商店/任务奖励入口或 save 写入辅助（结合 `save_tx`），需 save 验证。
+
+## 里程碑顺序（每项含测试/文档/CI）
+1. **P5-M1（本批）**：硬浮点 `guest_call_fp`（Lua/native v14/无头测试）+ 本计划文档。
+2. **P5-M2**：命中结算 `game.hit.settle` + `rm.hit_context` + 无头夹具；WASM 硬浮点。
+3. **P5-M3**：共享状态 KV + guest 共享块（RM 侧三后端）+ Forge 适配说明；Windows 共存测试文档/脚本。
+4. **P5-M4**：武器数值命名 patches + 名称/图标钩子调研/实现（需真实 save 反馈）；模型替换首版调研。
+5. **P5-M5**：模型/骨骼矩阵/顶点缓冲最小可用接口（先只读骨架矩阵 + 绘制前后事件）；外部实机验证。

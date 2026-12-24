@@ -938,6 +938,53 @@ static int input_arg_code(lua_State *L, int idx, int *code) {
     *code = rm_host_input_code(name);
     return *code != 0;
 }
+// P5: rm.guest_call_fp(addr [, {ints={...}, floats={...}, doubles={...}}]) -> r0, f0, d0
+static int l_guest_call_fp(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer a = 0;
+    if (!arg_int(L, 1, &a) || a < 0) return api_err(L, "guest_call_fp: address required");
+    uint32_t ints[8]; float fl[16]; double db[8];
+    int ni = 0, nf = 0, nd = 0;
+    if (lua_gettop(L) >= 2 && lua_type(L, 2) == LUA_TTABLE) {
+        lua_getfield(L, 2, "ints");
+        if (lua_type(L, -1) == LUA_TTABLE) {
+            for (int i = 0; i < 8; i++) {
+                lua_rawgeti(L, -1, i + 1);
+                if (lua_isnumber(L, -1)) ints[ni++] = (uint32_t)lua_tointeger(L, -1);
+                lua_pop(L, 1);
+                if (lua_isnil(L, -1)) break;
+            }
+            lua_pop(L, 1);
+        } else lua_pop(L, 1);
+        lua_getfield(L, 2, "floats");
+        if (lua_type(L, -1) == LUA_TTABLE) {
+            for (int i = 0; i < 16; i++) {
+                lua_rawgeti(L, -1, i + 1);
+                if (lua_isnumber(L, -1)) fl[nf++] = (float)lua_tonumber(L, -1);
+                lua_pop(L, 1);
+                if (lua_isnil(L, -1)) break;
+            }
+            lua_pop(L, 1);
+        } else lua_pop(L, 1);
+        lua_getfield(L, 2, "doubles");
+        if (lua_type(L, -1) == LUA_TTABLE) {
+            for (int i = 0; i < 8; i++) {
+                lua_rawgeti(L, -1, i + 1);
+                if (lua_isnumber(L, -1)) db[nd++] = (double)lua_tonumber(L, -1);
+                lua_pop(L, 1);
+                if (lua_isnil(L, -1)) break;
+            }
+            lua_pop(L, 1);
+        } else lua_pop(L, 1);
+    }
+    uint32_t r0 = 0; float f0 = 0; double d0 = 0;
+    if (rm_host_guest_call_fp(m, (uint32_t)a, ints, ni, fl, nf, db, nd, &r0, &f0, &d0) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)r0);
+    lua_pushnumber(L, (lua_Number)f0);
+    lua_pushnumber(L, (lua_Number)d0);
+    return 3;
+}
+
 static int l_input_down(lua_State *L) {
     int code = 0;
     if (!input_arg_code(L, 1, &code)) return api_err(L, "input_down: unknown input name (e.g. 'Space', 'Mouse Left', 'Pad A')");
@@ -1361,6 +1408,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"guest_alloc", l_guest_alloc},
         {"guest_free", l_guest_free},
         {"guest_exec", l_guest_exec},
+        {"guest_call_fp", l_guest_call_fp},
         {"guest_scan", l_guest_scan},
         {"point_addr", l_point_addr},
         {"game_base", l_game_base},

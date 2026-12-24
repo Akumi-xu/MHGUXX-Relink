@@ -62,6 +62,10 @@
 | P3 | ✅* | 工具链（rmod_new/pack/audit/check）、教程/作者文档/审核、CI/valgrind/长跑、冲突合并、动态向量；外部：实机项 |
 | P4 | ⏳ 部分完成（三后端能力已对齐；剩武器深水区/OHOS/外部） | 已完成：资源覆盖+三后端枚举、C content 库（native/WASM）、存档事务（**三后端** `save_tx_*`）、三后端输入/键位/网络/摇杆触摸/HUD/整页（native v13/WASM `ui_page`）、RomFS/save/data、Windows socket 编译路径、Android native 交叉构建+APK、模组武器验证套件+无头端到端示例；**未完成/外部**：原生菜单武器名称/图标表、独立模型/数值表、真实 save 读档→装备→进任务实机（需项目方 save；套件已备）、`lookup` 返回布局已支持 auto/direct/slot（Lua+C；真实 save 仍待探针确认）、OHOS native（未开）、真实战斗/移动端/Windows 实机 |
 
+## P5 路线图（2026-12-24，模组开发者 5 项反馈）
+
+详见 [`RUNTIME-MODS-ROADMAP-P5.md`](RUNTIME-MODS-ROADMAP-P5.md)。M1 已落地：`rm.guest_call_fp`（硬浮点 int+float(s0)/int+double(d0) 调用；native v14；`fp-test` → 464 checks 双后端）；其余 M2 命中结算 `game.hit.settle`+`rm.hit_context`、M3 Forge↔RM 共享 KV/guest 块+Windows 共存试跑文档、M4 武器数值/名称/图标、M5 骨骼矩阵/顶点缓冲按计划推进。
+
 ## GitHub Actions 修复（2026-12-24）
 
 - **Windows `Windows runtime (no game DLL)`**（run [51507750941](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51507750941) 成功，HEAD `e3249be`；产物 `windows-runtime-no-gamedll` 已上传）：
@@ -77,7 +81,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**461 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 461/0）；native ABI v13；WASM enumeration/save-data/input/keybind/net/摇杆触摸 imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`；`rm.ui_page` 整页视图；资源覆盖+枚举三后端。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
+- `make test-runtime-mod`：**464 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 464/0）；native ABI v14；WASM enumeration/save-data/input/keybind/net/摇杆触摸 imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`；`rm.ui_page` 整页视图；资源覆盖+枚举三后端。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`、F1/图标/HUD/整页截图、键位输入探针、ARM `mov r0,#42`→42、RomFS 覆盖/读取、`romfs_list`、`validate_mod_weapon.sh` 无 save 模式 exit 3
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）

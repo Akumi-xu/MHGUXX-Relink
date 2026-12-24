@@ -103,7 +103,8 @@ void interp_run(Cpu *c) {
 static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
-        addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u) return dummy_fn;
+        addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
+        addr == 0x220100u || addr == 0x220104u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -121,6 +122,8 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == 0x5DA8FCu) c->r[0] += 100u;
     else if (c->pc == 0x267254u) c->r[0] = 7u;
     else if (c->pc == 0x220000u) c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3] + LD32(c->r[13]) + LD32(c->r[13] + 4) + LD32(c->r[13] + 8) + LD32(c->r[13] + 12);
+    else if (c->pc == 0x220100u) { c->r[0] += 1u; c->v.f[0] += 0.5f; }                                 // (int, float s0) -> r0, s0
+    else if (c->pc == 0x220104u) { c->r[0] += 3u; c->v.df[0] *= 2.0; }                                 // (int, double d0) -> r0, d0
     else if (c->pc == 0x33C208u) runtime_mod_hook_enter(c, 0x33C208u);
 }
 static Cpu *g_cur_cpu;
@@ -610,6 +613,18 @@ static const char *LUA_PAGE =
     "end)\n"
     "if not h then error(tostring(e)) end\n"
     "page_h = h\n";
+
+static const char *LUA_FP =
+    "rm.hook('game.hit', rm.AFTER, 0, function(call)\n"
+    "  local r1, f1, d1 = rm.guest_call_fp(0x220100, {ints={7}, floats={1.5}})\n"
+    "  local r2, f2, d2 = rm.guest_call_fp(0x220104, {ints={7}, doubles={2.25}})\n"
+    "  local v = 0\n"
+    "  if r1 == 8 and math.abs(f1 - 2.0) < 1e-6 then v = v + 1 end\n"
+    "  if r2 == 10 and math.abs(d2 - 4.5) < 1e-9 then v = v + 2 end\n"
+    "  local bad = rm.guest_call_fp(0x220100, {floats={1}, doubles={1}})\n"
+    "  if bad == nil then v = v + 4 end\n"
+    "  rm.call_set_result(call, v)\n"
+    "end)\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -1837,6 +1852,18 @@ static void test_content_slot_layout(void) {
     stop();
 }
 
+static void test_fp_call(void) {
+    printf("\n== P5 hard-float guest_call_fp: int+float (s0), int+double (d0) return, mixed rejected ==\n");
+    const char *ids[] = {"fp-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    uint32_t r = hit_call(5, 3, 2);
+    printf("fp-test: result=%u (expected 7), errors=%d\n", r, runtime_mods_error_count("fp-test"));
+    CHECK(r == 7);
+    CHECK(runtime_mods_error_count("fp-test") == 0);
+    stop();
+}
+
 static void test_net_api(void) {
     printf("\n== P4.3 network: loopback TCP listen/connect/accept/send/recv/timeout + UDP sendto/recvfrom + resolve ==\n");
     const char *ids[] = {"net-test"};
@@ -2245,6 +2272,7 @@ int main(int argc, char **argv) {
     mod("ui-test", "", LUA_UI);
     mod("p4-ui", "", LUA_P4_UI);
     mod("content-test", "", LUA_CONTENT);
+    mod("fp-test", "", LUA_FP);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -2287,6 +2315,7 @@ int main(int argc, char **argv) {
     test_setting_types();
     test_addr_hooks();
     test_guest_call();
+    test_fp_call();
     test_insn_hooks();
     test_ui_panel();
     test_limits();
