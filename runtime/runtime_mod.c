@@ -3291,6 +3291,22 @@ static int n_data_write(const RmHostApi *api, const char *rel, const void *data,
     RmMod *m = native_api_mod(api);
     return m ? rm_host_data_write(m, rel, data, len) : -1;
 }
+static int n_shared_set(const RmHostApi *api, const char *key, const void *data, int len) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_shared_set(m, key, data, len) : -1;
+}
+static int n_shared_get(const RmHostApi *api, const char *key, void **out, int *len) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_shared_get(m, key, out, len) : -1;
+}
+static int n_shared_delete(const RmHostApi *api, const char *key) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_shared_delete(m, key) : -1;
+}
+static int n_shared_exists(const RmHostApi *api, const char *key) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_shared_exists(m, key) : 0;
+}
 static int n_data_delete(const RmHostApi *api, const char *rel) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_data_delete(m, rel) : -1;
@@ -3611,6 +3627,10 @@ static void init_native_api(void) {
     g_native_api.save_exists = n_save_exists;
     g_native_api.data_read = n_data_read;
     g_native_api.data_write = n_data_write;
+    g_native_api.shared_set = n_shared_set;
+    g_native_api.shared_get = n_shared_get;
+    g_native_api.shared_delete = n_shared_delete;
+    g_native_api.shared_exists = n_shared_exists;
     g_native_api.data_delete = n_data_delete;
     g_native_api.data_exists = n_data_exists;
     g_native_api.romfs_list_count = n_romfs_list_count;

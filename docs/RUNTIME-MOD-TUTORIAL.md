@@ -249,7 +249,7 @@ rm.shared_exists('forge.snapshot.v1')
 rm.shared_delete('forge.snapshot.v1')
 ```
 - 存储 `runtime_mods/shared/<key>`（key 1..64 `[A-Za-z0-9_.-]`，值 ≤64KiB，原子替换，跨重启保留）。默认 Forge 与 RM 独立不桥接；此 KV 是自愿启用的宿主中介共享；**Forge 写、RM 只读**的版本化快照 schema/失效规则见 `docs/RUNTIME-MODS-SHARED-STATE.md`。
-- 消费助手：`local snap = assert(load(rm.asset_read('lib/forge_snapshot.lua')))()`；`local s = snap.read(rm)`（读 `forge.snapshot.v1` k=v 快照）；`snap.is_current(s, {quest_instance_id=..., seq=last_seq, tick=now_tick})` 自动拒绝 `end_reason!=0`/换任务/旧 seq/旧 tick；`snap-test` 覆盖。Forge 侧写入适配器与 native/WASM `shared_*` 后续。
+- 消费助手：`local snap = assert(load(rm.asset_read('lib/forge_snapshot.lua')))()`；`local s = snap.read(rm)`（读 `forge.snapshot.v1` k=v 快照）；`snap.is_current(s, {quest_instance_id=..., seq=last_seq, tick=now_tick})` 自动拒绝 `end_reason!=0`/换任务/旧 seq/旧 tick；`snap-test` 覆盖。native ABI v16 `shared_set/get/delete/exists`、WASM `rm_shared_set/get/delete/exists` 已提供（`keys` 仅 Lua）；Forge 侧写入适配器后续。
 - 测试：`shared-test` → **472 checks** 双后端。
 
 ## 7.9ab 自定义武器图标（P5 M4 部分）

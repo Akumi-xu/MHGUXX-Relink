@@ -43,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 15
+#define RM_NATIVE_API_VERSION 16
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -173,6 +173,11 @@ struct RmHostApi {
     int (*save_exists)(const RmHostApi *api, const char *rel);
     int (*data_read)(const RmHostApi *api, const char *rel, void **out, int *len, int max);   // asset_free it
     int (*data_write)(const RmHostApi *api, const char *rel, const void *data, int len);
+    // v16: host-mediated shared state (runtime_mods/shared/<key>; same as Lua rm.shared_*); shared_get -> asset_free
+    int (*shared_set)(const RmHostApi *api, const char *key, const void *data, int len);
+    int (*shared_get)(const RmHostApi *api, const char *key, void **out, int *len);
+    int (*shared_delete)(const RmHostApi *api, const char *key);
+    int (*shared_exists)(const RmHostApi *api, const char *key);
     int (*data_delete)(const RmHostApi *api, const char *rel);
     int (*data_exists)(const RmHostApi *api, const char *rel);
     // P4 (v11): enumeration (romfs/asset/data), Lua parity

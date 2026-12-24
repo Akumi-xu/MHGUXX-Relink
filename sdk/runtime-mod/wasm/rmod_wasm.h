@@ -66,6 +66,12 @@ RM_IMPORT("rm_insn_remove") extern int rm_insn_remove(int handle);
 RM_IMPORT("rm_insn_skip") extern int rm_insn_skip(int call, int next_pc);
 RM_IMPORT("rm_ui_panel") extern int rm_ui_panel(const char *title, int tl, const char *fn, int fl);
 RM_IMPORT("rm_ui_page") extern int rm_ui_page(const char *title, int tl, const char *fn, int fl);
+// P5 M3: host-mediated shared state (runtime_mods/shared/<key>; same as Lua rm.shared_*).
+// rm_shared_get copies the value into out (max bytes) and returns its length, or -1 if missing/too large.
+RM_IMPORT("rm_shared_set") extern int rm_shared_set(const char *key, int kl, const void *data, int dl);
+RM_IMPORT("rm_shared_get") extern int rm_shared_get(const char *key, int kl, void *out, int max);
+RM_IMPORT("rm_shared_delete") extern int rm_shared_delete(const char *key, int kl);
+RM_IMPORT("rm_shared_exists") extern int rm_shared_exists(const char *key, int kl);
 RM_IMPORT("rm_save_tx_begin") extern int rm_save_tx_begin(void);
 RM_IMPORT("rm_save_tx_write") extern int rm_save_tx_write(const char *path, int pl, const void *data, int len);
 RM_IMPORT("rm_save_tx_delete") extern int rm_save_tx_delete(const char *path, int pl);

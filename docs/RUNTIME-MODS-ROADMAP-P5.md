@@ -28,7 +28,7 @@
 **计划**
 - [x] 命名点 `game.hit` 保留；新增命名点 `game.hit.settle`（`0x29d6f8`，args: enemy, part, damage, kind），BEFORE 可改 damage（如减伤/免疫）；首版只读用法即不修改参数。
 - [x] 宿主始终追踪 `game.hit` → attack context 环（attack ptr、owner、attack number、motion value、kind/type、target）；`game.hit.settle` 进入时记录 HP before（BEFORE）并在 AFTER 读 HP after（`H->track_*` + `fnhook_rm_update`）。
-- [x] `rm.hit_context(call)`（Lua）返回表 + native ABI v15 `hit_context`（`RmHitInfo*`）+ WASM `rm_hit_context(call, out[25])`：attacker、attacker_is_player、is_local、attacker_slot、target、target_id、part、damage、kind、hp_before/after/loss/known、settle_id、attack_instance_id、hit_index、contact_tick/settle_tick、attribution、attack、attack_number、motion_value、attack_kind、attack_type、attack_shooter。
+- [x] `rm.hit_context(call)`（Lua）返回表 + native ABI v16 `hit_context`（`RmHitInfo*`）+ WASM `rm_hit_context(call, out[25])`：attacker、attacker_is_player、is_local、attacker_slot、target、target_id、part、damage、kind、hp_before/after/loss/known、settle_id、attack_instance_id、hit_index、contact_tick/settle_tick、attribution、attack、attack_number、motion_value、attack_kind、attack_type、attack_shooter。
 - [x] 后端探针：`native_hit_mod.c`/`wasm_hit_mod.c` + `test_hit_context_backends`（native/WASM 同字段校验）。无头夹具 `hit-settle-test`（假 attack/status/player + 0x370968 → 0x29d6f8）验证字段/HP 前后/改 damage（30→25，HP 100→75）；结果 127；468 checks 双后端。真实战斗验证脚本/外部待做。
 - [ ] 可选：Lua `lib/hit.lua` 提供 `on_settle(fn(info))` 便捷封装。
 
@@ -53,7 +53,7 @@
 - 可用中性媒介：`runtime_mods/shared/` 文件 KV（原子写）、guest 内存块（RM `guest_alloc` + 地址发布）、或 host 侧 socket/事件；Forge 插件需能读/写该媒介（Forge `forge_fs_*` 仅 app:/savedata:，guest 内存需其 SDK 能力/地址发布）。
 
 **计划**
-- [x] 设计 **opt-in host 中介共享**：`rm.shared_set/get/delete/exists/keys`（`runtime_mods/shared/<key>`，原子写、key 白名单、≤64KiB/值；Lua；`shared-test`）；`sdk/runtime-mod/lib/forge_snapshot.lua`（k=v 快照 `parse/read/is_current`；`snapshot-test`）；`docs/RUNTIME-MODS-SHARED-STATE.md` 的 schema/k=v 示例与失效规则；Forge 侧写入适配器/native/WASM `shared_*` 后续。
+- [x] 设计 **opt-in host 中介共享**：`rm.shared_set/get/delete/exists/keys`（`runtime_mods/shared/<key>`，原子写、key 白名单、≤64KiB/值；Lua；`shared-test`）；`sdk/runtime-mod/lib/forge_snapshot.lua`（k=v 快照 `parse/read/is_current`；`snapshot-test`）；`docs/RUNTIME-MODS-SHARED-STATE.md` 的 schema/k=v 示例与失效规则；native ABI v16 `shared_*` + WASM `rm_shared_*` 已补齐（`native_p4_mod`/`wasm_p4_mod` 探针）；Forge 侧写入适配器后续。
 - [ ] 发布 guest 共享块（`rm.shared_guest_alloc` → 固定布局 KV + magic/version，写地址到 `runtime_mods/shared/guest.addr`），供 Forge 插件通过 guest 内存读取（若 Forge SDK 支持）；并写 `docs/RUNTIME-MODS-FORGE-SHARED-STATE.md` 说明 schema/版本/所有者和 Forge 侧适配器最小示例（NRO 侧伪代码）。
 - [ ] 测试：Lua/native/WASM 读写/删除/并发/大小限制/重启持久化；Forge 侧由外部适配器验证。
 

@@ -95,7 +95,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**484 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 484/0）；native ABI v15；WASM enumeration/save-data/input/keybind/net/摇杆触摸 imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`；`rm.ui_page` 整页视图；资源覆盖+枚举三后端。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
+- `make test-runtime-mod`：**484 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 484/0）；native ABI v16；WASM enumeration/save-data/input/keybind/net/摇杆触摸 imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`；`rm.ui_page` 整页视图；资源覆盖+枚举三后端。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`、F1/图标/HUD/整页截图、键位输入探针、ARM `mov r0,#42`→42、RomFS 覆盖/读取、`romfs_list`、`validate_mod_weapon.sh` 无 save 模式 exit 3
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）

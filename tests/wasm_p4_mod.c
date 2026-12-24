@@ -66,6 +66,12 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     rm_net_close(ls); rm_net_close(c); rm_net_close(s); rm_net_close(u);
     char ip[32];
     if (rm_net_resolve(S("localhost"), ip, (int)sizeof ip) != 0 || ip[0] != '1') return 17;
+    // shared state KV (v16 parity)
+    if (rm_shared_set(S("wasm-p4.kv"), S("wv")) != 1) return 40;
+    char kv[8];
+    if (rm_shared_get(S("wasm-p4.kv"), kv, (int)sizeof kv) != 2 || kv[0] != 'w') return 41;
+    if (rm_shared_exists(S("wasm-p4.kv")) != 1) return 42;
+    if (rm_shared_delete(S("wasm-p4.kv")) != 1 || rm_shared_exists(S("wasm-p4.kv")) != 0) return 43;
     // save/data store
     if (!rm_save_write(S("save_0/wasm-p4.txt"), S("wsave"))) return 20;
     char sb[16];

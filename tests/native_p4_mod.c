@@ -117,6 +117,12 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (!api->save_exists(api, "save_0/native-tx.txt")) return 36;
     if (api->save_tx_begin(api) != 0 || api->save_tx_delete(api, "save_0/native-tx.txt") != 0 || api->save_tx_commit(api) != 0) return 37;
     if (api->save_exists(api, "save_0/native-tx.txt")) return 38;
+    // v16 shared state KV
+    if (api->shared_set(api, "native-p4.kv", "nv", 2) != 0) return 40;
+    void *sv = NULL; int sl = 0;
+    if (!api->shared_exists(api, "native-p4.kv") || api->shared_get(api, "native-p4.kv", &sv, &sl) != 0 || sl != 2 || memcmp(sv, "nv", 2)) return 41;
+    api->asset_free(sv);
+    if (api->shared_delete(api, "native-p4.kv") != 0 || api->shared_exists(api, "native-p4.kv")) return 42;
     int h = 0;
     if (api->event_add(api, "host.frame", 0, on_frame, NULL, &h) != 0) return 20;
     api->log(api, 0, "native-p4 init ok");

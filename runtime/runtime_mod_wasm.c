@@ -987,6 +987,43 @@ static void n_data_write(wasm_exec_env_t env, uint64_t *args) {
     uint32_t rc = (rel && d && rm_host_data_write(g_wasm->owner, rel, d, (int)dl) == 0) ? 1u : 0u;
     free(rel); native_raw_set_return(rc);
 }
+static void n_shared_set(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *k = wasm_str(g_wasm, kp, kl); void *d = dl ? wasm_out(dp, dl) : (void *)"";
+    uint32_t rc = (k && d && rm_host_shared_set(g_wasm->owner, k, d, (int)dl) == 0) ? 1u : 0u;
+    free(k); native_raw_set_return(rc);
+}
+static void n_shared_get(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    char *k = wasm_str(g_wasm, kp, kl); void *b = wasm_out(bp, bl);
+    uint32_t rc = (uint32_t)-1;
+    if (k && b) {
+        void *buf = NULL; int len = 0;
+        if (rm_host_shared_get(g_wasm->owner, k, &buf, &len) == 0) {
+            if ((uint32_t)len <= bl) { memcpy(b, buf, (size_t)len); rc = (uint32_t)len; }
+            rm_host_asset_free(buf);
+        }
+    }
+    free(k); native_raw_set_return(rc);
+}
+static void n_shared_delete(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    char *k = wasm_str(g_wasm, kp, kl);
+    uint32_t rc = (k && rm_host_shared_delete(g_wasm->owner, k) == 0) ? 1u : 0u;
+    free(k); native_raw_set_return(rc);
+}
+static void n_shared_exists(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
+    char *k = wasm_str(g_wasm, kp, kl);
+    uint32_t rc = (k && rm_host_shared_exists(g_wasm->owner, k)) ? 1u : 0u;
+    free(k); native_raw_set_return(rc);
+}
 static void n_data_delete(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
@@ -1257,6 +1294,10 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_data_read", (void *)n_data_read, NULL, NULL},
     {"rm_data_write", (void *)n_data_write, NULL, NULL},
     {"rm_data_delete", (void *)n_data_delete, NULL, NULL},
+    {"rm_shared_set", (void *)n_shared_set, NULL, NULL},
+    {"rm_shared_get", (void *)n_shared_get, NULL, NULL},
+    {"rm_shared_delete", (void *)n_shared_delete, NULL, NULL},
+    {"rm_shared_exists", (void *)n_shared_exists, NULL, NULL},
     {"rm_romfs_exists", (void *)n_romfs_exists, NULL, NULL},
     {"rm_romfs_size", (void *)n_romfs_size, NULL, NULL},
     {"rm_romfs_read", (void *)n_romfs_read, NULL, NULL},
