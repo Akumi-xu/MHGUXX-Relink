@@ -8,7 +8,7 @@
 | 项 | 代码/测试 | 文档/工具 | 外部/待实机 |
 |---|---|---|---|
 | 1 Windows + Forge 共存 | Windows 构建 + 无头测试两套 Lua 后端（Lua 5.4 / LuaJIT）+ WASM 全绿；`check_windows_artifact.py`/`check_coexist_log.py` | `WINDOWS-COEXIST-TEST.md`（本地构建、artifact 链接 `mhgugame.dll`、只读共存方案、已验证提交/run） | 本机 `mhgugame.dll`/实机 Forge+RM 共存试跑（项目方） |
-| 2 命中结算事件 | `game.hit.settle`(0x29d6f8) + Lua/native v15/WASM 三后端 `hit_context`；settle_id/attack_instance_id/hit_index/ticks/hp_*/attribution/is_local；归因 unknown/ambiguous/matched 测试 | `hit-settle-log` 示例、`hit_settle_csv.py`、`WINDOWS-COEXIST-TEST.md` 验收对照 | 真实战斗 23 窗口/CSV 对照；HP 偏移/多段极端情况真机确认 |
+| 2 命中结算事件 | **反馈 #2 修正**：`game.hit.damage`(0x29d6f8, pending) + `game.hit.settle`(0x297ddc 应用阶段, 与 `game.monster.apply` 别名) + Lua/native v17/WASM `hit_context`；`hp_confirmed/settled/positive/aggregate/pending_count/pending`；延迟应用/同帧多笔 aggregate/过量/归因 unknown/ambiguous/matched 测试 | `hit-settle-log` 示例、`hit_settle_csv.py`、`WINDOWS-COEXIST-TEST.md` 验收对照 | 真实战斗 23 窗口/CSV 对照；HP 偏移/多段极端情况真机确认 |
 | 3 硬浮点/模型 | `guest_call_fp` Lua/native v14/WASM；4int+3float 反馈布局三后端夹具 | `RUNTIME-MODS-MODEL-HOOKS.md` 调研与计划 | 真实浮点函数（如切动作）实机验证；M5 模型/骨骼/顶点**尚未实现** |
 | 4 Forge↔RM 状态 | `rm.shared_*` Lua + native v16 + WASM；`forge_snapshot.lua`（k=v 快照/失效规则）；`shared-test`/`snapshot-test` | `RUNTIME-MODS-SHARED-STATE.md`（schema/k=v/失效规则） | Forge 侧写入适配器/guest 块；真实 Forge 插件联调 |
 | 5 独立武器 | 注册/克隆/补丁/装备/UI 已早先完成；`game.equip.icon_rect`/`icon_set` 命名点 + rect 覆盖测试；`validate_mod_weapon.sh` 加图标探针 | 教程 §7.9/§7.9ab、`RUNTIME-MODS-WEAPON-VALIDATION.md` | 真实 save 确认 lookup/字段；原生名称/完整数值/模型（需逆向+实机） |
@@ -39,10 +39,10 @@
 - 攻击者是玩家还是怪物：owner 指针与 `sPlayer` 4 槽比较；目标 id：status `+0x1b6`。
 
 **计划**
-- [x] 命名点 `game.hit` 保留；新增命名点 `game.hit.settle`（`0x29d6f8`，args: enemy, part, damage, kind），BEFORE 可改 damage（如减伤/免疫）；首版只读用法即不修改参数。
+- [x] 命名点 `game.hit` 保留；`game.hit.damage`（`0x29d6f8`，args: enemy, part, damage, kind；逐笔 pending，BEFORE 可改 damage）；`game.hit.settle`（**`0x297ddc` 实际 HP 应用**，与 `game.monster.apply` 同地址别名，仅在存在 pending 命中时触发该名字）；BEFORE/AFTER 均可只读。
 - [x] 宿主始终追踪 `game.hit` → attack context 环（attack ptr、owner、attack number、motion value、kind/type、target）；`game.hit.settle` 进入时记录 HP before（BEFORE）并在 AFTER 读 HP after（`H->track_*` + `fnhook_rm_update`）。
 - [x] `rm.hit_context(call)`（Lua）返回表 + native ABI v16 `hit_context`（`RmHitInfo*`）+ WASM `rm_hit_context(call, out[25])`：attacker、attacker_is_player、is_local、attacker_slot、target、target_id、part、damage、kind、hp_before/after/loss/known、settle_id、attack_instance_id、hit_index、contact_tick/settle_tick、attribution、attack、attack_number、motion_value、attack_kind、attack_type、attack_shooter。
-- [x] 后端探针：`native_hit_mod.c`/`wasm_hit_mod.c` + `test_hit_context_backends`（native/WASM 同字段校验）。无头夹具 `hit-settle-test`（假 attack/status/player + 0x370968 → 0x29d6f8）验证字段/HP 前后/改 damage（30→25，HP 100→75）；结果 127；468 checks 双后端。真实战斗验证脚本/外部待做。
+- [x] 反馈 #2 修正：延迟应用（damage 不改 HP，apply 扣血）、同帧多笔 `aggregate`、过量 `hp_loss<damage`、`unknown/ambiguous/matched` 归因测试；`hit-apply-test`；示例 `hit-settle-log` 切到应用阶段。后端探针：`native_hit_mod.c`/`wasm_hit_mod.c` + `test_hit_context_backends`。无头夹具 `hit-settle-test`（假 attack/status/player + 0x370968 → 0x29d6f8）验证字段/HP 前后/改 damage（30→25，HP 100→75）；结果 127；468 checks 双后端。真实战斗验证脚本/外部待做。
 - [ ] 可选：Lua `lib/hit.lua` 提供 `on_settle(fn(info))` 便捷封装。
 
 ## 3. ARM 硬浮点调用 + 模型绘制前后/骨骼矩阵/顶点缓冲

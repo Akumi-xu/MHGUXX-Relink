@@ -267,59 +267,33 @@ end)
 - 命名点：`game.equip.icon_rect`（`0x760918(manager, kind, value, float rect[4])`；kind 4 = 武器 class；AFTER 改 rect；原函数先执行、AFTER 覆盖）；`game.equip.icon_set`（`0x76e6a8(ui, slot, element, kind, [sp] value)`，观察/着色用）。
 - 注意：首版只覆盖 rect（选现有图集中的区域）；替换图集纹理/独立图标资源、原生武器名称、完整数值表仍待真实 save 逆向；图标实机显示需项目方验证。用 `rm.guest_write_u32` 写 IEEE 单精度位模式（如 `0x42600000` = 56.0f）。
 
-## 7.9b 命中结算事件（P5 M2）
+## 7.9b 命中结算事件（P5 M2，2026-12-24 反馈 v1 修正：HP 以应用阶段为准）
 
+真实游戏里 `0x29d6f8` 只累计部位/状态（**不改 HP**），HP 在 `0x297ddc`（怪物 update 的应用阶段）才扣除。因此：
+- **`game.hit.damage`**（`0x29d6f8`，args `enemy, part, damage, kind`）：逐笔累计/pending；BEFORE 可改 `damage`（如减伤）；`rm.hit_context` 此时 `pending=true`, `hp_known=false`, `hp_confirmed=false`, `hp_before/after/loss=nil`, `settle_id=0`, `hit_index=0`；给出 `damage/part/kind`、匹配到的 `attacker/attack*/motion_value`、`contact_tick`、`attribution`（matched/ambiguous/unknown，按同目标待处理攻击匹配）。
+- **`game.hit.settle`**（**`0x297ddc`**，实际 HP 应用；与 `game.monster.apply` 同地址别名；**仅当存在 pending 命中时才触发该名字的钩子/事件**）：AFTER 中 `rm.hit_context` 给出**确认后的** `hp_known=true, hp_confirmed=true, hp_before, hp_after, hp_loss=before-after`（过量时为实际扣血，≤damage）、`positive = hp_confirmed && hp_loss>0`、`settled = hp_confirmed && pending_count>0`、`aggregate`, `pending_count`, `settle_id`（每次应用唯一）、`settle_tick`、`contact_tick`（pending 的接触 tick）、`hit_index`（同 attack_instance 第几次确认结算，1 起）。
+  - 单个 pending 命中：`attribution` 继承 pending 的 matched/ambiguous/unknown，带完整 attacker/attack/part/damage/hit_index；`aggregate=false`, `pending_count=1`。
+  - 多个 pending 命中同一次应用：`aggregate=true`, `pending_count=N`, `attribution="ambiguous"`（有匹配时）或 `"unknown"`, `attacker/attack/attack_instance_id/hit_index/part/kind=0`, `damage` 为 pending 伤害之和, `hp_loss` 为本次实际 HP 差；**不要把整笔 hp_loss 分给每一刀**，按聚合事件处理。
+  - 无 pending 但 HP 有差（其它来源）：`game.monster.apply` 钩子仍可看到 `attribution="unknown"`, `hp_confirmed=true`, `settled=false`, `positive=hp_loss>0`。
+- 挥空/未开窗：`0x29d6f8`/`0x297ddc` 不会产生 pending/正伤害事件；被中断且未开窗同理。`game.hit.settle` 钩子每只怪每次应用只在有 pending 时运行；`game.hit.settle` 事件同理（`game.monster.apply` 事件仍每次应用触发）。
+- 示例：
 ```lua
-rm.hook('game.hit.settle', rm.BEFORE, 0, function(call)
-  local h = rm.hit_context(call)   -- 见下字段；BEFORE 时 hp_after = hp_before
-  rm.log('info', string.format('hit: attacker=0x%x target=0x%x part=%d dmg=%d hp=%d',
-      h.attacker, h.target, h.part, h.damage, h.hp_before))
-  rm.call_set_arg(call, 2, math.floor(h.damage * 0.5))  -- 示例：减伤 50%（改 r2）
+rm.hook('game.hit.damage', rm.BEFORE, 0, function(call)
+  rm.call_set_arg(call, 2, math.floor(rm.call_arg(call, 2) * 0.5))  -- 半伤（可选；只读时不要改）
 end)
 rm.hook('game.hit.settle', rm.AFTER, 0, function(call)
-  local h = rm.hit_context(call)   -- hp_after 为扣血后的值
+  local h = rm.hit_context(call)
+  if h.positive then
+    rm.log('info', string.format('settle %d: dmg=%d hp=%d->%d loss=%d attr=%s agg=%s pend=%d hit=%d',
+      h.settle_id, h.damage, h.hp_before, h.hp_after, h.hp_loss, h.attribution, tostring(h.aggregate), h.pending_count, h.hit_index))
+  end
 end)
 ```
-- 命名点 `game.hit.settle` 在 `0x29d6f8`：原始 args `enemy, part, damage, kind`（BEFORE 可改，AFTER 只读/收尾）。
-- `rm.hit_context(call)` 表字段：`settle_id`（进程内唯一，每笔扣血一次）、`attack_instance_id`（attack 指针或 `+0x34` 攻击号变化即新实例）、`hit_index`（同实例第几次结算，1 起）、`contact_tick`/`settle_tick`（`game.update` 逻辑时钟）、`attacker`（attack owner 指针；玩家或怪物）、`attacker_is_player`、`attacker_slot`（-1 非玩家）、`is_local`、`target`、`target_id`（怪物网络 id）、`part`、`damage`、`kind`、`hp_known`、`hp_before`、`hp_after`（BEFORE 时等于 before；AFTER 为扣血后；不可读为 nil）、`hp_loss`（AFTER 实际扣血；BEFORE nil/0）、`attack`（攻击对象指针）、`attack_number`、`motion_value`（s16）、`attack_kind`（`+0x6d`）、`attack_type`（`+0x3a`）、`attack_shooter`（`+0x70`）、`attribution`（`"matched"`/`"ambiguous"`/`"unknown"`）；可选 `motion_id`/`motion_frame`/`hitzone`/`target_kind`/`world_pos` 首版为 nil。
-- 关联规则：宿主在每次 `game.hit`（`0x370968`）记录 attack context，`hit_context` 取同 target 最近一次；极端多目标/同帧连击可能需按 attack 实例细分（待真机验证）。
-- 三后端：Lua `rm.hit_context(call)` 返回表；native ABI **v15** `api->hit_context(api, call, &RmHitInfo)`；WASM `rm_hit_context(call, out[25])`（`out` 为 25×u32 布局，见 `rmod_wasm.h` 注释）；字段语义相同。
-- 限制：真实战斗命中（`MHGU_DUMMY`/真实任务）与 HP 偏移 `+0x370/+0x374` 需真机确认（外部/项目方）。
-- 注意 `game.hit.settle` 的 BEFORE/AFTER 在 UI/钩子中同步执行，尽量轻量；改 `damage`/`part` 会影响后续扣血/部位逻辑。
-- 只读验收示例：`sdk/runtime-mod/examples/hit-settle-log`（`main.lua` 仅 AFTER 读 `rm.hit_context` 写 JSON 日志，无 UI/输入捕获/改伤害，可和 Forge 同开；`RM_HIT_LOG_LIMIT` 控制行数）。用 `scripts/hit_settle_csv.py log.txt > settles.csv` 把 JSON 行转 CSV；字段与反馈 CSV 对照见 `docs/WINDOWS-COEXIST-TEST.md` 末节。
+- 字段完整表（Lua/native v17/WASM 一致）：`settle_id, attack_instance_id, hit_index, contact_tick, settle_tick, attacker, attacker_is_player, attacker_slot, is_local, target, target_id, part, damage, kind, hp_known, hp_before, hp_after, hp_loss, hp_confirmed, settled, positive, aggregate, pending_count, pending, attack, attack_number, motion_value, attack_kind, attack_type, attack_shooter, attribution`；可选 `motion_id/motion_frame/hitzone/target_kind/world_pos` 首版 nil。
+- 三后端：Lua `rm.hit_context(call)`；native ABI **v17** `api->hit_context(api, call, &RmHitInfo)`（31×u32）；WASM `rm_hit_context(call, out[31])`。`game.hit.settle` 与 `game.monster.apply` 同地址：`rm.hook('game.hit.settle',...)` 只在有 pending 时运行；`rm.hook('game.monster.apply',...)` 仍每次应用运行。
+- 示例 `examples/hit-settle-log` 已切到 `game.hit.settle`（应用阶段）并只记录 `positive` 结算；`scripts/hit_settle_csv.py` 增列 `hp_confirmed/settled/positive/aggregate/pending_count`。
+- 注意：`damage` 与实际 `hp_loss` 在过量/格挡/合并时可能不同；归属多笔/同帧多笔用 `aggregate`；`hp_known` 表示 HP 地址可读，`hp_confirmed` 表示 AFTER 已实测前后值；真实战斗 23 窗口/CSV 对照与 HP 偏移仍需真机验证（外部/项目方）。
 
-## 7.9 C 版内容库（native / WASM，P4）
-
-`sdk/runtime-mod/lib/content_c.h` 是 `content.lua` 的 C 等价（单头文件，native/WASM 同一套逻辑）：
-
-```c
-// native mod:  #include "mod_native.h" then #include "content_c.h"
-#define RM_CONTENT_NATIVE
-#include "content_c.h"
-static RmContent g_c;
-RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
-    rm_content_init(&g_c, api);
-    RmContentPatch ps[1] = {0};
-    ps[0].offset = 0x10; ps[0].type = RC_PATCH_U32; ps[0].u32 = 0xAABBCCDDu;
-    if (rm_content_register_weapon(&g_c, 0x7f01, 1, 0, ps, 1, 0x200) != 0) return 1;  // id/base_id/kind_filter/patches/size
-    return 0;
-}
-```
-```c
-// WASM mod:  #include "rmod_wasm.h" then #define RM_CONTENT_WASM before #include "content_c.h"
-#define RM_CONTENT_WASM
-#include "content_c.h"
-static RmContent g_c;
-RM_EXPORT("rmod_init") int rmod_init(void) {
-    rm_content_init(&g_c);
-    if (rm_content_register_weapon(&g_c, 0x7f01, 1, 0, ps, 1, 0x200) != 0) return 1;
-    return 0;
-}
-// 编译时导出：--export=rm_content_before --export=rm_content_after --export=rmod_init ...
-```
-- API：`rm_content_manager`、`rm_content_local_player(&c, &p)`（`RmContentPlayer`）、`rm_content_lookup(&c, kind, id, &ptr)`、`rm_content_register_weapon`、`rm_content_unregister`、`rm_content_weapon_equip(&c, look)`（`look<0` 不改）、`rm_content_weapon_unequip`、`rm_content_weapon_equipped`、`rm_content_data`。
-- **lookup 布局**：`rm_content_set_layout(&c, RC_LAYOUT_AUTO|DIRECT|SLOT, slot_size)`（默认 AUTO）；AUTO 看 lookup 返回首 word 是否为合理对齐指针（`0x100000..0x80000000`）：是则按槽处理（克隆槽+对象、patch 对象、槽首指向克隆对象、返回槽克隆），否则直接克隆；`content.lua` 同名 `layout="auto"|"direct"|"slot"`、`slot_size=8`。
-- 限制：WASM 同一模块同一时刻只能激活一个 `RmContent`（header 回调使用模块全局 current；多实例请顺序 unregister/register，native 用 user 指针可多实例；示例 `wasm_weapon_mod.c` 两阶段演示）；`RmContent` 内含克隆/补丁/待处理调用数组，无 malloc；`game.equip.lookup` 的 BEFORE/AFTER 地址钩子（100/0）与 `content.lua` 同；`weapon_equip` 须在游戏线程 hook/event/action 调用；示例见 `tests/native_weapon_mod.c`、`tests/wasm_weapon_mod.c`。
 
 ## 7.10 整页视图（`rm.ui_page`，P4）
 

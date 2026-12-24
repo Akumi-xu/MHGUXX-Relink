@@ -818,7 +818,7 @@ static void n_guest_call(wasm_exec_env_t env, uint64_t *args) {
     uint32_t in[4] = {a0, a1, a2, a3}, out = 0;
     native_raw_set_return(rm_host_guest_call(g_wasm->owner, addr, in, 4, &out) == 0 ? out : (uint32_t)-1);
 }
-// P5: structured hit settlement context (same field order/size as RmHitInfo: 22 x 32-bit = 88 bytes).
+// P5: structured hit settlement context (same field order/size as RmHitInfo: 31 x 32-bit = 124 bytes).
 static void n_hit_context(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, call_id, args);
@@ -833,6 +833,8 @@ static void n_hit_context(wasm_exec_env_t env, uint64_t *args) {
     o[12] = h.attack; o[13] = h.attack_number; o[14] = h.attack_kind; o[15] = h.attack_type; o[16] = h.attack_shooter;
     o[17] = h.settle_id; o[18] = h.attack_instance_id; o[19] = h.hit_index; o[20] = h.contact_tick; o[21] = h.settle_tick;
     o[22] = (uint32_t)h.attacker_slot; o[23] = (uint32_t)h.motion_value; o[24] = (uint32_t)h.attribution;
+    o[25] = h.hp_confirmed; o[26] = h.settled; o[27] = h.positive; o[28] = h.aggregate;
+    o[29] = h.pending_count; o[30] = h.pending;
     native_raw_set_return(1u);
 }
 

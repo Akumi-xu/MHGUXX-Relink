@@ -3,8 +3,9 @@
 
 Usage: scripts/hit_settle_csv.py log.txt [> settles.csv]
 Reads `[rm:hit-settle-log] settle {...}` lines written by sdk/runtime-mod/examples/hit-settle-log and prints one
-CSV row per game.hit.settle event. Unknown optional fields (motion_id/motion_frame/hitzone/target_kind/world_pos)
-are not emitted; attribution is matched/ambiguous/unknown.
+CSV row per confirmed positive game.hit.settle (apply-stage) event. Unknown optional fields (motion_id/motion_frame/
+hitzone/target_kind/world_pos) are not emitted; attribution is matched/ambiguous/unknown; aggregate=true rows combine
+>1 pending hits in one apply (do not attribute hp_loss to one hit).
 """
 import csv
 import json
@@ -13,7 +14,8 @@ import sys
 
 FIELDS = ["settle_id", "attack_instance_id", "hit_index", "contact_tick", "settle_tick",
           "attacker", "attacker_is_player", "attacker_slot", "is_local", "target", "target_id",
-          "part", "damage", "hp_known", "hp_before", "hp_after", "hp_loss",
+          "part", "damage", "hp_known", "hp_confirmed", "hp_before", "hp_after", "hp_loss",
+          "positive", "settled", "aggregate", "pending_count",
           "attack", "attack_number", "motion_value", "attack_kind", "attack_type", "attack_shooter",
           "attribution"]
 

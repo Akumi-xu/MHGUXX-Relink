@@ -67,6 +67,13 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **反馈 v1 #1/#2 修复（2026-12-24，本轮）**：
+  - **#1 空 RM/无订阅跳过原函数**：`runtime_mod_hook_enter` 在无 hook/event 时沿原链执行 `fnhook_get` detour 或 `fnhook_call_original`；回归 `test_empty_rm_originals`（noop mod / 零 mod / 仅 settle 钩子）→ `noop game.hit=23`、`game.update=107`、damage→apply HP 70、原函数各执行一次；`zero mods game.hit=23`。
+  - **#2 结算 HP 旧值**：按真实管线重做——`0x29d6f8` 改名 **`game.hit.damage`**（逐笔 pending，不改 HP；BEFORE 可改 damage，pending 同步）；**`game.hit.settle`** 移到 **`0x297ddc`**（与 `game.monster.apply` 同地址别名；仅存在 pending 命中时运行该名字的钩子/事件）。`rm.hit_context`：damage 阶段 `pending=true/hp_known=false/hp_confirmed=false/hp_*=nil/settle_id=0/hit_index=0`；apply AFTER `hp_known=true/hp_confirmed=true/hp_before/after/loss`（实际 HP 差，过量时 hp_loss<damage）、`positive/settled/aggregate/pending_count`；多笔 pending → `aggregate=true, pending_count=N, attacker/attack/hit_index=0, damage=pending 和, hp_loss=本次总差`（不把总差给单刀）；无 pending 但 HP 有差 → `game.monster.apply` 上 `attribution=unknown`。
+  - native ABI **v17**（`RmHitInfo` 31×u32 增 `hp_confirmed/settled/positive/aggregate/pending_count/pending`）；WASM `rm_hit_context(call, out[31])`；事件 kind：10=`game.hit.damage`、13=`game.hit.settle`。
+  - 测试：`hit-settle-test`（延迟应用：damage 后 HP 仍 100 → apply 后 75；BEFORE 改 damage 30→25；pending/apply BEFORE/AFTER 快照 63 分）；`hit-attr-test`（unknown/ambiguous/matched，不跨目标回退）；`hit-apply-test`（同帧两笔 pending → `ambiguous agg=true pend=2 atk=0 idx=0 dmg=30 hp=100/70 loss=30`；过量 50 打到 HP 20 → `matched dmg=50 hp=20/0 loss=20`）；native/WASM 探针新字段；**517 checks** 双后端。
+  - 示例/工具：`hit-settle-log` 改挂 `game.hit.settle`（应用阶段，仅 `positive` 记录）；`hit_settle_csv.py` 增列；`mod_api.h`/`rmod_check` 事件列表更新。
+  - 仍需实机：用新版 `hit-settle-log` 重跑 23 窗口；确认 `0x297ddc` 后 HP 差与 `0x29d6f8` pending 的顺序/偏移（真实游戏 `hp_before/after`）。
 - **回归修复（2026-12-24，Windows 实测反馈 #1）**：无挂接/无事件订阅（空 RM / 无 enabled.txt / 零 mod）时，跟踪点 `game.update`/`game.hit`/`game.hit.settle`(0x29d6f8) 的 `runtime_mod_hook_enter` 提前返回导致原函数（及 Forge detour）被跳过、停在进村前。现无 hook/event 时沿原链执行 `fnhook_get` detour 或 `fnhook_call_original`；新增 `test_empty_rm_originals`（noop mod + 零 mod）→ **503 checks** 双后端。
 - **Windows ABI v16 验证（本轮）**：run [51527066736](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51527066736)（`79677b7`）**success**：Lua 5.4+WASM **474/0**、LuaJIT+WASM **474/0**，覆盖 native ABI v16 `shared_*` 与 WASM `rm_shared_*` 探针；artifact 已上传。
 - **Windows 共存/链接检查工具（本轮）**：`scripts/check_coexist_log.py`（`[rm] Runtime Mods` 摘要、`[forge] plugin`、`[rm:<id>]`、load error/冲突/FATAL 检查；`--require-rm/--require-forge`）；`scripts/check_windows_artifact.py`（必含 exe/dll.a/gamelib.id/pipelines.list/DLL、不得含 mhgugame.dll、打印链接命令）；均用合成样例验证；用法写入 `WINDOWS-COEXIST-TEST.md`。

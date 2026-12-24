@@ -1041,8 +1041,14 @@ static int l_hit_context(lua_State *L) {
     RM_HF("damage", h.damage);
     RM_HF("kind", h.kind);
     lua_pushboolean(L, h.hp_known != 0); lua_setfield(L, -2, "hp_known");
-    if (h.hp_known) { RM_HF("hp_before", h.hp_before); RM_HF("hp_after", h.hp_after); RM_HF("hp_loss", h.hp_loss); }
+    if (h.hp_known || h.hp_confirmed) { RM_HF("hp_before", h.hp_before); RM_HF("hp_after", h.hp_after); RM_HF("hp_loss", h.hp_loss); }
     else { lua_pushnil(L); lua_setfield(L, -2, "hp_before"); lua_pushnil(L); lua_setfield(L, -2, "hp_after"); lua_pushnil(L); lua_setfield(L, -2, "hp_loss"); }
+    lua_pushboolean(L, h.hp_confirmed != 0); lua_setfield(L, -2, "hp_confirmed");
+    lua_pushboolean(L, h.settled != 0); lua_setfield(L, -2, "settled");
+    lua_pushboolean(L, h.positive != 0); lua_setfield(L, -2, "positive");
+    lua_pushboolean(L, h.aggregate != 0); lua_setfield(L, -2, "aggregate");
+    RM_HF("pending_count", h.pending_count);
+    lua_pushboolean(L, h.pending != 0); lua_setfield(L, -2, "pending");
     RM_HF("attack", h.attack);
     RM_HF("attack_number", h.attack_number);
     RM_HF("attack_kind", h.attack_kind);

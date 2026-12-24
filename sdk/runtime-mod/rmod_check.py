@@ -26,7 +26,8 @@ KNOWN_API = {
     "mod_loaded", "mod_version", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",
 }
 EVENTS = {"host.frame", "host.settings_save", "game.update", "game.hit", "game.monster.apply", "game.monster.aggro",
-          "game.reaction.rank", "game.net.action", "game.equip.lookup"}
+          "game.reaction.rank", "game.net.action", "game.equip.lookup", "game.hit.damage", "game.hit.settle",
+          "game.equip.icon_rect", "game.equip.icon_set"}
 PAGES = {"display", "graphics", "controls", "multiplayer", "network", "friends", "misc", "mods", "cheats", "menu"}
 KNOWN_SECTIONS = {"mod", "dependencies", "optional_dependencies", "conflicts", "load_order"}
 REQUIRED = ("id", "name", "version", "kind", "api", "game")

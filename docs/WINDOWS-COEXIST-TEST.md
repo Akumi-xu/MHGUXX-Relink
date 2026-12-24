@@ -51,7 +51,8 @@ clang -shared -fuse-ld=lld -static-libgcc -o build/mhgugame.dll \
 
 ## 反馈验收对照（第一轮）
 
-- `settle_id`：进程内单调唯一（每笔扣血一次）；`quest_instance_id` 暂不提供（settle_id 进程内唯一，跨任务也不会重复）。
+- **结算触发点（2026-12-24 反馈 #2 修正）**：`game.hit.damage`（0x29d6f8）只累计（HP 不变，pending）；`game.hit.settle` 在 **0x297ddc 应用阶段**（与 `game.monster.apply` 同地址别名，仅存在 pending 命中时触发）读取真实 HP 前后；`hp_known`=地址可读，`hp_confirmed`=AFTER 实测前后值；`positive`=确认的正伤害；多笔 pending 合并为 `aggregate=true`（`attacker/attack/hit_index=0`，不给单刀分总差）。
+- `settle_id`：进程内单调唯一（每次应用确认一次）；`quest_instance_id` 暂不提供（settle_id 进程内唯一，跨任务也不会重复）。
 - `attacker`/`target`/`target_id`/`part`：attacker 为 attack owner（玩家/怪物指针），`attacker_is_player`/`attacker_slot`/`is_local`；target_id 为怪物网络 id（status+0x1b6）；part 为受击部位 r1。
 - `attack_instance_id`/`hit_index`：attack 指针或 attack number（+0x34，每刀/每段）变化即新实例；hit_index 为该实例第几次结算（1 起）。对应 CSV 的 `legacy_attack_id` 语义由 `attack_number` 承载；`motion_id`（如 1529）/`motion_frame` 暂空。
 - `contact_tick`/`settle_tick`：`game.update` 进入时 `logic_tick++`；接触（game.hit 入口）与结算（0x29d6f8 入口）各记一次，同一逻辑时钟；不依赖轮询帧率。

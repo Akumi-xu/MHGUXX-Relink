@@ -4,8 +4,9 @@
 //   hook callbacks: fn(i32 call_id)   (use rm_call_* inside)
 //   event callbacks: fn(i32 kind)     (1 = host.frame, 2 = host.settings_save, 3 = game.update, 4 = game.hit,
 //                                     5 = game.monster.apply, 6 = game.monster.aggro, 7 = game.reaction.rank,
-//                                     8 = game.net.action, 9 = game.equip.lookup, 10 = game.hit.settle,
-//                                     11 = game.equip.icon_rect, 12 = game.equip.icon_set)
+//                                     8 = game.net.action, 9 = game.equip.lookup, 10 = game.hit.damage,
+//                                     11 = game.equip.icon_rect, 12 = game.equip.icon_set,
+//                                     13 = game.hit.settle)
 // Strings are (ptr, len) pairs into the module's linear memory (read-only, copied by the host).
 #ifndef RMOD_WASM_H
 #define RMOD_WASM_H
@@ -159,12 +160,15 @@ RM_IMPORT("rm_call_next") extern int rm_call_next(int call_id);
 RM_IMPORT("rm_call_skip") extern int rm_call_skip(int call_id, int value);
 RM_IMPORT("rm_guest_call") extern int rm_guest_call(int addr, int a0, int a1, int a2, int a3);
 RM_IMPORT("rm_guest_call8") extern int rm_guest_call8(int addr, int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7);
-// P5: structured hit settlement context for the current game.hit.settle hook call. `out` points to >=25 x u32
-// (MUST be zeroed or filled fully by the host; layout below; 100 bytes):
+// P5: structured hit context for the current game.hit.damage / game.hit.settle / game.monster.apply hook call.
+// `out` points to >=31 x u32 (layout below; 124 bytes; host fills all used words):
 //  0 attacker, 1 attacker_is_player, 2 is_local, 3 target, 4 target_id, 5 part, 6 damage, 7 kind,
 //  8 hp_before, 9 hp_after, 10 hp_loss, 11 hp_known, 12 attack, 13 attack_number, 14 attack_kind, 15 attack_type,
 //  16 attack_shooter, 17 settle_id, 18 attack_instance_id, 19 hit_index, 20 contact_tick, 21 settle_tick,
-//  22 attacker_slot (i32), 23 motion_value (i32), 24 attribution (0 unknown/1 matched/2 ambiguous).
+//  22 attacker_slot (i32), 23 motion_value (i32), 24 attribution (0 unknown/1 matched/2 ambiguous),
+//  25 hp_confirmed, 26 settled, 27 positive, 28 aggregate, 29 pending_count, 30 pending (damage-stage flag).
+// game.hit.damage (0x29d6f8): pending per-hit context (hp_known/hp_confirmed=0, hp_* = 0, pending=1).
+// game.hit.settle (0x297ddc, alias of game.monster.apply; hooks only run when pending hits exist): confirmed HP.
 // Returns 1 on success, -1 on error.
 RM_IMPORT("rm_hit_context") extern int rm_hit_context(int call_id, unsigned int *out);
 RM_IMPORT("rm_guest_call_fp") extern int rm_guest_call_fp(int addr, const unsigned int *ints, int nints,

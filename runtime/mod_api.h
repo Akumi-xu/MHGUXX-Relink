@@ -74,7 +74,9 @@
 //   rm.mod_loaded(id) -> bool / rm.mod_version(id) -> string | nil      dependency & interop queries
 // Constants: rm.BEFORE, rm.AROUND, rm.AFTER, rm.REPLACE, rm.OVERRIDE (5th hook arg: allow REPLACE over an
 // existing Forge/port detour; otherwise REPLACE is refused and recorded as a conflict).
-// Points (Phase 2a): game.update, game.hit, game.monster.apply, game.monster.aggro, game.reaction.rank,
+// Points: game.update, game.hit, game.monster.apply, game.monster.aggro, game.reaction.rank, game.net.action,
+// game.equip.lookup, game.hit.damage (0x29d6f8, pending per-hit), game.hit.settle (0x297ddc apply, alias of
+// game.monster.apply; confirmed positive damage), game.equip.icon_rect, game.equip.icon_set.
 // game.net.action, game.equip.lookup; plus any recompiled function entry by address via rm.hook(addr, ...).
 // Patch overlay: non-overlap applies; identical bytes merge; differing bytes conflict (first writer kept,
 // recorded; RM_CONFLICT_PATCH_BYTES); removing a layer recomputes from original bytes + remaining layers.

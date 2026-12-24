@@ -119,7 +119,7 @@ GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
         addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x29D6F8u ||
-        addr == 0x760918u || addr == 0x76E6A8u) return dummy_fn;
+        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -135,10 +135,14 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
         }
     } else if (addr == 0x76E6A8u) {
         (void)c;
-    } else if (addr == 0x29D6F8u) {  // P5 settle original: enemy/part/damage/kind -> subtract damage from HP (+0x370)
+    } else if (addr == 0x29D6F8u) {  // P5 game.hit.damage original: accumulate damage (does NOT change HP)
+        ST32(0x1200D000u, LD32(0x1200D000u) + c->r[2]);
+    } else if (addr == 0x297DDCu) {  // P5 game.hit.settle / game.monster.apply original: apply pending damage to HP (+0x370)
         uint32_t en = c->r[0];
         uint32_t st = en && kernel_mapped(en + 0x1428u, 4) ? LD32(en + 0x1428u) : 0;
-        if (st && kernel_mapped(st + 0x370u, 4)) ST32(st + 0x370u, LD32(st + 0x370u) - c->r[2]);
+        uint32_t pend = LD32(0x1200D000u);
+        ST32(0x1200D000u, 0);
+        if (st && kernel_mapped(st + 0x370u, 4)) { uint32_t hp = LD32(st + 0x370u); ST32(st + 0x370u, hp > pend ? hp - pend : 0); }
     }
     else c->r[0] = 0xABCDu;
 }
@@ -660,26 +664,31 @@ static const char *LUA_FP =
     "end)\n";
 
 static const char *LUA_HIT_SETTLE =
-    "local before\n"
-    "rm.hook('game.hit.settle', rm.BEFORE, 0, function(call)\n"
+    "local before, prep\n"
+    "rm.hook('game.hit.damage', rm.BEFORE, 0, function(call)\n"
     "  before = rm.hit_context(call)\n"
     "  rm.call_set_arg(call, 2, 25)\n"
     "end)\n"
+    "rm.hook('game.hit.settle', rm.BEFORE, 0, function(call)\n"
+    "  prep = rm.hit_context(call)\n"
+    "end)\n"
     "rm.hook('game.hit.settle', rm.AFTER, 0, function(call)\n"
     "  local h = rm.hit_context(call)\n"
-    "  local b = before\n"
+    "  local p = prep\n"
     "  local v = 0\n"
-    "  if b.attacker == 0x12002000 and b.attacker_is_player and b.attacker_slot == 0 and b.is_local then v = v + 1 end\n"
-    "  if b.target == 0x12006000 and b.target_id == 1234 then v = v + 2 end\n"
-    "  if b.part == 3 and b.damage == 30 and b.kind == 2 then v = v + 4 end\n"
-    "  if b.attack == 0x12008000 and b.attack_number == 77 and b.motion_value == 45 then v = v + 8 end\n"
-    "  if b.attack_kind == 1 and b.attack_type == 0x12 then v = v + 16 end\n"
-    "  if b.hp_before == 100 and b.hp_after == 100 then v = v + 32 end\n"
-    "  if h.damage == 25 and h.hp_before == 100 and h.hp_after == 75 and h.hp_loss == 25 then v = v + 64 end\n"
-    "  if b.settle_id == h.settle_id and b.attack_instance_id > 0 and b.attack_instance_id == h.attack_instance_id then v = v + 128 end\n"
-    "  if b.hit_index == 1 and h.hit_index == 1 and h.contact_tick <= h.settle_tick then v = v + 256 end\n"
-    "  if b.attribution == 'matched' and h.attribution == 'matched' and b.hp_known and h.hp_known then v = v + 512 end\n"
+    "  if before and before.pending and not before.hp_known and before.hp_before == nil and before.hp_after == nil and before.hp_loss == nil and before.damage == 30 and before.attack == 0x12008000 and before.attack_number == 77 and before.motion_value == 45 and before.attack_kind == 1 and before.attack_type == 0x12 and before.attribution == 'matched' and before.hit_index == 0 and before.pending_count == 1 then v = v + 1 end\n"
+    "  if p and p.hp_known and not p.hp_confirmed and p.hp_before == 100 and p.hp_after == 100 and p.hp_loss == 0 and not p.positive and not p.settled and p.damage == 25 and p.attack == 0x12008000 and p.hit_index == 1 then v = v + 2 end\n"
+    "  if h.hp_known and h.hp_confirmed and h.hp_before == 100 and h.hp_after == 75 and h.hp_loss == 25 and h.positive and h.settled and not h.aggregate and h.pending_count == 1 and not h.pending then v = v + 4 end\n"
+    "  if h.attacker == 0x12002000 and h.attacker_is_player and h.attacker_slot == 0 and h.is_local and h.target == 0x12006000 and h.target_id == 1234 and h.part == 3 and h.damage == 25 and h.kind == 2 then v = v + 8 end\n"
+    "  if h.attack == 0x12008000 and h.attack_number == 77 and h.motion_value == 45 and h.attack_kind == 1 and h.attack_type == 0x12 and h.attack_shooter == 0 and h.attack_instance_id > 0 and h.hit_index == 1 and h.settle_id > 0 and p.settle_id == h.settle_id and h.contact_tick <= h.settle_tick then v = v + 16 end\n"
+    "  if h.attribution == 'matched' and h.hp_loss == 25 then v = v + 32 end\n"
     "  rm.call_set_result(call, v)\n"
+    "end)\n";
+
+static const char *LUA_HIT_ATTR =
+    "rm.hook('game.hit.settle', rm.AFTER, 0, function(call)\n"
+    "  local h = rm.hit_context(call)\n"
+    "  rm.notify('hit-attr', h.attribution .. ' atk=' .. tostring(h.attack) .. ' inst=' .. tostring(h.attack_instance_id) .. ' idx=' .. tostring(h.hit_index) .. ' hp=' .. tostring(h.hp_before) .. '/' .. tostring(h.hp_after) .. ' dmg=' .. tostring(h.damage))\n"
     "end)\n";
 
 static const char *LUA_SHARED =
@@ -721,10 +730,10 @@ static const char *LUA_SNAPSHOT =
     "  .. ' stale=' .. tostring(stale) .. ' old=' .. tostring(old) .. ' bad=' .. tostring(bad) .. ' ended=' .. tostring(ecur) .. ' err=' .. tostring(e)\n"
     "rm.notify('snapshot-test', msg)\n";
 
-static const char *LUA_HIT_ATTR =
+static const char *LUA_HIT_APPLY =
     "rm.hook('game.hit.settle', rm.AFTER, 0, function(call)\n"
     "  local h = rm.hit_context(call)\n"
-    "  rm.notify('hit-attr', h.attribution .. ' atk=' .. tostring(h.attack) .. ' inst=' .. tostring(h.attack_instance_id) .. ' idx=' .. tostring(h.hit_index) .. ' hp=' .. tostring(h.hp_before) .. '/' .. tostring(h.hp_after) .. ' dmg=' .. tostring(h.damage))\n"
+    "  rm.notify('hit-apply', h.attribution .. ' agg=' .. tostring(h.aggregate) .. ' pend=' .. tostring(h.pending_count) .. ' atk=' .. tostring(h.attack) .. ' idx=' .. tostring(h.hit_index) .. ' dmg=' .. tostring(h.damage) .. ' hp=' .. tostring(h.hp_before) .. '/' .. tostring(h.hp_after) .. ' loss=' .. tostring(h.hp_loss) .. ' pos=' .. tostring(h.positive) .. ' settled=' .. tostring(h.settled))\n"
     "end)\n";
 
 static const char *LUA_MEMTEST =
@@ -1992,10 +2001,14 @@ static void test_empty_rm_originals(void) {
     memset(&sc, 0, sizeof sc);
     sc.r[0] = 0x12006000; sc.r[1] = 3; sc.r[2] = 30; sc.r[3] = 2; sc.r[13] = 0x10000000;
     g_cur_cpu = &sc;
-    runtime_mod_hook_enter(&sc, 0x29d6f8u);  // no RM hook at the settle tracking point: original HP subtraction must run
+    runtime_mod_hook_enter(&sc, 0x29d6f8u);  // game.hit.damage original: accumulate (HP still 100)
+    CHECK(LD32(0x12007000 + 0x370) == 100u);
+    memset(&sc, 0, sizeof sc);
+    sc.r[0] = 0x12006000; sc.r[13] = 0x10000000;
+    runtime_mod_hook_enter(&sc, 0x297ddcu);  // game.hit.settle / apply original: HP subtraction must run
     g_cur_cpu = NULL;
     printf("noop game.hit.settle => hp %u (expected 70), originals=%d\n", LD32(0x12007000 + 0x370), g_original_calls);
-    CHECK(LD32(0x12007000 + 0x370) == 70u && g_original_calls == 3);
+    CHECK(LD32(0x12007000 + 0x370) == 70u && g_original_calls == 4);
     stop();
     // zero mods loaded at all: tracking is still enabled once runtime_mods_init runs
     start(NULL, 0);
@@ -2023,17 +2036,34 @@ static void test_hit_settle(void) {
     const char *ids[] = {"hit-settle-test"};
     start(ids, 1);
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
-    hit_call(0, 0x12008000, 0x12006000);  // game.hit: track attack -> target
+    // only game.hit.settle (+ damage) hooks are subscribed: game.update and game.hit have no hooks/events and must
+    // still run their originals (regression for the tracking-only early return)
+    g_original_calls = 0;
+    Cpu uc;
+    memset(&uc, 0, sizeof uc);
+    uc.r[0] = 5; uc.r[13] = 0x10000000;
+    g_cur_cpu = &uc;
+    runtime_mod_hook_enter(&uc, 0x5DA8FCu);
+    g_cur_cpu = NULL;
+    CHECK(uc.r[0] == 105u);
+    uint32_t hr = hit_call(0, 0x12008000, 0x12006000);  // game.hit original = 2*attack + target
+    CHECK(hr == (uint32_t)(2u * 0x12008000u + 0x12006000u));
+    CHECK(g_original_calls == 2);
     Cpu sc;
     memset(&sc, 0, sizeof sc);
     sc.r[0] = 0x12006000; sc.r[1] = 3; sc.r[2] = 30; sc.r[3] = 2; sc.r[13] = 0x10000000;
     g_cur_cpu = &sc;
-    runtime_mod_hook_enter(&sc, 0x29d6f8u);
+    runtime_mod_hook_enter(&sc, 0x29d6f8u);  // game.hit.damage: pending (BEFORE changes damage 30 -> 25)
+    uint32_t hp_mid = LD32(0x12007000 + 0x370);
+    memset(&sc, 0, sizeof sc);
+    sc.r[0] = 0x12006000; sc.r[13] = 0x10000000;
+    runtime_mod_hook_enter(&sc, 0x297ddcu);  // game.hit.settle: confirmed apply
     g_cur_cpu = NULL;
     uint32_t r = sc.r[0];
-    printf("hit-settle-test: result=%u (expected 1023), hp now=%u (expected 75), errors=%d\n", r, LD32(0x12007000 + 0x370),
-           runtime_mods_error_count("hit-settle-test"));
-    CHECK(r == 1023);
+    printf("hit-settle-test: result=%u (expected 63), hp_mid=%u (expected 100), hp now=%u (expected 75), errors=%d\n", r, hp_mid,
+           LD32(0x12007000 + 0x370), runtime_mods_error_count("hit-settle-test"));
+    CHECK(r == 63);
+    CHECK(hp_mid == 100u);
     CHECK(LD32(0x12007000 + 0x370) == 75u);
     CHECK(runtime_mods_error_count("hit-settle-test") == 0);
     stop();
@@ -2057,6 +2087,7 @@ static void test_shared_api(void) {
 
 static void hit_fake_setup(uint32_t attack, uint16_t num) {
     setup_fake_player();
+    ST32(0x1200D000u, 0);
     ST32(0x12006000 + 0x1428, 0x12007000);
     ST16(0x12007000 + 0x1b6, 1234);
     ST32(0x12007000 + 0x370, 100);
@@ -2068,14 +2099,26 @@ static void hit_fake_setup(uint32_t attack, uint16_t num) {
     ST8(attack + 0x3a, 0x12);
     ST32(attack + 0x70, 0);
 }
-static void hit_fake_settle_at(uint32_t target, uint32_t *out_result) {
+static void hit_fake_damage(uint32_t target, uint32_t damage) {
     Cpu sc;
     memset(&sc, 0, sizeof sc);
-    sc.r[0] = target; sc.r[1] = 3; sc.r[2] = 30; sc.r[3] = 2; sc.r[13] = 0x10000000;
+    sc.r[0] = target; sc.r[1] = 3; sc.r[2] = damage; sc.r[3] = 2; sc.r[13] = 0x10000000;
     g_cur_cpu = &sc;
-    runtime_mod_hook_enter(&sc, 0x29d6f8u);
+    runtime_mod_hook_enter(&sc, 0x29d6f8u);  // game.hit.damage: pending accumulation
+    g_cur_cpu = NULL;
+}
+static void hit_fake_apply(uint32_t target, uint32_t *out_result) {
+    Cpu sc;
+    memset(&sc, 0, sizeof sc);
+    sc.r[0] = target; sc.r[13] = 0x10000000;
+    g_cur_cpu = &sc;
+    runtime_mod_hook_enter(&sc, 0x297ddcu);  // game.hit.settle / game.monster.apply: HP applied here
     g_cur_cpu = NULL;
     if (out_result) *out_result = sc.r[0];
+}
+static void hit_fake_settle_at(uint32_t target, uint32_t *out_result) {
+    hit_fake_damage(target, 30);
+    hit_fake_apply(target, out_result);
 }
 static void hit_fake_settle(uint32_t attack, uint32_t *out_result) {
     hit_call(0, attack, 0x12006000);
@@ -2164,6 +2207,42 @@ static void test_hit_attribution(void) {
     CHECK(strstr(g_notice_text, " idx=1 hp=70/40 dmg=30") != NULL);
     CHECK(LD32(0x12007000 + 0x370) == 40u);
     CHECK(runtime_mods_error_count("hit-attr-test") == 0);
+    stop();
+}
+
+static void test_hit_apply_edges(void) {
+    printf("\n== P5 hit apply edges: aggregate (2 pending hits, no per-hit delta) / overkill (hp_loss < damage) ==\n");
+    const char *ids[] = {"hit-apply-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_fake_setup(0x12008C00, 90);
+    ST32(0x12008D00 + 0x0c, 0x12002000); ST16(0x12008D00 + 0x34, 91); ST16(0x12008D00 + 0x38, 60);
+    ST8(0x12008D00 + 0x6d, 1); ST8(0x12008D00 + 0x3a, 0x12); ST32(0x12008D00 + 0x70, 0);
+    hit_call(0, 0x12008C00, 0x12006000);
+    hit_call(0, 0x12008D00, 0x12006000);
+    hit_fake_damage(0x12006000, 10);
+    hit_fake_damage(0x12006000, 20);
+    printf("hit-apply aggregate before apply: hp=%u (expected 100)\n", LD32(0x12007000 + 0x370));
+    CHECK(LD32(0x12007000 + 0x370) == 100u);
+    g_notify_count = 0; g_notice_text[0] = 0;
+    hit_fake_apply(0x12006000, NULL);
+    printf("hit-apply aggregate: '%s' hp=%u errors=%d\n", g_notice_text, LD32(0x12007000 + 0x370), runtime_mods_error_count("hit-apply-test"));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "hit-apply"));
+    CHECK(strstr(g_notice_text, "ambiguous agg=true pend=2 atk=0 idx=0 dmg=30 hp=100/70 loss=30 pos=true settled=true") != NULL);
+    CHECK(LD32(0x12007000 + 0x370) == 70u);
+    // overkill: pending damage 50 against HP 20 -> hp_loss 20, damage 50, one matched hit
+    hit_fake_setup(0x12008E00, 92);
+    ST32(0x12007000 + 0x370, 20);
+    ST32(0x12007000 + 0x374, 20);
+    hit_call(0, 0x12008E00, 0x12006000);
+    hit_fake_damage(0x12006000, 50);
+    g_notify_count = 0; g_notice_text[0] = 0;
+    hit_fake_apply(0x12006000, NULL);
+    printf("hit-apply overkill: '%s' hp=%u errors=%d\n", g_notice_text, LD32(0x12007000 + 0x370), runtime_mods_error_count("hit-apply-test"));
+    CHECK(g_notify_count == 1);
+    CHECK(strstr(g_notice_text, "matched agg=false pend=1 atk=302026240 idx=1 dmg=50 hp=20/0 loss=20 pos=true settled=true") != NULL);
+    CHECK(LD32(0x12007000 + 0x370) == 0u);
+    CHECK(runtime_mods_error_count("hit-apply-test") == 0);
     stop();
 }
 
@@ -2618,6 +2697,7 @@ int main(int argc, char **argv) {
     mod("icon-rect-test", "", LUA_ICON_RECT);
     mod("snapshot-test", "", LUA_SNAPSHOT);
     mod("hit-attr-test", "", LUA_HIT_ATTR);
+    mod("hit-apply-test", "", LUA_HIT_APPLY);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -2665,6 +2745,7 @@ int main(int argc, char **argv) {
     test_hit_settle();
     test_hit_context_backends();
     test_hit_attribution();
+    test_hit_apply_edges();
     test_icon_hook();
     test_shared_api();
     test_snapshot_helper();
