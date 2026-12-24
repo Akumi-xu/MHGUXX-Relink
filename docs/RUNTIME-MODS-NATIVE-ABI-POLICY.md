@@ -143,6 +143,17 @@ args 按函数声明顺序传入 0–32 个 RM_GUEST_U32、RM_GUEST_F32 或 RM_G
 宿主使用 CPU 副本并恢复被参数覆盖的栈字，函数本身的游戏内存写入仍然生效。
 成功返回 0 并填写 r0，参数、目标或栈无效返回 -1 且不调用目标。旧 guest_call 和 guest_call_fp 仍限制为 8 个整数字。
 
+## 独立导出 rm_native_guest_call_fp_ex v1
+
+```c
+int rm_native_guest_call_fp_ex(const RmHostApi *, RmGuestCall *, RmGuestFpResult *);
+```
+
+沿用 rm_native_guest_call_ex 的输入和调用约束。调用方设置第三个参数的 size、version=1、
+kind=RM_GUEST_F32 或 RM_GUEST_F64，count=1 至 4，按实际标量或同构浮点聚合返回类型选取。
+成功时从同一次调用返回 r0 和 s0 起连续 count 个 float 或 d0 起连续 count 个 double。
+仅写请求的元素。无效输出描述返回 -1，不执行目标。该接口不推断类型，不处理隐藏结构返回指针或混合类型结构。
+
 ## 立即可用（不改 v17 的过渡做法）
 
 在 v18 基础设施落地前，本次 4 项能力也可先做 **纯导出 + 版本化结构**（不动 `RmHostApi`）：

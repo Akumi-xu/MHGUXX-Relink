@@ -118,7 +118,7 @@ static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
-        addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x22010cu || addr == 0x29D6F8u ||
+        addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x22010cu || addr == 0x220110u || addr == 0x29D6F8u ||
         addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u) return dummy_fn;
     return NULL;
 }
@@ -161,6 +161,13 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == 0x220000u) c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3] + LD32(c->r[13]) + LD32(c->r[13] + 4) + LD32(c->r[13] + 8) + LD32(c->r[13] + 12);
     else if (c->pc == 0x220100u) { c->r[0] += 1u; c->v.f[0] += 0.5f; }                                 // (int, float s0) -> r0, s0
     else if (c->pc == 0x220104u) { c->r[0] += 3u; c->v.df[0] *= 2.0; }                                 // (int, double d0) -> r0, d0
+    else if (c->pc == 0x220110u) {
+        for (unsigned i = 0; i < 4; i++) {
+            if (c->r[0] == 1) c->v.f[i] = (float)i - 1.25f;
+            else c->v.df[i] = (double)i + 0.125;
+        }
+        c->r[0] = 123;
+    }
     else if (c->pc == 0x22010cu) {
         uint32_t sp = c->r[13];
         int ok = !(sp & 15) && c->r[3] == 4 && LD32(sp) == 5 && LD32(sp+16) == 9;

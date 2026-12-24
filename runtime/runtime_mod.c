@@ -3581,7 +3581,8 @@ static int n_guest_call(const RmHostApi *api, uint32_t addr, const uint32_t *arg
 // before writing guest memory. VFP doubles require an even pair of S slots;
 // a later float may backfill a single hole until the first VFP spill.
 static int native_guest_invoke(const RmHostApi *api, RmGuestCall *call, Cpu *tmp) {
-    if (!g_native_running || g_native_running->native_api != api || !call ||
+    RmMod *mod = native_api_mod(api);
+    if (!mod || !mod->active || !mod->is_native || mod->native_api != api || !call ||
         call->size < sizeof *call || call->version != 1 || call->reserved ||
         call->argc > RM_GUEST_ARG_MAX || (call->argc && !call->args) ||
         call->addr >= HLE_BASE || !dispatch_lookup(call->addr)) return -1;
@@ -3628,6 +3629,18 @@ static int native_guest_invoke(const RmHostApi *api, RmGuestCall *call, Cpu *tmp
 RM_NATIVE_EXPORT int rm_native_guest_call_ex(const RmHostApi *api, RmGuestCall *call) {
     Cpu tmp;
     return native_guest_invoke(api, call, &tmp);
+}
+
+RM_NATIVE_EXPORT int rm_native_guest_call_fp_ex(const RmHostApi *api, RmGuestCall *call, RmGuestFpResult *out) {
+    if (!out || out->size < sizeof *out || out->version != 1 || out->count < 1 || out->count > 4 ||
+        (out->kind != RM_GUEST_F32 && out->kind != RM_GUEST_F64)) return -1;
+    Cpu tmp;
+    if (native_guest_invoke(api, call, &tmp)) return -1;
+    if (out->kind == RM_GUEST_F32)
+        memcpy(out->values.f32, tmp.v.f, out->count * sizeof(float));
+    else
+        memcpy(out->values.f64, tmp.v.df, out->count * sizeof(double));
+    return 0;
 }
 
 static uint32_t n_guest_alloc(const RmHostApi *api, uint32_t size) {

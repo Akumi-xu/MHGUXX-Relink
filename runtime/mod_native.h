@@ -128,6 +128,14 @@ typedef struct {
 } RmGuestCall;
 typedef int (*RmGuestCallExFn)(const RmHostApi *, RmGuestCall *);
 
+// Optional rm_native_guest_call_fp_ex. Describe the actual hard-float
+// return type (one scalar or a homogeneous aggregate of up to four).
+typedef struct {
+    uint32_t size, version, kind, count;
+    union { float f32[4]; double f64[4]; } values;
+} RmGuestFpResult;
+typedef int (*RmGuestCallFpExFn)(const RmHostApi *, RmGuestCall *, RmGuestFpResult *);
+
 // Action row callback (F1 confirm on a setting_action row).
 typedef void (*RmActionFn)(const RmHostApi *api, void *user);
 
