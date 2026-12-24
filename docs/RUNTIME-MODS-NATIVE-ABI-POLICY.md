@@ -73,6 +73,24 @@
    `hook_add_vtable`（追加/导出）；HUD 用新导出或 v18 末尾字段，不动 `RmUiOps` 旧成员。实现前先在 issue/PR 里列
    出精确签名与测试用例，避免边写边改 ABI。
 
+### Native 浮点 Hook 独立导出 v1
+
+```c
+int rm_native_call_f32_get(const RmHostApi *, RmCallHandle *, RmF32 *);
+int rm_native_call_f32_set(const RmHostApi *, RmCallHandle *, const RmF32 *);
+int rm_native_call_f64_get(const RmHostApi *, RmCallHandle *, RmF64 *);
+int rm_native_call_f64_set(const RmHostApi *, RmCallHandle *, const RmF64 *);
+```
+
+按名称从宿主动态解析。传入当前函数 Hook 的 api 和 call，结构填写 size、version=1、target、index。
+成功返回 0，非法版本、短结构、无效阶段或索引返回 -1。指令 Hook 不在范围内。
+
+- RM_FP_ARGUMENT 使用物理槽 s0–s15 或 d0–d7。两种视图重叠，混合签名由插件按 AAPCS-VFP 计算槽位。
+  在 BEFORE、REPLACE 和 AROUND 调用 next 之前可读写。该接口不访问栈或软浮点参数。
+- RM_FP_RESULT 使用索引 0。在 AFTER 和 next 后读写。REPLACE 或省略 next 的 AROUND 可直接写结果。
+  next 的重复调用恢复首次返回的 d0（包含 s0 和 s1），不会再次执行原函数。修改结果应在最后一次 next 后进行。
+- 测试见 tests/native_test_mod.c。覆盖负零位模式、浮点槽别名、阶段和边界、短路及重复 next。
+
 ## 落地顺序（建议 PR 拆分）
 
 1. **先落 ABI 基础设施（独立 PR）**：v17 冻结文档 + `mod.ini native_abi_min/max`/导出声明 + 宿主 v17/v13 视图 +

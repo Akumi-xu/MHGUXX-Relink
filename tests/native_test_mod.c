@@ -4,17 +4,57 @@
 
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#define RESOLVE(name) GetProcAddress(GetModuleHandleW(NULL), name)
+#else
+#include <dlfcn.h>
+#define RESOLVE(name) dlsym(RTLD_DEFAULT, name)
+#endif
+static RmF32GetFn get32;
+static RmF32SetFn set32;
+static RmF64GetFn get64;
+static RmF64SetFn set64;
 static const RmHostApi *g_api;
 
 static void on_before(RmCallHandle *call, const RmHostApi *api, void *user) {
     (void)user;
+    RmF32 f = {sizeof f, 1, RM_FP_ARGUMENT, 15, -0.0f};
+    RmF64 d = {sizeof d, 1, RM_FP_ARGUMENT, 7, 3.5};
+    if (set32(api, call, &f) || get64(api, call, &d)) return;
+    uint64_t bits;
+    memcpy(&bits, &d.value, sizeof bits);
+    if (bits != UINT64_C(0x8000000000000000)) return;
+    f.index = 16;
+    d.index = 8;
+    if (!set32(api, call, &f) || !get64(api, call, &d)) return;
+    f.index = 0;
+    f.target = RM_FP_RESULT;
+    if (!get32(api, call, &f)) return;
+    d.index = 0;
+    d.value = 3.5;
+    if (set64(api, call, &d)) return;
     uint32_t v = 0;
     if (api->call_arg(api, call, 2, &v) == 0) api->call_set_arg(api, call, 2, v + 4);
 }
 
 static void on_around(RmCallHandle *call, const RmHostApi *api, void *user) {
     (void)user;
+    RmF64 d = {sizeof d, 1, RM_FP_ARGUMENT, 0, 0};
+    if (get64(api, call, &d) || d.value != 3.5) return;
+    d.target = RM_FP_RESULT;
+    uint32_t tag = 0;
+    if (api->call_arg(api, call, 0, &tag)) return;
+    if (tag == 99) {
+        d.value = 9.0;
+        set64(api, call, &d);
+        api->call_skip(api, call, 88);
+        return;
+    }
     if (api->call_next(api, call) == 0) {
+        if (get64(api, call, &d) || d.value != 7.0) return;
+        d.value = -1.0;
+        if (set64(api, call, &d) || api->call_next(api, call) || get64(api, call, &d) || d.value != 7.0) return;
         uint32_t r = 0;
         if (api->call_result(api, call, &r) == 0) api->call_set_result(api, call, r + 10);
     }
@@ -22,6 +62,15 @@ static void on_around(RmCallHandle *call, const RmHostApi *api, void *user) {
 
 static void on_after(RmCallHandle *call, const RmHostApi *api, void *user) {
     (void)user;
+    RmF32 f = {sizeof f, 1, RM_FP_RESULT, 0, 0};
+    RmF64 d = {sizeof d, 1, RM_FP_RESULT, 0, 0};
+    if (get64(api, call, &d) || (d.value != 7.0 && d.value != 9.0)) return;
+    f.value = (float)d.value + 0.25f;
+    if (set32(api, call, &f)) return;
+    f.value = 0;
+    if (get32(api, call, &f) || f.value != (float)d.value + 0.25f) return;
+    f.target = RM_FP_ARGUMENT;
+    if (!set32(api, call, &f)) return;
     uint32_t r = 0;
     if (api->call_result(api, call, &r) == 0) api->call_set_result(api, call, r + 1);
 }
@@ -38,6 +87,11 @@ static void on_event(const RmHostApi *api, void *user, const char *name, double 
 }
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
+    get32 = (RmF32GetFn)RESOLVE("rm_native_call_f32_get");
+    set32 = (RmF32SetFn)RESOLVE("rm_native_call_f32_set");
+    get64 = (RmF64GetFn)RESOLVE("rm_native_call_f64_get");
+    set64 = (RmF64SetFn)RESOLVE("rm_native_call_f64_set");
+    if (!get32 || !set32 || !get64 || !set64) return 1;
     g_api = api;
     if (!api || api->size < sizeof(RmHostApi) || api->version != RM_NATIVE_API_VERSION) return 1;
     // Dependency ordering: the host must have loaded dep-lib before this native mod's init.

@@ -131,6 +131,7 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
         runtime_mod_hook_enter(&nested, addr);
         c->r[14] = 0; // the terminal may clobber LR
     }
+    if (addr == 0x370968u) c->v.df[0] *= 2.0;
     if (addr == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
     else if (addr == 0x5DA8FCu) c->r[0] += 100u;
     else if (addr == 0x3FF308u) c->r[0] += 100u;
@@ -1387,6 +1388,11 @@ static void test_native(void) {
     printf("native+Lua hit(5,3,2) => %u (expected 41), originals=%d\n", r, g_original_calls);
     CHECK(r == 41);
     CHECK(g_original_calls == 1);
+    Cpu fp = {0};
+    fp.r[0] = 99;
+    fp.r[13] = 0x10000000u;
+    runtime_mod_hook_enter(&fp, 0x370968u);
+    CHECK(fp.v.f[0] == 9.25f && g_original_calls == 1);
     // native action row calls the C callback (RmActionFn)
     g_notify_count = 0;
     rm_ui_activate("rm.native-test.native_ping");

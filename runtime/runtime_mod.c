@@ -112,6 +112,7 @@ struct RmCall {
     RmHook *replace;
     struct { RmMod *writer; RmMod *reader; uint32_t value; } track[9];  // args 0..7, result 8 (hook write merge/conflict)
     int terminal_done;
+    int instruction_hook;
     int insn_skip;
     uint32_t insn_next_pc;
     int replace_run;
@@ -121,6 +122,7 @@ struct RmCall {
         int idx;
         int next_called;
         uint32_t cached;
+        uint64_t cached_d0;
     } frames[RM_MAX_AROUND];
     int nframes;
 };
@@ -1438,6 +1440,7 @@ static uint32_t runtime_mod_insn_run(Cpu *c, uint32_t pc, int phase) {
     call.active = 1;
     call.id = ++H->next_call_id;
     call.addr = pc;
+    call.instruction_hook = 1;
     call.cpu = c;
     call.entry_sp = c->r[13];
     call.entry_lr = c->r[14];
@@ -2490,6 +2493,7 @@ static int call_next_impl(RmCall *c) {
     int fi = c->nframes - 1;
     if (c->frames[fi].next_called) {
         c->result = c->frames[fi].cached;
+        c->cpu->v.d[0] = c->frames[fi].cached_d0;
         return 0;
     }
     c->frames[fi].next_called = 1;
@@ -2504,6 +2508,7 @@ static int call_next_impl(RmCall *c) {
     invoke_around(c, c->frames[fi].idx + 1);
     H->next_depth--;
     c->frames[fi].cached = c->result;
+    c->frames[fi].cached_d0 = c->cpu->v.d[0];
     H->lua_call = saved_lua;
     c->cur_mod = saved_mod;
     c->cur_phase = saved_phase;
@@ -3728,6 +3733,55 @@ static int n_call_set_result(const RmHostApi *api, RmCallHandle *h, uint32_t val
     call_note_write(c, m, 8, value);
     return 0;
 }
+// Arguments are live until the terminal runs. AROUND may also supply a
+// result directly by omitting call_next. Both views alias the same VFP bank.
+static Cpu *native_fp_slot(const RmHostApi *api, RmCallHandle *h, uint32_t target, uint32_t index,
+                           uint32_t limit, int writing) {
+    if (H->call_depth <= 0 || (void *)H->call_stack[H->call_depth-1] != (void *)h) return NULL;
+    RmCall *c = native_call_ctx(api, h);
+    if (!c || c->instruction_hook || c->cur_mod->native_api != api || g_native_running != c->cur_mod) return NULL;
+    int around = c->cur_phase == RM_HOOK_AROUND;
+    int next = around && c->nframes && c->frames[c->nframes-1].next_called;
+    if (target == RM_FP_ARGUMENT && index < limit && !next &&
+        (around || c->cur_phase == RM_HOOK_BEFORE || c->cur_phase == RM_HOOK_REPLACE)) return c->cpu;
+    if (target == RM_FP_RESULT && index == 0 &&
+        (c->cur_phase == RM_HOOK_AFTER || next || (writing && (around || c->cur_phase == RM_HOOK_REPLACE))))
+        return c->cpu;
+    return NULL;
+}
+
+RM_NATIVE_EXPORT int rm_native_call_f32_get(const RmHostApi *api, RmCallHandle *h, RmF32 *v) {
+    if (!v || v->size < sizeof *v || v->version != 1) return -1;
+    Cpu *cpu = native_fp_slot(api, h, v->target, v->index, 16, 0);
+    if (!cpu) return -1;
+    memcpy(&v->value, &cpu->v.f[v->index], sizeof v->value);
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_call_f32_set(const RmHostApi *api, RmCallHandle *h, const RmF32 *v) {
+    if (!v || v->size < sizeof *v || v->version != 1) return -1;
+    Cpu *cpu = native_fp_slot(api, h, v->target, v->index, 16, 1);
+    if (!cpu) return -1;
+    memcpy(&cpu->v.f[v->index], &v->value, sizeof v->value);
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_call_f64_get(const RmHostApi *api, RmCallHandle *h, RmF64 *v) {
+    if (!v || v->size < sizeof *v || v->version != 1) return -1;
+    Cpu *cpu = native_fp_slot(api, h, v->target, v->index, 8, 0);
+    if (!cpu) return -1;
+    memcpy(&v->value, &cpu->v.df[v->index], sizeof v->value);
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_call_f64_set(const RmHostApi *api, RmCallHandle *h, const RmF64 *v) {
+    if (!v || v->size < sizeof *v || v->version != 1) return -1;
+    Cpu *cpu = native_fp_slot(api, h, v->target, v->index, 8, 1);
+    if (!cpu) return -1;
+    memcpy(&cpu->v.df[v->index], &v->value, sizeof v->value);
+    return 0;
+}
+
 static int n_hit_context(const RmHostApi *api, RmCallHandle *h, RmHitInfo *out) {
     RmCall *c = native_call_ctx(api, h);
     RmMod *m = native_api_mod(api);
