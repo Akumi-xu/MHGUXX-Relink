@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4 装备详情/属性字段实测（2026-12-24 目标轮 4）**：实机打开装备详情（`PLUS→RIGHT→DOWN→A`）显示 基础武器 真名·麦里特塞盖尔/LV3/攻击 330/会心 0%/3 孔/防御 +60；getter 覆盖实验（`scripts/real/mods/stat-override`）发现 `vt+0x98`（entry+0x15）控制**属性行**（置 50 → 出现“属性 调和 0”）；`vt+0x30`(+8)/`vt+0xa0`(+a) 覆盖与直接 poke entry +8/+a/+18/+14 均未改变 UI 的 330/+60 → 330/60 另有来源（等级/强化表或 UI 缓存，待“首次打开前 poke/换武器”确认）；名称 +0xbc、描述 +0xc0、稀有度 +0x1c、价格 +0x20 已确认。
 - **M4 原生名称覆盖实机通过（2026-12-24）**：
   - 真实武器条目 = C++ 对象：`entry+0`=vtable（`0x1939a4c`），`+4`=id；getter 映射（`+0x1c` 稀有度、`+0x20` 价格、`+0x30` 攻击候选 +0x8 等）；名称方法 **vtable +0xbc = 0x326dd8**（`r0=entry` → 指针 → UTF-8 名称），描述 **+0xc0**（带 `<CNTR><COL>` 富文本）；`0x326c48`（+0x3c）返回武器树/基础名（“宝镰之金属器”）。
   - `sdk/runtime-mod/lib/content.lua`：修复 `slot_like` 把 vtable 指针误判为 slot 的问题（`base+4 == base_id` 时 direct）；`register_weapon{name=...}` 对克隆对象安装 +0xbc AFTER 钩子，返回 `guest_alloc` 的 UTF-8 名。
