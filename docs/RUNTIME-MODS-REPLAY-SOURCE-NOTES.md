@@ -123,3 +123,7 @@ JOINT_STRIDE = 0xa0, JOINT_WORLD = 0x10,
   - 说明：这些是**录制期 NVN 绑定/参数地址**（guest 地址，0x6f… 区），与模型资源的 `+0x8c/+0x90/+0x9c` 计数分开；下一步可在
     同一 draw 上读取 VB/IB 内存（`rm.guest_read_bytes` 或 host 侧）并与 `f_dbe9c8` 内的模型调用关联，进而暴露给 mods 做
     VB/IB 读写（M5-4）。目前只是调试日志，不是对外 API。
+
+- **M5-4 只读/可写 API 落地（目标轮 18，run62/63）**：`cmdbuf.c` draw 录制 → `rm_nvn_draw_note`（last + 16 环）→ Lua
+  `rm.nvn_draw()`/`rm.nvn_draws(n)`；实机模型 draw `elements-basevertex lr=dc03a0 count=118 ib=0x6fd20060 vb=8`，`guest_read_bytes`
+  读出索引 `0000010002000300...` 与顶点浮点 `-64.0f...`；相同字节写回 `guest_write_bytes` 再读一致（安全写验证）；无头 **551 checks**。

@@ -4909,6 +4909,46 @@ void runtime_mods_frame(float dt) {
 
 // ----------------------------------------------------------------------------- introspection
 
+// ---- M5-4: last NVN draw snapshot (cmdbuf.c draw_trace -> here; Lua rm.nvn_draw) -------------------------------
+static RmNvnDrawInfo g_nvn_draw;
+static RmNvnDrawInfo g_nvn_ring[RM_NVN_DRAW_RING];
+static int g_nvn_ring_n, g_nvn_ring_next;
+static uint32_t g_nvn_gen;
+void rm_nvn_draw_note(const char *what, uint32_t lr, uint32_t count, uint64_t index_buffer,
+                      const uint64_t *vb_addr, const uint64_t *vb_size, int vb_count) {
+    if (vb_count < 0) vb_count = 0;
+    if (vb_count > 8) vb_count = 8;
+    RmNvnDrawInfo d;
+    memset(&d, 0, sizeof d);
+    if (what) snprintf(d.what, sizeof d.what, "%s", what);
+    d.lr = lr, d.count = count, d.index_buffer = index_buffer, d.vb_count = (uint32_t)vb_count;
+    for (int i = 0; i < 8; i++) {
+        d.vb_addr[i] = i < vb_count ? vb_addr[i] : 0;
+        d.vb_size[i] = i < vb_count ? vb_size[i] : 0;
+    }
+    d.generation = ++g_nvn_gen;
+    g_nvn_draw = d;
+    g_nvn_ring[g_nvn_ring_next] = d;
+    g_nvn_ring_next = (g_nvn_ring_next + 1) % RM_NVN_DRAW_RING;
+    if (g_nvn_ring_n < RM_NVN_DRAW_RING) g_nvn_ring_n++;
+}
+int rm_nvn_draw_get(RmNvnDrawInfo *out) {
+    if (!out || !g_nvn_draw.generation) return 0;
+    *out = g_nvn_draw;
+    return 1;
+}
+int rm_nvn_draws(RmNvnDrawInfo *out, int max) {
+    if (!out || max <= 0) return 0;
+    if (max > RM_NVN_DRAW_RING) max = RM_NVN_DRAW_RING;
+    if (max > g_nvn_ring_n) max = g_nvn_ring_n;
+    for (int i = 0; i < max; i++) {
+        int slot = (g_nvn_ring_next - 1 - i + RM_NVN_DRAW_RING) % RM_NVN_DRAW_RING;
+        out[i] = g_nvn_ring[slot];
+    }
+    return max;
+}
+void rm_nvn_draw_clear(void) { memset(&g_nvn_draw, 0, sizeof g_nvn_draw); memset(g_nvn_ring, 0, sizeof g_nvn_ring); g_nvn_ring_n = g_nvn_ring_next = 0; g_nvn_gen = 0; }
+
 int runtime_mods_loaded_count(void) {
     int n = 0;
     for (int i = 0; i < H->nmods; i++) if (H->mods[i]->active) n++;

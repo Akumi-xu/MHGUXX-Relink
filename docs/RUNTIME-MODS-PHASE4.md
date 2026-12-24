@@ -67,6 +67,10 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M5-4 VB/IB 读写 API 实机（目标轮 18，run62/63）**：`rm.nvn_draw()`/`rm.nvn_draws(n)` 暴露最近 16 次 NVN draw 的
+  `index_buffer`/`vb{address,size}`（`cmdbuf.c` 绑定影子 + RAM 环）；实机读到模型 draw `elements-basevertex count=118/376` 的索引
+  `0000010002000300...` 与顶点 `-64.0f...`；`guest_write_bytes` 写回相同字节后读回一致；无头 **551 checks**、valgrind **471/0**；探针
+  `scripts/real/mods/nvn-read`。
 - **M5-4 NVN VB/IB 只读追踪（目标轮 17，run56/57）**：`cmdbuf.c` 增 `NvnCmdBuf.vb_addr/vb_size` 影子 + `MHGU_NVN_DRAW_VB=1`；run57 记录 UI/模型 draw 的 `(LR, ib, count, vb0, vb1)`（模型：`elements-basevertex` count=118 ib=0x6fea0060 vb0=0x6fe10120:524096）；为调试日志，下一步关联模型 draw 并暴露读写接口。
 - **M4-3 图标调用链（目标轮 16，run54/55）**：`icon_rect` 仅由 `icon_set`(0x76e6a8, caller 0x76e6dc) 调用；流程
   `icon_set(ui,slot,element,kind,value)` → `icon_rect` → `f_746f84(ui+0x24,slot,element,rect)`；装备详情调用 `kind=4 value=7`（ui=0xc3c5b00, slot=6, element=2），菜单 `kind=17 value=0..8`。

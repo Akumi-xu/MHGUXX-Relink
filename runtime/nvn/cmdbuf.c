@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "nvn.h"
+#include "../runtime_mod.h"
 
 #define JUMP_RESERVE (sizeof(CmdRec) + 8)
 
@@ -385,16 +386,22 @@ NVN(nvnCommandBufferDiscardDepthStencil) { (void)c; NVN_NOOP(); }
 // (debug/research) MHGU_NVN_DRAW_TRACE=1: log the first call of each distinct guest caller (LR) that emits a draw,
 // with its mode/type/count/index-buffer arguments: locates the game's model draw functions for RM model hooks.
 static void draw_trace(Cpu *c, const char *what, NvnArgs *na) {
-    static int enabled = -1;
-    if (enabled < 0) enabled = getenv("MHGU_NVN_DRAW_TRACE") ? 1 : 0;
-    if (!enabled) return;
     static uint32_t seen[256];
     static int nseen, total;
     uint32_t lr = c->r[14];
+    NvnCmdBuf *cb = cb_of(na->x[0]);
+    // M5-4: always publish the last draw's index/vertex-buffer arguments (rm.nvn_draw), independent of the env trace.
+    {
+        uint64_t ib = what[0] == 'a' ? 0 : na->x[4];  // arrays* have no index-buffer argument
+        static const uint64_t zero8[8];
+        rm_nvn_draw_note(what, lr, (uint32_t)na->x[3], ib, cb ? cb->vb_addr : zero8, cb ? cb->vb_size : zero8, 8);
+    }
+    static int enabled = -1;
+    if (enabled < 0) enabled = getenv("MHGU_NVN_DRAW_TRACE") ? 1 : 0;
+    if (!enabled) return;
     total++;
     int all = getenv("MHGU_NVN_DRAW_TRACE_ALL") != NULL;
     if ((total % 2000) == 1) LOG("[nvndraw] #%d %s lr=%08x r0=%08x r1=%08x r2=%08x r3=%08x x4=%08x\n", total, what, lr, c->r[0], c->r[1], c->r[2], c->r[3], (uint32_t)na->x[4]);
-    NvnCmdBuf *cb = cb_of(na->x[0]);
     // MHGU_NVN_DRAW_VB=1: log each distinct (LR, index-buffer, VB0, VB1) draw once: read-only VB/IB addresses for M5-4.
     static int vb_enabled = -1;
     if (vb_enabled < 0) vb_enabled = getenv("MHGU_NVN_DRAW_VB") ? 1 : 0;
