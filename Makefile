@@ -12,7 +12,6 @@ PLATFORM := windows
 else
 PLATFORM := linux
 endif
-ALL_MODS :=
 ANDROID  := $(filter android,$(PLATFORM))
 OHOS     := $(filter ohos ohos-x86_64,$(PLATFORM))
 ABI      ?= arm64-v8a
@@ -346,7 +345,7 @@ RT_CXX   += $(O)/rt/nvn/vulkan/ns_dlopen.o $(if $(filter arm64-v8a,$(ABI)),$(O)/
 endif
 endif
 
-all: $(EXE) $(if $(strip $(GEN_SRC)),$(GAMELIB)) $(UPDATER) $(if $(filter windows,$(PLATFORM)),bundle) $(ALL_MODS) \
+all: $(EXE) $(if $(strip $(GEN_SRC)),$(GAMELIB)) $(UPDATER) $(if $(filter windows,$(PLATFORM)),bundle) $(if $(filter windows,$(PLATFORM)),eden-browser) \
      $(if $(ANDROID),apk,data licenses pipelist cjkfont)
 
 # Host-only INI/settings regression test: no game dump or generated code required.
@@ -909,7 +908,6 @@ EDEN_MOD_OUT := $(B)/runtime_mods/eden-browser
 EDEN_MOD_OBJ := $(O)/eden-browser
 EDEN_MOD_DLL := $(EDEN_MOD_OUT)/eden-browser.dll
 EDEN_MOD_SRC := extras/eden-browser
-ALL_MODS += eden-browser
 $(EDEN_MOD_OBJ)/browser.o: $(EDEN_MOD_SRC)/browser.c $(EDEN_MOD_SRC)/bridge.h $(wildcard runtime/*.h runtime/net/*.h) | $(EDEN_MOD_OBJ)
 	$(CC) -O2 -Wall -Wextra -Iruntime -c $< -o $@
 $(EDEN_MOD_OBJ)/pages.o: $(EDEN_MOD_SRC)/pages.c $(EDEN_MOD_SRC)/pages.h $(EDEN_MOD_SRC)/bridge.h $(wildcard runtime/*.h runtime/net/*.h) | $(EDEN_MOD_OBJ)

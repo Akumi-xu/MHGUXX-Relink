@@ -160,3 +160,12 @@ if (snapshot && snapshot(&s) == 0) {
   `-list-max 48 -list-search-max 12` 开放更多（`writeHubs` 按 60KB 应答裁剪，mod 列表大时自动截尾）。
 - Windows CI 将验证 `eden-browser` 目标在 MSYS2/UCRT64 clang 下构建；本机不能跑 Windows DLL，Eden 房间/来源标签/扩展分页
   的最终实机仍以作者 0.6.1 Windows 测试为准（0.6.1 README 已记录 128 模拟集会所 22 页通过）。
+
+### 目标轮 18 收尾（2026-12-24）
+
+- 修复 `all:` 对 `eden-browser` 的依赖（先前 `ALL_MODS +=` 在 `all:` 之后才定义，make 展开时为空，Windows 日志里没有
+  eden 构建）；现直接写 `$(if $(filter windows,$(PLATFORM)),eden-browser)`。
+- 用 `make PLATFORM=windows B=/tmp/edenbuild O=/tmp/edenobj CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ eden-browser`
+  实测：`eden-browser.dll` 254,464 B、`mod.ini` 复制到位、`rmod_check` 0/0；`make -pn PLATFORM=windows` 的 `all:` 已含 `eden-browser`。
+- 新一轮 Windows CI 验证 `all` 真正构建 eden-browser 与符号守卫（`found` 255 容量；run `51581896790` 已证明主机 23/23 + 9/9 与
+  `S` 扩展前缀兼容，但那次尚未包含 eden 目标）。

@@ -5,7 +5,11 @@ Relink maintainer, 2026-12-24; sha256 of the bundle `31f6b7ed17976c347b74e003643
 The author's `README.txt` is kept unchanged; this note covers the integration into Relink.
 
 - `make` on Windows (`PLATFORM=windows`, MSYS2 UCRT64 clang) builds `build/runtime_mods/eden-browser/eden-browser.dll`
-  and copies `mod.ini` there (target `eden-browser`, pulled in by `all` on Windows).
+  and copies `mod.ini` there (target `eden-browser`, explicitly in `all` on Windows: `$(if $(filter windows,$(PLATFORM)),eden-browser)`).
+  Validated in this tree with `make PLATFORM=windows B=/tmp/edenbuild O=/tmp/edenobj CC=x86_64-w64-mingw32-gcc
+  CXX=x86_64-w64-mingw32-g++ eden-browser` (DLL 254,464 B, `rmod_check` 0/0); Windows CI rebuilds it. Note: the first
+  Windows run `51581896790` succeeded for the host but the target was not yet in `all` (Make variable expansion order); fixed
+  and re-dispatched.
 - `runtime/runtime_mods_init` auto-enables `eden-browser` when `runtime_mods/eden-browser/` exists and is not already
   listed in `enabled.txt` (deduplicated); `MHGU_NO_BUILTIN_EDEN=1` or removing the folder disables it. Existing user
   `enabled.txt` files keep working.
