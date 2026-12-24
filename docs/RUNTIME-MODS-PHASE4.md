@@ -67,6 +67,9 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **Native ABI 兼容基础设施（2026-12-24）**：`RmHostApi` v17 冻结；宿主提供 v17(992B)/v13(944B) 视图 + `native_abi_min/max`
+  声明（manifest/导出）+ 未声明 v17→v13 回退 + 无交集明确报错；`tests/native_abi_mod.c` 夹具实机 run78/79：v13/v17/默认/v13-legacy
+  全部加载、v18-only 明确拒绝（5 loaded, 1 failed）；`make ci` 551、valgrind 471/0。详见 `RUNTIME-MODS-NATIVE-ABI-POLICY.md`。
 - **M4-3 图标（目标轮 23，run73）**：hook `f_76104c`/`f_74700c`：LS 流程 `f_76104c` 未被调用；`f_74700c` 是颜色 setter（r3=ARGB），
   非图标纹理；`icon_set kind=4 value=7` 仍只有一次。可见图标 texture/UV 仍未捕获（GS 流程走 `f_76e810` 的 `r5!=0x16` 分支），
   下一轮对比 LS vs GS 的 `f_76e810/f_760e90/f_74700c` 调用差异或走 ARC 资源路线。
