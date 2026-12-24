@@ -10,7 +10,7 @@
 - WASM/native 硬浮点 + 共享 KV：`1a19609` → run [51522964231](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51522964231) **success**（454/0 ×2）。
 - native ABI v15 `hit_context` + WASM `rm_hit_context` 探针：`6d1ae44` → run [51524304182](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51524304182) **success**（**466/0 ×2**）。
 - icon 钩子 + WASM/native FP：`1c35577` → run [51525750228](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51525750228) **success**。
-- native ABI v16 `shared_*` + WASM `rm_shared_*`：`79677b7` → run `51527066736`（workflow_dispatch，验证中；结果见 Actions）。
+- native ABI v16 `shared_*` + WASM `rm_shared_*`：`79677b7` → run [51527066736](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51527066736) **success**（**474/0 ×2**）。
 - 当前 HEAD（归因测试/图标探针/文档）见 Actions 最新 workflow_dispatch。
 - 说明：Windows 默认 `RM_LUA=lua54`、`RM_WASM=1`；`RM_LUA=luajit` 也可构建/测试但不在默认 artifact 中。
 
