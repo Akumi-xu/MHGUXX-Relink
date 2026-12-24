@@ -37,6 +37,53 @@ function mkdirs(path: string): void {
   } catch (e) { /* best effort */ }
 }
 
+/* ---------- 2in1 键鼠：OHOS KeyCode -> SDL (scancode, keycode) ----------
+   SDL 的 scancode 是物理位置（与键盘布局无关），keycode 是布局相关的大写 ASCII/特殊值。游戏读 scancode，
+   设置面板/聊天读 keycode，所以两个都给。表里没有的键（输入法键、多媒体键）不转发，免得把 SDL 状态搞脏。
+   键名对照 SDL3 的 SDL_Scancode / SDL_Keycode：
+     A..Z = 4..29 / 0x61..0x7a；1..0 = 30..39；F1..F12 = 58..69；方向键 右/左/下/上 = 79/80/81/82；
+     LCTRL=224 RCTRL=224 LSHIFT=225 RSHIFT=225；SDL 的 keycode 特殊键都带 0x40000000 前缀。 */
+interface SdlKey { sc: number; kc: number; }
+const KEYMAP: Map<number, SdlKey> = new Map<number, SdlKey>([
+  // 字母
+  [2017, { sc: 4, kc: 0x61 }], [2018, { sc: 5, kc: 0x62 }], [2019, { sc: 6, kc: 0x63 }],
+  [2020, { sc: 7, kc: 0x64 }], [2021, { sc: 8, kc: 0x65 }], [2022, { sc: 9, kc: 0x66 }],
+  [2023, { sc: 10, kc: 0x67 }], [2024, { sc: 11, kc: 0x68 }], [2025, { sc: 12, kc: 0x69 }],
+  [2026, { sc: 13, kc: 0x6a }], [2027, { sc: 14, kc: 0x6b }], [2028, { sc: 15, kc: 0x6c }],
+  [2029, { sc: 16, kc: 0x6d }], [2030, { sc: 17, kc: 0x6e }], [2031, { sc: 18, kc: 0x6f }],
+  [2032, { sc: 19, kc: 0x70 }], [2033, { sc: 20, kc: 0x71 }], [2034, { sc: 21, kc: 0x72 }],
+  [2035, { sc: 22, kc: 0x73 }], [2036, { sc: 23, kc: 0x74 }], [2037, { sc: 24, kc: 0x75 }],
+  [2038, { sc: 25, kc: 0x76 }], [2039, { sc: 26, kc: 0x77 }], [2040, { sc: 27, kc: 0x78 }],
+  [2041, { sc: 28, kc: 0x79 }], [2042, { sc: 29, kc: 0x7a }],
+  // 数字行
+  [2008, { sc: 30, kc: 0x31 }], [2009, { sc: 31, kc: 0x32 }], [2010, { sc: 32, kc: 0x33 }],
+  [2011, { sc: 33, kc: 0x34 }], [2012, { sc: 34, kc: 0x35 }], [2013, { sc: 35, kc: 0x36 }],
+  [2014, { sc: 36, kc: 0x37 }], [2015, { sc: 37, kc: 0x38 }], [2016, { sc: 38, kc: 0x39 }],
+  [2067, { sc: 39, kc: 0x30 }],
+  // 符号
+  [2050, { sc: 45, kc: 0x2d }], [2051, { sc: 46, kc: 0x3d }], [2049, { sc: 47, kc: 0x5b }],
+  [2052, { sc: 48, kc: 0x5d }], [2053, { sc: 49, kc: 0x5c }], [2054, { sc: 51, kc: 0x3b }],
+  [2055, { sc: 52, kc: 0x27 }], [2056, { sc: 53, kc: 0x60 }], [2057, { sc: 54, kc: 0x2c }],
+  [2058, { sc: 55, kc: 0x2e }], [2059, { sc: 56, kc: 0x2f }],
+  // 编辑键
+  [2070, { sc: 40, kc: 0x0d }], [2071, { sc: 41, kc: 0x1b }], [2072, { sc: 42, kc: 0x08 }],
+  [2073, { sc: 43, kc: 0x09 }], [2074, { sc: 44, kc: 0x20 }], [2075, { sc: 57, kc: 0x20 }],
+  [2076, { sc: 74, kc: 0x2d }], [2077, { sc: 70, kc: 0x7f }], [2078, { sc: 73, kc: 0x2b }],
+  [2081, { sc: 81, kc: 0x4000004d }], [2082, { sc: 82, kc: 0x4000004e }],
+  [2083, { sc: 71, kc: 0x4000004a }], [2084, { sc: 72, kc: 0x4000004b }],
+  // 功能键
+  [2090, { sc: 58, kc: 0x4000003a }], [2091, { sc: 59, kc: 0x4000003b }], [2092, { sc: 60, kc: 0x4000003c }],
+  [2093, { sc: 61, kc: 0x4000003d }], [2094, { sc: 62, kc: 0x4000003e }], [2095, { sc: 63, kc: 0x4000003f }],
+  [2096, { sc: 64, kc: 0x40000040 }], [2097, { sc: 65, kc: 0x40000041 }], [2098, { sc: 66, kc: 0x40000042 }],
+  [2099, { sc: 67, kc: 0x40000043 }], [2100, { sc: 68, kc: 0x40000044 }], [2101, { sc: 69, kc: 0x40000045 }],
+  // 修饰键
+  [2045, { sc: 225, kc: 0x400000e1 }], [2046, { sc: 225, kc: 0x400000e1 }],
+  [2047, { sc: 224, kc: 0x400000e0 }], [2048, { sc: 224, kc: 0x400000e0 }],
+  // 方向键（OHOS 2017..2020 与数字键不同段：KeyCode.DPAD_UP=2014 一类，单独列）
+  [2117, { sc: 82, kc: 0x40000052 }], [2118, { sc: 81, kc: 0x40000051 }],
+  [2119, { sc: 80, kc: 0x4000004c }], [2120, { sc: 79, kc: 0x4000004f }],
+]);
+
 function exists(p: string): boolean {
   try {
     return fs.accessSync(p);
@@ -507,8 +554,23 @@ private startThermalPoll(): void {
     const pol: fileShare.PolicyInfo[] = [{ uri: uri, operationMode: this.mode(false) }];
     try {
       const st = await fileShare.checkPersistentPermission(pol) as boolean[];
-      if (st.length === 0 || !st[0]) return false;
+      if (st.length === 0 || !st[0]) return await this.probeGameDir(uri);
       await this.armGrant(uri, false); // 本进程内还得再 activate 一次才能 open
+      return true;
+    } catch (e) {
+      return await this.probeGameDir(uri);
+    }
+  }
+
+  // 模拟器/2in1 的 fileShare 可能不受理只读 persist（activate 只活本次会话），checkPersistentPermission
+  // 因此恒假；但 picker 选完真实 POSIX 路径读写是通的。授权检查的最终目的就是 fopen 不断 EPERM，
+  // 所以兜底直接探测真实路径：能读到 exefs/main 就放行（armGrant 尽力而为）。
+  private async probeGameDir(uri: string): Promise<boolean> {
+    try {
+      const dir = new fileUri.FileUri(uri).path;
+      fs.accessSync(dir + '/exefs/main');
+      try { await this.armGrant(uri, false); } catch (e1) { }
+      hilog.warn(DOMAIN, TAG, 'grant check failed, posix probe ok: %{public}s', dir);
       return true;
     } catch (e) {
       return false;
@@ -882,6 +944,72 @@ private startThermalPoll(): void {
     }
   }
 
+  /* 键鼠转发（2in1 的物理键盘与鼠标；手机上这些事件不会来）。x/y 归一化到组件，和触摸同一套坐标语义。 */
+  private forwardKey(e: KeyEvent): boolean {
+    if (!this.playing) return false;
+    const k: SdlKey | undefined = KEYMAP.get(e.keyCode);
+    if (k === undefined) return false;
+    const down: number = e.type === KeyType.Down ? 1 : 0;
+    try {
+      mhgu.key(k.sc, k.kc, down);
+      // 物理键盘打字：把按键产生的可打印字符也送给 native（游戏文本框/聊天读的是 SDL_TEXT_INPUT，
+      // 软键盘那条路走 imeInput）。控制键与修饰键不送。
+      if (down === 1) {
+        const ch: string = e.keyText;
+        if (ch.length > 0 && ch.charCodeAt(0) >= 0x20 && ch.charCodeAt(0) !== 0x7f) {
+          mhgu.imeInput(ch, 0);
+        }
+      }
+    } catch (e1) {
+      hilog.warn(DOMAIN, TAG, 'key forward failed: %{public}s', this.err(e1));
+    }
+    return true;
+  }
+
+  private norm(e: MouseEvent): number[] {
+    const w: number = this.compW > 0 ? this.compW : 1;
+    const h: number = this.compH > 0 ? this.compH : 1;
+    let x: number = e.x / w;
+    let y: number = e.y / h;
+    x = x < 0 ? 0 : (x > 1 ? 1 : x);
+    y = y < 0 ? 0 : (y > 1 ? 1 : y);
+    return [x, y];
+  }
+
+  private forwardMouse(e: MouseEvent): void {
+    if (!this.playing) return;
+    const p: number[] = this.norm(e);
+    // MouseAction: Press=1 Release=2 Move=3；NAPI 约定 0 按下 / 1 抬起 / -1 只移动
+    let action: number = -1;
+    if (e.action === MouseAction.Press) action = 0;
+    else if (e.action === MouseAction.Release) action = 1;
+    // MouseButton: 左=1 右=2 中=4 -> 0/1/2
+    let btn: number = 0;
+    if (e.button === MouseButton.Right) btn = 1;
+    else if (e.button === MouseButton.Middle) btn = 2;
+    try {
+      mhgu.mouse(action, btn, p[0], p[1]);
+    } catch (e1) {
+      hilog.warn(DOMAIN, TAG, 'mouse forward failed: %{public}s', this.err(e1));
+    }
+  }
+
+  private forwardAxis(e: AxisEvent): void {
+    if (!this.playing) return;
+    // AxisAction 只有 BEGIN/UPDATE/END；滚动量在 verticalAxis，一格约 15~40，按 30 折算成 notch
+    // API 26 的 AxisEvent 只给 action/坐标/scrollStep，没有竖向轴值：用 scrollStep（一格多少像素）当一格。
+    // 滚动方向靠坐标变化也拿不到，因此固定发一格：设置面板与缩放都是"一步一档"，一格正好。
+    const step: number = e.scrollStep !== undefined ? (e.scrollStep as number) : 0;
+    if (e.action === AxisAction.END) return;  // 只在 BEGIN/UPDATE 发，避免一次滚动重复计数
+    const notches: number = step > 0 ? 1 : 0;
+    if (notches === 0) return;
+    try {
+      mhgu.wheel(notches);
+    } catch (e1) {
+      hilog.warn(DOMAIN, TAG, 'wheel forward failed: %{public}s', this.err(e1));
+    }
+  }
+
   private onArea(oldV: Area, newV: Area): void {
     try {
       const w = newV.width as number;
@@ -1009,6 +1137,11 @@ private startThermalPoll(): void {
           .onLoad(() => { this.onSurface('load'); })
           .onAreaChange((o: Area, n: Area) => { this.onArea(o, n); })
           .onTouch((e: TouchEvent) => { this.forwardTouch(e); })
+          .focusable(true)
+          .defaultFocus(true)
+          .onKeyEvent((e: KeyEvent) => { this.forwardKey(e); })
+          .onMouse((e: MouseEvent) => { this.forwardMouse(e); })
+          .onAxisEvent((e: AxisEvent) => { this.forwardAxis(e); })
       } else {
         this.Launcher()
       }

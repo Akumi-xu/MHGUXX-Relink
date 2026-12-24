@@ -11,13 +11,19 @@ endif()
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
 # 核心运行时由构建脚本投放（不进 git）。两个候选位置都认：
-#   entry/libs/arm64-v8a/   （hvigor 会把它打进 HAP 的 libs/，推荐）
-#   <hap>/libs/arm64-v8a/   （历史上脚本里的 4 级路径写法）
-# 只在文件存在时声明 IMPORTED 目标，壳才能脱离核心单独编（先验证 ArkTS + NAPI 边界）。
+#   entry/libs/<abi>/   （hvigor 会把它打进 HAP 的 libs/，推荐）
+#   <hap>/libs/<abi>/   （历史上脚本里的 4 级路径写法）
+# ABI 跟着构建的 OHOS_ARCH_ABI 走（arm64-v8a 真机 / x86_64 2in1 模拟器与鸿蒙 PC），壳才能脱离核心单独编。
+if(DEFINED OHOS_ARCH_ABI AND NOT OHOS_ARCH_ABI STREQUAL "")
+  set(MHGU_ABI "${OHOS_ARCH_ABI}")
+else()
+  set(MHGU_ABI "arm64-v8a")
+endif()
+
 set(MHGU_CORE "")
 foreach(candidate
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/arm64-v8a/libmhgucore.so"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../libs/arm64-v8a/libmhgucore.so")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/${MHGU_ABI}/libmhgucore.so"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../libs/${MHGU_ABI}/libmhgucore.so")
   if(EXISTS "${candidate}")
     set(MHGU_CORE "${candidate}")
     break()

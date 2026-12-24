@@ -86,8 +86,10 @@ AV_LIBS      := -L$(FFMPEG_LIB) -lavformat -lavcodec -lavutil
 # the device, not a call that happens to work for a while. --exclude-libs: shaderc (with glslang) and FFmpeg stay
 # inside, so only the runtime's own functions are exported for libmhgugame.so.
 OHOS_SYS_LIBS := -L$(SYS_LIB) -lvulkan -lnative_window -lohaudio -lohgame_controller.z -lohinputmethod \
-                 -lnative_image -lpixelmap -limage_source -lrawfile.z -lhilog_ndk.z -lace_napi.z -lohvibrator.z \
-                 -lqos -lnative_display_soloist
+                 -lnative_image -lpixelmap -limage_source -lrawfile.z -lhilog_ndk.z -lace_napi.z -lohvibrator.z
+# (libqos.so and libnative_display_soloist.so are NOT linked: they are dlopen'ed at first use
+#  (runtime/platform/ohos_sched.c), so an image without them - a 2in1 emulator, an older phone - still loads
+#  the core. Linking them made both a load-time requirement of libmhgucore.so.)
 RPATH         := -Wl,-rpath,'$$ORIGIN'
 
 LDFLAGS  := -shared -fPIC -fuse-ld=lld -Wl,--no-undefined -Wl,-soname,libmhgucore.so -Wl,-z,norelro -Wl,-Bsymbolic \

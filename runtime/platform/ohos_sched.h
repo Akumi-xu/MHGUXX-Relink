@@ -1,5 +1,6 @@
 // OHOS scheduling helpers (runtime/platform/ohos_sched.c): thread QoS hints for the system scheduler (libqos.so)
-// and DisplaySoloist-driven frame ticks for runtime/hle/vi.c (libnative_display_soloist.so).
+// and DisplaySoloist-driven frame ticks for runtime/hle/vi.c (libnative_display_soloist.so). Both libraries are
+// opened with dlopen at first use, so an image without them loses the hint and nothing else.
 #pragma once
 #include <stdbool.h>
 
