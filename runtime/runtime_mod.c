@@ -43,6 +43,16 @@
 #define RM_NATIVE_DESKTOP 1  // desktop + Android (`.so` built for the device ABI; dlopen from the app's runtime_mods/)
 #endif
 
+// Replace an existing file with a staged one: POSIX rename() overwrites atomically; Windows rename() fails when the
+// destination exists, so use MoveFileEx(REPLACE_EXISTING) (atomic replace on the same volume).
+static int rm_replace_file(const char *from, const char *to) {
+#if defined(_WIN32)
+    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
+#else
+    return rename(from, to);
+#endif
+}
+
 #define RM_MAX_CALL_DEPTH 64
 #define RM_MAX_AROUND 128
 #define RM_MAX_FILE (1024 * 1024)
@@ -546,7 +556,7 @@ static int save_mod_config(RmMod *mod) {
         set_error("cannot write %s", path);
         return -1;
     }
-    if (rename(tmp, path) != 0) {
+    if (rm_replace_file(tmp, path) != 0) {
         remove(tmp);
         set_error("cannot replace %s", path);
         return -1;
@@ -746,7 +756,7 @@ static void rm_manage_toggle(const char *id) {
         set_error("cannot write %s", path);
         return;
     }
-    if (rename(tmp, path) != 0) {
+    if (rm_replace_file(tmp, path) != 0) {
         remove(tmp);
         set_error("cannot replace %s", path);
         return;
@@ -1530,7 +1540,7 @@ static int write_file_atomic(const char *full, const void *data, int len) {
     if (!f) { set_error("write: cannot create temporary file"); return -1; }
     if (len > 0 && fwrite(data, 1, (size_t)len, f) != (size_t)len) { fclose(f); remove(tmp); set_error("write: short write"); return -1; }
     if (fclose(f) != 0) { remove(tmp); set_error("write: close failed"); return -1; }
-    if (rename(tmp, full) != 0) { remove(tmp); set_error("write: rename failed"); return -1; }
+    if (rm_replace_file(tmp, full) != 0) { remove(tmp); set_error("write: rename failed"); return -1; }
     return 0;
 }
 int rm_host_save_write(const char *rel, const void *data, int len) {
@@ -1678,7 +1688,7 @@ int rm_host_save_tx_commit(void) {
         tx_path(g_rm_tx.p[i].rel, "", base, sizeof base); tx_path(g_rm_tx.p[i].rel, ".mhgu-rm-tmp", tmp, sizeof tmp);
         tx_path(g_rm_tx.p[i].rel, ".mhgu-rm-bak", bak, sizeof bak);
         if (g_rm_tx.p[i].created) {
-            if (rename(tmp, base) != 0) { ok = -1; break; }
+            if (rm_replace_file(tmp, base) != 0) { ok = -1; break; }
         } else if (g_rm_tx.p[i].deleted) {
             if (unlink(base) != 0 && errno != ENOENT) { ok = -1; break; }
         }
