@@ -368,3 +368,18 @@
   证据 `docs/evidence/registry/run106-claims-smoke.txt`。
 - 说明：命名空间/类型注册表仍为模组内；完整装备实例/交易/模型表仍待 native 全局 `EquipmentId` 管理器；数字 ID 冲突校验现已
   跨模组生效。
+
+## 参考源码：MHGU_Voice_Tools（语音工坊/Exporter）审阅 + `audio` 资源包注册项
+
+- 解压审阅 `MHGU_Voice_Tools语音工坊源码.zip`（`README_分发版.md`、`exporter/core/{slots_def,manifest_builder,build_pipeline}.py`、
+  `workshop/`）：13 槽位声明表 + preserve 规则 + manifest（源 ARC SHA256/audio_spec/峰值上限/gain_factor/soft-tanh/混响尾）+
+  10+ 步构建前断言 + 确定性 zip（`<MOD_FOLDER>/romfs/nativeNX/arc/player/com/f/vo/15.arc`）+ `_build_info` 报告；不含游戏原始
+  ARC/录音，第三方工具列许可/替换方式；换槽位需同步 slot/preserve/entry_count 并先 `--validate-only`。
+- 注册层新增 **`audio` kind**（`sdk/runtime-mod/lib/mhgu.lua`）：`mhgu.audio(id,{name,target_arc,mod_folder,slots={id,file,target,
+  gain_factor,reverb_tail_ms},preserve,preserve_patterns,audio_spec})`；`finalize()` 校验 target_arc/mod_folder/slot id/重复 target/
+  preserve 与 slot 互斥/gain>0/reverb>=0/audio_spec；当前仅声明/校验（Runtime Mods 不做 MCA/ARC 构建，实际构建用 Voice Tools/ArcTool）。
+  文档：`docs/RUNTIME-MODS-REGISTRY.md` §1.2 + §5.3.2、`docs/RUNTIME-MODS-MOD-SPEC.md` §3.1。
+- 测试：`registry-test` 增加合法 voice manifest（通知 `... audio=1`）；新增 `registry-audio-bad`（重复 target 必须失败，
+  `audio target ... duplicated`）；`make ci` **630 checks** 双后端、valgrind **550/0**；`rmod_check examples` 0/0。
+- 注：语音工具只作为参考/工具链，不打包进启动器或发行包；资源包与 Runtime Mods 代码模组分离；`audio` 元数据为后续 native
+  资源/音频注册或构建工具消费保留稳定声明。
