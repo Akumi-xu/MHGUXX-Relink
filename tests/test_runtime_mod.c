@@ -1283,6 +1283,42 @@ static void test_dependencies(void) {
     }
 }
 
+static void abi_case(int mode, const char *bounds, const char *expected) {
+#ifdef _WIN32
+    const char *ext = "dll";
+#else
+    const char *ext = "so";
+#endif
+    char extra[512];
+    snprintf(extra, sizeof extra, "kind = native\nnative = abi-%d.%s\n%s\n", mode, ext, bounds);
+    mod("native-test", extra, "");
+    const char *ids[] = {"native-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == !!expected);
+    CHECK(runtime_mods_failed_count() == !expected);
+    g_notify_count = 0;
+    runtime_mods_frame(0.016f);
+    if (expected) {
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "abi") && !strcmp(g_notice_text, expected));
+    } else {
+        CHECK(g_notify_count == 0);
+    }
+    stop();
+}
+
+static void test_native_views(void) {
+    abi_case(17, "", "17");
+    abi_case(17, "native_abi_min=13\nnative_abi_max=18", "17");
+    abi_case(13, "native_abi_max=13", "13");
+    abi_case(13, "", "13");  // legacy v17 rejection followed by v13
+    abi_case(113, "", NULL);  // ...but never when the failed v17 attempt registered host state (no duplicate hooks)
+    abi_case(13, "native_abi_min=17", NULL);
+    abi_case(17, "native_abi_min=14\nnative_abi_max=16", NULL);
+    abi_case(17, "native_abi_min=17\nnative_abi_max=13", NULL);
+    abi_case(117, "native_abi_min=13\nnative_abi_max=13", "17");
+    abi_case(118, "native_abi_min=17\nnative_abi_max=17", NULL);
+}
+
 static void test_native(void) {
     printf("\n== B layer: kind=native shared library (F1, hooks, events, dependency, shutdown) ==\n");
 #ifdef _WIN32
@@ -2999,6 +3035,7 @@ int main(int argc, char **argv) {
     test_short_replace_errors();
     test_init_failures();
     test_dependencies();
+    test_native_views();
     test_native();
     test_setting_types();
     test_addr_hooks();

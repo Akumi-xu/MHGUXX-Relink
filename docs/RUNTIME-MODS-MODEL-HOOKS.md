@@ -63,7 +63,7 @@
     （run63）；未做改变数据的写入（避免破坏画面），但读写通道均已实机走通。
   - 说明：`rm.nvn_draws` 只有 16 条；模型 draw 在录制早期，若一帧 draw 很多可在更早/更频繁的 `game.update` 轮询或按需扩大环。
 - 无头 `test_nvn_draw_api`：宿主 `rm_nvn_draw_note` 两次后 `rm.nvn_draw`/`rm.nvn_draws(16)` 字段与环形顺序断言 →
-  **551 checks**（LuaJIT/5.4）、valgrind **471/0**。探针 `scripts/real/mods/nvn-read/`。
+  **581 checks**（LuaJIT/5.4）、valgrind **501/0**。探针 `scripts/real/mods/nvn-read/`。
 
 ## 目标轮 19：`game.model.stage_draw` 独立实机验证（run64）
 

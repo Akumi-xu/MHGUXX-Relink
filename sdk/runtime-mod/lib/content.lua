@@ -417,6 +417,7 @@ function M.register_weapon(opts)
         size = math.floor(opts.size or 0x200), patches = patches, clones = {}, objects = {}, hooks = {},
         pending = {}, errors = 0, layout = layout, slot_size = slot_size,
         level_tables = {}, stats_specs = opts.levels or (opts.stats and {opts.stats}) or nil,
+        levels_explicit = opts.levels ~= nil,
     }
     local function ours(kind, pid)
         if pid ~= id then return false end
@@ -498,7 +499,20 @@ function M.register_weapon(opts)
                         return lrows + (base_start + lv) * stride
                     end
                 end
-                local new_start, n = extend_level_table(state, class, state.stats_specs, state.base_id % 256, base_row_fn)
+                -- A single `stats` table repeats for every level the base weapon has: the UI looks up the row at the
+                -- equipped piece's level index (vt+0xd8) without clamping to the custom row count, so a 1-row table
+                -- gave attack 0 as soon as piece level > 0 (GS kind7 found in real runs). Explicit `levels` keep their
+                -- given length (provide enough rows for the piece level, or set level=0 with weapon_equip).
+                local specs = state.stats_specs
+                if not state.levels_explicit and #specs == 1 then
+                    local base_levels = (r8(obj + 0x0d) or 0) + 1
+                    if base_levels < 1 then base_levels = 1 end
+                    if base_levels > 32 then base_levels = 32 end
+                    local rep = {}
+                    for i = 1, base_levels do rep[i] = specs[1] end
+                    specs = rep
+                end
+                local new_start, n = extend_level_table(state, class, specs, state.base_id % 256, base_row_fn)
                 if not new_start then
                     rm.log("error", "content: register_weapon: stats: " .. tostring(n))
                 else
