@@ -122,6 +122,17 @@ static void write_map(const char *path) {
     fclose(f);
 }
 
+void sampler_init(void) {
+    const char *path = getenv("MHGU_SAMPLE");
+    if (!path || !*path) return;
+    out = fopen(path, "wb");
+    if (!out) { LOG("[sampler] cannot write %s\n", path); return; }
+    setvbuf(out, NULL, _IOFBF, 1 << 20);
+    write_map(path);
+    LOG("[sampler] sampling to %s\n", path);
+    CreateThread(NULL, 0, sampler, NULL, 0, NULL);
+}
+
 #elif defined(__OHOS__)
 // POSIX port (OHOS/Android): ITIMER_PROF stops every busy thread ~every millisecond; the SIGPROF handler
 // (async-signal-safe: clock_gettime, SYS_gettid, an atomic ring slot) records that thread's pc into a big
