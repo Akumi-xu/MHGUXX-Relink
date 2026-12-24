@@ -70,6 +70,7 @@
 - **Anime Toon 10.0.0-beta.2 兼容性审计（2026-12-24）**：外部原生渲染模组（22 NVN 路由）；当前宿主 v17 ABI（992B，6 个新增指针
   位置匹配）、导出 `hle_lookup_impl`/`hle_register`（守卫 23/23 + 11/11）、`f_d4570c` 序言匹配；未本地编译/实机；不打包。
   详见 `ANIME-TOON-COMPAT.md`。对 M5 参考：`hle_register` 路由接管 + `sdk/observer.c` 扩展观察接口。
+  **ABI 守卫**：`tests/test_native_abi.c`/`make test-native-abi` 加入 `make ci`（v17 size=992、6 个插入偏移 static assert）。
 - **M4-5 可获取（目标轮 22，run69–72）**：按 MHGU-Switch-Save-Editor 存档格式，把存档副本的 LS 0x67 当前装备箱条目（box slot11
   +0x647A）与 worn +0x110 改为自定义 0x7f01；真实游戏读档后 `local piece id=0x7f01`（无内存 patch），装备详情显示
   箱中太刀 7F01/777/88/25%/2 孔（run72 截图）。脚本 `scripts/real/save_custom_weapon.py`、探针 `scripts/real/mods/box-test`、

@@ -468,9 +468,17 @@ test-rmod-sdk:
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
 .PHONY: ci
 ci:
+	$(MAKE) test-native-abi
 	$(MAKE) test-rmod-sdk
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
+
+# Layout guard for the native RmHostApi table (external Win64 native mods such as Anime Toon hard-check it).
+.PHONY: test-native-abi
+test-native-abi:
+	@mkdir -p $(O)/settings-test
+	$(CC) -O2 -Iruntime tests/test_native_abi.c -o $(O)/settings-test/test-native-abi$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-native-abi$(if $(filter windows,$(PLATFORM)),.exe)
 
 .PHONY: test-runtime-mods
 test-runtime-mods: test-rmod-sdk test-runtime-mod test-settings-panel test-settings-locale

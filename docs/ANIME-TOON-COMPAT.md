@@ -20,7 +20,10 @@ README 记录已实测群版 `master-bda3906c`，对主线 `7718b155` 的 v17 �
    `E92D4FF0`/`E24DD024`（`push {r4-r11,lr}; sub sp,sp,#0x24`）——生成的 `f_d4570c` 序言一致；22 个 `nvn*` 路由名由
    `hle_lookup_impl` 可解析（宿主 `runtime/nvn/*` 均实现）。`main+0x2126AFC`/`0x2126998` 为 GU 1.4.0 全局（未在本机重跑游戏，
    按版本固定）。
-4. **与 M5-4 `rm.nvn_draw` 的共存**：Anime Toon 的路由把调用转给 `hle_lookup_impl` 拿到的原始 `nvnCommandBuffer*`；
+4. **自动守卫**：`tests/test_native_abi.c` + `make test-native-abi`（已加入 `make ci`）用 `_Static_assert` 锁定
+   `RM_NATIVE_API_VERSION==17`、`sizeof(RmHostApi)==992` 及 `hit_context/call_next/shared_set/data_delete/guest_call_fp/guest_scan`
+   偏移；任何改动 v17 表布局的提交会在 CI 直接失败，避免外部原生模组（Anime Toon）被静默拒绝加载。
+5. **与 M5-4 `rm.nvn_draw` 的共存**：Anime Toon 的路由把调用转给 `hle_lookup_impl` 拿到的原始 `nvnCommandBuffer*`；
    我们的 VB 影子/`rm_nvn_draw_note` 在原始 `cmdbuf.c` 路由里执行，它的 `BindVertexBuffer(s)` 转发也会更新影子；
    除非它用自绘 shader 跳过原始 draw 路由（那类 draw 不属于 M5 追踪范围），否则 `rm.nvn_draw/rm.nvn_draws` 不受影响。
    本轮 M5-4 只改了宿主内部 + Lua API，**没有改变 v17 表布局**。

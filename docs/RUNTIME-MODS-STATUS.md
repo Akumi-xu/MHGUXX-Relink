@@ -198,3 +198,5 @@
   完全匹配；Windows artifact 导出 `hle_lookup_impl`/`hle_register`（已加入 `tools/check_host_symbols.py` 守卫 → 23/23 + 11/11）；
   `main+0xB4570C` 序言 `E92D4FF0/E24DD024` 与生成的 `f_d4570c` 一致；与 `rm.nvn_draw` 转发共存。详见 `ANIME-TOON-COMPAT.md`。
 - 本机无 Zig 0.15.2 / Windows 游戏，未编译/实机跑该 DLL；作者 Windows 实测为准。
+- ABI 自动守卫：`tests/test_native_abi.c` + `make test-native-abi`（已入 `make ci`）锁定 v17 size/6 个插入偏移；
+  实测输出 `native-abi: v17 size=992 hit_context=168 call_next=176 shared_set=568 data_delete=600 guest_call_fp=904 guest_scan=912 OK`。
