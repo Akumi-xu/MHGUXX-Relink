@@ -269,6 +269,7 @@ end)
 - 关联规则：宿主在每次 `game.hit`（`0x370968`）记录 attack context，`hit_context` 取同 target 最近一次；极端多目标/同帧连击可能需按 attack 实例细分（待真机验证）。
 - 限制：当前 Lua（native/WASM 可用命名点原始 args）；真实战斗命中（`MHGU_DUMMY`/真实任务）与 HP 偏移 `+0x370/+0x374` 需真机确认（外部/项目方）。
 - 注意 `game.hit.settle` 的 BEFORE/AFTER 在 UI/钩子中同步执行，尽量轻量；改 `damage`/`part` 会影响后续扣血/部位逻辑。
+- 只读验收示例：`sdk/runtime-mod/examples/hit-settle-log`（`main.lua` 仅 AFTER 读 `rm.hit_context` 写 JSON 日志，无 UI/输入捕获/改伤害，可和 Forge 同开；`RM_HIT_LOG_LIMIT` 控制行数）。日志字段与反馈 CSV 对照见 `docs/WINDOWS-COEXIST-TEST.md` 末节。
 
 ## 7.9 C 版内容库（native / WASM，P4）
 

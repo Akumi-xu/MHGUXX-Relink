@@ -76,4 +76,5 @@
 2. **P5-M2（进行中）**：`game.hit.settle` + `rm.hit_context` + 无头夹具已完成；WASM/native 硬浮点校验已完成；待 native/WASM `hit_context`、真机验证。
 3. **P5-M3**：共享状态 KV + guest 共享块（RM 侧三后端）+ Forge 适配说明；Windows 共存测试文档/脚本。
 4. **P5-M4**：武器数值命名 patches + 名称/图标钩子调研/实现（需真实 save 反馈）；模型替换首版调研。
+   - 已提供只读日志示例 `sdk/runtime-mod/examples/hit-settle-log`，供项目方实机跑 `v014b_命中对照_23窗口.csv` 对照（settle_id/attack_instance_id/hit_index/ticks/hp_loss/attribution 等）。
 5. **P5-M5**：模型/骨骼矩阵/顶点缓冲最小可用接口（先只读骨架矩阵 + 绘制前后事件）；外部实机验证。
