@@ -102,7 +102,7 @@ struct RmCall {
     int point_id;
     uint32_t addr;
     Cpu *cpu;
-    uint32_t entry_sp;
+    uint32_t entry_sp, entry_lr, origin_flags;
     uint32_t args[4];
     uint32_t result;
     RmMod *cur_mod;
@@ -244,7 +244,7 @@ struct RmHost {
     uint64_t next_seq;
     uint64_t next_call_id;
     RmCall *call_stack[RM_MAX_CALL_DEPTH];
-    int call_depth;
+    int call_depth, next_depth;
     RmCall *lua_call;  // set only while a hook handler runs; NULL in terminals/events
     RmMod *lua_mod;
     int lua_phase;
@@ -1440,6 +1440,8 @@ static uint32_t runtime_mod_insn_run(Cpu *c, uint32_t pc, int phase) {
     call.addr = pc;
     call.cpu = c;
     call.entry_sp = c->r[13];
+    call.entry_lr = c->r[14];
+    call.origin_flags = H->next_depth ? RM_ORIGIN_IN_CALL_NEXT : 0;
     for (int i = 0; i < 4; i++) call.args[i] = c->r[i];
     call.result = c->r[0];
     if (H->call_depth < RM_MAX_CALL_DEPTH) H->call_stack[H->call_depth++] = &call;
@@ -2498,7 +2500,9 @@ static int call_next_impl(RmCall *c) {
     c->cur_mod = NULL;
     c->cur_phase = 0;
     for (int i = 0; i < 4; i++) c->cpu->r[i] = c->args[i];
+    H->next_depth++;
     invoke_around(c, c->frames[fi].idx + 1);
+    H->next_depth--;
     c->frames[fi].cached = c->result;
     H->lua_call = saved_lua;
     c->cur_mod = saved_mod;
@@ -2823,6 +2827,8 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     call.addr = addr;
     call.cpu = c;
     call.entry_sp = c->r[13];
+    call.entry_lr = c->r[14];
+    call.origin_flags = H->next_depth ? RM_ORIGIN_IN_CALL_NEXT : 0;
     for (int i = 0; i < 4; i++) call.args[i] = c->r[i];
     call.result = c->r[0];
     int counts[3] = {0, 0, 0};
@@ -3674,6 +3680,18 @@ static int n_hook_add_addr(const RmHostApi *api, uint32_t addr, int phase, int p
 static int n_hook_remove(const RmHostApi *api, int handle) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_hook_remove(m, handle) : -1;
+}
+
+RM_NATIVE_EXPORT int rm_native_call_origin(const RmHostApi *api, RmCallHandle *handle, RmCallOrigin *out) {
+    if (!H || !out || out->version != RM_CALL_ORIGIN_VERSION || out->size < sizeof *out ||
+        H->call_depth <= 0 || (void *)H->call_stack[H->call_depth - 1] != (void *)handle) return -1;
+    RmCall *c = native_call_ctx(api, handle);
+    if (!c || c->cur_mod->native_api != api || g_native_running != c->cur_mod) return -1;
+    out->entry_lr = c->entry_lr;
+    out->entry_pc = c->addr;
+    out->depth = (uint32_t)(H->call_depth - 1);
+    out->flags = c->origin_flags;
+    return 0;
 }
 
 static int n_call_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t *out) {

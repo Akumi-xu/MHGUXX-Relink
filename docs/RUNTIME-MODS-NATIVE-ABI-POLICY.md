@@ -125,3 +125,21 @@
 - 约定：失败的 `rmod_init` 应尽量无副作用；若可能已有副作用，请显式声明 ABI 范围。
 - 测试：`tests/native_abi_mod.c` 新增 `-DREGISTER_BEFORE_FAIL` 夹具（mode 113：未声明、在 v17 上先注册 event 再失败），
   `test_native_views` 断言加载失败且无回调触发；PR #5 的 13/17/117/118 等用例全部保留。
+
+## 独立导出 rm_native_call_origin（版本 1）
+
+```c
+int rm_native_call_origin(const RmHostApi *api, RmCallHandle *call, RmCallOrigin *out);
+```
+
+插件通过 GetProcAddress 或 dlsym 获取 RmCallOriginFn。旧宿主缺少导出时禁用依赖来源的功能。
+在当前 native Hook 回调内传入原始 api 和 call，并初始化 out->size = sizeof *out 及
+out->version = RM_CALL_ORIGIN_VERSION。成功返回 0。短结构、未知版本、空参数和非当前调用返回 -1，
+不修改输出。不得缓存句柄供后续回调使用。
+
+- entry_pc 为目标函数入口地址，指令 Hook 中为指令地址。entry_lr 是进入时的原始 guest r14。
+  它可能是 0、带 Thumb 位或由跳板写入，不能保证是源代码调用点，不能固定减 4 推导调用位置。
+- depth 为当前受管 Hook 栈深度，最外层为 0。flags 的 RM_ORIGIN_IN_CALL_NEXT 表示进入时已有
+  外层 call_next 正在执行。同一调用的 BEFORE、AROUND、AFTER 共享入口快照，call_next 不会更新它。
+- make test-runtime-mod 的 origin 动态库夹具验证嵌套、不同 LR、原函数覆盖 LR、重复 next、
+  空值、版本与长度拒绝。Windows 另用 tools/check_host_symbols.py 验证导出。
