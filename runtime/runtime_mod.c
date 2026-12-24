@@ -181,6 +181,7 @@ typedef struct {
     float pos_x, pos_y;
     int has_size;   // optional explicit size (HUD: content is raw draw list, so auto-resize cannot see it)
     float w, h;
+    RmHudFn hud;
     int page;       // 1 = full-page view (rm.ui_page): fills the overlay, title bar with close, captures input
     RmMod *mod;
     char title[96];
@@ -2172,9 +2173,21 @@ void runtime_mods_ui_panel_close(int index) {
     RmUiPanel *p = ui_panel_at(index);
     if (p) p->active = 0;
 }
+int runtime_mods_ui_draw_hud(int index, const RmHudFrame *frame) {
+    RmUiPanel *p = ui_panel_at(index);
+    if (!p || !p->hud) return 0;
+    if (frame && frame->version == RM_HUD_VERSION && frame->size >= sizeof *frame) {
+        RmMod *prev = (RmMod *)g_native_running;
+        g_native_running = p->mod;
+        p->hud((const RmHostApi *)p->mod->native_api, p->nuser, frame);
+        g_native_running = prev;
+    }
+    return 1;
+}
+
 int runtime_mods_ui_panel_draw(int index) {
     RmUiPanel *p = ui_panel_at(index);
-    if (!p) return -1;
+    if (!p || p->hud) return -1;
     RmMod *m = p->mod;
     char err[300] = "";
     int rc = 0;
@@ -3494,6 +3507,17 @@ static int n_save_tx_commit(const RmHostApi *api) { (void)api; return rm_host_sa
 static int n_save_tx_discard(const RmHostApi *api) { (void)api; return rm_host_save_tx_discard(); }
 static int n_save_tx_status(const RmHostApi *api) { (void)api; return rm_host_save_tx_status(); }
 static int n_save_tx_recover(const RmHostApi *api) { (void)api; return rm_host_save_tx_recover(); }
+RM_NATIVE_EXPORT int rm_native_hud_add(const RmHostApi *api, const RmHudSpec *spec, int *handle) {
+    RmMod *m = native_api_mod(api);
+    if (!m || m->native_api != api || !handle || !spec || spec->version != RM_HUD_VERSION ||
+        spec->size < sizeof *spec || !spec->draw) return -1;
+    int h;
+    if (rm_host_ui_panel_add_ex(m, m->id, 0, 1, (void *)spec->draw, spec->user, 0, NULL,
+                                0, 0, 0, 0, 0, 0, 0, &h)) return -1;
+    H->panels[h - 1]->hud = spec->draw;
+    *handle = h;
+    return 0;
+}
 static int n_ui_page_add(const RmHostApi *api, const char *title, RmActionFn fn, void *user, int *out_handle) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_ui_page_add(m, title, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;

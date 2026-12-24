@@ -189,6 +189,17 @@ out->version = RM_CALL_ORIGIN_VERSION。成功返回 0。短结构、未知版�
 - make test-runtime-mod 的 origin 动态库夹具验证嵌套、不同 LR、原函数覆盖 LR、重复 next、
   空值、版本与长度拒绝。Windows 另用 tools/check_host_symbols.py 验证导出。
 
+### Optional native HUD
+
+Resolve `rm_native_hud_add(api, &spec, &handle)` using RmHudAddFn. Pass
+{sizeof(RmHudSpec), RM_HUD_VERSION, draw, user}. Returns 0 on success.
+The callback receives a borrowed RmHudFrame for this overlay frame only.
+Use its drawing functions instead of window widgets. Coordinates are absolute
+display pixels, UVs normalized and colors 0xRRGGBBAA. Texture handles come
+from ui_texture_file/raw. Keep textures alive through the last draw.
+The HUD has no ImGui window, background or input capture. Remove it with
+ui_panel_remove. The versioned callback leaves existing panel layouts intact.
+
 ## PR #9 最新分支补充：active native HLE 回调中的 typed guest call（2026-12-24）
 
 - `native_guest_invoke` 现在允许在**已加载 native mod 的 game-thread HLE 回调**（`g_native_running == NULL` 时）调用

@@ -137,6 +137,25 @@ typedef struct {
 typedef int (*RmGuestCallFpExFn)(const RmHostApi *, RmGuestCall *, RmGuestFpResult *);
 
 // Action row callback (F1 confirm on a setting_action row).
+// Optional rm_native_hud_add. Borrowed only during the callback. Screen pixels,
+// normalized UVs, colors packed as 0xRRGGBBAA (the same as ui_rect).
+#define RM_HUD_VERSION 1u
+typedef struct RmHudFrame {
+    uint32_t size, version;
+    float width, height;
+    int menu_open;
+    void (*image)(int texture, float x, float y, float x2, float y2,
+                  float u, float v, float u2, float v2, uint32_t color);
+    void (*rect)(float x, float y, float x2, float y2, uint32_t color, float rounding);
+    void (*circle)(float x, float y, float radius, uint32_t color);
+    void (*triangle)(float x, float y, float x2, float y2, float x3, float y3, uint32_t color);
+    void (*text)(float x, float y, float pixels, uint32_t color, const char *utf8);
+    void (*measure)(float pixels, const char *utf8, float *width, float *height);
+} RmHudFrame;
+typedef void (*RmHudFn)(const RmHostApi *, void *, const RmHudFrame *);
+typedef struct { uint32_t size, version; RmHudFn draw; void *user; } RmHudSpec;
+typedef int (*RmHudAddFn)(const RmHostApi *, const RmHudSpec *, int *handle);
+
 typedef void (*RmActionFn)(const RmHostApi *api, void *user);
 
 struct RmHostApi {
