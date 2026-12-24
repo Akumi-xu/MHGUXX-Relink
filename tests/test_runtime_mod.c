@@ -2816,8 +2816,12 @@ static void test_native_p4(void) {
     CHECK(runtime_mods_ui_draw_hud(2, &hud) && hud_seen);
     CHECK(runtime_mods_ui_panel_count() == 2 && runtime_mods_ui_panel_input(0) == 0 && runtime_mods_ui_panel_page(0) == 0);
     CHECK(runtime_mods_ui_panel_input(1) == 1 && runtime_mods_ui_panel_page(1) == 1);
-    const struct RmHostApi *papi = (const struct RmHostApi *)(uintptr_t)LD32(0x12010010u);
-    int hud_h = (int)LD32(0x12010014u), page_h = (int)LD32(0x12010018u);
+    uintptr_t papi_raw = (uintptr_t)LD32(0x12010010u);
+#if UINTPTR_MAX > 0xffffffffu
+    papi_raw |= ((uintptr_t)LD32(0x12010014u)) << 32;
+#endif
+    const struct RmHostApi *papi = (const struct RmHostApi *)papi_raw;
+    int hud_h = (int)LD32(0x12010018u), page_h = (int)LD32(0x1201001cu);
     uint64_t focus_seq = 0;
     CHECK(papi && hud_h && page_h);
     CHECK(papi && !rm_native_panel_focus_v1(papi, hud_h, 1));
