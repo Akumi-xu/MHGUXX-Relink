@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4 武器等级/数值来源（目标轮 10，run39-40）**：piece+4 u16 = `(level<<5)|kind`；实机 LV3=level2（0x4e）。poke 高 3 位得 LV1/2/3/4 攻击力 **310/320/330/310**、防御+60/会心0%/3孔不变；名称 `vt+0xbc(r0=entry, r1=level)`：r1=0 基础名“宝镰之金属器”，r1=2 “真名·麦里特塞盖尔”（UI LV1/2/4 名称栏空）；`content.local_player().level` / `weapon_level(piece)` 已加；无头 **529 checks**。→ 330/60 来自等级/强化表，不是 entry 固定字段；+0x08=模型 id、+0x0a 等待定。
 - **M4-4 已有武器模型替换实机通过（目标轮 9，run36-38）**：entry+0x08 确认为模型 id（0x67→171）；`content.register_weapon{model_id=170}` 追加 `{offset=8,u16=170}`；装备自定义 id 0x7f01 进入任务后，模型 draw 路径由 `swo171/ken171`+`saya171` 变为 `swo170/ken170`+`saya170`（joints 3/4），截图武器模型由金色大太刀换成另一把长刀（`.work/p5-real/run38/replace.png`）；注意城镇阶段模型缓存、任务加载/重载后生效。无头 `content-name-test` 增加 model_id/patch u16 断言 → 528 checks。
 - **M5 模型 draw 回调 + 骨骼矩阵正式落地（目标轮 8/9，2026-12-24）**：
   - 命名点：`game.model.draw` = `0xa94ff0`（`f_a94ff0(model,context)`），别名 `game.model.before_draw`/`after_draw`，`game.model.stage_draw`=0x71bed0；

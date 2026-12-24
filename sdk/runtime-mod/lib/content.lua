@@ -69,12 +69,23 @@ function M.local_player()
     local rec = r32(pl + M.ADDR.PL_INFO)
     if not rec or rec == 0 then rec = sp + M.ADDR.REC_BASE + M.ADDR.REC_STRIDE * slot end
     local piece = rec + M.ADDR.REC_WEAPON
+    local raw = r16(piece + 4)
     return {
         manager = sp, slot = slot, player = pl, record = rec, piece = piece,
-        kind = r16(piece + 4) and (r16(piece + 4) % 32) or nil,
+        -- piece+4 u16 = (weapon upgrade level << 5) | kind (kind 7..21): 0x004e => kind 14, level 2 (UI "LV 3").
+        kind = raw and (raw % 32) or nil,
+        level = raw and math.floor(raw / 32) or nil,  -- 0-based: UI LV = level + 1
+        piece_raw = raw,
         id = r16(piece + 6), look = r16(piece + 8),
         class = r8(rec + M.ADDR.REC_CLASS), style = r8(rec + M.ADDR.REC_STYLE),
     }
+end
+
+-- Weapon upgrade level (0-based) stored in piece+4 u16 high bits; UI shows level+1 and attack/defense/name depend on it
+-- (real game: level 0/1/2/3 -> UI LV1/2/3/4, attack 310/320/330/310, name method vtable+0xbc receives r1=level).
+function M.weapon_level(piece)
+    local raw = r16(piece + 4) or 0
+    return math.floor(raw / 32)
 end
 
 -- game.equip.lookup(manager, kind, id) from inside a game-thread hook/event/action; returns the data pointer or nil.

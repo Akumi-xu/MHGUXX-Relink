@@ -743,6 +743,9 @@ static const char *LUA_CONTENT_NAME =
     "rm.hook('game.hit', rm.AFTER, 0, function(call)\n"
     "  local ptr = content.lookup(7, 0x7f03); if not ptr then error('lookup failed') end\n"
     "  rm.guest_write_u32(0x10000300, ptr)\n"
+    "  local p = content.local_player(); if not p then error('no player') end\n"
+    "  rm.guest_write_u32(0x10000310, p.level or 0); rm.guest_write_u32(0x10000314, p.kind or 0)\n"
+    "  rm.guest_write_u32(0x10000318, content.weapon_level(p.piece))\n"
     "  rm.call_set_result(call, 1)\n"
     "end)\n";
 
@@ -2293,7 +2296,8 @@ static void test_content_name_override(void) {
     ST32(0x10000204, 1);           // +4 = base id 1 -> direct object heuristic
     memset(G2H(0x10000400), 0, 0x100);
     ST32(0x10000400 + 0xbc, 0x220000);  // vtable +0xbc: display-name method (fake guest function)
-    memset(G2H(0x10000300), 0, 0x10);
+    memset(G2H(0x10000300), 0, 0x20);
+    ST16(0x12003018 + 4, 0x004Eu);  // kind 14 (not GS, no equip check here), level 2 -> p.level == 2
     const char *ids[] = {"content-name-test"};
     start(ids, 1);
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
@@ -2312,6 +2316,7 @@ static void test_content_name_override(void) {
     const char *name = c.r[0] && kernel_mapped(c.r[0], 10) ? (const char *)G2H(c.r[0]) : "";
     printf("content-name: name=0x%x '%s' (expected 'Clone Name')\n", c.r[0], name);
     CHECK(strcmp(name, "Clone Name") == 0);
+    CHECK(LD32(0x10000310) == 2 && LD32(0x10000314) == 14 && LD32(0x10000318) == 2);  // level<<5|kind, weapon_level
     CHECK(runtime_mods_error_count("content-name-test") == 0);
     stop();
 }

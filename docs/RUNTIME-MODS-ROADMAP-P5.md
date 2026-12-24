@@ -83,7 +83,7 @@
 
 **计划**
 - [ ] **P5-A 真实 save 确认**：项目方跑 `scripts/validate_mod_weapon.sh`；确认 `lookup` 布局/对象字段、`patches` 语义；据结果固定默认布局。
-- [~] **P5-B 完整数值**：已确认 entry 是 C++ 对象（vtable +0xbc 名称、+0xc0 描述、+0x1c 稀有度、+0x20 价格、+0x08 武器模型 id）、`vt+0x98`(+0x15) 属性行、`vt+0x34` 等；但装备 UI 显示的 **攻击 330/防御 +60 不在 entry +0x08/+0x0a/+0x14/+0x18**（首次打开前 poke 也不变，另有等级/强化表或派生来源）；`register_weapon{ stats={...} }` 与完整字段语义待继续。
+- [~] **P5-B 完整数值**：entry 是 C++ 对象（vtable +0xbc 名称（**带 r1=等级参数**）、+0xc0 描述、+0x1c 稀有度、+0x20 价格、+0x08 模型 id）；`vt+0x98`(+0x15) 属性行；**武器等级 = piece+4 高 bits（0x4e→kind14,level2=LV3）**；poke 等级得攻击 310/320/330/310、防御+60/会心0%/3孔不变 → 330/60 来自等级/强化表；`content.local_player().level`/`weapon_level` 已加；`register_weapon{ stats={...} }`、等级表与 +0x0a 等字段语义待继续。
 - [x] **P5-C 原生名称（实机通过，2026-12-24）**：武器条目 = C++ 对象（vtable 在 +0，id 在 +4）；名称方法 vtable **+0xbc**（`0x326dd8`，`r0=entry`→C 字符串）、描述 +0xc0；`content.register_weapon{name=...}` 自动钩住克隆对象的 +0xbc 返回自定义名称（UTF-8），并在实机装备详情显示 **“Relink Blade 测试”**（`.work/p5-real/run20/equip.png`）；修复 `layout=auto` 把 vtable 指针误当 slot 的 bug（`base+4==base_id` → direct）；无头测试 `content-name-test`。
 - [x] **P5-C 图标钩子（部分）**：`scripts/validate_mod_weapon.sh` 的 `mod-weapon-verify` 已带 `game.equip.icon_rect` 实机探针；命名点 `game.equip.icon_rect`（`0x760918`，AFTER 重写 rect[4]）+ `game.equip.icon_set`（`0x76e6a8`）；`icon-rect-test`；自定义 class 可映射到现有图集 rect（`icon-rect-test` 503 checks）；纹理图集替换/独立图标、原生**名称**查询入口仍待真实 save 逆向。
 - [x] **P5-C 原生名称**：vtable +0xbc 名称方法（+0xc0 描述）；实机验证自定义名显示；文本表/多语言与装备列表其他位置待扩展。
