@@ -520,4 +520,3 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 - Windows（MSYS2 UCRT64）：默认 Lua 5.4；`make RM_LUA=luajit` 可用（LuaJIT 本机构建）；**WASM 默认开**（WAMR interp + AOT，`scripts/wamr-windows/CMakeLists.txt`）。
 - Android：默认 Lua 5.4；`make PLATFORM=android ABI=arm64-v8a RM_LUA=luajit` 可构建 LuaJIT APK；**WASM 默认开**（WAMR interp + AOT）。
 - 以上由 `.github/workflows/windows-runtime.yml`（Windows：Lua 5.4+WASM、LuaJIT+WASM 各 450 checks）与本地 Android 构建验证；OHOS 仍 Lua 5.4、无 WASM/LuaJIT。
-
