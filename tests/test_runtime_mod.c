@@ -675,6 +675,17 @@ static const char *LUA_HIT_SETTLE =
     "  rm.call_set_result(call, v)\n"
     "end)\n";
 
+static const char *LUA_SHARED =
+    "local ok = rm.shared_set('snap.v1', '{\"schema_version\":1,\"gauge\":42}')\n"
+    "local v = rm.shared_get('snap.v1')\n"
+    "local ex = rm.shared_exists('snap.v1')\n"
+    "local ks = rm.shared_keys()\n"
+    "local del = rm.shared_delete('snap.v1')\n"
+    "local gone = rm.shared_exists('snap.v1')\n"
+    "local bad = rm.shared_set('../x', 'no')\n"
+    "local missing = rm.shared_get('snap.v1')\n"
+    "rm.notify('shared-test', 'ok=' .. tostring(ok) .. ' v=' .. tostring(v) .. ' ex=' .. tostring(ex) .. ' n=' .. tostring(#ks) .. ' del=' .. tostring(del) .. ' gone=' .. tostring(gone) .. ' bad=' .. tostring(bad) .. ' missing=' .. tostring(missing))\n";
+
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
     "if type(b) ~= 'string' or #b ~= 4 then error('guest_read_bytes failed') end\n"
@@ -1946,6 +1957,22 @@ static void test_hit_settle(void) {
     stop();
 }
 
+static void test_shared_api(void) {
+    printf("\n== P5 shared state KV: set/get/exists/keys/delete, invalid key, missing value ==\n");
+    remove("obj/runtime-mod-test/mods/shared/snap.v1");
+    const char *ids[] = {"shared-test"};
+    g_notify_count = 0; g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("shared-test: loaded=%d failed=%d notify=%d '%s' errors=%d\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           g_notify_count, g_notice_text, runtime_mods_error_count("shared-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1);
+    CHECK(strstr(g_notice_text, "ok=true v={\"schema_version\":1,\"gauge\":42} ex=true n=1 del=true gone=false bad=nil missing=nil") != NULL);
+    CHECK(runtime_mods_error_count("shared-test") == 0);
+    stop();
+    remove("obj/runtime-mod-test/mods/shared/snap.v1");
+}
+
 static void test_net_api(void) {
     printf("\n== P4.3 network: loopback TCP listen/connect/accept/send/recv/timeout + UDP sendto/recvfrom + resolve ==\n");
     const char *ids[] = {"net-test"};
@@ -2351,6 +2378,7 @@ int main(int argc, char **argv) {
     mod("content-test", "", LUA_CONTENT);
     mod("fp-test", "", LUA_FP);
     mod("hit-settle-test", "", LUA_HIT_SETTLE);
+    mod("shared-test", "", LUA_SHARED);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -2395,6 +2423,7 @@ int main(int argc, char **argv) {
     test_guest_call();
     test_fp_call();
     test_hit_settle();
+    test_shared_api();
     test_insn_hooks();
     test_ui_panel();
     test_limits();

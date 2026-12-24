@@ -53,7 +53,7 @@
 - 可用中性媒介：`runtime_mods/shared/` 文件 KV（原子写）、guest 内存块（RM `guest_alloc` + 地址发布）、或 host 侧 socket/事件；Forge 插件需能读/写该媒介（Forge `forge_fs_*` 仅 app:/savedata:，guest 内存需其 SDK 能力/地址发布）。
 
 **计划**
-- [ ] 设计 **opt-in host 中介共享**：`rm.shared_set(key, value)` / `rm.shared_get(key)` / `rm.shared_delete` / `rm.shared_keys` / `rm.shared_publish`；存储 `runtime_mods/shared/<key>`（原子写、大小/字符白名单、≤64KiB/值）；Lua + native + WASM。
+- [x] 设计 **opt-in host 中介共享**：`rm.shared_set/get/delete/exists/keys`（`runtime_mods/shared/<key>`，原子写、key 白名单、≤64KiB/值；Lua；`shared-test`）；`docs/RUNTIME-MODS-SHARED-STATE.md` 按反馈列出 schema（schema_version/seq/tick/gauge 等）与失效规则；native/WASM `shared_*` 后续。
 - [ ] 发布 guest 共享块（`rm.shared_guest_alloc` → 固定布局 KV + magic/version，写地址到 `runtime_mods/shared/guest.addr`），供 Forge 插件通过 guest 内存读取（若 Forge SDK 支持）；并写 `docs/RUNTIME-MODS-FORGE-SHARED-STATE.md` 说明 schema/版本/所有者和 Forge 侧适配器最小示例（NRO 侧伪代码）。
 - [ ] 测试：Lua/native/WASM 读写/删除/并发/大小限制/重启持久化；Forge 侧由外部适配器验证。
 

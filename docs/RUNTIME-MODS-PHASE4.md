@@ -67,6 +67,8 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P5 M3 共享状态（RM 侧，本轮）**：`rm.shared_set/get/delete/exists/keys`（`runtime_mods/shared/<key>` 文件 KV，64KiB/值、key 白名单、原子替换；Lua）；`shared-test` → **472 checks** 双后端；新增 `docs/RUNTIME-MODS-SHARED-STATE.md`（按反馈预留 schema：schema_version/quest_instance_id/seq/tick/actor_id/move_instance_id/slot/local_frame/charge_tier/amp_active/gauge/end_reason；Forge 写、RM 只读；失效规则；Forge 侧适配器/guest 块后续）。
+  - 限制：Forge 侧尚无写入适配器；native/WASM `shared_*` 未暴露；当前通用 KV 而非强制 schema。
 - **P5 M2 命中结算增强（反馈 v1，本轮）**：按模组开发者反馈（`Relink_接口反馈_v1`）补齐首版只读字段与语义：
   - `game.hit.settle`（`0x29d6f8`）每笔扣血独立 `settle_id`（进程内单调）；`game.update` 入口 `logic_tick++`，接触/结算分别记 `contact_tick`/`settle_tick`。
   - attack 追踪：`attack_instance_id`（attack 指针或 `+0x34` 攻击号变化即新实例）、`hit_index`（同实例第几次结算，1 起）；`attack_number` 对应 CSV `legacy_attack_id`；`motion_value`（`+0x38`）；`motion_id`/`motion_frame`/`hitzone`/`target_kind`/`world_pos` 首版 nil。

@@ -78,7 +78,7 @@
 
 > 反馈 v1（`Relink_接口反馈_v1 - 副本.zip`，2026-12-24）已并入：`game.hit.settle` 首版只读字段/语义（settle_id、attack_instance_id/hit_index、contact_tick/settle_tick、hp_loss/attribution、不跨目标回退等）；硬浮点 4int+3float 夹具（r0-r3=0x1234,0,5001,0x81 + s0-s2=6,0,1 → 0x600d）；Windows 共存/链接步骤见 `docs/WINDOWS-COEXIST-TEST.md`。
 
-详见 [`RUNTIME-MODS-ROADMAP-P5.md`](RUNTIME-MODS-ROADMAP-P5.md)。M1 已落地：`rm.guest_call_fp`（硬浮点 int+float(s0)/int+double(d0)；native v14）；**M2 已落地（Lua/宿主，反馈 v1 增强）**：命名点 `game.hit.settle`（0x29d6f8）+ 始终追踪 `game.hit` attack context + `rm.hit_context(call)`（settle_id/attack_instance_id/hit_index/contact_tick/settle_tick/hp_before/hp_after/hp_loss/attribution/is_local + attacker/玩家槽/目标/部位/伤害/动作值）+ 4int+3float 硬浮点夹具 + `hit-settle-test`（1023 分）→ **468 checks** 双后端；Windows 共存/链接说明 `docs/WINDOWS-COEXIST-TEST.md`；剩余：native/WASM `hit_context`、真机战斗验证（外部）、M3 共享状态/Windows 共存、M4 武器数值/名称/图标、M5 骨架/顶点缓冲。
+详见 [`RUNTIME-MODS-ROADMAP-P5.md`](RUNTIME-MODS-ROADMAP-P5.md)。M1 已落地：`rm.guest_call_fp`（硬浮点 int+float(s0)/int+double(d0)；native v14）；**M2 已落地（Lua/宿主，反馈 v1 增强）**：命名点 `game.hit.settle`（0x29d6f8）+ 始终追踪 `game.hit` attack context + `rm.hit_context(call)`（settle_id/attack_instance_id/hit_index/contact_tick/settle_tick/hp_before/hp_after/hp_loss/attribution/is_local + attacker/玩家槽/目标/部位/伤害/动作值）+ 4int+3float 硬浮点夹具 + `hit-settle-test`（1023 分）→ **472 checks** 双后端；`rm.shared_*` KV（`docs/RUNTIME-MODS-SHARED-STATE.md`）；Windows 共存/链接说明 `docs/WINDOWS-COEXIST-TEST.md`；剩余：native/WASM `hit_context`、真机战斗验证（外部）、M3 共享状态/Windows 共存、M4 武器数值/名称/图标、M5 骨架/顶点缓冲。
 
 ## GitHub Actions 修复（2026-12-24）
 
@@ -95,7 +95,7 @@
 
 ## 当前测试基线（2026-12-23）
 
-- `make test-runtime-mod`：**468 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 468/0）；native ABI v14；WASM enumeration/save-data/input/keybind/net/摇杆触摸 imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`；`rm.ui_page` 整页视图；资源覆盖+枚举三后端。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
+- `make test-runtime-mod`：**472 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 472/0）；native ABI v14；WASM enumeration/save-data/input/keybind/net/摇杆触摸 imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`；`rm.ui_page` 整页视图；资源覆盖+枚举三后端。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
 - 真实游戏额外验证：优雅退出（exit 0 + native shutdown）、native 崩溃归属（exit 25）、映射读/`guest_scan`、F1/图标/HUD/整页截图、键位输入探针、ARM `mov r0,#42`→42、RomFS 覆盖/读取、`romfs_list`、`validate_mod_weapon.sh` 无 save 模式 exit 3
 - `make test-rmod-sdk`：17 tests + 4 示例 0 error/0 warning
 - `make test-settings-panel`、`make test-settings-locale`：通过（panel 含管理子视图导航/切换操作）

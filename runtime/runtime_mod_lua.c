@@ -854,6 +854,39 @@ static int l_data_list(lua_State *L) {
     return 1;
 }
 
+static int l_shared_set(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *key = luaL_checkstring(L, 1);
+    size_t len = 0; const char *v = luaL_checklstring(L, 2, &len);
+    if (rm_host_shared_set(m, key, v, (int)len) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_shared_get(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *key = luaL_checkstring(L, 1);
+    void *buf = NULL; int len = 0;
+    if (rm_host_shared_get(m, key, &buf, &len) != 0) { lua_pushnil(L); lua_pushstring(L, rm_host_last_error()); return 2; }
+    lua_pushlstring(L, (const char *)buf, (size_t)len);
+    rm_host_asset_free(buf);
+    return 1;
+}
+static int l_shared_delete(lua_State *L) {
+    if (rm_host_shared_delete(lua_mod(L), luaL_checkstring(L, 1)) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_shared_exists(lua_State *L) {
+    lua_pushboolean(L, rm_host_shared_exists(lua_mod(L), luaL_checkstring(L, 1)) != 0); return 1;
+}
+static int l_shared_keys(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    rm_host_shared_list_prepare(m);
+    int n = rm_host_shared_list_count(m);
+    if (n > 256) n = 256;
+    lua_newtable(L);
+    for (int i = 0; i < n; i++) { lua_pushstring(L, rm_host_shared_list_at(m, i)); lua_rawseti(L, -2, i + 1); }
+    return 1;
+}
+
 static int l_ui_texture(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *path = luaL_checkstring(L, 1);
@@ -1378,6 +1411,11 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_tree", l_ui_tree},
         {"ui_tree_end", l_ui_tree_end},
         {"asset_read", l_asset_read},
+        {"shared_set", l_shared_set},
+        {"shared_get", l_shared_get},
+        {"shared_delete", l_shared_delete},
+        {"shared_exists", l_shared_exists},
+        {"shared_keys", l_shared_keys},
         {"save_read", l_save_read},
         {"save_write", l_save_write},
         {"save_delete", l_save_delete},

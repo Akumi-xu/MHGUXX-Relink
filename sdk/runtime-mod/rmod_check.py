@@ -18,7 +18,7 @@ KNOWN_API = {
     "ui_table", "ui_tree", "ui_tree_end",
     "call_set_arg", "call_result", "call_set_result", "call_next", "call_skip", "guest_read_u32",
     "guest_write_u32", "guest_read_bytes", "guest_write_bytes", "guest_call", "guest_call_fp", "hit_context", "guest_alloc", "guest_free", "guest_exec", "guest_scan", "point_addr",
-    "asset_read", "asset_list", "data_list", "romfs_list", "save_read", "save_write", "save_delete", "save_exists",
+    "asset_read", "asset_list", "shared_set", "shared_get", "shared_delete", "shared_exists", "shared_keys", "data_list", "romfs_list", "save_read", "save_write", "save_delete", "save_exists",
     "save_tx_begin", "save_tx_write", "save_tx_delete", "save_tx_commit", "save_tx_discard", "save_tx_status", "save_tx_recover",
     "data_read", "data_write", "data_delete", "data_exists", "romfs_read", "romfs_exists", "ui_texture", "ui_texture_raw", "ui_texture_destroy", "ui_image", "ui_image_at", "ui_space",
     "ui_rect", "ui_line", "ui_text_at", "ui_progress", "ui_content_w", "ui_content_h",

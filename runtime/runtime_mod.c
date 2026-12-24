@@ -1790,6 +1790,110 @@ int rm_host_data_delete(RmMod *mod, const char *rel) {
     return 0;
 }
 
+// P5: host-mediated shared state (opt-in): runtime_mods/shared/<key> files, atomic replace, key/value limits.
+// Designed for a versioned read-only snapshot from a producer (e.g. a Forge adapter writing the same files).
+static int shared_key_ok(const char *key) {
+    if (!key || !*key || strlen(key) > 64) return 0;
+    for (const char *p = key; *p; p++)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '_' || *p == '-' || *p == '.')) return 0;
+    return 1;
+}
+static int shared_path(const char *key, char *out, size_t n) {
+    char dir[PATH_MAX];
+    snprintf(dir, sizeof dir, "%s/shared", H->dir);
+    mkdir(dir, 0755);
+    snprintf(out, n, "%s/%s", dir, key);
+    return 0;
+}
+int rm_host_shared_set(RmMod *mod, const char *key, const void *data, int len) {
+    (void)mod;
+    if (!shared_key_ok(key)) { set_error("shared_set: key must be 1..64 chars [A-Za-z0-9_.-]"); return -1; }
+    if (len < 0 || len > 64 * 1024) { set_error("shared_set: value 0..64KiB"); return -1; }
+    char full[PATH_MAX], tmp[PATH_MAX + 16];
+    shared_path(key, full, sizeof full);
+    snprintf(tmp, sizeof tmp, "%s.tmp", full);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) { set_error("shared_set: cannot write %s", key); return -1; }
+    if (len > 0 && fwrite(data, 1, (size_t)len, f) != (size_t)len) { fclose(f); remove(tmp); set_error("shared_set: short write"); return -1; }
+    if (fclose(f) != 0) { remove(tmp); set_error("shared_set: close failed"); return -1; }
+    if (rm_replace_file(tmp, full) != 0) { remove(tmp); set_error("shared_set: replace failed"); return -1; }
+    return 0;
+}
+int rm_host_shared_exists(RmMod *mod, const char *key) {
+    (void)mod;
+    if (!shared_key_ok(key)) return 0;
+    char full[PATH_MAX]; shared_path(key, full, sizeof full);
+    struct stat st;
+    return stat(full, &st) == 0 && S_ISREG(st.st_mode);
+}
+int rm_host_shared_get(RmMod *mod, const char *key, void **out, int *out_len) {
+    (void)mod;
+    if (!out || !out_len) { set_error("shared_get: invalid output"); return -1; }
+    if (!shared_key_ok(key)) { set_error("shared_get: invalid key"); return -1; }
+    char full[PATH_MAX]; shared_path(key, full, sizeof full);
+    FILE *f = fopen(full, "rb");
+    if (!f) { set_error("shared_get: %s not found", key); return -1; }
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); set_error("shared_get: seek failed"); return -1; }
+    long sz = ftell(f);
+    if (sz < 0 || sz > 64 * 1024) { fclose(f); set_error("shared_get: too large"); return -1; }
+    rewind(f);
+    unsigned char *buf = malloc((size_t)(sz ? sz : 1));
+    if (!buf) { fclose(f); set_error("shared_get: out of memory"); return -1; }
+    if (sz && fread(buf, 1, (size_t)sz, f) != (size_t)sz) { free(buf); fclose(f); set_error("shared_get: read failed"); return -1; }
+    fclose(f);
+    *out = buf; *out_len = (int)sz;
+    return 0;
+}
+int rm_host_shared_delete(RmMod *mod, const char *key) {
+    (void)mod;
+    if (!shared_key_ok(key)) { set_error("shared_delete: invalid key"); return -1; }
+    char full[PATH_MAX]; shared_path(key, full, sizeof full);
+    if (remove(full) != 0) { set_error("shared_delete: %s not found", key); return -1; }
+    return 0;
+}
+static int shared_cmp(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
+int rm_host_shared_list_count(RmMod *mod) {
+    (void)mod;
+    char dir[PATH_MAX]; snprintf(dir, sizeof dir, "%s/shared", H->dir);
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    int n = 0; struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.' || !shared_key_ok(e->d_name)) continue;
+        char full[PATH_MAX]; snprintf(full, sizeof full, "%s/%s", dir, e->d_name);
+        struct stat st; if (stat(full, &st) == 0 && S_ISREG(st.st_mode)) n++;
+    }
+    closedir(d);
+    return n;
+}
+static __thread char shared_names[256][72];
+static __thread int shared_n = -1;
+const char *rm_host_shared_list_at(RmMod *mod, int index) {
+    (void)mod;
+    char (*names)[72] = shared_names;
+    int *np = &shared_n;
+    if (*np < 0) {
+        int n = 0;
+        n = 0;
+        char dir[PATH_MAX]; snprintf(dir, sizeof dir, "%s/shared", H->dir);
+        DIR *d = opendir(dir);
+        if (d) {
+            struct dirent *e;
+            while ((e = readdir(d)) && n < 256) {
+                if (e->d_name[0] == '.' || !shared_key_ok(e->d_name) || strlen(e->d_name) > 64) continue;
+                char full[PATH_MAX]; snprintf(full, sizeof full, "%s/%s", dir, e->d_name);
+                struct stat st;
+                if (stat(full, &st) == 0 && S_ISREG(st.st_mode)) snprintf(names[n++], sizeof names[0], "%s", e->d_name);
+            }
+            closedir(d);
+            qsort(names, (size_t)n, sizeof names[0], shared_cmp);
+        }
+        *np = n;
+    }
+    return index >= 0 && index < *np ? names[index] : NULL;
+}
+int rm_host_shared_list_prepare(RmMod *mod) { (void)mod; shared_n = -1; return 0; }
+
 int rm_host_romfs_list_count(const char *dir) { return romfs_list_count(dir); }
 int rm_host_romfs_list_at(const char *dir, int index, char *out, int outsz) { return romfs_list_at(dir, index, out, outsz); }
 

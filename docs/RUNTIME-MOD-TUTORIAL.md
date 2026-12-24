@@ -237,6 +237,20 @@ NDK=/opt/android-ndk scripts/cross_rm_native.sh   # 编译 tests/native_*_mod.c�
 ```
 - Android 上是否允许从 app 数据目录 `dlopen` 取决于设备的 linker 命名空间/targetSdk（需实机验证，外部）；OHOS 仍禁用 native（`RM_NATIVE_DESKTOP=0`），请用 Lua/WASM。Android 的资源/UI/输入与桌面共用同一实现，实机效果由项目方验证。
 
+## 7.9a 共享状态（P5 M3，opt-in）
+
+```lua
+rm.shared_set('forge.snapshot.v1', '{"schema_version":1,"seq":12,"gauge":42}')  -- 生产/测试用
+local snap, err = rm.shared_get('forge.snapshot.v1')                             -- 缺失/非法 -> nil, err
+if snap then -- 校验 schema_version/seq/tick/quest_instance_id/end_reason 后使用（见 docs/RUNTIME-MODS-SHARED-STATE.md）
+end
+rm.shared_keys()        -- 排序后的 key 列表
+rm.shared_exists('forge.snapshot.v1')
+rm.shared_delete('forge.snapshot.v1')
+```
+- 存储 `runtime_mods/shared/<key>`（key 1..64 `[A-Za-z0-9_.-]`，值 ≤64KiB，原子替换，跨重启保留）。默认 Forge 与 RM 独立不桥接；此 KV 是自愿启用的宿主中介共享；**Forge 写、RM 只读**的版本化快照 schema/失效规则见 `docs/RUNTIME-MODS-SHARED-STATE.md`；Forge 侧适配器与 native/WASM `shared_*` 后续。
+- 测试：`shared-test` → **472 checks** 双后端。
+
 ## 7.9b 命中结算事件（P5 M2）
 
 ```lua
@@ -370,7 +384,7 @@ before = other
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
 - 硬浮点调用（P5）：`local r0, f0, d0 = rm.guest_call_fp(addr, {ints={...}, floats={...}})` 或 `{..., doubles={...}}`（s0-s15 / d0-d7；混用报错）；native v14 `guest_call_fp`；WASM/真实浮点函数待后续；路线图见 `docs/RUNTIME-MODS-ROADMAP-P5.md`。
 - 平台后端：Linux 默认 LuaJIT、WASM Fast-JIT；**Windows** 默认 Lua 5.4、`RM_LUA=luajit` 可选、**WASM 默认开**（interp+AOT）；**Android** 默认 Lua 5.4、`RM_LUA=luajit` 可选、**WASM 默认开**（interp+AOT）；Windows 工作流跑两套无头测试（Lua 5.4+WASM / LuaJIT+WASM 各 450 checks）；详见 STATUS “平台后端矩阵”。注意 Android 上 LuaJIT JIT 需实机确认（可 `XCFLAGS=-DLUAJIT_DISABLE_JIT`）。
-- 测试：`make test-runtime-mods`（Lua 双后端，468 checks）；`make leak-runtime-mod` 385 checks/0 errors、0 lost（native 探针 loader 有 3.8KB still-reachable）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，472 checks）；`make leak-runtime-mod` 385 checks/0 errors、0 lost（native 探针 loader 有 3.8KB still-reachable）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 
