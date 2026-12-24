@@ -466,3 +466,12 @@
 - 新增 `docs/evidence/README.md` 证据索引（m4-3/registry run90–run108），`docs/README.md` 链接并更新为 73 文件 0 断链。
 - 核对当前文档计数/导出数：`635 checks`、`555/0`、`26 项导出`；`make test-docs-links` 73 文件 0 断链。
 - 未改历史 `STATUS.md` 大文件（上游状态，随上游同步）；当前入口以 `docs/README.md` 为准。P2 研究/新目标见下一轮。
+
+## 目标轮 6/256 补：P2 研究稿 + 下一阶段目标
+
+- 新增 `docs/RUNTIME-MODS-P2-NATIVE-ROADMAP.md`：拆解 super-wzk 92d9118（全局 EquipmentId/实例/交易/风格/词条/联机）、Rise-Style
+  （完整风格=插件+ARC+菜单/动作）、CatGrowth（裸 C Forge NRO/离线夹具/可选 HUD）、Voice Tools（槽位表/manifest/断言/确定性包）、
+  Forge 生态（Eden/Anime Toon/PR #14 scoped companion），提出 P2.1 全局装备/交易/实例、P2.2 风格/狩技/动作引擎、P2.3 词条/其他内容、
+  P2.4 资源/音频/构建工具；首轮切片：图标剩余行+`0x760c5c`、商店/工房行原型、风格/狩技/on_hit 实机、全局 EquipmentId/实例模型。
+- P1 收尾状态：PR 清理/合并、全局 ID 占号、存档获取闭环、on_hit/commands/gauge/同步风格激活、图标主干、文档整理两批完成；
+  剩余（自定义招式/狩技表、商店工房 UI、剩余图标行、真实怪物 on_hit 等）定义在 P2。新目标将按 P2 路线创建。
