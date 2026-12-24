@@ -118,13 +118,20 @@ static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
-        addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x29D6F8u ||
+        addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x22010cu || addr == 0x220110u || addr == 0x29D6F8u ||
         addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
 void fnhook_call_original(Cpu *c, uint32_t addr) {
     g_original_calls++;
+    if (addr == 0x370968u && c->r[14] == 0x123401u) {
+        Cpu nested = *c;
+        nested.r[1] = nested.r[14] = 0x567804u;
+        runtime_mod_hook_enter(&nested, addr);
+        c->r[14] = 0; // the terminal may clobber LR
+    }
+    if (addr == 0x370968u) c->v.df[0] *= 2.0;
     if (addr == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
     else if (addr == 0x5DA8FCu) c->r[0] += 100u;
     else if (addr == 0x3FF308u) c->r[0] += 100u;
@@ -154,6 +161,24 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == 0x220000u) c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3] + LD32(c->r[13]) + LD32(c->r[13] + 4) + LD32(c->r[13] + 8) + LD32(c->r[13] + 12);
     else if (c->pc == 0x220100u) { c->r[0] += 1u; c->v.f[0] += 0.5f; }                                 // (int, float s0) -> r0, s0
     else if (c->pc == 0x220104u) { c->r[0] += 3u; c->v.df[0] *= 2.0; }                                 // (int, double d0) -> r0, d0
+    else if (c->pc == 0x220110u) {
+        for (unsigned i = 0; i < 4; i++) {
+            if (c->r[0] == 1) c->v.f[i] = (float)i - 1.25f;
+            else c->v.df[i] = (double)i + 0.125;
+        }
+        c->r[0] = 123;
+    }
+    else if (c->pc == 0x22010cu) {
+        uint32_t sp = c->r[13];
+        int ok = !(sp & 15) && c->r[3] == 4 && LD32(sp) == 5 && LD32(sp+16) == 9;
+        if (c->r[0] == 32) ok &= LD32(sp+108) == 32;
+        if (c->r[0] == 20) {
+            double spill;
+            memcpy(&spill, G2H(sp+24), 8);
+            ok &= c->v.f[0] == 1.5f && c->v.f[1] == 2.5f && c->v.df[1] == 3.5 && spill == 8.25;
+        }
+        c->r[0] = ok ? 0x600du : 0xbadu;
+    }
     else if (c->pc == 0x220108u) {  // AAPCS-VFP 4 ints r0-r3 + 3 floats s0-s2 -> r0 = 0x600d, s0 = arg1
         c->r[0] = (c->r[0] == 0x1234u && c->r[1] == 0u && c->r[2] == 5001u && c->r[3] == 0x81u &&
                    c->v.f[0] == 6.0f && c->v.f[1] == 0.0f && c->v.f[2] == 1.0f) ? 0x600du : 0xbadu;
@@ -1318,6 +1343,28 @@ static void test_native_views(void) {
     abi_case(118, "native_abi_min=17\nnative_abi_max=17", NULL);
 }
 
+
+static void test_native_origin(void) {
+#ifdef _WIN32
+    mod("native-test", "kind=native\nnative=origin.dll\nnative_abi_min=17\n", "");
+#else
+    mod("native-test", "kind=native\nnative=origin.so\nnative_abi_min=17\n", "");
+#endif
+    const char *ids[] = {"native-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1);
+    Cpu c = {0};
+    c.r[1] = c.r[14] = 0x123401u;
+    c.r[13] = 0x10000000u;
+    g_original_calls = g_notify_count = 0;
+    runtime_mod_hook_enter(&c, 0x370968u);
+    CHECK(g_original_calls == 2 && g_notify_count == 2 && !strcmp(g_notice_text, "outer"));
+    c.r[1] = c.r[14] = 0;
+    runtime_mod_hook_enter(&c, 0x370968u);
+    CHECK(g_original_calls == 3 && g_notify_count == 3);
+    stop();
+}
+
 static void test_native(void) {
     printf("\n== B layer: kind=native shared library (F1, hooks, events, dependency, shutdown) ==\n");
 #ifdef _WIN32
@@ -1359,6 +1406,11 @@ static void test_native(void) {
     printf("native+Lua hit(5,3,2) => %u (expected 41), originals=%d\n", r, g_original_calls);
     CHECK(r == 41);
     CHECK(g_original_calls == 1);
+    Cpu fp = {0};
+    fp.r[0] = 99;
+    fp.r[13] = 0x10000000u;
+    runtime_mod_hook_enter(&fp, 0x370968u);
+    CHECK(fp.v.f[0] == 9.25f && g_original_calls == 1);
     // native action row calls the C callback (RmActionFn)
     g_notify_count = 0;
     rm_ui_activate("rm.native-test.native_ping");
@@ -2686,8 +2738,10 @@ static void test_native_p4(void) {
     g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
     g_in_sticks[0] = -32767; g_in_sticks[1] = 0; g_in_sticks[2] = 32767; g_in_sticks[3] = 0;
     g_in_touch = 1; g_in_touch_x = 320.0f; g_in_touch_y = 240.0f;
-    Cpu cpu; memset(&cpu, 0, sizeof cpu); cpu.r[13] = 0x10000000u; g_cur_cpu = &cpu;
+    Cpu cpu; memset(&cpu, 0, sizeof cpu); cpu.r[13] = 0x12018000u; g_cur_cpu = &cpu;
+    ST32(0x12010000u, 0xcafeu);
     runtime_mods_frame(0.016f);
+    CHECK(cpu.r[13] == 0x12018000u && cpu.r[0] == 0 && cpu.v.d[0] == 0 && LD32(0x12010000u) == 0xcafeu);
     g_cur_cpu = NULL;
     printf("native-p4 notify=%d '%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_text, g_in_mouse_free, runtime_mods_error_count("native-p4"));
     CHECK(g_notify_count == 1);
@@ -3030,6 +3084,7 @@ int main(int argc, char **argv) {
     test_init_failures();
     test_dependencies();
     test_native_views();
+    test_native_origin();
     test_native();
     test_setting_types();
     test_addr_hooks();

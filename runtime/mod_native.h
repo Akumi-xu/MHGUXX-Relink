@@ -65,6 +65,18 @@ extern "C" {
 typedef struct RmCallHandle RmCallHandle;
 typedef struct RmHostApi RmHostApi;
 
+// Optional host export. Resolve "rm_native_call_origin" dynamically.
+// Initialize size and version before calling. Only valid for the current
+// native hook. entry_lr is raw guest r14 (not necessarily a call site).
+#define RM_CALL_ORIGIN_VERSION 1u
+#define RM_ORIGIN_IN_CALL_NEXT 1u
+typedef struct {
+    uint32_t size, version;
+    uint32_t entry_lr, entry_pc; // function entry or instruction hook PC
+    uint32_t depth, flags;       // outermost hook = 0, flags sampled at entry
+} RmCallOrigin;
+typedef int (*RmCallOriginFn)(const RmHostApi *, RmCallHandle *, RmCallOrigin *);
+
 // P5: structured hit settlement context (rm.hit_context / game.hit.settle); same layout as Lua table fields.
 #ifndef RM_HIT_INFO_DEFINED
 #define RM_HIT_INFO_DEFINED
@@ -88,8 +100,42 @@ typedef struct {
 // AROUND handlers must call api->call_next(api, call) to continue (cached on later calls); omitting it short-circuits.
 typedef void (*RmHookFn)(RmCallHandle *call, const RmHostApi *api, void *user);
 
+// Optional host exports rm_native_call_f32_get/set and rm_native_call_f64_get/set.
+// Physical hard-float slots, not positions in a mixed C parameter list.
+// Initialize size, version=1, target and index. Results use index 0 only.
+enum { RM_FP_ARGUMENT = 0, RM_FP_RESULT = 1 };
+typedef struct { uint32_t size, version, target, index; float value; } RmF32;
+typedef struct { uint32_t size, version, target, index; double value; } RmF64;
+typedef int (*RmF32GetFn)(const RmHostApi *, RmCallHandle *, RmF32 *);
+typedef int (*RmF32SetFn)(const RmHostApi *, RmCallHandle *, const RmF32 *);
+typedef int (*RmF64GetFn)(const RmHostApi *, RmCallHandle *, RmF64 *);
+typedef int (*RmF64SetFn)(const RmHostApi *, RmCallHandle *, const RmF64 *);
+
 // Event callback (host.frame / host.settings_save).
 typedef void (*RmEventFn)(const RmHostApi *api, void *user, const char *name, double dt);
+// Optional host export rm_native_guest_call_ex. Non-variadic AAPCS-VFP
+// scalars in declaration order. Guest pointers are 32-bit guest addresses.
+enum { RM_GUEST_U32 = 1, RM_GUEST_F32 = 2, RM_GUEST_F64 = 3 };
+#define RM_GUEST_ARG_MAX 32u
+typedef struct {
+    uint32_t kind, reserved;
+    union { uint32_t u32; float f32; double f64; } value;
+} RmGuestArg;
+typedef struct {
+    uint32_t size, version, addr, argc;
+    const RmGuestArg *args;
+    uint32_t r0, reserved;
+} RmGuestCall;
+typedef int (*RmGuestCallExFn)(const RmHostApi *, RmGuestCall *);
+
+// Optional rm_native_guest_call_fp_ex. Describe the actual hard-float
+// return type (one scalar or a homogeneous aggregate of up to four).
+typedef struct {
+    uint32_t size, version, kind, count;
+    union { float f32[4]; double f64[4]; } values;
+} RmGuestFpResult;
+typedef int (*RmGuestCallFpExFn)(const RmHostApi *, RmGuestCall *, RmGuestFpResult *);
+
 // Action row callback (F1 confirm on a setting_action row).
 typedef void (*RmActionFn)(const RmHostApi *api, void *user);
 
