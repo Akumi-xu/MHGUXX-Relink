@@ -48,7 +48,11 @@ static void log_cpu(void) {
 // sent to a crash log: the first of its instructions this CPU lacks would be an illegal-instruction crash.
 static void check_cpu(const char *path, const uint32_t *needs) {
     log_cpu();
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(MHGU_OHOS) && (defined(__x86_64__) || defined(_M_X64))
+    // OHOS x86_64: musl has no __builtin_cpu_supports, and the 2in1 target (an emulator on a PC, or
+    // HarmonyOS on Intel/AMD) always has the baseline the port is built for: no CPU check here.
+    (void)path; (void)needs;
+#elif defined(__x86_64__) || defined(_M_X64)
     if (!needs || !*needs) return;  // (a library from before the check, or built for the baseline)
     static const struct { uint32_t bit; const char *name; } feat[] = {
         {GAMELIB_CPU_SSE42, "SSE4.2"}, {GAMELIB_CPU_POPCNT, "POPCNT"}, {GAMELIB_CPU_AVX, "AVX"},

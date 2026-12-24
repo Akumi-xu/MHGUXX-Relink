@@ -126,7 +126,47 @@ static napi_value PullError(napi_env env, napi_callback_info info) {
 }
 
 // 前后台：ArkTS EntryAbility 的 onBackground/onForeground -> SDL 生命周期事件
+using MouseFn = int (*)(int, int, float, float);
+using WheelFn = int (*)(int);
 using AppFn = int (*)(int);
+// 指针事件：action 0 按下 / 1 抬起 / -1 只移动，button 0 左 1 右 2 中，x/y 归一化到组件（0..1）
+static napi_value Mouse(napi_env env, napi_callback_info info) {
+  size_t argc = 4;
+  napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  int32_t action = -1, button = 0;
+  double x = 0.0, y = 0.0;
+  if (argc >= 1) napi_get_value_int32(env, argv[0], &action);
+  if (argc >= 2) napi_get_value_int32(env, argv[1], &button);
+  if (argc >= 3) napi_get_value_double(env, argv[2], &x);
+  if (argc >= 4) napi_get_value_double(env, argv[3], &y);
+  int rc = -2;
+  if (g_core != nullptr) {
+    auto fn = reinterpret_cast<MouseFn>(dlsym(g_core, "mhgu_ohos_mouse"));
+    if (fn != nullptr) rc = fn(action, button, (float)x, (float)y);
+  }
+  napi_value out = nullptr;
+  napi_create_int32(env, rc, &out);
+  return out;
+}
+
+// 滚轮：notches > 0 向前滚（菜单指针/缩放）
+static napi_value Wheel(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1] = {nullptr};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  int32_t notches = 0;
+  if (argc >= 1) napi_get_value_int32(env, argv[0], &notches);
+  int rc = -2;
+  if (g_core != nullptr) {
+    auto fn = reinterpret_cast<WheelFn>(dlsym(g_core, "mhgu_ohos_wheel"));
+    if (fn != nullptr) rc = fn(notches);
+  }
+  napi_value out = nullptr;
+  napi_create_int32(env, rc, &out);
+  return out;
+}
+
 static napi_value AppEvent(napi_env env, napi_callback_info info) {
   size_t argc = 1;
   napi_value argv[1] = {nullptr};
@@ -462,6 +502,8 @@ static napi_value Init(napi_env env, napi_value exports) {
     {"setEnv", nullptr, SetEnv, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"touch", nullptr, Touch, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"key", nullptr, Key, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"mouse", nullptr, Mouse, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"wheel", nullptr, Wheel, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"appEvent", nullptr, AppEvent, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"takeCloudRequest", nullptr, TakeCloud, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"iniGet", nullptr, IniGet, nullptr, nullptr, nullptr, napi_default, nullptr},

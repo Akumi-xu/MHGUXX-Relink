@@ -4,6 +4,10 @@ export const start: (surfaceId: string, width: number, height: number) => number
 export const stop: () => void;
 export const touch: (phase: number, id: number, x: number, y: number) => number;
 export const key: (scancode: number, keycode: number, down: number) => number;
+// 指针（2in1 鼠标）：action 0 按下 / 1 抬起 / -1 只移动；button 0 左 1 右 2 中；x/y 归一化到组件(0..1)
+export const mouse: (action: number, button: number, x: number, y: number) => number;
+// 滚轮：notches > 0 向前滚
+export const wheel: (notches: number) => number;
 export const pullError: () => string;
 export const appEvent: (state: number) => number;
 export const takeCloudRequest: () => string;

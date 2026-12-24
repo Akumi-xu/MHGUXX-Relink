@@ -13,13 +13,13 @@ else
 PLATFORM := linux
 endif
 ANDROID  := $(filter android,$(PLATFORM))
-OHOS     := $(filter ohos,$(PLATFORM))
+OHOS     := $(filter ohos ohos-x86_64,$(PLATFORM))
 ABI      ?= arm64-v8a
 
 GAME     ?= ../mhgu/game
 GEN      ?= generated
-B        ?= $(if $(ANDROID),build-android,$(if $(OHOS),build-ohos,build))
-O        ?= $(if $(ANDROID),obj-android/$(ABI),$(if $(OHOS),obj-ohos/$(ABI),obj))
+B        ?= $(if $(ANDROID),build-android,$(if $(filter ohos-x86_64,$(PLATFORM)),build-ohos-x86_64,$(if $(OHOS),build-ohos,build)))
+O        ?= $(if $(ANDROID),obj-android/$(ABI),$(if $(filter ohos-x86_64,$(PLATFORM)),obj-ohos-x86_64,$(if $(OHOS),obj-ohos/$(ABI),obj)))
 CC       := clang
 CXX      := clang++
 # x86-64-v2: SSE4.2 + POPCNT (Nehalem / AMD FX or newer), so CPUs without AVX2 (Sandy / Ivy Bridge, FX) run the game
@@ -39,7 +39,7 @@ GEN_OBJ  := $(patsubst $(GEN)/%.c,$(O)/gen/%.o,$(GEN_SRC)) $(O)/gen/tools/gameli
 RT_SRC   := $(wildcard runtime/*.c) $(wildcard runtime/hle/*.c) $(wildcard runtime/services/*.c) $(wildcard runtime/net/*.c) \
             runtime/nvn/objects.c runtime/nvn/cmdbuf.c runtime/nvn/nvn_args.c runtime/nvn/tegra.c runtime/nvn/formats.c \
             runtime/nvn/backend_null.c runtime/nvn/astc.c runtime/nvn/bcn.c runtime/nvn/maxwell/translate.c $(wildcard runtime/nvn/vulkan/*.c) \
-            runtime/platform/$(PLATFORM).c
+            runtime/platform/$(if $(filter ohos-x86_64,$(PLATFORM)),ohos,$(PLATFORM)).c
 # (simd_int.c / neon.c, helpers of the recompiled code, live in the executable: the game code library imports them,
 # and runtime/interp.c uses them too)
 RT_HDRS  := $(wildcard runtime/*.h) $(wildcard runtime/hle/*.h) $(wildcard runtime/net/*.h) $(wildcard runtime/platform/*.h) $(wildcard runtime/nvn/*.h) $(wildcard runtime/nvn/*/*.h) third_party/sgsr2/src/sgsr2_glsl.h $(wildcard third_party/nanosvg/*.h)
@@ -221,6 +221,8 @@ else ifeq ($(PLATFORM),android)
 include android/android.mk
 else ifeq ($(PLATFORM),ohos)
 include ohos/ohos.mk
+else ifeq ($(PLATFORM),ohos-x86_64)
+include ohos/ohos-x86_64.mk
 else
 EXE      := $(B)/mhguxx-relink
 OSFLAGS  :=

@@ -57,6 +57,58 @@ int mhgu_ohos_key(int scancode, int keycode, int down) {
     return SDL_PushEvent(&e) ? 0 : -1;
 }
 
+// Mouse, as a 2in1's shell sees it (XComponent onMouse / onAxisEvent). The desktop port reads SDL's mouse events to
+// capture the pointer, drive the hunt camera and the in-game menus (runtime/host_input.c), and SDL's OHOS driver does
+// not produce them for an XComponent in SURFACE mode: the shell forwards the pointer here instead.
+//
+// x/y are normalized to the component (0..1, y down), like the finger events above, so the runtime's own window
+// scaling stays the single place that decides where a control is. dx/dy are the same units: host_input.c scales a
+// motion event's x/y by the window width, so (x + dx, y + dy) lands on the next point, which is what a relative
+// move means. button: 0 left / 1 right / 2 middle (SDL_BUTTON_LEFT..MIDDLE). action: 0 press, 1 release.
+int mhgu_ohos_mouse(int action, int button, float x, float y) {
+    static bool held[8];
+    SDL_Event e;
+    SDL_zero(e);
+    x = x < 0 ? 0 : x > 1 ? 1 : x;
+    y = y < 0 ? 0 : y > 1 ? 1 : y;
+    if (action < 0) {  // (-1: a bare move: no button involved)
+        e.type = SDL_EVENT_MOUSE_MOTION;
+        e.motion.timestamp = SDL_GetTicksNS();
+        e.motion.which = 1;  // (the one mouse SDL's OHOS driver registers for the shell's pointer)
+        e.motion.state = 0;
+        for (int i = 0; i < 8; i++) if (held[i]) e.motion.state |= SDL_BUTTON_MASK(i + 1);
+        e.motion.x = e.motion.xrel = x;  // (only the delta is used: host_input.c adds xrel to the pointer's counts)
+        e.motion.y = e.motion.yrel = y;
+        return SDL_PushEvent(&e) ? 0 : -1;
+    }
+    if (button < 0 || button > 7) return -1;
+    const bool down = action == 0;
+    held[button] = down;
+    e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+    e.button.timestamp = SDL_GetTicksNS();
+    e.button.which = 1;
+    e.button.button = (Uint8)(button + 1);
+    e.button.down = down;
+    e.button.clicks = 1;
+    e.button.x = x;
+    e.button.y = y;
+    return SDL_PushEvent(&e) ? 0 : -1;
+}
+
+// The wheel, as the shell sees it (onAxisEvent, vertical axis): notches > 0 is up (away from the player), the
+// sign host_input.c expects for a turn of the menu pointer or a zoom step.
+int mhgu_ohos_wheel(int notches) {
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = SDL_EVENT_MOUSE_WHEEL;
+    e.wheel.timestamp = SDL_GetTicksNS();
+    e.wheel.which = 1;
+    e.wheel.integer_x = 0;
+    e.wheel.integer_y = notches;
+    e.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
+    return SDL_PushEvent(&e) ? 0 : -1;
+}
+
 // App lifecycle as ArkTS sees it: 0 foreground, 1 background. SDL's OHOS backend does not send SDL's application
 // events itself, and runtime/host_input.c resets the touch controls and stops haptics on WILL_ENTER_BACKGROUND.
 int mhgu_ohos_app(int state) {

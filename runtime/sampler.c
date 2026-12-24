@@ -138,11 +138,13 @@ void sampler_init(void) {
 // (async-signal-safe: clock_gettime, SYS_gettid, an atomic ring slot) records that thread's pc into a big
 // pre-mmap ring, and a plain thread flushes new entries to <file> a few times a second. tools/samples.py's
 // map file here is /proc/self/maps plus the same guest fn table, so pc -> function attribution works.
+#define _GNU_SOURCE  // (REG_RIP and gregs sit behind it in the OHOS/musl headers)
 #include <stdatomic.h>
 #include <sys/mman.h>
 #include <stdlib.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/ucontext.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <time.h>
@@ -165,7 +167,11 @@ static uint64_t now_ns() {
 static void handler(int, siginfo_t *si, void *uc) {
     (void)si;
     const ucontext_t *c = (const ucontext_t *)uc;
+#if defined(__x86_64__)
+    uint64_t pc = (uint64_t)c->uc_mcontext.gregs[REG_RIP];
+#else
     uint64_t pc = (uint64_t)c->uc_mcontext.pc;
+#endif
     unsigned w = atomic_fetch_add(&ring_w, 3);
     if (w + 3 > RING) { atomic_store(&ring_w, 0); return; }  // (wrapped: the flusher catches up, this sample is lost)
     ring[w] = now_ns();
