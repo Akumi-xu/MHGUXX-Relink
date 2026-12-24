@@ -535,15 +535,17 @@ static void handle(Conn *c, uint8_t type, const uint8_t *d, uint32_t n) {
 // ---- scan
 // The game's thread must not wait for slow or dead servers: a worker thread asks them and the scan returns what the last
 // round found (the game scans again and again). The very first scan waits a moment for the first round.
-#define SCAN_MAX 64
+#define SCAN_MAX 128
+#define SCAN_COMPAT 64  // first 64 server_of/n + down_until keep Eden Browser 0.6.0's 432-byte RyuScanCache layout
 static struct {
     pthread_mutex_t mu;
     bool running;
     uint64_t started, ok_at;
     uint8_t filter[0x60];
     uint8_t (*infos)[RYU_NETINFO];  // the last round
-    int server_of[SCAN_MAX], n;
+    int server_of[SCAN_COMPAT], n;  // first 432 bytes of S are the old RyuScanCache (Eden Browser 0.6.0 reads them)
     uint64_t down_until[RYU_MAX_SERVERS];  // a server that didn't answer is left alone for a while
+    int server_of_hi[SCAN_MAX - SCAN_COMPAT];  // appended after the compatible prefix (old mods never read it)
 } S = {.mu = PTHREAD_MUTEX_INITIALIZER};
 
 static void *scan_worker(void *arg) {
@@ -573,7 +575,9 @@ static void *scan_worker(void *arg) {
     if (!S.infos) S.infos = malloc(sizeof stage);
     if (S.infos) {
         memcpy(S.infos, stage, (size_t)total * RYU_NETINFO);
-        memcpy(S.server_of, server_of, (size_t)total * sizeof(int));
+        int lo = total < SCAN_COMPAT ? total : SCAN_COMPAT;
+        memcpy(S.server_of, server_of, (size_t)lo * sizeof(int));
+        if (total > SCAN_COMPAT) memcpy(S.server_of_hi, server_of + SCAN_COMPAT, (size_t)(total - SCAN_COMPAT) * sizeof(int));
         S.n = total;
     }
     S.ok_at = plat_now_ns();
@@ -607,7 +611,7 @@ int ryu_scan(const uint8_t *filter, uint8_t (*infos)[RYU_NETINFO], int *server_o
     }
     pthread_mutex_lock(&S.mu);
     int n = S.infos ? (S.n < max ? S.n : max) : 0;
-    for (int i = 0; i < n; i++) memcpy(infos[i], S.infos[i], RYU_NETINFO), server_of[i] = S.server_of[i];
+    for (int i = 0; i < n; i++) memcpy(infos[i], S.infos[i], RYU_NETINFO), server_of[i] = i < SCAN_COMPAT ? S.server_of[i] : S.server_of_hi[i - SCAN_COMPAT];
     pthread_mutex_unlock(&S.mu);
     return n;
 }

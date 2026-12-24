@@ -2,7 +2,7 @@
 
 > **2026-12-24 外部测试者模组反馈**：Eden Browser 0.6.0 的本地分页受宿主 32 条扫描上限所限；已把 `MAX_FOUND` 提到 128、
 > 保留完整过滤/路由元数据、`scan_rows` 仍为 GU 实收行数，并新增只读快照 API `ldn_scan_snapshot`（`runtime/net/ldn_scan.h`）；
-> 旧 0.6.0 在 >32 时自动退回原生列表。已给作者准备 `scripts/real/eden-browser-0.6.0-scan128.patch` 与构建包（bridge 用快照、pages 128 槽）供 Windows 实机复测；详见 `EDEN-BROWSER-COMPAT.md`。
+> 旧 0.6.0 在 >32 时自动退回原生列表。已给作者准备 `scripts/real/eden-browser-0.6.0-scan255.patch` 与构建包（bridge 用快照、pages 128 槽）供 Windows 实机复测；详见 `EDEN-BROWSER-COMPAT.md`。
 >
 > **2026-12-24 外部测试者模组**：Eden Browser 0.6.0（基于原生 Runtime Mods API/COFF 符号动态解析）已做兼容性审计并接入宿主符号守卫 `tools/check_host_symbols.py`（Windows CI），见 [`EDEN-BROWSER-COMPAT.md`](EDEN-BROWSER-COMPAT.md)。
 >

@@ -130,8 +130,9 @@ const (
 
 	// protocol 5
 	protoMods = 5 // the first link protocol with mod lists (HOST, MODS, HUBS5)
-	// The most bytes of a host's mod list the server keeps (a bigger one: none). 24 hubs with one each (ListMax 18 +
-	// ListSearchMax 6) stay below the 64 KB the game reads in one answer; the game cuts its own list to fit.
+	// The most bytes of a host's mod list the server keeps (a bigger one: none). The default 18 hubs + 6 searches with
+	// one each stay below the 64 KB the game reads in one answer; larger -list-max / -list-search-max settings are
+	// allowed (the client accepts up to 128) and writeHubs trims the tail to a 60 KB answer cap.
 	modsMax    = 1024
 	hostedMods = 1 // HOSTED's flags byte: the server keeps the host's mod list and takes MODS
 
@@ -747,8 +748,26 @@ func modsOf(b []byte) []byte {
 // The answer to a list (or find): HUBS for a game before protocol 4, HUBS4 (with each hub's link protocol and code)
 // for one of 4, HUBS5 (and each host's mod list) for one of 5 and later.
 func writeHubs(c net.Conn, proto uint16, es []listEntry) {
-	out := u32(uint32(len(es)))
-	for i := range es {
+	// The game reads one answer in a 64 KB frame (runtime/net/ldn.c MAX_FRAME=0x10040). Keep the first hubs in order
+	// and cut the tail when a long list (or large mod lists) would not fit; the client can ask again (Retry).
+	const maxListAnswer = 60 * 1024
+	n, size := 0, 0
+	for n < len(es) {
+		entry := 8 + netInfoSize
+		if proto >= protoSessions {
+			entry += 2 + 8
+		}
+		if proto >= protoMods {
+			entry += 2 + len(es[n].mods)
+		}
+		if n > 0 && 4+size+entry > maxListAnswer {
+			break
+		}
+		size += entry
+		n++
+	}
+	out := u32(uint32(n))
+	for i := 0; i < n; i++ {
 		out = append(out, u64(es[i].id)...)
 		if proto >= protoSessions {
 			out = binary.LittleEndian.AppendUint16(out, es[i].proto)

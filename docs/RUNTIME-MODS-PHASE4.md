@@ -74,12 +74,12 @@
 - **M4-3 图标（目标轮 15，run53）**：确认 `icon_rect kind=4` 图集公式 x=class*28、y=324..352（class0→0..28，class7→196..224）；
   但 BEFORE 把 class7 改为 class0 后装备详情可见图标仍为 LS → 可见图标不直接消费该调用（或走 icon_set/缓存）；需改追 `icon_set`/装备详情绘制路径，实机替换仍未证。
 - **M4-3 图标钩子实机观测（目标轮 14，run51/52）**：`game.equip.icon_rect` 真实调用：菜单 `kind=17`(value 0..8, 32×32)、`kind=10/9/0`；装备详情武器图标为 `kind=4, value=7` → rect `196,324..224,352`（LS）。尝试平移 rect 后截图未见明确不同图标，实机“替换武器图标”仍待用另一 class 的 rect 对照验证。
-- **Eden Browser scan128 补丁（目标轮 13）**：`scripts/real/eden-browser-0.6.0-scan128.patch`（117 行）：bridge 改用 `ldn_scan_snapshot`（`rows`/`count`/`entries`，旧 COFF 回退），pages `MAX_FOUND=128`/截断；用当前 `-I runtime` 交叉编译 DLL 254,464 B、`rmod_check` 0/0；Windows artifact `51573806385` 符号守卫 23/23+9/9 OK；>32 实机待作者复测。
+- **Eden Browser scan255 补丁（目标轮 13）**：`scripts/real/eden-browser-0.6.0-scan255.patch`（117 行）：bridge 改用 `ldn_scan_snapshot`（`rows`/`count`/`entries`，旧 COFF 回退），pages `MAX_FOUND=128`/截断；用当前 `-I runtime` 交叉编译 DLL 254,464 B、`rmod_check` 0/0；Windows artifact `51573806385` 符号守卫 23/23+9/9 OK；>32 实机待作者复测。
 - **M5-4 资源字段（目标轮 12，run49/50）**：实机 dump 武器/猎人模型 resource：`+0x8c/+0x90/+0x9c`（Wilds 用作 nv/ni/vb 标签）及 `+0x88/+0x94/+0x98`、`+0x74` draw 对象、`+0x7c` transform；`model.lua context` 暴露 `resource_info`/`res_*`；无头 **546 checks**。真正 VB/IB 地址/对象仍未定位（下一轮按 mhgu-mods `0x152960`/`0x3071f8`、瞬时 VB 分配 `0xb0b26c`/`0xb0b2a8` 追）。
-- **Eden Browser 反馈处理（32 条扫描上限，2026-12-24）**：`runtime/net/ldn.c` `MAX_FOUND` 32→128（`LDN_SCAN_CAPACITY`）；
+- **Eden Browser 反馈处理（32 条扫描上限，2026-12-24）**：`runtime/net/ldn.c` `MAX_FOUND` 32→255（`LDN_SCAN_CAPACITY`）；
   `found[]` 保留完整过滤结果与连接元数据，`scan_rows` 仍为实际复制给 GU 的行数（≤24）；新增 `runtime/net/ldn_scan.h`
-  + 导出 `ldn_scan_snapshot(LdnScanSnapshot*)`（version/entry_size=1224/capacity=128/count/rows/entries 只读）。
-  `RyuScanCache` 保持 64/432B 兼容 0.6.0；旧模组 `nfound>32` 自动退回原生列表；新模组按 `count/capacity` 动态溢出存储。
+  + 导出 `ldn_scan_snapshot(LdnScanSnapshot*)`（version/entry_size=1224/capacity=255/count/rows/entries 只读）。
+  `RyuScanCache` 前缀保持 432B 兼容 0.6.0，Ryu 扫描缓存 64→128（`server_of_hi` 追加）；旧模组 `nfound>32` 自动退回原生列表；新模组按 `count/capacity` 动态溢出存储。
   `tools/check_host_symbols.py` 增导出检查；Linux 构建通过 + 编译期布局断言；>32 条实机分页待外部 Windows 复测。
 - **M4-1 完整数值/自定义 stats 实机通过（目标轮 12，run43-47）**：参考 `super-wzk/mhgu-mods` 的 base/level 表布局，实机确认
   sEquipData 槽位（LS class7→槽26/40）、base 行 40B（+8 model、+0xa srqr、+0xd max level、+0xf rarity、+0x10 price、+0x15 element、

@@ -1775,7 +1775,7 @@ static void lobby_host_stop(void) {
 }
 
 // Station: the hubs the server lists for a key (NULL: ini Key). A HUB_* state; ms: the request's round trip.
-#define LOBBY_LIST_MAX 24
+#define LOBBY_LIST_MAX 128  // client capacity; server default now 48+12 with a 60 KB answer cap
 typedef struct {
     uint8_t infos[LOBBY_LIST_MAX][NETINFO_SIZE];
     uint64_t ids[LOBBY_LIST_MAX];
