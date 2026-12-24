@@ -181,3 +181,10 @@
   COFF 符号/导出检查 **23/23 + 8/8 通过**；宿主符号守卫 `tools/check_host_symbols.py` 已接入 Windows workflow。
   详见 [`EDEN-BROWSER-COMPAT.md`](EDEN-BROWSER-COMPAT.md)。约束：Windows EXE 不可 strip COFF 符号表；不要改
   `found`/`nfound`/`scan_rows`/`S`/`g_ops`/`g_ui_ops`/`L`/`g_jmu`/`room_*` 等名字与相关结构布局，改前先跑守卫。
+
+## 0.6.1 内置集成（2026-12-24 目标轮 18）
+
+- Eden Browser 0.6.1 源码入 `extras/eden-browser/`，Windows `make` 构建 `build/runtime_mods/eden-browser/eden-browser.dll`，
+  `tools/dist.py` 随 Windows 发行包分发；`runtime_mods_init` 自动启用（`MHGU_NO_BUILTIN_EDEN=1` 可关）。
+- 宿主容量：聚合 255、Ryu 128（保留 432B 兼容前缀）、Relink Hub 客户端 128 + 服务端 60KB 裁剪/可配置（默认 18+6=24）。
+- 0.6.1 溢出表 128 条（作者实测 128 模拟集会所→22 页）；本机 run58 验证内置自动启用；`make ci` 546、leak 466/0、SDK 通过。

@@ -12,6 +12,7 @@ PLATFORM := windows
 else
 PLATFORM := linux
 endif
+ALL_MODS :=
 ANDROID  := $(filter android,$(PLATFORM))
 OHOS     := $(filter ohos ohos-x86_64,$(PLATFORM))
 ABI      ?= arm64-v8a
@@ -345,7 +346,7 @@ RT_CXX   += $(O)/rt/nvn/vulkan/ns_dlopen.o $(if $(filter arm64-v8a,$(ABI)),$(O)/
 endif
 endif
 
-all: $(EXE) $(if $(strip $(GEN_SRC)),$(GAMELIB)) $(UPDATER) $(if $(filter windows,$(PLATFORM)),bundle) \
+all: $(EXE) $(if $(strip $(GEN_SRC)),$(GAMELIB)) $(UPDATER) $(if $(filter windows,$(PLATFORM)),bundle) $(ALL_MODS) \
      $(if $(ANDROID),apk,data licenses pipelist cjkfont)
 
 # Host-only INI/settings regression test: no game dump or generated code required.
@@ -901,6 +902,35 @@ from_tools = $(if $(filter /%,$(1))$(findstring :,$(1)),$(1),../$(1))
 # (--with: MSYS2 packages linked into the executable or into a bundled DLL, whose licenses go along too: the static
 # GCC runtime, VulkanMemoryAllocator, and glslang / SPIRV-Tools inside shaderc's DLL)
 LICENSE_PKGS := libstdc++ libgcc libwinpthread vulkan-memory-allocator glslang spirv-tools zlib zstd
+# Eden Browser 0.6.1 (extras/eden-browser): bundled Windows Runtime Mod shipped in build/runtime_mods/eden-browser;
+# runtime_mods_init auto-enables it when the folder exists (MHGU_NO_BUILTIN_EDEN=1 disables; removing the folder also does).
+ifeq ($(PLATFORM),windows)
+EDEN_MOD_OUT := $(B)/runtime_mods/eden-browser
+EDEN_MOD_OBJ := $(O)/eden-browser
+EDEN_MOD_DLL := $(EDEN_MOD_OUT)/eden-browser.dll
+EDEN_MOD_SRC := extras/eden-browser
+ALL_MODS += eden-browser
+$(EDEN_MOD_OBJ)/browser.o: $(EDEN_MOD_SRC)/browser.c $(EDEN_MOD_SRC)/bridge.h $(wildcard runtime/*.h runtime/net/*.h) | $(EDEN_MOD_OBJ)
+	$(CC) -O2 -Wall -Wextra -Iruntime -c $< -o $@
+$(EDEN_MOD_OBJ)/pages.o: $(EDEN_MOD_SRC)/pages.c $(EDEN_MOD_SRC)/pages.h $(EDEN_MOD_SRC)/bridge.h $(wildcard runtime/*.h runtime/net/*.h) | $(EDEN_MOD_OBJ)
+	$(CC) -O2 -Wall -Wextra -Iruntime -c $< -o $@
+$(EDEN_MOD_OBJ)/directory.o: $(EDEN_MOD_SRC)/directory.c $(EDEN_MOD_SRC)/directory.h $(wildcard runtime/*.h runtime/net/*.h) | $(EDEN_MOD_OBJ)
+	$(CC) -O2 -Wall -Wextra -Iruntime -c $< -o $@
+$(EDEN_MOD_OBJ)/fetch.o: $(EDEN_MOD_SRC)/fetch.c $(wildcard runtime/*.h runtime/net/*.h) | $(EDEN_MOD_OBJ)
+	$(CC) -O2 -Wall -Wextra -Iruntime -c $< -o $@
+$(EDEN_MOD_OBJ)/bridge.o: $(EDEN_MOD_SRC)/bridge.cpp $(EDEN_MOD_SRC)/bridge.h $(EDEN_MOD_SRC)/symbols.h $(wildcard runtime/*.h runtime/net/*.h) | $(EDEN_MOD_OBJ)
+	$(CXX) -O2 -Wall -Wextra -Iruntime -c $< -o $@
+$(EDEN_MOD_OBJ):
+	@mkdir -p $@
+$(EDEN_MOD_DLL): $(EDEN_MOD_OBJ)/bridge.o $(EDEN_MOD_OBJ)/browser.o $(EDEN_MOD_OBJ)/pages.o $(EDEN_MOD_OBJ)/directory.o $(EDEN_MOD_OBJ)/fetch.o | $(EDEN_MOD_OUT)
+	$(CXX) -shared -static -s $^ -lwinhttp -o $@
+$(EDEN_MOD_OUT)/mod.ini: $(EDEN_MOD_SRC)/mod.ini | $(EDEN_MOD_OUT)
+	cp $< $@
+$(EDEN_MOD_OUT):
+	@mkdir -p $@
+eden-browser: $(EDEN_MOD_DLL) $(EDEN_MOD_OUT)/mod.ini
+endif
+
 bundle: $(EXE) $(if $(strip $(GEN_SRC)),$(GAMELIB)) $(UPDATER)
 	@$(PY) tools/bundle_dlls.py "$$(cygpath -m "$$(dirname "$$(command -v $(CC))")")" $(B) $^ \
 	    $(if $(SDL_DEPS),--own $(SDL3_DIR)/bin --load libusb-1.0.dll) --licenses $(B)/licenses --with $(LICENSE_PKGS)
@@ -951,7 +981,7 @@ dist: all
 	$(if $(ANDROID_DIST),$(MAKE) PLATFORM=android ABI=arm64-v8a dist $(if $(BONUS),BONUS="$(abspath $(BONUS))"),@echo "dist: no Android SDK: no APK")
 endif
 
-.PHONY: all gen test-lift runtime-objs clean bundle data licenses pipelist cjkfont dist FORCE
+.PHONY: all gen test-lift runtime-objs clean bundle data licenses pipelist cjkfont dist eden-browser FORCE
 
 ifeq ($(PLATFORM),android)
 include android/apk.mk

@@ -138,3 +138,25 @@ if (snapshot && snapshot(&s) == 0) {
 - 验证：Linux `make -j8` 通过（含 `LdnScanEntry` 布局 static_assert）；`server/original go test ./...` **ok**；`make ci`/leak/SDK 见下；
   Windows artifact 需重新构建后由 `check_host_symbols.py` 验证（`found` 容量 255，符号/导出不变）。
 - 仍需作者实机：Windows 上用 scan255 DLL 验证 >32 条（直到 255）分页、翻页、加入；Ryu 单服务器 >64 条的真实多服务器场景。
+
+## 0.6.1 发布 + 直接内置到 Relink（2026-12-24，目标轮 18）
+
+作者已在我们的 scan128 补丁基础上发布 **Eden Browser 0.6.1**（`EdenBrowser-0.6.1-bundle.zip`，源码与我们的
+`scripts/real/eden-browser-0.6.0-scan255.patch` 的 bridge/pages 改动一致；`pages.c` 溢出表 128 条，README 记录用 128 个模拟
+集会所翻到第 22 页并查看最后一条详情）。聊天里作者确认“128 应该够用了”，服务端 24 条上限由服主开放更多。
+
+**已把 0.6.1 直接做进 Relink 发行**：
+
+- 源码入 `extras/eden-browser/`（`bridge.cpp/browser.c/pages.c/directory.c/fetch.c/...` + `mod.ini` + 作者 README + `INTEGRATION.md`）。
+- Windows `make` 自动构建 `build/runtime_mods/eden-browser/eden-browser.dll`（Makefile 新增 `eden-browser` 目标，并入 `all`）；
+  `tools/dist.py` 把 `runtime_mods/eden-browser/{mod.ini,eden-browser.dll}` 打进 Windows 发布包。
+- `runtime/runtime_mods_init` **自动启用** `runtime_mods/eden-browser`（即使 `enabled.txt` 没有这一行；已显式列出则去重）；
+  `MHGU_NO_BUILTIN_EDEN=1` 或删除文件夹可关闭；现有用户 `enabled.txt` 不受影响。
+- 本机实机验证自动启用（run58：在 `build/runtime_mods/eden-browser` 放 Lua 夹具、无 enabled.txt → 日志
+  `[rm] builtin: eden-browser auto-enabled` + `loaded eden-browser`）；0.6.1 源码用当前 `runtime` 头交叉编译为
+  `eden-browser.dll` 254,464 B、`rmod_check` 0/0、含 `ldn_scan_snapshot` 引用；`make ci` 546 checks、valgrind 466/0、SDK 示例通过。
+- 容量对齐：宿主聚合 255、Ryu 128、Hub 客户端 128；0.6.1 页面表 128 条（超过 128 的部分被它截断显示，宿主仍保留在快照里，
+  作者说 128 足够）。Relink Hub 默认仍 18+6=24（64KB 帧 + 每 hub 最大 mod 列表的保守值）；服主可用
+  `-list-max 48 -list-search-max 12` 开放更多（`writeHubs` 按 60KB 应答裁剪，mod 列表大时自动截尾）。
+- Windows CI 将验证 `eden-browser` 目标在 MSYS2/UCRT64 clang 下构建；本机不能跑 Windows DLL，Eden 房间/来源标签/扩展分页
+  的最终实机仍以作者 0.6.1 Windows 测试为准（0.6.1 README 已记录 128 模拟集会所 22 页通过）。
