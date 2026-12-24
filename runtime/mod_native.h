@@ -120,6 +120,21 @@ typedef int (*RmF64SetFn)(const RmHostApi *, RmCallHandle *, const RmF64 *);
 typedef void (*RmEventFn)(const RmHostApi *api, void *user, const char *name, double dt);
 // Optional host export rm_native_guest_call_ex. Non-variadic AAPCS-VFP
 // scalars in declaration order. Guest pointers are 32-bit guest addresses.
+// Optional rm_native_guest_callback_add. Register on the game thread.
+// Returning RM_GUEST_ORIGINAL delegates with the unmodified guest CPU.
+#define RM_GUEST_CALLBACK_VERSION 1u
+enum { RM_GUEST_RETURN = 0, RM_GUEST_ORIGINAL = 1 };
+typedef struct {
+    uint32_t size, version, entry, sp, lr, r[4];
+} RmGuestFrame;
+typedef int (*RmGuestCallbackFn)(const RmHostApi *, void *, RmGuestFrame *);
+typedef struct {
+    uint32_t size, version, original;
+    RmGuestCallbackFn fn;
+    void *user;
+} RmGuestCallback;
+typedef int (*RmGuestCallbackAddFn)(const RmHostApi *, const RmGuestCallback *, uint32_t *entry);
+
 enum { RM_GUEST_U32 = 1, RM_GUEST_F32 = 2, RM_GUEST_F64 = 3 };
 #define RM_GUEST_ARG_MAX 32u
 typedef struct {

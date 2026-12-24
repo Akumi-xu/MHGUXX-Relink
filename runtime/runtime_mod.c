@@ -3267,6 +3267,51 @@ static RmHostApi g_native_api;
 
 static RmMod *native_api_mod(const RmHostApi *api) { return api && api->ctx ? (RmMod *)api->ctx : NULL; }
 
+// Append-only so an old guest pointer cannot call a different mod after a reload.
+// As with hooks, register on the game thread and unload only after it quiesces.
+typedef struct { RmMod *owner; RmGuestCallback cb; } GuestSlot;
+static GuestSlot guest_slots[RM_CALLBACK_COUNT];
+static unsigned guest_slot_count;
+static pthread_mutex_t guest_slot_lock = PTHREAD_MUTEX_INITIALIZER;
+
+RM_NATIVE_EXPORT int rm_native_guest_callback_add(const RmHostApi *api, const RmGuestCallback *spec, uint32_t *entry) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !m->is_native || m->native_api != api || g_native_running != m ||
+        !entry || !spec || spec->version != RM_GUEST_CALLBACK_VERSION || spec->size < sizeof *spec || !spec->fn ||
+        (spec->original && (spec->original >= HLE_BASE || !dispatch_lookup(spec->original)))) return -1;
+    pthread_mutex_lock(&guest_slot_lock);
+    unsigned i = __atomic_load_n(&guest_slot_count, __ATOMIC_RELAXED);
+    if (i >= RM_CALLBACK_COUNT) { pthread_mutex_unlock(&guest_slot_lock); return -1; }
+    guest_slots[i] = (GuestSlot){m, *spec};
+    __atomic_store_n(&guest_slot_count, i + 1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&guest_slot_lock);
+    *entry = RM_CALLBACK_BASE + 16u * i;
+    return 0;
+}
+
+static void guest_slots_close(RmMod *m) {
+    for (unsigned i = 0; i < guest_slot_count; i++)
+        if (guest_slots[i].owner == m) guest_slots[i] = (GuestSlot){0};
+}
+
+void runtime_mod_guest_callback(Cpu *cpu) {
+    uint32_t i = (cpu->pc - RM_CALLBACK_BASE) / 16u;
+    if ((cpu->pc & 15u) || i >= __atomic_load_n(&guest_slot_count, __ATOMIC_ACQUIRE)) { cpu->r[0] = 0; return; }
+    GuestSlot *s = &guest_slots[i];
+    RmMod *m = s->owner;
+    if (mod_skip(m) || !m->native_api) { cpu->r[0] = 0; return; }
+    RmGuestFrame f = {sizeof f, RM_GUEST_CALLBACK_VERSION, cpu->pc, cpu->r[13], cpu->r[14], {0}};
+    memcpy(f.r, cpu->r, sizeof f.r);
+    RmMod *prev = (RmMod *)g_native_running;
+    g_native_running = m;
+    int action = s->cb.fn(m->native_api, s->cb.user, &f);
+    g_native_running = prev;
+    if (action == RM_GUEST_ORIGINAL && s->cb.original) {
+        cpu->pc = s->cb.original;
+        fnhook_call_original(cpu, s->cb.original);
+    } else cpu->r[0] = action == RM_GUEST_RETURN ? f.r[0] : 0;
+}
+
 static RmCall *native_call_ctx(const RmHostApi *api, RmCallHandle *handle) {
     RmMod *m = native_api_mod(api);
     RmCall *c = (RmCall *)handle;
@@ -4592,7 +4637,7 @@ static void build_api_v13(const RmHostApi *src, RmHostApiV13 *out) {
 // registrations (or guest allocations) on the second attempt. Declared ranges avoid the failed attempt entirely.
 static long native_registration_count(void) {
     return (long)H->nhooks + H->ninsns + H->nsettings + H->npanels + H->nevents + H->npatches + H->nconflicts +
-           H->nguest_blocks;
+           H->nguest_blocks + guest_slot_count;
 }
 
 static void *make_native_api_view(RmMod *m, uint32_t version) {
@@ -4662,6 +4707,7 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
         }
         last = ef ? ef() : NULL;
         long effects_after = native_registration_count();
+        guest_slots_close(m);
         free(api);
         m->native_lib = NULL;
         m->native_api = NULL;
@@ -4685,6 +4731,7 @@ static void close_native(RmMod *m) {
         m->native_shutdown();
         g_native_running = prev_run;
     }
+    guest_slots_close(m);
     if (m->native_lib) native_close_lib(m->native_lib);
     free(m->native_api);
     m->native_lib = NULL;
