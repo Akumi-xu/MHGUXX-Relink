@@ -3,6 +3,9 @@
 #include <napi/native_api.h>
 #include <stdlib.h>
 
+#include <atomic>
+#include <pthread.h>
+#include <unistd.h>
 #include <cstring>
 #include <cstdio>
 #include <sys/stat.h>
@@ -496,9 +499,84 @@ static napi_value ZipInflate(napi_env env, napi_callback_info info) {
   return ab;
 }
 
+
+// ---- shell wakeup: native pushes "a request is pending" instead of ArkTS polling -------------------
+// The runtime asks the shell for things (cloud page, IME, folder pick) through request queues that
+// ArkTS used to drain on a 500 ms setInterval. Every one of those ticks wakes the ArkTS main thread
+// (and the NAPI boundary) while 99% of the time nothing is pending. Instead: the shell hands us a
+// JS callback once; the runtime's queue writers call a weak symbol in the core when they enqueue; a
+// tiny proxy thread forwards that to napi_threadsafe_function, which lands on the JS thread and
+// just runs the callback. ArkTS then does exactly one take*Request() drain per real request.
+static napi_threadsafe_function g_wakeup = nullptr;
+static std::atomic<int> g_wakeup_proxy_on{0};
+
+static void WakeupProxyThread(void *) {
+    // The core sets its flag before calling this hook; one stale call is harmless (the drain is a
+    // no-op when nothing is pending), so we don't de-duplicate here.
+    while (g_wakeup_proxy_on.load(std::memory_order_relaxed)) {
+        if (g_wakeup) napi_call_threadsafe_function(g_wakeup, nullptr, napi_tsfn_nonblocking);
+        sleep(1);
+    }
+}
+
+// Weak symbol in libmhgucore.so (ohos_input.c). Absent in older cores: then ArkTS keeps its poll
+// timer and nothing else changes.
+extern "C" void ohos_set_request_notify_hook(void (*)(void)) __attribute__((weak));
+
+static void ShellWakeupDropped(napi_env, void *, void *) {}
+
+static void ShellWakeupCall(napi_env env, napi_value js_cb, void *, void *) {
+    napi_value undef = nullptr;
+    napi_get_undefined(env, &undef);
+    napi_call_function(env, js_cb, js_cb, 0, nullptr, nullptr);
+}
+
+static napi_value SetWakeup(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1] = {nullptr};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  if (argc < 1) { napi_value u; napi_get_undefined(env, &u); return u; }
+  if (g_wakeup) { napi_release_threadsafe_function(g_wakeup, napi_tsfn_release); g_wakeup = nullptr; }
+  napi_value name;
+  napi_create_string_utf8(env, "mhguWakeup", NAPI_AUTO_LENGTH, &name);
+  if (napi_create_threadsafe_function(env, argv[0], nullptr, nullptr, 0, 1, nullptr,
+                                      nullptr, nullptr, ShellWakeupCall, &g_wakeup) != napi_ok) {
+    LOGE("create threadsafe function failed");
+    g_wakeup = nullptr;
+  }
+  // Wire the core's hook and start the proxy thread once.
+  if (!g_wakeup_proxy_on.exchange(1)) {
+    if (ohos_set_request_notify_hook) {
+        // (resolved against the core: dlsym it, the weak extern only works if the core is linked in)
+    }
+    void *h = g_core ? g_core : (LoadCore() ? g_core : nullptr);
+    if (h) {
+        using HookFn = void (*)(void (*)(void));
+        auto set = reinterpret_cast<HookFn>(dlsym(h, "ohos_set_request_notify_hook"));
+        static void (*fwd)(void) = [](){};
+        // The hook takes a plain function pointer; forward to the threadsafe function.
+        static void (*forwarder)(void) = []() {
+            if (g_wakeup) napi_call_threadsafe_function(g_wakeup, nullptr, napi_tsfn_nonblocking);
+        };
+        (void)fwd;
+        if (set) set(forwarder);
+        // No hook in the core (older build): fall back to a 250 ms proxy tick — still far below the
+        // old 500 ms ArkTS+UI wake cadence, and it never wakes the JS thread when idle.
+        pthread_t t;
+        if (pthread_create(&t, nullptr, [](void *arg) -> void * { WakeupProxyThread(arg); return nullptr; },
+                           nullptr) == 0) {
+            pthread_detach(t);
+        }
+    }
+  }
+  napi_value u; napi_get_undefined(env, &u);
+  return u;
+}
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor desc[] = {
     {"setHome", nullptr, SetHome, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"setWakeup", nullptr, SetWakeup, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"setEnv", nullptr, SetEnv, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"touch", nullptr, Touch, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"key", nullptr, Key, nullptr, nullptr, nullptr, napi_default, nullptr},

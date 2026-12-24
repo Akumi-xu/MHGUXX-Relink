@@ -131,9 +131,16 @@ int mhgu_ohos_app(int state) {
 #include <stdatomic.h>
 static char g_cloud_path[1024];
 static _Atomic int g_cloud_req;
+// The ArkTS shell drains these queues over NAPI. It used to poll both on a 500 ms timer; the shell now
+// hands us a "wakeup" hook (ohos_set_request_notify_hook) that pokes its JS thread as soon as something
+// lands, so the timer is gone and idle costs no ArkTS wakeups. Weak: the shell may not have set it.
+void (*ohos_request_notify_hook)(void) = NULL;
+void ohos_set_request_notify_hook(void (*fn)(void)) { ohos_request_notify_hook = fn; }
+
 void ohos_cloud_request(const char *save_path) {
     snprintf(g_cloud_path, sizeof g_cloud_path, "%s", save_path ? save_path : "");
     atomic_store(&g_cloud_req, 1);
+    if (ohos_request_notify_hook) ohos_request_notify_hook();
 }
 const char *mhgu_take_cloud_request(void) {
     if (!atomic_exchange(&g_cloud_req, 0)) return NULL;
@@ -267,6 +274,7 @@ void ohos_ui_request(int what, const char *from, const char *to, bool running) {
     g_ui_req.running = running;
     pthread_mutex_unlock(&g_ui_mu);
     atomic_store(&g_ui_pending, 1);
+    if (ohos_request_notify_hook) ohos_request_notify_hook();
 }
 
 // Serialize into "what|from|to|running" for the NAPI string return (empty when nothing pending).
