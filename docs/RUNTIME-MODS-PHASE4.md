@@ -67,6 +67,9 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4 kind7/GS 自定义数值修复（目标轮 28，run85–88）**：根因单行 `stats` 只追加 1 行、UI 按 piece level 直接索引 `start+level`
+  不夹取 → level2 读越界 0；`content.lua` 现对单表 `stats` 按 base 等级数（`r8(obj+0x0d)+1`）重复；实机 run88 GS kind7
+  显示 **LV3/777/会心25%/防御+88/2孔**（run87 3 行 level0 亦通过）；LS 3 行逻辑不变。M4-3 图标仍未完成。
 - **M4-3 图标（目标轮 26，run80–82）**：GS 路径 `f_c4fb58` 应用 GS rect 到多个元素，但改 GS→class1/LS rect 后可见图标仍为 GS →
   `f_c4fb58` UV 也不是可见装备图标来源；图标由 class 经独立绘制/贴图路径决定，仍未定位/替换。`register_weapon{kind=7,base_id=1}`
   自定义名可显示，但 kind7 的 stats 扩展未生效（攻击 0），待后续修正。
