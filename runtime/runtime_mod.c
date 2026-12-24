@@ -229,6 +229,9 @@ struct RmHost {
              uint32_t attack_type, shooter, instance, contact_tick, pending_id; int attr, used; } pending_hits[16];
     int npending, pending_next, pending_seq;
     uint32_t logic_tick, settle_seq, attack_seq, inst_hit_count, inst_hit_last, last_attack_ptr, last_attack_num;
+    // Per-attack-instance settled-hit counters (feedback #3: interleaved attacks must not reset each other's
+    // hit_index). Kept while the instance is the current attack or still has pending hits; aggregate applies use 0.
+    uint32_t inst_cnt_id[32], inst_cnt_n[32];
     // per-apply snapshot (game.monster.apply / game.hit.settle entry, before hooks)
     uint32_t apply_enemy, apply_hp_before, apply_hp_valid, apply_now_id, apply_now_tick;
     uint32_t apply_pending_count, apply_aggregate, apply_hit_index, apply_contact_tick, apply_part, apply_damage, apply_kind, apply_attr;
@@ -2614,6 +2617,48 @@ int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out) {
     return 0;
 }
 
+static int inst_cnt_find(RmHost *h, uint32_t inst) {
+    for (int i = 0; i < 32; i++)
+        if (h->inst_cnt_id[i] == inst) return i;
+    return -1;
+}
+
+static int inst_cnt_has_pending(RmHost *h, uint32_t inst) {
+    int n = h->npending < 16 ? h->npending : 16;
+    for (int k = 0; k < n; k++) {
+        int i = (h->pending_next - n + k) & 15;
+        if (h->pending_hits[i].used == 1 && h->pending_hits[i].instance == inst) return 1;
+    }
+    // A tracked contact whose damage has not arrived yet (game.hit was seen, game.hit.damage not yet) still owns its
+    // instance's counter: another attack contacting a target in between must not reset it (feedback #3).
+    int tn = h->nhit_tracks < 8 ? h->nhit_tracks : 8;
+    for (int k = 0; k < tn; k++) {
+        int i = (h->hit_track_next - tn + k) & 7;
+        if (h->hit_tracks[i].used == 1 && h->hit_tracks[i].instance == inst) return 1;
+    }
+    return 0;
+}
+
+static int inst_cnt_slot(RmHost *h, uint32_t inst, int create) {
+    int i = inst_cnt_find(h, inst);
+    if (i >= 0 || !create) return i;
+    for (int s = 0; s < 32; s++)
+        if (h->inst_cnt_id[s] == 0 || (h->inst_cnt_id[s] != h->attack_seq && !inst_cnt_has_pending(h, h->inst_cnt_id[s]))) {
+            h->inst_cnt_id[s] = inst;
+            h->inst_cnt_n[s] = 0;
+            return s;
+        }
+    i = (int)(inst & 31u);
+    h->inst_cnt_id[i] = inst;
+    h->inst_cnt_n[i] = 0;
+    return i;
+}
+
+static uint32_t inst_cnt_next(RmHost *h, uint32_t inst) {
+    int i = inst_cnt_slot(h, inst, 1);
+    return ++h->inst_cnt_n[i];
+}
+
 void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     // P5: track context before any early return (works even when no mod hooks the point itself)
     if (H->active && addr) {
@@ -2642,6 +2687,8 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
                     H->inst_hit_last = H->attack_seq;
                     H->last_attack_ptr = at;
                     H->last_attack_num = num;
+                    int cs = inst_cnt_slot(H, H->attack_seq, 1);  // fresh counter for the new instance
+                    if (cs >= 0) H->inst_cnt_n[cs] = 0;
                 }
                 H->hit_tracks[i].instance = H->attack_seq;
                 H->hit_track_next++;
@@ -2728,8 +2775,11 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
                     H->apply_motion = ph->motion_value; H->apply_ackind = ph->attack_kind; H->apply_atype = ph->attack_type;
                     H->apply_shooter = ph->shooter; H->apply_instance = ph->instance;
                     if (ph->instance) {
-                        if (H->inst_hit_last != ph->instance) { H->inst_hit_last = ph->instance; H->inst_hit_count = 0; }
-                        H->apply_hit_index = ++H->inst_hit_count;
+                        // Count per instance, not "last instance": an interleaved attack B settling first must not
+                        // reset A's count while A still has pending hits (feedback #3).
+                        H->apply_hit_index = inst_cnt_next(H, ph->instance);
+                        H->inst_hit_last = ph->instance;
+                        H->inst_hit_count = H->apply_hit_index;
                     }
                     hit_player_match(H->apply_owner, &H->apply_attacker_slot, &H->apply_is_local);
                 } else {

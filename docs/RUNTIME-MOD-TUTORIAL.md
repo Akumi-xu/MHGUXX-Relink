@@ -259,6 +259,12 @@ rm.shared_delete('forge.snapshot.v1')
 - 实机验证（`scripts/real/mods/name-test`，任务 101 → 菜单 `PLUS` → `RIGHT` → `DOWN` → `A` 打开装备详情）：显示为 **“Relink Blade 测试”**（原“真名·麦里特塞盖尔”），攻击/会心/孔位/防御/LV 保持基础武器数值（`.work/p5-real/run20/equip.png`）。
 - 示例：`content.register_weapon{ id=0x7f01, base_id=0x67, name='Relink Blade 测试', layout='direct' }`；无头测试 `content-name-test` 验证 direct 判定 + 名称钩子。
 
+### 7.9aaaa 武器等级与 `weapon_equip{level=...}`
+
+- 武器等级存在记录 piece 的 `+4 u16` 高 bits：`piece+4 = (level << 5) | kind`（`kind=7..21`）。`content.local_player()` 返回 `level`（0-based，UI 显示 `level+1`）与 `piece_raw`；`content.weapon_level(piece)`。
+- 实机：`0x004e` → kind=14, level=2 = UI LV3（真名·麦里特塞盖尔，攻击 330，防御 +60，会心 0%，3 孔）；poke 高 bits 0/1/2/3 → LV1/2/3/4，攻击 310/320/330/310（防御/会心/孔位/斩味不变）。名称/描述方法 `vt+0xbc`/`vt+0xc0` 的第二参数 `r1=level`（`r1=0` 直接调用得基础名“宝镰之金属器”，LV3 得“真名·麦里特塞盖尔”）。
+- `content.weapon_equip(reg, {level=<0..31>})` 通过管理 patch 设置 piece+4 高 bits（不改变 kind/id/look）；`register_weapon{name=...}` 的名称钩子对所有等级生效；`model_id=...` 决定已有武器模型。
+
 ## 7.9aab 已有武器模型替换（P5 M4-4，实机验证）
 
 - 武器条目 `+0x08` 是 **武器模型 id**（不是攻击）：id 0x67 的 entry+0x08=171 → 游戏加载
@@ -332,6 +338,7 @@ end)
 - 字段完整表（Lua/native v17/WASM 一致）：`settle_id, attack_instance_id, hit_index, contact_tick, settle_tick, attacker, attacker_is_player, attacker_slot, is_local, target, target_id, part, damage, kind, hp_known, hp_before, hp_after, hp_loss, hp_confirmed, settled, positive, aggregate, pending_count, pending, attack, attack_number, motion_value, attack_kind, attack_type, attack_shooter, attribution`；可选 `motion_id/motion_frame/hitzone/target_kind/world_pos` 首版 nil。
 - 三后端：Lua `rm.hit_context(call)`；native ABI **v17** `api->hit_context(api, call, &RmHitInfo)`（31×u32）；WASM `rm_hit_context(call, out[31])`。`game.hit.settle` 与 `game.monster.apply` 同地址：`rm.hook('game.hit.settle',...)` 只在有 pending 时运行；`rm.hook('game.monster.apply',...)` 仍每次应用运行。
 - 示例 `examples/hit-settle-log` 已切到 `game.hit.settle`（应用阶段）并只记录 `positive` 结算；`scripts/hit_settle_csv.py` 增列 `hp_confirmed/settled/positive/aggregate/pending_count`。
+- **反馈 #3（2026-12-24）**：`hit-settle-log` 改为短格式 `settle_v17 [29 字段]`（约 145–180 字节，低于宿主 `rm.log` 单条 500 字符上限；旧 `settle {...}` 仍可被 CSV 读取）；`scripts/hit_settle_csv.py` 对截断/字段数不对的命中行打印 `Skipped N incomplete or invalid hit-settle records` 并返回 1，不再静默丢行。`hit_index` 在交错攻击下按实例保留计数（A 先中 X 再中 Y，期间 B 接触 X，A 对 Y 仍 `idx=2`）。
 - 注意：`damage` 与实际 `hp_loss` 在过量/格挡/合并时可能不同；归属多笔/同帧多笔用 `aggregate`；`hp_known` 表示 HP 地址可读，`hp_confirmed` 表示 AFTER 已实测前后值；真实战斗 23 窗口/CSV 对照与 HP 偏移仍需真机验证（外部/项目方）。
 
 

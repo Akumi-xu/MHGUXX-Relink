@@ -489,7 +489,7 @@ static const char *LUA_CONTENT =
     "  local p = content.local_player(); if not p then error('no local player') end\n"
     "  local ptr = content.lookup(7, 0x7f01); if not ptr then error('lookup failed') end\n"
     "  local v = rm.guest_read_u32(ptr + 0x10); local b = rm.guest_read_bytes(ptr + 0x20, 2)\n"
-    "  local ok, e = content.weapon_equip(reg); if not ok then error('equip: ' .. tostring(e)) end\n"
+    "  local ok, e = content.weapon_equip(reg, {level=2}); if not ok then error('equip: ' .. tostring(e)) end\n"
     "  local p2 = content.local_player()\n"
     "  rm.log('info', 'content-test: ptr=' .. string.format('%x', ptr) .. ' v=' .. string.format('%x', v or 0) .. ' b=' .. tostring(b) .. ' pieceid=' .. tostring(p2.id))\n"
     "  rm.call_set_result(call, v or 0)\n"
@@ -1953,6 +1953,7 @@ static void test_content_api(void) {
            LD16(0x12003018 + 6), runtime_mods_error_count("content-test"));
     CHECK(r == 0xAABBCCDDu);
     CHECK(LD16(0x12003018 + 6) == 0x7F01u);
+    CHECK(LD16(0x12003018 + 4) == 0x0047u);  // kind 7 | level 2<<5 (weapon_equip{level=2})
     CHECK(runtime_mods_error_count("content-test") == 0);
     stop();
     printf("after unload: piece id=%u (expected 1 restored by managed patch)\n", LD16(0x12003018 + 6));
@@ -2730,6 +2731,38 @@ static void test_manifest_and_optin(void) {
     stop();
 }
 
+// Feedback #3 issue 1: one attack instance hits X then Y; another instance contacts X before the first settles on Y.
+// No target has more than one pending record, yet A's second hit on Y must keep inst=1 idx=2 (not restart at 1).
+static void test_interleaved_hit_index(void) {
+    printf("\n== P5 hit index: interleaved attacks keep per-instance hit_index ==\n");
+    const char *ids[] = {"hit-attr-test"};
+    const uint32_t a = 0x12008C00u, b = 0x12008D00u, x = 0x12006000u, y = 0x1200B000u;
+    for (int order = 0; order < 3; ++order) {
+        start(ids, 1);
+        hit_fake_setup(a, 90);
+        hit_fake_setup(b, 91);
+        ST32(y + 0x1428, 0x1200C000);
+        ST16(0x1200C000 + 0x1b6, 4321);
+        ST32(0x1200C000 + 0x370, 100);
+        ST32(0x1200C000 + 0x374, 100);
+        hit_call(0, a, x);
+        hit_fake_settle_at(x, NULL);
+        CHECK(strstr(g_notice_text, " inst=1 idx=1 ") != NULL);
+        hit_call(0, a, y);
+        if (order != 0) hit_call(0, b, x);
+        if (order == 2) hit_fake_settle_at(x, NULL);
+        g_notify_count = 0;
+        g_notice_text[0] = 0;
+        hit_fake_settle_at(y, NULL);
+        printf("interleaved order=%d A-Y: %s (expected inst=1 idx=2)\n", order, g_notice_text);
+        CHECK(g_notify_count == 1 && !strncmp(g_notice_text, "matched ", 8));
+        CHECK(strstr(g_notice_text, " inst=1 idx=2 ") != NULL);
+        if (order == 0) hit_call(0, b, x);
+        if (order != 2) hit_fake_settle_at(x, NULL);
+        stop();
+    }
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     snprintf(g_mods, sizeof g_mods, "%s", argc > 1 ? argv[1] : "obj/runtime-mod-test/mods");
@@ -2866,6 +2899,7 @@ int main(int argc, char **argv) {
     test_hit_context_backends();
     test_hit_attribution();
     test_hit_apply_edges();
+    test_interleaved_hit_index();
     test_content_name_override();
     test_model_points();
     test_icon_hook();

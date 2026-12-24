@@ -269,15 +269,32 @@ function M.weapon_equip(reg, opts)
     if not p then return nil, err or "local player not available" end
     if not p.kind or not M.ADDR.KINDS[p.kind] then return nil, "local hunter has no hunter weapon (kind " .. tostring(p.kind) .. ")" end
     if reg.kind and p.kind ~= reg.kind then return nil, "weapon class mismatch (weapon kind " .. tostring(p.kind) .. " vs " .. tostring(reg.kind) .. ")" end
-    if p.id == reg.id then return true, p end
+    local want_level = opts and opts.level and math.floor(opts.level)
+    local change_id = p.id ~= reg.id
+    local change_level = want_level and want_level >= 0 and want_level ~= p.level
+    if not change_id and not change_level then return true, p end
     if reg.equip_patch then rm.patch_remove(reg.equip_patch); reg.equip_patch = nil end
+    if reg.level_patch then rm.patch_remove(reg.level_patch); reg.level_patch = nil end
     if opts and opts.look and opts.look >= 0 then
         local lh = rm.patch_add(p.piece + 8, string.char(opts.look % 256, math.floor(opts.look / 256) % 256), "mod-weapon look " .. reg.name)
         if lh then reg.look_patch = lh end
     end
-    local h, e = rm.patch_add(p.piece + 6, string.char(reg.id % 256, math.floor(reg.id / 256) % 256), "mod-weapon id " .. reg.name)
-    if not h then return nil, e or "patch_add failed" end
-    reg.equip_patch = h
+    if change_id then
+        local h, e = rm.patch_add(p.piece + 6, string.char(reg.id % 256, math.floor(reg.id / 256) % 256), "mod-weapon id " .. reg.name)
+        if not h then return nil, e or "patch_add failed" end
+        reg.equip_patch = h
+    end
+    -- Weapon upgrade level is the high bits of piece+4 u16: (level << 5) | kind. UI LV = level+1; attack/defense/name
+    -- shown by the game follow this level (real game: level 0/1/2/3 -> LV1/2/3/4, attack 310/320/330/310).
+    if change_level then
+        local raw = r16(p.piece + 4) or 0
+        local kind = raw % 32
+        local lvl = want_level % 32
+        local nraw = lvl * 32 + kind
+        local lh, le = rm.patch_add(p.piece + 4, string.char(nraw % 256, math.floor(nraw / 256) % 256), "mod-weapon level " .. reg.name)
+        if not lh then return nil, le or "level patch_add failed" end
+        reg.level_patch = lh
+    end
     reg.equipped_piece = p.piece
     reg.old_id = p.id
     rm.log("info", "content: equipped " .. reg.name .. " (id 0x" .. string.format("%x", reg.id) .. ") on hunter kind " .. p.kind .. " base id " .. p.id)
@@ -288,6 +305,7 @@ function M.weapon_unequip(reg)
     if not reg then return false end
     if reg.equip_patch then rm.patch_remove(reg.equip_patch); reg.equip_patch = nil end
     if reg.look_patch then rm.patch_remove(reg.look_patch); reg.look_patch = nil end
+    if reg.level_patch then rm.patch_remove(reg.level_patch); reg.level_patch = nil end
     reg.equipped_piece = nil
     return true
 end
