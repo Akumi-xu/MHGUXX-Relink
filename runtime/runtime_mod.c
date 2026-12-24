@@ -194,7 +194,8 @@ struct RmHost {
     int active;
     char dir[PATH_MAX];
     char port_version[64];
-    RmPoint points[12];
+#define RM_NPOINTS 15
+    RmPoint points[RM_NPOINTS];
     // Dynamic vectors (Phase 3): no fixed mod/hook/event/setting/... caps; grow on demand (memory-bound).
     RmMod **mods; int nmods, cap_mods;
     RmSetting **settings; int nsettings, cap_settings;
@@ -464,7 +465,16 @@ static void init_points(const char *port_version) {
     // 0x297ddc (monster apply; alias of game.monster.apply): consumes accumulated hit fields into HP +0x370, parts/KO.
     // This is the confirmed positive-settlement point (feedback v1 #2): hooks here only run when pending hits exist.
     H->points[10] = (RmPoint){"game.hit.settle", 0x97DDCu, 0, 11};
-    for (int i = 0; i < 11; i++) {
+    // P5 M5: model submission (main offset 0x894ff0 -> 0xa94ff0, generated f_a94ff0(model r0, context r1)).
+    // Hook phases: BEFORE=before draw (may edit the model/joints; original runs with the edits), AFTER=after draw
+    // (may edit the return value; or restore what BEFORE saved), AROUND=wrap (call_next/restore). game.model.before_draw
+    // and game.model.after_draw are aliases for the same entry; the canonical event name is game.model.draw.
+    H->points[11] = (RmPoint){"game.model.draw", 0x894FF0u, 0, 12};
+    H->points[12] = (RmPoint){"game.model.before_draw", 0x894FF0u, 0, 13};
+    H->points[13] = (RmPoint){"game.model.after_draw", 0x894FF0u, 0, 14};
+    // uKowareModel/stage model submission (main offset 0x51bed0 -> 0x71bed0, generated f_71bed0).
+    H->points[14] = (RmPoint){"game.model.stage_draw", 0x51BED0u, 0, 15};
+    for (int i = 0; i < RM_NPOINTS; i++) {
         uint32_t a = main_text + H->points[i].off;
         if (dispatch_lookup(a)) {
             H->points[i].addr = a;
@@ -483,13 +493,13 @@ static void init_points(const char *port_version) {
 }
 
 static RmPoint *point_by_name(const char *name) {
-    for (int i = 0; i < 11; i++)
+    for (int i = 0; i < RM_NPOINTS; i++)
         if (H->points[i].addr && !strcmp(H->points[i].name, name)) return &H->points[i];
     return NULL;
 }
 
 static RmPoint *point_by_addr(uint32_t addr) {
-    for (int i = 0; i < 11; i++)
+    for (int i = 0; i < RM_NPOINTS; i++)
         if (H->points[i].addr == addr && addr) return &H->points[i];
     return NULL;
 }
@@ -1127,7 +1137,7 @@ int runtime_mods_events_drain(void) {
                          : !strcmp(name, "game.reaction.rank") ? 7 : !strcmp(name, "game.net.action") ? 8
                          : !strcmp(name, "game.equip.lookup") ? 9 : !strcmp(name, "game.hit.damage") ? 10
                          : !strcmp(name, "game.equip.icon_rect") ? 11 : !strcmp(name, "game.equip.icon_set") ? 12
-                         : !strcmp(name, "game.hit.settle") ? 13 : 9;
+                         : !strcmp(name, "game.hit.settle") ? 13 : !strcmp(name, "game.model.draw") ? 14 : 9;
                 char err[300] = "";
                 if (rm_wasm_call_event(ev->mod, ev->wfn, kind, err, sizeof err) != 0) {
                     ev->mod->error_count++;
@@ -1185,7 +1195,7 @@ int runtime_mod_hook_has(uint32_t addr) {
     for (int i = 0; i < H->nhooks; i++)
         if (H->hooks[i]->active && H->hooks[i]->addr == addr) return 1;
     if (H->nevents) {
-        for (int pi = 0; pi < 11; pi++) {
+        for (int pi = 0; pi < RM_NPOINTS; pi++) {
             RmPoint *p = &H->points[pi];
             if (!p->addr || p->addr != addr) continue;
             for (int i = 0; i < H->nevents; i++)

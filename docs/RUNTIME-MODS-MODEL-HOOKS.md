@@ -1,4 +1,10 @@
-# 模型/骨骼/顶点缓冲钩子（M5）— 调研与计划（尚未实现）
+# 模型/骨骼/顶点缓冲钩子（M5）— 调研与实现状态
+
+> **2026-12-24 已实现（真实游戏验证）**：`game.model.draw` (0xa94ff0) / `game.model.before_draw` / `game.model.after_draw` /
+> `game.model.stage_draw` (0x71bed0) 命名点；`sdk/runtime-mod/lib/model.lua`（context / joint shift+restore / on_draw）；
+> 猎人根 19 joints、子模型 arm9/wst8/leg7/helm6/hair3/face1、武器 `weapon\w07\swo171\ken171`(3)+`saya171`(1)；
+> joint stride 0xa0、world +0x10；draw 前改 joint 世界矩阵并在 after 恢复已在任务 101 截图验证（run34/run35）。详见
+> `RUNTIME-MODS-REPLAY-SOURCE-NOTES.md` 与教程 §7.9ac。VB/IB 读写、模型实例自定义网格仍待做。
 
 > 2026-12-24：已可在本机真实游戏做 M5 实机定位；首批数据与分轮计划见
 > [`RUNTIME-MODS-M4-M5-REAL-PLAN.md`](RUNTIME-MODS-M4-M5-REAL-PLAN.md)（NVN draw 追踪、`f_dbe9c8` 统一 draw 函数、

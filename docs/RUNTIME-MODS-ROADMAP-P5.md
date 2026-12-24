@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 1 Windows + Forge 共存 | Windows 构建 + 无头测试两套 Lua 后端（Lua 5.4 / LuaJIT）+ WASM 全绿；`check_windows_artifact.py`/`check_coexist_log.py` | `WINDOWS-COEXIST-TEST.md`（本地构建、artifact 链接 `mhgugame.dll`、只读共存方案、已验证提交/run） | 本机 `mhgugame.dll`/实机 Forge+RM 共存试跑（项目方） |
 | 2 命中结算事件 | **反馈 #2 修正**：`game.hit.damage`(0x29d6f8, pending) + `game.hit.settle`(0x297ddc 应用阶段, 与 `game.monster.apply` 别名) + Lua/native v17/WASM `hit_context`；`hp_confirmed/settled/positive/aggregate/pending_count/pending`；延迟应用/同帧多笔 aggregate/过量/归因 unknown/ambiguous/matched 测试 | `hit-settle-log` 示例、`hit_settle_csv.py`、`WINDOWS-COEXIST-TEST.md` 验收对照 | 真实战斗 23 窗口/CSV 对照；HP 偏移/多段极端情况真机确认 |
-| 3 硬浮点/模型 | `guest_call_fp` Lua/native v14/WASM；4int+3float 反馈布局三后端夹具 | `RUNTIME-MODS-MODEL-HOOKS.md` 调研与计划 | 真实浮点函数（如切动作）实机验证；M5 模型/骨骼/顶点**尚未实现** |
+| 3 硬浮点/模型 | `guest_call_fp` Lua/native v14/WASM；4int+3float 反馈布局三后端夹具；**M5 模型 draw 回调 + 骨骼矩阵（`game.model.draw`/`before_draw`/`after_draw`、`model.lua`、`content.register_weapon` 名称）** | `RUNTIME-MODS-MODEL-HOOKS.md`、`RUNTIME-MODS-REPLAY-SOURCE-NOTES.md`、`RUNTIME-MOD-TUTORIAL.md §7.9ac` | 真实游戏：猎人根 joints19/子模型/武器模型路径、joint shift+restore 实机截图；**VB/IB 读写与自定义网格尚未实现**；外部 Windows/Android 实机除外 |
 | 4 Forge↔RM 状态 | `rm.shared_*` Lua + native v16 + WASM；`forge_snapshot.lua`（k=v 快照/失效规则）；`shared-test`/`snapshot-test` | `RUNTIME-MODS-SHARED-STATE.md`（schema/k=v/失效规则） | Forge 侧写入适配器/guest 块；真实 Forge 插件联调 |
 | 5 独立武器 | 注册/克隆/补丁/装备/UI 已早先完成；`game.equip.icon_rect`/`icon_set` 命名点 + rect 覆盖测试；`validate_mod_weapon.sh` 加图标探针 | 教程 §7.9/§7.9ab、`RUNTIME-MODS-WEAPON-VALIDATION.md` | 真实 save 确认 lookup/字段；原生名称/完整数值/模型（需逆向+实机） |
 | 平台 | Windows：Lua 5.4 默认 + `RM_LUA=luajit` + WASM（WAMR interp+AOT，CI 两套测试）；Android：Lua 5.4 默认 + `RM_LUA=luajit` APK + WASM 默认；Linux 双后端+WASM | STATUS “平台后端矩阵”、README | Windows/Android 实机、Android LuaJIT JIT W^X |
@@ -96,4 +96,4 @@
 4. **P5-M4**：武器数值命名 patches + 名称/图标钩子调研/实现（需真实 save 反馈）；模型替换首版调研。
    - 已提供 `scripts/hit_settle_csv.py`（把 `hit-settle-log` 的 `settle {...}` 行转 CSV，便于和反馈 `v014b_命中对照_23窗口.csv` 对齐）；模型调研见 `docs/RUNTIME-MODS-MODEL-HOOKS.md`。
    - 已提供只读日志示例 `sdk/runtime-mod/examples/hit-settle-log`，供项目方实机跑 `v014b_命中对照_23窗口.csv` 对照（settle_id/attack_instance_id/hit_index/ticks/hp_loss/attribution 等）。
-5. **P5-M5**：模型/骨骼矩阵/顶点缓冲最小可用接口（先只读骨架矩阵 + 绘制前后事件）；外部实机验证。
+5. **P5-M5（2026-12-24 部分完成）**：模型 draw 回调（`game.model.draw` 及 before/after 别名）、模型实例/骨骼矩阵（`model.lua`：`parent/world/resource/joints/joint_count`，joint stride 0xa0、world +0x10）、draw 前后修改与恢复已实机验证（run34/run35）；`game.model.stage_draw` 已暴露；VB/IB 与自定义网格待做。

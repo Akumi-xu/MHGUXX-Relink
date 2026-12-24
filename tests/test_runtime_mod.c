@@ -119,7 +119,7 @@ GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
         addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x29D6F8u ||
-        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu) return dummy_fn;
+        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -744,6 +744,34 @@ static const char *LUA_CONTENT_NAME =
     "  local ptr = content.lookup(7, 0x7f03); if not ptr then error('lookup failed') end\n"
     "  rm.guest_write_u32(0x10000300, ptr)\n"
     "  rm.call_set_result(call, 1)\n"
+    "end)\n";
+
+static const char *LUA_MODEL_POINT =
+    "local model = assert(load(rm.asset_read('lib/model.lua')))()\n"
+    "local saved = {}\n"
+    "rm.guest_write_u32(0x10000620, rm.point_addr('game.model.before_draw'))\n"
+    "rm.guest_write_u32(0x10000624, rm.point_addr('game.model.after_draw'))\n"
+    "rm.guest_write_u32(0x10000628, rm.point_addr('game.model.draw'))\n"
+    "rm.guest_write_u32(0x1000062c, rm.point_addr('game.model.stage_draw'))\n"
+    "rm.hook('game.model.before_draw', rm.BEFORE, 0, function(call)\n"
+    "  local m = rm.call_arg(call, 0)\n"
+    "  local ctx = model.context(m)\n"
+    "  rm.guest_write_u32(0x10000600, 1)\n"
+    "  rm.guest_write_u32(0x10000604, ctx.joint_count)\n"
+    "  rm.guest_write_u32(0x10000608, #ctx.path)\n"
+    "  local tok = model.shift_joints(m, 100, 0, 0)\n"
+    "  saved[m] = tok\n"
+    "  local x = model.joint_translation(m, 0)\n"
+    "  rm.guest_write_u32(0x1000060c, model.u32_from_float(x or 0))\n"
+    "end)\n"
+    "rm.hook('game.model.after_draw', rm.AFTER, 0, function(call)\n"
+    "  local m = rm.call_arg(call, 0)\n"
+    "  local x = model.joint_translation(m, 0)\n"
+    "  rm.guest_write_u32(0x10000610, model.u32_from_float(x or 0))\n"
+    "  local n = model.restore_joints(saved[m]); saved[m] = nil\n"
+    "  rm.guest_write_u32(0x10000614, n)\n"
+    "  local x2 = model.joint_translation(m, 0)\n"
+    "  rm.guest_write_u32(0x10000618, model.u32_from_float(x2 or 0))\n"
     "end)\n";
 
 static const char *LUA_MEMTEST =
@@ -2287,6 +2315,47 @@ static void test_content_name_override(void) {
     stop();
 }
 
+static void test_model_points(void) {
+    printf("\n== P5/M5 model named points: game.model.before_draw/after_draw + model.lua context/joint shift/restore ==\n");
+    memset(G2H(0x10000500), 0, 0x500);
+    ST32(0x10000500 + 0x30, 0);            // parent 0
+    ST32(0x10000500 + 0xb0 + 0x30, 0x3FC00000u);  // world x = 1.5
+    ST32(0x10000500 + 0xb0 + 0x34, 0x40200000u);  // y = 2.5
+    ST32(0x10000500 + 0xb0 + 0x38, 0x40600000u);  // z = 3.5
+    ST32(0x10000500 + 0xf0, 0x10000680u);  // resource
+    memcpy(G2H(0x10000688), "test/model", 11);
+    ST32(0x10000500 + 0x490, 2);           // joint count
+    ST32(0x10000500 + 0x494, 0x10000800u); // joint array
+    ST32(0x10000800 + 0x10 + 0x30, 0x3FC00000u);  // joint0 x = 1.5
+    ST32(0x10000800 + 0x10 + 0x34, 0x40200000u);
+    ST32(0x10000800 + 0x10 + 0x38, 0x40600000u);
+    ST32(0x10000800 + 0xa0 + 0x10 + 0x30, 0x40000000u);  // joint1 x = 2.0
+    memset(G2H(0x10000600), 0, 0x40);
+    const char *ids[] = {"model-point-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = 0x10000500u; c.r[1] = 0x1234u; c.r[13] = 0x10000000u;
+    g_cur_cpu = &c;
+    runtime_mod_hook_enter(&c, 0xA94FF0u);
+    g_cur_cpu = NULL;
+    float shifted = 101.5f, restored = 1.5f;
+    uint32_t wshifted, wrestored;
+    memcpy(&wshifted, &shifted, 4);
+    memcpy(&wrestored, &restored, 4);
+    printf("model-point: before=%u after_joints=%u pathlen=%u shifted=0x%x expect=0x%x restored=0x%x expect=0x%x restore_n=%u; addr=%08x/%08x/%08x/%08x\n",
+           LD32(0x10000600), LD32(0x10000604), LD32(0x10000608), LD32(0x10000610), wshifted,
+           LD32(0x10000618), wrestored, LD32(0x10000614),
+           LD32(0x10000620), LD32(0x10000624), LD32(0x10000628), LD32(0x1000062c));
+    CHECK(LD32(0x10000600) == 1 && LD32(0x10000604) == 2 && LD32(0x10000608) == 10);
+    CHECK(LD32(0x1000060c) == wshifted && LD32(0x10000610) == wshifted);
+    CHECK(LD32(0x10000614) == 2 && LD32(0x10000618) == wrestored && LD32(0x10000840) == wrestored && LD32(0x100008e0) == 0x40000000u);
+    CHECK(LD32(0x10000620) == 0xA94FF0u && LD32(0x10000624) == 0xA94FF0u && LD32(0x10000628) == 0xA94FF0u && LD32(0x1000062c) == 0x71BED0u);
+    CHECK(runtime_mods_error_count("model-point-test") == 0);
+    stop();
+}
+
 static void test_icon_hook(void) {
     printf("\n== P5 M4 icon hook: game.equip.icon_rect (0x760918) AFTER rewrites rect for custom weapon class ==\n");
     const char *ids[] = {"icon-rect-test"};
@@ -2740,6 +2809,7 @@ int main(int argc, char **argv) {
     mod("hit-attr-test", "", LUA_HIT_ATTR);
     mod("hit-apply-test", "", LUA_HIT_APPLY);
     mod("content-name-test", "", LUA_CONTENT_NAME);
+    mod("model-point-test", "", LUA_MODEL_POINT);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -2755,6 +2825,7 @@ int main(int argc, char **argv) {
     mod("save-tx-recover", "", LUA_SAVE_RECOVER);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("content-name-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("model-point-test/lib/model.lua", "sdk/runtime-mod/lib/model.lua");
     put_file("content-slot-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
@@ -2790,6 +2861,7 @@ int main(int argc, char **argv) {
     test_hit_attribution();
     test_hit_apply_edges();
     test_content_name_override();
+    test_model_points();
     test_icon_hook();
     test_shared_api();
     test_snapshot_helper();

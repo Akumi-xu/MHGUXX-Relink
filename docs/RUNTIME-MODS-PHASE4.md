@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M5 模型 draw 回调 + 骨骼矩阵正式落地（目标轮 8/9，2026-12-24）**：
+  - 命名点：`game.model.draw` = `0xa94ff0`（`f_a94ff0(model,context)`），别名 `game.model.before_draw`/`after_draw`，`game.model.stage_draw`=0x71bed0；
+  - `sdk/runtime-mod/lib/model.lua`：`context`（parent/path/resource/world/alpha/cull/joint_count/joints）、`joint_addr/translation/words`、`shift_joints`/`restore_joints`、`on_draw`/`before_draw`/`after_draw`；
+  - 真实游戏 run35：`before_draw` 对猎人根(19 joints)+子模型(9/8/7/6/3/1) 平移 +300 并 `after_draw` 恢复 → 猎人+长刀整体右移，截图 `.work/p5-real/run35/point.png`；
+  - 无头测试 `model-point-test`（fake joint count=2、1.5→101.5→1.5、别名地址）→ `test-runtime-mod` **527 checks** 双后端；示例 `examples/model-shift`。
 - **M5 模型 draw/骨骼落点确认（目标轮 8，回放源码 + run31-34）**：真实游戏 `f_a94ff0(model, context)` 是模型提交入口；
   模型字段 parent 0x30 / world 0xb0 / resource 0xf0（path +8）/ joint count 0x490 / joints 0x494；joint stride 0xa0、world 0x10。
   猎人根=猎人对象（joints 19），子模型 arm9/wst8/leg7/helm6/hair3/face1；武器 `weapon\w07\swo171\ken171`（joints 3）+`saya171`（1），

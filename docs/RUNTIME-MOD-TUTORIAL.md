@@ -259,6 +259,28 @@ rm.shared_delete('forge.snapshot.v1')
 - 实机验证（`scripts/real/mods/name-test`，任务 101 → 菜单 `PLUS` → `RIGHT` → `DOWN` → `A` 打开装备详情）：显示为 **“Relink Blade 测试”**（原“真名·麦里特塞盖尔”），攻击/会心/孔位/防御/LV 保持基础武器数值（`.work/p5-real/run20/equip.png`）。
 - 示例：`content.register_weapon{ id=0x7f01, base_id=0x67, name='Relink Blade 测试', layout='direct' }`；无头测试 `content-name-test` 验证 direct 判定 + 名称钩子。
 
+## 7.9ac 模型 draw 回调与骨骼矩阵（P5 M5-2/M5-3，实机验证）
+
+- 命名点（真实游戏已实测）：
+  - **`game.model.draw`** = `0xa94ff0`（`f_a94ff0(model r0, context r1)`，模型提交入口；`game.model.before_draw` / `game.model.after_draw` 是同一入口的别名，分别配 `rm.BEFORE` / `rm.AFTER` 用）；
+  - **`game.model.stage_draw`** = `0x71bed0`（uKowareModel/stage 模型路径）。
+- 模型对象字段（`model.lua` 已封装）：`parent +0x30`、`world +0xb0`（4×4，平移在 +0x30）、`resource +0xf0`（路径在 resource+0x08）、`joint count +0x490`、`joints +0x494`；骨骼 **joint stride 0xa0**，`joint+0x10` 是 4×4 world 矩阵（平移在 joint+0x10+0x30）。**蒙皮顶点由 joint 矩阵驱动**；只改 `model+0xb0` world 画面不动。
+- 用法（`sdk/runtime-mod/examples/model-shift`）：
+  ```lua
+  local model = assert(load(rm.asset_read('lib/model.lua')))()
+  rm.hook('game.model.before_draw', rm.BEFORE, 0, function(call)
+    local m = rm.call_arg(call, 0)
+    local ctx = model.context(m)                 -- {model,parent,path,joint_count,joints,world,alpha,cull}
+    if ctx.joint_count > 0 then saved[m] = model.shift_joints(m, 300, 0, 0) end
+  end)
+  rm.hook('game.model.after_draw', rm.AFTER, 0, function(call)
+    local m = rm.call_arg(call, 0); if saved[m] then model.restore_joints(saved[m]); saved[m] = nil end
+  end)
+  ```
+  或在 `game.model.draw` 的 `AROUND` 里 `model.on_draw{ before=..., after=... }`。
+- 实机验证（run31–run35，真实 save 副本）：任务 101 中猎人根模型 `player\mod\f\pl734\f_body734` joints=19，子模型 arm9/wst8/leg7/helm6/hair3/face1；武器 `weapon\w07\swo171\ken171`（joints=3）+`saya171`（1），`swo171` 的 171 = 武器条目 +0x08。用 `before_draw`/`after_draw` + `model.shift_joints` 改所有 joint 平移 X+300 并恢复 → 截图猎人+长刀整体移到画面右侧（`.work/p5-real/run35/point.png`）。注意：真实游戏里 `model+0x490` 对 stage 场景模型不是有效 joint count；`model.context` 对 >128/无 joints 的情况置 0，`shift_joints` 会拒绝。
+- 无头测试 `model-point-test`（fake 模型 joint count=2、world 1.5、joint0 1.5→101.5、restore 回 1.5、别名地址 == 0xa94ff0/0x71bed0）。
+
 ## 7.9ab 自定义武器图标（P5 M4 部分）
 
 ```lua
