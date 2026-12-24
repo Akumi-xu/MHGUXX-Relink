@@ -65,6 +65,11 @@ extern "C" {
 typedef struct RmCallHandle RmCallHandle;
 typedef struct RmHostApi RmHostApi;
 
+// Optional rm_native_call_arm: synchronous ARM entry in an AROUND hook.
+#define RM_ARM_ENTRY_VERSION 1u
+typedef struct { uint32_t size, version, entry; } RmArmEntry;
+typedef int (*RmCallArmFn)(const RmHostApi *, RmCallHandle *, const RmArmEntry *);
+
 // Optional host export. Resolve "rm_native_call_origin" dynamically.
 // Initialize size and version before calling. Only valid for the current
 // native hook. entry_lr is raw guest r14 (not necessarily a call site).

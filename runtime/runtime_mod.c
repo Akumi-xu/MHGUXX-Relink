@@ -245,9 +245,6 @@ struct RmHost {
     int dmg_attacker_slot, dmg_is_local;
     uint64_t next_seq;
     uint64_t next_call_id;
-    RmCall *call_stack[RM_MAX_CALL_DEPTH];
-    int call_depth, next_depth;
-    RmCall *lua_call;  // set only while a hook handler runs; NULL in terminals/events
     RmMod *lua_mod;
     int lua_phase;
     int nfailed;
@@ -296,7 +293,22 @@ extern int (*g_interp_insn_need_interp)(uint32_t entry);                     // 
 static int patch_addr_in_code(uint32_t addr);
 static int mod_skip(RmMod *m);
 static RmCall *active_call_by_id(long long call_id);
-static volatile RmMod *g_native_running;  // native (B layer) callback currently on this thread, for crash attribution
+// Game, audio and draw threads can enter unrelated hooks concurrently.
+static __thread RmCall *t_call_stack[RM_MAX_CALL_DEPTH];
+static __thread int t_call_depth, t_next_depth;
+static __thread RmCall *t_lua_call;
+// A callback from guest_exec or a guest_call may re-enter the guest.
+// Descend from the actual executing stack, not the suspended game CPU.
+static __thread Cpu *t_guest_cpu;
+static Cpu *guest_current(void) { return t_guest_cpu ? t_guest_cpu : kernel_current_cpu(); }
+static void guest_run(Cpu *cpu, int interpreted) {
+    Cpu *prev = t_guest_cpu;
+    t_guest_cpu = cpu;
+    if (interpreted) interp_run(cpu);
+    else rt_dispatch(cpu);
+    t_guest_cpu = prev;
+}
+static __thread RmMod *g_native_running;  // native (B layer) callback currently on this thread, for crash attribution
 
 const char *runtime_mods_native_crash(void) {
     RmMod *m = (RmMod *)g_native_running;
@@ -1130,8 +1142,8 @@ int runtime_mods_events_drain(void) {
                     list[j] = a;
                 }
             }
-        RmCall *saved_call = H->lua_call;
-        H->lua_call = NULL;
+        RmCall *saved_call = t_lua_call;
+        t_lua_call = NULL;
         for (int i = 0; i < n; i++) {
             RmEvent *ev = list[i];
             if (ev->mod->hooks_disabled) continue;
@@ -1175,7 +1187,7 @@ int runtime_mods_events_drain(void) {
                 }
             }
         }
-        H->lua_call = saved_call;
+        t_lua_call = saved_call;
     }
     return drained;
 }
@@ -1438,44 +1450,45 @@ static uint32_t runtime_mod_insn_run(Cpu *c, uint32_t pc, int phase) {
     RmCall call;
     memset(&call, 0, sizeof call);
     call.active = 1;
-    call.id = ++H->next_call_id;
+    call.id = __atomic_add_fetch(&H->next_call_id, 1, __ATOMIC_RELAXED);
     call.addr = pc;
     call.instruction_hook = 1;
     call.cpu = c;
     call.entry_sp = c->r[13];
     call.entry_lr = c->r[14];
-    call.origin_flags = H->next_depth ? RM_ORIGIN_IN_CALL_NEXT : 0;
+    call.origin_flags = t_next_depth ? RM_ORIGIN_IN_CALL_NEXT : 0;
     for (int i = 0; i < 4; i++) call.args[i] = c->r[i];
     call.result = c->r[0];
-    if (H->call_depth < RM_MAX_CALL_DEPTH) H->call_stack[H->call_depth++] = &call;
-    RmCall *saved_lua = H->lua_call;
+    int pushed = t_call_depth < RM_MAX_CALL_DEPTH;
+    if (pushed) t_call_stack[t_call_depth++] = &call;
+    RmCall *saved_lua = t_lua_call;
     for (int k = 0; k < n; k++) {
         RmInsnHook *ih = list[k];
         RmMod *m = ih->mod;
         call.cur_mod = m;
         call.cur_phase = phase;
         if (ih->is_native) {
-            H->lua_call = NULL;
+            t_lua_call = NULL;
             RmMod *prev_run = (RmMod *)g_native_running;
             g_native_running = m;
             ((RmHookFn)ih->nfn)((RmCallHandle *)&call, (const RmHostApi *)m->native_api, ih->nuser);
             g_native_running = prev_run;
-            H->lua_call = saved_lua;
+            t_lua_call = saved_lua;
         } else if (ih->is_wasm) {
-            H->lua_call = NULL;
+            t_lua_call = NULL;
             char err[300] = "";
             if (rm_wasm_call_hook(m, ih->wfn, (uint32_t)call.id, 0, err, sizeof err) != 0) insn_error(m, pc, err);
-            H->lua_call = saved_lua;
+            t_lua_call = saved_lua;
         } else {
-            H->lua_call = &call;
+            t_lua_call = &call;
             char err[300] = "";
             if (rm_lua_call_hook(m, ih->fn_ref, (long long)call.id, 0, err, sizeof err) != 0) insn_error(m, pc, err);
-            H->lua_call = saved_lua;
+            t_lua_call = saved_lua;
         }
     }
     for (int i = 0; i < 4; i++) c->r[i] = call.args[i];
-    H->lua_call = saved_lua;
-    if (H->call_depth > 0) H->call_depth--;
+    t_lua_call = saved_lua;
+    if (pushed) t_call_depth--;
     call.active = 0;
     return call.insn_skip ? call.insn_next_pc : 0;
 }
@@ -2178,22 +2191,22 @@ int runtime_mods_ui_panel_draw(int index) {
     RmMod *m = p->mod;
     char err[300] = "";
     int rc = 0;
-    RmCall *saved_lua = H->lua_call;
+    RmCall *saved_lua = t_lua_call;
     if (p->is_native) {
-        H->lua_call = NULL;
+        t_lua_call = NULL;
         RmMod *prev_run = (RmMod *)g_native_running;
         g_native_running = m;
         ((RmActionFn)p->nfn)((const RmHostApi *)m->native_api, p->nuser);
         g_native_running = prev_run;
-        H->lua_call = saved_lua;
+        t_lua_call = saved_lua;
     } else if (p->is_wasm) {
-        H->lua_call = NULL;
+        t_lua_call = NULL;
         rc = rm_wasm_call_action(m, p->wfn, err, sizeof err);
-        H->lua_call = saved_lua;
+        t_lua_call = saved_lua;
     } else {
-        H->lua_call = NULL;
+        t_lua_call = NULL;
         rc = rm_lua_call_ui(m, p->fn_ref, err, sizeof err);
-        H->lua_call = saved_lua;
+        t_lua_call = saved_lua;
     }
     if (rc != 0) {
         m->error_count++;
@@ -2222,22 +2235,22 @@ static int cmp_after(const void *pa, const void *pb) {
 static int mod_skip(RmMod *m) { return !m || !m->active || m->hooks_disabled; }
 
 static RmCall *active_call_by_id(long long call_id) {
-    for (int i = H->call_depth - 1; i >= 0; i--)
-        if (H->call_stack[i] && H->call_stack[i]->active && H->call_stack[i]->id == (uint64_t)call_id) return H->call_stack[i];
+    for (int i = t_call_depth - 1; i >= 0; i--)
+        if (t_call_stack[i] && t_call_stack[i]->active && t_call_stack[i]->id == (uint64_t)call_id) return t_call_stack[i];
     return NULL;
 }
 
 int rm_host_current_phase(RmMod *mod) {
-    RmCall *c = H->lua_call;
+    RmCall *c = t_lua_call;
     if (!c || c->cur_mod != mod) return 0;
     return c->cur_phase;
 }
 
 static RmCall *lua_ctx_call(RmMod *mod, long long call_id) {
-    if (!H->lua_call || !H->lua_call->active) return NULL;
-    if (H->lua_call->cur_mod != mod) return NULL;
-    if (H->lua_call->id != (uint64_t)call_id) return NULL;
-    return H->lua_call;
+    if (!t_lua_call || !t_lua_call->active) return NULL;
+    if (t_lua_call->cur_mod != mod) return NULL;
+    if (t_lua_call->id != (uint64_t)call_id) return NULL;
+    return t_lua_call;
 }
 
 int rm_host_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out) {
@@ -2308,10 +2321,10 @@ static void invoke_around(RmCall *call, int idx);
 
 static void run_terminal(RmCall *call) {
     Cpu *c = call->cpu;
-    RmCall *saved_call = H->lua_call;
+    RmCall *saved_call = t_lua_call;
     RmMod *saved_mod = call->cur_mod;
     int saved_phase = call->cur_phase;
-    H->lua_call = NULL;
+    t_lua_call = NULL;
     call->cur_mod = NULL;
     call->cur_phase = 0;
     for (int i = 0; i < 4; i++) c->r[i] = call->args[i];
@@ -2324,7 +2337,7 @@ static void run_terminal(RmCall *call) {
             int pp = call->cur_phase;
             call->cur_mod = rep->mod;
             call->cur_phase = RM_HOOK_REPLACE;
-            H->lua_call = NULL;
+            t_lua_call = NULL;
             char err[300] = "";
             int rc = rm_wasm_call_hook(rep->mod, rep->wfn, call->id, call->point_id, err, sizeof err);
             call->cur_mod = pm;
@@ -2346,7 +2359,7 @@ static void run_terminal(RmCall *call) {
             int pp = call->cur_phase;
             call->cur_mod = rep->mod;
             call->cur_phase = RM_HOOK_REPLACE;
-            H->lua_call = NULL;
+            t_lua_call = NULL;
             RmMod *prev_run = (RmMod *)g_native_running;
             g_native_running = rep->mod;
             ((RmHookFn)rep->nfn)((RmCallHandle *)call, (const RmHostApi *)rep->mod->native_api, rep->nuser);
@@ -2360,10 +2373,10 @@ static void run_terminal(RmCall *call) {
             int pp = call->cur_phase;
             call->cur_mod = rep->mod;
             call->cur_phase = RM_HOOK_REPLACE;
-            H->lua_call = call;
+            t_lua_call = call;
             char err[300] = "";
             int rc = rm_lua_call_hook(rep->mod, rep->fn_ref, call->id, call->point_id, err, sizeof err);
-            H->lua_call = NULL;
+            t_lua_call = NULL;
             call->cur_mod = pm;
             call->cur_phase = pp;
             if (rc != 0) {
@@ -2383,7 +2396,7 @@ static void run_terminal(RmCall *call) {
     } else {
         run_original_terminal(c, call->addr, call);
     }
-    H->lua_call = saved_call;
+    t_lua_call = saved_call;
     call->cur_mod = saved_mod;
     call->cur_phase = saved_phase;
 }
@@ -2391,29 +2404,29 @@ static void run_terminal(RmCall *call) {
 static int run_hook(RmCall *call, RmHook *hk, int phase) {
     RmMod *m = hk->mod;
     if (mod_skip(m) || !hk->active) return 0;
-    RmCall *prev_lua = H->lua_call;
+    RmCall *prev_lua = t_lua_call;
     RmMod *prev_mod = call->cur_mod;
     int prev_phase = call->cur_phase;
     call->cur_mod = m;
     call->cur_phase = phase;
     if (hk->is_native) {
         H->hook_calls_total++;
-        H->lua_call = NULL;  // native handlers use the call handle + cur_mod, not the Lua context
+        t_lua_call = NULL;  // native handlers use the call handle + cur_mod, not the Lua context
         RmMod *prev_run = (RmMod *)g_native_running;
         g_native_running = m;
         ((RmHookFn)hk->nfn)((RmCallHandle *)call, (const RmHostApi *)m->native_api, hk->nuser);
         g_native_running = prev_run;
-        H->lua_call = prev_lua;
+        t_lua_call = prev_lua;
         call->cur_mod = prev_mod;
         call->cur_phase = prev_phase;
         return 0;
     }
     if (hk->is_wasm) {
         H->hook_calls_total++;
-        H->lua_call = NULL;
+        t_lua_call = NULL;
         char err[300] = "";
         int rc = rm_wasm_call_hook(m, hk->wfn, call->id, call->point_id, err, sizeof err);
-        H->lua_call = prev_lua;
+        t_lua_call = prev_lua;
         call->cur_mod = prev_mod;
         call->cur_phase = prev_phase;
         if (rc != 0) {
@@ -2429,11 +2442,11 @@ static int run_hook(RmCall *call, RmHook *hk, int phase) {
         }
         return 0;
     }
-    H->lua_call = call;
+    t_lua_call = call;
     H->hook_calls_total++;
     char err[300] = "";
     int rc = rm_lua_call_hook(m, hk->fn_ref, call->id, call->point_id, err, sizeof err);
-    H->lua_call = prev_lua;
+    t_lua_call = prev_lua;
     call->cur_mod = prev_mod;
     call->cur_phase = prev_phase;
     if (rc != 0) {
@@ -2497,19 +2510,19 @@ static int call_next_impl(RmCall *c) {
         return 0;
     }
     c->frames[fi].next_called = 1;
-    RmCall *saved_lua = H->lua_call;
+    RmCall *saved_lua = t_lua_call;
     RmMod *saved_mod = c->cur_mod;
     int saved_phase = c->cur_phase;
-    H->lua_call = NULL;
+    t_lua_call = NULL;
     c->cur_mod = NULL;
     c->cur_phase = 0;
     for (int i = 0; i < 4; i++) c->cpu->r[i] = c->args[i];
-    H->next_depth++;
+    t_next_depth++;
     invoke_around(c, c->frames[fi].idx + 1);
-    H->next_depth--;
+    t_next_depth--;
     c->frames[fi].cached = c->result;
     c->frames[fi].cached_d0 = c->cpu->v.d[0];
-    H->lua_call = saved_lua;
+    t_lua_call = saved_lua;
     c->cur_mod = saved_mod;
     c->cur_phase = saved_phase;
     return 0;
@@ -2568,8 +2581,8 @@ static void hit_player_match(uint32_t owner, int *slot, int *is_local) {
 int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out) {
     (void)mod;
     RmCall *c = NULL;
-    for (int i = H->call_depth - 1; i >= 0; i--)
-        if (H->call_stack[i] && H->call_stack[i]->active && H->call_stack[i]->id == (uint64_t)call_id) { c = H->call_stack[i]; break; }
+    for (int i = t_call_depth - 1; i >= 0; i--)
+        if (t_call_stack[i] && t_call_stack[i]->active && t_call_stack[i]->id == (uint64_t)call_id) { c = t_call_stack[i]; break; }
     if (!c || !out) { set_error("hit_context: invalid call handle"); return -1; }
     memset(out, 0, sizeof *out);
     int after = c->cur_phase == RM_HOOK_AFTER;
@@ -2827,13 +2840,13 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     RmCall call;
     memset(&call, 0, sizeof call);
     call.active = 1;
-    call.id = ++H->next_call_id;
+    call.id = __atomic_add_fetch(&H->next_call_id, 1, __ATOMIC_RELAXED);
     call.point_id = p ? p->id : 0;
     call.addr = addr;
     call.cpu = c;
     call.entry_sp = c->r[13];
     call.entry_lr = c->r[14];
-    call.origin_flags = H->next_depth ? RM_ORIGIN_IN_CALL_NEXT : 0;
+    call.origin_flags = t_next_depth ? RM_ORIGIN_IN_CALL_NEXT : 0;
     for (int i = 0; i < 4; i++) call.args[i] = c->r[i];
     call.result = c->r[0];
     int counts[3] = {0, 0, 0};
@@ -2861,16 +2874,17 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     if (counts[2] > 1) qsort(lists[2], counts[2], sizeof(RmHook *), cmp_after);
     call.naround = counts[1];
     call.around = lists[1];
-    if (H->call_depth < RM_MAX_CALL_DEPTH) H->call_stack[H->call_depth++] = &call;
-    RmCall *saved_lua = H->lua_call;
-    H->lua_call = NULL;
+    int pushed = t_call_depth < RM_MAX_CALL_DEPTH;
+    if (pushed) t_call_stack[t_call_depth++] = &call;
+    RmCall *saved_lua = t_lua_call;
+    t_lua_call = NULL;
     for (int i = 0; i < counts[0]; i++) run_hook(&call, lists[0][i], RM_HOOK_BEFORE);
     if (counts[1] > 0) invoke_around(&call, 0);
     else run_terminal(&call);
     for (int i = 0; i < counts[2]; i++) run_hook(&call, lists[2][i], RM_HOOK_AFTER);
-    H->lua_call = saved_lua;
+    t_lua_call = saved_lua;
     c->r[0] = call.result;
-    if (H->call_depth > 0) H->call_depth--;
+    if (pushed) t_call_depth--;
     call.active = 0;
     if (is_apply) {
         if (ev_apply) runtime_mods_events_emit("game.monster.apply", 0);
@@ -2938,12 +2952,12 @@ static int guest_prepare_call(Cpu *cur, Cpu *tmp, const uint32_t *args, int narg
 int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
     (void)mod;
     if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("guest_call: %08x is not a recompiled function entry", addr); return -1; }
-    Cpu *cur = kernel_current_cpu();
+    Cpu *cur = guest_current();
     if (!cur) { set_error("guest_call: only callable from a hook/event on the game thread"); return -1; }
     Cpu tmp = *cur;
     if (guest_prepare_call(cur, &tmp, args, nargs) != 0) return -1;
     tmp.pc = addr;
-    rt_dispatch(&tmp);
+    guest_run(&tmp, 0);
     if (out) *out = tmp.r[0];
     return 0;
 }
@@ -2958,14 +2972,14 @@ int rm_host_guest_call_fp(RmMod *mod, uint32_t addr, const uint32_t *ints, int n
     if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("guest_call_fp: %08x is not a recompiled function entry", addr); return -1; }
     if (nfloats < 0 || nfloats > 16 || ndoubles < 0 || ndoubles > 8) { set_error("guest_call_fp: up to 16 floats (s0-s15) or 8 doubles (d0-d7)"); return -1; }
     if (nfloats > 0 && ndoubles > 0) { set_error("guest_call_fp: use floats or doubles, not both (s/d share the bank)"); return -1; }
-    Cpu *cur = kernel_current_cpu();
+    Cpu *cur = guest_current();
     if (!cur) { set_error("guest_call_fp: only callable from a hook/event on the game thread"); return -1; }
     Cpu tmp = *cur;
     if (guest_prepare_call(cur, &tmp, ints, nints) != 0) return -1;
     for (int i = 0; i < nfloats; i++) tmp.v.f[i] = floats[i];
     for (int i = 0; i < ndoubles; i++) tmp.v.df[i] = doubles[i];
     tmp.pc = addr;
-    rt_dispatch(&tmp);
+    guest_run(&tmp, 0);
     if (out_r0) *out_r0 = tmp.r[0];
     if (out_f0) *out_f0 = tmp.v.f[0];
     if (out_d0) *out_d0 = tmp.v.df[0];
@@ -3041,7 +3055,7 @@ int rm_host_guest_free(RmMod *mod, uint32_t addr) {
 }
 int rm_host_guest_exec(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
     (void)mod;
-    Cpu *cur = kernel_current_cpu();
+    Cpu *cur = guest_current();
     if (!cur) { set_error("guest_exec: only callable from a hook/event/action on the game thread"); return -1; }
     pthread_mutex_lock(&g_guest_arena_lock);
     RmGuestBlock *b = guest_block_at(addr);
@@ -3054,7 +3068,7 @@ int rm_host_guest_exec(RmMod *mod, uint32_t addr, const uint32_t *args, int narg
     tmp.r[14] = 0xFFFFFFFEu;  // even return sentinel: the interpreter stops when bx lr reaches it
     tmp.pc = addr;
     interp_add_range(lo, hi);
-    interp_run(&tmp);
+    guest_run(&tmp, 1);
     if (out) *out = tmp.r[0];
     return 0;
 }
@@ -3240,8 +3254,8 @@ static RmCall *native_call_ctx(const RmHostApi *api, RmCallHandle *handle) {
     RmCall *c = (RmCall *)handle;
     if (!m || !m->is_native || !c || !c->active) return NULL;
     int found = 0;
-    for (int i = 0; i < H->call_depth; i++)
-        if (H->call_stack[i] == c) { found = 1; break; }
+    for (int i = 0; i < t_call_depth; i++)
+        if (t_call_stack[i] == c) { found = 1; break; }
     if (!found || c->cur_mod != m) return NULL;
     return c;
 }
@@ -3585,7 +3599,7 @@ static int native_guest_invoke(const RmHostApi *api, RmGuestCall *call, Cpu *tmp
         call->size < sizeof *call || call->version != 1 || call->reserved ||
         call->argc > RM_GUEST_ARG_MAX || (call->argc && !call->args) ||
         call->addr >= HLE_BASE || !dispatch_lookup(call->addr)) return -1;
-    Cpu *cur = kernel_current_cpu();
+    Cpu *cur = guest_current();
     if (!cur || cur->r[13] < 0x8000u) return -1;
     // A native mod's game-thread HLE callback runs outside the RM dispatcher. Accept only a currently loaded mod's
     // exact table there; never substitute another mod's table while an RM callback is already being dispatched.
@@ -3631,7 +3645,7 @@ static int native_guest_invoke(const RmHostApi *api, RmGuestCall *call, Cpu *tmp
     tmp->pc = call->addr;
     memcpy(saved, G2H(sp), words * 4);
     memcpy(G2H(sp), stack, words * 4);
-    rt_dispatch(tmp);
+    guest_run(tmp, 0);
     memcpy(G2H(sp), saved, words * 4);
     call->r0 = tmp->r[0];
     return 0;
@@ -3764,14 +3778,40 @@ static int n_hook_remove(const RmHostApi *api, int handle) {
     return m ? rm_host_hook_remove(m, handle) : -1;
 }
 
+RM_NATIVE_EXPORT int rm_native_call_arm(const RmHostApi *api, RmCallHandle *handle, const RmArmEntry *spec) {
+    if (!H || !spec || spec->version != RM_ARM_ENTRY_VERSION || spec->size < sizeof *spec ||
+        !spec->entry || (spec->entry & 3u) || spec->entry > UINT32_MAX - 4u ||
+        t_call_depth <= 0 || (void *)t_call_stack[t_call_depth - 1] != (void *)handle) return -1;
+    RmCall *c = native_call_ctx(api, handle);
+    if (!c || c->cur_mod->native_api != api || g_native_running != c->cur_mod || c->instruction_hook ||
+        c->cur_phase != RM_HOOK_AROUND || !c->cpu) return -1;
+    uint32_t entry = spec->entry;
+    pthread_mutex_lock(&g_guest_arena_lock);
+    RmGuestBlock *b = guest_block_at(entry);
+    uint32_t lo = b ? b->addr : 0, size = b ? b->size : 0;
+    pthread_mutex_unlock(&g_guest_arena_lock);
+    if (!size || !kernel_mapped(lo, size)) return -1;
+    interp_add_range(lo, lo + size);
+    Cpu *cpu = c->cpu;
+    uint32_t pc = cpu->pc, lr = cpu->r[14], sp = cpu->r[13];
+    for (int i = 0; i < 4; i++) cpu->r[i] = c->args[i];
+    cpu->pc = entry;
+    guest_run(cpu, 1);
+    cpu->pc = pc;
+    cpu->r[14] = lr;
+    cpu->r[13] = sp;
+    c->result = cpu->r[0];
+    return 0;
+}
+
 RM_NATIVE_EXPORT int rm_native_call_origin(const RmHostApi *api, RmCallHandle *handle, RmCallOrigin *out) {
     if (!H || !out || out->version != RM_CALL_ORIGIN_VERSION || out->size < sizeof *out ||
-        H->call_depth <= 0 || (void *)H->call_stack[H->call_depth - 1] != (void *)handle) return -1;
+        t_call_depth <= 0 || (void *)t_call_stack[t_call_depth - 1] != (void *)handle) return -1;
     RmCall *c = native_call_ctx(api, handle);
     if (!c || c->cur_mod->native_api != api || g_native_running != c->cur_mod) return -1;
     out->entry_lr = c->entry_lr;
     out->entry_pc = c->addr;
-    out->depth = (uint32_t)(H->call_depth - 1);
+    out->depth = (uint32_t)(t_call_depth - 1);
     out->flags = c->origin_flags;
     return 0;
 }
@@ -3814,7 +3854,7 @@ static int n_call_set_result(const RmHostApi *api, RmCallHandle *h, uint32_t val
 // result directly by omitting call_next. Both views alias the same VFP bank.
 static Cpu *native_fp_slot(const RmHostApi *api, RmCallHandle *h, uint32_t target, uint32_t index,
                            uint32_t limit, int writing) {
-    if (H->call_depth <= 0 || (void *)H->call_stack[H->call_depth-1] != (void *)h) return NULL;
+    if (t_call_depth <= 0 || (void *)t_call_stack[t_call_depth-1] != (void *)h) return NULL;
     RmCall *c = native_call_ctx(api, h);
     if (!c || c->instruction_hook || c->cur_mod->native_api != api || g_native_running != c->cur_mod) return NULL;
     int around = c->cur_phase == RM_HOOK_AROUND;

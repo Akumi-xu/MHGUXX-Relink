@@ -27,6 +27,7 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 
 #include "rt.h"
 #include "runtime_mod.h"
+#include <pthread.h>
 #include "runtime_mod_internal.h"
 #include "runtime_mod_ui.h"
 
@@ -105,9 +106,23 @@ uint32_t hle_try_alloc(uint32_t size) {
     g_fake_hle_next = a + ((size + 63u) & ~63u);
     return a;
 }
+static void *check_unrelated_thread(void *arg) {
+    *(int *)arg = runtime_mods_native_crash() == NULL;
+    return NULL;
+}
+static uint32_t nested_sp;
 static int g_interp_exec_runs;
 void interp_run(Cpu *c) {
     g_interp_exec_runs++;
+    if (c->r[14] == 0xabcdu && runtime_mods_native_crash()) {
+        pthread_t worker;
+        int isolated = 0;
+        if (!pthread_create(&worker, NULL, check_unrelated_thread, &isolated)) pthread_join(worker, NULL);
+        CHECK(isolated);
+        uint32_t result;
+        CHECK(!rm_host_guest_call(NULL, 0x370968u, NULL, 0, &result));
+        CHECK(nested_sp == 0x12008000u);
+    }
     if (LD32(c->pc) == 0xE3A0002Au) { c->r[0] = 42u; return; }  // mov r0,#42; bx lr
     c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3];
     if (c->r[13] && (c->r[13] & 0xF0000000u) == 0x10000000u)
@@ -154,6 +169,7 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
     else c->r[0] = 0xABCDu;
 }
 void rt_dispatch(Cpu *c) {
+    nested_sp = c->r[13];
     if (c->pc == 0x3FF308u) c->r[0] += 100u;
     else if (c->pc == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
     else if (c->pc == 0x5DA8FCu) c->r[0] += 100u;
@@ -1362,6 +1378,11 @@ static void test_native_origin(void) {
     c.r[1] = c.r[14] = 0;
     runtime_mod_hook_enter(&c, 0x370968u);
     CHECK(g_original_calls == 3 && g_notify_count == 3);
+    c.r[13] = 0x12010000u;
+    c.r[1] = c.r[14] = 0xabcdu;
+    runtime_mod_hook_enter(&c, 0x370968u);
+    CHECK(g_original_calls == 3 && g_notify_count == 4 && !strcmp(g_notice_text, "returned"));
+    CHECK(c.r[0] == 42 && c.r[14] == 0xabcdu && c.r[13] == 0x12010000u);
     stop();
 }
 
