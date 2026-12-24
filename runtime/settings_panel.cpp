@@ -164,10 +164,9 @@ struct State {
     int screens_prev = -1;
     uint64_t screens_until = 0;
 } s;
-// The menu's touch-friendly layout (larger rows, tabs and buttons, - / + steppers, the pinned Back / Save footer):
-// while the panel is open the draft decides, so turning Touch controls on or off shows the change at once; with the
-// panel closed the live setting does (the overlay may ask before opening it)
-bool touch_ui() { return s.editing ? s.draft.touch_enable != 0 : config_live_touch_enable() != 0; }
+// Android still needs tap targets and the pinned footer when the virtual controller is off.
+bool phone_ui() { return ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_IsTouchScreen; }
+bool touch_ui() { return phone_ui() || (s.editing ? s.draft.touch_enable != 0 : config_live_touch_enable() != 0); }
 std::atomic<bool> request_exit, request_back, is_dirty, is_confirming, is_capturing, capture_mouse, capture_wheel,
     capture_pointing, capture_pad, capture_controller;
 // Touch mode's finger drags (settings_panel_touch_scroll, the overlay's touch input thread): pixels to scroll the list
@@ -3001,6 +3000,7 @@ std::vector<Row> main_rows() {
         }
         header(r, "graphics.header", tr("Graphics"));
         add_bool(r, "show.fps", "FPS counter", &c.show_fps, ini("ShowFPS"));
+        if (phone_ui()) r.back().help = std::string(tr("Move")) + ": " + tr("Touch") + " > " + tr("Customize layout");
 #if defined(__ANDROID__) || defined(MHGU_OHOS)
         add_choice(r, "show.battery", "Battery indicator", c.show_battery, {tr("Off"), tr("With FPS counter"), tr("By itself")},
                    [](int v) { c.show_battery = v; }, ini("ShowBattery"));
@@ -3402,7 +3402,7 @@ std::vector<Row> main_rows() {
             static const char *const combo_name_keys[TOUCH_COMBOS] = {
                 ini("Combo1Name"), ini("Combo2Name"), ini("Combo3Name"), ini("Combo4Name"), ini("Combo5Name"),
                 ini("Combo6Name")};
-            bool mobile = ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_IsTouchScreen;
+            bool mobile = phone_ui();
             for (int k = 0; k < TOUCH_COMBOS; ++k) {
                 const std::string buttons_id = "combo.buttons." + std::to_string(k);
                 const std::string name_id = "combo.name." + std::to_string(k);
@@ -3428,7 +3428,8 @@ std::vector<Row> main_rows() {
                 r.back().help = tr("The name shown on this combined button, for example Heal or A+X. Empty: the button names are shown (A+X).");
             }
         }
-        action(r, "touch.edit", tr("Customize layout"), []() { touch_edit_begin(0.0f); }, c.touch_enable);
+        action(r, "touch.edit", tr("Customize layout"), []() { touch_edit_begin(0.0f); },
+               c.touch_enable || (phone_ui() && (c.show_fps || c.show_battery == BATTERY_ALONE || c.show_temperature != TEMP_OFF)));
         r.back().help = tr("Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, reset, done or cancel.");
         action(r, "touch.reset", tr("Reset layout"), []() { touch_layout_reset(0.0f); }, c.touch_enable);
         r.back().help = tr("Puts every touch control back at its default place and size and shows the hidden ones again. The saved layout is removed.");
@@ -3914,9 +3915,7 @@ void own_focus(ImGuiWindow *w, ImGuiID id, const ImRect &rect) {
         return;
     // Focus first: a click outside the menu leaves no focused window, and SetNavID asserts one
     ImGui::FocusWindow(w);
-    ImGui::SetNavID(id, ImGuiNavLayer_Main, 0,
-                    ImRect(ImVec2(rect.Min.x - w->Pos.x, rect.Min.y - w->Pos.y),
-                           ImVec2(rect.Max.x - w->Pos.x, rect.Max.y - w->Pos.y)));
+    ImGui::SetNavID(id, ImGuiNavLayer_Main, 0, ImGui::WindowRectAbsToRel(w, rect));
     g.NavCursorVisible = true;
     g.NavInitRequest = false;
     g.NavMoveSubmitted = false;
@@ -3954,7 +3953,7 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
         s.dropdown.anchored = false;
     }
     std::function<void()> activate;
-    bool touch = touch_ui();
+    bool touch = touch_ui(), phone = phone_ui();
     for (int i = 0; i < (int)rows.size(); i++) {
         Row &r = rows[i];
         if (r.header) {  // (a section's title: accent-coloured, a little apart from the rows above it)
@@ -3974,7 +3973,8 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
         // Touch mode: rows with a value to step (not a dropdown) get - and + buttons on the right, so a tap adjusts
         // them without a keyboard or controller. The row's body keeps the label and value; its clicks still focus it
         // (and toggle a switch). The buttons are left out of the focus order (controller and keyboard unchanged).
-        const float btn_gap = std::max(4.f, font * .3f), btn_w = font * 2.1f, edge = font * .25f;
+        const float btn_gap = std::max(4.f, font * (phone ? .5f : .3f));
+        const float btn_w = font * (phone ? 3.f : 2.1f), edge = font * .25f;
         bool stepper = touch && r.adjust && !r.menu && !r.pair && rw >= font * 12.f;
         float body_w = rw, minus_x = 0, plus_x = 0;
         if (stepper) {
@@ -4103,7 +4103,8 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
         w->DrawList->PopClipRect();
         bool minus_clicked = false, plus_clicked = false;
         if (stepper) {
-            float bh = std::min(font * 2.1f, h - font * .4f), by = p.y + (h - bh) * .5f;
+            float bh = phone ? font * 2.5f : std::min(font * 2.1f, h - font * .4f);
+            float by = p.y + (h - bh) * .5f;
             ImVec2 next = ImGui::GetCursorScreenPos();
             ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, t.rounding);
@@ -4147,7 +4148,7 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
 }
 // The open dropdown, a window of its own over the menu: under its row, at the right, or above the row when there is
 // more room there; it scrolls when it doesn't fit. scale, base: the menu's (settings_panel)
-void draw_dropdown(std::vector<Row> &options, float scale, float base) {
+void draw_dropdown(std::vector<Row> &options, float scale, float base, float touch_dy, float footer_top) {
     ImGuiViewport *vp = ImGui::GetMainViewport();
     const ImGuiStyle &style = ImGui::GetStyle();
     float font = base * scale, longest = 0;
@@ -4158,7 +4159,9 @@ void draw_dropdown(std::vector<Row> &options, float scale, float base) {
     // (the same row height draw_rows gives the choices: larger in touch mode, and whole pixels there)
     float row_h = touch_ui() ? std::ceil(font * 2.7f) : font * 2.1f;
     float h = options.size() * (row_h + style.ItemSpacing.y) - style.ItemSpacing.y + style.WindowPadding.y * 2;
-    float below = vp->WorkPos.y + vp->WorkSize.y - a.Max.y, above = a.Min.y - vp->WorkPos.y;
+    float bottom = vp->WorkPos.y + vp->WorkSize.y;
+    if (phone_ui()) bottom = std::min(bottom, footer_top);
+    float below = bottom - a.Max.y, above = a.Min.y - vp->WorkPos.y;
     bool up = h > below && above > below;
     h = std::min(h, up ? above : below);
     ImGui::SetNextWindowPos(ImVec2(a.Max.x - w, up ? a.Min.y - h : a.Max.y), ImGuiCond_Always);
@@ -4171,6 +4174,8 @@ void draw_dropdown(std::vector<Row> &options, float scale, float base) {
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
     ImGui::SetWindowFontScale(scale);
+    if (touch_dy != 0.f)
+        ImGui::SetScrollY(std::clamp(ImGui::GetScrollY() + touch_dy, 0.f, ImGui::GetScrollMaxY()));
     draw_rows(options, true);
     s.dropdown.hovered = ImGui::IsWindowHovered();
     ImGui::End();
@@ -4373,6 +4378,9 @@ bool settings_panel_take_forge() {
 bool settings_panel_dirty() { return is_dirty.load(); }
 int settings_panel_theme() { return s.editing ? s.draft.menu_theme : config_editable().menu_theme; }
 int settings_panel_language() { return s.editing ? s.draft.language : config_editable().language; }
+SettingsCounters settings_panel_counters() {
+    return {s.draft.show_fps != 0, s.draft.show_battery, s.draft.show_temperature};
+}
 bool settings_panel_confirming() { return is_confirming.load() || request_exit.load(); }
 bool settings_panel_key(int scancode) {
     if (!is_capturing.load())
@@ -4506,10 +4514,16 @@ void settings_panel(bool *open) {
     ImGuiViewport *vp = ImGui::GetMainViewport();
     float scale = s.draft.menu_scale / 100.f;
     float base = ImGui::GetFontSize();
+    const bool phone = phone_ui();
     float margin = std::min(16.f, vp->WorkSize.x * .025f);
-    // (OHOS used to force a full-width window and 1.85x type, which looked nothing like the Android release's
-    // centered panel the player asked to match: same sizing as every other platform now.)
     float width = std::min(vp->WorkSize.x - 2 * margin, base * scale * 56);
+    if (phone) {
+        // Size only this panel in display pixels. Keep room for the tabs, footer and list at large menu scales.
+        margin = std::min(vp->WorkSize.x, vp->WorkSize.y) * .025f;
+        width = vp->WorkSize.x * .92f;  // leave space for landscape camera cutouts
+        float height = vp->WorkSize.y - 2 * margin;
+        scale = std::min({height * scale / 30.f, height / 23.f, width / 25.f}) / base;
+    }
     bool sized = s.custom_size.x > 0;
     // the drawing of the controller or the keyboard: above the list in the same window, or beside it in a window of its own
     bool bv_view = s.view == View::Actions || (s.view == View::KeyCapture && (acts().capture >= 0 || s.capture_from_actions));
@@ -4536,7 +4550,8 @@ void settings_panel(bool *open) {
         width = s.custom_size.x;
         ImGui::SetNextWindowSize(s.custom_size, ImGuiCond_Always);
     } else {
-        ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0), ImVec2(width, vp->WorkSize.y - 2 * margin - (bv_mode == 3 ? bv_stack + bv_gap : 0)));
+        float height = vp->WorkSize.y - 2 * margin - (bv_mode == 3 ? bv_stack + bv_gap : 0);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(width, phone ? height : 0), ImVec2(width, height));
     }
     mouse_drag(vp, width);
     if (s.view == View::Move) {
@@ -4579,14 +4594,14 @@ void settings_panel(bool *open) {
         ImGui::SetScrollY(s.scroll);
         s.restore_scroll = false;
     }
-    // A finger drag on the touch screen (the overlay's touch input sums the pixels): scroll the current list, except
-    // while a dropdown is open. Consumed every frame so a drag elsewhere does not pile up. A drag past
+    // A finger drag scrolls the open dropdown or the list behind it, never both. A drag past
     // the end asks for the end again on the next frames until the list reaches it: the content's scroll height
     // (the scrollbar, wrapped text) is only known after this frame.
+    float touch_dy = touch_scroll_delta.exchange(0.f, std::memory_order_relaxed);
     {
-        float touch_dy = touch_scroll_delta.exchange(0.f, std::memory_order_relaxed);
         bool can_scroll = !s.dropdown.open;  // (every view's list: the main tab, Keybinds, Game actions, Mods, Cheats, ...)
         if (touch_dy != 0.f) {
+            s.focus_scroll_frames = 0;
             s.touch_scroll_end = 0;
             if (can_scroll) {
                 float max_y = ImGui::GetScrollMaxY(), target = ImGui::GetScrollY() + touch_dy;
@@ -4645,7 +4660,7 @@ void settings_panel(bool *open) {
     // translation, the tallest help of a tab could otherwise leave no room for the rows at all. The help is clipped
     // to its area below; this keeps the list and its pinned footer usable.)
     float help_room = std::max(0.f, window->InnerClipRect.GetHeight() - footer_h - spacing * 3.f);
-    float help_cap = help_room * 0.45f;
+    float help_cap = help_room * (phone ? .22f : .45f);
     float help_area = pinned_guides && s.help_height > 0 ? std::min(s.help_height, help_cap) + spacing * 2 : 0;
     s.guide_height = pinned_footer ? footer_h + help_area : 0;
     float guide_top =
@@ -4678,9 +4693,9 @@ void settings_panel(bool *open) {
         ImVec2 scrolling_start = ImGui::GetCursorScreenPos();
         ImVec2 tabs_start(scrolling_start.x, window->Pos.y + ImGui::GetStyle().WindowPadding.y);
         ImGui::SetCursorScreenPos(tabs_start);
-        float gutter = fw * 2.1f;
+        float gutter = phone ? 0.f : fw * 2.1f;
         float tabs_width = avail - gutter * 2;
-        int columns = tabs_width / fw < 50 ? (PAGES + 1) / 2 : PAGES;  // (narrow: two lines)
+        int columns = tabs_width / fw < (phone ? 58 : 50) ? (PAGES + 1) / 2 : PAGES;
         float tabw = (tabs_width - ImGui::GetStyle().ItemSpacing.x * (columns - 1)) / columns;
         float tabh = touch ? std::ceil(fw * 3.f) : fw * (columns == PAGES ? 2.7f : 2.1f);
         int lines = (PAGES + columns - 1) / columns;
@@ -4697,12 +4712,13 @@ void settings_panel(bool *open) {
                 look.game ? look.header : ImGui::GetColorU32(ImGuiCol_WindowBg) | IM_COL32_A_MASK, std::max(0.f, window->WindowRounding - border),
                 scrollbar ? ImDrawFlags_RoundCornersTopLeft : ImDrawFlags_RoundCornersTop);
         }
-        SettingsIcons::draw(header, ImVec2(tabs_start.x, tabs_start.y + (header_height - fw) * .5f), fw,
-                            s.draft.button_icons, SettingsIcons::Left, 0);
-        SettingsIcons::draw(
-            header, ImVec2(tabs_start.x + avail - fw * 1.5f, tabs_start.y + (header_height - fw) * .5f), fw,
-            s.draft.button_icons, SettingsIcons::Right, 0);
-        const float tab_gap = ImGui::GetStyle().ItemSpacing.y;
+        if (!phone) {
+            SettingsIcons::draw(header, ImVec2(tabs_start.x, tabs_start.y + (header_height - fw) * .5f), fw,
+                                s.draft.button_icons, SettingsIcons::Left, 0);
+            SettingsIcons::draw(
+                header, ImVec2(tabs_start.x + avail - fw * 1.5f, tabs_start.y + (header_height - fw) * .5f), fw,
+                s.draft.button_icons, SettingsIcons::Right, 0);
+        }
         for (int i = 0; i < PAGES; i++) {
             if (i % columns)
                 ImGui::SameLine();
@@ -4980,7 +4996,7 @@ void settings_panel(bool *open) {
     if (bv_mode >= 2 && g_bv_pointing && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
         ImGui::SetWindowFocus("Settings##main");
     if (s.dropdown.open && s.dropdown.anchored && !options.empty())
-        draw_dropdown(options, scale, base);
+        draw_dropdown(options, scale, base, touch_dy, guide_top);
     else
         s.dropdown.hovered = false;
     ImGui::PopStyleVar(2);

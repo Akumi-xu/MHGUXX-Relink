@@ -659,7 +659,8 @@ $(O)/rt/binding_view.o: runtime/binding_view.cpp runtime/binding_view.h runtime/
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) -Wall -Iruntime -c $< -o $@
 
-$(O)/rt/touch_hud.o: runtime/touch_hud.cpp runtime/touch_hud.h runtime/touch.h runtime/touch_icons.h runtime/config.h runtime/hle/input_view.h
+$(O)/rt/overlay.o $(O)/rt/touch_hud.o: runtime/touch_displays.h runtime/touch.h runtime/settings_panel.h runtime/settings_locale.h runtime/config.h
+$(O)/rt/touch_hud.o: runtime/touch_hud.cpp runtime/touch_hud.h runtime/touch_icons.h runtime/hle/input_view.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) -Wall -Iruntime -c $< -o $@
 
@@ -979,7 +980,7 @@ endif
 # Exercise real ImGui navigation without a game dump or graphics device.
 .PHONY: test-settings-panel
 # The headless test stubs the runtime, including its save service (and does not compile the Windows cloud panel in).
-$(O)/settings-test/panel.o: runtime/settings_panel.cpp $(O)/version.id $(LIB_STAMPS)
+$(O)/settings-test/panel.o: runtime/settings_panel.cpp runtime/settings_panel.h runtime/settings_locale.h $(O)/version.id $(LIB_STAMPS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) -DMHGU_VERSION='"$(VERSION)"' -Iruntime -c $< -o $@
 test-settings-panel: $(O)/settings-test/panel.o $(O)/rt/binding_view.o $(O)/rt/actions.o $(O)/rt/modorder.o $(O)/rt/arcmerge.o $(O)/rt/config.o $(O)/rt/config_store.o $(O)/rt/log.o $(O)/rt/touch.o $(O)/rt/touch_combo.o $(O)/rt/runtime_mod_ui.o $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/imgui/imgui/imgui_tables.o $(O)/imgui/imgui/imgui_widgets.o $(LIB_STAMPS)

@@ -1023,13 +1023,13 @@ int main() {
     assert(root->Scroll.y > 0);
     assert(pinned_content_bottom() == pinned_bottom); // Guide position does not follow the scroll.
     assert(pinned_content_top() == pinned_top);
-    assert(root->NavRectRel[ImGuiNavLayer_Main].Max.y + root->Pos.y <= pinned_bottom + 1);
+    assert(ImGui::WindowRectRelToAbs(root, root->NavRectRel[ImGuiNavLayer_Main]).Max.y <= pinned_bottom + 1);
     press(ImGuiKey_Home);
     idle(40);
     selected("volume");
     assert(pinned_content_bottom() == pinned_bottom);
     assert(pinned_content_top() == pinned_top);
-    assert(root->NavRectRel[ImGuiNavLayer_Main].Min.y + root->Pos.y >= pinned_top - 1);
+    assert(ImGui::WindowRectRelToAbs(root, root->NavRectRel[ImGuiNavLayer_Main]).Min.y >= pinned_top - 1);
     press(ImGuiKey_End);
     idle(20);
     float font = root->FontRefSize;
@@ -1399,6 +1399,62 @@ int main() {
         settings_panel_touch_scroll(120.f);
         idle(3);
         assert(root->Scroll.y > open_y);
+        // Android landscape: keep phone sizing and the footer even without virtual controls.
+        opened = false;
+        frame();
+        Config phone = config_defaults();
+        phone.touch_enable = 0;
+        phone.language = 2;
+        config_store_loaded(&phone);
+        config_runtime_init(&phone);
+        io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
+        io.DisplaySize = ImVec2(3168, 1440);
+        ImGui::GetStyle().FontScaleDpi = 2.f;
+        opened = true;
+        idle(6);
+        tab_to("display.mode");
+        idle(5);
+        assert(root->Size.x > 2850 && root->Size.y > 1320 && root->FontRefSize >= 42.f);
+        assert(pinned_content_bottom() - pinned_content_top() >= 4 * root->FontRefSize * 2.7f);
+        down_to("fov");
+        ImRect fov = focused_row_rect("fov");
+        assert(fov.GetHeight() >= 115 && fov.Max.y <= pinned_content_bottom() + 1);
+        click_at(fov.Max.x - 110, fov.GetCenter().y);
+        assert(settings_panel_dirty());
+        click_touch_footer(true, root);
+        assert(config_editable().fov > phone.fov && !settings_panel_dirty());
+        // A pending counter enables the layout editor without enabling the virtual gamepad or saving the switch.
+        tab_to("volume");
+        down_to("show.fps");
+        confirm();
+        assert(settings_panel_counters().fps && !config_show_fps());
+        tab_to("touch.enable", ImGuiKey_GamepadL1);
+        down_to("touch.edit");
+        confirm();
+        assert(touch_edit_active() && !config_live_touch_enable());
+        touch_edit_cancel();
+        idle();
+        tab_to("volume");
+        down_to("show.fps");
+        confirm();
+        assert(!settings_panel_counters().fps && !settings_panel_dirty());
+        tab_to("language", ImGuiKey_GamepadL1);
+        confirm();
+        auto *choices = ImGui::FindWindowByName("Settings##dropdown");
+        assert(choices && choices->ScrollMax.y > 0.f);
+        assert(choices->Pos.y + choices->Size.y < touch_footer_center(true).y - root->FontRefSize);
+        open_y = root->Scroll.y;
+        settings_panel_touch_scroll(100000.f);
+        idle(3);
+        assert(choices->Scroll.y >= choices->ScrollMax.y - 1.f && root->Scroll.y == open_y);
+        settings_panel_touch_scroll(-100000.f);
+        idle(3);
+        assert(choices->Scroll.y == 0 && root->Scroll.y == open_y);
+        back();
+        click_touch_footer(false, root);
+        assert(!opened);
+        ImGui::GetStyle().FontScaleDpi = 1.f;
+        io.ConfigFlags &= ~ImGuiConfigFlags_IsTouchScreen;
         // Touch mode at 200% in a 640x480 viewport: the larger rows, wrapped tabs and the footer still fit and work
         opened = false;
         frame();
@@ -1422,6 +1478,18 @@ int main() {
         assert(std::abs(focused_row_rect("touch.enable").GetHeight() - std::ceil(big * 2.7f)) < 1.f);
         click_touch_footer(false, root);  // (Back on the main view, nothing changed)
         assert(!opened);
+        // The phone's largest scale must still leave a scrollable list on a short screen.
+        frame();
+        io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
+        opened = true;
+        idle(6);
+        assert(pinned_content_bottom() - pinned_content_top() >= root->FontRefSize * 2.7f);
+        settings_panel_touch_scroll(100000.f);
+        idle(4);
+        assert(root->ScrollMax.y > 0 && root->Scroll.y >= root->ScrollMax.y - 1.f);
+        click_touch_footer(false, root);
+        assert(!opened);
+        io.ConfigFlags &= ~ImGuiConfigFlags_IsTouchScreen;
         // (cleanup: close and back to the defaults)
         frame();
         remove("obj/settings-test/panel-settings.ini");

@@ -76,6 +76,7 @@ extern "C" {
 #include "settings_panel.h"
 #include "touch.h"
 #include "touch_hud.h"
+#include "touch_displays.h"
 
 extern "C" volatile uint64_t g_present_count;  // (runtime/rt.h: frames the game presented)
 
@@ -1272,10 +1273,7 @@ static bool temperature_text(int unit, char *out, size_t size) {
 }
 #endif
 
-// The frame rate ([Performance] ShowFPS): frames the game presented, counted over half a second. An ImGui window of
-// its own, so it can be dragged while the settings menu (which gets the mouse) is open; ImGui keeps where it was put in
-// forge_imgui.ini. With ShowBattery = WithFPS the battery's charge is in it; ByItself: a window of its own. Android's
-// ShowTemperature: a line under the frame rate, or a window of its own with the frame rate off.
+// Presented frames per half second. On phones Customize layout places each box; desktop keeps ImGui dragging.
 static void draw_fps(uint64_t now) {
     static uint64_t t0, f0;
     static float fps, ms;
@@ -1298,27 +1296,20 @@ static void draw_fps(uint64_t now) {
 #endif
     char charge[32];
     bool have_charge = battery != BATTERY_OFF && battery_text(now, charge, sizeof charge);
-    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-                             ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-    if (config_show_fps()) {
-        ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowBgAlpha(0.6f);
-        if (ImGui::Begin("FPS##counter", nullptr, flags)) {
+    const bool show_fps = config_show_fps();
+    if (show_fps) {
+        if (TouchDisplays::begin(TOUCH_DISPLAY_FPS)) {
             if (have_charge && battery == BATTERY_WITH_FPS) ImGui::Text("%.0f FPS  %.1f ms  %s", fps, ms, charge);
             else ImGui::Text("%.0f FPS  %.1f ms", fps, ms);
             if (have_temps) ImGui::TextUnformatted(temps);
         }
         ImGui::End();
     } else if (have_temps) {
-        ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowBgAlpha(0.6f);
-        if (ImGui::Begin("Temperature##counter", nullptr, flags)) ImGui::TextUnformatted(temps);
+        if (TouchDisplays::begin(TOUCH_DISPLAY_TEMP)) ImGui::TextUnformatted(temps);
         ImGui::End();
     }
     if (have_charge && battery == BATTERY_ALONE) {
-        ImGui::SetNextWindowPos(ImVec2(10, 50), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowBgAlpha(0.6f);
-        if (ImGui::Begin("Battery##counter", nullptr, flags)) ImGui::Text("%s", charge);
+        if (TouchDisplays::begin(TOUCH_DISPLAY_BATTERY, show_fps || have_temps)) ImGui::Text("%s", charge);
         ImGui::End();
     }
 }
@@ -1867,7 +1858,7 @@ void overlay_frame(void *cpu) {
     if (paused) draw_paused();
     if (notice) draw_notice(now, scale);
     if (chat) draw_chat(line, now, scale);
-    if (fps) draw_fps(now);
+    if (fps && !(editing && TouchDisplays::phone())) draw_fps(now);
     if (hdr_stats) draw_hdr_analysis(g_hdr_stats, scale);
     if (loading) draw_loading(now, scale, loading);
     if (rm_ui_panels > 0) {  // Phase 2 custom mod panels: drawn on top of the game; callbacks may call rm_ui_text/button

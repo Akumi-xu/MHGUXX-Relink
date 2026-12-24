@@ -283,6 +283,11 @@ at the bottom:
   own. Handles also appear before a part has been seen in the current scene, at its native / MoveHUD place. The
   unconfigured combined buttons and the hidden right stick / D-pad are drawn ghosted in the editor so they can be
   placed too; at game time they show only when the combination is set / the visibility toggle is on.
+- **Android display boxes**: turn on FPS, battery or temperature under Graphics & Audio. In **Customize layout**,
+  drag the gold boxes by their labels or grips. The preview follows the current choices even before Save. FPS and
+  frame time move together, including temperature and any battery set to **With FPS counter**. **By itself** gives
+  the battery its own handle; temperature has its own handle when FPS is off. These handles never take touches in
+  gameplay. With a readout enabled, the editor is also available when the virtual controller is off.
 - **Toolbar** (bottom centre; drag its title **Layout tools** to move it off controls it covers): **Done** (save to
   `touch.txt` and make live), **Cancel** (drop the changes), **Reset** (defaults for the current aspect ratio into the
   edit copy), then the info line (selected control's name, size in percent of the height and shown/hidden state, the
@@ -312,6 +317,11 @@ Missing controls keep their defaults; unparseable lines are skipped; `x`/`y` can
 defaults. Since positions are window fractions, a layout saved on one aspect ratio (say 16:9) is used as-is on another
 (say 20:9); **Reset** (or deleting `touch.txt`) re-anchors the defaults to the current window (the defaults are
 anchored to the left, right and centre with a narrow/wide table, `aspect < 1.6` vs `>= 1.6`, so 4:3 tablets fit too).
+
+Moved Android display boxes add `display_fps x y`, `display_battery x y` or `display_temperature x y` to the same
+file. Each uses the top-left corner in screen fractions (0–1), independent of the game canvas. Missing entries
+use the original window placement. Desktop positions still come from ImGui. The placement and edit handles are
+in `runtime/touch_displays.h`, separate from the game's HUD zones and control hit tests.
 
 The HUD parts' placement lines, in the old MHGU-Relink layout's format (MoveHUD already centres the item bar and moves
 the Arts/target icon; these offsets are added on top; `hud_items` is always written, the other lines appear when that

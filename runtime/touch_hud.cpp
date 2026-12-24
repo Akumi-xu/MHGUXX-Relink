@@ -22,6 +22,7 @@
 #include "settings_panel.h"
 #include "touch.h"
 #include "touch_icons.h"
+#include "touch_displays.h"
 #include "hle/input_view.h"
 
 namespace {
@@ -419,10 +420,11 @@ extern "C" void touch_hud_draw(void) {
 extern "C" void touch_editor_draw(void) {
     static int selected = -1;
     static int selected_zone = -1;       // the HUD part's placement handle (HUD_TOUCH_*, or -1)
+    static int selected_display = -1;
     static bool prev_active = false;
     static bool focus_tools = false;
     // One pointer (a touch becomes the mouse while the editor is open): what the press is doing, and where it began.
-    enum { DRAG_NONE, DRAG_MOVE, DRAG_RESIZE, DRAG_ZONE };
+    enum { DRAG_NONE, DRAG_MOVE, DRAG_RESIZE, DRAG_ZONE, DRAG_DISPLAY };
     static int drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1;
     static bool drag_moved = false;
     static ImVec2 drag_press;
@@ -446,7 +448,8 @@ extern "C" void touch_editor_draw(void) {
     for (int k = 0; k < HUD_TOUCH_COUNT; k++) hud_touch_set_zone_offset(k, lay->hud_dx[k], lay->hud_dy[k]);
     if (!prev_active) {
         prev_active = true;
-        selected = -1, selected_zone = -1, drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1, drag_moved = false;
+        selected = selected_zone = selected_display = -1;
+        drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1, drag_moved = false;
         focus_tools = true;  // (brings the toolbar above the canvas once; focusing it every frame would steal a drag)
         tool_off_x = 0.0f, tool_off_y = -ImGui::GetFontSize() * 0.5f;
     }
@@ -460,6 +463,7 @@ extern "C" void touch_editor_draw(void) {
     const float drag_thr = std::max(fs * 0.45f, 5.0f);   // a tap selects; only a real drag moves (no accidental nudges)
     const float outline_width = std::max(2.5f, fs * 0.12f);
     const ImVec2 mouse = io.MousePos;
+    TouchDisplays::Frames displays(*lay);
     float zx0[HUD_TOUCH_COUNT], zy0[HUD_TOUCH_COUNT], zx1[HUD_TOUCH_COUNT], zy1[HUD_TOUCH_COUNT];
     bool zok[HUD_TOUCH_COUNT];
     for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
@@ -510,7 +514,13 @@ extern "C" void touch_editor_draw(void) {
                 on_handle = true, drag_kind = DRAG_RESIZE, drag_ctl = selected, drag_size0 = lay->ctl[selected].size;
             }
         }
-        if (!on_handle) {
+        selected_display = on_handle ? -1 : displays.hit(mouse);
+        if (selected_display >= 0) {
+            selected = selected_zone = -1;
+            drag_kind = DRAG_DISPLAY;
+            const ImVec2 pos = displays.boxes[selected_display].rect.Min;
+            drag_x0 = pos.x, drag_y0 = pos.y;
+        } else if (!on_handle) {
             // Nearest centre within the padded icon. Keep a minimum target for very small controls.
             int hit = -1;
             float best = 1e30f;
@@ -547,7 +557,8 @@ extern "C" void touch_editor_draw(void) {
             }
         }
     }
-    if (held && drag_kind != DRAG_NONE && ImGui::IsMousePosValid(&mouse)) {
+    const bool drop_display = released && drag_kind == DRAG_DISPLAY && ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+    if ((held || drop_display) && drag_kind != DRAG_NONE && ImGui::IsMousePosValid(&mouse)) {
         const float dx = mouse.x - drag_press.x, dy = mouse.y - drag_press.y;
         if (!drag_moved && std::hypot(dx, dy) >= drag_thr) drag_moved = true;
         if (drag_moved) {
@@ -561,6 +572,8 @@ extern "C" void touch_editor_draw(void) {
                 const float d0 = std::hypot(drag_press.x - cx, drag_press.y - cy);
                 const float d1 = std::hypot(mouse.x - cx, mouse.y - cy);
                 e.size = std::clamp(drag_size0 + 2.0f * (d1 - d0) / h, 0.04f, 0.80f);
+            } else if (drag_kind == DRAG_DISPLAY) {
+                displays.move(*lay, selected_display, ImVec2(drag_x0 + dx, drag_y0 + dy));
             } else if (drag_kind == DRAG_ZONE && drag_zone >= 0 && drag_zone < HUD_TOUCH_COUNT) {
                 float cdx, cdy;
                 item_drag_to_canvas(dx, dy, w, h, &cdx, &cdy);
@@ -620,6 +633,7 @@ extern "C" void touch_editor_draw(void) {
                           IM_COL32(20, 16, 12, 220), fs * 0.35f);
         dl->AddText(ImVec2(lx, ly), IM_COL32(244, 232, 200, 245), label);
     }
+    displays.draw(dl, selected_display);
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
@@ -693,14 +707,17 @@ extern "C" void touch_editor_draw(void) {
         touch_edit_reset(0.0f);
         lay = touch_edit_layout();
         if (lay) {
-            selected = -1, selected_zone = -1, drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1, drag_moved = false;
+            selected = selected_zone = selected_display = -1;
+            drag_kind = DRAG_NONE, drag_ctl = -1, drag_zone = -1, drag_moved = false;
             for (int k = 0; k < HUD_TOUCH_COUNT; k++) hud_touch_set_zone_offset(k, lay->hud_dx[k], lay->hud_dy[k]);
         }
     }
     // Info line: what is selected (name, size, shown/hidden), a HUD part's offset, or how to start.
     {
         char info[256];
-        if (selected_zone >= 0 && selected_zone < HUD_TOUCH_COUNT && lay) {
+        if (selected_display >= 0) {
+            std::snprintf(info, sizeof info, "%s: %s", ed_tr("Move"), displays.boxes[selected_display].label.c_str());
+        } else if (selected_zone >= 0 && selected_zone < HUD_TOUCH_COUNT && lay) {
             std::snprintf(info, sizeof info, ed_tr("%s   offset %.0f, %.0f   drag to move"), zone_name(selected_zone),
                           (double)lay->hud_dx[selected_zone], (double)lay->hud_dy[selected_zone]);
         } else if (selected >= 0 && lay) {
@@ -711,8 +728,8 @@ extern "C" void touch_editor_draw(void) {
             std::snprintf(info, sizeof info, "%s",
                           ed_tr("Tap a control or a HUD part to select it, drag to move it. Done saves touch.txt."));
         }
-        ImGui::PushStyleColor(ImGuiCol_Text, (selected >= 0 || selected_zone >= 0) ? ImVec4(1.0f, 0.86f, 0.50f, 1.0f)
-                                                                                   : ImVec4(0.96f, 0.91f, 0.80f, 1.0f));
+        const bool has_selection = selected >= 0 || selected_zone >= 0 || selected_display >= 0;
+        ImGui::PushStyleColor(ImGuiCol_Text, has_selection ? ImVec4(1.0f, 0.86f, 0.50f, 1.0f) : ImVec4(0.96f, 0.91f, 0.80f, 1.0f));
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
         ImGui::TextUnformatted(info);
         ImGui::PopTextWrapPos();

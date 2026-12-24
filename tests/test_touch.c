@@ -243,6 +243,10 @@ static void check_layout_close(const TouchLayout *a, const TouchLayout *b, float
         CHECK(nearf(a->hud_dy[k], b->hud_dy[k], eps), "%s: hud_dy[%d] %g, want %g", what, k, (double)a->hud_dy[k],
               (double)b->hud_dy[k]);
     }
+    for (int i = 0; i < TOUCH_DISPLAY_COUNT; i++) {
+        const TouchDisplayPos x = a->display[i], y = b->display[i];
+        CHECK(x.placed == y.placed && nearf(x.x, y.x, eps) && nearf(x.y, y.y, eps), "%s: display[%d]", what, i);
+    }
 }
 
 // ---- tests
@@ -680,6 +684,10 @@ static void test_parse(void) {
 
     // hud_items: old offset-out-of-range lines and malformed ones are skipped; later lines win.
     CHECK(write_text(TMP_PATH,
+                     "display_fps 0.8 0.2 # top right\n"
+                     "display_fps nan 0.4\n"
+                     "display_battery 1.2 0.2\n"
+                     "display_temperature 0.4 0.3 junk\n"
                      "hud_items 2000 0 1\n"
                      "hud_items 10 nope 1\n"
                      "hud_items 10 20\n"
@@ -688,6 +696,9 @@ static void test_parse(void) {
                      "a 0.6 0.6 0.2 0\n"),
           "write hud_items fixture");
     CHECK(touch_layout_load(&l, asp_16_9()), "load hud_items fixture");
+    CHECK(l.display[TOUCH_DISPLAY_FPS].placed && nearf(l.display[TOUCH_DISPLAY_FPS].x, .8f, 1e-6f) &&
+              nearf(l.display[TOUCH_DISPLAY_FPS].y, .2f, 1e-6f), "last valid FPS position");
+    CHECK(!l.display[TOUCH_DISPLAY_BATTERY].placed && !l.display[TOUCH_DISPLAY_TEMP].placed, "bad counter lines skipped");
     CHECK(nearf(l.hud_dx[HUD_TOUCH_ITEM], 44.0f, 1e-6f) && nearf(l.hud_dy[HUD_TOUCH_ITEM], 55.0f, 1e-6f),
           "hud_items last valid wins: %g,%g", (double)l.hud_dx[HUD_TOUCH_ITEM], (double)l.hud_dy[HUD_TOUCH_ITEM]);
     CHECK(nearf(l.ctl[TOUCH_CTL_A].x, 0.6f, 1e-6f), "control after hud_items parsed");
@@ -723,6 +734,9 @@ static void test_parse(void) {
         zoned.hud_dx[HUD_TOUCH_MAP] = 198.0f, zoned.hud_dy[HUD_TOUCH_MAP] = 72.0f;
         zoned.hud_dx[HUD_TOUCH_STATUS] = -20.0f, zoned.hud_dy[HUD_TOUCH_STATUS] = 10.0f;
         zoned.hud_dx[HUD_TOUCH_ROSTER] = 240.0f;
+        zoned.display[TOUCH_DISPLAY_FPS] = (TouchDisplayPos){0.f, 0.f, true};
+        zoned.display[TOUCH_DISPLAY_BATTERY] = (TouchDisplayPos){.42f, .25f, true};
+        zoned.display[TOUCH_DISPLAY_TEMP] = (TouchDisplayPos){.63f, .91f, true};
         CHECK(touch_layout_save(&zoned), "save zoned layout");
         char *ztxt = read_text(TMP_PATH);
         CHECK(ztxt && strstr(ztxt, "hud_map 198 72 1\n") && strstr(ztxt, "hud_status -20 10 1\n") &&
