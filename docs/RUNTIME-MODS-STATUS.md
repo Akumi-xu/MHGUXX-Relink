@@ -212,7 +212,7 @@
 - `runtime/mod_native.h`：`RM_NATIVE_ABI_MIN/MAX`、`RM_HOST_HAS_FIELD`、`rmod_abi_min/max` 导出约定（v17 布局未变）。
 - `runtime/runtime_mod.c`：v17(992B)/v13(944B) 兼容视图；`mod.ini native_abi_min/max` 或导出声明范围；未声明默认 v17→v13 回退；
   无交集明确报错；日志 `[rm] <id>: native ABI vN (size=...)`。夹具 `tests/native_abi_mod.c`；实机 run78/79 验证 5 loaded/1 failed；
-  `make ci` 586 checks、valgrind 516/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
+  `make ci` 586 checks、valgrind 506/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
 
 ## PR #5 合并 + 回退安全守卫（2026-12-24）
 
@@ -224,7 +224,7 @@
 - 回应 PR 提出的 v17→v13 回退重复注册风险：`init_native` 增加 **注册状态守卫**（`native_registration_count`）：失败尝试若新增
   hooks/events/settings/panels/patches/insns/conflicts/guest_alloc，**不再回退**，返回
   `init failed after registering host state; not retrying older ABI ...`；只有干净失败才回退 v13。新增 mode 113 夹具
-  （未声明、v17 上先注册 event 再失败）验证不回退/无回调；`make ci` **586 checks** 双后端、valgrind **516/0**。
+  （未声明、v17 上先注册 event 再失败）验证不回退/无回调；`make ci` **586 checks** 双后端、valgrind **506/0**。
 
 ## PR #6/#7/#8 合并（2026-12-24，ABI 能力扩展第一批）
 
@@ -238,6 +238,6 @@
   U32/F32/F64，最多 32 参数；r0–r3、s0–s15、双精度对齐、空槽回填、栈溢出参数、调用后恢复栈字；旧 `guest_call`/
   `guest_call_fp` 不变；仅返回 r0，多浮点输出后续复用）。
 - 合并冲突已解决（Makefile 夹具/链接参数、`tools/check_host_symbols.py` 导出清单、对 ABI 政策/测试的并列追加）。
-  `make ci` **586 checks** 双后端、valgrind **516/0**；`tools/check_host_symbols.py` 导出清单现含 20 项
+  `make ci` **586 checks** 双后端、valgrind **506/0**；`tools/check_host_symbols.py` 导出清单现含 20 项
   （runtime_mods_*×3、rm_native_call_origin、rm_native_guest_call_ex、f32/f64×4、hle×2、ldn_scan_snapshot 等）。
   这批能力全部是独立导出，**未改 `RmHostApi` v17 布局**（Anime Toon/Eden 等不受影响）。
