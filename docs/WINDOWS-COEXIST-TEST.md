@@ -5,8 +5,9 @@
 ## 已验证的提交/工作流
 
 - 平台/测试基础：`82277f7`（Windows WAMR + LuaJIT 双测试）→ run [51517663342](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51517663342) **success**（Lua 5.4+WASM 450/0、LuaJIT+WASM 450/0）。
-- P5 M2 命中结算初版 + Windows 测试：`1b58e1c` → run [51519615106](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51519615106) **success**（含 `hit-settle-test`；两套测试均通过）。
-- 当前 HEAD（反馈增强：settle_id/attack_instance_id/hit_index/contact_tick/settle_tick/hp_loss/attribution、4 int+3 float 夹具）见本仓库最新 commit 对应的 `windows-runtime` run（workflow_dispatch）。
+- P5 M2 命中结算初版 + Windows 测试：`1b58e1c` → run [51519615106](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51519615106) **success**（含 `hit-settle-test`）。
+- 反馈 v1 增强（settle_id/attack_instance_id/hit_index/contact_tick/settle_tick/hp_loss/attribution/is_local、4 int+3 float 夹具）：`13b5aec` → run [51521796383](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51521796383) **success**（Lua 5.4+WASM 454/0、LuaJIT+WASM 454/0）。
+- 当前 HEAD（+ WASM `rm_guest_call_fp`/native 探针/共享 KV）对应的 `windows-runtime` run 见 Actions 最新 workflow_dispatch；如有更新见本文件顶部提交说明。
 - 说明：Windows 默认 `RM_LUA=lua54`、`RM_WASM=1`；`RM_LUA=luajit` 也可构建/测试但不在默认 artifact 中。
 
 ## 方案 A（推荐）：本机完整构建（完全离线、与测试同一份源码）

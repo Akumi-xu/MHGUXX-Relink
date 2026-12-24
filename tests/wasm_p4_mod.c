@@ -20,6 +20,10 @@ RM_EXPORT("on_frame") void on_frame(int kind) {
     rm_input_sticks(&slx, &sly, &srx, &sry);
     int touch = rm_input_touch(&tx, &ty);
     rm_input_mouse_free(1);
+    unsigned int wi[4] = {0x1234u, 0u, 5001u, 0x81u};
+    float wf[3] = {6.0f, 0.0f, 1.0f};
+    unsigned int wr = 0; float wfr = 0; double wdr = 0;
+    int fp_ok = rm_guest_call_fp(0x220108, wi, 4, wf, 3, 0, 0, &wr, &wfr, &wdr) == 1 && wr == 0x600du && wfr == 6.0f;
     int gok = 0;
     int ga = rm_guest_alloc(64);
     if (ga > 0) {
@@ -31,7 +35,7 @@ RM_EXPORT("on_frame") void on_frame(int kind) {
         rm_guest_free(ga);
     }
     if (down && pr && pad && kp && m.buttons == 1 && m.inside && m.x == 100.5 && key[0] == 'S' && gok &&
-        slx == -1 && sly == 0 && srx == 1 && sry == 0 && touch == 1 && tx == 320 && ty == 240)
+        slx == -1 && sly == 0 && srx == 1 && sry == 0 && touch == 1 && tx == 320 && ty == 240 && fp_ok)
         rm_notify(S("wasm-p4"), S("input-ok"));
     else
         rm_notify(S("wasm-p4"), S("input-bad"));

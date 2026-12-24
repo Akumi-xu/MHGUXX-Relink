@@ -2122,7 +2122,7 @@ static void test_native_p4(void) {
     g_cur_cpu = NULL;
     printf("native-p4 notify=%d '%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_text, g_in_mouse_free, runtime_mods_error_count("native-p4"));
     CHECK(g_notify_count == 1);
-    CHECK(strstr(g_notice_text, "down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1 guest=1/42 sticks=-1.0/0.0/1.0/0.0 touch=1/320/240") != NULL);
+    CHECK(strstr(g_notice_text, "down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1 guest=1/42 sticks=-1.0/0.0/1.0/0.0 touch=1/320/240 fp=1") != NULL);
     CHECK(g_in_mouse_free == 0);
     CHECK(runtime_mods_error_count("native-p4") == 0);
     stop();

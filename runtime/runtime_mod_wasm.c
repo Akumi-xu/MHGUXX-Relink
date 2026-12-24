@@ -818,6 +818,28 @@ static void n_guest_call(wasm_exec_env_t env, uint64_t *args) {
     uint32_t in[4] = {a0, a1, a2, a3}, out = 0;
     native_raw_set_return(rm_host_guest_call(g_wasm->owner, addr, in, 4, &out) == 0 ? out : (uint32_t)-1);
 }
+static void n_guest_call_fp(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, addr, args);
+    native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, ni, args);
+    native_raw_get_arg(uint32_t, fp, args); native_raw_get_arg(uint32_t, nf, args);
+    native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, nd, args);
+    native_raw_get_arg(uint32_t, rp, args); native_raw_get_arg(uint32_t, fop, args); native_raw_get_arg(uint32_t, dop, args);
+    if (ni > 8 || nf > 16 || nd > 8 || (nf && nd)) { native_raw_set_return((uint32_t)-1); return; }
+    uint32_t ints[8]; float fl[16]; double db[8];
+    uint32_t *gi = ni ? (uint32_t *)wasm_out(ip, ni * 4) : NULL;
+    float *gf = nf ? (float *)wasm_out(fp, nf * 4) : NULL;
+    double *gd = nd ? (double *)wasm_out(dp, nd * 8) : NULL;
+    if ((ni && !gi) || (nf && !gf) || (nd && !gd)) { native_raw_set_return((uint32_t)-1); return; }
+    for (uint32_t i = 0; i < ni; i++) ints[i] = gi[i];
+    for (uint32_t i = 0; i < nf; i++) fl[i] = gf[i];
+    for (uint32_t i = 0; i < nd; i++) db[i] = gd[i];
+    uint32_t r0 = 0; float f0 = 0; double d0 = 0;
+    int rc = rm_host_guest_call_fp(g_wasm->owner, addr, ints, (int)ni, fl, (int)nf, db, (int)nd, &r0, &f0, &d0);
+    uint32_t *or0 = wasm_out(rp, 4); float *of0 = wasm_out(fop, 4); double *od0 = wasm_out(dop, 8);
+    if (rc == 0) { if (or0) *or0 = r0; if (of0) *of0 = f0; if (od0) *od0 = d0; }
+    native_raw_set_return(rc == 0 ? 1u : (uint32_t)-1);
+}
 static void n_guest_call8(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, addr, args);
@@ -1258,6 +1280,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_call_skip", (void *)n_call_skip, NULL, NULL},
     {"rm_guest_call", (void *)n_guest_call, NULL, NULL},
     {"rm_guest_call8", (void *)n_guest_call8, NULL, NULL},
+    {"rm_guest_call_fp", (void *)n_guest_call_fp, NULL, NULL},
     {"rm_guest_alloc", (void *)n_guest_alloc, NULL, NULL},
     {"rm_guest_free", (void *)n_guest_free, NULL, NULL},
     {"rm_guest_exec", (void *)n_guest_exec, NULL, NULL},

@@ -152,6 +152,10 @@ RM_IMPORT("rm_call_next") extern int rm_call_next(int call_id);
 RM_IMPORT("rm_call_skip") extern int rm_call_skip(int call_id, int value);
 RM_IMPORT("rm_guest_call") extern int rm_guest_call(int addr, int a0, int a1, int a2, int a3);
 RM_IMPORT("rm_guest_call8") extern int rm_guest_call8(int addr, int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7);
+RM_IMPORT("rm_guest_call_fp") extern int rm_guest_call_fp(int addr, const unsigned int *ints, int nints,
+                                                           const float *floats, int nfloats,
+                                                           const double *doubles, int ndoubles,
+                                                           unsigned int *out_r0, float *out_f0, double *out_d0);
 RM_IMPORT("rm_guest_alloc") extern int rm_guest_alloc(int size);
 RM_IMPORT("rm_guest_free") extern int rm_guest_free(int addr);
 RM_IMPORT("rm_guest_exec") extern int rm_guest_exec(int addr, int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7);

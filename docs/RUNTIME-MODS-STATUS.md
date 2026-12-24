@@ -67,7 +67,7 @@
 | 平台 | Lua | WASM | 验证 |
 |---|---|---|---|
 | Linux x86_64 | LuaJIT 默认（`RM_LUA=luajit`）/ Lua 5.4 可选 | WAMR interp + **Fast-JIT** + AOT | 本地 `make ci` / valgrind / benchmark；GitHub Ubuntu 工作流 |
-| Windows x64（MSYS2 UCRT64 clang/lld） | Lua 5.4 默认；**`RM_LUA=luajit` 可用**（LuaJIT 本机构建） | **WAMR interp + AOT 已启用**（`scripts/wamr-windows/CMakeLists.txt` → `libiwasm.a`；C `invokeNative_general`，无 Fast-JIT） | GitHub `windows-runtime` [run 51517663342](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51517663342) **success**：`make` 构建 + `Headless Runtime Mods tests (Lua 5.4 + WASM)` **450 checks/0 failures** + `Headless Runtime Mods tests (LuaJIT + WASM)` **450 checks/0 failures**；artifact 已上传 |
+| Windows x64（MSYS2 UCRT64 clang/lld） | Lua 5.4 默认；**`RM_LUA=luajit` 可用**（LuaJIT 本机构建） | **WAMR interp + AOT 已启用**（`scripts/wamr-windows/CMakeLists.txt` → `libiwasm.a`；C `invokeNative_general`，无 Fast-JIT） | GitHub `windows-runtime` [run 51517663342](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51517663342)（450/0）与 [run 51521796383](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51521796383)（反馈增强 hit-settle + 4int+3float：**454 checks/0** ×2 套）均 **success**；artifact 已上传 |
 | Android arm64-v8a / x86_64 | Lua 5.4 默认；**`RM_LUA=luajit` 可用**（NDK 交叉编译 LuaJIT，`make PLATFORM=android ABI=arm64-v8a RM_LUA=luajit` APK 构建通过，`libluajit.a` aarch64 已链接） | **已启用**（`RM_WASM=1` 默认；WAMR interp + AOT，`libvmlib.a`；已验证 `libmain.so` 含 `wasm_runtime_full_init/load/instantiate`） | 本地 Android 构建：默认 lua54 APK 148M、LuaJIT APK 149M 均成功；`libmain.so` 符号检查；**实机运行（尤其 LuaJIT JIT 的 W^X/execmem）外部验证** |
 | OHOS | Lua 5.4 默认；LuaJIT 暂不支持 | stub（`RM_WASM=0`） | 外部/后续 |
 

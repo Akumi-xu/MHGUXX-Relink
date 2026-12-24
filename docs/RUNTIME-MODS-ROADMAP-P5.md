@@ -41,7 +41,7 @@
 
 **计划**
 - [x] `guest_call_fp`（P5 M1）：`rm.guest_call_fp(addr, {ints, floats, doubles}) -> r0, f0, d0`；native ABI v14 `guest_call_fp`；整数 r0-r3(+栈) + floats s0-s15 或 doubles d0-d7（float/double 混用报错；整数+float 可混用）；反馈同布局测试：r0-r3=`0x1234,0,5001,0x81` + s0-s2=`6.0,0.0,1.0` → 返回 `0x600d`/f0=6.0（无串位）；`fp-test` 15 分。
-- [ ] WASM `rm_guest_call_fp`（布局：out 指针/独立 float/double 输出）；真实游戏调用已知浮点函数验证（如 `FN_EN_SPEED` 安全场景/独立任务）。
+- [x] WASM `rm_guest_call_fp`（ints/floats/doubles 指针 + r0/f0/d0 输出；`wasm_p4_mod` 4int+3float 校验）；native v14 `guest_call_fp`（`native_p4_mod` 校验）；真实游戏已知浮点函数验证（如 `FN_EN_SPEED` 安全场景/独立任务）仍待外部。
 - [ ] 模型/骨架：调研 NVN 模型 draw/骨骼矩阵更新点（`generated/main` + `runtime/nvn`）；先加只读命名点/事件：`game.model.before_draw`/`game.model.after_draw` + 骨骼矩阵（每根骨骼世界矩阵、模型实例、部件 id）、模型/材质 id；再做可写。
 - [ ] 顶点缓冲：绘制前暴露 VB/IB 指针/顶点数/格式/stride（Android Vulkan 路径同抽象），先只读后可选 dirty/upload；需真实画面验证（外部实机）。
 - [ ] 安全：守卫 guest 指针范围（`kernel_mapped`）、矩阵/网格尺寸上限、避免在渲染线程做阻塞调用。
@@ -73,7 +73,7 @@
 
 ## 里程碑顺序（每项含测试/文档/CI）
 1. **P5-M1（本批）**：硬浮点 `guest_call_fp`（Lua/native v14/无头测试）+ 本计划文档。
-2. **P5-M2（进行中）**：`game.hit.settle` + `rm.hit_context` + 无头夹具已完成（Lua/宿主）；待 WASM 硬浮点、native/WASM `hit_context`、真机验证。
+2. **P5-M2（进行中）**：`game.hit.settle` + `rm.hit_context` + 无头夹具已完成；WASM/native 硬浮点校验已完成；待 native/WASM `hit_context`、真机验证。
 3. **P5-M3**：共享状态 KV + guest 共享块（RM 侧三后端）+ Forge 适配说明；Windows 共存测试文档/脚本。
 4. **P5-M4**：武器数值命名 patches + 名称/图标钩子调研/实现（需真实 save 反馈）；模型替换首版调研。
 5. **P5-M5**：模型/骨骼矩阵/顶点缓冲最小可用接口（先只读骨架矩阵 + 绘制前后事件）；外部实机验证。
