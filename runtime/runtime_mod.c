@@ -74,6 +74,7 @@ typedef struct {
     void *nfn;
     void *nuser;
     void *wfn;
+    int reported_short;
 } RmHook;
 
 typedef struct {
@@ -2492,9 +2493,13 @@ static void invoke_around(RmCall *call, int idx) {
         if (!call->short_recorded) {
             call->short_recorded = 1;
             call->short_by = hk->mod;
-            char d[200];
-            snprintf(d, sizeof d, "AROUND short-circuit at %s by %s: remaining handlers/original skipped", hook_name(call->addr), hk->mod->id);
-            record_conflict(RM_CONFLICT_SHORT_CIRCUIT, d);
+            // A permanent replacement can skip the original hundreds of times per
+            // frame. Keep one persistent diagnostic per registration, not per call.
+            if (!__atomic_exchange_n(&hk->reported_short, 1, __ATOMIC_RELAXED)) {
+                char d[200];
+                snprintf(d, sizeof d, "AROUND short-circuit at %s by %s: remaining handlers/original skipped", hook_name(call->addr), hk->mod->id);
+                record_conflict(RM_CONFLICT_SHORT_CIRCUIT, d);
+            }
         }
     }
     if (call->nframes > 0) call->frames[call->nframes - 1].cached = call->result;

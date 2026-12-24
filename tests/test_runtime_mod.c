@@ -1083,6 +1083,8 @@ static void test_short_replace_errors(void) {
         CHECK(r == 1012);
         CHECK(g_original_calls == 0);
         CHECK(runtime_mods_conflicts_count(RM_CONFLICT_SHORT_CIRCUIT) == 1);
+        CHECK(hit_call(5, 3, 2) == 1012 && g_original_calls == 0);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_SHORT_CIRCUIT) == 1);
         stop();
     }
     {
