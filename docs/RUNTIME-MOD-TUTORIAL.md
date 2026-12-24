@@ -259,6 +259,12 @@ rm.shared_delete('forge.snapshot.v1')
 - 实机验证（`scripts/real/mods/name-test`，任务 101 → 菜单 `PLUS` → `RIGHT` → `DOWN` → `A` 打开装备详情）：显示为 **“Relink Blade 测试”**（原“真名·麦里特塞盖尔”），攻击/会心/孔位/防御/LV 保持基础武器数值（`.work/p5-real/run20/equip.png`）。
 - 示例：`content.register_weapon{ id=0x7f01, base_id=0x67, name='Relink Blade 测试', layout='direct' }`；无头测试 `content-name-test` 验证 direct 判定 + 名称钩子。
 
+### 7.9aaaa 武器等级与 `weapon_equip{level=...}`
+
+- 武器等级存在记录 piece 的 `+4 u16` 高 bits：`piece+4 = (level << 5) | kind`（`kind=7..21`）。`content.local_player()` 返回 `level`（0-based，UI 显示 `level+1`）与 `piece_raw`；`content.weapon_level(piece)`。
+- 实机：`0x004e` → kind=14, level=2 = UI LV3（真名·麦里特塞盖尔，攻击 330，防御 +60，会心 0%，3 孔）；poke 高 bits 0/1/2/3 → LV1/2/3/4，攻击 310/320/330/310（防御/会心/孔位/斩味不变）。名称/描述方法 `vt+0xbc`/`vt+0xc0` 的第二参数 `r1=level`（`r1=0` 直接调用得基础名“宝镰之金属器”，LV3 得“真名·麦里特塞盖尔”）。
+- `content.weapon_equip(reg, {level=<0..31>})` 通过管理 patch 设置 piece+4 高 bits（不改变 kind/id/look）；`register_weapon{name=...}` 的名称钩子对所有等级生效；`model_id=...` 决定已有武器模型。
+
 ## 7.9aab 已有武器模型替换（P5 M4-4，实机验证）
 
 - 武器条目 `+0x08` 是 **武器模型 id**（不是攻击）：id 0x67 的 entry+0x08=171 → 游戏加载

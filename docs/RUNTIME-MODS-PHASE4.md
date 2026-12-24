@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4 装备界面/等级接口（目标轮 11，run41-42）**：定位名称行 `f_76e810`（`r1=level` 调 vt+0xbc/+0xc0）与武器详情面板 `f_77ff24`；vtable 新方法 +0xd4 id、+0xd8/+0xdc `this+0x26` u16 setter/getter（0x030b/030e/0314/0319/031e）；`content.weapon_equip(reg,{level=..})` 可设 piece+4 高 bits 等级；无头 `content-test` 加 level=2 断言 → **539 checks**。
 - **反馈 #3 修正（2026-12-24，a325775 反馈）**：
   - **交错攻击 hit_index**：`runtime/runtime_mod.c` 的 `inst_hit_count/inst_hit_last` 改为 per-instance 计数表 `inst_cnt_id[32]/inst_cnt_n[32]`；新攻击实例创建新计数，旧实例只要仍是当前实例、或有 pending 命中、或已 `game.hit` 接触但尚未 `game.hit.damage`（`hit_tracks` used=1），其计数保留；单笔 settle 按实例递增，聚合仍为 0。反馈测试 `test_interleaved_hit_index`（order 0/1/2 A-Y 均 `inst=1 idx=2`）通过。
   - **日志截断/CSV 丢行**：`examples/hit-settle-log/main.lua` 改输出 `settle_v17 [29 字段]`（与 `FIELDS` 同序，约 145-180 B，低于 `l_log` 的 `%.500s` 上限；旧 `settle {...}` 仍兼容）；`scripts/hit_settle_csv.py` 同时解析新旧格式、校验 29 字段、对残缺/非法行统计 `Skipped N incomplete or invalid hit-settle records` 到 stderr 并返回 1；新增 `tests/test_hit_settle_csv.py`（compact/legacy/截断/字段不足/无关行，7 检查），接入 `make test-rmod-sdk`。

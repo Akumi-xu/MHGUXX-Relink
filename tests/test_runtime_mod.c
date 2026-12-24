@@ -489,7 +489,7 @@ static const char *LUA_CONTENT =
     "  local p = content.local_player(); if not p then error('no local player') end\n"
     "  local ptr = content.lookup(7, 0x7f01); if not ptr then error('lookup failed') end\n"
     "  local v = rm.guest_read_u32(ptr + 0x10); local b = rm.guest_read_bytes(ptr + 0x20, 2)\n"
-    "  local ok, e = content.weapon_equip(reg); if not ok then error('equip: ' .. tostring(e)) end\n"
+    "  local ok, e = content.weapon_equip(reg, {level=2}); if not ok then error('equip: ' .. tostring(e)) end\n"
     "  local p2 = content.local_player()\n"
     "  rm.log('info', 'content-test: ptr=' .. string.format('%x', ptr) .. ' v=' .. string.format('%x', v or 0) .. ' b=' .. tostring(b) .. ' pieceid=' .. tostring(p2.id))\n"
     "  rm.call_set_result(call, v or 0)\n"
@@ -1953,6 +1953,7 @@ static void test_content_api(void) {
            LD16(0x12003018 + 6), runtime_mods_error_count("content-test"));
     CHECK(r == 0xAABBCCDDu);
     CHECK(LD16(0x12003018 + 6) == 0x7F01u);
+    CHECK(LD16(0x12003018 + 4) == 0x0047u);  // kind 7 | level 2<<5 (weapon_equip{level=2})
     CHECK(runtime_mods_error_count("content-test") == 0);
     stop();
     printf("after unload: piece id=%u (expected 1 restored by managed patch)\n", LD16(0x12003018 + 6));
