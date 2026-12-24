@@ -188,3 +188,11 @@ out->version = RM_CALL_ORIGIN_VERSION。成功返回 0。短结构、未知版�
   外层 call_next 正在执行。同一调用的 BEFORE、AROUND、AFTER 共享入口快照，call_next 不会更新它。
 - make test-runtime-mod 的 origin 动态库夹具验证嵌套、不同 LR、原函数覆盖 LR、重复 next、
   空值、版本与长度拒绝。Windows 另用 tools/check_host_symbols.py 验证导出。
+
+## PR #9 最新分支补充：active native HLE 回调中的 typed guest call（2026-12-24）
+
+- `native_guest_invoke` 现在允许在**已加载 native mod 的 game-thread HLE 回调**（`g_native_running == NULL` 时）调用
+  `rm_native_guest_call_ex` / `rm_native_guest_call_fp_ex`：仅当 `api` 与某个 active native mod 的 `native_api` 精确匹配时放行；
+  在 RM 回调分发过程中仍要求 `g_native_running->native_api == api`，不会用别的 mod 表替代。
+- 多浮点返回 `rm_native_guest_call_fp_ex`（kind F32/F64、count 1..4）与 typed guest call 一同提供；旧 `guest_call`/
+  `guest_call_fp` 不变；不改 v17。

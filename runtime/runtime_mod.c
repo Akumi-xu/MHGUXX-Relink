@@ -3581,13 +3581,24 @@ static int n_guest_call(const RmHostApi *api, uint32_t addr, const uint32_t *arg
 // before writing guest memory. VFP doubles require an even pair of S slots;
 // a later float may backfill a single hole until the first VFP spill.
 static int native_guest_invoke(const RmHostApi *api, RmGuestCall *call, Cpu *tmp) {
-    RmMod *mod = native_api_mod(api);
-    if (!mod || !mod->active || !mod->is_native || mod->native_api != api || !call ||
+    if (!api || !call ||
         call->size < sizeof *call || call->version != 1 || call->reserved ||
         call->argc > RM_GUEST_ARG_MAX || (call->argc && !call->args) ||
         call->addr >= HLE_BASE || !dispatch_lookup(call->addr)) return -1;
     Cpu *cur = kernel_current_cpu();
     if (!cur || cur->r[13] < 0x8000u) return -1;
+    // A native mod's game-thread HLE callback runs outside the RM dispatcher. Accept only a currently loaded mod's
+    // exact table there; never substitute another mod's table while an RM callback is already being dispatched.
+    if (g_native_running) {
+        if (g_native_running->native_api != api) return -1;
+    } else {
+        int i = 0;
+        for (; i < H->nmods; i++) {
+            RmMod *m = H->mods[i];
+            if (m->active && m->is_native && m->native_api == api) break;
+        }
+        if (i == H->nmods) return -1;
+    }
     uint32_t sp = (cur->r[13] - 0x8000u) & ~15u;
     if (!sp || !kernel_mapped(sp, 0x8000u)) return -1;
     *tmp = *cur;
