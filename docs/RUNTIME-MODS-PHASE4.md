@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **Windows 共存/链接检查工具（本轮）**：`scripts/check_coexist_log.py`（`[rm] Runtime Mods` 摘要、`[forge] plugin`、`[rm:<id>]`、load error/冲突/FATAL 检查；`--require-rm/--require-forge`）；`scripts/check_windows_artifact.py`（必含 exe/dll.a/gamelib.id/pipelines.list/DLL、不得含 mhgugame.dll、打印链接命令）；均用合成样例验证；用法写入 `WINDOWS-COEXIST-TEST.md`。
 - **M4 图标探针进验证脚本（本轮）**：`scripts/validate_mod_weapon.sh` 的 `mod-weapon-verify` 增加 `game.equip.icon_rect` AFTER 探针（kind=4 记录 class + rect 位模式，最多 20 条），随真实 save 验证套件一起跑；`sh -n` 通过；文档 `RUNTIME-MODS-WEAPON-VALIDATION.md` 增加图标验证步骤。
 - **P5 M2 归因边界测试（本轮）**：`hit-attr-test` 覆盖反馈关键语义：
   - `unknown`：无对应攻击记录的扣血（新目标 HP 50→20）→ `attribution="unknown"`、`attacker=0`、`attack_instance_id=0`、`hit_index=0`，**不跨目标回退**、不把合计伤害算给某刀；

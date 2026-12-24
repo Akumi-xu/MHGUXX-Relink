@@ -45,7 +45,8 @@ clang -shared -fuse-ld=lld -static-libgcc -o build/mhgugame.dll \
 
 - 目录独立：Forge 插件放 `mods/nativeNX/plugins/*.nro`；RM 放 `runtime_mods/<id>/` + `enabled.txt`。两边加载器互不依赖。
 - 反馈建议的**第一阶段只读**：RM 模组只用 `game.hit.settle` 钩子 + `rm.hit_context(call)` 写 `log.txt`（用 `rm.log`/宿主 `[rm:...]` 行）；**不要**注册 `ui_panel`/`ui_page`/HUD、不要 `input_mouse_free`、不打开 F1 的 Runtime Mods 页；Forge 保持动作/UI/攻防/回槽/音画，避免两套 UI 同时捕获输入。
-- 检查：启动后 `log.txt` 有 `[rm] loaded ...`、`[rm:<id>] ...` 与 Forge 插件加载行；退出正常（exit 0）或 `sdlquit`。同点函数被 Forge detour 与 RM 钩子同时挂时无跨系统冲突报告；先按上述只读方案避免重叠。
+- 检查：`scripts/check_coexist_log.py log.txt --require-rm --require-forge` 自动检查 `[rm] Runtime Mods: N loaded, M failed`、`[forge] plugin ...`、`[rm:<id>]` 日志与 load error/冲突/FATAL；退出码 0 表示未见 RM 失败/冲突。示例：`python3 scripts/check_coexist_log.py log.txt --require-forge`。
+- 下载 artifact 后先跑 `python3 scripts/check_windows_artifact.py <artifact-dir>`：检查 `mhguxx-relink.exe`/`mhguxx-relink.dll.a`/`gamelib.id`/`pipelines.list`/DLL，且确认**不含 `mhgugame.dll`**，并打印本地链接命令。同点函数被 Forge detour 与 RM 钩子同时挂时无跨系统冲突报告；先按上述只读方案避免重叠。
 - 需要一个最小只读探针示例可加 `examples/hit-settle-log`（仅 `game.hit.settle` + `rm.hit_context`→日志，无 UI）；反馈确认后可按 `v014b_命中对照_23窗口.csv` 对齐字段复核。
 
 ## 反馈验收对照（第一轮）
