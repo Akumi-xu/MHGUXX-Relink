@@ -67,6 +67,9 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M5 stage_draw 独立实机（目标轮 19，run64）**：`game.model.stage_draw` BEFORE/AFTER 对 stage 模型（`stage\v06\...` 等，parent=0、
+  joints=0、resource 有效）成对触发（run64 286/286）；与 `game.model.draw` 独立。探针 `scripts/real/mods/stage-probe`。
+  M4 图标：run65 改 `f_c4fb58` rect（LS→GS）命中 element 但可见图标未变，替换仍未证。
 - **M5-4 VB/IB 读写 API 实机（目标轮 18，run62/63）**：`rm.nvn_draw()`/`rm.nvn_draws(n)` 暴露最近 16 次 NVN draw 的
   `index_buffer`/`vb{address,size}`（`cmdbuf.c` 绑定影子 + RAM 环）；实机读到模型 draw `elements-basevertex count=118/376` 的索引
   `0000010002000300...` 与顶点 `-64.0f...`；`guest_write_bytes` 写回相同字节后读回一致；无头 **551 checks**、valgrind **471/0**；探针
