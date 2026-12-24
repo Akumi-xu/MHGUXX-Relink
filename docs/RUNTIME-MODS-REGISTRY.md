@@ -136,14 +136,17 @@ MHGU 没有引擎级通用注册表，但 Runtime Mods 已有可复用宿主原�
 1. **命名空间 ID**：`<mod-id>:<path>`，小写；`mod-id` = `mod.ini` 的 `id`；`path` 用 `[a-z0-9_./-]`；
    长度 ≤96；发布后不要改 ID（存档/联机/引用会断）。同 kind 内 ID 唯一；重复注册直接失败。
 2. **数字 ID**：
-   - 自定义武器行 `data_id`（piece id）：`1..65535`，必须 ≠ `base_id`；推荐显式写 `0x7f00..0x7fff` 段（本层自动
-     从 `0x7f00` 起分配；未写 `data_id` 时自动分配）。不要占用 `0x0000..0x00ff` 原生行；与 super-wzk 新版的
-     全局 `EquipmentId` 256–65535 规则对齐时，`0x7f00` 仍落在合法全局段内，但接入 native 管理器前需查冲突。
-   - 风格：Lua 层用命名空间字符串；G U 原生风格索引 `0..5`（guild/striker/alchemy/aerial/adept/valor）；
-     自定义风格数字 ID `10..65535` 属 native 风格引擎保留段，Lua 层 `custom=true` 会明确拒绝并提示。
-   - 图标：每模组用独立 64×64 TEX 路径 `GUI\<namespace>\<name>`（放
-     `romfs/nativeNX/GUI/<namespace>/<name>.tex`）；私有槽 128–255 属 native 图标注册保留段（Lua 层按路径/descriptor 绑定，
-     不抢占数字槽）。
+   - 自定义武器行 `data_id`（piece id）：`0x100..0xffff`，必须 ≠ `base_id`（`0..255` 保留给 GU 原生行；与 super-wzk
+     新版全局 `EquipmentId` 256–65535 对齐）。显式 `data_id` 通过宿主 `rm.content_claim("weapon_piece", id)` 全局占号，
+     与其它模组（或本模组另一注册项）冲突时 `finalize()` 报 `already claimed by mod <id>`；省略时由
+     `rm.content_alloc("weapon_piece", 0x7f00, 0x7fff)` 跨模组分配最低空闲号。模组失败/卸载/shutdown 时宿主自动释放占号。
+   - 风格：Lua 层用命名空间字符串；GU 原生风格索引 `0..5`（guild/striker/alchemy/aerial/adept/valor）；
+     自定义风格数字 ID `10..65535` 属 native 风格引擎保留段（`rm.content_claim("style_id", ...)` 已支持占号，Lua 层
+     `custom=true` 会明确拒绝并提示）。
+   - 图标：每模组用独立 64×64 TEX 路径 `GUI\<namespace>\<name>`（放 `romfs/nativeNX/GUI/<namespace>/<name>.tex`）；
+     带 `icon` 的武器自动通过 `rm.content_alloc("icon_slot", 128, 255)` 占用一个私有 64×64 槽（也可显式
+     `icon_slot = 128..255` 占号），跨模组冲突/耗尽在 `finalize()` 报错；当前 Lua 绑定仍按 TEX 路径/descriptor 工作，
+     `icon_slot` 同时为后续 native 图标表注册保留身份。
    - 狩技/动作/控制器/任务/物种/道具编号：保留给 native/Forge 注册表；Lua 层元数据不得伪装成已生效 ID。
 3. **资产布局**：`mod.ini`、`main.lua`、`lib/{content,registry,mhgu}.lua`（整目录复制）、`assets/`（自定义 UI 贴图 PNG）、
    `romfs/nativeNX/...`（图标 TEX、模型/ARC overlay）；不要内置/打包 Eden Browser、Anime Toon 等外部模组。
@@ -188,7 +191,8 @@ local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/conten
 | `base_id` | 1..65535（默认 1） | 克隆的底装 ID（同 kind）；高层显示/模型/图标以克隆为准 |
 | `data_id` / `piece_id` | 1..65535 | 自定义行号；省略则从 `0x7f00` 自动分配；必须 ≠ base_id |
 | `stats` / `levels` | 表 / 表数组 | 单 `stats` 按 base 等级数重复（GS/kind7 修复）；显式 `levels` 按给定行；可用键：`attack, defense, affinity, slots, kire_type, kire_level, element_value, element_value2, arc_shot`（范围校验） |
-| `icon` | string | `"icon"` → `GUI\<namespace>\icon`；或完整 nativeNX 无扩展名路径；64×64 TEX 放 `romfs/nativeNX/...`；自动安装详情/大预览/列表/队伍图标钩子 |
+| `icon` | string | `"icon"` → `GUI\<namespace>\icon`；或完整 nativeNX 无扩展名路径；64×64 TEX 放 `romfs/nativeNX/...`；自动安装详情/大预览/列表/队伍图标钩子，并自动占用一个 128–255 私有图标槽 |
+| `icon_slot` | 128..255 | 可选：显式声明私有图标槽；省略且带 `icon` 时自动分配；冲突/耗尽在 `finalize()` 报错 |
 | `model_id` | 0..65535 | 替换 entry+0x08 模型号（已有模型） |
 | `patches` | 数组 `{offset, u32/u16/u8/bytes}` | 克隆后的额外数据补丁 |
 | `layout` / `slot_size` / `size` | `"auto"|"direct"|"slot"` / 4..64 / 字节 | 覆盖底装 lookup 布局/克隆大小（默认 auto/8/0x200） |
@@ -205,6 +209,21 @@ local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/conten
 - `setting`：`type` = `bool|int|float|text|choice|action`；`page`（默认 `"mods"`）、`key`、`label`、`help`、`default`、
   `min/max/step`、`choices`、`fn`（action）、`label_key/help_key`；`finalize()` 时自动调用对应 `rm.setting_*`。
 - `hud`：`draw(ctx)` 必填（在 `rm.ui_panel` HUD 内用 `rm.ui_*` 画）；`x,y,w,h`、`label`、`visible`。
+
+### 5.3.1 宿主全局内容 ID：`rm.content_claim` / `rm.content_alloc`
+
+```lua
+rm.content_claim(kind, id)              -- true，或 nil, err（已被其他/本模组占用、越界）
+rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区间耗尽/非法）
+```
+
+- `kind`：`weapon_piece`/`weapon`（0x100..0xffff）、`icon_slot`/`icon`（128..255）、`style_id`/`style`（10..65535）、
+  `model_id`/`model`（0..65535）。
+- 占号表由宿主 `RmHost` 维护（`runtime_mod.c`：`RmClaim`），同一 ID 对任何模组（包括同一模组）只允许一次；模组
+  `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
+  低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
+- 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 627 checks、leak 547/0。
 
 ### 5.4 生命周期/其它
 
@@ -245,7 +264,7 @@ mhgu.finalize()
 - **无头**：`tests/test_runtime_mod.c::test_mhgu_registry` 写入 `registry-test`（合法声明 + 自动/显式 ID + 风格解析 +
   setting + 非法命名空间 pcall 检查）与 `registry-bad`（未知风格引用 → 失败）；断言 loaded=1/failed=1、失败原因含
   `style 'bad:nope' is not registered`、通知 `ok w=1 s=1 style=5 id=0x7f21`、0 运行时错误。`make ci` 通过
-  （当前 617 checks 双后端）。
+  （当前 627 checks 双后端）。
 - **原生风格字节**：run99 只读/写入 `record+0x4d9`：初始 `style=0`（Guild）写 3 → 读回 3
   （`docs/evidence/registry/run99-style-readback.txt`）。
 - **完整注册表示例**（run105，精确使用 `examples/regdemo`；save 副本 + `MHGU_QUICKHUNT=101`）：
@@ -272,8 +291,10 @@ mhgu.finalize()
    `scripts/real/save_custom_weapon.py`（已验证 0x7f01 读档显示）。
 5. **图标**：详情/大预览/右侧列表/队伍/通用 `0x76ea38` 列表行已覆盖（run90/95/96/97/98/105）；装备箱网格/商店/工房/
    公会卡中不走 `0x76ea38` 的独立行渲染仍需按 super-wzk `trade/menu/native.rs`、`guild.rs` 补行级 hook。
-6. **多模组全局注册**：当前为模组内 registry；跨模组数字 ID 冲突靠宿主冲突诊断，未来接入全局 `EquipmentId` 注册表
-   （256–65535，参考 super-wzk `92d9118`）后改为全局分配/查重。
+6. **多模组全局注册**：命名空间/类型注册项（`registry.lua`）仍是模组内；**数字 ID** 已由宿主 `RmClaim` 表
+   （`rm.content_claim`/`rm.content_alloc`）跨模组占号/分配（weapon_piece 0x100..0xffff、icon_slot 128..255、
+   style_id 10..65535、model_id）。完整装备实例/交易/模型表仍待 native 全局 `EquipmentId` 管理器（参考 super-wzk
+   `92d9118`）。
 7. **游戏语言表**：`locale` 表用于自有 UI/日志/手册；游戏内文本表替换待 native。
 8. **未实现的原生注册项**：`item/equipment/effect/trait/monster/quest/map` 仅校验/元数据；实现时保持同一命名空间 ID
    与 `mhgu.get/entries` 接口，作者声明可平滑迁移。

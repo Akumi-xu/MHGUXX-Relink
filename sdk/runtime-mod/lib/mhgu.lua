@@ -51,6 +51,24 @@ local state = { frame = 0, active_style = nil, active_weapon = nil, active_rec =
 --------------------------------------------------------------------------------------------------------------------
 -- helpers
 --------------------------------------------------------------------------------------------------------------------
+-- Host-level content ID claims (runtime_mod.c): cross-mod numeric ID allocator + collision check. When absent (older
+-- host / standalone mock) mhgu falls back to its local registry allocator.
+local host_ids = type(rm.content_claim) == "function" and type(rm.content_alloc) == "function"
+local function claim_id(kind, id)
+    if not host_ids then return true end
+    local ok, err = rm.content_claim(kind, id)
+    if ok then return true end
+    return nil, err or ("content id " .. kind .. " 0x" .. string.format("%x", id) .. " already claimed")
+end
+local function alloc_id(kind, first, last)
+    if host_ids then
+        local id, err = rm.content_alloc(kind, first, last)
+        if not id then return nil, err or "content id range exhausted" end
+        return id
+    end
+    return registry:alloc_numeric(kind, first, last)
+end
+
 local function is_table(v) return type(v) == "table" end
 local function is_fn(v) return type(v) == "function" end
 local function is_str(v) return type(v) == "string" and #v > 0 end
@@ -196,6 +214,7 @@ local WEAPON_FIELDS = {
     piece_id = true, levels = true, stats = true, icon = true, model_id = true, patches = true, layout = true,
     slot_size = true, size = true, style = true, obtain = true, locale = true, rarity = true, price = true,
     sort_id = true, element = true, element2 = true, slots = true, max_level = true, notes = true, hooks = true,
+    icon_slot = true,
 }
 local SETTING_FIELDS = {
     type = true, page = true, key = true, label = true, help = true, default = true, min = true, max = true,
@@ -308,15 +327,26 @@ local function validate_weapon(entry)
     entry.values.base_kind = base_kind
     local want_id = def.data_id or def.piece_id
     if want_id ~= nil then
-        if not is_num(want_id) then perr("%s: data_id must be a number 1..65535", entry.id); want_id = nil
-        else want_id = math.floor(want_id); if want_id < 1 or want_id > 0xffff then perr("%s: data_id %d outside 1..65535", entry.id, want_id); want_id = nil end end
+        if not is_num(want_id) then perr("%s: data_id must be a number 0x100..0xffff", entry.id); want_id = nil
+        else
+            want_id = math.floor(want_id)
+            if want_id < 0x100 or want_id > 0xffff then
+                perr("%s: data_id 0x%x outside 0x100..0xffff (0..255 are GU native rows; custom IDs start at 0x100)", entry.id, want_id)
+                want_id = nil
+            end
+        end
         if want_id ~= nil and want_id == base_id then perr("%s: data_id must differ from base_id (%d)", entry.id, base_id); want_id = nil end
     end
-    local piece_id = registry:alloc_numeric("weapon_piece", M.WEAPON_ID_RANGE[1], M.WEAPON_ID_RANGE[2], want_id)
-    entry.values.piece_id = piece_id
+    entry.values.want_id = want_id
+    if want_id ~= nil and not host_ids then entry.values.piece_id = registry:alloc_numeric("weapon_piece", M.WEAPON_ID_RANGE[1], M.WEAPON_ID_RANGE[2], want_id) end
     if def.icon ~= nil then
         local p = normalize_icon(entry.namespace, def.icon)
         if not p then perr("%s: invalid icon path %s", entry.id, tostring(def.icon)) else entry.values.icon = p end
+    end
+    if def.icon_slot ~= nil then
+        if not is_num(def.icon_slot) or def.icon_slot < 128 or def.icon_slot > 255 then
+            perr("%s: icon_slot must be 128..255 (private 64x64 TEX slots)", entry.id)
+        else entry.values.want_icon_slot = math.floor(def.icon_slot) end
     end
     if def.model_id ~= nil then
         if not is_num(def.model_id) or def.model_id < 0 or def.model_id > 0xffff then perr("%s: model_id must be 0..65535", entry.id) end
@@ -462,6 +492,34 @@ local function apply_weapons()
     for _, entry in ipairs(pending.weapons) do
         local def = entry.def
         local v = entry.values
+        -- Global numeric IDs: claim/allocate through the host so two mods cannot share a custom piece ID or icon slot.
+        if host_ids then
+            if v.want_id ~= nil then
+                local ok, err = claim_id("weapon_piece", v.want_id)
+                if not ok then error(string.format("%s: data_id 0x%x: %s", entry.id, v.want_id, tostring(err)), 0) end
+                v.piece_id = v.want_id
+            else
+                local id, err = alloc_id("weapon_piece", M.WEAPON_ID_RANGE[1], M.WEAPON_ID_RANGE[2])
+                if not id then error(string.format("%s: cannot allocate weapon piece id: %s", entry.id, tostring(err)), 0) end
+                v.piece_id = id
+            end
+        elseif v.piece_id == nil then
+            v.piece_id = alloc_id("weapon_piece", M.WEAPON_ID_RANGE[1], M.WEAPON_ID_RANGE[2])
+        end
+        if v.icon ~= nil or v.want_icon_slot ~= nil then
+            local slot, err
+            if v.want_icon_slot ~= nil then
+                if host_ids then
+                    local ok, cerr = claim_id("icon_slot", v.want_icon_slot)
+                    if not ok then error(string.format("%s: icon_slot %d: %s", entry.id, v.want_icon_slot, tostring(cerr)), 0) end
+                    slot = v.want_icon_slot
+                else slot = registry:alloc_numeric("icon_slot", 128, 255, v.want_icon_slot) end
+            else
+                slot, err = alloc_id("icon_slot", 128, 255)
+                if not slot then error(string.format("%s: cannot allocate icon slot: %s", entry.id, tostring(err)), 0) end
+            end
+            v.icon_slot = slot
+        end
         local sref = def.style
         local style_entry
         if sref ~= nil then

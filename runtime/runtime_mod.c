@@ -193,6 +193,9 @@ typedef struct {
 } RmUiPanel;
 
 typedef struct { uint32_t addr, size; int used; } RmGuestBlock;
+// Host-level content ID claims (cross-mod collision guard for custom piece IDs / icon slots / reserved IDs).
+// A mod's claims are released when it is rolled back or when Runtime Mods shut down; no claim survives a mod.
+typedef struct { RmMod *owner; uint8_t kind; uint16_t id; } RmClaim;
 
 struct RmHost {
     int initialized;
@@ -213,6 +216,7 @@ struct RmHost {
     RmPatchOrig *patch_orig; int npatch_orig, cap_patch_orig;
     RmConflict **conflicts; int nconflicts, cap_conflicts;
     RmGuestBlock *guest_blocks; int nguest_blocks, cap_guest_blocks;  // guest_alloc arena (HLE heap + reuse)
+    RmClaim *claims; int nclaims, cap_claims;                       // content ID claims (see rm_host_content_claim)
     // P4.3 input snapshots (polled once in runtime_mods_frame; independent of Forge's takes)
     int input_key;
     int input_codes[96], input_prev[96], ninput, nprev;
@@ -3088,6 +3092,78 @@ int rm_host_guest_free(RmMod *mod, uint32_t addr) {
     set_error("guest_free: %08x is not a live guest_alloc block", addr);
     return -1;
 }
+
+// ---- content ID claims (P1 registry): cross-mod numeric ID allocation / collision checks --------------------------
+// Kinds and ranges: weapon_piece 0x100..0xffff (0..255 are GU native rows), icon_slot 128..255 (private 64x64 TEX
+// slots in the spirit of super-wzk register_icon), style_id 10..65535 (native style engine reserved), model_id
+// 0..65535. IDs are process-global until the owning mod unloads; the same ID cannot be claimed twice, even by the
+// same mod. Lua: rm.content_claim(kind, id) / rm.content_alloc(kind, first, last).
+static int content_kind(const char *kind, uint32_t *lo, uint32_t *hi) {
+    if (!kind) return 0;
+    if (!strcmp(kind, "weapon_piece") || !strcmp(kind, "weapon")) { *lo = 0x100; *hi = 0xffff; return 1; }
+    if (!strcmp(kind, "icon_slot") || !strcmp(kind, "icon")) { *lo = 128; *hi = 255; return 2; }
+    if (!strcmp(kind, "style_id") || !strcmp(kind, "style")) { *lo = 10; *hi = 65535; return 3; }
+    if (!strcmp(kind, "model_id") || !strcmp(kind, "model")) { *lo = 0; *hi = 65535; return 4; }
+    return 0;
+}
+static int content_claim_used(uint8_t k, uint16_t id, RmMod **owner) {
+    for (int i = 0; i < H->nclaims; i++)
+        if (H->claims[i].kind == k && H->claims[i].id == id) { if (owner) *owner = H->claims[i].owner; return 1; }
+    return 0;
+}
+static int content_claim_add(RmMod *mod, uint8_t k, uint16_t id) {
+    if (H->nclaims == H->cap_claims) {
+        int nc = H->cap_claims ? H->cap_claims * 2 : 16;
+        RmClaim *p = realloc(H->claims, (size_t)nc * sizeof *p);
+        if (!p) { set_error("content id: out of memory"); return -1; }
+        H->claims = p; H->cap_claims = nc;
+    }
+    H->claims[H->nclaims++] = (RmClaim){ mod, k, id };
+    return 0;
+}
+// 1 = claimed by this mod, 0 = conflict/invalid (error set).
+int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id) {
+    uint32_t lo = 0, hi = 0;
+    int k = content_kind(kind, &lo, &hi);
+    if (!mod || !k) { set_error("content id: unknown kind '%s'", kind ? kind : "?"); return 0; }
+    if (id < lo || id > hi) {
+        set_error("content id %s: %u (0x%x) outside %u..%u", kind, id, id, lo, hi);
+        return 0;
+    }
+    RmMod *owner = NULL;
+    if (content_claim_used((uint8_t)k, (uint16_t)id, &owner)) {
+        set_error("content id %s 0x%x already claimed by mod %s", kind, id, owner ? owner->id : "?");
+        return 0;
+    }
+    if (content_claim_add(mod, (uint8_t)k, (uint16_t)id) != 0) return 0;
+    return 1;
+}
+// 0 = allocated (written to *out), -1 = invalid/exhausted (error set).
+int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t last, uint32_t *out) {
+    uint32_t lo = 0, hi = 0;
+    int k = content_kind(kind, &lo, &hi);
+    if (!mod || !k || !out) { set_error("content alloc: %s", !k ? "unknown kind" : "invalid args"); return -1; }
+    if (first < lo) first = lo;
+    if (last > hi) last = hi;
+    if (first > last) { set_error("content alloc %s: empty range %u..%u", kind, first, last); return -1; }
+    for (uint32_t id = first; id <= last; id++) {
+        if (content_claim_used((uint8_t)k, (uint16_t)id, NULL)) continue;
+        if (content_claim_add(mod, (uint8_t)k, (uint16_t)id) != 0) return -1;
+        *out = id;
+        return 0;
+    }
+    set_error("content alloc %s: range 0x%x..0x%x exhausted", kind, first, last);
+    return -1;
+}
+// Release all claims owned by a mod (rollback / unload).
+void rm_host_claims_release(RmMod *mod) {
+    int w = 0;
+    for (int i = 0; i < H->nclaims; i++) {
+        if (H->claims[i].owner == mod) continue;
+        H->claims[w++] = H->claims[i];
+    }
+    H->nclaims = w;
+}
 int rm_host_guest_exec(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
     (void)mod;
     Cpu *cur = guest_current();
@@ -4796,6 +4872,7 @@ static void rollback_mod(RmMod *m) {
     for (int i = 0; i < H->nevents; i++)
         if (H->events[i]->mod == m) H->events[i]->active = 0;
     remove_mod_patches(m);
+    rm_host_claims_release(m);
     m->active = 0;
 }
 
@@ -5155,6 +5232,7 @@ void runtime_mods_shutdown(void) {
     for (int i = 0; i < H->nconflicts; i++) free(H->conflicts[i]);
     free(H->conflicts); H->conflicts = NULL; H->nconflicts = H->cap_conflicts = 0;
     free(H->guest_blocks); H->guest_blocks = NULL; H->nguest_blocks = H->cap_guest_blocks = 0;
+    free(H->claims); H->claims = NULL; H->nclaims = H->cap_claims = 0;
     H->q_count = H->q_head = 0;
     H->active = 0;
     H->initialized = 0;

@@ -815,6 +815,36 @@ static const char *LUA_MHGU_REGISTRY =
     "local p = content.local_player(); if p == nil then error('no fake local player') end\n"
     "rm.notify('regtest', string.format('ok w=%d s=%d style=%d id=0x%x', #mhgu.entries('weapon'), #mhgu.entries('style'), s.values.base_index, e.values.piece_id))\n";
 
+static const char *LUA_REG_ID_A =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('id-a:blade', {name='A', kind=7, data_id=0x7f40, icon='icon'})\n"
+    "mhgu.finalize()\n"
+    "local w = mhgu.get('weapon','id-a:blade')\n"
+    "rm.notify('regid', string.format('a id=0x%x icon=%d', w.values.piece_id, w.values.icon_slot or 0))\n";
+
+static const char *LUA_REG_ID_B =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('id-b:blade', {name='B', kind=7, data_id=0x7f40})\n"
+    "mhgu.finalize()\n"
+    "local w = mhgu.get('weapon','id-b:blade')\n"
+    "rm.notify('regid', string.format('b id=0x%x', w.values.piece_id))\n";
+
+static const char *LUA_REG_AUTO_A =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('auto-a:blade', {name='AA', kind=7})\n"
+    "mhgu.finalize()\n"
+    "local w = mhgu.get('weapon','auto-a:blade')\n"
+    "rm.guest_write_u32(0x12010020, w.values.piece_id)\n"
+    "rm.notify('regauto', string.format('auto-a id=0x%x', w.values.piece_id))\n";
+
+static const char *LUA_REG_AUTO_B =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('auto-b:blade', {name='BB', kind=7})\n"
+    "mhgu.finalize()\n"
+    "local w = mhgu.get('weapon','auto-b:blade')\n"
+    "rm.guest_write_u32(0x12010024, w.values.piece_id)\n"
+    "rm.notify('regauto', string.format('auto-b id=0x%x', w.values.piece_id))\n";
+
 static const char *LUA_MHGU_BAD =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('bad:blade', {name='Bad', kind=7, style='bad:nope'})\n"
@@ -2150,6 +2180,42 @@ static void test_mhgu_registry(void) {
     stop();
 }
 
+static void test_mhgu_content_ids(void) {
+    printf("\n== mhgu global content IDs: cross-mod piece/icon claims, conflict error, auto allocation, release ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *ab[] = {"registry-id-a", "registry-id-b"};
+    start(ab, 2);
+    printf("ids clash: loaded=%d failed=%d err=%s notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "0x7f40") != NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "already claimed") != NULL);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "regid"));
+    CHECK(strstr(g_notice_text, "a id=0x7f40 icon=128") != NULL);
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *b[] = {"registry-id-b"};
+    start(b, 1);
+    printf("ids released: loaded=%d failed=%d notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && strstr(g_notice_text, "b id=0x7f40") != NULL);
+    stop();
+    ST32(0x12010020u, 0); ST32(0x12010024u, 0);
+    const char *aa[] = {"registry-auto-a", "registry-auto-b"};
+    start(aa, 2);
+    printf("ids auto: loaded=%d failed=%d a=0x%x b=0x%x\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           LD32(0x12010020u), LD32(0x12010024u));
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(LD32(0x12010020u) == 0x7f00u && LD32(0x12010024u) == 0x7f01u);
+    stop();
+    ST32(0x12010020u, 0);
+    const char *a1[] = {"registry-auto-a"};
+    start(a1, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && LD32(0x12010020u) == 0x7f00u);
+    stop();
+}
+
 static void test_guest_callback(void) {
 #ifdef _WIN32
     mod("native-test", "kind=native\nnative=callback.dll\nnative_abi_min=17\n", "");
@@ -3158,6 +3224,10 @@ int main(int argc, char **argv) {
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("registry-test", "", LUA_MHGU_REGISTRY);
     mod("registry-bad", "", LUA_MHGU_BAD);
+    mod("registry-id-a", "", LUA_REG_ID_A);
+    mod("registry-id-b", "", LUA_REG_ID_B);
+    mod("registry-auto-a", "", LUA_REG_AUTO_A);
+    mod("registry-auto-b", "", LUA_REG_AUTO_B);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3181,6 +3251,18 @@ int main(int argc, char **argv) {
     put_file("registry-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-id-a/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-id-a/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-id-a/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-id-b/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-id-b/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-id-b/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-auto-a/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-auto-a/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-auto-a/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-auto-b/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-auto-b/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-auto-b/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3220,6 +3302,7 @@ int main(int argc, char **argv) {
     test_content_name_override();
     test_content_weapon_stats();
     test_mhgu_registry();
+    test_mhgu_content_ids();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();

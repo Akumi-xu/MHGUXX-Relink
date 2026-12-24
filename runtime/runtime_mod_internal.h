@@ -221,6 +221,10 @@ int rm_host_guest_call_fp(RmMod *mod, uint32_t addr, const uint32_t *ints, int n
                           const float *floats, int nfloats, const double *doubles, int ndoubles,
                           uint32_t *out_r0, float *out_f0, double *out_d0);
 uint32_t rm_host_guest_alloc(RmMod *mod, uint32_t size);
+// Cross-mod content ID claims (weapon_piece/icon_slot/style_id/model_id); released on mod rollback/shutdown.
+int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id);
+int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t last, uint32_t *out);
+void rm_host_claims_release(RmMod *mod);
 int rm_host_guest_free(RmMod *mod, uint32_t addr);
 int rm_host_guest_exec(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
 int rm_host_wasm_hook_add(RmMod *mod, const char *point, int phase, int priority, void *wfn, int flags, int *out_handle);

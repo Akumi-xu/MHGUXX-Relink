@@ -1296,6 +1296,31 @@ static int l_guest_scan(lua_State *L) {
     return 1;
 }
 
+// Cross-mod content ID claims: rm.content_claim(kind, id) -> true | nil, err;
+// rm.content_alloc(kind, first, last) -> id | nil, err. Kinds: weapon_piece/weapon (0x100..0xffff),
+// icon_slot/icon (128..255), style_id/style (10..65535), model_id/model (0..65535).
+static int l_content_claim(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *kind = luaL_checkstring(L, 1);
+    lua_Integer id = 0;
+    if (!arg_int(L, 2, &id) || id < 0 || id > 0xffff) return api_err(L, "content_claim: id must be 0..65535");
+    if (rm_host_content_claim(m, kind, (uint32_t)id) != 1) {
+        lua_pushnil(L); lua_pushstring(L, rm_host_last_error()); return 2;
+    }
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_content_alloc(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *kind = luaL_checkstring(L, 1);
+    lua_Integer first = 0, last = 0;
+    if (!arg_int(L, 2, &first) || !arg_int(L, 3, &last) || first < 0 || last < 0 || first > 0xffff || last > 0xffff)
+        return api_err(L, "content_alloc: first/last must be 0..65535");
+    uint32_t out = 0;
+    if (rm_host_content_alloc(m, kind, (uint32_t)first, (uint32_t)last, &out) != 0) {
+        lua_pushnil(L); lua_pushstring(L, rm_host_last_error()); return 2;
+    }
+    lua_pushinteger(L, (lua_Integer)out); return 1;
+}
 static int l_patch_add(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer addr;
@@ -1456,6 +1481,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_tree_end", l_ui_tree_end},
         {"asset_read", l_asset_read},
         {"shared_set", l_shared_set},
+        {"content_claim", l_content_claim},
+        {"content_alloc", l_content_alloc},
         {"shared_get", l_shared_get},
         {"shared_delete", l_shared_delete},
         {"shared_exists", l_shared_exists},
