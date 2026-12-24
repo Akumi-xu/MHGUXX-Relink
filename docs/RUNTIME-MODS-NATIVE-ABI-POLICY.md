@@ -29,8 +29,9 @@
    - mod 可声明支持的 ABI 范围：`mod.ini` 的 `native_abi_min = 17` / `native_abi_max = 18`（或导出
      `rmod_abi_min`/`rmod_abi_max`；优先级：导出 > manifest > 缺省）。缺省时按 **v17**（当前公开稳定版）提供。
    - 宿主按 `[min,max]` 选最高可用视图；声明 `native_abi_min=18` 的 mod 才拿 v18 表；旧 mod 继续拿 v17；
-     只接受 v13 的旧 mod 回退 v13 视图。`rmod_init` 若因 ABI 拒绝，可再试旧视图一次（要求失败无副作用；
-     推荐显式声明范围）。
+     只接受 v13 的旧 mod 回退 v13 视图。**回退安全条件**：只有失败的 `rmod_init` 没留下任何宿主可见状态（hooks / events /
+     settings / panels / patches / insns / conflicts / guest_alloc 块）时才会重试旧视图；若已注册回调/分配状态后失败，
+     宿主直接报错并提示声明 ABI 范围，不再重试，避免重复注册。推荐显式声明范围（成功时一次选定，无需回退）。
    - 宿主日志打印 `[rm] <id>: native ABI vN (size=...)`。
 5. **兼容视图（宿主持有）**：
    - `v17 view`：v18 追加后的前 992 B 前缀（`version=17, size=992`）；之后每升一版，旧版本视图即对应前缀。
@@ -40,9 +41,9 @@
 6. **字段可用性宏**（给 mod 作者）：
    ```c
    #define RM_HOST_HAS_FIELD(api, field) \
-       ((api)->size >= offsetof(RmHostApi, field) + sizeof(((const RmHostApi *)0)->field))
+       ((api)->version >= 17 && (api)->size >= offsetof(RmHostApi, field) + sizeof(((const RmHostApi *)0)->field))
    ```
-   mod 先查 `version`/`size`/宏再调用；不要假设“当前最新”。
+   v13 并非 v17 的前缀，使用 v17 头文件时宏会拒绝 v13 视图。mod 先查 `version`/`size`/宏再调用；不要假设“当前最新”。
 7. **废弃策略**：字段/导出只增不删；标 `deprecated` 的至少保留两个 ABI 版本；确需移除时只在大版本并用新入口
    （如 `rmod_init_v2`/新导出），旧入口继续工作或返回明确错误。
 8. **回调结构**：`RmHookFn`/`RmEventFn`/`RmActionFn` 签名不变；需要传递新数据时通过 `RmCallHandle` 查询函数或
@@ -95,7 +96,8 @@
 - `runtime/runtime_mod.c`：
   - 宿主持有 **v17 视图（992B）** 与 **v13 视图（944B，按字段语义分段复制，带 offset static assert）**；
   - ABI 声明来源：导出 `uint32_t rmod_abi_min(void)`/`rmod_abi_max(void)`（优先）或 `mod.ini` 的 `native_abi_min/max`；
-    两者都没有 = 未声明 → 依次尝试 **v17 → v13**（失败的 `rmod_init` 必须无副作用；日志记录实际视图）；
+    两者都没有 = 未声明 → 依次尝试 **v17 → v13**；只有失败的 v17 尝试没有新增宿主状态时才回退 v13（否则报
+    `init failed after registering host state; not retrying older ABI`，防重复注册/重复 guest_alloc；日志记录实际视图）；
   - 声明范围与宿主无交集（如只支持 v18）→ 明确报错 `no compatible native ABI: mod needs v18..v18, host supports v13 and v17`；
   - 日志：`[rm] <id>: native ABI v17 (size=992)` / `(size=944 declared)`；`close_native` 释放所选视图。
 - 实机验证（run78/79，Linux 原生 `.so` 夹具 `tests/native_abi_mod.c`）：
@@ -103,7 +105,7 @@
   - 声明 17..17 → `v17 (size=992 declared)`；未声明 → `v17 (size=992)`；
   - 未声明但只接受 v13 的旧式 mod → 先试 v17 失败，回退 `v13 (size=944)` 加载成功；
   - 只支持 v18 → 拒绝并给明确错误；`Runtime Mods: 5 loaded, 1 failed`。
-  - `make ci`（native-abi 守卫、551 checks 双后端）与 valgrind（471/0）通过。
+  - `make ci`（native-abi 守卫、581 checks 双后端）与 valgrind（501/0）通过。
 - 说明：v18 表尚未存在；本次先把「旧视图 + 声明/协商/回退 + 错误」基础设施落地，后续贡献者 PR 可按上文规则
   **末尾追加 v18 字段**（v17 视图即前 992B 前缀），无需再改旧视图；`tests/test_native_abi.c` 需同步补充 v18 偏移断言。
 
@@ -129,3 +131,13 @@ args 按函数声明顺序传入 0–32 个 RM_GUEST_U32、RM_GUEST_F32 或 RM_G
 `rm_native_call_origin`、`rm_native_call_f32_get/set`、`rm_native_guest_call_ex` 等由 EXE 导出，mod 用
 `GetProcAddress` 解析（宿主已有 `--export-all-symbols`）；这样 v17 完全不动，Anime Toon/Eden/旧 mod 零风险，
 后续再把稳定签名收进 v18 表。推荐作为「凌光盾斧」迁移的首个 PR 形态。
+
+## 回退安全决定（回应 PR #5 的问题）
+
+- 不新增强制拒绝码：显式声明 `rmod_abi_min/max` 是首选（成功时一次选中正确视图，根本不触发回退）。
+- 未声明旧 mod 的 v17→v13 回退保留，但增加**注册状态守卫**：`rmod_init` 失败后若新增了 hooks/events/settings/panels/
+  patches/insns/conflicts/guest_alloc（`native_registration_count` 变化），宿主**不重试 v13**，返回明确错误并让现有
+  `rollback_mod` 清理；只有“干净失败”才重试。这样既不破坏只支持 v13 的旧 mod，也不会重复注册/重复分配。
+- 约定：失败的 `rmod_init` 应尽量无副作用；若可能已有副作用，请显式声明 ABI 范围。
+- 测试：`tests/native_abi_mod.c` 新增 `-DREGISTER_BEFORE_FAIL` 夹具（mode 113：未声明、在 v17 上先注册 event 再失败），
+  `test_native_views` 断言加载失败且无回调触发；PR #5 的 13/17/117/118 等用例全部保留。

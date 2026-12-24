@@ -54,7 +54,7 @@ extern "C" {
 #define RM_NATIVE_ABI_MIN 13
 #define RM_NATIVE_ABI_MAX RM_NATIVE_API_VERSION
 #define RM_HOST_HAS_FIELD(api, field) \
-    ((api)->size >= offsetof(RmHostApi, field) + sizeof(((const RmHostApi *)0)->field))
+    ((api)->version >= 17 && (api)->size >= offsetof(RmHostApi, field) + sizeof(((const RmHostApi *)0)->field))
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
