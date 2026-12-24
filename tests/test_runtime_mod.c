@@ -749,6 +749,20 @@ static const char *LUA_CONTENT_NAME =
     "  rm.call_set_result(call, 1)\n"
     "end)\n";
 
+static const char *LUA_CONTENT_STATS =
+    "local content = assert(load(rm.asset_read('lib/content.lua')))()\n"
+    "local s, err = content.weapon_stats(14, 1, 2)\n"
+    "if not s then error('weapon_stats: ' .. tostring(err)) end\n"
+    "rm.guest_write_u32(0x10000340, s.attack); rm.guest_write_u32(0x10000344, s.defense)\n"
+    "rm.guest_write_u32(0x10000348, s.affinity); rm.guest_write_u32(0x1000034c, s.slots)\n"
+    "rm.guest_write_u32(0x10000350, s.kire_type); rm.guest_write_u32(0x10000354, s.kire_level)\n"
+    "rm.guest_write_u32(0x10000358, s.model_id); rm.guest_write_u32(0x1000035c, s.srqr_no)\n"
+    "rm.guest_write_u32(0x10000360, s.rarity); rm.guest_write_u32(0x10000364, s.price)\n"
+    "rm.guest_write_u32(0x10000368, s.sort_id); rm.guest_write_u32(0x1000036c, s.ui_level)\n"
+    "rm.guest_write_u32(0x10000370, s.max_level); rm.guest_write_u32(0x10000374, s.level_start)\n"
+    "local hi = content.weapon_stats(14, 1, 99); rm.guest_write_u32(0x10000378, hi and hi.attack or 0)\n"
+    "local bad = content.weapon_stats(14, 9, 0); rm.guest_write_u32(0x1000037c, bad == nil and 1 or 0)\n";
+
 static const char *LUA_MODEL_POINT =
     "local model = assert(load(rm.asset_read('lib/model.lua')))()\n"
     "local saved = {}\n"
@@ -762,6 +776,8 @@ static const char *LUA_MODEL_POINT =
     "  rm.guest_write_u32(0x10000600, 1)\n"
     "  rm.guest_write_u32(0x10000604, ctx.joint_count)\n"
     "  rm.guest_write_u32(0x10000608, #ctx.path)\n"
+    "  rm.guest_write_u32(0x10000630, ctx.res_nv or 0); rm.guest_write_u32(0x10000634, ctx.res_ni or 0)\n"
+    "  rm.guest_write_u32(0x10000638, ctx.res_mesh_count or 0); rm.guest_write_u32(0x1000063c, ctx.res_vb or 0)\n"
     "  local tok = model.shift_joints(m, 100, 0, 0)\n"
     "  saved[m] = tok\n"
     "  local x = model.joint_translation(m, 0)\n"
@@ -2322,6 +2338,51 @@ static void test_content_name_override(void) {
     stop();
 }
 
+static void test_content_weapon_stats(void) {
+    printf("\n== P4/M4 content: weapon base/level tables (attack/defense/affinity/slots/kire/model) via content.weapon_stats ==\n");
+    setup_fake_player();  // manager = 0x12005000 via the GOT
+    ST32(0x12005000 + (20 + 6) * 4, 0x12018000u);  // slot 26: LS base table (class 7 -> compact slot 6)
+    ST32(0x12005000 + (34 + 6) * 4, 0x12019000u);  // slot 40: LS level table
+    // base table object: count 4 at +100, rows 0x1201a000 at +108
+    memset(G2H(0x12018000), 0, 0x200);
+    ST32(0x12018000 + 100, 4); ST32(0x12018000 + 108, 0x1201a000u);
+    memset(G2H(0x1201a000), 0, 0x100);
+    uint32_t b = 0x1201a000u + 40;  // base row id 1
+    ST32(b + 4, 1); ST16(b + 8, 171); ST16(b + 10, 171); ST8(b + 12, 1); ST8(b + 13, 2); ST8(b + 14, 1);
+    ST8(b + 15, 9); ST32(b + 16, 58000); ST8(b + 20, 0); ST8(b + 21, 0); ST8(b + 22, 0); ST8(b + 24, 153);
+    ST8(b + 26, 0); ST8(b + 27, 0); ST16(b + 0x26, 2);  // level rows start at row 2
+    // level table object: count 8, rows 0x1201b000 (stride 20; mNo at +8, level at +9)
+    memset(G2H(0x12019000), 0, 0x200);
+    ST32(0x12019000 + 100, 8); ST32(0x12019000 + 108, 0x1201b000u);
+    memset(G2H(0x1201b000), 0, 0x200);
+    struct { uint32_t idx; uint16_t atk; uint8_t def, aff; uint8_t kire, klv; uint8_t slots; } rows[3] = {
+        {2, 310, 60, 0, 133, 10, 3}, {3, 320, 60, 0, 134, 10, 3}, {4, 330, 60, 0, 135, 10, 3},
+    };
+    for (int i = 0; i < 3; i++) {
+        uint32_t r = 0x1201b000u + (2 + i) * 20;
+        ST32(r + 4, rows[i].idx); ST8(r + 8, 1); ST8(r + 9, (uint8_t)(i + 1));
+        ST8(r + 10, rows[i].kire); ST8(r + 11, rows[i].klv); ST16(r + 12, rows[i].atk);
+        ST8(r + 14, rows[i].def); ST8(r + 15, rows[i].aff); ST16(r + 16, 0); ST8(r + 18, rows[i].slots);
+    }
+    ST32(0x1201b000u + 5 * 20 + 4, 5); ST8(0x1201b000u + 5 * 20 + 8, 2); ST8(0x1201b000u + 5 * 20 + 9, 1);  // next weapon
+    memset(G2H(0x10000340), 0, 0x40);
+    const char *ids[] = {"content-stats-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0, 0);
+    printf("weapon-stats: atk=%u def=%u aff=%u slots=%u kire=%u/%u model=%u srqr=%u rarity=%u price=%u sort=%u uiLv=%u maxLv=%u start=%u clamp99=%u badId=%u errors=%d\n",
+           LD32(0x10000340), LD32(0x10000344), LD32(0x10000348), LD32(0x1000034c), LD32(0x10000350), LD32(0x10000354),
+           LD32(0x10000358), LD32(0x1000035c), LD32(0x10000360), LD32(0x10000364), LD32(0x10000368),
+           LD32(0x1000036c), LD32(0x10000370), LD32(0x10000374), LD32(0x10000378), LD32(0x1000037c),
+           runtime_mods_error_count("content-stats-test"));
+    CHECK(LD32(0x10000340) == 330 && LD32(0x10000344) == 60 && LD32(0x10000348) == 0 && LD32(0x1000034c) == 3);
+    CHECK(LD32(0x10000350) == 135 && LD32(0x10000354) == 10 && LD32(0x10000358) == 171 && LD32(0x1000035c) == 171);
+    CHECK(LD32(0x10000360) == 9 && LD32(0x10000364) == 58000 && LD32(0x10000368) == 153);
+    CHECK(LD32(0x1000036c) == 3 && LD32(0x10000370) == 3 && LD32(0x10000374) == 2 && LD32(0x10000378) == 330 && LD32(0x1000037c) == 1);
+    CHECK(runtime_mods_error_count("content-stats-test") == 0);
+    stop();
+}
+
 static void test_model_points(void) {
     printf("\n== P5/M5 model named points: game.model.before_draw/after_draw + model.lua context/joint shift/restore ==\n");
     memset(G2H(0x10000500), 0, 0x500);
@@ -2331,6 +2392,8 @@ static void test_model_points(void) {
     ST32(0x10000500 + 0xb0 + 0x38, 0x40600000u);  // z = 3.5
     ST32(0x10000500 + 0xf0, 0x10000680u);  // resource
     memcpy(G2H(0x10000688), "test/model", 11);
+    ST32(0x10000680 + 0x8c, 0x8A5u); ST32(0x10000680 + 0x90, 0xDD0u);
+    ST32(0x10000680 + 0x94, 2u); ST32(0x10000680 + 0x9c, 0x14C68u);
     ST32(0x10000500 + 0x490, 2);           // joint count
     ST32(0x10000500 + 0x494, 0x10000800u); // joint array
     ST32(0x10000800 + 0x10 + 0x30, 0x3FC00000u);  // joint0 x = 1.5
@@ -2359,6 +2422,7 @@ static void test_model_points(void) {
     CHECK(LD32(0x1000060c) == wshifted && LD32(0x10000610) == wshifted);
     CHECK(LD32(0x10000614) == 2 && LD32(0x10000618) == wrestored && LD32(0x10000840) == wrestored && LD32(0x100008e0) == 0x40000000u);
     CHECK(LD32(0x10000620) == 0xA94FF0u && LD32(0x10000624) == 0xA94FF0u && LD32(0x10000628) == 0xA94FF0u && LD32(0x1000062c) == 0x71BED0u);
+    CHECK(LD32(0x10000630) == 0x8A5u && LD32(0x10000634) == 0xDD0u && LD32(0x10000638) == 2u && LD32(0x1000063c) == 0x14C68u);
     CHECK(runtime_mods_error_count("model-point-test") == 0);
     stop();
 }
@@ -2849,6 +2913,7 @@ int main(int argc, char **argv) {
     mod("hit-apply-test", "", LUA_HIT_APPLY);
     mod("content-name-test", "", LUA_CONTENT_NAME);
     mod("model-point-test", "", LUA_MODEL_POINT);
+    mod("content-stats-test", "", LUA_CONTENT_STATS);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -2865,6 +2930,7 @@ int main(int argc, char **argv) {
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("content-name-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("model-point-test/lib/model.lua", "sdk/runtime-mod/lib/model.lua");
+    put_file("content-stats-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("content-slot-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
@@ -2901,6 +2967,7 @@ int main(int argc, char **argv) {
     test_hit_apply_edges();
     test_interleaved_hit_index();
     test_content_name_override();
+    test_content_weapon_stats();
     test_model_points();
     test_icon_hook();
     test_shared_api();

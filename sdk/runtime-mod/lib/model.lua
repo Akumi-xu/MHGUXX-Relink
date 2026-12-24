@@ -69,12 +69,28 @@ function M.context(model)
     local jc = u32(model + M.OFF.joint_count)
     local jp = u32(model + M.OFF.joints)
     if jp == 0 or jc == 0 or jc > M.MAX_JOINTS then jc, jp = 0, 0 end
+    -- Resource-side geometry hints (Wilds-Gunlance source/stake.c identifies weapon meshes by these; real game:
+    -- body f_body734 res+0x88/8c/90/94/98/9c = 0x874/0x8a5/0xdd0/2/ptr/0x14c68; weapon ken171 = 0x650/0x64c/0xa12/3/ptr/0x99f4).
+    -- res_nv/res_ni/res_vb are not yet proven to be vertex/index addresses; treat as read-only tags until M5-4 locates the
+    -- actual vertex/index buffer objects (mhgu-mods uses 0x152960 mesh lookup + 0x3071f8 part mesh, and the transient
+    -- vertex allocator at 0xb0b26c/0xb0b2a8).
+    local ri = nil
+    if res ~= 0 then
+        ri = {
+            nv = u32(res + 0x8c), ni = u32(res + 0x90), mesh_count = u32(res + 0x94),
+            mesh_ptr = u32(res + 0x98), vb = u32(res + 0x9c), word88 = u32(res + 0x88),
+            draw_obj = u32(res + 0x74), transform_ptr = u32(res + 0x7c),
+        }
+    end
     return {
         model = model, parent = u32(model + M.OFF.parent), path = path, resource = res,
         joint_count = jc, joints = jp,
         world = { x = fdec(model + M.OFF.world + 0x30), y = fdec(model + M.OFF.world + 0x34), z = fdec(model + M.OFF.world + 0x38) },
         alpha = fdec(model + M.OFF.alpha), cull = u32(model + M.OFF.cull),
         bounds_stamp = u32(model + M.OFF.stamp),
+        resource_info = ri,
+        res_nv = ri and ri.nv or 0, res_ni = ri and ri.ni or 0, res_mesh_count = ri and ri.mesh_count or 0,
+        res_mesh_ptr = ri and ri.mesh_ptr or 0, res_vb = ri and ri.vb or 0,
     }
 end
 
