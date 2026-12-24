@@ -197,9 +197,24 @@ NVN(nvnCommandBufferBindVertexAttribState) { record_copy(c, na_, CMD_BIND_VERTEX
 NVN(nvnCommandBufferBindVertexStreamState) { record_copy(c, na_, CMD_BIND_VERTEX_STREAM, 2, (uint32_t)A(1) * 8); }
 
 // (cmd, first, count, const NVNbufferRange *) and the single-binding forms. NVNbufferRange = {u64 address, u64 size}.
-NVN(nvnCommandBufferBindVertexBuffers) { record_copy(c, na_, CMD_BIND_VERTEX_BUFFERS, 3, (uint32_t)A(2) * 16); }
+// Also keeps a recording-time shadow (NvnCmdBuf.vb_addr/vb_size) for the read-only M5-4 draw trace.
+static void shadow_vb(NvnCmdBuf *cb, uint32_t index, uint64_t addr, uint64_t size) {
+    if (cb && index < 8) cb->vb_addr[index] = addr, cb->vb_size[index] = size;
+}
+NVN(nvnCommandBufferBindVertexBuffers) {
+    NvnCmdBuf *cb = cb_of(A(0));
+    uint32_t first = A(1), count = A(2), ranges = A(3);
+    if (cb && ranges && ranges + (uint64_t)count * 16 <= GUEST_SPACE)
+        for (uint32_t i = 0; i < count && i < 8; i++) {
+            uint64_t r[2];
+            memcpy(r, G2H(ranges + i * 16), 16);
+            shadow_vb(cb, first + i, r[0], r[1]);
+        }
+    record_copy(c, na_, CMD_BIND_VERTEX_BUFFERS, 3, (uint32_t)A(2) * 16);
+}
 NVNS(nvnCommandBufferBindVertexBuffer, "iili") {  // (cmd, index, address, size)
     NvnArgs s = *na_;
+    shadow_vb(cb_of(s.x[0]), (uint32_t)s.x[1], s.x[2], s.x[3]);
     CmdRec *r = record(c, CMD_BIND_VERTEX_BUFFERS, 16, &s);
     r->x[0] = s.x[1]; r->x[1] = 1;
     memcpy(r->extra, &s.x[2], 16);
@@ -379,14 +394,34 @@ static void draw_trace(Cpu *c, const char *what, NvnArgs *na) {
     total++;
     int all = getenv("MHGU_NVN_DRAW_TRACE_ALL") != NULL;
     if ((total % 2000) == 1) LOG("[nvndraw] #%d %s lr=%08x r0=%08x r1=%08x r2=%08x r3=%08x x4=%08x\n", total, what, lr, c->r[0], c->r[1], c->r[2], c->r[3], (uint32_t)na->x[4]);
+    NvnCmdBuf *cb = cb_of(na->x[0]);
+    // MHGU_NVN_DRAW_VB=1: log each distinct (LR, index-buffer, VB0, VB1) draw once: read-only VB/IB addresses for M5-4.
+    static int vb_enabled = -1;
+    if (vb_enabled < 0) vb_enabled = getenv("MHGU_NVN_DRAW_VB") ? 1 : 0;
+    if (vb_enabled) {
+        static uint64_t seen_vb[64][4];
+        static int nvb;
+        uint64_t key[4] = { lr, na->x[4], cb ? cb->vb_addr[0] : 0, cb ? cb->vb_addr[1] : 0 };
+        int known = 0;
+        for (int i = 0; i < nvb; i++) if (!memcmp(seen_vb[i], key, sizeof key)) { known = 1; break; }
+        if (!known && nvb < 64) {
+            memcpy(seen_vb[nvb++], key, sizeof key);
+            LOG("[nvndraw-vb] #%d %s lr=%08x ib=%016llx count=%u vb0=%016llx:%llu vb1=%016llx:%llu\n", total, what, lr,
+                (unsigned long long)key[1], (uint32_t)c->r[3], (unsigned long long)key[2],
+                (unsigned long long)(cb ? cb->vb_size[0] : 0), (unsigned long long)key[3],
+                (unsigned long long)(cb ? cb->vb_size[1] : 0));
+        }
+    }
     for (int i = 0; i < nseen; i++)
         if (seen[i] == lr) {
             if (all || total <= 20) LOG("[nvndraw] #%d %s lr=%08x repeats\n", total, what, lr);
             return;
         }
     if (nseen < 256) seen[nseen++] = lr;
-    LOG("[nvndraw] #%d %s lr=%08x r0=%08x r1=%08x r2=%08x r3=%08x x4=%08x x5=%08x x6=%08x\n", total, what, lr,
-        c->r[0], c->r[1], c->r[2], c->r[3], (uint32_t)na->x[4], (uint32_t)na->x[5], (uint32_t)na->x[6]);
+    LOG("[nvndraw] #%d %s lr=%08x r0=%08x r1=%08x r2=%08x r3=%08x x4=%08x x5=%08x x6=%08x vb0=%016llx:%llu vb1=%016llx:%llu\n",
+        total, what, lr, c->r[0], c->r[1], c->r[2], c->r[3], (uint32_t)na->x[4], (uint32_t)na->x[5], (uint32_t)na->x[6],
+        (unsigned long long)(cb ? cb->vb_addr[0] : 0), (unsigned long long)(cb ? cb->vb_size[0] : 0),
+        (unsigned long long)(cb ? cb->vb_addr[1] : 0), (unsigned long long)(cb ? cb->vb_size[1] : 0));
 }
 NVN(nvnCommandBufferDrawArrays) { draw_trace(c, "arrays", na_); CmdRec *r = record(c, CMD_DRAW_ARRAYS, 0, na_); r->x[3] = 0; r->x[4] = 1; }
 NVN(nvnCommandBufferDrawArraysInstanced) { record(c, CMD_DRAW_ARRAYS, 0, na_); }  // (mode, first, count, baseInst, n)
