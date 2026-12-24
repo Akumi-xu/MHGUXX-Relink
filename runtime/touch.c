@@ -50,6 +50,10 @@ static const char *const s_zone_keys[HUD_TOUCH_COUNT] = {
     "hud_items", "hud_arts", "hud_target", "hud_map", "hud_status", "hud_roster",
 };
 
+static const char *const s_display_keys[TOUCH_DISPLAY_COUNT] = {
+    "display_fps", "display_battery", "display_temperature",
+};
+
 enum { ANCHOR_LEFT, ANCHOR_RIGHT, ANCHOR_CENTER };
 
 typedef struct {
@@ -234,6 +238,7 @@ void touch_layout_defaults(TouchLayout *out, float aspect) {
         out->ctl[i].hidden = d->hidden;
     }
     for (int k = 0; k < HUD_TOUCH_COUNT; k++) out->hud_dx[k] = 0.0f, out->hud_dy[k] = 0.0f;
+    memset(out->display, 0, sizeof out->display);
 }
 
 // (Re)build the live layout from the hard-coded defaults (the editor's reset uses touch_layout_defaults).
@@ -282,7 +287,7 @@ static bool parse_hidden_tok(const char *s, bool *out) {
     return true;
 }
 
-// One touch.txt line: "<name> <x> <y> <size> <hidden>", '#' comments, and old-MHGU-Relink's HUD placement lines
+// One touch.txt line: "<name> <x> <y> <size> <hidden>", "display_<name> <x> <y>", '#' comments or old HUD lines
 // "hud_items|hud_arts|hud_target|hud_map|hud_status|hud_roster <dx> <dy> 1" (the third field ignored). Anything that
 // doesn't parse is skipped.
 static void load_entry_line(TouchLayout *out, const char *line, const TouchDefault *defs) {
@@ -301,6 +306,13 @@ static void load_entry_line(TouchLayout *out, const char *line, const TouchDefau
     }
     if (!next_token(&p, sx, sizeof sx, &over) || over) return;
     if (!next_token(&p, sy, sizeof sy, &over) || over) return;
+    for (int i = 0; i < TOUCH_DISPLAY_COUNT; ++i) {
+        if (strcmp(name, s_display_keys[i])) continue;
+        float x, y;
+        if (next_token(&p, ss, sizeof ss, &over) || !parse_float_tok(sx, &x) || !parse_float_tok(sy, &y)) return;
+        if (x >= 0 && x <= 1 && y >= 0 && y <= 1) out->display[i] = (TouchDisplayPos){x, y, true};
+        return;
+    }
     if (!next_token(&p, ss, sizeof ss, &over) || over) return;
     bool has_hidden = next_token(&p, sh, sizeof sh, &over);
     if (over) return;
@@ -359,7 +371,8 @@ static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
              "# height; hidden: 0 shown, 1 hidden (the editor still shows it)\n"
              "# hud_items / hud_arts / hud_target / hud_map / hud_status / hud_roster: hunt HUD parts' manual\n"
              "# placement in 1280x720 canvas units (dx dy 1; the old format). They apply while the touch controls show;\n"
-             "# with them off the HUD stays native.\n",
+             "# with them off the HUD stays native.\n"
+             "# display_fps / display_battery / display_temperature: top left as fractions of the window (x y).\n",
              f) == EOF)
         return false;
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
@@ -372,6 +385,10 @@ static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
         // Keep the old file shape (only hud_items always written) unless one of the other HUD parts is moved.
         if (k && dx == 0.0f && dy == 0.0f) continue;
         if (fprintf(f, "%s %.6g %.6g 1\n", s_zone_keys[k], (double)dx, (double)dy) < 0) return false;
+    }
+    for (int i = 0; i < TOUCH_DISPLAY_COUNT; ++i) {
+        const TouchDisplayPos p = layout->display[i];
+        if (p.placed && fprintf(f, "%s %.7g %.7g\n", s_display_keys[i], p.x, p.y) < 0) return false;
     }
     return true;
 }

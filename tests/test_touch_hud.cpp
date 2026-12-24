@@ -14,6 +14,7 @@
 #include "hle/input_view.h"
 #include "touch.h"
 #include "touch_hud.h"
+#include "touch_displays.h"
 #include "touch_icons.h"
 
 // The state the overlay would provide (config.c / input_view.c live getters), stubbed here.
@@ -69,6 +70,8 @@ extern "C" bool hud_touch_arts_rect(float, float, float *, float *, float *, flo
 extern "C" bool hud_touch_art_row_rect(int, float, float, float *, float *, float *, float *) { return false; }
 extern "C" bool hud_touch_target_rect(float, float, float *, float *, float *, float *) { return false; }
 int settings_panel_language(void) { return s_language; }
+static SettingsCounters counters;
+SettingsCounters settings_panel_counters() { return counters; }
 
 static int failures;
 #define CHECK(cond)                                                                                                  \
@@ -352,13 +355,102 @@ int main() {
     CHECK(std::fabs(live->ctl[a].y - before.ctl[a].y) < 1e-4f);
     CHECK(std::fabs(live->hud_dx[HUD_TOUCH_ITEM] - before.hud_dx[HUD_TOUCH_ITEM]) < 1e-4f);
     CHECK(std::fabs(live->hud_dy[HUD_TOUCH_ITEM] - before.hud_dy[HUD_TOUCH_ITEM]) < 1e-4f);
-    remove(path);
 
+    // Phone readouts share a handle only when they share a window. The canvas, not the live window, owns drags.
+    io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
+    io.DisplaySize = ImVec2(2400, 1080);
+    ImGui::LoadIniSettingsFromMemory("[Window][FPS##counter]\nPos=170,135\n\n");
+    counters = {true, BATTERY_ALONE, TEMP_CELSIUS};
+    touch_edit_begin(0.f);
+    frame(editor);
+    frame(editor);
+    const auto drag_display = [&](int id, float x, float y) {
+        ImGui::NewFrame();
+        const TouchDisplays::Frames frames(*touch_edit_layout());
+        const auto &box = frames.boxes[id];
+        CHECK(!box.label.empty() && frames.hit(box.rect.GetCenter()) == id);
+        if (id == TOUCH_DISPLAY_FPS) CHECK(box.rect.Min.x == 170 && box.rect.Min.y == 135);
+        ImGui::Render();
+        const ImVec2 at = box.rect.GetCenter();
+        io.AddMousePosEvent(at.x, at.y);
+        frame(editor);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame(editor);
+        io.AddMousePosEvent(at.x + 30, at.y + 15);
+        frame(editor);
+        io.AddMousePosEvent(x + box.rect.GetWidth() / 2, y + box.rect.GetHeight() / 2);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame(editor);
+        const auto &p = touch_edit_layout()->display[id];
+        CHECK(p.placed && std::fabs(p.x * io.DisplaySize.x - x) < 2 && std::fabs(p.y * io.DisplaySize.y - y) < 2);
+    };
+    drag_display(TOUCH_DISPLAY_FPS, 1200, 270);
+    CHECK(!touch_edit_layout()->display[TOUCH_DISPLAY_BATTERY].placed);
+    CHECK(!touch_layout_current()->display[TOUCH_DISPLAY_FPS].placed);
+    drag_display(TOUCH_DISPLAY_BATTERY, 720, 150);
+    CHECK(!touch_edit_layout()->display[TOUCH_DISPLAY_TEMP].placed);
+    for (int i = 0; i < TOUCH_CTL_COUNT; ++i) {
+        const auto &e = touch_edit_layout()->ctl[i];
+        CHECK(e.x == before.ctl[i].x && e.y == before.ctl[i].y);
+    }
+    CHECK(!memcmp(before.hud_dx, touch_edit_layout()->hud_dx, sizeof before.hud_dx));
+    CHECK(!memcmp(before.hud_dy, touch_edit_layout()->hud_dy, sizeof before.hud_dy));
+    const auto *tools = ImGui::FindWindowByName("Touch layout##tools");
+    io.AddMousePosEvent(tools->Pos.x + tools->Size.x * .31f, tools->Pos.y + 26);  // Done
+    frame(editor);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    frame(editor);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    frame(editor);
+    CHECK(!touch_edit_active());
+    touch_layout_reload(16.f / 9.f);
+    io.DisplaySize = ImVec2(1920, 1080);
+    const auto show_fps = []() {
+        if (TouchDisplays::begin(TOUCH_DISPLAY_FPS)) ImGui::TextUnformatted("60 FPS  16.7 ms");
+        ImGui::End();
+    };
+    frame(show_fps);
+    frame(show_fps);
+    const auto *fps = ImGui::FindWindowByName("FPS##counter");
+    CHECK(fps && std::fabs(fps->Pos.x - 960) < 2 && std::fabs(fps->Pos.y - 270) < 2);
+    CHECK(fps && (fps->Flags & ImGuiWindowFlags_NoMouseInputs));
+    CHECK(touch_layout_current()->display[TOUCH_DISPLAY_BATTERY].placed);
+    counters = {false, BATTERY_ALONE, TEMP_FAHRENHEIT};
+    touch_edit_begin(0.f);
+    frame(editor);
+    frame(editor);
+    drag_display(TOUCH_DISPLAY_TEMP, 820, 240);
+    io.AddKeyEvent(ImGuiKey_Escape, true);
+    frame(editor);
+    io.AddKeyEvent(ImGuiKey_Escape, false);
+    CHECK(!touch_edit_active() && !touch_layout_current()->display[TOUCH_DISPLAY_TEMP].placed);
+    counters = {true, BATTERY_WITH_FPS, TEMP_CELSIUS};
+    touch_edit_begin(0.f);
+    ImGui::NewFrame();
+    const TouchDisplays::Frames grouped(*touch_edit_layout());
+    CHECK(grouped.boxes[TOUCH_DISPLAY_FPS].label == "FPS counter / Battery indicator / Temperature");
+    CHECK(grouped.boxes[TOUCH_DISPLAY_BATTERY].label.empty() && grouped.boxes[TOUCH_DISPLAY_TEMP].label.empty());
+    ImGui::Render();
+    touch_edit_reset(0.f);
+    CHECK(!touch_edit_layout()->display[TOUCH_DISPLAY_FPS].placed);
+    touch_edit_cancel();
+    CHECK(touch_layout_current()->display[TOUCH_DISPLAY_FPS].placed);
+    touch_layout_reset(0.f);
+    CHECK(!touch_layout_current()->display[TOUCH_DISPLAY_FPS].placed);
+    frame(show_fps);
+    CHECK(fps && fps->Pos.x == 170 && fps->Pos.y == 135);  // original ImGui placement survived the edit
+    ImGui::NewFrame();
+    counters = {};
+    CHECK(TouchDisplays::Frames(*touch_layout_current()).hit(ImVec2(175, 140)) == -1);
+    counters.fps = true;
+    io.ConfigFlags &= ~ImGuiConfigFlags_IsTouchScreen;
+    CHECK(TouchDisplays::Frames(*touch_layout_current()).hit(ImVec2(175, 140)) == -1);
+    ImGui::Render();
     ImGui::DestroyContext();
     if (failures) {
         std::fprintf(stderr, "test_touch_hud: %d FAILED\n", failures);
         return 1;
     }
-    std::printf("test_touch_hud: PASS (HUD icon textures %d, editor drag + Escape cancel)\n", ntex);
+    std::printf("test_touch_hud: PASS (HUD icon textures %d, editor drag + Escape cancel, Android display groups + save)\n", ntex);
     return 0;
 }

@@ -59,12 +59,21 @@ typedef struct {
     float size;   // diameter, fraction of the window's height
     bool hidden;  // not drawn and takes no touches (the editor shows it so it can be brought back)
 } TouchLayoutEntry;
+
+// Host counters are screen windows, not game HUD zones or gamepad buttons.
+enum { TOUCH_DISPLAY_FPS, TOUCH_DISPLAY_BATTERY, TOUCH_DISPLAY_TEMP, TOUCH_DISPLAY_COUNT };
+typedef struct {
+    float x, y;  // top left in window fractions
+    bool placed;
+} TouchDisplayPos;
+
 typedef struct {
     TouchLayoutEntry ctl[TOUCH_CTL_COUNT];
     // The hunt HUD parts' manual placements, in the game's 1280x720 canvas units: added to the native/MoveHUD place
     // (runtime/hud_touch.h, nvn/vulkan/exec.c); saved in touch.txt as "hud_<zone> <dx> <dy> 1". Indexed by
     // HUD_TOUCH_* (item bar, Hunter Arts, target camera, map, status/clock+HP, party roster).
     float hud_dx[HUD_TOUCH_COUNT], hud_dy[HUD_TOUCH_COUNT];
+    TouchDisplayPos display[TOUCH_DISPLAY_COUNT];
 } TouchLayout;
 
 // The aspect ratio (width / height) the current window's layout is for: touch_control_rect and the editor's preview

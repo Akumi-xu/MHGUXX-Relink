@@ -114,7 +114,11 @@ acceptance before an upstream PR.
 
 ## Touch controls and the touch-friendly menu
 
-With **Touch controls** on (`[Touch] Enable`; on by default on Android), the menu switches to a touch layout: taller
+On Android the panel uses 92% of the available width by default, with text sized for the display and larger stepper
+buttons. The tabs wrap on narrower screens. Swiping an open dropdown scrolls its choices, not the page behind it.
+This applies even with the virtual controller off and does not scale the game HUD or other overlays.
+
+On Android, or with **Touch controls** on (`[Touch] Enable`) elsewhere, the menu uses a touch layout: taller
 rows, tabs, grid keys and dropdown choices; number rows get `-` and `+` buttons on the right so a tap steps the value;
 a pinned footer holds **Back** (close the dropdown, go back, or close the main panel; unsaved changes still ask Save
 and close / Discard and close / Cancel) and **Save** on the main view; dragging the list scrolls it (a finger has to
