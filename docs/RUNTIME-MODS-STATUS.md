@@ -200,3 +200,9 @@
 - 本机无 Zig 0.15.2 / Windows 游戏，未编译/实机跑该 DLL；作者 Windows 实测为准。
 - ABI 自动守卫：`tests/test_native_abi.c` + `make test-native-abi`（已入 `make ci`）锁定 v17 size/6 个插入偏移；
   实测输出 `native-abi: v17 size=992 hit_context=168 call_next=176 shared_set=568 data_delete=600 guest_call_fp=904 guest_scan=912 OK`。
+
+## Native API 后续 ABI 兼容方案（2026-12-24）
+
+- 新增 [`RUNTIME-MODS-NATIVE-ABI-POLICY.md`](RUNTIME-MODS-NATIVE-ABI-POLICY.md)：v17 布局冻结；以后只允许末尾追加或独立导出；
+  v17/v13 兼容视图 + `native_abi_min/max` 协商；旧 mod 默认 v17；v18 候选能力（call origin、浮点参数/返回值、>8 参数
+  guest_call、多浮点返回、虚表/HUD）建议签名与 PR 拆分；含外部作者通知与每版检查清单。面向「凌光盾斧」迁移贡献者。

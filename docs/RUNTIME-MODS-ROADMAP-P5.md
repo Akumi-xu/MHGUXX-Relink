@@ -111,3 +111,7 @@
 > **2026-12-24**：Anime Toon 10.0.0-beta.2（外部原生渲染模组）兼容性审计：宿主 v17 ABI/导出/材料加载器序言均匹配；守卫新增
 > `hle_lookup_impl`/`hle_register` 导出检查（23/23 + 11/11）；详见 `ANIME-TOON-COMPAT.md`。其 `nvn.inc`/`sdk/observer.c` 作为
 > 后续 M5 自定义网格/着色与模型观察的参考；不打包/不内置。
+
+> **2026-12-24**：新增 `docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md`：v17 冻结、只追加/独立导出、v17/v13 兼容视图与
+> `native_abi_min/max` 协商；规划 call origin/浮点 call 参数与返回/>8 参数 guest_call/多浮点返回/虚表与 HUD 扩展；
+> 现有 Anime Toon/Eden 等外部模组默认继续拿 v17 视图，零风险。
