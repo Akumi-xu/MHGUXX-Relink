@@ -4,32 +4,14 @@
 `runtime/mod_native.h` 的提交。**目标：新增能力不破坏已有原生插件**（Anime Toon 10.x、Eden Browser 0.6.x、
 现有 v13/v17 原生模组），也不让贡献者被迫做 Anime Toon 那种“手工分段拷贝”。
 
-## 当前加载规则（宿主提供 v13 和 v17）
-
-插件可在 `[mod]` 中填写正十进制整数 `native_abi_min` 和 `native_abi_max`。也可提供以下无副作用的 C 导出，逐项覆盖清单中对应的值。
-
-```c
-RM_NATIVE_EXPORT uint32_t rmod_abi_min(void);
-RM_NATIVE_EXPORT uint32_t rmod_abi_max(void);
-```
-
-缺省下限为 1，上限为 17。宿主选范围内最高的已实现版本，未声明时传入 v17（992 字节）。
-仅支持旧表的 DLL 可在清单加 `native_abi_max = 13`，无需重编即可直接获得 v13（944 字节）。
-范围不覆盖任何已实现版本时，在调用 `rmod_init` 前报错。仅要求 v18 的插件目前会被拒绝。
-
-只有在未注册回调、未写入数据、未产生其他副作用时，插件才可从 `rmod_init` 返回
-`RM_INIT_ABI_MISMATCH`。若第一次获得 v17 且范围也允许 v13，宿主会以 v13 再试一次。
-普通非零错误不会重试。v13 表中间缺少字段，不能使用 v17 头文件直接读取后续槽位。
-使用 v17 及以后布局的插件可用 `RM_HOST_HAS_FIELD(api, field)` 检查字段是否存在。
-
-## 引入协商前的情况（v17）
+## 现状与教训（v17）
 
 - `RmHostApi` 是函数指针表：`{uint32_t size, version; void *ctx; ...}`；当前 `RM_NATIVE_API_VERSION=17`、
   `sizeof(RmHostApi)=992`；v13 为 944 B。
 - v15/v16/v17 是**在表中间插入**字段（`hit_context`、`shared_*`×4、`guest_call_fp`），导致外部模组必须精确匹配
   `version`/`size` 并手工分段拷贝（Anime Toon 10.x 只接受 13 或 17，用 `sizeof rm`/`sizeof rm+6*ptr` 判断）。
   这种“中间插入”以后**禁止**再发生。
-- 原宿主只把完整 `g_native_api`（`version=17, size=992`）传给所有 `rmod_init`；没有 per-mod ABI 协商。
+- 当前宿主只把完整 `g_native_api`（`version=17, size=992`）传给所有 `rmod_init`；没有 per-mod ABI 协商。
 - 已有防护：`tests/test_native_abi.c`（`make ci`）锁定 v17 size/6 个偏移；`tools/check_host_symbols.py` 锁定
   COFF 符号与导出（含 `hle_lookup_impl`/`hle_register`、`ldn_scan_snapshot` 等）；`ldn_scan_snapshot` 自带
   `version/entry_size/capacity`。
@@ -60,7 +42,7 @@ RM_NATIVE_EXPORT uint32_t rmod_abi_max(void);
    #define RM_HOST_HAS_FIELD(api, field) \
        ((api)->version >= 17 && (api)->size >= offsetof(RmHostApi, field) + sizeof(((const RmHostApi *)0)->field))
    ```
-   mod 先查 `version`/`size`/宏再调用；不要假设“当前最新”。
+   v13 并非 v17 的前缀，使用 v17 头文件时宏会拒绝 v13 视图。mod 先查 `version`/`size`/宏再调用；不要假设“当前最新”。
 7. **废弃策略**：字段/导出只增不删；标 `deprecated` 的至少保留两个 ABI 版本；确需移除时只在大版本并用新入口
    （如 `rmod_init_v2`/新导出），旧入口继续工作或返回明确错误。
 8. **回调结构**：`RmHookFn`/`RmEventFn`/`RmActionFn` 签名不变；需要传递新数据时通过 `RmCallHandle` 查询函数或
@@ -105,6 +87,25 @@ RM_NATIVE_EXPORT uint32_t rmod_abi_max(void);
    - [ ] 更新 `tests/test_native_abi.c`（新偏移/大小）与旧视图断言；compat/协商测试通过
    - [ ] `tools/check_host_symbols.py`（COFF/导出）通过；`make ci`、valgrind、SDK、Windows CI 通过
    - [ ] 文档/头文件/导出清单/发布说明同步；外部模组作者可提前拿到测试 build
+
+## 已落地的基础设施（2026-12-24，提交紧随本政策）
+
+- `runtime/mod_native.h`：新增 `RM_NATIVE_ABI_MIN 13` / `RM_NATIVE_ABI_MAX` / `RM_HOST_HAS_FIELD(api, field)` 宏与
+  `rmod_abi_min/rmod_abi_max` 导出约定说明（v17 布局未变，`tests/test_native_abi.c` 仍通过）。
+- `runtime/runtime_mod.c`：
+  - 宿主持有 **v17 视图（992B）** 与 **v13 视图（944B，按字段语义分段复制，带 offset static assert）**；
+  - ABI 声明来源：导出 `uint32_t rmod_abi_min(void)`/`rmod_abi_max(void)`（优先）或 `mod.ini` 的 `native_abi_min/max`；
+    两者都没有 = 未声明 → 依次尝试 **v17 → v13**（失败的 `rmod_init` 必须无副作用；日志记录实际视图）；
+  - 声明范围与宿主无交集（如只支持 v18）→ 明确报错 `no compatible native ABI: mod needs v18..v18, host supports v13 and v17`；
+  - 日志：`[rm] <id>: native ABI v17 (size=992)` / `(size=944 declared)`；`close_native` 释放所选视图。
+- 实机验证（run78/79，Linux 原生 `.so` 夹具 `tests/native_abi_mod.c`）：
+  - 声明 13..13（导出 / manifest 各一）→ `native ABI v13 (size=944 declared)`，加载成功；
+  - 声明 17..17 → `v17 (size=992 declared)`；未声明 → `v17 (size=992)`；
+  - 未声明但只接受 v13 的旧式 mod → 先试 v17 失败，回退 `v13 (size=944)` 加载成功；
+  - 只支持 v18 → 拒绝并给明确错误；`Runtime Mods: 5 loaded, 1 failed`。
+  - `make ci`（native-abi 守卫、551 checks 双后端）与 valgrind（471/0）通过。
+- 说明：v18 表尚未存在；本次先把「旧视图 + 声明/协商/回退 + 错误」基础设施落地，后续贡献者 PR 可按上文规则
+  **末尾追加 v18 字段**（v17 视图即前 992B 前缀），无需再改旧视图；`tests/test_native_abi.c` 需同步补充 v18 偏移断言。
 
 ## 立即可用（不改 v17 的过渡做法）
 

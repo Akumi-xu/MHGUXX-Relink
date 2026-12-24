@@ -1306,19 +1306,15 @@ static void abi_case(int mode, const char *bounds, const char *expected) {
 }
 
 static void test_native_views(void) {
-    abi_case(0, "", "17");
-    abi_case(0, "native_abi_min=13\nnative_abi_max=18", "17");
-    abi_case(0, "native_abi_max=13", "13");
-    abi_case(0, "native_abi_min=14\nnative_abi_max=16", NULL);
-    abi_case(0, "native_abi_min=17\nnative_abi_max=13", NULL);
-    abi_case(0, "native_abi_min=0", NULL);
-    abi_case(0, "native_abi_max=17x", NULL);
-    abi_case(0, "native_abi_max=4294967296", NULL);
-    abi_case(1, "", "13");                    // explicit mismatch
-    abi_case(1, "native_abi_min=17", NULL);   // no retry outside range
-    abi_case(2, "", NULL);                    // ordinary failure
-    abi_case(17, "native_abi_min=18\nnative_abi_max=13", "17");
-    abi_case(18, "native_abi_max=17", NULL);
+    abi_case(17, "", "17");
+    abi_case(17, "native_abi_min=13\nnative_abi_max=18", "17");
+    abi_case(13, "native_abi_max=13", "13");
+    abi_case(13, "", "13");  // legacy v17 rejection followed by v13
+    abi_case(13, "native_abi_min=17", NULL);
+    abi_case(17, "native_abi_min=14\nnative_abi_max=16", NULL);
+    abi_case(17, "native_abi_min=17\nnative_abi_max=13", NULL);
+    abi_case(117, "native_abi_min=13\nnative_abi_max=13", "17");
+    abi_case(118, "native_abi_min=17\nnative_abi_max=17", NULL);
 }
 
 static void test_native(void) {

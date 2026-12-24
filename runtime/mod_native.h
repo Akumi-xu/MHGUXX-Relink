@@ -22,6 +22,9 @@
 //       Optional. Called before the library is unloaded (hooks/settings/events are removed by the host).
 //   RM_NATIVE_EXPORT const char *rmod_last_error(void);
 //       Optional. Return a static error string when rmod_init fails.
+//   RM_NATIVE_EXPORT uint32_t rmod_abi_min(void) / rmod_abi_max(void);
+//       Optional (new). Declare the native ABI range this mod was built for. Unspecified: host supplies v17 (fallback
+//       v13 if init fails). A failed rmod_init during fallback must have no side effects.
 //
 // A native callback crash is reported with exit code 25 and attributed to the mod (runtime/exitcode.h).
 // v3 adds text/float/action settings, config_get_text/float, guest bytes/call/scan, patches and point_addr.
@@ -44,14 +47,12 @@ extern "C" {
 #endif
 
 #define RM_NATIVE_API_VERSION 17
-// Optional plugin exports (pure, called before init):
-//   RM_NATIVE_EXPORT uint32_t rmod_abi_min(void);
-//   RM_NATIVE_EXPORT uint32_t rmod_abi_max(void);
-// Each overrides the corresponding positive decimal native_abi_min/max in [mod].
-// No declaration selects v17. Return this ONLY before any side effects to
-// allow a single retry with v13 if supported. All other failures are final.
-#define RM_INIT_ABI_MISMATCH 0x524d4142
-// v13 is NOT a prefix of v17. Use the matching legacy header for that view.
+// ABI compatibility policy (docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md): v17 layout is FROZEN; future APIs are added at
+// the END of RmHostApi (version bump) or as separate exports. Native mods may declare a supported range via mod.ini
+// `native_abi_min`/`native_abi_max` or exports `uint32_t rmod_abi_min(void)`/`rmod_abi_max(void)`; undeclared mods get
+// v17 (with v13 fallback). Check fields before use: (api->version >= 18 && api->size >= ...) or RM_HOST_HAS_FIELD.
+#define RM_NATIVE_ABI_MIN 13
+#define RM_NATIVE_ABI_MAX RM_NATIVE_API_VERSION
 #define RM_HOST_HAS_FIELD(api, field) \
     ((api)->version >= 17 && (api)->size >= offsetof(RmHostApi, field) + sizeof(((const RmHostApi *)0)->field))
 

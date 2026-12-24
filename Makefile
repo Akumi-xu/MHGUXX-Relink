@@ -419,8 +419,13 @@ test-engine-modules: $(LIB_STAMPS)
 .PHONY: test-runtime-mod
 test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit
-	@for mode in 0 1 2 17 18; do \
-	    $(CC) -O2 -fPIC -shared -Iruntime -DMODE=$$mode tests/native_abi_mod.c \
+	@for mode in 13 17 117 118; do \
+	    case $$mode in \
+	        13) defs="-DEXPECT_ABI=13 -DEXPECT_SIZE=944" ;; \
+	        17) defs="-DEXPECT_ABI=17 -DEXPECT_SIZE=992" ;; \
+	        117|118) v=$$((mode - 100)); defs="-DABI_MIN=$$v -DABI_MAX=$$v -DEXPECT_ABI=17 -DEXPECT_SIZE=992" ;; \
+	    esac; \
+	    $(CC) -O2 -fPIC -shared -Iruntime $$defs tests/native_abi_mod.c \
 	        -o $(O)/runtime-mod-test/mods/native-test/abi-$$mode.$(if $(filter windows,$(PLATFORM)),dll,so) || exit 1; \
 	done
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_test_mod.c -o $(O)/runtime-mod-test/mods/native-test/native-test-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
