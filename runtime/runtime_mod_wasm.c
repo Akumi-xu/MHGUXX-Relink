@@ -818,6 +818,24 @@ static void n_guest_call(wasm_exec_env_t env, uint64_t *args) {
     uint32_t in[4] = {a0, a1, a2, a3}, out = 0;
     native_raw_set_return(rm_host_guest_call(g_wasm->owner, addr, in, 4, &out) == 0 ? out : (uint32_t)-1);
 }
+// P5: structured hit settlement context (same field order/size as RmHitInfo: 22 x 32-bit = 88 bytes).
+static void n_hit_context(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, call_id, args);
+    native_raw_get_arg(uint32_t, outp, args);
+    RmHitInfo h;
+    if (rm_host_hit_context(g_wasm->owner, (long long)call_id, &h) != 0) { native_raw_set_return((uint32_t)-1); return; }
+    uint32_t *o = wasm_out(outp, (uint32_t)sizeof h);
+    if (!o) { native_raw_set_return((uint32_t)-1); return; }
+    o[0] = h.attacker; o[1] = h.attacker_is_player; o[2] = h.is_local; o[3] = h.target;
+    o[4] = h.target_id; o[5] = h.part; o[6] = h.damage; o[7] = h.kind;
+    o[8] = h.hp_before; o[9] = h.hp_after; o[10] = h.hp_loss; o[11] = h.hp_known;
+    o[12] = h.attack; o[13] = h.attack_number; o[14] = h.attack_kind; o[15] = h.attack_type; o[16] = h.attack_shooter;
+    o[17] = h.settle_id; o[18] = h.attack_instance_id; o[19] = h.hit_index; o[20] = h.contact_tick; o[21] = h.settle_tick;
+    o[22] = (uint32_t)h.attacker_slot; o[23] = (uint32_t)h.motion_value; o[24] = (uint32_t)h.attribution;
+    native_raw_set_return(1u);
+}
+
 static void n_guest_call_fp(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, addr, args);
@@ -1281,6 +1299,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_guest_call", (void *)n_guest_call, NULL, NULL},
     {"rm_guest_call8", (void *)n_guest_call8, NULL, NULL},
     {"rm_guest_call_fp", (void *)n_guest_call_fp, NULL, NULL},
+    {"rm_hit_context", (void *)n_hit_context, NULL, NULL},
     {"rm_guest_alloc", (void *)n_guest_alloc, NULL, NULL},
     {"rm_guest_free", (void *)n_guest_free, NULL, NULL},
     {"rm_guest_exec", (void *)n_guest_exec, NULL, NULL},

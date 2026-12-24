@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P5 M2 native/WASM `hit_context`（本轮完成）**：native ABI **v15** 新增 `hit_context(api, call, RmHitInfo*)`（结构体 25×u32，与 Lua 表字段一致）；WASM 新增 `rm_hit_context(call, out[25])` 导入；`rm_host_hit_context` 支持 native/WASM 回调（按 call_stack id 解析，不再仅限 Lua）；新增 `native_hit_mod.c`/`wasm_hit_mod.c` 探针与 `test_hit_context_backends`（假目标 HP 100→70、attacker/玩家槽/目标/部位/攻击实例/HP/归因/时间等全字段校验）→ **480 checks** 双后端。
 - **P5 M3 共享状态（RM 侧，本轮）**：`rm.shared_set/get/delete/exists/keys`（`runtime_mods/shared/<key>` 文件 KV，64KiB/值、key 白名单、原子替换；Lua）；`shared-test` → **472 checks** 双后端；新增 `docs/RUNTIME-MODS-SHARED-STATE.md`（按反馈预留 schema：schema_version/quest_instance_id/seq/tick/actor_id/move_instance_id/slot/local_frame/charge_tier/amp_active/gauge/end_reason；Forge 写、RM 只读；失效规则；Forge 侧适配器/guest 块后续）。
   - 限制：Forge 侧尚无写入适配器；native/WASM `shared_*` 未暴露；当前通用 KV 而非强制 schema。
 - **P5 M2 命中结算增强（反馈 v1，本轮）**：按模组开发者反馈（`Relink_接口反馈_v1`）补齐首版只读字段与语义：

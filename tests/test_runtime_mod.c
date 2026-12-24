@@ -1973,6 +1973,70 @@ static void test_shared_api(void) {
     remove("obj/runtime-mod-test/mods/shared/snap.v1");
 }
 
+static void hit_fake_setup(uint32_t attack, uint16_t num) {
+    setup_fake_player();
+    ST32(0x12006000 + 0x1428, 0x12007000);
+    ST16(0x12007000 + 0x1b6, 1234);
+    ST32(0x12007000 + 0x370, 100);
+    ST32(0x12007000 + 0x374, 100);
+    ST32(attack + 0x0c, 0x12002000);
+    ST16(attack + 0x34, num);
+    ST16(attack + 0x38, 45);
+    ST8(attack + 0x6d, 1);
+    ST8(attack + 0x3a, 0x12);
+    ST32(attack + 0x70, 0);
+}
+static void hit_fake_settle(uint32_t attack, uint32_t *out_result) {
+    hit_call(0, attack, 0x12006000);
+    Cpu sc;
+    memset(&sc, 0, sizeof sc);
+    sc.r[0] = 0x12006000; sc.r[1] = 3; sc.r[2] = 30; sc.r[3] = 2; sc.r[13] = 0x10000000;
+    g_cur_cpu = &sc;
+    runtime_mod_hook_enter(&sc, 0x29d6f8u);
+    g_cur_cpu = NULL;
+    if (out_result) *out_result = sc.r[0];
+}
+
+static void test_hit_context_backends(void) {
+    printf("\n== P5 hit_context parity: native ABI v15 + WASM rm_hit_context ==\n");
+#ifdef _WIN32
+    const char *lib = "native-hit-mod.dll";
+#else
+    const char *lib = "native-hit-mod.so";
+#endif
+    char extra[256];
+    snprintf(extra, sizeof extra, "kind = native\nnative = %s\n", lib);
+    mod("native-hit", extra, "");
+    hit_fake_setup(0x12008400, 78);
+    g_notify_count = 0; g_notice_title[0] = g_notice_text[0] = 0;
+    const char *nids[] = {"native-hit"};
+    start(nids, 1);
+    printf("native-hit: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    uint32_t r = 0;
+    hit_fake_settle(0x12008400, &r);
+    printf("native-hit: notify=%d '%s/%s' hp=%u errors=%d\n", g_notify_count, g_notice_title, g_notice_text,
+           LD32(0x12007000 + 0x370), runtime_mods_error_count("native-hit"));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "native-hit") && !strcmp(g_notice_text, "ok"));
+    CHECK(runtime_mods_error_count("native-hit") == 0);
+    CHECK(LD32(0x12007000 + 0x370) == 70u);
+    stop();
+    mod("wasm-hit", "kind = wasm\nwasm = mod.wasm\n", "");
+    hit_fake_setup(0x12008800, 79);
+    g_notify_count = 0; g_notice_title[0] = g_notice_text[0] = 0;
+    const char *wids[] = {"wasm-hit"};
+    start(wids, 1);
+    printf("wasm-hit: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_fake_settle(0x12008800, &r);
+    printf("wasm-hit: notify=%d '%s/%s' hp=%u errors=%d\n", g_notify_count, g_notice_title, g_notice_text,
+           LD32(0x12007000 + 0x370), runtime_mods_error_count("wasm-hit"));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm-hit") && !strcmp(g_notice_text, "ok"));
+    CHECK(runtime_mods_error_count("wasm-hit") == 0);
+    CHECK(LD32(0x12007000 + 0x370) == 70u);
+    stop();
+}
+
 static void test_net_api(void) {
     printf("\n== P4.3 network: loopback TCP listen/connect/accept/send/recv/timeout + UDP sendto/recvfrom + resolve ==\n");
     const char *ids[] = {"net-test"};
@@ -2423,6 +2487,7 @@ int main(int argc, char **argv) {
     test_guest_call();
     test_fp_call();
     test_hit_settle();
+    test_hit_context_backends();
     test_shared_api();
     test_insn_hooks();
     test_ui_panel();

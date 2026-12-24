@@ -28,8 +28,8 @@
 **计划**
 - [x] 命名点 `game.hit` 保留；新增命名点 `game.hit.settle`（`0x29d6f8`，args: enemy, part, damage, kind），BEFORE 可改 damage（如减伤/免疫）；首版只读用法即不修改参数。
 - [x] 宿主始终追踪 `game.hit` → attack context 环（attack ptr、owner、attack number、motion value、kind/type、target）；`game.hit.settle` 进入时记录 HP before（BEFORE）并在 AFTER 读 HP after（`H->track_*` + `fnhook_rm_update`）。
-- [x] `rm.hit_context(call)`（Lua）返回表：attacker、attacker_is_player、attacker_slot、target、target_id、part、damage、kind、hp_before、hp_after、attack、attack_number、motion_value、attack_kind、attack_type、attack_shooter；native `hit_context` / WASM 后续。
-- [x] 无头夹具 `hit-settle-test`（假 attack/status/player + 0x370968 → 0x29d6f8）验证字段/HP 前后/改 damage（30→25，HP 100→75）；结果 127；468 checks 双后端。真实战斗验证脚本/外部待做。
+- [x] `rm.hit_context(call)`（Lua）返回表 + native ABI v15 `hit_context`（`RmHitInfo*`）+ WASM `rm_hit_context(call, out[25])`：attacker、attacker_is_player、is_local、attacker_slot、target、target_id、part、damage、kind、hp_before/after/loss/known、settle_id、attack_instance_id、hit_index、contact_tick/settle_tick、attribution、attack、attack_number、motion_value、attack_kind、attack_type、attack_shooter。
+- [x] 后端探针：`native_hit_mod.c`/`wasm_hit_mod.c` + `test_hit_context_backends`（native/WASM 同字段校验）。无头夹具 `hit-settle-test`（假 attack/status/player + 0x370968 → 0x29d6f8）验证字段/HP 前后/改 damage（30→25，HP 100→75）；结果 127；468 checks 双后端。真实战斗验证脚本/外部待做。
 - [ ] 可选：Lua `lib/hit.lua` 提供 `on_settle(fn(info))` 便捷封装。
 
 ## 3. ARM 硬浮点调用 + 模型绘制前后/骨骼矩阵/顶点缓冲
@@ -73,7 +73,7 @@
 
 ## 里程碑顺序（每项含测试/文档/CI）
 1. **P5-M1（本批）**：硬浮点 `guest_call_fp`（Lua/native v14/无头测试）+ 本计划文档。
-2. **P5-M2（进行中）**：`game.hit.settle` + `rm.hit_context` + 无头夹具已完成；WASM/native 硬浮点校验已完成；待 native/WASM `hit_context`、真机验证。
+2. **P5-M2（代码完成，待真机）**：`game.hit.settle` + 三后端 `hit_context` + 无头/探针夹具 + 三后端硬浮点校验完成；真实战斗/CSV 23 窗口由项目方实机验证。
 3. **P5-M3**：共享状态 KV + guest 共享块（RM 侧三后端）+ Forge 适配说明；Windows 共存测试文档/脚本。
 4. **P5-M4**：武器数值命名 patches + 名称/图标钩子调研/实现（需真实 save 反馈）；模型替换首版调研。
    - 已提供只读日志示例 `sdk/runtime-mod/examples/hit-settle-log`，供项目方实机跑 `v014b_命中对照_23窗口.csv` 对照（settle_id/attack_instance_id/hit_index/ticks/hp_loss/attribution 等）。

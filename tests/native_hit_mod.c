@@ -1,0 +1,24 @@
+// P5 native hit_context probe (ABI v15): AFTER game.hit.settle -> api->hit_context -> verify first-version fields.
+#include "mod_native.h"
+#include <stdio.h>
+#include <string.h>
+
+static void on_settle(RmCallHandle *call, const RmHostApi *api, void *user) {
+    (void)user;
+    RmHitInfo h;
+    memset(&h, 0, sizeof h);
+    int rc = api->hit_context(api, call, &h);
+    int ok = rc == 0 && h.settle_id > 0 && h.attack_instance_id > 0 && h.hit_index == 1 &&
+             h.attribution == 1 && h.hp_known && h.hp_before == 100 && h.hp_after == 70 && h.hp_loss == 30 &&
+             h.attacker == 0x12002000u && h.attacker_is_player && h.attacker_slot == 0 && h.is_local &&
+             h.target == 0x12006000u && h.target_id == 1234 && h.part == 3 && h.damage == 30 && h.kind == 2 &&
+             h.attack == 0x12008400u && h.attack_number == 78 && h.motion_value == 45 &&
+             h.attack_kind == 1 && h.attack_type == 0x12 && h.contact_tick <= h.settle_tick;
+    api->notify(api, "native-hit", ok ? "ok" : "bad");
+}
+
+RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
+    int h = 0;
+    if (api->hook_add(api, "game.hit.settle", RM_HOOK_AFTER, 0, on_settle, NULL, 0, &h) != 0) return 1;
+    return 0;
+}

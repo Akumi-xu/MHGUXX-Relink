@@ -2471,7 +2471,10 @@ int rm_host_call_skip(RmMod *mod, long long call_id, uint32_t value) {
 
 // P5: structured hit settlement context for the current game.hit.settle call (args + tracked attack + HP before/after).
 int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out) {
-    RmCall *c = lua_ctx_call(mod, call_id);
+    (void)mod;
+    RmCall *c = NULL;
+    for (int i = H->call_depth - 1; i >= 0; i--)
+        if (H->call_stack[i] && H->call_stack[i]->active && H->call_stack[i]->id == (uint64_t)call_id) { c = H->call_stack[i]; break; }
     if (!c || !out) { set_error("hit_context: invalid call handle"); return -1; }
     memset(out, 0, sizeof *out);
     uint32_t en = c->args[0], part = c->args[1], dmg = c->args[2], kind = c->args[3];
@@ -3477,6 +3480,12 @@ static int n_call_set_result(const RmHostApi *api, RmCallHandle *h, uint32_t val
     call_note_write(c, m, 8, value);
     return 0;
 }
+static int n_hit_context(const RmHostApi *api, RmCallHandle *h, RmHitInfo *out) {
+    RmCall *c = native_call_ctx(api, h);
+    RmMod *m = native_api_mod(api);
+    if (!c || !out) { set_error("invalid call handle"); return -1; }
+    return rm_host_hit_context(m, c->id, out);
+}
 static int n_call_next(const RmHostApi *api, RmCallHandle *h) {
     RmCall *c = native_call_ctx(api, h);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
@@ -3554,6 +3563,7 @@ static void init_native_api(void) {
     g_native_api.call_set_arg = n_call_set_arg;
     g_native_api.call_result = n_call_result;
     g_native_api.call_set_result = n_call_set_result;
+    g_native_api.hit_context = n_hit_context;
     g_native_api.call_next = n_call_next;
     g_native_api.call_skip = n_call_skip;
     g_native_api.event_add = n_event_add;

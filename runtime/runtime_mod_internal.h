@@ -96,6 +96,8 @@ typedef struct RmSetting {
 
 // ---- host operations used by runtime_mod_lua.c (all return 0 ok, -1 error; message via rm_host_last_error)
 int rm_host_current_phase(RmMod *mod);
+#ifndef RM_HIT_INFO_DEFINED
+#define RM_HIT_INFO_DEFINED
 typedef struct {
     uint32_t attacker, attacker_is_player, is_local, target, target_id, part, damage, kind;
     uint32_t hp_before, hp_after, hp_loss, hp_known;
@@ -104,6 +106,7 @@ typedef struct {
     int32_t attacker_slot, motion_value;
     int attribution;  // 0 unknown, 1 matched, 2 ambiguous
 } RmHitInfo;
+#endif
 int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out);
 int rm_host_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out);
 int rm_host_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value);

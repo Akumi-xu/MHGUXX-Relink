@@ -152,6 +152,14 @@ RM_IMPORT("rm_call_next") extern int rm_call_next(int call_id);
 RM_IMPORT("rm_call_skip") extern int rm_call_skip(int call_id, int value);
 RM_IMPORT("rm_guest_call") extern int rm_guest_call(int addr, int a0, int a1, int a2, int a3);
 RM_IMPORT("rm_guest_call8") extern int rm_guest_call8(int addr, int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7);
+// P5: structured hit settlement context for the current game.hit.settle hook call. `out` points to >=25 x u32
+// (MUST be zeroed or filled fully by the host; layout below; 100 bytes):
+//  0 attacker, 1 attacker_is_player, 2 is_local, 3 target, 4 target_id, 5 part, 6 damage, 7 kind,
+//  8 hp_before, 9 hp_after, 10 hp_loss, 11 hp_known, 12 attack, 13 attack_number, 14 attack_kind, 15 attack_type,
+//  16 attack_shooter, 17 settle_id, 18 attack_instance_id, 19 hit_index, 20 contact_tick, 21 settle_tick,
+//  22 attacker_slot (i32), 23 motion_value (i32), 24 attribution (0 unknown/1 matched/2 ambiguous).
+// Returns 1 on success, -1 on error.
+RM_IMPORT("rm_hit_context") extern int rm_hit_context(int call_id, unsigned int *out);
 RM_IMPORT("rm_guest_call_fp") extern int rm_guest_call_fp(int addr, const unsigned int *ints, int nints,
                                                            const float *floats, int nfloats,
                                                            const double *doubles, int ndoubles,

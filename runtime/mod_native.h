@@ -43,7 +43,7 @@
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 14
+#define RM_NATIVE_API_VERSION 15
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)
@@ -53,6 +53,19 @@ extern "C" {
 
 typedef struct RmCallHandle RmCallHandle;
 typedef struct RmHostApi RmHostApi;
+
+// P5: structured hit settlement context (rm.hit_context / game.hit.settle); same layout as Lua table fields.
+#ifndef RM_HIT_INFO_DEFINED
+#define RM_HIT_INFO_DEFINED
+typedef struct {
+    uint32_t attacker, attacker_is_player, is_local, target, target_id, part, damage, kind;
+    uint32_t hp_before, hp_after, hp_loss, hp_known;
+    uint32_t attack, attack_number, attack_kind, attack_type, attack_shooter;
+    uint32_t settle_id, attack_instance_id, hit_index, contact_tick, settle_tick;
+    int32_t attacker_slot, motion_value;
+    int32_t attribution;  // 0 unknown, 1 matched, 2 ambiguous
+} RmHitInfo;
+#endif
 
 // Hook callback. `call` is only valid during this callback (and nested call_next/terminal handling).
 // AROUND handlers must call api->call_next(api, call) to continue (cached on later calls); omitting it short-circuits.
@@ -102,6 +115,8 @@ struct RmHostApi {
     int (*call_set_arg)(const RmHostApi *api, RmCallHandle *call, int index, uint32_t value);
     int (*call_result)(const RmHostApi *api, RmCallHandle *call, uint32_t *out);
     int (*call_set_result)(const RmHostApi *api, RmCallHandle *call, uint32_t value);
+    // v15: structured hit settlement context for the current game.hit.settle call (0 on success, -1 on error)
+    int (*hit_context)(const RmHostApi *api, RmCallHandle *call, RmHitInfo *out);
     int (*call_next)(const RmHostApi *api, RmCallHandle *call);       // AROUND only; first call runs the rest
     int (*call_skip)(const RmHostApi *api, RmCallHandle *call, uint32_t value);  // AROUND only
 
