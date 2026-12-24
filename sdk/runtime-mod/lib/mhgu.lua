@@ -378,8 +378,11 @@ local function validate_weapon(entry)
                     perr("%s: obtain.%s must be a table or boolean", entry.id, k)
                 end
             end
-            if def.obtain.box ~= nil and type(def.obtain.box) ~= "boolean" and def.obtain.box ~= 1 then
-                perr("%s: obtain.box must be boolean", entry.id)
+            if def.obtain.box ~= nil and type(def.obtain.box) ~= "boolean" and def.obtain.box ~= 1 and not is_table(def.obtain.box) then
+                perr("%s: obtain.box must be boolean or {level=1..32}", entry.id)
+            elseif is_table(def.obtain.box) then
+                local lv = def.obtain.box.level
+                if lv ~= nil and (not is_num(lv) or lv < 1 or lv > 32) then perr("%s: obtain.box.level must be 1..32", entry.id) end
             end
         end
     end
@@ -710,6 +713,38 @@ local function tick_style(p)
     end
 end
 
+-- Save-obtain manifest for scripts/real/save_custom_weapon.py: one JSON row per weapon with obtain.box, written to the
+-- mod data store (<runtime_mods>/<mod-id>/data/obtain.json). The Python tool patches a save copy's box entry; no runtime
+-- memory patch is then needed for the weapon to load from the equipment box (see docs/RUNTIME-MODS-SAVE-OBTAINABLE.md).
+local function json_str(s)
+    s = tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "")
+    return '"' .. s .. '"'
+end
+local function export_obtain_manifest()
+    if type(rm.data_write) ~= "function" then return end
+    local rows = {}
+    for _, entry in ipairs(pending.weapons) do
+        local ob = entry.def.obtain
+        if is_table(ob) and ob.box then
+            local level = 1
+            if is_table(ob.box) and ob.box.level then level = math.floor(ob.box.level) end
+            local v = entry.values
+            rows[#rows + 1] = string.format(
+                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"level":%d,"icon_slot":%s}',
+                json_str(entry.id), json_str(text(entry.def.name)), v.piece_id, v.kind, v.base_id, level,
+                v.icon_slot and tostring(v.icon_slot) or "null")
+        end
+    end
+    if #rows == 0 then return end
+    local body = "[" .. table.concat(rows, ",") .. "]\n"
+    local ok, err = rm.data_write("obtain.json", body)
+    if ok then
+        rm.log("info", string.format("mhgu: wrote obtain manifest for %d weapon(s) to data/obtain.json", #rows))
+    else
+        rm.log("error", "mhgu: obtain manifest write failed: " .. tostring(err))
+    end
+end
+
 local function install_runtime_hooks()
     if hooks_installed then return end
     hooks_installed = true
@@ -791,6 +826,7 @@ function M.finalize()
     run("apply-weapons", apply_weapons)
     run("apply-settings", apply_settings)
     run("apply-huds", apply_huds)
+    run("export-obtain", export_obtain_manifest)
     run("install-hooks", install_runtime_hooks)
     registry:run_ready()
     finalized = true

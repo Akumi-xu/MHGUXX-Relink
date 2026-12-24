@@ -395,3 +395,23 @@
 - 验证：`make ci` **635 checks** 双后端（630 + 5 新检查）、valgrind **555/0**、`make -j8` 通过；`rmod_check examples` 0/0。
 - 诚实边界：实机营地/任务中未制造真实怪物命中来观察 `on_hit` 对伤害/结算的修改（无头 `game.hit` 用例已验证 hook 语义与
   `call_set_result` 覆写）；`arts/art_slots` 仍仅元数据（狩技表/风格列表写入属 native 风格引擎）。
+
+## 参考源码 CatGrowth-RE148 审阅 + 存档获取闭环 + 文档整理/OHOS 审计启动（2026-12-25）
+
+- **CatGrowth-RE148**（用户新提供 `CatGrowth-RE148-source.zip`）：310 文件/5.9MB、无 README/LICENSE；单 `cat.c` + 90 inc/32 h + 178 Python
+  离线测试/资产脚本 + 4 个数据表；`build.py` 用 zig cc freestanding + lld 手工拼裸 ARM NRO（仅 Forge 导出，`-DCAT_HUD` 可选 HUD 变体）；
+  内容是猫/Prowler 完整玩法（等级/装备/风格/技能/FX/HUD），与 Runtime Mods ABI 不兼容。参考价值：最小 Forge NRO 构建/双变体、静态数据表+
+  Python 离线夹具/压力测试、Prowler 玩法面（P2/P3）；无许可 → 只参考不复用。已写入 `docs/RUNTIME-MODS-REGISTRY.md` §1.3。
+- **`obtain.box` 最小闭环**：`mhgu` 写 `data/obtain.json`（`piece_id/kind/base_id/level/icon_slot`）；`scripts/real/save_custom_weapon.py`
+  通用化（`--from-kind/id/level`、`--to-kind/id/level`、`--manifest [--index]`）；run107 生成 manifest，run108（`save-grant`）读档即
+  `local piece kind=14 id=0x7f31`（无运行时 equip/patch）、自动激活 `style 5`，装备详情显示自定义图标 + `注册测试太刀` + LV3/777/+88/25%/2 孔；
+  证据 `docs/evidence/registry/run108-*`、探针 `scripts/real/mods/regdemo-save/`。
+- **文档整理准备（用户要求：全项目文档去碎片/补缺/纠错）**：盘点 `docs/` 46 篇 + 18 个 README/FAQ 多语言；无 `docs/README` 索引；
+  `RUNTIME-MODS-STATUS.md` 为追加式长日志；`RUNTIME-MOD-API.md`(1073 行)/`TUTORIAL`(487)/`AUTHORING`(111)/`REGISTRY`(341)/`MOD-SPEC`(108)
+  内容交叉重复；历史 Phase 文档与当前状态混放。**已确认的过时状态**：`README*.md`/`FAQ*.md` 仍写“鸿蒙 PC 正在研究中/暂不支持”，但
+  `c7bf137`（`ohos: add keyboard/mouse input, windowed 2in1 mode and an x86_64 build`）已实现 `PLATFORM=ohos-x86_64`
+  （`ohos/ohos-x86_64.mk`、2in1 窗口/键鼠/PC 模拟器；`Makefile` 平台链已含 `ohos-x86_64`）。整理清单：建 `docs/README.md` 索引（入门/规范/
+  API/状态/证据/历史归档）；合并/重定向重复文档；历史 Phase 文档移入 `docs/archive/`；统一计数（635 checks/555 leak、26 导出）与术语；
+  修复全部 README/FAQ 多语言与 `docs/PORT-OHOS-MIGRATION.md` 等 OHOS PC 描述（明确手机 arm64 `PLATFORM=ohos` 与 PC x86_64
+  `PLATFORM=ohos-x86_64` 的支持/验证边界）；跑链接检查。之后研究下一阶段（P2 native 装备实例/交易/风格动作/词条；参考 super-wzk 92d9118、
+  CatGrowth、Voice Tools）并建新目标。

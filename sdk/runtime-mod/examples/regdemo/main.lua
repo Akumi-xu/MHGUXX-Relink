@@ -36,7 +36,7 @@ mhgu.weapon("regdemo:rune_ls", {
     icon = "icon",     -- normalized to GUI\regdemo\icon -> romfs/nativeNX/GUI/regdemo/icon.tex (64x64 TEX)
     style = "regdemo:valor_ls",
     -- Declarative obtain metadata (the host's native shop/forge/box lists do not consume it yet; see registry doc).
-    obtain = { box = true, shop = { price = 58000 }, forge = { materials = { { item = 100, qty = 3 } } } },
+    obtain = { box = { level = 3 }, shop = { price = 58000 }, forge = { materials = { { item = 100, qty = 3 } } } },
 })
 
 mhgu.setting("regdemo:show_gauge", { type = "bool", page = "mods", label = "Show registry gauge", default = true })

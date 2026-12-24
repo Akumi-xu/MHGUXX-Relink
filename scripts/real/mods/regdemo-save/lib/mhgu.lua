@@ -1,0 +1,900 @@
+-- Runtime Mods MHGU registration facade (weapon / style / common registrations).
+--
+-- Author workflow (declarative registration, modelled after Minecraft's DeferredRegister/Registry):
+--
+--   local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()
+--   mhgu.style("mymod:valor_gs", { name = "勇气大剑", base = "valor", kinds = {7},
+--       gauge = { x = 900, y = 80, w = 160, h = 10, segments = 3, get = function() return gauge, 3 end } })
+--   mhgu.weapon("mymod:fang", { name = "铁牙", kind = 7, data_id = 0x7f20,
+--       stats = { attack = 777, defense = 88, affinity = 25, slots = 2, kire_type = 135, kire_level = 10 },
+--       icon = "icon", style = "mymod:valor_gs", obtain = { box = true } })
+--   mhgu.finalize()   -- validates cross-refs / allocates IDs / applies host hooks and settings
+--
+-- This file depends on lib/content.lua and lib/registry.lua in the same lib/ directory. See
+-- docs/RUNTIME-MODS-REGISTRY.md for the registry catalogue, ID ranges, lifecycle and native-roadmap items.
+local Registry = assert(load(rm.asset_read('lib/registry.lua')))()
+local content = assert(load(rm.asset_read('lib/content.lua')))()
+
+local M = {
+    version = "1.0.0",
+    content = content,
+    locale = "zh",
+    -- Native GU hunting style indexes (record+0x4d9, 0..5; readback verified in real game run99).
+    STYLE_IDS = { guild = 0, striker = 1, alchemy = 2, aerial = 3, adept = 4, valor = 5 },
+    -- GU weapon kinds are 7..21 (class 0..14, class 5 unused); these aliases are verified against the game/SDK docs.
+    KIND_ALIASES = { gs = 7, ls = 14, hbg = 11, lbg = 13, gl = 16, bow = 17, cb = 21 },
+    -- Custom weapon row IDs allocate from this range unless data_id is explicit. Keep it stable across versions
+    -- (save files store the piece ID); see docs/RUNTIME-MODS-REGISTRY.md "ID allocation".
+    WEAPON_ID_RANGE = { 0x7f00, 0x7fff },
+}
+
+local KINDS = {
+    weapon = { required = { "name" } },
+    style = { required = { "name" } },
+    setting = { required = { "type" } },
+    hud = { required = { "draw" } },
+    recipe = { required = { "kind" } },
+    item = { required = { "name" } },
+    equipment = { required = { "name" } },
+    effect = {}, trait = {}, monster = {}, quest = {}, map = {}, locale = {}, asset = {}, command = { required = { "handler" } },
+    -- Declarative audio/voice resource pack manifest (e.g. MHGU_Voice_Tools voice slots). Runtime Mods does not encode
+    -- MCA/ARC itself; this registry validates the slot/preserve table so build tools or native resource registries can
+    -- consume one stable declaration.
+    audio = { required = { "target_arc", "slots" } },
+}
+local registry = Registry.new({ kinds = KINDS, log = function(level, msg) rm.log(level, "mhgu: " .. msg) end })
+M.registry = registry
+
+local finalized = false
+local pending = { styles = {}, weapons = {}, settings = {}, huds = {}, extras = {} }
+local style_by_id, weapon_by_piece, weapon_by_id = {}, {}, {}
+local hooks_installed = false
+local frame_hook, hit_hook
+local state = { frame = 0, active_style = nil, active_weapon = nil, active_rec = nil, active_patch = nil, saved_style = nil }
+
+--------------------------------------------------------------------------------------------------------------------
+-- helpers
+--------------------------------------------------------------------------------------------------------------------
+-- Host-level content ID claims (runtime_mod.c): cross-mod numeric ID allocator + collision check. When absent (older
+-- host / standalone mock) mhgu falls back to its local registry allocator.
+local host_ids = type(rm.content_claim) == "function" and type(rm.content_alloc) == "function"
+local function claim_id(kind, id)
+    if not host_ids then return true end
+    local ok, err = rm.content_claim(kind, id)
+    if ok then return true end
+    return nil, err or ("content id " .. kind .. " 0x" .. string.format("%x", id) .. " already claimed")
+end
+local function alloc_id(kind, first, last)
+    if host_ids then
+        local id, err = rm.content_alloc(kind, first, last)
+        if not id then return nil, err or "content id range exhausted" end
+        return id
+    end
+    return registry:alloc_numeric(kind, first, last)
+end
+
+local function is_table(v) return type(v) == "table" end
+local function is_fn(v) return type(v) == "function" end
+local function is_str(v) return type(v) == "string" and #v > 0 end
+local function is_num(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end
+
+local function text(v)
+    if type(v) == "string" then return v end
+    if is_table(v) then
+        local name = M.locale
+        if name and is_str(v[name]) then return v[name] end
+        for _, k in ipairs({ "zh", "en", "ja", "zhT", "ko" }) do
+            if is_str(v[k]) then return v[k] end
+        end
+        for _, val in pairs(v) do if is_str(val) then return val end end
+    end
+    return nil
+end
+function M.text(v) return text(v) end
+
+local function perr(fmt, ...)
+    registry:error(fmt, ...)
+end
+
+local function check_fields(kind, entry, allowed)
+    for k in pairs(entry.def) do
+        if not allowed[k] then perr("%s: unknown field '%s'", entry.id, tostring(k)) end
+    end
+end
+
+local function check_text_field(entry, field, required)
+    local v = entry.def[field]
+    if v == nil then
+        if required then perr("%s: missing required field '%s'", entry.id, field) end
+        return
+    end
+    if not is_str(v) and not (is_table(v) and text(v)) then
+        perr("%s: field '%s' must be a string or locale table {zh=..., en=...}", entry.id, field)
+    end
+end
+
+local function check_kind_value(entry, v, field)
+    if is_num(v) then
+        v = math.floor(v)
+        if v < 7 or v > 21 then perr("%s: %s=%s is outside hunter weapon kinds 7..21 (kind = 7 + class)", entry.id, field, tostring(v)) end
+        return v
+    end
+    if is_str(v) then
+        local k = M.KIND_ALIASES[v]
+        if not k then
+            perr("%s: unknown weapon class alias '%s' (use kind=7..21 or one of verified aliases: gs, ls, hbg, lbg, gl, bow, cb)", entry.id, v)
+            return nil
+        end
+        return k
+    end
+    perr("%s: %s must be a numeric kind 7..21 or class alias", entry.id, field)
+    return nil
+end
+
+local function resolve_kind(entry)
+    local def = entry.def
+    local kind
+    if def.kind ~= nil then kind = check_kind_value(entry, def.kind, "kind")
+    elseif def.class ~= nil then
+        if is_str(def.class) then kind = check_kind_value(entry, def.class, "class")
+        elseif is_num(def.class) then
+            local c = math.floor(def.class)
+            if c < 0 or c > 14 or c == 5 then perr("%s: class must be 0..14 (class 5 is unused)", entry.id); return nil end
+            kind = 7 + c
+        else perr("%s: class must be a number 0..14 or a verified alias string", entry.id); return nil end
+    else
+        perr("%s: missing required field 'kind' (7..21) or 'class' (0..14 or alias)", entry.id)
+        return nil
+    end
+    if kind then entry.values.kind = kind end
+    return kind
+end
+
+local function normalize_icon(ns, v)
+    if not is_str(v) then return nil end
+    if v:find("%.%.") then return nil end
+    local p = v:gsub("^romfs/nativeNX/", ""):gsub("%.tex$", "")
+    if p:find("\\") then return p end
+    if p:find("/") then return (p:gsub("/", "\\")) end
+    return "GUI\\" .. ns .. "\\" .. p
+end
+
+local STAT_KEYS = {
+    attack = { -32768, 32767 }, defense = { 0, 255 }, affinity = { -100, 100 }, slots = { 0, 3 },
+    kire_type = { 0, 255 }, kire_level = { 0, 255 }, element_value = { -32768, 32767 },
+    element_value2 = { -32768, 32767 }, arc_shot = { 0, 255 },
+}
+local function check_stat_row(entry, row, what)
+    if not is_table(row) then perr("%s: %s must be a table", entry.id, what); return end
+    for k, v in pairs(row) do
+        local range = STAT_KEYS[k]
+        if not range then perr("%s: %s has unknown stat '%s' (known: attack, defense, affinity, slots, kire_type, kire_level, element_value, element_value2, arc_shot)", entry.id, what, tostring(k))
+        elseif not is_num(v) then perr("%s: %s.%s must be a number", entry.id, what, k)
+        elseif v < range[1] or v > range[2] then perr("%s: %s.%s=%s out of range %d..%d", entry.id, what, k, tostring(v), range[1], range[2]) end
+    end
+end
+
+--------------------------------------------------------------------------------------------------------------------
+-- define API
+--------------------------------------------------------------------------------------------------------------------
+local function add(kind, id, def, list)
+    if finalized then error("mhgu: registry is finalized; define all entries before mhgu.finalize()", 0) end
+    local entry = registry:define(kind, id, def)
+    list[#list + 1] = entry
+    return entry
+end
+
+function M.weapon(id, def) return add("weapon", id, def, pending.weapons) end
+function M.style(id, def) return add("style", id, def, pending.styles) end
+function M.setting(id, def) return add("setting", id, def, pending.settings) end
+function M.hud(id, def) return add("hud", id, def, pending.huds) end
+function M.define(kind, id, def)
+    if kind == "weapon" then return M.weapon(id, def) end
+    if kind == "style" then return M.style(id, def) end
+    if kind == "setting" then return M.setting(id, def) end
+    if kind == "hud" then return M.hud(id, def) end
+    return add(kind, id, def, pending.extras)
+end
+
+-- Recipe/item/equipment/effect/trait/monster/quest/map/locale/asset/command are validated metadata registries for now:
+-- the Runtime Mods host does not yet expose native trade/menu/monster/item tables to Lua. Defining them records stable
+-- namespaced identities so future native registries (see docs/RUNTIME-MODS-REGISTRY.md) can consume them unchanged.
+for _, kind in ipairs({ "recipe", "item", "equipment", "effect", "trait", "monster", "quest", "map", "locale", "asset", "command", "audio" }) do
+    local fname = ({ recipe = "recipe", item = "item", equipment = "equipment", effect = "effect", trait = "trait",
+        monster = "monster", quest = "quest", map = "map", locale = "locale", asset = "asset", command = "command", audio = "audio" })[kind]
+    M[fname] = function(id, def) return M.define(kind, id, def) end
+end
+
+--------------------------------------------------------------------------------------------------------------------
+-- validators (resolve phase; pure checks, no host mutations)
+--------------------------------------------------------------------------------------------------------------------
+local STYLE_FIELDS = {
+    name = true, description = true, manual = true, base = true, apply = true, kinds = true, weapons = true,
+    art_slots = true, arts = true, gauge = true, commands = true, on_frame = true, on_hit = true, on_equip = true,
+    on_unequip = true, rules = true, notes = true, locale = true, custom = true, label = true,
+}
+local WEAPON_FIELDS = {
+    name = true, description = true, kind = true, class = true, base_id = true, base_kind = true, data_id = true,
+    piece_id = true, levels = true, stats = true, icon = true, model_id = true, patches = true, layout = true,
+    slot_size = true, size = true, style = true, obtain = true, locale = true, rarity = true, price = true,
+    sort_id = true, element = true, element2 = true, slots = true, max_level = true, notes = true, hooks = true,
+    icon_slot = true,
+}
+local SETTING_FIELDS = {
+    type = true, page = true, key = true, label = true, help = true, default = true, min = true, max = true,
+    step = true, choices = true, fn = true, label_key = true, help_key = true,
+}
+local HUD_FIELDS = { label = true, x = true, y = true, w = true, h = true, draw = true, visible = true }
+
+local function validate_style(entry)
+    local def = entry.def
+    check_fields("style", entry, STYLE_FIELDS)
+    check_text_field(entry, "name", true)
+    check_text_field(entry, "description", false)
+    check_text_field(entry, "manual", false)
+    if def.custom then
+        perr("%s: custom moveset styles (Rise-Style / Forge style engine) are not supported by the Lua runtime; " ..
+            "this layer registers native base styles, art metadata, commands, callbacks and HUD. Use a native mod / " ..
+            "Forge style plugin for custom actions/motions.", entry.id)
+    end
+    local base = def.base
+    if base ~= nil then
+        if is_num(base) then
+            base = math.floor(base)
+            if base < 0 or base > 5 then perr("%s: base style index must be 0..5", entry.id); base = nil end
+        elseif is_str(base) then
+            local b = M.STYLE_IDS[base:lower()]
+            if b == nil then
+                perr("%s: unknown base style '%s' (native GU styles: guild=0, striker=1, alchemy=2, aerial=3, adept=4, valor=5)", entry.id, base)
+            end
+            base = b
+        else
+            perr("%s: base must be a native style name or index 0..5", entry.id); base = nil
+        end
+        entry.values.base_index = base
+    end
+    entry.values.apply_style = def.apply ~= false and entry.values.base_index ~= nil
+    local kinds = {}
+    if def.kinds ~= nil then
+        if not is_table(def.kinds) then perr("%s: kinds must be an array of weapon kinds/aliases", entry.id)
+        else
+            for _, v in ipairs(def.kinds) do
+                local k = check_kind_value(entry, v, "kinds")
+                if k then kinds[#kinds + 1] = k end
+            end
+        end
+    end
+    entry.values.kinds = kinds
+    if def.weapons ~= nil then
+        if not is_table(def.weapons) then perr("%s: weapons must be an array of weapon IDs", entry.id)
+        else
+            entry.values.weapons = {}
+            for _, wid in ipairs(def.weapons) do
+                if not is_str(wid) then perr("%s: weapons entries must be weapon IDs", entry.id)
+                else entry.values.weapons[wid] = true end
+            end
+        end
+    end
+    if def.art_slots ~= nil then
+        if not is_num(def.art_slots) or def.art_slots < 0 or def.art_slots > 3 then perr("%s: art_slots must be 0..3", entry.id) end
+    end
+    if def.arts ~= nil and not is_table(def.arts) then perr("%s: arts must be a table", entry.id) end
+    if def.gauge ~= nil then
+        local g = def.gauge
+        if not is_table(g) then perr("%s: gauge must be a table", entry.id)
+        elseif not is_fn(g.get) then perr("%s: gauge.get must be a function returning current, maximum [, segments]", entry.id)
+        else
+            for _, k in ipairs({ "x", "y", "w", "h", "segments", "gap" }) do
+                if g[k] ~= nil and not is_num(g[k]) then perr("%s: gauge.%s must be a number", entry.id, k) end
+            end
+            if g.segments ~= nil and (g.segments < 1 or g.segments > 8) then perr("%s: gauge.segments must be 1..8", entry.id) end
+        end
+    end
+    if def.commands ~= nil then
+        if not is_table(def.commands) then perr("%s: commands must be an array", entry.id)
+        else
+            for i, c in ipairs(def.commands) do
+                if not is_table(c) or not is_table(c.buttons) or #c.buttons == 0 or not is_fn(c.handler) then
+                    perr("%s: commands[%d] needs buttons = {...} and handler = function(ctx)", entry.id, i)
+                else
+                    for _, b in ipairs(c.buttons) do
+                        if not is_str(b) then perr("%s: commands[%d].buttons entries must be input names (e.g. 'Pad X')", entry.id, i) end
+                    end
+                    if c.when ~= nil and not is_fn(c.when) then perr("%s: commands[%d].when must be a function", entry.id, i) end
+                end
+            end
+        end
+    end
+    for _, f in ipairs({ "on_frame", "on_hit", "on_equip", "on_unequip" }) do
+        if def[f] ~= nil and not is_fn(def[f]) then perr("%s: %s must be a function", entry.id, f) end
+    end
+end
+
+local function validate_weapon(entry)
+    local def = entry.def
+    check_fields("weapon", entry, WEAPON_FIELDS)
+    check_text_field(entry, "name", true)
+    check_text_field(entry, "description", false)
+    local kind = resolve_kind(entry)
+    if not kind then return end
+    local base_id = 1
+    if def.base_id ~= nil then
+        if not is_num(def.base_id) then perr("%s: base_id must be a number 0..65535", entry.id)
+        else
+            base_id = math.floor(def.base_id)
+            if base_id < 0 or base_id > 0xffff then perr("%s: base_id %d outside 0..65535", entry.id, base_id) end
+        end
+    end
+    entry.values.base_id = base_id
+    local base_kind = kind
+    if def.base_kind ~= nil then base_kind = check_kind_value(entry, def.base_kind, "base_kind") or kind end
+    entry.values.base_kind = base_kind
+    local want_id = def.data_id or def.piece_id
+    if want_id ~= nil then
+        if not is_num(want_id) then perr("%s: data_id must be a number 0x100..0xffff", entry.id); want_id = nil
+        else
+            want_id = math.floor(want_id)
+            if want_id < 0x100 or want_id > 0xffff then
+                perr("%s: data_id 0x%x outside 0x100..0xffff (0..255 are GU native rows; custom IDs start at 0x100)", entry.id, want_id)
+                want_id = nil
+            end
+        end
+        if want_id ~= nil and want_id == base_id then perr("%s: data_id must differ from base_id (%d)", entry.id, base_id); want_id = nil end
+    end
+    entry.values.want_id = want_id
+    if want_id ~= nil and not host_ids then entry.values.piece_id = registry:alloc_numeric("weapon_piece", M.WEAPON_ID_RANGE[1], M.WEAPON_ID_RANGE[2], want_id) end
+    if def.icon ~= nil then
+        local p = normalize_icon(entry.namespace, def.icon)
+        if not p then perr("%s: invalid icon path %s", entry.id, tostring(def.icon)) else entry.values.icon = p end
+    end
+    if def.icon_slot ~= nil then
+        if not is_num(def.icon_slot) or def.icon_slot < 128 or def.icon_slot > 255 then
+            perr("%s: icon_slot must be 128..255 (private 64x64 TEX slots)", entry.id)
+        else entry.values.want_icon_slot = math.floor(def.icon_slot) end
+    end
+    if def.model_id ~= nil then
+        if not is_num(def.model_id) or def.model_id < 0 or def.model_id > 0xffff then perr("%s: model_id must be 0..65535", entry.id) end
+    end
+    if def.layout ~= nil and def.layout ~= "auto" and def.layout ~= "direct" and def.layout ~= "slot" then
+        perr("%s: layout must be 'auto', 'direct' or 'slot'", entry.id)
+    end
+    if def.patches ~= nil then
+        if not is_table(def.patches) then perr("%s: patches must be an array", entry.id)
+        else for i, p in ipairs(def.patches) do
+            if not is_table(p) or not is_num(p.offset) then perr("%s: patches[%d] needs offset (and u32/u16/u8/bytes)", entry.id, i) end
+        end end
+    end
+    if def.stats ~= nil and def.levels ~= nil then perr("%s: use either stats (one row repeated) or levels (explicit rows), not both", entry.id) end
+    if def.stats ~= nil then check_stat_row(entry, def.stats, "stats") end
+    if def.levels ~= nil then
+        if not is_table(def.levels) or #def.levels == 0 then perr("%s: levels must be a non-empty array", entry.id)
+        else for i, row in ipairs(def.levels) do check_stat_row(entry, row, "levels[" .. i .. "]") end end
+    end
+    if def.obtain ~= nil then
+        if not is_table(def.obtain) then perr("%s: obtain must be a table (box/shop/forge/upgrade/derive)", entry.id)
+        else
+            for _, k in ipairs({ "box", "shop", "forge", "upgrade", "derive", "notes" }) do
+                if def.obtain[k] ~= nil and k ~= "notes" and k ~= "box" and type(def.obtain[k]) ~= "table" and type(def.obtain[k]) ~= "boolean" then
+                    perr("%s: obtain.%s must be a table or boolean", entry.id, k)
+                end
+            end
+            if def.obtain.box ~= nil and type(def.obtain.box) ~= "boolean" and def.obtain.box ~= 1 and not is_table(def.obtain.box) then
+                perr("%s: obtain.box must be boolean or {level=1..32}", entry.id)
+            elseif is_table(def.obtain.box) then
+                local lv = def.obtain.box.level
+                if lv ~= nil and (not is_num(lv) or lv < 1 or lv > 32) then perr("%s: obtain.box.level must be 1..32", entry.id) end
+            end
+        end
+    end
+    if def.hooks ~= nil then
+        if not is_table(def.hooks) then perr("%s: hooks must be a table", entry.id)
+        else
+            for _, f in ipairs({ "on_equip", "on_unequip" }) do
+                if def.hooks[f] ~= nil and not is_fn(def.hooks[f]) then perr("%s: hooks.%s must be a function", entry.id, f) end
+            end
+        end
+    end
+end
+
+local function validate_setting(entry)
+    local def = entry.def
+    check_fields("setting", entry, SETTING_FIELDS)
+    local t = def.type
+    if not ({ bool = true, int = true, float = true, text = true, choice = true, action = true })[t] then
+        perr("%s: setting.type must be bool/int/float/text/choice/action", entry.id)
+    end
+    if def.label == nil and def.label_key == nil then perr("%s: setting needs label or label_key", entry.id) end
+    if t == "action" and not is_fn(def.fn) then perr("%s: action setting needs fn = function()", entry.id) end
+    if t == "choice" and (not is_table(def.choices) or #def.choices == 0) then perr("%s: choice setting needs choices = {...}", entry.id) end
+    entry.values.page = is_str(def.page) and def.page or "mods"
+    entry.values.key = is_str(def.key) and def.key or entry.path
+end
+
+local function validate_hud(entry)
+    local def = entry.def
+    check_fields("hud", entry, HUD_FIELDS)
+    if not is_fn(def.draw) then perr("%s: hud.draw must be a function", entry.id) end
+    if def.visible ~= nil and not is_fn(def.visible) then perr("%s: hud.visible must be a function", entry.id) end
+    for _, k in ipairs({ "x", "y", "w", "h" }) do
+        if def[k] ~= nil and not is_num(def[k]) then perr("%s: hud.%s must be a number", entry.id, k) end
+    end
+end
+
+local function validate_extras(entry)
+    local def = entry.def
+    if entry.kind == "recipe" then
+        if type(def.kind) ~= "string" then perr("%s: recipe.kind must be 'shop'|'forge'|'upgrade'|'derive'", entry.id) end
+        if not ({ shop = true, forge = true, upgrade = true, derive = true })[def.kind] then
+            perr("%s: recipe.kind must be 'shop'|'forge'|'upgrade'|'derive'", entry.id)
+        end
+    elseif entry.kind == "command" then
+        if not is_fn(def.handler) then perr("%s: command.handler must be a function", entry.id) end
+        if def.buttons ~= nil and (not is_table(def.buttons) or #def.buttons == 0) then perr("%s: command.buttons must be a non-empty array", entry.id) end
+    elseif entry.kind == "audio" then
+        -- Audio/voice pack manifest: slot table + preserve patterns (mirrors MHGU_Voice_Tools slots_def/manifest checks).
+        if not is_str(def.target_arc) or def.target_arc:find("%.%.") then perr("%s: audio.target_arc must be a relative ARC path", entry.id) end
+        if def.mod_folder ~= nil and (not is_str(def.mod_folder) or def.mod_folder:find("[/\\]") or def.mod_folder:find("%.%.")) then
+            perr("%s: audio.mod_folder must be a single folder name", entry.id)
+        end
+        if def.name ~= nil and not is_str(def.name) and not (is_table(def.name) and text(def.name)) then perr("%s: audio.name must be a string or locale table", entry.id) end
+        if not is_table(def.slots) or #def.slots == 0 then perr("%s: audio.slots must be a non-empty array", entry.id)
+        else
+            local ids, targets = {}, {}
+            for i, s in ipairs(def.slots) do
+                if not is_table(s) then perr("%s: audio.slots[%d] must be a table", entry.id, i)
+                else
+                    if not is_str(s.id) then perr("%s: audio.slots[%d].id is required", entry.id, i) end
+                    if s.id and ids[s.id] then perr("%s: audio slot id '%s' duplicated", entry.id, s.id) end
+                    if s.id then ids[s.id] = true end
+                    if not is_str(s.target) or s.target:find("%.%.") or s.target:sub(1, 1) == "/" then
+                        perr("%s: audio.slots[%d].target must be an ARC entry path", entry.id, i)
+                    elseif targets[s.target] then perr("%s: audio target '%s' duplicated", entry.id, s.target)
+                    else targets[s.target] = true end
+                    if s.file ~= nil and not is_str(s.file) then perr("%s: audio.slots[%d].file must be a string", entry.id, i) end
+                    for _, f in ipairs({ "gain_factor", "gain" }) do
+                        if s[f] ~= nil and (not is_num(s[f]) or s[f] <= 0) then perr("%s: audio.slots[%d].%s must be > 0", entry.id, i, f) end
+                    end
+                    if s.reverb_tail_ms ~= nil and (not is_num(s.reverb_tail_ms) or s.reverb_tail_ms < 0) then perr("%s: audio.slots[%d].reverb_tail_ms must be >= 0", entry.id, i) end
+                end
+            end
+            for _, list in ipairs({ "preserve", "preserve_patterns" }) do
+                if def[list] ~= nil then
+                    if not is_table(def[list]) then perr("%s: audio.%s must be an array", entry.id, list)
+                    else for _, v in ipairs(def[list]) do
+                        if not is_str(v) then perr("%s: audio.%s entries must be strings", entry.id, list)
+                        elseif list == "preserve" and targets[v] then perr("%s: audio preserve overlaps slot target '%s'", entry.id, v) end
+                    end end
+                end
+            end
+        end
+        if def.audio_spec ~= nil then
+            if not is_table(def.audio_spec) then perr("%s: audio.audio_spec must be a table", entry.id)
+            else
+                for _, k in ipairs({ "sample_rate", "channels", "bit_depth" }) do
+                    if def.audio_spec[k] ~= nil and (not is_num(def.audio_spec[k]) or def.audio_spec[k] <= 0) then perr("%s: audio.audio_spec.%s must be > 0", entry.id, k) end
+                end
+            end
+        end
+    elseif entry.kind == "item" or entry.kind == "equipment" then
+        if not is_str(def.name) and not (is_table(def.name) and text(def.name)) then perr("%s: name must be a string or locale table", entry.id) end
+    end
+end
+
+--------------------------------------------------------------------------------------------------------------------
+-- appliers (host side, after validation)
+--------------------------------------------------------------------------------------------------------------------
+local function make_ctx(p, w, s)
+    p = p or content.local_player()
+    return {
+        frame = state.frame, player = p, weapon = w, style = s, content = content,
+        pressed = function(name) return rm.input_pressed(name) end,
+        down = function(name) return rm.input_down(name) end,
+        sticks = function() return rm.input_sticks() end,
+        frame_name = function() return rm.input_key_pressed() end,
+        style_id = s and s.id or nil,
+        weapon_id = w and w.id or nil,
+    }
+end
+
+local function log_once(tag, err)
+    rm.log("error", "mhgu: " .. tag .. ": " .. tostring(err))
+end
+
+local function pcall_cb(tag, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then log_once(tag, err) end
+    return ok
+end
+
+local function apply_styles()
+    for _, entry in ipairs(pending.styles) do
+        local def = entry.def
+        style_by_id[entry.id] = entry
+        entry.active = false
+        if def.gauge then
+            local g = def.gauge
+            local label = text(g.label) or text(def.name) or entry.id
+            local function draw()
+                if not entry.active then return end
+                if g.visible and not pcall(g.visible) then return end
+                local ok, cur, max, segs = pcall(g.get)
+                if not ok or not is_num(cur) or not is_num(max) or max <= 0 then return end
+                local n = math.floor((is_num(segs) and segs or g.segments or 1))
+                if n < 1 then n = 1 elseif n > 8 then n = 8 end
+                local w, h = g.w or 120, g.h or 8
+                local gap = g.gap or 2
+                local sw = (w - gap * (n - 1)) / n
+                local fg, bg = g.color or 0x50D070FF, g.bg or 0x223344FF
+                if g.label ~= false then
+                    rm.ui_text_at(g.x or 0, (g.y or 0) - 14, label, g.text_color or 0xFFFFFFFF)
+                end
+                for i = 0, n - 1 do
+                    local frac = math.max(0, math.min(1, (cur - i * (max / n)) / (max / n)))
+                    rm.ui_progress((g.x or 0) + i * (sw + gap), g.y or 0, sw, h, frac, fg, bg)
+                end
+            end
+            local ph, pe = rm.ui_panel(label, draw, { hud = true, x = g.x or 0, y = g.y or 0, w = g.w or 120, h = g.h or 8 })
+            if not ph then registry:error("%s: cannot create gauge HUD panel: %s", entry.id, tostring(pe))
+            else entry.gauge_panel = ph; rm.log("info", "mhgu: gauge HUD panel for " .. entry.id .. " handle=" .. tostring(ph)) end
+        end
+    end
+end
+
+local function apply_weapons()
+    for _, entry in ipairs(pending.weapons) do
+        local def = entry.def
+        local v = entry.values
+        -- Global numeric IDs: claim/allocate through the host so two mods cannot share a custom piece ID or icon slot.
+        if host_ids then
+            if v.want_id ~= nil then
+                local ok, err = claim_id("weapon_piece", v.want_id)
+                if not ok then error(string.format("%s: data_id 0x%x: %s", entry.id, v.want_id, tostring(err)), 0) end
+                v.piece_id = v.want_id
+            else
+                local id, err = alloc_id("weapon_piece", M.WEAPON_ID_RANGE[1], M.WEAPON_ID_RANGE[2])
+                if not id then error(string.format("%s: cannot allocate weapon piece id: %s", entry.id, tostring(err)), 0) end
+                v.piece_id = id
+            end
+        elseif v.piece_id == nil then
+            v.piece_id = alloc_id("weapon_piece", M.WEAPON_ID_RANGE[1], M.WEAPON_ID_RANGE[2])
+        end
+        if v.icon ~= nil or v.want_icon_slot ~= nil then
+            local slot, err
+            if v.want_icon_slot ~= nil then
+                if host_ids then
+                    local ok, cerr = claim_id("icon_slot", v.want_icon_slot)
+                    if not ok then error(string.format("%s: icon_slot %d: %s", entry.id, v.want_icon_slot, tostring(cerr)), 0) end
+                    slot = v.want_icon_slot
+                else slot = registry:alloc_numeric("icon_slot", 128, 255, v.want_icon_slot) end
+            else
+                slot, err = alloc_id("icon_slot", 128, 255)
+                if not slot then error(string.format("%s: cannot allocate icon slot: %s", entry.id, tostring(err)), 0) end
+            end
+            v.icon_slot = slot
+        end
+        local sref = def.style
+        local style_entry
+        if sref ~= nil then
+            if not is_str(sref) then perr("%s: style must be a style ID string", entry.id)
+            else
+                style_entry = style_by_id[sref]
+                if not style_entry then perr("%s: style '%s' is not registered (define it before/with this mod)", entry.id, sref)
+                elseif #style_entry.values.kinds > 0 then
+                    local ok = false
+                    for _, k in ipairs(style_entry.values.kinds) do if k == v.kind then ok = true end end
+                    if not ok then perr("%s: style '%s' only supports kinds [%s], weapon kind is %d", entry.id, sref, table.concat(style_entry.values.kinds, ","), v.kind) end
+                end
+            end
+        end
+        local reg, err = content.register_weapon({
+            id = v.piece_id, kind = v.kind, base_id = v.base_id, name = text(def.name),
+            stats = def.stats, levels = def.levels, model_id = def.model_id, patches = def.patches,
+            icon = v.icon, layout = def.layout, slot_size = def.slot_size, size = def.size,
+        })
+        if not reg then
+            perr("%s: content.register_weapon failed: %s", entry.id, tostring(err))
+        else
+            entry.reg = reg
+            entry.reg.style_entry = style_entry
+            weapon_by_piece[v.piece_id] = entry
+            weapon_by_id[entry.id] = entry
+        end
+    end
+    -- style.weapons is additive: a style can bind weapons that omit `style = ...` on the weapon definition.
+    for _, s in ipairs(pending.styles) do
+        for wid in pairs(s.values.weapons or {}) do
+            local we = weapon_by_id[wid]
+            if not we or not we.reg then perr("%s: style.weapons references unknown weapon '%s'", s.id, wid)
+            elseif we.reg.style_entry == nil then we.reg.style_entry = s
+            elseif we.reg.style_entry ~= s then perr("%s: weapon '%s' is bound to style '%s' and also listed in style '%s'", wid, we.reg.style_entry.id, s.id) end
+        end
+    end
+end
+
+local function apply_settings()
+    for _, entry in ipairs(pending.settings) do
+        local def = entry.def
+        local args = {
+            id = entry.path, page = entry.values.page, key = entry.values.key,
+            label = def.label_key and def.label or text(def.label), help = def.help_key and def.help or text(def.help),
+            label_key = def.label_key, help_key = def.help_key,
+            default = def.default, min = def.min, max = def.max, step = def.step,
+            choices = def.choices, fn = def.fn,
+        }
+        local fn = rm["setting_" .. def.type]
+        local ok, h, err = pcall(fn, args)
+        if not ok then perr("%s: setting_%s failed: %s", entry.id, def.type, tostring(h))
+        elseif h == nil then perr("%s: setting_%s rejected: %s", entry.id, def.type, tostring(err))
+        else entry.handle = h end
+    end
+end
+
+local function apply_huds()
+    for _, entry in ipairs(pending.huds) do
+        local def = entry.def
+        local label = text(def.label) or entry.id
+        local function draw()
+            if def.visible and not pcall(def.visible) then return end
+            pcall_cb(entry.id .. ".draw", def.draw, { id = entry.id, w = def.w or 0, h = def.h or 0 })
+        end
+        local ph, pe = rm.ui_panel(label, draw, { hud = true, x = def.x or 0, y = def.y or 0, w = def.w, h = def.h })
+        if not ph then perr("%s: cannot create HUD panel: %s", entry.id, tostring(pe))
+        else entry.handle = ph end
+    end
+end
+
+local function deactivate_style(p)
+    local s = state.active_style
+    local w = state.active_weapon
+    if s then
+        if state.active_patch then rm.patch_remove(state.active_patch); state.active_patch = nil end
+        s.active = false
+        if p and s.def.on_unequip then pcall_cb(s.id .. ".on_unequip", s.def.on_unequip, make_ctx(p, w, s)) end
+        rm.log("info", string.format("mhgu: style %s deactivated (base style %s restored)", s.id,
+            s.values.apply_style and tostring(s.values.base_index) or "unchanged"))
+    end
+    if w and w.def.hooks and w.def.hooks.on_unequip then
+        pcall_cb(w.id .. ".on_unequip", w.def.hooks.on_unequip, make_ctx(p, w, s))
+    end
+    state.active_style, state.active_weapon, state.active_rec, state.saved_style = nil, nil, nil, nil
+end
+
+local function activate_style(p, w, s)
+    state.active_weapon = w
+    state.active_rec = p.record
+    if w and w.def.hooks and w.def.hooks.on_equip then
+        pcall_cb(w.id .. ".on_equip", w.def.hooks.on_equip, make_ctx(p, w, nil))
+    end
+    if s then
+        state.active_style = s
+        s.active = true
+        if s.values.apply_style then
+            local old = rm.guest_read_u8 and rm.guest_read_u8(p.record + 0x4d9)
+            if old == nil then
+                local b = rm.guest_read_bytes(p.record + 0x4d9, 1)
+                old = b and #b >= 1 and b:byte(1) or 0
+            end
+            state.saved_style = old
+            local h, e = rm.patch_add(p.record + 0x4d9, string.char(s.values.base_index % 256), "mhgu style " .. s.id)
+            if not h then rm.log("error", "mhgu: style patch failed: " .. tostring(e))
+            else state.active_patch = h end
+            rm.log("info", string.format("mhgu: style %s activated on weapon %s (record=0x%x base style %d -> %d)",
+                s.id, w and w.id or "?", p.record, old, s.values.base_index))
+        else
+            rm.log("info", string.format("mhgu: style %s activated on weapon %s (metadata/hooks only; base style unchanged)", s.id, w and w.id or "?"))
+        end
+        if s.def.on_equip then pcall_cb(s.id .. ".on_equip", s.def.on_equip, make_ctx(p, w, s)) end
+    end
+end
+
+local function tick_style(p)
+    local w = weapon_by_piece[p.id]
+    local s = w and w.reg and w.reg.style_entry or nil
+    if s ~= state.active_style or w ~= state.active_weapon or (p.record ~= state.active_rec and state.active_style ~= nil) then
+        -- A record change (new quest/character) also invalidates a pending style patch; deactivate then re-activate.
+        deactivate_style(p)
+        if w then activate_style(p, w, s) end
+    end
+    if s then
+        local ctx = make_ctx(p, w, s)
+        if s.def.on_frame then pcall_cb(s.id .. ".on_frame", s.def.on_frame, ctx) end
+        for _, c in ipairs(s.def.commands or {}) do
+            local fired = true
+            for _, b in ipairs(c.buttons) do
+                local down = c.hold and rm.input_down(b) or rm.input_pressed(b)
+                if not down then fired = false; break end
+            end
+            if fired and c.when then
+                local ok, when = pcall(c.when, ctx)
+                if not ok or not when then fired = false end
+            end
+            if fired then pcall_cb((c.id or s.id) .. ".command", c.handler, ctx) end
+        end
+    end
+end
+
+-- Save-obtain manifest for scripts/real/save_custom_weapon.py: one JSON row per weapon with obtain.box, written to the
+-- mod data store (<runtime_mods>/<mod-id>/data/obtain.json). The Python tool patches a save copy's box entry; no runtime
+-- memory patch is then needed for the weapon to load from the equipment box (see docs/RUNTIME-MODS-SAVE-OBTAINABLE.md).
+local function json_str(s)
+    s = tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "")
+    return '"' .. s .. '"'
+end
+local function export_obtain_manifest()
+    if type(rm.data_write) ~= "function" then return end
+    local rows = {}
+    for _, entry in ipairs(pending.weapons) do
+        local ob = entry.def.obtain
+        if is_table(ob) and ob.box then
+            local level = 1
+            if is_table(ob.box) and ob.box.level then level = math.floor(ob.box.level) end
+            local v = entry.values
+            rows[#rows + 1] = string.format(
+                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"level":%d,"icon_slot":%s}',
+                json_str(entry.id), json_str(text(entry.def.name)), v.piece_id, v.kind, v.base_id, level,
+                v.icon_slot and tostring(v.icon_slot) or "null")
+        end
+    end
+    if #rows == 0 then return end
+    local body = "[" .. table.concat(rows, ",") .. "]\n"
+    local ok, err = rm.data_write("obtain.json", body)
+    if ok then
+        rm.log("info", string.format("mhgu: wrote obtain manifest for %d weapon(s) to data/obtain.json", #rows))
+    else
+        rm.log("error", "mhgu: obtain manifest write failed: " .. tostring(err))
+    end
+end
+
+local function install_runtime_hooks()
+    if hooks_installed then return end
+    hooks_installed = true
+    local function any_weapon_or_style() return #pending.weapons > 0 or #pending.styles > 0 end
+    if not any_weapon_or_style() then return end
+    frame_hook, _ = rm.hook("game.update", rm.AROUND, 0, function(call)
+        rm.call_next(call)
+        state.frame = state.frame + 1
+        local p = content.local_player()
+        if not p then
+            if state.active_style or state.active_weapon then deactivate_style(nil) end
+            return
+        end
+        tick_style(p)
+    end)
+    local any_hit = false
+    for _, s in ipairs(pending.styles) do if s.def.on_hit then any_hit = true end end
+    if any_hit then
+        hit_hook, _ = rm.hook("game.hit", rm.AFTER, 0, function(call)
+            local s = state.active_style
+            if s and s.def.on_hit then
+                local p = content.local_player()
+                pcall_cb(s.id .. ".on_hit", s.def.on_hit, make_ctx(p, state.active_weapon, s), call)
+            end
+        end)
+    end
+end
+
+--------------------------------------------------------------------------------------------------------------------
+-- public lifecycle / helpers
+--------------------------------------------------------------------------------------------------------------------
+function M.finalize()
+    if finalized then return M end
+    local function run(phase, fn)
+        local ok, err = pcall(fn)
+        if not ok then error("mhgu (" .. phase .. "): " .. tostring(err), 0) end
+    end
+    run("validate", function()
+        registry:resolve({
+            function()
+                for _, e in ipairs(pending.styles) do validate_style(e) end
+                for _, e in ipairs(pending.weapons) do validate_weapon(e) end
+                -- Cross-reference: every weapon's style must exist (and be kind-compatible).
+                local weapon_ids = {}
+                for _, e in ipairs(pending.weapons) do weapon_ids[e.id] = e end
+                for _, e in ipairs(pending.weapons) do
+                    local sref = e.def.style
+                    if sref ~= nil then
+                        local s = nil
+                        for _, se in ipairs(pending.styles) do if se.id == sref then s = se end end
+                        if not s then perr("%s: style '%s' is not registered", e.id, tostring(sref))
+                        elseif #s.values.kinds > 0 then
+                            local ok = false
+                            for _, k in ipairs(s.values.kinds) do if k == e.values.kind then ok = true end end
+                            if not ok then perr("%s: style '%s' supports kinds [%s], weapon kind is %d", e.id, sref, table.concat(s.values.kinds, ","), e.values.kind) end
+                        end
+                    end
+                end
+                for _, s in ipairs(pending.styles) do
+                    for wid in pairs(s.values.weapons or {}) do
+                        local we = weapon_ids[wid]
+                        if not we then perr("%s: style.weapons references unknown weapon '%s'", s.id, tostring(wid))
+                        elseif we.def.style ~= nil and we.def.style ~= s.id then
+                            perr("%s: style.weapons lists '%s', which declares style '%s'", s.id, wid, we.def.style)
+                        elseif #s.values.kinds > 0 then
+                            local ok = false
+                            for _, k in ipairs(s.values.kinds) do if k == we.values.kind then ok = true end end
+                            if not ok then perr("%s: style.weapons includes '%s' (kind %d) but style kinds are [%s]", s.id, wid, we.values.kind, table.concat(s.values.kinds, ",")) end
+                        end
+                    end
+                end
+                for _, e in ipairs(pending.settings) do validate_setting(e) end
+                for _, e in ipairs(pending.huds) do validate_hud(e) end
+                for _, e in ipairs(pending.extras) do validate_extras(e) end
+            end,
+        })
+    end)
+    run("apply-styles", apply_styles)
+    run("apply-weapons", apply_weapons)
+    run("apply-settings", apply_settings)
+    run("apply-huds", apply_huds)
+    run("export-obtain", export_obtain_manifest)
+    run("install-hooks", install_runtime_hooks)
+    registry:run_ready()
+    finalized = true
+    rm.log("info", string.format("mhgu: finalized: %d weapon(s), %d style(s), %d setting(s), %d hud(s), %d metadata entries",
+        #pending.weapons, #pending.styles, #pending.settings, #pending.huds, #pending.extras))
+    return M
+end
+
+function M.is_finalized() return finalized end
+
+function M.get(kind, id) return registry:get(kind, id) end
+function M.entries(kind) return registry:entries_of(kind) end
+
+function M.weapon_entry(id) return weapon_by_id[id] end
+function M.style_entry(id) return style_by_id[id] end
+
+function M.equip(id, opts)
+    if not finalized then return nil, "mhgu.equip: call mhgu.finalize() first" end
+    local e = weapon_by_id[id] or (type(id) == "table" and id)
+    if not e then return nil, "mhgu.equip: unknown weapon id " .. tostring(id) end
+    if not e.reg then return nil, "mhgu.equip: weapon was not applied" end
+    local ok, info = content.weapon_equip(e.reg, opts)
+    if ok then
+        -- Apply the bound style synchronously so callbacks/HUD reflect the equip before the next game.update.
+        local p2 = content.local_player()
+        if p2 and p2.id == e.values.piece_id then tick_style(p2) end
+    end
+    return ok, info
+end
+
+function M.unequip(id)
+    if not finalized then return nil, "mhgu.unequip: call mhgu.finalize() first" end
+    local e = weapon_by_id[id] or (type(id) == "table" and id)
+    if not e then
+        for _, we in pairs(weapon_by_id) do if we.reg and we.reg.equip_patch then content.weapon_unequip(we.reg) end end
+        local p0 = content.local_player(); if p0 then tick_style(p0) end
+        return true
+    end
+    if not e.reg then return false end
+    local ok = content.weapon_unequip(e.reg)
+    local p2 = content.local_player(); if p2 then tick_style(p2) end
+    return ok
+end
+
+function M.equipped()
+    local p = content.local_player()
+    if not p then return nil end
+    return weapon_by_piece[p.id]
+end
+
+function M.description(id)
+    local e = weapon_by_id[id] or style_by_id[id]
+    return e and text(e.def.description) or ""
+end
+
+function M.manual(id)
+    local e = style_by_id[id]
+    if not e then return nil, "unknown style " .. tostring(id) end
+    local out = { text(e.def.manual) or text(e.def.description) or "" }
+    for _, c in ipairs(e.def.commands or {}) do
+        out[#out + 1] = string.format("- %s: %s", c.id or table.concat(c.buttons, "+"), c.help or "")
+    end
+    return table.concat(out, "\n")
+end
+
+function M.set_locale(lang)
+    M.locale = lang
+    return M
+end
+
+return M
