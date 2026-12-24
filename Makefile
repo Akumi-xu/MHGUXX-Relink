@@ -577,9 +577,12 @@ $(O)/luajit/libluajit.a: $(wildcard third_party/luajit/src/*.c) $(wildcard third
 	MAKEFLAGS= $(MAKE) -C $(O)/luajit-src/src BUILDMODE=static CC="$(CC)" HOST_CC="$(CC)" > $(O)/luajit-build.log 2>&1 || { tail -30 $(O)/luajit-build.log; exit 1; }
 	cp $(O)/luajit-src/src/libluajit.a $(O)/luajit/libluajit.a
 else
+# Lua 5.4: LUA_USE_POSIX is Linux/macOS's (sys/wait.h, popen...); on Windows keep Lua's own LUA_USE_WINDOWS
+# (luaconf.h sets it for _WIN32), which uses _popen and has no sys/wait.h.
+LUA54_DEFS := $(if $(filter windows,$(PLATFORM)),,-DLUA_USE_POSIX)
 $(O)/lua54/%.o: third_party/lua/src/%.c
 	@mkdir -p $(O)/lua54
-	$(CC) -O2 -fPIC -w -DLUA_USE_POSIX -Ithird_party/lua/src -c $< -o $@
+	$(CC) -O2 -fPIC -w $(LUA54_DEFS) -Ithird_party/lua/src -c $< -o $@
 endif
 
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
