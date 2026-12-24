@@ -378,6 +378,7 @@ static void draw_trace(Cpu *c, const char *what, NvnArgs *na) {
     uint32_t lr = c->r[14];
     total++;
     int all = getenv("MHGU_NVN_DRAW_TRACE_ALL") != NULL;
+    if ((total % 2000) == 1) LOG("[nvndraw] #%d %s lr=%08x r0=%08x r1=%08x r2=%08x r3=%08x x4=%08x\n", total, what, lr, c->r[0], c->r[1], c->r[2], c->r[3], (uint32_t)na->x[4]);
     for (int i = 0; i < nseen; i++)
         if (seen[i] == lr) {
             if (all || total <= 20) LOG("[nvndraw] #%d %s lr=%08x repeats\n", total, what, lr);

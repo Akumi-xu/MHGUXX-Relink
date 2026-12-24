@@ -28,9 +28,16 @@ class=7）和启动器（`~/.local/share/applications/mhguxx-relink.desktop` →
 - **任务内猎人模型**：`hunter+0x494` 骨架/胸甲模型指针（任务内 `0x0c1f0100`）；`hunter+0x2384[0..8]` 部件指针
   （0 胸甲，7/8 武器）；部件模型 `part+0x1384`（探针初读为 0，需在任务内在正确对象/时机重读）。
 - **NVN draw 追踪**：所有 NVN draw（`DrawArrays`/`DrawElements`/`DrawElementsBaseVertex` 等）的返回 LR 都落在
-  `f_dbe9c8`（`generated/main/main_220.c`；调用点 `0xdc0150`/`0xdc03a0`）；`f_dbe9c8(r0=render context)` 是统一
-  draw/提交函数，两个包装 `f_dbd7fc`（间接调用）和 `f_dbe66c`（4 处调用）在任务/城镇均被调用；其 r0/r2/r3 的
-  具体语义（render context / draw list / model 实例）与 3D 模型 draw 的对应关系待下一轮细化。
+  `f_dbe9c8`（`generated/main/main_220.c`，0xdbe9c8..0xdc0524；调用点 `0xdc0150`/`0xdc03a0`）。
+  实机计数（run6）：`f_dbe9c8` 与 `f_dbe66c` **每帧各调用一次**（`drawcalls f_dbe9c8=f`、`f_dbe66c=f+1`），
+  `f_dbe9c8(r0=render context, r2=draw list/context, r3=0)` 在**一次调用内**发出该帧全部 NVN draw（标题/城镇/任务；
+  run6 约 1.3M draws / 55 s ≈ 每帧 300-400 draw）；因此逐模型 draw 回调不能挂在 `f_dbe9c8` 入口，需在其内部
+  找模型/材质级函数（下轮用 `fnnew`/`fntrace` + 模型指针过滤定位）。
+- **`fnnew` 可用**：从标题启动时 `fnnew 200000 2400000 4000`（run9）在进任务过程记录到 5338 个新函数（含
+  `t101` 主线程与 `t128` 等线程），可用于筛出加载/绘制模型相关函数；`fntrace <lo> <hi> [n] [r0lo] [r0hi]`
+  可按 r0 过滤（run10 以当时骨架指针 `0x0c1f0100` 未命中，需在任务内先读当前模型指针再按对象/偏移过滤）。
+- **待确认**：`hunter+0x2384[0..8]` 在任务内读出 `parts[0]=hunter`、其余为部件指针，但 `part+0x1384` 读出 0；
+  需核对部件对象/偏移（`partmodel.c` 的 `PART_MODEL` 0x1384 与 `PART_NUMBER` 0x137c）以及真正存模型的部件对象。
 
 ## 目标（分轮；每轮实机+无头夹具+提交；外部仅原生 Windows 实机）
 
