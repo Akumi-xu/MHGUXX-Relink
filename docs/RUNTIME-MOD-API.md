@@ -257,7 +257,7 @@
 顺序规则（确定性）：
 - 排序键：显式 `priority`（默认 0，大者更靠外层/先执行）→ 依赖/加载顺序（拓扑序）→ Mod id/注册顺序。
 - BEFORE/AROUND：高优先级先；AFTER：低优先级先（洋葱模型，外层包装后处理）。
-- AROUND 链：最高优先级在最外层；每个 handler 的 `rm_call_next(call)` 继续到下一层；内层没调用 next 则外层 next 返回“短路结果”，内层及原函数未执行，但所有 AFTER 仍执行，并在诊断里记录 “Mod X short-circuited N handlers + original”。
+- AROUND 链：最高优先级在最外层；每个 handler 的 `rm_call_next(call)` 继续到下一层；内层没调用 next 则外层 next 返回“短路结果”，内层及原函数未执行，但所有 AFTER 仍执行，并在诊断里记录 “Mod X short-circuited N handlers + original”。 同一个 AROUND 注册只保留首次短路诊断，避免逐帧累积。
 - `rm_call_next` 重复调用：第一次执行链/原函数；后续直接返回已缓存结果，**不会重复执行原函数**（避免双重结算）；需要重入/多次调用时可显式使用 `rm_call_reinvoke`（高级/默认禁用），或在 Mod 逻辑中自行处理。
 - 重入：原函数内部再次调用同一函数会产生新的 `RmCall`（正常递归）；钩子链重新进入，Mod 自行防递归。
 - **REPLACE 语义（v1 建议方案 1）**：`fnhook_call_original` 会绕过**所有**钩子（outer/Forge/RM）直接跑客机函数本体或解释执行；RM AROUND 链最内端的“继续”是：有 Forge/端口 detour（`hooks[].detour`，包含端口普通钩子与 Forge 插件）就运行它，否则运行本体。REPLACE handler 不调用 `rm_call_next` 即短路余下 RM 链、Forge/端口 detour 与本体；BEFORE/AFTER 仍运行；多个 REPLACE 按冲突策略处理（默认拒绝第二个并报告；可显式 `RM_FLAG_OVERRIDE` + 优先级）。
