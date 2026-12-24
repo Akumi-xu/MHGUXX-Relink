@@ -367,19 +367,41 @@ NVN(nvnCommandBufferDiscardColor) {
 NVN(nvnCommandBufferDiscardDepthStencil) { (void)c; NVN_NOOP(); }
 
 // ---- draws
-NVN(nvnCommandBufferDrawArrays) { CmdRec *r = record(c, CMD_DRAW_ARRAYS, 0, na_); r->x[3] = 0; r->x[4] = 1; }
+// (debug/research) MHGU_NVN_DRAW_TRACE=1: log the first call of each distinct guest caller (LR) that emits a draw,
+// with its mode/type/count/index-buffer arguments: locates the game's model draw functions for RM model hooks.
+static void draw_trace(Cpu *c, const char *what, NvnArgs *na) {
+    static int enabled = -1;
+    if (enabled < 0) enabled = getenv("MHGU_NVN_DRAW_TRACE") ? 1 : 0;
+    if (!enabled) return;
+    static uint32_t seen[256];
+    static int nseen, total;
+    uint32_t lr = c->r[14];
+    total++;
+    int all = getenv("MHGU_NVN_DRAW_TRACE_ALL") != NULL;
+    for (int i = 0; i < nseen; i++)
+        if (seen[i] == lr) {
+            if (all || total <= 20) LOG("[nvndraw] #%d %s lr=%08x repeats\n", total, what, lr);
+            return;
+        }
+    if (nseen < 256) seen[nseen++] = lr;
+    LOG("[nvndraw] #%d %s lr=%08x r0=%08x r1=%08x r2=%08x r3=%08x x4=%08x x5=%08x x6=%08x\n", total, what, lr,
+        c->r[0], c->r[1], c->r[2], c->r[3], (uint32_t)na->x[4], (uint32_t)na->x[5], (uint32_t)na->x[6]);
+}
+NVN(nvnCommandBufferDrawArrays) { draw_trace(c, "arrays", na_); CmdRec *r = record(c, CMD_DRAW_ARRAYS, 0, na_); r->x[3] = 0; r->x[4] = 1; }
 NVN(nvnCommandBufferDrawArraysInstanced) { record(c, CMD_DRAW_ARRAYS, 0, na_); }  // (mode, first, count, baseInst, n)
 NVNS(nvnCommandBufferDrawElements, "iiiil") {  // (cmd, mode, type, count, index buffer)
+    draw_trace(c, "elements", na_);
     CmdRec *r = record(c, CMD_DRAW_ELEMENTS, 0, na_);
     r->x[4] = 0; r->x[5] = 0; r->x[6] = 1;  // base vertex, base instance, instances
 }
 NVNS(nvnCommandBufferDrawElementsBaseVertex, "iiiili") {
+    draw_trace(c, "elements-basevertex", na_);
     CmdRec *r = record(c, CMD_DRAW_ELEMENTS, 0, na_);
     r->x[5] = 0; r->x[6] = 1;
 }
-PLAINS(nvnCommandBufferDrawElementsInstanced, "iiiiliii", CMD_DRAW_ELEMENTS)
-PLAINS(nvnCommandBufferDrawArraysIndirect, "iil", CMD_DRAW_ARRAYS_INDIRECT)
-PLAINS(nvnCommandBufferDrawElementsIndirect, "iiill", CMD_DRAW_ELEMENTS_INDIRECT)
+NVNS(nvnCommandBufferDrawElementsInstanced, "iiiiliii") { draw_trace(c, "elements-instanced", na_); record(c, CMD_DRAW_ELEMENTS, 0, na_); }
+NVNS(nvnCommandBufferDrawArraysIndirect, "iil") { draw_trace(c, "arrays-indirect", na_); record(c, CMD_DRAW_ARRAYS_INDIRECT, 0, na_); }
+NVNS(nvnCommandBufferDrawElementsIndirect, "iiill") { draw_trace(c, "elements-indirect", na_); record(c, CMD_DRAW_ELEMENTS_INDIRECT, 0, na_); }
 NVN(nvnCommandBufferMultiDrawArraysIndirectCount) { (void)c; NVN_NOOP(); }
 NVN(nvnCommandBufferMultiDrawElementsIndirectCount) { (void)c; NVN_NOOP(); }
 NVN(nvnCommandBufferDrawTransformFeedback) { (void)c; NVN_NOOP(); }
