@@ -2039,6 +2039,11 @@ static void test_hit_context_backends(void) {
     CHECK(runtime_mods_error_count("native-hit") == 0);
     CHECK(LD32(0x12007000 + 0x370) == 70u);
     stop();
+    const char *skip_wasm = getenv("RM_TEST_SKIP_WASM");
+    if (skip_wasm && *skip_wasm == '1') {  // valgrind cannot decode WAMR's interpreter/JIT code
+        printf("wasm-hit: skipped (RM_TEST_SKIP_WASM)\n");
+        return;
+    }
     mod("wasm-hit", "kind = wasm\nwasm = mod.wasm\n", "");
     hit_fake_setup(0x12008800, 79);
     g_notify_count = 0; g_notice_title[0] = g_notice_text[0] = 0;
