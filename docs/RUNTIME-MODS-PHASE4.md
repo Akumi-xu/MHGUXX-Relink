@@ -67,10 +67,6 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
-- **Eden 0.6.1 内置 + Makefile 修复（目标轮 18）**：`extras/eden-browser` 源码、Windows `eden-browser` 目标并入 `all`（已用交叉工具链实测构建
-  DLL 254,464 B / mod.ini / rmod_check 0/0）、`dist.py` 随 Windows 发包、`runtime_mods_init` 自动启用（run58 实机验证）；
-  host 容量 255 / Ryu 128 / Hub 客户端 128 + 服务端 60KB 裁剪（默认 24，可配）。Windows run `51581896790` 主机 success；
-  `all` 修复后已重新 dispatch。
 - **M5-4 VB/IB 读写 API 实机（目标轮 18，run62/63）**：`rm.nvn_draw()`/`rm.nvn_draws(n)` 暴露最近 16 次 NVN draw 的
   `index_buffer`/`vb{address,size}`（`cmdbuf.c` 绑定影子 + RAM 环）；实机读到模型 draw `elements-basevertex count=118/376` 的索引
   `0000010002000300...` 与顶点 `-64.0f...`；`guest_write_bytes` 写回相同字节后读回一致；无头 **551 checks**、valgrind **471/0**；探针

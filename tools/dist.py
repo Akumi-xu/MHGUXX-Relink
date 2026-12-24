@@ -6,7 +6,7 @@ Windows: <out>/Windows-MHGUXX-Relink.<version>.zip; Linux: <out>/Linux-MHGUXX-Re
 keep their executable permission). Inside, one folder of the same name holds what a player copies: the game, its code
 library, the updater, the DLLs (Windows) / libmhgu_cloud.so (Linux cloud saves), pipelines.list, licenses/, bonus/system
 (--bonus: the donor save of the free downloads) and
-the empty data/, mods/ and cheats/ folders, with a note in data/ of what goes there (Windows also carries the bundled runtime_mods/eden-browser mod). Nothing else of the build folder:
+the empty data/, mods/ and cheats/ folders, with a note in data/ of what goes there. Nothing else of the build folder:
 not its game files, mods, settings, caches or log. The updater (updater/updater.c) installs the same archive, leaving
 data/, mods/, cheats/ and bonus/ alone. Prints the archive's size and SHA-256: GitHub shows that digest for the upload.
 """
@@ -47,12 +47,6 @@ def files(build, platform):
         for n in sorted(names):
             p = os.path.join(d, n)
             out.append(('licenses/' + os.path.relpath(p, lic).replace(os.sep, '/'), p, False))
-    if platform == 'windows':  # bundled Runtime Mod (extras/eden-browser): shipped + auto-enabled by runtime_mods_init
-        for n in ('mod.ini', 'eden-browser.dll'):
-            p = os.path.join(build, 'runtime_mods', 'eden-browser', n)
-            if not os.path.isfile(p):
-                sys.exit(f'dist: {p} is missing (make first)')
-            out.append(('runtime_mods/eden-browser/' + n, p, False))
     n = 'mhguxx-relink-cjk.otf'  # (the menus' Chinese, Korean and symbol glyphs: overlay.cpp)
     font = os.path.join(build, n)
     if not os.path.isfile(font):

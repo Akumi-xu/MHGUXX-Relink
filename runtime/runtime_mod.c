@@ -4684,18 +4684,11 @@ void runtime_mods_init(const char *port_version) {
     }
     char listpath[PATH_MAX];
     snprintf(listpath, sizeof listpath, "%s/enabled.txt", H->dir);
-    // Bundled Windows Runtime Mod: runtime_mods/eden-browser is auto-enabled when its folder exists (release dist ships
-    // it); MHGU_NO_BUILTIN_EDEN=1 or removing the folder disables it; an explicit `eden-browser` line is deduplicated.
-    char eden_dir[PATH_MAX];
-    snprintf(eden_dir, sizeof eden_dir, "%s/eden-browser", H->dir);
-    struct stat eden_st;
-    int builtin_eden = !getenv("MHGU_NO_BUILTIN_EDEN") && stat(eden_dir, &eden_st) == 0 && S_ISDIR(eden_st.st_mode);
     char *list = read_file_alloc(listpath, NULL);
-    if (!list && !builtin_eden) {
+    if (!list) {
         LOG("[rm] no runtime_mods/enabled.txt in %s; no runtime mods loaded\n", H->dir);
         return;
     }
-    if (!list) list = strdup("");  // (builtin only: no enabled.txt yet)
     char (*ids)[64] = NULL;
     int nids = 0, cap_ids = 0;
     for (char *save = NULL, *line = strtok_r(list, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
@@ -4715,20 +4708,6 @@ void runtime_mods_init(const char *port_version) {
         snprintf(ids[nids++], 64, "%s", t);
     }
     free(list);
-    if (builtin_eden) {
-        int have = 0;
-        for (int i = 0; i < nids; i++) if (!strcmp(ids[i], "eden-browser")) have = 1;
-        if (!have) {
-            if (nids >= cap_ids) {
-                int nc = cap_ids ? cap_ids * 2 : 32;
-                char (*ni)[64] = realloc(ids, (size_t)nc * sizeof *ni);
-                if (!ni) { free(ids); set_init_error("out of memory"); return; }
-                ids = ni, cap_ids = nc;
-            }
-            snprintf(ids[nids++], 64, "eden-browser");
-            LOG("[rm] builtin: eden-browser auto-enabled (%s; MHGU_NO_BUILTIN_EDEN=1 disables)\n", eden_dir);
-        }
-    }
     RmManifest *plans = calloc((size_t)(nids ? nids : 1), sizeof *plans);
     if (!plans) { free(ids); set_init_error("out of memory"); return; }
     int nplans = 0;
