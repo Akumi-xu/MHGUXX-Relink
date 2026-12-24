@@ -67,6 +67,12 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4 原生名称覆盖实机通过（2026-12-24）**：
+  - 真实武器条目 = C++ 对象：`entry+0`=vtable（`0x1939a4c`），`+4`=id；getter 映射（`+0x1c` 稀有度、`+0x20` 价格、`+0x30` 攻击候选 +0x8 等）；名称方法 **vtable +0xbc = 0x326dd8**（`r0=entry` → 指针 → UTF-8 名称），描述 **+0xc0**（带 `<CNTR><COL>` 富文本）；`0x326c48`（+0x3c）返回武器树/基础名（“宝镰之金属器”）。
+  - `sdk/runtime-mod/lib/content.lua`：修复 `slot_like` 把 vtable 指针误判为 slot 的问题（`base+4 == base_id` 时 direct）；`register_weapon{name=...}` 对克隆对象安装 +0xbc AFTER 钩子，返回 `guest_alloc` 的 UTF-8 名。
+  - **实机验证**：`scripts/real/mods/name-test`（`base_id=0x67`、`id=0x7f01`、`name='Relink Blade 测试'`）→ 装备详情显示自定义名称，其余数值保持基础武器（`.work/p5-real/run20/equip.png`）；装备详情菜单路径 `PLUS → RIGHT → DOWN → A`（`.work/p5-real/run16`）。
+  - 无头测试 `content-name-test`（direct 判定 + vtable +0xbc 名称钩子，fake 0x220000）→ `test-runtime-mod` **521 checks** 双后端。
+  - 菜单实机还确认：攻击力 330 / LV3 / 会心 0% / 插槽 3 孔 / 防御 +60（基础武器），后续用于对照 entry 字段（+8/+a/+18/+15/+d 等）与攻击公式。
 - **反馈 v1 #1/#2 修复（2026-12-24，本轮）**：
   - **#1 空 RM/无订阅跳过原函数**：`runtime_mod_hook_enter` 在无 hook/event 时沿原链执行 `fnhook_get` detour 或 `fnhook_call_original`；回归 `test_empty_rm_originals`（noop mod / 零 mod / 仅 settle 钩子）→ `noop game.hit=23`、`game.update=107`、damage→apply HP 70、原函数各执行一次；`zero mods game.hit=23`。
   - **#2 结算 HP 旧值**：按真实管线重做——`0x29d6f8` 改名 **`game.hit.damage`**（逐笔 pending，不改 HP；BEFORE 可改 damage，pending 同步）；**`game.hit.settle`** 移到 **`0x297ddc`**（与 `game.monster.apply` 同地址别名；仅存在 pending 命中时运行该名字的钩子/事件）。`rm.hit_context`：damage 阶段 `pending=true/hp_known=false/hp_confirmed=false/hp_*=nil/settle_id=0/hit_index=0`；apply AFTER `hp_known=true/hp_confirmed=true/hp_before/after/loss`（实际 HP 差，过量时 hp_loss<damage）、`positive/settled/aggregate/pending_count`；多笔 pending → `aggregate=true, pending_count=N, attacker/attack/hit_index=0, damage=pending 和, hp_loss=本次总差`（不把总差给单刀）；无 pending 但 HP 有差 → `game.monster.apply` 上 `attribution=unknown`。

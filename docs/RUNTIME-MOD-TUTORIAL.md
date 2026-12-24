@@ -252,6 +252,13 @@ rm.shared_delete('forge.snapshot.v1')
 - 消费助手：`local snap = assert(load(rm.asset_read('lib/forge_snapshot.lua')))()`；`local s = snap.read(rm)`（读 `forge.snapshot.v1` k=v 快照）；`snap.is_current(s, {quest_instance_id=..., seq=last_seq, tick=now_tick})` 自动拒绝 `end_reason!=0`/换任务/旧 seq/旧 tick；`snap-test` 覆盖。native ABI v16 `shared_set/get/delete/exists`、WASM `rm_shared_set/get/delete/exists` 已提供（`keys` 仅 Lua）；Forge 侧写入适配器后续。
 - 测试：`shared-test` → **472 checks** 双后端。
 
+## 7.9aa 原生武器名称覆盖（P5 M4-2，实机验证）
+
+- 真实武器条目是 C++ 对象：`lookup(kind,id)` 返回的指针首字是 **vtable**，`+4` 是 id，`+8..` 是数值字段；**不是** slot/对象双层结构。`content.register_weapon` 的 `layout="auto"` 现在会在 `base+4 == base_id` 时判定为 direct（否则仍按首字指针猜 slot）；真实武器请显式 `base_id=<该武器 id>` 或 `layout="direct"`。
+- 原生名称由 vtable **+0xbc** 方法返回（`ftable` 实测：`r0=entry` → C 字符串；`+0xc0` 是描述文本）；`content.register_weapon{name=...}` 会对克隆对象安装 AFTER 钩子，把该方法的返回值替换为 mod 提供的 UTF-8 字符串（guest_alloc 分配，随 mod 生命周期）。
+- 实机验证（`scripts/real/mods/name-test`，任务 101 → 菜单 `PLUS` → `RIGHT` → `DOWN` → `A` 打开装备详情）：显示为 **“Relink Blade 测试”**（原“真名·麦里特塞盖尔”），攻击/会心/孔位/防御/LV 保持基础武器数值（`.work/p5-real/run20/equip.png`）。
+- 示例：`content.register_weapon{ id=0x7f01, base_id=0x67, name='Relink Blade 测试', layout='direct' }`；无头测试 `content-name-test` 验证 direct 判定 + 名称钩子。
+
 ## 7.9ab 自定义武器图标（P5 M4 部分）
 
 ```lua

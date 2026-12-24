@@ -129,8 +129,11 @@ function M.register_weapon(opts)
     -- Some lookups return a pointer to an object slot whose first word is the object pointer (e.g. the Great Sword table
     -- [manager+0x38] + id*8): clone the slot + the object, patch the object, point the slot at the clone. Others return
     -- the data pointer itself: clone that directly. "auto" guesses from the first word (a plausible aligned pointer).
-    local function slot_like(base)
-        local w0 = r32(base)
+    local function slot_like(base, pid)
+        -- Weapon data entries are C++ objects whose first word is a vtable pointer and whose +4 is the weapon id.
+        -- If +4 matches the requested/base id, treat the lookup result as the object itself (direct), not a slot.
+        local w0, w4 = r32(base), r32(base + 4)
+        if w4 ~= nil and pid ~= nil and w4 == pid then return false end
         return w0 ~= nil and w0 ~= 0 and w0 ~= base and (w0 % 4) == 0 and w0 >= 0x100000 and w0 < 0x80000000
     end
     local function copy_block(dst, src, n, what)
@@ -148,7 +151,7 @@ function M.register_weapon(opts)
     local function clone(kind, base)
         if state.clones[kind] then return state.clones[kind] end
         if not base or base == 0 then return nil, "base weapon lookup returned 0" end
-        local slot = (layout == "slot") or (layout == "auto" and slot_like(base))
+        local slot = (layout == "slot") or (layout == "auto" and slot_like(base, state.base_id))
         local obj = base
         if slot then
             local p = r32(base)
@@ -175,6 +178,25 @@ function M.register_weapon(opts)
             ret = sl
         end
         state.clones[kind] = ret
+        -- Native display name: weapon entries are C++ objects; vtable +0xbc returns the display name string (the game
+        -- calls it with r0 = entry). Override it after the original for our cloned object only. (+0xc0 is the
+        -- description string; left to the base weapon unless a separate option is added.)
+        if opts.name and not state.name_obj then
+            local obj = slot and data or ret
+            local vt = r32(obj)
+            local nfn = vt and vt ~= 0 and r32(vt + 0xbc) or 0
+            if nfn and nfn ~= 0 then
+                local nptr = rm.guest_alloc(#opts.name + 1)
+                if nptr then
+                    rm.guest_write_bytes(nptr, opts.name .. "\0")
+                    state.name_obj = obj
+                    state.name_ptr = nptr
+                    state.name_hook = rm.hook(nfn, rm.AFTER, 0, function(call)
+                        if rm.call_arg(call, 0) == obj then rm.call_set_result(call, nptr) end
+                    end)
+                end
+            end
+        end
         rm.log("info", "content: cloned base weapon kind=" .. tostring(kind) .. " -> mod id " .. string.format("0x%x", id) ..
             " layout=" .. (slot and "slot" or "direct") .. " data=0x" .. string.format("%x", ret))
         return ret

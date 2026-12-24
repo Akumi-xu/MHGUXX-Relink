@@ -736,6 +736,16 @@ static const char *LUA_HIT_APPLY =
     "  rm.notify('hit-apply', h.attribution .. ' agg=' .. tostring(h.aggregate) .. ' pend=' .. tostring(h.pending_count) .. ' atk=' .. tostring(h.attack) .. ' idx=' .. tostring(h.hit_index) .. ' dmg=' .. tostring(h.damage) .. ' hp=' .. tostring(h.hp_before) .. '/' .. tostring(h.hp_after) .. ' loss=' .. tostring(h.hp_loss) .. ' pos=' .. tostring(h.positive) .. ' settled=' .. tostring(h.settled))\n"
     "end)\n";
 
+static const char *LUA_CONTENT_NAME =
+    "local content = assert(load(rm.asset_read('lib/content.lua')))()\n"
+    "local reg, rerr = content.register_weapon{ id=0x7f03, base_id=1, name='Clone Name', layout='auto', size=0x80, patches={{offset=0x10, u32=0xAABBCCDD}} }\n"
+    "if not reg then error('register_weapon: ' .. tostring(rerr)) end\n"
+    "rm.hook('game.hit', rm.AFTER, 0, function(call)\n"
+    "  local ptr = content.lookup(7, 0x7f03); if not ptr then error('lookup failed') end\n"
+    "  rm.guest_write_u32(0x10000300, ptr)\n"
+    "  rm.call_set_result(call, 1)\n"
+    "end)\n";
+
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
     "if type(b) ~= 'string' or #b ~= 4 then error('guest_read_bytes failed') end\n"
@@ -2246,6 +2256,37 @@ static void test_hit_apply_edges(void) {
     stop();
 }
 
+static void test_content_name_override(void) {
+    printf("\n== P4/M4 content: direct object layout (vtable first word + id at +4) + native name override via vt+0xbc ==\n");
+    setup_fake_player();
+    g_fake_weapon_data = 0x10000200;
+    memset(G2H(0x10000200), 0x5A, 0x80);
+    ST32(0x10000200, 0x10000400);  // vtable pointer (plausible pointer; must NOT be taken as a slot)
+    ST32(0x10000204, 1);           // +4 = base id 1 -> direct object heuristic
+    memset(G2H(0x10000400), 0, 0x100);
+    ST32(0x10000400 + 0xbc, 0x220000);  // vtable +0xbc: display-name method (fake guest function)
+    memset(G2H(0x10000300), 0, 0x10);
+    const char *ids[] = {"content-name-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0, 0);
+    uint32_t clone = LD32(0x10000300);
+    printf("content-name: clone=0x%x word0=0x%x word4=%u word+10=0x%x errors=%d\n", clone, clone ? LD32(clone) : 0, clone ? LD32(clone + 4) : 0,
+           clone ? LD32(clone + 0x10) : 0, runtime_mods_error_count("content-name-test"));
+    CHECK(clone != 0 && LD32(clone) == 0x10000400u && LD32(clone + 4) == 1u && LD32(clone + 0x10) == 0xAABBCCDDu);
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = clone; c.r[13] = 0x10000000;
+    g_cur_cpu = &c;
+    runtime_mod_hook_enter(&c, 0x220000u);  // name method call: AFTER hook must return our string
+    g_cur_cpu = NULL;
+    const char *name = c.r[0] && kernel_mapped(c.r[0], 10) ? (const char *)G2H(c.r[0]) : "";
+    printf("content-name: name=0x%x '%s' (expected 'Clone Name')\n", c.r[0], name);
+    CHECK(strcmp(name, "Clone Name") == 0);
+    CHECK(runtime_mods_error_count("content-name-test") == 0);
+    stop();
+}
+
 static void test_icon_hook(void) {
     printf("\n== P5 M4 icon hook: game.equip.icon_rect (0x760918) AFTER rewrites rect for custom weapon class ==\n");
     const char *ids[] = {"icon-rect-test"};
@@ -2698,6 +2739,7 @@ int main(int argc, char **argv) {
     mod("snapshot-test", "", LUA_SNAPSHOT);
     mod("hit-attr-test", "", LUA_HIT_ATTR);
     mod("hit-apply-test", "", LUA_HIT_APPLY);
+    mod("content-name-test", "", LUA_CONTENT_NAME);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -2712,6 +2754,7 @@ int main(int argc, char **argv) {
     mod("save-tx-test", "", LUA_SAVE_TX);
     mod("save-tx-recover", "", LUA_SAVE_RECOVER);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("content-name-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("content-slot-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
@@ -2746,6 +2789,7 @@ int main(int argc, char **argv) {
     test_hit_context_backends();
     test_hit_attribution();
     test_hit_apply_edges();
+    test_content_name_override();
     test_icon_hook();
     test_shared_api();
     test_snapshot_helper();
