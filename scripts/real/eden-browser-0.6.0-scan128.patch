@@ -1,0 +1,117 @@
+--- a/source/bridge.cpp
++++ b/source/bridge.cpp
+@@ -5,6 +5,7 @@
+ #include <cstring>
+ #include <string>
+ #include "config.h"
++#include "net/ldn_scan.h"
+ #include "net/room.h"
+ #include "net/ryuldn.h"
+ #include "runtime_mod_ui.h"
+@@ -12,6 +13,7 @@
+ #include "symbols.h"
+ 
+ static HostSymbols host;
++static int (*snapshot_fn)(LdnScanSnapshot *);
+ 
+ static HMODULE exe;
+ template<class T> static T at(size_t offset) {
+@@ -29,9 +31,27 @@
+     return can_label_rows() && host.nfound;
+ }
+ 
+-// Called only while GU consumes the completed local scan. Relink retains
+-// connection metadata for all nfound results, including those past slot 24.
++// Read-only host snapshot (Relink ldn_scan_snapshot): full filtered results (count, up to 128) + rows actually
++// copied to GU (rows, <=24). Falls back to the old COFF symbols on a host without the export.
++static bool host_snapshot(LdnScanSnapshot *out) {
++    if (!snapshot_fn) return false;
++    LdnScanSnapshot s{};
++    if (snapshot_fn(&s) != 0 || s.version != LDN_SCAN_SNAPSHOT_VERSION || s.entry_size != sizeof(LdnScanEntry)) return false;
++    if (out) *out = s;
++    return true;
++}
++
++// Called only while GU consumes the completed local scan. `given` is how many rows GU received (scan_rows);
++// the returned count is the full filtered result count, so overflow pages can be sized from the host snapshot.
+ int scan_size(int *given) {
++    LdnScanSnapshot s{};
++    if (host_snapshot(&s)) {
++        int rows = s.rows;
++        if (given) *given = rows;
++        if (rows < 1 || rows > 24) return 0;
++        if (rows < 24) return rows;  // (fewer than GU's capacity: every filtered result was copied)
++        return s.count >= rows && s.count <= (int)s.capacity ? s.count : rows;
++    }
+     int sent = __atomic_load_n(at<int *>(host.scan_rows),__ATOMIC_ACQUIRE);
+     if (given) *given = sent;
+     if (sent < 1 || sent > 24) return 0;
+@@ -41,23 +61,35 @@
+ }
+ 
+ const unsigned char *scan_info(int index) {
++    LdnScanSnapshot s{};
++    if (host_snapshot(&s) && index >= 0 && index < s.count) return s.entries[index].info;
+     return at<const FoundNetwork *>(host.found)[index].info;
+ }
+ 
+ // GU 1.4.0 builds a display copy from the 0xa8-byte hub payload. Match
+ // the payload itself, since GU filters and reorders the network results.
+ const char *row_source(const unsigned char *row) {
+-    int count = scan_size(nullptr);
+-    if (count < 1 || count > 32) return nullptr;
+-    const auto networks = at<const FoundNetwork *>(host.found);
++    LdnScanSnapshot s{};
++    bool snap = host_snapshot(&s) && s.count >= 1 && s.count <= (int)s.capacity;
++    int count = 0;
++    const LdnScanEntry *entries = nullptr;
++    const FoundNetwork *networks = nullptr;
++    if (snap) { count = s.count; entries = s.entries; }
++    else {
++        count = scan_size(nullptr);
++        if (count < 1 || count > 32) return nullptr;
++        networks = at<const FoundNetwork *>(host.found);
++    }
+     const char *match = nullptr;
+     for (int i=0; i<count; ++i) {
+-        const auto &network = networks[i];
+-        const uint8_t *info = network.info;
++        const uint8_t *info = snap ? entries[i].info : networks[i].info;
++        bool ryu = snap ? entries[i].ryu != 0 : networks[i].ryu != 0;
++        bool room = snap ? entries[i].room != 0 : networks[i].room != 0;
++        uint64_t hub = snap ? entries[i].hub : networks[i].hub;
+         int size = info[0x26a] | (info[0x26b] << 8);
+         const uint8_t *adv = info + 0x26c;
+         if (size < 0x1c+0xa8 || adv[0x1c] != 1 || memcmp(adv+0x1c,row,0xa8)) continue;
+-        const char *source = network.ryu ? "RY" : network.room ? "ED" : network.hub ? "RL" : "LAN";
++        const char *source = ryu ? "RY" : room ? "ED" : hub ? "RL" : "LAN";
+         if (match && strcmp(match,source)) return nullptr;
+         match = source;
+     }
+@@ -357,6 +389,7 @@
+     count_servers = exported<decltype(count_servers)>(exe,"ryu_server_count");
+     auto server = exported<decltype(&room_server)>(exe,"room_server");
+     bind_ui = exported<decltype(bind_ui)>(exe,"rm_ui_bind");
++    snapshot_fn = exported<decltype(snapshot_fn)>(exe,"ldn_scan_snapshot");
+     join_room = exported<decltype(join_room)>(exe,"room_join");
+     leave_room = exported<decltype(leave_room)>(exe,"room_leave");
+     connected = exported<decltype(connected)>(exe,"room_connected");
+--- a/source/pages.c
++++ b/source/pages.c
+@@ -12,7 +12,7 @@
+     HUB_INDEX = 0x431b84, ROW = 0x431c08,
+     RESULTS = 0xda84f0, INIT_NETWORK = 0x155287c, LOAD_NETWORK = 0x1552e74,
+     ROW_SIZE = 0x21c, NETWORK_SIZE = 0xb58, INFO_SIZE = 0x480,
+-    MAX_FOUND = 32, NATIVE_HUBS = 18
++    MAX_FOUND = 128, NATIVE_HUBS = 18
+ };
+ static uint32_t owner, records[MAX_FOUND];
+ static int native_count, extra_count;
+@@ -89,6 +89,7 @@
+     uint32_t net, options, hunters, results = 0;
+     int given;
+     int count = scan_size(&given);
++    if (count > MAX_FOUND) count = MAX_FOUND;  // host capacity may grow; userspace record slots are 128
+     if (count <= NATIVE_HUBS || api->call_arg(api,call,0,&net) ||
+         api->call_arg(api,call,1,&options) || api->call_arg(api,call,2,&hunters) || hunters ||
+         api->guest_call(api,RESULTS,&net,1,&results) || !results) return;

@@ -87,10 +87,24 @@ if (snapshot && snapshot(&s) == 0) {
     // entries[i] is read-only LdnScanEntry (same 1224-byte layout as old FoundNetwork); copy fields you keep
 } else { /* old path: found/nfound with <=32 guard */ }
 ```
+### 已提供 0.6.0-scan128 参考补丁/构建（2026-12-24）
+
+- 补丁：`scripts/real/eden-browser-0.6.0-scan128.patch`（117 行，含 CRLF；在 `EdenBrowser-0.6.0` 源根目录
+  `patch -p1 < ...` 或照它改 `source/bridge.cpp` + `source/pages.c`；`source/symbols.h` 无需改）。
+- 改动：`bridge.cpp` 包含 `net/ldn_scan.h`，`bind_host` 用 `GetProcAddress` 解析 `ldn_scan_snapshot`；`scan_size` 用
+  `snapshot.rows` 作 `given`、`snapshot.count` 作完整计数（`rows==24` 时返回 count，否则返回 rows；无导出时走旧 COFF 回退）；
+  `scan_info`/`row_source` 直接读 `snapshot.entries`（`LdnScanEntry`，1224B/info@67，与旧 `FoundNetwork` 同布局）；`pages.c`
+  `MAX_FOUND` 32→128、`records[128]`、`extend` 里 `count` 超过 `MAX_FOUND` 时截断。
+- 已构建：`x86_64-w64-mingw32-gcc/g++ -I<Relink>/runtime` 交叉编译通过（`eden-browser.dll` 254,464 B；`rmod_check` 0/0；
+  `strings` 含 `ldn_scan_snapshot`）；包在 `.work/edenbrowser-patched/EdenBrowser-0.6.0-scan128-win64.zip`（本地产物，未入库）。
+- 未做：本机无法运行 Windows 游戏/DLL；**>32 条实机分页（5/6+ 页、翻页、加入、刷新回退）需作者用此 DLL 在 Windows 实测**；
+  若发现 `ldn_scan_snapshot` 缺失/版本不符会回退旧路径（原生 3 页）。原始 0.6.0 包完全保留在 `.work/edenbrowser/src`。
+
 `pages.c` 的 `records[]`、`symbols.h` 的 `FoundNetwork[32]` 与 `NATIVE_HUBS`/`MAX_FOUND` 应按 `s.count/s.capacity` 动态
 （或把上限改为 128）；`row_source`/`scan_info` 用 `s.entries`；`scan_size` 用 `s.count`（`s.rows` 保留给 `given` 参考）。
-本机只做了 Linux 构建 + 编译期 static_assert（`sizeof(Entry)==1224`、`info@67`、`ryu/hub@48/40`）+ 导出守卫；**>32 条实机
-分页需 Windows 作者用新 API 复测**（当前 Windows artifact 由 CI 重建后可先验证导出与旧版回退）。
+本机验证：Linux 构建通过 + 编译期 static_assert（`sizeof(Entry)==1224`、`info@67`、`ryu/hub@48/40`）；Windows CI artifact
+（run `51573806385`）上 `tools/check_host_symbols.py` **23/23 符号 + 9/9 导出 OK**（含 `ldn_scan_snapshot`），`found` RVA 变为
+0x19e1e30（容量 128）；**>32 条实机分页需 Windows 作者用新 API/scan128 补丁复测**。
 
 ## 维护约束 / 注意
 
