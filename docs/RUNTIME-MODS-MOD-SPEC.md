@@ -103,5 +103,6 @@
 - **未实现（native/Forge 路线）**：完整自定义动作/运动/输入派生/控制器/联机回放/风格列表/狩技表（Rise-Style、super-wzk
   `StyleRegistryV4`/`tarnished`）；商店/工房/强化/派生/装备箱 UI 注入（`obtain`/`recipe` 元数据仅声明）；道具/防具/护石/词条生命周期；
   怪物/任务/地图；游戏语言表；装备实例全局管理器（`EquipmentId` 256–65535）。
-- **未逐项验证**：原生 `base` 风格的具体招式行为（只验证字节读回/恢复与 UI 无崩溃）；`on_hit` 修改结算的完整实机用例；
-  gauge overlay 截图（游戏 `shot` 不含 overlay）；切回原版后的全部列表图标恢复。
+- **未逐项验证**：原生 `base` 风格的具体招式行为（只验证字节读回/恢复与 UI 无崩溃）；`on_hit` 修改结算目前为无头
+  `game.hit` 用例（`test_mhgu_on_hit`：装备同步激活、AFTER 覆写结果 777、卸载恢复；实机营地无怪物命中，未做真实怪物结算截图）；
+  gauge overlay 截图（游戏 `shot` 不含 overlay）；切回原版后的全部列表图标恢复。`mhgu.equip/unequip` 现在同步调用 `tick_style`。

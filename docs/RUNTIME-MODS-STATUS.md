@@ -383,3 +383,15 @@
   `audio target ... duplicated`）；`make ci` **635 checks** 双后端、valgrind **555/0**；`rmod_check examples` 0/0。
 - 注：语音工具只作为参考/工具链，不打包进启动器或发行包；资源包与 Runtime Mods 代码模组分离；`audio` 元数据为后续 native
   资源/音频注册或构建工具消费保留稳定声明。
+
+## 目标轮 4/256：`on_hit` 回调与同步风格激活（工作项 4 部分）
+
+- `mhgu.equip` / `mhgu.unequip` 现在**同步调用 `tick_style`**：装备/卸下后立即激活/去激活风格（不再等下一帧 `game.update`），
+  便于从命令/钩子/UI 立即触发 `on_frame/on_equip/on_unequip` 与 `on_hit`；`regdemo` 装备/恢复时序不变。
+- 新增无头夹具 `registry-onhit`：`mhgu.style("onhit:style", {base="guild", apply=false, kinds={7}, on_hit=function(ctx,call)
+  rm.call_set_result(call,777); ... end})` + `mhgu.weapon(...data_id=0x7f50...)`；`game.hit` BEFORE 钩子调用 `mhgu.equip`，
+  随后 `on_hit` 在 `game.hit` AFTER 把结果改为 777；C 测试 `test_mhgu_on_hit` 验证 `hit_call(5,3,2)==777`、标记写入、0 错误、
+  卸载后装备 patch 恢复（piece id=1）。
+- 验证：`make ci` **635 checks** 双后端（630 + 5 新检查）、valgrind **555/0**、`make -j8` 通过；`rmod_check examples` 0/0。
+- 诚实边界：实机营地/任务中未制造真实怪物命中来观察 `on_hit` 对伤害/结算的修改（无头 `game.hit` 用例已验证 hook 语义与
+  `call_set_result` 覆写）；`arts/art_slots` 仍仅元数据（狩技表/风格列表写入属 native 风格引擎）。
