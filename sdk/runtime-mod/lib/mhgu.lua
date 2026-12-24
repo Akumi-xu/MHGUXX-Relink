@@ -812,7 +812,13 @@ function M.equip(id, opts)
     local e = weapon_by_id[id] or (type(id) == "table" and id)
     if not e then return nil, "mhgu.equip: unknown weapon id " .. tostring(id) end
     if not e.reg then return nil, "mhgu.equip: weapon was not applied" end
-    return content.weapon_equip(e.reg, opts)
+    local ok, info = content.weapon_equip(e.reg, opts)
+    if ok then
+        -- Apply the bound style synchronously so callbacks/HUD reflect the equip before the next game.update.
+        local p2 = content.local_player()
+        if p2 and p2.id == e.values.piece_id then tick_style(p2) end
+    end
+    return ok, info
 end
 
 function M.unequip(id)
@@ -820,10 +826,13 @@ function M.unequip(id)
     local e = weapon_by_id[id] or (type(id) == "table" and id)
     if not e then
         for _, we in pairs(weapon_by_id) do if we.reg and we.reg.equip_patch then content.weapon_unequip(we.reg) end end
+        local p0 = content.local_player(); if p0 then tick_style(p0) end
         return true
     end
     if not e.reg then return false end
-    return content.weapon_unequip(e.reg)
+    local ok = content.weapon_unequip(e.reg)
+    local p2 = content.local_player(); if p2 then tick_style(p2) end
+    return ok
 end
 
 function M.equipped()

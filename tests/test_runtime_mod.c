@@ -850,6 +850,17 @@ static const char *LUA_REG_AUTO_B =
     "rm.guest_write_u32(0x12010024, w.values.piece_id)\n"
     "rm.notify('regauto', string.format('auto-b id=0x%x', w.values.piece_id))\n";
 
+static const char *LUA_REG_ON_HIT =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.style('onhit:style', {name='OnHit', base='guild', apply=false, kinds={7},\n"
+    "  on_hit=function(ctx, call) rm.call_set_result(call, 777); rm.guest_write_u32(0x12010030, 1) end})\n"
+    "mhgu.weapon('onhit:blade', {name='OnHit Blade', kind=7, base_id=1, data_id=0x7f50, style='onhit:style'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function()\n"
+    "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
+    "end)\n";
+
 static const char *LUA_REG_AUDIO_BAD =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.audio('audio-bad:voice', {target_arc='nativeNX/arc/player/com/f/vo/15.arc',\n"
@@ -2241,6 +2252,23 @@ static void test_mhgu_audio_pack(void) {
     stop();
 }
 
+static void test_mhgu_on_hit(void) {
+    printf("\n== mhgu style on_hit: gear equip activates style callback; game.hit AFTER can override result ==\n");
+    setup_fake_player();
+    ST32(0x12010030u, 0);
+    g_notify_count = 0;
+    const char *ids[] = {"registry-onhit"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    uint32_t r = hit_call(5, 3, 2);
+    printf("on-hit: hit_call(5,3,2)=%u (expected 777) marker=%u errors=%d\n", r, LD32(0x12010030u), runtime_mods_error_count("registry-onhit"));
+    CHECK(r == 777);
+    CHECK(LD32(0x12010030u) == 1);
+    CHECK(runtime_mods_error_count("registry-onhit") == 0);
+    stop();
+    CHECK(LD16(0x12003018 + 6) == 1);  // equip managed patch restored on unload
+}
+
 static void test_guest_callback(void) {
 #ifdef _WIN32
     mod("native-test", "kind=native\nnative=callback.dll\nnative_abi_min=17\n", "");
@@ -3254,6 +3282,7 @@ int main(int argc, char **argv) {
     mod("registry-auto-a", "", LUA_REG_AUTO_A);
     mod("registry-auto-b", "", LUA_REG_AUTO_B);
     mod("registry-audio-bad", "", LUA_REG_AUDIO_BAD);
+    mod("registry-onhit", "", LUA_REG_ON_HIT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3292,6 +3321,9 @@ int main(int argc, char **argv) {
     put_file("registry-audio-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-audio-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-audio-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-onhit/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-onhit/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-onhit/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3333,6 +3365,7 @@ int main(int argc, char **argv) {
     test_mhgu_registry();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();
+    test_mhgu_on_hit();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();
