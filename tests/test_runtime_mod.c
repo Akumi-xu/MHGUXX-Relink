@@ -1590,7 +1590,6 @@ static void test_wasm_aot(void) {
         return;
     }
     mod("wasm-aot", "kind = wasm\nwasm = mod.wasm\naot_x86_64 = mod.aot\n[dependencies]\ndep-lib = >=2.0.0\n", "");
-    mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");
     const char *ids[] = {"wasm-aot", "dep-lib"};
     const char *want[] = {"dep-lib", "wasm-aot"};
     start(ids, 2);
@@ -2197,6 +2196,7 @@ int main(int argc, char **argv) {
     memset(fake_got, 0, 0x10000);
 #endif
     remove("obj/runtime-mod-test/trust-io.txt");
+    mkdir("obj/runtime-mod-test/save", 0755);
     mkdir("obj/runtime-mod-test/save/save_0", 0755);
 
     // trust / legacy permissions / F1 / hooks / events
@@ -2247,6 +2247,7 @@ int main(int argc, char **argv) {
     mod("content-test", "", LUA_CONTENT);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
+    mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
     mod("input-test", "", LUA_INPUT);
     mod("keybind-test", "", LUA_KEYBIND);
