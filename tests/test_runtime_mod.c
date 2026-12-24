@@ -26,6 +26,7 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #endif
 
 #include "rt.h"
+#include "mod_native.h"
 #include "runtime_mod.h"
 #include <pthread.h>
 #include "runtime_mod_internal.h"
@@ -99,6 +100,12 @@ int romfs_list_at(const char *dir, int index, char *out, int outsz) {
 const char *romfs_host_path(const char *rpath) {
     if (rpath && !strcmp(rpath, "nativeNX/romfs-test.txt")) return "obj/runtime-mod-test/romfs-test.txt";
     return NULL;
+}
+static int hud_seen;
+static void test_hud_image(int h, float x, float y, float x2, float y2,
+                           float u, float v, float u2, float v2, uint32_t color) {
+    hud_seen = h == 3 && x == 0 && y == 0 && x2 == 20 && y2 == 40 &&
+               u == 0.25f && v == 0 && u2 == 0.75f && v2 == 1 && color == 0x01020304;
 }
 static uint32_t g_fake_hle_next;
 uint32_t hle_try_alloc(uint32_t size) {
@@ -2738,6 +2745,11 @@ static void test_native_p4(void) {
     start(ids, 1);
     printf("native-p4: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    RmHudFrame hud = {sizeof hud, RM_HUD_VERSION, 960, 540, 1, test_hud_image};
+    CHECK(runtime_mods_ui_panel_count() == 3 && !runtime_mods_ui_panel_input(2));
+    CHECK(!runtime_mods_ui_draw_hud(0, &hud) && runtime_mods_ui_panel_draw(2) < 0);
+    CHECK(runtime_mods_ui_draw_hud(2, NULL) && !hud_seen);
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) && hud_seen);
     CHECK(runtime_mods_ui_panel_count() == 2 && runtime_mods_ui_panel_input(0) == 0 && runtime_mods_ui_panel_page(0) == 0);
     CHECK(runtime_mods_ui_panel_input(1) == 1 && runtime_mods_ui_panel_page(1) == 1);
     float px = 0, py = 0, pw = 0, ph = 0;

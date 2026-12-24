@@ -28,6 +28,7 @@
 #ifdef MHGU_CLOUD_PC
 #include "cloud_panel.h"
 #endif
+#include "mod_native.h"
 #include "runtime_mod.h"
 #include "imgui.h"
 #include "imgui_internal.h"  // (the Forge window's Cancel: ImGui's active item, popups and nav window)
@@ -1635,6 +1636,28 @@ static void rm_ui_image_at_draw(int handle, float x, float y, float w, float h) 
     if (h <= 0) h = (float)s->h;
     ImGui::GetWindowDrawList()->AddImage(s->tex->GetTexRef(), rm_pt(x, y), rm_pt(x + w, y + h));
 }
+static void hud_image(int handle, float x, float y, float x2, float y2,
+                      float u, float v, float u2, float v2, uint32_t color) {
+    RmTexSlot *s = rm_tex_slot(handle);
+    if (s) ImGui::GetForegroundDrawList()->AddImage(s->tex->GetTexRef(), {x,y}, {x2,y2}, {u,v}, {u2,v2}, rm_col(color));
+}
+static void hud_rect(float x, float y, float x2, float y2, uint32_t color, float rounding) {
+    ImGui::GetForegroundDrawList()->AddRectFilled({x,y}, {x2,y2}, rm_col(color), rounding);
+}
+static void hud_circle(float x, float y, float r, uint32_t color) {
+    if (r > 0) ImGui::GetForegroundDrawList()->AddCircleFilled({x,y}, r, rm_col(color));
+}
+static void hud_triangle(float x, float y, float x2, float y2, float x3, float y3, uint32_t color) {
+    ImGui::GetForegroundDrawList()->AddTriangleFilled({x,y}, {x2,y2}, {x3,y3}, rm_col(color));
+}
+static void hud_text(float x, float y, float size, uint32_t color, const char *text) {
+    if (text && size > 0) ImGui::GetForegroundDrawList()->AddText(ImGui::GetFont(), size, {x,y}, rm_col(color), text);
+}
+static void hud_measure(float size, const char *text, float *w, float *h) {
+    ImVec2 m = text && size > 0 ? ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, text) : ImVec2();
+    if (w) *w = m.x;
+    if (h) *h = m.y;
+}
 static void rm_ui_progress_draw(float x, float y, float w, float h, float frac, uint32_t fg, uint32_t bg) {
     if (w <= 0) return;
     if (h <= 0) h = 8;
@@ -1868,7 +1891,10 @@ void overlay_frame(void *cpu) {
                                         rm_ui_text_at_draw, rm_ui_image_draw, rm_ui_image_at_draw, rm_ui_progress_draw,
                                         rm_ui_content_w_draw, rm_ui_content_h_draw};
         rm_ui_draw_bind(&ops);
+        const RmHudFrame hud = {sizeof(RmHudFrame), RM_HUD_VERSION, (float)w, (float)h, g_open ? 1 : 0,
+                                hud_image, hud_rect, hud_circle, hud_triangle, hud_text, hud_measure};
         for (int i = 0; i < rm_ui_panels; i++) {
+            if (runtime_mods_ui_draw_hud(i, &hud)) continue;
             const char *title = runtime_mods_ui_panel_title(i);
             if (!title) continue;
             bool keep = true;
