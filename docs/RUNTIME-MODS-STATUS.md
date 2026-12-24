@@ -453,3 +453,16 @@
   需源码构建；`docs/PORT-OHOS-MIGRATION.md` 增加 PC/2in1 构建、HAP 配置、键鼠/窗口行为、可移植性适配与验证边界（手机真机记录 vs
   `c7bf137` 的 2in1/模拟器验证，未单独物理 PC 真机报告）。
 - 计数保持 **635 checks / 555 leak / 26 导出**；`test-docs-links` 72 文件 0 断链。
+
+## 目标轮 6/256：文档整理第二批（去重复/补缺/状态核对/证据索引）
+
+- 修正 `RUNTIME-MOD-TUTORIAL.md`：顶部说明定位（教程主体；注册/规范看 REGISTRY/MOD-SPEC），§7.9a 图标注记改为 M4 已实现
+  （原生名称/数值/图标/模型/存档获取）并推荐 `mhgu`/`content.register_weapon`，§7.11 重写为当前注册层 + 存档副本实机流程
+  （旧无 save `validate_mod_weapon.sh` 归档）。
+- `RUNTIME-MODS-ROADMAP-P5.md`、`RUNTIME-MODS-MODEL-HOOKS.md`：把“VB/IB 尚未实现/写回后续”更新为 M5-4 已实机（读取 + 安全同字节写回，
+  run62/63；修改内容上传/自定义网格待做）。
+- `RUNTIME-MOD-AUTHORING.md` 顶部与角色分工；`RUNTIME-MODS-NATIVE-RESOURCES.md` 修正为 `c9e4193` 对齐后的测试方式（on_page dlsym，
+  无 guest 内存桥）；`RUNTIME-MOD-REVIEW.md` 增加文档/证据同步检查项。
+- 新增 `docs/evidence/README.md` 证据索引（m4-3/registry run90–run108），`docs/README.md` 链接并更新为 73 文件 0 断链。
+- 核对当前文档计数/导出数：`635 checks`、`555/0`、`26 项导出`；`make test-docs-links` 73 文件 0 断链。
+- 未改历史 `STATUS.md` 大文件（上游状态，随上游同步）；当前入口以 `docs/README.md` 为准。P2 研究/新目标见下一轮。

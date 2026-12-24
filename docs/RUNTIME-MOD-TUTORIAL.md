@@ -1,5 +1,11 @@
 # Runtime Mods 详细制作教程（Lua / WASM / native）
 
+> **定位**：本文是完整的 `rm.*` API 分步教程与示例集；**声明式注册/模组规范**优先看
+> [`RUNTIME-MODS-REGISTRY.md`](RUNTIME-MODS-REGISTRY.md) 与 [`RUNTIME-MODS-MOD-SPEC.md`](RUNTIME-MODS-MOD-SPEC.md)，
+> 当前测试/计数快照见 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 顶部。标注“历史/待做”的段落写于对应阶段，
+> 部分已被后续 M4/M5 实机与注册层取代（例如武器名称/数值/图标/存档获取已实现）；总索引见 [`docs/README.md`](README.md)。
+
+
 > 面向想从零写一个 mod 的作者。快速参考见 [`RUNTIME-MOD-AUTHORING.md`](RUNTIME-MOD-AUTHORING.md)，状态/限制见
 > [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)，性能/Forge 对比见 [`RUNTIME-MODS-VS-FORGE.md`](archive/RUNTIME-MODS-VS-FORGE.md)。
 > **信任模型**：运行 mod = 信任 mod（类似 MC Java 版）。不设沙箱/权限门槛；Lua 有 `pcall` 错误隔离与 3 次错误禁用（非安全边界）；
@@ -326,7 +332,10 @@ rm.hook('game.equip.icon_rect', rm.AFTER, 0, function(call)
 end)
 ```
 - 命名点：`game.equip.icon_rect`（`0x760918(manager, kind, value, float rect[4])`；kind 4 = 武器 class；AFTER 改 rect；原函数先执行、AFTER 覆盖）；`game.equip.icon_set`（`0x76e6a8(ui, slot, element, kind, [sp] value)`，观察/着色用）。
-- 注意：首版只覆盖 rect（选现有图集中的区域）；替换图集纹理/独立图标资源、原生武器名称、完整数值表仍待真实 save 逆向；图标实机显示需项目方验证。用 `rm.guest_write_u32` 写 IEEE 单精度位模式（如 `0x42600000` = 56.0f）。
+- 注意：`icon_rect` 只负责原生图集 rect；**原生名称/完整数值/等级/已有模型替换/私有 64×64 TEX 图标/存档可获取已实现并实机**（见
+  [`RUNTIME-MODS-WEAPON-TABLES.md`](RUNTIME-MODS-WEAPON-TABLES.md)、[`RUNTIME-MODS-WEAPON-ICONS.md`](RUNTIME-MODS-WEAPON-ICONS.md)、
+  [`RUNTIME-MODS-SAVE-OBTAINABLE.md`](RUNTIME-MODS-SAVE-OBTAINABLE.md)）；推荐直接用 `mhgu.weapon{icon=...}`/`content.register_weapon`，
+  不需自己 hook `icon_rect`。用 `rm.guest_write_u32` 写 IEEE 单精度位模式（如 `0x42600000` = 56.0f）。
 
 ## 7.9b 命中结算事件（P5 M2，2026-12-24 反馈 v1 修正：HP 以应用阶段为准）
 
@@ -376,9 +385,20 @@ rm.setting_action('open_page', 'mods', 'Open Relink Blade page', 'Full-page cust
 - 入口：F1 Mods 页 `setting_action` 动作行（推荐，见 `examples/f1-page`）、`game.update`/事件/按钮回调；Forge 不能加 F1 顶层 tab，这是等效整页视图（另有 `rm.ui_panel` 面板/HUD）。native/WASM 暂未封装 `ui_page`（后续可用 `rm_host_ui_page_add`）。
 - 示例：`sdk/runtime-mod/examples/f1-page`；真实截图 `.work/phase0/runtime-mods-f1-page.png`。
 
-## 7.11 模组武器验证（真实 save，外部）
+## 7.11 模组武器注册与实机验证（当前入口）
 
-`scripts/validate_mod_weapon.sh [--save-dir DIR] [--seconds 30]`：自动装 `examples/mod-weapon` + `mod-weapon-verify` 探针，启动游戏、记录 `local_player`/`lookup(7,0x7f01)`/装备状态、截图；退出码 `0` 通过 / `3` 无本地猎人 / `1` 失败。步骤与需要项目方回报的内容见 `docs/archive/RUNTIME-MODS-WEAPON-VALIDATION.md`。**当前环境无 save**：实测结果为 exit 3（`local_player unavailable`）。原生菜单名称/图标、独立模型/数值表尚未实现；`lookup` 返回值布局（kind7 可能为槽指针）需真实 save 确认。
+> 本节已更新：旧的无 save `validate_mod_weapon.sh` 流程归档于
+> [`archive/RUNTIME-MODS-WEAPON-VALIDATION.md`](archive/RUNTIME-MODS-WEAPON-VALIDATION.md)；当前请用声明的注册层 + 存档副本实机。
+
+- **声明式入口**：`local mhgu = load(rm.asset_read('lib/mhgu.lua'))()` → `mhgu.style(...)`/`mhgu.weapon{...}` → `mhgu.finalize()`；
+  完整示例 [`sdk/runtime-mod/examples/regdemo/`](../sdk/runtime-mod/examples/regdemo/)（名称/数值/图标/风格/设置），
+  实机 run105：`注册测试太刀` LV3 777/+88/25%/2 孔 + 自定义 checker 图标 + 风格 0→5→0（`docs/evidence/registry/`）。
+- **可获取（存档副本）**：`mhgu.weapon{obtain={box={level=3}}}` 写 `data/obtain.json` →
+  `scripts/real/save_custom_weapon.py <src> <dst> --manifest <obtain.json>` → 读档即加载（run108，无运行时 equip/patch）；
+  细节见 [`RUNTIME-MODS-SAVE-OBTAINABLE.md`](RUNTIME-MODS-SAVE-OBTAINABLE.md)。
+- **低层验证脚本**（仍可用）：`scripts/validate_mod_weapon.sh` 自动装 `examples/mod-weapon` 探针记录 `local_player`/`lookup`/装备/截图；
+  它能验证加载/诊断，但不再代表当前功能上限。`lookup` 布局由 `content.register_weapon{layout="auto|direct|slot"}` 处理（真实 save 已验证 direct；slot 有夹具）。
+- 原生名称/数值/图标/模型/可获取均已实现；仍未覆盖的列表/风格/交易边界见 `RUNTIME-MODS-REGISTRY.md` §8。
 
 ## 8. 依赖、加载顺序与冲突管理
 

@@ -2,7 +2,7 @@
 
 > 最后整理：2026-12-25。这里是全项目文档的导航；**当前实现/测试数字以本页末尾快照和各权威文档为准**，历史文档已归档到
 > [`archive/`](archive/README.md)，不要按归档里的旧数字/旧计划判断现状。
-> 文档链接检查：`python3 tools/check_docs_links.py`（当前 72 文件、0 断链）。
+> 文档链接检查：`python3 tools/check_docs_links.py`（当前 73 文件、0 断链）。
 
 ## 1. 入门与构建
 
@@ -35,7 +35,7 @@
 | [RUNTIME-MODS-SHARED-STATE.md](RUNTIME-MODS-SHARED-STATE.md) | 宿主共享只读快照（`rm.shared_*`） |
 | [RUNTIME-MODS-M4-M5-REAL-PLAN.md](RUNTIME-MODS-M4-M5-REAL-PLAN.md)、[RUNTIME-MODS-ROADMAP-P5.md](RUNTIME-MODS-ROADMAP-P5.md) | M4/M5 实机计划与 P5 路线图 |
 | [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md) | **当前状态快照 + 逐轮变更记录**（含证据/测试/限制；历史细节向下查） |
-| [evidence/registry/](evidence/registry/)、[evidence/m4-3/](evidence/m4-3/) | 实机截图/日志证据（run99–run108 等） |
+| [evidence/README.md](evidence/README.md) | 实机证据索引（`evidence/registry/`、`evidence/m4-3/`，run90–run108） |
 | [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples/) | 可运行示例：`regdemo`（武器+风格+图标+gauge+setting）、`mod-weapon`、`model-shift`、`hud-panel` 等 |
 
 **权威顺序**：当前行为/API 以 `RUNTIME-MODS-REGISTRY.md`、`RUNTIME-MODS-MOD-SPEC.md`、`RUNTIME-MOD-AUTHORING.md`、
