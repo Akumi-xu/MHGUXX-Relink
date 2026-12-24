@@ -1340,6 +1340,44 @@ static int l_patch_remove(lua_State *L) {
     return 1;
 }
 
+static void push_nvn_draw(lua_State *L, const RmNvnDrawInfo *d) {
+    lua_newtable(L);
+    lua_pushinteger(L, (lua_Integer)d->generation); lua_setfield(L, -2, "generation");
+    lua_pushstring(L, d->what); lua_setfield(L, -2, "what");
+    lua_pushinteger(L, (lua_Integer)d->lr); lua_setfield(L, -2, "lr");
+    lua_pushinteger(L, (lua_Integer)d->count); lua_setfield(L, -2, "count");
+    lua_pushinteger(L, (lua_Integer)d->index_buffer); lua_setfield(L, -2, "index_buffer");
+    lua_pushinteger(L, (lua_Integer)d->vb_count); lua_setfield(L, -2, "vb_count");
+    lua_newtable(L);
+    for (int i = 0; i < (int)d->vb_count && i < 8; i++) {
+        lua_newtable(L);
+        lua_pushinteger(L, (lua_Integer)d->vb_addr[i]); lua_setfield(L, -2, "address");
+        lua_pushinteger(L, (lua_Integer)d->vb_size[i]); lua_setfield(L, -2, "size");
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "vb");
+}
+static int l_nvn_draws(lua_State *L) {
+    RmNvnDrawInfo ring[RM_NVN_DRAW_RING];
+    int max = 16;
+    if (lua_gettop(L) >= 1) {
+        lua_Integer n = luaL_checkinteger(L, 1);
+        if (n < 1 || n > RM_NVN_DRAW_RING) return api_err(L, "nvn_draws: n must be 1..16");
+        max = (int)n;
+    }
+    int n = rm_nvn_draws(ring, max);
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) { push_nvn_draw(L, &ring[i]); lua_rawseti(L, -2, i + 1); }
+    return 1;
+}
+
+static int l_nvn_draw(lua_State *L) {
+    RmNvnDrawInfo d;
+    if (!rm_nvn_draw_get(&d)) { lua_pushnil(L); return 1; }
+    push_nvn_draw(L, &d);
+    return 1;
+}
+
 static int l_guest_read_bytes(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer addr, len;
@@ -1487,6 +1525,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"call_skip", l_call_skip},
         {"guest_read_u32", l_guest_read_u32},
         {"guest_write_u32", l_guest_write_u32},
+        {"nvn_draw", l_nvn_draw},
+        {"nvn_draws", l_nvn_draws},
         {"guest_read_bytes", l_guest_read_bytes},
         {"guest_write_bytes", l_guest_write_bytes},
         {"patch_add", l_patch_add},

@@ -170,14 +170,58 @@
 
 ## 外部测试者模组兼容性（2026-12-24）
 
-- **Eden Browser 反馈：32 条扫描上限/扩展分页**（`GU-local-hub-pagination.md`）：宿主 `MAX_FOUND` 32 → **128**
+- **Eden Browser 反馈：32 条扫描上限/扩展分页**（`GU-local-hub-pagination.md`）：宿主 `MAX_FOUND` 32 → **255**
   （`LDN_SCAN_CAPACITY`），完整过滤结果与连接元数据保留；`scan_rows` 仍为实际复制给 GU 的行数（≤24）；新增只读快照
   API `ldn_scan_snapshot(LdnScanSnapshot*)`（`runtime/net/ldn_scan.h`，EXE 导出；`count`=完整结果、`rows`=GU 实收、
-  `entries` 只读 1224B/条）。`RyuScanCache` 保持 64/432B 以兼容 0.6.0；旧模组在 `nfound>32` 时自动退回原生列表不越界。
-  详见 [`EDEN-BROWSER-COMPAT.md`](EDEN-BROWSER-COMPAT.md)；`tools/check_host_symbols.py` 增查 `ldn_scan_snapshot` 导出。Windows artifact run `51573806385` 实测 **23/23 符号 + 9/9 导出 OK**（`found` RVA 0x19e1e30）；并给作者准备了 `scripts/real/eden-browser-0.6.0-scan128.patch`（bridge 用快照 API、pages `MAX_FOUND=128`）及本地构建包 `.work/edenbrowser-patched/EdenBrowser-0.6.0-scan128-win64.zip`（254,464 B，`rmod_check` 0/0），>32 实机待作者复测。
+  `entries` 只读 1224B/条）。`RyuScanCache` 前缀保持 432B，Ryu 缓存 64→128 以兼容 0.6.0；旧模组在 `nfound>32` 时自动退回原生列表不越界。
+  详见 [`EDEN-BROWSER-COMPAT.md`](EDEN-BROWSER-COMPAT.md)；`tools/check_host_symbols.py` 增查 `ldn_scan_snapshot` 导出。Windows artifact run `51573806385` 实测 **23/23 符号 + 9/9 导出 OK**（`found` RVA 0x19e1e30）；并给作者准备了 `scripts/real/eden-browser-0.6.0-scan255.patch`（bridge 用快照 API、pages `MAX_FOUND=128`）及本地构建包 `.work/edenbrowser-patched/EdenBrowser-0.6.0-scan255-win64.zip`（254,464 B，`rmod_check` 0/0），>32 实机待作者复测。
 
+- **Eden Browser 0.6.1（外部模组，不内置）**：作者 0.6.1 源码/包由玩家自行安装；Relink 不打包进启动器，仅保留宿主容量/快照/兼容
+  支持与参考补丁 `scripts/real/eden-browser-0.6.0-scan255.patch`。
 - **Eden Browser 0.6.0**（外部作者/测试者，纯原生 Runtime Mod，本地集会所扩展分页 + 来源标签 + F1 联机大厅）：
   用当前 `-I runtime` 头文件交叉编译通过（C+C++ 链接 253,440 B DLL），`rmod_check` 0/0；对 Windows CI artifact 的
   COFF 符号/导出检查 **23/23 + 8/8 通过**；宿主符号守卫 `tools/check_host_symbols.py` 已接入 Windows workflow。
   详见 [`EDEN-BROWSER-COMPAT.md`](EDEN-BROWSER-COMPAT.md)。约束：Windows EXE 不可 strip COFF 符号表；不要改
   `found`/`nfound`/`scan_rows`/`S`/`g_ops`/`g_ui_ops`/`L`/`g_jmu`/`room_*` 等名字与相关结构布局，改前先跑守卫。
+
+## M4-5 可获取（2026-12-24 目标轮 22）
+
+- 参考 `MHGU-MOD源码-最新版.zip` 的 `MHGU-Switch-Save-Editor`（存档装备箱 `base+0x62EE`、36B/格、`type|level<<5`/id），
+  在存档副本把当前 LS 0x67 的 box slot11 + worn 改为自定义 0x7f01：真实游戏读档 `local piece kind=14 id=0x7f01`（无内存 patch），
+  装备详情显示 **箱中太刀 7F01 / 777 / +88 / 25% / 2 孔**（run72 截图）。脚本 `scripts/real/save_custom_weapon.py`、模组
+  `scripts/real/mods/box-test/`、文档 `RUNTIME-MODS-SAVE-OBTAINABLE.md`。
+
+## Anime Toon 10.0.0-beta.2 兼容性审计（2026-12-24）
+
+- 外部 Windows 原生渲染 Runtime Mod（`hle_lookup_impl`/`hle_register` 接管 22 个 NVN 路由）；本仓库不打包/不内置。
+- 静态审计通过：当前宿主 `RM_NATIVE_API_VERSION 17`、`sizeof(RmHostApi)=992`，6 个新增指针位置与 Anime Toon 的 v17 分段拷贝
+  完全匹配；Windows artifact 导出 `hle_lookup_impl`/`hle_register`（已加入 `tools/check_host_symbols.py` 守卫 → 23/23 + 11/11）；
+  `main+0xB4570C` 序言 `E92D4FF0/E24DD024` 与生成的 `f_d4570c` 一致；与 `rm.nvn_draw` 转发共存。详见 `ANIME-TOON-COMPAT.md`。
+- 本机无 Zig 0.15.2 / Windows 游戏，未编译/实机跑该 DLL；作者 Windows 实测为准。
+- ABI 自动守卫：`tests/test_native_abi.c` + `make test-native-abi`（已入 `make ci`）锁定 v17 size/6 个插入偏移；
+  实测输出 `native-abi: v17 size=992 hit_context=168 call_next=176 shared_set=568 data_delete=600 guest_call_fp=904 guest_scan=912 OK`。
+
+## Native API 后续 ABI 兼容方案（2026-12-24）
+
+- 新增 [`RUNTIME-MODS-NATIVE-ABI-POLICY.md`](RUNTIME-MODS-NATIVE-ABI-POLICY.md)：v17 布局冻结；以后只允许末尾追加或独立导出；
+  v17/v13 兼容视图 + `native_abi_min/max` 协商；旧 mod 默认 v17；v18 候选能力（call origin、浮点参数/返回值、>8 参数
+  guest_call、多浮点返回、虚表/HUD）建议签名与 PR 拆分；含外部作者通知与每版检查清单。面向「凌光盾斧」迁移贡献者。
+
+## Native ABI 兼容基础设施落地（2026-12-24）
+
+- `runtime/mod_native.h`：`RM_NATIVE_ABI_MIN/MAX`、`RM_HOST_HAS_FIELD`、`rmod_abi_min/max` 导出约定（v17 布局未变）。
+- `runtime/runtime_mod.c`：v17(992B)/v13(944B) 兼容视图；`mod.ini native_abi_min/max` 或导出声明范围；未声明默认 v17→v13 回退；
+  无交集明确报错；日志 `[rm] <id>: native ABI vN (size=...)`。夹具 `tests/native_abi_mod.c`；实机 run78/79 验证 5 loaded/1 failed；
+  `make ci` 581 checks、valgrind 501/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
+
+## PR #5 合并 + 回退安全守卫（2026-12-24）
+
+- 合并 `Akumi-xu:feat/rm-native-abi` PR #5（merge commit `b4be746`）：`RM_HOST_HAS_FIELD` 增加 `version>=17` 版本前置
+  （v13 表用 v17 头不再误报 `hit_context`/`guest_call_fp` 可用）；`tests/native_abi_mod.c` 作为真实 native 夹具接入
+  `make test-runtime-mod`（13/17/113/117/118）；覆盖默认 v17、声明 v13、旧插件回退、范围限制/空洞/倒置、导出优先级、
+  仅 v18 被拒；通过 `host.frame` 调用表尾 `notify` 验证 v13/v17 槽位与上下文；新增 v13 偏移断言；`check_host_symbols.py`
+  增加 `runtime_mods_init/frame/shutdown` 导出守卫（14 exports）；CI Ubuntu 运行 `test-native-abi`。
+- 回应 PR 提出的 v17→v13 回退重复注册风险：`init_native` 增加 **注册状态守卫**（`native_registration_count`）：失败尝试若新增
+  hooks/events/settings/panels/patches/insns/conflicts/guest_alloc，**不再回退**，返回
+  `init failed after registering host state; not retrying older ABI ...`；只有干净失败才回退 v13。新增 mode 113 夹具
+  （未声明、v17 上先注册 event 再失败）验证不回退/无回调；`make ci` **581 checks** 双后端、valgrind **501/0**。

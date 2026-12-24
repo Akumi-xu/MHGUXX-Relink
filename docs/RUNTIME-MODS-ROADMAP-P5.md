@@ -2,7 +2,7 @@
 
 > **2026-12-24 外部测试者模组反馈**：Eden Browser 0.6.0 的本地分页受宿主 32 条扫描上限所限；已把 `MAX_FOUND` 提到 128、
 > 保留完整过滤/路由元数据、`scan_rows` 仍为 GU 实收行数，并新增只读快照 API `ldn_scan_snapshot`（`runtime/net/ldn_scan.h`）；
-> 旧 0.6.0 在 >32 时自动退回原生列表。已给作者准备 `scripts/real/eden-browser-0.6.0-scan128.patch` 与构建包（bridge 用快照、pages 128 槽）供 Windows 实机复测；详见 `EDEN-BROWSER-COMPAT.md`。
+> 旧 0.6.0 在 >32 时自动退回原生列表。已给作者准备 `scripts/real/eden-browser-0.6.0-scan255.patch` 与构建包（bridge 用快照、pages 128 槽）供 Windows 实机复测；详见 `EDEN-BROWSER-COMPAT.md`。
 >
 > **2026-12-24 外部测试者模组**：Eden Browser 0.6.0（基于原生 Runtime Mods API/COFF 符号动态解析）已做兼容性审计并接入宿主符号守卫 `tools/check_host_symbols.py`（Windows CI），见 [`EDEN-BROWSER-COMPAT.md`](EDEN-BROWSER-COMPAT.md)。
 >
@@ -107,3 +107,11 @@
    - 已提供 `scripts/hit_settle_csv.py`（把 `hit-settle-log` 的 `settle {...}` 行转 CSV，便于和反馈 `v014b_命中对照_23窗口.csv` 对齐）；模型调研见 `docs/RUNTIME-MODS-MODEL-HOOKS.md`。
    - 已提供只读日志示例 `sdk/runtime-mod/examples/hit-settle-log`，供项目方实机跑 `v014b_命中对照_23窗口.csv` 对照（settle_id/attack_instance_id/hit_index/ticks/hp_loss/attribution 等）。
 5. **P5-M5（2026-12-24 部分完成）**：模型 draw 回调（`game.model.draw` 及 before/after 别名）、模型实例/骨骼矩阵（`model.lua`：`parent/world/resource/joints/joint_count`，joint stride 0xa0、world +0x10）、draw 前后修改与恢复已实机验证（run34/run35）；`game.model.stage_draw` 已暴露；VB/IB 与自定义网格待做。
+
+> **2026-12-24**：Anime Toon 10.0.0-beta.2（外部原生渲染模组）兼容性审计：宿主 v17 ABI/导出/材料加载器序言均匹配；守卫新增
+> `hle_lookup_impl`/`hle_register` 导出检查（23/23 + 11/11）；详见 `ANIME-TOON-COMPAT.md`。其 `nvn.inc`/`sdk/observer.c` 作为
+> 后续 M5 自定义网格/着色与模型观察的参考；不打包/不内置。
+
+> **2026-12-24**：新增 `docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md`：v17 冻结、只追加/独立导出、v17/v13 兼容视图与
+> `native_abi_min/max` 协商；规划 call origin/浮点 call 参数与返回/>8 参数 guest_call/多浮点返回/虚表与 HUD 扩展；
+> 现有 Anime Toon/Eden 等外部模组默认继续拿 v17 视图，零风险。

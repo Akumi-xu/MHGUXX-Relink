@@ -88,7 +88,7 @@ JOINT_STRIDE = 0xa0, JOINT_WORLD = 0x10,
     `DrawArgs{effect,context,mesh,transform,color,light_gain,particle,volume,uv,mode}` 调 `C90380` 提交自定义模型粒子。
     这些是下一轮 VB/IB 读写与自定义网格的直接参考。
 
-- **Eden Browser 本地分页反馈（32 条上限）**：宿主 `MAX_FOUND` 32→128；`ldn_scan_snapshot` 只读快照 API（`runtime/net/ldn_scan.h`；
+- **Eden Browser 本地分页反馈（32 条上限）**：宿主 `MAX_FOUND` 32→255；`ldn_scan_snapshot` 只读快照 API（`runtime/net/ldn_scan.h`；
   `count` 完整过滤结果、`rows`=GU 实收 `scan_rows`、`entries` 只读、capacity 128）；旧 0.6.0 在 `nfound>32` 时自动回退；
   详见 `docs/EDEN-BROWSER-COMPAT.md`。
 
@@ -109,3 +109,21 @@ JOINT_STRIDE = 0xa0, JOINT_WORLD = 0x10,
     索引数据）。下一轮线索：mhgu-mods `weapon/model/parts.rs` 用 `0x152960(manager, job.key)` 取 mesh、`0x3071f8(part, mesh)`
     绑定、`0x21251c8` 资源缓存；`effects/vertices.rs` 的 `0xb0b26c`/`0xb0b2a8` 瞬时 VB 分配与 `3DE7C4` 预算、`C90B50` 帧戳
     （+0x2124120/+124）可作为写自定义网格的路线；Wilds `stake.c` 通过替换 w09.arc 离线换网格。
+
+## M5-4 NVN 层只读 VB/IB 追踪（2026-12-24，run56/57）
+
+- `runtime/nvn/cmdbuf.c` 在录制期维护 `NvnCmdBuf.vb_addr[8]/vb_size[8]` 影子（来自 `BindVertexBuffers`/`BindVertexBuffer`；
+  NVN 不单独绑定 index buffer，draw 调用直接带 index-buffer 地址）。新增 env **`MHGU_NVN_DRAW_VB=1`**（配合
+  `MHGU_NVN_DRAW_TRACE=1`）对每个不同 `(LR, index_buffer, VB0, VB1)` 记录一次：
+  `[nvndraw-vb] #n what lr=... ib=... count=... vb0=addr:size vb1=addr:size`（最多 64 组；`#n` 为该帧/会话 draw 序号）。
+- 实机 run57（任务 101 加载期）示例：
+  - UI 顶点数组：`#1 arrays lr=00dc0150 ib=0x1ffeb0 count=4 vb0=0x6f4e01b0:2096816`；
+  - 模型/网格：`#3952 elements-basevertex lr=00dc03a0 ib=0x6fea0060 count=118 vb0=0x6fe10120:524096`，
+    随后 `ib=0x6fea014c count=28 vb0=0x6fe10900:522080`、`ib=0x6fea0184 count=28 vb0=0x6fe10b40:521504` 等。
+  - 说明：这些是**录制期 NVN 绑定/参数地址**（guest 地址，0x6f… 区），与模型资源的 `+0x8c/+0x90/+0x9c` 计数分开；下一步可在
+    同一 draw 上读取 VB/IB 内存（`rm.guest_read_bytes` 或 host 侧）并与 `f_dbe9c8` 内的模型调用关联，进而暴露给 mods 做
+    VB/IB 读写（M5-4）。目前只是调试日志，不是对外 API。
+
+- **M5-4 只读/可写 API 落地（目标轮 18，run62/63）**：`cmdbuf.c` draw 录制 → `rm_nvn_draw_note`（last + 16 环）→ Lua
+  `rm.nvn_draw()`/`rm.nvn_draws(n)`；实机模型 draw `elements-basevertex lr=dc03a0 count=118 ib=0x6fd20060 vb=8`，`guest_read_bytes`
+  读出索引 `0000010002000300...` 与顶点浮点 `-64.0f...`；相同字节写回 `guest_write_bytes` 再读一致（安全写验证）；无头 **581 checks**。

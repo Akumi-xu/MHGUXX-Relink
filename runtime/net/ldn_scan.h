@@ -18,7 +18,7 @@ extern "C" {
 #endif
 
 #define LDN_SCAN_SNAPSHOT_VERSION 1u
-#define LDN_SCAN_CAPACITY 128u       // host result slots (was 32; fits >3 pages even with Hunter Search/full rooms)
+#define LDN_SCAN_CAPACITY 255u       // host result slots (was 32 -> 128 -> 255: GU's menu item count is a byte)
 #define LDN_SCAN_INFO_SIZE 0x480u    // NETINFO_SIZE / RYU_NETINFO
 #define LDN_SCAN_CODE_MAX 9u         // session code (8 chars + NUL)
 
@@ -37,7 +37,7 @@ typedef struct LdnScanEntry {
 typedef struct LdnScanSnapshot {
     uint32_t version;                // LDN_SCAN_SNAPSHOT_VERSION
     uint32_t entry_size;             // sizeof(LdnScanEntry) (1224)
-    uint32_t capacity;               // LDN_SCAN_CAPACITY (128)
+    uint32_t capacity;               // LDN_SCAN_CAPACITY (255)
     uint32_t reserved;
     int count;                       // filtered results in the snapshot (<= capacity)
     int rows;                        // how many of them were copied into GU's scan list (scan_rows, <= 24)

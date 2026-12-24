@@ -67,18 +67,52 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4 kind7/GS 自定义数值修复（目标轮 28，run85–88）**：根因单行 `stats` 只追加 1 行、UI 按 piece level 直接索引 `start+level`
+  不夹取 → level2 读越界 0；`content.lua` 现对单表 `stats` 按 base 等级数（`r8(obj+0x0d)+1`）重复；实机 run88 GS kind7
+  显示 **LV3/777/会心25%/防御+88/2孔**（run87 3 行 level0 亦通过）；LS 3 行逻辑不变。M4-3 图标仍未完成。
+- **M4-3 图标（目标轮 26，run80–82）**：GS 路径 `f_c4fb58` 应用 GS rect 到多个元素，但改 GS→class1/LS rect 后可见图标仍为 GS →
+  `f_c4fb58` UV 也不是可见装备图标来源；图标由 class 经独立绘制/贴图路径决定，仍未定位/替换。`register_weapon{kind=7,base_id=1}`
+  自定义名可显示，但 kind7 的 stats 扩展未生效（攻击 0），待后续修正。
+- **Native ABI 兼容基础设施（2026-12-24）**：`RmHostApi` v17 冻结；宿主提供 v17(992B)/v13(944B) 视图 + `native_abi_min/max`
+  声明（manifest/导出）+ 未声明 v17→v13 回退 + 无交集明确报错；`tests/native_abi_mod.c` 夹具实机 run78/79：v13/v17/默认/v13-legacy
+  全部加载、v18-only 明确拒绝（5 loaded, 1 failed）；`make ci` 551、valgrind 501/0。详见 `RUNTIME-MODS-NATIVE-ABI-POLICY.md`。
+- **M4-3 图标（目标轮 23，run73）**：hook `f_76104c`/`f_74700c`：LS 流程 `f_76104c` 未被调用；`f_74700c` 是颜色 setter（r3=ARGB），
+  非图标纹理；`icon_set kind=4 value=7` 仍只有一次。可见图标 texture/UV 仍未捕获（GS 流程走 `f_76e810` 的 `r5!=0x16` 分支），
+  下一轮对比 LS vs GS 的 `f_76e810/f_760e90/f_74700c` 调用差异或走 ARC 资源路线。
+- **Anime Toon 10.0.0-beta.2 兼容性审计（2026-12-24）**：外部原生渲染模组（22 NVN 路由）；当前宿主 v17 ABI（992B，6 个新增指针
+  位置匹配）、导出 `hle_lookup_impl`/`hle_register`（守卫 23/23 + 11/11）、`f_d4570c` 序言匹配；未本地编译/实机；不打包。
+  详见 `ANIME-TOON-COMPAT.md`。对 M5 参考：`hle_register` 路由接管 + `sdk/observer.c` 扩展观察接口。
+  **ABI 守卫**：`tests/test_native_abi.c`/`make test-native-abi` 加入 `make ci`（v17 size=992、6 个插入偏移 static assert）。
+- **M4-5 可获取（目标轮 22，run69–72）**：按 MHGU-Switch-Save-Editor 存档格式，把存档副本的 LS 0x67 当前装备箱条目（box slot11
+  +0x647A）与 worn +0x110 改为自定义 0x7f01；真实游戏读档后 `local piece id=0x7f01`（无内存 patch），装备详情显示
+  箱中太刀 7F01/777/88/25%/2 孔（run72 截图）。脚本 `scripts/real/save_custom_weapon.py`、探针 `scripts/real/mods/box-test`、
+  文档 `RUNTIME-MODS-SAVE-OBTAINABLE.md`。参考 `MHGU-MOD源码-最新版.zip` 的 Save Editor、外观工具12.3、kat-equipment-switch 等。
+- **M4-3 图标（目标轮 21，run68）**：`icon_set` BEFORE 改 kind=17/4 value7→0 均未改变可见装备图标 → 可见图标不走
+  `icon_set/icon_rect/f_c4fb58` 的可见路径；结合 run67（改 class 会换图标），下一步沿 `f_76e810` / `f_76104c`（class 查表 `0x12de134`）
+  或其绘制元素定位真正贴图/UV。
+- **M4-3 图标基线（目标轮 20，run67）**：patch equipped piece 为 GS（kind7→0/id1）后装备详情显示“贝鲁纳大剑”+白色大剑图标，证明
+  可见图标按 class 动态更新；之前改 icon_set/icon_rect/f_c4fb58 未变可见图标 → 可见图标绘制在 `f_76e810`/其 callee 或另一 UI 元素，
+  下一步沿名称行定位真正 texture/UV。探针 `scripts/real/mods/gs-test`。
+- **M5 stage_draw 独立实机（目标轮 19，run64）**：`game.model.stage_draw` BEFORE/AFTER 对 stage 模型（`stage\v06\...` 等，parent=0、
+  joints=0、resource 有效）成对触发（run64 286/286）；与 `game.model.draw` 独立。探针 `scripts/real/mods/stage-probe`。
+  M4 图标：run65 改 `f_c4fb58` rect（LS→GS）命中 element 但可见图标未变，替换仍未证。
+- **M5-4 VB/IB 读写 API 实机（目标轮 18，run62/63）**：`rm.nvn_draw()`/`rm.nvn_draws(n)` 暴露最近 16 次 NVN draw 的
+  `index_buffer`/`vb{address,size}`（`cmdbuf.c` 绑定影子 + RAM 环）；实机读到模型 draw `elements-basevertex count=118/376` 的索引
+  `0000010002000300...` 与顶点 `-64.0f...`；`guest_write_bytes` 写回相同字节后读回一致；无头 **581 checks**、valgrind **501/0**；探针
+  `scripts/real/mods/nvn-read`。
+- **M5-4 NVN VB/IB 只读追踪（目标轮 17，run56/57）**：`cmdbuf.c` 增 `NvnCmdBuf.vb_addr/vb_size` 影子 + `MHGU_NVN_DRAW_VB=1`；run57 记录 UI/模型 draw 的 `(LR, ib, count, vb0, vb1)`（模型：`elements-basevertex` count=118 ib=0x6fea0060 vb0=0x6fe10120:524096）；为调试日志，下一步关联模型 draw 并暴露读写接口。
 - **M4-3 图标调用链（目标轮 16，run54/55）**：`icon_rect` 仅由 `icon_set`(0x76e6a8, caller 0x76e6dc) 调用；流程
   `icon_set(ui,slot,element,kind,value)` → `icon_rect` → `f_746f84(ui+0x24,slot,element,rect)`；装备详情调用 `kind=4 value=7`（ui=0xc3c5b00, slot=6, element=2），菜单 `kind=17 value=0..8`。
   在 icon_rect 或 icon_set BEFORE 改 value7→0 后，截图可见图标仍为 LS → 可见图标不是该调用设置的（或缓存/另一 widget）；实机替换未证，下一步 hook `f_746f84`/调用者或直接改 UI UV/纹理。
 - **M4-3 图标（目标轮 15，run53）**：确认 `icon_rect kind=4` 图集公式 x=class*28、y=324..352（class0→0..28，class7→196..224）；
   但 BEFORE 把 class7 改为 class0 后装备详情可见图标仍为 LS → 可见图标不直接消费该调用（或走 icon_set/缓存）；需改追 `icon_set`/装备详情绘制路径，实机替换仍未证。
 - **M4-3 图标钩子实机观测（目标轮 14，run51/52）**：`game.equip.icon_rect` 真实调用：菜单 `kind=17`(value 0..8, 32×32)、`kind=10/9/0`；装备详情武器图标为 `kind=4, value=7` → rect `196,324..224,352`（LS）。尝试平移 rect 后截图未见明确不同图标，实机“替换武器图标”仍待用另一 class 的 rect 对照验证。
-- **Eden Browser scan128 补丁（目标轮 13）**：`scripts/real/eden-browser-0.6.0-scan128.patch`（117 行）：bridge 改用 `ldn_scan_snapshot`（`rows`/`count`/`entries`，旧 COFF 回退），pages `MAX_FOUND=128`/截断；用当前 `-I runtime` 交叉编译 DLL 254,464 B、`rmod_check` 0/0；Windows artifact `51573806385` 符号守卫 23/23+9/9 OK；>32 实机待作者复测。
+- **Eden Browser scan255 补丁（目标轮 13）**：`scripts/real/eden-browser-0.6.0-scan255.patch`（117 行）：bridge 改用 `ldn_scan_snapshot`（`rows`/`count`/`entries`，旧 COFF 回退），pages `MAX_FOUND=128`/截断；用当前 `-I runtime` 交叉编译 DLL 254,464 B、`rmod_check` 0/0；Windows artifact `51573806385` 符号守卫 23/23+9/9 OK；>32 实机待作者复测。
 - **M5-4 资源字段（目标轮 12，run49/50）**：实机 dump 武器/猎人模型 resource：`+0x8c/+0x90/+0x9c`（Wilds 用作 nv/ni/vb 标签）及 `+0x88/+0x94/+0x98`、`+0x74` draw 对象、`+0x7c` transform；`model.lua context` 暴露 `resource_info`/`res_*`；无头 **546 checks**。真正 VB/IB 地址/对象仍未定位（下一轮按 mhgu-mods `0x152960`/`0x3071f8`、瞬时 VB 分配 `0xb0b26c`/`0xb0b2a8` 追）。
-- **Eden Browser 反馈处理（32 条扫描上限，2026-12-24）**：`runtime/net/ldn.c` `MAX_FOUND` 32→128（`LDN_SCAN_CAPACITY`）；
+- **Eden Browser 反馈处理（32 条扫描上限，2026-12-24）**：`runtime/net/ldn.c` `MAX_FOUND` 32→255（`LDN_SCAN_CAPACITY`）；
   `found[]` 保留完整过滤结果与连接元数据，`scan_rows` 仍为实际复制给 GU 的行数（≤24）；新增 `runtime/net/ldn_scan.h`
-  + 导出 `ldn_scan_snapshot(LdnScanSnapshot*)`（version/entry_size=1224/capacity=128/count/rows/entries 只读）。
-  `RyuScanCache` 保持 64/432B 兼容 0.6.0；旧模组 `nfound>32` 自动退回原生列表；新模组按 `count/capacity` 动态溢出存储。
+  + 导出 `ldn_scan_snapshot(LdnScanSnapshot*)`（version/entry_size=1224/capacity=255/count/rows/entries 只读）。
+  `RyuScanCache` 前缀保持 432B 兼容 0.6.0，Ryu 扫描缓存 64→128（`server_of_hi` 追加）；旧模组 `nfound>32` 自动退回原生列表；新模组按 `count/capacity` 动态溢出存储。
   `tools/check_host_symbols.py` 增导出检查；Linux 构建通过 + 编译期布局断言；>32 条实机分页待外部 Windows 复测。
 - **M4-1 完整数值/自定义 stats 实机通过（目标轮 12，run43-47）**：参考 `super-wzk/mhgu-mods` 的 base/level 表布局，实机确认
   sEquipData 槽位（LS class7→槽26/40）、base 行 40B（+8 model、+0xa srqr、+0xd max level、+0xf rarity、+0x10 price、+0x15 element、

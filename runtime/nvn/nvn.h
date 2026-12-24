@@ -128,6 +128,9 @@ typedef struct {
     int ovf;
     bool in_ovf;
     uint64_t game_size, game_used;
+    // Shadow of the currently bound vertex buffers at recording time (M5-4 read-only VB/IB tracing; not used by the
+    // executor). Draw calls pass the index-buffer address directly. Only read by MHGU_NVN_DRAW_TRACE / _VB.
+    uint64_t vb_addr[8], vb_size[8];
 } NvnCmdBuf;
 
 // Records live in the game's command memory (guest addresses), or past it in the port's own extra room: there an

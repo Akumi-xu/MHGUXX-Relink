@@ -103,7 +103,7 @@
      RESULTS = 0xda84f0, INIT_NETWORK = 0x155287c, LOAD_NETWORK = 0x1552e74,
      ROW_SIZE = 0x21c, NETWORK_SIZE = 0xb58, INFO_SIZE = 0x480,
 -    MAX_FOUND = 32, NATIVE_HUBS = 18
-+    MAX_FOUND = 128, NATIVE_HUBS = 18
++    MAX_FOUND = 255, NATIVE_HUBS = 18
  };
  static uint32_t owner, records[MAX_FOUND];
  static int native_count, extra_count;
@@ -111,7 +111,7 @@
      uint32_t net, options, hunters, results = 0;
      int given;
      int count = scan_size(&given);
-+    if (count > MAX_FOUND) count = MAX_FOUND;  // host capacity may grow; userspace record slots are 128
++    if (count > MAX_FOUND) count = MAX_FOUND;  // host capacity may grow; userspace record slots are 255
      if (count <= NATIVE_HUBS || api->call_arg(api,call,0,&net) ||
          api->call_arg(api,call,1,&options) || api->call_arg(api,call,2,&hunters) || hunters ||
          api->guest_call(api,RESULTS,&net,1,&results) || !results) return;

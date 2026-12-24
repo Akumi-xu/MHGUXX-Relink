@@ -76,6 +76,25 @@ void runtime_mods_events_emit(const char *name, double dt);
 int runtime_mods_events_drain(void);
 void runtime_mods_notify(const char *title, const char *text);
 
+// Last NVN draw seen at recording time (M5-4 read-only VB/IB introspection; cmdbuf.c -> runtime_mod.c -> rm.nvn_draw).
+// Addresses are guest NVNbufferAddress values; mods can read/write them through rm.guest_read_bytes/guest_write_bytes
+// when the address is mapped. RAM-only, not persisted.
+typedef struct RmNvnDrawInfo {
+    uint32_t generation;      // 0: no draw seen yet
+    char what[24];            // arrays / elements / elements-basevertex / ...
+    uint32_t lr;              // guest return address of the draw call
+    uint32_t count;           // vertex/index count argument
+    uint64_t index_buffer;    // NVNbufferAddress passed to an elements draw (0 for arrays)
+    uint32_t vb_count;        // number of bound vertex buffers recorded (0..8)
+    uint64_t vb_addr[8], vb_size[8];
+} RmNvnDrawInfo;
+void rm_nvn_draw_note(const char *what, uint32_t lr, uint32_t count, uint64_t index_buffer,
+                      const uint64_t *vb_addr, const uint64_t *vb_size, int vb_count);
+int rm_nvn_draw_get(RmNvnDrawInfo *out);  // 1 when a draw was seen; out->generation identifies the draw
+#define RM_NVN_DRAW_RING 16
+int rm_nvn_draws(RmNvnDrawInfo *out, int max);  // newest-first ring copy; returns count (0..min(max,16))
+void rm_nvn_draw_clear(void);
+
 // Introspection for tests/logs.
 int runtime_mods_loaded_count(void);
 const char *runtime_mods_loaded_id(int index);  // load order; NULL if out of range

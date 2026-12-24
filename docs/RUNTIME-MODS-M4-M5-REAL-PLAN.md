@@ -87,3 +87,13 @@ class=7）和启动器（`~/.local/share/applications/mhguxx-relink.desktop` →
 - 每个子项：真实 save 实机证据（`log.txt` + 截图 + 探针输出）放 `.work/p5-real/runN/`；代码+无头测试进仓库并跑
   `make ci`（当前 517 checks）+ `make leak-runtime-mod`；Windows 工作流按需复验；文档更新
   `RUNTIME-MODS-ROADMAP-P5.md`/`RUNTIME-MODS-MODEL-HOOKS.md`/教程。
+
+## 目标轮 24（2026-12-24，收尾核验）
+
+- **M4-3 图标**追加：`fntrace` 76e6a8（icon_set）显示菜单/列表期 caller 0x8b9198/0x8b91b8/…（UI 构建），装备打开阶段
+  500 次上限内最后 caller 为 0x75069c（列表/图标渲染）；`icon_set kind=4 value=7` 仍只有一次（ui=0xc3b69f0, slot=6, element=2）。
+  经 run53/55/65/68/73/74/75 反复验证：修改 `icon_set`/`icon_rect`/`f_c4fb58`/`f_74700c` 均不改变装备详情可见图标；
+  切换 equipped piece class（7→0）则可见图标从 LS 变 GS（run67）→ 可见图标由 class 经另一条绘制/贴图路径决定，
+  **本轮未能定位/完成可见图标替换**，保留为唯一 M4 未完成项（诚实记录；已定位的偏移/钩子与负结果见上）。
+- **最终核验**：`make ci` 通过（native-abi v17 守卫、581 checks 双后端、hit-settle 7 checks）；valgrind 501/0；
+  `make test-rmod-sdk` 通过；M4/M5 已实机项、探针、截图/日志路径见各文档与本文件。

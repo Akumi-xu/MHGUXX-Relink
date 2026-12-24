@@ -46,7 +46,7 @@ Ryujinx 前面；数组满时 `ryu_scan` 被跳过，剩几个空位就只收几
 
 ### 宿主改动
 
-- **`MAX_FOUND` 32 → 128**（`runtime/net/ldn_scan.h` 的 `LDN_SCAN_CAPACITY`）：`found[]` 现在保留最多 128 个过滤后的结果
+- **`MAX_FOUND` 32 → 255 → **255****（`runtime/net/ldn_scan.h` 的 `LDN_SCAN_CAPACITY`）：`found[]` 现在保留最多 128 个过滤后的结果
   （邀请/LAN、hub server、suyu room、Ryujinx 依次填入；`ryu_scan` 仍填剩余容量）。`nfound` 可达 128，`connect_network`
   在全部 128 条中按 BSSID 匹配，加入用的 `ryu/room/hub/code/address/session` 元数据完整保留。
 - **`scan_rows` 语义不变**：仍是本次实际复制进 GU 扫描缓冲的行数（GU 的 `max` 通常 24；`k` 最大值 24）。`found` 完整列表与
@@ -87,16 +87,16 @@ if (snapshot && snapshot(&s) == 0) {
     // entries[i] is read-only LdnScanEntry (same 1224-byte layout as old FoundNetwork); copy fields you keep
 } else { /* old path: found/nfound with <=32 guard */ }
 ```
-### 已提供 0.6.0-scan128 参考补丁/构建（2026-12-24）
+### 已提供 0.6.0-scan255 参考补丁/构建（2026-12-24）
 
-- 补丁：`scripts/real/eden-browser-0.6.0-scan128.patch`（117 行，含 CRLF；在 `EdenBrowser-0.6.0` 源根目录
+- 补丁：`scripts/real/eden-browser-0.6.0-scan255.patch`（117 行，含 CRLF；在 `EdenBrowser-0.6.0` 源根目录
   `patch -p1 < ...` 或照它改 `source/bridge.cpp` + `source/pages.c`；`source/symbols.h` 无需改）。
 - 改动：`bridge.cpp` 包含 `net/ldn_scan.h`，`bind_host` 用 `GetProcAddress` 解析 `ldn_scan_snapshot`；`scan_size` 用
   `snapshot.rows` 作 `given`、`snapshot.count` 作完整计数（`rows==24` 时返回 count，否则返回 rows；无导出时走旧 COFF 回退）；
   `scan_info`/`row_source` 直接读 `snapshot.entries`（`LdnScanEntry`，1224B/info@67，与旧 `FoundNetwork` 同布局）；`pages.c`
-  `MAX_FOUND` 32→128、`records[128]`、`extend` 里 `count` 超过 `MAX_FOUND` 时截断。
+  `MAX_FOUND` 32→255、`records[255]`、`extend` 里 `count` 超过 `MAX_FOUND` 时截断。
 - 已构建：`x86_64-w64-mingw32-gcc/g++ -I<Relink>/runtime` 交叉编译通过（`eden-browser.dll` 254,464 B；`rmod_check` 0/0；
-  `strings` 含 `ldn_scan_snapshot`）；包在 `.work/edenbrowser-patched/EdenBrowser-0.6.0-scan128-win64.zip`（本地产物，未入库）。
+  `strings` 含 `ldn_scan_snapshot`）；包在 `.work/edenbrowser-patched/EdenBrowser-0.6.0-scan255-win64.zip`（本地产物，未入库）。
 - 未做：本机无法运行 Windows 游戏/DLL；**>32 条实机分页（5/6+ 页、翻页、加入、刷新回退）需作者用此 DLL 在 Windows 实测**；
   若发现 `ldn_scan_snapshot` 缺失/版本不符会回退旧路径（原生 3 页）。原始 0.6.0 包完全保留在 `.work/edenbrowser/src`。
 
@@ -119,3 +119,31 @@ if (snapshot && snapshot(&s) == 0) {
 - 该模组协议层依赖 Relink 的 LDN 扫描缓存/连接元数据（现上限 128；`ryuldn.c` 的 `S` 仍 64、`room_start` 钩子不变）；如果将来
   改 `FoundEntry`/`LdnScanEntry`、`ryuldn.c` 的 `S`、`room_start` 钩子或 `ldn_scan_snapshot` 语义，需要同步通知测试者更新其
   `symbols.h`/`bridge.cpp` 并升快照版本。
+
+### 仍存在的限制 / 本轮继续提升（2026-12-24 目标轮 18）
+
+作者更新文档列出的上游上限（Relink Hub 24 / Ryujinx LDN 64 / 聚合缓存 128）已继续处理：
+
+- **Relink Hub**：客户端 `LOBBY_LIST_MAX` 24 → **128**（能接收更大的 LIST/HUBS5 应答）；`server/original/server.go` 默认仍是
+  `ListMax=18 + ListSearchMax=6 = 24`（保证 24 个 hub 各带 `modsMax=1024` 的列表仍 ≤ 64KB 帧；`go test ./...` 通过），
+  但 `writeHubs` 新增 **60KB 应答裁剪**（按条目字节数截尾），自建服务器可把 `-list-max/-list-search-max` 调高，
+  客户端最多接收 128 条；默认 24 是 64KB 帧 + 每 hub 最大 mod 列表下的保守默认值，不是客户端硬上限。
+- **Ryujinx LDN**：`SCAN_MAX` 64 → **128**（每服务器缓存/返回结果）；`ryuldn.c` 的 `S` 在 **前 432 字节保留旧
+  `RyuScanCache` 布局**（`server_of[64]/n/down_until[4]` 偏移不变），超出 64 的 `server_of_hi[64]` 追加在其后 →
+  Eden Browser 0.6.0 的 `sizeof(RyuScanCache)==432` 符号检查仍通过、旧 DLL 可继续加载；`ryu_scan` 返回上限 128。
+- **聚合扫描缓存**：`LDN_SCAN_CAPACITY` 128 → **255**（GU 菜单项计数是 u8，255 为安全最大值）；`found[255]`、
+  `LdnScanSnapshot.capacity=255`；`scan_rows` 仍只表示实际复制给 GU 的行数（≤24）。0.6.0 旧版在 `nfound>32` 仍自动退回原生列表。
+- 补丁/构建更新为 **scan255**：`scripts/real/eden-browser-0.6.0-scan255.patch`（117 行，`pages.c` `MAX_FOUND=255`）、
+  `.work/edenbrowser-patched/EdenBrowser-0.6.0-scan255-win64.zip`（DLL 254,464 B、`rmod_check` 0/0）；旧 scan128 补丁已移除。
+- 验证：Linux `make -j8` 通过（含 `LdnScanEntry` 布局 static_assert）；`server/original go test ./...` **ok**；`make ci`/leak/SDK 见下；
+  Windows artifact 需重新构建后由 `check_host_symbols.py` 验证（`found` 容量 255，符号/导出不变）。
+- 仍需作者实机：Windows 上用 scan255 DLL 验证 >32 条（直到 255）分页、翻页、加入；Ryu 单服务器 >64 条的真实多服务器场景。
+
+### 关于 Eden Browser 0.6.1（2026-12-24 修正）
+
+- 0.6.1 是**外部作者的 Runtime Mod**，由玩家自行放入 `runtime_mods/eden-browser/` 并在 `enabled.txt` 启用；Relink 仓库
+  **不打包、不内置、不自动启用**它（`extras/eden-browser/`、`dist.py` 随包、`runtime_mods_init` 自动启用、Makefile 目标均已撤销）。
+- 宿主侧保留对 0.6.1 的兼容支持：聚合容量 255、`ldn_scan_snapshot` 快照 API、Ryu 缓存 128（前 432B 保留旧 `RyuScanCache`
+  前缀）、Hub 客户端 128、服务端 60KB 应答裁剪与可配置 `-list-max/-list-search-max`（默认 18+6=24）。作者 0.6.1 的
+  `pages.c` 溢出表 128 条（实测 128 模拟集会所→22 页）；`scripts/real/eden-browser-0.6.0-scan255.patch` 仅作参考补丁保留，
+  不在启动器/发行包内。

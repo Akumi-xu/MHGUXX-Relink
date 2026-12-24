@@ -763,6 +763,22 @@ static const char *LUA_CONTENT_STATS =
     "local hi = content.weapon_stats(14, 1, 99); rm.guest_write_u32(0x10000378, hi and hi.attack or 0)\n"
     "local bad = content.weapon_stats(14, 9, 0); rm.guest_write_u32(0x1000037c, bad == nil and 1 or 0)\n";
 
+static const char *LUA_NVN_DRAW =
+    "local d = rm.nvn_draw()\n"
+    "if d then\n"
+    "  rm.guest_write_u32(0x10000a00, d.generation)\n"
+    "  rm.guest_write_u32(0x10000a04, d.lr)\n"
+    "  rm.guest_write_u32(0x10000a08, d.count)\n"
+    "  rm.guest_write_u32(0x10000a0c, d.vb_count)\n"
+    "  rm.guest_write_u32(0x10000a10, d.index_buffer & 0xffffffff)\n"
+    "  rm.guest_write_u32(0x10000a14, d.vb[2] and (d.vb[2].address & 0xffffffff) or 0)\n"
+    "  rm.guest_write_u32(0x10000a18, d.vb[2] and d.vb[2].size or 0)\n"
+    "  rm.guest_write_u32(0x10000a1c, #d.what)\n"
+    "  local r = rm.nvn_draws(16)\n"
+    "  rm.guest_write_u32(0x10000a20, #r)\n"
+    "  rm.guest_write_u32(0x10000a24, r[1] and r[1].count or 0)\n"
+    "else rm.guest_write_u32(0x10000a00, 0xffffffff) end\n";
+
 static const char *LUA_MODEL_POINT =
     "local model = assert(load(rm.asset_read('lib/model.lua')))()\n"
     "local saved = {}\n"
@@ -1264,6 +1280,42 @@ static void test_dependencies(void) {
         CHECK(strstr(runtime_mods_last_init_error(), "requires dep-lib ^3.0.0, found 2.1.0") != NULL);
         stop();
     }
+}
+
+static void abi_case(int mode, const char *bounds, const char *expected) {
+#ifdef _WIN32
+    const char *ext = "dll";
+#else
+    const char *ext = "so";
+#endif
+    char extra[512];
+    snprintf(extra, sizeof extra, "kind = native\nnative = abi-%d.%s\n%s\n", mode, ext, bounds);
+    mod("native-test", extra, "");
+    const char *ids[] = {"native-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == !!expected);
+    CHECK(runtime_mods_failed_count() == !expected);
+    g_notify_count = 0;
+    runtime_mods_frame(0.016f);
+    if (expected) {
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "abi") && !strcmp(g_notice_text, expected));
+    } else {
+        CHECK(g_notify_count == 0);
+    }
+    stop();
+}
+
+static void test_native_views(void) {
+    abi_case(17, "", "17");
+    abi_case(17, "native_abi_min=13\nnative_abi_max=18", "17");
+    abi_case(13, "native_abi_max=13", "13");
+    abi_case(13, "", "13");  // legacy v17 rejection followed by v13
+    abi_case(113, "", NULL);  // ...but never when the failed v17 attempt registered host state (no duplicate hooks)
+    abi_case(13, "native_abi_min=17", NULL);
+    abi_case(17, "native_abi_min=14\nnative_abi_max=16", NULL);
+    abi_case(17, "native_abi_min=17\nnative_abi_max=13", NULL);
+    abi_case(117, "native_abi_min=13\nnative_abi_max=13", "17");
+    abi_case(118, "native_abi_min=17\nnative_abi_max=17", NULL);
 }
 
 static void test_native(void) {
@@ -2427,6 +2479,27 @@ static void test_model_points(void) {
     stop();
 }
 
+static void test_nvn_draw_api(void) {
+    printf("\n== P5 M5-4 NVN draw snapshot: rm.nvn_draw() exposes index/vertex buffer addresses ==\n");
+    memset(G2H(0x10000a00), 0, 0x20);
+    uint64_t va[8] = {0}, vs[8] = {0};
+    va[0] = 0x6FE10120ULL; vs[0] = 524096; va[1] = 0x6FE10900ULL; vs[1] = 522080;
+    rm_nvn_draw_note("elements-basevertex", 0xDC03A0u, 118, 0x6FEA0060ULL, va, vs, 2);
+    rm_nvn_draw_note("elements-basevertex", 0xDC03A0u, 376, 0x6FD20884ULL, va, vs, 2);
+    const char *ids[] = {"nvn-draw-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    printf("nvn-draw: gen=%u lr=%x count=%u vbc=%u ib=%x vb2=%x/%u whatlen=%u ring=%u top=%u\n",
+           LD32(0x10000a00), LD32(0x10000a04), LD32(0x10000a08), LD32(0x10000a0c),
+           LD32(0x10000a10), LD32(0x10000a14), LD32(0x10000a18), LD32(0x10000a1c), LD32(0x10000a20), LD32(0x10000a24));
+    CHECK(LD32(0x10000a00) == 2 && LD32(0x10000a04) == 0xDC03A0u && LD32(0x10000a08) == 376 && LD32(0x10000a0c) == 2);
+    CHECK(LD32(0x10000a10) == 0x6FD20884u && LD32(0x10000a14) == 0x6FE10900u && LD32(0x10000a18) == 522080 && LD32(0x10000a1c) == 19);
+    CHECK(LD32(0x10000a20) == 2 && LD32(0x10000a24) == 376);
+    CHECK(runtime_mods_error_count("nvn-draw-test") == 0);
+    stop();
+    rm_nvn_draw_clear();
+}
+
 static void test_icon_hook(void) {
     printf("\n== P5 M4 icon hook: game.equip.icon_rect (0x760918) AFTER rewrites rect for custom weapon class ==\n");
     const char *ids[] = {"icon-rect-test"};
@@ -2913,6 +2986,7 @@ int main(int argc, char **argv) {
     mod("hit-apply-test", "", LUA_HIT_APPLY);
     mod("content-name-test", "", LUA_CONTENT_NAME);
     mod("model-point-test", "", LUA_MODEL_POINT);
+    mod("nvn-draw-test", "", LUA_NVN_DRAW);
     mod("content-stats-test", "", LUA_CONTENT_STATS);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
@@ -2955,6 +3029,7 @@ int main(int argc, char **argv) {
     test_short_replace_errors();
     test_init_failures();
     test_dependencies();
+    test_native_views();
     test_native();
     test_setting_types();
     test_addr_hooks();
@@ -2969,6 +3044,7 @@ int main(int argc, char **argv) {
     test_content_name_override();
     test_content_weapon_stats();
     test_model_points();
+    test_nvn_draw_api();
     test_icon_hook();
     test_shared_api();
     test_snapshot_helper();

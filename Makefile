@@ -419,6 +419,16 @@ test-engine-modules: $(LIB_STAMPS)
 .PHONY: test-runtime-mod
 test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit
+	@for mode in 13 17 113 117 118; do \
+	    case $$mode in \
+	        13) defs="-DEXPECT_ABI=13 -DEXPECT_SIZE=944" ;; \
+	        113) defs="-DEXPECT_ABI=13 -DEXPECT_SIZE=944 -DREGISTER_BEFORE_FAIL=1" ;; \
+	        17) defs="-DEXPECT_ABI=17 -DEXPECT_SIZE=992" ;; \
+	        117|118) v=$$((mode - 100)); defs="-DABI_MIN=$$v -DABI_MAX=$$v -DEXPECT_ABI=17 -DEXPECT_SIZE=992" ;; \
+	    esac; \
+	    $(CC) -O2 -fPIC -shared -Iruntime $$defs tests/native_abi_mod.c \
+	        -o $(O)/runtime-mod-test/mods/native-test/abi-$$mode.$(if $(filter windows,$(PLATFORM)),dll,so) || exit 1; \
+	done
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_test_mod.c -o $(O)/runtime-mod-test/mods/native-test/native-test-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
@@ -468,9 +478,17 @@ test-rmod-sdk:
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
 .PHONY: ci
 ci:
+	$(MAKE) test-native-abi
 	$(MAKE) test-rmod-sdk
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
+
+# Layout guard for the native RmHostApi table (external Win64 native mods such as Anime Toon hard-check it).
+.PHONY: test-native-abi
+test-native-abi:
+	@mkdir -p $(O)/settings-test
+	$(CC) -O2 -Iruntime tests/test_native_abi.c -o $(O)/settings-test/test-native-abi$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-native-abi$(if $(filter windows,$(PLATFORM)),.exe)
 
 .PHONY: test-runtime-mods
 test-runtime-mods: test-rmod-sdk test-runtime-mod test-settings-panel test-settings-locale
