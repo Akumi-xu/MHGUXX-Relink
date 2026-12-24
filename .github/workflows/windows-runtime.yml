@@ -58,6 +58,18 @@ jobs:
           echo '--- build folder ---'
           ls -la build
 
+      - name: Headless Runtime Mods tests (Windows: Lua 5.4 + WASM)
+        shell: msys2 {0}
+        run: |
+          set -eo pipefail
+          make -j"$(nproc)" test-runtime-mod 2>&1 | tee test-windows-lua54.log
+
+      - name: Headless Runtime Mods tests (Windows: LuaJIT + WASM)
+        shell: msys2 {0}
+        run: |
+          set -eo pipefail
+          make -j"$(nproc)" RM_LUA=luajit test-runtime-mod 2>&1 | tee test-windows-luajit.log
+
       - name: Prepare artifact for local game-DLL link/package
         if: success()
         shell: msys2 {0}
@@ -69,6 +81,8 @@ jobs:
           cp obj/mhguxx-relink.dll.a windows-runtime/
           cp obj/gamelib.id windows-runtime/
           cp build-windows.log windows-runtime/
+          cp test-windows-lua54.log windows-runtime/ 2>/dev/null || true
+          cp test-windows-luajit.log windows-runtime/ 2>/dev/null || true
           cp build-version.txt windows-runtime/
           {
             echo "version=$(cat build-version.txt)"
@@ -94,6 +108,8 @@ jobs:
           name: windows-build-log
           path: |
             build-windows.log
+            test-windows-lua54.log
+            test-windows-luajit.log
             obj
           if-no-files-found: ignore
           retention-days: 3

@@ -6,10 +6,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
+#if defined(_WIN32)
+#include <windows.h>
+#include <direct.h>
+#include <process.h>
+#define unlink _unlink
+static void *guest_map(uintptr_t a, size_t n) { return VirtualAlloc((void *)a, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
+static int set_env(const char *k, const char *v) { return _putenv_s(k, v); }
+#else
+#include <sys/mman.h>
 #include <unistd.h>
+static void *guest_map(uintptr_t a, size_t n) {
+    void *p = mmap((void *)a, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+}
+static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
+#endif
 
 #include "rt.h"
 #include "runtime_mod.h"
@@ -1473,7 +1487,7 @@ static void test_guest_call(void) {
     stop();
 }
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(_WIN32)
 static void test_memory_patches(void) {
     printf("\n== guest bytes + managed data patches (overlay/conflict/remove/restore) ==\n");
     {
@@ -1552,7 +1566,7 @@ static void test_memory_patches(void) {
 }
 #endif
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(_WIN32)
 static void test_wasm_p4(void) {
     printf("\n== P4.3 WASM parity: keybinds, TCP/UDP loopback, HUD panel, input snapshot ==\n");
     const char *ids[] = {"wasm-p4"};
@@ -2193,33 +2207,28 @@ static void test_manifest_and_optin(void) {
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     snprintf(g_mods, sizeof g_mods, "%s", argc > 1 ? argv[1] : "obj/runtime-mod-test/mods");
-    setenv("MHGU_RUNTIME_MODS_DIR", g_mods, 1);
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
     mkdir("obj", 0755);
     mkdir("obj/runtime-mod-test", 0755);
     mkdir(g_mods, 0755);
     g_modules[0].base = 0x200000u;
     g_modules[0].text_off = 0;
     g_modules[0].text_size = 0x2147000u;
-#if defined(__linux__)
-    void *fake = mmap((void *)(uintptr_t)(GUEST_BASE + 0x10000000ull), 0x1000, PROT_READ | PROT_WRITE,
-                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (fake == MAP_FAILED) { perror("mmap fake guest page"); return 2; }
+#if defined(__linux__) || defined(_WIN32) || defined(_WIN32)
+    void *fake = guest_map((uintptr_t)(GUEST_BASE + 0x10000000ull), 0x1000);
+    if (!fake) { perror("map fake guest page"); return 2; }
     memset(fake, 0, 0x1000);
-    void *fake_code = mmap((void *)(uintptr_t)(GUEST_BASE + 0x200000ull), 0x180000, PROT_READ | PROT_WRITE,
-                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (fake_code == MAP_FAILED) { perror("mmap fake code page"); return 2; }
+    void *fake_code = guest_map((uintptr_t)(GUEST_BASE + 0x200000ull), 0x180000);
+    if (!fake_code) { perror("map fake code page"); return 2; }
     memset(fake_code, 0, 0x180000);
-    void *fake_content = mmap((void *)(uintptr_t)(GUEST_BASE + 0x1a80000ull), 0x20000, PROT_READ | PROT_WRITE,
-                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (fake_content == MAP_FAILED) { perror("mmap fake content region"); return 2; }
+    void *fake_content = guest_map((uintptr_t)(GUEST_BASE + 0x1a80000ull), 0x20000);
+    if (!fake_content) { perror("map fake content region"); return 2; }
     memset(fake_content, 0, 0x20000);
-    void *fake_heap = mmap((void *)(uintptr_t)(GUEST_BASE + 0x12000000ull), 0x20000, PROT_READ | PROT_WRITE,
-                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (fake_heap == MAP_FAILED) { perror("mmap fake heap region"); return 2; }
+    void *fake_heap = guest_map((uintptr_t)(GUEST_BASE + 0x12000000ull), 0x20000);
+    if (!fake_heap) { perror("map fake heap region"); return 2; }
     memset(fake_heap, 0, 0x20000);
-    void *fake_got = mmap((void *)(uintptr_t)(GUEST_BASE + 0x460000ull), 0x10000, PROT_READ | PROT_WRITE,
-                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (fake_got == MAP_FAILED) { perror("mmap fake GOT region"); return 2; }
+    void *fake_got = guest_map((uintptr_t)(GUEST_BASE + 0x460000ull), 0x10000);
+    if (!fake_got) { perror("map fake GOT region"); return 2; }
     memset(fake_got, 0, 0x10000);
 #endif
     remove("obj/runtime-mod-test/trust-io.txt");
@@ -2319,7 +2328,7 @@ int main(int argc, char **argv) {
     test_insn_hooks();
     test_ui_panel();
     test_limits();
-#if defined(__linux__)
+#if defined(__linux__) || defined(_WIN32)
     test_memory_patches();
     if (!(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1')) {
         test_wasm();
