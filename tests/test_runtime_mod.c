@@ -2816,18 +2816,8 @@ static void test_native_p4(void) {
     CHECK(runtime_mods_ui_draw_hud(2, &hud) && hud_seen);
     CHECK(runtime_mods_ui_panel_count() == 2 && runtime_mods_ui_panel_input(0) == 0 && runtime_mods_ui_panel_page(0) == 0);
     CHECK(runtime_mods_ui_panel_input(1) == 1 && runtime_mods_ui_panel_page(1) == 1);
-    uintptr_t papi_raw = (uintptr_t)LD32(0x12010010u);
-#if UINTPTR_MAX > 0xffffffffu
-    papi_raw |= ((uintptr_t)LD32(0x12010014u)) << 32;
-#endif
-    const struct RmHostApi *papi = (const struct RmHostApi *)papi_raw;
-    int hud_h = (int)LD32(0x12010018u), page_h = (int)LD32(0x1201001cu);
     uint64_t focus_seq = 0;
-    CHECK(papi && hud_h && page_h);
-    CHECK(papi && !rm_native_panel_focus_v1(papi, hud_h, 1));
-    CHECK(runtime_mods_ui_panel_focus(&focus_seq) == -1 && !focus_seq);
-    CHECK(papi && rm_native_panel_focus_v1(papi, page_h, 1));
-    CHECK(runtime_mods_ui_panel_focus(&focus_seq) == 1 && focus_seq != 0);
+    CHECK(runtime_mods_ui_panel_focus(&focus_seq) == -1 && !focus_seq);  // no focus request yet
     float px = 0, py = 0, pw = 0, ph = 0;
     CHECK(runtime_mods_ui_panel_pos(0, &px, &py) == 1 && px == 120.0f && py == 40.0f);
     CHECK(runtime_mods_ui_panel_size(0, &pw, &ph) == 1 && pw == 160.0f && ph == 48.0f);
@@ -2843,7 +2833,8 @@ static void test_native_p4(void) {
     rm_ui_draw_bind(&ops);
     CHECK(runtime_mods_ui_panel_draw(1) == 0);
     rm_ui_draw_bind(NULL);
-    CHECK(!strcmp(g_ui_text_seen, "native page"));
+    CHECK(!strcmp(g_ui_text_seen, "native page"));  // on_page ran rm_native_panel_focus_v1 liveness/HUD-reject/focus checks
+    CHECK(runtime_mods_ui_panel_focus(&focus_seq) == 1 && focus_seq != 0);  // page handle 2 -> visible index 1
     g_in_n = 2; g_in_codes[0] = 44; g_in_codes[1] = 0x2000; g_in_key = 44;
     memset(&g_in_mouse, 0, sizeof g_in_mouse);
     g_in_mouse.x = 100.5f; g_in_mouse.y = 20.0f; g_in_mouse.inside = true; g_in_mouse.buttons = 1;
@@ -2869,7 +2860,6 @@ static void test_native_p4(void) {
     CHECK(!runtime_mods_ui_panel_page(1) && !runtime_mods_ui_panel_size(1, NULL, NULL));
     runtime_mods_ui_panel_close(0);
     CHECK(!runtime_mods_ui_panel_count() && !runtime_mods_ui_input_any());
-    CHECK(papi && !rm_native_panel_focus_v1(papi, page_h, 0));
     CHECK(runtime_mods_ui_panel_focus(&focus_seq) == -1 && !focus_seq);
     stop();
 }

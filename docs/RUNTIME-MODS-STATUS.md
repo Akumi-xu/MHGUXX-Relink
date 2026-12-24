@@ -212,7 +212,7 @@
 - `runtime/mod_native.h`：`RM_NATIVE_ABI_MIN/MAX`、`RM_HOST_HAS_FIELD`、`rmod_abi_min/max` 导出约定（v17 布局未变）。
 - `runtime/runtime_mod.c`：v17(992B)/v13(944B) 兼容视图；`mod.ini native_abi_min/max` 或导出声明范围；未声明默认 v17→v13 回退；
   无交集明确报错；日志 `[rm] <id>: native ABI vN (size=...)`。夹具 `tests/native_abi_mod.c`；实机 run78/79 验证 5 loaded/1 failed；
-  `make ci` 621 checks、valgrind 541/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
+  `make ci` 617 checks、valgrind 537/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
 
 ## PR #5 合并 + 回退安全守卫（2026-12-24）
 
@@ -224,7 +224,7 @@
 - 回应 PR 提出的 v17→v13 回退重复注册风险：`init_native` 增加 **注册状态守卫**（`native_registration_count`）：失败尝试若新增
   hooks/events/settings/panels/patches/insns/conflicts/guest_alloc，**不再回退**，返回
   `init failed after registering host state; not retrying older ABI ...`；只有干净失败才回退 v13。新增 mode 113 夹具
-  （未声明、v17 上先注册 event 再失败）验证不回退/无回调；`make ci` **621 checks** 双后端、valgrind **541/0**。
+  （未声明、v17 上先注册 event 再失败）验证不回退/无回调；`make ci` **617 checks** 双后端、valgrind **537/0**。
 
 ## PR #6/#7/#8 合并（2026-12-24，ABI 能力扩展第一批）
 
@@ -238,7 +238,7 @@
   U32/F32/F64，最多 32 参数；r0–r3、s0–s15、双精度对齐、空槽回填、栈溢出参数、调用后恢复栈字；旧 `guest_call`/
   `guest_call_fp` 不变；仅返回 r0，多浮点输出后续复用）。
 - 合并冲突已解决（Makefile 夹具/链接参数、`tools/check_host_symbols.py` 导出清单、对 ABI 政策/测试的并列追加）。
-  `make ci` **621 checks** 双后端、valgrind **541/0**；`tools/check_host_symbols.py` 导出清单现含 20 项
+  `make ci` **617 checks** 双后端、valgrind **537/0**；`tools/check_host_symbols.py` 导出清单现含 20 项
   （runtime_mods_*×3、rm_native_call_origin、rm_native_guest_call_ex、f32/f64×4、hle×2、ldn_scan_snapshot 等）。
   这批能力全部是独立导出，**未改 `RmHostApi` v17 布局**（Anime Toon/Eden 等不受影响）。
 
@@ -247,12 +247,12 @@
 - **PR #9**（`69dadd7` → merge `e1210d0`）：`rm_native_guest_call_fp_ex` 返回最多 4 个 VFP 浮点/双精度值（复用 typed guest
   call，不重复调用目标，旧 `guest_call_fp` 不变）；并合入其最新分支 `f473d56` 的 active native HLE 回调支持：在
   `g_native_running == NULL` 的游戏线程 HLE 回调中，仅当传入的 `api` 精确等于某个 active native mod 的 `native_api`
-  时才允许 typed guest call；RM 调度中仍要求 `g_native_running->native_api == api`。`make ci` **621 checks**、valgrind **541/0**；
+  时才允许 typed guest call；RM 调度中仍要求 `g_native_running->native_api == api`。`make ci` **617 checks**、valgrind **537/0**；
   导出守卫含 `rm_native_guest_call_fp_ex`（21 项导出）。
 - **M4-3 交接给 PR 作者 Akumi-xu**：仓库 issues 已关闭，改为在 PR #9 评论区发布交接说明；新增
   `docs/M4-3-ICON-HANDOFF.md`（现象/证据/已排除路径/验收标准/建议切入点）与 `docs/evidence/m4-3/` 四张对比截图
   （LS 基线、GS 基线、f_c4fb58 remap 无效、GS kind7 自定义数值 777），并列出可复用探针与约束（不改 v17、不打包外部模组、
-  不碰真实存档、保持 621 checks/CI）。等待作者响应/分支。
+  不碰真实存档、保持 617 checks/CI）。等待作者响应/分支。
 
 ## 合并 PR #4 + 同步上游 0.24.x（2026-12-24）
 
@@ -268,7 +268,7 @@
   - `runtime/romfs.h`：保留我方 `romfs_list_count/at` + 上游 `romfs_file_info`；
   - `runtime/nvn/vulkan/exec.c`：合并上游 `marker_3d`/超宽 HUD 分组与 touch HUD 手动 placement/anchor 逻辑；
   - `runtime/nvn/cmdbuf.c` 自动合并（上游 frame_report + 我方 VB 影子/draw trace）。
-- 验证：`make -j8` build 通过；`make ci` **621 checks** 双后端；`test-touch` 6991、`test-touch-hud`、`test-settings-panel`、
+- 验证：`make -j8` build 通过；`make ci` **617 checks** 双后端；`test-touch` 6991、`test-touch-hud`、`test-settings-panel`、
   `test-actions` 2,983,469、`test-driver-recovery` 通过；真实游戏 run89（`nvn-read`）上游合并后仍正常：
   `elements-basevertex count=106 ib=0x6fea0268 vb=8`、索引/顶点读取 + 安全同字节写均成功（M5-4 不受影响）。
 - 分支 `backup/pre-upstream-0.24.1` 保留同步前状态；Windows run `51605038355` / Ubuntu `51605030241` 进行中。
@@ -301,7 +301,7 @@
   `dispatch.c` 在 HLE 槽之前识别回调入口；`RmGuestFrame` 暴露 r0..r3/SP/LR/entry；返回 `RM_GUEST_RETURN` 或
   `RM_GUEST_ORIGINAL`（转发 `spec->original` 注册原函数）；owner 在 init 失败/shutdown 清除，槽不回收（防旧 guest 指针调错 mod）；
   `native_registration_count` 计入 guest 槽（回退守卫）。
-- 合并全部无冲突（`git merge` 自动），`make ci` **621 checks** 双后端、valgrind **541/0**、`make -j8` 通过；
+- 合并全部无冲突（`git merge` 自动），`make ci` **617 checks** 双后端、valgrind **537/0**、`make -j8` 通过；
   `tools/check_host_symbols.py` 导出清单现 24 项（新增 call_arm/hud_add/guest_callback_add）；Windows run 已触发。
 
 ## 注册表与管理层规范（2026-12-24，参考 super-wzk/mhgu-mods 新版本）
@@ -325,7 +325,7 @@
 - **示例**：`sdk/runtime-mod/examples/regdemo/`（`lib/{content,registry,mhgu}.lua`、`romfs/nativeNX/GUI/regdemo/icon.tex`、
   武器+风格+gauge+setting+自动装备/恢复）。
 - **测试**：`tests/test_runtime_mod.c::test_mhgu_registry`（`registry-test` 合法声明/自动 ID/风格解析/setting/非法命名空间 pcall；
-  `registry-bad` 未知风格引用必须失败）→ `make ci` **621 checks** 双后端；valgrind **541/0**；`rmod_check examples/regdemo` 0/0。
+  `registry-bad` 未知风格引用必须失败）→ `make ci` **617 checks** 双后端；valgrind **537/0**；`rmod_check examples/regdemo` 0/0。
 - **实机**：run99（`record+0x4d9` 0→3 读回 3）；run105（精确使用 `examples/regdemo`）：装备前 `style=0 id=0x67` → `equip ok` →
   `style activated 0->5`、`on_frame` 读回 `style=5`、custom stats rows 876×3、clone 0x7f31；装备详情弹窗+右侧列表显示自定义
   checker 图标/注册测试太刀/LV3/777/25%/+88/2 孔；`mhgu.unequip` 后 `deactivated (base style 5 restored)`、3 帧后
@@ -346,7 +346,7 @@
   api 与 hud/page 句柄（不依赖 `rmod_query_interface`），`tests/test_runtime_mod.c` 验证 HUD 不可聚焦、page focus 返回可见索引、
   关闭 HUD 后焦点索引随可见索引移动、关闭后 liveness/focus 清空；`docs/RUNTIME-MODS-NATIVE-RESOURCES.md` 只保留 panel
   focus + Forge v1 文档（arena/query/guest_call_ex 旧段移除）。
-- **验证**：`make -j8` 通过；`make ci` **621 checks** 双后端；valgrind **541/0**；`tools/check_host_symbols.py` 26 项导出守卫。
+- **验证**：`make -j8` 通过；`make ci` **617 checks** 双后端；valgrind **537/0**；`tools/check_host_symbols.py` 26 项导出守卫；测试已对齐作者最新 `c9e4193`（`on_page` 内 dlsym 检查 `rm_native_panel_focus_v1`，不再用 guest 内存暴露 64-bit 指针）。
 - **边界**：`rm_native_forge_v1` 执行受信 guest NRO（包级 asset/heap alias、tick/stop，无沙箱/无任意写入回滚、stop 后
   代码/hook/globals 驻留到退出、无热卸载）；Windows 实测由 PR 作者覆盖（Hunter Wardrobe / Anime Toon / 10 武器 NRO / outfit），
   Linux 仅验证构建/无头测试；Android/联机/F1 实机 GUI 未在维护者侧复测。PR 已评论合并说明并关闭。

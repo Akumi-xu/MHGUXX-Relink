@@ -1,5 +1,6 @@
 // P4.3 native ABI v9 probe mod: keybind rows, RomFS read, TCP/UDP loopback, HUD panel, input snapshot.
 #include "mod_native.h"
+#include "mod_native_scoped.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -91,9 +92,17 @@ static void on_panel(const RmHostApi *api, void *user) {
     api->ui_progress(0, 0, 100, 8, 0.5f, 0x50D070FFu, 0x223344FFu);
 }
 
+static int panel_test_hud, panel_test_page;
 static void on_page(const RmHostApi *api, void *user) {
     (void)user;
-    api->ui_text(api, "native page");
+#ifdef _WIN32
+    RmNativePanelFocusV1 focus = (RmNativePanelFocusV1)GetProcAddress(GetModuleHandleW(NULL), "rm_native_panel_focus_v1");
+#else
+    RmNativePanelFocusV1 focus = (RmNativePanelFocusV1)dlsym(RTLD_DEFAULT, "rm_native_panel_focus_v1");
+#endif
+    int ok = focus && focus(api, panel_test_page, 0) &&
+             !focus(api, panel_test_hud, 1) && focus(api, panel_test_page, 1);
+    api->ui_text(api, ok ? "native page" : "panel focus failed");
 }
 
 static void on_frame(const RmHostApi *api, void *user, const char *name, double dt) {
@@ -203,11 +212,8 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (!add(api, &hud, &hud_handle)) return 52;
     hud.size++;
     if (add(api, &hud, &hud_handle)) return 53;
-    uint64_t api_ptr = (uint64_t)(uintptr_t)api;
-    if (api->guest_write_u32(api, 0x12010010u, (uint32_t)api_ptr) ||
-        api->guest_write_u32(api, 0x12010014u, (uint32_t)(api_ptr >> 32)) ||
-        api->guest_write_u32(api, 0x12010018u, (uint32_t)hp) ||
-        api->guest_write_u32(api, 0x1201001cu, (uint32_t)pg)) return 54;
+    panel_test_hud = hp;
+    panel_test_page = pg;
     if (api->save_tx_begin(api) != 0 || api->save_tx_status(api) != 0) return 31;
     if (api->save_tx_write(api, "save_0/native-tx.txt", "ntx", 3) != 0) return 32;
     if (api->save_tx_status(api) != 1) return 33;
