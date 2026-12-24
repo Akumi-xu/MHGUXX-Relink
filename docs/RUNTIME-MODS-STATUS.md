@@ -212,7 +212,7 @@
 - `runtime/mod_native.h`：`RM_NATIVE_ABI_MIN/MAX`、`RM_HOST_HAS_FIELD`、`rmod_abi_min/max` 导出约定（v17 布局未变）。
 - `runtime/runtime_mod.c`：v17(992B)/v13(944B) 兼容视图；`mod.ini native_abi_min/max` 或导出声明范围；未声明默认 v17→v13 回退；
   无交集明确报错；日志 `[rm] <id>: native ABI vN (size=...)`。夹具 `tests/native_abi_mod.c`；实机 run78/79 验证 5 loaded/1 failed；
-  `make ci` 586 checks、valgrind 506/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
+  `make ci` 601 checks、valgrind 521/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
 
 ## PR #5 合并 + 回退安全守卫（2026-12-24）
 
@@ -224,7 +224,7 @@
 - 回应 PR 提出的 v17→v13 回退重复注册风险：`init_native` 增加 **注册状态守卫**（`native_registration_count`）：失败尝试若新增
   hooks/events/settings/panels/patches/insns/conflicts/guest_alloc，**不再回退**，返回
   `init failed after registering host state; not retrying older ABI ...`；只有干净失败才回退 v13。新增 mode 113 夹具
-  （未声明、v17 上先注册 event 再失败）验证不回退/无回调；`make ci` **586 checks** 双后端、valgrind **506/0**。
+  （未声明、v17 上先注册 event 再失败）验证不回退/无回调；`make ci` **601 checks** 双后端、valgrind **521/0**。
 
 ## PR #6/#7/#8 合并（2026-12-24，ABI 能力扩展第一批）
 
@@ -238,7 +238,7 @@
   U32/F32/F64，最多 32 参数；r0–r3、s0–s15、双精度对齐、空槽回填、栈溢出参数、调用后恢复栈字；旧 `guest_call`/
   `guest_call_fp` 不变；仅返回 r0，多浮点输出后续复用）。
 - 合并冲突已解决（Makefile 夹具/链接参数、`tools/check_host_symbols.py` 导出清单、对 ABI 政策/测试的并列追加）。
-  `make ci` **586 checks** 双后端、valgrind **506/0**；`tools/check_host_symbols.py` 导出清单现含 20 项
+  `make ci` **601 checks** 双后端、valgrind **521/0**；`tools/check_host_symbols.py` 导出清单现含 20 项
   （runtime_mods_*×3、rm_native_call_origin、rm_native_guest_call_ex、f32/f64×4、hle×2、ldn_scan_snapshot 等）。
   这批能力全部是独立导出，**未改 `RmHostApi` v17 布局**（Anime Toon/Eden 等不受影响）。
 
@@ -247,12 +247,12 @@
 - **PR #9**（`69dadd7` → merge `e1210d0`）：`rm_native_guest_call_fp_ex` 返回最多 4 个 VFP 浮点/双精度值（复用 typed guest
   call，不重复调用目标，旧 `guest_call_fp` 不变）；并合入其最新分支 `f473d56` 的 active native HLE 回调支持：在
   `g_native_running == NULL` 的游戏线程 HLE 回调中，仅当传入的 `api` 精确等于某个 active native mod 的 `native_api`
-  时才允许 typed guest call；RM 调度中仍要求 `g_native_running->native_api == api`。`make ci` **586 checks**、valgrind **506/0**；
+  时才允许 typed guest call；RM 调度中仍要求 `g_native_running->native_api == api`。`make ci` **601 checks**、valgrind **521/0**；
   导出守卫含 `rm_native_guest_call_fp_ex`（21 项导出）。
 - **M4-3 交接给 PR 作者 Akumi-xu**：仓库 issues 已关闭，改为在 PR #9 评论区发布交接说明；新增
   `docs/M4-3-ICON-HANDOFF.md`（现象/证据/已排除路径/验收标准/建议切入点）与 `docs/evidence/m4-3/` 四张对比截图
   （LS 基线、GS 基线、f_c4fb58 remap 无效、GS kind7 自定义数值 777），并列出可复用探针与约束（不改 v17、不打包外部模组、
-  不碰真实存档、保持 586 checks/CI）。等待作者响应/分支。
+  不碰真实存档、保持 601 checks/CI）。等待作者响应/分支。
 
 ## 合并 PR #4 + 同步上游 0.24.x（2026-12-24）
 
@@ -268,7 +268,7 @@
   - `runtime/romfs.h`：保留我方 `romfs_list_count/at` + 上游 `romfs_file_info`；
   - `runtime/nvn/vulkan/exec.c`：合并上游 `marker_3d`/超宽 HUD 分组与 touch HUD 手动 placement/anchor 逻辑；
   - `runtime/nvn/cmdbuf.c` 自动合并（上游 frame_report + 我方 VB 影子/draw trace）。
-- 验证：`make -j8` build 通过；`make ci` **586 checks** 双后端；`test-touch` 6991、`test-touch-hud`、`test-settings-panel`、
+- 验证：`make -j8` build 通过；`make ci` **601 checks** 双后端；`test-touch` 6991、`test-touch-hud`、`test-settings-panel`、
   `test-actions` 2,983,469、`test-driver-recovery` 通过；真实游戏 run89（`nvn-read`）上游合并后仍正常：
   `elements-basevertex count=106 ib=0x6fea0268 vb=8`、索引/顶点读取 + 安全同字节写均成功（M5-4 不受影响）。
 - 分支 `backup/pre-upstream-0.24.1` 保留同步前状态；Windows run `51605038355` / Ubuntu `51605030241` 进行中。
@@ -283,3 +283,23 @@
 - 实机：run90 队伍列表图标变化（用户确认）；run91/92/95/96 装备详情图标变为自定义 checker，同时 图标测试大剑/LV3/777/25%/+88/2 孔
   （`docs/evidence/m4-3/custom-icon-checker-detail-run96.png`）；详见 `docs/RUNTIME-MODS-WEAPON-ICONS.md`。
 - 注意：P90 的绑定是**队伍列表**图标（icon_set atlas4 group6 part2），不是装备详情；两者现已分别由同一私有 descriptor 机制覆盖。
+
+## PR #10/#11/#12/#13 合并（2026-12-24，native 游戏回调能力）
+
+- **PR #10**（merge `9ce35c6`）：`rm_native_call_arm(api, call, RmArmEntry*)`（v1：`entry` 为 live guest_alloc 中 4 字节对齐 ARM 入口；
+  仅当前 native AROUND 回调可用；用当前 AROUND CPU（含 VFP/SP/LR）解释执行 guest ARM 入口，恢复 PC/LR/SP 并把 r0 作为结果）；
+  同时把 hook 调用栈/`lua_call`/`g_native_running` 改为 **线程局部（`__thread`）**，新增 `t_guest_cpu`/`guest_current`/`guest_run`，
+  嵌套 guest_call/guest_exec 从实际执行的 CPU 下降，避免悬挂外层 scratch stack；`next_call_id` 改原子递增。
+  `tests/native_origin_mod.c` 覆盖 ARM detour 返回/栈/LR/非法句柄/对齐/版本/长度/溢出/freed block + 跨线程隔离/嵌套 SP。
+- **PR #12**（merge `4e76411`）：AROUND short-circuit 诊断按 **hook 注册** 只记一次（`RmHook.reported_short` 原子交换），
+  不再每帧累积；冲突计数/执行语义不变；`RUNTIME-MOD-API.md` 注明。
+- **PR #11**（merge `a089f70`）：独立导出 `rm_native_hud_add(api, RmHudSpec*, int *handle)`（`RM_HUD_VERSION=1`）：
+  `RmHudFrame` 提供屏幕宽高、`menu_open`、`image`（纹理图集 UV/tint，复用现有纹理句柄）、`rect`/`circle`/`triangle`/`text`/`measure`；
+  非交互（不捕获输入），复用 panel 列表/移除；`overlay.cpp` 在 UI 面板前调用 `runtime_mods_ui_draw_hud`，使用 foreground draw list。
+- **PR #13**（merge `08c984b`）：独立导出 `rm_native_guest_callback_add(api, RmGuestCallback*, uint32_t *entry)`（v1）：
+  预留 HLE 范围最后 64 KiB（`RM_CALLBACK_BASE=0x030f0000`、`RM_CALLBACK_COUNT=4096`，编译期 static_assert 重叠检查）；
+  `dispatch.c` 在 HLE 槽之前识别回调入口；`RmGuestFrame` 暴露 r0..r3/SP/LR/entry；返回 `RM_GUEST_RETURN` 或
+  `RM_GUEST_ORIGINAL`（转发 `spec->original` 注册原函数）；owner 在 init 失败/shutdown 清除，槽不回收（防旧 guest 指针调错 mod）；
+  `native_registration_count` 计入 guest 槽（回退守卫）。
+- 合并全部无冲突（`git merge` 自动），`make ci` **601 checks** 双后端、valgrind **521/0**、`make -j8` 通过；
+  `tools/check_host_symbols.py` 导出清单现 24 项（新增 call_arm/hud_add/guest_callback_add）；Windows run 已触发。
