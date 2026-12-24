@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M5-4 资源字段（目标轮 12，run49/50）**：实机 dump 武器/猎人模型 resource：`+0x8c/+0x90/+0x9c`（Wilds 用作 nv/ni/vb 标签）及 `+0x88/+0x94/+0x98`、`+0x74` draw 对象、`+0x7c` transform；`model.lua context` 暴露 `resource_info`/`res_*`；无头 **546 checks**。真正 VB/IB 地址/对象仍未定位（下一轮按 mhgu-mods `0x152960`/`0x3071f8`、瞬时 VB 分配 `0xb0b26c`/`0xb0b2a8` 追）。
 - **Eden Browser 反馈处理（32 条扫描上限，2026-12-24）**：`runtime/net/ldn.c` `MAX_FOUND` 32→128（`LDN_SCAN_CAPACITY`）；
   `found[]` 保留完整过滤结果与连接元数据，`scan_rows` 仍为实际复制给 GU 的行数（≤24）；新增 `runtime/net/ldn_scan.h`
   + 导出 `ldn_scan_snapshot(LdnScanSnapshot*)`（version/entry_size=1224/capacity=128/count/rows/entries 只读）。

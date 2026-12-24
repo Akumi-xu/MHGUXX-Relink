@@ -776,6 +776,8 @@ static const char *LUA_MODEL_POINT =
     "  rm.guest_write_u32(0x10000600, 1)\n"
     "  rm.guest_write_u32(0x10000604, ctx.joint_count)\n"
     "  rm.guest_write_u32(0x10000608, #ctx.path)\n"
+    "  rm.guest_write_u32(0x10000630, ctx.res_nv or 0); rm.guest_write_u32(0x10000634, ctx.res_ni or 0)\n"
+    "  rm.guest_write_u32(0x10000638, ctx.res_mesh_count or 0); rm.guest_write_u32(0x1000063c, ctx.res_vb or 0)\n"
     "  local tok = model.shift_joints(m, 100, 0, 0)\n"
     "  saved[m] = tok\n"
     "  local x = model.joint_translation(m, 0)\n"
@@ -2390,6 +2392,8 @@ static void test_model_points(void) {
     ST32(0x10000500 + 0xb0 + 0x38, 0x40600000u);  // z = 3.5
     ST32(0x10000500 + 0xf0, 0x10000680u);  // resource
     memcpy(G2H(0x10000688), "test/model", 11);
+    ST32(0x10000680 + 0x8c, 0x8A5u); ST32(0x10000680 + 0x90, 0xDD0u);
+    ST32(0x10000680 + 0x94, 2u); ST32(0x10000680 + 0x9c, 0x14C68u);
     ST32(0x10000500 + 0x490, 2);           // joint count
     ST32(0x10000500 + 0x494, 0x10000800u); // joint array
     ST32(0x10000800 + 0x10 + 0x30, 0x3FC00000u);  // joint0 x = 1.5
@@ -2418,6 +2422,7 @@ static void test_model_points(void) {
     CHECK(LD32(0x1000060c) == wshifted && LD32(0x10000610) == wshifted);
     CHECK(LD32(0x10000614) == 2 && LD32(0x10000618) == wrestored && LD32(0x10000840) == wrestored && LD32(0x100008e0) == 0x40000000u);
     CHECK(LD32(0x10000620) == 0xA94FF0u && LD32(0x10000624) == 0xA94FF0u && LD32(0x10000628) == 0xA94FF0u && LD32(0x1000062c) == 0x71BED0u);
+    CHECK(LD32(0x10000630) == 0x8A5u && LD32(0x10000634) == 0xDD0u && LD32(0x10000638) == 2u && LD32(0x1000063c) == 0x14C68u);
     CHECK(runtime_mods_error_count("model-point-test") == 0);
     stop();
 }
