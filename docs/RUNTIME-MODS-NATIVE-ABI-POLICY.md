@@ -196,3 +196,19 @@ out->version = RM_CALL_ORIGIN_VERSION。成功返回 0。短结构、未知版�
   在 RM 回调分发过程中仍要求 `g_native_running->native_api == api`，不会用别的 mod 表替代。
 - 多浮点返回 `rm_native_guest_call_fp_ex`（kind F32/F64、count 1..4）与 typed guest call 一同提供；旧 `guest_call`/
   `guest_call_fp` 不变；不改 v17。
+
+### Optional native ARM detour
+
+Resolve `int rm_native_call_arm(const RmHostApi *, RmCallHandle *, const RmArmEntry *)`
+at runtime. Version 1 takes an aligned ARM entry in a live guest allocation.
+Call only from the current native function AROUND callback. The interpreter
+uses the live CPU, including VFP registers, stack and LR, with r0..r3 from
+the current arguments. It restores PC/LR/SP and forwards r0 as the result.
+Guest code must obey AAPCS and keep its allocation alive. As for any AROUND
+callback, invoke call_next explicitly to continue or on failure (-1).
+This does not change any host table. The headless fixture checks return,
+stack, LR, invalid handles, alignment, version, size, overflow and freed blocks.
+
+Hook context and native attribution are per-thread. Nested synchronous guest
+calls descend from the executing guest CPU to avoid aliasing an outer scratch
+stack. This does not make shared mod state or Lua runtimes thread-safe.
