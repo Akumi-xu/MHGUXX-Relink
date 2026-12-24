@@ -58,13 +58,13 @@ jobs:
           echo '--- build folder ---'
           ls -la build
 
-      - name: Headless Runtime Mods tests (Windows: Lua 5.4 + WASM)
+      - name: "Headless Runtime Mods tests (Windows, Lua 5.4 + WASM)"
         shell: msys2 {0}
         run: |
           set -eo pipefail
           make -j"$(nproc)" test-runtime-mod 2>&1 | tee test-windows-lua54.log
 
-      - name: Headless Runtime Mods tests (Windows: LuaJIT + WASM)
+      - name: "Headless Runtime Mods tests (Windows, LuaJIT + WASM)"
         shell: msys2 {0}
         run: |
           set -eo pipefail
