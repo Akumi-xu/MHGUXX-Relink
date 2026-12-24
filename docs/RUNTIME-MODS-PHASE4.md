@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4-3 图标钩子实机观测（目标轮 14，run51/52）**：`game.equip.icon_rect` 真实调用：菜单 `kind=17`(value 0..8, 32×32)、`kind=10/9/0`；装备详情武器图标为 `kind=4, value=7` → rect `196,324..224,352`（LS）。尝试平移 rect 后截图未见明确不同图标，实机“替换武器图标”仍待用另一 class 的 rect 对照验证。
 - **Eden Browser scan128 补丁（目标轮 13）**：`scripts/real/eden-browser-0.6.0-scan128.patch`（117 行）：bridge 改用 `ldn_scan_snapshot`（`rows`/`count`/`entries`，旧 COFF 回退），pages `MAX_FOUND=128`/截断；用当前 `-I runtime` 交叉编译 DLL 254,464 B、`rmod_check` 0/0；Windows artifact `51573806385` 符号守卫 23/23+9/9 OK；>32 实机待作者复测。
 - **M5-4 资源字段（目标轮 12，run49/50）**：实机 dump 武器/猎人模型 resource：`+0x8c/+0x90/+0x9c`（Wilds 用作 nv/ni/vb 标签）及 `+0x88/+0x94/+0x98`、`+0x74` draw 对象、`+0x7c` transform；`model.lua context` 暴露 `resource_info`/`res_*`；无头 **546 checks**。真正 VB/IB 地址/对象仍未定位（下一轮按 mhgu-mods `0x152960`/`0x3071f8`、瞬时 VB 分配 `0xb0b26c`/`0xb0b2a8` 追）。
 - **Eden Browser 反馈处理（32 条扫描上限，2026-12-24）**：`runtime/net/ldn.c` `MAX_FOUND` 32→128（`LDN_SCAN_CAPACITY`）；
