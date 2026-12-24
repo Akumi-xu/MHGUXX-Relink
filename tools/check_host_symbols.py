@@ -47,7 +47,8 @@ SYMBOLS = {
     "room_members_changed": (CODE, 1, "room"),
     "g_config": (DATA, 1, "config"),
 }
-EXPORTS = ["rm_ui_bind", "room_join", "room_leave", "room_connected", "room_set_hooks", "room_server",
+EXPORTS = ["runtime_mods_init", "runtime_mods_frame", "runtime_mods_shutdown",
+           "rm_ui_bind", "room_join", "room_leave", "room_connected", "room_set_hooks", "room_server",
            "ryu_server_count", "g_config", "ldn_scan_snapshot",
            # native NVN/shader Runtime Mods (Anime Toon 10.x): they register HLE routes via these exports
            "hle_lookup_impl", "hle_register"]

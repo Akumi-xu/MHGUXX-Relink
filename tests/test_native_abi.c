@@ -7,6 +7,11 @@
 #include "mod_native.h"
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
+_Static_assert(sizeof(RmHostApi) - 6 * sizeof(void *) == 944, "legacy v13 size");
+_Static_assert(offsetof(RmHostApi, event_add) - 8 == 184, "v13 event_add");
+_Static_assert(offsetof(RmHostApi, data_delete) - 40 == 560, "v13 data_delete");
+_Static_assert(offsetof(RmHostApi, guest_scan) - 48 == 864, "v13 guest_scan");
+_Static_assert(offsetof(RmHostApi, notify) - 48 == 904, "v13 notify");
 _Static_assert(RM_NATIVE_API_VERSION == 17, "native ABI version expected by external mods");
 _Static_assert(sizeof(RmHostApi) == 992, "v17 RmHostApi size (v13 944 + 6 pointers)");
 _Static_assert(offsetof(RmHostApi, hit_context) == 168, "hit_context inserted before call_next");

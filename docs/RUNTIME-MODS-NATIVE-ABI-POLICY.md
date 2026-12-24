@@ -40,9 +40,9 @@
 6. **字段可用性宏**（给 mod 作者）：
    ```c
    #define RM_HOST_HAS_FIELD(api, field) \
-       ((api)->size >= offsetof(RmHostApi, field) + sizeof(((const RmHostApi *)0)->field))
+       ((api)->version >= 17 && (api)->size >= offsetof(RmHostApi, field) + sizeof(((const RmHostApi *)0)->field))
    ```
-   mod 先查 `version`/`size`/宏再调用；不要假设“当前最新”。
+   v13 并非 v17 的前缀，使用 v17 头文件时宏会拒绝 v13 视图。mod 先查 `version`/`size`/宏再调用；不要假设“当前最新”。
 7. **废弃策略**：字段/导出只增不删；标 `deprecated` 的至少保留两个 ABI 版本；确需移除时只在大版本并用新入口
    （如 `rmod_init_v2`/新导出），旧入口继续工作或返回明确错误。
 8. **回调结构**：`RmHookFn`/`RmEventFn`/`RmActionFn` 签名不变；需要传递新数据时通过 `RmCallHandle` 查询函数或

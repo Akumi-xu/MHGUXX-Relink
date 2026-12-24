@@ -3,6 +3,20 @@
 #include <stdio.h>
 #include <string.h>
 #include "mod_native.h"
+// Read the historical slots independently of the host projection. A size-only
+// check misses a shifted callback or a v17 table accidentally passed on frame.
+static const RmHostApi *initial;
+static void frame(const RmHostApi *api, void *user, const char *name, double dt) {
+    (void)user;
+    (void)name;
+    (void)dt;
+    if (api != initial || api->version != EXPECT_ABI) return;
+    void (*notify)(const RmHostApi *, const char *, const char *);
+    size_t offset = offsetof(RmHostApi, notify) - (EXPECT_ABI == 13 ? 48 : 0);
+    memcpy(&notify, (const char *)api + offset, sizeof notify);
+    notify(api, "abi", EXPECT_ABI == 13 ? "13" : "17");
+}
+
 static char err[160];
 #ifdef ABI_MIN
 RM_NATIVE_EXPORT uint32_t rmod_abi_min(void) { return ABI_MIN; }
@@ -19,7 +33,7 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
         snprintf(err, sizeof err, "expected v13/944, got v%u/%u", version, size);
         return -1;
     }
-    return 0;
+    if (RM_HOST_HAS_FIELD(api, hit_context) || RM_HOST_HAS_FIELD(api, guest_call_fp)) return -1;
 #else
     if (!api || version != EXPECT_ABI || size != EXPECT_SIZE) {
         snprintf(err, sizeof err, "expected v%d/%d, got v%u/%u", EXPECT_ABI, EXPECT_SIZE, version, size);
@@ -32,6 +46,11 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     char msg[96];
     snprintf(msg, sizeof msg, "fixture: got v%u size=%u OK", api->version, api->size);
     api->log(api, 0, msg);
-    return 0;
 #endif
+    initial = api;
+    int (*add)(const RmHostApi *, const char *, int, RmEventFn, void *, int *);
+    size_t offset = offsetof(RmHostApi, event_add) - (EXPECT_ABI == 13 ? 8 : 0);
+    memcpy(&add, (const char *)api + offset, sizeof add);
+    int handle;
+    return add(api, "host.frame", 0, frame, NULL, &handle);
 }
