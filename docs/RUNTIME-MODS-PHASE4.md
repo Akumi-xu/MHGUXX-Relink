@@ -67,6 +67,9 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4-3 图标基线（目标轮 20，run67）**：patch equipped piece 为 GS（kind7→0/id1）后装备详情显示“贝鲁纳大剑”+白色大剑图标，证明
+  可见图标按 class 动态更新；之前改 icon_set/icon_rect/f_c4fb58 未变可见图标 → 可见图标绘制在 `f_76e810`/其 callee 或另一 UI 元素，
+  下一步沿名称行定位真正 texture/UV。探针 `scripts/real/mods/gs-test`。
 - **M5 stage_draw 独立实机（目标轮 19，run64）**：`game.model.stage_draw` BEFORE/AFTER 对 stage 模型（`stage\v06\...` 等，parent=0、
   joints=0、resource 有效）成对触发（run64 286/286）；与 `game.model.draw` 独立。探针 `scripts/real/mods/stage-probe`。
   M4 图标：run65 改 `f_c4fb58` rect（LS→GS）命中 element 但可见图标未变，替换仍未证。
