@@ -253,3 +253,22 @@
   `docs/M4-3-ICON-HANDOFF.md`（现象/证据/已排除路径/验收标准/建议切入点）与 `docs/evidence/m4-3/` 四张对比截图
   （LS 基线、GS 基线、f_c4fb58 remap 无效、GS kind7 自定义数值 777），并列出可复用探针与约束（不改 v17、不打包外部模组、
   不碰真实存档、保持 586 checks/CI）。等待作者响应/分支。
+
+## 合并 PR #4 + 同步上游 0.24.x（2026-12-24）
+
+- **PR #4**（`a3905579045-alt`，Android touch-display boxes / touch-friendly settings layout）：review 后合并（merge `b502143`）；
+  `make test-touch`（6991 checks）、`test-touch-hud`、`test-settings-panel` 全部通过；PR 下评论合并 commit 并关闭。
+- **同步上游 `morerokk/MHGURecomp` master**（18 commits，含 tags 0.24.0/0.24.1 + debug trace；merge `7415d96`）：
+  HUD 16:10/超宽修复、NEON 3diff 解释器/JIT/lifter、SDL 额外手柄按键、Android 导入 Vulkan 驱动恢复（#601）、
+  延迟补偿同部位配对（#591）、Forge 插件纹理回收（#583）、NVN 帧报告（#537）、调试 trace 等。
+- 冲突解决：
+  - `docs/STATUS.md`、`runtime/host_input.c`：我方 LF / 上游 CRLF 导致整文件冲突，按 CRLF 归一化后三方合并（0 冲突）；
+  - `runtime/mods.c`：保留我方 `runtime_mods_dir` 声明 + 上游 `g_layer_mod`/`mods_layer_mod`；
+  - `runtime/nvn/nvn.h`：保留上游 `game_mem` + 我方 M5-4 `vb_addr/vb_size` 影子；
+  - `runtime/romfs.h`：保留我方 `romfs_list_count/at` + 上游 `romfs_file_info`；
+  - `runtime/nvn/vulkan/exec.c`：合并上游 `marker_3d`/超宽 HUD 分组与 touch HUD 手动 placement/anchor 逻辑；
+  - `runtime/nvn/cmdbuf.c` 自动合并（上游 frame_report + 我方 VB 影子/draw trace）。
+- 验证：`make -j8` build 通过；`make ci` **586 checks** 双后端；`test-touch` 6991、`test-touch-hud`、`test-settings-panel`、
+  `test-actions` 2,983,469、`test-driver-recovery` 通过；真实游戏 run89（`nvn-read`）上游合并后仍正常：
+  `elements-basevertex count=106 ib=0x6fea0268 vb=8`、索引/顶点读取 + 安全同字节写均成功（M5-4 不受影响）。
+- 分支 `backup/pre-upstream-0.24.1` 保留同步前状态；Windows run `51605038355` / Ubuntu `51605030241` 进行中。
