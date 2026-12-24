@@ -4369,6 +4369,14 @@ static void build_api_v13(const RmHostApi *src, RmHostApiV13 *out) {
 
 // Compatibility views supported by this host. v17 is the current table; v13 is the legacy view. Future append-only
 // versions extend the table at the end: a vN view is the prefix of the newest table, and older views stay here.
+// Host-visible state a failed rmod_init may have created. v17 -> v13 fallback is only retried when the failed
+// attempt left none: otherwise a mod that registered callbacks/hooks before rejecting the ABI would get duplicate
+// registrations (or guest allocations) on the second attempt. Declared ranges avoid the failed attempt entirely.
+static long native_registration_count(void) {
+    return (long)H->nhooks + H->ninsns + H->nsettings + H->npanels + H->nevents + H->npatches + H->nconflicts +
+           H->nguest_blocks;
+}
+
 static void *make_native_api_view(RmMod *m, uint32_t version) {
     if (version == 17) {
         RmHostApi *api = malloc(sizeof *api);
@@ -4422,6 +4430,7 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
         if (!api) { snprintf(err, errsz, "out of memory"); native_close_lib(lib); return -1; }
         m->native_lib = lib;
         m->native_api = api;
+        long effects_before = native_registration_count();
         RmMod *prev_run = (RmMod *)g_native_running;
         g_native_running = m;
         int rc = init((const RmHostApi *)api);
@@ -4434,9 +4443,17 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
             return 0;
         }
         last = ef ? ef() : NULL;
+        long effects_after = native_registration_count();
         free(api);
         m->native_lib = NULL;
         m->native_api = NULL;
+        if (i + 1 < ncand && effects_after != effects_before) {
+            snprintf(err, errsz, "init failed after registering host state; not retrying older ABI "
+                                 "(declare native_abi_min/max or make failed rmod_init side-effect-free): %s",
+                     (last && *last) ? last : "rmod_init returned an error");
+            native_close_lib(lib);
+            return -1;
+        }
     }
     snprintf(err, errsz, "%s", (last && *last) ? last : "rmod_init returned an error");
     native_close_lib(lib);

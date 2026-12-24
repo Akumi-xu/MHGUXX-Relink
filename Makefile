@@ -419,9 +419,10 @@ test-engine-modules: $(LIB_STAMPS)
 .PHONY: test-runtime-mod
 test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit
-	@for mode in 13 17 117 118; do \
+	@for mode in 13 17 113 117 118; do \
 	    case $$mode in \
 	        13) defs="-DEXPECT_ABI=13 -DEXPECT_SIZE=944" ;; \
+	        113) defs="-DEXPECT_ABI=13 -DEXPECT_SIZE=944 -DREGISTER_BEFORE_FAIL=1" ;; \
 	        17) defs="-DEXPECT_ABI=17 -DEXPECT_SIZE=992" ;; \
 	        117|118) v=$$((mode - 100)); defs="-DABI_MIN=$$v -DABI_MAX=$$v -DEXPECT_ABI=17 -DEXPECT_SIZE=992" ;; \
 	    esac; \

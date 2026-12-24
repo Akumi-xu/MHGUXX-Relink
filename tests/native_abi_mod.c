@@ -30,6 +30,12 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     uint32_t size = api ? hdr[0] : 0, version = api ? hdr[1] : 0;
 #if EXPECT_ABI == 13
     if (!api || version != 13 || size != 944) {
+#ifdef REGISTER_BEFORE_FAIL
+        // Legacy undeclared v13 mod that registers an event before rejecting v17: the host must NOT fall back to v13
+        // (it would duplicate registrations); it should fail this load cleanly instead.
+        int h = 0;
+        api->event_add(api, "host.frame", 0, frame, NULL, &h);
+#endif
         snprintf(err, sizeof err, "expected v13/944, got v%u/%u", version, size);
         return -1;
     }

@@ -212,4 +212,16 @@
 - `runtime/mod_native.h`：`RM_NATIVE_ABI_MIN/MAX`、`RM_HOST_HAS_FIELD`、`rmod_abi_min/max` 导出约定（v17 布局未变）。
 - `runtime/runtime_mod.c`：v17(992B)/v13(944B) 兼容视图；`mod.ini native_abi_min/max` 或导出声明范围；未声明默认 v17→v13 回退；
   无交集明确报错；日志 `[rm] <id>: native ABI vN (size=...)`。夹具 `tests/native_abi_mod.c`；实机 run78/79 验证 5 loaded/1 failed；
-  `make ci` 551 checks、valgrind 471/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
+  `make ci` 581 checks、valgrind 501/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
+
+## PR #5 合并 + 回退安全守卫（2026-12-24）
+
+- 合并 `Akumi-xu:feat/rm-native-abi` PR #5（merge commit `b4be746`）：`RM_HOST_HAS_FIELD` 增加 `version>=17` 版本前置
+  （v13 表用 v17 头不再误报 `hit_context`/`guest_call_fp` 可用）；`tests/native_abi_mod.c` 作为真实 native 夹具接入
+  `make test-runtime-mod`（13/17/113/117/118）；覆盖默认 v17、声明 v13、旧插件回退、范围限制/空洞/倒置、导出优先级、
+  仅 v18 被拒；通过 `host.frame` 调用表尾 `notify` 验证 v13/v17 槽位与上下文；新增 v13 偏移断言；`check_host_symbols.py`
+  增加 `runtime_mods_init/frame/shutdown` 导出守卫（14 exports）；CI Ubuntu 运行 `test-native-abi`。
+- 回应 PR 提出的 v17→v13 回退重复注册风险：`init_native` 增加 **注册状态守卫**（`native_registration_count`）：失败尝试若新增
+  hooks/events/settings/panels/patches/insns/conflicts/guest_alloc，**不再回退**，返回
+  `init failed after registering host state; not retrying older ABI ...`；只有干净失败才回退 v13。新增 mode 113 夹具
+  （未声明、v17 上先注册 event 再失败）验证不回退/无回调；`make ci` **581 checks** 双后端、valgrind **501/0**。

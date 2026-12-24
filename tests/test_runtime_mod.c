@@ -1310,6 +1310,7 @@ static void test_native_views(void) {
     abi_case(17, "native_abi_min=13\nnative_abi_max=18", "17");
     abi_case(13, "native_abi_max=13", "13");
     abi_case(13, "", "13");  // legacy v17 rejection followed by v13
+    abi_case(113, "", NULL);  // ...but never when the failed v17 attempt registered host state (no duplicate hooks)
     abi_case(13, "native_abi_min=17", NULL);
     abi_case(17, "native_abi_min=14\nnative_abi_max=16", NULL);
     abi_case(17, "native_abi_min=17\nnative_abi_max=13", NULL);
