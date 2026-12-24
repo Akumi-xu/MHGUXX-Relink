@@ -3,6 +3,19 @@
 来源：模组开发者问题（Windows 试跑、命中结算事件、硬浮点/骨骼矩阵/顶点缓冲、Forge↔RM 状态共享、独立武器自定义模型/名称/图标/数值）。
 状态按提交更新；能无头/真实游戏验证的先做，外部实机项明确标注。
 
+## 当前交付状态（2026-12-24 收尾快照）
+
+| 项 | 代码/测试 | 文档/工具 | 外部/待实机 |
+|---|---|---|---|
+| 1 Windows + Forge 共存 | Windows 构建 + 无头测试两套 Lua 后端（Lua 5.4 / LuaJIT）+ WASM 全绿；`check_windows_artifact.py`/`check_coexist_log.py` | `WINDOWS-COEXIST-TEST.md`（本地构建、artifact 链接 `mhgugame.dll`、只读共存方案、已验证提交/run） | 本机 `mhgugame.dll`/实机 Forge+RM 共存试跑（项目方） |
+| 2 命中结算事件 | `game.hit.settle`(0x29d6f8) + Lua/native v15/WASM 三后端 `hit_context`；settle_id/attack_instance_id/hit_index/ticks/hp_*/attribution/is_local；归因 unknown/ambiguous/matched 测试 | `hit-settle-log` 示例、`hit_settle_csv.py`、`WINDOWS-COEXIST-TEST.md` 验收对照 | 真实战斗 23 窗口/CSV 对照；HP 偏移/多段极端情况真机确认 |
+| 3 硬浮点/模型 | `guest_call_fp` Lua/native v14/WASM；4int+3float 反馈布局三后端夹具 | `RUNTIME-MODS-MODEL-HOOKS.md` 调研与计划 | 真实浮点函数（如切动作）实机验证；M5 模型/骨骼/顶点**尚未实现** |
+| 4 Forge↔RM 状态 | `rm.shared_*` Lua + native v16 + WASM；`forge_snapshot.lua`（k=v 快照/失效规则）；`shared-test`/`snapshot-test` | `RUNTIME-MODS-SHARED-STATE.md`（schema/k=v/失效规则） | Forge 侧写入适配器/guest 块；真实 Forge 插件联调 |
+| 5 独立武器 | 注册/克隆/补丁/装备/UI 已早先完成；`game.equip.icon_rect`/`icon_set` 命名点 + rect 覆盖测试；`validate_mod_weapon.sh` 加图标探针 | 教程 §7.9/§7.9ab、`RUNTIME-MODS-WEAPON-VALIDATION.md` | 真实 save 确认 lookup/字段；原生名称/完整数值/模型（需逆向+实机） |
+| 平台 | Windows：Lua 5.4 默认 + `RM_LUA=luajit` + WASM（WAMR interp+AOT，CI 两套测试）；Android：Lua 5.4 默认 + `RM_LUA=luajit` APK + WASM 默认；Linux 双后端+WASM | STATUS “平台后端矩阵”、README | Windows/Android 实机、Android LuaJIT JIT W^X |
+
+本地基线：`make ci` **498 checks** 双后端；`make leak-runtime-mod` **418 checks / 0 leaks**；`make bench-runtime-mod` 见 STATUS；`make test-rmod-sdk` 12 示例；Android APK 重编通过。
+
 ## 1. Windows 完整测试版 + 与 Forge 插件共存试跑
 
 **调研**
