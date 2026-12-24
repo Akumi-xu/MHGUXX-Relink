@@ -272,3 +272,14 @@
   `test-actions` 2,983,469、`test-driver-recovery` 通过；真实游戏 run89（`nvn-read`）上游合并后仍正常：
   `elements-basevertex count=106 ib=0x6fea0268 vb=8`、索引/顶点读取 + 安全同字节写均成功（M5-4 不受影响）。
 - 分支 `backup/pre-upstream-0.24.1` 保留同步前状态；Windows run `51605038355` / Ubuntu `51605030241` 进行中。
+
+## M4-3 可见武器图标替换完成（2026-12-24，参考 super-wzk/mhgu-mods）
+
+- 参考 `plugins/mhgu-sdk-runtime/src/weapon/icon.rs`：私有图标槽 128–255 绑定 64×64 TEX；`icon_set`(abs 0x76e6a8) 的 sprite
+  绑定 + 合成 16-word descriptor + `f_c4fb58` crop；`f_746f84` 恢复 stock；详情图标由 `status_weapon_details`(abs 0x77f468)
+  panel 的 `sprite(panel,17,2)` 设置，队伍列表图标由 `icon_set(panel,group=6,part=2,atlas=4,icon=class)` 设置。
+- 实现：`content.register_weapon{icon='GUI\relink_mod\icon'}`（`content.lua` 增加资源预加载/descriptor/sprite/三个钩子）；
+  64×64 BC1 TEX 放在 `runtime_mods/<id>/romfs/nativeNX/GUI/relink_mod/icon.tex`。
+- 实机：run90 队伍列表图标变化（用户确认）；run91/92/95/96 装备详情图标变为自定义 checker，同时 图标测试大剑/LV3/777/25%/+88/2 孔
+  （`docs/evidence/m4-3/custom-icon-checker-detail-run96.png`）；详见 `docs/RUNTIME-MODS-WEAPON-ICONS.md`。
+- 注意：P90 的绑定是**队伍列表**图标（icon_set atlas4 group6 part2），不是装备详情；两者现已分别由同一私有 descriptor 机制覆盖。
