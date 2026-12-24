@@ -3620,6 +3620,18 @@ RM_NATIVE_EXPORT int rm_native_guest_call_ex(const RmHostApi *api, RmGuestCall *
     return native_guest_invoke(api, call, &tmp);
 }
 
+RM_NATIVE_EXPORT int rm_native_guest_call_fp_ex(const RmHostApi *api, RmGuestCall *call, RmGuestFpResult *out) {
+    if (!out || out->size < sizeof *out || out->version != 1 || out->count < 1 || out->count > 4 ||
+        (out->kind != RM_GUEST_F32 && out->kind != RM_GUEST_F64)) return -1;
+    Cpu tmp;
+    if (native_guest_invoke(api, call, &tmp)) return -1;
+    if (out->kind == RM_GUEST_F32)
+        memcpy(out->values.f32, tmp.v.f, out->count * sizeof(float));
+    else
+        memcpy(out->values.f64, tmp.v.df, out->count * sizeof(double));
+    return 0;
+}
+
 static uint32_t n_guest_alloc(const RmHostApi *api, uint32_t size) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_guest_alloc(m, size) : 0;
