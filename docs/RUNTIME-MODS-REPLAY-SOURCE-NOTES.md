@@ -126,4 +126,4 @@ JOINT_STRIDE = 0xa0, JOINT_WORLD = 0x10,
 
 - **M5-4 只读/可写 API 落地（目标轮 18，run62/63）**：`cmdbuf.c` draw 录制 → `rm_nvn_draw_note`（last + 16 环）→ Lua
   `rm.nvn_draw()`/`rm.nvn_draws(n)`；实机模型 draw `elements-basevertex lr=dc03a0 count=118 ib=0x6fd20060 vb=8`，`guest_read_bytes`
-  读出索引 `0000010002000300...` 与顶点浮点 `-64.0f...`；相同字节写回 `guest_write_bytes` 再读一致（安全写验证）；无头 **581 checks**。
+  读出索引 `0000010002000300...` 与顶点浮点 `-64.0f...`；相同字节写回 `guest_write_bytes` 再读一致（安全写验证）；无头 **586 checks**。

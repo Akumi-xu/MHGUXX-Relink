@@ -73,6 +73,24 @@
    `hook_add_vtable`（追加/导出）；HUD 用新导出或 v18 末尾字段，不动 `RmUiOps` 旧成员。实现前先在 issue/PR 里列
    出精确签名与测试用例，避免边写边改 ABI。
 
+### Native 浮点 Hook 独立导出 v1
+
+```c
+int rm_native_call_f32_get(const RmHostApi *, RmCallHandle *, RmF32 *);
+int rm_native_call_f32_set(const RmHostApi *, RmCallHandle *, const RmF32 *);
+int rm_native_call_f64_get(const RmHostApi *, RmCallHandle *, RmF64 *);
+int rm_native_call_f64_set(const RmHostApi *, RmCallHandle *, const RmF64 *);
+```
+
+按名称从宿主动态解析。传入当前函数 Hook 的 api 和 call，结构填写 size、version=1、target、index。
+成功返回 0，非法版本、短结构、无效阶段或索引返回 -1。指令 Hook 不在范围内。
+
+- RM_FP_ARGUMENT 使用物理槽 s0–s15 或 d0–d7。两种视图重叠，混合签名由插件按 AAPCS-VFP 计算槽位。
+  在 BEFORE、REPLACE 和 AROUND 调用 next 之前可读写。该接口不访问栈或软浮点参数。
+- RM_FP_RESULT 使用索引 0。在 AFTER 和 next 后读写。REPLACE 或省略 next 的 AROUND 可直接写结果。
+  next 的重复调用恢复首次返回的 d0（包含 s0 和 s1），不会再次执行原函数。修改结果应在最后一次 next 后进行。
+- 测试见 tests/native_test_mod.c。覆盖负零位模式、浮点槽别名、阶段和边界、短路及重复 next。
+
 ## 落地顺序（建议 PR 拆分）
 
 1. **先落 ABI 基础设施（独立 PR）**：v17 冻结文档 + `mod.ini native_abi_min/max`/导出声明 + 宿主 v17/v13 视图 +
@@ -105,7 +123,7 @@
   - 声明 17..17 → `v17 (size=992 declared)`；未声明 → `v17 (size=992)`；
   - 未声明但只接受 v13 的旧式 mod → 先试 v17 失败，回退 `v13 (size=944)` 加载成功；
   - 只支持 v18 → 拒绝并给明确错误；`Runtime Mods: 5 loaded, 1 failed`。
-  - `make ci`（native-abi 守卫、581 checks 双后端）与 valgrind（501/0）通过。
+  - `make ci`（native-abi 守卫、586 checks 双后端）与 valgrind（506/0）通过。
 - 说明：v18 表尚未存在；本次先把「旧视图 + 声明/协商/回退 + 错误」基础设施落地，后续贡献者 PR 可按上文规则
   **末尾追加 v18 字段**（v17 视图即前 992B 前缀），无需再改旧视图；`tests/test_native_abi.c` 需同步补充 v18 偏移断言。
 
@@ -116,6 +134,7 @@ int rm_native_guest_call_ex(const RmHostApi *api, RmGuestCall *call);
 ```
 
 从宿主动态解析为 RmGuestCallExFn。仅在游戏线程的 native 回调中使用当前 api。
+在 RM 调度外的游戏线程 HLE 回调中，必须传入已激活插件的原始表指针，不能使用表副本。
 调用方将结构清零，设置 size、version=1、addr、argc 和 args，所有 reserved 保持 0。
 args 按函数声明顺序传入 0–32 个 RM_GUEST_U32、RM_GUEST_F32 或 RM_GUEST_F64。
 指针必须是 guest 地址。仅支持有原型、非可变参数的 AAPCS-VFP 标量签名。结构体、64 位整数和软浮点不在范围内。
@@ -152,3 +171,21 @@ kind=RM_GUEST_F32 或 RM_GUEST_F64，count=1 至 4，按实际标量或同构浮
 - 约定：失败的 `rmod_init` 应尽量无副作用；若可能已有副作用，请显式声明 ABI 范围。
 - 测试：`tests/native_abi_mod.c` 新增 `-DREGISTER_BEFORE_FAIL` 夹具（mode 113：未声明、在 v17 上先注册 event 再失败），
   `test_native_views` 断言加载失败且无回调触发；PR #5 的 13/17/117/118 等用例全部保留。
+
+## 独立导出 rm_native_call_origin（版本 1）
+
+```c
+int rm_native_call_origin(const RmHostApi *api, RmCallHandle *call, RmCallOrigin *out);
+```
+
+插件通过 GetProcAddress 或 dlsym 获取 RmCallOriginFn。旧宿主缺少导出时禁用依赖来源的功能。
+在当前 native Hook 回调内传入原始 api 和 call，并初始化 out->size = sizeof *out 及
+out->version = RM_CALL_ORIGIN_VERSION。成功返回 0。短结构、未知版本、空参数和非当前调用返回 -1，
+不修改输出。不得缓存句柄供后续回调使用。
+
+- entry_pc 为目标函数入口地址，指令 Hook 中为指令地址。entry_lr 是进入时的原始 guest r14。
+  它可能是 0、带 Thumb 位或由跳板写入，不能保证是源代码调用点，不能固定减 4 推导调用位置。
+- depth 为当前受管 Hook 栈深度，最外层为 0。flags 的 RM_ORIGIN_IN_CALL_NEXT 表示进入时已有
+  外层 call_next 正在执行。同一调用的 BEFORE、AROUND、AFTER 共享入口快照，call_next 不会更新它。
+- make test-runtime-mod 的 origin 动态库夹具验证嵌套、不同 LR、原函数覆盖 LR、重复 next、
+  空值、版本与长度拒绝。Windows 另用 tools/check_host_symbols.py 验证导出。

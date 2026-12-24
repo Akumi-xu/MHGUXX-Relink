@@ -75,7 +75,7 @@
   自定义名可显示，但 kind7 的 stats 扩展未生效（攻击 0），待后续修正。
 - **Native ABI 兼容基础设施（2026-12-24）**：`RmHostApi` v17 冻结；宿主提供 v17(992B)/v13(944B) 视图 + `native_abi_min/max`
   声明（manifest/导出）+ 未声明 v17→v13 回退 + 无交集明确报错；`tests/native_abi_mod.c` 夹具实机 run78/79：v13/v17/默认/v13-legacy
-  全部加载、v18-only 明确拒绝（5 loaded, 1 failed）；`make ci` 551、valgrind 501/0。详见 `RUNTIME-MODS-NATIVE-ABI-POLICY.md`。
+  全部加载、v18-only 明确拒绝（5 loaded, 1 failed）；`make ci` 551、valgrind 506/0。详见 `RUNTIME-MODS-NATIVE-ABI-POLICY.md`。
 - **M4-3 图标（目标轮 23，run73）**：hook `f_76104c`/`f_74700c`：LS 流程 `f_76104c` 未被调用；`f_74700c` 是颜色 setter（r3=ARGB），
   非图标纹理；`icon_set kind=4 value=7` 仍只有一次。可见图标 texture/UV 仍未捕获（GS 流程走 `f_76e810` 的 `r5!=0x16` 分支），
   下一轮对比 LS vs GS 的 `f_76e810/f_760e90/f_74700c` 调用差异或走 ARC 资源路线。
@@ -98,7 +98,7 @@
   M4 图标：run65 改 `f_c4fb58` rect（LS→GS）命中 element 但可见图标未变，替换仍未证。
 - **M5-4 VB/IB 读写 API 实机（目标轮 18，run62/63）**：`rm.nvn_draw()`/`rm.nvn_draws(n)` 暴露最近 16 次 NVN draw 的
   `index_buffer`/`vb{address,size}`（`cmdbuf.c` 绑定影子 + RAM 环）；实机读到模型 draw `elements-basevertex count=118/376` 的索引
-  `0000010002000300...` 与顶点 `-64.0f...`；`guest_write_bytes` 写回相同字节后读回一致；无头 **581 checks**、valgrind **501/0**；探针
+  `0000010002000300...` 与顶点 `-64.0f...`；`guest_write_bytes` 写回相同字节后读回一致；无头 **586 checks**、valgrind **506/0**；探针
   `scripts/real/mods/nvn-read`。
 - **M5-4 NVN VB/IB 只读追踪（目标轮 17，run56/57）**：`cmdbuf.c` 增 `NvnCmdBuf.vb_addr/vb_size` 影子 + `MHGU_NVN_DRAW_VB=1`；run57 记录 UI/模型 draw 的 `(LR, ib, count, vb0, vb1)`（模型：`elements-basevertex` count=118 ib=0x6fea0060 vb0=0x6fe10120:524096）；为调试日志，下一步关联模型 draw 并暴露读写接口。
 - **M4-3 图标调用链（目标轮 16，run54/55）**：`icon_rect` 仅由 `icon_set`(0x76e6a8, caller 0x76e6dc) 调用；流程
