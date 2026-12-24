@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **平台 WASM/LuaJIT（2026-12-24，本轮）**：Windows 与 Android 补齐：
+  - **Windows WASM**：`scripts/wamr-windows/CMakeLists.txt` 构建 WAMR `libiwasm.a`（interp+AOT；`WAMR_BUILD_INVOKE_NATIVE_GENERAL=1`，无 Fast-JIT/WASI/libc）；`RM_WASM` 默认含 windows；`make` 链接 WAMR；Windows 工作流新增两套无头测试：**Lua 5.4+WASM 450/0、LuaJIT+WASM 450/0**（run 51517663342 success）。
+  - **Windows/Android LuaJIT**：`RM_LUA=luajit` 允许三平台；LuaJIT 构建按平台（Windows 本机；Android NDK 交叉 `TARGET_SYS=Linux TARGET_AR/STRIP=llvm-*`；Linux 原样）；`rm_lua.id` 切换同时删除旧 `runtime_mod_lua.o`；Windows 测试夹具移植（`VirtualAlloc`/`_putenv_s`/`mkdir` via win_compat、WASM 测试在 Windows 运行）；Windows 原子替换用 `MoveFileEx(REPLACE_EXISTING)`（修 settings/enabled.txt/save_write/save_tx 在 Windows `rename` 覆盖失败导致 17 个测试失败）。
+  - **Android**：WASM 已默认启用（`libvmlib.a`，libmain.so 含 `wasm_runtime_full_init/load/instantiate`）；`make PLATFORM=android ABI=arm64-v8a RM_LUA=luajit` APK 构建成功（aarch64 `libluajit.a` 链接）；默认仍 lua54；实机/Android LuaJIT JIT W^X 外部验证。
+  - 平台矩阵/证据见 STATUS “平台后端矩阵”；Windows 默认仍 Lua 5.4（`RM_LUA=luajit` 可选并已测试）。
 - **P5 路线图 + M1 硬浮点调用（本轮）**：新增 `docs/RUNTIME-MODS-ROADMAP-P5.md`（5 项调研/计划/里程碑）。落地 `guest_call_fp`（Lua `rm.guest_call_fp(addr, {ints, floats, doubles}) -> r0,f0,d0`；native ABI **v14** `guest_call_fp`；AAPCS VFP 硬浮点：整数 r0-r3+栈，float s0-s15 或 double d0-d7（混用报错）；WASM/真实浮点函数验证后续）；无头 `fp-test`（int+float s0、int+double d0、混用拒绝）→ `test-runtime-mod` **464 checks** 双后端；`rmod_check` 已知 API 更新。
 - **GitHub Actions 修复（2026-12-24）**：Windows `windows-runtime.yml` 与 Ubuntu `runtime-mods-ci` 在 HEAD `e3249be` 均绿；根因/修复：Lua 5.4 Windows 去掉 `LUA_USE_POSIX`（`sys/wait.h`）、恢复 Windows `sampler_init`（被 OHOS `#elif` 分支截走）、CI 补 SDL3 的 X11/Wayland/EGL/音频等开发包、WASM 头加 weak freestanding `memset/memcpy/memmove`（Clang 18 `-nostdlib` 生成 `memset`）、LuaJIT `luajit.h` 从构建副本包含、测试 fixture 在干净 checkout 下创建顺序/父目录修复；详见 STATUS “GitHub Actions 修复”。
 - **P4 目标轮 20：示例整合（已落地）**：`examples/mod-weapon` 增加 F1 动作行 `Open Relink Blade page`（`setting_action` → `game.update` 置 `want_page` → `rm.ui_page` 整页视图）：整页内显示图标/模组名/`mod piece id 0x7f01`/base id/进度条/本地猎人状态、`Equip Relink Blade`（置 `want_equip` 由游戏线程应用）、`Unequip`、`Close Page`；与面板/动作行并存。`luajit` 语法检查通过、`rmod_check` 0 error/0 warning、`test-rmod-sdk` 通过；461 checks 不变；未启动真实游戏（页面交互与 `f1-page` 同机制，后者已截图验证）。

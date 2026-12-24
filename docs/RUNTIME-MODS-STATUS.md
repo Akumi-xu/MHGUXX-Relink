@@ -24,8 +24,8 @@
 | 12 | 崩溃归属 / 退出码 25 / 崩溃报告（native B） | ✅ | `EXIT_CRASH_RUNTIME_MOD=25`；native hook/event/action/init/shutdown 运行期间 `g_native_running` 归属；`rt_fault_report` 记录 `[rm] crash attributed to native runtime mod <id>` 并置 25；**真实游戏故意崩溃验证**：crash-test native mod 在 `game.update` AROUND 写 NULL → exit code 25、日志归属正确。`docs/EXIT-CODES.md` 已补 25 |
 | 13 | 真实游戏验证：`game.hit` 真实命中、`game.monster.apply/aggro` 调用、优雅退出、F1 实机 | ✅* | 已完成真实游戏：`game.update`/`host.frame`、映射读/scan、`guest_call`(rank)、no-op 代码补丁+解释执行、优雅退出(exit 0 + shutdown)、native 崩溃(25)、F1 实机截图、UI 图标/自绘/HUD/整页、键位/输入、ARM 执行(`mov r0,#42`→42)、RomFS 覆盖/读取；**外部实机项（项目方）**：真实战斗 `game.hit` 命中、`game.monster.apply/aggro` 触发（无可靠自动进任务夹具；已提供 `scripts/validate_mod_weapon.sh` 供有 save 时自动验证装备/进任务） |
 | 14 | 基准：Forge hook 回调延迟、Lua/native/Forge 同点钩子延迟；真实进程 LuaJIT（已完成 5.1 vs 14.0 ns/iter） | ✅ | RM 无头桩：Lua AROUND 195 / native 120 / BEFORE 153 ns（base 2.8）；Forge 实测（真实插件 hook `game.reaction.rank`，2M 次）：直接调用 15.5 ns，经 Forge entry hook+解释 detour+trampoline 62.0 ns → **Forge hook 开销 ≈46.5 ns/call**（`poc/forge-bench/plugin_hook.c`；preset/NRO 不入库，数据记录）；非同一 harness 的绝对值对照，Forge 回调延迟低于 RM Lua/native 托管钩子（RM 价值在托管链/冲突/参数结果） |
-| 15 | 移动端 Lua 5.4：Android/OHOS 构建 + 实机 | ⚠️ 外部阻塞 | 构建源已接入；**Android 构建（含 native B 层、C content 库交叉编译、APK 重编）本会话验证通过**；无设备/模拟器/OHOS 工具链 → 实机未验证（不能宣称完成；外部：设备/OHOS 工具链） |
-| 16 | Windows：Lua 5.4 默认构建；LuaJIT 可选；B `.dll` | ⚠️ 外部未验证 | Linux 全量构建/测试通过；**`runtime_mod_net.c` 已用 mingw 交叉编译 + `-lws2_32` 链接验证**；Windows 全量构建、`.dll` 加载与运行时实机未跑（外部：Windows SDK/实机） |
+| 15 | 移动端 Lua 5.4：Android/OHOS 构建 + 实机 | ⚠️ 外部阻塞 | 构建源已接入；**Android 构建（含 native B 层、C content 库、WASM `libvmlib.a`、LuaJIT `RM_LUA=luajit` 交叉构建、APK 重编）本会话验证通过**；无设备/模拟器/OHOS 工具链 → 实机未验证（不能宣称完成；外部：设备/OHOS 工具链） |
+| 16 | Windows：Lua 5.4 默认构建；LuaJIT 可选；B `.dll` | ✅*（实机外部） | GitHub `windows-runtime` 构建通过；Windows 无头测试 **Lua 5.4 + WASM 450 checks/0**、**LuaJIT + WASM 450 checks/0**；WAMR Windows、native `.dll`、atomic replace 修复；实机运行/`.dll` 实机加载由项目方验证（外部） |
 | 17 | 签名/信任清单/权限 UI | — | 用户信任模型：无权限门槛；签名/审核后置（非 P1 必需） |
 | 18 | SDK/`rmod_check`/示例/文档 | ✅ | 17 项 rmod_check 单测 + 4 示例；tutorial/8 语言作者文档可后置 |
 | 19 | WASM（`kind=wasm`）/WAMR 集成/移动 AOT | — **Phase 2** | 仅 Phase 0 spike；**按顺序在 P1 收尾后做**（桌面 MVP → AOT/移动） |
@@ -61,6 +61,18 @@
 | P2 | ✅* | WASM（Fast-JIT/AOT/interp）、指令钩子、UI 控件/纹理/自绘/HUD/整页、动态上限、性能；外部：移动端/Windows 实机、真实战斗触发 |
 | P3 | ✅* | 工具链（rmod_new/pack/audit/check）、教程/作者文档/审核、CI/valgrind/长跑、冲突合并、动态向量；外部：实机项 |
 | P4 | ⏳ 部分完成（三后端能力已对齐；剩武器深水区/OHOS/外部） | 已完成：资源覆盖+三后端枚举、C content 库（native/WASM）、存档事务（**三后端** `save_tx_*`）、三后端输入/键位/网络/摇杆触摸/HUD/整页（native v13/WASM `ui_page`）、RomFS/save/data、Windows socket 编译路径、Android native 交叉构建+APK、模组武器验证套件+无头端到端示例；**未完成/外部**：原生菜单武器名称/图标表、独立模型/数值表、真实 save 读档→装备→进任务实机（需项目方 save；套件已备）、`lookup` 返回布局已支持 auto/direct/slot（Lua+C；真实 save 仍待探针确认）、OHOS native（未开）、真实战斗/移动端/Windows 实机 |
+
+## 平台后端矩阵：WASM / LuaJIT（2026-12-24）
+
+| 平台 | Lua | WASM | 验证 |
+|---|---|---|---|
+| Linux x86_64 | LuaJIT 默认（`RM_LUA=luajit`）/ Lua 5.4 可选 | WAMR interp + **Fast-JIT** + AOT | 本地 `make ci` / valgrind / benchmark；GitHub Ubuntu 工作流 |
+| Windows x64（MSYS2 UCRT64 clang/lld） | Lua 5.4 默认；**`RM_LUA=luajit` 可用**（LuaJIT 本机构建） | **WAMR interp + AOT 已启用**（`scripts/wamr-windows/CMakeLists.txt` → `libiwasm.a`；C `invokeNative_general`，无 Fast-JIT） | GitHub `windows-runtime` [run 51517663342](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51517663342) **success**：`make` 构建 + `Headless Runtime Mods tests (Lua 5.4 + WASM)` **450 checks/0 failures** + `Headless Runtime Mods tests (LuaJIT + WASM)` **450 checks/0 failures**；artifact 已上传 |
+| Android arm64-v8a / x86_64 | Lua 5.4 默认；**`RM_LUA=luajit` 可用**（NDK 交叉编译 LuaJIT，`make PLATFORM=android ABI=arm64-v8a RM_LUA=luajit` APK 构建通过，`libluajit.a` aarch64 已链接） | **已启用**（`RM_WASM=1` 默认；WAMR interp + AOT，`libvmlib.a`；已验证 `libmain.so` 含 `wasm_runtime_full_init/load/instantiate`） | 本地 Android 构建：默认 lua54 APK 148M、LuaJIT APK 149M 均成功；`libmain.so` 符号检查；**实机运行（尤其 LuaJIT JIT 的 W^X/execmem）外部验证** |
+| OHOS | Lua 5.4 默认；LuaJIT 暂不支持 | stub（`RM_WASM=0`） | 外部/后续 |
+
+- 变更：`RM_LUA=luajit` 允许 Linux/Windows/Android；LuaJIT 构建按平台传 `TARGET_SYS`（Linux/Windows）与 NDK `llvm-ar/llvm-strip`；`rm_lua.id` 切换时同时删除 `runtime_mod_lua.o`（避免旧目标混链）；Windows 构建 WAMR CMake 规则（`RM_WASM` 默认在 Windows=1），测试/bench 链接补 `-lws2_32 -lbcrypt`；Windows 测试夹具用 `VirtualAlloc`/`_putenv_s` 并在 Windows 工作流运行两套测试；Windows 原子替换用 `MoveFileEx(REPLACE_EXISTING)`（`settings_save`/`enabled.txt`/`save_write`/`save_tx`）。
+- 默认策略：Windows/Android 默认仍 **Lua 5.4**（兼容性保守；LuaJIT 通过 `RM_LUA=luajit` 选用并已 CI/构建验证）；Linux 默认 LuaJIT。Android 上 LuaJIT JIT 需实机确认（匿名可执行映射受限时可加 `XCFLAGS=-DLUAJIT_DISABLE_JIT` 或继续 Lua 5.4）。
 
 ## P5 路线图（2026-12-24，模组开发者 5 项反馈）
 

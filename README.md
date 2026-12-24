@@ -513,3 +513,11 @@ Arch 没有 `vk_mem_alloc.h` 的软件包；MSYS2 的那个（3.4.0）就是 Win
 ## 法律声明
 
 本项目与 Capcom 或任天堂无关，也未获得其认可。Monster Hunter 是 Capcom 的商标。本仓库不包含任何游戏代码、数据或密钥；构建过程会从你提供的副本中读取它们。请购买正版游戏，支持开发者。
+
+### Runtime Mods 后端（LuaJIT / Lua 5.4 / WASM）
+
+- Linux：默认 LuaJIT（`RM_LUA=luajit`），`RM_LUA=lua54` 可选；WASM 默认开（WAMR interp + Fast-JIT + AOT）。
+- Windows（MSYS2 UCRT64）：默认 Lua 5.4；`make RM_LUA=luajit` 可用（LuaJIT 本机构建）；**WASM 默认开**（WAMR interp + AOT，`scripts/wamr-windows/CMakeLists.txt`）。
+- Android：默认 Lua 5.4；`make PLATFORM=android ABI=arm64-v8a RM_LUA=luajit` 可构建 LuaJIT APK；**WASM 默认开**（WAMR interp + AOT）。
+- 以上由 `.github/workflows/windows-runtime.yml`（Windows：Lua 5.4+WASM、LuaJIT+WASM 各 450 checks）与本地 Android 构建验证；OHOS 仍 Lua 5.4、无 WASM/LuaJIT。
+

@@ -7,7 +7,7 @@
 
 **调研**
 - `windows-runtime.yml` 只产出 `windows-runtime-no-gamedll` artifact（`mhguxx-relink.exe`、updater、`mhgu_cloud.dll`、DLL/字体/pipelines、`mhgugame.dll.a`、`gamelib.id`）；`mhgugame.dll` 由各自游戏 dump 生成，不能上传/分发（版权 + 体积）。
-- Windows 默认 `RM_LUA=lua54`、`RM_WASM=0`（WASM 仅 Linux/Android）；LuaJIT 仅 Linux。P4/P5 API 均在 Windows 运行时里（native `.dll`、Lua 5.4）。
+- **已更新（2026-12-24）**：Windows `RM_WASM=1` 默认（WAMR interp+AOT 已接入并测试）、`RM_LUA=luajit` 可用并测试；Android `RM_WASM=1` 已有、`RM_LUA=luajit` 可交叉构建 APK；平台矩阵见 STATUS。
 - Forge 插件在 `mods/nativeNX/plugins/*.nro`，RM 在 `runtime_mods/` + `enabled.txt`，加载器独立；之前真实游戏 smoke 做过 ForgeBench + RM 同场（P4 新 UI/输入未与 Forge 同场复测）。
 
 **计划**
