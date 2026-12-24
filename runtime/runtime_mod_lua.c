@@ -985,6 +985,34 @@ static int l_guest_call_fp(lua_State *L) {
     return 3;
 }
 
+static int l_hit_context(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer id;
+    if (!arg_int(L, 1, &id)) return api_err(L, "hit_context: invalid call handle");
+    RmHitInfo h;
+    if (rm_host_hit_context(m, (long long)id, &h) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_newtable(L);
+#define RM_HF(name, val) do { lua_pushinteger(L, (lua_Integer)(val)); lua_setfield(L, -2, name); } while (0)
+    RM_HF("attacker", h.attacker);
+    lua_pushboolean(L, h.attacker_is_player != 0); lua_setfield(L, -2, "attacker_is_player");
+    RM_HF("attacker_slot", (lua_Integer)h.attacker_slot);
+    RM_HF("target", h.target);
+    RM_HF("target_id", h.target_id);
+    RM_HF("part", h.part);
+    RM_HF("damage", h.damage);
+    RM_HF("kind", h.kind);
+    RM_HF("hp_before", h.hp_before);
+    RM_HF("hp_after", h.hp_after);
+    RM_HF("attack", h.attack);
+    RM_HF("attack_number", h.attack_number);
+    RM_HF("attack_kind", h.attack_kind);
+    RM_HF("attack_type", h.attack_type);
+    RM_HF("attack_shooter", h.attack_shooter);
+    RM_HF("motion_value", (lua_Integer)h.motion_value);
+#undef RM_HF
+    return 1;
+}
+
 static int l_input_down(lua_State *L) {
     int code = 0;
     if (!input_arg_code(L, 1, &code)) return api_err(L, "input_down: unknown input name (e.g. 'Space', 'Mouse Left', 'Pad A')");
@@ -1409,6 +1437,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"guest_free", l_guest_free},
         {"guest_exec", l_guest_exec},
         {"guest_call_fp", l_guest_call_fp},
+        {"hit_context", l_hit_context},
         {"guest_scan", l_guest_scan},
         {"point_addr", l_point_addr},
         {"game_base", l_game_base},

@@ -25,9 +25,9 @@
 
 **计划**
 - [x] 命名点 `game.hit` 保留；新增命名点 `game.hit.settle`（`0x29d6f8`，args: enemy, part, damage, kind），BEFORE 可改 damage（如减伤/免疫）。
-- [ ] 宿主始终追踪 `game.hit` → attack context 环（attack ptr、owner、attack number、motion value、kind/type、target）；`game.hit.settle` 进入时记录 HP before（BEFORE）并在 AFTER 读 HP after。
-- [ ] `rm.hit_context(call)`（Lua）/ native `hit_context`（后续）/ WASM 返回表：attacker、attacker_is_player、attacker_slot、target、target_id、part、damage、kind、hp_before、hp_after、attack、attack_number、motion_value、attack_kind、attack_type。以 hook 内 `rm.call_arg` + `rm.hit_context` 组合使用；后续可加事件 payload 封装。
-- [ ] 测试：无头夹具（假 attack/status/player 内存 + 触发 0x370968 → 0x29d6f8）验证字段/HP 前后/改 damage；真实战斗验证脚本（`MHGU_DUMMY` 或真实任务）交项目方。
+- [x] 宿主始终追踪 `game.hit` → attack context 环（attack ptr、owner、attack number、motion value、kind/type、target）；`game.hit.settle` 进入时记录 HP before（BEFORE）并在 AFTER 读 HP after（`H->track_*` + `fnhook_rm_update`）。
+- [x] `rm.hit_context(call)`（Lua）返回表：attacker、attacker_is_player、attacker_slot、target、target_id、part、damage、kind、hp_before、hp_after、attack、attack_number、motion_value、attack_kind、attack_type、attack_shooter；native `hit_context` / WASM 后续。
+- [x] 无头夹具 `hit-settle-test`（假 attack/status/player + 0x370968 → 0x29d6f8）验证字段/HP 前后/改 damage（30→25，HP 100→75）；结果 127；468 checks 双后端。真实战斗验证脚本/外部待做。
 - [ ] 可选：Lua `lib/hit.lua` 提供 `on_settle(fn(info))` 便捷封装。
 
 ## 3. ARM 硬浮点调用 + 模型绘制前后/骨骼矩阵/顶点缓冲
@@ -71,7 +71,7 @@
 
 ## 里程碑顺序（每项含测试/文档/CI）
 1. **P5-M1（本批）**：硬浮点 `guest_call_fp`（Lua/native v14/无头测试）+ 本计划文档。
-2. **P5-M2**：命中结算 `game.hit.settle` + `rm.hit_context` + 无头夹具；WASM 硬浮点。
+2. **P5-M2（进行中）**：`game.hit.settle` + `rm.hit_context` + 无头夹具已完成（Lua/宿主）；待 WASM 硬浮点、native/WASM `hit_context`、真机验证。
 3. **P5-M3**：共享状态 KV + guest 共享块（RM 侧三后端）+ Forge 适配说明；Windows 共存测试文档/脚本。
 4. **P5-M4**：武器数值命名 patches + 名称/图标钩子调研/实现（需真实 save 反馈）；模型替换首版调研。
 5. **P5-M5**：模型/骨骼矩阵/顶点缓冲最小可用接口（先只读骨架矩阵 + 绘制前后事件）；外部实机验证。

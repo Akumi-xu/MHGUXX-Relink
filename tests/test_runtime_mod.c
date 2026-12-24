@@ -118,7 +118,7 @@ static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
-        addr == 0x220100u || addr == 0x220104u) return dummy_fn;
+        addr == 0x220100u || addr == 0x220104u || addr == 0x29D6F8u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -128,6 +128,11 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
     else if (addr == 0x5DA8FCu) c->r[0] += 100u;
     else if (addr == 0x3FF308u) c->r[0] += 100u;
     else if (addr == 0x33C208u) c->r[0] = (c->r[1] == 7u && c->r[2] == 1u) ? g_fake_weapon_data : (c->r[1] == 7u && c->r[2] == 2u) ? g_fake_weapon_data2 : 0u;
+    else if (addr == 0x29D6F8u) {  // P5 settle original: enemy/part/damage/kind -> subtract damage from HP (+0x370)
+        uint32_t en = c->r[0];
+        uint32_t st = en && kernel_mapped(en + 0x1428u, 4) ? LD32(en + 0x1428u) : 0;
+        if (st && kernel_mapped(st + 0x370u, 4)) ST32(st + 0x370u, LD32(st + 0x370u) - c->r[2]);
+    }
     else c->r[0] = 0xABCDu;
 }
 void rt_dispatch(Cpu *c) {
@@ -637,6 +642,26 @@ static const char *LUA_FP =
     "  if r2 == 10 and math.abs(d2 - 4.5) < 1e-9 then v = v + 2 end\n"
     "  local bad = rm.guest_call_fp(0x220100, {floats={1}, doubles={1}})\n"
     "  if bad == nil then v = v + 4 end\n"
+    "  rm.call_set_result(call, v)\n"
+    "end)\n";
+
+static const char *LUA_HIT_SETTLE =
+    "local before\n"
+    "rm.hook('game.hit.settle', rm.BEFORE, 0, function(call)\n"
+    "  before = rm.hit_context(call)\n"
+    "  rm.call_set_arg(call, 2, 25)\n"
+    "end)\n"
+    "rm.hook('game.hit.settle', rm.AFTER, 0, function(call)\n"
+    "  local h = rm.hit_context(call)\n"
+    "  local b = before\n"
+    "  local v = 0\n"
+    "  if b.attacker == 0x12002000 and b.attacker_is_player and b.attacker_slot == 0 then v = v + 1 end\n"
+    "  if b.target == 0x12006000 and b.target_id == 1234 then v = v + 2 end\n"
+    "  if b.part == 3 and b.damage == 30 and b.kind == 2 then v = v + 4 end\n"
+    "  if b.attack == 0x12008000 and b.attack_number == 77 and b.motion_value == 45 then v = v + 8 end\n"
+    "  if b.attack_kind == 1 and b.attack_type == 0x12 then v = v + 16 end\n"
+    "  if b.hp_before == 100 and b.hp_after == 100 then v = v + 32 end\n"
+    "  if h.damage == 25 and h.hp_before == 100 and h.hp_after == 75 then v = v + 64 end\n"
     "  rm.call_set_result(call, v)\n"
     "end)\n";
 
@@ -1878,6 +1903,39 @@ static void test_fp_call(void) {
     stop();
 }
 
+static void test_hit_settle(void) {
+    printf("\n== P5 hit settlement: game.hit.settle + rm.hit_context (attacker/target/part/damage/attack instance/HP) ==\n");
+    setup_fake_player();
+    // fake attack (0x12008000) owned by local player 0; fake monster (0x12006000) with status (0x12007000), HP 100
+    ST32(0x12006000 + 0x1428, 0x12007000);
+    ST16(0x12007000 + 0x1b6, 1234);
+    ST32(0x12007000 + 0x370, 100);
+    ST32(0x12007000 + 0x374, 100);
+    ST32(0x12008000 + 0x0c, 0x12002000);
+    ST16(0x12008000 + 0x34, 77);
+    ST16(0x12008000 + 0x38, 45);
+    ST8(0x12008000 + 0x6d, 1);
+    ST8(0x12008000 + 0x3a, 0x12);
+    ST32(0x12008000 + 0x70, 0);
+    const char *ids[] = {"hit-settle-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0x12008000, 0x12006000);  // game.hit: track attack -> target
+    Cpu sc;
+    memset(&sc, 0, sizeof sc);
+    sc.r[0] = 0x12006000; sc.r[1] = 3; sc.r[2] = 30; sc.r[3] = 2; sc.r[13] = 0x10000000;
+    g_cur_cpu = &sc;
+    runtime_mod_hook_enter(&sc, 0x29d6f8u);
+    g_cur_cpu = NULL;
+    uint32_t r = sc.r[0];
+    printf("hit-settle-test: result=%u (expected 127), hp now=%u (expected 75), errors=%d\n", r, LD32(0x12007000 + 0x370),
+           runtime_mods_error_count("hit-settle-test"));
+    CHECK(r == 127);
+    CHECK(LD32(0x12007000 + 0x370) == 75u);
+    CHECK(runtime_mods_error_count("hit-settle-test") == 0);
+    stop();
+}
+
 static void test_net_api(void) {
     printf("\n== P4.3 network: loopback TCP listen/connect/accept/send/recv/timeout + UDP sendto/recvfrom + resolve ==\n");
     const char *ids[] = {"net-test"};
@@ -2282,6 +2340,7 @@ int main(int argc, char **argv) {
     mod("p4-ui", "", LUA_P4_UI);
     mod("content-test", "", LUA_CONTENT);
     mod("fp-test", "", LUA_FP);
+    mod("hit-settle-test", "", LUA_HIT_SETTLE);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -2325,6 +2384,7 @@ int main(int argc, char **argv) {
     test_addr_hooks();
     test_guest_call();
     test_fp_call();
+    test_hit_settle();
     test_insn_hooks();
     test_ui_panel();
     test_limits();

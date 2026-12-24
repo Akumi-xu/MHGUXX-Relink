@@ -237,6 +237,25 @@ NDK=/opt/android-ndk scripts/cross_rm_native.sh   # 编译 tests/native_*_mod.c�
 ```
 - Android 上是否允许从 app 数据目录 `dlopen` 取决于设备的 linker 命名空间/targetSdk（需实机验证，外部）；OHOS 仍禁用 native（`RM_NATIVE_DESKTOP=0`），请用 Lua/WASM。Android 的资源/UI/输入与桌面共用同一实现，实机效果由项目方验证。
 
+## 7.9b 命中结算事件（P5 M2）
+
+```lua
+rm.hook('game.hit.settle', rm.BEFORE, 0, function(call)
+  local h = rm.hit_context(call)   -- 见下字段；BEFORE 时 hp_after = hp_before
+  rm.log('info', string.format('hit: attacker=0x%x target=0x%x part=%d dmg=%d hp=%d',
+      h.attacker, h.target, h.part, h.damage, h.hp_before))
+  rm.call_set_arg(call, 2, math.floor(h.damage * 0.5))  -- 示例：减伤 50%（改 r2）
+end)
+rm.hook('game.hit.settle', rm.AFTER, 0, function(call)
+  local h = rm.hit_context(call)   -- hp_after 为扣血后的值
+end)
+```
+- 命名点 `game.hit.settle` 在 `0x29d6f8`：原始 args `enemy, part, damage, kind`（BEFORE 可改，AFTER 只读/收尾）。
+- `rm.hit_context(call)` 表字段：`attacker`（attack owner 指针；玩家或怪物）、`attacker_is_player`、`attacker_slot`（-1 非玩家）、`target`、`target_id`（怪物网络 id）、`part`、`damage`、`kind`、`hp_before`、`hp_after`（BEFORE 时等于 before；AFTER 为扣血后）、`attack`（攻击对象指针）、`attack_number`、`motion_value`（s16）、`attack_kind`（`+0x6d`）、`attack_type`（`+0x3a`）、`attack_shooter`（`+0x70`）。
+- 关联规则：宿主在每次 `game.hit`（`0x370968`）记录 attack context，`hit_context` 取同 target 最近一次；极端多目标/同帧连击可能需按 attack 实例细分（待真机验证）。
+- 限制：当前 Lua（native/WASM 可用命名点原始 args）；真实战斗命中（`MHGU_DUMMY`/真实任务）与 HP 偏移 `+0x370/+0x374` 需真机确认（外部/项目方）。
+- 注意 `game.hit.settle` 的 BEFORE/AFTER 在 UI/钩子中同步执行，尽量轻量；改 `damage`/`part` 会影响后续扣血/部位逻辑。
+
 ## 7.9 C 版内容库（native / WASM，P4）
 
 `sdk/runtime-mod/lib/content_c.h` 是 `content.lua` 的 C 等价（单头文件，native/WASM 同一套逻辑）：
@@ -351,7 +370,7 @@ before = other
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
 - 硬浮点调用（P5）：`local r0, f0, d0 = rm.guest_call_fp(addr, {ints={...}, floats={...}})` 或 `{..., doubles={...}}`（s0-s15 / d0-d7；混用报错）；native v14 `guest_call_fp`；WASM/真实浮点函数待后续；路线图见 `docs/RUNTIME-MODS-ROADMAP-P5.md`。
 - 平台后端：Linux 默认 LuaJIT、WASM Fast-JIT；**Windows** 默认 Lua 5.4、`RM_LUA=luajit` 可选、**WASM 默认开**（interp+AOT）；**Android** 默认 Lua 5.4、`RM_LUA=luajit` 可选、**WASM 默认开**（interp+AOT）；Windows 工作流跑两套无头测试（Lua 5.4+WASM / LuaJIT+WASM 各 450 checks）；详见 STATUS “平台后端矩阵”。注意 Android 上 LuaJIT JIT 需实机确认（可 `XCFLAGS=-DLUAJIT_DISABLE_JIT`）。
-- 测试：`make test-runtime-mods`（Lua 双后端，464 checks）；`make leak-runtime-mod` 385 checks/0 errors、0 lost（native 探针 loader 有 3.8KB still-reachable）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，468 checks）；`make leak-runtime-mod` 385 checks/0 errors、0 lost（native 探针 loader 有 3.8KB still-reachable）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

@@ -216,6 +216,13 @@ struct RmHost {
     float stick_lx, stick_ly, stick_rx, stick_ry;
     int touch_down;
     float touch_x, touch_y;
+    // P5 hit settlement context: attack tracked at game.hit, HP before at game.hit.settle
+    int track_enabled;
+    uint32_t track_hit_addr, track_settle_addr;
+    struct { uint32_t attack, owner, target, attack_number, motion_value, attack_kind, attack_type, shooter; } hit_tracks[8];
+    int nhit_tracks, hit_track_next;
+    uint32_t settle_enemy, settle_hp_before;
+    int settle_before_valid;
     uint64_t next_seq;
     uint64_t next_call_id;
     RmCall *call_stack[RM_MAX_CALL_DEPTH];
@@ -432,7 +439,8 @@ static void init_points(const char *port_version) {
     H->points[4] = (RmPoint){"game.reaction.rank", 0x67254u, 0, 5};
     H->points[5] = (RmPoint){"game.net.action", 0x1FF308u, 0, 6};
     H->points[6] = (RmPoint){"game.equip.lookup", 0x13C208u, 0, 7};
-    for (int i = 0; i < 7; i++) {
+    H->points[7] = (RmPoint){"game.hit.settle", 0x9D6F8u, 0, 8};  // 0x29d6f8 (enemy, part, damage, kind): HP damage
+    for (int i = 0; i < 8; i++) {
         uint32_t a = main_text + H->points[i].off;
         if (dispatch_lookup(a)) {
             H->points[i].addr = a;
@@ -441,16 +449,19 @@ static void init_points(const char *port_version) {
             LOG("[rm] warning: named point %s is not a recompiled function at %08x in this build\n", H->points[i].name, a);
         }
     }
+    H->track_hit_addr = H->points[1].addr;
+    H->track_settle_addr = H->points[7].addr;
+    H->track_enabled = (H->track_hit_addr && H->track_settle_addr) ? 1 : 0;
 }
 
 static RmPoint *point_by_name(const char *name) {
-    for (int i = 0; i < 7; i++)
+    for (int i = 0; i < 8; i++)
         if (H->points[i].addr && !strcmp(H->points[i].name, name)) return &H->points[i];
     return NULL;
 }
 
 static RmPoint *point_by_addr(uint32_t addr) {
-    for (int i = 0; i < 7; i++)
+    for (int i = 0; i < 8; i++)
         if (H->points[i].addr == addr && addr) return &H->points[i];
     return NULL;
 }
@@ -1085,7 +1096,8 @@ int runtime_mods_events_drain(void) {
                 int kind = !strcmp(name, "host.frame") ? 1 : !strcmp(name, "host.settings_save") ? 2
                          : !strcmp(name, "game.update") ? 3 : !strcmp(name, "game.hit") ? 4
                          : !strcmp(name, "game.monster.apply") ? 5 : !strcmp(name, "game.monster.aggro") ? 6
-                         : !strcmp(name, "game.reaction.rank") ? 7 : !strcmp(name, "game.net.action") ? 8 : 9;
+                         : !strcmp(name, "game.reaction.rank") ? 7 : !strcmp(name, "game.net.action") ? 8
+                         : !strcmp(name, "game.equip.lookup") ? 9 : !strcmp(name, "game.hit.settle") ? 10 : 9;
                 char err[300] = "";
                 if (rm_wasm_call_event(ev->mod, ev->wfn, kind, err, sizeof err) != 0) {
                     ev->mod->error_count++;
@@ -1137,6 +1149,8 @@ void rm_host_log(RmMod *mod, int level, const char *msg) {
 
 int runtime_mod_hook_has(uint32_t addr) {
     if (!H->active) return 0;
+    // P5: always intercept game.hit / game.hit.settle while mods are loaded to track hit context (no mod hook needed)
+    if ((H->track_hit_addr && addr == H->track_hit_addr) || (H->track_settle_addr && addr == H->track_settle_addr)) return 1;
     for (int i = 0; i < H->nhooks; i++)
         if (H->hooks[i]->active && H->hooks[i]->addr == addr) return 1;
     if (H->nevents) {
@@ -2344,7 +2358,76 @@ int rm_host_call_skip(RmMod *mod, long long call_id, uint32_t value) {
     return call_skip_impl(c, value);
 }
 
+// P5: structured hit settlement context for the current game.hit.settle call (args + tracked attack + HP before/after).
+int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out) {
+    RmCall *c = lua_ctx_call(mod, call_id);
+    if (!c || !out) { set_error("hit_context: invalid call handle"); return -1; }
+    memset(out, 0, sizeof *out);
+    uint32_t en = c->args[0], part = c->args[1], dmg = c->args[2], kind = c->args[3];
+    uint32_t st = kernel_mapped(en + 0x1428u, 4) ? LD32(en + 0x1428u) : 0;
+    uint32_t hp = st && kernel_mapped(st + 0x370u, 4) ? LD32(st + 0x370u) : 0;
+    out->target = en;
+    out->target_id = st && kernel_mapped(st + 0x1b6u, 2) ? LD16(st + 0x1b6u) : 0;
+    out->part = part;
+    out->damage = dmg;
+    out->kind = kind;
+    int after = c->cur_phase == RM_HOOK_AFTER;
+    out->hp_before = after && H->settle_before_valid && H->settle_enemy == en ? H->settle_hp_before : hp;
+    out->hp_after = after ? hp : out->hp_before;
+    int idx = -1;
+    for (int k = 0; k < H->nhit_tracks && k < 8; k++) {
+        int i = (H->hit_track_next - 1 - k) & 7;
+        if (H->hit_tracks[i].attack && H->hit_tracks[i].target == en) { idx = i; break; }
+    }
+    if (idx < 0) for (int k = 0; k < H->nhit_tracks && k < 8; k++) {
+        int i = (H->hit_track_next - 1 - k) & 7;
+        if (H->hit_tracks[i].attack) { idx = i; break; }
+    }
+    out->attacker_slot = -1;
+    if (idx >= 0) {
+        out->attack = H->hit_tracks[idx].attack;
+        out->attacker = H->hit_tracks[idx].owner;
+        out->attack_number = H->hit_tracks[idx].attack_number;
+        out->motion_value = (int32_t)H->hit_tracks[idx].motion_value;
+        out->attack_kind = H->hit_tracks[idx].attack_kind;
+        out->attack_type = H->hit_tracks[idx].attack_type;
+        out->attack_shooter = H->hit_tracks[idx].shooter;
+        uint32_t sp = kernel_mapped(0x1a85b58u, 4) ? LD32(0x1a85b58u) : 0;
+        if (sp && kernel_mapped(sp + 0x1c, 16)) {
+            for (int s = 0; s < 4; s++)
+                if (out->attacker && out->attacker == LD32(sp + 0x1c + 4u * (uint32_t)s)) {
+                    out->attacker_slot = s;
+                    out->attacker_is_player = 1;
+                }
+        }
+    }
+    return 0;
+}
+
 void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
+    // P5: record hit context before any early return (works even when no mod hooks the point itself)
+    if (H->active && addr) {
+        if (addr == H->track_hit_addr) {
+            uint32_t at = c->r[1], tgt = c->r[2];
+            if (at && kernel_mapped(at, 0x78)) {
+                int i = H->hit_track_next++ & 7;
+                H->hit_tracks[i].attack = at;
+                H->hit_tracks[i].owner = LD32(at + 0x0c);
+                H->hit_tracks[i].target = tgt;
+                H->hit_tracks[i].attack_number = LD16(at + 0x34);
+                H->hit_tracks[i].motion_value = (uint32_t)(int32_t)(int16_t)LD16(at + 0x38);
+                H->hit_tracks[i].attack_kind = LD8(at + 0x6d);
+                H->hit_tracks[i].attack_type = LD8(at + 0x3a);
+                H->hit_tracks[i].shooter = LD32(at + 0x70);
+                if (H->nhit_tracks < 8) H->nhit_tracks++;
+            }
+        } else if (addr == H->track_settle_addr) {
+            uint32_t en = c->r[0], st = kernel_mapped(en + 0x1428u, 4) ? LD32(en + 0x1428u) : 0;
+            H->settle_enemy = en;
+            H->settle_hp_before = st && kernel_mapped(st + 0x370u, 4) ? LD32(st + 0x370u) : 0;
+            H->settle_before_valid = 1;
+        }
+    }
     int any = 0;
     for (int i = 0; i < H->nhooks; i++)
         if (H->hooks[i]->active && H->hooks[i]->addr == addr && !mod_skip(H->hooks[i]->mod)) { any = 1; break; }
@@ -4184,6 +4267,10 @@ void runtime_mods_init(const char *port_version) {
     rm_ui_bind(&g_ui_ops);
     H->initialized = 1;
     H->active = 1;
+    if (H->track_enabled) {
+        fnhook_rm_update(H->track_hit_addr);
+        fnhook_rm_update(H->track_settle_addr);
+    }
     char listpath[PATH_MAX];
     snprintf(listpath, sizeof listpath, "%s/enabled.txt", H->dir);
     char *list = read_file_alloc(listpath, NULL);
