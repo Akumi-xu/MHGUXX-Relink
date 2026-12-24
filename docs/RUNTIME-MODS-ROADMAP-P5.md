@@ -58,7 +58,8 @@
 **计划**
 - [x] `guest_call_fp`（P5 M1）：`rm.guest_call_fp(addr, {ints, floats, doubles}) -> r0, f0, d0`；native ABI v14 `guest_call_fp`；整数 r0-r3(+栈) + floats s0-s15 或 doubles d0-d7（float/double 混用报错；整数+float 可混用）；反馈同布局测试：r0-r3=`0x1234,0,5001,0x81` + s0-s2=`6.0,0.0,1.0` → 返回 `0x600d`/f0=6.0（无串位）；`fp-test` 15 分。
 - [x] WASM `rm_guest_call_fp`（ints/floats/doubles 指针 + r0/f0/d0 输出；`wasm_p4_mod` 4int+3float 校验）；native v14 `guest_call_fp`（`native_p4_mod` 校验）；真实游戏已知浮点函数验证（如 `FN_EN_SPEED` 安全场景/独立任务）仍待外部。
-- [ ] 模型/骨架：调研见 [`RUNTIME-MODS-MODEL-HOOKS.md`](RUNTIME-MODS-MODEL-HOOKS.md)（现有 NVN 资产、part 模型 `+0x1384`/骨架 `+0x494`、HLE draw 入口）；先定位游戏侧 draw/骨架更新点，再加只读 `game.model.before_draw`/`after_draw` + `rm.model_context`（模型实例/骨矩阵/数量），再做可写；当前尚未实现（无占位 API）。
+- [x] 模型/骨架（2026-12-24 实机通过）：命名点 `game.model.draw`（0xa94ff0，别名 `before_draw`/`after_draw`）+ `game.model.stage_draw`（0x71bed0）；`sdk/runtime-mod/lib/model.lua`（context/parent/path/resource/world/alpha/cull/joint_count/joints、`shift_joints`/`restore_joints`/`on_draw`）；真实游戏：猎人根 19 joints、子模型 arm9/wst8/leg7/helm6/hair3/face1、武器 `weapon\w07\swo171\ken171`(3)+`saya171`(1)；joint stride 0xa0、world +0x10；draw 前改 joint 并在 after 恢复已截图验证（run34/run35）。
+- [ ] VB/IB 顶点/索引缓冲读写与自定义网格（M5-4/M5-5、M4-4 后半）待做。
 - [ ] 顶点缓冲：绘制前暴露 VB/IB 指针/顶点数/格式/stride（Android Vulkan 路径同抽象），先只读后可选 dirty/upload；需真实画面验证（外部实机）。
 - [ ] 安全：守卫 guest 指针范围（`kernel_mapped`）、矩阵/网格尺寸上限、避免在渲染线程做阻塞调用。
 
@@ -82,11 +83,12 @@
 
 **计划**
 - [ ] **P5-A 真实 save 确认**：项目方跑 `scripts/validate_mod_weapon.sh`；确认 `lookup` 布局/对象字段、`patches` 语义；据结果固定默认布局。
-- [ ] **P5-B 完整数值**：定位武器参数表/对象字段（攻击、会心、斩味、属性/状态、孔位、防御、模型/音效关联）；`register_weapon{ stats={...} }` 命名配置（由偏移表生成 `patches`），校验范围；无头夹具 + 真实 save 验证。
+- [~] **P5-B 完整数值**：已确认 entry 是 C++ 对象（vtable +0xbc 名称、+0xc0 描述、+0x1c 稀有度、+0x20 价格、+0x08 武器模型 id）、`vt+0x98`(+0x15) 属性行、`vt+0x34` 等；但装备 UI 显示的 **攻击 330/防御 +60 不在 entry +0x08/+0x0a/+0x14/+0x18**（首次打开前 poke 也不变，另有等级/强化表或派生来源）；`register_weapon{ stats={...} }` 与完整字段语义待继续。
 - [x] **P5-C 原生名称（实机通过，2026-12-24）**：武器条目 = C++ 对象（vtable 在 +0，id 在 +4）；名称方法 vtable **+0xbc**（`0x326dd8`，`r0=entry`→C 字符串）、描述 +0xc0；`content.register_weapon{name=...}` 自动钩住克隆对象的 +0xbc 返回自定义名称（UTF-8），并在实机装备详情显示 **“Relink Blade 测试”**（`.work/p5-real/run20/equip.png`）；修复 `layout=auto` 把 vtable 指针误当 slot 的 bug（`base+4==base_id` → direct）；无头测试 `content-name-test`。
 - [x] **P5-C 图标钩子（部分）**：`scripts/validate_mod_weapon.sh` 的 `mod-weapon-verify` 已带 `game.equip.icon_rect` 实机探针；命名点 `game.equip.icon_rect`（`0x760918`，AFTER 重写 rect[4]）+ `game.equip.icon_set`（`0x76e6a8`）；`icon-rect-test`；自定义 class 可映射到现有图集 rect（`icon-rect-test` 503 checks）；纹理图集替换/独立图标、原生**名称**查询入口仍待真实 save 逆向。
 - [x] **P5-C 原生名称**：vtable +0xbc 名称方法（+0xc0 描述）；实机验证自定义名显示；文本表/多语言与装备列表其他位置待扩展。
-- [ ] **P5-D 模型**：克隆 lookup 数据并替换模型/部件指针；先“映射到已有模型/外观”，再评估自定义网格/骨骼资源加载（需模型格式与加载器，工作量大）。
+- [x] **P5-D 已有模型替换（2026-12-24 实机通过）**：entry+0x08 = 武器模型 id；`content.register_weapon{model_id=170}`（追加 patch offset 8 u16）实机把任务内武器模型从 `swo171/ken171`+`saya171` 换为 `swo170/ken170`+`saya170`，截图武器外观变化（run38）；`game.model.draw` 也可绘制拦截。
+- [ ] **P5-D 自定义网格/新资源**：自定义模型/骨骼资源加载、VB/IB 上传（需模型格式与加载器，工作量大）。
 - [ ] **P5-E 可获取**：装备箱/道具表/商店/任务奖励入口或 save 写入辅助（结合 `save_tx`），需 save 验证。
 
 ## 里程碑顺序（每项含测试/文档/CI）

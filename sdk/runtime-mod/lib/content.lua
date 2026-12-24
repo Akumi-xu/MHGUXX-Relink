@@ -108,7 +108,8 @@ end
 -- lookup for (kind, new_id) is rewritten to the base id, then its result is cloned into guest memory, patched, and
 -- returned as the new weapon's data. base_id defaults to 1 (the first weapon of the hunter's own class).
 -- opts: { id=<new piece id, 1..0xffff, e.g. 0x7f01>, base_id=1, base_kind=nil (any hunter class), name=, size=0x200,
---         patches={{offset=0x10,u32=0x...}, ...}, base_ptr=nil, kind=7..21 (restrict to one class), on_base_error=fn }
+--         model_id=<existing weapon model id for entry+0x08>, patches={{offset=0x10,u32=0x...}, ...},
+--         base_ptr=nil, kind=7..21 (restrict to one class), on_base_error=fn }
 function M.register_weapon(opts)
     opts = opts or {}
     local id = math.floor(opts.id or 0)
@@ -116,9 +117,15 @@ function M.register_weapon(opts)
     if id == (opts.base_id or 1) then return nil, "register_weapon: id must differ from base_id" end
     local layout = opts.layout or "auto"  -- "auto" | "direct" | "slot": what game.equip.lookup returns for this kind
     local slot_size = math.floor(opts.slot_size or 8)
+    -- model_id (0..65535): an existing weapon model id for entry+0x08 (the game loads weapon\w##\swo<id>\ken<id>
+    -- and saya<id>; verified on the real game: 171 -> 170 swaps the Long Sword model when the quest loads). It is
+    -- applied before opts.patches, so a later patch to offset 8 wins.
+    local patches = {}
+    if opts.model_id then patches[#patches + 1] = {offset = 8, u16 = math.floor(opts.model_id)} end
+    for _, p in ipairs(opts.patches or {}) do patches[#patches + 1] = p end
     local state = {
         id = id, base_id = math.floor(opts.base_id or 1), kind = opts.kind, name = opts.name or ("Mod weapon " .. id),
-        size = math.floor(opts.size or 0x200), patches = opts.patches or {}, clones = {}, objects = {}, hooks = {},
+        size = math.floor(opts.size or 0x200), patches = patches, clones = {}, objects = {}, hooks = {},
         pending = {}, errors = 0, layout = layout, slot_size = slot_size,
     }
     local function ours(kind, pid)

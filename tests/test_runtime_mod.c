@@ -738,7 +738,7 @@ static const char *LUA_HIT_APPLY =
 
 static const char *LUA_CONTENT_NAME =
     "local content = assert(load(rm.asset_read('lib/content.lua')))()\n"
-    "local reg, rerr = content.register_weapon{ id=0x7f03, base_id=1, name='Clone Name', layout='auto', size=0x80, patches={{offset=0x10, u32=0xAABBCCDD}} }\n"
+    "local reg, rerr = content.register_weapon{ id=0x7f03, base_id=1, name='Clone Name', layout='auto', size=0x80, model_id=0x1234, patches={{offset=0x10, u32=0xAABBCCDD}} }\n"
     "if not reg then error('register_weapon: ' .. tostring(rerr)) end\n"
     "rm.hook('game.hit', rm.AFTER, 0, function(call)\n"
     "  local ptr = content.lookup(7, 0x7f03); if not ptr then error('lookup failed') end\n"
@@ -2302,6 +2302,7 @@ static void test_content_name_override(void) {
     printf("content-name: clone=0x%x word0=0x%x word4=%u word+10=0x%x errors=%d\n", clone, clone ? LD32(clone) : 0, clone ? LD32(clone + 4) : 0,
            clone ? LD32(clone + 0x10) : 0, runtime_mods_error_count("content-name-test"));
     CHECK(clone != 0 && LD32(clone) == 0x10000400u && LD32(clone + 4) == 1u && LD32(clone + 0x10) == 0xAABBCCDDu);
+    CHECK(clone != 0 && (LD32(clone + 8) & 0xFFFFu) == 0x1234u);  // model_id patch (entry+0x08 u16)
     Cpu c;
     memset(&c, 0, sizeof c);
     c.r[0] = clone; c.r[13] = 0x10000000;

@@ -259,6 +259,17 @@ rm.shared_delete('forge.snapshot.v1')
 - 实机验证（`scripts/real/mods/name-test`，任务 101 → 菜单 `PLUS` → `RIGHT` → `DOWN` → `A` 打开装备详情）：显示为 **“Relink Blade 测试”**（原“真名·麦里特塞盖尔”），攻击/会心/孔位/防御/LV 保持基础武器数值（`.work/p5-real/run20/equip.png`）。
 - 示例：`content.register_weapon{ id=0x7f01, base_id=0x67, name='Relink Blade 测试', layout='direct' }`；无头测试 `content-name-test` 验证 direct 判定 + 名称钩子。
 
+## 7.9aab 已有武器模型替换（P5 M4-4，实机验证）
+
+- 武器条目 `+0x08` 是 **武器模型 id**（不是攻击）：id 0x67 的 entry+0x08=171 → 游戏加载
+  `weapon\w07\swo171\ken171`（主武器，joints=3）与 `weapon\w07\swo171\saya171`（刀鞘，joints=1）。
+- `content.register_weapon{ ..., model_id=<0..65535> }` 会追加 patch `{offset=8, u16=model_id}`（先于 `patches`，后者可覆盖）。
+  实机验证（`scripts/real/mods/model-replace`）：`id=0x7f01, base_id=0x67, model_id=170` → 装备后进入任务，
+  模型 draw 日志从 `swo171/ken171` + `saya171` 变为 **`swo170/ken170` + `saya170`**，截图武器从金色大太刀变成另一把长刀
+  （`.work/p5-real/run38/replace.png`）。注意：城镇阶段模型可能已加载旧模型；改 id 后**进入任务/重载装备**才切到新模型。
+  同一模型替换也可用 `patches={{offset=8,u16=170}}` 或 `game.model.draw` 拦截绘制（见 §7.9ac）。
+- 自定义网格/新资源尚未做（现有模型替换已可用）。
+
 ## 7.9ac 模型 draw 回调与骨骼矩阵（P5 M5-2/M5-3，实机验证）
 
 - 命名点（真实游戏已实测）：
