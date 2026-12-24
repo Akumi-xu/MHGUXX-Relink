@@ -45,7 +45,7 @@
 3. **实机验证**：用真实 save 副本 + `MHGU_QUICKHUNT=101`，自定义武器装备详情/列表显示替换后的图标，附截图与日志；
    至少验证 LS（kind14）与 GS（kind7）各一例，并确认自定义名/数值（777/88/25%/2）、模型替换、存档可获取（0x7f01）不回归。
 4. **测试/文档**：若新增 Lua API/`content.lua` 字段 → 补无头夹具（`tests/test_runtime_mod.c` 或 `content` 夹具）并更新
-   `docs/RUNTIME-MODS-WEAPON-TABLES.md` / M4 计划；跑 `make ci`（当前 **627 checks** 双后端）、`make leak-runtime-mod`（547/0）、
+   `docs/RUNTIME-MODS-WEAPON-TABLES.md` / M4 计划；跑 `make ci`（当前 **630 checks** 双后端）、`make leak-runtime-mod`（550/0）、
    `make test-rmod-sdk`；Windows CI（如涉及宿主导出/头文件，先跑 `tools/check_host_symbols.py`）。
 5. **边界**：不要改真实存档（用副本）；不要打包/内置 Eden Browser、Anime Toon 等外部模组；外部/原生 Windows 实机可交由
    作者/维护者验证；不破坏已有 M4/M5/ABI 行为与现有 517+ checks。

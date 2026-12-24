@@ -37,6 +37,10 @@ local KINDS = {
     item = { required = { "name" } },
     equipment = { required = { "name" } },
     effect = {}, trait = {}, monster = {}, quest = {}, map = {}, locale = {}, asset = {}, command = { required = { "handler" } },
+    -- Declarative audio/voice resource pack manifest (e.g. MHGU_Voice_Tools voice slots). Runtime Mods does not encode
+    -- MCA/ARC itself; this registry validates the slot/preserve table so build tools or native resource registries can
+    -- consume one stable declaration.
+    audio = { required = { "target_arc", "slots" } },
 }
 local registry = Registry.new({ kinds = KINDS, log = function(level, msg) rm.log(level, "mhgu: " .. msg) end })
 M.registry = registry
@@ -195,9 +199,9 @@ end
 -- Recipe/item/equipment/effect/trait/monster/quest/map/locale/asset/command are validated metadata registries for now:
 -- the Runtime Mods host does not yet expose native trade/menu/monster/item tables to Lua. Defining them records stable
 -- namespaced identities so future native registries (see docs/RUNTIME-MODS-REGISTRY.md) can consume them unchanged.
-for _, kind in ipairs({ "recipe", "item", "equipment", "effect", "trait", "monster", "quest", "map", "locale", "asset", "command" }) do
+for _, kind in ipairs({ "recipe", "item", "equipment", "effect", "trait", "monster", "quest", "map", "locale", "asset", "command", "audio" }) do
     local fname = ({ recipe = "recipe", item = "item", equipment = "equipment", effect = "effect", trait = "trait",
-        monster = "monster", quest = "quest", map = "map", locale = "locale", asset = "asset", command = "command" })[kind]
+        monster = "monster", quest = "quest", map = "map", locale = "locale", asset = "asset", command = "command", audio = "audio" })[kind]
     M[fname] = function(id, def) return M.define(kind, id, def) end
 end
 
@@ -423,6 +427,51 @@ local function validate_extras(entry)
     elseif entry.kind == "command" then
         if not is_fn(def.handler) then perr("%s: command.handler must be a function", entry.id) end
         if def.buttons ~= nil and (not is_table(def.buttons) or #def.buttons == 0) then perr("%s: command.buttons must be a non-empty array", entry.id) end
+    elseif entry.kind == "audio" then
+        -- Audio/voice pack manifest: slot table + preserve patterns (mirrors MHGU_Voice_Tools slots_def/manifest checks).
+        if not is_str(def.target_arc) or def.target_arc:find("%.%.") then perr("%s: audio.target_arc must be a relative ARC path", entry.id) end
+        if def.mod_folder ~= nil and (not is_str(def.mod_folder) or def.mod_folder:find("[/\\]") or def.mod_folder:find("%.%.")) then
+            perr("%s: audio.mod_folder must be a single folder name", entry.id)
+        end
+        if def.name ~= nil and not is_str(def.name) and not (is_table(def.name) and text(def.name)) then perr("%s: audio.name must be a string or locale table", entry.id) end
+        if not is_table(def.slots) or #def.slots == 0 then perr("%s: audio.slots must be a non-empty array", entry.id)
+        else
+            local ids, targets = {}, {}
+            for i, s in ipairs(def.slots) do
+                if not is_table(s) then perr("%s: audio.slots[%d] must be a table", entry.id, i)
+                else
+                    if not is_str(s.id) then perr("%s: audio.slots[%d].id is required", entry.id, i) end
+                    if s.id and ids[s.id] then perr("%s: audio slot id '%s' duplicated", entry.id, s.id) end
+                    if s.id then ids[s.id] = true end
+                    if not is_str(s.target) or s.target:find("%.%.") or s.target:sub(1, 1) == "/" then
+                        perr("%s: audio.slots[%d].target must be an ARC entry path", entry.id, i)
+                    elseif targets[s.target] then perr("%s: audio target '%s' duplicated", entry.id, s.target)
+                    else targets[s.target] = true end
+                    if s.file ~= nil and not is_str(s.file) then perr("%s: audio.slots[%d].file must be a string", entry.id, i) end
+                    for _, f in ipairs({ "gain_factor", "gain" }) do
+                        if s[f] ~= nil and (not is_num(s[f]) or s[f] <= 0) then perr("%s: audio.slots[%d].%s must be > 0", entry.id, i, f) end
+                    end
+                    if s.reverb_tail_ms ~= nil and (not is_num(s.reverb_tail_ms) or s.reverb_tail_ms < 0) then perr("%s: audio.slots[%d].reverb_tail_ms must be >= 0", entry.id, i) end
+                end
+            end
+            for _, list in ipairs({ "preserve", "preserve_patterns" }) do
+                if def[list] ~= nil then
+                    if not is_table(def[list]) then perr("%s: audio.%s must be an array", entry.id, list)
+                    else for _, v in ipairs(def[list]) do
+                        if not is_str(v) then perr("%s: audio.%s entries must be strings", entry.id, list)
+                        elseif list == "preserve" and targets[v] then perr("%s: audio preserve overlaps slot target '%s'", entry.id, v) end
+                    end end
+                end
+            end
+        end
+        if def.audio_spec ~= nil then
+            if not is_table(def.audio_spec) then perr("%s: audio.audio_spec must be a table", entry.id)
+            else
+                for _, k in ipairs({ "sample_rate", "channels", "bit_depth" }) do
+                    if def.audio_spec[k] ~= nil and (not is_num(def.audio_spec[k]) or def.audio_spec[k] <= 0) then perr("%s: audio.audio_spec.%s must be > 0", entry.id, k) end
+                end
+            end
+        end
     elseif entry.kind == "item" or entry.kind == "equipment" then
         if not is_str(def.name) and not (is_table(def.name) and text(def.name)) then perr("%s: name must be a string or locale table", entry.id) end
     end

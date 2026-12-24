@@ -807,13 +807,18 @@ static const char *LUA_MHGU_REGISTRY =
     "mhgu.style('regtest:valor', { name='Valor Test', base='valor', apply=false, kinds={'gs'}, art_slots=3 })\n"
     "local w = mhgu.weapon('regtest:blade', { name={zh='注册大剑', en='Registry Blade'}, class='gs', data_id=0x7f21, stats={attack=777, defense=88, affinity=25, slots=2, kire_type=135, kire_level=10}, style='regtest:valor', obtain={box=true} })\n"
     "mhgu.setting('regtest:flag', {type='bool', page='mods', label='Flag', default=true})\n"
+    "mhgu.audio('regtest:voice', {name='Test voice', target_arc='nativeNX/arc/player/com/f/vo/15.03arc', mod_folder='Female15-Test',\n"
+    "  slots={{id='00', file='00.wav', target='sound/se/pl/vo/f15/wav/f15_00.mca', gain_factor=8},\n"
+    "         {id='01', file='01.wav', target='sound/se/pl/vo/f15/wav/f15_01.mca', gain_factor=8}},\n"
+    "  preserve_patterns={'*.sbkr','*.srqr'}, preserve={'sound/se/pl/vo/f15/wav/f15_12.mca'},\n"
+    "  audio_spec={sample_rate=48000, channels=1, bit_depth=16}})\n"
     "if mhgu.finalize() ~= mhgu then error('finalize did not return module') end\n"
     "local e = mhgu.get('weapon','regtest:blade')\n"
     "if not e or e.values.piece_id ~= 0x7f21 or not e.reg or e.reg.id ~= 0x7f21 then error('entry/reg mismatch') end\n"
     "local s = mhgu.get('style','regtest:valor')\n"
     "if not s or s.values.base_index ~= 5 then error('style base mismatch: '..tostring(s and s.values.base_index)) end\n"
     "local p = content.local_player(); if p == nil then error('no fake local player') end\n"
-    "rm.notify('regtest', string.format('ok w=%d s=%d style=%d id=0x%x', #mhgu.entries('weapon'), #mhgu.entries('style'), s.values.base_index, e.values.piece_id))\n";
+    "rm.notify('regtest', string.format('ok w=%d s=%d style=%d id=0x%x audio=%d', #mhgu.entries('weapon'), #mhgu.entries('style'), s.values.base_index, e.values.piece_id, #mhgu.entries('audio')))\n";
 
 static const char *LUA_REG_ID_A =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
@@ -844,6 +849,13 @@ static const char *LUA_REG_AUTO_B =
     "local w = mhgu.get('weapon','auto-b:blade')\n"
     "rm.guest_write_u32(0x12010024, w.values.piece_id)\n"
     "rm.notify('regauto', string.format('auto-b id=0x%x', w.values.piece_id))\n";
+
+static const char *LUA_REG_AUDIO_BAD =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.audio('audio-bad:voice', {target_arc='nativeNX/arc/player/com/f/vo/15.arc',\n"
+    "  slots={{id='00', file='a.wav', target='sound/se/pl/vo/f15/wav/f15_00.mca'},\n"
+    "         {id='01', file='b.wav', target='sound/se/pl/vo/f15/wav/f15_00.mca'}}})\n"
+    "mhgu.finalize()\n";
 
 static const char *LUA_MHGU_BAD =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
@@ -2175,7 +2187,7 @@ static void test_mhgu_registry(void) {
     CHECK(runtime_mods_failed_count() == 1);
     CHECK(strstr(runtime_mods_last_init_error(), "style 'bad:nope' is not registered") != NULL);
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "regtest"));
-    CHECK(!strcmp(g_notice_text, "ok w=1 s=1 style=5 id=0x7f21"));
+    CHECK(!strcmp(g_notice_text, "ok w=1 s=1 style=5 id=0x7f21 audio=1"));
     CHECK(runtime_mods_error_count("registry-test") == 0);
     stop();
 }
@@ -2213,6 +2225,19 @@ static void test_mhgu_content_ids(void) {
     const char *a1[] = {"registry-auto-a"};
     start(a1, 1);
     CHECK(runtime_mods_loaded_count() == 1 && LD32(0x12010020u) == 0x7f00u);
+    stop();
+}
+
+static void test_mhgu_audio_pack(void) {
+    printf("\n== mhgu audio/voice pack manifest: slot/target duplicates rejected, valid pack registered ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *bad[] = {"registry-audio-bad"};
+    start(bad, 1);
+    printf("audio-bad: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "audio target") != NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "duplicated") != NULL);
     stop();
 }
 
@@ -3228,6 +3253,7 @@ int main(int argc, char **argv) {
     mod("registry-id-b", "", LUA_REG_ID_B);
     mod("registry-auto-a", "", LUA_REG_AUTO_A);
     mod("registry-auto-b", "", LUA_REG_AUTO_B);
+    mod("registry-audio-bad", "", LUA_REG_AUDIO_BAD);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3263,6 +3289,9 @@ int main(int argc, char **argv) {
     put_file("registry-auto-b/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-auto-b/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-auto-b/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-audio-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-audio-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-audio-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3303,6 +3332,7 @@ int main(int argc, char **argv) {
     test_content_weapon_stats();
     test_mhgu_registry();
     test_mhgu_content_ids();
+    test_mhgu_audio_pack();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();
