@@ -67,6 +67,10 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M5 模型 draw/骨骼落点确认（目标轮 8，回放源码 + run31-34）**：真实游戏 `f_a94ff0(model, context)` 是模型提交入口；
+  模型字段 parent 0x30 / world 0xb0 / resource 0xf0（path +8）/ joint count 0x490 / joints 0x494；joint stride 0xa0、world 0x10。
+  猎人根=猎人对象（joints 19），子模型 arm9/wst8/leg7/helm6/hair3/face1；武器 `weapon\w07\swo171\ken171`（joints 3）+`saya171`（1），
+  entry+0x08=171=武器模型 id。仅改 model world 不动画面；在 draw AROUND 改/恢复所有 joint world 平移 → 猎人+长刀整体位移，实机截图验证通过。
 - **M5 骨架/恢复时机（目标轮 7，run28-30）**：`hunter+0x494` = 10 个 0x140 步长节点数组（node+0x10 是 4×4 世界矩阵，+0x60/+0x70/+0x80 与 +0x100/+0x110/+0x120 是两组四元数/缩放/位置，+0x98 owner）；`part+0x494` 指向节点，`node+0x04` 指向 part 实例对象（tag 01952028, number 0x2de）。世界矩阵每帧被游戏重算（run29：poke 后 1 秒内恢复）；在 `f_dbe9c8` 入口前改 node0 世界矩阵画面不变（run30）→ 渲染消费的是更早/另一份矩阵，需继续找矩阵提交/蒙皮路径。
 - **M5 变换对象（目标轮 6，run26）**：`hunter+0x494`/各 `part+0x494` = 4×4 变换矩阵对象（+0x10 起 4×4 浮点矩阵、+0x60 旋转/缩放、+0x98 回指 hunter；`part+0x04` 部分非零指针如 0c05624c，待 dump 确认模型/骨架对象）。`fntrace r0=skel` 未命中。
 - **M4/M5 实机定位（目标轮 5）**：run24 首次打开前 poke entry 仍为 330/+60 → UI 攻击/防御来自其它表/对象（entry+8/+a 非直接来源）；run25 `model-probe` 拿到 `0x488d10` 的 `(hunter,no,part,model)`（part+0x1378 state、+0x137c number、+0x1384 model 指针），并发现任务内 `hunter+0x2384[i]+0x494` 非零指针（疑似部件模型/渲染对象；part[0]+0x494 = hunter+0x494 胸甲/骨架），`+0x1384` 为 0（与加载阶段 part 对象不同批）。工具 `scripts/real/mods/model-probe/`。
