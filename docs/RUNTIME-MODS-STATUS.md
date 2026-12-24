@@ -183,3 +183,10 @@
   COFF 符号/导出检查 **23/23 + 8/8 通过**；宿主符号守卫 `tools/check_host_symbols.py` 已接入 Windows workflow。
   详见 [`EDEN-BROWSER-COMPAT.md`](EDEN-BROWSER-COMPAT.md)。约束：Windows EXE 不可 strip COFF 符号表；不要改
   `found`/`nfound`/`scan_rows`/`S`/`g_ops`/`g_ui_ops`/`L`/`g_jmu`/`room_*` 等名字与相关结构布局，改前先跑守卫。
+
+## M4-5 可获取（2026-12-24 目标轮 22）
+
+- 参考 `MHGU-MOD源码-最新版.zip` 的 `MHGU-Switch-Save-Editor`（存档装备箱 `base+0x62EE`、36B/格、`type|level<<5`/id），
+  在存档副本把当前 LS 0x67 的 box slot11 + worn 改为自定义 0x7f01：真实游戏读档 `local piece kind=14 id=0x7f01`（无内存 patch），
+  装备详情显示 **箱中太刀 7F01 / 777 / +88 / 25% / 2 孔**（run72 截图）。脚本 `scripts/real/save_custom_weapon.py`、模组
+  `scripts/real/mods/box-test/`、文档 `RUNTIME-MODS-SAVE-OBTAINABLE.md`。

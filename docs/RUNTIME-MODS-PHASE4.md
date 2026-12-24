@@ -67,6 +67,10 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4-5 可获取（目标轮 22，run69–72）**：按 MHGU-Switch-Save-Editor 存档格式，把存档副本的 LS 0x67 当前装备箱条目（box slot11
+  +0x647A）与 worn +0x110 改为自定义 0x7f01；真实游戏读档后 `local piece id=0x7f01`（无内存 patch），装备详情显示
+  箱中太刀 7F01/777/88/25%/2 孔（run72 截图）。脚本 `scripts/real/save_custom_weapon.py`、探针 `scripts/real/mods/box-test`、
+  文档 `RUNTIME-MODS-SAVE-OBTAINABLE.md`。参考 `MHGU-MOD源码-最新版.zip` 的 Save Editor、外观工具12.3、kat-equipment-switch 等。
 - **M4-3 图标（目标轮 21，run68）**：`icon_set` BEFORE 改 kind=17/4 value7→0 均未改变可见装备图标 → 可见图标不走
   `icon_set/icon_rect/f_c4fb58` 的可见路径；结合 run67（改 class 会换图标），下一步沿 `f_76e810` / `f_76104c`（class 查表 `0x12de134`）
   或其绘制元素定位真正贴图/UV。
