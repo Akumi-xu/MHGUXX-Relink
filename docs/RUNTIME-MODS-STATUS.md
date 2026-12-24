@@ -364,5 +364,7 @@
   `content id weapon_piece 0x7f40 already claimed by mod registry-id-a`，a 通知 `a id=0x7f40 icon=128`；卸载后 b 单独加载成功；
   `registry-auto-a`/`registry-auto-b` 并发自动分配 → 0x7f00/0x7f01；卸载重载后重用 0x7f00。
 - 验证：`make ci` **627 checks** 双后端、valgrind **547/0**、`make -j8` 构建通过（627 = 617 + 10 新检查）。
+- 实机冒烟 run106（加入宿主占号后）：`examples/regdemo` 正常 `finalized`、`equip ok`、`style 5`、clone 0x7f31（无占号/图标槽回归）；
+  证据 `docs/evidence/registry/run106-claims-smoke.txt`。
 - 说明：命名空间/类型注册表仍为模组内；完整装备实例/交易/模型表仍待 native 全局 `EquipmentId` 管理器；数字 ID 冲突校验现已
   跨模组生效。
