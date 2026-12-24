@@ -1,6 +1,6 @@
 # Runtime Mods — Phase 3（筹备中）
 
-> 前序：[`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)、[`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)。Phase 1 功能/可自动化验证已闭环；Phase 2 核心（WASM Fast-JIT、F1 六类行、locale、`game.*` 事件、指令级钩子 BEFORE/AFTER/skip、自定义 UI 面板 MVP、Android arm64 交叉构建）已落地。Phase 3 聚焦**生态/分发/多语言/可维护性**，并收尾 Phase 2 的已知缺口。
+> 前序：[`RUNTIME-MODS-STATUS.md`](../RUNTIME-MODS-STATUS.md)、[`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)。Phase 1 功能/可自动化验证已闭环；Phase 2 核心（WASM Fast-JIT、F1 六类行、locale、`game.*` 事件、指令级钩子 BEFORE/AFTER/skip、自定义 UI 面板 MVP、Android arm64 交叉构建）已落地。Phase 3 聚焦**生态/分发/多语言/可维护性**，并收尾 Phase 2 的已知缺口。
 
 ## 0. 进入 P3 前的已知缺口（不阻塞 P3 启动）
 

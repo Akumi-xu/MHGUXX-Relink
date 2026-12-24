@@ -481,9 +481,14 @@ test-rmod-sdk:
 .PHONY: ci
 ci:
 	$(MAKE) test-native-abi
+	$(MAKE) test-docs-links
 	$(MAKE) test-rmod-sdk
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
+
+.PHONY: test-docs-links
+test-docs-links:
+	python3 tools/check_docs_links.py
 
 # Layout guard for the native RmHostApi table (external Win64 native mods such as Anime Toon hard-check it).
 .PHONY: test-native-abi

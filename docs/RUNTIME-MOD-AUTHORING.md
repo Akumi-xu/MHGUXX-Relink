@@ -1,8 +1,8 @@
 # Runtime Mod 作者入门（Lua / WASM / native）
 
-> 需要完整分步教程（含每个 API 的示例、Forge 迁移、排错、性能/限制）见 [`RUNTIME-MOD-TUTORIAL.md`](RUNTIME-MOD-TUTORIAL.md) 和 [`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
+> 需要完整分步教程（含每个 API 的示例、Forge 迁移、排错、性能/限制）见 [`RUNTIME-MOD-TUTORIAL.md`](RUNTIME-MOD-TUTORIAL.md) 和 [`RUNTIME-MODS-VS-FORGE.md`](archive/RUNTIME-MODS-VS-FORGE.md)。
 >
-> 信任模型：**运行 mod = 信任 mod**（类似 MC Java 版）。没有沙箱/权限门槛；Lua 有 `pcall` 错误隔离与 3 次错误禁用（不是安全边界）；native 崩溃归因退出码 25。先看 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 与 [`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)。
+> 信任模型：**运行 mod = 信任 mod**（类似 MC Java 版）。没有沙箱/权限门槛；Lua 有 `pcall` 错误隔离与 3 次错误禁用（不是安全边界）；native 崩溃归因退出码 25。先看 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 与 [`RUNTIME-MODS-PHASE2.md`](archive/RUNTIME-MODS-PHASE2.md)。
 
 ## 0. 推荐入口：声明式注册（武器 / 风格 / 通用注册项）
 
@@ -108,4 +108,4 @@ game = 1.4.0
   python3 sdk/runtime-mod/rmod_pack.py pack runtime_mods/hello -o hello.rmod --ed25519-key keys/ed25519.key
   python3 sdk/runtime-mod/rmod_pack.py verify hello.rmod --ed25519-pub keys/ed25519.pub
   ```
-  详见 [`RUNTIME-MODS-PHASE3.md`](RUNTIME-MODS-PHASE3.md)。
+  详见 [`RUNTIME-MODS-PHASE3.md`](archive/RUNTIME-MODS-PHASE3.md)。

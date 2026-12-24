@@ -1,7 +1,7 @@
 # Runtime Mods 详细制作教程（Lua / WASM / native）
 
 > 面向想从零写一个 mod 的作者。快速参考见 [`RUNTIME-MOD-AUTHORING.md`](RUNTIME-MOD-AUTHORING.md)，状态/限制见
-> [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)，性能/Forge 对比见 [`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
+> [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)，性能/Forge 对比见 [`RUNTIME-MODS-VS-FORGE.md`](archive/RUNTIME-MODS-VS-FORGE.md)。
 > **信任模型**：运行 mod = 信任 mod（类似 MC Java 版）。不设沙箱/权限门槛；Lua 有 `pcall` 错误隔离与 3 次错误禁用（非安全边界）；
 > native 崩溃归因退出码 25；WASM 有线性内存/导入边界，但当前不依赖它做安全隔离。
 
@@ -378,7 +378,7 @@ rm.setting_action('open_page', 'mods', 'Open Relink Blade page', 'Full-page cust
 
 ## 7.11 模组武器验证（真实 save，外部）
 
-`scripts/validate_mod_weapon.sh [--save-dir DIR] [--seconds 30]`：自动装 `examples/mod-weapon` + `mod-weapon-verify` 探针，启动游戏、记录 `local_player`/`lookup(7,0x7f01)`/装备状态、截图；退出码 `0` 通过 / `3` 无本地猎人 / `1` 失败。步骤与需要项目方回报的内容见 `docs/RUNTIME-MODS-WEAPON-VALIDATION.md`。**当前环境无 save**：实测结果为 exit 3（`local_player unavailable`）。原生菜单名称/图标、独立模型/数值表尚未实现；`lookup` 返回值布局（kind7 可能为槽指针）需真实 save 确认。
+`scripts/validate_mod_weapon.sh [--save-dir DIR] [--seconds 30]`：自动装 `examples/mod-weapon` + `mod-weapon-verify` 探针，启动游戏、记录 `local_player`/`lookup(7,0x7f01)`/装备状态、截图；退出码 `0` 通过 / `3` 无本地猎人 / `1` 失败。步骤与需要项目方回报的内容见 `docs/archive/RUNTIME-MODS-WEAPON-VALIDATION.md`。**当前环境无 save**：实测结果为 exit 3（`local_player unavailable`）。原生菜单名称/图标、独立模型/数值表尚未实现；`lookup` 返回值布局（kind7 可能为槽指针）需真实 save 确认。
 
 ## 8. 依赖、加载顺序与冲突管理
 
@@ -435,7 +435,7 @@ before = other
   rmod_pack.py index repo/ -o repo/index.json --ed25519-pub keys/ed25519.pub
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
-  `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
+  `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/archive/RUNTIME-MODS-PHASE3.md`。
 - 硬浮点调用（P5）：`local r0, f0, d0 = rm.guest_call_fp(addr, {ints={...}, floats={...}})` 或 `{..., doubles={...}}`（整数 r0-r3(+栈) 与 float s0-s15 可混用；float/double 混用报错）；native v14 `guest_call_fp`；WASM `rm_guest_call_fp`（指针数组 + r0/f0/d0 输出）；反馈布局 4 int + 3 float（r0-r3=`0x1234,0,5001,0x81`, s0-s2=`6,0,1` → `0x600d`/6.0）已在三后端夹具校验；真实浮点函数调用待外部；路线图见 `docs/RUNTIME-MODS-ROADMAP-P5.md`。
 - 平台后端：Linux 默认 LuaJIT、WASM Fast-JIT；**Windows** 默认 Lua 5.4、`RM_LUA=luajit` 可选、**WASM 默认开**（interp+AOT）；**Android** 默认 Lua 5.4、`RM_LUA=luajit` 可选、**WASM 默认开**（interp+AOT）；Windows 工作流跑两套无头测试（Lua 5.4+WASM / LuaJIT+WASM 各 450 checks）；详见 STATUS “平台后端矩阵”。注意 Android 上 LuaJIT JIT 需实机确认（可 `XCFLAGS=-DLUAJIT_DISABLE_JIT`）。
 - 测试：`make test-runtime-mods`（Lua 双后端，484 checks）；`make leak-runtime-mod` 385 checks/0 errors、0 lost（native 探针 loader 有 3.8KB still-reachable）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
@@ -444,7 +444,7 @@ before = other
 
 - **纯计算**（同负载）：LuaJIT **5.1 ns/iter**；WASM Fast-JIT **6.1–6.9**；Forge JIT **13.3–14.0**；Lua 5.4 52–57；WASM interp 63–68；Forge 解释器 78.5。计算密集型优先 LuaJIT（桌面）或 WASM Fast-JIT/AOT；Lua 5.4/interp 明显慢，适合逻辑/配置类。
 - **入口钩子回调**（真实游戏同 harness，`benchmarks/README.md`）：base `guest_call` 46 ns；Forge detour +57–63 ns；**RM native +62–64 ns（与 Forge 持平）**；RM WASM AOT +~128；RM Lua +~142–156；RM WASM Fast-JIT +~161。需要最低回调延迟选 **native**；Lua 便于开发；WASM 跨平台/可移植，AOT 优于 Fast-JIT（回退/跨平台用 `.wasm`）。
-- **运行限制（P3：无固定数量 cap）**：mods、入口钩子、事件、F1 设置、托管补丁、指令钩子、UI 面板、known/冲突均为**动态向量**（按需堆增长，只受内存限制；实测同进程 200 mods / 5000 hooks / 2000 settings / 1000 events / 1000 insns / 300 patches / 100 panels）。少量结构性上限：环绕嵌套 128、调用栈 64、单补丁 64B（总原始字节动态）、`main.lua` 1MiB、依赖声明 64/load_order 32。RM 的 forced-interpret/动态 ranges 不占 Forge/端口共享 2048 hooks/1024 interp/2048 kept/2048 ranges；Forge 插件仍受其自身 128 模块（≤126 插件）、2048 hooks 等限制。对比表见 [`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)。
+- **运行限制（P3：无固定数量 cap）**：mods、入口钩子、事件、F1 设置、托管补丁、指令钩子、UI 面板、known/冲突均为**动态向量**（按需堆增长，只受内存限制；实测同进程 200 mods / 5000 hooks / 2000 settings / 1000 events / 1000 insns / 300 patches / 100 panels）。少量结构性上限：环绕嵌套 128、调用栈 64、单补丁 64B（总原始字节动态）、`main.lua` 1MiB、依赖声明 64/load_order 32。RM 的 forced-interpret/动态 ranges 不占 Forge/端口共享 2048 hooks/1024 interp/2048 kept/2048 ranges；Forge 插件仍受其自身 128 模块（≤126 插件）、2048 hooks 等限制。对比表见 [`RUNTIME-MODS-VS-FORGE.md`](archive/RUNTIME-MODS-VS-FORGE.md)。
 - 建议：能用命名点/入口钩子就别用指令钩子；能 native 就 native；Lua 里避免每帧字符串拼接/大表；WASM 回调里避免重复分配；UI 回调每帧执行，保持轻量。
 
 ## 13. 从 Forge 迁移（不桥接，可共存）
@@ -483,5 +483,5 @@ before = other
 
 - 示例目录 [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples)：`hello-f1`、`hit-logger`、`dep-lib`、`dep-user`、`native-hello`、`wasm-hello`、`wasm-rust`、`ui-panel`、`game-events`。
 - Lua API：[`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)；WASM ABI：[`sdk/runtime-mod/wasm/rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h)；native ABI：[`runtime/mod_native.h`](../runtime/mod_native.h)。
-- 设计/状态：[`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)、[`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)、[`RUNTIME-MODS-PHASE3.md`](RUNTIME-MODS-PHASE3.md)、[`RUNTIME-MODS-VS-FORGE.md`](RUNTIME-MODS-VS-FORGE.md)、[`RUNTIME-MODS-PHASE4.md`](RUNTIME-MODS-PHASE4.md)（替代 Forge 的对等路线）。
+- 设计/状态：[`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)、[`RUNTIME-MODS-PHASE2.md`](archive/RUNTIME-MODS-PHASE2.md)、[`RUNTIME-MODS-PHASE3.md`](archive/RUNTIME-MODS-PHASE3.md)、[`RUNTIME-MODS-VS-FORGE.md`](archive/RUNTIME-MODS-VS-FORGE.md)、[`RUNTIME-MODS-PHASE4.md`](archive/RUNTIME-MODS-PHASE4.md)（替代 Forge 的对等路线）。
 - 工具：`rmod_new.py`（脚手架）、`rmod_check.py`（静态检查）、`rmod_audit.py`（风险/审核报告）、`rmod_pack.py`（打包/ed25519/索引/安装）、`fetch_wamrc.sh`（AOT 编译器）；审核清单见 [`RUNTIME-MOD-REVIEW.md`](RUNTIME-MOD-REVIEW.md)。

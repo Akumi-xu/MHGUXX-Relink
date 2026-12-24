@@ -37,7 +37,7 @@ Generations Ultimate** (Switch, version 1.4.0); the **XX** in the name is becaus
 run **Monster Hunter XX** (Switch) as well. MHXX support is planned, not available yet.
 
 The game's 32-bit ARM code is statically recompiled to C and run on a host runtime. Switch system services and the
-NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phones, with Vulkan for rendering. **HarmonyOS PC is under research and not supported yet.**
+NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phones, with Vulkan for rendering. **HarmonyOS PC (2in1 / x86_64) is supported** via `PLATFORM=ohos-x86_64` (`ohos/ohos-x86_64.mk`), with keyboard/mouse and windowed 2in1 mode; see [HarmonyOS](#harmonyos).
 
 > **No game files are included.** You need your own copy of the game, dumped from your own Switch. This project does
 > not explain how to dump it and does not provide game files, keys or links to them.
@@ -78,7 +78,7 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 - GPU: Any GPU from 2016 or newer (needs Vulkan 1.2 support), and at least 1GB of VRAM
 - RAM: 4GB
 - Android (experimental): a 64-bit ARM device with Android 10+ and Vulkan 1.1, with a controller or the on-screen touch controls. See [Android](#android).
-- HarmonyOS phone: a 64-bit ARM HarmonyOS NEXT phone with Vulkan 1.1 support, with a controller or the on-screen touch controls. The OHOS port lives in `ohos/`; see [HarmonyOS](#harmonyos). **HarmonyOS PC is under research and not supported yet.**
+- HarmonyOS phone: a 64-bit ARM HarmonyOS NEXT phone with Vulkan 1.1 support, with a controller or the on-screen touch controls. The OHOS port lives in `ohos/`; see [HarmonyOS](#harmonyos). **HarmonyOS PC (2in1 / x86_64) is supported** via `PLATFORM=ohos-x86_64` (`ohos/ohos-x86_64.mk`), with keyboard/mouse and windowed 2in1 mode; see [HarmonyOS](#harmonyos).
 - The game files for Monster Hunter Generations Ultimate, version 1.4.0. You can extract these from your Switch or Ryujinx with patches pre-applied.
     - (Title ID `0100770008DD8000`, the `main` executable's build ID starts with `FB08F1D20FD1204F`)
  
@@ -192,8 +192,7 @@ and [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). Compiled builds 
 builds are distributed through our netdisk (HarmonyOS phone builds can also be built from source with the OHOS
 toolchain). You still need your own `exefs` and `romfs` game files.
 
-**HarmonyOS PC is under research** and is not supported yet; there is no build or installation path for it in this
-repository today.
+**HarmonyOS PC (2in1 / x86_64) is supported**: build the x86_64 `libmhgucore.so` with `make PLATFORM=ohos-x86_64` (`ohos/ohos-x86_64.mk`); the `ohos/mhgu-hap` NAPI module loads it, the HAP lists `2in1` in `deviceTypes`, and 2in1 devices/PC emulators run windowed with keyboard/mouse. Phones keep `PLATFORM=ohos` (arm64). Build/signing notes: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md) and `ohos/ohos-x86_64.mk`; as with phones, no PC artifacts are published in this repository or GitHub Releases—build from source.
 
 ## Controls
 

@@ -39,6 +39,24 @@ tools/hdc-oh/hdc.exe -t <ip>:45957 install -r <signed.hap>
 tools/hdc-oh/hdc.exe shell "aa start -b com.mhgu.relink.ohos -a EntryAbility"
 ```
 
+## PC / 2in1（x86_64）
+
+HarmonyOS PC（2in1）与 HarmonyOS IDE 的 PC 模拟器走同一套 HAP/NAPI 启动器，但运行时是 **x86_64 musl** 构建（提交
+`c7bf137 ohos: add keyboard/mouse input, windowed 2in1 mode and an x86_64 build`）：
+
+- 构建：`make PLATFORM=ohos-x86_64 -j$(nproc)`（`ohos/ohos-x86_64.mk`；`TARGET=--target=x86_64-linux-ohos --sysroot=$(SDK)/sysroot`，
+  输出 `build-ohos-x86_64/lib/libmhgucore.so`）。依赖树/FFmpeg 与手机 arm64 分开（`obj-ohos-x86_64/...`）；sysroot 用
+  `/root/ohos-hms/.../native`（见 `ohos/ohos-x86_64.mk` 顶部 `SDK ?=`）。
+- HAP：`ohos/mhgu-hap/entry/build-profile.json5` 的 `abiFilters` 含 `x86_64`；`module.json5` 的 `deviceTypes` 含 `2in1`；NAPI
+  模块按 `OHOS_ARCH_ABI` 选择 `libs/<abi>/libmhgucore.so`。把 x86_64 的 `libmhgucore.so` 放进 HAP 对应 `libs/x86_64/`（按现有
+  hvigor 流程），phone 仍用 `libs/arm64-v8a/`。
+- 行为：`deviceType=2in1` 时保留窗口装饰、尺寸限制 960x540..3840x2160、默认 1600x900，不进入沉浸全屏；ArkTS 把
+  `KeyEvent`/`MouseEvent`/`AxisEvent` 转给运行时（键鼠输入、滚轮/相机），物理键盘经 `imeInput` 输入文本。
+- 可移植性：`libqos.so`/`libnative_display_soloist.so` 改为 `dlopen` 可选（2in1 模拟器没有它们，硬依赖会导致 core 加载失败）；
+  `gamelib.c` 跳过 `__builtin_cpu_supports`，`sampler.c` 用 x86_64 musl 的 `ucontext` gregs；`NULL_GPU=1` 构建可链接。
+- 验证边界：`c7bf137` 记录了 2in1 窗口/键鼠/PC 模拟器可用与上述适配；仓库内没有单独的“物理 HarmonyOS PC 真机”验证报告（手机
+  `ohos/docs/PORT-VALIDATION.md` 是 arm64 记录）。README/FAQ 多语言已同步声明 PC（x86_64/2in1）支持与“从源码构建、无 PC 预编译产物”。
+
 ## 迁移冲突要点（重做时直接看这里）
 
 1. `runtime/haptics.c` master 已删（震动并进 host_input.c 的 SDL_Haptic 路线）：cherry-pick 时

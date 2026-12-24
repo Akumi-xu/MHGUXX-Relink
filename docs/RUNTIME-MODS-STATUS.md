@@ -1,10 +1,32 @@
-# Runtime Mods 进度与验收清单（权威，2026-12-23）
+# Runtime Mods 状态、验收清单与逐轮记录
 
-> 用户要求：**按顺序**做；Phase 1 验收项全部闭环后，才进入 Phase 2（WASM 在 Phase 2；WASM 重要，但不提前）。本文件是唯一进度口径；`RUNTIME-MODS-PHASE1.md` 的旧“Phase 1 状态”表已按当前真实状态更新。
->
-> 更正：提交 `639c64d` 的标题 “Phase 2a increment” 是**误标**——它实际在补 Phase 1 清单里的游戏 API 缺口（任意入口钩子/命名点/客机字节/数据补丁），不是 P2 功能；P2（WASM/指令钩子/自定义 UI 等）尚未开始。
+## 当前状态快照（2026-12-25 整理）
 
-## Phase 1 验收清单
+> 本节是现状摘要；下方为按时间追加的逐轮记录，历史阶段细节可查 `docs/archive/` 与本文后续小节。
+
+- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（72 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
+  （LuaJIT + Lua54，**635 checks**）+ hit-settle 7；`make leak-runtime-mod` **555/0**；`tools/check_host_symbols.py` **26 项导出**。
+- **注册层（`sdk/runtime-mod/lib/`）**：`registry.lua`（命名空间/类型/校验/ID 分配/生命周期）+ `mhgu.lua`
+  （`weapon/style/setting/hud/audio/...` + `finalize/equip/unequip`）；宿主全局内容 ID 占号 `rm.content_claim/alloc`
+  （weapon_piece 0x100–0xffff、icon_slot 128–255、style_id 10–65535、model_id）；`obtain.box` → `data/obtain.json` →
+  `scripts/real/save_custom_weapon.py --manifest` → 读档即加载（run107/108）；`on_hit`/commands/gauge/原生 base 风格 0–5 与恢复
+  （run99/105）；图标覆盖详情/大预览/右侧列表/队伍/通用 `0x76ea38` 列表行。
+- **主机 ABI**：v17 冻结 + v13 兼容 + 协商/回退守卫 + 独立导出（call origin、f32/f64、typed guest_call ≤32、多浮点返回、active HLE
+  回调、call_arm、原生 HUD、short-circuit 去重、guest callbacks、panel focus、scoped Forge companions）；PR #4–#14 已合并；上游
+  0.24.0/0.24.1 已同步。外部模组（Eden/Anime Toon）不打包/不内置。
+- **文档**：`docs/README.md` 为总索引；历史 Phase/设计草案/交接单归档到 `docs/archive/`；`tools/check_docs_links.py` 纳入 `make ci`；
+  README/FAQ 多语言已修正 OHOS PC 支持状态（`PLATFORM=ohos-x86_64`）。
+- **已知未完成/边界**：完整自定义招式风格/狩技表/风格列表（native/Forge 风格引擎；`custom=true` 明确拒绝）；商店/工房/强化/派生 UI
+  注入；道具/防具/护石/怪物/任务/地图注册；装备箱/商店/工房/公会卡中不走 `0x76ea38` 的剩余图标行；`on_hit` 真实怪物结算实机；
+  原生 base 风格的具体招式行为（只验证字节读回/恢复/UI 无崩溃）；gauge overlay 截图；P2 全局装备实例/交易/词条引擎（见
+  `RUNTIME-MODS-REGISTRY.md` §8 与 `ROADMAP-P5.md`）。
+
+
+> **说明**：本文件顶部是 2026-12-25 的当前快照；下方按时间保留验收清单与逐轮记录（部分早期段落写于对应阶段，例如“Phase 2 尚未开始”是当时状态，不代表现在）。
+> 当前权威规范/API 见 [`docs/README.md`](README.md) 的“Runtime Mods 当前主文档”；阶段报告已归档到 [`docs/archive/`](archive/README.md)
+> （原 `RUNTIME-MODS-PHASE1.md` 等）。`639c64d` 的 “Phase 2a increment” 标题是历史误标（实际补 Phase 1 的 API 缺口）；P2/P3/P4 均已落地。
+
+## Phase 1 验收清单（历史快照，2026-12-23；后续状态见顶部快照与逐轮记录）
 
 图例：✅ 已完成并验证（代码/无头/真实游戏可验证部分）；✅* 已完成，实机/OS 外部验证由项目方负责；⚠️ 部分完成/外部阻塞；❌ 未完成；— 用户决策后不再需要（信任模型）。
 
@@ -104,14 +126,14 @@
 
 ## Phase 2（进行中）
 
-- **WASM `kind=wasm` 桌面 MVP**：✅ 已落地（WAMR 2.3.0 vendored、离线 CMake 构建、**Fast-JIT 默认**、`RM_WASM_INTERP=1` 可退解释器；`wasm-test` + `dep-lib` 真实游戏 smoke 通过，`game.update` AROUND/`rm_guest_call`/`host.frame` 持续触发；F1 实机截图显示 WASM 的 bool/int/text/float/choice/action 行；265 checks 双后端；F1 六类行、locale 键（WASM/native zh 本地化）、config getter、guest bytes/call/scan、patches、hook/event add/remove/add_addr、game.* 命名点事件（`game.update`/`game.hit`/monster/rank/net/equip）、mod_version/game_base、跨 kind 依赖；`rmod_check` 支持 wasm；SDK wasm-hello 示例）。详见 [`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)。
+- **WASM `kind=wasm` 桌面 MVP**：✅ 已落地（WAMR 2.3.0 vendored、离线 CMake 构建、**Fast-JIT 默认**、`RM_WASM_INTERP=1` 可退解释器；`wasm-test` + `dep-lib` 真实游戏 smoke 通过，`game.update` AROUND/`rm_guest_call`/`host.frame` 持续触发；F1 实机截图显示 WASM 的 bool/int/text/float/choice/action 行；265 checks 双后端；F1 六类行、locale 键（WASM/native zh 本地化）、config getter、guest bytes/call/scan、patches、hook/event add/remove/add_addr、game.* 命名点事件（`game.update`/`game.hit`/monster/rank/net/equip）、mod_version/game_base、跨 kind 依赖；`rmod_check` 支持 wasm；SDK wasm-hello 示例）。详见 [`RUNTIME-MODS-PHASE2.md`](archive/RUNTIME-MODS-PHASE2.md)。
 - **Phase 2 后续**：指令钩子 AFTER/skip + 动态 ranges + per-function JIT bypass 已落地（按 PC 截断块未做）；自定义 UI 面板 + checkbox/slider 已落地（输入框/列表/动态顶层 tab 未做）；**AOT 已接入**（预编译 wamrc 2.3.0；桌面 + Android APK 构建通过，AOT 无头/真实游戏验证；移动端实机待设备）（WAMR 2.3 需 LLVM 18/19；系统 LLVM 23 API 不兼容，见 Phase2 §1.2）；Android 实机/模拟器运行与 x86_64 ABI；OHOS 交叉构建 + 实机（无工具链）；结构辅助/SDK 文档；管理行已显示 `kind=lua|native|wasm`；`game.*` 事件、locale、Android arm64 交叉构建已落地。
 - P1 遗留（外部/自动化受限）：真实 `game.hit`/`game.monster.*` 战斗触发；Android/OHOS 实机；Windows 实测；B locale 键。
 
 
 ## Phase 3（筹备中）
 
-- 已启动 P3 交付：`docs/RUNTIME-MODS-PHASE3.md`（路线/里程碑/缺口）、`docs/RUNTIME-MOD-AUTHORING.md`（作者入门）、`sdk/runtime-mod/rmod_pack.py`（确定性打包/校验/HMAC 签名 starter）+ `tests/test_rmod_pack.py`、`examples/ui-panel`、`examples/game-events`；`rmod_check` 支持 `host.*` + 7 个 `game.*` 事件；`make test-rmod-sdk` 纳入打包测试。
+- 已启动 P3 交付：`docs/archive/RUNTIME-MODS-PHASE3.md`（路线/里程碑/缺口）、`docs/RUNTIME-MOD-AUTHORING.md`（作者入门）、`sdk/runtime-mod/rmod_pack.py`（确定性打包/校验/HMAC 签名 starter）+ `tests/test_rmod_pack.py`、`examples/ui-panel`、`examples/game-events`；`rmod_check` 支持 `host.*` + 7 个 `game.*` 事件；`make test-rmod-sdk` 纳入打包测试。
 - Phase 2 收尾（P3 期间并行）：指令钩子动态 ranges/JIT 集成、UI 控件扩展（滑块/复选/列表/动态 tab）、AOT（需 LLVM 18/19）、Android 实机/x86_64、OHOS；P1 外部项（真实战斗命中、Windows、OHOS 实机）。
 - Phase 2 最终测试：`test-runtime-mod` **302 checks / 0 failures**（LuaJIT + Lua 5.4）；`test-rmod-sdk` 含 5 个打包测试 + 例子检查。
 
@@ -119,7 +141,7 @@
 ## Phase 3 进度（P3 工具/生态/签名已完成 starter）
 
 - **P2 深度收尾（非外部）**：指令钩子 AFTER/PC skip + RM 自有 forced-interpret + 动态 interp ranges + 按函数入口 JIT bypass；UI 文本/按钮/复选/滑块/**输入框/下拉选择** + 输入捕获 + ImGui ini 持久化；AOT（预编译 wamrc 2.3.0、桌面/Android、真实游戏 backend=aot）；**限制提高**（mods 16→128、hooks 256→4096、settings 256→2048、events 128→512、insns 64→512、patches 64→256、UI 32 等，测试 40 mods/1000 hooks/300 settings/200 events/100 insns）；测试 325（双后端）。
-- **P3 交付**：`rmod_new.py` 脚手架（lua/native/wasm + build.sh，4 tests）；`rmod_pack.py`（pack/verify/keygen/ed25519/HMAC/index/install，7 tests）；`examples/wasm-rust`（no_std Rust，构建 + 真实游戏加载通过）；**详细教程 `docs/RUNTIME-MOD-TUTORIAL.md`**；**性能/限制对比 `docs/RUNTIME-MODS-VS-FORGE.md` + `benchmarks/`**（`make bench-hooks-game`）；作者入门/路线/评估（Lua-on-WASM 不设默认；engine_modules 保留独立）。
+- **P3 交付**：`rmod_new.py` 脚手架（lua/native/wasm + build.sh，4 tests）；`rmod_pack.py`（pack/verify/keygen/ed25519/HMAC/index/install，7 tests）；`examples/wasm-rust`（no_std Rust，构建 + 真实游戏加载通过）；**详细教程 `docs/RUNTIME-MOD-TUTORIAL.md`**；**性能/限制对比 `docs/archive/RUNTIME-MODS-VS-FORGE.md` + `benchmarks/`**（`make bench-hooks-game`）；作者入门/路线/评估（Lua-on-WASM 不设默认；engine_modules 保留独立）。
 - **外部项（项目方处理）**：移动端/OHOS 实机、真实战斗 `game.hit` 触发、Windows 实测；不计入本轮 P2/P3 完成标准。
 - **多 mod 共存 smoke**：真实游戏 16s：8 mod（5 Lua + native + WASM Rust + WASM AOT）+ ForgeBench → `8 loaded, 0 failed`，1022 行日志、825 次 host.frame、无错误/禁用/崩溃。
 - **长跑/泄漏归因（P3.4）**：60s 长跑（8 mod + ForgeBench）首轮 RSS +576MB；子集隔离后定位为 **WASM per-thread exec env 缓存抖动**（多个 WASM mod 回调交错时每次新建 env 不释放，~8MB/s），修复为按模块 generation 的 per-thread env 缓存；修复后 mods-8 60s：**966→1107MB（+141MB，3527 次 host.frame）**，对照 forge-only 955→1096MB（+141MB）；t20 后平台（+2MB/40s）；`8 loaded, 0 failed`、0 错误/冲突/崩溃。valgrind（非 WASM 路径）285 checks、0 errors、**0 bytes in use at exit**（WASM 因 valgrind 无法解码 WAMR interp 而跳过）。
@@ -141,7 +163,7 @@
 - **P4 目标轮 13 C 端 slot 夹具（上轮）**：`native_weapon_mod` 双武器（direct 0x7f01 + slot 0x7f02）；base2 假 slot→object，auto 判 slot，对象 patch 0xCAFEBABE/"SL"；460 checks 双后端；WASM slot 未单独夹具（同 header，direct 已测）；真实 save 布局待外部探针。
 - **P4 目标轮 12 武器 lookup 槽/对象布局（上轮）**：`content.lua` `layout=auto/direct/slot` + `content_c.h` `RC_LAYOUT_*`；`auto` 首 word 指针探测；slot 模式克隆槽+对象、patch 对象、返回槽克隆；`content-slot-test` → 460 checks 双后端；direct 旧测试保持；真实 save 布局仍待探针确认。
 - **P4 目标轮 11 native/WASM save_tx + ui_page（上轮）**：native v13 `save_tx_*`/`ui_page_add`；WASM `rm_save_tx_*`/`rm_ui_page`；native/wasm 探针实测；457 checks 双后端；三后端 P4 能力对齐（除武器深水区/OHOS/外部）。
-- **P4 目标轮 9 武器验证套件 + 深水区调查（上轮）**：`scripts/validate_mod_weapon.sh` + `mod-weapon-verify` 探针（真实 save 自动装备/日志/截图；无 save 实测 exit 3 正确）；`docs/RUNTIME-MODS-WEAPON-VALIDATION.md`；发现 `f_33c208` kind7 返回槽指针，`content.lua` patch 语义需真实 save 验证（探针已打印 words）；原生菜单名称/图标/模型/数值表仍未实现（诚实留口）。
+- **P4 目标轮 9 武器验证套件 + 深水区调查（上轮）**：`scripts/validate_mod_weapon.sh` + `mod-weapon-verify` 探针（真实 save 自动装备/日志/截图；无 save 实测 exit 3 正确）；`docs/archive/RUNTIME-MODS-WEAPON-VALIDATION.md`；发现 `f_33c208` kind7 返回槽指针，`content.lua` patch 语义需真实 save 验证（探针已打印 words）；原生菜单名称/图标/模型/数值表仍未实现（诚实留口）。
 - **P4 目标轮 8 整页视图（上轮）**：`rm.ui_page(title, fn)` 全屏整页窗口 + 标题栏关闭 + 输入捕获；`examples/f1-page`（F1 动作行打开，真实截图 `.work/phase0/runtime-mods-f1-page.png`）；`page-test` → 451 checks 双后端；P1 #11 的“自定义 UI/浮窗/页面”可标 ✅（动态顶层 tab 决策为 F1 动作行+整页视图，Forge 也不能加 tab）。
 - **P4 目标轮 7 Android native 交叉构建（上轮）**：native B 层在 Android 启用（`realpath`+`dlopen`；OHOS 仍关）；`scripts/cross_rm_native.sh` 为 arm64-v8a/x86_64 编译 native 探针与 C content 库全部成功；`make PLATFORM=android ABI=arm64-v8a -j8` 重编+APK 打包成功；设备实机加载/资源 UI 外部验证。
 - **P4 目标轮 6 摇杆/触摸轴（上轮）**：`rm.input_sticks/input_touch`（Lua）、native v12 `input_sticks/touch`、WASM `rm_input_sticks/touch`；forge.c 同源导出；input/native_p4/wasm_p4 测试；442 checks 双后端。
@@ -163,7 +185,7 @@
 - **P4.2 内容 API 第一批已落地（上轮）**：`sdk/runtime-mod/lib/content.lua`（`local_player/manager/lookup/register_weapon/weapon_equip/unequip/equipped`；lookup 钩子重写+克隆+patch；托管补丁改武器 piece id，卸载恢复）；`examples/mod-weapon`（Relink Blade `0x7f01`，PNG 图标+自定义面板+F1 动作）；无头 `content-test` 覆盖 lookup/克隆/patch/装备/恢复（359 checks 双后端）；真实游戏加载/面板/诊断：标题界面 `local=false`、`manager` 可读、`lookup(7,1)` 安全返回 0（无 save 无法验证真实读档装备，留项目方/外部）；原生菜单名称/图标仍为基础武器（需文本/图标表补丁）；存档会记录模组 id（备份存档）。
 - **P4.1 UI/资源第一批已落地（上轮）**：`asset_read`（mod 资源，8MiB）；stb_image 解码 PNG/JPEG/BMP/GIF/PSD/TGA/HDR；`ui_texture`/`ui_texture_raw`/`ui_texture_destroy`（overlay ImGui 1.92 纹理上传，64 槽）；自绘 `ui_space/rect/line/text_at/image/image_at/progress/content_w/h`（0xRRGGBBAA，面板内容原点）；Lua/native ABI **v7**/WASM 同步；真实游戏 `ui-image` 截图验证 PNG 图标+自绘血条/进度/表格/树；**354 checks 双后端**。下一步：F1 自定义子页/HUD/输入键位 + P4.2 新武器内容 API/`mod-weapon` 示例。
 
-- 目标升级：**替代 Forge**（不只是并行保留）。详见 [`RUNTIME-MODS-PHASE4.md`](RUNTIME-MODS-PHASE4.md)：Forge 能力面 = 任意 ARM guest 代码 + 完整 ImGui/纹理 + FS/资源 + 图形/NVN + 输入/网络 + 内存/补丁/钩子 + 分配器；RM 当前差 UI 自绘/图片/顶层页、guest 分配/扩展调用/任意 ARM、武器/装备/道具内容 API、图形/模型/音频、Android native、socket/输入/键位。
+- 目标升级：**替代 Forge**（不只是并行保留）。详见 [`RUNTIME-MODS-PHASE4.md`](archive/RUNTIME-MODS-PHASE4.md)：Forge 能力面 = 任意 ARM guest 代码 + 完整 ImGui/纹理 + FS/资源 + 图形/NVN + 输入/网络 + 内存/补丁/钩子 + 分配器；RM 当前差 UI 自绘/图片/顶层页、guest 分配/扩展调用/任意 ARM、武器/装备/道具内容 API、图形/模型/音频、Android native、socket/输入/键位。
 - P4 顺序：**P4.1 UI/资源（即时模式 UI 扩展、PNG/SVG/纹理、自定义子页面/HUD、输入）→ P4.2 客机/内容（guest_alloc/free、8 参数/浮点 guest_call、guest_exec、武器/装备/道具表 + 新武器示例）→ P4.3 图形/联机/Android → P4.4 对等清单/迁移指南**。
 - 验收样例：新增一把模组武器（新 ID/名称/描述/图标/数值/可装备可获取 + 自定义 UI），真实游戏批处理验证。
 - 流程约束：真实游戏验证合并为批处理脚本，减少重启次数（用户反馈）。
@@ -250,7 +272,7 @@
   时才允许 typed guest call；RM 调度中仍要求 `g_native_running->native_api == api`。`make ci` **635 checks**、valgrind **555/0**；
   导出守卫含 `rm_native_guest_call_fp_ex`（21 项导出）。
 - **M4-3 交接给 PR 作者 Akumi-xu**：仓库 issues 已关闭，改为在 PR #9 评论区发布交接说明；新增
-  `docs/M4-3-ICON-HANDOFF.md`（现象/证据/已排除路径/验收标准/建议切入点）与 `docs/evidence/m4-3/` 四张对比截图
+  `docs/archive/M4-3-ICON-HANDOFF.md`（现象/证据/已排除路径/验收标准/建议切入点）与 `docs/evidence/m4-3/` 四张对比截图
   （LS 基线、GS 基线、f_c4fb58 remap 无效、GS kind7 自定义数值 777），并列出可复用探针与约束（不改 v17、不打包外部模组、
   不碰真实存档、保持 635 checks/CI）。等待作者响应/分支。
 
@@ -415,3 +437,19 @@
   修复全部 README/FAQ 多语言与 `docs/PORT-OHOS-MIGRATION.md` 等 OHOS PC 描述（明确手机 arm64 `PLATFORM=ohos` 与 PC x86_64
   `PLATFORM=ohos-x86_64` 的支持/验证边界）；跑链接检查。之后研究下一阶段（P2 native 装备实例/交易/风格动作/词条；参考 super-wzk 92d9118、
   CatGrowth、Voice Tools）并建新目标。
+
+## 目标轮 5/256：文档整理第一批（索引/归档/OHOS PC 状态纠正/链接守卫）
+
+- 新增总索引 `docs/README.md`（入门/构建、Runtime Mods 当前权威、兼容/外部模组、平台/图形/联机、历史归档、当前快照、维护规则），
+  并注明权威顺序与归档只作历史参考。
+- 归档 10 篇历史/已解决文档到 `docs/archive/`：`RUNTIME-MODS-PHASE1/1.5/2/3/4.md`、`RUNTIME-MOD-API.md`（v6 设计草案）、
+  `RUNTIME-MODS-VS-FORGE.md`、`RUNTIME-MODS-REPLAY-SOURCE-NOTES.md`、`M4-3-ICON-HANDOFF.md`、`RUNTIME-MODS-WEAPON-VALIDATION.md`；
+  改写全部相对链接（含归档内部 `../`），`docs/archive/README.md` 说明历史状态。
+- 新增 `tools/check_docs_links.py`（README/FAQ/docs/ohos docs，跳过代码块/外链/构建目录；GitHub slug 锚点）→ **72 文件 0 断链**；
+  加入 `make test-docs-links` 并挂入 `make ci`。
+- **OHOS PC 状态纠正**：`c7bf137` 已实现 `PLATFORM=ohos-x86_64`（`ohos/ohos-x86_64.mk`、x86_64 musl、2in1 窗口/键鼠/PC 模拟器）。
+  已更新 `README*.md`（9 种语言：zh/zh-CN/en/ja/ko/de/es/fr/ru）与 `FAQ*.md`（9 种）全部旧“研究中/暂不支持/无构建方式”表述为
+  “HarmonyOS PC（2in1/x86_64）已支持：`PLATFORM=ohos-x86_64`，窗口化 2in1 + 键鼠；手机仍 `PLATFORM=ohos`”，并注明无 PC 预编译产物、
+  需源码构建；`docs/PORT-OHOS-MIGRATION.md` 增加 PC/2in1 构建、HAP 配置、键鼠/窗口行为、可移植性适配与验证边界（手机真机记录 vs
+  `c7bf137` 的 2in1/模拟器验证，未单独物理 PC 真机报告）。
+- 计数保持 **635 checks / 555 leak / 26 导出**；`test-docs-links` 72 文件 0 断链。

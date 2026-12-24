@@ -38,7 +38,7 @@ Generations Ultimate** (Switch, Version 1.4.0); das **XX** im Namen rührt daher
 
 Der 32-Bit-ARM-Code des Spiels wird statisch nach C recompiliert und auf einer Host-Runtime ausgeführt. Die
 Systemdienste der Switch und die NVN-Grafik-API sind auf Windows, Linux, Android und HarmonyOS-Telefonen neu
-implementiert, mit Vulkan für die Darstellung. **HarmonyOS PC wird noch erforscht und wird derzeit nicht unterstützt.**
+implementiert, mit Vulkan für die Darstellung. **HarmonyOS PC (2in1 / x86_64) wird unterstützt**: Build über `PLATFORM=ohos-x86_64` (`ohos/ohos-x86_64.mk`), mit Tastatur/Maus und Fenstermodus für 2in1; siehe [HarmonyOS](#harmonyos).
 
 > **Es sind keine Spieldateien enthalten.** Du brauchst deine eigene Kopie des Spiels, gedumpt von deiner eigenen
 > Switch. Dieses Projekt erklärt nicht, wie man es dumpt, und stellt keine Spieldateien, Schlüssel oder Links dorthin
@@ -81,7 +81,7 @@ Issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) mit deiner `
 - GPU: Jede GPU von 2016 oder neuer (braucht Vulkan-1.2-Unterstützung) und mindestens 1 GB VRAM
 - RAM: 4 GB
 - Android (experimentell): ein 64-Bit-ARM-Gerät mit Android 10+ und Vulkan 1.1, mit einem Controller oder der Touch-Steuerung auf dem Bildschirm. Siehe [Android](#android).
-- HarmonyOS-Telefon: ein 64-Bit-ARM-HarmonyOS-NEXT-Telefon mit Vulkan-1.1-Unterstützung, mit einem Controller oder der Touch-Steuerung auf dem Bildschirm. Der OHOS-Port liegt in `ohos/`; siehe [HarmonyOS](#harmonyos). **HarmonyOS PC wird noch erforscht und wird derzeit nicht unterstützt.**
+- HarmonyOS-Telefon: ein 64-Bit-ARM-HarmonyOS-NEXT-Telefon mit Vulkan-1.1-Unterstützung, mit einem Controller oder der Touch-Steuerung auf dem Bildschirm. Der OHOS-Port liegt in `ohos/`; siehe [HarmonyOS](#harmonyos). **HarmonyOS PC (2in1 / x86_64) wird unterstützt**: Build über `PLATFORM=ohos-x86_64` (`ohos/ohos-x86_64.mk`), mit Tastatur/Maus und Fenstermodus für 2in1; siehe [HarmonyOS](#harmonyos).
 - Die Spieldateien für Monster Hunter Generations Ultimate, Version 1.4.0. Du kannst sie aus deiner Switch oder Ryujinx extrahieren, mit vorab angewendeten Patches.
     - (Titel-ID `0100770008DD8000`, die Build-ID der ausführbaren Datei `main` beginnt mit `FB08F1D20FD1204F`)
 
@@ -194,8 +194,7 @@ Android-Port gemeinsam genutzt oder daran angeglichen; die Schritte zum Bauen, S
 und [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). Kompilierte Builds werden nicht in diesem Repository oder in GitHub Releases veröffentlicht: Windows-, Linux-, Android- und
 HarmonyOS-Telefon-Builds werden über unsere Netdisk verteilt (HarmonyOS-Telefon-Builds können auch mit der OHOS-Toolchain aus dem Quellcode gebaut werden). Du brauchst weiterhin deine eigenen `exefs`- und `romfs`-Spieldateien.
 
-**HarmonyOS PC wird noch erforscht** und wird derzeit nicht unterstützt; es gibt heute keinen Build- oder Installationsweg dafür in diesem
-Repository.
+**HarmonyOS PC (2in1 / x86_64) wird unterstützt**: Das x86_64-`libmhgucore.so` wird mit `make PLATFORM=ohos-x86_64` (`ohos/ohos-x86_64.mk`) gebaut und vom NAPI-Modul in `ohos/mhgu-hap` geladen; die HAP führt `2in1` in `deviceTypes`, 2in1-Geräte/PC-Emulatoren laufen im Fenstermodus mit Tastatur/Maus. Telefone bleiben bei `PLATFORM=ohos` (arm64). Build-/Signierhinweise: [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md) und `ohos/ohos-x86_64.mk`; wie bei den Telefonen werden in diesem Repository/GitHub Releases keine PC-Builds veröffentlicht – aus dem Quellcode bauen.
 
 ## Steuerung
 

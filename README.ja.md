@@ -37,7 +37,7 @@ Nintendo Switch 向けの **Monster Hunter** を動かすネイティブ再コ�
 への対応は計画中で、まだ利用できません。
 
 ゲームの 32 ビット ARM コードは静的再コンパイルによって C に変換され、ホスト側のランタイム上で実行されます。Switch のシステムサービスと NVN グラフィックス API は
-Windows、Linux、Android、HarmonyOS スマートフォン向けに再実装されており、描画には Vulkan を使用します。**HarmonyOS PC は研究中で、まだ対応していません。**
+Windows、Linux、Android、HarmonyOS スマートフォン向けに再実装されており、描画には Vulkan を使用します。**HarmonyOS PC（2in1 / x86_64）に対応**：`PLATFORM=ohos-x86_64`（`ohos/ohos-x86_64.mk`）でビルドでき、キーボード/マウスとウィンドウ表示の 2in1 に対応します。[HarmonyOS](#harmonyos) を参照。
 
 > **ゲームファイルは含まれていません。** ご自身の Switch からダンプした、ご自身のゲームコピーが必要です。本プロジェクトはダンプ方法を説明せず、ゲームファイルやキー、
 > それらへのリンクも提供しません。
@@ -80,7 +80,7 @@ Windows、Linux、Android、HarmonyOS スマートフォン向けに再実装さ
 - メモリ：4GB
 - Android（実験的）：Android 10 以降および Vulkan 1.1 に対応した 64 ビット ARM 端末。コントローラーまたは画面上のタッチ操作を使用します。[Android](#android) を参照。
 - HarmonyOS スマートフォン：Vulkan 1.1 に対応した 64 ビット ARM の HarmonyOS NEXT スマートフォン。コントローラーまたは画面上のタッチ操作を使用します。OHOS 移植版は `ohos/`
-  にあります。[HarmonyOS](#harmonyos) を参照。**HarmonyOS PC は研究中で、まだ対応していません。**
+  にあります。[HarmonyOS](#harmonyos) を参照。**HarmonyOS PC（2in1 / x86_64）に対応**：`PLATFORM=ohos-x86_64`（`ohos/ohos-x86_64.mk`）でビルドでき、キーボード/マウスとウィンドウ表示の 2in1 に対応します。[HarmonyOS](#harmonyos) を参照。
 - Monster Hunter Generations Ultimate バージョン 1.4.0 のゲームファイル。ご自身の Switch または Ryujinx から、パッチ適用済みの状態で抽出できます。
     - （タイトル ID `0100770008DD8000`、`main` 実行ファイルのビルド ID は `FB08F1D20FD1204F` で始まります）
 
@@ -196,7 +196,7 @@ Switch の既存のセーブデータを取り込むには、`system` と `syste
 GitHub Releases でも公開されていません。Windows、Linux、Android、HarmonyOS スマートフォン向けのビルドは当プロジェクトの netdisk で配布しています（HarmonyOS
 スマートフォン向けビルドは OHOS ツールチェーンを使ってソースからビルドすることもできます）。ご自身の `exefs` と `romfs` のゲームファイルは引き続き必要です。
 
-**HarmonyOS PC は研究中**で、まだ対応していません。現時点でこのリポジトリには、HarmonyOS PC 向けのビルドやインストールの手順はありません。
+**HarmonyOS PC（2in1 / x86_64）に対応**：`make PLATFORM=ohos-x86_64`（`ohos/ohos-x86_64.mk`）で x86_64 版 `libmhgucore.so` をビルドし、`ohos/mhgu-hap` の NAPI モジュールが読み込みます。HAP の `deviceTypes` に `2in1` が含まれ、2in1 端末/PC エミュレーターではウィンドウ表示＋キーボード/マウスで動作します。スマートフォンは従来どおり `PLATFORM=ohos`（arm64）です。ビルド/署名手順は [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md) と `ohos/ohos-x86_64.mk` を参照。スマートフォン同様、このリポジトリと GitHub Releases に PC 向けビルド成果物は公開されないため、ソースからビルドしてください。
 
 ## 操作
 

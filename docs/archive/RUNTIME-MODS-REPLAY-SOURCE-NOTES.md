@@ -70,7 +70,7 @@ JOINT_STRIDE = 0xa0, JOINT_WORLD = 0x10,
 ## 其它参考模组里的 M4/M5 数据（2026-12-24）
 
 - **super-wzk/mhgu-mods**（Forge 大型移植工程）：武器 base/level 表布局、`sEquipData` 槽位、模型路径映射、vtable/level 行查找依据；见
-  [`RUNTIME-MODS-WEAPON-TABLES.md`](RUNTIME-MODS-WEAPON-TABLES.md) 与已落地的 `content.weapon_stats` / `register_weapon{stats=...}`。
+  [`RUNTIME-MODS-WEAPON-TABLES.md`](../RUNTIME-MODS-WEAPON-TABLES.md) 与已落地的 `content.weapon_stats` / `register_weapon{stats=...}`。
 - **Akumi-xu 系列**：`MHGU-Free-Transmog`（外观/幻化、模型/配色表，`catalog_data.rs` 2.4MB 可作外观 id/模型映射参考）、
   `MHGU-Saviors-Guild-Crystal`（武器挂件/双光带插件，模型绘制/附着）、`MHGU-Rise-Sharpness-HUD`（斩味 HUD/武器数据）、
   `mhgu-mod-port`（移植流程/动作/特效参考）；后续 M4 图标/外观、M5 附着/自定义网格继续参考。

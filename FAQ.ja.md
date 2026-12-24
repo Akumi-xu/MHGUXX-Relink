@@ -42,7 +42,7 @@ Android 版と HarmonyOS スマートフォン版には、既定で有効な画�
 `com.mhgu.relink.ohos`）から起動されます。タッチ操作、設定、クラウドセーブ（MHGU CLOUD：WebDAV によるバックアップ／復元、セーブデータ変換、セーブ完了後のアップロードプロンプト）、MOD、および Android 側の UI 関連の成果物は Android
 版と共有または整合しています。ビルド／署名／インストールの手順と実機の記録：[docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)、
 [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。コンパイル済みのビルドはこのリポジトリでも GitHub Releases でも公開されていません。Windows、Linux、Android、HarmonyOS スマートフォン向けのビルドは当プロジェクトの netdisk
-で配布しています（HarmonyOS スマートフォン向けビルドは OHOS ツールチェーンを使ってソースからビルドすることもできます）。ご自身の `exefs`/`romfs` ゲームファイルは引き続き必要です。**HarmonyOS PC は研究中で、まだ対応していません。**
+で配布しています（HarmonyOS スマートフォン向けビルドは OHOS ツールチェーンを使ってソースからビルドすることもできます）。ご自身の `exefs`/`romfs` ゲームファイルは引き続き必要です。**HarmonyOS PC（2in1 / x86_64）に対応**：`make PLATFORM=ohos-x86_64`（`ohos/ohos-x86_64.mk`）、2in1 ウィンドウ＋キーボード/マウス。スマートフォンは `PLATFORM=ohos` のままです。
 
 ## エミュレーターを使っているフレンドと一緒に遊べますか？
 
