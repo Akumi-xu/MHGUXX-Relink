@@ -67,6 +67,9 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4-3 图标（目标轮 21，run68）**：`icon_set` BEFORE 改 kind=17/4 value7→0 均未改变可见装备图标 → 可见图标不走
+  `icon_set/icon_rect/f_c4fb58` 的可见路径；结合 run67（改 class 会换图标），下一步沿 `f_76e810` / `f_76104c`（class 查表 `0x12de134`）
+  或其绘制元素定位真正贴图/UV。
 - **M4-3 图标基线（目标轮 20，run67）**：patch equipped piece 为 GS（kind7→0/id1）后装备详情显示“贝鲁纳大剑”+白色大剑图标，证明
   可见图标按 class 动态更新；之前改 icon_set/icon_rect/f_c4fb58 未变可见图标 → 可见图标绘制在 `f_76e810`/其 callee 或另一 UI 元素，
   下一步沿名称行定位真正 texture/UV。探针 `scripts/real/mods/gs-test`。
