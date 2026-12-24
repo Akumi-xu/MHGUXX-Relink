@@ -67,6 +67,7 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4 图标探针进验证脚本（本轮）**：`scripts/validate_mod_weapon.sh` 的 `mod-weapon-verify` 增加 `game.equip.icon_rect` AFTER 探针（kind=4 记录 class + rect 位模式，最多 20 条），随真实 save 验证套件一起跑；`sh -n` 通过；文档 `RUNTIME-MODS-WEAPON-VALIDATION.md` 增加图标验证步骤。
 - **P5 M2 归因边界测试（本轮）**：`hit-attr-test` 覆盖反馈关键语义：
   - `unknown`：无对应攻击记录的扣血（新目标 HP 50→20）→ `attribution="unknown"`、`attacker=0`、`attack_instance_id=0`、`hit_index=0`，**不跨目标回退**、不把合计伤害算给某刀；
   - `ambiguous`：同目标先后两次 `game.hit`（A=0x12008C00/号 90、B=0x12008D00/号 91）在一次结算前 → `attribution="ambiguous"`，取最早 A、`hit_index=1`、HP 100→70；紧接着第二次结算 → 只剩 B → `matched`、B 新实例 `hit_index=1`、HP 70→40。

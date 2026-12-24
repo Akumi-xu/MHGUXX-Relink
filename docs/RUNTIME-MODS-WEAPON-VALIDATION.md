@@ -27,3 +27,11 @@ scripts/validate_mod_weapon.sh --save-dir /path/to/save --seconds 40
 - **原生菜单名称/图标表补丁、独立模型/数值表**：未实现；当前 `mod-weapon` 用基础武器数据克隆 + 托管补丁 + 自定义 UI（面板/整页/图标）展示模组身份；原生 UI 可能仍显示基础武器名/图标。
 - `lookup` 返回结构：从 `generated/main/main_019.c` 的 `f_33c208` 看，`kind=7` 分支返回 `[manager+0x38] + id*8`（槽数组指针，首 word 再指向对象）。`content.lua` / `content_c.h` 已支持 `layout="auto"/"direct"/"slot"`（auto 按首 word 指针探测；slot 模式克隆槽+对象、patch 对象、返回槽克隆）；Lua `content-slot-test` 与 native `native_weapon_mod` 双武器夹具已覆盖 direct/slot 两种布局；探针仍打印 `words`，若真实行为不符请回报以调整。
 - 真实攻击/伤害数值字段偏移、模型/音频资源加载未做。
+
+
+## P5 图标钩子验证（2026-12-24 追加）
+
+`scripts/validate_mod_weapon.sh` 的 `mod-weapon-verify` 探针现在同时挂 `game.equip.icon_rect`（`0x760918`）AFTER 钩子：
+- 当 `kind == 4`（武器类型图标）时记录 `icon_rect kind=<kind> value=<class> rect_bits=<x0>,<y0>,<x1>,<y1>`（IEEE 单精度位模式，如 `0x42600000`=56.0f）；
+- 用于实机确认命名点触发与 class→rect 解析；要验证自定义 class 覆盖，可在探针里对 `value == 5` 用 `rm.guest_write_u32(p + n, bits)` 改 rect 后观察 UI（需真实 save/界面，外部验证）。
+- 也实际测试 `game.equip.icon_set`（`0x76e6a8`）可用 `call_arg(call,0..4)` 观察 `(ui, slot, element, kind, [sp] value)`。

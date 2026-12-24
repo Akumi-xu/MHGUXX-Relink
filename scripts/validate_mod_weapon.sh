@@ -44,7 +44,20 @@ cat > "$RUN/runtime_mods/mod-weapon-verify/main.lua" <<'LUA'
 -- Probe: logs the local hunter/weapon lookup state and equips Relink Blade once the player and lookup are ready.
 local content = assert(load(rm.asset_read('lib/content.lua')))()
 local frame, done, equipped, reported = 0, false, false, false
+local icon_calls = 0
 local function log(msg) rm.log('info', 'mod-weapon-verify: ' .. msg) end
+-- P5 M4: verify the game.equip.icon_rect named point (0x760918) fires and what rect it resolved for weapon class icons.
+rm.hook('game.equip.icon_rect', rm.AFTER, 0, function(call)
+  local kind, value, p = rm.call_arg(call, 1), rm.call_arg(call, 2), rm.call_arg(call, 3)
+  if kind == 4 and icon_calls < 20 then
+    icon_calls = icon_calls + 1
+    local w0 = rm.guest_read_u32(p) or 0
+    local w1 = rm.guest_read_u32(p + 4) or 0
+    local w2 = rm.guest_read_u32(p + 8) or 0
+    local w3 = rm.guest_read_u32(p + 12) or 0
+    log(string.format('icon_rect kind=%d value=%d rect_bits=%08x,%08x,%08x,%08x', kind, value, w0, w1, w2, w3))
+  end
+end)
 rm.hook('game.update', rm.AROUND, 0, function(call)
   rm.call_next(call)
   frame = frame + 1
@@ -108,7 +121,7 @@ echo "== mod-weapon validation: runtime_mods=$RUN/runtime_mods save=${SAVE:-<def
 cp "$(dirname "$GAME")/log.txt" "$LOG" 2>/dev/null || true
 cp "$(dirname "$GAME")/shots/*.png" "$RUN/" 2>/dev/null || true
 echo "-- verify lines --"
-grep -E 'mod-weapon-verify:|mod-weapon|Runtime Mods:' "$LOG" | tail -n 20 || true
+grep -E 'mod-weapon-verify:|mod-weapon|Runtime Mods:' "$LOG" | tail -n 30 || true
 if grep -q 'mod-weapon-verify: equipped=true' "$LOG"; then
   echo "RESULT: PASS (local hunter loaded, lookup ok and equipped)" ; echo "run dir: $RUN" ; exit 0
 elif grep -q 'mod-weapon-verify: local_player unavailable' "$LOG"; then
