@@ -61,7 +61,11 @@ entry points. Unsupported imports, static initialization arrays, TLS and NVN cal
   part of this change: master already has the typed `rm_native_guest_call_ex`/`rm_native_guest_call_fp_ex` (PR #8/#9) and
   guest callbacks (PR #13), so dropping the stale commits avoids a name/signature collision and keeps the 24 existing
   exports. The export list is now 26: adds `rm_native_panel_focus_v1`, `rm_native_forge_v1`.
-- Linux verification (maintainer): `make ci` + Linux build + valgrind; panel focus tests use mod-facing handles exposed via
-  guest memory by `tests/native_p4_mod.c` (no dependency on `rmod_query_interface`); `rm_native_forge_v1` is exercised by
-  the Windows tests from the PR author (Hunter Wardrobe / Anime Toon / 10 weapon NROs / outfit fixture). Forge companion
-  execution requires trusted guest NROs and is not exercised on Linux in headless tests; Android/multiplayer remain untested.
+- Linux verification (maintainer, 2026-12-25): ported to master (`204f862`), `make -j8` build OK, `make ci` **621 checks** double
+  backend, valgrind **541/0**, `tools/check_host_symbols.py` 26 exports. Panel focus tests use mod-facing handles exposed via
+  guest memory by `tests/native_p4_mod.c` (no dependency on `rmod_query_interface`); 64-bit api pointer split into two guest
+  words. `rm_native_forge_v1` runtime execution is exercised by the Windows tests from the PR author (Hunter Wardrobe /
+  Anime Toon / 10 weapon NROs / outfit fixture); Forge companion execution requires trusted guest NROs and is not exercised
+  on Linux in headless tests; Android/multiplayer remain untested. F1 focus UI/Windows GUI behavior inherits the author's
+  Windows validation, not re-captured on Linux. Stale branch commits (arena stats/query interface/old guest_call_ex) were
+  dropped in the merge to keep master's typed guest_call_ex and 24 existing exports intact.
