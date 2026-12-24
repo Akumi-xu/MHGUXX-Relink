@@ -10,6 +10,30 @@
 #define RMOD_WASM_H
 #define RM_IMPORT(name) __attribute__((import_module("rm"), import_name(name)))
 #define RM_EXPORT(name) __attribute__((export_name(name)))
+// Freestanding libc bits Clang may emit for large zeroing/copies in -nostdlib WASM mods (e.g. memset on Ubuntu's
+// Clang 18; weak so a module or vendor libc may provide its own). Volatile loops keep Clang from turning them back
+// into calls to themselves.
+#if defined(__wasm__) && !defined(RMOD_WASM_NO_LIBC)
+__attribute__((weak)) void *memset(void *d, int c, unsigned long n) {
+    volatile unsigned char *p = (volatile unsigned char *)d;
+    while (n--) *p++ = (unsigned char)c;
+    return d;
+}
+__attribute__((weak)) void *memcpy(void *d, const void *s, unsigned long n) {
+    volatile unsigned char *p = (volatile unsigned char *)d;
+    const volatile unsigned char *q = (const volatile unsigned char *)s;
+    while (n--) *p++ = *q++;
+    return d;
+}
+__attribute__((weak)) void *memmove(void *d, const void *s, unsigned long n) {
+    volatile unsigned char *p = (volatile unsigned char *)d;
+    const volatile unsigned char *q = (const volatile unsigned char *)s;
+    if (p < q) while (n--) *p++ = *q++;
+    else { p += n; q += n; while (n--) *--p = *--q; }
+    return d;
+}
+#endif
+
 RM_IMPORT("rm_log") extern void rm_log(int level, const char *msg, int len);
 RM_IMPORT("rm_notify") extern void rm_notify(const char *title, int tlen, const char *text, int xlen);
 RM_IMPORT("rm_setting_bool") extern int rm_setting_bool(const char *id, int il, const char *page, int pl, const char *key, int kl,
