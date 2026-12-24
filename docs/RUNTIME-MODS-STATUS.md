@@ -190,3 +190,11 @@
   在存档副本把当前 LS 0x67 的 box slot11 + worn 改为自定义 0x7f01：真实游戏读档 `local piece kind=14 id=0x7f01`（无内存 patch），
   装备详情显示 **箱中太刀 7F01 / 777 / +88 / 25% / 2 孔**（run72 截图）。脚本 `scripts/real/save_custom_weapon.py`、模组
   `scripts/real/mods/box-test/`、文档 `RUNTIME-MODS-SAVE-OBTAINABLE.md`。
+
+## Anime Toon 10.0.0-beta.2 兼容性审计（2026-12-24）
+
+- 外部 Windows 原生渲染 Runtime Mod（`hle_lookup_impl`/`hle_register` 接管 22 个 NVN 路由）；本仓库不打包/不内置。
+- 静态审计通过：当前宿主 `RM_NATIVE_API_VERSION 17`、`sizeof(RmHostApi)=992`，6 个新增指针位置与 Anime Toon 的 v17 分段拷贝
+  完全匹配；Windows artifact 导出 `hle_lookup_impl`/`hle_register`（已加入 `tools/check_host_symbols.py` 守卫 → 23/23 + 11/11）；
+  `main+0xB4570C` 序言 `E92D4FF0/E24DD024` 与生成的 `f_d4570c` 一致；与 `rm.nvn_draw` 转发共存。详见 `ANIME-TOON-COMPAT.md`。
+- 本机无 Zig 0.15.2 / Windows 游戏，未编译/实机跑该 DLL；作者 Windows 实测为准。
