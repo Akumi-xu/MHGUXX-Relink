@@ -66,3 +66,24 @@ JOINT_STRIDE = 0xa0, JOINT_WORLD = 0x10,
 - 武器条目 +0x08 = 外观/模型 id（0x67→171；0x68→170；0x69→172；0x6a→173；0x6b→174）。
   这与前面把 +0x08 当“攻击候选”的猜测不同：+0x08 已确认是**模型 id**，不是攻击；+0x0a（171/170/126/128/127）与
   UI 攻击 330 的关系仍待查（可能是攻击/音效/其它 id）。
+
+## 其它参考模组里的 M4/M5 数据（2026-12-24）
+
+- **super-wzk/mhgu-mods**（Forge 大型移植工程）：武器 base/level 表布局、`sEquipData` 槽位、模型路径映射、vtable/level 行查找依据；见
+  [`RUNTIME-MODS-WEAPON-TABLES.md`](RUNTIME-MODS-WEAPON-TABLES.md) 与已落地的 `content.weapon_stats` / `register_weapon{stats=...}`。
+- **Akumi-xu 系列**：`MHGU-Free-Transmog`（外观/幻化、模型/配色表，`catalog_data.rs` 2.4MB 可作外观 id/模型映射参考）、
+  `MHGU-Saviors-Guild-Crystal`（武器挂件/双光带插件，模型绘制/附着）、`MHGU-Rise-Sharpness-HUD`（斩味 HUD/武器数据）、
+  `mhgu-mod-port`（移植流程/动作/特效参考）；后续 M4 图标/外观、M5 附着/自定义网格继续参考。
+- **Wilds-Gunlance-Source-v0.19.4**（外部模组源码）：
+  - `studio_build/power.inc`：记录（actor+0x13c4）缓存战斗数值：`+0x320` raw attack、`+0x322` affinity、`+0x356` 炮击类型、
+    `+0x358` 炮击等级；`wilds.c` 注释 `+0x320 /* active attack, GU stat 0 */`。可用于核对自定义武器数值是否进入记录/战斗。
+  - `studio_build/stake.c`：模型 draw 钩子（`base+0x894ff0`）：`model+0x490` joint 数、`+0xf0` resource、`+0x494` joints、
+    `+0x30` parent/actor、`+0xeb0` palette dirty；resource `+0x8c` 顶点数、`+0x90` 索引数、`+0x9c` VB 相关计数；
+    通过改 resource 校验/绘制自定义网格，并在 draw 中临时改 joint 矩阵后恢复。
+  - `studio_build/wilds.c`：`PTR(a,0x23a0)` 武器模型、`PTR(a,0x498)`/`PTR(a,0x494)` 关节；`+0x1838bcc`/`+0x183d418`
+    炮口偏移表；`studio_build/models.inc` 为 w09 各模型 id 的网格/锚点参数；`motion_update.py`/`build.py` 展示通过替换 w09.arc
+    实现动作/模型资源（离线 ARC 改写，可作 M4-4 自定义网格的参考路线）。
+  - **M5-4 线索**：mhgu-mods `crates/mhfz-sdk/src/effects/vertices.rs`：GU 瞬时顶点缓冲分配 `base+0xb0b26c`（对象）/`base+0xb0b2a8`（init），
+    64KB 页池、2MiB 预算（`3DE7C4`）、`C90B50` 用 `base+0x2124120/+124` 计数器做 buffer 帧戳；`effects/model.rs` 以
+    `DrawArgs{effect,context,mesh,transform,color,light_gain,particle,volume,uv,mode}` 调 `C90380` 提交自定义模型粒子。
+    这些是下一轮 VB/IB 读写与自定义网格的直接参考。

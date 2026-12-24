@@ -67,6 +67,13 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **M4-1 完整数值/自定义 stats 实机通过（目标轮 12，run43-47）**：参考 `super-wzk/mhgu-mods` 的 base/level 表布局，实机确认
+  sEquipData 槽位（LS class7→槽26/40）、base 行 40B（+8 model、+0xa srqr、+0xd max level、+0xf rarity、+0x10 price、+0x15 element、
+  +0x18 sort、+0x26 level start）、level 行 20B（+0 vtable 0x01939d54、+8 mNo、+9 level、+a kireT、+b kireL、+c attack、+e defense、
+  +f affinity、+10 elem、+12 slots）；row779..781 → 310/320/330、def60、aff0、slots3。`content.weapon_stats` 实机精确读出；
+  `register_weapon{stats={...}}` 扩展 level 表（复制真实 vtable）→ 装备详情显示 777/88/25%/2 孔（run47 截图），无头 `content-stats-test`
+  → **545 checks**。参考模组（mhgu-mods / Akumi-xu / Wilds Gunlance）的 M5 线索（record +0x320/+0x322、resource +0x8c/+0x90/+0x9c、
+  瞬时顶点缓冲、C90B50）记入 `RUNTIME-MODS-REPLAY-SOURCE-NOTES.md`。
 - **M4 装备界面/等级接口（目标轮 11，run41-42）**：定位名称行 `f_76e810`（`r1=level` 调 vt+0xbc/+0xc0）与武器详情面板 `f_77ff24`；vtable 新方法 +0xd4 id、+0xd8/+0xdc `this+0x26` u16 setter/getter（0x030b/030e/0314/0319/031e）；`content.weapon_equip(reg,{level=..})` 可设 piece+4 高 bits 等级；无头 `content-test` 加 level=2 断言 → **539 checks**。
 - **反馈 #3 修正（2026-12-24，a325775 反馈）**：
   - **交错攻击 hit_index**：`runtime/runtime_mod.c` 的 `inst_hit_count/inst_hit_last` 改为 per-instance 计数表 `inst_cnt_id[32]/inst_cnt_n[32]`；新攻击实例创建新计数，旧实例只要仍是当前实例、或有 pending 命中、或已 `game.hit` 接触但尚未 `game.hit.damage`（`hit_tracks` used=1），其计数保留；单笔 settle 按实例递增，聚合仍为 0。反馈测试 `test_interleaved_hit_index`（order 0/1/2 A-Y 均 `inst=1 idx=2`）通过。

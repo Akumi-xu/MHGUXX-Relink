@@ -259,6 +259,21 @@ rm.shared_delete('forge.snapshot.v1')
 - 实机验证（`scripts/real/mods/name-test`，任务 101 → 菜单 `PLUS` → `RIGHT` → `DOWN` → `A` 打开装备详情）：显示为 **“Relink Blade 测试”**（原“真名·麦里特塞盖尔”），攻击/会心/孔位/防御/LV 保持基础武器数值（`.work/p5-real/run20/equip.png`）。
 - 示例：`content.register_weapon{ id=0x7f01, base_id=0x67, name='Relink Blade 测试', layout='direct' }`；无头测试 `content-name-test` 验证 direct 判定 + 名称钩子。
 
+### 7.9aaa 武器数值表与自定义 stats（M4-1，实机验证）
+
+- GU 武器数据分 **base 行**（`rWeaponXXBaseData`，40B）和 **level 行**（`rWeaponXXLevelData`，LS 20B）：管理器（`content.manager()`）
+  槽 20+s / 34+s（s = class 紧凑槽，LS class7→s6→槽26/40）；`entry = baseRows + id*40`；`entry+0x26` 是 level 起始行号，
+  `entry+0x0d` 是最大等级索引。level 行是带 vtable（LS `0x01939d54`）的对象，字段：`+0x0c` 攻击、`+0x0e` 防御、`+0x0f` 会心、
+  `+0x10` 属性值、`+0x12` 孔位、`+0x0a/+0x0b` 斩味类型/等级。详见 [`RUNTIME-MODS-WEAPON-TABLES.md`](RUNTIME-MODS-WEAPON-TABLES.md)。
+- **读**：`content.weapon_stats(kind, id, level)`（kind = piece kind 7..21；level 0-based，UI=level+1）返回
+  `attack/defense/affinity/slots/kire_type/kire_level/element_value/...` 与 base 字段；`content.local_weapon_stats()`。实机 0x67 LV3 →
+  330/60/0/3 孔、kire 135/10、模型 171、音效 171、稀有度 9、价格 58000、排序 153。
+- **写**：`content.register_weapon{ id=0x7f01, base_id=0x67, name='Relink Stats 测试', stats={attack=777, defense=88, affinity=25,
+  slots=2, kire_type=135, kire_level=10} }`（也可 `levels={{...},...}`）会复制原 level 表 + 追加自定义 level 行（保留真实 vtable）
+  并让克隆 base 行指向新行；实机装备详情显示 **攻击力 777 / 会心 25% / 防御 +88 / 2 孔**（`.work/p5-real/run47/stats.png`）。
+  注意：LV 标签来自记录 `piece+4` 高 bits（`weapon_equip{level=...}` 可改）；自定义行 `+0` 必须保留 level 行 vtable。
+- 无头测试 `content-stats-test`（fake manager/base/level 表）→ 545 checks；实机探针 `scripts/real/mods/weapon-tables`、`stats-test`。
+
 ### 7.9aaaa 武器等级与 `weapon_equip{level=...}`
 
 - 武器等级存在记录 piece 的 `+4 u16` 高 bits：`piece+4 = (level << 5) | kind`（`kind=7..21`）。`content.local_player()` 返回 `level`（0-based，UI 显示 `level+1`）与 `piece_raw`；`content.weapon_level(piece)`。
