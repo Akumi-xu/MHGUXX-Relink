@@ -67,6 +67,14 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **P5 M2 命中结算增强（反馈 v1，本轮）**：按模组开发者反馈（`Relink_接口反馈_v1`）补齐首版只读字段与语义：
+  - `game.hit.settle`（`0x29d6f8`）每笔扣血独立 `settle_id`（进程内单调）；`game.update` 入口 `logic_tick++`，接触/结算分别记 `contact_tick`/`settle_tick`。
+  - attack 追踪：`attack_instance_id`（attack 指针或 `+0x34` 攻击号变化即新实例）、`hit_index`（同实例第几次结算，1 起）；`attack_number` 对应 CSV `legacy_attack_id`；`motion_value`（`+0x38`）；`motion_id`/`motion_frame`/`hitzone`/`target_kind`/`world_pos` 首版 nil。
+  - attacker/target：attacker=attack owner 指针、`attacker_is_player`/`attacker_slot`/`is_local`；`target`/`target_id`（status+0x1b6）；`part`；`attribution`：`matched`/`ambiguous`（同目标多笔待结算，取最早并标 ambiguous）/`unknown`（无同目标记录，不跨目标回退）；不把合计伤害算给某刀。
+  - HP：`hp_before`/`hp_after`/`hp_loss`（BEFORE after=before；AFTER 实际扣血；HP 不可读为 nil + `hp_known=false`）；`enemy+0x1428` 状态块 `+0x370`（max `+0x374`）。
+  - 硬浮点：`fp-test` 增加反馈同布局测试（4 整数 r0-r3=`0x1234,0,5001,0x81` + 3 float s0-s2=`6.0,0.0,1.0` → 返回 `0x600d`/f0=6.0，无串位）；`hit-settle-test` 扩展到 1023 分（含 settle_id/instance/hit_index/ticks/hp_loss/attribution/is_local）。
+  - 新增 `docs/WINDOWS-COEXIST-TEST.md`（已验证提交/run、本地完整构建、CI artifact 单独链接 DLL 步骤、Forge 共存只读方案、反馈验收对照表）；`test-runtime-mod` **468 checks** 双后端。
+  - 限制/待实机：真实战斗与 `v014b_命中对照_23窗口.csv` 对照（外部/项目方）；同攻击指针+同攻击号但不同出招的极端情况可能合并实例（需实机数据校准）；`motion_id`/肉质/世界坐标/暴击/属性/`quest_instance_id` 待后续。
 - **P5 M2 命中结算事件（本轮已落地）**：新增命名点 **`game.hit.settle`**（`0x29d6f8`，args: `enemy, part, damage, kind`；BEFORE 可改 `damage`，如减伤/免疫；AFTER 可读结果/HP）；宿主始终在 `game.hit`（`0x370968`）记录 attack context（attack 指针、owner、attack number `+0x34`、motion value `+0x38` s16、kind `+0x6d`、type `+0x3a`、shell shooter `+0x70`），在 `game.hit.settle` 进入时记录目标 HP before（`enemy+0x1428` 状态块 `+0x370`，max `+0x374`）；Lua `rm.hit_context(call)` 返回表：`attacker, attacker_is_player, attacker_slot, target, target_id, part, damage, kind, hp_before, hp_after, attack, attack_number, motion_value, attack_kind, attack_type, attack_shooter`（attacker 为玩家时按 `sPlayer` 4 槽匹配 slot 并置 `attacker_is_player`）。
   - 测试：`hit-settle-test`（假 attack `0x12008000`/玩家 0/目标 `0x12006000`/HP 100；`game.hit` 记录 → `game.hit.settle` BEFORE 读上下文并改 damage 30→25 → 原扣血 → AFTER 校验 attacker/slot/target/id/part/damage/attack/number/motion/kind/type/HP before=100/after=75 → 结果 127，HP 75）；`test-runtime-mod` **468 checks** 双后端；`rmod_check` 已知 API 更新。
   - 限制：`rm.hit_context` 目前 Lua（native/WASM 可用命名点原始 args，`hit_context` 结构体/imports 后续）；attacker/attack 关联取“同目标最近一次 `game.hit`”，多目标/同帧连击的极端情况可能需按 attack 实例关联；真实战斗命中验证需 `MHGU_DUMMY`/真实任务（外部/项目方，套件 `validate_mod_weapon` 可扩展）；HP 偏移 `+0x370/+0x374` 来自 hpscale/dummy 记录，需真机确认。

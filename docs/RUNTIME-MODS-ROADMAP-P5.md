@@ -18,13 +18,15 @@
 
 ## 2. 命中结算事件（attacker / target / part / actual damage / attack instance）
 
+> 反馈 v1（2026-12-24，`Relink_接口反馈_v1`）已并入：首版只读、单人本地猎人近战；字段 settle_id/attack_instance_id/hit_index/contact_tick/settle_tick/hp_before/hp_after/hp_loss/attribution 等已实现；验收对照见 `docs/WINDOWS-COEXIST-TEST.md` 末节。
+
 **调研**
 - `game.hit`（`0x370968`）是命中分发：`(hit system, attack, target, ...)`；`dummy.c`/`hitsync.c` 提供布局：attack `+0xc` owner、`+0x34` u16 attack number、`+0x38` s16 motion value、`+0x5c/+0x60` 帧窗口、`+0x6d`/`+0x3a` attack kind/type、`+0x70` shooter（shells）。
 - 实际扣血：`FN_EN_DAMAGE = 0x29d6f8` `(enemy, part, damage, kind)`（dummy 把它改成 1 即每击 1 HP；说明 r2 是最终伤害、r1 是部位、r3 是伤害类型）；monster HP：`enemy + 0x1428` → status，HP `+0x370`、max `+0x374`（hpscale）；部位/状态字段在 status `+0x488` 等；`0x297ddc` 在 owner 上把本 update 命中结算进 HP/部位/KO。
 - 攻击者是玩家还是怪物：owner 指针与 `sPlayer` 4 槽比较；目标 id：status `+0x1b6`。
 
 **计划**
-- [x] 命名点 `game.hit` 保留；新增命名点 `game.hit.settle`（`0x29d6f8`，args: enemy, part, damage, kind），BEFORE 可改 damage（如减伤/免疫）。
+- [x] 命名点 `game.hit` 保留；新增命名点 `game.hit.settle`（`0x29d6f8`，args: enemy, part, damage, kind），BEFORE 可改 damage（如减伤/免疫）；首版只读用法即不修改参数。
 - [x] 宿主始终追踪 `game.hit` → attack context 环（attack ptr、owner、attack number、motion value、kind/type、target）；`game.hit.settle` 进入时记录 HP before（BEFORE）并在 AFTER 读 HP after（`H->track_*` + `fnhook_rm_update`）。
 - [x] `rm.hit_context(call)`（Lua）返回表：attacker、attacker_is_player、attacker_slot、target、target_id、part、damage、kind、hp_before、hp_after、attack、attack_number、motion_value、attack_kind、attack_type、attack_shooter；native `hit_context` / WASM 后续。
 - [x] 无头夹具 `hit-settle-test`（假 attack/status/player + 0x370968 → 0x29d6f8）验证字段/HP 前后/改 damage（30→25，HP 100→75）；结果 127；468 checks 双后端。真实战斗验证脚本/外部待做。
@@ -38,7 +40,7 @@
 - 图形：RM 尚无 NVN/模型钩子（`runtime/nvn/` 有 device/queue/window/present）；模型/骨架/顶点更新点需用 `runtime/nvn/*` + `generated/main` 调研（Forge 通过 hook NVN 实现）。
 
 **计划**
-- [x] `guest_call_fp`（P5 M1，本批）：`rm.guest_call_fp(addr, {ints, floats, doubles}) -> r0, f0, d0`；native ABI v14 `guest_call_fp`；整数 r0-r3(+栈) + floats s0-s15 或 doubles d0-d7（混用报错）；无头夹具验证 int+float、int+double、混用拒绝。
+- [x] `guest_call_fp`（P5 M1）：`rm.guest_call_fp(addr, {ints, floats, doubles}) -> r0, f0, d0`；native ABI v14 `guest_call_fp`；整数 r0-r3(+栈) + floats s0-s15 或 doubles d0-d7（float/double 混用报错；整数+float 可混用）；反馈同布局测试：r0-r3=`0x1234,0,5001,0x81` + s0-s2=`6.0,0.0,1.0` → 返回 `0x600d`/f0=6.0（无串位）；`fp-test` 15 分。
 - [ ] WASM `rm_guest_call_fp`（布局：out 指针/独立 float/double 输出）；真实游戏调用已知浮点函数验证（如 `FN_EN_SPEED` 安全场景/独立任务）。
 - [ ] 模型/骨架：调研 NVN 模型 draw/骨骼矩阵更新点（`generated/main` + `runtime/nvn`）；先加只读命名点/事件：`game.model.before_draw`/`game.model.after_draw` + 骨骼矩阵（每根骨骼世界矩阵、模型实例、部件 id）、模型/材质 id；再做可写。
 - [ ] 顶点缓冲：绘制前暴露 VB/IB 指针/顶点数/格式/stride（Android Vulkan 路径同抽象），先只读后可选 dirty/upload；需真实画面验证（外部实机）。

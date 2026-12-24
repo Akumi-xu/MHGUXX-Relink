@@ -251,7 +251,7 @@ rm.hook('game.hit.settle', rm.AFTER, 0, function(call)
 end)
 ```
 - 命名点 `game.hit.settle` 在 `0x29d6f8`：原始 args `enemy, part, damage, kind`（BEFORE 可改，AFTER 只读/收尾）。
-- `rm.hit_context(call)` 表字段：`attacker`（attack owner 指针；玩家或怪物）、`attacker_is_player`、`attacker_slot`（-1 非玩家）、`target`、`target_id`（怪物网络 id）、`part`、`damage`、`kind`、`hp_before`、`hp_after`（BEFORE 时等于 before；AFTER 为扣血后）、`attack`（攻击对象指针）、`attack_number`、`motion_value`（s16）、`attack_kind`（`+0x6d`）、`attack_type`（`+0x3a`）、`attack_shooter`（`+0x70`）。
+- `rm.hit_context(call)` 表字段：`settle_id`（进程内唯一，每笔扣血一次）、`attack_instance_id`（attack 指针或 `+0x34` 攻击号变化即新实例）、`hit_index`（同实例第几次结算，1 起）、`contact_tick`/`settle_tick`（`game.update` 逻辑时钟）、`attacker`（attack owner 指针；玩家或怪物）、`attacker_is_player`、`attacker_slot`（-1 非玩家）、`is_local`、`target`、`target_id`（怪物网络 id）、`part`、`damage`、`kind`、`hp_known`、`hp_before`、`hp_after`（BEFORE 时等于 before；AFTER 为扣血后；不可读为 nil）、`hp_loss`（AFTER 实际扣血；BEFORE nil/0）、`attack`（攻击对象指针）、`attack_number`、`motion_value`（s16）、`attack_kind`（`+0x6d`）、`attack_type`（`+0x3a`）、`attack_shooter`（`+0x70`）、`attribution`（`"matched"`/`"ambiguous"`/`"unknown"`）；可选 `motion_id`/`motion_frame`/`hitzone`/`target_kind`/`world_pos` 首版为 nil。
 - 关联规则：宿主在每次 `game.hit`（`0x370968`）记录 attack context，`hit_context` 取同 target 最近一次；极端多目标/同帧连击可能需按 attack 实例细分（待真机验证）。
 - 限制：当前 Lua（native/WASM 可用命名点原始 args）；真实战斗命中（`MHGU_DUMMY`/真实任务）与 HP 偏移 `+0x370/+0x374` 需真机确认（外部/项目方）。
 - 注意 `game.hit.settle` 的 BEFORE/AFTER 在 UI/钩子中同步执行，尽量轻量；改 `damage`/`part` 会影响后续扣血/部位逻辑。

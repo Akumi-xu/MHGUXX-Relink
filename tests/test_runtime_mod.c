@@ -118,7 +118,7 @@ static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
-        addr == 0x220100u || addr == 0x220104u || addr == 0x29D6F8u) return dummy_fn;
+        addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x29D6F8u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -143,6 +143,11 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == 0x220000u) c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3] + LD32(c->r[13]) + LD32(c->r[13] + 4) + LD32(c->r[13] + 8) + LD32(c->r[13] + 12);
     else if (c->pc == 0x220100u) { c->r[0] += 1u; c->v.f[0] += 0.5f; }                                 // (int, float s0) -> r0, s0
     else if (c->pc == 0x220104u) { c->r[0] += 3u; c->v.df[0] *= 2.0; }                                 // (int, double d0) -> r0, d0
+    else if (c->pc == 0x220108u) {  // AAPCS-VFP 4 ints r0-r3 + 3 floats s0-s2 -> r0 = 0x600d, s0 = arg1
+        c->r[0] = (c->r[0] == 0x1234u && c->r[1] == 0u && c->r[2] == 5001u && c->r[3] == 0x81u &&
+                   c->v.f[0] == 6.0f && c->v.f[1] == 0.0f && c->v.f[2] == 1.0f) ? 0x600du : 0xbadu;
+        c->v.f[0] = 6.0f;
+    }
     else if (c->pc == 0x33C208u) runtime_mod_hook_enter(c, 0x33C208u);
 }
 static Cpu *g_cur_cpu;
@@ -637,9 +642,11 @@ static const char *LUA_FP =
     "rm.hook('game.hit', rm.AFTER, 0, function(call)\n"
     "  local r1, f1, d1 = rm.guest_call_fp(0x220100, {ints={7}, floats={1.5}})\n"
     "  local r2, f2, d2 = rm.guest_call_fp(0x220104, {ints={7}, doubles={2.25}})\n"
+    "  local r3, f3 = rm.guest_call_fp(0x220108, {ints={0x1234, 0, 5001, 0x81}, floats={6.0, 0.0, 1.0}})\n"
     "  local v = 0\n"
     "  if r1 == 8 and math.abs(f1 - 2.0) < 1e-6 then v = v + 1 end\n"
     "  if r2 == 10 and math.abs(d2 - 4.5) < 1e-9 then v = v + 2 end\n"
+    "  if r3 == 0x600d and f3 == 6.0 then v = v + 8 end\n"
     "  local bad = rm.guest_call_fp(0x220100, {floats={1}, doubles={1}})\n"
     "  if bad == nil then v = v + 4 end\n"
     "  rm.call_set_result(call, v)\n"
@@ -655,13 +662,16 @@ static const char *LUA_HIT_SETTLE =
     "  local h = rm.hit_context(call)\n"
     "  local b = before\n"
     "  local v = 0\n"
-    "  if b.attacker == 0x12002000 and b.attacker_is_player and b.attacker_slot == 0 then v = v + 1 end\n"
+    "  if b.attacker == 0x12002000 and b.attacker_is_player and b.attacker_slot == 0 and b.is_local then v = v + 1 end\n"
     "  if b.target == 0x12006000 and b.target_id == 1234 then v = v + 2 end\n"
     "  if b.part == 3 and b.damage == 30 and b.kind == 2 then v = v + 4 end\n"
     "  if b.attack == 0x12008000 and b.attack_number == 77 and b.motion_value == 45 then v = v + 8 end\n"
     "  if b.attack_kind == 1 and b.attack_type == 0x12 then v = v + 16 end\n"
     "  if b.hp_before == 100 and b.hp_after == 100 then v = v + 32 end\n"
-    "  if h.damage == 25 and h.hp_before == 100 and h.hp_after == 75 then v = v + 64 end\n"
+    "  if h.damage == 25 and h.hp_before == 100 and h.hp_after == 75 and h.hp_loss == 25 then v = v + 64 end\n"
+    "  if b.settle_id == h.settle_id and b.attack_instance_id > 0 and b.attack_instance_id == h.attack_instance_id then v = v + 128 end\n"
+    "  if b.hit_index == 1 and h.hit_index == 1 and h.contact_tick <= h.settle_tick then v = v + 256 end\n"
+    "  if b.attribution == 'matched' and h.attribution == 'matched' and b.hp_known and h.hp_known then v = v + 512 end\n"
     "  rm.call_set_result(call, v)\n"
     "end)\n";
 
@@ -1897,8 +1907,8 @@ static void test_fp_call(void) {
     start(ids, 1);
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
     uint32_t r = hit_call(5, 3, 2);
-    printf("fp-test: result=%u (expected 7), errors=%d\n", r, runtime_mods_error_count("fp-test"));
-    CHECK(r == 7);
+    printf("fp-test: result=%u (expected 15), errors=%d\n", r, runtime_mods_error_count("fp-test"));
+    CHECK(r == 15);
     CHECK(runtime_mods_error_count("fp-test") == 0);
     stop();
 }
@@ -1928,9 +1938,9 @@ static void test_hit_settle(void) {
     runtime_mod_hook_enter(&sc, 0x29d6f8u);
     g_cur_cpu = NULL;
     uint32_t r = sc.r[0];
-    printf("hit-settle-test: result=%u (expected 127), hp now=%u (expected 75), errors=%d\n", r, LD32(0x12007000 + 0x370),
+    printf("hit-settle-test: result=%u (expected 1023), hp now=%u (expected 75), errors=%d\n", r, LD32(0x12007000 + 0x370),
            runtime_mods_error_count("hit-settle-test"));
-    CHECK(r == 127);
+    CHECK(r == 1023);
     CHECK(LD32(0x12007000 + 0x370) == 75u);
     CHECK(runtime_mods_error_count("hit-settle-test") == 0);
     stop();

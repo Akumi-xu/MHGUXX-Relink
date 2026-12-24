@@ -993,22 +993,37 @@ static int l_hit_context(lua_State *L) {
     if (rm_host_hit_context(m, (long long)id, &h) != 0) return api_err(L, "%s", rm_host_last_error());
     lua_newtable(L);
 #define RM_HF(name, val) do { lua_pushinteger(L, (lua_Integer)(val)); lua_setfield(L, -2, name); } while (0)
+    RM_HF("settle_id", h.settle_id);
+    RM_HF("attack_instance_id", h.attack_instance_id);
+    RM_HF("hit_index", h.hit_index);
+    RM_HF("contact_tick", h.contact_tick);
+    RM_HF("settle_tick", h.settle_tick);
     RM_HF("attacker", h.attacker);
     lua_pushboolean(L, h.attacker_is_player != 0); lua_setfield(L, -2, "attacker_is_player");
+    lua_pushboolean(L, h.is_local != 0); lua_setfield(L, -2, "is_local");
     RM_HF("attacker_slot", (lua_Integer)h.attacker_slot);
     RM_HF("target", h.target);
     RM_HF("target_id", h.target_id);
     RM_HF("part", h.part);
     RM_HF("damage", h.damage);
     RM_HF("kind", h.kind);
-    RM_HF("hp_before", h.hp_before);
-    RM_HF("hp_after", h.hp_after);
+    lua_pushboolean(L, h.hp_known != 0); lua_setfield(L, -2, "hp_known");
+    if (h.hp_known) { RM_HF("hp_before", h.hp_before); RM_HF("hp_after", h.hp_after); RM_HF("hp_loss", h.hp_loss); }
+    else { lua_pushnil(L); lua_setfield(L, -2, "hp_before"); lua_pushnil(L); lua_setfield(L, -2, "hp_after"); lua_pushnil(L); lua_setfield(L, -2, "hp_loss"); }
     RM_HF("attack", h.attack);
     RM_HF("attack_number", h.attack_number);
     RM_HF("attack_kind", h.attack_kind);
     RM_HF("attack_type", h.attack_type);
     RM_HF("attack_shooter", h.attack_shooter);
     RM_HF("motion_value", (lua_Integer)h.motion_value);
+    lua_pushstring(L, h.attribution == 1 ? "matched" : h.attribution == 2 ? "ambiguous" : "unknown");
+    lua_setfield(L, -2, "attribution");
+    // optional fields this first version cannot fill reliably: explicit nil (motion_id, motion_frame, hitzone, target_kind, world_pos)
+    lua_pushnil(L); lua_setfield(L, -2, "motion_id");
+    lua_pushnil(L); lua_setfield(L, -2, "motion_frame");
+    lua_pushnil(L); lua_setfield(L, -2, "hitzone");
+    lua_pushnil(L); lua_setfield(L, -2, "target_kind");
+    lua_pushnil(L); lua_setfield(L, -2, "world_pos");
 #undef RM_HF
     return 1;
 }

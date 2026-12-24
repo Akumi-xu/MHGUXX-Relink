@@ -76,7 +76,9 @@
 
 ## P5 路线图（2026-12-24，模组开发者 5 项反馈）
 
-详见 [`RUNTIME-MODS-ROADMAP-P5.md`](RUNTIME-MODS-ROADMAP-P5.md)。M1 已落地：`rm.guest_call_fp`（硬浮点 int+float(s0)/int+double(d0)；native v14）；**M2 已落地（Lua/宿主）**：命名点 `game.hit.settle`（0x29d6f8）+ 始终追踪 `game.hit` attack context + `rm.hit_context(call)`（attacker/玩家槽/目标/部位/伤害/攻击实例/动作值/HP 前后）+ `hit-settle-test` → **468 checks** 双后端；剩余：native/WASM `hit_context`、真机战斗验证（外部）、M3 共享状态/Windows 共存、M4 武器数值/名称/图标、M5 骨架/顶点缓冲。
+> 反馈 v1（`Relink_接口反馈_v1 - 副本.zip`，2026-12-24）已并入：`game.hit.settle` 首版只读字段/语义（settle_id、attack_instance_id/hit_index、contact_tick/settle_tick、hp_loss/attribution、不跨目标回退等）；硬浮点 4int+3float 夹具（r0-r3=0x1234,0,5001,0x81 + s0-s2=6,0,1 → 0x600d）；Windows 共存/链接步骤见 `docs/WINDOWS-COEXIST-TEST.md`。
+
+详见 [`RUNTIME-MODS-ROADMAP-P5.md`](RUNTIME-MODS-ROADMAP-P5.md)。M1 已落地：`rm.guest_call_fp`（硬浮点 int+float(s0)/int+double(d0)；native v14）；**M2 已落地（Lua/宿主，反馈 v1 增强）**：命名点 `game.hit.settle`（0x29d6f8）+ 始终追踪 `game.hit` attack context + `rm.hit_context(call)`（settle_id/attack_instance_id/hit_index/contact_tick/settle_tick/hp_before/hp_after/hp_loss/attribution/is_local + attacker/玩家槽/目标/部位/伤害/动作值）+ 4int+3float 硬浮点夹具 + `hit-settle-test`（1023 分）→ **468 checks** 双后端；Windows 共存/链接说明 `docs/WINDOWS-COEXIST-TEST.md`；剩余：native/WASM `hit_context`、真机战斗验证（外部）、M3 共享状态/Windows 共存、M4 武器数值/名称/图标、M5 骨架/顶点缓冲。
 
 ## GitHub Actions 修复（2026-12-24）
 

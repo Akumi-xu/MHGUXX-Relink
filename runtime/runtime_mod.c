@@ -216,13 +216,18 @@ struct RmHost {
     float stick_lx, stick_ly, stick_rx, stick_ry;
     int touch_down;
     float touch_x, touch_y;
-    // P5 hit settlement context: attack tracked at game.hit, HP before at game.hit.settle
+    // P5 hit settlement context: attack tracked at game.hit, matched/HP-before at game.hit.settle
     int track_enabled;
-    uint32_t track_hit_addr, track_settle_addr;
-    struct { uint32_t attack, owner, target, attack_number, motion_value, attack_kind, attack_type, shooter; } hit_tracks[8];
-    int nhit_tracks, hit_track_next;
-    uint32_t settle_enemy, settle_hp_before;
-    int settle_before_valid;
+    uint32_t track_hit_addr, track_settle_addr, track_update_addr;
+    struct { uint32_t attack, owner, target, attack_number, motion_value, attack_kind, attack_type, shooter;
+             uint32_t seq, instance, contact_tick; int used; } hit_tracks[8];  // used: 0 free, 1 pending, 2 consumed
+    int nhit_tracks, hit_track_next, hit_track_seq;
+    uint32_t logic_tick, settle_seq, attack_seq, inst_hit_count, inst_hit_last, last_attack_ptr, last_attack_num;
+    // per-settle snapshot (taken at game.hit.settle entry, before hooks)
+    uint32_t settle_enemy, settle_hp_before, settle_hp_valid, settle_now_id, settle_now_tick;
+    uint32_t settle_now_inst, settle_now_hit_index, settle_now_contact_tick, settle_now_attr;
+    uint32_t settle_now_attack, settle_now_owner, settle_now_num, settle_now_motion, settle_now_kind, settle_now_type, settle_now_shooter;
+    int settle_now_attacker_slot, settle_now_is_local;
     uint64_t next_seq;
     uint64_t next_call_id;
     RmCall *call_stack[RM_MAX_CALL_DEPTH];
@@ -451,6 +456,7 @@ static void init_points(const char *port_version) {
     }
     H->track_hit_addr = H->points[1].addr;
     H->track_settle_addr = H->points[7].addr;
+    H->track_update_addr = H->points[0].addr;
     H->track_enabled = (H->track_hit_addr && H->track_settle_addr) ? 1 : 0;
 }
 
@@ -1150,7 +1156,8 @@ void rm_host_log(RmMod *mod, int level, const char *msg) {
 int runtime_mod_hook_has(uint32_t addr) {
     if (!H->active) return 0;
     // P5: always intercept game.hit / game.hit.settle while mods are loaded to track hit context (no mod hook needed)
-    if ((H->track_hit_addr && addr == H->track_hit_addr) || (H->track_settle_addr && addr == H->track_settle_addr)) return 1;
+    if ((H->track_hit_addr && addr == H->track_hit_addr) || (H->track_settle_addr && addr == H->track_settle_addr)
+        || (H->track_update_addr && addr == H->track_update_addr)) return 1;
     for (int i = 0; i < H->nhooks; i++)
         if (H->hooks[i]->active && H->hooks[i]->addr == addr) return 1;
     if (H->nevents) {
@@ -2365,67 +2372,121 @@ int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out) {
     memset(out, 0, sizeof *out);
     uint32_t en = c->args[0], part = c->args[1], dmg = c->args[2], kind = c->args[3];
     uint32_t st = kernel_mapped(en + 0x1428u, 4) ? LD32(en + 0x1428u) : 0;
-    uint32_t hp = st && kernel_mapped(st + 0x370u, 4) ? LD32(st + 0x370u) : 0;
+    int hp_ok = st && kernel_mapped(st + 0x370u, 4);
+    uint32_t hp = hp_ok ? LD32(st + 0x370u) : 0;
+    int after = c->cur_phase == RM_HOOK_AFTER;
     out->target = en;
     out->target_id = st && kernel_mapped(st + 0x1b6u, 2) ? LD16(st + 0x1b6u) : 0;
     out->part = part;
     out->damage = dmg;
     out->kind = kind;
-    int after = c->cur_phase == RM_HOOK_AFTER;
-    out->hp_before = after && H->settle_before_valid && H->settle_enemy == en ? H->settle_hp_before : hp;
-    out->hp_after = after ? hp : out->hp_before;
-    int idx = -1;
-    for (int k = 0; k < H->nhit_tracks && k < 8; k++) {
-        int i = (H->hit_track_next - 1 - k) & 7;
-        if (H->hit_tracks[i].attack && H->hit_tracks[i].target == en) { idx = i; break; }
-    }
-    if (idx < 0) for (int k = 0; k < H->nhit_tracks && k < 8; k++) {
-        int i = (H->hit_track_next - 1 - k) & 7;
-        if (H->hit_tracks[i].attack) { idx = i; break; }
-    }
-    out->attacker_slot = -1;
-    if (idx >= 0) {
-        out->attack = H->hit_tracks[idx].attack;
-        out->attacker = H->hit_tracks[idx].owner;
-        out->attack_number = H->hit_tracks[idx].attack_number;
-        out->motion_value = (int32_t)H->hit_tracks[idx].motion_value;
-        out->attack_kind = H->hit_tracks[idx].attack_kind;
-        out->attack_type = H->hit_tracks[idx].attack_type;
-        out->attack_shooter = H->hit_tracks[idx].shooter;
-        uint32_t sp = kernel_mapped(0x1a85b58u, 4) ? LD32(0x1a85b58u) : 0;
-        if (sp && kernel_mapped(sp + 0x1c, 16)) {
-            for (int s = 0; s < 4; s++)
-                if (out->attacker && out->attacker == LD32(sp + 0x1c + 4u * (uint32_t)s)) {
-                    out->attacker_slot = s;
-                    out->attacker_is_player = 1;
-                }
-        }
-    }
+    out->settle_id = H->settle_now_id;
+    out->settle_tick = H->settle_now_tick;
+    out->contact_tick = H->settle_now_contact_tick;
+    out->attack_instance_id = H->settle_now_inst;
+    out->hit_index = H->settle_now_hit_index;
+    out->attribution = (int)H->settle_now_attr;
+    out->attacker = H->settle_now_owner;
+    out->attack = H->settle_now_attack;
+    out->attack_number = H->settle_now_num;
+    out->motion_value = (int32_t)H->settle_now_motion;
+    out->attack_kind = H->settle_now_kind;
+    out->attack_type = H->settle_now_type;
+    out->attack_shooter = H->settle_now_shooter;
+    out->attacker_slot = H->settle_now_attacker_slot;
+    out->attacker_is_player = out->attacker_slot >= 0 ? 1 : 0;
+    out->is_local = (uint32_t)H->settle_now_is_local;
+    int before_ok = H->settle_hp_valid && H->settle_enemy == en;
+    out->hp_known = (uint32_t)(before_ok && hp_ok);
+    out->hp_before = before_ok ? H->settle_hp_before : hp;
+    out->hp_after = after ? (hp_ok ? hp : out->hp_before) : out->hp_before;
+    if (after && before_ok && hp_ok) out->hp_loss = H->settle_hp_before >= hp ? H->settle_hp_before - hp : 0;
     return 0;
 }
 
 void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     // P5: record hit context before any early return (works even when no mod hooks the point itself)
     if (H->active && addr) {
-        if (addr == H->track_hit_addr) {
+        if (addr == H->track_update_addr) {
+            H->logic_tick++;
+        } else if (addr == H->track_hit_addr) {
             uint32_t at = c->r[1], tgt = c->r[2];
             if (at && kernel_mapped(at, 0x78)) {
-                int i = H->hit_track_next++ & 7;
+                int i = H->hit_track_next & 7;
+                uint32_t num = LD16(at + 0x34);
+                H->hit_tracks[i].used = 1;
                 H->hit_tracks[i].attack = at;
                 H->hit_tracks[i].owner = LD32(at + 0x0c);
                 H->hit_tracks[i].target = tgt;
-                H->hit_tracks[i].attack_number = LD16(at + 0x34);
+                H->hit_tracks[i].attack_number = num;
                 H->hit_tracks[i].motion_value = (uint32_t)(int32_t)(int16_t)LD16(at + 0x38);
                 H->hit_tracks[i].attack_kind = LD8(at + 0x6d);
                 H->hit_tracks[i].attack_type = LD8(at + 0x3a);
                 H->hit_tracks[i].shooter = LD32(at + 0x70);
+                H->hit_tracks[i].seq = ++H->hit_track_seq;
+                H->hit_tracks[i].contact_tick = H->logic_tick;
+                // instance: new when the attack pointer or its number (+0x34, the per-swing attack number) changes
+                if (!H->attack_seq || at != H->last_attack_ptr || num != H->last_attack_num) {
+                    H->attack_seq++;
+                    H->inst_hit_count = 0;
+                    H->inst_hit_last = H->attack_seq;
+                    H->last_attack_ptr = at;
+                    H->last_attack_num = num;
+                }
+                H->hit_tracks[i].instance = H->attack_seq;
+                H->hit_track_next++;
                 if (H->nhit_tracks < 8) H->nhit_tracks++;
             }
         } else if (addr == H->track_settle_addr) {
             uint32_t en = c->r[0], st = kernel_mapped(en + 0x1428u, 4) ? LD32(en + 0x1428u) : 0;
             H->settle_enemy = en;
-            H->settle_hp_before = st && kernel_mapped(st + 0x370u, 4) ? LD32(st + 0x370u) : 0;
-            H->settle_before_valid = 1;
+            H->settle_hp_valid = 0;
+            H->settle_hp_before = 0;
+            if (st && kernel_mapped(st + 0x370u, 4)) { H->settle_hp_before = LD32(st + 0x370u); H->settle_hp_valid = 1; }
+            H->settle_now_id = ++H->settle_seq;
+            H->settle_now_tick = H->logic_tick;
+            // match the oldest unconsumed attack tracked for this target; ambiguous when more than one is pending
+            int n = H->nhit_tracks < 8 ? H->nhit_tracks : 8;
+            int match = -1, extra = 0;
+            for (int k = 0; k < n; k++) {
+                int i = (H->hit_track_next - n + k) & 7;
+                if (!H->hit_tracks[i].used || H->hit_tracks[i].used == 2 || H->hit_tracks[i].target != en) continue;
+                if (match < 0) match = i; else extra = 1;
+            }
+            uint32_t slot = 0xffffffffu;
+            uint32_t sp = kernel_mapped(0x1a85b58u, 4) ? LD32(0x1a85b58u) : 0;
+            uint32_t gc = kernel_mapped(0x1a8ca48u, 4) ? LD32(0x1a8ca48u) : 0;
+            uint32_t myslot = gc && kernel_mapped(gc + 0x30u, 4) ? LD32(gc + 0x30u) : 0xffffffffu;
+            H->settle_now_inst = H->settle_now_hit_index = H->settle_now_contact_tick = 0;
+            H->settle_now_attack = H->settle_now_owner = H->settle_now_num = H->settle_now_motion = 0;
+            H->settle_now_kind = H->settle_now_type = H->settle_now_shooter = 0;
+            H->settle_now_attr = 0;
+            H->settle_now_attacker_slot = -1;
+            H->settle_now_is_local = 0;
+            if (match >= 0) {
+                H->hit_tracks[match].used = 2;
+                H->settle_now_attr = extra ? 2 : 1;
+                H->settle_now_inst = H->hit_tracks[match].instance;
+                H->settle_now_contact_tick = H->hit_tracks[match].contact_tick;
+                H->settle_now_attack = H->hit_tracks[match].attack;
+                H->settle_now_owner = H->hit_tracks[match].owner;
+                H->settle_now_num = H->hit_tracks[match].attack_number;
+                H->settle_now_motion = H->hit_tracks[match].motion_value;
+                H->settle_now_kind = H->hit_tracks[match].attack_kind;
+                H->settle_now_type = H->hit_tracks[match].attack_type;
+                H->settle_now_shooter = H->hit_tracks[match].shooter;
+                if (H->settle_now_inst) {
+                    if (H->inst_hit_last != H->settle_now_inst) { H->inst_hit_last = H->settle_now_inst; H->inst_hit_count = 0; }
+                    H->settle_now_hit_index = ++H->inst_hit_count;
+                }
+                if (sp && kernel_mapped(sp + 0x1c, 16))
+                    for (int s = 0; s < 4; s++)
+                        if (H->settle_now_owner && H->settle_now_owner == LD32(sp + 0x1c + 4u * (uint32_t)s)) {
+                            H->settle_now_attacker_slot = s;
+                            if (myslot < 4 && (uint32_t)s == myslot) H->settle_now_is_local = 1;
+                        }
+            }
+            (void)slot;
         }
     }
     int any = 0;
