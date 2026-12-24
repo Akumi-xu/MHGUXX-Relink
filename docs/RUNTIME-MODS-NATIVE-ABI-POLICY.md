@@ -127,6 +127,22 @@ int rm_native_call_f64_set(const RmHostApi *, RmCallHandle *, const RmF64 *);
 - 说明：v18 表尚未存在；本次先把「旧视图 + 声明/协商/回退 + 错误」基础设施落地，后续贡献者 PR 可按上文规则
   **末尾追加 v18 字段**（v17 视图即前 992B 前缀），无需再改旧视图；`tests/test_native_abi.c` 需同步补充 v18 偏移断言。
 
+## 独立导出 rm_native_guest_call_ex v1
+
+```c
+int rm_native_guest_call_ex(const RmHostApi *api, RmGuestCall *call);
+```
+
+从宿主动态解析为 RmGuestCallExFn。仅在游戏线程的 native 回调中使用当前 api。
+调用方将结构清零，设置 size、version=1、addr、argc 和 args，所有 reserved 保持 0。
+args 按函数声明顺序传入 0–32 个 RM_GUEST_U32、RM_GUEST_F32 或 RM_GUEST_F64。
+指针必须是 guest 地址。仅支持有原型、非可变参数的 AAPCS-VFP 标量签名。结构体、64 位整数和软浮点不在范围内。
+
+整数使用 r0–r3，浮点使用 s0–s15 / d0–d7，支持双精度对齐和单精度回填。
+剩余参数按顺序放到临时 guest 栈上，双精度占对齐的两个字。要求调用方 SP 向下 32 KiB 的临时区已映射。
+宿主使用 CPU 副本并恢复被参数覆盖的栈字，函数本身的游戏内存写入仍然生效。
+成功返回 0 并填写 r0，参数、目标或栈无效返回 -1 且不调用目标。旧 guest_call 和 guest_call_fp 仍限制为 8 个整数字。
+
 ## 立即可用（不改 v17 的过渡做法）
 
 在 v18 基础设施落地前，本次 4 项能力也可先做 **纯导出 + 版本化结构**（不动 `RmHostApi`）：

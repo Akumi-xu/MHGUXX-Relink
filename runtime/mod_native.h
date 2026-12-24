@@ -113,6 +113,21 @@ typedef int (*RmF64SetFn)(const RmHostApi *, RmCallHandle *, const RmF64 *);
 
 // Event callback (host.frame / host.settings_save).
 typedef void (*RmEventFn)(const RmHostApi *api, void *user, const char *name, double dt);
+// Optional host export rm_native_guest_call_ex. Non-variadic AAPCS-VFP
+// scalars in declaration order. Guest pointers are 32-bit guest addresses.
+enum { RM_GUEST_U32 = 1, RM_GUEST_F32 = 2, RM_GUEST_F64 = 3 };
+#define RM_GUEST_ARG_MAX 32u
+typedef struct {
+    uint32_t kind, reserved;
+    union { uint32_t u32; float f32; double f64; } value;
+} RmGuestArg;
+typedef struct {
+    uint32_t size, version, addr, argc;
+    const RmGuestArg *args;
+    uint32_t r0, reserved;
+} RmGuestCall;
+typedef int (*RmGuestCallExFn)(const RmHostApi *, RmGuestCall *);
+
 // Action row callback (F1 confirm on a setting_action row).
 typedef void (*RmActionFn)(const RmHostApi *api, void *user);
 
