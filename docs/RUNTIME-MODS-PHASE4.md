@@ -67,7 +67,8 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
-- **P5 M4 图标钩子（本轮）**：新增命名点 **`game.equip.icon_rect`**（`0x760918(manager, kind, value, float rect[4])`；kind 4 = 武器 class）与 **`game.equip.icon_set`**（`0x76e6a8(ui, slot, element, kind, [sp] value)`）；AFTER 钩子可通过 `rm.guest_write_u32` 重写 rect[4]，让自定义武器 class 使用现有图集 `HD_cmn_icon_GSM_NOMIP` 的任意 rect（`examples`/UI 可配）；`icon-rect-test`（class 5 → 10/20/30/40；class 6 保持默认 1/2/3/4）→ **484 checks** 双后端。限制：仅 rect 覆盖（纹理图集替换/独立图标资源后续）；原生名称/完整数值表仍需真实 save 逆向与验证；`game.equip.icon_set` 用于观察/着色（如红 X）。
+- **P5 M3 共享快照消费助手（本轮）**：`sdk/runtime-mod/lib/forge_snapshot.lua`（`parse/read/is_current`；校验 schema_version=1、quest_instance_id/seq/tick、end_reason、旧 seq/旧 tick/换任务失效）；`snapshot-test` 覆盖 → **488 checks** 双后端；`docs/RUNTIME-MODS-SHARED-STATE.md` 明确 k=v 编码与 Forge 写入示例/失效规则。
+- **P5 M4 图标钩子（本轮）**：新增命名点 **`game.equip.icon_rect`**（`0x760918(manager, kind, value, float rect[4])`；kind 4 = 武器 class）与 **`game.equip.icon_set`**（`0x76e6a8(ui, slot, element, kind, [sp] value)`）；AFTER 钩子可通过 `rm.guest_write_u32` 重写 rect[4]，让自定义武器 class 使用现有图集 `HD_cmn_icon_GSM_NOMIP` 的任意 rect（`examples`/UI 可配）；`icon-rect-test`（class 5 → 10/20/30/40；class 6 保持默认 1/2/3/4）→ **488 checks** 双后端。限制：仅 rect 覆盖（纹理图集替换/独立图标资源后续）；原生名称/完整数值表仍需真实 save 逆向与验证；`game.equip.icon_set` 用于观察/着色（如红 X）。
   - 事件 kind 11 = `game.equip.icon_rect`、12 = `game.equip.icon_set`（`rmod_wasm.h` 已更新）。
 - **Windows 验证（2026-12-24）**：run `51524304182`（`6d1ae44`）**success**：Lua 5.4+WASM **466/0**、LuaJIT+WASM **466/0**，覆盖 native ABI v15 `hit_context` 与 WASM `rm_hit_context` 探针；Android 默认 APK 在 PR #3 合并+P5 改动后重编通过（148M）。
 - **M5 调研**：`docs/RUNTIME-MODS-MODEL-HOOKS.md`（NVN draw HLE、part 模型 `+0x1384`/骨架 `+0x494`、三阶段计划；尚未实现、无占位 API）；`scripts/hit_settle_csv.py` 把只读日志转 CSV 供 23 窗口对照。

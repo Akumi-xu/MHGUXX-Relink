@@ -704,6 +704,23 @@ static const char *LUA_ICON_RECT =
     "  end\n"
     "end)\n";
 
+static const char *LUA_SNAPSHOT =
+    "local snap = assert(load(rm.asset_read('lib/forge_snapshot.lua')))()\n"
+    "local raw = 'schema_version=1\\nquest_instance_id=77\\nseq=5\\ntick=100\\nactor_id=3\\nmove_instance_id=9\\nslot=2\\nlocal_frame=12\\ncharge_tier=3\\namp_active=1\\ngauge=42\\nend_reason=0\\n'\n"
+    "local ok_set = rm.shared_set('forge.snapshot.v1', raw)\n"
+    "local s, e = snap.read(rm)\n"
+    "local cur, why = snap.is_current(s, {quest_instance_id=77, seq=4, tick=101})\n"
+    "local other = snap.is_current(s, {quest_instance_id=78, seq=4, tick=101})\n"
+    "local stale = snap.is_current(s, {quest_instance_id=77, seq=5, tick=101})\n"
+    "local old = snap.is_current(s, {quest_instance_id=77, seq=4, tick=500})\n"
+    "local bad = snap.parse('schema_version=2\\nquest_instance_id=1\\nseq=1\\ntick=1\\n')\n"
+    "local ended = snap.parse('schema_version=1\\nquest_instance_id=1\\nseq=2\\ntick=2\\nend_reason=2\\n')\n"
+    "local ecur = snap.is_current(ended, {})\n"
+    "rm.shared_delete('forge.snapshot.v1')\n"
+    "local msg = 'set=' .. tostring(ok_set) .. ' read=' .. tostring(s and s.gauge) .. ' cur=' .. tostring(cur) .. ' other=' .. tostring(other)\n"
+    "  .. ' stale=' .. tostring(stale) .. ' old=' .. tostring(old) .. ' bad=' .. tostring(bad) .. ' ended=' .. tostring(ecur) .. ' err=' .. tostring(e)\n"
+    "rm.notify('snapshot-test', msg)\n";
+
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
     "if type(b) ~= 'string' or #b ~= 4 then error('guest_read_bytes failed') end\n"
@@ -2088,6 +2105,20 @@ static void test_icon_hook(void) {
     stop();
 }
 
+static void test_snapshot_helper(void) {
+    printf("\n== P5 M3 shared snapshot helper: parse/read/is_current (stale seq/tick, other quest, ended, bad schema) ==\n");
+    put_file("snapshot-test/lib/forge_snapshot.lua", "sdk/runtime-mod/lib/forge_snapshot.lua");
+    const char *ids[] = {"snapshot-test"};
+    g_notify_count = 0; g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("snapshot-test: loaded=%d notify=%d '%s' errors=%d\n", runtime_mods_loaded_count(), g_notify_count, g_notice_text, runtime_mods_error_count("snapshot-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1);
+    CHECK(strstr(g_notice_text, "set=true read=42 cur=true other=false stale=false old=false bad=nil ended=false err=nil") != NULL);
+    CHECK(runtime_mods_error_count("snapshot-test") == 0);
+    stop();
+}
+
 static void test_net_api(void) {
     printf("\n== P4.3 network: loopback TCP listen/connect/accept/send/recv/timeout + UDP sendto/recvfrom + resolve ==\n");
     const char *ids[] = {"net-test"};
@@ -2495,6 +2526,7 @@ int main(int argc, char **argv) {
     mod("hit-settle-test", "", LUA_HIT_SETTLE);
     mod("shared-test", "", LUA_SHARED);
     mod("icon-rect-test", "", LUA_ICON_RECT);
+    mod("snapshot-test", "", LUA_SNAPSHOT);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -2542,6 +2574,7 @@ int main(int argc, char **argv) {
     test_hit_context_backends();
     test_icon_hook();
     test_shared_api();
+    test_snapshot_helper();
     test_insn_hooks();
     test_ui_panel();
     test_limits();

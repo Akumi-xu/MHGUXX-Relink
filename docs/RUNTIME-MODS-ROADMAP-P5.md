@@ -53,7 +53,7 @@
 - 可用中性媒介：`runtime_mods/shared/` 文件 KV（原子写）、guest 内存块（RM `guest_alloc` + 地址发布）、或 host 侧 socket/事件；Forge 插件需能读/写该媒介（Forge `forge_fs_*` 仅 app:/savedata:，guest 内存需其 SDK 能力/地址发布）。
 
 **计划**
-- [x] 设计 **opt-in host 中介共享**：`rm.shared_set/get/delete/exists/keys`（`runtime_mods/shared/<key>`，原子写、key 白名单、≤64KiB/值；Lua；`shared-test`）；`docs/RUNTIME-MODS-SHARED-STATE.md` 按反馈列出 schema（schema_version/seq/tick/gauge 等）与失效规则；native/WASM `shared_*` 后续。
+- [x] 设计 **opt-in host 中介共享**：`rm.shared_set/get/delete/exists/keys`（`runtime_mods/shared/<key>`，原子写、key 白名单、≤64KiB/值；Lua；`shared-test`）；`sdk/runtime-mod/lib/forge_snapshot.lua`（k=v 快照 `parse/read/is_current`；`snapshot-test`）；`docs/RUNTIME-MODS-SHARED-STATE.md` 的 schema/k=v 示例与失效规则；Forge 侧写入适配器/native/WASM `shared_*` 后续。
 - [ ] 发布 guest 共享块（`rm.shared_guest_alloc` → 固定布局 KV + magic/version，写地址到 `runtime_mods/shared/guest.addr`），供 Forge 插件通过 guest 内存读取（若 Forge SDK 支持）；并写 `docs/RUNTIME-MODS-FORGE-SHARED-STATE.md` 说明 schema/版本/所有者和 Forge 侧适配器最小示例（NRO 侧伪代码）。
 - [ ] 测试：Lua/native/WASM 读写/删除/并发/大小限制/重启持久化；Forge 侧由外部适配器验证。
 
@@ -67,7 +67,7 @@
 **计划**
 - [ ] **P5-A 真实 save 确认**：项目方跑 `scripts/validate_mod_weapon.sh`；确认 `lookup` 布局/对象字段、`patches` 语义；据结果固定默认布局。
 - [ ] **P5-B 完整数值**：定位武器参数表/对象字段（攻击、会心、斩味、属性/状态、孔位、防御、模型/音效关联）；`register_weapon{ stats={...} }` 命名配置（由偏移表生成 `patches`），校验范围；无头夹具 + 真实 save 验证。
-- [x] **P5-C 图标钩子（部分）**：命名点 `game.equip.icon_rect`（`0x760918`，AFTER 重写 rect[4]）+ `game.equip.icon_set`（`0x76e6a8`）；`icon-rect-test`；自定义 class 可映射到现有图集 rect（`icon-rect-test` 484 checks）；纹理图集替换/独立图标、原生**名称**查询入口仍待真实 save 逆向。
+- [x] **P5-C 图标钩子（部分）**：命名点 `game.equip.icon_rect`（`0x760918`，AFTER 重写 rect[4]）+ `game.equip.icon_set`（`0x76e6a8`）；`icon-rect-test`；自定义 class 可映射到现有图集 rect（`icon-rect-test` 488 checks）；纹理图集替换/独立图标、原生**名称**查询入口仍待真实 save 逆向。
 - [ ] **P5-C 原生名称**：定位装备名查询/文本表按 piece id 的入口，钩子覆盖或表项替换；在真实 save 上验证。
 - [ ] **P5-D 模型**：克隆 lookup 数据并替换模型/部件指针；先“映射到已有模型/外观”，再评估自定义网格/骨骼资源加载（需模型格式与加载器，工作量大）。
 - [ ] **P5-E 可获取**：装备箱/道具表/商店/任务奖励入口或 save 写入辅助（结合 `save_tx`），需 save 验证。
