@@ -3,6 +3,50 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+static int test_guest_ex(const RmHostApi *api) {
+#ifdef _WIN32
+    RmGuestCallExFn invoke = (RmGuestCallExFn)GetProcAddress(GetModuleHandleW(NULL), "rm_native_guest_call_ex");
+#else
+    RmGuestCallExFn invoke = (RmGuestCallExFn)dlsym(RTLD_DEFAULT, "rm_native_guest_call_ex");
+#endif
+    if (!invoke) return 0;
+    RmGuestArg args[32] = {0};
+    for (unsigned i = 0; i < 32; ++i) {
+        args[i].kind = RM_GUEST_U32;
+        args[i].value.u32 = i + 1;
+    }
+    RmGuestCall call = {sizeof call, 1, 0x22010cu, 9, args, 0, 0};
+    if (invoke(api, &call) || call.r0 != 0x600du) return 0;
+    args[0].value.u32 = call.argc = 32;
+    if (invoke(api, &call) || call.r0 != 0x600du) return 0;
+    call.argc = 33;
+    if (!invoke(api, &call)) return 0;
+    args[0].value.u32 = 20;
+    call.argc = 19;
+    args[9].kind = RM_GUEST_F32;
+    args[9].value.f32 = 1.5f;
+    args[10].kind = RM_GUEST_F64;
+    args[10].value.f64 = 3.5;
+    args[11].kind = RM_GUEST_F32;
+    args[11].value.f32 = 2.5f;
+    for (int i = 12; i < 19; i++) {
+        args[i].kind = RM_GUEST_F64;
+        args[i].value.f64 = 8.25;
+    }
+    if (invoke(api, &call) || call.r0 != 0x600du) return 0;
+    args[18].kind = 99;
+    if (!invoke(api, &call)) return 0;
+    call.argc = 1;
+    call.args = NULL;
+    return invoke(api, &call) < 0 && call.r0 == 0x600du;
+}
+
 static int g_frame_done;
 
 static void on_panel(const RmHostApi *api, void *user) {
@@ -32,6 +76,7 @@ static void on_frame(const RmHostApi *api, void *user, const char *name, double 
     uint32_t fpi[4] = {0x1234u, 0u, 5001u, 0x81u}; float fpf[3] = {6.0f, 0.0f, 1.0f};
     uint32_t fpr = 0; float fpf0 = 0; double fpd0 = 0;
     int fp_ok = api->guest_call_fp(api, 0x220108, fpi, 4, fpf, 3, NULL, 0, &fpr, &fpf0, &fpd0) == 0 && fpr == 0x600du && fpf0 == 6.0f;
+    fp_ok = fp_ok && test_guest_ex(api);
     api->input_mouse_free(api, 1);
     // v10 guest arena + ARM execution (headless stub sums args; real game executes mov/bx-lr bytes)
     uint32_t ga = api->guest_alloc(api, 64), gout = 0;

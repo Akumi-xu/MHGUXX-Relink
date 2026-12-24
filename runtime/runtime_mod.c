@@ -3566,6 +3566,59 @@ static int n_guest_call(const RmHostApi *api, uint32_t addr, const uint32_t *arg
     RmMod *m = native_api_mod(api);
     return m ? rm_host_guest_call(m, addr, args, nargs, out) : -1;
 }
+// Keep the legacy 8-argument path untouched. Stage all spill words locally
+// before writing guest memory. VFP doubles require an even pair of S slots;
+// a later float may backfill a single hole until the first VFP spill.
+static int native_guest_invoke(const RmHostApi *api, RmGuestCall *call, Cpu *tmp) {
+    if (!g_native_running || g_native_running->native_api != api || !call ||
+        call->size < sizeof *call || call->version != 1 || call->reserved ||
+        call->argc > RM_GUEST_ARG_MAX || (call->argc && !call->args) ||
+        call->addr >= HLE_BASE || !dispatch_lookup(call->addr)) return -1;
+    Cpu *cur = kernel_current_cpu();
+    if (!cur || cur->r[13] < 0x8000u) return -1;
+    uint32_t sp = (cur->r[13] - 0x8000u) & ~15u;
+    if (!sp || !kernel_mapped(sp, 0x8000u)) return -1;
+    *tmp = *cur;
+    uint32_t stack[2 * RM_GUEST_ARG_MAX] = {0}, saved[2 * RM_GUEST_ARG_MAX];
+    unsigned core = 0, used = 0, words = 0;
+    for (unsigned i = 0; i < call->argc; i++) {
+        const RmGuestArg *arg = &call->args[i];
+        if (arg->reserved) return -1;
+        if (arg->kind == RM_GUEST_U32) {
+            if (core < 4) tmp->r[core++] = arg->value.u32;
+            else stack[words++] = arg->value.u32;
+            continue;
+        }
+        if (arg->kind != RM_GUEST_F32 && arg->kind != RM_GUEST_F64) return -1;
+        unsigned width = arg->kind == RM_GUEST_F64 ? 2 : 1;
+        unsigned mask = (1u << width) - 1, slot = 0;
+        while (slot < 16 && (used & (mask << slot))) slot += width;
+        if (slot < 16) {
+            used |= mask << slot;
+            memcpy(&tmp->v.s[slot], &arg->value, 4 * width);
+        } else {
+            used = 0xffff;
+            if (width == 2) words += words & 1;
+            memcpy(stack + words, &arg->value, 4 * width);
+            words += width;
+        }
+    }
+    tmp->r[13] = sp;
+    tmp->r[14] = 0;
+    tmp->pc = call->addr;
+    memcpy(saved, G2H(sp), words * 4);
+    memcpy(G2H(sp), stack, words * 4);
+    rt_dispatch(tmp);
+    memcpy(G2H(sp), saved, words * 4);
+    call->r0 = tmp->r[0];
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_guest_call_ex(const RmHostApi *api, RmGuestCall *call) {
+    Cpu tmp;
+    return native_guest_invoke(api, call, &tmp);
+}
+
 static uint32_t n_guest_alloc(const RmHostApi *api, uint32_t size) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_guest_alloc(m, size) : 0;
