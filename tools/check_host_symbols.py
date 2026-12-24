@@ -48,7 +48,7 @@ SYMBOLS = {
     "g_config": (DATA, 1, "config"),
 }
 EXPORTS = ["rm_ui_bind", "room_join", "room_leave", "room_connected", "room_set_hooks", "room_server",
-           "ryu_server_count", "g_config"]
+           "ryu_server_count", "g_config", "ldn_scan_snapshot"]
 
 
 class PE:

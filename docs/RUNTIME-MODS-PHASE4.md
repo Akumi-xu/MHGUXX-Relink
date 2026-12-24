@@ -67,6 +67,11 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **Eden Browser 反馈处理（32 条扫描上限，2026-12-24）**：`runtime/net/ldn.c` `MAX_FOUND` 32→128（`LDN_SCAN_CAPACITY`）；
+  `found[]` 保留完整过滤结果与连接元数据，`scan_rows` 仍为实际复制给 GU 的行数（≤24）；新增 `runtime/net/ldn_scan.h`
+  + 导出 `ldn_scan_snapshot(LdnScanSnapshot*)`（version/entry_size=1224/capacity=128/count/rows/entries 只读）。
+  `RyuScanCache` 保持 64/432B 兼容 0.6.0；旧模组 `nfound>32` 自动退回原生列表；新模组按 `count/capacity` 动态溢出存储。
+  `tools/check_host_symbols.py` 增导出检查；Linux 构建通过 + 编译期布局断言；>32 条实机分页待外部 Windows 复测。
 - **M4-1 完整数值/自定义 stats 实机通过（目标轮 12，run43-47）**：参考 `super-wzk/mhgu-mods` 的 base/level 表布局，实机确认
   sEquipData 槽位（LS class7→槽26/40）、base 行 40B（+8 model、+0xa srqr、+0xd max level、+0xf rarity、+0x10 price、+0x15 element、
   +0x18 sort、+0x26 level start）、level 行 20B（+0 vtable 0x01939d54、+8 mNo、+9 level、+a kireT、+b kireL、+c attack、+e defense、

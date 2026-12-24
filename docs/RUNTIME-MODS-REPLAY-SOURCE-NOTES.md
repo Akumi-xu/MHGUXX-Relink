@@ -87,3 +87,7 @@ JOINT_STRIDE = 0xa0, JOINT_WORLD = 0x10,
     64KB 页池、2MiB 预算（`3DE7C4`）、`C90B50` 用 `base+0x2124120/+124` 计数器做 buffer 帧戳；`effects/model.rs` 以
     `DrawArgs{effect,context,mesh,transform,color,light_gain,particle,volume,uv,mode}` 调 `C90380` 提交自定义模型粒子。
     这些是下一轮 VB/IB 读写与自定义网格的直接参考。
+
+- **Eden Browser 本地分页反馈（32 条上限）**：宿主 `MAX_FOUND` 32→128；`ldn_scan_snapshot` 只读快照 API（`runtime/net/ldn_scan.h`；
+  `count` 完整过滤结果、`rows`=GU 实收 `scan_rows`、`entries` 只读、capacity 128）；旧 0.6.0 在 `nfound>32` 时自动回退；
+  详见 `docs/EDEN-BROWSER-COMPAT.md`。

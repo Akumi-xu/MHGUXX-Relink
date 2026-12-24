@@ -170,6 +170,12 @@
 
 ## 外部测试者模组兼容性（2026-12-24）
 
+- **Eden Browser 反馈：32 条扫描上限/扩展分页**（`GU-local-hub-pagination.md`）：宿主 `MAX_FOUND` 32 → **128**
+  （`LDN_SCAN_CAPACITY`），完整过滤结果与连接元数据保留；`scan_rows` 仍为实际复制给 GU 的行数（≤24）；新增只读快照
+  API `ldn_scan_snapshot(LdnScanSnapshot*)`（`runtime/net/ldn_scan.h`，EXE 导出；`count`=完整结果、`rows`=GU 实收、
+  `entries` 只读 1224B/条）。`RyuScanCache` 保持 64/432B 以兼容 0.6.0；旧模组在 `nfound>32` 时自动退回原生列表不越界。
+  详见 [`EDEN-BROWSER-COMPAT.md`](EDEN-BROWSER-COMPAT.md)；`tools/check_host_symbols.py` 增查 `ldn_scan_snapshot` 导出。
+
 - **Eden Browser 0.6.0**（外部作者/测试者，纯原生 Runtime Mod，本地集会所扩展分页 + 来源标签 + F1 联机大厅）：
   用当前 `-I runtime` 头文件交叉编译通过（C+C++ 链接 253,440 B DLL），`rmod_check` 0/0；对 Windows CI artifact 的
   COFF 符号/导出检查 **23/23 + 8/8 通过**；宿主符号守卫 `tools/check_host_symbols.py` 已接入 Windows workflow。

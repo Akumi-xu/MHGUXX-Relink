@@ -48,6 +48,7 @@
 #include "discord.h"  // (presence_hunter_name)
 #include "modlist.h"
 #include "net.h"
+#include "ldn_scan.h"
 #include "room.h"
 #include "ryuldn.h"
 #include "xbridge.h"
@@ -342,9 +343,15 @@ static void mods_aux_received(const uint8_t *m, uint32_t len);
 
 // Scan results: where each found network's host is (hub: on the hub server at addr, 0: the host's own address).
 // ver: the link version to say to its host; code: its session code (hub server, version 4), "" when not known.
-#define MAX_FOUND 32
-static struct { uint8_t bssid[6], session[16]; struct sockaddr_in addr; uint64_t hub; int ryu, room; uint16_t ver;
-                char code[CODE_LEN + 1]; uint8_t info[NETINFO_SIZE]; } found[MAX_FOUND];  // ryu: the Ryujinx server's index + 1
+#define MAX_FOUND LDN_SCAN_CAPACITY
+// Layout must match LdnScanEntry in ldn_scan.h (checked below; info at +67, 1224 bytes).
+typedef struct { uint8_t bssid[6], session[16]; struct sockaddr_in addr; uint64_t hub; int ryu, room; uint16_t ver;
+                 char code[CODE_LEN + 1]; uint8_t info[NETINFO_SIZE]; } FoundEntry;
+static FoundEntry found[MAX_FOUND];  // ryu: the Ryujinx server's index + 1
+_Static_assert(sizeof(FoundEntry) == sizeof(LdnScanEntry), "LdnScanEntry layout");
+_Static_assert(offsetof(FoundEntry, info) == offsetof(LdnScanEntry, info), "LdnScanEntry.info offset");
+_Static_assert(offsetof(FoundEntry, ryu) == offsetof(LdnScanEntry, ryu), "LdnScanEntry.ryu offset");
+_Static_assert(offsetof(FoundEntry, hub) == offsetof(LdnScanEntry, hub), "LdnScanEntry.hub offset");
 static int nfound;
 
 static void signal_change(void) {
@@ -2145,6 +2152,22 @@ bool ldn_invite_current(uint32_t gen) {  // still that invite, found, and not to
 
 void ldn_scan_invite_only(bool on) { __atomic_store_n(&invite_only, on, __ATOMIC_RELEASE); }
 int ldn_scan_rows(void) { return __atomic_load_n(&scan_rows, __ATOMIC_ACQUIRE); }
+
+// Read-only snapshot for mods that extend the local hub list beyond GU's 24-row scan copy (Eden Browser feedback:
+// keep the full filtered scan and routing metadata; expose a snapshot; keep scan_rows as the number copied to GU).
+// `count` is the full filtered result count, `rows` is scan_rows (what the game actually received); `entries` views
+// found[] directly and is valid until the next completed search.
+int ldn_scan_snapshot(LdnScanSnapshot *out) {
+    if (!out) return -1;
+    out->version = LDN_SCAN_SNAPSHOT_VERSION;
+    out->entry_size = (uint32_t)sizeof(LdnScanEntry);
+    out->capacity = (uint32_t)LDN_SCAN_CAPACITY;
+    out->reserved = 0;
+    out->count = __atomic_load_n(&nfound, __ATOMIC_ACQUIRE);
+    out->rows = __atomic_load_n(&scan_rows, __ATOMIC_ACQUIRE);
+    out->entries = (const LdnScanEntry *)(const void *)found;
+    return 0;
+}
 
 static void *invite_thread(void *arg) {
     uint32_t gen = (uint32_t)(uintptr_t)arg;

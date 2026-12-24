@@ -37,6 +37,61 @@
    COFF 符号名与结构均未变）；原生 ABI 仍 v17。`RyuScanCache` 432 B 已用当前 mingw-w64 头 `static_assert` 验证；
    `Config.ldn_server=256`、`ldn_room_server=128` 等与 `symbols.h` 期望一致。
 
+## 反馈问题：32 条上限 / 突破 3 页（2026-12-24 已处理）
+
+作者在 `GU-local-hub-pagination.md` 里指出：Relink `runtime/net/ldn.c` 的 `MAX_FOUND` 只有 **32**，且 LAN/Hub 结果排在
+Ryujinx 前面；数组满时 `ryu_scan` 被跳过，剩几个空位就只收几条；GU 原生列表 18 个 = 3 页，32 条上限正好卡住扩展分页。
+请求：保留**完整过滤后的结果与连接元数据**（runtime/route/ryu/room/hub/code/address/BSSID/session），继续把 `scan_rows`
+保持为**实际复制给 GU 的行数**（GU 扫描对象容量 24），并给模组暴露只读快照 API，让溢出存储按宿主快照大小分配。
+
+### 宿主改动
+
+- **`MAX_FOUND` 32 → 128**（`runtime/net/ldn_scan.h` 的 `LDN_SCAN_CAPACITY`）：`found[]` 现在保留最多 128 个过滤后的结果
+  （邀请/LAN、hub server、suyu room、Ryujinx 依次填入；`ryu_scan` 仍填剩余容量）。`nfound` 可达 128，`connect_network`
+  在全部 128 条中按 BSSID 匹配，加入用的 `ryu/room/hub/code/address/session` 元数据完整保留。
+- **`scan_rows` 语义不变**：仍是本次实际复制进 GU 扫描缓冲的行数（GU 的 `max` 通常 24；`k` 最大值 24）。`found` 完整列表与
+  `scan_rows` 解耦，供扩展分页使用；GU 原生只看到前 `scan_rows` 条。
+- **新增只读快照 API**（`runtime/net/ldn_scan.h`，`ldn_scan_snapshot` 由 EXE 导出，`--export-all-symbols`）：
+  ```c
+  typedef struct LdnScanEntry {      // 1224 B；与旧 found[] 布局一致（info 在 +67）
+      uint8_t bssid[6], session[16]; uint16_t address[8]; uint64_t hub;
+      int ryu, room; uint16_t version; char code[9]; uint8_t info[0x480];
+  } LdnScanEntry;
+  typedef struct LdnScanSnapshot {
+      uint32_t version, entry_size, capacity, reserved;  // 1, 1224, 128, 0
+      int count;      // 本次过滤后的完整结果数（<= capacity）
+      int rows;       // 实际复制给 GU 的行数（scan_rows，<=24）
+      const LdnScanEntry *entries;  // 只读；指向宿主 found[]，下次搜索完成前有效
+  } LdnScanSnapshot;
+  int ldn_scan_snapshot(LdnScanSnapshot *out);  // 0 成功 / -1 out=NULL
+  ```
+  模组可用 `GetProcAddress(exe, "ldn_scan_snapshot")`（或直接链接/包含 `net/ldn_scan.h`）；`entries` 只读，建议在游戏消费
+  本轮扫描的钩子里读取并复制所需字段；不要写它，也不要跨下一轮搜索保存指针。`count/rows` 用原子读。
+- **Ryu 扫描缓存保持 64**（`ryuldn.c` `SCAN_MAX=64`，`RyuScanCache` 432B 不变）：这是 Eden Browser 0.6.0 通过 COFF 符号
+  解析的 `S` 布局，改它会直接让旧模组加载失败；因此宿主上限 128、Ryu 单源最多 64；需要 >64 个 Ryu 结果时再同步升级
+  `S`/快照版本与模组。LAN 16 + hub server + room + Ryu 64 在 128 容量内完整保留。
+- **向后兼容**：Eden Browser 0.6.0 的 `scan_size()` 只在 `nfound <= 32` 时使用宿主计数（`count <= 32` 检查），`nfound > 32` 时
+  自动退回 `sent`（24，只显示原生结果）→ 旧版不会越界/崩溃；要在 >32 时继续扩展分页，作者需把 `bridge.cpp`/`pages.c`
+  的 `records`/`seen`/`FoundNetwork[32]` 换成按 `ldn_scan_snapshot` 的 `count/capacity` 动态分配（`entries` 替代 `found`，
+  `rows` 仍作 `scan_rows` 使用）。`sizeof(LdnScanEntry)` 仍 1224、`info` 仍 +67，过渡期可直接用旧结构读 `entries`。
+
+### 建议的 EdenBrowser 接入（给作者）
+
+```cpp
+// bridge.cpp: resolve once
+using SnapshotFn = int (*)(LdnScanSnapshot *);
+auto snapshot = exported<SnapshotFn>(exe, "ldn_scan_snapshot");
+LdnScanSnapshot s{};
+if (snapshot && snapshot(&s) == 0) {
+    // full filtered count: s.count (up to 128); GU received: s.rows (scan_rows, <=24)
+    // entries[i] is read-only LdnScanEntry (same 1224-byte layout as old FoundNetwork); copy fields you keep
+} else { /* old path: found/nfound with <=32 guard */ }
+```
+`pages.c` 的 `records[]`、`symbols.h` 的 `FoundNetwork[32]` 与 `NATIVE_HUBS`/`MAX_FOUND` 应按 `s.count/s.capacity` 动态
+（或把上限改为 128）；`row_source`/`scan_info` 用 `s.entries`；`scan_size` 用 `s.count`（`s.rows` 保留给 `given` 参考）。
+本机只做了 Linux 构建 + 编译期 static_assert（`sizeof(Entry)==1224`、`info@67`、`ryu/hub@48/40`）+ 导出守卫；**>32 条实机
+分页需 Windows 作者用新 API 复测**（当前 Windows artifact 由 CI 重建后可先验证导出与旧版回退）。
+
 ## 维护约束 / 注意
 
 - **不要给 Windows EXE 加 strip（`-s`/`--strip-all`）**：Eden Browser 依赖 COFF 符号表；当前 Windows 构建未 strip，符号在。
@@ -47,5 +102,6 @@
 - 本机（Linux）只能做编译/符号/布局检查，**不能运行 Windows DLL + 游戏实机**；作者已在 Windows 实机验证 24/24 页 4、32/32
   页 6 加入 Ryujinx 房间及刷新回退（其 `GU-local-hub-pagination.md`）。`[RL]/[RY]` 标签作者已验证，`[ED]/[LAN]` 作者标注
   尚未实机验证。
-- 该模组协议层依赖 Relink 的 LDN 扫描缓存/连接元数据（32 条、room/ryu 来源、加入用 server index/session/BSSID）；如果将来
-  改 `MAX_FOUND`、`FoundNetwork`、`ryuldn.c` 的 `S` 或 `room_start` 钩子，需要同步通知测试者更新其 `symbols.h`/`bridge.cpp`。
+- 该模组协议层依赖 Relink 的 LDN 扫描缓存/连接元数据（现上限 128；`ryuldn.c` 的 `S` 仍 64、`room_start` 钩子不变）；如果将来
+  改 `FoundEntry`/`LdnScanEntry`、`ryuldn.c` 的 `S`、`room_start` 钩子或 `ldn_scan_snapshot` 语义，需要同步通知测试者更新其
+  `symbols.h`/`bridge.cpp` 并升快照版本。
