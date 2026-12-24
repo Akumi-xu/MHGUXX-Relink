@@ -65,6 +65,10 @@ void runtime_mods_shutdown(void);
 void runtime_mods_frame(float dt);
 
 // From dispatch.c: does any Runtime Mod hook live at addr? Called only after the g_fnhook bit is set.
+// Last 64 KiB of the host-function range. Slots outlive the dispatch cache.
+#define RM_CALLBACK_BASE 0x030f0000u
+#define RM_CALLBACK_COUNT 4096u
+void runtime_mod_guest_callback(struct Cpu *cpu);
 int runtime_mod_hook_has(uint32_t addr);
 // From dispatch.c: run the Runtime Mod BEFORE/AROUND/AFTER chain at addr (terminal = Forge/port detour or original).
 void runtime_mod_hook_enter(struct Cpu *c, uint32_t addr);

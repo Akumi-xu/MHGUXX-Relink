@@ -154,6 +154,19 @@ kind=RM_GUEST_F32 或 RM_GUEST_F64，count=1 至 4，按实际标量或同构浮
 成功时从同一次调用返回 r0 和 s0 起连续 count 个 float 或 d0 起连续 count 个 double。
 仅写请求的元素。无效输出描述返回 -1，不执行目标。该接口不推断类型，不处理隐藏结构返回指针或混合类型结构。
 
+## Optional rm_native_guest_callback_add v1
+
+Resolve RmGuestCallbackAddFn at runtime. Supply the owning native API, a
+{size, version, original, fn, user} descriptor and a guest address output.
+Register from init or the owning callback on the game thread. On success (0)
+the returned address is callable from guest ARM. The callback borrows a
+snapshot of r0..r3, SP, LR and its entry. RM_GUEST_RETURN publishes only r0.
+RM_GUEST_ORIGINAL invokes the prevalidated recompiled original with the live
+CPU, bypassing the hook chain. Use call_next for ordinary AROUND chaining.
+An unset original, invalid return mode or expired slot yields zero.
+Quiesce guest callers before unloading. Slots are detached on failed init and
+shutdown and not reused (4096 per process). No v17 layout change.
+
 ## 立即可用（不改 v17 的过渡做法）
 
 在 v18 基础设施落地前，本次 4 项能力也可先做 **纯导出 + 版本化结构**（不动 `RmHostApi`）：

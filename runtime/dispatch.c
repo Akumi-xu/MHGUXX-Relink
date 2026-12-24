@@ -19,6 +19,8 @@ static FnTable tables[2];
 // HLE functions live at fake addresses HLE_BASE + 16 * i
 #define MAX_HLE 8192
 typedef struct { const char *name; HostFn fn; } HleSlot;
+_Static_assert(HLE_BASE + 16u * MAX_HLE <= RM_CALLBACK_BASE &&
+               RM_CALLBACK_BASE + 16u * RM_CALLBACK_COUNT <= HLE_BASE + HLE_SIZE, "RM callback range");
 static HleSlot hle_slots[MAX_HLE];
 static int hle_count;
 static pthread_mutex_t hle_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -476,6 +478,7 @@ static GuestFn dispatch_slow(Cpu *c) {
     uint32_t pc = c->pc;
     if (pc >= HLE_BASE && pc < HLE_BASE + HLE_SIZE) {
         rt_unwind_point();
+        if (pc >= RM_CALLBACK_BASE && !(pc & 15u)) return runtime_mod_guest_callback;
         int i = (int)((pc - HLE_BASE) / 16);
         if (i < hle_count) {
             if (hle_slots[i].fn) return hle_slots[i].fn;

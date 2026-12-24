@@ -2080,6 +2080,30 @@ static void test_content_api(void) {
     CHECK(LD16(0x12003018 + 6) == 1u);
 }
 
+static void test_guest_callback(void) {
+#ifdef _WIN32
+    mod("native-test", "kind=native\nnative=callback.dll\nnative_abi_min=17\n", "");
+#else
+    mod("native-test", "kind=native\nnative=callback.so\nnative_abi_min=17\n", "");
+#endif
+    const char *ids[] = {"native-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1);
+    uint32_t entry = LD32(0x12000020u);
+    Cpu c = {0};
+    c.pc = entry; c.r[13] = 0x10000000u; c.r[14] = 77;
+    c.r[0] = 2; c.r[3] = 5;
+    runtime_mod_guest_callback(&c);
+    CHECK(c.r[0] == 17 && c.r[3] == 5);
+    c.r[0] = 1; g_original_calls = 0;
+    runtime_mod_guest_callback(&c);
+    CHECK(c.r[0] == 3 && g_original_calls == 1);
+    stop();
+    c.pc = entry;
+    runtime_mod_guest_callback(&c);
+    CHECK(c.r[0] == 0);
+}
+
 static void test_native_weapon(void) {
     printf("\n== P4 C content library (native): register/lookup/clone/patch/equip/unequip ==\n");
     setup_fake_player();
@@ -3138,6 +3162,7 @@ int main(int argc, char **argv) {
     }
 #endif
     test_content_api();
+    test_guest_callback();
     test_native_weapon();
     test_content_slot_layout();
     test_net_api();
