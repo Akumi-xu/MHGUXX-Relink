@@ -67,13 +67,14 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **回归修复（2026-12-24，Windows 实测反馈 #1）**：无挂接/无事件订阅（空 RM / 无 enabled.txt / 零 mod）时，跟踪点 `game.update`/`game.hit`/`game.hit.settle`(0x29d6f8) 的 `runtime_mod_hook_enter` 提前返回导致原函数（及 Forge detour）被跳过、停在进村前。现无 hook/event 时沿原链执行 `fnhook_get` detour 或 `fnhook_call_original`；新增 `test_empty_rm_originals`（noop mod + 零 mod）→ **503 checks** 双后端。
 - **Windows ABI v16 验证（本轮）**：run [51527066736](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51527066736)（`79677b7`）**success**：Lua 5.4+WASM **474/0**、LuaJIT+WASM **474/0**，覆盖 native ABI v16 `shared_*` 与 WASM `rm_shared_*` 探针；artifact 已上传。
 - **Windows 共存/链接检查工具（本轮）**：`scripts/check_coexist_log.py`（`[rm] Runtime Mods` 摘要、`[forge] plugin`、`[rm:<id>]`、load error/冲突/FATAL 检查；`--require-rm/--require-forge`）；`scripts/check_windows_artifact.py`（必含 exe/dll.a/gamelib.id/pipelines.list/DLL、不得含 mhgugame.dll、打印链接命令）；均用合成样例验证；用法写入 `WINDOWS-COEXIST-TEST.md`。
 - **M4 图标探针进验证脚本（本轮）**：`scripts/validate_mod_weapon.sh` 的 `mod-weapon-verify` 增加 `game.equip.icon_rect` AFTER 探针（kind=4 记录 class + rect 位模式，最多 20 条），随真实 save 验证套件一起跑；`sh -n` 通过；文档 `RUNTIME-MODS-WEAPON-VALIDATION.md` 增加图标验证步骤。
 - **P5 M2 归因边界测试（本轮）**：`hit-attr-test` 覆盖反馈关键语义：
   - `unknown`：无对应攻击记录的扣血（新目标 HP 50→20）→ `attribution="unknown"`、`attacker=0`、`attack_instance_id=0`、`hit_index=0`，**不跨目标回退**、不把合计伤害算给某刀；
   - `ambiguous`：同目标先后两次 `game.hit`（A=0x12008C00/号 90、B=0x12008D00/号 91）在一次结算前 → `attribution="ambiguous"`，取最早 A、`hit_index=1`、HP 100→70；紧接着第二次结算 → 只剩 B → `matched`、B 新实例 `hit_index=1`、HP 70→40。
-  - `test-runtime-mod` **498 checks** 双后端。
+  - `test-runtime-mod` **503 checks** 双后端。
 - **P5 M3 三后端共享状态（本轮完成）**：native ABI **v16** `shared_set/get/delete/exists`；WASM `rm_shared_set/get/delete/exists`；`native_p4_mod`/`wasm_p4_mod` 探针校验（native-p4/wasm-p4 测试通过）；Lua `forge_snapshot.lua` 消费助手；`test-runtime-mod` **488 checks** 双后端，valgrind 408/0 leaks（WASM 跳过）。
 - **P5 M3 共享快照消费助手（本轮）**：`sdk/runtime-mod/lib/forge_snapshot.lua`（`parse/read/is_current`；校验 schema_version=1、quest_instance_id/seq/tick、end_reason、旧 seq/旧 tick/换任务失效）；`snapshot-test` 覆盖 → **488 checks** 双后端；`docs/RUNTIME-MODS-SHARED-STATE.md` 明确 k=v 编码与 Forge 写入示例/失效规则。
 - **P5 M4 图标钩子（本轮）**：新增命名点 **`game.equip.icon_rect`**（`0x760918(manager, kind, value, float rect[4])`；kind 4 = 武器 class）与 **`game.equip.icon_set`**（`0x76e6a8(ui, slot, element, kind, [sp] value)`）；AFTER 钩子可通过 `rm.guest_write_u32` 重写 rect[4]，让自定义武器 class 使用现有图集 `HD_cmn_icon_GSM_NOMIP` 的任意 rect（`examples`/UI 可配）；`icon-rect-test`（class 5 → 10/20/30/40；class 6 保持默认 1/2/3/4）→ **488 checks** 双后端。限制：仅 rect 覆盖（纹理图集替换/独立图标资源后续）；原生名称/完整数值表仍需真实 save 逆向与验证；`game.equip.icon_set` 用于观察/着色（如红 X）。

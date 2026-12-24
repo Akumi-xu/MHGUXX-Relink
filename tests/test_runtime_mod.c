@@ -1965,6 +1965,47 @@ static void test_fp_call(void) {
     stop();
 }
 
+static const char *LUA_NOOP = "rm.log('info', 'noop test mod')\n";
+
+static void test_empty_rm_originals(void) {
+    printf("\n== P5 regression: tracking-only interception must still run originals (empty/no-hook mod, zero mods) ==\n");
+    const char *ids[] = {"noop-test"};
+    mod("noop-test", "", LUA_NOOP);
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    g_original_calls = 0;
+    uint32_t r = hit_call(5, 3, 2);  // game.hit: original = 3*5+2*3+2 = 23; no RM hooks/events at game.hit
+    printf("noop game.hit => %u (expected 23), originals=%d\n", r, g_original_calls);
+    CHECK(r == 23u && g_original_calls == 1);
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = 7; c.r[13] = 0x10000000;
+    g_cur_cpu = &c;
+    runtime_mod_hook_enter(&c, 0x5DA8FCu);  // game.update original: r0 += 100
+    g_cur_cpu = NULL;
+    printf("noop game.update => %u (expected 107), originals=%d\n", c.r[0], g_original_calls);
+    CHECK(c.r[0] == 107u && g_original_calls == 2);
+    setup_fake_player();
+    ST32(0x12006000 + 0x1428, 0x12007000);
+    ST32(0x12007000 + 0x370, 100);
+    Cpu sc;
+    memset(&sc, 0, sizeof sc);
+    sc.r[0] = 0x12006000; sc.r[1] = 3; sc.r[2] = 30; sc.r[3] = 2; sc.r[13] = 0x10000000;
+    g_cur_cpu = &sc;
+    runtime_mod_hook_enter(&sc, 0x29d6f8u);  // no RM hook at the settle tracking point: original HP subtraction must run
+    g_cur_cpu = NULL;
+    printf("noop game.hit.settle => hp %u (expected 70), originals=%d\n", LD32(0x12007000 + 0x370), g_original_calls);
+    CHECK(LD32(0x12007000 + 0x370) == 70u && g_original_calls == 3);
+    stop();
+    // zero mods loaded at all: tracking is still enabled once runtime_mods_init runs
+    start(NULL, 0);
+    g_original_calls = 0;
+    r = hit_call(5, 3, 2);
+    printf("zero mods game.hit => %u (expected 23), originals=%d\n", r, g_original_calls);
+    CHECK(r == 23u && g_original_calls == 1);
+    stop();
+}
+
 static void test_hit_settle(void) {
     printf("\n== P5 hit settlement: game.hit.settle + rm.hit_context (attacker/target/part/damage/attack instance/HP) ==\n");
     setup_fake_player();
@@ -2620,6 +2661,7 @@ int main(int argc, char **argv) {
     test_addr_hooks();
     test_guest_call();
     test_fp_call();
+    test_empty_rm_originals();
     test_hit_settle();
     test_hit_context_backends();
     test_hit_attribution();

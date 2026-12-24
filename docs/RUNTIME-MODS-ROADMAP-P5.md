@@ -14,7 +14,7 @@
 | 5 独立武器 | 注册/克隆/补丁/装备/UI 已早先完成；`game.equip.icon_rect`/`icon_set` 命名点 + rect 覆盖测试；`validate_mod_weapon.sh` 加图标探针 | 教程 §7.9/§7.9ab、`RUNTIME-MODS-WEAPON-VALIDATION.md` | 真实 save 确认 lookup/字段；原生名称/完整数值/模型（需逆向+实机） |
 | 平台 | Windows：Lua 5.4 默认 + `RM_LUA=luajit` + WASM（WAMR interp+AOT，CI 两套测试）；Android：Lua 5.4 默认 + `RM_LUA=luajit` APK + WASM 默认；Linux 双后端+WASM | STATUS “平台后端矩阵”、README | Windows/Android 实机、Android LuaJIT JIT W^X |
 
-本地基线：`make ci` **498 checks** 双后端；`make leak-runtime-mod` **418 checks / 0 leaks**；`make bench-runtime-mod` 见 STATUS；`make test-rmod-sdk` 12 示例；Android APK 重编通过。
+本地基线：`make ci` **503 checks** 双后端；`make leak-runtime-mod` **418 checks / 0 leaks**；`make bench-runtime-mod` 见 STATUS；`make test-rmod-sdk` 12 示例；Android APK 重编通过。
 
 ## 1. Windows 完整测试版 + 与 Forge 插件共存试跑
 
@@ -80,7 +80,7 @@
 **计划**
 - [ ] **P5-A 真实 save 确认**：项目方跑 `scripts/validate_mod_weapon.sh`；确认 `lookup` 布局/对象字段、`patches` 语义；据结果固定默认布局。
 - [ ] **P5-B 完整数值**：定位武器参数表/对象字段（攻击、会心、斩味、属性/状态、孔位、防御、模型/音效关联）；`register_weapon{ stats={...} }` 命名配置（由偏移表生成 `patches`），校验范围；无头夹具 + 真实 save 验证。
-- [x] **P5-C 图标钩子（部分）**：`scripts/validate_mod_weapon.sh` 的 `mod-weapon-verify` 已带 `game.equip.icon_rect` 实机探针；命名点 `game.equip.icon_rect`（`0x760918`，AFTER 重写 rect[4]）+ `game.equip.icon_set`（`0x76e6a8`）；`icon-rect-test`；自定义 class 可映射到现有图集 rect（`icon-rect-test` 498 checks）；纹理图集替换/独立图标、原生**名称**查询入口仍待真实 save 逆向。
+- [x] **P5-C 图标钩子（部分）**：`scripts/validate_mod_weapon.sh` 的 `mod-weapon-verify` 已带 `game.equip.icon_rect` 实机探针；命名点 `game.equip.icon_rect`（`0x760918`，AFTER 重写 rect[4]）+ `game.equip.icon_set`（`0x76e6a8`）；`icon-rect-test`；自定义 class 可映射到现有图集 rect（`icon-rect-test` 503 checks）；纹理图集替换/独立图标、原生**名称**查询入口仍待真实 save 逆向。
 - [ ] **P5-C 原生名称**：定位装备名查询/文本表按 piece id 的入口，钩子覆盖或表项替换；在真实 save 上验证。
 - [ ] **P5-D 模型**：克隆 lookup 数据并替换模型/部件指针；先“映射到已有模型/外观”，再评估自定义网格/骨骼资源加载（需模型格式与加载器，工作量大）。
 - [ ] **P5-E 可获取**：装备箱/道具表/商店/任务奖励入口或 save 写入辅助（结合 `save_tx`），需 save 验证。

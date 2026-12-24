@@ -2610,7 +2610,17 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     if (p)
         for (int i = 0; i < H->nevents; i++)
             if (H->events[i]->active && H->events[i]->mod->active && !mod_skip(H->events[i]->mod) && !strcmp(H->events[i]->name, p->name)) { ev_any = 1; break; }
-    if (!any && !ev_any) return;
+    if (!any && !ev_any) {
+        // Tracking-only interception (no RM hook/event at this point): continue the chain exactly as if RM were not
+        // here (Forge/port detour or the original function). Without this, enabling tracking would swallow the call.
+        if (H->active && addr && (addr == H->track_update_addr || addr == H->track_hit_addr || addr == H->track_settle_addr)) {
+            H->originals_total++;
+            uint32_t detour = fnhook_get(addr);
+            if (detour) { c->pc = detour; rt_dispatch(c); }
+            else fnhook_call_original(c, addr);
+        }
+        return;
+    }
     RmCall call;
     memset(&call, 0, sizeof call);
     call.active = 1;
