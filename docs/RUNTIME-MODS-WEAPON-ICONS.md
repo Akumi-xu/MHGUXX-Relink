@@ -54,3 +54,25 @@ local reg = content.register_weapon{
   - 装备箱网格/武器列表图标（`0x76ea38`、`0x830268` 等）走其它 UI 路径，尚未绑定；可按 super-wzk `equipment/grid.rs`/`weapon/menu.rs` 同样处理；
   - 切回原版武器的 `f_746f84` 恢复逻辑已写但未做完整截图回归（当前自定义 GS→原版 LS 切换需实机验证）；
   - 仅验证 64×64 BC1 TEX；其它尺寸/格式需按 GU TEX 支持；TEX 覆盖走 mod romfs（需 `enabled.txt` 启用该 mod）。
+
+## 补充（run97/98）：大预览 / 武器列表图标
+
+用户反馈：run95 只替换了“点开的详情面板”，**装备详情大预览**（右侧显示武器+已装备防具/护石的列表）和武器列表图标还没换；super-wzk 也覆盖了
+这些列表（`equipment/grid.rs` 的 `0x56ea38` icon hook、`weapon/menu.rs` 的 `0x630268` equipment_overview / `0x589d50` load_status_list、
+`weapon/trade/*` 的商店/工房行、`weapon/guild.rs` 的 0x5a41a0、`equipment/grid/management.rs` 的 0x72c7e0/0x72cec4 等）。
+
+已在 `content.lua` 的 `icon_install` 补充：
+
+- **大预览/右侧装备列表**：
+  - `cUIOStatusList` load_status_list（text 0x589d50 → abs `0x789d50`）AFTER：`group = read(text+0x163053c)`（abs `0x183053c`），
+    绑定 `sprite(ui, group, 1)`；
+  - `cUIOStatusEquipWindow` equipment_overview（text 0x630268 → abs `0x830268`）AFTER：绑定 `sprite(ui, 5, 1)`。
+  - 对应 super-wzk `weapon/menu.rs` 的 `load_status_list` / `equipment_overview` 中 `icon::equipment(ui, group, 1, ...)` / `icon::equipment(ui, 5, 1, ...)`。
+  - 实机 run97/98：右侧“装备详情”列表第一行（图标测试大剑）图标变为自定义 checker（`docs/evidence/m4-3/custom-icon-detail-and-overview-run98.png`）。
+- **通用图标元素 / 武器列表行**：`0x76ea38`（text `0x56ea38`；super-wzk `equipment/grid.rs::icon` hook）函数签名
+  `icon(panel, group, part, record, style, flag)`；`record+4` 是 u16 kind/level，`record+6` 是 u16 equipment id。
+  `content.lua` 在 AROUND 中先 `call_next`，若 `((u32(record+4)>>16)&0xffff) == reg.id` 则把私有 descriptor 绑到
+  `sprite(panel,group,part)`（覆盖原版 stock 图标）。装备箱网格、武器列表、管理/工房/商店等使用该 icon 元素的列表行都会命中；
+  与 super-wzk 相同位置。
+- 说明：run97/98 验证了详情面板 + 大预览/右侧列表；装备箱网格/商店/工房/公会卡等其它列表尚未逐屏截图验证（同用 `0x76ea38`
+  或需按 super-wzk `trade/menu.rs`/`guild.rs` 额外 hook）；切回原版武器时 `f_746f84` 恢复逻辑仍需完整回归。

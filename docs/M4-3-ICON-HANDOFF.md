@@ -1,7 +1,7 @@
 > **状态更新（2026-12-24）**：本项已由维护者参考 `super-wzk/mhgu-mods` 的 `weapon/icon.rs` 实现并通过实机：
 > 见 `docs/RUNTIME-MODS-WEAPON-ICONS.md`、`docs/evidence/m4-3/custom-icon-checker-detail-run96.png`；
-> `content.register_weapon{icon=...}` + runtime mod romfs 64×64 TEX 可替换装备详情图标（group 17/2）与队伍列表图标
-> （icon_set atlas4 group6/2）。本文保留作为过程记录；`scripts/real/mods/icon-test` 已更新为 API 版本。
+> `content.register_weapon{icon=...}` + runtime mod romfs 64×64 TEX 可替换装备详情弹窗（group 17/2）、装备详情大预览/右侧列表
+> （load_status_list 0x789d50 / equipment_overview 0x830268）、队伍列表（icon_set atlas4 group6/2）与通用 icon 元素 0x76ea38 的列表行（run97/98）。本文保留作为过程记录；`scripts/real/mods/icon-test` 已更新为 API 版本。
 
 # M4-3 可见武器图标替换 —— 交接文档（给 Akumi-xu / 社区贡献者）
 

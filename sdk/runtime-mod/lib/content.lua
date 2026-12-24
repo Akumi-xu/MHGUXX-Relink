@@ -523,6 +523,37 @@ local function icon_install(reg, path)
         end
         rm.call_next(call)
     end)
+    -- Equipment overview / status list (super-wzk weapon/menu.rs): cUIOStatusEquipWindow 0x630268 -> abs 0x830268
+    -- calls icon::equipment(ui, 5, 1, entry); cUIOStatusList 0x589d50 -> abs 0x789d50 uses group = read(text+0x163053c)
+    -- and icon::equipment(ui, group, 1, weapon). These draw the large equipment preview (weapon + armor rows).
+    local function bind_ui(ui, group, part)
+        local p = M.local_player()
+        if not p or p.id ~= state.id then return end
+        local sp = icon_sprite(ui, group, part)
+        local st = icon_make_desc(state.path)
+        if sp ~= 0 and st then icon_bind(sp, st.desc) end
+    end
+    -- Generic icon element 0x76ea38 (text 0x56ea38; super-wzk equipment/grid.rs icon hook): (panel, group, part,
+    -- record, style, flag); record+4 is u16 kind/level and record+6 is u16 equipment id. Native lists (equipment box,
+    -- weapon lists, shop/forge rows, management) call it for each row; bind our private descriptor after the stock
+    -- icon for rows whose id is this custom weapon.
+    rm.hook(0x76ea38, rm.AROUND, 0, function(call)
+        local r = rm.call_next(call)
+        local record = rm.call_arg(call, 3)
+        if record and record >= 0x10000000 and record < 0x80000000 then
+            local w = icon_u32(record + 4)
+            if ((w >> 16) & 0xffff) == state.id then
+                local sp = icon_sprite(rm.call_arg(call, 0), rm.call_arg(call, 1), rm.call_arg(call, 2))
+                local st = icon_make_desc(state.path)
+                if sp ~= 0 and st then icon_bind(sp, st.desc) end
+            end
+        end
+        return r
+    end)
+    rm.hook(0x830268, rm.AFTER, 0, function(call) bind_ui(rm.call_arg(call, 0), 5, 1) end)
+    rm.hook(0x789d50, rm.AFTER, 0, function(call)
+        bind_ui(rm.call_arg(call, 0), icon_u32(0x200000 + 0x163053c), 1)
+    end)
     rm.hook(0x746f84, rm.BEFORE, 0, function(call)  -- native crop setter: restore stock sheet when leaving custom
         local p = M.local_player()
         if p and p.id == state.id then return end  -- keep our bound private descriptor while the custom weapon is shown
