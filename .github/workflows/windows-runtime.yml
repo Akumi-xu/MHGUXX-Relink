@@ -70,6 +70,10 @@ jobs:
           set -eo pipefail
           make -j"$(nproc)" RM_LUA=luajit test-runtime-mod 2>&1 | tee test-windows-luajit.log
 
+      - name: "Host symbol ABI guard (Eden Browser 0.6.0 native tester mod)"
+        shell: pwsh
+        run: python tools/check_host_symbols.py build/mhguxx-relink.exe
+
       - name: Prepare artifact for local game-DLL link/package
         if: success()
         shell: msys2 {0}

@@ -1,5 +1,7 @@
 # Runtime Mods P5 路线图（模组开发者反馈的 5 项）— 调研 + 计划 + 进度
 
+> **2026-12-24 外部测试者模组**：Eden Browser 0.6.0（基于原生 Runtime Mods API/COFF 符号动态解析）已做兼容性审计并接入宿主符号守卫 `tools/check_host_symbols.py`（Windows CI），见 [`EDEN-BROWSER-COMPAT.md`](EDEN-BROWSER-COMPAT.md)。
+>
 > **2026-12-24 追加**：M4/M5 改为本机真实游戏+真实 save 实机研究与实现，计划/首轮数据见
 > [`RUNTIME-MODS-M4-M5-REAL-PLAN.md`](RUNTIME-MODS-M4-M5-REAL-PLAN.md)；本机已跑通任务 101 实机与 NVN draw 追踪。
 

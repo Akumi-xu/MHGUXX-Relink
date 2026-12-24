@@ -167,3 +167,11 @@
 - P4 顺序：**P4.1 UI/资源（即时模式 UI 扩展、PNG/SVG/纹理、自定义子页面/HUD、输入）→ P4.2 客机/内容（guest_alloc/free、8 参数/浮点 guest_call、guest_exec、武器/装备/道具表 + 新武器示例）→ P4.3 图形/联机/Android → P4.4 对等清单/迁移指南**。
 - 验收样例：新增一把模组武器（新 ID/名称/描述/图标/数值/可装备可获取 + 自定义 UI），真实游戏批处理验证。
 - 流程约束：真实游戏验证合并为批处理脚本，减少重启次数（用户反馈）。
+
+## 外部测试者模组兼容性（2026-12-24）
+
+- **Eden Browser 0.6.0**（外部作者/测试者，纯原生 Runtime Mod，本地集会所扩展分页 + 来源标签 + F1 联机大厅）：
+  用当前 `-I runtime` 头文件交叉编译通过（C+C++ 链接 253,440 B DLL），`rmod_check` 0/0；对 Windows CI artifact 的
+  COFF 符号/导出检查 **23/23 + 8/8 通过**；宿主符号守卫 `tools/check_host_symbols.py` 已接入 Windows workflow。
+  详见 [`EDEN-BROWSER-COMPAT.md`](EDEN-BROWSER-COMPAT.md)。约束：Windows EXE 不可 strip COFF 符号表；不要改
+  `found`/`nfound`/`scan_rows`/`S`/`g_ops`/`g_ui_ops`/`L`/`g_jmu`/`room_*` 等名字与相关结构布局，改前先跑守卫。
