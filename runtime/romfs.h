@@ -24,3 +24,6 @@ const char *romfs_host_path(const char *rpath);
 // P4: directory enumeration (rpaths; prefix "" = all; files only; case-insensitive prefix match)
 int romfs_list_count(const char *dir_prefix);
 int romfs_list_at(const char *dir_prefix, int index, char *out, int outsz);  // 1 and the rpath, 0 past the end
+// A RomFS path's file: its size, and the mods it is from or was merged from (bit i for overlays[i] of romfs_open; 0: the
+// game's own). False: no such file.
+bool romfs_file_info(const char *rpath, uint64_t *size, uint64_t *mods);

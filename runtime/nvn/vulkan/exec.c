@@ -1006,6 +1006,7 @@ static bool ui_frontend_pass;  // this pass draws a front-end screen (Main Menu,
 static uint64_t ui_frontend_frame = UINT64_MAX;
 static bool ui_stamp_pass;  // this pass draws the Quest Complete stamp (its borders, layer 97 at x 640, y 53 / 687, came first)
 static bool ui_results_pass, ui_results_last;  // this pass / the last pass with HUD in it draws the quest results screen
+static uint64_t ui_clock_frame = UINT64_MAX;  // the frame (g_present_count) that last drew the quest clock: a quest's HUD
 static bool ui_meownster_pass;  // this pass draws the Meownster Hunters return screen (its map frame, layer 105, came first)
 volatile int g_hudtrace_active;  // (debug) MHGU_CONTROL "hudtrace": log every HUD quad of the next frame and its anchor (device.c)
 
@@ -1049,10 +1050,15 @@ static void ui_group_remember(int v) {
     int i = (int)(ui_nknown++ % UI_KNOWN);
     ui_group_known[i].z = ui_group.z, ui_group_known[i].x = ui_group.x0, ui_group_known[i].y = ui_group.y0, ui_group_known[i].v = v;
 }
+static bool ui_quest_hud(void) { return ui_clock_frame + 1 >= g_present_count; }  // (the quest clock is on screen)
 // The anchor the group's pieces so far get: their own when they agree, else one from where the group sits (-1: agree)
 static int ui_group_vanchor(void) {
     bool agree = true;
     for (int i = 1; i < ui_group.n; i++) agree &= ui_group.p[i].vanchor == ui_group.p[0].vanchor;
+    // A quest's HUD: layer 100 goes Bottom but for the target cam and the menus, which is wrong for a panel wholly in the
+    // top third (a mod's Melody Effects list under the health bar, y 43..106, issue 577). It only went Top while the
+    // target cam shared its group: with the Start menu open, which hides that, it dropped 80 at 16:10.
+    if (agree && ui_group.p[0].vanchor == 2 && ui_group.ymax < 240.0f && ui_quest_hud()) return 0;
     if (agree) return -1;
     float above = ui_group.ymin, below = 720.0f - ui_group.ymax;  // (piece centres: the edges and corners lie on the frame)
     return above < 0.5f * below ? 0 : below < 0.5f * above ? 2 : 1;
@@ -1067,16 +1073,75 @@ static int ui_float_cmp(const void *a, const void *b) {
     float x = *(const float *)a, y = *(const float *)b;
     return (x > y) - (x < y);
 }
+// The window frames in the group: the game draws each as nine pieces in a row, body, left and right side, top and bottom,
+// the four corners (placed by their centres, so the sides' places are its outline), then what is in the window.
+#define UI_WINDOWS 16
+typedef struct { int first; float x0, x1, y0, y1; } UiWindow;
+static int ui_group_windows(int n, UiWindow *w) {
+    int nw = 0;
+    for (int i = 0; i + 8 < n && nw < UI_WINDOWS; i++) {
+#define PX(k) ui_group.p[i + (k)].pos_x
+#define PY(k) ui_group.p[i + (k)].pos_y
+        float x0 = PX(1), x1 = PX(2), y0 = PY(3), y1 = PY(4);
+        if (x0 >= x1 || y0 >= y1 || PY(1) != PY(0) || PY(2) != PY(0) || PX(3) != PX(0) || PX(4) != PX(0)) continue;
+        if (fabsf(x0 + x1 - 2.0f * PX(0)) > 3.0f || PX(5) != x0 || PY(5) != y0 || PX(6) != x1 || PY(6) != y0 ||
+            PX(7) != x0 || PY(7) != y1 || PX(8) != x1 || PY(8) != y1)
+            continue;
+#undef PX
+#undef PY
+        w[nw++] = (UiWindow){i, x0, x1, y0, y1};
+        i += 8;
+    }
+    return nw;
+}
+static bool ui_in_window(const UiWindow *w, float x, float y, float margin) {
+    return x >= w->x0 - margin && x <= w->x1 + margin && y >= w->y0 - margin && y <= w->y1 + margin;
+}
+// The side of each piece (side[]) when the group has windows in both halves of the canvas: every window by its own place.
+// As one group they went by the whole of it, and a window coming or going in between moved the others: the Trader's inbox
+// (870..1254) and the menus on the left (25..471) went to their sides, until the cursor was on an item and its details
+// (488..828) closed the gap; then all of it was one centred picture. Not when a frame reaches around both halves' windows
+// (panels inside one big window). False: the group isn't such a one.
+static bool ui_group_hwindows(int n, uint8_t *side) {
+    UiWindow w[UI_WINDOWS];
+    int nw = ui_group_windows(n, w), hs[UI_WINDOWS];
+    float lx0 = INFINITY, rx1 = -INFINITY;
+    for (int k = 0; k < nw; k++) {
+        if (w[k].x1 <= 640.0f) lx0 = fminf(lx0, w[k].x0);
+        if (w[k].x0 >= 640.0f) rx1 = fmaxf(rx1, w[k].x1);
+        hs[k] = ui_group_hside(w[k].x0, w[k].x1);
+    }
+    if (lx0 == INFINITY || rx1 == -INFINITY) return false;
+    for (int k = 0; k < nw; k++)
+        if (w[k].x0 <= lx0 && w[k].x1 >= rx1) return false;
+    for (int i = 0, cur = -1; i < n; i++) {
+        float x = ui_group.p[i].pos_x, y = ui_group.p[i].pos_y;
+        if (cur + 1 < nw && w[cur + 1].first == i) cur++;
+        // the window it was drawn after, if in it; else the last drawn one it is in; else that window again when it is
+        // beside it (the inbox's cart tabs, x 838, left of its frame); else by its own place
+        int k = cur >= 0 && ui_in_window(&w[cur], x, y, 4.0f) ? cur : -1;
+        for (int j = nw - 1; k < 0 && j >= 0; j--)
+            if (ui_in_window(&w[j], x, y, 4.0f)) k = j;
+        if (k < 0 && cur >= 0 && ui_in_window(&w[cur], x, y, 60.0f)) k = cur;
+        side[i] = (uint8_t)(k >= 0 ? hs[k] : ui_group_hside(x, x));
+    }
+    if (g_hudtrace_active)
+        for (int k = 0; k < nw; k++)
+            LOG("[hud] window z %.1f: x %.1f..%.1f, y %.1f..%.1f -> %c\n", ui_group.z, w[k].x0, w[k].x1, w[k].y0, w[k].y1, "LRC"[hs[k]]);
+    return true;
+}
 static void ui_group_hend(int n) {
+    static uint8_t side[UI_GROUP_MAX];
     float x0 = ui_group.xmin, x1 = ui_group.xmax, cut = INFINITY, asp = g_render_aspect;
     int h = ui_group_hside(x0, x1), h2 = h;
+    bool by_window = x0 < 640.0f && x1 > 640.0f && ui_group_hwindows(n, side);
     // Across the middle, not centred, with nothing of it over a quarter of the canvas: two things side by side on one
     // row (the smithy's title at the top left and its page counter at the top right), each placed by its own side.
     // Centred too when the empty quarter is the middle and each side is a window of its own (wider than 160): Set
     // Decorations' details window (x 26..402) and Equipment Box (870..1254) mirror about x 640 and went Centre as one
     // dialog, but on an empty slot the box is drawn alone and went Right: it jumped sideways with Edges / 21:9. (A
     // frame drawn as its corners only has nothing between its sides either, but no width on each side.)
-    if (x0 < 640.0f && x1 > 640.0f) {
+    if (!by_window && x0 < 640.0f && x1 > 640.0f) {
         static float xs[UI_GROUP_MAX];
         for (int i = 0; i < n; i++) xs[i] = ui_group.p[i].pos_x;
         qsort(xs, (size_t)n, sizeof xs[0], ui_float_cmp);
@@ -1091,12 +1156,13 @@ static void ui_group_hend(int n) {
     float left = 640.0f * (1.0f - anchor / asp);
     for (int i = 0; i < n; i++) {
         float x = ui_group.p[i].pos_x;
-        int a = x < cut ? h : h2;
+        int a = by_window ? side[i] : x < cut ? h : h2;
         ui_group.p[i].m[12] = a == 0 ? left + x * s : a == 1 ? 1280.0f - left - (1280.0f - x) * s : 640.0f + (x - 640.0f) * s;
         if (ui_nrecent - ui_group.p[i].recent <= UI_RECENT) ui_recent[ui_group.p[i].recent % UI_RECENT].hanchor = (uint8_t)a;
     }
     if (g_hudtrace_active)
-        LOG("[hud] group z %.1f: %d pieces, x %.1f..%.1f -> %c%c (cut %.1f)\n", ui_group.z, n, x0, x1, "LRC"[h], "LRC"[h2], cut);
+        LOG("[hud] group z %.1f: %d pieces, x %.1f..%.1f -> %c%c (cut %.1f)%s\n", ui_group.z, n, x0, x1, "LRC"[h], "LRC"[h2], cut,
+            by_window ? " by window" : "");
 }
 static void ui_group_end(void) {
     int n = ui_group.n;
@@ -3793,6 +3859,9 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     // everything after them center-anchored, so the HUD jumped down)
                     unsigned row = fabsf(pos_y - 168.0f) < 0.3f ? 1u : fabsf(pos_y - 433.0f) < 0.3f ? 2u
                                  : fabsf(pos_y - 570.0f) < 0.3f ? 4u : 0u;
+                    // The first strip of a pass starts left of the screen (it covers its left edge), which no reticle does: one
+                    // passing through one of those heights was taken for a strip, and jumped sideways for that frame.
+                    if (!ui_loading_rows && pos_x > 0.0f) row = 0;
                     loading_strip = row != 0;
                     // The loading screen once the backdrop has shown two of its rows: a reticle or lock-on marker passing
                     // through one of those heights mid-hunt made the pass a loading screen, and the HUD drawn after it for
@@ -3927,6 +3996,7 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     } else if (fabsf(pos_z - 103.0f) < 0.5f) {
                         // 103.0: In-hunt Status HUD & Item Selector
                         // Status HUD (Clock, HP bar, Stamina, gauges, palico status: y < 500) -> Left anchor
+                        if (pos_x < 60.0f && pos_y < 70.0f) ui_clock_frame = g_present_count;  // (drawn before the bars of 101)
                         // Item Selector wheel (y >= 500) -> Right anchor
                         // The bowgun's ammo list (held L) stands over the item bar, x 970..1242, y 360..568: by height it was
                         // split at 500, its upper rows Left / Top, a gap in the middle. So the right side (x >= 900) is the item
@@ -3956,6 +4026,13 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                         // 105.0: Minimap & Target Cam
                         anchor = ANCHOR_RIGHT;
                         vanchor = V_TOP;
+                    } else if (fabsf(pos_z - 101.0f) < 0.5f && ui_quest_hud() && pos_x > 480.0f &&
+                               pos_x < 800.0f && pos_y > 480.0f && pos_y < 540.0f) {
+                        // 101.0 in a quest: the mounting, pinned and fishing bars (hud10_other_g.gui; pieces x 518..774,
+                        // y 512..520), each one picture over the middle. The fallback sent the end cap and the monster's
+                        // head (x >= 650) Right, away from the bar with Edges / 21:9.
+                        anchor = ANCHOR_CENTER;
+                        vanchor = V_BOTTOM;
                     } else {
                         // General fallback for other layers
                         if (pos_x <= 430.0f) anchor = ANCHOR_LEFT;
@@ -3988,11 +4065,14 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     // frame's lower edge slid away from it. All of it but the header and prompts (below y 600) goes top.
                     if (fabsf(pos_z - 105.0f) < 0.5f && pos_x == 215.0f && pos_y == 0.0f) ui_meownster_pass = true;
                     if (ui_meownster_pass && pos_z > 97.5f && pos_z < 105.5f) vanchor = pos_y > 600.0f ? V_BOTTOM : V_TOP;
-                    // Layer 110 outside the loading screen (the bowgun's reticle, lock-on markers) marks points of the 3D
-                    // picture, which at 16:10 (Vert+: 16:9's width, more height about the centre) is the 16:9 one scaled
-                    // about the centre: so are they, or they leave the point they mark (the fallback's thirds moved one at
-                    // y 150 to 135 instead of 171).
-                    if (fabsf(pos_z - 110.0f) < 0.5f && !ui_loading_pass) vanchor = V_CENTER;
+                    // Layer 110 outside the loading screen (the bowgun's and boomerang's reticle, lock-on markers) marks points
+                    // of the 3D picture. The game projects them with the camera it draws with, which has the picture's shape
+                    // (config.c camera_aspect, camera_fovy), so they are already where they belong on the stretched canvas:
+                    // turning at one rate, the reticle was 79.5 / 60.4 / 40.5 off the centre at 1.81 / 2.39 / 3.56 : 1, 16:9's
+                    // offset times 16:9 / shape; at 16:10 its height the same way (50.2 for 55.8). Not moved, only its shape
+                    // is kept. (By place it jumped between the Left / Centre / Right anchors as it crossed x 430 and 650.)
+                    bool marker_3d = fabsf(pos_z - 110.0f) < 0.5f && !ui_loading_pass && !loading_strip;
+                    if (marker_3d) anchor = ANCHOR_CENTER, vanchor = V_CENTER;
                     // A model preview's window (layer 100: its frame, placed by a corner just outside the box, and the
                     // prompts just under it) goes as the preview does: the Palico Scout's frame went Top with the target
                     // cam's rule and its "Rotate" Bottom, below the frame; the Smithy's and the Poogie costume's go Top
@@ -4052,6 +4132,7 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     } else if (vanchor == V_TOP) new_pos_y = pos_y * sy;
                     else if (vanchor == V_BOTTOM) new_pos_y = 720.0f - (720.0f - pos_y) * sy;
                     else new_pos_y = 360.0f + (pos_y - 360.0f) * sy;
+                    if (marker_3d) new_pos_x = pos_x, new_pos_y = pos_y;
                     // Touch controls (runtime/hud_touch.c): manual HUD placement (1280x720 canvas units), after
                     // anchoring and scaled like old HudTouchOffset; each zone takes its own offset, and only while
                     // the touch HUD is active (editor or controls showing).
@@ -4079,8 +4160,9 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                         hud_touch_piece(HUD_TOUCH_MAP, pos_x, pos_y, new_pos_x, new_pos_y, off_x, off_y);
                     // One anchor per window (ui_group_end), on a picture narrower than 16:9. Not for the hunt's status HUD
                     // and item bar (103), the minimap (105), the loading screen, or the bars that belong to an edge (a
-                    // cinematic's at y 0 / 720, the Quest Complete border sliding in from y 739).
-                    grouped = sy < 1.0f && !(ui_loading_pass && pos_z >= 94.0f && pos_z < 109.5f) && fabsf(pos_z - 103.0f) >= 0.5f &&
+                    // cinematic's at y 0 / 720, the Quest Complete border sliding in from y 739). Upstream: 3D markers
+                    // (pos_z 110) keep their own place; touch controls: moved art/target anchors do not group.
+                    grouped = sy < 1.0f && !marker_3d && !(ui_loading_pass && pos_z >= 94.0f && pos_z < 109.5f) && fabsf(pos_z - 103.0f) >= 0.5f &&
                               fabsf(pos_z - 105.0f) >= 0.5f && pos_y >= 10.0f && pos_y <= 712.0f && !arts_move && !target_move &&
                               !(hud_touch_active() && touch_zone >= 0);
                     // Wider than 16:9 one anchor per window sideways, for the menus (97, the text over them 98) and the

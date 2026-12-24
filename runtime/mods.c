@@ -46,6 +46,8 @@ int mods_loaded(const char **out, int max) {
 }
 
 extern const char *runtime_mods_dir(void);  // runtime/runtime_mod.c (P4: runtime_mods/<id>/romfs overlays)
+static const char *g_layer_mod[MAX_MODS];
+const char *mods_layer_mod(int i) { return i >= 0 && i < MAX_MODS && g_layer_mod[i] ? g_layer_mod[i] : "?"; }
 
 int mods_romfs_layers(const char **out, int max) {
     list_mods();
@@ -55,6 +57,7 @@ int mods_romfs_layers(const char **out, int max) {
         snprintf(mod, sizeof mod, "%s/%s", mods_dir(), g_names[i]);
         if (!is_dir(mod)) { LOG("[mods] %s: no such folder in %s\n", g_names[i], mods_dir()); continue; }
         if (!mods_romfs_of(g_names[i], path, sizeof path)) continue;
+        if (k < MAX_MODS) g_layer_mod[k] = g_names[i];
         out[k++] = strdup(path);
         LOG("[mods] %s: romfs %s\n", g_names[i], path);
     }
