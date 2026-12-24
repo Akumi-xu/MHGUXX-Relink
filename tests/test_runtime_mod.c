@@ -31,6 +31,8 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #include <pthread.h>
 #include "runtime_mod_internal.h"
 #include "runtime_mod_ui.h"
+#include "mod_native_scoped.h"
+extern int rm_native_panel_focus_v1(const struct RmHostApi *, int, int);
 
 static int checks, fails;
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -2814,6 +2816,18 @@ static void test_native_p4(void) {
     CHECK(runtime_mods_ui_draw_hud(2, &hud) && hud_seen);
     CHECK(runtime_mods_ui_panel_count() == 2 && runtime_mods_ui_panel_input(0) == 0 && runtime_mods_ui_panel_page(0) == 0);
     CHECK(runtime_mods_ui_panel_input(1) == 1 && runtime_mods_ui_panel_page(1) == 1);
+    uintptr_t papi_raw = (uintptr_t)LD32(0x12010010u);
+#if UINTPTR_MAX > 0xffffffffu
+    papi_raw |= ((uintptr_t)LD32(0x12010014u)) << 32;
+#endif
+    const struct RmHostApi *papi = (const struct RmHostApi *)papi_raw;
+    int hud_h = (int)LD32(0x12010018u), page_h = (int)LD32(0x1201001cu);
+    uint64_t focus_seq = 0;
+    CHECK(papi && hud_h && page_h);
+    CHECK(papi && !rm_native_panel_focus_v1(papi, hud_h, 1));
+    CHECK(runtime_mods_ui_panel_focus(&focus_seq) == -1 && !focus_seq);
+    CHECK(papi && rm_native_panel_focus_v1(papi, page_h, 1));
+    CHECK(runtime_mods_ui_panel_focus(&focus_seq) == 1 && focus_seq != 0);
     float px = 0, py = 0, pw = 0, ph = 0;
     CHECK(runtime_mods_ui_panel_pos(0, &px, &py) == 1 && px == 120.0f && py == 40.0f);
     CHECK(runtime_mods_ui_panel_size(0, &pw, &ph) == 1 && pw == 160.0f && ph == 48.0f);
@@ -2845,6 +2859,18 @@ static void test_native_p4(void) {
     CHECK(strstr(g_notice_text, "down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1 guest=1/42 sticks=-1.0/0.0/1.0/0.0 touch=1/320/240 fp=1") != NULL);
     CHECK(g_in_mouse_free == 0);
     CHECK(runtime_mods_error_count("native-p4") == 0);
+    // Removing the HUD shifts the visible page to index 0, not its handle.
+    runtime_mods_ui_panel_close(0);
+    CHECK(runtime_mods_ui_panel_count() == 1 && runtime_mods_ui_panel_page(0));
+    CHECK(runtime_mods_ui_panel_focus(&focus_seq) == 0 && focus_seq != 0);
+    CHECK(runtime_mods_ui_panel_input(0) && runtime_mods_ui_input_any());
+    CHECK(runtime_mods_ui_panel_pos(0, &px, &py) && px == 0 && py == 0);
+    CHECK(runtime_mods_ui_panel_size(0, &pw, &ph) && pw == 1280 && ph == 720);
+    CHECK(!runtime_mods_ui_panel_page(1) && !runtime_mods_ui_panel_size(1, NULL, NULL));
+    runtime_mods_ui_panel_close(0);
+    CHECK(!runtime_mods_ui_panel_count() && !runtime_mods_ui_input_any());
+    CHECK(papi && !rm_native_panel_focus_v1(papi, page_h, 0));
+    CHECK(runtime_mods_ui_panel_focus(&focus_seq) == -1 && !focus_seq);
     stop();
 }
 

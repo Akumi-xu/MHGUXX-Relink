@@ -203,6 +203,11 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (!add(api, &hud, &hud_handle)) return 52;
     hud.size++;
     if (add(api, &hud, &hud_handle)) return 53;
+    uint64_t api_ptr = (uint64_t)(uintptr_t)api;
+    if (api->guest_write_u32(api, 0x12010010u, (uint32_t)api_ptr) ||
+        api->guest_write_u32(api, 0x12010014u, (uint32_t)(api_ptr >> 32)) ||
+        api->guest_write_u32(api, 0x12010018u, (uint32_t)hp) ||
+        api->guest_write_u32(api, 0x1201001cu, (uint32_t)pg)) return 54;
     if (api->save_tx_begin(api) != 0 || api->save_tx_status(api) != 0) return 31;
     if (api->save_tx_write(api, "save_0/native-tx.txt", "ntx", 3) != 0) return 32;
     if (api->save_tx_status(api) != 1) return 33;

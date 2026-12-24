@@ -47,6 +47,7 @@ int runtime_mods_ui_panel_pos(int index, float *x, float *y);  // 1 when the pan
 int runtime_mods_ui_panel_size(int index, float *w, float *h); // 1 when the panel asked for an explicit size
 struct RmHudFrame;
 int runtime_mods_ui_draw_hud(int index, const struct RmHudFrame *frame);
+int runtime_mods_ui_panel_focus(uint64_t *seq);
 int runtime_mods_ui_panel_page(int index);                     // 1 = full-page view (rm.ui_page)
 
 enum {
