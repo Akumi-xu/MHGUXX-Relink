@@ -125,6 +125,12 @@ GuestFn dispatch_lookup(uint32_t addr) {
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
 void fnhook_call_original(Cpu *c, uint32_t addr) {
     g_original_calls++;
+    if (addr == 0x370968u && c->r[14] == 0x123401u) {
+        Cpu nested = *c;
+        nested.r[1] = nested.r[14] = 0x567804u;
+        runtime_mod_hook_enter(&nested, addr);
+        c->r[14] = 0; // the terminal may clobber LR
+    }
     if (addr == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
     else if (addr == 0x5DA8FCu) c->r[0] += 100u;
     else if (addr == 0x3FF308u) c->r[0] += 100u;
@@ -1280,6 +1286,27 @@ static void test_dependencies(void) {
         CHECK(strstr(runtime_mods_last_init_error(), "requires dep-lib ^3.0.0, found 2.1.0") != NULL);
         stop();
     }
+}
+
+static void test_native_origin(void) {
+#ifdef _WIN32
+    mod("native-test", "kind=native\nnative=origin.dll\nnative_abi_min=17\n", "");
+#else
+    mod("native-test", "kind=native\nnative=origin.so\nnative_abi_min=17\n", "");
+#endif
+    const char *ids[] = {"native-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1);
+    Cpu c = {0};
+    c.r[1] = c.r[14] = 0x123401u;
+    c.r[13] = 0x10000000u;
+    g_original_calls = g_notify_count = 0;
+    runtime_mod_hook_enter(&c, 0x370968u);
+    CHECK(g_original_calls == 2 && g_notify_count == 2 && !strcmp(g_notice_text, "outer"));
+    c.r[1] = c.r[14] = 0;
+    runtime_mod_hook_enter(&c, 0x370968u);
+    CHECK(g_original_calls == 3 && g_notify_count == 3);
+    stop();
 }
 
 static void test_native(void) {
@@ -2993,6 +3020,7 @@ int main(int argc, char **argv) {
     test_short_replace_errors();
     test_init_failures();
     test_dependencies();
+    test_native_origin();
     test_native();
     test_setting_types();
     test_addr_hooks();

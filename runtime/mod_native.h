@@ -65,6 +65,18 @@ extern "C" {
 typedef struct RmCallHandle RmCallHandle;
 typedef struct RmHostApi RmHostApi;
 
+// Optional host export. Resolve "rm_native_call_origin" dynamically.
+// Initialize size and version before calling. Only valid for the current
+// native hook. entry_lr is raw guest r14 (not necessarily a call site).
+#define RM_CALL_ORIGIN_VERSION 1u
+#define RM_ORIGIN_IN_CALL_NEXT 1u
+typedef struct {
+    uint32_t size, version;
+    uint32_t entry_lr, entry_pc; // function entry or instruction hook PC
+    uint32_t depth, flags;       // outermost hook = 0, flags sampled at entry
+} RmCallOrigin;
+typedef int (*RmCallOriginFn)(const RmHostApi *, RmCallHandle *, RmCallOrigin *);
+
 // P5: structured hit settlement context (rm.hit_context / game.hit.settle); same layout as Lua table fields.
 #ifndef RM_HIT_INFO_DEFINED
 #define RM_HIT_INFO_DEFINED
