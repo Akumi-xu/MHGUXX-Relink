@@ -118,7 +118,8 @@ static void dummy_fn(Cpu *c) { (void)c; }
 GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
-        addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x29D6F8u) return dummy_fn;
+        addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x29D6F8u ||
+        addr == 0x760918u || addr == 0x76E6A8u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -128,7 +129,13 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
     else if (addr == 0x5DA8FCu) c->r[0] += 100u;
     else if (addr == 0x3FF308u) c->r[0] += 100u;
     else if (addr == 0x33C208u) c->r[0] = (c->r[1] == 7u && c->r[2] == 1u) ? g_fake_weapon_data : (c->r[1] == 7u && c->r[2] == 2u) ? g_fake_weapon_data2 : 0u;
-    else if (addr == 0x29D6F8u) {  // P5 settle original: enemy/part/damage/kind -> subtract damage from HP (+0x370)
+    else if (addr == 0x760918u) {  // P5 icon rect original: writes default rect (1,2,3,4) to r3
+        if (c->r[3] && kernel_mapped(c->r[3], 16)) {
+            ST32(c->r[3], 0x3F800000u); ST32(c->r[3] + 4, 0x40000000u); ST32(c->r[3] + 8, 0x40400000u); ST32(c->r[3] + 12, 0x40800000u);
+        }
+    } else if (addr == 0x76E6A8u) {
+        (void)c;
+    } else if (addr == 0x29D6F8u) {  // P5 settle original: enemy/part/damage/kind -> subtract damage from HP (+0x370)
         uint32_t en = c->r[0];
         uint32_t st = en && kernel_mapped(en + 0x1428u, 4) ? LD32(en + 0x1428u) : 0;
         if (st && kernel_mapped(st + 0x370u, 4)) ST32(st + 0x370u, LD32(st + 0x370u) - c->r[2]);
@@ -685,6 +692,17 @@ static const char *LUA_SHARED =
     "local bad = rm.shared_set('../x', 'no')\n"
     "local missing = rm.shared_get('snap.v1')\n"
     "rm.notify('shared-test', 'ok=' .. tostring(ok) .. ' v=' .. tostring(v) .. ' ex=' .. tostring(ex) .. ' n=' .. tostring(#ks) .. ' del=' .. tostring(del) .. ' gone=' .. tostring(gone) .. ' bad=' .. tostring(bad) .. ' missing=' .. tostring(missing))\n";
+
+static const char *LUA_ICON_RECT =
+    "rm.hook('game.equip.icon_rect', rm.AFTER, 0, function(call)\n"
+    "  local kind, value, p = rm.call_arg(call, 1), rm.call_arg(call, 2), rm.call_arg(call, 3)\n"
+    "  if kind == 4 and value == 5 then\n"
+    "    rm.guest_write_u32(p, 0x41200000)      -- 10.0f\n"
+    "    rm.guest_write_u32(p + 4, 0x41A00000)  -- 20.0f\n"
+    "    rm.guest_write_u32(p + 8, 0x41F00000)  -- 30.0f\n"
+    "    rm.guest_write_u32(p + 12, 0x42200000) -- 40.0f\n"
+    "  end\n"
+    "end)\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -2037,6 +2055,34 @@ static void test_hit_context_backends(void) {
     stop();
 }
 
+static void test_icon_hook(void) {
+    printf("\n== P5 M4 icon hook: game.equip.icon_rect (0x760918) AFTER rewrites rect for custom weapon class ==\n");
+    const char *ids[] = {"icon-rect-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = 0x12000000; c.r[1] = 4; c.r[2] = 5; c.r[3] = 0x1200A000; c.r[13] = 0x10000000;
+    ST32(c.r[3], 0); ST32(c.r[3] + 4, 0); ST32(c.r[3] + 8, 0); ST32(c.r[3] + 12, 0);
+    g_cur_cpu = &c;
+    runtime_mod_hook_enter(&c, 0x760918u);
+    printf("icon-rect class 5: %.1f %.1f %.1f %.1f (expected 10 20 30 40)\n", (double)LDF(c.r[3]), (double)LDF(c.r[3] + 4),
+           (double)LDF(c.r[3] + 8), (double)LDF(c.r[3] + 12));
+    CHECK(LD32(c.r[3]) == 0x41200000u && LD32(c.r[3] + 4) == 0x41A00000u && LD32(c.r[3] + 8) == 0x41F00000u && LD32(c.r[3] + 12) == 0x42200000u);
+    Cpu d;
+    memset(&d, 0, sizeof d);
+    d.r[0] = 0x12000000; d.r[1] = 4; d.r[2] = 6; d.r[3] = 0x1200A000; d.r[13] = 0x10000000;
+    ST32(d.r[3], 0); ST32(d.r[3] + 4, 0); ST32(d.r[3] + 8, 0); ST32(d.r[3] + 12, 0);
+    g_cur_cpu = &d;
+    runtime_mod_hook_enter(&d, 0x760918u);
+    printf("icon-rect class 6: %.1f %.1f %.1f %.1f (expected default 1 2 3 4)\n", (double)LDF(d.r[3]), (double)LDF(d.r[3] + 4),
+           (double)LDF(d.r[3] + 8), (double)LDF(d.r[3] + 12));
+    CHECK(LD32(d.r[3]) == 0x3F800000u && LD32(d.r[3] + 12) == 0x40800000u);
+    CHECK(runtime_mods_error_count("icon-rect-test") == 0);
+    g_cur_cpu = NULL;
+    stop();
+}
+
 static void test_net_api(void) {
     printf("\n== P4.3 network: loopback TCP listen/connect/accept/send/recv/timeout + UDP sendto/recvfrom + resolve ==\n");
     const char *ids[] = {"net-test"};
@@ -2443,6 +2489,7 @@ int main(int argc, char **argv) {
     mod("fp-test", "", LUA_FP);
     mod("hit-settle-test", "", LUA_HIT_SETTLE);
     mod("shared-test", "", LUA_SHARED);
+    mod("icon-rect-test", "", LUA_ICON_RECT);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -2488,6 +2535,7 @@ int main(int argc, char **argv) {
     test_fp_call();
     test_hit_settle();
     test_hit_context_backends();
+    test_icon_hook();
     test_shared_api();
     test_insn_hooks();
     test_ui_panel();

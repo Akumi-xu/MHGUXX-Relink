@@ -251,6 +251,21 @@ rm.shared_delete('forge.snapshot.v1')
 - 存储 `runtime_mods/shared/<key>`（key 1..64 `[A-Za-z0-9_.-]`，值 ≤64KiB，原子替换，跨重启保留）。默认 Forge 与 RM 独立不桥接；此 KV 是自愿启用的宿主中介共享；**Forge 写、RM 只读**的版本化快照 schema/失效规则见 `docs/RUNTIME-MODS-SHARED-STATE.md`；Forge 侧适配器与 native/WASM `shared_*` 后续。
 - 测试：`shared-test` → **472 checks** 双后端。
 
+## 7.9ab 自定义武器图标（P5 M4 部分）
+
+```lua
+-- 自定义武器 class（如 5）使用现有图集 HD_cmn_icon_GSM_NOMIP 里某个 rect（x0,y0,x1,y1，像素坐标；如锤子 56,324,84,352）
+rm.hook('game.equip.icon_rect', rm.AFTER, 0, function(call)
+  if rm.call_arg(call, 1) == 4 and rm.call_arg(call, 2) == 5 then
+    local p = rm.call_arg(call, 3)
+    rm.guest_write_u32(p, 0x42600000); rm.guest_write_u32(p + 4, 0x43A20000)  -- 56.0f, 324.0f
+    rm.guest_write_u32(p + 8, 0x42A80000); rm.guest_write_u32(p + 12, 0x43B00000) -- 84.0f, 352.0f
+  end
+end)
+```
+- 命名点：`game.equip.icon_rect`（`0x760918(manager, kind, value, float rect[4])`；kind 4 = 武器 class；AFTER 改 rect；原函数先执行、AFTER 覆盖）；`game.equip.icon_set`（`0x76e6a8(ui, slot, element, kind, [sp] value)`，观察/着色用）。
+- 注意：首版只覆盖 rect（选现有图集中的区域）；替换图集纹理/独立图标资源、原生武器名称、完整数值表仍待真实 save 逆向；图标实机显示需项目方验证。用 `rm.guest_write_u32` 写 IEEE 单精度位模式（如 `0x42600000` = 56.0f）。
+
 ## 7.9b 命中结算事件（P5 M2）
 
 ```lua
@@ -386,7 +401,7 @@ before = other
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/RUNTIME-MODS-PHASE3.md`。
 - 硬浮点调用（P5）：`local r0, f0, d0 = rm.guest_call_fp(addr, {ints={...}, floats={...}})` 或 `{..., doubles={...}}`（整数 r0-r3(+栈) 与 float s0-s15 可混用；float/double 混用报错）；native v14 `guest_call_fp`；WASM `rm_guest_call_fp`（指针数组 + r0/f0/d0 输出）；反馈布局 4 int + 3 float（r0-r3=`0x1234,0,5001,0x81`, s0-s2=`6,0,1` → `0x600d`/6.0）已在三后端夹具校验；真实浮点函数调用待外部；路线图见 `docs/RUNTIME-MODS-ROADMAP-P5.md`。
 - 平台后端：Linux 默认 LuaJIT、WASM Fast-JIT；**Windows** 默认 Lua 5.4、`RM_LUA=luajit` 可选、**WASM 默认开**（interp+AOT）；**Android** 默认 Lua 5.4、`RM_LUA=luajit` 可选、**WASM 默认开**（interp+AOT）；Windows 工作流跑两套无头测试（Lua 5.4+WASM / LuaJIT+WASM 各 450 checks）；详见 STATUS “平台后端矩阵”。注意 Android 上 LuaJIT JIT 需实机确认（可 `XCFLAGS=-DLUAJIT_DISABLE_JIT`）。
-- 测试：`make test-runtime-mods`（Lua 双后端，480 checks）；`make leak-runtime-mod` 385 checks/0 errors、0 lost（native 探针 loader 有 3.8KB still-reachable）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
+- 测试：`make test-runtime-mods`（Lua 双后端，484 checks）；`make leak-runtime-mod` 385 checks/0 errors、0 lost（native 探针 loader 有 3.8KB still-reachable）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
 ## 12. 性能与限制指南
 

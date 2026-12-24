@@ -194,7 +194,7 @@ struct RmHost {
     int active;
     char dir[PATH_MAX];
     char port_version[64];
-    RmPoint points[8];
+    RmPoint points[10];
     // Dynamic vectors (Phase 3): no fixed mod/hook/event/setting/... caps; grow on demand (memory-bound).
     RmMod **mods; int nmods, cap_mods;
     RmSetting **settings; int nsettings, cap_settings;
@@ -445,7 +445,12 @@ static void init_points(const char *port_version) {
     H->points[5] = (RmPoint){"game.net.action", 0x1FF308u, 0, 6};
     H->points[6] = (RmPoint){"game.equip.lookup", 0x13C208u, 0, 7};
     H->points[7] = (RmPoint){"game.hit.settle", 0x9D6F8u, 0, 8};  // 0x29d6f8 (enemy, part, damage, kind): HP damage
-    for (int i = 0; i < 8; i++) {
+    // P5 M4: weapon/equipment icon lookup: 0x760918(manager, kind r1, value r2, float rect[4] r3); kind 4 = weapon class;
+    // AFTER hook can rewrite rect[4] for a custom class (choosing an atlas rect in HD_cmn_icon_GSM_NOMIP).
+    H->points[8] = (RmPoint){"game.equip.icon_rect", 0x560918u, 0, 9};
+    // 0x76e6a8(ui, slot, element, kind, [sp] value): applies the icon rect to a UI element (after hooks see the element).
+    H->points[9] = (RmPoint){"game.equip.icon_set", 0x56E6A8u, 0, 10};
+    for (int i = 0; i < 10; i++) {
         uint32_t a = main_text + H->points[i].off;
         if (dispatch_lookup(a)) {
             H->points[i].addr = a;
@@ -461,13 +466,13 @@ static void init_points(const char *port_version) {
 }
 
 static RmPoint *point_by_name(const char *name) {
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 10; i++)
         if (H->points[i].addr && !strcmp(H->points[i].name, name)) return &H->points[i];
     return NULL;
 }
 
 static RmPoint *point_by_addr(uint32_t addr) {
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 10; i++)
         if (H->points[i].addr == addr && addr) return &H->points[i];
     return NULL;
 }
@@ -1103,7 +1108,8 @@ int runtime_mods_events_drain(void) {
                          : !strcmp(name, "game.update") ? 3 : !strcmp(name, "game.hit") ? 4
                          : !strcmp(name, "game.monster.apply") ? 5 : !strcmp(name, "game.monster.aggro") ? 6
                          : !strcmp(name, "game.reaction.rank") ? 7 : !strcmp(name, "game.net.action") ? 8
-                         : !strcmp(name, "game.equip.lookup") ? 9 : !strcmp(name, "game.hit.settle") ? 10 : 9;
+                         : !strcmp(name, "game.equip.lookup") ? 9 : !strcmp(name, "game.hit.settle") ? 10
+                         : !strcmp(name, "game.equip.icon_rect") ? 11 : !strcmp(name, "game.equip.icon_set") ? 12 : 9;
                 char err[300] = "";
                 if (rm_wasm_call_event(ev->mod, ev->wfn, kind, err, sizeof err) != 0) {
                     ev->mod->error_count++;
