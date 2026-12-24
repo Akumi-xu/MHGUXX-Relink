@@ -21,7 +21,7 @@
 #include "interp.h"
 #include "romfs.h"
 #include "runtime_mod_ui.h"
-#include "mod_native.h"
+#include "native_abi.h"
 #include "settings_locale.h"
 
 #ifdef _WIN32
@@ -3911,6 +3911,7 @@ typedef struct {
 } RmDep;
 
 typedef struct {
+    uint32_t native_abi_min, native_abi_max;
     char id[32], name[64], version[16], kind[16], lua[128], native[128], wasm[128], aot[128], aot_x86_64[128], aot_aarch64[128], engine[16];
     uint32_t api;
     uint64_t memory_max, instruction_limit;
@@ -4240,6 +4241,18 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
         else if (!strcmp(k, "version")) { snprintf(mf->version, sizeof mf->version, "%s", v); version_seen = 1; }
         else if (!strcmp(k, "kind")) snprintf(mf->kind, sizeof mf->kind, "%s", v);
         else if (!strcmp(k, "lua")) snprintf(mf->lua, sizeof mf->lua, "%s", v);
+        else if (!strcmp(k, "native_abi_min") || !strcmp(k, "native_abi_max")) {
+            errno = 0;
+            char *end;
+            unsigned long value = strtoul(v, &end, 10);
+            if (*v < '0' || *v > '9' || *end || errno || !value || value > UINT32_MAX) {
+                snprintf(err, errsz, "bad %s '%s'", k, v);
+                free(buf);
+                return -1;
+            }
+            if (!strcmp(k, "native_abi_min")) mf->native_abi_min = (uint32_t)value;
+            else mf->native_abi_max = (uint32_t)value;
+        }
         else if (!strcmp(k, "native")) snprintf(mf->native, sizeof mf->native, "%s", v);
         else if (!strcmp(k, "wasm")) snprintf(mf->wasm, sizeof mf->wasm, "%s", v);
         else if (!strcmp(k, "aot")) snprintf(mf->aot, sizeof mf->aot, "%s", v);
@@ -4347,7 +4360,7 @@ static void native_close_lib(void *lib) { if (lib) dlclose(lib); }
 static const char *native_dl_error(void) { const char *e = dlerror(); return e ? e : "dlopen failed"; }
 #endif
 
-static int init_native(RmMod *m, char *err, size_t errsz) {
+static int init_native(RmMod *m, const RmManifest *mf, char *err, size_t errsz) {
     typedef int (*RmInitFn)(const RmHostApi *);
     typedef void (*RmShutdownFn)(void);
     typedef const char *(*RmErrFn)(void);
@@ -4355,15 +4368,33 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
     if (!lib) { snprintf(err, errsz, "cannot load %s: %s", m->native_path, native_dl_error()); return -1; }
     RmInitFn init = (RmInitFn)native_sym(lib, "rmod_init");
     if (!init) { snprintf(err, errsz, "missing export rmod_init in %s", m->native_path); native_close_lib(lib); return -1; }
-    RmHostApi *api = malloc(sizeof *api);
-    if (!api) { snprintf(err, errsz, "out of memory"); native_close_lib(lib); return -1; }
-    *api = g_native_api;
-    api->ctx = m;
-    m->native_lib = lib;
-    m->native_api = api;
+    typedef uint32_t (*RmAbiFn)(void);
+    RmAbiFn get_min = (RmAbiFn)native_sym(lib, "rmod_abi_min");
+    RmAbiFn get_max = (RmAbiFn)native_sym(lib, "rmod_abi_max");
     RmMod *prev_run = (RmMod *)g_native_running;
     g_native_running = m;
-    int rc = init(api);
+    uint32_t lo = get_min ? get_min() : (mf->native_abi_min ? mf->native_abi_min : 1);
+    uint32_t hi = get_max ? get_max() : (mf->native_abi_max ? mf->native_abi_max : 17);
+    g_native_running = prev_run;
+    unsigned version = lo ? rm_abi_select(lo, hi) : 0;
+    if (!version) {
+        snprintf(err, errsz, "unsupported native ABI range [%u,%u] (host: 13, 17)", lo, hi);
+        native_close_lib(lib);
+        return -1;
+    }
+    RmHostApi *api = malloc(sizeof *api);
+    if (!api) { snprintf(err, errsz, "out of memory"); native_close_lib(lib); return -1; }
+    m->native_lib = lib;
+    m->native_api = api;
+    g_native_running = m;
+    int rc;
+    for (;;) {
+        rm_abi_view(api, &g_native_api, m, version);
+        LOG("[rm] %s: native ABI v%u (size=%u)\n", m->id, version, api->size);
+        rc = init(api);
+        if (rc != RM_INIT_ABI_MISMATCH || version != 17 || lo > 13) break;
+        version = 13;
+    }
     g_native_running = prev_run;
     if (rc != 0) {
         const char *msg = NULL;
@@ -4394,8 +4425,9 @@ static void close_native(RmMod *m) {
     m->native_shutdown = NULL;
 }
 #else
-static int init_native(RmMod *m, char *err, size_t errsz) {
+static int init_native(RmMod *m, const RmManifest *mf, char *err, size_t errsz) {
     (void)m;
+    (void)mf;
     snprintf(err, errsz, "native mods (kind=native) are not supported on this build (OHOS; use Lua or WASM)");
     return -1;
 }
@@ -4451,7 +4483,7 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     m->instruction_limit = mf->instruction_limit;
     m->timeout_ms = mf->timeout_ms;
     load_locales(m);
-    int rc = m->is_native ? init_native(m, err, errsz) : m->is_wasm ? rm_wasm_init(m, err, errsz) : rm_lua_init(m, err, errsz);
+    int rc = m->is_native ? init_native(m, mf, err, errsz) : m->is_wasm ? rm_wasm_init(m, err, errsz) : rm_lua_init(m, err, errsz);
     if (rc != 0) {
         m->failed = 1;
         rollback_mod(m);

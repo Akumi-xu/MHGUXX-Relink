@@ -4,9 +4,13 @@
 // field insertion/removal fail CI before it rejects such mods at load time.
 #include <stddef.h>
 #include <stdio.h>
-#include "mod_native.h"
+#include "native_abi.h"
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
+_Static_assert(RM_V13_SIZE == 944, "v13 size");
+_Static_assert(offsetof(RmHostApi, call_next) - 8 == 168, "v13 call_next");
+_Static_assert(offsetof(RmHostApi, data_delete) - 40 == 560, "v13 data_delete");
+_Static_assert(offsetof(RmHostApi, guest_scan) - 48 == 864, "v13 guest_scan");
 _Static_assert(RM_NATIVE_API_VERSION == 17, "native ABI version expected by external mods");
 _Static_assert(sizeof(RmHostApi) == 992, "v17 RmHostApi size (v13 944 + 6 pointers)");
 _Static_assert(offsetof(RmHostApi, hit_context) == 168, "hit_context inserted before call_next");
@@ -18,6 +22,20 @@ _Static_assert(offsetof(RmHostApi, guest_scan) == 912, "guest_scan after guest_c
 #endif
 
 int main(void) {
+    RmHostApi src, view;
+    // Distinct source bytes detect shifted fields throughout all four spans.
+    for (size_t i = 0; i < sizeof src; ++i) ((unsigned char *)&src)[i] = (unsigned char)i;
+    src.version = 17;
+    src.size = 992;
+    src.ctx = &src;
+    rm_abi_view(&view, &src, &src, 17);
+    if (memcmp(&src, &view, sizeof src) || !RM_HOST_HAS_FIELD(&view, last_error)) return 1;
+    rm_abi_view(&view, &src, &view, 13);
+    if (view.version != 13 || view.size != 944 || view.ctx != &view || RM_HOST_HAS_FIELD(&view, hit_context)) return 1;
+    for (size_t i = 16; i < 944; ++i) {
+        size_t offset = i < 168 ? 0 : i < 560 ? 8 : i < 864 ? 40 : 48;
+        if (((unsigned char *)&view)[i] != ((unsigned char *)&src)[i + offset]) return 1;
+    }
     printf("native-abi: v%d size=%zu hit_context=%zu call_next=%zu shared_set=%zu data_delete=%zu guest_call_fp=%zu guest_scan=%zu OK\n",
            RM_NATIVE_API_VERSION, sizeof(RmHostApi), offsetof(RmHostApi, hit_context), offsetof(RmHostApi, call_next),
            offsetof(RmHostApi, shared_set), offsetof(RmHostApi, data_delete), offsetof(RmHostApi, guest_call_fp),

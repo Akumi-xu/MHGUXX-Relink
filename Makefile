@@ -419,6 +419,10 @@ test-engine-modules: $(LIB_STAMPS)
 .PHONY: test-runtime-mod
 test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit
+	@for mode in 0 1 2 17 18; do \
+	    $(CC) -O2 -fPIC -shared -Iruntime -DMODE=$$mode tests/native_abi_mod.c \
+	        -o $(O)/runtime-mod-test/mods/native-test/abi-$$mode.$(if $(filter windows,$(PLATFORM)),dll,so) || exit 1; \
+	done
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_test_mod.c -o $(O)/runtime-mod-test/mods/native-test/native-test-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)

@@ -44,6 +44,16 @@ extern "C" {
 #endif
 
 #define RM_NATIVE_API_VERSION 17
+// Optional plugin exports (pure, called before init):
+//   RM_NATIVE_EXPORT uint32_t rmod_abi_min(void);
+//   RM_NATIVE_EXPORT uint32_t rmod_abi_max(void);
+// Each overrides the corresponding positive decimal native_abi_min/max in [mod].
+// No declaration selects v17. Return this ONLY before any side effects to
+// allow a single retry with v13 if supported. All other failures are final.
+#define RM_INIT_ABI_MISMATCH 0x524d4142
+// v13 is NOT a prefix of v17. Use the matching legacy header for that view.
+#define RM_HOST_HAS_FIELD(api, field) \
+    ((api)->version >= 17 && (api)->size >= offsetof(RmHostApi, field) + sizeof(((const RmHostApi *)0)->field))
 
 #ifdef _WIN32
 #define RM_NATIVE_EXPORT __declspec(dllexport)

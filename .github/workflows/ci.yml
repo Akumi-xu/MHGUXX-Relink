@@ -16,7 +16,7 @@ jobs:
             libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libdbus-1-dev libusb-1.0-0-dev libvulkan-dev
           python3 -m pip install --user cryptography
       - name: Runtime Mods SDK tests (checker / pack / new / audit / examples)
-        run: make test-rmod-sdk
+        run: make test-native-abi test-rmod-sdk
       - name: Headless runtime-mod tests (LuaJIT)
         run: make -j"$(nproc)" test-runtime-mod
       - name: Headless runtime-mod tests (Lua 5.4)
