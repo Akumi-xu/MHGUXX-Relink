@@ -2,6 +2,8 @@
 -- game.hit.settle is the confirmed positive-damage event at 0x297ddc (game.monster.apply): HP before/after/loss
 -- are measured around the actual HP application. game.hit.damage (0x29d6f8) is per-hit accumulation only (HP not
 -- changed yet; optional pending log). No UI, no input capture, no damage/part changes: safe to run with Forge.
+-- Emits `settle_v17 [...]` (29 fields in FIELDS order; short enough for the 500-char rm.log limit) by default;
+-- scripts/hit_settle_csv.py also still reads older `settle {...}` JSON lines and rejects truncated rows.
 -- Fields: settle_id, attack_instance_id, hit_index, contact_tick, settle_tick, attacker/attacker_is_player/
 -- attacker_slot/is_local, target/target_id, part, damage, hp_known/hp_confirmed/hp_before/hp_after/hp_loss,
 -- positive, settled, aggregate, pending_count, attack/attack_number/motion_value/attack_kind/attack_type/
@@ -19,14 +21,19 @@ local h1, err = rm.hook('game.hit.settle', rm.AFTER, 0, function(call)
     local h = rm.hit_context(call)
     if not h or not h.positive then return end
     count = count + 1
+    -- Short v17 array in scripts/hit_settle_csv.py FIELDS order. The host's rm.log keeps only 500 characters of
+    -- one message (runtime/runtime_mod_lua.c l_log: "%.500s"); the old JSON object was exactly 500 bytes for three
+    -- fields of a settled hit and got cut before "attribution", so the exporter silently wrote no rows. This compact
+    -- form is ~145-180 bytes and stays valid JSON (numbers/true/false/null/string). If fields are ever added, bump
+    -- both this format and FIELDS in hit_settle_csv.py together (and keep the legacy "settle {json}" parser).
     rm.log('info', string.format(
-        'settle {"settle_id":%d,"attack_instance_id":%d,"hit_index":%d,"contact_tick":%d,"settle_tick":%d,'
-        .. '"attacker":%d,"attacker_is_player":%s,"attacker_slot":%d,"is_local":%s,'
-        .. '"target":%d,"target_id":%d,"part":%d,"damage":%d,'
-        .. '"hp_known":%s,"hp_confirmed":%s,"hp_before":%s,"hp_after":%s,"hp_loss":%s,'
-        .. '"positive":%s,"settled":%s,"aggregate":%s,"pending_count":%d,'
-        .. '"attack":%d,"attack_number":%d,"motion_value":%d,"attack_kind":%d,"attack_type":%d,"attack_shooter":%d,'
-        .. '"attribution":"%s"}',
+        'settle_v17 [%d,%d,%d,%d,%d,'
+        .. '%d,%s,%d,%s,'
+        .. '%d,%d,%d,%d,'
+        .. '%s,%s,%s,%s,%s,'
+        .. '%s,%s,%s,%d,'
+        .. '%d,%d,%d,%d,%d,%d,'
+        .. '"%s"]',
         h.settle_id, h.attack_instance_id, h.hit_index, h.contact_tick, h.settle_tick,
         h.attacker, val(h.attacker_is_player), h.attacker_slot, val(h.is_local),
         h.target, h.target_id, h.part, h.damage,

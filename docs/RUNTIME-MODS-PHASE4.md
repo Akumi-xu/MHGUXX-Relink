@@ -67,6 +67,10 @@
 - 一次性外部游戏数据/二进制逆向结果不入库（只留偏移/结构/测试夹具，按版本校验）。
 
 ## 5. 当前状态
+- **反馈 #3 修正（2026-12-24，a325775 反馈）**：
+  - **交错攻击 hit_index**：`runtime/runtime_mod.c` 的 `inst_hit_count/inst_hit_last` 改为 per-instance 计数表 `inst_cnt_id[32]/inst_cnt_n[32]`；新攻击实例创建新计数，旧实例只要仍是当前实例、或有 pending 命中、或已 `game.hit` 接触但尚未 `game.hit.damage`（`hit_tracks` used=1），其计数保留；单笔 settle 按实例递增，聚合仍为 0。反馈测试 `test_interleaved_hit_index`（order 0/1/2 A-Y 均 `inst=1 idx=2`）通过。
+  - **日志截断/CSV 丢行**：`examples/hit-settle-log/main.lua` 改输出 `settle_v17 [29 字段]`（与 `FIELDS` 同序，约 145-180 B，低于 `l_log` 的 `%.500s` 上限；旧 `settle {...}` 仍兼容）；`scripts/hit_settle_csv.py` 同时解析新旧格式、校验 29 字段、对残缺/非法行统计 `Skipped N incomplete or invalid hit-settle records` 到 stderr 并返回 1；新增 `tests/test_hit_settle_csv.py`（compact/legacy/截断/字段不足/无关行，7 检查），接入 `make test-rmod-sdk`。
+  - 文档：`hit-settle-log` 注释、ROADMAP、PHASE4、STATUS、教程；真实游戏命中验证由反馈方已完成（18 笔正命中 hp_loss 全一致），本机离线夹具验证。
 - **M4 武器等级/数值来源（目标轮 10，run39-40）**：piece+4 u16 = `(level<<5)|kind`；实机 LV3=level2（0x4e）。poke 高 3 位得 LV1/2/3/4 攻击力 **310/320/330/310**、防御+60/会心0%/3孔不变；名称 `vt+0xbc(r0=entry, r1=level)`：r1=0 基础名“宝镰之金属器”，r1=2 “真名·麦里特塞盖尔”（UI LV1/2/4 名称栏空）；`content.local_player().level` / `weapon_level(piece)` 已加；无头 **529 checks**。→ 330/60 来自等级/强化表，不是 entry 固定字段；+0x08=模型 id、+0x0a 等待定。
 - **M4-4 已有武器模型替换实机通过（目标轮 9，run36-38）**：entry+0x08 确认为模型 id（0x67→171）；`content.register_weapon{model_id=170}` 追加 `{offset=8,u16=170}`；装备自定义 id 0x7f01 进入任务后，模型 draw 路径由 `swo171/ken171`+`saya171` 变为 `swo170/ken170`+`saya170`（joints 3/4），截图武器模型由金色大太刀换成另一把长刀（`.work/p5-real/run38/replace.png`）；注意城镇阶段模型缓存、任务加载/重载后生效。无头 `content-name-test` 增加 model_id/patch u16 断言 → 528 checks。
 - **M5 模型 draw 回调 + 骨骼矩阵正式落地（目标轮 8/9，2026-12-24）**：

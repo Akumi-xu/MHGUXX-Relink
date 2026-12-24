@@ -332,6 +332,7 @@ end)
 - 字段完整表（Lua/native v17/WASM 一致）：`settle_id, attack_instance_id, hit_index, contact_tick, settle_tick, attacker, attacker_is_player, attacker_slot, is_local, target, target_id, part, damage, kind, hp_known, hp_before, hp_after, hp_loss, hp_confirmed, settled, positive, aggregate, pending_count, pending, attack, attack_number, motion_value, attack_kind, attack_type, attack_shooter, attribution`；可选 `motion_id/motion_frame/hitzone/target_kind/world_pos` 首版 nil。
 - 三后端：Lua `rm.hit_context(call)`；native ABI **v17** `api->hit_context(api, call, &RmHitInfo)`（31×u32）；WASM `rm_hit_context(call, out[31])`。`game.hit.settle` 与 `game.monster.apply` 同地址：`rm.hook('game.hit.settle',...)` 只在有 pending 时运行；`rm.hook('game.monster.apply',...)` 仍每次应用运行。
 - 示例 `examples/hit-settle-log` 已切到 `game.hit.settle`（应用阶段）并只记录 `positive` 结算；`scripts/hit_settle_csv.py` 增列 `hp_confirmed/settled/positive/aggregate/pending_count`。
+- **反馈 #3（2026-12-24）**：`hit-settle-log` 改为短格式 `settle_v17 [29 字段]`（约 145–180 字节，低于宿主 `rm.log` 单条 500 字符上限；旧 `settle {...}` 仍可被 CSV 读取）；`scripts/hit_settle_csv.py` 对截断/字段数不对的命中行打印 `Skipped N incomplete or invalid hit-settle records` 并返回 1，不再静默丢行。`hit_index` 在交错攻击下按实例保留计数（A 先中 X 再中 Y，期间 B 接触 X，A 对 Y 仍 `idx=2`）。
 - 注意：`damage` 与实际 `hp_loss` 在过量/格挡/合并时可能不同；归属多笔/同帧多笔用 `aggregate`；`hp_known` 表示 HP 地址可读，`hp_confirmed` 表示 AFTER 已实测前后值；真实战斗 23 窗口/CSV 对照与 HP 偏移仍需真机验证（外部/项目方）。
 
 

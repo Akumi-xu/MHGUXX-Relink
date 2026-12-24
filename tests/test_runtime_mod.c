@@ -2730,6 +2730,38 @@ static void test_manifest_and_optin(void) {
     stop();
 }
 
+// Feedback #3 issue 1: one attack instance hits X then Y; another instance contacts X before the first settles on Y.
+// No target has more than one pending record, yet A's second hit on Y must keep inst=1 idx=2 (not restart at 1).
+static void test_interleaved_hit_index(void) {
+    printf("\n== P5 hit index: interleaved attacks keep per-instance hit_index ==\n");
+    const char *ids[] = {"hit-attr-test"};
+    const uint32_t a = 0x12008C00u, b = 0x12008D00u, x = 0x12006000u, y = 0x1200B000u;
+    for (int order = 0; order < 3; ++order) {
+        start(ids, 1);
+        hit_fake_setup(a, 90);
+        hit_fake_setup(b, 91);
+        ST32(y + 0x1428, 0x1200C000);
+        ST16(0x1200C000 + 0x1b6, 4321);
+        ST32(0x1200C000 + 0x370, 100);
+        ST32(0x1200C000 + 0x374, 100);
+        hit_call(0, a, x);
+        hit_fake_settle_at(x, NULL);
+        CHECK(strstr(g_notice_text, " inst=1 idx=1 ") != NULL);
+        hit_call(0, a, y);
+        if (order != 0) hit_call(0, b, x);
+        if (order == 2) hit_fake_settle_at(x, NULL);
+        g_notify_count = 0;
+        g_notice_text[0] = 0;
+        hit_fake_settle_at(y, NULL);
+        printf("interleaved order=%d A-Y: %s (expected inst=1 idx=2)\n", order, g_notice_text);
+        CHECK(g_notify_count == 1 && !strncmp(g_notice_text, "matched ", 8));
+        CHECK(strstr(g_notice_text, " inst=1 idx=2 ") != NULL);
+        if (order == 0) hit_call(0, b, x);
+        if (order != 2) hit_fake_settle_at(x, NULL);
+        stop();
+    }
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     snprintf(g_mods, sizeof g_mods, "%s", argc > 1 ? argv[1] : "obj/runtime-mod-test/mods");
@@ -2866,6 +2898,7 @@ int main(int argc, char **argv) {
     test_hit_context_backends();
     test_hit_attribution();
     test_hit_apply_edges();
+    test_interleaved_hit_index();
     test_content_name_override();
     test_model_points();
     test_icon_hook();
