@@ -1,0 +1,3 @@
+[23:33:11.611] [rm:style-probe] style-probe: initial kind=14 id=0x67 class=7 style=0 rec=0x199b210c
+[23:33:11.611] [rm:style-probe] style-probe: write 3 ok=true err=nil
+[23:33:11.611] [rm:style-probe] style-probe: readback style=3

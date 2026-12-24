@@ -212,7 +212,7 @@
 - `runtime/mod_native.h`：`RM_NATIVE_ABI_MIN/MAX`、`RM_HOST_HAS_FIELD`、`rmod_abi_min/max` 导出约定（v17 布局未变）。
 - `runtime/runtime_mod.c`：v17(992B)/v13(944B) 兼容视图；`mod.ini native_abi_min/max` 或导出声明范围；未声明默认 v17→v13 回退；
   无交集明确报错；日志 `[rm] <id>: native ABI vN (size=...)`。夹具 `tests/native_abi_mod.c`；实机 run78/79 验证 5 loaded/1 failed；
-  `make ci` 601 checks、valgrind 521/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
+  `make ci` 607 checks、valgrind 527/0。`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 已更新为“政策 + 已实现”。
 
 ## PR #5 合并 + 回退安全守卫（2026-12-24）
 
@@ -224,7 +224,7 @@
 - 回应 PR 提出的 v17→v13 回退重复注册风险：`init_native` 增加 **注册状态守卫**（`native_registration_count`）：失败尝试若新增
   hooks/events/settings/panels/patches/insns/conflicts/guest_alloc，**不再回退**，返回
   `init failed after registering host state; not retrying older ABI ...`；只有干净失败才回退 v13。新增 mode 113 夹具
-  （未声明、v17 上先注册 event 再失败）验证不回退/无回调；`make ci` **601 checks** 双后端、valgrind **521/0**。
+  （未声明、v17 上先注册 event 再失败）验证不回退/无回调；`make ci` **607 checks** 双后端、valgrind **527/0**。
 
 ## PR #6/#7/#8 合并（2026-12-24，ABI 能力扩展第一批）
 
@@ -238,7 +238,7 @@
   U32/F32/F64，最多 32 参数；r0–r3、s0–s15、双精度对齐、空槽回填、栈溢出参数、调用后恢复栈字；旧 `guest_call`/
   `guest_call_fp` 不变；仅返回 r0，多浮点输出后续复用）。
 - 合并冲突已解决（Makefile 夹具/链接参数、`tools/check_host_symbols.py` 导出清单、对 ABI 政策/测试的并列追加）。
-  `make ci` **601 checks** 双后端、valgrind **521/0**；`tools/check_host_symbols.py` 导出清单现含 20 项
+  `make ci` **607 checks** 双后端、valgrind **527/0**；`tools/check_host_symbols.py` 导出清单现含 20 项
   （runtime_mods_*×3、rm_native_call_origin、rm_native_guest_call_ex、f32/f64×4、hle×2、ldn_scan_snapshot 等）。
   这批能力全部是独立导出，**未改 `RmHostApi` v17 布局**（Anime Toon/Eden 等不受影响）。
 
@@ -247,12 +247,12 @@
 - **PR #9**（`69dadd7` → merge `e1210d0`）：`rm_native_guest_call_fp_ex` 返回最多 4 个 VFP 浮点/双精度值（复用 typed guest
   call，不重复调用目标，旧 `guest_call_fp` 不变）；并合入其最新分支 `f473d56` 的 active native HLE 回调支持：在
   `g_native_running == NULL` 的游戏线程 HLE 回调中，仅当传入的 `api` 精确等于某个 active native mod 的 `native_api`
-  时才允许 typed guest call；RM 调度中仍要求 `g_native_running->native_api == api`。`make ci` **601 checks**、valgrind **521/0**；
+  时才允许 typed guest call；RM 调度中仍要求 `g_native_running->native_api == api`。`make ci` **607 checks**、valgrind **527/0**；
   导出守卫含 `rm_native_guest_call_fp_ex`（21 项导出）。
 - **M4-3 交接给 PR 作者 Akumi-xu**：仓库 issues 已关闭，改为在 PR #9 评论区发布交接说明；新增
   `docs/M4-3-ICON-HANDOFF.md`（现象/证据/已排除路径/验收标准/建议切入点）与 `docs/evidence/m4-3/` 四张对比截图
   （LS 基线、GS 基线、f_c4fb58 remap 无效、GS kind7 自定义数值 777），并列出可复用探针与约束（不改 v17、不打包外部模组、
-  不碰真实存档、保持 601 checks/CI）。等待作者响应/分支。
+  不碰真实存档、保持 607 checks/CI）。等待作者响应/分支。
 
 ## 合并 PR #4 + 同步上游 0.24.x（2026-12-24）
 
@@ -268,7 +268,7 @@
   - `runtime/romfs.h`：保留我方 `romfs_list_count/at` + 上游 `romfs_file_info`；
   - `runtime/nvn/vulkan/exec.c`：合并上游 `marker_3d`/超宽 HUD 分组与 touch HUD 手动 placement/anchor 逻辑；
   - `runtime/nvn/cmdbuf.c` 自动合并（上游 frame_report + 我方 VB 影子/draw trace）。
-- 验证：`make -j8` build 通过；`make ci` **601 checks** 双后端；`test-touch` 6991、`test-touch-hud`、`test-settings-panel`、
+- 验证：`make -j8` build 通过；`make ci` **607 checks** 双后端；`test-touch` 6991、`test-touch-hud`、`test-settings-panel`、
   `test-actions` 2,983,469、`test-driver-recovery` 通过；真实游戏 run89（`nvn-read`）上游合并后仍正常：
   `elements-basevertex count=106 ib=0x6fea0268 vb=8`、索引/顶点读取 + 安全同字节写均成功（M5-4 不受影响）。
 - 分支 `backup/pre-upstream-0.24.1` 保留同步前状态；Windows run `51605038355` / Ubuntu `51605030241` 进行中。
@@ -301,5 +301,35 @@
   `dispatch.c` 在 HLE 槽之前识别回调入口；`RmGuestFrame` 暴露 r0..r3/SP/LR/entry；返回 `RM_GUEST_RETURN` 或
   `RM_GUEST_ORIGINAL`（转发 `spec->original` 注册原函数）；owner 在 init 失败/shutdown 清除，槽不回收（防旧 guest 指针调错 mod）；
   `native_registration_count` 计入 guest 槽（回退守卫）。
-- 合并全部无冲突（`git merge` 自动），`make ci` **601 checks** 双后端、valgrind **521/0**、`make -j8` 通过；
+- 合并全部无冲突（`git merge` 自动），`make ci` **607 checks** 双后端、valgrind **527/0**、`make -j8` 通过；
   `tools/check_host_symbols.py` 导出清单现 24 项（新增 call_arm/hud_add/guest_callback_add）；Windows run 已触发。
+
+## 注册表与管理层规范（2026-12-24，参考 super-wzk/mhgu-mods 新版本）
+
+- **源码审阅**：super-wzk/mhgu-mods 更新到 `92d9118`（统一高编号原生武器与独立武器的全局 `EquipmentId` 256–65535 / 实例管理、
+  高编号原生沿用 GU 类别图标表 `0x0162E7DC` / `0x560C5C`、V2/V3 存档；`57538a3` 新增“褪色者/碎星大剑”独立类型示例；
+  `4914d60` 统一猎人攻击结算生命周期；`003fd1e` 文档清理/旧接口移除）。另审阅 Rise-Style 三作（完整风格=插件+ARC+动作/菜单/
+  狩技/设置）、Free-Transmog、Rise-Sharpness-HUD、Seikret、外观工具、mhgu-mod-port SKILL。
+- **设计/规范**：新增 `docs/RUNTIME-MODS-REGISTRY.md`（参考源码结论、Minecraft 注册表对照、注册项清单、ID/生命周期/资源/API/
+  实机证据/限制/路线图）与 `docs/RUNTIME-MODS-MOD-SPEC.md`（模组制作规范清单）。
+- **实现**：新增 `sdk/runtime-mod/lib/registry.lua`（命名空间 ID、类型化注册表、重复/未知字段校验、数值 ID 分配、
+  `resolve/run_ready/freeze` 生命周期）与 `lib/mhgu.lua`（声明式 `style/weapon/setting/hud/define` + `finalize`）：
+  - 武器：`name/description/locale`、`kind/class`、`base_id`、`data_id` 自动/显式分配、`stats/levels`、`icon` 自动规范化与
+    图标钩子、`model_id/patches`、`style` 绑定、`obtain` 元数据、`hooks`；内部调用 `content.register_weapon`。
+  - 风格：`name/description/manual`、`base` 原生风格 0–5（guild/striker/alchemy/aerial/adept/valor）、`apply`、`kinds/weapons`、
+    `art_slots/arts`（元数据）、`gauge`（自动 HUD 分段条）、`commands`（按键边沿/按住→回调）、
+    `on_frame/on_hit/on_equip/on_unequip`；装备时 patch hunter record `+0x4d9`，卸下/换武器/切记录自动恢复；`custom=true`
+    明确拒绝（完整自定义招式/风格属 native/Forge 风格引擎）。
+  - 通用：`setting` 自动注册 `rm.setting_*`；`hud` 自动 `rm.ui_panel(..., {hud=true})`；`recipe/item/equipment/effect/trait/
+    monster/quest/map/locale/asset/command` 为校验过的元数据注册项（不假装修复原生表/菜单）。
+- **示例**：`sdk/runtime-mod/examples/regdemo/`（`lib/{content,registry,mhgu}.lua`、`romfs/nativeNX/GUI/regdemo/icon.tex`、
+  武器+风格+gauge+setting+自动装备/恢复）。
+- **测试**：`tests/test_runtime_mod.c::test_mhgu_registry`（`registry-test` 合法声明/自动 ID/风格解析/setting/非法命名空间 pcall；
+  `registry-bad` 未知风格引用必须失败）→ `make ci` **607 checks** 双后端；valgrind **527/0**；`rmod_check examples/regdemo` 0/0。
+- **实机**：run99（`record+0x4d9` 0→3 读回 3）；run105（精确使用 `examples/regdemo`）：装备前 `style=0 id=0x67` → `equip ok` →
+  `style activated 0->5`、`on_frame` 读回 `style=5`、custom stats rows 876×3、clone 0x7f31；装备详情弹窗+右侧列表显示自定义
+  checker 图标/注册测试太刀/LV3/777/25%/+88/2 孔；`mhgu.unequip` 后 `deactivated (base style 5 restored)`、3 帧后
+  `style=0 id=0x67`。证据 `docs/evidence/registry/run105-regdemo-exact.png`、`run105-log.txt`、`run99-style-readback.txt`。
+- **诚实边界**：游戏 `shot` 不含 ImGui overlay，gauge HUD 只验证到创建成功（handle=1）；原生 base 风格的具体招式行为未逐招验证
+  （仅字节读回/恢复/UI 无崩溃）；`on_hit` 修改结算、`obtain/recipe` UI 注入、完整风格/狩技/动作/控制器/联机回放、道具/防具/怪物/
+  任务/地图注册、游戏语言表均属 native/Forge 路线，已在规范中列明。

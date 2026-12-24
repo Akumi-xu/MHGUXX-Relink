@@ -797,6 +797,27 @@ static const char *LUA_CONTENT_NAME =
     "  rm.call_set_result(call, 1)\n"
     "end)\n";
 
+static const char *LUA_MHGU_REGISTRY =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "local content = mhgu.content\n"
+    "local ok, err = pcall(function() mhgu.weapon('nocolon', {name='x', kind=7}) end)\n"
+    "if ok or not tostring(err):find('invalid namespaced id') then error('bad id accepted: '..tostring(err)) end\n"
+    "mhgu.style('regtest:valor', { name='Valor Test', base='valor', apply=false, kinds={'gs'}, art_slots=3 })\n"
+    "local w = mhgu.weapon('regtest:blade', { name={zh='注册大剑', en='Registry Blade'}, class='gs', data_id=0x7f21, stats={attack=777, defense=88, affinity=25, slots=2, kire_type=135, kire_level=10}, style='regtest:valor', obtain={box=true} })\n"
+    "mhgu.setting('regtest:flag', {type='bool', page='mods', label='Flag', default=true})\n"
+    "if mhgu.finalize() ~= mhgu then error('finalize did not return module') end\n"
+    "local e = mhgu.get('weapon','regtest:blade')\n"
+    "if not e or e.values.piece_id ~= 0x7f21 or not e.reg or e.reg.id ~= 0x7f21 then error('entry/reg mismatch') end\n"
+    "local s = mhgu.get('style','regtest:valor')\n"
+    "if not s or s.values.base_index ~= 5 then error('style base mismatch: '..tostring(s and s.values.base_index)) end\n"
+    "local p = content.local_player(); if p == nil then error('no fake local player') end\n"
+    "rm.notify('regtest', string.format('ok w=%d s=%d style=%d id=0x%x', #mhgu.entries('weapon'), #mhgu.entries('style'), s.values.base_index, e.values.piece_id))\n";
+
+static const char *LUA_MHGU_BAD =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('bad:blade', {name='Bad', kind=7, style='bad:nope'})\n"
+    "mhgu.finalize()\n";
+
 static const char *LUA_CONTENT_STATS =
     "local content = assert(load(rm.asset_read('lib/content.lua')))()\n"
     "local s, err = content.weapon_stats(14, 1, 2)\n"
@@ -2110,6 +2131,23 @@ static void test_content_api(void) {
     CHECK(LD16(0x12003018 + 6) == 1u);
 }
 
+static void test_mhgu_registry(void) {
+    printf("\n== mhgu registration facade: namespaced weapon/style/setting + validation + fail-fast ==\n");
+    setup_fake_player();
+    g_notify_count = 0;
+    const char *ids[] = {"registry-test", "registry-bad"};
+    start(ids, 2);
+    printf("registry: loaded=%d failed=%d err=%s notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1);
+    CHECK(runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "style 'bad:nope' is not registered") != NULL);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "regtest"));
+    CHECK(!strcmp(g_notice_text, "ok w=1 s=1 style=5 id=0x7f21"));
+    CHECK(runtime_mods_error_count("registry-test") == 0);
+    stop();
+}
+
 static void test_guest_callback(void) {
 #ifdef _WIN32
     mod("native-test", "kind=native\nnative=callback.dll\nnative_abi_min=17\n", "");
@@ -3102,6 +3140,8 @@ int main(int argc, char **argv) {
     mod("nvn-draw-test", "", LUA_NVN_DRAW);
     mod("content-stats-test", "", LUA_CONTENT_STATS);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
+    mod("registry-test", "", LUA_MHGU_REGISTRY);
+    mod("registry-bad", "", LUA_MHGU_BAD);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3119,6 +3159,12 @@ int main(int argc, char **argv) {
     put_file("model-point-test/lib/model.lua", "sdk/runtime-mod/lib/model.lua");
     put_file("content-stats-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("content-slot-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-test/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-test/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3157,6 +3203,7 @@ int main(int argc, char **argv) {
     test_interleaved_hit_index();
     test_content_name_override();
     test_content_weapon_stats();
+    test_mhgu_registry();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();

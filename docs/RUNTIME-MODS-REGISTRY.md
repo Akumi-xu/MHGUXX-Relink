@@ -1,0 +1,287 @@
+# Runtime Mods 注册规范：武器注册、风格注册与通用注册项
+
+> 面向模组作者与后续 native/Forge 集成的设计 + 现行实现（`sdk/runtime-mod/lib/registry.lua`、`mhgu.lua`）。
+> 目标：把“注册（registration）”变成**声明式、可校验、有生命周期、可组合**的模组开发入口，而不是每个模组
+> 自己重复写钩子、克隆、补丁、图标、HUD 和存档流程。本文先说清楚参考模组和 Minecraft 的做法，再给出
+> MHGUXX-Relink 的注册表清单、规范与 API。
+
+## 1. 参考模组审阅结论（用户提供的源码）
+
+### 1.1 `super-wzk/mhgu-mods`（更新至 `92d9118`）
+
+Rust 编写的 Forge/NRO 内容 SDK（`crates/mhgu-sdk` + `plugins/mhgu-sdk-runtime`），目前最完整的 MHGU 模组
+注册体系，值得直接借鉴：
+
+| 注册/服务 | 作用 | 关键约定 |
+| --- | --- | --- |
+| `WeaponRegistry` / `WPN9` | 注册独立武器类型、风格、图标、装备条目、等级、模型、商店/工房/强化/派生 | `Weapon { id, ranged, icon }`；`Style` 与武器类型绑定；`register_icon(slot, path)` 把 128–255 私有槽绑定到独立 64×64 GU TEX；`register_equipment(&Equipment, &[Level], name, desc, model)` |
+| `StyleRegistry` / `StyleRegistryV4` | 注册风格、动作、控制器、规则、HUD、预载、联机回放 | `Style { id(10..65535), weapon, art_slots, actions, commands, guard, rules, ... }`；`when_ready` 回调节点；独立控制组/动作组槽位、风格 ID 写存档并联网 |
+| `EquipmentManager` / `EQM1` | 装备实例、原生行/高编号原生武器、防具/护石、特效/词条模板、预设、商店/工房交易 | 全局 `EquipmentId`：`0..255` 给原生低编号行，`256..65535` 给独立武器与高编号原生武器，同号只能登记一次；模型号自动分配（`w14` 150 起，其余 200 起，防具 800 起）；`StoredWeapon` 按实例保存等级/珠子/弩配件/猎虫（V2/V3 存档） |
+| `ItemRegistry` / `ITM1`、`IMS1` | 追加式自定义道具/素材、多语言名称/说明、图标、堆叠、箱/袋侧车 | 道具 ID 高编号写角色侧车；不覆盖原生行 |
+| Monster / Quest / Map 注册 | 自定义怪物/变种、任务、报酬、地图、场景 | 独立物种/任务 ID 与资源归档；任务 ID `>= 10000000`；与原生回退隔离 |
+| 内容编号规范（`docs/content-ids.md`） | 保护 GU 原生编号；给风格、动作、控制器、地图、任务、物种、道具、装备划段 | “保留 GU 受保护编号和已发布内容的身份”；新运行时必须能拒绝旧号段/冲突；有 `verify_*` 回归脚本 |
+| 数据驱动清单 + 代码描述符 | 装备/道具/任务/地图走 JSON 清单；武器类型、风格、控制器、回调走 Rust 插件 | 清单先静态校验（字段、引用、ID、资源），插件在 `when_ready` 注册一次；SDK 无内容时完全走 GU 原生行为 |
+
+**最新版本（`92d9118`/`57538a3`/`4914d60`/`003fd1e`）新增的、与本规范直接相关的变化：**
+
+- **统一高编号原生武器与独立武器的装备管理**：原生武器的低编号（`≤255`）仍追加 GU 表；高编号（`256..65535`）
+  与独立武器共用全局 `EquipmentId` 注册表和实例模型；同号只能登记一次；原生类别仍只用 `0..255` 的 `mNo`/派生槽；
+  高编号原生武器支持自动模型号、装备箱/工房/强化/派生/名片/联机资料，以及弩改装/猎虫参数（存档 V3）。
+- **图标规则**：高编号原生武器沿用 GU 同类武器图标——按类别 `7 + kind` 查 GU 图标表 `0x0162E7DC`（与原版
+  `0x560C5C` 一致）；装备箱/商店/工房/强化派生列表共用查到的图集 0 槽位；独立武器沿用各自登记的图标
+  （64×64 TEX，私有槽 128–255）。这解释了为什么“图标绑定武器类型”：原生/高编号原生绑定的是**类别**，
+  独立类型绑定的是 `Weapon.icon`。
+- **“褪色者 / 碎星大剑”独立武器示例**（`plugins/tarnished`）：自定义类型 + 3 狩技槽 + 多把独立装备 + 自定义
+  动作/战技/连段 + 图标 `GUI\er_tarnished\icon` + 商店/工房/强化；注册顺序为 `equipment::register()`（特效/词条模板）→
+  `register_icon` → `register(&Weapon, &Style, ...)` → 装备清单 → 交易/配方 → 动作/资源组件。
+- **统一猎人攻击结算生命周期**（`4914d60`，`crates/mhgu-sdk/docs/combat.md`）：把命中/受击/部位/词条/动作事件
+  收敛到统一生命周期；内容插件通过声明式规则和回调参与，而不是各自复制结算入口。提示：风格/词条类的“注册”
+  应当尽量声明规则与回调，而不是直接改共享结算函数。
+- 文档清理（`003fd1e`）：`docs/porting/*`、`docs/design/*`、SDK 文档成为规范入口；旧怪物接口被移除，体现
+  “注册表要能演进/废弃旧入口”的 ABI 思路。
+
+### 1.2 其它模组源码
+
+- **Rise-Style Charge Blade / Switch Axe / Long Sword（Akumi-xu）**：风格（“凌光风格/崛起风格”）是**重型内容**：
+  不仅是一个名字，而是一整套动作/输入派生/移动/音效/特效/狩技/替换技/设置/猎人笔记，需要 NRO 插件 + ARC 差分合并 +
+  菜单/风格列表/动作表/狩技（`style.c`、`refmap`、`build_*.py`、`package_*.py` 等）。这验证了两点：
+  1. **风格注册 ≠ 只写一个描述符**；完整的自定义动作/风格引擎应作为 native/Forge 能力或未来 native 风格注册表；
+  2. 风格注册必须有**明确的玩家可见入口**（装备箱风格列表/狩技界面/手册）和**可卸载/恢复原生**的边界。
+- **Free-Transmog**：外观预设/配色按角色保存、可扩展预设组、旧预设兼容、“卸载前先解除原生幻化”；对应
+  “注册项要有持久化身份与卸载清理”。
+- **Rise-Sharpness-HUD**：HUD 资源/插件覆盖；对应 HUD/资源类注册与冲突（同一 HUD 只能一个覆盖）。
+- **Seikret、外观工具 12.3、LS Stride 等**：分别是坐骑/动作资源、ARC 资源/改名工具、单点钩子；说明除“内容注册”外，
+  还有**资源/工具类**和**轻量钩子类**模组，不应被重型注册表强迫改造。
+- **`mhgu-mod-port` SKILL**：强调“先确认范围/底包/GU 可复用项；逐招验收；保留原生回退；工具/资源/实机证据分开”；
+  注册规范也应输出可验证的声明（ID、动作、资源、验收项），而非隐藏副作用。
+
+## 2. Minecraft 模组注册表对照
+
+Minecraft（Java 版 Forge/NeoForge/Fabric）把“注册”作为模组与游戏引擎的正式契约：
+
+- **命名空间 `ResourceLocation` / `Identifier`**：所有注册项都有 `namespace:path`，模组默认命名空间就是 mod id；
+  同名注册项不能重复注册，注册表在所有模组加载完成后冻结（`Registry` 冻结；Forge 用 `RegisterEvent` /
+  `DeferredRegister`，Fabric 用 `Registry.register`）。
+- **类型化注册表**：物品 `ITEM`、方块 `BLOCK`、方块实体 `BLOCK_ENTITY_TYPE`、实体 `ENTITY_TYPE`、菜单 `MENU`、
+  配方序列化器/类型 `RECIPE_SERIALIZER`/`RECIPE_TYPE`、战利品表 `LOOT_TABLE`、附魔/药水/状态效果
+  `ENCHANTMENT`/`POTION`/`MOB_EFFECT`、属性 `ATTRIBUTE`、粒子/声音、创造模式标签页 `CREATIVE_MODE_TAB`、
+  数据包注册表（生物群系/结构/维度/画/伤害类型/结构处理器等）。
+- **生命周期**：mod 构造期只登记 `DeferredRegister`；`RegisterEvent` 把延迟项填进注册表；随后 `commonSetup`/
+  `FMLCommonSetupEvent` 做跨引用与运行期初始化；客户端 `clientSetup`；数据包重载（`AddReloadListenerEvent`/
+  `SimpleJsonResourceReloadListener`）处理数据驱动注册表；注册表冻结后不允许再注册。
+- **标签/数据生成**：`TagKey` 给注册项分组（工具类型、可生产配方、可接受附魔等）；`DataGenerator` 生成配方/战利品/
+  标签/模型/语言文件；`assets/<namespace>/...`、`data/<namespace>/...` 与代码注册一一对应。
+- **可组合的注册项**：一个物品通常同时登记 item、creative tab（分组）、recipe（数据）、loot table（数据）、
+  语言键、模型/贴图；方块还有 block、block item、block entity、渲染类型等。模组作者只写声明，引擎负责注册/校验/
+  客户端资源/网络同步。
+- **创造模式标签页（“物品栏”）**：它是**分组/导航**注册，不改变物品本体身份；对应 MHGU 的商店/工房/装备箱分类、
+  武器类别（GS/LS/…）与“获取方式”；应作为“获取/展示分组”声明，而不是把每件武器硬编码到某个菜单。
+
+## 3. MHGUXX-Relink 的注册模型
+
+MHGU 没有引擎级通用注册表，但 Runtime Mods 已有可复用宿主原语（武器 lookup 克隆、图标 sprite/descriptor、模型/骨骼、
+输入、HUD/UI、设置、存档、native ABI、ARM detour）。因此采用**声明式 facade + 宿主应用器**：
+
+```
+模组 main.lua
+  ├─ mhgu.style("ns:id", {...})      ─┐
+  ├─ mhgu.weapon("ns:id", {...})     ─┼─> Registry (lib/registry.lua)
+  ├─ mhgu.setting/hud/...            ─┘      │
+  └─ mhgu.finalize()                          ▼
+        ① validate/resolve（纯校验、跨引用、数字 ID 分配、聚合报错）
+        ② apply（style: HUD/回调/原生 base style；weapon: content.register_weapon+图标；
+                 setting/hud: rm.setting_*/rm.ui_panel；安装 game.update/game.hit 运行时钩子）
+        ③ ready hooks（可安全使用已应用句柄）
+        ④ freeze（之后 define 报错）
+```
+
+- **一个模组一个 Lua 状态**：当前 `registry.lua` 是 mod 本地注册表；跨模组的全局数字 ID/命名空间冲突由宿主
+  （hook 优先级、`record_conflict`、patch 冲突、导出/设置 ID）兜底。未来 native 装备管理器/全局注册表落地时，
+  可把同一份 `mhgu.*` 声明翻译成 native 注册；作者 API 不变。
+- **失败即失败（fail fast）**：重复 ID、非法命名空间、未知字段、非法数值、未知风格引用、风格/武器类别不匹配、
+  自定义动作风格（`custom=true`）等都在 `finalize()` 抛出聚合错误；模组加载失败，宿主回滚该模组。
+- **模组编号即命名空间**：`mod.ini` 的 `id` 应等于命名空间（示例 `regdemo`），条目 ID 形如 `regdemo:rune_ls`。
+
+### 3.1 为什么是这些注册项（“常用东西都封装好”）
+
+按“MC 注册项 → MHGU 对应物 → 宿主现状”列出应封装的清单：
+
+| MC 概念 | MHGU 对应物 | Runtime Mods 状态 |
+| --- | --- | --- |
+| `ITEM` / 物品栏 tab | 武器条目 + 获取方式（箱/商店/工房/强化/派生） | **weapon 已实现**（数据/名称/等级/图标/模型/风格/obtain 元数据）；商店/工房/箱 UI 注入尚未由 Lua 宿主实现 |
+| `BLOCK` / block entity | 防具系列/护石/装饰品、装备实例 | 元数据 `equipment` 已校验；native/Forge 装备管理器路线（见 super-wzk） |
+| 附魔/效果/属性 | 武器/防具效果、词条、技能、风格规则 | `effect`/`trait` 元数据；Lua 侧可用 `game.hit`/`on_hit` 等回调做轻量逻辑；完整词条生命周期属 native |
+| 实体/生物 | 怪物/变种、随从/坐骑外观 | `monster` 元数据；native/Forge 注册 |
+| 配方/战利品表 | 商店购买、工房生产、强化、派生、素材 | `recipe` 元数据 + `weapon.obtain`；宿主交易表注入属 native（super-wzk `trade::register_*` 路线） |
+| 创造模式标签页 | 武器类别/商店分类/装备箱顺序 | weapon 的 `class/kind`、`sort_id`、`obtain` 元数据；分类菜单注入属 native |
+| 数据包/标签 | 任务/地图/素材池/风格适用类别 | `quest`/`map` 元数据；`style.kinds`/`style.weapons` 即过滤标签 |
+| 语言文件 | 武器/风格/设置/手册的多语言名称与说明 | `locale` 表 `{zh,en,ja,...}` + `mhgu.locale` 选择；`setting` 支持 `label_key/help_key`；游戏内语言表 native 路线 |
+| 资源包/模型/贴图 | 64×64 图标 TEX、模型 ARC、romfs overlay | weapon 的 `icon`（自动规范化 + 私有 descriptor 绑定）与 `model_id/patches`；资产放 `romfs/nativeNX/...` |
+| 配置 | F1 设置行/按键/选项持久化 | **setting 已实现**（自动调 `rm.setting_*`，配置写 `runtime_mods/<id>/config.ini`） |
+| HUD/UI | 风格槽 HUD、自定义覆盖层、页面 | **style.gauge / hud 已实现**（`rm.ui_panel` HUD）；`ui_page` 仍可直接用 `rm.*` |
+| 注册事件/生命周期 | `define → finalize → ready → frozen` | **已实现**；`on_ready` 在宿主应用之后执行 |
+| 数据驱动清单（JSON/RON） | 武器/风格/装备/交易/任务数据 | 规划：`mhgu` 可读取 `data/*.json` 并转成同一注册项；当前先 Lua 声明 |
+
+**实现优先级（本仓库落地策略）**
+
+- **P0（已做，Lua 宿主可用）**：`weapon`、`style`（原生基础风格 + 元数据 + gauge + commands + 回调）、`setting`、
+  `hud`、`locale`/文本解析、`icon` 自动绑定、`command`、`recipe/item/...` 元数据校验与保留。
+- **P1（下一步，需要宿主扩展）**：装备箱/商店/工房/强化/派生 UI 注入（`trade::register_*` 等价物）、保存式“进入装备箱”、
+  道具/素材注册、游戏语言表写入、武器列表/网格图标全覆盖（M4-3 剩余列表项）。
+- **P2（native ABI / Forge 风格引擎）**：完整自定义风格（动作/运动/控制器/联机回放/狩技表/风格列表）、
+  自定义怪物/任务/地图、词条生命周期、装备实例管理器。`super-wzk/mhgu-mods` 是 P2 的直接参考实现。
+
+## 4. 注册规范（模组作者必须遵守）
+
+1. **命名空间 ID**：`<mod-id>:<path>`，小写；`mod-id` = `mod.ini` 的 `id`；`path` 用 `[a-z0-9_./-]`；
+   长度 ≤96；发布后不要改 ID（存档/联机/引用会断）。同 kind 内 ID 唯一；重复注册直接失败。
+2. **数字 ID**：
+   - 自定义武器行 `data_id`（piece id）：`1..65535`，必须 ≠ `base_id`；推荐显式写 `0x7f00..0x7fff` 段（本层自动
+     从 `0x7f00` 起分配；未写 `data_id` 时自动分配）。不要占用 `0x0000..0x00ff` 原生行；与 super-wzk 新版的
+     全局 `EquipmentId` 256–65535 规则对齐时，`0x7f00` 仍落在合法全局段内，但接入 native 管理器前需查冲突。
+   - 风格：Lua 层用命名空间字符串；G U 原生风格索引 `0..5`（guild/striker/alchemy/aerial/adept/valor）；
+     自定义风格数字 ID `10..65535` 属 native 风格引擎保留段，Lua 层 `custom=true` 会明确拒绝并提示。
+   - 图标：每模组用独立 64×64 TEX 路径 `GUI\<namespace>\<name>`（放
+     `romfs/nativeNX/GUI/<namespace>/<name>.tex`）；私有槽 128–255 属 native 图标注册保留段（Lua 层按路径/descriptor 绑定，
+     不抢占数字槽）。
+   - 狩技/动作/控制器/任务/物种/道具编号：保留给 native/Forge 注册表；Lua 层元数据不得伪装成已生效 ID。
+3. **资产布局**：`mod.ini`、`main.lua`、`lib/{content,registry,mhgu}.lua`（整目录复制）、`assets/`（自定义 UI 贴图 PNG）、
+   `romfs/nativeNX/...`（图标 TEX、模型/ARC overlay）；不要内置/打包 Eden Browser、Anime Toon 等外部模组。
+4. **性能与副作用**：`finalize()` 之前只声明、不写 guest 内存/不装钩子；`apply` 由注册表统一做；模组失败时宿主回滚。
+   回调不要阻塞；背包/存档修改一律用托管 patch/API，并使用存档副本验证。
+5. **兼容与降级**：不破坏 `RmHostApi` v17、`RmHookFn`、`RmUiOps`；新宿主能力用独立导出或 Lua 内部实现；未知/缺失
+   原生数据时回退原版行为；风格 `base` 原生索引越界/未知会校验失败，`apply=false` 可只做元数据/回调。
+6. **文档/测试/证据同步**：每个注册项变更同时更新 README/本文档、示例、`rmod_check`、无头测试（`tests/test_runtime_mod.c`
+   的 `registry-test`/`registry-bad`）与实机日志/截图（save 副本；`docs/evidence/`）。
+
+## 5. API 速查（`lib/mhgu.lua`）
+
+```lua
+local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/content.lua + lib/registry.lua
+```
+
+### 5.1 `mhgu.style(id, def)`
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `name` | string / locale 表 | 必填；HUD/手册/日志显示 |
+| `description` / `manual` | string / locale 表 | 说明/操作手册；`mhgu.manual(id)` 可读取并附命令列表 |
+| `base` | `"guild"|"striker"|"alchemy"|"aerial"|"adept"|"valor"` 或 0–5 | 原生 GU 风格索引；装备该风格武器时写入 hunter record `+0x4d9`（托管 patch），卸下/换武器自动恢复 |
+| `apply` | bool（默认 `base~=nil`） | `false` = 只做元数据/回调/HUD，不改原生风格字节 |
+| `kinds` | 数组（kind 7–21 或别名） | 风格允许的武器类别；武器 `style` 绑定与 `style.weapons` 都校验 |
+| `weapons` | 数组（武器 ID） | 额外/显式绑定武器（与 weapon.style 可同时用；冲突会报错） |
+| `art_slots` / `arts` | 0–3 / table | 狩技槽与狩技元数据（当前仅元数据；狩技表写入属 native） |
+| `gauge` | `{x,y,w,h,segments=1..8,get=function() return cur,max[,segs] end,label,visible,color,bg,gap}` | 自动创建 `rm.ui_panel(..., {hud=true})` 分段 HUD；`get` 每帧绘制时调用 |
+| `commands` | `{ {id,buttons={"Pad X",...},handler=function(ctx),when=function(ctx),hold=false} }` | 每个游戏帧检测按键（默认 `input_pressed` 边沿；`hold=true` 用 `input_down`）；匹配则调用 `handler(ctx)` |
+| `on_frame` / `on_hit` / `on_equip` / `on_unequip` | function(ctx[, call]) | `on_frame` 每帧激活时；`on_hit` 为 `game.hit` AFTER 回调（可读 `ctx`/call 修改结果）；`on_equip/unequip` 在武器切换时 |
+| `custom` | 禁止 | 若 `true` 明确报错：自定义招式风格需 native/Forge 风格引擎（Rise-Style/super-wzk 路线） |
+
+`ctx` 字段：`frame, player, weapon, style, style_id, weapon_id, content, pressed(name), down(name), sticks(), frame_name()`。
+
+### 5.2 `mhgu.weapon(id, def)`
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `name` | string / locale 表 | 必填；原生名称覆盖（vtable+0xbc AFTER hook，已验证） |
+| `description` | string / locale 表 | 元数据（`mhgu.description(id)`）；原生说明覆盖待 native/后续（见限制） |
+| `kind` / `class` | 7–21 / 0–14 或别名 `gs,ls,hbg,lbg,gl,bow,cb` | 必填其一；`kind = 7 + class`（class 5 保留）；别名仅列已验证项；其余用数字 |
+| `base_id` | 1..65535（默认 1） | 克隆的底装 ID（同 kind）；高层显示/模型/图标以克隆为准 |
+| `data_id` / `piece_id` | 1..65535 | 自定义行号；省略则从 `0x7f00` 自动分配；必须 ≠ base_id |
+| `stats` / `levels` | 表 / 表数组 | 单 `stats` 按 base 等级数重复（GS/kind7 修复）；显式 `levels` 按给定行；可用键：`attack, defense, affinity, slots, kire_type, kire_level, element_value, element_value2, arc_shot`（范围校验） |
+| `icon` | string | `"icon"` → `GUI\<namespace>\icon`；或完整 nativeNX 无扩展名路径；64×64 TEX 放 `romfs/nativeNX/...`；自动安装详情/大预览/列表/队伍图标钩子 |
+| `model_id` | 0..65535 | 替换 entry+0x08 模型号（已有模型） |
+| `patches` | 数组 `{offset, u32/u16/u8/bytes}` | 克隆后的额外数据补丁 |
+| `layout` / `slot_size` / `size` | `"auto"|"direct"|"slot"` / 4..64 / 字节 | 覆盖底装 lookup 布局/克隆大小（默认 auto/8/0x200） |
+| `style` | 风格 ID | 绑定风格；必须在同模组内已注册（或先定义）；类别需匹配 |
+| `obtain` | `{box=true, shop={...}, forge={...}, upgrade={...}, derive={...}}` | 获取方式元数据；当前宿主交易/箱 UI 尚未消费（native 路线），存档可获取仍用 `scripts/real/save_custom_weapon.py` |
+| `hooks` | `{on_equip=fn(ctx), on_unequip=fn(ctx)}` | 武器级回调（与 style 回调同时可用） |
+| `rarity/price/sort_id/element/element2/slots/max_level/notes` | 元数据 | 供后续交易/UI/native 注册消费 |
+| `locale` | 表 | 文本备选（也可直接写 `{zh=...,en=...}`） |
+
+返回注册项 entry（`entry.id`, `entry.def`, `entry.values.{piece_id,kind,base_id,icon}`, `entry.reg`（finalize 后））。
+
+### 5.3 `mhgu.setting(id, def)` / `mhgu.hud(id, def)`
+
+- `setting`：`type` = `bool|int|float|text|choice|action`；`page`（默认 `"mods"`）、`key`、`label`、`help`、`default`、
+  `min/max/step`、`choices`、`fn`（action）、`label_key/help_key`；`finalize()` 时自动调用对应 `rm.setting_*`。
+- `hud`：`draw(ctx)` 必填（在 `rm.ui_panel` HUD 内用 `rm.ui_*` 画）；`x,y,w,h`、`label`、`visible`。
+
+### 5.4 生命周期/其它
+
+- `mhgu.define(kind, id, def)`：通用入口；`recipe/item/equipment/effect/trait/monster/quest/map/locale/asset/command`
+  当前作为**校验过的元数据注册项**保存（`mhgu.get/entries`）；不会假装修复原生表/菜单。`command` 的 `buttons/handler`
+  供以后接入统一命令层；目前风格动画/动作请用 `style.commands` 或自己的 `rm.hook`。
+- `mhgu.finalize()`：校验 → 应用 → `on_ready` → 冻结；返回 `mhgu`；之后 `mhgu.define/weapon/style` 报错。
+- `mhgu.equip(id[, opts])` / `mhgu.unequip([id])` / `mhgu.equipped()`；`mhgu.get/entries/weapon_entry/style_entry`；
+  `mhgu.description(id)`、`mhgu.manual(id)`、`mhgu.set_locale("en"|"zh"|...)`、`mhgu.text(v)`。
+- 直接低层 `content.register_weapon` 仍可用；`mhgu` 是声明式简化层。
+
+## 6. 最小完整示例（`sdk/runtime-mod/examples/regdemo`）
+
+```lua
+local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()
+mhgu.style("regdemo:valor_ls", {
+    name = "勇气测试风格", base = "valor", kinds = { "ls" }, art_slots = 3,
+    gauge = { x = 900, y = 96, w = 150, h = 10, segments = 3, color = 0xFFD070FF, bg = 0x223344FF,
+              get = function() return gauge, 30, 3 end },
+    commands = { { id = "x", buttons = { "Pad X" }, handler = function(ctx) rm.log("info", "Pad X") end } },
+    on_frame = function() gauge = (gauge + 1) % 31 end,
+})
+mhgu.weapon("regdemo:rune_ls", {
+    name = { zh = "注册测试太刀", en = "Registry Test Long Sword" },
+    class = "ls", base_id = 0x67, data_id = 0x7f31,
+    stats = { attack = 777, defense = 88, affinity = 25, slots = 2, kire_type = 135, kire_level = 10 },
+    icon = "icon", style = "regdemo:valor_ls",
+    obtain = { box = true, shop = { price = 58000 }, forge = { materials = { { item = 100, qty = 3 } } } },
+})
+mhgu.setting("regdemo:show_gauge", { type = "bool", page = "mods", label = "Show registry gauge", default = true })
+mhgu.finalize()
+```
+
+完整可运行示例见 `sdk/runtime-mod/examples/regdemo/`（含 `lib/`、`romfs/nativeNX/GUI/regdemo/icon.tex`、README）。
+
+## 7. 实机与无头验证（2026-12-24）
+
+- **无头**：`tests/test_runtime_mod.c::test_mhgu_registry` 写入 `registry-test`（合法声明 + 自动/显式 ID + 风格解析 +
+  setting + 非法命名空间 pcall 检查）与 `registry-bad`（未知风格引用 → 失败）；断言 loaded=1/failed=1、失败原因含
+  `style 'bad:nope' is not registered`、通知 `ok w=1 s=1 style=5 id=0x7f21`、0 运行时错误。`make ci` 通过
+  （当前 607 checks 双后端）。
+- **原生风格字节**：run99 只读/写入 `record+0x4d9`：初始 `style=0`（Guild）写 3 → 读回 3
+  （`docs/evidence/registry/run99-style-readback.txt`）。
+- **完整注册表示例**（run105，精确使用 `examples/regdemo`；save 副本 + `MHGU_QUICKHUNT=101`）：
+  - 装备前：`kind=14 id=0x67 style=0`；`equip ok=true`；
+  - `mhgu: style regdemo:valor_ls activated ... (record=0x199b210c base style 0 -> 5)`；`on_frame` 读回 `style=5`；
+  - `content: custom stats level rows at 876 count 3 for kind 14` + `cloned base weapon kind=14 -> mod id 0x7f31`；
+  - 装备详情弹窗 + 右侧装备详情列表显示自定义 checker 图标、`注册测试太刀`、LV3、攻击 777、会心 25%、防御 +88、2 孔；
+  - 约 50s 后 `mhgu.unequip`：`deactivated (base style 5 restored)`，3 帧后读回 `style=0 id=0x67`。
+  - 证据：`docs/evidence/registry/run105-regdemo-exact.png`、`run105-log.txt`。
+- **HUD gauge**：`mhgu: gauge HUD panel for regdemo:valor_ls handle=1` 已创建（`rm.ui_panel(..., {hud=true})`）；
+  游戏 `shot` 只截游戏画面、不含 ImGui overlay，所以截图里看不到 gauge；HUD 面板本体由既有 `hud-panel` 示例验证。
+  若需 overlay 截图，可用桌面级抓屏（X11 `import`/Wayland）另测。
+- 原生风格字节**行为**（例如 Valor 的招式差异）尚未逐招实机验证；当前只验证了写入/读回/恢复和 UI/无崩溃。对需要
+  严格动作验证的风格请设 `apply=false` 并走 native/Forge 风格引擎。
+
+## 8. 已知限制与路线图
+
+1. **自定义招式风格**（Rise-Style / super-wzk `Style.actions/commands/controllers`）不在 Lua 层范围：`custom=true` 会
+   报错。Lua `style` = 原生基础风格 + 元数据 + 回调/Buff/命令观察 + HUD；完整动作/运动/输入接管/联机回放/风格列表
+   需 native ABI 或 Forge 插件（可直接参考 `super-wzk/mhgu-mods` 的 `StyleRegistryV4`/动作/控制器实现）。
+2. **狩技 `arts`/`art_slots`** 目前仅元数据；写入狩技表/风格列表/菜单需 native。
+3. **武器 `description`** 仅元数据（原生说明 vtable+0xc0 覆盖未验证）；名称/数值/图标/已有模型已实机。
+4. **交易/获取**：`obtain`/`recipe` 是声明；商店/工房/强化/派生/装备箱 UI 注入属 native P1；当前存档可获取用
+   `scripts/real/save_custom_weapon.py`（已验证 0x7f01 读档显示）。
+5. **图标**：详情/大预览/右侧列表/队伍/通用 `0x76ea38` 列表行已覆盖（run90/95/96/97/98/105）；装备箱网格/商店/工房/
+   公会卡中不走 `0x76ea38` 的独立行渲染仍需按 super-wzk `trade/menu/native.rs`、`guild.rs` 补行级 hook。
+6. **多模组全局注册**：当前为模组内 registry；跨模组数字 ID 冲突靠宿主冲突诊断，未来接入全局 `EquipmentId` 注册表
+   （256–65535，参考 super-wzk `92d9118`）后改为全局分配/查重。
+7. **游戏语言表**：`locale` 表用于自有 UI/日志/手册；游戏内文本表替换待 native。
+8. **未实现的原生注册项**：`item/equipment/effect/trait/monster/quest/map` 仅校验/元数据；实现时保持同一命名空间 ID
+   与 `mhgu.get/entries` 接口，作者声明可平滑迁移。
+
+## 9. 相关文档
+
+- `docs/RUNTIME-MODS-MOD-SPEC.md`（模组制作规范清单）
+- `docs/RUNTIME-MODS-WEAPON-TABLES.md`（M4 数值/名称/模型/存档）
+- `docs/RUNTIME-MODS-WEAPON-ICONS.md`（图标机制与覆盖）
+- `docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md`（native ABI 政策）
+- `sdk/runtime-mod/examples/regdemo/`（可运行示例）

@@ -4,6 +4,25 @@
 >
 > 信任模型：**运行 mod = 信任 mod**（类似 MC Java 版）。没有沙箱/权限门槛；Lua 有 `pcall` 错误隔离与 3 次错误禁用（不是安全边界）；native 崩溃归因退出码 25。先看 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 与 [`RUNTIME-MODS-PHASE2.md`](RUNTIME-MODS-PHASE2.md)。
 
+## 0. 推荐入口：声明式注册（武器 / 风格 / 通用注册项）
+
+做自定义武器/风格时，优先用 `lib/mhgu.lua` 的注册表 API，而不是手写 `content.register_weapon` + 图标/模型/风格钩子：
+
+```lua
+local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()
+mhgu.style("mymod:valor_gs", { name = "勇气大剑", base = "valor", kinds = { "gs" },
+    gauge = { x = 900, y = 96, w = 150, h = 10, segments = 3, get = function() return gauge, 30 end } })
+mhgu.weapon("mymod:fang", { class = "gs", base_id = 1, data_id = 0x7f20,
+    stats = { attack = 777, defense = 88, affinity = 25, slots = 2, kire_type = 135, kire_level = 10 },
+    icon = "icon", style = "mymod:valor_gs", obtain = { box = true } })
+mhgu.finalize()
+```
+
+- 详情/规范：[`RUNTIME-MODS-REGISTRY.md`](RUNTIME-MODS-REGISTRY.md)（参考 super-wzk/mhgu-mods、Rise-Style、Free-Transmog 等源码与 Minecraft 注册表对照；注册项清单、ID 规则、生命周期、API、限制）。
+- 制作规范：[`RUNTIME-MODS-MOD-SPEC.md`](RUNTIME-MODS-MOD-SPEC.md)。
+- 可运行示例：[`sdk/runtime-mod/examples/regdemo/`](../sdk/runtime-mod/examples/regdemo/)（武器+风格+图标+gauge+setting；run105 实机）。
+- 低层 `content.lua`/`rm.*` API 仍可用，见下文与 [`RUNTIME-MOD-TUTORIAL.md`](RUNTIME-MOD-TUTORIAL.md)。
+
 ## 1. 最小 Lua mod
 
 ```

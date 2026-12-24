@@ -76,3 +76,14 @@ local reg = content.register_weapon{
   与 super-wzk 相同位置。
 - 说明：run97/98 验证了详情面板 + 大预览/右侧列表；装备箱网格/商店/工房/公会卡等其它列表尚未逐屏截图验证（同用 `0x76ea38`
   或需按 super-wzk `trade/menu.rs`/`guild.rs` 额外 hook）；切回原版武器时 `f_746f84` 恢复逻辑仍需完整回归。
+
+## 补充：super-wzk 新版本（92d9118）的高编号原生武器图标规则
+
+- 高编号原生武器（原生类别 `w00..w14`，装备 ID `256..65535` 走全局注册表）**沿用 GU 同类武器图标**：按装备类别
+  `7 + kind` 查 GU 1.4 图标表 `0x0162E7DC`（与原版 `0x560C5C` 一致）；装备箱、商店、工房、强化/派生列表共用查到的
+  **图集 0** 槽位。
+- **独立武器类型**（自定义 `WeaponId`，如褪色者/爆速斧/穿龙棍）沿用各自 `register_icon(slot, path)` 登记的
+  64×64 TEX（私有槽 128–255）或原生槽；图标随 `Weapon.icon` 绑定到类型，同类型装备共享，稀有度只改颜色。
+- 对我们的启示：`0x760c5c`（abs）很可能是可见图标按类别取图集槽位的通用查询入口；后续若要覆盖装备箱网格/商店/工房/
+  公会卡中不走 `0x76ea38` 的独立行，可以对照 `0x0162E7DC`/`0x560C5C` 与 super-wzk `trade/menu/native.rs`、`guild.rs`
+  的行级 hook；当前 Lua `content.register_weapon{icon=...}` 的私有 descriptor 绑定已覆盖详情/大预览/右侧列表/队伍/0x76ea38 列表行。
