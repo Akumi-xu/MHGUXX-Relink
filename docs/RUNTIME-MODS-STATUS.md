@@ -62,6 +62,19 @@
 | P3 | ✅* | 工具链（rmod_new/pack/audit/check）、教程/作者文档/审核、CI/valgrind/长跑、冲突合并、动态向量；外部：实机项 |
 | P4 | ⏳ 部分完成（三后端能力已对齐；剩武器深水区/OHOS/外部） | 已完成：资源覆盖+三后端枚举、C content 库（native/WASM）、存档事务（**三后端** `save_tx_*`）、三后端输入/键位/网络/摇杆触摸/HUD/整页（native v13/WASM `ui_page`）、RomFS/save/data、Windows socket 编译路径、Android native 交叉构建+APK、模组武器验证套件+无头端到端示例；**未完成/外部**：原生菜单武器名称/图标表、独立模型/数值表、真实 save 读档→装备→进任务实机（需项目方 save；套件已备）、`lookup` 返回布局已支持 auto/direct/slot（Lua+C；真实 save 仍待探针确认）、OHOS native（未开）、真实战斗/移动端/Windows 实机 |
 
+## GitHub Actions 修复（2026-12-24）
+
+- **Windows `Windows runtime (no game DLL)`**（run [51507750941](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51507750941) 成功，HEAD `e3249be`；产物 `windows-runtime-no-gamedll` 已上传）：
+  - `Makefile`：Lua 5.4 在 Windows 不再带 `-DLUA_USE_POSIX`（`third_party/lua/src/lauxlib.c` 要 `<sys/wait.h>`；Windows 由 `luaconf.h` 自动 `LUA_USE_WINDOWS`）。
+  - `runtime/sampler.c`：恢复 Windows `sampler_init()`（OHOS sampler 分支插入 `#elif defined(__OHOS__)` 时把它挤进了 OHOS 分支，Windows 链接报 `undefined symbol: sampler_init`）。
+  - 交叉验证：`clang --target=x86_64-w64-windows-gnu` 编译 Lua `lauxlib.c/liolib.c`、`runtime/sampler.c` 及改动的 runtime C 文件通过。
+- **Ubuntu `runtime-mods-ci`**（run [51506704626](https://github.com/MHRelink/MHGUXX-Relink/actions/runs/51506704626) 成功，HEAD `e3249be`）：SDK/LuaJIT/Lua 5.4/valgrind 全绿（valgrind：385 checks、0 errors、`in use at exit: 0 bytes`）。
+  - `.github/workflows/ci.yml`：安装 SDL3 配置所需的 X11/Wayland/EGL/音频/udev/D-Bus/libusb 开发包（`libx11-dev libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev libegl-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libdbus-1-dev libusb-1.0-0-dev libvulkan-dev pkg-config lld`）。
+  - `sdk/runtime-mod/wasm/rmod_wasm.h`：加 weak freestanding `memset/memcpy/memmove`（Ubuntu Clang 18 对 `-nostdlib` WASM mod 生成 `memset` 调用，链接报 `undefined symbol: memset`）。
+  - `Makefile`：LuaJIT 头文件路径 `-I$(O)/luajit-src/src -Ithird_party/luajit/src`（`luajit.h` 由 LuaJIT 构建生成在 build 副本，干净 checkout 的源树没有；并让 `runtime_mod_lua.o` 依赖 `libluajit.a`）。
+  - `tests/test_runtime_mod.c`：`wasm-p4` fixture 在 AOT 跳过路径之外创建；`obj/runtime-mod-test/save/save_0` 先建父目录（干净 checkout 下 native-p4/wasm-p4 的 save_tx 探针不再失败）。
+- 注：PR #3（`port/ohos`）的 CI 仍是旧工作流/旧代码，需 rebase 到 master 后重跑。
+
 ## 当前测试基线（2026-12-23）
 
 - `make test-runtime-mod`：**461 checks / 0 failures**（LuaJIT；`RM_LUA=lua54` 同样 461/0）；native ABI v13；WASM enumeration/save-data/input/keybind/net/摇杆触摸 imports；C `content_c.h`（native/WASM）；Lua `save_tx_*`；`rm.ui_page` 整页视图；资源覆盖+枚举三后端。`make ci` 通过；`make leak-runtime-mod`：285 checks / 0 errors / **0 bytes in use at exit**（WASM 跳过）。
