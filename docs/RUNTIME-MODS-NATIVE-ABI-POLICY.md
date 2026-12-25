@@ -123,7 +123,7 @@ int rm_native_call_f64_set(const RmHostApi *, RmCallHandle *, const RmF64 *);
   - 声明 17..17 → `v17 (size=992 declared)`；未声明 → `v17 (size=992)`；
   - 未声明但只接受 v13 的旧式 mod → 先试 v17 失败，回退 `v13 (size=944)` 加载成功；
   - 只支持 v18 → 拒绝并给明确错误；`Runtime Mods: 5 loaded, 1 failed`。
-  - `make ci`（native-abi 守卫、676 checks 双后端）与 valgrind（596/0）通过。
+  - `make ci`（native-abi 守卫、679 checks 双后端）与 valgrind（599/0）通过。
 - 说明：v18 表尚未存在；本次先把「旧视图 + 声明/协商/回退 + 错误」基础设施落地，后续贡献者 PR 可按上文规则
   **末尾追加 v18 字段**（v17 视图即前 992B 前缀），无需再改旧视图；`tests/test_native_abi.c` 需同步补充 v18 偏移断言。
 
@@ -236,3 +236,25 @@ stack, LR, invalid handles, alignment, version, size, overflow and freed blocks.
 Hook context and native attribution are per-thread. Nested synchronous guest
 calls descend from the executing guest CPU to avoid aliasing an outer scratch
 stack. This does not make shared mod state or Lua runtimes thread-safe.
+
+
+## 独立导出 `rm_native_content_query_v1`（P2.1，版本 1）
+
+`runtime/mod_native_content.h`；native 模组经 `dlsym(RTLD_DEFAULT, "rm_native_content_query_v1")` / `GetProcAddress` 取得，无需 `RmHostApi`：
+
+```c
+typedef struct RmNativeContentQueryV1 {
+    uint32_t size;    // sizeof(RmNativeContentQueryV1)
+    uint32_t version; // 1
+    int (*meta_get)(const char *kind, uint32_t id, char *owner, uint32_t owner_cap, char *json, uint32_t json_cap);
+    int (*meta_count)(const char *kind);
+    int (*meta_at)(const char *kind, uint32_t index, uint32_t *id, char *owner, uint32_t owner_cap, char *json, uint32_t json_cap);
+} RmNativeContentQueryV1;
+```
+
+- 只读查询全局内容目录（`RmClaim` 元数据）：`weapon_piece`/`style_id`/`icon_slot`/`model_id`/`item`/`equipment`/`trait`/`monster`/`quest`/`map`/`recipe`；
+  `meta_get`/`meta_at` 返回写入字节数（找不到/非法 ≤0），字符串 UTF-8 NUL 结尾并按调用方缓冲截断（安全）；`meta_count` 未知 kind 返回 0。
+- 数据由 Lua `mhgu`/native 在 `finalize`/claim 时写入，模组回滚/卸载/shutdown 自动释放；信任模型下 mods 互信，仅提供只读视图。
+- 守卫：`tools/check_host_symbols.py` 导出清单更新为 **27 项**（新增 `rm_native_content_query_v1`；Windows CI 构建后校验）。
+- 测试：`tests/native_content_mod.c`（native fixture，dlsym 查询 Lua 注册的 0x7f70 weapon_piece 元数据、owner/json/截断/缺失/未知 kind）
+  + `tests/test_runtime_mod.c::test_native_content_query`；`make ci` **679 checks** 双后端、leak **599/0**。

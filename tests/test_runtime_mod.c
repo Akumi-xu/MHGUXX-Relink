@@ -861,6 +861,12 @@ static const char *LUA_REG_ON_HIT =
     "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
     "end)\n";
 
+static const char *LUA_REG_NATIVE_META =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('nativemeta:blade', {name='Native Meta Blade', kind=7, base_id=1, data_id=0x7f70})\n"
+    "mhgu.finalize()\n"
+    "rm.notify('nativemeta', 'ok')\n";
+
 static const char *LUA_REG_TRADE =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('trade:blade', {name='Trade Blade', kind=14, base_id=0x67, data_id=0x7f60,\n"
@@ -2413,6 +2419,29 @@ static uint32_t hook_call_addr(uint32_t addr, uint32_t a0, uint32_t a1) {
     return c.r[0];
 }
 
+static void test_native_content_query(void) {
+    printf("\n== P2.1 native content catalog query: dlsym(rm_native_content_query_v1) reads Lua weapon metadata ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+#ifdef _WIN32
+    const char *lib = "native-content-mod.dll";
+#else
+    const char *lib = "native-content-mod.so";
+#endif
+    char extra[256];
+    snprintf(extra, sizeof extra, "kind = native\nnative = %s\n", lib);
+    mod("registry-native-meta", "", LUA_REG_NATIVE_META);
+    mod("native-content", extra, "");
+    const char *ids[] = {"registry-native-meta", "native-content"};
+    start(ids, 2);
+    printf("native-content: loaded=%d failed=%d err=%s notices=%d %s/%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), g_notify_count, g_notice_title, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "native-content") && !strcmp(g_notice_text, "ok"));
+    CHECK(runtime_mods_error_count("native-content") == 0);
+    stop();
+}
+
 static void test_mhgu_trade_catalog(void) {
     printf("\n== mhgu trade/obtain catalog: obtain summary in weapon meta, recipe target/materials/price meta, bad validation ==\n");
     setup_fake_player();
@@ -3534,6 +3563,7 @@ int main(int argc, char **argv) {
     mod("registry-trade", "", LUA_REG_TRADE);
     mod("registry-trade-bad", "", LUA_REG_TRADE_BAD);
     mod("registry-trade-reader", "", LUA_REG_TRADE_READER);
+    mod("registry-native-meta", "", LUA_REG_NATIVE_META);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3602,6 +3632,9 @@ int main(int argc, char **argv) {
     put_file("registry-trade-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-trade-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-trade-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-native-meta/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-native-meta/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-native-meta/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3649,6 +3682,7 @@ int main(int argc, char **argv) {
     test_mhgu_art_capacity();
     test_mhgu_metadata_content_ids();
     test_mhgu_trade_catalog();
+    test_native_content_query();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();

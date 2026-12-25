@@ -418,7 +418,7 @@ test-engine-modules: $(LIB_STAMPS)
 # dispatch/overlay/game symbols; Lua backend is the current RM_LUA (desktop Linux: LuaJIT; RM_LUA=lua54 also runs).
 .PHONY: test-runtime-mod
 test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
-	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit
+	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit $(O)/runtime-mod-test/mods/native-content
 	@for mode in 13 17 113 117 118; do \
 	    case $$mode in \
 	        13) defs="-DEXPECT_ABI=13 -DEXPECT_SIZE=944" ;; \
@@ -435,6 +435,7 @@ test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_hit_mod.c -o $(O)/runtime-mod-test/mods/native-hit/native-hit-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
+	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_content_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-content/native-content-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 ifeq ($(RM_WASM),1)
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame -Wl,--export=on_nop tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm

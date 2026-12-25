@@ -53,7 +53,7 @@ EXPORTS = ["runtime_mods_init", "runtime_mods_frame", "runtime_mods_shutdown", "
            # native NVN/shader Runtime Mods (Anime Toon 10.x): they register HLE routes via these exports
            "hle_lookup_impl", "hle_register",
            "rm_native_guest_callback_add", "rm_native_call_f32_get", "rm_native_call_f32_set", "rm_native_call_f64_get", "rm_native_call_f64_set",
-           "rm_native_panel_focus_v1", "rm_native_forge_v1"]
+           "rm_native_panel_focus_v1", "rm_native_forge_v1", "rm_native_content_query_v1"]
 
 
 class PE:

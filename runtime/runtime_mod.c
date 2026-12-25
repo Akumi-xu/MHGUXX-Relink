@@ -22,6 +22,7 @@
 #include "romfs.h"
 #include "runtime_mod_ui.h"
 #include "mod_native.h"
+#include "mod_native_content.h"
 #include "settings_locale.h"
 
 #ifdef _WIN32
@@ -3635,6 +3636,38 @@ static int n_setting_locale(const RmHostApi *api, const char *id, const char *la
 static int n_ui_panel_add(const RmHostApi *api, const char *title, RmActionFn fn, void *user, int *out_handle) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_ui_panel_add(m, title, 0, 1, (void *)fn, user, 0, NULL, out_handle) : -1;
+}
+// P2.1 independent export: read-only native query over the global content catalog (RmClaim metadata).
+static int content_copy_out(char *dst, uint32_t cap, const char *src) {
+    if (!dst || cap == 0) return 0;
+    int n = snprintf(dst, (size_t)cap, "%s", src ? src : "");
+    return n < 0 ? 0 : n;
+}
+static int content_query_get(const char *kind, uint32_t id, char *owner, uint32_t owner_cap, char *json, uint32_t json_cap) {
+    if (!kind || id > 0xffff) return 0;
+    const char *o = NULL;
+    const char *j = rm_host_content_meta_get(kind, id, &o);
+    if (!j) return 0;
+    content_copy_out(owner, owner_cap, o);
+    return content_copy_out(json, json_cap, j);
+}
+static int content_query_count(const char *kind) {
+    return kind ? rm_host_content_meta_count(kind) : 0;
+}
+static int content_query_at(const char *kind, uint32_t index, uint32_t *id, char *owner, uint32_t owner_cap, char *json, uint32_t json_cap) {
+    if (!kind || !id) return 0;
+    uint32_t cid = 0;
+    const char *o = NULL, *j = NULL;
+    if (!rm_host_content_meta_at(kind, (int)index, &cid, &o, &j)) return 0;
+    *id = cid;
+    content_copy_out(owner, owner_cap, o);
+    return content_copy_out(json, json_cap, j);
+}
+RM_NATIVE_EXPORT const RmNativeContentQueryV1 *rm_native_content_query_v1(void) {
+    static const RmNativeContentQueryV1 q = {
+        (uint32_t)sizeof(RmNativeContentQueryV1), 1u, content_query_get, content_query_count, content_query_at
+    };
+    return &q;
 }
 // A handle is owned by one mod, unlike a transient overlay index.
 RM_NATIVE_EXPORT int rm_native_panel_focus_v1(const RmHostApi *api, int handle, int focus) {
