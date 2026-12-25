@@ -4,17 +4,20 @@
 This is the offline half of the P2.4 resource pipeline (mirrors MHGU_Voice_Tools' manifest/assertions/deterministic zip):
   - Runtime Mods (`mhgu.audio`) writes `<runtime_mods>/<mod>/data/audio.json` (target_arc, mod_folder, slots, preserve,
     preserve_patterns, audio_spec, gain_authority, target_peak_ceiling_dbfs).
-  - This tool validates WAV slots (48 kHz / mono / 16-bit PCM / peak <= -1.0 dBFS) and packages an already-built target ARC
-    (built externally by Voice Tools / ArcTool / ADPCM encoder) into `<mod_folder>/romfs/<target_arc>` inside a
-    deterministic zip + `_build_info/build_report.json`.
+  - This tool validates WAV slots (48 kHz / mono / 16-bit PCM / peak <= -1.0 dBFS), inspects the prebuilt target ARC
+    (header/entry table, zlib integrity, slot targets present, explicit preserve entries present, preserve patterns match)
+    and packages it into `<mod_folder>/romfs/<target_arc>` inside a deterministic zip + `_build_info/build_report.json`.
 It does NOT encode MCA/ADPCM or repack ARC contents (those need the external toolchain / Windows encoder); without `--arc`
 it acts as a manifest+WAV validator only. No game files or recordings are bundled.
+ARC container layout follows MHGUWorkshop ArcTool.py (MIT, (c) 2026 Daze; tools/licenses/ArcTool-LICENSE.txt); only the
+read/inspect path is used here.
 
 usage:
   python3 tools/audio_pack.py --manifest <audio.json> [--index 0] [--wav-dir DIR] [--arc FILE] [--out-dir DIR] [--json]
 exit: 0 ok, 1 validation/build error, 2 usage/IO error.
 """
 import argparse
+import fnmatch
 import hashlib
 import json
 import math
@@ -22,11 +25,45 @@ import struct
 import sys
 import wave
 import zipfile
+import zlib
 from pathlib import Path
 
 FIXED_ZIP_DATE = (2020, 1, 1, 0, 0, 0)
 DEFAULT_SPEC = {"sample_rate": 48000, "channels": 1, "bit_depth": 16}
 DEFAULT_PEAK_CEILING = -1.0
+# MHGU ARC container layout follows MHGUWorkshop's ArcTool.py (MIT License, Copyright (c) 2026 Daze);
+# see tools/licenses/ArcTool-LICENSE.txt. Only the read/inspect path is used here (no repacking).
+ARC_MAGIC = b"ARC\x00"
+ARC_NAME_LEN = 64
+ARC_ENTRY_LEN = 80
+
+
+def parse_arc_entries(data: bytes):
+    """Validate an MHGU ARC header/entry table and return (version, {name: {size, compressed}}).
+
+    Raises ValueError for bad magic, truncated table, out-of-range entry data, or corrupt zlib bodies.
+    """
+    if len(data) < 0x0C or data[:4] != ARC_MAGIC:
+        raise ValueError("not an MHGU ARC (bad magic/header)")
+    ver, cnt = struct.unpack_from("<HH", data, 4)
+    if 0x0C + cnt * ARC_ENTRY_LEN > len(data):
+        raise ValueError(f"ARC entry table truncated ({cnt} entries)")
+    entries = {}
+    for i in range(cnt):
+        o = 0x0C + ARC_ENTRY_LEN * i
+        name = data[o:o + ARC_NAME_LEN].split(b"\x00", 1)[0].decode("utf-8", "replace")
+        _h, csz, flag, ofs = struct.unpack_from("<4I", data, o + ARC_NAME_LEN)
+        if ofs + csz > len(data):
+            raise ValueError(f"ARC entry '{name}' data out of bounds")
+        raw = data[ofs:ofs + csz]
+        compressed = bool(flag & 0x40000000)
+        if compressed:
+            try:
+                zlib.decompress(raw)
+            except Exception as exc:  # noqa: BLE001
+                raise ValueError(f"ARC entry '{name}' zlib stream invalid: {exc}") from exc
+        entries[name] = {"size": csz, "compressed": compressed}
+    return ver, entries
 
 
 def _sha256(data: bytes) -> str:
@@ -177,6 +214,29 @@ def build_pack(manifest: dict, wav_dir: Path = None, arc_path: Path = None, out_
         else:
             data = arc_path.read_bytes()
             report["arc"] = {"path_hint": arc_path.name, "size": len(data), "sha256": _sha256(data)}
+            try:
+                ver, arc_entries = parse_arc_entries(data)
+                report["arc"].update({"version": ver, "entries": len(arc_entries)})
+                used = []
+                for s in norm.get("slots", []):
+                    if s.get("target") in arc_entries:
+                        used.append(s["target"])
+                    else:
+                        errors.append(f"slot {s['id']}: target '{s.get('target')}' not found in ARC")
+                for p in norm.get("preserve", []):
+                    if p in arc_entries:
+                        used.append(p)
+                    else:
+                        errors.append(f"preserve entry '{p}' not found in ARC")
+                for pat in norm.get("preserve_patterns", []):
+                    hits = [n for n in arc_entries if fnmatch.fnmatchcase(n, pat)]
+                    if not hits:
+                        errors.append(f"preserve pattern '{pat}' matched no entries in ARC")
+                    else:
+                        used.extend(hits)
+                report["arc"]["matched"] = sorted(set(used))
+            except ValueError as exc:
+                errors.append(f"ARC validation failed: {exc}")
     if out_dir is not None:
         out_dir = Path(out_dir)
         if arc_path is None:

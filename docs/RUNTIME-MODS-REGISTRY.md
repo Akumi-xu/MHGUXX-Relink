@@ -261,12 +261,15 @@ mhgu.audio("mymod:voice_f15", {
   读取该 manifest：`--wav-dir` 校验每个槽 WAV（48kHz/单声道/16-bit PCM/峰值 ≤ -1.0 dBFS/非空）、`--arc` 接收外部工具（Voice Tools/ArcTool）
   预构建的目标 ARC，`--out-dir` 生成确定性 zip（固定时间戳/权限/跨平台，条目 `<mod_folder>/romfs/<target_arc>`）与
   `_build_info/build_report.json`（arc sha256、zip sha256、逐槽 WAV 峰值/时长/sha256、errors/warnings）；两次构建字节一致。
-  只做 manifest/WAV 校验与 overlay 确定性打包；**不做 MCA/ADPCM 编码与 ARC 重打包**（需外部工具链/Windows 编码器，工具会输出提示）。
+  同时校验预构建 ARC 容器（MHGU ARC 头/条目表、zlib 完整性、每个 slot target 必须在 ARC 中、显式 preserve 必须存在、
+  每个 preserve_pattern 至少匹配一条、记录 version/entries/matched）；**不做 MCA/ADPCM 编码与 ARC 重打包**（需外部工具链/Windows
+  编码器，工具会输出提示）。ARC 容器格式解读遵循 MHGUWorkshop ArcTool.py（MIT，(c) 2026 Daze；`tools/licenses/ArcTool-LICENSE.txt`），
+  仅使用只读解析路径。
 - 当前 Runtime Mods 本身不做 ADPCM 编码/ARC 回包；资源包作为 overlay 安装到 `mods/<mod_folder>/romfs/nativeNX/...`（不要求
   `mod.ini`，与 Runtime Mods 的 `mod.ini` 运行时代码模组区分）。
-- 测试：`tests/test_audio_pack.py`（20 checks，`make test-audio-pack` 已入 `make ci`）覆盖合法构建、确定性 zip、峰值/采样率/缺文件、
-  重复 target/preserve 重叠/`..` 路径/多级 mod_folder/非正 gain、manifest-only、缺 arc 等；无头 `test_mhgu_registry` 还断言
-  `data/audio.json` 含 target_arc/槽 target/preserve_patterns。
+- 测试：`tests/test_audio_pack.py`（**26 checks**，`make test-audio-pack` 已入 `make ci`）覆盖合法构建、确定性 zip、峰值/采样率/缺文件、
+  重复 target/preserve 重叠/`..` 路径/多级 mod_folder/非正 gain、manifest-only、缺 arc、ARC 解析/匹配（含合成 ARC：slot 缺失、
+  preserve 缺失、pattern 无匹配、坏 magic）；无头 `test_mhgu_registry` 还断言 `data/audio.json` 含 target_arc/槽 target/preserve_patterns。
 - 参考：`MHGU_Voice_Tools/exporter/core/{slots_def,manifest_builder,build_pipeline}.py`。
 
 ### 5.3.1 宿主全局内容 ID：`rm.content_claim` / `rm.content_alloc`

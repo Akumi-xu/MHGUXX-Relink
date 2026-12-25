@@ -6,6 +6,7 @@ import sys
 import tempfile
 import wave
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +31,27 @@ def make_wav(path: Path, rate=48000, ch=1, frames=4800, amp=12000):
     with wave.open(str(path), "wb") as w:
         w.setnchannels(ch); w.setsampwidth(2); w.setframerate(rate)
         w.writeframes(struct.pack("<%dh" % frames, *([amp, -amp] * (frames // 2) + ([amp] if frames % 2 else []))))
+
+
+def make_arc(entries, version=1):
+    """Build a minimal MHGU ARC (header + entry table at 0x0C + data) for tests; entries: [(name, body, compressed)]."""
+    table = bytearray()
+    bodies = bytearray()
+    pos = 0x8000
+    for name, body, compressed in entries:
+        raw = zlib.compress(body, 9) if compressed else body
+        flag = (0x40000000 | (len(body) & 0x3FFFFFFF)) if compressed else len(raw)
+        table += name.encode("utf-8").ljust(64, b"\0")[:64]
+        table += struct.pack("<4I", 0, len(raw), flag, pos)
+        bodies += raw
+        pos += len(raw)
+        pad = (-pos) % 8
+        if pad:
+            bodies += b"\0" * pad
+            pos += pad
+    head = b"ARC\x00" + struct.pack("<HH", version, len(entries)) + b"\0\0\0\0"
+    gap = 0x8000 - 0x0C - 80 * len(entries)
+    return head + bytes(table) + b"\0" * gap + bytes(bodies)
 
 
 def manifest(**over):
@@ -59,7 +81,13 @@ def main():
         make_wav(wavs / "00.wav")
         make_wav(wavs / "05rev.wav", frames=9600)
         arc = t / "15.arc"
-        arc.write_bytes(b"fake-arc-overlay-for-packaging-test\x00" * 8)
+        arc.write_bytes(make_arc([
+            ("sound/se/pl/vo/f15/wav/f15_00.mca", b"mca-00" * 20, False),
+            ("sound/se/pl/vo/f15/wav/f15_05rev.mca", b"mca-05rev" * 30, True),
+            ("sound/se/pl/vo/f15/wav/f15_12.mca", b"mca-12" * 10, False),
+            ("sound/se/pl/vo/f15/f15.sbkr", b"sbkr", False),
+            ("sound/se/pl/vo/f15/f15.srqr", b"srqr", False),
+        ]))
 
         print("== valid manifest + WAVs + prebuilt ARC -> deterministic overlay zip ==")
         r1 = audio_pack.build_pack(manifest(), wavs, arc, t / "out1")
@@ -77,6 +105,27 @@ def main():
         check(r1["zip"]["sha256"] == r2["zip"]["sha256"], "two builds are byte-identical (deterministic zip)")
         rep = t / "out1" / "_build_info" / "build_report.json"
         check(rep.is_file() and json.loads(rep.read_text())["zip"]["sha256"] == r1["zip"]["sha256"], "build_report.json written with zip hash")
+        check(r1["arc"]["entries"] == 5 and r1["arc"]["version"] == 1, "ARC parsed: 5 entries, version 1")
+        check("sound/se/pl/vo/f15/wav/f15_00.mca" in r1["arc"]["matched"]
+              and "sound/se/pl/vo/f15/wav/f15_12.mca" in r1["arc"]["matched"]
+              and "sound/se/pl/vo/f15/f15.sbkr" in r1["arc"]["matched"], "ARC matched slot targets + preserve + patterns")
+
+        print("== ARC validation errors ==")
+        missing = t / "missing.arc"
+        missing.write_bytes(make_arc([("sound/se/pl/vo/f15/wav/f15_00.mca", b"x", False), ("sound/se/pl/vo/f15/wav/f15_12.mca", b"x", False), ("sound/se/pl/vo/f15/f15.sbkr", b"x", False), ("sound/se/pl/vo/f15/f15.srqr", b"x", False)]))
+        e = audio_pack.build_pack(manifest(), wavs, missing, None)["errors"]
+        check(any("not found in ARC" in x for x in e), "slot target missing from ARC rejected")
+        nopres = t / "nopres.arc"
+        nopres.write_bytes(make_arc([("sound/se/pl/vo/f15/wav/f15_00.mca", b"x", False), ("sound/se/pl/vo/f15/wav/f15_05rev.mca", b"x", False), ("sound/se/pl/vo/f15/f15.sbkr", b"x", False), ("sound/se/pl/vo/f15/f15.srqr", b"x", False)]))
+        e = audio_pack.build_pack(manifest(), wavs, nopres, None)["errors"]
+        check(any("preserve entry" in x for x in e), "explicit preserve entry missing from ARC rejected")
+        nopat = t / "nopat.arc"
+        nopat.write_bytes(make_arc([("sound/se/pl/vo/f15/wav/f15_00.mca", b"x", False), ("sound/se/pl/vo/f15/wav/f15_05rev.mca", b"x", False), ("sound/se/pl/vo/f15/wav/f15_12.mca", b"x", False)]))
+        e = audio_pack.build_pack(manifest(), wavs, nopat, None)["errors"]
+        check(any("preserve pattern '*.sbkr' matched no entries" in x for x in e), "preserve pattern with no ARC match rejected")
+        badmagic = t / "bad.arc"; badmagic.write_bytes(b"NOPE" + b"\0" * 16)
+        e = audio_pack.build_pack(manifest(), wavs, badmagic, None)["errors"]
+        check(any("ARC validation failed" in x for x in e), "bad ARC magic rejected")
 
         print("== WAV errors ==")
         bad = t / "badwav"; bad.mkdir()

@@ -71,9 +71,9 @@
 ### P2.4 资源/音频/构建工具链（进行中）
 
 **已落地（2026-12-25）**：`mhgu.audio` 写 `data/audio.json`；`tools/audio_pack.py` 校验 manifest/槽位 WAV（48k/mono/16-bit/峰值
-≤-1.0 dBFS）并对外部工具预构建的目标 ARC 做确定性 overlay zip + `build_report`（固定时间戳/权限，两次构建字节一致；
-`tests/test_audio_pack.py` 20 checks，接入 `make ci`；无头验证 `data/audio.json` 字段）。边界：不编码 MCA/ADPCM、不重打包 ARC
-（外部 Voice Tools/ArcTool/Windows 编码器完成）。
+≤-1.0 dBFS）、解析校验预构建 ARC（条目表/zlib/slot target/preserve/pattern 匹配）并做确定性 overlay zip + `build_report`
+（固定时间戳/权限，两次构建字节一致；`tests/test_audio_pack.py` **26 checks**，接入 `make ci`；无头验证 `data/audio.json` 字段）。
+边界：不编码 MCA/ADPCM、不重打包 ARC（外部 Voice Tools/ArcTool/Windows 编码器完成）。
 
 - `audio` kind → 构建工具（Voice Tools/ArcTool 接口）+ 断言/报告/确定性产物；资源包 overlay 校验与冲突；
 - native NRO/裸 C 构建模板（CatGrowth 模式）与可选 HUD 变体；发布包/许可/源文件边界。
