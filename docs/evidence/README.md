@@ -16,7 +16,8 @@
 | `p2/run122-ondamage-real.txt` | P2.2 真实怪物结算 | 任务 404 + `START_AREA=4` + `SUMMON=240 KEEPHP=1`：on_damage raw 11→5，怪物 HP 2204→2199；on_hit/on_settle 触发 |
 | `p2/run130-onsettle-real.txt` | P2.2 on_settle HP 上下文 | 修正探针 `rm.hit_context(call)` 后：on_damage raw 6→3、on_settle hp_before=2204 hp_after=2201 loss=3、keephp HP 2201/2204 全对上（命中日志 pal hate 高/伤害小，攻击来源可能是随从/非玩家挥砍） |
 | `p2/run137-hunter-hit-real.txt` | P2.2 猎人自身挥砍命中 | 探针改 guild（valor 拔刀是 Guard Point）：`[plcoll] hit` → on_damage 39→19 → `[dummy] hit: part 3, damage 19, kind 1` → on_settle（DUMMY 模式每击只扣 1 HP）；证明猎人挥砍与改伤链路 |
-| `p2/run131-village-menu2.png`、`p2/run136-guild-card.png`、`run136-guild-card-crop.png` | 村庄菜单/公会卡图标 | Bherna 菜单页2 含 能力值/装备详情/公会卡片/动作/选项/结束游戏；公会卡第 2 页装备行显示自定义武器**名称**但图标仍是原版 LS 粉太刀 → 公会卡行图标属剩余 native 行级 hook |
+| `p2/run131-village-menu2.png`、`p2/run136-guild-card.png`、`run136-guild-card-crop.png` | 村庄菜单/公会卡图标（修复前） | Bherna 菜单页2 含 能力值/装备详情/公会卡片/动作/选项/结束游戏；公会卡第 2 页装备行显示自定义武器**名称**但图标仍是原版 LS 粉太刀 |
+| `p2/run140-guild-card-custom-icon.png`、`run140-guild-card-custom-icon-crop.png`、`run141-equipment-detail-regression.png` | 公会卡图标修复/回归 | `content.lua` 0x7A41A0 AFTER hook 后公会卡装备行显示 checker 自定义图标；run141 装备详情/右侧列表仍正常（checker + 注册测试太刀/数值） |
 
 > 截图与日志来自本机真实游戏 + 存档副本（`.work/p5-real/`，`MHGU_SAVE_DIR` 指向副本）；证据副本在本目录，原始素材不随仓库发布。
 > 早期 run34–run88 的路径/结论见 `docs/RUNTIME-MODS-STATUS.md` 与 `docs/RUNTIME-MODS-M4-M5-REAL-PLAN.md`。

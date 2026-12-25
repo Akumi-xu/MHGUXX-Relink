@@ -89,10 +89,14 @@ local reg = content.register_weapon{
   的行级 hook；当前 Lua `content.register_weapon{icon=...}` 的私有 descriptor 绑定已覆盖详情/大预览/右侧列表/队伍/0x76ea38 列表行。
 
 
-## 公会卡（run136，P2 实机补充）
+## 公会卡（run136 → run139/140 已覆盖）
 
-Bherna 村庄打开路径：`PLUS → RIGHT(页2) → DOWN×3 → A → A` 打开公会卡片，`R` 切换 8 页；第 2 页「装备」行显示自定义武器**名称**
-（`注册测试太刀`）但图标仍是**原版 LS 粉太刀**（`docs/evidence/p2/run136-guild-card-crop.png`），说明公会卡装备行图标不在已覆盖的
-`0x76ea38`/`status list`/`icon_set` 路径内，属剩余 native 行级 hook（super-wzk 在 `weapon/guild.rs` `0x5a41a0` 中用其 native record +
-`icon::equipment` 绘制）；名称已由现有 status/名称路径覆盖。村庄暂停菜单页 2 还含 能力值/装备详情/公会卡片/确认特殊许可券/动作/选项/结束游戏
-（`docs/evidence/p2/run131-village-menu2.png`）。
+- Bherna 村庄路径：`PLUS → RIGHT(页2) → DOWN×3 → A → A` 打开公会卡片，`R` 切 8 页；第 2 页「装备」行显示自定义武器名称
+  `注册测试太刀`，图标原来是**原版 LS 粉太刀**（run136：`docs/evidence/p2/run136-guild-card-crop.png`）→ 原版绘制不走 `icon_set` 的
+  通用路径。
+- **修复（run139/140）**：`content.lua` 的 `icon_install` 增加 `rm.hook(0x7A41A0, rm.AFTER)`（super-wzk `weapon/guild.rs` 偏移
+  `0x5a41a0` + 基址 0x200000）；原函数绘制后取 `group = *(text+0x16310cc)`、`icon_sprite(view, group, 1)`，绑定私有 TEX descriptor
+  （非自定义武器时 `icon_restore`）。实机公会卡第 2 页装备行显示 **checker 自定义图标**（`docs/evidence/p2/run140-guild-card-custom-icon.png`
+  / `-crop.png`）；同环境 run141 复查 装备详情/右侧列表 仍显示 checker + 名称/数值，无回归（`run141-equipment-detail-regression.png`）。
+- 仍属剩余 native 行级 hook 的界面：装备箱/商店/工房/强化派生/管理行等（`0x76ea38` 已覆盖走该通用行元素的界面；未实测的独立行绘制路径
+  需逐界面确认）。村庄暂停菜单页 2 还含 能力值/装备详情/公会卡片/确认特殊许可券/动作/选项/结束游戏（`run131-village-menu2.png`）。

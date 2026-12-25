@@ -550,6 +550,22 @@ local function icon_install(reg, path)
         end
         return r
     end)
+    -- Guild card equipment row (super-wzk weapon/guild.rs hook 0x5a41a0 -> abs 0x7a41a0): the vanilla draw path does not
+    -- go through game.equip.icon_set for the row icon, so the name shows custom but the icon stays the class icon.
+    -- After the original draw, bind our private descriptor to the weapon row sprite (view, weapon_group, part 1).
+    rm.hook(0x7A41A0, rm.AFTER, 0, function(call)
+        local view = rm.call_arg(call, 0)
+        local group = icon_u32(0x200000 + 0x16310cc)
+        local sp = icon_sprite(view, group, 1)
+        local p = M.local_player()
+        if sp == 0 then return end
+        if p and p.id == state.id then
+            local st = icon_make_desc(state.path)
+            if st then icon_bind(sp, st.desc) end
+        else
+            icon_restore(sp)
+        end
+    end)
     rm.hook(0x830268, rm.AFTER, 0, function(call) bind_ui(rm.call_arg(call, 0), 5, 1) end)
     rm.hook(0x789d50, rm.AFTER, 0, function(call)
         bind_ui(rm.call_arg(call, 0), icon_u32(0x200000 + 0x163053c), 1)

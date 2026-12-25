@@ -688,3 +688,16 @@
   证明（on_damage 6→3、HP 2204→2201 loss=3）。
 - 证据：`docs/evidence/p2/run137-hunter-hit-real.txt`；`RUNTIME-MODS-REGISTRY.md` §5.3.3、P2-ROADMAP、evidence README 同步；
   探针 `scripts/real/mods/onhit-real/main.lua` 已更新 guild 风格。计数不变：698 checks/618 leak、audio-pack 38、docs-links 74 文件 0 断链。
+
+## P2 目标轮 18/256：公会卡装备行图标修复（P2.1 剩余图标行首个闭环）
+
+- 现象（run136）：Bherna 公会卡第 2 页装备行显示自定义名称 `注册测试太刀`，但图标为原版 LS；原因：公会卡原版绘制路径不经过
+  `icon_set` 的通用分支（尝试给 `icon_set` 加 atlas0/part1/group 条件未生效，已移除）。
+- 修复：`content.lua` 的 `icon_install` 增加 `rm.hook(0x7A41A0, rm.AFTER)`（super-wzk `weapon/guild.rs` 0x5a41a0 + 文本基址 0x200000）：
+  原绘制后取 `group = *(text+0x16310cc)`、`sp = icon_sprite(view, group, 1)`，绑定本武器私有 TEX descriptor（非本武器时 `icon_restore`）。
+- 实机：run139/run140 公会卡第 2 页装备行显示 **checker 自定义图标**（`docs/evidence/p2/run140-guild-card-custom-icon.png` 及 crop）；
+  run141 同环境复查 装备详情/右侧列表 仍为 checker + `注册测试太刀`/LV3/777/+88/25%/2 孔，无回归
+  （`run141-equipment-detail-regression.png`）。
+- 测试：`make ci` **698 checks** 双后端 + audio-pack 38、valgrind **618/0**、`docs-links` 74 文件 0 断链（sdk content.lua 改动不改变计数）。
+- 文档：`RUNTIME-MODS-WEAPON-ICONS.md` 公会卡章节（已覆盖+证据）、`P2-ROADMAP`、`evidence/README`、`docs/README`/`STATUS`；仍待实测
+  装备箱/商店/工房/强化派生/管理行等独立行绘制路径。

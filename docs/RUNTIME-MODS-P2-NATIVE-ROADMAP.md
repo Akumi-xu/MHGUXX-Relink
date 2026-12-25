@@ -44,10 +44,12 @@
   自动递增 ID（shutdown 重置）、跨模组可读/枚举、update/delete 仅属主、卸载/回滚自动释放；`test_instance_registry`（ID 1/2、跨模组读、
   越权拒绝、释放/重启复用；698 checks/607 leak）。当前为运行时全局实例表（不写存档；存档获取仍走 `obtain.box`/save 工具）。
 
-### P2.1 剩余图标行（公会卡实机证据，2026-12-25）
-- 已可导航：`QUICKHUNT=town` → X 村庄移动 → DOWN+LEFT+A+A 到 Bherna；暂停菜单页2 含 公会卡片；`PLUS→RIGHT→DOWN×3→A→A` 打开公会卡，
-  `R` 切 8 页。第 2 页装备行显示自定义名称 `注册测试太刀`，但图标仍是**原版 LS 粉太刀**（`docs/evidence/p2/run136-guild-card-crop.png`）→
-  公会卡行图标不在已覆盖 `0x76ea38` 路径，需 native 行级 hook（super-wzk `0x5a41a0` + `icon::equipment` 路线）；其余页/商店/工房/装备箱行同理待 hook。
+### P2.1 剩余图标行（公会卡已覆盖，2026-12-25）
+- 公会卡：`QUICKHUNT=town` → X 村庄移动 → DOWN+LEFT+A+A 到 Bherna；`PLUS→RIGHT→DOWN×3→A→A` 打开公会卡，`R` 切 8 页。先用 run136 定位
+  “名称自定义、图标原版 LS”；随后在 `content.lua` 增加 `rm.hook(0x7A41A0, AFTER)`（super-wzk `weapon/guild.rs` 0x5a41a0 + 基址）绑定
+  `icon_sprite(view, *(text+0x16310cc), 1)` 私有 descriptor → **run139/140 公会卡第 2 页装备行显示 checker 自定义图标**；run141 复查
+  装备详情/右侧列表无回归（`docs/evidence/p2/run140-*`、`run141-*`）。
+- 仍待确认/可能需行级 hook：装备箱/商店/工房/强化派生/管理行等不走 `0x76ea38` 的独立绘制路径（未实测该界面集合）。
 
 ### P2.1 native 全局目录查询/写入（已落地）
 - 独立导出 `rm_native_content_query_v1`（只读：`meta_get`/`meta_count`/`meta_at`，截断安全）+ `rm_native_content_claim_v1` /
