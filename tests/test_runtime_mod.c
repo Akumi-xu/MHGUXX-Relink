@@ -923,6 +923,17 @@ static const char *LUA_REG_TRADE_BAD =
     "mhgu.weapon('tradebad:blade', {name='Bad', kind=14, base_id=0x67, data_id=0x7f61, obtain={shop={price=-1}}})\n"
     "mhgu.finalize()\n";
 
+static const char *LUA_REG_SWITCH =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('switch:a', {name='Switch A', class='gs', base_id=1, data_id=0x7f56})\n"
+    "mhgu.weapon('switch:b', {name='Switch B', class='gs', base_id=1, data_id=0x7f57})\n"
+    "mhgu.finalize()\n"
+    "local done = nil\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function()\n"
+    "  local want = rm.guest_read_u32(0x12010060)\n"
+    "  if want ~= done then done = want; local ok, e = mhgu.equip(want == 1 and 'switch:b' or 'switch:a'); if not ok then rm.log('error', 'switch equip failed: ' .. tostring(e)) end end\n"
+    "end)\n";
+
 static const char *LUA_REG_RECIPE_BAD =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.recipe('recipebad:shop', {kind='shop', target='recipebad:missing'})\n"
@@ -2648,6 +2659,27 @@ static uint32_t hook_call3(uint32_t addr, uint32_t a0, uint32_t a1, uint32_t a2)
     return c.r[0];
 }
 
+static void test_mhgu_weapon_switch(void) {
+    printf("\n== mhgu.equip switches custom weapons in the same mod (releases previous managed patches; no conflict) ==\n");
+    hit_fake_setup(0x12008400, 78);
+    ST32(0x12010060u, 0);
+    const char *ids[] = {"registry-switch"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0x12008400, 0x12006000);
+    uint16_t id_a = LD16(0x12003018u + 6);
+    ST32(0x12010060u, 1);
+    hit_call(0, 0x12008400, 0x12006000);
+    uint16_t id_b = LD16(0x12003018u + 6);
+    ST32(0x12010060u, 0);
+    hit_call(0, 0x12008400, 0x12006000);
+    uint16_t id_a2 = LD16(0x12003018u + 6);
+    printf("switch: a=0x%x b=0x%x a-again=0x%x errors=%d\n", id_a, id_b, id_a2, runtime_mods_error_count("registry-switch"));
+    CHECK(id_a == 0x7f56u && id_b == 0x7f57u && id_a2 == 0x7f56u);
+    CHECK(runtime_mods_error_count("registry-switch") == 0);
+    stop();
+}
+
 static void test_mhgu_commands(void) {
     printf("\n== mhgu style commands: Pad X edge triggers handler once per press via game.update tick ==\n");
     hit_fake_setup(0x12008400, 78);
@@ -3795,6 +3827,7 @@ int main(int argc, char **argv) {
     mod("registry-trade-bad", "", LUA_REG_TRADE_BAD);
     mod("registry-trade-reader", "", LUA_REG_TRADE_READER);
     mod("registry-recipe-bad", "", LUA_REG_RECIPE_BAD);
+    mod("registry-switch", "", LUA_REG_SWITCH);
     mod("registry-native-meta", "", LUA_REG_NATIVE_META);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -3879,6 +3912,9 @@ int main(int argc, char **argv) {
     put_file("registry-recipe-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-recipe-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-recipe-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-switch/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-switch/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-switch/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_file("registry-native-meta/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-native-meta/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-native-meta/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
@@ -3941,6 +3977,7 @@ int main(int argc, char **argv) {
     test_mhgu_art_capacity();
     test_mhgu_arts_list();
     test_mhgu_commands();
+    test_mhgu_weapon_switch();
     test_mhgu_metadata_content_ids();
     test_mhgu_trade_catalog();
     test_native_content_query();

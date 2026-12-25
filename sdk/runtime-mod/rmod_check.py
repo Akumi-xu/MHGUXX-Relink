@@ -23,6 +23,8 @@ KNOWN_API = {
     "data_read", "data_write", "data_delete", "data_exists", "romfs_read", "romfs_exists", "ui_texture", "ui_texture_raw", "ui_texture_destroy", "ui_image", "ui_image_at", "ui_space",
     "ui_rect", "ui_line", "ui_text_at", "ui_progress", "ui_content_w", "ui_content_h",
     "patch_add", "patch_remove", "game_base",
+    "content_claim", "content_alloc", "content_meta", "content_meta_get", "content_list",
+    "instance_create", "instance_get", "instance_list", "instance_update", "instance_delete",
     "mod_loaded", "mod_version", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",
 }
 EVENTS = {"host.frame", "host.settings_save", "game.update", "game.hit", "game.monster.apply", "game.monster.aggro",
@@ -436,7 +438,7 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
             calls = re.findall(r"\brm\.([A-Za-z_]\w*)", clean)
             for api in sorted(set(calls)):
                 if api not in KNOWN_API:
-                    warnings.append(f"{entry}: rm.{api} is not a Phase 1.5 API (calling it raises)")
+                    warnings.append(f"{entry}: rm.{api} is not a known rm.* API")
             ev_calls = re.findall(r"\brm\.event\s*\(\s*['\"]([^'\"]+)['\"]", src)
             for ev in ev_calls:
                 if ev not in EVENTS:

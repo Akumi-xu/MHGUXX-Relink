@@ -1270,6 +1270,14 @@ function M.equip(id, opts)
     local e = weapon_by_id[id] or (type(id) == "table" and id)
     if not e then return nil, "mhgu.equip: unknown weapon id " .. tostring(id) end
     if not e.reg then return nil, "mhgu.equip: weapon was not applied" end
+    -- Only one custom weapon of this mod can own the managed piece-id/level/look patches at a time. Release any other
+    -- registered weapon's patches before applying the new one, otherwise switching A -> B fails with a patch conflict
+    -- ("another mod already wrote ...; first writer kept") when A's id patch is still active.
+    for _, we in pairs(weapon_by_id) do
+        if we ~= e and we.reg and (we.reg.equip_patch or we.reg.look_patch or we.reg.level_patch) then
+            content.weapon_unequip(we.reg)
+        end
+    end
     local ok, info = content.weapon_equip(e.reg, opts)
     if ok then
         -- Apply the bound style synchronously so callbacks/HUD reflect the equip before the next game.update.
