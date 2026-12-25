@@ -589,5 +589,7 @@
 - **实机（Linux，run177 证据）**：用 `tests/native_scene_mod.c` 编译 `scene.so` 作为 drop-in native mod，`MHGU_QUICKHUNT=404 MHGU_START_AREA=4`
   1280x720 1x MSAA：`native-scene-test: native ABI v17` → `[vk] Runtime Mod scene: 3 vertices in 1 batches (1280x720, 1x)`；
   截图可见 `scene accepted` 通知与场景中的白色 additive 三角形；60fps，无错误/崩溃。证据 `evidence/p2/run177-pr23-scene-fx-linux.png/.txt`。
+- **合并**：merge commit `bc085c2` 已推 master；PR #23 状态 MERGED（2026-12-25T11:46:37Z）；已评论说明本地 Linux 验证/文档/CI；`windows-runtime.yml`
+  （run 51780085238）在 master 上验证 33 项 host symbol guard 与 Windows 构建。
 - **边界**：作者在 Windows 1x/4x MSAA 实机验证（含相机移动/恢复/旧宿主回退）；本机未验证 4x MSAA（Linux）、FSR/HDR、菜单/加载跳过路径、
   多 mod 帧预算（headless 覆盖）、Android/OHOS（作者仅编译受影响 C 单元）；PR 分支 CI 成功；合并后 Windows CI 另行触发验证 33 项 host symbol guard。
