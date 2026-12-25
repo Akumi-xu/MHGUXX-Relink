@@ -481,7 +481,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 816 checks、leak 736/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 983 checks、leak 903/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -1288,6 +1288,20 @@ Added in PR #22 (authored by Daozaa; merged after local review; Linux tests/valg
 - Validation: `tests/test_runtime_mod.c::test_guest_arena_stats` (split-at-capacity, coalescing, snapshot, HLE gap) and
   `test_native_query_interface` via `tests/native_p4_mod.c` provider (`rmod_query_interface`); Windows CI `check_host_symbols.py`
   exports updated to **32** (`rm_native_guest_arena_stats`, `rm_native_query_interface`).
+
+### `rm_native_scene_submit_v1` (PR #23; optional depth-tested scene geometry)
+
+`typedef int (*RmSceneSubmitFnV1)(const RmHostApi *api, const RmSceneBatchV1 *batch);` — resolved dynamically; not a v17
+slot. Types/limits in `runtime/mod_native.h` (`RmSceneVertexV1` clip[4]+uv[2]+straight-alpha 0xRRGGBBAA, `RmSceneBatchV1`,
+`RM_SCENE_VERSION_V1/ADDITIVE_V1/RADIAL_V1`, 16 batches/6144 vertices per mod, 64/24576 shared). Mods project their own
+particles/trails/markers to homogeneous clip space (+Y up, 0<=Z<=W); the host copies data, depth-tests on the game's
+existing scene color/depth attachments (no depth/stencil/destination-alpha writes), draws in submission order, consumes
+at most once per frame, and drops unused data at present. The scene pass detector is deliberately conservative (full-RGB
+writes + depth-tested blended draw on the same attachments before FXAA); unmatched scenes skip the effect; `0` only
+means queued. No callbacks/shaders/GPU handles cross into the renderer. Details/sample:
+`RUNTIME-MODS-NATIVE-ABI-POLICY.md` → "Optional depth-tested scene geometry (v1)"; tests `test_native_scene` /
+`tests/native_scene_mod.c`; local Linux real run `docs/evidence/p2/run177-pr23-scene-fx-linux.png` (quest 404, 1280x720 1x,
+`[vk] Runtime Mod scene: 3 vertices in 1 batches`, white additive triangle visible, no crash).
 
 ### `rm_native_panel_focus_v1` (settigs/editor foreground)
 

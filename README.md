@@ -347,7 +347,7 @@ RoomPassword =       ; optional: a password for the room
 
 - `kind = lua`：LuaJIT（Linux 默认）或 Lua 5.4（Windows/Android 默认）带完整 stdlib；
 - `kind = wasm`：WAMR Fast-JIT/AOT/interp（`wasm = mod.wasm`，Linux/Windows/Android）；
-- `kind = native`：ABI **v17**（`.so`/`.dll`，Linux/Windows；Android 由 PR #16 支持应用内部暂存加载；OHOS 暂禁用），提供 32 项独立导出（内容/实例/native 接口发现与 arena/UI/Forge/输入等）。
+- `kind = native`：ABI **v17**（`.so`/`.dll`，Linux/Windows；Android 由 PR #16 支持应用内部暂存加载；OHOS 暂禁用），提供 33 项独立导出（内容/实例/native 接口发现与 arena/场景特效/UI/Forge/输入等）。
 
 最小 Lua 示例（`mods\hello\mod.ini` 写 `id = hello`、`kind = lua`、`api = 1`、`game = 1.4.0`、`lua = main.lua`；`main.lua` 如下；声明式注册需先把 `sdk\runtime-mod\lib\*.lua` 复制到 `mods\hello\lib\`）：
 

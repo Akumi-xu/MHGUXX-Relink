@@ -9,8 +9,8 @@
 ## 当前状态快照（2026-12-25）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（80 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**816 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **736/0**；
-  `tools/check_host_symbols.py` **32 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**983 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **903/0**；
+  `tools/check_host_symbols.py` **33 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
   （WAMR Fast-JIT/AOT/interp）与 native v17 能力对齐；`MHGU_CONTROL`/`MHGU_INPUT` 注入的 Pad 按键并入 RM input snapshot（run148）。
@@ -574,3 +574,20 @@
   （`run176-forge-button-enabled.png`）；点击后日志 `[overlay] forge open, settings open`，F12 截图显示内置 Forge 窗口
   （About Forge / Loaded Plugins / Plugin UI，`run176-forge-menu-open.png`）。证据 `docs/evidence/p2/run176-forge-button-fix.txt`。
 - 计数不变：runtime 816 checks、leak 736/0、audio 57、docs 80/0；settings-panel 测试单独通过。
+
+## PR #23 审查与合并：可选场景特效绘制接口（Akumi-xu）
+
+- **审查**：新增可选导出 `rm_native_scene_submit_v1`（`runtime/mod_native.h`：`RmSceneVertexV1`/`RmSceneBatchV1`/`RM_SCENE_*`；`runtime/runtime_mod_scene.h` 队列；
+  `runtime/nvn/scene_pass.h` 场景检测；`runtime/nvn/vulkan/scene_fx.h` 管线/绘制；`device.c`/`exec.c` 接入），不改 v17 表/清单/加载器；
+  每 mod 16 batches/6144 verts、整帧 64/24576；数据当场复制、每帧最多消费一次、present 丢弃；无着色器/GPU 句柄/回调跨界；
+  保守场景检测（同 color/depth 附件、full RGB + 深度写入 >=16 次 + 无深度写入混合绘制、FXAA 前、1280x720 场景尺寸）；导出守卫 32→33。
+- **本地处理**：PR 基于 `1f7042f`，`git merge --no-ff` 在 master（含 PR #22/统一面板/drop-in/Forge 按钮修复）上自动合并无冲突；`make -j8` OK；
+  `make test-runtime-mod` **983 checks / 0 failures**（LuaJIT；新增 `test_native_scene` 167 checks 与 `native_scene_mod` 真实 native fixture）；
+  `make leak-runtime-mod` **903 checks / 0 failures**（valgrind 0 errors/0 leaks）；`make ci` 双后端 983、audio-pack 57、docs-links 80/0、
+  rmod_check 0/0、native-abi v17 守卫 OK。文档：PR 在 `RUNTIME-MODS-NATIVE-ABI-POLICY.md` 增加 "Optional depth-tested scene geometry (v1)"
+  节；API `§9` 增摘要（单 API 权威），SDK README/导出数/计数同步。
+- **实机（Linux，run177 证据）**：用 `tests/native_scene_mod.c` 编译 `scene.so` 作为 drop-in native mod，`MHGU_QUICKHUNT=404 MHGU_START_AREA=4`
+  1280x720 1x MSAA：`native-scene-test: native ABI v17` → `[vk] Runtime Mod scene: 3 vertices in 1 batches (1280x720, 1x)`；
+  截图可见 `scene accepted` 通知与场景中的白色 additive 三角形；60fps，无错误/崩溃。证据 `evidence/p2/run177-pr23-scene-fx-linux.png/.txt`。
+- **边界**：作者在 Windows 1x/4x MSAA 实机验证（含相机移动/恢复/旧宿主回退）；本机未验证 4x MSAA（Linux）、FSR/HDR、菜单/加载跳过路径、
+  多 mod 帧预算（headless 覆盖）、Android/OHOS（作者仅编译受影响 C 单元）；PR 分支 CI 成功；合并后 Windows CI 另行触发验证 33 项 host symbol guard。

@@ -157,6 +157,25 @@ typedef struct {
 typedef int (*RmGuestCallFpExFn)(const RmHostApi *, RmGuestCall *, RmGuestFpResult *);
 
 // Action row callback (F1 confirm on a setting_action row).
+// Optional rm_native_scene_submit_v1. Resolve dynamically, not a new RmHostApi slot.
+// Triangle list in homogeneous clip space (+Y up, 0 <= Z <= W). Straight-alpha
+// 0xRRGGBBAA. Radial coverage goes from 1 at UV (0,0) to 0 at radius 1.
+#define RM_SCENE_VERSION_V1 1u
+#define RM_SCENE_ADDITIVE_V1 1u
+#define RM_SCENE_RADIAL_V1 2u
+#define RM_SCENE_MAX_VERTICES_V1 6144u
+typedef struct RmSceneVertexV1 {
+    float clip[4], uv[2];
+    uint32_t rgba;
+} RmSceneVertexV1;
+typedef struct RmSceneBatchV1 {
+    uint32_t size, version, flags, count;
+    const RmSceneVertexV1 *vertices;
+} RmSceneBatchV1;
+// 0: copied for this frame (no guarantee of visibility). Negative: unavailable,
+// too late, invalid input or exhausted frame budget. Never retains mod pointers.
+typedef int (*RmSceneSubmitFnV1)(const RmHostApi *api, const RmSceneBatchV1 *batch);
+
 // Optional rm_native_hud_add. Borrowed only during the callback. Screen pixels,
 // normalized UVs, colors packed as 0xRRGGBBAA (the same as ui_rect).
 #define RM_HUD_VERSION 1u

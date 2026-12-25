@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +24,7 @@
 #include "runtime_mod_ui.h"
 #include "mod_native.h"
 #include "mod_native_content.h"
+#include "runtime_mod_scene.h"
 #include "settings_locale.h"
 
 #ifdef _WIN32
@@ -4135,6 +4137,52 @@ static int n_save_tx_commit(const RmHostApi *api) { (void)api; return rm_host_sa
 static int n_save_tx_discard(const RmHostApi *api) { (void)api; return rm_host_save_tx_discard(); }
 static int n_save_tx_status(const RmHostApi *api) { (void)api; return rm_host_save_tx_status(); }
 static int n_save_tx_recover(const RmHostApi *api) { (void)api; return rm_host_save_tx_recover(); }
+// Optional scene submission, independent of the v17 table. A mod can submit
+// during a hook or an HLE callback. Never call back into a mod from Vulkan.
+static pthread_mutex_t scene_lock = PTHREAD_MUTEX_INITIALIZER;
+static RmSceneFrame scene_frame;
+static bool scene_enabled, scene_closed;
+static atomic_bool scene_queued;
+
+int rm_scene_pending(void) { return atomic_load_explicit(&scene_queued, memory_order_relaxed); }
+
+void rm_scene_enable(void) {
+    pthread_mutex_lock(&scene_lock);
+    scene_enabled = true;
+    pthread_mutex_unlock(&scene_lock);
+}
+
+RM_NATIVE_EXPORT int rm_native_scene_submit_v1(const RmHostApi *api, const RmSceneBatchV1 *batch) {
+    if (!api || !H->active || (g_native_running && g_native_running->native_api != api)) return -1;
+    for (int i = 0; i < H->nmods; i++) {
+        RmMod *m = H->mods[i];
+        if (m->native_api != api || !m->is_native || mod_skip(m)) continue;
+        pthread_mutex_lock(&scene_lock);
+        int rc = scene_enabled && !scene_closed ? rm_scene_append(&scene_frame, (uint32_t)i, batch) : -1;
+        if (!rc) atomic_store_explicit(&scene_queued, true, memory_order_relaxed);
+        pthread_mutex_unlock(&scene_lock);
+        return rc;
+    }
+    return -1;
+}
+
+const RmSceneFrame *rm_scene_take(void) {
+    pthread_mutex_lock(&scene_lock);
+    const RmSceneFrame *snapshot = !scene_closed && scene_frame.count ? &scene_frame : NULL;
+    if (snapshot) scene_closed = true;
+    pthread_mutex_unlock(&scene_lock);
+    return snapshot;
+}
+
+void rm_scene_present(void) {
+    if (!rm_scene_pending()) return;
+    pthread_mutex_lock(&scene_lock);
+    scene_frame.count = scene_frame.used = 0;
+    atomic_store_explicit(&scene_queued, false, memory_order_relaxed);
+    scene_closed = false;
+    pthread_mutex_unlock(&scene_lock);
+}
+
 RM_NATIVE_EXPORT int rm_native_hud_add(const RmHostApi *api, const RmHudSpec *spec, int *handle) {
     RmMod *m = native_api_mod(api);
     if (!m || m->native_api != api || !handle || !spec || spec->version != RM_HUD_VERSION ||

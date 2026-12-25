@@ -28,6 +28,8 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 
 #include "rt.h"
 #include "mod_native.h"
+#include "runtime_mod_scene.h"
+#include "nvn/scene_pass.h"
 #include "runtime_mod.h"
 #include <pthread.h>
 #include "runtime_mod_internal.h"
@@ -1778,6 +1780,88 @@ static void test_native_views(void) {
     abi_case(118, "native_abi_min=17\nnative_abi_max=17", NULL);
 }
 
+
+static void test_native_scene(void) {
+    ScenePass pass = {0};
+    scene_pass_begin(&pass, 1, 10, 20, true);
+    for (int i = 0; i < 37; i++) scene_pass_draw(&pass, 4, true, false);  // mask
+    scene_pass_draw(&pass, 7, false, true);
+    CHECK(!scene_pass_ready(&pass));
+    scene_pass_begin(&pass, 1, 11, 20, true);
+    for (int i = 0; i < 16; i++) scene_pass_draw(&pass, 7, true, false);
+    CHECK(!scene_pass_ready(&pass));
+    scene_pass_begin(&pass, 1, 11, 20, true);  // same scene continues
+    scene_pass_draw(&pass, 15, false, true);
+    CHECK(scene_pass_ready(&pass));
+    scene_pass_clear(&pass);
+    scene_pass_draw(&pass, 15, false, true);
+    CHECK(!scene_pass_ready(&pass));
+    for (int i = 0; i < 16; i++) scene_pass_draw(&pass, 7, true, false);
+    scene_pass_begin(&pass, 1, 11, 21, true);  // unrelated depth
+    CHECK(!pass.writes);
+    scene_pass_draw(&pass, 7, true, false);
+    scene_pass_begin(&pass, 2, 11, 21, true);
+    CHECK(!pass.writes);
+    scene_pass_begin(&pass, 2, 11, 21, false);  // HUD / menu
+    CHECK(!pass.color && !scene_pass_ready(&pass));
+
+    static RmSceneFrame scratch;
+    static RmSceneVertexV1 v[RM_SCENE_MAX_VERTICES_V1];
+    RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, RM_SCENE_RADIAL_V1, 3, v};
+    b.version++; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.version--;
+    b.size--; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.size++;
+    b.flags |= 4; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~4u;
+    b.vertices = NULL; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.vertices = v;
+    b.count = 0; CHECK(rm_scene_append(&scratch, 0, &b) < 0);
+    b.count = 4; CHECK(rm_scene_append(&scratch, 0, &b) < 0);
+    b.count = UINT32_MAX; CHECK(rm_scene_append(&scratch, 0, &b) < 0);
+    b.count = 3;
+    v[2].uv[0] = NAN; CHECK(rm_scene_append(&scratch, 0, &b) < 0); v[2].uv[0] = 0;
+    v[1].clip[3] = INFINITY; CHECK(rm_scene_append(&scratch, 0, &b) < 0); v[1].clip[3] = 1;
+    CHECK(!scratch.count && !scratch.used);
+    for (int i = 0; i < RM_SCENE_BATCHES; i++) {
+        CHECK(!rm_scene_append(&scratch, i / RM_SCENE_MOD_BATCHES, &b));
+        if (i == RM_SCENE_MOD_BATCHES - 1) CHECK(rm_scene_append(&scratch, 0, &b) < 0);
+        CHECK(scratch.draws[i].first == i * 3u);
+    }
+    CHECK(rm_scene_append(&scratch, 5, &b) < 0);
+    scratch.count = scratch.used = 0;
+    b.count = RM_SCENE_MAX_VERTICES_V1;
+    for (int i = 0; i < 4; i++) {
+        CHECK(!rm_scene_append(&scratch, i, &b));
+        CHECK(rm_scene_append(&scratch, i, &b) < 0);
+    }
+    CHECK(rm_scene_append(&scratch, 5, &b) < 0);
+#ifdef _WIN32
+    mod("native-test", "kind=native\nnative=scene.dll\nnative_abi_min=17\n", "");
+#else
+    mod("native-test", "kind=native\nnative=scene.so\nnative_abi_min=17\n", "");
+#endif
+    const char *ids[] = {"native-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1);
+    g_notify_count = 0;
+    runtime_mods_frame(.016f);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_text, "rejected"));  // no renderer
+    rm_scene_enable();
+    CHECK(!rm_scene_pending());
+    runtime_mods_frame(.016f);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_text, "accepted"));
+    CHECK(rm_scene_pending());
+    const RmSceneFrame *f = rm_scene_take();
+    CHECK(f && f->count == 1 && f->used == 3 && f->vertices[0].rgba == 0x00ffffffu);
+    runtime_mods_frame(.016f);
+    CHECK(g_notify_count == 3 && !strcmp(g_notice_text, "rejected"));
+    CHECK(!rm_scene_take());
+    rm_scene_present();
+    runtime_mods_frame(.016f);
+    CHECK(g_notify_count == 4 && !strcmp(g_notice_text, "accepted"));
+    rm_scene_present();  // no scene, no replay next frame
+    CHECK(!rm_scene_pending());
+    CHECK(!rm_scene_take());
+    rm_scene_present();
+    stop();
+}
 
 static void test_native_origin(void) {
 #ifdef _WIN32
@@ -4324,6 +4408,7 @@ int main(int argc, char **argv) {
     test_dependencies();
     test_mod_panel();
     test_native_views();
+    test_native_scene();
     test_native_origin();
     test_native();
     test_setting_types();

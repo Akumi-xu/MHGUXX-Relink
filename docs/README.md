@@ -29,7 +29,7 @@
 | [RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md) | **制作教程**：从最小 mod、F1/钩子/事件/补丁/UI、输入/网络/存档/资源，到 WASM/native、武器/风格/命中/图标/整页、调试/性能/迁移 |
 | [RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md) | **路线图**：P2 原生引擎（全局装备/交易/风格/狩技/内容/音频）与 P5 开发者反馈（Windows、命中结算、模型、共享状态、独立武器） |
 | [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md) | **当前状态快照 + P2 逐轮记录**（含测试/证据/限制）；P1–P4 历史记录在 [`archive/RUNTIME-MODS-STATUS-HISTORY.md`](archive/RUNTIME-MODS-STATUS-HISTORY.md) |
-| [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、协商/回退安全、32 项独立导出、各版本新增能力、外部 Forge/原生模组共存边界 |
+| [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、协商/回退安全、33 项独立导出、各版本新增能力、外部 Forge/原生模组共存边界 |
 | [evidence/README.md](evidence/README.md) | 实机证据索引（`evidence/registry/`、`evidence/m4-3/`、`evidence/p2/`，截图/日志/报告） |
 | [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples/) | 可运行示例：`regdemo`（武器+风格+图标+commands+gauge+setting）、`p2-panel`（自定义风格列表/获取目录页面）、`mod-weapon`、`model-shift`、`hud-panel`、`wasm-hello`、`wasm-rust`、`f1-page` 等 |
 
@@ -64,8 +64,8 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 ## 6. 当前快照（2026-12-25，详见 `RUNTIME-MODS-STATUS.md`）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（80 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**816 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **736/0**；`tools/check_host_symbols.py`
-  **32 项导出**（含 PR #22 `rm_native_query_interface`/`rm_native_guest_arena_stats`）；`rmod_check` 0/0。
+  （LuaJIT + Lua54，**983 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **903/0**；`tools/check_host_symbols.py`
+  **33 项导出**（含 PR #22 `rm_native_query_interface`/`rm_native_guest_arena_stats`、PR #23 `rm_native_scene_submit_v1`）；`rmod_check` 0/0。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；
   LuaJIT、Lua 5.4、WASM（WAMR Fast-JIT/AOT/interp）与 native（v17）能力对齐；脚本/注入输入并入 RM input snapshot（run148）。
 - **注册层 `mhgu.*`**：声明式 `weapon/style/setting/hud/audio/item/equipment/trait/effect/monster/quest/map/recipe` + `finalize`；
@@ -80,6 +80,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151；**run152 `rm.romfs_read` 读回**证明覆盖层提供 `--encode-wav` 重建 ARC（275,504 B/原版 275,777 B）；
   **run171/172 BGM 覆盖播放验证**：`MHGU_AUDIO_WAV` 捕获 Bherna 混音，基线 corr 0.999/0.969 → 替换 BGM 后 0.986/0.677
   （频段/RMS 变化）→ 游戏音频确实播放 mod romfs 的 BGM）。
+- **PR #23 合并（可选场景特效接口）**：`rm_native_scene_submit_v1`（native mod 提交有界、深度测试的三角形批次；复用场景 color/depth 附件，不写深度/模板/目标 alpha；v17 表/清单/加载器不变；导出清单 32→33）；`scene_pass` 保守场景检测 + `scene_fx` Vulkan 管线/缓存；headless `test_native_scene`（限制/过期/通道掩码/附件/真实 native fixture）使 **test-runtime-mod 983 checks / leak 903/0**；本地 Linux 实机 1280x720 1x quest 404 验证 `Runtime Mod scene: 3 vertices in 1 batches` + 白色 additive 三角可见（`evidence/p2/run177-pr23-scene-fx-linux.png`）；Windows 1x/4x MSAA 验证来自作者，FSR/HDR/Android/OHOS 未验证。
 - **F1 Forge 按钮修复（2026-12-25 master）**：`mods.forge` 不再被“已启动 Forge 插件”门控；干净安装（0 插件）下「打开 Forge 菜单」亮起可点，点击打开内置 Forge 窗口（About Forge / Loaded Plugins / Plugin UI）；`test_settings_panel` 加回归断言；实机证据 `evidence/p2/run176-forge-button-*.png`。
 - **PR #22 合并（native 接口发现 + guest arena 统计）**：`rm_native_query_interface`（native provider 导出 `rmod_query_interface`，查询只读接口表并校验 ABI/size）与 `rm_native_guest_arena_stats`（RM arena live/reusable 快照）；修复 guest arena metadata 增长/split/coalesce 记账；导出清单 **30→32 项**，v17/v13 表不变；`tests/test_runtime_mod.c` 新增 arena/接口测试；**816 checks 双后端 / leak 736/0**；PR 文档并入 `RUNTIME-MODS-API.md §9`（不保留单独 `NATIVE-MOD-RESOURCES.md`）。
 - **全平台 drop-in 模组（2026-12-25 master）**：取消 mandatory `enabled.txt`：`runtime_mods/<id>/` 放入即自动加载（Windows/Linux/Android/OHOS 一致）；`enabled.txt` 可选，仅 `# off: <id>` 停用/纯 id 行排序；**删除模组文件夹即卸载**，残留行自动忽略不报错，F1 开关重写时顺带清理；`gu-levels 0.9.4` 在 Linux（run175）与 Windows 版+Wine 11.23（run174，`kind=wasm`、Frontier registry 543/7513、GU skills ready）实机加载成功；测试当时 785/705，当前基线见上 **816/736**。

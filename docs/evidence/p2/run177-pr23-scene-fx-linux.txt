@@ -1,0 +1,24 @@
+PR #23 rm_native_scene_submit_v1: real Linux renderer run (quest 404, area 4) — 2026-12-25
+
+== Build/merge ==
+- PR #23 (Akumi-xu) merged on master after PR #22/drop-in/forge fix (clean auto-merge); make -j8 OK; headless test-runtime-mod 983 checks/0 failures; valgrind leak (see status).
+- Fixture: tests/native_scene_mod.c built to scene.so, installed as runtime_mods/native-scene-test (kind=native, native=scene.so, native_abi_min=17, drop-in auto-loaded).
+
+== Run ==
+MHGU_SAVE_DIR=.work/pr23-linux/save MHGU_RUNTIME_MODS_DIR=.work/pr23-linux/runtime_mods MHGU_QUICKHUNT=404 MHGU_START_AREA=4 MHGU_WINDOW=1280x720 MHGU_FPS=1 ./mhguxx-relink
+
+== Log excerpts ==
+[19:41:11.854] [config] mhguxx-relink.ini: windowed 1280x720, 3D 1280x720 (shape 1.778, FOV x1.00, HUD 1.778 wide), 60 fps, vsync low latency, MSAA 1x, FXAA on, AF 1x, face buttons by position, controller on in the background
+[19:41:12.796] [quickhunt] hunts start in area 4
+[19:41:12.796] [quickhunt] quest 404: pressing A to the town, then departing
+[19:41:12.798] [rm] native-scene-test: native ABI v17 (size=992 declared)
+[19:41:12.798] [rm] loaded native-scene-test (Native Scene Fixture 1.0.0) kind=native
+[19:41:21.717] [vk] FXAA for 3D models drawn over a finished 1280x720 picture (menus)
+[19:41:33.204] [vk] Runtime Mod scene: 3 vertices in 1 batches (1280x720, 1x)
+[19:41:33.349] [quickhunt] in town: ordered quest 404, departing
+[19:41:34.157] [quickhunt] departing: start area 0, now 4
+
+== Result ==
+- Native mod loaded v17 and submitted its 3-vertex additive batch on host.frame; scene detector matched the quest scene pass and the host drew it in the existing color/depth target: '[vk] Runtime Mod scene: 3 vertices in 1 batches (1280x720, 1x)'.
+- Screenshot (run177-pr23-scene-fx-linux.png): 'scene accepted' notification and the additive white triangle visible in the 3D scene; 60fps log, no crash/error after the draw; FSR/HDR/MSAA>1x and Android/Windows GUI remain for author/CI validation (author tested Windows 1x/4x MSAA).
+- Not exercised: 4x MSAA on Linux, FSR/HDR, menu/loading skip path, multi-mod budgets in real game (headless covers limits/expiry/attachments/channel masks).

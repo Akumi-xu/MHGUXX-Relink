@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.25.0-preview`（2026-12-25）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线：`make ci` 816 checks 双后端 + audio-pack 57 + docs-links 80/0 + rmod_check 0/0；`make leak-runtime-mod` 736/0（预览版 0.25.0-preview 时为 749/669；master 新增统一面板/依赖状态/`rmod_list`/全平台 drop-in 自动加载/PR #22 native 接口与 arena）。
+> 当前 master 基线：`make ci` 983 checks 双后端 + audio-pack 57 + docs-links 80/0 + rmod_check 0/0；`make leak-runtime-mod` 903/0（预览版 0.25.0-preview 时为 749/669；master 新增统一面板/依赖状态/`rmod_list`/全平台 drop-in 自动加载/PR #22 native 接口与 arena/PR #23 场景特效）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 0. 怎么帮忙（PR 约定）
