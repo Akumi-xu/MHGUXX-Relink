@@ -4988,18 +4988,72 @@ static void *native_sym(void *lib, const char *name) { return lib ? (void *)GetP
 static void native_close_lib(void *lib) { if (lib) FreeLibrary((HMODULE)lib); }
 static const char *native_dl_error(void) { return "LoadLibrary failed (see GetLastError)"; }
 #else
-static void *native_open_lib(const char *path) {
-    // (Android: the linker wants an absolute path; resolve it first; a relative path resolves against the cwd.)
-    const char *use = path;
 #if defined(__ANDROID__)
-    char abs[PATH_MAX];
-    if (realpath(path, abs)) use = abs;
-#endif
-    return dlopen(use, RTLD_NOW | RTLD_LOCAL);
+#include <SDL3/SDL_system.h>
+#include <fcntl.h>
+#include <unistd.h>
+// Android cannot map code from the user-selected external files folder.
+// Only stage the native entry already selected by the Runtime Mods loader.
+static _Thread_local char native_error[256];
+static void *native_open_lib(const char *path) {
+    native_error[0] = 0;
+    const char *root = SDL_GetAndroidInternalStoragePath();
+    char tmp[PATH_MAX];
+    if (!root || !*root || (unsigned)snprintf(tmp, sizeof tmp, "%s/rmod-XXXXXX", root) >= sizeof tmp) {
+        snprintf(native_error, sizeof native_error, "no private Android files path");
+        return NULL;
+    }
+    int src = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    struct stat st;
+    if (src < 0 || fstat(src, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+        if (src >= 0) close(src);
+        snprintf(native_error, sizeof native_error, "cannot read native mod file");
+        return NULL;
+    }
+    void *lib = NULL;
+    int fd = mkstemp(tmp);
+    if (fd < 0) goto fail;
+    // Mark read-only before copying. Only this already-open fd can write.
+    if (fchmod(fd, S_IRUSR)) goto fail;
+    char buf[16384];
+    for (off_t left = st.st_size; left > 0;) {
+        ssize_t n = read(src, buf, left > (off_t)sizeof buf ? sizeof buf : (size_t)left);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) { if (!n) errno = EIO; goto fail; }
+        for (ssize_t i = 0; i < n;) {
+            ssize_t sent = write(fd, buf + i, n - i);
+            if (sent < 0 && errno == EINTR) continue;
+            if (sent <= 0) { if (!sent) errno = EIO; goto fail; }
+            i += sent;
+        }
+        left -= n;
+    }
+    close(src);
+    if (close(fd)) {
+        snprintf(native_error, sizeof native_error, "close private native file: %s", strerror(errno));
+    } else {
+        lib = dlopen(tmp, RTLD_NOW | RTLD_LOCAL);
+        if (!lib) {
+            const char *msg = dlerror();
+            snprintf(native_error, sizeof native_error, "%s", msg ? msg : "dlopen failed");
+        }
+    }
+    unlink(tmp);
+    return lib;
+fail:
+    snprintf(native_error, sizeof native_error, "stage private native file: %s", strerror(errno));
+    if (fd >= 0) { close(fd); unlink(tmp); }
+    close(src);
+    return NULL;
 }
+static const char *native_dl_error(void) { return native_error; }
+#else
+static void *native_open_lib(const char *path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
+static const char *native_dl_error(void) { const char *e = dlerror(); return e ? e : "dlopen failed"; }
+#endif
+
 static void *native_sym(void *lib, const char *name) { return lib ? dlsym(lib, name) : NULL; }
 static void native_close_lib(void *lib) { if (lib) dlclose(lib); }
-static const char *native_dl_error(void) { const char *e = dlerror(); return e ? e : "dlopen failed"; }
 #endif
 
 // v13 view: exact 944-byte RmHostApi layout before v15/v16/v17 inserted 6 pointers in the middle. Built from the

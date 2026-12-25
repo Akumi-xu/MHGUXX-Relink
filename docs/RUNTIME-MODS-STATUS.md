@@ -71,7 +71,7 @@
 | 2 C 版 content 库（native/WASM mod-weapon） | ✅ | `lib/content_c.h`；`native_weapon_mod`（direct 0x7f01 + slot 0x7f02）、`wasm_weapon_mod`（两阶段 direct+slot）；C 端 slot 夹具；与 `content.lua` 等价 API |
 | 3 存档挂载/事务 | ✅* | 宿主侧 `save_tx_*`（begin/write/delete/commit/discard/status/recover；staged tmp、manifest+bak 回滚、崩溃恢复）+ 直接 `save_write`；**不经过游戏 nn::fs 挂载计数/提交锁**（语义近似，文档已注明；游戏不保存时使用） |
 | 4 新武器深水区 | ⚠️ | 已做：`content` lookup 布局 direct/slot/auto（Lua+C，三后端夹具）、验证套件 `scripts/validate_mod_weapon.sh` + 探针、标题界面调查（装备表需读档后才有）；**未做/外部**：原生菜单名称/图标表、独立模型/数值表、真实 save 读档→装备→进任务（需项目方 save；实测结果反馈后可调整布局默认） |
-| 5 平台/输入 | ✅* | 摇杆/触摸轴三后端；Windows socket winsock2（mingw 交叉编译+`-lws2_32` 链接）；Android native 启用（realpath+dlopen、交叉编译脚本、APK 重编）；资源/UI 共用实现；**实机外部**：Android/Windows/OHOS |
+| 5 平台/输入 | ✅* | 摇杆/触摸轴三后端；Windows socket winsock2（mingw 交叉编译+`-lws2_32` 链接）；Android native 启用（应用内部临时文件 + dlopen、交叉编译脚本、APK 重编）；资源/UI 共用实现；**实机外部**：Android/Windows/OHOS |
 | 6 F1 自定义页面/整页视图 | ✅ | `rm.ui_page`（铺满 overlay、标题栏关闭、捕获输入）+ F1 `setting_action` 入口；`examples/f1-page` 真实截图 `.work/phase0/runtime-mods-f1-page.png`；native v13/WASM `ui_page` |
 | 7 P1–P4 状态审计 | ✅ | P1 #4/#11/#13 转 ✅/✅*；#15/#16 标 ⚠️ 外部（构建/交叉编译已验证）；P2/P3 ✅*；外部项单列 |
 
