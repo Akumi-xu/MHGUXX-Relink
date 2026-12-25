@@ -27,7 +27,8 @@
   `tools/audio_pack.py`（manifest/WAV 校验/ARC 校验/source-ARC+MCA 构建/确定性 overlay zip）+ `tools/arc_archive.py`（MIT 归因）；
   内置 DSP ADPCM 编解码 `tools/mhgu_adpcm.py` + `audio_pack --encode-wav`（完整 WAV→MCA→ARC；真实 15.arc 00/05rev 解码→编码→解码
   SNR 40.3/34.4 dB，17 条目/preserve/确定性全部 PASS）；真实 15.arc 校验（`docs/evidence/p2/audio-pack-real15-report.txt`）与重建 ARC 的
-  ROMFS overlay 游戏内冒烟（run151）。
+  ROMFS overlay 游戏内冒烟（run151）；**run152 读回**：`rm.romfs_read(.../15.arc)` 返回 `--encode-wav` 重建 ARC 的 len=275504/head/hash4k
+  （原版 275777），证明游戏 RomFS 覆盖层确实提供重建 ARC。
 - **文档**：RM 文档已合并为 `RUNTIME-MODS-API.md`（唯一 API/规范权威）+ `RUNTIME-MODS-GUIDE.md`（教程）+
   `RUNTIME-MODS-ROADMAP.md`（P2/P5）+ `RUNTIME-MODS-STATUS.md`（本文件）+ `RUNTIME-MODS-NATIVE-ABI-POLICY.md`；
   旧版 RM 文档/阶段报告归档在 `docs/archive/`；README 主介绍/多语言已加入 Runtime Mods（RM API）小节。
@@ -374,3 +375,16 @@
 - **未验证**：编码后音频听感/游戏内实际音频播放替换（无音频采集）；内置编码器 SNR 只验证波形误差，不等于实机音频验收。
 - 文档：`RUNTIME-MODS-API.md` 音频章节、`RUNTIME-MODS-ROADMAP.md` P2.4、`docs/README.md` 快照、`evidence/README.md`；
   测试 `make ci` **710 runtime checks + audio-pack 57 + docs-links 78 文件 0 断链**、`make leak-runtime-mod` **630/0**。
+
+## P2 目标轮 27/256：重建 ARC 的 RomFS 覆盖读回校验（run152）
+
+- 把 `--encode-wav` 产出（真实 15.arc 解码→内置 DSP ADPCM 编码→重建 ARC，275,504 B，sha256 `24faebf3…fbf`，原版 275,777 B）放入
+  `mods/voice15-check/romfs/nativeNX/arc/player/com/f/vo/15.arc`；模组首个 `game.update` 调
+  `rm.romfs_read('app:/nativeNX/arc/player/com/f/vo/15.arc')` 并记录 len/head/4KB 校验。
+- run152 结果：`romfs_read 15.arc len=275504 head=4152430011001100 hash4k=3417867375`，与 Python 计算的重建 ARC 完全一致；启动日志显示
+  `[romfs] mod ... voice15-check ... applying them` / `1 archive(s) checked against the game's, 0 merged`；游戏正常读档进任务
+  （`regdemo-save: local piece...`）。证据 `docs/evidence/p2/run152-voice15-romfsread-real.txt`。
+- 结论：游戏 RomFS 覆盖层确实以我们重建/编码的 ARC 回应文件读取（补强 run151 的“只检查日志”边界）；**仍未验证**游戏音频解码/播放与
+  人耳听感（无音频采集）。
+- 文档：`RUNTIME-MODS-API.md` 音频章节、`RUNTIME-MODS-ROADMAP.md` P2.4、`docs/README.md` 快照、`evidence/README.md`、`STATUS`；
+  `scripts/real/audio_pack_real15_check.py` 报告增加 encoded arc size/sha256。计数不变：710 runtime + 57 audio + 78 docs/0 broken、630 leak。

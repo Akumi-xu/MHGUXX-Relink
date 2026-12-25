@@ -124,7 +124,9 @@
 两个同名 `snd_pl_vo_f15` 条目 preserve 不变、zip 确定性；② **完整 WAV→MCA→ARC**：真实 00/05rev 解码为 WAV → `--encode-wav` → 重建 ARC
 （17 条目/preserve 不变/确定性）→ 再解码与源 WAV SNR **40.3/34.4 dB**；`scripts/real/audio_pack_real15_check.py` +
 `docs/evidence/p2/audio-pack-real15-report.txt`。**overlay 冒烟（run151）**：把重建 ARC 放入 `mods/voice15-check/romfs/`，游戏 ROMFS
-管理器读取/校验该 archive（`1 archive(s) checked against the game's`）并正常运行（读档/进任务无报错），证据 `run151-voice-overlay-real.*`。
+管理器读取/校验该 archive（`1 archive(s) checked against the game's`）并正常运行（读档/进任务无报错），证据 `run151-voice-overlay-real.*`；
+**读回校验（run152）**：`--encode-wav` 重建的 15.arc（275,504 B）放入 overlay 后，模组 `rm.romfs_read(...15.arc)` 返回 len=275504 / head=4152430011001100 /
+hash4k=3417867375，与 Python 计算的 ARC 完全一致（原版 275,777 B）→ 覆盖层确实提供重建 ARC（`run152-voice15-romfsread-real.txt`）。
 边界：未做听感/游戏内实际音频播放验证（无音频采集），"0 merged" 的确切合并语义未深究；外部编码器仍可通过 `--mca-dir` 使用。
 
 - `audio` kind → 构建工具（Voice Tools/ArcTool 接口）+ 断言/报告/确定性产物；资源包 overlay 校验与冲突；

@@ -75,7 +75,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 - **武器/图标/模型/音频**：武器表/自定义 stats/等级、名称覆盖、独立模型替换与 M5 模型 hooks；可见图标覆盖 详情/大预览/右侧列表/
   队伍/通用 `0x76ea38` 行/**公会卡（0x7A41A0，run139/140）**；音频 pack 工具（manifest/WAV 校验/ARC 校验/source-ARC+MCA 构建；
   内置 DSP ADPCM 编解码 `tools/mhgu_adpcm.py` + `--encode-wav` 完整 WAV→MCA→ARC，真实 15.arc 编码/解码 SNR 40.3/34.4 dB；真实 15.arc
-  校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151）。
+  校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151；**run152 `rm.romfs_read` 读回**证明覆盖层提供 `--encode-wav` 重建 ARC（275,504 B/原版 275,777 B））。
 - **外部/历史**：PR #14（panel focus + scoped Forge companions）、PR #15（OHOS 功耗优化，`74bd3d6`）、PR #16（Android native
   应用内部暂存加载，`4f002c6`）已合并；PR #4–#13 已合并；上游 0.24.0/0.24.1 已同步；外部模组（Eden/Anime Toon）不打包/不内置。
 - **平台**：Windows / Linux / Android / HarmonyOS 手机（`PLATFORM=ohos`, arm64）与 HarmonyOS PC（`PLATFORM=ohos-x86_64`, 2in1 窗口+键鼠）；

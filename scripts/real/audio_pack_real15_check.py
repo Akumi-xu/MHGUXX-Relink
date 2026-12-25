@@ -110,7 +110,10 @@ def main() -> int:
     lines.append(f"source sha256={r1['arc']['source_sha256']}")
     lines.append(f"output sha256={r1['arc']['output_sha256']} (size {r1['arc']['output_size']})")
     lines.append(f"zip sha256={r1['zip']['sha256']} (size {r1['zip']['size']})")
+    import hashlib as _hl
+    enc_sha = _hl.sha256(enc_arc).hexdigest()
     lines.append(f"encode-wav: 00 SNR={snr00:.2f} dB, 05rev SNR={snr05:.2f} dB, encoded zip sha256={enc['zip']['sha256']}")
+    lines.append(f"encoded arc: size={len(enc_arc)} sha256={enc_sha}")
     lines.append(f"source: {SRC.relative_to(ROOT)} (local dump; not committed)")
     OUT_EVIDENCE.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"report -> {OUT_EVIDENCE}")

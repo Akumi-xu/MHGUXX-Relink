@@ -18,4 +18,5 @@ source sha256=1b1c4d4d14dfe96654fd8f53be1b8630b04665d401055bbb40e6f6ac9d65a485
 output sha256=cbf81baf9d74f8b14e3fdae2be3838be7731a20723064bbf1fea4c51ae283b5c (size 278136)
 zip sha256=1ed02f91df18c9b6354206c29f54c814d51a2a7210e5ec2204346728b4d183a8 (size 228208)
 encode-wav: 00 SNR=40.29 dB, 05rev SNR=34.40 dB, encoded zip sha256=a784fdf9ba43e1e0db41df3e564ef7825350912b31f01e0a25a325ca46f9329d
+encoded arc: size=275504 sha256=24faebf39829ca2648ac92ebdd89b8564b265a3f445f5be7b80a95e454388fbf
 source: build/data/romfs/nativeNX/arc/player/com/f/vo/15.arc (local dump; not committed)

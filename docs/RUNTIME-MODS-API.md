@@ -427,6 +427,10 @@ mhgu.audio("mymod:voice_f15", {
   `1 files in 0.0 s (1 archive(s) checked against the game's, 0 merged)`，游戏正常进标题/读档/进任务（`regdemo-save: local piece...`）无报错；
   证据 `docs/evidence/p2/run151-voice-overlay-real.txt`。**未验证**：具体音频播放/替换听感（无音频采集，且 "0 merged" 的确切合并语义未深究）、
   未跑完整语音触发；仅证明 ROMFS overlay 管理器读取并校验了我们的重建 ARC、游戏带该 overlay 正常运行。
+- **overlay 读回校验（run152）**：把 `--encode-wav` 重建的 15.arc（275,504 B，sha256 `24faebf3…fbf`）放入 `mods/voice15-check/romfs/`，
+  模组在首个 `game.update` 里 `rm.romfs_read('app:/nativeNX/arc/player/com/f/vo/15.arc')`：返回 `len=275504`、头 `4152430011001100`、
+  4KB 校验 `3417867375`，与 Python 计算的重建 ARC 完全一致（原版 15.arc 为 275,777 B）→ 游戏 RomFS 覆盖层确实提供我们重建的 ARC。
+  证据 `docs/evidence/p2/run152-voice15-romfsread-real.txt`。仍**未验证**音频解码播放/人耳听感。
 - 测试：`tests/test_audio_pack.py`（**57 checks**，`make test-audio-pack` 已入 `make ci`）覆盖合法构建、确定性 zip、峰值/采样率/缺文件、
   重复 target/preserve 重叠/`..` 路径/多级 mod_folder/非正 gain、manifest-only、缺 arc、ARC 解析/匹配（含合成 ARC：slot 缺失、
   preserve 缺失、pattern 无匹配、坏 magic）、source-ARC + MCA 替换构建（替换字节/preserve 不变/源 ARC 不变/条目数/确定性/缺/空 MCA/
