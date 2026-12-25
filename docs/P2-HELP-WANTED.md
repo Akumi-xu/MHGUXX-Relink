@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.26.0-preview`（2026-12-25，第二版；上一版 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（0.26.0-preview）：`make ci` **1017 checks** 双后端 + audio-pack 57 + docs-links **81/0** + rmod_check 0/0 + test-layering；`make leak-runtime-mod` **937/0**（0.25.0-preview 时为 749/669；0.26 新增统一面板/依赖/清单、全平台 drop-in、Forge 按钮、PR #22–#24、分层 Phase 2）。
+> 当前 master 基线（0.26.0-preview）：`make ci` **1021 checks** 双后端 + audio-pack 57 + docs-links **81/0** + rmod_check 0/0 + test-layering；`make leak-runtime-mod` **941/0**（0.25.0-preview 时为 749/669；0.26 新增统一面板/依赖/清单、全平台 drop-in、Forge 按钮、PR #22–#24、分层 Phase 2）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 0. 怎么帮忙（PR 约定）
@@ -24,6 +24,9 @@
 
 **确定性入口（run181，减少走位/实时识别）**：世界地图 **X** →（据点：DOWN+LEFT 选 Bherna；或已在 Bherna）→ **A** → 目的地子菜单选 **“移动至自己家”** → **A**：直接传送进当前村庄的猎人的房子（或据点自己的房间），**道具箱就在身侧**；不再需要从村口长距离找门。证据/日志/对照：`evidence/p2/run181-ui-hook-map.txt` 与 `run181-bherna-worldmap.png` / `run181-worldmap-dest-home.png` / `run181-home-*.png`。
 **UI 行/图标探针（run181 已提交）**：`scripts/real/mods/ui-hook-probe`（只读日志、`rmod_check` 0/0、真实游戏加载成功并抓到启动阶段 `icon_set` 调用）按 super-wzk 参考 hook 了 `icon_elem 0x76ea38`、`icon_set`、`grid_name 0x7b973c`、`equip_name 0x76e810`、`open_sale 0x8e9388`、`open_smith 0x8f2b30`、`open_decor 0x8f2fd8`、`shop/smith`、`smith_*/shop_*`、`skill_cmp 0x82a408`、`mgmt_* 0x92c7e0/0x92cec4`；对 super-wzk 参考 ↔ `content.lua` 现有覆盖 ↔ 缺口的对照表见 `evidence/p2/run181-ui-hook-map.txt`（现有覆盖：行图标 `0x76ea38`、详情/概览/列表/公会卡/队伍；候选未覆盖：技能对比 `0x82a408`（icon group 21 part 3/4）、`open_sale`/工坊/管理/名称行）。
+
+**run182 图标修复（2026-12-26，用户实测）**：装备详情 `0x77f468` 改为按**面板记录 id** 绑定（防具 0x42a/原版候选 0x6f 不再被覆盖）；支持“选择想要更改的装备”候选的**栈上临时记录**（0xefffxxxx；修正 `icon_record_id` 地址范围；不是“注册为太刀”导致）；自定义候选 0x7f31 与装备箱行 `icon_elem` 均命中自定义图标，用户确认修好；无头回归 `test_content_icon_record`（1021/941）。
+**武器类型缺口（回应用户）**：当前 `mhgu.weapon`/`register_weapon` 与 WASM `rm_content_register_weapon` 只能克隆 GU 现有 kind 7..21（本次 kind=14 太刀、base_id=0x67）；图标按自定义 piece id（0x7f00+）绑定，不按新武器类型。**全新独立武器类型**（独立 WeaponId、非 7..21 类、私有图标槽 128–255、独立动作/模型/图标表，参考 super-wzk `WeaponId`/`RegisteredEquipment`/`icon.rs`）尚未支持，欢迎按此方向 PR；WASM 可注册武器（`content_c.h`）但无高层 style/icon 辅助，图标需 `rm_hook_add` 手动挂地址。
 
 **剩余卡点**：
 - 道具箱 **“取出道具” → 10x10 储物格**（`GAME-ACTIONS.md` 记录 item box grid `0x9169dc`、翻页 `0x85f8c4`/`0x85f914`）尚未进入/截图；“更改·出售装备”装备箱界面也未打开；

@@ -9,7 +9,7 @@
 ## 当前状态快照（2026-12-25）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1017 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **937/0**；
+  （LuaJIT + Lua54，**1021 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **941/0**；
   `tools/check_host_symbols.py` **34 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -678,3 +678,15 @@
   3. **参考对照/缺口**：`docs/evidence/p2/run181-ui-hook-map.txt`（super-wzk 文件/offset ↔ abs ↔ 现有 `content.lua` 覆盖 ↔ 缺口）。现有覆盖：行图标 `0x76ea38`、详情 `0x77f468`、概览/列表 `0x830268`/`0x789d50`、公会卡 `0x7a41a0`、队伍 `icon_set`。候选缺口：技能对比 `0x82a408`（icon group 21 part 3/4）、`open_sale`/工坊二级/管理 `0x92cec4`、名称行 `0x7b973c`/`0x76e810`；**不盲加未验证 hook**，先用探针在真实界面确认实际路径再补。
 - 本轮未改 C/Lua 核心/0.26 产物；`make ci` 1017/leak 937/0.26.0-preview 不变；新增 mod + 文档/证据（docs 仍 81 文件；rmod_check 探针 0/0）。
 - 实机定位尝试如实记录：用世界地图进自己家后多次 `STICK_*`/`A` 仍未触发“道具箱”提示（误触管家/猛喵队），按用户要求停止这类依赖看画面修正的走位；已转为确定性入口 + 探针方案。
+
+## P2 目标轮 38/256：装备详情/替换弹窗图标修复（run182，用户实测）
+
+- 用户实测反馈三连：① 看防具（王座亮铠）时详情面板图标被换成自定义太刀图标；② “选择想要更改的装备”候选为自定义武器时下行为原版粉太刀图标；③ 错修 r2 后连原版候选（真名·耐卜塔杰赛尔）也被换成自定义图标。
+- 根因/修复（`sdk/runtime-mod/lib/content.lua` + `regdemo-save` 副本同步）：
+  1. `0x77f468` 武器/防具共用详情面板：原逻辑只判断“玩家装备的是自定义武器”，改为按 `r1` 记录的装备 id（u32@record+4 高16位）判断；防具 id=0x42a 不绑，自定义 0x7f31 绑。
+  2. 替换弹窗下方面板的 `r1` 是**栈上临时记录副本**（0xefffxxxx，同布局）；`r2` 是“被对比的当前装备记录”，不能用于绑定。`icon_record_id` 原先把 `>=0x80000000` 当无效地址，导致栈记录读不到 0x7f31 → 不绑 → 回退原版职业图标（不是“注册为太刀”导致）。修复为接受 `0x1000..0xff000000`（堆+栈），r2 判断撤销。
+  3. 实机验证（run6 日志）：原版候选 `detail_panel#4 record=0xefffcfa0 kind=71 id=0x6f`（不绑）；自定义候选 `#14/15 record=... id=0x7f31`（绑）；防具 `#6..10 id=0x42a`、栈上防具 `#12/13 id=0x42a`（不绑）；用户确认“没问题了 修好了”。
+- 探针 `scripts/real/mods/ui-hook-probe`：icon_elem 去重记录所有不同 (panel,group,part,record)（不再刷屏）；icon_set 去重到 150；detail_panel 打印 r1/r2 kind/id 及 r1..r4 前 8 word；新增 compare_weapon/grid_details/grid_draw/grid_draw_sort/skill_cursor/overview/status_list。实机确认：装备箱 `icon_elem ... group=12 part=13 record=0x19c40260 kind=78 id=0x7f31 CUSTOM`（0x76ea38 行图标命中）；替换弹窗 `compare_weapon` 槽 0xa/0xb、`grid_details` 触发；工坊第一趟 `open_smith/smith/smith_page/smith_details` 触发（`smith_rows=0`，自定义武器未进工坊目录）；`open_sale 0x8e9388` 在“更改·出售装备”入口未触发（不是该入口地址）；`skill_cmp/mgmt_*`、道具箱 10x10“取出道具”、更改风格·狩技 未在探针下打开。
+- 无头回归：新增 `test_content_icon_record`（`sdk` content 的 `_icon_record_id`：堆 0x7f31→32561、栈 0x6f→111、栈防具 0x42a→1066、零/非法→nil；测试 fake 内存加栈页 0xEFFF0000 映射）。`make test-runtime-mod` **1021 checks / 0 failures**；`make leak-runtime-mod` **941/0**；`make ci` 双后端 1021 + audio 57 + docs 81/0 + rmod_check 0/0 + layering/native-abi 通过。
+- 武器类型/WASM 说明（回应用户）：图标按自定义装备 id 绑定，不按“新武器类型”；当前 `register_weapon`/WASM `rm_content_register_weapon` 都只能挂在 GU 现有 kind 7..21（本次 14=太刀）；全新武器类型（独立 WeaponId/私有图标槽）需 native/Forge 类型注册表，写入 HELP-WANTED §1/§2。WASM 能注册武器（`content_c.h`，0x7f01/0x7f02 测试）但不能独立新类型/高层 style/icon 辅助；图标需 `rm_hook_add` 手动挂绝对地址。
+- 证据：`docs/evidence/p2/run182-ui-icon-detail-replace-fix.txt`、`run182-bug-armor-detail-icon.png`、`run182-bug-replace-custom-candidate-stock-icon.png`、`run182-bug-replace-native-candidate-custom-icon.png`。

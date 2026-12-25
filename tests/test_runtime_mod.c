@@ -235,6 +235,7 @@ bool kernel_mapped(uint64_t addr, uint32_t size) {
     if (addr >= 0x10000000ull && (uint64_t)size <= 0x1000ull && addr + size <= 0x10001000ull) return true;
     if (addr >= 0x1a80000ull && addr + size <= 0x1aa0000ull) return true;  // (fake globals region: sPlayer/game control pointers)
     if (addr >= 0x12000000ull && addr + size <= 0x12020000ull) return true; // (fake heap: manager/player/record/GOT slot)
+    if (addr >= 0xEFFF0000ull && addr + size <= 0xEFFF1000ull) return true; // (fake stack: replacement-dialog record copy)
     if (addr >= 0x460000ull && addr + size <= 0x470000ull) return true;    // (fake GOT region)
     return addr >= 0x200000ull && addr + size <= 0x380000ull;  // (mapped fake code page for code-patch tests)
 }
@@ -795,6 +796,19 @@ static const char *LUA_ICON_RECT =
     "    rm.guest_write_u32(p + 12, 0x42200000) -- 40.0f\n"
     "  end\n"
     "end)\n";
+
+// run182 regression: the equipment detail hook reads the shown record's id; replacement-dialog candidates carry a
+// temporary record COPY on the stack (0xEFFFxxxx), so icon_record_id must accept stack addresses (not only heap) and
+// reject zero/invalid records (so armor/native candidates keep their stock icons).
+static const char *LUA_ICON_RECORD =
+    "local content = assert(load(rm.asset_read('lib/content.lua')))()\n"
+    "local f = assert(content._icon_record_id, 'missing _icon_record_id')\n"
+    "local function rec(a, vtable, kind, id) rm.guest_write_u32(a, vtable); rm.guest_write_u32(a + 4, kind + id * 65536) end\n"
+    "rec(0x12000000, 0x01936514, 78, 0x7f31)  -- heap: custom weapon 0x7f31, kind 78\n"
+    "rec(0xEFFF0000, 0x01936514, 71, 0x6f)   -- stack candidate: native weapon 0x6f, kind 71\n"
+    "rec(0xEFFF0100, 0x01936514, 161, 0x42a) -- stack armor: id 0x42a, kind 161\n"
+    "rm.guest_write_u32(0x12000100, 0); rm.guest_write_u32(0x12000104, 0)\n"
+    "rm.notify('icon-record', string.format('%s/%s/%s/%s/%s', tostring(f(0x12000000)), tostring(f(0xEFFF0000)), tostring(f(0xEFFF0100)), tostring(f(0x12000100)), tostring(f(2))))\n";
 
 static const char *LUA_SNAPSHOT =
     "local snap = assert(load(rm.asset_read('lib/forge_snapshot.lua')))()\n"
@@ -3602,6 +3616,20 @@ static void test_nvn_draw_api(void) {
     rm_nvn_draw_clear();
 }
 
+static void test_content_icon_record(void) {
+    printf("\n== run182: icon record id accepts heap + stack records; zero/invalid rejected (detail/替换弹窗) ==\n");
+    memset(g_notice_title, 0, sizeof g_notice_title);
+    memset(g_notice_text, 0, sizeof g_notice_text);
+    const char *ids[] = {"icon-record-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    printf("icon-record: title='%s' text='%s' (expected 32561/111/1066/nil/nil)\n", g_notice_title, g_notice_text);
+    CHECK(!strcmp(g_notice_title, "icon-record"));
+    CHECK(!strcmp(g_notice_text, "32561/111/1066/nil/nil"));
+    CHECK(runtime_mods_error_count("icon-record-test") == 0);
+    stop();
+}
+
 static void test_icon_hook(void) {
     printf("\n== P5 M4 icon hook: game.equip.icon_rect (0x760918) AFTER rewrites rect for custom weapon class ==\n");
     const char *ids[] = {"icon-rect-test"};
@@ -4212,6 +4240,9 @@ int main(int argc, char **argv) {
     void *fake_heap = guest_map((uintptr_t)(GUEST_BASE + 0x12000000ull), 0x20000);
     if (!fake_heap) { perror("map fake heap region"); return 2; }
     memset(fake_heap, 0, 0x20000);
+    void *fake_stack = guest_map((uintptr_t)(GUEST_BASE + 0xEFFF0000ull), 0x1000);
+    if (!fake_stack) { perror("map fake stack page"); return 2; }
+    memset(fake_stack, 0, 0x1000);
     void *fake_got = guest_map((uintptr_t)(GUEST_BASE + 0x460000ull), 0x10000);
     if (!fake_got) { perror("map fake GOT region"); return 2; }
     if (!guest_map((uintptr_t)(GUEST_BASE + 0x14000000ull), 0x10000)) {
@@ -4277,6 +4308,7 @@ int main(int argc, char **argv) {
     mod("hit-settle-test", "", LUA_HIT_SETTLE);
     mod("shared-test", "", LUA_SHARED);
     mod("icon-rect-test", "", LUA_ICON_RECT);
+    mod("icon-record-test", "", LUA_ICON_RECORD);
     mod("snapshot-test", "", LUA_SNAPSHOT);
     mod("hit-attr-test", "", LUA_HIT_ATTR);
     mod("hit-apply-test", "", LUA_HIT_APPLY);
@@ -4322,6 +4354,7 @@ int main(int argc, char **argv) {
     mod("save-tx-test", "", LUA_SAVE_TX);
     mod("save-tx-recover", "", LUA_SAVE_RECOVER);
     put_file("content-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("icon-record-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("content-name-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("model-point-test/lib/model.lua", "sdk/runtime-mod/lib/model.lua");
     put_file("content-stats-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
@@ -4470,6 +4503,7 @@ int main(int argc, char **argv) {
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();
+    test_content_icon_record();
     test_shared_api();
     test_snapshot_helper();
     test_insn_hooks();

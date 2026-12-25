@@ -1,0 +1,50 @@
+run182：装备详情/替换弹窗图标修复 + 自定义武器类型问题（2026-12-26）
+
+== 用户反馈与根因 ==
+1) “其他装备的图标也被改了”（截图 run182-bug-armor-detail-icon.png：防具 王座亮铠 显示自定义太刀图标）
+   - 原因：`content.lua` 的 `0x77f468`（装备详情面板，武器/防具共用）BEFORE hook 只判断“玩家当前装备的是不是自定义武器”，
+     没判断面板正在显示哪件装备；看防具时也绑上了自定义图标。
+   - 探针证据：`equip_name#1 record=0x199b2150 kind=161 id=0x42a`（防具）与 `equip_name#2 record=0x199b2124 kind=78
+     id=0x7f31`（注册测试太刀）；`detail_panel#1 panel=... record=0x199b2150 ...`。
+   - 修复：按 `record`（r1）的装备 id（u32@record+4 高 16 位）判断，仅 id==自定义 id 时绑定，否则 `icon_restore`。
+2) “选择想要更改的装备”弹窗下行为原版粉色太刀图标（截图 run182-bug-replace-custom-candidate-stock-icon.png）
+   - 该弹窗有两个详情面板：上面当前装备（`r1` 为真实记录 0x199b2124 -> id 0x7f31）；下面候选装备的 `r1` 是**栈上的临时
+     记录副本**（0xefffxxxx，同样布局：+4 高 16 位 id），`r2` 是“被对比的当前装备记录”。
+   - 第一次错修：把 `r2` 也当候选 id 判断 → 选原版候选 真名·耐卜塔杰赛尔 时，`r2` 是身上的自定义太刀，导致原版候选也被
+     换成自定义图标（截图 run182-bug-replace-native-candidate-custom-icon.png）。已撤销 r2 判断。
+   - 真正根因：`icon_record_id` 的地址范围写成 `0x10000000..0x80000000`，把栈地址 `0xefffxxxx` 当成无效 record 返回
+     nil；于是候选为自定义武器时读不到 0x7f31、不绑图标 -> 回退原版职业图标（太刀粉色）。**不是“注册为太刀所以显示太刀”**。
+   - 修复：`icon_record_id` 接受合法记录地址 `0x1000..0xff000000`（堆 + 栈），拒绝 0/小值；`0x77f468` 只认 `r1`。
+3) 探针日志验证（run6，栈修复后；`log-run6-stackfix.txt`）
+   - 原版候选：`detail_panel#4 panel=0xc5f4a20 record=0xefffcfa0 kind=71 id=0x6f r2=0x199b2124(kind=78,id=0x7f31)
+     r1w=01936514,006f0047,...` → r1 id=0x6f != 0x7f31 → 不绑，原版图标保留。
+   - 自定义候选：`detail_panel#14 panel=0xc6051a0 record=0xc5e96e8 kind=78 id=0x7f31 ...` → 绑自定义图标；
+     `detail_panel#15/#16` 同。
+   - 防具：`detail_panel#6..10 record=0x199b2150.. kind=161..165 id=0x42a` → 不绑；#12/#13 栈上防具副本 id=0x42a → 不绑。
+   - 用户确认：“没问题了 修好了”。
+
+== 关于“是不是因为注册为太刀/新武器类型” ==
+- 不是。自定义武器 = 存档兼容的 **自定义 piece id（0x7f00+）挂在 GU 现有 15 类之一**（本次 kind=14 太刀、base_id=0x67、model
+  仍是太刀模型）；UI 图标绑定按 **记录的装备 id**（record+4 高 16 位 == 自定义 id）做私有 descriptor 覆盖，与 kind 无关；
+  之前显示原版太刀图标只是因为栈地址被范围判断拒绝、覆盖没生效（回退到 kind=14 的原版图标）。
+- 全新武器**类型**（独立 WeaponId、非 GU 7..21 类、私有图标槽 128–255、独立动作/模型/图标表）当前 `mhgu.weapon`/
+  `register_weapon` **不支持**：它必须克隆现有 kind（M.ADDR.KINDS 7..21）。这属于 super-wzk 的 `WeaponId`/
+  `RegisteredEquipment` 独立类型注册表 + native/Forge 引擎能力，已写入 P2-HELP-WANTED §2（独立武器类型缺口）。
+- WASM：`content_c.h` 的 `rm_content_register_weapon(id, base_id, kind_filter, patches, n, size)` 同样能注册自定义武器
+  （tests/wasm_weapon_mod.c 注册 0x7f01/0x7f02；lookup/clone/equip），限制同样是 kind 7..21；无 `mhgu` 高层 style/arts/icon
+  辅助、无独立新武器类型。若要在 WASM 里做图标覆盖，需用 `rm_hook_add` 手动挂对应绝对地址（0x77f468/0x76ea38 等）。
+- 图标行覆盖实机确认：`icon_elem` 在装备箱命中自定义行 `panel=0xc5e25d0 group=12 part=13 record=0x19c40260
+  kind=78 id=0x7f31 CUSTOM`（0x76ea38 hook 生效）；替换弹窗候选 custom 在修复后亦绑定。
+
+== 回归测试 ==
+- 新增无头测试 `test_content_icon_record`（`tests/test_runtime_mod.c`）：`content._icon_record_id` 对堆记录 0x7f31→32561、
+  栈记录 0x6f→111、栈防具 0x42a→1066、零记录/非法地址→nil；测试 fake 内存新增栈页 0xEFFF0000 映射。
+- `make test-runtime-mod` **1021 checks / 0 failures**（+4）；`make leak-runtime-mod` 与 `make ci` 结果见下（1021 双后端 /
+  941 leak，docs 81/0，audio 57，rmod_check 0/0，layering OK）。
+- 探针 `scripts/real/mods/ui-hook-probe` 更新：icon_elem 去重记录所有不同 (panel,group,part,record)；icon_set 去重至 150；
+  detail_panel 打印 r1/r2 的 kind/id 及 r1..r4 前 8 个 word；新增 compare_weapon 0x92c6cc、grid_details 0x92ab38、
+  grid_draw 0x7b91e0、grid_draw_sort 0x7b6c78、skill_cursor 0x92aa48、overview/status_list。
+- 探针观察（run5/run6）：装备箱进入时 `open_sale 0x8e9388` 未触发（不是“更改·出售装备”的入口）；`compare_weapon`
+  （槽 0xa/0xb）、`grid_draw`、`grid_details` 有触发；工坊第一趟触发 `open_smith/smith/smith_page/smith_details`
+  （`smith_rows=0`，未见自定义武器进入工坊列表——当前无商店/工房目录注入）；`skill_cmp`/`mgmt_*` 未触发（未进装备管理/
+  技能对比界面）；道具箱“取出道具”10x10 格与“更改风格·狩技”仍未在探针下打开。

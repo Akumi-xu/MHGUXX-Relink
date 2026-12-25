@@ -409,6 +409,19 @@ end
 local ICON = { size = 64, tex_ready = {}, paths = {}, orig = {}, descs = {}, st = {} }
 local function icon_u32(a) return rm.guest_read_u32(a) or 0 end
 local function icon_w32(a, v) return rm.guest_write_u32(a, v) end
+-- Equipment record identity (same layout as the 0x76ea38 icon element / 0x76e810 name callbacks): u32 at record+4
+-- packs kind/level in the low 16 bits and the equipment id in the high 16 bits. Used to check WHICH equipment a
+-- shared panel is showing: the status detail panel (0x77f468) is also used for armor, so binding on "the player's
+-- equipped weapon is custom" alone replaced armor icons too (run182 feedback: 王座亮铠 showed the weapon icon).
+-- The "choose equipment to change" dialog passes a temporary record copy on the stack (0xefffxxxx), so records can
+-- live outside the normal heap range; accept both low heap and high stack addresses (reject small/invalid values).
+local function icon_record_id(record)
+    if type(record) ~= "number" or record < 0x1000 or record >= 0xff000000 then return nil end
+    local w = icon_u32(record + 4)
+    if w == 0 then return nil end
+    return (w >> 16) & 0xffff
+end
+M._icon_record_id = icon_record_id  -- test-only export: headless heap/stack address-range regression (run182)
 local function icon_sprite_layout(layout, group, part)
     if layout == 0 then return 0 end
     local stock = icon_u32(layout + 664)
@@ -497,11 +510,16 @@ local function icon_install(reg, path)
         rm.call_next(call)
         if not ICON.descs[state.path] then icon_make_desc(state.path) end
     end)
-    rm.hook(0x77f468, rm.BEFORE, 0, function(call)  -- status_weapon_details (text 0x57f468): detail panel r0
+    rm.hook(0x77f468, rm.BEFORE, 0, function(call)  -- equipment details (text 0x57f468): panel r0, record r1, compared r2
+        -- Shared by weapon AND armor detail pages (super-wzk weapon/menu.rs status_weapon_details only overrides
+        -- registered weapons). Bind only when the shown record itself is this custom weapon; restore for armor/other.
+        -- The "choose equipment to change" dialog's candidate panel passes a temporary record COPY in r1 (on the
+        -- stack, same record layout with its own kind/id); r2 is the compared/current equipment record and must NOT
+        -- be used (binding on r2 painted the custom icon over native candidates, run182: 真名·耐卜塔杰赛尔).
         local panel = rm.call_arg(call, 0)
+        local record = rm.call_arg(call, 1)
         local sp = icon_field(panel)
-        local p = M.local_player()
-        if sp ~= 0 and p and p.id == state.id then
+        if sp ~= 0 and icon_record_id(record) == state.id then
             local st = icon_make_desc(state.path)
             if st then icon_bind(sp, st.desc) end
         else
