@@ -29,7 +29,7 @@
 | [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md) | **当前状态快照 + P2 逐轮记录**（含测试/证据/限制）；P1–P4 历史记录在 [`archive/RUNTIME-MODS-STATUS-HISTORY.md`](archive/RUNTIME-MODS-STATUS-HISTORY.md) |
 | [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、协商/回退安全、30 项独立导出、各版本新增能力、外部 Forge/原生模组共存边界 |
 | [evidence/README.md](evidence/README.md) | 实机证据索引（`evidence/registry/`、`evidence/m4-3/`、`evidence/p2/`，截图/日志/报告） |
-| [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples/) | 可运行示例：`regdemo`（武器+风格+图标+commands+gauge+setting）、`mod-weapon`、`model-shift`、`hud-panel`、`wasm-hello`、`wasm-rust`、`f1-page` 等 |
+| [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples/) | 可运行示例：`regdemo`（武器+风格+图标+commands+gauge+setting）、`p2-panel`（自定义风格列表/获取目录页面）、`mod-weapon`、`model-shift`、`hud-panel`、`wasm-hello`、`wasm-rust`、`f1-page` 等 |
 
 **权威顺序**：行为/API/规范以 `RUNTIME-MODS-API.md` 与 `RUNTIME-MODS-GUIDE.md` 为准；Native ABI/导出以
 `RUNTIME-MODS-NATIVE-ABI-POLICY.md` 为准；测试数字与实机证据以 `RUNTIME-MODS-STATUS.md` 顶部快照、`evidence/README.md` 与 CI 为准；
@@ -62,7 +62,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 ## 6. 当前快照（2026-12-25，详见 `RUNTIME-MODS-STATUS.md`）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（78 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**712 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **632/0**；`tools/check_host_symbols.py`
+  （LuaJIT + Lua54，**715 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **635/0**；`tools/check_host_symbols.py`
   **30 项导出**；`rmod_check` 0/0。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；
   LuaJIT、Lua 5.4、WASM（WAMR Fast-JIT/AOT/interp）与 native（v17）能力对齐；脚本/注入输入并入 RM input snapshot（run148）。
@@ -71,7 +71,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   style_id 10–65535、model_id）；`obtain.box` → `data/obtain.json` → `save_custom_weapon.py` → 读档加载（run107/108）；
   全局实例表 `rm.instance_*` + `mhgu.give` + native `rm_native_instance_v1`；交易/获取元数据（obtain 摘要 + recipe + 同命名空间交叉引用校验）。
 - **P2.2 风格/动作**：`style_id`、`on_damage`/`on_settle`、`art_slots`/`arts`（GU `art_capacity`/`art_compatible`/`art_ready` hooks）、
-  `commands`（run148 实机）；真实怪物结算 run122（on_damage 11→5）/run130（HP 2204→2201 loss=3）/run137（猎人挥砍 39→19）/run153（猎人挥砍真实 HP：95→47 → HP 2196→2149 loss=47）。
+  `commands`（run148 实机）；自定义风格列表/获取目录页面 `p2-panel`（run159 F12 截图+按钮实测）；真实怪物结算 run122（on_damage 11→5）/run130（HP 2204→2201 loss=3）/run137（猎人挥砍 39→19）/run153（猎人挥砍真实 HP：95→47 → HP 2196→2149 loss=47）。
 - **武器/图标/模型/音频**：武器表/自定义 stats/等级、名称覆盖、独立模型替换与 M5 模型 hooks；可见图标覆盖 详情/大预览/右侧列表/
   队伍/通用 `0x76ea38` 行/**公会卡（0x7A41A0，run139/140）**；音频 pack 工具（manifest/WAV 校验/ARC 校验/source-ARC+MCA 构建；
   内置 DSP ADPCM 编解码 `tools/mhgu_adpcm.py` + `--encode-wav` 完整 WAV→MCA→ARC，真实 15.arc 编码/解码 SNR 40.3/34.4 dB；真实 15.arc

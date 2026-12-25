@@ -1,0 +1,10 @@
+[13:21:18.966] [rm:p2-panel] content: equipped Panel Valor Blade (id 0x7f63) on hunter kind 14 base id 0
+[13:21:18.966] [rm:p2-panel] mhgu: style panel:valor activated on weapon panel:valor_ls (record=0x199b210c base style 0 -> 5)
+[13:21:18.966] [rm:p2-panel] p2-panel: auto-equip panel:valor_ls ok=true table: 0x7f9738537380
+[13:21:24.569] [rm:p2-panel] content: equipped Panel Guild Blade (id 0x7f62) on hunter kind 14 base id 0
+[13:21:24.569] [rm:p2-panel] mhgu: style panel:valor deactivated (base style 5 restored)
+[13:21:24.569] [rm:p2-panel] p2-panel: button equip panel:guild_ls ok=true table: 0x7f97057f8ef0
+[13:21:29.552] [rm:p2-panel] content: equipped Panel Valor Blade (id 0x7f63) on hunter kind 14 base id 0
+[13:21:29.552] [rm:p2-panel] mhgu: style panel:valor activated on weapon panel:valor_ls (record=0x199b210c base style 0 -> 5)
+[13:21:29.552] [rm:p2-panel] p2-panel: button equip panel:valor_ls ok=true table: 0x7f9705799390
+[13:21:32.570] [rm:p2-panel] p2-panel: button give panel:valor_ls -> 3 nil

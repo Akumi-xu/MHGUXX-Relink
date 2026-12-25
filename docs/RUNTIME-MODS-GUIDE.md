@@ -1,6 +1,6 @@
 # Runtime Mods 制作教程（Lua / WASM / native）
 
-> 2026-12-25 合并整理：原 `RUNTIME-MODS-GUIDE.md` 已并入本文档；API/规范/参考见 [`./RUNTIME-MODS-API.md`](./RUNTIME-MODS-API.md)，
+> 2026-12-25 合并整理：原 `RUNTIME-MOD-TUTORIAL.md` 已并入本文档；API/规范/参考见 [`./RUNTIME-MODS-API.md`](./RUNTIME-MODS-API.md)，
 > 测试/实机证据见 [`./RUNTIME-MODS-STATUS.md`](./RUNTIME-MODS-STATUS.md)，路线图见 [`./RUNTIME-MODS-ROADMAP.md`](./RUNTIME-MODS-ROADMAP.md)。
 > 历史版本在 `docs/archive/`。
 
@@ -286,7 +286,7 @@ rm.shared_delete('forge.snapshot.v1')
   slots=2, kire_type=135, kire_level=10} }`（也可 `levels={{...},...}`）会复制原 level 表 + 追加自定义 level 行（保留真实 vtable）
   并让克隆 base 行指向新行；实机装备详情显示 **攻击力 777 / 会心 25% / 防御 +88 / 2 孔**（`.work/p5-real/run47/stats.png`）。
   注意：LV 标签来自记录 `piece+4` 高 bits（`weapon_equip{level=...}` 可改）；自定义行 `+0` 必须保留 level 行 vtable。
-- 无头测试 `content-stats-test`（fake manager/base/level 表）→ 712 checks；实机探针 `scripts/real/mods/weapon-tables`、`stats-test`。
+- 无头测试 `content-stats-test`（fake manager/base/level 表）→ 715 checks；实机探针 `scripts/real/mods/weapon-tables`、`stats-test`。
 
 #### 7.9aaaa 武器等级与 `weapon_equip{level=...}`
 
