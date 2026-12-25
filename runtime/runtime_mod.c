@@ -3104,6 +3104,14 @@ static int content_kind(const char *kind, uint32_t *lo, uint32_t *hi) {
     if (!strcmp(kind, "icon_slot") || !strcmp(kind, "icon")) { *lo = 128; *hi = 255; return 2; }
     if (!strcmp(kind, "style_id") || !strcmp(kind, "style")) { *lo = 10; *hi = 65535; return 3; }
     if (!strcmp(kind, "model_id") || !strcmp(kind, "model")) { *lo = 0; *hi = 65535; return 4; }
+    // P2.3 content catalog IDs: separate namespaces per content class, custom range 0x100..0xffff (0..255 native).
+    if (!strcmp(kind, "item") || !strcmp(kind, "item_id")) { *lo = 0x100; *hi = 0xffff; return 5; }
+    if (!strcmp(kind, "equipment") || !strcmp(kind, "equip_id")) { *lo = 0x100; *hi = 0xffff; return 6; }
+    if (!strcmp(kind, "trait") || !strcmp(kind, "effect") || !strcmp(kind, "trait_id")) { *lo = 0x100; *hi = 0xffff; return 7; }
+    if (!strcmp(kind, "monster") || !strcmp(kind, "monster_id")) { *lo = 0x100; *hi = 0xffff; return 8; }
+    if (!strcmp(kind, "quest") || !strcmp(kind, "quest_id")) { *lo = 0x100; *hi = 0xffff; return 9; }
+    if (!strcmp(kind, "map") || !strcmp(kind, "map_id")) { *lo = 0x100; *hi = 0xffff; return 10; }
+    if (!strcmp(kind, "recipe") || !strcmp(kind, "recipe_id")) { *lo = 0x100; *hi = 0xffff; return 11; }
     return 0;
 }
 static int content_claim_used(uint8_t k, uint16_t id, RmMod **owner) {

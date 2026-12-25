@@ -268,12 +268,13 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
 ```
 
 - `kind`：`weapon_piece`/`weapon`（0x100..0xffff）、`icon_slot`/`icon`（128..255）、`style_id`/`style`（10..65535）、
-  `model_id`/`model`（0..65535）。
+  `model_id`/`model`（0..65535）；P2.3 内容目录：`item`、`equipment`、`trait`/`effect`、`monster`、`quest`、`map`、`recipe`
+  （各自 0x100..0xffff，按 kind 独立命名空间；`mhgu` 自动段 0x7000..0x7fff）。
 - 占号表由宿主 `RmHost` 维护（`runtime_mod.c`：`RmClaim`），同一 ID 对任何模组（包括同一模组）只允许一次；模组
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 659 checks、leak 579/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 667 checks、leak 587/0。
 
 ### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -291,7 +292,7 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
 - 无头 `test_mhgu_content_meta`：`registry-id-a` 注册 0x7f40 后，`registry-meta-reader` 只读 `content_meta_get`/`content_list` 得到
   `ok n=1 owner=registry-id-a` + JSON（含 `"piece_id":32576`）；卸载后 reader 单独加载得到 `bad n=0 owner=nil meta=nil`；
   `registry-test` 再验证 `style_id` 元数据 `{"id":"regtest:valor","name":"Valor Test","style_id":10,"base":5,"art_slots":3,
-  "arts":[],"kinds":[7],"custom":false}`；`make ci` **659 checks**、leak **579/0**。这是 P2.1 全局装备/内容注册表的“跨模组元数据”基础。
+  "arts":[],"kinds":[7],"custom":false}`；`make ci` **667 checks**、leak **587/0**。这是 P2.1 全局装备/内容注册表的“跨模组元数据”基础。
 - 风格也走全局数字 ID（`style_id` 10..65535，自动/显式经 `content_claim`；P2.2 基础）：`mhgu.style{style_id=...}` 分配/占号并写
   `style_id` 元数据（id/name/style_id/base/art_slots/arts/kinds/custom），供后续 native 风格引擎/菜单/其他模组解析。
 - P2.2 结算回调：`style.on_damage(ctx, call)`（`game.hit.damage` BEFORE，可 `call_set_arg(call,2,n)` 改写伤害）与
@@ -300,12 +301,26 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
 - P2.2 `art_slots` 实际应用：`install_runtime_hooks` 在存在带 `art_slots` 的风格时注册
   `rm.hook(0x4778AC, rm.AFTER)`（GU `art_capacity(manager, style)`，对应 super-wzk 偏移 `0x2778AC`）；激活风格时
   `call_set_result(art_slots)`，未激活/未设该字段保留原值。无头 `test_mhgu_art_capacity`：未激活返回原值 `0xABCD`（dispatch stub），
-  激活（`art_slots=2`）返回 2，卸载后不再覆写；`make ci` **659 checks** 双后端、leak **579/0**。
+  激活（`art_slots=2`）返回 2，卸载后不再覆写；`make ci` **667 checks** 双后端、leak **587/0**。
   **实机验证（run122，任务 404 + `MHGU_START_AREA=4` + `MHGU_SUMMON=240 MHGU_SUMMON_KEEPHP=1`，存档副本 0x7f31）**：
   `on_damage raw=11 -> 5`、`on_hit result=0`、`on_settle` 回调触发；怪物 HP `2204→2199`（实际扣 5，证明 on_damage 改写进入结算；
   证据 `docs/evidence/p2/run122-ondamage-real.txt`）。`rm.hit_context(call)` 必须传 call 句柄；run122 探针当时未传参导致 on_settle 的
   hp 字段为 nil，探针已修正（run123/124 因站位/命中时序未再打出命中，on_settle 的真实 HP 前后值待下次命中复测；无头用例已验证 100→50）。
   `art_capacity` 在真实装备/狩技菜单中的表现尚未实机确认（当前暂停菜单无狩技入口）。
+
+### 5.3.4 P2.3 内容目录 ID：`item`/`equipment`/`trait`/`monster`/`quest`/`map`/`recipe`
+
+- `mhgu.item()/equipment()/effect()/trait()/monster()/quest()/map()/recipe()` 现在除校验/保留元数据外，还会：
+  - 为每个条目分配/占号 `content_id`（显式 `content_id=0x100..0xffff` 经 `content_claim` 全局占号；省略时从 `0x7000` 起按 kind
+    自动分配；`trait`/`effect` 共用 trait 命名空间；每 kind 独立命名空间）；
+  - 写对应 `content_meta`：`{"id":"ns:path","name":"...","kind":"item|equipment|...","content_id":N[, "recipe_kind":"shop",
+    "item":"<id>","price":N][, "base_id":N]}`；`rm.content_list(kind)` 可跨模组枚举；卸载自动释放。
+- 无头 `test_mhgu_metadata_content_ids`：`registry-extras` 声明 item 0x7010 / equipment 0x7000 / recipe 0x7011 / trait 0x7000 /
+  monster 0x7000 / quest 0x7000 / map 0x7000；`registry-extras-reader` 跨模组核对 id/meta（`content_id:28688`、
+  `recipe_kind:"shop"`、`price:120`）→ `ok item=0x7010 equip=0x7000 trait=0x7000 recipe=0x7011`；`registry-extras-dup` 声明同 0x7010
+  时失败 `content id item 0x7010 already claimed by mod registry-extras`，卸载后 dup 单独加载成功；`make ci` **667 checks**、
+  leak **587/0**。
+- 当前仍是注册/元数据层（真实道具/防具/怪物/任务/地图表注入与 UI 属 P2.3 后续 native 工作）。
 
 ### 5.4 生命周期/其它
 
@@ -346,7 +361,7 @@ mhgu.finalize()
 - **无头**：`tests/test_runtime_mod.c::test_mhgu_registry` 写入 `registry-test`（合法声明 + 自动/显式 ID + 风格解析 +
   setting + audio manifest + 非法命名空间 pcall 检查）与 `registry-bad`（未知风格引用 → 失败）；断言 loaded=1/failed=1、失败原因含
   `style 'bad:nope' is not registered`、通知 `ok w=1 s=1 style=5 id=0x7f21 audio=1`、0 运行时错误；`test_mhgu_content_ids`
-  （跨模组 ID 占用/释放/自动分配）；`test_mhgu_audio_pack`（重复 target 拒绝）。`make ci` **659 checks** 双后端、leak **579/0**。
+  （跨模组 ID 占用/释放/自动分配）；`test_mhgu_audio_pack`（重复 target 拒绝）。`make ci` **667 checks** 双后端、leak **587/0**。
 - **原生风格字节**：run99 只读/写入 `record+0x4d9`：初始 `style=0`（Guild）写 3 → 读回 3
   （`docs/evidence/registry/run99-style-readback.txt`）。
 - **完整注册表示例**（run105，精确使用 `examples/regdemo`；save 副本 + `MHGU_QUICKHUNT=101`）：

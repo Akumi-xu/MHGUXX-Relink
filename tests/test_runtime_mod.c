@@ -861,6 +861,36 @@ static const char *LUA_REG_ON_HIT =
     "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
     "end)\n";
 
+static const char *LUA_REG_EXTRAS =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.item('extras:potion', {name='Test Potion', content_id=0x7010})\n"
+    "mhgu.equipment('extras:helm', {name='Test Helm'})\n"
+    "mhgu.recipe('extras:potion_shop', {kind='shop', content_id=0x7011, item='extras:potion', price=120})\n"
+    "mhgu.trait('extras:atk', {name='Test Trait'})\n"
+    "mhgu.monster('extras:m', {name='Test Monster'})\n"
+    "mhgu.quest('extras:q', {name='Test Quest'})\n"
+    "mhgu.map('extras:map', {name='Test Map'})\n"
+    "mhgu.finalize()\n"
+    "rm.notify('regextra', 'defs ok')\n";
+
+static const char *LUA_REG_EXTRAS_DUP =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.item('extras-dup:potion', {name='Dup Potion', content_id=0x7010})\n"
+    "mhgu.finalize()\n";
+
+static const char *LUA_REG_EXTRAS_READER =
+    "local ok, err = pcall(function()\n"
+    "  local function one(kind) local l = rm.content_list(kind); return l[1], #l end\n"
+    "  local item = one('item'); local equip = one('equipment'); local trait = one('trait')\n"
+    "  local monster = one('monster'); local quest = one('quest'); local map = one('map'); local recipe = one('recipe')\n"
+    "  local good = item and item.id == 0x7010 and item.meta:find('\"content_id\":28688', 1, true) and item.meta:find('\"id\":\"extras:potion\"', 1, true)\n"
+    "    and equip and equip.id == 0x7000 and trait and trait.id == 0x7000 and monster and monster.id == 0x7000\n"
+    "    and quest and quest.id == 0x7000 and map and map.id == 0x7000\n"
+    "    and recipe and recipe.id == 0x7011 and recipe.meta:find('\"recipe_kind\":\"shop\"', 1, true) and recipe.meta:find('\"price\":120', 1, true)\n"
+    "  rm.notify('regextra', (good and 'ok' or 'bad') .. string.format(' item=0x%x equip=0x%x trait=0x%x recipe=0x%x', item and item.id or 0, equip and equip.id or 0, trait and trait.id or 0, recipe and recipe.id or 0))\n"
+    "end)\n"
+    "if not ok then rm.notify('regextra', 'error=' .. tostring(err)) end\n";
+
 static const char *LUA_REG_ARTS =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.style('arts:style', {name='ArtsTwo', base='valor', apply=false, kinds={7}, art_slots=2})\n"
@@ -2342,6 +2372,32 @@ static uint32_t hook_call_addr(uint32_t addr, uint32_t a0, uint32_t a1) {
     return c.r[0];
 }
 
+static void test_mhgu_metadata_content_ids(void) {
+    printf("\n== mhgu P2.3 metadata catalog IDs: item/equipment/trait/monster/quest/map/recipe claim+meta, cross-mod read, conflict/release ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *both[] = {"registry-extras", "registry-extras-reader"};
+    start(both, 2);
+    printf("extras: loaded=%d failed=%d notices=%d text=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), g_notify_count, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "regextra"));
+    CHECK(strstr(g_notice_text, "ok item=0x7010 equip=0x7000 trait=0x7000 recipe=0x7011") != NULL);
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *dup[] = {"registry-extras", "registry-extras-dup"};
+    start(dup, 2);
+    printf("extras dup: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "item") != NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "0x7010") != NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "already claimed") != NULL);
+    stop();
+    const char *alone[] = {"registry-extras-dup"};
+    start(alone, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    stop();
+}
+
 static void test_mhgu_art_capacity(void) {
     printf("\n== mhgu art_slots: hooks GU art_capacity (0x4778AC) only while a style with art_slots is active ==\n");
     hit_fake_setup(0x12008400, 78);
@@ -3412,6 +3468,9 @@ int main(int argc, char **argv) {
     mod("registry-meta-reader", "", LUA_REG_META_READER);
     mod("registry-ondmg", "", LUA_REG_ON_DAMAGE);
     mod("registry-arts", "", LUA_REG_ARTS);
+    mod("registry-extras", "", LUA_REG_EXTRAS);
+    mod("registry-extras-dup", "", LUA_REG_EXTRAS_DUP);
+    mod("registry-extras-reader", "", LUA_REG_EXTRAS_READER);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3462,6 +3521,15 @@ int main(int argc, char **argv) {
     put_file("registry-arts/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-arts/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-arts/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-extras/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-extras/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-extras/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-extras-dup/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-extras-dup/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-extras-dup/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-extras-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-extras-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-extras-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3507,6 +3575,7 @@ int main(int argc, char **argv) {
     test_mhgu_content_meta();
     test_mhgu_on_damage_settle();
     test_mhgu_art_capacity();
+    test_mhgu_metadata_content_ids();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();

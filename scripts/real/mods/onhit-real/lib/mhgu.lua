@@ -43,6 +43,11 @@ local KINDS = {
     audio = { required = { "target_arc", "slots" } },
 }
 local registry = Registry.new({ kinds = KINDS, log = function(level, msg) rm.log(level, "mhgu: " .. msg) end })
+-- P2.3 content catalog IDs: metadata kinds with global numeric IDs + cross-mod content_meta (auto range 0x7000..0x7fff;
+-- explicit content_id 0x100..0xffff). `trait`/`effect` share the trait namespace.
+local METADATA_ID_KIND = { item = "item", equipment = "equipment", effect = "trait", trait = "trait",
+    monster = "monster", quest = "quest", map = "map", recipe = "recipe" }
+local METADATA_AUTO_RANGE = { 0x7000, 0x7fff }
 M.registry = registry
 
 local finalized = false
@@ -431,6 +436,11 @@ end
 
 local function validate_extras(entry)
     local def = entry.def
+    if METADATA_ID_KIND[entry.kind] and def.content_id ~= nil then
+        if not is_num(def.content_id) or def.content_id < 0x100 or def.content_id > 0xffff then
+            perr("%s: content_id must be 0x100..0xffff (0..255 are GU native IDs)", entry.id)
+        else entry.values.want_content_id = math.floor(def.content_id) end
+    end
     if entry.kind == "recipe" then
         if type(def.kind) ~= "string" then perr("%s: recipe.kind must be 'shop'|'forge'|'upgrade'|'derive'", entry.id) end
         if not ({ shop = true, forge = true, upgrade = true, derive = true })[def.kind] then
@@ -747,6 +757,29 @@ local function json_str(s)
     s = tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "")
     return '"' .. s .. '"'
 end
+-- P2.3: allocate/claim global numeric IDs for metadata content kinds (item/equipment/trait/effect/monster/quest/map/recipe).
+local function apply_metadata()
+    for _, entry in ipairs(pending.extras) do
+        local idk = METADATA_ID_KIND[entry.kind]
+        if idk then
+            local want = entry.values.want_content_id
+            if host_ids then
+                if want ~= nil then
+                    local ok, err = claim_id(idk, want)
+                    if not ok then error(string.format("%s: content_id 0x%x: %s", entry.id, want, tostring(err)), 0) end
+                    entry.values.content_id = want
+                else
+                    local id, err = alloc_id(idk, METADATA_AUTO_RANGE[1], METADATA_AUTO_RANGE[2])
+                    if not id then error(string.format("%s: cannot allocate %s id: %s", entry.id, idk, tostring(err)), 0) end
+                    entry.values.content_id = id
+                end
+            else
+                entry.values.content_id = registry:alloc_numeric(idk, METADATA_AUTO_RANGE[1], METADATA_AUTO_RANGE[2], want)
+            end
+        end
+    end
+end
+
 -- P2 global content metadata (host store): attach a JSON descriptor to each claimed weapon piece ID so other mods /
 -- native or trade/UI registries can enumerate them without sharing Lua states. rm.content_list("weapon_piece") returns
 -- { {id, owner, meta}, ... }; rm.content_meta_get(kind,id) returns the JSON + owner mod id.
@@ -795,6 +828,30 @@ local function export_content_meta()
                 rm.log("info", string.format("mhgu: content meta set for style_id %d", v.style_id))
             else
                 rm.log("error", "mhgu: style content meta failed: " .. tostring(err))
+            end
+        end
+    end
+    for _, entry in ipairs(pending.extras) do
+        local idk = METADATA_ID_KIND[entry.kind]
+        local cid = entry.values.content_id
+        if idk and cid and type(rm.content_meta) == "function" then
+            local name = entry.def.name and text(entry.def.name) or entry.id
+            local extra = ""
+            if entry.kind == "recipe" and is_str(entry.def.kind) then
+                extra = extra .. string.format(',"recipe_kind":%s', json_str(entry.def.kind))
+                if is_str(entry.def.item) then extra = extra .. string.format(',"item":%s', json_str(entry.def.item)) end
+                if is_num(entry.def.price) then extra = extra .. string.format(',"price":%d', math.floor(entry.def.price)) end
+            end
+            if (entry.kind == "equipment" or entry.kind == "item") and entry.def.base_id ~= nil and is_num(entry.def.base_id) then
+                extra = extra .. string.format(',"base_id":%d', math.floor(entry.def.base_id))
+            end
+            local meta = string.format('{"id":%s,"name":%s,"kind":%s,"content_id":%d%s}',
+                json_str(entry.id), json_str(name), json_str(entry.kind), cid, extra)
+            local ok, err = rm.content_meta(idk, cid, meta)
+            if ok then
+                rm.log("info", string.format("mhgu: content meta set for %s 0x%x (entry %s)", idk, cid, entry.id))
+            else
+                rm.log("error", "mhgu: content meta failed for " .. entry.id .. ": " .. tostring(err))
             end
         end
     end
@@ -942,6 +999,7 @@ function M.finalize()
     run("apply-weapons", apply_weapons)
     run("apply-settings", apply_settings)
     run("apply-huds", apply_huds)
+    run("apply-metadata", apply_metadata)
     run("export-content-meta", export_content_meta)
     run("export-obtain", export_obtain_manifest)
     run("install-hooks", install_runtime_hooks)
