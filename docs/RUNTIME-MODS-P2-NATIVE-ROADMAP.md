@@ -69,7 +69,9 @@
 `rm.hit_context(call)`）`on_damage raw=6→3`、`on_settle hp_before=2204 hp_after=2201 loss=3`、`keephp HP 2201/2204` 全对上
 （`docs/evidence/p2/run122-ondamage-real.txt`、`run130-onsettle-real.txt`；命中日志 hate `pal` 高/伤害小，攻击来源可能为随从/非玩家
 挥砍，猎人自身挥砍命中尚未单独确认）。
-**待做**：`arts` 列表/狩技表/风格列表/菜单写入（native 风格引擎）、`art_capacity` 菜单实机验证、猎人自身攻击命中确认。
+**arts 列表应用（2026-12-25）**：`style.arts` 为数字狩技 ID 数组，非空时经 `art_compatible` hook（0x477848）仅允许列表内 ID；
+`art_slots=0` 时 `art_ready` hook（0x4A26C8）返回 0；无头 `test_mhgu_arts_list`（698 checks/618 leak）。**待做**：狩技表/风格列表/
+换装菜单写入（native 风格引擎）、`art_capacity`/`art_compatible`/`art_ready` 菜单实机验证、猎人自身攻击命中确认。
 - `StyleRegistry` 版 ABI：风格 ID（10–65535）、武器类型绑定、`art_slots`/狩技表、基础动作/命令映射、`on_*`/规则/相机/物理倍率回调；
 - 先实现 **原生 base 风格 + 狩技槽/狩技编辑 + 动作/命令覆写（既有 GU 动作/输入钩子）** 的最小闭环，再扩展自定义动作/运动/控制器/联机回放；
 - `custom=true` 不再直接拒绝：由 native 风格模块接管（Lua 层保留声明，native 模块实现动作）。

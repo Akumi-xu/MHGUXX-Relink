@@ -665,3 +665,14 @@
   level 4 + meta `"up":1` → get 校验 → remove 且 count=0；`test_native_content_query` 随后启动 Lua `registry-inst-free` 断言
   `instance_list("weapon_piece")` 为空（native 卸载释放）；`make ci` **698 checks** 双后端 + audio-pack 38、valgrind **618/0**、`make -j8` 通过。
 - 文档：`RUNTIME-MODS-NATIVE-ABI-POLICY.md`（`rm_native_instance_v1` + 30 导出）、`REGISTRY` §5.3.7、`P2-ROADMAP`、`docs/README`/`STATUS` 快照（688/608、30 导出）。
+
+## P2 目标轮 16/256：P2.2 `arts` 允许列表 + `art_slots=0` 禁用（GU `art_compatible`/`art_ready` hook）
+
+- `mhgu.style.arts` 改为**数字狩技 ID 数组**（0..65535，校验）；非空时注册 `rm.hook(0x477848, rm.AFTER)`（GU
+  `art_compatible(manager, weapon, art)`；super-wzk 偏移 0x277848 + 基址 0x200000）：激活风格仅列表内 art 兼容（返回 1），其余返回 0；
+  空/未设保留原值。`art_slots=0` 时注册 `rm.hook(0x4A26C8, rm.AFTER)`（`art_ready(actor, slot)`）返回 0；其他值保留原值。
+- 无头 `test_mhgu_arts_list`：`arts={100,200}` → 100=1、200=1、150=0；`art_slots=2` 时 `art_ready` 不覆写；`art_slots=0` 时
+  `art_ready`=0；无 arts 列表时 `art_compatible` 不覆写；卸载后 hook 不再覆写；0 错误；`make ci` **698 checks** 双后端（+audio-pack 38）、
+  valgrind **618/0**、`make -j8` 通过。
+- 文档：`REGISTRY`（`art_slots`/`arts` 行与 P2.2）、`MOD-SPEC`、`P2-ROADMAP`、`docs/README`/`STATUS` 快照（698/618）。
+  仍未做：狩技表/风格列表/换装菜单实际写入（native 风格引擎）、真实狩技菜单实机确认。
