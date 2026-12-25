@@ -25,3 +25,4 @@
 | `p2/run148-command-padx-real.txt` | P2.2 style.commands 实机 | `examples/regdemo` + `QUICKHUNT=101`：两次控制文件 `X 6` 各触发一次 `regdemo: command Pad X fired`（脚本注入并入 RM input snapshot） |
 | `p2/run151-voice-overlay-real.txt`、`run151-voice-overlay-real.png` | P2.4 overlay 冒烟 | 重建 15.arc（00←01 体）放入 `mods/voice15-check/romfs/`，ROMFS 管理器读取/校验（`1 archive(s) checked against the game's, 0 merged`）并正常运行；音频播放/听感未验证 |
 | `p2/run152-voice15-romfsread-real.txt` | P2.4 重建 ARC overlay 读回 | `--encode-wav` 重建 15.arc（275,504 B，sha256 24faebf3…fbf）放入 overlay 后 `rm.romfs_read` 返回 len=275504 / head=4152430011001100 / hash4k=3417867375，与 Python 计算一致（原版 275,777 B）；游戏正常读档进任务；音频播放/听感未验证 |
+| `p2/run153-hunter-hit-keepreal.txt` | P2.2 猎人自身挥砍真实 HP 账本 | `onhit-real`（guild）+ `SUMMON=240 KEEPHP=1 PLCOLL=1`（无 DUMMY）：`[plcoll] hit` → on_damage 95→47 → on_settle HP 2196→2149 loss=47、raw 72→36 → HP 2086→2050 loss=36，keephp HP 一致 |
