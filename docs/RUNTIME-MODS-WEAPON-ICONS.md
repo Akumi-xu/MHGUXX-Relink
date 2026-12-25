@@ -87,3 +87,12 @@ local reg = content.register_weapon{
 - 对我们的启示：`0x760c5c`（abs）很可能是可见图标按类别取图集槽位的通用查询入口；后续若要覆盖装备箱网格/商店/工房/
   公会卡中不走 `0x76ea38` 的独立行，可以对照 `0x0162E7DC`/`0x560C5C` 与 super-wzk `trade/menu/native.rs`、`guild.rs`
   的行级 hook；当前 Lua `content.register_weapon{icon=...}` 的私有 descriptor 绑定已覆盖详情/大预览/右侧列表/队伍/0x76ea38 列表行。
+
+
+## 公会卡（run136，P2 实机补充）
+
+Bherna 村庄打开路径：`PLUS → RIGHT(页2) → DOWN×3 → A → A` 打开公会卡片，`R` 切换 8 页；第 2 页「装备」行显示自定义武器**名称**
+（`注册测试太刀`）但图标仍是**原版 LS 粉太刀**（`docs/evidence/p2/run136-guild-card-crop.png`），说明公会卡装备行图标不在已覆盖的
+`0x76ea38`/`status list`/`icon_set` 路径内，属剩余 native 行级 hook（super-wzk 在 `weapon/guild.rs` `0x5a41a0` 中用其 native record +
+`icon::equipment` 绘制）；名称已由现有 status/名称路径覆盖。村庄暂停菜单页 2 还含 能力值/装备详情/公会卡片/确认特殊许可券/动作/选项/结束游戏
+（`docs/evidence/p2/run131-village-menu2.png`）。
