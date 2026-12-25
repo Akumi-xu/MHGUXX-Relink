@@ -54,9 +54,11 @@
 与 P2.1 的 `content_meta` 共用跨模组查询通道；**结算回调 `on_damage`（`game.hit.damage` BEFORE 改伤害 arg2）与 `on_settle`
 （`game.hit.settle` AFTER 读 `rm.hit_context()`）** 已实现并无头验证（100→50 改伤、HP 100→50）；**`art_slots` 已实际应用**：
 激活风格时经 `rm.hook(0x4778AC, AFTER)` 覆写 GU `art_capacity`，无头验证未激活原值/激活=2/卸载不覆写（`test_mhgu_art_capacity`）；
-681 checks/579 leak。**真实怪物实机（run122）**：`on_damage` 把 11 改为 5、HP 2204→2199（实际扣 5）、`on_hit`/`on_settle` 触发
-（`docs/evidence/p2/run122-ondamage-real.txt`；on_settle 的 hp 字段因探针当时未传 `rm.hit_context(call)` 为 nil，已修正待复测）。
-**待做**：`arts` 列表/狩技表/风格列表/菜单写入（native 风格引擎）、on_settle HP 上下文实机复测、`art_capacity` 菜单实机验证。
+681 checks/601 leak。**真实怪物实机**：run122 `on_damage` 11→5、HP 2204→2199、`on_hit`/`on_settle` 触发；run130（探针修正
+`rm.hit_context(call)`）`on_damage raw=6→3`、`on_settle hp_before=2204 hp_after=2201 loss=3`、`keephp HP 2201/2204` 全对上
+（`docs/evidence/p2/run122-ondamage-real.txt`、`run130-onsettle-real.txt`；命中日志 hate `pal` 高/伤害小，攻击来源可能为随从/非玩家
+挥砍，猎人自身挥砍命中尚未单独确认）。
+**待做**：`arts` 列表/狩技表/风格列表/菜单写入（native 风格引擎）、`art_capacity` 菜单实机验证、猎人自身攻击命中确认。
 - `StyleRegistry` 版 ABI：风格 ID（10–65535）、武器类型绑定、`art_slots`/狩技表、基础动作/命令映射、`on_*`/规则/相机/物理倍率回调；
 - 先实现 **原生 base 风格 + 狩技槽/狩技编辑 + 动作/命令覆写（既有 GU 动作/输入钩子）** 的最小闭环，再扩展自定义动作/运动/控制器/联机回放；
 - `custom=true` 不再直接拒绝：由 native 风格模块接管（Lua 层保留声明，native 模块实现动作）。

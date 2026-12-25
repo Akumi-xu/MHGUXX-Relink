@@ -607,3 +607,13 @@
   卸载 native 后启动 `registry-native-free`，Lua 重新占 0x7f71 成功（释放验证）；`make ci` **681 checks** 双后端 + audio-pack 26、
   valgrind **601/0**、`make -j8` 通过。
 - 文档：`RUNTIME-MODS-NATIVE-ABI-POLICY.md`（写路径 + 29 导出）、`REGISTRY` §5.3.6、`P2-ROADMAP`、`docs/README`/`STATUS` 快照（681/601、29 导出）。
+
+## P2 目标轮 11/256：真实怪物 `on_settle` HP 上下文实机确认（run130）
+
+- 探针 `scripts/real/mods/onhit-real` 已改为 `rm.hit_context(call)`；环境 `MHGU_QUICKHUNT=404 MHGU_START_AREA=4 MHGU_SUMMON=240
+  MHGU_SUMMON_KEEPHP=1 MHGU_PLCOLL=1` + 存档副本 `save-grant`。
+- run130 命中：`on_damage raw=6 -> 3`、`on_hit result=1`、`on_settle hp_before=2204 hp_after=2201 loss=3`；`[dummy] keephp: HP
+  2201/2204` → **真实结算 HP 前后/损失与 on_settle 读数一致，on_damage 改伤 6→3 生效**；证据 `docs/evidence/p2/run130-onsettle-real.txt`。
+- 诚实边界：run122/run130 命中日志 `hate pal` 很高、伤害较小（6/11），攻击来源可能是随从/非玩家挥砍（`kind=0/1`），不是猎人 X 挥砍
+  的单独确认；不过走的是真实 `game.hit`/`game.hit.damage`/`game.hit.settle` 怪物结算链路。run129/128 用 `dummy 220/120` 拉到镜头前
+  后 X 挥砍仍未命中（待确认攻击键/时机）。计数保持 **681 checks / 601 leak**；文档：REGISTRY §5.3.3、P2-ROADMAP、evidence README。
