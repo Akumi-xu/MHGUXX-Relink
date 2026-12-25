@@ -46,10 +46,10 @@
 - 旧 RM 文档在 `docs/archive/`；`docs/README.md` 总索引；README 全语言 Runtime Mods/架构/帮助入口；`docs/evidence/` 记录 run151–run179。
 
 ## 发布资产（GitHub Releases；无需网盘）
-- `Linux-MHGUXX-Relink.0.26.0-preview.tar.gz` — Linux x86_64 归档（`mhguxx-relink`/`mhgugame.so`/updater/`libmhgu_cloud.so`/pipelines/licenses/CJK 字体/空 data/mods/cheats/bonus；**不含游戏文件**；自备 `data/exefs`+`data/romfs`）。
-- `Windows-MHGUXX-Relink.0.26.0-preview.zip` — Windows x86_64 包（`mhguxx-relink.exe`/`mhgugame.dll`（CI `windows-runtime-no-gamedll` + 本地交叉编译链接同一 `gamelib.id`）/updater/`mhgu_cloud.dll`/SDL3/libshaderc/libusb/CJK/pipelines/licenses；**不含游戏文件与 `vulkan-1.dll`**）。
-- `Android-MHGUXX-Relink.0.26.0-preview-arm64.apk` — Android arm64-v8a APK：versionName `0.26.0-preview`、package `io.github.morerokk.mhguxxrelink.preview`（可与正式包并存）、**debug 签名**（不能覆盖正式版）、含 libmain/libmhgugame/libSDL3+assets（不含游戏文件）。
-- `SHA256SUMS-0.26.0-preview.txt` — 三个资产的 SHA-256（以该文件为准）。
+- `Linux-MHGUXX-Relink.0.26.0-preview.tar.gz`（54,075,465 bytes；SHA-256 `cd20283c46c4f08faedcacf71f8130f80f2997611112f4e59cd1035336cbb4d0`）— Linux x86_64 归档（`mhguxx-relink`/`mhgugame.so`/updater/`libmhgu_cloud.so`/pipelines/licenses/CJK 字体/空 data/mods/cheats/bonus；**不含游戏文件**；自备 `data/exefs`+`data/romfs`）。
+- `Windows-MHGUXX-Relink.0.26.0-preview.zip`（54,932,871 bytes；SHA-256 `3876decbdaaa773664fef75a56c117e92170ad8fa03f29c1c044e88510911cd1`）— Windows x86_64 包（`mhguxx-relink.exe`/`mhgugame.dll`（CI `windows-runtime-no-gamedll` + 本地交叉编译链接同一 `gamelib.id`）/updater/`mhgu_cloud.dll`/SDL3/libshaderc/libusb/CJK/pipelines/licenses；**不含游戏文件与 `vulkan-1.dll`**）。
+- `Android-MHGUXX-Relink.0.26.0-preview-arm64.apk`（155,302,529 bytes；SHA-256 `d113266a4c37cb12ee3ffd68e6ed2624a9efee1fbe2a267d0f30ba1943d13084`）— Android arm64-v8a APK：versionName `0.26.0-preview`、package `io.github.morerokk.mhguxxrelink.preview`（可与正式包并存）、**debug 签名**（不能覆盖正式版）、含 libmain/libmhgugame/libSDL3+assets（不含游戏文件）。
+- `SHA256SUMS-0.26.0-preview.txt` — 三个资产的 SHA-256（与上方一致；下载后请校验）。
 - 源码：GitHub 自动生成的 tag 源码归档（`0.26.0-preview`）。
 - **未附**：OHOS HAP（需 OHOS 工具链/签名 + 真机验证）；Windows/Android 真机运行验证；`generated/` 重生成（见 P2-HELP-WANTED §6：`GEN_ID` 与当前 tools 不一致，预览包沿用现有 `generated/` 构建，正式版前需 `make gen` + 全量回归）。
 

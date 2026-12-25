@@ -648,3 +648,14 @@
 - **合并**：merge commit `9b4f571` 已推 master；PR #24 MERGED（2026-12-25T12:40:26Z）；已评论说明本地 Linux 验证/文档/CI；`windows-runtime.yml`（run 51786583981）在 master 上验证 34 项 host symbol guard 与 Windows 构建；Phase 2 拆分本身的 Windows CI（run 51784799077）已 success。
 - **边界**：作者 Windows 1x/4x MSAA（1280x908 图集、mesh/billboard/ribbon）为外部验证；本机未验证 4x MSAA/FSR/HDR/Android/OHOS/多 mod 图集预算
   （headless 覆盖）；Windows CI 合并后触发验证 34 项 host symbol guard。
+
+## 0.26.0-preview 第二预览版发布（2026-12-25）
+
+- tag/commit `0.26.0-preview` → `0283af3`（docs 提交；代码=PR #24 合并后的 master `9b4f571`/Phase 2 `8c37e10`）；已推 GitHub pre-release（不靠网盘）：
+  - `Linux-MHGUXX-Relink.0.26.0-preview.tar.gz`：54,075,465 B；sha256 `cd20283c46c4f08faedcacf71f8130f80f2997611112f4e59cd1035336cbb4d0`（make -j8 VERSION=0.26.0-preview → tools/dist.py；updater 0.26.0-preview）。
+  - `Windows-MHGUXX-Relink.0.26.0-preview.zip`：54,932,871 B；sha256 `3876decbdaaa773664fef75a56c117e92170ad8fa03f29c1c044e88510911cd1`（windows-runtime.yml run 51787850563 on tag success → artifact `windows-runtime-no-gamedll` version 0.26.0-preview、gamelib.id a40a39ccca237293；本地 clang/lld 交叉编译 390 generated C + gamelib_entry → mhgugame.dll 98M；dist.py windows；unzip -t 通过；不含游戏文件/vulkan-1.dll）。
+  - `Android-MHGUXX-Relink.0.26.0-preview-arm64.apk`：155,302,529 B；sha256 `d113266a4c37cb12ee3ffd68e6ed2624a9efee1fbe2a267d0f30ba1943d13084`（make PLATFORM=android ABI=arm64-v8a VERSION=0.26.0-preview APP_ID=.preview；versionName 0.26.0-preview、package io.github.morerokk.mhguxxrelink.preview、debug 签名、arm64-v8a；未真机实测）。
+  - `SHA256SUMS-0.26.0-preview.txt`；源码 tag 归档由 GitHub 生成。
+- 文档：`RELEASE-P2-PREVIEW.md` 重写为第二版（相对 0.25 新增统一面板/依赖/清单、全平台 drop-in、Forge 按钮修复、PR #22–#24、分层 Phase 2、gu-levels Wine/Linux 验证；资产/验证/升级/已知边界/help wanted 链接）；README 示例版本、docs/README、P2-HELP-WANTED 同步为 0.26.0-preview；docs-links 81/0。
+- 验证：本地 make ci（1017 checks 双后端 + audio 57 + docs 81/0 + rmod_check 0/0 + test-layering + native-abi v17）、leak 937/0、真实运行 run174–run179；Windows CI（tag）success（5m? 51787850563）；tag/master CI success；无 open PR。
+- 边界/未做：generated/gen.id 与当前 tools 不一致的遗留仍沿用现有 generated/ 构建（HELP-WANTED §6，正式版前重生成）；Windows/Android 真机与 OHOS HAP 外部验证；原生商店/工房/装备箱 UI、完整风格/狩技引擎、真实内容表、自定义 Opus/MCA 语音播放仍待后续。
