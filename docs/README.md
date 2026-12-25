@@ -69,7 +69,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 - **注册层 `mhgu.*`**：声明式 `weapon/style/setting/hud/audio/item/equipment/trait/effect/monster/quest/map/recipe` + `finalize`；
   全局内容 ID 占号/元数据/目录字段（`rm.content_claim/alloc/meta/get/list`，weapon_piece 0x100–0xffff、icon_slot 128–255、
   style_id 10–65535、model_id）；`obtain.box` → `data/obtain.json` → `save_custom_weapon.py` → 读档加载（run107/108）；
-  全局实例表 `rm.instance_*` + `mhgu.give` + native `rm_native_instance_v1`；交易/获取元数据（obtain 摘要 + recipe）。
+  全局实例表 `rm.instance_*` + `mhgu.give` + native `rm_native_instance_v1`；交易/获取元数据（obtain 摘要 + recipe + 同命名空间交叉引用校验）。
 - **P2.2 风格/动作**：`style_id`、`on_damage`/`on_settle`、`art_slots`/`arts`（GU `art_capacity`/`art_compatible`/`art_ready` hooks）、
   `commands`（run148 实机）；真实怪物结算 run122（on_damage 11→5）/run130（HP 2204→2201 loss=3）/run137（猎人自身挥砍 39→19）。
 - **武器/图标/模型/音频**：武器表/自定义 stats/等级、名称覆盖、独立模型替换与 M5 模型 hooks；可见图标覆盖 详情/大预览/右侧列表/

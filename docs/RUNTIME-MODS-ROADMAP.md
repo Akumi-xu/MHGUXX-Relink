@@ -107,7 +107,8 @@
 **已落地（2026-12-25）**：`item/equipment/effect/trait/monster/quest/map/recipe` 全局 `content_id` 占号/自动分配（0x7000 起，
 每 kind 独立命名空间）+ `content_meta`（id/name/kind/content_id + recipe_kind/item/target/materials + 目录字段），跨模组可枚举；冲突/释放
 由宿主 `RmClaim` 处理；目录字段校验/导出（item category/price/stack、equipment slot/defense/rarity/slots、trait kind/level/duration 等，
-非法值 fail-fast）；`test_mhgu_metadata_content_ids`（712 checks/630 leak）。
+非法值 fail-fast）；recipe 同命名空间交叉引用校验（target/item/materials 必须指向已注册且类型正确的条目；`registry-recipe-bad` 报错测试）；
+`test_mhgu_metadata_content_ids` 与 `test_mhgu_trade_catalog`（712 checks/632 leak）。
 
 - 装备 effect/trait 模板（命中/受击/斩味/会心/艺术槽/状态），生命周期与装备实例绑定；道具/防具/护石/任务/地图/怪物
   （先做数据表与静态校验，再逐项接 native 表）；Prowler/猫玩法另评估（参考 CatGrowth）。

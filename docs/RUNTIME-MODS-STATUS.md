@@ -388,3 +388,13 @@
   人耳听感（无音频采集）。
 - 文档：`RUNTIME-MODS-API.md` 音频章节、`RUNTIME-MODS-ROADMAP.md` P2.4、`docs/README.md` 快照、`evidence/README.md`、`STATUS`；
   `scripts/real/audio_pack_real15_check.py` 报告增加 encoded arc size/sha256。计数不变：710 runtime + 57 audio + 78 docs/0 broken、630 leak。
+
+## P2 目标轮 28/256：P2.3 recipe 目录交叉引用校验
+
+- `mhgu.finalize()` validate 阶段新增目录交叉引用：`recipe.target`、`recipe.item`、`recipe.materials[].item` 若使用 recipe 自己的
+  命名空间（`ns:` 前缀相同），必须指向本模组已注册条目，且类型正确（target=weapon/equipment/item；item/materials=item）；
+  数字/原版 ID 与其他命名空间保持开放（跨模组/原版素材）。
+- 测试：`registry-trade` 增补 `mhgu.item('trade:ore')` 使 `trade:blade_forge` 的 `materials` 引用成立；新增 `registry-recipe-bad`
+  （`recipebad:shop` target=`recipebad:missing`）验证 `recipe.target 'recipebad:missing' is not registered in this mod`；
+  `make ci` **712 checks** 双后端 + audio-pack 57 + docs-links 78 文件 0 断链、valgrind **632/0**、`make -j8` 通过。
+- 文档：`RUNTIME-MODS-API.md` §5.3.5、`RUNTIME-MODS-ROADMAP.md` P2.3、`docs/README.md`/`STATUS` 快照（712/632）。
