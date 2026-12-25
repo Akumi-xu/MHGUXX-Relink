@@ -21,6 +21,6 @@
 
 > 截图与日志来自本机真实游戏 + 存档副本（`.work/p5-real/`，`MHGU_SAVE_DIR` 指向副本）；证据副本在本目录，原始素材不随仓库发布。
 > 早期 run34–run88 的路径/结论见 `docs/RUNTIME-MODS-STATUS.md`（当前）与 `docs/archive/RUNTIME-MODS-STATUS-HISTORY.md`（历史）、`docs/RUNTIME-MODS-ROADMAP.md`。
-| `audio-pack-real15-report.txt` | P2.4 真实 15.arc 构建校验 | 本地 dump 15.arc（275,777 B/17 条目）经 source-ARC+真实 MCA 体构建：17 条目保留、00→01 替换、f15_12/13 与同名 snd_pl_vo_f15 preserve 不变、zip 确定性；manifest-only（无 WAV 编解码） |
+| `audio-pack-real15-report.txt` | P2.4 真实 15.arc 构建校验 + 完整 WAV→MCA→ARC | 本地 dump 15.arc（275,777 B/17 条目）：① 预编码 MCA 构建（17 条目/00→01/preserve/确定性）；② 真实 00/05rev 解码为 WAV → `--encode-wav` 内置 DSP ADPCM → 重建 ARC → 再解码 SNR 40.3/34.4 dB、17 条目/preserve/确定性；听感/游戏内播放未验证 |
 | `p2/run148-command-padx-real.txt` | P2.2 style.commands 实机 | `examples/regdemo` + `QUICKHUNT=101`：两次控制文件 `X 6` 各触发一次 `regdemo: command Pad X fired`（脚本注入并入 RM input snapshot） |
 | `p2/run151-voice-overlay-real.txt`、`run151-voice-overlay-real.png` | P2.4 overlay 冒烟 | 重建 15.arc（00←01 体）放入 `mods/voice15-check/romfs/`，ROMFS 管理器读取/校验（`1 archive(s) checked against the game's, 0 merged`）并正常运行；音频播放/听感未验证 |

@@ -116,13 +116,16 @@
 #### P2.4 资源/音频/构建工具链（进行中）
 
 **已落地（2026-12-25）**：`mhgu.audio` 写 `data/audio.json`；`tools/audio_pack.py` 校验 manifest/槽位 WAV（48k/mono/16-bit/峰值
-≤-1.0 dBFS）、校验预构建 ARC（`--arc`）或从源 ARC + 预编码 `<slot>.mca` 构建 overlay ARC（`--source-arc --mca-dir`；替换目标条目、
-preserve 不变、条目数/替换结果校验、不原地改源 ARC），做确定性 overlay zip + `build_report`（`tests/test_audio_pack.py` **38 checks**，
-接入 `make ci`；ARC parse/build 在 `tools/arc_archive.py`）。**真实 ARC 校验（2026-12-25）**：对本地 `15.arc`（275,777 B / 17 条目）用真实 MCA 体做 source-ARC+MCA 构建：
-输出 17 条目、00 替换为 01 体、f15_12/13 与两个同名 `snd_pl_vo_f15` 条目 preserve 不变、zip 确定性；`scripts/real/audio_pack_real15_check.py`
-+ `docs/evidence/p2/audio-pack-real15-report.txt`。**overlay 冒烟（run151）**：把重建 ARC 放入 `mods/voice15-check/romfs/`，游戏 ROMFS
-管理器读取/校验该 archive（`1 archive(s) checked against the game's`）并正常运行（读档/进任务无报错），证据 `run151-voice-overlay-real.*`；
-音频播放/听感与 "0 merged" 语义未验证。边界：不编码 MCA/ADPCM、未做 WAV→MCA/听感验证（外部 Voice Tools/编码器完成）。
+≤-1.0 dBFS）、校验预构建 ARC（`--arc`）、从源 ARC + 预编码 `<slot>.mca`（`--source-arc --mca-dir`）或 **内置 WAV→MCA 编码**
+（`--source-arc --wav-dir --encode-wav`，`tools/mhgu_adpcm.py` GC/Switch DSP ADPCM；以源 target 的 0xD8 头为模板）构建 overlay ARC；
+替换目标条目、preserve 不变、条目数/替换结果校验、不原地改源 ARC；确定性 overlay zip + `build_report`；`tests/test_audio_pack.py` **57 checks**
+接入 `make ci`；ARC parse/build 在 `tools/arc_archive.py`（ArcTool MIT），MCA 编解码在 `tools/mhgu_adpcm.py`（参考 super-wzk MIT）。
+**真实 ARC 校验（2026-12-25）**：对本地 `15.arc`（275,777 B / 17 条目）：① 预编码 MCA 构建输出 17 条目、00 替换为 01 体、f15_12/13 与
+两个同名 `snd_pl_vo_f15` 条目 preserve 不变、zip 确定性；② **完整 WAV→MCA→ARC**：真实 00/05rev 解码为 WAV → `--encode-wav` → 重建 ARC
+（17 条目/preserve 不变/确定性）→ 再解码与源 WAV SNR **40.3/34.4 dB**；`scripts/real/audio_pack_real15_check.py` +
+`docs/evidence/p2/audio-pack-real15-report.txt`。**overlay 冒烟（run151）**：把重建 ARC 放入 `mods/voice15-check/romfs/`，游戏 ROMFS
+管理器读取/校验该 archive（`1 archive(s) checked against the game's`）并正常运行（读档/进任务无报错），证据 `run151-voice-overlay-real.*`。
+边界：未做听感/游戏内实际音频播放验证（无音频采集），"0 merged" 的确切合并语义未深究；外部编码器仍可通过 `--mca-dir` 使用。
 
 - `audio` kind → 构建工具（Voice Tools/ArcTool 接口）+ 断言/报告/确定性产物；资源包 overlay 校验与冲突；
 - native NRO/裸 C 构建模板（CatGrowth 模式）与可选 HUD 变体；发布包/许可/源文件边界。
@@ -136,7 +139,8 @@ preserve 不变、条目数/替换结果校验、不原地改源 ARC），做确
    save 副本实机验证；fallback 原版；`recipe` 元数据已就绪。
 3. **风格/狩技收尾**：在 `art_capacity`/`art_ready`/`art_compatible` hooks 基础上实机验证狩技/装备菜单；再做狩技表/风格列表写入
    （native 风格引擎最小闭环）；`custom=true` 动作接管。
-4. **P2.4 收尾**：WAV→MCA 编码器/真实 MCA 编码与听感验证（当前 `audio_pack` 支持预编码 MCA 与 source-ARC；`mhgu_adpcm.py` 编码器在开发中）。
+4. **P2.4 收尾**：真实 WAV→MCA→ARC 已打通（内置 `mhgu_adpcm.py` + `--encode-wav`，真实 15.arc SNR 40.3/34.4 dB）；剩余为听感/游戏内
+   实际音频播放验证（需音频采集）。
 
 ### 5. 风险与验证原则
 - 逆向风险：动作/菜单/存档/联机函数需真实游戏日志+save 副本；每步先只读/安全失败；保留原版 fallback；不碰真实存档。

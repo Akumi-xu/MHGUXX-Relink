@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks for tools/audio_pack.py: manifest/WAV validation + deterministic overlay zip packaging (P2.4)."""
 import json
+import math
 import struct
 import sys
 import tempfile
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import audio_pack  # noqa: E402
 import arc_archive  # noqa: E402
+import mhgu_adpcm  # noqa: E402
 
 checks = failures = 0
 
@@ -32,6 +34,17 @@ def make_wav(path: Path, rate=48000, ch=1, frames=4800, amp=12000):
     with wave.open(str(path), "wb") as w:
         w.setnchannels(ch); w.setsampwidth(2); w.setframerate(rate)
         w.writeframes(struct.pack("<%dh" % frames, *([amp, -amp] * (frames // 2) + ([amp] if frames % 2 else []))))
+
+
+def read_wav_pcm(path: Path):
+    with wave.open(str(path), "rb") as w:
+        n = w.getnframes()
+        return list(struct.unpack("<%dh" % n, w.readframes(n)))
+
+
+def make_mca_template():
+    """A 0xD8 MCA header with a distinctive first 24 bytes to verify the source ARC target header is used as template."""
+    return (bytes([2, 0, 0, 0, 1, 0, 0, 1]) + bytes(8) + b"ORIGHEAD" + bytes(mhgu_adpcm.HEADER_SIZE - 24))
 
 
 def make_arc(entries, version=1):
@@ -199,6 +212,69 @@ def main():
         check(any("--mca-dir requires --source-arc" in x for x in e), "--mca-dir without --source-arc rejected")
         e = audio_pack.build_pack(manifest(), wavs, arc, None, source_arc=src, mca_dir=mcadir)["errors"]
         check(any("mutually exclusive" in x for x in e), "--arc with --source-arc rejected")
+
+        print("== MCA DSP ADPCM codec (synthetic sine, encode/decode roundtrip) ==")
+        n_syn = 4800
+        sine = [int(12000 * math.sin(2 * math.pi * 440 * i / 48000)) for i in range(n_syn)]
+        mca_syn = mhgu_adpcm.encode(sine, 48000)
+        dec, dec_rate = mhgu_adpcm.decode(mca_syn)
+        snr = mhgu_adpcm.snr_db(sine, dec)
+        check(len(mca_syn) == mhgu_adpcm.HEADER_SIZE + 4802 // 14 * 8, "encode body = 8 bytes per 14 padded samples")
+        check(dec_rate == 48000 and len(dec) >= n_syn and len(dec) - n_syn < 14, "decode returns padded sample count")
+        check(snr > 30.0, f"encode/decode SNR > 30 dB (got {snr:.1f} dB)")
+        hdr_n = struct.unpack_from("<I", mca_syn, 0x60)[0]
+        check(hdr_n == len(dec) and struct.unpack_from("<I", mca_syn, 0x70)[0] == hdr_n - 1, "header sample count fields written")
+        tpl = make_mca_template()
+        mca_tpl = mhgu_adpcm.encode(sine, 48000, template=tpl)
+        check(mca_tpl[:8] == tpl[:8] and mca_tpl[16:24] == tpl[16:24] and mca_tpl[0x78:0xD8] == bytes(0x60),
+              "template header magic/orig bytes preserved and tail zeroed")
+        bad = mhgu_adpcm.decode(b"short") if False else None
+        try:
+            mhgu_adpcm.decode(b"short")
+            check(False, "short MCA rejected")
+        except ValueError:
+            check(True, "short MCA rejected")
+
+        print("== source ARC + built-in WAV->MCA encoding build ==")
+        tpl_b = make_mca_template()
+        enc_src_bytes = make_arc([
+            ("sound/se/pl/vo/f15/wav/f15_00.mca", tpl_b + b"old-00" * 8, True),
+            ("sound/se/pl/vo/f15/wav/f15_05rev.mca", tpl_b + b"old-05rev" * 8, True),
+            ("sound/se/pl/vo/f15/wav/f15_12.mca", b"keep-12" * 10, False),
+            ("sound/se/pl/vo/f15/f15.sbkr", b"sbkr", True),
+            ("sound/se/pl/vo/f15/f15.srqr", b"srqr", False),
+        ])
+        enc_src = t / "enc15.arc"; enc_src.write_bytes(enc_src_bytes)
+        r_enc = audio_pack.build_pack(manifest(), wavs, None, t / "out9", source_arc=enc_src, encode_wav=True)
+        check(r_enc["ok"] and not r_enc["errors"], "source ARC + --encode-wav build succeeds")
+        check(r_enc["arc"]["entries"] == 5 and len(r_enc["arc"]["replaced"]) == 2, "encoded build replaces 2 slots, keeps 5 entries")
+        check(all(x.get("encoded") and x.get("samples") == (4800 if x["slot"] == "00" else 9600) for x in r_enc["mca"]), "mca report rows include encoded/samples")
+        with zipfile.ZipFile(t / "out9" / "Female15-Test-AudioPack.zip") as zf:
+            enc_built = zf.read(zf.namelist()[0])
+        eby = {e["name"]: e["body"] for e in arc_archive.parse(enc_built)["entries"]}
+        b00 = eby["sound/se/pl/vo/f15/wav/f15_00.mca"]
+        b05 = eby["sound/se/pl/vo/f15/wav/f15_05rev.mca"]
+        check(b00[:8] == tpl_b[:8] and b00[16:24] == tpl_b[16:24] and b05[16:24] == tpl_b[16:24],
+              "encoded MCA headers use the source ARC target header template")
+        check(len(b00) == mhgu_adpcm.HEADER_SIZE + 4802 // 14 * 8, "encoded slot 00 body length matches padded sample count")
+        dec00, _r = mhgu_adpcm.decode(b00)
+        snr00 = mhgu_adpcm.snr_db(read_wav_pcm(wavs / "00.wav"), dec00)
+        check(snr00 > 25.0, f"encoded slot 00 decodes back near input WAV (SNR {snr00:.1f} dB)")
+        check(eby["sound/se/pl/vo/f15/wav/f15_12.mca"] == b"keep-12" * 10 and eby["sound/se/pl/vo/f15/f15.sbkr"] == b"sbkr",
+              "preserve entries untouched by encoded build")
+        r_enc2 = audio_pack.build_pack(manifest(), wavs, None, t / "out10", source_arc=enc_src, encode_wav=True)
+        check(r_enc2["zip"]["sha256"] == r_enc["zip"]["sha256"], "encoded build deterministic (identical zip)")
+        e = audio_pack.build_pack(manifest(), wavs, None, None, encode_wav=True)["errors"]
+        check(any("--encode-wav requires --source-arc" in x for x in e), "--encode-wav without --source-arc rejected")
+        e = audio_pack.build_pack(manifest(), None, None, None, source_arc=enc_src, encode_wav=True)["errors"]
+        check(any("--encode-wav requires --wav-dir" in x for x in e), "--encode-wav without --wav-dir rejected")
+        e = audio_pack.build_pack(manifest(), wavs, None, None, source_arc=enc_src, mca_dir=mcadir, encode_wav=True)["errors"]
+        check(any("mutually exclusive" in x for x in e), "--encode-wav with --mca-dir rejected")
+        enc_mf = t / "enc_audio.json"; enc_mf.write_text(json.dumps([manifest()]), encoding="utf-8")
+        rc = audio_pack.main(["--manifest", str(enc_mf), "--wav-dir", str(wavs), "--source-arc", str(enc_src),
+                              "--encode-wav", "--out-dir", str(t / "out11")])
+        check(rc == 0 and (t / "out11" / "Female15-Test-AudioPack.zip").is_file(), "CLI --encode-wav builds pack successfully")
+        check(arc_archive.parse(enc_src_bytes)["entries"][2]["body"] == b"keep-12" * 10, "source ARC unchanged by encoded build")
 
         print("== manifest-only / missing arc ==")
         r = audio_pack.build_pack(manifest(), None, None, None)

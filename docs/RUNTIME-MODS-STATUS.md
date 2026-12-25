@@ -9,7 +9,7 @@
 ## 当前状态快照（2026-12-25）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（78 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**710 checks**）+ `test-audio-pack` **38 checks**；`make leak-runtime-mod` **630/0**；
+  （LuaJIT + Lua54，**710 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **630/0**；
   `tools/check_host_symbols.py` **30 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -25,7 +25,9 @@
 - **武器/图标/模型/音频**：武器表/自定义 stats/等级（`weapon_equip{level=...}`）、名称覆盖、独立模型替换与 M5 模型 draw/骨骼 hooks；
   可见图标覆盖 详情/大预览/右侧列表/队伍/通用 `0x76ea38` 行/**公会卡 0x7A41A0（run139/140，详情/列表回归 run141）**；
   `tools/audio_pack.py`（manifest/WAV 校验/ARC 校验/source-ARC+MCA 构建/确定性 overlay zip）+ `tools/arc_archive.py`（MIT 归因）；
-  真实 15.arc 校验（`docs/evidence/p2/audio-pack-real15-report.txt`）与重建 ARC 的 ROMFS overlay 游戏内冒烟（run151）。
+  内置 DSP ADPCM 编解码 `tools/mhgu_adpcm.py` + `audio_pack --encode-wav`（完整 WAV→MCA→ARC；真实 15.arc 00/05rev 解码→编码→解码
+  SNR 40.3/34.4 dB，17 条目/preserve/确定性全部 PASS）；真实 15.arc 校验（`docs/evidence/p2/audio-pack-real15-report.txt`）与重建 ARC 的
+  ROMFS overlay 游戏内冒烟（run151）。
 - **文档**：RM 文档已合并为 `RUNTIME-MODS-API.md`（唯一 API/规范权威）+ `RUNTIME-MODS-GUIDE.md`（教程）+
   `RUNTIME-MODS-ROADMAP.md`（P2/P5）+ `RUNTIME-MODS-STATUS.md`（本文件）+ `RUNTIME-MODS-NATIVE-ABI-POLICY.md`；
   旧版 RM 文档/阶段报告归档在 `docs/archive/`；README 主介绍/多语言已加入 Runtime Mods（RM API）小节。
@@ -33,7 +35,7 @@
   应用内部暂存加载，`4f002c6`）已合并；PR #4–#13 已合并；上游 0.24.0/0.24.1 已同步；外部模组（Eden/Anime Toon）不打包/不内置。
 - **已知未完成/边界**：完整自定义招式风格/狩技表/换装风格列表（native/Forge 风格引擎；`custom=true` 目前拒绝）；商店/工房/
   强化/派生原生 UI 注入与真实内容表（道具/防具/怪物/任务/地图）注入；装备箱/商店/工房/管理行等不走 `0x76ea38` 的剩余图标行；
-  `art_capacity`/`art_compatible`/`art_ready` 真实狩技菜单实机；真实 MCA 编码/WAV→MCA 听感与游戏内音频替换验证；Windows/
+  `art_capacity`/`art_compatible`/`art_ready` 真实狩技菜单实机；真实 MCA 听感与游戏内音频播放/替换验证（无音频采集）；Windows/
   Android/OHOS 实机运行由项目方/贡献者验证（外部）。
 
 ## P1–P4 状态校正（2026-12-25；替代历史审计表）
@@ -346,3 +348,29 @@
 - **未验证**：具体语音播放/替换听感（无音频采集）、"0 merged" 的确切合并语义（仅见 ROMFS 管理器读取并校验我们的 archive 后正常运行）、
   完整语音触发；结论限于 ROMFS overlay 能接收并正常加载我们重建的 ARC。
 - 计数不变：710 checks/630 leak、audio-pack 38 checks、docs-links 78 文件 0 断链；文档 `RUNTIME-MODS-API.md` §5.3.2、`RUNTIME-MODS-ROADMAP.md`、`evidence/README`、`docs/README`。
+
+## P2 目标轮 25/256：文档合并与状态校正（用户反馈）
+
+- 原 14 份 RM 文档合并为：`RUNTIME-MODS-API.md`（唯一 API/规范权威）、`RUNTIME-MODS-GUIDE.md`（教程）、`RUNTIME-MODS-ROADMAP.md`
+  （P2+P5 路线图）；旧文件移入 `docs/archive/` 并加归档说明；`STATUS` 拆为当前快照+校正审计+P2 记录与
+  `archive/RUNTIME-MODS-STATUS-HISTORY.md`；`docs/README.md` 重写索引；`tools/check_docs_links.py` 78 文件 0 断链。
+- P1–P4 审计校正：P4 由“部分完成/⏳”改为 ✅*（列明已完成：lookup/真实 save run107/108、名称/数值/模型/图标含公会卡、
+  hit 结算 run122/130/137、commands run148、Windows CI、Android native 真机 PR #16）；P1 #15/#16 改为 ✅*；旧审计/Phase 1 表
+  仅保留在归档历史中（不再出现当前 `⏳/⚠️` 误导）。
+- 项目介绍补 RM API：主 `README.md`/`README.zh-CN.md`/`README.en.md` 增加 Runtime Mods 小节（三后端、可复制示例、能力/证据/边界、
+  文档链接），de/es/fr/ja/ko/ru 增加简明英文小节；主表格模组行加入 Runtime Mods 指针。
+
+## P2 目标轮 26/256：P2.4 内置 DSP ADPCM 编解码 + `audio_pack --encode-wav`（完整 WAV→MCA→ARC）
+
+- 新增 `tools/mhgu_adpcm.py`（纯 Python GC/Switch DSP ADPCM；0xD8 头模板 + 8 字节/14 采样体；8 组预测系数；`encode`/`decode`/`snr_db`；
+  参考 super-wzk/mhgu-mods `sound/adpcm.rs` 的 MIT 算法，`tools/licenses/super-wzk-LICENSE.txt`）。
+- `tools/audio_pack.py`：新增 `--encode-wav`（与 `--source-arc`、`--wav-dir` 联用；以源 ARC target 条目的 0xD8 真实头为模板编码 MCA，
+  替换 target、preserve 不变、确定性 zip；`--mca-dir` 仍保留给外部编码器；互斥/缺参校验；report 记录 `encoded/samples`）。
+- 测试：`tests/test_audio_pack.py` 38→**57 checks**（合成正弦编解码 SNR 69.8 dB、填充/头字段/模板头/短 MCA；source-ARC+`--encode-wav`
+  构建、模板头、解码回 SNR 42.7 dB、preserve/确定性/参数错误/CLI）；`make test-audio-pack` 57/0。
+- 真实 15.arc 校验（`scripts/real/audio_pack_real15_check.py`）：把真实 f15_00/f15_05rev 解码为 WAV（28805 samples 等）→ `--encode-wav`
+  → 重建 ARC（17 条目/preserve f15_12/13 与两个同名 snd_pl_vo_f15 不变/确定性 zip）→ 再解码与源 WAV 的 SNR **40.3/34.4 dB**；全部 PASS；
+  证据 `docs/evidence/p2/audio-pack-real15-report.txt`。
+- **未验证**：编码后音频听感/游戏内实际音频播放替换（无音频采集）；内置编码器 SNR 只验证波形误差，不等于实机音频验收。
+- 文档：`RUNTIME-MODS-API.md` 音频章节、`RUNTIME-MODS-ROADMAP.md` P2.4、`docs/README.md` 快照、`evidence/README.md`；
+  测试 `make ci` **710 runtime checks + audio-pack 57 + docs-links 78 文件 0 断链**、`make leak-runtime-mod` **630/0**。

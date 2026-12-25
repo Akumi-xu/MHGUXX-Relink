@@ -47,7 +47,7 @@
     }
   ],
   "mod_folder": "Female15-RealCheck",
-  "note": "MCA/ADPCM encoding and ARC repacking are external (MHGU_Voice_Tools/ArcTool); this tool validates the manifest/WAVs and deterministically packages a prebuilt ARC overlay.",
+  "note": "ARC repacking uses the adapted ArcTool parser/builder; MCA/ADPCM encoding is either the built-in GC DSP encoder (--encode-wav, tools/mhgu_adpcm.py) or pre-encoded --mca-dir files (external tools).",
   "preserve": [
     "sound\\se\\pl\\vo\\f15\\wav\\f15_12",
     "sound\\se\\pl\\vo\\f15\\wav\\f15_13"

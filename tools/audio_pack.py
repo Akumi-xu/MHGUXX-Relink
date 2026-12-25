@@ -7,12 +7,15 @@ This is the offline half of the P2.4 resource pipeline (mirrors MHGU_Voice_Tools
   - This tool validates WAV slots (48 kHz / mono / 16-bit PCM / peak <= -1.0 dBFS), inspects the prebuilt target ARC
     (header/entry table, zlib integrity, slot targets present, explicit preserve entries present, preserve patterns match)
     and packages it into `<mod_folder>/romfs/<target_arc>` inside a deterministic zip + `_build_info/build_report.json`.
-Two ARC modes:
+Three ARC modes:
   * `--arc FILE`          inspect/validate a prebuilt target ARC and (with `--out-dir`) package it.
   * `--source-arc FILE --mca-dir DIR`  replace each slot target in a source ARC copy with pre-encoded `<slot>.mca` files
                           (zlib-compressed entries, preserve entries untouched, entry count checked), then package.
-It does NOT encode MCA/ADPCM (that needs the external encoder e.g. MHGU_Voice_Tools/AdpcmEncoder); without an ARC option
-it acts as a manifest+WAV validator only. No game files or recordings are bundled.
+  * `--source-arc FILE --encode-wav`  encode each slot WAV from `--wav-dir` to MCA with the built-in GC/Switch DSP ADPCM
+                          encoder (`tools/mhgu_adpcm.py`; header template = the target entry's 0xD8-byte MCA header from
+                          the source ARC), replace the targets and package. No external AdpcmEncoder needed.
+Without an ARC option it acts as a manifest+WAV validator only. No game files or recordings are bundled. A pre-encoded
+`--mca-dir` is still supported for encoders/tools outside this repository (e.g. MHGU_Voice_Tools/AdpcmEncoder).
 ARC container layout/parse/build adapted from MHGUWorkshop ArcTool.py (MIT, (c) 2026 Daze; tools/licenses/ArcTool-LICENSE.txt).
 
 usage:
@@ -32,6 +35,7 @@ import zipfile
 import zlib
 
 import arc_archive
+import mhgu_adpcm
 from pathlib import Path
 
 FIXED_ZIP_DATE = (2020, 1, 1, 0, 0, 0)
@@ -186,8 +190,17 @@ def validate_wav(path: Path, spec: dict, ceiling_dbfs: float):
     return errors, info
 
 
+def _read_wav_pcm16(path: Path, spec: dict):
+    """Read a validated 48 kHz/mono/16-bit WAV into a list of int16 samples (validate_wav must have passed first)."""
+    with wave.open(str(path), "rb") as w:
+        n = w.getnframes()
+        raw = w.readframes(n)
+        rate = w.getframerate()
+    return list(struct.unpack("<%dh" % n, raw)), rate
+
+
 def build_pack(manifest: dict, wav_dir: Path = None, arc_path: Path = None, out_dir: Path = None,
-               source_arc: Path = None, mca_dir: Path = None):
+               source_arc: Path = None, mca_dir: Path = None, encode_wav: bool = False):
     """Validate manifest (+WAVs, +ARC) and optionally build the deterministic zip. Returns a report dict."""
     errors, result = validate_manifest(manifest)
     norm, warnings = result.get("normalized", {}), result.get("warnings", [])
@@ -196,8 +209,8 @@ def build_pack(manifest: dict, wav_dir: Path = None, arc_path: Path = None, out_
               "audio_spec": norm.get("audio_spec"), "limits": norm.get("limits"), "slots": [],
               "preserve": norm.get("preserve", []), "preserve_patterns": norm.get("preserve_patterns", []),
               "arc": None, "zip": None, "warnings": warnings, "errors": errors,
-              "note": "MCA/ADPCM encoding and ARC repacking are external (MHGU_Voice_Tools/ArcTool); "
-                      "this tool validates the manifest/WAVs and deterministically packages a prebuilt ARC overlay."}
+              "note": "ARC repacking uses the adapted ArcTool parser/builder; MCA/ADPCM encoding is either the built-in "
+                      "GC DSP encoder (--encode-wav, tools/mhgu_adpcm.py) or pre-encoded --mca-dir files (external tools)."}
     ceiling = norm.get("limits", {}).get("target_peak_ceiling_dbfs", DEFAULT_PEAK_CEILING)
     spec = norm.get("audio_spec", DEFAULT_SPEC)
     wav_used = False
@@ -218,6 +231,12 @@ def build_pack(manifest: dict, wav_dir: Path = None, arc_path: Path = None, out_
         errors.append("--arc and --source-arc are mutually exclusive")
     if mca_dir is not None and source_arc is None:
         errors.append("--mca-dir requires --source-arc")
+    if encode_wav and source_arc is None:
+        errors.append("--encode-wav requires --source-arc")
+    if encode_wav and mca_dir is not None:
+        errors.append("--encode-wav and --mca-dir are mutually exclusive")
+    if encode_wav and wav_dir is None:
+        errors.append("--encode-wav requires --wav-dir")
     built_arc_bytes = None
     def _check_arc(data, label, report_arc):
         try:
@@ -262,25 +281,41 @@ def build_pack(manifest: dict, wav_dir: Path = None, arc_path: Path = None, out_
             report["arc"] = {"mode": "built-from-source", "source_hint": source_arc.name, "source_size": len(src_data),
                              "source_sha256": _sha256(src_data)}
             _check_arc(src_data, "source ARC", report["arc"])
-            if mca_dir is None:
-                errors.append("--source-arc requires --mca-dir (pre-encoded MCA files per slot) to build an overlay ARC")
+            if mca_dir is None and not encode_wav:
+                errors.append("--source-arc requires --mca-dir (pre-encoded MCA files per slot) or --encode-wav (built-in encoder)")
             elif not errors:
-                mca_dir = Path(mca_dir)
                 replacements, mca_rows = {}, []
-                for s in norm.get("slots", []):
-                    mca_name = Path(s["file"]).with_suffix(".mca").name
-                    mp = mca_dir / mca_name
-                    row = {"slot": s["id"], "file": mca_name, "target": s["target"]}
-                    if not mp.is_file():
-                        errors.append(f"slot {s['id']}: missing pre-encoded MCA {mca_name}")
-                    else:
-                        body = mp.read_bytes()
-                        if not body:
-                            errors.append(f"slot {s['id']}: empty MCA {mca_name}")
+                src_entries = {e["name"]: e["body"] for e in arc_archive.parse(src_data)["entries"]}
+                if encode_wav:
+                    wav_dir = Path(wav_dir)
+                    for s in norm.get("slots", []):
+                        wp = wav_dir / s["file"]
+                        row = {"slot": s["id"], "file": s["file"], "target": s["target"], "mode": "encoded-wav"}
+                        if not wp.is_file():
+                            errors.append(f"slot {s['id']}: missing WAV {s['file']}")
                         else:
+                            pcm, rate = _read_wav_pcm16(wp, spec)
+                            tpl = src_entries.get(s["target"], b"")[:mhgu_adpcm.HEADER_SIZE]
+                            body = mhgu_adpcm.encode(pcm, rate, template=tpl if len(tpl) == mhgu_adpcm.HEADER_SIZE else None)
                             replacements[s["target"]] = body
-                            row.update({"size": len(body), "sha256": _sha256(body)})
-                    mca_rows.append(row)
+                            row.update({"encoded": True, "samples": len(pcm), "size": len(body), "sha256": _sha256(body)})
+                        mca_rows.append(row)
+                else:
+                    mca_dir = Path(mca_dir)
+                    for s in norm.get("slots", []):
+                        mca_name = Path(s["file"]).with_suffix(".mca").name
+                        mp = mca_dir / mca_name
+                        row = {"slot": s["id"], "file": mca_name, "target": s["target"]}
+                        if not mp.is_file():
+                            errors.append(f"slot {s['id']}: missing pre-encoded MCA {mca_name}")
+                        else:
+                            body = mp.read_bytes()
+                            if not body:
+                                errors.append(f"slot {s['id']}: empty MCA {mca_name}")
+                            else:
+                                replacements[s["target"]] = body
+                                row.update({"size": len(body), "sha256": _sha256(body)})
+                        mca_rows.append(row)
                 report["mca"] = mca_rows
                 if not errors:
                     try:
@@ -301,7 +336,7 @@ def build_pack(manifest: dict, wav_dir: Path = None, arc_path: Path = None, out_
     if out_dir is not None:
         out_dir = Path(out_dir)
         if arc_path is None and built_arc_bytes is None:
-            errors.append("--out-dir requires --arc or --source-arc + --mca-dir")
+            errors.append("--out-dir requires --arc or --source-arc + (--mca-dir or --encode-wav)")
         elif not errors:
             folder, target = norm["mod_folder"], norm["target_arc"]
             arc_bytes = Path(arc_path).read_bytes() if arc_path is not None else built_arc_bytes
@@ -334,8 +369,9 @@ def main(argv=None) -> int:
     ap.add_argument("--index", type=int, default=0, help="manifest row index (default 0)")
     ap.add_argument("--wav-dir", help="directory with slot WAV files (validated when given)")
     ap.add_argument("--arc", help="prebuilt target ARC file to validate/package at mod_folder/romfs/target_arc")
-    ap.add_argument("--source-arc", help="source ARC to copy and replace slot targets in (use with --mca-dir)")
+    ap.add_argument("--source-arc", help="source ARC to copy and replace slot targets in (use with --mca-dir or --encode-wav)")
     ap.add_argument("--mca-dir", help="directory with pre-encoded <slot>.mca files for --source-arc")
+    ap.add_argument("--encode-wav", action="store_true", help="encode --wav-dir slot WAVs to MCA (built-in DSP ADPCM) using the source ARC target header as template")
     ap.add_argument("--out-dir", help="output dir for <mod_folder>-AudioPack.zip + _build_info/build_report.json")
     ap.add_argument("--json", action="store_true", help="print the full report JSON instead of a summary")
     args = ap.parse_args(argv)
@@ -354,7 +390,7 @@ def main(argv=None) -> int:
     report = build_pack(manifest, Path(args.wav_dir) if args.wav_dir else None,
                         Path(args.arc) if args.arc else None, Path(args.out_dir) if args.out_dir else None,
                         Path(args.source_arc) if args.source_arc else None,
-                        Path(args.mca_dir) if args.mca_dir else None)
+                        Path(args.mca_dir) if args.mca_dir else None, encode_wav=args.encode_wav)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     else:

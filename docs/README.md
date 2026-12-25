@@ -62,7 +62,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 ## 6. 当前快照（2026-12-25，详见 `RUNTIME-MODS-STATUS.md`）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（78 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**710 checks**）+ audio-pack **38 checks**；`make leak-runtime-mod` **630/0**；`tools/check_host_symbols.py`
+  （LuaJIT + Lua54，**710 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **630/0**；`tools/check_host_symbols.py`
   **30 项导出**；`rmod_check` 0/0。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；
   LuaJIT、Lua 5.4、WASM（WAMR Fast-JIT/AOT/interp）与 native（v17）能力对齐；脚本/注入输入并入 RM input snapshot（run148）。
@@ -74,15 +74,15 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   `commands`（run148 实机）；真实怪物结算 run122（on_damage 11→5）/run130（HP 2204→2201 loss=3）/run137（猎人自身挥砍 39→19）。
 - **武器/图标/模型/音频**：武器表/自定义 stats/等级、名称覆盖、独立模型替换与 M5 模型 hooks；可见图标覆盖 详情/大预览/右侧列表/
   队伍/通用 `0x76ea38` 行/**公会卡（0x7A41A0，run139/140）**；音频 pack 工具（manifest/WAV 校验/ARC 校验/source-ARC+MCA 构建；
-  真实 15.arc 校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151）。
+  内置 DSP ADPCM 编解码 `tools/mhgu_adpcm.py` + `--encode-wav` 完整 WAV→MCA→ARC，真实 15.arc 编码/解码 SNR 40.3/34.4 dB；真实 15.arc
+  校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151）。
 - **外部/历史**：PR #14（panel focus + scoped Forge companions）、PR #15（OHOS 功耗优化，`74bd3d6`）、PR #16（Android native
   应用内部暂存加载，`4f002c6`）已合并；PR #4–#13 已合并；上游 0.24.0/0.24.1 已同步；外部模组（Eden/Anime Toon）不打包/不内置。
 - **平台**：Windows / Linux / Android / HarmonyOS 手机（`PLATFORM=ohos`, arm64）与 HarmonyOS PC（`PLATFORM=ohos-x86_64`, 2in1 窗口+键鼠）；
   Windows CI（`windows-runtime`）构建通过；Android native 加载由贡献者真机验证（PR #16）；OHOS 真机验证记录见 `PORT-OHOS-MIGRATION.md`。
 - **已知未完成/边界**：完整自定义招式风格/狩技表/换装风格列表（native/Forge 风格引擎，`custom=true` 目前拒绝）；商店/工房/
   强化/派生原生 UI 注入；装备箱/商店/工房/管理行等不走 `0x76ea38` 的剩余图标行；道具/防具/怪物/任务/地图的真实游戏表注入；
-  `art_capacity`/`art_compatible`/`art_ready` 真实狩技菜单实机；真实 MCA 编码/WAV→MCA 听感与游戏内音频替换验证
-  （外部编码器/音频采集）；Windows/Android/OHOS 实机运行由项目方/贡献者验证（外部）。
+  `art_capacity`/`art_compatible`/`art_ready` 真实狩技菜单实机；真实 MCA 听感与游戏内音频播放/替换验证（无音频采集）；Windows/Android/OHOS 实机运行由项目方/贡献者验证（外部）。
 
 ## 7. 文档维护规则
 
