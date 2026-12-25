@@ -555,6 +555,8 @@
   docs-links 80/0、rmod_check 0/0、native-abi v17 守卫 OK。按文档合并政策把 `NATIVE-MOD-RESOURCES.md` 内容并入
   `RUNTIME-MODS-API.md §9`（删除独立文件，SDK README 改链接），并在 `RUNTIME-MODS-NATIVE-ABI-POLICY.md` 增加独立导出说明；
   导出数/测试计数同步 README/STATUS/ROADMAP。
+- **合并**：merge commit `0794627` 已推送 master；PR #22 状态 MERGED（2026-12-25T11:21:47Z）；已评论说明文档并入/本地验证/Windows CI 边界；
+  `windows-runtime.yml` 在 master 上手动触发（run 51777173334）验证 32 项 host symbol guard 与 Windows 构建；master CI 运行中。
 - **验证边界**：PR 作者在 Windows 实机用 Hunter Wardrobe 3.0.0-beta.6 / Anime Toon 10.0.0-beta.6 / Better Camera
   2.0.0-preview.2（quest 101）验证 interface/arena 读取；本机无 Windows/外部模组二进制，未复现该实机；Windows host symbol guard
   （32 项）由 Windows CI 验证；Android/OHOS native 未验证。PR 将以 merge commit 合并并自动关闭；已评论说明文档并入与本地验证。
