@@ -10,6 +10,7 @@
 | --- | --- |
 | [README.md](../README.md)（及 `README.en/zh-CN/...`） | 项目介绍、平台支持、构建/安装、鸿蒙/HarmonyOS、**Runtime Mods（RM API）总览** |
 | [FAQ.md](../FAQ.md)（多语言 `FAQ.*.md`） | 常见问题（含鸿蒙手机/PC、模组、存档等） |
+| [RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md) | **0.25.0-preview 预览版发布说明**：内容/验证/升级注意/已知边界 |
 | [STATUS.md](STATUS.md) | 上游移植状态与工作笔记（引擎/图形/系统服务/已知问题；随上游同步） |
 | [PORT-OHOS-MIGRATION.md](PORT-OHOS-MIGRATION.md) | OHOS（HarmonyOS 手机 arm64 与 PC x86_64/2in1）构建/签名/安装/验证 |
 | [PARITY-ANDROID-OHOS.md](PARITY-ANDROID-OHOS.md) | Android 与 OHOS 功能对齐表 |
@@ -61,7 +62,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 
 ## 6. 当前快照（2026-12-25，详见 `RUNTIME-MODS-STATUS.md`）
 
-- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（78 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
+- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（79 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**749 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **669/0**；`tools/check_host_symbols.py`
   **30 项导出**；`rmod_check` 0/0。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；
@@ -75,7 +76,9 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 - **武器/图标/模型/音频**：武器表/自定义 stats/等级、名称覆盖、独立模型替换与 M5 模型 hooks；可见图标覆盖 详情/大预览/右侧列表/
   队伍/通用 `0x76ea38` 行/**公会卡（0x7A41A0，run139/140）**；音频 pack 工具（manifest/WAV 校验/ARC 校验/source-ARC+MCA 构建；
   内置 DSP ADPCM 编解码 `tools/mhgu_adpcm.py` + `--encode-wav` 完整 WAV→MCA→ARC，真实 15.arc 编码/解码 SNR 40.3/34.4 dB；真实 15.arc
-  校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151；**run152 `rm.romfs_read` 读回**证明覆盖层提供 `--encode-wav` 重建 ARC（275,504 B/原版 275,777 B））。
+  校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151；**run152 `rm.romfs_read` 读回**证明覆盖层提供 `--encode-wav` 重建 ARC（275,504 B/原版 275,777 B）；
+  **run171/172 BGM 覆盖播放验证**：`MHGU_AUDIO_WAV` 捕获 Bherna 混音，基线 corr 0.999/0.969 → 替换 BGM 后 0.986/0.677
+  （频段/RMS 变化）→ 游戏音频确实播放 mod romfs 的 BGM）。
 - **外部/历史**：PR #14（panel focus + scoped Forge companions）、PR #15（OHOS 功耗优化，`74bd3d6`）、PR #16（Android native
   应用内部暂存加载，`4f002c6`）、PR #18（按宿主平台选择原生库入口，`2c057b6`）、PR #20（Android `runtime_mods/` 自动加载 + `# off:`
   停用 + 共享 scan 快照；维护者补测试隔离提交，`cb517f4`）已合并；PR #17（作者关闭）与 #19（重复）已关闭；PR #4–#13 已合并；
@@ -84,7 +87,8 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   Windows CI（`windows-runtime`）构建通过；Android native 加载由贡献者真机验证（PR #16）；OHOS 真机验证记录见 `PORT-OHOS-MIGRATION.md`。
 - **已知未完成/边界**：完整自定义招式风格/狩技表/换装风格列表（native/Forge 风格引擎，`custom=true` 目前拒绝）；商店/工房/
   强化/派生原生 UI 注入；装备箱/商店/工房/管理行等不走 `0x76ea38` 的剩余图标行；道具/防具/怪物/任务/地图的真实游戏表注入；
-  `art_capacity`/`art_compatible`/`art_ready` 真实狩技菜单实机；真实 MCA 听感与游戏内音频播放/替换验证（无音频采集）；Windows/Android/OHOS 实机运行由项目方/贡献者验证（外部）。
+  `art_capacity`/`art_compatible`/`art_ready` 真实狩技菜单实机；rebuilt MCA/DSP 语音直接播放的隔离验证与自定义 Opus 编码
+  （BGM 覆盖播放已由 run171/172 验证）；Windows/Android/OHOS 实机运行由项目方/贡献者验证（外部）。
 
 ## 7. 文档维护规则
 

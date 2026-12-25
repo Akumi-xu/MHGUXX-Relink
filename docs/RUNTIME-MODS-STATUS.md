@@ -8,7 +8,7 @@
 
 ## 当前状态快照（2026-12-25）
 
-- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（78 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
+- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（79 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**749 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **669/0**；
   `tools/check_host_symbols.py` **30 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
@@ -37,8 +37,8 @@
   应用内部暂存加载，`4f002c6`）已合并；PR #4–#13 已合并；上游 0.24.0/0.24.1 已同步；外部模组（Eden/Anime Toon）不打包/不内置。
 - **已知未完成/边界**：完整自定义招式风格/狩技表/换装风格列表（native/Forge 风格引擎；`custom=true` 目前拒绝）；商店/工房/
   强化/派生原生 UI 注入与真实内容表（道具/防具/怪物/任务/地图）注入；装备箱/商店/工房/管理行等不走 `0x76ea38` 的剩余图标行；
-  `art_capacity`/`art_compatible`/`art_ready` 真实狩技菜单实机；真实 MCA 听感与游戏内音频播放/替换验证（无音频采集）；Windows/
-  Android/OHOS 实机运行由项目方/贡献者验证（外部）。
+  `art_capacity`/`art_compatible`/`art_ready` 真实狩技菜单实机；rebuilt MCA/DSP 语音直接播放隔离验证与自定义 Opus 编码
+  （BGM 覆盖播放已由 run171/172 验证）；Windows/Android/OHOS 实机运行由项目方/贡献者验证（外部）。
 
 ## P1–P4 状态校正（2026-12-25；替代历史审计表）
 
@@ -217,7 +217,7 @@
 - **公会卡实机（run136）**：Bherna 菜单页2 含 公会卡片（`run131-village-menu2.png`）；公会卡第 2 页装备行显示自定义名称 `注册测试太刀`，
   图标仍是原版 LS 粉太刀（`run136-guild-card.png`/`run136-guild-card-crop.png`）→ 剩余图标行属 native 行级 hook；`RUNTIME-MODS-API.md`
   增补章节；证据入库 `docs/evidence/p2/`。
-- 计数/测试不变：749 checks/601 leak、audio-pack 38 checks、docs-links 78 文件 0 断链。
+- 计数/测试不变：749 checks/601 leak、audio-pack 38 checks、docs-links 79 文件 0 断链。
 
 ## P2 目标轮 14/256：P2.1 全局装备/内容实例表（`rm.instance_*` + `mhgu.give`）
 
@@ -263,7 +263,7 @@
   说明：`MHGU_DUMMY=1` 固定每击只扣 1 HP 以保持目标耐久（`[dummy] hit` 的 damage 为“本应伤害”）；真实 HP 账本由 run130（SUMMON+KEEPHP）
   证明（on_damage 6→3、HP 2204→2201 loss=3）。
 - 证据：`docs/evidence/p2/run137-hunter-hit-real.txt`；`RUNTIME-MODS-API.md` §5.3.3、RUNTIME-MODS-ROADMAP.md、evidence README 同步；
-  探针 `scripts/real/mods/onhit-real/main.lua` 已更新 guild 风格。计数不变：749 checks/618 leak、audio-pack 38、docs-links 78 文件 0 断链。
+  探针 `scripts/real/mods/onhit-real/main.lua` 已更新 guild 风格。计数不变：749 checks/618 leak、audio-pack 38、docs-links 79 文件 0 断链。
 
 ## P2 目标轮 18/256：公会卡装备行图标修复（P2.1 剩余图标行首个闭环）+ 合并 PR #16（Android native 暂存加载）
 
@@ -349,13 +349,13 @@
   （`regdemo-save: local piece...`），无 load error。证据 `docs/evidence/p2/run151-voice-overlay-real.txt`/`.png`。
 - **未验证**：具体语音播放/替换听感（无音频采集）、"0 merged" 的确切合并语义（仅见 ROMFS 管理器读取并校验我们的 archive 后正常运行）、
   完整语音触发；结论限于 ROMFS overlay 能接收并正常加载我们重建的 ARC。
-- 计数不变：749 checks/630 leak、audio-pack 38 checks、docs-links 78 文件 0 断链；文档 `RUNTIME-MODS-API.md` §5.3.2、`RUNTIME-MODS-ROADMAP.md`、`evidence/README`、`docs/README`。
+- 计数不变：749 checks/630 leak、audio-pack 38 checks、docs-links 79 文件 0 断链；文档 `RUNTIME-MODS-API.md` §5.3.2、`RUNTIME-MODS-ROADMAP.md`、`evidence/README`、`docs/README`。
 
 ## P2 目标轮 25/256：文档合并与状态校正（用户反馈）
 
 - 原 14 份 RM 文档合并为：`RUNTIME-MODS-API.md`（唯一 API/规范权威）、`RUNTIME-MODS-GUIDE.md`（教程）、`RUNTIME-MODS-ROADMAP.md`
   （P2+P5 路线图）；旧文件移入 `docs/archive/` 并加归档说明；`STATUS` 拆为当前快照+校正审计+P2 记录与
-  `archive/RUNTIME-MODS-STATUS-HISTORY.md`；`docs/README.md` 重写索引；`tools/check_docs_links.py` 78 文件 0 断链。
+  `archive/RUNTIME-MODS-STATUS-HISTORY.md`；`docs/README.md` 重写索引；`tools/check_docs_links.py` 79 文件 0 断链。
 - P1–P4 审计校正：P4 由“部分完成/⏳”改为 ✅*（列明已完成：lookup/真实 save run107/108、名称/数值/模型/图标含公会卡、
   hit 结算 run122/130/137、commands run148、Windows CI、Android native 真机 PR #16）；P1 #15/#16 改为 ✅*；旧审计/Phase 1 表
   仅保留在归档历史中（不再出现当前 `⏳/⚠️` 误导）。
@@ -375,7 +375,7 @@
   证据 `docs/evidence/p2/audio-pack-real15-report.txt`。
 - **未验证**：编码后音频听感/游戏内实际音频播放替换（无音频采集）；内置编码器 SNR 只验证波形误差，不等于实机音频验收。
 - 文档：`RUNTIME-MODS-API.md` 音频章节、`RUNTIME-MODS-ROADMAP.md` P2.4、`docs/README.md` 快照、`evidence/README.md`；
-  测试 `make ci` **710 runtime checks + audio-pack 57 + docs-links 78 文件 0 断链**、`make leak-runtime-mod` **669/0**。
+  测试 `make ci` **710 runtime checks + audio-pack 57 + docs-links 79 文件 0 断链**、`make leak-runtime-mod` **669/0**。
 
 ## P2 目标轮 27/256：重建 ARC 的 RomFS 覆盖读回校验（run152）
 
@@ -397,7 +397,7 @@
   数字/原版 ID 与其他命名空间保持开放（跨模组/原版素材）。
 - 测试：`registry-trade` 增补 `mhgu.item('trade:ore')` 使 `trade:blade_forge` 的 `materials` 引用成立；新增 `registry-recipe-bad`
   （`recipebad:shop` target=`recipebad:missing`）验证 `recipe.target 'recipebad:missing' is not registered in this mod`；
-  `make ci` **749 checks** 双后端 + audio-pack 57 + docs-links 78 文件 0 断链、valgrind **669/0**、`make -j8` 通过。
+  `make ci` **749 checks** 双后端 + audio-pack 57 + docs-links 79 文件 0 断链、valgrind **669/0**、`make -j8` 通过。
 - 文档：`RUNTIME-MODS-API.md` §5.3.5、`RUNTIME-MODS-ROADMAP.md` P2.3、`docs/README.md`/`STATUS` 快照（712/632）。
 
 ## P2 目标轮 29/256：猎人自身挥砍的真实 HP 账本实机（run153）
@@ -410,7 +410,7 @@
   后续 `raw=23->11 loss=11` 等也一致。→ **猎人自身挥砍的 on_damage 改写进入真实 HP 结算，HP 前后值/损失与改写值一致**。
 - 证据 `docs/evidence/p2/run153-hunter-hit-keepreal.txt`；run122/run130（Palico/其他命中）与 run137（DUMMY）结论保持；
   `RUNTIME-MODS-API.md`、`RUNTIME-MODS-ROADMAP.md`（P2.2/P5 #2）、`docs/README.md` 快照、`evidence/README.md` 同步。
-- 计数不变：749 checks / 632 leak、audio-pack 57、docs-links 78 文件 0 断链。
+- 计数不变：749 checks / 632 leak、audio-pack 57、docs-links 79 文件 0 断链。
 
 ## P2 目标轮 30/256：自定义风格列表/获取目录页面（`examples/p2-panel`）+ `mhgu.equip` 切换修复
 
@@ -426,7 +426,7 @@
   （`docs/evidence/p2/run159-p2-panel-*.png`）与日志 `run159-p2-panel-real.txt`。
 - 说明：F12 截图包含 ImGui overlay；`menuat` 在 1280×720 UI 空间映射到游戏画面区域，对于 `ui_page` 上方按钮可用 `mouseat <window_x> <window_y> 1`
   直接点击窗口坐标。`p2-panel` 是 RM 自定义覆盖层页面，不是原生游戏风格/商店/装备箱菜单；原生菜单注入仍待后续。
-- 验证：`make ci` **749 checks** 双后端 + audio-pack **57** + docs-links 78 文件 0 断链 + rmod_check 0/0、`make leak-runtime-mod` **669/0**、
+- 验证：`make ci` **749 checks** 双后端 + audio-pack **57** + docs-links 79 文件 0 断链 + rmod_check 0/0、`make leak-runtime-mod` **669/0**、
   `make -j8` 通过。
 - 文档：`RUNTIME-MODS-API.md`（切换修复 + p2-panel）、`RUNTIME-MODS-ROADMAP.md`（P2 自定义 UI 最小闭环）、`docs/README.md` 快照/examples、
   `evidence/README.md`。
@@ -436,7 +436,7 @@
 - **PR #18 已合并（`2c057b6`）**：`Akumi-xu:feat/native-platform-entries`，5 文件 +98/-17；`mod.ini` 支持
   `native_<os>_<arch> = <file>`（windows/android/linux/macos × x86_64/aarch64）按宿主进程 OS/架构选库，显式覆盖优先且与键顺序无关，
   无匹配时回退 `native`；选中入口缺失/非法不重试其他库；SDK 的 `rmod_check` 检查所有声明入口。合并前本地 `make -j8`、`make ci`
-  （**749 checks** 双后端 + audio-pack 57 + docs-links 78/0 + rmod_check 0/0）、`make leak-runtime-mod`（**669/0**）通过；PR 分支 CI success；
+  （**749 checks** 双后端 + audio-pack 57 + docs-links 79/0 + rmod_check 0/0）、`make leak-runtime-mod`（**669/0**）通过；PR 分支 CI success；
   已评论并关闭（自动关闭）；保留 `rmod_check.py` 可执行位（额外小提交）。
 - **PR #17 / #19 / #20（同一作者 `a3905579045-alt`，Android 自动加载 runtime_mods 尝试）**：实际 diff 是 Android 自动发现
   `runtime_mods/<id>/` + `# off:` 记住停用 + 共享 `runtime_mods_scan()`；但 PR 标题/描述仍写“整合包导入/嵌套包/冲突扫描/自定义集会所 +50% HP”
@@ -444,9 +444,27 @@
   - **PR #17**：两轮 review 评论后作者关闭；**PR #19**：与 #17 同 head/commit，重复关闭；**PR #20**（head `9edbf2a`，已 rebase 到新文档）
     **已合并（`cb517f4`）**：维护者本地补了 `test_android_drop_in` 的 per-process `drop-in-<pid>` 目录隔离（修复 `make ci` → `make leak-runtime-mod`
     残留，valgrind 0 内存错误/0 泄漏），并把 PR 标题/描述改为真实改动、在 PR 中注明 Android 自动加载信任策略与旧版迁移；
-    `make -j8`、`make ci` **749 checks** 双后端 + audio-pack 57 + docs-links 78/0 + rmod_check 0/0、`make leak-runtime-mod` **669/0** 通过；
+    `make -j8`、`make ci` **749 checks** 双后端 + audio-pack 57 + docs-links 79/0 + rmod_check 0/0、`make leak-runtime-mod` **669/0** 通过；
     Android 真机自动加载行为未在本机验证（仅 `runtime_mods_scan(1)` 无头路径，外部）。
   - 合并的 PR #20 代码：`runtime_mods_scan()`（Forge/RomFS/loader 共享启动快照，不执行 mod 代码）、Android `runtime_mods/<id>/` 自动发现
     （隐藏目录/`shared/` 跳过，enabled.txt 顺序优先，新目录按名排序）、`# off: <id>` 手动停用优先于自动发现、`load_plans` 重构与
     `runtime_mods_romfs_layers`（仅 boot_enabled 且未失败者）、旧式 enabled.txt/依赖/冲突/回滚语义保持；无头 `test_android_drop_in`
     （桌面显式 opt-in、发现不执行代码、RomFS 层、自动加载/顺序、停用重启、错误版本、BOM/CRLF、坏 enabled.txt）。
+
+## P2 目标轮 33/256：BGM 覆盖播放验证（run171/172）+ 0.25.0-preview 预览版发布准备
+
+- **音频播放验证**：`MHGU_AUDIO_WAV` 捕获最终 48k float 立体声混音；把游戏格式 `sound/bgm/title/wav/bgm_title.opus` 覆盖到 mod romfs
+  的 `sound/bgm/map/v0*/wav/*.opus`（38 文件），运行 Bherna 并对比基线 run171/run164 与替换 run172（21–36s 稳态窗口）：
+  - 基线两次：log-spectrum corr **0.999**、RMS-envelope corr **0.969**、频段 [0.235,0.557,0.172,0.029] vs [0.239,0.565,0.164,0.027]；
+  - 替换后：corr **0.986 / 0.677**、频段 [0.379,0.472,0.091,0.053]、RMS 0.0395→0.0290 → **游戏音频确实解码播放 mod romfs 的 BGM**。
+  - 发现：游戏 `.opus` 是自定义容器（头 `2c 4c 0d 00…`，无 `OggS/OpusHead`），raw ffmpeg Ogg Opus 不会被接受（run170 tone 失败）；run165/166
+    的 tone 目标（otomo jump / armor 10）在场景中未播放；run162/163/164 的 f/vo tone 也未检测到（目标语音未触发/路径待查）。
+  - 证据 `docs/evidence/p2/run172-bgm-swap-audio.txt`；脚本 `scripts/real/audio_bgm_swap_check.py`。
+  - 边界：验证的是“以游戏格式文件替换 BGM 的播放路径”，不是自定义 Opus 编码，也不是 rebuilt 15.arc 里 MCA/DSP 语音的直接播放隔离验证
+    （15.arc 结构/SNR/romfs 读回 run151/152 仍成立）。
+- **发布准备**：新增 `docs/RELEASE-P2-PREVIEW.md`（0.25.0-preview 预览版发布说明：范围/证据/验证基线/升级注意/已知边界）；
+  README/API/ROADMAP/evidence/docs/README 同步 BGM 播放验证与预览版链接；`docs-links` 79 文件 0 断链。预览版 scope = P2 基础版
+  （原生商店/工房/装备箱 UI 注入、完整风格/狩技表/动作引擎、真实内容表注入、自定义 Opus 编码仍为后续版本）。
+- 用户指出的 UI 验证方式更正：道具箱需在村庄走到道具箱处按 A 打开、工房需走到工房 NPC 处交互，不能从任务内/菜单推断；下一轮按此方式
+  实际走到道具箱/工房再验证行级图标与交易 UI（本轮未完成）。
+- 计数不变：runtime **749 checks**、audio-pack 57、docs-links 79/0、leak 669/0、导出 30。

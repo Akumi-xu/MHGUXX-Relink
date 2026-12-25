@@ -477,11 +477,11 @@ keybinds/net/ROMFS/save/data/shared state/content catalog/global instances/audio
 `on_damage`/`on_settle`, `art_slots`/`arts`, `commands`, icons/models/weapon tables); real save-copy load/equip/quest runs (run107/108),
 hit settlement + hunter swing damage rewrite (run122/130/137), `commands` (run148), guild-card icon (run139/140), real 15.arc build + overlay
 smoke (run151). **Limits**: full custom move sets/Hunter Art tables/style list, native shop/forge/upgrade/derive UI injection, remaining icon rows,
-real content-table injection, real MCA encoding/listening remain future work; external mods (Eden Browser, Anime Toon) are not bundled,
+real content-table injection, direct MCA/DSP voice playback and custom Opus encoding remain future work (BGM overlay playback verified in run171/172); external mods (Eden Browser, Anime Toon) are not bundled,
 built in or auto-enabled.
 
 Docs: [RM API reference](docs/RUNTIME-MODS-API.md) · [Guide](docs/RUNTIME-MODS-GUIDE.md) · [Roadmap](docs/RUNTIME-MODS-ROADMAP.md) ·
-[Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · examples under
+[Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [Preview release notes](docs/RELEASE-P2-PREVIEW.md) · examples under
 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 
 ### For mod authors

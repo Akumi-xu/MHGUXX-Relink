@@ -135,7 +135,11 @@ RM 自定义覆盖层页面，不是原生游戏风格/商店/装备箱菜单；
 管理器读取/校验该 archive（`1 archive(s) checked against the game's`）并正常运行（读档/进任务无报错），证据 `run151-voice-overlay-real.*`；
 **读回校验（run152）**：`--encode-wav` 重建的 15.arc（275,504 B）放入 overlay 后，模组 `rm.romfs_read(...15.arc)` 返回 len=275504 / head=4152430011001100 /
 hash4k=3417867375，与 Python 计算的 ARC 完全一致（原版 275,777 B）→ 覆盖层确实提供重建 ARC（`run152-voice15-romfsread-real.txt`）。
-边界：未做听感/游戏内实际音频播放验证（无音频采集），"0 merged" 的确切合并语义未深究；外部编码器仍可通过 `--mca-dir` 使用。
+**BGM 覆盖播放验证（run171/172）**：`MHGU_AUDIO_WAV` 捕获 Bherna 混音；把游戏格式 `bgm_title.opus` 覆盖到 `sound/bgm/map/v0*/wav/*.opus`
+后捕获频谱/包络显著变化（基线 corr 0.999/0.969 → 0.986/0.677；RMS 0.0395→0.0290）→ 音频确实解码播放 mod romfs 的 BGM；
+脚本 `scripts/real/audio_bgm_swap_check.py`、证据 `run172-bgm-swap-audio.txt`。边界：游戏 `.opus` 为自定义容器，raw Ogg Opus 不接受；
+BGM 替换验证的是“游戏格式文件覆盖播放”，不是自定义 Opus 编码；rebuilt 15.arc 的 MCA/DSP 语音直接播放未隔离验证（tone 目标未触发）。
+外部编码器仍可通过 `--mca-dir` 使用。
 
 - `audio` kind → 构建工具（Voice Tools/ArcTool 接口）+ 断言/报告/确定性产物；资源包 overlay 校验与冲突；
 - native NRO/裸 C 构建模板（CatGrowth 模式）与可选 HUD 变体；发布包/许可/源文件边界。
@@ -149,8 +153,8 @@ hash4k=3417867375，与 Python 计算的 ARC 完全一致（原版 275,777 B）�
    save 副本实机验证；fallback 原版；`recipe` 元数据已就绪。
 3. **风格/狩技收尾**：在 `art_capacity`/`art_ready`/`art_compatible` hooks 基础上实机验证狩技/装备菜单；再做狩技表/风格列表写入
    （native 风格引擎最小闭环）；`custom=true` 动作接管。
-4. **P2.4 收尾**：真实 WAV→MCA→ARC 已打通（内置 `mhgu_adpcm.py` + `--encode-wav`，真实 15.arc SNR 40.3/34.4 dB）；剩余为听感/游戏内
-   实际音频播放验证（需音频采集）。
+4. **P2.4 收尾**：真实 WAV→MCA→ARC 已打通（内置 `mhgu_adpcm.py` + `--encode-wav`，真实 15.arc SNR 40.3/34.4 dB）；BGM 覆盖播放已由
+   run171/172 验证；剩余为 rebuilt 15.arc 的 MCA/DSP 语音直接播放隔离验证、自定义 Opus 编码。
 
 ### 5. 风险与验证原则
 - 逆向风险：动作/菜单/存档/联机函数需真实游戏日志+save 副本；每步先只读/安全失败；保留原版 fallback；不碰真实存档。

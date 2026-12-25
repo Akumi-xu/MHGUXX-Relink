@@ -433,6 +433,14 @@ mhgu.audio("mymod:voice_f15", {
   模组在首个 `game.update` 里 `rm.romfs_read('app:/nativeNX/arc/player/com/f/vo/15.arc')`：返回 `len=275504`、头 `4152430011001100`、
   4KB 校验 `3417867375`，与 Python 计算的重建 ARC 完全一致（原版 15.arc 为 275,777 B）→ 游戏 RomFS 覆盖层确实提供我们重建的 ARC。
   证据 `docs/evidence/p2/run152-voice15-romfsread-real.txt`。仍**未验证**音频解码播放/人耳听感。
+- **BGM 覆盖播放验证（run171/172，2026-12-25）**：`MHGU_AUDIO_WAV=<file>` 捕获最终 48k float 立体声混音。把游戏格式的
+  `sound/bgm/title/wav/bgm_title.opus` 覆盖到 mod romfs 的 `sound/bgm/map/v0*/wav/*.opus`（38 个文件）后运行 Bherna：
+  基线两次捕获 log-spectrum corr **0.999** / RMS-envelope corr **0.969**；替换 BGM 后变为 **0.986 / 0.677**，频段能量 low
+  0.235→0.379、high 0.172→0.091，RMS 0.0395→0.0290 → **游戏音频确实解码播放 mod romfs 覆盖的 BGM**。
+  证据 `docs/evidence/p2/run172-bgm-swap-audio.txt`，分析脚本 `scripts/real/audio_bgm_swap_check.py`。
+  **边界**：游戏 `.opus` 是自定义容器（头 `2c 4c 0d 00…`，无 `OggS/OpusHead`），raw ffmpeg Ogg Opus 不会被接受（run170 tone 失败）；
+  因此这里验证的是“以游戏格式文件替换 BGM 的播放路径”，**不是**自定义 Opus 编码，也**不是** rebuilt 15.arc 里 MCA/DSP 语音的直接播放
+  （run162/163/164/165/166 的 tone 目标音效/语音在测试场景中未触发，未检测到 tone；15.arc 的结构/SNR/romfs 读回验证 run151/152 仍然成立）。
 - 测试：`tests/test_audio_pack.py`（**57 checks**，`make test-audio-pack` 已入 `make ci`）覆盖合法构建、确定性 zip、峰值/采样率/缺文件、
   重复 target/preserve 重叠/`..` 路径/多级 mod_folder/非正 gain、manifest-only、缺 arc、ARC 解析/匹配（含合成 ARC：slot 缺失、
   preserve 缺失、pattern 无匹配、坏 magic）、source-ARC + MCA 替换构建（替换字节/preserve 不变/源 ARC 不变/条目数/确定性/缺/空 MCA/
@@ -794,7 +802,8 @@ mhgu.finalize()
   `StyleRegistryV4`/`tarnished`）；商店/工房/强化/派生/装备箱原生 UI 注入（`obtain`/`recipe` 元数据仅声明）；道具/防具/护石/词条
   的真实游戏表注入；怪物/任务/地图真实表；游戏语言表；剩余未知行图标（装备箱/商店/工房/管理行等）。
 - **未逐项验证**：原生 `base` 风格的具体招式行为（只验证字节读回/恢复与 UI 无崩溃）；`art_capacity`/`art_compatible`/`art_ready`
-  真实狩技/装备菜单表现；gauge overlay 截图（游戏 `shot` 不含 overlay）；切回原版后的全部列表图标恢复；真实 MCA 编码/听感。
+  真实狩技/装备菜单表现；gauge overlay 截图（游戏 `shot` 不含 overlay）；切回原版后的全部列表图标恢复；rebuilt MCA/DSP 语音的直接播放
+  隔离验证与自定义 Opus 编码（BGM 覆盖播放已由 run171/172 验证；游戏 `.opus` 为自定义容器，raw Ogg Opus 不接受）。
 
 ---
 

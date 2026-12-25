@@ -1,0 +1,43 @@
+P2.4 audio playback verification: village BGM swapped via runtime mod romfs overlay (run171 baseline / run172 swapped / run164 baseline2)
+
+== Method ==
+- Mod romfs overlay: copy game-format sound/bgm/title/wav/bgm_title.opus over every sound/bgm/map/v0*/wav/*.opus (38 files).
+  (game .opus files are a custom container: header starts 2c 4c 0d 00 ...; no OggS/OpusHead; raw ffmpeg Ogg Opus is NOT accepted, run170 tone test gave no tone.)
+- Capture: MHGU_AUDIO_WAV=<file> captures the final 48kHz float stereo mix (WAVE_FORMAT_EXTENSIBLE, 2ch).
+- Scenario: save-grant copy, QUICKHUNT=town, travel to Bherna (X, DOWN, LEFT, A, A), idle in Bherna; window 21-36s after capture start (Bherna starts ~20s, per [quickhunt] in town vs [audren] playback device log times).
+- Script: scripts/real/audio_bgm_swap_check.py /tmp/run171.wav /tmp/run172.wav /tmp/run164.wav --start 21 --end 36
+
+== Analysis ==
+window 21-36s; captures: baseline 40.96s swapped 38.40s baseline2 52.48s
+baseline  rms=0.0395 bands[60-250,250-1k,1k-4k,4k-12k]=[0.235, 0.557, 0.172, 0.029]
+swapped   rms=0.0290 bands[60-250,250-1k,1k-4k,4k-12k]=[0.379, 0.472, 0.091, 0.053]
+baseline2 rms=0.0407 bands[60-250,250-1k,1k-4k,4k-12k]=[0.239, 0.565, 0.164, 0.027]
+band fractions differ baseline-vs-swapped: [0.143, -0.085, -0.08, 0.024]
+log-spectrum corr baseline-vs-swapped: 0.986
+RMS-envelope corr baseline-vs-swapped: 0.677
+log-spectrum corr baseline-vs-baseline2: 0.999
+RMS-envelope corr baseline-vs-baseline2: 0.969
+
+== Log excerpts ==
+[run172]
+[14:19:24.633] [mods] runtime mod bgm-swap: romfs /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/bgm-swap/romfs
+[14:19:24.634] [quickhunt] pressing A to the town
+[14:19:24.635] [rm:bgm-swap] bgm-swap: overlay loaded (village BGM -> title BGM)
+[14:19:24.635] [rm] loaded bgm-swap (Village BGM Swap 1.0.0) kind=lua backend=luajit jit=on
+[14:19:24.640] [mods] runtime mod bgm-swap: romfs /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/bgm-swap/romfs
+[14:19:24.640] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/bgm-swap/romfs: reading its files
+[14:19:24.641] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/bgm-swap/romfs: 38 files found in 0.0 s, applying them
+[14:19:24.641] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/bgm-swap/romfs: 38 files in 0.0 s (0 archive(s) checked against the game's, 0 merged)
+[run171 baseline]
+[14:16:37.500] [quickhunt] pressing A to the town
+[14:16:38.025] [audren] playback device 1: HECATE G1 PRO GAMING HEADSET 模拟立体声
+[14:16:58.021] [quickhunt] in town
+
+== Conclusion ==
+- Baseline Bherna captures (run171/run164) agree closely (log-spectrum corr 0.999, RMS-envelope corr 0.969).
+- Swapped-BGM capture (run172) differs: band fractions low +0.143 / 250-1k -0.085 / 1k-4k -0.08 / 4k-12k +0.024, RMS 0.0395 -> 0.0290, envelope corr 0.677, spectrum corr 0.986.
+- => The game's audio path decodes and plays BGM from the runtime mod romfs overlay (BGM swap verified).
+
+== Boundaries ==
+- This verifies Opus BGM playback from overlay by swapping game-format files; it does not provide a custom Opus encoder (raw Ogg Opus invalid for game's .opus container).
+- Direct MCA/DSP voice playback from a rebuilt 15.arc was not isolated: tone overlays in f/vo (run162/163/164), otomo jump (run165), armor 10/25 (run166) produced no detectable tone because the targeted sounds did not play in the tested scenario (atrace showed different 18000Hz/48000Hz voices); rebuilt 15.arc structural/SNR/overlay-readback checks (run151/152) stand.
