@@ -150,8 +150,15 @@ struct Index {
 
   // 设置面板的 MHGU CLOUD 行由 native 置标志；取到存档路径后进入独立云面板页。
   private reportFrameRate(): void {
+    // 上报当前有效帧率上限：功耗档位（power_tier.c）会动态压它（闲置 30fps），native 变档时会
+    // 经 setPowerTierNotify 唤醒这里重报；ini 读不到时退回档位查询，再退回 60。
     let fps = 60;
-    try { const v = parseInt(mhgu.iniGet('Performance', 'FPS')); if (v >= 30 && v <= 240) fps = v; } catch (e) { fps = 60; }
+    try {
+      const tier: number = mhgu.getPowerTier();
+      const v = parseInt(mhgu.iniGet('Performance', 'FPS'));
+      fps = v >= 30 && v <= 240 ? v : 60;
+      if (tier >= 30 && tier < fps) fps = tier;
+    } catch (e) { try { fps = mhgu.getPowerTier(); } catch (e2) { fps = 60; } }
     const mn = fps >= 60 ? 45 : (fps >= 30 ? 24 : 30);
     if (this.rateSync === undefined) this.rateSync = displaySync.create();
     this.rateSync.setExpectedFrameRateRange({ min: mn, expected: fps, max: fps });
@@ -246,8 +253,8 @@ struct Index {
     try { mhgu.setWakeup(() => { this.drainCloud(); }); } catch (e) { /* 老 core 没有这个入口 */ }
   }
 
-// 每 2 秒把电池温度(0.1°C)与 thermal level 推给 native（batteryInfo.batteryTemperature +
-// thermal.getLevel()）。游戏 overlay 的温度显示设置（显示设置页的 Temperature）从这里拿数据。
+// 每 1 秒把设备统计推给 native（手册 P 系）：温度/thermal（HUD 温度显示）+ 电池电压/电流/充电状态
+// （功耗监控，ShowPower 设置）。电量计本身约 1s 更新，采再快也不会更实时。后台停（applyPollsActive）。
 private startThermalPoll(): void {
   this.stopThermalPoll();
   const tick = (): void => {
@@ -256,10 +263,16 @@ private startThermalPoll(): void {
       let level: number = -1;
       try { level = thermal.getLevel() as number; } catch (e) { /* 部分设备没有 thermal */ }
       mhgu.thermal(t, level);
+      try {
+        const uv: number = batteryInfo.voltage;           // µV
+        const ma: number = batteryInfo.nowCurrent;        // mA（充电为正）
+        const st: number = batteryInfo.chargingStatus as number;  // 0未知/1充电/2放电/3充满，直接透传
+        mhgu.setDeviceStats(uv, ma, st);
+      } catch (e) { /* 模拟器/老镜像没有电压电流字段：native 侧按丢样处理 */ }
     } catch (e) { /* 读不到就保持 native 侧的 INT_MIN（不显示） */ }
   };
   tick();
-  this.thermalTimer = setInterval(tick, 5000);
+  this.thermalTimer = setInterval(tick, 1000);
 }
 
   // 游戏内输入框要弹/收系统输入法（native C API Attach 在这台设备上因缺 UI 焦点返回 NULL_POINTER，
@@ -782,6 +795,9 @@ private startThermalPoll(): void {
       this.errTimer = setInterval(() => this.pollError(), 1500);
       this.startThermalPoll();
       this.reportFrameRate();   // LTPO 期望帧率（手册 P2）：ini 已加载，之后改设置重进游戏会重新上报
+      try {
+        mhgu.setPowerTierNotify(() => { this.reportFrameRate(); });  // 功耗档位变化 → 同步上报
+      } catch (e) { /* 老 core 没有这个入口 */ }
       mhgu.setEnv('MHGU_SAVE_DIR', this.saveDir);
       hilog.info(DOMAIN, TAG, 'direct home=%{public}s game=%{public}s', home, this.gameDir);
     } catch (e) {

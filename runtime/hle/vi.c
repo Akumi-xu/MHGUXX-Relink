@@ -8,6 +8,7 @@
 #ifdef MHGU_OHOS
 #include "../platform/ohos_sched.h"
 #include "../platform/ohos_perf.h"
+#include "../power_tier.h"
 #endif
 
 static uint32_t vsync_r, vsync_w;
@@ -26,6 +27,9 @@ uint32_t g_native_window;
 #define FPS_OBJ_GLOBAL 0x2326764u
 static float framerate(void) { return config_live_fps(); }
 void vi_apply_framerate(void) {  // (also called per presented frame: runtime/nvn/vulkan/device.c)
+#ifdef MHGU_OHOS
+    power_tier_tick();  // idle/menu frame-rate tiers (runtime/power_tier.c); input lifts them at once
+#endif
     float want = framerate();
     uint32_t obj = LD32(FPS_OBJ_GLOBAL);
     if (obj < HEAP_BASE || obj >= HEAP_BASE + HEAP_MAX) return;  // (not created yet)

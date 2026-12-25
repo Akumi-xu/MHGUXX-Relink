@@ -6,6 +6,8 @@
 // runtime's own scaling (window size, safe areas) stays the single place that decides where a control is.
 #define _GNU_SOURCE
 #include <SDL3/SDL.h>
+
+#include "../power_tier.h"  // idle frame-rate tier: a touch lifts it at once
 #include <stdio.h>
 #include <errno.h>
 #include <string.h>
@@ -20,6 +22,7 @@
 
 // phase: 0 down, 1 motion, 2 up, 3 canceled (the shell's TouchType order).
 int mhgu_ohos_touch(int phase, int64_t id, float x, float y) {
+    power_tier_note_input();  // idle frame-rate tier: a touch lifts it at once (runtime/power_tier.c)
     SDL_Event e;
     SDL_zero(e);
     switch (phase) {

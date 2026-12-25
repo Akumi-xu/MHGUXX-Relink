@@ -330,6 +330,89 @@ static napi_value Thermal(napi_env env, napi_callback_info info) {
   return undef;
 }
 
+
+// 功耗档位（power_tier.c）：档位变化时 native 通知 ArkTS，ArkTS 用零回调 displaySync 同步期望帧率范围；
+// ArkTS 也可以随时轮询当前档位/开关。老 core 没有这些符号时全部静默降级。
+static napi_threadsafe_function g_tier_tsfn = nullptr;
+
+static void tier_from_core_c(int) {
+  // (the JS callback reads the current tier itself via getPowerTier)
+  if (g_tier_tsfn) napi_call_threadsafe_function(g_tier_tsfn, nullptr, napi_tsfn_nonblocking);
+}
+
+static napi_value SetPowerTierNotify(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1] = {nullptr};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  if (argc < 1) { napi_value u; napi_get_undefined(env, &u); return u; }
+  napi_value name = nullptr;
+  napi_create_string_utf8(env, "mhguPowerTier", NAPI_AUTO_LENGTH, &name);
+  if (g_tier_tsfn) { napi_release_threadsafe_function(g_tier_tsfn, napi_tsfn_release); g_tier_tsfn = nullptr; }
+  if (napi_create_threadsafe_function(env, argv[0], nullptr, name, 0, 1, nullptr,
+                                      nullptr, nullptr,
+                                      [](napi_env e, napi_value cb, void *, void *) {
+                                          napi_value u; napi_get_undefined(e, &u);
+                                          napi_call_function(e, cb, cb, 0, nullptr, nullptr);
+                                      }, &g_tier_tsfn) != napi_ok) {
+    LOGE("power tier threadsafe function failed");
+    napi_value u; napi_get_undefined(env, &u); return u;
+  }
+  if (LoadCore()) {
+    auto fn = reinterpret_cast<void (*)(void (*)(int))>(dlsym(g_core, "power_tier_set_fps_notify"));
+    if (fn) fn(tier_from_core_c);
+  }
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
+static napi_value GetPowerTier(napi_env env, napi_callback_info info) {
+  (void)info;
+  int fps = 60;
+  if (LoadCore()) {
+    auto fn = reinterpret_cast<int (*)(void)>(dlsym(g_core, "power_tier_current_fps"));
+    if (fn) fps = fn();
+  }
+  napi_value out = nullptr;
+  napi_create_int32(env, fps, &out);
+  return out;
+}
+
+static napi_value SetPowerTierEnabled(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1] = {nullptr};
+  int32_t on = 1;
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  if (argc >= 1 && argv[0]) napi_get_value_int32(env, argv[0], &on);
+  if (LoadCore()) {
+    auto fn = reinterpret_cast<void (*)(int)>(dlsym(g_core, "power_tier_set_enabled"));
+    if (fn) fn((int)on);
+  }
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
+// 设备电量统计（功耗监控，手册 P 系）：uv=电池电压(µV) ma=电流(mA，充电为正) state=0未知/1充电/2放电/3充满。
+// native 侧 perfstats.c 做滤波/充电闩锁/[pwr] 日志，HUD 按设置的 ShowPower 显示。
+static napi_value SetDeviceStats(napi_env env, napi_callback_info info) {
+  size_t argc = 3;
+  napi_value argv[3] = {nullptr, nullptr, nullptr};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  double uv = 0, ma = 0;
+  int32_t state = 0;
+  if (argc >= 1) napi_get_value_double(env, argv[0], &uv);
+  if (argc >= 2) napi_get_value_double(env, argv[1], &ma);
+  if (argc >= 3) napi_get_value_int32(env, argv[2], &state);
+  if (g_core) {
+    auto fn = reinterpret_cast<void (*)(int, int, int)>(dlsym(g_core, "mhgu_ohos_set_device_stats"));
+    if (fn) fn((int)uv, (int)ma, (int)state);
+  }
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
 // ArkTS 系统输入法把输入内容送回 native：kind 0=插入文字(text) 1=退格 2=回车。
 // native 转成 SDL_TEXT_INPUT / SDL_KEY 事件，游戏 textinput.c 照常消费。
 static napi_value ImeInput(napi_env env, napi_callback_info info) {
@@ -591,6 +674,10 @@ static napi_value Init(napi_env env, napi_value exports) {
     {"finishUiRequest", nullptr, FinishUi, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"imeInput", nullptr, ImeInput, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"thermal", nullptr, Thermal, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"setDeviceStats", nullptr, SetDeviceStats, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"setPowerTierNotify", nullptr, SetPowerTierNotify, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"getPowerTier", nullptr, GetPowerTier, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"setPowerTierEnabled", nullptr, SetPowerTierEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"pickFolder", nullptr, PickFolder, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"getEnv", nullptr, GetEnv, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"pullError", nullptr, PullError, nullptr, nullptr, nullptr, napi_default, nullptr},
