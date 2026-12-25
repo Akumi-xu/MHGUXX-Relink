@@ -3820,6 +3820,48 @@ RM_NATIVE_EXPORT int rm_native_content_meta_set_v1(const RmHostApi *api, const c
     if (!m || !kind || !json) return -1;
     return rm_host_content_meta_set(m, kind, id, json);
 }
+static int inst_copy(char *dst, uint32_t cap, const char *src) {
+    if (!dst || cap == 0) return 0;
+    int n = snprintf(dst, (size_t)cap, "%s", src ? src : "");
+    return n < 0 ? 0 : n;
+}
+static int n_inst_create(const RmHostApi *api, const char *kind, uint32_t content_id, uint32_t level, const char *json, uint32_t *out) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !out) return -1;
+    return rm_host_instance_create(m, kind, content_id, level, json, out);
+}
+static int n_inst_get(uint32_t id, char *kind, uint32_t kcap, uint32_t *content_id, uint32_t *level, char *owner, uint32_t ocap, char *json, uint32_t jcap) {
+    const char *k = NULL, *o = NULL, *j = NULL;
+    if (!rm_host_instance_get(id, &k, content_id, level, &o, &j)) return 0;
+    inst_copy(kind, kcap, k);
+    inst_copy(owner, ocap, o);
+    return inst_copy(json, jcap, j);
+}
+static int n_inst_count(const char *kind) {
+    return rm_host_instance_count(kind && *kind ? kind : NULL);
+}
+static int n_inst_at(uint32_t index, const char *kind, uint32_t *id, char *kind_out, uint32_t kcap, uint32_t *content_id, uint32_t *level,
+                     char *owner, uint32_t ocap, char *json, uint32_t jcap) {
+    const char *k = NULL, *o = NULL, *j = NULL;
+    if (!id || !rm_host_instance_at((int)index, kind && *kind ? kind : NULL, id, &k, content_id, level, &o, &j)) return 0;
+    inst_copy(kind_out, kcap, k);
+    inst_copy(owner, ocap, o);
+    return inst_copy(json, jcap, j);
+}
+static int n_inst_update(const RmHostApi *api, uint32_t id, uint32_t level, const char *json) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_instance_update(m, id, level, json) : -1;
+}
+static int n_inst_remove(const RmHostApi *api, uint32_t id) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_instance_delete(m, id) : -1;
+}
+RM_NATIVE_EXPORT const RmNativeInstanceV1 *rm_native_instance_v1(void) {
+    static const RmNativeInstanceV1 v = {
+        (uint32_t)sizeof(RmNativeInstanceV1), 1u, n_inst_create, n_inst_get, n_inst_count, n_inst_at, n_inst_update, n_inst_remove
+    };
+    return &v;
+}
 // A handle is owned by one mod, unlike a transient overlay index.
 RM_NATIVE_EXPORT int rm_native_panel_focus_v1(const RmHostApi *api, int handle, int focus) {
     RmMod *m = native_api_mod(api);

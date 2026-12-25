@@ -67,8 +67,8 @@
 
 ## 6. 当前快照（2026-12-25，见 `RUNTIME-MODS-STATUS.md` 详细记录）
 
-- Runtime Mods 测试：`make ci` **687 checks**（LuaJIT + Lua54 双后端）+ `test-audio-pack` 38 checks、`make leak-runtime-mod` **607/0**、`tools/check_host_symbols.py`
-  **29 项导出**、`rmod_check` 0/0。
+- Runtime Mods 测试：`make ci` **688 checks**（LuaJIT + Lua54 双后端）+ `test-audio-pack` 38 checks、`make leak-runtime-mod` **608/0**、`tools/check_host_symbols.py`
+  **30 项导出**、`rmod_check` 0/0。
 - 注册层：`mhgu` 声明式 `weapon/style/setting/hud/audio/...` + `finalize`；宿主全局内容 ID 占号与跨模组元数据（`rm.content_claim/alloc`、`rm.content_meta/get/list`，
   weapon_piece 0x100–0xffff、icon_slot 128–255、style_id 10–65535、model_id）；`obtain.box` manifest → `save_custom_weapon.py` →
   读档加载/风格自动激活（run107/108）；`on_hit`/commands/gauge/原生 base 风格（0–5）与恢复（run99/105）；图标覆盖详情/大预览/

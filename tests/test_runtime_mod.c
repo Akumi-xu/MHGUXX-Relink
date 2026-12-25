@@ -861,6 +861,10 @@ static const char *LUA_REG_ON_HIT =
     "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
     "end)\n";
 
+static const char *LUA_REG_INST_FREE =
+    "local list = rm.instance_list('weapon_piece')\n"
+    "rm.notify('instfree', #list == 0 and 'empty' or ('leak ' .. tostring(#list)))\n";
+
 static const char *LUA_REG_INSTANCES =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('inst:blade', {name='Instance Blade', kind=14, base_id=0x67, data_id=0x7f72})\n"
@@ -2494,6 +2498,7 @@ static void test_native_content_query(void) {
     mod("registry-native-meta", "", LUA_REG_NATIVE_META);
     mod("registry-native-free", "", LUA_REG_NATIVE_FREE);
     mod("registry-instances", "", LUA_REG_INSTANCES);
+    mod("registry-inst-free", "", LUA_REG_INST_FREE);
     mod("registry-instance-reader", "", LUA_REG_INSTANCE_READER);
     mod("native-content", extra, "");
     const char *ids[] = {"registry-native-meta", "native-content"};
@@ -2511,6 +2516,11 @@ static void test_native_content_query(void) {
            runtime_mods_last_init_error(), g_notice_text);
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);  // 0x7f71 released on native-content unload
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "nativefree") && !strcmp(g_notice_text, "ok"));
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *ifree[] = {"registry-inst-free"};
+    start(ifree, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && g_notify_count == 1 && !strcmp(g_notice_title, "instfree") && !strcmp(g_notice_text, "empty"));
     stop();
 }
 
@@ -3713,6 +3723,9 @@ int main(int argc, char **argv) {
     put_file("registry-instances/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-instances/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-instances/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-inst-free/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-inst-free/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-inst-free/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_file("registry-instance-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-instance-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-instance-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");

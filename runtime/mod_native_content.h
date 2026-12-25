@@ -45,6 +45,24 @@ typedef int (*RmNativeContentMetaSetFn)(const struct RmHostApi *api, const char 
 int rm_native_content_claim_v1(const struct RmHostApi *api, const RmNativeContentClaimV1 *spec);
 int rm_native_content_meta_set_v1(const struct RmHostApi *api, const char *kind, uint32_t id, const char *json);
 
+// P2.1 native instance API (independent export, version 1): global equipment/content instances created by native mods
+// and shared with Lua/other mods. Owner-only update/remove; released on unload. create/update/remove take the caller's
+// RmHostApi pointer; get/count/at are read-only and need no api.
+typedef struct RmNativeInstanceV1 {
+    uint32_t size;    // sizeof(RmNativeInstanceV1)
+    uint32_t version; // 1
+    int (*create)(const struct RmHostApi *api, const char *kind, uint32_t content_id, uint32_t level, const char *json, uint32_t *out_id);
+    int (*get)(uint32_t id, char *kind, uint32_t kind_cap, uint32_t *content_id, uint32_t *level, char *owner, uint32_t owner_cap, char *json, uint32_t json_cap);
+    int (*count)(const char *kind); // NULL/"" = all kinds
+    int (*at)(uint32_t index, const char *kind, uint32_t *id, char *kind_out, uint32_t kind_cap, uint32_t *content_id, uint32_t *level,
+              char *owner, uint32_t owner_cap, char *json, uint32_t json_cap);
+    int (*update)(const struct RmHostApi *api, uint32_t id, uint32_t level, const char *json);
+    int (*remove)(const struct RmHostApi *api, uint32_t id);
+} RmNativeInstanceV1;
+
+typedef const RmNativeInstanceV1 *(*RmNativeInstanceFn)(void);
+const RmNativeInstanceV1 *rm_native_instance_v1(void);
+
 #ifdef __cplusplus
 }
 #endif

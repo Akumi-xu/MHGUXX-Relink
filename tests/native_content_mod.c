@@ -63,6 +63,23 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
         int tn = q->meta_count("trait");
         ok = ok && tn == 1 && q->meta_get("trait", aid, owner4, sizeof owner4, json4, sizeof json4) > 0 &&
              strstr(json4, "native:trait") != NULL;
+        // P2.1 native instance API: create/get/count/at/update/remove for the native-claimed weapon 0x7f71.
+        RmNativeInstanceFn ifn = (RmNativeInstanceFn)DLSYM("rm_native_instance_v1");
+        const RmNativeInstanceV1 *iv = ifn ? ifn() : NULL;
+        ok = ok && iv && iv->size >= sizeof(RmNativeInstanceV1) && iv->version == 1;
+        if (ok) {
+            uint32_t iid = 0, icid = 0, ilvl = 0;
+            char ikind[32] = {0}, iown[64] = {0}, imeta[256] = {0};
+            int rc = iv->create(api, "weapon_piece", 0x7f71u, 2u, "{\"native\":\"inst\"}", &iid);
+            int nn = iv->count("weapon_piece");
+            int atn = iv->at(0u, "weapon_piece", &iid, ikind, sizeof ikind, &icid, &ilvl, iown, sizeof iown, imeta, sizeof imeta);
+            int up = iv->update(api, iid, 4u, "{\"native\":\"inst\",\"up\":1}");
+            int g = iv->get(iid, ikind, sizeof ikind, &icid, &ilvl, iown, sizeof iown, imeta, sizeof imeta);
+            ok = ok && rc == 0 && iid > 0 && nn == 1 && atn > 0 && !strcmp(ikind, "weapon_piece") && icid == 0x7f71u &&
+                 !strcmp(iown, "native-content") && up == 0 && g > 0 && ilvl == 4u && strstr(imeta, "\"up\":1") != NULL;
+            int rm = iv->remove(api, iid);
+            ok = ok && rm == 0 && iv->count("weapon_piece") == 0;
+        }
     }
     if (ok) api->notify(api, "native-content", "ok");
     else { snprintf(msg, sizeof msg, "bad:%s rc=%d/%d/%d cid=%x aid=%x n2=%d at2=%d ow=%s up=%d", why, rc1, rc2, rc3, cid, aid, n2, at2, owner4, strstr(json4, "updated") != NULL); api->notify(api, "native-content", msg); }

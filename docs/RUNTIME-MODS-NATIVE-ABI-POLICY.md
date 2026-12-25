@@ -123,7 +123,7 @@ int rm_native_call_f64_set(const RmHostApi *, RmCallHandle *, const RmF64 *);
   - 声明 17..17 → `v17 (size=992 declared)`；未声明 → `v17 (size=992)`；
   - 未声明但只接受 v13 的旧式 mod → 先试 v17 失败，回退 `v13 (size=944)` 加载成功；
   - 只支持 v18 → 拒绝并给明确错误；`Runtime Mods: 5 loaded, 1 failed`。
-  - `make ci`（native-abi 守卫、687 checks 双后端）与 valgrind（607/0）通过。
+  - `make ci`（native-abi 守卫、688 checks 双后端）与 valgrind（608/0）通过。
 - 说明：v18 表尚未存在；本次先把「旧视图 + 声明/协商/回退 + 错误」基础设施落地，后续贡献者 PR 可按上文规则
   **末尾追加 v18 字段**（v17 视图即前 992B 前缀），无需再改旧视图；`tests/test_native_abi.c` 需同步补充 v18 偏移断言。
 
@@ -255,9 +255,9 @@ typedef struct RmNativeContentQueryV1 {
 - 只读查询全局内容目录（`RmClaim` 元数据）：`weapon_piece`/`style_id`/`icon_slot`/`model_id`/`item`/`equipment`/`trait`/`monster`/`quest`/`map`/`recipe`；
   `meta_get`/`meta_at` 返回写入字节数（找不到/非法 ≤0），字符串 UTF-8 NUL 结尾并按调用方缓冲截断（安全）；`meta_count` 未知 kind 返回 0。
 - 数据由 Lua `mhgu`/native 在 `finalize`/claim 时写入，模组回滚/卸载/shutdown 自动释放；信任模型下 mods 互信，仅提供只读视图。
-- 守卫：`tools/check_host_symbols.py` 导出清单更新为 **29 项**（新增 `rm_native_content_query_v1`、`rm_native_content_claim_v1`、`rm_native_content_meta_set_v1`；Windows CI 构建后校验）。
+- 守卫：`tools/check_host_symbols.py` 导出清单更新为 **30 项**（新增 `rm_native_content_query_v1`、`rm_native_content_claim_v1`、`rm_native_content_meta_set_v1`；Windows CI 构建后校验）。
 - 测试：`tests/native_content_mod.c`（native fixture，dlsym 查询 Lua 注册的 0x7f70 weapon_piece 元数据、owner/json/截断/缺失/未知 kind）
-  + `tests/test_runtime_mod.c::test_native_content_query`；`make ci` **687 checks** 双后端、leak **607/0**。
+  + `tests/test_runtime_mod.c::test_native_content_query`；`make ci` **688 checks** 双后端、leak **608/0**。
 
 ### 写路径（同一独立导出，版本 1）
 
@@ -279,5 +279,29 @@ int rm_native_content_meta_set_v1(const struct RmHostApi *api, const char *kind,
   （metadata 设置失败会回滚刚占的号）。测试 `tests/native_content_mod.c`：显式 0x7f71 + metadata、自动分配 trait、重复占号被拒、
   `meta_set` 更新、经 query 读回（`meta_count("weapon_piece")=2`、owner=`native-content`、`"updated":true`、trait 计数=1）；
   卸载后 `registry-native-free` 重新占 0x7f71 成功。
-- 守卫：`tools/check_host_symbols.py` 导出清单更新为 **29 项**（新增 `rm_native_content_query_v1`、`rm_native_content_claim_v1`、
+- 守卫：`tools/check_host_symbols.py` 导出清单更新为 **30 项**（新增 `rm_native_content_query_v1`、`rm_native_content_claim_v1`、
   `rm_native_content_meta_set_v1`；Windows CI 构建后校验）。
+
+
+## 独立导出 `rm_native_instance_v1`（P2.1，版本 1）
+
+`runtime/mod_native_content.h`；native 模组经 dlsym/GetProcAddress 获取 `RmNativeInstanceV1*`（无需 RmHostApi 读取；create/update/remove 传本模组 api）：
+
+```c
+typedef struct RmNativeInstanceV1 {
+    uint32_t size, version; // 1
+    int (*create)(const RmHostApi *api, const char *kind, uint32_t content_id, uint32_t level, const char *json, uint32_t *out_id);
+    int (*get)(uint32_t id, char *kind, cap, uint32_t *content_id, uint32_t *level, char *owner, cap, char *json, cap);
+    int (*count)(const char *kind);            // NULL/"" = all kinds
+    int (*at)(uint32_t index, const char *kind, uint32_t *id, char *kind, cap, uint32_t *content_id, uint32_t *level,
+              char *owner, cap, char *json, cap);
+    int (*update)(const RmHostApi *api, uint32_t id, uint32_t level, const char *json);
+    int (*remove)(const RmHostApi *api, uint32_t id);
+} RmNativeInstanceV1;
+```
+
+- 与 Lua `rm.instance_*`/`mhgu.give` 共用宿主 `RmInstance` 表：引用已占号内容、自动递增 ID、跨模组可读/枚举、update/remove 仅属主、卸载自动释放；
+  字符串 NUL 截断安全。测试 `tests/native_content_mod.c`：为 native 占号的 0x7f71 创建 level 2 实例、count/at/get、update 到 level 4 + meta 读回、
+  remove + count=0；C 测试随后用 Lua `registry-inst-free` 确认 native 模组卸载后 `instance_list("weapon_piece")` 为空。
+- 守卫：`tools/check_host_symbols.py` 导出清单更新为 **30 项**（新增 `rm_native_instance_v1`）。
+- 验证：`make ci` **688 checks** 双后端、leak **608/0**。
