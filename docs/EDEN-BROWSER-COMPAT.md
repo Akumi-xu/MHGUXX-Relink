@@ -141,7 +141,7 @@ if (snapshot && snapshot(&s) == 0) {
 
 ### 关于 Eden Browser 0.6.1（2026-12-24 修正）
 
-- 0.6.1 是**外部作者的 Runtime Mod**，由玩家自行放入 `runtime_mods/eden-browser/` 并在 `enabled.txt` 启用；Relink 仓库
+- 0.6.1 是**外部作者的 Runtime Mod**，由玩家自行放入 `runtime_mods/eden-browser/`（全平台 drop-in 自动加载；可用 `# off: eden-browser` 停用）；Relink 仓库
   **不打包、不内置、不自动启用**它（`extras/eden-browser/`、`dist.py` 随包、`runtime_mods_init` 自动启用、Makefile 目标均已撤销）。
 - 宿主侧保留对 0.6.1 的兼容支持：聚合容量 255、`ldn_scan_snapshot` 快照 API、Ryu 缓存 128（前 432B 保留旧 `RyuScanCache`
   前缀）、Hub 客户端 128、服务端 60KB 应答裁剪与可配置 `-list-max/-list-search-max`（默认 18+6=24）。作者 0.6.1 的

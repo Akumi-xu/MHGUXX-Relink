@@ -1,4 +1,4 @@
-# Copy this file next to main.lua as mod.ini and, outside Android, list the folder in runtime_mods/enabled.txt.
+# Copy this file next to main.lua as mod.ini inside runtime_mods/<id>/. All platforms auto-load drop-in mods; enabled.txt is optional (only ordering or "# off: <id>" to disable).
 # Trust model (user decision): enabling a mod means you trust it; there is no sandbox and no permission gating.
 # A mod may use the full Lua standard library, files, and host APIs.
 [mod]

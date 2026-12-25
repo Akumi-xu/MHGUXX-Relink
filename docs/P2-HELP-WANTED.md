@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.25.0-preview`（2026-12-25）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线：`make ci` 773 checks 双后端 + audio-pack 57 + docs-links 80/0 + rmod_check 0/0；`make leak-runtime-mod` 693/0（预览版 0.25.0-preview 时为 749/669；master 新增统一面板/依赖状态/`rmod_list`）。
+> 当前 master 基线：`make ci` 785 checks 双后端 + audio-pack 57 + docs-links 80/0 + rmod_check 0/0；`make leak-runtime-mod` 705/0（预览版 0.25.0-preview 时为 749/669；master 新增统一面板/依赖状态/`rmod_list`/全平台 drop-in 自动加载）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 0. 怎么帮忙（PR 约定）
@@ -60,7 +60,7 @@
 
 ## 5. 平台验证与打包（Windows / Android / OHOS）
 
-**现状**：Linux 本地构建/真实游戏运行/无头测试通过；Windows `windows-runtime` CI 通过（不含游戏 DLL，因为没有玩家游戏文件）；Android native 加载由 PR #16 贡献者真机验证；Android 自动加载由 PR #20 合并（Linux 单元测试模拟 `runtime_mods_scan(1)`，无 Android 真机）；OHOS 有构建/真机记录但本轮未复测。
+**现状**：Linux 本地构建/真实游戏运行/无头测试通过；Windows `windows-runtime` CI 通过（不含游戏 DLL，因为没有玩家游戏文件）；Android native 加载由 PR #16 贡献者真机验证；运行时模组自动加载已推广到**所有平台**（2026-12-25 起全平台 drop-in；无头 `test_drop_in_and_stale`/`test_android_drop_in` 覆盖，Windows/Wine 实机验证 `gu-levels`；Android 真机行为仍为外部验证）；OHOS 有构建/真机记录但本轮未复测。
 **卡点**：
 - 本预览版已附 **Linux 归档、Windows 包、Android arm64 APK**（见 release 资产），但：
   - Windows 包：runtime 来自 GitHub 工作流 `windows-runtime-no-gamedll`，`mhgugame.dll` 由本地交叉编译并链接同一 `gamelib.id`；**未在 Windows/Wine 上启动实测**；

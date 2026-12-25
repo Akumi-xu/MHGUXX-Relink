@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <dirent.h>
 #if defined(_WIN32)
 #include <windows.h>
 #include <direct.h>
@@ -309,10 +310,34 @@ static void locale(const char *id, const char *lang, const char *text) {
 
 static void start(const char *const *ids, int n) {
     runtime_mods_shutdown();
-    char body[8192] = "";
+    // Drop-in default: runtime_mods/ auto-loads every installed mod. To keep each test's exact selection, list the
+    // wanted mods in enabled.txt and opt every other installed folder out with "# off: <id>" (exactly how a player
+    // disables a mod without deleting it).
+    char body[32768] = "";
     for (int i = 0; i < n; i++) {
         strncat(body, ids[i], sizeof body - strlen(body) - 2);
         strncat(body, "\n", sizeof body - strlen(body) - 2);
+    }
+    DIR *d = opendir(g_mods);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d))) {
+            const char *id = e->d_name;
+            if (*id == '.' || !strcmp(id, "shared")) continue;
+            char ini[1200];
+            snprintf(ini, sizeof ini, "%s/%s/mod.ini", g_mods, id);
+            struct stat st;
+            if (stat(ini, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            int selected = 0;
+            for (int i = 0; i < n; i++) if (!strcmp(ids[i], id)) selected = 1;
+            if (selected) continue;
+            if (strlen(body) + strlen(id) + 12 < sizeof body) {
+                strncat(body, "# off: ", sizeof body - strlen(body) - 2);
+                strncat(body, id, sizeof body - strlen(body) - 2);
+                strncat(body, "\n", sizeof body - strlen(body) - 2);
+            }
+        }
+        closedir(d);
     }
     put("enabled.txt", body);
     runtime_mods_init("test-version");
@@ -1251,7 +1276,7 @@ static void test_f1_events(void) {
         FILE *ef = fopen("obj/runtime-mod-test/mods/enabled.txt", "rb");
         if (ef) { size_t rn = fread(enbuf, 1, sizeof enbuf - 1, ef); enbuf[rn] = 0; fclose(ef); }
     }
-    CHECK(strstr(enbuf, "hit-info") == NULL);
+    CHECK(strstr(enbuf, "# off: hit-info") != NULL);  // drop-in: disabling writes a persistent opt-out, no longer removes the line
     memset(&b, 0, sizeof b);
     rm_ui_rows(RM_UI_PAGE_MANAGE, 2, collect, &b);
     CHECK(row_find(&b, "rm.manage.pending") != NULL);
@@ -1259,6 +1284,12 @@ static void test_f1_events(void) {
     CHECK(mt && !strcmp(mt->title, "启用 hit-info"));  // Turn on in zh
     CHECK(row_find(&b, "rm.manage.header") && !strcmp(row_find(&b, "rm.manage.header")->title, "运行时模组"));
     rm_ui_activate("rm.manage.toggle.hit-info");
+    memset(enbuf, 0, sizeof enbuf);
+    {
+        FILE *ef = fopen("obj/runtime-mod-test/mods/enabled.txt", "rb");
+        if (ef) { size_t rn = fread(enbuf, 1, sizeof enbuf - 1, ef); enbuf[rn] = 0; fclose(ef); }
+    }
+    CHECK(strstr(enbuf, "hit-info") != NULL && strstr(enbuf, "# off: hit-info") == NULL);
     memset(&b, 0, sizeof b);
     rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
     CHECK(row_find(&b, "rm.manage.pending") == NULL);
@@ -3761,7 +3792,7 @@ static void test_p4_ui_assets(void) {
 }
 
 static void test_android_drop_in(void) {
-    printf("\n== Android drop-in folders / opt-outs / RomFS ==\n");
+    printf("\n== drop-in folders / opt-outs / RomFS (auto-load on all platforms) ==\n");
     size_t base = strlen(g_mods);
     // A fresh directory per process: the normal and valgrind test binaries share obj/runtime-mod-test and a fixed
     // drop-in dir would keep stale mods from the previous run (the Android auto-discovery tests would then see them).
@@ -3784,8 +3815,8 @@ static void test_android_drop_in(void) {
     put("a-new/romfs/item", "test");
     put("no-manifest/romfs/item", "test");
     const char *layers[4];
-    runtime_mods_init("test-version");  // desktop still requires explicit opt-in
-    CHECK(runtime_mods_loaded_count() == 0);
+    runtime_mods_init("test-version");  // all platforms: drop-in folders auto-load; .hidden/shared/no-manifest ignored
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
     stop();
     runtime_mods_scan(1);
     int n = runtime_mods_romfs_layers(layers, 4);
@@ -3850,7 +3881,7 @@ static void test_android_drop_in(void) {
 }
 
 static void test_manifest_and_optin(void) {
-    printf("\n== enabled.txt opt-in / manifest validation ==\n");
+    printf("\n== manifest validation / stale enabled.txt entries ==\n");
     start(NULL, 0);
     CHECK(runtime_mods_loaded_count() == 0);
     stop();
@@ -3871,8 +3902,63 @@ static void test_manifest_and_optin(void) {
     const char *missing[] = {"no-such-mod"};
     start(missing, 1);
     CHECK(runtime_mods_loaded_count() == 0);
-    CHECK(runtime_mods_failed_count() == 1);
+    CHECK(runtime_mods_failed_count() == 0);  // stale line for a deleted/uninstalled mod is ignored, not an error
+    CHECK(runtime_mods_last_init_error()[0] == 0);
     stop();
+}
+
+// Drop-in default + opt-out + stale enabled.txt entries (the old opt-in list is gone): no enabled.txt -> every mod
+// loads; "# off: <id>" hides one; a deleted folder or an entry for an uninstalled id is ignored with no error.
+static void test_drop_in_and_stale(void) {
+    printf("\n== drop-in auto-load / # off: opt-out / stale enabled.txt (no errors after deleting a mod) ==\n");
+    size_t base = strlen(g_mods);
+#if defined(_WIN32)
+    snprintf(g_mods + base, sizeof g_mods - base, "/stale-%lu", (unsigned long)_getpid());
+#else
+    snprintf(g_mods + base, sizeof g_mods - base, "/stale-%lu", (unsigned long)getpid());
+#endif
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
+    mkdir(g_mods, 0755);
+    char path[1200];
+    snprintf(path, sizeof path, "%s/enabled.txt", g_mods);
+    remove(path);
+    mod("m1", "", "rm.log('info', 'm1 loaded')");
+    mod("m2", "", "rm.log('info', 'm2 loaded')");
+    // 1) no enabled.txt at all: both drop-in mods load, no error
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_last_init_error()[0] == 0);
+    stop();
+    // 2) stale entries for never-installed mods + "# off: m2": stale lines ignored; m1 loads; no error
+    put("enabled.txt", "deleted-mod\n# off: also-deleted\n# off: m2\n");
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "m1"));
+    CHECK(runtime_mods_last_init_error()[0] == 0);
+    // toggling a mod rewrites enabled.txt and drops the stale entries (deleted-mod / also-deleted) in passing
+    rm_ui_activate("rm.manage.toggle.m1");
+    {
+        char enbuf[2048] = "";
+        snprintf(path, sizeof path, "%s/enabled.txt", g_mods);
+        FILE *ef = fopen(path, "rb");
+        if (ef) { size_t rn = fread(enbuf, 1, sizeof enbuf - 1, ef); enbuf[rn] = 0; fclose(ef); }
+        CHECK(strstr(enbuf, "deleted-mod") == NULL && strstr(enbuf, "also-deleted") == NULL);
+        CHECK(strstr(enbuf, "# off: m1") != NULL && strstr(enbuf, "# off: m2") != NULL);
+    }
+    stop();
+    // 3) a listed mod folder is removed (mod.ini gone) while enabled.txt still has its line: no error; m2 still loads
+    snprintf(path, sizeof path, "%s/m1/mod.ini", g_mods);
+    remove(path);
+    snprintf(path, sizeof path, "%s/m1/main.lua", g_mods);
+    remove(path);
+    put("enabled.txt", "m1\ndeleted-mod\n");
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "m2"));
+    CHECK(runtime_mods_last_init_error()[0] == 0);
+    stop();
+    g_mods[base] = 0;
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
 }
 
 // Feedback #3 issue 1: one attack instance hits X then Y; another instance contacts X before the first settles on Y.
@@ -4141,6 +4227,7 @@ int main(int argc, char **argv) {
     mod("patch-code", "", LUA_PATCH_CODE);
 
     test_android_drop_in();
+    test_drop_in_and_stale();
     test_trust_full_lua();
     test_f1_events();
     test_hook_chain();

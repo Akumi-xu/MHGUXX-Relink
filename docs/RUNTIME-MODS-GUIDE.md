@@ -17,12 +17,12 @@
 
 ### 0. 准备与第一次运行
 
-**Android**：将可信的模组文件夹放入应用文件目录下的 `runtime_mods/`，确保路径为 `runtime_mods/<id>/mod.ini`。下次启动时自动加载，无需手动编辑 `enabled.txt`。在「模组 → 运行时模组」中手动停用后，`enabled.txt` 会记录 `# off: <id>`，该模组在下次启动时仍会保持停用。
+**所有平台（Android/Windows/Linux/OHOS）**：将可信的模组文件夹放入 `runtime_mods/`（路径 `runtime_mods/<id>/mod.ini`），下次启动时自动加载，无需手动编辑 `enabled.txt`。删除模组文件夹即卸载；`enabled.txt` 中残留旧行自动忽略、不报错。在「模组 → 运行时模组」中手动停用后，`enabled.txt` 会记录 `# off: <id>`，下次启动仍保持停用。
 
 **桌面端（以 Linux 为例）**：
 
 1. 构建游戏：在仓库根目录 `make -j8`（桌面 Linux）；产物 `build/mhguxx-relink`，游戏目录 `build/`。
-2. mod 放在 `build/runtime_mods/<id>/`（或仓库根 `runtime_mods/`，内容随游戏目录）；`enabled.txt` 每行一个 id（`#` 注释）。
+2. mod 放在 `build/runtime_mods/<id>/`（或仓库根 `runtime_mods/`，内容随游戏目录）；自动加载，**无需写 `enabled.txt`**（可选：`# off: <id>` 停用；纯 id 行仅控制顺序；`#` 注释）。
 3. 启动 `cd build && ./mhguxx-relink`；日志在 `build/log.txt`。F1 打开设置：**模组**页有各 mod 的 F1 行与 **运行时模组** 统一面板入口（模组清单/清单元数据/依赖状态/加载顺序/全部 mod 设置/冲突/错误）。
 4. 校验：`python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/<id>`（manifest、依赖、locale、未知 API/事件、WASM/AOT magic）；列出清单/依赖/加载顺序：`python3 sdk/runtime-mod/rmod_list.py build/runtime_mods [--json] [--check]`。
 5. 脚手架：`python3 sdk/runtime-mod/rmod_new.py my-mod --kind lua|native|wasm --dest build/runtime_mods [--author ...] [--description ...]`（自动生成 mod.ini、源码、README、native/wasm 的 build.sh）。
@@ -50,7 +50,7 @@ end)
 if not h then error(e) end
 rm.log('info', 'hello loaded')
 ```
-非 Android 平台需先在 `runtime_mods/enabled.txt` 中单独写一行 `hello`。重启游戏后，在 `log.txt` 中查找 `[rm] loaded hello ... kind=lua`（后端信息取决于构建配置）。F1 → 模组中应有 "Hello enabled" 行。
+所有平台均为 drop-in：放入 `runtime_mods/hello/` 后直接重启即可（不需要 `enabled.txt`）。重启游戏后，在 `log.txt` 中查找 `[rm] loaded hello ... kind=lua`（后端信息取决于构建配置）。F1 → 模组中应有 "Hello enabled" 行。
 - 返回 `nil, err` 的 API 用 `if not x then error(e) end`；初始化抛错会让 mod 失败并在管理页显示失败原因（`Failed` + 最近错误）。
 - 运行时错误：回调里 `error()` 被隔离，累计 3 次后禁用该 mod 的钩子/事件/面板（管理页可见）。
 
@@ -68,7 +68,7 @@ rm.setting_action{ id='ping',  label='Ping', help='Run callback', fn=function() 
 - `key` 默认= `id`；写入 `build/runtime_mods/<id>/config.ini`（`flag=true` / `rate=1.5` / `note=Hunter` / `mode=High`），启动时自动加载。
 - `config_get_bool/int/choice/text/float(key)` 读当前值（`action` 无配置）。
 - 本地化：`label_key='label.flag'`、`help_key='help.flag'`，在 `locales/<lang>.ini`（`en,es,zh,ko,ja,fr,de,ru`）写 `label.flag = ...`；`name = ...` 可本地化 mod 标题。native/WASM 用 `setting_locale`/`rm_setting_locale(id, label_key, help_key)`。
-- 编辑后 F1 显示 `*`/dirty；Y 保存、重置、返回丢弃；**F1 → 模组 → 运行时模组** 统一面板有运行时 mod 清单/依赖状态/加载顺序/开关（改写 `enabled.txt`，提示 `* Restart required`）以及所有 mod 设置（按 mod 分组；`examples/hello-f1`、`hit-logger`、`dep-lib`/`dep-user` 可直接试）。
+- 编辑后 F1 显示 `*`/dirty；Y 保存、重置、返回丢弃；**F1 → 模组 → 运行时模组** 统一面板有运行时 mod 清单/元数据/依赖状态/加载顺序/开关（停用写 `# off: <id>`，提示 `* Restart required`）以及所有 mod 设置（按 mod 分组；`examples/hello-f1`、`hit-logger`、`dep-lib`/`dep-user` 可直接试）。
 
 ### 3. 钩子（函数入口 / 命名点）
 
@@ -434,7 +434,7 @@ before = other
 - 版本范围：比较符 `>= <= > < =`、`^`、`~`、`*`/`x`、逗号（AND）、`||`（OR）；`dep-lib` 语义版本。
 - 加载顺序：依赖先于使用者；`load_order` 约束；循环/缺失/冲突会失败并在管理页 `Failed` 显示原因（含 `requires ...` 等）。
 - 跨 kind（Lua/native/WASM）依赖与顺序统一；可选依赖缺失不阻塞，存在则按范围校验。
-- 管理页：`* Restart required`（enabled.txt 变化）、每 mod 标题+`kind=lua|native|wasm`（help 里）、开关动作、`Mod conflicts`（REPLACE 多写/绕过 detour、AROUND 短路、补丁字节冲突、**hook arg/result 覆盖写冲突 `RM_CONFLICT_HOOK_WRITE`**）、最近加载错误。
+- 管理页/统一面板：`* Restart required`（`# off:`/启用变化）、每 mod 名称/版本/kind/author/description/homepage/license、逐条依赖实时状态（ok/missing/disabled/needs/not installed/CONFLICT ACTIVE/clear）、实际加载顺序、按 mod 分组的全部设置、启停动作、`Mod conflicts`（REPLACE 多写/绕过 detour、AROUND 短路、补丁字节冲突、**hook arg/result 覆盖写冲突 `RM_CONFLICT_HOOK_WRITE`**）、最近加载错误。
 
 ### 9. WASM（C 与 Rust；Fast-JIT / AOT）
 
@@ -512,7 +512,7 @@ before = other
 | 指令钩子慢/游戏卡 | 含钩子函数整函数走解释器；用 `MHGU_INTERP_STATS=1` 看热点；优先入口/命名点；WASM/native 回调保持轻量 |
 | native 崩溃 | `log.txt` 看 `[rm] crash attributed...`、exit 25；`rmod_last_error` 提供初始化错误；用 ASan 在宿主侧调试 |
 | 事件没收到 | 事件名拼写/大小写；`game.*` 点未执行；WASM kind 映射 1..9；3 次错误后禁用 |
-| 配置不保存/不生效 | 行 id 与 key；`rm_ui_save()`/F1 Y；`action` 不持久化；改 `enabled.txt` 需重启 |
+| 配置不保存/不生效 | 行 id 与 key；`rm_ui_save()`/F1 Y；`action` 不持久化；安装/停用/`# off:` 后需重启 |
 | 面板不显示/点不到 | UI 回调报错（管理页/日志）；面板存在时 overlay 自动捕获输入；WASM/native 回调导出名/Lua 回调签名 |
 | WASM 加载失败 | `WAMR` 仅桌面/Android；AOT 架构/manifest 不匹配；`.aot` 与 WAMR 2.3 版本/ABI；回退 `.wasm`；看 `backend=` 日志 |
 | 性能不如预期 | 参考 §12；Lua 5.4/interp 慢；WASM Fast-JIT 首次加载有编译；AOT 无 JIT；避免每帧 `rm.ui_*` 重建大字符串 |

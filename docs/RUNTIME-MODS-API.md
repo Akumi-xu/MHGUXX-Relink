@@ -79,7 +79,7 @@ end)
 if not h then error(e) end
 rm.log('info', 'hello loaded')
 ```
-把可信的 `hello/` 目录放入 `runtime_mods/`。Android 下次启动时自动加载；其他平台需先在 `runtime_mods/enabled.txt` 中单独写一行 `hello`，再重启游戏。F1 → 模组 可见行与 **运行时模组** 统一面板入口。依赖写在 `mod.ini`：
+把可信的 `hello/` 目录放入 `runtime_mods/`：**所有平台（Windows/Linux/Android/OHOS）下次启动自动加载（drop-in）**，无需手动创建/编辑 `enabled.txt`；删除模组文件夹即卸载，`enabled.txt` 残留旧行会被自动忽略、不报错。`enabled.txt` 现在只用于可选的停用/排序：纯 `id` 行保持独立 mod 顺序，`# off: <id>` 停用（F1 面板开关写入它）；F1 → 模组 可见行与 **运行时模组** 统一面板入口。依赖写在 `mod.ini`：
 ```ini
 [dependencies]
 dep-lib = >=2.0.0, <3.0.0
@@ -91,7 +91,7 @@ bad-mod = >=0.1.0
 after = dep-lib
 ```
 **统一 Runtime Mods 面板（F1 → 模组 → 运行时模组）**：一个入口同时承担 Forge 面板式的**模组清单 + 配置中心**，不再把 mod 设置散落在各 F1 页里：
-- **已安装模组清单**：每个已安装 mod（含未启用/加载失败的）显示 `name`、`version`、`kind`、`author`、`description`、`homepage`、`license`，以及每个依赖的**实时状态**（`requires dep = range: ok 2.1.0` / `missing` / `disabled` / `needs >=3.0.0, found 2.1.0`；`optional` 缺失显示 `not installed`；`conflicts` 命中显示 `CONFLICT ACTIVE with ...`）；`rm.manage.toggle.<id>` 开关写 `enabled.txt`/`# off: <id>`（重启生效）。
+- **已安装模组清单**：每个已安装 mod（含未启用/加载失败的）显示 `name`、`version`、`kind`、`author`、`description`、`homepage`、`license`，以及每个依赖的**实时状态**（`requires dep = range: ok 2.1.0` / `missing` / `disabled` / `needs >=3.0.0, found 2.1.0`；`optional` 缺失显示 `not installed`；`conflicts` 命中显示 `CONFLICT ACTIVE with ...`）；`rm.manage.toggle.<id>` 开关写 `enabled.txt`/`# off: <id>`（全平台一致；重启生效；删除模组后残留行自动忽略/清理）。
 - **实际加载顺序**：按依赖/可选依赖/`[load_order]` 拓扑排序后的真实 `H->mods` 顺序列出（`1. dep-lib 2.1.0`…），独立 mod 保持 `enabled.txt`/目录顺序。
 - **全部 mod 设置**：按 mod 分组列出所有 `rm.setting_*` 行（跨 F1 页），行 ID 与各页里的 `rm.<mod>.<setting>` 相同、控件/保存/重置行为一致；未启用/失败 mod 没有设置行。
 - **冲突与错误**：`Mod conflicts` / `No conflicts found` / `Last error` 与旧管理页一致。
@@ -481,7 +481,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 773 checks、leak 693/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 785 checks、leak 705/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 

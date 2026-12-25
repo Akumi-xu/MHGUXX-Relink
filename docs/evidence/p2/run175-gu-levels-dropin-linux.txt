@@ -1,0 +1,33 @@
+Drop-in auto-load + stale enabled.txt entries + gu-levels 0.9.4 on Linux — 2026-12-25
+
+== Scenario (reproduces the user complaint) ==
+- runtime_mods/gu-levels copied from uploaded MHGU-0.9.4-WASM-点数制-允许免素材.zip; gu-levels is NOT listed in enabled.txt.
+- runtime_mods/enabled.txt contains only stale entries: 'deleted-mod' and '# off: also-deleted' (folders do not exist).
+- New behavior (master): all platforms drop-in auto-load; enabled.txt optional (# off: disable / plain lines order); stale entries ignored and pruned on next toggle.
+- Command: MHGU_SAVE_DIR=.work/gu-levels-linux/save MHGU_RUNTIME_MODS_DIR=.work/gu-levels-linux/runtime_mods MHGU_CONTROL=ctl.txt MHGU_WINDOW=1280x720 MHGU_FPS=1 MHGU_NO_PREWARM=1 ./mhguxx-relink (Linux build, master).
+
+== Log excerpts ==
+[19:08:39.861] [rm] ignored stale enabled.txt entry (no mod folder/mod.ini): deleted-mod
+[19:08:39.861] [rm] ignored stale enabled.txt entry (no mod folder/mod.ini): also-deleted
+[19:08:39.861] [mods] runtime mod gu-levels: romfs /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/gu-levels-linux/runtime_mods/gu-levels/romfs
+[19:08:39.886] [rm] loaded gu-levels (点数珠·边境 SDK｜允许免素材 0.9.4) kind=wasm backend=wasm
+[19:08:39.886] [rm] Runtime Mods: 1 loaded, 0 failed (Lua luajit + native)
+[19:08:39.890] [mods] runtime mod gu-levels: romfs /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/gu-levels-linux/runtime_mods/gu-levels/romfs
+[19:08:39.892] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/gu-levels-linux/runtime_mods/gu-levels/romfs: 23 files found in 0.0 s, applying them
+[19:08:39.926] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/gu-levels-linux/runtime_mods/gu-levels/romfs: 23 files in 0.0 s (17 archive(s) checked against the game's, 17 merged)
+[19:08:41.712] [rm:gu-levels] facility: 15 managed patches
+[19:08:41.712] [rm:gu-levels] levels: 322 managed patches
+[19:08:41.712] [rm:gu-levels] G/EX ticket rewards ready
+[19:08:41.712] [rm:gu-levels] FZ: fruit and song ready
+[19:08:41.712] [rm:gu-levels] FZ: ticket shop 16235
+[19:08:41.712] [rm:gu-levels] Frontier registry: 543 items, 7513 decoration rows
+[19:08:41.712] [rm:gu-levels] GU skills ready (WASM)
+
+== Result ==
+- Stale lines ignored without errors; gu-levels auto-loaded despite not being in enabled.txt: 'loaded gu-levels (点数珠·边境 SDK｜允许免素材 0.9.4) kind=wasm backend=wasm', 'Runtime Mods: 1 loaded, 0 failed'.
+- gu-levels initialized: Frontier registry 543 items/7513 decoration rows; GU skills ready (WASM); 23 romfs files / 17 archives merged; title screenshot saved.
+- Headless: tests/test_runtime_mod.c test_drop_in_and_stale + test_android_drop_in + updated start() harness (785 checks/0 failures); make leak-runtime-mod 705/0 (valgrind 0 errors/0 leaks).
+
+== Files ==
+- docs/evidence/p2/run175-gu-levels-dropin-linux-title.png
+- docs/evidence/p2/run175-gu-levels-dropin-linux.txt

@@ -64,7 +64,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 ## 6. 当前快照（2026-12-25，详见 `RUNTIME-MODS-STATUS.md`）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（80 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**773 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **693/0**；`tools/check_host_symbols.py`
+  （LuaJIT + Lua54，**785 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **705/0**；`tools/check_host_symbols.py`
   **30 项导出**；`rmod_check` 0/0。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；
   LuaJIT、Lua 5.4、WASM（WAMR Fast-JIT/AOT/interp）与 native（v17）能力对齐；脚本/注入输入并入 RM input snapshot（run148）。
@@ -80,6 +80,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151；**run152 `rm.romfs_read` 读回**证明覆盖层提供 `--encode-wav` 重建 ARC（275,504 B/原版 275,777 B）；
   **run171/172 BGM 覆盖播放验证**：`MHGU_AUDIO_WAV` 捕获 Bherna 混音，基线 corr 0.999/0.969 → 替换 BGM 后 0.986/0.677
   （频段/RMS 变化）→ 游戏音频确实播放 mod romfs 的 BGM）。
+- **全平台 drop-in 模组（2026-12-25 master）**：取消 mandatory `enabled.txt`：`runtime_mods/<id>/` 放入即自动加载（Windows/Linux/Android/OHOS 一致）；`enabled.txt` 可选，仅 `# off: <id>` 停用/纯 id 行排序；**删除模组文件夹即卸载**，残留行自动忽略不报错，F1 开关重写时顺带清理；`gu-levels 0.9.4` 在 Linux（run175）与 Windows 版+Wine 11.23（run174，`kind=wasm`、Frontier registry 543/7513、GU skills ready）实机加载成功；测试 **785 checks / leak 705/0**。
 - **统一模组面板 / 依赖管理 / 模组清单（2026-12-25 master）**：F1 → 模组 → **运行时模组** 升级为统一配置面板：已安装模组清单（含未启用/失败）、`author/description/homepage/license` 清单元数据、每个依赖的实时状态（`ok/missing/disabled/need x found y/not installed/CONFLICT ACTIVE/clear`）、实际加载顺序、**按 mod 分组汇总全部 `rm.setting_*` 设置**、冲突与错误；`rmod_list.py [--json] [--check]` 离线输出清单/依赖状态/加载顺序/问题；`rmod_new.py --author/--description`；`mod.ini.example`/SDK README/API/GUIDE 同步；测试 `test_mod_panel` + `tests/test_rmod_list.py`（runtime **773 checks**/leak **693/0**）；实机证据 `evidence/p2/run173-runtime-mods-panel.png`。
 - **预览版发布**：`0.25.0-preview` 已作为 GitHub pre-release 发布（源码 tag + **Linux 归档、Windows 包、Android arm64 APK + `SHA256SUMS-0.25.0-preview.txt`**；无需网盘）；Windows 包由 CI `windows-runtime-no-gamedll` + 本地交叉编译 `mhgugame.dll` 组成（未在 Windows 启动实测），Android APK 为 `.preview` 包名 + debug 签名（未真机实测）；OHOS HAP 与 P2 待补全项见 [`P2-HELP-WANTED.md`](P2-HELP-WANTED.md)。
 - **外部/历史**：PR #14（panel focus + scoped Forge companions）、PR #15（OHOS 功耗优化，`74bd3d6`）、PR #16（Android native

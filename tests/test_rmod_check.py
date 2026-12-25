@@ -155,13 +155,14 @@ class RmodCheckTest(unittest.TestCase):
         self.assertEqual(e, [])
         self.assertTrue(any("not-here" in x and "not in a sibling" in x for x in w), w)
 
-    def test_dependency_enabled_txt_warning(self):
+    def test_dependency_does_not_require_enabled_txt(self):
+        # Drop-in auto-load: a dependency need not be listed in enabled.txt; no warning should ask for that.
         self.make("lib", fields={"version": "2.1.0"}, lua="rm.log('lib')\n")
         (self.tmp / "enabled.txt").write_text("user\n", encoding="utf-8")
         d = self.make(extra="[dependencies]\nlib = >=1.0.0")
         e, w = self.errors(d)
         self.assertEqual(e, [])
-        self.assertTrue(any("not listed" in x and "enabled.txt" in x for x in w), w)
+        self.assertEqual(w, [])
 
     def test_optional_and_conflict(self):
         self.make("lib", fields={"version": "2.1.0"}, lua="rm.log('lib')\n")

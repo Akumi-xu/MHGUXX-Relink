@@ -521,14 +521,6 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
         if k not in ("after", "before"):
             errors.append(f"mod.ini: unknown [load_order] key '{k}' (after|before)")
     siblings = _sibling_versions(mod)
-    enabled: set[str] | None = None
-    en = mod.parent / "enabled.txt"
-    if en.is_file():
-        try:
-            enabled = {ln.strip() for ln in en.read_text(encoding="utf-8").splitlines()
-                       if ln.strip() and not ln.strip().startswith(("#", ";"))}
-        except UnicodeDecodeError:
-            enabled = None
     self_id = mf.get("id") or mod.name
     for secname, table, kindname in (("dependencies", deps, "required"), ("optional_dependencies", optdeps, "optional"),
                                      ("conflicts", conflicts, "conflict")):
@@ -560,8 +552,6 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
                         errors.append(f"mod.ini: {kindname} dependency '{dep_id}' needs {rng}, sibling is {siblings[dep_id]}")
                 except ValueError:
                     pass
-            if kindname == "required" and enabled is not None and dep_id not in enabled:
-                warnings.append(f"required dependency '{dep_id}' is not listed in {en} (required outside Android; Android auto-enables installed mods unless marked off)")
     for k in ("after", "before"):
         for dep_id in re.split(r"[,\s]+", order.get(k, "")):
             if dep_id and not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", dep_id):

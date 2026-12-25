@@ -398,7 +398,7 @@ If you don't want this, set `BonusContent = Off` or don't provide a savegame in 
 
 ## Mods
 
-**Android Runtime Mods:** With the game closed, put a trusted folder in `runtime_mods/` in the app's files folder (`runtime_mods/<id>/mod.ini`). It loads on the next start. Mods → Runtime Mods remembers manual disables. Older versions didn't record disables, so move unwanted folders out before updating. Mods can run code with the game's privileges.
+**Runtime Mods (all platforms):** With the game closed, put a trusted folder in `runtime_mods/` (`runtime_mods/<id>/mod.ini`; in the app's files folder on Android, beside the program on desktop/OHOS). **Every platform auto-loads drop-in mods on the next start; no `enabled.txt` is needed.** Delete the folder to uninstall; stale `enabled.txt` lines are ignored without errors. Mods → Runtime Mods can disable a mod (`# off: <id>`, kept across restarts). Mods can run code with the game's privileges.
 
 To install a mod, put the mod folder in `mods\`. Remove the folder to uninstall said mod. Mods are layered over the game at startup.
 - romfs mods (files that replace or add game data) are found inside the mod's folder, including the
@@ -476,7 +476,7 @@ keybinds/net/ROMFS/save/data/shared state/content catalog/global instances/audio
 `item/equipment/trait/effect/monster/quest/map/recipe` content IDs + metadata, `obtain.box` save obtain, `mhgu.give` instances,
 `on_damage`/`on_settle`, `art_slots`/`arts`, `commands`, icons/models/weapon tables); real save-copy load/equip/quest runs (run107/108),
 hit settlement + hunter swing damage rewrite (run122/130/137), `commands` (run148), guild-card icon (run139/140), real 15.arc build + overlay
-smoke (run151), **unified Runtime Mods panel** (installed-mod list, manifest metadata, live dependency status, actual load order and all mod settings in one place) and `rmod_list.py` (mod manifest/dependency listing). **Limits**: full custom move sets/Hunter Art tables/style list, native shop/forge/upgrade/derive UI injection, remaining icon rows,
+smoke (run151), **all-platform drop-in auto-load** (put a folder in `runtime_mods/`; `# off:` disables; deleting a mod needs no TXT edit), **unified Runtime Mods panel** (installed-mod list, manifest metadata, live dependency status, actual load order and all mod settings in one place) and `rmod_list.py` (mod manifest/dependency listing). **Limits**: full custom move sets/Hunter Art tables/style list, native shop/forge/upgrade/derive UI injection, remaining icon rows,
 real content-table injection, direct MCA/DSP voice playback and custom Opus encoding remain future work (BGM overlay playback verified in run171/172); external mods (Eden Browser, Anime Toon) are not bundled,
 built in or auto-enabled.
 

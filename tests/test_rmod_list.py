@@ -128,11 +128,22 @@ class RmodListTest(unittest.TestCase):
     def test_off_marker_and_inline_comment(self):
         self.mod("a")
         self.mod("b")
-        self.enabled("a  # keep", "# off: b")
+        self.mod("c")
+        self.enabled("a  # keep", "# off: b")  # c is unlisted: drop-in auto-enabled
         data = json.loads(run("--json", self.root).stdout)
         by = {m["id"]: m for m in data["mods"]}
         self.assertTrue(by["a"]["enabled"])
         self.assertFalse(by["b"]["enabled"])
+        self.assertTrue(by["c"]["enabled"])
+        self.assertEqual(data["order"], ["a", "c"])
+
+    def test_stale_enabled_entries_ignored(self):
+        self.mod("a")
+        self.enabled("deleted-mod", "# off: also-deleted", "a")
+        r = run("--json", self.root)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = json.loads(r.stdout)
+        self.assertEqual(data["problems"], [])
         self.assertEqual(data["order"], ["a"])
 
     def test_no_enabled_file_treats_all_as_loadable(self):

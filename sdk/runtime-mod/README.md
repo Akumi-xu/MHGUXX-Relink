@@ -12,11 +12,11 @@
 - **没有权限门槛**：旧的 `permissions = ...` 字段仍被接受但**忽略**；任何 `rm.*` API 无需声明即可调用。
 - **没有默认内存/指令/时间限制**：`memory_max`/`instruction_limit`/`timeout_ms` 默认 `0` = 不限；仅在调试失控循环时可选设置（Lua 5.4 或 LuaJIT `jit=off` 下由 count hook 生效；`jit=on` 会绕过 count hook）。
 - **B 层原生**是普通 `.so`/`.dll` 代码，无沙箱；崩溃会带走游戏进程（与 MC Java 模组一致）。
-- 仍然保留 `pcall`/钩子错误隔离与 3 次错误禁用（防止一个 Lua 回调的普通错误反复刷屏/打断帧循环）；这不是安全边界。Android 把放入 `runtime_mods/` 视为授权，其它平台以 `enabled.txt` 为准。只安装可信模组。
+- 仍然保留 `pcall`/钩子错误隔离与 3 次错误禁用（防止一个 Lua 回调的普通错误反复刷屏/打断帧循环）；这不是安全边界。**所有平台**都把放入 `runtime_mods/` 视为授权并自动加载（drop-in）；`enabled.txt` 只用于停用/排序。只安装可信模组。
 
 ## 1. 快速开始
 
-**Android**：将解压后的文件夹放到应用文件目录的 `runtime_mods/<id>/`（直接包含 `mod.ini`，文件夹名与 `id` 一致），下次启动自动加载。无需创建或追加 `enabled.txt`。已列出的模组优先，其余按文件夹名排序；隐藏目录和 `shared/` 不参与自动发现。「运行时模组」中手动停用会写入 `# off: <id>`，下次启动仍停用。旧版只删除名字，无法区分停用过和新放入的模组。
+**所有平台（Android / Windows / Linux / OHOS）**：将解压后的文件夹放到 `runtime_mods/<id>/`（直接包含 `mod.ini`，文件夹名与 `id` 一致），下次启动**自动加载**，无需创建或手动编辑 `enabled.txt`。删除模组文件夹即可卸载；`enabled.txt` 中残留的旧行会被自动忽略，**不会报错、也不需要再去删那一行**。已列出的模组优先，其余按文件夹名排序；隐藏目录和 `shared/` 不参与自动发现。「模组 → 运行时模组」里手动停用会写入 `# off: <id>`，下次启动仍停用；再启用会恢复。旧版只删除名字、无法区分停用和新放入模组的问题已不存在。
 
 **桌面端**：
 
@@ -24,21 +24,21 @@
 # 在游戏目录（build/）旁创建 runtime_mods，并启用一个 mod
 mkdir -p build/runtime_mods
 cp -r sdk/runtime-mod/examples/hello-f1 build/runtime_mods/hello-f1
-printf 'hello-f1\n' > build/runtime_mods/enabled.txt
+# 无需 enabled.txt：放入 build/runtime_mods/hello-f1/ 后重启即自动加载；# off: hello-f1 可停用
 
 cd build && ./mhguxx-relink
 ```
 
 - 启动日志 `[rm] loaded hello-f1 ...`；F1 第 6 页 **Mods** 末尾出现 `Hello F1` 标题行和两个设置行（中文环境读 `locales/zh.ini`）。
 - F1 Save：写 `runtime_mods/hello-f1/config.ini` 并触发 `host.settings_save`。
-- `runtime_mods/` 位于可执行文件/游戏目录旁（与 `mods/`、`engine_modules/` 同层）；`MHGU_RUNTIME_MODS_DIR=/path` 可覆盖；非 Android 平台无 `enabled.txt` 时不加载。
-- `enabled.txt` 每行一个文件夹名；`#`/`;` 注释；顺序是独立 mod 的默认加载顺序。依赖/`[load_order]` 会覆盖它。
+- `runtime_mods/` 位于可执行文件/游戏目录旁（与 `mods/`、`engine_modules/` 同层）；`MHGU_RUNTIME_MODS_DIR=/path` 可覆盖；**所有平台**无 `enabled.txt` 时自动加载全部 drop-in 模组。
+- `enabled.txt` 可选：纯文件夹名行只用于保留独立 mod 的默认加载顺序；`# off: <id>` 停用该模组（F1 面板开关写入它）；`#`/`;` 注释。未列出的模组默认启用；已删除模组的残留行被忽略（下次在面板开关时顺带清理）。依赖/`[load_order]` 覆盖默认顺序。
 
 ## 2. 目录与清单
 
 ```
 runtime_mods/
-  enabled.txt
+  enabled.txt              # 可选：仅停用（# off: <id>）/排序；无此文件时全部自动加载
   <id>/
     mod.ini
     main.lua               # kind=lua
@@ -83,8 +83,8 @@ before = some-other-mod
 ```
 
 - **版本范围**（semver）：精确 `1.2.3`；通配 `1.2.x`/`1.*`；比较 `>= > <= < = ==`；`^1.2.0`（`<2.0.0`，0.x 按 npm 规则）、`~1.2.0`（`<1.3.0`）；Maven 区间 `[1.0.0,2.0.0)`、`(1.0.0,2.0.0]`、`[1.0.0]`；逗号/空格 = AND；`||` = OR；`*` = 任意；支持 `-pre` 预发布（release > pre-release）。
-- **必需依赖也要安装且启用**（Android 上同样自动发现，不会强制开启已停用的依赖）。缺失错误会说明“未启用/清单错误/加载失败”。
-- 加载器先解析所有清单，再做依赖校验与拓扑排序：必需依赖先加载；可选依赖（存在时）先加载；`after`/`before` 约束；独立 mod 保持 `enabled.txt` 顺序；循环依赖/顺序环会让涉及的 mod 失败并列出环上 ID。
+- **必需依赖也要安装且启用**（所有平台 drop-in 自动发现；`# off:` 停用的依赖不会被强制开启）。缺失错误会说明“未启用/清单错误/加载失败”。
+- 加载器先解析所有清单，再做依赖校验与拓扑排序：必需依赖先加载；可选依赖（存在时）先加载；`after`/`before` 约束；独立 mod 保持 `enabled.txt` 顺序（未列出按目录名）；循环依赖/顺序环会让涉及的 mod 失败并列出环上 ID。全平台自动发现，`# off:` 停用的依赖不会被强制开启。
 - 依赖失败会级联：`A` 依赖 `B`，`B` 初始化失败 → `A` 也失败（不运行半初始化状态）。
 - 运行时查询：`rm.mod_loaded(id)` / `rm.mod_version(id)`（原生：`api->mod_loaded` / `api->mod_version`）。依赖先于本 mod 加载，所以初始化时即可查询。
 - 依赖/冲突对 Lua 与 native 一视同仁，可互相依赖。
@@ -174,7 +174,7 @@ python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1
 python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 ```
 
-检查：清单字段/版本 semver/依赖范围/冲突/顺序/循环、同层依赖版本匹配、`enabled.txt` 未列出警告；`kind=lua` 入口与 `rm.*` 已知 API/事件/页/设置/本地化；`kind=native` 库文件存在；`permissions` 旧字段警告。退出码：`0` 无错误（可有警告）、`1` 有错误。
+检查：清单字段/版本 semver/依赖范围/冲突/顺序/循环、同层依赖版本匹配；`kind=lua` 入口与 `rm.*` 已知 API/事件/页/设置/本地化；`kind=native` 库文件存在；`permissions` 旧字段警告；清单元数据长度。退出码：`0` 无错误（可有警告）、`1` 有错误。
 
 ## 8. 距离“真正能用来做模组”还差什么
 
@@ -184,8 +184,8 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 
 1. **游戏内 API 覆盖面**：只有 4 个命名点；没有 `rm.guest_call`（调用游戏函数）、`rm.guest_scan`、稳定符号/结构偏移 API；没有 `game.*` 事件（任务/菜单/道具/存档）；没有托管补丁/指令钩子 → 大部分 Forge/数据类模组无法直接迁移。
 2. **B 层的上限能力**：已能加载 `.so/.dll` 并做 F1/钩子/事件/依赖/配置；缺 B 崩溃归属/退出码 25、Windows 实测、B 的本地化/更多 API、B 示例的正式构建目标；B 的深度未超过 C（只多了原生代码与库能力）。
-3. **管理/冲突/诊断 UI**：**已补** F1 独立 Runtime Mods 管理子视图（已装/启用/加载/失败列表、启用/禁用写 `enabled.txt` + 重启提示、依赖声明、冲突列表、最近加载错误）；仍缺逐条依赖解析状态、每 mod 独立错误详情、排序/热启停。
-4. **模组作者体验**：没有热重载/启用切换（改 `enabled.txt`/安装后需重启）；没有打包/分发/更新器集成、示例库、教程、8 语言作者文档；`rmod_check` 是启发式而非完整清单 linter；B 没有 pkg-config/CMake 模板。
+3. **管理/冲突/诊断 UI**：**已补** F1 → 模组 → 运行时模组统一面板（已装/启用/加载/失败清单、清单元数据、**逐条依赖实时状态**、实际加载顺序、按 mod 分组的全部设置、启停写 `# off:` + 重启提示、冲突列表、最近加载错误）；`rmod_list.py` 离线清单/依赖检查；仍缺热重载/运行时排序。
+4. **模组作者体验**：安装/`# off:` 切换后需重启（无热重载）；打包/签名/索引/更新器已有 `rmod_pack.py`/`rmod_new.py`/`rmod_list.py`/`rmod_check.py` 与示例库/教程/8 语言文档；仍缺 pkg-config/CMake 模板与更完整的清单 linter。
 5. **移动端/跨平台**：Android/OHOS 的 Lua 5.4 构建已接源但未实机验证；WASM（Phase 2）未做；Windows 默认 Lua 5.4、LuaJIT 未接。
 6. **健壮性**：真实游戏内只验证了 `game.update`/`host.frame`/F1 行桥（无头）；`game.hit` 真实命中、`guest_*` 映射读写、优雅退出未在游戏内验证；B 无崩溃报告；事件在 `game.update` AROUND 内嵌套执行是已知行为。
 

@@ -857,9 +857,12 @@ static void rm_manage_toggle(const char *id) {
         char name[64]; int off;
         char *entry = enabled_entry(line, name, &off);
         if (!strcmp(name, id)) {
-            if (!present && (enabling || H->auto_enable)) fprintf(f, "%s%s\n", prefix, entry);
+            if (!present) fprintf(f, "%s%s\n", prefix, entry);
             present = 1;
-        } else fprintf(f, "%s\n", line);
+        } else if (!*name || known_find(name)) {
+            fprintf(f, "%s\n", line);
+        }
+        // else: a stale entry for a deleted mod; drop it when the list is next rewritten (it was already ignored)
     }
     free(buf);
     if (!present && (enabling || H->auto_enable)) fprintf(f, "%s%s\n", prefix, id);
@@ -5620,11 +5623,11 @@ void runtime_mods_make_dir(void) {
     if (rm_mkdir(d) != 0 && errno != EEXIST) LOG("[rm] cannot create %s: %s\n", d, strerror(errno));
 }
 
-#ifdef __ANDROID__
+// Drop-in mods: every platform auto-discovers runtime_mods/<id>/ (enabled by default). enabled.txt is now only an
+// optional opt-out/order list: plain lines keep the listed order, `# off: <id>` disables a mod, and stale entries for
+// deleted folders are ignored (no error, no need to edit the file after removing a mod). Android always behaved this
+// way; desktop/OHOS now match it.
 #define RM_AUTO_ENABLE 1
-#else
-#define RM_AUTO_ENABLE 0
-#endif
 
 // Forge asks for RomFS layers before runtime_mods_init. Share one snapshot, but don't run mod code until init.
 void runtime_mods_scan(int auto_enable) {
@@ -5638,23 +5641,28 @@ void runtime_mods_scan(int auto_enable) {
     char path[PATH_MAX];
     snprintf(path, sizeof path, "%s/enabled.txt", H->dir);
     struct stat st;
-    if (!auto_enable && stat(path, &st) != 0 && errno == ENOENT) return;
+    // Missing enabled.txt is normal now (drop-in): read_enabled returns an empty list, then the folder scan enables all.
     char *list = read_enabled(path);
     if (!list) { set_init_error("cannot read %s", path); return; }
     for (char *save = NULL, *line = strtok_r(list, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
         char id[64]; int off;
         enabled_entry(line, id, &off);
-        if (!*id || (off && !auto_enable)) continue;
-        if (!name_ok(id) || !strcmp(id, ".") || !strcmp(id, "..")) { set_init_error("bad mod name in enabled.txt: %s", id); continue; }
+        if (!*id) continue;
+        if (!name_ok(id) || !strcmp(id, ".") || !strcmp(id, "..")) {
+            LOG("[rm] ignored invalid entry in enabled.txt: %s\n", id);
+            continue;
+        }
         RmKnown *k = known_find(id);
         if (k) {
             if (off) k->enabled = k->boot_enabled = 0;
-            else if (k->boot_enabled) set_init_error("duplicate mod id in enabled.txt: %s", id);
+            else if (k->boot_enabled) LOG("[rm] ignored duplicate entry in enabled.txt: %s\n", id);
             continue;
         }
-        snprintf(path, sizeof path, "%s/%s", H->dir, id);
-        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) {
-            if (!off) set_init_error("enabled mod folder not found: %s", id);
+        snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, id);
+        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+            // Deleted mods (or a part-removed folder without mod.ini) leave stale lines behind: ignore them (no error,
+            // no need to edit enabled.txt).
+            LOG("[rm] ignored stale enabled.txt entry (no mod folder/mod.ini): %s\n", id);
             continue;
         }
         if (!known_add(id, !off)) { free(list); return; }

@@ -1,0 +1,33 @@
+Windows build under Wine 11.23 + gu-levels 0.9.4 (点数珠·边境 SDK｜允许免素材) — 2026-12-25
+
+== Environment ==
+- Host: Linux x86_64, Wine 11.23 (WINEPREFIX=.work/wine-prefix, WINEDEBUG=-all), Vulkan via winevulkan; window 1280x720 (game renders 1896x1014 window, 60 fps log).
+- Build: dist/Windows-MHGUXX-Relink.0.25.0-preview.zip (0.25.0-preview tag; mhguxx-relink.exe + mhgugame.dll + DLLs; no game files).
+- Game data: data/exefs + data/romfs symlinked to local dump; save: copy of .work/p5-real/save-grant placed in %APPDATA%\\MHGUXX-Relink\\save.
+- Mod: uploaded zip MHGU-0.9.4-WASM-点数制-允许免素材.zip -> runtime_mods/gu-levels (mod.ini kind=wasm wasm=points.wasm version=0.9.4, conflicts frontier-sdk/gu-song-tickets) + runtime_mods/enabled.txt (gu-levels).
+- Launch: cd relink && MHGU_WINDOW=1280x720 MHGU_FPS=1 MHGU_NO_PREWARM=1 MHGU_CONTROL=control.txt wine ./mhguxx-relink.exe
+
+== Log excerpts ==
+[18:51:44.470] [mods] runtime mod gu-levels: romfs runtime_mods/gu-levels/romfs
+[18:51:44.490] [rm] loaded gu-levels (点数珠·边境 SDK｜允许免素材 0.9.4) kind=wasm backend=wasm
+[18:51:44.490] [rm] Runtime Mods: 1 loaded, 0 failed (Lua lua54 + native)
+[18:51:44.494] [mods] runtime mod gu-levels: romfs runtime_mods/gu-levels/romfs
+[18:51:44.508] [romfs] archives merged: data/romfs/nativeNX/arc/facility/blacksmith.arc <- 1 entries changed by runtime_mods/gu-levels/romfs/nativeNX/arc/facility/blacksmith.arc
+[18:51:44.512] [romfs] archives merged: data/romfs/nativeNX/chS/arc/resident_chS.arc <- 4 entries changed by runtime_mods/gu-levels/romfs/nativeNX/chS/arc/resident_chS.arc
+[18:51:44.514] [romfs] archives merged: data/romfs/nativeNX/chS/arc/result_chS.arc <- 1 entries changed by runtime_mods/gu-levels/romfs/nativeNX/chS/arc/result_chS.arc
+[18:51:44.518] [romfs] archives merged: data/romfs/nativeNX/chS/arc/village/common_chS.arc <- 1 entries changed by runtime_mods/gu-levels/romfs/nativeNX/chS/arc/village/common_chS.arc
+
+== Result ==
+- Wine runs the Windows build: Vulkan swapchain 1896x1014, 60 fps, title movie plays; F12 screenshot saved; exit code 0 (closed normally).
+- Runtime Mods: 1 loaded, 0 failed (Lua lua54 on Windows); gu-levels kind=wasm backend=wasm; 23 romfs files applied, 17 archives merged.
+- gu-levels WASM initialization complete: facility 15 patches, levels 322 patches, meal_patch 1, G/EX ticket rewards ready, FZ fruit/song ready, ticket shop 16235, Frontier registry: 543 items/7513 decoration rows, GU skills ready (WASM) — the expected pure-new-version line from 使用说明.
+- F1 -> Mods -> Runtime Mods screenshot shows 运行时模组 with 点数珠·边境 SDK｜允许免素材 listed (toggle 停用/启用), 模组冲突 未发现冲突, 返回. (F1 overlay captured with F12; 0.25.0-preview panel is the pre-unified management subview; master 1f7042f unified panel is after this tag.)
+- AppData save dir was not modified with extra frontier files in this title-screen run; no mod error/registration conflict logged.
+
+== Files ==
+- docs/evidence/p2/run174-gu-levels-wine-title.png (title screenshot, game frame)
+- docs/evidence/p2/run174-gu-levels-wine-f1-runtime-mods.png (F12 overlay screenshot, 运行时模组)
+
+== Boundary ==
+- Title-screen/load + F1 panel only; in-game points/blacksmith/frontier shop behavior was not exercised in this run (needs walk to smithy/quest and save-copy checks).
+- Wine on Linux is not Windows-native; no Windows-native GPU/audio/input validation; no Android/OHOS.

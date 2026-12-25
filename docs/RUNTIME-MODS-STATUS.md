@@ -9,7 +9,7 @@
 ## 当前状态快照（2026-12-25）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（80 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**773 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **693/0**；
+  （LuaJIT + Lua54，**785 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **705/0**；
   `tools/check_host_symbols.py` **30 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -521,3 +521,23 @@
 - **实机截图/证据**：`docs/evidence/p2/run173-runtime-mods-panel.png`（+ `.txt`）：F1 → 模组 → 运行时模组，真实 save 副本 + demo mods（panel-demo 1.2.0 requires dep-lib、optional nicer；disabled-demo 已安装未启用；dep-lib 2.1.0）；截图可见元数据行、`requires dep-lib >=2.0.0, <3.0.0 -> ok 2.1.0` / `optional nicer >=1.0.0 -> not installed`、停用/启用行、加载顺序 Example Library→Panel Demo、按 mod 分组的设置行、未发现冲突；`F1` 打开/点击 Mods tab/Runtime Mods 行后 F12 捕获（含 ImGui overlay）。
 - **授权与来源**：API 文档新增“参考与授权”说明：super-wzk `mhgu-sdk`/`mhgu-mods`、Rise-Style 等经原作者授权参考/移植；引用处保留来源；外部模组仍不随仓库打包/内置。
 - 文档：`RUNTIME-MODS-API.md`（manifest 字段/统一面板/rmod_list/授权说明）、`RUNTIME-MODS-GUIDE.md`、`sdk/runtime-mod/README.md`（字段表 + §2.2 统一面板与清单）、`docs/README.md` 快照；docs-links 80/0。
+
+## P2 目标轮 36/256：取消 mandatory enabled.txt —— 全平台 drop-in 自动加载 + `# off:` 停用 + 残留行忽略
+
+用户反馈：模组加载列表（`runtime_mods/enabled.txt`）要手写很蠢；删掉模组后还得去改 TXT 删那一行，否则报错。本轮改成与 Android 一致的全平台 drop-in：
+
+- **运行时（`runtime/runtime_mod.c`）**：
+  - `RM_AUTO_ENABLE 1` 对所有平台生效：启动扫描 `runtime_mods/`，所有带 `mod.ini` 的文件夹自动加载；**没有 `enabled.txt` 也正常加载**；隐藏目录/`shared/` 跳过。
+  - `enabled.txt` 降级为**可选**的停用/排序文件：纯 `id` 行仅保留独立 mod 顺序；`# off: <id>` 停用（F1 统一面板开关在所有平台写入/移除它）；未列出的 mod 默认启用。
+  - **删除模组不再报错**：enabled.txt 中指向不存在文件夹、或文件夹已无 `mod.ini` 的条目 → 记日志 `ignored stale enabled.txt entry` 并忽略（不 `set_init_error`、不算 failed）；非法 id/重复条目也只记日志继续。
+  - `rm_manage_toggle`：停用写 `# off: <entry>`，启用写普通行；重写 enabled.txt 时顺手丢弃已删除模组的残留行（`known_find` 不存在且非注释则跳过），用户无需手动清理。
+  - 依赖/冲突/加载顺序/回滚逻辑不变；`# off:` 停用的依赖不会被强制开启（必需依赖仍报未启用/缺失）。
+- **测试**：
+  - `tests/test_runtime_mod.c` 的 `start()` 现在为每个未选中的已安装 mod 写 `# off:`（保持各测试精确选择，同时模拟真实 drop-in 语义）；`test_android_drop_in` 改为“全平台 drop-in”验证（默认 `runtime_mods_init` 即加载 2 个，不再要求桌面显式 opt-in）；新增 `test_drop_in_and_stale`：无 enabled.txt 全自动加载、`# off:` 停用、已安装但未列出自动启用、残留 `deleted-mod`/`# off: also-deleted` 行忽略不报错、删除 mod.ini 后残留行忽略、toggle 重写顺带清理残留行；`test_f1_events` 改为断言停用写 `# off: hit-info`、再启用移除；`test_manifest_and_optin` 缺失文件夹残留不再算 failed；`rmod_check` 删除“依赖未列入 enabled.txt”警告并更新测试。
+  - `rmod_list.py` 同步：enabled.txt 存在时未列出的 mod 也视为自动启用；新增 `test_off_marker...` 未列出自动启用、`test_stale_enabled_entries_ignored`（10 用例）。
+  - `make test-runtime-mod` **785 checks / 0 failures**；`make leak-runtime-mod` **705 checks / 0 failures**，valgrind **0 errors / 0 leaks**；`make test-rmod-sdk` 通过；`rmod_check` 0/0。
+- **真实运行验证**：
+  - **Linux（master 构建，run175 证据）**：`runtime_mods/gu-levels` 不在 enabled.txt，enabled.txt 只写 `deleted-mod` + `# off: also-deleted` → 日志 `ignored stale enabled.txt entry` 两条、无错误，gu-levels 自动加载 `kind=wasm backend=wasm`，`Runtime Mods: 1 loaded, 0 failed`，`Frontier registry: 543 items, 7513 decoration rows`、`GU skills ready (WASM)`；截图 `evidence/p2/run175-gu-levels-dropin-linux-title.png`。
+  - **Windows 版 + Wine 11.23（run174 证据）**：上传的 `MHGU-0.9.4-WASM-点数制-允许免素材.zip`（`runtime_mods/gu-levels`，kind=wasm，MIT super-wzk/mhgu-mods）在 Windows 0.25.0-preview zip 下启动：Vulkan 1896x1014/60fps 正常，`loaded gu-levels ... kind=wasm backend=wasm`、`Runtime Mods: 1 loaded, 0 failed (Lua lua54 + native)`、`Frontier registry: 543 items, 7513 decoration rows`、`GU skills ready (WASM)`、23 romfs 文件/17 archives 合并；F1 → 运行时模组可见 `点数珠·边境 SDK｜允许免素材`；证据 `run174-gu-levels-wine-title.png` / `run174-gu-levels-wine-f1-runtime-mods.png` / `.txt`。仅标题+加载+F1，未走工房/任务；Windows 原生与 Android/OHOS 真机未测。
+- **文档**：`RUNTIME-MODS-API.md`、`RUNTIME-MODS-GUIDE.md`、`sdk/runtime-mod/README.md`、`mod.ini.example`、`rmod_new` 模板、`EDEN-BROWSER-COMPAT.md`、`WINDOWS-COEXIST-TEST.md`、根 README（全平台 drop-in/`# off:`/删除模组免改 TXT）；docs-links 80/0。
+- **版本说明**：`0.25.0-preview` tag/Release 的 Windows/Android/Linux 资产仍是预览版构建（桌面需 enabled.txt）；新 drop-in 行为在 **master**（本地 Linux 构建与 `make ci` 已验证），下一次构建/预览带出。

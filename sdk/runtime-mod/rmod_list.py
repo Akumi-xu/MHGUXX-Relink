@@ -5,9 +5,9 @@ Usage:
   rmod_list.py [--json] [--check] [MOD_ROOT ...]
 
 MOD_ROOT is a `runtime_mods`-style folder (each subfolder with mod.ini is a mod), or a single mod folder. Defaults to
-`runtime_mods` in the current directory. `enabled.txt` in each root marks explicit opt-ins; `# off: <id>` marks a
-disabled mod (same convention as the runtime). When a root has no enabled.txt, every installed mod is treated as
-loadable (matching Android's auto-load discovery; desktop users should create enabled.txt).
+`runtime_mods` in the current directory. Every installed mod is loadable by default (drop-in auto-load on all
+platforms); `enabled.txt` is optional: plain lines only keep order, `# off: <id>` disables a mod, and stale entries for
+deleted folders are ignored (same convention as the runtime).
 
 Output (human):
   installed mods with name/version/kind/author/description/metadata, dependency status per requirement, actual load
@@ -77,7 +77,7 @@ def manifest_mod(mod_dir: Path, root: Path, enabled: dict[str, bool] | None) -> 
     entry: dict = {
         "id": dir_name, "directory": str(mod_dir), "name": dir_name, "version": "", "author": "",
         "description": "", "homepage": "", "license": "", "kind": "lua", "api": "1", "game": "",
-        "enabled": None if enabled is None else bool(enabled.get(dir_name, False)),
+        "enabled": None if enabled is None else bool(enabled.get(dir_name, True)),  # unlisted => auto-enabled
         "requires": [], "optional": [], "conflicts": [], "load_order": {"after": [], "before": []},
         "issues": [], "warnings": [],
     }
