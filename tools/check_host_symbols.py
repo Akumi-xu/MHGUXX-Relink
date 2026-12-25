@@ -47,12 +47,13 @@ SYMBOLS = {
     "room_members_changed": (CODE, 1, "room"),
     "g_config": (DATA, 1, "config"),
 }
-EXPORTS = ["runtime_mods_init", "runtime_mods_frame", "runtime_mods_shutdown", "rm_native_call_origin",
+EXPORTS = ["runtime_mods_init", "runtime_mods_frame", "runtime_mods_shutdown", "rm_native_call_origin", "rm_native_call_arm",
            "rm_ui_bind", "room_join", "room_leave", "room_connected", "room_set_hooks", "room_server",
-           "rm_native_guest_call_ex", "rm_native_guest_call_fp_ex", "ryu_server_count", "g_config", "ldn_scan_snapshot",
+           "rm_native_hud_add", "rm_native_guest_call_ex", "rm_native_guest_call_fp_ex", "ryu_server_count", "g_config", "ldn_scan_snapshot",
            # native NVN/shader Runtime Mods (Anime Toon 10.x): they register HLE routes via these exports
            "hle_lookup_impl", "hle_register",
-           "rm_native_call_f32_get", "rm_native_call_f32_set", "rm_native_call_f64_get", "rm_native_call_f64_set"]
+           "rm_native_guest_callback_add", "rm_native_call_f32_get", "rm_native_call_f32_set", "rm_native_call_f64_get", "rm_native_call_f64_set",
+           "rm_native_panel_focus_v1", "rm_native_forge_v1"]
 
 
 class PE:

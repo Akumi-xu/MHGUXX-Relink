@@ -399,6 +399,170 @@ end
 -- opts: { id=<new piece id, 1..0xffff, e.g. 0x7f01>, base_id=1, base_kind=nil (any hunter class), name=, size=0x200,
 --         model_id=<existing weapon model id for entry+0x08>, patches={{offset=0x10,u32=0x...}, ...},
 --         base_ptr=nil, kind=7..21 (restrict to one class), on_base_error=fn }
+-- ---- Visible weapon icon replacement (M4-3) ---------------------------------------------------------------------
+-- Mirrors super-wzk/mhgu-mods plugins/mhgu-sdk-runtime/src/weapon/icon.rs: a 64x64 nativeNX TEX is loaded through the
+-- game resource manager, wrapped in a private 16-word rTexture descriptor (word0=0xffffffff, word1=4, word3=size<<16|
+-- size, word10=texture) and bound directly to the detail-panel icon sprite (panel group 17 element 2, set by
+-- status_weapon_details 0x77f468; super-wzk icon::equipment(panel,17,2,entry)); f_c4fb58 sets the crop to 64x64.
+-- The stock descriptor is cached per sprite and restored on non-custom weapons / native crop setters (f_746f84).
+local ICON = { size = 64, tex_ready = {}, paths = {}, orig = {}, descs = {}, st = {} }
+local function icon_u32(a) return rm.guest_read_u32(a) or 0 end
+local function icon_w32(a, v) return rm.guest_write_u32(a, v) end
+local function icon_sprite_layout(layout, group, part)
+    if layout == 0 then return 0 end
+    local stock = icon_u32(layout + 664)
+    local groups, g = 0, group
+    if group < stock then groups = icon_u32(layout + 248) else groups = icon_u32(layout + 660); g = group - stock end
+    if groups == 0 then return 0 end
+    local grp = icon_u32(groups + g * 4); if grp == 0 then return 0 end
+    local nodes = icon_u32(grp + 216); if nodes == 0 then return 0 end
+    return icon_u32(nodes + part * 4)
+end
+local function icon_sprite(panel, group, part)
+    if panel == 0 then return 0 end
+    return icon_sprite_layout(icon_u32(panel + 36), group, part)
+end
+local function icon_crop()
+    if ICON.crop then return ICON.crop end
+    local p = rm.guest_alloc(16); if not p then return 0 end
+    icon_w32(p, 0); icon_w32(p + 4, 0); icon_w32(p + 8, 0x42800000); icon_w32(p + 12, 0x42800000) -- 0,0,64,64
+    ICON.crop = p; return p
+end
+local function icon_field(panel)
+    if panel == 0 then return 0 end
+    local sp = icon_sprite(panel, 17, 2)
+    if sp == 0 then return 0 end
+    return sp
+end
+local function icon_bind(sp, desc)
+    local crop = icon_crop(); if sp == 0 or desc == 0 or crop == 0 then return false end
+    if ICON.orig[sp] == nil then ICON.orig[sp] = icon_u32(sp + 260) end
+    icon_w32(sp + 260, desc)
+    rm.guest_call(0xc4fb58, sp, crop)
+    return true
+end
+local function icon_restore(sp)
+    if sp == 0 then return end
+    local cur = icon_u32(sp + 260)
+    for _, st in pairs(ICON.descs) do
+        if cur == st.desc then
+            local stock = ICON.orig[sp]
+            if not stock or stock == st.desc then
+                local res = icon_u32(sp + 120)
+                stock = (res ~= 0) and (rm.guest_call(0xb80fd0, res, icon_u32(sp + 256)) or 0) or 0
+            end
+            if stock ~= 0 then icon_w32(sp + 260, stock) end
+            local crop = icon_crop(); if crop ~= 0 then rm.guest_call(0xc4fb58, sp, crop) end
+            return
+        end
+    end
+end
+local function icon_load_tex(path)
+    local st = ICON.tex_ready[path]
+    if st then return st end
+    local p = ICON.paths[path]
+    if not p then  -- keep the path alive: the resource loader may still read it while loading
+        p = rm.guest_alloc(#path + 1); if not p then return nil end
+        rm.guest_write_bytes(p, path .. '\0'); ICON.paths[path] = p
+    end
+    local mgr = icon_u32(0x200000 + 0x2126a64)
+    if mgr == 0 then return nil end
+    local fn = icon_u32(icon_u32(mgr) + 48)
+    if fn == 0 then return nil end
+    local tex = rm.guest_call(fn, mgr, 0x200000 + 0x21255d0, p, 1) or 0
+    if tex == 0 then return nil end
+    local flags = icon_u32(tex + 80)
+    if flags & 0x51 ~= 1 then return nil end  -- pending: retried on a later frame
+    ICON.tex_ready[path] = tex
+    return tex
+end
+local function icon_make_desc(path)
+    local st = ICON.descs[path]
+    if st then return st end
+    local tex = icon_load_tex(path); if not tex then return nil end
+    local d = rm.guest_alloc(64); if not d then return nil end
+    for i = 0, 15 do icon_w32(d + i * 4, 0) end
+    icon_w32(d, 0xffffffff); icon_w32(d + 4, 4); icon_w32(d + 12, (ICON.size << 16) | ICON.size); icon_w32(d + 40, tex)
+    st = { desc = d, tex = tex }; ICON.descs[path] = st
+    return st
+end
+local function icon_install(reg, path)
+    local state = { id = reg.id, path = path }
+    ICON.st[path] = state
+    if state.installed then return end
+    state.installed = true
+    -- Load the icon early (like super-wzk register_icon): resource requests are asynchronous; retry on later frames.
+    rm.hook('game.update', rm.AROUND, 0, function(call)
+        rm.call_next(call)
+        if not ICON.descs[state.path] then icon_make_desc(state.path) end
+    end)
+    rm.hook(0x77f468, rm.BEFORE, 0, function(call)  -- status_weapon_details (text 0x57f468): detail panel r0
+        local panel = rm.call_arg(call, 0)
+        local sp = icon_field(panel)
+        local p = M.local_player()
+        if sp ~= 0 and p and p.id == state.id then
+            local st = icon_make_desc(state.path)
+            if st then icon_bind(sp, st.desc) end
+        else
+            icon_restore(sp)
+        end
+    end)
+    -- Party / quest-member list icon (super-wzk icon::draw hook at 0x56e6a8 / abs 0x76e6a8): for the local row the
+    -- native call is icon_set(panel, group=6, part=2, atlas=4, icon=class). Bind our private descriptor to that sprite
+    -- and skip the stock sheet lookup (this is what run90 changed in the party list).
+    rm.hook('game.equip.icon_set', rm.AROUND, 0, function(call)
+        local panel, group, part, atlas = rm.call_arg(call, 0), rm.call_arg(call, 1), rm.call_arg(call, 2), rm.call_arg(call, 3)
+        local p = M.local_player()
+        if atlas == 4 and group == 6 and part == 2 and p and p.id == state.id then
+            local sp = icon_sprite(panel, group, part)
+            local st = icon_make_desc(state.path)
+            if sp ~= 0 and st and icon_bind(sp, st.desc) then
+                rm.call_skip(call, 0)
+                return
+            end
+        end
+        rm.call_next(call)
+    end)
+    -- Equipment overview / status list (super-wzk weapon/menu.rs): cUIOStatusEquipWindow 0x630268 -> abs 0x830268
+    -- calls icon::equipment(ui, 5, 1, entry); cUIOStatusList 0x589d50 -> abs 0x789d50 uses group = read(text+0x163053c)
+    -- and icon::equipment(ui, group, 1, weapon). These draw the large equipment preview (weapon + armor rows).
+    local function bind_ui(ui, group, part)
+        local p = M.local_player()
+        if not p or p.id ~= state.id then return end
+        local sp = icon_sprite(ui, group, part)
+        local st = icon_make_desc(state.path)
+        if sp ~= 0 and st then icon_bind(sp, st.desc) end
+    end
+    -- Generic icon element 0x76ea38 (text 0x56ea38; super-wzk equipment/grid.rs icon hook): (panel, group, part,
+    -- record, style, flag); record+4 is u16 kind/level and record+6 is u16 equipment id. Native lists (equipment box,
+    -- weapon lists, shop/forge rows, management) call it for each row; bind our private descriptor after the stock
+    -- icon for rows whose id is this custom weapon.
+    rm.hook(0x76ea38, rm.AROUND, 0, function(call)
+        local r = rm.call_next(call)
+        local record = rm.call_arg(call, 3)
+        if record and record >= 0x10000000 and record < 0x80000000 then
+            local w = icon_u32(record + 4)
+            if ((w >> 16) & 0xffff) == state.id then
+                local sp = icon_sprite(rm.call_arg(call, 0), rm.call_arg(call, 1), rm.call_arg(call, 2))
+                local st = icon_make_desc(state.path)
+                if sp ~= 0 and st then icon_bind(sp, st.desc) end
+            end
+        end
+        return r
+    end)
+    rm.hook(0x830268, rm.AFTER, 0, function(call) bind_ui(rm.call_arg(call, 0), 5, 1) end)
+    rm.hook(0x789d50, rm.AFTER, 0, function(call)
+        bind_ui(rm.call_arg(call, 0), icon_u32(0x200000 + 0x163053c), 1)
+    end)
+    rm.hook(0x746f84, rm.BEFORE, 0, function(call)  -- native crop setter: restore stock sheet when leaving custom
+        local p = M.local_player()
+        if p and p.id == state.id then return end  -- keep our bound private descriptor while the custom weapon is shown
+        local layout, group, part = rm.call_arg(call, 0), rm.call_arg(call, 1), rm.call_arg(call, 2)
+        local sp = icon_sprite_layout(layout, group, part)
+        if sp ~= 0 then icon_restore(sp) end
+    end)
+end
+
 function M.register_weapon(opts)
     opts = opts or {}
     local id = math.floor(opts.id or 0)
@@ -418,6 +582,7 @@ function M.register_weapon(opts)
         pending = {}, errors = 0, layout = layout, slot_size = slot_size,
         level_tables = {}, stats_specs = opts.levels or (opts.stats and {opts.stats}) or nil,
         levels_explicit = opts.levels ~= nil,
+        icon_path = opts.icon,
     }
     local function ours(kind, pid)
         if pid ~= id then return false end
@@ -595,6 +760,7 @@ function M.register_weapon(opts)
     function state.data(kind)
         return kind and state.clones[kind] or nil
     end
+    if state.icon_path then icon_install(state, state.icon_path) end
     return state
 end
 

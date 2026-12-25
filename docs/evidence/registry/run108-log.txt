@@ -1,0 +1,12 @@
+[00:50:41.188] [mods] runtime mod regdemo-save: romfs /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/regdemo-save/romfs
+[00:50:41.192] [rm:regdemo-save] mhgu: wrote obtain manifest for 1 weapon(s) to data/obtain.json
+[00:50:41.192] [rm:regdemo-save] mhgu: finalized: 1 weapon(s), 1 style(s), 0 setting(s), 0 hud(s), 0 metadata entries
+[00:50:41.197] [mods] runtime mod regdemo-save: romfs /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/regdemo-save/romfs
+[00:50:50.049] [rm:regdemo-save] content: cloned base weapon kind=14 -> mod id 0x7f31 layout=direct data=0x5771e80
+[00:51:01.428] [rm:regdemo-save] regdemo-save: local piece from save (no runtime equip): kind=14 id=0x7f31 style=0
+[00:51:01.428] [rm:regdemo-save] mhgu: style regdemo:valor_ls activated on weapon regdemo:rune_ls (record=0x199b210c base style 0 -> 5)
+[00:51:01.428] [rm:regdemo-save] regdemo-save: style on_equip weapon=regdemo:rune_ls
+[00:51:02.578] [rm:regdemo-save] mhgu: style regdemo:valor_ls deactivated (base style 5 restored)
+[00:51:03.282] [rm:regdemo-save] mhgu: style regdemo:valor_ls activated on weapon regdemo:rune_ls (record=0x199b210c base style 0 -> 5)
+[00:51:03.282] [rm:regdemo-save] regdemo-save: style on_equip weapon=regdemo:rune_ls
+[00:51:03.767] [rm] conflict: AROUND short-circuit at game.equip.icon_set by regdemo-save: remaining handlers/original skipped

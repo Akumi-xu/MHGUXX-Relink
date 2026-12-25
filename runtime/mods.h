@@ -22,6 +22,7 @@ struct Module;
 
 void mods_make_dir(void);  // creates an empty mods/ (standalone: shows players where mods go)
 int mods_romfs_layers(const char **out, int max);  // host folders to layer over the RomFS, in order
+const char *mods_layer_mod(int i);  // the mod (its folder's name) of the i-th of those
 int mods_loaded(const char **out, int max);  // the mods running (folder names, load order): how many, up to max given
 void mods_patch_module(struct Module *m, const uint8_t build_id[32]);  // exefs patches for a loaded module
 void mods_patch_code(void);  // then the patches of main's and sdk's code: once the dispatch tables are set up
@@ -30,6 +31,7 @@ bool mods_jump_note(uint32_t pc, char *buf, size_t n);
 // The mods' exefs/<name> (a subsdk): its path in path, and the mod's name (the last mod that has one); NULL: none.
 // skip: a file to pass over (and its mod's name), else NULL.
 const char *mods_exefs_file(const char *name, char *path, size_t n, bool (*skip)(const char *path, const char *mod));
+void forge_finish_staging(void);
 void forge_init(void);  // Forge plugins from the mods' RomFS (runtime/forge.c): before the game starts
 // A plugin's import of the game's malloc, free, operator new... : the counting wrapper bound in its place, else 0
 uint32_t forge_alloc_import(const char *name);
@@ -60,6 +62,7 @@ void netrate_init(void);  // (debug) MHGU_NETRATE: network sends against the fra
 void netrate_udp(uint32_t len);
 void kotrace_init(void);  // (debug) MHGU_KOTRACE: large monster KO (stun) events (runtime/hle/kotrace.c)
 void dummy_set(float dist_cm, float turn_degrees);  // (debug) the control file's "dummy <cm> <degrees>"
+void dummy_set_id(int id);  // (debug) the control file's "dummyid <n>": which large monster
 void hitsync_init(void);  // multiplayer: hits as the hunter who made them saw them (runtime/net/hitsync.c)
 void partsync_init(void);  // multiplayer: part breaks reach the other games at once (runtime/net/partsync.c)
 void emsync_init(void);  // multiplayer: small monster sync's flood cap (runtime/net/emsync.c)

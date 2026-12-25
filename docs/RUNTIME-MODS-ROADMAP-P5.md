@@ -18,7 +18,7 @@
 |---|---|---|---|
 | 1 Windows + Forge 共存 | Windows 构建 + 无头测试两套 Lua 后端（Lua 5.4 / LuaJIT）+ WASM 全绿；`check_windows_artifact.py`/`check_coexist_log.py` | `WINDOWS-COEXIST-TEST.md`（本地构建、artifact 链接 `mhgugame.dll`、只读共存方案、已验证提交/run） | 本机 `mhgugame.dll`/实机 Forge+RM 共存试跑（项目方） |
 | 2 命中结算事件 | **反馈 #3 修正**：① 交错攻击 `hit_index` 按攻击实例保留计数（`inst_cnt_id[32]`，保留当前实例 / 仍有 pending 或已接触未伤害的实例；`hit-index-repro` 等价测试 `test_interleaved_hit_index` 3 顺序全过）；② `hit-settle-log` 改短格式 `settle_v17 [29 字段]`（<500 字符，绕开 `l_log` 500 字节截断），`hit_settle_csv.py` 兼容旧 `settle {...}`、拒绝/统计残缺行并返回 1，新增 `tests/test_hit_settle_csv.py`（7 检查）。反馈 #2 修正：`game.hit.damage`(0x29d6f8, pending) + `game.hit.settle`(0x297ddc 应用阶段, 与 `game.monster.apply` 别名) + Lua/native v17/WASM `hit_context`；`hp_confirmed/settled/positive/aggregate/pending_count/pending`；延迟应用/同帧多笔 aggregate/过量/归因 unknown/ambiguous/matched 测试 | `hit-settle-log` 示例、`hit_settle_csv.py`、`WINDOWS-COEXIST-TEST.md` 验收对照 | 真实战斗 23 窗口/CSV 对照；HP 偏移/多段极端情况真机确认 |
-| 3 硬浮点/模型 | `guest_call_fp` Lua/native v14/WASM；4int+3float 反馈布局三后端夹具；**M5 模型 draw 回调 + 骨骼矩阵（`game.model.draw`/`before_draw`/`after_draw`、`model.lua`、`content.register_weapon` 名称）** | `RUNTIME-MODS-MODEL-HOOKS.md`、`RUNTIME-MODS-REPLAY-SOURCE-NOTES.md`、`RUNTIME-MOD-TUTORIAL.md §7.9ac` | 真实游戏：猎人根 joints19/子模型/武器模型路径、joint shift+restore 实机截图；**VB/IB 读写与自定义网格尚未实现**；外部 Windows/Android 实机除外 |
+| 3 硬浮点/模型 | `guest_call_fp` Lua/native v14/WASM；4int+3float 反馈布局三后端夹具；**M5 模型 draw 回调 + 骨骼矩阵（`game.model.draw`/`before_draw`/`after_draw`、`model.lua`、`content.register_weapon` 名称）** | `RUNTIME-MODS-MODEL-HOOKS.md`、`RUNTIME-MODS-REPLAY-SOURCE-NOTES.md`、`RUNTIME-MOD-TUTORIAL.md §7.9ac` | 真实游戏：猎人根 joints19/子模型/武器模型路径、joint shift+restore 实机截图；**VB/IB 读取 + 安全同字节写回已实机（M5-4，run62/63）；修改内容上传/自定义网格未做**；外部 Windows/Android 实机除外 |
 | 4 Forge↔RM 状态 | `rm.shared_*` Lua + native v16 + WASM；`forge_snapshot.lua`（k=v 快照/失效规则）；`shared-test`/`snapshot-test` | `RUNTIME-MODS-SHARED-STATE.md`（schema/k=v/失效规则） | Forge 侧写入适配器/guest 块；真实 Forge 插件联调 |
 | 5 独立武器 | 注册/克隆/补丁/装备/UI、图标 rect、**原生名称（vtable+0xbc）**、**已有模型替换（model_id→swo170）**、**完整数值（base/level 表 + stats 扩展）** 均已实机通过 | 教程 §7.9aa/§7.9aab/§7.9aaaa、`RUNTIME-MODS-WEAPON-TABLES.md`、`RUNTIME-MODS-REPLAY-SOURCE-NOTES.md` | 图标图集/独立图标、可获取（箱/店/工房）与自定义网格仍待做；外部实机除外 |
 | 平台 | Windows：Lua 5.4 默认 + `RM_LUA=luajit` + WASM（WAMR interp+AOT，CI 两套测试）；Android：Lua 5.4 默认 + `RM_LUA=luajit` APK + WASM 默认；Linux 双后端+WASM | STATUS “平台后端矩阵”、README | Windows/Android 实机、Android LuaJIT JIT W^X |
@@ -66,8 +66,8 @@
 - [x] `guest_call_fp`（P5 M1）：`rm.guest_call_fp(addr, {ints, floats, doubles}) -> r0, f0, d0`；native ABI v14 `guest_call_fp`；整数 r0-r3(+栈) + floats s0-s15 或 doubles d0-d7（float/double 混用报错；整数+float 可混用）；反馈同布局测试：r0-r3=`0x1234,0,5001,0x81` + s0-s2=`6.0,0.0,1.0` → 返回 `0x600d`/f0=6.0（无串位）；`fp-test` 15 分。
 - [x] WASM `rm_guest_call_fp`（ints/floats/doubles 指针 + r0/f0/d0 输出；`wasm_p4_mod` 4int+3float 校验）；native v14 `guest_call_fp`（`native_p4_mod` 校验）；真实游戏已知浮点函数验证（如 `FN_EN_SPEED` 安全场景/独立任务）仍待外部。
 - [x] 模型/骨架（2026-12-24 实机通过）：命名点 `game.model.draw`（0xa94ff0，别名 `before_draw`/`after_draw`）+ `game.model.stage_draw`（0x71bed0）；`sdk/runtime-mod/lib/model.lua`（context/parent/path/resource/world/alpha/cull/joint_count/joints、`shift_joints`/`restore_joints`/`on_draw`）；真实游戏：猎人根 19 joints、子模型 arm9/wst8/leg7/helm6/hair3/face1、武器 `weapon\w07\swo171\ken171`(3)+`saya171`(1)；joint stride 0xa0、world +0x10；draw 前改 joint 并在 after 恢复已截图验证（run34/run35）。
-- [ ] VB/IB 顶点/索引缓冲读写与自定义网格（M5-4/M5-5、M4-4 后半）待做。
-- [ ] 顶点缓冲：绘制前暴露 VB/IB 指针/顶点数/格式/stride（Android Vulkan 路径同抽象），先只读后可选 dirty/upload；需真实画面验证（外部实机）。
+- [x] VB/IB 顶点/索引缓冲**读取 + 安全同字节写回**（M5-4，`rm.nvn_draw(s)`，run62/63）；[ ] 修改内容写入/上传（dirty/GPU 同步）与自定义网格（M5-5）待做。
+- [x] 顶点缓冲只读影子：`rm.nvn_draw(s)` 暴露 VB/IB `address/size`、index buffer、count、`what/lr/generation`（run62/63）；[ ] dirty/upload 与 Android Vulkan 同抽象待做。
 - [ ] 安全：守卫 guest 指针范围（`kernel_mapped`）、矩阵/网格尺寸上限、避免在渲染线程做阻塞调用。
 
 ## 4. Forge ↔ Runtime Mods 状态共享
@@ -106,7 +106,7 @@
 4. **P5-M4**：武器数值命名 patches + 名称/图标钩子调研/实现（需真实 save 反馈）；模型替换首版调研。
    - 已提供 `scripts/hit_settle_csv.py`（把 `hit-settle-log` 的 `settle {...}` 行转 CSV，便于和反馈 `v014b_命中对照_23窗口.csv` 对齐）；模型调研见 `docs/RUNTIME-MODS-MODEL-HOOKS.md`。
    - 已提供只读日志示例 `sdk/runtime-mod/examples/hit-settle-log`，供项目方实机跑 `v014b_命中对照_23窗口.csv` 对照（settle_id/attack_instance_id/hit_index/ticks/hp_loss/attribution 等）。
-5. **P5-M5（2026-12-24 部分完成）**：模型 draw 回调（`game.model.draw` 及 before/after 别名）、模型实例/骨骼矩阵（`model.lua`：`parent/world/resource/joints/joint_count`，joint stride 0xa0、world +0x10）、draw 前后修改与恢复已实机验证（run34/run35）；`game.model.stage_draw` 已暴露；VB/IB 与自定义网格待做。
+5. **P5-M5（2026-12-24 部分完成）**：模型 draw 回调（`game.model.draw` 及 before/after 别名）、模型实例/骨骼矩阵（`model.lua`：`parent/world/resource/joints/joint_count`，joint stride 0xa0、world +0x10）、draw 前后修改与恢复已实机验证（run34/run35）；`game.model.stage_draw` 已暴露；VB/IB 读取 + 安全同字节写回已实机（run62/63），修改数据上传/自定义网格待做。
 
 > **2026-12-24**：Anime Toon 10.0.0-beta.2（外部原生渲染模组）兼容性审计：宿主 v17 ABI/导出/材料加载器序言均匹配；守卫新增
 > `hle_lookup_impl`/`hle_register` 导出检查（23/23 + 11/11）；详见 `ANIME-TOON-COMPAT.md`。其 `nvn.inc`/`sdk/observer.c` 作为

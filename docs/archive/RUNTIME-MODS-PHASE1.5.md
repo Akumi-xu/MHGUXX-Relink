@@ -2,7 +2,7 @@
 
 > 本文记录用户对 Phase 1 的方向修正与随后落地：**取消沙盒/权限门槛/默认限额（运行 mod = 信任 mod，和 MC Java 社区一致）**、**MC 风格依赖声明（Mod ID + semver 版本范围）**、**B 层 `kind=native` 桌面原生 MVP**，以及“距离真正能用来做模组还差多远”的诚实评估。
 >
-> Phase 1 记录：[`RUNTIME-MODS-PHASE1.md`](RUNTIME-MODS-PHASE1.md)；总体设计：[`RUNTIME-MOD-API.md`](RUNTIME-MOD-API.md)；作者文档：[`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)。
+> Phase 1 记录：[`RUNTIME-MODS-PHASE1.md`](RUNTIME-MODS-PHASE1.md)；总体设计：[`RUNTIME-MOD-API.md`](RUNTIME-MOD-API.md)；作者文档：[`sdk/runtime-mod/README.md`](../../sdk/runtime-mod/README.md)。
 
 ## 0. 结论摘要
 

@@ -123,7 +123,7 @@ int rm_native_call_f64_set(const RmHostApi *, RmCallHandle *, const RmF64 *);
   - 声明 17..17 → `v17 (size=992 declared)`；未声明 → `v17 (size=992)`；
   - 未声明但只接受 v13 的旧式 mod → 先试 v17 失败，回退 `v13 (size=944)` 加载成功；
   - 只支持 v18 → 拒绝并给明确错误；`Runtime Mods: 5 loaded, 1 failed`。
-  - `make ci`（native-abi 守卫、586 checks 双后端）与 valgrind（506/0）通过。
+  - `make ci`（native-abi 守卫、647 checks 双后端）与 valgrind（567/0）通过。
 - 说明：v18 表尚未存在；本次先把「旧视图 + 声明/协商/回退 + 错误」基础设施落地，后续贡献者 PR 可按上文规则
   **末尾追加 v18 字段**（v17 视图即前 992B 前缀），无需再改旧视图；`tests/test_native_abi.c` 需同步补充 v18 偏移断言。
 
@@ -153,6 +153,19 @@ int rm_native_guest_call_fp_ex(const RmHostApi *, RmGuestCall *, RmGuestFpResult
 kind=RM_GUEST_F32 或 RM_GUEST_F64，count=1 至 4，按实际标量或同构浮点聚合返回类型选取。
 成功时从同一次调用返回 r0 和 s0 起连续 count 个 float 或 d0 起连续 count 个 double。
 仅写请求的元素。无效输出描述返回 -1，不执行目标。该接口不推断类型，不处理隐藏结构返回指针或混合类型结构。
+
+## Optional rm_native_guest_callback_add v1
+
+Resolve RmGuestCallbackAddFn at runtime. Supply the owning native API, a
+{size, version, original, fn, user} descriptor and a guest address output.
+Register from init or the owning callback on the game thread. On success (0)
+the returned address is callable from guest ARM. The callback borrows a
+snapshot of r0..r3, SP, LR and its entry. RM_GUEST_RETURN publishes only r0.
+RM_GUEST_ORIGINAL invokes the prevalidated recompiled original with the live
+CPU, bypassing the hook chain. Use call_next for ordinary AROUND chaining.
+An unset original, invalid return mode or expired slot yields zero.
+Quiesce guest callers before unloading. Slots are detached on failed init and
+shutdown and not reused (4096 per process). No v17 layout change.
 
 ## 立即可用（不改 v17 的过渡做法）
 
@@ -189,6 +202,17 @@ out->version = RM_CALL_ORIGIN_VERSION。成功返回 0。短结构、未知版�
 - make test-runtime-mod 的 origin 动态库夹具验证嵌套、不同 LR、原函数覆盖 LR、重复 next、
   空值、版本与长度拒绝。Windows 另用 tools/check_host_symbols.py 验证导出。
 
+### Optional native HUD
+
+Resolve `rm_native_hud_add(api, &spec, &handle)` using RmHudAddFn. Pass
+{sizeof(RmHudSpec), RM_HUD_VERSION, draw, user}. Returns 0 on success.
+The callback receives a borrowed RmHudFrame for this overlay frame only.
+Use its drawing functions instead of window widgets. Coordinates are absolute
+display pixels, UVs normalized and colors 0xRRGGBBAA. Texture handles come
+from ui_texture_file/raw. Keep textures alive through the last draw.
+The HUD has no ImGui window, background or input capture. Remove it with
+ui_panel_remove. The versioned callback leaves existing panel layouts intact.
+
 ## PR #9 最新分支补充：active native HLE 回调中的 typed guest call（2026-12-24）
 
 - `native_guest_invoke` 现在允许在**已加载 native mod 的 game-thread HLE 回调**（`g_native_running == NULL` 时）调用
@@ -196,3 +220,19 @@ out->version = RM_CALL_ORIGIN_VERSION。成功返回 0。短结构、未知版�
   在 RM 回调分发过程中仍要求 `g_native_running->native_api == api`，不会用别的 mod 表替代。
 - 多浮点返回 `rm_native_guest_call_fp_ex`（kind F32/F64、count 1..4）与 typed guest call 一同提供；旧 `guest_call`/
   `guest_call_fp` 不变；不改 v17。
+
+### Optional native ARM detour
+
+Resolve `int rm_native_call_arm(const RmHostApi *, RmCallHandle *, const RmArmEntry *)`
+at runtime. Version 1 takes an aligned ARM entry in a live guest allocation.
+Call only from the current native function AROUND callback. The interpreter
+uses the live CPU, including VFP registers, stack and LR, with r0..r3 from
+the current arguments. It restores PC/LR/SP and forwards r0 as the result.
+Guest code must obey AAPCS and keep its allocation alive. As for any AROUND
+callback, invoke call_next explicitly to continue or on failure (-1).
+This does not change any host table. The headless fixture checks return,
+stack, LR, invalid handles, alignment, version, size, overflow and freed blocks.
+
+Hook context and native attribution are per-thread. Nested synchronous guest
+calls descend from the executing guest CPU to avoid aliasing an outer scratch
+stack. This does not make shared mod state or Lua runtimes thread-safe.

@@ -37,7 +37,7 @@ Ultimate**(Switch, 버전 1.4.0)를 실행하며, 이름에 **XX**가 들어간 
 Hunter XX**도 실행할 수 있게 하려는 계획 때문입니다. MHXX 지원은 아직 제공되지 않으며 추후 계획입니다.
 
 게임의 32비트 ARM 코드를 C로 정적 리컴파일해 호스트 런타임에서 실행합니다. Switch 시스템 서비스와 NVN 그래픽 API는
-Windows, Linux, Android, HarmonyOS 휴대폰에서 다시 구현했으며 렌더링에는 Vulkan을 사용합니다. 현재 Windows, Linux, Android, HarmonyOS 휴대폰을 지원하며, **HarmonyOS PC는 연구 중**이고 아직 지원되지 않습니다.
+Windows, Linux, Android, HarmonyOS 휴대폰에서 다시 구현했으며 렌더링에는 Vulkan을 사용합니다. 현재 Windows, Linux, Android, HarmonyOS 휴대폰을 지원하며, **HarmonyOS PC(2in1 / x86_64) 지원**: `PLATFORM=ohos-x86_64`(`ohos/ohos-x86_64.mk`)로 빌드하며 키보드/마우스와 창 모드 2in1을 지원합니다. [HarmonyOS](#harmonyos) 참고.
 
 > **게임 파일은 포함되어 있지 않습니다.** 본인의 Switch에서 직접 덤프한 게임 사본이 필요합니다. 이 프로젝트는 덤프
 > 방법을 설명하지 않으며, 게임 파일이나 키, 또는 그 링크를 제공하지 않습니다.
@@ -80,7 +80,7 @@ Windows, Linux, Android, HarmonyOS 휴대폰에서 다시 구현했으며 렌더
 - GPU: 2016년 이후 출시된 GPU(Vulkan 1.2 지원 필요), VRAM 1GB 이상
 - RAM: 4GB
 - Android(실험적): Android 10 이상, Vulkan 1.1을 지원하는 64비트 ARM 기기. 컨트롤러 또는 화면 터치 조작과 함께 사용합니다. [Android](#android), [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) 참고.
-- HarmonyOS 휴대폰: Vulkan 1.1을 지원하는 64비트 ARM HarmonyOS NEXT 휴대폰. 컨트롤러 또는 화면 터치 조작을 사용합니다. OHOS 포트는 `ohos/`에 있으며 [HarmonyOS](#harmonyos)를 참고하세요. **HarmonyOS PC는 연구 중이며 아직 지원되지 않습니다.**
+- HarmonyOS 휴대폰: Vulkan 1.1을 지원하는 64비트 ARM HarmonyOS NEXT 휴대폰. 컨트롤러 또는 화면 터치 조작을 사용합니다. OHOS 포트는 `ohos/`에 있으며 [HarmonyOS](#harmonyos)를 참고하세요. **HarmonyOS PC(2in1 / x86_64) 지원**: `PLATFORM=ohos-x86_64`(`ohos/ohos-x86_64.mk`)로 빌드하며 키보드/마우스와 창 모드 2in1을 지원합니다. [HarmonyOS](#harmonyos) 참고.
 - Monster Hunter Generations Ultimate 버전 1.4.0의 게임 파일. Switch나 Ryujinx에서 패치가 적용된 상태로 추출할 수 있습니다.
     - (타이틀 ID `0100770008DD8000`, `main` 실행 파일의 빌드 ID가 `FB08F1D20FD1204F`로 시작)
  
@@ -193,7 +193,7 @@ Switch의 기존 세이브를 가져오려면 `system`과 `system_backup` 파일
 빌드는 우리 netdisk를 통해 배포합니다(HarmonyOS 휴대폰 빌드는 OHOS 툴체인으로 소스에서 빌드할 수도 있습니다).
 게임 파일(`exefs`, `romfs`)은 여전히 직접 준비해야 합니다.
 
-**HarmonyOS PC는 연구 중**이며 아직 지원되지 않습니다. 현재 저장소에는 HarmonyOS PC용 빌드나 설치 방법이 없습니다.
+**HarmonyOS PC(2in1 / x86_64) 지원**: `make PLATFORM=ohos-x86_64`(`ohos/ohos-x86_64.mk`)로 x86_64 `libmhgucore.so`를 빌드하며 `ohos/mhgu-hap` NAPI 모듈이 로드합니다. HAP의 `deviceTypes`에 `2in1`이 포함되어 2in1 기기/PC 에뮬레이터에서 창 모드와 키보드/마우스로 동작합니다. 휴대폰은 기존대로 `PLATFORM=ohos`(arm64)입니다. 빌드/서명 절차는 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)와 `ohos/ohos-x86_64.mk` 참고; 휴대폰과 마찬가지로 이 저장소/GitHub Releases에는 PC 빌드 산출물이 없으므로 소스에서 빌드해야 합니다.
 
 ## 조작
 

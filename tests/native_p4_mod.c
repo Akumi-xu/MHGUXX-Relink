@@ -1,5 +1,6 @@
 // P4.3 native ABI v9 probe mod: keybind rows, RomFS read, TCP/UDP loopback, HUD panel, input snapshot.
 #include "mod_native.h"
+#include "mod_native_scoped.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -78,15 +79,30 @@ static int test_fp_result(const RmHostApi *api) {
 
 static int g_frame_done;
 
+static int hud_handle;
+static void on_hud(const RmHostApi *api, void *user, const RmHudFrame *frame) {
+    if (user == &hud_handle && frame->width == 960 && frame->height == 540 && frame->menu_open) {
+        frame->image(3, 0, 0, 20, 40, 0.25f, 0, 0.75f, 1, 0x01020304);
+        api->ui_panel_remove(api, hud_handle);
+    }
+}
 static void on_panel(const RmHostApi *api, void *user) {
     (void)user;
     api->ui_text(api, "native hud");
     api->ui_progress(0, 0, 100, 8, 0.5f, 0x50D070FFu, 0x223344FFu);
 }
 
+static int panel_test_hud, panel_test_page;
 static void on_page(const RmHostApi *api, void *user) {
     (void)user;
-    api->ui_text(api, "native page");
+#ifdef _WIN32
+    RmNativePanelFocusV1 focus = (RmNativePanelFocusV1)GetProcAddress(GetModuleHandleW(NULL), "rm_native_panel_focus_v1");
+#else
+    RmNativePanelFocusV1 focus = (RmNativePanelFocusV1)dlsym(RTLD_DEFAULT, "rm_native_panel_focus_v1");
+#endif
+    int ok = focus && focus(api, panel_test_page, 0) &&
+             !focus(api, panel_test_hud, 1) && focus(api, panel_test_page, 1);
+    api->ui_text(api, ok ? "native page" : "panel focus failed");
 }
 
 static void on_frame(const RmHostApi *api, void *user, const char *name, double dt) {
@@ -183,6 +199,21 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     // v13: full-page view + save transaction
     int pg = 0;
     if (api->ui_page_add(api, "P4 Page", on_page, NULL, &pg) != 0) return 20;
+#ifdef _WIN32
+    RmHudAddFn add = (RmHudAddFn)GetProcAddress(GetModuleHandleW(NULL), "rm_native_hud_add");
+#else
+    RmHudAddFn add = (RmHudAddFn)dlsym(RTLD_DEFAULT, "rm_native_hud_add");
+#endif
+    RmHudSpec hud = {sizeof hud, RM_HUD_VERSION, on_hud, &hud_handle};
+    if (!add || !add(api, NULL, &hud_handle) || !add(api, &hud, NULL)) return 50;
+    hud.version++;
+    if (!add(api, &hud, &hud_handle)) return 51;
+    hud.version--; hud.size--;
+    if (!add(api, &hud, &hud_handle)) return 52;
+    hud.size++;
+    if (add(api, &hud, &hud_handle)) return 53;
+    panel_test_hud = hp;
+    panel_test_page = pg;
     if (api->save_tx_begin(api) != 0 || api->save_tx_status(api) != 0) return 31;
     if (api->save_tx_write(api, "save_0/native-tx.txt", "ntx", 3) != 0) return 32;
     if (api->save_tx_status(api) != 1) return 33;

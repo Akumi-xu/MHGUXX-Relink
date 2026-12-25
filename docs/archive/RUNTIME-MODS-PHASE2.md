@@ -1,13 +1,13 @@
 # Runtime Mods — Phase 2（进行中）
 
-> 权威进度总表见 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)。Phase 1 的功能与可自动化验证已闭环；本文件记录 Phase 2 的落地状态。
+> 权威进度总表见 [`RUNTIME-MODS-STATUS.md`](../RUNTIME-MODS-STATUS.md)。Phase 1 的功能与可自动化验证已闭环；本文件记录 Phase 2 的落地状态。
 
 ## 1. WASM（`kind=wasm`）桌面 MVP — 已落地
 
 - **运行时**：WAMR 2.3.0（`third_party/wamr/`，Apache-2.0；`core/` + `build-scripts/` + `product-mini/platforms/linux/` + vendored `core/deps/asmjit`，离线构建）；`make` 自动 CMake 构建 `obj/wamr-build/libiwasm.a`；**Fast-JIT 默认启用**（eager，`WAMR_BUILD_FAST_JIT=1, WAMR_BUILD_LAZY_JIT=0`；`RM_WASM_INTERP=1` 可强制解释器）。
   - 真实游戏三个坑（已解）：① WAMR 的 SIGSEGV 硬件边界检查处理器会替换游戏自己的 bounds-check 处理器，导致 `game.update` 钩子后游戏挂起 → 构建加 `WAMR_DISABLE_HW_BOUND_CHECK=1, WAMR_DISABLE_STACK_HW_BOUND_CHECK=1`；② 游戏进程里 `pthread_create` 对 128KiB 显式栈返回 EINVAL（普通进程正常）→ `APP_THREAD_STACK_SIZE_DEFAULT=1048576`（1MiB）；③ WAMR 懒编译线程失败 → eager 编译。
 - **加载/生命周期**：manifest `kind = wasm` + `wasm = <file>.wasm`；`rmod_init() -> i32`（0 成功）；与 Lua/native 共用依赖/加载顺序/错误隔离/管理 UI/冲突/崩溃归属（native 25 不适用于 wasm；wasm trap 由 host 捕获并计入 mod 错误，3 次禁用）。WASM 输入缓冲区保留到 unload（WAMR 的导出名指向原缓冲区；提前 free 会导致真实游戏里 export 查找失败——已修复）。回调执行线程调用 `wasm_runtime_init_thread_env()`（真实游戏事件线程修复）。
-- **Guest ABI**：import 模块 `rm`，导出 `rmod_init`、hook 回调 `fn(i32 call_id)`、event 回调 `fn(i32 kind)`（1=`host.frame`，2=`host.settings_save`，3=`game.update`，4=`game.hit`，5=`game.monster.apply`，6=`game.monster.aggro`，7=`game.reaction.rank`，8=`game.net.action`，9=`game.equip.lookup`）、action 回调 `fn()`。头文件 [`sdk/runtime-mod/wasm/rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h)。
+- **Guest ABI**：import 模块 `rm`，导出 `rmod_init`、hook 回调 `fn(i32 call_id)`、event 回调 `fn(i32 kind)`（1=`host.frame`，2=`host.settings_save`，3=`game.update`，4=`game.hit`，5=`game.monster.apply`，6=`game.monster.aggro`，7=`game.reaction.rank`，8=`game.net.action`，9=`game.equip.lookup`）、action 回调 `fn()`。头文件 [`sdk/runtime-mod/wasm/rmod_wasm.h`](../../sdk/runtime-mod/wasm/rmod_wasm.h)。
   - Imports：`rm_log`、`rm_notify`、`rm_setting_bool/int/text/float/choice/action`、`rm_config_get_bool/int/text/float`、`rm_hook_add/remove/add_addr`、`rm_event_add/remove`、`rm_call_arg/set_arg/result/set_result/next/skip`、`rm_guest_read_bytes/write_bytes`、`rm_guest_call`、`rm_guest_scan`、`rm_game_base`、`rm_mod_version`、`rm_patch_add/remove`、`rm_mod_loaded`、`rm_point_addr`。设置文本/浮点/选项/动作与 Lua/native 共用 F1 行/持久化；`rm_setting_choice` 选项串用 `|` 分隔；`rm_patch_add` 与数据/代码补丁同一托管层（冲突/恢复/回滚一致）；`rm_guest_call` 只在钩子/事件/动作的游戏线程回调内有效。
   - 宿主实现：`runtime/runtime_mod_wasm.c`（WAMR embedding + raw native imports），核心集成在 `runtime_mod.c`（`is_wasm` 分支、wasm hooks/events/call helpers）。
 - **locale 键（B v4 + WASM）**：`RmHostApi v4` 新增 `setting_locale(api, id, label_key, help_key)`；WASM import `rm_setting_locale(id, label_key, help_key)`；与 Lua 的 `label_key`/`help_key` 共用 `locales/<lang>.ini` 与 F1 本地化（`rm_ui_rows(page, language)` 已验证 zh：WASM `label.note=中文注释`、native `native.flag=原生开关`）。`native-test` 与 `wasm-test` 各加 locale 断言（268 checks）。

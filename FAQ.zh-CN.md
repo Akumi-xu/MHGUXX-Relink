@@ -35,7 +35,7 @@ Android 和鸿蒙手机版带有默认开启的屏幕触控操作：移动摇杆
 
 ## 支持鸿蒙手机吗？鸿蒙 PC 呢？
 
-**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置、云存档（MHGU CLOUD：WebDAV 备份/恢复、存档转换和存档后自动上传提示）、模组以及 Android 端的 UI 工作由两端共用或已对齐。编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)、[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。本仓库和 GitHub Releases 不发布编译产物：Windows、Linux、Android 和鸿蒙手机版通过我们的网盘发布（鸿蒙手机版也可以用 OHOS 工具链从源码构建），仍然需要你自己的 `exefs`、`romfs` 游戏文件。**鸿蒙 PC 正在研究中，暂不支持。**
+**鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置、云存档（MHGU CLOUD：WebDAV 备份/恢复、存档转换和存档后自动上传提示）、模组以及 Android 端的 UI 工作由两端共用或已对齐。编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md)、[docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。本仓库和 GitHub Releases 不发布编译产物：Windows、Linux、Android 和鸿蒙手机版通过我们的网盘发布（鸿蒙手机版也可以用 OHOS 工具链从源码构建），仍然需要你自己的 `exefs`、`romfs` 游戏文件。**鸿蒙 PC（2in1 / x86_64）已支持**：`make PLATFORM=ohos-x86_64`（`ohos/ohos-x86_64.mk`），2in1 窗口化 + 键盘/鼠标；手机仍用 `PLATFORM=ohos`。
 
 ## 我能和使用模拟器的好友一起玩吗？
 

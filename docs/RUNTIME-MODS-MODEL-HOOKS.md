@@ -33,7 +33,7 @@
    - 恢复时机：BEFORE 可临时改矩阵/顶点（后续阶段）；宿主在 AFTER 后恢复原始副本，或文档约定“临时修改只允许在 BEFORE→AFTER 间、由 AFTER 恢复”；首版只读，不写。
    - 安全：只读 `kernel_mapped` 校验；矩阵/顶点尺寸上限；回调轻量（渲染线程）；不阻塞/不做 IO。
 3. **M5c 顶点/索引缓冲**
-   - 只读：暴露 VB/IB guest/host 地址、大小、stride/format、count、index type；在 `after_draw` 后释放/失效。写回/上传（dirty 标记、GPU buffer 同步）后续阶段，需 Vulkan 后端配合。
+   - 只读：暴露 VB/IB guest/host 地址、大小、stride/format、count、index type；在 `after_draw` 后释放/失效。**安全同字节写回已验证**（`rm.guest_write_bytes` 写回同一 16B 再读一致，run62/63）；修改数据内容/dirty 上传/GPU buffer 同步后续阶段，需 Vulkan 后端配合。
 4. **M5d 独立武器模型**
    - 先“映射/克隆现有模型”（content 的 `patches`/lookup 数据替换模型指针）；自定义网格/骨骼资源需模型格式与 archive/资源加载器支持，工作量大，放最后；与 M4 名称/图标/数值一起走真实 save 验证。
 
@@ -63,7 +63,7 @@
     （run63）；未做改变数据的写入（避免破坏画面），但读写通道均已实机走通。
   - 说明：`rm.nvn_draws` 只有 16 条；模型 draw 在录制早期，若一帧 draw 很多可在更早/更频繁的 `game.update` 轮询或按需扩大环。
 - 无头 `test_nvn_draw_api`：宿主 `rm_nvn_draw_note` 两次后 `rm.nvn_draw`/`rm.nvn_draws(16)` 字段与环形顺序断言 →
-  **586 checks**（LuaJIT/5.4）、valgrind **506/0**。探针 `scripts/real/mods/nvn-read/`。
+  **647 checks**（LuaJIT/5.4）、valgrind **567/0**。探针 `scripts/real/mods/nvn-read/`。
 
 ## 目标轮 19：`game.model.stage_draw` 独立实机验证（run64）
 

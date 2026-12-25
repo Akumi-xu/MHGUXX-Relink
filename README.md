@@ -34,7 +34,7 @@
 
 **怪物猎人**（Nintendo Switch）的原生重编译运行时。目前运行 **Monster Hunter Generations Ultimate**（Switch，1.4.0 版）；名字里的 **XX** 是因为后续计划扩展运行时，让它也能运行 Switch 的 **Monster Hunter XX**。MHXX 支持尚未加入，属于后续计划。
 
-游戏原本的 32 位 ARM 代码被静态重编译为 C 代码并运行在宿主运行时之上。Switch 的系统服务和 NVN 图形 API 在 Windows、Linux、Android 和鸿蒙手机上重新实现，渲染使用 Vulkan。**鸿蒙 PC 正在研究中**，暂不支持。
+游戏原本的 32 位 ARM 代码被静态重编译为 C 代码并运行在宿主运行时之上。Switch 的系统服务和 NVN 图形 API 在 Windows、Linux、Android 和鸿蒙手机上重新实现，渲染使用 Vulkan。**鸿蒙 PC（2in1 / x86_64）已支持**：通过 `PLATFORM=ohos-x86_64` 构建（`ohos/ohos-x86_64.mk`），支持键盘/鼠标与窗口化 2in1；见 [HarmonyOS](#harmonyos)。
 
 > **本项目不包含任何游戏文件**。你需要自己的游戏副本，从你自己的 Switch 中导出。本项目不讲解如何导出，也不提供游戏文件、密钥或指向它们的链接。
 
@@ -76,7 +76,7 @@
 - GPU：2016 年及以后的任意 GPU（需要支持 Vulkan 1.2），且至少 1GB 显存
 - 内存：4GB
 - Android（实验性）：Android 10 及以上、支持 Vulkan 1.1 的 64 位 ARM 设备；可以用手柄，也可以用屏幕触控。参见 [Android](#android)。
-- 鸿蒙手机：支持 Vulkan 1.1 的 64 位 ARM 鸿蒙（HarmonyOS NEXT）手机；可以用手柄，也可以用屏幕触控。OHOS 移植位于 `ohos/`；参见 [鸿蒙](#harmonyos)。**鸿蒙 PC 正在研究中，暂不支持。**
+- 鸿蒙手机：支持 Vulkan 1.1 的 64 位 ARM 鸿蒙（HarmonyOS NEXT）手机；可以用手柄，也可以用屏幕触控。OHOS 移植位于 `ohos/`；参见 [鸿蒙](#harmonyos)。**鸿蒙 PC（2in1 / x86_64）已支持**：通过 `PLATFORM=ohos-x86_64` 构建（`ohos/ohos-x86_64.mk`），支持键盘/鼠标与窗口化 2in1；见 [鸿蒙](#harmonyos)。
 - 怪物猎人 XX 超究极版 1.4.0 版的游戏文件。你可以从你的 Switch 或 Ryujinx 中提取已预先打好更新补丁的文件。
     - （Title ID `0100770008DD8000`，`main` 可执行文件的 build ID 以 `FB08F1D20FD1204F` 开头）
  
@@ -169,7 +169,7 @@
 
 **鸿蒙手机已支持**：通过 `ohos/` 中的 OHOS 移植，同一套运行时编译为 `libmhgucore.so`（`make PLATFORM=ohos`），由 `ohos/mhgu-hap` 的原生 HAP 启动器启动（包名 `com.mhgu.relink.ohos`）。触控操作、设置菜单、云存档、模组以及 Android 端的布局/UI 工作由两端共用或已对齐；编译、签名、安装步骤与真机验证记录见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md)、[ohos/docs/PORT-VALIDATION.md](ohos/docs/PORT-VALIDATION.md) 与 [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md)。本仓库和 GitHub Releases 不发布编译产物：Windows、Linux、Android 和鸿蒙手机版通过我们的网盘发布（鸿蒙手机版也可以用 OHOS 工具链从源码构建）。仍然需要你自己的 `exefs`、`romfs` 游戏文件。
 
-**鸿蒙 PC 正在研究中**，暂不支持；目前仓库里没有鸿蒙 PC 的构建或安装方式。
+**鸿蒙 PC（2in1 / x86_64）已支持**：使用 `make PLATFORM=ohos-x86_64`（`ohos/ohos-x86_64.mk`）构建 x86_64 版 `libmhgucore.so`，由 `ohos/mhgu-hap` 的 NAPI 模块加载；HAP 的 `deviceTypes` 含 `2in1`，在 2in1 设备/PC 模拟器上以窗口化方式运行并支持键盘/鼠标。手机仍用 `PLATFORM=ohos`（arm64）。构建/签名步骤见 [docs/PORT-OHOS-MIGRATION.md](docs/PORT-OHOS-MIGRATION.md) 与 `ohos/ohos-x86_64.mk`；与手机版一样，本仓库和 GitHub Releases 不发布 PC 编译产物，需自行从源码构建。
 
 ## 操作
 

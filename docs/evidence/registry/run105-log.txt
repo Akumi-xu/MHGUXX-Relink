@@ -1,0 +1,20 @@
+[23:55:33.029] [mods] runtime mod regdemo: romfs /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/regdemo/romfs
+[23:55:33.041] [rm:regdemo] mhgu: gauge HUD panel for regdemo:valor_ls handle=1
+[23:55:33.041] [rm:regdemo] mhgu: finalized: 1 weapon(s), 1 style(s), 1 setting(s), 0 hud(s), 0 metadata entries
+[23:55:33.046] [mods] runtime mod regdemo: romfs /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/regdemo/romfs
+[23:55:53.267] [rm:regdemo] regdemo: before equip kind=14 id=0x67 style=0
+[23:55:53.267] [rm:regdemo] content: equipped 注册测试太刀 (id 0x7f31) on hunter kind 14 base id 103
+[23:55:53.267] [rm:regdemo] regdemo: equip ok=true
+[23:55:53.267] [rm:regdemo] mhgu: style regdemo:valor_ls activated on weapon regdemo:rune_ls (record=0x199b210c base style 0 -> 5)
+[23:55:53.267] [rm:regdemo] regdemo: style on_equip weapon=regdemo:rune_ls
+[23:55:53.267] [rm:regdemo] regdemo: style frame readback style=5 (expected 5=valor)
+[23:55:53.297] [rm:regdemo] content: custom stats level rows at 876 count 3 for kind 14
+[23:55:53.297] [rm:regdemo] content: cloned base weapon kind=14 -> mod id 0x7f31 layout=direct data=0x5771e80
+[23:55:54.433] [rm:regdemo] mhgu: style regdemo:valor_ls deactivated (base style 5 restored)
+[23:55:55.100] [rm:regdemo] mhgu: style regdemo:valor_ls activated on weapon regdemo:rune_ls (record=0x199b210c base style 0 -> 5)
+[23:55:55.100] [rm:regdemo] regdemo: style on_equip weapon=regdemo:rune_ls
+[23:55:55.598] [rm] conflict: AROUND short-circuit at game.equip.icon_set by regdemo: remaining handlers/original skipped
+[23:56:23.821] [rm:regdemo] regdemo: unequip requested (style patch removing)
+[23:56:23.821] [rm:regdemo] regdemo: style on_unequip
+[23:56:23.821] [rm:regdemo] mhgu: style regdemo:valor_ls deactivated (base style 5 restored)
+[23:56:23.854] [rm:regdemo] regdemo: after unequip style=0 id=0x67 (expected style 0=guild, id 0x67)

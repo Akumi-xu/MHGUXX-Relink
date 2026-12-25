@@ -382,7 +382,8 @@ Pointer=0                 ; feed the engine's (dormant) pointer block: experimen
 Log=0                     ; one line per frame (env MHGU_ACTION_LOG=1); env MHGU_ACTIONS=0|1 overrides Enable
 
 [Actions.Pad]             ; pad:south east west north (positions), lshoulder rshoulder ltrigger rtrigger lstick rstick
-Dodge   = pad:north       ;   dpup dpdown dpleft dpright start back
+Dodge   = pad:north       ;   dpup dpdown dpleft dpright start back, guide touchpad rpaddle1 lpaddle1 rpaddle2
+                          ;   lpaddle2 misc1..misc6, or pad:#N (SDL_GamepadButton index): the extra buttons work here only
 ItemUse = pad:east | pad:lshoulder+pad:rtrigger     ; up to 3 alternatives, '+' for a chord of up to 3 inputs
 AttackA = None            ; None: unbound on purpose (an action not listed keeps what Tier 0 gives it)
 
@@ -559,7 +560,7 @@ smithy, equipment box, item box, shop, map, options: hover there is unknown (the
 * **Weapon out / away flag**: `MHGU_PLSNAP` snapshots of the player (0x3800 bytes, 20 updates each) in 12 phases of a Hammer
   hunt (quest 101): sheathed idle / walk / roll, drawn idle / roll / X attack / A attack / walk, sheathed again. Exactly
   three bytes are constant in every sheathed snapshot and constant and different in every drawn one: `+0x4B5` (0 / 5),
-  **`+0x114C` (0 / 1)** and `+0x120E`. `act_st:act_no` (`+0x2506/0x250A`) is not usable: idle is 1:0 and a roll 1:x in both.
+  **`+0x114C` (0 / 1)** and `+0x120E`. `act_st:act_no` (`+0x2567/0x250A`) is not usable: idle is 1:0 and a roll 1:x in both.
 * **Golden in the game** (`Enable=1 ManageMenus=1`, no bindings, scripted A B X Y L R ZL ZR D-pad Plus Minus L3 R3, quest
   101): 3170 frames (408 with input), the word given to both translators equals the one that comes out in every frame;
   1293 frames built as weapon out, 609 as weapon away, 53 as town.

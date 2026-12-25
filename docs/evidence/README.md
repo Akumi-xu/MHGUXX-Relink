@@ -1,0 +1,17 @@
+# 实机证据索引
+
+| 目录/文件 | 对应功能 | 关键结论 |
+| --- | --- | --- |
+| `m4-3/custom-icon-checker-detail-run96.png` | M4-3 图标（详情弹窗） | `content.register_weapon{icon=...}` 后详情显示 checker 图标 + 图标测试大剑 LV3/777/+88/25%/2 孔 |
+| `m4-3/custom-icon-detail-and-overview-run98.png` | M4-3 图标（详情+大预览/右侧列表） | 右侧装备详情列表第一行同样 checker |
+| `m4-3/custom-icon-party-list-run90.png` | 队伍列表图标 | 绑定 `icon_set` atlas4 group6/part2 生效（run90 用户确认）；装备详情另由 `status_weapon_details` group17/2 控制 |
+| `m4-3/fc4fb58-gs-to-class1-remap-no-visible-change.png` | 已排除路径 | 仅改 `f_c4fb58`/图集 rect 不改可见装备图标 |
+| `m4-3/ls-visible-icon-baseline.png`、`gs-visible-icon-baseline.png` | 原生图标基线 | 可见图标随 class 变化（LS 粉太刀 ↔ GS 白大剑） |
+| `registry/run99-style-readback.txt` | 原生风格字节 | `record+0x4d9` 0→3 写回读 3 |
+| `registry/run105-regdemo-exact.png`、`run105-log.txt` | 注册层（精确 `examples/regdemo`） | 名称/数值/图标/风格 0→5→0/恢复；`gauge` 面板创建但 `shot` 不含 overlay |
+| `registry/run106-claims-smoke.txt` | 宿主内容 ID 占号 | 加 `RmClaim` 后 regdemo 正常 finalize/equip/style/clone |
+| `registry/run107-*`/`run108-*` | 存档获取闭环 | manifest → `save_custom_weapon.py --manifest` → 读档 `local piece id=0x7f31`（无运行时 equip）、风格 5、详情显示自定义图标/数值 |
+| `p2/run115-hub-save-loaded.png` | 标题→角色选择→据点（无 quickhunt） | 存档副本进入 Soaratorium 据点，角色预览/场上为自定义太刀 `0x7f31`；为 P2 商店/工房/装备箱 UI 测试铺路 |
+
+> 截图与日志来自本机真实游戏 + 存档副本（`.work/p5-real/`，`MHGU_SAVE_DIR` 指向副本）；证据副本在本目录，原始素材不随仓库发布。
+> 早期 run34–run88 的路径/结论见 `docs/RUNTIME-MODS-STATUS.md` 与 `docs/RUNTIME-MODS-M4-M5-REAL-PLAN.md`。

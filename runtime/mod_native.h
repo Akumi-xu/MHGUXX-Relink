@@ -65,6 +65,11 @@ extern "C" {
 typedef struct RmCallHandle RmCallHandle;
 typedef struct RmHostApi RmHostApi;
 
+// Optional rm_native_call_arm: synchronous ARM entry in an AROUND hook.
+#define RM_ARM_ENTRY_VERSION 1u
+typedef struct { uint32_t size, version, entry; } RmArmEntry;
+typedef int (*RmCallArmFn)(const RmHostApi *, RmCallHandle *, const RmArmEntry *);
+
 // Optional host export. Resolve "rm_native_call_origin" dynamically.
 // Initialize size and version before calling. Only valid for the current
 // native hook. entry_lr is raw guest r14 (not necessarily a call site).
@@ -115,6 +120,21 @@ typedef int (*RmF64SetFn)(const RmHostApi *, RmCallHandle *, const RmF64 *);
 typedef void (*RmEventFn)(const RmHostApi *api, void *user, const char *name, double dt);
 // Optional host export rm_native_guest_call_ex. Non-variadic AAPCS-VFP
 // scalars in declaration order. Guest pointers are 32-bit guest addresses.
+// Optional rm_native_guest_callback_add. Register on the game thread.
+// Returning RM_GUEST_ORIGINAL delegates with the unmodified guest CPU.
+#define RM_GUEST_CALLBACK_VERSION 1u
+enum { RM_GUEST_RETURN = 0, RM_GUEST_ORIGINAL = 1 };
+typedef struct {
+    uint32_t size, version, entry, sp, lr, r[4];
+} RmGuestFrame;
+typedef int (*RmGuestCallbackFn)(const RmHostApi *, void *, RmGuestFrame *);
+typedef struct {
+    uint32_t size, version, original;
+    RmGuestCallbackFn fn;
+    void *user;
+} RmGuestCallback;
+typedef int (*RmGuestCallbackAddFn)(const RmHostApi *, const RmGuestCallback *, uint32_t *entry);
+
 enum { RM_GUEST_U32 = 1, RM_GUEST_F32 = 2, RM_GUEST_F64 = 3 };
 #define RM_GUEST_ARG_MAX 32u
 typedef struct {
@@ -137,6 +157,25 @@ typedef struct {
 typedef int (*RmGuestCallFpExFn)(const RmHostApi *, RmGuestCall *, RmGuestFpResult *);
 
 // Action row callback (F1 confirm on a setting_action row).
+// Optional rm_native_hud_add. Borrowed only during the callback. Screen pixels,
+// normalized UVs, colors packed as 0xRRGGBBAA (the same as ui_rect).
+#define RM_HUD_VERSION 1u
+typedef struct RmHudFrame {
+    uint32_t size, version;
+    float width, height;
+    int menu_open;
+    void (*image)(int texture, float x, float y, float x2, float y2,
+                  float u, float v, float u2, float v2, uint32_t color);
+    void (*rect)(float x, float y, float x2, float y2, uint32_t color, float rounding);
+    void (*circle)(float x, float y, float radius, uint32_t color);
+    void (*triangle)(float x, float y, float x2, float y2, float x3, float y3, uint32_t color);
+    void (*text)(float x, float y, float pixels, uint32_t color, const char *utf8);
+    void (*measure)(float pixels, const char *utf8, float *width, float *height);
+} RmHudFrame;
+typedef void (*RmHudFn)(const RmHostApi *, void *, const RmHudFrame *);
+typedef struct { uint32_t size, version; RmHudFn draw; void *user; } RmHudSpec;
+typedef int (*RmHudAddFn)(const RmHostApi *, const RmHudSpec *, int *handle);
+
 typedef void (*RmActionFn)(const RmHostApi *api, void *user);
 
 struct RmHostApi {

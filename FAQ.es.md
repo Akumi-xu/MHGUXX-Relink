@@ -59,8 +59,7 @@ lado Android se comparten o están alineados con Android. Pasos de compilación,
 [docs/PARITY-ANDROID-OHOS.md](docs/PARITY-ANDROID-OHOS.md). No se publican builds compiladas en este repositorio ni en
 GitHub Releases: las builds para Windows, Linux, Android y teléfonos HarmonyOS se distribuyen mediante nuestro netdisk
 (las de teléfonos HarmonyOS también se pueden compilar desde el código fuente con la cadena de herramientas OHOS), y
-sigues necesitando tus propios archivos `exefs`/`romfs`. **HarmonyOS PC está en investigación y todavía no es
-compatible.**
+sigues necesitando tus propios archivos `exefs`/`romfs`. **HarmonyOS PC (2in1 / x86_64) es compatible**: `make PLATFORM=ohos-x86_64` (`ohos/ohos-x86_64.mk`), modo ventana 2in1 con teclado/ratón; los teléfonos siguen con `PLATFORM=ohos`.
 
 ## ¿Puedo jugar con amigos que usan un emulador?
 
