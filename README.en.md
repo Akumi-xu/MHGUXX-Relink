@@ -86,7 +86,7 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 
 ## Installation
 
-**This repository is source only.** Official releases (Windows, Linux, Android and HarmonyOS phones) are distributed through our **netdisk** — netdisk reshares support the project's development costs; see our community post or ask the maintainers for the download address. **Preview (pre-release) builds, such as `0.25.0-preview`, may be published directly on GitHub Releases** with source and buildable artifacts (e.g. Linux archive, Windows package, Android APK; see the release assets). The repository itself does not host game files or build products. You can also [build from source](#building-from-source).
+**This repository is source only.** Official releases (Windows, Linux, Android and HarmonyOS phones) are distributed through our **netdisk** — netdisk reshares support the project's development costs; see our community post or ask the maintainers for the download address. **Preview (pre-release) builds, such as `0.26.0-preview`, may be published directly on GitHub Releases** with source and buildable artifacts (e.g. Linux archive, Windows package, Android APK; see the release assets). The repository itself does not host game files or build products. You can also [build from source](#building-from-source).
 
 You need the `exefs` and `romfs` folders from Monster Hunter Generations Ultimate 1.4.0. If you are coming from Ryujinx, you can right-click the game (make sure the 1.4.0 title update is applied), and Extract the game files with the patches pre-applied. Similar functionality also exists in Yuzu, or you can use other tools to extract the game files.
 

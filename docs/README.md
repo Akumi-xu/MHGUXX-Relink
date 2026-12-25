@@ -10,7 +10,7 @@
 | --- | --- |
 | [README.md](../README.md)（及 `README.en/zh-CN/...`） | 项目介绍、平台支持、构建/安装、鸿蒙/HarmonyOS、**Runtime Mods（RM API）总览** |
 | [FAQ.md](../FAQ.md)（多语言 `FAQ.*.md`） | 常见问题（含鸿蒙手机/PC、模组、存档等） |
-| [RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md) | **0.25.0-preview 预览版发布说明**：内容/验证/发布资产/升级注意/已知边界 |
+| [RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md) | **0.26.0-preview 预览版发布说明（第二版）**：相对 0.25 新增/验证/发布资产/升级注意/已知边界（0.25 为上一版） |
 | [P2-HELP-WANTED.md](P2-HELP-WANTED.md) | **预览版待补全的困境 / 欢迎 PR 帮忙**：原生 UI、风格/狩技引擎、内容表、音频、平台打包、generated 重生成、PR 约定 |
 | [STATUS.md](STATUS.md) | 上游移植状态与工作笔记（引擎/图形/系统服务/已知问题；随上游同步） |
 | [PORT-OHOS-MIGRATION.md](PORT-OHOS-MIGRATION.md) | OHOS（HarmonyOS 手机 arm64 与 PC x86_64/2in1）构建/签名/安装/验证 |
@@ -89,7 +89,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 - **PR #22 合并（native 接口发现 + guest arena 统计）**：`rm_native_query_interface`（native provider 导出 `rmod_query_interface`，查询只读接口表并校验 ABI/size）与 `rm_native_guest_arena_stats`（RM arena live/reusable 快照）；修复 guest arena metadata 增长/split/coalesce 记账；导出清单 **30→32 项**，v17/v13 表不变；`tests/test_runtime_mod.c` 新增 arena/接口测试；**816 checks 双后端 / leak 736/0**；PR 文档并入 `RUNTIME-MODS-API.md §9`（不保留单独 `NATIVE-MOD-RESOURCES.md`）。
 - **全平台 drop-in 模组（2026-12-25 master）**：取消 mandatory `enabled.txt`：`runtime_mods/<id>/` 放入即自动加载（Windows/Linux/Android/OHOS 一致）；`enabled.txt` 可选，仅 `# off: <id>` 停用/纯 id 行排序；**删除模组文件夹即卸载**，残留行自动忽略不报错，F1 开关重写时顺带清理；`gu-levels 0.9.4` 在 Linux（run175）与 Windows 版+Wine 11.23（run174，`kind=wasm`、Frontier registry 543/7513、GU skills ready）实机加载成功；测试当时 785/705，当前基线见上 **816/736**。
 - **统一模组面板 / 依赖管理 / 模组清单（2026-12-25 master）**：F1 → 模组 → **运行时模组** 升级为统一配置面板：已安装模组清单（含未启用/失败）、`author/description/homepage/license` 清单元数据、每个依赖的实时状态（`ok/missing/disabled/need x found y/not installed/CONFLICT ACTIVE/clear`）、实际加载顺序、**按 mod 分组汇总全部 `rm.setting_*` 设置**、冲突与错误；`rmod_list.py [--json] [--check]` 离线输出清单/依赖状态/加载顺序/问题；`rmod_new.py --author/--description`；`mod.ini.example`/SDK README/API/GUIDE 同步；测试 `test_mod_panel` + `tests/test_rmod_list.py`（runtime **773 checks**/leak **693/0**）；实机证据 `evidence/p2/run173-runtime-mods-panel.png`。
-- **预览版发布**：`0.25.0-preview` 已作为 GitHub pre-release 发布（源码 tag + **Linux 归档、Windows 包、Android arm64 APK + `SHA256SUMS-0.25.0-preview.txt`**；无需网盘）；Windows 包由 CI `windows-runtime-no-gamedll` + 本地交叉编译 `mhgugame.dll` 组成（未在 Windows 启动实测），Android APK 为 `.preview` 包名 + debug 签名（未真机实测）；OHOS HAP 与 P2 待补全项见 [`P2-HELP-WANTED.md`](P2-HELP-WANTED.md)。
+- **预览版发布（第二版 0.26.0-preview）**：作为 GitHub pre-release 发布（源码 tag + **Linux 归档、Windows 包、Android arm64 APK + `SHA256SUMS-0.26.0-preview.txt`**；无需网盘）；相较 0.25.0-preview 增加统一面板/依赖清单/全平台 drop-in/Forge 按钮修复/PR #22–#24/分层 Phase 2（详见 `RELEASE-P2-PREVIEW.md`）；Windows 包由 CI 无 game-DLL 产物 + 本地交叉 `mhgugame.dll` 组成（未在 Windows 启动实测），Android APK 为 `.preview` 包名 + debug 签名（未真机实测）；OHOS HAP 与 P2 待补全项见 [`P2-HELP-WANTED.md`](P2-HELP-WANTED.md)。
 - **外部/历史**：PR #14（panel focus + scoped Forge companions）、PR #15（OHOS 功耗优化，`74bd3d6`）、PR #16（Android native
   应用内部暂存加载，`4f002c6`）、PR #18（按宿主平台选择原生库入口，`2c057b6`）、PR #20（Android `runtime_mods/` 自动加载 + `# off:`
   停用 + 共享 scan 快照；维护者补测试隔离提交，`cb517f4`）已合并；PR #17（作者关闭）与 #19（重复）已关闭；PR #4–#13 已合并；
