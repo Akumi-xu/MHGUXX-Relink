@@ -1,5 +1,8 @@
 # 模型/骨骼/顶点缓冲钩子（M5）— 调研与实现状态
 
+> **已归档（2026-12-25）**：内容已合并到 `docs/RUNTIME-MODS-API.md`；本文件仅作历史参考，不再维护。
+
+
 > **2026-12-24 已实现（真实游戏验证）**：`game.model.draw` (0xa94ff0) / `game.model.before_draw` / `game.model.after_draw` /
 > `game.model.stage_draw` (0x71bed0) 命名点；`sdk/runtime-mod/lib/model.lua`（context / joint shift+restore / on_draw）；
 > 猎人根 19 joints、子模型 arm9/wst8/leg7/helm6/hair3/face1、武器 `weapon\w07\swo171\ken171`(3)+`saya171`(1)；
@@ -10,7 +13,7 @@
 > vb0=0x6fe10120:524096 等）；真正读写 API/自定义网格仍待做。
 
 > 2026-12-24：已可在本机真实游戏做 M5 实机定位；首批数据与分轮计划见
-> [`RUNTIME-MODS-M4-M5-REAL-PLAN.md`](RUNTIME-MODS-M4-M5-REAL-PLAN.md)（NVN draw 追踪、`f_dbe9c8` 统一 draw 函数、
+> [`./RUNTIME-MODS-ROADMAP.md`](../RUNTIME-MODS-ROADMAP.md)（NVN draw 追踪、`f_dbe9c8` 统一 draw 函数、
 > 猎人模型/骨架指针等）。下面保留原调研背景。
 
 反馈 v1（`Relink_接口反馈_v1`）模型侧优先级：**成对的绘制前后回调、模型实例标识、骨矩阵数量与临时修改的恢复时机**；顶点缓冲读写与独立武器数据留到后续。本文件记录现有资产、缺口与实现计划；**当前 RM 还没有模型/骨骼/绘制钩子**（不夸大）。

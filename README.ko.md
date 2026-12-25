@@ -437,6 +437,19 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
 - [MHGU-Modding 위키](https://github.com/RTHKKona/MHGU-Modding/wiki)
 - [Fexty's Forge](https://github.com/Fexty12573/forge)
 
+### Runtime Mods (RM API: Lua / WASM / native)
+
+Besides romfs/Forge mods, this port ships **Runtime Mods**: LuaJIT/Lua 5.4 (`kind = lua`), WASM (`kind = wasm`) and native ABI v17
+(`kind = native`; 30 independent exports) mods under `mods\<id>\` with `mod.ini`, providing `rm.*` hooks/events/guest memory/patches/F1 pages/
+HUD/input/network/save/data/content catalog/global instances/audio, and the declarative `mhgu.*` layer (weapon/style/arts/commands/on_damage/
+on_settle/icons/obtain/items/equipment/traits/monsters/quests/maps/recipes). Real evidence: run107/108 (save obtain), run122/130/137 (hit
+settlement + hunter swing), run139/140 (guild-card icon), run148 (commands), run151 (rebuilt 15.arc ROMFS overlay). Full details:
+[docs/RUNTIME-MODS-API.md](docs/RUNTIME-MODS-API.md), [docs/RUNTIME-MODS-GUIDE.md](docs/RUNTIME-MODS-GUIDE.md),
+[docs/RUNTIME-MODS-STATUS.md](docs/RUNTIME-MODS-STATUS.md), [docs/RUNTIME-MODS-ROADMAP.md](docs/RUNTIME-MODS-ROADMAP.md),
+[docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md). (RM docs are currently written in Chinese; identifiers and code
+are English.) Limits: native style/arts tables and style list, native shop/forge/upgrade/derive UI, remaining icon rows and real content-table
+injection are future work; external mods are never bundled.
+
 ### 모드 제작자를 위한 안내
 
 모드를 개발하는 방법에 대한 지침은 [모드 제작 가이드](modmaker-guidance.md)(영어)를 참고하세요.

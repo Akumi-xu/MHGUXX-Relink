@@ -1,5 +1,8 @@
 # Optional Runtime Mods host exports: panel focus & scoped Forge companions
 
+> **已归档（2026-12-25）**：内容已合并到 `docs/RUNTIME-MODS-API.md`；本文件仅作历史参考，不再维护。
+
+
 These two exports are independent of the frozen Native API v17 table (see
 `RUNTIME-MODS-NATIVE-ABI-POLICY.md`). Resolve them by name at runtime (on Windows `GetProcAddress(GetModuleHandleW(NULL), ...)`;
 on Linux `dlsym(RTLD_DEFAULT, ...)`). Types are in `runtime/mod_native_scoped.h`; a missing symbol means the capability is

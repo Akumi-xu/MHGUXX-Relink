@@ -1,5 +1,8 @@
 # Runtime Mods 注册规范：武器注册、风格注册与通用注册项
 
+> **已归档（2026-12-25）**：内容已合并到 `docs/RUNTIME-MODS-API.md`；本文件仅作历史参考，不再维护。
+
+
 > 面向模组作者与后续 native/Forge 集成的设计 + 现行实现（`sdk/runtime-mod/lib/registry.lua`、`mhgu.lua`）。
 > 目标：把“注册（registration）”变成**声明式、可校验、有生命周期、可组合**的模组开发入口，而不是每个模组
 > 自己重复写钩子、克隆、补丁、图标、HUD 和存档流程。本文先说清楚参考模组和 Minecraft 的做法，再给出
@@ -497,8 +500,8 @@ mhgu.finalize()
 
 ## 9. 相关文档
 
-- `docs/RUNTIME-MODS-MOD-SPEC.md`（模组制作规范清单）
-- `docs/RUNTIME-MODS-WEAPON-TABLES.md`（M4 数值/名称/模型/存档）
-- `docs/RUNTIME-MODS-WEAPON-ICONS.md`（图标机制与覆盖）
+- `docs/RUNTIME-MODS-API.md`（模组制作规范清单）
+- `docs/RUNTIME-MODS-API.md`（M4 数值/名称/模型/存档）
+- `docs/RUNTIME-MODS-API.md`（图标机制与覆盖）
 - `docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md`（native ABI 政策）
 - `sdk/runtime-mod/examples/regdemo/`（可运行示例）

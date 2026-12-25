@@ -58,7 +58,7 @@
 | **便利性改进** | 可按 A 快进无法跳过的过场动画，游戏内的 PC 设置菜单（F1 或 `Plus`+`Minus`），Discord 状态显示（Rich Presence） |
 | **延迟补偿** | 网络修复和改进的联机代码，与新世代的怪物猎人作品类似。 |
 | **自定义驱动（Android）** | 设置菜单的 Android 标签页可以用你提供的 Vulkan 驱动运行游戏（例如 Mesa Turnip 构建）：`drivers/` 文件夹、导入 `.zip`、未选择时使用系统驱动。详情见 [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
-| **模组** | 几乎所有能在模拟器上使用的模组在这里也能用。还原生支持 Forge 插件（[模组](#模组)）！ |
+| **模组** | 几乎所有能在模拟器上使用的模组在这里也能用。还原生支持 Forge 插件（[模组](#模组)）！并内置 **Runtime Mods**（Lua/WASM/原生 **RM API**，见[下文](#runtime-modsrm-apilua--wasm--原生模组)）。 |
 | **金手指** | 几乎所有模拟器金手指在这里也能用。参见（[金手指](#金手指)）。 |
 
 **如需 AMD FSR 4 支持，请使用这个模块：https://github.com/Huss3A/mhguxx-relink-fsr4-module**
@@ -340,6 +340,32 @@ RoomPassword =       ; optional: a password for the room
 **模组制作资源：**
 - [MHGU-Modding Wiki](https://github.com/RTHKKona/MHGU-Modding/wiki)
 - [Fexty's Forge](https://github.com/Fexty12573/forge)
+
+### Runtime Mods（RM API：Lua / WASM / 原生模组）
+
+本移植版内置 **Runtime Mods**：与上面的 romfs/Forge 模组并存，可以直接在游戏运行时用 Lua/WASM/原生代码挂钩子、注册武器/风格/图标/内容、加 HUD/面板/设置页、读写存档与模组数据、联机、调用客机函数。模组放在 `mods\<id>\`，一个 `mod.ini` + 入口文件；三后端：
+
+- `kind = lua`：LuaJIT（Linux 默认）或 Lua 5.4（Windows/Android 默认）带完整 stdlib；
+- `kind = wasm`：WAMR Fast-JIT/AOT/interp（`wasm = mod.wasm`，Linux/Windows/Android）；
+- `kind = native`：ABI **v17**（`.so`/`.dll`，Linux/Windows；Android 由 PR #16 支持应用内部暂存加载；OHOS 暂禁用），提供 30 项独立导出（内容/实例/UI/Forge/输入等）。
+
+最小 Lua 示例（`mods\hello\mod.ini` 写 `id = hello`、`kind = lua`、`api = 1`、`game = 1.4.0`、`lua = main.lua`；`main.lua` 如下；声明式注册需先把 `sdk\runtime-mod\lib\*.lua` 复制到 `mods\hello\lib\`）：
+
+```lua
+rm.log("info", "hello from Runtime Mods")
+local mhgu = assert(load(rm.asset_read("lib/mhgu.lua")))()
+mhgu.style("demo:style", { base = "valor", kinds = { "ls" }, apply = true, art_slots = 2, arts = { 100, 200 },
+  commands = { { id = "x", buttons = { "Pad X" }, handler = function(ctx) rm.log("info", "Pad X") end } },
+  on_damage = function(ctx, call) local n = rm.call_arg(call, 2); rm.call_set_arg(call, 2, n > 1 and math.floor(n / 2) or n) end })
+mhgu.weapon("demo:blade", { name = "注册测试太刀", class = "ls", base_id = 0x67, data_id = 0x7f31,
+  stats = { attack = 777, defense = 88, affinity = 25, slots = 2 }, icon = "icon",
+  style = "demo:style", obtain = { box = { level = 3 }, shop = { price = 58000 } } })
+mhgu.finalize()
+```
+
+**当前已落地**（详见文档与证据）：`rm.*` 宿主 API（钩子/事件/客机内存/补丁/F1 设置/面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容目录/全局实例/音频/UI）；`mhgu.*` 声明式注册（武器/风格/设置/HUD/音频/`item/equipment/trait/effect/monster/quest/map/recipe` 内容 ID 与元数据、`obtain.box` 存档获取、`mhgu.give` 实例、`on_damage`/`on_settle`、`art_slots`/`arts`、`commands`、图标/模型/武器表）；真实 save 副本读档装备/入任务（run107/108）、命中结算与猎人挥砍改伤（run122/130/137）、`commands`（run148）、公会卡图标（run139/140）、真实 15.arc 构建与 overlay 冒烟（run151）。**边界**：完整自定义招式/狩技表/换装风格列表、商店/工房/强化/派生原生 UI 注入、剩余图标行、真实内容表注入、真实 MCA 编码/听感仍属后续；外部模组（Eden Browser、Anime Toon）不打包、不内置、不自动启用。
+
+文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 
 ### 致模组作者
 

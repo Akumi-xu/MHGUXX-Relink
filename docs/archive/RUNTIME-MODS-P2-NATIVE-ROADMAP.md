@@ -1,8 +1,11 @@
 # Runtime Mods 下一阶段（P2）：Native 内容/装备/风格引擎路线
 
+> **已归档（2026-12-25）**：内容已合并到 `docs/RUNTIME-MODS-ROADMAP.md`；本文件仅作历史参考，不再维护。
+
+
 > 2026-12-25 研究稿（由 P1 收尾后启动）。目的：明确 P2 做什么、怎么切入、与 super-wzk/mhgu-mods `92d9118`、
-> CatGrowth、Voice Tools 的对应关系，以及首轮可落地切片。当前 P1 状态见 [`RUNTIME-MODS-REGISTRY.md`](RUNTIME-MODS-REGISTRY.md)
-> 与 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)。
+> CatGrowth、Voice Tools 的对应关系，以及首轮可落地切片。当前 P1 状态见 [`./RUNTIME-MODS-API.md`](../RUNTIME-MODS-API.md)
+> 与 [`../RUNTIME-MODS-STATUS.md`](../RUNTIME-MODS-STATUS.md)。
 
 ## 1. P1 已到位的边界
 
