@@ -119,6 +119,15 @@ void power_tier_note_input(void) {
     if (enabled && base != (int)lroundf(config_live_fps())) publish(base);
 }
 
+bool power_tier_idle(void) {
+    read_env();
+    if (!live_ready()) return false;
+    pthread_mutex_lock(&g_lock);
+    const bool on = g_enabled && g_idle >= 5 && g_written >= 0 && g_written < g_base;
+    pthread_mutex_unlock(&g_lock);
+    return on;
+}
+
 int power_tier_current_fps(void) {
     read_env();
     if (!live_ready()) return 0;  // 0 = "no answer yet": the shell falls back to the ini's own FPS

@@ -40,6 +40,9 @@
 #include "hle/mousecam.h"
 #include "keymap.h"
 #include "lock_on.h"
+#ifdef MHGU_OHOS
+#include "power_tier.h"  // idle frame-rate tier: real input lifts it at once
+#endif
 #ifdef MHGU_DUAL_SCREEN
 #include "net/net.h"
 #include "nvn/vulkan/bottom_hud.h"

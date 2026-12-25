@@ -627,33 +627,36 @@ static napi_value SetWakeup(napi_env env, napi_callback_info info) {
     LOGE("create threadsafe function failed");
     g_wakeup = nullptr;
   }
-  // Wire the core's hook and start the proxy thread once.
+  // Wire the core's hook (once), then start the 250 ms proxy thread only when there is no hook: a core that
+  // pushes wakes the shell exactly once per real request, so polling there would be pure overhead. The answer
+  // tells the shell whether it still needs its own fallback timer.
+  static int hooked_once = -1;   // -1 not decided, 0 no hook (proxy thread runs), 1 the core pushes
   if (!g_wakeup_proxy_on.exchange(1)) {
-    if (ohos_set_request_notify_hook) {
-        // (resolved against the core: dlsym it, the weak extern only works if the core is linked in)
-    }
     void *h = g_core ? g_core : (LoadCore() ? g_core : nullptr);
+    bool hooked = false;
     if (h) {
         using HookFn = void (*)(void (*)(void));
         auto set = reinterpret_cast<HookFn>(dlsym(h, "ohos_set_request_notify_hook"));
-        static void (*fwd)(void) = [](){};
         // The hook takes a plain function pointer; forward to the threadsafe function.
         static void (*forwarder)(void) = []() {
             if (g_wakeup) napi_call_threadsafe_function(g_wakeup, nullptr, napi_tsfn_nonblocking);
         };
-        (void)fwd;
-        if (set) set(forwarder);
-        // No hook in the core (older build): fall back to a 250 ms proxy tick — still far below the
-        // old 500 ms ArkTS+UI wake cadence, and it never wakes the JS thread when idle.
-        pthread_t t;
-        if (pthread_create(&t, nullptr, [](void *arg) -> void * { WakeupProxyThread(arg); return nullptr; },
-                           nullptr) == 0) {
-            pthread_detach(t);
+        if (set) { set(forwarder); hooked = true; }
+        if (!hooked) {
+            // Older core: a 250 ms proxy tick is the only channel (far below the old 500 ms cadence, and it
+            // never wakes the JS thread when nothing is queued).
+            pthread_t t;
+            if (pthread_create(&t, nullptr, [](void *arg) -> void * { WakeupProxyThread(arg); return nullptr; },
+                               nullptr) == 0) {
+                pthread_detach(t);
+            }
         }
     }
+    hooked_once = hooked ? 1 : 0;
   }
-  napi_value u; napi_get_undefined(env, &u);
-  return u;
+  napi_value out = nullptr;
+  napi_get_boolean(env, hooked_once == 1, &out);
+  return out;
 }
 
 static napi_value Init(napi_env env, napi_value exports) {

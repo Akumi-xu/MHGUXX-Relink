@@ -63,17 +63,17 @@ static int median_of(const int *v, int n) {
     return n % 2 ? t[n / 2] : (t[n / 2 - 1] + t[n / 2] + 1) / 2;
 }
 
+#define CSV_MAX 2097152  // power.csv is rotated to power.csv.1 past this (a day of samples is ~2 MB)
+
 static int csv_wanted(void) {
     if (g_csv < 0) {
         const char *on = getenv("MHGU_PWR_LOG");
         g_csv = on && *on && strcmp(on, "0") != 0;
         if (g_csv) {
-            FILE *probe = fopen("power.csv", "r");
-            int fresh = probe == NULL;
-            if (probe) fclose(probe);
             FILE *f = fopen("power.csv", "a");
             if (f) {
-                if (fresh) fprintf(f, "time_s,uv,ma,state,w_x10,tier\n");
+                fseek(f, 0, SEEK_END);
+                if (ftell(f) == 0) fprintf(f, "time_s,uv,ma,state,w_x10,tier\n");
                 fclose(f);
             } else {
                 g_csv = 0;  // read-only home: stay quiet rather than fail every second
@@ -83,11 +83,21 @@ static int csv_wanted(void) {
     return g_csv;
 }
 
+// One record per accepted sample. The file stays open (the shell calls this once a second, reopening it
+// every time was two syscalls for nothing) and is rotated once past CSV_MAX so a long MHGU_PWR_LOG=1 run
+// cannot grow without bound; the previous file is replaced, which is enough for "what happened recently".
 static void csv_append(int uv, int ma, int state, int dw, int tier) {
-    FILE *f = fopen("power.csv", "a");
-    if (!f) return;
+    static FILE *f;
+    if (!f) {
+        f = fopen("power.csv", "a");
+        if (!f) return;
+    }
     fprintf(f, "%d,%d,%d,%d,%.1f,%d\n", now_ms() / 1000, uv, ma, state, dw / 10.0, tier);
+    if (ftell(f) < CSV_MAX) return;
     fclose(f);
+    f = NULL;
+    remove("power.csv.1");
+    rename("power.csv", "power.csv.1");
 }
 
 // The shell's poll starts with the app, before the runtime has finished starting up: a sample that lands

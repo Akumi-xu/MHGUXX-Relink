@@ -36,7 +36,9 @@ void vi_apply_framerate(void) {  // (also called per presented frame: runtime/nv
     float cur = LDF(obj + 0x3c);
     if (cur != want) STF(obj + 0x3c, want);
 #ifdef MHGU_OHOS
-    ohos_perf_tick((int)(want + 0.5f));  // (GamePerformance scene heartbeat: once a second)
+    // GamePerformance scene heartbeat: once a second; `idle` carries the power tier down to the system's
+    // resource plan (shadows and particles off with the frame rate), not just the number here.
+    ohos_perf_tick((int)(want + 0.5f), power_tier_idle());
     ohos_rate_hint_set(want);            // (DisplaySoloist expected frame rate: the game paces itself, no vi vsync)
 #endif
 }

@@ -248,15 +248,31 @@ struct Index {
   }
 
   private pollCloud(): void {
-    if (this.cloudTimer >= 0) return;
+    if (this.cloudTimer >= 0 || this.cloudPushed) return;
+    // native 有推送钩子（新 core）：请求一到就调 drainCloud，不再需要定时器。老 core 返回 false，
+    // 退回 200ms 兜底定时器——那是有钩子之前唯一能取到请求的通道。
+    let pushed = false;
+    try { pushed = mhgu.setWakeup(() => { this.drainCloud(); }); } catch (e) { /* 老 core 没有这个入口 */ }
+    if (pushed) { this.cloudPushed = true; return; }
     this.cloudTimer = setInterval(() => { this.drainCloud(); }, 200);
-    try { mhgu.setWakeup(() => { this.drainCloud(); }); } catch (e) { /* 老 core 没有这个入口 */ }
   }
+  private cloudPushed: boolean = false;
 
 // 每 1 秒把设备统计推给 native（手册 P 系）：温度/thermal（HUD 温度显示）+ 电池电压/电流/充电状态
 // （功耗监控，ShowPower 设置）。电量计本身约 1s 更新，采再快也不会更实时。后台停（applyPollsActive）。
+// 这两个设置都关着时整条轮询不跑：没有人会读这些数，每秒三次系统调用白花（改设置后重进游戏生效）。
+private needsDeviceStats(): boolean {
+  try {
+    const t: string = mhgu.iniGet('Performance', 'ShowTemperature').trim();
+    if (t.length > 0 && t !== 'Off') return true;
+    const p: string = mhgu.iniGet('Performance', 'ShowPower').trim();
+    return p.length > 0 && p !== 'Off';
+  } catch (e) { return true; }   // 读不到就照旧轮询，宁可多花也别让 HUD 空着
+}
+
 private startThermalPoll(): void {
   this.stopThermalPoll();
+  if (!this.needsDeviceStats()) return;
   const tick = (): void => {
     try {
       const t: number = batteryInfo.batteryTemperature;   // 0.1 °C

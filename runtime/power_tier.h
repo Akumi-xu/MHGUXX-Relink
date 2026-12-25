@@ -22,6 +22,7 @@ extern "C" {
 void  power_tier_tick(void);        // called per presented frame (runtime/hle/vi.c), cheap when nothing changes
 void  power_tier_note_input(void);  // real input: lift the tier immediately
 int   power_tier_current_fps(void);// the cap in force now (the ini's value when off)
+bool  power_tier_idle(void);       // the tier is holding the cap below the ini's value (nothing is happening)
 void  power_tier_set_enabled(int on);
 int   power_tier_enabled(void);
 void  power_tier_set_fps_notify(void (*fn)(int fps));  // tier changed: the shell re-reports its frame rate

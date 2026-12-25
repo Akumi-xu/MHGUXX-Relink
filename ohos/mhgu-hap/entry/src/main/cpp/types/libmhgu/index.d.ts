@@ -11,7 +11,7 @@ export const wheel: (notches: number) => number;
 export const pullError: () => string;
 export const appEvent: (state: number) => number;
 export const takeCloudRequest: () => string;
-export const setWakeup: (cb: () => void) => void;
+export const setWakeup: (cb: () => void) => boolean;
 export const cloudSnapshot: () => ArrayBuffer;
 export const iniGet: (section: string, key: string) => string;
 export const iniSet: (section: string, key: string, value: string) => number;
