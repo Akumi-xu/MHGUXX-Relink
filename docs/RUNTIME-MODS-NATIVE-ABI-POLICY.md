@@ -255,6 +255,29 @@ typedef struct RmNativeContentQueryV1 {
 - 只读查询全局内容目录（`RmClaim` 元数据）：`weapon_piece`/`style_id`/`icon_slot`/`model_id`/`item`/`equipment`/`trait`/`monster`/`quest`/`map`/`recipe`；
   `meta_get`/`meta_at` 返回写入字节数（找不到/非法 ≤0），字符串 UTF-8 NUL 结尾并按调用方缓冲截断（安全）；`meta_count` 未知 kind 返回 0。
 - 数据由 Lua `mhgu`/native 在 `finalize`/claim 时写入，模组回滚/卸载/shutdown 自动释放；信任模型下 mods 互信，仅提供只读视图。
-- 守卫：`tools/check_host_symbols.py` 导出清单更新为 **27 项**（新增 `rm_native_content_query_v1`；Windows CI 构建后校验）。
+- 守卫：`tools/check_host_symbols.py` 导出清单更新为 **29 项**（新增 `rm_native_content_query_v1`、`rm_native_content_claim_v1`、`rm_native_content_meta_set_v1`；Windows CI 构建后校验）。
 - 测试：`tests/native_content_mod.c`（native fixture，dlsym 查询 Lua 注册的 0x7f70 weapon_piece 元数据、owner/json/截断/缺失/未知 kind）
   + `tests/test_runtime_mod.c::test_native_content_query`；`make ci` **681 checks** 双后端、leak **601/0**。
+
+### 写路径（同一独立导出，版本 1）
+
+`runtime/mod_native_content.h` 另定义（需传 `mod` 的 `RmHostApi *`，用 `api->ctx` 识别归属模组）：
+
+```c
+typedef struct RmNativeContentClaimV1 {
+    uint32_t size, version; // 1
+    const char *kind;       // weapon_piece/icon_slot/style_id/model_id/item/equipment/trait/monster/quest/map/recipe
+    uint32_t id;            // 显式 id，或 0 = 在该 kind 允许范围内分配最低空闲 id
+    const char *json;       // 可选 metadata（NULL/空允许，<=8192B）
+    uint32_t *out_id;       // 必填：输出占号/分配的 id
+} RmNativeContentClaimV1;
+int rm_native_content_claim_v1(const struct RmHostApi *api, const RmNativeContentClaimV1 *spec);
+int rm_native_content_meta_set_v1(const struct RmHostApi *api, const char *kind, uint32_t id, const char *json);
+```
+
+- 占号/自动分配/冲突与 Lua `rm.content_claim/alloc` 共用 `RmClaim`；metadata 写入同一全局目录；初始化失败或卸载时自动释放
+  （metadata 设置失败会回滚刚占的号）。测试 `tests/native_content_mod.c`：显式 0x7f71 + metadata、自动分配 trait、重复占号被拒、
+  `meta_set` 更新、经 query 读回（`meta_count("weapon_piece")=2`、owner=`native-content`、`"updated":true`、trait 计数=1）；
+  卸载后 `registry-native-free` 重新占 0x7f71 成功。
+- 守卫：`tools/check_host_symbols.py` 导出清单更新为 **29 项**（新增 `rm_native_content_query_v1`、`rm_native_content_claim_v1`、
+  `rm_native_content_meta_set_v1`；Windows CI 构建后校验）。

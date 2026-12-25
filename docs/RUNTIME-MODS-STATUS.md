@@ -595,3 +595,15 @@
   meta_get 成功、缺失/未知 kind/越界=0、小缓冲截断 NUL 安全）→ notify `native-content/ok`；`tests/test_runtime_mod.c::test_native_content_query`
   断言 loaded=2/failed=0、notify ok、0 错误；`make ci` **681 checks** 双后端 + audio-pack 26、valgrind **601/0**、`make -j8` 通过。
 - 文档：`RUNTIME-MODS-NATIVE-ABI-POLICY.md` 独立导出章节、`REGISTRY` §5.3.6、`P2-ROADMAP`、`docs/README`/`STATUS` 快照（679/599、27 导出）。
+
+## P2 目标轮 10/256：P2.1 native 内容 ID 写路径（claim + meta_set 独立导出）
+
+- `runtime/mod_native_content.h` 扩展：`RmNativeContentClaimV1 { size, version, kind, id(0=自动), json, out_id }` +
+  `rm_native_content_claim_v1(api, spec)` / `rm_native_content_meta_set_v1(api, kind, id, json)`；native 模组可占号/自动分配/写全局
+  内容 metadata，与 Lua `RmClaim` 共用冲突/释放逻辑（metadata 设置失败回滚刚占号）；导出守卫 27→**29 项**。
+- 修复内部 `rm_host_content_claim_auto` 对 `rm_host_content_claim` 返回值（1=成功）的判断（此前把成功当失败）。
+- 测试：`tests/native_content_mod.c` 扩为只读查询 + 写路径：显式 claim 0x7f71 + metadata、trait 自动分配（0x100..0xffff）、重复占号被拒、
+  `meta_set` 更新后读回（weapon_piece 计数=2、owner=native-content、`"updated":true`、trait 计数=1）；`test_native_content_query`
+  卸载 native 后启动 `registry-native-free`，Lua 重新占 0x7f71 成功（释放验证）；`make ci` **681 checks** 双后端 + audio-pack 26、
+  valgrind **601/0**、`make -j8` 通过。
+- 文档：`RUNTIME-MODS-NATIVE-ABI-POLICY.md`（写路径 + 29 导出）、`REGISTRY` §5.3.6、`P2-ROADMAP`、`docs/README`/`STATUS` 快照（681/601、29 导出）。
