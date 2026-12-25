@@ -240,6 +240,16 @@ rm.save_tx_recover()                       -- 从 manifest/bak 恢复中断的�
 
 #### native 模组在 Android 上（P4）
 
+同一个原生模组可以共用一个目录、一个 ID 和一份 `mod.ini`。在 `[mod]` 中保留原有的 id、version、game、api 等字段，按宿主进程的系统和架构指定入口。例如将两个库与清单并排放置：
+
+```ini
+kind = native
+native_windows_x86_64 = example.dll
+native_android_aarch64 = libexample.so
+```
+
+键名为 `native_<os>_<arch>`，系统可写 `windows`、`android`、`linux`、`macos`，架构可写 `x86_64` 或 `aarch64`。仅在宿主支持原生模组时生效。精确匹配优先，与字段顺序无关。没有匹配项时才使用可选的 `native = ...`。两者均缺失，或选中的文件无效、缺失或加载失败时，该模组加载失败。运行时只检查选中的入口，SDK 检查所有声明的库。旧宿主只识别 `native`。每个入口只写同目录文件名，最多 127 个 UTF-8 字节。启用方式不变。
+
 Android 构建已启用 B 层（`native`）：把按设备 ABI（`arm64-v8a`/`x86_64`）编译的 `.so` 放进 `runtime_mods/<id>/` 并在 `mod.ini` 写 `kind = native`、`native = <lib>.so`；宿主将启用的入口库复制到应用内部存储中的独立临时文件，写入前设为只读，关闭写入句柄后调用 `dlopen`，随后移除临时文件。原始模组目录和资源路径不变。交叉编译示例：
 
 ```sh
