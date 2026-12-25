@@ -1,0 +1,56 @@
+run181：P2.1 UI 行/图标 hook 参考对照 + 诊断探针 + 确定性入口（2026-12-25）
+
+== 背景 ==
+用户指出 agent 不能实时识别视频流来做村庄走位；本轮按用户要求停止“看着画面走位”，改做力所能及的：
+(a) 对照 super-wzk 参考源码梳理装备箱/商店/工房/管理/道具箱相关行+图标函数地址与现有覆盖缺口；
+(b) 落地只读诊断探针 `scripts/real/mods/ui-hook-probe`（已在真实游戏加载并抓到真实 icon_set 调用）；
+(c) 固化一个**不依赖走位**的确定性入口：世界地图 → 移动至自己家。
+
+== 确定性入口（重要发现，省去村庄走位） ==
+- 当前存档在据点（Soaratorium）时：`X` 打开世界地图（2x4 目的地：Kokoto/Soaratorium/Hunters Pub/Pokke 上排，Bherna/Hub/Hire/Yukumo 下排）；
+  `DOWN`+`LEFT` 选中 Bherna → `A` 打开目的地子菜单（移动至贝鲁纳村[灰]/**移动至自己家**[默认高亮]/移动至随从广场/停止）→ `A` 即传送到当前村庄的**自己家**。
+  - 若已在 Bherna：`X` → 世界地图（Bherna 已选中）→ `A` → `A` 直接传送到**猎人的房子**（e3_home：室内有道具箱/床/装备架/随从猫；道具箱就在身侧，无需村庄走位）。
+  - 在据点选“移动至自己家”会传送到**据点自己的房间**（f1_home：同样有道具箱/床/随从猫；道具箱在画面左侧）。
+- 证据：`run181-bherna-worldmap.png`、`run181-worldmap-dest-home.png`、`run181-home-bherna-room.png`、`run181-home-soaratorium-room.png`。
+- 实机日志（ui-deep/log-final.txt）：`X 6` → `A 6` → `A 6` 后角色重载/传送（`[record] pl=...`，`[discord] town 1` 用于世界地图移动）。
+- 结论：后续实机 UI 验证可 `QUICKHUNT=town` →（若在据点）X→DOWN→LEFT→A→A 到 Bherna，再 X→A→A 进自己家；或直接在 Bherna X→A→A 进家。
+  进入家后道具箱就在附近，只需极短固定移动；不再需要长距离村庄寻路。
+
+== 诊断探针 `scripts/real/mods/ui-hook-probe`（已提交） ==
+- 只读日志、无游戏数据写入；drop-in 自动加载；`rmod_check`: 0 error / 0 warning。
+- 加载实测（23:19，log-probe-load2）：`ui-hook-probe: installed (...)`；所有 hook 成功（icon_set 改用 named point
+  `game.equip.icon_set` 后无失败）；启动阶段已抓到真实 `icon_set` 调用：
+  `icon_set#13 panel=0xc02d0d0 group=6 part=5 atlas=17 icon=2` … `group=11 part=5 atlas=17 icon=3` 等（前 40 次），
+  证明探针能在真实游戏工作；`icon_elem`/菜单类 hook 尚未在本次触发（用户要求停止走位，未继续进道具箱菜单）。
+- 探针覆盖（绝对地址 = super-wzk text offset + 0x200000；与 content.lua 同约定）：
+  - `icon_elem` 0x76ea38（equipment/grid.rs icon；记录 record+4 的 kind/id，custom 0x7f00–0x7fff 全打印）
+  - `icon_set`（game.equip.icon_set，abs 0x76e6a8）
+  - `grid_name` 0x7b973c（equipment/grid.rs row name）、`equip_name` 0x76e810（weapon/menu.rs equipment_name）
+  - `open_sale` 0x8e9388（道具箱→更改·出售装备/装备箱）、`open_smith` 0x8f2b30（工坊生产）、`open_decor` 0x8f2fd8
+  - `shop` 0x8e8558、`smith` 0x8f1ae8；`smith_cat/page/rows/details` 0x8f9438/0x8f53e4/0x8f8648/0x8f9b18；
+    `shop_page/rows/details` 0x8eb9fc/0x8eb6c0/0x8ec2cc
+  - `skill_cmp` 0x82a408、`skill_cmp_prep` 0x82a7dc（management.rs 技能对比面板，icon group 21 part 3/4）
+  - `mgmt_socket_panel` 0x92c7e0、`mgmt_preview` 0x92cec4（management.rs 装备管理/插槽预览）
+
+== super-wzk 参考 ↔ 现有 content.lua 覆盖 ↔ 缺口 ==
+| 功能/界面 | super-wzk 文件 + offset | abs 地址 | 现有 content.lua | 状态/下一步 |
+|---|---|---|---|---|
+| 通用行图标元素（装备箱/武器列表/商店/工房/管理行） | equipment/grid.rs icon 0x56ea38 | 0x76ea38 | ✅ AROUND hook：record+4 高16位 == 自定义 id 时绑私有 descriptor；先 call_next 再覆盖 | 已覆盖；待实机在道具箱“取出道具”/装备箱/工坊列表逐屏确认（探针会打印 custom 行） |
+| 装备详情面板 | weapon/menu.rs status_weapon_details 0x57f468 | 0x77f468 | ✅ BEFORE 绑 group17 part2 | 已覆盖（run96） |
+| 装备概览/右侧列表 | weapon/menu.rs equipment_overview 0x630268 / load_status_list 0x589d50 | 0x830268 / 0x789d50 | ✅ AFTER 绑 (5,1) / (group,1) | 已覆盖（run97/98） |
+| 公会卡装备行 | weapon/guild.rs 0x5a41a0 | 0x7a41a0 | ✅ AFTER 绑公会卡行 | 已覆盖（run139/140） |
+| 队伍/图标设置 | game.equip.icon_set | 0x76e6a8 | ✅ AROUND（atlas=4,group=6,part=2 本地玩家） | 已覆盖（run90）；探针可看其它调用 |
+| 技能对比面板武器图标 | equipment/grid/management.rs draw_skill_comparison 0x62a408（内部 icon::equipment(panel,21,3/4, weapon.definition)） | 0x82a408 | ❌ 未覆盖 | **候选缺口**：需探针确认 panel+168(COMPARISON_RECORD) 在真实武器对比时内容；super-wzk 靠自己的 records 映射，我们需按其 record 布局读 custom id 再绑 (21,3)/(21,4) |
+| 装备箱/出售入口 | equipment/grid.rs open_sale 0x6e9388 | 0x8e9388 | ❌ 无 hook（当前靠通用 icon 元素覆盖行图标） | 探针记录进入时调用；确认行/名称/图标路径；出售/价格写入未做 |
+| 工坊 加工店/生产/强化/装饰品 | trade/menu.rs shop 0x6e8558 / smith 0x6f1ae8；native.rs smith_catalogue 0x6f9438 / smith_page 0x6f53e4 / smith_rows 0x6f8648 / smith_details 0x6f9b18；open_smith 0x6f2b30 / open_decor 0x6f2fd8 | 0x8e8558 / 0x8f1ae8 / 0x8f9438 / 0x8f53e4 / 0x8f8648 / 0x8f9b18 / 0x8f2b30 / 0x8f2fd8 | ❌ 未做（无自定义武器进入商店/工房目录的注入；当前自定义武器只在存档/装备箱） | 下一步：探针确认 生产武器/防具/装备强化/装饰品 各调用；若走 0x76ea38 则图标可复用；要显示自定义武器需 trade 目录注入（较大，另行设计） |
+| 管理/插槽预览 | management.rs preview 0x72cec4 / socket_panel 0x72c7e0 | 0x92cec4 / 0x92c7e0 | ❌ 未覆盖（super-wzk 在 preview 内调 icon::equipment(panel,21,3/4)） | 候选；探针确认 |
+| 行名称（装备箱网格/武器列表） | equipment/grid.rs 0x5b973c / weapon/menu.rs equipment_name 0x56e810 | 0x7b973c / 0x76e810 | 未单独 hook（当前自定义武器名称靠 register_weapon 克隆对象的 name + 存档记录 id；列表里可能正常显示） | 探针在真实列表里打印 custom id/name 记录，确认是否需要补 name hook |
+| 道具箱 10x10 格/取出/收纳 | item/expanded/ui.rs 0x5b9d88/0x5b8014/0x5530b8；GAME-ACTIONS: grid 0x9169dc、翻页 0x85f8c4/0x85f914 | — | 未覆盖 | 先实机确认入口；道具箱本身为物品格，不含自定义装备图标；装备箱走 open_sale/management |
+
+== 本轮结论/边界 ==
+- 未新增盲 hook（避免未验证的地址/记录布局破坏真实 UI）；新增的是可安全启用的只读探针 + 完整地址/覆盖对照 + 确定性入口。
+- 已有覆盖（0x76ea38 行图标、详情/概览/列表/公会卡/队伍）不变；`make ci` 1017/leak 937 基线不受影响。
+- 下一步（只需一次短实机）：带 `ui-hook-probe` + `regdemo-save` + 自定义武器存档副本，`QUICKHUNT=town` → 世界地图进自己家 →
+  打开道具箱“更改·出售装备”/“取出道具”/“更改风格·狩技”与工坊二级菜单，跑 `grep ui-hook-probe log.txt`：
+  看到 `icon_elem` custom 行 → 图标覆盖已生效（只需截图确认）；看到 `open_sale`/`skill_cmp`/`mgmt_*` 等 → 按其参数补最小 AFTER/AFTER 绑定；
+  若名称/图标仍错 → 针对 0x7b973c/0x76e810/0x82a408 补 hook 并加无头 fixture。

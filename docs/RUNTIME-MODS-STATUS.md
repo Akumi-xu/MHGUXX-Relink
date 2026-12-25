@@ -669,3 +669,12 @@
   - 上下文切换：A 开菜单 `[prompts] context: menus`，B 关回 `town`；`MHGU_QUICKHUNT=town` 当前会自动到 Bherna（21:28:14 `in town`），不必手动 X/DOWN/LEFT/A/A。
   - 修正此前 HELP-WANTED §1 的错误入口假设（道具箱不在村口广场）；§1 更新为“实机入口已核验”，剩余：取出道具 10x10 格（`0x9169dc`）/更改·出售装备、工坊二级列表、行/图标 hook 与交易写入。§2 注明风格/狩技入口为道具箱“更改风格·狩技”。
 - 本次未改 C/Lua 代码；`make ci` 1017/937、docs 81、layering 基线不变；仅文档/证据（docs-links 需重跑）。用户操控过程中 agent 的少量 `A`/`STICK_UP` 输入曾与用户操作交错（最终仍完成工坊→房子→道具箱收纳列表）。
+
+## P2 目标轮 37/256：UI hook 参考对照 + 只读探针 + 确定性进家路线（run181）
+
+- 用户指出 agent 不能实时识别视频流做村庄走位；按要求停止实时视觉走位，改为力所能及的三件事：
+  1. **确定性入口**：世界地图 `X` → 目的地选 `移动至自己家` → `A` 直接传送进当前村庄的猎人的房子/据点自己的房间（道具箱在身侧，不用从村口走位）；Bherna 时 `X→A→A`；据点时 `X→DOWN→LEFT→A→A` 先到 Bherna 或 `X→A→A` 回当前城镇的家。证据 `run181-bherna-worldmap.png`、`run181-worldmap-dest-home.png`、`run181-home-bherna-room.png`、`run181-home-soaratorium-room.png`。
+  2. **只读诊断探针** `scripts/real/mods/ui-hook-probe`（`rmod_check` 0/0；真实游戏加载成功；启动即抓到真实 `icon_set` 调用 `icon_set#13 panel=0xc02d0d0 group=6 part=5 atlas=17 icon=2 …`）；覆盖 super-wzk 参考的 `icon_elem 0x76ea38`、`icon_set`、`grid_name 0x7b973c`、`equip_name 0x76e810`、`open_sale 0x8e9388`、`open_smith 0x8f2b30`、`open_decor 0x8f2fd8`、`shop/smith`、`smith_*/shop_*`、`skill_cmp 0x82a408`、`mgmt_* 0x92c7e0/0x92cec4`。修正：`game.equip.icon_set` 是 named point（abs 0x76e6a8），不是 0x56e6a8。
+  3. **参考对照/缺口**：`docs/evidence/p2/run181-ui-hook-map.txt`（super-wzk 文件/offset ↔ abs ↔ 现有 `content.lua` 覆盖 ↔ 缺口）。现有覆盖：行图标 `0x76ea38`、详情 `0x77f468`、概览/列表 `0x830268`/`0x789d50`、公会卡 `0x7a41a0`、队伍 `icon_set`。候选缺口：技能对比 `0x82a408`（icon group 21 part 3/4）、`open_sale`/工坊二级/管理 `0x92cec4`、名称行 `0x7b973c`/`0x76e810`；**不盲加未验证 hook**，先用探针在真实界面确认实际路径再补。
+- 本轮未改 C/Lua 核心/0.26 产物；`make ci` 1017/leak 937/0.26.0-preview 不变；新增 mod + 文档/证据（docs 仍 81 文件；rmod_check 探针 0/0）。
+- 实机定位尝试如实记录：用世界地图进自己家后多次 `STICK_*`/`A` 仍未触发“道具箱”提示（误触管家/猛喵队），按用户要求停止这类依赖看画面修正的走位；已转为确定性入口 + 探针方案。

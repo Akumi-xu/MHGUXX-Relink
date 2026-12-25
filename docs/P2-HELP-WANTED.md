@@ -22,8 +22,12 @@
 - 交互期间 `[prompts] context` 在 `town ↔ menus` 切换；`MHGU_LOG_MOVES=1` 可记录菜单期间 `0002:10xx` 动作。日志/命令/只读存档副本说明见 `evidence/p2/run180-bherna-smithy-itembox-tour.txt`。
 - `MHGU_QUICKHUNT=town` 在当前 master 会自动走到 Bherna（`[quickhunt] pressing A to the town` → `in town`），无需手动 X/DOWN/LEFT/A/A；手动按键仍可。
 
+**确定性入口（run181，减少走位/实时识别）**：世界地图 **X** →（据点：DOWN+LEFT 选 Bherna；或已在 Bherna）→ **A** → 目的地子菜单选 **“移动至自己家”** → **A**：直接传送进当前村庄的猎人的房子（或据点自己的房间），**道具箱就在身侧**；不再需要从村口长距离找门。证据/日志/对照：`evidence/p2/run181-ui-hook-map.txt` 与 `run181-bherna-worldmap.png` / `run181-worldmap-dest-home.png` / `run181-home-*.png`。
+**UI 行/图标探针（run181 已提交）**：`scripts/real/mods/ui-hook-probe`（只读日志、`rmod_check` 0/0、真实游戏加载成功并抓到启动阶段 `icon_set` 调用）按 super-wzk 参考 hook 了 `icon_elem 0x76ea38`、`icon_set`、`grid_name 0x7b973c`、`equip_name 0x76e810`、`open_sale 0x8e9388`、`open_smith 0x8f2b30`、`open_decor 0x8f2fd8`、`shop/smith`、`smith_*/shop_*`、`skill_cmp 0x82a408`、`mgmt_* 0x92c7e0/0x92cec4`；对 super-wzk 参考 ↔ `content.lua` 现有覆盖 ↔ 缺口的对照表见 `evidence/p2/run181-ui-hook-map.txt`（现有覆盖：行图标 `0x76ea38`、详情/概览/列表/公会卡/队伍；候选未覆盖：技能对比 `0x82a408`（icon group 21 part 3/4）、`open_sale`/工坊/管理/名称行）。
+
 **剩余卡点**：
 - 道具箱 **“取出道具” → 10x10 储物格**（`GAME-ACTIONS.md` 记录 item box grid `0x9169dc`、翻页 `0x85f8c4`/`0x85f914`）尚未进入/截图；“更改·出售装备”装备箱界面也未打开；
+- 带 `ui-hook-probe` 的一次短实机（进自己家→道具箱“更改·出售装备”/“取出道具”/“更改风格·狩技”与工坊二级菜单）尚未跑；跑完看 `icon_elem` custom 行/`open_sale`/`skill_cmp`/`mgmt_*` 日志后，再决定补 `0x82a408`、`0x7b973c`/`0x76e810` 或菜单 hook（不盲加未验证 hook）；
 - 工坊 **生产武器/防具、装备强化、装饰品** 的二级列表与素材/金额/确认流程尚未进入/截图；
 - 仓库仍没有「装备箱/商店/工房/强化/派生/管理行」的行渲染 hook 与截图；剩余图标行（不走 `0x76ea38`/`0x7A41A0` 的独立绘制路径）未覆盖，`0x760c5c`/`0x0162E7DC` 类别图集线索尚未接完；
 - 原生交易/购买/生产/强化/派生执行（金额/素材/确认/fallback）未实现；`p2-panel` 只是自定义覆盖层。
