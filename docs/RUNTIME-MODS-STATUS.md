@@ -676,3 +676,15 @@
   valgrind **618/0**、`make -j8` 通过。
 - 文档：`REGISTRY`（`art_slots`/`arts` 行与 P2.2）、`MOD-SPEC`、`P2-ROADMAP`、`docs/README`/`STATUS` 快照（698/618）。
   仍未做：狩技表/风格列表/换装菜单实际写入（native 风格引擎）、真实狩技菜单实机确认。
+
+## P2 目标轮 17/256：猎人自身挥砍命中实机确认（run137，修复 probe 风格）
+
+- 定位原因：探针 `scripts/real/mods/onhit-real` 之前用 `base="valor", apply=true`；Valor 风格拔刀 X 是 **Guard Point**（不造成伤害），
+  所以 run128/129 的 X 未命中；run122/130 的命中来自随从/非玩家挥砍。将探针改为 `base="guild", apply=false`（原生 Guild 拔刀攻击）。
+- run137（任务 404 + `START_AREA=4` + `MHGU_DUMMY=1/FACE/FIXED` + `MHGU_PLCOLL=1`）：
+  `[plcoll] hit: attack 0c0f6e00 open 10.00` → `on_damage raw=39 -> 19 part=3 kind=1` → `[dummy] hit: part 3, damage 19, kind 1`
+  → `on_hit result=0` → `on_settle hp_before=2203 hp_after=2202 loss=1`；**猎人自身挥砍命中并成功改写伤害**。
+  说明：`MHGU_DUMMY=1` 固定每击只扣 1 HP 以保持目标耐久（`[dummy] hit` 的 damage 为“本应伤害”）；真实 HP 账本由 run130（SUMMON+KEEPHP）
+  证明（on_damage 6→3、HP 2204→2201 loss=3）。
+- 证据：`docs/evidence/p2/run137-hunter-hit-real.txt`；`RUNTIME-MODS-REGISTRY.md` §5.3.3、P2-ROADMAP、evidence README 同步；
+  探针 `scripts/real/mods/onhit-real/main.lua` 已更新 guild 风格。计数不变：698 checks/618 leak、audio-pack 38、docs-links 74 文件 0 断链。

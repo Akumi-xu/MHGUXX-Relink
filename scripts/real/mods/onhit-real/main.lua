@@ -1,5 +1,5 @@
 local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()
-mhgu.style("onhitreal:valor", {name="OnHit Real", base="valor", apply=true, kinds={14},
+mhgu.style("onhitreal:valor", {name="OnHit Real", base="guild", apply=false, kinds={14},
   on_damage=function(ctx, call)
     local raw = rm.call_arg(call, 2)
     local nv = math.max(1, math.floor(raw / 2))
