@@ -50,7 +50,7 @@ local pending = { styles = {}, weapons = {}, settings = {}, huds = {}, extras = 
 local style_by_id, weapon_by_piece, weapon_by_id = {}, {}, {}
 local hooks_installed = false
 local frame_hook, hit_hook
-local damage_hook, settle_hook
+local damage_hook, settle_hook, art_capacity_hook
 local state = { frame = 0, active_style = nil, active_weapon = nil, active_rec = nil, active_patch = nil, saved_style = nil }
 
 --------------------------------------------------------------------------------------------------------------------
@@ -874,6 +874,17 @@ local function install_runtime_hooks()
                 local p = content.local_player()
                 pcall_cb(s.id .. ".on_settle", s.def.on_settle, make_ctx(p, state.active_weapon, s), call)
             end
+        end)
+    end
+    -- P2.2: art capacity. GU's art_capacity(manager, style) (text offset 0x2778AC, absolute 0x4778AC; same function
+    -- super-wzk hooks for its StyleRegistry) decides how many Hunter Art slots the current loadout exposes. When a
+    -- registered style with explicit art_slots is active, return its value (0..3); otherwise leave the original result.
+    local any_arts = false
+    for _, s in ipairs(pending.styles) do if s.def.art_slots ~= nil then any_arts = true end end
+    if any_arts then
+        art_capacity_hook, _ = rm.hook(0x4778AC, rm.AFTER, 0, function(call)
+            local s = state.active_style
+            if s and s.def.art_slots ~= nil then rm.call_set_result(call, math.floor(s.def.art_slots)) end
         end)
     end
 end

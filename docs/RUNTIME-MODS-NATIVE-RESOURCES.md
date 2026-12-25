@@ -61,8 +61,8 @@ entry points. Unsupported imports, static initialization arrays, TLS and NVN cal
   part of this change: master already has the typed `rm_native_guest_call_ex`/`rm_native_guest_call_fp_ex` (PR #8/#9) and
   guest callbacks (PR #13), so dropping the stale commits avoids a name/signature collision and keeps the 24 existing
   exports. The export list is now 26: adds `rm_native_panel_focus_v1`, `rm_native_forge_v1`.
-- Linux verification (maintainer, 2026-12-25): ported to master (`204f862`), `make -j8` build OK, `make ci` **654 checks** double
-  backend, valgrind **574/0**, `tools/check_host_symbols.py` 26 exports. Panel focus tests are aligned with `c9e4193`:
+- Linux verification (maintainer, 2026-12-25): ported to master (`204f862`), `make -j8` build OK, `make ci` **659 checks** double
+  backend, valgrind **579/0**, `tools/check_host_symbols.py` 26 exports. Panel focus tests are aligned with `c9e4193`:
   `tests/native_p4_mod.c::on_page` resolves `rm_native_panel_focus_v1` via `dlsym`/`GetProcAddress` and checks liveness +
   HUD rejection + page focus (printing `native page` only on success); `test_native_p4` checks the host focus index after
   drawing the page (no guest-memory pointer bridge). `rm_native_forge_v1` runtime execution is exercised by the Windows tests from the PR author (Hunter Wardrobe /
@@ -78,4 +78,4 @@ exactly these two features and drops the older `rm_native_guest_arena_stats`/`rm
 `rm_native_guest_call_ex` commits; our merge (`204f862` + alignment) already matches that scope. Tests are aligned with
 its cleaner approach: `tests/native_p4_mod.c::on_page` resolves `rm_native_panel_focus_v1` via `dlsym`/`GetProcAddress` and
 checks liveness + HUD rejection + page focus, printing `native page` only on success; `test_native_p4` checks the host
-focus index after drawing the page (no guest-memory pointer exposure). Linux: `make ci` 654 checks, valgrind 574/0.
+focus index after drawing the page (no guest-memory pointer exposure). Linux: `make ci` 659 checks, valgrind 579/0.

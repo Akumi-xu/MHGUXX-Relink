@@ -143,7 +143,7 @@ GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
         addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x22010cu || addr == 0x220110u || addr == 0x29D6F8u ||
-        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u) return dummy_fn;
+        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u || addr == 0x4778ACu) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -860,6 +860,14 @@ static const char *LUA_REG_ON_HIT =
     "rm.hook('game.hit', rm.BEFORE, 10, function()\n"
     "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
     "end)\n";
+
+static const char *LUA_REG_ARTS =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.style('arts:style', {name='ArtsTwo', base='valor', apply=false, kinds={7}, art_slots=2})\n"
+    "mhgu.weapon('arts:blade', {name='Arts Blade', kind=7, base_id=1, data_id=0x7f52, style='arts:style'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('arts:blade') end end)\n";
 
 static const char *LUA_REG_ON_DAMAGE =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
@@ -2324,6 +2332,36 @@ static void test_mhgu_on_damage_settle(void) {
     stop();
 }
 
+static uint32_t hook_call_addr(uint32_t addr, uint32_t a0, uint32_t a1) {
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = a0; c.r[1] = a1; c.r[13] = 0x10000000u;
+    g_cur_cpu = &c;
+    runtime_mod_hook_enter(&c, addr);
+    g_cur_cpu = NULL;
+    return c.r[0];
+}
+
+static void test_mhgu_art_capacity(void) {
+    printf("\n== mhgu art_slots: hooks GU art_capacity (0x4778AC) only while a style with art_slots is active ==\n");
+    hit_fake_setup(0x12008400, 78);
+    g_notify_count = 0;
+    const char *ids[] = {"registry-arts"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    uint32_t orig = hook_call_addr(0x4778ACu, 0x12000000u, 5u);
+    printf("art-capacity inactive: %u (original dispatch), ", orig);
+    CHECK(orig == 0xABCDu);
+    hit_call(0, 0x12008400, 0x12006000);  // equip -> style active
+    uint32_t now = hook_call_addr(0x4778ACu, 0x12000000u, 5u);
+    printf("active: %u (style art_slots=2), errors=%d\n", now, runtime_mods_error_count("registry-arts"));
+    CHECK(now == 2);
+    CHECK(runtime_mods_error_count("registry-arts") == 0);
+    stop();
+    uint32_t after = hook_call_addr(0x4778ACu, 0x12000000u, 5u);
+    CHECK(after != 2);  // hook removed / inactive after unload (no override)
+}
+
 static void test_mhgu_content_meta(void) {
     printf("\n== mhgu global content metadata: cross-mod meta get/list, released on unload ==\n");
     setup_fake_player();
@@ -3373,6 +3411,7 @@ int main(int argc, char **argv) {
     mod("registry-onhit", "", LUA_REG_ON_HIT);
     mod("registry-meta-reader", "", LUA_REG_META_READER);
     mod("registry-ondmg", "", LUA_REG_ON_DAMAGE);
+    mod("registry-arts", "", LUA_REG_ARTS);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3420,6 +3459,9 @@ int main(int argc, char **argv) {
     put_file("registry-ondmg/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-ondmg/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-ondmg/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-arts/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-arts/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-arts/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3464,6 +3506,7 @@ int main(int argc, char **argv) {
     test_mhgu_on_hit();
     test_mhgu_content_meta();
     test_mhgu_on_damage_settle();
+    test_mhgu_art_capacity();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();
