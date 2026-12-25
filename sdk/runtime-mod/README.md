@@ -135,6 +135,8 @@ before = some-other-mod
 
 ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples/native-hello`](examples/native-hello)。
 
+原生 MOD 可按需动态查找 [`rm_native_scene_submit_v1`](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md#optional-depth-tested-scene-geometry-v1)。在游戏线程把三维位置投影到齐次裁剪空间，按帧提交带逐顶点颜色和透明度的三角形，可用于粒子或动态轨迹。宿主在场景内做深度测试，保留原深度和目标透明度。未提供导出或返回负值时沿用旧效果或跳过增强。返回 0 只表示数据已复制，未命中场景时本帧数据自动丢弃。此接口不改变 v17 函数表。
+
 - 清单：`kind = native`、`native = libfoo.so`（Linux）或 `foo.dll`（Windows）；仅桌面构建（Android/OHOS 拒绝 `kind=native`）。
 - 导出：`int rmod_init(const RmHostApi *api)`（必需，返回 0 成功）；可选 `void rmod_shutdown(void)`、`const char *rmod_last_error(void)`。
 - `RmHostApi`（`size`/`version`/`ctx` + 函数指针）提供与 Lua 相同的：F1 `setting_bool/int/choice`、`config_get_*`、`hook_add/remove`、`call_arg/set_arg/result/set_result/next/skip`、`event_add/remove`、`guest_read/write_u32`、`log`/`notify`、`mod_loaded`/`mod_version`、`last_error`。

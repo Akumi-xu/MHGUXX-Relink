@@ -202,6 +202,52 @@ out->version = RM_CALL_ORIGIN_VERSION。成功返回 0。短结构、未知版�
 - make test-runtime-mod 的 origin 动态库夹具验证嵌套、不同 LR、原函数覆盖 LR、重复 next、
   空值、版本与长度拒绝。Windows 另用 tools/check_host_symbols.py 验证导出。
 
+### Optional depth-tested scene geometry (v1)
+
+Resolve `rm_native_scene_submit_v1` dynamically as `RmSceneSubmitFnV1`
+from `runtime/mod_native.h`. No change to the v17 table, manifest or loader.
+Submit from the active native mod on the game thread, before the scene is
+rendered. Use an existing effect or skip the enhancement on older hosts
+without the symbol, or when submission returns a negative value.
+
+- Each batch is a triangle list. The mod supplies the projection. Use
+  homogeneous clip coordinates (positive Y up, visible depth 0 through W),
+  before dividing by W. Both clip and UV values must be finite. Pack straight
+  alpha colors as `0xRRGGBBAA`. Colors and UVs interpolate across triangles.
+- Zero flags use normal source-over RGB. `RM_SCENE_ADDITIVE_V1` adds RGB
+  weighted by opacity. `RM_SCENE_RADIAL_V1` multiplies opacity by
+  `max(0, 1 - dot(uv, uv))²`, useful for a quad with UV corners at ±1.
+  Combine flags with bitwise OR. Depth is tested without writing depth,
+  stencil or destination alpha. Batches are drawn in submission order.
+- The host copies the vertices before returning 0. This means queued, not
+  guaranteed visible. No callbacks, mod pointers, GPU handles or shaders
+  cross the render boundary. A mod may submit 16 batches and 6,144 vertices
+  per frame. The shared limits are 64 batches and 24,576 vertices. Invalid,
+  late and over-budget batches are rejected in full.
+- Vulkan consumes the queue once, at the end of a qualifying scene pass
+  before post-processing. Detection is conservative and specific to this
+  renderer. A full-resolution color/depth pair needs 16 depth-writing RGB
+  draws and a depth-tested blended draw without depth writes. A pass with
+  just a motion mask does not qualify. The queue expires at present, even
+  during loading or when no suitable pass was found. Do not use this for
+  HUDs, gameplay decisions, or effects that must render on every camera.
+  Re-submit visible geometry each frame.
+
+Example with an already resolved function pointer, on an active game frame:
+
+~~~c
+int submit_triangle(const RmHostApi *api, RmSceneSubmitFnV1 submit) {
+    if (!submit) return -1;
+    RmSceneVertexV1 v[] = {
+        {{-.1f, -.1f, .5f, 1}, {0, 0}, 0x00ffffffu},
+        {{ .1f, -.1f, .5f, 1}, {0, 0}, 0x00ffffffu},
+        {{   0,  .1f, .5f, 1}, {0, 0}, 0xffffff00u}
+    };
+    RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, 0, 3, v};
+    return submit(api, &b);
+}
+~~~
+
 ### Optional native HUD
 
 Resolve `rm_native_hud_add(api, &spec, &handle)` using RmHudAddFn. Pass

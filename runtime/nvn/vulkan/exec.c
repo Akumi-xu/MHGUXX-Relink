@@ -29,6 +29,8 @@
 #include "fsr.h"
 #include "hdr.h"
 #include "shaders.h"
+#include "../scene_pass.h"
+#include "scene_fx.h"
 #include "vk.h"
 #ifdef MHGU_DUAL_SCREEN
 #include "bottom_hud.h"
@@ -858,7 +860,7 @@ static void st_defaults(void) {
     for (int i = 0; i < 8; i++) { st.blend[i][1] = 2; st.blend[i][2] = 1; st.blend[i][3] = 2; st.blend[i][4] = 1; st.blend[i][5] = 1; st.blend[i][6] = 1; }
 }
 
-void vk_exec_init(void) { st_defaults(); }
+void vk_exec_init(void) { st_defaults(); rm_scene_enable(); }
 
 // ================================================================== render passes and framebuffers
 static pthread_mutex_t rp_lock = PTHREAD_MUTEX_INITIALIZER;  // (pipeline workers ask for render passes too)
@@ -1537,6 +1539,8 @@ static uint32_t pass_natt;
 // one that only tests depth leaves its multisampled image as it was, and a resolve of it (a copy of every sample, ~2.5 ms
 // at 1080p 4x on a Radeon iGPU) isn't needed again
 static bool pass_ds_written;
+static ScenePass scene_pass;
+static VkPipelineLayout pc_layout(void);
 // (MSAA) colour target 0 is a picture 3D models are drawn into (ms_expand). Its picture is copied into the samples
 // only for what tests depth (the models, and the depth clears before them): the menu's 2D draws around them stay
 // without MSAA. draw / clear set ms_want_depth before a pass begins; pass_want_depth: what the pass began for
@@ -1561,6 +1565,14 @@ void vk_end_pass(void) {
     if (!in_pass) return;
     ui_group_end();
     if (ui_nrecent != ui_pass_recent) ui_results_last = ui_results_pass;
+    // Still in the scene pass, before any resolve or post-processing.
+    if (scene_pass_ready(&scene_pass)) {
+        const RmSceneFrame *frame = rm_scene_take();
+        if (frame) {
+            scene_fx_draw(frame, pass_rp, pass_samples, pass_w, pass_h, pc_layout());
+            ss_forget();
+        }
+    }
     vkCmdEndRenderPass(vk_cmd());
     in_pass = false;
 #ifdef MHGU_DUAL_SCREEN
@@ -2110,6 +2122,12 @@ static void begin_pass(void) {
     ss_forget();
     in_pass = true;
     pass_draws_at = stat_draws;
+    // Use the attachment view, not the guest storage format. After the
+    // game's FXAA pass, even a full-size depth target can be a menu preview.
+    bool eligible = rm_scene_pending() && aa_pass_frame != g_present_count && !fsr_standin && !pass_models &&
+                    pass_ncolor == 1 && scene_fx_color(pass_color[0]) && pass_depth != VK_FORMAT_UNDEFINED &&
+                    pass_depth != VK_FORMAT_S8_UINT && pass_w == g_render_host[0] && pass_h == g_render_host[1];
+    scene_pass_begin(&scene_pass, g_present_count, eligible ? (uintptr_t)st.rt.color[0] : 0, (uintptr_t)st.rt.depth, eligible);
     pass_ds_written = false;
     if (g_dump_active) {  // (debug) the pass's targets: texture object, size, NVN format
         char tg[400];
@@ -2518,6 +2536,8 @@ static void clear(int index, int kind, const void *color, uint32_t mask, bool de
     depth = depth && has_depth;
     stencil = stencil && has_stencil;
     if (index < 0 && !depth && !stencil) return;
+    if (scene_pass.color && (depth || (index == 0 && (mask & 7))) &&
+        rect.extent.width == pass_w && rect.extent.height == pass_h) scene_pass_clear(&scene_pass);
     if (depth || stencil) pass_ds_written = true;  // (MSAA: vk_end_pass)
     if (g_clear_draw < 0) { const char *e = getenv("MHGU_CLEAR_DRAW"); g_clear_draw = e && atoi(e); }
     bool simple = (index < 0 || ((mask & 0xF) == 0xF && !g_clear_draw)) && (!stencil || (smask & 0xFF) == 0xFF);
@@ -5126,6 +5146,8 @@ static void draw(CmdRec *r, bool indexed) {
     if (g_vk_steps) vk_step_draw_(pr->chash, use_index ? icount : count, inst);
     if (!use_index) vkCmdDraw(cb, count, inst, first, base_inst);
     else vkCmdDrawIndexed(cb, icount, inst, 0, base_vertex, base_inst);
+    if (scene_pass.color && k.depth_test && (k.depth_op == VK_COMPARE_OP_LESS || k.depth_op == VK_COMPARE_OP_LESS_OR_EQUAL))
+        scene_pass_draw(&scene_pass, k.write_mask[0], k.depth_write, k.blend_on & 1);
     if (k.depth_write) grass_shadow_drawn(r, indexed, prog_fs_hash(pr));  // (tall grass: its main pass, grass_depth_laid)
     stat_draws++;
     if (g_fsr_objvel && pr->fsrcap && (k.depth_write || (k.depth_test && pr->vi->cbuf_dynamic)) && inst == 1 && pass_samples == 1) {
