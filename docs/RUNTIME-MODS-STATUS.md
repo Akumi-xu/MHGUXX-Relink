@@ -560,3 +560,17 @@
 - **验证边界**：PR 作者在 Windows 实机用 Hunter Wardrobe 3.0.0-beta.6 / Anime Toon 10.0.0-beta.6 / Better Camera
   2.0.0-preview.2（quest 101）验证 interface/arena 读取；本机无 Windows/外部模组二进制，未复现该实机；Windows host symbol guard
   （32 项）由 Windows CI 验证；Android/OHOS native 未验证。PR 将以 merge commit 合并并自动关闭；已评论说明文档并入与本地验证。
+
+## F1 → 模组 → 打开 Forge 菜单按钮修复（2026-12-25）
+
+- **现象/根因**：用户反馈 F1 模组页「打开 Forge 菜单」按钮黑掉不可点；Forge 2.0.0 明明是内置的。`runtime/settings_panel.cpp` 的
+  `mods_rows()` 把该 action 的 enabled 绑在 `forge_plugin_titles()>0 || forge_plugins_have(FORGE_IMGUI_RENDER)` 上；干净安装（没有
+  已启动的 Forge 插件）两者皆 false → 灰掉。该限制来自上游 `6d81cc3`（controller-only 入口），并非本轮 P2 改动；而 Insert 快捷键
+  路径从不检查插件数，Forge 窗口本身（About Forge / Loaded Plugins / Plugin UI）在 0 插件时也能正常打开。
+- **修复**：`action(r, "mods.forge", tr("Open the Forge menu"), ...)` 始终可用；移除插件门控。`tests/test_settings_panel.cpp` 在
+  无插件 stub（`forge_plugins_have=false` / `forge_plugin_titles=0`）下 `down_to("mods.forge")` + `confirm()` +
+  `settings_panel_take_forge()` 断言；`make test-settings-panel` 通过、`make -j8` 通过。
+- **实机验证（run176）**：空 `runtime_mods`（0 RM、0 Forge 插件）+ 真实 save 副本；F1 → 模组：「打开 Forge 菜单」白色可点
+  （`run176-forge-button-enabled.png`）；点击后日志 `[overlay] forge open, settings open`，F12 截图显示内置 Forge 窗口
+  （About Forge / Loaded Plugins / Plugin UI，`run176-forge-menu-open.png`）。证据 `docs/evidence/p2/run176-forge-button-fix.txt`。
+- 计数不变：runtime 816 checks、leak 736/0、audio 57、docs 80/0；settings-panel 测试单独通过。

@@ -31,3 +31,4 @@
 | `p2/run173-runtime-mods-panel.png` + `.txt` | 统一 Runtime Mods 面板实机 | F1 → 模组 → 运行时模组：清单/元数据/依赖状态/加载顺序/按 mod 分组设置/冲突；面板由 `test_mod_panel` + `rmod_list.py` 无头测试覆盖 |
 | `p2/run174-gu-levels-wine-*` | Windows 版 Wine + gu-levels 0.9.4 | Windows 0.25.0-preview zip 在 Wine 11.23 启动：WASM 加载 `1 loaded,0 failed`、Frontier registry 543/7513、GU skills ready、17 archives merged；标题/F1 运行时模组截图；仅标题/F1，未走工房/任务 |
 | `p2/run175-gu-levels-dropin-linux-*` | 全平台 drop-in + 残留 enabled.txt | gu-levels 不在 enabled.txt、enabled.txt 仅含已删除模组残留行：残留行被忽略不报错，gu-levels 自动加载并初始化成功；截图+日志 |
+| `p2/run176-forge-button-*` + `.txt` | F1 Forge 按钮修复 | `mods.forge` 不再依赖已启动 Forge 插件；无插件干净安装下按钮亮起可点，点击打开内置 Forge 窗口（About Forge/Loaded Plugins/Plugin UI）；截图+日志 |

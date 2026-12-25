@@ -661,6 +661,11 @@ int main() {
     selected("mods.conflicts");  // one row for them all
     down();
     selected("mods.rescan");  // (the suggested order is the one it has: Aaa changes more files, so Bbb comes after)
+    // Forge is built in: "Open the Forge menu" must stay available even when no plugin started (test stubs return 0).
+    down_to("mods.forge");
+    selected("mods.forge");
+    confirm();
+    assert(settings_panel_take_forge());
     press(ImGuiKey_Home);
     down();
     selected("mod.Bbb");

@@ -1,0 +1,22 @@
+F1 -> Mods -> Open the Forge menu: enabled/clickable on a clean install (no Forge plugins) — Linux real run 2026-12-25
+
+== Bug ==
+- settings_panel.cpp mods_rows() gated the 'Open the Forge menu' action on forge_plugin_titles()>0 || forge_plugins_have(FORGE_IMGUI_RENDER). On a clean install (no plugins in mods/ or runtime_mods/<id>/romfs) both are false, so the row was rendered disabled/black even though Forge 2.0.0 is built in and its menu (About Forge / Loaded Plugins / Plugin UI) opens with zero plugins (the Insert-key path never had this gate).
+- Introduced upstream in 6d81cc3 ('add forge menu to controller only setups'); not caused by P2 changes, but it regressed the controller/clean-install way into the Forge menu.
+
+== Fix ==
+- runtime/settings_panel.cpp: action(r, 'mods.forge', tr('Open the Forge menu'), ...) is always enabled; removed the plugins gate.
+- tests/test_settings_panel.cpp: Mods tab walk now does down_to('mods.forge') + confirm() + assert(settings_panel_take_forge()) with the no-plugin stubs (forge_plugins_have=false, forge_plugin_titles=0).
+- make test-settings-panel OK; make -j8 OK.
+
+== Real run ==
+- MHGU_RUNTIME_MODS_DIR=empty dir (0 runtime mods, 0 Forge plugins), save=.work/p5-real/save-grant; F1 opens settings; click Mods tab (267,89) -> '打开 Forge 菜单' row is white/enabled (run176-forge-button-enabled.png).
+- Click row (71,398) -> log '[overlay] forge open, settings open'; F12 captures the built-in Forge window with 'About Forge', 'Loaded Plugins', 'Plugin UI' (run176-forge-menu-open.png).
+
+== Log excerpts ==
+[19:31:53.088] [forge] [DEBUG] Version 2.0.0
+[19:31:53.088] [forge] ImGui 1.92.8 overlay: Insert opens the menu (font ImGui's, 12 px; mod's Chinese glyphs none; CJK glyphs the release's)
+[19:32:02.136] [overlay] forge closed, settings open
+[19:32:04.633] [control] menuat 267 89 (window 267, 89) button 1
+[19:33:16.410] [control] menuat 71 398 (window 71, 398) button 1
+[19:33:16.443] [overlay] forge open, settings open

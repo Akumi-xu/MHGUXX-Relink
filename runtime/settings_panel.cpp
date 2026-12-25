@@ -2722,10 +2722,10 @@ void mods_rows(std::vector<Row> &r) {
     });
     // Forge's menu (its plugins' settings) opens with a key ([Controls] ForgeMenuKey): with a controller alone (an
     // Android TV box) this row is the way in. It opens over this menu, which waits under it; closing it comes back here (runtime/overlay.cpp).
-    const char *names[1];
-    bool plugins = forge_plugin_titles(names, 1) > 0 || forge_plugins_have(FORGE_IMGUI_RENDER);
     header(r, "mods.forge.header", tr("Forge plugins"));
-    action(r, "mods.forge", tr("Open the Forge menu"), []() { forge_requested = true; }, plugins);
+    // Forge itself is built in (its About/Loaded Plugins window and its menu key work even with no plugins), so this row
+    // is always available; gating it on "a plugin with an ImGui entry point started" blacked it out on a clean install.
+    action(r, "mods.forge", tr("Open the Forge menu"), []() { forge_requested = true; });
     r.back().help = tr("The Forge plugins' own settings, over this menu. Cancel (the button that goes back in the game's menus) or Start + Back closes it and comes back here. On a keyboard the Forge menu key (Insert unless changed in Keybinds) opens and closes it.");
 }
 // The playback devices plugged in now, by the names [Audio] Device keeps (looked up once a second: the rows are
