@@ -61,6 +61,9 @@ enum {
 void fnhook_rm_update(uint32_t addr);  // in dispatch.c: recompute the g_fnhook bit after RM hooks change
 void runtime_mods_make_dir(void);
 const char *runtime_mods_dir(void);
+// Take one startup snapshot for Forge, the runtime loader and RomFS, before any mod runs.
+void runtime_mods_scan(int auto_enable);
+int runtime_mods_romfs_layers(const char **out, int max);
 void runtime_mods_init(const char *port_version);
 void runtime_mods_shutdown(void);
 

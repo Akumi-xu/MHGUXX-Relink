@@ -51,7 +51,7 @@ end)
 if not h then error(e) end
 rm.log('info', 'hello loaded')
 ```
-把目录放入 `runtime_mods/`，在 `runtime_mods/enabled.txt` 写 `hello`（一行一个 id），重启游戏；F1 → 模组 可见行与 "运行时模组" 管理/冲突页。依赖写在 `mod.ini`：
+把可信的目录放入 `runtime_mods/`，Android 下次启动自动加载；其它平台还需在 `runtime_mods/enabled.txt` 写 `hello`（一行一个 id）。F1 → 模组 可见行与 "运行时模组" 管理/冲突页。依赖写在 `mod.ini`：
 ```ini
 [dependencies]
 dep-lib = >=2.0.0, <3.0.0

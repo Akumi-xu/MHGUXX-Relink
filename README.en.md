@@ -398,6 +398,8 @@ If you don't want this, set `BonusContent = Off` or don't provide a savegame in 
 
 ## Mods
 
+**Android Runtime Mods:** With the game closed, put a trusted folder in `runtime_mods/` in the app's files folder (`runtime_mods/<id>/mod.ini`). It loads on the next start. Mods → Runtime Mods remembers manual disables. Older versions didn't record disables, so move unwanted folders out before updating. Mods can run code with the game's privileges.
+
 To install a mod, put the mod folder in `mods\`. Remove the folder to uninstall said mod. Mods are layered over the game at startup.
 - romfs mods (files that replace or add game data) are found inside the mod's folder, including the
   `atmosphere\contents\0100770008DD8000\romfs` layout.

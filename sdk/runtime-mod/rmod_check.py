@@ -544,7 +544,7 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
                 except ValueError:
                     pass
             if kindname == "required" and enabled is not None and dep_id not in enabled:
-                warnings.append(f"required dependency '{dep_id}' is not listed in {en} (runtime will refuse to load this mod)")
+                warnings.append(f"required dependency '{dep_id}' is not listed in {en} (required outside Android; Android auto-enables installed mods unless marked off)")
     for k in ("after", "before"):
         for dep_id in re.split(r"[,\s]+", order.get(k, "")):
             if dep_id and not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", dep_id):
