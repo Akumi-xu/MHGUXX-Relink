@@ -71,7 +71,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   style_id 10–65535、model_id）；`obtain.box` → `data/obtain.json` → `save_custom_weapon.py` → 读档加载（run107/108）；
   全局实例表 `rm.instance_*` + `mhgu.give` + native `rm_native_instance_v1`；交易/获取元数据（obtain 摘要 + recipe + 同命名空间交叉引用校验）。
 - **P2.2 风格/动作**：`style_id`、`on_damage`/`on_settle`、`art_slots`/`arts`（GU `art_capacity`/`art_compatible`/`art_ready` hooks）、
-  `commands`（run148 实机）；真实怪物结算 run122（on_damage 11→5）/run130（HP 2204→2201 loss=3）/run137（猎人自身挥砍 39→19）。
+  `commands`（run148 实机）；真实怪物结算 run122（on_damage 11→5）/run130（HP 2204→2201 loss=3）/run137（猎人挥砍 39→19）/run153（猎人挥砍真实 HP：95→47 → HP 2196→2149 loss=47）。
 - **武器/图标/模型/音频**：武器表/自定义 stats/等级、名称覆盖、独立模型替换与 M5 模型 hooks；可见图标覆盖 详情/大预览/右侧列表/
   队伍/通用 `0x76ea38` 行/**公会卡（0x7A41A0，run139/140）**；音频 pack 工具（manifest/WAV 校验/ARC 校验/source-ARC+MCA 构建；
   内置 DSP ADPCM 编解码 `tools/mhgu_adpcm.py` + `--encode-wav` 完整 WAV→MCA→ARC，真实 15.arc 编码/解码 SNR 40.3/34.4 dB；真实 15.arc

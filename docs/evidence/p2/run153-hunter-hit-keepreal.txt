@@ -1,0 +1,30 @@
+[13:00:27.952] [rm:onhit-real] mhgu: style onhitreal:valor activated on weapon onhitreal:blade (metadata/hooks only; base style unchanged)
+[13:00:29.097] [rm:onhit-real] mhgu: style onhitreal:valor deactivated (base style unchanged restored)
+[13:00:29.899] [rm:onhit-real] mhgu: style onhitreal:valor activated on weapon onhitreal:blade (metadata/hooks only; base style unchanged)
+[13:00:30.443] [dummy] summoned the large monster 240 cm in front of the hunter, zone 4 (hunter 0c1037d0)
+[13:00:34.496] [rm:onhit-real] onhitreal: on_damage raw=5 -> 2 part=2 kind=0
+[13:00:34.496] [rm:onhit-real] onhitreal: on_hit result=1
+[13:00:34.512] [rm:onhit-real] onhitreal: on_settle hp_before=2204 hp_after=2202 loss=2
+[13:00:34.646] [rm:onhit-real] onhitreal: on_damage raw=13 -> 6 part=3 kind=1
+[13:00:34.646] [rm:onhit-real] onhitreal: on_hit result=0
+[13:00:34.662] [rm:onhit-real] onhitreal: on_settle hp_before=2202 hp_after=2196 loss=6
+[13:00:36.496] [plcoll] hit: attack 0c1067f0 open 10.00
+[13:00:36.496] [rm:onhit-real] onhitreal: on_damage raw=95 -> 47 part=1 kind=1
+[13:00:36.496] [rm:onhit-real] onhitreal: on_hit result=0
+[13:00:36.512] [rm:onhit-real] onhitreal: on_settle hp_before=2196 hp_after=2149 loss=47
+[13:00:36.763] [rm:onhit-real] onhitreal: on_damage raw=7 -> 3 part=4 kind=1
+[13:00:36.763] [rm:onhit-real] onhitreal: on_hit result=1
+[13:00:36.778] [rm:onhit-real] onhitreal: on_settle hp_before=2149 hp_after=2146 loss=3
+[13:00:37.146] [rm:onhit-real] onhitreal: on_damage raw=13 -> 6 part=3 kind=1
+[13:00:37.146] [rm:onhit-real] onhitreal: on_hit result=0
+[13:00:37.162] [rm:onhit-real] onhitreal: on_settle hp_before=2146 hp_after=2140 loss=6
+[13:00:39.515] [plcoll] hit: attack 0c1067f0 open 9.99
+[13:00:39.515] [rm:onhit-real] onhitreal: on_damage raw=95 -> 47 part=1 kind=1
+[13:00:39.515] [rm:onhit-real] onhitreal: on_hit result=0
+[13:00:39.530] [rm:onhit-real] onhitreal: on_settle hp_before=2140 hp_after=2093 loss=47
+[13:00:40.631] [rm:onhit-real] onhitreal: on_damage raw=11 -> 5 part=3 kind=1
+[13:00:40.631] [rm:onhit-real] onhitreal: on_hit result=0
+[13:00:40.646] [rm:onhit-real] onhitreal: on_settle hp_before=2093 hp_after=2088 loss=5
+[13:00:40.847] [rm:onhit-real] onhitreal: on_damage raw=5 -> 2 part=2 kind=0
+[13:00:40.847] [rm:onhit-real] onhitreal: on_hit result=1
+[13:00:40.863] [rm:onhit-real] onhitreal: on_settle hp_before=2088 hp_after=2086 loss=2

@@ -21,7 +21,8 @@
 - **P2.2 风格/动作**：`style_id` 全局数字 ID；`on_damage`/`on_settle`（`game.hit.damage`/`game.hit.settle`）；`art_slots` 经 GU
   `art_capacity`（0x4778AC）覆写、`art_slots=0` 经 `art_ready`（0x4A26C8）禁用、非空 `arts` 数字列表经 `art_compatible`（0x477848）
   过滤；`commands`（run148 实机：两次 `X 6` 各触发一次）；真实怪物结算 run122（on_damage 11→5、HP 2204→2199）、run130
-  （HP 2204→2201、loss=3）与猎人自身挥砍 run137（`[plcoll] hit`、on_damage 39→19、dummy damage 19）。
+  （HP 2204→2201、loss=3）与猎人自身挥砍 run137（`[plcoll] hit`、on_damage 39→19、dummy damage 19）；**run153**（SUMMON+KEEPHP，无 DUMMY）
+验证猎人挥砍真实 HP：on_damage raw=95→47 → HP 2196→2149 loss=47、raw=72→36 → HP 2086→2050 loss=36（keephp 一致）。
 - **武器/图标/模型/音频**：武器表/自定义 stats/等级（`weapon_equip{level=...}`）、名称覆盖、独立模型替换与 M5 模型 draw/骨骼 hooks；
   可见图标覆盖 详情/大预览/右侧列表/队伍/通用 `0x76ea38` 行/**公会卡 0x7A41A0（run139/140，详情/列表回归 run141）**；
   `tools/audio_pack.py`（manifest/WAV 校验/ARC 校验/source-ARC+MCA 构建/确定性 overlay zip）+ `tools/arc_archive.py`（MIT 归因）；
@@ -398,3 +399,15 @@
   （`recipebad:shop` target=`recipebad:missing`）验证 `recipe.target 'recipebad:missing' is not registered in this mod`；
   `make ci` **712 checks** 双后端 + audio-pack 57 + docs-links 78 文件 0 断链、valgrind **632/0**、`make -j8` 通过。
 - 文档：`RUNTIME-MODS-API.md` §5.3.5、`RUNTIME-MODS-ROADMAP.md` P2.3、`docs/README.md`/`STATUS` 快照（712/632）。
+
+## P2 目标轮 29/256：猎人自身挥砍的真实 HP 账本实机（run153）
+
+- 条件：`onhit-real`（`base="guild", apply=false`，on_damage 减半 + on_hit/on_settle 日志）+ 存档副本（0x7f31）+ `MHGU_QUICKHUNT=404
+  MHGU_START_AREA=4 MHGU_SUMMON=240 MHGU_SUMMON_KEEPHP=1 MHGU_PLCOLL=1`（**无 DUMMY**，真实 HP 应用 + keephp 只回血）。
+- 实机（run153）：连续 X 拔出攻击 `[plcoll] hit: attack 0c1067f0`：
+  `on_damage raw=95 -> 47` → `on_settle hp_before=2196 hp_after=2149 loss=47`（`keephp: HP 2149/2204`）；
+  `on_damage raw=95 -> 47` → `on_settle hp_before=2140 hp_after=2093 loss=47`；`raw=72 -> 36` → `hp_before=2086 hp_after=2050 loss=36`；
+  后续 `raw=23->11 loss=11` 等也一致。→ **猎人自身挥砍的 on_damage 改写进入真实 HP 结算，HP 前后值/损失与改写值一致**。
+- 证据 `docs/evidence/p2/run153-hunter-hit-keepreal.txt`；run122/run130（Palico/其他命中）与 run137（DUMMY）结论保持；
+  `RUNTIME-MODS-API.md`、`RUNTIME-MODS-ROADMAP.md`（P2.2/P5 #2）、`docs/README.md` 快照、`evidence/README.md` 同步。
+- 计数不变：712 checks / 632 leak、audio-pack 57、docs-links 78 文件 0 断链。

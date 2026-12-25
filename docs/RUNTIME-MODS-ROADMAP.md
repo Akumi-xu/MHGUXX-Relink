@@ -91,7 +91,9 @@
 `rm.hit_context(call)`）`on_damage raw=6→3`、`on_settle hp_before=2204 hp_after=2201 loss=3`、`keephp HP 2201/2204` 全对上
 （`docs/evidence/p2/run122-ondamage-real.txt`、`run130-onsettle-real.txt`；run122/130 命中来自随从/非玩家挥砍）。**猎人自身挥砍实机
 （run137）**：探针改 `base="guild", apply=false` 后 `[plcoll] hit` → `on_damage raw=39→19` → `[dummy] hit: damage 19, kind 1`；
-`docs/evidence/p2/run137-hunter-hit-real.txt`（DUMMY 模式固定每击扣 1 HP，真实 HP 账本见 run130）。
+`docs/evidence/p2/run137-hunter-hit-real.txt`（DUMMY 模式固定每击扣 1 HP，真实 HP 账本见 run130）。**run153**（SUMMON+KEEPHP，无 DUMMY）
+补齐猎人自身挥砍的真实 HP 账本：`on_damage raw=95→47` → `on_settle HP 2196→2149 loss=47`、`raw=72→36` → `HP 2086→2050 loss=36`，
+`keephp HP` 一致（`docs/evidence/p2/run153-hunter-hit-keepreal.txt`）。
 **arts 列表应用（2026-12-25）**：`style.arts` 为数字狩技 ID 数组，非空时经 `art_compatible` hook（0x477848）仅允许列表内 ID；
 `art_slots=0` 时 `art_ready` hook（0x4A26C8）返回 0；无头 `test_mhgu_arts_list`（712 checks/628 leak）。**commands 实机（run148）**：
 `MHGU_CONTROL`/`MHGU_INPUT` 注入的 Pad 按键并入 RM input snapshot 后，`examples/regdemo` 的 `Pad X` command 两次按压各触发一次
@@ -174,7 +176,7 @@ hash4k=3417867375，与 Python 计算的 ARC 完全一致（原版 275,777 B）�
 | 项 | 代码/测试 | 文档/工具 | 外部/待实机 |
 |---|---|---|---|
 | 1 Windows + Forge 共存 | Windows 构建 + 无头测试两套 Lua 后端（Lua 5.4 / LuaJIT）+ WASM 全绿；`check_windows_artifact.py`/`check_coexist_log.py` | `WINDOWS-COEXIST-TEST.md`（本地构建、artifact 链接 `mhgugame.dll`、只读共存方案、已验证提交/run） | 本机 `mhgugame.dll`/实机 Forge+RM 共存试跑（项目方） |
-| 2 命中结算事件 | **反馈 #3 修正**：① 交错攻击 `hit_index` 按攻击实例保留计数（`inst_cnt_id[32]`，保留当前实例 / 仍有 pending 或已接触未伤害的实例；`hit-index-repro` 等价测试 `test_interleaved_hit_index` 3 顺序全过）；② `hit-settle-log` 改短格式 `settle_v17 [29 字段]`（<500 字符，绕开 `l_log` 500 字节截断），`hit_settle_csv.py` 兼容旧 `settle {...}`、拒绝/统计残缺行并返回 1，新增 `tests/test_hit_settle_csv.py`（7 检查）。反馈 #2 修正：`game.hit.damage`(0x29d6f8, pending) + `game.hit.settle`(0x297ddc 应用阶段, 与 `game.monster.apply` 别名) + Lua/native v17/WASM `hit_context`；`hp_confirmed/settled/positive/aggregate/pending_count/pending`；延迟应用/同帧多笔 aggregate/过量/归因 unknown/ambiguous/matched 测试 | `hit-settle-log` 示例、`hit_settle_csv.py`、`WINDOWS-COEXIST-TEST.md` 验收对照 | 基础实机链路已验（run122/130/137：on_damage/on_settle/HP/猎人挥砍）；23 窗口 CSV 对照与多段极端情况仍待真机 |
+| 2 命中结算事件 | **反馈 #3 修正**：① 交错攻击 `hit_index` 按攻击实例保留计数（`inst_cnt_id[32]`，保留当前实例 / 仍有 pending 或已接触未伤害的实例；`hit-index-repro` 等价测试 `test_interleaved_hit_index` 3 顺序全过）；② `hit-settle-log` 改短格式 `settle_v17 [29 字段]`（<500 字符，绕开 `l_log` 500 字节截断），`hit_settle_csv.py` 兼容旧 `settle {...}`、拒绝/统计残缺行并返回 1，新增 `tests/test_hit_settle_csv.py`（7 检查）。反馈 #2 修正：`game.hit.damage`(0x29d6f8, pending) + `game.hit.settle`(0x297ddc 应用阶段, 与 `game.monster.apply` 别名) + Lua/native v17/WASM `hit_context`；`hp_confirmed/settled/positive/aggregate/pending_count/pending`；延迟应用/同帧多笔 aggregate/过量/归因 unknown/ambiguous/matched 测试 | `hit-settle-log` 示例、`hit_settle_csv.py`、`WINDOWS-COEXIST-TEST.md` 验收对照 | 基础实机链路已验（run122/130/137/153：on_damage/on_settle/真实 HP/猎人挥砍 95→47→HP loss 47）；23 窗口 CSV 对照与多段极端情况仍待真机 |
 | 3 硬浮点/模型 | `guest_call_fp` Lua/native v14/WASM；4int+3float 反馈布局三后端夹具；**M5 模型 draw 回调 + 骨骼矩阵（`game.model.draw`/`before_draw`/`after_draw`、`model.lua`、`content.register_weapon` 名称）** | `RUNTIME-MODS-API.md`、`RUNTIME-MODS-REPLAY-SOURCE-NOTES.md`、`RUNTIME-MODS-GUIDE.md §7.9ac` | 真实游戏：猎人根 joints19/子模型/武器模型路径、joint shift+restore 实机截图；**VB/IB 读取 + 安全同字节写回已实机（M5-4，run62/63）；修改内容上传/自定义网格未做**；外部 Windows/Android 实机除外 |
 | 4 Forge↔RM 状态 | `rm.shared_*` Lua + native v16 + WASM；`forge_snapshot.lua`（k=v 快照/失效规则）；`shared-test`/`snapshot-test` | `RUNTIME-MODS-API.md`（schema/k=v/失效规则） | Forge 侧写入适配器/guest 块；真实 Forge 插件联调 |
 | 5 独立武器 | 注册/克隆/补丁/装备/UI、**原生名称（vtable+0xbc）**、**已有模型替换（model_id→swo170）**、**完整数值（base/level 表 + stats 扩展）**、**可见图标（含公会卡）**、**`obtain.box` 存档获取（run107/108）** 均已实机通过 | `RUNTIME-MODS-API.md` 武器/图标/获取章节、`RUNTIME-MODS-GUIDE.md` 教程 | 原生商店/工房/强化/派生 UI 注入、装备箱/商店/工房图标行与自定义网格仍待做；外部实机除外 |

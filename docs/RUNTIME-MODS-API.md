@@ -492,6 +492,11 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
     `on_settle hp_before=2203 hp_after=2202 loss=1`（DUMMY 模式固定每击只扣 1 HP、用于耐久，实际 HP 账本以 run130 的 SUMMON 为准）；
     证据 `docs/evidence/p2/run137-hunter-hit-real.txt`。run122/run130 的命中（hate `pal` 高、damage 6/11）则来自随从/非玩家挥砍，
     走同一真实 `game.hit`/`game.hit.damage`/`game.hit.settle` 链路。
+  - **真实 HP 账本（run153，猎人自身挥砍 + SUMMON/KEEPHP，无 DUMMY）**：`MHGU_QUICKHUNT=404 MHGU_START_AREA=4 MHGU_SUMMON=240
+    MHGU_SUMMON_KEEPHP=1 MHGU_PLCOLL=1`；`base="guild", apply=false`；连续 X 拔出攻击：`[plcoll] hit: attack 0c1067f0` →
+    `on_damage raw=95 -> 47` → `on_settle hp_before=2196 hp_after=2149 loss=47`（`keephp: HP 2149/2204`）；下一次 `raw=95 -> 47`、
+    `HP 2140→2093 loss=47`；`raw=72 -> 36`、`HP 2086→2050 loss=36` → **猎人自身挥砍的改伤进入真实 HP 结算，前后值与损失完全一致**；
+    证据 `docs/evidence/p2/run153-hunter-hit-keepreal.txt`。run137（DUMMY 模式）的 HP loss=1 只是 DUMMY 保耐久行为。
   - `rm.hit_context(call)` 必须传 call 句柄；`art_capacity`/`art_compatible`/`art_ready` 在真实装备/狩技菜单中的表现尚未实机确认（当前暂停菜单无狩技入口）。
 - P2.2 输入/命令：`host_input_scripted_held` 将控制文件/`MHGU_INPUT` 的 Pad 按键并入 RM input snapshot（`runtime_mods_frame` 去重合并）；
   实机 run148（`examples/regdemo`，`QUICKHUNT=101`）：两次 `X 6` 各触发一次 `regdemo: command Pad X fired, style=regdemo:valor_ls`
@@ -775,7 +780,8 @@ mhgu.finalize()
   风格原生基础字节应用/恢复、帧/命中/装备回调、命令匹配、gauge HUD 面板创建、设置自动注册、命名空间/ID/校验/回滚。
 - **已实现并实机（2026-12-25 更新）**：`art_slots`/`arts` 的 GU hook（`art_capacity`/`art_ready`/`art_compatible`，无头验证）；
   `on_damage`/`on_settle` 真实怪物结算（run122：on_damage 11→5；run130：HP 2204→2201、loss=3）；猎人自身挥砍命中并改伤
-  （run137：`[plcoll] hit`、on_damage 39→19、dummy damage 19）；`commands` 实机（run148：两次 `X 6` 各触发一次）；公会卡图标
+  （run137：`[plcoll] hit`、on_damage 39→19、dummy damage 19；**run153**：猎人挥砍 raw 95→47 → 真实 HP 2196→2149 loss=47，keephp
+  一致）；`commands` 实机（run148：两次 `X 6` 各触发一次）；公会卡图标
   （run139/140）；`mhgu.give`/`rm.instance_*`/`rm_native_instance_v1` 实例表；`obtain.box` 自动实例与 `obtain.json`；目录字段校验/导出。
 - **未实现（native/Forge 路线）**：完整自定义动作/运动/输入派生/控制器/联机回放/换装风格列表/狩技表（Rise-Style、super-wzk
   `StyleRegistryV4`/`tarnished`）；商店/工房/强化/派生/装备箱原生 UI 注入（`obtain`/`recipe` 元数据仅声明）；道具/防具/护石/词条
