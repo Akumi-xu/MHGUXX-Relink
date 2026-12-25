@@ -75,6 +75,9 @@ int host_input_bind_get(const char *row, char *out, int outsz) { if (!kb_known(r
 int host_input_bind_mod(const char *row, char *out, int outsz) { if (!kb_known(row)) return -1; if (!g_kb_mod_set) return 0; snprintf(out, (size_t)outsz, "G"); return 1; }
 int host_input_bind_set(const char *row, const char *text) { if (!kb_known(row)) return -1; if (!text) { g_kb_mod_set = 0; return 1; } if (strcmp(text, "G")) return 0; g_kb_mod_set = 1; return 1; }
 int host_input_held(int *out, int max) { int n = g_in_n < max ? g_in_n : max; for (int i = 0; i < n; i++) out[i] = g_in_codes[i]; return n; }
+static int g_script_n;
+static int g_script_codes[8];
+int host_input_scripted_held(int *out, int max) { int n = g_script_n < max ? g_script_n : max; for (int i = 0; i < n; i++) out[i] = g_script_codes[i]; return n; }
 void host_input_rm_mouse(HostMouse *out) { *out = g_in_mouse; g_in_mouse.dx = g_in_mouse.dy = 0; }
 int host_input_rm_key_take(void) { int k = g_in_key; g_in_key = 0; return k; }
 void host_input_set_mouse_free(bool free) { g_in_mouse_free = free ? 1 : 0; }
@@ -2638,6 +2641,15 @@ static void test_mhgu_commands(void) {
     memset(&c, 0, sizeof c); c.r[13] = 0x10000000u;
     g_cur_cpu = &c; runtime_mod_hook_enter(&c, 0x5DA8FCu); g_cur_cpu = NULL;
     CHECK(LD32(0x12010070u) == 1u);
+    // scripted/control-file press (host_input_scripted_held) merges into the RM input snapshot: Pad X fires once more
+    g_in_n = 0; g_script_n = 1; g_script_codes[0] = 0x2002; runtime_mods_frame(0.016f);
+    memset(&c, 0, sizeof c); c.r[13] = 0x10000000u;
+    g_cur_cpu = &c; runtime_mod_hook_enter(&c, 0x5DA8FCu); g_cur_cpu = NULL;
+    CHECK(LD32(0x12010070u) == 2u);
+    g_script_n = 0; runtime_mods_frame(0.016f);
+    memset(&c, 0, sizeof c); c.r[13] = 0x10000000u;
+    g_cur_cpu = &c; runtime_mod_hook_enter(&c, 0x5DA8FCu); g_cur_cpu = NULL;
+    CHECK(LD32(0x12010070u) == 2u);
     CHECK(runtime_mods_error_count("registry-command") == 0);
     stop();
 }

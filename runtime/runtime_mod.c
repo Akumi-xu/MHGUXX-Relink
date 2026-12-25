@@ -5668,6 +5668,16 @@ static void input_snapshot(void) {
     H->nprev = H->ninput;
     memcpy(H->input_prev, H->input_codes, sizeof H->input_codes);
     H->ninput = host_input_held(H->input_codes, (int)(sizeof H->input_codes / sizeof H->input_codes[0]));
+    {   // merge scripted/control-file pad buttons so rm.input_* and style.commands see MHGU_CONTROL/MHGU_INPUT presses
+        int extra[32];
+        int cap = (int)(sizeof H->input_codes / sizeof H->input_codes[0]) - H->ninput;
+        int en = cap > 0 ? host_input_scripted_held(extra, cap < (int)(sizeof extra / sizeof *extra) ? cap : (int)(sizeof extra / sizeof *extra)) : 0;
+        for (int i = 0; i < en; i++) {
+            int dup = 0;
+            for (int j = 0; j < H->ninput; j++) if (H->input_codes[j] == extra[i]) { dup = 1; break; }
+            if (!dup) H->input_codes[H->ninput++] = extra[i];
+        }
+    }
     if (H->ninput < 0) H->ninput = 0;
 }
 
