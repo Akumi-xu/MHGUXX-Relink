@@ -217,8 +217,8 @@ without the symbol, or when submission returns a negative value.
 - Zero flags use normal source-over RGB. `RM_SCENE_ADDITIVE_V1` adds RGB
   weighted by opacity. `RM_SCENE_RADIAL_V1` multiplies opacity by
   `max(0, 1 - dot(uv, uv))²`, useful for a quad with UV corners at ±1.
-  Combine flags with bitwise OR. Depth is tested without writing depth,
-  stencil or destination alpha. Batches are drawn in submission order.
+  The radial flag can be combined with additive blending. Depth is tested
+  without writing depth, stencil or destination alpha. Batches are drawn in submission order.
 - The host copies the vertices before returning 0. This means queued, not
   guaranteed visible. No callbacks, mod pointers, GPU handles or shaders
   cross the render boundary. A mod may submit 16 batches and 6,144 vertices
@@ -233,7 +233,25 @@ without the symbol, or when submission returns a negative value.
   HUDs, gameplay decisions, or effects that must render on every camera.
   Re-submit visible geometry each frame.
 
-Example with an already resolved function pointer, on an active game frame:
+To use a texture, resolve both exports. Register a single immutable atlas
+with `rm_native_scene_atlas_v1` (`RmSceneAtlasFnV1`) on an active game frame
+before the first textured submission. A successful registration returns 0
+and copies the pixels immediately. Reuse that atlas across frames. A second
+registration by the same mod fails. If a scene is closed or the renderer is
+not ready, try a later frame or use a fallback. No texture ID is shared
+between mods. The host retires atlases when the runtime mod host shuts down,
+after the renderer has finished with any borrowed frame.
+
+- Supply tightly packed, row-major RGBA8 UNORM, straight alpha. Dimensions are
+  1–2,048 on each axis. The byte count must equal width × height × 4. The
+  session limit is 16 images and 16,777,216 pixels combined.
+- `RM_SCENE_TEXTURED_V1` multiplies the interpolated vertex color by the sampled
+  RGBA. UV (0, 0) selects the first row and column. Sampling is linear with
+  clamp-to-edge, no mipmaps or automatic sRGB conversion. Use half-texel
+  insets or padding between tiles. Additive blending is optional. Combining
+  textured and radial flags or drawing without a registered atlas fails.
+
+Examples with already resolved function pointers, on an active game frame:
 
 ~~~c
 int submit_triangle(const RmHostApi *api, RmSceneSubmitFnV1 submit) {
@@ -246,6 +264,15 @@ int submit_triangle(const RmHostApi *api, RmSceneSubmitFnV1 submit) {
     RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, 0, 3, v};
     return submit(api, &b);
 }
+
+int register_atlas(const RmHostApi *api, RmSceneAtlasFnV1 upload) {
+    if (!upload) return -1;
+    const uint8_t pixels[] = {255, 255, 255, 255, 255, 255, 255, 0};
+    RmSceneAtlasV1 a = {sizeof a, RM_SCENE_VERSION_V1, 2, 1, sizeof pixels, pixels};
+    return upload(api, &a);
+}
+// After register_atlas succeeds, use RM_SCENE_TEXTURED_V1 in the batch
+// flags and UVs between (0.25, 0.5) and (0.75, 0.5) for this two-pixel fade.
 ~~~
 
 ### Optional native HUD

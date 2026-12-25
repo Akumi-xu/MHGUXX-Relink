@@ -4141,7 +4141,7 @@ static int n_save_tx_recover(const RmHostApi *api) { (void)api; return rm_host_s
 // during a hook or an HLE callback. Never call back into a mod from Vulkan.
 static pthread_mutex_t scene_lock = PTHREAD_MUTEX_INITIALIZER;
 static RmSceneFrame scene_frame;
-static bool scene_enabled, scene_closed;
+static bool scene_enabled, scene_closed, scene_reset;
 static atomic_bool scene_queued;
 
 int rm_scene_pending(void) { return atomic_load_explicit(&scene_queued, memory_order_relaxed); }
@@ -4152,18 +4152,33 @@ void rm_scene_enable(void) {
     pthread_mutex_unlock(&scene_lock);
 }
 
-RM_NATIVE_EXPORT int rm_native_scene_submit_v1(const RmHostApi *api, const RmSceneBatchV1 *batch) {
+static int scene_owner(const RmHostApi *api) {
     if (!api || !H->active || (g_native_running && g_native_running->native_api != api)) return -1;
     for (int i = 0; i < H->nmods; i++) {
         RmMod *m = H->mods[i];
         if (m->native_api != api || !m->is_native || mod_skip(m)) continue;
-        pthread_mutex_lock(&scene_lock);
-        int rc = scene_enabled && !scene_closed ? rm_scene_append(&scene_frame, (uint32_t)i, batch) : -1;
-        if (!rc) atomic_store_explicit(&scene_queued, true, memory_order_relaxed);
-        pthread_mutex_unlock(&scene_lock);
-        return rc;
+        return i;
     }
     return -1;
+}
+
+RM_NATIVE_EXPORT int rm_native_scene_atlas_v1(const RmHostApi *api, const RmSceneAtlasV1 *atlas) {
+    int i = scene_owner(api);
+    if (i < 0) return -1;
+    pthread_mutex_lock(&scene_lock);
+    int rc = scene_enabled && !scene_closed ? rm_scene_register(&scene_frame, (uint32_t)i, atlas) : -1;
+    pthread_mutex_unlock(&scene_lock);
+    return rc;
+}
+
+RM_NATIVE_EXPORT int rm_native_scene_submit_v1(const RmHostApi *api, const RmSceneBatchV1 *batch) {
+    int i = scene_owner(api);
+    if (i < 0) return -1;
+    pthread_mutex_lock(&scene_lock);
+    int rc = scene_enabled && !scene_closed ? rm_scene_append(&scene_frame, (uint32_t)i, batch) : -1;
+    if (!rc) atomic_store_explicit(&scene_queued, true, memory_order_relaxed);
+    pthread_mutex_unlock(&scene_lock);
+    return rc;
 }
 
 const RmSceneFrame *rm_scene_take(void) {
@@ -4174,13 +4189,34 @@ const RmSceneFrame *rm_scene_take(void) {
     return snapshot;
 }
 
-void rm_scene_present(void) {
-    if (!rm_scene_pending()) return;
+// Never free an image while the render thread borrows a snapshot. Close
+// submissions until present also retires the old GPU slots on a host reload.
+static void scene_shutdown(void) {
+    pthread_mutex_lock(&scene_lock);
+    if (!scene_closed) {
+        scene_frame.count = scene_frame.used = 0;
+        if (scene_frame.images) {
+            rm_scene_free_images(&scene_frame);
+            scene_reset = true;
+        }
+    } else scene_reset = true;
+    if (scene_reset) {
+        scene_closed = true;
+        atomic_store_explicit(&scene_queued, true, memory_order_relaxed);
+    }
+    pthread_mutex_unlock(&scene_lock);
+}
+
+int rm_scene_present(void) {
+    if (!rm_scene_pending()) return 0;
     pthread_mutex_lock(&scene_lock);
     scene_frame.count = scene_frame.used = 0;
     atomic_store_explicit(&scene_queued, false, memory_order_relaxed);
-    scene_closed = false;
+    bool reset = scene_reset;
+    if (reset) rm_scene_free_images(&scene_frame);
+    scene_reset = scene_closed = false;
     pthread_mutex_unlock(&scene_lock);
+    return reset;
 }
 
 RM_NATIVE_EXPORT int rm_native_hud_add(const RmHostApi *api, const RmHudSpec *spec, int *handle) {
@@ -5902,6 +5938,7 @@ void runtime_mods_shutdown(void) {
     g_interp_insn_after = NULL;
     g_interp_insn_need_interp = NULL;
     rm_ui_draw_bind(NULL);
+    scene_shutdown();
     rm_ui_textures_reset();
     rm_ui_bind(NULL);
     H->dir[0] = 0;

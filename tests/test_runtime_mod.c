@@ -1810,7 +1810,31 @@ static void test_native_scene(void) {
     RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, RM_SCENE_RADIAL_V1, 3, v};
     b.version++; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.version--;
     b.size--; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.size++;
-    b.flags |= 4; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~4u;
+    b.flags |= 8; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~8u;
+    uint8_t texel[4] = {42, 3, 2, 1};
+    RmSceneAtlasV1 a = {sizeof a, RM_SCENE_VERSION_V1, 1, 1, sizeof texel, texel};
+    CHECK(rm_scene_register(&scratch, 0, NULL) < 0);
+    a.size--; CHECK(rm_scene_register(&scratch, 0, &a) < 0); a.size++;
+    a.version++; CHECK(rm_scene_register(&scratch, 0, &a) < 0); a.version--;
+    a.bytes--; CHECK(rm_scene_register(&scratch, 0, &a) < 0); a.bytes++;
+    a.rgba = NULL; CHECK(rm_scene_register(&scratch, 0, &a) < 0); a.rgba = texel;
+    a.width = UINT32_MAX; CHECK(rm_scene_register(&scratch, 0, &a) < 0); a.width = 1;
+    a.height = 0; CHECK(rm_scene_register(&scratch, 0, &a) < 0); a.height = 1;
+    scratch.pixels = RM_SCENE_PIXEL_LIMIT;
+    CHECK(rm_scene_register(&scratch, 0, &a) < 0);
+    scratch.pixels = 0;
+    for (int i = 0; i < RM_SCENE_ATLASES; i++) CHECK(!rm_scene_register(&scratch, i, &a));
+    CHECK(rm_scene_register(&scratch, RM_SCENE_ATLASES, &a) < 0);
+    b.flags = RM_SCENE_TEXTURED_V1 | RM_SCENE_RADIAL_V1;
+    CHECK(rm_scene_append(&scratch, 0, &b) < 0);
+    b.flags = RM_SCENE_TEXTURED_V1;
+    CHECK(rm_scene_append(&scratch, RM_SCENE_ATLASES, &b) < 0);
+    CHECK(!rm_scene_append(&scratch, 1, &b) && scratch.draws[0].atlas == 2);
+    CHECK(!rm_scene_append(&scratch, 0, &b) && scratch.draws[1].atlas == 1);
+    rm_scene_free_images(&scratch);
+    CHECK(!scratch.images && !scratch.pixels);
+    scratch.count = scratch.used = 0;
+    b.flags = RM_SCENE_RADIAL_V1;
     b.vertices = NULL; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.vertices = v;
     b.count = 0; CHECK(rm_scene_append(&scratch, 0, &b) < 0);
     b.count = 4; CHECK(rm_scene_append(&scratch, 0, &b) < 0);
@@ -1849,7 +1873,8 @@ static void test_native_scene(void) {
     CHECK(g_notify_count == 2 && !strcmp(g_notice_text, "accepted"));
     CHECK(rm_scene_pending());
     const RmSceneFrame *f = rm_scene_take();
-    CHECK(f && f->count == 1 && f->used == 3 && f->vertices[0].rgba == 0x00ffffffu);
+    CHECK(f && f->count == 2 && f->used == 6 && f->vertices[0].rgba == 0x00ffffffu);
+    CHECK(f && f->images == 1 && f->image[0].pixels[0] == 21 && f->draws[1].atlas == 1);
     runtime_mods_frame(.016f);
     CHECK(g_notify_count == 3 && !strcmp(g_notice_text, "rejected"));
     CHECK(!rm_scene_take());
@@ -1860,7 +1885,12 @@ static void test_native_scene(void) {
     CHECK(!rm_scene_pending());
     CHECK(!rm_scene_take());
     rm_scene_present();
-    stop();
+    runtime_mods_frame(.016f);
+    f = rm_scene_take();
+    stop();  // unload while borrowed
+    CHECK(f && f->images == 1 && f->image[0].pixels[0] == 21);
+    CHECK(rm_scene_present() && !rm_scene_pending());
+    CHECK(!rm_scene_present());
 }
 
 static void test_native_origin(void) {

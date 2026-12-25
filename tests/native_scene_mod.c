@@ -7,6 +7,8 @@
 #endif
 
 static RmSceneSubmitFnV1 submit;
+static RmSceneAtlasFnV1 atlas;
+static int loaded;
 
 static void frame(const RmHostApi *api, void *user, const char *name, double dt) {
     (void)user;
@@ -20,17 +22,31 @@ static void frame(const RmHostApi *api, void *user, const char *name, double dt)
     RmHostApi impostor = *api;
     if (submit(&impostor, &b) >= 0 || submit(api, NULL) >= 0) return;
     int rc = submit(api, &b);
+    if (!rc) {
+        uint8_t pixel[4] = {21, 64, 128, 255};
+        RmSceneAtlasV1 a = {sizeof a, RM_SCENE_VERSION_V1, 1, 1, sizeof pixel, pixel};
+        if (atlas(&impostor, &a) >= 0) return;
+        if (!loaded && atlas(api, &a) < 0) return;
+        loaded = 1;
+        if (atlas(api, &a) >= 0) return;
+        pixel[0] = 0;
+        b.flags |= RM_SCENE_TEXTURED_V1;
+        if (submit(api, &b) < 0) return;
+    }
     v[0].rgba = 0;
     api->notify(api, "scene", rc == 0 ? "accepted" : "rejected");
 }
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
 #ifdef _WIN32
+    atlas = (RmSceneAtlasFnV1)GetProcAddress(GetModuleHandleW(NULL), "rm_native_scene_atlas_v1");
     submit = (RmSceneSubmitFnV1)GetProcAddress(GetModuleHandleW(NULL), "rm_native_scene_submit_v1");
 #else
+    atlas = (RmSceneAtlasFnV1)dlsym(RTLD_DEFAULT, "rm_native_scene_atlas_v1");
     submit = (RmSceneSubmitFnV1)dlsym(RTLD_DEFAULT, "rm_native_scene_submit_v1");
 #endif
-    if (!submit || api->version != 17 || api->size != sizeof *api) return -1;
+    loaded = 0;
+    if (!atlas || !submit || api->version != 17 || api->size != sizeof *api) return -1;
     int h;
     return api->event_add(api, "host.frame", 0, frame, NULL, &h);
 }

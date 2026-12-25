@@ -1305,6 +1305,17 @@ means queued. No callbacks/shaders/GPU handles cross into the renderer. Details/
 `tests/native_scene_mod.c`; local Linux real run `docs/evidence/p2/run177-pr23-scene-fx-linux.png` (quest 404, 1280x720 1x,
 `[vk] Runtime Mod scene: 3 vertices in 1 batches`, white additive triangle visible, no crash).
 
+### `rm_native_scene_atlas_v1` (optional texture for scene batches)
+
+`typedef int (*RmSceneAtlasFnV1)(const RmHostApi *api, const RmSceneAtlasV1 *atlas);`
+
+Dynamically resolve both scene exports. On an active game frame register one immutable atlas per mod before
+submitting `RM_SCENE_TEXTURED_V1` triangles. Supply tightly packed, straight-alpha RGBA8 UNORM pixels and
+normalized UVs. `0` means the host copied the pixels. A negative result leaves existing data unchanged.
+The renderer multiplies the interpolated vertex color by the filtered texture sample, optionally with additive
+blending. Radial coverage and texture sampling are mutually exclusive. No new slot is required in the v17 table.
+See `RUNTIME-MODS-NATIVE-ABI-POLICY.md` for limits, lifetime, fallback and a minimal example.
+
 ### `rm_native_panel_focus_v1` (settigs/editor foreground)
 
 `typedef int (*RmNativePanelFocusV1)(const RmHostApi *, int handle, int focus);`
