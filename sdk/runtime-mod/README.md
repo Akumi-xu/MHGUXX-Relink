@@ -2,7 +2,7 @@
 
 新体系 **独立于 Forge**：不调用、不读取、也不桥接 Forge 的 API/配置/菜单；Forge 插件继续原样工作。Runtime Mods 的清单、依赖、配置、F1 行、冲突与生命周期都由本宿主管理。
 
-> 设计：[`docs/archive/RUNTIME-MOD-API.md`](../../docs/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/archive/RUNTIME-MODS-PHASE1.md`](../../docs/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/archive/RUNTIME-MODS-PHASE1.5.md`](../../docs/RUNTIME-MODS-PHASE1.5.md)。
+> 设计：[`docs/archive/RUNTIME-MOD-API.md`](../../docs/archive/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/archive/RUNTIME-MODS-PHASE1.md`](../../docs/archive/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/archive/RUNTIME-MODS-PHASE1.5.md`](../../docs/archive/RUNTIME-MODS-PHASE1.5.md)。
 
 ## 0. 信任模型（用户决定，2026-12-23）
 
@@ -12,9 +12,13 @@
 - **没有权限门槛**：旧的 `permissions = ...` 字段仍被接受但**忽略**；任何 `rm.*` API 无需声明即可调用。
 - **没有默认内存/指令/时间限制**：`memory_max`/`instruction_limit`/`timeout_ms` 默认 `0` = 不限；仅在调试失控循环时可选设置（Lua 5.4 或 LuaJIT `jit=off` 下由 count hook 生效；`jit=on` 会绕过 count hook）。
 - **B 层原生**是普通 `.so`/`.dll` 代码，无沙箱；崩溃会带走游戏进程（与 MC Java 模组一致）。
-- 仍然保留 `pcall`/钩子错误隔离与 3 次错误禁用（防止一个 Lua 回调的普通错误反复刷屏/打断帧循环）；这不是安全边界。`enabled.txt` 是显式 opt-in；后续可加签名/审核/警告，但默认按信任处理。
+- 仍然保留 `pcall`/钩子错误隔离与 3 次错误禁用（防止一个 Lua 回调的普通错误反复刷屏/打断帧循环）；这不是安全边界。Android 把放入 `runtime_mods/` 视为授权，其它平台以 `enabled.txt` 为准。只安装可信模组。
 
 ## 1. 快速开始
+
+**Android**：将解压后的文件夹放到应用文件目录的 `runtime_mods/<id>/`（直接包含 `mod.ini`，文件夹名与 `id` 一致），下次启动自动加载。无需创建或追加 `enabled.txt`。已列出的模组优先，其余按文件夹名排序；隐藏目录和 `shared/` 不参与自动发现。「运行时模组」中手动停用会写入 `# off: <id>`，下次启动仍停用。旧版只删除名字，无法区分停用过和新放入的模组。
+
+**桌面端**：
 
 ```sh
 # 在游戏目录（build/）旁创建 runtime_mods，并启用一个 mod
@@ -27,7 +31,7 @@ cd build && ./mhguxx-relink
 
 - 启动日志 `[rm] loaded hello-f1 ...`；F1 第 6 页 **Mods** 末尾出现 `Hello F1` 标题行和两个设置行（中文环境读 `locales/zh.ini`）。
 - F1 Save：写 `runtime_mods/hello-f1/config.ini` 并触发 `host.settings_save`。
-- `runtime_mods/` 位于可执行文件/游戏目录旁（与 `mods/`、`engine_modules/` 同层）；`MHGU_RUNTIME_MODS_DIR=/path` 可覆盖；无 `enabled.txt` 时 0 加载。
+- `runtime_mods/` 位于可执行文件/游戏目录旁（与 `mods/`、`engine_modules/` 同层）；`MHGU_RUNTIME_MODS_DIR=/path` 可覆盖；非 Android 平台无 `enabled.txt` 时不加载。
 - `enabled.txt` 每行一个文件夹名；`#`/`;` 注释；顺序是独立 mod 的默认加载顺序。依赖/`[load_order]` 会覆盖它。
 
 ## 2. 目录与清单
@@ -78,7 +82,7 @@ before = some-other-mod
 ```
 
 - **版本范围**（semver）：精确 `1.2.3`；通配 `1.2.x`/`1.*`；比较 `>= > <= < = ==`；`^1.2.0`（`<2.0.0`，0.x 按 npm 规则）、`~1.2.0`（`<1.3.0`）；Maven 区间 `[1.0.0,2.0.0)`、`(1.0.0,2.0.0]`、`[1.0.0]`；逗号/空格 = AND；`||` = OR；`*` = 任意；支持 `-pre` 预发布（release > pre-release）。
-- **依赖必须先在 `enabled.txt` 中启用**（本体系 opt-in；宿主不会自动启用未列出的 mod）。缺失错误会说明“未启用/清单错误/加载失败”。
+- **必需依赖也要安装且启用**（Android 上同样自动发现，不会强制开启已停用的依赖）。缺失错误会说明“未启用/清单错误/加载失败”。
 - 加载器先解析所有清单，再做依赖校验与拓扑排序：必需依赖先加载；可选依赖（存在时）先加载；`after`/`before` 约束；独立 mod 保持 `enabled.txt` 顺序；循环依赖/顺序环会让涉及的 mod 失败并列出环上 ID。
 - 依赖失败会级联：`A` 依赖 `B`，`B` 初始化失败 → `A` 也失败（不运行半初始化状态）。
 - 运行时查询：`rm.mod_loaded(id)` / `rm.mod_version(id)`（原生：`api->mod_loaded` / `api->mod_version`）。依赖先于本 mod 加载，所以初始化时即可查询。
@@ -178,6 +182,6 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 
 ## WASM（Phase 2 MVP）
 
-完整教程：[`docs/RUNTIME-MODS-GUIDE.md`](../../docs/RUNTIME-MODS-GUIDE.md)；性能/限制对比：[`docs/archive/RUNTIME-MODS-VS-FORGE.md`](../../docs/RUNTIME-MODS-VS-FORGE.md)；审核清单：[`docs/RUNTIME-MODS-API.md`](../../docs/RUNTIME-MODS-API.md)。
+完整教程：[`docs/RUNTIME-MODS-GUIDE.md`](../../docs/RUNTIME-MODS-GUIDE.md)；性能/限制对比：[`docs/archive/RUNTIME-MODS-VS-FORGE.md`](../../docs/archive/RUNTIME-MODS-VS-FORGE.md)；审核清单：[`docs/RUNTIME-MODS-API.md`](../../docs/RUNTIME-MODS-API.md)。
 
-`kind = wasm` + `wasm = mod.wasm`；WAMR 2.3.0 **Fast-JIT 默认**（`.aot` 走 AOT；Android interp/AOT）（`RM_WASM_INTERP=1` 退回解释器），import 模块 `rm`、导出 `rmod_init`/hook/event/action 回调；ABI 见 [`wasm/rmod_wasm.h`](wasm/rmod_wasm.h)，示例 [`examples/wasm-hello`](examples/wasm-hello)，状态与限制见 [`docs/archive/RUNTIME-MODS-PHASE2.md`](../../docs/RUNTIME-MODS-PHASE2.md)。支持 bool/int/text/float/choice/action F1、locale 键、hooks/events（含 add_addr/remove；`game.update/hit/monster.*/rank/net/equip` 命名点事件）、依赖、config getter、guest bytes/call/scan、patches、game_base/mod_version/point_addr；管理行显示 `kind=lua|native|wasm`；Linux 桌面（Fast-JIT 默认，`.aot` 走 AOT）/ Android arm64（interp 或 `.aot` AOT；交叉构建）；Windows/OHOS 暂为 stub。AOT：用 `sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0，`wamrc -o mod.aot mod.wasm`（Android 用 `--target=aarch64`），manifest 写 `wasm = mod.wasm` + `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；缺 AOT 时回退 wasm。
+`kind = wasm` + `wasm = mod.wasm`；WAMR 2.3.0 **Fast-JIT 默认**（`.aot` 走 AOT；Android interp/AOT）（`RM_WASM_INTERP=1` 退回解释器），import 模块 `rm`、导出 `rmod_init`/hook/event/action 回调；ABI 见 [`wasm/rmod_wasm.h`](wasm/rmod_wasm.h)，示例 [`examples/wasm-hello`](examples/wasm-hello)，状态与限制见 [`docs/archive/RUNTIME-MODS-PHASE2.md`](../../docs/archive/RUNTIME-MODS-PHASE2.md)。支持 bool/int/text/float/choice/action F1、locale 键、hooks/events（含 add_addr/remove；`game.update/hit/monster.*/rank/net/equip` 命名点事件）、依赖、config getter、guest bytes/call/scan、patches、game_base/mod_version/point_addr；管理行显示 `kind=lua|native|wasm`；Linux 桌面（Fast-JIT 默认，`.aot` 走 AOT）/ Android arm64（interp 或 `.aot` AOT；交叉构建）；Windows/OHOS 暂为 stub。AOT：用 `sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0，`wamrc -o mod.aot mod.wasm`（Android 用 `--target=aarch64`），manifest 写 `wasm = mod.wasm` + `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；缺 AOT 时回退 wasm。

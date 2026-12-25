@@ -3675,6 +3675,87 @@ static void test_p4_ui_assets(void) {
     stop();
 }
 
+static void test_android_drop_in(void) {
+    printf("\n== Android drop-in folders / opt-outs / RomFS ==\n");
+    size_t base = strlen(g_mods);
+    snprintf(g_mods + base, sizeof g_mods - base, "/drop-in");
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
+    mkdir(g_mods, 0755);
+    char path[1200];
+    snprintf(path, sizeof path, "%s/enabled.txt", g_mods);
+    remove(path);
+    mod("z-lib", "", "return 1");
+    mod("a-new", "", "return 1");
+    mod(".hidden", "", "return 1");
+    mod("shared", "", "return 1");
+    put("a-new/romfs/item", "test");
+    put("no-manifest/romfs/item", "test");
+    const char *layers[4];
+    runtime_mods_init("test-version");  // desktop still requires explicit opt-in
+    CHECK(runtime_mods_loaded_count() == 0);
+    stop();
+    runtime_mods_scan(1);
+    int n = runtime_mods_romfs_layers(layers, 4);
+    CHECK(n == 1 && strstr(layers[0], "/a-new/romfs"));
+    CHECK(runtime_mods_loaded_count() == 0);  // discovery itself must not execute code
+    for (int i = 0; i < n; i++) free((void *)layers[i]);
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "a-new"));
+    Rows rows = {0};
+    rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &rows);
+    const RmUiRow *toggle = row_find(&rows, "rm.manage.toggle.a-new");
+    CHECK(toggle && !strcmp(toggle->title, "Turn off a-new") && !row_find(&rows, "rm.manage.pending"));
+    rm_ui_activate("rm.manage.toggle.a-new");
+    CHECK(runtime_mods_loaded_count() == 2);  // no hot unloading
+    stop();
+
+    mod("b-user", "[dependencies]\nz-lib = *", "return 1");
+    mod("wrong-game", "game = 1.5.0", "return 1");
+    put("wrong-game/romfs/item", "invalid");
+    runtime_mods_scan(1);
+    CHECK(runtime_mods_romfs_layers(layers, 4) == 0);
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 1);
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "z-lib"));
+    CHECK(runtime_mods_loaded_id(1) && !strcmp(runtime_mods_loaded_id(1), "b-user"));
+    rows.n = 0;
+    rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &rows);
+    toggle = row_find(&rows, "rm.manage.toggle.a-new");
+    CHECK(toggle && !strcmp(toggle->title, "Turn on a-new") && !row_find(&rows, "rm.manage.pending"));
+    rm_ui_activate("rm.manage.toggle.a-new");
+    stop();
+    runtime_mods_scan(1);
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 1);
+    stop();
+
+    put("enabled.txt", "\xef\xbb\xbfz-lib  # first\r\n# off: wrong-game\r\n");
+    runtime_mods_scan(1);
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "z-lib"));
+    rm_ui_activate("rm.manage.toggle.z-lib");
+    stop();
+    runtime_mods_scan(1);
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);  // b-user needs disabled z-lib
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "a-new"));
+    stop();
+    put("enabled.txt", "");
+    runtime_mods_scan(1);
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 1);
+    stop();
+    put_bytes("enabled.txt", (const unsigned char *)"z-lib\0", 6);
+    runtime_mods_scan(1);
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+    stop();
+    g_mods[base] = 0;
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
+}
+
 static void test_manifest_and_optin(void) {
     printf("\n== enabled.txt opt-in / manifest validation ==\n");
     start(NULL, 0);
@@ -3962,6 +4043,7 @@ int main(int argc, char **argv) {
     mod("patch-conflict", "", LUA_PATCH_CONFLICT);
     mod("patch-code", "", LUA_PATCH_CODE);
 
+    test_android_drop_in();
     test_trust_full_lua();
     test_f1_events();
     test_hook_chain();

@@ -137,11 +137,10 @@ typedef struct {
 } RmPoint;
 
 typedef struct {
-    char id[48];
+    char id[64];
     char name[64];
-    int enabled;       // enabled.txt now
-    int boot_enabled;  // enabled.txt when this run started
-    int loaded;
+    int enabled;       // requested for next startup
+    int boot_enabled;  // selection at this startup
     int failed;
     char kind[16];     // lua|native|wasm (management view)
     char deps[220];    // required/optional/conflict declarations, for the management view
@@ -216,6 +215,8 @@ struct RmHost {
     RmUiPanel **panels; int npanels, cap_panels;
     RmEvent **events; int nevents, cap_events;
     RmKnown **known; int nknown, cap_known;
+    int auto_enable;
+    struct RmManifest *plans; int nplans;
     RmPatch **patches; int npatches, cap_patches;
     RmPatchOrig *patch_orig; int npatch_orig, cap_patch_orig;
     RmConflict **conflicts; int nconflicts, cap_conflicts;
@@ -794,7 +795,30 @@ static int known_any_pending(void) {
     return 0;
 }
 
-// Rewrite runtime_mods/enabled.txt preserving comments/order: remove the id (disable) or append it (enable).
+// Only a missing file means no preferences. An unreadable list could contain explicit opt-outs.
+static char *read_enabled(const char *path) {
+    struct stat st;
+    if (stat(path, &st) != 0) return errno == ENOENT ? strdup("") : NULL;
+    if (!S_ISREG(st.st_mode)) return NULL;
+    size_t n;
+    char *buf = read_file_alloc(path, &n);
+    if (buf && memchr(buf, 0, n)) { free(buf); return NULL; }
+    if (buf && !strncmp(buf, "\xef\xbb\xbf", 3)) memmove(buf, buf + 3, n - 3 + 1);
+    return buf;
+}
+
+// Same '# off: id' convention as mods/load_order.txt. Return the entry including any inline comment.
+static char *enabled_entry(char *line, char id[64], int *off) {
+    char *s = trim(line);
+    *off = !strncmp(s, "# off: ", 7);
+    if (*off) s = trim(s + 7);
+    size_t n = 0;
+    while (s[n] && !((s[n] == '#' || s[n] == ';') && (!n || isspace((unsigned char)s[n - 1])))) n++;
+    while (n && isspace((unsigned char)s[n - 1])) n--;
+    snprintf(id, 64, "%.*s", (int)n, s);
+    return s;
+}
+
 static void rm_manage_toggle(const char *id) {
     RmKnown *k = known_find(id);
     if (!k) return;
@@ -802,34 +826,26 @@ static void rm_manage_toggle(const char *id) {
     char path[PATH_MAX], tmp[PATH_MAX];
     snprintf(path, sizeof path, "%s/enabled.txt", H->dir);
     snprintf(tmp, sizeof tmp, "%s/enabled.txt.tmp", H->dir);
-    char out[8192];
-    size_t o = 0;
+    char *buf = read_enabled(path);
+    if (!buf) { set_error("cannot read %s", path); return; }
+    FILE *f = fopen(tmp, "wbx");
+    if (!f && errno == EEXIST && remove(tmp) == 0) f = fopen(tmp, "wbx");
+    if (!f) { free(buf); set_error("cannot write %s", path); return; }
     int present = 0;
-    char *buf = read_file_alloc(path, NULL);
-    if (buf) {
-        for (char *save = NULL, *line = strtok_r(buf, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-            char *t = trim(line);
-            int is_id = !strcmp(t, id);
-            if (is_id) present = 1;
-            if (is_id && !enabling) continue;
-            size_t n = strlen(t);
-            if (o + n + 2 < sizeof out) {
-                memcpy(out + o, t, n);
-                o += n;
-                out[o++] = '\n';
-            }
-        }
-        free(buf);
+    const char *prefix = enabling ? "" : "# off: ";
+    for (char *save = NULL, *line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+        char name[64]; int off;
+        char *entry = enabled_entry(line, name, &off);
+        if (!strcmp(name, id)) {
+            if (!present && (enabling || H->auto_enable)) fprintf(f, "%s%s\n", prefix, entry);
+            present = 1;
+        } else fprintf(f, "%s\n", line);
     }
-    if (enabling && !present && o + strlen(id) + 2 < sizeof out) {
-        memcpy(out + o, id, strlen(id));
-        o += strlen(id);
-        out[o++] = '\n';
-    }
-    out[o] = 0;
-    FILE *f = fopen(tmp, "wb");
-    if (!f || fwrite(out, 1, o, f) != o || fclose(f) != 0) {
-        if (f) fclose(f);
+    free(buf);
+    if (!present && (enabling || H->auto_enable)) fprintf(f, "%s%s\n", prefix, id);
+    long size = ftell(f);
+    int ok = !ferror(f) && size >= 0 && size <= RM_MAX_FILE;
+    if (fclose(f) != 0 || !ok) {
         remove(tmp);
         set_error("cannot write %s", path);
         return;
@@ -4562,7 +4578,7 @@ typedef struct {
     int kind;
 } RmDep;
 
-typedef struct {
+typedef struct RmManifest {
     char id[32], name[64], version[16], kind[16], lua[128], native[128], wasm[128], aot[128], aot_x86_64[128], aot_aarch64[128], engine[16];
     uint32_t api;
     uint32_t native_abi_min, native_abi_max;
@@ -5320,7 +5336,7 @@ static void fail_plan(RmManifest *plans, int i, int *state, const char *fmt, ...
     set_init_error("%s: %s", plans[i].id, msg);
 }
 
-static void load_plans(RmManifest *plans, int n, char ids[][64], int nids) {
+static void load_plans(RmManifest *plans, int n) {
     int *state = calloc((size_t)(n ? n : 1), sizeof *state);
     if (!state) { set_init_error("out of memory"); return; }
     for (int i = 0; i < n; i++) state[i] = PLAN_PENDING;
@@ -5337,10 +5353,9 @@ static void load_plans(RmManifest *plans, int n, char ids[][64], int nids) {
             }
             if (dep->kind == RM_DEP_REQUIRED) {
                 if (di < 0) {
-                    int listed = 0;
-                    for (int k = 0; k < nids; k++) if (!strcmp(ids[k], dep->id)) listed = 1;
+                    RmKnown *k = known_find(dep->id);
                     fail_plan(plans, i, state, "required dependency '%s' %s", dep->id,
-                              listed ? "failed to load (manifest error)" : "is not enabled (add it to enabled.txt)");
+                              k && k->boot_enabled ? "failed to load (manifest error)" : "is not enabled");
                     break;
                 }
                 char rerr[160];
@@ -5434,54 +5449,37 @@ static void load_plans(RmManifest *plans, int n, char ids[][64], int nids) {
     free(state);
 }
 
-static void known_add(const char *id, int enabled, int loaded, int failed) {
-    if (known_find(id)) return;
+static int known_add(const char *id, int enabled) {
     RmKnown *k = vec_new((void ***)&H->known, &H->nknown, &H->cap_known, sizeof *k);
-    if (!k) return;
+    if (!k) { set_init_error("out of memory"); return 0; }
     snprintf(k->id, sizeof k->id, "%s", id);
     snprintf(k->name, sizeof k->name, "%s", id);
-    char path[PATH_MAX], err[200];
-    snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, id);
-    RmManifest tmp;
-    err[0] = 0;
-    if (parse_manifest(path, &tmp, err, sizeof err) == 0 && tmp.name[0]) snprintf(k->name, sizeof k->name, "%s", tmp.name);
-    if (err[0] || !tmp.id[0]) { /* manifest failed or not parsed: deps stay empty */ }
-    snprintf(k->kind, sizeof k->kind, "%s", (tmp.kind[0] && !err[0]) ? tmp.kind : "?");
-    k->deps[0] = 0;
-    for (int i = 0; i < tmp.ndeps; i++) {
-        const char *kind = tmp.deps[i].kind == RM_DEP_REQUIRED ? "requires " : tmp.deps[i].kind == RM_DEP_OPTIONAL ? "optional " : "conflicts ";
-        size_t n = strlen(k->deps);
-        if (n + 1 < sizeof k->deps)
-            snprintf(k->deps + n, sizeof k->deps - n, "%s%s%s %s", n ? "; " : "", kind, tmp.deps[i].id, tmp.deps[i].range);
-    }
     k->enabled = k->boot_enabled = enabled;
-    k->loaded = loaded;
-    k->failed = failed;
+    return 1;
 }
 
-static void build_known(char ids[][64], int nids) {
-    H->nknown = 0;
-    for (int i = 0; i < nids; i++) {
-        char dir[PATH_MAX];
-        snprintf(dir, sizeof dir, "%s/%s", H->dir, ids[i]);
-        struct stat st;
-        if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) continue;  // missing folder was reported as an error
-        int loaded = 0;
-        for (int m = 0; m < H->nmods; m++)
-            if (H->mods[m]->active && !strcmp(H->mods[m]->id, ids[i])) loaded = 1;
-        known_add(ids[i], 1, loaded, loaded ? 0 : 1);
+static int known_cmp(const void *a, const void *b) {
+    return strcmp((*(RmKnown *const *)a)->id, (*(RmKnown *const *)b)->id);
+}
+
+static void known_manifest(RmKnown *k, RmManifest *mf) {
+    char err[360] = "";
+    if (k->boot_enabled) {
+        k->failed = parse_mod(k->id, mf, err, sizeof err) != 0;
+        if (k->failed) set_init_error("%s: %.300s", k->id, err);
+        else H->nplans++;
+    } else {
+        char path[PATH_MAX];
+        snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, k->id);
+        parse_manifest(path, mf, err, sizeof err);
     }
-    DIR *d = opendir(H->dir);
-    if (d) {
-        struct dirent *e;
-        while ((e = readdir(d))) {
-            if (e->d_name[0] == '.' || !name_ok(e->d_name) || known_find(e->d_name)) continue;
-            char path[PATH_MAX];
-            snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, e->d_name);
-            struct stat st;
-            if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) known_add(e->d_name, 0, 0, 0);
-        }
-        closedir(d);
+    if (mf->name[0]) snprintf(k->name, sizeof k->name, "%s", mf->name);
+    snprintf(k->kind, sizeof k->kind, "%s", (mf->kind[0] && !err[0]) ? mf->kind : "?");
+    for (int i = 0; i < mf->ndeps; i++) {
+        const char *kind = mf->deps[i].kind == RM_DEP_REQUIRED ? "requires " : mf->deps[i].kind == RM_DEP_OPTIONAL ? "optional " : "conflicts ";
+        size_t n = strlen(k->deps);
+        if (n + 1 < sizeof k->deps)
+            snprintf(k->deps + n, sizeof k->deps - n, "%s%s%s %s", n ? "; " : "", kind, mf->deps[i].id, mf->deps[i].range);
     }
 }
 
@@ -5495,13 +5493,95 @@ void runtime_mods_make_dir(void) {
     if (rm_mkdir(d) != 0 && errno != EEXIST) LOG("[rm] cannot create %s: %s\n", d, strerror(errno));
 }
 
+#ifdef __ANDROID__
+#define RM_AUTO_ENABLE 1
+#else
+#define RM_AUTO_ENABLE 0
+#endif
+
+// Forge asks for RomFS layers before runtime_mods_init. Share one snapshot, but don't run mod code until init.
+void runtime_mods_scan(int auto_enable) {
+    if (H->dir[0]) return;
+    memset(H, 0, sizeof *H);
+    H->auto_enable = auto_enable;
+    if (snprintf(H->dir, sizeof H->dir, "%s", runtime_mods_dir()) >= PATH_MAX - 64) {
+        set_init_error("runtime mods path too long");
+        return;
+    }
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/enabled.txt", H->dir);
+    struct stat st;
+    if (!auto_enable && stat(path, &st) != 0 && errno == ENOENT) return;
+    char *list = read_enabled(path);
+    if (!list) { set_init_error("cannot read %s", path); return; }
+    for (char *save = NULL, *line = strtok_r(list, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+        char id[64]; int off;
+        enabled_entry(line, id, &off);
+        if (!*id || (off && !auto_enable)) continue;
+        if (!name_ok(id) || !strcmp(id, ".") || !strcmp(id, "..")) { set_init_error("bad mod name in enabled.txt: %s", id); continue; }
+        RmKnown *k = known_find(id);
+        if (k) {
+            if (off) k->enabled = k->boot_enabled = 0;
+            else if (k->boot_enabled) set_init_error("duplicate mod id in enabled.txt: %s", id);
+            continue;
+        }
+        snprintf(path, sizeof path, "%s/%s", H->dir, id);
+        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) {
+            if (!off) set_init_error("enabled mod folder not found: %s", id);
+            continue;
+        }
+        if (!known_add(id, !off)) { free(list); return; }
+    }
+    free(list);
+
+    // Keep user order first, then new folders in name order. Never rewrite the list just for discovery.
+    int listed = H->nknown;
+    DIR *d = opendir(H->dir);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d))) {
+            const char *id = e->d_name;
+            if (*id == '.' || !name_ok(id) || !strcmp(id, "shared") || known_find(id)) continue;
+            snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, id);
+            if (stat(path, &st) == 0 && S_ISREG(st.st_mode) && !known_add(id, auto_enable)) break;
+        }
+        closedir(d);
+    }
+    if (H->nknown - listed > 1)
+        qsort(H->known + listed, (size_t)(H->nknown - listed), sizeof *H->known, known_cmp);
+    if (!H->nknown) return;
+    int enabled = 0;
+    for (int i = 0; i < H->nknown; i++) enabled += H->known[i]->boot_enabled;
+    H->plans = calloc((size_t)enabled + 1, sizeof *H->plans);  // one scratch slot for disabled entries
+    if (!H->plans) { set_init_error("out of memory"); return; }
+    for (int i = 0; i < H->nknown; i++) known_manifest(H->known[i], &H->plans[H->nplans]);
+}
+
+int runtime_mods_romfs_layers(const char **out, int max) {
+    runtime_mods_scan(RM_AUTO_ENABLE);
+    if (!H->initialized && !H->plans) return 0;
+    int n = 0;
+    for (int i = 0; i < H->nknown && n < max; i++) {
+        RmKnown *k = H->known[i];
+        if (!k->boot_enabled || (H->auto_enable && k->failed) || strstr(k->id, "..")) continue;
+        char path[PATH_MAX];
+        snprintf(path, sizeof path, "%s/%s/romfs", H->dir, k->id);
+        struct stat st;
+        if (stat(path, &st) || !S_ISDIR(st.st_mode)) continue;
+        out[n] = strdup(path);
+        if (!out[n]) { set_error("out of memory"); break; }
+        n++;
+        LOG("[mods] runtime mod %s: romfs %s\n", k->id, path);
+    }
+    return n;
+}
+
 void runtime_mods_init(const char *port_version) {
     if (H->initialized) return;
-    memset(H, 0, sizeof *H);
+    runtime_mods_scan(RM_AUTO_ENABLE);
     g_interp_insn_hook = NULL;
     g_interp_insn_after = NULL;
     g_interp_insn_need_interp = NULL;
-    snprintf(H->dir, sizeof H->dir, "%s", runtime_mods_dir());
     init_points(port_version);
     init_native_api();
     rm_ui_bind(&g_ui_ops);
@@ -5513,61 +5593,21 @@ void runtime_mods_init(const char *port_version) {
         fnhook_rm_update(H->track_apply_addr);
         fnhook_rm_update(H->track_update_addr);
     }
-    char listpath[PATH_MAX];
-    snprintf(listpath, sizeof listpath, "%s/enabled.txt", H->dir);
-    char *list = read_file_alloc(listpath, NULL);
-    if (!list) {
-        LOG("[rm] no runtime_mods/enabled.txt in %s; no runtime mods loaded\n", H->dir);
-        return;
+    load_plans(H->plans, H->nplans);
+    free(H->plans);
+    H->plans = NULL;
+    for (int i = 0; i < H->nknown; i++) {
+        RmKnown *k = H->known[i];
+        k->failed = k->boot_enabled && !rm_host_mod_loaded(NULL, k->id);
     }
-    char (*ids)[64] = NULL;
-    int nids = 0, cap_ids = 0;
-    for (char *save = NULL, *line = strtok_r(list, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
-        char *t = trim(line);
-        if (!*t || *t == '#' || *t == ';') continue;
-        for (char *c = t; *c; c++)
-            if ((*c == '#' || *c == ';') && (c == t || isspace((unsigned char)c[-1]))) { *c = 0; break; }
-        t = trim(t);
-        if (!*t) continue;
-        if (nids >= cap_ids) {
-            int nc = cap_ids ? cap_ids * 2 : 32;
-            char (*ni)[64] = realloc(ids, (size_t)nc * sizeof *ni);
-            if (!ni) { set_init_error("out of memory"); break; }
-            ids = ni;
-            cap_ids = nc;
-        }
-        snprintf(ids[nids++], 64, "%s", t);
-    }
-    free(list);
-    RmManifest *plans = calloc((size_t)(nids ? nids : 1), sizeof *plans);
-    if (!plans) { free(ids); set_init_error("out of memory"); return; }
-    int nplans = 0;
-    for (int i = 0; i < nids; i++) {
-        if (!name_ok(ids[i])) { set_init_error("bad mod name in enabled.txt: %s", ids[i]); continue; }
-        int dup = 0;
-        for (int j = 0; j < nplans; j++) if (!strcmp(plans[j].id, ids[i])) dup = 1;
-        if (dup) { set_init_error("duplicate mod id in enabled.txt: %s", ids[i]); continue; }
-        char dir[PATH_MAX];
-        snprintf(dir, sizeof dir, "%s/%s", H->dir, ids[i]);
-        struct stat st;
-        if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) { set_init_error("enabled mod folder not found: %s", ids[i]); continue; }
-        char perr[360] = "";
-        if (parse_mod(ids[i], &plans[nplans], perr, sizeof perr) != 0) {
-            set_init_error("%s: %.300s", ids[i], perr);
-            continue;
-        }
-        nplans++;
-    }
-    load_plans(plans, nplans, ids, nids);
-    build_known(ids, nids);
-    free(plans);
-    free(ids);
     LOG("[rm] Runtime Mods: %d loaded, %d failed (Lua %s%s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
         rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");
 }
 
 void runtime_mods_shutdown(void) {
-    if (!H->initialized) return;
+    if (!H->dir[0]) return;
+    free(H->plans);
+    H->plans = NULL;
     for (int i = 0; i < H->nmods; i++) {
         RmMod *m = H->mods[i];
         if (m->active || m->failed) {
@@ -5624,6 +5664,7 @@ void runtime_mods_shutdown(void) {
     rm_ui_draw_bind(NULL);
     rm_ui_textures_reset();
     rm_ui_bind(NULL);
+    H->dir[0] = 0;
 }
 
 int rm_host_keybind_get(const char *row, char *out, int outsz) { return host_input_bind_get(row, out, outsz); }

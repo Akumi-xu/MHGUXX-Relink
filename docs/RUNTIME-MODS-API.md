@@ -74,7 +74,7 @@ end)
 if not h then error(e) end
 rm.log('info', 'hello loaded')
 ```
-把目录放入 `runtime_mods/`，在 `runtime_mods/enabled.txt` 写 `hello`（一行一个 id），重启游戏；F1 → 模组 可见行与 "运行时模组" 管理/冲突页。依赖写在 `mod.ini`：
+把可信的 `hello/` 目录放入 `runtime_mods/`。Android 下次启动时自动加载；其他平台需先在 `runtime_mods/enabled.txt` 中单独写一行 `hello`，再重启游戏。F1 → 模组 可见行与 "运行时模组" 管理/冲突页。依赖写在 `mod.ini`：
 ```ini
 [dependencies]
 dep-lib = >=2.0.0, <3.0.0
@@ -968,7 +968,7 @@ local reg = content.register_weapon{
 - 限制/现状（2026-12-25 更新）：
   - 详情/大预览/右侧列表/队伍/通用 `0x76ea38` 行与**公会卡 0x7A41A0** 已覆盖；装备箱网格/商店/工房/管理行等其它独立路径仍未逐屏实测；
   - 切回原版武器的 `f_746f84` 恢复逻辑已写但未做完整截图回归（当前自定义 GS→原版 LS 切换需实机验证）；
-  - 仅验证 64×64 BC1 TEX；其它尺寸/格式需按 GU TEX 支持；TEX 覆盖走 mod romfs（需 `enabled.txt` 启用该 mod）。
+  - 仅验证 64×64 BC1 TEX；其它尺寸/格式需按 GU TEX 支持；TEX 覆盖走 mod romfs（需启用该 mod）。
 
 ### 补充（run97/98）：大预览 / 武器列表图标
 

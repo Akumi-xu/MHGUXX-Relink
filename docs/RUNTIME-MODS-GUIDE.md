@@ -17,6 +17,10 @@
 
 ### 0. 准备与第一次运行
 
+**Android**：将可信的模组文件夹放入应用文件目录下的 `runtime_mods/`，确保路径为 `runtime_mods/<id>/mod.ini`。下次启动时自动加载，无需手动编辑 `enabled.txt`。在「模组 → 运行时模组」中手动停用后，`enabled.txt` 会记录 `# off: <id>`，该模组在下次启动时仍会保持停用。
+
+**桌面端（以 Linux 为例）**：
+
 1. 构建游戏：在仓库根目录 `make -j8`（桌面 Linux）；产物 `build/mhguxx-relink`，游戏目录 `build/`。
 2. mod 放在 `build/runtime_mods/<id>/`（或仓库根 `runtime_mods/`，内容随游戏目录）；`enabled.txt` 每行一个 id（`#` 注释）。
 3. 启动 `cd build && ./mhguxx-relink`；日志在 `build/log.txt`。F1 打开设置：**模组**页有各 mod 的 F1 行与 **运行时模组**（管理/冲突）入口。
@@ -46,7 +50,7 @@ end)
 if not h then error(e) end
 rm.log('info', 'hello loaded')
 ```
-`enabled.txt` 写 `hello`，重启；`log.txt` 应出现 `[rm] loaded hello ... kind=lua backend=luajit jit=on`，F1→模组 有 "Hello enabled" 行。
+非 Android 平台需先在 `runtime_mods/enabled.txt` 中单独写一行 `hello`。重启游戏后，在 `log.txt` 中查找 `[rm] loaded hello ... kind=lua`（后端信息取决于构建配置）。F1 → 模组中应有 "Hello enabled" 行。
 - 返回 `nil, err` 的 API 用 `if not x then error(e) end`；初始化抛错会让 mod 失败并在管理页显示失败原因（`Failed` + 最近错误）。
 - 运行时错误：回调里 `error()` 被隔离，累计 3 次后禁用该 mod 的钩子/事件/面板（管理页可见）。
 
@@ -222,7 +226,7 @@ if rm.romfs_exists('app:/nativeNX/serial.srt') then ... end
 - 只能在 **RomFS 打开后**调用（真实游戏里 `runtime_mods_init` 早于 `romfs_open`：把读取放在首个 `game.update`/`host.frame`/事件/动作/UI 回调）；`rm.asset_read` 读 mod 目录在任何时候可用。
 - 只读；路径禁 `..`/反斜杠/其它冒号；含 `mods/<id>/romfs/` 覆盖后的文件；`romfs_list/asset_list/data_list` 枚举已支持分页（max≤4096）；存档读写见 §7.8/`save_*`（直接文件语义，不经过游戏 savedata 挂载/事务锁）；WASM 同名 `rm_romfs_exists/size/read`；native ABI v8 `romfs_read/romfs_exists`。
 - 真实验证：`romfs-probe` 读 `app:/nativeNX/serial.srt` → `len=22 head=5f434150`（无覆盖时）。
-- **资源覆盖（P4，本轮）**：把要替换的游戏文件放进 mod 的 `romfs/<原相对路径>`（如 `romfs/nativeNX/serial.srt`）；`runtime_mods/enabled.txt` 里启用的 mod 的 `romfs/` 会追加到 RomFS 覆盖层（在 `mods/` 之后，同路径后者覆盖前者）。真实游戏验证：覆盖后 `rm.romfs_read('app:/nativeNX/serial.srt')` 返回 mod 的内容。
+- **资源覆盖（P4，本轮）**：把要替换的游戏文件放进 mod 的 `romfs/<原相对路径>`（如 `romfs/nativeNX/serial.srt`）；已启用的 mod 的 `romfs/` 会追加到 RomFS 覆盖层（在 `mods/` 之后，同路径后者覆盖前者）。真实游戏验证：覆盖后 `rm.romfs_read('app:/nativeNX/serial.srt')` 返回 mod 的内容。
 - **目录枚举（P4，Lua）**：`rm.romfs_list([dir [, offset [, max]]])`（rpath 列表，前缀过滤）、`rm.asset_list([dir [, offset [, max]]])`（递归 mod 目录，相对 mod 路径）、`rm.data_list([dir [, offset [, max]]])`（递归 `data/`，相对 data 路径）；默认 max=256、上限 4096，可分页；均排序。
 - native ABI v11 `romfs_list_count/at`、`asset_list_count/at`、`data_list_count/at`；WASM `rm_romfs_list_count/at`、`rm_asset_list_count/at`、`rm_data_list_count/at`；每表上限 256（更多结果需分批）。
 - **存档读写（P4.3 起步）**：`rm.save_read('save_0/system' [,max])` / `rm.save_exists(...)` / **`rm.save_write(path, data)`** / **`rm.save_delete(path)`**（`g_save_dir` 下；禁 `..`；读 8MiB 默认/64MiB 上限，写 ≤16MiB 原子临时文件+rename）。**`save_write` 直接写存档文件，不经过游戏存档事务/校验（等同 Forge 插件直接写 savedata）；请备份存档、风险自担**；另提供 `rm.save_tx_begin/write/commit/discard/status/recover` 宿主侧 staged/回滚事务（不经过游戏 nn::fs 挂载计数/提交锁），`forge_fs_mountSaveData` 的挂载语义未做。

@@ -6,12 +6,12 @@
 // TRUST MODEL (user decision, 2026-12-23): running/enabling a mod means you trust it, as with Minecraft Java
 // mods. There is NO sandbox, NO permission gating, and NO default memory/instruction/time limits. Lua mods get
 // the full Lua/LuaJIT standard library (io/os/debug/package/require/load, etc.), can read/write files, and
-// native (B layer) mods are plain .so/.dll code. `enabled.txt` is the explicit opt-in; a mod you enable is
-// trusted. Error isolation (pcall / hook error containment) still keeps a buggy Lua callback from crashing the
+// native (B layer) mods are plain .so/.dll code. On Android, placing the folder in runtime_mods/ opts in;
+// elsewhere, list it in enabled.txt. Error isolation (pcall / hook error containment) keeps a buggy Lua callback from crashing the
 // host, but it is not a security boundary. Optional developer limits (`memory_max`, `instruction_limit`,
 // `timeout_ms`) default to 0 = unlimited; set them only when debugging runaway loops.
 //
-// A mod is a folder under runtime_mods/ listed in runtime_mods/enabled.txt:
+// A mod is a folder under runtime_mods/:
 //
 //   runtime_mods/<id>/mod.ini
 //   runtime_mods/<id>/main.lua              kind = lua
