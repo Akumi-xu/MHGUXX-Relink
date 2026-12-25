@@ -1,0 +1,38 @@
+L1 gameplay extraction real-game regression: P5 hit tracking / hit_context (onhit-real, quest 404 area 4) — 2026-12-25
+
+== What changed ==
+- L0 runtime/runtime_mod.c keeps generic hook/point/event dispatch; MHGU game.* point addresses, hit/apply tracking state, hit_context, settle gating and WASM game.* event kinds moved to L1 runtime/runtime_mod_gameplay.c (services rm_host_point_register/rm_host_enable_tracking; boundary header runtime_mod_gameplay.h; RmHitInfo moved to mod_native_gameplay.h; mod_native.h includes it for compatibility).
+- Drop-in mods: runtime_mods/onhit-real only (no enabled.txt), save copy; MHGU_QUICKHUNT=404 START_AREA=4 SUMMON=240 KEEPHP=1 PLCOLL=1; X attacks.
+
+== Log excerpts ==
+[20:19:26.805] [rm] loaded onhit-real (OnHit Real Probe 1.0.0) kind=lua backend=luajit jit=on
+[20:19:26.805] [rm] Runtime Mods: 1 loaded, 0 failed (Lua luajit + native)
+[20:19:47.036] [rm:onhit-real] mhgu: style onhitreal:valor activated on weapon onhitreal:blade (metadata/hooks only; base style unchanged)
+[20:19:48.199] [rm:onhit-real] mhgu: style onhitreal:valor deactivated (base style unchanged restored)
+[20:19:48.960] [rm:onhit-real] mhgu: style onhitreal:valor activated on weapon onhitreal:blade (metadata/hooks only; base style unchanged)
+[20:19:50.821] [control] X 6 at frame 1394
+[20:19:53.470] [rm:onhit-real] onhitreal: on_damage raw=11 -> 5 part=3 kind=1
+[20:19:53.470] [rm:onhit-real] onhitreal: on_hit result=0
+[20:19:53.483] [rm:onhit-real] onhitreal: on_settle hp_before=2204 hp_after=2199 loss=5
+[20:19:54.811] [control] X 6 at frame 1633
+[20:19:55.800] [plcoll] hit: attack 0c174690 open 6.00
+[20:19:55.800] [rm:onhit-real] onhitreal: on_damage raw=59 -> 29 part=0 kind=1
+[20:19:55.800] [rm:onhit-real] onhitreal: on_hit result=0
+[20:19:55.816] [rm:onhit-real] onhitreal: on_settle hp_before=2199 hp_after=2170 loss=29
+[20:19:56.933] [rm:onhit-real] onhitreal: on_damage raw=13 -> 6 part=3 kind=1
+[20:19:56.933] [rm:onhit-real] onhitreal: on_hit result=0
+[20:19:56.949] [rm:onhit-real] onhitreal: on_settle hp_before=2170 hp_after=2164 loss=6
+[20:19:58.117] [rm:onhit-real] onhitreal: on_damage raw=5 -> 2 part=0 kind=0
+[20:19:58.117] [rm:onhit-real] onhitreal: on_hit result=1
+[20:19:58.133] [rm:onhit-real] onhitreal: on_settle hp_before=2164 hp_after=2162 loss=2
+[20:19:58.798] [control] X 6 at frame 1872
+[20:19:59.950] [rm:onhit-real] onhitreal: on_damage raw=7 -> 3 part=3 kind=1
+[20:19:59.950] [rm:onhit-real] onhitreal: on_hit result=1
+[20:19:59.966] [rm:onhit-real] onhitreal: on_settle hp_before=2162 hp_after=2159 loss=3
+[20:20:03.917] [rm:onhit-real] onhitreal: on_damage raw=13 -> 6 part=4 kind=1
+[20:20:03.917] [rm:onhit-real] onhitreal: on_hit result=0
+
+== Result ==
+- HK/monster hits tracked across extraction: on_damage 11->5 -> on_settle hp_before=2204 hp_after=2199 loss=5; plcoll hit on_damage 59->29 -> settle hp_before=2199 hp_after=2170 loss=29; on_damage 13->6 -> settle 2170->2164 loss=6; multi-hit (59/13) continues.
+- on_hit fires (result=0) and on_settle hit_context hp fields match modified damage; L1 extraction preserves P5 behavior in real game.
+- Headless: make test-runtime-mod 983 checks / 0 failures (hit/settle/attribution/hit_context/hit index tests pass); leak (valgrind) 903/0 (0 errors/0 leaks); layering guard OK; make ci (layering + native-abi + docs-links 81/0 + audio-pack 57 + rmod_check + dual backend 983).

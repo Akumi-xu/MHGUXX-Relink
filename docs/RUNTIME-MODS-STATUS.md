@@ -608,3 +608,27 @@
   - 计数：runtime 983 checks、leak 903/0、audio 57、rmod_check 0/0、33 项导出；docs-links 80→**81 文件 0 断链**。
 - **Phase 2 待办**：抽 `runtime_mod_gameplay.c` 与通用 `rm_host_point_register`；拆 native gameplay 头；加 L0/L1 分层守卫；如需拆分文档为 Host API +
   Gameplay API 两册再统一迁移链接（当前保留 `RUNTIME-MODS-API.md` 唯一权威 + 架构地图）。
+
+## 分层架构 Phase 2 落地：MHGU 玩法语义抽到 L1（2026-12-25）
+
+- 按计划落地上一步列出的 1–3 项（C 分离 + native 头拆分 + 分层守卫）：
+  - 新增 `runtime/runtime_mod_gameplay.c`（382 行）与 `runtime/runtime_mod_gameplay.h`；`runtime_mod.c` 的 MHGU 点名表/地址、
+    P5 命中/apply 跟踪状态（原 `RmHost` 中的 `track_*`/`hit_tracks`/`pending_hits`/`apply_*`/`dmg_*`/`inst_cnt_*` 等）与逻辑
+    （`hit_player_match`/`hit_context`/`inst_cnt_*`/`hit_sync_pending_args`/hook 前 tracking）全部移入 L1；`rm_host_point_register`/
+    `rm_host_enable_tracking` 两个 L0 服务 + `RM_MAX_POINTS`/`H->npoints` 通用点表。
+  - host `runtime_mod_hook_enter`/`hook_eligible`/`runtime_mod_hook_has`/`run_terminal`/`rm_host_hit_context`/WASM event kind 改为通用
+    分发 + 调用 `rm_gameplay_*`（12 个 L1 入口）；`rm_host_hit_context` 仍找 active call 并转发，v17 槽位/`RmHitInfo` 布局不变；
+    `rm_host_point_addr`/`rm.point_addr`/`rm.hook('game.*')` 行为不变（15 个命名点照常注册）。
+  - `RmHitInfo` 移到 `runtime/mod_native_gameplay.h`，`mod_native.h`/`runtime_mod_internal.h` 保持兼容 include；`mod_api.h` 移除
+    MHGU 点名/地址注释（指向 API/架构文档）。
+  - `tools/check_layering.py` + `Makefile test-layering` 接入 `make ci`：11 个 L0 文件禁止 MHGU 点地址/quoted `game.*` 字面量；
+    L1 include 白名单/边界头/12 入口/2 服务检查；当前 `layering: OK (11 L0 files game-agnostic; runtime/runtime_mod_gameplay.c L1
+    exports 12; boundary services 2)`。
+- 验证：`make -j8`；`make test-runtime-mod` **983 checks / 0 failures**；`make leak-runtime-mod` **903/0**（valgrind 0 errors/0 leaks）；
+  `make ci`（test-layering + native-abi v17 + docs-links 81/0 + audio-pack 57 + rmod_check 0/0 + 双后端 983）；真实游戏回归
+  `docs/evidence/p2/run178-l1-gameplay-hit-regress.txt`（drop-in `onhit-real` + save 副本，quest 404/area 4：on_damage 11→5 → hp
+  2204→2199 loss=5；plcoll hit 59→29 → 2199→2170 loss=29；13→6 → 2170→2164；on_hit/hit_context/on_settle 一致）。
+- 文档：`RUNTIME-MODS-ARCHITECTURE.md` 更新为 Phase 2 已落地（含归属/清单/验证/未动项）；API 顶部、SDK README §2.3、docs/README、
+  ROADMAP/P2-HELP 基线同步；仍保留 `RUNTIME-MODS-API.md` 单一权威（不拆两册）；`lib/` 路径不变。
+- 未动/后续：`rm.content_*`/`rm.instance_*` 与 `mod_native_content.h` 仍为 L0 通用内容/实例目录（非 MHGU 表/地址）；Windows CI 需复验
+  拆分后的构建（本机 Linux 通过，合并后触发 `windows-runtime.yml`）。

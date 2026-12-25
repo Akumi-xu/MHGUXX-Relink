@@ -33,3 +33,4 @@
 | `p2/run175-gu-levels-dropin-linux-*` | 全平台 drop-in + 残留 enabled.txt | gu-levels 不在 enabled.txt、enabled.txt 仅含已删除模组残留行：残留行被忽略不报错，gu-levels 自动加载并初始化成功；截图+日志 |
 | `p2/run176-forge-button-*` + `.txt` | F1 Forge 按钮修复 | `mods.forge` 不再依赖已启动 Forge 插件；无插件干净安装下按钮亮起可点，点击打开内置 Forge 窗口（About Forge/Loaded Plugins/Plugin UI）；截图+日志 |
 | `p2/run177-pr23-scene-fx-linux.png` + `.txt` | PR #23 场景特效接口实机 | Linux 1280x720 1x：native fixture 提交 3 顶点 additive batch；`Runtime Mod scene: 3 vertices in 1 batches`；画面出现白色三角+`scene accepted`；无崩溃/错误 |
+| `p2/run178-l1-gameplay-hit-regress.txt` | 分层 Phase 2 实机回归 | L1 抽出 `runtime_mod_gameplay.c` 后真实游戏 P5 命中：on_damage 11→5 → hp 2204→2199 loss=5；plcoll hit 59→29 → 2199→2170 loss=29；13→6 → 2170→2164；hit_context 与 on_settle 一致；983 checks/903 leak |

@@ -9,6 +9,7 @@
 
 #include "mod_api.h"
 #include "mod_native_resources.h"
+#include "mod_native_gameplay.h"
 #include "runtime_mod.h"
 #include "runtime_mod_ui.h"
 
@@ -100,23 +101,6 @@ typedef struct RmSetting {
 
 // ---- host operations used by runtime_mod_lua.c (all return 0 ok, -1 error; message via rm_host_last_error)
 int rm_host_current_phase(RmMod *mod);
-#ifndef RM_HIT_INFO_DEFINED
-#define RM_HIT_INFO_DEFINED
-typedef struct {
-    uint32_t attacker, attacker_is_player, is_local, target, target_id, part, damage, kind;
-    uint32_t hp_before, hp_after, hp_loss, hp_known;
-    uint32_t attack, attack_number, attack_kind, attack_type, attack_shooter;
-    uint32_t settle_id, attack_instance_id, hit_index, contact_tick, settle_tick;
-    int32_t attacker_slot, motion_value;
-    int attribution;  // 0 unknown, 1 matched, 2 ambiguous
-    uint32_t hp_confirmed;   // 1: HP before/after actually measured at apply (AFTER)
-    uint32_t settled;        // 1: apply-stage with pending hit(s) and confirmed HP
-    uint32_t positive;       // 1: settled && hp_loss > 0
-    uint32_t aggregate;      // 1: >1 pending hits in one apply (do not attribute hp_loss to one hit)
-    uint32_t pending_count;  // apply: number of pending hits consumed; damage-stage: 1
-    uint32_t pending;        // 1: game.hit.damage stage (HP not applied yet; hp_* nil)
-} RmHitInfo;
-#endif
 int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out);
 int rm_host_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out);
 int rm_host_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value);
