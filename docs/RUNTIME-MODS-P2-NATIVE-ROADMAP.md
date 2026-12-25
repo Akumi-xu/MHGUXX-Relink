@@ -69,11 +69,14 @@
 激活风格时经 `rm.hook(0x4778AC, AFTER)` 覆写 GU `art_capacity`，无头验证未激活原值/激活=2/卸载不覆写（`test_mhgu_art_capacity`）；
 708 checks/601 leak。**真实怪物实机**：run122 `on_damage` 11→5、HP 2204→2199、`on_hit`/`on_settle` 触发；run130（探针修正
 `rm.hit_context(call)`）`on_damage raw=6→3`、`on_settle hp_before=2204 hp_after=2201 loss=3`、`keephp HP 2201/2204` 全对上
-（`docs/evidence/p2/run122-ondamage-real.txt`、`run130-onsettle-real.txt`；命中日志 hate `pal` 高/伤害小，攻击来源可能为随从/非玩家
-挥砍，猎人自身挥砍命中尚未单独确认）。
+（`docs/evidence/p2/run122-ondamage-real.txt`、`run130-onsettle-real.txt`；run122/130 命中来自随从/非玩家挥砍）。**猎人自身挥砍实机
+（run137）**：探针改 `base="guild", apply=false` 后 `[plcoll] hit` → `on_damage raw=39→19` → `[dummy] hit: damage 19, kind 1`；
+`docs/evidence/p2/run137-hunter-hit-real.txt`（DUMMY 模式固定每击扣 1 HP，真实 HP 账本见 run130）。
 **arts 列表应用（2026-12-25）**：`style.arts` 为数字狩技 ID 数组，非空时经 `art_compatible` hook（0x477848）仅允许列表内 ID；
-`art_slots=0` 时 `art_ready` hook（0x4A26C8）返回 0；无头 `test_mhgu_arts_list`（708 checks/618 leak）。**待做**：狩技表/风格列表/
-换装菜单写入（native 风格引擎）、`art_capacity`/`art_compatible`/`art_ready` 菜单实机验证、猎人自身攻击命中确认。
+`art_slots=0` 时 `art_ready` hook（0x4A26C8）返回 0；无头 `test_mhgu_arts_list`（708 checks/628 leak）。**commands 实机（run148）**：
+`MHGU_CONTROL`/`MHGU_INPUT` 注入的 Pad 按键并入 RM input snapshot 后，`examples/regdemo` 的 `Pad X` command 两次按压各触发一次
+（`docs/evidence/p2/run148-command-padx-real.txt`）；无头 `test_mhgu_commands` 覆盖物理/脚本两条边沿路径。**待做**：狩技表/风格列表/
+换装菜单写入（native 风格引擎）、`art_capacity`/`art_compatible`/`art_ready` 菜单实机验证。
 - `StyleRegistry` 版 ABI：风格 ID（10–65535）、武器类型绑定、`art_slots`/狩技表、基础动作/命令映射、`on_*`/规则/相机/物理倍率回调；
 - 先实现 **原生 base 风格 + 狩技槽/狩技编辑 + 动作/命令覆写（既有 GU 动作/输入钩子）** 的最小闭环，再扩展自定义动作/运动/控制器/联机回放；
 - `custom=true` 不再直接拒绝：由 native 风格模块接管（Lua 层保留声明，native 模块实现动作）。
