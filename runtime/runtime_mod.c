@@ -195,7 +195,7 @@ typedef struct {
 typedef struct { uint32_t addr, size; int used; } RmGuestBlock;
 // Host-level content ID claims (cross-mod collision guard for custom piece IDs / icon slots / reserved IDs).
 // A mod's claims are released when it is rolled back or when Runtime Mods shut down; no claim survives a mod.
-typedef struct { RmMod *owner; uint8_t kind; uint16_t id; } RmClaim;
+typedef struct { RmMod *owner; uint8_t kind; uint16_t id; char *json; } RmClaim;
 
 struct RmHost {
     int initialized;
@@ -3118,7 +3118,60 @@ static int content_claim_add(RmMod *mod, uint8_t k, uint16_t id) {
         if (!p) { set_error("content id: out of memory"); return -1; }
         H->claims = p; H->cap_claims = nc;
     }
-    H->claims[H->nclaims++] = (RmClaim){ mod, k, id };
+    H->claims[H->nclaims++] = (RmClaim){ mod, k, id, NULL };
+    return 0;
+}
+// P2 global content metadata: each claimed ID may carry a JSON descriptor (owned by the claiming mod, freed on release).
+// Set by mhgu.weapon for weapon_piece (id/name/kind/base_id/level/icon_slot/...) so other mods / native registries /
+// trade/UI modules can enumerate and resolve cross-mod content without sharing Lua states.
+static RmClaim *content_claim_find(uint8_t k, uint16_t id) {
+    for (int i = 0; i < H->nclaims; i++)
+        if (H->claims[i].kind == k && H->claims[i].id == id) return &H->claims[i];
+    return NULL;
+}
+int rm_host_content_meta_set(RmMod *mod, const char *kind, uint32_t id, const char *json) {
+    uint32_t lo = 0, hi = 0;
+    int k = content_kind(kind, &lo, &hi);
+    if (!mod || !k || !json) { set_error("content_meta: invalid args"); return -1; }
+    RmClaim *c = content_claim_find((uint8_t)k, (uint16_t)id);
+    if (!c || c->owner != mod) { set_error("content_meta: %s 0x%x is not claimed by this mod", kind, id); return -1; }
+    char *copy = strdup(json);
+    if (!copy) { set_error("content_meta: out of memory"); return -1; }
+    free(c->json);
+    c->json = copy;
+    return 0;
+}
+const char *rm_host_content_meta_get(const char *kind, uint32_t id, const char **owner) {
+    uint32_t lo = 0, hi = 0;
+    int k = content_kind(kind, &lo, &hi);
+    if (!k) { set_error("content_meta: unknown kind '%s'", kind ? kind : "?"); return NULL; }
+    RmClaim *c = content_claim_find((uint8_t)k, (uint16_t)id);
+    if (!c || !c->json) return NULL;
+    if (owner) *owner = c->owner ? c->owner->id : "?";
+    return c->json;
+}
+int rm_host_content_meta_count(const char *kind) {
+    uint32_t lo = 0, hi = 0;
+    int k = content_kind(kind, &lo, &hi);
+    if (!k) return 0;
+    int n = 0;
+    for (int i = 0; i < H->nclaims; i++) if (H->claims[i].kind == k && H->claims[i].json) n++;
+    return n;
+}
+int rm_host_content_meta_at(const char *kind, int index, uint32_t *id, const char **owner, const char **json) {
+    uint32_t lo = 0, hi = 0;
+    int k = content_kind(kind, &lo, &hi);
+    if (!k || index < 0) return 0;
+    int n = 0;
+    for (int i = 0; i < H->nclaims; i++) {
+        RmClaim *c = &H->claims[i];
+        if (c->kind != k || !c->json) continue;
+        if (n++ != index) continue;
+        if (id) *id = c->id;
+        if (owner) *owner = c->owner ? c->owner->id : "?";
+        if (json) *json = c->json;
+        return 1;
+    }
     return 0;
 }
 // 1 = claimed by this mod, 0 = conflict/invalid (error set).
@@ -3159,7 +3212,7 @@ int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t
 void rm_host_claims_release(RmMod *mod) {
     int w = 0;
     for (int i = 0; i < H->nclaims; i++) {
-        if (H->claims[i].owner == mod) continue;
+        if (H->claims[i].owner == mod) { free(H->claims[i].json); continue; }
         H->claims[w++] = H->claims[i];
     }
     H->nclaims = w;
@@ -5232,6 +5285,7 @@ void runtime_mods_shutdown(void) {
     for (int i = 0; i < H->nconflicts; i++) free(H->conflicts[i]);
     free(H->conflicts); H->conflicts = NULL; H->nconflicts = H->cap_conflicts = 0;
     free(H->guest_blocks); H->guest_blocks = NULL; H->nguest_blocks = H->cap_guest_blocks = 0;
+    for (int i = 0; i < H->nclaims; i++) free(H->claims[i].json);
     free(H->claims); H->claims = NULL; H->nclaims = H->cap_claims = 0;
     H->q_count = H->q_head = 0;
     H->active = 0;

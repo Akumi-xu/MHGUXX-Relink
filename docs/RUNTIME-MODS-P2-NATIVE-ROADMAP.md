@@ -25,7 +25,13 @@
 
 ## 3. P2 目标与里程碑
 
-### P2.1 全局装备/内容注册表 + 实例闭包（先做）
+### P2.1 全局装备/内容注册表 + 实例闭包（进行中）
+
+**已落地（2026-12-25）**：宿主 `RmClaim` 增加 JSON 元数据（`rm.content_meta(kind,id,json)` / `content_meta_get` / `content_list`），
+`mhgu.weapon` 自动写 `weapon_piece` 描述（id/name/piece_id/kind/base_id/icon_slot/style/obtain_box/box_level）；跨模组可枚举/读取，
+卸载自动释放（`test_mhgu_content_meta`，642 checks/562 leak）。下一步：装备实例/交易/UI 行。
+
+**待做**：
 - 宿主 native 注册表：`EquipmentId` 256–65535（类型+条目+等级+模型+图标+名称/说明+获取/配方），与现有 `RmClaim` 衔接；
   同名/跨类重号/越界/缺资源 fail-fast（同 super-wzk 校验）。
 - **装备实例**：持有实例 ID、强化/等级、珠子、可选参数（如弩配件/猎虫）；至少内存模型 + 通过 `save_tx_*`/侧车持久化；

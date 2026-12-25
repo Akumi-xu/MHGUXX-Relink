@@ -861,6 +861,17 @@ static const char *LUA_REG_ON_HIT =
     "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
     "end)\n";
 
+static const char *LUA_REG_META_READER =
+    "local ok, err = pcall(function()\n"
+    "  local meta, owner = rm.content_meta_get('weapon_piece', 0x7f40)\n"
+    "  local list = rm.content_list('weapon_piece')\n"
+    "  local first = nil\n"
+    "  for _, row in ipairs(list) do if row.id == 0x7f40 then first = row end end\n"
+    "  local good = meta and owner == 'registry-id-a' and first and first.owner == 'registry-id-a' and first.meta == meta\n"
+    "  rm.notify('regmeta', (good and 'ok' or 'bad') .. ' n=' .. tostring(#list) .. ' owner=' .. tostring(owner) .. ' meta=' .. tostring(meta))\n"
+    "end)\n"
+    "if not ok then rm.notify('regmeta', 'error=' .. tostring(err)) end\n";
+
 static const char *LUA_REG_AUDIO_BAD =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.audio('audio-bad:voice', {target_arc='nativeNX/arc/player/com/f/vo/15.arc',\n"
@@ -2269,6 +2280,29 @@ static void test_mhgu_on_hit(void) {
     CHECK(LD16(0x12003018 + 6) == 1);  // equip managed patch restored on unload
 }
 
+static void test_mhgu_content_meta(void) {
+    printf("\n== mhgu global content metadata: cross-mod meta get/list, released on unload ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *both[] = {"registry-id-a", "registry-meta-reader"};
+    start(both, 2);
+    printf("meta: loaded=%d failed=%d notices=%d title=%s text=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           g_notify_count, g_notice_title, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "regmeta"));
+    CHECK(strstr(g_notice_text, "ok n=1 owner=registry-id-a") != NULL);
+    CHECK(strstr(g_notice_text, "\"id\":\"id-a:blade\"") != NULL);
+    CHECK(strstr(g_notice_text, "\"piece_id\":32576") != NULL);
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *alone[] = {"registry-meta-reader"};
+    start(alone, 1);
+    printf("meta after unload: loaded=%d notice=%s\n", runtime_mods_loaded_count(), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && strstr(g_notice_text, "bad n=0 owner=nil meta=nil") != NULL);
+    stop();
+}
+
 static void test_guest_callback(void) {
 #ifdef _WIN32
     mod("native-test", "kind=native\nnative=callback.dll\nnative_abi_min=17\n", "");
@@ -3283,6 +3317,7 @@ int main(int argc, char **argv) {
     mod("registry-auto-b", "", LUA_REG_AUTO_B);
     mod("registry-audio-bad", "", LUA_REG_AUDIO_BAD);
     mod("registry-onhit", "", LUA_REG_ON_HIT);
+    mod("registry-meta-reader", "", LUA_REG_META_READER);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3324,6 +3359,9 @@ int main(int argc, char **argv) {
     put_file("registry-onhit/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-onhit/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-onhit/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-meta-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-meta-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-meta-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3366,6 +3404,7 @@ int main(int argc, char **argv) {
     test_mhgu_content_ids();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();
+    test_mhgu_content_meta();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();

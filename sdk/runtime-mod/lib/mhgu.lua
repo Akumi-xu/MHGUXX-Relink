@@ -720,6 +720,33 @@ local function json_str(s)
     s = tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "")
     return '"' .. s .. '"'
 end
+-- P2 global content metadata (host store): attach a JSON descriptor to each claimed weapon piece ID so other mods /
+-- native or trade/UI registries can enumerate them without sharing Lua states. rm.content_list("weapon_piece") returns
+-- { {id, owner, meta}, ... }; rm.content_meta_get(kind,id) returns the JSON + owner mod id.
+local function export_content_meta()
+    if type(rm.content_meta) ~= "function" then return end
+    for _, entry in ipairs(pending.weapons) do
+        local v = entry.values
+        if v.piece_id and v.kind then
+            local s = entry.reg and entry.reg.style_entry or nil
+            local ob = entry.def.obtain
+            local box_lv = 1
+            if is_table(ob) and is_table(ob.box) and ob.box.level then box_lv = math.floor(ob.box.level) end
+            local meta = string.format(
+                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"icon_slot":%s,"style":%s,"obtain_box":%s,"box_level":%d}',
+                json_str(entry.id), json_str(text(entry.def.name)), v.piece_id, v.kind, v.base_id,
+                v.icon_slot and tostring(v.icon_slot) or "null",
+                s and json_str(s.id) or "null", (is_table(ob) and ob.box) and "true" or "false", box_lv)
+            local ok, err = rm.content_meta("weapon_piece", v.piece_id, meta)
+            if ok then
+                rm.log("info", string.format("mhgu: content meta set for weapon_piece 0x%x", v.piece_id))
+            else
+                rm.log("error", "mhgu: content meta failed: " .. tostring(err))
+            end
+        end
+    end
+end
+
 local function export_obtain_manifest()
     if type(rm.data_write) ~= "function" then return end
     local rows = {}
@@ -826,6 +853,7 @@ function M.finalize()
     run("apply-weapons", apply_weapons)
     run("apply-settings", apply_settings)
     run("apply-huds", apply_huds)
+    run("export-content-meta", export_content_meta)
     run("export-obtain", export_obtain_manifest)
     run("install-hooks", install_runtime_hooks)
     registry:run_ready()

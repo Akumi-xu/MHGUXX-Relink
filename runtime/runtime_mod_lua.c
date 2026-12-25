@@ -1321,6 +1321,44 @@ static int l_content_alloc(lua_State *L) {
     }
     lua_pushinteger(L, (lua_Integer)out); return 1;
 }
+// Global content metadata (P2): rm.content_meta(kind, id, json) attaches a descriptor to an ID claimed by this mod;
+// rm.content_meta_get(kind, id) -> json, owner | nil; rm.content_list(kind) -> { {id, owner, meta}, ... }.
+static int l_content_meta(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *kind = luaL_checkstring(L, 1);
+    lua_Integer id = 0;
+    if (!arg_int(L, 2, &id) || id < 0 || id > 0xffff) return api_err(L, "content_meta: id must be 0..65535");
+    size_t len = 0; const char *json = luaL_checklstring(L, 3, &len);
+    if (len > 8192) return api_err(L, "content_meta: metadata must be <= 8192 bytes");
+    if (rm_host_content_meta_set(m, kind, (uint32_t)id, json) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_content_meta_get(lua_State *L) {
+    const char *kind = luaL_checkstring(L, 1);
+    lua_Integer id = 0;
+    if (!arg_int(L, 2, &id) || id < 0 || id > 0xffff) return api_err(L, "content_meta_get: id must be 0..65535");
+    const char *owner = NULL;
+    const char *json = rm_host_content_meta_get(kind, (uint32_t)id, &owner);
+    if (!json) { lua_pushnil(L); lua_pushnil(L); return 2; }
+    lua_pushstring(L, json);
+    lua_pushstring(L, owner ? owner : "");
+    return 2;
+}
+static int l_content_list(lua_State *L) {
+    const char *kind = luaL_checkstring(L, 1);
+    int n = rm_host_content_meta_count(kind);
+    lua_createtable(L, n > 0 ? n : 0, 0);
+    for (int i = 0; i < n; i++) {
+        uint32_t id = 0; const char *owner = NULL, *json = NULL;
+        if (!rm_host_content_meta_at(kind, i, &id, &owner, &json)) continue;
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, (lua_Integer)id); lua_setfield(L, -2, "id");
+        lua_pushstring(L, owner ? owner : ""); lua_setfield(L, -2, "owner");
+        lua_pushstring(L, json ? json : ""); lua_setfield(L, -2, "meta");
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
 static int l_patch_add(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer addr;
@@ -1483,6 +1521,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"shared_set", l_shared_set},
         {"content_claim", l_content_claim},
         {"content_alloc", l_content_alloc},
+        {"content_meta", l_content_meta},
+        {"content_meta_get", l_content_meta_get},
+        {"content_list", l_content_list},
         {"shared_get", l_shared_get},
         {"shared_delete", l_shared_delete},
         {"shared_exists", l_shared_exists},
