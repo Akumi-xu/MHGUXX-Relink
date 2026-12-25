@@ -29,7 +29,7 @@
 | [RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md) | **制作教程**：从最小 mod、F1/钩子/事件/补丁/UI、输入/网络/存档/资源，到 WASM/native、武器/风格/命中/图标/整页、调试/性能/迁移 |
 | [RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md) | **路线图**：P2 原生引擎（全局装备/交易/风格/狩技/内容/音频）与 P5 开发者反馈（Windows、命中结算、模型、共享状态、独立武器） |
 | [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md) | **当前状态快照 + P2 逐轮记录**（含测试/证据/限制）；P1–P4 历史记录在 [`archive/RUNTIME-MODS-STATUS-HISTORY.md`](archive/RUNTIME-MODS-STATUS-HISTORY.md) |
-| [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、协商/回退安全、30 项独立导出、各版本新增能力、外部 Forge/原生模组共存边界 |
+| [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、协商/回退安全、32 项独立导出、各版本新增能力、外部 Forge/原生模组共存边界 |
 | [evidence/README.md](evidence/README.md) | 实机证据索引（`evidence/registry/`、`evidence/m4-3/`、`evidence/p2/`，截图/日志/报告） |
 | [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples/) | 可运行示例：`regdemo`（武器+风格+图标+commands+gauge+setting）、`p2-panel`（自定义风格列表/获取目录页面）、`mod-weapon`、`model-shift`、`hud-panel`、`wasm-hello`、`wasm-rust`、`f1-page` 等 |
 
@@ -64,8 +64,8 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 ## 6. 当前快照（2026-12-25，详见 `RUNTIME-MODS-STATUS.md`）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（80 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**785 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **705/0**；`tools/check_host_symbols.py`
-  **30 项导出**；`rmod_check` 0/0。
+  （LuaJIT + Lua54，**816 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **736/0**；`tools/check_host_symbols.py`
+  **32 项导出**（含 PR #22 `rm_native_query_interface`/`rm_native_guest_arena_stats`）；`rmod_check` 0/0。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；
   LuaJIT、Lua 5.4、WASM（WAMR Fast-JIT/AOT/interp）与 native（v17）能力对齐；脚本/注入输入并入 RM input snapshot（run148）。
 - **注册层 `mhgu.*`**：声明式 `weapon/style/setting/hud/audio/item/equipment/trait/effect/monster/quest/map/recipe` + `finalize`；
@@ -80,7 +80,8 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151；**run152 `rm.romfs_read` 读回**证明覆盖层提供 `--encode-wav` 重建 ARC（275,504 B/原版 275,777 B）；
   **run171/172 BGM 覆盖播放验证**：`MHGU_AUDIO_WAV` 捕获 Bherna 混音，基线 corr 0.999/0.969 → 替换 BGM 后 0.986/0.677
   （频段/RMS 变化）→ 游戏音频确实播放 mod romfs 的 BGM）。
-- **全平台 drop-in 模组（2026-12-25 master）**：取消 mandatory `enabled.txt`：`runtime_mods/<id>/` 放入即自动加载（Windows/Linux/Android/OHOS 一致）；`enabled.txt` 可选，仅 `# off: <id>` 停用/纯 id 行排序；**删除模组文件夹即卸载**，残留行自动忽略不报错，F1 开关重写时顺带清理；`gu-levels 0.9.4` 在 Linux（run175）与 Windows 版+Wine 11.23（run174，`kind=wasm`、Frontier registry 543/7513、GU skills ready）实机加载成功；测试 **785 checks / leak 705/0**。
+- **PR #22 合并（native 接口发现 + guest arena 统计）**：`rm_native_query_interface`（native provider 导出 `rmod_query_interface`，查询只读接口表并校验 ABI/size）与 `rm_native_guest_arena_stats`（RM arena live/reusable 快照）；修复 guest arena metadata 增长/split/coalesce 记账；导出清单 **30→32 项**，v17/v13 表不变；`tests/test_runtime_mod.c` 新增 arena/接口测试；**816 checks 双后端 / leak 736/0**；PR 文档并入 `RUNTIME-MODS-API.md §9`（不保留单独 `NATIVE-MOD-RESOURCES.md`）。
+- **全平台 drop-in 模组（2026-12-25 master）**：取消 mandatory `enabled.txt`：`runtime_mods/<id>/` 放入即自动加载（Windows/Linux/Android/OHOS 一致）；`enabled.txt` 可选，仅 `# off: <id>` 停用/纯 id 行排序；**删除模组文件夹即卸载**，残留行自动忽略不报错，F1 开关重写时顺带清理；`gu-levels 0.9.4` 在 Linux（run175）与 Windows 版+Wine 11.23（run174，`kind=wasm`、Frontier registry 543/7513、GU skills ready）实机加载成功；测试当时 785/705，当前基线见上 **816/736**。
 - **统一模组面板 / 依赖管理 / 模组清单（2026-12-25 master）**：F1 → 模组 → **运行时模组** 升级为统一配置面板：已安装模组清单（含未启用/失败）、`author/description/homepage/license` 清单元数据、每个依赖的实时状态（`ok/missing/disabled/need x found y/not installed/CONFLICT ACTIVE/clear`）、实际加载顺序、**按 mod 分组汇总全部 `rm.setting_*` 设置**、冲突与错误；`rmod_list.py [--json] [--check]` 离线输出清单/依赖状态/加载顺序/问题；`rmod_new.py --author/--description`；`mod.ini.example`/SDK README/API/GUIDE 同步；测试 `test_mod_panel` + `tests/test_rmod_list.py`（runtime **773 checks**/leak **693/0**）；实机证据 `evidence/p2/run173-runtime-mods-panel.png`。
 - **预览版发布**：`0.25.0-preview` 已作为 GitHub pre-release 发布（源码 tag + **Linux 归档、Windows 包、Android arm64 APK + `SHA256SUMS-0.25.0-preview.txt`**；无需网盘）；Windows 包由 CI `windows-runtime-no-gamedll` + 本地交叉编译 `mhgugame.dll` 组成（未在 Windows 启动实测），Android APK 为 `.preview` 包名 + debug 签名（未真机实测）；OHOS HAP 与 P2 待补全项见 [`P2-HELP-WANTED.md`](P2-HELP-WANTED.md)。
 - **外部/历史**：PR #14（panel focus + scoped Forge companions）、PR #15（OHOS 功耗优化，`74bd3d6`）、PR #16（Android native

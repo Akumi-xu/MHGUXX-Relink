@@ -9,8 +9,8 @@
 ## 当前状态快照（2026-12-25）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（80 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**785 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **705/0**；
-  `tools/check_host_symbols.py` **30 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**816 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **736/0**；
+  `tools/check_host_symbols.py` **32 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
   （WAMR Fast-JIT/AOT/interp）与 native v17 能力对齐；`MHGU_CONTROL`/`MHGU_INPUT` 注入的 Pad 按键并入 RM input snapshot（run148）。
@@ -541,3 +541,20 @@
   - **Windows 版 + Wine 11.23（run174 证据）**：上传的 `MHGU-0.9.4-WASM-点数制-允许免素材.zip`（`runtime_mods/gu-levels`，kind=wasm，MIT super-wzk/mhgu-mods）在 Windows 0.25.0-preview zip 下启动：Vulkan 1896x1014/60fps 正常，`loaded gu-levels ... kind=wasm backend=wasm`、`Runtime Mods: 1 loaded, 0 failed (Lua lua54 + native)`、`Frontier registry: 543 items, 7513 decoration rows`、`GU skills ready (WASM)`、23 romfs 文件/17 archives 合并；F1 → 运行时模组可见 `点数珠·边境 SDK｜允许免素材`；证据 `run174-gu-levels-wine-title.png` / `run174-gu-levels-wine-f1-runtime-mods.png` / `.txt`。仅标题+加载+F1，未走工房/任务；Windows 原生与 Android/OHOS 真机未测。
 - **文档**：`RUNTIME-MODS-API.md`、`RUNTIME-MODS-GUIDE.md`、`sdk/runtime-mod/README.md`、`mod.ini.example`、`rmod_new` 模板、`EDEN-BROWSER-COMPAT.md`、`WINDOWS-COEXIST-TEST.md`、根 README（全平台 drop-in/`# off:`/删除模组免改 TXT）；docs-links 80/0。
 - **版本说明**：`0.25.0-preview` tag/Release 的 Windows/Android/Linux 资产仍是预览版构建（桌面需 enabled.txt）；新 drop-in 行为在 **master**（本地 Linux 构建与 `make ci` 已验证），下一次构建/预览带出。
+
+## PR #22 审查与合并：native provider 接口发现 + guest arena 统计（Daozaa）
+
+- **审查**：新增 `runtime/mod_native_resources.h`（`RmGuestArenaStats`、`RmInterfaceQuery`、`RmInterfaceHeader`、provider
+  `rmod_query_interface`）；两个可选独立导出 `rm_native_query_interface` / `rm_native_guest_arena_stats`，不改 v17/v13
+  `RmHostApi`；`tools/check_host_symbols.py` 导出清单 30→32；修复 `rm_host_guest_alloc/free`（best-fit、按地址序、split 前预留
+  metadata、free 合并相邻 span 并删除旧项）；`native_p4_mod.c` 导出 `rmod_query_interface` provider；测试覆盖 arena
+  split/coalesce/HLE gap/快照与 interface active/failed/disabled/参数/ABI/size/嵌套；文档原为新增 `docs/NATIVE-MOD-RESOURCES.md`。
+- **维护者本地处理**：PR 基于旧 master（4f3d6fa），`git merge --no-ff pr22` 自动合并成功（无冲突）；在 master 当前代码（统一面板/
+  drop-in 自动加载/785 checks）上重跑 `make -j8`、`make test-runtime-mod` **816 checks / 0 failures**、
+  `make leak-runtime-mod` **736 checks / 0 failures**（valgrind 0 errors/0 leaks）；`make ci` 双后端 816 checks、audio-pack 57、
+  docs-links 80/0、rmod_check 0/0、native-abi v17 守卫 OK。按文档合并政策把 `NATIVE-MOD-RESOURCES.md` 内容并入
+  `RUNTIME-MODS-API.md §9`（删除独立文件，SDK README 改链接），并在 `RUNTIME-MODS-NATIVE-ABI-POLICY.md` 增加独立导出说明；
+  导出数/测试计数同步 README/STATUS/ROADMAP。
+- **验证边界**：PR 作者在 Windows 实机用 Hunter Wardrobe 3.0.0-beta.6 / Anime Toon 10.0.0-beta.6 / Better Camera
+  2.0.0-preview.2（quest 101）验证 interface/arena 读取；本机无 Windows/外部模组二进制，未复现该实机；Windows host symbol guard
+  （32 项）由 Windows CI 验证；Android/OHOS native 未验证。PR 将以 merge commit 合并并自动关闭；已评论说明文档并入与本地验证。

@@ -220,6 +220,7 @@ typedef struct { uint32_t id; RmMod *owner; uint8_t kind; uint16_t content_id; u
 struct RmHost {
     int initialized;
     int active;
+    int shutting_down;
     char dir[PATH_MAX];
     char port_version[64];
 #define RM_NPOINTS 15
@@ -3182,57 +3183,87 @@ static RmGuestBlock *guest_block_at(uint32_t addr) {
             return &H->guest_blocks[i];
     return NULL;
 }
+RM_NATIVE_EXPORT int rm_native_guest_arena_stats(RmGuestArenaStats *out) {
+    if (!out || out->version != 1 || out->size < sizeof *out) return -1;
+    RmGuestArenaStats stats = { .size = sizeof stats, .version = 1 };
+    pthread_mutex_lock(&g_guest_arena_lock);
+    for (int i = 0; i < H->nguest_blocks; i++) {
+        const RmGuestBlock *block = &H->guest_blocks[i];
+        if (block->used) {
+            stats.live_bytes += block->size;
+            stats.live_blocks++;
+        } else {
+            stats.reusable_bytes += block->size;
+            stats.free_blocks++;
+            if (block->size > stats.largest_free) stats.largest_free = block->size;
+        }
+    }
+    pthread_mutex_unlock(&g_guest_arena_lock);
+    *out = stats;
+    return 0;
+}
+
 uint32_t rm_host_guest_alloc(RmMod *mod, uint32_t size) {
     (void)mod;
     if (!size || size > 16u * 1024u * 1024u) { set_error("guest_alloc: size must be 1..16MiB"); return 0; }
     uint32_t need = (size + 63u) & ~63u;
-    if (need < 64) need = 64;
     pthread_mutex_lock(&g_guest_arena_lock);
+    int best = -1;
     for (int i = 0; i < H->nguest_blocks; i++) {
-        RmGuestBlock *b = &H->guest_blocks[i];
-        if (b->used || b->size < need) continue;
-        uint32_t a = b->addr;
-        if (b->size >= need + 64) {
-            RmGuestBlock *nb = vec_grow_contig((void **)&H->guest_blocks, &H->nguest_blocks, &H->cap_guest_blocks, sizeof *nb);
-            if (nb) {
-                nb->addr = a + need;
-                nb->size = b->size - need;
-                nb->used = 0;
-                H->nguest_blocks++;
-                H->guest_blocks[i].size = need;
-            }
-        }
-        H->guest_blocks[i].used = 1;
-        memset(G2H(a), 0, need);
-        pthread_mutex_unlock(&g_guest_arena_lock);
-        return a;
+        const RmGuestBlock *block = &H->guest_blocks[i];
+        if (block->used || block->size < need) continue;
+        if (best < 0 || block->size < H->guest_blocks[best].size) best = i;
+        if (block->size == need) break;
     }
-    uint32_t a = hle_try_alloc(need);
-    if (!a) { pthread_mutex_unlock(&g_guest_arena_lock); set_error("guest_alloc: guest heap exhausted (64MiB HLE heap shared; freed blocks are reused)"); return 0; }
-    RmGuestBlock *b = vec_grow_contig((void **)&H->guest_blocks, &H->nguest_blocks, &H->cap_guest_blocks, sizeof *b);
-    if (!b) { pthread_mutex_unlock(&g_guest_arena_lock); set_error("guest_alloc: out of memory"); return 0; }
-    b->addr = a; b->size = need; b->used = 1;
-    H->nguest_blocks++;
-    memset(G2H(a), 0, need);
+    // Keep spans in address order. Reserve metadata before allocating guest
+    // memory, and take pointers only after the vector can no longer grow.
+    if ((best < 0 || H->guest_blocks[best].size > need) &&
+        !vec_grow_contig((void **)&H->guest_blocks, &H->nguest_blocks, &H->cap_guest_blocks, sizeof(RmGuestBlock))) {
+        pthread_mutex_unlock(&g_guest_arena_lock);
+        return 0;
+    }
+    RmGuestBlock *blocks = H->guest_blocks;
+    uint32_t addr;
+    if (best < 0) {
+        addr = hle_try_alloc(need);
+        if (!addr) {
+            pthread_mutex_unlock(&g_guest_arena_lock);
+            set_error("guest_alloc: guest heap exhausted (64MiB HLE heap shared; freed blocks are reused)");
+            return 0;
+        }
+        best = H->nguest_blocks++;
+    } else {
+        RmGuestBlock block = blocks[best];
+        addr = block.addr;
+        if (block.size > need) {
+            int tail = H->nguest_blocks - best - 1;
+            if (tail) memmove(blocks + best + 2, blocks + best + 1, (size_t)tail * sizeof *blocks);
+            blocks[best + 1] = (RmGuestBlock){addr + need, block.size - need, 0};
+            H->nguest_blocks++;
+        }
+        memset(G2H(addr), 0, need);
+    }
+    blocks[best] = (RmGuestBlock){addr, need, 1};
     pthread_mutex_unlock(&g_guest_arena_lock);
-    return a;
+    return addr;
 }
 int rm_host_guest_free(RmMod *mod, uint32_t addr) {
     (void)mod;
     if (!addr) { set_error("guest_free: null address"); return -1; }
     pthread_mutex_lock(&g_guest_arena_lock);
+    RmGuestBlock *blocks = H->guest_blocks;
     for (int i = 0; i < H->nguest_blocks; i++) {
-        RmGuestBlock *b = &H->guest_blocks[i];
-        if (!b->used || b->addr != addr) continue;
-        b->used = 0;
-        for (int changed = 1; changed; ) {
-            changed = 0;
-            for (int j = 0; j < H->nguest_blocks; j++) {
-                RmGuestBlock *o = &H->guest_blocks[j];
-                if (o == b || o->used || !o->size) continue;
-                if (b->addr + b->size == o->addr) { b->size += o->size; o->size = 0; changed = 1; }
-                else if (o->addr + o->size == b->addr) { b->addr = o->addr; b->size += o->size; o->size = 0; changed = 1; }
-            }
+        if (!blocks[i].used || blocks[i].addr != addr) continue;
+        int first = i, last = i;
+        // Allocations by other HLE users can leave gaps in our address list.
+        if (i > 0 && !blocks[i - 1].used && blocks[i - 1].addr + blocks[i - 1].size == addr) first--;
+        if (i + 1 < H->nguest_blocks && !blocks[i + 1].used && addr + blocks[i].size == blocks[i + 1].addr) last++;
+        blocks[first].used = 0;
+        blocks[first].size = blocks[last].addr + blocks[last].size - blocks[first].addr;
+        if (first != last) {
+            int tail = H->nguest_blocks - last - 1;
+            if (tail) memmove(blocks + first + 1, blocks + last + 1, (size_t)tail * sizeof *blocks);
+            H->nguest_blocks -= last - first;
         }
         pthread_mutex_unlock(&g_guest_arena_lock);
         return 0;
@@ -5319,6 +5350,7 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
         g_native_running = prev_run;
         if (rc == 0) {
             m->native_shutdown = (RmShutdownFn)native_sym(lib, "rmod_shutdown");
+            m->native_query_interface = (RmProviderQueryFn)native_sym(lib, "rmod_query_interface");
             m->native_abi_version = cand[i];
             LOG("[rm] %s: native ABI v%u (size=%u%s)\n", m->id, cand[i], cand[i] == 17 ? 992u : 944u,
                 req_min ? " declared" : "");
@@ -5356,6 +5388,7 @@ static void close_native(RmMod *m) {
     m->native_lib = NULL;
     m->native_api = NULL;
     m->native_shutdown = NULL;
+    m->native_query_interface = NULL;
 }
 #else
 static int init_native(RmMod *m, char *err, size_t errsz) {
@@ -5365,6 +5398,26 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
 }
 static void close_native(RmMod *m) { (void)m; }
 #endif
+
+RM_NATIVE_EXPORT const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery *query) {
+    static __thread int querying;
+    if (!H->initialized || H->shutting_down || querying || !query || query->size < sizeof *query ||
+        query->version != 1 || !query->mod_id || !*query->mod_id || !query->name || !*query->name ||
+        !query->abi || query->min_size < sizeof(RmInterfaceHeader)) return NULL;
+
+    for (int i = 0; i < H->nmods; i++) {
+        RmMod *mod = H->mods[i];
+        if (mod_skip(mod) || mod->failed || !mod->native_query_interface || strcmp(mod->id, query->mod_id)) continue;
+        RmMod *previous = g_native_running;
+        g_native_running = mod;
+        querying = 1;
+        const RmInterfaceHeader *table = mod->native_query_interface(query->name, query->abi);
+        querying = 0;
+        g_native_running = previous;
+        return table && table->size >= query->min_size && table->abi == query->abi ? table : NULL;
+    }
+    return NULL;
+}
 
 // ----------------------------------------------------------------------------- init / rollback / resolution
 
@@ -5746,6 +5799,7 @@ void runtime_mods_shutdown(void) {
     for (int i = 0; i < H->nmods; i++) {
         RmMod *m = H->mods[i];
         if (m->active || m->failed) {
+            H->shutting_down = 1;
             remove_mod_bits(m);
             remove_mod_patches(m);
             if (m->is_native) close_native(m);
@@ -5785,14 +5839,17 @@ void runtime_mods_shutdown(void) {
     free(H->patch_orig); H->patch_orig = NULL; H->npatch_orig = H->cap_patch_orig = 0;
     for (int i = 0; i < H->nconflicts; i++) free(H->conflicts[i]);
     free(H->conflicts); H->conflicts = NULL; H->nconflicts = H->cap_conflicts = 0;
+    pthread_mutex_lock(&g_guest_arena_lock);
     free(H->guest_blocks); H->guest_blocks = NULL; H->nguest_blocks = H->cap_guest_blocks = 0;
     for (int i = 0; i < H->nclaims; i++) free(H->claims[i].json);
     free(H->claims); H->claims = NULL; H->nclaims = H->cap_claims = 0;
     for (int i = 0; i < H->ninstances; i++) free(H->instances[i].json);
     free(H->instances); H->instances = NULL; H->ninstances = H->cap_instances = 0; H->next_instance_id = 0;
     H->q_count = H->q_head = 0;
+    pthread_mutex_unlock(&g_guest_arena_lock);
     H->active = 0;
     H->initialized = 0;
+    H->shutting_down = 0;
     g_interp_insn_hook = NULL;
     g_interp_insn_after = NULL;
     g_interp_insn_need_interp = NULL;

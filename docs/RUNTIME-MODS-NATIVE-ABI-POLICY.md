@@ -305,3 +305,28 @@ typedef struct RmNativeInstanceV1 {
   remove + count=0；C 测试随后用 Lua `registry-inst-free` 确认 native 模组卸载后 `instance_list("weapon_piece")` 为空。
 - 守卫：`tools/check_host_symbols.py` 导出清单更新为 **30 项**（新增 `rm_native_instance_v1`）。
 - 验证：`make ci` **749 checks** 双后端、leak **669/0**。
+
+
+## 独立导出 rm_native_query_interface / rm_native_guest_arena_stats v1（PR #22）
+
+PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增两个**可选独立导出**，不改 v17/v13 `RmHostApi` 布局；头文件
+`runtime/mod_native_resources.h`。`tools/check_host_symbols.py` 导出清单 **30 → 32 项**（追加 `rm_native_guest_arena_stats`、
+`rm_native_query_interface`）。
+
+- **`rm_native_query_interface(const RmInterfaceQuery *)`**：native provider 可导出
+  `rmod_query_interface(const char *name, uint32_t abi)` 发布只读接口表（如 Hunter Wardrobe `wardrobe.selection`、Anime Toon
+  `anime-toon.register`、Better Camera 表）。query 带 `size/version=1/mod_id/name/abi/min_size`；宿主仅在 provider 初始化成功、
+  active 且回调未禁用时查询，校验返回 `abi` 与 `size`，返回借用的表；缺失/不匹配/shutdown/嵌套查询返回 `NULL`。使用者在游戏线程
+  同步使用并在后续回调重新查询；provider 拥有表及函数语义；直接调表不创建 hook context；`rmod_init` 期间需要 provider 时声明
+  manifest 依赖。
+- **`rm_native_guest_arena_stats(RmGuestArenaStats *)`**：返回 RM arena 的 live/reusable 块数与字节、最大可复用块（含 64B 舍入；
+  不含 HLE 堆空洞、其它 HLE 分配与 GPU 内存）；version≠1 或短 buffer 返回 -1 且不写输出。配套修复
+  `rm_host_guest_alloc/free`：按地址序保存 span、best-fit、metadata 增长前先预留、释放时合并相邻 free span 并删除旧项。
+  `rm_native_guest_arena_stats` 在锁内读快照。
+- **测试**：`tests/test_runtime_mod.c::test_guest_arena_stats`（容量边界 split/coalesce/HLE gap/快照）、`test_native_query_interface`
+  （`tests/native_p4_mod.c` 导出 `rmod_query_interface` provider；active/failed/disabled/参数校验/ABI/size）；`test-runtime-mod`
+  **816 checks / 0 failures**（LuaJIT）；leak **736/0**（valgrind 0 errors/0 leaks）；`make ci` 双后端通过。
+- **边界/未本地验证**：Windows 原生 GUI 实机（PR 作者用 Hunter Wardrobe 3.0.0-beta.6、Anime Toon 10.0.0-beta.6、Better Camera
+  2.0.0-preview.2 在 quest 101 观察 interface/arena；本机无 Windows/外部模组二进制，未复现）；Windows host symbol guard 32 项由
+  Windows CI 验证；Android/OHOS native 未验证（可选导出仅桌面 native 层）。文档按仓库合并政策并入
+  `RUNTIME-MODS-API.md §9`，不保留单独 `NATIVE-MOD-RESOURCES.md`。

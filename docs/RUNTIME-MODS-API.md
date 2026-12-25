@@ -15,7 +15,7 @@
 6. [M4-5 可获取：用存档把自定义武器放进装备箱/当前装备（2026-12-24 实机验证）](#6-m4-5-可获取用存档把自定义武器放进装备箱当前装备2026-12-24-实机验证) — 原 `RUNTIME-MODS-SAVE-OBTAINABLE.md`
 7. [模型/骨骼/顶点缓冲钩子（M5）— 调研与实现状态](#7-模型骨骼顶点缓冲钩子m5-调研与实现状态) — 原 `RUNTIME-MODS-MODEL-HOOKS.md`
 8. [Forge ↔ Runtime Mods 共享状态（opt-in，RM 侧/文件快照）](#8-forge--runtime-mods-共享状态opt-inrm-侧文件快照) — 原 `RUNTIME-MODS-SHARED-STATE.md`
-9. [Optional Runtime Mods host exports: panel focus & scoped Forge companions](#9-optional-runtime-mods-host-exports-panel-focus--scoped-forge-companions) — 原 `RUNTIME-MODS-NATIVE-RESOURCES.md`
+9. [Optional Runtime Mods host exports: native resource interfaces, panel focus & scoped Forge companions](#9-optional-runtime-mods-host-exports-native-resource-interfaces-panel-focus--scoped-forge-companions) — 原 `RUNTIME-MODS-NATIVE-RESOURCES.md`
 10. [Runtime Mod 审核清单与 `rmod_audit.py`（P3）](#10-runtime-mod-审核清单与-p3) — 原 `RUNTIME-MOD-REVIEW.md`
 
 ---
@@ -481,7 +481,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 785 checks、leak 705/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 816 checks、leak 736/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -1250,12 +1250,44 @@ end_reason          u8       0 进行中 / 1 完成 / 2 取消 / 3 被打断
 
 ---
 
-## 9. Optional Runtime Mods host exports: panel focus & scoped Forge companions
+## 9. Optional Runtime Mods host exports: native resource interfaces, panel focus & scoped Forge companions
 
-These two exports are independent of the frozen Native API v17 table (see
-`RUNTIME-MODS-NATIVE-ABI-POLICY.md`). Resolve them by name at runtime (on Windows `GetProcAddress(GetModuleHandleW(NULL), ...)`;
-on Linux `dlsym(RTLD_DEFAULT, ...)`). Types are in `runtime/mod_native_scoped.h`; a missing symbol means the capability is
-unavailable and an older launcher can still load the mod. Nothing in `RmHostApi` changes.
+These optional exports are independent of the frozen Native API v17 table (see `RUNTIME-MODS-NATIVE-ABI-POLICY.md`; current
+export list **32**). Resolve them by name at runtime (on Windows `GetProcAddress(GetModuleHandleW(NULL), ...)`; on Linux
+`dlsym(RTLD_DEFAULT, ...)`). A missing symbol means the capability is unavailable and an older launcher can still load the mod.
+Nothing in `RmHostApi` v13/v17 changes.
+
+### Native provider discovery & guest arena statistics (PR #22; `runtime/mod_native_resources.h`)
+
+Added in PR #22 (authored by Daozaa; merged after local review; Linux tests/valgrind re-run on merged master). Headers:
+[`runtime/mod_native_resources.h`](../runtime/mod_native_resources.h). Both exports are optional: resolve by name and check for
+`NULL` before calling.
+
+**`rm_native_query_interface(const RmInterfaceQuery *query)`** — native Mods can export
+`rmod_query_interface(const char *name, uint32_t abi)` to publish their own APIs. For example Hunter Wardrobe publishes
+`wardrobe.selection`, Anime Toon publishes `anime-toon.register`, Better Camera publishes its settings/extension tables.
+- `RmInterfaceQuery { size, version=1, mod_id, name, abi, min_size }`; the consumer fills `size`, `version=1`, provider manifest
+  `mod_id`, interface `name`, requested `abi` and minimum table size.
+- The provider returns the header of a **static, immutable** table (`RmInterfaceHeader { size, abi }`), or `NULL`; the query
+  callback should only select a table. Nested lookups from the provider query return `NULL`.
+- The host consults a native provider only after successful initialization while it is active and callbacks are enabled
+  (`mod_skip`/`failed` rejected), validates returned `abi == query->abi` and `table->size >= query->min_size`, and returns the
+  borrowed table. Missing provider, unsupported request, invalid query fields, or shutdown returns `NULL`.
+- Use the returned table synchronously on the game thread and look it up again before using it in another callback; the provider
+  owns the table and specifies its functions. A direct call through the table does not create a host hook context. Declare a
+  manifest dependency if the provider must exist during `rmod_init`.
+
+**`rm_native_guest_arena_stats(RmGuestArenaStats *out)`** — snapshot of live/reusable Runtime Mod memory.
+- `RmGuestArenaStats { size, version=1, live_bytes, live_blocks, reusable_bytes, free_blocks, largest_free }`; initialize `size`
+  and `version=1`; returns `0` on success, `-1` for unsupported version/short buffer (without writing `out`).
+- Counts cover the Runtime Mods arena across Mods and include the allocator's 64-byte rounding; `reusable_bytes` excludes
+  unallocated space in the shared HLE heap, other HLE users' allocations and GPU memory. `rm_host_guest_alloc/free` now keep
+  spans in address order, pick the smallest fitting free span (best-fit), split at capacity safely (reserve metadata before
+  touching guest memory), coalesce adjacent free spans on free and remove their old entries; separate HLE allocations can still
+  leave gaps.
+- Validation: `tests/test_runtime_mod.c::test_guest_arena_stats` (split-at-capacity, coalescing, snapshot, HLE gap) and
+  `test_native_query_interface` via `tests/native_p4_mod.c` provider (`rmod_query_interface`); Windows CI `check_host_symbols.py`
+  exports updated to **32** (`rm_native_guest_arena_stats`, `rm_native_query_interface`).
 
 ### `rm_native_panel_focus_v1` (settigs/editor foreground)
 
