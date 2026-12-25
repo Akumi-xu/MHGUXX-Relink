@@ -47,7 +47,7 @@
 
 **已落地（2026-12-25）**：宿主 `RmClaim` 增加 JSON 元数据（`rm.content_meta(kind,id,json)` / `content_meta_get` / `content_list`），
 `mhgu.weapon` 自动写 `weapon_piece` 描述（id/name/piece_id/kind/base_id/icon_slot/style/obtain_box/box_level）；跨模组可枚举/读取，
-卸载自动释放（`test_mhgu_content_meta`，710 checks/630 leak）。装备实例/全局实例表/`obtain.box` 默认实例/目录字段/公会卡图标已落地；
+卸载自动释放（`test_mhgu_content_meta`，712 checks/630 leak）。装备实例/全局实例表/`obtain.box` 默认实例/目录字段/公会卡图标已落地；
 下一步：交易/获取原生 UI 行与剩余图标行。
 
 **待做**：
@@ -61,7 +61,7 @@
 #### P2.1 全局装备/内容实例（已落地，2026-12-25）
 - 宿主 `RmInstance` + Lua `rm.instance_create/get/list/update/delete` + `mhgu.give(weapon_id,{level,meta})`：实例引用已占号内容，
   自动递增 ID（shutdown 重置）、跨模组可读/枚举、update/delete 仅属主、卸载/回滚自动释放；`test_instance_registry`（ID 1/2、跨模组读、
-  越权拒绝、释放/重启复用；native `rm_native_instance_v1` 同表；`obtain.box` 自动建默认实例并写入 `obtain.json`；710 checks/630 leak）。
+  越权拒绝、释放/重启复用；native `rm_native_instance_v1` 同表；`obtain.box` 自动建默认实例并写入 `obtain.json`；712 checks/630 leak）。
   当前为运行时全局实例表（不写存档；存档获取仍走 `obtain.box`/save 工具）。
 
 #### P2.1 剩余图标行（公会卡已覆盖，2026-12-25）
@@ -74,12 +74,12 @@
 #### P2.1 native 全局目录查询/写入（已落地）
 - 独立导出 `rm_native_content_query_v1`（只读：`meta_get`/`meta_count`/`meta_at`，截断安全）+ `rm_native_content_claim_v1` /
   `rm_native_content_meta_set_v1`（写路径：显式/自动占号 + metadata，与 Lua 共用 RmClaim、卸载释放）；native fixture 验证显式 0x7f71、
-  trait 自动分配、重复占号拒绝、metadata 更新/读回、卸载后 Lua 复用；导出守卫 **30 项**（含 `rm_native_instance_v1`）；710 checks/630 leak。
+  trait 自动分配、重复占号拒绝、metadata 更新/读回、卸载后 Lua 复用；导出守卫 **30 项**（含 `rm_native_instance_v1`）；712 checks/630 leak。
 
 #### P2.1 交易/获取目录（已落地元数据基础）
 - `weapon.obtain` 全量结构校验（box/shop/forge/upgrade/derive + materials/price/rank/stock）并写入 `weapon_piece` meta 的 `"obtain"` 摘要；
   `mhgu.recipe` 支持 `target/item/price/materials/content_id` 并写 `recipe` meta；跨模组可 `content_list` 读取（`test_mhgu_trade_catalog`，
-  710 checks/596 leak）。真实商店/工房/强化/派生行注入与购买/生产执行仍待 native 行 hook。
+  712 checks/596 leak）。真实商店/工房/强化/派生行注入与购买/生产执行仍待 native 行 hook。
 
 #### P2.2 风格/狩技/动作最小引擎（基建进行中）
 
@@ -87,13 +87,13 @@
 与 P2.1 的 `content_meta` 共用跨模组查询通道；**结算回调 `on_damage`（`game.hit.damage` BEFORE 改伤害 arg2）与 `on_settle`
 （`game.hit.settle` AFTER 读 `rm.hit_context()`）** 已实现并无头验证（100→50 改伤、HP 100→50）；**`art_slots` 已实际应用**：
 激活风格时经 `rm.hook(0x4778AC, AFTER)` 覆写 GU `art_capacity`，无头验证未激活原值/激活=2/卸载不覆写（`test_mhgu_art_capacity`）；
-710 checks/601 leak。**真实怪物实机**：run122 `on_damage` 11→5、HP 2204→2199、`on_hit`/`on_settle` 触发；run130（探针修正
+712 checks/601 leak。**真实怪物实机**：run122 `on_damage` 11→5、HP 2204→2199、`on_hit`/`on_settle` 触发；run130（探针修正
 `rm.hit_context(call)`）`on_damage raw=6→3`、`on_settle hp_before=2204 hp_after=2201 loss=3`、`keephp HP 2201/2204` 全对上
 （`docs/evidence/p2/run122-ondamage-real.txt`、`run130-onsettle-real.txt`；run122/130 命中来自随从/非玩家挥砍）。**猎人自身挥砍实机
 （run137）**：探针改 `base="guild", apply=false` 后 `[plcoll] hit` → `on_damage raw=39→19` → `[dummy] hit: damage 19, kind 1`；
 `docs/evidence/p2/run137-hunter-hit-real.txt`（DUMMY 模式固定每击扣 1 HP，真实 HP 账本见 run130）。
 **arts 列表应用（2026-12-25）**：`style.arts` 为数字狩技 ID 数组，非空时经 `art_compatible` hook（0x477848）仅允许列表内 ID；
-`art_slots=0` 时 `art_ready` hook（0x4A26C8）返回 0；无头 `test_mhgu_arts_list`（710 checks/628 leak）。**commands 实机（run148）**：
+`art_slots=0` 时 `art_ready` hook（0x4A26C8）返回 0；无头 `test_mhgu_arts_list`（712 checks/628 leak）。**commands 实机（run148）**：
 `MHGU_CONTROL`/`MHGU_INPUT` 注入的 Pad 按键并入 RM input snapshot 后，`examples/regdemo` 的 `Pad X` command 两次按压各触发一次
 （`docs/evidence/p2/run148-command-padx-real.txt`）；无头 `test_mhgu_commands` 覆盖物理/脚本两条边沿路径。**待做**：狩技表/风格列表/
 换装菜单写入（native 风格引擎）、`art_capacity`/`art_compatible`/`art_ready` 菜单实机验证。
@@ -107,7 +107,7 @@
 **已落地（2026-12-25）**：`item/equipment/effect/trait/monster/quest/map/recipe` 全局 `content_id` 占号/自动分配（0x7000 起，
 每 kind 独立命名空间）+ `content_meta`（id/name/kind/content_id + recipe_kind/item/target/materials + 目录字段），跨模组可枚举；冲突/释放
 由宿主 `RmClaim` 处理；目录字段校验/导出（item category/price/stack、equipment slot/defense/rarity/slots、trait kind/level/duration 等，
-非法值 fail-fast）；`test_mhgu_metadata_content_ids`（710 checks/630 leak）。
+非法值 fail-fast）；`test_mhgu_metadata_content_ids`（712 checks/630 leak）。
 
 - 装备 effect/trait 模板（命中/受击/斩味/会心/艺术槽/状态），生命周期与装备实例绑定；道具/防具/护石/任务/地图/怪物
   （先做数据表与静态校验，再逐项接 native 表）；Prowler/猫玩法另评估（参考 CatGrowth）。
@@ -179,7 +179,7 @@ hash4k=3417867375，与 Python 计算的 ARC 完全一致（原版 275,777 B）�
 | 5 独立武器 | 注册/克隆/补丁/装备/UI、**原生名称（vtable+0xbc）**、**已有模型替换（model_id→swo170）**、**完整数值（base/level 表 + stats 扩展）**、**可见图标（含公会卡）**、**`obtain.box` 存档获取（run107/108）** 均已实机通过 | `RUNTIME-MODS-API.md` 武器/图标/获取章节、`RUNTIME-MODS-GUIDE.md` 教程 | 原生商店/工房/强化/派生 UI 注入、装备箱/商店/工房图标行与自定义网格仍待做；外部实机除外 |
 | 平台 | Windows：Lua 5.4 默认 + `RM_LUA=luajit` + WASM（WAMR interp+AOT，CI 两套测试）；Android：Lua 5.4 默认 + `RM_LUA=luajit` APK + WASM 默认；Linux 双后端+WASM | STATUS “平台后端矩阵”、README | Windows/Android 实机、Android LuaJIT JIT W^X |
 
-（以上为 2026-12-24 的 P5 收尾快照；当前基线见 `RUNTIME-MODS-STATUS.md`：`make ci` **710 checks** 双后端 + audio-pack 38、`make leak-runtime-mod` **630/0**、30 项导出。）
+（以上为 2026-12-24 的 P5 收尾快照；当前基线见 `RUNTIME-MODS-STATUS.md`：`make ci` **712 checks** 双后端 + audio-pack 38、`make leak-runtime-mod` **632/0**、30 项导出。）
 
 ### 1. Windows 完整测试版 + 与 Forge 插件共存试跑
 

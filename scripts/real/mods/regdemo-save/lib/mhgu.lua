@@ -1189,6 +1189,33 @@ function M.finalize()
                 for _, e in ipairs(pending.settings) do validate_setting(e) end
                 for _, e in ipairs(pending.huds) do validate_hud(e) end
                 for _, e in ipairs(pending.extras) do validate_extras(e) end
+                -- P2.3 catalog cross-references: a recipe's target/item/materials that use the recipe's own namespace must
+                -- point at entries registered in this mod (numeric/vanilla IDs and other namespaces are left to runtime).
+                local catalog = {}
+                for _, e in ipairs(pending.weapons) do catalog[e.id] = "weapon" end
+                for _, e in ipairs(pending.styles) do catalog[e.id] = "style" end
+                for _, e in ipairs(pending.extras) do catalog[e.id] = e.kind end
+                for _, e in ipairs(pending.extras) do
+                    if e.kind == "recipe" then
+                        local ns = tostring(e.id):match("^([^:]+):")
+                        local function check_ref(field, ref, kinds, what)
+                            if not is_str(ref) then return end
+                            local k = catalog[ref]
+                            if k then
+                                if kinds and not kinds[k] then
+                                    perr("%s: %s '%s' must be %s (got %s)", e.id, field, ref, what, k)
+                                end
+                            elseif ns and tostring(ref):match("^([^:]+):") == ns then
+                                perr("%s: %s '%s' is not registered in this mod", e.id, field, ref)
+                            end
+                        end
+                        check_ref("recipe.target", e.def.target, { weapon = true, equipment = true, item = true }, "a weapon/equipment/item")
+                        check_ref("recipe.item", e.def.item, { item = true }, "an item")
+                        for i, m in ipairs(e.def.materials or {}) do
+                            check_ref(string.format("recipe.materials[%d].item", i), m.item, { item = true }, "an item")
+                        end
+                    end
+                end
             end,
         })
     end)
