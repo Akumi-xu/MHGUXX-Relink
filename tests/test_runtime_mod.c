@@ -939,10 +939,10 @@ static const char *LUA_REG_TRADE_READER =
 
 static const char *LUA_REG_EXTRAS =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
-    "mhgu.item('extras:potion', {name='Test Potion', content_id=0x7010})\n"
-    "mhgu.equipment('extras:helm', {name='Test Helm'})\n"
+    "mhgu.item('extras:potion', {name='Test Potion', content_id=0x7010, category='material', price=120, stack=99})\n"
+    "mhgu.equipment('extras:helm', {name='Test Helm', slot='head', defense=42, rarity=4, slots=2})\n"
     "mhgu.recipe('extras:potion_shop', {kind='shop', content_id=0x7011, item='extras:potion', price=120})\n"
-    "mhgu.trait('extras:atk', {name='Test Trait'})\n"
+    "mhgu.trait('extras:atk', {name='Test Trait', kind='attack', level=2, duration=30})\n"
     "mhgu.monster('extras:m', {name='Test Monster'})\n"
     "mhgu.quest('extras:q', {name='Test Quest'})\n"
     "mhgu.map('extras:map', {name='Test Map'})\n"
@@ -960,6 +960,10 @@ static const char *LUA_REG_EXTRAS_READER =
     "  local item = one('item'); local equip = one('equipment'); local trait = one('trait')\n"
     "  local monster = one('monster'); local quest = one('quest'); local map = one('map'); local recipe = one('recipe')\n"
     "  local good = item and item.id == 0x7010 and item.meta:find('\"content_id\":28688', 1, true) and item.meta:find('\"id\":\"extras:potion\"', 1, true)\n"
+    "    and item.meta:find('\"category\":\"material\"', 1, true) and item.meta:find('\"price\":120', 1, true) and item.meta:find('\"stack\":99', 1, true)\n"
+    "    and equip.meta:find('\"slot\":\"head\"', 1, true) and equip.meta:find('\"defense\":42', 1, true)\n"
+    "    and equip.meta:find('\"rarity\":4', 1, true) and equip.meta:find('\"slots\":2', 1, true)\n"
+    "    and trait.meta:find('\"kind\":\"attack\"', 1, true) and trait.meta:find('\"level\":2', 1, true) and trait.meta:find('\"duration\":30', 1, true)\n"
     "    and equip and equip.id == 0x7000 and trait and trait.id == 0x7000 and monster and monster.id == 0x7000\n"
     "    and quest and quest.id == 0x7000 and map and map.id == 0x7000\n"
     "    and recipe and recipe.id == 0x7011 and recipe.meta:find('\"recipe_kind\":\"shop\"', 1, true) and recipe.meta:find('\"price\":120', 1, true)\n"
@@ -987,6 +991,11 @@ static const char *LUA_REG_COMMANDS =
     "mhgu.finalize()\n"
     "local done = false\n"
     "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('cmd:blade') end end)\n";
+
+static const char *LUA_REG_EXTRAS_BAD =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.equipment('extrasbad:helm', {name='Bad Helm', slots=9})\n"
+    "mhgu.finalize()\n";
 
 static const char *LUA_REG_ARTS_LIST =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
@@ -2608,6 +2617,13 @@ static void test_mhgu_metadata_content_ids(void) {
     start(alone, 1);
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
     stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *bad[] = {"registry-extras-bad"};
+    start(bad, 1);
+    printf("extras bad: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "slots must be a number 0..3") != NULL);
+    stop();
 }
 
 static uint32_t hook_call3(uint32_t addr, uint32_t a0, uint32_t a1, uint32_t a2) {
@@ -3762,6 +3778,7 @@ int main(int argc, char **argv) {
     mod("registry-extras", "", LUA_REG_EXTRAS);
     mod("registry-extras-dup", "", LUA_REG_EXTRAS_DUP);
     mod("registry-extras-reader", "", LUA_REG_EXTRAS_READER);
+    mod("registry-extras-bad", "", LUA_REG_EXTRAS_BAD);
     mod("registry-trade", "", LUA_REG_TRADE);
     mod("registry-trade-bad", "", LUA_REG_TRADE_BAD);
     mod("registry-trade-reader", "", LUA_REG_TRADE_READER);
@@ -3834,6 +3851,9 @@ int main(int argc, char **argv) {
     put_file("registry-extras-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-extras-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-extras-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-extras-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-extras-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-extras-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_file("registry-trade/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-trade/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-trade/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");

@@ -468,8 +468,26 @@ local function validate_hud(entry)
     end
 end
 
+local META_NUM = { base_id = { 0, 65535 }, rarity = { 0, 10 }, price = { 0, 99999999 }, slots = { 0, 3 },
+    level = { 0, 32 }, defense = { 0, 9999 }, attack = { 0, 9999 }, duration = { 0, 999999 }, count = { 1, 9999 },
+    grade = { 0, 10 }, rank = { 0, 10 }, stack = { 1, 9999 } }
+local META_STR = { category = true, slot = true, kind = true, size = true }
+local function validate_meta_fields(entry, def)
+    for k, r in pairs(META_NUM) do
+        if def[k] ~= nil then
+            if not is_num(def[k]) or def[k] < r[1] or def[k] > r[2] then
+                perr("%s: %s must be a number %d..%d", entry.id, k, r[1], r[2])
+            end
+        end
+    end
+    for k in pairs(META_STR) do
+        if def[k] ~= nil and not is_str(def[k]) then perr("%s: %s must be a string", entry.id, k) end
+    end
+end
+
 local function validate_extras(entry)
     local def = entry.def
+    if METADATA_ID_KIND[entry.kind] then validate_meta_fields(entry, def) end
     if METADATA_ID_KIND[entry.kind] and def.content_id ~= nil then
         if not is_num(def.content_id) or def.content_id < 0x100 or def.content_id > 0xffff then
             perr("%s: content_id must be 0x100..0xffff (0..255 are GU native IDs)", entry.id)
@@ -928,17 +946,22 @@ local function export_content_meta()
         if idk and cid and type(rm.content_meta) == "function" then
             local name = entry.def.name and text(entry.def.name) or entry.id
             local extra = ""
-            if entry.kind == "recipe" and is_str(entry.def.kind) then
-                extra = extra .. string.format(',"recipe_kind":%s', json_str(entry.def.kind))
+            if entry.kind == "recipe" then
+                if is_str(entry.def.kind) then extra = extra .. string.format(',"recipe_kind":%s', json_str(entry.def.kind)) end
                 if is_str(entry.def.item) then extra = extra .. string.format(',"item":%s', json_str(entry.def.item))
                 elseif is_num(entry.def.item) then extra = extra .. string.format(',"item":%d', math.floor(entry.def.item)) end
                 if is_str(entry.def.target) then extra = extra .. string.format(',"target":%s', json_str(entry.def.target)) end
-                if is_num(entry.def.price) then extra = extra .. string.format(',"price":%d', math.floor(entry.def.price)) end
                 local ms = materials_json(entry.def.materials)
                 if ms then extra = extra .. ',"materials":' .. ms end
             end
-            if (entry.kind == "equipment" or entry.kind == "item") and entry.def.base_id ~= nil and is_num(entry.def.base_id) then
-                extra = extra .. string.format(',"base_id":%d', math.floor(entry.def.base_id))
+            -- P2.3 catalog fields (validated in validate_meta_fields): copy scalar metadata so trade/UI/other mods can read it.
+            for k in pairs(META_NUM) do
+                local v = entry.def[k]
+                if v ~= nil and is_num(v) then extra = extra .. string.format(',"%s":%d', k, math.floor(v)) end
+            end
+            for k in pairs(META_STR) do
+                local v = entry.def[k]
+                if v ~= nil and is_str(v) then extra = extra .. string.format(',"%s":%s', k, json_str(v)) end
             end
             local meta = string.format('{"id":%s,"name":%s,"kind":%s,"content_id":%d%s}',
                 json_str(entry.id), json_str(name), json_str(entry.kind), cid, extra)
