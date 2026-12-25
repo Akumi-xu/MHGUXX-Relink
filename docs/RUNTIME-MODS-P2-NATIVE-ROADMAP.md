@@ -39,7 +39,11 @@
 - **交易/获取 UI**：先做一个可落地切片：把注册表的 `obtain.box`/`obtain.shop`/`recipe` 接到真实装备箱/商店/工房行（native hook），
   含图标行覆盖（剩余 `0x76ea38` 外路径）、金额/素材/确认校验；以 save 副本实机验证（run108 已有 box 读档基础）。
 
-### P2.2 风格/狩技/动作最小引擎
+### P2.2 风格/狩技/动作最小引擎（基建进行中）
+
+**已落地（2026-12-25）**：风格全局数字 ID（`style_id` 10–65535 占号/自动分配）+ `style_id` 元数据（id/name/base/art_slots/arts/kinds/custom）；
+与 P2.1 的 `content_meta` 共用跨模组查询通道（`test_mhgu_content_meta`，647 checks/567 leak）。`arts` 校验为数组（当前元数据）。
+**待做**：
 - `StyleRegistry` 版 ABI：风格 ID（10–65535）、武器类型绑定、`art_slots`/狩技表、基础动作/命令映射、`on_*`/规则/相机/物理倍率回调；
 - 先实现 **原生 base 风格 + 狩技槽/狩技编辑 + 动作/命令覆写（既有 GU 动作/输入钩子）** 的最小闭环，再扩展自定义动作/运动/控制器/联机回放；
 - `custom=true` 不再直接拒绝：由 native 风格模块接管（Lua 层保留声明，native 模块实现动作）。

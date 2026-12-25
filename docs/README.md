@@ -75,6 +75,7 @@
   右侧列表/队伍/通用 `0x76ea38` 列表行；剩余列表（商店/工房/公会卡等）待 native 行级 hook。
 - 外部/历史：PR #14（panel focus + scoped Forge companions）已合并；PR #5–#13、PR #4 已合并；上游 0.24.0/0.24.1 已同步。
 - 平台：Windows / Linux / Android / HarmonyOS 手机（`PLATFORM=ohos`, arm64）与 **HarmonyOS PC（`PLATFORM=ohos-x86_64`, 2in1 窗口 + 键鼠）**；PC 构建/验证边界见 `PORT-OHOS-MIGRATION.md`。
+- **P2 进行中**：全局内容元数据（`weapon_piece`/`style_id`）已落地；下一阶段见 `RUNTIME-MODS-P2-NATIVE-ROADMAP.md`。
 - 已知未完成：完整自定义招式风格/狩技表/风格列表（native/Forge 风格引擎）；商店/工房/强化/派生 UI 注入；道具/防具/护石/
   怪物/任务/地图注册；物品栏/公会卡剩余图标；`on_hit` 真实怪物结算实机；P2 全局装备实例/交易/词条引擎。
 
