@@ -57,6 +57,29 @@ HarmonyOS PC（2in1）与 HarmonyOS IDE 的 PC 模拟器走同一套 HAP/NAPI �
 - 验证边界：`c7bf137` 记录了 2in1 窗口/键鼠/PC 模拟器可用与上述适配；仓库内没有单独的“物理 HarmonyOS PC 真机”验证报告（手机
   `ohos/docs/PORT-VALIDATION.md` 是 arm64 记录）。README/FAQ 多语言已同步声明 PC（x86_64/2in1）支持与“从源码构建、无 PC 预编译产物”。
 
+## 功耗优化 / 性能（PR #15，2026-12-25 合并，`74bd3d6`）
+
+来自 `fengs2021:port/ohos` 的 OHOS 功耗优化（28 文件 +822/-50；桌面/Android 改动均在 `MHGU_OHOS`/`__OHOS__` 或移动端守卫内）：
+
+- **系统调度**：主线程 QoS `OHOS_QOS_USER_INTERACTIVE`；GamePerformance scene heartbeat（`ohos_perf_tick`）保持帧率与 CPU/GPU/DDR 档位；
+  ArkTS 侧用 `displaySync.setExpectedFrameRateRange` 上报 ini FPS（min 45 / expected fps / max fps，低于 60 时下限 24），不注册帧回调，
+  后台停止；DisplaySoloist rate hint（`ohos_rate_hint_set`）。空闲档降帧时同一 `idle` 标志同时告知系统画面变轻（关闭阴影/粒子），
+  档位/标志变化时重发 ConfigInfo。
+- **轮询 → 推送**：runtime 的 cloud/ui 写入方调用 `ohos_request_notify_hook()`，shell 通过 napi `setWakeup` 获得一次 JS 回调并按真实请求
+  排空；`setWakeup()` 仅在 core 未安装 hook 时返回 false，旧 core 才保留 200ms 安全网定时器。系统键盘跟随 `textinput_begin/end/update`
+  事件（去掉 100ms watch 线程）；后台 `pollsCtl` 清理 request/error/thermal 定时器并撤回帧率上报，回前台重建；`ShowTemperature` 与
+  `ShowPower` 均 Off 时跳过 1s 设备轮询；`onAreaChange` 突发（旋转/全屏动画）120ms 防抖（避免重建 swapchain）。
+- **空闲帧率档**（`runtime/power_tier.c`）：菜单静默 `MHGU_IDLE_FPS`(30) 帧/`MHGU_MENU_QUIET`(2s) 或游戏世界 `MHGU_IDLE_TIMEOUT`(8s)
+  后降 cap，真实输入当帧恢复 ini FPS（`MHGU_IDLE_FPS=0` 关闭）；档位变化经 `setPowerTierNotify` 通知 shell 重报 LTPO 帧率。
+- **电池功耗读数**（`runtime/perfstats.c`）：`[Performance] ShowPower = Off|WithFPS|ByItself` 在 FPS 下或独立框（`TOUCH_DISPLAY_POWER`，可拖动）
+  显示瓦数，充电中显示 `chg`；shell 读取 `batteryInfo.voltage/nowCurrent/chargingStatus` → `mhgu.setDeviceStats()`，模块 5 样本中位数 +
+  EMA 0.3 平滑、非法读数过滤（连续 6 次清历史）、`chg` 锁定 30s；`MHGU_PWR_LOG=1` 记录 `power.csv`（2MB 轮转 `power.csv.1`）。
+- **修复**：`s_display_keys` 增加 `display_power`（修复启动时 `strcmp(name, NULL)` SIGSEGV）并加 `_Static_assert` 保持每 key 对应；
+  崩溃报告打印 lr 模块偏移；新模块不写 `rt_log`（避免单线程 FILE*/状态竞态）。
+- **验证**：作者在 HarmonyOS 手机 SGT-AL10（aarch64）实机启动运行；`PLATFORM=ohos` arm64/x86_64、`linux`、`android arm64-v8a` 构建通过；
+  合并前本地（Linux）验证 `make -j8`、`make ci`（681 checks + audio-pack 38 + docs-links）、`test-settings`/`test-settings-panel`/`test-touch`/
+  `test-touch-hud`（touch 7005 checks）均通过；OHOS 运行时行为（LTPO/rate hint/空闲档/电池读数）未在本地 OHOS 真机复测。
+
 ## 迁移冲突要点（重做时直接看这里）
 
 1. `runtime/haptics.c` master 已删（震动并进 host_input.c 的 SDL_Haptic 路线）：cherry-pick 时
