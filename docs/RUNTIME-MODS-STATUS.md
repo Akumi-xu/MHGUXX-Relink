@@ -689,6 +689,14 @@
 - 证据：`docs/evidence/p2/run137-hunter-hit-real.txt`；`RUNTIME-MODS-REGISTRY.md` §5.3.3、P2-ROADMAP、evidence README 同步；
   探针 `scripts/real/mods/onhit-real/main.lua` 已更新 guild 风格。计数不变：698 checks/618 leak、audio-pack 38、docs-links 74 文件 0 断链。
 
+## P2 目标轮 18/256：公会卡装备行图标修复（P2.1 剩余图标行首个闭环）+ 合并 PR #16（Android native 暂存加载）
+
+- **PR #16**（`Akumi-xu:fix/android-native-mod-staging`，3 文件 +65/-11）：Android 上共享存储的原生 Runtime Mod 入口 `.so` 被 linker namespace
+  拒绝；`native_open_lib` 仅在 Android 下将入口库暂存到 `SDL_GetAndroidInternalStoragePath()` 临时文件（`O_NOFOLLOW|O_NONBLOCK` 读取常规非空文件、
+  `fchmod 0400` 后写入、关闭写句柄再 `dlopen`、随后 `unlink`），不改原始资源路径/ABI、不搬运依赖库；桌面/OHOS 路径不变。作者在 Retroid Pocket 5
+  Android 13 实机验证（APK + focused loader harness），本地验证 `make -j8` 与 `make ci`（698 checks/audio-pack 38/docs-links）通过后合并
+  （`4f002c6`），PR 已自动关闭。
+
 ## P2 目标轮 18/256：公会卡装备行图标修复（P2.1 剩余图标行首个闭环）
 
 - 现象（run136）：Bherna 公会卡第 2 页装备行显示自定义名称 `注册测试太刀`，但图标为原版 LS；原因：公会卡原版绘制路径不经过

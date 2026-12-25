@@ -73,7 +73,7 @@
   weapon_piece 0x100–0xffff、icon_slot 128–255、style_id 10–65535、model_id）；`obtain.box` manifest → `save_custom_weapon.py` →
   读档加载/风格自动激活（run107/108）；`on_hit`/commands/gauge/原生 base 风格（0–5）与恢复（run99/105）；图标覆盖详情/大预览/
   右侧列表/队伍/通用 `0x76ea38` 列表行；剩余列表（商店/工房/公会卡等）待 native 行级 hook。
-- 外部/历史：PR #14（panel focus + scoped Forge companions）已合并；PR #15（OHOS 功耗优化：LTPO/空闲帧率档/ShowPower/推送唤醒）已合并（`74bd3d6`）；PR #4–#13 已合并；上游 0.24.0/0.24.1 已同步。
+- 外部/历史：PR #14（panel focus + scoped Forge companions）已合并；PR #15（OHOS 功耗优化：LTPO/空闲帧率档/ShowPower/推送唤醒）已合并（`74bd3d6`）；PR #16（Android native 暂存加载）已合并（`4f002c6`）；PR #4–#13 已合并；上游 0.24.0/0.24.1 已同步。
 - 平台：Windows / Linux / Android / HarmonyOS 手机（`PLATFORM=ohos`, arm64）与 **HarmonyOS PC（`PLATFORM=ohos-x86_64`, 2in1 窗口 + 键鼠）**；PC 构建/验证边界见 `PORT-OHOS-MIGRATION.md`。
 - **P2 进行中**：全局内容元数据（`weapon_piece`/`style_id` + item/equipment/trait/monster/quest/map/recipe 目录 ID）、native 目录查询导出（`rm_native_content_query_v1`，27 导出）、交易/获取目录（obtain 摘要 + recipe 元数据）、全局装备/内容实例（`mhgu.give`/`rm.instance_*`）与音频 pack 工具（`tools/audio_pack.py`，含 ARC 校验与 source-ARC+MCA 构建）已落地；下一阶段见 `RUNTIME-MODS-P2-NATIVE-ROADMAP.md`。
 - 已知未完成：完整自定义招式风格/狩技表/风格列表（native/Forge 风格引擎）；商店/工房/强化/派生 UI 注入；道具/防具/护石/
