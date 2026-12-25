@@ -387,6 +387,15 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
             errors.append(f"mod.ini: {k} must be a number (optional KiB/MiB suffix)")
     if "permissions" in mf:
         warnings.append("mod.ini: 'permissions' is ignored under the trust model (no permission gating); it can be removed")
+    # Optional manifest metadata displayed in the unified Runtime Mods panel / rmod_list; the host stores fixed-size
+    # buffers, so reject values that would be truncated there.
+    for key, limit in (("author", 63), ("description", 255), ("homepage", 127), ("license", 47)):
+        if key in mf:
+            value = mf[key]
+            if len(value) > limit:
+                errors.append(f"mod.ini: {key} is {len(value)} chars (limit {limit})")
+            if any(ord(ch) < 32 for ch in value):
+                errors.append(f"mod.ini: {key} contains control characters")
 
     # entry files
     if kind == "lua":

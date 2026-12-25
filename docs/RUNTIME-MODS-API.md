@@ -64,6 +64,11 @@ kind = lua
 api = 1
 game = 1.4.0
 lua = main.lua
+# 可选清单元数据（显示在统一面板 / rmod_list / 发布物）：
+author = Your Name
+description = One line about what this mod does
+homepage = https://example.com/my-mod
+license = MIT
 ```
 ```lua
 rm.setting_bool{ id='enabled', page='mods', label='Hello enabled', default=true }
@@ -74,7 +79,7 @@ end)
 if not h then error(e) end
 rm.log('info', 'hello loaded')
 ```
-把可信的 `hello/` 目录放入 `runtime_mods/`。Android 下次启动时自动加载；其他平台需先在 `runtime_mods/enabled.txt` 中单独写一行 `hello`，再重启游戏。F1 → 模组 可见行与 "运行时模组" 管理/冲突页。依赖写在 `mod.ini`：
+把可信的 `hello/` 目录放入 `runtime_mods/`。Android 下次启动时自动加载；其他平台需先在 `runtime_mods/enabled.txt` 中单独写一行 `hello`，再重启游戏。F1 → 模组 可见行与 **运行时模组** 统一面板入口。依赖写在 `mod.ini`：
 ```ini
 [dependencies]
 dep-lib = >=2.0.0, <3.0.0
@@ -82,7 +87,20 @@ dep-lib = >=2.0.0, <3.0.0
 extra = >=1.0.0
 [conflicts]
 bad-mod = >=0.1.0
+[load_order]
+after = dep-lib
 ```
+**统一 Runtime Mods 面板（F1 → 模组 → 运行时模组）**：一个入口同时承担 Forge 面板式的**模组清单 + 配置中心**，不再把 mod 设置散落在各 F1 页里：
+- **已安装模组清单**：每个已安装 mod（含未启用/加载失败的）显示 `name`、`version`、`kind`、`author`、`description`、`homepage`、`license`，以及每个依赖的**实时状态**（`requires dep = range: ok 2.1.0` / `missing` / `disabled` / `needs >=3.0.0, found 2.1.0`；`optional` 缺失显示 `not installed`；`conflicts` 命中显示 `CONFLICT ACTIVE with ...`）；`rm.manage.toggle.<id>` 开关写 `enabled.txt`/`# off: <id>`（重启生效）。
+- **实际加载顺序**：按依赖/可选依赖/`[load_order]` 拓扑排序后的真实 `H->mods` 顺序列出（`1. dep-lib 2.1.0`…），独立 mod 保持 `enabled.txt`/目录顺序。
+- **全部 mod 设置**：按 mod 分组列出所有 `rm.setting_*` 行（跨 F1 页），行 ID 与各页里的 `rm.<mod>.<setting>` 相同、控件/保存/重置行为一致；未启用/失败 mod 没有设置行。
+- **冲突与错误**：`Mod conflicts` / `No conflicts found` / `Last error` 与旧管理页一致。
+- 旧 F1 页里声明的设置行仍保留（向后兼容）；F1 模组页的 `Runtime Mods` 入口打开这个统一面板。
+- 清单元数据字段长度上限：`author` ≤ 63、`description` ≤ 255、`homepage` ≤ 127、`license` ≤ 47 字符（超出由 `rmod_check` 报错；运行时按固定缓冲区截断）。
+
+**模组清单 / 依赖工具**：`python3 sdk/runtime-mod/rmod_list.py [--json] [--check] [MOD_ROOT ...]` 扫描 `runtime_mods`（或单个 mod 目录）输出：每个 mod 的清单元数据、依赖状态（`ok`/`missing`/`disabled`/`version-mismatch`/`absent`/`clear`/`conflict`）、确定性加载顺序、问题列表；`--json` 生成 format 1 的机器可读清单（供启动器/打包/审核用），`--check` 在缺失依赖/版本不符/冲突/循环/清单错误时退出 1。测试 `tests/test_rmod_list.py`；`rmod_new.py` 已支持 `--author`/`--description`；`mod.ini.example` 带全部字段。
+
+> **参考与授权**：我们参考最多的外部 SDK（super-wzk `mhgu-sdk`/`mhgu-mods`、Rise-Style 等，见下文各节引用）经原作者授权可供本项目参考/移植；依赖管理、清单/面板等设计也对照其 Forge 侧短板做了 RM 原生补齐。引用/移植处保留来源说明；外部模组仍不随仓库打包/内置（Eden Browser、Anime Toon 等），详见 `THIRD_PARTY_NOTICES` 与各节引用。
 
 ### 2. Lua API 速查
 
@@ -463,7 +481,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 749 checks、leak 669/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 773 checks、leak 693/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 

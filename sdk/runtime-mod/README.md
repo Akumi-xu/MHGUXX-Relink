@@ -61,6 +61,7 @@ runtime_mods/
 | `engine` | `auto`（默认）\| `luajit` \| `lua54`；须与构建后端一致（Linux 桌面默认 LuaJIT；Android/OHOS/Windows 及 `RM_LUA=lua54` 为 Lua 5.4） |
 | `jit` | LuaJIT 专用：`auto`/`on`（默认）\| `off`（解释器；可选限额生效） |
 | `memory_max` / `instruction_limit` / `timeout_ms` | 可选开发者限额；默认 `0` = 不限；非 0 时见 §5 |
+| `author` / `description` / `homepage` / `license` | 可选清单元数据（显示在统一 Runtime Mods 面板与 `rmod_list`/`rmod_pack`）；长度上限 63 / 255 / 127 / 47 字符，超长或含控制字符由 `rmod_check` 报错 |
 | `permissions` | 旧字段，接受但忽略（信任模型） |
 
 ### 2.1 依赖、版本与加载顺序（MC 风格）
@@ -87,6 +88,17 @@ before = some-other-mod
 - 依赖失败会级联：`A` 依赖 `B`，`B` 初始化失败 → `A` 也失败（不运行半初始化状态）。
 - 运行时查询：`rm.mod_loaded(id)` / `rm.mod_version(id)`（原生：`api->mod_loaded` / `api->mod_version`）。依赖先于本 mod 加载，所以初始化时即可查询。
 - 依赖/冲突对 Lua 与 native 一视同仁，可互相依赖。
+
+### 2.2 统一 Runtime Mods 面板与模组清单
+
+- **F1 → 模组 → 运行时模组** 是统一的模组清单 + 配置面板（Forge 面板的 RM 等价物，且补上 Forge 缺的依赖管理与清单）：
+  - 已安装模组清单（含未启用/失败）：名称、版本、kind、author/description/homepage/license，每个依赖的实时状态（`ok` / `missing` / `disabled` / `needs >=x, found y` / `not installed` / `CONFLICT ACTIVE` / `clear`），一键启用/停用（重启生效）；
+  - 实际加载顺序（依赖/`[load_order]` 拓扑排序后）；
+  - **所有 mod 设置按 mod 分组**（跨 F1 页汇总；同一 `rm.<mod>.<setting>` 行 ID，调整/保存/重置行为一致）；
+  - 冲突列表与最近错误。
+- **`rmod_list.py`**：离线列出已安装模组、依赖状态、加载顺序与问题；`--json` 输出机器可读清单（launcher/审核），`--check` 有问题时退出 1：
+  `python3 sdk/runtime-mod/rmod_list.py runtime_mods --check` / `--json`。测试 `tests/test_rmod_list.py`。
+- **`rmod_new.py --author "..." --description "..."`** 生成的 `mod.ini` 自带清单元数据；`mod.ini.example` 有完整注释。
 
 ## 3. Lua（C 层）
 

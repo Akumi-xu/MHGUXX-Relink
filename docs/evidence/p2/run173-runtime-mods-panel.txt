@@ -1,0 +1,34 @@
+Unified Runtime Mods panel (F1 -> Mods -> Runtime Mods) — real run 2026-12-25
+
+== Demo mods (runtime_mods fixture, no game files/save changes) ==
+- panel-demo 1.2.0: author=MHRelink, description='Unified Runtime Mods panel demo', homepage=https://example.invalid/panel-demo, license=MIT;
+  [dependencies] dep-lib = >=2.0.0, <3.0.0; [optional_dependencies] nicer = >=1.0.0;
+  settings: enable (bool, default true), mode (choice Compact/Full).
+- dep-lib 2.1.0: Example Library (author MHGUXX-Relink, description Example library).
+- disabled-demo 0.9.0: installed but NOT in enabled.txt (author MHRelink, description 'Installed but disabled example').
+- enabled.txt: panel-demo, dep-lib
+
+== Run ==
+MHGU_SAVE_DIR=.work/p5-real/save-grant MHGU_RUNTIME_MODS_DIR=.work/p5-panel/mods MHGU_WINDOW=1280x720 MHGU_FPS=1 MHGU_NO_PREWARM=1 ./mhguxx-relink
+Control: keyev F1 1/0 -> mouseat 267 89 1 (Mods tab) -> mouseat 80 655 1 (Runtime Mods action) -> keyev F12 1/0
+Screenshot: docs/evidence/p2/run173-runtime-mods-panel.png (942x1014, F12 captures ImGui overlay)
+
+== Log excerpts ==
+[18:24:55.318] [rm] loaded dep-lib (Example Library 2.1.0) kind=lua backend=luajit jit=on
+[18:24:55.318] [rm] loaded panel-demo (Panel Demo 1.2.0) kind=lua backend=luajit jit=on
+[18:24:55.318] [rm] Runtime Mods: 2 loaded, 0 failed (Lua luajit + native)
+[18:25:06.417] [control] menuat 267 89 (window 267, 89) button 1
+[18:25:08.381] [control] menuat 80 655 (window 80, 655) button 1
+
+== Observed in screenshot ==
+- Manifest metadata row: '1.2.0 - MHRelink: Unified Runtime Mods panel demo'; author/version/description shown for loaded and disabled mods.
+- Live dependency status rows: 'requires dep-lib >=2.0.0, <3.0.0 -> ok 2.1.0' and 'optional nicer >=1.0.0 -> not installed'.
+- Enable/disable actions: '停用 Panel Demo', '停用 Example Library', '启用 Disabled Demo' (disabled installed mod listed).
+- Load order: '1. Example Library 2.1.0', '2. Panel Demo 1.2.0' (dep-lib before dependent, actual H->mods order).
+- Mod settings grouped per mod: '设置: Example Library' (Example library verbose logging), '设置: Panel Demo' (Enable demo feature=开, Demo mode=Compact choice).
+- Conflicts: '未发现冲突'; '返回' action at the bottom.
+- List is scrolled to the selected Runtime Mods action row; top header/section rows (Runtime Mods summary, Installed mods header, Example Library block) are above the viewport and covered by headless test_mod_panel (rm.manage.header/section.mods/hdr.*/meta.*/order.*/settings.*/dep.*) and docs/evidence/p2 (run173).
+
+== Headless coverage ==
+- tests/test_runtime_mod.c test_mod_panel: manifest metadata display, dependency statuses (ok/missing/needs/disabled/conflict), load order order.*, all settings interactivity (adjust/save), disabled flag; 773 checks / 0 failures.
+- tests/test_rmod_list.py: rmod_list.py --json/--check, metadata, enabled.txt (# off:, inline comment), missing/disabled/version-mismatch/conflict/cycle; 9 tests.

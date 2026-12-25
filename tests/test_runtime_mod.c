@@ -1606,6 +1606,91 @@ static void test_dependencies(void) {
     }
 }
 
+// Unified Runtime Mods panel (RM_UI_PAGE_MANAGE): manifest metadata, dependency status, load order and all mod
+// settings grouped by mod. Covers the Forge-panel parity work (mod list/manifest + config hub).
+static void test_mod_panel(void) {
+    printf("\n== unified Runtime Mods panel: manifest metadata, dependency status, load order, settings/toggles ==\n");
+    {
+        const char *ids[] = {"meta-panel", "hit-info"};
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 2);
+        Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(6, 0, collect, &b);
+        const RmUiRow *mg = row_find(&b, "rm.manage");
+        CHECK(mg && mg->action && strstr(mg->help, "Runtime Mods panel") != NULL);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *hdr = row_find(&b, "rm.manage.hdr.meta-panel");
+        CHECK(hdr && strstr(hdr->help, "kind=lua") && strstr(hdr->help, "version=1.0.0") != NULL);
+        CHECK(hdr && strstr(hdr->help, "author=Alice") && strstr(hdr->help, "Panel demo mod") != NULL);
+        CHECK(hdr && strstr(hdr->help, "homepage=https://example.invalid/meta") && strstr(hdr->help, "license=MIT") != NULL);
+        const RmUiRow *meta = row_find(&b, "rm.manage.meta.meta-panel");
+        CHECK(meta && !strcmp(meta->title, "1.0.0 - Alice: Panel demo mod") && !strcmp(meta->help, "https://example.invalid/meta"));
+        CHECK(row_find(&b, "rm.manage.section.mods") && row_find(&b, "rm.manage.section.order") && row_find(&b, "rm.manage.section.settings"));
+        // load order rows exist for both loaded mods
+        CHECK(row_find(&b, "rm.manage.order.0") && row_find(&b, "rm.manage.order.1") && !row_find(&b, "rm.manage.order.2"));
+        // settings of a mod declared with the default page appear in the unified panel too, with the same row ids
+        CHECK(row_find(&b, "rm.manage.settings.meta-panel"));
+        const RmUiRow *flag = row_find(&b, "rm.meta-panel.flag");
+        const RmUiRow *mode = row_find(&b, "rm.meta-panel.mode");
+        CHECK(flag && flag->kind == RM_UI_BOOL && row_value_is(flag, "On"));
+        CHECK(mode && mode->kind == RM_UI_CHOICE && mode->selected == 1 && row_value_is(mode, "B"));
+        const RmUiRow *hit_sd = row_find(&b, "rm.hit-info.show_damage");
+        CHECK(hit_sd && hit_sd->kind == RM_UI_BOOL);  // (value persists from earlier F1 tests)
+        // settings in the hub stay interactive through the same row ids
+        rm_ui_adjust("rm.meta-panel.flag", -1);
+        CHECK(rm_ui_dirty() == 1);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(row_value_is(row_find(&b, "rm.meta-panel.flag"), "Off"));
+        CHECK(rm_ui_save() == 0 && rm_ui_dirty() == 0);
+        // disabled installed mods still appear in the manifest list, flagged disabled
+        const RmUiRow *dep_hdr = row_find(&b, "rm.manage.hdr.dep-lib");
+        CHECK(dep_hdr && strstr(dep_hdr->help, "kind=lua") && strstr(dep_hdr->help, "; disabled") != NULL);
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-user", "dep-lib"};
+        start(ids, 2);
+        Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *du = row_find(&b, "rm.manage.hdr.dep-user");
+        CHECK(du && strstr(du->help, "requires dep-lib >=2.0.0, <3.0.0") != NULL);
+        CHECK(du && strstr(du->help, "requires dep-lib >=2.0.0, <3.0.0: ok 2.1.0") != NULL);
+        CHECK(du && strstr(du->help, "after dep-lib") == NULL);
+        const RmUiRow *dep = row_find(&b, "rm.manage.dep.dep-user.0");
+        CHECK(dep && strstr(dep->title, "requires dep-lib >=2.0.0, <3.0.0 -> ok 2.1.0") != NULL);
+        const RmUiRow *o0 = row_find(&b, "rm.manage.order.0");
+        const RmUiRow *o1 = row_find(&b, "rm.manage.order.1");
+        CHECK(o0 && o1 && strstr(o0->title, "dep-lib") && strstr(o1->title, "dep-user"));
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-old", "dep-lib"};
+        start(ids, 2);
+        Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *old = row_find(&b, "rm.manage.dep.dep-old.0");
+        CHECK(old && strstr(old->title, "needs >=3.0.0, found 2.1.0") != NULL);
+        const RmUiRow *oldh = row_find(&b, "rm.manage.hdr.dep-old");
+        CHECK(oldh && strstr(oldh->help, "requires dep-lib >=3.0.0: needs >=3.0.0, found 2.1.0") != NULL);
+        stop();
+    }
+    {
+        const char *ids[] = {"dep-missing"};
+        start(ids, 1);
+        Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *miss = row_find(&b, "rm.manage.dep.dep-missing.0");
+        CHECK(miss && strstr(miss->title, "requires not-there >=1.0.0 -> missing") != NULL);
+        stop();
+    }
+}
+
 static void native_entry_case(const char *extra, const char *expected) {
     mod("native-test", extra, "");
     const char *ids[] = {"native-test"};
@@ -3887,6 +3972,10 @@ int main(int argc, char **argv) {
     mod("dep-cascade", "[dependencies]\ndep-old = >=1.0.0\n", LUA_DEP_LOG);
     mod("dep-after", "[load_order]\nafter = dep-lib\n", LUA_DEP_LOG);
     mod("dep-before", "[load_order]\nbefore = dep-lib\n", LUA_DEP_LOG);
+    mod("meta-panel", "author = Alice\ndescription = Panel demo mod\nhomepage = https://example.invalid/meta\nlicense = MIT\n",
+        "rm.setting_bool{ id='flag', label='Flag', default=true }\n"
+        "rm.setting_choice{ id='mode', label='Mode', choices={'A','B'}, default='B' }\n"
+        "rm.log('info', 'meta-panel loaded')\n");
     mod("types", "", LUA_TYPES);
     mod("addr-hook", "", LUA_ADDR_HOOK);
     mod("net-action", "", LUA_NET_ACTION);
@@ -4060,6 +4149,7 @@ int main(int argc, char **argv) {
     test_short_replace_errors();
     test_init_failures();
     test_dependencies();
+    test_mod_panel();
     test_native_views();
     test_native_origin();
     test_native();

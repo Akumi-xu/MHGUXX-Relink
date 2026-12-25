@@ -23,9 +23,9 @@
 
 1. 构建游戏：在仓库根目录 `make -j8`（桌面 Linux）；产物 `build/mhguxx-relink`，游戏目录 `build/`。
 2. mod 放在 `build/runtime_mods/<id>/`（或仓库根 `runtime_mods/`，内容随游戏目录）；`enabled.txt` 每行一个 id（`#` 注释）。
-3. 启动 `cd build && ./mhguxx-relink`；日志在 `build/log.txt`。F1 打开设置：**模组**页有各 mod 的 F1 行与 **运行时模组**（管理/冲突）入口。
-4. 校验：`python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/<id>`（manifest、依赖、locale、未知 API/事件、WASM/AOT magic）。
-5. 脚手架：`python3 sdk/runtime-mod/rmod_new.py my-mod --kind lua|native|wasm --dest build/runtime_mods`（自动生成 mod.ini、源码、README、native/wasm 的 build.sh）。
+3. 启动 `cd build && ./mhguxx-relink`；日志在 `build/log.txt`。F1 打开设置：**模组**页有各 mod 的 F1 行与 **运行时模组** 统一面板入口（模组清单/清单元数据/依赖状态/加载顺序/全部 mod 设置/冲突/错误）。
+4. 校验：`python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/<id>`（manifest、依赖、locale、未知 API/事件、WASM/AOT magic）；列出清单/依赖/加载顺序：`python3 sdk/runtime-mod/rmod_list.py build/runtime_mods [--json] [--check]`。
+5. 脚手架：`python3 sdk/runtime-mod/rmod_new.py my-mod --kind lua|native|wasm --dest build/runtime_mods [--author ...] [--description ...]`（自动生成 mod.ini、源码、README、native/wasm 的 build.sh）。
 
 ### 1. 最小 Lua mod
 
@@ -68,7 +68,7 @@ rm.setting_action{ id='ping',  label='Ping', help='Run callback', fn=function() 
 - `key` 默认= `id`；写入 `build/runtime_mods/<id>/config.ini`（`flag=true` / `rate=1.5` / `note=Hunter` / `mode=High`），启动时自动加载。
 - `config_get_bool/int/choice/text/float(key)` 读当前值（`action` 无配置）。
 - 本地化：`label_key='label.flag'`、`help_key='help.flag'`，在 `locales/<lang>.ini`（`en,es,zh,ko,ja,fr,de,ru`）写 `label.flag = ...`；`name = ...` 可本地化 mod 标题。native/WASM 用 `setting_locale`/`rm_setting_locale(id, label_key, help_key)`。
-- 编辑后 F1 显示 `*`/dirty；Y 保存、重置、返回丢弃；管理页有运行时 mod 开关（改写 `enabled.txt`，提示 `* Restart required`）。
+- 编辑后 F1 显示 `*`/dirty；Y 保存、重置、返回丢弃；**F1 → 模组 → 运行时模组** 统一面板有运行时 mod 清单/依赖状态/加载顺序/开关（改写 `enabled.txt`，提示 `* Restart required`）以及所有 mod 设置（按 mod 分组；`examples/hello-f1`、`hit-logger`、`dep-lib`/`dep-user` 可直接试）。
 
 ### 3. 钩子（函数入口 / 命名点）
 

@@ -9,7 +9,7 @@
 ## 当前状态快照（2026-12-25）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（80 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**749 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **669/0**；
+  （LuaJIT + Lua54，**773 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **693/0**；
   `tools/check_host_symbols.py` **30 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -504,3 +504,20 @@
   - 更新 `SHA256SUMS-0.25.0-preview.txt`（3 个资产）；`RELEASE-P2-PREVIEW.md`、`P2-HELP-WANTED.md`、README 分发说明同步。
 - 构建说明：Android/Windows 均用仓库现有 `generated/`（GEN_ID 与当前 tools 不一致的遗留问题仍记录在 HELP-WANTED §6；正式版前重生成）；
   Android 构建命令与产物路径已记录；`dist/` 未入库，资产只上传到 GitHub release。
+
+## P2 目标轮 35/256：依赖管理/模组清单 + 统一 Runtime Mods 配置面板（Forge 面板等价物）
+
+用户反馈：参考最多的外部 SDK 原作者已授权使用；Forge 被诟病的“没有依赖管理、没有模组清单”RM 不能有；且 RM 缺少统一的模组配置设置面板（Forge 有 Forge 面板）。本轮把这三块做成 RM 原生的一等功能：
+
+- **统一 Runtime Mods 面板（F1 → 模组 → 运行时模组；`RM_UI_PAGE_MANAGE`）**：`runtime_mod.c` 的 `emit_manage_rows` 重写 + `emit_setting_row` 抽取（与各 F1 页共享同一行 ID/本地化/控件）：
+  - 已安装模组清单（含未启用/加载失败）：name/version/kind + 可选清单字段 `author/description/homepage/license` + 每个依赖的实时状态（required: `ok v` / `missing` / `disabled` / `needs range, found v` / `dependency failed to load`；optional: `not installed`/`not enabled`/`ok v`；conflicts: `CONFLICT ACTIVE with id v`/`clear (...)`)；`rm.manage.toggle.<id>` 启停写 `enabled.txt`/`# off:`（重启生效）；失败显示最近错误。
+  - 实际加载顺序（`H->mods` 拓扑顺序，`rm.manage.order.<i>`）。
+  - **全部 mod 设置按 mod 分组**（`rm.manage.settings.<id>` header + 所有 `rm.<mod>.<setting>` 行；跨 F1 页汇总；调整/保存/重置/选择/文本/浮点行为与页内行一致）。
+  - 冲突/错误行保持旧 ID（`rm.manage.conflicts`/`rm.manage.no_conflicts`/`rm.manage.last_error`），旧测试与 F1 入口 `rm.manage` 兼容；旧 F1 页内设置行保留。
+  - 新增/更新 8 语言 `settings_locale*.h` 词条（Installed mods/Load order/Mod settings/Settings 及入口 help）。
+- **清单元数据**：`mod.ini` `[mod]` 新增可选 `author`(≤63)/`description`(≤255)/`homepage`(≤127)/`license`(≤47)；`RmManifest`/`RmKnown` 解析并显示；`rmod_check.py` 校验长度/控制字符，超长报错；`rmod_new.py` 支持 `--author/--description`；`mod.ini.example`/`dep-lib`/`dep-user` 更新。
+- **模组清单/依赖工具 `sdk/runtime-mod/rmod_list.py`**：扫描 `runtime_mods`（或单 mod 目录），输出清单+元数据+依赖状态（`ok/missing/disabled/version-mismatch/absent/clear/conflict`）+确定性拓扑加载顺序+问题；`--json` format 1 机器可读清单；`--check` 有问题退出 1；`enabled.txt` 解析（`# off:`、行内注释）、无 `enabled.txt` 时按全部可加载（对齐 Android 自动发现）；循环依赖由 `rmod_check` 报错并进入 problems。测试 `tests/test_rmod_list.py`（9 用例）；接入 `make test-rmod-sdk`。
+- **测试/验证**：`test_mod_panel`（manifest 元数据/依赖状态/加载顺序/全部设置可交互/disabled/错误状态）加入 `tests/test_runtime_mod.c`；`make test-runtime-mod` **773 checks / 0 failures**；`make leak-runtime-mod` **693 checks / 0 failures**，valgrind **0 errors / 0 leaks**；`rmod_check` 0/0；`rmod_list` 对 examples 与测试夹具输出正确。
+- **实机截图/证据**：`docs/evidence/p2/run173-runtime-mods-panel.png`（+ `.txt`）：F1 → 模组 → 运行时模组，真实 save 副本 + demo mods（panel-demo 1.2.0 requires dep-lib、optional nicer；disabled-demo 已安装未启用；dep-lib 2.1.0）；截图可见元数据行、`requires dep-lib >=2.0.0, <3.0.0 -> ok 2.1.0` / `optional nicer >=1.0.0 -> not installed`、停用/启用行、加载顺序 Example Library→Panel Demo、按 mod 分组的设置行、未发现冲突；`F1` 打开/点击 Mods tab/Runtime Mods 行后 F12 捕获（含 ImGui overlay）。
+- **授权与来源**：API 文档新增“参考与授权”说明：super-wzk `mhgu-sdk`/`mhgu-mods`、Rise-Style 等经原作者授权参考/移植；引用处保留来源；外部模组仍不随仓库打包/内置。
+- 文档：`RUNTIME-MODS-API.md`（manifest 字段/统一面板/rmod_list/授权说明）、`RUNTIME-MODS-GUIDE.md`、`sdk/runtime-mod/README.md`（字段表 + §2.2 统一面板与清单）、`docs/README.md` 快照；docs-links 80/0。

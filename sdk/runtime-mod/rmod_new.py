@@ -17,14 +17,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent  # repo root
 
 
-def _ini(mod_id: str, name: str, kind: str, extra: str = "") -> str:
+def _ini(mod_id: str, name: str, kind: str, extra: str = "", author: str = "", description: str = "") -> str:
     if kind == "lua":
         body = f"lua = main.lua\n"
     elif kind == "native":
         body = f"native = {mod_id}.so\n"
     else:
         body = f"wasm = {mod_id}.wasm\n"
-    return f"[mod]\nid = {mod_id}\nname = {name}\nversion = 1.0.0\nkind = {kind}\napi = 1\ngame = 1.4.0\n{body}{extra}"
+    meta = (f"author = {author}\n" if author else "") + (f"description = {description}\n" if description else "")
+    return f"[mod]\nid = {mod_id}\nname = {name}\nversion = 1.0.0\n{meta}kind = {kind}\napi = 1\ngame = 1.4.0\n{body}{extra}"
 
 
 LUA_MAIN = """-- Starter Runtime Mod: an F1 toggle, a game.hit AROUND hook and a UI panel.
@@ -105,7 +106,7 @@ def main(argv: list[str]) -> int:
     if len(argv) < 3 or argv[1] in ("-h", "--help"):
         print(__doc__.strip()); return 0 if len(argv) >= 2 else 2
     mod_id = argv[1]
-    kind = "lua"; dest = Path("."); name = None
+    kind = "lua"; dest = Path("."); name = None; author = ""; description = ""
     i = 2
     while i < len(argv):
         a = argv[i]
@@ -115,6 +116,10 @@ def main(argv: list[str]) -> int:
             dest = Path(argv[i + 1]); i += 2
         elif a == "--name" and i + 1 < len(argv):
             name = argv[i + 1]; i += 2
+        elif a == "--author" and i + 1 < len(argv):
+            author = argv[i + 1]; i += 2
+        elif a == "--description" and i + 1 < len(argv):
+            description = argv[i + 1]; i += 2
         else:
             print(f"unknown argument {a}", file=sys.stderr); return 2
     if not re.match(r"^[a-z0-9][a-z0-9_-]*$", mod_id) or len(mod_id) > 40:
@@ -126,7 +131,7 @@ def main(argv: list[str]) -> int:
     if out.exists():
         print(f"rmod_new: {out} already exists", file=sys.stderr); return 1
     out.mkdir(parents=True)
-    (out / "mod.ini").write_text(_ini(mod_id, name, kind), encoding="utf-8")
+    (out / "mod.ini").write_text(_ini(mod_id, name, kind, author=author[:63], description=description[:255]), encoding="utf-8")
     (out / "README.md").write_text(README.replace("__NAME__", name).replace("__ID__", mod_id).replace("__KIND__", kind), encoding="utf-8")
     if kind == "lua":
         (out / "main.lua").write_text(LUA_MAIN, encoding="utf-8")

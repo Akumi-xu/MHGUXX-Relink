@@ -476,7 +476,7 @@ keybinds/net/ROMFS/save/data/shared state/content catalog/global instances/audio
 `item/equipment/trait/effect/monster/quest/map/recipe` content IDs + metadata, `obtain.box` save obtain, `mhgu.give` instances,
 `on_damage`/`on_settle`, `art_slots`/`arts`, `commands`, icons/models/weapon tables); real save-copy load/equip/quest runs (run107/108),
 hit settlement + hunter swing damage rewrite (run122/130/137), `commands` (run148), guild-card icon (run139/140), real 15.arc build + overlay
-smoke (run151). **Limits**: full custom move sets/Hunter Art tables/style list, native shop/forge/upgrade/derive UI injection, remaining icon rows,
+smoke (run151), **unified Runtime Mods panel** (installed-mod list, manifest metadata, live dependency status, actual load order and all mod settings in one place) and `rmod_list.py` (mod manifest/dependency listing). **Limits**: full custom move sets/Hunter Art tables/style list, native shop/forge/upgrade/derive UI injection, remaining icon rows,
 real content-table injection, direct MCA/DSP voice playback and custom Opus encoding remain future work (BGM overlay playback verified in run171/172); external mods (Eden Browser, Anime Toon) are not bundled,
 built in or auto-enabled.
 

@@ -5,6 +5,11 @@
 id = my-mod                 # must equal the folder name; [a-zA-Z0-9._-], up to 48 chars
 name = My Mod
 version = 1.0.0             # required, MAJOR.MINOR.PATCH[-pre] (semver; used by dependency ranges)
+# Optional manifest metadata (shown in the unified Runtime Mods panel / rmod_list / rmod_pack info):
+author = Your Name
+description = One line about what the mod does
+homepage = https://example.com/my-mod
+license = MIT
 kind = lua                  # lua | native (wasm comes in Phase 2)
 api = 1                     # rm.api_version() / native API version
 game = 1.4.0                # required game version for this build

@@ -136,14 +136,31 @@ typedef struct {
     int id;
 } RmPoint;
 
+#define RM_MAX_DEPS 32
+#define RM_MAX_ORDER 16
+
+enum { RM_DEP_REQUIRED = 1, RM_DEP_OPTIONAL = 2, RM_DEP_CONFLICT = 3 };
+typedef struct {
+    char id[48];
+    char range[128];
+    int kind;
+} RmDep;
+
 typedef struct {
     char id[64];
     char name[64];
-    int enabled;       // requested for next startup
-    int boot_enabled;  // selection at this startup
+    char version[16];      // manifest version (management/list view; not the loaded mod's copy)
+    int enabled;           // requested for next startup
+    int boot_enabled;      // selection at this startup
     int failed;
-    char kind[16];     // lua|native|wasm (management view)
-    char deps[220];    // required/optional/conflict declarations, for the management view
+    char kind[16];         // lua|native|wasm (management view)
+    char deps[220];        // required/optional/conflict declarations, for the management view
+    char author[64];       // optional manifest metadata (unified panel / mod list)
+    char description[256];
+    char homepage[128];
+    char license[48];
+    RmDep dep_list[RM_MAX_DEPS];  // structured dependencies for status reporting
+    int ndeps;
 } RmKnown;
 
 #define RM_MAX_PATCH_LEN 64
@@ -789,6 +806,9 @@ static RmKnown *known_find(const char *id) {
     return NULL;
 }
 
+// Defined below with the manifest/range code; the management panel reports dependency status before that point.
+static int range_satisfies(const char *version, const char *range, char *err, size_t errsz);
+
 static int known_any_pending(void) {
     for (int i = 0; i < H->nknown; i++)
         if (H->known[i]->enabled != H->known[i]->boot_enabled) return 1;
@@ -872,39 +892,186 @@ static void emit_manage_row(RmUiEmit emit, void *ctx, const char *id, const char
     emit(ctx, &row);
 }
 
+// Dependency status shown in the unified Runtime Mods panel/list. Mirrors the loader's semantics: required must be
+// installed, not disabled, not failed and version-matching; optional absent is fine; conflict matching+enabled is bad.
+static void dep_status_text(const RmDep *d, char *out, size_t cap) {
+    RmKnown *found = known_find(d->id);
+    if (!found) {
+        snprintf(out, cap, "%s", d->kind == RM_DEP_REQUIRED ? "missing" : d->kind == RM_DEP_OPTIONAL ? "not installed" : "clear");
+        return;
+    }
+    char rerr[160];
+    int ok = range_satisfies(found->version, d->range, rerr, sizeof rerr);
+    if (d->kind == RM_DEP_CONFLICT) {
+        if (ok == 1 && found->boot_enabled) snprintf(out, cap, "CONFLICT ACTIVE with %s %s", found->id, found->version);
+        else if (ok == 1) snprintf(out, cap, "clear (%s %s is disabled)", found->id, found->version);
+        else snprintf(out, cap, "clear (%s %s does not match)", found->id, found->version);
+        return;
+    }
+    if (!found->boot_enabled) { snprintf(out, cap, "%s", d->kind == RM_DEP_REQUIRED ? "disabled" : "not enabled"); return; }
+    if (found->failed) { snprintf(out, cap, "dependency failed to load"); return; }
+    if (ok != 1) { snprintf(out, cap, "needs %s, found %s", d->range, found->version); return; }
+    snprintf(out, cap, "ok %s", found->version);
+}
+
+// One F1 row for a mod setting; shared by the per-page rows and the unified Runtime Mods panel so the row id,
+// localized label/help, value and choice list are identical in both places.
+static void emit_setting_row(RmMod *m, RmSetting *s, int language, RmUiEmit emit, void *ctx) {
+    RmUiRow row;
+    memset(&row, 0, sizeof row);
+    snprintf(row.id, sizeof row.id, "rm.%s.%s", m->id, s->spec.id);
+    snprintf(row.title, sizeof row.title, "%s",
+             s->spec.label_key[0] ? locale_text(m, language, s->spec.label_key, s->spec.label) : s->spec.label);
+    if (!row.title[0]) snprintf(row.title, sizeof row.title, "%s", s->spec.id);
+    snprintf(row.help, sizeof row.help, "%s",
+             s->spec.help_key[0] ? locale_text(m, language, s->spec.help_key, s->spec.help) : s->spec.help);
+    row.enabled = 1;
+    if (s->spec.kind == RM_SET_BOOL) {
+        row.kind = RM_UI_BOOL;
+        snprintf(row.value, sizeof row.value, "%s", settings_text(language, s->bval ? "On" : "Off"));
+    } else if (s->spec.kind == RM_SET_INT) {
+        row.kind = RM_UI_INT;
+        snprintf(row.value, sizeof row.value, "%ld", s->ival);
+    } else if (s->spec.kind == RM_SET_FLOAT) {
+        row.kind = RM_UI_FLOAT;
+        row.fmin = s->spec.fmin;
+        row.fmax = s->spec.fmax;
+        row.fstep = s->spec.fstep;
+        snprintf(row.value, sizeof row.value, "%.2f", s->fval);
+    } else if (s->spec.kind == RM_SET_TEXT) {
+        row.kind = RM_UI_TEXT;
+        snprintf(row.value, sizeof row.value, "%s", s->sval);
+    } else if (s->spec.kind == RM_SET_ACTION) {
+        row.kind = RM_UI_ACTION;
+        row.action = 1;
+    } else {
+        row.kind = RM_UI_CHOICE;
+        row.menu = 1;
+        row.nchoices = s->spec.nchoices;
+        row.selected = s->choice_index;
+        for (int k = 0; k < s->spec.nchoices && k < 8; k++)
+            snprintf(row.choices[k], sizeof row.choices[k], "%s",
+                     s->spec.choice_keys[k][0] ? locale_text(m, language, s->spec.choice_keys[k], s->spec.choices[k])
+                                               : s->spec.choices[k]);
+        snprintf(row.value, sizeof row.value, "%s",
+                 s->choice_index >= 0 && s->choice_index < s->spec.nchoices
+                     ? (s->spec.choice_keys[s->choice_index][0]
+                            ? locale_text(m, language, s->spec.choice_keys[s->choice_index], s->spec.choices[s->choice_index])
+                            : s->spec.choices[s->choice_index])
+                     : "");
+    }
+    emit(ctx, &row);
+}
+
+static int known_setting_count(RmMod *m) {
+    int n = 0;
+    for (int i = 0; i < H->nsettings; i++)
+        if (H->settings[i]->active && H->settings[i]->mod == m) n++;
+    return n;
+}
+
+// Unified Runtime Mods panel (F1 -> Mods -> Runtime Mods; RM_UI_PAGE_MANAGE): installed-mod manifest list with
+// metadata + dependency status + enable/disable, actual load order, all mod settings grouped by mod, conflicts/errors.
 static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
-    emit_manage_row(emit, ctx, "rm.manage.header", settings_text(language, "Runtime Mods"), "", 0);
+    char title[260], help[1024], id[96];
+    int loaded = runtime_mods_loaded_count(), failed = runtime_mods_failed_count();
+    snprintf(help, sizeof help, "%d installed, %d loaded, %d failed", H->nknown, loaded, failed);
+    emit_manage_row(emit, ctx, "rm.manage.header", settings_text(language, "Runtime Mods"), help, 0);
     if (known_any_pending()) emit_manage_row(emit, ctx, "rm.manage.pending", settings_text(language, "* Restart required"), "", 0);
+
+    emit_manage_row(emit, ctx, "rm.manage.section.mods", settings_text(language, "Installed mods"), "", 0);
     for (int i = 0; i < H->nknown; i++) {
         RmKnown *k = H->known[i];
-        char title[200], id[96];
         snprintf(title, sizeof title, "%s%s%s", k->name, k->failed ? " - " : "", k->failed ? settings_text(language, "Failed") : "");
-        char help[512];
-        if (k->failed)
-            snprintf(help, sizeof help, "kind=%s%s%s%s%s", k->kind[0] ? k->kind : "?", k->deps[0] ? "; " : "", k->deps,
-                     (k->deps[0] || k->kind[0]) ? "; " : "", runtime_mods_last_init_error());
-        else
-            snprintf(help, sizeof help, "kind=%s%s%s", k->kind[0] ? k->kind : "?", k->deps[0] ? "; " : "", k->deps);
+        // Keep the historical prefix ("kind=...; <deps>") for compatibility; append manifest metadata and live dependency
+        // status after it. Do not mention [load_order] here (the load-order section below owns that).
+        int n = snprintf(help, sizeof help, "kind=%s%s%s", k->kind[0] ? k->kind : "?", k->deps[0] ? "; " : "", k->deps);
+        if (k->version[0] && n > 0 && (size_t)n < sizeof help)
+            n += snprintf(help + n, sizeof help - (size_t)n, "; version=%s", k->version);
+        if (k->author[0] && n > 0 && (size_t)n < sizeof help)
+            n += snprintf(help + n, sizeof help - (size_t)n, "; author=%s", k->author);
+        if (k->description[0] && n > 0 && (size_t)n < sizeof help)
+            n += snprintf(help + n, sizeof help - (size_t)n, "; %s", k->description);
+        if (k->homepage[0] && n > 0 && (size_t)n < sizeof help)
+            n += snprintf(help + n, sizeof help - (size_t)n, "; homepage=%s", k->homepage);
+        if (k->license[0] && n > 0 && (size_t)n < sizeof help)
+            n += snprintf(help + n, sizeof help - (size_t)n, "; license=%s", k->license);
+        if (!k->boot_enabled && n > 0 && (size_t)n < sizeof help)
+            n += snprintf(help + n, sizeof help - (size_t)n, "; disabled");
+        else if (k->failed && n > 0 && (size_t)n < sizeof help)
+            n += snprintf(help + n, sizeof help - (size_t)n, "; %s", runtime_mods_last_init_error());
+        for (int d = 0; d < k->ndeps && n > 0 && (size_t)n < sizeof help; d++) {
+            char st[160];
+            dep_status_text(&k->dep_list[d], st, sizeof st);
+            n += snprintf(help + n, sizeof help - (size_t)n, "; %s %s %s: %s",
+                          k->dep_list[d].kind == RM_DEP_REQUIRED ? "requires" : k->dep_list[d].kind == RM_DEP_OPTIONAL ? "optional" : "conflicts",
+                          k->dep_list[d].id, k->dep_list[d].range, st);
+        }
         snprintf(id, sizeof id, "rm.manage.hdr.%s", k->id);
         emit_manage_row(emit, ctx, id, title, help, 0);
+        if (k->version[0] || k->author[0] || k->description[0]) {
+            snprintf(title, sizeof title, "%s%s%s%s%s",
+                     k->version[0] ? k->version : "", k->version[0] && k->author[0] ? " - " : "",
+                     k->author[0] ? k->author : "", k->description[0] ? ": " : "", k->description[0] ? k->description : "");
+            snprintf(id, sizeof id, "rm.manage.meta.%s", k->id);
+            emit_manage_row(emit, ctx, id, title, k->homepage[0] ? k->homepage : k->license, 0);
+        }
+        for (int d = 0; d < k->ndeps; d++) {
+            char st[160];
+            dep_status_text(&k->dep_list[d], st, sizeof st);
+            snprintf(title, sizeof title, "  %s %s %s -> %s",
+                     k->dep_list[d].kind == RM_DEP_REQUIRED ? "requires" : k->dep_list[d].kind == RM_DEP_OPTIONAL ? "optional" : "conflicts",
+                     k->dep_list[d].id, k->dep_list[d].range, st);
+            snprintf(id, sizeof id, "rm.manage.dep.%s.%d", k->id, d);
+            emit_manage_row(emit, ctx, id, title, st, 0);
+        }
         const char *verb = k->enabled ? settings_text(language, "Turn off") : settings_text(language, "Turn on");
         snprintf(title, sizeof title, "%s %s", verb, k->name);
         snprintf(id, sizeof id, "rm.manage.toggle.%s", k->id);
         emit_manage_row(emit, ctx, id, title, settings_text(language, "* Restart required"), 1);
     }
+
+    emit_manage_row(emit, ctx, "rm.manage.section.order", settings_text(language, "Load order"), "", 0);
+    if (H->nmods == 0) {
+        emit_manage_row(emit, ctx, "rm.manage.order.none", "-", "", 0);
+    } else {
+        for (int i = 0; i < H->nmods; i++) {
+            RmMod *m = H->mods[i];
+            snprintf(title, sizeof title, "%d. %s %s", i + 1, m->name[0] ? m->name : m->id, m->version);
+            snprintf(id, sizeof id, "rm.manage.order.%d", i);
+            emit_manage_row(emit, ctx, id, title, m->id, 0);
+        }
+    }
+
+    int any_settings = 0;
+    for (int i = 0; i < H->nmods; i++) if (known_setting_count(H->mods[i])) any_settings = 1;
+    if (any_settings) {
+        emit_manage_row(emit, ctx, "rm.manage.section.settings", settings_text(language, "Mod settings"), "", 0);
+        for (int i = 0; i < H->nmods; i++) {
+            RmMod *m = H->mods[i];
+            if (!known_setting_count(m)) continue;
+            snprintf(title, sizeof title, "%s: %s", settings_text(language, "Settings"), m->name[0] ? m->name : m->id);
+            snprintf(id, sizeof id, "rm.manage.settings.%s", m->id);
+            emit_manage_row(emit, ctx, id, title, m->id, 0);
+            for (int j = 0; j < H->nsettings; j++) {
+                RmSetting *s = H->settings[j];
+                if (!s->active || s->mod != m) continue;
+                emit_setting_row(m, s, language, emit, ctx);
+            }
+        }
+    }
+
     emit_manage_row(emit, ctx, "rm.manage.conflicts", settings_text(language, "Mod conflicts"), "", 0);
     if (H->nconflicts == 0) {
         emit_manage_row(emit, ctx, "rm.manage.no_conflicts", settings_text(language, "No conflicts found"), "", 0);
     } else {
         for (int i = 0; i < H->nconflicts; i++) {
             if (!H->conflicts[i]->active) continue;
-            char id[64];
             snprintf(id, sizeof id, "rm.manage.conflict.%d", i);
             emit_manage_row(emit, ctx, id, H->conflicts[i]->detail, H->conflicts[i]->detail, 0);
         }
     }
     if (H->nfailed > 0 || runtime_mods_last_init_error()[0]) {
-        char title[260];
         snprintf(title, sizeof title, "%s: %s", settings_text(language, "Failed"), runtime_mods_last_init_error());
         emit_manage_row(emit, ctx, "rm.manage.last_error", title, runtime_mods_last_init_error(), 0);
     }
@@ -933,50 +1100,7 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
         for (int i = 0; i < H->nsettings; i++) {
             RmSetting *s = H->settings[i];
             if (!s->active || s->mod != m || s->page_index != page) continue;
-            RmUiRow row;
-            memset(&row, 0, sizeof row);
-            snprintf(row.id, sizeof row.id, "rm.%s.%s", m->id, s->spec.id);
-            snprintf(row.title, sizeof row.title, "%s",
-                     s->spec.label_key[0] ? locale_text(m, language, s->spec.label_key, s->spec.label) : s->spec.label);
-            if (!row.title[0]) snprintf(row.title, sizeof row.title, "%s", s->spec.id);
-            snprintf(row.help, sizeof row.help, "%s",
-                     s->spec.help_key[0] ? locale_text(m, language, s->spec.help_key, s->spec.help) : s->spec.help);
-            row.enabled = 1;
-            if (s->spec.kind == RM_SET_BOOL) {
-                row.kind = RM_UI_BOOL;
-                snprintf(row.value, sizeof row.value, "%s", settings_text(language, s->bval ? "On" : "Off"));
-            } else if (s->spec.kind == RM_SET_INT) {
-                row.kind = RM_UI_INT;
-                snprintf(row.value, sizeof row.value, "%ld", s->ival);
-            } else if (s->spec.kind == RM_SET_FLOAT) {
-                row.kind = RM_UI_FLOAT;
-                row.fmin = s->spec.fmin;
-                row.fmax = s->spec.fmax;
-                row.fstep = s->spec.fstep;
-                snprintf(row.value, sizeof row.value, "%.2f", s->fval);
-            } else if (s->spec.kind == RM_SET_TEXT) {
-                row.kind = RM_UI_TEXT;
-                snprintf(row.value, sizeof row.value, "%s", s->sval);
-            } else if (s->spec.kind == RM_SET_ACTION) {
-                row.kind = RM_UI_ACTION;
-                row.action = 1;
-            } else {
-                row.kind = RM_UI_CHOICE;
-                row.menu = 1;
-                row.nchoices = s->spec.nchoices;
-                row.selected = s->choice_index;
-                for (int k = 0; k < s->spec.nchoices && k < 8; k++)
-                    snprintf(row.choices[k], sizeof row.choices[k], "%s",
-                             s->spec.choice_keys[k][0] ? locale_text(m, language, s->spec.choice_keys[k], s->spec.choices[k])
-                                                       : s->spec.choices[k]);
-                snprintf(row.value, sizeof row.value, "%s",
-                         s->choice_index >= 0 && s->choice_index < s->spec.nchoices
-                             ? (s->spec.choice_keys[s->choice_index][0]
-                                    ? locale_text(m, language, s->spec.choice_keys[s->choice_index], s->spec.choices[s->choice_index])
-                                    : s->spec.choices[s->choice_index])
-                             : "");
-            }
-            emit(ctx, &row);
+            emit_setting_row(m, s, language, emit, ctx);
         }
     }
     if (page == 6 && (H->nknown > 0 || H->nmods > 0 || H->nfailed > 0 || H->nconflicts > 0)) {
@@ -984,6 +1108,7 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
         memset(&row, 0, sizeof row);
         snprintf(row.id, sizeof row.id, "rm.manage");
         snprintf(row.title, sizeof row.title, "%s", settings_text(language, "Runtime Mods"));
+        snprintf(row.help, sizeof row.help, "%s", settings_text(language, "Open the Runtime Mods panel: installed mods, dependencies, load order and all mod settings"));
         row.kind = RM_UI_ACTION;
         row.action = 1;
         row.enabled = 1;
@@ -4568,18 +4693,9 @@ static void init_native_api(void) {
 
 // ----------------------------------------------------------------------------- loader / manifest
 
-#define RM_MAX_DEPS 32
-#define RM_MAX_ORDER 16
-
-enum { RM_DEP_REQUIRED = 1, RM_DEP_OPTIONAL = 2, RM_DEP_CONFLICT = 3 };
-typedef struct {
-    char id[48];
-    char range[128];
-    int kind;
-} RmDep;
-
 typedef struct RmManifest {
     char id[32], name[64], version[16], kind[16], lua[128], native[128], wasm[128], aot[128], aot_x86_64[128], aot_aarch64[128], engine[16];
+    char author[64], description[256], homepage[128], license[48];  // optional manifest metadata (list/panel)
     uint32_t api;
     uint32_t native_abi_min, native_abi_max;
     uint64_t memory_max, instruction_limit;
@@ -4930,6 +5046,10 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
         if (!strcmp(k, "id")) snprintf(mf->id, sizeof mf->id, "%s", v);
         else if (!strcmp(k, "name")) snprintf(mf->name, sizeof mf->name, "%s", v);
         else if (!strcmp(k, "version")) { snprintf(mf->version, sizeof mf->version, "%s", v); version_seen = 1; }
+        else if (!strcmp(k, "author")) snprintf(mf->author, sizeof mf->author, "%s", v);
+        else if (!strcmp(k, "description")) snprintf(mf->description, sizeof mf->description, "%s", v);
+        else if (!strcmp(k, "homepage")) snprintf(mf->homepage, sizeof mf->homepage, "%s", v);
+        else if (!strcmp(k, "license")) snprintf(mf->license, sizeof mf->license, "%s", v);
         else if (!strcmp(k, "kind")) snprintf(mf->kind, sizeof mf->kind, "%s", v);
         else if (!strcmp(k, "lua")) snprintf(mf->lua, sizeof mf->lua, "%s", v);
         else if (host_key && !strcmp(k, host_key)) {
@@ -5474,12 +5594,19 @@ static void known_manifest(RmKnown *k, RmManifest *mf) {
         parse_manifest(path, mf, err, sizeof err);
     }
     if (mf->name[0]) snprintf(k->name, sizeof k->name, "%s", mf->name);
+    if (mf->version[0]) snprintf(k->version, sizeof k->version, "%s", mf->version);
     snprintf(k->kind, sizeof k->kind, "%s", (mf->kind[0] && !err[0]) ? mf->kind : "?");
+    snprintf(k->author, sizeof k->author, "%s", mf->author);
+    snprintf(k->description, sizeof k->description, "%s", mf->description);
+    snprintf(k->homepage, sizeof k->homepage, "%s", mf->homepage);
+    snprintf(k->license, sizeof k->license, "%s", mf->license);
+    k->ndeps = 0;
     for (int i = 0; i < mf->ndeps; i++) {
         const char *kind = mf->deps[i].kind == RM_DEP_REQUIRED ? "requires " : mf->deps[i].kind == RM_DEP_OPTIONAL ? "optional " : "conflicts ";
         size_t n = strlen(k->deps);
         if (n + 1 < sizeof k->deps)
             snprintf(k->deps + n, sizeof k->deps - n, "%s%s%s %s", n ? "; " : "", kind, mf->deps[i].id, mf->deps[i].range);
+        if (k->ndeps < RM_MAX_DEPS) k->dep_list[k->ndeps++] = mf->deps[i];
     }
 }
 
