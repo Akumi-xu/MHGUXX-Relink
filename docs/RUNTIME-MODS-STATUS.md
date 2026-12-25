@@ -645,5 +645,6 @@
   layering guard OK。文档：PR 的 atlas API/ABI 政策/SDK README 已自动合并，API §9/计数同步（34 项导出）。
 - **实机（Linux，run179 证据）**：`tests/native_scene_mod.c` 编译为 `scene.so` drop-in；quest 404/area 4、1280x720 1x：`Runtime Mod scene atlas: 1x1`、
   `Runtime Mod scene: 6 vertices in 2 batches (1280x720, 1x)`、`scene accepted`；无崩溃/错误。证据 `evidence/p2/run179-pr24-scene-atlas-linux.png/.txt`。
+- **合并**：merge commit `9b4f571` 已推 master；PR #24 MERGED（2026-12-25T12:40:26Z）；已评论说明本地 Linux 验证/文档/CI；`windows-runtime.yml`（run 51786583981）在 master 上验证 34 项 host symbol guard 与 Windows 构建；Phase 2 拆分本身的 Windows CI（run 51784799077）已 success。
 - **边界**：作者 Windows 1x/4x MSAA（1280x908 图集、mesh/billboard/ribbon）为外部验证；本机未验证 4x MSAA/FSR/HDR/Android/OHOS/多 mod 图集预算
   （headless 覆盖）；Windows CI 合并后触发验证 34 项 host symbol guard。
