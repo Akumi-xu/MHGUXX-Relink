@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import audio_pack  # noqa: E402
+import arc_archive  # noqa: E402
 
 checks = failures = 0
 
@@ -155,6 +156,49 @@ def main():
         m = manifest(); m["slots"][0]["gain_factor"] = 0
         e = audio_pack.validate_manifest(m)[0]
         check(any("gain_factor" in x for x in e), "non-positive gain_factor rejected")
+
+        print("== source ARC + pre-encoded MCA replacement build ==")
+        src = t / "src15.arc"
+        src_arc_bytes = make_arc([
+            ("sound/se/pl/vo/f15/wav/f15_00.mca", b"old-00" * 20, True),
+            ("sound/se/pl/vo/f15/wav/f15_05rev.mca", b"old-05rev" * 30, True),
+            ("sound/se/pl/vo/f15/wav/f15_12.mca", b"keep-12" * 10, False),
+            ("sound/se/pl/vo/f15/f15.sbkr", b"sbkr", True),
+            ("sound/se/pl/vo/f15/f15.srqr", b"srqr", False),
+        ])
+        src.write_bytes(src_arc_bytes)
+        mcadir = t / "mca"; mcadir.mkdir()
+        (mcadir / "00.mca").write_bytes(b"NEW-00-ENCODED" * 16)
+        (mcadir / "05rev.mca").write_bytes(b"NEW-05REV-ENCODED" * 24)
+        r = audio_pack.build_pack(manifest(), wavs, None, t / "out6", source_arc=src, mca_dir=mcadir)
+        check(r["ok"] and not r["errors"], "source ARC + MCA build succeeds")
+        check(r["arc"]["mode"] == "built-from-source" and r["arc"]["entries"] == 5 and r["arc"]["replaced"] ==
+              ["sound/se/pl/vo/f15/wav/f15_00.mca", "sound/se/pl/vo/f15/wav/f15_05rev.mca"], "report records replaced slot targets")
+        zp6 = t / "out6" / "Female15-Test-AudioPack.zip"
+        with zipfile.ZipFile(zp6) as zf:
+            built = zf.read(zf.namelist()[0])
+        rp = arc_archive.parse(built)
+        by = {e["name"]: e["body"] for e in rp["entries"]}
+        check(len(rp["entries"]) == 5, "rebuilt ARC keeps entry count")
+        check(by["sound/se/pl/vo/f15/wav/f15_00.mca"] == (mcadir / "00.mca").read_bytes()
+              and by["sound/se/pl/vo/f15/wav/f15_05rev.mca"] == (mcadir / "05rev.mca").read_bytes(), "slot targets replaced by MCA bytes")
+        check(by["sound/se/pl/vo/f15/wav/f15_12.mca"] == b"keep-12" * 10 and by["sound/se/pl/vo/f15/f15.sbkr"] == b"sbkr",
+              "preserve/preserve_patterns entries untouched")
+        check(arc_archive.parse(src_arc_bytes)["entries"][2]["body"] == b"keep-12" * 10, "source ARC unchanged (build works on a copy)")
+        r2 = audio_pack.build_pack(manifest(), wavs, None, t / "out7", source_arc=src, mca_dir=mcadir)
+        check(r2["zip"]["sha256"] == r["zip"]["sha256"], "source+MCA build is deterministic (identical zip)")
+        r_nodir = audio_pack.build_pack(manifest(), wavs, None, None, source_arc=src, mca_dir=mcadir)
+        check(r_nodir["ok"] and r_nodir["arc"]["output_sha256"] == r["arc"]["output_sha256"], "build without --out-dir reports output sha")
+        mcadir_bad = t / "mca_bad"; mcadir_bad.mkdir(); (mcadir_bad / "00.mca").write_bytes(b"x")
+        e = audio_pack.build_pack(manifest(), wavs, None, t / "out8", source_arc=src, mca_dir=mcadir_bad)["errors"]
+        check(any("missing pre-encoded MCA 05rev.mca" in x for x in e), "missing pre-encoded MCA rejected")
+        (mcadir_bad / "05rev.mca").write_bytes(b"")
+        e = audio_pack.build_pack(manifest(), wavs, None, t / "out8", source_arc=src, mca_dir=mcadir_bad)["errors"]
+        check(any("empty MCA 05rev.mca" in x for x in e), "empty pre-encoded MCA rejected")
+        e = audio_pack.build_pack(manifest(), wavs, None, None, mca_dir=mcadir)["errors"]
+        check(any("--mca-dir requires --source-arc" in x for x in e), "--mca-dir without --source-arc rejected")
+        e = audio_pack.build_pack(manifest(), wavs, arc, None, source_arc=src, mca_dir=mcadir)["errors"]
+        check(any("mutually exclusive" in x for x in e), "--arc with --source-arc rejected")
 
         print("== manifest-only / missing arc ==")
         r = audio_pack.build_pack(manifest(), None, None, None)

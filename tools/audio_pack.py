@@ -7,13 +7,17 @@ This is the offline half of the P2.4 resource pipeline (mirrors MHGU_Voice_Tools
   - This tool validates WAV slots (48 kHz / mono / 16-bit PCM / peak <= -1.0 dBFS), inspects the prebuilt target ARC
     (header/entry table, zlib integrity, slot targets present, explicit preserve entries present, preserve patterns match)
     and packages it into `<mod_folder>/romfs/<target_arc>` inside a deterministic zip + `_build_info/build_report.json`.
-It does NOT encode MCA/ADPCM or repack ARC contents (those need the external toolchain / Windows encoder); without `--arc`
+Two ARC modes:
+  * `--arc FILE`          inspect/validate a prebuilt target ARC and (with `--out-dir`) package it.
+  * `--source-arc FILE --mca-dir DIR`  replace each slot target in a source ARC copy with pre-encoded `<slot>.mca` files
+                          (zlib-compressed entries, preserve entries untouched, entry count checked), then package.
+It does NOT encode MCA/ADPCM (that needs the external encoder e.g. MHGU_Voice_Tools/AdpcmEncoder); without an ARC option
 it acts as a manifest+WAV validator only. No game files or recordings are bundled.
-ARC container layout follows MHGUWorkshop ArcTool.py (MIT, (c) 2026 Daze; tools/licenses/ArcTool-LICENSE.txt); only the
-read/inspect path is used here.
+ARC container layout/parse/build adapted from MHGUWorkshop ArcTool.py (MIT, (c) 2026 Daze; tools/licenses/ArcTool-LICENSE.txt).
 
 usage:
-  python3 tools/audio_pack.py --manifest <audio.json> [--index 0] [--wav-dir DIR] [--arc FILE] [--out-dir DIR] [--json]
+  python3 tools/audio_pack.py --manifest <audio.json> [--index 0] [--wav-dir DIR]
+      [--arc FILE | --source-arc FILE --mca-dir DIR] [--out-dir DIR] [--json]
 exit: 0 ok, 1 validation/build error, 2 usage/IO error.
 """
 import argparse
@@ -26,6 +30,8 @@ import sys
 import wave
 import zipfile
 import zlib
+
+import arc_archive
 from pathlib import Path
 
 FIXED_ZIP_DATE = (2020, 1, 1, 0, 0, 0)
@@ -180,7 +186,8 @@ def validate_wav(path: Path, spec: dict, ceiling_dbfs: float):
     return errors, info
 
 
-def build_pack(manifest: dict, wav_dir: Path = None, arc_path: Path = None, out_dir: Path = None):
+def build_pack(manifest: dict, wav_dir: Path = None, arc_path: Path = None, out_dir: Path = None,
+               source_arc: Path = None, mca_dir: Path = None):
     """Validate manifest (+WAVs, +ARC) and optionally build the deterministic zip. Returns a report dict."""
     errors, result = validate_manifest(manifest)
     norm, warnings = result.get("normalized", {}), result.get("warnings", [])
@@ -207,43 +214,100 @@ def build_pack(manifest: dict, wav_dir: Path = None, arc_path: Path = None, out_
                 errors.extend(f"slot {s['id']}: {x}" for x in e)
         report["slots"].append(row)
     report["wav_validation"] = "checked" if wav_used else "skipped (no --wav-dir; manifest-only validation)"
+    if arc_path is not None and source_arc is not None:
+        errors.append("--arc and --source-arc are mutually exclusive")
+    if mca_dir is not None and source_arc is None:
+        errors.append("--mca-dir requires --source-arc")
+    built_arc_bytes = None
+    def _check_arc(data, label, report_arc):
+        try:
+            ver, arc_entries = parse_arc_entries(data)
+        except ValueError as exc:
+            errors.append(f"ARC validation failed: {exc}")
+            return None
+        report_arc.update({"version": ver, "entries": len(arc_entries)})
+        used = []
+        for s in norm.get("slots", []):
+            if s.get("target") in arc_entries:
+                used.append(s["target"])
+            else:
+                errors.append(f"slot {s['id']}: target '{s.get('target')}' not found in {label}")
+        for p in norm.get("preserve", []):
+            if p in arc_entries:
+                used.append(p)
+            else:
+                errors.append(f"preserve entry '{p}' not found in {label}")
+        for pat in norm.get("preserve_patterns", []):
+            hits = [n for n in arc_entries if fnmatch.fnmatchcase(n, pat)]
+            if not hits:
+                errors.append(f"preserve pattern '{pat}' matched no entries in {label}")
+            else:
+                used.extend(hits)
+        report_arc["matched"] = sorted(set(used))
+        return arc_entries
     if arc_path is not None:
         arc_path = Path(arc_path)
         if not arc_path.is_file():
             errors.append(f"ARC file not found: {arc_path}")
         else:
             data = arc_path.read_bytes()
-            report["arc"] = {"path_hint": arc_path.name, "size": len(data), "sha256": _sha256(data)}
-            try:
-                ver, arc_entries = parse_arc_entries(data)
-                report["arc"].update({"version": ver, "entries": len(arc_entries)})
-                used = []
+            report["arc"] = {"mode": "prebuilt", "path_hint": arc_path.name, "size": len(data), "sha256": _sha256(data)}
+            _check_arc(data, "ARC", report["arc"])
+    if source_arc is not None:
+        source_arc = Path(source_arc)
+        if not source_arc.is_file():
+            errors.append(f"source ARC not found: {source_arc}")
+        else:
+            src_data = source_arc.read_bytes()
+            report["arc"] = {"mode": "built-from-source", "source_hint": source_arc.name, "source_size": len(src_data),
+                             "source_sha256": _sha256(src_data)}
+            _check_arc(src_data, "source ARC", report["arc"])
+            if mca_dir is None:
+                errors.append("--source-arc requires --mca-dir (pre-encoded MCA files per slot) to build an overlay ARC")
+            elif not errors:
+                mca_dir = Path(mca_dir)
+                replacements, mca_rows = {}, []
                 for s in norm.get("slots", []):
-                    if s.get("target") in arc_entries:
-                        used.append(s["target"])
+                    mca_name = Path(s["file"]).with_suffix(".mca").name
+                    mp = mca_dir / mca_name
+                    row = {"slot": s["id"], "file": mca_name, "target": s["target"]}
+                    if not mp.is_file():
+                        errors.append(f"slot {s['id']}: missing pre-encoded MCA {mca_name}")
                     else:
-                        errors.append(f"slot {s['id']}: target '{s.get('target')}' not found in ARC")
-                for p in norm.get("preserve", []):
-                    if p in arc_entries:
-                        used.append(p)
-                    else:
-                        errors.append(f"preserve entry '{p}' not found in ARC")
-                for pat in norm.get("preserve_patterns", []):
-                    hits = [n for n in arc_entries if fnmatch.fnmatchcase(n, pat)]
-                    if not hits:
-                        errors.append(f"preserve pattern '{pat}' matched no entries in ARC")
-                    else:
-                        used.extend(hits)
-                report["arc"]["matched"] = sorted(set(used))
-            except ValueError as exc:
-                errors.append(f"ARC validation failed: {exc}")
+                        body = mp.read_bytes()
+                        if not body:
+                            errors.append(f"slot {s['id']}: empty MCA {mca_name}")
+                        else:
+                            replacements[s["target"]] = body
+                            row.update({"size": len(body), "sha256": _sha256(body)})
+                    mca_rows.append(row)
+                report["mca"] = mca_rows
+                if not errors:
+                    try:
+                        parsed = arc_archive.parse(src_data)
+                        out_arc = arc_archive.build(arc_archive.replace_entries(parsed, replacements, compress=True))
+                        re_parsed = arc_archive.parse(out_arc)
+                        if len(re_parsed["entries"]) != len(parsed["entries"]):
+                            errors.append("rebuilt ARC entry count mismatch")
+                        by_name = {e["name"]: e["body"] for e in re_parsed["entries"]}
+                        for tgt, body in replacements.items():
+                            if by_name.get(tgt) != body:
+                                errors.append(f"rebuilt ARC target '{tgt}' body mismatch")
+                        report["arc"].update({"output_size": len(out_arc), "output_sha256": _sha256(out_arc),
+                                              "replaced": sorted(replacements)})
+                        built_arc_bytes = out_arc
+                    except ValueError as exc:
+                        errors.append(f"ARC rebuild failed: {exc}")
     if out_dir is not None:
         out_dir = Path(out_dir)
-        if arc_path is None:
-            errors.append("--out-dir requires --arc (prebuilt target ARC from the external encoder/ArcTool)")
+        if arc_path is None and built_arc_bytes is None:
+            errors.append("--out-dir requires --arc or --source-arc + --mca-dir")
         elif not errors:
             folder, target = norm["mod_folder"], norm["target_arc"]
-            arc_bytes = Path(arc_path).read_bytes()
+            arc_bytes = Path(arc_path).read_bytes() if arc_path is not None else built_arc_bytes
+            if built_arc_bytes is not None:
+                (out_dir / "_build_info").mkdir(parents=True, exist_ok=True)
+                (out_dir / "_build_info" / Path(target).name).write_bytes(built_arc_bytes)
             arcname = f"{folder}/romfs/{target}"
             out_dir.mkdir(parents=True, exist_ok=True)
             info_dir = out_dir / "_build_info"
@@ -269,7 +333,9 @@ def main(argv=None) -> int:
     ap.add_argument("--manifest", required=True, help="audio.json written by mhgu.audio (data/audio.json)")
     ap.add_argument("--index", type=int, default=0, help="manifest row index (default 0)")
     ap.add_argument("--wav-dir", help="directory with slot WAV files (validated when given)")
-    ap.add_argument("--arc", help="prebuilt target ARC file to package at mod_folder/romfs/target_arc")
+    ap.add_argument("--arc", help="prebuilt target ARC file to validate/package at mod_folder/romfs/target_arc")
+    ap.add_argument("--source-arc", help="source ARC to copy and replace slot targets in (use with --mca-dir)")
+    ap.add_argument("--mca-dir", help="directory with pre-encoded <slot>.mca files for --source-arc")
     ap.add_argument("--out-dir", help="output dir for <mod_folder>-AudioPack.zip + _build_info/build_report.json")
     ap.add_argument("--json", action="store_true", help="print the full report JSON instead of a summary")
     args = ap.parse_args(argv)
@@ -286,14 +352,20 @@ def main(argv=None) -> int:
         print(f"cannot read manifest: {exc}", file=sys.stderr)
         return 2
     report = build_pack(manifest, Path(args.wav_dir) if args.wav_dir else None,
-                        Path(args.arc) if args.arc else None, Path(args.out_dir) if args.out_dir else None)
+                        Path(args.arc) if args.arc else None, Path(args.out_dir) if args.out_dir else None,
+                        Path(args.source_arc) if args.source_arc else None,
+                        Path(args.mca_dir) if args.mca_dir else None)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     else:
         print(f"audio_pack: {'OK' if report['ok'] else 'FAILED'} id={report.get('manifest_id')} "
               f"slots={len(report['slots'])} wav={report['wav_validation']}")
         if report.get("arc"):
-            print(f"  arc: {report['arc']['size']} bytes sha256={report['arc']['sha256']}")
+            a = report["arc"]
+            if a.get("mode") == "built-from-source":
+                print(f"  arc: built-from-source {a.get('source_size')} -> {a.get('output_size')} bytes sha256={a.get('output_sha256')}")
+            else:
+                print(f"  arc: {a.get('size')} bytes sha256={a.get('sha256')}")
         if report.get("zip"):
             print(f"  zip: {report['zip']['file']} -> {report['zip']['entry']} sha256={report['zip']['sha256']}")
         for w in report.get("warnings", []):
