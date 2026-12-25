@@ -29,7 +29,7 @@
 
 **已落地（2026-12-25）**：宿主 `RmClaim` 增加 JSON 元数据（`rm.content_meta(kind,id,json)` / `content_meta_get` / `content_list`），
 `mhgu.weapon` 自动写 `weapon_piece` 描述（id/name/piece_id/kind/base_id/icon_slot/style/obtain_box/box_level）；跨模组可枚举/读取，
-卸载自动释放（`test_mhgu_content_meta`，647 checks/562 leak）。下一步：装备实例/交易/UI 行。
+卸载自动释放（`test_mhgu_content_meta`，654 checks/562 leak）。下一步：装备实例/交易/UI 行。
 
 **待做**：
 - 宿主 native 注册表：`EquipmentId` 256–65535（类型+条目+等级+模型+图标+名称/说明+获取/配方），与现有 `RmClaim` 衔接；
@@ -42,7 +42,7 @@
 ### P2.2 风格/狩技/动作最小引擎（基建进行中）
 
 **已落地（2026-12-25）**：风格全局数字 ID（`style_id` 10–65535 占号/自动分配）+ `style_id` 元数据（id/name/base/art_slots/arts/kinds/custom）；
-与 P2.1 的 `content_meta` 共用跨模组查询通道（`test_mhgu_content_meta`，647 checks/567 leak）。`arts` 校验为数组（当前元数据）。
+与 P2.1 的 `content_meta` 共用跨模组查询通道（`test_mhgu_content_meta`，654 checks/567 leak）。`arts` 校验为数组（当前元数据）。
 **待做**：
 - `StyleRegistry` 版 ABI：风格 ID（10–65535）、武器类型绑定、`art_slots`/狩技表、基础动作/命令映射、`on_*`/规则/相机/物理倍率回调；
 - 先实现 **原生 base 风格 + 狩技槽/狩技编辑 + 动作/命令覆写（既有 GU 动作/输入钩子）** 的最小闭环，再扩展自定义动作/运动/控制器/联机回放；

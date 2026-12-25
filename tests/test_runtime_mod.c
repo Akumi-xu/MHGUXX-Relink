@@ -861,6 +861,22 @@ static const char *LUA_REG_ON_HIT =
     "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
     "end)\n";
 
+static const char *LUA_REG_ON_DAMAGE =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.style('ondmg:style', {name='OnDmg', base='guild', apply=false, kinds={7},\n"
+    "  on_damage=function(ctx, call)\n"
+    "    local raw = rm.call_arg(call, 2)\n"
+    "    rm.guest_write_u32(0x12010040, raw)\n"
+    "    rm.call_set_arg(call, 2, math.floor(raw / 2))\n"
+    "  end,\n"
+    "  on_settle=function(ctx, call) rm.guest_write_u32(0x12010044, 1) end})\n"
+    "mhgu.weapon('ondmg:blade', {name='OnDmg Blade', kind=7, base_id=1, data_id=0x7f51, style='ondmg:style'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function()\n"
+    "  if not done then done = true; local ok, e = mhgu.equip('ondmg:blade'); rm.log('info', 'ondmg: equip='..tostring(ok)..' err='..tostring(e)) end\n"
+    "end)\n";
+
 static const char *LUA_REG_META_READER =
     "local ok, err = pcall(function()\n"
     "  local meta, owner = rm.content_meta_get('weapon_piece', 0x7f40)\n"
@@ -2282,6 +2298,32 @@ static void test_mhgu_on_hit(void) {
     CHECK(LD16(0x12003018 + 6) == 1);  // equip managed patch restored on unload
 }
 
+static void hit_fake_setup(uint32_t attack, uint16_t num);
+static void hit_fake_damage(uint32_t target, uint32_t damage);
+static void hit_fake_apply(uint32_t target, uint32_t *out_result);
+
+static void test_mhgu_on_damage_settle(void) {
+    printf("\n== mhgu style settlement callbacks: on_damage halves game.hit.damage arg; on_settle fires after HP apply ==\n");
+    hit_fake_setup(0x12008400, 78);
+    ST32(0x12010040u, 0); ST32(0x12010044u, 0);
+    g_notify_count = 0;
+    const char *ids[] = {"registry-ondmg"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0x12008400, 0x12006000);  // BEFORE hook equips the custom weapon -> style active
+    CHECK(runtime_mods_error_count("registry-ondmg") == 0);
+    hit_fake_damage(0x12006000, 100);      // on_damage sees 100 -> sets 50; original accumulates 50
+    hit_fake_apply(0x12006000, NULL);      // settle applies 50, on_settle AFTER runs
+    printf("ondmg: raw=%u pending=%u hp=%u settle_marker=%u errors=%d\n", LD32(0x12010040u), LD32(0x1200D000u),
+           LD32(0x12007000u + 0x370u), LD32(0x12010044u), runtime_mods_error_count("registry-ondmg"));
+    CHECK(LD32(0x12010040u) == 100);
+    CHECK(LD32(0x1200D000u) == 0);
+    CHECK(LD32(0x12007000u + 0x370u) == 50);
+    CHECK(LD32(0x12010044u) == 1);
+    CHECK(runtime_mods_error_count("registry-ondmg") == 0);
+    stop();
+}
+
 static void test_mhgu_content_meta(void) {
     printf("\n== mhgu global content metadata: cross-mod meta get/list, released on unload ==\n");
     setup_fake_player();
@@ -3330,6 +3372,7 @@ int main(int argc, char **argv) {
     mod("registry-audio-bad", "", LUA_REG_AUDIO_BAD);
     mod("registry-onhit", "", LUA_REG_ON_HIT);
     mod("registry-meta-reader", "", LUA_REG_META_READER);
+    mod("registry-ondmg", "", LUA_REG_ON_DAMAGE);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3374,6 +3417,9 @@ int main(int argc, char **argv) {
     put_file("registry-meta-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-meta-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-meta-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-ondmg/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-ondmg/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-ondmg/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3417,6 +3463,7 @@ int main(int argc, char **argv) {
     test_mhgu_audio_pack();
     test_mhgu_on_hit();
     test_mhgu_content_meta();
+    test_mhgu_on_damage_settle();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();

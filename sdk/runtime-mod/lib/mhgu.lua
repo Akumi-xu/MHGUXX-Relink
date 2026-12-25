@@ -50,6 +50,7 @@ local pending = { styles = {}, weapons = {}, settings = {}, huds = {}, extras = 
 local style_by_id, weapon_by_piece, weapon_by_id = {}, {}, {}
 local hooks_installed = false
 local frame_hook, hit_hook
+local damage_hook, settle_hook
 local state = { frame = 0, active_style = nil, active_weapon = nil, active_rec = nil, active_patch = nil, saved_style = nil }
 
 --------------------------------------------------------------------------------------------------------------------
@@ -212,6 +213,7 @@ local STYLE_FIELDS = {
     name = true, description = true, manual = true, base = true, apply = true, kinds = true, weapons = true,
     art_slots = true, arts = true, gauge = true, commands = true, on_frame = true, on_hit = true, on_equip = true,
     on_unequip = true, rules = true, notes = true, locale = true, custom = true, label = true, style_id = true,
+    on_damage = true, on_settle = true,
 }
 local WEAPON_FIELDS = {
     name = true, description = true, kind = true, class = true, base_id = true, base_kind = true, data_id = true,
@@ -312,7 +314,7 @@ local function validate_style(entry)
             end
         end
     end
-    for _, f in ipairs({ "on_frame", "on_hit", "on_equip", "on_unequip" }) do
+    for _, f in ipairs({ "on_frame", "on_hit", "on_equip", "on_unequip", "on_damage", "on_settle" }) do
         if def[f] ~= nil and not is_fn(def[f]) then perr("%s: %s must be a function", entry.id, f) end
     end
 end
@@ -846,6 +848,31 @@ local function install_runtime_hooks()
             if s and s.def.on_hit then
                 local p = content.local_player()
                 pcall_cb(s.id .. ".on_hit", s.def.on_hit, make_ctx(p, state.active_weapon, s), call)
+            end
+        end)
+    end
+    -- P2.2 settlement hooks: on_damage runs BEFORE game.hit.damage (args: enemy, part, damage, kind; modify arg 2 before
+    -- the game accumulates it); on_settle runs AFTER game.hit.settle (HP already applied; inspect rm.hit_context()).
+    local any_damage, any_settle = false, false
+    for _, s in ipairs(pending.styles) do
+        if s.def.on_damage then any_damage = true end
+        if s.def.on_settle then any_settle = true end
+    end
+    if any_damage then
+        damage_hook, _ = rm.hook("game.hit.damage", rm.BEFORE, 0, function(call)
+            local s = state.active_style
+            if s and s.def.on_damage then
+                local p = content.local_player()
+                pcall_cb(s.id .. ".on_damage", s.def.on_damage, make_ctx(p, state.active_weapon, s), call)
+            end
+        end)
+    end
+    if any_settle then
+        settle_hook, _ = rm.hook("game.hit.settle", rm.AFTER, 0, function(call)
+            local s = state.active_style
+            if s and s.def.on_settle then
+                local p = content.local_player()
+                pcall_cb(s.id .. ".on_settle", s.def.on_settle, make_ctx(p, state.active_weapon, s), call)
             end
         end)
     end
