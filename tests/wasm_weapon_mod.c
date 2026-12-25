@@ -17,7 +17,8 @@ static int register_slot(void) {
     for (unsigned int i = 0; i < sizeof sp; i++) z[i] = 0;
     sp[0].offset = 0x10; sp[0].type = RC_PATCH_U32; sp[0].u32 = 0xCAFEBABEu;
     sp[1].offset = 0x20; sp[1].type = RC_PATCH_BYTES; sp[1].bytes = (const unsigned char *)"SL"; sp[1].blen = 2;
-    return rm_content_register_weapon(&g_slot, 0x7f02, 2, 0, sp, 2, 0x60);
+    // Cross-platform type layer: weapon 0x7f02 is registered under custom type 0x20 ("测试"; carrier kind 7, base 2).
+    return rm_content_register_weapon_under_type(&g_slot, 0x20, 0x7f02, 0, sp, 2, 0x60);
 }
 
 RM_EXPORT("on_hit") void on_hit(int call) {
@@ -34,6 +35,8 @@ RM_EXPORT("on_hit") void on_hit(int call) {
         if (register_slot() != 0) { rm_call_set_result(call, 0x7f02); }
         g_phase = 1;
     } else {
+        const RmWeaponType *wt = rm_content_weapon_type(0x20);
+        if (!wt || wt->kind != 7 || wt->base_id != 2 || !wt->name) { rm_call_set_result(call, 0xBAD); return; }
         unsigned int sptr = 0, sobj = 0, sv = 0; unsigned char sb[2] = {0, 0};
         int slk = rm_content_lookup(&g_slot, 7, 0x7f02, &sptr);
         if (slk == 0) {
@@ -49,6 +52,8 @@ RM_EXPORT("on_hit") void on_hit(int call) {
 
 RM_EXPORT("rmod_init") int rmod_init(void) {
     rm_content_init(&g_c);
+    RmWeaponType wt = {0x20, 7, 2, "测试", "GUI\\testreg\\icon"};
+    if (rm_content_register_weapon_type(&wt) != 0) return 4;
     RmContentPatch ps[2];
     unsigned char *z = (unsigned char *)ps;
     for (unsigned int i = 0; i < sizeof ps; i++) z[i] = 0;

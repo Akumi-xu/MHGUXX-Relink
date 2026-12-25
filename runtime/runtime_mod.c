@@ -2989,6 +2989,9 @@ static int content_kind(const char *kind, uint32_t *lo, uint32_t *hi) {
     if (!strcmp(kind, "quest") || !strcmp(kind, "quest_id")) { *lo = 0x100; *hi = 0xffff; return 9; }
     if (!strcmp(kind, "map") || !strcmp(kind, "map_id")) { *lo = 0x100; *hi = 0xffff; return 10; }
     if (!strcmp(kind, "recipe") || !strcmp(kind, "recipe_id")) { *lo = 0x100; *hi = 0xffff; return 11; }
+    // Custom weapon-type IDs: 0..15 reserved for GU's native weapon types, 16..65535 for independent types
+    // (same reservation as super-wzk WeaponId::FIRST_CUSTOM); cross-mod unique via the host claim table.
+    if (!strcmp(kind, "weapon_type") || !strcmp(kind, "weapon_type_id")) { *lo = 16; *hi = 0xffff; return 12; }
     return 0;
 }
 static int content_claim_used(uint8_t k, uint16_t id, RmMod **owner) {
@@ -3086,6 +3089,7 @@ static const char *kind_name_of_claim(int k) {
     case 9: return "quest";
     case 10: return "map";
     case 11: return "recipe";
+    case 12: return "weapon_type";
     default: return "?";
     }
 }

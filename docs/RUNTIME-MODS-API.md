@@ -378,6 +378,7 @@ local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/conten
 | --- | --- | --- |
 | `name` | string / locale 表 | 必填；原生名称覆盖（vtable+0xbc AFTER hook，已验证） |
 | `description` | string / locale 表 | 元数据（`mhgu.description(id)`）；原生说明覆盖待 native/后续（见限制） |
+| `type` | string | 可选：所属 `mhgu.weapon_type` ID；继承载体 `kind`、`base_id`/`base_kind`、`model_id`、`icon`/`icon_slot`、默认 `style`、`stats`/`levels`、`layout/size`；显式字段优先，kind 必须等于类型载体 |
 | `kind` / `class` | 7–21 / 0–14 或别名 `gs,ls,hbg,lbg,gl,bow,cb` | 必填其一；`kind = 7 + class`（class 5 保留）；别名仅列已验证项；其余用数字 |
 | `base_id` | 1..65535（默认 1） | 克隆的底装 ID（同 kind）；高层显示/模型/图标以克隆为准 |
 | `data_id` / `piece_id` | 1..65535 | 自定义行号；省略则从 `0x7f00` 自动分配；必须 ≠ base_id |
@@ -394,6 +395,25 @@ local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/conten
 | `locale` | 表 | 文本备选（也可直接写 `{zh=...,en=...}`） |
 
 返回注册项 entry（`entry.id`, `entry.def`, `entry.values.{piece_id,kind,base_id,icon}`, `entry.reg`（finalize 后））。
+
+#### 5.2.1 `mhgu.weapon_type(id, def)`（新武器类型层，run183）
+
+类型是武器之上的一等注册项（参考 super-wzk `WeaponId`/`RegisteredEquipment` 类型层；**载体仍是 GU 的 15 类之一**，完整独立动作/交易/联机引擎仍属后续）：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `name` | string / locale | 必填；类型显示名（如“测试”） |
+| `kind` / `class` | 7–21 / 0–14 / 别名 | 载体 GU 武器类（决定记录布局/动作/模型/基础类别） |
+| `base_id` | 1..65535 | 克隆底装 ID（默认 1） |
+| `icon` / `icon_slot` | string / 128..255 | 类型共享图标；`icon="icon"` → `GUI\\<namespace>\\icon`；类型只占一个私有槽，同类型所有武器共享 descriptor 与 icon_slot |
+| `model_id` / `stats` / `levels` / `layout` / `slot_size` / `size` / `base_kind` | — | 同 weapon，作为类型默认值被武器继承 |
+| `style` | 风格 ID | 类型默认风格；武器省略 `style` 时继承；风格 `kinds` 可写类型 ID（如 `kinds={"mymod:type"}`） |
+| `type_id` | 16..65535 | 可选：全局类型 ID；省略自动从 16 分配（0..15 保留 GU 原生类）；经宿主 `content_claim("weapon_type", id)`/`content_alloc("weapon_type", 16, 0xffff)` 跨模组占号 |
+
+- 同类型武器：`mhgu.weapon("mymod:w1", { type="mymod:type", name="测试", data_id=0x7f71 })`；`weapon{type=...}` 继承类型字段（kind 必须等于类型载体），显式字段优先。`mhgu.style{ kinds={"mymod:type"} }` 按类型 ID 绑定。
+- 示例：`scripts/real/mods/register-test/`（风格/类型/武器全叫 **测试**）与 `evidence/p2/run183-weapon-type-registration.txt`；无头 `test_mhgu_weapon_type`。
+- **WASM 对等**：`content_c.h` 的 `RmWeaponType` + `rm_content_register_weapon_type()`/`rm_content_weapon_type()`/`rm_content_register_weapon_under_type()`（`tests/wasm_weapon_mod.c` 注册 0x20 并挂 0x7f02）；WASM icon 目前仅元数据，图标钩子仍由 Lua/宿主层实现。
+- **重要边界**：注册层提供运行时身份/查找克隆/图标/数值/风格绑定/占号，**不会自动加入 GU 原生菜单**——`加工店→生产武器`（14 原生类别）与 `道具箱→更改风格·狩技`（6 原生风格）尚未注入；下一步见 `P2-HELP-WANTED.md` §1/§2 与 `evidence/p2/run183-weapon-type-registration.txt`（风格菜单 0x748b7c/0x7490fc、工坊类别/目录 0x592fe0/0x593514/0x6f9438…、存档/联机同步）。
 
 #### 5.3 `mhgu.setting(id, def)` / `mhgu.hud(id, def)`
 
@@ -483,7 +503,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1021 checks、leak 941/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1025 checks、leak 945/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 

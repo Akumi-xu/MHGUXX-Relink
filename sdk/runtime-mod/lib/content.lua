@@ -500,8 +500,19 @@ local function icon_make_desc(path)
     st = { desc = d, tex = tex }; ICON.descs[path] = st
     return st
 end
+-- One private icon descriptor state can serve several registered weapons (a weapon_type shares one icon across all its
+-- weapons: the first weapon installs the hooks, later weapons with the same icon path just add their equipment IDs).
+local function icon_state_has(st, id)
+    return st ~= nil and id ~= nil and (st.ids[id] == true or st.id == id)
+end
 local function icon_install(reg, path)
-    local state = { id = reg.id, path = path }
+    local existing = ICON.st[path]
+    if existing then
+        existing.ids = existing.ids or { [existing.id] = true }
+        existing.ids[reg.id] = true
+        return
+    end
+    local state = { id = reg.id, ids = { [reg.id] = true }, path = path }
     ICON.st[path] = state
     if state.installed then return end
     state.installed = true
@@ -519,7 +530,7 @@ local function icon_install(reg, path)
         local panel = rm.call_arg(call, 0)
         local record = rm.call_arg(call, 1)
         local sp = icon_field(panel)
-        if sp ~= 0 and icon_record_id(record) == state.id then
+        if sp ~= 0 and icon_state_has(state, icon_record_id(record)) then
             local st = icon_make_desc(state.path)
             if st then icon_bind(sp, st.desc) end
         else
@@ -532,7 +543,7 @@ local function icon_install(reg, path)
     rm.hook('game.equip.icon_set', rm.AROUND, 0, function(call)
         local panel, group, part, atlas = rm.call_arg(call, 0), rm.call_arg(call, 1), rm.call_arg(call, 2), rm.call_arg(call, 3)
         local p = M.local_player()
-        if atlas == 4 and group == 6 and part == 2 and p and p.id == state.id then
+        if atlas == 4 and group == 6 and part == 2 and p and icon_state_has(state, p.id) then
             local sp = icon_sprite(panel, group, part)
             local st = icon_make_desc(state.path)
             if sp ~= 0 and st and icon_bind(sp, st.desc) then
@@ -547,7 +558,7 @@ local function icon_install(reg, path)
     -- and icon::equipment(ui, group, 1, weapon). These draw the large equipment preview (weapon + armor rows).
     local function bind_ui(ui, group, part)
         local p = M.local_player()
-        if not p or p.id ~= state.id then return end
+        if not p or not icon_state_has(state, p.id) then return end
         local sp = icon_sprite(ui, group, part)
         local st = icon_make_desc(state.path)
         if sp ~= 0 and st then icon_bind(sp, st.desc) end
@@ -561,7 +572,7 @@ local function icon_install(reg, path)
         local record = rm.call_arg(call, 3)
         if record and record >= 0x10000000 and record < 0x80000000 then
             local w = icon_u32(record + 4)
-            if ((w >> 16) & 0xffff) == state.id then
+            if icon_state_has(state, (w >> 16) & 0xffff) then
                 local sp = icon_sprite(rm.call_arg(call, 0), rm.call_arg(call, 1), rm.call_arg(call, 2))
                 local st = icon_make_desc(state.path)
                 if sp ~= 0 and st then icon_bind(sp, st.desc) end
@@ -578,7 +589,7 @@ local function icon_install(reg, path)
         local sp = icon_sprite(view, group, 1)
         local p = M.local_player()
         if sp == 0 then return end
-        if p and p.id == state.id then
+        if p and icon_state_has(state, p.id) then
             local st = icon_make_desc(state.path)
             if st then icon_bind(sp, st.desc) end
         else
@@ -591,11 +602,21 @@ local function icon_install(reg, path)
     end)
     rm.hook(0x746f84, rm.BEFORE, 0, function(call)  -- native crop setter: restore stock sheet when leaving custom
         local p = M.local_player()
-        if p and p.id == state.id then return end  -- keep our bound private descriptor while the custom weapon is shown
+        if p and icon_state_has(state, p.id) then return end  -- keep our bound private descriptor while a custom weapon is shown
         local layout, group, part = rm.call_arg(call, 0), rm.call_arg(call, 1), rm.call_arg(call, 2)
         local sp = icon_sprite_layout(layout, group, part)
         if sp ~= 0 then icon_restore(sp) end
     end)
+end
+
+-- test-only: equipment IDs currently sharing one icon path's private-descriptor state (weapon_type icon sharing).
+function M._icon_state_ids(path)
+    local st = ICON.st[path]
+    if not st then return nil end
+    local ids = {}
+    for id in pairs(st.ids or {}) do ids[#ids + 1] = id end
+    table.sort(ids)
+    return ids
 end
 
 function M.register_weapon(opts)

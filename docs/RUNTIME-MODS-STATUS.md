@@ -9,7 +9,7 @@
 ## 当前状态快照（2026-12-25）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1021 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **941/0**；
+  （LuaJIT + Lua54，**1025 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **945/0**；
   `tools/check_host_symbols.py` **34 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -690,3 +690,16 @@
 - 无头回归：新增 `test_content_icon_record`（`sdk` content 的 `_icon_record_id`：堆 0x7f31→32561、栈 0x6f→111、栈防具 0x42a→1066、零/非法→nil；测试 fake 内存加栈页 0xEFFF0000 映射）。`make test-runtime-mod` **1021 checks / 0 failures**；`make leak-runtime-mod` **941/0**；`make ci` 双后端 1021 + audio 57 + docs 81/0 + rmod_check 0/0 + layering/native-abi 通过。
 - 武器类型/WASM 说明（回应用户）：图标按自定义装备 id 绑定，不按“新武器类型”；当前 `register_weapon`/WASM `rm_content_register_weapon` 都只能挂在 GU 现有 kind 7..21（本次 14=太刀）；全新武器类型（独立 WeaponId/私有图标槽）需 native/Forge 类型注册表，写入 HELP-WANTED §1/§2。WASM 能注册武器（`content_c.h`，0x7f01/0x7f02 测试）但不能独立新类型/高层 style/icon 辅助；图标需 `rm_hook_add` 手动挂绝对地址。
 - 证据：`docs/evidence/p2/run182-ui-icon-detail-replace-fix.txt`、`run182-bug-armor-detail-icon.png`、`run182-bug-replace-custom-candidate-stock-icon.png`、`run182-bug-replace-native-candidate-custom-icon.png`。
+
+## P2 目标轮 39/256：注册机制完善——武器类型层 + 测试/测试/测试（run183）
+
+- 用户要求：“注册机制本来就是为了方便开发……完善一下，然后注册新风格、新武器类型、该类型下新武器，全叫测试”。
+- 实现：
+  - `sdk/runtime-mod/lib/mhgu.lua`：`mhgu.weapon_type(id, def)` 一等类型（name；载体 kind/class、base_id/base_kind、icon/icon_slot、model_id、默认 style、stats/levels、layout/size；`type_id` 16..65535 由宿主新 claim kind `weapon_type`（runtime_mod.c kind 12）全局占号/分配，0..15 保留 GU 原生 14 类）；`mhgu.weapon{type=...}` 继承等价字段（显式覆盖；武器 kind 必须等于类型载体）；`mhgu.style{ kinds = {"<type id>"} }` 可按类型 ID 绑定；`style_allows()` 统一校验 weapon.style / type 默认 style / style.weapons；finalize 日志加 weapon_type 计数；style content_meta kinds 带类型 ID。
+  - `sdk/runtime-mod/lib/content.lua`：`icon_install` 共享状态（`state.ids`，`icon_state_has`）——同 icon path 多武器共用一个私有 descriptor 与一套钩子；类型 icon_slot 只分配一次并继承给武器。
+  - `sdk/runtime-mod/lib/content_c.h`（WASM）：`RmWeaponType` + `rm_content_register_weapon_type`/`rm_content_weapon_type`/`rm_content_register_weapon_under_type`；`tests/wasm_weapon_mod.c` 注册类型 0x20（测试，kind 7/base 2）并把 0x7f02 挂在类型下，hit2 通过。限制：WASM 类型 icon 仅元数据，图标钩子/descriptor 仍由 Lua 侧/宿主后续统一。
+  - 测试/示例：`scripts/real/mods/register-test/`：风格 测试（base valor、kinds={"registertest:type"}、art_slots=2、on_equip 日志）；类型 测试（class ls、base_id 0x67、icon GUI\registertest\icon、icon_slot 220、默认 style 测试、默认 stats 777/88/25/2/135/10）；武器 测试（type=类型、data_id 0x7f71、obtain.box lvl3）。
+  - 无头：`test_mhgu_weapon_type`（`registry-type`）断言 `测试|测试|testreg:type|16|14|0x67|0x7f71|GUI\testreg\icon|200|200|testreg:style|testreg:style|5|true|2|2`（含共享 icon ids=2）；**1025 checks/0 failures** 双后端、leak **945/0**（见下）。
+- 实机（Linux run183；真实存档副本 + 0x7f71 patch；mods 仅 register-test；`QUICKHUNT=town`）：`weapon_type registertest:type (type_id=16, carrier kind=14, base_id=103, icon=GUI\registertest\icon)`、`finalized: 1 weapon(s), 1 weapon_type(s), 1 style(s)`、`cloned base weapon kind=14 -> mod id 0x7f71`、`local piece from save kind=14 id=0x7f71`、`style registertest:style activated ... base style 0 -> 5`、`style 测试 equipped`；截图 `evidence/p2/run183-weapon-type-test.png`；log 存 `.work/wtype-test/run/log-final.txt`。
+- **用户实机反馈的边界（如实记录）**：加工店→生产武器只有原版 14 类、道具箱→更改风格·狩技只有原版 6 风格，看不到“测试”。原因：本轮完成的是**注册/运行时身份**层（lookup 克隆、名称/数值/图标绑定、类型/style 元数据与占号、装备时 base 风格应用），未注入 GU 原生菜单：① 更改风格列表是 GU 6 条原生记录+8 行控件（需按 super-wzk `weapon/style/menu.rs`：0x548b7c open/0x5490fc update/0x557d78/0x54edec/0x54ee34/0x557d90/0x5c5500/0x5c55b0/0x637958/0x561270 注入自定义风格行、选择/应用/保存 style_id）；② 生产武器是 GU 14 类类别行 + 原生生产目录（需按 `weapon/trade/menu.rs`+`native.rs`：0x592fe0/0x593514 类别、0x6f2b30 open_smith、0x6f9438/0x6f53e4/0x6f8648/0x6f9b18 目录/行/详情、提交/素材等）；③ 自定义 style_id/type_id 的存档/联机同步（super-wzk profile/multiplayer）亦未接入。文档 HELP-WANTED §1/§2 与 evidence run183 已把“注册层可用 ≠ 原生菜单已显示”和下一步写清。
+- 测试计数更新：1021→1025 checks、941→945 leak（新增 `test_mhgu_weapon_type` +4 checks；`test_content_icon_record` 已在 run182）。

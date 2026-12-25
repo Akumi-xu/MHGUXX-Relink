@@ -31,6 +31,7 @@ local M = {
 
 local KINDS = {
     weapon = { required = { "name" } },
+    weapon_type = { required = { "name" } },
     style = { required = { "name" } },
     setting = { required = { "type" } },
     hud = { required = { "draw" } },
@@ -52,8 +53,8 @@ local METADATA_AUTO_RANGE = { 0x7000, 0x7fff }
 M.registry = registry
 
 local finalized = false
-local pending = { styles = {}, weapons = {}, settings = {}, huds = {}, extras = {} }
-local style_by_id, weapon_by_piece, weapon_by_id = {}, {}, {}
+local pending = { types = {}, styles = {}, weapons = {}, settings = {}, huds = {}, extras = {} }
+local type_by_id, style_by_id, weapon_by_piece, weapon_by_id = {}, {}, {}, {}
 local hooks_installed = false
 local frame_hook, hit_hook
 local damage_hook, settle_hook, art_capacity_hook, art_compat_hook, art_ready_hook
@@ -138,8 +139,8 @@ local function check_kind_value(entry, v, field)
     return nil
 end
 
-local function resolve_kind(entry)
-    local def = entry.def
+local function resolve_kind(entry, def)
+    def = def or entry.def
     local kind
     if def.kind ~= nil then kind = check_kind_value(entry, def.kind, "kind")
     elseif def.class ~= nil then
@@ -192,11 +193,13 @@ local function add(kind, id, def, list)
 end
 
 function M.weapon(id, def) return add("weapon", id, def, pending.weapons) end
+function M.weapon_type(id, def) return add("weapon_type", id, def, pending.types) end
 function M.style(id, def) return add("style", id, def, pending.styles) end
 function M.setting(id, def) return add("setting", id, def, pending.settings) end
 function M.hud(id, def) return add("hud", id, def, pending.huds) end
 function M.define(kind, id, def)
     if kind == "weapon" then return M.weapon(id, def) end
+    if kind == "weapon_type" then return M.weapon_type(id, def) end
     if kind == "style" then return M.style(id, def) end
     if kind == "setting" then return M.setting(id, def) end
     if kind == "hud" then return M.hud(id, def) end
@@ -222,12 +225,23 @@ local STYLE_FIELDS = {
     on_damage = true, on_settle = true,
 }
 local WEAPON_FIELDS = {
-    name = true, description = true, kind = true, class = true, base_id = true, base_kind = true, data_id = true,
+    name = true, description = true, type = true, kind = true, class = true, base_id = true, base_kind = true, data_id = true,
     piece_id = true, levels = true, stats = true, icon = true, model_id = true, patches = true, layout = true,
     slot_size = true, size = true, style = true, obtain = true, locale = true, rarity = true, price = true,
     sort_id = true, element = true, element2 = true, slots = true, max_level = true, notes = true, hooks = true,
     icon_slot = true,
 }
+-- A weapon type is the first-class registration layer above weapons (super-wzk Weapon::id style): it owns the
+-- carrier GU kind/class, base weapon, shared icon (one private descriptor for every weapon under the type), optional
+-- model_id/default style/default stats, and a global numeric type_id (16..65535, GU 0..15 reserved for native types).
+-- Weapons reference it with `type = "<mod>:<id>"` and inherit kind/base_id/icon/icon_slot/model_id/style/stats/levels.
+local WEAPON_TYPE_FIELDS = {
+    name = true, description = true, kind = true, class = true, base_id = true, base_kind = true, icon = true,
+    icon_slot = true, model_id = true, stats = true, levels = true, layout = true, slot_size = true, size = true,
+    style = true, type_id = true, locale = true, rarity = true, price = true, sort_id = true, element = true,
+    element2 = true, slots = true, max_level = true, notes = true,
+}
+
 local SETTING_FIELDS = {
     type = true, page = true, key = true, label = true, help = true, default = true, min = true, max = true,
     step = true, choices = true, fn = true, label_key = true, help_key = true,
@@ -243,6 +257,54 @@ local function check_materials(entry, list, what)
             if m.qty ~= nil and (not is_num(m.qty) or m.qty < 1) then perr("%s: %s[%d].qty must be >= 1", entry.id, what, i) end
         end
     end
+end
+
+local function validate_type(entry)
+    local def = entry.def
+    check_fields("weapon_type", entry, WEAPON_TYPE_FIELDS)
+    check_text_field(entry, "name", true)
+    check_text_field(entry, "description", false)
+    local kind = resolve_kind(entry, def)
+    if not kind then return end
+    local base_id = 1
+    if def.base_id ~= nil then
+        if not is_num(def.base_id) then perr("%s: base_id must be a number 0..65535", entry.id)
+        else
+            base_id = math.floor(def.base_id)
+            if base_id < 0 or base_id > 0xffff then perr("%s: base_id %d outside 0..65535", entry.id, base_id) end
+        end
+    end
+    entry.values.base_id = base_id
+    local base_kind = kind
+    if def.base_kind ~= nil then base_kind = check_kind_value(entry, def.base_kind, "base_kind") or kind end
+    entry.values.base_kind = base_kind
+    if def.icon ~= nil then
+        local p = normalize_icon(entry.namespace, def.icon)
+        if not p then perr("%s: invalid icon path %s", entry.id, tostring(def.icon)) else entry.values.icon = p end
+    end
+    if def.icon_slot ~= nil then
+        if not is_num(def.icon_slot) or def.icon_slot < 128 or def.icon_slot > 255 then
+            perr("%s: icon_slot must be 128..255 (private 64x64 TEX slots)", entry.id)
+        else entry.values.want_icon_slot = math.floor(def.icon_slot) end
+    end
+    if def.type_id ~= nil then
+        if not is_num(def.type_id) or def.type_id < 16 or def.type_id > 0xffff then
+            perr("%s: type_id must be 16..65535 (0..15 are GU native weapon types; custom types start at 16)", entry.id)
+        else entry.values.want_type_id = math.floor(def.type_id) end
+    end
+    if def.model_id ~= nil then
+        if not is_num(def.model_id) or def.model_id < 0 or def.model_id > 0xffff then perr("%s: model_id must be 0..65535", entry.id) end
+    end
+    if def.layout ~= nil and def.layout ~= "auto" and def.layout ~= "direct" and def.layout ~= "slot" then
+        perr("%s: layout must be 'auto', 'direct' or 'slot'", entry.id)
+    end
+    if def.stats ~= nil and def.levels ~= nil then perr("%s: use either stats (one row repeated) or levels (explicit rows), not both", entry.id) end
+    if def.stats ~= nil then check_stat_row(entry, def.stats, "stats") end
+    if def.levels ~= nil then
+        if not is_table(def.levels) or #def.levels == 0 then perr("%s: levels must be a non-empty array", entry.id)
+        else for i, row in ipairs(def.levels) do check_stat_row(entry, row, "levels[" .. i .. "]") end end
+    end
+    entry.values.style_ref = def.style
 end
 
 local function validate_style(entry)
@@ -280,17 +342,24 @@ local function validate_style(entry)
         entry.values.base_index = base
     end
     entry.values.apply_style = def.apply ~= false and entry.values.base_index ~= nil
-    local kinds = {}
+    local kinds, type_kinds = {}, {}
     if def.kinds ~= nil then
-        if not is_table(def.kinds) then perr("%s: kinds must be an array of weapon kinds/aliases", entry.id)
+        if not is_table(def.kinds) then perr("%s: kinds must be an array of weapon kinds/aliases or weapon_type IDs", entry.id)
         else
             for _, v in ipairs(def.kinds) do
-                local k = check_kind_value(entry, v, "kinds")
-                if k then kinds[#kinds + 1] = k end
+                if is_str(v) and type_by_id[v] then
+                    -- A style can be bound to a registered weapon_type ID (allows new types even when they share a
+                    -- carrier GU kind with other weapons; the type's own carrier kind is separate from the style list).
+                    type_kinds[v] = true
+                else
+                    local k = check_kind_value(entry, v, "kinds")
+                    if k then kinds[#kinds + 1] = k end
+                end
             end
         end
     end
     entry.values.kinds = kinds
+    entry.values.type_kinds = type_kinds
     if def.weapons ~= nil then
         if not is_table(def.weapons) then perr("%s: weapons must be an array of weapon IDs", entry.id)
         else
@@ -348,12 +417,38 @@ local function validate_style(entry)
 end
 
 local function validate_weapon(entry)
-    local def = entry.def
+    local raw = entry.def
     check_fields("weapon", entry, WEAPON_FIELDS)
     check_text_field(entry, "name", true)
     check_text_field(entry, "description", false)
-    local kind = resolve_kind(entry)
+    local def, te = raw, nil
+    if raw.type ~= nil then
+        if not is_str(raw.type) then perr("%s: type must be a weapon_type ID string", entry.id); return end
+        te = type_by_id[raw.type]
+        if not te then perr("%s: weapon_type '%s' is not registered (define it before/with this mod)", entry.id, raw.type); return end
+        entry.values.type_ref = raw.type
+        entry.values.type_id = te.values.type_id
+        entry.values.type_name = text(te.def.name)
+        -- Inherit the type's carrier/base/icon/model/default style/stats; explicit weapon fields win.
+        local merged = {}
+        for k, v in pairs(raw) do merged[k] = v end
+        if merged.kind == nil and merged.class == nil then merged.kind = te.values.kind end
+        for _, f in ipairs({ "base_id", "base_kind", "model_id", "layout", "slot_size", "size", "style", "stats", "levels" }) do
+            if merged[f] == nil then
+                if f == "base_id" then merged[f] = te.def.base_id or 1
+                elseif f == "base_kind" then merged[f] = te.values.base_kind
+                else merged[f] = te.def[f] end
+            end
+        end
+        def = merged
+    end
+    local kind = resolve_kind(entry, def)
     if not kind then return end
+    if te and kind ~= te.values.kind then
+        perr("%s: weapon kind %d does not match weapon_type '%s' carrier kind %d", entry.id, kind, raw.type, te.values.kind)
+        return
+    end
+    entry.values.style_ref = def.style
     local base_id = 1
     if def.base_id ~= nil then
         if not is_num(def.base_id) then perr("%s: base_id must be a number 0..65535", entry.id)
@@ -380,14 +475,20 @@ local function validate_weapon(entry)
     end
     entry.values.want_id = want_id
     if want_id ~= nil and not host_ids then entry.values.piece_id = registry:alloc_numeric("weapon_piece", M.WEAPON_ID_RANGE[1], M.WEAPON_ID_RANGE[2], want_id) end
-    if def.icon ~= nil then
-        local p = normalize_icon(entry.namespace, def.icon)
-        if not p then perr("%s: invalid icon path %s", entry.id, tostring(def.icon)) else entry.values.icon = p end
+    if raw.icon ~= nil then
+        local p = normalize_icon(entry.namespace, raw.icon)
+        if not p then perr("%s: invalid icon path %s", entry.id, tostring(raw.icon)) else entry.values.icon = p end
+    elseif te and te.values.icon ~= nil then
+        entry.values.icon = te.values.icon
+        entry.values.icon_from_type = true
     end
-    if def.icon_slot ~= nil then
-        if not is_num(def.icon_slot) or def.icon_slot < 128 or def.icon_slot > 255 then
+    if raw.icon_slot ~= nil then
+        if not is_num(raw.icon_slot) or raw.icon_slot < 128 or raw.icon_slot > 255 then
             perr("%s: icon_slot must be 128..255 (private 64x64 TEX slots)", entry.id)
-        else entry.values.want_icon_slot = math.floor(def.icon_slot) end
+        else entry.values.want_icon_slot = math.floor(raw.icon_slot) end
+    elseif te and te.values.icon_slot ~= nil and raw.icon == nil then
+        entry.values.icon_slot = te.values.icon_slot
+        entry.values.icon_slot_from_type = true
     end
     if def.model_id ~= nil then
         if not is_num(def.model_id) or def.model_id < 0 or def.model_id > 0xffff then perr("%s: model_id must be 0..65535", entry.id) end
@@ -443,6 +544,18 @@ local function validate_weapon(entry)
             end
         end
     end
+end
+
+-- Does a style accept a weapon entry? A style with no kinds accepts all; otherwise match either the GU kind or the
+-- weapon's registered weapon_type ID. Shared by finalize validation and apply_weapons.
+local function style_allows(style_entry, weapon_entry)
+    local sv, wv = style_entry.values, weapon_entry.values
+    local has = (#sv.kinds > 0) or (sv.type_kinds ~= nil and next(sv.type_kinds) ~= nil)
+    if not has then return true end
+    for _, k in ipairs(sv.kinds) do if k == wv.kind then return true end end
+    local tref = wv.type_ref or (weapon_entry.kind == "weapon_type" and weapon_entry.id or nil)
+    if tref and sv.type_kinds and sv.type_kinds[tref] then return true end
+    return false
 end
 
 local function validate_setting(entry)
@@ -582,6 +695,40 @@ local function pcall_cb(tag, fn, ...)
     return ok
 end
 
+local function apply_types()
+    for _, entry in ipairs(pending.types) do
+        local v = entry.values
+        if host_ids then
+            if v.want_type_id ~= nil then
+                local ok, err = claim_id("weapon_type", v.want_type_id)
+                if not ok then error(string.format("%s: type_id %d: %s", entry.id, v.want_type_id, tostring(err)), 0) end
+                v.type_id = v.want_type_id
+            else
+                local tid, err = alloc_id("weapon_type", 16, 0xffff)
+                if not tid then error(string.format("%s: cannot allocate weapon_type id: %s", entry.id, tostring(err)), 0) end
+                v.type_id = tid
+            end
+        else
+            v.type_id = v.want_type_id or registry:alloc_numeric("weapon_type", 16, 0xffff)
+        end
+        if v.icon_slot == nil and (v.icon ~= nil or v.want_icon_slot ~= nil) then
+            if v.want_icon_slot ~= nil then
+                if host_ids then
+                    local ok, cerr = claim_id("icon_slot", v.want_icon_slot)
+                    if not ok then error(string.format("%s: icon_slot %d: %s", entry.id, v.want_icon_slot, tostring(cerr)), 0) end
+                    v.icon_slot = v.want_icon_slot
+                else v.icon_slot = registry:alloc_numeric("icon_slot", 128, 255, v.want_icon_slot) end
+            else
+                local slot, err = alloc_id("icon_slot", 128, 255)
+                if not slot then error(string.format("%s: cannot allocate icon slot: %s", entry.id, tostring(err)), 0) end
+                v.icon_slot = slot
+            end
+        end
+        rm.log("info", string.format("mhgu: weapon_type %s (type_id=%d, carrier kind=%d, base_id=%d%s)", entry.id,
+            v.type_id, v.kind, v.base_id, v.icon and (", icon=" .. v.icon) or ""))
+    end
+end
+
 local function apply_styles()
     for _, entry in ipairs(pending.styles) do
         local def = entry.def
@@ -652,7 +799,11 @@ local function apply_weapons()
         elseif v.piece_id == nil then
             v.piece_id = alloc_id("weapon_piece", M.WEAPON_ID_RANGE[1], M.WEAPON_ID_RANGE[2])
         end
-        if v.icon ~= nil or v.want_icon_slot ~= nil then
+        -- Icons inherited from a weapon_type share the type's private icon slot (allocated in apply_types).
+        if v.icon_slot == nil and v.icon_from_type and v.type_ref and type_by_id[v.type_ref] then
+            v.icon_slot = type_by_id[v.type_ref].values.icon_slot
+        end
+        if v.icon_slot == nil and (v.icon ~= nil or v.want_icon_slot ~= nil) then
             local slot, err
             if v.want_icon_slot ~= nil then
                 if host_ids then
@@ -666,17 +817,16 @@ local function apply_weapons()
             end
             v.icon_slot = slot
         end
-        local sref = def.style
+        local sref = v.style_ref
         local style_entry
         if sref ~= nil then
             if not is_str(sref) then perr("%s: style must be a style ID string", entry.id)
             else
                 style_entry = style_by_id[sref]
                 if not style_entry then perr("%s: style '%s' is not registered (define it before/with this mod)", entry.id, sref)
-                elseif #style_entry.values.kinds > 0 then
-                    local ok = false
-                    for _, k in ipairs(style_entry.values.kinds) do if k == v.kind then ok = true end end
-                    if not ok then perr("%s: style '%s' only supports kinds [%s], weapon kind is %d", entry.id, sref, table.concat(style_entry.values.kinds, ","), v.kind) end
+                elseif not style_allows(style_entry, entry) then
+                    perr("%s: style '%s' does not allow this weapon (kind %d%s)", entry.id, sref, v.kind,
+                        v.type_ref and (", type " .. v.type_ref) or "")
                 end
             end
         end
@@ -927,6 +1077,7 @@ local function export_content_meta()
             end
             local kinds = {}
             for _, k in ipairs(v.kinds or {}) do kinds[#kinds + 1] = tostring(k) end
+            for tk in pairs(v.type_kinds or {}) do kinds[#kinds + 1] = json_str(tk) end
             local meta = string.format(
                 '{"id":%s,"name":%s,"style_id":%d,"base":%s,"art_slots":%s,"arts":[%s],"kinds":[%s],"custom":false}',
                 json_str(entry.id), json_str(text(entry.def.name)), v.style_id,
@@ -1156,21 +1307,31 @@ function M.finalize()
     run("validate", function()
         registry:resolve({
             function()
+                for _, e in ipairs(pending.types) do validate_type(e); type_by_id[e.id] = e end
                 for _, e in ipairs(pending.styles) do validate_style(e) end
                 for _, e in ipairs(pending.weapons) do validate_weapon(e) end
-                -- Cross-reference: every weapon's style must exist (and be kind-compatible).
-                local weapon_ids = {}
-                for _, e in ipairs(pending.weapons) do weapon_ids[e.id] = e end
-                for _, e in ipairs(pending.weapons) do
-                    local sref = e.def.style
+                -- Cross-reference: a weapon_type's default style must exist and allow its carrier kind.
+                for _, e in ipairs(pending.types) do
+                    local sref = e.values.style_ref
                     if sref ~= nil then
                         local s = nil
                         for _, se in ipairs(pending.styles) do if se.id == sref then s = se end end
                         if not s then perr("%s: style '%s' is not registered", e.id, tostring(sref))
-                        elseif #s.values.kinds > 0 then
-                            local ok = false
-                            for _, k in ipairs(s.values.kinds) do if k == e.values.kind then ok = true end end
-                            if not ok then perr("%s: style '%s' supports kinds [%s], weapon kind is %d", e.id, sref, table.concat(s.values.kinds, ","), e.values.kind) end
+                        elseif not style_allows(s, e) then perr("%s: style '%s' does not allow weapon_type (kind %d)", e.id, sref, e.values.kind) end
+                    end
+                end
+                -- Cross-reference: every weapon's style must exist (and be kind/type-compatible).
+                local weapon_ids = {}
+                for _, e in ipairs(pending.weapons) do weapon_ids[e.id] = e end
+                for _, e in ipairs(pending.weapons) do
+                    local sref = e.values.style_ref
+                    if sref ~= nil then
+                        local s = nil
+                        for _, se in ipairs(pending.styles) do if se.id == sref then s = se end end
+                        if not s then perr("%s: style '%s' is not registered", e.id, tostring(sref))
+                        elseif not style_allows(s, e) then
+                            perr("%s: style '%s' does not allow this weapon (kind %d%s)", e.id, sref, e.values.kind,
+                                e.values.type_ref and (", type " .. e.values.type_ref) or "")
                         end
                     end
                 end
@@ -1178,12 +1339,10 @@ function M.finalize()
                     for wid in pairs(s.values.weapons or {}) do
                         local we = weapon_ids[wid]
                         if not we then perr("%s: style.weapons references unknown weapon '%s'", s.id, tostring(wid))
-                        elseif we.def.style ~= nil and we.def.style ~= s.id then
-                            perr("%s: style.weapons lists '%s', which declares style '%s'", s.id, wid, we.def.style)
-                        elseif #s.values.kinds > 0 then
-                            local ok = false
-                            for _, k in ipairs(s.values.kinds) do if k == we.values.kind then ok = true end end
-                            if not ok then perr("%s: style.weapons includes '%s' (kind %d) but style kinds are [%s]", s.id, wid, we.values.kind, table.concat(s.values.kinds, ",")) end
+                        elseif (we.values.style_ref or we.def.style) ~= nil and we.values.style_ref ~= s.id then
+                            perr("%s: style.weapons lists '%s', which declares style '%s'", s.id, wid, tostring(we.values.style_ref))
+                        elseif not style_allows(s, we) then
+                            perr("%s: style.weapons includes '%s' (kind %d) but style kinds are [%s]", s.id, wid, we.values.kind, table.concat(s.values.kinds, ","))
                         end
                     end
                 end
@@ -1220,6 +1379,7 @@ function M.finalize()
             end,
         })
     end)
+    run("apply-types", apply_types)
     run("apply-styles", apply_styles)
     run("apply-weapons", apply_weapons)
     run("apply-settings", apply_settings)
@@ -1231,8 +1391,8 @@ function M.finalize()
     run("install-hooks", install_runtime_hooks)
     registry:run_ready()
     finalized = true
-    rm.log("info", string.format("mhgu: finalized: %d weapon(s), %d style(s), %d setting(s), %d hud(s), %d metadata entries",
-        #pending.weapons, #pending.styles, #pending.settings, #pending.huds, #pending.extras))
+    rm.log("info", string.format("mhgu: finalized: %d weapon(s), %d weapon_type(s), %d style(s), %d setting(s), %d hud(s), %d metadata entries",
+        #pending.weapons, #pending.types, #pending.styles, #pending.settings, #pending.huds, #pending.extras))
     return M
 end
 

@@ -1,0 +1,47 @@
+run183：新武器类型/风格/武器注册层（测试/测试/测试）+ 实机加载（2026-12-26）
+
+== 目标（用户要求）==
+“我们的注册机制本来就是为了方便开发做的……你完善一下吧，做完之后，你尝试注册一个新的风格，还有新的武器类型，然后在新的武器类型下面注册一个新的武器，新的风格叫测试、新的武器类型也叫测试、新的武器也叫测试。”
+
+== 已实现（本轮）==
+1. **新武器类型注册 `mhgu.weapon_type(id, def)`**（`sdk/runtime-mod/lib/mhgu.lua`）：
+   - 类型是一等注册项：`name`、载体 `kind`/`class`、`base_id`、`icon`/`icon_slot`、`model_id`、默认 `style`、默认 `stats`/`levels`、`layout/size` 等。
+   - **全局类型数字 ID `type_id`**：`0..15` 保留给 GU 原生 14 类（super-wzk `WeaponId::FIRST_CUSTOM=16` 同约定），自定义从 `16..65535`；经宿主新增 `content_claim("weapon_type", id)` / `content_alloc("weapon_type", 16, 0xffff)` 跨模组分配/防冲突（`runtime/runtime_mod.c` 新增 claim kind 12）。`type_id` 随 `content_meta` 可扩展；本次未写类型 meta。
+   - `mhgu.weapon(id, { type = "<mod>:<type>" })` 继承类型的载体 kind、`base_id`、`base_kind`、`model_id`、`icon`/`icon_slot`、默认 `style`、`stats`/`levels`、`layout` 等；显式字段优先；武器 kind 必须等于类型载体 kind。
+   - **同类型多武器共享图标**：`content.lua` 的 `icon_install` 改为按 icon path 合并多个 equipment id 的共享状态（`state.ids`；`icon_state_has` 替换所有 `state.id` 比较）；类型只占一个私有图标槽（`icon_slot`），同类型武器继承该槽，不重复分配/不重复装钩子。
+   - **风格按武器类型绑定**：`mhgu.style{ kinds = { "<mod>:<type>" } }` 接受已注册 weapon_type ID（与 GU kind/alias 并存）；`style_allows()` 同时按 kind 或 type ID 判定，用于 weapon.style、type 默认 style、style.weapons 校验/绑定。
+   - `M.weapon_type`/`M.define("weapon_type", ...)`/`mhgu.get("weapon_type", id)`；finalize 日志增加 `N weapon_type(s)`。
+2. **WASM 对等类型 API**（`sdk/runtime-mod/lib/content_c.h`）：
+   - `RmWeaponType { id(16..65535), kind(7..21), base_id, name, icon }` + `rm_content_register_weapon_type()` / `rm_content_weapon_type()`；
+   - `rm_content_register_weapon_under_type(c, type_id, id, base_id, patches, n, size)`：武器继承类型 kind/base_id（显式 base_id 可覆盖）；
+   - `tests/wasm_weapon_mod.c` 改为注册类型 `0x20`（kind 7/base 2/name 测试）并把 `0x7f02` 挂在类型下，并校验类型查询；无头 `wasm-weapon` 仍通过（hit2=0xcafebabe）。
+   - 限制：WASM 的 icon 目前只有类型元数据（`icon` 字段）；图标 descriptor/钩子仍是 Lua `content.lua` 全量实现，WASM 若需图标覆盖需 `rm_hook_add` 手动挂地址（宿主侧统一图标/类型引擎列为后续）。
+3. **用户要求的测试注册**（`scripts/real/mods/register-test/`）：
+   - 风格 `测试`：`base="valor"`（5）、`kinds={"registertest:type"}`、`art_slots=2`、`on_equip` 日志。
+   - 武器类型 `测试`：`class="ls"`（载体 kind=14）、`base_id=0x67`、`icon="icon"`（`GUI\registertest\icon`，`icon_slot=220`）、默认 `style="registertest:style"`、默认 stats（attack 777/defense 88/affinity 25/slots 2/kire 135/10）。
+   - 武器 `测试`：`type="registertest:type"`、`data_id=0x7f71`（32625）、`obtain.box` level 3；继承 kind/base_id/icon/icon_slot/style/stats。
+4. **无头回归** `test_mhgu_weapon_type`（`registry-type` fixture）：断言 `测试|测试|testreg:type|16|14|0x67|0x7f71|GUI\testreg\icon|200|200|testreg:style|testreg:style|5|true|2|2`
+   （风格名/武器名/type_ref/type_id=16/载体 kind=14/base_id=0x67/piece=0x7f71/共享图标路径/类型槽=200/武器槽=200/类型默认风格与继承风格/base=valor(5)/type_kinds 命中/共享图标 ids 数=2/两武器均标记 icon_from_type）。
+   `tests/test_runtime_mod.c` 新增 fake stack page 后：**1025 checks / 0 failures**（LuaJIT+Lua54）；leak **945/0**。
+
+== 实机验证（Linux，run183）==
+- 存档副本 `.work/wtype-test/save`（真实存档副本，经 `save_custom_weapon.py --manifest register-test/data/obtain.json` 把当前武器/箱内条目改为 0x7f71；**未改真实存档**）；mods 仅 `register-test`。
+- 启动 `MHGU_QUICKHUNT=town`，日志（`log-final.txt`）：
+  - `[rm:register-test] mhgu: weapon_type registertest:type (type_id=16, carrier kind=14, base_id=103, icon=GUI\registertest\icon)`
+  - `mhgu: content meta set for weapon_piece 0x7f71`；`style_id 10`；`wrote obtain manifest...`
+  - `mhgu: finalized: 1 weapon(s), 1 weapon_type(s), 1 style(s), 0 setting(s), 0 hud(s), 0 metadata entries`
+  - `[rm] loaded register-test (注册测试：测试风格 / 测试武器类型 / 测试武器 1.0.0) kind=lua`
+  - `content: cloned base weapon kind=14 -> mod id 0x7f71 layout=direct data=...`
+  - `register-test: local piece from save kind=14 id=0x7f71 style=0`
+  - `mhgu: style registertest:style activated on weapon registertest:weapon (record=... base style 0 -> 5)`
+  - `register-test: style 测试 equipped on weapon=registertest:weapon`
+- 截图 `run183-weapon-type-test.png`（据点，武器模型/角色加载；**未做装备箱/工坊菜单 UI 截图**——见下）。
+
+== 重要边界：原生菜单尚未接入（用户反馈）==
+用户实机发现：**加工店→生产武器 只有原版 14 种武器类型；道具箱→更改风格·狩技 只有原版 6 种风格**，看不到“测试”。
+这是当前注册层的真实边界，不是 bug：
+- **风格菜单**：`更改风格·狩技` 的画面上是 GU 自带的 6 条原生风格记录（0..5）+ 8 行控件；`mhgu.style` 只是给自定义 style_id(10..65535) 分配号、绑定武器/类型、装备时把 **base 风格字节 0..5** 写进 hunter record（本次 base=valor=5），并挂 art_slots/arts/命令/回调；**没有改动 GU 风格选择列表**。要显示“测试”，需按 super-wzk `weapon/style/menu.rs` 注入：open 0x548b7c / update 0x5490fc（abs 0x748b7c/0x7490fc）、cursor/list 控件（0x557d78/0x54edec/0x54ee34/0x557d90/0x5c5500/0x5c55b0）、行/标题（0x637958/0x561270）以及选择/确认/保存自定义 style_id、手册/狩技页等。
+- **工坊/生产菜单**：`加工店` 的“生产武器”是 GU 原生 14 个武器类别行 + 原生生产目录/配方表；注册层只做 `game.equip.lookup` 克隆/名称/图标/数值，**没有向商店/工房目录注入自定义类型/武器/配方**，所以 14 类里没有“测试”，也没有“测试”的可生产行。需按 super-wzk `weapon/trade/menu.rs`+`native.rs` 注入类别行（0x592fe0 类别绘制、0x593514 翻页、0x6f2b30 open_smith、0x6f9438/0x6f53e4/0x6f8648/0x6f9b18 生产目录/行/详情、提交 0x6fac… 等），以及按类型 ID 的目录/价格/素材/生产写入。
+- 另：**保存/联机** 自定义 type_id/style_id（非 0..5）与存档/网络同步属于 super-wzk `profile`/`multiplayer` 一部分，也尚未接入；当前 style_id 只在 host/内存元数据与绑定关系里生效。
+
+下一轮建议顺序（需要原生菜单注入，较大）：① 风格列表注入（让“测试”出现在更改风格·狩技并可选中/应用，保存 style_id）；② 工坊生产：至少把“测试”类型/武器作为新类别+可生产行显示（只读展示），再接素材/金额/确认；③ native/Forge 独立类型完整引擎（自定义动作/模型/交易/联机，参考 super-wzk `equipment/wide.rs`/`WeaponId`）。本文件如实记录：**类型/风格/武器注册层已可用并通过无头+实机加载；不等于已出现在原生 UI 列表**。

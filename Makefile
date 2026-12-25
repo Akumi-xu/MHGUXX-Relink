@@ -459,6 +459,7 @@ bench-hooks-game:
 # Valgrind leak summary on the headless suite (WASM skipped: WAMR interp is not valgrind-decodable; native/Lua paths run).
 .PHONY: leak-runtime-mod
 leak-runtime-mod: test-runtime-mod
+	@rm -rf $(O)/runtime-mod-test/mods/lim-mod-*  # test_limits leftovers would push the UI-row fixture past 1024 on the valgrind rerun
 	RM_TEST_SKIP_WASM=1 valgrind --leak-check=summary --show-leak-kinds=definite --errors-for-leak-kinds=definite --error-exitcode=1 $(O)/runtime-mod-test/test-runtime-mod $(O)/runtime-mod-test/mods
 
 .PHONY: bench-runtime-mod

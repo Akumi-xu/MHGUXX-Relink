@@ -867,6 +867,19 @@ static const char *LUA_MHGU_REGISTRY =
     "local p = content.local_player(); if p == nil then error('no fake local player') end\n"
     "rm.notify('regtest', string.format('ok w=%d s=%d style=%d id=0x%x audio=%d sid=%d', #mhgu.entries('weapon'), #mhgu.entries('style'), s.values.base_index, e.values.piece_id, #mhgu.entries('audio'), s.values.style_id))\n";
 
+static const char *LUA_MHGU_WEAPON_TYPE =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "local content = mhgu.content\n"
+    "mhgu.style('testreg:style', { name='测试', base='valor', kinds={'testreg:type'}, art_slots=2 })\n"
+    "mhgu.weapon_type('testreg:type', { name='测试', class='ls', base_id=0x67, icon='icon', icon_slot=200, style='testreg:style',\n"
+    "  stats={attack=777, defense=88, affinity=25, slots=2, kire_type=135, kire_level=10} })\n"
+    "mhgu.weapon('testreg:weapon', { type='testreg:type', name='测试', data_id=0x7f71 })\n"
+    "mhgu.weapon('testreg:weapon2', { type='testreg:type', name='测试二号', data_id=0x7f72 })\n"
+    "mhgu.finalize()\n"
+    "local te = mhgu.get('weapon_type','testreg:type'); local we = mhgu.get('weapon','testreg:weapon'); local w2 = mhgu.get('weapon','testreg:weapon2'); local se = mhgu.get('style','testreg:style')\n"
+    "local ids = content._icon_state_ids('GUI' .. string.char(92) .. 'testreg' .. string.char(92) .. 'icon') or {}\n"
+    "rm.notify('wtype', string.format('%s|%s|%s|%d|%d|0x%x|0x%x|%s|%d|%d|%s|%s|%d|%s|%d|%d', te.def.name, we.def.name, we.values.type_ref, te.values.type_id, we.values.kind, we.values.base_id, we.values.piece_id, we.values.icon or '?', we.values.icon_slot or 0, w2.values.icon_slot or 0, we.values.style_ref or '?', w2.values.style_ref or '?', se.values.base_index, tostring(se.values.type_kinds['testreg:type']), #ids, (we.values.icon_from_type and 1 or 0) + (w2.values.icon_from_type and 1 or 0)))\n";
+
 static const char *LUA_REG_ID_A =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('id-a:blade', {name='A', kind=7, data_id=0x7f40, icon='icon'})\n"
@@ -2733,6 +2746,21 @@ static void test_mhgu_registry(void) {
     stop();
 }
 
+static void test_mhgu_weapon_type(void) {
+    printf("\n== mhgu weapon_type: new type + style + weapon under type all named 测试; icon/kind/base/style inheritance ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *ids[] = {"registry-type"};
+    start(ids, 1);
+    printf("weapon_type: loaded=%d failed=%d err=%s notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wtype"));
+    CHECK(!strcmp(g_notice_text, "测试|测试|testreg:type|16|14|0x67|0x7f71|GUI\\testreg\\icon|200|200|testreg:style|testreg:style|5|true|2|2"));
+    CHECK(runtime_mods_error_count("registry-type") == 0);
+    stop();
+}
+
 static void test_mhgu_content_ids(void) {
     printf("\n== mhgu global content IDs: cross-mod piece/icon claims, conflict error, auto allocation, release ==\n");
     setup_fake_player();
@@ -4318,6 +4346,7 @@ int main(int argc, char **argv) {
     mod("content-stats-test", "", LUA_CONTENT_STATS);
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("registry-test", "", LUA_MHGU_REGISTRY);
+    mod("registry-type", "", LUA_MHGU_WEAPON_TYPE);
     mod("registry-bad", "", LUA_MHGU_BAD);
     mod("registry-id-a", "", LUA_REG_ID_A);
     mod("registry-id-b", "", LUA_REG_ID_B);
@@ -4362,6 +4391,9 @@ int main(int argc, char **argv) {
     put_file("registry-test/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-test/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-test/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-type/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-type/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-type/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_file("registry-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
@@ -4487,6 +4519,7 @@ int main(int argc, char **argv) {
     test_content_name_override();
     test_content_weapon_stats();
     test_mhgu_registry();
+    test_mhgu_weapon_type();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();

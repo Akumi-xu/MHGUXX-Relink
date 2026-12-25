@@ -58,6 +58,39 @@ typedef struct {
     unsigned int manager, slot, player, record, piece, kind, id, look, cls, style;
 } RmContentPlayer;
 
+// Weapon type layer (cross-platform registration convenience): a type owns one carrier GU kind/class, a base weapon,
+// a shared display name + icon path (metadata; native icon-slot hooks are a host-side follow-up for WASM), and a
+// custom type id (16..65535; GU native kinds 0..15 are reserved, same reservation as super-wzk WeaponId::FIRST_CUSTOM).
+// Register a type once, then register weapons under it with rm_content_register_weapon_under_type: they inherit the
+// type's carrier kind and base_id (explicit overrides win) and still get their own unique piece ID.
+typedef struct {
+    unsigned int id;
+    unsigned int kind;
+    unsigned int base_id;
+    const char *name;
+    const char *icon;
+} RmWeaponType;
+
+#define RC_MAX_TYPES 8
+static RmWeaponType rc_types[RC_MAX_TYPES];
+static int rc_ntypes;
+
+static int rm_content_register_weapon_type(const RmWeaponType *t) {
+    if (!t || t->id < 16 || t->id > 0xffff) return -1;
+    if (t->kind < 7 || t->kind > 21) return -2;
+    if (t->base_id > 0xffff) return -3;
+    for (int i = 0; i < rc_ntypes; i++) {
+        if (rc_types[i].id == t->id) return (rc_types[i].kind == t->kind && rc_types[i].base_id == t->base_id) ? 0 : -4;
+    }
+    if (rc_ntypes >= RC_MAX_TYPES) return -5;
+    rc_types[rc_ntypes++] = *t;
+    return 0;
+}
+static const RmWeaponType *rm_content_weapon_type(unsigned int id) {
+    for (int i = 0; i < rc_ntypes; i++) if (rc_types[i].id == id) return &rc_types[i];
+    return 0;
+}
+
 #ifdef RM_CONTENT_WASM
 typedef int RmContentCallKey;
 #else
@@ -341,6 +374,15 @@ static int rm_content_register_weapon(RmContent *c, unsigned int id, unsigned in
     return 0;
 }
 #endif
+
+// Register a weapon under a previously registered weapon type: inherits the type's carrier kind; base_id defaults to
+// the type's base_id when 0. Same lookup/clone/patch/equip semantics as rm_content_register_weapon.
+static int rm_content_register_weapon_under_type(RmContent *c, unsigned int type_id, unsigned int id, unsigned int base_id,
+                                                 const RmContentPatch *patches, int npatches, unsigned int size) {
+    const RmWeaponType *t = rm_content_weapon_type(type_id);
+    if (!t) return -1;
+    return rm_content_register_weapon(c, id, base_id ? base_id : t->base_id, t->kind, patches, npatches, size);
+}
 
 static void rm_content_unregister(RmContent *c) {
     if (c->arg_hook) RC_HOOK_REMOVE(c, c->arg_hook);
