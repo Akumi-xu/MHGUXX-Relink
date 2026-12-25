@@ -1131,6 +1131,28 @@ function M.finalize()
     return M
 end
 
+-- P2.1 equipment/content instances: give(weapon_id, {level=1..32, meta=json}) creates a host global instance bound to the
+-- weapon's piece ID (catalog metadata must already be exported, i.e. after finalize) and returns its instance id. Instances
+-- are visible to other mods via rm.instance_list("weapon_piece") and released automatically when this mod unloads.
+function M.give(weapon_id, opts)
+    if not finalized then return nil, "mhgu.give: call mhgu.finalize() first" end
+    local e = weapon_by_id[weapon_id]
+    if not e or not e.values.piece_id then return nil, "mhgu.give: unknown weapon '" .. tostring(weapon_id) .. "'" end
+    if type(rm.instance_create) ~= "function" then return nil, "mhgu.give: host has no instance registry" end
+    opts = is_table(opts) and opts or {}
+    local level = opts.level or 1
+    if not is_num(level) or level < 0 or level > 32 then return nil, "mhgu.give: level must be 0..32" end
+    local meta = opts.meta
+    if meta == nil then
+        meta = string.format('{"weapon":%s,"level":%d}', json_str(weapon_id), math.floor(level))
+    elseif not is_str(meta) then
+        return nil, "mhgu.give: meta must be a JSON string"
+    end
+    local id, err = rm.instance_create("weapon_piece", e.values.piece_id, math.floor(level), meta)
+    if not id then return nil, err end
+    return id
+end
+
 function M.is_finalized() return finalized end
 
 function M.get(kind, id) return registry:get(kind, id) end

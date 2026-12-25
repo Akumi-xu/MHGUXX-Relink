@@ -861,6 +861,33 @@ static const char *LUA_REG_ON_HIT =
     "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
     "end)\n";
 
+static const char *LUA_REG_INSTANCES =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('inst:blade', {name='Instance Blade', kind=14, base_id=0x67, data_id=0x7f72})\n"
+    "mhgu.finalize()\n"
+    "local a, ea = mhgu.give('inst:blade', {level=3, meta='{\"rank\":\"rare\"}'})\n"
+    "local b, eb = mhgu.give('inst:blade', {level=1})\n"
+    "rm.guest_write_u32(0x12010050, a or 0); rm.guest_write_u32(0x12010054, b or 0)\n"
+    "local up = a and rm.instance_update(a, 3, '{\"rank\":\"rare\",\"upgraded\":true}') or nil\n"
+    "rm.notify('reginst', (a and b and up) and 'ok' or ('err a='..tostring(ea)..' b='..tostring(eb)..' up='..tostring(up)))\n";
+
+static const char *LUA_REG_INSTANCE_READER =
+    "local ok, err = pcall(function()\n"
+    "  local list = rm.instance_list('weapon_piece')\n"
+    "  if #list == 0 then rm.notify('reginstread', 'empty'); return end\n"
+    "  local f3, f1 = nil, nil\n"
+    "  for _, r in ipairs(list) do if r.kind == 'weapon_piece' and r.content_id == 0x7f72 then\n"
+    "    if r.level == 3 then f3 = r elseif r.level == 1 then f1 = r end end end\n"
+    "  local good = f3 and f1 and f3.owner == 'registry-instances' and f3.meta:find('\"upgraded\":true', 1, true) ~= nil\n"
+    "    and f1.meta:find('\"level\":1', 1, true) ~= nil\n"
+    "  local u = f3 and rm.instance_update(f3.id, 9, 'x') or nil\n"
+    "  local d = f3 and rm.instance_delete(f3.id) or nil\n"
+    "  local g = f3 and rm.instance_get(f3.id) or nil\n"
+    "  local ov = (u == nil) and (d == nil) and g and g.id == f3.id and g.owner == 'registry-instances' and g.level == 3\n"
+    "  rm.notify('reginstread', (good and ov) and 'ok' or ('bad good='..tostring(good)..' ov='..tostring(ov)..' n='..tostring(#list)))\n"
+    "end)\n"
+    "if not ok then rm.notify('reginstread', 'error=' .. tostring(err)) end\n";
+
 static const char *LUA_REG_NATIVE_FREE =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('nativefree:blade', {name='Free After Native', kind=7, base_id=1, data_id=0x7f71})\n"
@@ -2425,6 +2452,34 @@ static uint32_t hook_call_addr(uint32_t addr, uint32_t a0, uint32_t a1) {
     return c.r[0];
 }
 
+static void test_instance_registry(void) {
+    printf("\n== P2.1 global instances: mhgu.give creates instances, cross-mod read, ownership checks, release/restart ==\n");
+    setup_fake_player();
+    ST32(0x12010050u, 0); ST32(0x12010054u, 0);
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *both[] = {"registry-instances", "registry-instance-reader"};
+    start(both, 2);
+    printf("instances: loaded=%d failed=%d ids=%u/%u notices=%d %s/%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           LD32(0x12010050u), LD32(0x12010054u), g_notify_count, g_notice_title, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(LD32(0x12010050u) == 1u && LD32(0x12010054u) == 2u);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "reginstread") && !strcmp(g_notice_text, "ok"));
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *alone[] = {"registry-instance-reader"};
+    start(alone, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && g_notify_count == 1 && !strcmp(g_notice_text, "empty"));
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    ST32(0x12010050u, 0); ST32(0x12010054u, 0);
+    const char *again[] = {"registry-instances"};
+    start(again, 1);
+    printf("instances restart: loaded=%d ids=%u/%u text=%s\n", runtime_mods_loaded_count(), LD32(0x12010050u), LD32(0x12010054u), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && !strcmp(g_notice_text, "ok"));
+    CHECK(LD32(0x12010050u) == 1u && LD32(0x12010054u) == 2u);  // IDs reset with the host instance table after shutdown
+    stop();
+}
+
 static void test_native_content_query(void) {
     printf("\n== P2.1 native content catalog query: dlsym(rm_native_content_query_v1) reads Lua weapon metadata ==\n");
     setup_fake_player();
@@ -2438,6 +2493,8 @@ static void test_native_content_query(void) {
     snprintf(extra, sizeof extra, "kind = native\nnative = %s\n", lib);
     mod("registry-native-meta", "", LUA_REG_NATIVE_META);
     mod("registry-native-free", "", LUA_REG_NATIVE_FREE);
+    mod("registry-instances", "", LUA_REG_INSTANCES);
+    mod("registry-instance-reader", "", LUA_REG_INSTANCE_READER);
     mod("native-content", extra, "");
     const char *ids[] = {"registry-native-meta", "native-content"};
     start(ids, 2);
@@ -3653,6 +3710,12 @@ int main(int argc, char **argv) {
     put_file("registry-native-free/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-native-free/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-native-free/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-instances/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-instances/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-instances/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-instance-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-instance-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-instance-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3701,6 +3764,7 @@ int main(int argc, char **argv) {
     test_mhgu_metadata_content_ids();
     test_mhgu_trade_catalog();
     test_native_content_query();
+    test_instance_registry();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();

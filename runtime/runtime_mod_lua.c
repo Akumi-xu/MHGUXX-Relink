@@ -1359,6 +1359,69 @@ static int l_content_list(lua_State *L) {
     }
     return 1;
 }
+// P2.1 global equipment/content instances: rm.instance_create(kind, content_id, level, json?) -> id | nil, err;
+// rm.instance_get(id) -> {id, kind, content_id, level, owner, meta} | nil; rm.instance_list([kind]) -> array;
+// rm.instance_update(id, level, json?) -> true | nil, err; rm.instance_delete(id) -> true | nil, err.
+static void push_instance(lua_State *L, uint32_t id, const char *kind, uint32_t cid, uint32_t level, const char *owner, const char *json) {
+    lua_createtable(L, 0, 6);
+    lua_pushinteger(L, (lua_Integer)id); lua_setfield(L, -2, "id");
+    lua_pushstring(L, kind ? kind : ""); lua_setfield(L, -2, "kind");
+    lua_pushinteger(L, (lua_Integer)cid); lua_setfield(L, -2, "content_id");
+    lua_pushinteger(L, (lua_Integer)level); lua_setfield(L, -2, "level");
+    lua_pushstring(L, owner ? owner : ""); lua_setfield(L, -2, "owner");
+    lua_pushstring(L, json ? json : ""); lua_setfield(L, -2, "meta");
+}
+static int l_instance_create(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *kind = luaL_checkstring(L, 1);
+    lua_Integer cid = 0, level = 1;
+    if (!arg_int(L, 2, &cid) || cid < 0 || cid > 0xffff) return api_err(L, "instance_create: content_id must be 0..65535");
+    if (lua_gettop(L) >= 3 && !lua_isnil(L, 3) && (!arg_int(L, 3, &level) || level < 0 || level > 32))
+        return api_err(L, "instance_create: level must be 0..32");
+    const char *json = lua_gettop(L) >= 4 && !lua_isnil(L, 4) ? luaL_checkstring(L, 4) : NULL;
+    uint32_t id = 0;
+    if (rm_host_instance_create(m, kind, (uint32_t)cid, (uint32_t)level, json, &id) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)id);
+    return 1;
+}
+static int l_instance_get(lua_State *L) {
+    lua_Integer id = 0;
+    if (!arg_int(L, 1, &id) || id <= 0 || id > 0xffffffffLL) return api_err(L, "instance_get: invalid instance id");
+    const char *kind = NULL, *owner = NULL, *json = NULL; uint32_t cid = 0, level = 0;
+    if (!rm_host_instance_get((uint32_t)id, &kind, &cid, &level, &owner, &json)) { lua_pushnil(L); return 1; }
+    push_instance(L, (uint32_t)id, kind, cid, level, owner, json);
+    return 1;
+}
+static int l_instance_list(lua_State *L) {
+    const char *kind = lua_gettop(L) >= 1 && !lua_isnil(L, 1) ? luaL_checkstring(L, 1) : NULL;
+    int n = rm_host_instance_count(kind);
+    lua_createtable(L, n > 0 ? n : 0, 0);
+    for (int i = 0; i < n; i++) {
+        uint32_t id = 0, cid = 0, level = 0; const char *k = NULL, *owner = NULL, *json = NULL;
+        if (!rm_host_instance_at(i, kind, &id, &k, &cid, &level, &owner, &json)) continue;
+        push_instance(L, id, k, cid, level, owner, json);
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+static int l_instance_update(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer id = 0, level = 0;
+    if (!arg_int(L, 1, &id) || id <= 0 || id > 0xffffffffLL) return api_err(L, "instance_update: invalid instance id");
+    if (!arg_int(L, 2, &level) || level < 0 || level > 32) return api_err(L, "instance_update: level must be 0..32");
+    const char *json = lua_gettop(L) >= 3 && !lua_isnil(L, 3) ? luaL_checkstring(L, 3) : NULL;
+    if (rm_host_instance_update(m, (uint32_t)id, (uint32_t)level, json) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_instance_delete(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer id = 0;
+    if (!arg_int(L, 1, &id) || id <= 0 || id > 0xffffffffLL) return api_err(L, "instance_delete: invalid instance id");
+    if (rm_host_instance_delete(m, (uint32_t)id) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
 static int l_patch_add(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer addr;
@@ -1524,6 +1587,11 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"content_meta", l_content_meta},
         {"content_meta_get", l_content_meta_get},
         {"content_list", l_content_list},
+        {"instance_create", l_instance_create},
+        {"instance_get", l_instance_get},
+        {"instance_list", l_instance_list},
+        {"instance_update", l_instance_update},
+        {"instance_delete", l_instance_delete},
         {"shared_get", l_shared_get},
         {"shared_delete", l_shared_delete},
         {"shared_exists", l_shared_exists},

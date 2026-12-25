@@ -197,6 +197,9 @@ typedef struct { uint32_t addr, size; int used; } RmGuestBlock;
 // Host-level content ID claims (cross-mod collision guard for custom piece IDs / icon slots / reserved IDs).
 // A mod's claims are released when it is rolled back or when Runtime Mods shut down; no claim survives a mod.
 typedef struct { RmMod *owner; uint8_t kind; uint16_t id; char *json; } RmClaim;
+// P2.1 global equipment/content instances: per-save/item instances referencing a catalog (kind, content_id) with a level and
+// optional JSON properties; owned by the creating mod, visible to all loaded mods, released on unload/shutdown.
+typedef struct { uint32_t id; RmMod *owner; uint8_t kind; uint16_t content_id; uint32_t level; char *json; } RmInstance;
 
 struct RmHost {
     int initialized;
@@ -217,7 +220,8 @@ struct RmHost {
     RmPatchOrig *patch_orig; int npatch_orig, cap_patch_orig;
     RmConflict **conflicts; int nconflicts, cap_conflicts;
     RmGuestBlock *guest_blocks; int nguest_blocks, cap_guest_blocks;  // guest_alloc arena (HLE heap + reuse)
-    RmClaim *claims; int nclaims, cap_claims;                       // content ID claims (see rm_host_content_claim)
+    RmClaim *claims; int nclaims, cap_claims;
+    RmInstance *instances; int ninstances, cap_instances; uint32_t next_instance_id;                       // content ID claims (see rm_host_content_claim)
     // P4.3 input snapshots (polled once in runtime_mods_frame; independent of Forge's takes)
     int input_key;
     int input_codes[96], input_prev[96], ninput, nprev;
@@ -3197,6 +3201,116 @@ int rm_host_content_meta_at(const char *kind, int index, uint32_t *id, const cha
     }
     return 0;
 }
+static const char *kind_name_of_claim(int k) {
+    switch (k) {
+    case 1: return "weapon_piece";
+    case 2: return "icon_slot";
+    case 3: return "style_id";
+    case 4: return "model_id";
+    case 5: return "item";
+    case 6: return "equipment";
+    case 7: return "trait";
+    case 8: return "monster";
+    case 9: return "quest";
+    case 10: return "map";
+    case 11: return "recipe";
+    default: return "?";
+    }
+}
+// ---- P2.1 global equipment/content instances (RmInstance) ----
+static RmInstance *instance_find(uint32_t id) {
+    for (int i = 0; i < H->ninstances; i++) if (H->instances[i].id == id) return &H->instances[i];
+    return NULL;
+}
+int rm_host_instance_create(RmMod *mod, const char *kind, uint32_t content_id, uint32_t level, const char *json, uint32_t *out_id) {
+    uint32_t lo = 0, hi = 0;
+    int k = content_kind(kind, &lo, &hi);
+    if (!mod || !k || content_id < lo || content_id > hi || level > 32 || !out_id) {
+        set_error("instance_create: invalid kind/content/level (%s 0x%x level %u)", kind ? kind : "?", content_id, level);
+        return -1;
+    }
+    RmClaim *c = content_claim_find((uint8_t)k, (uint16_t)content_id);
+    if (!c) { set_error("instance_create: content %s 0x%x is not registered", kind, content_id); return -1; }
+    if (json && strlen(json) > 4096) { set_error("instance_create: metadata must be <= 4096 bytes"); return -1; }
+    uint32_t id = H->next_instance_id ? H->next_instance_id : 1;
+    while (id == 0 || instance_find(id)) id++;
+    if (H->ninstances >= 65536) { set_error("instance_create: too many instances"); return -1; }
+    RmInstance *inst = vec_grow_contig((void **)&H->instances, &H->ninstances, &H->cap_instances, sizeof *inst);
+    if (!inst) { set_error("instance_create: out of memory"); return -1; }
+    inst->id = id; inst->owner = mod; inst->kind = (uint8_t)k; inst->content_id = (uint16_t)content_id;
+    inst->level = level; inst->json = json && *json ? strdup(json) : NULL;
+    H->ninstances++;
+    H->next_instance_id = id + 1;
+    *out_id = id;
+    return 0;
+}
+int rm_host_instance_get(uint32_t id, const char **kind, uint32_t *content_id, uint32_t *level, const char **owner, const char **json) {
+    RmInstance *inst = instance_find(id);
+    if (!inst) return 0;
+    if (kind) *kind = kind_name_of_claim(inst->kind);
+    if (content_id) *content_id = inst->content_id;
+    if (level) *level = inst->level;
+    if (owner) *owner = inst->owner ? inst->owner->id : "?";
+    if (json) *json = inst->json ? inst->json : "";
+    return 1;
+}
+int rm_host_instance_count(const char *kind) {
+    int k = kind ? content_kind(kind, &(uint32_t){0}, &(uint32_t){0}) : 0;
+    if (kind && !k) return 0;
+    int n = 0;
+    for (int i = 0; i < H->ninstances; i++) if (!kind || H->instances[i].kind == k) n++;
+    return n;
+}
+int rm_host_instance_at(int index, const char *kind, uint32_t *id, const char **out_kind, uint32_t *content_id, uint32_t *level, const char **owner, const char **json) {
+    int k = kind ? content_kind(kind, &(uint32_t){0}, &(uint32_t){0}) : 0;
+    if (index < 0 || (kind && !k)) return 0;
+    int n = 0;
+    for (int i = 0; i < H->ninstances; i++) {
+        RmInstance *inst = &H->instances[i];
+        if (kind && inst->kind != k) continue;
+        if (n++ != index) continue;
+        if (id) *id = inst->id;
+        if (out_kind) *out_kind = kind_name_of_claim(inst->kind);
+        if (content_id) *content_id = inst->content_id;
+        if (level) *level = inst->level;
+        if (owner) *owner = inst->owner ? inst->owner->id : "?";
+        if (json) *json = inst->json ? inst->json : "";
+        return 1;
+    }
+    return 0;
+}
+int rm_host_instance_update(RmMod *mod, uint32_t id, uint32_t level, const char *json) {
+    RmInstance *inst = instance_find(id);
+    if (!mod || !inst || inst->owner != mod || level > 32 || (json && strlen(json) > 4096)) {
+        set_error("instance_update: not owned by this mod or invalid args");
+        return -1;
+    }
+    char *copy = json && *json ? strdup(json) : NULL;
+    free(inst->json);
+    inst->json = copy;
+    inst->level = level;
+    return 0;
+}
+int rm_host_instance_delete(RmMod *mod, uint32_t id) {
+    for (int i = 0; i < H->ninstances; i++) {
+        if (H->instances[i].id != id) continue;
+        if (!mod || H->instances[i].owner != mod) { set_error("instance_delete: not owned by this mod"); return -1; }
+        free(H->instances[i].json);
+        for (int j = i + 1; j < H->ninstances; j++) H->instances[j - 1] = H->instances[j];
+        H->ninstances--;
+        return 0;
+    }
+    set_error("instance_delete: no such instance %u", id);
+    return -1;
+}
+void rm_host_instances_release(RmMod *mod) {
+    int w = 0;
+    for (int i = 0; i < H->ninstances; i++) {
+        if (H->instances[i].owner == mod) { free(H->instances[i].json); continue; }
+        H->instances[w++] = H->instances[i];
+    }
+    H->ninstances = w;
+}
 // 1 = claimed by this mod, 0 = conflict/invalid (error set).
 int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id) {
     uint32_t lo = 0, hi = 0;
@@ -5004,6 +5118,7 @@ static void rollback_mod(RmMod *m) {
         if (H->events[i]->mod == m) H->events[i]->active = 0;
     remove_mod_patches(m);
     rm_host_claims_release(m);
+    rm_host_instances_release(m);
     m->active = 0;
 }
 
@@ -5365,6 +5480,8 @@ void runtime_mods_shutdown(void) {
     free(H->guest_blocks); H->guest_blocks = NULL; H->nguest_blocks = H->cap_guest_blocks = 0;
     for (int i = 0; i < H->nclaims; i++) free(H->claims[i].json);
     free(H->claims); H->claims = NULL; H->nclaims = H->cap_claims = 0;
+    for (int i = 0; i < H->ninstances; i++) free(H->instances[i].json);
+    free(H->instances); H->instances = NULL; H->ninstances = H->cap_instances = 0; H->next_instance_id = 0;
     H->q_count = H->q_head = 0;
     H->active = 0;
     H->initialized = 0;
