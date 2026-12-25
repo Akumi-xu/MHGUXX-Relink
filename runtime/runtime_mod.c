@@ -222,6 +222,7 @@ typedef struct { uint32_t id; RmMod *owner; uint8_t kind; uint16_t content_id; u
 
 struct RmHost {
     int initialized;
+    int forge_enabled;
     int active;
     int shutting_down;
     char dir[PATH_MAX];
@@ -3673,6 +3674,11 @@ RM_NATIVE_EXPORT const RmNativeContentQueryV1 *rm_native_content_query_v1(void) 
     };
     return &q;
 }
+RM_NATIVE_EXPORT int rm_native_forge_content_v1(const RmHostApi *api, const char *json, uint32_t len) {
+    RmMod *m = g_native_running;
+    if (!m || !api || api != m->native_api || native_api_mod(api) != m) return -1;
+    return rm_host_forge_content(m, json, len);
+}
 RM_NATIVE_EXPORT int rm_native_content_claim_v1(const RmHostApi *api, const RmNativeContentClaimV1 *spec) {
     RmMod *m = native_api_mod(api);
     if (!m || !spec || spec->size < sizeof(RmNativeContentClaimV1) || spec->version != 1 || !spec->kind || !spec->out_id) return -1;
@@ -5145,7 +5151,7 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
         free(api);
         m->native_lib = NULL;
         m->native_api = NULL;
-        if (i + 1 < ncand && effects_after != effects_before) {
+        if (i + 1 < ncand && (effects_after != effects_before || m->forge_batch)) {
             snprintf(err, errsz, "init failed after registering host state; not retrying older ABI "
                                  "(declare native_abi_min/max or make failed rmod_init side-effect-free): %s",
                      (last && *last) ? last : "rmod_init returned an error");
@@ -5547,6 +5553,40 @@ int runtime_mods_romfs_layers(const char **out, int max) {
     return n;
 }
 
+void runtime_mods_forge_enable(void) {
+    runtime_mods_scan(RM_AUTO_ENABLE);
+    H->forge_enabled = 1;
+}
+
+int rm_host_forge_content(RmMod *m, const char *json, size_t len) {
+    if (!H->forge_enabled) { set_error("forge_content: need a relink_content_v1 Forge provider at startup"); return -1; }
+    if (!m || m->active || m->failed || m->forge_batch || H->shutting_down) {
+        set_error("forge_content: one batch during mod init only"); return -1;
+    }
+    if (!json || !len || len > RM_FORGE_BATCH_MAX || memchr(json, 0, len)) {
+        set_error("forge_content: expected 1..65536 bytes without NUL"); return -1;
+    }
+    m->forge_batch = malloc(len + 1);
+    if (!m->forge_batch) { set_error("forge_content: out of memory"); return -1; }
+    memcpy(m->forge_batch, json, len);
+    m->forge_batch[len] = 0;
+    return 0;
+}
+
+void runtime_mods_forge_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, const char *, uint32_t)) {
+    H->forge_enabled = 0;
+    for (int i = 0; i < H->nmods; ++i) {
+        RmMod *m = H->mods[i];
+        if (!m->forge_batch) continue;
+        if (m->active && !m->failed && !m->rollback_done) {
+            uint32_t rc = send ? send(cpu, m->forge_batch, (uint32_t)strlen(m->forge_batch)) : UINT32_MAX;
+            LOG("[rm] forge_content %s: %s (rc=%u)\n", m->id, rc ? "rejected" : "registered", rc);
+        }
+        free(m->forge_batch);
+        m->forge_batch = NULL;
+    }
+}
+
 void runtime_mods_init(const char *port_version) {
     if (H->initialized) return;
     runtime_mods_scan(RM_AUTO_ENABLE);
@@ -5598,6 +5638,7 @@ void runtime_mods_shutdown(void) {
         if (m->is_wasm && m->wasm_priv) rm_wasm_close(m);
         if (!m->is_native && !m->is_wasm && m->lua_priv) rm_lua_close(m);
         free_locales(m);
+        free(m->forge_batch);
         free(m);
     }
     free(H->mods); H->mods = NULL; H->nmods = H->cap_mods = 0;

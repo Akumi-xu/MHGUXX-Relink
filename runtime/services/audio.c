@@ -5,12 +5,14 @@
 #include <math.h>
 #include <time.h>
 
+#ifndef RM_AUDIO_REPLAY
 #include <SDL3/SDL.h>
 
 #include "../hle.h"
 #include "../ipc.h"
 #include "../config.h"
 #include "../pause.h"
+#endif
 
 // ------------------------------------------------------------------ audren: a CPU mixer modelled on
 // Ryujinx's AudioRenderer (VoiceState / DataSourceHelper / StateUpdater, copies in notes/ryujinx_audio).
@@ -1223,6 +1225,7 @@ static void to_device(const float *sink, float *out, uint32_t n, int channels) {
     }
 }
 
+#ifndef RM_AUDIO_REPLAY
 static int output_channels(void) { return config_audio_output() == AUDIO_OUT_51 ? 6 : 2; }
 static void apply_gain(SDL_AudioStream *st);
 
@@ -2091,3 +2094,4 @@ SERVICE("audout:u", audout_u) {
     default: LOG("[audout] cmd %u (ok)\n", req->cmd);
     }
 }
+#endif

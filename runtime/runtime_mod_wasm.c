@@ -989,6 +989,13 @@ static void n_data_write(wasm_exec_env_t env, uint64_t *args) {
     uint32_t rc = (rel && d && rm_host_data_write(g_wasm->owner, rel, d, (int)dl) == 0) ? 1u : 0u;
     free(rel); native_raw_set_return(rc);
 }
+static void n_forge_content(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args); native_raw_get_arg(uint32_t, len, args);
+    const char *json = g_wasm && wasm_runtime_get_module_inst(env) == g_wasm->inst && len <= RM_FORGE_BATCH_MAX
+        ? wasm_out(ptr, len) : NULL;
+    native_raw_set_return(json ? rm_host_forge_content(g_wasm->owner, json, len) : -1);
+}
 static void n_shared_set(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
@@ -1296,6 +1303,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_data_read", (void *)n_data_read, NULL, NULL},
     {"rm_data_write", (void *)n_data_write, NULL, NULL},
     {"rm_data_delete", (void *)n_data_delete, NULL, NULL},
+    {"rm_forge_content", (void *)n_forge_content, "(ii)i", NULL},
     {"rm_shared_set", (void *)n_shared_set, NULL, NULL},
     {"rm_shared_get", (void *)n_shared_get, NULL, NULL},
     {"rm_shared_delete", (void *)n_shared_delete, NULL, NULL},

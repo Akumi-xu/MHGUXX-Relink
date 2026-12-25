@@ -20,6 +20,7 @@ if not h then error(e) end
 local ev, e2 = rm.event('host.frame', function(ev) end)
 if not ev then error(e2) end
 rm.log('info', 'ok')
+local submit = rm.forge_content
 """
 
 BASE = {

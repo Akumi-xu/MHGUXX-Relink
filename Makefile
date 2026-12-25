@@ -436,8 +436,11 @@ test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_hit_mod.c -o $(O)/runtime-mod-test/mods/native-hit/native-hit-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
+	@mkdir -p $(O)/runtime-mod-test/mods/forge-content-c
+	$(CC) -O2 -fPIC -shared -Iruntime sdk/runtime-mod/examples/forge-content-c/main.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/forge-content-c/bridge.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_content_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-content/native-content-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 ifeq ($(RM_WASM),1)
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init sdk/runtime-mod/examples/forge-content-c/main.c -o $(O)/runtime-mod-test/mods/forge-content-c/bridge.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame -Wl,--export=on_nop tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-patch
@@ -479,7 +482,7 @@ test-rmod-sdk:
 	python3 tests/test_rmod_audit.py
 	python3 tests/test_rmod_list.py
 	python3 tests/test_hit_settle_csv.py
-	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel
+	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
 
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
 .PHONY: ci
@@ -503,6 +506,7 @@ test-docs-links:
 .PHONY: test-audio-pack
 test-audio-pack:
 	python3 tests/test_audio_pack.py
+	python3 tests/test_native_audio.py
 
 # Layout guard for the native RmHostApi table (external Win64 native mods such as Anime Toon hard-check it).
 .PHONY: test-native-abi

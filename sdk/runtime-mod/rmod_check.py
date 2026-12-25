@@ -23,7 +23,7 @@ KNOWN_API = {
     "data_read", "data_write", "data_delete", "data_exists", "romfs_read", "romfs_exists", "ui_texture", "ui_texture_raw", "ui_texture_destroy", "ui_image", "ui_image_at", "ui_space",
     "ui_rect", "ui_line", "ui_text_at", "ui_progress", "ui_content_w", "ui_content_h",
     "patch_add", "patch_remove", "game_base",
-    "content_claim", "content_alloc", "content_meta", "content_meta_get", "content_list",
+    "forge_content", "content_claim", "content_alloc", "content_meta", "content_meta_get", "content_list",
     "instance_create", "instance_get", "instance_list", "instance_update", "instance_delete",
     "mod_loaded", "mod_version", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",
 }

@@ -4,6 +4,7 @@
 
 | 示例 | 层 | 说明 |
 |---|---|---|
+| `forge-bridge` / `forge-content-c` | L1 MHGU | 可选原生内容：Lua 或同一份 C 源码构建 native、WASM |
 | `hello-f1` | L0 Host | 最小 F1 设置行 + 日志 |
 | `f1-page` | L0 Host | F1 action 打开 `rm.ui_page` 整页 |
 | `ui-panel` / `ui-image` | L0 Host | `rm.ui_panel` 自定义面板 / 贴图 |
@@ -20,3 +21,17 @@
 | `hit-settle-log` | L1 Gameplay | `on_damage`/`on_hit`/`on_settle` 真实结算日志 |
 
 `rmod_new.py` 生成的脚手架默认是 L0 Host 示例；需要玩法框架时把 `sdk/runtime-mod/lib/{content,registry,mhgu}.lua` 复制到 mod 的 `lib/`（见 `mod-weapon`/`regdemo`）。
+
+## 原生内容示例（三选一）
+
+需要支持 [API §5.3.8](../../../docs/RUNTIME-MODS-API.md) 的宿主和一份匹配的 SDK NRO。先备份存档。Lua 版复制 `forge-bridge` 到 `runtime_mods/`，再把 SDK `lib/` 的 `registry.lua`、`content.lua`、`mhgu.lua` 复制到 `forge-bridge/lib/`。
+
+另两版无需 Lua。从 Relink 根目录任选一条命令：
+
+```sh
+clang -O2 -fPIC -shared -Iruntime sdk/runtime-mod/examples/forge-content-c/main.c -o bridge.dll
+clang -O2 -fPIC -shared -Iruntime sdk/runtime-mod/examples/forge-content-c/main.c -ldl -o bridge.so
+clang --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init sdk/runtime-mod/examples/forge-content-c/main.c -o bridge.wasm
+```
+
+把产物和源码示例中的 `content.json` 放到 `runtime_mods/forge-content-c/`，把 `native.ini` 或 `wasm.ini` 复制为该目录的 `mod.ini`。Linux 将 `native = bridge.dll` 改为 `native = bridge.so`；WASM 需宿主启用 `RM_WASM=1`。示例用相同游戏 ID，不可共装。测试输出目录含故意损坏的输入，不可当作安装包。

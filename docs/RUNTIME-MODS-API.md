@@ -284,10 +284,9 @@ MHGU 没有引擎级通用注册表，但 Runtime Mods 已有可复用宿主原�
 ```
 
 - **一个模组一个 Lua 状态**：当前 `registry.lua` 是 mod 本地注册表；跨模组的全局数字 ID/命名空间冲突由宿主
-  （hook 优先级、`record_conflict`、patch 冲突、导出/设置 ID）兜底。未来 native 装备管理器/全局注册表落地时，
-  可把同一份 `mhgu.*` 声明翻译成 native 注册；作者 API 不变。
+  （hook 优先级、`record_conflict`、patch 冲突、导出/设置 ID）兜底。可选原生注册见 §5.3.8；游戏表另由 SDK 校验。
 - **失败即失败（fail fast）**：重复 ID、非法命名空间、未知字段、非法数值、未知风格引用、风格/武器类别不匹配、
-  自定义动作风格（`custom=true`）等都在 `finalize()` 抛出聚合错误；模组加载失败，宿主回滚该模组。
+  `custom=true` 缺少合法控制器等会让 `finalize()` 报错；模组初始化失败则不交付原生批次。
 - **模组编号即命名空间**：`mod.ini` 的 `id` 应等于命名空间（示例 `regdemo`），条目 ID 形如 `regdemo:rune_ls`。
 
 #### 3.1 为什么是这些注册项（“常用东西都封装好”）
@@ -296,7 +295,7 @@ MHGU 没有引擎级通用注册表，但 Runtime Mods 已有可复用宿主原�
 
 | MC 概念 | MHGU 对应物 | Runtime Mods 状态 |
 | --- | --- | --- |
-| `ITEM` / 物品栏 tab | 武器条目 + 获取方式（箱/商店/工房/强化/派生） | **weapon 已实现**（数据/名称/等级/图标/模型/风格/obtain 元数据）；商店/工房/箱 UI 注入尚未由 Lua 宿主实现 |
+| `ITEM` / 物品栏 tab | 武器条目 + 获取方式（箱/商店/工房/强化/派生） | **weapon 已实现**（数据/名称/等级/图标/模型/风格/obtain 元数据）；`native=true` 通过 SDK 接入商店/工房/装备箱（§5.3.8） |
 | `BLOCK` / block entity | 防具系列/护石/装饰品、装备实例 | 元数据 `equipment` 已校验；native/Forge 装备管理器路线（见 super-wzk） |
 | 附魔/效果/属性 | 武器/防具效果、词条、技能、风格规则 | `effect`/`trait` 元数据；Lua 侧可用 `game.hit`/`on_hit` 等回调做轻量逻辑；完整词条生命周期属 native |
 | 实体/生物 | 怪物/变种、随从/坐骑外观 | `monster` 元数据；native/Forge 注册 |
@@ -308,7 +307,7 @@ MHGU 没有引擎级通用注册表，但 Runtime Mods 已有可复用宿主原�
 | 配置 | F1 设置行/按键/选项持久化 | **setting 已实现**（自动调 `rm.setting_*`，配置写 `runtime_mods/<id>/config.ini`） |
 | HUD/UI | 风格槽 HUD、自定义覆盖层、页面 | **style.gauge / hud 已实现**（`rm.ui_panel` HUD）；`ui_page` 仍可直接用 `rm.*` |
 | 注册事件/生命周期 | `define → finalize → ready → frozen` | **已实现**；`on_ready` 在宿主应用之后执行 |
-| 数据驱动清单（JSON/RON） | 武器/风格/装备/交易/任务数据 | 规划：`mhgu` 可读取 `data/*.json` 并转成同一注册项；当前先 Lua 声明 |
+| 数据驱动清单（JSON/RON） | 武器/风格/装备/交易/任务数据 | Lua 声明或三后端原生内容 JSON 批次（§5.3.8） |
 | 资源包/音频包（ARC overlay） | 语音槽位、BGM/SE、模型/贴图 ARC 覆盖 | **`audio` kind 已实现**（槽位/目标/preserve/音频规格校验与 manifest 声明；实际 MCA/ARC 编码由 Voice Tools/ArcTool 等工具完成）；`asset` 元数据；资源包通常是无 `mod.ini` 的 `mods/<name>/romfs/...` overlay |
 
 **实现优先级（本仓库落地策略）**
@@ -330,8 +329,7 @@ MHGU 没有引擎级通用注册表，但 Runtime Mods 已有可复用宿主原�
      与其它模组（或本模组另一注册项）冲突时 `finalize()` 报 `already claimed by mod <id>`；省略时由
      `rm.content_alloc("weapon_piece", 0x7f00, 0x7fff)` 跨模组分配最低空闲号。模组失败/卸载/shutdown 时宿主自动释放占号。
    - 风格：Lua 层用命名空间字符串；GU 原生风格索引 `0..5`（guild/striker/alchemy/aerial/adept/valor）；
-     自定义风格数字 ID `10..65535` 属 native 风格引擎保留段（`rm.content_claim("style_id", ...)` 已支持占号，Lua 层
-     `custom=true` 会明确拒绝并提示）。
+     自定义风格 ID `10..65535` 可用 `rm.content_claim("style_id", ...)` 占号，`custom=true` 须显式指定并选择原生控制器（§5.3.8）。
    - 图标：每模组用独立 64×64 TEX 路径 `GUI\<namespace>\<name>`（放 `romfs/nativeNX/GUI/<namespace>/<name>.tex`）；
      带 `icon` 的武器自动通过 `rm.content_alloc("icon_slot", 128, 255)` 占用一个私有 64×64 槽（也可显式
      `icon_slot = 128..255` 占号），跨模组冲突/耗尽在 `finalize()` 报错；当前 Lua 绑定仍按 TEX 路径/descriptor 工作，
@@ -363,12 +361,12 @@ local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/conten
 | `kinds` | 数组（kind 7–21 或别名） | 风格允许的武器类别；武器 `style` 绑定与 `style.weapons` 都校验 |
 | `weapons` | 数组（武器 ID） | 额外/显式绑定武器（与 weapon.style 可同时用；冲突会报错） |
 | `style_id` | 10..65535 | 可选：全局自定义风格数字 ID（GU 原生 0..5；省略时自动从 10 分配，跨模组占号）；写入 `style_id` 全局元数据 |
-| `art_slots` / `arts` | 0–3 / 数组 | **`art_slots` 实际应用**：激活风格时经 `rm.hook(0x4778AC, AFTER)` 覆写 GU `art_capacity(manager,style)`；`art_slots=0` 时经 `rm.hook(0x4A26C8, AFTER)` 禁用 `art_ready(actor,slot)`；**`arts` 为数字狩技 ID 数组**（0..65535），非空时经 `rm.hook(0x477848, AFTER)` 覆写 `art_compatible(manager,weapon,art)`：仅列表内 ID 兼容（1），其余 0；空/未设保留原值。狩技表写入/风格列表/换装菜单仍属 native |
+| `art_slots` / `arts` | 0–3 / 数组 | **`art_slots` 实际应用**：激活风格时经 `rm.hook(0x4778AC, AFTER)` 覆写 GU `art_capacity(manager,style)`；`art_slots=0` 时经 `rm.hook(0x4A26C8, AFTER)` 禁用 `art_ready(actor,slot)`；**`arts` 为数字狩技 ID 数组**（0..65535），非空时经 `rm.hook(0x477848, AFTER)` 覆写 `art_compatible(manager,weapon,art)`：仅列表内 ID 兼容（1），其余 0；空/未设保留原值。以上为普通 Lua 风格，`custom=true` 使用 SDK 菜单和更严格的 ID 范围 |
 | `gauge` | `{x,y,w,h,segments=1..8,get=function() return cur,max[,segs] end,label,visible,color,bg,gap}` | 自动创建 `rm.ui_panel(..., {hud=true})` 分段 HUD；`get` 每帧绘制时调用 |
 | `commands` | `{ {id,buttons={"Pad X",...},handler=function(ctx),when=function(ctx),hold=false} }` | 每个游戏帧检测按键（默认 `input_pressed` 边沿；`hold=true` 用 `input_down`）；匹配则调用 `handler(ctx)`。`host_input_scripted_held` 把 `MHGU_CONTROL`/`MHGU_INPUT` 注入的 Pad 按键并入 RM input snapshot（run148 实机：两次 `X 6` → 两次 `command Pad X fired`）；无头 `test_mhgu_commands` 验证物理快照与脚本注入两条路径的边沿触发/释放/原 `game.update` 仍执行 |
 | `on_frame` / `on_hit` / `on_equip` / `on_unequip` | function(ctx[, call]) | `on_frame` 每帧激活时；`on_hit` 为 `game.hit` AFTER 回调（可读 `ctx`/call 修改结果）；`on_equip/unequip` 在武器切换时 |
 | `on_damage` / `on_settle` | function(ctx, call) | P2：`on_damage` 在 `game.hit.damage` BEFORE（args `enemy, part, damage, kind`，用 `rm.call_set_arg(call, 2, n)` 真正改写该次伤害）；`on_settle` 在 `game.hit.settle` AFTER（HP 已应用，用 `rm.hit_context()` 读 hp_before/after/loss）；仅激活风格生效 |
-| `custom` | 禁止 | 若 `true` 明确报错：自定义招式风格需 native/Forge 风格引擎（Rise-Style/super-wzk 路线） |
+| `custom` / `controller` | boolean / `swap_x_a` 或 `registered` | `custom=true` 走 §5.3.8 原生风格；不能混用 `base`、`apply`、`weapons`、`commands`、`gauge`、`rules`、Lua 回调 |
 
 `ctx` 字段：`frame, player, weapon, style, style_id, weapon_id, content, pressed(name), down(name), sticks(), frame_name()`。
 
@@ -389,7 +387,8 @@ local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/conten
 | `patches` | 数组 `{offset, u32/u16/u8/bytes}` | 克隆后的额外数据补丁 |
 | `layout` / `slot_size` / `size` | `"auto"|"direct"|"slot"` / 4..64 / 字节 | 覆盖底装 lookup 布局/克隆大小（默认 auto/8/0x200） |
 | `style` | 风格 ID | 绑定风格；必须在同模组内已注册（或先定义）；类别需匹配 |
-| `obtain` | `{box=true, shop={...}, forge={...}, upgrade={...}, derive={...}}` | 获取方式元数据；当前宿主交易/箱 UI 尚未消费（native 路线），存档可获取仍用 `scripts/real/save_custom_weapon.py` |
+| `native` | boolean | `true` 将高编号武器交给 SDK，不克隆底装、不走临时装备补丁（§5.3.8） |
+| `obtain` | `{box=true, shop=true, forge={...}, upgrade={...}, derive={...}}` | 默认元数据/`box` 存档工具；原生模式只接 `shop/forge/upgrade/derive` |
 | `hooks` | `{on_equip=fn(ctx), on_unequip=fn(ctx)}` | 武器级回调（与 style 回调同时可用） |
 | `rarity/price/sort_id/element/element2/slots/max_level/notes` | 元数据 | 供后续交易/UI/native 注册消费 |
 | `locale` | 表 | 文本备选（也可直接写 `{zh=...,en=...}`） |
@@ -413,7 +412,7 @@ local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/conten
 - 同类型武器：`mhgu.weapon("mymod:w1", { type="mymod:type", name="测试", data_id=0x7f71 })`；`weapon{type=...}` 继承类型字段（kind 必须等于类型载体），显式字段优先。`mhgu.style{ kinds={"mymod:type"} }` 按类型 ID 绑定。
 - 示例：`scripts/real/mods/register-test/`（风格/类型/武器全叫 **测试**）与 `evidence/p2/run183-weapon-type-registration.txt`；无头 `test_mhgu_weapon_type`。
 - **WASM 对等**：`content_c.h` 的 `RmWeaponType` + `rm_content_register_weapon_type()`/`rm_content_weapon_type()`/`rm_content_register_weapon_under_type()`（`tests/wasm_weapon_mod.c` 注册 0x20 并挂 0x7f02）；WASM icon 目前仅元数据，图标钩子仍由 Lua/宿主层实现。
-- **重要边界**：注册层提供运行时身份/查找克隆/图标/数值/风格绑定/占号，**不会自动加入 GU 原生菜单**——`加工店→生产武器`（14 原生类别）与 `道具箱→更改风格·狩技`（6 原生风格）尚未注入；下一步见 `P2-HELP-WANTED.md` §1/§2 与 `evidence/p2/run183-weapon-type-registration.txt`（风格菜单 0x748b7c/0x7490fc、工坊类别/目录 0x592fe0/0x593514/0x6f9438…、存档/联机同步）。
+- **重要边界**：注册层提供运行时身份/查找克隆/图标/数值/风格绑定/占号，**不会自动加入 GU 原生菜单**——`加工店→生产武器` 仍按原版 14 类组织；要向已有类别和道具箱风格菜单追加内容，请另用 §5.3.8。run183 的边界见 `P2-HELP-WANTED.md` §1/§2 与 `evidence/p2/run183-weapon-type-registration.txt`（风格菜单 0x748b7c/0x7490fc、工坊类别/目录 0x592fe0/0x593514/0x6f9438…、存档/联机同步）。
 
 #### 5.3 `mhgu.setting(id, def)` / `mhgu.hud(id, def)`
 
@@ -481,6 +480,12 @@ mhgu.audio("mymod:voice_f15", {
   **边界**：游戏 `.opus` 是自定义容器（头 `2c 4c 0d 00…`，无 `OggS/OpusHead`），raw ffmpeg Ogg Opus 不会被接受（run170 tone 失败）；
   因此这里验证的是“以游戏格式文件替换 BGM 的播放路径”，**不是**自定义 Opus 编码，也**不是** rebuilt 15.arc 里 MCA/DSP 语音的直接播放
   （run162/163/164/165/166 的 tone 目标音效/语音在测试场景中未触发，未检测到 tone；15.arc 的结构/SNR/romfs 读回验证 run151/152 仍然成立）。
+- **自定义 Opus**：`python tools/mhgu_opus.py input.wav new.opus [--loop START END] [--stqr bank.stqr INDEX new.stqr]`。
+  输入自有 48 kHz 双声道 PCM16 WAV；需要 libopus（可设 `MHGU_LIBOPUS` 为动态库绝对路径）。输出为 GU 自定义头 + Switch Opus，
+  96 kbps CBR、每 20 ms 240 字节、pre-skip 120。循环用每声道采样位置，结束不含、至少 960 个采样；可选 STQR v8 从 0 计行，保留其余条目。
+  只新建文件，不覆盖源文件。输出资源按原路径放入自有 RomFS 覆盖层，不是 Ogg 文件。
+- **隔离回放**：`make test-audio-pack` 的 `tests/test_native_audio.py` 用合成信号重建 ARC，提取 MCA，经 `runtime/services/audio.c`
+  的 DSP 混音和设备格式转换逐样本比较双声道，检查截断、末尾与静音；有 libopus 时还逐帧解码并核对 final range。没有触发游戏内 15.arc 或物理声卡。
 - 测试：`tests/test_audio_pack.py`（**57 checks**，`make test-audio-pack` 已入 `make ci`）覆盖合法构建、确定性 zip、峰值/采样率/缺文件、
   重复 target/preserve 重叠/`..` 路径/多级 mod_folder/非正 gain、manifest-only、缺 arc、ARC 解析/匹配（含合成 ARC：slot 缺失、
   preserve 缺失、pattern 无匹配、坏 magic）、source-ARC + MCA 替换构建（替换字节/preserve 不变/源 ARC 不变/条目数/确定性/缺/空 MCA/
@@ -572,7 +577,7 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
   `recipe_kind:"shop"`、`price:120`）→ `ok item=0x7010 equip=0x7000 trait=0x7000 recipe=0x7011`；`registry-extras-dup` 声明同 0x7010
   时失败 `content id item 0x7010 already claimed by mod registry-extras`，卸载后 dup 单独加载成功；`make ci` **749 checks**、
   leak **669/0**。
-- 当前仍是注册/元数据层（真实道具/防具/怪物/任务/地图表注入与 UI 属 P2.3 后续 native 工作）。
+- 默认仅登记元数据。显式 `native={...}` 的道具、防具、怪物变种、任务和地图见 §5.3.8。
 
 - 字段校验/导出测试：`registry-extras` 的 item（category/price/stack）、equipment（slot/defense/rarity/slots）、trait（kind/level/duration）
   均写入 `content_meta` 并由 reader 核对；`registry-extras-bad`（`slots=9`）报 `slots must be a number 0..3`；`make ci` **749 checks**、
@@ -598,7 +603,7 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
   + `registry-trade-reader` 跨模组核对 weapon meta 的 `obtain` 摘要、recipe 的 `recipe_kind/target/materials/price` →
   `ok w=true f=true s=true`；`registry-trade-bad`（`obtain.shop.price=-1`）失败 `obtain.shop.price must be >= 0`；
   `make ci` **749 checks**、leak **669/0**。
-- 仍是目录/元数据层：商店/工房/强化/派生真实 UI 行注入与购买/生产执行属 native 行 hook（P2.1 后续）；`obtain.box` 已有 save 文件闭环（run107/108）。
+- 默认目录/元数据不改游戏；`obtain.box` 有 save 文件闭环（run107/108）。原生武器和配方按 §5.3.8 接入交易。
 
 #### 5.3.6 native 侧全局目录查询：`rm_native_content_query_v1`（P2.1）
 
@@ -632,10 +637,59 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
   为空；重启后 ID 从 1 重新分配；`obtain.box` 武器自动生成的实例出现在 `obtain.json`（`"instances":[{"id":1,"level":3}]`）；
   `make ci` **749 checks**、leak **669/0**。
 
+#### 5.3.8 Forge 原生内容（Lua / native / WASM）
+
+**安装**：使用有此接口的 Relink 和一份实现 `relink_content_v1` 的 `mhgu-sdk.nro`（`mods/mhgu-sdk/romfs/nativeNX/plugins/`）。
+旧 NRO 不提供此入口。不要同时加载新旧 SDK。先备份存档和 SDK 数据，仅在离线副本测试。三个示例共用 ID，**只装一个**。
+
+**构建提供方**：取 [mhgu-mods 指定版本](https://github.com/a3905579045-alt/mhgu-mods/tree/2a3a72b175ca188f8f9a3ef362d293c6ef518c76) 的干净副本，按该项目说明准备工具链。
+[配套源码补丁](../sdk/forge/mhgu-mods-forge-content.patch) 仅用于该 SDK，**不要对 Relink 应用**。假设两个仓库同级，在 `mhgu-mods` 根目录执行（检查失败请先核对基线）：
+
+```sh
+git apply --check ../MHGUXX-Relink/sdk/forge/mhgu-mods-forge-content.patch &&
+git apply ../MHGUXX-Relink/sdk/forge/mhgu-mods-forge-content.patch &&
+cd plugins/mhgu-sdk-runtime && cargo forge build --release
+```
+
+按该插件的 `package.py` 将 `mhgu_sdk_runtime.nro` 作为 `mhgu-sdk.nro` 安装到上述路径。宿主和 NRO 均需重建，示例见下文。
+
+| 后端 | 初始化时调用 | 入队成功 / 失败 |
+| --- | --- | --- |
+| Lua 5.4 / LuaJIT | `rm.forge_content(json)`，或用新版 `mhgu.lua` 声明后 `mhgu.finalize()`（不能同时用） | `true` / `nil, err` |
+| native C/C++ | `runtime/mod_native_content.h` 的 `RmNativeForgeContentFn`；按名解析 `rm_native_forge_content_v1(api, json, len)`，传本次 `rmod_init` 的 api | `0` / `-1` |
+| WASM | 模块 `rm` 的 `rm_forge_content(ptr,len) -> i32`，`(ii)i`，传线性内存中的字节；见 `sdk/runtime-mod/wasm/rmod_wasm.h` | `0` / `-1` |
+
+后两者不依赖 Lua。每模组仅在初始化时接受一批 UTF-8 JSON（1..65536 字节，不传结尾 NUL）；宿主复制，未发现提供方则拒绝。
+**入队不等于注册**：所有 `forge_onInit` 结束后，仅交付成功初始化且未回滚的模组。看 `[rm] forge_content <id>: registered (rc=0)`；
+`rejected` 的 `rc=1` 表示指针、长度或线程错误，`2` 表示解析或登记失败（查 `Relink content:` 日志），`4294967295` 表示未能交付。
+SDK 先预检再追加，跨服务提交中途失败不能保证整批撤销；报错时不要保存，修正后重启。无热卸载；删除前恢复存档副本。
+
+**JSON**：参见 [C/WASM 完整示例](../sdk/runtime-mod/examples/forge-content-c/content.json)、[等价 Lua 声明](../sdk/runtime-mod/examples/forge-bridge/main.lua)
+和 [仅回放用额外行](../tests/forge_rows.lua)。根对象只接受下列可选数组；`items/armor/quests` 和 `weapons` 的装备行使用 mhgu-mods SDK 清单字段。
+裸 JSON 不会自动申请 RM `content_id`，游戏 ID 需自行避让原版、其他模组和已发布存档，不能把目录 ID 当表索引。
+
+- `styles`：`{id,weapon,name,details,controller,art_slots,arts?}`。`id=10..65535`，`weapon=0..14` 排除 5，`art_slots=0..3`；
+  `arts` 为空或省略保留原版兼容性，非空为不重复的 `1..190`，只缩小原版可用列表，不解锁狩技。零槽禁止本地 ready。
+  `swap_x_a` 在拔刀、允许输入且道具选择器未接管时交换 X/A，组合键保持，使用原版动作；`registered` 绑定已由 NRO 注册的同 ID、
+  同武器和同槽数的 SRG4 控制器，不替换其名称/动作。Lua 使用 `custom=true, style_id=..., kinds={"gs"}`，从道具箱「更改风格·狩技」选择。
+- `weapons`：按 `{"weapon":0,"equipments":[...]}` 分组；类别 = Lua `kind`（7..21，排除 12）减 7。每件 `id=256..65535` 全局唯一，
+  `levels` 按等级排列。`shop`、`forge_recipe`、等级行 `upgrade_recipe`、`derivations` 进入原生交易；派生目标须同批同类。
+  私有图标成对传 `"icon":"GUI\\my_mod\\edge","icon_slot":201`（路径无后缀，1..63 字节，槽 128..255 不重复），
+  配 `romfs/nativeNX/GUI/my_mod/edge.tex`（64×64）；装备箱、商店/工房和管理行共用 SDK 装备记录的槽，不只依赖 `0x76ea38`。
+  Lua `native=true` 须固定 `data_id`、每级给 `attack`；`obtain.upgrade/derive` 是数组，`level` 为从 1 起的源等级，`to` 指同模组武器；
+  也可用 `mhgu.recipe(...,{native=true,kind="forge",target="mod:edge",materials={{item=100,qty=1}}})`。价格来自武器，材料可引用本模组原生道具。
+  不混用 `type`（`weapon_type`）、`obtain.box`、`give/equip`、底装克隆、Lua 风格绑定或临时补丁。`custom=true` 的 `kinds` 只接受一个原版猎人武器种类，不能写注册类型 ID。
+- `items`：`id=2991..65534`；`armor`：`id=1287..65535, part=0..4`；`quests`：`quest_id>=10000000`，含分类、分组和解锁信息。
+  `maps`：`{id:28..99, areas:1..13, name}`；`monsters`：`{id, template, name}`，使用可用物种号和原版大型怪物模板注册变种。
+  对应 Lua `mhgu.item/equipment/quest/map/monster` 的 `native={...}`。注册不生成任务文件、场景、模型、AI、动画、TEX 或联机同步逻辑。
+
+验证：`make test-runtime-mod RM_WASM=1`（不设置 `RM_TEST_SKIP_WASM`），把生成的 `obj/runtime-mod-test/mods` 交给 SDK 的
+`tests/verify_relink.py`。回放验证注册、装备/狩技菜单、交易扣费/材料和图标槽；不是客户端逐屏、音频或平台实机验收。
+
 #### 5.4 生命周期/其它
 
 - `mhgu.define(kind, id, def)`：通用入口；`recipe/item/equipment/effect/trait/monster/quest/map/locale/asset/command`
-  当前作为**校验过的元数据注册项**保存（`mhgu.get/entries`）；不会假装修复原生表/菜单。`command` 的 `buttons/handler`
+  默认作为**校验过的元数据注册项**保存（`mhgu.get/entries`）；原生行见 §5.3.8。`command` 的 `buttons/handler`
   供以后接入统一命令层；目前风格动画/动作请用 `style.commands` 或自己的 `rm.hook`。
 - `mhgu.finalize()`：校验 → 应用 → `on_ready` → 冻结；返回 `mhgu`；之后 `mhgu.define/weapon/style` 报错。
 - `mhgu.equip(id[, opts])` / `mhgu.unequip([id])` / `mhgu.equipped()`；`mhgu.get/entries/weapon_entry/style_entry`；
@@ -694,23 +748,19 @@ mhgu.finalize()
 
 ### 8. 已知限制与路线图
 
-1. **自定义招式风格**（Rise-Style / super-wzk `Style.actions/commands/controllers`）不在 Lua 层范围：`custom=true` 会
-   报错。Lua `style` = 原生基础风格 + 元数据 + 回调/Buff/命令观察 + HUD；完整动作/运动/输入接管/联机回放/风格列表
-   需 native ABI 或 Forge 插件（可直接参考 `super-wzk/mhgu-mods` 的 `StyleRegistryV4`/动作/控制器实现）。
-2. **狩技 `arts`/`art_slots`** 已实际应用：`art_slots` 经 GU `art_capacity`（0x4778AC）覆写；`art_slots=0` 经 `art_ready`（0x4A26C8）禁用；非空数字 `arts` 列表经 `art_compatible`（0x477848）过滤允许的狩技 ID（无头 `test_mhgu_arts_list`）；写入狩技表/风格列表/换装菜单仍需 native 风格引擎。
+1. **自定义风格**：§5.3.8 提供 `swap_x_a` 和 `registered`。完整动作、运动资源和联机回放仍由内容插件实现。
+2. **狩技 `arts`/`art_slots`** 已实际应用：`art_slots` 经 GU `art_capacity`（0x4778AC）覆写；`art_slots=0` 经 `art_ready`（0x4A26C8）禁用；非空数字 `arts` 列表经 `art_compatible`（0x477848）过滤允许的狩技 ID（无头 `test_mhgu_arts_list`）；原生风格列表及狩技过滤见 §5.3.8。
 3. **武器 `description`** 仅元数据（原生说明 vtable+0xc0 覆盖未验证）；名称/数值/图标/已有模型已实机。
 4. **交易/获取**：`obtain.box` 已接最小闭环——`mhgu` 写 `data/obtain.json` → `scripts/real/save_custom_weapon.py --manifest`
    改存档副本 → 读档即加载自定义武器/风格（run107/108，`docs/evidence/registry/run108-*`）；`obtain.shop/forge/upgrade/derive`
-   与 `recipe` 仍为元数据，商店/工房/强化/派生 UI 注入属 native/P2 后续。
-5. **图标**：详情/大预览/右侧列表/队伍/通用 `0x76ea38` 列表行已覆盖（run90/95/96/97/98/105）；**公会卡装备行**由 `0x7A41A0` AFTER hook 覆盖（run139/140，run141 回归）；装备箱网格/商店/工房/管理行等不走 `0x76ea38` 的独立行仍未逐屏实测，需按 super-wzk `trade/menu/native.rs`、`equipment/grid/management.rs` 路线补行级 hook。
+   与 `recipe` 默认仍为元数据，原生交易需显式启用 §5.3.8。
+5. **图标**：详情/大预览/右侧列表/队伍/通用 `0x76ea38` 列表行已覆盖（run90/95/96/97/98/105）；**公会卡装备行**由 `0x7A41A0` AFTER hook 覆盖（run139/140，run141 回归）；装备箱/商店/工房/管理行的 SDK 私有槽已做 ARM 回放，仍需逐屏实测。
 6. **多模组全局注册**：命名空间/类型注册项（`registry.lua`）仍是模组内；**数字 ID** 已由宿主 `RmClaim` 表
    （`rm.content_claim`/`rm.content_alloc`）跨模组占号/分配（weapon_piece 0x100..0xffff、icon_slot 128..255、
    style_id 10..65535、model_id）。**全局装备/内容实例**已落地：`rm.instance_*`/`mhgu.give` + native `rm_native_instance_v1`，
-   `obtain.box` 自动创建默认实例并写入 `obtain.json`；运行时不写存档（存档获取仍走 save 工具）。完整交易/模型表与 native 商店/工房 UI
-   仍待后续。
+   `obtain.box` 自动创建默认实例并写入 `obtain.json`。这与 SDK 原生存档记录是两条路径。
 7. **游戏语言表**：`locale` 表用于自有 UI/日志/手册；游戏内文本表替换待 native。
-8. **未实现的原生注册项**：`item/equipment/effect/trait/monster/quest/map` 仅校验/元数据；实现时保持同一命名空间 ID
-   与 `mhgu.get/entries` 接口，作者声明可平滑迁移。
+8. **内容表**：§5.3.8 之外默认只保留元数据；`effect/trait` 未接原生表。
 
 ### 9. 相关文档
 
@@ -784,13 +834,13 @@ mhgu.finalize()
   `style`、`obtain`（box/shop/forge/upgrade/derive 元数据）、`hooks`、`rarity/price/sort_id/element/...`。
 - **设置 `setting`**：`bool/int/float/text/choice/action`，自动注册 F1 行并持久化到 `runtime_mods/<id>/config.ini`。
 - **HUD `hud`**：`draw(ctx)` + `x,y,w,h`；与 `style.gauge` 二选一或并存。
-- **交易/获取目录**：`weapon.obtain={box,shop={price,rank,stock},forge={materials,price},upgrade,derive}` 与 `mhgu.recipe{kind,target,item,price,materials,content_id}` 均已结构校验并写入 `weapon_piece`/`recipe` 元数据（见 REGISTRY §5.3.5）；真实 UI 注入待 native 行 hook。
+- **交易/获取目录**：`weapon.obtain={box,shop={price,rank,stock},forge={materials,price},upgrade,derive}` 与 `mhgu.recipe{kind,target,item,price,materials,content_id}` 均已结构校验并写入 `weapon_piece`/`recipe` 元数据（见 REGISTRY §5.3.5）；显式原生交易见 §5.3.8。
 - **装备/内容实例**：`mhgu.give(weapon_id,{level,meta})` / `rm.instance_*` 创建/查询/更新/删除全局实例（属主校验、跨模组可读、卸载释放；实例不直接写存档）。
 - **内容目录 ID**：`item/equipment/effect/trait/monster/quest/map/recipe` 可显式 `content_id=0x100..0xffff` 或自动分配（0x7000 起，按 kind），并写 `content_meta`（见 REGISTRY §5.3.4）。
 - **跨模组内容元数据**：`rm.content_meta(kind,id,json)`/`rm.content_meta_get`/`rm.content_list`；`mhgu` 自动为武器写 `weapon_piece`
   元数据，供其他模组/原生/交易 UI 解析（见 REGISTRY §5.3.3）。
 - **元数据保留项**：`recipe/item/equipment/effect/trait/monster/quest/map/locale/asset/command`；当前 `mhgu.get/entries`
-  可查、可校验引用，待 native 注册表/宿主菜单注入后由同一份声明迁移（不改变作者 ID）。
+  可查、可校验引用，原生登记需显式启用（§5.3.8）。
 - **低层 API**：`content.register_weapon`、`model.lua`、`rm.hook`、`rm.patch_add`、`rm.ui_*`、`rm.setting_*`、`rm.guest_*` 仍可用；
   需要超出注册层的能力时可混用，但请保持托管 patch/钩子与清理。
 
@@ -838,12 +888,9 @@ mhgu.finalize()
   （run137：`[plcoll] hit`、on_damage 39→19、dummy damage 19；**run153**：猎人挥砍 raw 95→47 → 真实 HP 2196→2149 loss=47，keephp
   一致）；`commands` 实机（run148：两次 `X 6` 各触发一次）；公会卡图标
   （run139/140）；`mhgu.give`/`rm.instance_*`/`rm_native_instance_v1` 实例表；`obtain.box` 自动实例与 `obtain.json`；目录字段校验/导出。
-- **未实现（native/Forge 路线）**：完整自定义动作/运动/输入派生/控制器/联机回放/换装风格列表/狩技表（Rise-Style、super-wzk
-  `StyleRegistryV4`/`tarnished`）；商店/工房/强化/派生/装备箱原生 UI 注入（`obtain`/`recipe` 元数据仅声明）；道具/防具/护石/词条
-  的真实游戏表注入；怪物/任务/地图真实表；游戏语言表；剩余未知行图标（装备箱/商店/工房/管理行等）。
-- **未逐项验证**：原生 `base` 风格的具体招式行为（只验证字节读回/恢复与 UI 无崩溃）；`art_capacity`/`art_compatible`/`art_ready`
-  真实狩技/装备菜单表现；gauge overlay 截图（游戏 `shot` 不含 overlay）；切回原版后的全部列表图标恢复；rebuilt MCA/DSP 语音的直接播放
-  隔离验证与自定义 Opus 编码（BGM 覆盖播放已由 run171/172 验证；游戏 `.opus` 为自定义容器，raw Ogg Opus 不接受）。
+- **仅离线验证**：§5.3.8 的三后端注册、SDK 风格/狩技菜单、交易、装备图标槽、内容表；§5.3.2 音频工具的 MCA/DSP 混音和 Opus 编解码。
+- **未逐项实机验证**：`base` 招式、原生菜单与 `art_capacity/art_compatible/art_ready`、gauge 截图、图标恢复、15.arc 语音和新编码 Opus 的游戏内播放。
+  run171/172 仅验证已有游戏格式 BGM 覆盖。完整动作/联机、护石/词条与游戏语言表不在本接口范围。
 
 ---
 
@@ -1064,7 +1111,7 @@ local reg = content.register_weapon{
   `0x5a41a0` + 基址 0x200000）；原函数绘制后取 `group = *(text+0x16310cc)`、`icon_sprite(view, group, 1)`，绑定私有 TEX descriptor
   （非自定义武器时 `icon_restore`）。实机公会卡第 2 页装备行显示 **checker 自定义图标**（`docs/evidence/p2/run140-guild-card-custom-icon.png`
   / `-crop.png`）；同环境 run141 复查 装备详情/右侧列表 仍显示 checker + 名称/数值，无回归（`run141-equipment-detail-regression.png`）。
-- 仍属剩余 native 行级 hook 的界面：装备箱/商店/工房/强化派生/管理行等（`0x76ea38` 已覆盖走该通用行元素的界面；未实测的独立行绘制路径
+- 仍需逐屏验收的 SDK 原生界面：装备箱/商店/工房/强化派生/管理行等（`0x76ea38` 已覆盖走该通用行元素的界面；未实测的独立行绘制路径
   需逐界面确认）。村庄暂停菜单页 2 还含 能力值/装备详情/公会卡片/确认特殊许可券/动作/选项/结束游戏（`run131-village-menu2.png`）。
 
 ---
@@ -1215,7 +1262,7 @@ local reg = content.register_weapon{
 
 ## 8. Forge ↔ Runtime Mods 共享状态（opt-in，RM 侧/文件快照）
 
-当前默认：**两个加载器独立、不桥接**。本文件描述按模组开发者反馈（`Relink_接口反馈_v1`）预留的
+当前默认：**两个加载器独立**（§5.3.8 为另行启用的单向内容交付）。本文件描述按模组开发者反馈（`Relink_接口反馈_v1`）预留的
 **自愿启用、宿主中介**的共享方式：**Forge 侧写快照、RM 侧只读**（不要两边各自推进蓄力/结算回槽）。
 
 ### 当前已实现（RM 侧）
@@ -1275,9 +1322,9 @@ end_reason          u8       0 进行中 / 1 完成 / 2 取消 / 3 被打断
 ## 9. Optional Runtime Mods host exports: native resource interfaces, panel focus & scoped Forge companions
 
 These optional exports are independent of the frozen Native API v17 table (see `RUNTIME-MODS-NATIVE-ABI-POLICY.md`; current
-export list **34**). Resolve them by name at runtime (on Windows `GetProcAddress(GetModuleHandleW(NULL), ...)`; on Linux
+export list **35**). Resolve them by name at runtime (on Windows `GetProcAddress(GetModuleHandleW(NULL), ...)`; on Linux
 `dlsym(RTLD_DEFAULT, ...)`). A missing symbol means the capability is unavailable and an older launcher can still load the mod.
-Nothing in `RmHostApi` v13/v17 changes.
+Nothing in `RmHostApi` v13/v17 changes. For `rm_native_forge_content_v1` see §5.3.8 (one startup batch, not `rm_native_forge_v1`).
 
 ### Native provider discovery & guest arena statistics (PR #22; `runtime/mod_native_resources.h`)
 

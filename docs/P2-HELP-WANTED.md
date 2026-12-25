@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.26.0-preview`（2026-12-25，第二版；上一版 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（0.26.0-preview）：`make ci` **1025 checks** 双后端 + audio-pack 57 + docs-links **81/0** + rmod_check 0/0 + test-layering；`make leak-runtime-mod` **945/0**（0.25.0-preview 时为 749/669；0.26 新增统一面板/依赖/清单、全平台 drop-in、Forge 按钮、PR #22–#24、分层 Phase 2）。
+> 接入前 master 基线（0.26.0-preview）：`make ci` **1025 checks** 双后端 + audio-pack 57 + docs-links **81/0** + rmod_check 0/0 + test-layering；`make leak-runtime-mod` **945/0**（0.25.0-preview 时为 749/669；0.26 新增统一面板/依赖/清单、全平台 drop-in、Forge 按钮、PR #22–#24、分层 Phase 2）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 0. 怎么帮忙（PR 约定）
@@ -13,7 +13,7 @@
 - 实机测试只用**存档副本**（如 `scripts/real/save_custom_weapon.py --manifest` 生成），绝不改真实存档。
 - 涉及危险/未知 native 地址：先只读/安全失败，保留原版 fallback；注明 hook 地址来源（super-wzk 偏移 + 基址 0x200000 等）与失败行为。
 
-## 1. 原生 UI 行注入：道具箱 / 商店 / 工房 / 强化 / 派生（最大卡点）
+## 1. 原生 UI 行注入：道具箱 / 商店 / 工房 / 强化 / 派生（待实机验收）
 
 **现状**：`mhgu` 已有 `obtain`（box/shop/forge/upgrade/derive）与 `recipe` 元数据、全局实例与 `obtain.json`、自定义 `p2-panel` 覆盖层页面；图标已覆盖详情/大预览/右侧列表/队伍/通用 `0x76ea38` 行/**公会卡 `0x7A41A0`（run139/140）**。
 **实机入口已核验（run180，2026-12-25；用户在真实 Bherna 操控）**：
@@ -27,54 +27,33 @@
 
 **run182 图标修复（2026-12-26，用户实测）**：装备详情 `0x77f468` 改为按**面板记录 id** 绑定（防具 0x42a/原版候选 0x6f 不再被覆盖）；支持“选择想要更改的装备”候选的**栈上临时记录**（0xefffxxxx；修正 `icon_record_id` 地址范围；不是“注册为太刀”导致）；自定义候选 0x7f31 与装备箱行 `icon_elem` 均命中自定义图标，用户确认修好；无头回归 `test_content_icon_record`（1021/941）。
 **武器类型注册层（run183 已实现）**：`mhgu.weapon_type` / WASM `rm_content_register_weapon_type` + `rm_content_register_weapon_under_type` 支持注册类型（`type_id` 16..65535 全局占号；载体 kind 7..21、base_id、icon/icon_slot、默认 style/stats；`mhgu.weapon{type=...}` 继承）与按类型 ID 绑定风格（`style.kinds={"<type id>"}`）；测试示例 `scripts/real/mods/register-test`（风格/类型/武器全叫 **测试**）已实机加载（type_id=16、0x7f71 克隆、style 0→5）。
-**仍缺（用户实机反馈）**：注册层不会自动出现在 GU 原生菜单——`加工店→生产武器` 仍只有原版 14 类、`道具箱→更改风格·狩技` 仍只有原版 6 风格。需后续原生菜单注入：
+**run183 注册层的边界（用户实机反馈）**：`weapon_type` 不会自动出现在 GU 原生菜单——`加工店→生产武器` 仍只有原版 14 类、`道具箱→更改风格·狩技` 仍只有原版 6 风格。下列为原生菜单验证点；新接口通过配套 SDK 在已有武器类别下登记武器和风格，不新增第 15 个类别，也不自动转换 `register-test`：
 - 风格列表：按 super-wzk `weapon/style/menu.rs`（0x548b7c open、0x5490fc update、光标/列表控件 0x557d78/0x54edec/0x54ee34/0x557d90/0x5c5500/0x5c55b0/0x637958/0x561270）把自定义风格行加入 6 原生行后、处理选择/应用/保存 style_id/狩技页；
-- 工坊：按 `weapon/trade/menu.rs`+`native.rs` 注入自定义类型类别行（0x592fe0/0x593514）、生产目录/行/详情（0x6f2b30/0x6f9438/0x6f53e4/0x6f8648/0x6f9b18）与素材/金额/提交；至少先做只读展示再接生产写入；
+- 工坊：按 `weapon/trade/menu.rs`+`native.rs` 核对类别行（0x592fe0/0x593514）、生产目录/行/详情（0x6f2b30/0x6f9438/0x6f53e4/0x6f8648/0x6f9b18）与素材/金额/提交；
 - 自定义类型/风格 ID 的存档/联机同步（super-wzk `profile`/`multiplayer`）。
 
 **剩余卡点**：
-- 道具箱 **“取出道具” → 10x10 储物格**（`GAME-ACTIONS.md` 记录 item box grid `0x9169dc`、翻页 `0x85f8c4`/`0x85f914`）尚未进入/截图；“更改·出售装备”装备箱界面也未打开；
+- 道具箱 **“取出道具” → 10x10 储物格**（`GAME-ACTIONS.md` 记录 item box grid `0x9169dc`、翻页 `0x85f8c4`/`0x85f914`）尚未进入/截图；
 - 带 `ui-hook-probe` 的一次短实机（进自己家→道具箱“更改·出售装备”/“取出道具”/“更改风格·狩技”与工坊二级菜单）尚未跑；跑完看 `icon_elem` custom 行/`open_sale`/`skill_cmp`/`mgmt_*` 日志后，再决定补 `0x82a408`、`0x7b973c`/`0x76e810` 或菜单 hook（不盲加未验证 hook）；
 - 工坊 **生产武器/防具、装备强化、装饰品** 的二级列表与素材/金额/确认流程尚未进入/截图；
-- 仓库仍没有「装备箱/商店/工房/强化/派生/管理行」的行渲染 hook 与截图；剩余图标行（不走 `0x76ea38`/`0x7A41A0` 的独立绘制路径）未覆盖，`0x760c5c`/`0x0162E7DC` 类别图集线索尚未接完；
-- 原生交易/购买/生产/强化/派生执行（金额/素材/确认/fallback）未实现；`p2-panel` 只是自定义覆盖层。
+- 尚需确认配套 SDK 对不走 `0x76ea38`/`0x7A41A0` 的独立绘制路径的覆盖，`0x760c5c`/`0x0162E7DC` 类别图集线索尚未接完；
+- 原生交易/购买/生产/强化/派生执行（金额/素材/确认/fallback）需配套 SDK 并待实机验证；`p2-panel` 只是自定义覆盖层。
 
-**需要帮忙**：
-1. 从 `run180` 已核验的入口继续：道具箱“取出道具”→10x10 储物格、道具箱“更改·出售装备”→装备箱/出售列表、工坊“生产武器/防具/装备强化/装饰品”→二级列表，截图 + 日志，定位行绘制/图标/购买/生产函数；
-2. 对照 super-wzk `weapon/trade/menu.rs` / `native.rs` / `equipment/grid/management.rs` / `weapon/guild.rs` 的 hook 地址，补 Lua 行级 hook + 测试夹具 + 实机证据；
-3. 先做「只读展示 + 图标/名称正确」，再做「购买/生产/强化/派生」写入与失败回退。
+**当前验收**：新接口见 [API §5.3.8](RUNTIME-MODS-API.md)。在隔离存档上分别用 Lua、native、WASM 示例（不要同时启用），先确认 `forge_content ... registered (rc=0)`。
+- 商店购买 Workshop Edge，工房用素材 100 生产，升级用 101 × 2，Lv2 派生到 Workshop Branch 用 102。核对钱、材料、等级和目标 ID；取消或余额不足时不能扣款。
+- 自备 64×64 TEX 和私有槽，检查装备箱、商店、工房、强化、派生和管理行，再切回原版检查图标恢复。ARM 回放覆盖记录/槽号，不代替逐屏截图。
 
-## 2. 完整风格 / 狩技 / 动作引擎
+## 2. 原生风格 / 狩技
 
-**现状**：`style_id`、`base` 0–5 字节应用/恢复、`commands`（run148 实机）、`art_slots`/`arts` 的 GU hook（`art_capacity` 0x4778AC、`art_ready` 0x4A26C8、`art_compatible` 0x477848，无头验证）、`on_damage`/`on_hit`/`on_settle` 真实结算（run122/130/137/153）、自定义风格列表页面 `p2-panel`。
-**卡点**：
-- `art_*` 三个 hook 的真实狩技/装备菜单表现尚未实机确认（run180 已确认入口：**道具箱菜单 →“更改风格·狩技”** 可进入风格/狩技相关界面，尚未实际打开；暂停菜单无入口）；
-- 狩技表写入、换装风格列表、`custom=true` 完整动作/运动/输入派生/控制器/联机回放未实现（`custom=true` 目前 fail-fast 拒绝）；需要 native/Forge 风格引擎（参考 super-wzk `StyleRegistryV4`/`tarnished`、Rise-Style）。
+道具箱 →「更改风格·狩技」（run180 入口），选择大剑 Cross Grip。核对 `art_capacity` 0x4778AC、`art_compatible` 0x477848、`art_ready` 0x4A26C8：两槽且限已解锁兼容项；另测零槽只限制本机。拔刀后检查 X/A、组合键与道具选择，再换回原版、重读存档。其他动作需自有 NRO 的 `registered` 控制器，联机未验。
 
-**需要帮忙**：
-1. 实机打开狩技/装备菜单，记录 `0x4778AC`/`0x477848`/`0x4A26C8` 调用与结果（可参考 `art-probe` 日志方式），确认 override 生效；
-2. 设计/实现最小「风格列表 + 狩技表」写入（先只读/安全切换），补无头 + 实机证据；
-3. 评估 `custom=true` 动作接管（可先做单武器/单招式的 native 插件样例，保留原版 fallback）。
+## 3. 原生内容表
 
-## 3. 真实内容表注入：道具/防具/护石/词条/怪物/任务/地图
+检查道具 5301、防具 1401 的表查询和显示。怪物变种、任务和地图注册已有回放，但需要配套资源验证出发、加载、生成、退出及读档；`tests/forge_rows.lua` 是无资源测试夹具，不是可玩内容包。护石和词条未接本接口。
 
-**现状**：`item/equipment/effect/trait/monster/quest/map/recipe` 有全局内容 ID、跨模组 `content_meta`、字段校验/导出、recipe 交叉引用校验；但游戏真实表尚未注入。
-**卡点**：需要逆向并安全 hook 各表（道具/防具/护石/技能/怪物/任务/地图）的加载/查询/生命周期；目前只有目录层，UI/掉落/任务不会消费。
-**需要帮忙**：选一个最小种类（例如 **道具** 或 **护石/装备效果**）做端到端样例：真实表条目注入 + 查询可见 + 卸载恢复 + 存档副本验证；先做静态校验与数据表，再逐项接 native 表。
+## 4. 音频
 
-## 4. 音频：BGM 已验证；MCA/DSP 语音与自定义 Opus 编码仍缺
-
-**现状**：
-- `tools/audio_pack.py` + 内置 DSP ADPCM（`tools/mhgu_adpcm.py`）完整 WAV→MCA→ARC；真实 15.arc SNR 40.3/34.4 dB；run151/152 overlay 读回；
-- **BGM 覆盖播放已验证（run171/172）**：`MHGU_AUDIO_WAV` 捕获 Bherna 混音，用游戏格式 `bgm_title.opus` 覆盖 `sound/bgm/map/v0*/wav/*.opus` 后频谱/包络显著变化（基线 corr 0.999/0.969 → 0.986/0.677）→ 游戏音频确实播放 mod romfs 的 BGM。
-**卡点**：
-- rebuilt 15.arc 里的 MCA/DSP **语音/音效**在游戏内直接播放未隔离验证：我们试过 f/vo tone（run162/163/164）、otomo jump（run165）、armor 10/25（run166），目标音效/语音在测试场景中未触发，捕获不到 tone；需要找到必定触发的语音/音效（或 hook 音库/资源加载）并捕获 `MHGU_AUDIO_WAV`；
-- 游戏 `.opus` 是**自定义容器**（头 `2c 4c 0d 00…`，无 `OggS/OpusHead`），raw ffmpeg Ogg Opus 不被接受（run170 tone 失败）；当前只能“用游戏格式文件替换”，不能自定义编码 BGM；
-- 人耳听感/完整战斗语音未验证。
-**需要帮忙**：
-1. 找到必定播放的 voice/SE（如特定动作/受击语音/任务开始语音），或用 `MHGU_AUDIO_TRACE`/资源加载日志定位，然后做 tone overlay + `MHGU_AUDIO_WAV` 分析（可复用 `scripts/real/audio_bgm_swap_check.py` 思路）；
-2. 逆向 `.opus` 自定义容器（或找到可生成该格式的编码器/工具），补 `audio_pack` 的 BGM/Opus 构建路径并实机验证；
-3. 用 `scripts/real/save_custom_weapon.py` 等存档副本做端到端语音/音效替换听感测试。
+`make test-audio-pack` 已隔离回放合成 ARC 中重建的 MCA/DSP 并验证 `tools/mhgu_opus.py` 输出。run171/172 只验证现有格式 BGM 的覆盖播放。请用自有测试音，确认 15.arc 的可重复触发动作，捕获 `MHGU_AUDIO_WAV` 比对；另测自编码 Opus 的 STQR、循环边界和实际听感。不要提交游戏音频或存档。
 
 ## 5. 平台验证与打包（Windows / Android / OHOS）
 

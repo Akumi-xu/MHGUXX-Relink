@@ -59,6 +59,7 @@ struct RmMod {
     int error_count;
     int hooks_disabled;
     int rollback_done;
+    char *forge_batch;
 };
 
 enum { RM_SET_BOOL = 1, RM_SET_INT = 2, RM_SET_CHOICE = 3, RM_SET_TEXT = 4, RM_SET_FLOAT = 5, RM_SET_ACTION = 6 };
@@ -211,6 +212,7 @@ uint32_t rm_host_guest_alloc(RmMod *mod, uint32_t size);
 int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id);
 int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t last, uint32_t *out);
 void rm_host_claims_release(RmMod *mod);
+int rm_host_forge_content(RmMod *mod, const char *json, size_t len);
 int rm_host_content_meta_set(RmMod *mod, const char *kind, uint32_t id, const char *json);
 const char *rm_host_content_meta_get(const char *kind, uint32_t id, const char **owner);
 int rm_host_content_meta_count(const char *kind);
