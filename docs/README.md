@@ -10,7 +10,8 @@
 | --- | --- |
 | [README.md](../README.md)（及 `README.en/zh-CN/...`） | 项目介绍、平台支持、构建/安装、鸿蒙/HarmonyOS、**Runtime Mods（RM API）总览** |
 | [FAQ.md](../FAQ.md)（多语言 `FAQ.*.md`） | 常见问题（含鸿蒙手机/PC、模组、存档等） |
-| [RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md) | **0.25.0-preview 预览版发布说明**：内容/验证/升级注意/已知边界 |
+| [RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md) | **0.25.0-preview 预览版发布说明**：内容/验证/发布资产/升级注意/已知边界 |
+| [P2-HELP-WANTED.md](P2-HELP-WANTED.md) | **预览版待补全的困境 / 欢迎 PR 帮忙**：原生 UI、风格/狩技引擎、内容表、音频、平台打包、generated 重生成、PR 约定 |
 | [STATUS.md](STATUS.md) | 上游移植状态与工作笔记（引擎/图形/系统服务/已知问题；随上游同步） |
 | [PORT-OHOS-MIGRATION.md](PORT-OHOS-MIGRATION.md) | OHOS（HarmonyOS 手机 arm64 与 PC x86_64/2in1）构建/签名/安装/验证 |
 | [PARITY-ANDROID-OHOS.md](PARITY-ANDROID-OHOS.md) | Android 与 OHOS 功能对齐表 |
@@ -62,7 +63,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 
 ## 6. 当前快照（2026-12-25，详见 `RUNTIME-MODS-STATUS.md`）
 
-- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（79 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
+- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（80 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**749 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **669/0**；`tools/check_host_symbols.py`
   **30 项导出**；`rmod_check` 0/0。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；

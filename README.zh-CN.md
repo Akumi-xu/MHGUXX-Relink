@@ -84,7 +84,7 @@
 
 ## 安装
 
-**本仓库只提供源代码。** 本仓库和 GitHub Releases 都不发布任何编译好的程序、安装包、APK、HAP 或其他构建产物。编译好的版本（Windows、Linux、Android、鸿蒙手机）通过我们的**网盘**发布——网盘转存用于维持开发开支；下载地址见社区公告或向维护者获取。也可以[从源码构建](#从源码构建)。
+**本仓库只提供源代码。** 正式发行版（Windows、Linux、Android、鸿蒙手机）仍通过我们的**网盘**发布——网盘转存用于维持开发开支；下载地址见社区公告或向维护者获取。**预览版（pre-release，如 `0.25.0-preview`）可直接在 GitHub Releases 发布**源码与可构建产物（如 Linux 归档、Android APK；以 release 资产为准）。本仓库本身不存放游戏文件或编译产物。也可以[从源码构建](#从源码构建)。
 
 你需要怪物猎人 XX 超究极版 1.4.0 的 `exefs` 和 `romfs` 文件夹。如果你用的是 Ryujinx，可以右键点击游戏（确保已安装 1.4.0 更新），然后选择提取游戏文件并预先打好补丁。Yuzu 也有类似功能，你也可以用其他工具提取游戏文件。
 
@@ -365,7 +365,7 @@ mhgu.finalize()
 
 **当前已落地**（详见文档与证据）：`rm.*` 宿主 API（钩子/事件/客机内存/补丁/F1 设置/面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容目录/全局实例/音频/UI）；`mhgu.*` 声明式注册（武器/风格/设置/HUD/音频/`item/equipment/trait/effect/monster/quest/map/recipe` 内容 ID 与元数据、`obtain.box` 存档获取、`mhgu.give` 实例、`on_damage`/`on_settle`、`art_slots`/`arts`、`commands`、图标/模型/武器表）；真实 save 副本读档装备/入任务（run107/108）、命中结算与猎人挥砍改伤（run122/130/137）、`commands`（run148）、公会卡图标（run139/140）、真实 15.arc 构建与 overlay 冒烟（run151）。**边界**：完整自定义招式/狩技表/换装风格列表、商店/工房/强化/派生原生 UI 注入、剩余图标行、真实内容表注入、rebuilt MCA/DSP 语音直接播放与自定义 Opus 编码仍属后续（BGM 覆盖播放已由 run171/172 验证）；外部模组（Eden Browser、Anime Toon）不打包、不内置、不自动启用。
 
-文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
+文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 
 ### 致模组作者
 

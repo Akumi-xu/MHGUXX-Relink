@@ -1,0 +1,91 @@
+# P2 预览版待补全的困境 / Help wanted（欢迎 PR）
+
+> 对应预览版：`0.25.0-preview`（2026-12-25）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
+> 当前基线：`make ci` 749 checks 双后端 + audio-pack 57 + docs-links 79/0 + rmod_check 0/0；`make leak-runtime-mod` 669/0。
+> 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
+
+## 0. 怎么帮忙（PR 约定）
+
+- 从 `master` 开分支，**一个小 PR 解决一件事**；标题/描述写清“改了什么、为什么、证据是什么”（不要像 PR #17/#19 那样标题/描述与 diff 不符——已被关闭/合并处理）。
+- 必跑：`make ci`（LuaJIT + Lua54 + audio-pack + docs-links + rmod_check）、`make leak-runtime-mod`、`make -j8`；改 native 导出/ABI 时加跑 Windows CI / `tools/check_host_symbols.py`。
+- 文档跟着改：API/规范 → `RUNTIME-MODS-API.md`，教程 → `RUNTIME-MODS-GUIDE.md`，状态/证据 → `RUNTIME-MODS-STATUS.md` + `docs/evidence/`；不要再新增平行的 RM API 文档。
+- 实机证据放 `docs/evidence/p2/`（截图/日志/命令/存档副本 SHA 或生成方式）；**不要提交游戏文件、真实存档、外部模组二进制**（Eden Browser/Anime Toon 等不打包/不内置）。
+- 实机测试只用**存档副本**（如 `scripts/real/save_custom_weapon.py --manifest` 生成），绝不改真实存档。
+- 涉及危险/未知 native 地址：先只读/安全失败，保留原版 fallback；注明 hook 地址来源（super-wzk 偏移 + 基址 0x200000 等）与失败行为。
+
+## 1. 原生 UI 行注入：道具箱 / 商店 / 工房 / 强化 / 派生（最大卡点）
+
+**现状**：`mhgu` 已有 `obtain`（box/shop/forge/upgrade/derive）与 `recipe` 元数据、全局实例与 `obtain.json`、自定义 `p2-panel` 覆盖层页面；图标已覆盖详情/大预览/右侧列表/队伍/通用 `0x76ea38` 行/**公会卡 `0x7A41A0`（run139/140）**。
+**卡点**：还没有真正走到 Bherna 的**道具箱**（在村里走到箱子旁按 A）和**工房 NPC**（走到着火的工房帐篷处交互）完成实机验证——之前误从任务内/暂停菜单尝试，未打开目标界面（用户已指出）。因此：
+- 仓库没有「装备箱/商店/工房/强化/派生/管理行」的行渲染 hook 与截图证据；
+- 剩余图标行（不走 `0x76ea38`/`0x7A41A0` 的独立绘制路径）未覆盖，`0x760c5c`/`0x0162E7DC` 类别图集线索尚未接完；
+- 原生交易/购买/生产/强化/派生执行（金额/素材/确认/fallback）未实现；`p2-panel` 只是自定义覆盖层。
+
+**需要帮忙**：
+1. 在真实 Bherna（`MHGU_QUICKHUNT=town` → X 移动 → DOWN+LEFT+A+A，走到道具箱/工房 NPC 处按 A）打开道具箱/工房菜单，截图 + 日志，定位行绘制/图标/购买/生产函数；
+2. 对照 super-wzk `weapon/trade/menu.rs` / `native.rs` / `equipment/grid/management.rs` / `weapon/guild.rs` 的 hook 地址，补 Lua 行级 hook + 测试夹具 + 实机证据；
+3. 先做「只读展示 + 图标/名称正确」，再做「购买/生产/强化/派生」写入与失败回退。
+
+## 2. 完整风格 / 狩技 / 动作引擎
+
+**现状**：`style_id`、`base` 0–5 字节应用/恢复、`commands`（run148 实机）、`art_slots`/`arts` 的 GU hook（`art_capacity` 0x4778AC、`art_ready` 0x4A26C8、`art_compatible` 0x477848，无头验证）、`on_damage`/`on_hit`/`on_settle` 真实结算（run122/130/137/153）、自定义风格列表页面 `p2-panel`。
+**卡点**：
+- `art_*` 三个 hook 的真实狩技/装备菜单表现尚未实机确认（当前没找到/打开狩技菜单；暂停菜单无入口，需道具箱/装备菜单）；
+- 狩技表写入、换装风格列表、`custom=true` 完整动作/运动/输入派生/控制器/联机回放未实现（`custom=true` 目前 fail-fast 拒绝）；需要 native/Forge 风格引擎（参考 super-wzk `StyleRegistryV4`/`tarnished`、Rise-Style）。
+
+**需要帮忙**：
+1. 实机打开狩技/装备菜单，记录 `0x4778AC`/`0x477848`/`0x4A26C8` 调用与结果（可参考 `art-probe` 日志方式），确认 override 生效；
+2. 设计/实现最小「风格列表 + 狩技表」写入（先只读/安全切换），补无头 + 实机证据；
+3. 评估 `custom=true` 动作接管（可先做单武器/单招式的 native 插件样例，保留原版 fallback）。
+
+## 3. 真实内容表注入：道具/防具/护石/词条/怪物/任务/地图
+
+**现状**：`item/equipment/effect/trait/monster/quest/map/recipe` 有全局内容 ID、跨模组 `content_meta`、字段校验/导出、recipe 交叉引用校验；但游戏真实表尚未注入。
+**卡点**：需要逆向并安全 hook 各表（道具/防具/护石/技能/怪物/任务/地图）的加载/查询/生命周期；目前只有目录层，UI/掉落/任务不会消费。
+**需要帮忙**：选一个最小种类（例如 **道具** 或 **护石/装备效果**）做端到端样例：真实表条目注入 + 查询可见 + 卸载恢复 + 存档副本验证；先做静态校验与数据表，再逐项接 native 表。
+
+## 4. 音频：BGM 已验证；MCA/DSP 语音与自定义 Opus 编码仍缺
+
+**现状**：
+- `tools/audio_pack.py` + 内置 DSP ADPCM（`tools/mhgu_adpcm.py`）完整 WAV→MCA→ARC；真实 15.arc SNR 40.3/34.4 dB；run151/152 overlay 读回；
+- **BGM 覆盖播放已验证（run171/172）**：`MHGU_AUDIO_WAV` 捕获 Bherna 混音，用游戏格式 `bgm_title.opus` 覆盖 `sound/bgm/map/v0*/wav/*.opus` 后频谱/包络显著变化（基线 corr 0.999/0.969 → 0.986/0.677）→ 游戏音频确实播放 mod romfs 的 BGM。
+**卡点**：
+- rebuilt 15.arc 里的 MCA/DSP **语音/音效**在游戏内直接播放未隔离验证：我们试过 f/vo tone（run162/163/164）、otomo jump（run165）、armor 10/25（run166），目标音效/语音在测试场景中未触发，捕获不到 tone；需要找到必定触发的语音/音效（或 hook 音库/资源加载）并捕获 `MHGU_AUDIO_WAV`；
+- 游戏 `.opus` 是**自定义容器**（头 `2c 4c 0d 00…`，无 `OggS/OpusHead`），raw ffmpeg Ogg Opus 不被接受（run170 tone 失败）；当前只能“用游戏格式文件替换”，不能自定义编码 BGM；
+- 人耳听感/完整战斗语音未验证。
+**需要帮忙**：
+1. 找到必定播放的 voice/SE（如特定动作/受击语音/任务开始语音），或用 `MHGU_AUDIO_TRACE`/资源加载日志定位，然后做 tone overlay + `MHGU_AUDIO_WAV` 分析（可复用 `scripts/real/audio_bgm_swap_check.py` 思路）；
+2. 逆向 `.opus` 自定义容器（或找到可生成该格式的编码器/工具），补 `audio_pack` 的 BGM/Opus 构建路径并实机验证；
+3. 用 `scripts/real/save_custom_weapon.py` 等存档副本做端到端语音/音效替换听感测试。
+
+## 5. 平台验证与打包（Windows / Android / OHOS）
+
+**现状**：Linux 本地构建/真实游戏运行/无头测试通过；Windows `windows-runtime` CI 通过（不含游戏 DLL，因为没有玩家游戏文件）；Android native 加载由 PR #16 贡献者真机验证；Android 自动加载由 PR #20 合并（Linux 单元测试模拟 `runtime_mods_scan(1)`，无 Android 真机）；OHOS 有构建/真机记录但本轮未复测。
+**卡点**：
+- 本地无 Windows 游戏文件/Windows 构建环境，无法产出完整 Windows 包（`mhgugame.dll` 需在 Windows 用玩家游戏文件生成/链接）；
+- Android APK 需要正确 NDK/CMake/SDK + 真机验证（自动加载、native、P2 API、音频）；本次预览的 Linux 归档未含 Android/Windows/OHOS 产物；
+- OHOS 需要 OHOS 工具链 + 真机/HAP 签名；
+- 预览版通过 GitHub pre-release 发布，正式版自动更新器只跟随正式 latest；预览包的升级/覆盖安装流程需要真机验证。
+**需要帮忙**：在对应平台构建并把产物/验证记录补到 `docs/PORT-OHOS-MIGRATION.md`、`docs/evidence/`；Windows 完整包需有游戏文件的贡献者按 `docs/WINDOWS-CI.md`/`make dist` 在 Windows 生成 `mhgugame.dll` 后打包。
+
+## 6. 重新生成 `generated/` 并全量回归（发布质量项）
+
+**现状**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`、`2668dbe` 等），因此 `make dist` 的 `GEN_ID` 守卫生效（当前 `generated/gen.id=db4b154441ed87b3`，当前工具期望 `6eff9791d1cb95fd`）。本次 `0.25.0-preview` 的 **Linux 归档沿用现有 `generated/` 构建**（运行时/测试/实机均基于它通过）；为快速发预览未在发布前跑完整 `make gen`。
+**需要帮忙 / 正式版前必做**：
+1. 在持有游戏文件的机器上 `make gen GAME=<含 exefs/romfs 的目录>` 重新生成 `generated/`（会更新 `generated/gen.id`）；
+2. `make -j8`、`make ci`、`make leak-runtime-mod`，并重跑真实 save 副本任务（run105/107/108/137/148/153 等）确认 NEON 修正无回归；
+3. 用新 `generated/` 重新打包并更新证据/校验和；在正式版之前完成，预览版用户请知悉此限制。
+
+## 7. 其它待验证/小项
+
+- 切回原版武器后的全部列表图标恢复回归；`f_746f84` 恢复路径完整截图。
+- gauge overlay 截图（游戏 `shot` 不含 overlay；可用 F12 捕获 overlay，如 run159）。
+- 更多 `mhgu.equip` 组合（同模组切换已修 run159；跨模组冲突/回滚/存档读回）；实例表跨重启持久化（当前运行时表不写存档）。
+- Windows/Android/OHOS 的输入/音频/触控与 P2 API 真机回归。
+- PR #17/#19/#20（Android 自动加载）已合并；欢迎继续反馈 Android 真机行为、旧版迁移/停用状态问题。
+
+## 8. 如何提交成果
+
+- PR 标题建议：`feat(p2.1): ...` / `fix(p2.2): ...`；正文写清验证命令与结果、证据文件路径、已知边界。
+- 不确定/半成品也可以先开 Draft PR 或在描述里写“当前卡在哪、需要什么帮助”，我们一起把最小切片做出来。
+- 需要游戏内坐标/任务/存档夹具？现有 `scripts/real/`（`save_custom_weapon.py`、`audio_pack_real15_check.py`、`audio_bgm_swap_check.py`）与 `docs/evidence/` 可参考；不要触碰真实存档或提交游戏数据。

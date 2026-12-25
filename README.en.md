@@ -86,7 +86,7 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 
 ## Installation
 
-**This repository is source only.** No compiled programs, installers, APKs, HAPs or other build artifacts are published in this repository or in GitHub Releases. Compiled builds (Windows, Linux, Android and HarmonyOS phones) are distributed through our **netdisk** — netdisk reshares support the project's development costs; see our community post or ask the maintainers for the download address. You can also [build from source](#building-from-source).
+**This repository is source only.** Official releases (Windows, Linux, Android and HarmonyOS phones) are distributed through our **netdisk** — netdisk reshares support the project's development costs; see our community post or ask the maintainers for the download address. **Preview (pre-release) builds, such as `0.25.0-preview`, may be published directly on GitHub Releases** with source and buildable artifacts (e.g. Linux archive, Android APK; see the release assets). The repository itself does not host game files or build products. You can also [build from source](#building-from-source).
 
 You need the `exefs` and `romfs` folders from Monster Hunter Generations Ultimate 1.4.0. If you are coming from Ryujinx, you can right-click the game (make sure the 1.4.0 title update is applied), and Extract the game files with the patches pre-applied. Similar functionality also exists in Yuzu, or you can use other tools to extract the game files.
 
@@ -118,7 +118,7 @@ You may be able to extract the files with another tool, just make sure that you 
 
 ### Staying up to date
 
-New builds are posted on our netdisk. To update, download the new package from there and unpack it over the old files (Windows/Linux) or install the new APK over the old app (Android/HarmonyOS phone); saves, mods, game files and settings stay. The GitHub-release auto-updater (`mhguxx-relink-updater`) is not used for this distribution, because no compiled assets are published in the repository or on GitHub Releases.
+New builds are posted on our netdisk; **preview (pre-release) builds may also be downloaded directly from GitHub Releases**. To update, download the new package from there and unpack it over the old files (Windows/Linux) or install the new APK over the old app (Android/HarmonyOS phone); saves, mods, game files and settings stay. The GitHub-release auto-updater (`mhguxx-relink-updater`) only follows official latest releases; pre-release/preview builds are not installed automatically—install them manually.
 
 ### Where things are
 
@@ -481,7 +481,7 @@ real content-table injection, direct MCA/DSP voice playback and custom Opus enco
 built in or auto-enabled.
 
 Docs: [RM API reference](docs/RUNTIME-MODS-API.md) · [Guide](docs/RUNTIME-MODS-GUIDE.md) · [Roadmap](docs/RUNTIME-MODS-ROADMAP.md) ·
-[Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [Preview release notes](docs/RELEASE-P2-PREVIEW.md) · examples under
+[Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [Preview release notes](docs/RELEASE-P2-PREVIEW.md) · [Help wanted / unfinished work (PRs welcome)](docs/P2-HELP-WANTED.md) · examples under
 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 
 ### For mod authors

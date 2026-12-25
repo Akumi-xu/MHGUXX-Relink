@@ -526,7 +526,7 @@ on_settle/icons/obtain/items/equipment/traits/monsters/quests/maps/recipes). Rea
 settlement + hunter swing), run139/140 (guild-card icon), run148 (commands), run151 (rebuilt 15.arc ROMFS overlay). Full details:
 [docs/RUNTIME-MODS-API.md](docs/RUNTIME-MODS-API.md), [docs/RUNTIME-MODS-GUIDE.md](docs/RUNTIME-MODS-GUIDE.md),
 [docs/RUNTIME-MODS-STATUS.md](docs/RUNTIME-MODS-STATUS.md), [docs/RUNTIME-MODS-ROADMAP.md](docs/RUNTIME-MODS-ROADMAP.md),
-[docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md), [docs/RELEASE-P2-PREVIEW.md](docs/RELEASE-P2-PREVIEW.md). (RM docs are currently written in Chinese; identifiers and code
+[docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md), [docs/RELEASE-P2-PREVIEW.md](docs/RELEASE-P2-PREVIEW.md), [docs/P2-HELP-WANTED.md](docs/P2-HELP-WANTED.md). (RM docs are currently written in Chinese; identifiers and code
 are English.) Limits: native style/arts tables and style list, native shop/forge/upgrade/derive UI, remaining icon rows and real content-table
 injection are future work; external mods are never bundled.
 

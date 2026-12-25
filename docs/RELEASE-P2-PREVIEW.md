@@ -1,7 +1,8 @@
 # MHGUXX-Relink 0.25.0-preview — Runtime Mods P2 预览版（第一版）
 
 > 发布日期：2026-12-25 · Tag：`0.25.0-preview` · 性质：**预览版（pre-release）**
-> 基于 master（含 PR #18/#20、P2 基础能力、文档合并、BGM 播放验证）；源码 tag 发布，编译产物按项目网盘/APK/HAP 渠道分发。
+> 基于 master（含 PR #18/#20、P2 基础能力、文档合并、BGM 播放验证）；**本预览版直接通过 GitHub Releases 发布（源码 tag + 可构建产物）**，无需网盘。
+> **当前未完成的困境与招募见 [P2-HELP-WANTED.md](P2-HELP-WANTED.md)**——欢迎有意者按其中的切片提 PR 帮忙补全。
 > 架构/API 边界：native ABI v17 冻结（30 项独立导出）· Runtime Mods 文档：[API](RUNTIME-MODS-API.md) / [GUIDE](RUNTIME-MODS-GUIDE.md) / [ROADMAP](RUNTIME-MODS-ROADMAP.md) / [STATUS](RUNTIME-MODS-STATUS.md) / [Native ABI 政策](RUNTIME-MODS-NATIVE-ABI-POLICY.md)
 
 ## 这一版是什么
@@ -45,10 +46,30 @@
 - 示例：`regdemo`、`p2-panel`、`mod-weapon`、`model-shift`、`hud-panel`、`f1-page`、`wasm-hello`、`wasm-rust` 等；`rmod_check` 0 error / 0 warning。
 - 证据：`docs/evidence/`（P2 证据在 `evidence/p2/`，含 run122/130/137/139/140/148/151/152/153/159/171/172）。
 
+## 当前未完成的困境 / 欢迎 PR 帮忙
+
+本预览版是 **P2 基础版**，以下硬骨头尚未完成或未实机验证，欢迎社区/贡献者通过 PR 补全（详细切片、hook 线索、验证方式与 PR 约定见 **[P2-HELP-WANTED.md](P2-HELP-WANTED.md)**）：
+
+1. **原生 UI 行注入（最大卡点）**：Bherna 道具箱/工房 NPC 尚未按正确方式走到并打开（之前误从任务内/暂停菜单尝试，未打开目标界面）；装备箱/商店/工房/强化/派生/管理行级 hook、剩余图标行（`0x760c5c`/`0x76ea38` 外路径）、原生交易/购买/生产/强化/派生执行与截图证据缺失。当前只有 `obtain`/`recipe` 元数据与自定义 `p2-panel` 覆盖层。
+2. **完整风格/狩技/动作引擎**：`art_capacity`/`art_compatible`/`art_ready` 的真实狩技/装备菜单实机确认；狩技表/换装风格列表/`custom=true` 动作接管/控制器/联机回放（需 native/Forge 风格引擎，参考 super-wzk/Rise-Style）。
+3. **真实内容表注入**：道具/防具/护石/词条/怪物/任务/地图目前只有目录 ID/元数据/校验；真实游戏表加载/查询/生命周期注入未做（建议先从道具或护石/效果做最小端到端样例）。
+4. **音频**：BGM 覆盖播放已验证（run171/172）；rebuilt 15.arc 的 MCA/DSP 语音/音效直接播放未隔离验证（tone 目标未触发）；游戏 `.opus` 为自定义容器，raw Ogg Opus 不接受（run170 失败），暂不能自定义编码 BGM（只能替换游戏格式文件）；人耳听感/完整战斗语音未验证。
+5. **平台验证与打包**：Windows 完整包（`mhgugame.dll` 需 Windows+游戏文件）、Android APK/真机（自动加载、native、P2 API）、OHOS HAP/真机均需对应平台构建与验证；本预览版 GitHub 资产目前仅 Linux 归档，Windows/Android/OHOS 欢迎贡献构建产物或验证记录（不要提交游戏文件）。
+6. **`generated/` 重生成与全量回归（正式版前必做）**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`/`2668dbe`），`generated/gen.id` 与当前 `GEN_ID` 不一致（`make dist` 守卫会拒绝）；本预览 Linux 归档沿用现有 `generated/` 构建（运行时/测试/实机通过），正式版前需 `make gen GAME=<目录>` 重新生成并重跑 `make ci`/leak/真实 save 副本回归。
+7. **其它**：切回原版后图标恢复回归、gauge overlay 截图（F12 可捕获 overlay）、跨模组 `mhgu.equip` 冲突/回滚、实例表跨重启持久化、跨平台真机回归。
+
+## 发布资产（GitHub Releases）
+
+- 本预览版 tag：`0.25.0-preview`；GitHub pre-release 直接发布源码与可构建产物（**无需网盘**）。
+- 已附资产：
+  - `Linux-MHGUXX-Relink.0.25.0-preview.tar.gz` — Linux x86_64 完整归档（`mhguxx-relink`、`mhgugame.so`、updater、`libmhgu_cloud.so`、pipelines/licenses/CJK 字体、空 data/mods/cheats/bonus 说明；**不含游戏文件**，需自备 `exefs/romfs` 放到 `data/`）；SHA-256 见 `SHA256SUMS-0.25.0-preview.txt`。
+- 未附资产（欢迎 PR/贡献）：Windows 完整包（需在 Windows 用游戏文件生成 `mhgugame.dll` 后 `make dist`）、Android APK（需 Android SDK/NDK + 真机验证）、OHOS HAP（需 OHOS 工具链/签名）。源码可按 `make gen` / `make -j8` / `make PLATFORM=android ABI=arm64-v8a` 自行构建。
+- 正式发行版仍可按项目既有渠道发布；GitHub pre-release 不会进入自动更新器的 latest。
+
 ## 验证基线（2026-12-25）
 
 - `make -j8`：通过（本地 Linux x86_64）。
-- `make ci`：**749 checks** 双后端（LuaJIT + Lua54）+ audio-pack **57 checks** + docs-links **79 文件 0 断链** + rmod_check **0 error / 0 warning** + native-abi 守卫。
+- `make ci`：**749 checks** 双后端（LuaJIT + Lua54）+ audio-pack **57 checks** + docs-links **80 文件 0 断链** + rmod_check **0 error / 0 warning** + native-abi 守卫。
 - `make leak-runtime-mod`：**669 checks, 0 failures**；valgrind **0 errors / 0 leaks**。
 - 导出守卫：`tools/check_host_symbols.py` **30 项**；`rmod_check` 0/0。
 - GitHub Actions：`runtime-mods-ci` 在 master 上最近运行 **success**（含 Windows 构建工作流此前通过）；本预览 tag 的最终提交以推送后 CI 为准。
@@ -56,7 +77,8 @@
 
 ## 安装/升级注意
 
-- 本仓库与 GitHub Releases **不发布编译产物**；按项目既有渠道（网盘/APK/HAP/桌面包）分发。源码构建：`make -j8`（Linux）；Windows 走 `windows-runtime` 工作流/构建；Android `make PLATFORM=android ...`；OHOS 见 `PORT-OHOS-MIGRATION.md`。
+- **本预览版直接通过 GitHub Releases 发布**（源码 tag + 可构建产物；无需网盘）；正式发行版仍可按项目既有渠道分发。源码构建：`make -j8`（Linux）；Windows 走 `windows-runtime` 工作流/构建；Android `make PLATFORM=android ...`；OHOS 见 `PORT-OHOS-MIGRATION.md`。
+- **预览 Linux 归档的 `generated/` 说明**：沿用仓库现有 `generated/`（2026-12-20 生成；与当前 tools 的 `GEN_ID` 不一致，见 HELP-WANTED §6）；`make dist` 会拒绝，故本归档用 `tools/dist.py` 直接打包；正式版前需重新 `make gen` + 全量回归。
 - **Android 用户**：升级到此版后，`runtime_mods/<id>/` 下带 `mod.ini` 的文件夹会**自动加载**（无需 `enabled.txt`）；旧版没有记录停用状态，升级前请移走/删除不想运行的旧模组文件夹；在「模组 → 运行时模组」手动停用会写入 `# off: <id>` 并在下次启动生效。桌面/OHOS 仍以 `enabled.txt` 显式 opt-in。
 - 运行时模组信任模型：启用/放入即信任，无沙箱；只安装可信模组。外部模组（Eden Browser、Anime Toon）不打包、不内置、不自动启用。
 - 存档：请始终备份；`obtain.box` 获取自定义武器使用 `scripts/real/save_custom_weapon.py --manifest` 改存档副本，不修改真实存档。
