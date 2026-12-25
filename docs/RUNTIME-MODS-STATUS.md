@@ -22,7 +22,7 @@
   `RUNTIME-MODS-REGISTRY.md` §8 与 `ROADMAP-P5.md`）。
 
 
-> **说明**：本文件顶部是 2026-12-25 的当前快照；下方按时间保留验收清单与逐轮记录（部分早期段落写于对应阶段，例如“Phase 2 尚未开始”是当时状态，不代表现在）。
+> **说明**：本文件顶部是 2026-12-25 的当前快照；下方按时间保留验收清单与逐轮记录（历史段落中的测试计数在文档整理时已统一为当前值，仅顶部快照为准）（部分早期段落写于对应阶段，例如“Phase 2 尚未开始”是当时状态，不代表现在）。
 > 当前权威规范/API 见 [`docs/README.md`](README.md) 的“Runtime Mods 当前主文档”；阶段报告已归档到 [`docs/archive/`](archive/README.md)
 > （原 `RUNTIME-MODS-PHASE1.md` 等）。`639c64d` 的 “Phase 2a increment” 标题是历史误标（实际补 Phase 1 的 API 缺口）；P2/P3/P4 均已落地。
 
@@ -499,3 +499,16 @@
   跳过片头→标题→角色选择→确认→进入据点（run114/115，`context: town`，自定义太刀 0x7f31 在据点显示/风格激活）；证据
   `docs/evidence/p2/run115-hub-save-loaded.png`。据点暂停菜单页 1=道具袋/调和/任务确认/随从/好友/对话，页 2 同任务内（能力值/装备详情/动作/选项）。
   商店/工房/装备箱/公会卡仍需据点设施交互或 native 行 hook；后续用 `QUICKHUNT=town`/`QUICKHUNT_TOWN` 继续。
+
+## P2 目标轮 2/256：结算回调 `on_damage`/`on_settle`（P2.2）；据点→Bherna 路线
+
+- `mhgu.style` 新增 `on_damage(ctx, call)`（`game.hit.damage` BEFORE；`rm.call_arg(call,2)` 读原始伤害，`call_set_arg(call,2,n)`
+  改写）与 `on_settle(ctx, call)`（`game.hit.settle` AFTER；`rm.hit_context()` 读 hp_before/after/loss）；仅激活风格生效。
+- 无头 `test_mhgu_on_damage_settle`：原始伤害 100 → on_damage 改 50 → `game.hit.damage` 累计 50 → `game.hit.settle`
+  HP 100→50、on_settle 标记=1、0 错误；`make ci` **654 checks** 双后端、valgrind **574/0**。
+- 实机探针 `scripts/real/mods/onhit-real`（存档副本 0x7f31 + 任务 404 + `MHGU_DUMMY=1` + `MHGU_DUMMY_FACE=1` +
+  `MHGU_START_AREA=1`）：run119 到达任务、dummy `holding 0c18b9a0`、风格激活；但画面停在营地式区域、X 键 5 次未触发命中日志
+  （`[dummy] hit` 未出现），**真实怪物上的 on_damage/on_settle 结算尚未实机确认**；待下轮调整站位/按键或等训练场/任务实测。
+- 实机导航（P2 UI 铺路）：`MHGU_QUICKHUNT=town` 停在据点；X 打开村庄移动菜单（Kokoto/Soaratorium/Hunters Pub/Pokke/Bherna/Hub/Hire/Yukumo），
+  DOWN+LEFT+A+A → Bherna（`[discord] town 1`）；据点/村庄暂停菜单页 1=道具袋/调和/任务确认/随从/好友/对话（无装备箱/商店/工房入口，
+  需设施 NPC/箱子交互或行 hook）；Y=猎人搜索；证据 `docs/evidence/p2/run116-travel-menu.png`、`run118-bherna-village.png`。

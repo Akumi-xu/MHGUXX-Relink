@@ -12,6 +12,7 @@
 | `registry/run106-claims-smoke.txt` | 宿主内容 ID 占号 | 加 `RmClaim` 后 regdemo 正常 finalize/equip/style/clone |
 | `registry/run107-*`/`run108-*` | 存档获取闭环 | manifest → `save_custom_weapon.py --manifest` → 读档 `local piece id=0x7f31`（无运行时 equip）、风格 5、详情显示自定义图标/数值 |
 | `p2/run115-hub-save-loaded.png` | 标题→角色选择→据点（无 quickhunt） | 存档副本进入 Soaratorium 据点，角色预览/场上为自定义太刀 `0x7f31`；为 P2 商店/工房/装备箱 UI 测试铺路 |
+| `p2/run116-travel-menu.png`、`p2/run118-bherna-village.png` | 据点→村庄移动 | `QUICKHUNT=town` 停在据点；X 打开村庄移动菜单，DOWN+LEFT+A+A 到 Bherna（`[discord] town 1`）；为商店/工房/装备箱/公会卡 UI 测试铺路 |
 
 > 截图与日志来自本机真实游戏 + 存档副本（`.work/p5-real/`，`MHGU_SAVE_DIR` 指向副本）；证据副本在本目录，原始素材不随仓库发布。
 > 早期 run34–run88 的路径/结论见 `docs/RUNTIME-MODS-STATUS.md` 与 `docs/RUNTIME-MODS-M4-M5-REAL-PLAN.md`。
