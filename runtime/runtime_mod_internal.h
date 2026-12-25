@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "mod_api.h"
+#include "mod_native_resources.h"
 #include "runtime_mod.h"
 #include "runtime_mod_ui.h"
 
@@ -48,6 +49,7 @@ struct RmMod {
     char wasm_path[PATH_MAX];
     void *native_lib;
     void (*native_shutdown)(void);
+    RmProviderQueryFn native_query_interface;
     void *native_api;
     uint32_t native_abi_min, native_abi_max;  // manifest/export declared range; 0 = unspecified
     uint32_t native_abi_version;               // view actually passed to rmod_init (13 or 17)

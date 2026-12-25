@@ -118,6 +118,7 @@ before = some-other-mod
 ## 4. B 层原生（桌面 `.so`/`.dll`）
 
 ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples/native-hello`](examples/native-hello)。
+原生 Mod 接口发现和客机内存统计见[原生资源接口](../../docs/NATIVE-MOD-RESOURCES.md)。
 
 - 清单：`kind = native`、`native = libfoo.so`（Linux）或 `foo.dll`（Windows）；仅桌面构建（Android/OHOS 拒绝 `kind=native`）。
 - 导出：`int rmod_init(const RmHostApi *api)`（必需，返回 0 成功）；可选 `void rmod_shutdown(void)`、`const char *rmod_last_error(void)`。

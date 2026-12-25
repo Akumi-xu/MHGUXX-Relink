@@ -33,6 +33,8 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #include "runtime_mod_ui.h"
 #include "mod_native_scoped.h"
 extern int rm_native_panel_focus_v1(const struct RmHostApi *, int, int);
+extern int rm_native_guest_arena_stats(RmGuestArenaStats *);
+extern const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery *);
 
 static int checks, fails;
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -113,6 +115,7 @@ static uint32_t g_fake_hle_next;
 uint32_t hle_try_alloc(uint32_t size) {
     uint32_t a = g_fake_hle_next ? g_fake_hle_next : 0x240000u;
     g_fake_hle_next = a + ((size + 63u) & ~63u);
+    memset(G2H(a), 0, g_fake_hle_next - a);
     return a;
 }
 static void *check_unrelated_thread(void *arg) {
@@ -1739,6 +1742,63 @@ static void test_limits(void) {
     stop();
 }
 
+static void test_guest_arena_stats(void) {
+    printf("\n== guest arena: split at capacity, coalescing and snapshot ==\n");
+    start(NULL, 0);
+    uint32_t saved_next = g_fake_hle_next;
+    g_fake_hle_next = 0x14000000u;
+    RmGuestArenaStats stats = { .size = sizeof stats, .version = 2, .live_bytes = 123 };
+    CHECK(rm_native_guest_arena_stats(NULL) == -1);
+    CHECK(rm_native_guest_arena_stats(&stats) == -1 && stats.version == 2 && stats.live_bytes == 123);
+    stats.version = 1;
+    stats.size--;
+    CHECK(rm_native_guest_arena_stats(&stats) == -1 && stats.live_bytes == 123);
+    stats.size++;
+    CHECK(rm_native_guest_arena_stats(&stats) == 0 && stats.live_bytes == 0 && stats.reusable_bytes == 0);
+
+    // The 65th metadata entry grows the vector during the split of a
+    // 256-byte span. The smaller span should win over the 1024-byte span.
+    uint32_t addresses[64];
+    for (int i = 0; i < 64; i++)
+        addresses[i] = rm_host_guest_alloc(NULL, i == 0 ? 1024 : i == 2 ? 256 : 1);
+    CHECK(addresses[0] == 0x14000000u && addresses[63] == addresses[0] + 1024 + 256 + 61 * 64);
+    ST32(addresses[2], 0x12345678u);
+    CHECK(rm_host_guest_free(NULL, addresses[0] + 64) == -1);
+    CHECK(!rm_host_guest_free(NULL, addresses[0]));
+    CHECK(!rm_host_guest_free(NULL, addresses[2]));
+    CHECK(rm_host_guest_free(NULL, addresses[2]) == -1);
+    CHECK(rm_host_guest_alloc(NULL, 129) == addresses[2] && LD32(addresses[2]) == 0);
+    CHECK(!rm_native_guest_arena_stats(&stats) && stats.live_blocks == 63 && stats.free_blocks == 2);
+    CHECK(stats.live_bytes == 62 * 64 + 192 && stats.reusable_bytes == 1088 && stats.largest_free == 1024);
+
+    int released = 1;
+    for (int parity = 0; parity < 2; parity++)
+        for (int i = parity ? 1 : 2; i < 64; i += 2)
+            if (rm_host_guest_free(NULL, addresses[i])) released = 0;
+    CHECK(released);
+    uint32_t end = g_fake_hle_next;
+    int reused = 1;
+    for (uint32_t size = 1; size <= 4096; size++) {
+        uint32_t addr = rm_host_guest_alloc(NULL, size);
+        if (addr != addresses[0] || rm_host_guest_free(NULL, addr)) { reused = 0; break; }
+    }
+    CHECK(reused && g_fake_hle_next == end);
+    CHECK(!rm_native_guest_arena_stats(&stats) && stats.live_blocks == 0 && stats.free_blocks == 1);
+    CHECK(stats.reusable_bytes == end - addresses[0] && stats.largest_free == stats.reusable_bytes);
+
+    // This allocation comes from another HLE user. It must stay outside
+    // the snapshot and prevent the surrounding Runtime Mod spans merging.
+    uint32_t gap = hle_try_alloc(64);
+    ST32(gap, 123);
+    uint32_t large = rm_host_guest_alloc(NULL, 8192);
+    CHECK(large == gap + 64 && !rm_host_guest_free(NULL, large));
+    CHECK(!rm_native_guest_arena_stats(&stats) && stats.free_blocks == 2 && stats.largest_free == 8192);
+    CHECK(stats.reusable_bytes == 8192 + end - addresses[0] && LD32(gap) == 123);
+    stop();
+    CHECK(!rm_native_guest_arena_stats(&stats) && !stats.reusable_bytes && !stats.live_bytes);
+    g_fake_hle_next = saved_next;
+}
+
 static void test_guest_alloc_exec(void) {
     printf("\n== P4 guest arena + guest_call 8 args + guest_exec (r0-r3 + 4 stack words) ==\n");
     const char *ids[] = {"guest-alloc"};
@@ -2922,10 +2982,31 @@ static void test_native_p4(void) {
     snprintf(extra, sizeof extra, "kind = native\nnative = %s\n", lib);
     mod("native-p4", extra, "");
     const char *ids[] = {"native-p4"};
+    RmInterfaceQuery query = {sizeof query, 1, "native-p4", "probe", 1, sizeof(RmInterfaceHeader)};
+    CHECK(!rm_native_query_interface(&query));
+    start(NULL, 0);  // the provider is installed but disabled
+    CHECK(!rm_native_query_interface(&query));
+    stop();
     g_in_mouse_free = 0;
     g_notify_count = 0;
     g_notice_text[0] = 0;
     start(ids, 1);
+    const RmInterfaceHeader *table = rm_native_query_interface(&query);
+    CHECK(table && table->abi == 1 && table->size == sizeof(RmInterfaceHeader));
+    RmInterfaceQuery invalid = query;
+    invalid.min_size++;
+    CHECK(!rm_native_query_interface(&invalid));
+    invalid = query; invalid.abi++;
+    CHECK(!rm_native_query_interface(&invalid));
+    invalid = query; invalid.version++;
+    CHECK(!rm_native_query_interface(&invalid));
+    invalid = query; invalid.size--;
+    CHECK(!rm_native_query_interface(&invalid));
+    invalid = query; invalid.name = "missing";
+    CHECK(!rm_native_query_interface(&invalid));
+    invalid = query; invalid.mod_id = "missing";
+    CHECK(!rm_native_query_interface(&invalid));
+    CHECK(!rm_native_query_interface(NULL));
     printf("native-p4: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
     RmHudFrame hud = {sizeof hud, RM_HUD_VERSION, 960, 540, 1, test_hud_image};
@@ -2981,6 +3062,7 @@ static void test_native_p4(void) {
     CHECK(!runtime_mods_ui_panel_count() && !runtime_mods_ui_input_any());
     CHECK(runtime_mods_ui_panel_focus(&focus_seq) == -1 && !focus_seq);
     stop();
+    CHECK(!rm_native_query_interface(&query));
 }
 
 static void test_save_api(void) {
@@ -3211,6 +3293,9 @@ int main(int argc, char **argv) {
     memset(fake_heap, 0, 0x20000);
     void *fake_got = guest_map((uintptr_t)(GUEST_BASE + 0x460000ull), 0x10000);
     if (!fake_got) { perror("map fake GOT region"); return 2; }
+    if (!guest_map((uintptr_t)(GUEST_BASE + 0x14000000ull), 0x10000)) {
+        perror("map guest arena"); return 2;
+    }
     memset(fake_got, 0, 0x10000);
 #endif
     remove("obj/runtime-mod-test/trust-io.txt");
@@ -3344,6 +3429,7 @@ int main(int argc, char **argv) {
     test_hook_chain();
     test_hook_write_merge();
     test_guest_alloc_exec();
+    test_guest_arena_stats();
     test_short_replace_errors();
     test_init_failures();
     test_dependencies();

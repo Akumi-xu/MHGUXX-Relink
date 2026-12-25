@@ -1,5 +1,6 @@
 // P4.3 native ABI v9 probe mod: keybind rows, RomFS read, TCP/UDP loopback, HUD panel, input snapshot.
 #include "mod_native.h"
+#include "mod_native_resources.h"
 #include "mod_native_scoped.h"
 #include <stdio.h>
 #include <string.h>
@@ -9,6 +10,12 @@
 #else
 #include <dlfcn.h>
 #endif
+
+RM_NATIVE_EXPORT const RmInterfaceHeader *rmod_query_interface(const char *name, uint32_t abi) {
+    static const RmInterfaceHeader table = {sizeof table, 1};
+    (void)abi;  // Exercise the host's version check as well as the provider opt-in.
+    return !strcmp(name, "probe") ? &table : NULL;
+}
 
 static int test_guest_ex(const RmHostApi *api) {
 #ifdef _WIN32

@@ -55,6 +55,8 @@ EXPORTS = ["runtime_mods_init", "runtime_mods_frame", "runtime_mods_shutdown", "
            "rm_native_guest_callback_add", "rm_native_call_f32_get", "rm_native_call_f32_set", "rm_native_call_f64_get", "rm_native_call_f64_set",
            "rm_native_panel_focus_v1", "rm_native_forge_v1"]
 
+EXPORTS += ["rm_native_guest_arena_stats", "rm_native_query_interface"]
+
 
 class PE:
     def __init__(self, data):
