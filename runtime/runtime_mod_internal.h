@@ -229,6 +229,7 @@ int rm_host_content_meta_set(RmMod *mod, const char *kind, uint32_t id, const ch
 const char *rm_host_content_meta_get(const char *kind, uint32_t id, const char **owner);
 int rm_host_content_meta_count(const char *kind);
 int rm_host_content_meta_at(const char *kind, int index, uint32_t *id, const char **owner, const char **json);
+int rm_host_content_claim_auto(RmMod *mod, const char *kind, uint32_t *out);
 int rm_host_guest_free(RmMod *mod, uint32_t addr);
 int rm_host_guest_exec(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
 int rm_host_wasm_hook_add(RmMod *mod, const char *point, int phase, int priority, void *wfn, int flags, int *out_handle);

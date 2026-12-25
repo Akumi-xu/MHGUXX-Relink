@@ -861,6 +861,12 @@ static const char *LUA_REG_ON_HIT =
     "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
     "end)\n";
 
+static const char *LUA_REG_NATIVE_FREE =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('nativefree:blade', {name='Free After Native', kind=7, base_id=1, data_id=0x7f71})\n"
+    "mhgu.finalize()\n"
+    "rm.notify('nativefree', 'ok')\n";
+
 static const char *LUA_REG_NATIVE_META =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('nativemeta:blade', {name='Native Meta Blade', kind=7, base_id=1, data_id=0x7f70})\n"
@@ -2431,6 +2437,7 @@ static void test_native_content_query(void) {
     char extra[256];
     snprintf(extra, sizeof extra, "kind = native\nnative = %s\n", lib);
     mod("registry-native-meta", "", LUA_REG_NATIVE_META);
+    mod("registry-native-free", "", LUA_REG_NATIVE_FREE);
     mod("native-content", extra, "");
     const char *ids[] = {"registry-native-meta", "native-content"};
     start(ids, 2);
@@ -2439,6 +2446,14 @@ static void test_native_content_query(void) {
     CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
     CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "native-content") && !strcmp(g_notice_text, "ok"));
     CHECK(runtime_mods_error_count("native-content") == 0);
+    stop();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *free_ids[] = {"registry-native-free"};
+    start(free_ids, 1);
+    printf("native claim release: loaded=%d failed=%d err=%s notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);  // 0x7f71 released on native-content unload
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "nativefree") && !strcmp(g_notice_text, "ok"));
     stop();
 }
 
@@ -3635,6 +3650,9 @@ int main(int argc, char **argv) {
     put_file("registry-native-meta/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-native-meta/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-native-meta/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-native-free/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-native-free/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-native-free/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);

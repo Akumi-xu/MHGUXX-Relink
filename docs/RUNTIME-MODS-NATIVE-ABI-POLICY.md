@@ -123,7 +123,7 @@ int rm_native_call_f64_set(const RmHostApi *, RmCallHandle *, const RmF64 *);
   - 声明 17..17 → `v17 (size=992 declared)`；未声明 → `v17 (size=992)`；
   - 未声明但只接受 v13 的旧式 mod → 先试 v17 失败，回退 `v13 (size=944)` 加载成功；
   - 只支持 v18 → 拒绝并给明确错误；`Runtime Mods: 5 loaded, 1 failed`。
-  - `make ci`（native-abi 守卫、679 checks 双后端）与 valgrind（599/0）通过。
+  - `make ci`（native-abi 守卫、681 checks 双后端）与 valgrind（601/0）通过。
 - 说明：v18 表尚未存在；本次先把「旧视图 + 声明/协商/回退 + 错误」基础设施落地，后续贡献者 PR 可按上文规则
   **末尾追加 v18 字段**（v17 视图即前 992B 前缀），无需再改旧视图；`tests/test_native_abi.c` 需同步补充 v18 偏移断言。
 
@@ -257,4 +257,4 @@ typedef struct RmNativeContentQueryV1 {
 - 数据由 Lua `mhgu`/native 在 `finalize`/claim 时写入，模组回滚/卸载/shutdown 自动释放；信任模型下 mods 互信，仅提供只读视图。
 - 守卫：`tools/check_host_symbols.py` 导出清单更新为 **27 项**（新增 `rm_native_content_query_v1`；Windows CI 构建后校验）。
 - 测试：`tests/native_content_mod.c`（native fixture，dlsym 查询 Lua 注册的 0x7f70 weapon_piece 元数据、owner/json/截断/缺失/未知 kind）
-  + `tests/test_runtime_mod.c::test_native_content_query`；`make ci` **679 checks** 双后端、leak **599/0**。
+  + `tests/test_runtime_mod.c::test_native_content_query`；`make ci` **681 checks** 双后端、leak **601/0**。

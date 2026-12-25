@@ -3130,6 +3130,20 @@ static int content_claim_add(RmMod *mod, uint8_t k, uint16_t id) {
     H->claims[H->nclaims++] = (RmClaim){ mod, k, id, NULL };
     return 0;
 }
+static RmClaim *content_claim_find(uint8_t k, uint16_t id);
+int rm_host_content_claim_auto(RmMod *mod, const char *kind, uint32_t *out) {
+    uint32_t lo = 0, hi = 0;
+    int k = content_kind(kind, &lo, &hi);
+    if (!mod || !k || !out) { set_error("content_claim: invalid args"); return -1; }
+    for (uint32_t id = lo; id <= hi; id++) {
+        if (content_claim_find((uint8_t)k, (uint16_t)id)) continue;
+        if (rm_host_content_claim(mod, kind, id) == 1) { *out = id; return 0; }
+        return -1;
+    }
+    set_error("content_claim: no free id for %s", kind);
+    return -1;
+}
+
 // P2 global content metadata: each claimed ID may carry a JSON descriptor (owned by the claiming mod, freed on release).
 // Set by mhgu.weapon for weapon_piece (id/name/kind/base_id/level/icon_slot/...) so other mods / native registries /
 // trade/UI modules can enumerate and resolve cross-mod content without sharing Lua states.
@@ -3668,6 +3682,29 @@ RM_NATIVE_EXPORT const RmNativeContentQueryV1 *rm_native_content_query_v1(void) 
         (uint32_t)sizeof(RmNativeContentQueryV1), 1u, content_query_get, content_query_count, content_query_at
     };
     return &q;
+}
+RM_NATIVE_EXPORT int rm_native_content_claim_v1(const RmHostApi *api, const RmNativeContentClaimV1 *spec) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !spec || spec->size < sizeof(RmNativeContentClaimV1) || spec->version != 1 || !spec->kind || !spec->out_id) return -1;
+    uint32_t id = spec->id;
+    if (id) {
+        if (rm_host_content_claim(m, spec->kind, id) != 1) return -1;
+    } else {
+        if (rm_host_content_claim_auto(m, spec->kind, &id) != 0) return -1;
+    }
+    if (spec->json && *spec->json) {
+        if (rm_host_content_meta_set(m, spec->kind, id, spec->json) != 0) {
+            rm_host_claims_release(m);  // roll back the claim if the descriptor is invalid/too large
+            return -1;
+        }
+    }
+    *spec->out_id = id;
+    return 0;
+}
+RM_NATIVE_EXPORT int rm_native_content_meta_set_v1(const RmHostApi *api, const char *kind, uint32_t id, const char *json) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !kind || !json) return -1;
+    return rm_host_content_meta_set(m, kind, id, json);
 }
 // A handle is owned by one mod, unlike a transient overlay index.
 RM_NATIVE_EXPORT int rm_native_panel_focus_v1(const RmHostApi *api, int handle, int focus) {

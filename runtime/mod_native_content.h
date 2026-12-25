@@ -25,6 +25,26 @@ typedef const RmNativeContentQueryV1 *(*RmNativeContentQueryFn)(void);
 // Independent export (RTLD_DEFAULT / GetProcAddress("rm_native_content_query_v1")); no RmHostApi needed.
 const RmNativeContentQueryV1 *rm_native_content_query_v1(void);
 
+// P2.1 native write path: claim a global content ID (explicit id, or id=0 -> lowest free ID in the kind's range) and
+// optionally attach JSON metadata (<= 8192 bytes); claims/metadata are released automatically when the mod unloads
+// or fails to initialize. Requires the mod's RmHostApi pointer (used to identify the owner).
+typedef struct RmNativeContentClaimV1 {
+    uint32_t size;    // sizeof(RmNativeContentClaimV1)
+    uint32_t version; // 1
+    const char *kind; // weapon_piece / icon_slot / style_id / model_id / item / equipment / trait / monster / quest / map / recipe
+    uint32_t id;      // explicit id, or 0 to auto-allocate the lowest free id in the kind's range
+    const char *json; // optional metadata descriptor (NULL/empty allowed)
+    uint32_t *out_id; // required: receives the claimed/allocated id
+} RmNativeContentClaimV1;
+
+typedef int (*RmNativeContentClaimFn)(const struct RmHostApi *api, const RmNativeContentClaimV1 *spec);
+typedef int (*RmNativeContentMetaSetFn)(const struct RmHostApi *api, const char *kind, uint32_t id, const char *json);
+
+// Claim/allocate (returns 0 on success, <0 on conflict/invalid args) and update metadata for an ID already claimed by
+// this mod (returns 0 on success, <0 otherwise). Errors are available via rmod_last_error()/host log.
+int rm_native_content_claim_v1(const struct RmHostApi *api, const RmNativeContentClaimV1 *spec);
+int rm_native_content_meta_set_v1(const struct RmHostApi *api, const char *kind, uint32_t id, const char *json);
+
 #ifdef __cplusplus
 }
 #endif
