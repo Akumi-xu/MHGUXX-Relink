@@ -857,6 +857,49 @@ local function export_content_meta()
     end
 end
 
+-- P2.4: export each audio/voice pack manifest to the mod data store (<runtime_mods>/<id>/data/audio.json) so the
+-- offline builder (tools/audio_pack.py) can validate WAV slots and deterministically package a prebuilt ARC overlay;
+-- Runtime Mods itself does not encode MCA/ARC.
+local function export_audio_manifest()
+    if type(rm.data_write) ~= "function" then return end
+    for _, entry in ipairs(pending.extras) do
+        if entry.kind == "audio" then
+            local def = entry.def
+            local slots = {}
+            for _, s in ipairs(def.slots or {}) do
+                local parts = {
+                    '"id":' .. json_str(s.id),
+                    '"file":' .. json_str(s.file or (tostring(s.id) .. ".wav")),
+                    '"target":' .. json_str(s.target),
+                }
+                local gain = s.gain_factor or s.gain
+                if gain then parts[#parts + 1] = string.format('"gain_factor":%s', tostring(gain)) end
+                if s.reverb_tail_ms then parts[#parts + 1] = string.format('"reverb_tail_ms":%s', tostring(s.reverb_tail_ms)) end
+                slots[#slots + 1] = "{" .. table.concat(parts, ",") .. "}"
+            end
+            local function arr(list)
+                local out = {}
+                for _, v in ipairs(list or {}) do out[#out + 1] = json_str(v) end
+                return "[" .. table.concat(out, ",") .. "]"
+            end
+            local spec = def.audio_spec or { sample_rate = 48000, channels = 1, bit_depth = 16 }
+            local mf = tostring(def.mod_folder or entry.id):gsub("[^%w_%-%.]", "_")
+            local row = string.format(
+                '{"id":%s,"name":%s,"target_arc":%s,"mod_folder":%s,"slots":[%s],"preserve":%s,"preserve_patterns":%s,' ..
+                '"audio_spec":{"sample_rate":%s,"channels":%s,"bit_depth":%s},"gain_authority":"gain_factor",' ..
+                '"target_peak_ceiling_dbfs":-1.0}',
+                json_str(entry.id), json_str(text(def.name or entry.id)), json_str(def.target_arc),
+                json_str(mf),
+                table.concat(slots, ","), arr(def.preserve), arr(def.preserve_patterns),
+                tostring(math.floor(spec.sample_rate or 48000)), tostring(math.floor(spec.channels or 1)),
+                tostring(math.floor(spec.bit_depth or 16)))
+            local ok, err = rm.data_write("audio.json", "[" .. row .. "]\n")
+            if ok then rm.log("info", "mhgu: wrote audio manifest to data/audio.json (entry " .. entry.id .. ")")
+            else rm.log("error", "mhgu: audio manifest write failed: " .. tostring(err)) end
+        end
+    end
+end
+
 local function export_obtain_manifest()
     if type(rm.data_write) ~= "function" then return end
     local rows = {}
@@ -1002,6 +1045,7 @@ function M.finalize()
     run("apply-metadata", apply_metadata)
     run("export-content-meta", export_content_meta)
     run("export-obtain", export_obtain_manifest)
+    run("export-audio", export_audio_manifest)
     run("install-hooks", install_runtime_hooks)
     registry:run_ready()
     finalized = true

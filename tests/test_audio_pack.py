@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Checks for tools/audio_pack.py: manifest/WAV validation + deterministic overlay zip packaging (P2.4)."""
+import json
+import struct
+import sys
+import tempfile
+import wave
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import audio_pack  # noqa: E402
+
+checks = failures = 0
+
+
+def check(cond, label):
+    global checks, failures
+    checks += 1
+    if cond:
+        print(f"  ok   {label}")
+    else:
+        failures += 1
+        print(f"  FAIL {label}")
+
+
+def make_wav(path: Path, rate=48000, ch=1, frames=4800, amp=12000):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(ch); w.setsampwidth(2); w.setframerate(rate)
+        w.writeframes(struct.pack("<%dh" % frames, *([amp, -amp] * (frames // 2) + ([amp] if frames % 2 else []))))
+
+
+def manifest(**over):
+    m = {
+        "id": "testmod:voice_f15",
+        "name": "Test Voice",
+        "target_arc": "nativeNX/arc/player/com/f/vo/15.arc",
+        "mod_folder": "Female15-Test",
+        "slots": [
+            {"id": "00", "file": "00.wav", "target": "sound/se/pl/vo/f15/wav/f15_00.mca", "gain_factor": 8},
+            {"id": "05rev", "file": "05rev.wav", "target": "sound/se/pl/vo/f15/wav/f15_05rev.mca", "gain_factor": 4, "reverb_tail_ms": 650},
+        ],
+        "preserve": ["sound/se/pl/vo/f15/wav/f15_12.mca"],
+        "preserve_patterns": ["*.sbkr", "*.srqr"],
+        "audio_spec": {"sample_rate": 48000, "channels": 1, "bit_depth": 16},
+        "gain_authority": "gain_factor",
+        "target_peak_ceiling_dbfs": -1.0,
+    }
+    m.update(over)
+    return m
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="audio-pack-test-") as td:
+        t = Path(td)
+        wavs = t / "wav"
+        make_wav(wavs / "00.wav")
+        make_wav(wavs / "05rev.wav", frames=9600)
+        arc = t / "15.arc"
+        arc.write_bytes(b"fake-arc-overlay-for-packaging-test\x00" * 8)
+
+        print("== valid manifest + WAVs + prebuilt ARC -> deterministic overlay zip ==")
+        r1 = audio_pack.build_pack(manifest(), wavs, arc, t / "out1")
+        r2 = audio_pack.build_pack(manifest(), wavs, arc, t / "out2")
+        check(r1["ok"] and not r1["errors"], "valid pack builds without errors")
+        check(len(r1["slots"]) == 2 and all("wav" in s for s in r1["slots"]), "both slot WAVs validated")
+        check(abs(r1["slots"][0]["wav"]["peak_dbfs"] - (-8.72)) < 0.2, "peak dBFS measured (~-8.72 for amp 12000)")
+        check(r1["zip"] and r1["zip"]["entry"] == "Female15-Test/romfs/nativeNX/arc/player/com/f/vo/15.arc", "zip entry is <mod>/romfs/<target_arc>")
+        zp = t / "out1" / "Female15-Test-AudioPack.zip"
+        with zipfile.ZipFile(zp) as zf:
+            names = zf.namelist()
+            data = zf.read(names[0])
+        check(names == ["Female15-Test/romfs/nativeNX/arc/player/com/f/vo/15.arc"], "zip has exactly one overlay entry")
+        check(data == arc.read_bytes(), "zip entry equals prebuilt ARC bytes")
+        check(r1["zip"]["sha256"] == r2["zip"]["sha256"], "two builds are byte-identical (deterministic zip)")
+        rep = t / "out1" / "_build_info" / "build_report.json"
+        check(rep.is_file() and json.loads(rep.read_text())["zip"]["sha256"] == r1["zip"]["sha256"], "build_report.json written with zip hash")
+
+        print("== WAV errors ==")
+        bad = t / "badwav"; bad.mkdir()
+        make_wav(bad / "00.wav", rate=44100); make_wav(bad / "05rev.wav")
+        e = audio_pack.build_pack(manifest(), bad, None, None)["errors"]
+        check(any("sample_rate" in x for x in e), "wrong sample rate rejected")
+        make_wav(bad / "00.wav", amp=32767)
+        e = audio_pack.build_pack(manifest(), bad, None, None)["errors"]
+        check(any("peak" in x for x in e), "peak above -1.0 dBFS rejected")
+        make_wav(bad / "00.wav"); (bad / "05rev.wav").unlink()
+        e = audio_pack.build_pack(manifest(), bad, None, None)["errors"]
+        check(any("missing WAV" in x for x in e), "missing slot WAV rejected")
+
+        print("== manifest errors ==")
+        m = manifest(); m["slots"][1]["target"] = m["slots"][0]["target"]
+        e = audio_pack.validate_manifest(m)[0]
+        check(any("duplicated" in x and "target" in x for x in e), "duplicate slot target rejected")
+        m = manifest(); m["preserve"] = [m["slots"][0]["target"]]
+        e = audio_pack.validate_manifest(m)[0]
+        check(any("preserve overlaps" in x for x in e), "preserve overlapping slot target rejected")
+        m = manifest(target_arc="../evil.arc")
+        e = audio_pack.validate_manifest(m)[0]
+        check(any("target_arc" in x for x in e), "target_arc with '..' rejected")
+        m = manifest(mod_folder="a/b")
+        e = audio_pack.validate_manifest(m)[0]
+        check(any("mod_folder" in x for x in e), "multi-level mod_folder rejected")
+        m = manifest(); m["slots"][0]["gain_factor"] = 0
+        e = audio_pack.validate_manifest(m)[0]
+        check(any("gain_factor" in x for x in e), "non-positive gain_factor rejected")
+
+        print("== manifest-only / missing arc ==")
+        r = audio_pack.build_pack(manifest(), None, None, None)
+        check(r["ok"] and "skipped" in r["wav_validation"], "manifest-only mode skips WAV checks")
+        r = audio_pack.build_pack(manifest(), wavs, None, t / "out3")
+        check(not r["ok"] and any("--out-dir requires --arc" in x for x in r["errors"]), "out-dir without arc rejected")
+        rc = audio_pack.main(["--manifest", str(t / "none.json")])
+        check(rc == 2, "missing manifest file exits 2")
+        mf = t / "audio.json"; mf.write_text(json.dumps([manifest()]), encoding="utf-8")
+        rc = audio_pack.main(["--manifest", str(mf), "--wav-dir", str(wavs), "--arc", str(arc), "--out-dir", str(t / "out4")])
+        check(rc == 0 and (t / "out4" / "Female15-Test-AudioPack.zip").is_file(), "CLI builds pack successfully")
+    print(f"[test-audio-pack] {checks} checks, {failures} failures")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

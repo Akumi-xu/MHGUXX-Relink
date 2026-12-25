@@ -29,7 +29,7 @@
 
 **已落地（2026-12-25）**：宿主 `RmClaim` 增加 JSON 元数据（`rm.content_meta(kind,id,json)` / `content_meta_get` / `content_list`），
 `mhgu.weapon` 自动写 `weapon_piece` 描述（id/name/piece_id/kind/base_id/icon_slot/style/obtain_box/box_level）；跨模组可枚举/读取，
-卸载自动释放（`test_mhgu_content_meta`，667 checks/574 leak）。下一步：装备实例/交易/UI 行。
+卸载自动释放（`test_mhgu_content_meta`，671 checks/574 leak）。下一步：装备实例/交易/UI 行。
 
 **待做**：
 - 宿主 native 注册表：`EquipmentId` 256–65535（类型+条目+等级+模型+图标+名称/说明+获取/配方），与现有 `RmClaim` 衔接；
@@ -45,7 +45,7 @@
 与 P2.1 的 `content_meta` 共用跨模组查询通道；**结算回调 `on_damage`（`game.hit.damage` BEFORE 改伤害 arg2）与 `on_settle`
 （`game.hit.settle` AFTER 读 `rm.hit_context()`）** 已实现并无头验证（100→50 改伤、HP 100→50）；**`art_slots` 已实际应用**：
 激活风格时经 `rm.hook(0x4778AC, AFTER)` 覆写 GU `art_capacity`，无头验证未激活原值/激活=2/卸载不覆写（`test_mhgu_art_capacity`）；
-667 checks/579 leak。**真实怪物实机（run122）**：`on_damage` 把 11 改为 5、HP 2204→2199（实际扣 5）、`on_hit`/`on_settle` 触发
+671 checks/579 leak。**真实怪物实机（run122）**：`on_damage` 把 11 改为 5、HP 2204→2199（实际扣 5）、`on_hit`/`on_settle` 触发
 （`docs/evidence/p2/run122-ondamage-real.txt`；on_settle 的 hp 字段因探针当时未传 `rm.hit_context(call)` 为 nil，已修正待复测）。
 **待做**：`arts` 列表/狩技表/风格列表/菜单写入（native 风格引擎）、on_settle HP 上下文实机复测、`art_capacity` 菜单实机验证。
 - `StyleRegistry` 版 ABI：风格 ID（10–65535）、武器类型绑定、`art_slots`/狩技表、基础动作/命令映射、`on_*`/规则/相机/物理倍率回调；
@@ -57,13 +57,19 @@
 
 **已落地（2026-12-25）**：`item/equipment/effect/trait/monster/quest/map/recipe` 全局 `content_id` 占号/自动分配（0x7000 起，
 每 kind 独立命名空间）+ `content_meta`（id/name/kind/content_id + recipe_kind/item/price/base_id），跨模组可枚举；冲突/释放
-由宿主 `RmClaim` 处理（`test_mhgu_metadata_content_ids`，667 checks/587 leak）。
+由宿主 `RmClaim` 处理（`test_mhgu_metadata_content_ids`，671 checks/587 leak）。
 
 - 装备 effect/trait 模板（命中/受击/斩味/会心/艺术槽/状态），生命周期与装备实例绑定；道具/防具/护石/任务/地图/怪物
   （先做数据表与静态校验，再逐项接 native 表）；Prowler/猫玩法另评估（参考 CatGrowth）。
 - 网络/联机：装备身份/风格/实例资料同步（参考 super-wzk `WID2`/位置包/回放）；至少单人/本地验证后再做联机。
 
-### P2.4 资源/音频/构建工具链
+### P2.4 资源/音频/构建工具链（进行中）
+
+**已落地（2026-12-25）**：`mhgu.audio` 写 `data/audio.json`；`tools/audio_pack.py` 校验 manifest/槽位 WAV（48k/mono/16-bit/峰值
+≤-1.0 dBFS）并对外部工具预构建的目标 ARC 做确定性 overlay zip + `build_report`（固定时间戳/权限，两次构建字节一致；
+`tests/test_audio_pack.py` 20 checks，接入 `make ci`；无头验证 `data/audio.json` 字段）。边界：不编码 MCA/ADPCM、不重打包 ARC
+（外部 Voice Tools/ArcTool/Windows 编码器完成）。
+
 - `audio` kind → 构建工具（Voice Tools/ArcTool 接口）+ 断言/报告/确定性产物；资源包 overlay 校验与冲突；
 - native NRO/裸 C 构建模板（CatGrowth 模式）与可选 HUD 变体；发布包/许可/源文件边界。
 

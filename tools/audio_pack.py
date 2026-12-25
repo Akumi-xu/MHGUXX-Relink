@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""Validate an `mhgu.audio` voice/audio pack manifest + WAV slots and deterministically package a prebuilt ARC overlay.
+
+This is the offline half of the P2.4 resource pipeline (mirrors MHGU_Voice_Tools' manifest/assertions/deterministic zip):
+  - Runtime Mods (`mhgu.audio`) writes `<runtime_mods>/<mod>/data/audio.json` (target_arc, mod_folder, slots, preserve,
+    preserve_patterns, audio_spec, gain_authority, target_peak_ceiling_dbfs).
+  - This tool validates WAV slots (48 kHz / mono / 16-bit PCM / peak <= -1.0 dBFS) and packages an already-built target ARC
+    (built externally by Voice Tools / ArcTool / ADPCM encoder) into `<mod_folder>/romfs/<target_arc>` inside a
+    deterministic zip + `_build_info/build_report.json`.
+It does NOT encode MCA/ADPCM or repack ARC contents (those need the external toolchain / Windows encoder); without `--arc`
+it acts as a manifest+WAV validator only. No game files or recordings are bundled.
+
+usage:
+  python3 tools/audio_pack.py --manifest <audio.json> [--index 0] [--wav-dir DIR] [--arc FILE] [--out-dir DIR] [--json]
+exit: 0 ok, 1 validation/build error, 2 usage/IO error.
+"""
+import argparse
+import hashlib
+import json
+import math
+import struct
+import sys
+import wave
+import zipfile
+from pathlib import Path
+
+FIXED_ZIP_DATE = (2020, 1, 1, 0, 0, 0)
+DEFAULT_SPEC = {"sample_rate": 48000, "channels": 1, "bit_depth": 16}
+DEFAULT_PEAK_CEILING = -1.0
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def validate_manifest(man: dict):
+    """Return (errors, normalized) for one audio manifest row (same schema as mhgu.audio / data/audio.json)."""
+    errors, warnings = [], []
+    if not isinstance(man, dict):
+        return ["manifest entry must be an object"], {}
+    target_arc = man.get("target_arc")
+    if not isinstance(target_arc, str) or not target_arc or target_arc.startswith("/") or ".." in target_arc.split("/"):
+        errors.append("target_arc must be a relative ARC path without '..'")
+    mod_folder = man.get("mod_folder") or (str(man.get("id", "mod")).replace(":", "_") or "mod")
+    if not isinstance(mod_folder, str) or not mod_folder or "/" in mod_folder or "\\" in mod_folder or ".." in mod_folder:
+        errors.append("mod_folder must be a single folder name")
+        mod_folder = "mod"
+    slots = man.get("slots")
+    if not isinstance(slots, list) or not slots:
+        errors.append("slots must be a non-empty array")
+        slots = []
+    ids, targets, norm_slots = {}, {}, []
+    for i, s in enumerate(slots):
+        if not isinstance(s, dict):
+            errors.append(f"slots[{i}] must be an object")
+            continue
+        sid = s.get("id")
+        if not isinstance(sid, str) or not sid:
+            errors.append(f"slots[{i}].id is required")
+            continue
+        if sid in ids:
+            errors.append(f"audio slot id '{sid}' duplicated")
+        ids[sid] = True
+        target = s.get("target")
+        if not isinstance(target, str) or not target or target.startswith("/") or ".." in target.split("/"):
+            errors.append(f"slot {sid}: target must be a relative ARC entry path")
+        elif target in targets:
+            errors.append(f"audio target '{target}' duplicated")
+        else:
+            targets[target] = True
+        file = s.get("file") or (sid + ".wav")
+        if not isinstance(file, str) or "/" in file or "\\" in file or ".." in file:
+            errors.append(f"slot {sid}: file must be a plain file name")
+            file = sid + ".wav"
+        gain = s.get("gain_factor", s.get("gain"))
+        if gain is not None and (not isinstance(gain, (int, float)) or isinstance(gain, bool) or gain <= 0):
+            errors.append(f"slot {sid}: gain_factor must be > 0")
+        tail = s.get("reverb_tail_ms")
+        if tail is not None and (not isinstance(tail, (int, float)) or tail < 0):
+            errors.append(f"slot {sid}: reverb_tail_ms must be >= 0")
+        norm_slots.append({"id": sid, "file": file, "target": target,
+                           "gain_factor": gain, "reverb_tail_ms": tail})
+    preserve = man.get("preserve") or []
+    patterns = man.get("preserve_patterns") or []
+    for name, lst in (("preserve", preserve), ("preserve_patterns", patterns)):
+        if not isinstance(lst, list) or any(not isinstance(v, str) or not v for v in lst):
+            errors.append(f"{name} must be an array of strings")
+    for p in preserve if isinstance(preserve, list) else []:
+        if p in targets:
+            errors.append(f"audio preserve overlaps slot target '{p}'")
+    spec_in = man.get("audio_spec") if isinstance(man.get("audio_spec"), dict) else {}
+    spec = dict(DEFAULT_SPEC)
+    for k in ("sample_rate", "channels", "bit_depth"):
+        v = spec_in.get(k, DEFAULT_SPEC[k])
+        if not isinstance(v, int) or isinstance(v, bool) or v <= 0:
+            errors.append(f"audio_spec.{k} must be a positive integer")
+        else:
+            spec[k] = v
+    ceiling = man.get("target_peak_ceiling_dbfs", DEFAULT_PEAK_CEILING)
+    if not isinstance(ceiling, (int, float)) or isinstance(ceiling, bool):
+        errors.append("target_peak_ceiling_dbfs must be a number")
+        ceiling = DEFAULT_PEAK_CEILING
+    if isinstance(preserve, list) and any(p in ("*", "*.mca", "*.*") for p in patterns):
+        warnings.append("broad preserve_patterns may match replaced entries; check the source ARC")
+    norm = {"id": man.get("id"), "name": man.get("name"), "target_arc": target_arc, "mod_folder": mod_folder,
+            "slots": norm_slots, "preserve": preserve if isinstance(preserve, list) else [],
+            "preserve_patterns": patterns if isinstance(patterns, list) else [],
+            "audio_spec": spec, "limits": {"target_peak_ceiling_dbfs": float(ceiling)},
+            "gain_authority": man.get("gain_authority", "gain_factor")}
+    return errors, {"normalized": norm, "warnings": warnings}
+
+
+def validate_wav(path: Path, spec: dict, ceiling_dbfs: float):
+    """Validate one WAV against audio_spec + peak ceiling. Returns (errors, info)."""
+    errors, info = [], {"file": str(path)}
+    try:
+        with wave.open(str(path), "rb") as w:
+            ch, sw, rate, frames = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+            raw = w.readframes(frames)
+    except Exception as exc:  # noqa: BLE001
+        return [f"cannot read WAV {path.name}: {exc}"], info
+    bits = sw * 8
+    info.update({"sample_rate": rate, "channels": ch, "bit_depth": bits, "frames": frames,
+                 "duration_ms": round(frames * 1000.0 / rate, 3) if rate else 0,
+                 "sha256": _sha256(raw)})
+    if rate != spec["sample_rate"]:
+        errors.append(f"sample_rate {rate} != {spec['sample_rate']}")
+    if ch != spec["channels"]:
+        errors.append(f"channels {ch} != {spec['channels']}")
+    if bits != spec["bit_depth"]:
+        errors.append(f"bit_depth {bits} != {spec['bit_depth']}")
+    if bits == 16 and frames:
+        samples = struct.unpack("<%dh" % frames, raw[: frames * 2])
+        peak = max(abs(s) for s in samples) / 32768.0
+        peak_dbfs = 20.0 * math.log10(peak) if peak > 0 else float("-inf")
+    else:
+        peak_dbfs = float("-inf")
+    info["peak_dbfs"] = round(peak_dbfs, 3) if math.isfinite(peak_dbfs) else None
+    if math.isfinite(peak_dbfs) and peak_dbfs > ceiling_dbfs + 1e-9:
+        errors.append(f"peak {peak_dbfs:.2f} dBFS exceeds ceiling {ceiling_dbfs:.1f} dBFS")
+    if not frames:
+        errors.append("WAV has no frames")
+    return errors, info
+
+
+def build_pack(manifest: dict, wav_dir: Path = None, arc_path: Path = None, out_dir: Path = None):
+    """Validate manifest (+WAVs, +ARC) and optionally build the deterministic zip. Returns a report dict."""
+    errors, result = validate_manifest(manifest)
+    norm, warnings = result.get("normalized", {}), result.get("warnings", [])
+    report = {"schema_version": "1.0", "tool": "audio_pack.py", "manifest_id": norm.get("id"),
+              "target_arc": norm.get("target_arc"), "mod_folder": norm.get("mod_folder"),
+              "audio_spec": norm.get("audio_spec"), "limits": norm.get("limits"), "slots": [],
+              "preserve": norm.get("preserve", []), "preserve_patterns": norm.get("preserve_patterns", []),
+              "arc": None, "zip": None, "warnings": warnings, "errors": errors,
+              "note": "MCA/ADPCM encoding and ARC repacking are external (MHGU_Voice_Tools/ArcTool); "
+                      "this tool validates the manifest/WAVs and deterministically packages a prebuilt ARC overlay."}
+    ceiling = norm.get("limits", {}).get("target_peak_ceiling_dbfs", DEFAULT_PEAK_CEILING)
+    spec = norm.get("audio_spec", DEFAULT_SPEC)
+    wav_used = False
+    for s in norm.get("slots", []):
+        row = dict(s)
+        if wav_dir is not None:
+            wav_used = True
+            p = wav_dir / s["file"]
+            if not p.is_file():
+                errors.append(f"slot {s['id']}: missing WAV {s['file']}")
+            else:
+                e, info = validate_wav(p, spec, ceiling)
+                row["wav"] = info
+                errors.extend(f"slot {s['id']}: {x}" for x in e)
+        report["slots"].append(row)
+    report["wav_validation"] = "checked" if wav_used else "skipped (no --wav-dir; manifest-only validation)"
+    if arc_path is not None:
+        arc_path = Path(arc_path)
+        if not arc_path.is_file():
+            errors.append(f"ARC file not found: {arc_path}")
+        else:
+            data = arc_path.read_bytes()
+            report["arc"] = {"path_hint": arc_path.name, "size": len(data), "sha256": _sha256(data)}
+    if out_dir is not None:
+        out_dir = Path(out_dir)
+        if arc_path is None:
+            errors.append("--out-dir requires --arc (prebuilt target ARC from the external encoder/ArcTool)")
+        elif not errors:
+            folder, target = norm["mod_folder"], norm["target_arc"]
+            arc_bytes = Path(arc_path).read_bytes()
+            arcname = f"{folder}/romfs/{target}"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            info_dir = out_dir / "_build_info"
+            info_dir.mkdir(parents=True, exist_ok=True)
+            zip_path = out_dir / f"{folder}-AudioPack.zip"
+            with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zi = zipfile.ZipInfo(arcname, date_time=FIXED_ZIP_DATE)
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zi.create_system = 0
+                zi.external_attr = 0o600 << 16
+                zf.writestr(zi, arc_bytes)
+            zbytes = zip_path.read_bytes()
+            report["zip"] = {"file": zip_path.name, "entry": arcname, "size": len(zbytes), "sha256": _sha256(zbytes)}
+            report["errors"] = errors
+            (info_dir / "build_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    report["errors"] = errors
+    report["ok"] = not errors
+    return report
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Validate mhgu audio pack manifest/WAVs and package a deterministic overlay zip")
+    ap.add_argument("--manifest", required=True, help="audio.json written by mhgu.audio (data/audio.json)")
+    ap.add_argument("--index", type=int, default=0, help="manifest row index (default 0)")
+    ap.add_argument("--wav-dir", help="directory with slot WAV files (validated when given)")
+    ap.add_argument("--arc", help="prebuilt target ARC file to package at mod_folder/romfs/target_arc")
+    ap.add_argument("--out-dir", help="output dir for <mod_folder>-AudioPack.zip + _build_info/build_report.json")
+    ap.add_argument("--json", action="store_true", help="print the full report JSON instead of a summary")
+    args = ap.parse_args(argv)
+    try:
+        rows = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        if not isinstance(rows, list) or not rows:
+            print("manifest must be a non-empty JSON array", file=sys.stderr)
+            return 2
+        if args.index < 0 or args.index >= len(rows):
+            print(f"manifest index {args.index} out of range 0..{len(rows) - 1}", file=sys.stderr)
+            return 2
+        manifest = rows[args.index]
+    except Exception as exc:  # noqa: BLE001
+        print(f"cannot read manifest: {exc}", file=sys.stderr)
+        return 2
+    report = build_pack(manifest, Path(args.wav_dir) if args.wav_dir else None,
+                        Path(args.arc) if args.arc else None, Path(args.out_dir) if args.out_dir else None)
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print(f"audio_pack: {'OK' if report['ok'] else 'FAILED'} id={report.get('manifest_id')} "
+              f"slots={len(report['slots'])} wav={report['wav_validation']}")
+        if report.get("arc"):
+            print(f"  arc: {report['arc']['size']} bytes sha256={report['arc']['sha256']}")
+        if report.get("zip"):
+            print(f"  zip: {report['zip']['file']} -> {report['zip']['entry']} sha256={report['zip']['sha256']}")
+        for w in report.get("warnings", []):
+            print(f"  warning: {w}")
+        for e in report.get("errors", []):
+            print(f"  error: {e}", file=sys.stderr)
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

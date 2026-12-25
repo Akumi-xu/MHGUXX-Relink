@@ -807,7 +807,7 @@ static const char *LUA_MHGU_REGISTRY =
     "mhgu.style('regtest:valor', { name='Valor Test', base='valor', apply=false, kinds={'gs'}, art_slots=3 })\n"
     "local w = mhgu.weapon('regtest:blade', { name={zh='注册大剑', en='Registry Blade'}, class='gs', data_id=0x7f21, stats={attack=777, defense=88, affinity=25, slots=2, kire_type=135, kire_level=10}, style='regtest:valor', obtain={box=true} })\n"
     "mhgu.setting('regtest:flag', {type='bool', page='mods', label='Flag', default=true})\n"
-    "mhgu.audio('regtest:voice', {name='Test voice', target_arc='nativeNX/arc/player/com/f/vo/15.03arc', mod_folder='Female15-Test',\n"
+    "mhgu.audio('regtest:voice', {name='Test voice', target_arc='nativeNX/arc/player/com/f/vo/15.arc', mod_folder='Female15-Test',\n"
     "  slots={{id='00', file='00.wav', target='sound/se/pl/vo/f15/wav/f15_00.mca', gain_factor=8},\n"
     "         {id='01', file='01.wav', target='sound/se/pl/vo/f15/wav/f15_01.mca', gain_factor=8}},\n"
     "  preserve_patterns={'*.sbkr','*.srqr'}, preserve={'sound/se/pl/vo/f15/wav/f15_12.mca'},\n"
@@ -2257,6 +2257,9 @@ static void test_mhgu_registry(void) {
     printf("\n== mhgu registration facade: namespaced weapon/style/setting + validation + fail-fast ==\n");
     setup_fake_player();
     g_notify_count = 0;
+    char apath[1500];
+    snprintf(apath, sizeof apath, "%s/registry-test/data/audio.json", g_mods);
+    remove(apath);
     const char *ids[] = {"registry-test", "registry-bad"};
     start(ids, 2);
     printf("registry: loaded=%d failed=%d err=%s notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
@@ -2267,6 +2270,14 @@ static void test_mhgu_registry(void) {
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "regtest"));
     CHECK(!strcmp(g_notice_text, "ok w=1 s=1 style=5 id=0x7f21 audio=1 sid=10"));
     CHECK(runtime_mods_error_count("registry-test") == 0);
+    char abuf[4096]; size_t an = 0;
+    FILE *af = fopen(apath, "rb");
+    if (af) { an = fread(abuf, 1, sizeof abuf - 1, af); fclose(af); }
+    abuf[an] = 0;
+    CHECK(af != NULL && an > 0);
+    CHECK(strstr(abuf, "\"target_arc\":\"nativeNX/arc/player/com/f/vo/15.arc\"") != NULL);
+    CHECK(strstr(abuf, "\"target\":\"sound/se/pl/vo/f15/wav/f15_00.mca\"") != NULL);
+    CHECK(strstr(abuf, "\"preserve_patterns\":[\"*.sbkr\",\"*.srqr\"]") != NULL);
     stop();
 }
 
