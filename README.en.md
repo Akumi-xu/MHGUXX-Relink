@@ -60,7 +60,7 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 | **Quality of life** | Fast-forward unskippable cutscenes with A, an in-game PC settings menu (F1 or `Plus`+`Minus`), Discord Rich Presence |
 | **Lag compensation** | Networking fixes and improved netcode, similar to newer-gen Monster Hunter games. |
 | **Custom drivers (Android)** | The settings' Android tab runs the game on a Vulkan driver you supply (a Mesa Turnip build, say): `drivers/` folder, `.zip` import, system driver when none is chosen. Details: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
-| **Mods** | Almost all mods that work on emulators also work here. Natively supports Forge plugins ([Mods](#mods)), too! |
+| **Mods** | Almost all mods that work on emulators also work here. Natively supports Forge plugins ([Mods](#mods)) and **Runtime Mods** (Lua/WASM/native **RM API**, see [below](#runtime-mods-rm-api-lua--wasm--native)). |
 | **Cheat codes** | Almost all emulator cheat codes work here, too. See ([Cheats](#cheats)). |
 
 **For AMD FSR 4 support, use this module: https://github.com/Huss3A/mhguxx-relink-fsr4-module**
@@ -442,6 +442,45 @@ To install a mod, put the mod folder in `mods\`. Remove the folder to uninstall 
 **Modding resources:**
 - [MHGU-Modding Wiki](https://github.com/RTHKKona/MHGU-Modding/wiki)
 - [Fexty's Forge](https://github.com/Fexty12573/forge)
+
+### Runtime Mods (RM API: Lua / WASM / native)
+
+This port ships **Runtime Mods** alongside romfs/Forge mods: scripts and native modules that hook the game at runtime,
+register weapons/styles/icons/content, add HUD panels/F1 settings/full pages, read/write saves and mod data, use TCP/UDP,
+call guest functions and more. A mod lives in `mods\<id>\` with `mod.ini` plus an entry file. Backends:
+
+- `kind = lua`: LuaJIT (Linux default) or Lua 5.4 (Windows/Android default) with the full stdlib;
+- `kind = wasm`: WAMR Fast-JIT/AOT/interp (`wasm = mod.wasm`; Linux/Windows/Android);
+- `kind = native`: ABI **v17** (`.so`/`.dll`; Linux/Windows; Android loads from app-private storage since PR #16; OHOS disabled for now) with
+  30 independent exports (content/instances/UI/Forge/input/...).
+
+Minimal Lua example (`mods\hello\mod.ini`: `id = hello`, `kind = lua`, `api = 1`, `game = 1.4.0`, `lua = main.lua`;
+copy `sdk\runtime-mod\lib\*.lua` into `mods\hello\lib\` for the declarative layer):
+
+```lua
+rm.log("info", "hello from Runtime Mods")
+local mhgu = assert(load(rm.asset_read("lib/mhgu.lua")))()
+mhgu.style("demo:style", { base = "valor", kinds = { "ls" }, apply = true, art_slots = 2, arts = { 100, 200 },
+  commands = { { id = "x", buttons = { "Pad X" }, handler = function(ctx) rm.log("info", "Pad X") end } },
+  on_damage = function(ctx, call) local n = rm.call_arg(call, 2); rm.call_set_arg(call, 2, n > 1 and math.floor(n / 2) or n) end })
+mhgu.weapon("demo:blade", { name = "Registry Test Long Sword", class = "ls", base_id = 0x67, data_id = 0x7f31,
+  stats = { attack = 777, defense = 88, affinity = 25, slots = 2 }, icon = "icon",
+  style = "demo:style", obtain = { box = { level = 3 }, shop = { price = 58000 } } })
+mhgu.finalize()
+```
+
+**Implemented today** (details/evidence in the docs): host `rm.*` (hooks/events/guest memory/patches/F1 settings/panels/HUD/full pages/input/
+keybinds/net/ROMFS/save/data/shared state/content catalog/global instances/audio/UI); declarative `mhgu.*` (weapon/style/setting/HUD/audio/
+`item/equipment/trait/effect/monster/quest/map/recipe` content IDs + metadata, `obtain.box` save obtain, `mhgu.give` instances,
+`on_damage`/`on_settle`, `art_slots`/`arts`, `commands`, icons/models/weapon tables); real save-copy load/equip/quest runs (run107/108),
+hit settlement + hunter swing damage rewrite (run122/130/137), `commands` (run148), guild-card icon (run139/140), real 15.arc build + overlay
+smoke (run151). **Limits**: full custom move sets/Hunter Art tables/style list, native shop/forge/upgrade/derive UI injection, remaining icon rows,
+real content-table injection, real MCA encoding/listening remain future work; external mods (Eden Browser, Anime Toon) are not bundled,
+built in or auto-enabled.
+
+Docs: [RM API reference](docs/RUNTIME-MODS-API.md) · [Guide](docs/RUNTIME-MODS-GUIDE.md) · [Roadmap](docs/RUNTIME-MODS-ROADMAP.md) ·
+[Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · examples under
+[`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 
 ### For mod authors
 

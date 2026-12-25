@@ -1,13 +1,16 @@
 # Runtime Mods 详细制作教程（Lua / WASM / native）
 
+> **已归档（2026-12-25）**：内容已合并到 `docs/RUNTIME-MODS-GUIDE.md`；本文件仅作历史参考，不再维护。
+
+
 > **定位**：本文是完整的 `rm.*` API 分步教程与示例集；**声明式注册/模组规范**优先看
-> [`RUNTIME-MODS-REGISTRY.md`](RUNTIME-MODS-REGISTRY.md) 与 [`RUNTIME-MODS-MOD-SPEC.md`](RUNTIME-MODS-MOD-SPEC.md)，
-> 当前测试/计数快照见 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 顶部。标注“历史/待做”的段落写于对应阶段，
-> 部分已被后续 M4/M5 实机与注册层取代（例如武器名称/数值/图标/存档获取已实现）；总索引见 [`docs/README.md`](README.md)。
+> [`./RUNTIME-MODS-API.md`](../RUNTIME-MODS-API.md) 与 [`./RUNTIME-MODS-API.md`](../RUNTIME-MODS-API.md)，
+> 当前测试/计数快照见 [`../RUNTIME-MODS-STATUS.md`](../RUNTIME-MODS-STATUS.md) 顶部。标注“历史/待做”的段落写于对应阶段，
+> 部分已被后续 M4/M5 实机与注册层取代（例如武器名称/数值/图标/存档获取已实现）；总索引见 [`docs/./README.md`](./README.md)。
 
 
-> 面向想从零写一个 mod 的作者。快速参考见 [`RUNTIME-MOD-AUTHORING.md`](RUNTIME-MOD-AUTHORING.md)，状态/限制见
-> [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)，性能/Forge 对比见 [`RUNTIME-MODS-VS-FORGE.md`](archive/RUNTIME-MODS-VS-FORGE.md)。
+> 面向想从零写一个 mod 的作者。快速参考见 [`./RUNTIME-MODS-API.md`](../RUNTIME-MODS-API.md)，状态/限制见
+> [`../RUNTIME-MODS-STATUS.md`](../RUNTIME-MODS-STATUS.md)，性能/Forge 对比见 [`RUNTIME-MODS-VS-FORGE.md`](./RUNTIME-MODS-VS-FORGE.md)。
 > **信任模型**：运行 mod = 信任 mod（类似 MC Java 版）。不设沙箱/权限门槛；Lua 有 `pcall` 错误隔离与 3 次错误禁用（非安全边界）；
 > native 崩溃归因退出码 25；WASM 有线性内存/导入边界，但当前不依赖它做安全隔离。
 
@@ -82,7 +85,7 @@ local h, e = rm.hook('game.hit', rm.AROUND, 100, function(call) ... end [, flags
   - **REPLACE**：多 mod REPLACE 同点冲突拒绝；绕过 Forge/端口 detour 需 `rm.OVERRIDE` 且记录；**AROUND 短路**记 `RM_CONFLICT_SHORT_CIRCUIT`。
   - **事件**：每个订阅者都收到，各自独立，无共享写合并问题；**指令钩子**同 PC 全部按 priority 执行，参数/结果写遵循同一 RMW/覆盖规则。
 - 与 Forge 顺序：端口 outer → RM BEFORE → RM AROUND → Forge/端口 detour → 原函数 → RM AFTER；REPLACE 默认不绕过既有 detour；Forge 槽/表不被 RM 占用。
-- 示例：[`sdk/runtime-mod/examples/hit-logger`](../sdk/runtime-mod/examples/hit-logger)；无头测试见 `tests/test_runtime_mod.c`。
+- 示例：[`sdk/runtime-mod/examples/hit-logger`](../../sdk/runtime-mod/examples/hit-logger)；无头测试见 `tests/test_runtime_mod.c`。
 
 ## 4. 事件（宿主 + 命名点）
 
@@ -93,7 +96,7 @@ local evh, e2 = rm.event('game.hit', function(ev) rm.log('info', ev.name) end)
 - 名称：`host.frame`（每帧）、`host.settings_save`（保存设置），以及 7 个 `game.*` 命名点（`game.update/hit/monster.apply/monster.aggro/reaction.rank/net.action/equip.lookup`）。
 - Lua 回调收到 `{name, dt}`（`game.*` 的 `dt=0`；在点执行后发出）；native `RmEventFn` 收到 `(api,user,name,dt)`；WASM 回调 `fn(kind)`：1 host.frame、2 host.settings_save、3..9 对应上表顺序。
 - 只订阅事件（不写钩子）也会自动让该点走 RM 调度（原函数/Forge 照常执行），不额外占用 Forge 槽。
-- 移除：`rm.event_remove(handle)`。示例：[`examples/game-events`](../sdk/runtime-mod/examples/game-events)。
+- 移除：`rm.event_remove(handle)`。示例：[`examples/game-events`](../../sdk/runtime-mod/examples/game-events)。
 
 ## 5. 托管补丁与客机内存
 
@@ -146,7 +149,7 @@ if not p then error(e) end
 - 控件：`ui_text(s)`、`ui_button(label)->bool`、`ui_checkbox(label,value)->bool`、`ui_slider(label,value,min,max,step)->number`、`ui_input(label,value,maxlen)->string`、`ui_select(label,options,index)->number`（`options` 用 `|` 分隔）、**`ui_table(label, headers, rows)->clicked_row`**（`headers` 字符串数组，`rows` 二维字符串数组；可滚动/可调列宽，点击行返回 0-based 行号，未点击 -1；最多 8 列/32 行）、**`ui_tree(label)->bool` / `ui_tree_end()`**（ImGui 树节点；返回 true 时内部可用任意控件，结束时必须 `ui_tree_end()`）。
   - native：`ui_table(api,label,"H1|H2\nC1|C2")`、`ui_tree(api,label)`、`ui_tree_end(api)`；WASM：`rm_ui_table(label,l, data,d)`（数据格式同上 `H1|H2\nC1|C2`）、`rm_ui_tree(label,l)`、`rm_ui_tree_end()`；`ui_input` 直接改缓冲区/guest 缓冲。
 - 限制：无表格/树/多窗口/自定义绘制；不新增 F1 顶层 tab（设计决策：用 overlay 面板承载，保持 F1 控制器/几何/8 语言稳定）；每面板位置/大小走 ImGui ini，不做业务状态持久化（业务状态请用 `setting_*`/`config_get_*` 或自己的文件）。
-- 示例：[`examples/ui-panel`](../sdk/runtime-mod/examples/ui-panel)。
+- 示例：[`examples/ui-panel`](../../sdk/runtime-mod/examples/ui-panel)。
 
 ## 7.5 新增模组武器 / 内容 API（P4 起步）
 
@@ -164,7 +167,7 @@ end)
 - `game.equip.lookup(kind, id)` 钩子：BEFORE 把 `0x7f01` 重写为 `base_id`，AFTER 将基础武器数据克隆到 `guest_alloc`（`size` 字节）+ 应用 `patches` 后返回；按职业缓存。
 - `weapon_equip(reg)`：用**托管 2 字节补丁**把本地猎人武器 piece `+6` 改为 `0x7f01`（`weapon_unequip` 或 mod 卸载/禁用时自动恢复原 id）；`local_player()` 返回 `kind/id/look/class/style/record`，标题界面/未读档时返回 nil+原因。
 - 限制：原生菜单仍显示基础武器的名称/图标（游戏文本/图标表未改）；独立模型/数值全表需继续逆向武器数据 + 资源/模型替换；存档会记录 `0x7f01`，禁用 mod 后原版视作未知武器——备份存档（等同 Forge mod 行为）；`lookup` 只能游戏线程 hook/事件调用。
-- 示例：[`examples/mod-weapon`](../sdk/runtime-mod/examples/mod-weapon)（Relink Blade：图标/状态/进度条/Equip·Unequip/How it works 树）；真实游戏截图 `.work/phase0/runtime-mods-mod-weapon.png`（标题界面等待猎人；读档/进任务验证需 save，外部）。
+- 示例：[`examples/mod-weapon`](../../sdk/runtime-mod/examples/mod-weapon)（Relink Blade：图标/状态/进度条/Equip·Unequip/How it works 树）；真实游戏截图 `.work/phase0/runtime-mods-mod-weapon.png`（标题界面等待猎人；读档/进任务验证需 save，外部）。
 
 ## 7.6 联机/网络（P4.3 起步）
 
@@ -248,13 +251,13 @@ NDK=/opt/android-ndk scripts/cross_rm_native.sh   # 编译 tests/native_*_mod.c�
 ```lua
 rm.shared_set('forge.snapshot.v1', '{"schema_version":1,"seq":12,"gauge":42}')  -- 生产/测试用
 local snap, err = rm.shared_get('forge.snapshot.v1')                             -- 缺失/非法 -> nil, err
-if snap then -- 校验 schema_version/seq/tick/quest_instance_id/end_reason 后使用（见 docs/RUNTIME-MODS-SHARED-STATE.md）
+if snap then -- 校验 schema_version/seq/tick/quest_instance_id/end_reason 后使用（见 docs/RUNTIME-MODS-API.md）
 end
 rm.shared_keys()        -- 排序后的 key 列表
 rm.shared_exists('forge.snapshot.v1')
 rm.shared_delete('forge.snapshot.v1')
 ```
-- 存储 `runtime_mods/shared/<key>`（key 1..64 `[A-Za-z0-9_.-]`，值 ≤64KiB，原子替换，跨重启保留）。默认 Forge 与 RM 独立不桥接；此 KV 是自愿启用的宿主中介共享；**Forge 写、RM 只读**的版本化快照 schema/失效规则见 `docs/RUNTIME-MODS-SHARED-STATE.md`。
+- 存储 `runtime_mods/shared/<key>`（key 1..64 `[A-Za-z0-9_.-]`，值 ≤64KiB，原子替换，跨重启保留）。默认 Forge 与 RM 独立不桥接；此 KV 是自愿启用的宿主中介共享；**Forge 写、RM 只读**的版本化快照 schema/失效规则见 `docs/RUNTIME-MODS-API.md`。
 - 消费助手：`local snap = assert(load(rm.asset_read('lib/forge_snapshot.lua')))()`；`local s = snap.read(rm)`（读 `forge.snapshot.v1` k=v 快照）；`snap.is_current(s, {quest_instance_id=..., seq=last_seq, tick=now_tick})` 自动拒绝 `end_reason!=0`/换任务/旧 seq/旧 tick；`snap-test` 覆盖。native ABI v16 `shared_set/get/delete/exists`、WASM `rm_shared_set/get/delete/exists` 已提供（`keys` 仅 Lua）；Forge 侧写入适配器后续。
 - 测试：`shared-test` → **472 checks** 双后端。
 
@@ -270,7 +273,7 @@ rm.shared_delete('forge.snapshot.v1')
 - GU 武器数据分 **base 行**（`rWeaponXXBaseData`，40B）和 **level 行**（`rWeaponXXLevelData`，LS 20B）：管理器（`content.manager()`）
   槽 20+s / 34+s（s = class 紧凑槽，LS class7→s6→槽26/40）；`entry = baseRows + id*40`；`entry+0x26` 是 level 起始行号，
   `entry+0x0d` 是最大等级索引。level 行是带 vtable（LS `0x01939d54`）的对象，字段：`+0x0c` 攻击、`+0x0e` 防御、`+0x0f` 会心、
-  `+0x10` 属性值、`+0x12` 孔位、`+0x0a/+0x0b` 斩味类型/等级。详见 [`RUNTIME-MODS-WEAPON-TABLES.md`](RUNTIME-MODS-WEAPON-TABLES.md)。
+  `+0x10` 属性值、`+0x12` 孔位、`+0x0a/+0x0b` 斩味类型/等级。详见 [`./RUNTIME-MODS-API.md`](../RUNTIME-MODS-API.md)。
 - **读**：`content.weapon_stats(kind, id, level)`（kind = piece kind 7..21；level 0-based，UI=level+1）返回
   `attack/defense/affinity/slots/kire_type/kire_level/element_value/...` 与 base 字段；`content.local_weapon_stats()`。实机 0x67 LV3 →
   330/60/0/3 孔、kire 135/10、模型 171、音效 171、稀有度 9、价格 58000、排序 153。
@@ -333,8 +336,8 @@ end)
 ```
 - 命名点：`game.equip.icon_rect`（`0x760918(manager, kind, value, float rect[4])`；kind 4 = 武器 class；AFTER 改 rect；原函数先执行、AFTER 覆盖）；`game.equip.icon_set`（`0x76e6a8(ui, slot, element, kind, [sp] value)`，观察/着色用）。
 - 注意：`icon_rect` 只负责原生图集 rect；**原生名称/完整数值/等级/已有模型替换/私有 64×64 TEX 图标/存档可获取已实现并实机**（见
-  [`RUNTIME-MODS-WEAPON-TABLES.md`](RUNTIME-MODS-WEAPON-TABLES.md)、[`RUNTIME-MODS-WEAPON-ICONS.md`](RUNTIME-MODS-WEAPON-ICONS.md)、
-  [`RUNTIME-MODS-SAVE-OBTAINABLE.md`](RUNTIME-MODS-SAVE-OBTAINABLE.md)）；推荐直接用 `mhgu.weapon{icon=...}`/`content.register_weapon`，
+  [`./RUNTIME-MODS-API.md`](../RUNTIME-MODS-API.md)、[`./RUNTIME-MODS-API.md`](../RUNTIME-MODS-API.md)、
+  [`./RUNTIME-MODS-API.md`](../RUNTIME-MODS-API.md)）；推荐直接用 `mhgu.weapon{icon=...}`/`content.register_weapon`，
   不需自己 hook `icon_rect`。用 `rm.guest_write_u32` 写 IEEE 单精度位模式（如 `0x42600000` = 56.0f）。
 
 ## 7.9b 命中结算事件（P5 M2，2026-12-24 反馈 v1 修正：HP 以应用阶段为准）
@@ -388,17 +391,17 @@ rm.setting_action('open_page', 'mods', 'Open Relink Blade page', 'Full-page cust
 ## 7.11 模组武器注册与实机验证（当前入口）
 
 > 本节已更新：旧的无 save `validate_mod_weapon.sh` 流程归档于
-> [`archive/RUNTIME-MODS-WEAPON-VALIDATION.md`](archive/RUNTIME-MODS-WEAPON-VALIDATION.md)；当前请用声明的注册层 + 存档副本实机。
+> [`./RUNTIME-MODS-WEAPON-VALIDATION.md`](./RUNTIME-MODS-WEAPON-VALIDATION.md)；当前请用声明的注册层 + 存档副本实机。
 
 - **声明式入口**：`local mhgu = load(rm.asset_read('lib/mhgu.lua'))()` → `mhgu.style(...)`/`mhgu.weapon{...}` → `mhgu.finalize()`；
-  完整示例 [`sdk/runtime-mod/examples/regdemo/`](../sdk/runtime-mod/examples/regdemo/)（名称/数值/图标/风格/设置），
+  完整示例 [`sdk/runtime-mod/examples/regdemo/`](../../sdk/runtime-mod/examples/regdemo)（名称/数值/图标/风格/设置），
   实机 run105：`注册测试太刀` LV3 777/+88/25%/2 孔 + 自定义 checker 图标 + 风格 0→5→0（`docs/evidence/registry/`）。
 - **可获取（存档副本）**：`mhgu.weapon{obtain={box={level=3}}}` 写 `data/obtain.json` →
   `scripts/real/save_custom_weapon.py <src> <dst> --manifest <obtain.json>` → 读档即加载（run108，无运行时 equip/patch）；
-  细节见 [`RUNTIME-MODS-SAVE-OBTAINABLE.md`](RUNTIME-MODS-SAVE-OBTAINABLE.md)。
+  细节见 [`./RUNTIME-MODS-API.md`](../RUNTIME-MODS-API.md)。
 - **低层验证脚本**（仍可用）：`scripts/validate_mod_weapon.sh` 自动装 `examples/mod-weapon` 探针记录 `local_player`/`lookup`/装备/截图；
   它能验证加载/诊断，但不再代表当前功能上限。`lookup` 布局由 `content.register_weapon{layout="auto|direct|slot"}` 处理（真实 save 已验证 direct；slot 有夹具）。
-- 原生名称/数值/图标/模型/可获取均已实现；仍未覆盖的列表/风格/交易边界见 `RUNTIME-MODS-REGISTRY.md` §8。
+- 原生名称/数值/图标/模型/可获取均已实现；仍未覆盖的列表/风格/交易边界见 `RUNTIME-MODS-API.md` §8。
 
 ## 8. 依赖、加载顺序与冲突管理
 
@@ -420,7 +423,7 @@ before = other
 
 ## 9. WASM（C 与 Rust；Fast-JIT / AOT）
 
-- C 示例：[`examples/wasm-hello`](../sdk/runtime-mod/examples/wasm-hello)；头文件 [`sdk/runtime-mod/wasm/rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h)：
+- C 示例：[`examples/wasm-hello`](../../sdk/runtime-mod/examples/wasm-hello)；头文件 [`sdk/runtime-mod/wasm/rmod_wasm.h`](../../sdk/runtime-mod/wasm/rmod_wasm.h)：
   ```sh
   clang --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry \
     -Wl,--export=rmod_init -Wl,--export=on_hit main.c -o wasm-hello.wasm
@@ -428,18 +431,18 @@ before = other
 - 导出：`rmod_init() -> i32`（0 成功）、hook `fn(i32 call_id)`、event `fn(i32 kind)`、action/panel `fn()`。
 - WASM 输入/键位/网络/HUD：`rm_input_down/pressed/released/key_pressed/mouse/mouse_free`、`rm_keybind_rows_count/row/get/mod/set`、`rm_net_tcp_*`/`rm_net_udp_*`/`rm_net_close/resolve`、`rm_ui_panel_ex`（HUD 参数）；与 Lua/native API 语义一致（键位行名/`Pad A` 约定见 §7.7）。
 - import 模块 `rm` 列表见头文件：`rm_log`、`rm_notify`、`rm_setting_bool/int/text/float/choice/action`、`rm_setting_locale`、`rm_config_get_bool/int/text/float`、`rm_hook_add/remove/add_addr`、`rm_insn_add/remove/skip`、`rm_event_add/remove`、`rm_call_arg/set_arg/result/set_result/next/skip`、`rm_guest_read/write_bytes`、`rm_guest_call/rm_guest_call8/rm_guest_alloc/rm_guest_free/rm_guest_exec/rm_guest_scan`、`rm_game_base`、`rm_mod_loaded/mod_version`、`rm_point_addr`、`rm_patch_add/remove`、`rm_ui_panel/rm_ui_panel_remove/rm_ui_text/rm_ui_button/rm_ui_checkbox/rm_ui_slider/rm_ui_input/rm_ui_select`。
-- Rust no_std 示例：[`examples/wasm-rust`](../sdk/runtime-mod/examples/wasm-rust)（`rustup target add wasm32-unknown-unknown`，`./build.sh`；`#[link(wasm_import_module = "rm")]`）。
+- Rust no_std 示例：[`examples/wasm-rust`](../../sdk/runtime-mod/examples/wasm-rust)（`rustup target add wasm32-unknown-unknown`，`./build.sh`；`#[link(wasm_import_module = "rm")]`）。
 - AOT：`sdk/runtime-mod/fetch_wamrc.sh` 取预编译 `wamrc` 2.3.0；`wamrc -o mod.aot mod.wasm`（Android：`wamrc --target=aarch64 -o mod.aarch64.aot mod.wasm`）；manifest 同时给 `wasm = mod.wasm`（fallback）和 `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；运行时按主机架构优先 AOT，缺省回退 wasm；日志 `backend=aot|wasm`。
 - 运行平台：Linux 桌面 Fast-JIT 默认（`RM_WASM_INTERP=1` 退回解释器）；Android arm64 interp/AOT（交叉构建）；Windows/OHOS stub。
 - 限制：无 WASI libc（freestanding）；AOT 与架构/WAMR 版本绑定；`rm_guest_call`/`rm_guest_call8`/`rm_guest_exec` 仅游戏线程回调（`rm_guest_alloc`/`rm_guest_free` 任意）；回调中不要做长时间阻塞。
 
 ## 10. native（B 层，桌面 Linux/Windows）
 
-- 头文件 [`runtime/mod_native.h`](../runtime/mod_native.h)；ABI `RM_NATIVE_API_VERSION = 5`；导出 `rmod_init(const RmHostApi*) -> int`（0 成功）、可选 `rmod_shutdown`、`rmod_last_error`。
+- 头文件 [`runtime/mod_native.h`](../../runtime/mod_native.h)；ABI `RM_NATIVE_API_VERSION = 5`；导出 `rmod_init(const RmHostApi*) -> int`（0 成功）、可选 `rmod_shutdown`、`rmod_last_error`。
 - 编译：`cc -O2 -fPIC -shared -Iruntime native.c -o native.so`（Windows：`cl /LD` 或 `cc -shared`，文件名 `.dll`）；manifest `kind = native`、`native = native.so`。
 - 回调：`RmHookFn(call, api, user)`（`api->call_arg/call_set_arg/call_result/call_set_result/call_next/call_skip`）、`RmEventFn(api,user,name,dt)`、`RmActionFn(api,user)`/panel draw；`api->log`/`notify`、F1 六类行 + `setting_locale`、`guest_*`、`patch_add/remove`、`insn_add/remove/skip`、`ui_*`、`point_addr/game_base/mod_loaded/mod_version`。
 - 崩溃：native 回调内崩溃 → 日志 `[rm] crash attributed to native runtime mod <id>`，进程退出码 **25**（`docs/EXIT-CODES.md`）；Lua/WASM 错误不杀进程。
-- 示例：[`sdk/runtime-mod/examples/native-hello`](../sdk/runtime-mod/examples/native-hello)。
+- 示例：[`sdk/runtime-mod/examples/native-hello`](../../sdk/runtime-mod/examples/native-hello)。
 
 ## 11. 调试、测试与分发工具
 
@@ -456,7 +459,7 @@ before = other
   rmod_pack.py install repo/index.json hello --dest build/runtime_mods --ed25519-pub keys/ed25519.pub
   ```
   `pack` 做 `rmod_check` + 确定性 zip + `rmod.pack.json` 逐文件 sha256；`verify` 校验 hash/签名并解包跑 `rmod_check`；`index` 汇总仓库；`install` 校验 sha256/签名/check_mod 后解包（`--force` 覆盖）；legacy `--key` HMAC 仍支持。生成密钥/索引/安装细节见 `docs/archive/RUNTIME-MODS-PHASE3.md`。
-- 硬浮点调用（P5）：`local r0, f0, d0 = rm.guest_call_fp(addr, {ints={...}, floats={...}})` 或 `{..., doubles={...}}`（整数 r0-r3(+栈) 与 float s0-s15 可混用；float/double 混用报错）；native v14 `guest_call_fp`；WASM `rm_guest_call_fp`（指针数组 + r0/f0/d0 输出）；反馈布局 4 int + 3 float（r0-r3=`0x1234,0,5001,0x81`, s0-s2=`6,0,1` → `0x600d`/6.0）已在三后端夹具校验；真实浮点函数调用待外部；路线图见 `docs/RUNTIME-MODS-ROADMAP-P5.md`。
+- 硬浮点调用（P5）：`local r0, f0, d0 = rm.guest_call_fp(addr, {ints={...}, floats={...}})` 或 `{..., doubles={...}}`（整数 r0-r3(+栈) 与 float s0-s15 可混用；float/double 混用报错）；native v14 `guest_call_fp`；WASM `rm_guest_call_fp`（指针数组 + r0/f0/d0 输出）；反馈布局 4 int + 3 float（r0-r3=`0x1234,0,5001,0x81`, s0-s2=`6,0,1` → `0x600d`/6.0）已在三后端夹具校验；真实浮点函数调用待外部；路线图见 `docs/RUNTIME-MODS-ROADMAP.md`。
 - 平台后端：Linux 默认 LuaJIT、WASM Fast-JIT；**Windows** 默认 Lua 5.4、`RM_LUA=luajit` 可选、**WASM 默认开**（interp+AOT）；**Android** 默认 Lua 5.4、`RM_LUA=luajit` 可选、**WASM 默认开**（interp+AOT）；Windows 工作流跑两套无头测试（Lua 5.4+WASM / LuaJIT+WASM 各 450 checks）；详见 STATUS “平台后端矩阵”。注意 Android 上 LuaJIT JIT 需实机确认（可 `XCFLAGS=-DLUAJIT_DISABLE_JIT`）。
 - 测试：`make test-runtime-mods`（Lua 双后端，484 checks）；`make leak-runtime-mod` 385 checks/0 errors、0 lost（native 探针 loader 有 3.8KB still-reachable）；Windows socket 交叉编译/链接通过；Android native 探针交叉编译 + APK 重编通过（实机外部）。native/WASM C content 库探针、Lua save_tx 通过。`make test-rmod-sdk`（checker/打包/脚手架/审计/示例）；`make ci`（SDK + LuaJIT + Lua 5.4；CI `.github/workflows/ci.yml`）；`make leak-runtime-mod`（valgrind，WASM 跳过）；`make bench-runtime-mod`（无头钩子链基准）；`make bench-hooks-game`（真实游戏 RM vs Forge 钩子基准，见 `benchmarks/README.md`）。
 
@@ -464,7 +467,7 @@ before = other
 
 - **纯计算**（同负载）：LuaJIT **5.1 ns/iter**；WASM Fast-JIT **6.1–6.9**；Forge JIT **13.3–14.0**；Lua 5.4 52–57；WASM interp 63–68；Forge 解释器 78.5。计算密集型优先 LuaJIT（桌面）或 WASM Fast-JIT/AOT；Lua 5.4/interp 明显慢，适合逻辑/配置类。
 - **入口钩子回调**（真实游戏同 harness，`benchmarks/README.md`）：base `guest_call` 46 ns；Forge detour +57–63 ns；**RM native +62–64 ns（与 Forge 持平）**；RM WASM AOT +~128；RM Lua +~142–156；RM WASM Fast-JIT +~161。需要最低回调延迟选 **native**；Lua 便于开发；WASM 跨平台/可移植，AOT 优于 Fast-JIT（回退/跨平台用 `.wasm`）。
-- **运行限制（P3：无固定数量 cap）**：mods、入口钩子、事件、F1 设置、托管补丁、指令钩子、UI 面板、known/冲突均为**动态向量**（按需堆增长，只受内存限制；实测同进程 200 mods / 5000 hooks / 2000 settings / 1000 events / 1000 insns / 300 patches / 100 panels）。少量结构性上限：环绕嵌套 128、调用栈 64、单补丁 64B（总原始字节动态）、`main.lua` 1MiB、依赖声明 64/load_order 32。RM 的 forced-interpret/动态 ranges 不占 Forge/端口共享 2048 hooks/1024 interp/2048 kept/2048 ranges；Forge 插件仍受其自身 128 模块（≤126 插件）、2048 hooks 等限制。对比表见 [`RUNTIME-MODS-VS-FORGE.md`](archive/RUNTIME-MODS-VS-FORGE.md)。
+- **运行限制（P3：无固定数量 cap）**：mods、入口钩子、事件、F1 设置、托管补丁、指令钩子、UI 面板、known/冲突均为**动态向量**（按需堆增长，只受内存限制；实测同进程 200 mods / 5000 hooks / 2000 settings / 1000 events / 1000 insns / 300 patches / 100 panels）。少量结构性上限：环绕嵌套 128、调用栈 64、单补丁 64B（总原始字节动态）、`main.lua` 1MiB、依赖声明 64/load_order 32。RM 的 forced-interpret/动态 ranges 不占 Forge/端口共享 2048 hooks/1024 interp/2048 kept/2048 ranges；Forge 插件仍受其自身 128 模块（≤126 插件）、2048 hooks 等限制。对比表见 [`RUNTIME-MODS-VS-FORGE.md`](./RUNTIME-MODS-VS-FORGE.md)。
 - 建议：能用命名点/入口钩子就别用指令钩子；能 native 就 native；Lua 里避免每帧字符串拼接/大表；WASM 回调里避免重复分配；UI 回调每帧执行，保持轻量。
 
 ## 13. 从 Forge 迁移（不桥接，可共存）
@@ -501,7 +504,7 @@ before = other
 
 ## 15. 示例与参考
 
-- 示例目录 [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples)：`hello-f1`、`hit-logger`、`dep-lib`、`dep-user`、`native-hello`、`wasm-hello`、`wasm-rust`、`ui-panel`、`game-events`。
-- Lua API：[`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)；WASM ABI：[`sdk/runtime-mod/wasm/rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h)；native ABI：[`runtime/mod_native.h`](../runtime/mod_native.h)。
-- 设计/状态：[`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)、[`RUNTIME-MODS-PHASE2.md`](archive/RUNTIME-MODS-PHASE2.md)、[`RUNTIME-MODS-PHASE3.md`](archive/RUNTIME-MODS-PHASE3.md)、[`RUNTIME-MODS-VS-FORGE.md`](archive/RUNTIME-MODS-VS-FORGE.md)、[`RUNTIME-MODS-PHASE4.md`](archive/RUNTIME-MODS-PHASE4.md)（替代 Forge 的对等路线）。
-- 工具：`rmod_new.py`（脚手架）、`rmod_check.py`（静态检查）、`rmod_audit.py`（风险/审核报告）、`rmod_pack.py`（打包/ed25519/索引/安装）、`fetch_wamrc.sh`（AOT 编译器）；审核清单见 [`RUNTIME-MOD-REVIEW.md`](RUNTIME-MOD-REVIEW.md)。
+- 示例目录 [`sdk/runtime-mod/examples/`](../../sdk/runtime-mod/examples)：`hello-f1`、`hit-logger`、`dep-lib`、`dep-user`、`native-hello`、`wasm-hello`、`wasm-rust`、`ui-panel`、`game-events`。
+- Lua API：[`sdk/runtime-mod/README.md`](../../sdk/runtime-mod/README.md)；WASM ABI：[`sdk/runtime-mod/wasm/rmod_wasm.h`](../../sdk/runtime-mod/wasm/rmod_wasm.h)；native ABI：[`runtime/mod_native.h`](../../runtime/mod_native.h)。
+- 设计/状态：[`../RUNTIME-MODS-STATUS.md`](../RUNTIME-MODS-STATUS.md)、[`RUNTIME-MODS-PHASE2.md`](./RUNTIME-MODS-PHASE2.md)、[`RUNTIME-MODS-PHASE3.md`](./RUNTIME-MODS-PHASE3.md)、[`RUNTIME-MODS-VS-FORGE.md`](./RUNTIME-MODS-VS-FORGE.md)、[`RUNTIME-MODS-PHASE4.md`](./RUNTIME-MODS-PHASE4.md)（替代 Forge 的对等路线）。
+- 工具：`rmod_new.py`（脚手架）、`rmod_check.py`（静态检查）、`rmod_audit.py`（风险/审核报告）、`rmod_pack.py`（打包/ed25519/索引/安装）、`fetch_wamrc.sh`（AOT 编译器）；审核清单见 [`./RUNTIME-MODS-API.md`](../RUNTIME-MODS-API.md)。

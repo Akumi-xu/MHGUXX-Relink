@@ -442,6 +442,19 @@ Pour installer un mod, placez le dossier du mod dans `mods\`. Supprimez le dossi
 - [MHGU-Modding Wiki](https://github.com/RTHKKona/MHGU-Modding/wiki)
 - [Fexty's Forge](https://github.com/Fexty12573/forge)
 
+### Runtime Mods (RM API: Lua / WASM / native)
+
+Besides romfs/Forge mods, this port ships **Runtime Mods**: LuaJIT/Lua 5.4 (`kind = lua`), WASM (`kind = wasm`) and native ABI v17
+(`kind = native`; 30 independent exports) mods under `mods\<id>\` with `mod.ini`, providing `rm.*` hooks/events/guest memory/patches/F1 pages/
+HUD/input/network/save/data/content catalog/global instances/audio, and the declarative `mhgu.*` layer (weapon/style/arts/commands/on_damage/
+on_settle/icons/obtain/items/equipment/traits/monsters/quests/maps/recipes). Real evidence: run107/108 (save obtain), run122/130/137 (hit
+settlement + hunter swing), run139/140 (guild-card icon), run148 (commands), run151 (rebuilt 15.arc ROMFS overlay). Full details:
+[docs/RUNTIME-MODS-API.md](docs/RUNTIME-MODS-API.md), [docs/RUNTIME-MODS-GUIDE.md](docs/RUNTIME-MODS-GUIDE.md),
+[docs/RUNTIME-MODS-STATUS.md](docs/RUNTIME-MODS-STATUS.md), [docs/RUNTIME-MODS-ROADMAP.md](docs/RUNTIME-MODS-ROADMAP.md),
+[docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md). (RM docs are currently written in Chinese; identifiers and code
+are English.) Limits: native style/arts tables and style list, native shop/forge/upgrade/derive UI, remaining icon rows and real content-table
+injection are future work; external mods are never bundled.
+
 ### Pour les auteurs de mods
 
 Veuillez consulter le [document de conseils aux créateurs de mods](modmaker-guidance.md) pour les recommandations sur le développement de votre mod.

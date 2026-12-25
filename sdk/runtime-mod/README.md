@@ -2,7 +2,7 @@
 
 新体系 **独立于 Forge**：不调用、不读取、也不桥接 Forge 的 API/配置/菜单；Forge 插件继续原样工作。Runtime Mods 的清单、依赖、配置、F1 行、冲突与生命周期都由本宿主管理。
 
-> 设计：[`docs/RUNTIME-MOD-API.md`](../../docs/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/RUNTIME-MODS-PHASE1.md`](../../docs/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/RUNTIME-MODS-PHASE1.5.md`](../../docs/RUNTIME-MODS-PHASE1.5.md)。
+> 设计：[`docs/archive/RUNTIME-MOD-API.md`](../../docs/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/archive/RUNTIME-MODS-PHASE1.md`](../../docs/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/archive/RUNTIME-MODS-PHASE1.5.md`](../../docs/RUNTIME-MODS-PHASE1.5.md)。
 
 ## 0. 信任模型（用户决定，2026-12-23）
 
@@ -178,6 +178,6 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 
 ## WASM（Phase 2 MVP）
 
-完整教程：[`docs/RUNTIME-MOD-TUTORIAL.md`](../../docs/RUNTIME-MOD-TUTORIAL.md)；性能/限制对比：[`docs/RUNTIME-MODS-VS-FORGE.md`](../../docs/RUNTIME-MODS-VS-FORGE.md)；审核清单：[`docs/RUNTIME-MOD-REVIEW.md`](../../docs/RUNTIME-MOD-REVIEW.md)。
+完整教程：[`docs/RUNTIME-MODS-GUIDE.md`](../../docs/RUNTIME-MODS-GUIDE.md)；性能/限制对比：[`docs/archive/RUNTIME-MODS-VS-FORGE.md`](../../docs/RUNTIME-MODS-VS-FORGE.md)；审核清单：[`docs/RUNTIME-MODS-API.md`](../../docs/RUNTIME-MODS-API.md)。
 
-`kind = wasm` + `wasm = mod.wasm`；WAMR 2.3.0 **Fast-JIT 默认**（`.aot` 走 AOT；Android interp/AOT）（`RM_WASM_INTERP=1` 退回解释器），import 模块 `rm`、导出 `rmod_init`/hook/event/action 回调；ABI 见 [`wasm/rmod_wasm.h`](wasm/rmod_wasm.h)，示例 [`examples/wasm-hello`](examples/wasm-hello)，状态与限制见 [`docs/RUNTIME-MODS-PHASE2.md`](../../docs/RUNTIME-MODS-PHASE2.md)。支持 bool/int/text/float/choice/action F1、locale 键、hooks/events（含 add_addr/remove；`game.update/hit/monster.*/rank/net/equip` 命名点事件）、依赖、config getter、guest bytes/call/scan、patches、game_base/mod_version/point_addr；管理行显示 `kind=lua|native|wasm`；Linux 桌面（Fast-JIT 默认，`.aot` 走 AOT）/ Android arm64（interp 或 `.aot` AOT；交叉构建）；Windows/OHOS 暂为 stub。AOT：用 `sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0，`wamrc -o mod.aot mod.wasm`（Android 用 `--target=aarch64`），manifest 写 `wasm = mod.wasm` + `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；缺 AOT 时回退 wasm。
+`kind = wasm` + `wasm = mod.wasm`；WAMR 2.3.0 **Fast-JIT 默认**（`.aot` 走 AOT；Android interp/AOT）（`RM_WASM_INTERP=1` 退回解释器），import 模块 `rm`、导出 `rmod_init`/hook/event/action 回调；ABI 见 [`wasm/rmod_wasm.h`](wasm/rmod_wasm.h)，示例 [`examples/wasm-hello`](examples/wasm-hello)，状态与限制见 [`docs/archive/RUNTIME-MODS-PHASE2.md`](../../docs/RUNTIME-MODS-PHASE2.md)。支持 bool/int/text/float/choice/action F1、locale 键、hooks/events（含 add_addr/remove；`game.update/hit/monster.*/rank/net/equip` 命名点事件）、依赖、config getter、guest bytes/call/scan、patches、game_base/mod_version/point_addr；管理行显示 `kind=lua|native|wasm`；Linux 桌面（Fast-JIT 默认，`.aot` 走 AOT）/ Android arm64（interp 或 `.aot` AOT；交叉构建）；Windows/OHOS 暂为 stub。AOT：用 `sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0，`wamrc -o mod.aot mod.wasm`（Android 用 `--target=aarch64`），manifest 写 `wasm = mod.wasm` + `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；缺 AOT 时回退 wasm。

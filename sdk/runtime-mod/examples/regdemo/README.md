@@ -15,4 +15,4 @@ Run: enable `regdemo` in `runtime_mods/enabled.txt`, open the equipment details 
 the custom icon/name/stats; the style byte switches 0→5 while equipped (log `mhgu: style ... activated`), and after
 `AUTO_UNEQUIP_FRAMES` the stock weapon/style are restored (log `after unequip style=0 id=0x67`).
 
-Full reference: `docs/RUNTIME-MODS-REGISTRY.md`.
+Full reference: `docs/RUNTIME-MODS-API.md`.

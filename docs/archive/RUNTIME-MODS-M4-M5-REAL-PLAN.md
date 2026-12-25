@@ -1,5 +1,8 @@
 # M4/M5 实机研究计划（本机真实游戏 + 真实 save，2026-12-24 定目标）
 
+> **已归档（2026-12-25）**：内容已合并到 `docs/RUNTIME-MODS-ROADMAP.md（历史计划，已归档）`；本文件仅作历史参考，不再维护。
+
+
 本机有游戏数据（`build/data` 硬链接到本机 dump；`~/Projects/MHGU-XX-Relink/mhgu-game/exefs` 等）、可运行的
 `build/mhguxx-relink`、真实存档 `~/.local/share/MHGUXX-Relink/save/save_0`（含猎人：Long Sword，kind=14/id=0x67，
 class=7）和启动器（`~/.local/share/applications/mhguxx-relink.desktop` → `build/mhguxx-relink-updater`）。
@@ -86,7 +89,7 @@ class=7）和启动器（`~/.local/share/applications/mhguxx-relink.desktop` →
 
 - 每个子项：真实 save 实机证据（`log.txt` + 截图 + 探针输出）放 `.work/p5-real/runN/`；代码+无头测试进仓库并跑
   `make ci`（当前 517 checks）+ `make leak-runtime-mod`；Windows 工作流按需复验；文档更新
-  `RUNTIME-MODS-ROADMAP-P5.md`/`RUNTIME-MODS-MODEL-HOOKS.md`/教程。
+  `RUNTIME-MODS-ROADMAP.md`/`RUNTIME-MODS-API.md`/教程。
 
 ## 目标轮 24（2026-12-24，收尾核验）
 
