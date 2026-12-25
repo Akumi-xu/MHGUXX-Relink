@@ -55,7 +55,7 @@ local pending = { styles = {}, weapons = {}, settings = {}, huds = {}, extras = 
 local style_by_id, weapon_by_piece, weapon_by_id = {}, {}, {}
 local hooks_installed = false
 local frame_hook, hit_hook
-local damage_hook, settle_hook, art_capacity_hook
+local damage_hook, settle_hook, art_capacity_hook, art_compat_hook, art_ready_hook
 local state = { frame = 0, active_style = nil, active_weapon = nil, active_rec = nil, active_patch = nil, saved_style = nil }
 
 --------------------------------------------------------------------------------------------------------------------
@@ -301,9 +301,20 @@ local function validate_style(entry)
         end
     end
     if def.art_slots ~= nil then
-        if not is_num(def.art_slots) or def.art_slots < 0 or def.art_slots > 3 then perr("%s: art_slots must be 0..3", entry.id) end
+        if not is_num(def.art_slots) or def.art_slots < 0 or def.art_slots > 3 then perr("%s: art_slots must be 0..3", entry.id)
+        else entry.values.want_art_slots = math.floor(def.art_slots) end
     end
-    if def.arts ~= nil and not is_table(def.arts) then perr("%s: arts must be a table", entry.id) end
+    if def.arts ~= nil then
+        if not is_table(def.arts) then perr("%s: arts must be an array of Hunter Art IDs", entry.id)
+        else
+            entry.values.arts = {}
+            for i, a in ipairs(def.arts) do
+                if not is_num(a) or a < 0 or a > 65535 then
+                    perr("%s: arts[%d] must be a numeric Hunter Art ID 0..65535", entry.id, i)
+                else entry.values.arts[#entry.values.arts + 1] = math.floor(a) end
+            end
+        end
+    end
     if def.gauge ~= nil then
         local g = def.gauge
         if not is_table(g) then perr("%s: gauge must be a table", entry.id)
@@ -1062,6 +1073,33 @@ local function install_runtime_hooks()
         art_capacity_hook, _ = rm.hook(0x4778AC, rm.AFTER, 0, function(call)
             local s = state.active_style
             if s and s.def.art_slots ~= nil then rm.call_set_result(call, math.floor(s.def.art_slots)) end
+        end)
+    end
+    -- P2.2 arts list application: GU art_compatible(manager, weapon, art) (offset 0x277848, abs 0x477848) -> nonzero if
+    -- the Hunter Art can be equipped. When the active style declares `arts = {id,...}`, only those art IDs are compatible.
+    -- GU art_ready(actor, slot) (offset 0x2a26c8, abs 0x4a26c8) -> nonzero if the slot is usable; art_slots=0 disables it.
+    local any_art_list, any_zero = false, false
+    for _, s in ipairs(pending.styles) do
+        local v = s.values
+        if v.arts and #v.arts > 0 then any_art_list = true end
+        if v.want_art_slots == 0 then any_zero = true end
+    end
+    if any_art_list then
+        art_compat_hook, _ = rm.hook(0x477848, rm.AFTER, 0, function(call)
+            local s = state.active_style
+            local list = s and s.values.arts
+            if list and #list > 0 then
+                local art = rm.call_arg(call, 2)
+                local ok = false
+                for _, a in ipairs(list) do if a == art then ok = true; break end end
+                rm.call_set_result(call, ok and 1 or 0)
+            end
+        end)
+    end
+    if any_zero then
+        art_ready_hook, _ = rm.hook(0x4A26C8, rm.AFTER, 0, function(call)
+            local s = state.active_style
+            if s and s.def.art_slots == 0 then rm.call_set_result(call, 0) end
         end)
     end
 end

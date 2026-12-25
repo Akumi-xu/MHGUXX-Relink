@@ -143,7 +143,7 @@ GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
         addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x22010cu || addr == 0x220110u || addr == 0x29D6F8u ||
-        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u || addr == 0x4778ACu) return dummy_fn;
+        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u || addr == 0x4778ACu || addr == 0x477848u || addr == 0x4A26C8u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -971,6 +971,22 @@ static const char *LUA_REG_ARTS =
     "mhgu.finalize()\n"
     "local done = false\n"
     "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('arts:blade') end end)\n";
+
+static const char *LUA_REG_ARTS_LIST =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.style('artlist:filter', {name='ArtFilter', base='valor', apply=false, kinds={7}, art_slots=2, arts={100, 200}})\n"
+    "mhgu.weapon('artlist:a', {name='Art A', kind=7, base_id=1, data_id=0x7f53, style='artlist:filter'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('artlist:a') end end)\n";
+
+static const char *LUA_REG_ARTS_ZERO =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.style('artzero:none', {name='ArtNone', base='valor', apply=false, kinds={7}, art_slots=0})\n"
+    "mhgu.weapon('artzero:b', {name='Art B', kind=7, base_id=1, data_id=0x7f54, style='artzero:none'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('artzero:b') end end)\n";
 
 static const char *LUA_REG_ON_DAMAGE =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
@@ -2569,6 +2585,48 @@ static void test_mhgu_metadata_content_ids(void) {
     stop();
 }
 
+static uint32_t hook_call3(uint32_t addr, uint32_t a0, uint32_t a1, uint32_t a2) {
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = a0; c.r[1] = a1; c.r[2] = a2; c.r[13] = 0x10000000u;
+    g_cur_cpu = &c;
+    runtime_mod_hook_enter(&c, addr);
+    g_cur_cpu = NULL;
+    return c.r[0];
+}
+
+static void test_mhgu_arts_list(void) {
+    printf("\n== mhgu arts list: art_compatible allow-list (0x477848) + art_ready disabled for art_slots=0 (0x4A26C8) ==\n");
+    hit_fake_setup(0x12008400, 78);
+    ST32(0x12010060u, 0);
+    const char *ids[] = {"registry-artlist"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0x12008400, 0x12006000);  // equip artlist:a (style filter: arts {100,200}, art_slots=2)
+    uint32_t a100 = hook_call3(0x477848u, 0x12000000u, 7u, 100u);
+    uint32_t a200 = hook_call3(0x477848u, 0x12000000u, 7u, 200u);
+    uint32_t a150 = hook_call3(0x477848u, 0x12000000u, 7u, 150u);
+    uint32_t r2 = hook_call_addr(0x4A26C8u, 0x12000000u, 0u);
+    printf("arts list active(a): 100=%u 200=%u 150=%u ready=%u\n", a100, a200, a150, r2);
+    CHECK(a100 == 1u && a200 == 1u && a150 == 0u);
+    CHECK(r2 != 0u);  // art_slots=2: art_ready not overridden (original dispatch / r0 unchanged)
+    CHECK(runtime_mods_error_count("registry-artlist") == 0);
+    stop();
+    const char *zids[] = {"registry-artzero"};
+    start(zids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0x12008400, 0x12006000);  // equip artzero:b (no arts list, art_slots=0)
+    uint32_t b100 = hook_call3(0x477848u, 0x12000000u, 7u, 100u);
+    uint32_t r0 = hook_call_addr(0x4A26C8u, 0x12000000u, 0u);
+    printf("arts zero active(b): 100=%u ready=%u errors=%d\n", b100, r0, runtime_mods_error_count("registry-artzero"));
+    CHECK(b100 != 1u);  // no arts list: compatibility not overridden
+    CHECK(r0 == 0u);         // art_slots=0 disables art_ready
+    CHECK(runtime_mods_error_count("registry-artzero") == 0);
+    stop();
+    CHECK(hook_call3(0x477848u, 0x12000000u, 7u, 100u) != 1u);  // hooks gone after unload
+    CHECK(hook_call_addr(0x4A26C8u, 0x12000000u, 0u) != 0u);
+}
+
 static void test_mhgu_art_capacity(void) {
     printf("\n== mhgu art_slots: hooks GU art_capacity (0x4778AC) only while a style with art_slots is active ==\n");
     hit_fake_setup(0x12008400, 78);
@@ -3639,6 +3697,8 @@ int main(int argc, char **argv) {
     mod("registry-meta-reader", "", LUA_REG_META_READER);
     mod("registry-ondmg", "", LUA_REG_ON_DAMAGE);
     mod("registry-arts", "", LUA_REG_ARTS);
+    mod("registry-artlist", "", LUA_REG_ARTS_LIST);
+    mod("registry-artzero", "", LUA_REG_ARTS_ZERO);
     mod("registry-extras", "", LUA_REG_EXTRAS);
     mod("registry-extras-dup", "", LUA_REG_EXTRAS_DUP);
     mod("registry-extras-reader", "", LUA_REG_EXTRAS_READER);
@@ -3696,6 +3756,12 @@ int main(int argc, char **argv) {
     put_file("registry-arts/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-arts/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-arts/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-artlist/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-artlist/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-artlist/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-artzero/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-artzero/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-artzero/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_file("registry-extras/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-extras/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-extras/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
@@ -3774,6 +3840,7 @@ int main(int argc, char **argv) {
     test_mhgu_content_meta();
     test_mhgu_on_damage_settle();
     test_mhgu_art_capacity();
+    test_mhgu_arts_list();
     test_mhgu_metadata_content_ids();
     test_mhgu_trade_catalog();
     test_native_content_query();
