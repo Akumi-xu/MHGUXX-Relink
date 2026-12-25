@@ -233,6 +233,17 @@ local SETTING_FIELDS = {
 }
 local HUD_FIELDS = { label = true, x = true, y = true, w = true, h = true, draw = true, visible = true }
 
+local function check_materials(entry, list, what)
+    if not is_table(list) then perr("%s: %s must be an array of {item,qty}", entry.id, what); return end
+    for i, m in ipairs(list) do
+        if not is_table(m) then perr("%s: %s[%d] must be a table", entry.id, what, i)
+        else
+            if m.item == nil or (not is_str(m.item) and not is_num(m.item)) then perr("%s: %s[%d].item must be a namespaced id or numeric item id", entry.id, what, i) end
+            if m.qty ~= nil and (not is_num(m.qty) or m.qty < 1) then perr("%s: %s[%d].qty must be >= 1", entry.id, what, i) end
+        end
+    end
+end
+
 local function validate_style(entry)
     local def = entry.def
     check_fields("style", entry, STYLE_FIELDS)
@@ -398,6 +409,18 @@ local function validate_weapon(entry)
                 local lv = def.obtain.box.level
                 if lv ~= nil and (not is_num(lv) or lv < 1 or lv > 32) then perr("%s: obtain.box.level must be 1..32", entry.id) end
             end
+            if is_table(def.obtain.shop) then
+                for _, k in ipairs({ "price", "rank", "stock" }) do
+                    local v = def.obtain.shop[k]
+                    if v ~= nil and (not is_num(v) or v < 0) then perr("%s: obtain.shop.%s must be >= 0", entry.id, k) end
+                end
+            end
+            if is_table(def.obtain.forge) then
+                if def.obtain.forge.materials ~= nil then check_materials(entry, def.obtain.forge.materials, "obtain.forge.materials") end
+                if def.obtain.forge.price ~= nil and (not is_num(def.obtain.forge.price) or def.obtain.forge.price < 0) then
+                    perr("%s: obtain.forge.price must be >= 0", entry.id)
+                end
+            end
         end
     end
     if def.hooks ~= nil then
@@ -446,6 +469,10 @@ local function validate_extras(entry)
         if not ({ shop = true, forge = true, upgrade = true, derive = true })[def.kind] then
             perr("%s: recipe.kind must be 'shop'|'forge'|'upgrade'|'derive'", entry.id)
         end
+        if def.target ~= nil and not is_str(def.target) then perr("%s: recipe.target must be a namespaced content id", entry.id) end
+        if def.item ~= nil and not is_str(def.item) and not is_num(def.item) then perr("%s: recipe.item must be a namespaced id or numeric item id", entry.id) end
+        if def.price ~= nil and (not is_num(def.price) or def.price < 0) then perr("%s: recipe.price must be >= 0", entry.id) end
+        if def.materials ~= nil then check_materials(entry, def.materials, "recipe.materials") end
     elseif entry.kind == "command" then
         if not is_fn(def.handler) then perr("%s: command.handler must be a function", entry.id) end
         if def.buttons ~= nil and (not is_table(def.buttons) or #def.buttons == 0) then perr("%s: command.buttons must be a non-empty array", entry.id) end
@@ -757,6 +784,51 @@ local function json_str(s)
     s = tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "")
     return '"' .. s .. '"'
 end
+local function materials_json(list)
+    if not is_table(list) then return nil end
+    local out = {}
+    for _, m in ipairs(list) do
+        if is_table(m) then
+            local item = m.item
+            local its = is_num(item) and tostring(math.floor(item)) or json_str(item)
+            local qty = is_num(m.qty) and math.floor(m.qty) or 1
+            out[#out + 1] = string.format('{"item":%s,"qty":%d}', its, qty)
+        end
+    end
+    return "[" .. table.concat(out, ",") .. "]"
+end
+local function obtain_json(ob)
+    if not is_table(ob) then return "null" end
+    local parts = {}
+    local function add(k, v) parts[#parts + 1] = json_str(k) .. ":" .. v end
+    if ob.box then
+        local lv = 1
+        if is_table(ob.box) and ob.box.level then lv = math.floor(ob.box.level) end
+        add("box", string.format('{"level":%d}', lv))
+    end
+    if ob.shop then
+        if is_table(ob.shop) then
+            local sp = {}
+            for _, k in ipairs({ "price", "rank", "stock" }) do
+                if is_num(ob.shop[k]) then sp[#sp + 1] = string.format('"%s":%d', k, math.floor(ob.shop[k])) end
+            end
+            add("shop", "{" .. table.concat(sp, ",") .. "}")
+        else add("shop", "true") end
+    end
+    if ob.forge then
+        if is_table(ob.forge) then
+            local fp = {}
+            local ms = materials_json(ob.forge.materials)
+            if ms then fp[#fp + 1] = '"materials":' .. ms end
+            if is_num(ob.forge.price) then fp[#fp + 1] = string.format('"price":%d', math.floor(ob.forge.price)) end
+            add("forge", "{" .. table.concat(fp, ",") .. "}")
+        else add("forge", "true") end
+    end
+    if ob.upgrade ~= nil then add("upgrade", is_table(ob.upgrade) and "{}" or "true") end
+    if ob.derive ~= nil then add("derive", is_table(ob.derive) and "{}" or "true") end
+    if is_str(ob.notes) then add("notes", json_str(ob.notes)) end
+    return "{" .. table.concat(parts, ",") .. "}"
+end
 -- P2.3: allocate/claim global numeric IDs for metadata content kinds (item/equipment/trait/effect/monster/quest/map/recipe).
 local function apply_metadata()
     for _, entry in ipairs(pending.extras) do
@@ -793,10 +865,11 @@ local function export_content_meta()
             local box_lv = 1
             if is_table(ob) and is_table(ob.box) and ob.box.level then box_lv = math.floor(ob.box.level) end
             local meta = string.format(
-                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"icon_slot":%s,"style":%s,"obtain_box":%s,"box_level":%d}',
+                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"icon_slot":%s,"style":%s,"obtain_box":%s,"box_level":%d,"obtain":%s}',
                 json_str(entry.id), json_str(text(entry.def.name)), v.piece_id, v.kind, v.base_id,
                 v.icon_slot and tostring(v.icon_slot) or "null",
-                s and json_str(s.id) or "null", (is_table(ob) and ob.box) and "true" or "false", box_lv)
+                s and json_str(s.id) or "null", (is_table(ob) and ob.box) and "true" or "false", box_lv,
+                obtain_json(ob))
             local ok, err = rm.content_meta("weapon_piece", v.piece_id, meta)
             if ok then
                 rm.log("info", string.format("mhgu: content meta set for weapon_piece 0x%x", v.piece_id))
@@ -839,8 +912,12 @@ local function export_content_meta()
             local extra = ""
             if entry.kind == "recipe" and is_str(entry.def.kind) then
                 extra = extra .. string.format(',"recipe_kind":%s', json_str(entry.def.kind))
-                if is_str(entry.def.item) then extra = extra .. string.format(',"item":%s', json_str(entry.def.item)) end
+                if is_str(entry.def.item) then extra = extra .. string.format(',"item":%s', json_str(entry.def.item))
+                elseif is_num(entry.def.item) then extra = extra .. string.format(',"item":%d', math.floor(entry.def.item)) end
+                if is_str(entry.def.target) then extra = extra .. string.format(',"target":%s', json_str(entry.def.target)) end
                 if is_num(entry.def.price) then extra = extra .. string.format(',"price":%d', math.floor(entry.def.price)) end
+                local ms = materials_json(entry.def.materials)
+                if ms then extra = extra .. ',"materials":' .. ms end
             end
             if (entry.kind == "equipment" or entry.kind == "item") and entry.def.base_id ~= nil and is_num(entry.def.base_id) then
                 extra = extra .. string.format(',"base_id":%d', math.floor(entry.def.base_id))

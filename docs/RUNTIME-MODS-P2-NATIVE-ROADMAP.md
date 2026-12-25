@@ -29,7 +29,7 @@
 
 **已落地（2026-12-25）**：宿主 `RmClaim` 增加 JSON 元数据（`rm.content_meta(kind,id,json)` / `content_meta_get` / `content_list`），
 `mhgu.weapon` 自动写 `weapon_piece` 描述（id/name/piece_id/kind/base_id/icon_slot/style/obtain_box/box_level）；跨模组可枚举/读取，
-卸载自动释放（`test_mhgu_content_meta`，671 checks/574 leak）。下一步：装备实例/交易/UI 行。
+卸载自动释放（`test_mhgu_content_meta`，676 checks/574 leak）。下一步：装备实例/交易/UI 行。
 
 **待做**：
 - 宿主 native 注册表：`EquipmentId` 256–65535（类型+条目+等级+模型+图标+名称/说明+获取/配方），与现有 `RmClaim` 衔接；
@@ -39,13 +39,18 @@
 - **交易/获取 UI**：先做一个可落地切片：把注册表的 `obtain.box`/`obtain.shop`/`recipe` 接到真实装备箱/商店/工房行（native hook），
   含图标行覆盖（剩余 `0x76ea38` 外路径）、金额/素材/确认校验；以 save 副本实机验证（run108 已有 box 读档基础）。
 
+### P2.1 交易/获取目录（已落地元数据基础）
+- `weapon.obtain` 全量结构校验（box/shop/forge/upgrade/derive + materials/price/rank/stock）并写入 `weapon_piece` meta 的 `"obtain"` 摘要；
+  `mhgu.recipe` 支持 `target/item/price/materials/content_id` 并写 `recipe` meta；跨模组可 `content_list` 读取（`test_mhgu_trade_catalog`，
+  676 checks/596 leak）。真实商店/工房/强化/派生行注入与购买/生产执行仍待 native 行 hook。
+
 ### P2.2 风格/狩技/动作最小引擎（基建进行中）
 
 **已落地（2026-12-25）**：风格全局数字 ID（`style_id` 10–65535 占号/自动分配）+ `style_id` 元数据（id/name/base/art_slots/arts/kinds/custom）；
 与 P2.1 的 `content_meta` 共用跨模组查询通道；**结算回调 `on_damage`（`game.hit.damage` BEFORE 改伤害 arg2）与 `on_settle`
 （`game.hit.settle` AFTER 读 `rm.hit_context()`）** 已实现并无头验证（100→50 改伤、HP 100→50）；**`art_slots` 已实际应用**：
 激活风格时经 `rm.hook(0x4778AC, AFTER)` 覆写 GU `art_capacity`，无头验证未激活原值/激活=2/卸载不覆写（`test_mhgu_art_capacity`）；
-671 checks/579 leak。**真实怪物实机（run122）**：`on_damage` 把 11 改为 5、HP 2204→2199（实际扣 5）、`on_hit`/`on_settle` 触发
+676 checks/579 leak。**真实怪物实机（run122）**：`on_damage` 把 11 改为 5、HP 2204→2199（实际扣 5）、`on_hit`/`on_settle` 触发
 （`docs/evidence/p2/run122-ondamage-real.txt`；on_settle 的 hp 字段因探针当时未传 `rm.hit_context(call)` 为 nil，已修正待复测）。
 **待做**：`arts` 列表/狩技表/风格列表/菜单写入（native 风格引擎）、on_settle HP 上下文实机复测、`art_capacity` 菜单实机验证。
 - `StyleRegistry` 版 ABI：风格 ID（10–65535）、武器类型绑定、`art_slots`/狩技表、基础动作/命令映射、`on_*`/规则/相机/物理倍率回调；
@@ -57,7 +62,7 @@
 
 **已落地（2026-12-25）**：`item/equipment/effect/trait/monster/quest/map/recipe` 全局 `content_id` 占号/自动分配（0x7000 起，
 每 kind 独立命名空间）+ `content_meta`（id/name/kind/content_id + recipe_kind/item/price/base_id），跨模组可枚举；冲突/释放
-由宿主 `RmClaim` 处理（`test_mhgu_metadata_content_ids`，671 checks/587 leak）。
+由宿主 `RmClaim` 处理（`test_mhgu_metadata_content_ids`，676 checks/587 leak）。
 
 - 装备 effect/trait 模板（命中/受击/斩味/会心/艺术槽/状态），生命周期与装备实例绑定；道具/防具/护石/任务/地图/怪物
   （先做数据表与静态校验，再逐项接 native 表）；Prowler/猫玩法另评估（参考 CatGrowth）。

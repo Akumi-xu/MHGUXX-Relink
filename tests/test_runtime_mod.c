@@ -861,6 +861,36 @@ static const char *LUA_REG_ON_HIT =
     "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
     "end)\n";
 
+static const char *LUA_REG_TRADE =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('trade:blade', {name='Trade Blade', kind=14, base_id=0x67, data_id=0x7f60,\n"
+    "  obtain={box={level=3}, shop={price=58000, rank=3}, forge={materials={{item='extras:potion', qty=3}}}, upgrade={}, derive={}}})\n"
+    "mhgu.recipe('trade:blade_shop', {kind='shop', content_id=0x7020, target='trade:blade', price=58000})\n"
+    "mhgu.recipe('trade:blade_forge', {kind='forge', content_id=0x7021, target='trade:blade',\n"
+    "  materials={{item='trade:ore', qty=2}, {item=0x7001, qty=1}}, price=1000})\n"
+    "mhgu.finalize()\n"
+    "rm.notify('regtrade', 'defs ok')\n";
+
+static const char *LUA_REG_TRADE_BAD =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('tradebad:blade', {name='Bad', kind=14, base_id=0x67, data_id=0x7f61, obtain={shop={price=-1}}})\n"
+    "mhgu.finalize()\n";
+
+static const char *LUA_REG_TRADE_READER =
+    "local ok, err = pcall(function()\n"
+    "  local wmeta, fmeta, smeta = nil, nil, nil\n"
+    "  for _, r in ipairs(rm.content_list('weapon_piece')) do if r.id == 0x7f60 then wmeta = r.meta end end\n"
+    "  local f, fo = rm.content_meta_get('recipe', 0x7021); if f and fo == 'registry-trade' then fmeta = f end\n"
+    "  local s, so = rm.content_meta_get('recipe', 0x7020); if s and so == 'registry-trade' then smeta = s end\n"
+    "  local good = wmeta and wmeta:find('\"obtain\":{\"box\":{\"level\":3},\"shop\":{\"price\":58000,\"rank\":3},\"forge\":{\"materials\":[{\"item\":\"extras:potion\",\"qty\":3}]},\"upgrade\":{},\"derive\":{}}', 1, true) ~= nil\n"
+    "    and fmeta and fmeta:find('\"recipe_kind\":\"forge\"', 1, true) and fmeta:find('\"target\":\"trade:blade\"', 1, true)\n"
+    "    and fmeta:find('\"materials\":[{\"item\":\"trade:ore\",\"qty\":2},{\"item\":28673,\"qty\":1}]', 1, true)\n"
+    "    and fmeta:find('\"price\":1000', 1, true)\n"
+    "    and smeta and smeta:find('\"recipe_kind\":\"shop\"', 1, true) and smeta:find('\"target\":\"trade:blade\"', 1, true) and smeta:find('\"price\":58000', 1, true)\n"
+    "  rm.notify('regtrade', (good and 'ok' or 'bad') .. ' w=' .. tostring(wmeta ~= nil) .. ' f=' .. tostring(fmeta ~= nil) .. ' s=' .. tostring(smeta ~= nil))\n"
+    "end)\n"
+    "if not ok then rm.notify('regtrade', 'error=' .. tostring(err)) end\n";
+
 static const char *LUA_REG_EXTRAS =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.item('extras:potion', {name='Test Potion', content_id=0x7010})\n"
@@ -2383,6 +2413,25 @@ static uint32_t hook_call_addr(uint32_t addr, uint32_t a0, uint32_t a1) {
     return c.r[0];
 }
 
+static void test_mhgu_trade_catalog(void) {
+    printf("\n== mhgu trade/obtain catalog: obtain summary in weapon meta, recipe target/materials/price meta, bad validation ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *both[] = {"registry-trade", "registry-trade-reader"};
+    start(both, 2);
+    printf("trade: loaded=%d failed=%d notices=%d text=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), g_notify_count, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "regtrade"));
+    CHECK(strstr(g_notice_text, "ok w=true f=true s=true") != NULL);
+    stop();
+    const char *bad[] = {"registry-trade-bad"};
+    start(bad, 1);
+    printf("trade bad: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "obtain.shop.price") != NULL);
+    stop();
+}
+
 static void test_mhgu_metadata_content_ids(void) {
     printf("\n== mhgu P2.3 metadata catalog IDs: item/equipment/trait/monster/quest/map/recipe claim+meta, cross-mod read, conflict/release ==\n");
     setup_fake_player();
@@ -3482,6 +3531,9 @@ int main(int argc, char **argv) {
     mod("registry-extras", "", LUA_REG_EXTRAS);
     mod("registry-extras-dup", "", LUA_REG_EXTRAS_DUP);
     mod("registry-extras-reader", "", LUA_REG_EXTRAS_READER);
+    mod("registry-trade", "", LUA_REG_TRADE);
+    mod("registry-trade-bad", "", LUA_REG_TRADE_BAD);
+    mod("registry-trade-reader", "", LUA_REG_TRADE_READER);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3541,6 +3593,15 @@ int main(int argc, char **argv) {
     put_file("registry-extras-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-extras-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-extras-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-trade/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-trade/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-trade/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-trade-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-trade-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-trade-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-trade-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-trade-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-trade-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3587,6 +3648,7 @@ int main(int argc, char **argv) {
     test_mhgu_on_damage_settle();
     test_mhgu_art_capacity();
     test_mhgu_metadata_content_ids();
+    test_mhgu_trade_catalog();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();
