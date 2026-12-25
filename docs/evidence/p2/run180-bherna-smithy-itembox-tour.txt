@@ -1,0 +1,82 @@
+Bherna 实机入口验证：工坊（加工店）与猎人的房子/道具箱 — 2026-12-25（run180）
+
+== 目的 ==
+用户指出此前 P2.1 的“道具箱/工坊”验证是从任务内或暂停菜单推断，没有真正走到 Bherna 村庄的工坊 NPC 和道具箱。
+本次由用户实际操纵游戏窗口（Linux 有头窗口，显示器 :0），从 Bherna 村口走到工坊 → 猎人的房子 → 道具箱，
+agent 用 MHGU_LOG_MOVES=1 + 日志 + 每 2 秒 `shot` 记录路线与界面；随后 agent 也补按 A 打开道具箱菜单/收纳列表。
+
+== 环境 ==
+- 构建：master `d01a367`（0.26.0-preview 发布代码），`build/mhguxx-relink`（Linux x86_64，1280x720 窗口 942x1014 实际帧）。
+- 存档：真实存档的只读副本 `.work/ui-tour/save`（`cp -a ~/.local/share/MHGUXX-Relink/save/.`）；**未改真实存档**。
+- 模组：空 `.work/ui-tour/mods`（无 runtime mod / 无 Forge 插件 / 无 overlay）；纯原版 UI。
+- 启动：`MHGU_SAVE_DIR=.work/ui-tour/save MHGU_RUNTIME_MODS_DIR=.work/ui-tour/mods MHGU_CONTROL=.work/ui-tour/ctl.txt MHGU_WINDOW=1280x720 MHGU_QUICKHUNT=town MHGU_FPS=60 MHGU_NO_PREWARM=1 MHGU_LOG_MOVES=1 ./mhguxx-relink`
+- 记录：`MHGU_LOG_MOVES=1` 日志（build/log.txt → log-final.txt）；后台每 2s 写 `shot tour_XXXX` 到控制文件并复制 `shots/tour_*.png`；`[prompts] context: town/menus` 记录 UI 上下文切换。
+- 起点：`MHGU_QUICKHUNT=town` 自动 `[quickhunt] pressing A to the town` → `[21:28:14.806] [quickhunt] in town` → `[21:28:34.884] [record] pl=0c0f0060 ...` 角色在 Bherna 村口。
+
+== 真实路线（用户实际操作 + agent 补录） ==
+1. **村口 → 工坊**：Bherna 村口出生点面向北；**工坊是左前方（西北）着火的石棚帐篷**，帐篷里有熔炉，NPC 在帐篷右侧砧台/推车旁；互动名 **“贝鲁纳村加工商”**。
+   - 第一趟用户 21:28:36–21:28:55 走到工坊并操作菜单（日志出现 `[moves] ... set 0002:1000/1002/1005/1007 ...`，21:29:01 `[prompts] context: town`）；随后走向猎人的房子。
+   - 第二趟（用户重放，全程截图）：21:42:48 从猎人的房子出发 → tour_0348 房门内 → tour_0350 出到村口（画面出现工坊帐篷/推车摊位，左上提示“贝鲁纳推车摊位老板娘”）→ tour_0352 起已站在工坊 NPC 前，菜单打开。
+2. **工坊互动**：走到着火的工坊帐篷前 NPC（贝鲁纳村加工商）按 **A** → 打开“**加工店**”菜单（`[prompts] context: menus`）：
+   - 生产武器（默认选中）
+   - 生产防具
+   - 装备强化
+   - 装饰品
+   - 左下帮助：“提供素材和金钱 开始制作装备。”；键盘提示：旋转模型/视角操作、帮助。
+   - 按 **B** 关闭菜单 → 出现 NPC 告别对话：“贝鲁纳村加工商 / 噢！我跟你讲……下次再来啊。”→ 按 **A** 关闭对话回村。
+   - 证据：`run180-bherna-tour-07-smithy-menu.png`、`run180-bherna-tour-08-smithy-npc-dialog.png`、`run180-bherna-tour-route-sheet.png`（house→village→smithy 联系帧）。
+3. **工坊 → 猎人的房子**：从工坊沿村口向右/后方走到**猎人的房子**（村口靠近工坊/推车摊位一侧的门），穿过亮门进入室内（无额外加载画面）；室内有床、道具箱（木箱，带金属包边/锁）、装备/武器架、随从猫。
+   - 证据：`run180-bherna-tour-05-house-exit-door.png`（室内门边）、`run180-bherna-tour-06-outside-smithy-cart.png`（门外村口）、`run180-bherna-tour-02-house-item-box-prompt.png`（室内道具箱前）。
+4. **猎人的房子 → 道具箱**：走到木箱旁，左上出现 **“道具箱”** 提示（红色箭头指向箱子）；按 **A** 打开道具箱菜单（`[prompts] context: menus`，日志 21:38:02.156）：
+   - 收纳道具（默认选中）
+   - 取出道具
+   - 道具的个人组合
+   - 调和·出售道具
+   - 更改造型
+   - 更改·出售装备
+   - 装备的个人组合
+   - 更改风格·狩技
+   - 道具补给队
+   - 左下帮助：“将道具收纳至道具箱。”；右上“连接菜单/世界地图/猎人搜索”。证据：`run180-bherna-tour-03-item-box-menu.png`。
+5. **道具箱 → 收纳道具列表**：在道具箱菜单选“收纳道具”按 A → 显示“**道具袋 1/4**”物品列表（强壮药G、秘药、古老秘药、强走饮料、力量护符、力量之爪、守护护符、守护之爪…，RARE 3；帮助“请选择想要收纳的道具。”；可按 R 整理/选择个数）。证据：`run180-bherna-tour-04-item-box-storage-list.png`。
+   - 注：10x10 道具箱储物格预期在“取出道具”（`GAME-ACTIONS.md` 的 item box grid 调用 `0x9169dc`）或收纳确认后；本次未继续进入该格界面，留作下一步。
+
+== 日志关键行（log-final.txt） ==
+[21:28:14.806] [quickhunt] in town
+[21:28:34.884] [record] pl=0c0f0060 info=199b210c rec=199b266c class=7 style=0 weapon=6
+[21:28:37.397] [vk] saved shots/start.png (942x1014)                      ← 村口起点
+[21:28:36.987] [moves] 2516 pl 0c0f0060 set 0002:1000 param 0 ...          ← 用户移动/操作
+[21:28:39.721] [moves] 2680 pl 0c0f0060 set 0002:1002 param 0 ...
+[21:28:42.037] [moves] 2819 pl 0c0f0060 set 0002:1005 param 0 ...
+[21:28:42.704] [moves] 2859 pl 0c0f0060 set 0002:1007 param 0 ...
+[21:28:49.588] [moves] 3272 pl 0c0f0060 set 0002:1000 param 0 ...
+[21:28:55.338] [moves] 3617 pl 0c0f0060 set 0001:1000 param 0 ...
+[21:29:01.207] [prompts] context: town
+[21:30:20.166] [vk] saved shots/now.png (942x1014)                        ← 用户已到猎人的房子道具箱前（“道具箱”提示）
+[21:38:02.122] [control] A 6 at frame 36423
+[21:38:02.156] [prompts] context: menus                                   ← agent 按 A 打开道具箱菜单
+[21:38:05.203] [vk] saved shots/box_open.png (942x1014)
+[21:39:32.231] [prompts] context: town                                    ← B 关闭菜单
+[21:42:48.327] [moves] 53593 pl 0c0f0060 set 0002:1000 param 0 ...          ← 用户第二趟：从房子出发
+[21:43:01.932] [prompts] context: menus                                   ← 到达工坊，打开加工店菜单
+[21:56:02.890] [control] B 6 at frame 101265
+[21:56:03.096] [prompts] context: town                                    ← 关闭工坊菜单（出现告别对话）
+[21:57:36.012] [moves] 106851 pl 0c0f0060 set 0002:1000 param 0 ...         ← 用户离开工坊回房子
+[21:57:42.129] [moves] 107218 pl 0c0f0060 set 0001:1000 param 0 ...
+[21:57:45.831] [prompts] context: menus                                   ← 进入猎人的房子/道具箱
+[21:59:59.124] [control] A 6 at frame 115439                              ← 打开“收纳道具”列表
+[22:00:xx] saved shots/final.png（942x1014）                              ← “道具袋 1/4”列表
+（完整 log：.work/ui-tour/log-final.txt / log-2130.txt；未随仓库提交。）
+
+== 对 P2.1 的直接结论（修正之前的错误假设） ==
+- **道具箱不在村口广场**：在**猎人的房子室内**（床/装备架/猫同屋）；走到木箱旁出现“道具箱”提示后按 A。
+- **工坊是左前方着火石棚**，NPC 互动名“贝鲁纳村加工商”；按 A 打开“加工店”（生产武器/防具/装备强化/装饰品）。
+- **猎人的房子在村口靠近工坊/推车摊位的一侧**；从房子出来右转/前行即到工坊区域，二者很近；门外有“贝鲁纳推车摊位老板娘”摊位。
+- **道具箱菜单包含装备/风格入口**：“更改·出售装备”“装备的个人组合”“更改风格·狩技”“更改造型”“调和·出售道具”“道具补给队”；因此装备/风格/狩技相关原生 UI 可通过这里打开（对应 HELP-WANTED §2 的“需道具箱/装备菜单”）。
+- **UI 上下文**：A 打开任意菜单时 `[prompts] context: menus`，B 关闭后回 `town`；道具箱/工坊菜单均为左侧文字列表（选中项高亮），底部带帮助文本；`MHGU_LOG_MOVES=1` 的 `[moves] 0002:10xx` 可记录菜单期间角色动作变化。
+- **未完成（下一步）**：
+  1. 道具箱“取出道具”→10x10 储物格（`GAME-ACTIONS.md` 记录 item box grid `0x9169dc`、翻页 `0x85f8c4`/`0x85f914`）截图/行渲染/图标路径；以及“更改·出售装备”（装备箱/出售）界面。
+  2. 工坊“生产武器/生产防具/装备强化/装饰品”二级界面与素材/金额/确认；装备强化/派生行。
+  3. 道具箱“更改风格·狩技”打开风格/狩技菜单，用 `art-probe` 验证 `0x4778AC`/`0x477848`/`0x4A26C8` 真实调用。
+  4. 定位这些菜单/网格的行绘制与图标独立路径（剩余图标行 `0x760c5c`/`0x0162E7DC` 线索），再实现只读行 hook → 交易/生产写入。
+  5. 本次没有新增/修改 C/Lua 代码；只做真实入口验证与证据固化。

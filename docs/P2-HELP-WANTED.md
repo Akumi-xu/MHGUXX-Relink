@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.26.0-preview`（2026-12-25，第二版；上一版 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线：`make ci` 983 checks 双后端 + audio-pack 57 + docs-links 80/0 + rmod_check 0/0；`make leak-runtime-mod` 903/0（预览版 0.25.0-preview 时为 749/669；master 新增统一面板/依赖状态/`rmod_list`/全平台 drop-in 自动加载/PR #22 native 接口与 arena/PR #23 场景特效/PR #24 图集/分层 Phase 2）。
+> 当前 master 基线（0.26.0-preview）：`make ci` **1017 checks** 双后端 + audio-pack 57 + docs-links **81/0** + rmod_check 0/0 + test-layering；`make leak-runtime-mod` **937/0**（0.25.0-preview 时为 749/669；0.26 新增统一面板/依赖/清单、全平台 drop-in、Forge 按钮、PR #22–#24、分层 Phase 2）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 0. 怎么帮忙（PR 约定）
@@ -16,13 +16,20 @@
 ## 1. 原生 UI 行注入：道具箱 / 商店 / 工房 / 强化 / 派生（最大卡点）
 
 **现状**：`mhgu` 已有 `obtain`（box/shop/forge/upgrade/derive）与 `recipe` 元数据、全局实例与 `obtain.json`、自定义 `p2-panel` 覆盖层页面；图标已覆盖详情/大预览/右侧列表/队伍/通用 `0x76ea38` 行/**公会卡 `0x7A41A0`（run139/140）**。
-**卡点**：还没有真正走到 Bherna 的**道具箱**（在村里走到箱子旁按 A）和**工房 NPC**（走到着火的工房帐篷处交互）完成实机验证——之前误从任务内/暂停菜单尝试，未打开目标界面（用户已指出）。因此：
-- 仓库没有「装备箱/商店/工房/强化/派生/管理行」的行渲染 hook 与截图证据；
-- 剩余图标行（不走 `0x76ea38`/`0x7A41A0` 的独立绘制路径）未覆盖，`0x760c5c`/`0x0162E7DC` 类别图集线索尚未接完；
+**实机入口已核验（run180，2026-12-25；用户在真实 Bherna 操控）**：
+- **工坊 = 村口左前方着火的石棚帐篷**，NPC 互动名 **“贝鲁纳村加工商”**；走到 NPC 前按 **A** 打开 **“加工店”** 菜单：**生产武器 / 生产防具 / 装备强化 / 装饰品**（B 关闭 → NPC 告别对话“下次再来啊”→ A 关闭回村）。证据：`evidence/p2/run180-bherna-tour-07-smithy-menu.png`、`run180-bherna-tour-08-smithy-npc-dialog.png`。
+- **道具箱在猎人的房子室内**（有床/装备架/随从猫）：从村口靠近工坊/推车摊位的门进入房子；走到木箱旁出现 **“道具箱”** 提示按 **A**，打开 9 项菜单：**收纳道具 / 取出道具 / 道具的个人组合 / 调和·出售道具 / 更改造型 / 更改·出售装备 / 装备的个人组合 / 更改风格·狩技 / 道具补给队**；选“收纳道具”显示“道具袋 1/4”物品列表。证据：`run180-bherna-tour-02/03/04`、`run180-bherna-tour-05/06`（房子门口/门外工坊+推车摊位）、`run180-bherna-tour-route-sheet.png`。
+- 交互期间 `[prompts] context` 在 `town ↔ menus` 切换；`MHGU_LOG_MOVES=1` 可记录菜单期间 `0002:10xx` 动作。日志/命令/只读存档副本说明见 `evidence/p2/run180-bherna-smithy-itembox-tour.txt`。
+- `MHGU_QUICKHUNT=town` 在当前 master 会自动走到 Bherna（`[quickhunt] pressing A to the town` → `in town`），无需手动 X/DOWN/LEFT/A/A；手动按键仍可。
+
+**剩余卡点**：
+- 道具箱 **“取出道具” → 10x10 储物格**（`GAME-ACTIONS.md` 记录 item box grid `0x9169dc`、翻页 `0x85f8c4`/`0x85f914`）尚未进入/截图；“更改·出售装备”装备箱界面也未打开；
+- 工坊 **生产武器/防具、装备强化、装饰品** 的二级列表与素材/金额/确认流程尚未进入/截图；
+- 仓库仍没有「装备箱/商店/工房/强化/派生/管理行」的行渲染 hook 与截图；剩余图标行（不走 `0x76ea38`/`0x7A41A0` 的独立绘制路径）未覆盖，`0x760c5c`/`0x0162E7DC` 类别图集线索尚未接完；
 - 原生交易/购买/生产/强化/派生执行（金额/素材/确认/fallback）未实现；`p2-panel` 只是自定义覆盖层。
 
 **需要帮忙**：
-1. 在真实 Bherna（`MHGU_QUICKHUNT=town` → X 移动 → DOWN+LEFT+A+A，走到道具箱/工房 NPC 处按 A）打开道具箱/工房菜单，截图 + 日志，定位行绘制/图标/购买/生产函数；
+1. 从 `run180` 已核验的入口继续：道具箱“取出道具”→10x10 储物格、道具箱“更改·出售装备”→装备箱/出售列表、工坊“生产武器/防具/装备强化/装饰品”→二级列表，截图 + 日志，定位行绘制/图标/购买/生产函数；
 2. 对照 super-wzk `weapon/trade/menu.rs` / `native.rs` / `equipment/grid/management.rs` / `weapon/guild.rs` 的 hook 地址，补 Lua 行级 hook + 测试夹具 + 实机证据；
 3. 先做「只读展示 + 图标/名称正确」，再做「购买/生产/强化/派生」写入与失败回退。
 
@@ -30,7 +37,7 @@
 
 **现状**：`style_id`、`base` 0–5 字节应用/恢复、`commands`（run148 实机）、`art_slots`/`arts` 的 GU hook（`art_capacity` 0x4778AC、`art_ready` 0x4A26C8、`art_compatible` 0x477848，无头验证）、`on_damage`/`on_hit`/`on_settle` 真实结算（run122/130/137/153）、自定义风格列表页面 `p2-panel`。
 **卡点**：
-- `art_*` 三个 hook 的真实狩技/装备菜单表现尚未实机确认（当前没找到/打开狩技菜单；暂停菜单无入口，需道具箱/装备菜单）；
+- `art_*` 三个 hook 的真实狩技/装备菜单表现尚未实机确认（run180 已确认入口：**道具箱菜单 →“更改风格·狩技”** 可进入风格/狩技相关界面，尚未实际打开；暂停菜单无入口）；
 - 狩技表写入、换装风格列表、`custom=true` 完整动作/运动/输入派生/控制器/联机回放未实现（`custom=true` 目前 fail-fast 拒绝）；需要 native/Forge 风格引擎（参考 super-wzk `StyleRegistryV4`/`tarnished`、Rise-Style）。
 
 **需要帮忙**：

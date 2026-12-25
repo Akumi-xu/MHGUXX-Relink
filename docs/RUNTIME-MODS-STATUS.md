@@ -659,3 +659,13 @@
 - 文档：`RELEASE-P2-PREVIEW.md` 重写为第二版（相对 0.25 新增统一面板/依赖/清单、全平台 drop-in、Forge 按钮修复、PR #22–#24、分层 Phase 2、gu-levels Wine/Linux 验证；资产/验证/升级/已知边界/help wanted 链接）；README 示例版本、docs/README、P2-HELP-WANTED 同步为 0.26.0-preview；docs-links 81/0。
 - 验证：本地 make ci（1017 checks 双后端 + audio 57 + docs 81/0 + rmod_check 0/0 + test-layering + native-abi v17）、leak 937/0、真实运行 run174–run179；Windows CI（tag）success（5m? 51787850563）；tag/master CI success；无 open PR。
 - 边界/未做：generated/gen.id 与当前 tools 不一致的遗留仍沿用现有 generated/ 构建（HELP-WANTED §6，正式版前重生成）；Windows/Android 真机与 OHOS HAP 外部验证；原生商店/工房/装备箱 UI、完整风格/狩技引擎、真实内容表、自定义 Opus/MCA 语音播放仍待后续。
+
+## P2 目标轮 36/256：Bherna 工坊/道具箱实机入口验证（run180，用户实操）
+
+- 用户指出此前 P2.1 道具箱/工坊验证是任务内/暂停菜单推断；本次在 Linux 有头窗口 + 真实存档只读副本（`.work/ui-tour/save`，未改真实存档）+ 空模组（无 mod/Forge/overlay）下，由用户实际操控角色从 Bherna 村口走到工坊→猎人的房子→道具箱；agent 以 `MHGU_LOG_MOVES=1` 日志 + 后台每 2s `shot`（`.work/ui-tour/shots/tour_*.png`）记录，并补按 A 打开道具箱菜单/收纳列表。
+- **核验结果**（`docs/evidence/p2/run180-bherna-smithy-itembox-tour.txt` + 8 张截图 + 路线联系表）：
+  - 工坊 = 村口左前方着火石棚帐篷；NPC“贝鲁纳村加工商”；A 打开“加工店”：生产武器/生产防具/装备强化/装饰品；B 关闭→告别对话（“下次再来啊”）→A 关对话。
+  - 道具箱 = **猎人的房子室内**（床/装备架/随从猫；房子在村口靠近工坊/推车摊位一侧，门外有“贝鲁纳推车摊位老板娘”）；木箱旁出现“道具箱”提示，A 打开 9 项菜单：收纳道具/取出道具/道具的个人组合/调和·出售道具/更改造型/更改·出售装备/装备的个人组合/更改风格·狩技/道具补给队；选“收纳道具”→ “道具袋 1/4”物品列表（RARE 3；帮助“请选择想要收纳的道具。”）。
+  - 上下文切换：A 开菜单 `[prompts] context: menus`，B 关回 `town`；`MHGU_QUICKHUNT=town` 当前会自动到 Bherna（21:28:14 `in town`），不必手动 X/DOWN/LEFT/A/A。
+  - 修正此前 HELP-WANTED §1 的错误入口假设（道具箱不在村口广场）；§1 更新为“实机入口已核验”，剩余：取出道具 10x10 格（`0x9169dc`）/更改·出售装备、工坊二级列表、行/图标 hook 与交易写入。§2 注明风格/狩技入口为道具箱“更改风格·狩技”。
+- 本次未改 C/Lua 代码；`make ci` 1017/937、docs 81、layering 基线不变；仅文档/证据（docs-links 需重跑）。用户操控过程中 agent 的少量 `A`/`STICK_UP` 输入曾与用户操作交错（最终仍完成工坊→房子→道具箱收纳列表）。
