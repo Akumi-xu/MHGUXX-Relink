@@ -972,6 +972,19 @@ static const char *LUA_REG_ARTS =
     "local done = false\n"
     "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('arts:blade') end end)\n";
 
+static const char *LUA_REG_COMMANDS =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "rm.guest_write_u32(0x12010070, 0)\n"
+    "mhgu.style('cmd:style', {name='Cmd', base='guild', apply=false, kinds={7},\n"
+    "  commands={{id='x', buttons={'Pad X'}, handler=function(ctx)\n"
+    "    local n = rm.guest_read_u32(0x12010070) or 0\n"
+    "    rm.guest_write_u32(0x12010070, n + 1)\n"
+    "  end}}})\n"
+    "mhgu.weapon('cmd:blade', {name='Cmd Blade', kind=7, base_id=1, data_id=0x7f55, style='cmd:style'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('cmd:blade') end end)\n";
+
 static const char *LUA_REG_ARTS_LIST =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.style('artlist:filter', {name='ArtFilter', base='valor', apply=false, kinds={7}, art_slots=2, arts={100, 200}})\n"
@@ -2604,6 +2617,31 @@ static uint32_t hook_call3(uint32_t addr, uint32_t a0, uint32_t a1, uint32_t a2)
     return c.r[0];
 }
 
+static void test_mhgu_commands(void) {
+    printf("\n== mhgu style commands: Pad X edge triggers handler once per press via game.update tick ==\n");
+    hit_fake_setup(0x12008400, 78);
+    const char *ids[] = {"registry-command"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0x12008400, 0x12006000);  // equip cmd:blade -> style active
+    CHECK(LD32(0x12010070u) == 0u);
+    // advance two input snapshots: frame 1 no pad, frame 2 Pad X pressed (0x2002)
+    g_in_n = 0; runtime_mods_frame(0.016f);
+    g_in_n = 1; g_in_codes[0] = 0x2002; runtime_mods_frame(0.016f);
+    Cpu c; memset(&c, 0, sizeof c); c.r[13] = 0x10000000u;
+    g_cur_cpu = &c; runtime_mod_hook_enter(&c, 0x5DA8FCu); g_cur_cpu = NULL;  // game.update tick
+    printf("commands: after Pad X update marker=%u r0=%u errors=%d\n", LD32(0x12010070u), c.r[0], runtime_mods_error_count("registry-command"));
+    CHECK(LD32(0x12010070u) == 1u);
+    CHECK(c.r[0] == 100u);  // original game.update still ran
+    // release: next snapshot empty + next update -> no additional firing
+    g_in_n = 0; runtime_mods_frame(0.016f);
+    memset(&c, 0, sizeof c); c.r[13] = 0x10000000u;
+    g_cur_cpu = &c; runtime_mod_hook_enter(&c, 0x5DA8FCu); g_cur_cpu = NULL;
+    CHECK(LD32(0x12010070u) == 1u);
+    CHECK(runtime_mods_error_count("registry-command") == 0);
+    stop();
+}
+
 static void test_mhgu_arts_list(void) {
     printf("\n== mhgu arts list: art_compatible allow-list (0x477848) + art_ready disabled for art_slots=0 (0x4A26C8) ==\n");
     hit_fake_setup(0x12008400, 78);
@@ -3708,6 +3746,7 @@ int main(int argc, char **argv) {
     mod("registry-arts", "", LUA_REG_ARTS);
     mod("registry-artlist", "", LUA_REG_ARTS_LIST);
     mod("registry-artzero", "", LUA_REG_ARTS_ZERO);
+    mod("registry-command", "", LUA_REG_COMMANDS);
     mod("registry-extras", "", LUA_REG_EXTRAS);
     mod("registry-extras-dup", "", LUA_REG_EXTRAS_DUP);
     mod("registry-extras-reader", "", LUA_REG_EXTRAS_READER);
@@ -3771,6 +3810,9 @@ int main(int argc, char **argv) {
     put_file("registry-artzero/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-artzero/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-artzero/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-command/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-command/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-command/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_file("registry-extras/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-extras/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-extras/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
@@ -3850,6 +3892,7 @@ int main(int argc, char **argv) {
     test_mhgu_on_damage_settle();
     test_mhgu_art_capacity();
     test_mhgu_arts_list();
+    test_mhgu_commands();
     test_mhgu_metadata_content_ids();
     test_mhgu_trade_catalog();
     test_native_content_query();
