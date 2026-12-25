@@ -1,3 +1,4 @@
+-- Layer: L0 Host bridge (Forge shared-state snapshot helper). Host-adjacent; no MHGU gameplay semantics.
 -- Forge ↔ Runtime Mods shared state helper (P5 M3, opt-in; read-only consumer).
 -- Producer (Forge-side adapter) writes a versioned snapshot as `key=value` lines into runtime_mods/shared/<key>
 -- (e.g. forge.snapshot.v1). RM mods read it with rm.shared_get + this helper; RM never advances gauge/settlement.

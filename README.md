@@ -365,7 +365,7 @@ mhgu.finalize()
 
 **当前已落地**（详见文档与证据）：`rm.*` 宿主 API（钩子/事件/客机内存/补丁/F1 设置/面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容目录/全局实例/音频/UI）；`mhgu.*` 声明式注册（武器/风格/设置/HUD/音频/`item/equipment/trait/effect/monster/quest/map/recipe` 内容 ID 与元数据、`obtain.box` 存档获取、`mhgu.give` 实例、`on_damage`/`on_settle`、`art_slots`/`arts`、`commands`、图标/模型/武器表）；真实 save 副本读档装备/入任务（run107/108）、命中结算与猎人挥砍改伤（run122/130/137）、`commands`（run148）、公会卡图标（run139/140）、真实 15.arc 构建与 overlay 冒烟（run151）；**全平台 drop-in 自动加载**（放入 `runtime_mods/` 即生效、`# off:` 停用、删除模组无需改 TXT）；**统一 Runtime Mods 面板**（模组清单/清单元数据/依赖实时状态/加载顺序/全部 mod 设置汇总）、`rmod_list.py` 清单与依赖工具。**边界**：完整自定义招式/狩技表/换装风格列表、商店/工房/强化/派生原生 UI 注入、剩余图标行、真实内容表注入、rebuilt MCA/DSP 语音直接播放与自定义 Opus 编码仍属后续（BGM 覆盖播放已由 run171/172 验证）；外部模组（Eden Browser、Anime Toon）不打包、不内置、不自动启用。
 
-文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
+文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · [分层架构](docs/RUNTIME-MODS-ARCHITECTURE.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 
 ### 致模组作者
 

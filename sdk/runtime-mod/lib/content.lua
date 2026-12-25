@@ -1,3 +1,4 @@
+-- Layer: L1 MHGU Gameplay Framework (content catalog/IDs/instances). Depends only on the L0 rm.* host API.
 -- Runtime Mods P4 content/equipment helper (Lua): local hunter record, equipment lookup, and a "mod weapon" that the
 -- game recognises through game.equip.lookup (new piece ID, cloned from a base weapon of the hunter's own class) and
 -- can be equipped by patching the local player's weapon piece id (managed patch: restored when the mod is removed).

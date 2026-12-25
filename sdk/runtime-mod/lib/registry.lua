@@ -1,3 +1,4 @@
+-- Layer: L1 MHGU Gameplay Framework (declarative registry). Depends only on the L0 rm.* host API.
 -- Runtime Mods MHGU registration registry (core, pure Lua).
 --
 -- This is the small "registry" half of the modding facade (see lib/mhgu.lua):

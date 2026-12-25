@@ -1,3 +1,4 @@
+-- Layer: L1 MHGU Gameplay Framework (model/skeleton/vertex hooks). Depends only on the L0 rm.* host API.
 -- model.lua — P5 M5 model/skeleton helpers (MHGU 1.4.0 / game.model.draw).
 --
 -- Model layout (verified on the real game against the Forge replay-mod data; see docs/RUNTIME-MODS-REPLAY-SOURCE-NOTES.md):

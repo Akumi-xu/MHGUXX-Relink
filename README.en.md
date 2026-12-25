@@ -481,7 +481,7 @@ real content-table injection, direct MCA/DSP voice playback and custom Opus enco
 built in or auto-enabled.
 
 Docs: [RM API reference](docs/RUNTIME-MODS-API.md) · [Guide](docs/RUNTIME-MODS-GUIDE.md) · [Roadmap](docs/RUNTIME-MODS-ROADMAP.md) ·
-[Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [Preview release notes](docs/RELEASE-P2-PREVIEW.md) · [Help wanted / unfinished work (PRs welcome)](docs/P2-HELP-WANTED.md) · examples under
+[Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [Preview release notes](docs/RELEASE-P2-PREVIEW.md) · [Help wanted / unfinished work (PRs welcome)](docs/P2-HELP-WANTED.md) · [Architecture layers](docs/RUNTIME-MODS-ARCHITECTURE.md) · examples under
 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 
 ### For mod authors

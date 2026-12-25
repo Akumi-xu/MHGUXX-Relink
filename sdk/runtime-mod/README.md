@@ -100,6 +100,13 @@ before = some-other-mod
   `python3 sdk/runtime-mod/rmod_list.py runtime_mods --check` / `--json`。测试 `tests/test_rmod_list.py`。
 - **`rmod_new.py --author "..." --description "..."`** 生成的 `mod.ini` 自带清单元数据；`mod.ini.example` 有完整注释。
 
+### 2.3 分层：底层 Hook 框架 vs MHGU 玩法框架
+
+- **L0 Host / Hook 框架（游戏无关，ABI 冻结）**：`rm.*` 宿主 API、native ABI v17 + 独立导出、loader/manifest/依赖/面板/清单、hooks/events/insn/patch/guest、F1/UI/overlay、ROMFS/save/data/shared/input/net/资源；`mod_api.h`/`mod_native.h`（host 部分）/`mod_native_resources.h`/`mod_native_scoped.h` + `rmod_*.py`。
+- **L1 MHGU 玩法框架（`mhgu.*`，独立迭代）**：`lib/{mhgu,content,registry,model}.lua`；内容 ID/目录/实例、武器/风格/狩技/获取/配方、命中结算语义、图标/模型/表；只调用 L0 的公开 API/导出。
+- 依赖单向：Mods → L1 → L0；L0 不引用 MHGU 地址/语义。当前混合点（`runtime_mod.c` 的 MHGU 命名点/命中跟踪/装备图标钩子、`mod_native.h` 玩法结构）与 Phase 2 抽取清单见 [docs/RUNTIME-MODS-ARCHITECTURE.md](../../docs/RUNTIME-MODS-ARCHITECTURE.md)；示例分层见 [`examples/README.md`](examples/README.md)。
+- 迁移期兼容：`lib/` 路径、`rm.*`/v17 表、manifest/依赖/面板行为不变。
+
 ## 3. Lua（C 层）
 
 - 完整标准库（`io`/`os`/`package`/`debug`/`coroutine`/`string`/`table`/`math`/`utf8`；LuaJIT 另有 `jit`/`ffi`/`bit`）。

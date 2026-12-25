@@ -5,6 +5,8 @@
 > `RUNTIME-MODS-WEAPON-ICONS.md`、`RUNTIME-MODS-MODEL-HOOKS.md` 已合并为本文档；原 `RUNTIME-MOD-TUTORIAL.md` 合并为
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)；路线图合并为 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)。
 
+> **分层架构**：本文件是 API/规范唯一权威，同时覆盖 L0 底层 Hook/宿主框架（`rm.*`/native ABI/loader/UI/资源）与 L1 MHGU 玩法框架（`mhgu.*`/内容/武器/风格/获取/结算）；两层职责、代码归属与 Phase 2 抽取计划见 [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md)。
+
 ## 目录
 
 1. [Runtime Mod 作者入门（Lua / WASM / native）](#1-runtime-mod-作者入门lua--wasm--native) — 原 `RUNTIME-MOD-AUTHORING.md`

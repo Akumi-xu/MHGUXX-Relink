@@ -1,3 +1,4 @@
+-- Layer: L1 MHGU Gameplay Framework (mhgu.*). Depends only on the L0 rm.* host API; MHGU content/weapon/style/arts/obtain semantics live here.
 -- Runtime Mods MHGU registration facade (weapon / style / common registrations).
 --
 -- Author workflow (declarative registration, modelled after Minecraft's DeferredRegister/Registry):

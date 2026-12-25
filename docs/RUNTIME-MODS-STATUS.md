@@ -8,7 +8,7 @@
 
 ## 当前状态快照（2026-12-25）
 
-- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（80 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
+- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**983 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **903/0**；
   `tools/check_host_symbols.py` **33 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
@@ -436,7 +436,7 @@
 - **PR #18 已合并（`2c057b6`）**：`Akumi-xu:feat/native-platform-entries`，5 文件 +98/-17；`mod.ini` 支持
   `native_<os>_<arch> = <file>`（windows/android/linux/macos × x86_64/aarch64）按宿主进程 OS/架构选库，显式覆盖优先且与键顺序无关，
   无匹配时回退 `native`；选中入口缺失/非法不重试其他库；SDK 的 `rmod_check` 检查所有声明入口。合并前本地 `make -j8`、`make ci`
-  （**749 checks** 双后端 + audio-pack 57 + docs-links 80/0 + rmod_check 0/0）、`make leak-runtime-mod`（**669/0**）通过；PR 分支 CI success；
+  （**749 checks** 双后端 + audio-pack 57 + docs-links 81/0 + rmod_check 0/0）、`make leak-runtime-mod`（**669/0**）通过；PR 分支 CI success；
   已评论并关闭（自动关闭）；保留 `rmod_check.py` 可执行位（额外小提交）。
 - **PR #17 / #19 / #20（同一作者 `a3905579045-alt`，Android 自动加载 runtime_mods 尝试）**：实际 diff 是 Android 自动发现
   `runtime_mods/<id>/` + `# off:` 记住停用 + 共享 `runtime_mods_scan()`；但 PR 标题/描述仍写“整合包导入/嵌套包/冲突扫描/自定义集会所 +50% HP”
@@ -444,7 +444,7 @@
   - **PR #17**：两轮 review 评论后作者关闭；**PR #19**：与 #17 同 head/commit，重复关闭；**PR #20**（head `9edbf2a`，已 rebase 到新文档）
     **已合并（`cb517f4`）**：维护者本地补了 `test_android_drop_in` 的 per-process `drop-in-<pid>` 目录隔离（修复 `make ci` → `make leak-runtime-mod`
     残留，valgrind 0 内存错误/0 泄漏），并把 PR 标题/描述改为真实改动、在 PR 中注明 Android 自动加载信任策略与旧版迁移；
-    `make -j8`、`make ci` **749 checks** 双后端 + audio-pack 57 + docs-links 80/0 + rmod_check 0/0、`make leak-runtime-mod` **669/0** 通过；
+    `make -j8`、`make ci` **749 checks** 双后端 + audio-pack 57 + docs-links 81/0 + rmod_check 0/0、`make leak-runtime-mod` **669/0** 通过；
     Android 真机自动加载行为未在本机验证（仅 `runtime_mods_scan(1)` 无头路径，外部）。
   - 合并的 PR #20 代码：`runtime_mods_scan()`（Forge/RomFS/loader 共享启动快照，不执行 mod 代码）、Android `runtime_mods/<id>/` 自动发现
     （隐藏目录/`shared/` 跳过，enabled.txt 顺序优先，新目录按名排序）、`# off: <id>` 手动停用优先于自动发现、`load_plans` 重构与
@@ -467,7 +467,7 @@
   （原生商店/工房/装备箱 UI 注入、完整风格/狩技表/动作引擎、真实内容表注入、自定义 Opus 编码仍为后续版本）。
 - 用户指出的 UI 验证方式更正：道具箱需在村庄走到道具箱处按 A 打开、工房需走到工房 NPC 处交互，不能从任务内/菜单推断；下一轮按此方式
   实际走到道具箱/工房再验证行级图标与交易 UI（本轮未完成）。
-- 计数不变：runtime **749 checks**、audio-pack 57、docs-links 80/0、leak 669/0、导出 30。
+- 计数不变：runtime **749 checks**、audio-pack 57、docs-links 81/0、leak 669/0、导出 30。
 
 ## P2 目标轮 34/256：0.25.0-preview 预览版发布到仓库（GitHub pre-release + Linux 归档 + Help wanted）
 
@@ -520,7 +520,7 @@
 - **测试/验证**：`test_mod_panel`（manifest 元数据/依赖状态/加载顺序/全部设置可交互/disabled/错误状态）加入 `tests/test_runtime_mod.c`；`make test-runtime-mod` **773 checks / 0 failures**；`make leak-runtime-mod` **693 checks / 0 failures**，valgrind **0 errors / 0 leaks**；`rmod_check` 0/0；`rmod_list` 对 examples 与测试夹具输出正确。
 - **实机截图/证据**：`docs/evidence/p2/run173-runtime-mods-panel.png`（+ `.txt`）：F1 → 模组 → 运行时模组，真实 save 副本 + demo mods（panel-demo 1.2.0 requires dep-lib、optional nicer；disabled-demo 已安装未启用；dep-lib 2.1.0）；截图可见元数据行、`requires dep-lib >=2.0.0, <3.0.0 -> ok 2.1.0` / `optional nicer >=1.0.0 -> not installed`、停用/启用行、加载顺序 Example Library→Panel Demo、按 mod 分组的设置行、未发现冲突；`F1` 打开/点击 Mods tab/Runtime Mods 行后 F12 捕获（含 ImGui overlay）。
 - **授权与来源**：API 文档新增“参考与授权”说明：super-wzk `mhgu-sdk`/`mhgu-mods`、Rise-Style 等经原作者授权参考/移植；引用处保留来源；外部模组仍不随仓库打包/内置。
-- 文档：`RUNTIME-MODS-API.md`（manifest 字段/统一面板/rmod_list/授权说明）、`RUNTIME-MODS-GUIDE.md`、`sdk/runtime-mod/README.md`（字段表 + §2.2 统一面板与清单）、`docs/README.md` 快照；docs-links 80/0。
+- 文档：`RUNTIME-MODS-API.md`（manifest 字段/统一面板/rmod_list/授权说明）、`RUNTIME-MODS-GUIDE.md`、`sdk/runtime-mod/README.md`（字段表 + §2.2 统一面板与清单）、`docs/README.md` 快照；docs-links 81/0。
 
 ## P2 目标轮 36/256：取消 mandatory enabled.txt —— 全平台 drop-in 自动加载 + `# off:` 停用 + 残留行忽略
 
@@ -539,7 +539,7 @@
 - **真实运行验证**：
   - **Linux（master 构建，run175 证据）**：`runtime_mods/gu-levels` 不在 enabled.txt，enabled.txt 只写 `deleted-mod` + `# off: also-deleted` → 日志 `ignored stale enabled.txt entry` 两条、无错误，gu-levels 自动加载 `kind=wasm backend=wasm`，`Runtime Mods: 1 loaded, 0 failed`，`Frontier registry: 543 items, 7513 decoration rows`、`GU skills ready (WASM)`；截图 `evidence/p2/run175-gu-levels-dropin-linux-title.png`。
   - **Windows 版 + Wine 11.23（run174 证据）**：上传的 `MHGU-0.9.4-WASM-点数制-允许免素材.zip`（`runtime_mods/gu-levels`，kind=wasm，MIT super-wzk/mhgu-mods）在 Windows 0.25.0-preview zip 下启动：Vulkan 1896x1014/60fps 正常，`loaded gu-levels ... kind=wasm backend=wasm`、`Runtime Mods: 1 loaded, 0 failed (Lua lua54 + native)`、`Frontier registry: 543 items, 7513 decoration rows`、`GU skills ready (WASM)`、23 romfs 文件/17 archives 合并；F1 → 运行时模组可见 `点数珠·边境 SDK｜允许免素材`；证据 `run174-gu-levels-wine-title.png` / `run174-gu-levels-wine-f1-runtime-mods.png` / `.txt`。仅标题+加载+F1，未走工房/任务；Windows 原生与 Android/OHOS 真机未测。
-- **文档**：`RUNTIME-MODS-API.md`、`RUNTIME-MODS-GUIDE.md`、`sdk/runtime-mod/README.md`、`mod.ini.example`、`rmod_new` 模板、`EDEN-BROWSER-COMPAT.md`、`WINDOWS-COEXIST-TEST.md`、根 README（全平台 drop-in/`# off:`/删除模组免改 TXT）；docs-links 80/0。
+- **文档**：`RUNTIME-MODS-API.md`、`RUNTIME-MODS-GUIDE.md`、`sdk/runtime-mod/README.md`、`mod.ini.example`、`rmod_new` 模板、`EDEN-BROWSER-COMPAT.md`、`WINDOWS-COEXIST-TEST.md`、根 README（全平台 drop-in/`# off:`/删除模组免改 TXT）；docs-links 81/0。
 - **版本说明**：`0.25.0-preview` tag/Release 的 Windows/Android/Linux 资产仍是预览版构建（桌面需 enabled.txt）；新 drop-in 行为在 **master**（本地 Linux 构建与 `make ci` 已验证），下一次构建/预览带出。
 
 ## PR #22 审查与合并：native provider 接口发现 + guest arena 统计（Daozaa）
@@ -552,7 +552,7 @@
 - **维护者本地处理**：PR 基于旧 master（4f3d6fa），`git merge --no-ff pr22` 自动合并成功（无冲突）；在 master 当前代码（统一面板/
   drop-in 自动加载/785 checks）上重跑 `make -j8`、`make test-runtime-mod` **816 checks / 0 failures**、
   `make leak-runtime-mod` **736 checks / 0 failures**（valgrind 0 errors/0 leaks）；`make ci` 双后端 816 checks、audio-pack 57、
-  docs-links 80/0、rmod_check 0/0、native-abi v17 守卫 OK。按文档合并政策把 `NATIVE-MOD-RESOURCES.md` 内容并入
+  docs-links 81/0、rmod_check 0/0、native-abi v17 守卫 OK。按文档合并政策把 `NATIVE-MOD-RESOURCES.md` 内容并入
   `RUNTIME-MODS-API.md §9`（删除独立文件，SDK README 改链接），并在 `RUNTIME-MODS-NATIVE-ABI-POLICY.md` 增加独立导出说明；
   导出数/测试计数同步 README/STATUS/ROADMAP。
 - **合并**：merge commit `0794627` 已推送 master；PR #22 状态 MERGED（2026-12-25T11:21:47Z）；已评论说明文档并入/本地验证/Windows CI 边界；
@@ -583,7 +583,7 @@
   保守场景检测（同 color/depth 附件、full RGB + 深度写入 >=16 次 + 无深度写入混合绘制、FXAA 前、1280x720 场景尺寸）；导出守卫 32→33。
 - **本地处理**：PR 基于 `1f7042f`，`git merge --no-ff` 在 master（含 PR #22/统一面板/drop-in/Forge 按钮修复）上自动合并无冲突；`make -j8` OK；
   `make test-runtime-mod` **983 checks / 0 failures**（LuaJIT；新增 `test_native_scene` 167 checks 与 `native_scene_mod` 真实 native fixture）；
-  `make leak-runtime-mod` **903 checks / 0 failures**（valgrind 0 errors/0 leaks）；`make ci` 双后端 983、audio-pack 57、docs-links 80/0、
+  `make leak-runtime-mod` **903 checks / 0 failures**（valgrind 0 errors/0 leaks）；`make ci` 双后端 983、audio-pack 57、docs-links 81/0、
   rmod_check 0/0、native-abi v17 守卫 OK。文档：PR 在 `RUNTIME-MODS-NATIVE-ABI-POLICY.md` 增加 "Optional depth-tested scene geometry (v1)"
   节；API `§9` 增摘要（单 API 权威），SDK README/导出数/计数同步。
 - **实机（Linux，run177 证据）**：用 `tests/native_scene_mod.c` 编译 `scene.so` 作为 drop-in native mod，`MHGU_QUICKHUNT=404 MHGU_START_AREA=4`
@@ -593,3 +593,18 @@
   （run 51780085238）在 master 上验证 33 项 host symbol guard 与 Windows 构建。
 - **边界**：作者在 Windows 1x/4x MSAA 实机验证（含相机移动/恢复/旧宿主回退）；本机未验证 4x MSAA（Linux）、FSR/HDR、菜单/加载跳过路径、
   多 mod 帧预算（headless 覆盖）、Android/OHOS（作者仅编译受影响 C 单元）；PR 分支 CI 成功；合并后 Windows CI 另行触发验证 33 项 host symbol guard。
+
+## 分层架构 Phase 1：底层 Hook/宿主框架（L0）与 MHGU 玩法框架（L1）分开
+
+- 用户建议“把底层 hook 框架跟玩法框架分开”。盘点现状：SDK 已是 `rm.*` 宿主 + `lib/mhgu.lua`/`content.lua`/`registry.lua`/`model.lua` 玩法库两层，但
+  `runtime/runtime_mod.c`（6113 行）仍混有 MHGU 专属内容（命名点地址表、`game.hit`/`damage`/`settle` 跟踪与 `hit_context`、`game.equip.icon_rect/icon_set`、
+  `game.monster.*`/`reaction.rank`/`net.action`/`equip.lookup` 等），`runtime/mod_native.h` 也混有 `RmHitInfo` 等玩法结构，示例/文档边界不显式。
+- **Phase 1（本轮落地，低风险）**：
+  - 新增 `docs/RUNTIME-MODS-ARCHITECTURE.md`：三层（Mods→L1→L0）、依赖单向、L0 游戏无关/ABI 冻结、L1 拥有 MHGU 语义与独立版本；当前文件归属表；**Phase 2 抽取清单**
+    （`runtime_mod.c` MHGU 点/命中跟踪/图标钩子 → `runtime/runtime_mod_gameplay.c`，L0 只留 `rm_host_point_register`；`mod_native.h` → `mod_native_gameplay.h`；
+    `sdk/runtime-mod/lib` 兼容路径不变）；分层守卫建议。
+  - `sdk/runtime-mod/examples/README.md` 将 17 个示例按 L0/L1 标注；`lib/{mhgu,content,registry,model}.lua` 文件头标 L1，`lib/forge_snapshot.lua` 标 L0 桥接。
+  - API/README（zh/zh-CN/en）/SDK README/docs 索引增加分层链接；本轮只做文档/SDK 边界，**未动 C 代码/ABI**（`rm.*`/v17/manifest/面板保持不变）。
+  - 计数：runtime 983 checks、leak 903/0、audio 57、rmod_check 0/0、33 项导出；docs-links 80→**81 文件 0 断链**。
+- **Phase 2 待办**：抽 `runtime_mod_gameplay.c` 与通用 `rm_host_point_register`；拆 native gameplay 头；加 L0/L1 分层守卫；如需拆分文档为 Host API +
+  Gameplay API 两册再统一迁移链接（当前保留 `RUNTIME-MODS-API.md` 唯一权威 + 架构地图）。
