@@ -301,8 +301,11 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
   `rm.hook(0x4778AC, rm.AFTER)`（GU `art_capacity(manager, style)`，对应 super-wzk 偏移 `0x2778AC`）；激活风格时
   `call_set_result(art_slots)`，未激活/未设该字段保留原值。无头 `test_mhgu_art_capacity`：未激活返回原值 `0xABCD`（dispatch stub），
   激活（`art_slots=2`）返回 2，卸载后不再覆写；`make ci` **659 checks** 双后端、leak **579/0**。
-  实机 `scripts/real/mods/onhit-real` 探针已备（任务 404 + `MHGU_DUMMY=1`，见 STATUS）；`art_capacity` 在真实装备/狩技菜单中的
-  表现尚未实机确认（当前暂停菜单无狩技入口）。
+  **实机验证（run122，任务 404 + `MHGU_START_AREA=4` + `MHGU_SUMMON=240 MHGU_SUMMON_KEEPHP=1`，存档副本 0x7f31）**：
+  `on_damage raw=11 -> 5`、`on_hit result=0`、`on_settle` 回调触发；怪物 HP `2204→2199`（实际扣 5，证明 on_damage 改写进入结算；
+  证据 `docs/evidence/p2/run122-ondamage-real.txt`）。`rm.hit_context(call)` 必须传 call 句柄；run122 探针当时未传参导致 on_settle 的
+  hp 字段为 nil，探针已修正（run123/124 因站位/命中时序未再打出命中，on_settle 的真实 HP 前后值待下次命中复测；无头用例已验证 100→50）。
+  `art_capacity` 在真实装备/狩技菜单中的表现尚未实机确认（当前暂停菜单无狩技入口）。
 
 ### 5.4 生命周期/其它
 
