@@ -909,6 +909,7 @@ static const char *LUA_REG_NATIVE_META =
 
 static const char *LUA_REG_TRADE =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.item('trade:ore', {name='Trade Ore'})\n"
     "mhgu.weapon('trade:blade', {name='Trade Blade', kind=14, base_id=0x67, data_id=0x7f60,\n"
     "  obtain={box={level=3}, shop={price=58000, rank=3}, forge={materials={{item='extras:potion', qty=3}}}, upgrade={}, derive={}}})\n"
     "mhgu.recipe('trade:blade_shop', {kind='shop', content_id=0x7020, target='trade:blade', price=58000})\n"
@@ -920,6 +921,11 @@ static const char *LUA_REG_TRADE =
 static const char *LUA_REG_TRADE_BAD =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('tradebad:blade', {name='Bad', kind=14, base_id=0x67, data_id=0x7f61, obtain={shop={price=-1}}})\n"
+    "mhgu.finalize()\n";
+
+static const char *LUA_REG_RECIPE_BAD =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.recipe('recipebad:shop', {kind='shop', target='recipebad:missing'})\n"
     "mhgu.finalize()\n";
 
 static const char *LUA_REG_TRADE_READER =
@@ -2591,6 +2597,12 @@ static void test_mhgu_trade_catalog(void) {
     CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
     CHECK(strstr(runtime_mods_last_init_error(), "obtain.shop.price") != NULL);
     stop();
+    const char *rbad[] = {"registry-recipe-bad"};
+    start(rbad, 1);
+    printf("recipe bad: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "recipe.target 'recipebad:missing' is not registered in this mod") != NULL);
+    stop();
 }
 
 static void test_mhgu_metadata_content_ids(void) {
@@ -3863,6 +3875,7 @@ int main(int argc, char **argv) {
     mod("registry-trade", "", LUA_REG_TRADE);
     mod("registry-trade-bad", "", LUA_REG_TRADE_BAD);
     mod("registry-trade-reader", "", LUA_REG_TRADE_READER);
+    mod("registry-recipe-bad", "", LUA_REG_RECIPE_BAD);
     mod("registry-native-meta", "", LUA_REG_NATIVE_META);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
@@ -3944,6 +3957,9 @@ int main(int argc, char **argv) {
     put_file("registry-trade-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-trade-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-trade-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-recipe-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-recipe-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-recipe-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_file("registry-native-meta/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-native-meta/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-native-meta/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
