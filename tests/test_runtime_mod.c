@@ -818,7 +818,7 @@ static const char *LUA_MHGU_REGISTRY =
     "local s = mhgu.get('style','regtest:valor')\n"
     "if not s or s.values.base_index ~= 5 then error('style base mismatch: '..tostring(s and s.values.base_index)) end\n"
     "local p = content.local_player(); if p == nil then error('no fake local player') end\n"
-    "rm.notify('regtest', string.format('ok w=%d s=%d style=%d id=0x%x audio=%d', #mhgu.entries('weapon'), #mhgu.entries('style'), s.values.base_index, e.values.piece_id, #mhgu.entries('audio')))\n";
+    "rm.notify('regtest', string.format('ok w=%d s=%d style=%d id=0x%x audio=%d sid=%d', #mhgu.entries('weapon'), #mhgu.entries('style'), s.values.base_index, e.values.piece_id, #mhgu.entries('audio'), s.values.style_id))\n";
 
 static const char *LUA_REG_ID_A =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
@@ -868,7 +868,9 @@ static const char *LUA_REG_META_READER =
     "  local first = nil\n"
     "  for _, row in ipairs(list) do if row.id == 0x7f40 then first = row end end\n"
     "  local good = meta and owner == 'registry-id-a' and first and first.owner == 'registry-id-a' and first.meta == meta\n"
-    "  rm.notify('regmeta', (good and 'ok' or 'bad') .. ' n=' .. tostring(#list) .. ' owner=' .. tostring(owner) .. ' meta=' .. tostring(meta))\n"
+    "  local slist = rm.content_list('style_id')\n"
+    "  local smeta = slist[1] and slist[1].meta or nil\n"
+    "  rm.notify('regmeta', (good and 'ok' or 'bad') .. ' n=' .. tostring(#list) .. ' owner=' .. tostring(owner) .. ' meta=' .. tostring(meta) .. ' styles=' .. tostring(#slist) .. ' smeta=' .. tostring(smeta))\n"
     "end)\n"
     "if not ok then rm.notify('regmeta', 'error=' .. tostring(err)) end\n";
 
@@ -2209,7 +2211,7 @@ static void test_mhgu_registry(void) {
     CHECK(runtime_mods_failed_count() == 1);
     CHECK(strstr(runtime_mods_last_init_error(), "style 'bad:nope' is not registered") != NULL);
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "regtest"));
-    CHECK(!strcmp(g_notice_text, "ok w=1 s=1 style=5 id=0x7f21 audio=1"));
+    CHECK(!strcmp(g_notice_text, "ok w=1 s=1 style=5 id=0x7f21 audio=1 sid=10"));
     CHECK(runtime_mods_error_count("registry-test") == 0);
     stop();
 }
@@ -2299,7 +2301,17 @@ static void test_mhgu_content_meta(void) {
     start(alone, 1);
     printf("meta after unload: loaded=%d notice=%s\n", runtime_mods_loaded_count(), g_notice_text);
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
-    CHECK(g_notify_count == 1 && strstr(g_notice_text, "bad n=0 owner=nil meta=nil") != NULL);
+    CHECK(g_notify_count == 1 && strstr(g_notice_text, "bad n=0 owner=nil meta=nil styles=0 smeta=nil") != NULL);
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *sty[] = {"registry-test", "registry-meta-reader"};
+    start(sty, 2);
+    printf("style meta: loaded=%d failed=%d text=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 2 && strstr(g_notice_text, "bad n=1 owner=nil meta=nil styles=1") != NULL);
+    CHECK(strstr(g_notice_text, "\"id\":\"regtest:valor\"") != NULL);
+    CHECK(strstr(g_notice_text, "\"style_id\":10") != NULL);
+    CHECK(strstr(g_notice_text, "\"art_slots\":3") != NULL);
     stop();
 }
 

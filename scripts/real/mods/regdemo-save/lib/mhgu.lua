@@ -211,7 +211,7 @@ end
 local STYLE_FIELDS = {
     name = true, description = true, manual = true, base = true, apply = true, kinds = true, weapons = true,
     art_slots = true, arts = true, gauge = true, commands = true, on_frame = true, on_hit = true, on_equip = true,
-    on_unequip = true, rules = true, notes = true, locale = true, custom = true, label = true,
+    on_unequip = true, rules = true, notes = true, locale = true, custom = true, label = true, style_id = true,
 }
 local WEAPON_FIELDS = {
     name = true, description = true, kind = true, class = true, base_id = true, base_kind = true, data_id = true,
@@ -236,6 +236,13 @@ local function validate_style(entry)
         perr("%s: custom moveset styles (Rise-Style / Forge style engine) are not supported by the Lua runtime; " ..
             "this layer registers native base styles, art metadata, commands, callbacks and HUD. Use a native mod / " ..
             "Forge style plugin for custom actions/motions.", entry.id)
+    end
+    if def.style_id ~= nil then
+        if not is_num(def.style_id) or def.style_id < 10 or def.style_id > 65535 then
+            perr("%s: style_id must be 10..65535 (GU native styles 0..5; custom style IDs start at 10)", entry.id)
+        else
+            entry.values.want_style_id = math.floor(def.style_id)
+        end
     end
     local base = def.base
     if base ~= nil then
@@ -509,6 +516,24 @@ end
 local function apply_styles()
     for _, entry in ipairs(pending.styles) do
         local def = entry.def
+        local v = entry.values
+        -- P2 global style IDs: numeric identity (10..65535) for cross-mod/native style registries & metadata; GU native
+        -- base styles remain 0..5. Explicit style_id is claimed globally; omitted values are auto-allocated.
+        if host_ids then
+            if v.want_style_id ~= nil then
+                local ok, err = claim_id("style_id", v.want_style_id)
+                if not ok then error(string.format("%s: style_id %d: %s", entry.id, v.want_style_id, tostring(err)), 0) end
+                v.style_id = v.want_style_id
+            else
+                local sid, err = alloc_id("style_id", 10, 65535)
+                if not sid then error(string.format("%s: cannot allocate style_id: %s", entry.id, tostring(err)), 0) end
+                v.style_id = sid
+            end
+        elseif v.want_style_id ~= nil then
+            v.style_id = registry:alloc_numeric("style_id", 10, 65535, v.want_style_id)
+        else
+            v.style_id = registry:alloc_numeric("style_id", 10, 65535)
+        end
         style_by_id[entry.id] = entry
         entry.active = false
         if def.gauge then
@@ -742,6 +767,32 @@ local function export_content_meta()
                 rm.log("info", string.format("mhgu: content meta set for weapon_piece 0x%x", v.piece_id))
             else
                 rm.log("error", "mhgu: content meta failed: " .. tostring(err))
+            end
+        end
+    end
+    for _, entry in ipairs(pending.styles) do
+        local v = entry.values
+        if v.style_id and type(rm.content_meta) == "function" then
+            local arts = {}
+            if is_table(entry.def.arts) then
+                for _, a in ipairs(entry.def.arts) do
+                    if is_str(a) then arts[#arts + 1] = json_str(a)
+                    elseif is_num(a) then arts[#arts + 1] = tostring(math.floor(a)) end
+                end
+            end
+            local kinds = {}
+            for _, k in ipairs(v.kinds or {}) do kinds[#kinds + 1] = tostring(k) end
+            local meta = string.format(
+                '{"id":%s,"name":%s,"style_id":%d,"base":%s,"art_slots":%s,"arts":[%s],"kinds":[%s],"custom":false}',
+                json_str(entry.id), json_str(text(entry.def.name)), v.style_id,
+                v.base_index and tostring(v.base_index) or "null",
+                entry.def.art_slots and tostring(math.floor(entry.def.art_slots)) or "null",
+                table.concat(arts, ","), table.concat(kinds, ","))
+            local ok, err = rm.content_meta("style_id", v.style_id, meta)
+            if ok then
+                rm.log("info", string.format("mhgu: content meta set for style_id %d", v.style_id))
+            else
+                rm.log("error", "mhgu: style content meta failed: " .. tostring(err))
             end
         end
     end
