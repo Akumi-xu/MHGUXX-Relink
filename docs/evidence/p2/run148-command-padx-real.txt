@@ -1,0 +1,6 @@
+[11:55:50.129] [rm:regdemo] regdemo: equip ok=true
+[11:55:50.129] [rm:regdemo] regdemo: style frame readback style=5 (expected 5=valor)
+[11:55:54.988] [control] X 6 at frame 1460
+[11:55:55.000] [rm:regdemo] regdemo: command Pad X fired, style=regdemo:valor_ls
+[11:55:56.957] [control] X 6 at frame 1578
+[11:55:56.968] [rm:regdemo] regdemo: command Pad X fired, style=regdemo:valor_ls

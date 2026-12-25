@@ -40,6 +40,9 @@
 #include "hle/mousecam.h"
 #include "keymap.h"
 #include "lock_on.h"
+#ifdef MHGU_OHOS
+#include "power_tier.h"  // idle frame-rate tier: real input lifts it at once
+#endif
 #ifdef MHGU_DUAL_SCREEN
 #include "net/net.h"
 #include "nvn/vulkan/bottom_hud.h"
@@ -1548,6 +1551,23 @@ void host_input_event(const SDL_Event *e) {
 #if defined(__ANDROID__) || defined(__OHOS__)
     if (android_touch_event(e)) return;
 #endif
+#ifdef MHGU_OHOS
+    // idle frame-rate tier (runtime/power_tier.c): any real input lifts it at once
+    switch (e->type) {
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_MOUSE_MOTION:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        power_tier_note_input();
+        break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (e->gaxis.value > 24000 || e->gaxis.value < -24000) power_tier_note_input();
+        break;
+    default: break;
+    }
+#endif
     bool touch = touch_mouse(e), mouse_on = config_live_mouse_input();
     if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         pad_pressed(e->gbutton.which);
@@ -2025,6 +2045,34 @@ int host_input_held(int *out, int max) {
         if (ui_mouse >> b & 1) out[n++] = KEY_MOUSE + b;
     for (int w = 0; w < 2 && n < max; w++)
         if (plat_now_ns() < ui_wheel_until[w]) out[n++] = KEY_WHEEL_UP + w;
+    return n;
+}
+// Scripted/control-file buttons down on this presented frame, as ACT_PAD + SDL gamepad button codes (same shape as
+// host_input_held's controller half). Runtime Mods merges this into its input snapshot so rm.input_*/style.commands see
+// scripted presses like physical controller input; the game itself already receives them via host_input_update's b.
+int host_input_scripted_held(int *out, int max) {
+    if (!out || max <= 0) return 0;
+    if (nscript < 0) script_parse();
+    uint64_t frame = g_present_count, sb = 0;
+    for (int i = 0; i < nscript; i++) {
+        const ScriptStep *st = &script[i];
+        if (frame >= st->start && frame < st->start + st->len) sb |= st->buttons;
+    }
+    if (menu_a_hold) sb |= B(BTN_A);
+    if (!sb) return 0;
+    static const struct { int btn; int code; } fixed[] = {
+        {BTN_A, ACT_PAD + SDL_GAMEPAD_BUTTON_SOUTH}, {BTN_B, ACT_PAD + SDL_GAMEPAD_BUTTON_EAST},
+        {BTN_X, ACT_PAD + SDL_GAMEPAD_BUTTON_WEST}, {BTN_Y, ACT_PAD + SDL_GAMEPAD_BUTTON_NORTH},
+        {BTN_L, ACT_PAD + SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}, {BTN_R, ACT_PAD + SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+        {BTN_PLUS, ACT_PAD + SDL_GAMEPAD_BUTTON_START}, {BTN_MINUS, ACT_PAD + SDL_GAMEPAD_BUTTON_BACK},
+        {BTN_UP, ACT_PAD + SDL_GAMEPAD_BUTTON_DPAD_UP}, {BTN_DOWN, ACT_PAD + SDL_GAMEPAD_BUTTON_DPAD_DOWN},
+        {BTN_LEFT, ACT_PAD + SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {BTN_RIGHT, ACT_PAD + SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+        {BTN_LSTICK, ACT_PAD + SDL_GAMEPAD_BUTTON_LEFT_STICK}, {BTN_RSTICK, ACT_PAD + SDL_GAMEPAD_BUTTON_RIGHT_STICK},
+        {BTN_ZL, ACT_PAD_LT}, {BTN_ZR, ACT_PAD_RT},
+    };
+    int n = 0;
+    for (unsigned i = 0; i < sizeof fixed / sizeof *fixed && n < max; i++)
+        if (sb & B(fixed[i].btn)) out[n++] = fixed[i].code;
     return n;
 }
 #undef PAD_EXTRA_BUTTONS

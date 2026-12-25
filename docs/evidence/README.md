@@ -12,6 +12,15 @@
 | `registry/run106-claims-smoke.txt` | 宿主内容 ID 占号 | 加 `RmClaim` 后 regdemo 正常 finalize/equip/style/clone |
 | `registry/run107-*`/`run108-*` | 存档获取闭环 | manifest → `save_custom_weapon.py --manifest` → 读档 `local piece id=0x7f31`（无运行时 equip）、风格 5、详情显示自定义图标/数值 |
 | `p2/run115-hub-save-loaded.png` | 标题→角色选择→据点（无 quickhunt） | 存档副本进入 Soaratorium 据点，角色预览/场上为自定义太刀 `0x7f31`；为 P2 商店/工房/装备箱 UI 测试铺路 |
+| `p2/run116-travel-menu.png`、`p2/run118-bherna-village.png` | 据点→村庄移动 | `QUICKHUNT=town` 停在据点；X 打开村庄移动菜单，DOWN+LEFT+A+A 到 Bherna（`[discord] town 1`）；为商店/工房/装备箱/公会卡 UI 测试铺路 |
+| `p2/run122-ondamage-real.txt` | P2.2 真实怪物结算 | 任务 404 + `START_AREA=4` + `SUMMON=240 KEEPHP=1`：on_damage raw 11→5，怪物 HP 2204→2199；on_hit/on_settle 触发 |
+| `p2/run130-onsettle-real.txt` | P2.2 on_settle HP 上下文 | 修正探针 `rm.hit_context(call)` 后：on_damage raw 6→3、on_settle hp_before=2204 hp_after=2201 loss=3、keephp HP 2201/2204 全对上（命中日志 pal hate 高/伤害小，攻击来源可能是随从/非玩家挥砍） |
+| `p2/run137-hunter-hit-real.txt` | P2.2 猎人自身挥砍命中 | 探针改 guild（valor 拔刀是 Guard Point）：`[plcoll] hit` → on_damage 39→19 → `[dummy] hit: part 3, damage 19, kind 1` → on_settle（DUMMY 模式每击只扣 1 HP）；证明猎人挥砍与改伤链路 |
+| `p2/run131-village-menu2.png`、`p2/run136-guild-card.png`、`run136-guild-card-crop.png` | 村庄菜单/公会卡图标（修复前） | Bherna 菜单页2 含 能力值/装备详情/公会卡片/动作/选项/结束游戏；公会卡第 2 页装备行显示自定义武器**名称**但图标仍是原版 LS 粉太刀 |
+| `p2/run140-guild-card-custom-icon.png`、`run140-guild-card-custom-icon-crop.png`、`run141-equipment-detail-regression.png` | 公会卡图标修复/回归 | `content.lua` 0x7A41A0 AFTER hook 后公会卡装备行显示 checker 自定义图标；run141 装备详情/右侧列表仍正常（checker + 注册测试太刀/数值） |
 
 > 截图与日志来自本机真实游戏 + 存档副本（`.work/p5-real/`，`MHGU_SAVE_DIR` 指向副本）；证据副本在本目录，原始素材不随仓库发布。
 > 早期 run34–run88 的路径/结论见 `docs/RUNTIME-MODS-STATUS.md` 与 `docs/RUNTIME-MODS-M4-M5-REAL-PLAN.md`。
+| `audio-pack-real15-report.txt` | P2.4 真实 15.arc 构建校验 | 本地 dump 15.arc（275,777 B/17 条目）经 source-ARC+真实 MCA 体构建：17 条目保留、00→01 替换、f15_12/13 与同名 snd_pl_vo_f15 preserve 不变、zip 确定性；manifest-only（无 WAV 编解码） |
+| `p2/run148-command-padx-real.txt` | P2.2 style.commands 实机 | `examples/regdemo` + `QUICKHUNT=101`：两次控制文件 `X 6` 各触发一次 `regdemo: command Pad X fired`（脚本注入并入 RM input snapshot） |
+| `p2/run151-voice-overlay-real.txt`、`run151-voice-overlay-real.png` | P2.4 overlay 冒烟 | 重建 15.arc（00←01 体）放入 `mods/voice15-check/romfs/`，ROMFS 管理器读取/校验（`1 archive(s) checked against the game's, 0 merged`）并正常运行；音频播放/听感未验证 |

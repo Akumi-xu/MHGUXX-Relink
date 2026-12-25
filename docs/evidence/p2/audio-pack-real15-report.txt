@@ -1,0 +1,13 @@
+PASS  manifest-only build over real 15.arc succeeds
+PASS  audio_pack parsed 16 unique names (17 entries; two snd_pl_vo_f15 duplicates)
+PASS  rebuilt ARC keeps 17 entries
+PASS  slot 00 replaced by real 01 MCA body
+PASS  slot 05rev body matches real MCA input
+PASS  preserve f15_12/f15_13 bodies untouched
+PASS  preserve_patterns snd_pl_vo_f15 entries untouched (both duplicates)
+PASS  two builds byte-identical (deterministic zip)
+PASS  zip entry layout
+source sha256=1b1c4d4d14dfe96654fd8f53be1b8630b04665d401055bbb40e6f6ac9d65a485
+output sha256=cbf81baf9d74f8b14e3fdae2be3838be7731a20723064bbf1fea4c51ae283b5c (size 278136)
+zip sha256=1ed02f91df18c9b6354206c29f54c814d51a2a7210e5ec2204346728b4d183a8 (size 228208)
+source: build/data/romfs/nativeNX/arc/player/com/f/vo/15.arc (local dump; not committed)

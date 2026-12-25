@@ -418,7 +418,7 @@ test-engine-modules: $(LIB_STAMPS)
 # dispatch/overlay/game symbols; Lua backend is the current RM_LUA (desktop Linux: LuaJIT; RM_LUA=lua54 also runs).
 .PHONY: test-runtime-mod
 test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
-	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit
+	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit $(O)/runtime-mod-test/mods/native-content
 	@for mode in 13 17 113 117 118; do \
 	    case $$mode in \
 	        13) defs="-DEXPECT_ABI=13 -DEXPECT_SIZE=944" ;; \
@@ -435,6 +435,7 @@ test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_hit_mod.c -o $(O)/runtime-mod-test/mods/native-hit/native-hit-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
+	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_content_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-content/native-content-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 ifeq ($(RM_WASM),1)
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame -Wl,--export=on_nop tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm
@@ -482,6 +483,7 @@ test-rmod-sdk:
 ci:
 	$(MAKE) test-native-abi
 	$(MAKE) test-docs-links
+	$(MAKE) test-audio-pack
 	$(MAKE) test-rmod-sdk
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
@@ -489,6 +491,10 @@ ci:
 .PHONY: test-docs-links
 test-docs-links:
 	python3 tools/check_docs_links.py
+
+.PHONY: test-audio-pack
+test-audio-pack:
+	python3 tests/test_audio_pack.py
 
 # Layout guard for the native RmHostApi table (external Win64 native mods such as Anime Toon hard-check it).
 .PHONY: test-native-abi
@@ -665,7 +671,7 @@ $(O)/rt/binding_view.o: runtime/binding_view.cpp runtime/binding_view.h runtime/
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) -Wall -Iruntime -c $< -o $@
 
-$(O)/rt/overlay.o $(O)/rt/touch_hud.o: runtime/touch_displays.h runtime/touch.h runtime/settings_panel.h runtime/settings_locale.h runtime/config.h
+$(O)/rt/overlay.o $(O)/rt/touch_hud.o: runtime/touch_displays.h runtime/touch.h runtime/settings_panel.h runtime/settings_locale.h runtime/config.h runtime/perfstats.h
 $(O)/rt/touch_hud.o: runtime/touch_hud.cpp runtime/touch_hud.h runtime/touch_icons.h runtime/hle/input_view.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) -Wall -Iruntime -c $< -o $@

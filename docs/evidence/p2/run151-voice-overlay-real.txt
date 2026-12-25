@@ -1,0 +1,11 @@
+[12:10:01.998] [mods] runtime mod voice15-check: romfs /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/voice15-check/romfs
+[12:10:02.000] [rm:voice15-check] voice15-check: loaded (romfs overlay 15.arc; 00<-01 body)
+[12:10:02.000] [rm] loaded voice15-check (Voice15 Overlay Check 1.0.0) kind=lua backend=luajit jit=on
+[12:10:02.008] [mods] runtime mod voice15-check: romfs /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/voice15-check/romfs
+[12:10:02.008] [romfs] the game's files read in 0.01 s (8 threads, at the start's check)
+[12:10:02.008] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/voice15-check/romfs: reading its files
+[12:10:02.010] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/voice15-check/romfs: 1 files found in 0.0 s, applying them
+[12:10:02.010] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/p5-real/mods/voice15-check/romfs: 1 files in 0.0 s (1 archive(s) checked against the game's, 0 merged)
+[12:10:02.010] [romfs] archive checks: 0 remembered from earlier starts, 1 read (0 of them with the game's table remembered)
+[12:10:02.029] [romfs] 35532 files, 2323 folders, image 12.3 GB (the mods took 0.0 s)
+[12:10:22.406] [rm:regdemo-save] regdemo-save: local piece from save (no runtime equip): kind=14 id=0x7f31 style=0

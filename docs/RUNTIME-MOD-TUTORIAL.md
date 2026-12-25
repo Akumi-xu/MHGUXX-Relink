@@ -236,12 +236,12 @@ rm.save_tx_recover()                       -- 从 manifest/bak 恢复中断的�
 
 ### native 模组在 Android 上（P4）
 
-Android 构建已启用 B 层（`native`）：把按设备 ABI（`arm64-v8a`/`x86_64`）编译的 `.so` 放进 `runtime_mods/<id>/` 并在 `mod.ini` 写 `kind = native`、`native = <lib>.so`；宿主用 `realpath`+`dlopen` 加载（失败为普通加载错误，不崩溃）。交叉编译示例：
+Android 构建已启用 B 层（`native`）：把按设备 ABI（`arm64-v8a`/`x86_64`）编译的 `.so` 放进 `runtime_mods/<id>/` 并在 `mod.ini` 写 `kind = native`、`native = <lib>.so`；宿主将启用的入口库复制到应用内部存储中的独立临时文件，写入前设为只读，关闭写入句柄后调用 `dlopen`，随后移除临时文件。原始模组目录和资源路径不变。交叉编译示例：
 
 ```sh
 NDK=/opt/android-ndk scripts/cross_rm_native.sh   # 编译 tests/native_*_mod.c（含 content_c.h）为 arm64-v8a / x86_64
 ```
-- Android 上是否允许从 app 数据目录 `dlopen` 取决于设备的 linker 命名空间/targetSdk（需实机验证，外部）；OHOS 仍禁用 native（`RM_NATIVE_DESKTOP=0`），请用 Lua/WASM。Android 的资源/UI/输入与桌面共用同一实现，实机效果由项目方验证。
+- Android 的链接器可能拒绝直接从共享存储加载代码，即使绝对路径正确也会报 `not accessible for the namespace`。仅暂存入口库，不会复制同目录的其他依赖库。请只启用可信的原生模组。OHOS 仍禁用 native（`RM_NATIVE_DESKTOP=0`），请用 Lua/WASM。Android 的资源/UI/输入与桌面共用同一实现，实机效果由项目方验证。
 
 ## 7.9a 共享状态（P5 M3，opt-in）
 
@@ -278,7 +278,7 @@ rm.shared_delete('forge.snapshot.v1')
   slots=2, kire_type=135, kire_level=10} }`（也可 `levels={{...},...}`）会复制原 level 表 + 追加自定义 level 行（保留真实 vtable）
   并让克隆 base 行指向新行；实机装备详情显示 **攻击力 777 / 会心 25% / 防御 +88 / 2 孔**（`.work/p5-real/run47/stats.png`）。
   注意：LV 标签来自记录 `piece+4` 高 bits（`weapon_equip{level=...}` 可改）；自定义行 `+0` 必须保留 level 行 vtable。
-- 无头测试 `content-stats-test`（fake manager/base/level 表）→ 647 checks；实机探针 `scripts/real/mods/weapon-tables`、`stats-test`。
+- 无头测试 `content-stats-test`（fake manager/base/level 表）→ 710 checks；实机探针 `scripts/real/mods/weapon-tables`、`stats-test`。
 
 ### 7.9aaaa 武器等级与 `weapon_equip{level=...}`
 

@@ -75,6 +75,9 @@ int host_input_bind_get(const char *row, char *out, int outsz) { if (!kb_known(r
 int host_input_bind_mod(const char *row, char *out, int outsz) { if (!kb_known(row)) return -1; if (!g_kb_mod_set) return 0; snprintf(out, (size_t)outsz, "G"); return 1; }
 int host_input_bind_set(const char *row, const char *text) { if (!kb_known(row)) return -1; if (!text) { g_kb_mod_set = 0; return 1; } if (strcmp(text, "G")) return 0; g_kb_mod_set = 1; return 1; }
 int host_input_held(int *out, int max) { int n = g_in_n < max ? g_in_n : max; for (int i = 0; i < n; i++) out[i] = g_in_codes[i]; return n; }
+static int g_script_n;
+static int g_script_codes[8];
+int host_input_scripted_held(int *out, int max) { int n = g_script_n < max ? g_script_n : max; for (int i = 0; i < n; i++) out[i] = g_script_codes[i]; return n; }
 void host_input_rm_mouse(HostMouse *out) { *out = g_in_mouse; g_in_mouse.dx = g_in_mouse.dy = 0; }
 int host_input_rm_key_take(void) { int k = g_in_key; g_in_key = 0; return k; }
 void host_input_set_mouse_free(bool free) { g_in_mouse_free = free ? 1 : 0; }
@@ -143,7 +146,7 @@ GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
         addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x22010cu || addr == 0x220110u || addr == 0x29D6F8u ||
-        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u) return dummy_fn;
+        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u || addr == 0x4778ACu || addr == 0x477848u || addr == 0x4A26C8u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -807,7 +810,7 @@ static const char *LUA_MHGU_REGISTRY =
     "mhgu.style('regtest:valor', { name='Valor Test', base='valor', apply=false, kinds={'gs'}, art_slots=3 })\n"
     "local w = mhgu.weapon('regtest:blade', { name={zh='注册大剑', en='Registry Blade'}, class='gs', data_id=0x7f21, stats={attack=777, defense=88, affinity=25, slots=2, kire_type=135, kire_level=10}, style='regtest:valor', obtain={box=true} })\n"
     "mhgu.setting('regtest:flag', {type='bool', page='mods', label='Flag', default=true})\n"
-    "mhgu.audio('regtest:voice', {name='Test voice', target_arc='nativeNX/arc/player/com/f/vo/15.03arc', mod_folder='Female15-Test',\n"
+    "mhgu.audio('regtest:voice', {name='Test voice', target_arc='nativeNX/arc/player/com/f/vo/15.arc', mod_folder='Female15-Test',\n"
     "  slots={{id='00', file='00.wav', target='sound/se/pl/vo/f15/wav/f15_00.mca', gain_factor=8},\n"
     "         {id='01', file='01.wav', target='sound/se/pl/vo/f15/wav/f15_01.mca', gain_factor=8}},\n"
     "  preserve_patterns={'*.sbkr','*.srqr'}, preserve={'sound/se/pl/vo/f15/wav/f15_12.mca'},\n"
@@ -859,6 +862,171 @@ static const char *LUA_REG_ON_HIT =
     "local done = false\n"
     "rm.hook('game.hit', rm.BEFORE, 10, function()\n"
     "  if not done then done = true; local ok, info = mhgu.equip('onhit:blade'); rm.log('info', 'onhit: equip='..tostring(ok)..' err='..tostring(info)) end\n"
+    "end)\n";
+
+static const char *LUA_REG_INST_FREE =
+    "local list = rm.instance_list('weapon_piece')\n"
+    "rm.notify('instfree', #list == 0 and 'empty' or ('leak ' .. tostring(#list)))\n";
+
+static const char *LUA_REG_INSTANCES =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('inst:blade', {name='Instance Blade', kind=14, base_id=0x67, data_id=0x7f72})\n"
+    "mhgu.finalize()\n"
+    "local a, ea = mhgu.give('inst:blade', {level=3, meta='{\"rank\":\"rare\"}'})\n"
+    "local b, eb = mhgu.give('inst:blade', {level=1})\n"
+    "rm.guest_write_u32(0x12010050, a or 0); rm.guest_write_u32(0x12010054, b or 0)\n"
+    "local up = a and rm.instance_update(a, 3, '{\"rank\":\"rare\",\"upgraded\":true}') or nil\n"
+    "rm.notify('reginst', (a and b and up) and 'ok' or ('err a='..tostring(ea)..' b='..tostring(eb)..' up='..tostring(up)))\n";
+
+static const char *LUA_REG_INSTANCE_READER =
+    "local ok, err = pcall(function()\n"
+    "  local list = rm.instance_list('weapon_piece')\n"
+    "  if #list == 0 then rm.notify('reginstread', 'empty'); return end\n"
+    "  local f3, f1 = nil, nil\n"
+    "  for _, r in ipairs(list) do if r.kind == 'weapon_piece' and r.content_id == 0x7f72 then\n"
+    "    if r.level == 3 then f3 = r elseif r.level == 1 then f1 = r end end end\n"
+    "  local good = f3 and f1 and f3.owner == 'registry-instances' and f3.meta:find('\"upgraded\":true', 1, true) ~= nil\n"
+    "    and f1.meta:find('\"level\":1', 1, true) ~= nil\n"
+    "  local u = f3 and rm.instance_update(f3.id, 9, 'x') or nil\n"
+    "  local d = f3 and rm.instance_delete(f3.id) or nil\n"
+    "  local g = f3 and rm.instance_get(f3.id) or nil\n"
+    "  local ov = (u == nil) and (d == nil) and g and g.id == f3.id and g.owner == 'registry-instances' and g.level == 3\n"
+    "  rm.notify('reginstread', (good and ov) and 'ok' or ('bad good='..tostring(good)..' ov='..tostring(ov)..' n='..tostring(#list)))\n"
+    "end)\n"
+    "if not ok then rm.notify('reginstread', 'error=' .. tostring(err)) end\n";
+
+static const char *LUA_REG_NATIVE_FREE =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('nativefree:blade', {name='Free After Native', kind=7, base_id=1, data_id=0x7f71})\n"
+    "mhgu.finalize()\n"
+    "rm.notify('nativefree', 'ok')\n";
+
+static const char *LUA_REG_NATIVE_META =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('nativemeta:blade', {name='Native Meta Blade', kind=7, base_id=1, data_id=0x7f70})\n"
+    "mhgu.finalize()\n"
+    "rm.notify('nativemeta', 'ok')\n";
+
+static const char *LUA_REG_TRADE =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('trade:blade', {name='Trade Blade', kind=14, base_id=0x67, data_id=0x7f60,\n"
+    "  obtain={box={level=3}, shop={price=58000, rank=3}, forge={materials={{item='extras:potion', qty=3}}}, upgrade={}, derive={}}})\n"
+    "mhgu.recipe('trade:blade_shop', {kind='shop', content_id=0x7020, target='trade:blade', price=58000})\n"
+    "mhgu.recipe('trade:blade_forge', {kind='forge', content_id=0x7021, target='trade:blade',\n"
+    "  materials={{item='trade:ore', qty=2}, {item=0x7001, qty=1}}, price=1000})\n"
+    "mhgu.finalize()\n"
+    "rm.notify('regtrade', 'defs ok')\n";
+
+static const char *LUA_REG_TRADE_BAD =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.weapon('tradebad:blade', {name='Bad', kind=14, base_id=0x67, data_id=0x7f61, obtain={shop={price=-1}}})\n"
+    "mhgu.finalize()\n";
+
+static const char *LUA_REG_TRADE_READER =
+    "local ok, err = pcall(function()\n"
+    "  local wmeta, fmeta, smeta = nil, nil, nil\n"
+    "  for _, r in ipairs(rm.content_list('weapon_piece')) do if r.id == 0x7f60 then wmeta = r.meta end end\n"
+    "  local f, fo = rm.content_meta_get('recipe', 0x7021); if f and fo == 'registry-trade' then fmeta = f end\n"
+    "  local s, so = rm.content_meta_get('recipe', 0x7020); if s and so == 'registry-trade' then smeta = s end\n"
+    "  local good = wmeta and wmeta:find('\"obtain\":{\"box\":{\"level\":3},\"shop\":{\"price\":58000,\"rank\":3},\"forge\":{\"materials\":[{\"item\":\"extras:potion\",\"qty\":3}]},\"upgrade\":{},\"derive\":{}}', 1, true) ~= nil\n"
+    "    and fmeta and fmeta:find('\"recipe_kind\":\"forge\"', 1, true) and fmeta:find('\"target\":\"trade:blade\"', 1, true)\n"
+    "    and fmeta:find('\"materials\":[{\"item\":\"trade:ore\",\"qty\":2},{\"item\":28673,\"qty\":1}]', 1, true)\n"
+    "    and fmeta:find('\"price\":1000', 1, true)\n"
+    "    and smeta and smeta:find('\"recipe_kind\":\"shop\"', 1, true) and smeta:find('\"target\":\"trade:blade\"', 1, true) and smeta:find('\"price\":58000', 1, true)\n"
+    "  rm.notify('regtrade', (good and 'ok' or 'bad') .. ' w=' .. tostring(wmeta ~= nil) .. ' f=' .. tostring(fmeta ~= nil) .. ' s=' .. tostring(smeta ~= nil))\n"
+    "end)\n"
+    "if not ok then rm.notify('regtrade', 'error=' .. tostring(err)) end\n";
+
+static const char *LUA_REG_EXTRAS =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.item('extras:potion', {name='Test Potion', content_id=0x7010, category='material', price=120, stack=99})\n"
+    "mhgu.equipment('extras:helm', {name='Test Helm', slot='head', defense=42, rarity=4, slots=2})\n"
+    "mhgu.recipe('extras:potion_shop', {kind='shop', content_id=0x7011, item='extras:potion', price=120})\n"
+    "mhgu.trait('extras:atk', {name='Test Trait', kind='attack', level=2, duration=30})\n"
+    "mhgu.monster('extras:m', {name='Test Monster'})\n"
+    "mhgu.quest('extras:q', {name='Test Quest'})\n"
+    "mhgu.map('extras:map', {name='Test Map'})\n"
+    "mhgu.finalize()\n"
+    "rm.notify('regextra', 'defs ok')\n";
+
+static const char *LUA_REG_EXTRAS_DUP =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.item('extras-dup:potion', {name='Dup Potion', content_id=0x7010})\n"
+    "mhgu.finalize()\n";
+
+static const char *LUA_REG_EXTRAS_READER =
+    "local ok, err = pcall(function()\n"
+    "  local function one(kind) local l = rm.content_list(kind); return l[1], #l end\n"
+    "  local item = one('item'); local equip = one('equipment'); local trait = one('trait')\n"
+    "  local monster = one('monster'); local quest = one('quest'); local map = one('map'); local recipe = one('recipe')\n"
+    "  local good = item and item.id == 0x7010 and item.meta:find('\"content_id\":28688', 1, true) and item.meta:find('\"id\":\"extras:potion\"', 1, true)\n"
+    "    and item.meta:find('\"category\":\"material\"', 1, true) and item.meta:find('\"price\":120', 1, true) and item.meta:find('\"stack\":99', 1, true)\n"
+    "    and equip.meta:find('\"slot\":\"head\"', 1, true) and equip.meta:find('\"defense\":42', 1, true)\n"
+    "    and equip.meta:find('\"rarity\":4', 1, true) and equip.meta:find('\"slots\":2', 1, true)\n"
+    "    and trait.meta:find('\"kind\":\"attack\"', 1, true) and trait.meta:find('\"level\":2', 1, true) and trait.meta:find('\"duration\":30', 1, true)\n"
+    "    and equip and equip.id == 0x7000 and trait and trait.id == 0x7000 and monster and monster.id == 0x7000\n"
+    "    and quest and quest.id == 0x7000 and map and map.id == 0x7000\n"
+    "    and recipe and recipe.id == 0x7011 and recipe.meta:find('\"recipe_kind\":\"shop\"', 1, true) and recipe.meta:find('\"price\":120', 1, true)\n"
+    "  rm.notify('regextra', (good and 'ok' or 'bad') .. string.format(' item=0x%x equip=0x%x trait=0x%x recipe=0x%x', item and item.id or 0, equip and equip.id or 0, trait and trait.id or 0, recipe and recipe.id or 0))\n"
+    "end)\n"
+    "if not ok then rm.notify('regextra', 'error=' .. tostring(err)) end\n";
+
+static const char *LUA_REG_ARTS =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.style('arts:style', {name='ArtsTwo', base='valor', apply=false, kinds={7}, art_slots=2})\n"
+    "mhgu.weapon('arts:blade', {name='Arts Blade', kind=7, base_id=1, data_id=0x7f52, style='arts:style'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('arts:blade') end end)\n";
+
+static const char *LUA_REG_COMMANDS =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "rm.guest_write_u32(0x12010070, 0)\n"
+    "mhgu.style('cmd:style', {name='Cmd', base='guild', apply=false, kinds={7},\n"
+    "  commands={{id='x', buttons={'Pad X'}, handler=function(ctx)\n"
+    "    local n = rm.guest_read_u32(0x12010070) or 0\n"
+    "    rm.guest_write_u32(0x12010070, n + 1)\n"
+    "  end}}})\n"
+    "mhgu.weapon('cmd:blade', {name='Cmd Blade', kind=7, base_id=1, data_id=0x7f55, style='cmd:style'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('cmd:blade') end end)\n";
+
+static const char *LUA_REG_EXTRAS_BAD =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.equipment('extrasbad:helm', {name='Bad Helm', slots=9})\n"
+    "mhgu.finalize()\n";
+
+static const char *LUA_REG_ARTS_LIST =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.style('artlist:filter', {name='ArtFilter', base='valor', apply=false, kinds={7}, art_slots=2, arts={100, 200}})\n"
+    "mhgu.weapon('artlist:a', {name='Art A', kind=7, base_id=1, data_id=0x7f53, style='artlist:filter'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('artlist:a') end end)\n";
+
+static const char *LUA_REG_ARTS_ZERO =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.style('artzero:none', {name='ArtNone', base='valor', apply=false, kinds={7}, art_slots=0})\n"
+    "mhgu.weapon('artzero:b', {name='Art B', kind=7, base_id=1, data_id=0x7f54, style='artzero:none'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function() if not done then done = true; mhgu.equip('artzero:b') end end)\n";
+
+static const char *LUA_REG_ON_DAMAGE =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.style('ondmg:style', {name='OnDmg', base='guild', apply=false, kinds={7},\n"
+    "  on_damage=function(ctx, call)\n"
+    "    local raw = rm.call_arg(call, 2)\n"
+    "    rm.guest_write_u32(0x12010040, raw)\n"
+    "    rm.call_set_arg(call, 2, math.floor(raw / 2))\n"
+    "  end,\n"
+    "  on_settle=function(ctx, call) rm.guest_write_u32(0x12010044, 1) end})\n"
+    "mhgu.weapon('ondmg:blade', {name='OnDmg Blade', kind=7, base_id=1, data_id=0x7f51, style='ondmg:style'})\n"
+    "mhgu.finalize()\n"
+    "local done = false\n"
+    "rm.hook('game.hit', rm.BEFORE, 10, function()\n"
+    "  if not done then done = true; local ok, e = mhgu.equip('ondmg:blade'); rm.log('info', 'ondmg: equip='..tostring(ok)..' err='..tostring(e)) end\n"
     "end)\n";
 
 static const char *LUA_REG_META_READER =
@@ -2203,6 +2371,9 @@ static void test_mhgu_registry(void) {
     printf("\n== mhgu registration facade: namespaced weapon/style/setting + validation + fail-fast ==\n");
     setup_fake_player();
     g_notify_count = 0;
+    char apath[1500];
+    snprintf(apath, sizeof apath, "%s/registry-test/data/audio.json", g_mods);
+    remove(apath);
     const char *ids[] = {"registry-test", "registry-bad"};
     start(ids, 2);
     printf("registry: loaded=%d failed=%d err=%s notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
@@ -2213,6 +2384,14 @@ static void test_mhgu_registry(void) {
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "regtest"));
     CHECK(!strcmp(g_notice_text, "ok w=1 s=1 style=5 id=0x7f21 audio=1 sid=10"));
     CHECK(runtime_mods_error_count("registry-test") == 0);
+    char abuf[4096]; size_t an = 0;
+    FILE *af = fopen(apath, "rb");
+    if (af) { an = fread(abuf, 1, sizeof abuf - 1, af); fclose(af); }
+    abuf[an] = 0;
+    CHECK(af != NULL && an > 0);
+    CHECK(strstr(abuf, "\"target_arc\":\"nativeNX/arc/player/com/f/vo/15.arc\"") != NULL);
+    CHECK(strstr(abuf, "\"target\":\"sound/se/pl/vo/f15/wav/f15_00.mca\"") != NULL);
+    CHECK(strstr(abuf, "\"preserve_patterns\":[\"*.sbkr\",\"*.srqr\"]") != NULL);
     stop();
 }
 
@@ -2280,6 +2459,267 @@ static void test_mhgu_on_hit(void) {
     CHECK(runtime_mods_error_count("registry-onhit") == 0);
     stop();
     CHECK(LD16(0x12003018 + 6) == 1);  // equip managed patch restored on unload
+}
+
+static void hit_fake_setup(uint32_t attack, uint16_t num);
+static void hit_fake_damage(uint32_t target, uint32_t damage);
+static void hit_fake_apply(uint32_t target, uint32_t *out_result);
+
+static void test_mhgu_on_damage_settle(void) {
+    printf("\n== mhgu style settlement callbacks: on_damage halves game.hit.damage arg; on_settle fires after HP apply ==\n");
+    hit_fake_setup(0x12008400, 78);
+    ST32(0x12010040u, 0); ST32(0x12010044u, 0);
+    g_notify_count = 0;
+    const char *ids[] = {"registry-ondmg"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0x12008400, 0x12006000);  // BEFORE hook equips the custom weapon -> style active
+    CHECK(runtime_mods_error_count("registry-ondmg") == 0);
+    hit_fake_damage(0x12006000, 100);      // on_damage sees 100 -> sets 50; original accumulates 50
+    hit_fake_apply(0x12006000, NULL);      // settle applies 50, on_settle AFTER runs
+    printf("ondmg: raw=%u pending=%u hp=%u settle_marker=%u errors=%d\n", LD32(0x12010040u), LD32(0x1200D000u),
+           LD32(0x12007000u + 0x370u), LD32(0x12010044u), runtime_mods_error_count("registry-ondmg"));
+    CHECK(LD32(0x12010040u) == 100);
+    CHECK(LD32(0x1200D000u) == 0);
+    CHECK(LD32(0x12007000u + 0x370u) == 50);
+    CHECK(LD32(0x12010044u) == 1);
+    CHECK(runtime_mods_error_count("registry-ondmg") == 0);
+    stop();
+}
+
+static uint32_t hook_call_addr(uint32_t addr, uint32_t a0, uint32_t a1) {
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = a0; c.r[1] = a1; c.r[13] = 0x10000000u;
+    g_cur_cpu = &c;
+    runtime_mod_hook_enter(&c, addr);
+    g_cur_cpu = NULL;
+    return c.r[0];
+}
+
+static void test_instance_registry(void) {
+    printf("\n== P2.1 global instances: mhgu.give creates instances, cross-mod read, ownership checks, release/restart ==\n");
+    setup_fake_player();
+    ST32(0x12010050u, 0); ST32(0x12010054u, 0);
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *both[] = {"registry-instances", "registry-instance-reader"};
+    start(both, 2);
+    printf("instances: loaded=%d failed=%d ids=%u/%u notices=%d %s/%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           LD32(0x12010050u), LD32(0x12010054u), g_notify_count, g_notice_title, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(LD32(0x12010050u) == 1u && LD32(0x12010054u) == 2u);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "reginstread") && !strcmp(g_notice_text, "ok"));
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *alone[] = {"registry-instance-reader"};
+    start(alone, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && g_notify_count == 1 && !strcmp(g_notice_text, "empty"));
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    ST32(0x12010050u, 0); ST32(0x12010054u, 0);
+    const char *again[] = {"registry-instances"};
+    start(again, 1);
+    printf("instances restart: loaded=%d ids=%u/%u text=%s\n", runtime_mods_loaded_count(), LD32(0x12010050u), LD32(0x12010054u), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && !strcmp(g_notice_text, "ok"));
+    CHECK(LD32(0x12010050u) == 1u && LD32(0x12010054u) == 2u);  // IDs reset with the host instance table after shutdown
+    stop();
+}
+
+static void test_native_content_query(void) {
+    printf("\n== P2.1 native content catalog query: dlsym(rm_native_content_query_v1) reads Lua weapon metadata ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+#ifdef _WIN32
+    const char *lib = "native-content-mod.dll";
+#else
+    const char *lib = "native-content-mod.so";
+#endif
+    char extra[256];
+    snprintf(extra, sizeof extra, "kind = native\nnative = %s\n", lib);
+    mod("registry-native-meta", "", LUA_REG_NATIVE_META);
+    mod("registry-native-free", "", LUA_REG_NATIVE_FREE);
+    mod("registry-instances", "", LUA_REG_INSTANCES);
+    mod("registry-inst-free", "", LUA_REG_INST_FREE);
+    mod("registry-instance-reader", "", LUA_REG_INSTANCE_READER);
+    mod("native-content", extra, "");
+    const char *ids[] = {"registry-native-meta", "native-content"};
+    start(ids, 2);
+    printf("native-content: loaded=%d failed=%d err=%s notices=%d %s/%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), g_notify_count, g_notice_title, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "native-content") && !strcmp(g_notice_text, "ok"));
+    CHECK(runtime_mods_error_count("native-content") == 0);
+    stop();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *free_ids[] = {"registry-native-free"};
+    start(free_ids, 1);
+    printf("native claim release: loaded=%d failed=%d err=%s notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);  // 0x7f71 released on native-content unload
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "nativefree") && !strcmp(g_notice_text, "ok"));
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *ifree[] = {"registry-inst-free"};
+    start(ifree, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && g_notify_count == 1 && !strcmp(g_notice_title, "instfree") && !strcmp(g_notice_text, "empty"));
+    stop();
+}
+
+static void test_mhgu_trade_catalog(void) {
+    printf("\n== mhgu trade/obtain catalog: obtain summary in weapon meta, recipe target/materials/price meta, bad validation ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    char opath[1500];
+    snprintf(opath, sizeof opath, "%s/registry-trade/data/obtain.json", g_mods);
+    remove(opath);
+    const char *both[] = {"registry-trade", "registry-trade-reader"};
+    start(both, 2);
+    printf("trade: loaded=%d failed=%d notices=%d text=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), g_notify_count, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "regtrade"));
+    CHECK(strstr(g_notice_text, "ok w=true f=true s=true") != NULL);
+    char obuf[2048]; size_t on = 0; FILE *of = fopen(opath, "rb");
+    if (of) { on = fread(obuf, 1, sizeof obuf - 1, of); fclose(of); }
+    obuf[on] = 0;
+    printf("obtain.json: %s\n", on ? obuf : "(missing)");
+    CHECK(of != NULL && strstr(obuf, "\"piece_id\":32608") != NULL);  // 0x7f60
+    CHECK(strstr(obuf, "\"instances\":[{\"id\":1,\"level\":3}]") != NULL);  // obtain.box default instance in manifest
+    stop();
+    const char *bad[] = {"registry-trade-bad"};
+    start(bad, 1);
+    printf("trade bad: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "obtain.shop.price") != NULL);
+    stop();
+}
+
+static void test_mhgu_metadata_content_ids(void) {
+    printf("\n== mhgu P2.3 metadata catalog IDs: item/equipment/trait/monster/quest/map/recipe claim+meta, cross-mod read, conflict/release ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *both[] = {"registry-extras", "registry-extras-reader"};
+    start(both, 2);
+    printf("extras: loaded=%d failed=%d notices=%d text=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), g_notify_count, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "regextra"));
+    CHECK(strstr(g_notice_text, "ok item=0x7010 equip=0x7000 trait=0x7000 recipe=0x7011") != NULL);
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *dup[] = {"registry-extras", "registry-extras-dup"};
+    start(dup, 2);
+    printf("extras dup: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "item") != NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "0x7010") != NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "already claimed") != NULL);
+    stop();
+    const char *alone[] = {"registry-extras-dup"};
+    start(alone, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    stop();
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *bad[] = {"registry-extras-bad"};
+    start(bad, 1);
+    printf("extras bad: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "slots must be a number 0..3") != NULL);
+    stop();
+}
+
+static uint32_t hook_call3(uint32_t addr, uint32_t a0, uint32_t a1, uint32_t a2) {
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = a0; c.r[1] = a1; c.r[2] = a2; c.r[13] = 0x10000000u;
+    g_cur_cpu = &c;
+    runtime_mod_hook_enter(&c, addr);
+    g_cur_cpu = NULL;
+    return c.r[0];
+}
+
+static void test_mhgu_commands(void) {
+    printf("\n== mhgu style commands: Pad X edge triggers handler once per press via game.update tick ==\n");
+    hit_fake_setup(0x12008400, 78);
+    const char *ids[] = {"registry-command"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0x12008400, 0x12006000);  // equip cmd:blade -> style active
+    CHECK(LD32(0x12010070u) == 0u);
+    // advance two input snapshots: frame 1 no pad, frame 2 Pad X pressed (0x2002)
+    g_in_n = 0; runtime_mods_frame(0.016f);
+    g_in_n = 1; g_in_codes[0] = 0x2002; runtime_mods_frame(0.016f);
+    Cpu c; memset(&c, 0, sizeof c); c.r[13] = 0x10000000u;
+    g_cur_cpu = &c; runtime_mod_hook_enter(&c, 0x5DA8FCu); g_cur_cpu = NULL;  // game.update tick
+    printf("commands: after Pad X update marker=%u r0=%u errors=%d\n", LD32(0x12010070u), c.r[0], runtime_mods_error_count("registry-command"));
+    CHECK(LD32(0x12010070u) == 1u);
+    CHECK(c.r[0] == 100u);  // original game.update still ran
+    // release: next snapshot empty + next update -> no additional firing
+    g_in_n = 0; runtime_mods_frame(0.016f);
+    memset(&c, 0, sizeof c); c.r[13] = 0x10000000u;
+    g_cur_cpu = &c; runtime_mod_hook_enter(&c, 0x5DA8FCu); g_cur_cpu = NULL;
+    CHECK(LD32(0x12010070u) == 1u);
+    // scripted/control-file press (host_input_scripted_held) merges into the RM input snapshot: Pad X fires once more
+    g_in_n = 0; g_script_n = 1; g_script_codes[0] = 0x2002; runtime_mods_frame(0.016f);
+    memset(&c, 0, sizeof c); c.r[13] = 0x10000000u;
+    g_cur_cpu = &c; runtime_mod_hook_enter(&c, 0x5DA8FCu); g_cur_cpu = NULL;
+    CHECK(LD32(0x12010070u) == 2u);
+    g_script_n = 0; runtime_mods_frame(0.016f);
+    memset(&c, 0, sizeof c); c.r[13] = 0x10000000u;
+    g_cur_cpu = &c; runtime_mod_hook_enter(&c, 0x5DA8FCu); g_cur_cpu = NULL;
+    CHECK(LD32(0x12010070u) == 2u);
+    CHECK(runtime_mods_error_count("registry-command") == 0);
+    stop();
+}
+
+static void test_mhgu_arts_list(void) {
+    printf("\n== mhgu arts list: art_compatible allow-list (0x477848) + art_ready disabled for art_slots=0 (0x4A26C8) ==\n");
+    hit_fake_setup(0x12008400, 78);
+    ST32(0x12010060u, 0);
+    const char *ids[] = {"registry-artlist"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0x12008400, 0x12006000);  // equip artlist:a (style filter: arts {100,200}, art_slots=2)
+    uint32_t a100 = hook_call3(0x477848u, 0x12000000u, 7u, 100u);
+    uint32_t a200 = hook_call3(0x477848u, 0x12000000u, 7u, 200u);
+    uint32_t a150 = hook_call3(0x477848u, 0x12000000u, 7u, 150u);
+    uint32_t r2 = hook_call_addr(0x4A26C8u, 0x12000000u, 0u);
+    printf("arts list active(a): 100=%u 200=%u 150=%u ready=%u\n", a100, a200, a150, r2);
+    CHECK(a100 == 1u && a200 == 1u && a150 == 0u);
+    CHECK(r2 != 0u);  // art_slots=2: art_ready not overridden (original dispatch / r0 unchanged)
+    CHECK(runtime_mods_error_count("registry-artlist") == 0);
+    stop();
+    const char *zids[] = {"registry-artzero"};
+    start(zids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    hit_call(0, 0x12008400, 0x12006000);  // equip artzero:b (no arts list, art_slots=0)
+    uint32_t b100 = hook_call3(0x477848u, 0x12000000u, 7u, 100u);
+    uint32_t r0 = hook_call_addr(0x4A26C8u, 0x12000000u, 0u);
+    printf("arts zero active(b): 100=%u ready=%u errors=%d\n", b100, r0, runtime_mods_error_count("registry-artzero"));
+    CHECK(b100 != 1u);  // no arts list: compatibility not overridden
+    CHECK(r0 == 0u);         // art_slots=0 disables art_ready
+    CHECK(runtime_mods_error_count("registry-artzero") == 0);
+    stop();
+    CHECK(hook_call3(0x477848u, 0x12000000u, 7u, 100u) != 1u);  // hooks gone after unload
+    CHECK(hook_call_addr(0x4A26C8u, 0x12000000u, 0u) != 0u);
+}
+
+static void test_mhgu_art_capacity(void) {
+    printf("\n== mhgu art_slots: hooks GU art_capacity (0x4778AC) only while a style with art_slots is active ==\n");
+    hit_fake_setup(0x12008400, 78);
+    g_notify_count = 0;
+    const char *ids[] = {"registry-arts"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    uint32_t orig = hook_call_addr(0x4778ACu, 0x12000000u, 5u);
+    printf("art-capacity inactive: %u (original dispatch), ", orig);
+    CHECK(orig == 0xABCDu);
+    hit_call(0, 0x12008400, 0x12006000);  // equip -> style active
+    uint32_t now = hook_call_addr(0x4778ACu, 0x12000000u, 5u);
+    printf("active: %u (style art_slots=2), errors=%d\n", now, runtime_mods_error_count("registry-arts"));
+    CHECK(now == 2);
+    CHECK(runtime_mods_error_count("registry-arts") == 0);
+    stop();
+    uint32_t after = hook_call_addr(0x4778ACu, 0x12000000u, 5u);
+    CHECK(after != 2);  // hook removed / inactive after unload (no override)
 }
 
 static void test_mhgu_content_meta(void) {
@@ -3330,6 +3770,19 @@ int main(int argc, char **argv) {
     mod("registry-audio-bad", "", LUA_REG_AUDIO_BAD);
     mod("registry-onhit", "", LUA_REG_ON_HIT);
     mod("registry-meta-reader", "", LUA_REG_META_READER);
+    mod("registry-ondmg", "", LUA_REG_ON_DAMAGE);
+    mod("registry-arts", "", LUA_REG_ARTS);
+    mod("registry-artlist", "", LUA_REG_ARTS_LIST);
+    mod("registry-artzero", "", LUA_REG_ARTS_ZERO);
+    mod("registry-command", "", LUA_REG_COMMANDS);
+    mod("registry-extras", "", LUA_REG_EXTRAS);
+    mod("registry-extras-dup", "", LUA_REG_EXTRAS_DUP);
+    mod("registry-extras-reader", "", LUA_REG_EXTRAS_READER);
+    mod("registry-extras-bad", "", LUA_REG_EXTRAS_BAD);
+    mod("registry-trade", "", LUA_REG_TRADE);
+    mod("registry-trade-bad", "", LUA_REG_TRADE_BAD);
+    mod("registry-trade-reader", "", LUA_REG_TRADE_READER);
+    mod("registry-native-meta", "", LUA_REG_NATIVE_META);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
     mod("net-test", "", LUA_NET);
@@ -3374,6 +3827,57 @@ int main(int argc, char **argv) {
     put_file("registry-meta-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-meta-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-meta-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-ondmg/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-ondmg/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-ondmg/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-arts/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-arts/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-arts/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-artlist/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-artlist/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-artlist/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-artzero/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-artzero/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-artzero/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-command/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-command/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-command/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-extras/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-extras/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-extras/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-extras-dup/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-extras-dup/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-extras-dup/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-extras-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-extras-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-extras-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-extras-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-extras-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-extras-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-trade/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-trade/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-trade/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-trade-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-trade-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-trade-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-trade-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-trade-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-trade-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-native-meta/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-native-meta/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-native-meta/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-native-free/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-native-free/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-native-free/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-instances/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-instances/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-instances/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-inst-free/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-inst-free/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-inst-free/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-instance-reader/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-instance-reader/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-instance-reader/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_bytes("p4-ui/data/hello.txt", (const unsigned char *)"hello-asset", 11);
     put_bytes("p4-ui/icon.png", PNG_1X1_RED, (int)sizeof PNG_1X1_RED);
     mod("guest-alloc", "", LUA_GUEST_ALLOC);
@@ -3417,6 +3921,14 @@ int main(int argc, char **argv) {
     test_mhgu_audio_pack();
     test_mhgu_on_hit();
     test_mhgu_content_meta();
+    test_mhgu_on_damage_settle();
+    test_mhgu_art_capacity();
+    test_mhgu_arts_list();
+    test_mhgu_commands();
+    test_mhgu_metadata_content_ids();
+    test_mhgu_trade_catalog();
+    test_native_content_query();
+    test_instance_registry();
     test_model_points();
     test_nvn_draw_api();
     test_icon_hook();

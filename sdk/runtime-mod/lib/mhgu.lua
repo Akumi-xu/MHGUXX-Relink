@@ -43,6 +43,11 @@ local KINDS = {
     audio = { required = { "target_arc", "slots" } },
 }
 local registry = Registry.new({ kinds = KINDS, log = function(level, msg) rm.log(level, "mhgu: " .. msg) end })
+-- P2.3 content catalog IDs: metadata kinds with global numeric IDs + cross-mod content_meta (auto range 0x7000..0x7fff;
+-- explicit content_id 0x100..0xffff). `trait`/`effect` share the trait namespace.
+local METADATA_ID_KIND = { item = "item", equipment = "equipment", effect = "trait", trait = "trait",
+    monster = "monster", quest = "quest", map = "map", recipe = "recipe" }
+local METADATA_AUTO_RANGE = { 0x7000, 0x7fff }
 M.registry = registry
 
 local finalized = false
@@ -50,6 +55,7 @@ local pending = { styles = {}, weapons = {}, settings = {}, huds = {}, extras = 
 local style_by_id, weapon_by_piece, weapon_by_id = {}, {}, {}
 local hooks_installed = false
 local frame_hook, hit_hook
+local damage_hook, settle_hook, art_capacity_hook, art_compat_hook, art_ready_hook
 local state = { frame = 0, active_style = nil, active_weapon = nil, active_rec = nil, active_patch = nil, saved_style = nil }
 
 --------------------------------------------------------------------------------------------------------------------
@@ -212,6 +218,7 @@ local STYLE_FIELDS = {
     name = true, description = true, manual = true, base = true, apply = true, kinds = true, weapons = true,
     art_slots = true, arts = true, gauge = true, commands = true, on_frame = true, on_hit = true, on_equip = true,
     on_unequip = true, rules = true, notes = true, locale = true, custom = true, label = true, style_id = true,
+    on_damage = true, on_settle = true,
 }
 local WEAPON_FIELDS = {
     name = true, description = true, kind = true, class = true, base_id = true, base_kind = true, data_id = true,
@@ -225,6 +232,17 @@ local SETTING_FIELDS = {
     step = true, choices = true, fn = true, label_key = true, help_key = true,
 }
 local HUD_FIELDS = { label = true, x = true, y = true, w = true, h = true, draw = true, visible = true }
+
+local function check_materials(entry, list, what)
+    if not is_table(list) then perr("%s: %s must be an array of {item,qty}", entry.id, what); return end
+    for i, m in ipairs(list) do
+        if not is_table(m) then perr("%s: %s[%d] must be a table", entry.id, what, i)
+        else
+            if m.item == nil or (not is_str(m.item) and not is_num(m.item)) then perr("%s: %s[%d].item must be a namespaced id or numeric item id", entry.id, what, i) end
+            if m.qty ~= nil and (not is_num(m.qty) or m.qty < 1) then perr("%s: %s[%d].qty must be >= 1", entry.id, what, i) end
+        end
+    end
+end
 
 local function validate_style(entry)
     local def = entry.def
@@ -283,9 +301,20 @@ local function validate_style(entry)
         end
     end
     if def.art_slots ~= nil then
-        if not is_num(def.art_slots) or def.art_slots < 0 or def.art_slots > 3 then perr("%s: art_slots must be 0..3", entry.id) end
+        if not is_num(def.art_slots) or def.art_slots < 0 or def.art_slots > 3 then perr("%s: art_slots must be 0..3", entry.id)
+        else entry.values.want_art_slots = math.floor(def.art_slots) end
     end
-    if def.arts ~= nil and not is_table(def.arts) then perr("%s: arts must be a table", entry.id) end
+    if def.arts ~= nil then
+        if not is_table(def.arts) then perr("%s: arts must be an array of Hunter Art IDs", entry.id)
+        else
+            entry.values.arts = {}
+            for i, a in ipairs(def.arts) do
+                if not is_num(a) or a < 0 or a > 65535 then
+                    perr("%s: arts[%d] must be a numeric Hunter Art ID 0..65535", entry.id, i)
+                else entry.values.arts[#entry.values.arts + 1] = math.floor(a) end
+            end
+        end
+    end
     if def.gauge ~= nil then
         local g = def.gauge
         if not is_table(g) then perr("%s: gauge must be a table", entry.id)
@@ -312,7 +341,7 @@ local function validate_style(entry)
             end
         end
     end
-    for _, f in ipairs({ "on_frame", "on_hit", "on_equip", "on_unequip" }) do
+    for _, f in ipairs({ "on_frame", "on_hit", "on_equip", "on_unequip", "on_damage", "on_settle" }) do
         if def[f] ~= nil and not is_fn(def[f]) then perr("%s: %s must be a function", entry.id, f) end
     end
 end
@@ -391,6 +420,18 @@ local function validate_weapon(entry)
                 local lv = def.obtain.box.level
                 if lv ~= nil and (not is_num(lv) or lv < 1 or lv > 32) then perr("%s: obtain.box.level must be 1..32", entry.id) end
             end
+            if is_table(def.obtain.shop) then
+                for _, k in ipairs({ "price", "rank", "stock" }) do
+                    local v = def.obtain.shop[k]
+                    if v ~= nil and (not is_num(v) or v < 0) then perr("%s: obtain.shop.%s must be >= 0", entry.id, k) end
+                end
+            end
+            if is_table(def.obtain.forge) then
+                if def.obtain.forge.materials ~= nil then check_materials(entry, def.obtain.forge.materials, "obtain.forge.materials") end
+                if def.obtain.forge.price ~= nil and (not is_num(def.obtain.forge.price) or def.obtain.forge.price < 0) then
+                    perr("%s: obtain.forge.price must be >= 0", entry.id)
+                end
+            end
         end
     end
     if def.hooks ~= nil then
@@ -427,13 +468,40 @@ local function validate_hud(entry)
     end
 end
 
+local META_NUM = { base_id = { 0, 65535 }, rarity = { 0, 10 }, price = { 0, 99999999 }, slots = { 0, 3 },
+    level = { 0, 32 }, defense = { 0, 9999 }, attack = { 0, 9999 }, duration = { 0, 999999 }, count = { 1, 9999 },
+    grade = { 0, 10 }, rank = { 0, 10 }, stack = { 1, 9999 } }
+local META_STR = { category = true, slot = true, kind = true, size = true }
+local function validate_meta_fields(entry, def)
+    for k, r in pairs(META_NUM) do
+        if def[k] ~= nil then
+            if not is_num(def[k]) or def[k] < r[1] or def[k] > r[2] then
+                perr("%s: %s must be a number %d..%d", entry.id, k, r[1], r[2])
+            end
+        end
+    end
+    for k in pairs(META_STR) do
+        if def[k] ~= nil and not is_str(def[k]) then perr("%s: %s must be a string", entry.id, k) end
+    end
+end
+
 local function validate_extras(entry)
     local def = entry.def
+    if METADATA_ID_KIND[entry.kind] then validate_meta_fields(entry, def) end
+    if METADATA_ID_KIND[entry.kind] and def.content_id ~= nil then
+        if not is_num(def.content_id) or def.content_id < 0x100 or def.content_id > 0xffff then
+            perr("%s: content_id must be 0x100..0xffff (0..255 are GU native IDs)", entry.id)
+        else entry.values.want_content_id = math.floor(def.content_id) end
+    end
     if entry.kind == "recipe" then
         if type(def.kind) ~= "string" then perr("%s: recipe.kind must be 'shop'|'forge'|'upgrade'|'derive'", entry.id) end
         if not ({ shop = true, forge = true, upgrade = true, derive = true })[def.kind] then
             perr("%s: recipe.kind must be 'shop'|'forge'|'upgrade'|'derive'", entry.id)
         end
+        if def.target ~= nil and not is_str(def.target) then perr("%s: recipe.target must be a namespaced content id", entry.id) end
+        if def.item ~= nil and not is_str(def.item) and not is_num(def.item) then perr("%s: recipe.item must be a namespaced id or numeric item id", entry.id) end
+        if def.price ~= nil and (not is_num(def.price) or def.price < 0) then perr("%s: recipe.price must be >= 0", entry.id) end
+        if def.materials ~= nil then check_materials(entry, def.materials, "recipe.materials") end
     elseif entry.kind == "command" then
         if not is_fn(def.handler) then perr("%s: command.handler must be a function", entry.id) end
         if def.buttons ~= nil and (not is_table(def.buttons) or #def.buttons == 0) then perr("%s: command.buttons must be a non-empty array", entry.id) end
@@ -745,6 +813,74 @@ local function json_str(s)
     s = tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "")
     return '"' .. s .. '"'
 end
+local function materials_json(list)
+    if not is_table(list) then return nil end
+    local out = {}
+    for _, m in ipairs(list) do
+        if is_table(m) then
+            local item = m.item
+            local its = is_num(item) and tostring(math.floor(item)) or json_str(item)
+            local qty = is_num(m.qty) and math.floor(m.qty) or 1
+            out[#out + 1] = string.format('{"item":%s,"qty":%d}', its, qty)
+        end
+    end
+    return "[" .. table.concat(out, ",") .. "]"
+end
+local function obtain_json(ob)
+    if not is_table(ob) then return "null" end
+    local parts = {}
+    local function add(k, v) parts[#parts + 1] = json_str(k) .. ":" .. v end
+    if ob.box then
+        local lv = 1
+        if is_table(ob.box) and ob.box.level then lv = math.floor(ob.box.level) end
+        add("box", string.format('{"level":%d}', lv))
+    end
+    if ob.shop then
+        if is_table(ob.shop) then
+            local sp = {}
+            for _, k in ipairs({ "price", "rank", "stock" }) do
+                if is_num(ob.shop[k]) then sp[#sp + 1] = string.format('"%s":%d', k, math.floor(ob.shop[k])) end
+            end
+            add("shop", "{" .. table.concat(sp, ",") .. "}")
+        else add("shop", "true") end
+    end
+    if ob.forge then
+        if is_table(ob.forge) then
+            local fp = {}
+            local ms = materials_json(ob.forge.materials)
+            if ms then fp[#fp + 1] = '"materials":' .. ms end
+            if is_num(ob.forge.price) then fp[#fp + 1] = string.format('"price":%d', math.floor(ob.forge.price)) end
+            add("forge", "{" .. table.concat(fp, ",") .. "}")
+        else add("forge", "true") end
+    end
+    if ob.upgrade ~= nil then add("upgrade", is_table(ob.upgrade) and "{}" or "true") end
+    if ob.derive ~= nil then add("derive", is_table(ob.derive) and "{}" or "true") end
+    if is_str(ob.notes) then add("notes", json_str(ob.notes)) end
+    return "{" .. table.concat(parts, ",") .. "}"
+end
+-- P2.3: allocate/claim global numeric IDs for metadata content kinds (item/equipment/trait/effect/monster/quest/map/recipe).
+local function apply_metadata()
+    for _, entry in ipairs(pending.extras) do
+        local idk = METADATA_ID_KIND[entry.kind]
+        if idk then
+            local want = entry.values.want_content_id
+            if host_ids then
+                if want ~= nil then
+                    local ok, err = claim_id(idk, want)
+                    if not ok then error(string.format("%s: content_id 0x%x: %s", entry.id, want, tostring(err)), 0) end
+                    entry.values.content_id = want
+                else
+                    local id, err = alloc_id(idk, METADATA_AUTO_RANGE[1], METADATA_AUTO_RANGE[2])
+                    if not id then error(string.format("%s: cannot allocate %s id: %s", entry.id, idk, tostring(err)), 0) end
+                    entry.values.content_id = id
+                end
+            else
+                entry.values.content_id = registry:alloc_numeric(idk, METADATA_AUTO_RANGE[1], METADATA_AUTO_RANGE[2], want)
+            end
+        end
+    end
+end
+
 -- P2 global content metadata (host store): attach a JSON descriptor to each claimed weapon piece ID so other mods /
 -- native or trade/UI registries can enumerate them without sharing Lua states. rm.content_list("weapon_piece") returns
 -- { {id, owner, meta}, ... }; rm.content_meta_get(kind,id) returns the JSON + owner mod id.
@@ -757,11 +893,19 @@ local function export_content_meta()
             local ob = entry.def.obtain
             local box_lv = 1
             if is_table(ob) and is_table(ob.box) and ob.box.level then box_lv = math.floor(ob.box.level) end
+            -- P2.1: obtain.box weapons get one default global instance (level = box level) so the instance table and the
+            -- save-obtain manifest describe the same equipment; more instances can be added with mhgu.give().
+            local inst = nil
+            if is_table(ob) and ob.box and type(rm.instance_create) == "function" then
+                local iid = rm.instance_create("weapon_piece", v.piece_id, box_lv, string.format('{"weapon":%s,"level":%d,"source":"obtain.box"}', json_str(entry.id), box_lv))
+                if iid then inst = string.format('{"id":%d,"level":%d}', iid, box_lv) end
+            end
             local meta = string.format(
-                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"icon_slot":%s,"style":%s,"obtain_box":%s,"box_level":%d}',
+                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"icon_slot":%s,"style":%s,"obtain_box":%s,"box_level":%d,"obtain":%s,"instance":%s}',
                 json_str(entry.id), json_str(text(entry.def.name)), v.piece_id, v.kind, v.base_id,
                 v.icon_slot and tostring(v.icon_slot) or "null",
-                s and json_str(s.id) or "null", (is_table(ob) and ob.box) and "true" or "false", box_lv)
+                s and json_str(s.id) or "null", (is_table(ob) and ob.box) and "true" or "false", box_lv,
+                obtain_json(ob), inst or "null")
             local ok, err = rm.content_meta("weapon_piece", v.piece_id, meta)
             if ok then
                 rm.log("info", string.format("mhgu: content meta set for weapon_piece 0x%x", v.piece_id))
@@ -796,6 +940,82 @@ local function export_content_meta()
             end
         end
     end
+    for _, entry in ipairs(pending.extras) do
+        local idk = METADATA_ID_KIND[entry.kind]
+        local cid = entry.values.content_id
+        if idk and cid and type(rm.content_meta) == "function" then
+            local name = entry.def.name and text(entry.def.name) or entry.id
+            local extra = ""
+            if entry.kind == "recipe" then
+                if is_str(entry.def.kind) then extra = extra .. string.format(',"recipe_kind":%s', json_str(entry.def.kind)) end
+                if is_str(entry.def.item) then extra = extra .. string.format(',"item":%s', json_str(entry.def.item))
+                elseif is_num(entry.def.item) then extra = extra .. string.format(',"item":%d', math.floor(entry.def.item)) end
+                if is_str(entry.def.target) then extra = extra .. string.format(',"target":%s', json_str(entry.def.target)) end
+                local ms = materials_json(entry.def.materials)
+                if ms then extra = extra .. ',"materials":' .. ms end
+            end
+            -- P2.3 catalog fields (validated in validate_meta_fields): copy scalar metadata so trade/UI/other mods can read it.
+            for k in pairs(META_NUM) do
+                local v = entry.def[k]
+                if v ~= nil and is_num(v) then extra = extra .. string.format(',"%s":%d', k, math.floor(v)) end
+            end
+            for k in pairs(META_STR) do
+                local v = entry.def[k]
+                if v ~= nil and is_str(v) then extra = extra .. string.format(',"%s":%s', k, json_str(v)) end
+            end
+            local meta = string.format('{"id":%s,"name":%s,"kind":%s,"content_id":%d%s}',
+                json_str(entry.id), json_str(name), json_str(entry.kind), cid, extra)
+            local ok, err = rm.content_meta(idk, cid, meta)
+            if ok then
+                rm.log("info", string.format("mhgu: content meta set for %s 0x%x (entry %s)", idk, cid, entry.id))
+            else
+                rm.log("error", "mhgu: content meta failed for " .. entry.id .. ": " .. tostring(err))
+            end
+        end
+    end
+end
+
+-- P2.4: export each audio/voice pack manifest to the mod data store (<runtime_mods>/<id>/data/audio.json) so the
+-- offline builder (tools/audio_pack.py) can validate WAV slots and deterministically package a prebuilt ARC overlay;
+-- Runtime Mods itself does not encode MCA/ARC.
+local function export_audio_manifest()
+    if type(rm.data_write) ~= "function" then return end
+    for _, entry in ipairs(pending.extras) do
+        if entry.kind == "audio" then
+            local def = entry.def
+            local slots = {}
+            for _, s in ipairs(def.slots or {}) do
+                local parts = {
+                    '"id":' .. json_str(s.id),
+                    '"file":' .. json_str(s.file or (tostring(s.id) .. ".wav")),
+                    '"target":' .. json_str(s.target),
+                }
+                local gain = s.gain_factor or s.gain
+                if gain then parts[#parts + 1] = string.format('"gain_factor":%s', tostring(gain)) end
+                if s.reverb_tail_ms then parts[#parts + 1] = string.format('"reverb_tail_ms":%s', tostring(s.reverb_tail_ms)) end
+                slots[#slots + 1] = "{" .. table.concat(parts, ",") .. "}"
+            end
+            local function arr(list)
+                local out = {}
+                for _, v in ipairs(list or {}) do out[#out + 1] = json_str(v) end
+                return "[" .. table.concat(out, ",") .. "]"
+            end
+            local spec = def.audio_spec or { sample_rate = 48000, channels = 1, bit_depth = 16 }
+            local mf = tostring(def.mod_folder or entry.id):gsub("[^%w_%-%.]", "_")
+            local row = string.format(
+                '{"id":%s,"name":%s,"target_arc":%s,"mod_folder":%s,"slots":[%s],"preserve":%s,"preserve_patterns":%s,' ..
+                '"audio_spec":{"sample_rate":%s,"channels":%s,"bit_depth":%s},"gain_authority":"gain_factor",' ..
+                '"target_peak_ceiling_dbfs":-1.0}',
+                json_str(entry.id), json_str(text(def.name or entry.id)), json_str(def.target_arc),
+                json_str(mf),
+                table.concat(slots, ","), arr(def.preserve), arr(def.preserve_patterns),
+                tostring(math.floor(spec.sample_rate or 48000)), tostring(math.floor(spec.channels or 1)),
+                tostring(math.floor(spec.bit_depth or 16)))
+            local ok, err = rm.data_write("audio.json", "[" .. row .. "]\n")
+            if ok then rm.log("info", "mhgu: wrote audio manifest to data/audio.json (entry " .. entry.id .. ")")
+            else rm.log("error", "mhgu: audio manifest write failed: " .. tostring(err)) end
+        end
+    end
 end
 
 local function export_obtain_manifest()
@@ -807,10 +1027,19 @@ local function export_obtain_manifest()
             local level = 1
             if is_table(ob.box) and ob.box.level then level = math.floor(ob.box.level) end
             local v = entry.values
+            local inst = nil
+            if type(rm.instance_list) == "function" then
+                for _, row in ipairs(rm.instance_list("weapon_piece")) do
+                    if row.content_id == v.piece_id then
+                        inst = string.format('{"id":%d,"level":%d}', row.id, row.level)
+                        break
+                    end
+                end
+            end
             rows[#rows + 1] = string.format(
-                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"level":%d,"icon_slot":%s}',
+                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"level":%d,"icon_slot":%s,"instances":[%s]}',
                 json_str(entry.id), json_str(text(entry.def.name)), v.piece_id, v.kind, v.base_id, level,
-                v.icon_slot and tostring(v.icon_slot) or "null")
+                v.icon_slot and tostring(v.icon_slot) or "null", inst or "")
         end
     end
     if #rows == 0 then return end
@@ -847,6 +1076,69 @@ local function install_runtime_hooks()
                 local p = content.local_player()
                 pcall_cb(s.id .. ".on_hit", s.def.on_hit, make_ctx(p, state.active_weapon, s), call)
             end
+        end)
+    end
+    -- P2.2 settlement hooks: on_damage runs BEFORE game.hit.damage (args: enemy, part, damage, kind; modify arg 2 before
+    -- the game accumulates it); on_settle runs AFTER game.hit.settle (HP already applied; inspect rm.hit_context()).
+    local any_damage, any_settle = false, false
+    for _, s in ipairs(pending.styles) do
+        if s.def.on_damage then any_damage = true end
+        if s.def.on_settle then any_settle = true end
+    end
+    if any_damage then
+        damage_hook, _ = rm.hook("game.hit.damage", rm.BEFORE, 0, function(call)
+            local s = state.active_style
+            if s and s.def.on_damage then
+                local p = content.local_player()
+                pcall_cb(s.id .. ".on_damage", s.def.on_damage, make_ctx(p, state.active_weapon, s), call)
+            end
+        end)
+    end
+    if any_settle then
+        settle_hook, _ = rm.hook("game.hit.settle", rm.AFTER, 0, function(call)
+            local s = state.active_style
+            if s and s.def.on_settle then
+                local p = content.local_player()
+                pcall_cb(s.id .. ".on_settle", s.def.on_settle, make_ctx(p, state.active_weapon, s), call)
+            end
+        end)
+    end
+    -- P2.2: art capacity. GU's art_capacity(manager, style) (text offset 0x2778AC, absolute 0x4778AC; same function
+    -- super-wzk hooks for its StyleRegistry) decides how many Hunter Art slots the current loadout exposes. When a
+    -- registered style with explicit art_slots is active, return its value (0..3); otherwise leave the original result.
+    local any_arts = false
+    for _, s in ipairs(pending.styles) do if s.def.art_slots ~= nil then any_arts = true end end
+    if any_arts then
+        art_capacity_hook, _ = rm.hook(0x4778AC, rm.AFTER, 0, function(call)
+            local s = state.active_style
+            if s and s.def.art_slots ~= nil then rm.call_set_result(call, math.floor(s.def.art_slots)) end
+        end)
+    end
+    -- P2.2 arts list application: GU art_compatible(manager, weapon, art) (offset 0x277848, abs 0x477848) -> nonzero if
+    -- the Hunter Art can be equipped. When the active style declares `arts = {id,...}`, only those art IDs are compatible.
+    -- GU art_ready(actor, slot) (offset 0x2a26c8, abs 0x4a26c8) -> nonzero if the slot is usable; art_slots=0 disables it.
+    local any_art_list, any_zero = false, false
+    for _, s in ipairs(pending.styles) do
+        local v = s.values
+        if v.arts and #v.arts > 0 then any_art_list = true end
+        if v.want_art_slots == 0 then any_zero = true end
+    end
+    if any_art_list then
+        art_compat_hook, _ = rm.hook(0x477848, rm.AFTER, 0, function(call)
+            local s = state.active_style
+            local list = s and s.values.arts
+            if list and #list > 0 then
+                local art = rm.call_arg(call, 2)
+                local ok = false
+                for _, a in ipairs(list) do if a == art then ok = true; break end end
+                rm.call_set_result(call, ok and 1 or 0)
+            end
+        end)
+    end
+    if any_zero then
+        art_ready_hook, _ = rm.hook(0x4A26C8, rm.AFTER, 0, function(call)
+            local s = state.active_style
+            if s and s.def.art_slots == 0 then rm.call_set_result(call, 0) end
         end)
     end
 end
@@ -904,14 +1196,38 @@ function M.finalize()
     run("apply-weapons", apply_weapons)
     run("apply-settings", apply_settings)
     run("apply-huds", apply_huds)
+    run("apply-metadata", apply_metadata)
     run("export-content-meta", export_content_meta)
     run("export-obtain", export_obtain_manifest)
+    run("export-audio", export_audio_manifest)
     run("install-hooks", install_runtime_hooks)
     registry:run_ready()
     finalized = true
     rm.log("info", string.format("mhgu: finalized: %d weapon(s), %d style(s), %d setting(s), %d hud(s), %d metadata entries",
         #pending.weapons, #pending.styles, #pending.settings, #pending.huds, #pending.extras))
     return M
+end
+
+-- P2.1 equipment/content instances: give(weapon_id, {level=1..32, meta=json}) creates a host global instance bound to the
+-- weapon's piece ID (catalog metadata must already be exported, i.e. after finalize) and returns its instance id. Instances
+-- are visible to other mods via rm.instance_list("weapon_piece") and released automatically when this mod unloads.
+function M.give(weapon_id, opts)
+    if not finalized then return nil, "mhgu.give: call mhgu.finalize() first" end
+    local e = weapon_by_id[weapon_id]
+    if not e or not e.values.piece_id then return nil, "mhgu.give: unknown weapon '" .. tostring(weapon_id) .. "'" end
+    if type(rm.instance_create) ~= "function" then return nil, "mhgu.give: host has no instance registry" end
+    opts = is_table(opts) and opts or {}
+    local level = opts.level or 1
+    if not is_num(level) or level < 0 or level > 32 then return nil, "mhgu.give: level must be 0..32" end
+    local meta = opts.meta
+    if meta == nil then
+        meta = string.format('{"weapon":%s,"level":%d}', json_str(weapon_id), math.floor(level))
+    elseif not is_str(meta) then
+        return nil, "mhgu.give: meta must be a JSON string"
+    end
+    local id, err = rm.instance_create("weapon_piece", e.values.piece_id, math.floor(level), meta)
+    if not id then return nil, err end
+    return id
 end
 
 function M.is_finalized() return finalized end

@@ -1,0 +1,30 @@
+[11:07:08.571] [rm:onhit-real] mhgu: style onhitreal:valor activated on weapon onhitreal:blade (metadata/hooks only; base style unchanged)
+[11:07:09.708] [rm:onhit-real] mhgu: style onhitreal:valor deactivated (base style unchanged restored)
+[11:07:10.477] [rm:onhit-real] mhgu: style onhitreal:valor activated on weapon onhitreal:blade (metadata/hooks only; base style unchanged)
+[11:07:10.780] [dummy] holding 0c2719c0: scale 1.1110 1.1110 1.1110
+[11:07:14.455] [dummy] fixed at -347.1 -22.8 -1012.5, hunter at -529.6 -22.8 -930.8
+[11:07:17.072] [rm:onhit-real] onhitreal: on_damage raw=25 -> 12 part=1 kind=1
+[11:07:17.072] [dummy] hit: part 1, damage 12, kind 1, update 442, 63036475.3 ms, aim 0.00, scale 1.111
+[11:07:17.072] [rm:onhit-real] onhitreal: on_hit result=0
+[11:07:17.087] [rm:onhit-real] onhitreal: on_settle hp_before=2204 hp_after=2203 loss=1
+[11:07:18.338] [plcoll] hit: attack 0c0f6e00 open 10.00
+[11:07:18.338] [rm:onhit-real] onhitreal: on_damage raw=39 -> 19 part=3 kind=1
+[11:07:18.338] [dummy] hit: part 3, damage 19, kind 1, update 518, 63037742.1 ms, aim 0.00, scale 1.111
+[11:07:18.338] [rm:onhit-real] onhitreal: on_hit result=0
+[11:07:18.338] [plcoll] after: +38 0001001a parts 0 0 0 1 0 0 0 0 react 1 yaw 20776 em -347 -1013 pl -579 -974
+[11:07:18.354] [rm:onhit-real] onhitreal: on_settle hp_before=2203 hp_after=2202 loss=1
+[11:07:20.555] [rm:onhit-real] onhitreal: on_damage raw=25 -> 12 part=1 kind=1
+[11:07:20.555] [dummy] hit: part 1, damage 12, kind 1, update 651, 63039958.7 ms, aim 0.00, scale 1.111
+[11:07:20.555] [rm:onhit-real] onhitreal: on_hit result=0
+[11:07:20.571] [rm:onhit-real] onhitreal: on_settle hp_before=2202 hp_after=2201 loss=1
+[11:07:22.372] [plcoll] hit: attack 0c0f6e00 open 10.00
+[11:07:22.372] [rm:onhit-real] onhitreal: on_damage raw=39 -> 19 part=3 kind=1
+[11:07:22.372] [dummy] hit: part 3, damage 19, kind 1, update 760, 63041775.6 ms, aim 0.00, scale 1.111
+[11:07:22.372] [rm:onhit-real] onhitreal: on_hit result=0
+[11:07:22.372] [plcoll] after: +38 0001001a parts 0 0 0 1 0 0 0 0 react 1 yaw 20776 em -347 -1013 pl -585 -985
+[11:07:22.387] [rm:onhit-real] onhitreal: on_settle hp_before=2201 hp_after=2200 loss=1
+[11:07:23.922] [rm:onhit-real] onhitreal: on_damage raw=5 -> 2 part=3 kind=0
+[11:07:23.922] [dummy] hit: part 3, damage 2, kind 0, update 853, 63043325.5 ms, aim 0.00, scale 1.111
+[11:07:23.922] [rm:onhit-real] onhitreal: on_hit result=1
+[11:07:23.938] [rm:onhit-real] onhitreal: on_settle hp_before=2200 hp_after=2199 loss=1
+[11:07:24.039] [rm:onhit-real] onhitreal: on_damage raw=25 -> 12 part=1 kind=1

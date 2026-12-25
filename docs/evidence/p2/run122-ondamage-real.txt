@@ -1,0 +1,25 @@
+[09:33:18.498] [rm:onhit-real] mhgu: style onhitreal:valor activated on weapon onhitreal:blade (record=0x199b210c base style 0 -> 5)
+[09:33:19.637] [rm:onhit-real] mhgu: style onhitreal:valor deactivated (base style 5 restored)
+[09:33:20.439] [rm:onhit-real] mhgu: style onhitreal:valor activated on weapon onhitreal:blade (record=0x199b210c base style 0 -> 5)
+[09:33:20.949] [dummy] summoned the large monster 240 cm in front of the hunter, zone 4 (hunter 0c1137d0)
+[09:33:27.161] [control] X 6 at frame 1688
+[09:33:29.175] [control] X 6 at frame 1809
+[09:33:30.186] [rm:onhit-real] onhitreal: on_damage raw=11 -> 5 part=3 kind=1
+[09:33:30.186] [rm:onhit-real] onhitreal: on_hit result=0
+[09:33:30.201] [rm:onhit-real] onhitreal: on_settle hp_before=nil hp_after=nil loss=nil
+[09:33:30.419] [dummy] keephp: HP 2199/2204, runs it 1, hate 120 0 0 0 pal 1586 1380 0 0
+[09:33:30.936] [dummy] keephp: HP 2199/2204, runs it 1, hate 280 0 0 0 pal 1682 1444 0 0
+[09:33:31.190] [control] X 6 at frame 1930
+[09:33:31.452] [dummy] keephp: HP 2199/2204, runs it 1, hate 430 0 0 0 pal 1772 1504 0 0
+[09:33:31.969] [dummy] keephp: HP 2199/2204, runs it 1, hate 590 0 0 0 pal 1608 1318 0 0
+[09:33:32.469] [dummy] keephp: HP 2199/2204, runs it 1, hate 740 0 0 0 pal 918 628 0 0
+[09:33:32.986] [dummy] keephp: HP 2199/2204, runs it 1, hate 890 0 0 0 pal 228 0 0 0
+[09:33:33.206] [control] X 6 at frame 2051
+[09:33:33.502] [dummy] keephp: HP 2199/2204, runs it 1, hate 1050 0 0 0 pal 0 0 0 0
+[09:33:34.002] [dummy] keephp: HP 2199/2204, runs it 1, hate 1200 0 0 0 pal 0 0 0 0
+[09:33:34.519] [dummy] keephp: HP 2199/2204, runs it 1, hate 1350 0 0 0 pal 0 0 0 0
+[09:33:35.036] [dummy] keephp: HP 2199/2204, runs it 1, hate 1510 0 0 0 pal 42 28 0 0
+[09:33:35.536] [dummy] keephp: HP 2199/2204, runs it 1, hate 1660 0 0 0 pal 132 88 0 0
+[09:33:36.053] [dummy] keephp: HP 2199/2204, runs it 1, hate 1810 0 0 0 pal 222 148 0 0
+[09:33:36.569] [dummy] keephp: HP 2199/2204, runs it 1, hate 1770 0 0 0 pal 318 212 0 0
+[09:33:37.070] [dummy] keephp: HP 2199/2204, runs it 1, hate 1320 0 0 0 pal 408 272 0 0
