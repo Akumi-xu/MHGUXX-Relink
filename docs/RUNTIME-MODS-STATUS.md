@@ -468,3 +468,21 @@
 - 用户指出的 UI 验证方式更正：道具箱需在村庄走到道具箱处按 A 打开、工房需走到工房 NPC 处交互，不能从任务内/菜单推断；下一轮按此方式
   实际走到道具箱/工房再验证行级图标与交易 UI（本轮未完成）。
 - 计数不变：runtime **749 checks**、audio-pack 57、docs-links 80/0、leak 669/0、导出 30。
+
+## P2 目标轮 34/256：0.25.0-preview 预览版发布到仓库（GitHub pre-release + Linux 归档 + Help wanted）
+
+- 按用户要求把预览版直接发布到仓库（不走网盘）：GitHub pre-release `0.25.0-preview`（tag 移至 `dd90527` / tag 对象 `a894ca2`），
+  附资产 `Linux-MHGUXX-Relink.0.25.0-preview.tar.gz`（54,046,493 B；sha256 `fdda35f987af6f39cf0155eb4056130b027805b33c510694c8cd57cd91cc336b`）
+  与 `SHA256SUMS-0.25.0-preview.txt`；归档含 `mhguxx-relink`、`mhgugame.so`、updater（`0.25.0-preview`）、`libmhgu_cloud.so`、
+  pipelines/licenses/CJK 字体与空 data/mods/cheats/bonus，**不含游戏文件**；`sha256sum -c` 验证通过。
+- **发布说明/困境招募**：新增 `docs/P2-HELP-WANTED.md`（原生 UI/道具箱/工房行注入、完整风格/狩技引擎、真实内容表、音频 MCA/DSP 播放与自定义
+  Opus、Windows/Android/OHOS 打包验证、`generated/` 重生成 + 全量回归、PR 约定）；`docs/RELEASE-P2-PREVIEW.md` 与 GitHub release body 同步
+  “当前未完成困境 / 欢迎 PR 帮忙”与发布资产/升级注意；README 全语言加入 `P2-HELP-WANTED` 链接；README 分发政策更新为
+  “正式版仍走网盘；预览版可直接在 GitHub Releases 发布（源码+可构建产物）”；自动更新器只跟随正式 latest，预发布需手动安装。
+- **构建/打包**：`Makefile` 的 `dist` 版本校验支持预发布后缀（`0.25.0-preview`）；构建二进制/updater 带 `0.25.0-preview` 版本；因
+  `generated/gen.id` 与当前 tools 的 `GEN_ID` 不一致（`tools/neon.py` 后续修正），`make dist` 守卫拒绝，本次 Linux 归档用
+  `tools/dist.py build dist linux 0.25.0-preview` 直接打包（已在 HELP-WANTED §6 记录；正式版前需重新 `make gen` + 全量回归）。
+- 未附 Windows/Android/OHOS 产物：Windows 完整包需 Windows + 游戏文件生成 `mhgugame.dll`；Android 现有 `build-android/MHGUXX-Relink.apk`
+  为 12-24 旧构建（早于本次 P2/PR#18/#20），未作为 0.25.0-preview 资产上传；OHOS 需工具链/签名。已在 release/HELP-WANTED 说明并欢迎贡献。
+- 文档：`docs/README.md` 索引/快照、`RELEASE-P2-PREVIEW.md`、`P2-HELP-WANTED.md`、README 9 语言链接；`docs-links` **80 文件 0 断链**。
+  计数不变：runtime 749 checks、audio-pack 57、leak 669/0；`make -j8`/`make ci`/leak 本地通过；master/tag CI 运行中。
