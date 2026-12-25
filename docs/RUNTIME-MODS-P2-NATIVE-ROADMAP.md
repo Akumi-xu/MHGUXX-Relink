@@ -39,9 +39,15 @@
 - **交易/获取 UI**：先做一个可落地切片：把注册表的 `obtain.box`/`obtain.shop`/`recipe` 接到真实装备箱/商店/工房行（native hook），
   含图标行覆盖（剩余 `0x76ea38` 外路径）、金额/素材/确认校验；以 save 副本实机验证（run108 已有 box 读档基础）。
 
-### P2.1 native 全局目录查询（已落地）
-- 独立导出 `rm_native_content_query_v1`（`runtime/mod_native_content.h`）：native mods 只读枚举/读取全局 `weapon_piece`/`style_id`/`item/...`
-  元数据（`meta_get`/`meta_count`/`meta_at`，截断安全）；`test_native_content_query` + native fixture；导出守卫 27 项；681 checks/599 leak。
+### P2.1 剩余图标行（公会卡实机证据，2026-12-25）
+- 已可导航：`QUICKHUNT=town` → X 村庄移动 → DOWN+LEFT+A+A 到 Bherna；暂停菜单页2 含 公会卡片；`PLUS→RIGHT→DOWN×3→A→A` 打开公会卡，
+  `R` 切 8 页。第 2 页装备行显示自定义名称 `注册测试太刀`，但图标仍是**原版 LS 粉太刀**（`docs/evidence/p2/run136-guild-card-crop.png`）→
+  公会卡行图标不在已覆盖 `0x76ea38` 路径，需 native 行级 hook（super-wzk `0x5a41a0` + `icon::equipment` 路线）；其余页/商店/工房/装备箱行同理待 hook。
+
+### P2.1 native 全局目录查询/写入（已落地）
+- 独立导出 `rm_native_content_query_v1`（只读：`meta_get`/`meta_count`/`meta_at`，截断安全）+ `rm_native_content_claim_v1` /
+  `rm_native_content_meta_set_v1`（写路径：显式/自动占号 + metadata，与 Lua 共用 RmClaim、卸载释放）；native fixture 验证显式 0x7f71、
+  trait 自动分配、重复占号拒绝、metadata 更新/读回、卸载后 Lua 复用；导出守卫 **29 项**；681 checks/601 leak。
 
 ### P2.1 交易/获取目录（已落地元数据基础）
 - `weapon.obtain` 全量结构校验（box/shop/forge/upgrade/derive + materials/price/rank/stock）并写入 `weapon_piece` meta 的 `"obtain"` 摘要；
