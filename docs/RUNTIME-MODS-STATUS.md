@@ -718,3 +718,15 @@
 - 无头 `test_mhgu_trade_catalog` 增补：`registry-trade`（0x7f60, obtain.box level 3）生成的 `data/obtain.json` 含
   `"piece_id":32608` 与 `"instances":[{"id":1,"level":3}]`；`make ci` **700 checks** 双后端 + audio-pack 38、valgrind **620/0**、`make -j8` 通过。
 - 文档：`REGISTRY` §5.3.5/5.3.7、`P2-ROADMAP`、`docs/README`/`STATUS` 快照（700/620）。
+
+## P2 目标轮 20/256：P2.4 真实 15.arc 数据校验（audio_pack）
+
+- 本机 `build/data/romfs/nativeNX/arc/player/com/f/vo/15.arc`（275,777 B，17 条目，含两个同名 `snd_pl_vo_f15`）为本地 dump（不入库）。
+  新增 `scripts/real/audio_pack_real15_check.py`：提取真实 f15_01 体作为 00 的“预编码 MCA”、f15_05rev 作为自身；manifest
+  （slot target 用真实反斜杠路径、preserve f15_12/f15_13、preserve_patterns `*snd_pl_vo_f15*`）走 `audio_pack --source-arc --mca-dir`
+  manifest-only 构建。
+- 结果（全部 PASS）：构建成功；重建 ARC 保持 17 条目；slot 00 体替换为真实 01 体；f15_12/13 preserve 体不变；两个同名
+  `snd_pl_vo_f15` 条目体不变；两次构建 zip sha256 相同；zip 条目布局 `<mod_folder>/romfs/nativeNX/arc/player/com/f/vo/15.arc`。
+  证据 `docs/evidence/p2/audio-pack-real15-report.txt`（`audio_pack` 报告 unique names=16 / raw entries=17）。
+- 边界：manifest-only（无 WAV 解码/编码、无听感验证）；真实 ARC 校验验证了 `arc_archive.py` parse/build 与 audio_pack 的 source-ARC+MCA
+  路径在真实数据上可用；`tests/audio_pack` 38 checks 与 runtime 700/620 不变。

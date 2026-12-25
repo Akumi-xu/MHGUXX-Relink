@@ -271,6 +271,11 @@ mhgu.audio("mymod:voice_f15", {
   仅使用只读解析路径。
 - 当前 Runtime Mods 本身不做 ADPCM 编码/ARC 回包；资源包作为 overlay 安装到 `mods/<mod_folder>/romfs/nativeNX/...`（不要求
   `mod.ini`，与 Runtime Mods 的 `mod.ini` 运行时代码模组区分）。
+- **真实数据校验（2026-12-25）**：本机 `build/data/romfs/nativeNX/arc/player/com/f/vo/15.arc`（275,777 B / 17 条目，本地 dump 不入库）经
+  `scripts/real/audio_pack_real15_check.py` 验证：`--source-arc 15.arc --mca-dir`（以真实 f15_01 体作为 00 的“预编码 MCA”、f15_05rev
+  作为自身）构建成功，输出 ARC 保持 17 条目（两个同名 `snd_pl_vo_f15` 条目也保留）、f15_12/13 与 `*snd_pl_vo_f15*` preserve 体不变、
+  00 被替换为 01 体、两次构建 zip 字节一致；证据 `docs/evidence/p2/audio-pack-real15-report.txt`。（仅 manifest-only，无 WAV 解码/编码；
+  真实 15.arc 的条目名用反斜杠 `sound\se\...`，与示例 manifest 的 `/` 写法均按原样匹配。）
 - 测试：`tests/test_audio_pack.py`（**38 checks**，`make test-audio-pack` 已入 `make ci`）覆盖合法构建、确定性 zip、峰值/采样率/缺文件、
   重复 target/preserve 重叠/`..` 路径/多级 mod_folder/非正 gain、manifest-only、缺 arc、ARC 解析/匹配（含合成 ARC：slot 缺失、
   preserve 缺失、pattern 无匹配、坏 magic）、source-ARC + MCA 替换构建（替换字节/preserve 不变/源 ARC 不变/条目数/确定性/缺/空 MCA/

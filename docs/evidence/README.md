@@ -21,3 +21,4 @@
 
 > 截图与日志来自本机真实游戏 + 存档副本（`.work/p5-real/`，`MHGU_SAVE_DIR` 指向副本）；证据副本在本目录，原始素材不随仓库发布。
 > 早期 run34–run88 的路径/结论见 `docs/RUNTIME-MODS-STATUS.md` 与 `docs/RUNTIME-MODS-M4-M5-REAL-PLAN.md`。
+| `audio-pack-real15-report.txt` | P2.4 真实 15.arc 构建校验 | 本地 dump 15.arc（275,777 B/17 条目）经 source-ARC+真实 MCA 体构建：17 条目保留、00→01 替换、f15_12/13 与同名 snd_pl_vo_f15 preserve 不变、zip 确定性；manifest-only（无 WAV 编解码） |
