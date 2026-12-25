@@ -486,3 +486,21 @@
   为 12-24 旧构建（早于本次 P2/PR#18/#20），未作为 0.25.0-preview 资产上传；OHOS 需工具链/签名。已在 release/HELP-WANTED 说明并欢迎贡献。
 - 文档：`docs/README.md` 索引/快照、`RELEASE-P2-PREVIEW.md`、`P2-HELP-WANTED.md`、README 9 语言链接；`docs-links` **80 文件 0 断链**。
   计数不变：runtime 749 checks、audio-pack 57、leak 669/0；`make -j8`/`make ci`/leak 本地通过；master/tag CI 运行中。
+
+## 预览版资产补充（Windows + Android，2026-12-25）
+
+- 按用户要求把 Windows/Android 版本也发布到 GitHub pre-release（无需网盘）：
+  - **Windows**：触发 `windows-runtime.yml`（run 51742193961，ref `0.25.0-preview`）成功，下载 `windows-runtime-no-gamedll`（版本 0.25.0-preview，commit dd90527，
+    `gamelib.id=a40a39ccca237293`；`scripts/check_windows_artifact.py` 通过）；本地用 clang/lld 交叉编译 390 个 `generated/{main,sdk}/*.c`
+    + `tools/gamelib_entry.c`（`-DGAMELIB_ID='"a40a39ccca237293"'`，`--target=x86_64-w64-windows-gnu`），链接 CI 的 `mhguxx-relink.dll.a`
+    生成 `mhgugame.dll`（102,491,648 B；PE32+ x86-64 DLL；导出 `mhgugame_tables`/`mhgugame_cpu_needs`；导入 `mhguxx-relink.exe`+系统 DLL；内嵌 gamelib id）；
+    `tools/dist.py` 打包 `Windows-MHGUXX-Relink.0.25.0-preview.zip`（54,917,772 B；sha256 `cefb9fb1…b06a`；`unzip -t` 通过；含 exe/updater/cloud/SDL3/shaderc/libusb/cjk/pipelines/licenses，不含游戏文件与 vulkan-1.dll）。
+    未在 Windows/Wine 上启动实测（本机无环境；外部验证）。
+  - **Android**：`make PLATFORM=android ABI=arm64-v8a VERSION=0.25.0-preview APP_ID=io.github.morerokk.mhguxxrelink.preview`（NDK 30.0.16248370 + SDK
+    build-tools 36 + CMake/Ninja + JDK21）成功；`Android-MHGUXX-Relink.0.25.0-preview-arm64.apk`（149M；versionName `0.25.0-preview`；
+    package `io.github.morerokk.mhguxxrelink.preview` 可与正式包并存；**debug 签名** `CN=Android Debug`，不能覆盖正式版；arm64-v8a；
+    含 libmain/libmhgugame/libSDL3 + assets）。`apksigner verify --print-certs` 通过；未在 Android 真机安装/实测（外部验证）。
+  - **Linux**：`Linux-MHGUXX-Relink.0.25.0-preview.tar.gz`（54,046,493 B；sha256 `fdda35f9…336b`）。
+  - 更新 `SHA256SUMS-0.25.0-preview.txt`（3 个资产）；`RELEASE-P2-PREVIEW.md`、`P2-HELP-WANTED.md`、README 分发说明同步。
+- 构建说明：Android/Windows 均用仓库现有 `generated/`（GEN_ID 与当前 tools 不一致的遗留问题仍记录在 HELP-WANTED §6；正式版前重生成）；
+  Android 构建命令与产物路径已记录；`dist/` 未入库，资产只上传到 GitHub release。

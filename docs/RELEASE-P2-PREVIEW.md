@@ -61,9 +61,13 @@
 ## 发布资产（GitHub Releases）
 
 - 本预览版 tag：`0.25.0-preview`；GitHub pre-release 直接发布源码与可构建产物（**无需网盘**）。
-- 已附资产：
-  - `Linux-MHGUXX-Relink.0.25.0-preview.tar.gz` — Linux x86_64 完整归档（`mhguxx-relink`、`mhgugame.so`、updater、`libmhgu_cloud.so`、pipelines/licenses/CJK 字体、空 data/mods/cheats/bonus 说明；**不含游戏文件**，需自备 `exefs/romfs` 放到 `data/`）；SHA-256 见 `SHA256SUMS-0.25.0-preview.txt`。
-- 未附资产（欢迎 PR/贡献）：Windows 完整包（需在 Windows 用游戏文件生成 `mhgugame.dll` 后 `make dist`）、Android APK（需 Android SDK/NDK + 真机验证）、OHOS HAP（需 OHOS 工具链/签名）。源码可按 `make gen` / `make -j8` / `make PLATFORM=android ABI=arm64-v8a` 自行构建。
+- 已附资产（SHA-256 见 `SHA256SUMS-0.25.0-preview.txt`）：
+  - `Linux-MHGUXX-Relink.0.25.0-preview.tar.gz` — Linux x86_64 完整归档（`mhguxx-relink`、`mhgugame.so`、updater、`libmhgu_cloud.so`、pipelines/licenses/CJK 字体、空 data/mods/cheats/bonus 说明；**不含游戏文件**，需自备 `exefs/romfs` 放到 `data/`）；54,046,493 B，sha256 `fdda35f9…336b`。
+  - `Windows-MHGUXX-Relink.0.25.0-preview.zip` — Windows x86_64 完整包：`mhguxx-relink.exe`/`mhgugame.dll`/`mhguxx-relink-updater.exe`/`mhgu_cloud.dll`/`SDL3.dll`/`libshaderc_shared.dll`/`libusb-1.0.dll`/CJK 字体/pipelines/licenses/空 data/mods/cheats/bonus；**不含游戏文件与 `vulkan-1.dll`**（后者用系统 GPU 驱动）。54,917,772 B，sha256 `cefb9fb1…b06a`。
+    - 构建：runtime 由 GitHub 工作流 `windows-runtime.yml`（run 51742193961，ref `0.25.0-preview`）产出 `windows-runtime-no-gamedll`（版本 0.25.0-preview，`gamelib.id=a40a39ccca237293`）；`mhgugame.dll` 在本地用 clang/lld 交叉编译 390 个 `generated/{main,sdk}/*.c` + `tools/gamelib_entry.c`（`-DGAMELIB_ID=a40a39ccca237293`）并链接 CI 的 `mhguxx-relink.dll.a`；PE 检查：`mhgugame.dll` 为 PE32+ x86-64 DLL，导出 2 项（`mhgugame_tables`/`mhgugame_cpu_needs`），导入 `mhguxx-relink.exe`+系统 DLL，内嵌 `gamelib.id`；`unzip -t` 通过。**本机无 Windows/Wine，未在 Windows 上启动实测**（外部验证）。
+  - `Android-MHGUXX-Relink.0.25.0-preview-arm64.apk` — Android arm64-v8a APK（149M）：versionName `0.25.0-preview`、application-label `MHGUXX-Relink`、package **`io.github.morerokk.mhguxxrelink.preview`**（可与正式包并存安装）、**debug 签名**（`CN=Android Debug`，不是官方 release 签名；不能覆盖安装正式版）、含 `libmain.so`/`libmhgugame.so`/`libSDL3.so`/assets（不含游戏文件，需在 App 内指定自己的游戏文件夹）。149M，sha256 `0a654781…b53`。
+    - 构建：`make PLATFORM=android ABI=arm64-v8a VERSION=0.25.0-preview APP_ID=io.github.morerokk.mhguxxrelink.preview`（NDK 30.0.16248370 / SDK build-tools 36 / CMake+Ninja/JDK21）；`apksigner verify --print-certs` 通过。**未在 Android 真机上安装/实测**（自动加载、native、音频等为外部验证）。
+- 未附资产（欢迎 PR/贡献）：OHOS HAP（需 OHOS 工具链/签名）；上述 Windows/Android 产物的真机运行验证。源码可按 `make gen` / `make -j8` / `make PLATFORM=android ABI=arm64-v8a` 自行构建。
 - 正式发行版仍可按项目既有渠道发布；GitHub pre-release 不会进入自动更新器的 latest。
 
 ## 验证基线（2026-12-25）
@@ -77,7 +81,7 @@
 
 ## 安装/升级注意
 
-- **本预览版直接通过 GitHub Releases 发布**（源码 tag + 可构建产物；无需网盘）；正式发行版仍可按项目既有渠道分发。源码构建：`make -j8`（Linux）；Windows 走 `windows-runtime` 工作流/构建；Android `make PLATFORM=android ...`；OHOS 见 `PORT-OHOS-MIGRATION.md`。
+- **本预览版直接通过 GitHub Releases 发布**（源码 tag + Linux/Windows/Android 产物；无需网盘）；正式发行版仍可按项目既有渠道分发。源码构建：`make -j8`（Linux）；Windows 走 `windows-runtime` 工作流/构建；Android `make PLATFORM=android ...`；OHOS 见 `PORT-OHOS-MIGRATION.md`。
 - **预览 Linux 归档的 `generated/` 说明**：沿用仓库现有 `generated/`（2026-12-20 生成；与当前 tools 的 `GEN_ID` 不一致，见 HELP-WANTED §6）；`make dist` 会拒绝，故本归档用 `tools/dist.py` 直接打包；正式版前需重新 `make gen` + 全量回归。
 - **Android 用户**：升级到此版后，`runtime_mods/<id>/` 下带 `mod.ini` 的文件夹会**自动加载**（无需 `enabled.txt`）；旧版没有记录停用状态，升级前请移走/删除不想运行的旧模组文件夹；在「模组 → 运行时模组」手动停用会写入 `# off: <id>` 并在下次启动生效。桌面/OHOS 仍以 `enabled.txt` 显式 opt-in。
 - 运行时模组信任模型：启用/放入即信任，无沙箱；只安装可信模组。外部模组（Eden Browser、Anime Toon）不打包、不内置、不自动启用。

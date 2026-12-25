@@ -62,11 +62,12 @@
 
 **现状**：Linux 本地构建/真实游戏运行/无头测试通过；Windows `windows-runtime` CI 通过（不含游戏 DLL，因为没有玩家游戏文件）；Android native 加载由 PR #16 贡献者真机验证；Android 自动加载由 PR #20 合并（Linux 单元测试模拟 `runtime_mods_scan(1)`，无 Android 真机）；OHOS 有构建/真机记录但本轮未复测。
 **卡点**：
-- 本地无 Windows 游戏文件/Windows 构建环境，无法产出完整 Windows 包（`mhgugame.dll` 需在 Windows 用玩家游戏文件生成/链接）；
-- Android APK 需要正确 NDK/CMake/SDK + 真机验证（自动加载、native、P2 API、音频）；本次预览的 Linux 归档未含 Android/Windows/OHOS 产物；
-- OHOS 需要 OHOS 工具链 + 真机/HAP 签名；
-- 预览版通过 GitHub pre-release 发布，正式版自动更新器只跟随正式 latest；预览包的升级/覆盖安装流程需要真机验证。
-**需要帮忙**：在对应平台构建并把产物/验证记录补到 `docs/PORT-OHOS-MIGRATION.md`、`docs/evidence/`；Windows 完整包需有游戏文件的贡献者按 `docs/WINDOWS-CI.md`/`make dist` 在 Windows 生成 `mhgugame.dll` 后打包。
+- 本预览版已附 **Linux 归档、Windows 包、Android arm64 APK**（见 release 资产），但：
+  - Windows 包：runtime 来自 GitHub 工作流 `windows-runtime-no-gamedll`，`mhgugame.dll` 由本地交叉编译并链接同一 `gamelib.id`；**未在 Windows/Wine 上启动实测**；
+  - Android APK：arm64-v8a、package `io.github.morerokk.mhguxxrelink.preview`（可与正式包并存）、**debug 签名**（非官方 release 签名，不能覆盖正式版）；**未在 Android 真机安装/实测**（自动加载、native、P2 API、音频、存档/游戏目录选择）；
+  - OHOS 仍未附 HAP（需 OHOS 工具链/签名 + 真机验证）。
+- 预览版通过 GitHub pre-release 发布，正式版自动更新器只跟随正式 latest；预览包（尤其 Android debug 包/Windows 包）的升级/覆盖安装流程需要真机验证。
+**需要帮忙**：在对应平台真机验证 Windows/Android 预览包并记录到 `docs/PORT-OHOS-MIGRATION.md`、`docs/evidence/`；补 OHOS HAP 构建/签名；若正式 Android 包需要同一签名升级，请用维护者的 release keystore 重新签名。
 
 ## 6. 重新生成 `generated/` 并全量回归（发布质量项）
 

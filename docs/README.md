@@ -80,7 +80,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151；**run152 `rm.romfs_read` 读回**证明覆盖层提供 `--encode-wav` 重建 ARC（275,504 B/原版 275,777 B）；
   **run171/172 BGM 覆盖播放验证**：`MHGU_AUDIO_WAV` 捕获 Bherna 混音，基线 corr 0.999/0.969 → 替换 BGM 后 0.986/0.677
   （频段/RMS 变化）→ 游戏音频确实播放 mod romfs 的 BGM）。
-- **预览版发布**：`0.25.0-preview` 已作为 GitHub pre-release 发布（源码 tag + **Linux 归档 `Linux-MHGUXX-Relink.0.25.0-preview.tar.gz`（54,046,493 B，sha256 `fdda35f9…336b`）+ `SHA256SUMS`**；无需网盘）；Windows/Android/OHOS 产物与 P2 待补全项见 [`P2-HELP-WANTED.md`](P2-HELP-WANTED.md)。
+- **预览版发布**：`0.25.0-preview` 已作为 GitHub pre-release 发布（源码 tag + **Linux 归档、Windows 包、Android arm64 APK + `SHA256SUMS-0.25.0-preview.txt`**；无需网盘）；Windows 包由 CI `windows-runtime-no-gamedll` + 本地交叉编译 `mhgugame.dll` 组成（未在 Windows 启动实测），Android APK 为 `.preview` 包名 + debug 签名（未真机实测）；OHOS HAP 与 P2 待补全项见 [`P2-HELP-WANTED.md`](P2-HELP-WANTED.md)。
 - **外部/历史**：PR #14（panel focus + scoped Forge companions）、PR #15（OHOS 功耗优化，`74bd3d6`）、PR #16（Android native
   应用内部暂存加载，`4f002c6`）、PR #18（按宿主平台选择原生库入口，`2c057b6`）、PR #20（Android `runtime_mods/` 自动加载 + `# off:`
   停用 + 共享 scan 快照；维护者补测试隔离提交，`cb517f4`）已合并；PR #17（作者关闭）与 #19（重复）已关闭；PR #4–#13 已合并；
