@@ -2544,12 +2544,21 @@ static void test_mhgu_trade_catalog(void) {
     printf("\n== mhgu trade/obtain catalog: obtain summary in weapon meta, recipe target/materials/price meta, bad validation ==\n");
     setup_fake_player();
     g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    char opath[1500];
+    snprintf(opath, sizeof opath, "%s/registry-trade/data/obtain.json", g_mods);
+    remove(opath);
     const char *both[] = {"registry-trade", "registry-trade-reader"};
     start(both, 2);
     printf("trade: loaded=%d failed=%d notices=%d text=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), g_notify_count, g_notice_text);
     CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
     CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "regtrade"));
     CHECK(strstr(g_notice_text, "ok w=true f=true s=true") != NULL);
+    char obuf[2048]; size_t on = 0; FILE *of = fopen(opath, "rb");
+    if (of) { on = fread(obuf, 1, sizeof obuf - 1, of); fclose(of); }
+    obuf[on] = 0;
+    printf("obtain.json: %s\n", on ? obuf : "(missing)");
+    CHECK(of != NULL && strstr(obuf, "\"piece_id\":32608") != NULL);  // 0x7f60
+    CHECK(strstr(obuf, "\"instances\":[{\"id\":1,\"level\":3}]") != NULL);  // obtain.box default instance in manifest
     stop();
     const char *bad[] = {"registry-trade-bad"};
     start(bad, 1);

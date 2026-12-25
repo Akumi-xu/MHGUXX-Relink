@@ -875,12 +875,19 @@ local function export_content_meta()
             local ob = entry.def.obtain
             local box_lv = 1
             if is_table(ob) and is_table(ob.box) and ob.box.level then box_lv = math.floor(ob.box.level) end
+            -- P2.1: obtain.box weapons get one default global instance (level = box level) so the instance table and the
+            -- save-obtain manifest describe the same equipment; more instances can be added with mhgu.give().
+            local inst = nil
+            if is_table(ob) and ob.box and type(rm.instance_create) == "function" then
+                local iid = rm.instance_create("weapon_piece", v.piece_id, box_lv, string.format('{"weapon":%s,"level":%d,"source":"obtain.box"}', json_str(entry.id), box_lv))
+                if iid then inst = string.format('{"id":%d,"level":%d}', iid, box_lv) end
+            end
             local meta = string.format(
-                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"icon_slot":%s,"style":%s,"obtain_box":%s,"box_level":%d,"obtain":%s}',
+                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"icon_slot":%s,"style":%s,"obtain_box":%s,"box_level":%d,"obtain":%s,"instance":%s}',
                 json_str(entry.id), json_str(text(entry.def.name)), v.piece_id, v.kind, v.base_id,
                 v.icon_slot and tostring(v.icon_slot) or "null",
                 s and json_str(s.id) or "null", (is_table(ob) and ob.box) and "true" or "false", box_lv,
-                obtain_json(ob))
+                obtain_json(ob), inst or "null")
             local ok, err = rm.content_meta("weapon_piece", v.piece_id, meta)
             if ok then
                 rm.log("info", string.format("mhgu: content meta set for weapon_piece 0x%x", v.piece_id))
@@ -997,10 +1004,19 @@ local function export_obtain_manifest()
             local level = 1
             if is_table(ob.box) and ob.box.level then level = math.floor(ob.box.level) end
             local v = entry.values
+            local inst = nil
+            if type(rm.instance_list) == "function" then
+                for _, row in ipairs(rm.instance_list("weapon_piece")) do
+                    if row.content_id == v.piece_id then
+                        inst = string.format('{"id":%d,"level":%d}', row.id, row.level)
+                        break
+                    end
+                end
+            end
             rows[#rows + 1] = string.format(
-                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"level":%d,"icon_slot":%s}',
+                '{"id":%s,"name":%s,"piece_id":%d,"kind":%d,"base_id":%d,"level":%d,"icon_slot":%s,"instances":[%s]}',
                 json_str(entry.id), json_str(text(entry.def.name)), v.piece_id, v.kind, v.base_id, level,
-                v.icon_slot and tostring(v.icon_slot) or "null")
+                v.icon_slot and tostring(v.icon_slot) or "null", inst or "")
         end
     end
     if #rows == 0 then return end

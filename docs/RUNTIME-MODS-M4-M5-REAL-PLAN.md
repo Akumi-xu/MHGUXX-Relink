@@ -95,5 +95,5 @@ class=7）和启动器（`~/.local/share/applications/mhguxx-relink.desktop` →
   经 run53/55/65/68/73/74/75 反复验证：修改 `icon_set`/`icon_rect`/`f_c4fb58`/`f_74700c` 均不改变装备详情可见图标；
   切换 equipped piece class（7→0）则可见图标从 LS 变 GS（run67）→ 可见图标由 class 经另一条绘制/贴图路径决定，
   **本轮未能定位/完成可见图标替换**，保留为唯一 M4 未完成项（诚实记录；已定位的偏移/钩子与负结果见上）。
-- **最终核验**：`make ci` 通过（native-abi v17 守卫、698 checks 双后端、hit-settle 7 checks）；valgrind 618/0；
+- **最终核验**：`make ci` 通过（native-abi v17 守卫、700 checks 双后端、hit-settle 7 checks）；valgrind 620/0；
   `make test-rmod-sdk` 通过；M4/M5 已实机项、探针、截图/日志路径见各文档与本文件。
