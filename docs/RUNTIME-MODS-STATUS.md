@@ -9,8 +9,8 @@
 ## 当前状态快照（2026-12-25）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**983 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **903/0**；
-  `tools/check_host_symbols.py` **33 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**1017 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **937/0**；
+  `tools/check_host_symbols.py` **34 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
   （WAMR Fast-JIT/AOT/interp）与 native v17 能力对齐；`MHGU_CONTROL`/`MHGU_INPUT` 注入的 Pad 按键并入 RM input snapshot（run148）。
@@ -632,3 +632,18 @@
   ROADMAP/P2-HELP 基线同步；仍保留 `RUNTIME-MODS-API.md` 单一权威（不拆两册）；`lib/` 路径不变。
 - 未动/后续：`rm.content_*`/`rm.instance_*` 与 `mod_native_content.h` 仍为 L0 通用内容/实例目录（非 MHGU 表/地址）；Windows CI 需复验
   拆分后的构建（本机 Linux 通过，合并后触发 `windows-runtime.yml`）。
+
+## PR #24 审查与合并：场景图集 / per-mod texture atlases（Akumi-xu）
+
+- **审查**：在 PR #23 场景接口上新增可选 `rm_native_scene_atlas_v1`（`RmSceneAtlasV1`：RGBA8、单 mod 一张、单边≤2048、合计 16 张/16,777,216 像素；
+  宿主立即复制；`RM_SCENE_TEXTURED_V1` 仅能采样提交者自己的图集，与 `RM_SCENE_RADIAL_V1` 互斥）；队列加 `atlas` 索引/`RmSceneImage`；
+  `scene_shutdown`/`rm_scene_present` 在 present/重启时安全释放图像（不释放被渲染器借用的帧）；Vulkan 首次使用经独立上传命令缓冲 +
+  descriptor set/sampler，深测/不写深度/保留目标 alpha 语义沿用；v17 表/清单/加载器不变；导出 33→34。
+- **本地处理**：PR 基于 `905309b`，在 Phase 2 master `8c37e10` 上 `git merge --no-ff` 自动合并无冲突；`make -j8` OK；
+  `make test-runtime-mod` **1017 checks / 0 failures**（+34 atlas/textured/expiry/shutdown 检查）；`make leak-runtime-mod` **937/0**
+  （valgrind 0 errors/0 leaks）；`make ci`（含 test-layering、native-abi v17、docs 81/0、audio 57、rmod_check 0/0、双后端 1017）；
+  layering guard OK。文档：PR 的 atlas API/ABI 政策/SDK README 已自动合并，API §9/计数同步（34 项导出）。
+- **实机（Linux，run179 证据）**：`tests/native_scene_mod.c` 编译为 `scene.so` drop-in；quest 404/area 4、1280x720 1x：`Runtime Mod scene atlas: 1x1`、
+  `Runtime Mod scene: 6 vertices in 2 batches (1280x720, 1x)`、`scene accepted`；无崩溃/错误。证据 `evidence/p2/run179-pr24-scene-atlas-linux.png/.txt`。
+- **边界**：作者 Windows 1x/4x MSAA（1280x908 图集、mesh/billboard/ribbon）为外部验证；本机未验证 4x MSAA/FSR/HDR/Android/OHOS/多 mod 图集预算
+  （headless 覆盖）；Windows CI 合并后触发验证 34 项 host symbol guard。

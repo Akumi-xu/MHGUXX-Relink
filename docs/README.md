@@ -29,7 +29,7 @@
 | [RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md) | **制作教程**：从最小 mod、F1/钩子/事件/补丁/UI、输入/网络/存档/资源，到 WASM/native、武器/风格/命中/图标/整页、调试/性能/迁移 |
 | [RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md) | **路线图**：P2 原生引擎（全局装备/交易/风格/狩技/内容/音频）与 P5 开发者反馈（Windows、命中结算、模型、共享状态、独立武器） |
 | [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md) | **当前状态快照 + P2 逐轮记录**（含测试/证据/限制）；P1–P4 历史记录在 [`archive/RUNTIME-MODS-STATUS-HISTORY.md`](archive/RUNTIME-MODS-STATUS-HISTORY.md) |
-| [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、协商/回退安全、33 项独立导出、各版本新增能力、外部 Forge/原生模组共存边界 |
+| [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、协商/回退安全、34 项独立导出、各版本新增能力、外部 Forge/原生模组共存边界 |
 | [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) | **分层架构**：底层 Hook/宿主框架（L0，游戏无关/ABI 冻结）vs MHGU 玩法框架（L1，mhgu.*/地址/内容/结算）职责、当前混合点、Phase 2 抽取清单与守卫 |
 | [evidence/README.md](evidence/README.md) | 实机证据索引（`evidence/registry/`、`evidence/m4-3/`、`evidence/p2/`，截图/日志/报告） |
 | [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples/) | 可运行示例：`regdemo`（武器+风格+图标+commands+gauge+setting）、`p2-panel`（自定义风格列表/获取目录页面）、`mod-weapon`、`model-shift`、`hud-panel`、`wasm-hello`、`wasm-rust`、`f1-page` 等 |
@@ -65,8 +65,8 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 ## 6. 当前快照（2026-12-25，详见 `RUNTIME-MODS-STATUS.md`）
 
 - **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**983 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **903/0**；`tools/check_host_symbols.py`
-  **33 项导出**（含 PR #22 `rm_native_query_interface`/`rm_native_guest_arena_stats`、PR #23 `rm_native_scene_submit_v1`）；`rmod_check` 0/0；docs-links **81/0**。
+  （LuaJIT + Lua54，**1017 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **937/0**；`tools/check_host_symbols.py`
+  **34 项导出**（含 PR #22 `rm_native_query_interface`/`rm_native_guest_arena_stats`、PR #23 `rm_native_scene_submit_v1`、PR #24 `rm_native_scene_atlas_v1`）；`rmod_check` 0/0；docs-links **81/0**。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；
   LuaJIT、Lua 5.4、WASM（WAMR Fast-JIT/AOT/interp）与 native（v17）能力对齐；脚本/注入输入并入 RM input snapshot（run148）。
 - **注册层 `mhgu.*`**：声明式 `weapon/style/setting/hud/audio/item/equipment/trait/effect/monster/quest/map/recipe` + `finalize`；
@@ -81,6 +81,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151；**run152 `rm.romfs_read` 读回**证明覆盖层提供 `--encode-wav` 重建 ARC（275,504 B/原版 275,777 B）；
   **run171/172 BGM 覆盖播放验证**：`MHGU_AUDIO_WAV` 捕获 Bherna 混音，基线 corr 0.999/0.969 → 替换 BGM 后 0.986/0.677
   （频段/RMS 变化）→ 游戏音频确实播放 mod romfs 的 BGM）。
+- **PR #24 合并（场景图集）**：`rm_native_scene_atlas_v1`（每 mod 不可变 RGBA8 图集，单边≤2048、最多 16 张/16,777,216 像素；`RM_SCENE_TEXTURED_V1` 只采样自己的图集，径向互斥；上传走独立命令缓冲，present/重启安全释放）；导出 **34 项**；headless `test_native_scene` 扩到 **1017 checks / leak 937/0**；本地 Linux 1280x720 1x quest 404 实机 `Runtime Mod scene atlas: 1x1` + `6 vertices in 2 batches`、`scene accepted`（`evidence/p2/run179-pr24-scene-atlas-linux.png`）；作者 Windows 1x/4x MSAA 1280x908 图集验证为外部验证。
 - **分层架构 Phase 2 落地（2026-12-25 master）**：MHGU 命名点/命中跟踪/`hit_context`/图标钩子/事件 kind 抽到 `runtime/runtime_mod_gameplay.c` + `runtime_mod_gameplay.h`；`RmHitInfo` 移 `runtime/mod_native_gameplay.h`（`mod_native.h` 兼容 include）；L0 `runtime_mod.c` 仅保留通用点表/注册/分发 + 调用 12 个 `rm_gameplay_*` 入口；新增 `tools/check_layering.py` 接入 `make ci`（`test-layering`）；headless **983/903** 不变；真实游戏 P5 回归 `evidence/p2/run178-l1-gameplay-hit-regress.txt`（11→5/2204→2199；59→29/2199→2170；13→6/2170→2164）。
 - **分层架构 Phase 1（底层 Hook 框架 vs MHGU 玩法框架，2026-12-25 master）**：新增 `docs/RUNTIME-MODS-ARCHITECTURE.md`（L0 宿主/Hook 通用框架：`rm.*`/ABI/loader/hooks/events/UI/ROMFS/save/input/资源，游戏无关、ABI 冻结；L1 MHGU 玩法框架：`mhgu.*`/内容目录/武器风格狩技/获取配方/命中结算/图标模型表；依赖严格向下）；`sdk/runtime-mod/examples/README.md` 示例分层；`lib/{mhgu,content,registry,model}.lua` 标 L1、`forge_snapshot.lua` 标 L0 桥接；列出 Phase 2 抽取清单（`runtime_mod.c` 的 MHGU 命名点/命中跟踪/装备图标钩子 → `runtime_mod_gameplay.c`、`mod_native_gameplay.h`）；docs-links **81 文件 0 断链**。
 - **PR #23 合并（可选场景特效接口）**：`rm_native_scene_submit_v1`（native mod 提交有界、深度测试的三角形批次；复用场景 color/depth 附件，不写深度/模板/目标 alpha；v17 表/清单/加载器不变；导出清单 32→33）；`scene_pass` 保守场景检测 + `scene_fx` Vulkan 管线/缓存；headless `test_native_scene`（限制/过期/通道掩码/附件/真实 native fixture）使 **test-runtime-mod 983 checks / leak 903/0**；本地 Linux 实机 1280x720 1x quest 404 验证 `Runtime Mod scene: 3 vertices in 1 batches` + 白色 additive 三角可见（`evidence/p2/run177-pr23-scene-fx-linux.png`）；Windows 1x/4x MSAA 验证来自作者，FSR/HDR/Android/OHOS 未验证。

@@ -1,0 +1,23 @@
+PR #24 rm_native_scene_atlas_v1: real Linux renderer run (quest 404, area 4, 1280x720 1x) — 2026-12-25
+
+== Build/merge ==
+- PR #24 (Akumi-xu) merged on top of Phase 2 master (8c37e10) cleanly; make -j8 OK; headless test-runtime-mod 1017 checks/0 failures; valgrind leak 937/0 (0 errors/0 leaks); layering guard OK; exports 33->34.
+- Fixture: tests/native_scene_mod.c (updated) -> scene.so, drop-in runtime_mods/native-scene-test (kind=native, native_abi_min=17).
+
+== Run ==
+MHGU_SAVE_DIR=.work/pr24-linux/save MHGU_RUNTIME_MODS_DIR=.work/pr24-linux/runtime_mods MHGU_QUICKHUNT=404 MHGU_START_AREA=4 MHGU_WINDOW=1280x720 MHGU_FPS=1 ./mhguxx-relink
+
+== Log excerpts ==
+[20:34:58.841] [quickhunt] hunts start in area 4
+[20:34:58.841] [quickhunt] quest 404: pressing A to the town, then departing
+[20:34:58.851] [rm] native-scene-test: native ABI v17 (size=992 declared)
+[20:34:58.851] [rm] loaded native-scene-test (Native Scene Atlas Fixture 1.0.0) kind=native
+[20:35:19.234] [vk] Runtime Mod scene atlas: 1x1
+[20:35:19.337] [vk] Runtime Mod scene: 6 vertices in 2 batches (1280x720, 1x)
+[20:35:19.465] [quickhunt] in town: ordered quest 404, departing
+[20:35:20.276] [quickhunt] departing: start area 0, now 4
+
+== Result ==
+- Native fixture registered a 1x1 RGBA atlas ('Runtime Mod scene atlas: 1x1'), then submitted 6 vertices in 2 batches (untextured + textured) -> 'Runtime Mod scene: 6 vertices in 2 batches (1280x720, 1x)'; 'scene accepted' toast + white/additive effect visible in screenshot; no crash/error, 60fps log.
+- Screenshot run179-pr24-scene-atlas-linux.png; author validated Windows 1x/4x MSAA with 1280x908 atlas (meshes/billboards/ribbons); 4x MSAA/FSR/HDR/Android/OHOS not re-run here.
+- Headless tests: atlas registration/limits/isolation/textured batches/expiry/shutdown with borrowed frame; 1017 checks/0 failures.

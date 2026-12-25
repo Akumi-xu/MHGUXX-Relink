@@ -454,7 +454,7 @@ call guest functions and more. A mod lives in `mods\<id>\` with `mod.ini` plus a
 - `kind = lua`: LuaJIT (Linux default) or Lua 5.4 (Windows/Android default) with the full stdlib;
 - `kind = wasm`: WAMR Fast-JIT/AOT/interp (`wasm = mod.wasm`; Linux/Windows/Android);
 - `kind = native`: ABI **v17** (`.so`/`.dll`; Linux/Windows; Android loads from app-private storage since PR #16; OHOS disabled for now) with
-  33 independent exports (content/instances/native interface discovery + arena/scene geometry/UI/Forge/input/...).
+  34 independent exports (content/instances/native interface discovery + arena/scene geometry+atlas/UI/Forge/input/...).
 
 Minimal Lua example (`mods\hello\mod.ini`: `id = hello`, `kind = lua`, `api = 1`, `game = 1.4.0`, `lua = main.lua`;
 copy `sdk\runtime-mod\lib\*.lua` into `mods\hello\lib\` for the declarative layer):

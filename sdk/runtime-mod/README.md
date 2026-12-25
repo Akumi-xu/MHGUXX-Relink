@@ -145,6 +145,8 @@ ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples
 
 原生 MOD 可按需动态查找 [`rm_native_scene_submit_v1`](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md#optional-depth-tested-scene-geometry-v1)。在游戏线程把三维位置投影到齐次裁剪空间，按帧提交带逐顶点颜色和透明度的三角形，可用于粒子或动态轨迹。宿主在场景内做深度测试，保留原深度和目标透明度。未提供导出或返回负值时沿用旧效果或跳过增强。返回 0 只表示数据已复制，未命中场景时本帧数据自动丢弃。此接口不改变 v17 函数表。
 
+带贴图的批次需要同时查找 `rm_native_scene_atlas_v1`。在首次绘制前，用 `RmSceneAtlasV1` 注册本 MOD 独享的一张 RGBA8 图集。每行连续排列，使用直通透明度，单边不超过 2048 像素。成功后宿主已复制像素，后续帧直接提交 `RM_SCENE_TEXTURED_V1` 和归一化 UV。采用线性过滤并乘以顶点颜色，可以叠加加法混合，不能同时启用径向衰减。运行期间图集不可替换，不能访问其他 MOD 的贴图。所有 MOD 合计最多 16 张、16,777,216 像素。
+
 - 清单：`kind = native`、`native = libfoo.so`（Linux）或 `foo.dll`（Windows）；仅桌面构建（Android/OHOS 拒绝 `kind=native`）。
 - 导出：`int rmod_init(const RmHostApi *api)`（必需，返回 0 成功）；可选 `void rmod_shutdown(void)`、`const char *rmod_last_error(void)`。
 - `RmHostApi`（`size`/`version`/`ctx` + 函数指针）提供与 Lua 相同的：F1 `setting_bool/int/choice`、`config_get_*`、`hook_add/remove`、`call_arg/set_arg/result/set_result/next/skip`、`event_add/remove`、`guest_read/write_u32`、`log`/`notify`、`mod_loaded`/`mod_version`、`last_error`。

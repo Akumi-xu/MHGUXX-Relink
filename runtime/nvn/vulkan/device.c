@@ -20,7 +20,7 @@
 #include <unistd.h>
 
 #include "runtime_mod.h"
-#include "../../runtime_mod_scene.h"
+void vk_scene_present(void);  // exec.c
 #include "../../config.h"
 #ifdef MHGU_OHOS
 #include "../../platform/ohos_perf.h"
@@ -1344,7 +1344,7 @@ void backend_present(NvnTexture *t) {
     }
     g_frames++;
     g_present_count = g_frames;
-    rm_scene_present();  // Discard unconsumed geometry too (menu, loading or skipped scene).
+    vk_scene_present();  // Discard unconsumed geometry too (menu, loading or skipped scene).
     hud_touch_frame();  // (the touch controls: where this frame's item-bar pieces were, runtime/hud_touch.c)
     { void vk_latewrite_frame(void); vk_latewrite_frame(); }  // (debug) MHGU_LATE_WRITES (exec.c)
     {   // (debug) MHGU_CONTROL "dump": the next whole frame's passes (exec.c dump_pass)

@@ -483,7 +483,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 983 checks、leak 903/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1017 checks、leak 937/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -1255,7 +1255,7 @@ end_reason          u8       0 进行中 / 1 完成 / 2 取消 / 3 被打断
 ## 9. Optional Runtime Mods host exports: native resource interfaces, panel focus & scoped Forge companions
 
 These optional exports are independent of the frozen Native API v17 table (see `RUNTIME-MODS-NATIVE-ABI-POLICY.md`; current
-export list **32**). Resolve them by name at runtime (on Windows `GetProcAddress(GetModuleHandleW(NULL), ...)`; on Linux
+export list **34**). Resolve them by name at runtime (on Windows `GetProcAddress(GetModuleHandleW(NULL), ...)`; on Linux
 `dlsym(RTLD_DEFAULT, ...)`). A missing symbol means the capability is unavailable and an older launcher can still load the mod.
 Nothing in `RmHostApi` v13/v17 changes.
 
@@ -1304,6 +1304,17 @@ means queued. No callbacks/shaders/GPU handles cross into the renderer. Details/
 `RUNTIME-MODS-NATIVE-ABI-POLICY.md` → "Optional depth-tested scene geometry (v1)"; tests `test_native_scene` /
 `tests/native_scene_mod.c`; local Linux real run `docs/evidence/p2/run177-pr23-scene-fx-linux.png` (quest 404, 1280x720 1x,
 `[vk] Runtime Mod scene: 3 vertices in 1 batches`, white additive triangle visible, no crash).
+
+### `rm_native_scene_atlas_v1` (optional texture for scene batches)
+
+`typedef int (*RmSceneAtlasFnV1)(const RmHostApi *api, const RmSceneAtlasV1 *atlas);`
+
+Dynamically resolve both scene exports. On an active game frame register one immutable atlas per mod before
+submitting `RM_SCENE_TEXTURED_V1` triangles. Supply tightly packed, straight-alpha RGBA8 UNORM pixels and
+normalized UVs. `0` means the host copied the pixels. A negative result leaves existing data unchanged.
+The renderer multiplies the interpolated vertex color by the filtered texture sample, optionally with additive
+blending. Radial coverage and texture sampling are mutually exclusive. No new slot is required in the v17 table.
+See `RUNTIME-MODS-NATIVE-ABI-POLICY.md` for limits, lifetime, fallback and a minimal example.
 
 ### `rm_native_panel_focus_v1` (settigs/editor foreground)
 

@@ -18,15 +18,96 @@ static bool scene_fx_color(VkFormat format) {
     return support[format] == 1;
 }
 
-static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelineLayout layout) {
+typedef struct {
+    VkImage image;
+    VmaAllocation mem;
+    VkImageView view;
+    bool tried;
+} SceneAtlas;
+
+static SceneAtlas scene_atlas[RM_SCENE_ATLASES];
+static VkDescriptorSetLayout scene_ds;
+static VkPipelineLayout scene_layout;
+
+void vk_scene_present(void) {
+    if (!rm_scene_present()) return;
+    for (size_t i = 0; i < RM_SCENE_ATLASES; i++) {
+        SceneAtlas *t = &scene_atlas[i];
+        if (t->view) vk_defer_view(t->view);
+        if (t->image) vk_defer_image(t->image, t->mem);
+        *t = (SceneAtlas){0};
+    }
+}
+
+static bool scene_fx_layout(void) {
+    if (scene_layout) return true;
+    static bool tried;
+    if (tried) return false;
+    tried = true;
+    VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount = 1, .pBindings = &b};
+    if (vkCreateDescriptorSetLayout(g_vk.dev, &di, NULL, &scene_ds) != VK_SUCCESS) return false;
+    VkPushConstantRange r = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32};
+    VkPipelineLayoutCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = 1, .pSetLayouts = &scene_ds, .pushConstantRangeCount = 1, .pPushConstantRanges = &r};
+    if (vkCreatePipelineLayout(g_vk.dev, &pi, NULL, &scene_layout) == VK_SUCCESS) return true;
+    vkDestroyDescriptorSetLayout(g_vk.dev, scene_ds, NULL);
+    scene_layout = VK_NULL_HANDLE;
+    return false;
+}
+
+// Upload on first use, via the separate command buffer submitted before the
+// scene. Never record a transfer or barrier inside the game's render pass.
+static bool scene_fx_upload(SceneAtlas *t, const RmSceneImage *a) {
+    if (t->tried) return t->view != VK_NULL_HANDLE;
+    t->tried = true;
+    VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+        .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = {a->width, a->height, 1}, .mipLevels = 1, .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    if (vmaCreateImage(g_vk.vma, &ci, &ai, &t->image, &t->mem, NULL) != VK_SUCCESS) {
+        t->image = VK_NULL_HANDLE;
+        return false;
+    }
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = t->image,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = ci.format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    if (vkCreateImageView(g_vk.dev, &vi, NULL, &t->view) != VK_SUCCESS) {
+        vmaDestroyImage(g_vk.vma, t->image, t->mem);
+        t->image = VK_NULL_HANDLE;
+        t->view = VK_NULL_HANDLE;
+        return false;
+    }
+    VkSpan data = vk_transient_copy(a->pixels, a->width * a->height * 4, 16);
+    VkCommandBuffer upload = vk_upload_cmd();
+    vk_image_init_layout(upload, t->image, VK_IMAGE_ASPECT_COLOR_BIT);
+    VkBufferImageCopy copy = {.bufferOffset = data.off, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .imageExtent = ci.extent};
+    vkCmdCopyBufferToImage(upload, data.buf, t->image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+    LOG("[vk] Runtime Mod scene atlas: %ux%u\n", a->width, a->height);
+    return true;
+}
+
+static VkDescriptorSet scene_fx_set(SceneAtlas *t) {
+    VkDescriptorSet set = vk_alloc_set(scene_ds);
+    VkDescriptorImageInfo ii = {vk_default_sampler(true), t->view, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet wr = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
+    vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
+    return set;
+}
+
+static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelineLayout layout, bool textured) {
     // Render passes are interned by the executor. Cache failures too, so an
     // unsupported configuration cannot trigger a shader build every frame.
-    static struct { VkRenderPass rp; VkPipeline pipe; } cache[16];
+    static struct { VkRenderPass rp; bool textured; VkPipeline pipe; } cache[32];
     static size_t used;
-    for (size_t i = 0; i < used; i++) if (cache[i].rp == rp) return cache[i].pipe;
+    for (size_t i = 0; i < used; i++) if (cache[i].rp == rp && cache[i].textured == textured) return cache[i].pipe;
     if (used == sizeof cache / sizeof *cache) return VK_NULL_HANDLE;
     size_t slot = used++;
     cache[slot].rp = rp;
+    cache[slot].textured = textured;
     static const char vert[] =
         "#version 450\n"
         "layout(location=0) in vec4 clip;\n"
@@ -46,11 +127,22 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
         "    float a=tint.a*r*r;\n"
         "    color=vec4(tint.rgb*a,(opt.flags&1u)!=0u ? 0.0 : a);\n"
         "}\n";
+    static const char atlas_frag[] =
+        "#version 450\n"
+        "layout(push_constant) uniform Options { uint flags; } opt;\n"
+        "layout(set=0,binding=0) uniform sampler2D atlas;\n"
+        "layout(location=0) in vec2 tex;\n"
+        "layout(location=1) in vec4 tint;\n"
+        "layout(location=0) out vec4 color;\n"
+        "void main() {\n"
+        "    vec4 t=texture(atlas,tex)*tint;\n"
+        "    color=vec4(t.rgb*t.a,(opt.flags&1u)!=0u ? 0.0 : t.a);\n"
+        "}\n";
     VkPipelineShaderStageCreateInfo stages[] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
          .module = vk_compile_glsl(vert, STAGE_VERTEX, "rm-scene.vert"), .pName = "main"},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-         .module = vk_compile_glsl(frag, STAGE_FRAGMENT, "rm-scene.frag"), .pName = "main"}};
+         .module = vk_compile_glsl(textured ? atlas_frag : frag, STAGE_FRAGMENT, textured ? "rm-atlas.frag" : "rm-scene.frag"), .pName = "main"}};
     VkVertexInputBindingDescription binding = {0, sizeof(RmSceneVertexV1), VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription attr[] = {
         {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(RmSceneVertexV1, clip)},
@@ -93,24 +185,41 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
 
 static void scene_fx_draw(const RmSceneFrame *frame, VkRenderPass rp, uint32_t samples,
                           uint32_t w, uint32_t h, VkPipelineLayout layout) {
-    VkPipeline pipe = scene_fx_pipeline(rp, samples, layout);
-    if (!pipe) return;
+    VkDescriptorSet sets[RM_SCENE_ATLASES] = {0};
+    VkPipeline current = VK_NULL_HANDLE;
     VkCommandBuffer cb = vk_cmd();
     VkSpan data = vk_transient_copy(frame->vertices, frame->used * sizeof *frame->vertices, 16);
     VkDeviceSize offset = data.off;
     VkViewport vp = {0, (float)h, (float)w, -(float)h, 0, 1};
     VkRect2D scissor = {{0, 0}, {w, h}};
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     vkCmdSetViewport(cb, 0, 1, &vp);
     vkCmdSetScissor(cb, 0, 1, &scissor);
     vkCmdBindVertexBuffers(cb, 0, 1, &data.buf, &offset);
     for (uint32_t i = 0; i < frame->count; i++) {
         const RmSceneDraw *d = &frame->draws[i];
-        vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof d->flags, &d->flags);
+        VkPipelineLayout l = layout;
+        if (d->atlas) {
+            if (!scene_fx_layout()) continue;
+            l = scene_layout;
+            uint32_t index = d->atlas - 1;
+            SceneAtlas *t = &scene_atlas[index];
+            if (!sets[index]) {
+                if (!scene_fx_upload(t, &frame->image[index])) continue;
+                sets[index] = scene_fx_set(t);
+            }
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, l, 0, 1, &sets[index], 0, NULL);
+        }
+        VkPipeline pipe = scene_fx_pipeline(rp, samples, l, d->atlas != 0);
+        if (!pipe) continue;
+        if (pipe != current) {
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+            current = pipe;
+        }
+        vkCmdPushConstants(cb, l, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof d->flags, &d->flags);
         vkCmdDraw(cb, d->count, 1, d->first, 0);
     }
     static bool logged;
-    if (!logged) {
+    if (current && !logged) {
         logged = true;
         LOG("[vk] Runtime Mod scene: %u vertices in %u batches (%ux%u, %ux)\n", frame->used, frame->count, w, h, samples);
     }

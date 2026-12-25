@@ -2,26 +2,66 @@
 // shader code, device handles or callbacks travel through this queue.
 #pragma once
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include "mod_native.h"
 
 enum { RM_SCENE_MOD_BATCHES = 16, RM_SCENE_BATCHES = 64, RM_SCENE_VERTICES = 4 * RM_SCENE_MAX_VERTICES_V1 };
 
 typedef struct {
-    uint32_t owner, first, count, flags;
+    uint32_t owner, first, count, flags, atlas;
 } RmSceneDraw;
 
+enum { RM_SCENE_ATLASES = 16, RM_SCENE_PIXEL_LIMIT = 16 * 1024 * 1024 };
+
 typedef struct {
+    uint32_t owner, width, height;
+    uint8_t *pixels;
+} RmSceneImage;
+
+typedef struct {
+    uint32_t images, pixels;
+    RmSceneImage image[RM_SCENE_ATLASES];
     uint32_t count, used;
     RmSceneDraw draws[RM_SCENE_BATCHES];
     RmSceneVertexV1 vertices[RM_SCENE_VERTICES];
 } RmSceneFrame;
 
+// Indices are internal. A mod can only sample its own immutable atlas.
+static inline uint32_t rm_scene_image(const RmSceneFrame *f, uint32_t owner) {
+    for (uint32_t i = 0; i < f->images; i++)
+        if (f->image[i].owner == owner) return i + 1;
+    return 0;
+}
+
+static inline int rm_scene_register(RmSceneFrame *f, uint32_t owner, const RmSceneAtlasV1 *a) {
+    if (!a || a->size < sizeof *a || a->version != RM_SCENE_VERSION_V1 || !a->rgba ||
+        !a->width || !a->height || a->width > RM_SCENE_MAX_SIDE_V1 || a->height > RM_SCENE_MAX_SIDE_V1 ||
+        a->width * a->height > RM_SCENE_PIXEL_LIMIT - f->pixels || a->bytes != a->width * a->height * 4 ||
+        f->images >= RM_SCENE_ATLASES || rm_scene_image(f, owner)) return -1;
+    uint8_t *copy = malloc(a->bytes);
+    if (!copy) return -1;
+    memcpy(copy, a->rgba, a->bytes);
+    f->image[f->images++] = (RmSceneImage){owner, a->width, a->height, copy};
+    f->pixels += a->width * a->height;
+    return 0;
+}
+
+static inline void rm_scene_free_images(RmSceneFrame *f) {
+    for (uint32_t i = 0; i < f->images; i++) free(f->image[i].pixels);
+    f->images = f->pixels = 0;
+}
+
 static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmSceneBatchV1 *b) {
     if (!b || b->size < sizeof *b || b->version != RM_SCENE_VERSION_V1 ||
-        (b->flags & ~(RM_SCENE_ADDITIVE_V1 | RM_SCENE_RADIAL_V1)) || !b->vertices ||
+        (b->flags & ~(RM_SCENE_ADDITIVE_V1 | RM_SCENE_RADIAL_V1 | RM_SCENE_TEXTURED_V1)) || !b->vertices ||
         !b->count || b->count % 3 || b->count > RM_SCENE_MAX_VERTICES_V1) return -1;
     if (f->count >= RM_SCENE_BATCHES || b->count > RM_SCENE_VERTICES - f->used) return -1;
+    uint32_t atlas = 0;
+    if (b->flags & RM_SCENE_TEXTURED_V1) {
+        atlas = rm_scene_image(f, owner);
+        if (!atlas || (b->flags & RM_SCENE_RADIAL_V1)) return -1;
+    }
     uint32_t batches = 0, total = b->count;
     for (uint32_t i = 0; i < f->count; i++) {
         if (f->draws[i].owner != owner) continue;
@@ -35,7 +75,7 @@ static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmScene
         for (int j = 0; j < 4; j++) if (!isfinite(v[i].clip[j])) return -1;
         if (!isfinite(v[i].uv[0]) || !isfinite(v[i].uv[1])) return -1;
     }
-    f->draws[f->count++] = (RmSceneDraw){owner, f->used, b->count, b->flags};
+    f->draws[f->count++] = (RmSceneDraw){owner, f->used, b->count, b->flags, atlas};
     f->used += b->count;
     return 0;
 }
@@ -45,4 +85,4 @@ static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmScene
 void rm_scene_enable(void);
 int rm_scene_pending(void);
 const RmSceneFrame *rm_scene_take(void);
-void rm_scene_present(void);
+int rm_scene_present(void);  // nonzero: release cached images on the render thread

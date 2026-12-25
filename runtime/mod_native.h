@@ -140,13 +140,22 @@ typedef struct {
 } RmGuestFpResult;
 typedef int (*RmGuestCallFpExFn)(const RmHostApi *, RmGuestCall *, RmGuestFpResult *);
 
-// Action row callback (F1 confirm on a setting_action row).
 // Optional rm_native_scene_submit_v1. Resolve dynamically, not a new RmHostApi slot.
 // Triangle list in homogeneous clip space (+Y up, 0 <= Z <= W). Straight-alpha
 // 0xRRGGBBAA. Radial coverage goes from 1 at UV (0,0) to 0 at radius 1.
 #define RM_SCENE_VERSION_V1 1u
 #define RM_SCENE_ADDITIVE_V1 1u
 #define RM_SCENE_RADIAL_V1 2u
+// Optional rm_native_scene_atlas_v1: one immutable, tightly packed RGBA8
+// image per mod, copied by the host. Resolve before using TEXTURED. Use UV
+// (0,0) at the top left, (1,1) at the bottom right, linear edge clamp.
+#define RM_SCENE_TEXTURED_V1 4u
+#define RM_SCENE_MAX_SIDE_V1 2048u
+typedef struct RmSceneAtlasV1 {
+    uint32_t size, version, width, height, bytes;
+    const uint8_t *rgba;
+} RmSceneAtlasV1;
+typedef int (*RmSceneAtlasFnV1)(const RmHostApi *api, const RmSceneAtlasV1 *atlas);
 #define RM_SCENE_MAX_VERTICES_V1 6144u
 typedef struct RmSceneVertexV1 {
     float clip[4], uv[2];
@@ -179,6 +188,7 @@ typedef void (*RmHudFn)(const RmHostApi *, void *, const RmHudFrame *);
 typedef struct { uint32_t size, version; RmHudFn draw; void *user; } RmHudSpec;
 typedef int (*RmHudAddFn)(const RmHostApi *, const RmHudSpec *, int *handle);
 
+// Action row callback, also used by panels and pages.
 typedef void (*RmActionFn)(const RmHostApi *api, void *user);
 
 struct RmHostApi {
