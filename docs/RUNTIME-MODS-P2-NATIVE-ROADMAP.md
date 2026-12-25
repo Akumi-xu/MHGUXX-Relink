@@ -99,8 +99,10 @@
 ≤-1.0 dBFS）、校验预构建 ARC（`--arc`）或从源 ARC + 预编码 `<slot>.mca` 构建 overlay ARC（`--source-arc --mca-dir`；替换目标条目、
 preserve 不变、条目数/替换结果校验、不原地改源 ARC），做确定性 overlay zip + `build_report`（`tests/test_audio_pack.py` **38 checks**，
 接入 `make ci`；ARC parse/build 在 `tools/arc_archive.py`）。**真实 ARC 校验（2026-12-25）**：对本地 `15.arc`（275,777 B / 17 条目）用真实 MCA 体做 source-ARC+MCA 构建：
-输出 17 条目、00 替换为 01 体、f15_12/13 与两个同名 `snd_pl_vo_f15` preserve 体不变、zip 确定性；`scripts/real/audio_pack_real15_check.py`
-+ `docs/evidence/p2/audio-pack-real15-report.txt`。边界：不编码 MCA/ADPCM、未做 WAV→MCA/听感验证（外部 Voice Tools/编码器完成）。
+输出 17 条目、00 替换为 01 体、f15_12/13 与两个同名 `snd_pl_vo_f15` 条目 preserve 不变、zip 确定性；`scripts/real/audio_pack_real15_check.py`
++ `docs/evidence/p2/audio-pack-real15-report.txt`。**overlay 冒烟（run151）**：把重建 ARC 放入 `mods/voice15-check/romfs/`，游戏 ROMFS
+管理器读取/校验该 archive（`1 archive(s) checked against the game's`）并正常运行（读档/进任务无报错），证据 `run151-voice-overlay-real.*`；
+音频播放/听感与 "0 merged" 语义未验证。边界：不编码 MCA/ADPCM、未做 WAV→MCA/听感验证（外部 Voice Tools/编码器完成）。
 
 - `audio` kind → 构建工具（Voice Tools/ArcTool 接口）+ 断言/报告/确定性产物；资源包 overlay 校验与冲突；
 - native NRO/裸 C 构建模板（CatGrowth 模式）与可选 HUD 变体；发布包/许可/源文件边界。

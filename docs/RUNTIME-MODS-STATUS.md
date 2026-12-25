@@ -763,3 +763,14 @@
 - 无头：`registry-extras` 增补字段并由 reader 核对 meta；新增 `registry-extras-bad`（`slots=9` → `slots must be a number 0..3`）；
   `make ci` **710 checks** 双后端 + audio-pack 38、valgrind **630/0**、`make -j8` 通过。
 - 文档：`REGISTRY` §5.3.4、`P2-ROADMAP`、`docs/README`/`STATUS` 快照（710/630）。
+
+## P2 目标轮 24/256：P2.4 重建 15.arc 的 ROMFS overlay 游戏内冒烟（run151）
+
+- 用 `scripts/real/audio_pack_real15_check.py` 产出的 zip（真实 15.arc，slot 00 替换为真实 01 MCA 体）解出
+  `Female15-RealCheck/romfs/nativeNX/arc/player/com/f/vo/15.arc`，放进 `mods/voice15-check/romfs/`（附空 Lua 主文件/`mod.ini`）。
+- run151 启动日志：`[romfs] mod .../voice15-check/romfs: 1 files found ... applying them`；
+  `1 files in 0.0 s (1 archive(s) checked against the game's, 0 merged)`；`archive checks: 1 read`；游戏正常进标题/读档/进任务
+  （`regdemo-save: local piece...`），无 load error。证据 `docs/evidence/p2/run151-voice-overlay-real.txt`/`.png`。
+- **未验证**：具体语音播放/替换听感（无音频采集）、"0 merged" 的确切合并语义（仅见 ROMFS 管理器读取并校验我们的 archive 后正常运行）、
+  完整语音触发；结论限于 ROMFS overlay 能接收并正常加载我们重建的 ARC。
+- 计数不变：710 checks/630 leak、audio-pack 38 checks、docs-links 74 文件 0 断链；文档 `REGISTRY` §5.3.2、`P2-ROADMAP`、`evidence/README`、`docs/README`。
