@@ -259,6 +259,26 @@ if (rc < 0) rc = submit(api, &batch);  // e.g. an older host
   before post-processing. A mixed queue keeps the original injection
   point and submission order. The snapshot still expires at present.
 
+Textured additive depth fades may also request a soft silhouette. Add
+`RM_SCENE_SOFT_EDGE_V1` to the flags of the same `RmSceneDepthFadeV1`.
+The host rejects the edge flag without all three of `RM_SCENE_TEXTURED_V1`,
+`RM_SCENE_ADDITIVE_V1` and `RM_SCENE_DEPTH_FADE_V1`. On rejection, first
+retry without the edge bit, then try the plain batch if necessary. Cache
+a downgrade only after the smaller request succeeds. Queue pressure can
+also cause a negative result.
+
+For a queue consisting entirely of opted-in draws, Vulkan can finish a
+single-sample scene and load its color in a color-only pass. A fixed host
+shader samples the existing depth image. It computes continuous depth fade
+and attenuates the visible side of a discontinuity. Twelve depth gathers
+supply 36 neighboring samples. The nearest horizontal and vertical samples
+also limit the first visible step beside a thin occluder. A hidden center
+stays hidden. The extra pass and depth reads have a cost, so limit the
+area covered. MSAA, mixed queues and unsupported
+views use the existing instanced fade. Acceptance does not promise a
+particular rendering path. Neither the mod nor a user shader sees scene
+depth.
+
 To use a texture, resolve both exports. Register a single immutable atlas
 with `rm_native_scene_atlas_v1` (`RmSceneAtlasFnV1`) on an active game frame
 before the first textured submission. A successful registration returns 0

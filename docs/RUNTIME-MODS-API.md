@@ -1415,6 +1415,10 @@ means queued. No callbacks/shaders/GPU handles cross into the renderer. Details/
 `tests/native_scene_mod.c`; local Linux real run `docs/evidence/p2/run177-pr23-scene-fx-linux.png` (quest 404, 1280x720 1x,
 `[vk] Runtime Mod scene: 3 vertices in 1 batches`, white additive triangle visible, no crash).
 
+Additive batches may request `RM_SCENE_DEPTH_FADE_V1`. Textured fades can additionally request
+`RM_SCENE_SOFT_EDGE_V1` to soften abrupt occlusion at opaque silhouettes. Both use `RmSceneDepthFadeV1`.
+Older hosts can reject either flag. See the native ABI policy for the retry sequence and rendering limits.
+
 ### `rm_native_scene_atlas_v1` (optional texture for scene batches)
 
 `typedef int (*RmSceneAtlasFnV1)(const RmHostApi *api, const RmSceneAtlasV1 *atlas);`

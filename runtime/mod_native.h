@@ -169,6 +169,10 @@ typedef struct RmSceneBatchV1 {
 // and pass &batch. depth_span is a positive distance in z/w (maximum 1).
 // Older hosts reject the flag. Retry an ordinary batch without the extension.
 #define RM_SCENE_DEPTH_FADE_V1 8u
+// Optional extra flag on a textured additive depth fade. Request one-sided
+// softening at opaque silhouettes. May render as an ordinary depth fade.
+// Older hosts reject the flag. Retry the same fade with this bit cleared.
+#define RM_SCENE_SOFT_EDGE_V1 16u
 typedef struct RmSceneDepthFadeV1 {
     RmSceneBatchV1 batch;
     float depth_span;

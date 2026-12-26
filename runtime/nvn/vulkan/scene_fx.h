@@ -1,5 +1,6 @@
 // Optional Runtime Mod geometry. Use the game's existing scene attachments
-// and sample count. No private depth copy, additional pass or mod GPU objects.
+// and sample count. An opt-in silhouette filter can read existing single-
+// sample depth after the scene. No private depth copy or mod GPU objects.
 #pragma once
 
 #include "../../runtime_mod_scene.h"
@@ -27,7 +28,7 @@ typedef struct {
 
 static SceneAtlas scene_atlas[RM_SCENE_ATLASES];
 static VkDescriptorSetLayout scene_ds;
-static VkPipelineLayout scene_layout;
+static VkPipelineLayout scene_layout, scene_edge_layout;
 
 // A closed host snapshot stays immutable until present, including a reload.
 // It can be carried only across a split inside the current scene draw.
@@ -94,9 +95,9 @@ static bool scene_fx_upload(SceneAtlas *t, const RmSceneImage *a) {
     return true;
 }
 
-static VkDescriptorSet scene_fx_set(SceneAtlas *t) {
+static VkDescriptorSet scene_fx_set(VkImageView view, bool linear) {
     VkDescriptorSet set = vk_alloc_set(scene_ds);
-    VkDescriptorImageInfo ii = {vk_default_sampler(true), t->view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo ii = {vk_default_sampler(linear), view, VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet wr = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .descriptorCount = 1,
         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
     vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
@@ -106,13 +107,16 @@ static VkDescriptorSet scene_fx_set(SceneAtlas *t) {
 static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelineLayout layout, bool textured) {
     // Render passes are interned by the executor. Cache failures too, so an
     // unsupported configuration cannot trigger a shader build every frame.
-    static struct { VkRenderPass rp; bool textured; VkPipeline pipe; } cache[32];
+    bool filter = layout == scene_edge_layout && layout != VK_NULL_HANDLE;
+    static struct { VkRenderPass rp; bool textured, filter; VkPipeline pipe; } cache[32];
     static size_t used;
-    for (size_t i = 0; i < used; i++) if (cache[i].rp == rp && cache[i].textured == textured) return cache[i].pipe;
+    for (size_t i = 0; i < used; i++)
+        if (cache[i].rp == rp && cache[i].textured == textured && cache[i].filter == filter) return cache[i].pipe;
     if (used == sizeof cache / sizeof *cache) return VK_NULL_HANDLE;
     size_t slot = used++;
     cache[slot].rp = rp;
     cache[slot].textured = textured;
+    cache[slot].filter = filter;
     // Integrate additive opacity over a short depth interval. Instancing
     // keeps the existing depth/stencil attachment, sample count and draw
     // order. No depth copy, feedback loop or extra render pass is needed.
@@ -126,7 +130,7 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
         "layout(location=1) out vec4 tint;\n"
         "void main() {\n"
         "    gl_Position=clip; tex=uv; tint=unpackUnorm4x8(rgba).wzyx;\n"
-        "    if (opt.span>0.0) {\n"
+        "    if (opt.span>0.0 && opt.stepSize>0.0) {\n"
         "        float t=float(gl_InstanceIndex)*opt.stepSize;\n"
         "        float dz=max(0.0,min(opt.span*clip.w,min(clip.z,clip.w-clip.z)));\n"
         "        gl_Position.z+=(t+0.5*opt.stepSize)*dz;\n"
@@ -155,11 +159,64 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
         "    vec4 t=texture(atlas,tex)*tint;\n"
         "    color=vec4(t.rgb*t.a,(opt.flags&1u)!=0u ? 0.0 : t.a);\n"
         "}\n";
+    // The centre limits visibility. Four rotated sectors each contribute
+    // nine neighbours in three depth gathers. At 540p the offsets in
+    // each local (x,y) basis are (1,0), (1,1), [2,3] x [0,1], (1,2),
+    // (2,2), (1,3). The nearest axial sample also bounds the first step
+    // away from a thin occluder. The depth sampler clamps to the edge.
+    static const char edge_frag[] =
+        "#version 450\n"
+        "layout(push_constant) uniform Options { uint flags; float span; } opt;\n"
+        "layout(set=0,binding=0) uniform sampler2D atlas;\n"
+        "layout(set=1,binding=0) uniform sampler2D depthImage;\n"
+        "layout(location=0) in vec2 tex;\n"
+        "layout(location=1) in vec4 tint;\n"
+        "layout(location=0) out vec4 color;\n"
+        "float coverage(ivec2 p, float z, float width) {\n"
+        "    ivec2 limit=textureSize(depthImage,0)-1;\n"
+        "    float scene=texelFetch(depthImage,clamp(p,ivec2(0),limit),0).r;\n"
+        "    return width>0.0 ? smoothstep(0.0,width,scene-z) : step(z,scene);\n"
+        "}\n"
+        "vec4 coverage4(vec2 at, float z, float width) {\n"
+        "    vec2 uv=(gl_FragCoord.xy+at)/vec2(textureSize(depthImage,0));\n"
+        "    vec4 gap=textureGather(depthImage,uv,0)-z;\n"
+        "    return width>0.0 ? smoothstep(0.0,width,gap) : step(0.0,gap);\n"
+        "}\n"
+        "void main() {\n"
+        "    vec4 t=texture(atlas,tex)*tint;\n"
+        "    ivec2 p=ivec2(gl_FragCoord.xy);\n"
+        "    float z=gl_FragCoord.z;\n"
+        "    float width=min(opt.span,min(z,1.0-z));\n"
+        "    float a=coverage(p,z,width);\n"
+        "    if (a>0.0 && t.a>0.0) {\n"
+        "        float r=clamp(round(float(textureSize(depthImage,0).y)/180.0),3.0,9.0);\n"
+        "        float sum=0.0, nearest=a;\n"
+        "        vec2 x=vec2(1,0);\n"
+        "        for (int i=0;i<4;i++) {\n"
+        "            vec2 y=vec2(-x.y,x.x);\n"
+        "            // Gather returns (-,+), (+,+), (+,-), (-,-) around its centre.\n"
+        "            int corner=(5-i)&3;\n"
+        "            vec4 inner=coverage4(0.5*(x+y),z,width);\n"
+        "            float side=inner[(corner+1)&3];\n"
+        "            nearest=min(nearest,side);\n"
+        "            sum+=side+inner[corner];\n"
+        "            vec2 rim=(r-0.5)*x;\n"
+        "            sum+=dot(coverage4(rim+0.5*y,z,width),vec4(1));\n"
+        "            vec4 arc=coverage4((floor(0.5*r)+0.5)*x+(r-0.5)*y,z,width);\n"
+        "            sum+=dot(arc,vec4(1))-arc[corner];\n"
+        "            x=y;\n"
+        "        }\n"
+        "        float visible=clamp(sum/(36.0*max(a,1e-7)),0.0,1.0);\n"
+        "        a=min(a*visible*visible,mix(nearest,a,0.375));\n"
+        "    }\n"
+        "    color=vec4(t.rgb*(t.a*a),0.0);\n"
+        "}\n";
     VkPipelineShaderStageCreateInfo stages[] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
          .module = vk_compile_glsl(vert, STAGE_VERTEX, "rm-scene.vert"), .pName = "main"},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-         .module = vk_compile_glsl(textured ? atlas_frag : frag, STAGE_FRAGMENT, textured ? "rm-atlas.frag" : "rm-scene.frag"), .pName = "main"}};
+         .module = vk_compile_glsl(filter ? edge_frag : textured ? atlas_frag : frag, STAGE_FRAGMENT,
+                                   filter ? "rm-edge.frag" : textured ? "rm-atlas.frag" : "rm-scene.frag"), .pName = "main"}};
     VkVertexInputBindingDescription binding = {0, sizeof(RmSceneVertexV1), VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription attr[] = {
         {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(RmSceneVertexV1, clip)},
@@ -177,7 +234,7 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
     VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
         .rasterizationSamples = (VkSampleCountFlagBits)samples};
     VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-        .depthTestEnable = VK_TRUE, .depthWriteEnable = VK_FALSE, .depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL};
+        .depthTestEnable = !filter, .depthWriteEnable = VK_FALSE, .depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL};
     // Premultiply in the shader. Output alpha zero for additive RGB. Preserve
     // destination alpha: it may carry data for the game's post-processing.
     VkPipelineColorBlendAttachmentState att = {.blendEnable = VK_TRUE, .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
@@ -200,8 +257,30 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
     return cache[slot].pipe;
 }
 
+// All draws are textured and opted in. Preflight the color-only pipeline
+// before ending the main pass, so the original depth test remains available
+// if this device cannot use the optional path.
+static VkRenderPass scene_fx_filter_pass(const RmSceneFrame *frame, VkFormat color) {
+    if (!rm_scene_can_filter(frame) || !scene_fx_layout()) return VK_NULL_HANDLE;
+    if (!scene_edge_layout) {
+        static bool tried;
+        if (tried) return VK_NULL_HANDLE;
+        tried = true;
+        VkDescriptorSetLayout ds[] = {scene_ds, scene_ds};
+        VkPushConstantRange r = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32};
+        VkPipelineLayoutCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+            .setLayoutCount = 2, .pSetLayouts = ds, .pushConstantRangeCount = 1, .pPushConstantRanges = &r};
+        if (vkCreatePipelineLayout(g_vk.dev, &pi, NULL, &scene_edge_layout) != VK_SUCCESS) {
+            scene_edge_layout = VK_NULL_HANDLE;
+            return VK_NULL_HANDLE;
+        }
+    }
+    VkRenderPass rp = vk_render_pass(&color, 1, VK_FORMAT_UNDEFINED, 1);
+    return scene_fx_pipeline(rp, 1, scene_edge_layout, true) ? rp : VK_NULL_HANDLE;
+}
+
 static void scene_fx_draw(const RmSceneFrame *frame, VkRenderPass rp, uint32_t samples,
-                          uint32_t w, uint32_t h, VkPipelineLayout layout) {
+                          uint32_t w, uint32_t h, VkPipelineLayout layout, VkImageView depth) {
     VkDescriptorSet sets[RM_SCENE_ATLASES] = {0};
     VkPipeline current = VK_NULL_HANDLE;
     VkCommandBuffer cb = vk_cmd();
@@ -212,17 +291,26 @@ static void scene_fx_draw(const RmSceneFrame *frame, VkRenderPass rp, uint32_t s
     vkCmdSetViewport(cb, 0, 1, &vp);
     vkCmdSetScissor(cb, 0, 1, &scissor);
     vkCmdBindVertexBuffers(cb, 0, 1, &data.buf, &offset);
+    if (depth) {
+        VkDescriptorSet set = scene_fx_set(depth, false);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, scene_edge_layout, 1, 1, &set, 0, NULL);
+        static bool logged;
+        if (!logged) {
+            logged = true;
+            LOG("[vk] Runtime Mod scene: filtered depth edges (%ux%u)\n", w, h);
+        }
+    }
     for (uint32_t i = 0; i < frame->count; i++) {
         const RmSceneDraw *d = &frame->draws[i];
         VkPipelineLayout l = layout;
         if (d->atlas) {
             if (!scene_fx_layout()) continue;
-            l = scene_layout;
+            l = depth ? scene_edge_layout : scene_layout;
             uint32_t index = d->atlas - 1;
             SceneAtlas *t = &scene_atlas[index];
             if (!sets[index]) {
                 if (!scene_fx_upload(t, &frame->image[index])) continue;
-                sets[index] = scene_fx_set(t);
+                sets[index] = scene_fx_set(t->view, true);
             }
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, l, 0, 1, &sets[index], 0, NULL);
         }
@@ -232,8 +320,8 @@ static void scene_fx_draw(const RmSceneFrame *frame, VkRenderPass rp, uint32_t s
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
             current = pipe;
         }
-        uint32_t instances = d->depth_span > 0 ? 8 : 1;
-        struct { uint32_t flags; float span, step; } options = {d->flags, d->depth_span, 1.0f / instances};
+        uint32_t instances = d->depth_span > 0 && !depth ? 8 : 1;
+        struct { uint32_t flags; float span, step; } options = {d->flags, d->depth_span, depth ? 0.f : 1.0f / instances};
         vkCmdPushConstants(cb, l, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof options, &options);
         vkCmdDraw(cb, d->count, instances, d->first, 0);
     }
