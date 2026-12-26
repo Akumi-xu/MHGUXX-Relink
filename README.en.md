@@ -60,7 +60,7 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 | **Quality of life** | Fast-forward unskippable cutscenes with A, an in-game PC settings menu (F1 or `Plus`+`Minus`), Discord Rich Presence |
 | **Lag compensation** | Networking fixes and improved netcode, similar to newer-gen Monster Hunter games. |
 | **Custom drivers (Android)** | The settings' Android tab runs the game on a Vulkan driver you supply (a Mesa Turnip build, say): `drivers/` folder, `.zip` import, system driver when none is chosen. Details: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
-| **Mods** | Almost all mods that work on emulators also work here. Natively supports Forge plugins ([Mods](#mods)) and **Runtime Mods** (Lua/WASM/native **RM API**, see [below](#runtime-mods-rm-api-lua--wasm--native)). |
+| **Mods** | [Forge plugins](#mods) and [Runtime Mods](#runtime-mods-rm-api-lua--wasm--native) (Lua, Native and WASM) can coexist. Register weapons, styles, Hunter Arts, monsters, quests and maps with Relink’s built-in registry. |
 | **Cheat codes** | Almost all emulator cheat codes work here, too. See ([Cheats](#cheats)). |
 
 **For AMD FSR 4 support, use this module: https://github.com/Huss3A/mhguxx-relink-fsr4-module**
@@ -452,44 +452,51 @@ register weapons/styles/icons/content, add HUD panels/F1 settings/full pages, re
 call guest functions and more. A mod lives in `runtime_mods\<id>\` with `mod.ini` plus an entry file. Backends:
 
 - `kind = lua`: LuaJIT (Linux default) or Lua 5.4 (Windows/Android default) with the full stdlib;
-- `kind = wasm`: WAMR Fast-JIT/AOT/interp (`wasm = mod.wasm`; Linux/Windows/Android);
+- `kind = wasm`: WAMR (`wasm = mod.wasm`), with Fast-JIT by default on Linux and the interpreter or AOT on Windows and Android;
 - `kind = native`: ABI **v17** (`.so`/`.dll`; Linux/Windows; Android loads from app-private storage since PR #16; OHOS disabled for now) with
   36 independent exports (content/instances/native interface discovery + arena/scene geometry+atlas/UI/Forge/input/...).
 
-Lua, Native and WASM all use the **built-in Relink content registry**. No Forge plugin or `mhgu-sdk.nro` is needed.
-You can keep the legacy SDK and its content plugins. Both APIs share one set of tables, so avoid ID conflicts and back up the entire save directory. See [API §5.3.8](docs/RUNTIME-MODS-API.md) and the [three examples](sdk/runtime-mod/examples/README.md).
+**Lua, Native and WASM share Relink’s built-in registry.** New mods do not require Forge or `mhgu-sdk.nro`. Leave existing SDK plugins in place, put new mods in `runtime_mods/<id>/` and restart. Both APIs write to the same game tables. If two entries claim the same ID in a table, the later registration fails. **Back up the entire save directory before switching setups.**
 
-Minimal Lua example (`runtime_mods\hello\mod.ini`: `id = hello`, `kind = lua`, `api = 1`, `game = 1.4.0`, `lua = main.lua`;
-copy `sdk\runtime-mod\lib\*.lua` into `runtime_mods\hello\lib\` for the declarative layer):
+| Feature | GU 1.4.0 support |
+| --- | --- |
+| Weapons, styles and Hunter Arts | Register weapons, independent weapon classes, styles, items, armor and Hunter Arts. Each equipped custom art has its own gauge and cost. |
+| Monsters and rewards | Register variants or standalone species, load behavior files and set capture and part-break rewards. Plugins supply ailment rules through the compatibility API. |
+| Trades, quests and maps | Buy, forge, upgrade and branch equipment. Register quests, localized maps and private icons. |
+| Equipment customization | Configure talisman tiers, skill pools, socket probabilities and effect/trait presets. Presets require matching templates. Eligible high-ID melee weapons support 14 infusions and ZR ashes. |
+| Saves, resources and interactions | Store extra data per character, preload ARC, MOD, TEX and LMT resources at quest start and select battle BGM per species. Plugins provide dynamic gathering points, surfaces for hunters to stand on and carry interactions through the compatibility API. |
+| Custom moves and SP arts | Use `moves` for inputs, hits, ground and air combos, landing follow-ups and projectiles. Moves support stamina costs, steering and optional blade sweeps. `hunter_arts` can use stock SP effects. |
+| Multiplayer playback | Custom moves default to offline play. Players in the same area with matching style packs and `sync` revisions can replay animations. Peers do not deal damage, spend resources or fire projectiles a second time. **This is not full combat state synchronization.** |
 
-```lua
-rm.log("info", "hello from Runtime Mods")
-local mhgu = assert(load(rm.asset_read("lib/mhgu.lua")))()
-mhgu.style("demo:style", { base = "valor", kinds = { "ls" }, apply = true, art_slots = 2, arts = { 100, 200 },
-  commands = { { id = "x", buttons = { "Pad X" }, handler = function(ctx) rm.log("info", "Pad X") end } },
-  on_damage = function(ctx, call) local n = rm.call_arg(call, 2); rm.call_set_arg(call, 2, n > 1 and math.floor(n / 2) or n) end })
-mhgu.weapon("demo:blade", { name = "Registry Test Long Sword", class = "ls", base_id = 0x67, data_id = 0x7f31,
-  stats = { attack = 777, defense = 88, affinity = 25, slots = 2 }, icon = "icon",
-  style = "demo:style", obtain = { box = { level = 3 }, shop = { price = 58000 } } })
-mhgu.finalize()
+The compatibility features above need plugin rules or callbacks, not just JSON. In mixed sessions, Relink reads a legacy sidecar only if the character has no Relink sidecar. It writes only the new file and never merges the two. Mod authors supply the assets.
+
+For declarative Lua mods, the [SDK](sdk/runtime-mod/README.md) provides `mhgu.*` helpers. F1 → Mods → Runtime Mods shows dependencies, load order, settings and conflicts. Use `rmod_list.py` for an offline check. External mods such as Eden Browser and Anime Toon are not bundled.
+
+**Try it:** The [three examples](sdk/runtime-mod/examples/README.md#原生内容示例三选一) demonstrate Cross Grip, Twin Arc and Anchor Cut. They use the same IDs, so **enable only one**. Look for `[rm] register_content <id>: registered (rc=0)` at startup. See [API §5.3.8](docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm) for fields and compatibility rules.
+
+**Minimal Lua example:** Create these two files in `runtime_mods/hello/`. This registers an item without adding it to the item box. Check that no other mod uses item ID `5350`.
+
+`mod.ini`:
+
+```ini
+[mod]
+id = hello
+version = 1.0.0
+kind = lua
+api = 1
+game = 1.4.0
+lua = main.lua
 ```
 
-**Implemented today** (details/evidence in the docs): host `rm.*` (hooks/events/guest memory/patches/F1 settings/panels/HUD/full pages/input/
-keybinds/net/ROMFS/save/data/shared state/content catalog/global instances/audio/UI); declarative `mhgu.*` (weapon/style/setting/HUD/audio/
-`item/equipment/trait/effect/monster/quest/map/recipe` content IDs + metadata, `obtain.box` save obtain, `mhgu.give` instances,
-`on_damage`/`on_settle`, `art_slots`/`arts`, `commands`, icons/models/weapon tables); real save-copy load/equip/quest runs (run107/108),
-hit settlement + hunter swing damage rewrite (run122/130/137), `commands` (run148), guild-card icon (run139/140), real 15.arc build + overlay
-smoke (run151), **all-platform drop-in auto-load** (put a folder in `runtime_mods/`; `# off:` disables; deleting a mod needs no TXT edit), **unified Runtime Mods panel** (installed-mod list, manifest metadata, live dependency status, actual load order and all mod settings in one place) and `rmod_list.py` (mod manifest/dependency listing).
+`main.lua`:
 
-**Custom moves and Hunter Arts**: Lua, Native and WASM share Relink’s built-in registry, without Forge or an SDK NRO.
-Define inputs, clips, hits and combos in `moves`, and equippable arts with independent gauges in `hunter_arts`.
-Use `smithy` for 14 infusions and per-weapon ZR ashes. Moves can specify stamina costs, steering and optional blade sweeps.
-Air combos, projectiles and SP arts are supported. Moves default to offline play; matching styles can opt into remote animation playback. See the [Cross Grip / Twin Arc / Anchor Cut example](sdk/runtime-mod/examples/README.md).
+```lua
+assert(rm.register_content([[
+  {"items":[{"id":5350,"name":"Workshop Token","description":"A crafting sample."}]}
+]]))
+```
 
-**Verification limits**: GU 1.4.0 offline replay covers the style and Hunter Art menus, move transitions, hit construction,
-art charging and spending, buying, forging, upgrading, branching,
-equipment icon slots and the item, armor, variant, quest and map registries. MCA/DSP mixing and Opus encoding/decoding have isolated tests.
-Screen, voice playback and save checks in the full client remain open (run171/172 verified BGM overlay only). Authors supply assets. Multiplayer playback has only been tested in packet replay. External mods (Eden Browser, Anime Toon) are not bundled, built in or auto-enabled.
+**Verification:** GU 1.4.0 offline replay covers all three backends, coexistence with a legacy plugin, trades, icon slots, save round trips, moves, projectiles and SP arts. Multiplayer has only been tested through local packet replay. The full client still needs menu, combat, save and multiplayer checks. Runs 171/172 verified BGM replacement, not custom voice playback. See the [offline replay tests](tests/gu_content_replay.py).
 
 Docs: [RM API reference](docs/RUNTIME-MODS-API.md) · [Guide](docs/RUNTIME-MODS-GUIDE.md) · [Roadmap](docs/RUNTIME-MODS-ROADMAP.md) ·
 [Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [Preview release notes](docs/RELEASE-P2-PREVIEW.md) · [Help wanted / unfinished work (PRs welcome)](docs/P2-HELP-WANTED.md) · [Architecture layers](docs/RUNTIME-MODS-ARCHITECTURE.md) · examples under
