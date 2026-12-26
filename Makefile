@@ -58,7 +58,8 @@ ifeq ($(RM_LUA),luajit)
   RM_LUA_INC   := -I$(O)/luajit-src/src -Ithird_party/luajit/src
   RM_LUA_LIB   := $(O)/luajit/libluajit.a
   RM_LUA_OBJS  := $(RM_LUA_LIB)
-  RM_LUA_HDRS  := $(wildcard third_party/luajit/src/*.h) $(O)/luajit-src/src/luajit.h
+  # Only runtime_mod_lua.o needs generated luajit.h; its libluajit.a prerequisite builds it.
+  RM_LUA_HDRS  := $(wildcard third_party/luajit/src/*.h)
 else ifeq ($(RM_LUA),lua54)
   RM_LUA_DEF   :=
   RM_LUA_INC   := -Ithird_party/lua/src
