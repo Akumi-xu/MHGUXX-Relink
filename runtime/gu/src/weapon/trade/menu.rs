@@ -10,6 +10,7 @@ use gu_bindings::sync::Shared;
 mod native;
 mod page;
 mod upgrade;
+pub(crate) use upgrade::grouped_input;
 
 pub(crate) use native::catalogue_preview;
 

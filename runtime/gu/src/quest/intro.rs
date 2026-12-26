@@ -1,7 +1,7 @@
 //! Extend the normal quest event branch (69F4D8). Retail sEventCtrl has
 //! exactly 107 event rows and four flag words. Never index these with a
 //! custom quest, and never request or unload retail scene groups 51/68.
-use crate::gu::{gu, read, set};
+use crate::gu::{gu, online, read, set};
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::{
     ffi::{CStr, c_char},
@@ -400,13 +400,6 @@ unsafe fn scene() -> Option<&'static Intro> {
         }
         let id: u32 = read(quest, 224);
         INTROS.with(|s| s.get(&id).copied())
-    }
-}
-
-unsafe fn online() -> bool {
-    unsafe {
-        let network: u32 = read(gu_bindings::memory::text(), 0x18843f0);
-        network != 0 && gu!(0x227ba8, network) != 0
     }
 }
 

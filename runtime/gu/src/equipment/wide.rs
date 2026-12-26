@@ -9,7 +9,7 @@ use crate::{
     gu::{gu, read, set},
     weapon::{
         inventory::{self, Presentation, RegisteredEquipment},
-        records, trade,
+        records, smithy, trade,
     },
 };
 use alloc::{boxed::Box, collections::BTreeMap, vec, vec::Vec};
@@ -40,7 +40,9 @@ pub(crate) struct Native {
     pub pwl: Option<NativePlayerWeaponListEntry>,
     pub signature: u32,
     pub trait_count: usize,
+    pub smithy: Option<smithy::Smithy>,
     bases: view::Bases,
+    ranks: usize,
     levels: Box<[u32]>,
     stride: u32,
 }
@@ -51,15 +53,16 @@ impl Native {
     }
 
     pub(crate) fn current_model_id(&self) -> u16 {
-        unsafe { read(self.bases.at(0), 8) }
+        unsafe { read(self.bases.at(0, 0), 8) }
     }
 
     pub(crate) fn model_assigned(&self) -> bool {
         self.model_id.is_some() || self.current_model_id() != 0
     }
 
-    fn level(&self, upgrade: u16) -> u32 {
-        self.levels.as_ptr() as u32 + self.stride * u32::from(upgrade)
+    fn level(&self, upgrade: u16, infusion: usize) -> u32 {
+        let row = infusion * self.ranks + usize::from(upgrade);
+        self.levels.as_ptr() as u32 + self.stride * row as u32
     }
 }
 
@@ -203,7 +206,9 @@ pub(super) fn register(w: ParsedNativeWeapon) -> Result<u16, i32> {
     // base and a dense level array per ID; no allocation up to max(ID).
     let stride = desc.level_fns.stride;
     let mut base = vec![0u32; desc.base_fns.stride / 4];
-    let mut rows = vec![0u32; stride / 4 * w.levels.len()].into_boxed_slice();
+    let scale = w.smithy.as_ref().and_then(|s| s.infusions);
+    let variants = if scale.is_some() { smithy::COUNT } else { 1 };
+    let mut rows = vec![0u32; stride / 4 * w.levels.len() * variants].into_boxed_slice();
     let ptr = base.as_mut_ptr() as u32;
     let mut levels = Vec::with_capacity(w.levels.len());
     unsafe {
@@ -254,7 +259,7 @@ pub(super) fn register(w: ParsedNativeWeapon) -> Result<u16, i32> {
         limit_level: b.max_lv_for_limit,
     };
     // Compare initialized data, never vtable addresses, translated strings or paths.
-    let signature = rows
+    let signature = rows[..stride / 4 * w.levels.len()]
         .chunks_exact(stride / 4)
         .flat_map(|r| &r[1..])
         .chain(&base[3..])
@@ -272,10 +277,36 @@ pub(super) fn register(w: ParsedNativeWeapon) -> Result<u16, i32> {
                     .fold(mix(sum, i as u32), mix)
             })
         });
+    // GU also reads rows through the base vtable, bypassing cEquip stat getters.
+    // Keep separate immutable rows so two copies can be compared at once.
+    if let Some(scale) = scale {
+        super::traits::enable_combat_gauge();
+        for id in 1..variants {
+            for (i, mut l) in w.levels.iter().copied().enumerate() {
+                let stats = scale.apply(id, levels[i]);
+                l.attack = stats.attack;
+                l.affinity = stats.affinity;
+                l.slots = stats.slots;
+                l.kire_level = stats.sharpness_level;
+                l.element_value = stats.element_values[0];
+                if kind == 11 {
+                    l.element_value2_or_extra = stats.element_values[1];
+                }
+                let at = rows.as_mut_ptr() as u32 + ((id * levels.len() + i) * stride) as u32;
+                unsafe {
+                    gu!(desc.level_fns.ctor, at);
+                    tables::write_weapon_level(at, desc.level_variant, i as u32, 0, &l);
+                }
+            }
+        }
+    }
     EXACT.with(|exact| {
-        for (i, bounds) in w.sharpness.iter().enumerate() {
-            if let Some(bounds) = bounds {
-                exact.insert(rows.as_ptr() as u32 + (i * stride) as u32, *bounds);
+        for id in 0..variants {
+            for (i, bounds) in w.sharpness.iter().enumerate() {
+                if let Some(bounds) = bounds {
+                    let index = id * levels.len() + i;
+                    exact.insert(rows.as_ptr() as u32 + (index * stride) as u32, *bounds);
+                }
             }
         }
     });
@@ -283,7 +314,9 @@ pub(super) fn register(w: ParsedNativeWeapon) -> Result<u16, i32> {
         kind,
         default_kinsect: if kind == 13 { b.element2_or_extra } else { 0 },
         sort_id: if b.sort_id == 0 { b.index } else { b.sort_id },
-        bases: view::Bases::new(base, levels.len()),
+        smithy: w.smithy,
+        ranks: levels.len(),
+        bases: view::Bases::new(base, levels.len(), variants, kind),
         levels: rows,
         stride: stride as u32,
         model_id: (!w.auto_model_id).then_some(b.model_id),
@@ -394,7 +427,7 @@ extern "C" fn equipment_part_at(stats: u32, part: u32, caller: u32) -> u32 {
     stats.wrapping_add(20).wrapping_add(part.wrapping_mul(44))
 }
 
-fn native(record: u32) -> Option<(&'static Native, u16)> {
+fn native(record: u32) -> Option<(&'static Native, u16, usize)> {
     if record == 0 {
         return None;
     }
@@ -403,29 +436,29 @@ fn native(record: u32) -> Option<(&'static Native, u16)> {
     } else {
         records::snapshot(record)?
     };
-    Some((shown.definition.native?, shown.upgrade))
+    Some((shown.definition.native?, shown.upgrade, shown.infusion()))
 }
 
 gu_hook! { 0x13f03c,
 unsafe fn base_for_record(manager: u32, record: u32) -> u32 {
-    if let Some((n, rank)) = native(record) {
-        return n.bases.at(rank);
+    if let Some((n, rank, infusion)) = native(record) {
+        return n.bases.at(rank, infusion);
     }
     original!(manager, record)
 }}
 
 gu_hook! { 0x13f060,
 unsafe fn display_base(manager: u32, record: u32) -> u32 {
-    if let Some((n, rank)) = native(record) {
-        return n.bases.at(rank);
+    if let Some((n, rank, infusion)) = native(record) {
+        return n.bases.at(rank, infusion);
     }
     original!(manager, record)
 }}
 
 gu_hook! { 0x13f0f0,
 unsafe fn level_for_record(manager: u32, record: u32) -> u32 {
-    if let Some((n, rank)) = native(record) {
-        return n.level(rank);
+    if let Some((n, rank, infusion)) = native(record) {
+        return n.level(rank, infusion);
     }
     original!(manager, record)
 }}

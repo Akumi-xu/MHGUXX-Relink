@@ -12,6 +12,7 @@ pub(crate) mod arts;
 pub(crate) mod attack;
 mod camera;
 mod commands;
+pub(crate) mod custom;
 pub(super) mod controller;
 mod deflection;
 mod effect;
@@ -395,6 +396,7 @@ unsafe fn init_hunter(actor: u32) -> u32 {
     let result = original!(actor);
     if actor != 0 && unsafe { local_hunter() == actor && hunter::is_quest(actor) } {
         attack::begin_hunt();
+        custom::begin_hunt(actor);
         // A restored loadout can enter a quest without opening the equipment
         // box first. Apply the same expanded-weapon art compatibility there.
         validate_arts(actor, unsafe { inventory::actor_equipment(actor) });
@@ -658,12 +660,11 @@ unsafe fn resolve_weapon_slot(
     flags: u16,
 ) -> Option<u16> {
     if let Some(id) = action::custom_id(action::GROUP, slot) {
-        return entry
-            .or_else(|| unsafe { multiplayer::peer_entry(actor) })?
-            .style
-            .actions
-            .contains(id)
-            .then_some(slot);
+        let style = entry.or_else(|| unsafe { multiplayer::peer_entry(actor) })?.style;
+        if custom::program(style.id).is_some() && !unsafe { custom::playable(actor) } {
+            return None;
+        }
+        return style.actions.contains(id).then_some(slot);
     }
     let Some(entry) = entry.filter(|e| e.kind.is_some() || e.style.controls.is_some()) else {
         // A bare native weapon ID does not establish that a peer uses a style.
@@ -714,10 +715,13 @@ unsafe fn game_style(actor: u32) -> u32 {
 }}
 gu_hook! { 0x2a26c8,
 unsafe fn art_ready(actor: u32, slot: u32) -> u32 {
-    if unsafe { controlled_style(actor) }
-        .is_some_and(|style| (style.independent || crate::registry::bound(style.id)) && style.art_slots == 0)
-    {
-        return 0;
+    if let Some(style) = unsafe { controlled_style(actor) } {
+        if (style.independent || crate::registry::bound(style.id)) && style.art_slots == 0 {
+            return 0;
+        }
+        if let Some(ready) = unsafe { custom::ready(actor, style, slot) } {
+            return u32::from(ready);
+        }
     }
     original!(actor, slot)
 }}

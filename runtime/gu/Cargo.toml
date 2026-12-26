@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+libm = "0.2"
 gu-bindings = { path = "bindings" }
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
 serde_json = { version = "1", default-features = false, features = ["alloc"] }

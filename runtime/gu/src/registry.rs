@@ -2,6 +2,7 @@
 use crate::{
     equipment::{self, manifest},
     item, quest, weapon,
+    weapon::style::custom,
 };
 use alloc::{
     boxed::Box,
@@ -70,6 +71,12 @@ struct Binding {
     art_slots: u8,
     #[serde(default)]
     arts: Vec<u8>,
+    #[serde(default)]
+    moves: Vec<custom::Move>,
+    #[serde(default)]
+    hunter_arts: Vec<custom::Art>,
+    #[serde(default)]
+    motion_banks: Vec<CString>,
 }
 
 static FILTERS: Shared<BTreeMap<u32, Vec<u8>>> = Shared::new(BTreeMap::new());
@@ -84,7 +91,7 @@ pub(crate) fn allowed(id: u32, art: u32) -> bool {
     })
 }
 
-// A small controller using stock moves and motion banks. GU still handles chords, costs and transitions.
+// Apply the input mapping before both GU and the move graph see the buttons.
 unsafe extern "C" fn swap(actor: u32, pad: &mut input::Buttons) {
     if unsafe {
         *((actor + 10057) as *const u8) & 1 == 0
@@ -131,13 +138,19 @@ impl Binding {
     }
     fn install(self) -> Result<(), String> {
         let id = u32::from(self.id);
-        {
+        let has_moves = !self.moves.is_empty();
+        let style = {
             static GROUP: ControllerGroup = ControllerGroup::new(u32::from_le_bytes(*b"RML1"), 0);
-            let mut controls = HunterController::new(&GROUP, id, update, exit);
+            let mut controls = HunterController::new(
+                &GROUP,
+                id,
+                if has_moves { custom::update } else { update },
+                exit,
+            );
             if self.controller == "swap_x_a" {
                 controls.filter_input = Some(swap);
             }
-            let style = Box::leak(Box::new(Style {
+            let style: &'static Style = Box::leak(Box::new(Style {
                 id,
                 weapon: self.weapon.into(),
                 encode: None,
@@ -145,8 +158,8 @@ impl Binding {
                 independent: false,
                 art_slots: self.art_slots,
                 controls: Some(Box::leak(Box::new(controls))),
-                request: Some(request),
-                actions: Actions::new(0),
+                request: Some(if has_moves { custom::request } else { request }),
+                actions: self.moves.iter().fold(Actions::new(0), |a, m| a.with(m.id)),
                 guard: None,
                 commands: None,
             }));
@@ -161,8 +174,12 @@ impl Binding {
             if rc != 0 {
                 return Err(format!("style {id}: {rc}"));
             }
-        }
+            style
+        };
         FILTERS.with(|f| f.insert(id, self.arts));
+        if has_moves {
+            custom::install(style, self.moves, self.hunter_arts, self.motion_banks)?;
+        }
         Ok(())
     }
 }
@@ -194,8 +211,29 @@ pub(crate) fn apply(bytes: &[u8]) -> Result<(), String> {
     }
     let mut ids = BTreeMap::new();
     let mut slots = BTreeSet::new();
+    let mut ash_moves: BTreeMap<u16, BTreeSet<u8>> = BTreeMap::new();
     for w in &weapons {
         let id = w.base.index;
+        if let Some(smithy) = &w.smithy {
+            let kind = w.base.kind.gu_id();
+            // Level-ups retain jewels. Only derivations and customization can return them.
+            if !smithy.valid(kind) || w.levels.windows(2).any(|l| l[0].slots > l[1].slots) {
+                return Err(format!("invalid melee smithy or decreasing slots: {id}"));
+            }
+            for ash in &smithy.ashes {
+                if !b
+                    .styles
+                    .iter()
+                    .any(|s| s.id == ash.style_id && s.weapon == kind)
+                {
+                    return Err(format!("ash needs a local style of the same class: {id}"));
+                }
+                ash_moves
+                    .entry(ash.style_id)
+                    .or_default()
+                    .insert(ash.move_id);
+            }
+        }
         if id < 256
             || ids
                 .insert(id, (u16::from(w.base.kind.gu_id()), w.levels.len()))
@@ -252,6 +290,15 @@ pub(crate) fn apply(bytes: &[u8]) -> Result<(), String> {
         if !seen.insert(s.id) || !s.valid() {
             return Err(format!("invalid style/controller {}", s.id));
         }
+        let ashes = ash_moves.remove(&s.id).unwrap_or_default();
+        custom::validate(
+            s.art_slots,
+            &s.moves,
+            &s.hunter_arts,
+            &s.motion_banks,
+            &ashes,
+        )
+        .map_err(|why| format!("style {}: {why}", s.id))?;
     }
     if !controllers.is_empty() {
         return Err("unbound controller".into());

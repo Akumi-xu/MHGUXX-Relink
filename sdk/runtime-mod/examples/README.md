@@ -35,3 +35,17 @@ clang --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--
 ```
 
 把产物和源码示例中的 `content.json` 放到 `runtime_mods/forge-content-c/`，把 `native.ini` 或 `wasm.ini` 复制为该目录的 `mod.ini`。Linux 将 `native = bridge.dll` 改为 `native = bridge.so`；WASM 需宿主启用 `RM_WASM=1`。示例用相同游戏 ID，不可共装。测试输出目录含故意损坏的输入，不可当作安装包。
+
+### 试玩 Cross Grip 和 Twin Arc（GU 1.4.0，离线）
+
+1. 装备大剑，在道具箱「更改风格·狩技」选择 **Cross Grip**（60001）。两个槽可与已解锁、兼容的原版狩技 1..3 混用。在空槽按左右装备 **Twin Arc**（1001），X 卸下，空槽按 A 选择原版。
+2. 任务中拔刀站定，按 **X+A** 起手；松开后在动画第 15..28 帧按 **A** 派生（本风格交换 X/A，配置中为 `x`）。
+3. 狩技槽蓄满 100 后，在拔刀待机或起手第 20 帧起按对应槽的狩技指令。Twin Arc 在动画第 12、32 帧发动两次判定，只清空本槽。读档恢复选装，不恢复蓄力。
+
+### 试玩工房质变和 Anchor Cut（同一示例）
+
+1. 在商店购买 **Workshop Edge** 或用素材 100 生产。用素材 101 × 2 升到 Lv2，再用素材 102 派生为 **Workshop Branch**（31002）。
+2. 工房 →「装备强化」→ Workshop Branch →「战灰」，选 **Anchor Cut** 并确认。再选「质变」→「魔力」：攻击从 110 变为 105，两孔变为零孔，命中和适用的炼金狩技积累 ×1.2。孔位不足会退珠，请先留出道具箱空间。
+3. 装备这把武器和 **Cross Grip**，离线拔刀站定按 **ZR**。Anchor Cut 配置耗耐 90，第 23 帧开始判定，动作值 105，不消耗 Twin Arc 的狩技槽。回工房可分别卸下战灰和解除质变。
+
+示例使用游戏已有动作片段，不附 HTS；自制 LMT、挥击补判和连段字段见 [API §5.3.8](../../../docs/RUNTIME-MODS-API.md)。只在备份上试用，切换版本前备份整个存档目录，旧版可能拒绝 `custom_arts` 或 V3 武器参数。

@@ -38,31 +38,44 @@ pub(super) struct Bases {
     first: u32,
     stride: u32,
     count: u32,
+    pages: u32,
     stock: u32,
 }
 
 impl Bases {
-    pub(super) fn new(mut row: Vec<u32>, levels: usize) -> Self {
+    pub(super) fn new(mut row: Vec<u32>, levels: usize, variants: usize, kind: u8) -> Self {
         let stock = row[0];
         let words = row.len();
-        let count = levels.div_ceil(RANKS);
+        let pages = levels.div_ceil(RANKS);
+        let count = pages * variants;
         row.reserve((count - 1) * words);
         for page in 0..count {
             if page != 0 {
                 row.extend_from_within(..words);
             }
-            row[page * words] = unsafe { vtable(stock, page != 0) };
+            row[page * words] = unsafe { vtable(stock, page % pages != 0) };
+            if let Some(element) = super::smithy::element(page / pages) {
+                let base = row[page * words..].as_mut_ptr() as u32;
+                unsafe {
+                    set(base, 21, element.id());
+                    if kind == 11 {
+                        set(base, 22, 0u8);
+                    }
+                }
+            }
         }
         Self {
             first: Box::into_raw(row.into_boxed_slice()) as *mut u32 as u32,
             stride: (words * 4) as u32,
             count: count as u32,
+            pages: pages as u32,
             stock,
         }
     }
 
-    pub(super) fn at(&self, upgrade: u16) -> u32 {
-        self.first + (u32::from(upgrade) / RANKS as u32) * self.stride
+    pub(super) fn at(&self, upgrade: u16, infusion: usize) -> u32 {
+        let page = infusion as u32 * self.pages + u32::from(upgrade) / RANKS as u32;
+        self.first + page * self.stride
     }
 
     // Only model allocation and native special-skill registration mutate rows.
@@ -84,7 +97,7 @@ fn definition(base: u32, rank: u32) -> Option<(inventory::RegisteredEquipment, u
     }
     // An explicit full-width rank (e.g. a level-table lookup) is already absolute.
     let offset = if rank < RANKS as u32 {
-        page * RANKS as u32
+        (page % rows.pages) * RANKS as u32
     } else {
         0
     };
@@ -132,7 +145,9 @@ extern "C" fn level_at(base: u32, rank: u32) -> u32 {
     } else {
         0
     };
-    w.native.unwrap().level(rank as u16)
+    let n = w.native.unwrap();
+    let infusion = (base - n.bases.first) / n.bases.stride / n.bases.pages;
+    n.level(rank as u16, infusion as usize)
 }
 
 // A category/index without a record is only meaningful while GU is consuming
@@ -148,7 +163,7 @@ pub(crate) fn with_view<T>(weapon: records::DisplayEquipment, f: impl FnOnce() -
     }
     let class = FIRST_WEAPON_CLASS + u32::from(n.kind);
     let id = u32::from(weapon.definition.equipment.id.get());
-    VIEWS.with(|v| v.push((class, id, n.bases.at(weapon.upgrade))));
+    VIEWS.with(|v| v.push((class, id, n.bases.at(weapon.upgrade, weapon.infusion()))));
     let result = f();
     VIEWS.with(|v| v.pop());
     result

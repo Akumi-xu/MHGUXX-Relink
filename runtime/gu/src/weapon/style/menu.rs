@@ -1,6 +1,7 @@
 //! GU 1.4 Change Style and Hunter Arts for registered styles and weapons.
 //! The list has eight row widgets (6376BC) and six native style records.
-use super::{Entry, active, arts, choose_style, entries, native_menu};
+use super::{Entry, active, arts, choose_style, custom, entries, native_menu};
+use crate::save::{CHARACTER, character_loaded};
 use crate::weapon::{gu, inventory, local_hunter, read, set};
 use core::ffi::CStr;
 
@@ -187,6 +188,117 @@ impl BoxMenu {
             }
         }
     }
+    // Phase 5 uses the same three cursors for both kinds of art. Never hand
+    // a private ID to GU's fixed 1..190 list, compatibility or SP functions.
+    fn art_input(&self, pressed: u32) -> bool {
+        let Some(p) = custom::program(self.selected()).filter(|p| !p.arts.is_empty()) else {
+            return false;
+        };
+        let Some(eq) = inventory::hunter_equipment().filter(|_| character_loaded()) else {
+            return false;
+        };
+        let i = unsafe { read::<u8>(self.0, 25) } as usize;
+        if i >= 3 || pressed & (ACCEPT | BACK) == BACK {
+            return false;
+        }
+        let mut slots = p.slots(eq);
+        let native = unsafe { read::<[u16; 3]>(eq, 576) };
+        let full = slots.iter().chain(&native).filter(|&&id| id != 0).count()
+            >= usize::from(p.style.art_slots);
+        let unavailable = i >= usize::from(p.style.art_slots) || (slots[i] == 0 && full);
+        let clear = pressed & 0x1000 != 0 && slots[i] != 0;
+        if pressed & 0x8000 != 0 && slots != [0; 3]
+            || pressed & ACCEPT != 0 && (slots[i] != 0 || (native[i] == 0 && unavailable))
+        {
+            unsafe { gu!(0x54f260, 0, 3) };
+            return true;
+        }
+        if clear {
+            slots[i] = 0;
+        } else if pressed & 0xa0 != 0 && native[i] == 0 && !unavailable {
+            let n = p.arts.len();
+            let forward = pressed & 0x20 != 0;
+            let start = p
+                .arts
+                .iter()
+                .position(|a| a.id == slots[i])
+                .unwrap_or(if forward { n - 1 } else { 0 });
+            let Some(id) = (1..=n)
+                .map(|step| {
+                    let j = if forward {
+                        start + step
+                    } else {
+                        start + n - step
+                    };
+                    p.arts[j % n].id
+                })
+                .find(|id| !slots.contains(id))
+            else {
+                unsafe { gu!(0x54f260, 0, 3) };
+                return true;
+            };
+            slots[i] = id;
+        } else {
+            return false;
+        }
+        CHARACTER.with(|data| {
+            let prefs = data.weapon_styles.entry(p.style.weapon as u16).or_default();
+            let id = p.style.id as u16;
+            // Keep other saved slots hidden by missing mods or a retail loadout.
+            let saved = prefs.custom_arts.entry(id).or_default();
+            if let Some(old) = saved.iter_mut().find(|n| **n == slots[i]) {
+                *old = 0;
+            }
+            saved[i] = slots[i];
+            if *saved == [0; 3] {
+                prefs.custom_arts.remove(&id);
+            }
+        });
+        unsafe {
+            let actor = local_hunter();
+            if clear && inventory::actor_equipment(actor) != 0 {
+                native_menu(true, || gu!(0x638d34, self.panel(), actor));
+            }
+            gu!(0x54f260, 0, 1);
+        }
+        self.equipped_label();
+        true
+    }
+    fn art_labels(&self, p: &custom::Program) {
+        let Some(eq) = inventory::hunter_equipment() else {
+            return;
+        };
+        let slots = p.slots(eq);
+        let base = gu_bindings::memory::text();
+        for (i, id) in slots.into_iter().enumerate() {
+            if let Some(art) = p.art(id) {
+                // GU 638D34 writes both highlighted and unhighlighted widget names.
+                for table in [0x1639978, 0x163996c] {
+                    unsafe {
+                        let widget = read::<u32>(base, table + 4 * i as u32);
+                        gu!(0x56e808, self.panel(), widget, 1, art.name.as_ptr() as u32);
+                    }
+                }
+            }
+        }
+        let i = unsafe { read::<u8>(self.0, 25) } as usize;
+        if i >= usize::from(p.style.art_slots)
+            || unsafe { read::<u16>(eq, 576 + 2 * i as u32) } != 0
+        {
+            return;
+        }
+        if let Some(art) = p.art(slots[i]) {
+            let details = alloc::ffi::CString::new(alloc::format!(
+                "消耗 {}   左右切换   X 卸下\r\n{}",
+                art.cost,
+                art.details.to_string_lossy()
+            ))
+            .unwrap();
+            self.show_details(&art.name, &details);
+        } else {
+            self.show_details(c"Relink", c"左右装备自定义狩技   A 选择原版狩技");
+        }
+    }
     fn equipped_label(&self) {
         if let Some(e) = inventory::selected()
             .map(|(_, entry)| entry)
@@ -194,6 +306,9 @@ impl BoxMenu {
         {
             unsafe {
                 gu!(0x56ea08, self.panel(), 0x55, 1, e.name.as_ptr() as u32);
+            }
+            if let Some(p) = custom::program(e.style.id).filter(|p| !p.arts.is_empty()) {
+                self.art_labels(p);
             }
         }
     }
@@ -207,10 +322,16 @@ pub(in crate::weapon) fn validate_arts(actor: u32, equipment: u32) {
         return;
     }
     if inventory::selected_native().is_some() {
-        unsafe { native_menu(true, || inventory::with_effective_weapon_kind(|| gu!(0x286318, actor))) };
+        unsafe {
+            native_menu(true, || {
+                inventory::with_effective_weapon_kind(|| gu!(0x286318, actor))
+            })
+        };
         return;
     }
-    let Some((_, entry)) = inventory::selected() else { return; };
+    let Some((_, entry)) = inventory::selected() else {
+        return;
+    };
     unsafe {
         native_menu(true, || gu!(0x286318, actor));
         let mut equipped = 0;
@@ -284,6 +405,9 @@ unsafe fn update(ui: u32) -> u32 {
             m.equipped_label();
         }
         return out;
+    }
+    if phase == 5 && pressed != 0 && m.art_input(pressed) {
+        return 1;
     }
     let extended = m.entries().next().is_some();
     if extended && matches!(phase, 1 | 2) {

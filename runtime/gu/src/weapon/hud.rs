@@ -5,7 +5,7 @@ use gu_bindings::{
     sync::Shared,
     weapon::style::hud::{
         self, GaugePlate, MAX_METER_SEGMENTS, METER_SPRITES, Meter, MeterLabel, MeterPanel,
-        MeterService, MeterSprite, SampleMeter, Signal,
+        MeterService, MeterSprite, MeterTrack, SampleMeter, Signal,
     },
 };
 
@@ -440,7 +440,12 @@ unsafe fn update_artwork(
     }
 }
 
-unsafe fn update_meter(layout: u32, root: u32, sample: Option<Meter>) {
+unsafe fn update_meter(
+    layout: u32,
+    root: u32,
+    sample: Option<Meter>,
+    arts: Option<[MeterTrack; 3]>,
+) {
     unsafe {
         let sharpness = group(layout, SHARPNESS);
         if sharpness == 0 {
@@ -477,7 +482,8 @@ unsafe fn update_meter(layout: u32, root: u32, sample: Option<Meter>) {
                     .checked_sub(TRACK_START)
                     .and_then(|column| sample?.tracks.get(column).copied())
                     .filter(|track| count != 0 && track.color != 0);
-                let show = i < count
+                let art = arts.and_then(|bars| bars.get(i).copied());
+                let show = (i < count && art.is_none_or(|bar| bar.color != 0))
                     || (i == SIGNAL_INDEX
                         && count != 0
                         && sample.is_some_and(|m| !matches!(m.signal, Signal::None)))
@@ -531,6 +537,12 @@ unsafe fn update_meter(layout: u32, root: u32, sample: Option<Meter>) {
                             WIDTH * f32::from(track.percent.min(100)) / 100.,
                             4.,
                             track.color,
+                        )
+                    } else if let Some(bar) = art {
+                        (
+                            WIDTH * f32::from(bar.percent.min(100)) / 100.,
+                            HEIGHT,
+                            bar.color,
                         )
                     } else {
                         let units = u32::from(meter.units_per_segment);
@@ -593,13 +605,20 @@ unsafe fn update_status(widget: u32) -> u32 {
         if root == 0 {
             return out;
         }
+        let mut arts = None;
         let sample = if read::<u32>(root, 84) & 3 == 3 {
             let actor = local_hunter();
             style::controlled_entry(actor).and_then(|entry| {
                 let callback = entry.meter.load(Ordering::Acquire);
+                if callback.is_null() {
+                    arts = Some(style::custom::meter(actor, entry.style.id)?);
+                }
                 // The same context gate GU uses for its quest status widgets.
-                if callback.is_null() || gu!(0x666380, 0) == 0 {
+                if gu!(0x666380, 0) == 0 {
                     return None;
+                }
+                if arts.is_some() {
+                    return Some(Meter { segments: 3, units_per_segment: 1, ..Meter::default() });
                 }
                 let sample: SampleMeter = core::mem::transmute(callback);
                 Some(sample(actor))
@@ -607,7 +626,7 @@ unsafe fn update_status(widget: u32) -> u32 {
         } else {
             None
         };
-        update_meter(layout, root, sample);
+        update_meter(layout, root, sample, arts);
     }
     out
 }}

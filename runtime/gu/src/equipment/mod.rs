@@ -1524,6 +1524,7 @@ mod runtime {
             (None, None, None)
         };
         let mut parsed = ParsedNativeWeapon {
+            smithy: None,
             icon: None,
             base: r.base,
             auto_model_id: false,

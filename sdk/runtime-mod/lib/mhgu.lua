@@ -220,6 +220,7 @@ local STYLE_FIELDS = {
     name = true, description = true, manual = true, base = true, apply = true, kinds = true, weapons = true,
     art_slots = true, arts = true, gauge = true, commands = true, on_frame = true, on_hit = true, on_equip = true,
     on_unequip = true, rules = true, notes = true, locale = true, custom = true, controller = true, controller_input = true, label = true, style_id = true,
+    moves = true, hunter_arts = true, motion_banks = true,
     on_damage = true, on_settle = true,
 }
 local WEAPON_FIELDS = {
@@ -227,7 +228,7 @@ local WEAPON_FIELDS = {
     piece_id = true, levels = true, stats = true, icon = true, model_id = true, patches = true, layout = true,
     slot_size = true, size = true, style = true, obtain = true, locale = true, rarity = true, price = true,
     sort_id = true, element = true, element2 = true, slots = true, max_level = true, notes = true, hooks = true,
-    icon_slot = true, native = true,
+    icon_slot = true, native = true, smithy = true,
 }
 -- A weapon type is the first-class registration layer above weapons (super-wzk Weapon::id style): it owns the
 -- carrier GU kind/class, base weapon, shared icon (one private descriptor for every weapon under the type), optional
@@ -323,7 +324,10 @@ local function validate_style(entry)
                 perr("%s: registered requires a local controller_input (stock or swap_x_a)", entry.id)
             end
         elseif def.controller_input ~= nil then perr("%s: controller_input requires registered", entry.id) end
-    elseif def.controller or def.controller_input then perr("%s: controller requires custom=true", entry.id) end
+    elseif def.controller or def.controller_input then perr("%s: controller requires custom=true", entry.id)
+    elseif def.moves ~= nil or def.hunter_arts ~= nil or def.motion_banks ~= nil then
+        perr("%s: moves, hunter_arts and motion_banks require custom=true", entry.id)
+    end
     if def.style_id ~= nil then
         if not is_num(def.style_id) or def.style_id < 10 or def.style_id > 65535 then
             perr("%s: style_id must be 10..65535 (GU native styles 0..5; custom style IDs start at 10)", entry.id)
@@ -425,6 +429,9 @@ end
 local function validate_weapon(entry)
     local raw = entry.def
     check_fields("weapon", entry, WEAPON_FIELDS)
+    if raw.smithy ~= nil and (raw.native ~= true or not is_table(raw.smithy)) then
+        perr("%s: smithy requires native=true and a table", entry.id)
+    end
     check_text_field(entry, "name", true)
     check_text_field(entry, "description", false)
     local def, te = raw, nil
@@ -1030,7 +1037,10 @@ local function native_batch()
             end
             push("styles", {id=integer(d.style_id,10,65535,"style_id"), weapon=v.kinds[1]-7,
                 name=text(d.name), details=text(d.description) or "", controller=d.controller,
-                art_slots=integer(d.art_slots,0,3,"art_slots"), arts=d.arts})
+                art_slots=integer(d.art_slots,0,3,"art_slots"), arts=d.arts,
+                moves=d.moves ~= nil and array(d.moves,"moves") or nil,
+                hunter_arts=d.hunter_arts ~= nil and array(d.hunter_arts,"hunter_arts") or nil,
+                motion_banks=d.motion_banks ~= nil and array(d.motion_banks,"motion_banks") or nil})
         end
     end
     local tables = {item="items",equipment="armor",map="maps",monster="monsters",quest="quests"}
@@ -1067,7 +1077,8 @@ local function native_batch()
             if not group then group = {weapon=class,equipments={}}; by_kind[class]=group; push("weapons",group) end
             local row = {id=id, name=text(d.name), details=text(d.description) or text(d.name), price=d.price,
                 model_id=d.model_id, rarity=d.rarity, sort_id=d.sort_id, element=d.element, element2=d.element2,
-                icon=v.icon, icon_slot=d.icon_slot, levels={}}
+                icon=v.icon, icon_slot=d.icon_slot, levels={}, smithy=d.smithy}
+            if d.smithy and d.smithy.ashes ~= nil then array(d.smithy.ashes,"smithy.ashes") end
             for _, stat in ipairs(array(d.levels or {d.stats},"levels")) do
                 assert(stat.attack ~= nil, e.id .. ": native levels require attack")
                 local level = copy(stat)

@@ -1,7 +1,19 @@
 {
   "styles": [
     {"id":60001, "weapon":0, "name":"Cross Grip", "details":"Swap X and A with the weapon drawn.",
-     "controller":"swap_x_a", "art_slots":2, "arts":[1,2,3]}
+     "controller":"swap_x_a", "art_slots":2, "arts":[1,2,3],
+     "moves":[
+       {"id":1, "button":"x+a", "motion":5102, "steer":true, "end":40, "art_cancel":20,
+        "hits":[{"frame":10,"duration":3,"template":5,"power":45}],
+        "branches":[{"from":15,"to":28,"button":"x","move_id":2}]},
+       {"id":2, "motion":5103, "steer":true, "end":42, "rate":110,
+        "hits":[{"frame":12,"duration":4,"template":6,"power":65}]},
+       {"id":3, "motion":5111, "end":60, "hits":[
+         {"frame":12,"duration":3,"template":5,"power":55},
+         {"frame":32,"duration":4,"template":6,"power":120,"hitstop":5,"stun":12}]},
+       {"id":4, "motion":5111, "end":48, "stamina":90, "steer":true, "upright":true,
+        "hits":[{"frame":23,"duration":5,"template":6,"power":105}]}],
+     "hunter_arts":[{"id":1001,"name":"Twin Arc","details":"Two successive strikes.","cost":100,"move_id":3}]}
   ],
   "items": [
     {"id":5301, "name":"Workshop Seal", "description":"A sample crafting material.",
@@ -19,6 +31,7 @@
                {"attack":92,"sharpness_type":1}],
      "derivations":[{"level":2,"target":31002,"recipe":{"materials":[[102,1]]}}]},
     {"id":31002, "name":"Workshop Branch", "details":"Workshop Branch", "model_id":1,
-     "price":350, "rarity":3, "levels":[{"attack":110,"sharpness_type":1}]}
+     "price":350, "rarity":3, "levels":[{"attack":110,"sharpness_type":1,"sharpness_level":4,"slots":2}],
+     "smithy":{"infusions":"heavy","ashes":[{"id":1,"name":"Anchor Cut","style_id":60001,"move_id":4}]}}
   ]}]
 }

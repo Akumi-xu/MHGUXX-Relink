@@ -3106,10 +3106,15 @@ static uint32_t check_content_batch(Cpu *cpu, const char *json, uint32_t len) {
     if (demo) {
         CHECK(strstr(json, "\"upgrade_recipe\"") && strstr(json, "\"target\":31002"));
         CHECK(strstr(json, "\"art_slots\":2") && strstr(json, "\"shop\":true"));
+        CHECK(strstr(json, "\"moves\":[") && strstr(json, "\"art_cancel\":20"));
+        CHECK(strstr(json, "\"hunter_arts\":[") && strstr(json, "Twin Arc"));
+        CHECK(strstr(json, "\"infusions\":\"heavy\"") && strstr(json, "Anchor Cut"));
+        CHECK(strstr(json, "\"stamina\":90") && strstr(json, "\"steer\":true"));
     } else {
         CHECK(strstr(json, "\"quest_id\":11000021") && strstr(json, "\"materials\":[[5302,2]]"));
         CHECK(strstr(json, "\"icon_slot\":201") && strstr(json, "\"template\":57"));
         CHECK(strstr(json, "\"slots\":2"));
+        CHECK(strstr(json, "\"sweep\":{") && strstr(json, "\"spine\":[1,1]"));
         CHECK(strstr(json, "\"controllers\":[{") && strstr(json, "\"input\":\"stock\""));
     }
     char path[80];

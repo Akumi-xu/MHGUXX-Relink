@@ -499,6 +499,7 @@ pub(crate) struct NativeWeaponLevelJson {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NativeWeaponJson {
+    pub smithy: Option<crate::weapon::smithy::Smithy>,
     pub id: u16,
     #[serde(default)]
     pub icon: Option<String>,
@@ -716,6 +717,7 @@ pub(crate) enum EffectBindingJson {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ParsedNativeWeapon {
+    pub smithy: Option<crate::weapon::smithy::Smithy>,
     pub icon: Option<(u8, CString)>,
     pub base: NativeWeaponBase,
     pub auto_model_id: bool,
@@ -1450,6 +1452,7 @@ fn parse_native_weapon_entry(
         _ => return Err(String::from("Expected a private icon path + slot 128..255 on a Relink weapon")),
     };
     let mut parsed = ParsedNativeWeapon {
+        smithy: w.smithy,
         icon,
         base: NativeWeaponBase {
             kind,
