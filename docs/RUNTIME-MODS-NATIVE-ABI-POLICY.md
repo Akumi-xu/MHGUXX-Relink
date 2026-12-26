@@ -271,11 +271,12 @@ For a queue consisting entirely of opted-in draws, Vulkan can finish a
 single-sample scene and load its color in a color-only pass. A fixed host
 shader samples the existing depth image. It computes continuous depth fade
 and attenuates the visible side of a discontinuity. Twelve depth gathers
-supply 36 neighboring samples. The nearest horizontal and vertical samples
-also limit the first visible step beside a thin occluder. A hidden center
-stays hidden. The extra pass and depth reads have a cost, so limit the
-area covered. MSAA, mixed queues and unsupported
-views use the existing instanced fade. Acceptance does not promise a
+supply 36 neighboring samples. A distance-dependent limit on the visible
+side also covers diagonal steps and narrow occluders. The inner taps stay
+close to the center at high resolutions while the outer taps spread out.
+A hidden center stays hidden. The extra pass and depth reads have a cost,
+so limit the area covered. MSAA, mixed queues and unsupported views use
+the existing instanced fade. Acceptance does not promise a
 particular rendering path. Neither the mod nor a user shader sees scene
 depth.
 

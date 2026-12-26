@@ -159,11 +159,17 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
         "    vec4 t=texture(atlas,tex)*tint;\n"
         "    color=vec4(t.rgb*t.a,(opt.flags&1u)!=0u ? 0.0 : t.a);\n"
         "}\n";
-    // The centre limits visibility. Four rotated sectors each contribute
-    // nine neighbours in three depth gathers. At 540p the offsets in
-    // each local (x,y) basis are (1,0), (1,1), [2,3] x [0,1], (1,2),
-    // (2,2), (1,3). The nearest axial sample also bounds the first step
-    // away from a thin occluder. The depth sampler clamps to the edge.
+    // A disk of 36 neighbours at 540p. Keep the two inner gathers
+    // contiguous at higher resolutions, where spreading all the taps can
+    // skip thin occluders. As the last gather moves out, use it to
+    // estimate a larger part of the footprint. Cap its weight at 2x
+    // and apply at most a 20% reduction from any remote sample.
+    // The centre is an upper bound. Limit the visible side of an edge
+    // by the nearest occlusion at each radius, not only the first step.
+    // Interpolation weights approximate 1/8 + 5*distance/24 for the
+    // following offsets in each rotated sector:
+    // inner (1,0) (1,1); rim (2,0) (2,1) (3,0) (3,1);
+    // arc at r=3 (1,2) (2,2) (1,3). Depth reads clamp to the image.
     static const char edge_frag[] =
         "#version 450\n"
         "layout(push_constant) uniform Options { uint flags; float span; } opt;\n"
@@ -182,6 +188,12 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
         "    vec4 gap=textureGather(depthImage,uv,0)-z;\n"
         "    return width>0.0 ? smoothstep(0.0,width,gap) : step(0.0,gap);\n"
         "}\n"
+        "// Keep all four sectors in local (-,+), (+,+), (+,-), (-,-) order.\n"
+        "vec4 sector(vec2 at, int turn, float z, float width) {\n"
+        "    vec4 g=coverage4(at,z,width);\n"
+        "    if ((turn&1)!=0) g=g.wxyz;\n"
+        "    return (turn&2)!=0 ? g.zwxy : g;\n"
+        "}\n"
         "void main() {\n"
         "    vec4 t=texture(atlas,tex)*tint;\n"
         "    ivec2 p=ivec2(gl_FragCoord.xy);\n"
@@ -190,24 +202,32 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
         "    float a=coverage(p,z,width);\n"
         "    if (a>0.0 && t.a>0.0) {\n"
         "        float r=clamp(round(float(textureSize(depthImage,0).y)/180.0),3.0,9.0);\n"
-        "        float sum=0.0, nearest=a;\n"
+        "        float weight=min(r/3.0,2.0);\n"
+        "        float sum=0.0;\n"
+        "        vec2 innerMin=vec2(a);\n"
+        "        vec4 rimMin=vec4(a);\n"
+        "        vec3 arcMin=vec3(a);\n"
         "        vec2 x=vec2(1,0);\n"
         "        for (int i=0;i<4;i++) {\n"
         "            vec2 y=vec2(-x.y,x.x);\n"
-        "            // Gather returns (-,+), (+,+), (+,-), (-,-) around its centre.\n"
-        "            int corner=(5-i)&3;\n"
-        "            vec4 inner=coverage4(0.5*(x+y),z,width);\n"
-        "            float side=inner[(corner+1)&3];\n"
-        "            nearest=min(nearest,side);\n"
-        "            sum+=side+inner[corner];\n"
-        "            vec2 rim=(r-0.5)*x;\n"
-        "            sum+=dot(coverage4(rim+0.5*y,z,width),vec4(1));\n"
-        "            vec4 arc=coverage4((floor(0.5*r)+0.5)*x+(r-0.5)*y,z,width);\n"
-        "            sum+=dot(arc,vec4(1))-arc[corner];\n"
+        "            vec2 inner=sector(0.5*(x+y),i,z,width).zy;\n"
+        "            vec4 rim=sector(2.5*x+0.5*y,i,z,width).wxzy;\n"
+        "            vec3 arc=sector((floor(0.5*r)+0.5)*x+(r-0.5)*y,i,z,width).wzx;\n"
+        "            innerMin=min(innerMin,inner);\n"
+        "            rimMin=min(rimMin,rim);\n"
+        "            arcMin=min(arcMin,arc);\n"
+        "            sum+=inner.x+inner.y+dot(rim,vec4(1))+weight*dot(arc,vec3(1));\n"
         "            x=y;\n"
         "        }\n"
-        "        float visible=clamp(sum/(36.0*max(a,1e-7)),0.0,1.0);\n"
-        "        a=min(a*visible*visible,mix(nearest,a,0.375));\n"
+        "        float visible=clamp(sum/((24.0+12.0*weight)*max(a,1e-7)),0.0,1.0);\n"
+        "        vec2 b=mix(innerMin,vec2(a),vec2(1.0/3.0,0.42));\n"
+        "        vec4 c=mix(rimMin,vec4(a),vec4(0.54,0.59,0.75,0.79));\n"
+        "        b=min(b,min(c.xy,c.zw));\n"
+        "        vec3 fade=r==3.0 ? vec3(0.59,0.71,0.79) : vec3(0.80,0.85,0.90);\n"
+        "        vec3 f=mix(arcMin,vec3(a),fade);\n"
+        "        b=min(b,min(f.xy,f.zz));\n"
+        "        visible=visible*visible*mix(1.0,visible,0.2*(weight-1.0));\n"
+        "        a=min(a*visible,min(b.x,b.y));\n"
         "    }\n"
         "    color=vec4(t.rgb*(t.a*a),0.0);\n"
         "}\n";
