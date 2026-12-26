@@ -1841,7 +1841,7 @@ static void test_native_scene(void) {
     RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, RM_SCENE_RADIAL_V1, 3, v};
     b.version++; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.version--;
     b.size--; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.size++;
-    b.flags |= 16; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~16u;
+    b.flags |= 32; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~32u;
     RmSceneDepthFadeV1 fade = {b, .0025f};
     fade.batch.flags |= RM_SCENE_ADDITIVE_V1 | RM_SCENE_DEPTH_FADE_V1;
     CHECK(rm_scene_append(&scratch, 0, &fade.batch) < 0);  // no tail
@@ -1892,6 +1892,23 @@ static void test_native_scene(void) {
     CHECK(!rm_scene_append(&scratch, 1, &fade.batch));
     CHECK(!rm_scene_append(&scratch, 0, &fade.batch));
     CHECK(rm_scene_can_continue(&scratch));
+    CHECK(!rm_scene_can_filter(&scratch));
+    fade.batch.flags |= RM_SCENE_SOFT_EDGE_V1;
+    CHECK(!rm_scene_append(&scratch, 1, &fade.batch));
+    CHECK(!rm_scene_can_filter(&scratch)); // mixed soft and ordinary depth fades
+    scratch.count = scratch.used = 0;
+    CHECK(!rm_scene_can_filter(&scratch));
+    const uint32_t required[] = {RM_SCENE_TEXTURED_V1, RM_SCENE_ADDITIVE_V1, RM_SCENE_DEPTH_FADE_V1};
+    for (unsigned i = 0; i < sizeof required / sizeof *required; i++) {
+        fade.batch.flags &= ~required[i];
+        CHECK(rm_scene_append(&scratch, 0, &fade.batch) < 0);
+        fade.batch.flags |= required[i];
+    }
+    CHECK(!scratch.count && !scratch.used);
+    CHECK(!rm_scene_append(&scratch, 0, &fade.batch));
+    CHECK(!rm_scene_append(&scratch, 1, &fade.batch));
+    CHECK(rm_scene_can_filter(&scratch) && rm_scene_can_continue(&scratch));
+    CHECK(scratch.draws[0].atlas == 1 && scratch.draws[1].atlas == 2);
     rm_scene_free_images(&scratch);
     CHECK(!scratch.images && !scratch.pixels);
     scratch.count = scratch.used = 0;

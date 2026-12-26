@@ -1540,6 +1540,7 @@ static uint32_t pass_natt;
 // at 1080p 4x on a Radeon iGPU) isn't needed again
 static bool pass_ds_written;
 static ScenePass scene_pass;
+static VkImageView scene_color_view, scene_depth_view;
 static bool scene_resolving;
 static VkPipelineLayout pc_layout(void);
 // (MSAA) colour target 0 is a picture 3D models are drawn into (ms_expand). Its picture is copied into the samples
@@ -1566,19 +1567,34 @@ void vk_end_pass(void) {
     if (!in_pass) return;
     ui_group_end();
     if (ui_nrecent != ui_pass_recent) ui_results_last = ui_results_pass;
+    const RmSceneFrame *filtered = NULL;
+    VkRenderPass filter_rp = VK_NULL_HANDLE;
     // Still in the scene pass, before any resolve or post-processing.
     if (scene_continuation || scene_pass_ready(&scene_pass)) {
         const RmSceneFrame *frame = scene_continuation ? scene_continuation : rm_scene_take();
         scene_continuation = NULL;
         if (frame && scene_resolving && rm_scene_can_continue(frame)) {
             scene_continuation = frame;
+        } else if (frame && scene_depth_view && (filter_rp = scene_fx_filter_pass(frame, pass_color[0]))) {
+            filtered = frame;
         } else if (frame) {
-            scene_fx_draw(frame, pass_rp, pass_samples, pass_w, pass_h, pc_layout());
+            scene_fx_draw(frame, pass_rp, pass_samples, pass_w, pass_h, pc_layout(), VK_NULL_HANDLE);
             ss_forget();
         }
     }
     vkCmdEndRenderPass(vk_cmd());
     in_pass = false;
+    if (filtered) {
+        // vk_render_pass uses GENERAL and external dependencies covering
+        // depth writes and fragment reads. Never sample a live attachment.
+        VkFramebuffer fb = vk_framebuffer(filter_rp, &scene_color_view, 1, pass_w, pass_h);
+        VkRenderPassBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = filter_rp,
+            .framebuffer = fb, .renderArea = {{0, 0}, {pass_w, pass_h}}};
+        vkCmdBeginRenderPass(vk_cmd(), &bi, VK_SUBPASS_CONTENTS_INLINE);
+        scene_fx_draw(filtered, filter_rp, 1, pass_w, pass_h, scene_edge_layout, scene_depth_view);
+        vkCmdEndRenderPass(vk_cmd());
+        ss_forget();
+    }
 #ifdef MHGU_DUAL_SCREEN
     if (!g_bottom_hud_on) bottom_hud_discard();  // (turned off during the pass: its draws are never replayed later)
     else if (bottom_hud_flush(vk_cmd(), pass_rp, pass_color, pass_ncolor, pass_depth, pass_samples, submit_seq + 1))
@@ -2132,6 +2148,16 @@ static void begin_pass(void) {
                     pass_ncolor == 1 && scene_fx_color(pass_color[0]) && pass_depth != VK_FORMAT_UNDEFINED &&
                     pass_depth != VK_FORMAT_S8_UINT && pass_w == g_render_host[0] && pass_h == g_render_host[1];
     scene_pass_begin(&scene_pass, g_present_count, eligible ? (uintptr_t)st.rt.color[0] : 0, (uintptr_t)st.rt.depth, eligible);
+    // Only full-size single-sample base views can be sampled this way.
+    // In particular, MSAA depth is attachment-only. Never make it readable.
+    scene_depth_view = VK_NULL_HANDLE;
+    if (eligible && nviews == 2 && pass_samples == 1 && !pass_msaa && !st.rt.has_dview &&
+        att[0] != att[1] && att[1]->base_type == VK_IMAGE_VIEW_TYPE_2D && att[1]->samples == 1 &&
+        att[1]->width == pass_w && att[1]->height == pass_h) {
+        scene_color_view = views[0];
+        scene_depth_view = vk_image_view(att[1], VK_IMAGE_VIEW_TYPE_2D, pass_depth, 0, 1, 0, 1,
+                                         (VkComponentMapping){0}, VK_IMAGE_ASPECT_DEPTH_BIT);
+    }
     if (!scene_pass.writes) scene_continuation = NULL;  // different frame, attachments or ineligible pass
     pass_ds_written = false;
     if (g_dump_active) {  // (debug) the pass's targets: texture object, size, NVN format
