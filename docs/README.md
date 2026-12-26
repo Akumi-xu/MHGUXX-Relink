@@ -29,7 +29,7 @@
 | [RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md) | **制作教程**：从最小 mod、F1/钩子/事件/补丁/UI、输入/网络/存档/资源，到 WASM/native、武器/风格/命中/图标/整页、调试/性能/迁移 |
 | [RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md) | **路线图**：P2 原生引擎（全局装备/交易/风格/狩技/内容/音频）与 P5 开发者反馈（Windows、命中结算、模型、共享状态、独立武器） |
 | [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md) | **当前状态快照 + P2 逐轮记录**（含测试/证据/限制）；P1–P4 历史记录在 [`archive/RUNTIME-MODS-STATUS-HISTORY.md`](archive/RUNTIME-MODS-STATUS-HISTORY.md) |
-| [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、协商/回退安全、34 项独立导出、各版本新增能力、外部 Forge/原生模组共存边界 |
+| [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、协商/回退安全、36 项独立导出、各版本新增能力、外部 Forge/原生模组共存边界 |
 | [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) | **分层架构**：底层 Hook/宿主框架（L0，游戏无关/ABI 冻结）vs MHGU 玩法框架（L1，mhgu.*/地址/内容/结算）职责、当前混合点、Phase 2 抽取清单与守卫 |
 | [evidence/README.md](evidence/README.md) | 实机证据索引（`evidence/registry/`、`evidence/m4-3/`、`evidence/p2/`，截图/日志/报告） |
 | [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples/) | 可运行示例：`regdemo`（武器+风格+图标+commands+gauge+setting）、`p2-panel`（自定义风格列表/获取目录页面）、`mod-weapon`、`model-shift`、`hud-panel`、`wasm-hello`、`wasm-rust`、`f1-page` 等 |
@@ -62,9 +62,9 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 `RUNTIME-MOD-API.md` 研究草案、`RUNTIME-MODS-VS-FORGE.md`、`RUNTIME-MODS-REPLAY-SOURCE-NOTES.md`、旧验证记录等。
 归档文件保留历史内容与当时数字，不再维护。
 
-## 6. 当前快照（2026-12-25，详见 `RUNTIME-MODS-STATUS.md`）
+## 6. 当前快照（2026-12-26，详见 `RUNTIME-MODS-STATUS.md`）
 
-- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
+- **接入前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**1025 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **945/0**；`tools/check_host_symbols.py`
   **34 项导出**（含 PR #22 `rm_native_query_interface`/`rm_native_guest_arena_stats`、PR #23 `rm_native_scene_submit_v1`、PR #24 `rm_native_scene_atlas_v1`）；`rmod_check` 0/0；docs-links **81/0**。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；
@@ -98,10 +98,12 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   上游 0.24.0/0.24.1 已同步；外部模组（Eden/Anime Toon）不打包/不内置。
 - **平台**：Windows / Linux / Android / HarmonyOS 手机（`PLATFORM=ohos`, arm64）与 HarmonyOS PC（`PLATFORM=ohos-x86_64`, 2in1 窗口+键鼠）；
   Windows CI（`windows-runtime`）构建通过；Android native 加载由贡献者真机验证（PR #16）；OHOS 真机验证记录见 `PORT-OHOS-MIGRATION.md`。
-- **已知未完成/边界**：完整自定义招式风格/狩技表/换装风格列表（native/Forge 风格引擎，`custom=true` 目前拒绝）；商店/工房/
-  强化/派生原生 UI 注入；装备箱/商店/工房/管理行等不走 `0x76ea38` 的剩余图标行；道具/防具/怪物/任务/地图的真实游戏表注入；
-  `art_capacity`/`art_compatible`/`art_ready` 真实狩技菜单实机；rebuilt MCA/DSP 语音直接播放的隔离验证与自定义 Opus 编码
-  （BGM 覆盖播放已由 run171/172 验证）；Windows/Android/OHOS 实机运行由项目方/贡献者验证（外部）。
+- **Relink 内置注册后端**（[API §5.3.8](RUNTIME-MODS-API.md)）：Lua、Native、WASM 各自提交同一协议；高编号武器交易、私有图标、
+  道具/防具/怪物变种/任务/地图、`custom=true` 控制器与原生狩技菜单不依赖 Forge 或 SDK NRO。角色扩展使用独立文件，不迁移旧 SDK 存档。
+- **本地验证**：Windows 测试宿主 LuaJIT 和 Lua 5.4 各 1059 checks / 0 failures（含 DLL、WAMR）。Relink 解释器和 JIT 已用模拟游戏环境测试启动、拒绝与回滚；
+  三端批次通过 GU 1.4.0 离线回放，未加载 NRO。导出检查清单 36 项，v17 布局不变。`test-audio-pack` 57 checks 及 MCA/DSP 混音、Opus 编解码两项测试通过。
+- **仍需实机**：狩技/换装菜单、交易和图标逐屏显示与恢复、存档往返、真实任务和场景、新编码 Opus 与游戏内 15.arc 语音。
+  run171/172 仅验证已有格式 BGM 覆盖。动作/模型/AI 等内容资源和联机同步不由注册接口生成；Windows/Android/OHOS 由项目方或贡献者验收。
 
 ## 7. 文档维护规则
 

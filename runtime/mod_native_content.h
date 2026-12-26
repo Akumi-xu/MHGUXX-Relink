@@ -12,6 +12,12 @@
 extern "C" {
 #endif
 
+struct RmHostApi;
+// Startup only. The host copies 1..65536 UTF-8 JSON bytes, excluding NUL. 0 = queued, -1 = rejected.
+// Look up "rm_native_register_content_v1" dynamically; final GU registration is reported in the host log.
+typedef int (*RmNativeRegisterContentFn)(const struct RmHostApi *api, const char *json, uint32_t len);
+typedef RmNativeRegisterContentFn RmNativeForgeContentFn;  // old symbol remains an alias
+
 typedef struct RmNativeContentQueryV1 {
     uint32_t size;    // sizeof(RmNativeContentQueryV1)
     uint32_t version; // 1

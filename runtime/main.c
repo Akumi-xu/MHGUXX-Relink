@@ -133,6 +133,7 @@ static void boot(const char *root) {
     { void ldn_friends_start(void); ldn_friends_start(); }  // (friends on the hub server: runtime/net/ldn.c; after ui_init's SaveLocation)
     { void sampler_init(void); sampler_init(); }  // (debug, Windows, MHGU_SAMPLE: runtime/sampler.c)
     runtime_mods_init(MHGU_VERSION);
+    if (runtime_mods_content_pending()) gu_content_init();
     forge_finish_staging();  // freeze the module table before guest threads start
 
     uint32_t stack_size = 0x100000;

@@ -1296,6 +1296,13 @@ static int l_guest_scan(lua_State *L) {
     return 1;
 }
 
+static int l_register_content(lua_State *L) {
+    size_t len;
+    const char *json = luaL_checklstring(L, 1, &len);
+    if (rm_host_register_content(lua_mod(L), json, len)) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+
 // Cross-mod content ID claims: rm.content_claim(kind, id) -> true | nil, err;
 // rm.content_alloc(kind, first, last) -> id | nil, err. Kinds: weapon_piece/weapon (0x100..0xffff),
 // icon_slot/icon (128..255), style_id/style (10..65535), model_id/model (0..65535).
@@ -1582,6 +1589,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_tree_end", l_ui_tree_end},
         {"asset_read", l_asset_read},
         {"shared_set", l_shared_set},
+        {"register_content", l_register_content},
+        {"forge_content", l_register_content},  // old name, same queue
         {"content_claim", l_content_claim},
         {"content_alloc", l_content_alloc},
         {"content_meta", l_content_meta},

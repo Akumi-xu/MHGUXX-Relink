@@ -27,6 +27,8 @@ L0  底层 Hook / 宿主框架（rm.* / host）
 | L0 Host | 宿主 API/ABI | `runtime/mod_api.h`、`runtime/mod_native.h`（host 部分）、`runtime/mod_native_resources.h`、`runtime/mod_native_scoped.h`、`runtime/runtime_mod.h`、`runtime/runtime_mod_ui.h` | v17 表、独立导出（guest/UI/panel focus/Forge/scene/arena/query interface 等） |
 | L0 Host | 加载器/清单/依赖/面板 | `runtime/runtime_mod.c`（loader/manifest/依赖/设置/面板/钩子/事件/补丁/guest/ROMFS/save/data/shared/input/net + **通用**命名点表/注册/分发）、`runtime/runtime_mod_lua.c`、`runtime/runtime_mod_wasm.c`、`runtime/runtime_mod_net.c`、`runtime/runtime_mod_ui.c` | 游戏无关；MHGU 专属点/命中/图标钩子已移出（§3） |
 | L0 Host | 工具/SDK | `sdk/runtime-mod/{mod_api.h,wasm/,rmod_check.py,rmod_list.py,rmod_pack.py,rmod_new.py,rmod_audit.py}`、`sdk/runtime-mod/lib/forge_snapshot.lua`（Forge 桥接） | 清单/依赖/打包/审核/宿主 ABI |
+| L0 Host | 初始化批次 | `runtime/runtime_mod.c`、`runtime/runtime_mod_lua.c`、`runtime/runtime_mod_wasm.c` | 复制有界字节、维护模组归属与初始化回滚；Native/WASM 不经过 Lua |
+| L1 Gameplay | GU 原生内容 | `runtime/gu_content.c`、[runtime/gu/](../runtime/gu/README.md) | `main.c` 有批次才启动，使用通用调度、客机内存与存档服务；批次解析、游戏表、菜单和控制器由内置 ARM 代码实现，不经过 Forge 注册 |
 | L1 Gameplay | MHGU 玩法 Lua 库 | `sdk/runtime-mod/lib/{mhgu,content,registry,model}.lua`、`sdk/runtime-mod/lib/content_c.h` | 内容 ID/目录/实例、武器/风格/狩技/获取/配方、模型/图标/表；**mod 兼容路径保持不变** |
 | L1 Gameplay | MHGU 专属宿主侧（**Phase 2 已抽出**） | `runtime/runtime_mod_gameplay.c`、`runtime/runtime_mod_gameplay.h`、`runtime/mod_native_gameplay.h`：MHGU 命名点地址表、P5 命中/apply 跟踪状态与 `hit_context`、`game.hit.settle` 别名/事件/WASM kind、`game.equip.icon_rect/icon_set` 等 | 只通过 `runtime_mod_gameplay.h` 的 2 个 L0 服务（`rm_host_point_register`/`rm_host_enable_tracking`）与 host 调用边界交互 |
 | L1 Gameplay | 玩法示例 | `sdk/runtime-mod/examples/{mod-weapon,regdemo,p2-panel,model-shift,hit-settle-log}` | 依赖 `mhgu` 玩法框架 |

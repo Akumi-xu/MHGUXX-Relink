@@ -37,6 +37,9 @@
 #define STACK_SIZE    0x20000000u
 #define PLUGIN2_BASE  0xF0100000u   // Forge plugins that do not fit in PLUGIN_BASE..PLUGIN_END (unassigned above the stacks)
 #define PLUGIN2_END   0xF8100000u
+#define GU_CONTENT_BASE  0xF8100000u  // built-in GU adapter (runtime/gu/layout.ld)
+#define GU_CONTENT_TRAMP 0xF9000000u  // calls to the previous game function, never interpreted
+#define GU_CONTENT_END   0xF9010000u
 #define GUEST_SPACE   0x100000000ull
 
 // ---- loader.c
@@ -77,6 +80,7 @@ const char *loader_symbol_at(uint32_t addr, uint32_t *offset);
 // ---- dispatch.c
 typedef void (*HostFn)(Cpu *c);
 void dispatch_init(void);
+void gu_content_init(void);
 GuestFn dispatch_lookup(uint32_t addr);
 // The entry of the recompiled function whose code holds addr: the nearest entry at or below it (0: none), and the
 // next entry above it in *next (0: none, it is the module's last).

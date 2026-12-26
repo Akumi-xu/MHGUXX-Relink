@@ -65,6 +65,11 @@ const char *runtime_mods_dir(void);
 void runtime_mods_scan(int auto_enable);
 int runtime_mods_romfs_layers(const char **out, int max);
 void runtime_mods_init(const char *port_version);
+// Opt-in, process-lifetime content: one borrowed JSON batch per successfully initialized mod.
+#define RM_CONTENT_BATCH_MAX 65536u
+void runtime_mods_legacy_content(void);
+int runtime_mods_content_pending(void);
+void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, const char *, uint32_t));
 void runtime_mods_shutdown(void);
 
 // Called on the game thread once per frame (runtime/forge.c frame_update); drains events and emits host.frame.

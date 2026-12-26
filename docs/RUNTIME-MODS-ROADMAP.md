@@ -1,5 +1,7 @@
 # Runtime Mods 路线图（P2 原生引擎 + P5 开发者反馈）
 
+> **原生接口增量**：Lua/Native/WASM 共用的 Relink 内置内容注册（不依赖 Forge）、音频工具及离线验证见 [API §5.3.8 / §5.3.2](RUNTIME-MODS-API.md)。下文为接入前的计划，验收以 [当前状态](RUNTIME-MODS-STATUS.md) 为准。
+
 > 2026-12-25 合并整理：原 `RUNTIME-MODS-P2-NATIVE-ROADMAP.md` 与 `RUNTIME-MODS-ROADMAP-P5.md` 合并为本文档；
 > 原 `RUNTIME-MODS-M4-M5-REAL-PLAN.md` 已归档（历史计划）。当前状态/证据见 [`./RUNTIME-MODS-STATUS.md`](./RUNTIME-MODS-STATUS.md)，
 > API 见 [`./RUNTIME-MODS-API.md`](./RUNTIME-MODS-API.md)。下面 P2/P5 正文保留研究/计划记录；**截至 2026-12-25 的已完成项与剩余项

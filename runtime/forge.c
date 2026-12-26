@@ -59,10 +59,12 @@ typedef struct {
     uint32_t on_nvn_init, on_nvn_ready, on_nvn_render;  // (Forge 2.0.0) forge_onNvnInit, forge_onNvnReady, forge_onNvnRender
     bool nvn_started;  // forge_onNvnInit / forge_onNvnReady called (forge_nvn_present)
     uint32_t param;  // PluginInitParam: u16 major, minor, patch; char name[64]
+    bool duplicate_sdk;
     bool active;  // not rejected (a plugin without forge_onLoad is active too)
 } Plugin;
 static Plugin plugins[MAX_PLUGINS];
 static int nplugins;
+static bool legacy_sdk;
 static volatile bool plugins_started;  // sApp::run has given every plugin forge_onLoad / forge_onInit
 static uint32_t at_plugin = PLUGIN_BASE, at_high = PLUGIN2_BASE;
 static uint32_t main_text;
@@ -1667,10 +1669,11 @@ static void app_run(Cpu *c) {
     flog(0, "Preparing to load %d plugins", nplugins);
     for (int i = 0; i < nplugins; i++) {
         flog(1, "Loading plugin app:/nativeNX/plugins/%s", plugins[i].name);
-        plugin_initializers(c, plugins[i].m);
+        if (!plugins[i].duplicate_sdk) plugin_initializers(c, plugins[i].m);
     }
     for (int i = 0; i < nplugins; i++) {
         Plugin *p = &plugins[i];
+        if (p->duplicate_sdk) continue;
         p->param = hle_alloc(72);
         p->active = true;
         flog(0, "Resolving symbols for plugin app:/nativeNX/plugins/%s", p->name);
@@ -2011,6 +2014,13 @@ void forge_init(void) {
         p->m = m;
         p->on_load = loader_module_symbol(m, "forge_onLoad");
         p->on_init = loader_module_symbol(m, "forge_onInit");
+        // Old and patched SDKs own the same GU tables. Never start two writers.
+        if (!strcasecmp(name, "mhgu-sdk.nro") || loader_module_symbol(m, "relink_content_v1")) {
+            p->duplicate_sdk = legacy_sdk;
+            if (legacy_sdk) flog(3, "%s: skipping duplicate legacy SDK", name);
+            legacy_sdk = true;
+            runtime_mods_legacy_content();
+        }
         p->on_update = loader_module_symbol(m, "forge_onUpdate");
         p->on_imgui[FORGE_IMGUI_INIT] = loader_module_symbol(m, "forge_onImGuiInit");
         p->on_imgui[FORGE_IMGUI_RENDER] = loader_module_symbol(m, "forge_onImGuiRender");

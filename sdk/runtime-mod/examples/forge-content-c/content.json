@@ -1,0 +1,24 @@
+{
+  "styles": [
+    {"id":60001, "weapon":0, "name":"Cross Grip", "details":"Swap X and A with the weapon drawn.",
+     "controller":"swap_x_a", "art_slots":2, "arts":[1,2,3]}
+  ],
+  "items": [
+    {"id":5301, "name":"Workshop Seal", "description":"A sample crafting material.",
+     "icon_type":20, "rarity":2, "sell_price":3, "max_carry":10}
+  ],
+  "armor": [
+    {"id":1401, "name":"Workshop Helm", "details":"Workshop Helm", "part":0, "model_id":1,
+     "male_wearable":true, "female_wearable":true, "blade_wearable":true, "gunner_wearable":true,
+     "price":180, "shop":true, "levels":[{"defense":12}]}
+  ],
+  "weapons": [{"weapon":0, "equipments":[
+    {"id":31001, "name":"Workshop Edge", "details":"Workshop Edge", "model_id":1,
+     "price":200, "rarity":2, "shop":true, "forge_recipe":{"materials":[[100,1]]},
+     "levels":[{"attack":82,"sharpness_type":1,"upgrade_recipe":{"materials":[[101,2]]}},
+               {"attack":92,"sharpness_type":1}],
+     "derivations":[{"level":2,"target":31002,"recipe":{"materials":[[102,1]]}}]},
+    {"id":31002, "name":"Workshop Branch", "details":"Workshop Branch", "model_id":1,
+     "price":350, "rarity":3, "levels":[{"attack":110,"sharpness_type":1}]}
+  ]}]
+}

@@ -6,9 +6,9 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-25）
+## 当前状态快照（2026-12-26）
 
-- **测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
+- **接入前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**1025 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **945/0**；
   `tools/check_host_symbols.py` **34 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
@@ -35,10 +35,12 @@
   旧版 RM 文档/阶段报告归档在 `docs/archive/`；README 主介绍/多语言已加入 Runtime Mods（RM API）小节。
 - **外部/历史**：PR #14（panel focus + scoped Forge companions）、PR #15（OHOS 功耗优化，`74bd3d6`）、PR #16（Android native
   应用内部暂存加载，`4f002c6`）已合并；PR #4–#13 已合并；上游 0.24.0/0.24.1 已同步；外部模组（Eden/Anime Toon）不打包/不内置。
-- **已知未完成/边界**：完整自定义招式风格/狩技表/换装风格列表（native/Forge 风格引擎；`custom=true` 目前拒绝）；商店/工房/
-  强化/派生原生 UI 注入与真实内容表（道具/防具/怪物/任务/地图）注入；装备箱/商店/工房/管理行等不走 `0x76ea38` 的剩余图标行；
-  `art_capacity`/`art_compatible`/`art_ready` 真实狩技菜单实机；rebuilt MCA/DSP 语音直接播放隔离验证与自定义 Opus 编码
-  （BGM 覆盖播放已由 run171/172 验证）；Windows/Android/OHOS 实机运行由项目方/贡献者验证（外部）。
+- **Relink 内置注册后端**（[API §5.3.8](RUNTIME-MODS-API.md)）：Lua、Native、WASM 各自提交同一协议；高编号武器交易、私有图标、
+  道具/防具/怪物变种/任务/地图、`custom=true` 控制器与原生狩技菜单不依赖 Forge 或 SDK NRO。角色扩展使用独立文件，不迁移旧 SDK 存档。
+- **本地验证**：Windows 测试宿主 LuaJIT 和 Lua 5.4 各 1059 checks / 0 failures（含 DLL、WAMR）。Relink 解释器和 JIT 已用模拟游戏环境测试启动、拒绝与回滚；
+  三端批次通过 GU 1.4.0 离线回放，未加载 NRO。导出检查清单 36 项，v17 布局不变。`test-audio-pack` 57 checks 及 MCA/DSP 混音、Opus 编解码两项测试通过。
+- **仍需实机**：狩技/换装菜单、交易和图标逐屏显示与恢复、存档往返、真实任务和场景、新编码 Opus 与游戏内 15.arc 语音。
+  run171/172 仅验证已有格式 BGM 覆盖。动作/模型/AI 等内容资源和联机同步不由注册接口生成；Windows/Android/OHOS 由项目方或贡献者验收。
 
 ## P1–P4 状态校正（2026-12-25；替代历史审计表）
 

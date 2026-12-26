@@ -58,7 +58,8 @@ ifeq ($(RM_LUA),luajit)
   RM_LUA_INC   := -I$(O)/luajit-src/src -Ithird_party/luajit/src
   RM_LUA_LIB   := $(O)/luajit/libluajit.a
   RM_LUA_OBJS  := $(RM_LUA_LIB)
-  RM_LUA_HDRS  := $(wildcard third_party/luajit/src/*.h) $(O)/luajit-src/src/luajit.h
+  # Only runtime_mod_lua.o needs generated luajit.h; its libluajit.a prerequisite builds it.
+  RM_LUA_HDRS  := $(wildcard third_party/luajit/src/*.h)
 else ifeq ($(RM_LUA),lua54)
   RM_LUA_DEF   :=
   RM_LUA_INC   := -Ithird_party/lua/src
@@ -436,8 +437,11 @@ test-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_hit_mod.c -o $(O)/runtime-mod-test/mods/native-hit/native-hit-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
+	@mkdir -p $(O)/runtime-mod-test/mods/forge-content-c
+	$(CC) -O2 -fPIC -shared -Iruntime sdk/runtime-mod/examples/forge-content-c/main.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/forge-content-c/bridge.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_content_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-content/native-content-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 ifeq ($(RM_WASM),1)
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init sdk/runtime-mod/examples/forge-content-c/main.c -o $(O)/runtime-mod-test/mods/forge-content-c/bridge.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame -Wl,--export=on_nop tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-patch
@@ -479,7 +483,7 @@ test-rmod-sdk:
 	python3 tests/test_rmod_audit.py
 	python3 tests/test_rmod_list.py
 	python3 tests/test_hit_settle_csv.py
-	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel
+	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
 
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
 .PHONY: ci
@@ -503,6 +507,7 @@ test-docs-links:
 .PHONY: test-audio-pack
 test-audio-pack:
 	python3 tests/test_audio_pack.py
+	python3 tests/test_native_audio.py
 
 # Layout guard for the native RmHostApi table (external Win64 native mods such as Anime Toon hard-check it).
 .PHONY: test-native-abi
@@ -659,6 +664,29 @@ $(O)/lua54/%.o: third_party/lua/src/%.c
 	@mkdir -p $(O)/lua54
 	$(CC) -O2 -fPIC -w $(LUA54_DEFS) -Ithird_party/lua/src -c $< -o $@
 endif
+
+# Pure ARM32, even on 64-bit hosts. The game table ABI uses guest pointers.
+GU_CARGO ?= cargo
+GU_SOURCES := $(shell find runtime/gu/src runtime/gu/bindings/src -name '*.rs') runtime/gu/build.rs runtime/gu/Cargo.toml runtime/gu/Cargo.lock runtime/gu/bindings/Cargo.toml runtime/gu/layout.ld
+GU_IMAGE := $(O)/gu/armv7a-none-eabi/release/relink-gu
+GU_REPLAY := $(O)/gu-replay/armv7a-none-eabi/release/relink-gu
+$(GU_REPLAY): GU_FEATURES = --features replay
+$(GU_IMAGE) $(GU_REPLAY): $(GU_SOURCES) Makefile
+	CARGO_TARGET_ARMV7A_NONE_EABI_RUSTFLAGS='-Ctarget-feature=+vfp3,+d32,-neon,-soft-float' $(GU_CARGO) build $(GU_CARGO_FLAGS) --manifest-path runtime/gu/Cargo.toml --locked --target armv7a-none-eabi --target-dir $(patsubst %/armv7a-none-eabi/release/relink-gu,%,$@) $(GU_FEATURES) --release
+
+$(O)/rt/gu_content.o: $(GU_IMAGE)
+$(O)/rt/gu_content.o: RTFLAGS += -DGU_IMAGE='"$(GU_IMAGE)"'
+
+.PHONY: test-gu-content
+test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/rt/interp.o runtime/jit_mem.c runtime/log.c runtime/neon.c runtime/simd_int.c
+	$(CC) $(RTFLAGS) $^ -lm -pthread -o $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
+	MHGU_JIT=0 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
+	MHGU_JIT=1 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) full
+
+.PHONY: test-gu-replay
+test-gu-replay: $(GU_REPLAY) test-runtime-mod
+	python3 tests/gu_content_replay.py "$(MHGU_MODS)" $(GU_REPLAY) $(O)/runtime-mod-test/mods
 
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)

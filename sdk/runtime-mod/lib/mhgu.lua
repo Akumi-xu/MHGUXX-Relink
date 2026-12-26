@@ -206,9 +206,7 @@ function M.define(kind, id, def)
     return add(kind, id, def, pending.extras)
 end
 
--- Recipe/item/equipment/effect/trait/monster/quest/map/locale/asset/command are validated metadata registries for now:
--- the Runtime Mods host does not yet expose native trade/menu/monster/item tables to Lua. Defining them records stable
--- namespaced identities so future native registries (see docs/RUNTIME-MODS-REGISTRY.md) can consume them unchanged.
+-- Metadata remains the default; explicit native rows are registered by Relink at startup.
 for _, kind in ipairs({ "recipe", "item", "equipment", "effect", "trait", "monster", "quest", "map", "locale", "asset", "command", "audio" }) do
     local fname = ({ recipe = "recipe", item = "item", equipment = "equipment", effect = "effect", trait = "trait",
         monster = "monster", quest = "quest", map = "map", locale = "locale", asset = "asset", command = "command", audio = "audio" })[kind]
@@ -221,7 +219,7 @@ end
 local STYLE_FIELDS = {
     name = true, description = true, manual = true, base = true, apply = true, kinds = true, weapons = true,
     art_slots = true, arts = true, gauge = true, commands = true, on_frame = true, on_hit = true, on_equip = true,
-    on_unequip = true, rules = true, notes = true, locale = true, custom = true, label = true, style_id = true,
+    on_unequip = true, rules = true, notes = true, locale = true, custom = true, controller = true, controller_input = true, label = true, style_id = true,
     on_damage = true, on_settle = true,
 }
 local WEAPON_FIELDS = {
@@ -229,7 +227,7 @@ local WEAPON_FIELDS = {
     piece_id = true, levels = true, stats = true, icon = true, model_id = true, patches = true, layout = true,
     slot_size = true, size = true, style = true, obtain = true, locale = true, rarity = true, price = true,
     sort_id = true, element = true, element2 = true, slots = true, max_level = true, notes = true, hooks = true,
-    icon_slot = true,
+    icon_slot = true, native = true,
 }
 -- A weapon type is the first-class registration layer above weapons (super-wzk Weapon::id style): it owns the
 -- carrier GU kind/class, base weapon, shared icon (one private descriptor for every weapon under the type), optional
@@ -314,10 +312,18 @@ local function validate_style(entry)
     check_text_field(entry, "description", false)
     check_text_field(entry, "manual", false)
     if def.custom then
-        perr("%s: custom moveset styles (Rise-Style / Forge style engine) are not supported by the Lua runtime; " ..
-            "this layer registers native base styles, art metadata, commands, callbacks and HUD. Use a native mod / " ..
-            "Forge style plugin for custom actions/motions.", entry.id)
-    end
+        if def.custom ~= true or (def.controller ~= "swap_x_a" and def.controller ~= "stock" and def.controller ~= "registered") then
+            perr("%s: custom=true requires a Relink controller (swap_x_a, stock or registered)", entry.id)
+        end
+        for _, key in ipairs({"base","apply","weapons","commands","gauge","rules","on_frame","on_equip","on_unequip","on_hit","on_damage","on_settle"}) do
+            if def[key] ~= nil then perr("%s: native style cannot use Lua %s", entry.id, key) end
+        end
+        if def.controller == "registered" then
+            if def.controller_input ~= "stock" and def.controller_input ~= "swap_x_a" then
+                perr("%s: registered requires a local controller_input (stock or swap_x_a)", entry.id)
+            end
+        elseif def.controller_input ~= nil then perr("%s: controller_input requires registered", entry.id) end
+    elseif def.controller or def.controller_input then perr("%s: controller requires custom=true", entry.id) end
     if def.style_id ~= nil then
         if not is_num(def.style_id) or def.style_id < 10 or def.style_id > 65535 then
             perr("%s: style_id must be 10..65535 (GU native styles 0..5; custom style IDs start at 10)", entry.id)
@@ -830,18 +836,22 @@ local function apply_weapons()
                 end
             end
         end
-        local reg, err = content.register_weapon({
-            id = v.piece_id, kind = v.kind, base_id = v.base_id, name = text(def.name),
-            stats = def.stats, levels = def.levels, model_id = def.model_id, patches = def.patches,
-            icon = v.icon, layout = def.layout, slot_size = def.slot_size, size = def.size,
-        })
-        if not reg then
-            perr("%s: content.register_weapon failed: %s", entry.id, tostring(err))
+        if def.native then
+            weapon_by_id[entry.id] = entry  -- the Relink backend owns inventory, lookups and save records
         else
-            entry.reg = reg
-            entry.reg.style_entry = style_entry
-            weapon_by_piece[v.piece_id] = entry
-            weapon_by_id[entry.id] = entry
+            local reg, err = content.register_weapon({
+                id = v.piece_id, kind = v.kind, base_id = v.base_id, name = text(def.name),
+                stats = def.stats, levels = def.levels, model_id = def.model_id, patches = def.patches,
+                icon = v.icon, layout = def.layout, slot_size = def.slot_size, size = def.size,
+            })
+            if not reg then
+                perr("%s: content.register_weapon failed: %s", entry.id, tostring(err))
+            else
+                entry.reg = reg
+                entry.reg.style_entry = style_entry
+                weapon_by_piece[v.piece_id] = entry
+                weapon_by_id[entry.id] = entry
+            end
         end
     end
     -- style.weapons is additive: a style can bind weapons that omit `style = ...` on the weapon definition.
@@ -961,9 +971,171 @@ end
 -- mod data store (<runtime_mods>/<mod-id>/data/obtain.json). The Python tool patches a save copy's box entry; no runtime
 -- memory patch is then needed for the weapon to load from the equipment box (see docs/RUNTIME-MODS-SAVE-OBTAINABLE.md).
 local function json_str(s)
-    s = tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "")
+    s = tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("[%z\1-\31]", function(ch)
+        return string.format("\\u%04x", ch:byte())
+    end)
     return '"' .. s .. '"'
 end
+-- Strict encoder for the native content batch; no functions, sparse/mixed arrays or raw JSON fragments.
+local function native_json(value, depth)
+    if is_num(value) and value == math.floor(value) and math.abs(value) <= 4294967295 then return string.format("%.0f", value) end
+    if type(value) == "boolean" then return tostring(value) end
+    if type(value) == "string" and not value:find("%z") then return json_str(value) end
+    assert(is_table(value) and depth < 16, "invalid native value or table depth")
+    local out, keys = {}, {}
+    for k in pairs(value) do keys[#keys+1] = k end
+    if #value > 0 or #keys == 0 then
+        assert(#keys == #value, "native array contains holes or named fields")
+        for i=1,#keys do out[i] = native_json(value[i], depth+1) end
+        return "[" .. table.concat(out, ",") .. "]"
+    end
+    for _, k in ipairs(keys) do assert(is_str(k), "native object needs string keys") end
+    table.sort(keys)
+    for _, k in ipairs(keys) do out[#out+1] = json_str(k) .. ":" .. native_json(value[k], depth+1) end
+    return "{" .. table.concat(out, ",") .. "}"
+end
+
+local function native_batch()
+    local batch, items, weapons, by_kind = {}, {}, {}, {}
+    local function push(key, row)
+        batch[key] = batch[key] or {}
+        table.insert(batch[key], row)
+    end
+    local function integer(n, lo, hi, field)
+        assert(is_num(n) and n == math.floor(n) and n >= lo and n <= hi, "invalid native " .. field)
+        return n
+    end
+    local function array(t, field)
+        assert(is_table(t), "expected native array: " .. field)
+        local count = 0
+        for k in pairs(t) do
+            count = count + 1
+            integer(k,1,#t,field)
+        end
+        assert(count == #t, "invalid native array: " .. field)
+        return t
+    end
+    local function copy(t)
+        local row = {}
+        for k,v in pairs(t) do row[k] = v end
+        return row
+    end
+    for _, e in ipairs(pending.styles) do
+        local d, v = e.def, e.values
+        if d.custom then
+            assert(#array(d.kinds,"kinds") == 1 and #v.kinds == 1 and v.kinds[1] ~= 12, e.id .. ": custom style needs one hunter kind")
+            for _, a in ipairs(array(d.arts or {},"arts")) do integer(a, 1, 190, "art") end
+            if d.controller == "registered" then
+                push("controllers", {id=d.style_id, weapon=v.kinds[1]-7, art_slots=d.art_slots, input=d.controller_input})
+            end
+            push("styles", {id=integer(d.style_id,10,65535,"style_id"), weapon=v.kinds[1]-7,
+                name=text(d.name), details=text(d.description) or "", controller=d.controller,
+                art_slots=integer(d.art_slots,0,3,"art_slots"), arts=d.arts})
+        end
+    end
+    local tables = {item="items",equipment="armor",map="maps",monster="monsters",quest="quests"}
+    for _, e in ipairs(pending.extras) do
+        local d = e.def
+        if d.native and e.kind ~= "recipe" then
+            assert(tables[e.kind] and is_table(d.native), e.id .. ": expected a native row")
+            local row = copy(d.native)
+            if e.kind ~= "quest" then row.name = row.name or text(d.name) end
+            if e.kind == "item" then
+                items[e.id] = integer(row.id,2991,65534,"item id")
+                row.description = row.description or text(d.description) or text(d.name)
+            elseif e.kind == "equipment" then
+                integer(row.id,1287,65535,"armor id"); integer(row.part,0,4,"armor part")
+                row.details = row.details or text(d.description) or text(d.name)
+            elseif e.kind == "quest" then integer(row.quest_id,10000000,4294967295,"quest_id")
+            elseif e.kind == "map" then integer(row.id,28,99,"map id"); integer(row.areas,1,13,"map areas")
+            elseif e.kind == "monster" then
+                integer(row.id,1,4095,"variant"); integer(row.template,1,4095,"template")
+                assert(row.id%256 ~= 0 and row.template%256 ~= 0, "invalid species base")
+            end
+            push(tables[e.kind], row)
+        end
+    end
+    for _, e in ipairs(pending.weapons) do
+        local d, v = e.def, e.values
+        if d.native then
+            assert(d.native == true and v.kind ~= 12 and not (d.type or d.base_id or d.base_kind or d.style or d.hooks or d.patches
+                or d.layout or d.slot_size or d.size or (d.obtain and d.obtain.box)), e.id .. ": cannot mix native and temporary equipment")
+            local id = integer(d.data_id or d.piece_id,256,65535,"weapon id")
+            assert((not d.icon and not d.icon_slot) or (v.icon and integer(d.icon_slot,128,255,"icon_slot")), "native icon needs an explicit slot")
+            local class = v.kind-7
+            local group = by_kind[class]
+            if not group then group = {weapon=class,equipments={}}; by_kind[class]=group; push("weapons",group) end
+            local row = {id=id, name=text(d.name), details=text(d.description) or text(d.name), price=d.price,
+                model_id=d.model_id, rarity=d.rarity, sort_id=d.sort_id, element=d.element, element2=d.element2,
+                icon=v.icon, icon_slot=d.icon_slot, levels={}}
+            for _, stat in ipairs(array(d.levels or {d.stats},"levels")) do
+                assert(stat.attack ~= nil, e.id .. ": native levels require attack")
+                local level = copy(stat)
+                if level.slots == nil then level.slots = d.slots end
+                level.sharpness_type, level.sharpness_level = level.kire_type, level.kire_level
+                level.kire_type, level.kire_level = nil, nil
+                table.insert(row.levels,level)
+            end
+            assert(#row.levels > 0, e.id .. ": native weapon needs stats or levels")
+            assert(d.max_level == nil or d.max_level == #row.levels, e.id .. ": max_level must match levels")
+            table.insert(group.equipments,row)
+            weapons[e.id] = row
+        end
+    end
+    local function recipe(row, kind, r)
+        assert(row, "recipe target must be a native weapon in this mod")
+        if kind == "shop" then
+            assert(not row.shop and (r == true or is_table(r)), "invalid or duplicate shop")
+            if is_table(r) then
+                assert(not (r.rank or r.stock or r.materials), "unsupported native shop conditions")
+                if r.price then assert(not row.price or row.price == r.price, "conflicting price"); row.price=r.price end
+            end
+            row.shop = true
+            return
+        end
+        assert(is_table(r) and not r.price and is_table(r.materials) and #r.materials > 0, "native recipe needs materials; price comes from weapon")
+        local cost = {materials={}}
+        for _, m in ipairs(array(r.materials,"materials")) do
+            local id = items[m.item] or m.item
+            table.insert(cost.materials,{integer(id,1,65534,"material item"),integer(m.qty or 1,1,255,"quantity")})
+        end
+        if kind == "forge" then
+            assert(not row.forge_recipe, "duplicate forge recipe"); row.forge_recipe = cost
+        elseif kind == "upgrade" then
+            local level = row.levels[integer(r.level,1,#row.levels-1,"upgrade source level")]
+            assert(not level.upgrade_recipe, "duplicate upgrade"); level.upgrade_recipe = cost
+        elseif kind == "derive" then
+            local target = assert(weapons[r.to], "derive.to must be a native weapon in this mod")
+            row.derivations = row.derivations or {}
+            table.insert(row.derivations, {level=integer(r.level,1,#row.levels,"derive source level"), target=target.id,recipe=cost})
+        else error("invalid native recipe kind") end
+    end
+    for _, e in ipairs(pending.weapons) do
+        local ob = e.def.native and e.def.obtain
+        if ob then
+            if ob.shop then recipe(weapons[e.id],"shop",ob.shop) end
+            if ob.forge then recipe(weapons[e.id],"forge",ob.forge) end
+            for _, k in ipairs({"upgrade", "derive"}) do
+                if ob[k] then
+                    assert(is_table(ob[k]) and #ob[k]>0, "native obtain."..k.." must be an array")
+                    for _, r in ipairs(array(ob[k],k)) do recipe(weapons[e.id],k,r) end
+                end
+            end
+        end
+    end
+    for _, e in ipairs(pending.extras) do
+        local d=e.def
+        if e.kind == "recipe" and d.native then
+            assert(d.native == true, "expected native=true on recipe")
+            recipe(weapons[d.target],d.kind,d)
+        end
+    end
+    if next(batch) then
+        assert(is_fn(rm.register_content), "need a Relink host with register_content")
+        return native_json(batch,0)
+    end
+end
+
 local function materials_json(list)
     if not is_table(list) then return nil end
     local out = {}
@@ -1079,11 +1251,11 @@ local function export_content_meta()
             for _, k in ipairs(v.kinds or {}) do kinds[#kinds + 1] = tostring(k) end
             for tk in pairs(v.type_kinds or {}) do kinds[#kinds + 1] = json_str(tk) end
             local meta = string.format(
-                '{"id":%s,"name":%s,"style_id":%d,"base":%s,"art_slots":%s,"arts":[%s],"kinds":[%s],"custom":false}',
+                '{"id":%s,"name":%s,"style_id":%d,"base":%s,"art_slots":%s,"arts":[%s],"kinds":[%s],"custom":%s}',
                 json_str(entry.id), json_str(text(entry.def.name)), v.style_id,
                 v.base_index and tostring(v.base_index) or "null",
                 entry.def.art_slots and tostring(math.floor(entry.def.art_slots)) or "null",
-                table.concat(arts, ","), table.concat(kinds, ","))
+                table.concat(arts, ","), table.concat(kinds, ","), entry.def.custom and "true" or "false")
             local ok, err = rm.content_meta("style_id", v.style_id, meta)
             if ok then
                 rm.log("info", string.format("mhgu: content meta set for style_id %d", v.style_id))
@@ -1207,8 +1379,7 @@ end
 local function install_runtime_hooks()
     if hooks_installed then return end
     hooks_installed = true
-    local function any_weapon_or_style() return #pending.weapons > 0 or #pending.styles > 0 end
-    if not any_weapon_or_style() then return end
+    if not next(weapon_by_piece) then return end
     frame_hook, _ = rm.hook("game.update", rm.AROUND, 0, function(call)
         rm.call_next(call)
         state.frame = state.frame + 1
@@ -1259,7 +1430,7 @@ local function install_runtime_hooks()
     -- super-wzk hooks for its StyleRegistry) decides how many Hunter Art slots the current loadout exposes. When a
     -- registered style with explicit art_slots is active, return its value (0..3); otherwise leave the original result.
     local any_arts = false
-    for _, s in ipairs(pending.styles) do if s.def.art_slots ~= nil then any_arts = true end end
+    for _, s in ipairs(pending.styles) do if not s.def.custom and s.def.art_slots ~= nil then any_arts = true end end
     if any_arts then
         art_capacity_hook, _ = rm.hook(0x4778AC, rm.AFTER, 0, function(call)
             local s = state.active_style
@@ -1272,8 +1443,8 @@ local function install_runtime_hooks()
     local any_art_list, any_zero = false, false
     for _, s in ipairs(pending.styles) do
         local v = s.values
-        if v.arts and #v.arts > 0 then any_art_list = true end
-        if v.want_art_slots == 0 then any_zero = true end
+        if not s.def.custom and v.arts and #v.arts > 0 then any_art_list = true end
+        if not s.def.custom and v.want_art_slots == 0 then any_zero = true end
     end
     if any_art_list then
         art_compat_hook, _ = rm.hook(0x477848, rm.AFTER, 0, function(call)
@@ -1290,7 +1461,10 @@ local function install_runtime_hooks()
     if any_zero then
         art_ready_hook, _ = rm.hook(0x4A26C8, rm.AFTER, 0, function(call)
             local s = state.active_style
-            if s and s.def.art_slots == 0 then rm.call_set_result(call, 0) end
+            if s and s.def.art_slots == 0 then
+                local p = content.local_player()
+                if p and p.player == rm.call_arg(call, 0) then rm.call_set_result(call, 0) end
+            end
         end)
     end
 end
@@ -1317,6 +1491,7 @@ function M.finalize()
                         local s = nil
                         for _, se in ipairs(pending.styles) do if se.id == sref then s = se end end
                         if not s then perr("%s: style '%s' is not registered", e.id, tostring(sref))
+                        elseif s.def.custom then perr("%s: select custom styles in the equipment box", e.id)
                         elseif not style_allows(s, e) then perr("%s: style '%s' does not allow weapon_type (kind %d)", e.id, sref, e.values.kind) end
                     end
                 end
@@ -1329,6 +1504,7 @@ function M.finalize()
                         local s = nil
                         for _, se in ipairs(pending.styles) do if se.id == sref then s = se end end
                         if not s then perr("%s: style '%s' is not registered", e.id, tostring(sref))
+                        elseif s.def.custom then perr("%s: select custom styles in the equipment box", e.id)
                         elseif not style_allows(s, e) then
                             perr("%s: style '%s' does not allow this weapon (kind %d%s)", e.id, sref, e.values.kind,
                                 e.values.type_ref and (", type " .. e.values.type_ref) or "")
@@ -1339,6 +1515,7 @@ function M.finalize()
                     for wid in pairs(s.values.weapons or {}) do
                         local we = weapon_ids[wid]
                         if not we then perr("%s: style.weapons references unknown weapon '%s'", s.id, tostring(wid))
+                        elseif we.def.native then perr("%s: cannot bind a Lua style to native equipment", s.id)
                         elseif (we.values.style_ref or we.def.style) ~= nil and we.values.style_ref ~= s.id then
                             perr("%s: style.weapons lists '%s', which declares style '%s'", s.id, wid, tostring(we.values.style_ref))
                         elseif not style_allows(s, we) then
@@ -1379,6 +1556,7 @@ function M.finalize()
             end,
         })
     end)
+    local batch = native_batch()
     run("apply-types", apply_types)
     run("apply-styles", apply_styles)
     run("apply-weapons", apply_weapons)
@@ -1390,6 +1568,11 @@ function M.finalize()
     run("export-audio", export_audio_manifest)
     run("install-hooks", install_runtime_hooks)
     registry:run_ready()
+    if batch then
+        local ok, err = rm.register_content(batch)
+        if not ok then error("mhgu (content): " .. tostring(err), 0) end
+        rm.log("info", "mhgu: native rows queued for GU startup; check register_content result")
+    end
     finalized = true
     rm.log("info", string.format("mhgu: finalized: %d weapon(s), %d weapon_type(s), %d style(s), %d setting(s), %d hud(s), %d metadata entries",
         #pending.weapons, #pending.types, #pending.styles, #pending.settings, #pending.huds, #pending.extras))
@@ -1403,6 +1586,7 @@ function M.give(weapon_id, opts)
     if not finalized then return nil, "mhgu.give: call mhgu.finalize() first" end
     local e = weapon_by_id[weapon_id]
     if not e or not e.values.piece_id then return nil, "mhgu.give: unknown weapon '" .. tostring(weapon_id) .. "'" end
+    if e.def.native then return nil, "native equipment belongs to the Relink inventory" end
     if type(rm.instance_create) ~= "function" then return nil, "mhgu.give: host has no instance registry" end
     opts = is_table(opts) and opts or {}
     local level = opts.level or 1
@@ -1430,6 +1614,7 @@ function M.equip(id, opts)
     if not finalized then return nil, "mhgu.equip: call mhgu.finalize() first" end
     local e = weapon_by_id[id] or (type(id) == "table" and id)
     if not e then return nil, "mhgu.equip: unknown weapon id " .. tostring(id) end
+    if e.def and e.def.native then return nil, "native equipment belongs to the Relink inventory" end
     if not e.reg then return nil, "mhgu.equip: weapon was not applied" end
     -- Only one custom weapon of this mod can own the managed piece-id/level/look patches at a time. Release any other
     -- registered weapon's patches before applying the new one, otherwise switching A -> B fails with a patch conflict

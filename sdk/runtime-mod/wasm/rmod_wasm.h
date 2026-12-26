@@ -67,6 +67,9 @@ RM_IMPORT("rm_insn_remove") extern int rm_insn_remove(int handle);
 RM_IMPORT("rm_insn_skip") extern int rm_insn_skip(int call, int next_pc);
 RM_IMPORT("rm_ui_panel") extern int rm_ui_panel(const char *title, int tl, const char *fn, int fl);
 RM_IMPORT("rm_ui_page") extern int rm_ui_page(const char *title, int tl, const char *fn, int fl);
+// Startup only, copied UTF-8 JSON (1..65536 bytes, no NUL). 0 = queued, -1 = rejected.
+RM_IMPORT("rm_register_content") extern int rm_register_content(const char *json, int len);
+RM_IMPORT("rm_forge_content") extern int rm_forge_content(const char *json, int len);
 // P5 M3: host-mediated shared state (runtime_mods/shared/<key>; same as Lua rm.shared_*).
 // rm_shared_get copies the value into out (max bytes) and returns its length, or -1 if missing/too large.
 RM_IMPORT("rm_shared_set") extern int rm_shared_set(const char *key, int kl, const void *data, int dl);

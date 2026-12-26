@@ -449,15 +449,18 @@ To install a mod, put the mod folder in `mods\`. Remove the folder to uninstall 
 
 This port ships **Runtime Mods** alongside romfs/Forge mods: scripts and native modules that hook the game at runtime,
 register weapons/styles/icons/content, add HUD panels/F1 settings/full pages, read/write saves and mod data, use TCP/UDP,
-call guest functions and more. A mod lives in `mods\<id>\` with `mod.ini` plus an entry file. Backends:
+call guest functions and more. A mod lives in `runtime_mods\<id>\` with `mod.ini` plus an entry file. Backends:
 
 - `kind = lua`: LuaJIT (Linux default) or Lua 5.4 (Windows/Android default) with the full stdlib;
 - `kind = wasm`: WAMR Fast-JIT/AOT/interp (`wasm = mod.wasm`; Linux/Windows/Android);
 - `kind = native`: ABI **v17** (`.so`/`.dll`; Linux/Windows; Android loads from app-private storage since PR #16; OHOS disabled for now) with
-  34 independent exports (content/instances/native interface discovery + arena/scene geometry+atlas/UI/Forge/input/...).
+  36 independent exports (content/instances/native interface discovery + arena/scene geometry+atlas/UI/Forge/input/...).
 
-Minimal Lua example (`mods\hello\mod.ini`: `id = hello`, `kind = lua`, `api = 1`, `game = 1.4.0`, `lua = main.lua`;
-copy `sdk\runtime-mod\lib\*.lua` into `mods\hello\lib\` for the declarative layer):
+Lua, Native and WASM all use the **built-in Relink content registry**. No Forge plugin or `mhgu-sdk.nro` is needed.
+Disable the old SDK and use a copy of your save. See [API §5.3.8](docs/RUNTIME-MODS-API.md) and the [three examples](sdk/runtime-mod/examples/README.md).
+
+Minimal Lua example (`runtime_mods\hello\mod.ini`: `id = hello`, `kind = lua`, `api = 1`, `game = 1.4.0`, `lua = main.lua`;
+copy `sdk\runtime-mod\lib\*.lua` into `runtime_mods\hello\lib\` for the declarative layer):
 
 ```lua
 rm.log("info", "hello from Runtime Mods")
@@ -476,9 +479,12 @@ keybinds/net/ROMFS/save/data/shared state/content catalog/global instances/audio
 `item/equipment/trait/effect/monster/quest/map/recipe` content IDs + metadata, `obtain.box` save obtain, `mhgu.give` instances,
 `on_damage`/`on_settle`, `art_slots`/`arts`, `commands`, icons/models/weapon tables); real save-copy load/equip/quest runs (run107/108),
 hit settlement + hunter swing damage rewrite (run122/130/137), `commands` (run148), guild-card icon (run139/140), real 15.arc build + overlay
-smoke (run151), **all-platform drop-in auto-load** (put a folder in `runtime_mods/`; `# off:` disables; deleting a mod needs no TXT edit), **unified Runtime Mods panel** (installed-mod list, manifest metadata, live dependency status, actual load order and all mod settings in one place) and `rmod_list.py` (mod manifest/dependency listing). **Limits**: full custom move sets/Hunter Art tables/style list, native shop/forge/upgrade/derive UI injection, remaining icon rows,
-real content-table injection, direct MCA/DSP voice playback and custom Opus encoding remain future work (BGM overlay playback verified in run171/172); external mods (Eden Browser, Anime Toon) are not bundled,
-built in or auto-enabled.
+smoke (run151), **all-platform drop-in auto-load** (put a folder in `runtime_mods/`; `# off:` disables; deleting a mod needs no TXT edit), **unified Runtime Mods panel** (installed-mod list, manifest metadata, live dependency status, actual load order and all mod settings in one place) and `rmod_list.py` (mod manifest/dependency listing).
+
+**Verification limits**: GU 1.4.0 offline replay covers the style and Hunter Art menus, buying, forging, upgrading, branching,
+equipment icon slots and the item, armor, variant, quest and map registries. MCA/DSP mixing and Opus encoding/decoding have isolated tests.
+Screen, voice playback and save checks in the full client remain open (run171/172 verified BGM overlay only). The registry does not generate
+move sets, Hunter Art tables, resources or online synchronization. External mods (Eden Browser, Anime Toon) are not bundled, built in or auto-enabled.
 
 Docs: [RM API reference](docs/RUNTIME-MODS-API.md) · [Guide](docs/RUNTIME-MODS-GUIDE.md) · [Roadmap](docs/RUNTIME-MODS-ROADMAP.md) ·
 [Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [Preview release notes](docs/RELEASE-P2-PREVIEW.md) · [Help wanted / unfinished work (PRs welcome)](docs/P2-HELP-WANTED.md) · [Architecture layers](docs/RUNTIME-MODS-ARCHITECTURE.md) · examples under
@@ -552,7 +558,8 @@ The build recompiles the game code from your own copy of the game. Nothing in th
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
-4. For the Windows or Linux MHGU CLOUD save panel, install [Rust](https://rustup.rs/) stable (with Cargo): `cargo`
+4. All client builds need [Rust](https://rustup.rs/) stable with Cargo and `rustup target add armv7a-none-eabi`
+   for the [built-in GU adapter](runtime/gu/README.md). To build the Windows or Linux MHGU CLOUD save panel, `cargo`
    must run in the UCRT64 shell on Windows and in the Linux build environment. The Windows build compiles `cloud/pc`
    into `mhgu_cloud.dll` beside `mhguxx-relink.exe`; the Linux build compiles it into `libmhgu_cloud.so` beside
    `mhguxx-relink` (see [cloud/README.md](cloud/README.md)).
