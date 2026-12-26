@@ -17,6 +17,7 @@
 #include "rt.h"
 #include "runtime_mod.h"
 #include "runtime_mod_internal.h"
+#include "runtime_mod_pcm.h"
 #include "runtime_mod_lua.h"
 #include "runtime_mod_wasm.h"
 #include "interp.h"
@@ -3869,6 +3870,14 @@ static int scene_owner(const RmHostApi *api) {
     return -1;
 }
 
+RM_NATIVE_EXPORT int rm_native_pcm_v1(const RmHostApi *api, const RmPcmV1 *cmd) {
+    RmMod *m = (RmMod *)g_native_running;
+    if (!m || !m->is_native || !api || m->native_api != api || H->shutting_down || m->rollback_done ||
+        m->failed || !cmd || cmd->size < sizeof *cmd) return -1;
+    if (cmd->op == RM_PCM_STORE ? m->active : mod_skip(m)) return -1;
+    return rm_pcm_command(m, cmd);
+}
+
 RM_NATIVE_EXPORT int rm_native_scene_atlas_v1(const RmHostApi *api, const RmSceneAtlasV1 *atlas) {
     int i = scene_owner(api);
     if (i < 0) return -1;
@@ -5149,6 +5158,7 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
         }
         last = ef ? ef() : NULL;
         long effects_after = native_registration_count();
+        rm_pcm_drop_owner(m);
         guest_slots_close(m);
         free(api);
         m->native_lib = NULL;
@@ -5167,6 +5177,7 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
 }
 
 static void close_native(RmMod *m) {
+    rm_pcm_drop_owner(m);
     if (m->native_lib && m->native_shutdown) {
         RmMod *prev_run = (RmMod *)g_native_running;
         g_native_running = m;
@@ -5227,6 +5238,7 @@ static void remove_mod_bits(RmMod *m) {
 static void rollback_mod(RmMod *m) {
     if (m->rollback_done) return;
     m->rollback_done = 1;
+    rm_pcm_drop_owner(m);
     for (int i = 0; i < H->nsettings; i++)
         if (H->settings[i]->mod == m) H->settings[i]->active = 0;
     remove_mod_bits(m);
