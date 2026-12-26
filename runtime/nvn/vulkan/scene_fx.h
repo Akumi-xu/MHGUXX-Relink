@@ -159,9 +159,11 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
         "    vec4 t=texture(atlas,tex)*tint;\n"
         "    color=vec4(t.rgb*t.a,(opt.flags&1u)!=0u ? 0.0 : t.a);\n"
         "}\n";
-    // The center visibility bounds the result. Compare to a symmetric
-    // 12-tap neighborhood and attenuate only on its visible side. Two
-    // pixels at 540 lines, scaled with render resolution. Clamp borders.
+    // The centre limits visibility. Four rotated sectors each contribute
+    // nine neighbours in three depth gathers. At 540p the offsets in
+    // each local (x,y) basis are (1,0), (1,1), [2,3] x [0,1], (1,2),
+    // (2,2), (1,3). The nearest axial sample also bounds the first step
+    // away from a thin occluder. The depth sampler clamps to the edge.
     static const char edge_frag[] =
         "#version 450\n"
         "layout(push_constant) uniform Options { uint flags; float span; } opt;\n"
@@ -175,6 +177,11 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
         "    float scene=texelFetch(depthImage,clamp(p,ivec2(0),limit),0).r;\n"
         "    return width>0.0 ? smoothstep(0.0,width,scene-z) : step(z,scene);\n"
         "}\n"
+        "vec4 coverage4(vec2 at, float z, float width) {\n"
+        "    vec2 uv=(gl_FragCoord.xy+at)/vec2(textureSize(depthImage,0));\n"
+        "    vec4 gap=textureGather(depthImage,uv,0)-z;\n"
+        "    return width>0.0 ? smoothstep(0.0,width,gap) : step(0.0,gap);\n"
+        "}\n"
         "void main() {\n"
         "    vec4 t=texture(atlas,tex)*tint;\n"
         "    ivec2 p=ivec2(gl_FragCoord.xy);\n"
@@ -182,14 +189,25 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
         "    float width=min(opt.span,min(z,1.0-z));\n"
         "    float a=coverage(p,z,width);\n"
         "    if (a>0.0 && t.a>0.0) {\n"
-        "        const ivec2 tap[12]=ivec2[12](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1),\n"
-        "            ivec2(1,2),ivec2(-1,2),ivec2(1,-2),ivec2(-1,-2),\n"
-        "            ivec2(2,1),ivec2(-2,1),ivec2(2,-1),ivec2(-2,-1));\n"
-        "        int r=clamp(int(round(float(textureSize(depthImage,0).y)/540.0)),1,4);\n"
-        "        float s=0.0;\n"
-        "        for (int i=0;i<12;i++) s+=coverage(p+r*tap[i],z,width);\n"
-        "        float visible=min(1.0,s/(12.0*max(a,1e-7)));\n"
-        "        a*=visible*visible;\n"
+        "        float r=clamp(round(float(textureSize(depthImage,0).y)/180.0),3.0,9.0);\n"
+        "        float sum=0.0, nearest=a;\n"
+        "        vec2 x=vec2(1,0);\n"
+        "        for (int i=0;i<4;i++) {\n"
+        "            vec2 y=vec2(-x.y,x.x);\n"
+        "            // Gather returns (-,+), (+,+), (+,-), (-,-) around its centre.\n"
+        "            int corner=(5-i)&3;\n"
+        "            vec4 inner=coverage4(0.5*(x+y),z,width);\n"
+        "            float side=inner[(corner+1)&3];\n"
+        "            nearest=min(nearest,side);\n"
+        "            sum+=side+inner[corner];\n"
+        "            vec2 rim=(r-0.5)*x;\n"
+        "            sum+=dot(coverage4(rim+0.5*y,z,width),vec4(1));\n"
+        "            vec4 arc=coverage4((floor(0.5*r)+0.5)*x+(r-0.5)*y,z,width);\n"
+        "            sum+=dot(arc,vec4(1))-arc[corner];\n"
+        "            x=y;\n"
+        "        }\n"
+        "        float visible=clamp(sum/(36.0*max(a,1e-7)),0.0,1.0);\n"
+        "        a=min(a*visible*visible,mix(nearest,a,0.375));\n"
         "    }\n"
         "    color=vec4(t.rgb*(t.a*a),0.0);\n"
         "}\n";
