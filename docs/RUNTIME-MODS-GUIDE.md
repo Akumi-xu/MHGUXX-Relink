@@ -171,7 +171,7 @@ end)
 ```
 - `game.equip.lookup(kind, id)` 钩子：BEFORE 把 `0x7f01` 重写为 `base_id`，AFTER 将基础武器数据克隆到 `guest_alloc`（`size` 字节）+ 应用 `patches` 后返回；按职业缓存。
 - `weapon_equip(reg)`：用**托管 2 字节补丁**把本地猎人武器 piece `+6` 改为 `0x7f01`（`weapon_unequip` 或 mod 卸载/禁用时自动恢复原 id）；`local_player()` 返回 `kind/id/look/class/style/record`，标题界面/未读档时返回 nil+原因。
-- 现状（2026-12-25）：自定义名称/数值表/等级/已有模型替换/可见图标（详情、大预览、右侧列表、队伍、通用 0x76ea38 行、公会卡）均已实现并实机；真实 save 副本读档→装备→进任务已跑通（run107/108）。原生交易/风格/狩技需显式启用 SDK（API §5.3.8），不生成独立模型资源/自定义网格；存档会记录 `0x7f01`，禁用 mod 后原版视作未知武器——备份存档（等同 Forge mod 行为）；`lookup` 只能游戏线程 hook/事件调用。详见 `RUNTIME-MODS-API.md` 武器/图标章节。
+- 现状（2026-12-25）：自定义名称/数值表/等级/已有模型替换/可见图标（详情、大预览、右侧列表、队伍、通用 0x76ea38 行、公会卡）均已实现并实机；真实 save 副本读档→装备→进任务已跑通（run107/108）。原生交易/风格/狩技需用 Relink 内置注册接口（API §5.3.8），不生成独立模型资源/自定义网格；存档会记录 `0x7f01`，禁用 mod 后原版视作未知武器——备份存档（等同 Forge mod 行为）；`lookup` 只能游戏线程 hook/事件调用。详见 `RUNTIME-MODS-API.md` 武器/图标章节。
 - 示例：[`examples/mod-weapon`](../sdk/runtime-mod/examples/mod-weapon)（Relink Blade：图标/状态/进度条/Equip·Unequip/How it works 树）；真实游戏截图 `.work/phase0/runtime-mods-mod-weapon.png`（标题界面等待猎人；读档/进任务验证需 save，外部）。
 
 ### 7.6 联机/网络（P4.3 起步）
@@ -499,7 +499,7 @@ before = other
 | Forge 插件（`.nro`，32 位 guest，`mods/*/romfs/...`） | `runtime_mods/<id>/`，`kind=lua|native|wasm`；128 个 mod，独立表/动态 ranges |
 | Forge 2048 hooks / 1024 interp / 2048 kept / 2048 ranges | RM 4096 hooks / 512 insn hooks / 自有 forced-interpret / 动态 ranges；不占 Forge 槽 |
 | Forge 运行时（JIT） | LuaJIT（纯计算 ~2.7× Forge JIT）、WASM Fast-JIT/AOT、native |
-- **默认独立**：只有显式选择 [API §5.3.8](RUNTIME-MODS-API.md) 才向配套 SDK 交付内容；两者可在同一游戏进程加载（`benchmarks/README.md` 的 forge+rm 场景；真实 smoke `forgebench.nro` + RM mods 同场）。顺序：端口 outer → RM BEFORE/AROUND → Forge detour → 原函数 → RM AFTER。
+- **独立注册**：[API §5.3.8](RUNTIME-MODS-API.md) 不通过 Forge，使用前应停用 `mhgu-sdk.nro`。普通 Forge 插件与 RM 可在同一游戏进程加载（`benchmarks/README.md` 的 forge+rm 场景；真实 smoke `forgebench.nro` + RM mods 同场）。顺序：端口 outer → RM BEFORE/AROUND → Forge detour → 原函数 → RM AFTER。
 - 注意：Forge 裸写/补丁仍可直接改内存/代码，与 RM 托管层的跨体系冲突不在 RM 冲突页保证内；RM 代码补丁/指令钩子不占 Forge 槽，但同一地址的 Forge 裸写与 RM 托管写入仍可能互相覆盖（用托管 API 可追踪）。
 
 ### 14. 排错速查

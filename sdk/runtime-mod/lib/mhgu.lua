@@ -206,7 +206,7 @@ function M.define(kind, id, def)
     return add(kind, id, def, pending.extras)
 end
 
--- Metadata remains the default; explicit native rows are handed to the optional Forge provider at startup.
+-- Metadata remains the default; explicit native rows are registered by Relink at startup.
 for _, kind in ipairs({ "recipe", "item", "equipment", "effect", "trait", "monster", "quest", "map", "locale", "asset", "command", "audio" }) do
     local fname = ({ recipe = "recipe", item = "item", equipment = "equipment", effect = "effect", trait = "trait",
         monster = "monster", quest = "quest", map = "map", locale = "locale", asset = "asset", command = "command", audio = "audio" })[kind]
@@ -219,7 +219,7 @@ end
 local STYLE_FIELDS = {
     name = true, description = true, manual = true, base = true, apply = true, kinds = true, weapons = true,
     art_slots = true, arts = true, gauge = true, commands = true, on_frame = true, on_hit = true, on_equip = true,
-    on_unequip = true, rules = true, notes = true, locale = true, custom = true, controller = true, label = true, style_id = true,
+    on_unequip = true, rules = true, notes = true, locale = true, custom = true, controller = true, controller_input = true, label = true, style_id = true,
     on_damage = true, on_settle = true,
 }
 local WEAPON_FIELDS = {
@@ -312,13 +312,18 @@ local function validate_style(entry)
     check_text_field(entry, "description", false)
     check_text_field(entry, "manual", false)
     if def.custom then
-        if def.custom ~= true or (def.controller ~= "swap_x_a" and def.controller ~= "registered") then
-            perr("%s: custom=true requires a Forge controller (swap_x_a or registered)", entry.id)
+        if def.custom ~= true or (def.controller ~= "swap_x_a" and def.controller ~= "stock" and def.controller ~= "registered") then
+            perr("%s: custom=true requires a Relink controller (swap_x_a, stock or registered)", entry.id)
         end
         for _, key in ipairs({"base","apply","weapons","commands","gauge","rules","on_frame","on_equip","on_unequip","on_hit","on_damage","on_settle"}) do
             if def[key] ~= nil then perr("%s: native style cannot use Lua %s", entry.id, key) end
         end
-    elseif def.controller then perr("%s: controller requires custom=true", entry.id) end
+        if def.controller == "registered" then
+            if def.controller_input ~= "stock" and def.controller_input ~= "swap_x_a" then
+                perr("%s: registered requires a local controller_input (stock or swap_x_a)", entry.id)
+            end
+        elseif def.controller_input ~= nil then perr("%s: controller_input requires registered", entry.id) end
+    elseif def.controller or def.controller_input then perr("%s: controller requires custom=true", entry.id) end
     if def.style_id ~= nil then
         if not is_num(def.style_id) or def.style_id < 10 or def.style_id > 65535 then
             perr("%s: style_id must be 10..65535 (GU native styles 0..5; custom style IDs start at 10)", entry.id)
@@ -832,7 +837,7 @@ local function apply_weapons()
             end
         end
         if def.native then
-            weapon_by_id[entry.id] = entry  -- the Forge backend owns inventory, lookups and save records
+            weapon_by_id[entry.id] = entry  -- the Relink backend owns inventory, lookups and save records
         else
             local reg, err = content.register_weapon({
                 id = v.piece_id, kind = v.kind, base_id = v.base_id, name = text(def.name),
@@ -971,7 +976,7 @@ local function json_str(s)
     end)
     return '"' .. s .. '"'
 end
--- Strict encoder for the opt-in Forge batch; no functions, sparse/mixed arrays or raw JSON fragments.
+-- Strict encoder for the native content batch; no functions, sparse/mixed arrays or raw JSON fragments.
 local function native_json(value, depth)
     if is_num(value) and value == math.floor(value) and math.abs(value) <= 4294967295 then return string.format("%.0f", value) end
     if type(value) == "boolean" then return tostring(value) end
@@ -1020,6 +1025,9 @@ local function native_batch()
         if d.custom then
             assert(#array(d.kinds,"kinds") == 1 and #v.kinds == 1 and v.kinds[1] ~= 12, e.id .. ": custom style needs one hunter kind")
             for _, a in ipairs(array(d.arts or {},"arts")) do integer(a, 1, 190, "art") end
+            if d.controller == "registered" then
+                push("controllers", {id=d.style_id, weapon=v.kinds[1]-7, art_slots=d.art_slots, input=d.controller_input})
+            end
             push("styles", {id=integer(d.style_id,10,65535,"style_id"), weapon=v.kinds[1]-7,
                 name=text(d.name), details=text(d.description) or "", controller=d.controller,
                 art_slots=integer(d.art_slots,0,3,"art_slots"), arts=d.arts})
@@ -1029,7 +1037,7 @@ local function native_batch()
     for _, e in ipairs(pending.extras) do
         local d = e.def
         if d.native and e.kind ~= "recipe" then
-            assert(tables[e.kind] and is_table(d.native), e.id .. ": expected an SDK native row")
+            assert(tables[e.kind] and is_table(d.native), e.id .. ": expected a native row")
             local row = copy(d.native)
             if e.kind ~= "quest" then row.name = row.name or text(d.name) end
             if e.kind == "item" then
@@ -1123,7 +1131,7 @@ local function native_batch()
         end
     end
     if next(batch) then
-        assert(is_fn(rm.forge_content), "need a Relink host with forge_content and the patched Forge SDK")
+        assert(is_fn(rm.register_content), "need a Relink host with register_content")
         return native_json(batch,0)
     end
 end
@@ -1561,9 +1569,9 @@ function M.finalize()
     run("install-hooks", install_runtime_hooks)
     registry:run_ready()
     if batch then
-        local ok, err = rm.forge_content(batch)
-        if not ok then error("mhgu (forge): " .. tostring(err), 0) end
-        rm.log("info", "mhgu: native rows queued for Forge startup; check forge_content result")
+        local ok, err = rm.register_content(batch)
+        if not ok then error("mhgu (content): " .. tostring(err), 0) end
+        rm.log("info", "mhgu: native rows queued for GU startup; check register_content result")
     end
     finalized = true
     rm.log("info", string.format("mhgu: finalized: %d weapon(s), %d weapon_type(s), %d style(s), %d setting(s), %d hud(s), %d metadata entries",
@@ -1578,7 +1586,7 @@ function M.give(weapon_id, opts)
     if not finalized then return nil, "mhgu.give: call mhgu.finalize() first" end
     local e = weapon_by_id[weapon_id]
     if not e or not e.values.piece_id then return nil, "mhgu.give: unknown weapon '" .. tostring(weapon_id) .. "'" end
-    if e.def.native then return nil, "native equipment belongs to the Forge inventory" end
+    if e.def.native then return nil, "native equipment belongs to the Relink inventory" end
     if type(rm.instance_create) ~= "function" then return nil, "mhgu.give: host has no instance registry" end
     opts = is_table(opts) and opts or {}
     local level = opts.level or 1
@@ -1606,7 +1614,7 @@ function M.equip(id, opts)
     if not finalized then return nil, "mhgu.equip: call mhgu.finalize() first" end
     local e = weapon_by_id[id] or (type(id) == "table" and id)
     if not e then return nil, "mhgu.equip: unknown weapon id " .. tostring(id) end
-    if e.def and e.def.native then return nil, "native equipment belongs to the Forge inventory" end
+    if e.def and e.def.native then return nil, "native equipment belongs to the Relink inventory" end
     if not e.reg then return nil, "mhgu.equip: weapon was not applied" end
     -- Only one custom weapon of this mod can own the managed piece-id/level/look patches at a time. Release any other
     -- registered weapon's patches before applying the new one, otherwise switching A -> B fails with a patch conflict

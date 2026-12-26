@@ -4,7 +4,7 @@
 RM_EXPORT("rmod_init") int rmod_init(void) {
     static char json[65537];  // asset_read can truncate: the extra byte detects an oversized manifest
     int n = rm_asset_read("content.json", sizeof("content.json") - 1, json, sizeof json);
-    return n > 0 && n < (int)sizeof json ? rm_forge_content(json, n) : -1;
+    return n > 0 && n < (int)sizeof json ? rm_register_content(json, n) : -1;
 }
 #else
 #include "mod_native.h"
@@ -21,7 +21,7 @@ extern "C"
 #endif
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (!api || !RM_HOST_HAS_FIELD(api, asset_free)) return -1;
-    RmNativeForgeContentFn submit = (RmNativeForgeContentFn)RESOLVE("rm_native_forge_content_v1");
+    RmNativeRegisterContentFn submit = (RmNativeRegisterContentFn)RESOLVE("rm_native_register_content_v1");
     void *json;
     int len;
     if (!submit || api->asset_read(api, "content.json", &json, &len)) return -1;

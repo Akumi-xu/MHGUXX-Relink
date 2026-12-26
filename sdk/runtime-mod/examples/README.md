@@ -24,7 +24,7 @@
 
 ## 原生内容示例（三选一）
 
-需要支持 [API §5.3.8](../../../docs/RUNTIME-MODS-API.md) 的宿主和一份匹配的 SDK NRO。先备份存档。Lua 版复制 `forge-bridge` 到 `runtime_mods/`，再把 SDK `lib/` 的 `registry.lua`、`content.lua`、`mhgu.lua` 复制到 `forge-bridge/lib/`。
+需要支持 [API §5.3.8](../../../docs/RUNTIME-MODS-API.md) 的 Relink 宿主。旧示例目录名保留，三端均由内置后端注册，不使用 Forge。先停用 `mhgu-sdk.nro`，使用存档副本，启动后确认 `[rm] register_content <id>: registered (rc=0)`。Lua 版复制 `forge-bridge` 到 `runtime_mods/`，再把 SDK `lib/` 的 `registry.lua`、`content.lua`、`mhgu.lua` 复制到 `forge-bridge/lib/`。
 
 另两版无需 Lua。从 Relink 根目录任选一条命令：
 

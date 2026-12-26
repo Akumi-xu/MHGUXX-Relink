@@ -1,4 +1,4 @@
--- Copy lib/{registry,content,mhgu}.lua from the patched SDK. Requires one patched mhgu-sdk.nro.
+-- Copy lib/{registry,content,mhgu}.lua from the Relink SDK. Do not install a content NRO.
 local m = assert(load(rm.asset_read("lib/mhgu.lua")))()
 m.style("bridge:cross", {name="Cross Grip", description="Swap X and A with the weapon drawn.",
     custom=true, style_id=60001, controller="swap_x_a", kinds={"gs"}, art_slots=2, arts={1,2,3}})

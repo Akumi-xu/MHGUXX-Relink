@@ -664,6 +664,29 @@ $(O)/lua54/%.o: third_party/lua/src/%.c
 	$(CC) -O2 -fPIC -w $(LUA54_DEFS) -Ithird_party/lua/src -c $< -o $@
 endif
 
+# Pure ARM32, even on 64-bit hosts. The game table ABI uses guest pointers.
+GU_CARGO ?= cargo
+GU_SOURCES := $(shell find runtime/gu/src runtime/gu/bindings/src -name '*.rs') runtime/gu/build.rs runtime/gu/Cargo.toml runtime/gu/Cargo.lock runtime/gu/bindings/Cargo.toml runtime/gu/layout.ld
+GU_IMAGE := $(O)/gu/armv7a-none-eabi/release/relink-gu
+GU_REPLAY := $(O)/gu-replay/armv7a-none-eabi/release/relink-gu
+$(GU_REPLAY): GU_FEATURES = --features replay
+$(GU_IMAGE) $(GU_REPLAY): $(GU_SOURCES) Makefile
+	CARGO_TARGET_ARMV7A_NONE_EABI_RUSTFLAGS='-Ctarget-feature=+vfp3,+d32,-neon,-soft-float' $(GU_CARGO) build $(GU_CARGO_FLAGS) --manifest-path runtime/gu/Cargo.toml --locked --target armv7a-none-eabi --target-dir $(patsubst %/armv7a-none-eabi/release/relink-gu,%,$@) $(GU_FEATURES) --release
+
+$(O)/rt/gu_content.o: $(GU_IMAGE)
+$(O)/rt/gu_content.o: RTFLAGS += -DGU_IMAGE='"$(GU_IMAGE)"'
+
+.PHONY: test-gu-content
+test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/rt/interp.o runtime/jit_mem.c runtime/log.c runtime/neon.c runtime/simd_int.c
+	$(CC) $(RTFLAGS) $^ -lm -pthread -o $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
+	MHGU_JIT=0 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
+	MHGU_JIT=1 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) full
+
+.PHONY: test-gu-replay
+test-gu-replay: $(GU_REPLAY) test-runtime-mod
+	python3 tests/gu_content_replay.py "$(MHGU_MODS)" $(GU_REPLAY) $(O)/runtime-mod-test/mods
+
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(RTFLAGS) -c $< -o $@

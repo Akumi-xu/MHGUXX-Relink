@@ -1,6 +1,6 @@
 # Relink Runtime Mods SDK（Phase 1.5：信任模型 + 依赖 + B 原生）
 
-默认与 Forge 独立。可选的原生内容登记由配套 `mhgu-sdk.nro` 处理；Lua、native 和 WASM 都能独立提交，见 [API §5.3.8](../../docs/RUNTIME-MODS-API.md) 和 [构建示例](examples/README.md)。Runtime Mods 的清单、依赖、配置、F1 行、冲突与生命周期都由本宿主管理。
+原生内容由 Relink 内置后端登记，不依赖 Forge 或 `mhgu-sdk.nro`。Lua、Native 和 WASM 都能独立提交，见 [API §5.3.8](../../docs/RUNTIME-MODS-API.md) 和 [构建示例](examples/README.md)。Runtime Mods 的清单、依赖、配置、F1 行、冲突与生命周期都由本宿主管理。
 
 > 设计：[`docs/archive/RUNTIME-MOD-API.md`](../../docs/archive/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/archive/RUNTIME-MODS-PHASE1.md`](../../docs/archive/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/archive/RUNTIME-MODS-PHASE1.5.md`](../../docs/archive/RUNTIME-MODS-PHASE1.5.md)。
 

@@ -343,15 +343,15 @@ RoomPassword =       ; optional: a password for the room
 
 ### Runtime Mods（RM API：Lua / WASM / 原生模组）
 
-本移植版内置 **Runtime Mods**：与上面的 romfs/Forge 模组并存，可以直接在游戏运行时用 Lua/WASM/原生代码挂钩子、注册武器/风格/图标/内容、加 HUD/面板/设置页、读写存档与模组数据、联机、调用客机函数。模组放在 `mods\<id>\`，一个 `mod.ini` + 入口文件；三后端：
+本移植版内置 **Runtime Mods**：与上面的 romfs/Forge 模组并存，可以直接在游戏运行时用 Lua/WASM/原生代码挂钩子、注册武器/风格/图标/内容、加 HUD/面板/设置页、读写存档与模组数据、联机、调用客机函数。模组放在 `runtime_mods\<id>\`，一个 `mod.ini` + 入口文件；三后端：
 
 - `kind = lua`：LuaJIT（Linux 默认）或 Lua 5.4（Windows/Android 默认）带完整 stdlib；
 - `kind = wasm`：WAMR Fast-JIT/AOT/interp（`wasm = mod.wasm`，Linux/Windows/Android）；
-- `kind = native`：ABI **v17**（`.so`/`.dll`，Linux/Windows；Android 由 PR #16 支持应用内部暂存加载；OHOS 暂禁用），提供 35 项独立导出（内容/实例/native 接口发现与 arena/场景特效与图集/UI/Forge/输入等）。
+- `kind = native`：ABI **v17**（`.so`/`.dll`，Linux/Windows；Android 由 PR #16 支持应用内部暂存加载；OHOS 暂禁用），提供 36 项独立导出（内容/实例/native 接口发现与 arena/场景特效与图集/UI/Forge/输入等）。
 
-三后端都能在初始化时通过可选 `mhgu-sdk.nro` 注册原生内容，见 [API §5.3.8](docs/RUNTIME-MODS-API.md) 和 [示例](sdk/runtime-mod/examples/README.md)。需要匹配的宿主和 SDK；先备份存档。
+Lua、Native 和 WASM 共用 **Relink 内置注册后端**。无需 Forge 或 `mhgu-sdk.nro`；已装旧 SDK 请先停用，在存档副本上测试。见 [API §5.3.8](docs/RUNTIME-MODS-API.md) 和 [三端示例](sdk/runtime-mod/examples/README.md)。
 
-最小 Lua 示例（`mods\hello\mod.ini` 写 `id = hello`、`kind = lua`、`api = 1`、`game = 1.4.0`、`lua = main.lua`；`main.lua` 如下；声明式注册需先把 `sdk\runtime-mod\lib\*.lua` 复制到 `mods\hello\lib\`）：
+最小 Lua 示例（`runtime_mods\hello\mod.ini` 写 `id = hello`、`kind = lua`、`api = 1`、`game = 1.4.0`、`lua = main.lua`；`main.lua` 如下；声明式注册需先把 `sdk\runtime-mod\lib\*.lua` 复制到 `runtime_mods\hello\lib\`）：
 
 ```lua
 rm.log("info", "hello from Runtime Mods")
@@ -365,7 +365,9 @@ mhgu.weapon("demo:blade", { name = "注册测试太刀", class = "ls", base_id =
 mhgu.finalize()
 ```
 
-**当前已落地**（详见文档与证据）：`rm.*` 宿主 API（钩子/事件/客机内存/补丁/F1 设置/面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容目录/全局实例/音频/UI）；`mhgu.*` 声明式注册（武器/风格/设置/HUD/音频/`item/equipment/trait/effect/monster/quest/map/recipe` 内容 ID 与元数据、`obtain.box` 存档获取、`mhgu.give` 实例、`on_damage`/`on_settle`、`art_slots`/`arts`、`commands`、图标/模型/武器表）；真实 save 副本读档装备/入任务（run107/108）、命中结算与猎人挥砍改伤（run122/130/137）、`commands`（run148）、公会卡图标（run139/140）、真实 15.arc 构建与 overlay 冒烟（run151）；**全平台 drop-in 自动加载**（放入 `runtime_mods/` 即生效、`# off:` 停用、删除模组无需改 TXT）；**统一 Runtime Mods 面板**（模组清单/清单元数据/依赖实时状态/加载顺序/全部 mod 设置汇总）、`rmod_list.py` 清单与依赖工具。**边界**：完整自定义招式/狩技表/换装风格列表、商店/工房/强化/派生原生 UI 注入、剩余图标行、真实内容表注入、rebuilt MCA/DSP 语音直接播放与自定义 Opus 编码仍属后续（BGM 覆盖播放已由 run171/172 验证）；外部模组（Eden Browser、Anime Toon）不打包、不内置、不自动启用。
+**当前已落地**（详见文档与证据）：`rm.*` 宿主 API（钩子/事件/客机内存/补丁/F1 设置/面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容目录/全局实例/音频/UI）；`mhgu.*` 声明式注册（武器/风格/设置/HUD/音频/`item/equipment/trait/effect/monster/quest/map/recipe` 内容 ID 与元数据、`obtain.box` 存档获取、`mhgu.give` 实例、`on_damage`/`on_settle`、`art_slots`/`arts`、`commands`、图标/模型/武器表）；真实 save 副本读档装备/入任务（run107/108）、命中结算与猎人挥砍改伤（run122/130/137）、`commands`（run148）、公会卡图标（run139/140）、真实 15.arc 构建与 overlay 冒烟（run151）；**全平台 drop-in 自动加载**（放入 `runtime_mods/` 即生效、`# off:` 停用、删除模组无需改 TXT）；**统一 Runtime Mods 面板**（模组清单/清单元数据/依赖实时状态/加载顺序/全部 mod 设置汇总）、`rmod_list.py` 清单与依赖工具。
+
+**验证边界**：内置注册的风格和狩技菜单、购买/生产/强化/派生、装备图标槽、道具/防具/变种/任务/地图登记已通过 GU 1.4.0 离线回放。MCA/DSP 混音和 Opus 编解码已做隔离测试。仍需客户端逐屏、语音播放与存档验证（run171/172 只验证 BGM 覆盖）。接口不生成完整自定义招式、狩技表、资源或联机同步；外部模组（Eden Browser、Anime Toon）不打包、不内置、不自动启用。
 
 文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · [分层架构](docs/RUNTIME-MODS-ARCHITECTURE.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 
@@ -426,7 +428,7 @@ mhgu.finalize()
    tools\venv\Scripts\pip install -r tools\requirements.txt
    ```
 
-4. 要使用 Windows 或 Linux 的 MHGU CLOUD 云存档面板，请安装 [Rust](https://rustup.rs/) stable（含 Cargo）。Windows 的 UCRT64 shell 和 Linux 构建环境都要能运行 `cargo`：Windows 构建把 `cloud/pc` 编译成 `mhguxx-relink.exe` 旁的 `mhgu_cloud.dll`，Linux 构建编译成 `mhguxx-relink` 旁的 `libmhgu_cloud.so`（见 [cloud/README.md](cloud/README.md)）。
+4. 所有客户端构建需要 [Rust](https://rustup.rs/) stable（含 Cargo）并执行 `rustup target add armv7a-none-eabi`，用于编译[内置 GU 表适配器](runtime/gu/README.md)。Windows 的 UCRT64 shell 和 Linux 构建环境都要能运行 `cargo`：Windows 构建把 `cloud/pc` 编译成 `mhguxx-relink.exe` 旁的 `mhgu_cloud.dll`，Linux 构建编译成 `mhguxx-relink` 旁的 `libmhgu_cloud.so`（见 [cloud/README.md](cloud/README.md)）。
 
 ### 2. 重编译与构建
 

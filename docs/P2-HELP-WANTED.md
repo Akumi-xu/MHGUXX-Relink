@@ -27,7 +27,7 @@
 
 **run182 图标修复（2026-12-26，用户实测）**：装备详情 `0x77f468` 改为按**面板记录 id** 绑定（防具 0x42a/原版候选 0x6f 不再被覆盖）；支持“选择想要更改的装备”候选的**栈上临时记录**（0xefffxxxx；修正 `icon_record_id` 地址范围；不是“注册为太刀”导致）；自定义候选 0x7f31 与装备箱行 `icon_elem` 均命中自定义图标，用户确认修好；无头回归 `test_content_icon_record`（1021/941）。
 **武器类型注册层（run183 已实现）**：`mhgu.weapon_type` / WASM `rm_content_register_weapon_type` + `rm_content_register_weapon_under_type` 支持注册类型（`type_id` 16..65535 全局占号；载体 kind 7..21、base_id、icon/icon_slot、默认 style/stats；`mhgu.weapon{type=...}` 继承）与按类型 ID 绑定风格（`style.kinds={"<type id>"}`）；测试示例 `scripts/real/mods/register-test`（风格/类型/武器全叫 **测试**）已实机加载（type_id=16、0x7f71 克隆、style 0→5）。
-**run183 注册层的边界（用户实机反馈）**：`weapon_type` 不会自动出现在 GU 原生菜单——`加工店→生产武器` 仍只有原版 14 类、`道具箱→更改风格·狩技` 仍只有原版 6 风格。下列为原生菜单验证点；新接口通过配套 SDK 在已有武器类别下登记武器和风格，不新增第 15 个类别，也不自动转换 `register-test`：
+**run183 注册层的边界（用户实机反馈）**：`weapon_type` 不会自动出现在 GU 原生菜单——`加工店→生产武器` 仍只有原版 14 类、`道具箱→更改风格·狩技` 仍只有原版 6 风格。下列为原生菜单验证点；新接口由 Relink 在已有武器类别下登记武器和风格，不新增第 15 个类别，也不自动转换 `register-test`：
 - 风格列表：按 super-wzk `weapon/style/menu.rs`（0x548b7c open、0x5490fc update、光标/列表控件 0x557d78/0x54edec/0x54ee34/0x557d90/0x5c5500/0x5c55b0/0x637958/0x561270）把自定义风格行加入 6 原生行后、处理选择/应用/保存 style_id/狩技页；
 - 工坊：按 `weapon/trade/menu.rs`+`native.rs` 核对类别行（0x592fe0/0x593514）、生产目录/行/详情（0x6f2b30/0x6f9438/0x6f53e4/0x6f8648/0x6f9b18）与素材/金额/提交；
 - 自定义类型/风格 ID 的存档/联机同步（super-wzk `profile`/`multiplayer`）。
@@ -36,16 +36,16 @@
 - 道具箱 **“取出道具” → 10x10 储物格**（`GAME-ACTIONS.md` 记录 item box grid `0x9169dc`、翻页 `0x85f8c4`/`0x85f914`）尚未进入/截图；
 - 带 `ui-hook-probe` 的一次短实机（进自己家→道具箱“更改·出售装备”/“取出道具”/“更改风格·狩技”与工坊二级菜单）尚未跑；跑完看 `icon_elem` custom 行/`open_sale`/`skill_cmp`/`mgmt_*` 日志后，再决定补 `0x82a408`、`0x7b973c`/`0x76e810` 或菜单 hook（不盲加未验证 hook）；
 - 工坊 **生产武器/防具、装备强化、装饰品** 的二级列表与素材/金额/确认流程尚未进入/截图；
-- 尚需确认配套 SDK 对不走 `0x76ea38`/`0x7A41A0` 的独立绘制路径的覆盖，`0x760c5c`/`0x0162E7DC` 类别图集线索尚未接完；
-- 原生交易/购买/生产/强化/派生执行（金额/素材/确认/fallback）需配套 SDK 并待实机验证；`p2-panel` 只是自定义覆盖层。
+- 尚需实机确认内置适配器对不走 `0x76ea38`/`0x7A41A0` 的独立绘制路径的覆盖，`0x760c5c`/`0x0162E7DC` 类别图集线索尚未接完；
+- 原生交易/购买/生产/强化/派生执行（金额/素材/确认/fallback）已做离线回放，待实机验证；`p2-panel` 只是自定义覆盖层。
 
-**当前验收**：新接口见 [API §5.3.8](RUNTIME-MODS-API.md)。在隔离存档上分别用 Lua、native、WASM 示例（不要同时启用），先确认 `forge_content ... registered (rc=0)`。
+**当前验收**：新接口见 [API §5.3.8](RUNTIME-MODS-API.md)。停用旧 `mhgu-sdk.nro`，在隔离存档上分别用 Lua、native、WASM 示例（不要同时启用），先确认 `register_content ... registered (rc=0)`。
 - 商店购买 Workshop Edge，工房用素材 100 生产，升级用 101 × 2，Lv2 派生到 Workshop Branch 用 102。核对钱、材料、等级和目标 ID；取消或余额不足时不能扣款。
 - 自备 64×64 TEX 和私有槽，检查装备箱、商店、工房、强化、派生和管理行，再切回原版检查图标恢复。ARM 回放覆盖记录/槽号，不代替逐屏截图。
 
 ## 2. 原生风格 / 狩技
 
-道具箱 →「更改风格·狩技」（run180 入口），选择大剑 Cross Grip。核对 `art_capacity` 0x4778AC、`art_compatible` 0x477848、`art_ready` 0x4A26C8：两槽且限已解锁兼容项；另测零槽只限制本机。拔刀后检查 X/A、组合键与道具选择，再换回原版、重读存档。其他动作需自有 NRO 的 `registered` 控制器，联机未验。
+道具箱 →「更改风格·狩技」（run180 入口），选择大剑 Cross Grip。核对 `art_capacity` 0x4778AC、`art_compatible` 0x477848、`art_ready` 0x4A26C8：两槽且限已解锁兼容项；另测零槽只限制本机。拔刀后检查 X/A、组合键与道具选择，再换回原版、重读存档。`registered` 只接受同批声明的 `stock` 或 `swap_x_a`，不链接 NRO；完整新动作和联机不在本次验收范围。
 
 ## 3. 原生内容表
 

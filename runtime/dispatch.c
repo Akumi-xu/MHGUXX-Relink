@@ -497,7 +497,8 @@ static GuestFn dispatch_slow(Cpu *c) {
     }
     GuestFn f = dispatch_lookup(pc);
     if (!f && interp_owns(pc)) f = interp_entry;
-    if (!f && pc >= FORGE_TRAMP && pc < FORGE_STUBS) f = trampoline;
+    if (!f && ((pc >= FORGE_TRAMP && pc < FORGE_STUBS) ||
+               (pc >= GU_CONTENT_TRAMP && pc < GU_CONTENT_END))) f = trampoline;
     if (!f) {
         uint32_t off;
         const char *s = loader_symbol_at(c->r[14], &off);

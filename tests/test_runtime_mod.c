@@ -3069,9 +3069,9 @@ static void test_mhgu_commands(void) {
 
 static int batches;
 static const char *bridge_backend;
-static uint32_t check_forge_batch(Cpu *cpu, const char *json, uint32_t len) {
+static uint32_t check_content_batch(Cpu *cpu, const char *json, uint32_t len) {
     (void)cpu;
-    CHECK(len == strlen(json) && len <= RM_FORGE_BATCH_MAX);
+    CHECK(len == strlen(json) && len <= RM_CONTENT_BATCH_MAX);
     int demo = strstr(json, "Workshop Edge") != NULL;
     if (demo) {
         CHECK(strstr(json, "\"upgrade_recipe\"") && strstr(json, "\"target\":31002"));
@@ -3080,6 +3080,7 @@ static uint32_t check_forge_batch(Cpu *cpu, const char *json, uint32_t len) {
         CHECK(strstr(json, "\"quest_id\":11000021") && strstr(json, "\"materials\":[[5302,2]]"));
         CHECK(strstr(json, "\"icon_slot\":201") && strstr(json, "\"template\":57"));
         CHECK(strstr(json, "\"slots\":2"));
+        CHECK(strstr(json, "\"controllers\":[{") && strstr(json, "\"input\":\"stock\""));
     }
     char path[80];
     snprintf(path, sizeof path, "bridge-%s-%s.json", bridge_backend, demo ? "demo" : "rows");
@@ -3087,15 +3088,13 @@ static uint32_t check_forge_batch(Cpu *cpu, const char *json, uint32_t len) {
     batches++;
     return 0;
 }
-static void test_forge_c(const char *backend, const char *ini) {
+static void test_content_c(const char *backend, const char *ini) {
     const char *ids[] = {"forge-content-c"};
     mod(ids[0], ini, "");
     bridge_backend = backend;
     batches = 0;
     const char *asset = "forge-content-c/content.json";
     put_file(asset, "sdk/runtime-mod/examples/forge-content-c/content.json");
-    start(ids, 1);
-    CHECK(runtime_mods_failed_count() == 1);  // no provider
     for (int i = 0; i < 4; i++) {
         if (i == 1) {
             char path[1400];
@@ -3103,41 +3102,42 @@ static void test_forge_c(const char *backend, const char *ini) {
             put_file(asset, path);
         } else if (i == 2) put_bytes(asset, (const unsigned char *)"x\0y", 3);
         else if (i == 3) {
-            static unsigned char big[RM_FORGE_BATCH_MAX + 1];
+            static unsigned char big[RM_CONTENT_BATCH_MAX + 1];
             memset(big, 'x', sizeof big);
             put_bytes(asset, big, sizeof big);
         }
-        prepare_selection(ids, 1);
-        runtime_mods_forge_enable();
-        runtime_mods_init("test-version");
+        start(ids, 1);
+        CHECK(runtime_mods_content_pending() == (i < 2));
         CHECK(runtime_mods_loaded_count() == (i < 2) && runtime_mods_failed_count() == (i >= 2));
-        runtime_mods_forge_drain(NULL, check_forge_batch);
+        runtime_mods_content_drain(NULL, check_content_batch);
         stop();
     }
     CHECK(batches == 2);
-    printf("forge_content %s: %d batches\n", backend, batches);
+    printf("register_content %s: %d batches\n", backend, batches);
 }
-static void test_forge_batch(void) {
+static void test_content_batch(void) {
     bridge_backend = "lua";
     const char *ids[] = {"forge-bridge", "forge-rows", "forge-rollback", "forge-invalid"};
-    start(ids, 1);
-    CHECK(runtime_mods_failed_count() == 1);  // absent provider must not masquerade as successful native registration
-    prepare_selection(ids, 4);
-    runtime_mods_forge_enable();
+    prepare_selection(ids, 1);
+    runtime_mods_legacy_content();
     runtime_mods_init("test-version");
+    CHECK(runtime_mods_failed_count() == 1 && !runtime_mods_content_pending());
+    start(ids, 4);
+    CHECK(runtime_mods_content_pending());
     CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 1);
-    runtime_mods_forge_drain(NULL, check_forge_batch);
-    runtime_mods_forge_drain(NULL, check_forge_batch);
+    runtime_mods_content_drain(NULL, check_content_batch);
+    CHECK(!runtime_mods_content_pending());
+    runtime_mods_content_drain(NULL, check_content_batch);
     CHECK(batches == 2);
     stop();
 #ifdef _WIN32
-    test_forge_c("native", "kind = native\nnative = bridge.dll\nnative_abi_min = 17\n");
+    test_content_c("native", "kind = native\nnative = bridge.dll\nnative_abi_min = 17\n");
 #else
-    test_forge_c("native", "kind = native\nnative = bridge.so\nnative_abi_min = 17\n");
+    test_content_c("native", "kind = native\nnative = bridge.so\nnative_abi_min = 17\n");
 #endif
 #ifdef RM_USE_WAMR
     if (!(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1'))
-        test_forge_c("wasm", "kind = wasm\nwasm = bridge.wasm\n");
+        test_content_c("wasm", "kind = wasm\nwasm = bridge.wasm\n");
 #endif
 }
 
@@ -4437,7 +4437,7 @@ int main(int argc, char **argv) {
     mod("registry-ondmg", "", LUA_REG_ON_DAMAGE);
     mod("forge-bridge", "", "");
     mod("forge-rows", "", "");
-    mod("forge-rollback", "", "assert(rm.forge_content('{}')); assert(not rm.forge_content('{}')); error('rollback')");
+    mod("forge-rollback", "", "assert(rm.forge_content('{}')); assert(not rm.register_content('{}')); error('rollback')");
     mod("forge-invalid", "", "assert(not rm.forge_content('x\\0y')); assert(not rm.forge_content(string.rep('x',65537))); assert(not rm.forge_content(''))");
     put_file("forge-bridge/main.lua", "sdk/runtime-mod/examples/forge-bridge/main.lua");
     put_file("forge-rows/main.lua", "tests/forge_rows.lua");
@@ -4618,7 +4618,7 @@ int main(int argc, char **argv) {
     test_mhgu_on_hit();
     test_mhgu_content_meta();
     test_mhgu_on_damage_settle();
-    test_forge_batch();
+    test_content_batch();
     test_mhgu_art_capacity();
     test_mhgu_arts_list();
     test_mhgu_commands();

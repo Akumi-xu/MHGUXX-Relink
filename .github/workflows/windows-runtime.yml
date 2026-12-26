@@ -34,6 +34,9 @@ jobs:
           tools/venv/Scripts/python.exe -m pip install --upgrade pip
           tools/venv/Scripts/python.exe -m pip install -r tools/requirements.txt
 
+      - name: Install the bare-metal ARM target for the built-in GU tables
+        run: rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --target armv7a-none-eabi
+
       - name: Install MSYS2 UCRT64 toolchain and libraries
         uses: msys2/setup-msys2@v2
         with:
@@ -45,7 +48,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-shaderc
             mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader
             mingw-w64-ucrt-x86_64-vulkan-memory-allocator mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-zstd
-            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-gcc
 
       - name: Build Windows runtime (game library intentionally absent)
         shell: msys2 {0}
@@ -54,7 +57,11 @@ jobs:
           # (explicit clean version: the Windows checkout's line endings can make git describe --dirty say dirty)
           version="$(git describe --tags --always)"
           echo "$version" > build-version.txt
-          make -j"$(nproc)" VERSION="$version" 2>&1 | tee build-windows.log
+          export PATH="$PATH:$(cygpath -u "$USERPROFILE")/.cargo/bin"
+          # Keep MSYS Cargo for cloud; the ARM build needs rustup's matching rustc and target.
+          tc=stable-x86_64-pc-windows-gnu
+          gu_rustc="$(cygpath -m "$(rustup which --toolchain "$tc" rustc)")"
+          make -j"$(nproc)" GU_CARGO="env RUSTC='$gu_rustc' rustup run $tc cargo" VERSION="$version" 2>&1 | tee build-windows.log
           echo '--- build folder ---'
           ls -la build
 
