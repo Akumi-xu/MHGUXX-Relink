@@ -29,7 +29,12 @@ static SceneAtlas scene_atlas[RM_SCENE_ATLASES];
 static VkDescriptorSetLayout scene_ds;
 static VkPipelineLayout scene_layout;
 
+// A closed host snapshot stays immutable until present, including a reload.
+// It can be carried only across a split inside the current scene draw.
+static const RmSceneFrame *scene_continuation;
+
 void vk_scene_present(void) {
+    scene_continuation = NULL;
     if (!rm_scene_present()) return;
     for (size_t i = 0; i < RM_SCENE_ATLASES; i++) {
         SceneAtlas *t = &scene_atlas[i];
@@ -108,14 +113,26 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
     size_t slot = used++;
     cache[slot].rp = rp;
     cache[slot].textured = textured;
+    // Integrate additive opacity over a short depth interval. Instancing
+    // keeps the existing depth/stencil attachment, sample count and draw
+    // order. No depth copy, feedback loop or extra render pass is needed.
     static const char vert[] =
         "#version 450\n"
+        "layout(push_constant) uniform Options { uint flags; float span; float stepSize; } opt;\n"
         "layout(location=0) in vec4 clip;\n"
         "layout(location=1) in vec2 uv;\n"
         "layout(location=2) in uint rgba;\n"
         "layout(location=0) out vec2 tex;\n"
         "layout(location=1) out vec4 tint;\n"
-        "void main() { gl_Position=clip; tex=uv; tint=unpackUnorm4x8(rgba).wzyx; }\n";
+        "void main() {\n"
+        "    gl_Position=clip; tex=uv; tint=unpackUnorm4x8(rgba).wzyx;\n"
+        "    if (opt.span>0.0) {\n"
+        "        float t=float(gl_InstanceIndex)*opt.stepSize;\n"
+        "        float dz=max(0.0,min(opt.span*clip.w,min(clip.z,clip.w-clip.z)));\n"
+        "        gl_Position.z+=(t+0.5*opt.stepSize)*dz;\n"
+        "        tint.a*=smoothstep(0.0,1.0,t+opt.stepSize)-smoothstep(0.0,1.0,t);\n"
+        "    }\n"
+        "}\n";
     static const char frag[] =
         "#version 450\n"
         "layout(push_constant) uniform Options { uint flags; } opt;\n"
@@ -215,8 +232,10 @@ static void scene_fx_draw(const RmSceneFrame *frame, VkRenderPass rp, uint32_t s
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
             current = pipe;
         }
-        vkCmdPushConstants(cb, l, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof d->flags, &d->flags);
-        vkCmdDraw(cb, d->count, 1, d->first, 0);
+        uint32_t instances = d->depth_span > 0 ? 8 : 1;
+        struct { uint32_t flags; float span, step; } options = {d->flags, d->depth_span, 1.0f / instances};
+        vkCmdPushConstants(cb, l, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof options, &options);
+        vkCmdDraw(cb, d->count, instances, d->first, 0);
     }
     static bool logged;
     if (current && !logged) {

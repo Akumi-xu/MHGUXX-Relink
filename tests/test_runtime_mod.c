@@ -1841,7 +1841,28 @@ static void test_native_scene(void) {
     RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, RM_SCENE_RADIAL_V1, 3, v};
     b.version++; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.version--;
     b.size--; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.size++;
-    b.flags |= 8; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~8u;
+    b.flags |= 16; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~16u;
+    RmSceneDepthFadeV1 fade = {b, .0025f};
+    fade.batch.flags |= RM_SCENE_ADDITIVE_V1 | RM_SCENE_DEPTH_FADE_V1;
+    CHECK(rm_scene_append(&scratch, 0, &fade.batch) < 0);  // no tail
+    fade.batch.size = sizeof fade;
+    fade.batch.flags &= ~RM_SCENE_ADDITIVE_V1;
+    CHECK(rm_scene_append(&scratch, 0, &fade.batch) < 0);  // source-over
+    fade.batch.flags |= RM_SCENE_ADDITIVE_V1;
+    const float invalid_spans[] = {0, -.1f, 1.01f, NAN, INFINITY};
+    for (unsigned i = 0; i < sizeof invalid_spans / sizeof *invalid_spans; i++) {
+        fade.depth_span = invalid_spans[i];
+        CHECK(rm_scene_append(&scratch, 0, &fade.batch) < 0);
+    }
+    CHECK(!scratch.used && !scratch.count && !rm_scene_can_continue(&scratch));
+    fade.depth_span = .0025f;
+    CHECK(!rm_scene_append(&scratch, 0, &fade.batch));
+    fade.depth_span = 0;
+    CHECK(scratch.used == 3 && scratch.count == 1 && scratch.draws[0].depth_span == .0025f);
+    CHECK(rm_scene_can_continue(&scratch));
+    CHECK(!rm_scene_append(&scratch, 0, &b) && scratch.draws[1].depth_span == 0);
+    CHECK(!rm_scene_can_continue(&scratch));  // preserve the timing of a mixed frame
+    scratch.count = scratch.used = 0;
     uint8_t texel[4] = {42, 3, 2, 1};
     RmSceneAtlasV1 a = {sizeof a, RM_SCENE_VERSION_V1, 1, 1, sizeof texel, texel};
     CHECK(rm_scene_register(&scratch, 0, NULL) < 0);
@@ -1862,6 +1883,15 @@ static void test_native_scene(void) {
     CHECK(rm_scene_append(&scratch, RM_SCENE_ATLASES, &b) < 0);
     CHECK(!rm_scene_append(&scratch, 1, &b) && scratch.draws[0].atlas == 2);
     CHECK(!rm_scene_append(&scratch, 0, &b) && scratch.draws[1].atlas == 1);
+    fade.batch.flags = RM_SCENE_ADDITIVE_V1 | RM_SCENE_TEXTURED_V1 | RM_SCENE_DEPTH_FADE_V1;
+    fade.depth_span = 1;
+    CHECK(!rm_scene_append(&scratch, 1, &fade.batch));
+    CHECK(scratch.draws[2].atlas == 2 && scratch.draws[2].depth_span == 1 && scratch.used == 9);
+    CHECK(!rm_scene_can_continue(&scratch));
+    scratch.used = scratch.count = 0;
+    CHECK(!rm_scene_append(&scratch, 1, &fade.batch));
+    CHECK(!rm_scene_append(&scratch, 0, &fade.batch));
+    CHECK(rm_scene_can_continue(&scratch));
     rm_scene_free_images(&scratch);
     CHECK(!scratch.images && !scratch.pixels);
     scratch.count = scratch.used = 0;

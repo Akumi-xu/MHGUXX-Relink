@@ -1540,6 +1540,7 @@ static uint32_t pass_natt;
 // at 1080p 4x on a Radeon iGPU) isn't needed again
 static bool pass_ds_written;
 static ScenePass scene_pass;
+static bool scene_resolving;
 static VkPipelineLayout pc_layout(void);
 // (MSAA) colour target 0 is a picture 3D models are drawn into (ms_expand). Its picture is copied into the samples
 // only for what tests depth (the models, and the depth clears before them): the menu's 2D draws around them stay
@@ -1566,9 +1567,12 @@ void vk_end_pass(void) {
     ui_group_end();
     if (ui_nrecent != ui_pass_recent) ui_results_last = ui_results_pass;
     // Still in the scene pass, before any resolve or post-processing.
-    if (scene_pass_ready(&scene_pass)) {
-        const RmSceneFrame *frame = rm_scene_take();
-        if (frame) {
+    if (scene_continuation || scene_pass_ready(&scene_pass)) {
+        const RmSceneFrame *frame = scene_continuation ? scene_continuation : rm_scene_take();
+        scene_continuation = NULL;
+        if (frame && scene_resolving && rm_scene_can_continue(frame)) {
+            scene_continuation = frame;
+        } else if (frame) {
             scene_fx_draw(frame, pass_rp, pass_samples, pass_w, pass_h, pc_layout());
             ss_forget();
         }
@@ -2128,6 +2132,7 @@ static void begin_pass(void) {
                     pass_ncolor == 1 && scene_fx_color(pass_color[0]) && pass_depth != VK_FORMAT_UNDEFINED &&
                     pass_depth != VK_FORMAT_S8_UINT && pass_w == g_render_host[0] && pass_h == g_render_host[1];
     scene_pass_begin(&scene_pass, g_present_count, eligible ? (uintptr_t)st.rt.color[0] : 0, (uintptr_t)st.rt.depth, eligible);
+    if (!scene_pass.writes) scene_continuation = NULL;  // different frame, attachments or ineligible pass
     pass_ds_written = false;
     if (g_dump_active) {  // (debug) the pass's targets: texture object, size, NVN format
         char tg[400];
@@ -2537,7 +2542,10 @@ static void clear(int index, int kind, const void *color, uint32_t mask, bool de
     stencil = stencil && has_stencil;
     if (index < 0 && !depth && !stencil) return;
     if (scene_pass.color && (depth || (index == 0 && (mask & 7))) &&
-        rect.extent.width == pass_w && rect.extent.height == pass_h) scene_pass_clear(&scene_pass);
+        rect.extent.width == pass_w && rect.extent.height == pass_h) {
+        scene_pass_clear(&scene_pass);
+        scene_continuation = NULL;
+    }
     if (depth || stencil) pass_ds_written = true;  // (MSAA: vk_end_pass)
     if (g_clear_draw < 0) { const char *e = getenv("MHGU_CLEAR_DRAW"); g_clear_draw = e && atoi(e); }
     bool simple = (index < 0 || ((mask & 0xF) == 0xF && !g_clear_draw)) && (!stencil || (smask & 0xFF) == 0xFF);
@@ -4786,9 +4794,13 @@ static void draw(CmdRec *r, bool indexed) {
         last_prog = st.program;
     }
     if (st.rt_dirty) vk_end_pass();  // (MSAA: the ending pass marks its targets for resolving before they are read)
+    // Draw setup may interrupt the pass to copy a sampled attachment.
+    // The next pass continues this very draw, without switching targets.
+    scene_resolving = true;
     ms_resolve_sampled(0, pr->vi);
     ms_resolve_sampled(1, pr->fi);
     resolve_feedback(pr);
+    scene_resolving = false;
     if (st.rt.depth && st.ds[0] && st.ds[1]) snapshots_invalidate(st.rt.depth);
     for (int i = 0; i < st.rt.ncolor; i++)
         if (st.rt.color[i] && ((st.channel_mask >> (i * 4)) & 0xF)) snapshots_invalidate(st.rt.color[i]);

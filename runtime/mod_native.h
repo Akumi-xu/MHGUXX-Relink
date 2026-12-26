@@ -165,6 +165,14 @@ typedef struct RmSceneBatchV1 {
     uint32_t size, version, flags, count;
     const RmSceneVertexV1 *vertices;
 } RmSceneBatchV1;
+// Optional additive depth fade. Set batch.size to sizeof(RmSceneDepthFadeV1)
+// and pass &batch. depth_span is a positive distance in z/w (maximum 1).
+// Older hosts reject the flag. Retry an ordinary batch without the extension.
+#define RM_SCENE_DEPTH_FADE_V1 8u
+typedef struct RmSceneDepthFadeV1 {
+    RmSceneBatchV1 batch;
+    float depth_span;
+} RmSceneDepthFadeV1;
 // 0: copied for this frame (no guarantee of visibility). Negative: unavailable,
 // too late, invalid input or exhausted frame budget. Never retains mod pointers.
 typedef int (*RmSceneSubmitFnV1)(const RmHostApi *api, const RmSceneBatchV1 *batch);
