@@ -280,6 +280,11 @@ impl<'a> Contact<'a> {
         let Some(manager) = (unsafe { self.begin_world_shapes() }) else {
             return 0;
         };
+        // GU 1706A8 advances its counter even past the 64-row shape buffer.
+        let used = manager.get::<u32>(Field::at(10288));
+        if ends.len() > 64usize.saturating_sub(used as usize) {
+            return 0;
+        }
         for &[start, end] in ends {
             unsafe { Self::submit_world_shape(manager, 2, start, end, radius) };
         }

@@ -48,13 +48,7 @@ gu_hook! { 0xdb984,
 unsafe fn element(r: u32, hand: usize) -> u32 {
     unsafe { records::for_record(r) }.map_or_else(
         || original!(r, hand),
-        |s| {
-            s.definition
-                .equipment
-                .elements
-                .get(hand)
-                .map_or(0, |e| e.id().into())
-        },
+        |s| s.elements().get(hand).map_or(0, |e| e.id().into()),
     )
 }}
 gu_hook! { 0xdba5c,

@@ -4,9 +4,14 @@ use crate::{
     gu::{gu, online, read, set},
     save::{CHARACTER, styles::LAST_ART},
 };
-use alloc::{boxed::Box, collections::BTreeMap, ffi::CString, vec::Vec};
+use alloc::{
+    boxed::Box,
+    collections::{BTreeMap, BTreeSet},
+    ffi::CString,
+    vec::Vec,
+};
 use gu_bindings::{
-    combat::hit::HitPolicy,
+    combat::hit::{self, HitHooks, HitPolicy},
     hunter,
     motion::MotionFrame,
     sync::Shared,
@@ -18,6 +23,8 @@ use gu_bindings::{
     },
 };
 use serde::Deserialize;
+
+mod sweep;
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -65,10 +72,11 @@ struct Hit {
     stun: Option<u8>,
     #[serde(default)]
     secondary: bool,
+    sweep: Option<Box<sweep::Blade>>,
 }
 
 impl Hit {
-    unsafe fn submit(&self, actor: u32) -> bool {
+    unsafe fn submit(&'static self, actor: u32) -> bool {
         let mut policy = HitPolicy::DEFAULT;
         if let Some(n) = self.hitstop {
             policy = policy.hitstop(n);
@@ -76,16 +84,30 @@ impl Hit {
         if let Some(n) = self.stun {
             policy = policy.stun(n);
         }
+        let blade = self.sweep.as_deref();
+        let shape = blade.and_then(|b| unsafe { b.load() });
         let attack = Attack {
             template: self.template,
             power: self.power,
             duration: self.duration.into(),
             delay: 0.,
             flags: Attack::WEAPON_MODIFIERS | if self.secondary { Attack::SECONDARY } else { 0 },
-            shape: 0,
+            shape: shape.as_ref().map_or(0, |s| s.as_raw()),
             no_sharpness_cost: 0,
         };
-        unsafe { policy.submit(actor, &attack) }
+        if !unsafe { policy.submit(actor, &attack) } {
+            return false;
+        }
+        let hand = usize::from(self.secondary);
+        let track = blade
+            .zip(shape.as_ref())
+            .map(|(b, s)| unsafe { sweep::Track::new(b, actor, hand, s.as_raw()) });
+        BATTLE.with(|s| {
+            if let Some(run) = s.running.as_mut() {
+                run.sweeps[hand] = track;
+            }
+        });
+        true
     }
 }
 
@@ -108,6 +130,12 @@ pub(crate) struct Move {
     #[serde(default = "normal_rate")]
     rate: u16,
     #[serde(default)]
+    stamina: u8,
+    #[serde(default)]
+    steer: bool,
+    #[serde(default)]
+    upright: bool,
+    #[serde(default)]
     hits: Vec<Hit>,
     #[serde(default)]
     branches: Vec<Branch>,
@@ -126,26 +154,31 @@ pub(crate) struct Art {
     move_id: u8,
 }
 
+fn player_path(s: &[u8], prefix: &[u8]) -> bool {
+    s.starts_with(prefix)
+        && s.len() <= 63
+        && s.split(|&c| c == b'\\').all(|part| {
+            !part.is_empty()
+                && part
+                    .iter()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        })
+}
+
 pub(crate) fn validate(
     slots: u8,
     moves: &[Move],
     arts: &[Art],
     paths: &[CString],
+    ashes: &BTreeSet<u8>,
 ) -> Result<(), &'static str> {
     if moves.len() > 256 || arts.len() > 64 || paths.len() > 8 || (!arts.is_empty() && slots == 0) {
         return Err("invalid move, art or bank count");
     }
     for (i, path) in paths.iter().enumerate() {
         let s = path.to_bytes();
-        if !s.starts_with(b"player\\mot\\")
-            || s.len() > 63
+        if !player_path(s, b"player\\mot\\")
             || paths[..i].contains(path)
-            || !s.split(|&c| c == b'\\').all(|part| {
-                !part.is_empty()
-                    && part
-                        .iter()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
-            })
             || !moves.iter().any(|m| m.motion as usize / 1000 == i + 8)
         {
             return Err("invalid or unused private motion bank");
@@ -187,9 +220,21 @@ pub(crate) fn validate(
             {
                 return Err("invalid, unsorted or overlapping hit window");
             }
+            if h.sweep.as_ref().is_some_and(|b| !b.valid()) {
+                return Err("invalid blade sweep");
+            }
             last[hand] = h.frame + h.duration;
         }
         reachable[m.id as usize] = m.button.is_some() || m.replace.is_some();
+    }
+    for &id in ashes {
+        if by_id[id as usize].is_none() || reachable[id as usize] {
+            return Err("invalid ash move or duplicate entry");
+        }
+        reachable[id as usize] = true;
+    }
+    if !ashes.is_empty() && moves.iter().any(|m| m.button == Some(Button::Zr)) {
+        return Err("ZR is reserved for equipped ashes");
     }
     for (i, a) in arts.iter().enumerate() {
         if a.id <= u16::from(LAST_ART)
@@ -205,7 +250,11 @@ pub(crate) fn validate(
         }
         reachable[a.move_id as usize] = true;
     }
-    let free = |id: u8| by_id[id as usize].is_some() && !arts.iter().any(|a| a.move_id == id);
+    let free = |id: u8| {
+        by_id[id as usize].is_some()
+            && !ashes.contains(&id)
+            && !arts.iter().any(|a| a.move_id == id)
+    };
     for m in moves {
         if m.next.is_some_and(|n| !free(n)) {
             return Err("invalid automatic move target");
@@ -272,7 +321,21 @@ pub(crate) fn install(
     moves: Vec<Move>,
     arts: Vec<Art>,
     paths: Vec<CString>,
-) {
+) -> Result<(), &'static str> {
+    if moves
+        .iter()
+        .flat_map(|m| &m.hits)
+        .any(|h| h.sweep.is_some())
+        && !hit::bind(
+            style.id,
+            &HitHooks {
+                expand: Some(sweep::expand),
+                ..HitHooks::default()
+            },
+        )
+    {
+        return Err("failed to bind blade sweep");
+    }
     let mut names = [c""; 8];
     for (name, path) in names.iter_mut().zip(paths) {
         *name = Box::leak(path.into_boxed_c_str());
@@ -287,6 +350,7 @@ pub(crate) fn install(
     if !p.arts.is_empty() {
         crate::equipment::traits::enable_gauge();
     }
+    Ok(())
 }
 
 // No peer playback protocol exists for these private slots.
@@ -299,8 +363,8 @@ unsafe fn local(actor: u32) -> Option<&'static Program> {
     unsafe { playable(actor) }.then_some(p)
 }
 
-#[derive(Clone, Copy)]
 struct Running {
+    sweeps: [Option<sweep::Track>; 2],
     id: u8,
     packed: u16,
     next_hit: usize,
@@ -342,7 +406,7 @@ impl Program {
     pub(super) fn art(&self, id: u16) -> Option<&Art> {
         self.arts.iter().find(|a| a.id == id)
     }
-    fn get(&self, id: u8) -> Option<&Move> {
+    fn get(&'static self, id: u8) -> Option<&'static Move> {
         self.moves.iter().find(|m| m.id == id)
     }
     pub(super) fn slots(&self, equipment: u32) -> [u16; 3] {
@@ -449,7 +513,9 @@ impl Program {
     // Resolve before requesting a transition: a missing mod resource must not charge the player.
     unsafe fn clip(&self, actor: u32, m: &Move) -> Option<u16> {
         unsafe {
-            if read::<u32>(actor, 240) == 0 {
+            if read::<u32>(actor, 240) == 0
+                || (m.stamina != 0 && !movement::has_evade_stamina(actor, m.stamina.into()))
+            {
                 return None;
             }
             let bank = m.motion / 1000;
@@ -479,11 +545,27 @@ impl Program {
         }
     }
 
-    unsafe fn start(&self, actor: u32, m: &Move, accepted: bool, paid: Option<usize>) -> bool {
+    unsafe fn start(
+        &self,
+        actor: u32,
+        m: &'static Move,
+        accepted: bool,
+        paid: Option<usize>,
+    ) -> bool {
         unsafe {
             let Some(packed) = self.clip(actor, m) else {
                 return false;
             };
+            // Sample before GU changes actions; a centered stick must clear the old turn target.
+            let facing = m.steer.then(|| {
+                let relative = movement::live_relative_stick_yaw(actor).unwrap_or(0);
+                let mut turn = -i32::from(relative as i16);
+                let (group, slot) = action::current(actor);
+                if !accepted && action::custom(group, slot) {
+                    turn = turn.clamp(-0x3000, 0x3000);
+                }
+                movement::yaw(actor).wrapping_add(turn as u16)
+            });
             if !accepted && !action::enter(actor, m.id) {
                 return false;
             }
@@ -494,13 +576,24 @@ impl Program {
             }
             let request = u32::from(packed >> 8) * 1000 + u32::from(packed & 255);
             action::start_weapon_state(actor);
+            if m.upright {
+                movement::keep_upright(actor);
+            }
             if action::play_motion(actor, request, m.start.into(), m.blend.into()) != Some(packed) {
                 action::abort_weapon_motion(actor);
                 return true;
             }
+            if let Some(yaw) = facing {
+                movement::set_facing(actor, yaw);
+            }
+            if m.stamina != 0 {
+                movement::spend_stamina(actor, m.stamina.into(), 0.);
+                movement::defer_stamina_recovery(actor);
+            }
             action::set_motion_rate(actor, f32::from(m.rate) / 100.);
             self.battle(actor, |s| {
                 s.running = Some(Running {
+                    sweeps: [None; 2],
                     id: m.id,
                     packed,
                     next_hit: 0,
@@ -515,7 +608,7 @@ impl Program {
         }
     }
 
-    unsafe fn hits(&self, actor: u32, m: &Move, frame: f32) {
+    unsafe fn hits(&self, actor: u32, m: &'static Move, frame: f32) {
         // The same motion frame can be sampled repeatedly during hitstop, or skipped at high rates.
         let range = BATTLE.with(|s| {
             let Some(run) = s.running.as_mut() else {
@@ -542,7 +635,7 @@ impl Program {
         }
     }
 
-    unsafe fn activate(&self, actor: u32) -> bool {
+    unsafe fn activate(&'static self, actor: u32) -> bool {
         unsafe {
             // GU 2A8B34: live commands 64..66 have priority over the queued slot.
             if self.arts.is_empty()
@@ -632,6 +725,13 @@ pub(crate) unsafe extern "C" fn update(actor: u32, _: &Input) -> u32 {
             if read::<u32>(actor, 5180) & 7 != 0 {
                 return PASS;
             }
+            if Button::Zr.pressed(&pad)
+                && let Some(id) = crate::weapon::smithy::ash_move(actor, p.style.id)
+                && let Some(m) = p.get(id)
+                && p.start(actor, m, false, None)
+            {
+                return 0;
+            }
             if let Some(m) = p
                 .moves
                 .iter()
@@ -658,15 +758,20 @@ pub(crate) unsafe extern "C" fn update(actor: u32, _: &Input) -> u32 {
             return 0;
         }
         let clock = MotionFrame::sample(actor);
-        let running = p.battle(actor, |s| s.running);
+        let packed = read::<u16>(actor, 1204);
         if !clock.frame.is_finite()
-            || !running.is_some_and(|run| {
-                run.id == id && run.packed == read::<u16>(actor, 1204) && clock.frame >= run.frame
+            || !p.battle(actor, |s| {
+                s.running.as_ref().is_some_and(|run| {
+                    run.id == id && run.packed == packed && clock.frame >= run.frame
+                })
             })
         {
             BATTLE.with(|s| s.running = None);
             action::abort_weapon_motion(actor);
             return 0;
+        }
+        if m.stamina != 0 {
+            movement::defer_stamina_recovery(actor);
         }
         p.hits(actor, m, clock.frame);
         if action::current(actor) != current {

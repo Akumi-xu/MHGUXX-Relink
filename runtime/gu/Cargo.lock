@@ -50,6 +50,7 @@ name = "relink-gu"
 version = "0.1.0"
 dependencies = [
  "gu-bindings",
+ "libm",
  "serde",
  "serde_json",
 ]

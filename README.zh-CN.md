@@ -367,7 +367,7 @@ mhgu.finalize()
 
 **当前已落地**（详见文档与证据）：`rm.*` 宿主 API（钩子/事件/客机内存/补丁/F1 设置/面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容目录/全局实例/音频/UI）；`mhgu.*` 声明式注册（武器/风格/设置/HUD/音频/`item/equipment/trait/effect/monster/quest/map/recipe` 内容 ID 与元数据、`obtain.box` 存档获取、`mhgu.give` 实例、`on_damage`/`on_settle`、`art_slots`/`arts`、`commands`、图标/模型/武器表）；真实 save 副本读档装备/入任务（run107/108）、命中结算与猎人挥砍改伤（run122/130/137）、`commands`（run148）、公会卡图标（run139/140）、真实 15.arc 构建与 overlay 冒烟（run151）；**全平台 drop-in 自动加载**（放入 `runtime_mods/` 即生效、`# off:` 停用、删除模组无需改 TXT）；**统一 Runtime Mods 面板**（模组清单/清单元数据/依赖实时状态/加载顺序/全部 mod 设置汇总）、`rmod_list.py` 清单与依赖工具。
 
-**自定义招式与狩技**：Lua、Native、WASM 共用 Relink 内置注册器，不需要 Forge 或 SDK NRO。用 `moves` 定义起手、动作片段、命中和派生，用 `hunter_arts` 定义可选装、独立蓄力的狩技。仅支持本地离线地面近战，见 [Cross Grip / Twin Arc 示例](sdk/runtime-mod/examples/README.md)。
+**自定义招式与狩技**：Lua、Native、WASM 共用 Relink 内置注册器，不需要 Forge 或 SDK NRO。用 `moves` 定义起手、动作片段、命中和派生，用 `hunter_arts` 定义可选装、独立蓄力的狩技。高编号近战武器可用 `smithy` 配置 14 种质变和 ZR 战灰，招式支持耗耐、转向和可选挥击补判。自定义动作仅支持本地离线地面近战，见 [Cross Grip / Twin Arc / Anchor Cut 示例](sdk/runtime-mod/examples/README.md)。
 
 **验证边界**：内置注册的风格和狩技菜单、动作切换和判定构造、狩技蓄力和消耗、购买/生产/强化/派生、装备图标槽、道具/防具/变种/任务/地图登记已通过 GU 1.4.0 离线回放。MCA/DSP 混音和 Opus 编解码已做隔离测试。仍需客户端逐屏、语音播放与存档验证（run171/172 只验证 BGM 覆盖）。接口不生成资源或联机同步；外部模组（Eden Browser、Anime Toon）不打包、不内置、不自动启用。
 

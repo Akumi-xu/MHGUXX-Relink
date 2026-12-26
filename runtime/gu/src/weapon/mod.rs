@@ -12,6 +12,7 @@ pub(crate) mod profile;
 mod quest_equipment;
 pub(crate) mod records;
 pub(crate) mod resource;
+pub(crate) mod smithy;
 pub(crate) mod stats;
 pub(super) mod style;
 pub(crate) mod trade;

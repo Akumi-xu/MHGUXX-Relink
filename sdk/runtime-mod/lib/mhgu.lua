@@ -228,7 +228,7 @@ local WEAPON_FIELDS = {
     piece_id = true, levels = true, stats = true, icon = true, model_id = true, patches = true, layout = true,
     slot_size = true, size = true, style = true, obtain = true, locale = true, rarity = true, price = true,
     sort_id = true, element = true, element2 = true, slots = true, max_level = true, notes = true, hooks = true,
-    icon_slot = true, native = true,
+    icon_slot = true, native = true, smithy = true,
 }
 -- A weapon type is the first-class registration layer above weapons (super-wzk Weapon::id style): it owns the
 -- carrier GU kind/class, base weapon, shared icon (one private descriptor for every weapon under the type), optional
@@ -429,6 +429,9 @@ end
 local function validate_weapon(entry)
     local raw = entry.def
     check_fields("weapon", entry, WEAPON_FIELDS)
+    if raw.smithy ~= nil and (raw.native ~= true or not is_table(raw.smithy)) then
+        perr("%s: smithy requires native=true and a table", entry.id)
+    end
     check_text_field(entry, "name", true)
     check_text_field(entry, "description", false)
     local def, te = raw, nil
@@ -1074,7 +1077,8 @@ local function native_batch()
             if not group then group = {weapon=class,equipments={}}; by_kind[class]=group; push("weapons",group) end
             local row = {id=id, name=text(d.name), details=text(d.description) or text(d.name), price=d.price,
                 model_id=d.model_id, rarity=d.rarity, sort_id=d.sort_id, element=d.element, element2=d.element2,
-                icon=v.icon, icon_slot=d.icon_slot, levels={}}
+                icon=v.icon, icon_slot=d.icon_slot, levels={}, smithy=d.smithy}
+            if d.smithy and d.smithy.ashes ~= nil then array(d.smithy.ashes,"smithy.ashes") end
             for _, stat in ipairs(array(d.levels or {d.stats},"levels")) do
                 assert(stat.attack ~= nil, e.id .. ": native levels require attack")
                 local level = copy(stat)

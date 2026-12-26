@@ -49,10 +49,8 @@ pub(in crate::equipment) fn activate(inst: Trait) {
     if needs_evade && !HAS_EVADE_HOOKS.swap(true, Ordering::AcqRel) {
         install!(base, on_evade_hook);
     }
-    if needs_art && !HAS_ART_GAUGE_HOOKS.swap(true, Ordering::AcqRel) {
-        install!(base, on_hit_art_gauge_hook);
-        enable_gauge();
-        install!(base, on_alchemy_art_gauge_hook);
+    if needs_art {
+        enable_combat_gauge();
     }
     if needs_stats && !HAS_STATS_HOOKS.swap(true, Ordering::AcqRel) {
         install!(base, on_stats_hook);
@@ -157,6 +155,15 @@ unsafe fn on_evade_hook(player: u32, evade_type: u32) -> u32 {
     }
 }}
 
+pub(crate) fn enable_combat_gauge() {
+    if !HAS_ART_GAUGE_HOOKS.swap(true, Ordering::AcqRel) {
+        let base = gu_bindings::memory::text();
+        install!(base, on_hit_art_gauge_hook);
+        enable_gauge();
+        install!(base, on_alchemy_art_gauge_hook);
+    }
+}
+
 fn dispatch_art_gauge(
     player: u32,
     source: ArtGaugeSource,
@@ -179,8 +186,11 @@ fn dispatch_art_gauge(
                 .map(|cb| (cb, inst.handle, inst.target))
         })
         .collect();
+    let magic = matches!(source, ArtGaugeSource::Hit | ArtGaugeSource::Alchemy)
+        && unsafe { crate::weapon::smithy::equipped(player) }.is_some_and(|w| w.infusion() == 4);
+    let multiplier = if magic { 1.2 } else { 1.0 };
     if cbs.is_empty() {
-        return base_amount;
+        return if magic { ((base_amount as f32) * multiplier) as i32 } else { base_amount };
     }
 
     let mut ctx = TraitArtGaugeContext {
@@ -190,7 +200,7 @@ fn dispatch_art_gauge(
         alchemy_kind,
         _pad: [0; 2],
         base_amount,
-        multiplier: 1.0,
+        multiplier,
         flat_bonus: 0,
     };
     let prev = IN_ART_GAUGE_DISPATCH.swap(player, Ordering::AcqRel);

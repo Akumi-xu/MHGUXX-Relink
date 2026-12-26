@@ -138,7 +138,8 @@ int main(int argc, char **argv) {
     args.pc = outer;
     Cpu cpu = args;
     rt_dispatch(&cpu);
-    assert(weapons == 2 && levels == 3);
+    // Two Edge levels; Branch builds its single level for all 14 infusion states.
+    assert(weapons == 2 && levels == 2 + 14);
     assert(continued == 1 && prev && (full ? !hooks : hooks >= prev));
     printf("Embedded GU adapter OK (%d hooks, %d originals)\n", hooks, prev);
 }

@@ -45,12 +45,18 @@ impl DisplayEquipment {
     }
 
     pub fn level(self) -> gu_bindings::weapon::EquipmentLevel {
-        self.definition.levels[usize::from(self.upgrade)]
+        super::customization::resolve_stats(self).level
+    }
+
+    pub fn elements(self) -> [gu_bindings::weapon::Element; 2] {
+        super::customization::resolve_stats(self).elements
     }
 
     pub fn sharpness(self) -> Option<[u16; 7]> {
-        self.definition.sharpness.get(usize::from(self.upgrade)).copied().flatten()
-            .or_else(|| super::stats::sharpness_curve(self.level().sharpness_type))
+        let resolved = super::customization::resolve_stats(self);
+        resolved
+            .sharpness
+            .or_else(|| super::stats::sharpness_curve(resolved.level.sharpness_type))
     }
 
     /// GU can always interpret this carrier even without Relink metadata.
@@ -91,6 +97,7 @@ impl DisplayEquipment {
             set(record, 10, self.jewels);
             if let Some(params) = self.parameters
                 && self.definition.native.is_some()
+                && params.custom().is_none()
             {
                 set(record, 16, params.bytes());
                 return;
@@ -118,10 +125,7 @@ impl DisplayEquipment {
         let mut display = Self::registered(item.equipment, item.upgrade)?;
         display.jewels = item.decorations;
         display.parameters = item.parameters.filter(|p| match (display.definition.native, p) {
-            (Some(n), WeaponParameters::Custom(_)) => {
-                let _ = n;
-                false
-            }
+            (Some(n), WeaponParameters::Custom(_)) => n.smithy.is_some(),
             (Some(n), _) => n.kind == p.kind(),
             (None, WeaponParameters::Custom(_)) => true,
             (None, _) => false,

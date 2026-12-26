@@ -483,7 +483,8 @@ smoke (run151), **all-platform drop-in auto-load** (put a folder in `runtime_mod
 
 **Custom moves and Hunter Arts**: Lua, Native and WASM share Relink’s built-in registry, without Forge or an SDK NRO.
 Define inputs, clips, hits and combos in `moves`, and equippable arts with independent gauges in `hunter_arts`.
-Offline, local grounded melee only. See the [Cross Grip / Twin Arc example](sdk/runtime-mod/examples/README.md).
+Use `smithy` for 14 infusions and per-weapon ZR ashes. Moves can specify stamina costs, steering and optional blade sweeps.
+Custom moves are for offline, local grounded melee only. See the [Cross Grip / Twin Arc / Anchor Cut example](sdk/runtime-mod/examples/README.md).
 
 **Verification limits**: GU 1.4.0 offline replay covers the style and Hunter Art menus, move transitions, hit construction,
 art charging and spending, buying, forging, upgrading, branching,

@@ -151,6 +151,8 @@ pub(super) unsafe fn prepare(copy: u32, shown: Option<DisplayEquipment>, flags: 
         // A zero ID is an explicit return to GU or to the independent tag.
         if let Some(w) = shown
             && let Some(n) = w.definition.native
+            // A smithy payload is sidecar-only, not a GU gun/kinsect union.
+            && w.custom_bytes() == [0; 8]
             && let Some(hash) = signature(w, flags)
         {
             set(p, 10, w.definition.equipment.id.get());

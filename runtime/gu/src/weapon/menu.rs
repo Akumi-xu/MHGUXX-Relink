@@ -226,7 +226,7 @@ unsafe fn stat_page(panel: u32, weapon: records::DisplayEquipment, stats: Detail
                 gu!(0x586398, panel, record, compared, 4, 12, 14, 13);
             } else {
                 gu!(0x586398, panel, record, compared, 2, 30, 32, 31);
-                if e.equipment.elements.iter().any(|element| element.id() != 0) {
+                if weapon.elements().iter().any(|element| element.id() != 0) {
                     let first = [2u32, 38 | (5 << 16), 6];
                     let second = [2u32, 42 | (43 << 16), 44];
                     gu!(
@@ -451,7 +451,7 @@ unsafe fn equipment_overview(ui: u32) -> u32 {
                 let entry = weapon.definition;
                 gu!(0x56e808, ui, 5, 3, entry.name.as_ptr() as u32);
                 icon::equipment(ui, 5, 1, entry);
-                let slots = entry.levels[usize::from(weapon.upgrade)].slots;
+                let slots = weapon.level().slots;
                 crate::weapon::decorations::draw(ui, 5, 4, slots, weapon.jewels);
             }
         }
@@ -485,7 +485,12 @@ unsafe fn status_weapon_details(
     };
     unsafe {
         let page = read::<u32>(panel, 248);
-        if let Some(weapon) = weapon && weapon.definition.native.is_none() && matches!(page, 0..=2 | 5) {
+        if page == 5 && let Some(w) = weapon && let Some(smithy) = w.smithy() {
+            let text = smithy.description(w);
+            let ptr = text.as_ptr() as u32;
+            DETAIL_TEXT.with(|map| map.insert(panel, text));
+            gu!(0x56e808, panel, 6, 1, ptr);
+        } else if let Some(weapon) = weapon && weapon.definition.native.is_none() && matches!(page, 0..=2 | 5) {
             let compare = flags & 0x4000 != 0 && other != 0;
             details_with_stats(
                 panel,

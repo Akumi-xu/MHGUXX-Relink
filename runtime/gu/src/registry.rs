@@ -178,7 +178,7 @@ impl Binding {
         };
         FILTERS.with(|f| f.insert(id, self.arts));
         if has_moves {
-            custom::install(style, self.moves, self.hunter_arts, self.motion_banks);
+            custom::install(style, self.moves, self.hunter_arts, self.motion_banks)?;
         }
         Ok(())
     }
@@ -211,8 +211,29 @@ pub(crate) fn apply(bytes: &[u8]) -> Result<(), String> {
     }
     let mut ids = BTreeMap::new();
     let mut slots = BTreeSet::new();
+    let mut ash_moves: BTreeMap<u16, BTreeSet<u8>> = BTreeMap::new();
     for w in &weapons {
         let id = w.base.index;
+        if let Some(smithy) = &w.smithy {
+            let kind = w.base.kind.gu_id();
+            // Level-ups retain jewels. Only derivations and customization can return them.
+            if !smithy.valid(kind) || w.levels.windows(2).any(|l| l[0].slots > l[1].slots) {
+                return Err(format!("invalid melee smithy or decreasing slots: {id}"));
+            }
+            for ash in &smithy.ashes {
+                if !b
+                    .styles
+                    .iter()
+                    .any(|s| s.id == ash.style_id && s.weapon == kind)
+                {
+                    return Err(format!("ash needs a local style of the same class: {id}"));
+                }
+                ash_moves
+                    .entry(ash.style_id)
+                    .or_default()
+                    .insert(ash.move_id);
+            }
+        }
         if id < 256
             || ids
                 .insert(id, (u16::from(w.base.kind.gu_id()), w.levels.len()))
@@ -269,8 +290,15 @@ pub(crate) fn apply(bytes: &[u8]) -> Result<(), String> {
         if !seen.insert(s.id) || !s.valid() {
             return Err(format!("invalid style/controller {}", s.id));
         }
-        custom::validate(s.art_slots, &s.moves, &s.hunter_arts, &s.motion_banks)
-            .map_err(|why| format!("style {}: {why}", s.id))?;
+        let ashes = ash_moves.remove(&s.id).unwrap_or_default();
+        custom::validate(
+            s.art_slots,
+            &s.moves,
+            &s.hunter_arts,
+            &s.motion_banks,
+            &ashes,
+        )
+        .map_err(|why| format!("style {}: {why}", s.id))?;
     }
     if !controllers.is_empty() {
         return Err("unbound controller".into());
