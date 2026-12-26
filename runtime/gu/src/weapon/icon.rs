@@ -30,6 +30,10 @@ pub(crate) unsafe fn equipment_color(entry: RegisteredEquipment) -> u32 {
     unsafe { gu!(0x560ef0, 0, u32::from(entry.equipment.rarity) - 1, 1) }
 }
 
+pub(crate) fn registered(slot: u8) -> bool {
+    slot < FIRST_PRIVATE || ICONS.with(|icons| icons.contains_key(&slot))
+}
+
 pub(crate) fn available(slot: u8, path: &CStr) -> bool {
     ICONS.with(|icons| icons.get(&slot).is_none_or(|&old| old == path))
 }

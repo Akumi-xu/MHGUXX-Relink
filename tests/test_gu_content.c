@@ -22,7 +22,11 @@ uint8_t g_fnhook[HLE_BASE >> 5];
 static uint32_t outer, heap = HEAP_BASE;
 static HostFn callbacks[16];
 static int count, hooks, prev, continued, weapons, levels;
-static bool full;
+static bool full, mixed, collision, shared, invalid;
+static int descriptors, scans;
+static uint32_t stage;
+bool forge_has_legacy_sdk(void) { return mixed; }
+void forge_use_builtin_sdk(void) { assert(mixed && !shared && stage && hooks); shared = true; }
 static Cpu args;
 
 void plat_commit(uint64_t addr, uint64_t size) {
@@ -63,10 +67,59 @@ void fnhook_call_next(Cpu *c, uint32_t a) { assert(a == RUN && !outer && !memcmp
 uint32_t dispatch_function_at(uint32_t a, uint32_t *next) { *next = a+16; return a == RANGE ? a-4 : a; }
 GuestFn dispatch_lookup(uint32_t a) { return rt_dispatch; }
 int dispatch_interpret(uint32_t start, uint32_t end) { assert(start == RANGE-4 && end > RANGE+8); return 1; }
-int rm_host_save_read(const char *p, void **data, int *n, int max) { abort(); }
-int rm_host_save_write(const char *p, const void *data, int n) { abort(); }
+static HostFn load_slot, store_slot;
+static const char legacy[] = "save_0/mhgu-sdk-0.json", current[] = "save_0/relink-content-0.json";
+static FILE *sidecar(const char *p, const char *mode) {
+    char path[1024];
+    assert(g_save_dir && (!strcmp(p, legacy) || !strcmp(p, current)));
+    int n = snprintf(path, sizeof path, "%s/%s", g_save_dir, p);
+    assert(n > 0 && n < sizeof path);
+    FILE *f = fopen(path, mode);
+    assert(f);
+    return f;
+}
+int rm_host_save_read(const char *p, void **data, int *n, int max) {
+    FILE *f = sidecar(p, "rb");
+    *data = malloc(max);
+    *n = (int)fread(*data, 1, max, f);
+    assert(!ferror(f) && !fclose(f));
+    return 0;
+}
+int rm_host_save_write(const char *p, const void *data, int n) {
+    assert(!strcmp(p, current));
+    FILE *f = sidecar(p, "wb");
+    assert(fwrite(data, 1, n, f) == (size_t)n && !fclose(f));
+    return 0;
+}
+static void test_slots(const char *directory) {
+    g_save_dir = directory;
+    FILE *f = sidecar(legacy, "wb");
+    assert(fputs("old", f) >= 0 && !fclose(f));
+    uint32_t dst = HEAP_BASE + 0xefe000;
+    Cpu cpu = {0};
+    load_slot(&cpu);
+    assert(cpu.r[0] == 3);
+    cpu.r[0] = 0; cpu.r[1] = dst; cpu.r[2] = 3;
+    load_slot(&cpu);
+    assert(cpu.r[0] == 3 && !memcmp(G2H(dst), "old", 3));
+    memcpy(G2H(dst), "new", 3);
+    cpu.r[0] = 0;
+    store_slot(&cpu);
+    assert(!cpu.r[0]);
+    ST32(dst, 0);
+    load_slot(&cpu);
+    assert(cpu.r[0] == 3 && !memcmp(G2H(dst), "new", 3));
+    fclose(sidecar(current, "wb"));
+    cpu.r[0] = cpu.r[1] = 0;
+    load_slot(&cpu);
+    assert((int)cpu.r[0] == -2); // an empty Relink file must not resurrect the old inventory
+    f = sidecar(legacy, "rb");
+    assert(fread(G2H(dst), 1, 3, f) == 3 && !memcmp(G2H(dst), "old", 3) && !fclose(f));
+}
 uint32_t hle_register(const char *name, HostFn fn) {
     assert(count < 16);
+    if (!strcmp(name, "gu:load")) load_slot = fn;
+    if (!strcmp(name, "gu:store")) store_slot = fn;
     callbacks[count] = fn;
     return HLE_BASE + 16 * count++;
 }
@@ -85,6 +138,20 @@ uint32_t loader_find_symbol(const char *name) {
 void rt_dispatch(Cpu *c) {
     if (interp_owns(c->pc)) interp_run(c);
     else if (c->pc == THREAD) c->r[0] = 42;
+    else if (c->pc == MAIN_BASE + 0x7cbdb4) c->r[0] &= 0x7fffffff; // stand-in ID: address of the static name
+    else if (c->pc == MAIN_BASE + 0x7aef68) c->r[0] = collision ? 4 : 0;
+    else if (c->pc == MAIN_BASE + 0x13f0478) { ++scans; c->r[0] = 0x202; }
+    else if (c->pc == MAIN_BASE + 0x7aedcc) {
+        uint32_t storage = c->r[0], name = c->r[1];
+        assert(mixed && !full && !collision && hooks && !shared);
+        ST32(storage+4, name);
+        assert(LD32(storage+36) != 0);
+        if (!strcmp(G2H(name), "mhgu::Stage")) {
+            assert(!stage && LD32(storage+32) == 0x32475453); // STG2
+            stage = LD32(storage+36);
+        }
+        ++descriptors;
+    }
     // The great sword adapter clones the base constructor's vtable before adding level queries.
     else if (c->pc == MAIN_BASE + 0xf5630) { ST32(c->r[0], MAIN_BASE + 0x1500000); ++weapons; }
     else if (c->pc == MAIN_BASE + 0xf6f80) ++levels;
@@ -105,6 +172,7 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     size_t n = fread(batch, 1, sizeof batch, f);
     assert(n && n <= RM_CONTENT_BATCH_MAX && feof(f));
     fclose(f);
+    if (collision) { assert(c && !send && !outer); return; }
     assert(c && send && !outer);
     assert(send(c, "{", 1) == 2);
     // Reject a free button route into a paid art before reserving the demo's style ID.
@@ -114,6 +182,7 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
         "\"hunter_arts\":[{\"id\":1001,\"name\":\"Paid\",\"cost\":10,\"move_id\":1}]}]}";
     assert(send(c, free_art, sizeof free_art - 1) == 2);
     assert(!hooks && !prev);
+    if (invalid) return;
     if (full) {
         assert(send(c, batch, (uint32_t)n) == 1 && !hooks);
         assert(send(c, "{", 1) == 1 && !hooks);
@@ -124,7 +193,10 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     assert(send(c, batch, (uint32_t)n) == 2);
 }
 int main(int argc, char **argv) {
-    full = argc > 1;
+    mixed = argc > 1;
+    full = mixed && !strcmp(argv[1], "full");
+    collision = mixed && !strcmp(argv[1], "collision");
+    invalid = mixed && !strcmp(argv[1], "invalid");
     g_modules[0] = (Module){.base=MAIN_BASE, .text_size=0x1400000};
     plat_commit(GUEST_BASE + MAIN_BASE, 0x2200000);
     plat_commit(GUEST_BASE + HEAP_BASE, 0x1000000);
@@ -138,6 +210,25 @@ int main(int argc, char **argv) {
     args.pc = outer;
     Cpu cpu = args;
     rt_dispatch(&cpu);
+    assert(continued == 1 && shared == (mixed && !collision && !invalid && !full));
+    assert(shared ? descriptors >= 30 : descriptors == 0);
+    assert((scans > 0) == (mixed && !collision));
+    if (collision || invalid) { assert(!hooks && !prev); return 0; }
+    if (shared) {
+        if (argc == 3) test_slots(argv[2]);
+        // An old SDK client calls the versioned Stage service directly after RM has registered.
+        uint32_t reg = HEAP_BASE + 0xeff000;
+        ST32(reg, 72 | (3 << 8));
+        ST32(reg+8, reg+48);
+        strcpy(G2H(reg+48), "Legacy map");
+        cpu.r[0] = reg;
+        guest_call(&cpu, LD32(stage));
+        assert(!cpu.r[0]);
+        cpu.r[0] = 72;
+        guest_call(&cpu, LD32(stage+4));
+        assert(cpu.r[0]);
+        printf("Mixed SDK: %d services, %d directory reads\n", descriptors, scans);
+    }
     // Two Edge levels; Branch builds its single level for all 14 infusion states.
     assert(weapons == 2 && levels == 2 + 14);
     assert(continued == 1 && prev && (full ? !hooks : hooks >= prev));

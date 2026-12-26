@@ -24,6 +24,8 @@ pub(crate) struct WeaponStyle {
     // Private art IDs never enter GU's fixed retail tables or its SP masks.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub custom_arts: BTreeMap<u16, [u16; ART_SLOTS]>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub custom_sp: BTreeMap<u16, u8>,
     // Sparse three-bit masks, indexed by the same style ID as arts.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     sp: BTreeMap<u16, u8>,
@@ -40,10 +42,18 @@ impl WeaponStyle {
                     && slots.iter().all(|&art| art <= LAST_ART)
             })
             && self.custom_arts.iter().all(|(&id, slots)| {
-                native
-                    && id >= 10
+                id >= 10
                     && slots.iter().enumerate().all(|(i, &art)| {
                         art == 0 || (art > u16::from(LAST_ART) && !slots[..i].contains(&art))
+                    })
+            })
+            && self.custom_sp.iter().all(|(id, &mask)| {
+                mask < 8
+                    && self.custom_arts.get(id).is_some_and(|slots| {
+                        slots
+                            .iter()
+                            .enumerate()
+                            .all(|(i, &art)| art != 0 || mask & (1 << i) == 0)
                     })
             })
             && self.sp.iter().all(|(id, &mask)| {

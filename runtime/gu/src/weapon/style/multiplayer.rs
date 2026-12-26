@@ -171,6 +171,7 @@ unsafe fn pack_action(packet: u32, actor: u32, flags: u32) -> u32 {
         let Some(entry) = equipped_entry(actor) else {
             return result;
         };
+        if super::custom::network::pack(packet, entry.style.id) { return result; }
         let word = (packet + 16) as *mut u32;
         if packet_action(packet) == Sheathe::ACTION
             && let Some(motions) = entry.multiplayer.sheathe()
@@ -205,6 +206,9 @@ unsafe fn unpack_action(packet: u32, actor: u32) -> u32 {
             unsafe { controller::unpack(packet, actor, index, || original!(packet, actor)) }
         {
             return result;
+        }
+        if let Some(out) = unsafe { super::custom::network::unpack(packet, actor, index, || original!(packet, actor)) } {
+            return out;
         }
         let requested = unsafe { packet_action(packet) };
         if action::custom(requested.0, requested.1)
@@ -291,7 +295,7 @@ unsafe fn peer_binding<T>(actor: u32, binding: impl Fn(&'static Entry) -> Option
             return style.and_then(binding);
         }
         let mut candidates = entries(u32::from(hunter::equipped_weapon(actor)?))
-            .filter(|entry| entry.kind.is_none())
+            .filter(|entry| entry.kind.is_none() && super::custom::program(entry.style.id).is_none())
             .filter_map(binding);
         let first = candidates.next()?;
         candidates.next().is_none().then_some(first)
@@ -309,6 +313,7 @@ pub(super) unsafe fn observe_peers(actor: u32) {
                 .map_or(0, |m| m.actor);
             unsafe { controller::observe(index, live) };
             unsafe { position::observe(index, peer) };
+            if peer == 0 { super::custom::network::retire(index); }
             PEER_SHEATHE.update(index, peer, |saved, _| {
                 if saved.is_some()
                     && (!unsafe { hunter::is_quest(peer) }

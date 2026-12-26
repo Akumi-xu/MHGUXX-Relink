@@ -5,17 +5,21 @@ extern crate alloc;
 
 #[macro_use]
 mod host;
+mod bgm;
 mod equipment;
+mod gather;
+mod ground_hold;
 mod gu;
+mod hunter_interaction;
 mod item;
-mod monster {
-    use gu_bindings::monster::context::MonsterContext;
-    pub(crate) mod damage;
-    pub(crate) mod network;
-}
+mod monster;
+mod monster_ailments;
+mod monster_native;
+mod monster_rewards;
 mod quest;
 mod registry;
 mod save;
+mod shortcuts;
 mod species;
 mod stage;
 mod weapon;
@@ -31,7 +35,12 @@ unsafe extern "C" fn gu_start(base: u32, services: *const host::Services) -> u32
     equipment::install_inventory(base);
     save::install(base);
     world_contact::install(base);
-    monster::damage::publish();
+    ground_hold::install(base);
+    hunter_interaction::install();
+    bgm::install();
+    gather::install();
+    monster::install(base);
+    monster_rewards::install();
     quest::install();
     stage::install();
     species::install();
@@ -53,6 +62,29 @@ unsafe extern "C" fn gu_apply(data: *const u8, len: usize) -> u32 {
             2
         }
     }
+}
+
+use core::sync::atomic::{AtomicBool, Ordering};
+static MIXED: AtomicBool = AtomicBool::new(false);
+fn compatibility() -> bool {
+    MIXED.load(Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn gu_compat(commit: u32) -> u32 {
+    if !unsafe { gu_bindings::service::legacy_services(commit != 0) } {
+        return 1;
+    }
+    if commit == 0 {
+        shortcuts::install(gu_bindings::memory::text());
+        item::scan_romfs();
+        monster_rewards::scan_romfs();
+        equipment::scan_romfs();
+        quest::scan_romfs();
+    } else {
+        MIXED.store(true, Ordering::Relaxed);
+    }
+    0
 }
 
 // Private test probes are absent from the client image.

@@ -10,7 +10,7 @@ use core::ffi::{CStr, c_char};
 use gu_bindings::sync::Shared;
 use alloc::boxed::Box;
 use gu_bindings::weapon::{
-    EquipmentId, EquipmentLevel, EquippedWeapon, Weapon, WeaponEquipment, WeaponId, WeaponInstance,
+    EquipmentId, EquipmentLevel, EquipmentModel, EquippedWeapon, Weapon, WeaponEquipment, WeaponId, WeaponInstance,
     registry,
     style::{Style, part_motion::{Offhand, OffhandTemplate}},
 };
@@ -41,6 +41,9 @@ unsafe extern "C" fn register(
             details,
         )
     };
+    if rc == 0 {
+        crate::equipment::on_custom_weapon_registered(weapon.id);
+    }
     rc
 }
 
@@ -81,6 +84,30 @@ pub(crate) static EQUIPMENT: Shared<BTreeMap<u16, RegisteredEquipment>> = Shared
 static OFFHAND_TEMPLATES: Shared<BTreeMap<u16, &'static OffhandTemplate>> =
     Shared::new(BTreeMap::new());
 static OFFHAND_MODELS: Shared<BTreeMap<u16, (u16, &'static CStr)>> = Shared::new(BTreeMap::new());
+
+pub(crate) fn register_equipment_parsed(
+    equipment: &'static WeaponEquipment,
+    levels: &'static [EquipmentLevel],
+    name: &'static CStr,
+    details: &'static CStr,
+    model: Option<EquipmentModel>,
+    sharpness: &'static [Option<[u16; 7]>],
+) -> u32 {
+    let archive = model.map_or(core::ptr::null(), |m| m.archive.as_ptr());
+    let mesh = model.map_or(core::ptr::null(), |m| m.model.as_ptr());
+    unsafe {
+        register_with_curves(
+            equipment,
+            levels.as_ptr(),
+            levels.len() as u32,
+            name.as_ptr(),
+            details.as_ptr(),
+            archive,
+            mesh,
+            sharpness,
+        )
+    }
+}
 
 unsafe extern "C" fn register_equipment(
     raw: *const WeaponEquipment,
@@ -156,6 +183,9 @@ unsafe fn register_with_curves(
         }
         _ => return 1,
     };
+    if crate::equipment::scanner::pending_id(equipment.id.get()) {
+        return 2;
+    }
     let result = EQUIPMENT.with(|models| match models.entry(equipment.id.get()) {
         alloc::collections::btree_map::Entry::Vacant(slot) => {
             slot.insert(RegisteredEquipment {
@@ -186,6 +216,9 @@ unsafe fn register_with_curves(
         }
         _ => 2,
     });
+    if result == 0 {
+        crate::equipment::on_equipment_registered(equipment.weapon);
+    }
     result
 }
 
@@ -199,6 +232,29 @@ pub(super) extern "C" fn bind_offhand(id: u16, part: &'static Offhand) -> bool {
         row.offhand = Some(part);
         true
     })
+}
+
+pub(crate) fn bind_offhand_model(
+    id: EquipmentId,
+    weapon: WeaponId,
+    model: &'static CStr,
+) -> bool {
+    if !(1..64).contains(&model.to_bytes().len()) {
+        return false;
+    }
+    OFFHAND_MODELS.with(|m| {
+        m.insert(id.get(), (weapon.get(), model));
+    });
+    let tpl = OFFHAND_TEMPLATES.with(|t| t.get(&weapon.get()).copied());
+    if let Some(tpl) = tpl {
+        let offhand: &'static Offhand = Box::leak(Box::new(Offhand {
+            model,
+            motions: tpl.motions,
+            overlay: tpl.overlay,
+        }));
+        return bind_offhand(id.get(), offhand);
+    }
+    true
 }
 
 pub(super) extern "C" fn bind_offhand_template(

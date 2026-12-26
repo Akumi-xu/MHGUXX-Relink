@@ -200,3 +200,27 @@ pub(crate) fn prepare(entries: Vec<JsonItemEntry>) -> Result<Vec<ParsedItem>, St
     }
     Ok(out)
 }
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum JsonItemFile {
+    Array(Vec<JsonItemEntry>),
+    Object(JsonItemObject),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JsonItemObject {
+    items: Vec<JsonItemEntry>,
+}
+
+pub fn parse_manifest_bytes(bytes: &[u8]) -> Result<Vec<ParsedItem>, String> {
+    let text = core::str::from_utf8(bytes).map_err(|_| String::from("invalid UTF-8"))?;
+    let file: JsonItemFile =
+        serde_json::from_str(text).map_err(|e| format!("JSON parse error: {e}"))?;
+    let entries = match file {
+        JsonItemFile::Array(list) => list,
+        JsonItemFile::Object(obj) => obj.items,
+    };
+    prepare(entries)
+}

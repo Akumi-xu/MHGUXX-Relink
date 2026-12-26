@@ -499,7 +499,7 @@ before = other
 | Forge 插件（`.nro`，32 位 guest，`mods/*/romfs/...`） | `runtime_mods/<id>/`，`kind=lua|native|wasm`；128 个 mod，独立表/动态 ranges |
 | Forge 2048 hooks / 1024 interp / 2048 kept / 2048 ranges | RM 4096 hooks / 512 insn hooks / 自有 forced-interpret / 动态 ranges；不占 Forge 槽 |
 | Forge 运行时（JIT） | LuaJIT（纯计算 ~2.7× Forge JIT）、WASM Fast-JIT/AOT、native |
-- **独立注册**：[API §5.3.8](RUNTIME-MODS-API.md) 不通过 Forge，使用前应停用 `mhgu-sdk.nro`。普通 Forge 插件与 RM 可在同一游戏进程加载（`benchmarks/README.md` 的 forge+rm 场景；真实 smoke `forgebench.nro` + RM mods 同场）。顺序：端口 outer → RM BEFORE/AROUND → Forge detour → 原函数 → RM AFTER。
+- **独立注册**：[API §5.3.8](RUNTIME-MODS-API.md) 不依赖 Forge，可保留 `mhgu-sdk.nro` 与旧内容插件。混用时由 Relink 提供旧注册接口，共用表和 ID；先备份整个存档目录。普通 Forge 插件与 RM 可在同一游戏进程加载（`benchmarks/README.md` 的 forge+rm 场景；真实 smoke `forgebench.nro` + RM mods 同场）。顺序：端口 outer → RM BEFORE/AROUND → Forge detour → 原函数 → RM AFTER。
 - 注意：Forge 裸写/补丁仍可直接改内存/代码，与 RM 托管层的跨体系冲突不在 RM 冲突页保证内；RM 代码补丁/指令钩子不占 Forge 槽，但同一地址的 Forge 裸写与 RM 托管写入仍可能互相覆盖（用托管 API 可追踪）。
 
 ### 14. 排错速查

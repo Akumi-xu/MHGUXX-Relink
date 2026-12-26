@@ -24,7 +24,10 @@ impl BoxMenu {
         entries(self.weapon()).filter(|entry| entry.kind.is_none())
     }
     fn selected(&self) -> u32 {
-        active(self.weapon()).map_or(0, |entry| entry.style.id)
+        inventory::selected()
+            .map(|(_, e)| e)
+            .or_else(|| self.equipped())
+            .map_or(0, |e| e.style.id)
     }
     fn phase(&self) -> u32 {
         unsafe { read(self.0, 128) }
@@ -207,6 +210,27 @@ impl BoxMenu {
             >= usize::from(p.style.art_slots);
         let unavailable = i >= usize::from(p.style.art_slots) || (slots[i] == 0 && full);
         let clear = pressed & 0x1000 != 0 && slots[i] != 0;
+        if pressed == ACCEPT && p.art(slots[i]).is_some_and(|art| art.sp.is_some()) {
+            let mask = p.sp_mask(eq, slots);
+            if mask & (1 << i) == 0 && mask.count_ones() >= u32::from(custom::Program::sp_limit(eq))
+            {
+                unsafe { gu!(0x54f260, 0, 3) };
+                return true;
+            }
+            CHARACTER.with(|data| {
+                let prefs = data.weapon_styles.entry(p.style.weapon as u16).or_default();
+                let id = p.style.id as u16;
+                let new = prefs.custom_sp.get(&id).copied().unwrap_or(0) ^ (1 << i);
+                if new == 0 {
+                    prefs.custom_sp.remove(&id);
+                } else {
+                    prefs.custom_sp.insert(id, new);
+                }
+            });
+            unsafe { gu!(0x54f260, 0, 1) };
+            self.equipped_label();
+            return true;
+        }
         if pressed & 0x8000 != 0 && slots != [0; 3]
             || pressed & ACCEPT != 0 && (slots[i] != 0 || (native[i] == 0 && unavailable))
         {
@@ -246,8 +270,17 @@ impl BoxMenu {
             let id = p.style.id as u16;
             // Keep other saved slots hidden by missing mods or a retail loadout.
             let saved = prefs.custom_arts.entry(id).or_default();
-            if let Some(old) = saved.iter_mut().find(|n| **n == slots[i]) {
-                *old = 0;
+            let mut mask = prefs.custom_sp.get(&id).copied().unwrap_or(0) & !(1 << i);
+            if slots[i] != 0
+                && let Some(old) = saved.iter().position(|&n| n == slots[i])
+            {
+                saved[old] = 0;
+                mask &= !(1 << old);
+            }
+            if mask == 0 {
+                prefs.custom_sp.remove(&id);
+            } else {
+                prefs.custom_sp.insert(id, mask);
             }
             saved[i] = slots[i];
             if *saved == [0; 3] {
@@ -269,14 +302,20 @@ impl BoxMenu {
             return;
         };
         let slots = p.slots(eq);
+        let mask = p.sp_mask(eq, slots);
         let base = gu_bindings::memory::text();
         for (i, id) in slots.into_iter().enumerate() {
             if let Some(art) = p.art(id) {
+                let marked = (mask & (1 << i) != 0).then(|| {
+                    alloc::ffi::CString::new(alloc::format!("SP {}", art.name.to_string_lossy()))
+                        .unwrap()
+                });
+                let name = marked.as_ref().unwrap_or(&art.name);
                 // GU 638D34 writes both highlighted and unhighlighted widget names.
                 for table in [0x1639978, 0x163996c] {
                     unsafe {
                         let widget = read::<u32>(base, table + 4 * i as u32);
-                        gu!(0x56e808, self.panel(), widget, 1, art.name.as_ptr() as u32);
+                        gu!(0x56e808, self.panel(), widget, 1, name.as_ptr() as u32);
                     }
                 }
             }
@@ -289,8 +328,13 @@ impl BoxMenu {
         }
         if let Some(art) = p.art(slots[i]) {
             let details = alloc::ffi::CString::new(alloc::format!(
-                "消耗 {}   左右切换   X 卸下\r\n{}",
-                art.cost,
+                "消耗 {}   左右切换   X 卸下{}\r\n{}",
+                art.cost(mask, i),
+                if art.sp.is_some() {
+                    "   A 切换 SP"
+                } else {
+                    ""
+                },
                 art.details.to_string_lossy()
             ))
             .unwrap();
@@ -379,6 +423,9 @@ unsafe fn update(ui: u32) -> u32 {
     }
     let pressed: u32 = unsafe { read(pad, 27644) };
     let repeat: u32 = unsafe { read(pad, 27700) };
+    if phase == 5 && pressed != 0 && m.art_input(pressed) {
+        return 1;
+    }
     if let Some((_, entry)) = inventory::selected() {
         if phase == 1
             && GUIDE_PAGE.with(|p| crate::weapon::style::manual::style_guide(entry, pressed, p))
@@ -405,9 +452,6 @@ unsafe fn update(ui: u32) -> u32 {
             m.equipped_label();
         }
         return out;
-    }
-    if phase == 5 && pressed != 0 && m.art_input(pressed) {
-        return 1;
     }
     let extended = m.entries().next().is_some();
     if extended && matches!(phase, 1 | 2) {

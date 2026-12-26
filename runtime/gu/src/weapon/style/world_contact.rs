@@ -87,6 +87,7 @@ unsafe fn visit_controlled(
 gu_hook! { 0x16abac,
 unsafe fn collision_pass(manager: u32) -> u32 {
     unsafe { gu_bindings::monster::world::enqueue(manager) };
+    unsafe { super::custom::projectile::enqueue(manager) };
     for entry in PASSES.entries() {
         if let Some(pass) = entry.hit.with(|b| b.hooks.enqueue) {
             unsafe { pass(manager) };

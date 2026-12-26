@@ -667,7 +667,7 @@ endif
 
 # Pure ARM32, even on 64-bit hosts. The game table ABI uses guest pointers.
 GU_CARGO ?= cargo
-GU_SOURCES := $(shell find runtime/gu/src runtime/gu/bindings/src -name '*.rs') runtime/gu/build.rs runtime/gu/Cargo.toml runtime/gu/Cargo.lock runtime/gu/bindings/Cargo.toml runtime/gu/layout.ld
+GU_SOURCES := $(shell find runtime/gu/src runtime/gu/bindings/src runtime/gu/monster-dsl/src -name '*.rs') runtime/gu/monster-dsl/Cargo.toml runtime/gu/build.rs runtime/gu/Cargo.toml runtime/gu/Cargo.lock runtime/gu/bindings/Cargo.toml runtime/gu/layout.ld
 GU_IMAGE := $(O)/gu/armv7a-none-eabi/release/relink-gu
 GU_REPLAY := $(O)/gu-replay/armv7a-none-eabi/release/relink-gu
 $(GU_REPLAY): GU_FEATURES = --features replay
@@ -682,6 +682,11 @@ test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/rt/interp.o r
 	$(CC) $(RTFLAGS) $^ -lm -pthread -o $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
 	MHGU_JIT=0 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
 	MHGU_JIT=1 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
+	@set -e; d=$$(mktemp -d "$(O)/gu-save.XXXXXX"); mkdir "$$d/save_0"; \
+	  $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) mixed "$$d"; \
+	  rm "$$d/save_0/mhgu-sdk-0.json" "$$d/save_0/relink-content-0.json"; rmdir "$$d/save_0" "$$d"
+	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) invalid
+	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) collision
 	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) full
 
 .PHONY: test-gu-replay

@@ -1,6 +1,6 @@
 //! Monster contacts and controller snapshots carried by GU's netEmUniqueData.
 use super::{Entry, controlled_entry, local_hunter, peer_entry, registered_entry};
-use crate::monster::network::{local_member, send_context};
+use crate::monster::network::{self, local_member, send_context};
 use crate::weapon::{gu, read};
 use core::sync::atomic::Ordering;
 use gu_bindings::{
@@ -342,6 +342,7 @@ unsafe fn receive(packet: u32, source: u32) -> Option<()> {
         return None;
     }
     match data.magic {
+        network::SNAPSHOT => return unsafe { network::receive(packet + 8, source as u8) },
         STATE_MAGIC | EXCHANGE_MAGIC => return unsafe { receive_state(packet, source) },
         CONTACT_MAGIC => {}
         _ => return None,

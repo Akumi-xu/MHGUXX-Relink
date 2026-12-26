@@ -1,4 +1,4 @@
-//! Private, process-lifetime GU bindings. Never publish guest types or resolve external plugins.
+//! Internal GU lookups always use the private table, even when also serving SDK clients.
 use crate::memory::entry;
 use core::{ffi::CStr, marker::PhantomData};
 
@@ -68,6 +68,53 @@ pub unsafe fn find_on_game_thread<T>(name: &'static CStr, magic: u32) -> Option<
         return None;
     }
     unsafe { find(name, magic) }
+}
+
+// Legacy clients look up API pointers immediately after the eight-word MtDTI and ABI tag.
+#[repr(C)]
+struct Published {
+    dti: [u32; 8],
+    magic: u32,
+    api: usize,
+}
+
+/// # Safety
+/// Preflight and then publish once on the serialized startup thread, before any NRO initializers.
+pub unsafe fn legacy_services(commit: bool) -> bool {
+    use alloc::{boxed::Box, collections::BTreeSet};
+    use core::ffi::c_char;
+    let table = TABLE.with(|m| m.clone());
+    let mut ids = BTreeSet::new();
+    unsafe {
+        let crc: unsafe extern "C" fn(*const c_char, i32) -> u32 =
+            core::mem::transmute(entry(0x7cbdb4));
+        let find: unsafe extern "C" fn(u32) -> *const u32 = core::mem::transmute(entry(0x7aef68));
+        let init: unsafe extern "C" fn(
+            *mut u32,
+            *const c_char,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+        ) -> *mut u32 = core::mem::transmute(entry(0x7aedcc));
+        for ((name, magic), api) in table {
+            if !commit {
+                let id = crc(name.as_ptr(), -1) & 0x7fff_ffff;
+                if !ids.insert(id) || !find(id).is_null() {
+                    return false;
+                }
+            } else {
+                let storage = Box::leak(Box::new(Published {
+                    dti: [0; 8],
+                    magic,
+                    api,
+                }));
+                init(storage.dti.as_mut_ptr(), name.as_ptr(), 0, 0, 0, 0, 0);
+            }
+        }
+    }
+    true
 }
 
 /// GU lookup is only performed on the initialized GU startup thread.

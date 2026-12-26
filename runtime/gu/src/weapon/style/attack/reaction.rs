@@ -54,6 +54,7 @@ unsafe fn clear_damage(actor: u32) -> u32 {
 
 gu_hook! { 0x9a828,
 unsafe fn react(actor: u32) -> u32 {
+    unsafe { crate::species::response::prepare_reaction(actor) };
     if let Some(pending) = take(actor)
         && service::on_game_thread()
         && party::find(pending.hunter.actor) == Some(pending.hunter)

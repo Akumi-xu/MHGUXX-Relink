@@ -130,6 +130,10 @@ impl<T: Template> Bindings<T> {
         self.register(template, true)
     }
 
+    pub(in crate::equipment) fn has_preset(&self, name: &str) -> bool {
+        self.store.with(|s| s.presets.contains(name))
+    }
+
     pub(in crate::equipment) fn register_preset(
         &self,
         name: String,

@@ -457,7 +457,7 @@ call guest functions and more. A mod lives in `runtime_mods\<id>\` with `mod.ini
   36 independent exports (content/instances/native interface discovery + arena/scene geometry+atlas/UI/Forge/input/...).
 
 Lua, Native and WASM all use the **built-in Relink content registry**. No Forge plugin or `mhgu-sdk.nro` is needed.
-Disable the old SDK and use a copy of your save. See [API §5.3.8](docs/RUNTIME-MODS-API.md) and the [three examples](sdk/runtime-mod/examples/README.md).
+You can keep the legacy SDK and its content plugins. Both APIs share one set of tables, so avoid ID conflicts and back up the entire save directory. See [API §5.3.8](docs/RUNTIME-MODS-API.md) and the [three examples](sdk/runtime-mod/examples/README.md).
 
 Minimal Lua example (`runtime_mods\hello\mod.ini`: `id = hello`, `kind = lua`, `api = 1`, `game = 1.4.0`, `lua = main.lua`;
 copy `sdk\runtime-mod\lib\*.lua` into `runtime_mods\hello\lib\` for the declarative layer):
@@ -484,13 +484,12 @@ smoke (run151), **all-platform drop-in auto-load** (put a folder in `runtime_mod
 **Custom moves and Hunter Arts**: Lua, Native and WASM share Relink’s built-in registry, without Forge or an SDK NRO.
 Define inputs, clips, hits and combos in `moves`, and equippable arts with independent gauges in `hunter_arts`.
 Use `smithy` for 14 infusions and per-weapon ZR ashes. Moves can specify stamina costs, steering and optional blade sweeps.
-Custom moves are for offline, local grounded melee only. See the [Cross Grip / Twin Arc / Anchor Cut example](sdk/runtime-mod/examples/README.md).
+Air combos, projectiles and SP arts are supported. Moves default to offline play; matching styles can opt into remote animation playback. See the [Cross Grip / Twin Arc / Anchor Cut example](sdk/runtime-mod/examples/README.md).
 
 **Verification limits**: GU 1.4.0 offline replay covers the style and Hunter Art menus, move transitions, hit construction,
 art charging and spending, buying, forging, upgrading, branching,
 equipment icon slots and the item, armor, variant, quest and map registries. MCA/DSP mixing and Opus encoding/decoding have isolated tests.
-Screen, voice playback and save checks in the full client remain open (run171/172 verified BGM overlay only). The registry does not supply
-assets or online synchronization. External mods (Eden Browser, Anime Toon) are not bundled, built in or auto-enabled.
+Screen, voice playback and save checks in the full client remain open (run171/172 verified BGM overlay only). Authors supply assets. Multiplayer playback has only been tested in packet replay. External mods (Eden Browser, Anime Toon) are not bundled, built in or auto-enabled.
 
 Docs: [RM API reference](docs/RUNTIME-MODS-API.md) · [Guide](docs/RUNTIME-MODS-GUIDE.md) · [Roadmap](docs/RUNTIME-MODS-ROADMAP.md) ·
 [Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [Preview release notes](docs/RELEASE-P2-PREVIEW.md) · [Help wanted / unfinished work (PRs welcome)](docs/P2-HELP-WANTED.md) · [Architecture layers](docs/RUNTIME-MODS-ARCHITECTURE.md) · examples under

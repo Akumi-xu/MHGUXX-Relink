@@ -6,6 +6,9 @@ unsafe fn expand(hit: u32) -> u32 {
     if let Some(count) = unsafe { world::expand(hit) } {
         return count;
     }
+    if let Some(n) = unsafe { crate::weapon::style::custom::projectile::expand(hit) } {
+        return n;
+    }
     if let Some(contact) = unsafe { Contact::from_raw(hit) } {
         let shapes =
             unsafe { crate::weapon::style::expand_world_contact(contact.owner_address(), hit) };

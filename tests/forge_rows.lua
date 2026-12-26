@@ -40,6 +40,22 @@ end
 m.style("test:zero", {name="No Arts",custom=true,style_id=60002,controller="registered",controller_input="stock",kinds={7},art_slots=0,
     moves={{id=5, button="x", motion=5102, ["end"]=45, hits={blade(1),blade(11,{direct={0,0,10}}),
         blade(21,{wide={0,0,10}}),blade(31,{offset={0,0,10}})}}}})
+m.native_rows({
+    amulets={tiers={{id=15,name="Test",details="Tier",price=7777,rarity=10}},
+        skill_pools={{pool=7,skill_type=42,min_value=3,max_value=10}},
+        slot_pools={{pool=3,probs={10,30,40,20}}}},
+    effect_presets={["test:spark"]={template="spark", params={size=1.5}}},
+    trait_presets={["test:boost"]={template="boost"}},
+    icons={{slot=202,path="GUI\\test_class"}},
+    resources={{kind="arc",path="test\\archive"}},
+    styles={{id=60009,weapon=200,weapon_type={name="Test class",icon=202,ranged=false},
+        controller="stock",name="Independent",details="Test",art_slots=1}},
+    weapons={{weapon=200,equipments={{id=32001,name="Test class weapon",details="Test",levels={{attack=91}}}}}},
+    monsters={{id=0xc39,name="Independent",atlas=11,no_terrain=true,behavior=true,
+        resources={{slot=0,path="enemy\\test"}},hunter_rank_points=15,alerts_hunters=true,
+        bgm={path="sound\\test",track=12}}},
+    rewards={{species=0xc39,rank=2,groups={{condition="capture",entries={{item=5302,quantity=2,weight=100}}}}}},
+})
 m.finalize()
 assert(not m.give("test:icon"))
 assert(not m.equip("test:icon"))

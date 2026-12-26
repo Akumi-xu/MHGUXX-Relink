@@ -1,4 +1,5 @@
-//! GU 1.4 quest-counter query, `rQuestGroup` extension, and Relink quest registration.
+//! GU 1.4 quest-counter query, `rQuestGroup` extension, and convention-directory
+//! JSON manifest registration (`app:/nativeNX/table/quest/**/*.json`).
 //!
 //! Retail quest IDs (`< 10_000_000`) are strictly protected: neither JSON manifests
 //! nor the `mhgu::Quest` C ABI may register group entries or override unlock state
@@ -15,12 +16,13 @@ mod intro;
 pub mod manifest;
 
 mod runtime {
-    use super::manifest::{ParsedQuest, QuestCategory, QuestUnlock};
+    use super::manifest::{ParsedQuest, QuestCategory, QuestUnlock, parse_manifest_bytes};
     use crate::save::fs;
     use alloc::{
-        collections::BTreeMap,
+        collections::{BTreeMap, BTreeSet},
         ffi::CString,
         format,
+        string::String,
         vec::Vec,
     };
     use core::{
@@ -34,12 +36,17 @@ mod runtime {
         sync::Shared,
     };
 
+    const QUEST_DIR_REL: &str = "nativeNX/table/quest";
+    const MAX_SCAN_DEPTH: usize = 3;
+    const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
+
     const QUEST_GROUP_ENTRY_SIZE: usize = 12;
     const C_QUEST_GROUP_VTABLE_OFFSET: u32 = 0x17530d0;
 
     static UNLOCK_CALLBACKS: Shared<Vec<UnlockCallback>> = Shared::new(Vec::new());
     static GROUPS: Shared<Vec<QuestGroup>> = Shared::new(Vec::new());
     static MANIFEST_QUESTS: Shared<BTreeMap<u32, ParsedQuest>> = Shared::new(BTreeMap::new());
+    static SCANNED_FILES: Shared<BTreeSet<String>> = Shared::new(BTreeSet::new());
     static HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
     static GROUP_HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
     static CLASS_HOOKS_INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -877,6 +884,36 @@ mod runtime {
         }
     }
 
+    fn collect_json_files(dir_rel: &str, depth: usize, out: &mut Vec<String>) {
+        if depth > MAX_SCAN_DEPTH {
+            return;
+        }
+        let mount = fs::romfs_mount();
+        let full = format!("{mount}:/{dir_rel}");
+        let Ok(dir_c) = CString::new(full.as_str()) else {
+            return;
+        };
+        let Ok(Some(entries)) = fs::list_dir(&dir_c) else {
+            return;
+        };
+        let mut names: Vec<(String, bool)> = entries
+            .into_iter()
+            .filter(|e| !e.name.starts_with('.'))
+            .map(|e| (e.name, e.is_dir))
+            .collect();
+        names.sort_by(|a, b| a.0.cmp(&b.0));
+        for (name, is_dir) in names {
+            let child = format!("{dir_rel}/{name}");
+            if is_dir {
+                collect_json_files(&child, depth + 1, out);
+            } else if name.len() > 5
+                && name.as_bytes()[name.len() - 5..].eq_ignore_ascii_case(b".json")
+            {
+                out.push(child);
+            }
+        }
+    }
+
     pub(crate) fn commit_parsed(entry: ParsedQuest) -> bool {
         let quest_id = entry.quest_id;
         let group = entry.group;
@@ -919,6 +956,36 @@ mod runtime {
         true
     }
 
+    /// Scan `app:/nativeNX/table/quest/**/*.json` once per file and register valid custom quests.
+    pub(crate) fn scan_romfs() {
+        let mut files = Vec::new();
+        collect_json_files(QUEST_DIR_REL, 0, &mut files);
+        for rel in files {
+            let already = SCANNED_FILES.with(|set| !set.insert(rel.clone()));
+            if already {
+                continue;
+            }
+            let mount = fs::romfs_mount();
+            let full = format!("{mount}:/{rel}");
+            let Ok(file_c) = CString::new(full.as_str()) else {
+                continue;
+            };
+            let Ok(Some(bytes)) = fs::read(&file_c, MAX_MANIFEST_BYTES) else {
+                continue;
+            };
+            match parse_manifest_bytes(&bytes) {
+                Ok(entries) => {
+                    for entry in entries {
+                        commit_parsed(entry);
+                    }
+                }
+                Err(err) => {
+                    warn!("Invalid quest manifest {rel}: {err}");
+                }
+            }
+        }
+    }
+
     pub(crate) fn install() {
         static SERVICE: quest::ServiceV5 = quest::ServiceV5 {
             base: quest::Service {
@@ -936,5 +1003,5 @@ mod runtime {
     }
 }
 
-pub(crate) use runtime::{commit_parsed, is_manifest_quest, install, manifest_icons, player_start_area};
+pub(crate) use runtime::{commit_parsed, is_manifest_quest, install, scan_romfs, manifest_icons, player_start_area};
 pub(self) use runtime::manifest_category_star;
