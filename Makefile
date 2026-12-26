@@ -439,6 +439,11 @@ test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_callback_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-test/callback.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_origin_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-test/origin.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_scene_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-test/scene.$(if $(filter windows,$(PLATFORM)),dll,so)
+	@mkdir -p $(O)/runtime-mod-test/mods/native-monster1 $(O)/runtime-mod-test/mods/native-monster2
+	@for abi in 1 2; do \
+	    $(CC) -O2 -fPIC -shared -Iruntime -DMONSTER_ABI=$$abi tests/native_monster_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) \
+	        -o $(O)/runtime-mod-test/mods/native-monster$$abi/monster.$(if $(filter windows,$(PLATFORM)),dll,so) || exit 1; \
+	done
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_test_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-test/native-test-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)

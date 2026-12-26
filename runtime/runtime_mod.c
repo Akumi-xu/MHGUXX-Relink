@@ -3679,6 +3679,39 @@ RM_NATIVE_EXPORT int rm_native_register_content_v1(const RmHostApi *api, const c
     if (!m || !api || api != m->native_api || native_api_mod(api) != m) return -1;
     return rm_host_register_content(m, json, len);
 }
+RM_NATIVE_EXPORT int rm_native_register_monsters_v1(const RmHostApi *api, const char *json,
+                                                         uint32_t len, RmMonsterThinkV1 think) {
+    if (!think || rm_native_register_content_v1(api, json, len)) return -1;
+    g_native_running->monster_think = think;
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_register_monsters_v2(const RmHostApi *api, const char *json,
+                                                         uint32_t len, RmMonsterThinkV2 think) {
+    if (!think || rm_native_register_content_v1(api, json, len)) return -1;
+    g_native_running->monster_think2 = think;
+    return 0;
+}
+
+static __thread uint32_t monster_batch_owner;
+uint32_t rm_monster_batch_owner(void) { return monster_batch_owner; }
+
+uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
+    if (!view || !out || view->size != sizeof *view || view->version != 2) return RM_MONSTER_DEFAULT;
+    const RmMonsterFrameV1 *frame = &view->base;
+    if (!owner || owner > (uint32_t)H->nmods || !H->initialized || H->shutting_down ||
+        frame->size != sizeof *frame || frame->version != 1) return RM_MONSTER_DEFAULT;
+    RmMod *m = H->mods[owner - 1];
+    if (!m || !m->monster_ready || (!m->monster_think && !m->monster_think2) || m->monster_busy ||
+        !m->active || m->failed || m->rollback_done || m->hooks_disabled) return RM_MONSTER_DEFAULT;
+    RmMod *prev = g_native_running;
+    m->monster_busy = true;
+    g_native_running = m;
+    uint32_t next = m->monster_think2 ? m->monster_think2(view, out) : m->monster_think(frame);
+    g_native_running = prev;
+    m->monster_busy = false;
+    return next;
+}
 RM_NATIVE_EXPORT int rm_native_forge_content_v1(const RmHostApi *api, const char *json, uint32_t len) {
     return rm_native_register_content_v1(api, json, len);
 }
@@ -5589,12 +5622,25 @@ int rm_host_register_content(RmMod *m, const char *json, size_t len) {
     return 0;
 }
 
+int runtime_mods_monster_ready(const char *id) {
+    if (!id || !*id || !H->initialized || H->shutting_down) return 0;
+    for (int i = 0; i < H->nmods; ++i) {
+        const RmMod *m = H->mods[i];
+        if (m && m->active && !m->failed && !m->rollback_done && !m->hooks_disabled && m->monster_ready &&
+            !strcmp(m->id, id)) return 1;
+    }
+    return 0;
+}
+
 void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, const char *, uint32_t)) {
     for (int i = 0; i < H->nmods; ++i) {
         RmMod *m = H->mods[i];
         if (!m->content_batch) continue;
         if (m->active && !m->failed && !m->rollback_done) {
+            monster_batch_owner = (m->monster_think || m->monster_think2) ? (uint32_t)i + 1 : 0;
             uint32_t rc = send ? send(cpu, m->content_batch, (uint32_t)strlen(m->content_batch)) : UINT32_MAX;
+            m->monster_ready = !rc && monster_batch_owner;
+            monster_batch_owner = 0;
             LOG("[rm] register_content %s: %s (rc=%u)\n", m->id, rc ? "rejected" : "registered", rc);
         }
         free(m->content_batch);
