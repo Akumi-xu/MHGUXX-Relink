@@ -233,6 +233,32 @@ without the symbol, or when submission returns a negative value.
   HUDs, gameplay decisions, or effects that must render on every camera.
   Re-submit visible geometry each frame.
 
+Additive effects can opt in to an approximate fade at opaque surfaces.
+Start with an ordinary additive batch, with or without a texture or radial
+falloff. The extension uses the existing submission function and v1 version.
+
+```c
+RmSceneDepthFadeV1 soft = {batch, 0.002f};
+soft.batch.size = sizeof soft;
+soft.batch.flags |= RM_SCENE_DEPTH_FADE_V1;
+int rc = submit(api, &soft.batch);
+if (rc < 0) rc = submit(api, &batch);  // e.g. an older host
+```
+
+- `depth_span` is a finite positive distance of at most 1 in projected
+  depth (Z / W). For a world-space thickness, project both ends of the
+  interval at the emitter and subtract the nearer depth from the farther.
+  A surface in front of the original geometry still hides it. No scene
+  depth or renderer resource is exposed to the mod.
+- Vulkan distributes the light over eight depth-tested instances extending
+  away from the viewer. This approximates a smooth falloff, with possible
+  visible steps. Use small, short-lived batches to limit overdraw. The
+  original vertex and batch counts still apply to the queue.
+- A feedback or MSAA resolve can interrupt a draw on the same targets.
+  A queue consisting entirely of these effects may follow that split
+  before post-processing. A mixed queue keeps the original injection
+  point and submission order. The snapshot still expires at present.
+
 To use a texture, resolve both exports. Register a single immutable atlas
 with `rm_native_scene_atlas_v1` (`RmSceneAtlasFnV1`) on an active game frame
 before the first textured submission. A successful registration returns 0
