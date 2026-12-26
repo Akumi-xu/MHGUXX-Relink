@@ -45,10 +45,53 @@ pub struct ServiceV1 {
     pub bind_state_provider: unsafe extern "C" fn(u16, StateProviderFn) -> i32,
 }
 
+#[repr(C)]
+struct LegacyEffects {
+    pub register_template: unsafe extern "C" fn(*const EffectTemplate, *mut u32) -> i32,
+    pub bind_state_provider: unsafe extern "C" fn(u16, StateProviderFn) -> i32,
+    pub resolve_for_actor: unsafe extern "C" fn(u32, u32) -> InstanceHandle,
+    pub resolve_for_target: unsafe extern "C" fn(EquipmentTarget, u32) -> InstanceHandle,
+    pub attach_json:
+        unsafe extern "C" fn(EquipmentTarget, *const c_char, *const u8, usize, bool) -> i32,
+    pub register_preset_json:
+        unsafe extern "C" fn(*const c_char, *const c_char, *const u8, usize, bool) -> i32,
+}
+
 /// # Safety
 /// Install the equipment manager on the game thread.
 pub unsafe fn publish(api: &'static ServiceV1) -> bool {
-    unsafe { SERVICE.publish(api) }
+    if !unsafe { SERVICE.publish(api) } { return false; }
+    let effects = alloc::boxed::Box::leak(alloc::boxed::Box::new(LegacyEffects {
+        register_template: api.effects.register_template,
+        bind_state_provider: api.bind_state_provider,
+        resolve_for_actor: weapon_effect,
+        resolve_for_target: api.effects.resolve_for_target,
+        attach_json: api.effects.attach_json,
+        register_preset_json: api.effects.register_preset_json,
+    }));
+    unsafe {
+        crate::weapon::native::publish(api.weapons.native);
+        armor::publish(api.armor);
+        amulet::publish(api.amulets);
+        service::Endpoint::new(c"mhgu::EquipmentEffectV1", *b"EEF1").publish(effects);
+        service::Endpoint::new(c"mhgu::EquipmentTraitV1", *b"ETR1").publish(&api.traits);
+    }
+    true
+}
+
+// EEF1 promised a weapon-only lookup. EQM1 also searches visible armor.
+#[cfg(all(target_arch = "arm", target_endian = "little"))]
+unsafe extern "C" fn weapon_effect(actor: u32, id: u32) -> super::InstanceHandle {
+    use super::{EquipmentManager, EquipmentSlot, TemplateId};
+    let Some(manager) = EquipmentManager::current() else {
+        return 0;
+    };
+    let Some(view) = (unsafe { manager.displayed(actor, EquipmentSlot::Weapon) }) else {
+        return 0;
+    };
+    view.target()
+        .and_then(|target| manager.effects().resolve_for_target(target, TemplateId(id)))
+        .unwrap_or(0)
 }
 
 /// On the GU game thread, resolve equipment once and reuse it for every binding.

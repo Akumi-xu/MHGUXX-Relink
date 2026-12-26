@@ -448,16 +448,13 @@ RoomPassword =       ; необязательно: пароль для комн�
 
 ### Runtime Mods (RM API: Lua / WASM / native)
 
-Besides romfs/Forge mods, this port ships **Runtime Mods**: LuaJIT/Lua 5.4 (`kind = lua`), WASM (`kind = wasm`) and native ABI v17
-(`kind = native`; 30 independent exports) mods under `mods\<id>\` with `mod.ini`, providing `rm.*` hooks/events/guest memory/patches/F1 pages/
-HUD/input/network/save/data/content catalog/global instances/audio, and the declarative `mhgu.*` layer (weapon/style/arts/commands/on_damage/
-on_settle/icons/obtain/items/equipment/traits/monsters/quests/maps/recipes). Real evidence: run107/108 (save obtain), run122/130/137 (hit
-settlement + hunter swing), run139/140 (guild-card icon), run148 (commands), run151 (rebuilt 15.arc ROMFS overlay). Full details:
+Поместите доверенный мод вместе с `mod.ini` в `runtime_mods/<id>/` и перезапустите игру. Lua, нативные модули и WASM используют встроенный реестр Relink. Файл `mhgu-sdk.nro` не обязателен, но его можно оставить вместе со старыми плагинами. Перед совместным запуском сделайте копию всей папки сохранений и убедитесь, что в каждой таблице идентификаторы уникальны.
+
+[Список возможностей (на английском)](README.en.md#runtime-mods-rm-api-lua--wasm--native): оружие, стили, охотничьи приёмы, снаряжение, кузница, монстры, награды, задания и карты. По умолчанию новые приёмы работают только в одиночной игре. `sync` показывает другим игрокам анимации, но не синхронизирует всё состояние боя.
+
 [docs/RUNTIME-MODS-API.md](docs/RUNTIME-MODS-API.md), [docs/RUNTIME-MODS-GUIDE.md](docs/RUNTIME-MODS-GUIDE.md),
 [docs/RUNTIME-MODS-STATUS.md](docs/RUNTIME-MODS-STATUS.md), [docs/RUNTIME-MODS-ROADMAP.md](docs/RUNTIME-MODS-ROADMAP.md),
-[docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md), [docs/RELEASE-P2-PREVIEW.md](docs/RELEASE-P2-PREVIEW.md), [docs/P2-HELP-WANTED.md](docs/P2-HELP-WANTED.md). (RM docs are currently written in Chinese; identifiers and code
-are English.) Limits: native style/arts tables and style list, native shop/forge/upgrade/derive UI, remaining icon rows and real content-table
-injection are future work; external mods are never bundled.
+[docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md), [docs/RELEASE-P2-PREVIEW.md](docs/RELEASE-P2-PREVIEW.md), [docs/P2-HELP-WANTED.md](docs/P2-HELP-WANTED.md).
 
 ### Для авторов модов
 

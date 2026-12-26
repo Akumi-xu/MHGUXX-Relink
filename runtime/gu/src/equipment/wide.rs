@@ -173,7 +173,7 @@ pub(super) fn register(w: ParsedNativeWeapon) -> Result<u16, i32> {
     let b = w.base;
     let id = EquipmentId::new(b.index).ok_or(2)?;
     let desc = tables::weapon_table(b.kind).ok_or(2)?;
-    if inventory::is_equipment_registered(b.index) {
+    if inventory::is_equipment_registered(b.index) || super::scanner::pending_id(b.index) {
         return Err(1);
     }
     if !w.auto_model_id

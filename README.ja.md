@@ -478,16 +478,13 @@ MOD をインストールするには、MOD のフォルダーを `mods\` に置
 
 ### Runtime Mods (RM API: Lua / WASM / native)
 
-Besides romfs/Forge mods, this port ships **Runtime Mods**: LuaJIT/Lua 5.4 (`kind = lua`), WASM (`kind = wasm`) and native ABI v17
-(`kind = native`; 30 independent exports) mods under `mods\<id>\` with `mod.ini`, providing `rm.*` hooks/events/guest memory/patches/F1 pages/
-HUD/input/network/save/data/content catalog/global instances/audio, and the declarative `mhgu.*` layer (weapon/style/arts/commands/on_damage/
-on_settle/icons/obtain/items/equipment/traits/monsters/quests/maps/recipes). Real evidence: run107/108 (save obtain), run122/130/137 (hit
-settlement + hunter swing), run139/140 (guild-card icon), run148 (commands), run151 (rebuilt 15.arc ROMFS overlay). Full details:
+信頼できる MOD を `mod.ini` と一緒に `runtime_mods/<id>/` に入れ、ゲームを再起動してください。Lua・ネイティブ・WASM は共通の Relink 内蔵登録機能を使います。`mhgu-sdk.nro` は不要ですが、旧プラグインと一緒に残しても構いません。併用する前にセーブフォルダー全体をバックアップし、同じテーブル内で ID が重複しないようにしてください。
+
+[機能一覧（英語）](README.en.md#runtime-mods-rm-api-lua--wasm--native)：武器、狩猟スタイル、狩技、装備、加工屋、モンスター、報酬、クエスト、マップなど。カスタムアクションは既定ではオフライン専用です。`sync` で他のプレイヤーに動作を表示できますが、戦闘状態全体は同期しません。
+
 [docs/RUNTIME-MODS-API.md](docs/RUNTIME-MODS-API.md), [docs/RUNTIME-MODS-GUIDE.md](docs/RUNTIME-MODS-GUIDE.md),
 [docs/RUNTIME-MODS-STATUS.md](docs/RUNTIME-MODS-STATUS.md), [docs/RUNTIME-MODS-ROADMAP.md](docs/RUNTIME-MODS-ROADMAP.md),
-[docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md), [docs/RELEASE-P2-PREVIEW.md](docs/RELEASE-P2-PREVIEW.md), [docs/P2-HELP-WANTED.md](docs/P2-HELP-WANTED.md). (RM docs are currently written in Chinese; identifiers and code
-are English.) Limits: native style/arts tables and style list, native shop/forge/upgrade/derive UI, remaining icon rows and real content-table
-injection are future work; external mods are never bundled.
+[docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md), [docs/RELEASE-P2-PREVIEW.md](docs/RELEASE-P2-PREVIEW.md), [docs/P2-HELP-WANTED.md](docs/P2-HELP-WANTED.md).
 
 ### MOD 作者の方へ
 

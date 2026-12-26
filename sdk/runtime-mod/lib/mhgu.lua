@@ -220,7 +220,7 @@ local STYLE_FIELDS = {
     name = true, description = true, manual = true, base = true, apply = true, kinds = true, weapons = true,
     art_slots = true, arts = true, gauge = true, commands = true, on_frame = true, on_hit = true, on_equip = true,
     on_unequip = true, rules = true, notes = true, locale = true, custom = true, controller = true, controller_input = true, label = true, style_id = true,
-    moves = true, hunter_arts = true, motion_banks = true,
+    moves = true, hunter_arts = true, motion_banks = true, sync = true,
     on_damage = true, on_settle = true,
 }
 local WEAPON_FIELDS = {
@@ -325,8 +325,8 @@ local function validate_style(entry)
             end
         elseif def.controller_input ~= nil then perr("%s: controller_input requires registered", entry.id) end
     elseif def.controller or def.controller_input then perr("%s: controller requires custom=true", entry.id)
-    elseif def.moves ~= nil or def.hunter_arts ~= nil or def.motion_banks ~= nil then
-        perr("%s: moves, hunter_arts and motion_banks require custom=true", entry.id)
+    elseif def.moves ~= nil or def.hunter_arts ~= nil or def.motion_banks ~= nil or def.sync ~= nil then
+        perr("%s: moves, hunter_arts, motion_banks and sync require custom=true", entry.id)
     end
     if def.style_id ~= nil then
         if not is_num(def.style_id) or def.style_id < 10 or def.style_id > 65535 then
@@ -985,7 +985,10 @@ local function json_str(s)
 end
 -- Strict encoder for the native content batch; no functions, sparse/mixed arrays or raw JSON fragments.
 local function native_json(value, depth)
-    if is_num(value) and value == math.floor(value) and math.abs(value) <= 4294967295 then return string.format("%.0f", value) end
+    if is_num(value) and math.abs(value) <= 4294967295 then
+        if value == math.floor(value) then return string.format("%.0f", value) end
+        return (string.format("%.17g", value):gsub(",", "."))
+    end
     if type(value) == "boolean" then return tostring(value) end
     if type(value) == "string" and not value:find("%z") then return json_str(value) end
     assert(is_table(value) and depth < 16, "invalid native value or table depth")
@@ -1000,6 +1003,13 @@ local function native_json(value, depth)
     table.sort(keys)
     for _, k in ipairs(keys) do out[#out+1] = json_str(k) .. ":" .. native_json(value[k], depth+1) end
     return "{" .. table.concat(out, ",") .. "}"
+end
+
+-- Supply the same typed rows as Native/WASM alongside the higher-level helpers.
+local extra_rows = {}
+function M.native_rows(rows)
+    assert(not finalized and is_table(rows), "expected native rows before finalize")
+    extra_rows[#extra_rows+1] = rows
 end
 
 local function native_batch()
@@ -1039,6 +1049,7 @@ local function native_batch()
                 name=text(d.name), details=text(d.description) or "", controller=d.controller,
                 art_slots=integer(d.art_slots,0,3,"art_slots"), arts=d.arts,
                 moves=d.moves ~= nil and array(d.moves,"moves") or nil,
+                sync=d.sync ~= nil and integer(d.sync,1,3,"sync") or nil,
                 hunter_arts=d.hunter_arts ~= nil and array(d.hunter_arts,"hunter_arts") or nil,
                 motion_banks=d.motion_banks ~= nil and array(d.motion_banks,"motion_banks") or nil})
         end
@@ -1059,8 +1070,9 @@ local function native_batch()
             elseif e.kind == "quest" then integer(row.quest_id,10000000,4294967295,"quest_id")
             elseif e.kind == "map" then integer(row.id,28,99,"map id"); integer(row.areas,1,13,"map areas")
             elseif e.kind == "monster" then
-                integer(row.id,1,4095,"variant"); integer(row.template,1,4095,"template")
-                assert(row.id%256 ~= 0 and row.template%256 ~= 0, "invalid species base")
+                integer(row.id,1,4095,"species")
+                if row.template ~= nil then integer(row.template,1,4095,"template") end
+                assert(row.id%256 ~= 0 and (not row.template or row.template%256 ~= 0), "invalid species base")
             end
             push(tables[e.kind], row)
         end
@@ -1139,6 +1151,16 @@ local function native_batch()
         if e.kind == "recipe" and d.native then
             assert(d.native == true, "expected native=true on recipe")
             recipe(weapons[d.target],d.kind,d)
+        end
+    end
+    for _, rows in ipairs(extra_rows) do
+        for key, list in pairs(rows) do
+            if key == "amulets" or key == "effect_presets" or key == "trait_presets" then
+                assert(not batch[key] and is_table(list), "invalid or duplicate native " .. key)
+                batch[key] = list
+            else
+                for _, row in ipairs(array(list, key)) do push(key, row) end
+            end
         end
     end
     if next(batch) then

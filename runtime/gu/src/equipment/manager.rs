@@ -34,7 +34,7 @@ pub(super) fn queue(target: EquipmentTarget, effects: Vec<Binding>, traits: Vec<
     TRAITS.queue(traits.into_iter().map(|b| (target, b)));
 }
 
-pub(super) fn flush_pending() {
+pub(crate) fn flush_pending() {
     EFFECTS.flush_pending();
     TRAITS.flush_pending();
 }

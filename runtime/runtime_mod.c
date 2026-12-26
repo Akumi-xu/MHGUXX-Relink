@@ -222,7 +222,6 @@ typedef struct { uint32_t id; RmMod *owner; uint8_t kind; uint16_t content_id; u
 
 struct RmHost {
     int initialized;
-    int legacy_content;
     int active;
     int shutting_down;
     char dir[PATH_MAX];
@@ -5556,11 +5555,6 @@ int runtime_mods_romfs_layers(const char **out, int max) {
     return n;
 }
 
-void runtime_mods_legacy_content(void) {
-    runtime_mods_scan(RM_AUTO_ENABLE);
-    H->legacy_content = 1;
-}
-
 int runtime_mods_content_pending(void) {
     for (int i = 0; i < H->nmods; ++i) {
         RmMod *m = H->mods[i];
@@ -5570,7 +5564,6 @@ int runtime_mods_content_pending(void) {
 }
 
 int rm_host_register_content(RmMod *m, const char *json, size_t len) {
-    if (H->legacy_content) { set_error("register_content: disable the legacy mhgu-sdk.nro first"); return -1; }
     if (!m || m->active || m->failed || m->content_batch || H->shutting_down) {
         set_error("register_content: one batch during mod init only"); return -1;
     }

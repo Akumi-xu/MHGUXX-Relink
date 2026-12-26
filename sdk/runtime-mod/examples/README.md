@@ -24,7 +24,7 @@
 
 ## 原生内容示例（三选一）
 
-需要支持 [API §5.3.8](../../../docs/RUNTIME-MODS-API.md) 的 Relink 宿主。旧示例目录名保留，三端均由内置后端注册，不使用 Forge。先停用 `mhgu-sdk.nro`，使用存档副本，启动后确认 `[rm] register_content <id>: registered (rc=0)`。Lua 版复制 `forge-bridge` 到 `runtime_mods/`，再把 SDK `lib/` 的 `registry.lua`、`content.lua`、`mhgu.lua` 复制到 `forge-bridge/lib/`。
+需要支持 [API §5.3.8](../../../docs/RUNTIME-MODS-API.md) 的 Relink 宿主。旧示例目录名保留，三端均由内置后端注册，不使用 Forge。可保留 `mhgu-sdk.nro` 和旧内容插件，但必须避让同一张表的 ID。三个示例内容相同，只启用其中一个。使用存档副本，启动后确认 `[rm] register_content <id>: registered (rc=0)`。Lua 版复制 `forge-bridge` 到 `runtime_mods/`，再把 SDK `lib/` 的 `registry.lua`、`content.lua`、`mhgu.lua` 复制到 `forge-bridge/lib/`。
 
 另两版无需 Lua。从 Relink 根目录任选一条命令：
 
@@ -48,4 +48,4 @@ clang --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--
 2. 工房 →「装备强化」→ Workshop Branch →「战灰」，选 **Anchor Cut** 并确认。再选「质变」→「魔力」：攻击从 110 变为 105，两孔变为零孔，命中和适用的炼金狩技积累 ×1.2。孔位不足会退珠，请先留出道具箱空间。
 3. 装备这把武器和 **Cross Grip**，离线拔刀站定按 **ZR**。Anchor Cut 配置耗耐 90，第 23 帧开始判定，动作值 105，不消耗 Twin Arc 的狩技槽。回工房可分别卸下战灰和解除质变。
 
-示例使用游戏已有动作片段，不附 HTS；自制 LMT、挥击补判和连段字段见 [API §5.3.8](../../../docs/RUNTIME-MODS-API.md)。只在备份上试用，切换版本前备份整个存档目录，旧版可能拒绝 `custom_arts` 或 V3 武器参数。
+示例使用游戏已有动作片段，不附 HTS；自制 LMT、挥击补判、空中连段、弹道、SP 与 `sync` 字段见 [API §5.3.8](../../../docs/RUNTIME-MODS-API.md)。只在备份上试用，切换版本前备份整个存档目录，旧版可能拒绝 `custom_arts` 或 V3 武器参数。

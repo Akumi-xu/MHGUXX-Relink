@@ -99,11 +99,12 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 - **平台**：Windows / Linux / Android / HarmonyOS 手机（`PLATFORM=ohos`, arm64）与 HarmonyOS PC（`PLATFORM=ohos-x86_64`, 2in1 窗口+键鼠）；
   Windows CI（`windows-runtime`）构建通过；Android native 加载由贡献者真机验证（PR #16）；OHOS 真机验证记录见 `PORT-OHOS-MIGRATION.md`。
 - **Relink 内置注册后端**（[API §5.3.8](RUNTIME-MODS-API.md)）：Lua、Native、WASM 各自提交同一协议；高编号武器交易、私有图标、
-  道具/防具/怪物变种/任务/地图、`custom=true` 控制器与原生狩技菜单不依赖 Forge 或 SDK NRO。角色扩展使用独立文件，不迁移旧 SDK 存档。
-- **本地验证**：Windows 测试宿主 LuaJIT 和 Lua 5.4 各 1059 checks / 0 failures（含 DLL、WAMR）。Relink 解释器和 JIT 已用模拟游戏环境测试启动、拒绝与回滚；
-  三端批次通过 GU 1.4.0 离线回放，未加载 NRO。导出检查清单 36 项，v17 布局不变。`test-audio-pack` 57 checks 及 MCA/DSP 混音、Opus 编解码两项测试通过。
+  独立武器类别、道具、防具、护石和预设、物种与奖励、任务、地图、资源预载、风格和狩技无需 Forge 或 SDK NRO。
+- **旧 SDK 共存**：可保留 `mhgu-sdk.nro` 及其内容插件。混用时旧 ABI 与新版注册共用表，须避让 ID。仅在当前槽没有新版扩展档时只读加载旧档；不合并、不回写旧档，切换前备份整个存档目录。
+- **本地验证**：Windows 测试宿主 LuaJIT 和 Lua 5.4 各 1101 checks / 0 failures（含 DLL、WAMR）。Relink 解释器和 JIT 已用模拟游戏环境测试启动、拒绝与回滚；
+  三端分别通过 GU 1.4.0 独立与混用回放，含旧 JSON、双向 ID 冲突、真实 `frontier_maps.nro` 回调与新版地图共存。导出检查清单 36 项，v17 布局不变。`test-audio-pack` 57 checks 及 MCA/DSP 混音、Opus 编解码两项测试通过。
 - **仍需实机**：狩技/换装菜单、交易和图标逐屏显示与恢复、存档往返、真实任务和场景、新编码 Opus 与游戏内 15.arc 语音。
-  run171/172 仅验证已有格式 BGM 覆盖。动作/模型/AI 等内容资源和联机同步不由注册接口生成；Windows/Android/OHOS 由项目方或贡献者验收。
+  run171/172 仅验证已有格式 BGM 覆盖。动作/模型/AI 等资源由作者提供，联机收发仅做本地包回放；Windows/Android/OHOS 由项目方或贡献者验收。
 
 ## 7. 文档维护规则
 

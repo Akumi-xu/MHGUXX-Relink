@@ -208,3 +208,26 @@ pub(crate) fn prepare(raw_list: Vec<JsonQuest>) -> Result<Vec<ParsedQuest>, Stri
     }
     Ok(out)
 }
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ManifestRoot {
+    List(Vec<JsonQuest>),
+    Wrapper(JsonQuestWrapper),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JsonQuestWrapper {
+    quests: Vec<JsonQuest>,
+}
+
+pub fn parse_manifest_bytes(bytes: &[u8]) -> Result<Vec<ParsedQuest>, String> {
+    let root: ManifestRoot =
+        serde_json::from_slice(bytes).map_err(|e| format!("invalid quest JSON: {e}"))?;
+    let raw_list = match root {
+        ManifestRoot::List(list) => list,
+        ManifestRoot::Wrapper(w) => w.quests,
+    };
+    prepare(raw_list)
+}

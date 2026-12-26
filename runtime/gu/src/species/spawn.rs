@@ -21,6 +21,11 @@ pub(super) struct SpeciesActor {
 }
 
 impl SpeciesActor {
+    /// The cloned table belongs to this DTI for its entire lifetime.
+    pub(super) fn actor_table(&self) -> *mut u32 {
+        self.descriptor.actor_table as *mut u32
+    }
+
     /// Register a DTI and vtable wrapper for `kind`.
     /// `native_actor_row == None` uses GU's common large-monster base (`uFestaEnemy`);
     /// `Some(row)` inherits the retail GU actor class at dense row `row`.
@@ -131,6 +136,9 @@ unsafe extern "C" fn get_dti(actor: *const *const u32) -> *const Descriptor {
 }
 
 unsafe extern "C" fn emc_query(actor: *const *const u32, selector: u32) -> i32 {
+    if let Some(value) = crate::monster::dispatch_emc_query(actor as u32, selector) {
+        return value;
+    }
     let desc = unsafe { &*get_dti(actor) };
     let parent_fn: unsafe extern "C" fn(*const *const u32, u32) -> i32 =
         unsafe { core::mem::transmute(*((desc.parent_actor_table as *const u32).add(133))) };

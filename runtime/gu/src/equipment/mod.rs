@@ -22,6 +22,7 @@ pub(crate) mod traits;
 mod model;
 pub(crate) use model::WeaponResources;
 pub(crate) mod manager;
+pub(crate) mod scanner;
 pub(crate) mod wide;
 mod tables;
 pub(crate) mod text;
@@ -36,6 +37,7 @@ mod runtime {
             self, ArmorModelOverride, WeaponModelOverride, check_path_valid,
             mark_extensions_active, register_armor_model_override, register_weapon_model_override,
         },
+        scanner,
         tables::{
             AMULET_DATA_FNS, AMULET_SKILL_FNS, AMULET_SLOT_FNS, ARMOR_BUILD_FNS,
             ARMOR_CREATE_FNS, ARMOR_PROCESS_FNS, ARMOR_SERIES_FNS, ARMOR_SHOP_FNS, ARMOR_SHOP_SLOT,
@@ -1771,6 +1773,18 @@ mod runtime {
         );
         super::manager::install(&SERVICE);
         install!(base, s_equip_data_init);
+    }
+
+    pub(crate) fn scan_romfs() {
+        scanner::scan_romfs();
+    }
+
+    pub(crate) fn on_custom_weapon_registered(id: gu_bindings::weapon::WeaponId) {
+        scanner::on_custom_weapon_registered(id);
+    }
+
+    pub(crate) fn on_equipment_registered(id: gu_bindings::weapon::WeaponId) {
+        scanner::on_equipment_registered(id);
     }
 
     pub(crate) fn resolve_resource(key: u32) -> Option<u32> {

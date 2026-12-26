@@ -3,7 +3,7 @@ SECTIONS {
     . = 0xf8100000;
     .header : {
         LONG(0x31475552) LONG(gu_start) LONG(gu_apply) LONG(end)
-        LONG(text_end) LONG(DEFINED(gu_test_get) ? gu_test_get : 0)
+        LONG(text_end) LONG(DEFINED(gu_test_get) ? gu_test_get : 0) LONG(gu_compat)
     }
     .text : { *(.text .text.*) }
     text_end = .;

@@ -14,8 +14,7 @@ use gu_bindings::{
     },
 };
 
-static PROVIDERS: Shared<BTreeMap<u16, &'static CustomizationProvider>> =
-    Shared::new(BTreeMap::new());
+static PROVIDERS: Shared<BTreeMap<u16, CustomizationProvider>> = Shared::new(BTreeMap::new());
 
 unsafe extern "C" fn bind(weapon_id: u16, provider: *const CustomizationProvider) -> u32 {
     if !on_game_thread() || provider.is_null() {
@@ -27,7 +26,7 @@ unsafe extern "C" fn bind(weapon_id: u16, provider: *const CustomizationProvider
     if !inventory::is_weapon_type_registered(id) {
         return 1;
     }
-    let provider = unsafe { &*provider };
+    let provider = unsafe { *provider };
     PROVIDERS.with(|map| match map.entry(weapon_id) {
         alloc::collections::btree_map::Entry::Vacant(slot) => {
             slot.insert(provider);
@@ -80,7 +79,7 @@ unsafe extern "C" fn params_for_instance(instance_id: u32, out: *mut CustomParam
     true
 }
 
-fn provider_for(w: records::DisplayEquipment) -> Option<&'static CustomizationProvider> {
+fn provider_for(w: records::DisplayEquipment) -> Option<CustomizationProvider> {
     if w.definition.native.is_some() {
         return None;
     }
@@ -185,7 +184,15 @@ pub(crate) fn panel_info(w: records::DisplayEquipment) -> Option<PanelInfo> {
     let f = provider_for(w)?.panel?;
     let params = w.custom_bytes();
     let mut info = PanelInfo::EMPTY;
-    unsafe { f(w.definition.equipment.id.get(), w.upgrade, &params, &mut info) }.then_some(info)
+    unsafe {
+        f(
+            w.definition.equipment.id.get(),
+            w.upgrade,
+            &params,
+            &mut info,
+        )
+    }
+    .then_some(info)
 }
 
 pub(crate) fn options(w: records::DisplayEquipment) -> Vec<CustomizationOption> {
@@ -214,11 +221,45 @@ pub(crate) fn has_options(w: records::DisplayEquipment) -> bool {
     !options(w).is_empty()
 }
 
+// WCM1 predates the third callback. Never read past its two-word descriptor.
+#[repr(C)]
+struct ProviderV1 {
+    panel: Option<gu_bindings::weapon::customization::PanelFn>,
+    list_options: Option<gu_bindings::weapon::customization::ListOptionsFn>,
+}
+unsafe extern "C" fn bind_v1(weapon_id: u16, raw: *const CustomizationProvider) -> u32 {
+    let Some(old) = (unsafe { raw.cast::<ProviderV1>().as_ref() }) else {
+        return 1;
+    };
+    unsafe {
+        bind(
+            weapon_id,
+            &CustomizationProvider {
+                panel: old.panel,
+                list_options: old.list_options,
+                resolve_stats: None,
+            },
+        )
+    }
+}
+
 pub(super) fn install() {
     static API: Service = Service {
         bind,
         params_for_actor,
         params_for_instance,
     };
-    unsafe { publish(&API) };
+    static V1: Service = Service {
+        bind: bind_v1,
+        params_for_actor,
+        params_for_instance,
+    };
+    unsafe {
+        publish(&API);
+        gu_bindings::service::publish(
+            c"mhgu::WeaponCustomizationV1",
+            u32::from_le_bytes(*b"WCM1"),
+            &V1,
+        );
+    }
 }

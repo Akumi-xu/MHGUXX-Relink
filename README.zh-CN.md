@@ -58,7 +58,7 @@
 | **便利性改进** | 可按 A 快进无法跳过的过场动画，游戏内的 PC 设置菜单（F1 或 `Plus`+`Minus`），Discord 状态显示（Rich Presence） |
 | **延迟补偿** | 网络修复和改进的联机代码，与新世代的怪物猎人作品类似。 |
 | **自定义驱动（Android）** | 设置菜单的 Android 标签页可以用你提供的 Vulkan 驱动运行游戏（例如 Mesa Turnip 构建）：`drivers/` 文件夹、导入 `.zip`、未选择时使用系统驱动。详情见 [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
-| **模组** | 几乎所有能在模拟器上使用的模组在这里也能用。还原生支持 Forge 插件（[模组](#模组)）！并内置 **Runtime Mods**（Lua/WASM/原生 **RM API**，见[下文](#runtime-modsrm-apilua--wasm--原生模组)）。 |
+| **模组** | [Forge 插件](#模组)与 [Runtime Mods](#runtime-modsrm-apilua--wasm--原生模组)（Lua、Native、WASM）可以共存。Relink 内置注册后端支持自定义武器、风格、狩技、怪物、任务和地图。 |
 | **金手指** | 几乎所有模拟器金手指在这里也能用。参见（[金手指](#金手指)）。 |
 
 **如需 AMD FSR 4 支持，请使用这个模块：https://github.com/Huss3A/mhguxx-relink-fsr4-module**
@@ -346,30 +346,50 @@ RoomPassword =       ; optional: a password for the room
 本移植版内置 **Runtime Mods**：与上面的 romfs/Forge 模组并存，可以直接在游戏运行时用 Lua/WASM/原生代码挂钩子、注册武器/风格/图标/内容、加 HUD/面板/设置页、读写存档与模组数据、联机、调用客机函数。模组放在 `runtime_mods\<id>\`，一个 `mod.ini` + 入口文件；三后端：
 
 - `kind = lua`：LuaJIT（Linux 默认）或 Lua 5.4（Windows/Android 默认）带完整 stdlib；
-- `kind = wasm`：WAMR Fast-JIT/AOT/interp（`wasm = mod.wasm`，Linux/Windows/Android）；
+- `kind = wasm`：WAMR（`wasm = mod.wasm`），Linux 默认 Fast-JIT，Windows 和 Android 使用解释器或 AOT；
 - `kind = native`：ABI **v17**（`.so`/`.dll`，Linux/Windows；Android 由 PR #16 支持应用内部暂存加载；OHOS 暂禁用），提供 36 项独立导出（内容/实例/native 接口发现与 arena/场景特效与图集/UI/Forge/输入等）。
 
-Lua、Native 和 WASM 共用 **Relink 内置注册后端**。无需 Forge 或 `mhgu-sdk.nro`；已装旧 SDK 请先停用，在存档副本上测试。见 [API §5.3.8](docs/RUNTIME-MODS-API.md) 和 [三端示例](sdk/runtime-mod/examples/README.md)。
+**Lua、Native 和 WASM 共用 Relink 内置注册后端**，新版无需 Forge 或 `mhgu-sdk.nro`。旧 SDK 和内容插件可以保留在原处，新模组放进 `runtime_mods/<id>/`，重启生效。混用时两套接口写入同一套游戏表，同表 ID 冲突时拒绝后注册的内容。**切换前请备份整个存档目录。**
 
-最小 Lua 示例（`runtime_mods\hello\mod.ini` 写 `id = hello`、`kind = lua`、`api = 1`、`game = 1.4.0`、`lua = main.lua`；`main.lua` 如下；声明式注册需先把 `sdk\runtime-mod\lib\*.lua` 复制到 `runtime_mods\hello\lib\`）：
+| 功能 | GU 1.4.0 支持的内容 |
+| --- | --- |
+| 武器、风格与狩技 | 注册武器及独立武器类别、风格、道具、防具和狩技。自定义狩技可选装，各槽独立蓄力和消耗。 |
+| 怪物与奖励 | 注册原版变种或独立物种，加载怪物行为文件，配置捕获和部位破坏的掉落奖励。异常状态规则通过兼容服务接入。 |
+| 交易、任务与地图 | 商店购买、工房生产、装备强化与派生；注册任务、多语言地图和私有图标。 |
+| 装备定制 | 设置护石等级、技能池、孔位概率和装备效果/特性预设。预设需要对应模板。部分高编号近战武器支持 14 种质变和 ZR 战灰。 |
+| 存档、资源与场景交互 | 按角色管理扩展存档，任务开始时预加载 ARC、MOD、TEX、LMT，按物种指定战斗 BGM。插件可通过兼容服务添加动态采集点、可站立的平台和猎人搬运交互。 |
+| 自定义招式与 SP 狩技 | `moves` 定义按键起手、命中、地面与空中派生、落地接续和远程弹道；支持耗耐、转向和挥击补判。`hunter_arts` 可选用原版 SP 效果模板。 |
+| 联机动作回放 | 自定义招式默认离线。双方使用相同风格包并设置相同的 `sync` 版本时，可在同区回放动作。远端不重复结算伤害、消耗耐力或发射弹丸，**不做完整战斗状态同步**。 |
 
-```lua
-rm.log("info", "hello from Runtime Mods")
-local mhgu = assert(load(rm.asset_read("lib/mhgu.lua")))()
-mhgu.style("demo:style", { base = "valor", kinds = { "ls" }, apply = true, art_slots = 2, arts = { 100, 200 },
-  commands = { { id = "x", buttons = { "Pad X" }, handler = function(ctx) rm.log("info", "Pad X") end } },
-  on_damage = function(ctx, call) local n = rm.call_arg(call, 2); rm.call_set_arg(call, 2, n > 1 and math.floor(n / 2) or n) end })
-mhgu.weapon("demo:blade", { name = "注册测试太刀", class = "ls", base_id = 0x67, data_id = 0x7f31,
-  stats = { attack = 777, defense = 88, affinity = 25, slots = 2 }, icon = "icon",
-  style = "demo:style", obtain = { box = { level = 3 }, shop = { price = 58000 } } })
-mhgu.finalize()
+兼容服务需要内容插件提供规则或回调，不能只靠 JSON 启用。混用时，仅在该角色的新版扩展档不存在时读取旧档；后续只写新版，不合并、不回写旧档。资源文件由模组作者提供。
+
+Lua 作者也可用 [SDK](sdk/runtime-mod/README.md) 的 `mhgu.*` 声明内容。F1 → 模组 → 运行时模组可查看依赖、加载顺序、设置与冲突；`rmod_list.py` 可离线检查。项目不附带 Eden Browser、Anime Toon 等外部模组。
+
+**开始试用**：[三端示例](sdk/runtime-mod/examples/README.md#原生内容示例三选一)演示 Cross Grip、Twin Arc 和 Anchor Cut，使用相同 ID，**只启用其中一个**。启动后查找 `[rm] register_content <id>: registered (rc=0)`。字段与混用规则见 [API §5.3.8](docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)。
+
+**最小 Lua 示例**：在 `runtime_mods/hello/` 创建以下两个文件。示例只注册道具，不会直接发放到道具箱。先确认 ID `5350` 未被其他模组占用。
+
+`mod.ini`：
+
+```ini
+[mod]
+id = hello
+version = 1.0.0
+kind = lua
+api = 1
+game = 1.4.0
+lua = main.lua
 ```
 
-**当前已落地**（详见文档与证据）：`rm.*` 宿主 API（钩子/事件/客机内存/补丁/F1 设置/面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容目录/全局实例/音频/UI）；`mhgu.*` 声明式注册（武器/风格/设置/HUD/音频/`item/equipment/trait/effect/monster/quest/map/recipe` 内容 ID 与元数据、`obtain.box` 存档获取、`mhgu.give` 实例、`on_damage`/`on_settle`、`art_slots`/`arts`、`commands`、图标/模型/武器表）；真实 save 副本读档装备/入任务（run107/108）、命中结算与猎人挥砍改伤（run122/130/137）、`commands`（run148）、公会卡图标（run139/140）、真实 15.arc 构建与 overlay 冒烟（run151）；**全平台 drop-in 自动加载**（放入 `runtime_mods/` 即生效、`# off:` 停用、删除模组无需改 TXT）；**统一 Runtime Mods 面板**（模组清单/清单元数据/依赖实时状态/加载顺序/全部 mod 设置汇总）、`rmod_list.py` 清单与依赖工具。
+`main.lua`：
 
-**自定义招式与狩技**：Lua、Native、WASM 共用 Relink 内置注册器，不需要 Forge 或 SDK NRO。用 `moves` 定义起手、动作片段、命中和派生，用 `hunter_arts` 定义可选装、独立蓄力的狩技。高编号近战武器可用 `smithy` 配置 14 种质变和 ZR 战灰，招式支持耗耐、转向和可选挥击补判。自定义动作仅支持本地离线地面近战，见 [Cross Grip / Twin Arc / Anchor Cut 示例](sdk/runtime-mod/examples/README.md)。
+```lua
+assert(rm.register_content([[
+  {"items":[{"id":5350,"name":"Workshop Token","description":"A crafting sample."}]}
+]]))
+```
 
-**验证边界**：内置注册的风格和狩技菜单、动作切换和判定构造、狩技蓄力和消耗、购买/生产/强化/派生、装备图标槽、道具/防具/变种/任务/地图登记已通过 GU 1.4.0 离线回放。MCA/DSP 混音和 Opus 编解码已做隔离测试。仍需客户端逐屏、语音播放与存档验证（run171/172 只验证 BGM 覆盖）。接口不生成资源或联机同步；外部模组（Eden Browser、Anime Toon）不打包、不内置、不自动启用。
+**验证范围**：GU 1.4.0 离线回放覆盖三端注册、旧插件共存、装备交易与图标槽、存档读写、招式、弹道和 SP 狩技。联机只测试了本地数据包回放。完整客户端的菜单显示、实际战斗、存档往返与多人联机仍需实测。run171/172 验证的是 BGM 覆盖，不代表自定义语音已验证。参见[离线回放测试](tests/gu_content_replay.py)。
 
 文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · [分层架构](docs/RUNTIME-MODS-ARCHITECTURE.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 

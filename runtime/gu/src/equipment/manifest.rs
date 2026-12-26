@@ -1,12 +1,16 @@
 //! Typed GU equipment rows and validation for the Relink content batch.
 
 use super::schema::{Binding, BindingRef};
-use alloc::{ffi::CString, format, string::String, vec::Vec};
+use alloc::{collections::BTreeMap, ffi::CString, format, string::String, vec::Vec};
 use gu_bindings::{
+    amulet::{
+        AMULET_SKILL_POOLS, AMULET_SLOT_POOLS, AmuletSkillEntry, AmuletSlotEntry,
+        NATIVE_AMULET_TIER_COUNT,
+    },
     armor::{ArmorPart, NATIVE_ARMOR_MODEL_LIMIT, NATIVE_ARMOR_SERIES_COUNT},
     stage::LANGUAGE_SLOTS,
     weapon::{
-        EquipmentId, WeaponKind,
+        Element, EquipmentId, EquipmentLevel, WeaponEquipment, WeaponId, WeaponKind,
         native::{
             MAX_NATIVE_WEAPON_INDEX, NativePlayerWeaponListEntry, NativeShopEntry,
             NativeWeaponBase, NativeWeaponCreate, NativeWeaponLevel, NativeWeaponProcess,
@@ -17,6 +21,28 @@ use gu_bindings::{
     },
 };
 use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DirHint {
+    Unified,
+    Weapon,
+    Armor,
+    Amulet,
+}
+
+/// Infer top-level equipment category from the first directory segment relative to
+/// `nativeNX/table/equipment/` (`weapon/...` -> `Weapon`, `armor/...` -> `Armor`,
+/// `amulet/...` -> `Amulet`, otherwise `Unified`). Subdirectory names never infer
+/// weapon type IDs (`weapon` JSON field) or armor part numbers (`part` JSON field).
+pub(crate) fn infer_dir_hint(relative_path: &str) -> DirHint {
+    let normalized = relative_path.replace('\\', "/");
+    match normalized.split('/').find(|s| !s.is_empty()) {
+        Some("weapon") => DirHint::Weapon,
+        Some("armor") => DirHint::Armor,
+        Some("amulet") | Some("amulets") => DirHint::Amulet,
+        _ => DirHint::Unified,
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub(crate) struct LocalizedText {
@@ -144,6 +170,52 @@ impl GenderedPathJson {
         }
     }
 
+    fn as_weapon_str(&self) -> Result<&str, String> {
+        match self {
+            Self::Both(s) => Ok(s.as_str()),
+            Self::Split(_) => Err(String::from(
+                "Weapon archive must be a single resource path string, not { male, female }",
+            )),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecipeJson {
+    #[serde(default)]
+    pub items: [u16; 4],
+    #[serde(default)]
+    pub nums: [u8; 4],
+    #[serde(default)]
+    pub materials: Vec<[u16; 2]>,
+}
+
+impl RecipeJson {
+    fn to_recipe(&self) -> Result<Recipe, String> {
+        if !self.materials.is_empty() && (self.items != [0; 4] || self.nums != [0; 4]) {
+            return Err(String::from("Recipe cannot specify both materials and items"));
+        }
+        let mut materials = [Material::EMPTY; 4];
+        if !self.materials.is_empty() {
+            if self.materials.len() > 4 {
+                return Err(format!("Recipe has {} > 4 materials", self.materials.len()));
+            }
+            for (i, &[item, quantity]) in self.materials.iter().enumerate() {
+                materials[i] = Material { item, quantity };
+            }
+        } else if self.items != [0; 4] {
+            for (i, (&item, &num)) in self.items.iter().zip(&self.nums).enumerate() {
+                if item != 0 {
+                    materials[i] = Material {
+                        item,
+                        quantity: u16::from(num),
+                    };
+                }
+            }
+        }
+        Ok(Recipe { materials })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -394,11 +466,49 @@ pub(crate) struct NativeDerivationJson {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct ExtendedDerivationJson {
+    pub level: u16,
+    pub target: u16,
+    pub recipe: RecipeJson,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DerivationStepJson {
+    pub level: u16,
+    pub target_level: u16,
+    pub recipe: RecipeJson,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ExtendedReverseDerivationJson {
+    #[serde(default)]
+    pub steps: Vec<DerivationStepJson>,
+    #[serde(default = "default_one_u16")]
+    pub target_level: u16,
+    pub from: u16,
+    pub level: u16,
+    pub recipe: RecipeJson,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct NativeReverseDerivationJson {
     pub from: u16,
     pub level: u8,
     #[serde(default)]
     pub recipe: Option<NativeDerivationRecipeJson>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TopLevelDerivationJson {
+    pub from: u16,
+    pub level: u16,
+    pub target: u16,
+    #[serde(default)]
+    pub recipe: Option<serde_json::Value>,
 }
 
 fn merge_materials(
@@ -580,6 +690,78 @@ pub(crate) struct NativeWeaponJson {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct ExtendedLevelJson {
+    #[serde(default)]
+    pub sharpness: Option<[u16; 7]>,
+    pub attack: i16,
+    #[serde(default)]
+    pub sharpness_type: u8,
+    #[serde(default)]
+    pub sharpness_level: u8,
+    #[serde(default)]
+    pub slots: u8,
+    #[serde(default)]
+    pub defense: u8,
+    #[serde(default)]
+    pub affinity: i8,
+    #[serde(default)]
+    pub element_value: i16,
+    #[serde(default)]
+    pub element_value2: i16,
+    #[serde(default)]
+    pub upgrade_recipe: Option<RecipeJson>,
+    /// GU material category and required points, in addition to fixed materials.
+    #[serde(default)]
+    pub upgrade_points: Option<[u16; 2]>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ExtendedWeaponJson {
+    pub id: u16,
+    #[serde(default)]
+    pub limit_level: u8,
+    #[serde(default = "default_one_u8")]
+    pub rarity: u8,
+    #[serde(default)]
+    pub price: u32,
+    #[serde(default)]
+    pub price_change_level: u8,
+    #[serde(default)]
+    pub element: u8,
+    #[serde(default)]
+    pub element2: u8,
+    #[serde(default)]
+    pub special_skill: u8,
+    #[serde(default)]
+    pub sound_material: u8,
+    #[serde(default)]
+    pub sound_request: u16,
+    pub name: JsonText,
+    pub details: JsonText,
+    #[serde(default)]
+    pub archive: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub offhand_model: Option<String>,
+    #[serde(default)]
+    pub shop: Option<ShopJson>,
+    #[serde(default)]
+    pub forge_recipe: Option<RecipeJson>,
+    #[serde(default)]
+    pub derivations: Vec<ExtendedDerivationJson>,
+    #[serde(default)]
+    pub derived_from: OneOrMany<ExtendedReverseDerivationJson>,
+    pub levels: Vec<ExtendedLevelJson>,
+    #[serde(default)]
+    pub effects: Vec<EffectBindingJson>,
+    #[serde(default)]
+    pub traits: Vec<EffectBindingJson>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ArmorForgeRecipeJson {
     #[serde(default)]
     pub no: [u16; 4],
@@ -702,6 +884,62 @@ pub(crate) struct ArmorEquipmentJson {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AmuletTierJson {
+    pub id: u32,
+    #[serde(default)]
+    pub price: u32,
+    #[serde(default = "default_one_u8")]
+    pub rarity: u8,
+    pub name: JsonText,
+    pub details: JsonText,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AmuletSkillJson {
+    pub pool: u8,
+    pub skill_type: u16,
+    pub min_value: i8,
+    pub max_value: i8,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AmuletSlotJson {
+    pub pool: u8,
+    pub probs: [u8; 4],
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AmuletsSectionJson {
+    #[serde(default)]
+    pub tiers: Vec<AmuletTierJson>,
+    #[serde(default)]
+    pub skill_pools: Vec<AmuletSkillJson>,
+    #[serde(default)]
+    pub slot_pools: Vec<AmuletSlotJson>,
+}
+
+impl AmuletsSectionJson {
+    fn is_empty(&self) -> bool {
+        self.tiers.is_empty() && self.skill_pools.is_empty() && self.slot_pools.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EffectPresetJson {
+    #[serde(default)]
+    pub template: Option<String>,
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub params: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum EffectBindingJson {
     PresetName(String),
@@ -713,6 +951,29 @@ pub(crate) enum EffectBindingJson {
         #[serde(default)]
         params: Option<serde_json::Value>,
     },
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UnifiedManifestJson {
+    #[serde(default)]
+    pub weapon: Option<u16>,
+    #[serde(default)]
+    pub part: Option<u16>,
+    #[serde(default)]
+    pub archive: Option<GenderedPathJson>,
+    #[serde(default, alias = "presets")]
+    pub effect_presets: BTreeMap<String, EffectPresetJson>,
+    #[serde(default)]
+    pub trait_presets: BTreeMap<String, EffectPresetJson>,
+    #[serde(default)]
+    pub equipments: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub derivations: Vec<TopLevelDerivationJson>,
+    #[serde(default)]
+    pub armor: Vec<ArmorEquipmentJson>,
+    #[serde(default)]
+    pub amulets: AmuletsSectionJson,
 }
 
 #[derive(Clone, Debug)]
@@ -760,6 +1021,23 @@ pub(crate) struct ParsedExtendedDerivation {
     pub min_upgrade: u16,
     pub target: EquipmentId,
     pub recipe: Recipe,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ParsedExtendedWeapon {
+    pub sharpness: Vec<Option<[u16; 7]>>,
+    pub equipment: WeaponEquipment,
+    pub levels: Vec<EquipmentLevel>,
+    pub name: LocalizedText,
+    pub details: LocalizedText,
+    pub archive: Option<CString>,
+    pub model: Option<CString>,
+    pub offhand_model: Option<CString>,
+    pub shop: Option<NativeShopEntry>,
+    pub forge_recipe: Option<Recipe>,
+    pub upgrades: Vec<(u16, Recipe, Option<[u16; 2]>)>,
+    pub effects: Vec<Binding>,
+    pub traits: Vec<Binding>,
 }
 
 #[derive(Clone, Debug)]
@@ -968,9 +1246,16 @@ pub(crate) struct ParsedAmuletTier {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ParsedManifest {
+    pub effect_presets: Vec<(String, Binding)>,
+    pub trait_presets: Vec<(String, Binding)>,
     pub native_weapons: Vec<ParsedNativeWeapon>,
+    pub extended_weapons: Vec<ParsedExtendedWeapon>,
+    pub native_derivations: Vec<ParsedNativeDerivation>,
     pub extended_derivations: Vec<ParsedExtendedDerivation>,
     pub armor: Vec<ParsedArmorSeries>,
+    pub amulet_tiers: Vec<ParsedAmuletTier>,
+    pub amulet_skills: Vec<AmuletSkillEntry>,
+    pub amulet_slots: Vec<AmuletSlotEntry>,
 }
 
 const fn default_one_u8() -> u8 {
@@ -1071,6 +1356,15 @@ fn compile_effect_bindings(items: &[EffectBindingJson]) -> Result<Vec<Binding>, 
 
 fn compile_trait_bindings(items: &[EffectBindingJson]) -> Result<Vec<Binding>, String> {
     compile_binding_list(items, true)
+}
+
+fn resolve_top_level_weapon(default_weapon_raw: Option<u16>) -> Result<u16, String> {
+    let weapon_raw = default_weapon_raw
+        .ok_or_else(|| String::from("Manifest missing top-level \"weapon\" field"))?;
+    if weapon_raw == 5 || weapon_raw == 15 {
+        return Err(format!("Reserved or protected weapon type {weapon_raw}"));
+    }
+    Ok(weapon_raw)
 }
 
 // A GU level or derivation row has only one byte for its weapon number.
@@ -1524,6 +1818,273 @@ fn parse_native_weapon_entry(
     Ok(())
 }
 
+fn parse_extended_weapon_entry(
+    w: ExtendedWeaponJson,
+    weapon_raw: u16,
+    default_archive: Option<&str>,
+    out: &mut ParsedManifest,
+) -> Result<(), String> {
+    let eq_id = EquipmentId::new(w.id).ok_or_else(|| {
+        format!(
+            "Invalid extended equipment id {} (0..{} reserved for built-in GU weapons; must be >= {})",
+            w.id,
+            EquipmentId::FIRST_CUSTOM,
+            EquipmentId::FIRST_CUSTOM,
+        )
+    })?;
+    let weapon = WeaponId::new(weapon_raw).ok_or_else(|| {
+        format!(
+            "Extended equipment {} targets protected native weapon type {weapon_raw}",
+            w.id
+        )
+    })?;
+    if !(1..=11).contains(&w.rarity) {
+        return Err(format!("Invalid rarity {} on equipment {}", w.rarity, w.id));
+    }
+    if w.price > gu_bindings::weapon::trade::MAX_ZENNY {
+        return Err(format!(
+            "Invalid price {} on equipment {} (must be <= {})",
+            w.price,
+            w.id,
+            gu_bindings::weapon::trade::MAX_ZENNY
+        ));
+    }
+    if w.price_change_level == 1 {
+        return Err(format!(
+            "Invalid price_change_level 1 on equipment {} (use 0 for none or >= 2)",
+            w.id
+        ));
+    }
+    let elements = [w.element, w.element2];
+    if elements.iter().any(|&e| e > 9) {
+        return Err(format!("Invalid element on equipment {}", w.id));
+    }
+    if !(1..=255).contains(&w.levels.len()) {
+        return Err(format!("Invalid level count on equipment {}", w.id));
+    }
+    if usize::from(w.limit_level) >= w.levels.len() {
+        return Err(format!(
+            "Invalid limit_level {} on equipment {} (must be < level count {})",
+            w.limit_level,
+            w.id,
+            w.levels.len()
+        ));
+    }
+    if w.derivations.len() > gu_bindings::weapon::trade::MAX_DERIVATIONS {
+        return Err(format!(
+            "Equipment {} has {} > {} derivations",
+            w.id,
+            w.derivations.len(),
+            gu_bindings::weapon::trade::MAX_DERIVATIONS
+        ));
+    }
+    let archive_str = w.archive.as_deref().or(default_archive);
+    let model = cstr_path(&w.model)?;
+    let offhand_model = cstr_path(&w.offhand_model)?;
+    let archive = if model.is_some() || offhand_model.is_some() {
+        let a = archive_str.ok_or_else(|| {
+            format!("Equipment {} specifies a model without an archive path", w.id)
+        })?;
+        Some(cstr_path_str(a)?)
+    } else {
+        None
+    };
+    let mut levels = Vec::with_capacity(w.levels.len());
+    let mut upgrades = Vec::new();
+    for (i, lvl) in w.levels.iter().enumerate() {
+        let element_values = [lvl.element_value, lvl.element_value2];
+        if let Some(bounds) = lvl.sharpness
+            && (bounds[6] != 450 || bounds.windows(2).any(|pair| pair[0] > pair[1]))
+        {
+            return Err(format!(
+                "Invalid extended sharpness on {} at level {}",
+                w.id,
+                i + 1
+            ));
+        }
+        if lvl.attack < 0
+            || lvl.sharpness_type >= 164
+            || lvl.sharpness_level > 12
+            || lvl.slots > 3
+            || !(-100..=100).contains(&lvl.affinity)
+            || element_values
+                .iter()
+                .zip(elements)
+                .any(|(&v, kind)| v < 0 || (kind == 0 && v != 0))
+        {
+            return Err(format!("Invalid level {i} on equipment {}", w.id));
+        }
+        levels.push(EquipmentLevel {
+            attack: lvl.attack,
+            element_values,
+            defense: lvl.defense,
+            affinity: lvl.affinity,
+            slots: lvl.slots,
+            sharpness_type: lvl.sharpness_type,
+            sharpness_level: lvl.sharpness_level,
+        });
+        if let Some(ref rec) = lvl.upgrade_recipe {
+            if i + 1 == w.levels.len() {
+                return Err(format!(
+                    "Equipment {} cannot define upgrade_recipe on the final level {}",
+                    w.id,
+                    i + 1
+                ));
+            }
+            let recipe = rec.to_recipe()?;
+            if let Some([category, points]) = lvl.upgrade_points
+                && (!(1..=337).contains(&category)
+                    || !(1..=255).contains(&points)
+                    || recipe.materials[3].item != 0)
+            {
+                return Err(format!(
+                    "Invalid upgrade points on equipment {} Lv.{}",
+                    w.id,
+                    i + 1
+                ));
+            }
+            upgrades.push((i as u16, recipe, lvl.upgrade_points));
+        } else if lvl.upgrade_points.is_some() {
+            return Err(format!(
+                "Missing upgrade_recipe on equipment {} Lv.{}",
+                w.id,
+                i + 1
+            ));
+        }
+    }
+    let mut seen_targets = Vec::with_capacity(w.derivations.len());
+    for d in &w.derivations {
+        if d.level == 0 || usize::from(d.level) > levels.len() {
+            return Err(format!(
+                "Invalid derivation level {} on equipment {}",
+                d.level, w.id
+            ));
+        }
+        let target = EquipmentId::new(d.target).ok_or_else(|| {
+            format!(
+                "Invalid derivation target {} on equipment {} (0..{} reserved for built-in GU weapons)",
+                d.target,
+                w.id,
+                EquipmentId::FIRST_CUSTOM,
+            )
+        })?;
+        if target == eq_id {
+            return Err(format!("Equipment {} cannot derive into itself", w.id));
+        }
+        if seen_targets.contains(&target) {
+            return Err(format!(
+                "Duplicate derivation target {} on equipment {}",
+                d.target, w.id
+            ));
+        }
+        seen_targets.push(target);
+        out.extended_derivations.push(ParsedExtendedDerivation {
+            steps: Vec::new(),
+            target_upgrade: 0,
+            weapon: weapon.get(),
+            from: eq_id,
+            min_upgrade: d.level - 1,
+            target,
+            recipe: d.recipe.to_recipe()?,
+        });
+    }
+    let rev_slice = w.derived_from.as_slice();
+    let mut seen_from = Vec::with_capacity(rev_slice.len());
+    for r in rev_slice {
+        if r.level == 0 {
+            return Err(format!(
+                "Invalid reverse derivation level {} on equipment {}",
+                r.level, w.id
+            ));
+        }
+        let from = EquipmentId::new(r.from).ok_or_else(|| {
+            format!(
+                "Invalid reverse derivation source {} on equipment {} (0..{} reserved for built-in GU weapons)",
+                r.from,
+                w.id,
+                EquipmentId::FIRST_CUSTOM,
+            )
+        })?;
+        if from == eq_id {
+            return Err(format!("Equipment {} cannot derive from itself", w.id));
+        }
+        if seen_from.contains(&from) {
+            return Err(format!(
+                "Duplicate reverse derivation source {} on equipment {}",
+                r.from, w.id
+            ));
+        }
+        if r.target_level == 0 || usize::from(r.target_level) > levels.len() {
+            return Err(format!(
+                "Invalid derivation target level {} on {}",
+                r.target_level, w.id
+            ));
+        }
+        let mut steps = Vec::with_capacity(r.steps.len());
+        let mut previous = (r.level, r.target_level);
+        for step in &r.steps {
+            if step.level <= previous.0
+                || step.target_level <= previous.1
+                || usize::from(step.target_level) > levels.len()
+            {
+                return Err(format!(
+                    "Invalid derivation step from {} on {}",
+                    r.from, w.id
+                ));
+            }
+            previous = (step.level, step.target_level);
+            steps.push((
+                step.level - 1,
+                step.target_level - 1,
+                step.recipe.to_recipe()?,
+            ));
+        }
+        seen_from.push(from);
+        out.extended_derivations.push(ParsedExtendedDerivation {
+            steps,
+            target_upgrade: r.target_level - 1,
+            weapon: weapon.get(),
+            from,
+            min_upgrade: r.level - 1,
+            target: eq_id,
+            recipe: r.recipe.to_recipe()?,
+        });
+    }
+    let effects = compile_effect_bindings(&w.effects)?;
+    let traits = compile_trait_bindings(&w.traits)?;
+    out.extended_weapons.push(ParsedExtendedWeapon {
+        sharpness: if w.levels.iter().any(|l| l.sharpness.is_some()) {
+            w.levels.iter().map(|l| l.sharpness).collect()
+        } else {
+            Vec::new()
+        },
+        equipment: WeaponEquipment {
+            id: eq_id,
+            weapon,
+            rarity: w.rarity,
+            elements: [Element::from_raw(elements[0]), Element::from_raw(elements[1])],
+            special_skill: w.special_skill,
+            sound_material: w.sound_material,
+            sound_request: w.sound_request,
+            price: w.price,
+            price_change_level: w.price_change_level,
+            limit_level: w.limit_level,
+        },
+        levels,
+        name: w.name.compile()?,
+        details: w.details.compile()?,
+        archive,
+        model,
+        offhand_model,
+        shop: w.shop.as_ref().and_then(ShopJson::to_native),
+        forge_recipe: w.forge_recipe.as_ref().map(RecipeJson::to_recipe).transpose()?,
+        upgrades,
+        effects,
+        traits,
+    });
+    Ok(())
+}
+
 fn parse_armor_equipment_entry(
     a: ArmorEquipmentJson,
     default_part: Option<u16>,
@@ -1840,24 +2401,343 @@ fn parse_armor_equipment_entry(
     Ok(())
 }
 
+pub(crate) fn parse_manifest_bytes(bytes: &[u8], hint: DirHint) -> Result<ParsedManifest, String> {
+    let trimmed = bytes.iter().position(|b| !b.is_ascii_whitespace());
+    let first = trimmed.map(|i| bytes[i]);
+
+    let unified = if first == Some(b'[') {
+        match hint {
+            DirHint::Weapon => {
+                return Err(String::from(
+                    "Top-level JSON array is not supported for weapon manifests; use a top-level object with \"weapon\" and \"equipments\"",
+                ));
+            }
+            DirHint::Armor => UnifiedManifestJson {
+                equipments: serde_json::from_slice(bytes)
+                    .map_err(|e| format!("Invalid armor array JSON: {e}"))?,
+                ..Default::default()
+            },
+            DirHint::Amulet => UnifiedManifestJson {
+                amulets: AmuletsSectionJson {
+                    tiers: serde_json::from_slice(bytes)
+                        .map_err(|e| format!("Invalid amulet tiers array JSON: {e}"))?,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            DirHint::Unified => {
+                return Err(String::from(
+                    "Top-level JSON array is only supported under armor/ or amulet/; use a top-level object with weapon/equipments/armor/amulets",
+                ));
+            }
+        }
+    } else {
+        serde_json::from_slice::<UnifiedManifestJson>(bytes)
+            .map_err(|e| format!("Invalid manifest object JSON: {e}"))?
+    };
+
+    match hint {
+        DirHint::Weapon => {
+            if unified.part.is_some() || !unified.armor.is_empty() || !unified.amulets.is_empty() {
+                return Err(String::from(
+                    "Manifest under weapon/ cannot define part, armor, or amulets",
+                ));
+            }
+        }
+        DirHint::Armor => {
+            if unified.weapon.is_some()
+                || !unified.derivations.is_empty()
+                || !unified.armor.is_empty()
+                || !unified.amulets.is_empty()
+            {
+                return Err(String::from(
+                    "Manifest under armor/ cannot define weapon, derivations, armor, or amulets; place entries in equipments",
+                ));
+            }
+        }
+        DirHint::Amulet => {
+            if unified.weapon.is_some()
+                || unified.part.is_some()
+                || unified.archive.is_some()
+                || !unified.equipments.is_empty()
+                || !unified.derivations.is_empty()
+                || !unified.armor.is_empty()
+            {
+                return Err(String::from(
+                    "Manifest under amulet/ can only define amulets or effect_presets",
+                ));
+            }
+        }
+        DirHint::Unified => {
+            let has_weapon = unified.weapon.is_some()
+                || !unified.equipments.is_empty()
+                || !unified.derivations.is_empty();
+            let has_armor = unified.part.is_some() || !unified.armor.is_empty();
+            let has_amulet = !unified.amulets.is_empty();
+            let categories = u8::from(has_weapon) + u8::from(has_armor) + u8::from(has_amulet);
+            if categories > 1 {
+                return Err(String::from(
+                    "Manifest cannot mix weapon, armor, and amulet definitions in the same file; split them into separate manifests",
+                ));
+            }
+            if has_amulet && unified.archive.is_some() {
+                return Err(String::from("Amulet manifest cannot define archive"));
+            }
+        }
+    }
+
+    compile_manifest(unified, hint)
+}
+
+fn compile_manifest(unified: UnifiedManifestJson, hint: DirHint) -> Result<ParsedManifest, String> {
+    let mut out = ParsedManifest::default();
+
+    if let Some(w) = unified.weapon
+        && (w == 5 || w == 15)
+    {
+        return Err(format!("Reserved or protected weapon type {w}"));
+    }
+    let default_weapon_raw = unified.weapon;
+    let default_part = unified.part;
+    let default_archive_armor = unified.archive.as_ref();
+    let default_archive_weapon = match hint {
+        DirHint::Weapon => unified
+            .archive
+            .as_ref()
+            .map(GenderedPathJson::as_weapon_str)
+            .transpose()?,
+        _ => unified
+            .archive
+            .as_ref()
+            .and_then(|a| a.as_weapon_str().ok()),
+    };
+
+    for (src, dst, kind_label) in [
+        (&unified.effect_presets, &mut out.effect_presets, "effect preset"),
+        (&unified.trait_presets, &mut out.trait_presets, "trait preset"),
+    ] {
+        for (name, preset) in src {
+            let name = validate_effect_identifier(name, kind_label)?;
+            let (target_ref, params) = compile_effect_ref_and_params(
+                preset.template.as_deref(),
+                preset.preset.as_deref(),
+                preset.params.as_ref(),
+            )?;
+            dst.push((name, Binding { target_ref, params }));
+        }
+    }
+
+    if hint == DirHint::Armor {
+        for val in unified.equipments {
+            let entry: ArmorEquipmentJson = serde_json::from_value(val)
+                .map_err(|e| format!("Invalid armor entry: {e}"))?;
+            parse_armor_equipment_entry(entry, default_part, default_archive_armor, &mut out)?;
+        }
+    } else {
+        for val in unified.equipments {
+            if unified.archive.as_ref().is_some_and(|a| matches!(a, GenderedPathJson::Split(_))) {
+                return Err(String::from(
+                    "Weapon archive must be a single resource path string, not { male, female }",
+                ));
+            }
+            let obj = val
+                .as_object()
+                .ok_or_else(|| String::from("equipments entry must be a JSON object"))?;
+            if obj.contains_key("weapon") {
+                return Err(String::from(
+                    "Per-entry \"weapon\" is not allowed in equipments; declare \"weapon\" at the manifest top level",
+                ));
+            }
+            let weapon_raw = resolve_top_level_weapon(default_weapon_raw)?;
+            if weapon_raw < 16 {
+                let w: NativeWeaponJson = serde_json::from_value(val)
+                    .map_err(|e| format!("Invalid native weapon entry: {e}"))?;
+                parse_native_weapon_entry(w, weapon_raw, default_archive_weapon, &mut out)?;
+            } else {
+                let w: ExtendedWeaponJson = serde_json::from_value(val)
+                    .map_err(|e| format!("Invalid extended weapon entry: {e}"))?;
+                parse_extended_weapon_entry(w, weapon_raw, default_archive_weapon, &mut out)?;
+            }
+        }
+    }
+
+    for d in &unified.derivations {
+        let weapon_raw = resolve_top_level_weapon(default_weapon_raw)?;
+        if weapon_raw < 16 {
+            let kind_raw = u8::try_from(weapon_raw)
+                .ok()
+                .ok_or_else(|| format!("Unsupported native weapon kind {weapon_raw}"))?;
+            let kind = WeaponKind::from_gu(kind_raw)
+                .filter(|&k| is_supported_native_kind(k))
+                .ok_or_else(|| format!("Unsupported native weapon kind {kind_raw}"))?;
+            let min_id = native_weapon_count(kind);
+            if EquipmentId::is_custom(d.from) || EquipmentId::is_custom(d.target) {
+                let cost = d.recipe.clone().map(serde_json::from_value::<NativeDerivationRecipeJson>)
+                    .transpose().map_err(|e| format!("Invalid derivation recipe: {e}"))?;
+                out.extended_derivations.push(wide_derivation(
+                    kind, d.from, u8::try_from(d.level).map_err(|_| String::from("Invalid parent level"))?,
+                    d.target, cost.as_ref(),
+                )?);
+                continue;
+            }
+            if !is_valid_extended_index(kind, d.from) {
+                return Err(format!(
+                    "Native derivation parent {} out of {min_id}..={MAX_NATIVE_WEAPON_INDEX} (built-in GU rows 0..{min_id} are protected)",
+                    d.from
+                ));
+            }
+            if d.target == 0 || d.target > MAX_NATIVE_WEAPON_INDEX {
+                return Err(format!(
+                    "Native derivation target {} out of 1..={MAX_NATIVE_WEAPON_INDEX}",
+                    d.target
+                ));
+            }
+            if d.recipe.is_some() && !is_valid_extended_index(kind, d.target) {
+                return Err(format!(
+                    "Native derivation target {} out of {min_id}..={MAX_NATIVE_WEAPON_INDEX} when specifying recipe (built-in GU rows 0..{min_id} are protected)",
+                    d.target
+                ));
+            }
+            if d.from == d.target {
+                return Err(format!("Native weapon {} cannot derive into itself", d.from));
+            }
+            let level = u8::try_from(d.level)
+                .ok()
+                .filter(|&l| l >= 1)
+                .ok_or_else(|| format!("Invalid native derivation level {}", d.level))?;
+            let process = d
+                .recipe
+                .as_ref()
+                .map(|v| {
+                    serde_json::from_value::<NativeDerivationRecipeJson>(v.clone())
+                        .map_err(|e| format!("Invalid native derivation recipe: {e}"))?
+                        .to_native_derivation()
+                })
+                .transpose()?;
+            out.native_derivations.push(ParsedNativeDerivation {
+                kind,
+                from: d.from,
+                level,
+                target: d.target,
+                process,
+            });
+        } else {
+            let weapon = WeaponId::new(weapon_raw).ok_or_else(|| {
+                format!("Derivation targets protected native weapon type {weapon_raw}")
+            })?;
+            let from = EquipmentId::new(d.from).ok_or_else(|| {
+                format!(
+                    "Invalid derivation source {} (0..{} reserved for built-in GU weapons)",
+                    d.from,
+                    EquipmentId::FIRST_CUSTOM,
+                )
+            })?;
+            let target = EquipmentId::new(d.target).ok_or_else(|| {
+                format!(
+                    "Invalid derivation target {} (0..{} reserved for built-in GU weapons)",
+                    d.target,
+                    EquipmentId::FIRST_CUSTOM,
+                )
+            })?;
+            if from == target {
+                return Err(format!("Equipment {} cannot derive into itself", d.from));
+            }
+            if d.level == 0 {
+                return Err(format!("Invalid derivation level {} on {}", d.level, d.from));
+            }
+            let rec_val = d.recipe.as_ref().ok_or_else(|| {
+                format!("Extended derivation {} -> {} missing recipe", d.from, d.target)
+            })?;
+            let recipe = serde_json::from_value::<RecipeJson>(rec_val.clone())
+                .map_err(|e| format!("Invalid extended derivation recipe: {e}"))?
+                .to_recipe()?;
+            out.extended_derivations.push(ParsedExtendedDerivation {
+                steps: Vec::new(),
+                target_upgrade: 0,
+                weapon: weapon.get(),
+                from,
+                min_upgrade: d.level - 1,
+                target,
+                recipe,
+            });
+        }
+    }
+
+    for entry in unified.armor {
+        parse_armor_equipment_entry(entry, default_part, default_archive_armor, &mut out)?;
+    }
+
+    for t in &unified.amulets.tiers {
+        if t.id < NATIVE_AMULET_TIER_COUNT || t.id > 255 {
+            return Err(format!(
+                "Invalid amulet tier id {} (0..{NATIVE_AMULET_TIER_COUNT} reserved for built-in GU tiers; must be in {NATIVE_AMULET_TIER_COUNT}..=255)",
+                t.id
+            ));
+        }
+        let index = t.id;
+        out.amulet_tiers.push(ParsedAmuletTier {
+            index,
+            price: t.price,
+            rarity: t.rarity,
+            name: t.name.compile()?,
+            description: t.details.compile()?,
+        });
+    }
+    for s in &unified.amulets.skill_pools {
+        if s.pool >= AMULET_SKILL_POOLS {
+            return Err(format!("Invalid amulet skill pool {}", s.pool));
+        }
+        out.amulet_skills.push(AmuletSkillEntry {
+            pool: s.pool,
+            skill_type: s.skill_type,
+            min_value: s.min_value,
+            max_value: s.max_value,
+        });
+    }
+    for s in &unified.amulets.slot_pools {
+        if s.pool >= AMULET_SLOT_POOLS {
+            return Err(format!("Invalid amulet slot pool {}", s.pool));
+        }
+        let sum: u16 = s.probs.iter().map(|&p| u16::from(p)).sum();
+        if sum > 100 {
+            return Err(format!("Amulet slot pool {} probs sum {sum} > 100", s.pool));
+        }
+        out.amulet_slots.push(AmuletSlotEntry {
+            pool: s.pool,
+            probs: s.probs,
+        });
+    }
+
+    Ok(out)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WeaponClass {
-    weapon: u8,
-    equipments: Vec<NativeWeaponJson>,
+    weapon: u16,
+    // Keep duplicate keys visible to the typed row decoder until the class is known.
+    equipments: Vec<alloc::boxed::Box<serde_json::value::RawValue>>,
 }
 
-pub(crate) fn prepare(armor: Vec<ArmorEquipmentJson>, weapons: Vec<WeaponClass>) -> Result<ParsedManifest, String> {
-    let mut out = ParsedManifest::default();
-    for a in armor {
-        parse_armor_equipment_entry(a, None, None, &mut out)?;
-    }
+pub(crate) fn prepare(
+    armor: Vec<ArmorEquipmentJson>, weapons: Vec<WeaponClass>, amulets: AmuletsSectionJson,
+    effect_presets: BTreeMap<String, EffectPresetJson>, trait_presets: BTreeMap<String, EffectPresetJson>,
+) -> Result<ParsedManifest, String> {
+    let mut out = compile_manifest(UnifiedManifestJson {
+        armor, amulets, effect_presets, trait_presets, ..Default::default()
+    }, DirHint::Unified)?;
     for class in weapons {
-        if class.equipments.is_empty() || class.weapon > 14 || class.weapon == 5 {
-            return Err("expected a native hunter weapon class".into());
+        if class.equipments.is_empty() || matches!(class.weapon, 5 | 15) {
+            return Err("expected a hunter weapon class".into());
         }
-        for w in class.equipments {
-            parse_native_weapon_entry(w, class.weapon.into(), None, &mut out)?;
+        for row in class.equipments {
+            if class.weapon < 16 {
+                let w = serde_json::from_str(row.get()).map_err(|e| format!("native weapon: {e}"))?;
+                parse_native_weapon_entry(w, class.weapon, None, &mut out)?;
+            } else {
+                let w = serde_json::from_str(row.get()).map_err(|e| format!("extended weapon: {e}"))?;
+                parse_extended_weapon_entry(w, class.weapon, None, &mut out)?;
+            }
         }
     }
     Ok(out)

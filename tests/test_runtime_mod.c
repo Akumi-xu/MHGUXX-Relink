@@ -3171,9 +3171,12 @@ static void test_content_batch(void) {
     bridge_backend = "lua";
     const char *ids[] = {"forge-bridge", "forge-rows", "forge-rollback", "forge-invalid"};
     prepare_selection(ids, 1);
-    runtime_mods_legacy_content();
     runtime_mods_init("test-version");
-    CHECK(runtime_mods_failed_count() == 1 && !runtime_mods_content_pending());
+    CHECK(!runtime_mods_failed_count() && runtime_mods_content_pending());
+    runtime_mods_content_drain(NULL, check_content_batch);
+    CHECK(batches == 1 && !runtime_mods_content_pending());
+    batches = 0;
+    stop();
     start(ids, 4);
     CHECK(runtime_mods_content_pending());
     CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 1);

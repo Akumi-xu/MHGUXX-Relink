@@ -18,6 +18,7 @@ mod custom;
 mod hunt;
 pub(crate) mod icon;
 mod notes;
+pub(crate) mod response;
 mod spawn;
 mod templates;
 
@@ -25,6 +26,7 @@ struct Definition {
     layout: u32,
     actor: spawn::SpeciesActor,
     data: custom::Data,
+    callbacks: response::Callbacks,
     // GU's per-quest row at +272: largest, smallest, slain, captured.
     encounter: [u16; 4],
     credited: bool,
@@ -42,6 +44,21 @@ fn retail(id: u32) -> Option<u32> {
 
 pub(crate) fn install_resource_hook() {
     custom::install_resource_hook();
+}
+
+pub(crate) fn common_large(id: MonsterKind) -> bool {
+    DEFINITIONS.with(|defs| {
+        defs.get(&id)
+            .is_some_and(|d| d.data.base_template.is_none())
+    })
+}
+
+pub(crate) fn texture_taken(code: u32) -> bool {
+    DEFINITIONS.with(|defs| defs.values().any(|d| d.data.texture.is_some() && d.data.icon == Some(code - 1)))
+}
+
+pub(crate) fn is_retail(id: MonsterKind) -> bool {
+    retail(id.get().into()).is_some()
 }
 
 pub(crate) fn registered(id: MonsterKind) -> bool {
@@ -263,6 +280,7 @@ unsafe extern "C" fn register_species(raw: *const SpeciesRegistration) -> i32 {
                 layout,
                 actor,
                 data,
+                callbacks: response::Callbacks::default(),
                 encounter: [0; 4],
                 credited: false,
             },
@@ -284,6 +302,9 @@ unsafe extern "C" fn register_species(raw: *const SpeciesRegistration) -> i32 {
         let base = gu_bindings::memory::text();
         install!(base, index);
         hunt::install(base);
+    }
+    if result == 0 {
+        crate::monster_rewards::try_activate_pending();
     }
     result
 }

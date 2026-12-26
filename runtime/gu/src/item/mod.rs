@@ -1,4 +1,5 @@
 //! Append-only custom item / material registration (`mhgu::ItemRegistry`, `ITM1`),
+//! convention-directory JSON scanning (`app:/nativeNX/table/item/**/*.json`),
 //! and character-sidecar persistence for the item box and pouch.
 
 pub mod manifest;
@@ -11,11 +12,13 @@ mod sort;
 mod storage;
 
 mod runtime {
-    use super::manifest::{LocalizedItemText, ParsedItem};
+    use super::manifest::{LocalizedItemText, ParsedItem, parse_manifest_bytes};
+    use crate::save::fs;
     use alloc::{
         collections::{BTreeMap, BTreeSet},
         ffi::CString,
         format,
+        string::String,
         vec::Vec,
     };
     use core::{
@@ -31,6 +34,9 @@ mod runtime {
         sync::Shared,
     };
 
+    const ITEM_DIR_REL: &str = "nativeNX/table/item";
+    const MAX_SCAN_DEPTH: usize = 3;
+    const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
     const ITEM_ROW_SIZE: usize = 56;
 
     #[derive(Clone, PartialEq, Eq)]
@@ -67,7 +73,9 @@ mod runtime {
     static MISSING: Shared<BTreeMap<u16, CString>> = Shared::new(BTreeMap::new());
     static ACQUIRED_CUSTOM: Shared<BTreeSet<u16>> = Shared::new(BTreeSet::new());
     static EXTENDED_TABLE: Shared<ExtendedTable> = Shared::new(ExtendedTable::EMPTY);
+    static SCANNED_FILES: Shared<BTreeSet<String>> = Shared::new(BTreeSet::new());
     static HOOKS_INSTALLED: AtomicBool = AtomicBool::new(false);
+
 
     /// Write one 56-byte `rItemData` row matching GU's `0x184960` + `0x185694` layout.
     unsafe fn write_item_row(dst: *mut u8, vtable: u32, d: &ItemRowData) {
@@ -228,7 +236,7 @@ mod runtime {
             }
             install_lazy_hooks();
             apply_table_extension();
-
+            crate::monster_rewards::try_activate_pending();
         }
         rc
     }
@@ -461,6 +469,36 @@ mod runtime {
         mgr
     }}
 
+    fn collect_json_files(dir_rel: &str, depth: usize, out: &mut Vec<String>) {
+        if depth > MAX_SCAN_DEPTH {
+            return;
+        }
+        let mount = fs::romfs_mount();
+        let full = format!("{mount}:/{dir_rel}");
+        let Ok(dir_c) = CString::new(full.as_str()) else {
+            return;
+        };
+        let Ok(Some(entries)) = fs::list_dir(&dir_c) else {
+            return;
+        };
+        let mut names: Vec<(String, bool)> = entries
+            .into_iter()
+            .filter(|e| !e.name.starts_with('.'))
+            .map(|e| (e.name, e.is_dir))
+            .collect();
+        names.sort_by(|a, b| a.0.cmp(&b.0));
+        for (name, is_dir) in names {
+            let child = format!("{dir_rel}/{name}");
+            if is_dir {
+                collect_json_files(&child, depth + 1, out);
+            } else if name.len() > 5
+                && name.as_bytes()[name.len() - 5..].eq_ignore_ascii_case(b".json")
+            {
+                out.push(child);
+            }
+        }
+    }
+
     pub(crate) fn commit_parsed(item: ParsedItem) -> bool {
         let id = item.data.id;
         let rc = insert_custom_item(CustomItem {
@@ -472,6 +510,36 @@ mod runtime {
             warn!("Failed to register custom item {id} from JSON (rc={rc})");
         }
         rc == 0
+    }
+
+    /// Scan `app:/nativeNX/table/item/**/*.json` once per file and register valid items.
+    pub(crate) fn scan_romfs() {
+        let mut files = Vec::new();
+        collect_json_files(ITEM_DIR_REL, 0, &mut files);
+        for rel in files {
+            let already = SCANNED_FILES.with(|set| !set.insert(rel.clone()));
+            if already {
+                continue;
+            }
+            let mount = fs::romfs_mount();
+            let full = format!("{mount}:/{rel}");
+            let Ok(file_c) = CString::new(full.as_str()) else {
+                continue;
+            };
+            let Ok(Some(bytes)) = fs::read(&file_c, MAX_MANIFEST_BYTES) else {
+                continue;
+            };
+            match parse_manifest_bytes(&bytes) {
+                Ok(items) => {
+                    for item in items {
+                        commit_parsed(item);
+                    }
+                }
+                Err(err) => {
+                    warn!("Invalid item manifest {rel}: {err}");
+                }
+            }
+        }
     }
 
     pub(crate) fn install(base: u32) {
@@ -488,7 +556,7 @@ mod runtime {
     }
 }
 
-pub(crate) use runtime::{commit_parsed, install, lookup_gmd, registered};
+pub(crate) use runtime::{commit_parsed, install, scan_romfs, lookup_gmd, registered};
 
 pub(crate) use storage::{during_character_load, finish_character_load};
 pub(crate) use expanded::{snapshot_box, start_new as start_new_box};

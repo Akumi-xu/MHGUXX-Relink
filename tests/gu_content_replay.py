@@ -1,10 +1,11 @@
 """Replay Relink Lua, native and WASM startup batches using only the built-in ARM adapter."""
 import json
+import os
 from pathlib import Path
 import struct
 import sys
 
-# Only the offline GU fixtures are imported. No NRO or external runtime is built or loaded.
+# No SDK provider required. Optionally replay an existing legacy client NRO.
 if len(sys.argv) != 4:
     sys.exit('usage: gu_content_replay.py <mhgu-mods checkout> <replay image> <test mods dir>')
 sys.path.insert(0, str(Path(sys.argv[1]).resolve() / 'plugins/mhgu-sdk-runtime/tests'))
@@ -33,9 +34,9 @@ def api_for(g, identifier, magic):
 def load_adapter(g):
     raw = Path(sys.argv[2]).read_bytes()
     base = 0xf8100000
-    version, start, apply, end, text_end, g.test_get = struct.unpack_from('<6I', raw)
+    version, start, apply, end, text_end, g.test_get, g.compat = struct.unpack_from('<7I', raw)
     assert version == 0x31475552 and base + len(raw) <= end <= 0xf9000000
-    assert all(base < f < text_end for f in (start, apply, g.test_get))
+    assert all(base < f < text_end for f in (start, apply, g.test_get, g.compat))
     g.cpu.mem_map(base, end-base)
     g.cpu.mem_write(base, raw)
     services = g.alloc(24)
@@ -74,17 +75,25 @@ def load_adapter(g):
     return apply
 
 
-def start(elf, batches, equipment=None):
+def start(elf, batches, equipment=None, mixed=False):
     g = boot(elf, None, order=())
     g.files[SAVE] = character_save({}, equipment=equipment)
     install_fake_heap(g)
-    g.inline_hooks.update(EQUIPMENT_HOOKS, HOOKS, [0x3B9B60, 0x3B9CCC, PAD, GAUGE])
-    g.grid_hooks = g.grid_hooks | set(HOOKS)
+    g.inline_hooks.update(EQUIPMENT_HOOKS, HOOKS, [0x3B9B60, 0x3B9CCC, 0x3A3874, PAD, GAUGE])
+    g.grid_hooks = g.grid_hooks | set(HOOKS) | {0x3A3874}
     g.put(0x1839618, 0x1732A68)  # retail species 57 resource directory
     dti = g.get(0x1731E2C + 4 * 44)
     g.put(dti, g.alloc(16))
     g.put(dti+24, 0x3000)
+    g.put(0x18533F8, g.alloc(16))  # common large actor DTI
+    g.put(0x18533F8+24, 0x3000)
     entry = load_adapter(g)
+    # A deferred legacy row must not be stolen by a new mod, or scanned in a new-only session.
+    g.files['app:/nativeNX/table/equipment/old.json'] = (
+        b'{"weapon":200,"equipments":[{"id":32002,"name":"Old","details":"Legacy","levels":[{"attack":99}]}]}')
+    if mixed:
+        g.files['app:/nativeNX/table/item/legacy.json'] = b'{"items":[{"id":5501,"name":"Legacy","description":"Old"}]}'
+        assert g.run(g.compat, 0, count=45_000_000) == 0, g.logs[-5:]
     buf = g.alloc(65536)
 
     def send(data, expected=0):
@@ -108,10 +117,49 @@ def start(elf, batches, equipment=None):
         batch['styles'][0]['moves'][0]['hits'][0]['sweep'].update(invalid)
         send(json.dumps(batch).encode(), 2)
     send(demo)  # preflight rejection must not consume item 5301
+    if mixed:
+        send(rows.replace(b'32001', b'32002'), 2)
     send(rows)
+    query = g.get(api_for(g, b'mhgu::WeaponRegistryV9', b'WPN9')+28)
+    old = g.run(query, 32002, 0)
+    assert (old and g.half(old) == 99) if mixed else not old, g.logs[-6:]
     send(demo, 2)
+    if mixed:
+        assert g.run(g.compat, 1, count=45_000_000) == 0
+        legacy(g, send)
     select_character(g, 0)
     return g, send
+
+
+def legacy(g, send):
+    from verify_item_registry import alloc_cstr, pack_item_reg, find_service
+    for name, tag in [(b'Stage', b'STG2'), (b'EquipmentManagerV1', b'EQM1'),
+                      (b'EquipmentEffectV1', b'EEF1'), (b'EquipmentTraitV1', b'ETR1'),
+                      (b'StyleRegistryV4', b'SRG4'), (b'WeaponRegistryV9', b'WPN9'),
+                      (b'MonsterBehaviorV3', b'MHB3'), (b'MonsterCombatV2', b'MCB2'),
+                      (b'MonsterNetworkV1', b'MNW1'), (b'MonsterRewards', b'MRW1'),
+                      (b'GatherNodeV1', b'GTN1'), (b'ItemRegistry', b'ITM1'), (b'AmuletRegistry', b'AML1'),
+                      (b'WeaponCustomizationV1', b'WCM1'), (b'WeaponCustomizationV2', b'WCM2')]:
+        assert find_service(g, b'mhgu::' + name, tag) == api_for(g, b'mhgu::' + name, tag)
+    api = find_service(g, b'mhgu::ItemRegistry', b'ITM1')
+    provider = g.alloc(12)
+    v1 = find_service(g, b'mhgu::WeaponCustomizationV1', b'WCM1')
+    v2 = find_service(g, b'mhgu::WeaponCustomizationV2', b'WCM2')
+    assert g.run(g.get(v1), 200, provider) == 0 and g.run(g.get(v2), 200, provider) == 2
+    text = alloc_cstr(g, 'Old plugin')
+    for item, rc in [(5502, 0), (5301, 1)]:
+        arg = pack_item_reg(g, item_id=item, names=text, descriptions=text)
+        assert g.run(g.get(api), arg) == rc
+    send(b'{"items":[{"id":5502,"name":"Duplicate","description":"New"}]}', 2)
+    assert all(g.run(g.get(api+8), i) for i in (5501, 5502, 5301, 5302)), g.logs[-6:]
+    if nro := os.environ.get('GU_LEGACY_MAP_NRO'):
+        ex = g.load(Path(nro), 0x9200000)
+        for callback in ('forge_onLoad', 'forge_onInit'):
+            g.run(ex[callback], MANAGER)
+        stage = find_service(g, b'mhgu::Stage', b'STG2')
+        assert all(g.run(g.get(stage+4), i) for i in (70, 71)), g.logs[-6:]
+        print('frontier_maps.nro + Relink: both maps registered')
+    print('Old SDK descriptor lookup, JSON scan, ABI registrations and duplicate protection OK')
 
 
 def tables(g, send):
@@ -120,16 +168,42 @@ def tables(g, send):
     maps = api_for(g, b'mhgu::Stage', b'STG2')
     assert g.run(g.get(maps+4), 71)
     species = g.get(api_for(g, b'mhgu::MonsterRegistryV1', b'MGR1'))
-    assert g.run(g.get(species+8), 0xb39)
+    assert all(g.run(g.get(species+8), i) for i in (0xb39, 0xc39))
+    desc, quest = g.alloc(128), g.alloc(200)
+    g.put(quest+164, desc)
+    g.put(desc+44, 2)
+    rewards = g.run(0x3a3874, quest, 0xc39)
+    assert struct.pack('<BBH', 100, 2, 5302) in g.cpu.mem_read(rewards, 468)
+    for bad in [dict(icons=[dict(slot=202, path='conflict')]), dict(resources=[dict(kind='tex', path='..')]),
+                dict(monsters=[dict(id=0xd39, name='bad', template=57, resources=[dict(slot=36,path='bad')])]),
+                dict(rewards=[dict(species=0xc39, rank=2, groups=[dict(condition='capture',entries=[dict(item=1,quantity=1,weight=100)])])])]:
+        send(json.dumps(bad).encode(), 2)
     manager = g.alloc(256)
     assert g.run(0x3B9B60, manager, 11000021) == 1
     assert g.run(0x3B9CCC, manager, 11000021) == 0
+    from verify_equipment_registry import AMULET_DATA_FNS, AMULET_SKILL_FNS, AMULET_SLOT_FNS
+    send(b'{"amulets":{"tiers":[{"id":15,"name":"Duplicate","details":"Tier"}]}}', 2)
+    send(b'{"amulets":{"slot_pools":[{"pool":1,"probs":[1,10,30,60]}]}}', 2)
+    send(b'{"effect_presets":{"test:spark":{"template":"another"}}}', 2)
+    send(b'{"weapons":[{"weapon":0,"equipments":[{"id":31011,"id":31012,"name":"Bad","details":"Bad","levels":[{"attack":5}]}]}]}', 2)
+    tables = g.alloc(1024)
+    tier = make_table_obj(g, AMULET_DATA_FNS, 11)
+    skills = make_table_obj(g, AMULET_SKILL_FNS, 3)
+    slots = make_table_obj(g, AMULET_SLOT_FNS, 2)
+    for index, table in ((62, tier), (125, skills), (129, slots)):
+        g.put(tables+index*4, table)
+    replace(g, g.trampolines[0x13C630], lambda *_: 1)
+    g.run(0x13C630, tables)
+    assert g.get(tier+100) == 16 and g.get(g.get(tier+108)+15*16+8) == 7777
+    assert g.get(skills+100) == 4 and struct.unpack('<Hbb', g.cpu.mem_read(g.get(skills+108)+28, 4)) == (42, 3, 10)
+    assert g.get(slots+100) == 3 and g.cpu.mem_read(g.get(slots+108)+20, 4) == bytes([10,30,40,20])
+    print('Typed weapon keys, custom amulet tier, skill/slot pools and preset conflicts passed')
     armor = make_table_obj(g, ARMOR_SERIES_FNS, 1287)
     g.stub(g.trampolines[0x129958], lambda *_: 1)
     assert g.run(0x129958, armor, g.alloc(16)) == 1
     assert g.get(armor+100) == 1402 and g.half(g.get(armor+108)+1401*140+16) == 1
     api = api_for(g, b'mhgu::WeaponRegistryV9', b'WPN9')
-    for wid, level, attack in [(31001, 0, 82), (31001, 1, 92), (31002, 0, 110), (31003, 0, 110)]:
+    for wid, level, attack in [(31001, 0, 82), (31001, 1, 92), (31002, 0, 110), (31003, 0, 110), (32001, 0, 91)]:
         assert g.half(g.run(g.get(api+28), wid, level)) == attack
     clash = dict(id=31004, model_id=1, name='bad', details='bad', levels=[dict(attack=1)],
                  icon_slot=201, icon='GUI\\other')
@@ -319,6 +393,14 @@ def invalid_moves(g, send):
     reject([dict(m, motion=8128)], banks=[r'player\mot\extra'])
     reject([dict(m, rate=0)])
     reject([dict(m, unknown=True)])
+    reject([paid], [dict(a, sp=dict(template=0, cost=15))])
+    reject([paid], [dict(a, sp=dict(template=1, cost=11))])
+    reject([dict(m, air=dict(forward=8, vertical=2, gravity=0))])
+    reject([dict(m, air=dict(forward=8, vertical=-2, gravity=1))])
+    shot = dict(hts=r'player\hit\test_edge', origin=[0,0,0], velocity=[0,0,20], radius=8)
+    for bad in (dict(radius=0), dict(hts=r'player\hit\..\bad'), dict(velocity=[0,0,0])):
+        reject([dict(m, hits=[dict(h, projectile={**shot, **bad})])])
+    reject([dict(m, hits=[dict(h, projectile=shot, secondary=True)])])
 
 
 def invalid_smithy(send, demo):
@@ -610,7 +692,8 @@ def custom_moves(g, send):
         'moves': [{'id': 0, 'motion': 8002, 'start': 2, 'end': 20, 'replace': 19, 'next': 255},
                   {'id': 255, 'motion': 5102, 'end': 25}] +
                  [{'id': i, 'motion': 5102, 'end': 10} for i in (1, 2, 3)],
-        'hunter_arts': [dict(id=art, name=str(art), cost=i*10, move_id=i)
+        'hunter_arts': [dict(id=art, name=str(art), cost=i*10, move_id=i,
+                             sp=dict(template=1, cost=30) if i == 1 else None)
                         for i, art in enumerate((191, 1001, 65535), 1)]}]}).encode())
     g.files[SAVE] = character_save({0: 60004})
     select_character(g, 0)
@@ -630,6 +713,46 @@ def custom_moves(g, send):
     assert tick(art=3) == 0x8003 and tick(10) == 0
     assert [g.run(ART_READY, p, i) for i in range(3)] == [1, 1, 0]
     print('Three custom slots, unique selection, independent costs and shared gauge hook passed')
+    open_box()
+    assert press(A) == 2 and press(A) == 5
+    g.run(0x557D90, ui+12, 0)
+    g.cpu.mem_write(eq+1241, b'\x00')
+    assert g.cpu.mem_read(0x16398ac, 1)[0] == 1
+    g.cpu.mem_write(eq+582, b'\x02')
+    assert press(A) == 5
+    save_character(g)
+    assert 'custom_sp' not in json.loads(g.files[SAVE])['data']['weapon_styles']['0']
+    g.cpu.mem_write(eq+582, b'\x00')
+    assert press(A) == 5 and labels[panel, g.get(0x1639978), 1] == 'SP 191'
+    save_character(g)
+    state = json.loads(g.files[SAVE])
+    assert state['data']['weapon_styles']['0']['custom_sp'] == {'60004': 1}
+    # Keep a second saved SP preference even while its template is unavailable.
+    state['data']['weapon_styles']['0']['custom_sp']['60004'] = 3
+    g.files[SAVE] = json.dumps(state).encode()
+    select_character(g, 0)
+    assert press(A) == 5
+    save_character(g)
+    assert json.loads(g.files[SAVE])['data']['weapon_styles']['0']['custom_sp'] == {'60004': 2}
+    assert press(A) == 5
+    assert press(B) == 1
+    g.run(GAUGE, p, 29)
+    assert not g.run(ART_READY, p, 0)
+    g.run(GAUGE, p, 1)
+    effect = []
+    manager = g.get(0x1885b58)
+    data = g.get(0x1896b98)
+    g.put(0x1896b98, 0)
+    assert tick(art=1) == 0 and g.run(ART_READY, p, 0)
+    g.put(0x1896b98, data or g.alloc(16))
+    replace(g, 0x4cf2d0, lambda db, template, *_: int(template == 1))
+    replace(g, 0x278dd8, lambda *args: effect.append(args))
+    g.cpu.mem_write(p+13031, b'\x03')
+    assert tick(art=1) == 0x8001 and not g.run(ART_READY, p, 0)
+    assert tick(5) == 0x8001 and tick(10) == 0
+    assert effect == [(manager, g.cpu.mem_read(p+4180, 1)[0], 1, p)] and g.cpu.mem_read(p+10059, 1)[0] & 8
+    g.put(0x1896b98, data)
+    print('Private SP toggle, retail quota, save/reload, cost, unavailable template and single effect passed')
     g.cpu.mem_write(network+1598, b'\x01')
     g.run(CHANGE_ACTION, p, 16, 19, 0)
     assert g.half(p+9482) == 19  # no private replacement in a network session
@@ -710,6 +833,122 @@ def custom_moves(g, send):
     g.put(group+4, 8)
     assert tick(buttons=0x20) == 0x8005 and not sample(1) and g.get(hit+132) == stock_shape
     print('Blade sweep, close range, serial, hitstop, seek, rotation, zone, teleport and HTS fallback passed')
+    assert tick(45) == 0
+    shot = dict(hts=r'player\hit\test_edge', origin=[0,60,5], velocity=[0,0,25], gravity=2, radius=8)
+    send(json.dumps({'styles': [dict(id=60005, weapon=0, controller='stock', name='Flight', details='', sync=1,
+        art_slots=0, moves=[
+            dict(id=4, button='a', motion=5102, end=12, air=dict(forward=0, vertical=3, gravity=1), next=6,
+                 branches=[dict(button='x', move_id=5, **{'from': 1, 'to': 4})]),
+            dict(id=5, button='x', motion=5103, end=12, next=6,
+                 air=dict(from_air=True, forward=0, vertical=-2, gravity=1)),
+            dict(id=6, motion=5102, end=8),
+            dict(id=7, button='x', motion=5103, end=4,
+                 hits=[dict(frame=1, duration=6, template=5, power=66, projectile=shot)])])]}).encode())
+    g.files[SAVE] = character_save({0: 60005})
+    select_character(g, 0)
+    idle()
+    tick()
+    land = []
+    replace(g, 0x2A84D8, lambda actor, *_: land.append(actor) or 1)
+    assert tick(buttons=0x100) == 0x8004 and g.cpu.mem_read(p+10057, 1)[0] & 64
+    assert tick(1) == 0x8004
+    height = struct.unpack('<f', g.cpu.mem_read(p+68, 4))[0]
+    assert height > 0 and tick(1) == 0x8004 and height == struct.unpack('<f', g.cpu.mem_read(p+68, 4))[0]
+    assert tick(2, 0x20) == 0x8005 and tick(1) == 0x8006
+    assert land == [p] and not g.cpu.mem_read(p+10057, 1)[0] & 64 and tick(8) == 0
+    g.cpu.mem_write(p+9478, struct.pack('<3H', 4, 0, 14))
+    g.cpu.mem_write(p+10057, b'\x41')
+    assert tick(buttons=0x20) == 0x8005 and tick(1) == 0x8006 and tick(8) == 0
+    assert land == [p, p]
+    print('Air launch, native integration, hitstop, air branch, fall input and landing follow-up passed')
+
+    clock = g.alloc(112)
+    g.put(0x2126764, clock)
+    g.put(clock+104, 0x3f800000)
+    g.cpu.mem_write(p+64, bytes(12))
+    assert tick(buttons=0x20) == 0  # not a single-row HTS
+    g.put(group+4, 1)
+    replace(g, g.originals[0x16ABAC], lambda *_: 0)
+    def advance():
+        g.put(collision+8224, 0)
+        g.put(collision+10288, 0)
+        g.run(0x16ABAC, collision)
+        return g.get(collision+8224)
+    def fire():
+        assert tick(buttons=0x20) == 0x8007 and not advance()
+        assert tick(1) == tick(1) == 0x8007
+        projectile = advance()
+        assert projectile and projectile != hit and g.half(projectile+56) == 66 and not g.get(projectile+44)
+        assert tick(4) == 0
+        return projectile
+    projectile = fire()
+    assert g.run(0x1696FC, projectile) == 1
+    capsule = struct.unpack('<B3x7f', g.cpu.mem_read(collision+8240, 32))
+    assert capsule == (2, 8, 0, 60, 5, 0, 59, 30), capsule
+    assert advance() == projectile and g.run(0x1696FC, projectile) == 1
+    assert struct.unpack('<B3x7f', g.cpu.mem_read(collision+8240, 32)) == (2, 8, 0, 59, 30, 0, 56, 55)
+    g.put(collision+10288, 64)
+    assert not g.run(0x1696FC, projectile) and g.get(collision+10288) == 64
+    g.put(projectile+176, 1)
+    g.put(projectile+180, 1)
+    assert not advance()
+    projectile = fire()
+    assert all(advance() == projectile for _ in range(5)) and not advance()
+    projectile = fire()
+    g.cpu.mem_write(p+4180, b'\x03')
+    assert not advance()
+    print('Independent projectile, swept capsule, gravity, full buffer, impact, expiry and zone change passed')
+
+    # Build actual GU netPlData / netPlAction packets. Only the sender owns gameplay effects.
+    packet, session, profile, process = (g.alloc(n) for n in (192, 128, 1472, 128))
+    g.put(0x188CA48, session)
+    g.put(session+28, 5)
+    g.put(manager+32, remote)
+    g.cpu.mem_write(remote+4177, b'\1')
+    g.cpu.mem_write(remote+4180, b'\3')
+    g.cpu.mem_write(remote+5078, struct.pack('<H', 100))
+    g.cpu.mem_write(remote+10057, b'\1')
+    g.put(remote+240, g.alloc(128))
+    g.put(remote+3844+5*4, stock)
+    g.put(remote+1188, 1)
+    g.cpu.mem_write(remote+1206, b'\2')
+    g.cpu.mem_write(network+1598, b'\1')
+    for pc in (0x26E580, 0x4D31E8, 0x4D399C, 0x26FC24, 0x561F44, 0x2FFC1C, 0x2FF984,
+               0xE174C, 0x2A2560, 0x2A264C, 0x2E9B7C, 0x280548):
+        replace(g, pc, lambda *_: 0)
+    for off in (164, 884, 1132, 348, 376, 508, 2020, 2024, 612, 1828, 1992):
+        replace(g, g.get(0x1749A88 + off), lambda *_: 0)
+    for pc in (0x2A2444, g.get(0x1749A88+136)):
+        replace(g, pc, lambda *_: 1)
+    replace(g, 0x26E600, lambda dst, src, *_: g.cpu.mem_write(dst, bytes(g.cpu.mem_read(src, 1376))))
+    replace(g, 0x26FDE8, lambda obj, value, *_: g.put(obj+1288, value))
+    replace(g, 0x26FDDC, lambda obj, *_: g.get(obj+1288))
+    for pc in (0x13EFE3C, 0x13EFDD0, 0x13EFFC8):
+        replace(g, pc, lambda dst, src, n, _: g.cpu.mem_write(dst, bytes(g.cpu.mem_read(src, n))))
+    idle()
+    assert tick(buttons=0x20) == 0x8007
+    g.run(0x1FED90, packet, p, 0)
+    flags = g.get(packet+16)
+    assert flags >> 30 == 1 and (flags >> 20) & 255 == 7
+    assert g.half(packet+54) == 1 and not g.half(packet+56)
+    g.run(0x1FF308, packet, remote)
+    assert g.half(remote+9482) == 0  # a bare weapon ID is not an advertisement
+    g.put(profile+1400, 0x4D700000 | 60005 << 4)
+    g.run(0x202894, process, profile, 1)
+    g.put(packet+16, flags ^ 0xc0000000)
+    g.run(0x1FF308, packet, remote)
+    assert not g.half(remote+9482)
+    g.put(packet+16, flags)
+    g.run(0x1FF308, packet, remote)
+    assert g.half(remote+9482) == 0x8007 and g.get(packet+16) == flags and g.half(packet+54) == 1
+    g.run(WEAPON_DISPATCH, remote)
+    assert g.half(remote+1204) == 0x567
+    g.cpu.mem_write(remote+1280, struct.pack('<f', 2.))
+    g.run(0x1FF308, packet, remote)
+    g.run(WEAPON_DISPATCH, remote)
+    assert g.get(remote+1280) == 0x40000000 and not advance() and not g.half(remote+12320+56)
+    assert tick(1) == 0x8007 and advance()
+    print('Online opt-in, retail fallback, advertised revision, packet restore, dedup and remote visual-only replay passed')
 
 
 def workshop(g):
@@ -1019,7 +1258,7 @@ if __name__ == '__main__':
             baseline = parsed
         assert parsed == baseline, backend
         print(f'-- {backend} --')
-        game, send = start(image, batches)
+        game, send = start(image, batches, mixed=True)
         tables(game, send)
         styles(game)
         custom_moves(*start(image, batches))

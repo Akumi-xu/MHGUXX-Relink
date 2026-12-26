@@ -396,6 +396,7 @@ unsafe fn init_hunter(actor: u32) -> u32 {
     let result = original!(actor);
     if actor != 0 && unsafe { local_hunter() == actor && hunter::is_quest(actor) } {
         attack::begin_hunt();
+        crate::registry::preload();
         custom::begin_hunt(actor);
         // A restored loadout can enter a quest without opening the equipment
         // box first. Apply the same expanded-weapon art compatibility there.
@@ -643,6 +644,10 @@ unsafe fn change_action(actor: u32, group: u32, slot: u32, flags: u32) -> u32 {
     } else {
         slot
     };
+    if action::custom(group as u16, slot as u16) && let Some(entry) = entry
+        && unsafe { local_hunter() } == actor {
+        custom::network::next_action(entry.style.id);
+    }
     let out = original!(actor, group, slot, flags);
     if unsafe { action::current(actor) } == (group as u16, slot as u16)
         && unsafe { *((actor + 5) as *const u8) } == 0
@@ -661,7 +666,9 @@ unsafe fn resolve_weapon_slot(
 ) -> Option<u16> {
     if let Some(id) = action::custom_id(action::GROUP, slot) {
         let style = entry.or_else(|| unsafe { multiplayer::peer_entry(actor) })?.style;
-        if custom::program(style.id).is_some() && !unsafe { custom::playable(actor) } {
+        if let Some(p) = custom::program(style.id)
+            && !unsafe { p.playable(actor) }
+            && !custom::network::receiving(actor, style.id, id) {
             return None;
         }
         return style.actions.contains(id).then_some(slot);

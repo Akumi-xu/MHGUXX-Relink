@@ -1,6 +1,6 @@
-# Relink Runtime Mods SDK（Phase 1.5：信任模型 + 依赖 + B 原生）
+# Relink Runtime Mods SDK（Lua / Native / WASM）
 
-原生内容由 Relink 内置后端登记，不依赖 Forge 或 `mhgu-sdk.nro`。Lua、Native 和 WASM 都能独立提交，见 [API §5.3.8](../../docs/RUNTIME-MODS-API.md) 和 [构建示例](examples/README.md)。Runtime Mods 的清单、依赖、配置、F1 行、冲突与生命周期都由本宿主管理。
+原生内容由 Relink 内置后端登记，不依赖 Forge 或 `mhgu-sdk.nro`。旧 SDK 内容插件也可同时使用；混用时共用游戏表，注意避让 ID 并备份整个存档目录。Lua、Native 和 WASM 都能独立提交，见[功能总览](../../README.md#runtime-modsrm-apilua--wasm--原生模组)、[API §5.3.8](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm) 和[三端示例](examples/README.md#原生内容示例三选一)。Runtime Mods 的清单、依赖、配置、F1 行、冲突与生命周期都由本宿主管理。
 
 > 设计：[`docs/archive/RUNTIME-MOD-API.md`](../../docs/archive/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/archive/RUNTIME-MODS-PHASE1.md`](../../docs/archive/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/archive/RUNTIME-MODS-PHASE1.5.md`](../../docs/archive/RUNTIME-MODS-PHASE1.5.md)。
 
@@ -42,7 +42,8 @@ runtime_mods/
   <id>/
     mod.ini
     main.lua               # kind=lua
-    libfoo.so / foo.dll    # kind=native（桌面 B 层）
+    libfoo.so / foo.dll    # kind=native
+    mod.wasm               # kind=wasm
     config.ini             # 宿主在 F1 Save 时写
     locales/<lang>.ini     # en es zh ko ja fr de ru（可选）
 ```
@@ -53,11 +54,12 @@ runtime_mods/
 |---|---|
 | `id` | 必填；必须等于文件夹名；`[A-Za-z0-9._-]{1,48}` |
 | `name` / `version` | 显示名（可被 `locales/<lang>.ini` 的 `name=` 覆盖）和版本；**`version` 必填且必须是 semver**（`MAJOR.MINOR.PATCH[-pre]`，用于依赖范围） |
-| `kind` | `lua` 或 `native`（`wasm` 为 Phase 2，当前拒绝） |
+| `kind` | `lua`、`native` 或 `wasm`，按宿主平台选择一种入口 |
 | `api` | `1` |
 | `game` | 必填 `1.4.0` |
 | `lua` | `kind=lua` 的入口脚本（mod 目录内纯文件名，默认 `main.lua`） |
-| `native` | `kind=native` 的共享库文件名（mod 目录内纯文件名，如 `libfoo.so` / `foo.dll`；桌面） |
+| `native` | `kind=native` 的共享库文件名，例如 `libfoo.so`（Linux/Android）或 `foo.dll`（Windows） |
+| `wasm` | `kind=wasm` 的模块文件名，例如 `mod.wasm`；宿主须启用 WASM |
 | `engine` | `auto`（默认）\| `luajit` \| `lua54`；须与构建后端一致（Linux 桌面默认 LuaJIT；Android/OHOS/Windows 及 `RM_LUA=lua54` 为 Lua 5.4） |
 | `jit` | LuaJIT 专用：`auto`/`on`（默认）\| `off`（解释器；可选限额生效） |
 | `memory_max` / `instruction_limit` / `timeout_ms` | 可选开发者限额；默认 `0` = 不限；非 0 时见 §5 |
@@ -87,7 +89,7 @@ before = some-other-mod
 - 加载器先解析所有清单，再做依赖校验与拓扑排序：必需依赖先加载；可选依赖（存在时）先加载；`after`/`before` 约束；独立 mod 保持 `enabled.txt` 顺序（未列出按目录名）；循环依赖/顺序环会让涉及的 mod 失败并列出环上 ID。全平台自动发现，`# off:` 停用的依赖不会被强制开启。
 - 依赖失败会级联：`A` 依赖 `B`，`B` 初始化失败 → `A` 也失败（不运行半初始化状态）。
 - 运行时查询：`rm.mod_loaded(id)` / `rm.mod_version(id)`（原生：`api->mod_loaded` / `api->mod_version`）。依赖先于本 mod 加载，所以初始化时即可查询。
-- 依赖/冲突对 Lua 与 native 一视同仁，可互相依赖。
+- Lua、Native 和 WASM 共用依赖和冲突规则，可互相依赖。
 
 ### 2.2 统一 Runtime Mods 面板与模组清单
 
@@ -138,7 +140,7 @@ before = some-other-mod
 | `rm.game_base()` | 主模块 text 基址（本版本 `0x200000`；用于 `rm.hook(base+offset,...)`） |
 | `rm.mod_loaded(id)` / `rm.mod_version(id)` | 依赖/互操作查询 |
 
-## 4. B 层原生（桌面 `.so`/`.dll`）
+## 4. Native（`.so` / `.dll`）
 
 ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples/native-hello`](examples/native-hello)。
 原生 Mod 接口发现（`rm_native_query_interface` / `rmod_query_interface`）和客机内存统计（`rm_native_guest_arena_stats`）见 [RUNTIME-MODS-API.md §9](../../docs/RUNTIME-MODS-API.md#9-optional-runtime-mods-host-exports-native-resource-interfaces-panel-focus--scoped-forge-companions)。
@@ -147,14 +149,14 @@ ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples
 
 带贴图的批次需要同时查找 `rm_native_scene_atlas_v1`。在首次绘制前，用 `RmSceneAtlasV1` 注册本 MOD 独享的一张 RGBA8 图集。每行连续排列，使用直通透明度，单边不超过 2048 像素。成功后宿主已复制像素，后续帧直接提交 `RM_SCENE_TEXTURED_V1` 和归一化 UV。采用线性过滤并乘以顶点颜色，可以叠加加法混合，不能同时启用径向衰减。运行期间图集不可替换，不能访问其他 MOD 的贴图。所有 MOD 合计最多 16 张、16,777,216 像素。
 
-- 清单：`kind = native`、`native = libfoo.so`（Linux）或 `foo.dll`（Windows）；仅桌面构建（Android/OHOS 拒绝 `kind=native`）。
+- 清单：`kind = native`、`native = libfoo.so`（Linux/Android）或 `native = foo.dll`（Windows）。Android 在应用内部目录暂存后加载与设备 ABI 匹配的库；OHOS 暂不支持 Native。
 - 导出：`int rmod_init(const RmHostApi *api)`（必需，返回 0 成功）；可选 `void rmod_shutdown(void)`、`const char *rmod_last_error(void)`。
 - `RmHostApi`（`size`/`version`/`ctx` + 函数指针）提供与 Lua 相同的：F1 `setting_bool/int/choice`、`config_get_*`、`hook_add/remove`、`call_arg/set_arg/result/set_result/next/skip`、`event_add/remove`、`guest_read/write_u32`、`log`/`notify`、`mod_loaded`/`mod_version`、`last_error`。
 - 钩子回调 `void fn(RmCallHandle *call, const RmHostApi *api, void *user)`；事件回调 `void fn(const RmHostApi *api, void *user, const char *name, double dt)`。
-- ABI v2 额外提供 `hook_add_addr(api, addr, ...)`（任意重编译入口）与 `game_base(api)`；数据补丁/字节读写目前 Lua-only（B 侧后续补）。
+- Native ABI v17 提供 `hook_add_addr`、`game_base`、`guest_read_bytes`、`guest_write_bytes`、`guest_call`、`guest_scan` 和 `patch_add` 等接口。
 - 生命周期：宿主加载库 → 调 `rmod_init`（此时必需依赖已加载）→ 注册的设置/钩子/事件与 Lua 共用同一注册表/链/冲突检测/F1/配置 → 退出时先移除注册再调 `rmod_shutdown` 并卸载库。
 - 与 Lua 混用：native + Lua 可互相依赖、同点共存（以优先级排序）、共享 F1 页与冲突规则。`game.hit` 上 native 与 Lua 同点链已在无头测试验证。
-- **未做**：B 的 `rm.*` 热重载、Windows 构建实测；B 崩溃归属/退出码 25 与 `setting_locale` locale 键已在 v4 落地。
+- 不支持热重载，替换库或改变启用状态后须重启。原生崩溃归属见[退出码 25](../../docs/EXIT-CODES.md)。
 
 ## 5. 限额（可选，默认关闭）
 
@@ -188,24 +190,24 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 
 检查：清单字段/版本 semver/依赖范围/冲突/顺序/循环、同层依赖版本匹配；`kind=lua` 入口与 `rm.*` 已知 API/事件/页/设置/本地化；`kind=native` 库文件存在；`permissions` 旧字段警告；清单元数据长度。退出码：`0` 无错误（可有警告）、`1` 有错误。
 
-## 8. 距离“真正能用来做模组”还差什么
+## 8. 注册 GU 1.4.0 原生内容
 
-**现在可以做的**：写 Lua 或 native 脚本/库，声明依赖（ID+版本范围）、加 F1 设置、挂 `game.update`/`game.hit` 等 4 个函数点钩子、订阅 `host.frame`/`host.settings_save`、读写客机 u32、调用完整 Lua stdlib/文件、与 Forge 共存。小型数值/UI/日志/联动 mod 可实际使用。
+每个模组在初始化时提交一批 JSON。三种入口使用同一份协议，Native 和 WASM 不需要加载 Lua。
 
-**仍缺（按对真实模组的影响排序）**：
+| 入口 | 调用方式 |
+| --- | --- |
+| Lua | `rm.register_content(json)`；也可使用 `mhgu.*` 声明或 `mhgu.native_rows`，最后调用一次 `mhgu.finalize()`。不要重复提交。 |
+| Native | 在 `rmod_init` 中查找并调用 [`rm_native_register_content_v1`](../../runtime/mod_native_content.h)。 |
+| WASM | 从 `rm` 导入 [`rm_register_content`](wasm/rmod_wasm.h)，传入 JSON 地址和字节数。 |
 
-1. **游戏内 API 覆盖面**：只有 4 个命名点；没有 `rm.guest_call`（调用游戏函数）、`rm.guest_scan`、稳定符号/结构偏移 API；没有 `game.*` 事件（任务/菜单/道具/存档）；没有托管补丁/指令钩子 → 大部分 Forge/数据类模组无法直接迁移。
-2. **B 层的上限能力**：已能加载 `.so/.dll` 并做 F1/钩子/事件/依赖/配置；缺 B 崩溃归属/退出码 25、Windows 实测、B 的本地化/更多 API、B 示例的正式构建目标；B 的深度未超过 C（只多了原生代码与库能力）。
-3. **管理/冲突/诊断 UI**：**已补** F1 → 模组 → 运行时模组统一面板（已装/启用/加载/失败清单、清单元数据、**逐条依赖实时状态**、实际加载顺序、按 mod 分组的全部设置、启停写 `# off:` + 重启提示、冲突列表、最近加载错误）；`rmod_list.py` 离线清单/依赖检查；仍缺热重载/运行时排序。
-4. **模组作者体验**：安装/`# off:` 切换后需重启（无热重载）；打包/签名/索引/更新器已有 `rmod_pack.py`/`rmod_new.py`/`rmod_list.py`/`rmod_check.py` 与示例库/教程/8 语言文档；仍缺 pkg-config/CMake 模板与更完整的清单 linter。
-5. **移动端/跨平台**：Android/OHOS 的 Lua 5.4 构建已接源但未实机验证；WASM（Phase 2）未做；Windows 默认 Lua 5.4、LuaJIT 未接。
-6. **健壮性**：真实游戏内只验证了 `game.update`/`host.frame`/F1 行桥（无头）；`game.hit` 真实命中、`guest_*` 映射读写、优雅退出未在游戏内验证；B 无崩溃报告；事件在 `game.update` AROUND 内嵌套执行是已知行为。
+- 武器、风格、道具、防具、狩技、怪物、奖励、任务、地图、图标、装备交易、护石及效果预设见[注册协议](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)。同一示例的三种实现使用相同 ID，只启用其中一个。
+- `resources` 预加载资源，`monsters[].behavior` 和 `bgm` 指定怪物行为与战斗音乐。资源须由作者提供。异常状态规则、动态采集点和猎人交互需要兼容插件提供规则或回调，不是独立的 JSON 注册字段。
+- `moves` 和 `hunter_arts` 支持空中派生、远程弹道与 SP 狩技。`styles[].sync` 只在版本匹配时回放动作，不同步完整战斗状态。
+- 返回成功只表示入队。重启后在日志中确认 `[rm] register_content <id>: registered (rc=0)`。如出现 `rejected`，检查 `[gu]` 日志，先不要保存，修正后重启。
+- 混用时仅在该角色的 `relink-content-<slot>.json` 不存在时读取 `mhgu-sdk-<slot>.json`。只写新版扩展档；切回旧版不会看到新版进度。详见[存档和共存说明](../../runtime/gu/README.md#coexistence-with-mhgu-sdk)。
 
-**建议路线（按顺序）**：先把 P1 剩余闭环（`guest_call/scan`/符号辅助 → 代码补丁 → 崩溃归属与 B 对等 → 真实 `game.hit`/钩子延迟/移动端验证）；**P1 完成后再进 P2（WASM 等）**。权威清单见 [`docs/RUNTIME-MODS-STATUS.md`](../../docs/RUNTIME-MODS-STATUS.md)。
-
-
-## WASM（Phase 2 MVP）
+## 9. WASM
 
 完整教程：[`docs/RUNTIME-MODS-GUIDE.md`](../../docs/RUNTIME-MODS-GUIDE.md)；性能/限制对比：[`docs/archive/RUNTIME-MODS-VS-FORGE.md`](../../docs/archive/RUNTIME-MODS-VS-FORGE.md)；审核清单：[`docs/RUNTIME-MODS-API.md`](../../docs/RUNTIME-MODS-API.md)。
 
-`kind = wasm` + `wasm = mod.wasm`；WAMR 2.3.0 **Fast-JIT 默认**（`.aot` 走 AOT；Android interp/AOT）（`RM_WASM_INTERP=1` 退回解释器），import 模块 `rm`、导出 `rmod_init`/hook/event/action 回调；ABI 见 [`wasm/rmod_wasm.h`](wasm/rmod_wasm.h)，示例 [`examples/wasm-hello`](examples/wasm-hello)，状态与限制见 [`docs/archive/RUNTIME-MODS-PHASE2.md`](../../docs/archive/RUNTIME-MODS-PHASE2.md)。支持 bool/int/text/float/choice/action F1、locale 键、hooks/events（含 add_addr/remove；`game.update/hit/monster.*/rank/net/equip` 命名点事件）、依赖、config getter、guest bytes/call/scan、patches、game_base/mod_version/point_addr；管理行显示 `kind=lua|native|wasm`；Linux 桌面（Fast-JIT 默认，`.aot` 走 AOT）/ Android arm64（interp 或 `.aot` AOT；交叉构建）；Windows/OHOS 暂为 stub。AOT：用 `sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0，`wamrc -o mod.aot mod.wasm`（Android 用 `--target=aarch64`），manifest 写 `wasm = mod.wasm` + `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；缺 AOT 时回退 wasm。
+`kind = wasm` + `wasm = mod.wasm`；WAMR 2.3.0（Linux 默认 Fast-JIT，Windows/Android 使用解释器或 AOT）（`RM_WASM_INTERP=1` 退回解释器），import 模块 `rm`、导出 `rmod_init`/hook/event/action 回调；ABI 见 [`wasm/rmod_wasm.h`](wasm/rmod_wasm.h)，示例 [`examples/wasm-hello`](examples/wasm-hello)，状态与限制见 [`docs/archive/RUNTIME-MODS-PHASE2.md`](../../docs/archive/RUNTIME-MODS-PHASE2.md)。支持 bool/int/text/float/choice/action F1、locale 键、hooks/events（含 add_addr/remove；`game.update/hit/monster.*/rank/net/equip` 命名点事件）、依赖、config getter、guest bytes/call/scan、patches、game_base/mod_version/point_addr；管理行显示 `kind=lua|native|wasm`；Linux、Windows、Android 默认启用 WASM，OHOS 默认关闭。AOT：用 `sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0，`wamrc -o mod.aot mod.wasm`（Android 用 `--target=aarch64`），manifest 写 `wasm = mod.wasm` + `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；未指定匹配的 AOT 入口时使用 `wasm`。

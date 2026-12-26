@@ -439,16 +439,13 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
 
 ### Runtime Mods (RM API: Lua / WASM / native)
 
-Besides romfs/Forge mods, this port ships **Runtime Mods**: LuaJIT/Lua 5.4 (`kind = lua`), WASM (`kind = wasm`) and native ABI v17
-(`kind = native`; 30 independent exports) mods under `mods\<id>\` with `mod.ini`, providing `rm.*` hooks/events/guest memory/patches/F1 pages/
-HUD/input/network/save/data/content catalog/global instances/audio, and the declarative `mhgu.*` layer (weapon/style/arts/commands/on_damage/
-on_settle/icons/obtain/items/equipment/traits/monsters/quests/maps/recipes). Real evidence: run107/108 (save obtain), run122/130/137 (hit
-settlement + hunter swing), run139/140 (guild-card icon), run148 (commands), run151 (rebuilt 15.arc ROMFS overlay). Full details:
+신뢰할 수 있는 모드를 `mod.ini`와 함께 `runtime_mods/<id>/`에 넣고 게임을 다시 시작하세요. Lua, 네이티브 모듈, WASM은 Relink의 내장 등록 기능을 함께 사용합니다. `mhgu-sdk.nro`는 필수가 아니지만 기존 플러그인과 함께 그대로 두어도 됩니다. 함께 사용하기 전에 저장 폴더 전체를 백업하고 같은 테이블에서 ID가 겹치지 않도록 하세요.
+
+[기능 목록(영어)](README.en.md#runtime-mods-rm-api-lua--wasm--native): 무기, 수렵 스타일, 수기, 장비, 가공점, 몬스터, 보상, 퀘스트, 맵 등. 사용자 지정 동작은 기본적으로 오프라인 전용입니다. `sync`는 다른 플레이어에게 애니메이션만 보여 주며 전투 상태 전체를 동기화하지 않습니다.
+
 [docs/RUNTIME-MODS-API.md](docs/RUNTIME-MODS-API.md), [docs/RUNTIME-MODS-GUIDE.md](docs/RUNTIME-MODS-GUIDE.md),
 [docs/RUNTIME-MODS-STATUS.md](docs/RUNTIME-MODS-STATUS.md), [docs/RUNTIME-MODS-ROADMAP.md](docs/RUNTIME-MODS-ROADMAP.md),
-[docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md), [docs/RELEASE-P2-PREVIEW.md](docs/RELEASE-P2-PREVIEW.md), [docs/P2-HELP-WANTED.md](docs/P2-HELP-WANTED.md). (RM docs are currently written in Chinese; identifiers and code
-are English.) Limits: native style/arts tables and style list, native shop/forge/upgrade/derive UI, remaining icon rows and real content-table
-injection are future work; external mods are never bundled.
+[docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md), [docs/RELEASE-P2-PREVIEW.md](docs/RELEASE-P2-PREVIEW.md), [docs/P2-HELP-WANTED.md](docs/P2-HELP-WANTED.md).
 
 ### 모드 제작자를 위한 안내
 
