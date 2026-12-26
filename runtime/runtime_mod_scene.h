@@ -37,6 +37,14 @@ static inline bool rm_scene_can_continue(const RmSceneFrame *f) {
     return f->count != 0;
 }
 
+// Only a whole queue of explicitly opted-in draws can move to a
+// color-only pass. A mixed frame retains depth testing and draw order.
+static inline bool rm_scene_can_filter(const RmSceneFrame *f) {
+    for (uint32_t i = 0; i < f->count; i++)
+        if (!(f->draws[i].flags & RM_SCENE_SOFT_EDGE_V1)) return false;
+    return f->count != 0;
+}
+
 // Indices are internal. A mod can only sample its own immutable atlas.
 static inline uint32_t rm_scene_image(const RmSceneFrame *f, uint32_t owner) {
     for (uint32_t i = 0; i < f->images; i++)
@@ -64,9 +72,12 @@ static inline void rm_scene_free_images(RmSceneFrame *f) {
 
 static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmSceneBatchV1 *b) {
     if (!b || b->size < sizeof *b || b->version != RM_SCENE_VERSION_V1 ||
-        (b->flags & ~(RM_SCENE_ADDITIVE_V1 | RM_SCENE_RADIAL_V1 | RM_SCENE_TEXTURED_V1 | RM_SCENE_DEPTH_FADE_V1)) || !b->vertices ||
+        (b->flags & ~(RM_SCENE_ADDITIVE_V1 | RM_SCENE_RADIAL_V1 | RM_SCENE_TEXTURED_V1 |
+                      RM_SCENE_DEPTH_FADE_V1 | RM_SCENE_SOFT_EDGE_V1)) || !b->vertices ||
         !b->count || b->count % 3 || b->count > RM_SCENE_MAX_VERTICES_V1) return -1;
     if (f->count >= RM_SCENE_BATCHES || b->count > RM_SCENE_VERTICES - f->used) return -1;
+    if ((b->flags & RM_SCENE_SOFT_EDGE_V1) &&
+        (!(b->flags & RM_SCENE_TEXTURED_V1) || !(b->flags & RM_SCENE_DEPTH_FADE_V1))) return -1;
     float span = 0;
     if (b->flags & RM_SCENE_DEPTH_FADE_V1) {
         if (!(b->flags & RM_SCENE_ADDITIVE_V1) || b->size < sizeof(RmSceneDepthFadeV1)) return -1;
