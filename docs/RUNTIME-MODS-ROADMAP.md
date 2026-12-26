@@ -1,5 +1,7 @@
 # Runtime Mods 路线图（P2 原生引擎 + P5 开发者反馈）
 
+> **2026-12-26 动作与狩技**：三端现可声明地面近战招式、私有 LMT 库和独立狩技。选装、蓄力、消耗、连段和命中构造已做 GU 1.4.0 离线回放；完整客户端验收见[测试清单](P2-HELP-WANTED.md)。未提供空中动作、远程弹道或联机同步。
+
 > **原生接口增量**：Lua/Native/WASM 共用的 Relink 内置内容注册（不依赖 Forge）、音频工具及离线验证见 [API §5.3.8 / §5.3.2](RUNTIME-MODS-API.md)。下文为接入前的计划，验收以 [当前状态](RUNTIME-MODS-STATUS.md) 为准。
 
 > 2026-12-25 合并整理：原 `RUNTIME-MODS-P2-NATIVE-ROADMAP.md` 与 `RUNTIME-MODS-ROADMAP-P5.md` 合并为本文档；

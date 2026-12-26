@@ -51,7 +51,7 @@ pub(in crate::equipment) fn activate(inst: Trait) {
     }
     if needs_art && !HAS_ART_GAUGE_HOOKS.swap(true, Ordering::AcqRel) {
         install!(base, on_hit_art_gauge_hook);
-        install!(base, on_add_art_gauge_hook);
+        enable_gauge();
         install!(base, on_alchemy_art_gauge_hook);
     }
     if needs_stats && !HAS_STATS_HOOKS.swap(true, Ordering::AcqRel) {
@@ -218,6 +218,14 @@ unsafe fn on_hit_art_gauge_hook(a1: u32, a2: u32, a3: u32, a4: u32, player: u32)
     ret
 }}
 
+// Traits and private Hunter Arts share this entry. Installing it twice would recurse.
+pub(crate) fn enable_gauge() {
+    static INSTALLED: AtomicBool = AtomicBool::new(false);
+    if !INSTALLED.swap(true, Ordering::AcqRel) {
+        install!(gu_bindings::memory::text(), on_add_art_gauge_hook);
+    }
+}
+
 gu_hook! { 0x2A2720,
 unsafe fn on_add_art_gauge_hook(player: u32, amount: i32) -> u32 {
     let source = if IN_HIT_ART_GAUGE_PLAYER.load(Ordering::Acquire) == player && player != 0 {
@@ -226,6 +234,7 @@ unsafe fn on_add_art_gauge_hook(player: u32, amount: i32) -> u32 {
         ArtGaugeSource::Other
     };
     let scaled = dispatch_art_gauge(player, source, 0, amount);
+    unsafe { crate::weapon::style::custom::charge(player, scaled) };
     original!(player, scaled)
 }}
 

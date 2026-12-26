@@ -233,7 +233,7 @@ Rust 编写的 Forge/NRO 内容 SDK（`crates/mhgu-sdk` + `plugins/mhgu-sdk-runt
 - **Rise-Style Charge Blade / Switch Axe / Long Sword（Akumi-xu）**：风格（“凌光风格/崛起风格”）是**重型内容**：
   不仅是一个名字，而是一整套动作/输入派生/移动/音效/特效/狩技/替换技/设置/猎人笔记，需要 NRO 插件 + ARC 差分合并 +
   菜单/风格列表/动作表/狩技（`style.c`、`refmap`、`build_*.py`、`package_*.py` 等）。这验证了两点：
-  1. **风格注册 ≠ 只写一个描述符**；完整的自定义动作/风格引擎应作为 native/Forge 能力或未来 native 风格注册表；
+  1. **风格注册 ≠ 只写一个描述符**；Relink 内置的动作图、狩技和风格入口见 §5.3.8；
   2. 风格注册必须有**明确的玩家可见入口**（装备箱风格列表/狩技界面/手册）和**可卸载/恢复原生**的边界。
 - **Free-Transmog**：外观预设/配色按角色保存、可扩展预设组、旧预设兼容、“卸载前先解除原生幻化”；对应
   “注册项要有持久化身份与卸载清理”。
@@ -316,7 +316,7 @@ MHGU 没有引擎级通用注册表，但 Runtime Mods 已有可复用宿主原�
   `hud`、`locale`/文本解析、`icon` 自动绑定、`command`、`recipe/item/...` 元数据校验与保留。
 - **P1（下一步，需要宿主扩展）**：装备箱/商店/工房/强化/派生 UI 注入（`trade::register_*` 等价物）、保存式“进入装备箱”、
   道具/素材注册、游戏语言表写入、武器列表/网格图标全覆盖（M4-3 剩余列表项）。
-- **P2（native ABI / Forge 风格引擎）**：完整自定义风格（动作/运动/控制器/联机回放/狩技表/风格列表）、
+- **P2（Relink 内置注册）**：已接入离线动作图、控制器、独立狩技和原生风格列表（§5.3.8）；后续方向包括联机回放、
   自定义怪物/任务/地图、词条生命周期、装备实例管理器。`super-wzk/mhgu-mods` 是 P2 的直接参考实现。
 
 ### 4. 注册规范（模组作者必须遵守）
@@ -334,7 +334,7 @@ MHGU 没有引擎级通用注册表，但 Runtime Mods 已有可复用宿主原�
      带 `icon` 的武器自动通过 `rm.content_alloc("icon_slot", 128, 255)` 占用一个私有 64×64 槽（也可显式
      `icon_slot = 128..255` 占号），跨模组冲突/耗尽在 `finalize()` 报错；当前 Lua 绑定仍按 TEX 路径/descriptor 工作，
      `icon_slot` 同时为后续 native 图标表注册保留身份。
-   - 狩技/动作/控制器/任务/物种/道具编号：保留给 native/Forge 注册表；Lua 层元数据不得伪装成已生效 ID。
+   - 动作和独立狩技 ID 以自定义风格为作用域，跨风格可复用。三端共用 §5.3.8 的内置注册表；普通 Lua 元数据不登记游戏行。
 3. **资产布局**：`mod.ini`、`main.lua`、`lib/{content,registry,mhgu}.lua`（整目录复制）、`assets/`（自定义 UI 贴图 PNG）、
    `romfs/nativeNX/...`（图标 TEX、模型/ARC overlay）；不要内置/打包 Eden Browser、Anime Toon 等外部模组。
 4. **性能与副作用**：`finalize()` 之前只声明、不写 guest 内存/不装钩子；`apply` 由注册表统一做；模组失败时宿主回滚。
@@ -367,6 +367,7 @@ local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/conten
 | `on_frame` / `on_hit` / `on_equip` / `on_unequip` | function(ctx[, call]) | `on_frame` 每帧激活时；`on_hit` 为 `game.hit` AFTER 回调（可读 `ctx`/call 修改结果）；`on_equip/unequip` 在武器切换时 |
 | `on_damage` / `on_settle` | function(ctx, call) | P2：`on_damage` 在 `game.hit.damage` BEFORE（args `enemy, part, damage, kind`，用 `rm.call_set_arg(call, 2, n)` 真正改写该次伤害）；`on_settle` 在 `game.hit.settle` AFTER（HP 已应用，用 `rm.hit_context()` 读 hp_before/after/loss）；仅激活风格生效 |
 | `custom` / `controller` | boolean / `stock`、`swap_x_a` 或 `registered` | `custom=true` 走 §5.3.8 原生风格；不能混用 `base`、`apply`、`weapons`、`commands`、`gauge`、`rules`、Lua 回调 |
+| `moves` / `hunter_arts` / `motion_banks` | 数组 | 仅限 `custom=true`：招式、独立狩技与私有动作库；字段与 Native/WASM 相同，见 §5.3.8 |
 
 `ctx` 字段：`frame, player, weapon, style, style_id, weapon_id, content, pressed(name), down(name), sticks(), frame_name()`。
 
@@ -659,9 +660,9 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 和 [仅回放用额外行](../tests/forge_rows.lua)。根对象只接受下列可选数组，至少一项有效内容。`items/armor/quests` 和 `weapons` 的行沿用 mhgu-mods 的清单字段，由内置代码解析。
 裸 JSON 不会自动申请 RM `content_id`，游戏 ID 需自行避让原版、其他模组和已发布存档，不能把目录 ID 当表索引。
 
-- `styles`：`{id,weapon,name,details,controller,art_slots,arts?}`。`id=10..65535`，`weapon=0..14` 排除 5，`art_slots=0..3`；
+- `styles`：`{id,weapon,name,details,controller,art_slots,arts?,moves?,hunter_arts?,motion_banks?}`。`id=10..65535`，`weapon=0..14` 排除 5，`art_slots=0..3`；
   `arts` 为空或省略保留原版兼容性，非空为不重复的 `1..190`，只缩小原版可用列表，不解锁狩技。零槽禁止本地 ready。
-  `stock` 保留原版输入；`swap_x_a` 在拔刀、允许输入且道具选择器未接管时交换 X/A，X+A 保持，使用原版动作。Lua 使用 `custom=true, style_id=..., kinds={"gs"}`，从道具箱「更改风格·狩技」选择。
+  `stock` 保留原版输入；`swap_x_a` 在拔刀、允许输入且道具选择器未接管时交换 X/A，X+A 保持。未声明接管的动作继续使用原版。Lua 使用 `custom=true, style_id=..., kinds={"gs"}`，从道具箱「更改风格·狩技」选择。
 - `controllers`：仅供 `controller="registered"` 引用。示例 `{"id":60002,"weapon":0,"art_slots":0,"input":"stock"}`。必须同一批次、同 ID、同武器、同槽数，`input` 仅接受 `stock` 或 `swap_x_a`；缺少、重复或未绑定均拒绝。Lua 用 `controller="registered", controller_input="stock"` 生成对应行。不查 NRO，不接收指针或回调。
 - `weapons`：按 `{"weapon":0,"equipments":[...]}` 分组；类别 = Lua `kind`（7..21，排除 12）减 7。每件 `id=256..65535` 全局唯一，
   `levels` 按等级排列。`shop`、`forge_recipe`、等级行 `upgrade_recipe`、`derivations` 进入原生交易；派生目标须同批同类。
@@ -674,7 +675,28 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
   `maps`：`{id:28..99, areas:1..13, name}`；`monsters`：`{id, template, name}`，使用可用物种号和原版大型怪物模板注册变种。
   对应 Lua `mhgu.item/equipment/quest/map/monster` 的 `native={...}`。注册不生成任务文件、场景、模型、AI、动画、TEX 或联机同步逻辑。
 
-验证：`make test-gu-content` 使用实际内嵌镜像和 Relink 解释器/JIT，不需要游戏或插件。`make test-gu-replay RM_WASM=1 MHGU_MODS=../mhgu-mods`（不设置 `RM_TEST_SKIP_WASM`）需要 Python Unicorn、参考仓的离线测试夹具和自备的 GU 1.4.0 `research/mhgu/main.elf`，不加载 NRO。回放覆盖三端批次、表查询、风格/狩技菜单、交易扣款和材料、图标槽及模拟角色存储，不等于客户端实机验收。
+**自定义招式和新狩技（`styles[]`，仅离线本地猎人）**
+
+三个入口都把以下数组放在**风格内**。省略时不接管招式。Lua 的 `mhgu.style` 额外要求 `custom=true`，结束帧写作 `["end"]=40`；Native/WASM 直接传 JSON，不需要 Lua。编号、帧数和百分比均为整数。
+
+| 数组 | 每行字段 | 含义和约束 |
+| --- | --- | --- |
+| `moves` | `id, motion, end, start?, blend?, rate?, button?, replace?, hits?, branches?, next?, art_cancel?` | 每风格最多 256 招，`id=0..255`，映射到 GU 动作组 16 的私有槽 `0x8000..0x80ff`。`0 ≤ start < end ≤ 3600`，默认从 0 帧开始；`blend=0..60` 默认 0，`rate=10..400` 默认 100%。 |
+| `moves[].hits` | `frame, duration, template, power, secondary?, hitstop?, stun?` | `template` 是当前武器的 HDP 行号（0..65535），使用该武器的判定形状与修正。`power=1..32767` 是动作值，不是最终伤害。`secondary=true` 走副手。可选 `hitstop=0..255`、`stun=0..127`。按帧升序排列，持续至少 1 帧，`start ≤ frame < frame + duration ≤ end`，同手窗口不能重叠。 |
+| `moves[].branches` | `from, to, button, move_id` | 在 `start ≤ from ≤ to < end` 的窗口内按键派生，含起止帧；同一按键的窗口不得重叠。`next` 为结束时自动接续的动作 ID；没有接续则回到原版地面状态。 |
+| `hunter_arts` | `id, name, details?, cost, move_id` | 每风格最多 64 个，必须有可用槽。`id=191..65535`，名称 1..63 字节、说明最多 384 字节（UTF-8），`cost=1..65535`。每个狩技独占一个入口动作；后续动作可继续派生。 |
+| `motion_banks` | 资源路径字符串 | 最多 8 个不重复、实际使用的 LMT 资源名，例如 JSON `["player\\mot\\extra"]`。不写扩展名，限 `player\mot\` 下的字母、数字、下划线、连字符和反斜杠，总长 ≤63 字节。作者须自行提供可加载的资源。 |
+
+- **触发**：`button` 在拔刀地面待机时按下触发；可选 `x`、`a`、`x+a`、`b`、`r`、`zr`，读取 GU 过滤及控制器换键后的按键边沿。`x+a` 要求两键同时处于按下状态且至少一键刚按下。`replace=0..799` 替换武器组内指定的普通地面动作请求，不替换拔刀入口和受保护的原版狩技。起手键、替换槽和动作 ID 各自不能重复。只有派生、自动接续或狩技触发的动作可省略两种起手字段。
+- **动画**：`motion = 库号 × 1000 + 槽号`，如 `5102` 是第 5 库第 102 槽。原版库 0..7 可用 0..255 槽。虚拟库 8..15 按顺序对应 `motion_banks`，用 0..127 槽；绑定空闲运行库，女性模型优先取存在的 `槽号 + 128` 变体。片段帧数必须大于 `end`。以 GU 动画时钟驱动，跨过命中帧会补发，停帧不重复提交。缺少片段、空闲库、判定形状或 HDP 行时不启动该招，替换请求保留原版。
+- **校验**：所有 `move_id` / `next` 必须指向同风格动作。拒绝不可达动作、纯 `next` 循环、重复的狩技 ID、给狩技入口设置 `button` / `replace` 或用 `branches` / `next` 免费跳入。允许需要再次按键的循环。
+- **选装**：道具箱 →「更改风格·狩技」→ 选择风格 → 在空槽按左右直接装备或循环切换，X 卸下自定义狩技，空槽按 A 仍选原版。原版与自定义共用 `art_slots` 容量，原版已占的槽优先，不能重复装备。装有自定义狩技时禁用 Y 交换；自定义狩技不支持 SP，也不写入原版 1..190 的狩技表。
+- **发动**：每个自定义槽分别接收 GU 狩技蓄力事件经 Relink 装备特性修正后的增量，独立封顶并在状态 HUD 显示进度。蓄满后在地面拔刀待机时使用对应槽的原版狩技指令；`art_cancel` 允许从指定动作帧起提前转入狩技。只有成功切换并播放入口动作才清空该槽。联机时关闭私有动作、蓄力和进度条；不提供空中招式、远程弹道或联机回放。
+- **存档**：角色扩展文件的 `weapon_styles[武器].custom_arts[风格]` 保存三个槽（0 为空）。缺少定义时隐藏，保留其他槽的选择；不保存战斗进度。新版本能读取不含该字段的旧档，旧版本可能拒绝含新字段的扩展档。升级或回退前备份整个存档目录。
+
+示例 **Cross Grip**：大剑拔刀待机按 X+A 起手，第 15..28 帧按逻辑 X（此风格交换 X/A，实际按 A）接第二招；**Twin Arc**（1001）消耗 100，在第 12、32 帧分别提交 55、120 动作值。也可在起手第 20 帧起用满槽狩技取消。见[三端安装和操作](../sdk/runtime-mod/examples/README.md)。
+
+验证：`make test-gu-content` 使用实际内嵌镜像和 Relink 解释器/JIT，不需要游戏或插件。`make test-gu-replay RM_WASM=1 MHGU_MODS=../mhgu-mods`（不设置 `RM_TEST_SKIP_WASM`）需要 Python Unicorn、参考仓的离线测试夹具和自备的 GU 1.4.0 `research/mhgu/main.elf`，不加载 NRO。回放覆盖三端批次、表查询、风格/狩技菜单、动作切换、命中构造、蓄力/消耗、HUD、交易扣款和材料、图标槽及模拟角色存储。动作和攻击数据用合成 LMT/HDP，部分场景、资源和绘制调用为模拟，不等于实机验收或实际怪物扣血。
 
 #### 5.4 生命周期/其它
 
@@ -734,11 +756,11 @@ mhgu.finalize()
   游戏 `shot` 只截游戏画面、不含 ImGui overlay，所以截图里看不到 gauge；HUD 面板本体由既有 `hud-panel` 示例验证。
   若需 overlay 截图，可用桌面级抓屏（X11 `import`/Wayland）另测。
 - 原生风格字节**行为**（例如 Valor 的招式差异）尚未逐招实机验证；当前只验证了写入/读回/恢复和 UI/无崩溃。对需要
-  严格动作验证的风格请设 `apply=false` 并走 native/Forge 风格引擎。
+  独立招式的风格使用 §5.3.8 的 `custom=true`，不要混用 `apply`。
 
 ### 8. 已知限制与路线图
 
-1. **自定义风格**：§5.3.8 提供 `stock`、`swap_x_a` 和同批 `registered`。不生成新动作、运动资源或联机回放。
+1. **自定义风格**：§5.3.8 的三个控制器均可定义地面近战动作与独立狩技。不生成动画资源或联机回放。
 2. **狩技 `arts`/`art_slots`** 已实际应用：`art_slots` 经 GU `art_capacity`（0x4778AC）覆写；`art_slots=0` 经 `art_ready`（0x4A26C8）禁用；非空数字 `arts` 列表经 `art_compatible`（0x477848）过滤允许的狩技 ID（无头 `test_mhgu_arts_list`）；原生风格列表及狩技过滤见 §5.3.8。
 3. **武器 `description`** 仅元数据（原生说明 vtable+0xc0 覆盖未验证）；名称/数值/图标/已有模型已实机。
 4. **交易/获取**：`obtain.box` 已接最小闭环——`mhgu` 写 `data/obtain.json` → `scripts/real/save_custom_weapon.py --manifest`
@@ -854,7 +876,7 @@ mhgu.finalize()
 
 - 不修改 `RmHostApi` v17 / `RmHookFn` / `RmUiOps`；新能力走独立导出或 Lua 内部（见 native ABI 政策）。
 - 不覆盖原生受保护表/行；不全局替换共享结算函数；使用托管钩子/补丁并尊重冲突诊断（`record_conflict`）。
-- 联机：当前 Lua 注册层只保证本地资料/数值/图标；自定义动作/风格列表/高级装备实例的联机同步属 native（super-wzk `92d9118` 有完整方案）。
+- 联机：§5.3.8 的自定义动作与独立狩技仅供本地离线使用；风格列表和装备实例也不保证跨客户端同步。
 - 外部模组不打包；原版行为在无注册/无匹配时必须保持（含空清单、缺模组、卸载后回退）。
 - 存档安全：优先运行时 overlay/托管 patch；需要写存档时只用副本、先备份、验证读档与重启。
 
@@ -878,9 +900,9 @@ mhgu.finalize()
   （run137：`[plcoll] hit`、on_damage 39→19、dummy damage 19；**run153**：猎人挥砍 raw 95→47 → 真实 HP 2196→2149 loss=47，keephp
   一致）；`commands` 实机（run148：两次 `X 6` 各触发一次）；公会卡图标
   （run139/140）；`mhgu.give`/`rm.instance_*`/`rm_native_instance_v1` 实例表；`obtain.box` 自动实例与 `obtain.json`；目录字段校验/导出。
-- **仅离线验证**：§5.3.8 的三端注册、原生风格/狩技菜单、交易、装备图标槽、内容表；§5.3.2 音频工具的 MCA/DSP 混音和 Opus 编解码。
+- **仅离线验证**：§5.3.8 的三端注册、原生风格/狩技菜单、自定义动作、独立狩技、交易、装备图标槽、内容表；§5.3.2 音频工具的 MCA/DSP 混音和 Opus 编解码。
 - **未逐项实机验证**：`base` 招式、原生菜单与 `art_capacity/art_compatible/art_ready`、gauge 截图、图标恢复、15.arc 语音和新编码 Opus 的游戏内播放。
-  run171/172 仅验证已有游戏格式 BGM 覆盖。完整动作/联机、护石/词条与游戏语言表不在本接口范围。
+  run171/172 仅验证已有游戏格式 BGM 覆盖。空中动作、远程弹道、联机回放、护石/词条与游戏语言表不在本接口范围。
 
 ---
 

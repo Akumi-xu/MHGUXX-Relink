@@ -18,6 +18,7 @@ from verify_trade import A, B, UP, DOWN, Facility, setup_items
 SAVE = "save_0/relink-content-0.json"
 COMPAT = 0x277848
 PAD = 0x27EBBC
+GAUGE = 0x2A2720
 
 
 def api_for(g, identifier, magic):
@@ -76,7 +77,7 @@ def start(elf, batches, equipment=None):
     g = boot(elf, None, order=())
     g.files[SAVE] = character_save({}, equipment=equipment)
     install_fake_heap(g)
-    g.inline_hooks.update(EQUIPMENT_HOOKS, HOOKS, [0x3B9B60, 0x3B9CCC, PAD])
+    g.inline_hooks.update(EQUIPMENT_HOOKS, HOOKS, [0x3B9B60, 0x3B9CCC, PAD, GAUGE])
     g.grid_hooks = g.grid_hooks | set(HOOKS)
     g.put(0x1839618, 0x1732A68)  # retail species 57 resource directory
     dti = g.get(0x1731E2C + 4 * 44)
@@ -98,6 +99,7 @@ def start(elf, batches, equipment=None):
     send(b'{"items":[{"id":5301,"name":"Early","description":"test"}],"maps":[{"id":71,"areas":0,"name":"Bad"}]}', 2)
     send(b'{"items":[{"id":1,"name":"Protected","description":"test"}]}', 2)
     send(b'{"unexpected":[]}', 2)
+    invalid_moves(g, send)
     send(demo)  # preflight rejection must not consume item 5301
     send(rows)
     send(demo, 2)
@@ -195,7 +197,6 @@ def setup_style_box(g):
         0x638424,
         0x56E538,
         0x56E5A8,
-        0x227BA8,
         g.get(0x1749A88 + 352),
     ):
         g.stub(addr, lambda *_: 0)
@@ -278,6 +279,308 @@ def styles(g):
     select_character(g, 0)
     assert g.run(selected, 0) == 60002
     print('Failed save, successful save/reload and damaged sidecar checks passed')
+
+
+def invalid_moves(g, send):
+    def reject(moves, arts=(), banks=()):
+        style = dict(id=60001, name='Invalid', details='', weapon=0, controller='stock', art_slots=2,
+                     moves=moves, hunter_arts=arts, motion_banks=banks)
+        send(json.dumps(dict(styles=[style])).encode(), 2)
+        assert g.logs[-1].startswith(('style 60001:', 'batch: unknown field `unknown`')), g.logs[-1]
+
+    m = {'id': 1, 'button': 'x', 'motion': 5102, 'end': 40}
+    h = dict(frame=5, duration=4, template=1, power=20)
+    a = dict(id=1001, name='Private', cost=12, move_id=1)
+    paid = {k: v for k, v in m.items() if k != 'button'}
+    reject([m, m])
+    reject([m, dict(m, id=2)])
+    reject([dict(m, next=2)])
+    reject([dict(m, next=2), dict(paid, id=2, next=1)])
+    reject([dict(m, hits=[h, dict(h, frame=6)])])
+    reject([dict(m, hits=[dict(h, frame=38)])])
+    reject([dict(m, branches=[dict(button='a', move_id=1, **{'from': 0, 'to': 40})])])
+    reject([paid])
+    reject([m], [a])
+    reject([paid, dict(m, id=2, next=1)], [a])
+    reject([paid], [dict(a, id=190)])
+    reject([paid], [dict(a, cost=0)])
+    reject([paid], [a, a])
+    reject([paid], [a, dict(a, id=1002)])
+    reject([paid, dict(m, id=2, branches=[dict(button='b', move_id=1, **{'from': 1, 'to': 3})])], [a])
+    reject([dict(m, motion=8001)])
+    reject([dict(m, motion=8001)], banks=[r'player\mot\..\bad'])
+    reject([dict(m, motion=8128)], banks=[r'player\mot\extra'])
+    reject([dict(m, rate=0)])
+    reject([dict(m, unknown=True)])
+
+
+def custom_moves(g, send):
+    from verify_style import DISPATCH, WEAPON_DISPATCH, CHANGE_ACTION
+    open_box, press, row, p, remote, eq, ui, labels, _ = setup_style_box(g)
+    g.cpu.hook_del(g.traps.pop(0x524040))
+    g.stub(0x524040, lambda player, art, *_: art == 1)
+    g.cpu.mem_write(eq+576, struct.pack('<4H', 1, 0, 0, 0))
+    open_box()
+    panel, info = g.get(ui+4), g.get(ui+8)
+    for _ in range(3):
+        press(DOWN)
+    assert row() == 7 and press(A) == 2 and press(A) == 5
+    assert press(0x20) == 5 and g.half(eq+576) == 1  # cannot overwrite a retail art
+    g.run(0x557D90, ui+12, 1)
+    assert press(0x20) == 5
+    assert labels[info, 2, 2] == 'Twin Arc' and '100' in labels[info, 3, 2]
+    for table in (0x1639978, 0x163996c):
+        assert labels[panel, g.get(table+4), 1] == 'Twin Arc'
+    assert press(A) == press(A | B) == press(0x8000) == 5  # no retail selection or swap over this slot
+    g.run(0x557D90, ui+12, 2)
+    assert press(A) == press(0x20) == 5
+    assert bytes(g.cpu.mem_read(eq+576, 8)) == struct.pack('<4H', 1, 0, 0, 0)
+    save_character(g)
+    saved = g.files[SAVE]
+    assert json.loads(saved)['data']['weapon_styles']['0']['custom_arts'] == {'60001': [0, 1001, 0]}
+    g.run(0x557D90, ui+12, 1)
+    assert press(0x1000) == 5 and labels[info, 2, 2] == 'Relink'
+    save_character(g)
+    assert 'custom_arts' not in json.loads(g.files[SAVE])['data']['weapon_styles']['0']
+    doc = json.loads(saved)
+    slots = doc['data']['weapon_styles']['0']['custom_arts']['60001']
+    for malformed in ([1001, 1001, 0], [0, 190, 0]):
+        slots[:] = malformed
+        bad = g.files[SAVE] = json.dumps(doc).encode()
+        select_character(g, 0)
+        save_character(g)
+        assert g.files[SAVE] == bad
+    slots[:] = [0, 1001, 2123]  # temporarily absent art outside current capacity
+    g.files[SAVE] = json.dumps(doc).encode()
+    select_character(g, 0)
+    assert press(0x1000) == 5
+    save_character(g)
+    assert json.loads(g.files[SAVE])['data']['weapon_styles']['0']['custom_arts']['60001'] == [0, 0, 2123]
+    g.files[SAVE] = saved
+    select_character(g, 0)
+    assert press(0x80) == 5 and press(A) == 5
+    assert press(B) == 1
+    press(UP)
+    assert press(A) == 2 and press(A) == 5 and not g.get(eq+576)
+    assert press(B) == 1
+    press(DOWN)
+    assert press(A) == 2 and press(A) == 5 and g.get(eq+576) == 1
+    assert labels[panel, g.get(0x1639978+4), 1] == 'Twin Arc'
+    print('Private art selection, mixed retail slots, capacity, clear, save/reload and style switch passed')
+
+    # Synthetic LMT/HDP records. Keep GU's lookup, motion setter, action transition
+    # and collision constructor; stub scene notifications, audio and the ground exit.
+    def bank(clips):
+        obj, header = g.alloc(112), g.alloc(8 + 256*4)
+        g.put(obj+80, 1)
+        g.put(obj+100, header)
+        g.put(header+4, 256 << 16)
+        for slot, frames in clips.items():
+            clip = g.alloc(64)
+            g.put(clip+8, frames)
+            g.put(clip+12, 0xffffffff)
+            g.put(clip+52, g.alloc(288))
+            g.put(header+8+slot*4, clip)
+        return obj
+
+    for addr in (0x2AC690, 0x27C8F8, 0xE6890, 0x2827B4, 0x227B3C, 0x2F722C, 0x2C7E28,
+                 0x282FD8, 0x2864C4, 0x2864D4, 0x65F8EC, g.originals[DISPATCH]):
+        g.stub(addr, lambda *_: 0)
+    for off in (408, 432, 604, 628, 896, 1012, 1356, 1780, 1792, 1796, 1732, 1744, 1748, 1736, 1740, 1724, 1120, 1812):
+        g.stub(g.get(0x1749A88 + off), lambda *_: 0)
+    g.stub(0x65FA04, lambda *_: 0x800)
+    g.stub(0x27C664, lambda *_: 1)
+    g.stub(0x13EFDC4, lambda dest, n, *_: g.cpu.mem_write(dest, bytes(n)))
+    g.stub(0x16B920, lambda *_: 1)
+    g.run(0x1687A8, p+12320)
+    hdp, vt, rows = g.alloc(112), g.alloc(72), g.alloc(16+56*7)
+    g.put(hdp, vt)
+    g.put(vt+64, 0x270D8C)
+    g.put(vt+68, 0x270D98)
+    g.put(hdp+100, rows)
+    g.put(hdp+104, rows+16)
+    g.put(rows+8, 7)
+    g.put(p+12696, hdp)
+    g.put(p+12700, g.alloc(112))
+    resources, methods, load, release = [g.alloc(n) for n in (256, 64, 4, 4)]
+    g.put(0x2126A64, resources)
+    g.put(resources, methods)
+    g.put(methods+48, load)
+    g.put(methods+60, release)
+    g.stub(release, lambda *_: 0)
+    extra = bank({2:25, 130:25})
+    g.stub(load, lambda _, kind, path, flags: extra if g.string(path) == r'player\mot\extra' else 0)
+    stock = bank({102:49, 103:53, 111:81})
+    g.put(p+3844+5*4, stock)
+    g.put(p+240, g.alloc(32))
+    g.put(p+1188, 1)
+    g.put(p+5068, 1)
+    g.cpu.mem_write(p+5078, struct.pack('<H', 100))
+    g.cpu.mem_write(p+10057, b'\x01')
+    g.cpu.mem_write(p+1206, b'\x02')
+    g.put(p+28, 0x3f800000)
+    # Keep GU's own charge and readiness functions for the mixed loadout.
+    for actor in (p, remote):
+        g.cpu.mem_write(actor+10078, struct.pack('<3H', 300, 32767, 32767))
+
+    def idle(*_):
+        g.cpu.mem_write(p+9478, struct.pack('<3H', 1, 0, 0))
+        g.cpu.mem_write(p+5, b'\1')
+
+    def tick(frame=0, buttons=0, art=0):
+        g.cpu.mem_write(p+1276, struct.pack('<2f', frame+1, frame))
+        g.cpu.mem_write(p+5108, struct.pack('<4H', buttons, 0, buttons, 0))
+        g.put(p+5180, 0)
+        g.run(PAD, p)
+        if art:
+            g.run(0x285EA0, p, 63 + art)
+        g.run(WEAPON_DISPATCH if g.half(p+9478) == 16 else DISPATCH, p)
+        return g.half(p+9482)
+
+    g.stub(0x2B6E5C, idle)
+    idle()
+    hit = p+12320
+    assert tick(buttons=0x120) == 0x8001 and g.half(p+1204) == 0x566
+    assert tick(9, 0x100) == 0x8001 and not g.half(hit+56)
+    assert tick(11) == 0x8001 and g.half(hit+56) == 45
+    assert struct.unpack('<f', g.cpu.mem_read(hit+96, 4))[0] == 3
+    g.cpu.mem_write(hit+56, bytes(2))
+    assert tick(11) == 0x8001 and not g.half(hit+56)  # no duplicate hit in hitstop
+    assert tick(15, 0x100) == 0x8002 and g.half(p+1204) == 0x567
+    assert g.get(p+5296) == 0x3f8ccccd  # 110%
+    assert tick(12) == 0x8002 and g.half(hit+56) == 65
+    assert tick(42) == 0 and g.half(p+9478) == 1
+    assert not g.half(rows+16+5*56+4) and not g.half(rows+16+6*56+4)
+    assert tick(buttons=0x120) == 0x8001
+    g.run(CHANGE_ACTION, p, 64, 1, 0)
+    assert tick(11) == 1 and g.half(p+9478) == 64
+    idle()
+    print('Private action IDs, motion, timed HDP hits, hitstop, combo, recovery and interruption passed')
+
+    # GU's status widget receives one private bar at the second slot offset.
+    status = 0x64571C
+    widget, layout, table, sharp, root, node, parts, front, back = [
+        g.alloc(n) for n in (244, 688, 80, 228, 228, 228, 12, 228, 228)]
+    g.put(widget+36, layout)
+    g.put(layout+248, table)
+    g.put(layout+664, 20)
+    g.put(table+5*4, sharp)
+    g.put(table+10*4, root)
+    g.put(root+84, 3)
+    g.put(table+18*4, node)
+    g.put(node+212, 5)
+    g.put(node+216, parts)
+    for i, poly in enumerate((front, back), 1):
+        g.put(parts+i*4, poly)
+        g.put(poly, 0x178fc48)
+    bars = {}
+    g.stub(g.originals[status], lambda *_: 31)
+    g.stub(0x666380, lambda *_: 1)
+    g.stub(0x54501C, lambda *_: 18)
+    g.stub(0xA38FFC, lambda *_: 3)
+    g.stub(0x545BCC, lambda _, i, xy, _2: bars.update(pos=struct.unpack('<2f', g.cpu.mem_read(xy, 8))))
+    g.stub(0x545D60, lambda *_: 0)
+    g.stub(0xA4E214, lambda poly, size, *_: bars.update({poly: struct.unpack('<f', g.cpu.mem_read(size, 4))[0]}))
+    g.stub(0xA4E074, lambda *_: 0)
+
+    def meter():
+        bars.clear()
+        assert g.run(status, widget) == 31 and bars['pos'] == (75., 3.)
+        return bars[front]
+
+    def ready():
+        return g.run(ART_READY, p, 1)
+
+    network = g.get(0x18843F0)
+    assert tick(buttons=0x120) == 0x8001
+    g.cpu.mem_write(network+1598, b'\x01')
+    assert tick(10) == 0 and tick(buttons=0x120) == 0
+    g.run(CHANGE_ACTION, p, 16, 0x8001, 0)
+    assert g.half(p+9482) == 0
+    g.run(GAUGE, p, 100)
+    assert not ready() and tick(art=2) == 0 and g.get(p+5180) == 2
+    g.cpu.mem_write(network+1598, b'\x00')
+    assert not ready()
+    g.put(p+5172, 64)
+    assert tick(buttons=0x120) == 0  # item picker owns input
+    g.put(p+5172, 0)
+    g.run(GAUGE, remote, 100)
+    g.put(p+5068, 0)
+    g.run(GAUGE, p, 100)
+    g.put(p+5068, 1)
+    g.run(GAUGE, p, 99)
+    assert not ready() and tick(art=2) == 0 and 15 < meter() < 16
+    g.run(GAUGE, p, 1)
+    assert g.half(p+10072) == 200 and g.half(p+10074) == 0  # native gauge only for retail ID 1
+    assert ready() and meter() == 16 and not g.run(ART_READY, remote, 1) and not g.run(ART_READY, p, 0)
+    assert tick(buttons=0x120, art=1) == 0 and g.get(p+5180) == 1  # native command preserved
+    g.put(p+3844+5*4, 0)
+    assert tick(art=2) == 0 and ready()  # missing resource, no spend
+    g.put(p+3844+5*4, stock)
+    g.put(rows+8, 6)  # second HDP template is missing
+    assert tick(art=2) == 0 and ready()
+    g.put(rows+8, 7)
+    assert tick(art=2) == 0x8003 and not ready() and g.half(p+1204) == 0x56f
+    assert meter() == 0
+    assert tick(12) == 0x8003 and g.half(hit+56) == 55
+    assert tick(32) == 0x8003 and g.half(hit+56) == 120
+    assert g.cpu.mem_read(hit+108, 1) == b'\x05' and g.cpu.mem_read(hit+86, 1) == b'\x0c'
+    assert tick(60) == 0
+    assert tick(art=2) == 0
+    g.run(GAUGE, p, 120)
+    assert g.half(p+10072) == 300 and g.run(ART_READY, p, 0)
+    assert tick(buttons=0x120) == 0x8001 and tick(19, art=2) == 0x8001 and ready()
+    g.put(p+10068, 1)
+    assert tick(20) == 0x8003 and not ready() and g.get(p+10068) == 3
+    assert tick(60) == 0
+    g.run(GAUGE, p, 100)
+    assert ready()
+    select_character(g, 0)
+    assert not ready()
+    print('Offline gate, charge/HUD, retail input, missing resources, art cost, multi-hit, cancel, queue and reset passed')
+
+    # Another style shares the gauge hook, not the IDs, charge or selected slots.
+    send(json.dumps({'styles': [{
+        'id': 60004, 'weapon': 0, 'controller': 'stock', 'name': 'Alternate', 'details': '', 'art_slots': 3,
+        'motion_banks': [r'player\mot\extra'],
+        'moves': [{'id': 0, 'motion': 8002, 'start': 2, 'end': 20, 'replace': 19, 'next': 255},
+                  {'id': 255, 'motion': 5102, 'end': 25}] +
+                 [{'id': i, 'motion': 5102, 'end': 10} for i in (1, 2, 3)],
+        'hunter_arts': [dict(id=art, name=str(art), cost=i*10, move_id=i)
+                        for i, art in enumerate((191, 1001, 65535), 1)]}]}).encode())
+    g.files[SAVE] = character_save({0: 60004})
+    select_character(g, 0)
+    assert tick() == 0  # retire the previous controller before GU requests its first action
+    g.put(eq+576, 0)
+    open_box()
+    assert row() == 6 and press(A) == 2 and press(A) == 5
+    for i, art in enumerate((191, 1001, 65535)):
+        g.run(0x557D90, ui+12, i)
+        assert press(0x20) == 5 and labels[info, 2, 2] == str(art)
+    assert press(B) == 1
+    g.run(GAUGE, p, 20)
+    assert [g.run(ART_READY, p, i) for i in range(3)] == [1, 1, 0]
+    assert tick(art=1) == 0x8001 and tick(10) == 0
+    assert [g.run(ART_READY, p, i) for i in range(3)] == [0, 1, 0]
+    g.run(GAUGE, p, 10)
+    assert tick(art=3) == 0x8003 and tick(10) == 0
+    assert [g.run(ART_READY, p, i) for i in range(3)] == [1, 1, 0]
+    print('Three custom slots, unique selection, independent costs and shared gauge hook passed')
+    g.cpu.mem_write(network+1598, b'\x01')
+    g.run(CHANGE_ACTION, p, 16, 19, 0)
+    assert g.half(p+9482) == 19  # no private replacement in a network session
+    g.cpu.mem_write(network+1598, b'\x00')
+    idle()
+    for female in (0, 1):
+        g.cpu.mem_write(eq+1240, bytes([female]))
+        g.run(CHANGE_ACTION, p, 16, 19, 0)
+        assert tick() == 0x8000 and g.half(p+1204) == 0xf02 + 128*female
+        assert g.get(p+3844+15*4) == extra
+        assert tick(20) == 0x80ff and g.half(p+1204) == 0x566
+        assert tick(25) == 0
+    g.run(CHANGE_ACTION, p, 16, 20, 0)
+    assert g.half(p+9482) == 20
+    print('Private bank, model variant, native replacement, auto chain and stock fallback passed')
 
 
 def trade(g):
@@ -384,5 +687,6 @@ if __name__ == '__main__':
         game, send = start(image, batches)
         tables(game, send)
         styles(game)
+        custom_moves(*start(image, batches))
         trade(start(image, batches, 31001)[0])
         grid(start(image, batches)[0])

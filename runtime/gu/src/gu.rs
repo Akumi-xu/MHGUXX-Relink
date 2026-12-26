@@ -15,3 +15,10 @@ macro_rules! gu {
 }
 
 pub(crate) use gu;
+
+pub(crate) unsafe fn online() -> bool {
+    unsafe {
+        let network: u32 = read(gu_bindings::memory::text(), 0x18843f0);
+        network != 0 && gu!(0x227ba8, network) != 0
+    }
+}

@@ -21,6 +21,9 @@ pub(crate) struct WeaponStyle {
     pub selected: Option<u16>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     arts: BTreeMap<u16, Vec<u8>>,
+    // Private art IDs never enter GU's fixed retail tables or its SP masks.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub custom_arts: BTreeMap<u16, [u16; ART_SLOTS]>,
     // Sparse three-bit masks, indexed by the same style ID as arts.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     sp: BTreeMap<u16, u8>,
@@ -35,6 +38,13 @@ impl WeaponStyle {
                 ((native && id <= 5) || id >= 10)
                     && slots.len() <= ART_SLOTS
                     && slots.iter().all(|&art| art <= LAST_ART)
+            })
+            && self.custom_arts.iter().all(|(&id, slots)| {
+                native
+                    && id >= 10
+                    && slots.iter().enumerate().all(|(i, &art)| {
+                        art == 0 || (art > u16::from(LAST_ART) && !slots[..i].contains(&art))
+                    })
             })
             && self.sp.iter().all(|(id, &mask)| {
                 self.arts
@@ -68,7 +78,7 @@ impl CharacterData {
         }
         let prefs = self.weapon_styles.entry(weapon).or_default();
         prefs.selected = id;
-        if id.is_none() && prefs.arts.is_empty() {
+        if id.is_none() && prefs.arts.is_empty() && prefs.custom_arts.is_empty() {
             self.weapon_styles.remove(&weapon);
         }
         true

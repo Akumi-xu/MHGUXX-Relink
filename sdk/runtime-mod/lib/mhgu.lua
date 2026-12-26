@@ -220,6 +220,7 @@ local STYLE_FIELDS = {
     name = true, description = true, manual = true, base = true, apply = true, kinds = true, weapons = true,
     art_slots = true, arts = true, gauge = true, commands = true, on_frame = true, on_hit = true, on_equip = true,
     on_unequip = true, rules = true, notes = true, locale = true, custom = true, controller = true, controller_input = true, label = true, style_id = true,
+    moves = true, hunter_arts = true, motion_banks = true,
     on_damage = true, on_settle = true,
 }
 local WEAPON_FIELDS = {
@@ -323,7 +324,10 @@ local function validate_style(entry)
                 perr("%s: registered requires a local controller_input (stock or swap_x_a)", entry.id)
             end
         elseif def.controller_input ~= nil then perr("%s: controller_input requires registered", entry.id) end
-    elseif def.controller or def.controller_input then perr("%s: controller requires custom=true", entry.id) end
+    elseif def.controller or def.controller_input then perr("%s: controller requires custom=true", entry.id)
+    elseif def.moves ~= nil or def.hunter_arts ~= nil or def.motion_banks ~= nil then
+        perr("%s: moves, hunter_arts and motion_banks require custom=true", entry.id)
+    end
     if def.style_id ~= nil then
         if not is_num(def.style_id) or def.style_id < 10 or def.style_id > 65535 then
             perr("%s: style_id must be 10..65535 (GU native styles 0..5; custom style IDs start at 10)", entry.id)
@@ -1030,7 +1034,10 @@ local function native_batch()
             end
             push("styles", {id=integer(d.style_id,10,65535,"style_id"), weapon=v.kinds[1]-7,
                 name=text(d.name), details=text(d.description) or "", controller=d.controller,
-                art_slots=integer(d.art_slots,0,3,"art_slots"), arts=d.arts})
+                art_slots=integer(d.art_slots,0,3,"art_slots"), arts=d.arts,
+                moves=d.moves ~= nil and array(d.moves,"moves") or nil,
+                hunter_arts=d.hunter_arts ~= nil and array(d.hunter_arts,"hunter_arts") or nil,
+                motion_banks=d.motion_banks ~= nil and array(d.motion_banks,"motion_banks") or nil})
         end
     end
     local tables = {item="items",equipment="armor",map="maps",monster="monsters",quest="quests"}

@@ -35,3 +35,11 @@ clang --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--
 ```
 
 把产物和源码示例中的 `content.json` 放到 `runtime_mods/forge-content-c/`，把 `native.ini` 或 `wasm.ini` 复制为该目录的 `mod.ini`。Linux 将 `native = bridge.dll` 改为 `native = bridge.so`；WASM 需宿主启用 `RM_WASM=1`。示例用相同游戏 ID，不可共装。测试输出目录含故意损坏的输入，不可当作安装包。
+
+### 试玩 Cross Grip 和 Twin Arc（GU 1.4.0，离线）
+
+1. 装备大剑，在道具箱「更改风格·狩技」选择 **Cross Grip**（60001）。两个槽可与已解锁、兼容的原版狩技 1..3 混用。在空槽按左右装备 **Twin Arc**（1001），X 卸下，空槽按 A 选择原版。
+2. 任务中拔刀站定，按 **X+A** 起手；松开后在动画第 15..28 帧按 **A** 派生（本风格交换 X/A，配置中为 `x`）。
+3. 狩技槽蓄满 100 后，在拔刀待机或起手第 20 帧起按对应槽的狩技指令。Twin Arc 在动画第 12、32 帧发动两次判定，只清空本槽。读档恢复选装，不恢复蓄力。
+
+示例使用游戏已有动作片段；自制 LMT、命中窗口和连段字段见 [API §5.3.8](../../../docs/RUNTIME-MODS-API.md)。只在备份上试用，旧版可能拒绝带 `custom_arts` 的角色扩展档。

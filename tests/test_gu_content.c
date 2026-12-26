@@ -107,6 +107,12 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     fclose(f);
     assert(c && send && !outer);
     assert(send(c, "{", 1) == 2);
+    // Reject a free button route into a paid art before reserving the demo's style ID.
+    static const char free_art[] =
+        "{\"styles\":[{\"id\":60001,\"weapon\":0,\"name\":\"Bad\",\"details\":\"\",\"controller\":\"stock\",\"art_slots\":1,"
+        "\"moves\":[{\"id\":1,\"button\":\"x\",\"motion\":5102,\"end\":40}],"
+        "\"hunter_arts\":[{\"id\":1001,\"name\":\"Paid\",\"cost\":10,\"move_id\":1}]}]}";
+    assert(send(c, free_art, sizeof free_art - 1) == 2);
     assert(!hooks && !prev);
     if (full) {
         assert(send(c, batch, (uint32_t)n) == 1 && !hooks);

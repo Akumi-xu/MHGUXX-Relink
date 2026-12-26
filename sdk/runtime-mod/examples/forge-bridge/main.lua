@@ -1,7 +1,17 @@
 -- Copy lib/{registry,content,mhgu}.lua from the Relink SDK. Do not install a content NRO.
 local m = assert(load(rm.asset_read("lib/mhgu.lua")))()
 m.style("bridge:cross", {name="Cross Grip", description="Swap X and A with the weapon drawn.",
-    custom=true, style_id=60001, controller="swap_x_a", kinds={"gs"}, art_slots=2, arts={1,2,3}})
+    custom=true, style_id=60001, controller="swap_x_a", kinds={"gs"}, art_slots=2, arts={1,2,3},
+    moves={
+        {id=1, button="x+a", motion=5102, ["end"]=40, art_cancel=20,
+            hits={{frame=10, duration=3, template=5, power=45}},
+            branches={{from=15, to=28, button="x", move_id=2}}},
+        {id=2, motion=5103, ["end"]=42, rate=110,
+            hits={{frame=12, duration=4, template=6, power=65}}},
+        {id=3, motion=5111, ["end"]=60, hits={
+            {frame=12, duration=3, template=5, power=55},
+            {frame=32, duration=4, template=6, power=120, hitstop=5, stun=12}}}},
+    hunter_arts={{id=1001, name="Twin Arc", details="Two successive strikes.", cost=100, move_id=3}}})
 m.item("bridge:seal", {name="Workshop Seal", description="A sample crafting material.",
     native={id=5301, rarity=2, sell_price=3, max_carry=10, icon_type=20}})
 m.equipment("bridge:helm", {name="Workshop Helm", native={id=1401, part=0, model_id=1,

@@ -481,10 +481,15 @@ keybinds/net/ROMFS/save/data/shared state/content catalog/global instances/audio
 hit settlement + hunter swing damage rewrite (run122/130/137), `commands` (run148), guild-card icon (run139/140), real 15.arc build + overlay
 smoke (run151), **all-platform drop-in auto-load** (put a folder in `runtime_mods/`; `# off:` disables; deleting a mod needs no TXT edit), **unified Runtime Mods panel** (installed-mod list, manifest metadata, live dependency status, actual load order and all mod settings in one place) and `rmod_list.py` (mod manifest/dependency listing).
 
-**Verification limits**: GU 1.4.0 offline replay covers the style and Hunter Art menus, buying, forging, upgrading, branching,
+**Custom moves and Hunter Arts**: Lua, Native and WASM share Relink’s built-in registry, without Forge or an SDK NRO.
+Define inputs, clips, hits and combos in `moves`, and equippable arts with independent gauges in `hunter_arts`.
+Offline, local grounded melee only. See the [Cross Grip / Twin Arc example](sdk/runtime-mod/examples/README.md).
+
+**Verification limits**: GU 1.4.0 offline replay covers the style and Hunter Art menus, move transitions, hit construction,
+art charging and spending, buying, forging, upgrading, branching,
 equipment icon slots and the item, armor, variant, quest and map registries. MCA/DSP mixing and Opus encoding/decoding have isolated tests.
-Screen, voice playback and save checks in the full client remain open (run171/172 verified BGM overlay only). The registry does not generate
-move sets, Hunter Art tables, resources or online synchronization. External mods (Eden Browser, Anime Toon) are not bundled, built in or auto-enabled.
+Screen, voice playback and save checks in the full client remain open (run171/172 verified BGM overlay only). The registry does not supply
+assets or online synchronization. External mods (Eden Browser, Anime Toon) are not bundled, built in or auto-enabled.
 
 Docs: [RM API reference](docs/RUNTIME-MODS-API.md) · [Guide](docs/RUNTIME-MODS-GUIDE.md) · [Roadmap](docs/RUNTIME-MODS-ROADMAP.md) ·
 [Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [Preview release notes](docs/RELEASE-P2-PREVIEW.md) · [Help wanted / unfinished work (PRs welcome)](docs/P2-HELP-WANTED.md) · [Architecture layers](docs/RUNTIME-MODS-ARCHITECTURE.md) · examples under
