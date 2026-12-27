@@ -1,0 +1,74 @@
+run185：Forge 窄桥实机验证（scoped companions + DT_INIT 兼容修复 + 安全模式 + 全局/companion 冲突）
+
+== 环境 ==
+- master：`f1934e4d`（0.27.0-preview 后 PR #37–#39）；Linux x86_64 本地构建（`make -j8`），游戏目录 `MHGUXX-Relink/build`，真实存档副本 `.work/narrow-bridge/save`（源未改）。
+- 测试夹具（本地 `.work`，不提交）：
+  - `forgebench.nro` / `hookbench.nro`：由 `poc/forge-bench/plugin.c` / `plugin_hook.c` + 本地 `switch32.ld`/`crt0.s`/`elf_to_nro.py` 构建（与 Phase 0 同一配方；本地预设来自外部项目，不纳入仓库）；
+  - `forge-companion`：本地 native RM 测试模组（`.work/narrow-bridge/companion.c`，源码不提交），`rmod_init` 里 `dlsym(RTLD_DEFAULT, "rm_native_forge_v1")` → `stage("forgebench.nro"/"hookbench.nro")` → `host.frame` 第 1/2 帧 `tick` → 第 6 帧 `stop`；日志前缀 `[companion-test]`。
+- 运行：`MHGU_QUICKHUNT=town`，约 24–26s；日志 `run185-forge-*.log.txt`；截图 `run185-forge-companion.png`（城镇，companion 运行中）。
+
+== 1) companion-only：真实游戏里 stage/tick/hook/stop 全链路 ==
+关键日志（`run185-forge-companion.log.txt`）：
+```
+[forge:scope] staged #1 forgebench.nro (16384 bytes)
+[forge:scope] staged #2 hookbench.nro (16384 bytes)
+[rm:forge-companion] [companion-test] stage bench=1 hook=2
+[rm] Runtime Mods: 1 loaded, 0 failed (Lua luajit + native)
+[forge:scope] 2 companion(s) staged
+[forge] [ERROR] [bench] forge start n=2000000 reps=20
+[forge] [ERROR] [bench] forge end n=2000000 reps=20 sum=6666686239140
+[forge:scope] active #1 forgebench.nro update=1 hooks=0
+[rm:forge-companion] [companion-test] tick bench -> 0
+[forge] [ERROR] [hookbench] plain start n=2000000
+[forge] [ERROR] [hookbench] plain end n=2000000 calls=0 sum=0
+[forge:scope] hookbench.nro hook main+67254 -> 032102c8
+[forge] [ERROR] [hookbench] create out=0x32130d0 target=2519636 detour=52495048 orig=0x3e00000
+[forge] [ERROR] [hookbench] hooked start n=2000000
+[forge] [ERROR] [hookbench] hooked end n=2000000 calls=2000000 sum=0
+[forge:scope] active #2 hookbench.nro update=1 hooks=1
+[rm:forge-companion] [companion-test] tick hook -> 0
+[forge:scope] stopped #1 forgebench.nro
+[rm:forge-companion] [companion-test] stop bench -> 0
+[forge:scope] stopped #2 hookbench.nro
+[rm:forge-companion] [companion-test] stop hook -> 0
+```
+- 结论：scoped companion 的 `DT_INIT init()`、`forge_onLoad/onInit/onUpdate`、`forge_hook_create`（main+0x67254 = game.reaction.rank，经 scope gate 2,000,000 次调用）、`stop`（hook 退回 predecessor）均在 Linux 真实游戏运行成功；两 companion 在 `forge_finish_staging` 冻结后无热加载。
+- 发现并修复：原始 `scoped_symbols` 对任何 `m->init` 直接拒绝，标准 Forge 预设（`_init = init`）的 NRO 全部返回 `RM_SCOPE_UNSUPPORTED (-4)`，无法 stage（首跑 `stage bench=-4 hook=-4`）。修复：允许 **对齐且在自身 text 内的 DT_INIT 函数**；`scope_tick` 首次初始化时按 Forge 加载顺序先调用 `m->init` 再 `onLoad/onInit`；`init_array_sz`、TLS、NVN 入口仍拒绝。
+
+== 2) 全局 Forge 插件 + companion 同名冲突 ==
+将 `forgebench.nro` 放入 `build/mods/ForgeBench/romfs/nativeNX/plugins/`（正常 Forge 路径），companion 仍 stage 同名+`hookbench.nro`（`run185-forge-global-companion.log.txt`）：
+```
+[forge] plugin forgebench.nro (mods/ForgeBench/romfs/nativeNX/plugins/forgebench.nro)
+[forge:scope] forgebench.nro: a global Forge plugin with that name is already loaded
+[forge:scope] staged #1 hookbench.nro (16384 bytes)
+[rm:forge-companion] [companion-test] stage bench=-2 hook=1
+[rm] Runtime Mods: 1 loaded, 0 failed
+[forge] [INFO] Loading plugin app:/nativeNX/plugins/forgebench.nro
+[bench] forge start/end ... sum=6666686239140
+[forge:scope] hookbench.nro hook main+67254 -> 032102c8
+[rm:forge-companion] tick hook -> 0 / stop hook -> 0
+```
+- 结论：全局 Forge 插件的 basename 优先；companion 重复 stage 返回 `RM_SCOPE_DUPLICATE (-2)` 并记录原因，不覆盖全局插件；另一个不同名 companion（hookbench）仍正常；两者同进程共存（global ForgeBench + scoped hookbench）。
+
+== 3) `MHGU_DISABLE_FORGE=1` 安全启动 ==
+同一 `build/mods/ForgeBench` + companion，加 `MHGU_DISABLE_FORGE=1`（`run185-forge-safe-mode.log.txt`）：
+```
+[mods] ForgeBench: romfs mods/ForgeBench/romfs
+[forge] MHGU_DISABLE_FORGE=1: Forge plugins and scoped companions are not loaded (safe start)
+[forge:scope] forgebench.nro: Forge plugins are disabled (MHGU_DISABLE_FORGE); not staged
+[forge:scope] hookbench.nro: Forge plugins are disabled (MHGU_DISABLE_FORGE); not staged
+[rm:forge-companion] [companion-test] stage bench=-4 hook=-4
+[rm] Runtime Mods: 1 loaded, 0 failed (Lua luajit + native)
+```
+- 无 `[forge] plugin` / 无 `[bench]`；游戏正常启动到城镇（`quickhunt in town`、59–60fps）；RM native 模组仍加载，stage 被拒（-4）。安全启动用 `MHGU_DISABLE_FORGE=1`（`0/off/false/no` 关闭）；F1 的 Forge-Mod 列表仍保留逐项开关。
+
+== 4) 本轮代码改动（窄桥硬化）==
+- `runtime/loader.c`：`scoped_symbols` 允许标准预设的 DT_INIT（须对齐且在该模块 text 内），仍拒绝 init_array/TLS/NVN 入口。
+- `runtime/forge_scoped.inc`：首次 tick 先运行 `m->init`；`forge_finish_staging` 输出 `N companion(s) staged`；`stage`/`asset`/`views`/`tick` 失败路径带明确日志；`asset` 同时支持 `app:/nativeNX/...` 与 `rom:/nativeNX/...`，拒绝重复 guest 路径；`views` 强制互不重叠；`MHGU_DISABLE_FORGE` 下拒绝 stage。
+- `runtime/forge.c`：`MHGU_DISABLE_FORGE` 安全启动（跳过全局 Forge 插件扫描/加载，保留 Forge 内置菜单与 RM）；`forge_plugins_off` 传给 scoped 层。
+- `runtime/mod_native_scoped.h`：注释补 DT_INIT、asset、views、安全启动约定。
+
+== 边界 ==
+- 仅 Linux 本地真实游戏 + 本地测试 NRO；**Windows/Android/OHOS 未在本轮实测**（Windows companion 由 PR #14 作者用 Hunter Wardrobe/Anime Toon/10 weapon NROs/outfit fixture 验证，本次未复跑；Android/OHOS 未测）。
+- 仍是**窄桥**：仅受信 Forge companion（frame/GUI/hooks/只读资产/有限 ImGui）；不支持 NVN/TLS/静态 init_array/任意 Forge API、无热卸载/回滚；Forge 全量插件仍走 Forge 自身共存。
+- 本地测试夹具/NRO 不入库（preset 来自外部项目）；hookbench 的 `forge_hook_create` 目标为游戏固定偏移；不同游戏版本/环境需自行核对。

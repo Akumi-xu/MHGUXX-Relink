@@ -27,7 +27,10 @@ static const InterpViews *enter_scope(Scope *s, InterpViews *copy) {
 }
 static uint32_t gui_args[3];
 static bool gui_seen;
-void forge_finish_staging(void) { staging_done = true; }
+void forge_finish_staging(void) {
+    staging_done = true;
+    if (nscopes) LOG("[forge:scope] %d companion(s) staged\n", nscopes);
+}
 
 static Scope *scope_of(uint32_t addr) {
     for (int i = 0; i < nscopes; ++i) {
@@ -87,19 +90,34 @@ failed:
     return false;
 }
 static int scope_stage(const RmHostApi *owner, const char *name, const void *bytes, uint32_t len) {
+    if (forge_plugins_off) {
+        LOG("[forge:scope] %s: Forge plugins are disabled (MHGU_DISABLE_FORGE); not staged\n", name ? name : "(null)");
+        return RM_SCOPE_UNSUPPORTED;
+    }
     if (staging_done || !owner || !name || !bytes || len < 128 || strlen(name) >= 256 ||
-        strlen(name) <= 4 || strpbrk(name, "/\\:") || strcasecmp(name + strlen(name)-4, ".nro"))
+        strlen(name) <= 4 || strpbrk(name, "/\\:") || strcasecmp(name + strlen(name)-4, ".nro")) {
+        LOG("[forge:scope] stage rejected: invalid state, owner, name or size\n");
         return RM_SCOPE_INVALID;
+    }
     for (int i = 0; i < nplugins; ++i)
-        if (!strcasecmp(name, plugins[i].name)) return RM_SCOPE_DUPLICATE;
+        if (!strcasecmp(name, plugins[i].name)) {
+            LOG("[forge:scope] %s: a global Forge plugin with that name is already loaded\n", name);
+            return RM_SCOPE_DUPLICATE;
+        }
     uint32_t bss;
     memcpy(&bss, (const uint8_t *)bytes + 0x38, 4);
     uint64_t need = (uint64_t)len + bss + 0x10000;
     uint32_t *at = at_plugin + need <= PLUGIN_END ? &at_plugin : &at_high;
     if (nscopes >= MAX_PLUGINS || g_nmodules >= MAX_MODULES ||
-        (at == &at_high && at_high + need > PLUGIN2_END)) return RM_SCOPE_FULL;
+        (at == &at_high && at_high + need > PLUGIN2_END)) {
+        LOG("[forge:scope] %s: module/plugin memory is full\n", name);
+        return RM_SCOPE_FULL;
+    }
     Module *m = loader_load_scoped_nro(name, bytes, len, *at);
-    if (!m) return RM_SCOPE_UNSUPPORTED;
+    if (!m) {
+        LOG("[forge:scope] %s: unsupported or unloadable NRO (see loader line above; unsupported imports, TLS, init_array or NVN entries are rejected)\n", name);
+        return RM_SCOPE_UNSUPPORTED;
+    }
     *at += (m->size + 0xffff) & ~0xffffu;
     forge_map_regions();
     interp_add_range(m->base + m->text_off, m->base + m->text_off + m->text_size);
@@ -128,11 +146,21 @@ static Scope *scope_get(const RmHostApi *api, int id) {
 typedef struct ScopeAsset { struct ScopeAsset *next; char *guest, *host; } ScopeAsset;
 static int scope_asset(const RmHostApi *api, int id, const char *guest, const char *host) {
     Scope *s = scope_get(api, id);
-    if (!scope_cpu || !s || s->initialized || !guest || strncmp(guest, "app:/nativeNX/", 14) ||
-        !host || !*host || strlen(guest) > 512) return RM_SCOPE_INVALID;
+    const char *rel = NULL;
+    if (guest && !strncmp(guest, "app:/nativeNX/", 14)) rel = guest + 5;
+    else if (guest && !strncmp(guest, "rom:/nativeNX/", 14)) rel = guest + 5;
+    if (!scope_cpu || !s || s->initialized || !rel || !host || !*host || strlen(guest) > 512) {
+        LOG("[forge:scope] asset rejected: needs app:/nativeNX/... or rom:/nativeNX/..., a host path, and before first tick\n");
+        return RM_SCOPE_INVALID;
+    }
+    for (ScopeAsset *e = s->assets; e; e = e->next)
+        if (!strcasecmp(e->guest, rel)) {
+            LOG("[forge:scope] #%d: asset %s already bound\n", id, guest);
+            return RM_SCOPE_INVALID;
+        }
     ScopeAsset *a = calloc(1, sizeof *a);
     if (!a) return RM_SCOPE_FULL;
-    a->guest = strdup(guest + 5);
+    a->guest = strdup(rel);
     a->host = strdup(host);
     if (!a->guest || !a->host) { free(a->guest); free(a->host); free(a); return RM_SCOPE_FULL; }
     a->next = s->assets;
@@ -176,7 +204,15 @@ static int scope_views(const RmHostApi *api, int id, const RmScopedReadV1 *items
     uint64_t mask = 0;
     for (unsigned j = 0; j < count; ++j) {
         uint32_t addr = items[j].address, size = items[j].size;
-        if (!size || size > 64 || addr < HEAP_BASE || addr > HEAP_BASE + HEAP_MAX - size) return RM_SCOPE_INVALID;
+        if (!size || size > 64 || addr < HEAP_BASE || addr > HEAP_BASE + HEAP_MAX - size) {
+            LOG("[forge:scope] #%d: view %u is outside the heap or larger than 64 bytes\n", id, j);
+            return RM_SCOPE_INVALID;
+        }
+        for (unsigned k = 0; k < j; ++k)
+            if (addr < items[k].address + items[k].size && items[k].address < addr + size) {
+                LOG("[forge:scope] #%d: views %u and %u overlap; ranges must be disjoint\n", id, k, j);
+                return RM_SCOPE_INVALID;
+            }
         mask |= 1ull << ((addr >> 12) & 63);
         mask |= 1ull << (((addr + size - 1) >> 12) & 63);
     }
@@ -205,7 +241,11 @@ static int scope_tick(const RmHostApi *api, int id, float dt) {
     Cpu *c = scope_cpu;
     if (!s || !c || !isfinite(dt) || dt < 0) return RM_SCOPE_INVALID;
     Plugin *p = &s->plugin;
-    if (s->error) { scope_stop(api, id); return s->error; }
+    if (s->error) {
+        LOG("[forge:scope] #%d %s failed (%d); stopping\n", id, p->name, s->error);
+        scope_stop(api, id);
+        return s->error;
+    }
     Cpu saved = *c;
     InterpViews copy;
     const InterpViews *old = enter_scope(s, &copy);
@@ -215,6 +255,9 @@ static int scope_tick(const RmHostApi *api, int id, float dt) {
         s->initialized = true;
         p->param = hle_alloc(72);
         memset(G2H(p->param), 0, 72);
+        // DT_INIT (standard Forge presets set it to their plain init(); real constructors use init_array, rejected
+        // above): run it once, before onLoad, as the normal Forge loader does.
+        if (p->m->init) gcall(c, p->m->init, 0, 0, 0, 0);
         if (p->on_load) {
             gcall(c, p->on_load, p->param, 0, 0, 0);
             ST8(p->param + 69, 0);
@@ -231,7 +274,11 @@ static int scope_tick(const RmHostApi *api, int id, float dt) {
     }
     g_interp_views = old;
     *c = saved;
-    if (s->error) { scope_stop(api, id); return s->error; }
+    if (s->error) {
+        LOG("[forge:scope] #%d %s failed (%d); stopping\n", id, p->name, s->error);
+        scope_stop(api, id);
+        return s->error;
+    }
     if (starting) LOG("[forge:scope] active #%d %s update=%d hooks=%u\n", id, p->name, !!p->on_update, s->hooks);
     return 0;
 }

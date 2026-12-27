@@ -422,6 +422,8 @@ To install a mod, put the mod folder in `mods\`. Remove the folder to uninstall 
   [MH4U Port](https://github.com/Scrimas/MH4U-port-to-MHGU)) are loaded and run in the interpreter too. The log says
   what was patched and loaded (`[mods]` lines).
 - Forge plugins (`.nro` in `romfs\nativeNX\plugins\`) are loaded. Forge's own loader (the `exefs\subsdk9` that
+
+- Forge coexistence is a **narrow bridge**, not a full Forge compatibility layer: old `.nro` plugins keep running under the built-in Forge loader; native Runtime Mods can stage scoped, trusted Forge companions (`rm_native_forge_v1`); legacy `mhgu-sdk.nro` content plugins share GU tables with Relink’s built-in registry. For troubleshooting, start with `MHGU_DISABLE_FORGE=1` for a **safe start** (no Forge `.nro` plugins or companions; the Forge menu, RM and built-in registry still work). Rules, limits and the migration table: [docs/FORGE-COEXISTENCE.md](docs/FORGE-COEXISTENCE.md).
   Forge and mods with Forge plugins include) is not needed and is passed over: the port runs the plugins itself. Forge's menu with the plugins' settings opens with
   Insert, or the key set as **Forge menu** in Controls, Keybinds (`[Controls] ForgeMenuKey`; Numpad 0 with Num Lock
   off counts as Insert; Forge's own `config.ini`, if a mod includes Forge's files, can still set `[log] level`),

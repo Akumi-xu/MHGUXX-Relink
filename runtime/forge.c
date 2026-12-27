@@ -51,6 +51,9 @@
 #define OFF_JOB_SAFE    0x212041Cu
 
 #define MAX_PLUGINS (MAX_MODULES - 2)  // g_modules also holds main and sdk
+// MHGU_DISABLE_FORGE=1 (or on/true/yes; 0/off/false/no leave Forge on): safe start, no Forge .nro plugins and no
+// scoped Forge companions. Relink's own Lua/WASM/native mods and the built-in GU content registry still load.
+static bool forge_plugins_off;
 typedef struct {
     char name[256];
     Module *m;
@@ -1964,6 +1967,9 @@ static void plugin_size_warning(const Module *m, const char *path) {
 void forge_init(void) {
     const char *lv = getenv("MHGU_FORGE_LOG");  // debug, info, warn, error
     if (lv && log_level_of(lv) >= 0) log_level = log_level_of(lv), env_level = true;
+    const char *dis = getenv("MHGU_DISABLE_FORGE");
+    forge_plugins_off = dis && *dis && strcmp(dis, "0") && strcasecmp(dis, "off") && strcasecmp(dis, "false") &&
+                        strcasecmp(dis, "no");
     main_text = g_modules[0].base + g_modules[0].text_off;
     plat_touch_hook = touch_hook;
     trace("Initializing Forge...");
@@ -1981,73 +1987,77 @@ void forge_init(void) {
     snprintf(base, sizeof base, "%s/romfs", g_game_dir);
     layers[0] = base;
     int nl = 1 + mods_romfs_layers(layers + 1, 64), nf = 0;
-    for (int l = 0; l < nl; l++) {
-        if (!ci_path(layers[l], "nativeNX/plugins", dir, sizeof dir)) continue;
-        DIR *d = opendir(dir);
-        struct dirent *e;
-        while (d && (e = readdir(d))) {
-            const char *ext = strrchr(e->d_name, '.');  // (Forge: the name ends in ".nro", exactly)
-            if (!ext || strcmp(ext, ".nro")) continue;
-            int i = 0;
-            while (i < nf && strcasecmp(strrchr(found[i], '/') + 1, e->d_name)) i++;
-            if (i == MAX_PLUGINS) {
-                flog(3, "%s: skipped, at most %d plugins can be loaded (%s)", e->d_name, MAX_PLUGINS, dir);
+    uint32_t at = at_plugin, at2 = at_high;
+    if (forge_plugins_off) {
+        LOG("[forge] MHGU_DISABLE_FORGE=1: Forge plugins and scoped companions are not loaded (safe start)\n");
+    } else {
+        for (int l = 0; l < nl; l++) {
+            if (!ci_path(layers[l], "nativeNX/plugins", dir, sizeof dir)) continue;
+            DIR *d = opendir(dir);
+            struct dirent *e;
+            while (d && (e = readdir(d))) {
+                const char *ext = strrchr(e->d_name, '.');  // (Forge: the name ends in ".nro", exactly)
+                if (!ext || strcmp(ext, ".nro")) continue;
+                int i = 0;
+                while (i < nf && strcasecmp(strrchr(found[i], '/') + 1, e->d_name)) i++;
+                if (i == MAX_PLUGINS) {
+                    flog(3, "%s: skipped, at most %d plugins can be loaded (%s)", e->d_name, MAX_PLUGINS, dir);
+                    continue;
+                }
+                snprintf(found[i], sizeof found[i], "%s/%s", dir, e->d_name);
+                if (i == nf) nf++;
+            }
+            if (d) closedir(d);
+        }
+        str_savedata = gstring("savedata");
+        for (int i = 0; i < nf; i++) {
+            size_t len;
+            uint8_t *data = read_all(found[i], &len);
+            const char *name = strrchr(found[i], '/') + 1;
+            uint32_t bss = 0;
+            if (data && len >= 0x3C) memcpy(&bss, data + 0x38, 4);
+            // (the image, its bss and the 64 KiB alignment of the next one; the trampolines and stubs have their own regions)
+            bool room = data && (uint64_t)at + len + bss + 0x10000 <= PLUGIN_END;
+            bool high = false;  // (the first region is full: the second one, as far from everything as the guest space allows)
+            if (data && !room && (uint64_t)at2 + len + bss + 0x10000 <= PLUGIN2_END) room = high = true;
+            Module *m = room ? loader_load_nro(name, data, len, high ? at2 : at) : NULL;
+            free(data);
+            if (!m) {
+                if (!data) flog(3, "Failed to read plugin file app:/nativeNX/plugins/%s (%s)", name, found[i]);
+                else if (!room) flog(3, "%s: skipped, no room left in the plugin memory region (%s)", name, found[i]);
+                else flog(3, "Failed to load plugin app:/nativeNX/plugins/%s: not a plugin this port can load (%s)", name, found[i]);
                 continue;
             }
-            snprintf(found[i], sizeof found[i], "%s/%s", dir, e->d_name);
-            if (i == nf) nf++;
+            Plugin *p = &plugins[nplugins++];
+            snprintf(p->name, sizeof p->name, "%s", name);
+            p->m = m;
+            p->on_load = loader_module_symbol(m, "forge_onLoad");
+            p->on_init = loader_module_symbol(m, "forge_onInit");
+            // Old and patched SDKs own the same GU tables. Never start two writers.
+            if (!strcasecmp(name, "mhgu-sdk.nro") || !strcasecmp(name, "mhgu_sdk_runtime.nro") ||
+                loader_module_symbol(m, "relink_content_v1")) {
+                p->skip_sdk = legacy_sdk != NULL;
+                if (legacy_sdk) flog(3, "%s: skipping duplicate legacy SDK", name);
+                else legacy_sdk = p;
+            }
+            p->on_update = loader_module_symbol(m, "forge_onUpdate");
+            p->on_imgui[FORGE_IMGUI_INIT] = loader_module_symbol(m, "forge_onImGuiInit");
+            p->on_imgui[FORGE_IMGUI_RENDER] = loader_module_symbol(m, "forge_onImGuiRender");
+            p->on_imgui[FORGE_IMGUI_FREE_RENDER] = loader_module_symbol(m, "forge_onImGuiFreeRender");
+            p->on_nvn_init = loader_module_symbol(m, "forge_onNvnInit");
+            p->on_nvn_ready = loader_module_symbol(m, "forge_onNvnReady");
+            p->on_nvn_render = loader_module_symbol(m, "forge_onNvnRender");
+            interp_add_range(m->base + m->text_off, m->base + m->text_off + m->text_size);
+            kernel_map_region(m->base + m->text_off, m->ro_off - m->text_off, 3, 5);
+            kernel_map_region(m->base + m->ro_off, m->data_off - m->ro_off, 3, 1);
+            kernel_map_region(m->base + m->data_off, m->size - m->data_off, 4, 3);
+            flog(0, "Found plugin file: app:/nativeNX/plugins/%s", name);
+            LOG("[forge] plugin %s (%s)\n", name, found[i]);
+            if (m->size > PLUGIN_WARN_SIZE) plugin_size_warning(m, found[i]);
+            if (high) at2 = (at2 + m->size + 0xFFFF) & ~0xFFFFu;
+            else at = (at + m->size + 0xFFFF) & ~0xFFFFu;
+            if (high) LOG("[forge] %s is in the second plugin region (%08x)\n", name, m->base);
         }
-        if (d) closedir(d);
-    }
-    str_savedata = gstring("savedata");
-    uint32_t at = at_plugin, at2 = at_high;
-    for (int i = 0; i < nf; i++) {
-        size_t len;
-        uint8_t *data = read_all(found[i], &len);
-        const char *name = strrchr(found[i], '/') + 1;
-        uint32_t bss = 0;
-        if (data && len >= 0x3C) memcpy(&bss, data + 0x38, 4);
-        // (the image, its bss and the 64 KiB alignment of the next one; the trampolines and stubs have their own regions)
-        bool room = data && (uint64_t)at + len + bss + 0x10000 <= PLUGIN_END;
-        bool high = false;  // (the first region is full: the second one, as far from everything as the guest space allows)
-        if (data && !room && (uint64_t)at2 + len + bss + 0x10000 <= PLUGIN2_END) room = high = true;
-        Module *m = room ? loader_load_nro(name, data, len, high ? at2 : at) : NULL;
-        free(data);
-        if (!m) {
-            if (!data) flog(3, "Failed to read plugin file app:/nativeNX/plugins/%s (%s)", name, found[i]);
-            else if (!room) flog(3, "%s: skipped, no room left in the plugin memory region (%s)", name, found[i]);
-            else flog(3, "Failed to load plugin app:/nativeNX/plugins/%s: not a plugin this port can load (%s)", name, found[i]);
-            continue;
-        }
-        Plugin *p = &plugins[nplugins++];
-        snprintf(p->name, sizeof p->name, "%s", name);
-        p->m = m;
-        p->on_load = loader_module_symbol(m, "forge_onLoad");
-        p->on_init = loader_module_symbol(m, "forge_onInit");
-        // Old and patched SDKs own the same GU tables. Never start two writers.
-        if (!strcasecmp(name, "mhgu-sdk.nro") || !strcasecmp(name, "mhgu_sdk_runtime.nro") ||
-            loader_module_symbol(m, "relink_content_v1")) {
-            p->skip_sdk = legacy_sdk != NULL;
-            if (legacy_sdk) flog(3, "%s: skipping duplicate legacy SDK", name);
-            else legacy_sdk = p;
-        }
-        p->on_update = loader_module_symbol(m, "forge_onUpdate");
-        p->on_imgui[FORGE_IMGUI_INIT] = loader_module_symbol(m, "forge_onImGuiInit");
-        p->on_imgui[FORGE_IMGUI_RENDER] = loader_module_symbol(m, "forge_onImGuiRender");
-        p->on_imgui[FORGE_IMGUI_FREE_RENDER] = loader_module_symbol(m, "forge_onImGuiFreeRender");
-        p->on_nvn_init = loader_module_symbol(m, "forge_onNvnInit");
-        p->on_nvn_ready = loader_module_symbol(m, "forge_onNvnReady");
-        p->on_nvn_render = loader_module_symbol(m, "forge_onNvnRender");
-        interp_add_range(m->base + m->text_off, m->base + m->text_off + m->text_size);
-        kernel_map_region(m->base + m->text_off, m->ro_off - m->text_off, 3, 5);
-        kernel_map_region(m->base + m->ro_off, m->data_off - m->ro_off, 3, 1);
-        kernel_map_region(m->base + m->data_off, m->size - m->data_off, 4, 3);
-        flog(0, "Found plugin file: app:/nativeNX/plugins/%s", name);
-        LOG("[forge] plugin %s (%s)\n", name, found[i]);
-        if (m->size > PLUGIN_WARN_SIZE) plugin_size_warning(m, found[i]);
-        if (high) at2 = (at2 + m->size + 0xFFFF) & ~0xFFFFu;
-        else at = (at + m->size + 0xFFFF) & ~0xFFFFu;
-        if (high) LOG("[forge] %s is in the second plugin region (%08x)\n", name, m->base);
     }
     at_plugin = at; at_high = at2;
     // Host settings need the overlay even when no Forge mods are installed.

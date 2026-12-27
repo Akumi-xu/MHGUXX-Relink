@@ -4,6 +4,7 @@
 
 > **2026-12-26 动作与狩技**：三端现可声明地面近战招式、私有 LMT 库和独立狩技。选装、蓄力、消耗、连段和命中构造已做 GU 1.4.0 离线回放；完整客户端验收见[测试清单](P2-HELP-WANTED.md)。空中动作、远程弹道、SP 与可选的联机动作回放也已接入；网络验证限于本地收发回放。
 
+> **Forge 共存/窄桥**：不做全量 Forge 桥；`rm_native_forge_v1` scoped companions、安全启动与迁移对照见 [FORGE-COEXISTENCE.md](FORGE-COEXISTENCE.md)（run185 实机验证）。
 > **旧 SDK 共存**：新批次与旧 NRO 通过两套入口登记到同一套表。增加独立武器类别、护石和效果/特性预设、独立物种和奖励、地图多语言、图标和任务资源预载。存档回退规则见 [API §5.3.8](RUNTIME-MODS-API.md)。
 
 > **原生接口增量**：Lua/Native/WASM 共用的 Relink 内置内容注册（不依赖 Forge）、音频工具及离线验证见 [API §5.3.8 / §5.3.2](RUNTIME-MODS-API.md)。下文为接入前的计划，验收以 [当前状态](RUNTIME-MODS-STATUS.md) 为准。
@@ -199,7 +200,7 @@ BGM 替换验证的是“游戏格式文件覆盖播放”，不是自定义 Opu
 | 5 独立武器 | 注册/克隆/补丁/装备/UI、**原生名称（vtable+0xbc）**、**已有模型替换（model_id→swo170）**、**完整数值（base/level 表 + stats 扩展）**、**可见图标（含公会卡）**、**`obtain.box` 存档获取（run107/108）** 均已实机通过 | `RUNTIME-MODS-API.md` 武器/图标/获取章节、`RUNTIME-MODS-GUIDE.md` 教程 | 原生商店/工房/强化/派生 UI 注入、装备箱/商店/工房图标行与自定义网格仍待做；外部实机除外 |
 | 平台 | Windows：Lua 5.4 默认 + `RM_LUA=luajit` + WASM（WAMR interp+AOT，CI 两套测试）；Android：Lua 5.4 默认 + `RM_LUA=luajit` APK + WASM 默认；Linux 双后端+WASM | STATUS “平台后端矩阵”、README | Windows/Android 实机、Android LuaJIT JIT W^X |
 
-（以上为 2026-12-24 的 P5 收尾快照；当前基线见 `RUNTIME-MODS-STATUS.md`：`make ci` **1291 checks** 双后端 + audio-pack 57、`make leak-runtime-mod` **1136/0**、41 项导出；分层架构 Phase 1/2 落地（L0 Host Hook 框架 / L1 MHGU 玩法框架：`runtime_mod_gameplay.c`、`mod_native_gameplay.h`、`check_layering.py` 守卫）；P2 预览版后新增统一 Runtime Mods 面板/依赖状态/`rmod_list` 模组清单（轮 35）、全平台 drop-in 自动加载/`# off:`/残留行忽略（轮 36）、PR #22 native 接口发现/guest arena 统计、PR #23 可选场景特效接口、PR #24 场景图集。）
+（以上为 2026-12-24 的 P5 收尾快照；当前基线见 `RUNTIME-MODS-STATUS.md`：`make ci` **1318 checks** 双后端 + audio-pack 57、`make leak-runtime-mod` **1157/0**、41 项导出；分层架构 Phase 1/2 落地（L0 Host Hook 框架 / L1 MHGU 玩法框架：`runtime_mod_gameplay.c`、`mod_native_gameplay.h`、`check_layering.py` 守卫）；P2 预览版后新增统一 Runtime Mods 面板/依赖状态/`rmod_list` 模组清单（轮 35）、全平台 drop-in 自动加载/`# off:`/残留行忽略（轮 36）、PR #22 native 接口发现/guest arena 统计、PR #23 可选场景特效接口、PR #24 场景图集。）
 
 ### 1. Windows 完整测试版 + 与 Forge 插件共存试跑
 
