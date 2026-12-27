@@ -503,6 +503,7 @@ bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 test-rmod-sdk:
 	@cmp -s runtime/mod_api.h sdk/runtime-mod/mod_api.h || { echo "sdk/runtime-mod/mod_api.h differs from runtime/mod_api.h"; exit 1; }
 	python3 tests/test_rmod_check.py
+	python3 tests/test_mhgu_ports.py
 	python3 tests/test_rmod_pack.py
 	python3 tests/test_rmod_new.py
 	python3 tests/test_rmod_audit.py
@@ -692,11 +693,13 @@ endif
 
 # Pure ARM32, even on 64-bit hosts. The game table ABI uses guest pointers.
 GU_CARGO ?= cargo
-GU_SOURCES := $(shell find runtime/gu/src runtime/gu/bindings/src runtime/gu/monster-dsl/src -name '*.rs') runtime/gu/monster-dsl/Cargo.toml runtime/gu/build.rs runtime/gu/Cargo.toml runtime/gu/Cargo.lock runtime/gu/bindings/Cargo.toml runtime/gu/layout.ld
+GU_SOURCES := $(shell find runtime/gu/src runtime/gu/bindings/src runtime/gu/monster-dsl/src -name '*.rs' -o -name 'manual.txt') runtime/gu/monster-dsl/Cargo.toml runtime/gu/build.rs runtime/gu/Cargo.toml runtime/gu/Cargo.lock runtime/gu/bindings/Cargo.toml runtime/gu/layout.ld
 GU_IMAGE := $(O)/gu/armv7a-none-eabi/release/relink-gu
 GU_REPLAY := $(O)/gu-replay/armv7a-none-eabi/release/relink-gu
 $(GU_REPLAY): GU_FEATURES = --features replay
-$(GU_IMAGE) $(GU_REPLAY): $(GU_SOURCES) Makefile
+# Cargo tracks optional external tables and feature switches; make cannot see those inputs.
+.PHONY: gu-check-inputs
+$(GU_IMAGE) $(GU_REPLAY): $(GU_SOURCES) Makefile gu-check-inputs
 	CARGO_TARGET_ARMV7A_NONE_EABI_RUSTFLAGS='-Ctarget-feature=+vfp3,+d32,-neon,-soft-float' $(GU_CARGO) build $(GU_CARGO_FLAGS) --manifest-path runtime/gu/Cargo.toml --locked --target armv7a-none-eabi --target-dir $(patsubst %/armv7a-none-eabi/release/relink-gu,%,$@) $(GU_FEATURES) --release
 
 $(O)/rt/gu_content.o: $(GU_IMAGE)

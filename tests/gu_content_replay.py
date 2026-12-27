@@ -39,7 +39,7 @@ def load_adapter(g):
     assert all(base < f < text_end for f in (start, apply, g.test_get, g.compat))
     g.cpu.mem_map(base, end-base)
     g.cpu.mem_write(base, raw)
-    services = g.alloc(28)
+    services = g.alloc(32)
     ret = g.alloc(24)
 
     def attach(addr, handler, previous, _):
@@ -67,7 +67,7 @@ def load_adapter(g):
         g.files[(SAVE, backup) if backup else SAVE] = bytes(g.cpu.mem_read(addr, size))
         return 0
 
-    for i, fn in enumerate((lambda align, size, *_: g.alloc(size), lambda *_: 0, attach, log, load, store, lambda *_: 0xffffffff)):
+    for i, fn in enumerate((lambda align, size, *_: g.alloc(size), lambda *_: 0, attach, log, load, store, lambda *_: 0xffffffff, lambda *_: 1)):
         code = g.alloc(4)
         g.stub(code, fn)
         g.put(services+4*i, code)
@@ -121,6 +121,9 @@ def start(elf, batches, equipment=None, mixed=False):
     if mixed:
         send(rows.replace(b'32001', b'32002'), 2)
     send(rows)
+    stage = api_for(g, b'mhgu::Stage', b'STG2')
+    assert g.run(g.get(stage+4), 60), g.logs[-4:]
+    send(b'{"ports":["mh4u-maps"]}', 2)
     query = g.get(api_for(g, b'mhgu::WeaponRegistryV9', b'WPN9')+28)
     old = g.run(query, 32002, 0)
     assert (old and g.half(old) == 99) if mixed else not old, g.logs[-6:]
@@ -163,6 +166,17 @@ def legacy(g, send):
     print('Old SDK descriptor lookup, JSON scan, ABI registrations and duplicate protection OK')
 
 
+def weapon_ports(g, send):
+    import gu_ports
+    gu_ports.check(g, send)
+    assert api_for(g, b'relink::PortCheck', b'PRT1') == 3, g.logs[-5:]
+
+
+def registration_tables(g, send):
+    import gu_ports
+    gu_ports.other_tables(g, send)
+
+
 def controlled_species(g, send):
     # Consume actual host batches, not re-serialized test copies. The callback itself
     # runs in test-runtime-mod; here verify the GU side and coexisting service IDs.
@@ -195,8 +209,14 @@ def controlled_species(g, send):
     replace(g, 0xB49E54, lambda *_: clip)
     frames = []
 
+    observed = set()
+
     def decide(owner, buf, size, _):
-        assert size == 500 and g.get(buf+104) == 436
+        assert size in (500, 1184) and g.get(buf+104) == 436
+        if size == 1184:
+            assert owner in (2, 3) and g.get(buf+500) == 684 and g.get(buf+504) == 1
+            assert g.get(buf+508) == g.get(buf+12) and g.get(buf+596) == 2
+            observed.add(owner)
         frames.append((owner, g.get(buf+8), g.get(buf+432)))
         g.put(buf+436, flags)
         return 0xffffffff
@@ -262,6 +282,7 @@ def controlled_species(g, send):
     g.put(actor+240, 0)  # model unload retires this instance
     tick(ids[4])
     assert removed == [node, node]
+    assert observed == {2, 3}, observed
     print('Per-owner callback, platform bounds, moving gather, exhaustion and release passed')
 
     # Real GU field prop check with simulated player input and action selection.
@@ -1413,7 +1434,7 @@ if __name__ == '__main__':
         if baseline is None:
             baseline = parsed
             expected = set('items armor weapons amulets effect_presets trait_presets quests maps '
-                           'monsters rewards icons resources styles controllers'.split())
+                           'monsters rewards icons resources styles controllers ports'.split())
             covered = {key for batch in parsed for key, rows in batch.items() if rows}
             assert covered == expected, covered ^ expected
         assert parsed == baseline, backend
@@ -1421,6 +1442,15 @@ if __name__ == '__main__':
         game, send = start(image, batches, mixed=True)
         tables(game, send)
         if backend == 'lua':
+            weapon_ports(*start(image, batches))
+            registration_tables(*start(image, batches))
+            if names := os.environ.get('GU_REPLAY_PORTS'):
+                import gu_ports
+                _, submit = start(image, batches)
+                for name in names.split(','):
+                    batch, _ = gu_ports.ports.registration(name)
+                    submit(gu_ports.ports.encode(batch))
+                    print('Optional port registered:', name)
             controlled_species(*start(image, batches, mixed=True))
         styles(game)
         custom_moves(*start(image, batches))

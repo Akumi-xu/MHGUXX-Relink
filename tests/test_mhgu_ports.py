@@ -1,0 +1,310 @@
+"""Offline registration converter checks. The ARC, action and cue fixtures are synthetic."""
+import json
+from pathlib import Path
+import re
+import struct
+import sys
+import tempfile
+import tomllib
+from types import SimpleNamespace
+import unittest
+import zlib
+
+from gu_ports import populate, ports
+from tools import frontier_quest as quest, port_textures as art
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ports.ROOT.parent))
+import rmod_check
+
+
+# Minimal, compressed test archives; no game data needed.
+def arc(version, entries):
+    data = bytearray(struct.pack('<4sHHI', b'ARC\0', version, len(entries), 0) + bytes(80 * len(entries)))
+    for i, (name, kind, blob) in enumerate(entries):
+        packed = zlib.compress(blob)
+        struct.pack_into('<64s4I', data, 12 + 80*i, name.encode(), kind, len(packed), len(blob), len(data))
+        data.extend(packed)
+    return data
+
+
+def mission(number, kinds, star):
+    blob = bytearray(896)
+    blob[4:8] = b'v005'
+    struct.pack_into('<I', blob, 8, 240)
+    struct.pack_into('<BB2xIB', blob, 240, 0, 40, 260, 255)
+    struct.pack_into('<HH', blob, 260, 37, 2)
+    struct.pack_into('<II', blob, 0x1c, 420, 438)
+    for pos, flag in ((420, 0x8000), (438, 0x8003)):
+        struct.pack_into('<IIHHHHH', blob, pos, flag, pos+10, 65535, 100, 38, 2, 65535)
+    struct.pack_into('<I', blob, 0x28, 456)
+    struct.pack_into('<I', blob, 456, 460)
+    for i, kind in enumerate(kinds):
+        struct.pack_into('<I5xB', blob, 460+40*i, kind, 1)
+    struct.pack_into('<I', blob, 540, 0xffffffff)
+    for pos in (0x34, 0x3c):
+        struct.pack_into('<HBBBB', blob, pos, 100, 0, 51, 60, 62)
+    struct.pack_into('<I', blob, 0xb4, 50)
+    struct.pack_into('<IHBxB', blob, 0xbc, 544, number, star, 8)
+    struct.pack_into('<IHH', blob, 0xcc, 0x101, kinds[0], 1)
+    struct.pack_into('<5I', blob, 544, *([564]*5))
+    struct.pack_into('<7I', blob, 564, *([592]*7))
+    blob[592] = 65
+    return blob
+
+
+class TestPorts(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.out = self.root / 'out'
+
+    def test_catalog(self):
+        ports.export(['all'], self.out, data_only=True)
+        self.assertFalse((self.out/'runtime_mods').exists())
+        dest = self.out/'converter'
+        self.assertEqual({p.name for p in dest.iterdir()}, ports.PORTS.keys())
+        self.assertEqual(len(ports.PORTS), 20)
+        self.assertEqual(len(list(ports.PLUGINS.rglob('*.json'))), 46)
+        rows = [ports.load(p) for p in dest.glob('*/content.json')]
+        self.assertEqual(sum(len(w['equipments']) for r in rows for w in r.get('weapons', [])), 29)
+        self.assertEqual([sum(len(r.get(k, [])) for r in rows) for k in ('items','rewards','quests')], [87,17,18])
+        self.assertEqual(len(list(dest.rglob('*.psb'))), 45)
+        for p in dest.rglob('*.psb'):
+            data = p.read_bytes()
+            self.assertEqual((len(data), struct.unpack_from('<I', data)[0]), (346, 0x14120103))
+            for slot in [5,8,14]:
+                if data[slot] == 255:
+                    continue
+                pos = 26+4*data[slot]
+                total = 0
+                while data[pos:pos+4] != b'\xff\xff\0\0':
+                    total += data[pos]
+                    pos += 4
+                self.assertEqual(total, 100)
+        self.assertEqual(len(list(dest.rglob('*.rem'))), 15)
+        for p in dest.rglob('*.rem'):
+            data = p.read_bytes()
+            end = 24+4*data[9]
+            self.assertEqual((len(data), data[8]), (184, 1))
+            if data[9]:
+                self.assertEqual(sum(data[27:end:4]), 100)
+                self.assertEqual(data[end:end+4], b'\0\0\0\xff')
+        self.assertEqual(ports.load(dest/'frontier-maps/profile.json')['areas'][1]['shift'], [-8044,0,-8600])
+        self.assertEqual(ports.load(dest/'mh4u-maps/profile.json')['areas'][0]['offset'], [6800,5300])
+        actors = [a for p in dest.glob('em*/profile.json') for a in ports.load(p)['actors'].values()]
+        self.assertEqual(len({a['species'] for a in actors}), 9)
+        runtime = ROOT/'runtime/gu/src/ports'
+        source = '\n'.join(p.read_text('utf8') for p in runtime.rglob('*.rs'))
+        for a in actors:
+            icon = a['icon_texture']
+            self.assertIn('code: '+str(icon['code'])+',', source)
+            self.assertIn(json.dumps(icon['path']), source)
+        paths = set(re.findall(r'env!\("RELINK_GU_ASSETS"\),\s*"/([^"\n]+)"', source))
+        self.assertEqual(len(paths), 45)
+        self.assertEqual(paths, {f'{n}/target/assets/{f}' for n, d in ports.PORTS.items() for f in d.get('build', [])})
+        features = tomllib.loads((ROOT/'runtime/gu/Cargo.toml').read_text('utf8'))['features']
+        self.assertEqual(set(features)-{'extreme','replay'}, {n for n, d in ports.PORTS.items() if 'build' in d})
+
+    def test_tables(self):
+        example = ports.PLUGINS/'mhgu-sdk-runtime/examples'
+        batch = ports.tables(example)
+        self.assertEqual([len(batch[k]) for k in ('armor','amulets','weapons','effect_presets','trait_presets',
+                                                   'items','quests','rewards')], [6,3,5,5,3,3,5,2])
+        self.assertEqual(batch['armor'][0]['archive']['female'], r'arc\example\armor_1300_f')
+        folder = self.root/'table/item'
+        folder.mkdir(parents=True)
+        (folder/'a.json').write_text('[{"id":31001}]')
+        path = folder/'b.json'
+        for invalid in ('{"items":[{"id":31001}]}','{"items":[],"items":[]}', '{"other":[]}',
+                        '{"ports":["tonfa"]}', '{"amulets":{"unknown":[]}}'):
+            path.write_text(invalid)
+            with self.assertRaises(ValueError):
+                ports.export([], self.out, table_dir=folder.parent)
+            self.assertFalse(self.out.exists())
+        path.write_text('{"items":[{"id":31002}]}')
+        ports.export([], self.out, table_dir=folder.parent)
+        self.assertEqual(ports.load(self.out/'runtime_mods/gu-tables/content.json')['items'], [{'id':31001},{'id':31002}])
+        with self.assertRaises(ValueError):
+            ports.encode({'items':['x'*65536]})
+
+    def test_mods(self):
+        fixture = SimpleNamespace(files={})
+        populate(fixture)
+        for path, data in fixture.files.items():
+            name, filename = path.split('/')[-2:]
+            file = self.root/name/'target/assets'/filename
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+        names = ['tonfa', 'magnet-spike', 'em057_11-howling-zinogre', 'em090-dalamadur']
+        with self.assertRaisesRegex(ValueError, 'bindings.rs'):
+            ports.export(names, self.out, self.root)
+        self.assertFalse(self.out.exists())
+        for name in names[2:]:
+            folder = self.root/name/'target/assets'
+            folder.mkdir(parents=True)
+            src = '//! Generated by test\nuse mhgu_sdk::monster::ActionId;\n'
+            for actor in ports.actors(ports.PLUGINS/name/'port.toml'):
+                suffix = '' if name == names[2] else '_'+actor.role.upper()
+                src += (f'pub const SPECIES{suffix}: mhgu_sdk::monster::MonsterKind = '
+                        f'mhgu_sdk::monster::MonsterKind::large({actor.species & 255}, {actor.species >> 8}).unwrap();\n')
+            with self.assertRaisesRegex(ValueError, 'species mismatch'):
+                ports.check_species(src.replace('large(', 'large(88, ', 1), name)
+            (folder/'bindings.rs').write_text(src)
+            (folder/'ignored.nro').write_bytes(b'test')
+        self.assertEqual(ports.export(names, self.out, self.root), names[2:])
+        mods = self.out/'runtime_mods'
+        self.assertEqual(len(list(mods.iterdir())), 6)
+        for m in mods.iterdir():
+            self.assertEqual(rmod_check.check_mod(m)[0], [])
+        for name, dep in zip(names[2:], ('frontier-maps', 'mh4u-maps')):
+            self.assertIn(f'gu-{dep} = >=1.0.0', (mods/('gu-'+name)/'mod.ini').read_text())
+            binding = self.out/'plugins'/name/'target/assets/bindings.rs'
+            self.assertIn('use gu_bindings::', binding.read_text())
+        self.assertFalse(list(self.out.rglob('*.nro')))
+        self.assertEqual(len(list(mods.glob('*/romfs/nativeNX/relink/*/*'))), 12)
+        with self.assertRaisesRegex(ValueError, 'already exists'):
+            ports.export(names, self.out)
+        for data in (b'', bytes(128), bytes(1024**2 + 1)):
+            p = self.root/'tonfa/target/assets/tonfa.ftfa'
+            p.write_bytes(data)
+            with self.assertRaises(ValueError):
+                ports.convert_input(p, True)
+
+    def test_loot(self):
+        drop = dict(item=10, quantity=1, weight=100)
+        pt = dict(count=1, items=[drop], high=[dict(drop,item=20)])
+        banks = list(ports.gathering(dict(body=pt), set()))
+        self.assertEqual([p[28] for p in banks], [10,10,20,10,10])
+        for row in (dict(drop,weight=0), dict(drop,quantity=100), dict(drop,item=3000)):
+            with self.assertRaises(ValueError):
+                list(ports.gathering(dict(body=dict(count=2,items=[row])), set()))
+            with self.assertRaises(ValueError):
+                ports.reward_table([row], set())
+        for condition in (10, 'capture', 13):
+            groups = [dict(condition=c, entries=[drop]) for c in ('capture',condition)]
+            with self.assertRaises(ValueError):
+                ports.reward_manifest(json.dumps([dict(species=dict(base=50), rank=1, groups=groups)]), {50}, set())
+
+    def test_source_quests(self):
+        path = self.root/'quest01.arc'
+        rows = [(fr'quest\m{n}', quest.EXT, mission(n, kinds, star)) for n,kinds,star in (
+            (10709,(24,83),7), (10721,(24,83),7), (11030,(110,111),10))]
+        international = [('loc\\'+k, t, b) for k,t,b in rows]
+        name = 'em090-dalamadur'
+        batch, files = ports.registration(name, arc(19, international))
+        path.write_bytes(arc(19, rows))
+        ports.export([name], self.out, data_only=True, mh4u_quests=path)
+        for rel, data in files.items():
+            self.assertEqual((self.out/'converter'/name/rel).read_bytes(), data)
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            ports.registration(name, arc(19, rows + international))
+        self.assertEqual(len([k for k in files if k.endswith('.rem')]), 6)
+        for q in batch['quests']:
+            number = q['quest_id']
+            self.assertEqual(q.keys() & ports.QUEST_ASSETS, set())
+            self.assertEqual(files[f'quest/{number}/supp_{number}.sup'][8:12], struct.pack('<HBB',354,2,0))
+            self.assertEqual(files[f'quest/{number}/rem_8{number%100000:05d}.rem'][24:28], struct.pack('<HBB',355,2,100))
+        with self.assertRaises(ValueError):
+            ports.registration(name, arc(17, []))
+
+    def test_mh4g_cci(self):
+        # Only the plain data/core_common.arc path and the verified sheet format.
+        name = 'em057_01-stygian-zinogre'
+        label = r'lyt\common\texture\cmn_micon_BM_MQ_NOMIP'
+        tex = struct.pack('<4s4I', b'TEX\0', 0x200000a5, 0x10008001, 0x10101, 0) + b'\x3f\x12'*(512*512)
+        payload = arc(19, [(label, 0x241f5deb, tex)])
+        raw = bytearray(8192)
+        raw[256:260] = b'NCSD'
+        struct.pack_into('<2I', raw, 0x120, 1, 15)
+        raw[768:772] = b'NCCH'
+        raw[512+0x18f] = 4
+        struct.pack_into('<2I', raw, 512+0x1b0, 1, 14)
+        struct.pack_into('<4sII64xI', raw, 1024, b'IVFC', 0x10000, 16, 9)
+        struct.pack_into('<10I', raw, 1536, 40, 0, 0, 40, 56, 0, 0, 96, 64, 160)
+        struct.pack_into('<I', raw, 1536+48, 24)
+        struct.pack_into('<6I8s', raw, 1536+64, 0, 0xffffffff, 0xffffffff, 0, 0, 8, 'data'.encode('utf-16le'))
+        struct.pack_into('<2I2Q2I30s', raw, 1536+96, 24, 0xffffffff, 0, len(payload), 0, 30,
+                         'core_common.arc'.encode('utf-16le'))
+        raw[1696:1696+len(payload)] = payload
+        image = self.root/'game.cci'
+        image.write_bytes(raw)
+        ports.export([name], self.out, data_only=True, mh4u_dat=image)
+        result = next(self.out.rglob('em057_01.tex')).read_bytes()
+        self.assertEqual(result[24:], bytes([17,34,51,255])*16384)
+        raw[512+0x18f] = 0
+        image.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError, 'plain'):
+            ports.read_data(image, 'core_common.arc')
+        with self.assertRaisesRegex(ValueError, 'invalid Frontier PAC'):
+            art.png(struct.pack('<3I', 1, 12, 40), 0, (128,128))
+
+    def test_frontier_dat(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest('optional Pillow required for Frontier DAT import')
+        import io
+        def pac(file, index, image):
+            raw = io.BytesIO()
+            image.save(raw, format='PNG')
+            png = raw.getvalue()
+            (self.root/file).write_bytes(struct.pack('<I', index+1) + bytes(8*index) +
+                                         struct.pack('<II', 12+8*index, len(png)) + png)
+        icon = Image.new('RGBA', (128,128), (19,42,61,14))
+        icon.putpixel((16,8), (1,2,3,4))
+        pac('micon128.bin', 3, icon)
+        header = bytearray(2048)
+        struct.pack_into('<I', header, 0x51c, 1400)
+        struct.pack_into('<H', header, 1400+130*2, 3)
+        (self.root/'mhfdat.bin').write_bytes(header)
+        pac('mhf.bin', 54, Image.new('RGBA', (512,1024), (1,2,3,4)))
+        grid = Image.new('RGBA', (256,256))
+        grid.putpixel((127,170), (88,90,90,255))
+        grid.putpixel((10,11), (0,200,0,255))
+        pac('map.txb', 58, grid)
+        names = ['em007_11-varusaburosu', 'frontier-maps', 'tonfa']
+        ports.export(names, self.out, data_only=True, frontier_dat=self.root)
+        mapped = next(self.out.rglob('em007_11.tex')).read_bytes()
+        self.assertEqual(struct.unpack_from('<4s5I', mapped), (b'TEX\0',0x200080a0,0x4002001,0x10701,65536,0))
+        self.assertEqual(mapped[24+17*512:28+17*512], bytes([1,2,3,4]))
+        self.assertEqual(next(self.out.rglob('icon.tex')).stat().st_size, 16408)
+        profile = ports.load(self.out/'converter/frontier-maps/profile.json')
+        self.assertEqual(profile['source_bounds_px'], [[127,170,128,171],[10,11,11,12]])
+        (self.root/'mhfdat.bin').unlink()
+        with self.assertRaisesRegex(ValueError, 'mhfdat.bin'):
+            ports.export(names, self.root/'missing', frontier_dat=self.root)
+        self.assertFalse((self.root/'missing').exists())
+
+    def test_gu_templates(self):
+        folder = self.root/'nativeNX/loc/arc/quest'
+        folder.mkdir(parents=True)
+        (folder/'q0041016.arc').write_bytes(arc(17, [('ex', quest.EXT, bytes(384))]))
+        name = 'em111-voljang'
+        for source in ports.DIFFICULTY:
+            ext = bytearray(384)
+            struct.pack_into('<fI4xI', ext, 0, 203.0, 1, source)
+            ext[20], ext[32], ext[100], ext[214] = 16, 72, 72, 61
+            for i, lang in enumerate(ports.PORTS[name]['titles']):
+                struct.pack_into('<16s', ext, 224+i*16, f'{source:07d}_{lang}'.encode())
+            links = bytearray(268)
+            names = ['b_m16em072_00','first','second','third']
+            for index, label in zip((0,8,9,10), names):
+                struct.pack_into('<16s', links, 12+index*20, label.encode())
+            entries = [(f'{source:07d}', quest.EXT, ext), (f'q{source:07d}', quest.LINK, links)]
+            entries += [(label, 0, bytes(48)) for label in names]
+            (folder/f'q{source:07d}.arc').write_bytes(arc(17, entries))
+        ports.export([name], self.out, data_only=True, gu_native=self.root/'nativeNX')
+        files = list(self.out.rglob('*.arc'))
+        self.assertEqual(len(files), 3)
+        for f in files:
+            data = {n: unpack() for n, _, _, _, unpack in quest.members(f.read_bytes())}
+            self.assertEqual(struct.unpack_from('<3f',data['b_m19em111_00'],20), (-1989,193,2579))
+            self.assertEqual(data[f.stem[1:]][20], 19)
+        with self.assertRaises(ValueError):
+            quest.emit(self.root, '../external', b'')
+
+
+if __name__ == '__main__':
+    unittest.main()

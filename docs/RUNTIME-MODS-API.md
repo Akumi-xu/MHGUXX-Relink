@@ -170,7 +170,7 @@ game = 1.4.0
 
 ### 1. 参考模组审阅结论（用户提供的源码）
 
-#### 1.1 `super-wzk/mhgu-mods`（更新至 `92d9118`）
+#### 1.1 `super-wzk/mhgu-mods`（历史对照；Relink 注册转换数据见 §5.3.8 的 `0f76432`）
 
 Rust 编写的 Forge/NRO 内容 SDK（`crates/mhgu-sdk` + `plugins/mhgu-sdk-runtime`），目前最完整的 MHGU 模组
 注册体系，值得直接借鉴：
@@ -185,7 +185,7 @@ Rust 编写的 Forge/NRO 内容 SDK（`crates/mhgu-sdk` + `plugins/mhgu-sdk-runt
 | 内容编号规范（`docs/content-ids.md`） | 保护 GU 原生编号；给风格、动作、控制器、地图、任务、物种、道具、装备划段 | “保留 GU 受保护编号和已发布内容的身份”；新运行时必须能拒绝旧号段/冲突；有 `verify_*` 回归脚本 |
 | 数据驱动清单 + 代码描述符 | 装备/道具/任务/地图走 JSON 清单；武器类型、风格、控制器、回调走 Rust 插件 | 清单先静态校验（字段、引用、ID、资源），插件在 `when_ready` 注册一次；SDK 无内容时完全走 GU 原生行为 |
 
-**最新版本（`92d9118`/`57538a3`/`4914d60`/`003fd1e`）新增的、与本规范直接相关的变化：**
+**当时版本（`92d9118`/`57538a3`/`4914d60`/`003fd1e`）新增的、与本规范直接相关的变化：**
 
 - **统一高编号原生武器与独立武器的装备管理**：原生武器的低编号（`≤255`）仍追加 GU 表；高编号（`256..65535`）
   与独立武器共用全局 `EquipmentId` 注册表和实例模型；同号只能登记一次；原生类别仍只用 `0..255` 的 `mNo`/派生槽；
@@ -673,8 +673,11 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 - 角色扩展档为 `save_0/relink-content-<slot>.json`（槽 0..2，最大 2 MiB；迁移备份 `.v1.bak` / `.v2.bak`）。**仅混用且此槽的新版文件不存在时**，尝试只读加载 `save_0/mhgu-sdk-<slot>.json`。已有、损坏、空、过大或不可读的新版文件都不会触发旧档回退。两个文件不合并，后续保存只写新版扩展档；改回仅旧 SDK 不会看到这些更新。游戏自身仍会保存装备等变化，回退前请还原配套的整套备份。
 
 **JSON**：参见 [C/WASM 完整示例](../sdk/runtime-mod/examples/forge-content-c/content.json)、[等价 Lua 声明](../sdk/runtime-mod/examples/forge-bridge/main.lua)
-和 [仅回放用额外行](../tests/forge_rows.lua)。根对象只接受 14 个字段：`items`、`armor`、`weapons`、`amulets`、`effect_presets`、`trait_presets`、`quests`、`maps`、`monsters`、`rewards`、`icons`、`resources`、`styles`、`controllers`，至少一项有效内容。交易、招式及狩技随对应装备或风格提交，不是额外的顶层表。Lua 也可在 `mhgu.finalize()` 前用 `mhgu.native_rows({...})` 提交与 Native/WASM 一样的行：数组追加到声明式内容，`amulets`、`effect_presets` 和 `trait_presets` 各只传一个对象。`items/armor/quests` 和 `weapons` 的行沿用 mhgu-mods 的清单字段，由内置代码解析。
+和 [仅回放用额外行](../tests/forge_rows.lua)。根对象只接受 15 个字段：`ports`、`items`、`armor`、`weapons`、`amulets`、`effect_presets`、`trait_presets`、`quests`、`maps`、`monsters`、`rewards`、`icons`、`resources`、`styles`、`controllers`，至少一项有效内容。交易、招式及狩技随对应装备或风格提交，不是额外的顶层表。Lua 也可在 `mhgu.finalize()` 前用 `mhgu.native_rows({...})` 提交与 Native/WASM 一样的行：数组追加到声明式内容，`amulets`、`effect_presets` 和 `trait_presets` 各只传一个对象。`items/armor/quests` 和 `weapons` 的行沿用 mhgu-mods 的清单字段，由内置代码解析。
 裸 JSON 不会自动申请 RM `content_id`，游戏 ID 需自行避让原版、其他模组和已发布存档，不能把目录 ID 当表索引。
+
+- `ports` 是内置控制器名称数组，例如 `{"ports":["mh4u-maps"]}`。按 [mhgu-mods 0f76432 的导入步骤](../sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据) 生成批次。默认镜像支持 `frontier-maps`（70）、`mh4u-maps`（60）、`frontier-equipment`、`mhgu-utilities`、`tonfa`（类型/风格 17，图标 254）和 `magnet-spike`（16，255）。后两者先校验本地动作、特效与音效表，再登记副手模板、收放/活塞、腾空反弹，或斩打变形、标记、吸附离脱和磁缚等控制逻辑。
+- 选装 `accel-axe`（18，253）、`tarnished`（100，252）、六个极之型（风格 10..15）及六个怪物包须提前编入对应 feature。未编入、名称未知、重复包、重复地图/物种/图标或缺少所需运行时表会被拒绝。包内物种、地图和图标由控制器登记，不再重复填入 `monsters/maps/icons`；素材、奖励和任务仍随批次提交。`ports` 不是外部脚本路径。上游用代码处理的存档、招式和场景行为不会被虚构为独立转换表。
 
 **RM 目录与实例**：WASM `rm_catalog_v1(&row)`、Native `rm_native_catalog_v1(api,&row)` 和 Lua §5.3.1/§5.3.3 共用目录。用 [RmCatalogV1](../runtime/mod_native_content.h) 清零后设 `size=sizeof row`、`op`、`kind`，字符串须以 NUL 结束。成功返回 0，失败或未找到返回 -1。
 
@@ -687,7 +690,7 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
   `arts` 为空或省略保留原版兼容性，非空为不重复的 `1..190`，只缩小原版可用列表，不解锁狩技。零槽禁止本地 ready。
   `stock` 保留原版输入；`swap_x_a` 在拔刀、允许输入且道具选择器未接管时交换 X/A，X+A 保持。未声明接管的动作继续使用原版。Lua 使用 `custom=true, style_id=..., kinds={"gs"}`，从道具箱「更改风格·狩技」选择。
 - `controllers`：仅供 `controller="registered"` 引用。示例 `{"id":60002,"weapon":0,"art_slots":0,"input":"stock"}`。必须同一批次、同 ID、同武器、同槽数，`input` 仅接受 `stock` 或 `swap_x_a`；缺少、重复或未绑定均拒绝。Lua 用 `controller="registered", controller_input="stock"` 生成对应行。不查 NRO，不接收指针或回调。
-- `weapons`：按 `{"weapon":0,"equipments":[...]}` 分组；原版类别 = Lua `kind`（7..21，排除 12）减 7。每件 `id=256..65535` 全局唯一，
+- `weapons`：按 `{"weapon":0,"equipments":[...]}` 分组；原版类别 = Lua `kind`（7..21，排除 12）减 7。`id=256..65535` 全局唯一。原版猎人类别另接受该类原版行数至 255 的空闲低编号，按类判重，不能覆盖原版，不支持 `smithy` 或私有图标。可直接将上游 `equipment.json` 作为数组元素，类级 `archive` 由未单设路径的行继承，`effect_presets` / `trait_presets` 在批次内合并并判重，支持类级 `derivations`。穿龙棍须同时指定 `model` 和 `offhand_model`。
   `levels` 按等级排列。`shop`、`forge_recipe`、等级行 `upgrade_recipe`、`derivations` 进入原生交易；派生目标须同批同类。
   私有图标成对传 `"icon":"GUI\\my_mod\\edge","icon_slot":201`（路径无后缀，1..63 字节，槽 128..255 不重复），
   配 `romfs/nativeNX/GUI/my_mod/edge.tex`（64×64）；装备箱、商店/工房和管理行共用 Relink 装备记录的槽，不只依赖 `0x76ea38`。
@@ -775,7 +778,7 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 
 示例 **Cross Grip**：大剑拔刀待机按 X+A 起手，第 15..28 帧按逻辑 X（此风格交换 X/A，实际按 A）接第二招；**Twin Arc**（1001）消耗 100，在第 12、32 帧分别提交 55、120 动作值。也可在起手第 20 帧起用满槽狩技取消。见[三端安装和操作](../sdk/runtime-mod/examples/README.md)。
 
-验证：`make test-gu-content` 使用实际内嵌镜像和 Relink 解释器/JIT，不需要游戏或插件。`make test-gu-replay RM_WASM=1 MHGU_MODS=../mhgu-mods`（不设置 `RM_TEST_SKIP_WASM`）需要 Python Unicorn、参考仓 `0f76432` 的离线测试夹具和自备的 GU 1.4.0 `research/mhgu/main.elf`，不加载 NRO。回放覆盖三端批次、表查询、风格/狩技菜单、动作切换、命中构造、蓄力/消耗、HUD、交易扣款和材料、工房分组和退珠、质变数值、战灰、详情翻页、图标槽与跨页整理后的存档往返。动作和攻击数据用合成 LMT/HDP/HTS，部分场景、资源和绘制调用为模拟，不等于实机验收或实际怪物扣血。
+验证：`make test-gu-content` 使用实际内嵌镜像和 Relink 解释器/JIT，不需要游戏或插件。`make test-gu-replay RM_WASM=1 MHGU_MODS=../mhgu-mods`（不设置 `RM_TEST_SKIP_WASM`）需要 Python Unicorn、参考仓 `0f76432` 的离线测试夹具和自备的 GU 1.4.0 `research/mhgu/main.elf`，默认不加载 NRO；设 `GU_LEGACY_MAP_NRO` 可额外回放旧地图插件。回放覆盖三端批次、表查询、风格/狩技菜单、动作切换、命中构造、蓄力/消耗、HUD、交易扣款和材料、工房分组和退珠、质变数值、战灰、详情翻页、图标槽与跨页整理后的存档往返。动作和攻击数据用合成 LMT/HDP/HTS，部分场景、资源和绘制调用为模拟，不等于实机验收或实际怪物扣血。
 
 #### 5.4 生命周期/其它
 

@@ -1881,6 +1881,9 @@ fn parse_extended_weapon_entry(
     let archive_str = w.archive.as_deref().or(default_archive);
     let model = cstr_path(&w.model)?;
     let offhand_model = cstr_path(&w.offhand_model)?;
+    if offhand_model.is_some() && model.is_none() {
+        return Err("extended weapon offhand requires a primary model".into());
+    }
     let archive = if model.is_some() || offhand_model.is_some() {
         let a = archive_str.ok_or_else(|| {
             format!("Equipment {} specifies a model without an archive path", w.id)
@@ -2715,14 +2718,36 @@ fn compile_manifest(unified: UnifiedManifestJson, hint: DirHint) -> Result<Parse
 #[serde(deny_unknown_fields)]
 pub(crate) struct WeaponClass {
     weapon: u16,
+    archive: Option<String>,
+    #[serde(default, alias = "presets")]
+    effect_presets: BTreeMap<String, EffectPresetJson>,
+    #[serde(default)]
+    trait_presets: BTreeMap<String, EffectPresetJson>,
+    #[serde(default)]
+    derivations: Vec<TopLevelDerivationJson>,
     // Keep duplicate keys visible to the typed row decoder until the class is known.
     equipments: Vec<alloc::boxed::Box<serde_json::value::RawValue>>,
 }
 
 pub(crate) fn prepare(
-    armor: Vec<ArmorEquipmentJson>, weapons: Vec<WeaponClass>, amulets: AmuletsSectionJson,
-    effect_presets: BTreeMap<String, EffectPresetJson>, trait_presets: BTreeMap<String, EffectPresetJson>,
+    armor: Vec<ArmorEquipmentJson>, mut weapons: Vec<WeaponClass>, amulets: AmuletsSectionJson,
+    mut effect_presets: BTreeMap<String, EffectPresetJson>, mut trait_presets: BTreeMap<String, EffectPresetJson>,
 ) -> Result<ParsedManifest, String> {
+    // Accept an upstream equipment.json directly as one class. Presets are batch-wide.
+    for class in &mut weapons {
+        for (dst, src) in [
+            (&mut effect_presets, &mut class.effect_presets),
+            (&mut trait_presets, &mut class.trait_presets),
+        ] {
+            if src.keys().any(|k| dst.contains_key(k)) {
+                return Err("duplicate weapon class preset".into());
+            }
+            dst.append(src);
+        }
+        if let Some(name) = &class.archive {
+            cstr_path_str(name)?;
+        }
+    }
     let mut out = compile_manifest(UnifiedManifestJson {
         armor, amulets, effect_presets, trait_presets, ..Default::default()
     }, DirHint::Unified)?;
@@ -2730,13 +2755,20 @@ pub(crate) fn prepare(
         if class.equipments.is_empty() || matches!(class.weapon, 5 | 15) {
             return Err("expected a hunter weapon class".into());
         }
+        if !class.derivations.is_empty() {
+            let edges = compile_manifest(UnifiedManifestJson {
+                weapon: Some(class.weapon), derivations: class.derivations, ..Default::default()
+            }, DirHint::Weapon)?;
+            out.native_derivations.extend(edges.native_derivations);
+            out.extended_derivations.extend(edges.extended_derivations);
+        }
         for row in class.equipments {
             if class.weapon < 16 {
                 let w = serde_json::from_str(row.get()).map_err(|e| format!("native weapon: {e}"))?;
-                parse_native_weapon_entry(w, class.weapon, None, &mut out)?;
+                parse_native_weapon_entry(w, class.weapon, class.archive.as_deref(), &mut out)?;
             } else {
                 let w = serde_json::from_str(row.get()).map_err(|e| format!("extended weapon: {e}"))?;
-                parse_extended_weapon_entry(w, class.weapon, None, &mut out)?;
+                parse_extended_weapon_entry(w, class.weapon, class.archive.as_deref(), &mut out)?;
             }
         }
     }

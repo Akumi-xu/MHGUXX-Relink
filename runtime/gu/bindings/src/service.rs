@@ -80,7 +80,7 @@ struct Published {
 
 /// # Safety
 /// Preflight and then publish once on the serialized startup thread, before any NRO initializers.
-pub unsafe fn legacy_services(commit: bool) -> bool {
+pub unsafe fn legacy_services(commit: bool, optional: &[&CStr]) -> bool {
     use alloc::{boxed::Box, collections::BTreeSet};
     use core::ffi::c_char;
     let table = TABLE.with(|m| m.clone());
@@ -98,13 +98,20 @@ pub unsafe fn legacy_services(commit: bool) -> bool {
             u32,
             u32,
         ) -> *mut u32 = core::mem::transmute(entry(0x7aedcc));
-        for ((name, magic), api) in table {
-            if !commit {
+        if !commit {
+            // Runtime ports may publish services while the startup queue drains.
+            for name in table
+                .keys()
+                .map(|(name, _)| *name)
+                .chain(optional.iter().copied())
+            {
                 let id = crc(name.as_ptr(), -1) & 0x7fff_ffff;
                 if !ids.insert(id) || !find(id).is_null() {
                     return false;
                 }
-            } else {
+            }
+        } else {
+            for ((name, magic), api) in table {
                 let storage = Box::leak(Box::new(Published {
                     dti: [0; 8],
                     magic,

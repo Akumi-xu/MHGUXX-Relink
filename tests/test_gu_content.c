@@ -161,8 +161,12 @@ void rt_dispatch(Cpu *c) {
     }
     else if (c->pc == capture_original) c->r[0] = 1;
     else if (c->pc == THREAD) c->r[0] = 42;
-    else if (c->pc == MAIN_BASE + 0x7cbdb4) c->r[0] &= 0x7fffffff; // stand-in ID: address of the static name
-    else if (c->pc == MAIN_BASE + 0x7aef68) c->r[0] = collision ? 4 : 0;
+    else if (c->pc == MAIN_BASE + 0x7cbdb4) {
+        // Only an optional port conflicts. Detect it before staging any batch.
+        if (collision && !strcmp(G2H(c->r[0]), "mhgu::DamageNumbersV1")) c->r[0] = 1;
+        else c->r[0] &= 0x7fffffff; // stand-in ID: address of the static name
+    }
+    else if (c->pc == MAIN_BASE + 0x7aef68) c->r[0] = collision && c->r[0] == 1 ? 4 : 0;
     else if (c->pc == MAIN_BASE + 0x13f0478) { ++scans; c->r[0] = 0x202; }
     else if (c->pc == MAIN_BASE + 0x7aedcc) {
         uint32_t storage = c->r[0], name = c->r[1];
@@ -447,6 +451,15 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     assert(LD32(RANGE) == 0xe51ff004u && interp_owns(LD32(RANGE+4)));
     assert(send(c, batch, (uint32_t)n) == 2);
     monster_batches(c, send);
+    static const char hud[] = "{\"ports\":[\"mhgu-utilities\",\"mh4u-maps\"]}";
+    assert(send(c, hud, sizeof hud - 1) == 0);
+    assert(send(c, hud, sizeof hud - 1) == 2);
+}
+static int hud_controls;
+static uint32_t hud_draw(unsigned op, const void *data, unsigned n, uint32_t value, float width) {
+    assert((op == 1 || op == 2) && strlen(data) == n && !width);
+    ++hud_controls;
+    return value;
 }
 int main(int argc, char **argv) {
     mixed = argc > 1;
@@ -469,6 +482,12 @@ int main(int argc, char **argv) {
     assert(continued == 1 && shared == (mixed && !collision && !invalid && !full));
     assert(shared ? descriptors >= 30 : descriptors == 0);
     assert((scans > 0) == (mixed && !collision));
+    assert(gu_hud_enabled() == (!collision && !invalid && !full));
+    Cpu saved = cpu;
+    gu_hud_frame(&cpu, hud_draw, 1, 0, 0, 0);
+    gu_hud_frame(&cpu, hud_draw, 0, 1280, 720, 0.016f);
+    assert(!memcmp(&cpu, &saved, sizeof cpu));
+    assert(gu_hud_enabled() ? hud_controls >= 3 : hud_controls == 0);
     if (collision || invalid) { assert(!hooks && !prev); return 0; }
     if (shared) {
         if (argc == 3) test_slots(argv[2]);

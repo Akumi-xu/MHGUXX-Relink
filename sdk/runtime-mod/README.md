@@ -226,6 +226,49 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 - 返回成功只表示入队。重启后在日志中确认 `[rm] register_content <id>: registered (rc=0)`。如出现 `rejected`，检查 `[gu]` 日志，先不要保存，修正后重启。
 - 混用时仅在该角色的 `relink-content-<slot>.json` 不存在时读取 `mhgu-sdk-<slot>.json`。只写新版扩展档；切回旧版不会看到新版进度。详见[存档和共存说明](../../runtime/gu/README.md#coexistence-with-mhgu-sdk)。
 
+### 8.1 导入 mhgu-mods 注册数据
+
+[import_ports.py](converters/import_ports.py) 用 Python 3.11+（仅 `--frontier-dat` 另需 Pillow），离线读取 [mhgu-mods 0f76432](https://github.com/a3905579045-alt/mhgu-mods/tree/0f76432b9c780df37a0de1ccea74eff04a1abcae) 的 46 份 JSON 和 9 份 TOML（含示例和参考参数）。[ports.json](converters/ports.json) 列出 20 个可选包、转换工具和需要的本地文件。它不是 Forge 后端，也不会执行上游 `package.py`。在仓库根目录运行，`--out` 必须指向**不存在**的目录：
+
+```sh
+python sdk/runtime-mod/converters/import_ports.py --list
+python sdk/runtime-mod/converters/import_ports.py all --data-only --out gu-data
+python sdk/runtime-mod/converters/import_ports.py all --data-only --mh4u-dat path/to/MH4GV2.cci --frontier-dat "path/to/Monster Hunter Fz/dat" --out gu-local
+python sdk/runtime-mod/converters/import_ports.py --tables path/to/nativeNX/table --data-only --out old-tables
+python sdk/runtime-mod/converters/import_ports.py em057_11-howling-zinogre --plugins path/to/mhgu-mods/plugins --out howling
+python sdk/runtime-mod/converters/import_ports.py tonfa magnet-spike --plugins path/to/mhgu-mods/plugins --out pair
+```
+
+| 来源 | 导出或加载的内容 |
+| --- | --- |
+| `em007_11-varusaburosu`、`em057_01-stygian-zinogre`、`em057_11-howling-zinogre`、`em090-dalamadur`、`em110-supremacy-doragyurosu`、`em111-voljang` | 6 份 `port.toml`，含蛇王龙、蛇帝龙各自独立的头尾。9 份 `gathering*.json` → 45 份 PSB（默认、下位、上位、默认、G），保留各部位的剥取次数。5 份素材清单 87 件、5 份捕获/破坏奖励清单 17 行、6 份任务清单 18 项。每个包按实际数据导出，没声明的行不补空壳。 |
+| `frontier-maps`、`mh4u-maps` | 古迹 70、千剑山 60。导出源区域、位移/偏移、地图缩放和小地图投影。运行时控制器登记九语言名称，千剑山同步可破坏地形；选极吼雷狼龙或蛇王龙时自动加入所需地图包并声明依赖。 |
+| `tonfa`、`magnet-spike`、`accel-axe`、`tarnished`、`frontier-equipment` | 4 个独立类别共 13 把，另有 `w00/w01/w11` 共 16 把和对应的源行、主副手比例。保留原清单中的模型、商店、生产、强化、派生与预设字段。 |
+| `*-extreme`、`mhgu-utilities` | 大剑、双剑、太刀、斩斧、片手剑、铳枪的极之型控制器，以及伤害数字。没有独立装备表时只输出 `ports`，不会创建假装备。 |
+| [旧 SDK 的 14 个示例](converters/plugins/mhgu-sdk-runtime/examples) | 道具、防具、护石、武器、效果和词条预设、怪物奖励、任务。**不是正式包**，有占位路径、外部类型和重复任务 ID；请挑选、修改后再用 `--tables`。`all` 不安装这些例子，也不自动套用 `converters/tools` 下的参考 TOML。 |
+
+**只转换数据**：`--data-only` 在 `converter/<包名>/` 写出 `content.json` 和 `profile.json`。前者是 §8 的三端共用批次（每批上限 65536 字节）；后者是源参数与资源索引，含物种图标代码和路径、出生点、镜像任务、难度、文本及多实体分组，不传给注册接口。`--tables` 改为把指定目录的表合并到 `converter/tables/content.json`，支持旧版 `item/`、`monster_reward/`、`quest/` 内的数组或对象、`equipment/` 及 Relink 的内容行；不接受 `ports` 或原始 `quest.json` 资产配置，按包名导入这些内容。ID、字段和依赖的最终检查由 GU 注册层完成。
+
+**4G / 4U 任务与图标**：不指定源文件时生成 15 份主奖励 REM，其余 3 项仅保留 `source_quest`。可按下列方式补齐：
+
+- `--mh4u-dat` 指向 4G 明文 CCI 文件或解包后的 RomFS 根目录。读取 4G `data/{core_common,quest01}.arc`，或 4U `eng/data/core_common.arc`、`loc/data/quest01.arc`。按源图集的 36 像素单元转换狱狼龙及蛇王龙、蛇帝龙各自头尾的 5 张 128×128 物种 TEX。只选狱狼龙不读取任务表。
+- 只需任务时传 `--mh4u-quests path/to/quest01.arc`，也可用它覆盖上面的任务源。按 v005 任务 10709、10721、11030 校验物种、目标和报酬，导出 3 组主副奖励、40 格补给、副任务条件和难度。4G 单语言文本按源表复用，不自动翻译；清单中的简繁中文保留。全选并带任务源时共 21 份 REM、3 份 SUP。
+- 再加 `--gu-native path/to/nativeNX` 用自备的 GU 1.4.0 原始任务模板生成 `romfs/nativeNX/loc/arc/quest/` 下的任务 ARC。含蛇王龙时必须同时指定上面任一任务源。不指定 GU 模板时需另配已转换的任务资源。裸 PSB/REM 不能直接安装，剥取位置和模型几何仍需匹配的本地怪物转换器打包。
+
+**边境 PC 数据**：`--frontier-dat` 指向 `dat` 而不是客户端根目录。按选包读取 `mhf.bin` 第 54 项中的穿龙棍、磁斩锤图标，`map.txb` 第 58 项中的古迹营地、战斗区边界（`profile.json` 的 `source_bounds_px`，右下界不含），以及 `mhfdat.bin` 的物种映射和 `micon128.bin` 的图标。图标输出至各包的 `romfs/nativeNX/GUI/`，不在批次里嵌入二进制文件。
+
+缺少明文 `dat/mhfdat.bin` 时，仅对校验吻合的 PC 图标包使用上游明确记录的极吼雷狼龙（120）、红莲狮子（131）索引。炎角龙、霸种冥雷龙等无法确定映射时，`--data-only` 保留注册行并在 `icon_texture.missing` 和控制台标明缺件；带 `--frontier-dat` 生成安装包时缺图则报错。不要用汉化文本片段替代表头。工具不处理加密资源，不会从 PC 客户端生成 Vita 行为绑定；计算小地图边界不等于生成完整地图。
+
+**启用模组**：省略 `--data-only` 生成 `runtime_mods/gu-<包名>/`（含最小 Lua 入口、`content.json`，以及选定的 RomFS 输出）。Native/WASM 可改用 [C 入口](examples/forge-content-c/main.c) 提交相同 JSON，不要再同时开 Lua 入口。`--plugins` 指向**可信的本地转换结果**，按清单只读 `<包名>/target/assets/`；导入 `bindings.rs` 时按 `port.toml` 核对每个实体的 `SPECIES` 常量；缺件或物种不符会停止，不覆盖旧目录。穿龙棍和磁斩锤的 12 份运行时表随模组写入 `romfs/nativeNX/relink/`。地图、武器、怪物的其他模型、贴图、动作、声音和场景归档需要自己转换并配齐，仓库不分发游戏资产。
+
+**需要重新编译的包**：6 个怪物、6 个极之型、爆速斧和褪色者。使用工具打印的 `RELINK_GU_ASSETS`（输出的 `plugins` 绝对路径）和 `GU_CARGO_FLAGS`（选中的 Cargo features）构建客户端，例如在 MSYS2 中：
+
+```sh
+RELINK_GU_ASSETS="$(cygpath -m "$PWD/howling/plugins")" GU_CARGO_FLAGS="--features em057_11-howling-zinogre" make PLATFORM=windows
+```
+
+多包请一次导入并用打印的完整 feature 列表；`extreme` 可选中全部六个极之型。**生成的 `.rs` 会作为 Rust 源码编译，只能使用可信来源**。转换器不会载入 NRO，也不会自动安装到游戏目录。备份存档后再复制成品到客户端；同一包的旧 NRO、`nativeNX/table` 和新批次三者不要重复加载。`registered` 只证明表已登记，不证明场景、动画或联机可用。
+
 ## 9. WASM
 
 完整教程：[`docs/RUNTIME-MODS-GUIDE.md`](../../docs/RUNTIME-MODS-GUIDE.md)；性能/限制对比：[`docs/archive/RUNTIME-MODS-VS-FORGE.md`](../../docs/archive/RUNTIME-MODS-VS-FORGE.md)；审核清单：[`docs/RUNTIME-MODS-API.md`](../../docs/RUNTIME-MODS-API.md)。

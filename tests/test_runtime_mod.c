@@ -3153,6 +3153,7 @@ static uint32_t check_content_batch(Cpu *cpu, const char *json, uint32_t len) {
         CHECK(strstr(json, "\"quest_id\":11000021") && strstr(json, "\"materials\":[[5302,2]]"));
         CHECK(strstr(json, "\"icon_slot\":201") && strstr(json, "\"template\":57"));
         CHECK(strstr(json, "\"slots\":2"));
+        CHECK(strstr(json, "\"ports\":[\"mh4u-maps\"]"));
         CHECK(strstr(json, "\"sweep\":{") && strstr(json, "\"spine\":[1,1]"));
         CHECK(strstr(json, "\"controllers\":[{") && strstr(json, "\"input\":\"stock\""));
     }

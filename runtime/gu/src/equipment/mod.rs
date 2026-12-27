@@ -360,7 +360,7 @@ mod runtime {
         Ok(idx)
     }
 
-    pub(super) fn register_native_derivation_parsed(
+    pub(crate) fn register_native_derivation_parsed(
         parsed: ParsedNativeDerivation,
     ) -> Result<(), i32> {
         if parsed.from > MAX_NATIVE_WEAPON_INDEX || parsed.target > MAX_NATIVE_WEAPON_INDEX {
