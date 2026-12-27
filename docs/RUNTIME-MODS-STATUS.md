@@ -6,11 +6,11 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-27，run188 后）
+## 当前状态快照（2026-12-27，run189 后）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1346 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1172/0**（正常 1346/0）；
-  `tools/check_host_symbols.py` **45 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**1379 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1194/0**（正常 1379/0）；
+  `tools/check_host_symbols.py` **46 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -777,3 +777,12 @@
 - **未验证/边界**：真实 Frontier PC / HY5 归档导出、`--with-parts` 真实 `w13w.mot`、`--frontier-media` 重建、实机蒙皮/粒子/音效/行为均未在本仓库复现（无游戏数据；作者亦注明未在本次提交重建/实测）；导出物为离线中间数据，非完整怪物包。
 - 证据：`evidence/p2/run188-pr42-merge.txt`、`run188-build-port-tools.log.txt`、`run188-frontier-monsters.json`；`evidence/README.md` 已登记。
 - 上游 PR 观察（未合并）：`morerokk/MHGURecomp#613`（Forge 上限 128→512 / regions 2048）仍 open，maintainer 评论暂缓等待 mod 改动；`#59` macOS 仍 open/冲突。若上游合并 #613，本 fork 同步上游时需更新 Forge 上限/`FORGE-COEXISTENCE.md`。
+
+## PR #43 合并与验证（run189，2026-12-27）
+
+- **PR**：MHRelink/MHGUXX-Relink#43，Akumi-xu，`Share monster hit history, prioritize damage and query live terrain`；`feat/monster-hit-groups-terrain`，head `26cabc16`（父 `8c7ab5a2`；base `00cab421`）；26 files +800/−32；CI `runtime-mods` run 52120617058 success；无评论/review；GitHub mergeable CLEAN；经 `gh pr merge 43 --merge` 合并为 **`f94cb071`**（2026-12-27T14:22:11Z，mergedBy MEKCCK）。
+- **内容**：GU Rust `world.rs`（显式攻击 priority/预置排序，GU 前插语义；共享 GU 攻击序号；非显式槽保持位置）、`actions.rs`（group 位 8..15 / priority 位 16..23；同 tick 交接、RESHAPE 保留、动作/受击重置；`RM_ACTION_CLIP_TERRAIN` 截断中心线）、`stage/capsule.rs`（`TerrainProbe` filter/contact sweep）、`stage.rs`（`trace_surface` 法线）、`terrain.rs`（`gu_monster_trace` 线段/球体/重叠、初始重叠、法线/表面、比例/距离）、`layout.ld`（GU 头第 8 字）；host `gu_content.c`（`gu_trace` 桥：受检查 exchange 临时区 + 完整 Cpu 保存恢复 + image.trace 校验）、`mod_native_monster.h`（flags/`rm_monster_hit_group`/`RmMonsterTraceV1` 44B/`RmMonsterTraceResultV1` 64B）、`runtime_mod.c`（`monster_scope.terrain/trace_budget/tracing`、校验/预算 16/重入、`rm_native_monster_trace_v1`、`rm_monster_actions` terrain 参数、`valid_monster_action` 白名单）、Lua/WASM 导入/常量/`rmod_check`；测试 `test_gu_content`/`test_runtime_mod`/native/WASM/Lua/`test_native_abi`/`test_rmod_check`；文档 `RUNTIME-MODS-MONSTERS.md`/API/ABI-POLICY。**无游戏资产/私有控制器**；`RmHostApi` v17/992B、V2 exchange/500B、`RmMonsterActionV1`/80B 不变；导出 45→**46**。
+- **本地验证**（Linux x86_64；临时 merge 树 `e5272507`，内容 = GitHub merge `f94cb071`）：`make -j8` OK（新 GU Rust 镜像 + host）；`make test-gu-content` 通过（synthetic floor/sweep、filter/contact、CPU 寄存器恢复）；`make ci` **1379 checks** 双后端（PR 作者报 1365 为其基线；合并后含 run187/188 测试共 1379）+ audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale(2+6) + layering/native-abi；`make leak-runtime-mod` **1379/0**（正常）/ **1194/0**（skip-WASM；valgrind 0/0）；真实游戏无 mod 城镇启动冒烟正常（`MHGU_QUICKHUNT=town` 60fps、`Runtime Mods 0/0`、无 error；`evidence/p2/run189-pr43-smoke.png`/`.log.txt`）。
+- **审查要点**：已核对 GU 前插排序方向（低优先级先入队→高优先级最终先检测）、同值保序、非显式槽 `enqueue_index` 不变、`RESHAPE` 提前返回保留组/序号与 CLIP、`groups[]` 预填处理同 tick 取消/到期交接、`monster_trace` 失败保留输出/预算/重入保护、`gu_trace` Cpu 恢复与交换区边界、`rm_monster_hit_group` 仅 ATTACK/LAUNCH 且 ≤255、ABI 尺寸断言、导出清单 46。
+- **边界（未验证）**：新 group/priority/CLIP_TERRAIN/地形查询的**实机行为**未在本机复验（需自定义控制器；作者 Windows Recomp 离线实测与 Android 交叉编译；本机仅构建 + synthetic GU + API 测试 + 无 mod 启动）；GU 固定地址/结构在 Linux 未触发；Android 真机/多人/跨版本镜像未测。证据：`evidence/p2/run189-pr43-merge.txt`、`run189-pr43-smoke.png`/`.log.txt`、`run189-pr43-ci-summary.txt`。
+- 上游 PR 观察不变：`morerokk/MHGURecomp#613`（Forge 128→512/regions 2048）open、maintainer 暂缓；`#59` macOS open/冲突。

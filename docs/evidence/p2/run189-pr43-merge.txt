@@ -1,0 +1,30 @@
+run189：PR #43 审查、合并与验证（2026-12-27）
+
+== PR #43 ==
+- 仓库/编号：MHRelink/MHGUXX-Relink#43；作者 Akumi-xu（GameAku）；`feat/monster-hit-groups-terrain`；head `26cabc16`（父 `8c7ab5a2`；PR base `00cab421`）；1 commit；CI `runtime-mods`（run 52120617058）success；合并前无评论/review；GitHub mergeable CLEAN。
+- 标题：Share monster hit history, prioritize damage and query live terrain
+- 规模：26 files，+800/−32；不含游戏资产/私有控制器；包含：
+  - **GU Rust**：`bindings/src/monster/world.rs`（显式攻击的 `priority`、`enqueue_index` 预置排列；GU 前插语义下低优先级先入队使高优先级先被检测；非显式槽位/其他实例/区域/原生攻击位置不变；`begin_ranked_shape` 共享 GU 攻击序号）、
+    `actions.rs`（`group`/`priority` 从 flags 位 8..15/16..23 读取；`Live.group/serial`；同 tick 接续/取消/到期交接；`RESHAPE` 保留组与序号；`RM_ACTION_CLIP_TERRAIN` 创建/变形时按当前区域地形截断中心线）、
+    `stage/capsule.rs`（`TerrainProbe`：GU 过滤/接触结构初始化与释放、球体 sweep/重叠）、`stage.rs`（`trace_surface` 增加法线提取）、`terrain.rs`（`gu_monster_trace`：线段/球体/重叠查询、初始重叠、法线/表面探测、路径比例/距离、PUA 无关）、`layout.ld`（GU 头部第 8 字 `gu_monster_trace`）、`main.rs`；
+  - **Host C**：`gu_content.c`（`gu_trace` 桥：把 query/result 放入受检查 action exchange 临时区、保存/恢复整个 `Cpu`、校验 GU 头部 `image.trace`、失败不写结果）；`runtime/mod_native_monster.h`（`RM_ACTION_CLIP_TERRAIN`、`RM_ACTION_GROUP/PRIORITY_SHIFT/MASK`、`rm_monster_hit_group` 内联、`RmMonsterTraceV1`=44B / `RmMonsterTraceResultV1`=64B、可选 `RmNativeMonsterTraceV1`）；`runtime_mod.c`（`monster_scope.terrain/trace_budget/tracing`、`monster_trace` 校验 size/version/radius/向量/预算/重入、`rm_native_monster_trace_v1` 导出、`rm_monster_actions` 增 `terrain` 参数、`rm_monster_observed` 兼容包装、`valid_monster_action` 新 flags 白名单）；`runtime_mod_lua.c`（`rm.monster_trace_v1`、`group`/`priority` 字段、常量）；`runtime_mod_wasm.c` + `rmod_wasm.h`（`rm_monster_trace_v1` 导入、对齐/边界校验）；`rmod_check.py`；
+  - **测试**：`test_gu_content.c`（合成平面 floor/sweep 经真实 guest 入口；filter/contact/CPU 寄存器恢复；初始重叠/预算/失败保留）、`test_runtime_mod.c`（native/Lua 回调 scope、budget、失败保留、flags 编码）、`native_monster_mod.c`/`wasm_monster_mod.c`/`lua_monster_mod.lua`、`test_native_abi.c`（44/64B 断言）、`test_rmod_check.py`；
+  - **文档**：`docs/RUNTIME-MODS-MONSTERS.md`（共享命中/优先级/地形查询/截断/预算/结果字段）、`docs/RUNTIME-MODS-API.md` 一行、`docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md` 一行。
+- ABI/兼容：`RmHostApi` v17（992B）、V2 exchange（500B）、`RmMonsterActionV1`（80B）、`RmMonsterActionStateV1`（56B）不变；新增可选导出 `rm_native_monster_trace_v1`（46 项，原 45）；旧宿主持有未知 flags 位会拒绝（group/priority/CLIP_TERRAIN 仅新宿主接受）；旧命令 flags=0 路径保持独立命中历史。
+- 审查要点（本地核对）：GU 联系表是前插（`hit.enqueue`），`order_contacts` 先按低优先级入队 → 最终高优先级先检测；同值保持原顺序；`order_contacts` 只在不同 `(spawn, area, owner)` 间停止比较，非显式槽的 `enqueue_index` 保持原位；`RESHAPE` 在 `apply` 中提前 return，保留 `Live.group/serial` 与 CLIP_TERRAIN；同 tick CANCEL/到期由预填 `groups[]` 接续；`monster_trace` 校验失败不修改输出、预算 16（线段/重叠 1，移动球 4）、`s->tracing` 防重入；`gu_trace` 恢复 `Cpu` 且 fence 校验；`rm_monster_hit_group` 仅 ATTACK/LAUNCH、group/priority ≤255；无游戏数据/二进制。
+
+== 本地验证（Linux x86_64；临时 merge 树 e5272507 = master de662cf9 + PR #43 26cabc16，内容与 GitHub merge commit f94cb071 相同）==
+- `make -j8`：成功（新 GU Rust 镜像 + host 链接；build_rc=0）。
+- `make test-gu-content`：通过（独立 376/376、381、混合 0/0；新 floor/sweep/CPU 恢复断言；gu_rc=0）。
+- `make ci`：**1379 checks** 双后端（LuaJIT + Lua54；比 PR 作者报告的 1365 多出当前 master 的 run187/188 测试与合并差异，本机实测 1379）+ audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + `test-settings-locale`（2+6）+ layering/native-abi 全绿（ci_rc=0）。
+- `make leak-runtime-mod`：**1379/0**（正常）/ **1194/0**（RM_TEST_SKIP_WASM）；valgrind 0 errors / 0 leaks。
+- 真实游戏无 mod 冒烟（`MHGU_QUICKHUNT=town`，60 fps，保存副本）：启动正常；`[forge] ImGui ... font bundled JetBrains Maple Mono ...`；`Runtime Mods: 0 loaded, 0 failed`；无 FATAL/error；截图 `run189-pr43-smoke.png`（837 KB）、日志 `run189-pr43-smoke.log.txt`。
+- 合并：`gh pr merge 43 --merge` → GitHub merge commit **`f94cb071`**（2026-12-27T14:22:11Z，mergedBy MEKCCK），PR #43 → MERGED；本地 `git pull --ff-only` 到 `f94cb071`；merge 树与临时 merge `e5272507` 一致。
+- 证据：本文件、`run189-pr43-smoke.png`/`.log.txt`、`run189-pr43-ci-summary.txt`；`evidence/README.md` 已登记。
+
+== 边界（如实，未验证项）==
+- **新功能实机行为未在本机复验**：`group` 共享命中、`priority` 排序、`CLIP_TERRAIN`、地形查询需要自定义 `controller.actions` 控制器（PR 作者用私有 v0.8 控制器 + 隔离 Anjanath 在 Windows Recomp 离线实测：平级只中风压 100 HP、实体行优先命中 74 HP；60/120 FPS、转头喷火、坡面等）。本仓库不含该控制器/游戏数据；本次仅验证 Linux 构建、GU synthetic floor/sweep 测试、Lua/native/WASM API 测试与无 mod 启动冒烟。
+- 真实 GU 内存地址/结构布局（filter 208B、contact 160B、`0x183240` 法线、`0xc178c0/c17aa0/c179e4/c1c3b8/c1bb28/c31ca8`、stage manager `0x21270e0`）依赖 GU 1.4.0；作者在 Windows Recomp 与 Android ARM64 交叉编译验证，Linux 实机未触发这些代码路径。
+- Android 仅交叉编译（作者）；多人未测；不同地区/版本游戏镜像未测。
+- 地形查询只读当前区域、只在启用的 `controller.actions` V2 回调有效；无其他区域/猎人/动态物查询；移动球在棱边可能只有法线/碰撞信息而无表面信息（文档已注明）；预算/命中语义见文档。
+- 上游 PR 观察不变：`morerokk/MHGURecomp#613`（Forge 上限 128→512）open、maintainer 暂缓；`#59` macOS open/冲突。

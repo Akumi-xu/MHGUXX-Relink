@@ -1,0 +1,12 @@
+15:docs-links: 90 files, 0 broken
+96:Ran 2 tests in 0.776s
+107:Ran 22 tests in 0.035s
+110:python3 tests/test_mhgu_ports.py
+113:Ran 20 tests in 0.741s
+141:hit-settle-csv: 7 checks, 0 failures
+1473:[runtime-mod-test] 1379 checks, 0 failures
+2789:[runtime-mod-test] 1379 checks, 0 failures
+2794:tools/venv/bin/python tests/test_settings_locale.py
+2797:Ran 2 tests in 0.192s
+2800:tools/venv/bin/python tests/test_bundled_fonts.py
+2803:Ran 6 tests in 0.160s

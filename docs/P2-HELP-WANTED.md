@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run188 后；0.27.0-preview 之后）：`make ci` **1346 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1172/0**（正常 1346/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **45 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 当前 master 基线（run189 后；0.27.0-preview 之后）：`make ci` **1379 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1194/0**（正常 1379/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **46 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -23,6 +23,20 @@
 - 标杆 parity：用 RM 重写 2–3 个热门 Forge 插件（任务标记、外观联动、装备 UI），记录功能/帧耗/行数对照（不得提交外部插件源码/资源）。
 - 共享状态 Forge 侧写入适配器（`rm.shared_*` / `forge_snapshot.lua` 已有 RM 侧，Forge 侧仍外部）。
 - 上游 PR #613（126→510 插件/regions 2048）未合并；若合并需更新 `FORGE-COEXISTENCE.md` 上限与测试。
+
+## 怪物共享命中、优先级与地形查询（PR #43，run189，0.27 之后）
+
+**已做**：合并 PR #43（Akumi-xu；`26cabc16`；26 files +800/−32，含 GU Rust、host C/Lua/WASM、测试/文档；无游戏资产/私有控制器）：
+- `group`（flags 位 8..15）让同实例同动作的多个显式攻击共享首个有效 GU 攻击序号（同 tick 交接、RESHAPE 保留、动作切换/受击重置、空 tick/新动作断开）；`priority`（位 16..23）在 GU 前插语义下让高优先级先被检测，同值保序，不改变其他实例/非显式槽位置；旧 flags=0 行为不变。
+- `RM_ACTION_CLIP_TERRAIN`：ATTACK 创建与每次 RESHAPE 按当前区域地形截断中心线（`end` 为截点）；`rm_monster_hit_group` 内联 helper。
+- 可选导出 `rm_native_monster_trace_v1`（Lua `rm.monster_trace_v1` / WASM `rm_monster_trace_v1`）：当前区域地形线段/球体扫掠/原地重叠；返回 flags（HIT/INITIAL/NORMAL/SURFACE）、position/point/normal/distance/fraction/kind/object；每次回调预算 16（线段/重叠 1，移动球 4）；失败保留输出；仅在 `controller.actions` V2 回调有效；`RmHostApi` v17、V2 exchange、80B 命令布局不变；导出 45→**46**。
+- 测试：`test_gu_content` synthetic floor/sweep + filter/contact/CPU 寄存器恢复；`test_runtime_mod` scope/budget/失败保留/flags 编码；native/WASM/Lua/`test_native_abi`/`test_rmod_check`；文档 `RUNTIME-MODS-MONSTERS.md`/API/ABI-POLICY。
+- 本地验证：`make -j8`（新 GU 镜像构建）；`make test-gu-content` 通过；`make ci` **1379 checks** 双后端 + audio 57 + docs 90/0 + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale(2+6)；`make leak-runtime-mod` **1379/0** 正常 / **1194/0** skip-WASM（valgrind 0/0）；真实游戏无 mod 城镇启动冒烟正常（`Runtime Mods 0/0`、无 error）。证据：`docs/evidence/p2/run189-pr43-merge.txt`、`run189-pr43-smoke.png`、`run189-pr43-ci-summary.txt`。
+
+**仍缺（欢迎 PR/验证）**：
+- **新功能实机行为未在本机复验**：group/priority/CLIP_TERRAIN/地形查询需自定义 `controller.actions` 控制器；作者在 Windows Recomp 离线（私有 v0.8 + 隔离 Anjanath）与 Android ARM64 交叉编译验证（平级只中风压 100 HP、实体优先 74 HP、60/120 FPS、转头喷火、坡面等）；本仓库不含这些控制器/游戏数据；本地仅验证构建、合成 GU 测试、API 测试与无 mod 启动。
+- GU 1.4.0 固定地址/结构布局（filter 208B、contact 160B、`0x183240`、`0xc178c0/c17aa0/c179e4/c1c3b8/c1bb28/c31ca8`、stage manager `0x21270e0`）在 Linux 实机未触发；不同地区/版本镜像、真机 Android、多人同步未测。
+- 地形查询只读当前区域且仅在启用 `controller.actions` 的 V2 回调内；移动球在棱边可能无法给出表面信息；无其他区域/猎人/动态物查询。
 
 ## 边境怪物动作/控制器导出（PR #42，run188，0.27 之后）
 
