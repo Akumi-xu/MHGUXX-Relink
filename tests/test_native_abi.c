@@ -12,6 +12,12 @@
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
 _Static_assert(sizeof(RmMonsterFrameV1) == 104 && offsetof(RmMonsterViewV2, base) == 0, "monster v1 prefix");
 _Static_assert(sizeof(RmMonsterViewV2) == 436 && sizeof(RmMonsterControlV2) == 64, "monster v2");
+_Static_assert(sizeof(RmMonsterActionV1) == 80 && offsetof(RmMonsterActionV1, data.attack.start) == 32 &&
+               offsetof(RmMonsterActionV1, data.bone.scale) == 40 &&
+               offsetof(RmMonsterActionV1, data.material.light) == 36 &&
+               offsetof(RmMonsterActionV1, data.material.source) == 48, "monster action v1");
+_Static_assert(sizeof(RmMonsterActionStateV1) == 56 && offsetof(RmMonsterActionStateV1, start) == 28 &&
+               offsetof(RmMonsterActionStateV1, remaining) == 52, "monster action state v1");
 _Static_assert(sizeof(RmMonsterExchangeV2) == 500 && sizeof(RmCatalogV1) == 8296, "portable content ABI");
 _Static_assert(sizeof(RmPcmV1) == 56 && sizeof(RmPcmSpatialV1) == 64, "PCM and spatial v1");
 _Static_assert(sizeof(RmMonsterObservationV1) == 684 && offsetof(RmMonsterObservationV1, joint) == 108 &&

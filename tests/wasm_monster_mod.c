@@ -8,6 +8,16 @@
 
 static RmMonsterExchangeV2 exchange;
 static RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1};
+static RmMonsterActionStateV1 state = {.size = sizeof state, .version = 1};
+static RmMonsterActionV1 shot = {.size = sizeof shot, .version = 1, .kind = RM_ACTION_LAUNCH,
+                                 .data.attack = {.radius = 6, .frames = 9, .velocity = {0, 0, 40}}};
+static RmMonsterActionV1 cancel = {.size = sizeof cancel, .version = 1, .kind = RM_ACTION_CANCEL, .slot = 3};
+static RmMonsterActionV1 bone = {.size = sizeof bone, .version = 1, .kind = RM_ACTION_BONE,
+                                 .data.bone.scale = {1, 1, 2}};
+static RmMonsterActionV1 mat = {.size = sizeof mat, .version = 1, .kind = RM_ACTION_MATERIAL,
+                                .data.material = {.flags = RM_MATERIAL_COLOR | RM_MATERIAL_BASE_MAP,
+                                                  .color = {1, .5f, 1, 1}, .source = 5}};
+_Static_assert(sizeof shot == 80 && sizeof state == 56, "action ABI");
 _Static_assert(sizeof obs == 684 && sizeof exchange == 500 && sizeof(RmMonsterSpatialV1) == 24, "monster ABI");
 static int panel;
 RM_EXPORT("panel_draw") void panel_draw(void) {}
@@ -16,6 +26,7 @@ static int catalog(int op) { row.op = op; return rm_catalog_v1(&row); }
 #define REQUIRE(x) do { if (!(x)) return __LINE__; } while (0)
 
 int rmod_init(void) {
+    REQUIRE(rm_monster_action_v1(&shot) == -1 && rm_monster_action_state_v1(0, &state) == -1);
     REQUIRE(rm_monster_observation_v1(&obs) == -1 && !obs.instance && rm_monster_cue_v1(0, 0) == RM_CUE_NONE);
     RmGuestArenaStats stats = {.size = sizeof stats, .version = 1};
     REQUIRE(!rm_guest_arena_stats(&stats) && stats.version == 1);
@@ -60,7 +71,21 @@ RM_EXPORT("rmod_monster_think_v2")
 uint32_t think(RmMonsterExchangeV2 *x) {
     const RmMonsterViewV2 *v = &x->view;
     REQUIRE(x == &exchange && v->size == sizeof *v && v->base.instance == 7 && !x->control.flags);
-    if (!v->base.hp) { x->control.flags = RM_CONTROL_DROP; __builtin_trap(); }
+    if (!v->base.hp) {
+        rm_monster_action_v1(&shot);
+        x->control.flags = RM_CONTROL_DROP;
+        __builtin_trap();
+    }
+    if (v->base.flags == RM_MONSTER_TARGET) {
+        REQUIRE(rm_monster_action_v1((void *)0xfffffffc) == -1);
+        REQUIRE(rm_monster_action_state_v1(3, (void *)((char *)&state + 1)) == -1);
+        REQUIRE(!rm_monster_action_state_v1(3, &state) && state.instance == 7 && state.remaining == 29);
+        REQUIRE(!rm_monster_observation_v1(&obs) && obs.instance == 7);
+        REQUIRE(!rm_monster_action_v1(&shot) && rm_monster_action_v1(&shot) == -1);
+        REQUIRE(!rm_monster_action_v1(&cancel) && !rm_monster_action_v1(&bone) && !rm_monster_action_v1(&mat));
+        return 126;
+    }
+    REQUIRE(rm_monster_action_state_v1(3, &state) == -1);
     if (v->base.flags == RM_MONSTER_END) {
         REQUIRE(rm_monster_observation_v1((void *)0xfffffffc) == -1);
         REQUIRE(rm_monster_observation_v1((void *)((char *)&obs + 1)) == -1);

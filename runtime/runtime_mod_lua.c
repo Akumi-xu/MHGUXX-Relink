@@ -1397,6 +1397,20 @@ static int l_monster_spatial_v1(lua_State *L) {
     return 1;
 }
 
+static int l_monster_action_state_v1(lua_State *L) {
+    RmMonsterActionStateV1 state = {.size = sizeof state, .version = 1};
+    const RmMonsterActionStateV1 *v = &state;
+    if (rm_script_monster_action_state(lua_mod(L), value_u32(L, 1), &state)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 10);
+    FIELD(v, size); FIELD(v, version); FIELD(v, instance); FIELD(v, kind);
+    FIELD(v, slot); FIELD(v, status); FIELD(v, contact); FIELD(v, remaining);
+    VECTOR(start); VECTOR(end);
+    return 1;
+}
+
 static int lua_monster_frame(lua_State *L) {
     RmModLua *p = lua_mod(L)->lua_priv;
     if (!p->view || lua_gettop(L)) return luaL_error(L, "no monster frame");
@@ -1488,6 +1502,39 @@ static void float_array(lua_State *L, int t, const char *k, float *dst, int coun
         }
     }
     lua_pop(L, 1);
+}
+
+static int l_monster_action_v1(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "slot");
+    RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .slot = value_u32(L, -1)};
+    lua_pop(L, 1);
+    a.kind = UINT_FIELD(1, kind);
+    if (a.kind == RM_ACTION_BONE) {
+        for (int i = 0; i < 3; i++) a.data.bone.scale[i] = 1;
+        float_array(L, 1, "offset", a.data.bone.offset, 3);
+        float_array(L, 1, "rotation", a.data.bone.rotation, 3);
+        float_array(L, 1, "scale", a.data.bone.scale, 3);
+    } else if (a.kind == RM_ACTION_MATERIAL) {
+        a.data.material.flags = UINT_FIELD(1, flags);
+        a.data.material.source = UINT_FIELD(1, source);
+        float_array(L, 1, "color", a.data.material.color, 4);
+        float_array(L, 1, "light", a.data.material.light, 3);
+    } else if (a.kind != RM_ACTION_CANCEL) {
+        a.data.attack.flags = UINT_FIELD(1, flags);
+        a.data.attack.row = UINT_FIELD(1, row);
+        a.data.attack.power = UINT_FIELD(1, power);
+        a.data.attack.reaction = UINT_FIELD(1, reaction);
+        a.data.attack.radius = FLOAT_FIELD(1, radius);
+        a.data.attack.frames = FLOAT_FIELD(1, frames);
+        a.data.attack.gravity = FLOAT_FIELD(1, gravity);
+        float_array(L, 1, "start", a.data.attack.start, 3);
+        memcpy(a.data.attack.end, a.data.attack.start, sizeof a.data.attack.end);
+        float_array(L, 1, "end", a.data.attack.end, 3);
+        float_array(L, 1, "velocity", a.data.attack.velocity, 3);
+    }
+    lua_pushboolean(L, !rm_script_monster_action(lua_mod(L), &a));
+    return 1;
 }
 
 static int l_pcm_v1(lua_State *L) {
@@ -1879,6 +1926,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"shared_set", l_shared_set},
         {"register_monsters_v2", l_register_monsters_v2},
         {"monster_observation_v1", l_monster_observation_v1},
+        {"monster_action_v1", l_monster_action_v1},
+        {"monster_action_state_v1", l_monster_action_state_v1},
         {"monster_cue_v1", l_monster_cue_v1},
         {"monster_spatial_v1", l_monster_spatial_v1},
         {"pcm_v1", l_pcm_v1},
@@ -2015,6 +2064,14 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(OBS_LOOP); CONSTANT(OBS_RELEASE); CONSTANT(OBS_REWIND); CONSTANT(OBS_POSE_ENTRY);
     CONSTANT(OBS_LISTENER); CONSTANT(OBS_CAMERA); CONSTANT(OBS_LOCAL_HIT); CONSTANT(OBS_EXTRA_JOINTS);
     CONSTANT(CUE_NONE); CONSTANT(CUE_CROSSED); CONSTANT(CUE_TAIL);
+    CONSTANT(ACTION_LAUNCH); CONSTANT(ACTION_ATTACK); CONSTANT(ACTION_RESHAPE);
+    CONSTANT(ACTION_CANCEL); CONSTANT(ACTION_BONE); CONSTANT(ACTION_MATERIAL);
+    CONSTANT(ACTION_SLOTS); CONSTANT(ACTION_LIMIT); CONSTANT(ACTION_OVERRIDE);
+    CONSTANT(ACTION_PIERCE); CONSTANT(ACTION_IGNORE_TERRAIN);
+    CONSTANT(MATERIAL_COLOR); CONSTANT(MATERIAL_LIGHT);
+    CONSTANT(MATERIAL_BASE_MAP); CONSTANT(MATERIAL_NORMAL_MAP); CONSTANT(MATERIAL_SPECULAR_MAP);
+    CONSTANT(ACTION_IDLE); CONSTANT(ACTION_ACTIVE); CONSTANT(ACTION_HIT);
+    CONSTANT(ACTION_TERRAIN); CONSTANT(ACTION_EXPIRED); CONSTANT(ACTION_CANCELLED); CONSTANT(ACTION_REJECTED);
     CONSTANT(CONTROL_SPEED); CONSTANT(CONTROL_TURN); CONSTANT(CONTROL_RAGE);
     CONSTANT(CONTROL_ZONES); CONSTANT(CONTROL_DETACH); CONSTANT(CONTROL_REACTION);
     CONSTANT(CONTROL_SPAWN_HP); CONSTANT(CONTROL_TRAVEL); CONSTANT(CONTROL_DROP);

@@ -3207,6 +3207,18 @@ static uint32_t check_content_batch(Cpu *cpu, const char *json, uint32_t len) {
 }
 static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     RmMonsterFrameV1 *f = &view.base;
+    f->move = 223;
+    RmMonsterActions batch = {0};
+    batch.slots[1] = (RmMonsterActionStateV1){.kind = RM_ACTION_ATTACK, .status = RM_ACTION_ACTIVE, .remaining = 8};
+    RmMonsterControlV2 plain = {0};
+    CHECK(rm_monster_think(owner, &view, &plain) == 12);
+    CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch) == 13 && batch.count == RM_ACTION_LIMIT);
+    CHECK(batch.commands[0].kind == RM_ACTION_ATTACK && batch.commands[0].data.attack.radius == 10);
+    CHECK(batch.commands[1].slot == 1 && batch.commands[1].kind == RM_ACTION_RESHAPE);
+    CHECK(batch.commands[RM_ACTION_LIMIT - 1].data.bone.scale[2] == 1);
+    CHECK(rm_monster_think(owner, &view, &plain) == 12);
+    f->flags = RM_MONSTER_SUSPEND;
+    CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch) == RM_MONSTER_DEFAULT && batch.count == UINT32_MAX);
     f->move = 222;
     f->sample = 178.875f;
     f->flags = RM_MONSTER_END;
@@ -3352,6 +3364,16 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     obs.end_exclusive = 179;
     out = (RmMonsterControlV2){0};
     CHECK(rm_monster_observed(owner, &v, &out, &obs) == 125 && out.speed == 2);
+    RmMonsterActions batch = {0};
+    batch.slots[3] = (RmMonsterActionStateV1){.instance = 7, .status = RM_ACTION_ACTIVE, .remaining = 29};
+    v.base.flags = RM_MONSTER_TARGET;
+    CHECK(rm_monster_actions(owner, &v, &out, &obs, &batch) == 126 && batch.count == 4);
+    CHECK(batch.commands[0].kind == RM_ACTION_LAUNCH && batch.commands[0].data.attack.velocity[2] == 40);
+    CHECK(batch.commands[1].kind == RM_ACTION_CANCEL && batch.commands[1].slot == 3);
+    CHECK(batch.commands[2].kind == RM_ACTION_BONE && batch.commands[2].data.bone.scale[2] == 2);
+    CHECK(batch.commands[3].kind == RM_ACTION_MATERIAL && batch.commands[3].data.material.color[1] == .5f);
+    CHECK(batch.commands[3].data.material.flags == (RM_MATERIAL_COLOR | RM_MATERIAL_BASE_MAP) &&
+          batch.commands[3].data.material.source == 5);
 }
 
 static void test_script_monsters(void) {
@@ -3397,7 +3419,9 @@ static void test_script_monsters(void) {
                 v.base.hp = 0;
                 // A trapped controller must not leave its observation visible in the next plain callback.
                 RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1, .instance = v.base.instance};
-                CHECK(rm_monster_observed(monster_owners[i], &v, &out, &obs) == RM_MONSTER_DEFAULT && !out.flags);
+                RmMonsterActions discarded = {0};
+                CHECK(rm_monster_actions(monster_owners[i], &v, &out, &obs, &discarded) == RM_MONSTER_DEFAULT &&
+                      !out.flags && discarded.count == UINT32_MAX && discarded.commands[0].kind == RM_ACTION_LAUNCH);
                 CHECK(runtime_mods_error_count(ids[i]) == 1);
                 v.base.hp = 20;
                 CHECK(rm_monster_think(monster_owners[i], &v, &out) == 7u + i);

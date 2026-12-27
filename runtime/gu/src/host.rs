@@ -28,6 +28,11 @@ pub(crate) fn monster(owner: u32, frame: &mut crate::species::controller::Exchan
     (host().monster)(owner, core::ptr::from_mut(frame).cast(), frame.wire_size())
 }
 
+pub(crate) fn monster_actions(owner: u32, packet: &mut crate::species::controller::Packet) -> u32 {
+    let size = core::mem::size_of_val(packet);
+    (host().monster)(owner, core::ptr::from_mut(packet).cast(), size)
+}
+
 struct Heap;
 #[global_allocator]
 static HEAP: Heap = Heap;

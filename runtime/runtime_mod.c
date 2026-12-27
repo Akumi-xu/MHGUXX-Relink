@@ -3795,17 +3795,18 @@ RM_NATIVE_EXPORT int rm_native_register_monsters_v2(const RmHostApi *api, const 
 static __thread uint32_t monster_batch_owner;
 uint32_t rm_monster_batch_owner(void) { return monster_batch_owner; }
 
-// Only the current API and view on this V2 callback's thread can query
-// the snapshot. The caller must not retain the view beyond the callback.
+// Only this V2 callback on its calling thread can see the optional extensions.
 typedef struct {
     RmMod *owner;
     const RmMonsterViewV2 *view;
     const RmMonsterObservationV1 *data;
-} RmObservationScope;
-static __thread RmObservationScope observation_scope;
+    RmMonsterActions *actions;
+    bool committed;
+} RmMonsterScope;
+static __thread RmMonsterScope monster_scope;
 
 const RmMonsterObservationV1 *rm_script_monster_observation(const RmMod *mod, const RmMonsterFrameV1 **frame) {
-    const RmObservationScope *s = &observation_scope;
+    const RmMonsterScope *s = &monster_scope;
     if (!mod || !s->data || s->owner != mod || !mod->script_think || !mod->monster_busy) return NULL;
     if (frame) *frame = &s->view->base;
     return s->data;
@@ -3813,7 +3814,7 @@ const RmMonsterObservationV1 *rm_script_monster_observation(const RmMod *mod, co
 
 RM_NATIVE_EXPORT int rm_native_monster_observation_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
                                                      RmMonsterObservationV1 *out) {
-    const RmObservationScope *s = &observation_scope;
+    const RmMonsterScope *s = &monster_scope;
     if (!s->data || !api || !out || s->view != view || g_native_running != s->owner ||
         !s->owner->monster_busy || !s->owner->monster_think2 || s->owner->native_api != api ||
         out->size != sizeof *out || out->version != 1) return -1;
@@ -3821,17 +3822,113 @@ RM_NATIVE_EXPORT int rm_native_monster_observation_v1(const RmHostApi *api, cons
     return 0;
 }
 
+static bool monster_vector(const float *values, int n, float min, float max) {
+    for (int i = 0; i < n; ++i)
+        if (!(values[i] >= min && values[i] <= max)) return false;
+    return true;
+}
+
+static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterActionV1 *cmd) {
+    const uint32_t kind = cmd->kind, slot = cmd->slot;
+    if (kind == RM_ACTION_BONE)
+        return slot < 255 && monster_vector(cmd->data.bone.offset, 3, -4096, 4096) &&
+               monster_vector(cmd->data.bone.rotation, 3, -64, 64) &&
+               monster_vector(cmd->data.bone.scale, 3, 0.01f, 8);
+    if (kind == RM_ACTION_MATERIAL) {
+        uint32_t mask = cmd->data.material.flags;
+        const uint32_t maps = RM_MATERIAL_BASE_MAP | RM_MATERIAL_NORMAL_MAP | RM_MATERIAL_SPECULAR_MAP;
+        const float *rgba = cmd->data.material.color;
+        return slot < 256 && mask && !(mask & ~(RM_MATERIAL_COLOR | RM_MATERIAL_LIGHT | maps)) &&
+            (!(mask & maps) || cmd->data.material.source < 256) &&
+            (!(mask & RM_MATERIAL_COLOR) || (monster_vector(rgba, 3, 0, 8) && rgba[3] >= 0 && rgba[3] <= 1)) &&
+            (!(mask & RM_MATERIAL_LIGHT) || monster_vector(cmd->data.material.light, 3, 0, 8));
+    }
+    if (slot >= RM_ACTION_SLOTS || kind < RM_ACTION_LAUNCH || kind > RM_ACTION_CANCEL) return false;
+    const RmMonsterActionStateV1 *s = &batch->slots[slot];
+    bool active = s->status == RM_ACTION_ACTIVE;
+    if (kind == RM_ACTION_CANCEL) return active;
+    if (kind == RM_ACTION_RESHAPE ? (!active || s->kind != RM_ACTION_ATTACK) : active) return false;
+    uint32_t flags = cmd->data.attack.flags;
+    uint32_t allowed = RM_ACTION_OVERRIDE;
+    if (kind == RM_ACTION_LAUNCH) allowed |= RM_ACTION_PIERCE | RM_ACTION_IGNORE_TERRAIN;
+    float frames = cmd->data.attack.frames, radius = cmd->data.attack.radius;
+    if ((flags & ~allowed) || cmd->data.attack.row > UINT16_MAX ||
+        (flags & RM_ACTION_OVERRIDE && (cmd->data.attack.power > UINT16_MAX || cmd->data.attack.reaction > UINT8_MAX)) ||
+        !(radius > 0 && radius <= 2048) || !(frames >= 0 && frames <= 3600) ||
+        (frames == 0 && kind != RM_ACTION_RESHAPE) ||
+        !monster_vector(cmd->data.attack.start, 3, -1000000, 1000000)) return false;
+    return kind == RM_ACTION_LAUNCH ?
+        monster_vector(cmd->data.attack.velocity, 3, -4096, 4096) &&
+        monster_vector(&cmd->data.attack.gravity, 1, -256, 256) :
+        monster_vector(cmd->data.attack.end, 3, -1000000, 1000000);
+}
+
+static int queue_monster_action(RmMonsterActions *batch, const RmMonsterActionV1 *cmd) {
+    if (!batch || !cmd || cmd->size != sizeof *cmd || cmd->version != 1 ||
+        batch->count >= RM_ACTION_LIMIT || !valid_monster_action(batch, cmd)) return -1;
+    for (uint32_t i = 0; i < batch->count; ++i) {
+        const RmMonsterActionV1 *old = &batch->commands[i];
+        if (cmd->slot == old->slot && (old->kind == cmd->kind ||
+            (old->kind <= RM_ACTION_CANCEL && cmd->kind <= RM_ACTION_CANCEL))) return -1;
+    }
+    batch->commands[batch->count++] = *cmd;
+    return 0;
+}
+
+static int monster_action_state(const RmMonsterActions *batch, uint32_t slot, RmMonsterActionStateV1 *out) {
+    if (!batch || slot >= RM_ACTION_SLOTS || !out || out->size != sizeof *out || out->version != 1) return -1;
+    *out = batch->slots[slot];
+    return 0;
+}
+
+static RmMonsterActions *native_actions(const RmHostApi *api, const RmMonsterViewV2 *view) {
+    const RmMonsterScope *s = &monster_scope;
+    return api && s->owner && s->view == view && g_native_running == s->owner &&
+           s->owner->monster_busy && s->owner->monster_think2 && s->owner->native_api == api ? s->actions : NULL;
+}
+
+RM_NATIVE_EXPORT int rm_native_monster_action_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
+                                                 const RmMonsterActionV1 *cmd) {
+    return queue_monster_action(native_actions(api, view), cmd);
+}
+
+RM_NATIVE_EXPORT int rm_native_monster_action_state_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
+                                                       uint32_t slot, RmMonsterActionStateV1 *out) {
+    return monster_action_state(native_actions(api, view), slot, out);
+}
+
+static RmMonsterActions *script_actions(const RmMod *mod) {
+    return mod && mod == monster_scope.owner && mod->script_think && mod->monster_busy ? monster_scope.actions : NULL;
+}
+
+int rm_script_monster_action(const RmMod *mod, const RmMonsterActionV1 *cmd) {
+    return queue_monster_action(script_actions(mod), cmd);
+}
+
+int rm_script_monster_action_state(const RmMod *mod, uint32_t slot, RmMonsterActionStateV1 *out) {
+    return monster_action_state(script_actions(mod), slot, out);
+}
+
+uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
+                            const RmMonsterObservationV1 *obs, RmMonsterActions *actions) {
+    if (actions) actions->count = UINT32_MAX;
+    if (!view || !owner || owner > (uint32_t)H->nmods || !view->base.instance || (!obs && !actions) ||
+        (obs && (obs->size != sizeof *obs || obs->version != 1 || obs->joint_count > RM_OBS_EXTRA_JOINTS ||
+                 obs->instance != view->base.instance)) ||
+        (view->base.flags & (RM_MONSTER_RETIRED | RM_MONSTER_SUSPEND)))
+        return RM_MONSTER_DEFAULT;
+    if (actions) actions->count = 0;
+    RmMonsterScope previous = monster_scope;
+    monster_scope = (RmMonsterScope){H->mods[owner - 1], view, obs, actions, false};
+    uint32_t next = rm_monster_think(owner, view, out);
+    if (actions && !monster_scope.committed) actions->count = UINT32_MAX;
+    monster_scope = previous;
+    return next;
+}
+
 uint32_t rm_monster_observed(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
                              const RmMonsterObservationV1 *obs) {
-    if (!view || !owner || owner > (uint32_t)H->nmods || !obs || obs->size != sizeof *obs ||
-        obs->version != 1 || obs->joint_count > RM_OBS_EXTRA_JOINTS || !obs->instance ||
-        obs->instance != view->base.instance || (view->base.flags & (RM_MONSTER_RETIRED | RM_MONSTER_SUSPEND)))
-        return RM_MONSTER_DEFAULT;
-    RmObservationScope previous = observation_scope;
-    observation_scope = (RmObservationScope){H->mods[owner - 1], view, obs};
-    uint32_t next = rm_monster_think(owner, view, out);
-    observation_scope = previous;
-    return next;
+    return rm_monster_actions(owner, view, out, obs, NULL);
 }
 
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
@@ -3852,8 +3949,10 @@ uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonster
         char err[300] = "";
         int rc = m->script_think(m, view, &control, &next, err, sizeof err);
         t_lua_call = saved;
-        if (!rc) *out = control;
-        else {
+        if (!rc) {
+            *out = control;
+            if (monster_scope.view == view && monster_scope.owner == m) monster_scope.committed = true;
+        } else {
             next = RM_MONSTER_DEFAULT;
             set_error("[rm:%s] monster controller: %.220s", m->id, err);
             callback_error(m);
@@ -3863,6 +3962,7 @@ uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonster
         g_native_running = m;
         next = m->monster_think2 ? m->monster_think2(view, out) : m->monster_think(frame);
         g_native_running = prev;
+        if (m->monster_think2 && monster_scope.view == view && monster_scope.owner == m) monster_scope.committed = true;
     }
     m->monster_busy = false;
     return next;

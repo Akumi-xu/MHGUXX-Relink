@@ -121,6 +121,16 @@ class RmodCheckTest(unittest.TestCase):
         e, w = self.errors(self.make(lua=GOOD_LUA + "rm.magic_api(1, 2)\n"))
         self.assertTrue(any("rm.magic_api" in x for x in w), w)
 
+    def test_monster_action_api(self):
+        lua = GOOD_LUA + """
+local s = rm.monster_action_state_v1(0)
+rm.monster_action_v1{kind=rm.ACTION_MATERIAL,slot=0,flags=rm.MATERIAL_BASE_MAP,source=3}
+if s and s.status == rm.ACTION_ACTIVE then
+    rm.monster_action_v1{kind=rm.ACTION_CANCEL,slot=0}
+end
+"""
+        self.assertEqual(self.errors(self.make(lua=lua)), ([], []))
+
     def test_missing_locale_key_warns(self):
         lua = GOOD_LUA.replace("label='Flag'", "label='Flag', label_key='label.flag'")
         d = self.make(lua=lua, locales={"en.ini": "label.flag = Flag\n"})
