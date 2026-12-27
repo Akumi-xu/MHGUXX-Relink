@@ -124,6 +124,11 @@ class RmodCheckTest(unittest.TestCase):
     def test_monster_action_api(self):
         lua = GOOD_LUA + """
 local s = rm.monster_action_state_v1(0)
+local h = rm.monster_trace_v1{start={1,2,3}, radius=10, layers=rm.TRACE_DEFAULT_LAYERS}
+if h and h.hit and h.flags == rm.TRACE_HIT + rm.TRACE_INITIAL + rm.TRACE_NORMAL + rm.TRACE_SURFACE then
+    rm.monster_action_v1{kind=rm.ACTION_ATTACK,flags=rm.ACTION_CLIP_TERRAIN,slot=1,
+                         group=4, priority=2, radius=8, frames=3}
+end
 rm.monster_action_v1{kind=rm.ACTION_MATERIAL,slot=0,flags=rm.MATERIAL_BASE_MAP,source=3}
 if s and s.status == rm.ACTION_ACTIVE then
     rm.monster_action_v1{kind=rm.ACTION_CANCEL,slot=0}

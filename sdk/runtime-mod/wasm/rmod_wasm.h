@@ -76,6 +76,8 @@ struct RmMonsterExchangeV2;
 struct RmMonsterObservationV1;
 struct RmMonsterActionV1;
 struct RmMonsterActionStateV1;
+struct RmMonsterTraceV1;
+struct RmMonsterTraceResultV1;
 struct RmMonsterSpatialV1;
 struct RmGuestArenaStats; // mod_native_resources.h
 struct RmCatalogV1;
@@ -90,6 +92,8 @@ RM_IMPORT("rm_monster_observation_v1") extern int rm_monster_observation_v1(stru
 // Optional during V2 think with controller.actions. See mod_native_monster.h.
 RM_IMPORT("rm_monster_action_v1") extern int rm_monster_action_v1(const struct RmMonsterActionV1 *cmd);
 RM_IMPORT("rm_monster_action_state_v1") extern int rm_monster_action_state_v1(unsigned slot, struct RmMonsterActionStateV1 *out);
+RM_IMPORT("rm_monster_trace_v1") extern int rm_monster_trace_v1(const struct RmMonsterTraceV1 *query,
+                                                              struct RmMonsterTraceResultV1 *out);
 RM_IMPORT("rm_monster_cue_v1") extern int rm_monster_cue_v1(float at, float tail);
 RM_IMPORT("rm_monster_spatial_v1") extern int rm_monster_spatial_v1(const float source[3], float ear_height,
                                                                    struct RmMonsterSpatialV1 *out);

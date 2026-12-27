@@ -1440,6 +1440,30 @@ static int l_monster_action_state_v1(lua_State *L) {
     return 1;
 }
 
+static void float_array(lua_State *L, int t, const char *k, float *dst, int count);
+static int l_monster_trace_v1(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    RmMonsterTraceV1 q = {.size = sizeof q, .version = 1, .layers = UINT_FIELD(1, layers),
+                          .mask = UINT_FIELD(1, mask), .radius = FLOAT_FIELD(1, radius)};
+    lua_getfield(L, 1, "start");
+    luaL_checktype(L, -1, LUA_TTABLE);
+    lua_pop(L, 1);
+    float_array(L, 1, "start", q.start, 3);
+    memcpy(q.end, q.start, sizeof q.end);
+    float_array(L, 1, "end", q.end, 3);
+    RmMonsterTraceResultV1 result = {.size = sizeof result, .version = 1};
+    const RmMonsterTraceResultV1 *v = &result;
+    if (rm_script_monster_trace(lua_mod(L), &q, &result)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 11);
+    FIELD(v, size); FIELD(v, version); FIELD(v, flags); FIELD(v, kind); FIELD(v, object);
+    FIELD(v, distance); FIELD(v, fraction); VECTOR(position); VECTOR(point); VECTOR(normal);
+    lua_pushboolean(L, !!(result.flags & RM_TRACE_HIT)); lua_setfield(L, -2, "hit");
+    return 1;
+}
+
 static int lua_monster_frame(lua_State *L) {
     RmModLua *p = lua_mod(L)->lua_priv;
     if (!p->view || lua_gettop(L)) return luaL_error(L, "no monster frame");
@@ -1551,6 +1575,11 @@ static int l_monster_action_v1(lua_State *L) {
         float_array(L, 1, "light", a.data.material.light, 3);
     } else if (a.kind != RM_ACTION_CANCEL) {
         a.data.attack.flags = UINT_FIELD(1, flags);
+        uint32_t group = UINT_FIELD(1, group), priority = UINT_FIELD(1, priority);
+        if ((group || priority) && rm_monster_hit_group(&a, group, priority)) {
+            lua_pushboolean(L, 0);
+            return 1;
+        }
         a.data.attack.row = UINT_FIELD(1, row);
         a.data.attack.power = UINT_FIELD(1, power);
         a.data.attack.reaction = UINT_FIELD(1, reaction);
@@ -1957,6 +1986,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"monster_observation_v1", l_monster_observation_v1},
         {"monster_action_v1", l_monster_action_v1},
         {"monster_action_state_v1", l_monster_action_state_v1},
+        {"monster_trace_v1", l_monster_trace_v1},
         {"monster_cue_v1", l_monster_cue_v1},
         {"monster_spatial_v1", l_monster_spatial_v1},
         {"pcm_v1", l_pcm_v1},
@@ -2100,6 +2130,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(ACTION_CANCEL); CONSTANT(ACTION_BONE); CONSTANT(ACTION_MATERIAL);
     CONSTANT(ACTION_SLOTS); CONSTANT(ACTION_LIMIT); CONSTANT(ACTION_OVERRIDE);
     CONSTANT(ACTION_PIERCE); CONSTANT(ACTION_IGNORE_TERRAIN);
+    CONSTANT(ACTION_CLIP_TERRAIN);
+    CONSTANT(TRACE_HIT); CONSTANT(TRACE_INITIAL); CONSTANT(TRACE_NORMAL); CONSTANT(TRACE_SURFACE);
+    CONSTANT(TRACE_DEFAULT_LAYERS); CONSTANT(TRACE_BUDGET);
     CONSTANT(MATERIAL_COLOR); CONSTANT(MATERIAL_LIGHT);
     CONSTANT(MATERIAL_BASE_MAP); CONSTANT(MATERIAL_NORMAL_MAP); CONSTANT(MATERIAL_SPECULAR_MAP);
     CONSTANT(ACTION_IDLE); CONSTANT(ACTION_ACTIVE); CONSTANT(ACTION_HIT);

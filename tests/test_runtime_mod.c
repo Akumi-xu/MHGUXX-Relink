@@ -3253,6 +3253,21 @@ static uint32_t check_content_batch(Cpu *cpu, const char *json, uint32_t len) {
     batches++;
     return 0;
 }
+static int test_terrain(void *ctx, uint32_t area, const RmMonsterTraceV1 *q, RmMonsterTraceResultV1 *out) {
+    CHECK(area == *(uint32_t *)ctx && q->size == sizeof *q && q->version == 1);
+    CHECK(q->layers == RM_TRACE_DEFAULT_LAYERS && q->start[1] == 10);
+    CHECK(out->size == sizeof *out && out->version == 1);
+    out->flags = RM_TRACE_HIT | RM_TRACE_NORMAL | RM_TRACE_SURFACE;
+    out->kind = 16;
+    out->object = 2;
+    out->normal[1] = 1;
+    out->distance = 10;
+    out->fraction = .5f;
+    if (q->mask == 1) return -1;
+    if (q->mask == 2) out->size--;
+    return 0;
+}
+
 static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     RmMonsterFrameV1 *f = &view.base;
     f->move = 223;
@@ -3260,13 +3275,15 @@ static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     batch.slots[1] = (RmMonsterActionStateV1){.kind = RM_ACTION_ATTACK, .status = RM_ACTION_ACTIVE, .remaining = 8};
     RmMonsterControlV2 plain = {0};
     CHECK(rm_monster_think(owner, &view, &plain) == 12);
-    CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch) == 13 && batch.count == RM_ACTION_LIMIT);
+    RmMonsterTerrain terrain = {test_terrain, &f->area};
+    CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch, &terrain) == 13 && batch.count == RM_ACTION_LIMIT);
     CHECK(batch.commands[0].kind == RM_ACTION_ATTACK && batch.commands[0].data.attack.radius == 10);
+    CHECK(batch.commands[0].data.attack.flags == (RM_ACTION_CLIP_TERRAIN | (255u << 8) | (7u << 16)));
     CHECK(batch.commands[1].slot == 1 && batch.commands[1].kind == RM_ACTION_RESHAPE);
     CHECK(batch.commands[RM_ACTION_LIMIT - 1].data.bone.scale[2] == 1);
     CHECK(rm_monster_think(owner, &view, &plain) == 12);
     f->flags = RM_MONSTER_SUSPEND;
-    CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch) == RM_MONSTER_DEFAULT && batch.count == UINT32_MAX);
+    CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch, &terrain) == RM_MONSTER_DEFAULT && batch.count == UINT32_MAX);
     f->move = 222;
     f->sample = 178.875f;
     f->flags = RM_MONSTER_END;
@@ -3415,8 +3432,10 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     RmMonsterActions batch = {0};
     batch.slots[3] = (RmMonsterActionStateV1){.instance = 7, .status = RM_ACTION_ACTIVE, .remaining = 29};
     v.base.flags = RM_MONSTER_TARGET;
-    CHECK(rm_monster_actions(owner, &v, &out, &obs, &batch) == 126 && batch.count == 4);
+    RmMonsterTerrain terrain = {test_terrain, &v.base.area};
+    CHECK(rm_monster_actions(owner, &v, &out, &obs, &batch, &terrain) == 126 && batch.count == 4);
     CHECK(batch.commands[0].kind == RM_ACTION_LAUNCH && batch.commands[0].data.attack.velocity[2] == 40);
+    CHECK(batch.commands[0].data.attack.flags == ((5u << 8) | (9u << 16)));
     CHECK(batch.commands[1].kind == RM_ACTION_CANCEL && batch.commands[1].slot == 3);
     CHECK(batch.commands[2].kind == RM_ACTION_BONE && batch.commands[2].data.bone.scale[2] == 2);
     CHECK(batch.commands[3].kind == RM_ACTION_MATERIAL && batch.commands[3].data.material.color[1] == .5f);
@@ -3468,7 +3487,7 @@ static void test_script_monsters(void) {
                 // A trapped controller must not leave its observation visible in the next plain callback.
                 RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1, .instance = v.base.instance};
                 RmMonsterActions discarded = {0};
-                CHECK(rm_monster_actions(monster_owners[i], &v, &out, &obs, &discarded) == RM_MONSTER_DEFAULT &&
+                CHECK(rm_monster_actions(monster_owners[i], &v, &out, &obs, &discarded, NULL) == RM_MONSTER_DEFAULT &&
                       !out.flags && discarded.count == UINT32_MAX && discarded.commands[0].kind == RM_ACTION_LAUNCH);
                 CHECK(runtime_mods_error_count(ids[i]) == 1);
                 v.base.hp = 20;

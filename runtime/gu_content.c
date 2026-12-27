@@ -26,7 +26,7 @@ extern const unsigned char relink_gu[], relink_gu_end[];
 
 // layout.ld; code, data, bss and original-call slots are outside the heap and module ranges.
 _Static_assert(GU_CONTENT_BASE >= PLUGIN2_END && GU_CONTENT_END < GUEST_SPACE, "GU content region");
-static struct { uint32_t magic, start, apply, end, text_end, test, compat; } image;
+static struct { uint32_t magic, start, apply, end, text_end, test, compat, trace; } image;
 static bool shared_sdk, committed;
 static uint32_t text, scratch;
 #define APP_RUN (text + 0xb8692cu)
@@ -145,6 +145,29 @@ static void gu_attach(Cpu *c) {
     c->r[0] = 1;
 }
 
+typedef struct { Cpu *cpu; uint32_t buffer; } MonsterTraceContext;
+static int gu_trace(void *opaque, uint32_t area, const RmMonsterTraceV1 *q, RmMonsterTraceResultV1 *out) {
+    MonsterTraceContext *ctx = opaque;
+    Cpu *c = ctx->cpu, saved = *c;
+    // The checked action exchange owns these output bytes. Commands are
+    // staged on the host until the callback returns. Leave no query data
+    // behind, including on a failed callback or an empty command batch.
+    _Static_assert(sizeof *q == 44 && sizeof *out == 64 &&
+                   sizeof *q + sizeof *out <= sizeof(RmMonsterActionV1) * RM_ACTION_LIMIT, "trace ABI");
+    uint8_t saved_bytes[sizeof *q + sizeof *out];
+    memcpy(saved_bytes, G2H(ctx->buffer), sizeof saved_bytes);
+    memcpy(G2H(ctx->buffer), q, sizeof *q);
+    c->r[0] = area;
+    c->r[1] = ctx->buffer;
+    c->r[2] = ctx->buffer + sizeof *q;
+    guest_call(c, image.trace);
+    int rc = c->r[0] ? -1 : 0;
+    *c = saved;
+    if (!rc) memcpy(out, G2H(ctx->buffer + sizeof *q), sizeof *out);
+    memcpy(G2H(ctx->buffer), saved_bytes, sizeof saved_bytes);
+    return rc;
+}
+
 _Static_assert(sizeof(RmMonsterFrameV1) == 104, "monster frame ABI");
 static void gu_monster(Cpu *c) {
     uint32_t owner = c->r[0], src = c->r[1];
@@ -170,8 +193,10 @@ static void gu_monster(Cpu *c) {
         RmMonsterActions batch;
         memcpy(batch.slots, G2H(src + header), sizeof batch.slots);
         batch.count = UINT32_MAX;
-        c->r[0] = rm_monster_actions(owner, &view, &out, observed ? &obs : NULL, &batch);
         uint32_t dest = src + header + sizeof batch.slots;
+        MonsterTraceContext ctx = {c, dest + 4};
+        const RmMonsterTerrain terrain = {gu_trace, &ctx};
+        c->r[0] = rm_monster_actions(owner, &view, &out, observed ? &obs : NULL, &batch, &terrain);
         memcpy(G2H(dest), &batch.count, sizeof batch.count);
         if (batch.count <= RM_ACTION_LIMIT)
             memcpy(G2H(dest + 4), batch.commands, batch.count * sizeof batch.commands[0]);
@@ -292,7 +317,8 @@ void gu_content_init(void) {
     memcpy(&image, relink_gu, sizeof image);
     if (image.magic != 0x31475552 || image.end > GU_CONTENT_TRAMP || image.end <= GU_CONTENT_BASE ||
         size > image.end - GU_CONTENT_BASE || image.text_end > GU_CONTENT_BASE + size || image.test ||
-        !in_text(image.start) || !in_text(image.apply) || !in_text(image.compat)) FATAL("invalid GU content adapter\n");
+        !in_text(image.start) || !in_text(image.apply) || !in_text(image.compat) || !in_text(image.trace))
+        FATAL("invalid GU content adapter\n");
     uint32_t services[] = {loader_find_symbol("memalign"), loader_find_symbol("free"),
         hle_register("gu:attach", gu_attach), hle_register("gu:log", gu_log),
         hle_register("gu:load", gu_load), hle_register("gu:store", gu_store),

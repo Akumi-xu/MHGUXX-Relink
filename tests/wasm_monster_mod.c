@@ -9,6 +9,9 @@
 static RmMonsterExchangeV2 exchange;
 static RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1};
 static RmMonsterActionStateV1 state = {.size = sizeof state, .version = 1};
+static RmMonsterTraceV1 ray = {.size = sizeof ray, .version = 1, .start = {0,10,0}, .end = {0,-10,0}};
+static RmMonsterTraceResultV1 result = {.size = sizeof result, .version = 1};
+_Static_assert(sizeof ray == 44 && sizeof result == 64, "trace ABI");
 static RmMonsterActionV1 shot = {.size = sizeof shot, .version = 1, .kind = RM_ACTION_LAUNCH,
                                  .data.attack = {.radius = 6, .frames = 9, .velocity = {0, 0, 40}}};
 static RmMonsterActionV1 cancel = {.size = sizeof cancel, .version = 1, .kind = RM_ACTION_CANCEL, .slot = 3};
@@ -26,6 +29,7 @@ static int catalog(int op) { row.op = op; return rm_catalog_v1(&row); }
 #define REQUIRE(x) do { if (!(x)) return __LINE__; } while (0)
 
 int rmod_init(void) {
+    REQUIRE(rm_monster_trace_v1(&ray, &result) == -1 && !result.flags);
     REQUIRE(rm_monster_action_v1(&shot) == -1 && rm_monster_action_state_v1(0, &state) == -1);
     REQUIRE(rm_monster_observation_v1(&obs) == -1 && !obs.instance && rm_monster_cue_v1(0, 0) == RM_CUE_NONE);
     RmGuestArenaStats stats = {.size = sizeof stats, .version = 1};
@@ -78,6 +82,11 @@ uint32_t think(RmMonsterExchangeV2 *x) {
     }
     if (v->base.flags == RM_MONSTER_TARGET) {
         REQUIRE(rm_monster_action_v1((void *)0xfffffffc) == -1);
+        REQUIRE(rm_monster_trace_v1((void *)0xfffffffc, &result) == -1);
+        REQUIRE(rm_monster_trace_v1(&ray, (void *)((char *)&result + 1)) == -1);
+        REQUIRE(!rm_monster_trace_v1(&ray, &result) && (result.flags & RM_TRACE_HIT) &&
+                result.object == 2 && result.kind == 16 && result.normal[1] == 1 && result.fraction == .5f);
+        REQUIRE(!rm_monster_hit_group(&shot, 5, 9));
         REQUIRE(rm_monster_action_state_v1(3, (void *)((char *)&state + 1)) == -1);
         REQUIRE(!rm_monster_action_state_v1(3, &state) && state.instance == 7 && state.remaining == 29);
         REQUIRE(!rm_monster_observation_v1(&obs) && obs.instance == 7);

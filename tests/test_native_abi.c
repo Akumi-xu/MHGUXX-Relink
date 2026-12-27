@@ -18,6 +18,9 @@ _Static_assert(sizeof(RmMonsterActionV1) == 80 && offsetof(RmMonsterActionV1, da
                offsetof(RmMonsterActionV1, data.material.source) == 48, "monster action v1");
 _Static_assert(sizeof(RmMonsterActionStateV1) == 56 && offsetof(RmMonsterActionStateV1, start) == 28 &&
                offsetof(RmMonsterActionStateV1, remaining) == 52, "monster action state v1");
+_Static_assert(sizeof(RmMonsterTraceV1) == 44 && offsetof(RmMonsterTraceV1, radius) == 40 &&
+               sizeof(RmMonsterTraceResultV1) == 64 && offsetof(RmMonsterTraceResultV1, position) == 20 &&
+               offsetof(RmMonsterTraceResultV1, fraction) == 60, "monster trace v1");
 _Static_assert(sizeof(RmMonsterExchangeV2) == 500 && sizeof(RmCatalogV1) == 8296, "portable content ABI");
 _Static_assert(sizeof(RmPcmV1) == 56 && sizeof(RmPcmSpatialV1) == 64, "PCM and spatial v1");
 _Static_assert(sizeof(RmMonsterObservationV1) == 684 && offsetof(RmMonsterObservationV1, joint) == 108 &&

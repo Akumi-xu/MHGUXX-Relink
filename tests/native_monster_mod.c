@@ -28,6 +28,9 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
     if (view->base.move == 223) {
         RmNativeMonsterActionV1 send = (RmNativeMonsterActionV1)SYM("rm_native_monster_action_v1");
         RmNativeMonsterActionStateV1 get = (RmNativeMonsterActionStateV1)SYM("rm_native_monster_action_state_v1");
+        RmNativeMonsterTraceV1 trace = (RmNativeMonsterTraceV1)SYM("rm_native_monster_trace_v1");
+        RmMonsterTraceV1 q = {.size = sizeof q, .version = 1, .start = {0,10,0}, .end = {0,-10,0}};
+        RmMonsterTraceResultV1 result = {.size = sizeof result, .version = 1, .flags = 99};
         RmMonsterActionStateV1 s = {.size = sizeof s, .version = 1};
         RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .kind = RM_ACTION_ATTACK,
                                 .data.attack = {.radius = 5, .frames = 3, .row = 7}};
@@ -35,7 +38,28 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
         RmMonsterViewV2 other = *view;
         if (!send || !get || !send(&copy, view, &a) || !send(host, &other, &a) ||
             !get(host, &other, 1, &s) || !get(&copy, view, 1, &s) || !get(host, view, 16, &s)) return 0;
-        if (get(host, view, 1, &s)) return send(host, view, &a) ? 12 : 0;
+        if (!trace || !trace(&copy, view, &q, &result) || !trace(host, &other, &q, &result)) return 0;
+        if (get(host, view, 1, &s)) return send(host, view, &a) && trace(host, view, &q, &result) ? 12 : 0;
+        q.radius = NAN;
+        if (!trace(host, view, &q, &result)) return 0;
+        q.radius = 2049;
+        if (!trace(host, view, &q, &result)) return 0;
+        q.radius = 0;
+        q.version = 0;
+        if (!trace(host, view, &q, &result)) return 0;
+        q.version = 1;
+        result.size--;
+        if (!trace(host, view, &q, &result)) return 0;
+        result.size++;
+        for (q.mask = 2; q.mask; --q.mask)
+            if (!trace(host, view, &q, &result) || result.flags != 99) return 0;
+        if (trace(host, view, &q, &result) || result.flags != (RM_TRACE_HIT | RM_TRACE_NORMAL | RM_TRACE_SURFACE) ||
+            result.kind != 16 || result.object != 2 || result.normal[1] != 1 || result.fraction != .5f) return 0;
+        q.radius = 1;
+        for (int i = 0; i < 3; ++i) if (trace(host, view, &q, &result)) return 0;
+        if (!trace(host, view, &q, &result)) return 0; // one unit left
+        q.end[1] = q.start[1];
+        if (trace(host, view, &q, &result) || !trace(host, view, &q, &result)) return 0;
         if (s.status != RM_ACTION_ACTIVE || s.remaining != 8) return 0;
         a.version++;
         if (!send(host, view, &a)) return 0;
@@ -43,10 +67,17 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
         a.data.attack.radius = NAN;
         if (!send(host, view, &a)) return 0;
         a.data.attack.radius = 10;
+        a.data.attack.flags = 1u << 24;
+        if (!send(host, view, &a)) return 0;
+        a.data.attack.flags = RM_ACTION_CLIP_TERRAIN;
+        if (!rm_monster_hit_group(&a, 256, 0) || !rm_monster_hit_group(&a, 1, 256) ||
+            rm_monster_hit_group(&a, 255, 7)) return 0;
         if (send(host, view, &a) || !send(host, view, &a)) return 0;
         a.slot = 1;
         if (!send(host, view, &a)) return 0;
         a.kind = RM_ACTION_RESHAPE;
+        if (!send(host, view, &a) || !rm_monster_hit_group(&a, 1, 1)) return 0;
+        a.data.attack.flags = 0;
         if (send(host, view, &a)) return 0;
         a.kind = RM_ACTION_CANCEL;
         if (!send(host, view, &a)) return 0;

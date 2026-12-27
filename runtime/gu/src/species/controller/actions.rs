@@ -20,6 +20,9 @@ const MATERIAL: u32 = 6;
 const OVERRIDE: u32 = 1;
 const PIERCE: u32 = 2;
 const IGNORE_TERRAIN: u32 = 4;
+const CLIP_TERRAIN: u32 = 8;
+const GROUP_SHIFT: u32 = 8;
+const PRIORITY_SHIFT: u32 = 16;
 
 const ACTIVE: u32 = 1;
 const HIT: u32 = 2;
@@ -109,6 +112,8 @@ struct Live {
     handle: u32,
     attack: Attack,
     wall: bool,
+    group: u8,
+    serial: Option<u16>,
 }
 
 pub(super) struct Active {
@@ -161,6 +166,16 @@ impl Drop for Active {
 }
 
 impl Attack {
+    fn endpoint(&self, area: u8) -> [f32; 3] {
+        if self.flags & CLIP_TERRAIN != 0
+            && let Some(hit) =
+                gu_bindings::stage::trace_segment(area, self.start, self.end, 2 | 16 | 32, 0)
+        {
+            return hit.position;
+        }
+        self.end
+    }
+
     fn shape(&self, slot: &Snapshot) -> WorldShape {
         WorldShape {
             start: slot.start,
@@ -240,19 +255,21 @@ impl Live {
         f: Frame,
         c: &Controller,
         cmd: Command,
+        groups: &mut [Option<u16>; 256],
     ) {
         let actor = ctx.actor_address();
         if cmd.kind == CANCEL {
             return self.finish(actor, s, CANCELLED);
         }
         // Host validated the discriminant, bounds and finite vectors.
-        let a = unsafe { cmd.data.attack };
+        let mut a = unsafe { cmd.data.attack };
         if cmd.kind == RESHAPE {
             if self.handle == 0 || s.kind != ATTACK {
                 return;
             }
+            a.flags |= self.attack.flags & CLIP_TERRAIN;
             s.start = a.start;
-            s.end = a.end;
+            s.end = a.endpoint(f.area as u8);
             if a.frames > 0. {
                 s.remaining = a.frames;
             }
@@ -268,7 +285,11 @@ impl Live {
         s.kind = cmd.kind;
         s.contact = 255;
         s.start = a.start;
-        s.end = if cmd.kind == LAUNCH { a.start } else { a.end };
+        s.end = if cmd.kind == LAUNCH {
+            a.start
+        } else {
+            a.endpoint(f.area as u8)
+        };
         s.status = REJECTED;
         s.remaining = 0.;
         let Ok(row) = u16::try_from(a.row) else {
@@ -283,10 +304,17 @@ impl Live {
         if cmd.kind == LAUNCH {
             self.fly(s, f);
         }
+        self.group = (a.flags >> GROUP_SHIFT) as u8;
+        let priority = (a.flags >> PRIORITY_SHIFT) as u8;
+        self.serial = groups[self.group as usize];
         // The bound actor's live HDE/HTS pair was checked immediately above.
-        self.handle = unsafe { world::begin_shape(ctx, row, a.shape(s)) };
+        self.handle =
+            unsafe { world::begin_ranked_shape(ctx, row, a.shape(s), priority, &mut self.serial) };
         if self.handle != 0 {
             s.status = ACTIVE;
+            if self.group != 0 {
+                groups[self.group as usize] = self.serial;
+            }
         } else {
             s.remaining = 0.;
         }
@@ -304,7 +332,16 @@ impl Controller {
         let actor = ctx.actor_address();
         let active = s.actions.get_or_insert_with(|| Active::new(actor, f));
         let packet = &mut active.packet;
+        // Carry the serial across a same-tick handoff, including expiry or
+        // cancellation of the last member. An empty tick or a move boundary
+        // ends the group. Detached shots keep their own native history.
+        let mut groups = [None; 256];
         for (live, slot) in active.live.iter_mut().zip(&mut packet.slots) {
+            if f.flags & (ENTRY | REACTION) != 0 {
+                live.group = 0;
+            } else if live.handle != 0 && live.group != 0 {
+                groups[live.group as usize] = live.serial;
+            }
             live.advance(ctx, slot, f);
         }
         // Only opted-in spawns allocate the larger exchange. A failed call
@@ -320,7 +357,7 @@ impl Controller {
             if cmd.kind <= CANCEL
                 && let Some(slot) = packet.slots.get_mut(cmd.slot as usize)
             {
-                active.live[cmd.slot as usize].apply(ctx, slot, f, self, *cmd);
+                active.live[cmd.slot as usize].apply(ctx, slot, f, self, *cmd, &mut groups);
             }
         }
         render::publish(actor, commands);

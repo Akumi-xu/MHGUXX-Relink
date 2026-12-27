@@ -58,7 +58,7 @@ EXPORTS = ["runtime_mods_init", "runtime_mods_frame", "runtime_mods_shutdown", "
 
 EXPORTS.append("rm_native_monster_observation_v1")
 EXPORTS.append("rm_native_ui_font_v1")
-EXPORTS.extend(["rm_native_monster_action_v1", "rm_native_monster_action_state_v1"])
+EXPORTS.extend(["rm_native_monster_action_v1", "rm_native_monster_action_state_v1", "rm_native_monster_trace_v1"])
 EXPORTS += ["rm_native_guest_arena_stats", "rm_native_query_interface",
             "rm_native_shared_key_v1", "rm_native_catalog_v1", "rm_native_register_monsters_v1", "rm_native_register_monsters_v2", "rm_native_pcm_v1"]
 

@@ -194,6 +194,7 @@ enum Geometry {
     Explicit {
         shape: WorldShape,
         count: usize,
+        priority: u8,
     },
     SweepSegment {
         from: [f32; 3],
@@ -222,6 +223,7 @@ struct Slot {
     area: u8,
     geometry: Geometry,
     earlier_segments: Vec<usize>,
+    enqueue_index: usize,
     submitted: bool,
     result: Option<u8>,
 }
@@ -416,6 +418,7 @@ fn allocate_slot(
         area,
         geometry,
         earlier_segments: Vec::new(),
+        enqueue_index: 0,
         submitted: false,
         result: None,
     });
@@ -527,7 +530,7 @@ impl WorldShape {
 enum Placement<'a> {
     Attached,
     Template(&'a WorldAttack, u16),
-    Explicit(WorldShape),
+    Explicit(WorldShape, u8, &'a mut Option<u16>),
 }
 
 /// # Safety
@@ -535,10 +538,29 @@ enum Placement<'a> {
 /// HDE row and HTS group on this actor.
 #[doc(hidden)]
 pub unsafe fn begin_shape(ctx: &MonsterContext<'_>, row: u16, shape: WorldShape) -> u32 {
+    unsafe { begin_ranked_shape(ctx, row, shape, 0, &mut None) }
+}
+
+/// Use the first member's GU-issued serial for every contact of one attack.
+/// # Safety
+/// Same as begin_shape. Never share a serial between spawns or attacks.
+#[doc(hidden)]
+pub unsafe fn begin_ranked_shape(
+    ctx: &MonsterContext<'_>,
+    row: u16,
+    shape: WorldShape,
+    priority: u8,
+    serial: &mut Option<u16>,
+) -> u32 {
     if !shape.valid() {
         return 0;
     }
-    spawn_contact(ctx.actor_address(), row, 0., Placement::Explicit(shape))
+    spawn_contact(
+        ctx.actor_address(),
+        row,
+        0.,
+        Placement::Explicit(shape, priority, serial),
+    )
 }
 
 #[doc(hidden)]
@@ -609,22 +631,26 @@ fn spawn_contact(actor: u32, row: u16, elapsed: f32, placement: Placement<'_>) -
         return 0;
     }
     let attached = matches!(placement, Placement::Attached);
-    let geometry = match placement {
+    let geometry = match &placement {
         Placement::Attached => Geometry::Attached(count),
         Placement::Template(attack, pitch) => {
-            let Some(shapes) = world_geometry(attack, group, count, pitch) else {
+            let Some(shapes) = world_geometry(attack, group, count, *pitch) else {
                 return 0;
             };
             shapes
         }
-        Placement::Explicit(shape) => {
+        Placement::Explicit(shape, priority, _) => {
             let Some(list) = (unsafe { Object::at(group.get(Field::at(8))) }) else {
                 return 0;
             };
             if list.get::<u32>(Field::at(0)) == 0 {
                 return 0;
             }
-            Geometry::Explicit { shape, count }
+            Geometry::Explicit {
+                shape: *shape,
+                count,
+                priority: *priority,
+            }
         }
     };
     SLOTS.with(|slots| {
@@ -663,7 +689,7 @@ fn spawn_contact(actor: u32, row: u16, elapsed: f32, placement: Placement<'_>) -
             hit.0
                 .set(Field::at(48), hit.0.get::<u32>(Field::at(48)) | 0x10);
         }
-        let (delay, damage_flags) = match placement {
+        let (delay, damage_flags) = match &placement {
             Placement::Template(a, _) => (a.delay, a.damage_flags),
             _ => (0., 0),
         };
@@ -673,7 +699,7 @@ fn spawn_contact(actor: u32, row: u16, elapsed: f32, placement: Placement<'_>) -
                 flags.write(flags.read() | damage_flags);
             }
         }
-        if let Placement::Explicit(shape) = placement {
+        if let Placement::Explicit(shape, _, _) = placement {
             shape.refresh(hit);
         } else {
             let remaining = delay + hit.delay() - elapsed;
@@ -686,6 +712,13 @@ fn spawn_contact(actor: u32, row: u16, elapsed: f32, placement: Placement<'_>) -
         }
         if !hit.enabled() {
             return 0;
+        }
+        if let Placement::Explicit(_, _, serial) = placement {
+            if let Some(first) = *serial {
+                hit.0.set(Field::at(52), first);
+            } else {
+                *serial = Some(hit.hit_serial());
+            }
         }
         super::direction::record(&ctx, row, hit);
         s.id
@@ -745,6 +778,45 @@ fn world_geometry(
     })
 }
 
+// GU prepends each contact. Insert lower priorities first, preserving the
+// original order on ties. Only permute explicit slots of the same spawn and
+// area. Keep the permutation in the pool so a scan never allocates or moves
+// contact storage (sweep legs and direction records refer to that storage).
+fn order_contacts(slots: &mut [Slot]) {
+    fn rank(slot: &Slot) -> Option<((MonsterSpawn, u8, u32), u8)> {
+        let Geometry::Explicit { priority, .. } = slot.geometry else {
+            return None;
+        };
+        let hit = slot.storage.iter().next()?;
+        hit.enabled()
+            .then(|| ((slot.spawn, slot.area, hit.owner_address()), priority))
+    }
+    // The suffix is already ordered. Every index is written before it is
+    // read, even for disabled entries that have just been reused.
+    for i in (0..slots.len()).rev() {
+        let mut at = i;
+        if let Some((owner, p)) = rank(&slots[i])
+            && p != 0
+        {
+            for j in i + 1..slots.len() {
+                let next = slots[j].enqueue_index;
+                let Some((other, q)) = rank(&slots[next]) else {
+                    continue;
+                };
+                if owner != other {
+                    continue;
+                }
+                if q >= p {
+                    break;
+                }
+                slots[at].enqueue_index = next;
+                at = j;
+            }
+        }
+        slots[at].enqueue_index = i;
+    }
+}
+
 /// # Safety
 /// Invoke on the game thread before GU traverses its collision list.
 #[doc(hidden)]
@@ -755,7 +827,9 @@ pub unsafe fn enqueue(manager: u32) {
         }
         let head = (manager + 8224) as *mut u32;
         let original = unsafe { head.read() };
+        order_contacts(slots);
         for i in 0..slots.len() {
+            let i = slots[i].enqueue_index;
             let s = &slots[i];
             let hit = s.storage.iter().next().unwrap();
             if !hit.enabled() {
@@ -831,7 +905,7 @@ pub unsafe fn expand(raw: u32) -> Option<u32> {
             unsafe { ((raw + 28) as *mut u32).write(64) };
             return Some(0);
         }
-        if let Geometry::Explicit { shape, count } = slot.geometry {
+        if let Geometry::Explicit { shape, count, .. } = slot.geometry {
             let kind = if shape.start == shape.end { 1 } else { 2 };
             unsafe {
                 Contact::submit_world_shape(manager, kind, shape.start, shape.end, shape.radius)

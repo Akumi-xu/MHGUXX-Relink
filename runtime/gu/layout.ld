@@ -4,6 +4,7 @@ SECTIONS {
     .header : {
         LONG(0x31475552) LONG(gu_start) LONG(gu_apply) LONG(end)
         LONG(text_end) LONG(DEFINED(gu_test_get) ? gu_test_get : 0) LONG(gu_compat)
+        LONG(gu_monster_trace)
     }
     .text : { *(.text .text.*) }
     text_end = .;
