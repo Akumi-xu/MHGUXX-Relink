@@ -6,6 +6,63 @@
 #endif
 #include "mod_native_content.h"
 
+// Optional controller.actions extension to a registered V2 think callback.
+// All positions are GU world coordinates. Time is in scene frames.
+enum {
+    RM_ACTION_LAUNCH = 1,   // start, velocity, gravity (acceleration on Y)
+    RM_ACTION_ATTACK = 2,   // start..end, equal endpoints make a sphere
+    RM_ACTION_RESHAPE = 3,  // update an ATTACK in place, frames=0 keeps its deadline
+    RM_ACTION_CANCEL = 4,
+    RM_ACTION_BONE = 5,     // slot = logical joint, visual only, one tick
+    RM_ACTION_MATERIAL = 6, // slot = model material index, one tick
+    RM_ACTION_SLOTS = 16,
+    RM_ACTION_LIMIT = 32
+};
+enum {
+    RM_ACTION_OVERRIDE = 1, // replace the live HDE power and reaction
+    RM_ACTION_PIERCE = 2,  // keep flying after a receiver contact
+    RM_ACTION_IGNORE_TERRAIN = 4
+};
+enum {
+    RM_MATERIAL_COLOR = 1, RM_MATERIAL_LIGHT = 2,
+    RM_MATERIAL_BASE_MAP = 4, RM_MATERIAL_NORMAL_MAP = 8, RM_MATERIAL_SPECULAR_MAP = 16
+};
+enum {
+    RM_ACTION_IDLE, RM_ACTION_ACTIVE, RM_ACTION_HIT, RM_ACTION_TERRAIN,
+    RM_ACTION_EXPIRED, RM_ACTION_CANCELLED, RM_ACTION_REJECTED
+};
+typedef struct RmMonsterActionV1 {
+    uint32_t size, version, kind, slot;
+    union {
+        struct {
+            uint32_t flags, row, power, reaction;
+            float start[3], end[3], velocity[3], radius, frames, gravity;
+        } attack;
+        struct {
+            // Animated local axes. Rotation in radians, applied X, Y, Z.
+            float offset[3], rotation[3], scale[3];
+        } bone;
+        struct {
+            uint32_t flags;
+            float color[4], light[3]; // RGBA, diffuse light RGB
+            uint32_t source; // borrow selected maps from this material on the same model
+        } material;
+    } data;
+} RmMonsterActionV1;
+
+typedef struct RmMonsterActionStateV1 {
+    uint32_t size, version, instance, kind, slot, status, contact; // 255 = no receiver
+    float start[3], end[3], remaining;
+} RmMonsterActionStateV1;
+
+// Resolve rm_native_monster_action_v1 and rm_native_monster_action_state_v1
+// by name. Initialize size and version=1 on both inputs and outputs.
+// Zero means queued / copied. -1 leaves the queue or destination untouched.
+typedef int (*RmNativeMonsterActionV1)(const struct RmHostApi *, const RmMonsterViewV2 *,
+                                      const RmMonsterActionV1 *);
+typedef int (*RmNativeMonsterActionStateV1)(const struct RmHostApi *, const RmMonsterViewV2 *,
+                                           uint32_t slot, RmMonsterActionStateV1 *);
+
 // Optional rm_native_monster_observation_v1. During this mod's V2 think
 // callback pass the original api and view, plus a caller-owned output with
 // size and version initialized. Returns 0 on success, -1 without writing on

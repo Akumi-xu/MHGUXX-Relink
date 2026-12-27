@@ -1,9 +1,11 @@
 //! Bounded monster motion graph for the common GU large actor.
 //! State is per spawn. No registry lock is held across a GU or host call.
+mod actions;
 mod field;
 mod manifest;
 mod native;
 mod observation;
+pub(crate) use actions::Packet;
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::sync::atomic::{AtomicU32, Ordering};
 use gu_bindings::{
@@ -33,6 +35,8 @@ pub(crate) struct Controller {
     trace: bool,
     #[serde(default)]
     attack_rows: u16,
+    #[serde(default)]
+    actions: bool,
     observations: Option<observation::Request>,
     #[serde(default)]
     watch_joints: Vec<u8>,
@@ -290,6 +294,7 @@ struct State {
     last_hunter_hp: u32,
     grip: f32,
     field: field::Active,
+    actions: Option<Box<actions::Active>>,
 }
 static CONTROLLERS: Shared<BTreeMap<MonsterKind, (&'static Controller, u32)>> =
     Shared::new(BTreeMap::new());
@@ -315,6 +320,9 @@ impl Controller {
         // and destruction observer. No second hooks on the GU update path.
         let id = species.id;
         self.install_field()?;
+        if self.actions {
+            actions::install();
+        }
         let mut entity = MonsterEntity::new(Box::leak(Box::new(species)));
         entity.hooks = Some(&TICKS);
         entity.combat = Some(&CONTACTS);
@@ -374,6 +382,7 @@ impl Link {
 }
 
 fn retire_state(mut s: State) {
+    s.actions = None;
     s.field.clear();
     notify_state(&s, RETIRED);
 }
@@ -386,6 +395,11 @@ extern "C" fn retire(actor: u32) {
 
 extern "C" fn confirmed_hit(ctx: &MonsterContext<'_>, hit: &mut HunterHit<'_>) {
     if !gu_bindings::service::on_game_thread() || !ctx.locally_owned() {
+        return;
+    }
+    // A projectile can arrive during a later grab window. Only a motion
+    // channel hit may grant the carry token or set the local hit observation.
+    if hit.is_explicit_contact() {
         return;
     }
     let actor = ctx.actor_address();
@@ -431,6 +445,7 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
             s.hit_hunter = 0;
             s.last_hunter_hp = 0;
             s.field.clear();
+            s.actions = None;
             s.suspended = true;
             notify_state(&s, SUSPEND);
         }
@@ -469,7 +484,13 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
     }
     s.owner = owner;
     s.field.updated = false;
+    if let Some(a) = s.actions.as_mut() {
+        a.updated = false;
+    }
     c.tick(ctx, &mut s);
+    if s.actions.as_ref().is_some_and(|a| !a.updated) {
+        s.actions = None;
+    }
     if !s.field.updated {
         s.field.clear();
     }
@@ -506,6 +527,9 @@ impl Controller {
         let area = ctx.character().area() as u32;
         let spawn = prev.instance == 0;
         let moved = !spawn && (s.suspended || area != prev.area);
+        if moved || hp == 0 {
+            s.actions = None;
+        }
         if moved {
             s.field.clear();
         }

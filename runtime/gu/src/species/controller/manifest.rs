@@ -116,6 +116,9 @@ impl Controller {
         {
             return Err("invalid boarding frame or no reaction".into());
         }
+        if self.actions && !self.native {
+            return Err("controller callback required for actions".into());
+        }
         if let Some(req) = &self.observations {
             if !self.native {
                 return Err("controller callback required for observations".into());
@@ -234,7 +237,6 @@ impl Controller {
         &self,
         ctx: &MonsterContext<'_>,
     ) -> Result<(), (u8, &'static str)> {
-        use crate::gu::read;
         let actor = ctx.actor_address();
         for m in &self.moves {
             let last = m.last_sample(actor).map_err(|reason| (m.id, reason))?;
@@ -250,26 +252,36 @@ impl Controller {
                 return Err((m.id, "timeline exceeds loaded motion"));
             }
             for h in &m.hits {
-                // GU 70FFC and 7105C use row numbers >= 1000 for the secondary
-                // HDE and HTS resources. Channel 0/1 is independent of this.
-                let extra = u32::from(h.row >= 1000);
-                let row = u32::from(h.row) - 1000 * extra;
-                let attack = unsafe { read::<u32>(actor, 0x75d4 + 4 * extra) };
-                let shapes = unsafe { read::<u32>(actor, 0x75dc + 4 * extra) };
-                if attack == 0 || shapes == 0 {
-                    return Err((m.id, "unbound HDE or HTS"));
-                }
-                let hde = unsafe { read::<u32>(attack, 100) };
-                let rows = unsafe { read::<u32>(attack, 104) };
-                let hts = unsafe { read::<u32>(shapes, 100) };
-                if hde == 0 || rows == 0 || hts == 0 || row >= unsafe { read::<u32>(hde, 8) } {
-                    return Err((m.id, "missing attack row"));
-                }
-                let group = u32::from(unsafe { read::<u8>(rows, row * 32 + 25) });
-                if group >= unsafe { read::<u32>(hts, 8) } {
-                    return Err((m.id, "missing hit shape group"));
-                }
+                self.check_row(actor, h.row)
+                    .map_err(|reason| (m.id, reason))?;
             }
+        }
+        Ok(())
+    }
+
+    // GU 70FFC and 7105C use row numbers >= 1000 for the secondary
+    // HDE and HTS resources. Channel 0/1 is independent of this.
+    pub(super) fn check_row(&self, actor: u32, id: u16) -> Result<(), &'static str> {
+        use crate::gu::read;
+        if id >= self.attack_rows {
+            return Err("undeclared attack row");
+        }
+        let extra = u32::from(id >= 1000);
+        let row = u32::from(id) - 1000 * extra;
+        let attack = unsafe { read::<u32>(actor, 0x75d4 + 4 * extra) };
+        let shapes = unsafe { read::<u32>(actor, 0x75dc + 4 * extra) };
+        if attack == 0 || shapes == 0 {
+            return Err("unbound HDE or HTS");
+        }
+        let hde = unsafe { read::<u32>(attack, 100) };
+        let rows = unsafe { read::<u32>(attack, 104) };
+        let hts = unsafe { read::<u32>(shapes, 100) };
+        if hde == 0 || rows == 0 || hts == 0 || row >= unsafe { read::<u32>(hde, 8) } {
+            return Err("missing attack row");
+        }
+        let group = u32::from(unsafe { read::<u8>(rows, row * 32 + 25) });
+        if group >= unsafe { read::<u32>(hts, 8) } {
+            return Err("missing hit shape group");
         }
         Ok(())
     }

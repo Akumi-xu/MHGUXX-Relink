@@ -74,6 +74,8 @@ RM_IMPORT("rm_forge_content") extern int rm_forge_content(const char *json, int 
 // mod_native_pcm.h (audio) and mod_native.h (scene). No native library or SDK service required.
 struct RmMonsterExchangeV2;
 struct RmMonsterObservationV1;
+struct RmMonsterActionV1;
+struct RmMonsterActionStateV1;
 struct RmMonsterSpatialV1;
 struct RmGuestArenaStats; // mod_native_resources.h
 struct RmCatalogV1;
@@ -85,6 +87,9 @@ RM_IMPORT("rm_register_monsters_v2") extern int rm_register_monsters_v2(const ch
 // Initialize out->size/version for the snapshot. Both copy operations return 0 on success, -1 without
 // writing on failure. The helpers use the original frame, even if the module edits its own copy.
 RM_IMPORT("rm_monster_observation_v1") extern int rm_monster_observation_v1(struct RmMonsterObservationV1 *out);
+// Optional during V2 think with controller.actions. See mod_native_monster.h.
+RM_IMPORT("rm_monster_action_v1") extern int rm_monster_action_v1(const struct RmMonsterActionV1 *cmd);
+RM_IMPORT("rm_monster_action_state_v1") extern int rm_monster_action_state_v1(unsigned slot, struct RmMonsterActionStateV1 *out);
 RM_IMPORT("rm_monster_cue_v1") extern int rm_monster_cue_v1(float at, float tail);
 RM_IMPORT("rm_monster_spatial_v1") extern int rm_monster_spatial_v1(const float source[3], float ear_height,
                                                                    struct RmMonsterSpatialV1 *out);

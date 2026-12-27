@@ -78,6 +78,15 @@ int rm_host_scene_atlas(RmMod *mod, const struct RmSceneAtlasV1 *atlas);
 int rm_host_scene_submit(RmMod *mod, const struct RmSceneBatchV1 *batch);
 int rm_host_panel_focus(RmMod *mod, int handle, int focus);
 uint32_t rm_monster_batch_owner(void);
+typedef struct {
+    RmMonsterActionStateV1 slots[RM_ACTION_SLOTS];
+    uint32_t count;
+    RmMonsterActionV1 commands[RM_ACTION_LIMIT];
+} RmMonsterActions;
+uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
+                            const RmMonsterObservationV1 *obs, RmMonsterActions *actions);
+int rm_script_monster_action(const RmMod *mod, const RmMonsterActionV1 *cmd);
+int rm_script_monster_action_state(const RmMod *mod, uint32_t slot, RmMonsterActionStateV1 *out);
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out);
 uint32_t rm_monster_observed(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
                              const RmMonsterObservationV1 *observation);
