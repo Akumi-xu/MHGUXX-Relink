@@ -6,11 +6,11 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-27，run190 后）
+## 当前状态快照（2026-12-27，run191 后）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1393 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1208/0**（正常 1393/0）；
-  `tools/check_host_symbols.py` **47 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**1400 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1215/0**（正常 1400/0）；
+  `tools/check_host_symbols.py` **48 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -798,3 +798,14 @@
 - **视觉同步参考补全**：命名点 `game.model.draw_model`/`game.model.pose_a`/`game.model.pose_b`/`game.actor.draw`/`game.item.effect`/`game.model.start_clip`；`model.lua` 增 `skeleton/apply_skeleton/kind_* /root_words/set_*` 与 `actor_for_slot/local_slot/actor_for_local/actor_parts`（kind map +0x498、record +0x10、root +0xb0；sPlayer +0x1c+4*slot、actor+0x2384 parts；town/quest 有效，存档选择/预览为 0）。
 - **本地验证**（Linux x86_64，master 工作树；本地夹具 `.work/render-hook` 不提交）：`make -j8` OK；`make ci` **1393 checks** 双后端 + audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale(2+6) + layering/native-abi；`make leak-runtime-mod` **1393/0**（正常）/ **1208/0**（skip-WASM；valgrind 0/0）；`test-gu-content` OK。真实游戏 run190（native `render-hook` + Lua `model-probe`，town 60fps）：`[shader] mod GLSL transform` VS/FS 生效并编译；`nvnCommandBufferDrawElementsBaseVertex` wrapper 转发 50 万+次画面正常；frame1500 `draws=52288/actor.draw=51633/pose=6911/start_clip=55/item=0`；`probe TOWN actor=203096448 path=player\mod\f\pl734\f_body734 parts=9 kinds=19 root_words=16 apply=19`；截图 `evidence/p2/run190-render-shader.png`（Bherna 正常）。外部视觉同步插件证据 `run190-visual-sync-forge-load.*`（单机加载/初始化；双端未测）。
 - **边界/未补**：shader/route 仅 native；GLSL 变换须保持原绑定/varying（不能增删绑定），已编译 shader 不回改；仅注释追加验证了编译/缓存路径，未验证着色效果，未与 Anime Toon 同场；compute 未实机；route 仅 `nvn*`、每 mod 每路由 1 个、最多 64；视觉同步还缺**代理模型/资源创建绘制**、**LDN/vsock 广播 API**（`rm.net_*` 是 OS socket，不走 vsock/LDN）、**道具效果调用重放 helper**；自定义新几何 GLSL pipeline 未做。文档：API M5-5/§9、NATIVE-ABI-POLICY、GUIDE §7.4.2、ANIME-TOON-COMPAT、FORGE-COEXISTENCE。
+
+## 视觉同步接口第 1 步：LDN/vsock 虚拟局域网广播网络（run191，2026-12-27）
+
+- **需求/参考**：外部视觉同步插件用游戏 `_ZN2nn6socket*`（vsock/LDN）UDP 广播做 MSYNC（47350、mod 8）；RM 原有 `rm.net_*` 是宿主 OS socket，无法跨 LDN。用户在确认 Lua/WASM 也需要 shader 接口后，要求先做完视觉同步、一步步来（本 Goal 第 1 步）。
+- **新增**：
+  - `runtime/net/ldn_mod.h`：`RmNetLdnOps`（open_udp/sendto/recvfrom/close/own_ip/broadcast_ip）+ `vsock_host_*`；`runtime/net/vsock.c` 在 `VSock` 表中直接创建/绑定 UDP socket、经 `ldn_send` 广播/单播、非阻塞读队列、关闭；`main.c` 启动时绑定。
+  - `runtime/runtime_mod_net.c`：`rm_host_net_ldn_open/send/sendto/recv/close` + 每 mod 16 句柄 owner 表 + `rm_net_ldn_drop_owner`（`remove_mod_bits` 调用）；广播用 `ldn_broadcast_ip()`/0xFFFFFFFF；`sendto` 点分 IPv4；错误走 `rm_host_set_error`。
+  - Lua：`rm.net_ldn_open/send/sendto/recv/close`（`runtime_mod_lua.c`）；WASM：`rm_net_ldn_open/send/sendto/recv/close`（`runtime_mod_wasm.c` + `rmod_wasm.h`）；native：`rm_native_net_ldn_v1`（`runtime/mod_native_net.h`，getter、48B、导出 47→**48**）；`rmod_check.py` KNOWN_API；`tools/check_host_symbols.py`。
+- **验证**：`make test-runtime-mod` **1400/0**（+7；`test_net_ldn_api`：假 ops 绑定后真实 Lua fixture `net-ldn-test` 得到 `1/5/hello/169.254.1.2/47350/2/true/nil`，广播 dst `ffffffff:47350`、单播 `7f000001:1234`、close 1 次；错句柄 close 报错）；`native_p4_mod`（导出/ABI/headless 错误路径）、`wasm_p4_mod`（import 解析）、`test_native_abi`（48B/偏移）；`make leak-runtime-mod` **1400/0** 正常 / **1215/0** skip-WASM（valgrind 0/0）；`test-gu-content` 通过；真实游戏 run191（town）：`open(47350)=1`、`send=4`、`sendto=6`、`recv=nil`（单机离线无大厅）、`close=true`、重复 close 报错，城镇渲染正常（`evidence/p2/run191-ldn-net.*`）。
+- **未验证/边界**：双实例或真实联机的跨进程 LDN 交付未实测（底层就是游戏的 `ldn_send`/`vsock_deliver`；离线 send 返回长度但被丢弃、广播会回送本机需自过滤）；WASM recv 未暴露发送方 IP/port；Windows/Android 实机未测；`rm.net_ldn_*` 与 `rm.net_*` 并存但用途不同。
+- **下一步（Goal）**：代理模型/资源创建与绘制 API → 道具效果调用/重放 → shader/render 扩到 Lua/WASM（静态 shader override 等）。

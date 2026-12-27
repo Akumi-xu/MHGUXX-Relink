@@ -1307,6 +1307,71 @@ static int l_net_close(lua_State *L) {
     lua_pushboolean(L, 1);
     return 1;
 }
+static int l_net_ldn_open(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer port = luaL_optinteger(L, 1, 0);
+    if (port < 0 || port > 65535) return api_err(L, "net_ldn_open: port 0..65535 required");
+    int bound = 0;
+    int h = rm_host_net_ldn_open(m, (int)port, &bound);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    lua_pushinteger(L, (lua_Integer)bound);
+    return 2;
+}
+static int l_net_ldn_send(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_checkinteger(L, 1);
+    size_t len = 0;
+    const char *data = luaL_checklstring(L, 2, &len);
+    if (len > 65504) return api_err(L, "net_ldn_send: up to 65504 bytes");
+    int n = rm_host_net_ldn_send(m, (int)h, data, (int)len);
+    if (n < 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)n);
+    return 1;
+}
+static int l_net_ldn_sendto(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_checkinteger(L, 1);
+    const char *ip = luaL_checkstring(L, 2);
+    lua_Integer port = luaL_checkinteger(L, 3);
+    size_t len = 0;
+    const char *data = luaL_checklstring(L, 4, &len);
+    if (len > 65504 || port < 1 || port > 65535) return api_err(L, "net_ldn_sendto: up to 65504 bytes and port 1..65535");
+    int n = rm_host_net_ldn_sendto(m, (int)h, ip, (int)port, data, (int)len);
+    if (n < 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)n);
+    return 1;
+}
+static int l_net_ldn_recv(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_checkinteger(L, 1);
+    lua_Integer max = luaL_optinteger(L, 2, 8192);
+    if (max < 1 || max > 65535) return api_err(L, "net_ldn_recv: max 1..65535 bytes");
+    char *buf = malloc((size_t)max);
+    if (!buf) return api_err(L, "net_ldn_recv: out of memory");
+    char ip[64] = "";
+    int port = 0;
+    int n = rm_host_net_ldn_recv(m, (int)h, buf, (int)max, ip, (int)sizeof ip, &port);
+    if (n >= 0) {
+        lua_pushlstring(L, buf, (size_t)n);
+        lua_pushstring(L, ip);
+        lua_pushinteger(L, (lua_Integer)port);
+        free(buf);
+        return 3;
+    }
+    free(buf);
+    if (n == -1) { lua_pushnil(L); return 1; }  // no datagram queued
+    lua_pushnil(L);
+    lua_pushstring(L, rm_host_last_error());
+    return 2;
+}
+static int l_net_ldn_close(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_checkinteger(L, 1);
+    if (rm_host_net_ldn_close(m, (int)h) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
 static int l_net_resolve(lua_State *L) {
     const char *host = luaL_checkstring(L, 1);
     char ip[64] = "";
@@ -2066,6 +2131,11 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"net_recvfrom", l_net_recvfrom},
         {"net_close", l_net_close},
         {"net_resolve", l_net_resolve},
+        {"net_ldn_open", l_net_ldn_open},
+        {"net_ldn_send", l_net_ldn_send},
+        {"net_ldn_sendto", l_net_ldn_sendto},
+        {"net_ldn_recv", l_net_ldn_recv},
+        {"net_ldn_close", l_net_ldn_close},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
         {"event_remove", l_event_remove},

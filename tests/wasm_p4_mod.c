@@ -98,5 +98,8 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     // custom UI font imports must be registered (headless host has no overlay: builtin load returns 0, use(0) succeeds)
     if (rm_ui_font_use(0) != 0) return 44;
     if (rm_ui_font_builtin(S("jetbrains"), 20.0) != 0) return 45;
+    // LDN virtual-network UDP imports resolve (headless host has no ops: open returns -1, close fails)
+    if (rm_net_ldn_open(47350) != -1) return 46;
+    if (rm_net_ldn_close(1) == 0) return 47;
     return 0;
 }

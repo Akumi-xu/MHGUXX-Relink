@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run190 后；0.27.0-preview 之后）：`make ci` **1393 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1208/0**（正常 1393/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **47 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 当前 master 基线（run191 后；0.27.0-preview 之后）：`make ci` **1400 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1215/0**（正常 1400/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **48 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -41,10 +41,22 @@
 
 **仍缺（欢迎 PR/验证）**：
 - **代理模型/资源 API**：从资源名创建/初始化/绘制/释放额外模型实例（坐骑/随从代理）——视觉同步 mount/Palico 镜像的核心，尚未 formal 化；目前只能 native 用 `guest_call` 直调游戏资源函数（需用户自备地址/结构知识）。
-- **LDN/vsock 广播网络 API**：`rm.net_*` 是宿主 OS socket，不经游戏 `_ZN2nn6socket*`/vsock/LDN 虚拟局域网；RM 模组尚不能像该 Forge 插件那样通过 LDN 广播（端口 47350/MSYNC）同步给同 hub 玩家。需 formal `rm.net_ldn_*`（或等价）接口并做双实例/跨机器验证。
+- ~~LDN/vsock 广播网络 API~~：**已做**（run191，`rm.net_ldn_*` / `rm_native_net_ldn_v1`；双实例/跨机器交付仍未实测）。
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## LDN/vsock 虚拟局域网广播网络（run191，0.27 之后）
+
+**已做**：
+- 三端 `rm.net_ldn_*`（Lua/WASM）与 native 可选导出 `rm_native_net_ldn_v1`（getter、48B、导出 47→**48**）：在游戏 vsock/LDN 虚拟网络上开 UDP socket（外部视觉同步插件用 `_ZN2nn6socket*` 的同一链路；`rm.net_*` 仍是宿主 OS socket）。
+  - Lua：`rm.net_ldn_open([port]) -> handle, bound_port`；`rm.net_ldn_send(h, data)`（广播到绑定端口）；`rm.net_ldn_sendto(h, "a.b.c.d", port, data)`；`rm.net_ldn_recv(h, max) -> data, from_ip, from_port`（非阻塞；无包返回 nil）；`rm.net_ldn_close(h)`。
+  - WASM：`rm_net_ldn_open/send/sendto/recv/close`（`rmod_wasm.h`；recv 暂只返回数据长度）。
+  - Native：`RmNativeNetLdnV1{open,send,sendto,recv,close}`，recv 返回发送方 IP/port（`>=0` 字节/0 空包/-1 无包/-2 错误）。
+  - 实现：`runtime/net/ldn_mod.h` + `vsock.c`（`vsock_host_*`）+ `runtime_mod_net.c` 句柄表（每 mod 16 个；`remove_mod_bits` 自动关）+ `main.c` 绑定；headless 不链接 vsock（假 ops 测试）。
+- 验证：`test-runtime-mod` **1400**（+7；`test_net_ldn_api` + `net-ldn-test` fixture 走真实 Lua 路径、假 ops 断言广播 dst `ffffffff:47350`/单播 `7f000001:1234`/recv 来源 `169.254.1.2:47350`）；native/WASM fixture 错误路径；`test_native_abi` 48B 断言；真实游戏 run191：`open(47350)=1`、`send=4`、`sendto=6`、`recv=nil`（单机离线无大厅）、`close=true`，town 画面正常（`evidence/p2/run191-ldn-net.*`）。
+- **未验证**：双实例/真实 LDN 联机的跨进程广播交付（需大厅/双实例自动化；底层即游戏自己的 `ldn_send`/`vsock_deliver` 路径）；Windows/Android 实机。
+- 边界：`send` 返回长度不代表有对端接收（离线时 `ldn_send` 丢弃）；无认证/加密，同 LDN 信任域；广播会回送本机 socket（需自过滤，如 MSYNC 的 mod_id/slot）；payload ≤65504。
 
 ## 怪物共享命中、优先级与地形查询（PR #43，run189，0.27 之后）
 

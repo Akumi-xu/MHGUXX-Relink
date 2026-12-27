@@ -20,6 +20,7 @@
 #include "app_actions.h"
 #include "net/discord.h"
 #include "net/net.h"
+#include "net/ldn_mod.h"
 #include "romfs.h"
 #ifdef __OHOS__
 #include "platform/ohos_perf.h"
@@ -88,6 +89,9 @@ static void boot(const char *root) {
     rm_render_bind_nvn_args(rm_render_nvn_args_bridge);  // (native render/shader interface: NVN argument decoding)
     rm_render_bind_hooks((RmRenderRouteHookFn)hle_route_replace, (RmRenderRouteRestoreFn)hle_route_restore,
                          (RmRenderRouteLookupFn)hle_lookup_impl, (RmRenderRouteRegisterFn)hle_register);
+    static const RmNetLdnOps ldn_ops = {vsock_host_open_udp, vsock_host_sendto, vsock_host_recvfrom, vsock_host_close,
+                                        ldn_own_ip, ldn_broadcast_ip};
+    rm_net_ldn_bind(&ldn_ops);
     kernel_init();
     dispatch_init();
     mods_patch_code();  // (the mods' patches of the game's code: runtime/mods.c)

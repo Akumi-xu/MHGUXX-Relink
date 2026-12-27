@@ -120,3 +120,6 @@
   - 它不能用 `rm_native_forge_v1` scoped companion 承载（其导入超出 scoped 白名单：`_ZN2nn6socket*` 等；`hle_*`/NVN 导入同样被 scoped 拒绝）。
   - 其 hook/调用地址在当前 `generated/main` 均存在（`f_b3b124`、`f_739da4`、`f_b55c84`、`f_b56aa0`、`f_4fafc4` 等）；**双端真实同步/联机未测**（单实例）；README 自述主要按 2 人、0.21.4.x/1.4.0 测试。
   - 本仓库不打包/不内置该外部插件；证据 `docs/evidence/p2/run190-visual-sync-forge-load.*`。
+
+- 后续（run191）：LDN/vsock 广播已 formal 化为 RM 三端接口 `rm.net_ldn_*` / `rm_native_net_ldn_v1`（同游戏 `_ZN2nn6socket*` 虚拟网络，非宿主 OS socket），
+  RM 模组可不再依赖全局 Forge 插件做 MSYNC 式跨玩家广播；但**代理模型/资源 API 与真实双端同步仍未完成/未测**，当前视觉同步整包仍建议走全局 Forge 路径。

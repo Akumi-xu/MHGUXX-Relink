@@ -1,0 +1,59 @@
+run191：视觉同步接口第 1 步 —— LDN/vsock 虚拟局域网广播网络 API（`rm.net_ldn_*` / `rm_native_net_ldn_v1`）
+
+== 背景与目标 ==
+- 外部参考模组 `MHGURecomp-Multiplayer-Visual-Sync` 的所有表现同步都走 `_ZN2nn6socket*`（AF_INET/SOCK_DGRAM，bind 47350，
+  sendto 255.255.255.255:47350，recvfrom 非阻塞）——即游戏的 **vsock/LDN 虚拟局域网**，不是宿主 OS socket。
+- 本仓库原有 `rm.net_*` 是宿主 OS TCP/UDP socket（`runtime/runtime_mod_net.c`），不能和游戏/其他玩家经 LDN/Ryujinx 通信。
+- 本次补正式接口（Lua / WASM / native 三端）：
+  - Lua：`rm.net_ldn_open([port]) -> handle, bound_port`、`rm.net_ldn_send(handle, data) -> n`（广播到绑定端口）、
+    `rm.net_ldn_sendto(handle, "a.b.c.d", port, data) -> n`、`rm.net_ldn_recv(handle, max) -> data, from_ip, from_port`（非阻塞；无包 `nil`）、
+    `rm.net_ldn_close(handle) -> true`。
+  - WASM：`rm_net_ldn_open(port)`、`rm_net_ldn_send(h,data,len)`、`rm_net_ldn_sendto(h,ip,iplen,port,data,len)`、
+    `rm_net_ldn_recv(h,buf,max)`、`rm_net_ldn_close(h)`（`sdk/runtime-mod/wasm/rmod_wasm.h`）。
+  - Native：可选导出 `rm_native_net_ldn_v1`（导出 47→**48**；`runtime/mod_native_net.h`，getter 返回 `RmNativeNetLdnV1*`；48B/字段偏移由 `test_native_abi` 锁定）：
+    `open/send/sendto/recv/close`（recv 返回发送方 IP/port；`>=0` 字节、0 空包、-1 无包、-2 错误）。
+- 实现：
+  - `runtime/net/ldn_mod.h`：`RmNetLdnOps`（open_udp/sendto/recvfrom/close/own_ip/broadcast_ip）+ vsock host 函数声明；`main.c` 启动时绑定真实实现；
+    headless 测试未绑定（open 失败），测试用假 ops 验证完整 Lua 路径。
+  - `runtime/net/vsock.c`：新增 `vsock_host_open_udp / sendto / recvfrom / close`——在既有 `VSock` 表里创建 UDP socket、绑定端口（0=临时端口）、
+    通过 `ldn_send()` 发广播/单播（与游戏 nn::socket 同一链路；广播会同时回送本机，与 ldn.c 现有行为一致）、从 socket 队列非阻塞取包、
+    关闭并释放；不触碰 guest 内存/CPU。
+  - `runtime/runtime_mod_net.c`：`rm.net_ldn_*` 句柄表（每 mod 最多 16 个，句柄 1..16，owner 校验）；广播地址取 `ldn_broadcast_ip()`（无则 0xFFFFFFFF）；
+    `sendto` 接受点分 IPv4 / `255.255.255.255`；payload 0..65504；`rm_net_ldn_drop_owner()` 在 `remove_mod_bits`（回滚/卸载/关停）关闭本 mod 所有 LDN socket；
+    `rm_net_ldn_bind()` 由 main 绑定/可置空（测试）。
+  - Lua 包装 `runtime_mod_lua.c`；WASM 包装 `runtime_mod_wasm.c` + `rmod_wasm.h`；native 导出 `runtime_mod.c`；`tools/check_host_symbols.py` 48；
+    `sdk/runtime-mod/rmod_check.py` KNOWN_API。
+- 文档：API/GUIDE §7.6/NATIVE-ABI-POLICY/README/STATUS/P2-HELP/FORGE-COEXISTENCE/evidence。
+
+== 无头验证（headless）==
+- `make test-runtime-mod`：**1400 checks / 0 failures**（较 run190 +7；`test_net_ldn_api` + 新 fixture `net-ldn-test`）：
+  `net-ldn: loaded=1 failed=0 ... notify=1 'net-ldn/1/5/hello/169.254.1.2/47350/2/true/nil' opened=1 sends=2 closed=1 dst=ffffffff:47350,7f000001:1234 errors=0`
+  - 假 ops 验证：open(47350)→bound=47350；广播 send 的 dst 为 `0xFFFFFFFF:47350`；`sendto("127.0.0.1",1234)` dst `0x7F000001:1234`；
+    recv 返回假发送方 `169.254.1.2:47350`；错句柄 close 返回 nil/err；正常 close=true 且关掉 1 个 fd；
+  - 新 fixture 同时验证 Lua API 注册/参数/返回值/错误路径。
+- `tests/native_p4_mod.c`：解析 `rm_native_net_ldn_v1`，校验 48B/ABI；headless 无 ops 时 open=-1、send=-1、recv=-2、close=-1（init 仍成功）；
+- `tests/wasm_p4_mod.c`：`rm_net_ldn_open/close` 导入可解析（headless 返回 -1/非 0）；
+- `tests/test_native_abi.c`：`sizeof(RmNativeNetLdnV1)==48`、字段偏移断言；
+- `tools/check_host_symbols.py`：导出 **48** 项；文档基线已更新（1400 checks / 1215 leak / 48 exports）。
+- `make ci`：通过（`test-runtime-mod` 双后端 1400 checks、audio 57、docs 90/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi、layering）。
+- `make leak-runtime-mod`：**1400/0**（正常）/ **1215/0**（skip-WASM）；valgrind `definitely lost: 0`、`ERROR SUMMARY: 0 errors`。
+- `make test-gu-content`：通过（嵌入 GU adapter 376/376/381/0 hooks）。
+
+== 真实游戏冒烟（Linux x86_64，存档副本，town 60fps；`.work/ldn-smoke` 本地夹具，不提交）==
+- 日志（`run191-ldn-net.log.txt`）：
+  - `[rm] loaded net-ldn-probe ...`，`Runtime Mods: 1 loaded, 0 failed`；
+  - `ldn-probe open h=1 err=47350`（open 返回 handle=1、绑定端口 47350；第二个返回值日志标签写作 err 是夹具笔误，值为 bound port）；
+  - `ldn-probe send=4 sendto=6 recv=nil/nil/nil close=true close_again=nil`；`[rm] net_ldn_close: unknown socket handle 1`（重复 close 的预期错误）；
+  - 城镇 60fps 渲染正常，截图 `run191-ldn-net.png`。
+- 说明：该单机冒烟未创建 LDN 大厅（`ldn_send` 在离线时直接丢弃且不回送），所以 `recv=nil` 是预期；验证了 socket 创建/绑定/API 参数/
+  广播/单播路径/关闭/错误处理/无崩溃。
+- **未验证**：两名玩家真实 LDN 联机时跨进程广播/收发（需自动建房/加入脚本或手动双实例；当前无自动化）。底层走的就是游戏自己用的
+  `ldn_send`/`vsock_deliver` 路径，但仍需后续双实例/联机验证；Windows/Android 实机未测。
+
+== 边界/说明 ==
+- `rm.net_ldn_*` 是**虚拟 LDN 网络**上的 UDP；`rm.net_*` 仍是宿主 OS socket，两者并存，文档明确区分。无认证/加密，信任域同游戏 LDN 大厅；payload 最大 65504；
+  每 mod 最多 16 个句柄；recv 非阻塞（在 hook/`host.frame` 里轮询）；广播包会回到发送者自己的 socket（ldn.c 的既有语义；MSYNC 用 mod_id/slot 自过滤）。
+- 没有 LDN 网络（单机/离线）时 `send` 仍返回长度但包被 `ldn_send` 丢弃；`open`/本地 bind 始终可用；`recv` 返回 nil。跨玩家交付必须双方同处一个 LDN 网络
+  （同一大厅/任务，或 Ryujinx LDN 服务器）。
+- 仅 native 可直接拿到 `recv` 的发送方 IP/端口；Lua 三返回值同样提供；WASM `rm_net_ldn_recv` 目前只返回数据长度（发送方信息未暴露）。
+- 下一步（视觉同步第 2 步）：代理模型/资源创建与绘制 API；之后道具效果调用重放；最后再扩展 shader/render 到 Lua/WASM。

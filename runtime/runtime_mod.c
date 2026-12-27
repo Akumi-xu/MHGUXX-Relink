@@ -27,6 +27,7 @@
 #include "mod_native.h"
 #include "mod_native_content.h"
 #include "mod_native_render.h"
+#include "mod_native_net.h"
 #include "runtime_render_hooks.h"
 #include "runtime_mod_scene.h"
 #include "runtime_mod_gameplay.h"
@@ -3848,6 +3849,33 @@ static const RmNativeRenderV1 g_render_api = {
 };
 RM_NATIVE_EXPORT const RmNativeRenderV1 *rm_native_render_v1(void) { return &g_render_api; }
 
+// ---- Native LDN/virtual-network UDP interface (rm_native_net_ldn_v1; mod_native_net.h) -------------------------
+static int nldn_open(const RmHostApi *api, int port, int *out_port) {
+    RmMod *m = native_api_mod(api);
+    if (!m) return -1;
+    int h = rm_host_net_ldn_open(m, port, out_port);
+    return h > 0 ? h : -1;
+}
+static int nldn_send(const RmHostApi *api, int handle, const void *data, int len) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_net_ldn_send(m, handle, data, len) : -1;
+}
+static int nldn_sendto(const RmHostApi *api, int handle, const char *ip, int port, const void *data, int len) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_net_ldn_sendto(m, handle, ip, port, data, len) : -1;
+}
+static int nldn_recv(const RmHostApi *api, int handle, void *buf, int max, char *from_ip, int ipsz, int *from_port) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_net_ldn_recv(m, handle, buf, max, from_ip, ipsz, from_port) : -2;
+}
+static int nldn_close(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_net_ldn_close(m, handle) : -1;
+}
+static const RmNativeNetLdnV1 g_net_ldn_api = {sizeof g_net_ldn_api, RM_NET_LDN_API_VERSION,
+                                               nldn_open, nldn_send, nldn_sendto, nldn_recv, nldn_close};
+RM_NATIVE_EXPORT const RmNativeNetLdnV1 *rm_native_net_ldn_v1(void) { return &g_net_ldn_api; }
+
 // Append-only so an old guest pointer cannot call a different mod after a reload.
 // As with hooks, register on the game thread and unload only after it quiesces.
 typedef struct { RmMod *owner; RmGuestCallback cb; } GuestSlot;
@@ -5967,6 +5995,7 @@ static void remove_mod_bits(RmMod *m) {
     remove_mod_insns(m);
     remove_mod_ui(m);
     rm_render_drop_owner(m);
+    rm_net_ldn_drop_owner(m);
     for (int i = 0; i < H->nhooks; i++) {
         RmHook *hk = H->hooks[i];
         if (hk->active && hk->mod == m) {

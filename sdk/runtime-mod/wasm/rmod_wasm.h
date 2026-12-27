@@ -145,6 +145,13 @@ RM_IMPORT("rm_net_sendto") extern int rm_net_sendto(int handle, const char *host
 RM_IMPORT("rm_net_recvfrom") extern int rm_net_recvfrom(int handle, void *buf, int max, int timeout_ms, char *host, int hostsz, int *port);
 RM_IMPORT("rm_net_close") extern void rm_net_close(int handle);
 RM_IMPORT("rm_net_resolve") extern int rm_net_resolve(const char *host, int hl, char *out, int outsz);
+// LDN virtual-network UDP sockets (rm.net_ldn_*; vsock/LDN, not host OS sockets). open returns handle 1..16 or -1;
+// send/sendto return bytes or negative; recv returns bytes (0 = empty datagram), -1 = none queued, -2 = error.
+RM_IMPORT("rm_net_ldn_open") extern int rm_net_ldn_open(int port);
+RM_IMPORT("rm_net_ldn_send") extern int rm_net_ldn_send(int handle, const void *data, int len);
+RM_IMPORT("rm_net_ldn_sendto") extern int rm_net_ldn_sendto(int handle, const char *ip, int iplen, int port, const void *data, int len);
+RM_IMPORT("rm_net_ldn_recv") extern int rm_net_ldn_recv(int handle, void *buf, int max);
+RM_IMPORT("rm_net_ldn_close") extern int rm_net_ldn_close(int handle);
 RM_IMPORT("rm_ui_panel_remove") extern int rm_ui_panel_remove(int handle);
 RM_IMPORT("rm_ui_text") extern void rm_ui_text(const char *text, int tl);
 RM_IMPORT("rm_ui_button") extern int rm_ui_button(const char *label, int ll);

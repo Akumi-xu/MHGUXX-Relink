@@ -39,6 +39,7 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #include "mod_native_scoped.h"
 #include "mod_native_render.h"
 #include "runtime_render_hooks.h"
+#include "net/ldn_mod.h"
 extern int rm_native_panel_focus_v1(const struct RmHostApi *, int, int);
 extern int rm_native_guest_arena_stats(RmGuestArenaStats *);
 extern const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery *);
@@ -914,6 +915,16 @@ static const char *LUA_UI_FONT =
     "if not rm.ui_font_use(h) then error('ui_font_use failed') end\n"
     "rm.ui_panel('Font Panel', function() rm.ui_text('font') end)\n"
     "rm.notify('ui-font', tostring(h) .. '/' .. tostring(h2) .. '/' .. tostring(e3 ~= nil))\n";
+
+static const char *LUA_NET_LDN =
+    "local h, e = rm.net_ldn_open(47350)\n"
+    "if not h then error('net_ldn_open: ' .. tostring(e)) end\n"
+    "local n = rm.net_ldn_send(h, 'hello')\n"
+    "local data, ip, port = rm.net_ldn_recv(h, 64)\n"
+    "local n2 = rm.net_ldn_sendto(h, '127.0.0.1', 1234, 'xy')\n"
+    "local bad = rm.net_ldn_close(999)\n"
+    "local ok = rm.net_ldn_close(h)\n"
+    "rm.notify('net-ldn', table.concat({tostring(h), tostring(n), tostring(data), tostring(ip), tostring(port), tostring(n2), tostring(ok), tostring(bad)}, '/'))\n";
 
 static const char *LUA_REG_ID_A =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
@@ -2893,6 +2904,73 @@ static void fake_nvn_args_bridge(void *cpu, const char *sig, void *out) {
     struct TestRenderArgs *a = out;
     memset(a, 0, sizeof *a);
     if (cpu && sig && !strcmp(sig, "iiifl")) { a->x[0] = 11; a->x[1] = 22; a->x[2] = 0x1234; a->x[3] = 0x1122334455667788ull; a->f[0] = 1.5f; }
+}
+
+#define FAKE_LDN_Q 4
+static struct { uint8_t data[256]; int len; } fake_ldn_q[FAKE_LDN_Q];
+static int fake_ldn_qn, fake_ldn_on, fake_ldn_closed, fake_ldn_fds;
+static uint32_t fake_ldn_dst_ip[2];
+static uint16_t fake_ldn_dst_port[2];
+static int fake_ldn_sends;
+static int fake_ldn_open(uint16_t port, uint16_t *out_port) {
+    fake_ldn_on++;
+    if (out_port) *out_port = port ? port : (uint16_t)(50000 + fake_ldn_on);
+    return 100 + fake_ldn_on;
+}
+static int fake_ldn_sendto(int fd, const void *data, uint32_t len, uint32_t ip, uint16_t port) {
+    (void)fd;
+    if (len > 256) return -1;
+    if (fake_ldn_sends < 2) { fake_ldn_dst_ip[fake_ldn_sends] = ip; fake_ldn_dst_port[fake_ldn_sends] = port; }
+    fake_ldn_sends++;
+    if (fake_ldn_qn < FAKE_LDN_Q) {
+        memcpy(fake_ldn_q[fake_ldn_qn].data, data, len);
+        fake_ldn_q[fake_ldn_qn].len = (int)len;
+        fake_ldn_qn++;
+    }
+    return (int)len;
+}
+static int fake_ldn_recvfrom(int fd, void *buf, uint32_t max, uint32_t *from_ip, uint16_t *from_port) {
+    (void)fd;
+    if (!fake_ldn_qn) return -1;
+    int n = fake_ldn_q[0].len;
+    if ((uint32_t)n > max) n = (int)max;
+    memcpy(buf, fake_ldn_q[0].data, (size_t)n);
+    if (from_ip) *from_ip = 0xA9FE0102u;
+    if (from_port) *from_port = 47350;
+    memmove(&fake_ldn_q[0], &fake_ldn_q[1], (size_t)(fake_ldn_qn - 1) * sizeof fake_ldn_q[0]);
+    fake_ldn_qn--;
+    return n;
+}
+static void fake_ldn_close(int fd) { (void)fd; fake_ldn_closed++; }
+static uint32_t fake_ldn_own_ip(void) { return 0xA9FE0101u; }
+static uint32_t fake_ldn_broadcast_ip(void) { return 0xFFFFFFFFu; }
+
+static void test_net_ldn_api(void) {
+    printf("\n== net_ldn_*: virtual-network UDP API (fake ops headless, Lua path) ==\n");
+    fake_ldn_qn = fake_ldn_on = fake_ldn_closed = fake_ldn_sends = fake_ldn_fds = 0;
+    memset(fake_ldn_dst_ip, 0, sizeof fake_ldn_dst_ip);
+    memset(fake_ldn_dst_port, 0, sizeof fake_ldn_dst_port);
+    const RmNetLdnOps ops = {fake_ldn_open, fake_ldn_sendto, fake_ldn_recvfrom, fake_ldn_close, fake_ldn_own_ip, fake_ldn_broadcast_ip};
+    rm_net_ldn_bind(&ops);
+    int port = 0;
+    CHECK(rm_host_net_ldn_open(NULL, 47350, &port) == 0);  // no owner
+    const char *ids[] = {"net-ldn-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("net-ldn: loaded=%d failed=%d err=%s notify=%d '%s/%s' opened=%d sends=%d closed=%d dst=%08x:%u,%08x:%u errors=%d\n",
+           runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count,
+           g_notice_title, g_notice_text, fake_ldn_on, fake_ldn_sends, fake_ldn_closed, fake_ldn_dst_ip[0],
+           fake_ldn_dst_port[0], fake_ldn_dst_ip[1], fake_ldn_dst_port[1], runtime_mods_error_count("net-ldn-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "net-ldn") &&
+          !strcmp(g_notice_text, "1/5/hello/169.254.1.2/47350/2/true/nil"));
+    CHECK(fake_ldn_on == 1 && fake_ldn_sends == 2 && fake_ldn_closed == 1);
+    CHECK(fake_ldn_dst_ip[0] == 0xFFFFFFFFu && fake_ldn_dst_port[0] == 47350);
+    CHECK(fake_ldn_dst_ip[1] == 0x7F000001u && fake_ldn_dst_port[1] == 1234);
+    CHECK(runtime_mods_error_count("net-ldn-test") == 0);
+    stop();
+    rm_net_ldn_bind(NULL);
 }
 
 static void test_render_api(void) {
@@ -5011,6 +5089,7 @@ int main(int argc, char **argv) {
     mod("registry-test", "", LUA_MHGU_REGISTRY);
     mod("registry-type", "", LUA_MHGU_WEAPON_TYPE);
     mod("ui-font-test", "", LUA_UI_FONT);
+    mod("net-ldn-test", "", LUA_NET_LDN);
     mod("registry-bad", "", LUA_MHGU_BAD);
     mod("registry-id-a", "", LUA_REG_ID_A);
     mod("registry-id-b", "", LUA_REG_ID_B);
@@ -5200,6 +5279,7 @@ int main(int argc, char **argv) {
     test_mhgu_weapon_type();
     test_ui_font_api();
     test_render_api();
+    test_net_ldn_api();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();

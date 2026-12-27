@@ -598,6 +598,41 @@ static void n_net_close(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, h, args);
     rm_host_net_close((int)h); native_raw_set_return(0);
 }
+static void n_net_ldn_open(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, port, args);
+    int bound = 0;
+    int h = rm_host_net_ldn_open(g_wasm->owner, (int)port, &bound);
+    native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
+}
+static void n_net_ldn_send(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    void *d = wasm_out(dp, dl);
+    int n = d ? rm_host_net_ldn_send(g_wasm->owner, (int)h, d, (int)dl) : -1;
+    native_raw_set_return((uint32_t)n);
+}
+static void n_net_ldn_sendto(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args);
+    native_raw_get_arg(uint32_t, port, args); native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *ip = wasm_str(g_wasm, hp, hl); void *d = wasm_out(dp, dl);
+    int n = (ip && d) ? rm_host_net_ldn_sendto(g_wasm->owner, (int)h, ip, (int)port, d, (int)dl) : -1;
+    free(ip);
+    native_raw_set_return((uint32_t)n);
+}
+static void n_net_ldn_recv(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    void *b = wasm_out(bp, bl);
+    int n = b ? rm_host_net_ldn_recv(g_wasm->owner, (int)h, b, (int)bl, NULL, 0, NULL) : -2;
+    native_raw_set_return((uint32_t)n);
+}
+static void n_net_ldn_close(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_net_ldn_close(g_wasm->owner, (int)h) == 0 ? 0u : (uint32_t)-1);
+}
 static void n_net_resolve(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args);
@@ -1505,6 +1540,11 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_net_recvfrom", (void *)n_net_recvfrom, NULL, NULL},
     {"rm_net_close", (void *)n_net_close, NULL, NULL},
     {"rm_net_resolve", (void *)n_net_resolve, NULL, NULL},
+    {"rm_net_ldn_open", (void *)n_net_ldn_open, NULL, NULL},
+    {"rm_net_ldn_send", (void *)n_net_ldn_send, NULL, NULL},
+    {"rm_net_ldn_sendto", (void *)n_net_ldn_sendto, NULL, NULL},
+    {"rm_net_ldn_recv", (void *)n_net_ldn_recv, NULL, NULL},
+    {"rm_net_ldn_close", (void *)n_net_ldn_close, NULL, NULL},
     {"rm_ui_panel_remove", (void *)n_ui_panel_remove, NULL, NULL},
     {"rm_ui_text", (void *)n_ui_text, NULL, NULL},
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},

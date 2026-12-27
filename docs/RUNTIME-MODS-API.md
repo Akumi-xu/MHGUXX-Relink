@@ -506,7 +506,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1393 checks、leak 1208/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1400 checks、leak 1215/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -1391,6 +1391,28 @@ local reg = content.register_weapon{
    `game.item.effect` 已挂钩（未使用道具，计数 0）。外部视觉同步 Forge 插件单独实测加载/5 hooks/vsock 打开（`run190-visual-sync-forge-load.*`；双端同步未测）。
 6. **未补**：代理模型/资源创建与绘制、LDN/vsock 广播网络、道具效果调用重放、面向新几何的自定义 GLSL pipeline（当前仅改写既有 shader；自定义三角形仍用固定 scene shader 或 route hook 接管 NVN）；详见 `P2-HELP-WANTED.md`。
 
+### M5-6 LDN/vsock 虚拟局域网广播网络：`rm.net_ldn_*` / `rm_native_net_ldn_v1`（run191）
+
+> 用于跨玩家/跨实例的模组同步（参考 `MHGURecomp-Multiplayer-Visual-Sync` 的 MSYNC：UDP 47350、255.255.255.255、mod_id/slot 自过滤）。
+> 与 `rm.net_*`（宿主 OS socket）不同，这一族走**游戏自己的 vsock/LDN 虚拟局域网**（`nn::socket` 同一链路），因此能与 LDN 大厅里的其它玩家互通。
+
+- Lua（`sdk/runtime-mod`，`rmod_check` 已收录）：
+  ```lua
+  local h, port = rm.net_ldn_open(47350)                 -- 绑定 UDP 端口（0=临时）；handle 1..16；失败 nil,err
+  local n = rm.net_ldn_send(h, 'payload')                -- 广播到绑定端口（255.255.255.255 / ldn_broadcast_ip）
+  local m = rm.net_ldn_sendto(h, '169.254.1.2', 47350, data) -- 指定 IPv4
+  local data, from_ip, from_port = rm.net_ldn_recv(h, 8000) -- 非阻塞；无包返回 nil（错误 nil,err）
+  rm.net_ldn_close(h)
+  ```
+- WASM：`rm_net_ldn_open(port)`、`rm_net_ldn_send(h,data,len)`、`rm_net_ldn_sendto(h,ip,iplen,port,data,len)`、`rm_net_ldn_recv(h,buf,max)`（返回字节数，0 空包，-1 无包，-2 错误；暂不返回发送方）、`rm_net_ldn_close(h)`。
+- Native：可选导出 `rm_native_net_ldn_v1`（getter；`RmNativeNetLdnV1` 48B，`abi==1`；`runtime/mod_native_net.h`）：`open(api,port,&bound)`→handle/-1、
+  `send(api,h,data,len)`（广播）、`sendto(api,h,ip,port,data,len)`、`recv(api,h,buf,max,from_ip,ipsz,&from_port)`（>=0 字节/0 空包/-1 无包/-2 错误）、`close(api,h)`。
+- 语义/边界：实际交付需要双方处于同一 LDN 网络/大厅（离线时 `send` 仍返回长度但 `ldn_send` 丢弃、`recv` 无包；`open`/本地绑定始终可用）；
+  广播会回送本机 socket（需自过滤）；无认证/加密（同 LDN 信任域）；payload ≤65504；每 mod ≤16 句柄；`recv` 非阻塞，在 `host.frame`/hook 中轮询；
+  模组卸载/回滚/关停自动关闭 socket。`rm.net_ldn_*` 与宿主 OS socket 的 `rm.net_*` 并存。
+- 验证：run191 无头 **1400 checks**（+7；假 ops 验证广播/单播/接收/关闭/错误与 Lua fixture）；真实游戏 open(47350)=1/send=4/sendto=6/recv=nil/close=true、城镇正常；
+  **双实例/真实联机交付未实测**。证据 `evidence/p2/run191-ldn-net.*`。
+
 ### 目标轮 19：`game.model.stage_draw` 独立实机验证（run64）
 
 - 探针 `scripts/real/mods/stage-probe` 同时挂 `game.model.stage_draw`（0x71bed0）BEFORE/AFTER：
@@ -1577,8 +1599,20 @@ Resolve with `rm_native_lookup(api, "rm_native_ui_font_v1")` or `dlsym`/`GetProc
 Loads a font for this mod's Runtime Mods custom UI (`rm.ui_*` panels/pages/HUD); handles 1..16 are owned by the calling mod, `use(api, 0)` resets to
 the host font. `load_asset` reads a path relative to the mod directory (usually `assets/...`, like `ui_texture_file`), `load_builtin` accepts `"jetbrains"`, `"cjk"` or `"emoji"`,
 `load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK subset, monochrome emoji and ImGui's Latin default.
-Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **47**
-(`rm_native_ui_font_v1` + `rm_native_monster_trace_v1` + `rm_native_render_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **48**
+(`rm_native_ui_font_v1` + `rm_native_monster_trace_v1` + `rm_native_render_v1` + `rm_native_net_ldn_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+
+### `rm_native_net_ldn_v1` (LDN/virtual-network UDP, run191)
+
+`RM_NATIVE_EXPORT const RmNativeNetLdnV1 *rm_native_net_ldn_v1(void);` (getter; 48-byte struct, `abi==1`; `runtime/mod_native_net.h`).
+UDP sockets on the game's virtual local-play network (same vsock/LDN transport as `nn::socket` and external Forge sync mods),
+not the host OS stack of `api->net_*`. `open(api,port,&bound)` → handle 1..16; `send` broadcasts to the bound port;
+`sendto` takes dotted IPv4; `recv` is non-blocking (`>=0` bytes, 0 empty datagram, -1 none queued, -2 error) and returns sender
+IP/port; `close`. Sockets are per mod and closed on rollback/shutdown. Delivery requires both peers on the same LDN network
+(offline send returns the length but is dropped by `ldn_send`; broadcasts loop back to the sender's own socket and must be
+self-filtered); payload ≤65504; no auth/encryption. Lua `rm.net_ldn_*` / WASM `rm_net_ldn_*` share the implementation.
+Verified headless (fake ops + Lua fixture; 1400 checks total) and a single-player real-game open/send/sendto/recv/close smoke;
+two-peer LDN delivery not yet tested.
 
 ### `rm_native_render_v1` (shader/render interface, run190)
 

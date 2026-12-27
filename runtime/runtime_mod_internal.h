@@ -199,6 +199,16 @@ int rm_host_net_sendto(int handle, const char *host, int port, const void *data,
 int rm_host_net_recvfrom(int handle, void *buf, int max, int timeout_ms, char *host, int hostsz, int *port);
 void rm_host_net_close(int handle);
 int rm_host_net_resolve(const char *host, char *out, int outsz);
+// LDN virtual-network UDP sockets (rm.net_ldn_*; runtime_mod_net.c; ops bound from main.c). Returns handle 1..16 or 0;
+// send/sendto return bytes or -1; recv returns bytes (0 = empty datagram), -1 = no data, -2 = error.
+struct RmNetLdnOps;
+void rm_net_ldn_bind(const struct RmNetLdnOps *ops);
+int rm_host_net_ldn_open(RmMod *mod, int port, int *out_port);
+int rm_host_net_ldn_send(RmMod *mod, int handle, const void *data, int len);
+int rm_host_net_ldn_sendto(RmMod *mod, int handle, const char *ip, int port, const void *data, int len);
+int rm_host_net_ldn_recv(RmMod *mod, int handle, void *buf, int max, char *ip_out, int ipsz, int *port_out);
+int rm_host_net_ldn_close(RmMod *mod, int handle);
+void rm_net_ldn_drop_owner(RmMod *mod);
 int rm_host_save_exists(const char *rel);
 int rm_host_save_tx_begin(void);
 int rm_host_save_tx_write(const char *rel, const void *data, int len);

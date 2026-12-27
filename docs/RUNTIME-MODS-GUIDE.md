@@ -224,6 +224,18 @@ local d, host, rport = rm.net_recvfrom(u, 16, 1000)   -- d, host, port 或 nil, 
 rm.net_close(ls); rm.net_close(c); rm.net_close(s); rm.net_close(u)
 local ip = rm.net_resolve('localhost')
 ```
+
+**LDN/vsock 虚拟局域网广播（run191，跨玩家/跨实例；与游戏 `nn::socket` 同一网络，不等同 `rm.net_*` 的宿主 OS socket）**：
+```lua
+local h = assert(rm.net_ldn_open(47350))          -- 绑定端口（可选第二返回=实际端口）
+local n = rm.net_ldn_send(h, packet)              -- 广播到绑定端口（255.255.255.255）
+-- 或 rm.net_ldn_sendto(h, '169.254.1.2', 47350, packet)
+local data, from_ip, from_port = rm.net_ldn_recv(h, 8000)  -- 非阻塞；无包返回 nil
+rm.net_ldn_close(h)
+```
+WASM 用 `rm_net_ldn_*`；native 用可选导出 `rm_native_net_ldn_v1`（`runtime/mod_native_net.h`）。离线/无大厅时 `send` 返回长度但 `ldn_send` 丢弃、`recv` 无包；
+广播会回送本机（按 mod_id/slot 自过滤）；payload ≤65504；每 mod ≤16 句柄，卸载自动关。详见 API M5-6；初始验证见 `evidence/p2/run191-ldn-net.txt`
+（**双实例/真实联机广播交付尚未实测**）。
 - 限制：Linux/Android POSIX；Windows 构建当前返回不支持（native 可直接用宿主 socket）；WASM 网络 imports 未接；仅 IPv4；最多 64 socket；单次收发 ≤1MiB；不做版本/协议兼容（Forge `forge_socket_*` 的 guest HLE 语义不桥接，协议由作者自定）；在游戏线程调用时用短超时/非阻塞避免卡帧。
 - 示例：无头 `net-test`（`tests/test_runtime_mod.c`）覆盖 TCP/UDP 回环、超时、解析。
 

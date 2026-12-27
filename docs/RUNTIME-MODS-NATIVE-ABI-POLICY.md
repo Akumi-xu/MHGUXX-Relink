@@ -503,3 +503,13 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
      headless 测试不链接 `dispatch.c`。
   3. 仅 native；Lua/WASM 不提供 shader/route 回调。验收：`tests/test_native_abi.c`、`tests/test_runtime_mod.c::test_render_api`、
      `tests/native_p4_mod.c`（导出/错误路径）、实机 run190（VS/FS 变换、BaseVertex wrapper 50 万+转发、正常画面）。
+
+## 独立导出 `rm_native_net_ldn_v1`（LDN/vsock 虚拟网络 UDP，run191，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT const RmNativeNetLdnV1 *rm_native_net_ldn_v1(void);`（getter；`runtime/mod_native_net.h`；48B/字段偏移由 `test_native_abi` 锁定；
+  `abi=1`）；可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 47→**48** 项。
+- 语义：`open(api,port,&bound)->handle 1..16/-1`、`send(api,h,data,len)`（广播到绑定端口）、`sendto(api,h,ip,port,data,len)`、
+  `recv(api,h,buf,max,from_ip,ipsz,&from_port)`（>=0 字节/0 空包/-1 无包/-2 错误，非阻塞）、`close(api,h)`；每 mod ≤16 句柄，rollback/shutdown 自动关闭。
+- 与 `rm.net_ldn_*`（Lua）/`rm_net_ldn_*`（WASM）共用 `runtime_mod_net.c` 实现与 `runtime/net/vsock.c` 的 `vsock_host_*`（经 `RmNetLdnOps` 由 `main.c` 绑定；
+  headless 测试未绑定→open 返回 -1；测试用假 ops 验证 Lua 路径）。仅虚拟 LDN 网络（非宿主 OS socket，那仍是 `rm.net_*`/`api->net_*`）；无认证/加密；离线 send 丢弃但返回长度；
+  广播会回送本机需自过滤；payload ≤65504；双实例/真实联机交付未实测；Windows/Android 实机未测。

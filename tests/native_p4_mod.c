@@ -3,6 +3,7 @@
 #include "mod_native_resources.h"
 #include "mod_native_scoped.h"
 #include "mod_native_render.h"
+#include "mod_native_net.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -251,6 +252,18 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (rr->route_hook(api, "nvnNoSuchRoute", (RmNvnWrapperFn)api->log, &o) != -1) return 52;
     if (rr->route_hook(api, "notNvnRoute", (RmNvnWrapperFn)api->log, &o) != -1) return 53;
     if (rr->nvn_args(NULL, "i", NULL, NULL) != -1) return 54;
+#ifdef _WIN32
+    const RmNativeNetLdnV1 *(*get_ldn)(void) = (const RmNativeNetLdnV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_NET_LDN_V1_NAME);
+#else
+    const RmNativeNetLdnV1 *(*get_ldn)(void) = (const RmNativeNetLdnV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_NET_LDN_V1_NAME);
+#endif
+    const RmNativeNetLdnV1 *netapi = get_ldn ? get_ldn() : NULL;
+    if (!netapi || netapi->abi != RM_NET_LDN_API_VERSION || netapi->size != sizeof *netapi) return 55;
+    int lp = 0;
+    if (netapi->open(api, 47350, &lp) != -1) return 56;            // headless: no virtual-network ops
+    if (netapi->send(api, 1, "x", 1) != -1) return 57;
+    if (netapi->recv(api, 1, (char[8]){0}, 8, NULL, 0, NULL) != -2) return 58;
+    if (netapi->close(api, 1) != -1) return 59;
     api->log(api, 0, "native-p4 init ok");
     return 0;
 }

@@ -3,7 +3,10 @@
 // (Linux/Android); Windows builds report "networking not supported in this build" until winsock is wired.
 #include "runtime_mod_internal.h"
 #include <errno.h>
+#include <pthread.h>
+#include "net/ldn_mod.h"
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -320,4 +323,142 @@ int rm_host_net_resolve(const char *host, char *out, int outsz) {
     if (!out || outsz < 8 || net_resolve4(host, 0, &sa) != 0) { rm_host_set_error("net_resolve: cannot resolve '%s'", host ? host : "?"); return -1; }
     if (!inet_ntop(AF_INET, &sa.sin_addr, out, (socklen_t)outsz)) { rm_host_set_error("net_resolve: inet_ntop failed"); return -1; }
     return 0;
+}
+
+// ---- rm.net_ldn_*: UDP broadcast/receive on the game's virtual local-play network (vsock.c/ldn.c) ----------------
+// rm.net_* above uses the host OS socket stack; this family uses the same virtual network as the game's own
+// nn::socket traffic (LDN/hub/Ryujinx), which is what Forge mods like MHGURecomp-Multiplayer-Visual-Sync use for
+// MSYNC-style broadcast (port 47350, 255.255.255.255). Ops are bound from main.c; headless tests bind a fake table.
+#define RM_LDN_MAX 16
+typedef struct {
+    RmMod *owner;
+    int fd;
+    uint16_t port;
+    int active;
+} RmLdnSock;
+static const RmNetLdnOps *g_ldn_ops;
+static RmLdnSock g_ldn[RM_LDN_MAX];
+static pthread_mutex_t g_ldn_mu = PTHREAD_MUTEX_INITIALIZER;
+
+void rm_net_ldn_bind(const RmNetLdnOps *ops) {
+    pthread_mutex_lock(&g_ldn_mu);
+    g_ldn_ops = ops;
+    pthread_mutex_unlock(&g_ldn_mu);
+}
+
+static int ldn_ip_parse(const char *s, uint32_t *out) {
+    if (!s || !*s) return -1;
+    if (!strcmp(s, "255.255.255.255")) { *out = 0xFFFFFFFFu; return 0; }
+    unsigned a, b, c, d;
+    char extra;
+    if (sscanf(s, "%u.%u.%u.%u%c", &a, &b, &c, &d, &extra) != 4 || a > 255 || b > 255 || c > 255 || d > 255) return -1;
+    *out = (a << 24) | (b << 16) | (c << 8) | d;
+    return 0;
+}
+static void ldn_ip_format(uint32_t ip, char *out, int outsz) {
+    if (!out || outsz <= 0) return;
+    snprintf(out, (size_t)outsz, "%u.%u.%u.%u", (ip >> 24) & 255, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
+}
+static RmLdnSock *ldn_slot(RmMod *m, int handle) {
+    if (!m || handle < 1 || handle > RM_LDN_MAX) return NULL;
+    RmLdnSock *s = &g_ldn[handle - 1];
+    return s->active && s->owner == m ? s : NULL;
+}
+
+int rm_host_net_ldn_open(RmMod *m, int port, int *out_port) {
+    if (!m || port < 0 || port > 65535) { rm_host_set_error("net_ldn_open: port 0..65535 required"); return 0; }
+    pthread_mutex_lock(&g_ldn_mu);
+    const RmNetLdnOps *ops = g_ldn_ops;
+    int slot = -1;
+    for (int i = 0; i < RM_LDN_MAX; i++) if (!g_ldn[i].active) { slot = i; break; }
+    pthread_mutex_unlock(&g_ldn_mu);
+    if (!ops || !ops->open_udp) { rm_host_set_error("net_ldn_open: virtual network API unavailable (headless or unsupported build)"); return 0; }
+    if (slot < 0) { rm_host_set_error("net_ldn_open: too many LDN sockets (max %d)", RM_LDN_MAX); return 0; }
+    uint16_t bound = 0;
+    int fd = ops->open_udp((uint16_t)port, &bound);
+    if (fd < 0) { rm_host_set_error("net_ldn_open: cannot bind UDP port %d on the virtual network", port); return 0; }
+    pthread_mutex_lock(&g_ldn_mu);
+    g_ldn[slot] = (RmLdnSock){m, fd, bound, 1};
+    pthread_mutex_unlock(&g_ldn_mu);
+    if (out_port) *out_port = bound;
+    return slot + 1;
+}
+
+int rm_host_net_ldn_send(RmMod *m, int handle, const void *data, int len) {
+    if (!data && len) { rm_host_set_error("net_ldn_send: data required"); return -1; }
+    if (len < 0 || len > 0xFFE0) { rm_host_set_error("net_ldn_send: length 0..65504 required"); return -1; }
+    pthread_mutex_lock(&g_ldn_mu);
+    const RmNetLdnOps *ops = g_ldn_ops;
+    RmLdnSock *s = ldn_slot(m, handle);
+    int fd = s ? s->fd : -1;
+    uint16_t port = s ? s->port : 0;
+    pthread_mutex_unlock(&g_ldn_mu);
+    if (!s) { rm_host_set_error("net_ldn_send: unknown socket handle %d", handle); return -1; }
+    if (!ops || !ops->sendto) { rm_host_set_error("net_ldn_send: virtual network API unavailable"); return -1; }
+    uint32_t bcast = ops->broadcast_ip ? ops->broadcast_ip() : 0xFFFFFFFFu;
+    int n = ops->sendto(fd, data, (uint32_t)len, bcast ? bcast : 0xFFFFFFFFu, port);
+    if (n < 0) { rm_host_set_error("net_ldn_send: virtual network send failed"); return -1; }
+    return n;
+}
+
+int rm_host_net_ldn_sendto(RmMod *m, int handle, const char *ip, int port, const void *data, int len) {
+    if (!data && len) { rm_host_set_error("net_ldn_sendto: data required"); return -1; }
+    if (len < 0 || len > 0xFFE0 || port < 1 || port > 65535) { rm_host_set_error("net_ldn_sendto: length 0..65504 and port 1..65535 required"); return -1; }
+    uint32_t dst;
+    if (ldn_ip_parse(ip, &dst) != 0) { rm_host_set_error("net_ldn_sendto: invalid IPv4 address '%s'", ip ? ip : ""); return -1; }
+    pthread_mutex_lock(&g_ldn_mu);
+    const RmNetLdnOps *ops = g_ldn_ops;
+    RmLdnSock *s = ldn_slot(m, handle);
+    int fd = s ? s->fd : -1;
+    pthread_mutex_unlock(&g_ldn_mu);
+    if (!s) { rm_host_set_error("net_ldn_sendto: unknown socket handle %d", handle); return -1; }
+    if (!ops || !ops->sendto) { rm_host_set_error("net_ldn_sendto: virtual network API unavailable"); return -1; }
+    int n = ops->sendto(fd, data, (uint32_t)len, dst, (uint16_t)port);
+    if (n < 0) { rm_host_set_error("net_ldn_sendto: virtual network send failed"); return -1; }
+    return n;
+}
+
+int rm_host_net_ldn_recv(RmMod *m, int handle, void *buf, int max, char *ip_out, int ipsz, int *port_out) {
+    if (!buf || max < 1 || max > 0xFFFF) { rm_host_set_error("net_ldn_recv: buffer 1..65535 bytes required"); return -2; }
+    pthread_mutex_lock(&g_ldn_mu);
+    const RmNetLdnOps *ops = g_ldn_ops;
+    RmLdnSock *s = ldn_slot(m, handle);
+    int fd = s ? s->fd : -1;
+    pthread_mutex_unlock(&g_ldn_mu);
+    if (!s) { rm_host_set_error("net_ldn_recv: unknown socket handle %d", handle); return -2; }
+    if (!ops || !ops->recvfrom) { rm_host_set_error("net_ldn_recv: virtual network API unavailable"); return -2; }
+    uint32_t from_ip = 0;
+    uint16_t from_port = 0;
+    int n = ops->recvfrom(fd, buf, (uint32_t)max, &from_ip, &from_port);
+    if (n < 0) return -1;  // no datagram queued (non-blocking)
+    if (ip_out && ipsz > 0) ldn_ip_format(from_ip, ip_out, ipsz);
+    if (port_out) *port_out = from_port;
+    return n;
+}
+
+int rm_host_net_ldn_close(RmMod *m, int handle) {
+    pthread_mutex_lock(&g_ldn_mu);
+    const RmNetLdnOps *ops = g_ldn_ops;
+    RmLdnSock *s = ldn_slot(m, handle);
+    if (!s) { pthread_mutex_unlock(&g_ldn_mu); rm_host_set_error("net_ldn_close: unknown socket handle %d", handle); return -1; }
+    int fd = s->fd;
+    s->active = 0;
+    s->owner = NULL;
+    pthread_mutex_unlock(&g_ldn_mu);
+    if (ops && ops->close) ops->close(fd);
+    return 0;
+}
+
+void rm_net_ldn_drop_owner(RmMod *m) {
+    if (!m) return;
+    pthread_mutex_lock(&g_ldn_mu);
+    const RmNetLdnOps *ops = g_ldn_ops;
+    for (int i = 0; i < RM_LDN_MAX; i++) {
+        if (!g_ldn[i].active || g_ldn[i].owner != m) continue;
+        int fd = g_ldn[i].fd;
+        g_ldn[i].active = 0;
+        g_ldn[i].owner = NULL;
+        if (ops && ops->close) ops->close(fd);
+    }
+    pthread_mutex_unlock(&g_ldn_mu);
 }
