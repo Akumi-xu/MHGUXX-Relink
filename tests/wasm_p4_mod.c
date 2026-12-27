@@ -107,5 +107,13 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (rm_proxy_model(px) == 0) return 50;
     if (rm_proxy_destroy(px) != 0) return 51;
     if (rm_call_point("nope", 4, 0, 0, 1, 0) != -1) return 52;
+    int sh = rm_shader_override(0, 0x12345678u, "void main(){}", 13);
+    if (sh < 1) return 53;
+    if (rm_shader_clear(sh) != 0) return 54;
+    if (rm_shader_override(9, 0, "x", 1) != -1) return 55;
+    int sp = rm_shader_patch(1, 0, "a", 1, "b", 1, 1);
+    if (sp < 1) return 56;
+    if (rm_shader_patch(1, 0, "a", 0, "b", 1, 1) != -1) return 57;
+    if (rm_shader_clear(sp) != 0) return 58;
     return 0;
 }

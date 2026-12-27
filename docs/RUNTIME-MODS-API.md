@@ -506,7 +506,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1409 checks、leak 1224/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1420 checks、leak 1235/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -1462,6 +1462,18 @@ local reg = content.register_weapon{
 - 边界：最多 8 个整数参数（u32）；浮点/双精度/返回浮点未支持（`guest_call_fp` 另行用于浮点）；不能调用非 recompiled 函数入口；重放 `original=true` 会绕过所有 hook，请自行保证参数/状态有效。
 - 验证：无头 **1409 checks**（+4；`call-point-test` 在 `host.frame` 中：`original=true`→0xABCD 且 `g_original_calls==1`、`original=false`→走 `rt_dispatch`、未知点名/9 参数报错；native/WASM fixture；ABI 24B）；真实游戏 run193（quest 101：`wheel` 选道具 + `act ItemUse`）：`game.item.effect` 捕获/`call_next`、inline 与 `host.frame` replay（original=true）均 `events_after=1`、`original=false` 调用后 `events_after=3` 且 `itemfx #3 in_replay=true`；无错误、用药正常。证据 `evidence/p2/run193-itemfx-replay.*`。
 - 未验证：真实双玩家 ITEMFX 同步；WASM/native `call_point` 实机；浮点/多参数游戏函数；Windows/Android。
+
+### M5-9 Shader 脚本接口（Lua/WASM）：`rm.shader_override` / `rm.shader_patch` / `rm.shader_clear`（run194）
+
+> native 仍用 `rm_native_render_v1`（GLSL 回调 + NVN route hook，run190）；Lua/WASM 不能注册 C 回调，提供**静态** GLSL 改写：
+- `rm.shader_override(stage, code_addr, glsl) -> handle`：用给定 Vulkan GLSL 整体替换该 shader（`stage` 0=VS/1=FS/5=CS；`code_addr` 为 guest shader code 地址，**0 = 该 stage 的所有 shader**；`glsl` 1..1048575 字节）。
+- `rm.shader_patch(stage, code_addr, old, new[, {all=true}]) -> handle`：把翻译后 GLSL 中的 `old`（1..65536 字节）替换为 `new`（0..65536；空串=删除）；默认只替换第一处，`all=true` 全部；`code_addr=0` 对该 stage 全部 shader 生效。
+- `rm.shader_clear(handle) -> true`：移除本 mod 的 action（**已编译 program 不受影响**；之后新编译的 shader 不再应用）；模组卸载/回滚自动清理。
+- WASM：`rm_shader_override(stage, code, source, source_len)`、`rm_shader_patch(stage, code, old, old_len, new, new_len, all)`、`rm_shader_clear(handle)`（返回 handle≥1 / -1、0 / -1）。
+- 发现 shader code 地址：启动加 `MHGU_SAVE_GLSL=1` → 翻译后 GLSL 写到 `<cwd>/build/glsl/<code>_<vs|fs|cs>.glsl`（从 `build/` 启动则在 `build/build/glsl/`；文件名前缀即 `code_addr`）。
+- 执行顺序：`rm_render_transform_glsl` 中先按注册顺序应用脚本 action（override/patch，可多个 patch 叠加），再链式调用 native `shader_transform_add` 回调；之后仍走 HDR wrap / FSR / `MHGU_GLSL_OVERRIDE` / 编译。可在 `rmod_init` 注册（必须在 shader 首次编译前）；`clear` 不回改已编译 shader。
+- 约束：必须保持原 shader 的 uniform/纹理/attribute/varying 接口（不可增删绑定）；整体 override 需自备完整 GLSL；stage 可用 0/1/5；compute 未实机；route hook 仍仅 native。
+- 验证：无头 **1420 checks**（+11；`shader-script-test`：patch + wildcard patch + override + 不匹配 + clear 后失效；错误路径；WASM fixture）；真实游戏 run194（town）：`shader-probe` 注册 `patch(1,0x7af34100,...)` + `override(1,0x7af72800, dump原文+注释)` → 日志 `[shader] mod script override: stage 1 code 7af72800 -> 5145 bytes`、`[shader] mod script patch: stage 1 code 7af34100 (1 occurrence, 4564 bytes)`、`clear=true/true`；无 shader/render error、画面正常；**所选 shader 在当前镜头无明显可见变化，脚本改色的可见效果未单独验证**。证据 `evidence/p2/run194-shader-script.*`。
 
 ### 目标轮 19：`game.model.stage_draw` 独立实机验证（run64）
 

@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run193 后；0.27.0-preview 之后）：`make ci` **1409 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1224/0**（正常 1409/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **50 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 当前 master 基线（run194 后；0.27.0-preview 之后）：`make ci` **1420 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1235/0**（正常 1420/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **50 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -45,6 +45,17 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## Shader/Render 扩到 Lua/WASM：脚本 shader override/patch（run194，0.27 之后）
+
+**已做**：
+- Lua：`rm.shader_override(stage, code_addr, glsl)`（整体替换该 shader 的翻译后 Vulkan GLSL；1..1MiB；`code_addr=0` = 该 stage 全部）、`rm.shader_patch(stage, code_addr, old, new[, {all=true}])`（子串替换 old 1..64KiB → new 0..64KiB；默认第一处）、`rm.shader_clear(handle)`；stage 0=VS/1=FS/5=CS；可在 `rmod_init` 注册（早于首次编译）；模组卸载/回滚自动清理。
+- WASM：`rm_shader_override(stage, code, source, len)`、`rm_shader_patch(stage, code, old, old_len, new, new_len, all)`、`rm_shader_clear(handle)`。
+- 与 native `rm_native_render_v1` 共存：同一 `rm_render_transform_glsl` 入口，脚本 action 先按注册顺序应用（override/patch；可链式叠加），再调用 native GLSL 回调；之后照旧 HDR wrap / FSR / `MHGU_GLSL_OVERRIDE`。无新宿主导出（仍 **50** 项）。
+- 发现 shader：`MHGU_SAVE_GLSL=1` 启动 → 翻译后 GLSL 写到 `<cwd>/build/glsl/<code>_<vs|fs|cs>.glsl`（文件名前缀即 `code_addr`；从 `build/` 启动即 `build/build/glsl/`）。
+- 无头：`test-runtime-mod` **1420/0**（+11；`shader-script-test`：patch + wildcard patch + override + 不匹配 + clear 后失效；错误路径；WASM fixture；`rmod_check` KNOWN_API）；`make ci` 通过、leak **1420/0** 正常 / **1235/0** skip-WASM、gu OK。
+- 真实游戏 run194（town）：`shader-probe` 纯 Lua 在 `rmod_init` 注册 `patch(1, 0x7af34100, ...)` 与 `override(1, 0x7af72800, <dump 原文+注释>)`；宿主日志 `[shader] mod script override: stage 1 code 7af72800 -> 5145 bytes`、`[shader] mod script patch: stage 1 code 7af34100 (1 occurrence, 4564 bytes)`；frame1200 `clear=true/true`；无 shader/render/hook error，城镇截图正常。
+- **边界/未验证**：脚本只做静态 override/patch（无编译期脚本回调；回调/任意 GLSL 逻辑仍用 native `rm_native_render_v1`）；必须保持原 shader 的 uniform/纹理/attribute/varying 接口（不可增删绑定）；`clear` 不影响已编译 program；所选 shader 在最终镜头无明显可见变化，脚本改色/描边的**可见画面效果**未单独验证；compute 路径未实机；route hook 仍仅 native；Windows/Android 未测。
 
 ## 道具效果调用/重放（run193，0.27 之后）
 

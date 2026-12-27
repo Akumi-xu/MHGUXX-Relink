@@ -235,6 +235,22 @@ end)
   `original=false` → events_after=3、`in_replay=true`。详见 API M5-8 与 `evidence/p2/run193-itemfx-replay.*`。
 - 限制：浮点/双精度参数未支持（道具效果是 4×u32 已实测）；真实双玩家同步未测。
 
+### 7.4.5 Lua/WASM 静态 shader 改写（`rm.shader_*`，run194）
+
+```lua
+-- 1) 先知道 shader code 地址：启动时设 MHGU_SAVE_GLSL=1，看 <cwd>/build/glsl/<code>_fs.glsl（文件名前缀即 code 地址）
+-- 2) rmod_init 中（shader 首次编译前）注册：
+local h1 = rm.shader_patch(1, 0x7af34100, 'c0[3] = as_f(r3);',
+    'c0[3] = as_f(r3); c0.rgb = c0.rgb * vec3(1.0, 0.25, 0.25);')   -- FS 子串替换（默认第一处；{all=true} 全部）
+local h2 = rm.shader_override(1, 0x7af72800, full_glsl_source)       -- 整个 shader 替换（保持原绑定/varying 接口）
+-- rm.shader_clear(h1) -- 之后新编译的 shader 不再应用（已编译的不回改）
+```
+- stage：0=VS、1=FS、5=CS；`code=0` 表示该 stage 全部 shader（override 慎用）。
+- 与 native `rm_native_render_v1` 回调并存：脚本 action 先应用，再调用 native GLSL 回调；之后照旧 HDR/FSR/`MHGU_GLSL_OVERRIDE`。
+- WASM：`rm_shader_override` / `rm_shader_patch` / `rm_shader_clear`；native 仍用回调（可写任意 GLSL 逻辑）。
+- 约束：不可增删 shader 绑定/varying；整体 override 需从 dump 的 GLSL 出发再改；`clear` 不回改已编译 program；route hook 仍仅 native。
+- 实机 run194：patch+override 命中并成功编译运行（日志 `[shader] mod script override/patch ...`），clear 成功；所选 shader 在镜头中无明显可见变化，**可见着色差异未验证**。详见 API M5-9 / `evidence/p2/run194-shader-script.*`。
+
 ### 7.5 新增模组武器 / 内容 API（P4 起步）
 
 `lib/content.lua`（见 `sdk/runtime-mod/lib/content.lua`，复制到 mod 的 `lib/` 后用 `assert(load(rm.asset_read('lib/content.lua')))()` 加载）：

@@ -599,6 +599,34 @@ static void n_net_close(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, h, args);
     rm_host_net_close((int)h); native_raw_set_return(0);
 }
+static void n_shader_override(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, stage, args); native_raw_get_arg(uint32_t, code, args);
+    native_raw_get_arg(uint32_t, sp, args); native_raw_get_arg(uint32_t, sl, args);
+    if (sl < 1 || sl >= 1048576 || !wasm_runtime_validate_app_addr(g_wasm->inst, sp, sl)) { native_raw_set_return((uint32_t)-1); return; }
+    const void *src = wasm_runtime_addr_app_to_native(g_wasm->inst, sp);
+    int h = rm_host_shader_override(g_wasm->owner, (int)stage, (uint32_t)code, src, (int)sl);
+    native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
+}
+static void n_shader_patch(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, stage, args); native_raw_get_arg(uint32_t, code, args);
+    native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, ol, args);
+    native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
+    native_raw_get_arg(uint32_t, all, args);
+    if (ol < 1 || ol > 65536 || nl > 65536) { native_raw_set_return((uint32_t)-1); return; }
+    if (!wasm_runtime_validate_app_addr(g_wasm->inst, op, ol)) { native_raw_set_return((uint32_t)-1); return; }
+    if (nl && !wasm_runtime_validate_app_addr(g_wasm->inst, np, nl)) { native_raw_set_return((uint32_t)-1); return; }
+    const void *old_text = wasm_runtime_addr_app_to_native(g_wasm->inst, op);
+    const void *new_text = nl ? wasm_runtime_addr_app_to_native(g_wasm->inst, np) : NULL;
+    int h = rm_host_shader_patch(g_wasm->owner, (int)stage, (uint32_t)code, old_text, (int)ol, new_text, (int)nl, all ? 1 : 0);
+    native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
+}
+static void n_shader_clear(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_shader_clear(g_wasm->owner, (int)h) == 0 ? 0u : (uint32_t)-1);
+}
 static void n_call_point(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
@@ -1632,6 +1660,9 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_proxy_draw", (void *)n_proxy_draw, NULL, NULL},
     {"rm_proxy_destroy", (void *)n_proxy_destroy, NULL, NULL},
     {"rm_call_point", (void *)n_call_point, NULL, NULL},
+    {"rm_shader_override", (void *)n_shader_override, NULL, NULL},
+    {"rm_shader_patch", (void *)n_shader_patch, NULL, NULL},
+    {"rm_shader_clear", (void *)n_shader_clear, NULL, NULL},
     {"rm_ui_panel_remove", (void *)n_ui_panel_remove, NULL, NULL},
     {"rm_ui_text", (void *)n_ui_text, NULL, NULL},
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},

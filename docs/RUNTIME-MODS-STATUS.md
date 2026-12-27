@@ -6,10 +6,10 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run193 后）
+## 当前状态快照（2026-12-28，run194 后）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1409 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1224/0**（正常 1409/0）；
+  （LuaJIT + Lua54，**1420 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1235/0**（正常 1420/0）；
   `tools/check_host_symbols.py` **50 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
@@ -831,3 +831,16 @@
   - 真实游戏 run193（quest 101；`wheel -1`×2 选道具 + `act ItemUse 4`，`game.item.effect` 实际触发）：`itemfx #1 actor=0c0f3220 slot=0 local=true args=00200001/00200001/00000000`，`original result=0`；
     hook 内 inline `call_point(..., original=true)` → result=0、`events_after=1`；`host.frame` 延迟一帧 replay → result=0、`events_after=1`（不重入）；第 2 次使用后 `call_point(..., original=false)` → `events_after=3`、`itemfx #3 in_replay=true`；无 error/崩溃，任务内用药正常（截图 `run193-itemfx-replay.png`）。
 - **剩余/下一步**：真实双玩家 ITEMFX 同步/双实例 LDN 交付（尚未自动化联机）；WASM/native `call_point` 实机；浮点/超过 8 参数函数未支持；Windows/Android。之后把 shader/render 扩到 Lua/WASM（静态 shader override 等）。
+
+## Shader/Render 扩到 Lua/WASM：脚本 shader override/patch（run194，2026-12-28）
+
+- **需求**：用户确认 Lua/WASM 也需要 shader 接口，可在视觉同步接口之后做；视觉同步三接口（run191/192/193）完成后本轮落地。
+- **新增**（无新宿主导出，仍 50 项）：
+  - Lua：`rm.shader_override(stage, code_addr, glsl)`（1..1MiB；code=0 该 stage 全部）、`rm.shader_patch(stage, code_addr, old, new[, {all=true}])`（old 1..64KiB→new 0..64KiB）、`rm.shader_clear(handle)`。
+  - WASM：`rm_shader_override` / `rm_shader_patch` / `rm_shader_clear`（`rmod_wasm.h`）。
+  - 宿主：`runtime_mod.c` 脚本 action 表（≤16，每 mod 归属，`rm_render_drop_owner` 清理）+ 重写 `rm_render_transform_glsl`：脚本 action 按注册顺序应用（override/patch 可叠加）→ native 回调链 → 原有 HDR/FSR/`MHGU_GLSL_OVERRIDE`/编译；日志 `[shader] mod script override/patch ...`。
+  - 发现 shader：`MHGU_SAVE_GLSL=1` → `<cwd>/build/glsl/<code>_<vs|fs|cs>.glsl`。
+- **验证**：无头 **1420/0**（+11；`shader-script-test`：patch+wildcard+override+不匹配+clear 后失效；错误路径；WASM fixture；`rmod_check` KNOWN_API）；`make ci` 通过、leak **1420/0** 正常 / **1235/0** skip-WASM（valgrind 0/0）、`test-gu-content` 通过；真实游戏 run194（town，纯 Lua `shader-probe`）：
+  - `shader_probe registered patch=1 override=2 src_len=5113`；`[shader] mod script override: stage 1 code 7af72800 -> 5145 bytes`；`[shader] mod script patch: stage 1 code 7af34100 (1 occurrence, 4564 bytes)`；`frame=1200 clear=true/true`；无 shader/render/hook error，城镇截图正常。
+  - **未验证**：所选 shader 在当前镜头无明显可见变化（脚本改色的可见效果未单独验证）；compute 路径；脚本与 native 回调叠加实机；route hook 仍仅 native；Windows/Android。
+- **Goal 现状**：LDN 广播（单实例实机，双实例未测）、代理模型（帕利科副本可见；body 副本调用成功但未单独辨认）、道具效果重放（quest 101 实测 original=true/false）三接口已三端开放；Lua/WASM shader 静态 override/patch 已做；native 回调/route hook 保持。剩余未验证项：真实双人/双实例 LDN/ITEMFX 同步、Windows/Android 实机、玩家 body 类代理可见性、脚本可见着色效果、浮点/>8 参数调用；objective 是否收尾见下轮评估（或继续双实例 LDN 验证）。

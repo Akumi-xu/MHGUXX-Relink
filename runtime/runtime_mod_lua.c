@@ -628,6 +628,49 @@ static int l_call_skip(lua_State *L) {
     return 1;
 }
 
+static int l_shader_override(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer stage = luaL_checkinteger(L, 1);
+    lua_Integer code = luaL_checkinteger(L, 2);
+    size_t len = 0;
+    const char *src = luaL_checklstring(L, 3, &len);
+    if (stage < 0 || stage > 5 || code < 0 || code > 0xffffffffLL || len < 1 || len >= 1048576) {
+        return api_err(L, "shader_override: stage 0/1/5, code u32, source 1..%d bytes", 1048575);
+    }
+    int h = rm_host_shader_override(m, (int)stage, (uint32_t)code, src, (int)len);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_shader_patch(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer stage = luaL_checkinteger(L, 1);
+    lua_Integer code = luaL_checkinteger(L, 2);
+    size_t old_len = 0, new_len = 0;
+    const char *old_text = luaL_checklstring(L, 3, &old_len);
+    const char *new_text = luaL_checklstring(L, 4, &new_len);
+    int all = 0;
+    if (!lua_isnoneornil(L, 5)) {
+        if (!lua_istable(L, 5)) return api_err(L, "shader_patch: opts must be a table");
+        lua_getfield(L, 5, "all");
+        if (!lua_isnil(L, -1)) all = lua_toboolean(L, -1) ? 1 : 0;
+        lua_pop(L, 1);
+    }
+    if (stage < 0 || stage > 5 || code < 0 || code > 0xffffffffLL) {
+        return api_err(L, "shader_patch: stage 0/1/5 and code u32 required");
+    }
+    int h = rm_host_shader_patch(m, (int)stage, (uint32_t)code, old_text, (int)old_len, new_text, (int)new_len, all);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_shader_clear(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_checkinteger(L, 1);
+    if (rm_host_shader_clear(m, (int)h) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
 static int l_call_point(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *name = luaL_checkstring(L, 1);
@@ -2266,6 +2309,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"patch_remove", l_patch_remove},
         {"guest_call", l_guest_call},
         {"call_point", l_call_point},
+        {"shader_override", l_shader_override},
+        {"shader_patch", l_shader_patch},
+        {"shader_clear", l_shader_clear},
         {"guest_alloc", l_guest_alloc},
         {"guest_arena_stats", l_guest_arena_stats},
         {"guest_free", l_guest_free},

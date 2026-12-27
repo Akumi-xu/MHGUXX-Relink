@@ -3652,10 +3652,27 @@ typedef struct {
     HostFn wrapper, original;
     int active;
 } RmRenderRoute;
+// Script shader actions (Lua/WASM): override the whole translated GLSL for a stage+code (or any code when code==0), or
+// replace a byte substring (first / all). Applied in registration order before native rm_native_render_v1 callbacks.
+#define RM_SHADER_MAX_SCRIPTS 16
+#define RM_SHADER_PATCH_MAX (64u * 1024u)
+typedef struct {
+    RmMod *owner;
+    int active, handle;
+    uint32_t stage, code;  // code 0 = every shader of the stage
+    int mode;              // 0 = override, 1 = patch
+    int all;               // patch: replace every occurrence
+    char *src;             // override source (NUL-terminated, src_len bytes)
+    size_t src_len;
+    char *old_text, *new_text;  // patch
+    size_t old_len, new_len;
+} RmShaderScript;
 static pthread_mutex_t g_render_mu = PTHREAD_MUTEX_INITIALIZER;
 static RmRenderTransform g_render_transforms[RM_RENDER_MAX_TRANSFORMS];
 static RmRenderRoute g_render_routes[RM_RENDER_MAX_ROUTES];
+static RmShaderScript g_shader_scripts[RM_SHADER_MAX_SCRIPTS];
 static int g_render_next_handle = 1;
+static int g_shader_next_handle = 1;
 static RmRenderNvnArgsFn g_render_nvn_args_fn;
 static RmRenderRouteHookFn g_render_route_hook_fn;
 static RmRenderRouteRestoreFn g_render_route_restore_fn;
@@ -3671,16 +3688,24 @@ void rm_render_bind_hooks(RmRenderRouteHookFn hook, RmRenderRouteRestoreFn resto
     __atomic_store_n(&g_render_route_register_fn, reg, __ATOMIC_RELEASE);
 }
 
+static void shader_script_free(RmShaderScript *s) {
+    free(s->src); free(s->old_text); free(s->new_text);
+    memset(s, 0, sizeof *s);
+}
+
 int rm_render_transform_glsl(uint32_t stage, uint32_t code_addr, uint64_t code_hash, const char *source, uint32_t len,
                              char **out, uint32_t *out_len) {
     if (!source || !out || !out_len) return -1;
     RmRenderTransform snap[RM_RENDER_MAX_TRANSFORMS];
-    int n = 0;
+    RmShaderScript scripts[RM_SHADER_MAX_SCRIPTS];
+    int ns = 0, nn = 0;
     pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++)
+        if (g_shader_scripts[i].active) scripts[ns++] = g_shader_scripts[i];
     for (int i = 0; i < RM_RENDER_MAX_TRANSFORMS; i++)
-        if (g_render_transforms[i].active) snap[n++] = g_render_transforms[i];
+        if (g_render_transforms[i].active) snap[nn++] = g_render_transforms[i];
     pthread_mutex_unlock(&g_render_mu);
-    if (!n) return 0;
+    if (!ns && !nn) return 0;
     uint32_t cap = RM_SHADER_TRANSFORM_CAP;
     if ((uint64_t)len + 1 > cap) return -1;
     char *a = malloc(cap), *b = malloc(cap);
@@ -3690,7 +3715,65 @@ int rm_render_transform_glsl(uint32_t stage, uint32_t code_addr, uint64_t code_h
     char *cur = a, *next = b;
     uint32_t cur_len = len;
     int changed = 0;
-    for (int i = 0; i < n; i++) {
+    // 1) Script actions (registration order): whole-source overrides and substring patches.
+    for (int i = 0; i < ns; i++) {
+        RmShaderScript *s = &scripts[i];
+        if (s->stage != stage) continue;
+        if (s->code && s->code != code_addr) continue;
+        if (s->mode == 0) {  // override
+            if (s->src_len + 1 > cap) {
+                LOG("[shader] script override #%d (mod %s): stage %u code %08x too large (%zu bytes)\n", s->handle,
+                    s->owner ? s->owner->id : "?", stage, code_addr, s->src_len);
+                continue;
+            }
+            memcpy(next, s->src, s->src_len);
+            next[s->src_len] = 0;
+            char *swap = cur; cur = next; next = swap;
+            cur_len = (uint32_t)s->src_len;
+            changed = 1;
+            LOG("[shader] mod script override: stage %u code %08x -> %u bytes\n", stage, code_addr, cur_len);
+        } else {  // patch(es)
+            uint32_t o = 0;
+            int count = 0;
+            int truncated = 0;
+            for (uint32_t p = 0; p < cur_len;) {
+                if (!truncated && p + s->old_len <= cur_len && !memcmp(cur + p, s->old_text, s->old_len)) {
+                    if ((uint64_t)o + s->new_len + 1 > cap) { truncated = 1; }
+                    else {
+                        if (s->new_len) memcpy(next + o, s->new_text, s->new_len);
+                        o += (uint32_t)s->new_len;
+                        p += (uint32_t)s->old_len;
+                        count++;
+                        if (!s->all) {
+                            uint32_t rest = cur_len - p;
+                            if ((uint64_t)o + rest >= cap) { truncated = 1; break; }
+                            memcpy(next + o, cur + p, rest);
+                            o += rest;
+                            p = cur_len;
+                            break;
+                        }
+                        continue;
+                    }
+                }
+                if ((uint64_t)o + 1 >= cap) { truncated = 1; break; }
+                next[o++] = cur[p++];
+            }
+            if (truncated) {
+                LOG("[shader] script patch #%d (mod %s): stage %u code %08x exceeds %u bytes, ignored\n", s->handle,
+                    s->owner ? s->owner->id : "?", stage, code_addr, cap);
+                continue;
+            }
+            if (!count) continue;
+            next[o] = 0;
+            char *swap = cur; cur = next; next = swap;
+            cur_len = o;
+            changed = 1;
+            LOG("[shader] mod script patch: stage %u code %08x (%d occurrence%s, %u bytes)\n", stage, code_addr, count,
+                count == 1 ? "" : "s", cur_len);
+        }
+    }
+    // 2) Native callbacks (rm_native_render_v1 shader_transform_add), in registration order.
+    for (int i = 0; i < nn; i++) {
         memcpy(next, cur, (size_t)cur_len + 1);
         uint32_t r = snap[i].fn(snap[i].user, stage, code_addr, code_hash, next, cur_len, cap);
         if (r == 0) continue;
@@ -3705,13 +3788,155 @@ int rm_render_transform_glsl(uint32_t stage, uint32_t code_addr, uint64_t code_h
         changed = 1;
     }
     if (!changed) { free(a); free(b); return 0; }
+    if (nn) LOG("[shader] mod GLSL transform: stage %u code %08x hash %016llx -> %u bytes\n", stage, code_addr,
+                (unsigned long long)code_hash, cur_len);
     char *other = (cur == a) ? b : a;
     free(other);
     *out = cur;
     *out_len = cur_len;
-    LOG("[shader] mod GLSL transform: stage %u code %08x hash %016llx -> %u bytes\n", stage, code_addr,
-        (unsigned long long)code_hash, cur_len);
     return 1;
+}
+
+static int shader_script_add(const RmHostApi *api, int stage, uint32_t code, int mode, const void *src, int src_len,
+                             const void *old_text, int old_len, const void *new_text, int new_len, int all) {
+    RmMod *m = native_api_mod(api);
+    if (!m) { set_error("shader: script override/patch needs a mod"); return -1; }
+    if (stage != RM_SHADER_VERTEX && stage != RM_SHADER_FRAGMENT && stage != RM_SHADER_COMPUTE) {
+        set_error("shader: stage must be 0 (vertex), 1 (fragment) or 5 (compute)");
+        return -1;
+    }
+    if (mode == 0) {
+        if (!src || src_len < 1 || src_len >= RM_SHADER_TRANSFORM_CAP) { set_error("shader_override: source 1..%u bytes required", RM_SHADER_TRANSFORM_CAP - 1); return -1; }
+    } else {
+        if (!old_text || old_len < 1 || old_len > (int)RM_SHADER_PATCH_MAX) { set_error("shader_patch: old text 1..%u bytes required", RM_SHADER_PATCH_MAX); return -1; }
+        if (new_len < 0 || new_len > (int)RM_SHADER_PATCH_MAX) { set_error("shader_patch: new text 0..%u bytes", RM_SHADER_PATCH_MAX); return -1; }
+    }
+    char *csrc = NULL, *cold = NULL, *cnew = NULL;
+    if (mode == 0) { csrc = malloc((size_t)src_len + 1); if (!csrc) goto oom; memcpy(csrc, src, (size_t)src_len); csrc[src_len] = 0; }
+    else {
+        cold = malloc((size_t)old_len + 1); cnew = malloc((size_t)new_len + 1);
+        if (!cold || !cnew) goto oom;
+        memcpy(cold, old_text, (size_t)old_len); cold[old_len] = 0;
+        if (new_len) memcpy(cnew, new_text, (size_t)new_len);
+        cnew[new_len] = 0;
+    }
+    int handle = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++) {
+        if (g_shader_scripts[i].active) continue;
+        RmShaderScript *s = &g_shader_scripts[i];
+        handle = g_shader_next_handle++;
+        if (g_shader_next_handle <= 0) g_shader_next_handle = 1;
+        memset(s, 0, sizeof *s);
+        s->owner = m; s->active = 1; s->handle = handle; s->stage = (uint32_t)stage; s->code = code;
+        s->mode = mode; s->all = all ? 1 : 0;
+        s->src = csrc; s->src_len = (size_t)src_len;
+        s->old_text = cold; s->old_len = (size_t)old_len;
+        s->new_text = cnew; s->new_len = (size_t)new_len;
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (handle < 0) { free(csrc); free(cold); free(cnew); set_error("shader: too many script shader actions (max %d)", RM_SHADER_MAX_SCRIPTS); return -1; }
+    return handle;
+oom:
+    free(csrc); free(cold); free(cnew);
+    set_error("shader: out of memory");
+    return -1;
+}
+
+int rm_host_shader_override(RmMod *mod, int stage, uint32_t code_addr, const void *source, int source_len) {
+    (void)mod;
+    // Calls through the same registry as the Lua/WASM wrappers need an api context for ownership; expose a direct path:
+    // (mod passed explicitly instead of api; shader_script_add_owner below is the common implementation).
+    RmMod *m = mod;
+    if (!m) { set_error("shader_override: mod required"); return -1; }
+    if (stage != RM_SHADER_VERTEX && stage != RM_SHADER_FRAGMENT && stage != RM_SHADER_COMPUTE) { set_error("shader: invalid stage"); return -1; }
+    if (!source || source_len < 1 || source_len >= (int)RM_SHADER_TRANSFORM_CAP) { set_error("shader_override: source 1..%u bytes required", RM_SHADER_TRANSFORM_CAP - 1); return -1; }
+    char *csrc = malloc((size_t)source_len + 1);
+    if (!csrc) { set_error("shader_override: out of memory"); return -1; }
+    memcpy(csrc, source, (size_t)source_len); csrc[source_len] = 0;
+    int handle = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++) {
+        if (g_shader_scripts[i].active) continue;
+        handle = g_shader_next_handle++;
+        if (g_shader_next_handle <= 0) g_shader_next_handle = 1;
+        memset(&g_shader_scripts[i], 0, sizeof g_shader_scripts[i]);
+        RmShaderScript *s = &g_shader_scripts[i];
+        s->owner = m; s->active = 1; s->handle = handle; s->stage = (uint32_t)stage; s->code = code_addr; s->mode = 0;
+        s->src = csrc; s->src_len = (size_t)source_len;
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (handle < 0) { free(csrc); set_error("shader: too many script shader actions (max %d)", RM_SHADER_MAX_SCRIPTS); return -1; }
+    return handle;
+}
+
+int rm_host_shader_patch(RmMod *mod, int stage, uint32_t code_addr, const void *old_text, int old_len,
+                         const void *new_text, int new_len, int all) {
+    RmMod *m = mod;
+    if (!m) { set_error("shader_patch: mod required"); return -1; }
+    if (stage != RM_SHADER_VERTEX && stage != RM_SHADER_FRAGMENT && stage != RM_SHADER_COMPUTE) { set_error("shader: invalid stage"); return -1; }
+    if (!old_text || old_len < 1 || old_len > (int)RM_SHADER_PATCH_MAX) { set_error("shader_patch: old text 1..%u bytes required", RM_SHADER_PATCH_MAX); return -1; }
+    if (!new_text || new_len < 0 || new_len > (int)RM_SHADER_PATCH_MAX) { set_error("shader_patch: new text 0..%u bytes", RM_SHADER_PATCH_MAX); return -1; }
+    char *cold = malloc((size_t)old_len + 1), *cnew = malloc((size_t)new_len + 1);
+    if (!cold || !cnew) { free(cold); free(cnew); set_error("shader_patch: out of memory"); return -1; }
+    memcpy(cold, old_text, (size_t)old_len); cold[old_len] = 0;
+    memcpy(cnew, new_text, (size_t)new_len); cnew[new_len] = 0;
+    int handle = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++) {
+        if (g_shader_scripts[i].active) continue;
+        handle = g_shader_next_handle++;
+        if (g_shader_next_handle <= 0) g_shader_next_handle = 1;
+        memset(&g_shader_scripts[i], 0, sizeof g_shader_scripts[i]);
+        RmShaderScript *s = &g_shader_scripts[i];
+        s->owner = m; s->active = 1; s->handle = handle; s->stage = (uint32_t)stage; s->code = code_addr; s->mode = 1;
+        s->all = all ? 1 : 0;
+        s->old_text = cold; s->old_len = (size_t)old_len;
+        s->new_text = cnew; s->new_len = (size_t)new_len;
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (handle < 0) { free(cold); free(cnew); set_error("shader: too many script shader actions (max %d)", RM_SHADER_MAX_SCRIPTS); return -1; }
+    return handle;
+}
+
+int rm_host_shader_clear(RmMod *mod, int handle) {
+    RmMod *m = mod;
+    if (!m || handle <= 0) return -1;
+    int r = -1;
+    RmShaderScript removed;
+    memset(&removed, 0, sizeof removed);
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++) {
+        RmShaderScript *s = &g_shader_scripts[i];
+        if (!s->active || s->handle != handle) continue;
+        if (s->owner != m) { set_error("shader_clear: action %d belongs to another mod", handle); break; }
+        removed = *s;
+        memset(s, 0, sizeof *s);
+        r = 0;
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (r == 0) shader_script_free(&removed);
+    else if (!strstr(rm_host_last_error(), "belongs")) set_error("shader_clear: unknown shader action %d", handle);
+    return r;
+}
+
+void rm_shader_script_drop_owner(RmMod *m) {
+    if (!m) return;
+    RmShaderScript removed[RM_SHADER_MAX_SCRIPTS];
+    int nr = 0;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++) {
+        if (g_shader_scripts[i].active && g_shader_scripts[i].owner == m) {
+            removed[nr++] = g_shader_scripts[i];
+            memset(&g_shader_scripts[i], 0, sizeof g_shader_scripts[i]);
+        }
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    for (int i = 0; i < nr; i++) shader_script_free(&removed[i]);
 }
 
 static int render_transform_add(const RmHostApi *api, void *user, RmShaderTransformFn fn) {
@@ -3826,6 +4051,10 @@ void rm_render_drop_owner(RmMod *m) {
     pthread_mutex_lock(&g_render_mu);
     for (int i = 0; i < RM_RENDER_MAX_TRANSFORMS; i++)
         if (g_render_transforms[i].active && g_render_transforms[i].owner == m) g_render_transforms[i].active = 0;
+    RmShaderScript drop[RM_SHADER_MAX_SCRIPTS];
+    int ndrop = 0;
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++)
+        if (g_shader_scripts[i].active && g_shader_scripts[i].owner == m) { drop[ndrop++] = g_shader_scripts[i]; memset(&g_shader_scripts[i], 0, sizeof g_shader_scripts[i]); }
     for (int i = RM_RENDER_MAX_ROUTES - 1; i >= 0; i--) {
         RmRenderRoute *h = &g_render_routes[i];
         if (!h->active || h->owner != m) continue;
@@ -3835,6 +4064,7 @@ void rm_render_drop_owner(RmMod *m) {
         h->active = 0;
     }
     pthread_mutex_unlock(&g_render_mu);
+    for (int i = 0; i < ndrop; i++) shader_script_free(&drop[i]);
 }
 
 static int render_nvn_args(void *cpu, const char *sig, uint64_t *x, float *f) {

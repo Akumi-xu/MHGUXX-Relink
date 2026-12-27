@@ -125,3 +125,5 @@
   RM 模组可不再依赖全局 Forge 插件做 MSYNC 式跨玩家广播；但**代理模型/资源 API 与真实双端同步仍未完成/未测**，当前视觉同步整包仍建议走全局 Forge 路径。
 
 - run192/193：代理模型/资源 API（`rm.proxy_*` / `rm_native_proxy_v1`，帕利科副本实机可见）与道具效果调用/重放（`rm.call_point` / `rm_native_call_v1`，quest 101 实测 original=true 绕过 hook 重放/ original=false 重入）已补齐；视觉同步的完整 RM 替代仍需真实双人联机同步/双实例 LDN 交付验证（未测），暂仍以全局 Forge 插件为准。
+
+- run194：Lua/WASM 脚本 shader 接口（`rm.shader_override` / `rm.shader_patch` / `rm.shader_clear`）落地并与 native `rm_native_render_v1` 共存；真实游戏 patch/override 命中并编译运行（所选 shader 无明显可见变化），route hook 仍仅 native。

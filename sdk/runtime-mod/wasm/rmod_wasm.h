@@ -165,6 +165,13 @@ RM_IMPORT("rm_proxy_destroy") extern int rm_proxy_destroy(int handle);
 // (replay path; no re-entry into the mod's own AROUND hook). args: up to 8 u32 (NULL if none); out: optional r0.
 // Returns 0 on success, -1 on error (unknown point, no game-thread CPU, >8 args).
 RM_IMPORT("rm_call_point") extern int rm_call_point(const char *name, int name_len, const unsigned *args, int argc, int original, unsigned *out);
+// Script shader overrides/patches (see Lua rm.shader_override / rm.shader_patch / rm.shader_clear). stage 0/1/5
+// (vertex/fragment/compute); code = guest shader code address (from MHGU_SAVE_GLSL dumps: build/glsl/<code>_fs.glsl etc);
+// code 0 = every shader of that stage. override: full Vulkan GLSL replacement (must keep bindings/varyings). patch:
+// replace old_text (1..65536 bytes) with new_text (0..65536; all != 0 replaces every occurrence). Returns handle >= 1 or -1.
+RM_IMPORT("rm_shader_override") extern int rm_shader_override(int stage, unsigned code, const char *source, int source_len);
+RM_IMPORT("rm_shader_patch") extern int rm_shader_patch(int stage, unsigned code, const char *old_text, int old_len, const char *new_text, int new_len, int all);
+RM_IMPORT("rm_shader_clear") extern int rm_shader_clear(int handle);
 RM_IMPORT("rm_ui_panel_remove") extern int rm_ui_panel_remove(int handle);
 RM_IMPORT("rm_ui_text") extern void rm_ui_text(const char *text, int tl);
 RM_IMPORT("rm_ui_button") extern int rm_ui_button(const char *label, int ll);

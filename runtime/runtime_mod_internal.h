@@ -93,6 +93,13 @@ uint32_t rm_host_proxy_model(RmMod *mod, int handle);
 int rm_host_proxy_draw(RmMod *mod, int handle, uint32_t ctx, const uint32_t *masks);
 int rm_host_proxy_destroy(RmMod *mod, int handle);
 void rm_proxy_drop_owner(RmMod *mod);
+
+// Script shader overrides/patches (rm.shader_override / rm.shader_patch / rm.shader_clear; WASM rm_shader_*).
+int rm_host_shader_override(RmMod *mod, int stage, uint32_t code_addr, const void *source, int source_len);
+int rm_host_shader_patch(RmMod *mod, int stage, uint32_t code_addr, const void *old_text, int old_len,
+                         const void *new_text, int new_len, int all);
+int rm_host_shader_clear(RmMod *mod, int handle);
+void rm_shader_script_drop_owner(RmMod *mod);
 int rm_host_ui_font_load_file(RmMod *mod, const char *asset_path, float size_px);
 int rm_host_ui_font_load_mem(RmMod *mod, const void *data, uint32_t len, float size_px);
 int rm_host_ui_font_load_builtin(RmMod *mod, const char *name, float size_px);

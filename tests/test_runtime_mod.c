@@ -947,6 +947,22 @@ static const char *LUA_CALL_POINT =
     "  rm.notify('call-point', table.concat({tostring(r), tostring(e), tostring(r2), tostring(e2), tostring(bad), tostring(many)}, '/'))\n"
     "end)\n";
 
+static const char *LUA_SHADER_SCRIPT =
+    "local h1 = rm.shader_patch(1, 0x11111111, 'color = vec4(1.0)', 'color = vec4(0.0)')\n"
+    "local h2 = rm.shader_override(0, 0x22222222, 'void main(){return;}')\n"
+    "local h3 = rm.shader_patch(1, 0, 'TAG', 'OK', {all=true})\n"
+    "local bad1 = rm.shader_patch(9, 0x11111111, 'x', 'y')\n"
+    "local bad2 = rm.shader_patch(1, 0x11111111, '', 'y')\n"
+    "local bad3 = rm.shader_override(1, 0x11111111, '')\n"
+    "rm.event('host.frame', function()\n"
+    "  local c1 = rm.shader_clear(h1)\n"
+    "  rm.shader_clear(h2)\n"
+    "  rm.shader_clear(h3)\n"
+    "  local c2 = rm.shader_clear(h1)\n"
+    "  local c3 = rm.shader_clear(999)\n"
+    "  rm.notify('shader-script', table.concat({tostring(h1), tostring(h2), tostring(h3), tostring(bad1), tostring(bad2), tostring(bad3), tostring(c1), tostring(c2), tostring(c3)}, '/'))\n"
+    "end)\n";
+
 static const char *LUA_REG_ID_A =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('id-a:blade', {name='A', kind=7, data_id=0x7f40, icon='icon'})\n"
@@ -3044,6 +3060,43 @@ static void test_call_point_api(void) {
           !strcmp(g_notice_text, "43981/nil/7/nil/nil/nil"));
     CHECK(g_original_calls == 1);
     CHECK(runtime_mods_error_count("call-point-test") == 0);
+    stop();
+}
+
+static void test_shader_script_api(void) {
+    printf("\n== shader_override/patch/clear: script shader transforms (override, patch, wildcard, chained, clear) ==\n");
+    const char *ids[] = {"shader-script-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    char *out = NULL;
+    uint32_t n = 0;
+    const char *src = "color = vec4(1.0); // TAG TAG";
+    int r = rm_render_transform_glsl(1, 0x11111111u, 0x55, src, (uint32_t)strlen(src), &out, &n);
+    const char *want = "color = vec4(0.0); // OK OK";
+    printf("shader-script: patch+wildcard r=%d n=%u out='%s' want='%s'\n", r, n, out ? out : "(null)", want);
+    CHECK(r == 1 && out && n == strlen(want) && !memcmp(out, want, n));
+    free(out); out = NULL;
+    r = rm_render_transform_glsl(1, 0x33333333u, 0x66, "TAG", 3, &out, &n);
+    CHECK(r == 1 && out && n == 2 && !memcmp(out, "OK", 2));
+    free(out); out = NULL;
+    r = rm_render_transform_glsl(0, 0x22222222u, 0x77, "old", 3, &out, &n);
+    const char *ov = "void main(){return;}";
+    printf("shader-script: override r=%d n=%u out='%s'\n", r, n, out ? out : "(null)");
+    CHECK(r == 1 && out && n == strlen(ov) && !memcmp(out, ov, n));
+    free(out); out = NULL;
+    CHECK(rm_render_transform_glsl(0, 0x11111111u, 0x88, "x", 1, &out, &n) == 0);
+    CHECK(rm_render_transform_glsl(1, 0x44444444u, 0x99, "nothing", 7, &out, &n) == 0);
+    CHECK(rm_render_transform_glsl(1, 0x11111111u, 0xaa, "nomatch", 7, &out, &n) == 0);
+    runtime_mods_frame(0.016f);
+    printf("shader-script: notify=%d '%s/%s' errors=%d\n", g_notify_count, g_notice_title, g_notice_text,
+           runtime_mods_error_count("shader-script-test"));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "shader-script") &&
+          !strcmp(g_notice_text, "1/2/3/nil/nil/nil/true/nil/nil"));
+    CHECK(rm_render_transform_glsl(1, 0x11111111u, 0xbb, "color = vec4(1.0); // TAG", 26, &out, &n) == 0);
+    CHECK(rm_render_transform_glsl(0, 0x22222222u, 0xcc, "old", 3, &out, &n) == 0);
+    CHECK(runtime_mods_error_count("shader-script-test") == 0);
     stop();
 }
 
@@ -5168,6 +5221,7 @@ int main(int argc, char **argv) {
     mod("net-ldn-test", "", LUA_NET_LDN);
     mod("proxy-api-test", "", LUA_PROXY_API);
     mod("call-point-test", "", LUA_CALL_POINT);
+    mod("shader-script-test", "", LUA_SHADER_SCRIPT);
     mod("registry-bad", "", LUA_MHGU_BAD);
     mod("registry-id-a", "", LUA_REG_ID_A);
     mod("registry-id-b", "", LUA_REG_ID_B);
@@ -5360,6 +5414,7 @@ int main(int argc, char **argv) {
     test_net_ldn_api();
     test_proxy_api();
     test_call_point_api();
+    test_shader_script_api();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();
