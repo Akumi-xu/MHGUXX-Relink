@@ -4,6 +4,8 @@
 
 > 设计：[`docs/archive/RUNTIME-MOD-API.md`](../../docs/archive/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/archive/RUNTIME-MODS-PHASE1.md`](../../docs/archive/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/archive/RUNTIME-MODS-PHASE1.5.md`](../../docs/archive/RUNTIME-MODS-PHASE1.5.md)。
 
+Runtime Mods can extend and replace Vulkan shader stages by content ID. [Shader authoring guide](../../docs/RUNTIME-MOD-SHADERS.md)
+
 ## 0. 信任模型（用户决定，2026-12-23）
 
 **运行/启用一个 mod = 你信任它**，和 Minecraft Java 模组社区一致：

@@ -544,7 +544,14 @@ test-native-abi:
 	$(O)/settings-test/test-native-abi$(if $(filter windows,$(PLATFORM)),.exe)
 
 .PHONY: test-runtime-mods
-test-runtime-mods: test-rmod-sdk test-runtime-mod test-settings-panel test-settings-locale
+test-runtime-mods: test-rmod-sdk test-runtime-mod test-settings-panel test-settings-locale test-mod-shaders
+
+.PHONY: test-mod-shaders
+test-mod-shaders:
+	@mkdir -p $(O)/settings-test
+	$(CC) -O2 -Wall -Iruntime tests/test_mod_shaders.c runtime/nvn/vulkan/mod_shaders.c runtime/log.c -o $(O)/settings-test/test-mod-shaders$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-mod-shaders$(if $(filter windows,$(PLATFORM)),.exe) tests/mod-shaders
+
 
 # Host-only test of the cheats folder being read again: no game dump or generated code required.
 .PHONY: test-cheats

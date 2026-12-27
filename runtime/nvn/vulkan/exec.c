@@ -25,6 +25,7 @@
 
 #include "../../kernel.h"
 #include "../../hud_touch.h"
+#include "mod_shaders.h"
 #include "hud_layout.h"
 #include "framegen.h"
 
@@ -2930,6 +2931,71 @@ static void save_glsl(const char *src, uint64_t addr, const char *suffix) {
 
 #define FXAA_FS_HASH 0x8530ded68f4407dfull  // the game's FXAA fragment shader
 static uint64_t prog_fs_hash(Prog *p);
+static uint64_t code_hash(uint64_t addr, uint64_t cmax, int stage);
+
+static const char *shader_stage_name(int stage) {
+    return stage == STAGE_VERTEX ? "vert" : stage == STAGE_FRAGMENT ? "frag" : "comp";
+}
+
+static void save_mod_shader_id(const char *src, uint64_t id, int stage, const char *variant) {
+    if (!id || !getenv("MHGU_SAVE_GLSL")) return;
+    char path[128];
+    snprintf(path, sizeof path, "build/glsl/%016llx.%s.%s.glsl",
+             (unsigned long long)id, shader_stage_name(stage), variant);
+    FILE *file = fopen(path, "w");
+    if (file) {
+        fputs(src, file);
+        fclose(file);
+    }
+}
+
+static bool shader_bindings_compatible(const uint32_t *stock, size_t stock_words,
+                                       const uint32_t *edited, size_t edited_words) {
+    VkBindingInfo expected[MAX_BIND], actual[MAX_BIND];
+    int expected_count = vk_reflect(stock, stock_words, expected, MAX_BIND);
+    int actual_count = vk_reflect(edited, edited_words, actual, MAX_BIND);
+    if (expected_count == MAX_BIND || actual_count == MAX_BIND) return false;
+    for (int i = 0; i < actual_count; i++) {
+        for (int j = 0; j < i; j++)
+            if (actual[i].set == actual[j].set && actual[i].binding == actual[j].binding) return false;
+        int j = 0;
+        while (j < expected_count && (actual[i].set != expected[j].set ||
+               actual[i].binding != expected[j].binding || actual[i].type != expected[j].type)) ++j;
+        if (j == expected_count) return false;
+    }
+    return true;
+}
+
+static char *wrap_render_fragment(const char *source, unsigned hdr) {
+    return hdr ? vk_hdr_wrap_fs(source, hdr) : vk_hdr_guard_fs(source);
+}
+
+static uint32_t *compile_modded_shader(const char *stock, int stage, unsigned hdr, uint64_t id,
+                                       const char *label, size_t *words, bool *applied) {
+    char *wrapped = stage == STAGE_FRAGMENT ? wrap_render_fragment(stock, hdr) : NULL;
+    uint32_t *base = vk_glsl_to_spirv(wrapped ? wrapped : stock, stage, label, words);
+    free(wrapped);
+    const RmShader *edit = id ? rm_shader_find(stage, id) : NULL;
+    if (!edit || !base) return base;
+    char *source = rm_shader_wrap(stock, edit);
+    char *hdr_source = source && stage == STAGE_FRAGMENT ? wrap_render_fragment(source, hdr) : NULL;
+    size_t edited_words = 0;
+    uint32_t *recompiled = source ?
+        vk_glsl_to_spirv(hdr_source ? hdr_source : source, stage, edit->owner, &edited_words) : NULL;
+    free(hdr_source);
+    free(source);
+    bool accepted = recompiled && shader_bindings_compatible(base, *words, recompiled, edited_words);
+    LOG("[shader-mod] %s %016llx.%s %s\n", edit->owner, (unsigned long long)id,
+        shader_stage_name(stage), accepted ? "applied" : "rejected, using stock stage");
+    if (!accepted) {
+        free(recompiled);
+        return base;
+    }
+    free(base);
+    *words = edited_words;
+    *applied = true;
+    return recompiled;
+}
 
 // Native render/shader interface: hash the guest shader code (stable key for mods) and let registered mod callbacks
 // transform the translated GLSL before compilation. On success the ShaderInfo owns the new NUL-terminated buffer.
@@ -2958,16 +3024,16 @@ static void compile_program(void *arg) {
     shader_transform(p->vi, p->code[0], p->cmax[0], RM_SHADER_VERTEX);
     shader_transform(p->fi, p->code[1], p->cmax[1], RM_SHADER_FRAGMENT);
     size_t nv = 0, nf = 0;
-    uint32_t *sv = vk_glsl_to_spirv(p->vi->msl, STAGE_VERTEX, "vs", &nv);
+    bool vertex_edit = false, fragment_edit = false;
+    uint32_t *sv = compile_modded_shader(p->vi->msl, STAGE_VERTEX, 0, p->chash[0], "vs", &nv, &vertex_edit);
     const char *fsrc = p->fi->msl;
     // The game's FXAA: hand-written, as the translation is slow (shaders.c "fxaa.frag.game"). Here and not at the
     // translation, so that it also reaches the sources kept in programs.src by earlier versions.
     if (prog_fs_hash(p) == FXAA_FS_HASH && !p->fkey.alpha_func && !p->fkey.alpha_coverage && !p->fkey.rt_kind[0] &&
         (p->fkey.vs_out_mask & 2))
         fsrc = vk_builtin_source("fxaa.frag.game");
-    char *hdr_src = p->fkey.hdr ? vk_hdr_wrap_fs(fsrc, p->fkey.hdr) : vk_hdr_guard_fs(fsrc);  // (HDR: main() wrapped, hdr.c)
-    if (hdr_src) fsrc = hdr_src;
     char *over = NULL;
+    bool debug_edit = false;
     if (getenv("MHGU_GLSL_OVERRIDE")) {  // (debug) glsl_override/<code address>_fs.glsl replaces the translated shader
         char path[96];
         snprintf(path, sizeof path, "glsl_override/%llx_fs.glsl", (unsigned long long)p->code[1]);
@@ -2977,17 +3043,19 @@ static void compile_program(void *arg) {
             long n = ftell(f);
             fseek(f, 0, SEEK_SET);
             over = calloc(1, (size_t)n + 1);
-            if (fread(over, 1, (size_t)n, f) == (size_t)n) fsrc = over;
+            if (over && fread(over, 1, (size_t)n, f) == (size_t)n) { fsrc = over; debug_edit = true; }
             fclose(f);
             LOG("[shader] using %s\n", path);
         }
     }
-    uint32_t *sf = sv ? vk_glsl_to_spirv(fsrc, STAGE_FRAGMENT, p->fkey.hdr ? "fs_hdr" : "fs", &nf) : NULL;
+    uint32_t *sf = !sv ? NULL : debug_edit
+        ? vk_glsl_to_spirv(fsrc, STAGE_FRAGMENT, "fs_debug", &nf)
+        : compile_modded_shader(fsrc, STAGE_FRAGMENT, p->fkey.hdr, p->chash[1],
+                                p->fkey.hdr ? "fs_hdr" : "fs", &nf, &fragment_edit);
     if (p->fkey.hdr)
-        LOG("[hdr] HDR variant of pass %d (fragment program %016llx): %s%s\n", p->fkey.hdr, (unsigned long long)prog_fs_hash(p),
-            sf ? "built" : "FAILED to compile", hdr_src ? "" : " (not wrapped)");
+        LOG("[hdr] HDR variant of pass %d (fragment program %016llx): %s\n", p->fkey.hdr,
+            (unsigned long long)prog_fs_hash(p), sf ? "built" : "FAILED to compile");
     free(over);
-    free(hdr_src);
     if (!sv || !sf) { free(sv); free(sf); set_state(&p->state, 2, p->t_req); prewarm_pipelines(p); return; }
     p->nbinds = vk_reflect(sv, nv, p->binds, MAX_BIND);
     p->nbinds += vk_reflect(sf, nf, p->binds + p->nbinds, MAX_BIND - p->nbinds);
@@ -2996,7 +3064,7 @@ static void compile_program(void *arg) {
     free(sv);
     free(sf);
     p->layout = make_layout(p, 2, VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT);
-    if (g_fsr_objvel) p->fsrcap = vk_fsr_capprog_new(p->vi->msl);  // (FSR: its vertex shader's source, for the capture)
+    if (g_fsr_objvel && !vertex_edit) p->fsrcap = vk_fsr_capprog_new(p->vi->msl);  // (FSR: its vertex shader's source, for the capture)
     free(p->vi->msl);  // (not needed any more: the source of every program ever seen would add up)
     free(p->fi->msl);
     p->vi->msl = p->fi->msl = NULL;
@@ -3041,6 +3109,10 @@ static bool translate_core(Prog *p, bool quiet) {
     if (p->fkey.alpha_func)  // (alpha-test variants)
         snprintf(fsuf, sizeof fsuf, "fs_at%d%s", p->fkey.alpha_func, p->fkey.alpha_coverage ? "c" : "");
     save_glsl(p->fi->msl, p->code[1], fsuf);
+    if (getenv("MHGU_SAVE_GLSL")) {
+        save_mod_shader_id(p->vi->msl, p->chash[0], STAGE_VERTEX, "stock");
+        save_mod_shader_id(p->fi->msl, p->chash[1], STAGE_FRAGMENT, fsuf);
+    }
     progcache_store(p);
     return true;
 }
@@ -3455,7 +3527,7 @@ static Prog *get_program(NvnProgram *np, ShaderKey *vkey, ShaderKey *fkey) {
     for (int i = 0; i < 2; i++) {
         code[i] = np->stages[i].code_addr;
         cmax[i] = np->stages[i].const_offset ? np->stages[i].const_offset : 0x10000;
-        if (progcache_on) chash[i] = code_hash(code[i], cmax[i], i);
+        if (progcache_on || rm_shader_enabled() || getenv("MHGU_SAVE_GLSL")) chash[i] = code_hash(code[i], cmax[i], i);
     }
     Prog *p = NULL;
     if (progcache_on) {
@@ -4727,7 +4799,8 @@ typedef struct { Prog p; ShaderInfo *si; VkPipeline pipe; uint32_t local[3]; } C
 static void build_compute(void *arg) {
     CsProg *cp = arg;
     size_t n = 0;
-    uint32_t *spv = vk_glsl_to_spirv(cp->si->msl, STAGE_COMPUTE, "cs", &n);
+    bool applied = false;
+    uint32_t *spv = compile_modded_shader(cp->si->msl, STAGE_COMPUTE, 0, cp->p.chash[0], "cs", &n, &applied);
     if (!spv) { set_state(&cp->p.state, 2, 0); return; }
     cp->p.nbinds = vk_reflect(spv, n, cp->p.binds, MAX_BIND);
     VkShaderModule m = vk_module(spv, n);
@@ -4775,6 +4848,11 @@ static CsProg *compute_program(NvnProgram *np) {
     }
     shader_transform(cp->si, s5->code_addr, s5->const_offset ? s5->const_offset : 0x10000, RM_SHADER_COMPUTE);
     save_glsl(cp->si->msl, s5->code_addr, "cs");
+    if (rm_shader_enabled() || getenv("MHGU_SAVE_GLSL")) {
+        uint64_t size = s5->const_offset ? s5->const_offset : 0x10000;
+        cp->p.chash[0] = code_hash(s5->code_addr, size, STAGE_COMPUTE);
+        save_mod_shader_id(cp->si->msl, cp->p.chash[0], STAGE_COMPUTE, "stock");
+    }
     run_job(build_compute, cp);
     return cp;
 }
@@ -5439,6 +5517,9 @@ static void draw(CmdRec *r, bool indexed) {
         int n = snprintf(dump_draw_info, sizeof dump_draw_info, "vs %llx fs %llx vp %.0f,%.0f %.0fx%.0f tex:",
                          (unsigned long long)st.program->stages[0].code_addr, (unsigned long long)st.program->stages[1].code_addr,
                          vp[0], vp[1], vp[2], vp[3]);
+        n += snprintf(dump_draw_info + n, sizeof dump_draw_info - n, " shader-id %016llx/%016llx",
+                      (unsigned long long)(pr->chash[0] ? pr->chash[0] : code_hash(pr->code[0], pr->cmax[0], STAGE_VERTEX)),
+                      (unsigned long long)(pr->chash[1] ? pr->chash[1] : code_hash(pr->code[1], pr->cmax[1], STAGE_FRAGMENT)));
         for (int i = 0; i < pr->fi->ntex && n < 3600; i++) {
             NvnTexture *tx = shader_texture_object(1, &pr->fi->tex[i]);
             n += snprintf(dump_draw_info + n, sizeof dump_draw_info - n, " [%d:%s%ux%u f%#x lv%u @%p]", i,
