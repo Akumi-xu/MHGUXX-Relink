@@ -295,25 +295,27 @@ def build_arena_quests(
                 if data[214:219] != bytes((61, 0, 0, 0, 0)):
                     raise ValueError(f"unexpected Shagaru quest icons {source}")
                 data[214] = 0  # Extended icon code is declared in the quest manifest.
-                if quest.break_slot is None:
-                    data[40:46] = ex[40:46]
-                else:
-                    # 3ABF44 decodes EXT type 8 through 162A760 into
-                    # 0x20C before 3A6F54 checks the part-break bit.
-                    struct.pack_into("<BBHH", data, 40, 0, 8, species, quest.break_slot)
                 if quest.supplies:
                     data[88:100] = quest.supplies.triggers
                 if quest.payout is not None:
                     pay = quest.payout
                     struct.pack_into("<I", data, 49, pay.fee)
-                    # Academy points are GU-specific. Keep the template's ratio,
-                    # and never award subquest points to a quest without one.
+                    # Academy points are GU-specific. Keep the template's ratio.
                     base_z, _, points = struct.unpack_from("<III", data, 57)
                     if not base_z:
                         raise ValueError("invalid base payout")
                     struct.pack_into("<III", data, 57, pay.main_z, pay.sub_z, int(round(points * pay.main_z / base_z, -1)))
                     struct.pack_into("<I", data, 73, pay.sub_z // 10)
                     struct.pack_into("<II", data, 77, pay.main_hrp, pay.sub_hrp)
+                if quest.break_slot is None:
+                    data[40:46] = ex[40:46]
+                    # The Sanctuary templates pay subquest zenny, Academy points and HRP.
+                    for offset in (61, 73, 81):
+                        struct.pack_into("<I", data, offset, 0)
+                else:
+                    # 3ABF44 decodes EXT type 8 through 162A760 into
+                    # 0x20C before 3A6F54 checks the part-break bit.
+                    struct.pack_into("<BBHH", data, 40, 0, 8, species, quest.break_slot)
                 data[105] = quest.hp_rank
                 if quest.stat_ranks is not None:
                     data[106:108] = bytes(quest.stat_ranks)

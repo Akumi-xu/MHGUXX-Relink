@@ -21,17 +21,26 @@ def sprite(side, rgba):
     return struct.pack("<4s5I", b"TEX\0", 0x200080a0, side << 19 | side << 6 | 1, 0x10701, len(data), 0) + data
 
 
-def icon_sheet(archive):
+def icon_entry(archive):
     texture = r"lyt\common\texture\cmn_micon_BM_MQ_NOMIP"
-    entries = [unpack for name, kind, _, _, unpack in members(archive, expected_version=19)
+    entries = [(i, name, unpack) for i, (name, kind, _, _, unpack) in enumerate(members(archive, expected_version=19))
                if name in (texture, "eng\\" + texture) and kind == 0x241f5deb]
     if len(entries) != 1:
         raise ValueError("missing or ambiguous MH4G/MH4U icon sheet")
-    tex = entries[0]()
+    return entries[0]
+
+
+def icon_sheet(archive):
+    _, _, unpack = icon_entry(archive)
+    tex = unpack()
     if (len(tex) != 20 + 512*512*2 or struct.unpack_from("<4s4I", tex) !=
             (b"TEX\0", 0x200000a5, 0x10008001, 0x10101, 0)):
         raise ValueError("expected a 512x512 RGBA4444 cmn_micon")
     return tex[20:]
+
+
+def _f32(value):
+    return struct.unpack("<f", struct.pack("<f", value))[0]
 
 
 def mh4u_icon(sheet, col, row):
@@ -60,7 +69,11 @@ def mh4u_icon(sheet, col, row):
             if total > 2048:
                 off = 4 * (y*128 + x)
                 for c in range(3):
-                    rgba[off+c] = (sum(w*p[c] for w, p in zip(alpha, points)) + total//2) // total
+                    # Match the Rust converter's vertical f32 blend before unpremultiplying.
+                    top = alpha[0]*points[0][c] + alpha[1]*points[1][c]
+                    bot = alpha[2]*points[2][c] + alpha[3]*points[3][c]
+                    value = _f32(_f32(top) + _f32(bot))
+                    rgba[off+c] = int(_f32(value / total) + 0.5)
                 rgba[off+3] = (total + 2048) // 4096
     return sprite(128, rgba)
 

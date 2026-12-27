@@ -8,10 +8,11 @@ import tempfile
 import tomllib
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 import zlib
 
 from gu_ports import populate, ports
-from tools import frontier_quest as quest, port_textures as art
+from tools import frontier_quest as quest, mh4u_data, port_textures as art
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ports.ROOT.parent))
@@ -240,6 +241,74 @@ class TestPorts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'invalid Frontier PAC'):
             art.png(struct.pack('<3I', 1, 12, 40), 0, (128,128))
 
+    def test_mh4g_tools(self):
+        gu = self.root/'nativeNX'
+        gu.mkdir()
+        opts = dict(mh4u_dat=self.root, gu_native=gu, mh4u_tools=self.root)
+        for wrong in (dict(data_only=True), dict(plugins=self.root), dict(gu_native=None)):
+            with self.assertRaisesRegex(ValueError, '--mh4u-tools'):
+                ports.export(['mh4u-maps'], self.out, **(opts | wrong))
+        with self.assertRaisesRegex(ValueError, 'mh4u-stage-port'):
+            ports.export(['mh4u-maps'], self.out, **opts)
+        with self.assertRaisesRegex(ValueError, 'invalid MH4G path'):
+            mh4u_data._read(self.root, 'data/../other.arc')
+        for tag in ('m08', 'm08a00', 'm08a01'):
+            quest.emit(self.root, f'data/{tag}.arc', tag.encode())
+        for area in (0, 1):
+            quest.emit(self.root, f'sound/bgm/str_map/m08/wav/m08_a0{area}d.mca', b'wave')
+        with patch.object(ports, 'tool', return_value=self.root/'stage'), patch.object(ports.subprocess, 'run') as run:
+            def convert(args, cwd, check):
+                self.assertTrue(check)
+                self.assertEqual(args[-2:], ['--map-id', '60'])
+                self.assertEqual((cwd/'dat/eng/data/m08a01_map.arc').read_bytes(), b'm08a01')
+                self.assertEqual((cwd/'dat/loc/data/m08a00.arc').read_bytes(), b'm08a00')
+                self.assertEqual((cwd/'dat/sound/bgm/str_map/m08/wav/m08_a01d.mca').read_bytes(), b'wave')
+                # A zero exit status with incomplete output must not publish a mod.
+                quest.emit(cwd/'nativeNX', 'arc/stage/m60d/m60d.arc', b'stage')
+            run.side_effect = convert
+            with self.assertRaisesRegex(ValueError, 'output'):
+                ports.export(['mh4u-maps'], self.out, **opts)
+        self.assertFalse(self.out.exists())
+        self.assertFalse(list(gu.iterdir()))
+
+    def test_mh4g_actor_outputs(self):
+        profile = {'actors': {'body': {'tag': 'em096_00'}}}
+        files = {f'enemy/hagi/hagi_s{i}_em096_00.psb': bytes([i]) for i in range(5)}
+        rows = [(k[:-4].replace('/', '\\'), 0x33A84E14, data) for k, data in files.items()]
+        cmd = b'EMC\0test'
+        rows.append((r'enemy\cmd_tbl\em096_00_cmdtbl', 0x3AABBA02, cmd))
+        quest.emit(self.root, 'enemy/em096_00/main.emc', cmd)
+        quest.emit(self.root, 'arc/enemy/em096_00.arc', arc(17, rows))
+        self.assertIn('enemy/em096_00/main.emc', list(mh4u_data._outputs(profile, self.root, files)))
+        files['enemy/hagi/hagi_s4_em096_00.psb'] = b'wrong'
+        with self.assertRaisesRegex(ValueError, 'carving'):
+            list(mh4u_data._outputs(profile, self.root, files))
+
+    def test_frontier_hunter_only(self):
+        name = 'gunlance-extreme'
+        options = dict(frontier_dat=self.root, frontier_motions=self.root)
+        with self.assertRaisesRegex(ValueError, '--data-only'):
+            ports.export([name], self.out, **options)
+        lmt = struct.pack('<4sHHI', b'LMT\0', 67, 1, 12) + bytes(64)
+        rows = [(rf'player\mot\frontier_gl\{key}', 0x76820D81, lmt) for key in (0, 2, 4, 'reload')]
+        with patch.object(ports, 'tool', return_value=self.root/'converter'), patch.object(ports.subprocess, 'check_output') as convert:
+            for invalid in (rows[:-1], rows + rows[:1], rows[:-1]+[(*rows[-1][:2], lmt[:8]+bytes(68))]):
+                convert.return_value = arc(17, invalid)
+                with self.assertRaisesRegex(ValueError, 'hunter motion'):
+                    ports.export([name], self.out, data_only=True, **options)
+                self.assertFalse(self.out.exists())
+            convert.return_value = arc(17, rows)
+            ports.export([name], self.out, data_only=True, **options)
+        self.assertEqual((self.out/'converter'/name/'motions.arc').read_bytes(), arc(17, rows))
+        self.assertFalse((self.out/'runtime_mods').exists())
+
+    def test_icon_rounding(self):
+        # At (4, 3) the red channel is 153.5 in exact arithmetic, just below it in f32.
+        sheet = bytearray(512*512*2)
+        struct.pack_into('<4H', sheet, 0, 0x100a, 0x6005, 0xc00e, 0xb00f)
+        off = 24 + 64 + 32 + 16
+        self.assertEqual(art.mh4u_icon(sheet, 0, 0)[off:off+4], bytes((153, 0, 0, 176)))
+
     def test_frontier_dat(self):
         try:
             from PIL import Image
@@ -286,6 +355,8 @@ class TestPorts(unittest.TestCase):
             ext = bytearray(384)
             struct.pack_into('<fI4xI', ext, 0, 203.0, 1, source)
             ext[20], ext[32], ext[100], ext[214] = 16, 72, 72, 61
+            struct.pack_into('<BBHH', ext, 40, 0, 8, 72, 2)
+            struct.pack_into('<7I', ext, 57, 11100, 1200, 1110, 0, 120, 560, 60)
             for i, lang in enumerate(ports.PORTS[name]['titles']):
                 struct.pack_into('<16s', ext, 224+i*16, f'{source:07d}_{lang}'.encode())
             links = bytearray(268)
@@ -301,7 +372,10 @@ class TestPorts(unittest.TestCase):
         for f in files:
             data = {n: unpack() for n, _, _, _, unpack in quest.members(f.read_bytes())}
             self.assertEqual(struct.unpack_from('<3f',data['b_m19em111_00'],20), (-1989,193,2579))
-            self.assertEqual(data[f.stem[1:]][20], 19)
+            ext = data[f.stem[1:]]
+            self.assertEqual(ext[20], 19)
+            self.assertEqual(ext[40:46], bytes(6))
+            self.assertEqual(struct.unpack_from('<7I', ext, 57), (11100, 0, 1110, 0, 0, 560, 0))
         with self.assertRaises(ValueError):
             quest.emit(self.root, '../external', b'')
 

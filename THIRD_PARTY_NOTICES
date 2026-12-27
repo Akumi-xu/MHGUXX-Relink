@@ -56,7 +56,8 @@ below.
   updates through 0f76432b9c780df37a0de1ccea74eff04a1abcae): adapted GU bindings, service ABI, equipment, menus,
   content scanners, monster, combat and save runtime, a subset of crates/mhgu-monster-dsl, mhfz-sdk,
   mhxr-sdk, mhgu-utilities-api, plugin controllers and manuals (runtime/gu/src/ports), offline replay tests,
-  registration manifests, examples, validation, quest and texture conversion code (sdk/runtime-mod/converters).
+  registration manifests, examples, validation, quest and texture conversion code, plus the offline
+  4G and Frontier hunter motion tool adaptations (sdk/runtime-mod/converters).
   MIT License, Copyright (c) 2026 super-wzk and mhgu-mods contributors; accel-axe: Copyright (c) 2026
   knivesphere (Bilibili). See runtime/gu/LICENSE-MIT, sdk/runtime-mod/converters/LICENSE,
   sdk/runtime-mod/converters/plugins/accel-axe/LICENSE and below. Game assets are not covered.

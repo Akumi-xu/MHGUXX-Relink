@@ -2,15 +2,17 @@
 """Convert mhgu-mods registration sources and local converter output, without running plugins."""
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import zlib
 
 from tools.dalamadur import prepare_quests
-from tools.frontier_quest import OBJECTIVES, ArenaQuest, Payout, build_arena_quests, read_archive, reward_table
-from tools.mh4u_data import read_data
+from tools.frontier_quest import OBJECTIVES, ArenaQuest, Payout, build_arena_quests, members, read_archive, reward_table
+from tools.mh4u_data import build_assets, read_data
 from tools.port_textures import convert_art, icon_sheet
 from tools.monster_port import actors, reward_manifest
 from tools.weapon_ids import check_weapons, weapon_sources
@@ -71,6 +73,36 @@ def directory(folder):
     if not folder.is_dir() or folder.is_symlink() or folder.absolute() != folder.resolve():
         raise ValueError(f"not a regular input directory: {folder}")
     return folder.resolve()
+
+
+def tool(folder, name):
+    exe = folder / (name + (".exe" if os.name == "nt" else ""))
+    if not exe.is_file() or exe.is_symlink() or exe.resolve() != exe or not os.access(exe, os.X_OK):
+        raise ValueError(f"missing or invalid local converter: {exe}")
+    return exe
+
+
+def hunter_motions(exe, dat, name):
+    data = subprocess.check_output([exe, dat, name])
+    bank = PORTS[name]["motion_bank"]
+    groups = ["0", "2", "4"] + (["reload"] if name == "gunlance-extreme" else [])
+    expected = {rf"player\mot\{bank}\{group}" for group in groups}
+    for path, kind, _, _, unpack in members(data):
+        if path not in expected or kind != 0x76820D81:
+            raise ValueError(f"unexpected hunter motion: {path}")
+        expected.remove(path)
+        lmt = unpack()
+        magic, version, count = struct.unpack_from("<4sHH", lmt)
+        if (magic, version) != (b"LMT\0", 67) or not 0 < count <= 256:
+            raise ValueError(f"invalid hunter motion list: {path}")
+        slots = struct.unpack_from(f"<{count}I", lmt, 8)
+        if name == "long-sword-extreme" and path.endswith("\\4") and (count != 189 or not slots[51]):
+            raise ValueError("missing long sword instant slash")
+        if not any(slots) or any(off and not 8 + 4*count <= off <= len(lmt) - 64 for off in slots):
+            raise ValueError(f"invalid hunter motion slots: {path}")
+    if expected:
+        raise ValueError(f"missing hunter motions: {sorted(expected)}")
+    return data
 
 
 def tables(folder):
@@ -314,7 +346,7 @@ def write_mod(base, name, batch, dependency):
 
 
 def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_quests=None, gu_native=None,
-           mh4u_dat=None, frontier_dat=None):
+           mh4u_dat=None, frontier_dat=None, mh4u_tools=None, frontier_motions=None):
     if not names and not table_dir or table_dir and names:
         raise ValueError("select ports or --tables, not both")
     if names == ["all"]:
@@ -323,6 +355,12 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
         raise ValueError("unknown or duplicate port; see --list")
     if output.exists() or output.is_symlink():
         raise ValueError(f"output already exists: {output}")
+    if mh4u_tools:
+        if (data_only or plugins or not mh4u_dat or not gu_native or gu_native.name != "nativeNX"
+                or not names or set(names) - {"mh4u-maps", "em090-dalamadur"}):
+            raise ValueError("--mh4u-tools requires mh4u-maps or em090-dalamadur, --mh4u-dat and "
+                             "--gu-native .../nativeNX, without --data-only or --plugins")
+        mh4u_tools = directory(mh4u_tools)
     if plugins:
         plugins = directory(plugins)
     if mh4u_quests:
@@ -331,20 +369,26 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
         mh4u_quests = read_archive(mh4u_quests.absolute(), 128)
     sheet = None
     if mh4u_dat:
-        if not any("icon_tiles" in PORTS[name] for name in names):
-            raise ValueError("--mh4u-dat requires a MH4G/MH4U monster port")
-        root = mh4u_dat.absolute()
-        sheet = icon_sheet(read_data(root, "core_common.arc"))
+        mh4u_dat = mh4u_dat.absolute()
+        if any("icon_tiles" in PORTS[name] for name in names):
+            sheet = icon_sheet(read_data(mh4u_dat, "core_common.arc"))
+        elif not mh4u_tools:
+            raise ValueError("--mh4u-dat requires a MH4G/MH4U monster port or --mh4u-tools")
         if "em090-dalamadur" in names and mh4u_quests is None:
-            mh4u_quests = read_data(root, "quest01.arc")
+            mh4u_quests = read_data(mh4u_dat, "quest01.arc")
+    if frontier_motions:
+        if not data_only or not frontier_dat or not any("motion_bank" in PORTS[n] for n in names):
+            raise ValueError("--frontier-motions requires --data-only, --frontier-dat and a Frontier weapon port")
+        frontier_motions = tool(directory(frontier_motions), "frontier-motions")
     if frontier_dat:
-        if not any("weapon_tile" in PORTS[n] or "map_txb_index" in PORTS[n] or
-                   PORTS[n].get("converter") == "mhfz-monster-port" for n in names):
+        if not frontier_motions and not any(
+                "weapon_tile" in PORTS[n] or "map_txb_index" in PORTS[n]
+                or PORTS[n].get("converter") == "mhfz-monster-port" for n in names):
             raise ValueError("--frontier-dat requires a Frontier icon or map port")
         frontier_dat = directory(frontier_dat)
     if gu_native:
-        if not any(name.startswith("em") for name in names):
-            raise ValueError("--gu-native requires a monster port")
+        if not mh4u_tools and not any(name.startswith("em") for name in names):
+            raise ValueError("--gu-native requires a monster port or --mh4u-tools")
         gu_native = directory(gu_native)
     deps = {name: MAPS.get(PORTS[name].get("map")) for name in names if name.startswith("em")}
     names = list(dict.fromkeys([dep for dep in deps.values() if dep] + names))
@@ -354,7 +398,7 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
     missing, features = [], []
     output.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
-        stage = Path(tmp) / "out"
+        stage = Path(tmp).resolve() / "out"
         for name in names or ["tables"]:
             info = PORTS.get(name, {})
             base = stage / "runtime_mods" / f"gu-{name}"
@@ -363,8 +407,14 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
                 name, mh4u_quests, gu_native, dest, sheet=sheet, frontier_dat=frontier_dat, data_only=data_only)
             if data_only:
                 files["content.json"] = encode(batch)
+                if frontier_motions and "motion_bank" in info:
+                    files["motions.arc"] = hunter_motions(frontier_motions, frontier_dat, name)
             else:
                 write_mod(base, name, batch, deps.get(name))
+                if mh4u_tools:
+                    plugins = stage.parent / "plugins"
+                    exe = tool(mh4u_tools, "mh4u-stage-port" if name == "mh4u-maps" else "dalamadur-assets")
+                    build_assets(exe, mh4u_dat, gu_native, PLUGINS / name, plugins / name, dest, files)
                 if "build" in info:
                     features.append(name)
                 for file in info.get("build", info.get("romfs", [])):
@@ -398,7 +448,9 @@ def main():
     parser.add_argument("--gu-native", type=Path, help="build quest ARCs from local GU 1.4.0 nativeNX templates")
     parser.add_argument("--mh4u-quests", type=Path, help="MH4G/MH4U quest01.arc for the three Dalamadur missions")
     parser.add_argument("--mh4u-dat", type=Path, help="extracted MH4U/MH4G RomFS or plain MH4G CCI: quests and icons")
+    parser.add_argument("--mh4u-tools", type=Path, help="trusted local mh4u-stage-port and dalamadur-assets directory for MH4G")
     parser.add_argument("--frontier-dat", type=Path, help="local Frontier dat directory: icons and map bounds (Pillow)")
+    parser.add_argument("--frontier-motions", type=Path, help="trusted local frontier-motions directory (hunter-only, --data-only)")
     parser.add_argument("--tables", type=Path, help="convert one nativeNX/table tree instead of named ports")
     parser.add_argument("--out", type=Path, help="new output directory; never overwrite")
     parser.add_argument("--data-only", action="store_true", help="emit converter data only, not installable mods")
@@ -412,13 +464,14 @@ def main():
         parser.error("--out is required")
     try:
         features = export(args.ports, args.out, args.plugins, args.data_only, args.tables, args.mh4u_quests,
-                          args.gu_native, args.mh4u_dat, args.frontier_dat)
-    except (KeyError, OSError, TypeError, ValueError, AttributeError, IndexError, StopIteration, struct.error, zlib.error) as e:
+                          args.gu_native, args.mh4u_dat, args.frontier_dat, args.mh4u_tools, args.frontier_motions)
+    except (KeyError, OSError, TypeError, ValueError, AttributeError, IndexError, StopIteration,
+            struct.error, zlib.error, subprocess.CalledProcessError) as e:
         parser.error(str(e))
     if features:
         print(f'RELINK_GU_ASSETS={(args.out.resolve() / "plugins").as_posix()}')
         print('GU_CARGO_FLAGS="--features ' + ','.join(features) + '"')
-    if not args.data_only:
+    if not args.data_only and not args.mh4u_tools:
         print("Provide matching local RomFS resources separately; do not load duplicate NRO or table rows.")
 
 

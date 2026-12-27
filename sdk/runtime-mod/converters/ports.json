@@ -12,6 +12,7 @@
   },
   "dual-blades-extreme": {
     "converter": "mhfz-weapon-port",
+    "motion_bank": "frontier_db",
     "style": 11,
     "build": [
       "dual_blades.fdba",
@@ -364,6 +365,7 @@
   },
   "great-sword-extreme": {
     "converter": "mhfz-weapon-port",
+    "motion_bank": "frontier_gs",
     "style": 10,
     "build": [
       "effects/motion_fx.bin",
@@ -374,6 +376,7 @@
   },
   "gunlance-extreme": {
     "converter": "mhfz-weapon-port",
+    "motion_bank": "frontier_gl",
     "style": 15,
     "build": [
       "effects/motion_fx.bin",
@@ -387,6 +390,7 @@
   },
   "long-sword-extreme": {
     "converter": "mhfz-weapon-port",
+    "motion_bank": "frontier_ls",
     "style": 12,
     "build": [
       "effects/motion_fx.bin",
@@ -398,6 +402,7 @@
   },
   "magnet-spike": {
     "converter": "mhfz-weapon-port",
+    "motion_bank": "frontier_ms",
     "style": 16,
     "icon": 255,
     "romfs": [
@@ -456,6 +461,7 @@
   "mhgu-utilities": {},
   "switch-axe-extreme": {
     "converter": "mhfz-weapon-port",
+    "motion_bank": "frontier_sa",
     "style": 13,
     "build": [
       "effects/motion_fx.bin",
@@ -467,6 +473,7 @@
   },
   "sword-shield-extreme": {
     "converter": "mhfz-weapon-port",
+    "motion_bank": "frontier_sns",
     "style": 14,
     "build": [
       "effects/motion_fx.bin",
@@ -492,6 +499,7 @@
   },
   "tonfa": {
     "converter": "mhfz-weapon-port",
+    "motion_bank": "frontier_tf",
     "style": 17,
     "icon": 254,
     "romfs": [
