@@ -5187,6 +5187,13 @@ void runtime_mods_init(const char *port_version) {
         rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");
 }
 
+void runtime_mods_visit_loaded(void (*visit)(const char *, const char *)) {
+    for (int i = 0; i < H->nmods; ++i) {
+        const RmMod *m = H->mods[i];
+        if (m->active && !m->failed && !m->rollback_done) visit(m->id, m->dir);
+    }
+}
+
 void runtime_mods_shutdown(void) {
     if (!H->initialized) return;
     for (int i = 0; i < H->nmods; i++) {

@@ -12,6 +12,7 @@
 #include "hle.h"
 #include "hle/itembar.h"
 #include "hle/mousecam.h"
+#include "nvn/vulkan/mod_shaders.h"
 #include "kernel.h"
 #include "mods.h"
 #include "runtime_mod.h"
@@ -134,6 +135,7 @@ static void boot(const char *root) {
     { void sampler_init(void); sampler_init(); }  // (debug, Windows, MHGU_SAMPLE: runtime/sampler.c)
     runtime_mods_init(MHGU_VERSION);
     forge_finish_staging();  // freeze the module table before guest threads start
+    runtime_mods_visit_loaded(rm_shader_load);
 
     uint32_t stack_size = 0x100000;
     int prio = 44;
