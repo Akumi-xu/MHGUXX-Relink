@@ -1,8 +1,19 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（0.27.0-preview）：`make ci` **1291 checks** 双后端 + audio-pack 57 + docs-links **89/0** + hit-settle-csv 7 + rmod_check 0/0 + test-layering + native-abi v17；`make leak-runtime-mod` **1136/0**；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **41 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183）。
+> 当前 master 基线（0.27.0-preview）：`make ci` **1318 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 0/0 + test-layering + native-abi v17；`make leak-runtime-mod` **1157/0**；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **41 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
+
+## Forge 窄桥（`FORGE-COEXISTENCE.md`；0.27 之后）
+
+**已做**：不做全量 Forge 桥；`rm_native_forge_v1` scoped companions（支持矩阵/限制/安全启动）见 [`FORGE-COEXISTENCE.md`](FORGE-COEXISTENCE.md)。run185 在 Linux 真实游戏验证了 companion `stage`/`DT_INIT init()`/`onLoad/onInit/onUpdate`/`forge_hook_create`（`main+0x67254`）/`stop`，修复标准 Forge 预设 `DT_INIT` 被误拒（原 `-4`）；同名全局插件返回 `-2` 不覆盖；`MHGU_DISABLE_FORGE=1` 安全启动不加载 Forge 插件、companion stage `-4`、正常到城镇。旧 SDK 内容共存见 API §5.3.8 / `runtime/gu/README.md`。
+**仍缺（欢迎 PR/验证）**：
+- `rm_native_forge_v1` 的 **Windows/Android/OHOS 真实游戏复测**（Windows companion 仅 PR #14 作者外部验证；本轮未复跑；Android/OHOS 未测）；按需扩展只读/ImGui 白名单（逐个插件评估，不做全 API）；NVN/TLS/静态 `init_array`/热卸载/回滚仍不支持。
+- F1 **一键安全启动/停用全部 Forge 模组**按钮（当前 `MHGU_DISABLE_FORGE=1` 环境变量 + Forge-Mod 逐项开关）；RM/Forge 同点 hook 冲突提示。
+- 旧 `mhgu-sdk`/`frontier_maps` 内容 → §5.3.8 的迁移清单/脚本（当前手工 + `forge-content-c`/`forge-bridge` 示例）。
+- 标杆 parity：用 RM 重写 2–3 个热门 Forge 插件（任务标记、外观联动、装备 UI），记录功能/帧耗/行数对照（不得提交外部插件源码/资源）。
+- 共享状态 Forge 侧写入适配器（`rm.shared_*` / `forge_snapshot.lua` 已有 RM 侧，Forge 侧仍外部）。
+- 上游 PR #613（126→510 插件/regions 2048）未合并；若合并需更新 `FORGE-COEXISTENCE.md` 上限与测试。
 
 ## 0. 怎么帮忙（PR 约定）
 

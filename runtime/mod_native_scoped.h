@@ -7,6 +7,10 @@ struct RmHostApi;
 typedef int (*RmNativePanelFocusV1)(const struct RmHostApi *, int handle, int focus);
 // Read-only aliases for a scoped plugin's private view of asset names
 // and render IDs. Original game data and other plugins stay untouched.
+// Ranges must be disjoint, 1..64 bytes, inside the guest heap; up to 12 per plugin.
+// asset() accepts exact app:/nativeNX/... or rom:/nativeNX/... guest paths; one binding per guest path.
+// Standard Forge presets with a plain DT_INIT init() are supported; init_array, TLS and NVN entries are rejected.
+// MHGU_DISABLE_FORGE=1 refuses staging (safe start: no Forge plugins and no scoped companions).
 typedef struct { uint32_t address, size; uint8_t data[64]; } RmScopedReadV1;
 #define RM_SCOPE_VIEWS 12
 // Stage only during rmod_init. No guest callbacks run until first tick.

@@ -506,7 +506,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1291 checks、leak 1136/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1318 checks、leak 1157/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -1541,8 +1541,16 @@ Lifecycle (all calls on the game thread; owner-bound handles):
    absent.
 
 Supported subset: frame updates, managed Forge hooks, basic input and logging, read-only asset access, and supported ImGui
-entry points. Unsupported imports, static initialization arrays, TLS and NVN callbacks are rejected. See `RM_SCOPE_*` in
-`runtime/mod_native_scoped.h` (`INVALID`, `DUPLICATE`, `FULL`, `UNSUPPORTED`, `VERSION`, `HOOK`).
+entry points. Unsupported imports, static initialization arrays, TLS and NVN callbacks are rejected. Standard Forge presets
+with a plain `DT_INIT = init()` function are accepted (an aligned DT_INIT inside the module's own text runs once before
+`onLoad` on the first tick); `DT_INIT_ARRAY`/TLS/NVN entries stay rejected. `asset` accepts exact `app:/nativeNX/...` or
+`rom:/nativeNX/...` guest paths and refuses a duplicate binding; `views` ranges must be disjoint (≤12 × 1–64 B in heap).
+`MHGU_DISABLE_FORGE=1` (safe start) skips global Forge `.nro` plugins and refuses companion staging (`UNSUPPORTED`), while
+the Forge menu, RM mods and built-in GU content keep working. See `RM_SCOPE_*` in `runtime/mod_native_scoped.h`
+(`INVALID`, `DUPLICATE`, `FULL`, `UNSUPPORTED`, `VERSION`, `HOOK`). Full support matrix, limits, safe-start rules and
+Forge→RM migration table: [FORGE-COEXISTENCE.md](FORGE-COEXISTENCE.md). Run185 evidence:
+[evidence/p2/run185-forge-narrow-bridge.txt](evidence/p2/run185-forge-narrow-bridge.txt) (Linux real game: stage / DT_INIT +
+onLoad/onInit/onUpdate / `forge_hook_create` main+0x67254 / stop; duplicate `-2`; `MHGU_DISABLE_FORGE=1` refusal `-4`).
 
 ### Review / validation notes (2026-12-24)
 
@@ -1557,7 +1565,8 @@ entry points. Unsupported imports, static initialization arrays, TLS and NVN cal
   HUD rejection + page focus (printing `native page` only on success); `test_native_p4` checks the host focus index after
   drawing the page (no guest-memory pointer bridge). `rm_native_forge_v1` runtime execution is exercised by the Windows tests from the PR author (Hunter Wardrobe /
   Anime Toon / 10 weapon NROs / outfit fixture); Forge companion execution requires trusted guest NROs and is not exercised
-  on Linux in headless tests; Android/multiplayer remain untested. F1 focus UI/Windows GUI behavior inherits the author's
+  on Linux **headless** tests (it is exercised in Linux real-game run185 — `evidence/p2/run185-forge-narrow-bridge.txt`,
+  local ForgeBench/hookbench fixtures); Android/multiplayer remain untested. F1 focus UI/Windows GUI behavior inherits the author's
   Windows validation, not re-captured on Linux. Stale branch commits (arena stats/query interface/old guest_call_ex) were
   dropped in the merge to keep master's typed guest_call_ex and 24 existing exports intact.
 

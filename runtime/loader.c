@@ -431,7 +431,11 @@ uint32_t loader_module_symbol(const Module *m, const char *name) {
 // Scoped modules are never global symbol providers. They can call the
 // subset of Forge for which activation and retirement are well-defined.
 static bool scoped_symbols(const Module *m) {
-    if (m->init || m->init_array_sz || m->tls_size) return false;
+    // Standard Forge presets map DT_INIT to a plain init() function (crt0.s: _init = init); reject only real
+    // initializer arrays and TLS, and require DT_INIT to be an aligned function entry inside this module's text.
+    if (m->init_array_sz || m->tls_size) return false;
+    if (m->init && ((m->init & 3) || m->init < m->base + m->text_off ||
+                    m->init >= m->base + m->text_off + m->text_size)) return false;
     bool entry = false;
     for (uint32_t i = 1; i < m->nsyms; i++) {
         const Elf32Sym *s = sym(m, i);

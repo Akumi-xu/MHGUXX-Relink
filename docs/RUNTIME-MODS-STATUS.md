@@ -723,3 +723,21 @@
   - `SHA256SUMS-0.27.0-preview.txt`；源码 tag 归档由 GitHub 生成。
 - 验证：`make ci` **1291 checks** 双后端 + audio-pack 57 + docs-links **89/0** + hit-settle-csv 7 + rmod_check 0/0 + test-layering + native-abi v17；`make leak-runtime-mod` **1136/0**（valgrind 0 errors/0 leaks）；`make test-gu-content` 通过；`make test-settings-panel` 通过；Linux 冒烟 run184（quest 404 出发 area 4、60fps、无错误）；Windows CI run 52062340925 success；Android 构建/apksigner 通过。
 - 边界：`test-gu-replay` 未跑（需外部 Unicorn/上游夹具/main.elf）；Windows/Android 未真机；OHOS HAP 未附；`generated/gen.id` 遗留仍沿用现有 generated（dist.py 直打包）；内置注册内容/怪物/风格菜单的真实游戏逐屏验证仍待；旧克隆注册路径菜单注入仍缺（详见 HELP-WANTED）。
+
+## Forge 窄桥实机验证与硬化（run185，2026-12-27）
+
+- 文档：新增 [`FORGE-COEXISTENCE.md`](FORGE-COEXISTENCE.md)（不做全量桥的决定；三座窄桥：Forge 原样共存、`rm_native_forge_v1` scoped companions、旧 SDK 内容共存；F1 Forge/Runtime 分列；`MHGU_DISABLE_FORGE=1` 安全启动；Forge→RM 迁移对照；待补全）。
+- 代码：
+  - `runtime/loader.c`：`scoped_symbols` 允许标准 Forge 预设的 **DT_INIT**（须对齐且在自身 text 内）；`init_array_sz`、TLS、`onNvn*` 仍拒绝。
+  - `runtime/forge_scoped.inc`：首次 tick 先调用 `m->init` 再 `onLoad/onInit/onUpdate`；`forge_finish_staging` 输出 `N companion(s) staged`；`stage/asset/views/tick` 失败路径日志；`asset` 支持 `app:/nativeNX/...` 与 `rom:/nativeNX/...` 并拒绝重复 guest 路径；`views` 强制互不重叠；`MHGU_DISABLE_FORGE` 下拒绝 stage（`-4`）。
+  - `runtime/forge.c`：`MHGU_DISABLE_FORGE=1`（`on/true/yes`；`0/off/false/no` 关）跳过全局 Forge `.nro` 插件加载并拒绝 companion stage，保留 Forge 内置菜单/RM/内置 GU 注册；日志 `[forge] MHGU_DISABLE_FORGE=1: ...`。
+  - `runtime/mod_native_scoped.h`：注释补 DT_INIT/asset/views/安全启动。
+- 实机（Linux，`f1934e4d` + 本轮改动；真实存档副本；测试夹具为本地 `.work`，不提交）：
+  - **companion-only**：`stage` `forgebench`/`hookbench` 成功（`staged #1/#2`、`2 companion(s) staged`）；`forgebench` `forge_onInit` 真实运行（`[bench] ... sum=6666686239140`）；`hookbench` 经 scope gate hook `main+0x67254`（`hooked calls=2000000`）；`active #1/#2`、`tick -> 0`、`stopped #1/#2`、`stop -> 0`。
+  - **发现/修复**：首跑 `stage bench=-4 hook=-4`——原 `scoped_symbols` 拒任何 `m->init`，标准预设（`_init = init`）全被拒；现放行对齐 text 内 DT_INIT 并调用。
+  - **全局 + companion**：`mods/ForgeBench/.../forgebench.nro` 全局加载；companion 同名 `stage` 返回 `-2`（`a global Forge plugin with that name is already loaded`）不覆盖；`hookbench` companion 仍正常。
+  - **安全启动**：`MHGU_DISABLE_FORGE=1` → 无 `[forge] plugin`/无 `[bench]`、companion `stage -4`、`Runtime Mods: 1 loaded, 0 failed`，游戏正常到城镇（`quickhunt in town`、59–60 fps）。
+  - 证据：`evidence/p2/run185-forge-narrow-bridge.txt`、`run185-forge-*.log.txt`、`run185-forge-companion.png`。
+- 边界：仅 Linux + 本地测试 NRO；Windows/Android/OHOS companion 未实测；本地 ForgeBench/hookbench/预设/NRO 不提交（`poc/forge-bench` 仅源码；预设来自外部项目）；仍是窄桥，无全量 Forge 兼容、无热卸载/回滚。
+- 附带修复：上游同步合并后 `ja/fr/de/ru` 缺 `Forge menu scale (%)`/`Frame generation`/`Light`/帮助/`Between 50 and 300` 6 个键（`make test-settings-locale` 失败）——补齐四语条目并保持与 es 同序；`tests/test_settings_locale.py` 通过（字体覆盖 OK）。PR #37–#39 后 `make ci` 测试计数为 **1318 checks**（0.27.0-preview 发布时为 1291），leak 为 **1157/0**（发布时 1136）。
+- 基线：`make ci` **1318 checks** 双后端 + audio 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 0/0 + layering + native-abi v17；`make leak-runtime-mod` **1157/0**；`make test-gu-content`/`test-settings-panel` 通过（本轮重新验证见下）。
