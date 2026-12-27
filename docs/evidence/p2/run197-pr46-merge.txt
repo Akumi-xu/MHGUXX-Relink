@@ -1,0 +1,23 @@
+run197：合并 PR #46（native scene 逐片元边缘光 `RmSceneRimV1`）与 Linux 实机验证（2026-12-28）
+
+== PR #46 ==
+- 作者 Akumi-xu；分支 `Akumi-xu:feat/native-model-rim`，提交 `b2a83a47`；+188/−17、7 文件；基于 `cbfcbf6a`（当时 master 顶端）；mergeable=CLEAN 后 CI `runtime-mods` success；无 review/comment。
+- 合并：`5e5e4b50 Merge pull request #46 from Akumi-xu/feat/native-model-rim`（--merge）；无冲突。
+- 功能：native mod 通过既有 `rm_native_scene_submit_v1` 提交 `RmSceneRimV1`（56B；`RmSceneIndexedV1` + `power,gain,inv_projection[2]`），flags 必须恰为 `ADDITIVE|INDEXED|RIM`（RIM=64u）；顶点 uv 存有符号八面体视角法线（[-1,1]），VS 先解码再插值、FS 归一化后算 `rgb * alpha * gain * (1-|N·V|)^power` 并加法混合；不写深度/目标 alpha；保留既有 scene 顶点 28B 布局与 ABI 17/992；无新宿主导出（仍 50 项）。
+- 校验/路径（`runtime_mod_scene.h`）：size≥sizeof(RmSceneRimV1)、严格 flags；power∈(0,128]、gain∈(0,64]、inv_projection∈[0,64]、uv∈[-1,1]、有限值/索引/预算沿用原逻辑；旧宿主回退：拒绝整个 batch；参数错误/预算耗尽均返回负。`RmSceneDraw` 仅内部增加字段；`rm_scene_can_filter/continue` 允许 RIM。
+- 渲染（`scene_fx.h`）：pipeline cache 键加 `rim`；新增 `rim_vert`/`rim_frag`（八面体法线在 VS 解码避免三角形跨 seam 插值错误）；push constants 扩展为 `flags,span,step,power,gain,ix,iy`（28B；核对 `scene_layout` 与 `scene_edge_layout` 的 push constant range 均为 32B，合法）；全为 RIM（或 soft-edge）的队列走 sampled-depth 过滤 pass（`SAMPLED_DEPTH`：`abs(z - texelFetch(depth)) > tol` 丢弃；`tol=clamp(0.5*fwidth(z),1e-6,1e-4)`）；混合/旧队列走普通附件深度测试；preflight 分别对 atlas/rim pipeline 检查以保留回退。
+
+== 合并后验证 ==
+- `make ci`：**1450 checks** 双后端（较 run196 +24，来自 PR46 新增 `test_native_scene_rim` 等）；`test-mod-shaders`、audio 57、docs **91/0**、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering 全过。
+- `make leak-runtime-mod`：**1450/0** 正常 / **1259/0** skip-WASM（较 run196 +24）；valgrind `definitely lost: 0`、`ERROR SUMMARY: 0 errors`。
+- `make test-gu-content`：通过（376/376/381/0 hooks）；导出仍 **50** 项。
+- 真实游戏 run197（Linux x86_64，town，存档副本；本地 native 探针 `.work/pr46/rim_glow.c`，不提交）：
+  - 探针：`dlsym("rm_native_scene_submit_v1")`；`host.frame` 每帧提交 4 顶点/6 索引 RIM 四边形（白 additive，左半法线倾斜 `(-0.95,0,0.31)`、右半正对 `(0,0,0.98)`，power=2、gain=10、inv_projection={0,0}），同时每帧提交一个非法 flags 的 RIM 请求尝试（无 “unexpectedly accepted” 日志）；加载日志 `rim-test: native ABI v17 (size=992)`、`rim submit rc=0 (sizeof RmSceneRimV1=56)`。
+  - **sampled-depth 路径（纯 RIM 队列）**：日志 `[vk] Runtime Mod scene: filtered depth edges (1280x720)`、`6 vertices in 1 batches (1280x720, 1x)`；因四边形 z=0 所在像素的场景深度远大于 0（四边形悬在几何前），采样深度差超过 tol 被丢弃 → 截图 `run197-pr46-sampled-discard.png` 城镇画面无发光叠加（符合 `abs(z-depth)>tol` 的“只贴在可见表面”语义；Linux 上验证了该保护行为，非渲染失败）。
+  - **混合队列 → 普通深度测试（可见验证）**：同帧再加一个普通 additive 小三角形，使 `rm_scene_can_filter` 为 false；日志 `9 vertices in 2 batches (1280x720, 1x)`；截图 `run197-pr46-rim.png`：中左出现明亮白色加法扫光四边形（左亮右渐隐），左侧木桶上方还有小加法三角形；城镇/HUD 正常，无 shader/render 错误。证明 RIM 片元着色器在 Linux Vulkan 主 pass 可见生效。
+  - 说明：探针只是本地验证载体（未提交）；PR 本身不含游戏数据/装备实现，符合“通用接口”定位。
+- 未验证：Linux 上 sampled-depth 路径**贴合已有表面**的可见边缘光（本次只验证了其“不贴合则丢弃”保护）；4× MSAA（作者 Windows 已测）；Android 设备/多人；`RmSceneRimV1` 与 texture/radial/depth-fade 混用（按校验应被拒绝，非组合）；其他 GPU 驱动。
+
+== 备注 ==
+- PR46 的测试在 `tests/test_runtime_mod.c`（`test_native_scene_rim` 等），CI 的 `test-runtime-mod` 会运行；无需额外 Makefile 接线。
+- `docs/RUNTIME-MODS-API.md`、`RUNTIME-MODS-NATIVE-ABI-POLICY.md`、`sdk/runtime-mod/README.md` 由 PR46 自带更新；本轮基线/证据/README/STATUS 同步。

@@ -1631,6 +1631,11 @@ via `RmSceneRimV1` with `RM_SCENE_RIM_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_ADDITI
 The renderer interpolates normals and evaluates view-dependent edge lighting per fragment.
 The existing vertex and index budgets apply. Resolve the same submission function and handle
 rejection, including on earlier ABI 17 builds. See the native ABI policy for an example.
+Run197 (Linux real game, native probe): a mixed queue rendered a visible additive rim glow through
+the regular depth test; a pure-RIM floating quad was discarded by the sampled-depth guard
+(`abs(z-depth)>tol`), confirming that guard. Windows 1x/4x MSAA were tested by the author; Linux
+sampled-depth rim on a matching surface, Android and multiplayer remain untested
+(`evidence/p2/run197-pr46-merge.txt`).
 
 ### `rm_native_scene_atlas_v1` (optional texture for scene batches)
 

@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run196 后；0.27.0-preview 之后）：`make ci` **1426 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1235/0**（正常 1426/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **50 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 当前 master 基线（run197 后；0.27.0-preview 之后）：`make ci` **1450 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1259/0**（正常 1450/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **50 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -45,6 +45,12 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## PR #46 合入：native scene 逐片元边缘光（run197，2026-12-28）
+
+- **已合入**：Akumi-xu `b2a83a47` → `5e5e4b50`（+188/−17、7 文件）；新增可选 `RmSceneRimV1`（`rm_native_scene_submit_v1` 提交；flags 恰为 `ADDITIVE|INDEXED|RIM`；uv 有符号八面体视角法线；`rgb*alpha*gain*(1-|N·V|)^power`；不写深度/目标 alpha）；ABI 17/992 与 28B 顶点布局不变、无新宿主导出（仍 50）；旧宿主/非法参数/超预算拒绝整批；纯 RIM 队列走 sampled-depth 过滤 pass（`abs(z-depth)>tol` 丢弃），混合/旧队列走普通附件深度测试；`scene_fx` pipeline cache 键加 `rim`、push constant 扩到 28B（range 32B 内）。
+- **验证**：合并后 `make ci` **1450** 双后端（+24，PR46 `test_native_scene_rim` 等）+ `test-mod-shaders` + audio 57 + docs 91/0 + 其余；leak **1450/0** 正常 / **1259/0** skip-WASM；gu-content 376/376/381/0；导出 50。Linux 实机 run197（本地 native 探针，不提交）：纯 RIM 队列 `filtered depth edges` + 悬空四边形被 sampled-depth 保护丢弃（截图无叠加）；混合队列 `9 vertices in 2 batches` + 可见白色加法边缘光（`run197-pr46-rim.png`）；`rim submit rc=0 (sizeof RmSceneRimV1=56)`。**未验证**：Linux 上 sampled-depth 贴合已有表面的可见边缘光、4×MSAA、Android 设备/多人；作者 Windows 已测 1×/4× 与旧宿主回退。
+- 证据：`evidence/p2/run197-pr46-merge.txt`、`run197-pr46-rim.png`、`run197-pr46-sampled-discard.png`、日志。
 
 ## PR #45/#44 合入与整合（run195/196，2026-12-28）
 

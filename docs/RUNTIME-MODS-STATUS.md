@@ -6,10 +6,10 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run195/196 后；PR #45/#44 已合入）
+## 当前状态快照（2026-12-28，run197 后；PR #45/#44/#46 已合入）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1426 checks**）+ `test-mod-shaders` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1235/0**（正常 1426/0）；
+  （LuaJIT + Lua54，**1450 checks**）+ `test-mod-shaders` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1259/0**（正常 1450/0）；
   `tools/check_host_symbols.py` **50 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
@@ -871,7 +871,19 @@
 - **审查/验证**：新增字段/动作均 opt-in；默认行为不变；Lua/WASM 命令测试、manifest 拒绝（grip 参数、offsets 范围/长度、wide_moves）、GU content（`batch.count 4→7` 等）覆盖；合并后 `make ci` 1426 双后端、leak 1426/0 正常 / 1235/0 skip-WASM、gu-content 通过。**未验证**：Android 设备/多人；作者私有控制器实机无法在我方复现；wide_moves/连续拘束在非作者控制器上的兼容性。
 - 证据：`docs/evidence/p2/run196-pr44-merge.txt`。
 
+## PR #46 合入（run197，2026-12-28）
+
+- **合并**：PR #46（Akumi-xu，`b2a83a47`）→ `5e5e4b50`；+188/−17、7 文件；PR CI success；无 review/comment；与 cbfcbf6a 无冲突。
+- **功能**：native scene 逐片元边缘光：可选 `RmSceneRimV1`（56B；`RmSceneIndexedV1` + `power,gain,inv_projection[2]`）经既有 `rm_native_scene_submit_v1`；flags 必须恰为 `ADDITIVE|INDEXED|RIM`（RIM=64u）；uv 存有符号八面体视角法线（[-1,1]）；VS 解码、FS 归一化后 `rgb*alpha*gain*(1-|N·V|)^power` 加法混合；不写深度/目标 alpha；ABI 17/992 与 `RmSceneVertexV1` 28B 不变；无新宿主导出（仍 50）。
+- **校验/路径**：size/flags/power(0,128]/gain(0,64]/inv_projection[0,64]/uv[-1,1]/有限值/索引/预算；旧宿主或非法输入拒绝整批；`RmSceneDraw` 内部加字段；`rm_scene_can_filter/continue` 允许 RIM；`scene_fx` pipeline cache 键加 `rim`，`rim_vert/rim_frag`（含 `SAMPLED_DEPTH` 版）；push constants 28B（布局 range 32B，已核对）；纯 RIM 队列走 sampled-depth 过滤 pass（`abs(z-depth)>tol` 丢弃），混合/旧队列走普通附件深度测试；preflight 分开处理 atlas/rim 以保留回退。
+- **验证**：合并后 `make ci` **1450 checks** 双后端（+24，PR46 新断言；含 `test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering）；`make leak-runtime-mod` **1450/0** 正常 / **1259/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 通过；导出 50。
+  - Linux 实机 run197（town；本地 native 探针 `.work/pr46/rim_glow.c`，不提交）：`rim-test: native ABI v17 (size=992)`、`rim submit rc=0 (sizeof RmSceneRimV1=56)`；每帧另提交非法 flags 请求，无 “unexpectedly accepted” 日志。
+    - 纯 RIM 队列：`[vk] Runtime Mod scene: filtered depth edges (1280x720)`、`6 vertices in 1 batches`；四边形 z=0 与场景深度差超 tol → 被丢弃，截图 `run197-pr46-sampled-discard.png` 无叠加（sampled-depth 保护生效，不是渲染失败）。
+    - 混合队列（RIM + 普通 additive 小三角，使 `rm_scene_can_filter` 为 false）：`9 vertices in 2 batches (1280x720, 1x)`；截图 `run197-pr46-rim.png` 可见中左明亮白色加法边缘光四边形（左亮右渐隐）与左侧小三角，城镇/HUD 正常、无 shader/render 错误（主 pass 普通深度测试路径可见生效）。
+- **未验证**：Linux 上 sampled-depth 路径贴合已有表面的可见边缘光；4× MSAA（作者 Windows 已测 1×/4×）；Android 设备/多人；`RmSceneRimV1` 与其他 flags 混用（按校验应拒绝）；其他 GPU 驱动。
+- 证据：`evidence/p2/run197-pr46-merge.txt`、`run197-pr46-rim.png`、`run197-pr46-sampled-discard.png`、`run197-pr46-rim.log.txt`、`run197-pr46-sampled-discard.log.txt`。
+
 ## Goal 收尾
 
 - Goal（视觉同步参考接口 → Lua/WASM shader/render）已完成并标记 complete；剩余仅是文档中列明的未验证边界（真实双人/双实例 LDN/ITEMFX 同步、Windows/Android 实机、玩家 body 代理单独可见、`rm.shader_*` 可见效果、compute、浮点/>8 参数 call_point、自定义新几何 pipeline、route hook native-only）。
-- 本轮之后 master 新增 PR #45/#44 合并与 run195/196 整合提交；后续 PR 请继续保持"接口通用性/文档/拒绝用例/CI 必跑测试"（`test-mod-shaders` 已纳入 CI）。
+- 本轮之后 master 新增 PR #45/#44/#46 合并与 run195/196/197 整合/验证提交；后续 PR 请继续保持"接口通用性/文档/拒绝用例/CI 必跑测试"（`test-mod-shaders` 已纳入 CI）。
