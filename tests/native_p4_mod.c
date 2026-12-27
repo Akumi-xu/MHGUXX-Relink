@@ -4,6 +4,7 @@
 #include "mod_native_scoped.h"
 #include "mod_native_render.h"
 #include "mod_native_net.h"
+#include "mod_native_proxy.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -264,6 +265,16 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (netapi->send(api, 1, "x", 1) != -1) return 57;
     if (netapi->recv(api, 1, (char[8]){0}, 8, NULL, 0, NULL) != -2) return 58;
     if (netapi->close(api, 1) != -1) return 59;
+#ifdef _WIN32
+    const RmNativeProxyV1 *(*get_proxy)(void) = (const RmNativeProxyV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_PROXY_V1_NAME);
+#else
+    const RmNativeProxyV1 *(*get_proxy)(void) = (const RmNativeProxyV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_PROXY_V1_NAME);
+#endif
+    const RmNativeProxyV1 *px = get_proxy ? get_proxy() : NULL;
+    if (!px || px->abi != RM_PROXY_API_VERSION || px->size != sizeof *px) return 60;
+    if (px->create(api, "", 0, NULL, 0) != -1) return 61;
+    if (px->create(api, "x", 0, NULL, 1) != -1) return 62;
+    if (px->ready(api, 999) != -1 || px->model(api, 999) != 0 || px->destroy(api, 999) != -1) return 63;
     api->log(api, 0, "native-p4 init ok");
     return 0;
 }

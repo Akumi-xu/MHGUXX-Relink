@@ -10,6 +10,7 @@
 #include "mod_native_monster.h"
 #include "mod_native_render.h"
 #include "mod_native_net.h"
+#include "mod_native_proxy.h"
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
 _Static_assert(sizeof(RmMonsterFrameV1) == 104 && offsetof(RmMonsterViewV2, base) == 0, "monster v1 prefix");
@@ -28,6 +29,8 @@ _Static_assert(sizeof(RmNativeRenderV1) == 88 && offsetof(RmNativeRenderV1, shad
                offsetof(RmNativeRenderV1, ret_f32) == 80, "native render API v1");
 _Static_assert(sizeof(RmNativeNetLdnV1) == 48 && offsetof(RmNativeNetLdnV1, open) == 8 &&
                offsetof(RmNativeNetLdnV1, sendto) == 24 && offsetof(RmNativeNetLdnV1, close) == 40, "native net LDN v1");
+_Static_assert(sizeof(RmNativeProxyV1) == 48 && offsetof(RmNativeProxyV1, create) == 8 &&
+               offsetof(RmNativeProxyV1, model) == 24 && offsetof(RmNativeProxyV1, destroy) == 40, "native proxy v1");
 _Static_assert(sizeof(RmMonsterExchangeV2) == 500 && sizeof(RmCatalogV1) == 8296, "portable content ABI");
 _Static_assert(sizeof(RmPcmV1) == 56 && sizeof(RmPcmSpatialV1) == 64, "PCM and spatial v1");
 _Static_assert(sizeof(RmMonsterObservationV1) == 684 && offsetof(RmMonsterObservationV1, joint) == 108 &&

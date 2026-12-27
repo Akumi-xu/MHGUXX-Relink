@@ -81,6 +81,18 @@ int rm_host_panel_focus(RmMod *mod, int handle, int focus);
 /* Native render/shader interface cleanup (runtime_mod.c, mod_native_render.h): unhook this mod's NVN routes and remove
    its GLSL transforms. Called from remove_mod_bits (rollback/shutdown). */
 void rm_render_drop_owner(RmMod *mod);
+
+// Proxy model/resource API (runtime_mod_proxy.c; mod_native_proxy.h). Host wrappers for Lua/WASM/native.
+typedef struct RmProxyDepSpec {
+    uint32_t type;
+    const char *name;
+} RmProxyDepSpec;
+int rm_host_proxy_create(RmMod *mod, const char *name, uint32_t type, const RmProxyDepSpec *deps, int ndeps);
+int rm_host_proxy_ready(RmMod *mod, int handle);
+uint32_t rm_host_proxy_model(RmMod *mod, int handle);
+int rm_host_proxy_draw(RmMod *mod, int handle, uint32_t ctx, const uint32_t *masks);
+int rm_host_proxy_destroy(RmMod *mod, int handle);
+void rm_proxy_drop_owner(RmMod *mod);
 int rm_host_ui_font_load_file(RmMod *mod, const char *asset_path, float size_px);
 int rm_host_ui_font_load_mem(RmMod *mod, const void *data, uint32_t len, float size_px);
 int rm_host_ui_font_load_builtin(RmMod *mod, const char *name, float size_px);

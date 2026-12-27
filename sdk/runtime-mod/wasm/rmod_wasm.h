@@ -152,6 +152,15 @@ RM_IMPORT("rm_net_ldn_send") extern int rm_net_ldn_send(int handle, const void *
 RM_IMPORT("rm_net_ldn_sendto") extern int rm_net_ldn_sendto(int handle, const char *ip, int iplen, int port, const void *data, int len);
 RM_IMPORT("rm_net_ldn_recv") extern int rm_net_ldn_recv(int handle, void *buf, int max);
 RM_IMPORT("rm_net_ldn_close") extern int rm_net_ldn_close(int handle);
+// Proxy model/resource API (rm.proxy_* in Lua / rm_native_proxy_v1 in native). create takes a resource name and an
+// optional packed dependency blob: repeated <u32 LE type><u8 name_len><name bytes> (up to 4 entries). Returns handle
+// 1..8 or -1; ready: 1 ready / 0 pending / -1 failed; model: guest model address (0 if bad); draw uses the ctx from a
+// game.actor.draw / game.model.draw_model hook and optional 3-word masks; destroy: 0 or -1 (best effort).
+RM_IMPORT("rm_proxy_create") extern int rm_proxy_create(const char *name, int name_len, unsigned type, const unsigned char *deps, int deps_len);
+RM_IMPORT("rm_proxy_ready") extern int rm_proxy_ready(int handle);
+RM_IMPORT("rm_proxy_model") extern unsigned rm_proxy_model(int handle);
+RM_IMPORT("rm_proxy_draw") extern int rm_proxy_draw(int handle, unsigned ctx, const unsigned *masks);
+RM_IMPORT("rm_proxy_destroy") extern int rm_proxy_destroy(int handle);
 RM_IMPORT("rm_ui_panel_remove") extern int rm_ui_panel_remove(int handle);
 RM_IMPORT("rm_ui_text") extern void rm_ui_text(const char *text, int tl);
 RM_IMPORT("rm_ui_button") extern int rm_ui_button(const char *label, int ll);

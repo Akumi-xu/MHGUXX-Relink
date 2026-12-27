@@ -1,0 +1,39 @@
+run192：视觉同步接口第 2 步 —— 代理模型/资源 API（`rm.proxy_*` / `rm_native_proxy_v1`，实验性）
+
+== 背景与目标 ==
+- 外部参考模组 `MHGURecomp-Multiplayer-Visual-Sync` 对额外模型（非本地 actor 部件）的做法：
+  - `mgr=[0x2326a64]`，资源管理器 vtable+0x30 = `get_resource(mgr, type, name, 2)`；资源 `+0x50 & 1` 为加载完成标志；name 为资源路径字符串；type 0x23251c8/0x2325210/0x2324df0；
+  - 分配 0xfd0 零初始化模型存储 → `0x9396a8(obj)` → `0x939da4(obj, res)` → 验证 `obj+0xf0==res && obj+0x490!=0`；
+  - 每帧写 `obj+0x110..0x118`（3 个 mask）、`obj+0xb0` root 4x4、kind map (+0x498) 对应的 joint 世界矩阵（record+0x10）→ `0x93b124(obj, ctx)` 绘制（ctx 来自 actor.draw / draw_model 的 arg1）；
+  - 销毁：`0x93992c(obj)` → `0x887660(res)`（每个依赖资源一次）。
+- 本次把它 formal 化为三端接口 + 可选 native 导出：
+  - Lua：`rm.proxy_create(name[, {type=…, deps={{type=…, name=…}, …}}]) -> handle`；`rm.proxy_ready(h) -> true | false | nil,err`（false=资源仍在加载，需在 hook/host.frame 里轮询）；`rm.proxy_model(h) -> guest model addr`；`rm.proxy_draw(h, ctx [, masks]) -> true`；`rm.proxy_destroy(h) -> true`（best-effort；失败也移除条目并返回 nil,err）。
+  - WASM：`rm_proxy_create(name, name_len, type, deps_blob, deps_len)`（deps blob：重复 `<u32 LE type><u8 len><name>`，最多 4 条）、`rm_proxy_ready`、`rm_proxy_model`、`rm_proxy_draw(h, ctx, masks*)`、`rm_proxy_destroy`。
+  - Native：可选导出 `rm_native_proxy_v1`（getter；`RmNativeProxyV1` 48B，abi=1；导出 48→**49**；`runtime/mod_native_proxy.h`）：`create/ready/model/draw/destroy`。
+  - 资源常量：`RM_PROXY_RES_MODEL_DEFAULT=0x23251c8`、`RM_PROXY_RES_MODEL_ALT=0x2325210`、`RM_PROXY_RES_DEP=0x2324df0`。
+  - `lib/model.lua` 增加 `masks(model)` / `set_masks(model,m0,m1,m2)`（+0x110）；root/kind/joint 辅助沿用 run190 的 `skeleton/apply_skeleton/set_root_words/set_kind_words`。
+- 实现：`runtime/runtime_mod_proxy.c`（每 mod 8 个句柄、全局 64 条；guest 存储 0xfd0 + 128B 名称 scratch 来自 mod guest arena；资源加载/模型初始化/绘制/销毁全部经 `rm_host_guest_call` 在**游戏线程 hook/事件**上下文调用；`remove_mod_bits` → `rm_proxy_drop_owner` 尽力销毁并释放 guest 存储）；native 导出/ Lua/WASM 包装在 `runtime_mod.c` / `runtime_mod_lua.c` / `runtime_mod_wasm.c`；`rmod_check.py` KNOWN_API；`test_native_abi` 48B/偏移断言。
+
+== 无头验证 ==
+- `make test-runtime-mod`：**1403 checks / 0 failures**（较 run191 +3；`test_proxy_api` + `proxy-api-test` fixture）：
+  - headless 无游戏全局：`proxy_create('dummy-model')` → h=1；`proxy_model(h)` 返回非零 guest 地址；`proxy_ready(h)` 返回 false（资源管理器未映射 → pending）；`proxy_draw(h, 0x1234)` 返回 nil/err（未 ready）；空名字 create 报错；`proxy_destroy(h)`=true；带 type/deps 的 create+destroy 成功 → notify `proxy-api/1/true/false/nil/nil/true/1/true`；
+  - `tests/native_p4_mod.c`：解析 `rm_native_proxy_v1`，48B/ABI；空名/越界 deps 拒绝；未知句柄 ready/model/draw/destroy 错误；init 仍成功；
+  - `tests/wasm_p4_mod.c`：`rm_proxy_create/ready/model/destroy` import 可解析；headless pending/错误路径；
+  - `tests/test_native_abi.c`：`sizeof(RmNativeProxyV1)==48`、create/model/destroy 偏移断言；
+  - 导出：`tools/check_host_symbols.py` **49 项**；`rmod_check` KNOWN_API 已收录。
+- `make ci` / `make leak-runtime-mod` / `make test-gu-content`：见文件末尾（本轮结果）。
+
+== 真实游戏（Linux x86_64，town 60fps；`.work/proxy-test` 本地夹具）==
+- 资源加载/模型初始化/绘制调用/销毁全部跑通（日志 `run192-proxy.log.txt`，截图 `run192-proxy.png`）：
+  - 玩家身体资源 `player\mod\f\pl734\f_body734`（默认 type）：`proxy_create h=1` → `proxy_ready` 1 次轮询成功：`proxy_res == 真实 body 资源`（1c11d660/… 每次相同）、`joints=19`；`model.skeleton(body)` `kinds=19` + `model.apply_skeleton(proxy_obj,sk)` `apply=19`；`proxy_draw` 成功（进入 `game.model.draw`，hook 计数命中）；`proxy_destroy=true`。
+  - 帕利科（随从）资源 `otomo\mod\ot147\o_body147`（从其真实模型 `model.context().path` 动态取得）：`proxy_create h=1` → `proxy_res == 真实 Palico 资源`、`joints=14`、`apply=14`；在**真实 Palico 的 `game.model.draw_model` 同一 ctx** 内绘制（同资源、同上下文、root+joint 世界矩阵 x+1.8 平移）；每帧调用成功（`drawn=719`、`fails=0`）；`proxy_destroy=true err=nil`。
+- **尚未达成：肉眼可见的代理模型**。
+  - 已排除：资源未加载/资源不同（与真实模型同资源指针、mesh=2）、alpha（=1.0 与真实一致）、cull/bounds/stamp（与真实一致或禁用 cull）、masks（复制真实模型 ffffffff×3）、root/joints 平移字段（root+joint 同时平移、仅 position +0x40 平移、cull=0、复制真实 +0x30..+0x5c/+0x190.. 字段均试过）、ctx 参数（用真实 Palico draw_model 的 arg1）、调用时机（actor.draw 前/后、draw_model hook 内均试过）。
+  - 已确认：`proxy_draw` → `game.model.draw_model` → `game.model.draw`（`0xa94ff0`）都被调用（hook 命中）；但截图（`run192-proxy.png`）中始终只有原模型，无额外副本；`proxy` 与真实模型的字段差异见日志（vtable 不同：proxy `0x0198bf48`，玩家 body `0x01948534`，Palico `0x01946bd0`；proxy 的 `+0xebc` 等字段与真实不同；`0x9396a8/0x939da4` 初始化出的基类实例可能还缺渲染/动画注册字段，或 `draw_model` 对非 actor 管线模型走不同分支）。
+  - 结论：**代理模型 API 的资源加载、模型初始化、绘制调用、销毁路径已实机验证；最终画面可见性未验证，仍属实验性**。下一步继续定位 proxy 基类模型的绘制前置条件（对比真实额外模型字段/是否有 render-registration/动画状态；必要时改为从真实额外模型对象克隆/复用其初始化路径），确认可见后再把 `rm.proxy_*` 标为稳定并从 P2-HELP 移除。
+- 其他边界：create/destroy 可在 `rmod_init`/hook/事件调用；ready/draw 的资源/模型 guest 调用只能在游戏线程（hook/host.frame；无当前 CPU 时报错）；destroy 为 best-effort（teardown 无 CPU 时跳过 guest 清理，只释放 guest 存储）；WASM 暂不支持从 recv 式名称指针以外的花式构造（deps blob 编码已文档化）；仅验证了 town 单机；真实多玩家同步未测。
+
+== 结果回填 ==
+- `make ci`：通过（`test-runtime-mod` 双后端 1403 checks、audio 57、docs 90/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi、layering；含 proxy API 的 3 个新 checks / native / WASM fixture）。
+- `make leak-runtime-mod`：**1403/0**（正常）/ **1218/0**（skip-WASM）；valgrind `definitely lost: 0`、`ERROR SUMMARY: 0 errors`。
+- `make test-gu-content`：通过（嵌入 GU adapter 376/376/381/0 hooks）。

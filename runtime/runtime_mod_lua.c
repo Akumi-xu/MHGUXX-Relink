@@ -5,6 +5,7 @@
 #include <math.h>
 #include <float.h>
 #include "mod_native.h"
+#include "mod_native_proxy.h"
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1372,6 +1373,83 @@ static int l_net_ldn_close(lua_State *L) {
     lua_pushboolean(L, 1);
     return 1;
 }
+static int l_proxy_create(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *name = luaL_checkstring(L, 1);
+    RmProxyDepSpec deps[RM_PROXY_MAX_DEPS];
+    int ndeps = 0;
+    uint32_t type = 0;
+    if (!lua_isnoneornil(L, 2)) {
+        if (!lua_istable(L, 2)) return api_err(L, "proxy_create: opts must be a table");
+        lua_getfield(L, 2, "type");
+        if (!lua_isnil(L, -1)) type = (uint32_t)luaL_checkinteger(L, -1);
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "deps");
+        if (!lua_isnil(L, -1)) {
+            if (!lua_istable(L, -1)) { lua_pop(L, 1); return api_err(L, "proxy_create: opts.deps must be a list"); }
+            lua_Integer n = (lua_Integer)lua_rawlen(L, -1);
+            if (n < 0 || n > RM_PROXY_MAX_DEPS) { lua_pop(L, 1); return api_err(L, "proxy_create: 0..%d dependencies", RM_PROXY_MAX_DEPS); }
+            for (lua_Integer i = 1; i <= n; i++) {
+                lua_rawgeti(L, -1, i);
+                if (!lua_istable(L, -1)) { lua_pop(L, 2); return api_err(L, "proxy_create: dep %d must be {type=,name=}", (int)i); }
+                lua_getfield(L, -1, "type");
+                deps[i - 1].type = (uint32_t)luaL_optinteger(L, -1, 0);
+                lua_pop(L, 1);
+                lua_getfield(L, -1, "name");
+                deps[i - 1].name = luaL_checkstring(L, -1);
+                lua_pop(L, 3);
+            }
+            ndeps = (int)n;
+        }
+        lua_pop(L, 1);
+    }
+    int h = rm_host_proxy_create(m, name, type, deps, ndeps);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_proxy_ready(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    int h = (int)luaL_checkinteger(L, 1);
+    int r = rm_host_proxy_ready(m, h);
+    if (r < 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, r == 1);
+    return 1;
+}
+static int l_proxy_model(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    int h = (int)luaL_checkinteger(L, 1);
+    uint32_t a = rm_host_proxy_model(m, h);
+    if (!a) { lua_pushnil(L); return 1; }
+    lua_pushinteger(L, (lua_Integer)a);
+    return 1;
+}
+static int l_proxy_draw(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    int h = (int)luaL_checkinteger(L, 1);
+    uint32_t ctx = (uint32_t)luaL_checkinteger(L, 2);
+    uint32_t masks[3];
+    const uint32_t *mp = NULL;
+    if (!lua_isnoneornil(L, 3)) {
+        if (!lua_istable(L, 3)) return api_err(L, "proxy_draw: masks must be {m0,m1,m2}");
+        for (int i = 0; i < 3; i++) {
+            lua_rawgeti(L, 3, i + 1);
+            masks[i] = (uint32_t)luaL_optinteger(L, -1, 0);
+            lua_pop(L, 1);
+        }
+        mp = masks;
+    }
+    if (rm_host_proxy_draw(m, h, ctx, mp) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_proxy_destroy(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    int h = (int)luaL_checkinteger(L, 1);
+    if (rm_host_proxy_destroy(m, h) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
 static int l_net_resolve(lua_State *L) {
     const char *host = luaL_checkstring(L, 1);
     char ip[64] = "";
@@ -2136,6 +2214,11 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"net_ldn_sendto", l_net_ldn_sendto},
         {"net_ldn_recv", l_net_ldn_recv},
         {"net_ldn_close", l_net_ldn_close},
+        {"proxy_create", l_proxy_create},
+        {"proxy_ready", l_proxy_ready},
+        {"proxy_model", l_proxy_model},
+        {"proxy_draw", l_proxy_draw},
+        {"proxy_destroy", l_proxy_destroy},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
         {"event_remove", l_event_remove},

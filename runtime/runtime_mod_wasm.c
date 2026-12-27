@@ -12,6 +12,7 @@
 #ifdef RM_USE_WAMR
 #include "wasm_export.h"
 #include "mod_native.h"
+#include "mod_native_proxy.h"
 
 typedef struct {
     wasm_module_t mod;
@@ -597,6 +598,64 @@ static void n_net_recvfrom(wasm_exec_env_t env, uint64_t *args) {
 static void n_net_close(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, h, args);
     rm_host_net_close((int)h); native_raw_set_return(0);
+}
+static void n_proxy_create(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
+    native_raw_get_arg(uint32_t, type, args); native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *name = wasm_str(g_wasm, np, nl);
+    RmProxyDepSpec deps[RM_PROXY_MAX_DEPS];
+    char names[RM_PROXY_MAX_DEPS][RM_PROXY_NAME_MAX + 1];
+    int ndeps = 0, bad = 0;
+    memset(deps, 0, sizeof deps);
+    if (name && dp && dl > 0) {
+        const uint8_t *blob = dp ? wasm_runtime_addr_app_to_native(g_wasm->inst, dp) : NULL;
+        int off = 0;
+        while (off < (int)dl && ndeps < RM_PROXY_MAX_DEPS) {
+            if (off + 5 > (int)dl) { bad = 1; break; }
+            uint32_t t = (uint32_t)blob[off] | ((uint32_t)blob[off + 1] << 8) | ((uint32_t)blob[off + 2] << 16) | ((uint32_t)blob[off + 3] << 24);
+            uint8_t ln = blob[off + 4];
+            off += 5;
+            if (ln > RM_PROXY_NAME_MAX || off + ln > (int)dl) { bad = 1; break; }
+            memcpy(names[ndeps], blob + off, ln);
+            names[ndeps][ln] = 0;
+            deps[ndeps].type = t;
+            deps[ndeps].name = names[ndeps];
+            ndeps++;
+            off += ln;
+        }
+        if (off != (int)dl) bad = 1;
+    } else if (dl > 0) bad = 1;
+    int h = (name && !bad) ? rm_host_proxy_create(g_wasm->owner, name, (uint32_t)type, deps, ndeps) : -1;
+    free(name);
+    native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
+}
+static void n_proxy_ready(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return((uint32_t)rm_host_proxy_ready(g_wasm->owner, (int)h));
+}
+static void n_proxy_model(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_proxy_model(g_wasm->owner, (int)h));
+}
+static void n_proxy_draw(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, ctx, args); native_raw_get_arg(uint32_t, mp, args);
+    uint32_t masks[3];
+    const uint32_t *m = NULL;
+    if (mp) {
+        if (!wasm_runtime_validate_app_addr(g_wasm->inst, mp, sizeof masks)) { native_raw_set_return((uint32_t)-1); return; }
+        memcpy(masks, wasm_runtime_addr_app_to_native(g_wasm->inst, mp), sizeof masks);
+        m = masks;
+    }
+    native_raw_set_return((uint32_t)rm_host_proxy_draw(g_wasm->owner, (int)h, (uint32_t)ctx, m));
+}
+static void n_proxy_destroy(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return((uint32_t)rm_host_proxy_destroy(g_wasm->owner, (int)h));
 }
 static void n_net_ldn_open(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
@@ -1545,6 +1604,11 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_net_ldn_sendto", (void *)n_net_ldn_sendto, NULL, NULL},
     {"rm_net_ldn_recv", (void *)n_net_ldn_recv, NULL, NULL},
     {"rm_net_ldn_close", (void *)n_net_ldn_close, NULL, NULL},
+    {"rm_proxy_create", (void *)n_proxy_create, NULL, NULL},
+    {"rm_proxy_ready", (void *)n_proxy_ready, NULL, NULL},
+    {"rm_proxy_model", (void *)n_proxy_model, NULL, NULL},
+    {"rm_proxy_draw", (void *)n_proxy_draw, NULL, NULL},
+    {"rm_proxy_destroy", (void *)n_proxy_destroy, NULL, NULL},
     {"rm_ui_panel_remove", (void *)n_ui_panel_remove, NULL, NULL},
     {"rm_ui_text", (void *)n_ui_text, NULL, NULL},
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},

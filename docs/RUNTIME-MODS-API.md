@@ -506,7 +506,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1400 checks、leak 1215/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1403 checks、leak 1218/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -1413,6 +1413,28 @@ local reg = content.register_weapon{
 - 验证：run191 无头 **1400 checks**（+7；假 ops 验证广播/单播/接收/关闭/错误与 Lua fixture）；真实游戏 open(47350)=1/send=4/sendto=6/recv=nil/close=true、城镇正常；
   **双实例/真实联机交付未实测**。证据 `evidence/p2/run191-ldn-net.*`。
 
+### M5-7 代理模型/资源 API：`rm.proxy_*` / `rm_native_proxy_v1`（run192，实验性）
+
+> 参考 `MHGURecomp-Multiplayer-Visual-Sync` 的额外模型绘制序列（`get_resource` + 0xfd0 模型存储 + `0x9396a8/0x939da4/0x93b124/0x93992c/0x887660`）。
+> **状态**：资源加载、模型初始化、`model.lua` 骨架写入、绘制调用进入 `game.model.draw`、销毁已实机跑通；**画面可见性尚未验证**（同资源同 ctx 绘制看不到副本），仍属实验性，下一步继续定位。
+- Lua：
+  ```lua
+  local h = assert(rm.proxy_create(path))            -- opts: {type=0x23251c8, deps={{type=0x2324df0, name=path2}}}
+  -- 在 game.actor.draw / game.model.draw_model 的 AROUND 回调里（游戏线程；ctx = call_arg(call,1)）：
+  if rm.proxy_ready(h) then                          -- true 就绪 / false 资源加载中 / nil,err
+    local obj = rm.proxy_model(h)                    -- guest model 地址，可用于 lib/model.lua
+    model.apply_skeleton(obj, sk)                    -- kind/root/joint 世界矩阵
+    model.set_masks(obj, m0, m1, m2)                 -- obj+0x110.. (可选)
+    rm.proxy_draw(h, ctx[, {m0,m1,m2}])              -- 0x93b124(obj, ctx)
+  end
+  rm.proxy_destroy(h)                                -- 0x93992c + 0x887660 释放 + guest 存储
+  ```
+- WASM：`rm_proxy_create(name,len,type,deps_blob,deps_len)`（blob 每条 `<u32 LE type><u8 len><name>`，≤4 条）、`rm_proxy_ready`、`rm_proxy_model`、`rm_proxy_draw(h,ctx,masks*)`、`rm_proxy_destroy`。
+- Native：可选导出 `rm_native_proxy_v1`（getter；`RmNativeProxyV1` 48B、abi=1；`runtime/mod_native_proxy.h`；导出 48→**49**）：`create/ready/model/draw/destroy`；资源类型常量 `RM_PROXY_RES_MODEL_DEFAULT=0x23251c8`、`..._ALT=0x2325210`、`RM_PROXY_RES_DEP=0x2324df0`。
+- 语义/边界：每 mod ≤8 句柄、≤4 依赖；`type=0` 默认 `0x23251c8`；资源 `+0x50 & 1` 就绪前 `ready` 返回 false（在 hook/host.frame 轮询）；`ready/draw/destroy` 需游戏线程（hook/host.frame；无当前 CPU 会报错），`create` 可在 `rmod_init`；模型存储 0xfd0；`remove_mod_bits` 自动 best-effort 清理；`lib/model.lua` 增 `masks(model)/set_masks(model,m0,m1,m2)`。
+- 验证：无头 **1403 checks**（+3；create/model/pending ready/未 ready draw 错误/destroy/type+deps）；native/WASM fixture；真实游戏 run192：玩家 body（19 joints）与帕利科 `otomo\mod\ot147\o_body147`（14 joints）create→ready→apply→draw→destroy 成功；**看不到额外模型**（截图仅原模型），可见性未验证。证据 `evidence/p2/run192-proxy.*`。
+- 未验证/待办：代理模型可见性；多玩家/联机；WASM 资源名/依赖构造的实机测试；Windows/Android。
+
 ### 目标轮 19：`game.model.stage_draw` 独立实机验证（run64）
 
 - 探针 `scripts/real/mods/stage-probe` 同时挂 `game.model.stage_draw`（0x71bed0）BEFORE/AFTER：
@@ -1599,8 +1621,20 @@ Resolve with `rm_native_lookup(api, "rm_native_ui_font_v1")` or `dlsym`/`GetProc
 Loads a font for this mod's Runtime Mods custom UI (`rm.ui_*` panels/pages/HUD); handles 1..16 are owned by the calling mod, `use(api, 0)` resets to
 the host font. `load_asset` reads a path relative to the mod directory (usually `assets/...`, like `ui_texture_file`), `load_builtin` accepts `"jetbrains"`, `"cjk"` or `"emoji"`,
 `load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK subset, monochrome emoji and ImGui's Latin default.
-Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **48**
-(`rm_native_ui_font_v1` + `rm_native_monster_trace_v1` + `rm_native_render_v1` + `rm_native_net_ldn_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **49**
+(`rm_native_ui_font_v1` + `rm_native_monster_trace_v1` + `rm_native_render_v1` + `rm_native_net_ldn_v1` + `rm_native_proxy_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+
+### `rm_native_proxy_v1` (experimental proxy model/resource API, run192)
+
+`RM_NATIVE_EXPORT const RmNativeProxyV1 *rm_native_proxy_v1(void);` (getter; 48-byte struct, `abi==1`; `runtime/mod_native_proxy.h`).
+`create(api,name,type,deps,ndeps)` → handle 1..8 or -1 (allocates guest 0xfd0 model storage); `ready(api,h)` → 1 ready /
+0 waiting / -1 failed (game-thread only: polls `get_resource` + `+0x50&1`, then `0x9396a8`/`0x939da4`, checks `+0xf0`/`+0x490`);
+`model(api,h)` → guest model address (use `model.lua` root/kind/joint/masks helpers); `draw(api,h,ctx,masks)` → 0.93b124(obj,ctx)
+(game-thread; ctx from actor.draw / draw_model arg1); `destroy(api,h)` → 0/-1 (0x93992c + 0x887660 releases; best-effort teardown).
+Resource types: 0x23251c8 default, 0x2325210 alt, 0x2324df0 dependency. Same resource load/init/draw-call/destroy path verified in
+run192 (real body 19 joints and Palico `otomo\mod\ot147\o_body147` 14 joints, same resource pointers, `game.model.draw` hook hit,
+`proxy_destroy=true`), **but the extra model was not visibly rendered** in the screenshot: still experimental; render visibility
+is the next investigation. Headless: 1403 checks (create/model/pending ready/error paths), native/WASM fixtures, 48B ABI asserts.
 
 ### `rm_native_net_ldn_v1` (LDN/virtual-network UDP, run191)
 

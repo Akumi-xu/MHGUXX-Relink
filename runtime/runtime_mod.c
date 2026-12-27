@@ -28,6 +28,7 @@
 #include "mod_native_content.h"
 #include "mod_native_render.h"
 #include "mod_native_net.h"
+#include "mod_native_proxy.h"
 #include "runtime_render_hooks.h"
 #include "runtime_mod_scene.h"
 #include "runtime_mod_gameplay.h"
@@ -3876,6 +3877,38 @@ static const RmNativeNetLdnV1 g_net_ldn_api = {sizeof g_net_ldn_api, RM_NET_LDN_
                                                nldn_open, nldn_send, nldn_sendto, nldn_recv, nldn_close};
 RM_NATIVE_EXPORT const RmNativeNetLdnV1 *rm_native_net_ldn_v1(void) { return &g_net_ldn_api; }
 
+// ---- Native proxy model/resource interface (rm_native_proxy_v1; mod_native_proxy.h) ---------------------------
+static int nproxy_create(const RmHostApi *api, const char *name, uint32_t type, const RmProxyDepV1 *deps, int ndeps) {
+    RmMod *m = native_api_mod(api);
+    if (!m || ndeps < 0 || ndeps > RM_PROXY_MAX_DEPS || (ndeps && !deps)) return -1;
+    RmProxyDepSpec spec[RM_PROXY_MAX_DEPS];
+    for (int i = 0; i < ndeps; i++) {
+        spec[i].type = deps[i].type;
+        spec[i].name = deps[i].name;
+    }
+    int h = rm_host_proxy_create(m, name, type, spec, ndeps);
+    return h > 0 ? h : -1;
+}
+static int nproxy_ready(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_proxy_ready(m, handle) : -1;
+}
+static uint32_t nproxy_model(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_proxy_model(m, handle) : 0;
+}
+static int nproxy_draw(const RmHostApi *api, int handle, uint32_t ctx, const uint32_t *masks) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_proxy_draw(m, handle, ctx, masks) : -1;
+}
+static int nproxy_destroy(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_proxy_destroy(m, handle) : -1;
+}
+static const RmNativeProxyV1 g_proxy_api = {sizeof g_proxy_api, RM_PROXY_API_VERSION, nproxy_create, nproxy_ready,
+                                            nproxy_model, nproxy_draw, nproxy_destroy};
+RM_NATIVE_EXPORT const RmNativeProxyV1 *rm_native_proxy_v1(void) { return &g_proxy_api; }
+
 // Append-only so an old guest pointer cannot call a different mod after a reload.
 // As with hooks, register on the game thread and unload only after it quiesces.
 typedef struct { RmMod *owner; RmGuestCallback cb; } GuestSlot;
@@ -5996,6 +6029,7 @@ static void remove_mod_bits(RmMod *m) {
     remove_mod_ui(m);
     rm_render_drop_owner(m);
     rm_net_ldn_drop_owner(m);
+    rm_proxy_drop_owner(m);
     for (int i = 0; i < H->nhooks; i++) {
         RmHook *hk = H->hooks[i];
         if (hk->active && hk->mod == m) {

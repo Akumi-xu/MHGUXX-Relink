@@ -30,6 +30,7 @@ M.MAX_JOINTS = 128
 M.KIND_MAP = 0x498
 M.ROOT_MATRIX = 0xb0
 M.ACTOR_PARTS = 0x2384
+M.MASKS = 0x110  -- 3 u32 render masks used by proxy/extra models (visual sync writes obj+0x110..0x118)
 M.PLAYER_ADDR = 0x1a85b58
 M.PLAYER_SLOT0 = 0x1c
 M.GAME_CTX_ADDR = 0x1a8ca48
@@ -189,6 +190,19 @@ function M.set_joint_words(model, i, words)
     if not a then return 0 end
     for k = 0, 15 do rm.guest_write_u32(a + k * 4, words[k + 1] or 0) end
     return 16
+end
+
+-- Render masks at model + 0x110 (3 u32 words; used by proxy/extra models; visual-sync reference).
+function M.masks(model)
+    if type(model) ~= 'number' or model == 0 then return nil end
+    return { u32(model + M.MASKS), u32(model + M.MASKS + 4), u32(model + M.MASKS + 8) }
+end
+function M.set_masks(model, m0, m1, m2)
+    if type(model) ~= 'number' or model == 0 then return false end
+    rm.guest_write_u32(model + M.MASKS, m0 or 0)
+    rm.guest_write_u32(model + M.MASKS + 4, m1 or 0)
+    rm.guest_write_u32(model + M.MASKS + 8, m2 or 0)
+    return true
 end
 
 -- Root 4x4 matrix of a model (model + 0xb0), 16 u32 words.

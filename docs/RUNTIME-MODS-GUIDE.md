@@ -169,6 +169,25 @@ rm.ui_font_use(h)  -- 该模组后续 rm.ui_* / HUD 用此字体；rm.ui_font_us
 - 回退链：自定义字体 → 内置 CJK 子集 → 内置单色 emoji → ImGui 默认拉丁字体；颜色 emoji 不支持，ZWJ 序列不整形。
 - native 可选导出 `rm_native_ui_font_v1`（`RmNativeUiFontV1`）；WASM `rm_ui_font*`/`rm_ui_font_use`；完整 API/边界见 [`RUNTIME-MODS-API.md`](RUNTIME-MODS-API.md) §3.6.1 与示例 [`examples/ui-font`](../sdk/runtime-mod/examples/ui-font)。
 
+### 7.4.3 代理模型/资源 API（`rm.proxy_*`，run192，实验性）
+
+```lua
+local h = assert(rm.proxy_create(resource_path))   -- 可带 {type=0x23251c8, deps={{type=0x2324df0, name=path}}}
+-- 在 game.actor.draw / game.model.draw_model 的 AROUND 回调（ctx = rm.call_arg(call, 1)，游戏线程）：
+if rm.proxy_ready(h) then                          -- true / false(加载中) / nil,err
+  local obj = rm.proxy_model(h)
+  model.apply_skeleton(obj, skel)                  -- root/kind/joint 世界矩阵（model.lua）
+  model.set_masks(obj, m0, m1, m2)
+  rm.proxy_draw(h, ctx, {m0, m1, m2})              -- 可省略 masks
+end
+rm.proxy_destroy(h)                                -- 模型销毁 + 资源释放 + guest 存储
+```
+WASM 用 `rm_proxy_*`（deps blob：`<u32 LE type><u8 len><name>`）；native 用可选导出 `rm_native_proxy_v1`（48B；`runtime/mod_native_proxy.h`）。
+`ready/draw/destroy` 只能在游戏线程（hook/`host.frame`）；每 mod ≤8 句柄、≤4 依赖。**当前状态（run192）**：资源加载/模型初始化/骨架写入/绘制调用/销毁已在真实游戏跑通
+（玩家 body 19 joints、Palico `otomo\mod\ot147\o_body147` 14 joints，均与真实模型同资源指针，`proxy_draw` 进入 `game.model.draw`，`destroy=true`），
+但**额外模型尚未在画面上可见**（同资源/同 ctx/平移 root+joints/position/cull/bounds/masks/alpha 均试过），属实验性；下一步定位渲染可见性后再推荐用于视觉同步。
+详见 API M5-7 与 `evidence/p2/run192-proxy.txt`。
+
 ### 7.4.2 Shader/Render 接口、模型/骨架辅助（run190）
 
 参考 Anime Toon 10.x（NVN 路由/着色器）与 MHGURecomp-Multiplayer-Visual-Sync（draw_model/pose/actor/骨架）补齐：

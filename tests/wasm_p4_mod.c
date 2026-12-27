@@ -101,5 +101,10 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     // LDN virtual-network UDP imports resolve (headless host has no ops: open returns -1, close fails)
     if (rm_net_ldn_open(47350) != -1) return 46;
     if (rm_net_ldn_close(1) == 0) return 47;
+    int px = rm_proxy_create("x", 1, 0, 0, 0);
+    if (px < 1) return 48;
+    if (rm_proxy_ready(px) != 0) return 49;  // headless: no game globals mapped -> pending
+    if (rm_proxy_model(px) == 0) return 50;
+    if (rm_proxy_destroy(px) != 0) return 51;
     return 0;
 }

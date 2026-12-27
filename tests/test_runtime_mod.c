@@ -926,6 +926,18 @@ static const char *LUA_NET_LDN =
     "local ok = rm.net_ldn_close(h)\n"
     "rm.notify('net-ldn', table.concat({tostring(h), tostring(n), tostring(data), tostring(ip), tostring(port), tostring(n2), tostring(ok), tostring(bad)}, '/'))\n";
 
+static const char *LUA_PROXY_API =
+    "local h, e = rm.proxy_create('dummy-model')\n"
+    "if not h then error('proxy_create: ' .. tostring(e)) end\n"
+    "local m = rm.proxy_model(h)\n"
+    "local r = rm.proxy_ready(h)\n"
+    "local d = rm.proxy_draw(h, 0x1234)\n"
+    "local bad = rm.proxy_create('')\n"
+    "local ok = rm.proxy_destroy(h)\n"
+    "local h2 = rm.proxy_create('x', {type=0x2325210, deps={{type=0x2324df0, name='dep'}}})\n"
+    "local ok2 = h2 and rm.proxy_destroy(h2)\n"
+    "rm.notify('proxy-api', table.concat({tostring(h), tostring(m ~= nil and m ~= 0), tostring(r), tostring(d), tostring(bad), tostring(ok), tostring(h2), tostring(ok2)}, '/'))\n";
+
 static const char *LUA_REG_ID_A =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('id-a:blade', {name='A', kind=7, data_id=0x7f40, icon='icon'})\n"
@@ -2971,6 +2983,22 @@ static void test_net_ldn_api(void) {
     CHECK(runtime_mods_error_count("net-ldn-test") == 0);
     stop();
     rm_net_ldn_bind(NULL);
+}
+
+static void test_proxy_api(void) {
+    printf("\n== proxy_*: proxy model API (headless: create/model/destroy + pending ready) ==\n");
+    const char *ids[] = {"proxy-api-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("proxy-api: loaded=%d failed=%d err=%s notify=%d '%s/%s' errors=%d\n", runtime_mods_loaded_count(),
+           runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count, g_notice_title, g_notice_text,
+           runtime_mods_error_count("proxy-api-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "proxy-api") &&
+          !strcmp(g_notice_text, "1/true/false/nil/nil/true/1/true"));
+    CHECK(runtime_mods_error_count("proxy-api-test") == 0);
+    stop();
 }
 
 static void test_render_api(void) {
@@ -5090,6 +5118,7 @@ int main(int argc, char **argv) {
     mod("registry-type", "", LUA_MHGU_WEAPON_TYPE);
     mod("ui-font-test", "", LUA_UI_FONT);
     mod("net-ldn-test", "", LUA_NET_LDN);
+    mod("proxy-api-test", "", LUA_PROXY_API);
     mod("registry-bad", "", LUA_MHGU_BAD);
     mod("registry-id-a", "", LUA_REG_ID_A);
     mod("registry-id-b", "", LUA_REG_ID_B);
@@ -5280,6 +5309,7 @@ int main(int argc, char **argv) {
     test_ui_font_api();
     test_render_api();
     test_net_ldn_api();
+    test_proxy_api();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();

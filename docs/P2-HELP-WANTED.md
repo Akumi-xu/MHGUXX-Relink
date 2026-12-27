@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run191 后；0.27.0-preview 之后）：`make ci` **1400 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1215/0**（正常 1400/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **48 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 当前 master 基线（run192 后；0.27.0-preview 之后）：`make ci` **1403 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1218/0**（正常 1403/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **49 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -40,11 +40,21 @@
 - 文档：`RUNTIME-MODS-API.md`（M5-5 + §9 + model 辅助 + 命名点）、`RUNTIME-MODS-NATIVE-ABI-POLICY.md`（`rm_native_render_v1`）、`RUNTIME-MODS-GUIDE.md` §7.4.2、`ANIME-TOON-COMPAT.md`/`FORGE-COEXISTENCE.md` 注记、证据 `run190-render-shader.*`/`run190-visual-sync-forge-load.*`。
 
 **仍缺（欢迎 PR/验证）**：
-- **代理模型/资源 API**：从资源名创建/初始化/绘制/释放额外模型实例（坐骑/随从代理）——视觉同步 mount/Palico 镜像的核心，尚未 formal 化；目前只能 native 用 `guest_call` 直调游戏资源函数（需用户自备地址/结构知识）。
+- **代理模型/资源 API（实验性，run192 已加 `rm.proxy_*` / `rm_native_proxy_v1`）**：资源加载/模型初始化/绘制调用/销毁已实机跑通并三端开放；但**代理模型画面可见性尚未验证**（真实同资源同 ctx 绘制仍看不到副本；需继续定位基类模型渲染前置条件/额外字段，确认后再标记完成）。
 - ~~LDN/vsock 广播网络 API~~：**已做**（run191，`rm.net_ldn_*` / `rm_native_net_ldn_v1`；双实例/跨机器交付仍未实测）。
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## 代理模型/资源 API（run192，0.27 之后，实验性）
+
+**已做（路径跑通，可见性未达成）**：
+- 三端 `rm.proxy_*` + native `rm_native_proxy_v1`（48B、导出 49）：`create(name[, {type,deps}])` → `ready(h)`（轮询 `get_resource` 资源 `+0x50 & 1`；`0x9396a8`→`0x939da4`；校验 `+0xf0==res && +0x490!=0`）→ `model(h)`（guest 0xfd0 模型，可配 `model.lua` `skeleton/apply_skeleton/root/kind/masks`）→ `draw(h, ctx[, masks])`（`0x93b124`）→ `destroy(h)`（`0x93992c` + `0x887660` 释放资源）；每 mod 8 句柄、最多 4 依赖；`remove_mod_bits` 自动清理；ready/draw 仅游戏线程（hook/host.frame），create/destroy 可 rmod_init。
+- 实现 `runtime/runtime_mod_proxy.c` + `runtime/mod_native_proxy.h` + Lua/WASM 包装 + `model.lua` `masks/set_masks`；`rmod_check` KNOWN_API；`test_native_abi` 48B。
+- 无头：**1403 checks**（+3），`proxy-api-test` fixture（create/model/ready pending/draw 未 ready 错误/destroy/带 type+deps）；native/WASM fixture；`make ci` 通过、leak **1403/0** / **1218/0**、gu OK。
+- 真实游戏 run192：玩家 body 资源（同资源指针、joints=19、kinds=19、apply=19）与帕利科资源 `otomo\mod\ot147\o_body147`（同资源指针、joints=14、apply=14）均 `create→ready→apply_skeleton→draw→destroy` 成功；`proxy_draw` 进入 `game.model.draw`（hook 命中）；`proxy_destroy=true`。
+- **未达成**：代理模型画面不可见（真同资源/同 ctx/平移 root+joints/position/cull/bounds/masks/alpha 都试过；截图 `run192-proxy.png` 只有原模型）。怀疑 proxy 基类实例（vtable `0x0198bf48`，与玩家 `0x01948534`/Palico `0x01946bd0` 不同；`+0xebc` 等字段不同）还需要渲染注册/动画/额外状态，或 `draw_model` 对非 actor 管线走别的分支。**下一步继续定位并达成可见 clone，再把此项标为完成**；之后再做道具效果重放，最后 Lua/WASM shader/render。
+- 边界：真实多玩家同步未测；destroy best-effort（teardown 无 CPU 时只释放 guest 存储）。
 
 ## LDN/vsock 虚拟局域网广播网络（run191，0.27 之后）
 
