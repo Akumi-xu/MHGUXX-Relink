@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run194 后；0.27.0-preview 之后）：`make ci` **1420 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1235/0**（正常 1420/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **50 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 当前 master 基线（run196 后；0.27.0-preview 之后）：`make ci` **1426 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1235/0**（正常 1426/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **50 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -45,6 +45,13 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## PR #45/#44 合入与整合（run195/196，2026-12-28）
+
+**已合入**：
+- **PR #45（Daozaa，文件式 shader stage，`9d0acd4a`）**：`shaders/<shader-id>.<vert|frag|comp>.<after|replace>.glsl`，内容寻址 ID；`relink_shader()`/`relink_stock_main()`；保留 stock 声明；binding/编译失败自动回退；Lua/WASM/native 通用。整合：`test-mod-shaders` 已接入 `make ci`/`.github/workflows/ci.yml`/`scripts/ci.sh`；文档 `RUNTIME-MOD-SHADERS.md` + API 交叉说明；与 run190/194 顺序（native/脚本先改 stock → 文件 stage 包装 → debug/HDR/FSR/编译）已核对。实机 run195：`.after` 红（中心 RGB `(100,26,19)` vs 正常 `(101,105,79)`）、`.replace` 绿（约 `(42,109,31)`）均整屏可见；同场 `rm.shader_patch` 也 applied、无错误。**可见 shader 修改已验证**。
+- **PR #44（Akumi-xu，通用怪物控制器接口，`a00dc9dc`）**：动画关节局部点 offsets、`ACTION_HIT_ZONE/BREAK_HP/TRAP_BONUS`、`CONTROL_GRIP_TUMBLE`/`HUNTER_GUIDED`/`HUNTER_STUNNED`、`encounter.enraged_attack`、`rewards.min_stage`/`any_part`、`wide_moves`（2–1024 节点）、`grip_frames`/`grip_hits`/`grip_slam`/`drop_watch`；ABI v17/992 与 observation/command 布局不变。私有控制器只是作者验证载体；接口面向所有控制器作者，文档+拒绝用例+Lua/WASM/GU 测试齐全。未验证：Android 设备/多人/作者私有控制器实机复现。
+- 合并后基线：`make ci` **1426** 双后端 + `test-mod-shaders` + audio 57 + docs **91/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6；leak **1426/0** 正常 / **1235/0** skip-WASM；gu-content 376/376/381/0；导出 50。证据 `evidence/p2/run195-pr45-*`、`run196-pr44-merge.txt`。
 
 ## Shader/Render 扩到 Lua/WASM：脚本 shader override/patch（run194，0.27 之后）
 

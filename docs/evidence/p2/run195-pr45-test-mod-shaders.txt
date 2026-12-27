@@ -1,0 +1,9 @@
+clang -O2 -Wall -Iruntime tests/test_mod_shaders.c runtime/nvn/vulkan/mod_shaders.c runtime/log.c -o obj/settings-test/test-mod-shaders
+obj/settings-test/test-mod-shaders tests/mod-shaders
+[01:56:35.240] [shader-mod] first registered 0011223344556677.comp.after.glsl
+[01:56:35.240] [shader-mod] first registered 0011223344556677.frag.after.glsl
+[01:56:35.240] [shader-mod] first registered 0011223344556677.vert.replace.glsl
+[01:56:35.240] [shader-mod] second overrides first for 0011223344556677.frag.after.glsl
+[01:56:35.240] [shader-mod] second registered 0011223344556677.frag.after.glsl
+[01:56:35.240] [shader-mod] second registered 0011223344556677.frag.replace.glsl
+shader modes, stage selectors and precedence passed

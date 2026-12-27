@@ -6,5 +6,6 @@ cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 make test-rmod-sdk
 make test-runtime-mod
 make RM_LUA=lua54 test-runtime-mod
+make test-mod-shaders
 if [ "${LEAK:-0}" = 1 ]; then make leak-runtime-mod; fi
 echo "ci: OK"

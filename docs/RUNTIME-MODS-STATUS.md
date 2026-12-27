@@ -6,10 +6,10 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run194 后）
+## 当前状态快照（2026-12-28，run195/196 后；PR #45/#44 已合入）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1420 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1235/0**（正常 1420/0）；
+  （LuaJIT + Lua54，**1426 checks**）+ `test-mod-shaders` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1235/0**（正常 1426/0）；
   `tools/check_host_symbols.py` **50 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
@@ -741,7 +741,7 @@
   - 证据：`evidence/p2/run185-forge-narrow-bridge.txt`、`run185-forge-*.log.txt`、`run185-forge-companion.png`。
 - 边界：仅 Linux + 本地测试 NRO；Windows/Android/OHOS companion 未实测；本地 ForgeBench/hookbench/预设/NRO 不提交（`poc/forge-bench` 仅源码；预设来自外部项目）；仍是窄桥，无全量 Forge 兼容、无热卸载/回滚。
 - 附带修复：上游同步合并后 `ja/fr/de/ru` 缺 `Forge menu scale (%)`/`Frame generation`/`Light`/帮助/`Between 50 and 300` 6 个键（`make test-settings-locale` 失败）——补齐四语条目并保持与 es 同序；`tests/test_settings_locale.py` 通过（字体覆盖 OK）。PR #37–#39 后 `make ci` 测试计数为 **1318 checks**（0.27.0-preview 发布时为 1291），leak 为 **1157/0**（发布时 1136）。
-- 基线：`make ci` **1318 checks** 双后端 + audio 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 0/0 + layering + native-abi v17；`make leak-runtime-mod` **1157/0**；`make test-gu-content`/`test-settings-panel` 通过（本轮重新验证见下）。
+- 基线：`make ci` **1318 checks** 双后端 + audio 57 + docs-links **91/0** + hit-settle-csv 7 + rmod_check 0/0 + layering + native-abi v17；`make leak-runtime-mod` **1157/0**；`make test-gu-content`/`test-settings-panel` 通过（本轮重新验证见下）。
 
 ## PR #40/#41 合并与验证（run186，2026-12-27）
 
@@ -844,3 +844,34 @@
   - `shader_probe registered patch=1 override=2 src_len=5113`；`[shader] mod script override: stage 1 code 7af72800 -> 5145 bytes`；`[shader] mod script patch: stage 1 code 7af34100 (1 occurrence, 4564 bytes)`；`frame=1200 clear=true/true`；无 shader/render/hook error，城镇截图正常。
   - **未验证**：所选 shader 在当前镜头无明显可见变化（脚本改色的可见效果未单独验证）；compute 路径；脚本与 native 回调叠加实机；route hook 仍仅 native；Windows/Android。
 - **Goal 现状**：LDN 广播（单实例实机，双实例未测）、代理模型（帕利科副本可见；body 副本调用成功但未单独辨认）、道具效果重放（quest 101 实测 original=true/false）三接口已三端开放；Lua/WASM shader 静态 override/patch 已做；native 回调/route hook 保持。剩余未验证项：真实双人/双实例 LDN/ITEMFX 同步、Windows/Android 实机、玩家 body 类代理可见性、脚本可见着色效果、浮点/>8 参数调用；objective 是否收尾见下轮评估（或继续双实例 LDN 验证）。
+
+## PR #45 合入与 shader 接口整合（run195，2026-12-28）
+
+- **合并**：PR #45（Daozaa，`73e7500a`）→ `9d0acd4a`，与当前 master 无冲突；+348/−12、15 文件；PR CI success；无 review/comment。
+- **功能**：文件式 shader stage（`shaders/<16hex shader-id>.<vert|frag|comp>.<after|replace>.glsl`；内容寻址 ID；`relink_shader()`/`relink_stock_main()`；保留 stock 声明；binding/编译失败回退 stock；后加载 mod 优先、同 mod replace 优先；vertex 文件替换跳过 FSR capture；Lua/WASM/native 通用；`MHGU_SAVE_GLSL=1` 额外 dump `<id>.<stage>.<variant>.glsl`、`dump` 打印 `shader-id`）。
+- **整合**：
+  - 将 `test-mod-shaders` 接入 `make ci`、`.github/workflows/ci.yml`、`scripts/ci.sh`（此前只在 `test-runtime-mods` 聚合目标，CI 不跑）。
+  - 核对合并后 `compile_program` 顺序：run190 native 回调 + run194 脚本 patch 先改 stock → PR45 文件 stage 包装改后 stock（`relink_stock_main()`=改后 stock）→ `MHGU_GLSL_OVERRIDE`/HDR/FSR/编译；文档 `RUNTIME-MOD-SHADERS.md` + API M5-5/M5-9 已说明共享/优先级/双命名 dump。
+  - 推荐：Lua/WASM 需要保留 stock 声明+回退的 stage 入口改造用文件 stage；按 code 地址运行期快速 patch/override 用 `rm.shader_*`；任意 GLSL 逻辑用 native 回调；route hook 仍仅 native。
+- **验证**：
+  - `make test-mod-shaders` 通过（first/second 注册、after/replace/vert/frag/comp、覆盖优先级）；合并后 `make ci` **1426 checks** 双后端（含 PR44 +6）、audio 57、docs **91/0**、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；`make leak-runtime-mod` **1426/0** 正常 / **1235/0** skip-WASM；`make test-gu-content` 通过（376/376/381/0）。
+  - 真实游戏 run195（town）：`39bb9565677735a6.frag`（pass 012 最终合成，`7b8df200_fs.glsl`）：
+    - `.after` 红色乘色 → `[shader-mod] after-test 39bb...frag applied`，`run195-pr45-after.png` 整屏红色（中心平均 RGB `(101,105,79)`→`(100,26,19)`）；
+    - `.replace` 绿色乘色（`relink_stock_main(); c0.rgb *= vec3(0.4,1.0,0.4)`）→ `applied`，`run195-pr45-replace.png` 整屏绿色（约 `(42,109,31)`）；
+    - 组合 `stage-test`（文件 `.after` 39bb + `.replace` 0b91 + `rm.shader_patch(1,0x7af34100,...)`）→ 三条日志同时 applied、无 shader error（组合截图未保留）。
+  - 说明：pass 012 是最终合成 shader，故 HUD/菜单也随 tint 变色（作用域正常）；其他 pass 按 `dump` 的 `shader-id` 选择。
+- **未验证**：compute 文件 stage 实机；Android/Windows 实机；`rm.shader_*` 的可见改色（其 patch 在该镜头不单独可见）；同 stage 同时用脚本 override 与文件 stage 的优先级实机；PR45 文件 hash 的跨版本稳定性（按字节码内容）。
+- 证据：`docs/evidence/p2/run195-pr45-merge.txt`、`run195-pr45-after.png`、`run195-pr45-replace.png`、`run195-pr45-merge.log.txt`、`run195-pr45-after.log.txt`、`run195-pr45-replace.log.txt`、`run195-pr45-test-mod-shaders.txt`。
+
+## PR #44 合入（run196，2026-12-28）
+
+- **合并**：PR #44（Akumi-xu，4 提交：`64d89f5c`/`ef0a4249`/`cf1415cc`/`b28db47e`）→ `a00dc9dc`，与 PR #45/run190-194 无冲突；+605/−91、18 文件；PR CI success；无 review/comment。
+- **定位**：**通用怪物控制器接口扩展**（不是私有控制器补丁）。任何第三方控制器可按文档使用：`observations.offsets`（关节局部点 -4096..4096、允许重复关节、本帧动画矩阵）、`ACTION_HIT_ZONE`（备用肉质行）、`ACTION_BREAK_HP`（独立破坏耐久 1..32767）、`ACTION_TRAP_BONUS`（新陷阱曲线首次加时 1..7200）、`CONTROL_GRIP_TUMBLE=16384`、`HUNTER_GUIDED=16384`、`HUNTER_STUNNED=32768`（气绝子集）、`encounter.enraged_attack`、`rewards.min_stage`/`any_part`、`wide_moves`（opt-in 2–1024 节点、ID 0–1023）、`grip_frames`（1..600）、`grip_hits`（≤16 严格升序）、`grip_slam`（地形检查、落点结算）、`drop_watch`；仅本地单人已确认命中+扣血、逐帧请求、不强制玩家动作/不改无敌/不写他人；伤害走 GU 环境扣血。私有 Lunagaron 控制器只是作者验证载体，不随 PR 合理。
+- **ABI/兼容**：`RmHostApi` v17/992 不变；`RmMonsterActionV1` union 加 `part.value`（大小仍 80，`test_native_abi` 未改）；observation/command 布局不变；新枚举/标志；旧宿主拒绝未知字段/动作。
+- **审查/验证**：新增字段/动作均 opt-in；默认行为不变；Lua/WASM 命令测试、manifest 拒绝（grip 参数、offsets 范围/长度、wide_moves）、GU content（`batch.count 4→7` 等）覆盖；合并后 `make ci` 1426 双后端、leak 1426/0 正常 / 1235/0 skip-WASM、gu-content 通过。**未验证**：Android 设备/多人；作者私有控制器实机无法在我方复现；wide_moves/连续拘束在非作者控制器上的兼容性。
+- 证据：`docs/evidence/p2/run196-pr44-merge.txt`。
+
+## Goal 收尾
+
+- Goal（视觉同步参考接口 → Lua/WASM shader/render）已完成并标记 complete；剩余仅是文档中列明的未验证边界（真实双人/双实例 LDN/ITEMFX 同步、Windows/Android 实机、玩家 body 代理单独可见、`rm.shader_*` 可见效果、compute、浮点/>8 参数 call_point、自定义新几何 pipeline、route hook native-only）。
+- 本轮之后 master 新增 PR #45/#44 合并与 run195/196 整合提交；后续 PR 请继续保持"接口通用性/文档/拒绝用例/CI 必跑测试"（`test-mod-shaders` 已纳入 CI）。

@@ -506,7 +506,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1420 checks、leak 1235/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1426 checks（含 `test-mod-shaders`）、leak 1235/0（正常 1426/0）。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -1389,7 +1389,8 @@ local reg = content.register_weapon{
    `[shader] mod GLSL transform` VS/FS 生效并编译；`nvnCommandBufferDrawElementsBaseVertex` wrapper 转发 50 万+次画面正常；
    frame1500 `draws=52288/actor.draw=51633/pose=6911/start_clip=55`；`probe TOWN ... parts=9 kinds=19 root_words=16 apply=19`；
    `game.item.effect` 已挂钩（未使用道具，计数 0）。外部视觉同步 Forge 插件单独实测加载/5 hooks/vsock 打开（`run190-visual-sync-forge-load.*`；双端同步未测）。
-6. **未补**：代理模型/资源创建与绘制、LDN/vsock 广播网络、道具效果调用重放、面向新几何的自定义 GLSL pipeline（当前仅改写既有 shader；自定义三角形仍用固定 scene shader 或 route hook 接管 NVN）；详见 `P2-HELP-WANTED.md`。
+6. **未补**：LDN 双实例/真实联机交付、面向新几何的自定义 GLSL pipeline（当前仅改写既有 shader；自定义三角形仍用固定 scene shader 或 route hook 接管 NVN）；详见 `P2-HELP-WANTED.md`。
+7. **文件式 shader stage（PR #45 / run195）**：除本节的运行期回调/脚本 patch 外，还支持模组 `shaders/<shader-id>.<vert|frag|comp>.<after|replace>.glsl` 文件（内容寻址 ID、保留 stock 声明、binding/编译失败自动回退；Lua/WASM/native 通用）。执行顺序：本节 native 回调 + 脚本 patch 先改 stock → 文件 stage 再包装（`relink_stock_main()`=改后 stock）→ HDR/FSR/编译；详见 `RUNTIME-MOD-SHADERS.md`。
 
 ### M5-6 LDN/vsock 虚拟局域网广播网络：`rm.net_ldn_*` / `rm_native_net_ldn_v1`（run191）
 
@@ -1466,6 +1467,7 @@ local reg = content.register_weapon{
 ### M5-9 Shader 脚本接口（Lua/WASM）：`rm.shader_override` / `rm.shader_patch` / `rm.shader_clear`（run194）
 
 > native 仍用 `rm_native_render_v1`（GLSL 回调 + NVN route hook，run190）；Lua/WASM 不能注册 C 回调，提供**静态** GLSL 改写：
+> 另有 PR #45 文件式 stage 编辑（`shaders/<hash>.<stage>.<after|replace>.glsl`，保留 stock 声明/自动回退，Lua/WASM/native 通用；run195）；与本接口顺序：本接口/native 回调先改 stock，文件 stage 再包装；见 `RUNTIME-MOD-SHADERS.md`。
 - `rm.shader_override(stage, code_addr, glsl) -> handle`：用给定 Vulkan GLSL 整体替换该 shader（`stage` 0=VS/1=FS/5=CS；`code_addr` 为 guest shader code 地址，**0 = 该 stage 的所有 shader**；`glsl` 1..1048575 字节）。
 - `rm.shader_patch(stage, code_addr, old, new[, {all=true}]) -> handle`：把翻译后 GLSL 中的 `old`（1..65536 字节）替换为 `new`（0..65536；空串=删除）；默认只替换第一处，`all=true` 全部；`code_addr=0` 对该 stage 全部 shader 生效。
 - `rm.shader_clear(handle) -> true`：移除本 mod 的 action（**已编译 program 不受影响**；之后新编译的 shader 不再应用）；模组卸载/回滚自动清理。
@@ -1473,7 +1475,7 @@ local reg = content.register_weapon{
 - 发现 shader code 地址：启动加 `MHGU_SAVE_GLSL=1` → 翻译后 GLSL 写到 `<cwd>/build/glsl/<code>_<vs|fs|cs>.glsl`（从 `build/` 启动则在 `build/build/glsl/`；文件名前缀即 `code_addr`）。
 - 执行顺序：`rm_render_transform_glsl` 中先按注册顺序应用脚本 action（override/patch，可多个 patch 叠加），再链式调用 native `shader_transform_add` 回调；之后仍走 HDR wrap / FSR / `MHGU_GLSL_OVERRIDE` / 编译。可在 `rmod_init` 注册（必须在 shader 首次编译前）；`clear` 不回改已编译 shader。
 - 约束：必须保持原 shader 的 uniform/纹理/attribute/varying 接口（不可增删绑定）；整体 override 需自备完整 GLSL；stage 可用 0/1/5；compute 未实机；route hook 仍仅 native。
-- 验证：无头 **1420 checks**（+11；`shader-script-test`：patch + wildcard patch + override + 不匹配 + clear 后失效；错误路径；WASM fixture）；真实游戏 run194（town）：`shader-probe` 注册 `patch(1,0x7af34100,...)` + `override(1,0x7af72800, dump原文+注释)` → 日志 `[shader] mod script override: stage 1 code 7af72800 -> 5145 bytes`、`[shader] mod script patch: stage 1 code 7af34100 (1 occurrence, 4564 bytes)`、`clear=true/true`；无 shader/render error、画面正常；**所选 shader 在当前镜头无明显可见变化，脚本改色的可见效果未单独验证**。证据 `evidence/p2/run194-shader-script.*`。
+- 验证：无头 **1420 checks**（+11；`shader-script-test`：patch + wildcard patch + override + 不匹配 + clear 后失效；错误路径；WASM fixture）；真实游戏 run194（town）：`shader-probe` 注册 `patch(1,0x7af34100,...)` + `override(1,0x7af72800, dump原文+注释)` → 日志 `[shader] mod script override: stage 1 code 7af72800 -> 5145 bytes`、`[shader] mod script patch: stage 1 code 7af34100 (1 occurrence, 4564 bytes)`、`clear=true/true`；无 shader/render error、画面正常；`7af34100` 在该镜头无可见变化，`rm.shader_*` 的可见改色/描边仍未单独验证。可见 shader 修改已由文件式 stage（PR #45：`.after` 整屏红、`.replace` 整屏绿，run195）验证；两者可同场（run195 日志三条均 applied）。证据 `evidence/p2/run194-shader-script.*`、`evidence/p2/run195-pr45-merge.txt`。
 
 ### 目标轮 19：`game.model.stage_draw` 独立实机验证（run64）
 

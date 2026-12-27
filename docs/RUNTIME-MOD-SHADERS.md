@@ -44,3 +44,28 @@ You can sample a cubemap that the selected shader already receives. Providing a 
 - The renderer attempts the modified source for every matched stage variant. If compilation or the descriptor binding check fails it logs the rule and uses the stock stage. Translation metadata, layout semantics, and resource ownership stay with the game.
 - The cached translated program source stays reusable between mods. The shader compiler caches compiled code using its final source, so the edited and stock shaders use different cache entries. Existing address-based development overrides retain priority for fragment shaders on the draws they match.
 - To troubleshoot an effect, compare the same scene with the rule on and off, look for `[shader-mod] … applied`, and verify all draw variants that share the ID. Test resolution, alpha-tested materials, HDR and the particular graphics backends you intend to support.
+
+## 与 run190/194 shader 接口的关系（2026-12-28，run195 整合）
+
+同一构建里还有两套更早的 shader 扩展方式；它们与本文件（PR #45）**共存**，执行顺序已核对：
+1. **先应用** run190 的 native `rm_native_render_v1` GLSL transform 回调，以及 run194 的 Lua/WASM `rm.shader_override` / `rm.shader_patch`（按 code 地址的整段替换/子串改写；`rm.shader_*` 可用 `MHGU_SAVE_GLSL=1` 的地址命名 dump）。
+2. **再应用**本文件的 `shaders/<shader-id>.<vert|frag|comp>.<after|replace>.glsl`：`relink_stock_main()` 是**已经过第 1 步改写**的 stock 入口；`.after` 在其后调用 `relink_shader()`，`.replace` 以 `relink_shader()` 为入口（可自行调用 `relink_stock_main()`）。
+3. 之后仍是 `MHGU_GLSL_OVERRIDE` debug 覆盖（fragment；优先于本文件 fragment stage，并跳过它）、HDR wrap、FSR capture（本文件 vertex 文件替换时跳过 capture；第 1 步对 stock VS 的改写仍会进入 capture）、最终编译。
+
+选择建议：
+- 需要**保留原声明/资源/varying 并带 stock 回退校验**的 stage 入口改造（推荐 Lua/WASM 优先用这个）：本文件的 `.after` / `.replace`。
+- 按 **code 地址**做运行期快速 patch/override、不关心 shader bytecode hash：`rm.shader_patch` / `rm.shader_override`（run194）。它没有自动回退到 stock 的 binding 校验；写坏 GLSL 会编译失败。
+- 需要**任意 GLSL 逻辑/计算**（按代码地址+FNV 哈希回调）：native `rm_native_render_v1`。
+- 不要对同一 stage 同时写两套等价改动；若同时存在，按上面的顺序叠加（脚本先、文件后）。
+
+`MHGU_SAVE_GLSL=1` 现在同时输出两类 dump（都在 `<cwd>/build/glsl/`）：
+- `<code-addr>_<vs|fs|cs>.glsl`（地址命名；配合 `rm.shader_*` / native 回调的 `code_addr`）；
+- `<shader-id>.<stage>.<variant>.glsl`（内容 id 命名；如 `39bb9565677735a6.frag.fs.glsl`；`dump` 的 pass 行里也有 `shader-id vs/fs`）。
+
+验证（run195）：
+- `make test-mod-shaders` 已接入 `make ci` / `.github/workflows/ci.yml` / `scripts/ci.sh`（此前只在 `test-runtime-mods` 聚合目标里，CI 不跑）。
+- 真实游戏（Linux town）：对 `39bb9565677735a6.frag`（pass 012 最终全屏合成，`7b8df200_fs.glsl`）做 `.after` 红色乘色 → `[shader-mod] after-test 39bb... applied`，整屏红色调（中心平均 RGB 从 `(101,105,79)` 变为 `(100,26,19)`）；
+  做 `.replace` 绿色乘色（`relink_stock_main(); c0.rgb *= vec3(0.4,1.0,0.4)`）→ `applied`，整屏绿色调（中心约 `(42,109,31)`）；
+  同场叠加 Lua `rm.shader_patch(1, 0x7af34100, ...)` 时三者的 `applied` / `mod script patch` 日志均出现、无 shader 错误。
+  证据：`evidence/p2/run195-pr45-merge.txt`、`run195-pr45-after.png`、`run195-pr45-replace.png`、`run195-pr45-merge.log.txt`。
+- 注意：pass 012 是最终合成着色器，因此修改它也会影响 HUD/菜单颜色（截图中 HUD 同样变色）；这是所选 shader 的作用域。其他 pass 的 shader 请按 `dump` 的 `shader-id` 选择。

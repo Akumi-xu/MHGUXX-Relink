@@ -521,6 +521,7 @@ ci:
 	$(MAKE) test-rmod-sdk
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
+	$(MAKE) test-mod-shaders
 	$(MAKE) test-settings-locale
 
 .PHONY: test-layering

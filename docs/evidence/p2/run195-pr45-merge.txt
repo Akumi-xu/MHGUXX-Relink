@@ -1,0 +1,55 @@
+run195：合并 PR #45（文件式 shader stage 扩展）并与 run190/194 shader 接口整合（2026-12-28）
+
+== PR #45 ==
+- 作者 Daozaa；分支 `Daozaa:feature/runtime-shader-api`，提交 `73e7500a`；+348/−12、15 文件；
+  基于 `4f3d6fa1`（落后当时 master 184 提交）；mergeable=CLEAN；PR CI `runtime-mods` success（10m）；无 review/comment。
+- 合并：`9d0acd4a Merge pull request #45 from Daozaa/feature/runtime-shader-api`（--merge）；与 run190/194 文本自动合并无冲突。
+- 功能：模组目录 `shaders/<16hex shader-id>.<vert|frag|comp>.<after|replace>.glsl`；id = `code_hash` 内容寻址（NVN 代码字节流，非地址）；
+  `void relink_shader()`；`.after` 先 stock 后 mod，`.replace` 接管入口且可调 `relink_stock_main()`；保留 stock 声明/资源/varying；
+  后加载 mod 优先，同 mod replace 优先；编译失败或 descriptor binding 不兼容时回退 stock；`MHGU_SAVE_GLSL=1` 额外 dump
+  `<id>.<stage>.<variant>.glsl`（如 `39bb9565677735a6.frag.fs.glsl`）；`dump` 日志加 `shader-id vs/fs`；vertex 文件替换时跳过 FSR capture；
+  支持 compute 构建路径；Lua/WASM/native 通用（文件与入口语言无关）。
+
+== 本轮整合 ==
+- CI：PR45 的 `test-mod-shaders` 原先只挂在 `test-runtime-mods` 聚合目标，不在 `make ci` / workflow；已补：
+  - `Makefile` `ci:` 加 `$(MAKE) test-mod-shaders`；
+  - `.github/workflows/ci.yml` 加 step `Runtime Mod shader-stage tests (PR #45): make test-mod-shaders`；
+  - `scripts/ci.sh` 同步加 `make test-mod-shaders`。
+- 合并后执行顺序（已核对合并后的 `runtime/nvn/vulkan/exec.c::compile_program`）：
+  1. `shader_transform()`：run190 native `rm_native_render_v1` 回调 + run194 Lua/WASM `rm.shader_override/patch` 先改写 stock GLSL；
+  2. `compile_modded_shader()`：PR45 `.after`/`.replace` 文件 stage 在**已改写的 stock** 上包装（`relink_stock_main()` = 含 1 的 stock）；
+  3. `MHGU_GLSL_OVERRIDE`（fragment debug 覆盖）仍优先：替换 fsrc 并跳过 PR45 fragment 文件 stage；HDR wrap/FSR/编译照旧；
+     PR45 vertex 文件替换时跳过 FSR capture（run190/194 对 stock VS 的改写仍进入 capture）。
+- 文档：`docs/RUNTIME-MOD-SHADERS.md` 增补与 run190/194 的关系、dump 双命名、推荐用法与优先级；API M5-5/M5-9 交叉引用；
+  基线更新（见下）。发现方式：`MHGU_SAVE_GLSL=1` 同时输出
+  - 地址命名（run194 用）：`<cwd>/build/glsl/<code>_<vs|fs|cs>.glsl`；
+  - 内容 ID 命名（PR45 用）：`<cwd>/build/glsl/<shader-id>.<stage>.<variant>.glsl`，且 `dump` 的 pass 行含 `shader-id ...`。
+  推荐：需要保留 stock 声明/回退的 stage 入口改造用 PR45 文件；按 code 地址运行期快速 patch/override 用 `rm.shader_*`；
+  任意 GLSL 计算逻辑用 native 回调；NVN route hook 仍仅 native（`rm_native_render_v1`）。
+
+== 验证 ==
+- `make test-mod-shaders`：通过（`first` 注册 vert.replace/frag.after/comp.after；`second` 覆盖 frag.after 并优先 replace；输出
+  `shader modes, stage selectors and precedence passed`；见 `run195-pr45-test-mod-shaders.txt`）。
+- 合并双方后本地 `make ci`：**1426 checks** 双后端（PR44 也合入；较 run194 +6）；audio 57；docs **91/0**；hit-settle 7；rmod_check 22；
+  test_mhgu_ports 20；settings-locale 2+6；`test-mod-shaders`（本轮起纳入 `make ci`）；native-abi/layering 通过。
+- `make leak-runtime-mod`：**1426/0** 正常 / **1235/0** skip-WASM；valgrind `definitely lost: 0`、`ERROR SUMMARY: 0 errors`。
+- `make test-gu-content`：通过（376/376/381/0 hooks）。
+- 真实游戏 run195（Linux x86_64，town，存档副本；`.work/pr45` 本地夹具，不提交）：
+  - 先以合并后构建 + `MHGU_SAVE_GLSL=1` dump：生成 20 个 `<hash>.frag.*.glsl` 与地址文件；`dump` 日志如 `pass 012 ... shader-id 911f96055903964f/39bb9565677735a6`（`39bb9565677735a6` 对应 `7b8df200_fs.glsl` 的最终全屏合成 pass）。
+  - `.after` 可见验证（`after-test` 单模组，`shaders/39bb9565677735a6.frag.after.glsl`：`c0.rgb *= vec3(1.0, 0.25, 0.25)`）：
+    日志 `[shader-mod] after-test registered 39bb9565677735a6.frag.after.glsl`、`[shader-mod] after-test 39bb9565677735a6.frag applied`；
+    截图 `run195-pr45-after.png` 整屏红色调（中心区域平均 RGB 从正常 `(101,105,79)` 变为 `(100,26,19)`）；无 shader error。
+  - `.replace` 可见验证（`replace-test`，`shaders/39bb9565677735a6.frag.replace.glsl`：`relink_stock_main(); c0.rgb *= vec3(0.4, 1.0, 0.4)`）：
+    日志 `[shader-mod] replace-test 39bb9565677735a6.frag applied`；截图 `run195-pr45-replace.png` 整屏绿色调（中心平均约 `(42,109,31)`）；
+    说明 `.replace` 可调用 `relink_stock_main()` 并修改输出；无 shader error。
+  - 组合验证（`stage-test`：PR45 `.after` 39bb + `.replace` 0b91 + Lua `rm.shader_patch(1, 0x7af34100, 'c0[3] = as_f(r3);', '...+红色乘色')`）：
+    日志（`run195-pr45-merge.log.txt`）：
+    `[shader-mod] stage-test registered 39bb9565677735a6.frag.after.glsl`
+    `[shader-mod] stage-test registered 0b91caa95c46cd99.frag.replace.glsl`
+    `[shader-mod] stage-test 0b91caa95c46cd99.frag applied`
+    `[shader-mod] stage-test 39bb9565677735a6.frag applied`
+    `[shader] mod script patch: stage 1 code 7af34100 (1 occurrence, 4556 bytes)`
+    三者在同一进程/同一批编译中同时生效，无错误（组合截图当时被后续清理未保留；红色来自 39bb `.after`，`7af34100` 的 patch 在该镜头不单独可见，与 run194 结论一致）。
+  - 文字说明：pass 012 是最终全屏合成，因此 `.after`/`.replace` 着色也影响 HUD/菜单（截图中 HUD 同样变色）；这是所选 shader 的作用域，不是 API 问题。
+- 未验证/边界：compute 文件 stage 实机；Android/Windows 实机（作者 Windows 自测）；`.replace` 需自守输出/varying 契约；binding 检查只允许 stock 子集且类型一致；
+  同一 mod 多规则/多 pass 组合；PR45 与 `rm.shader_override` 同时命中同一 stage 的文档/优先级（按代码顺序：脚本先、文件后）。
