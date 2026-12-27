@@ -288,7 +288,11 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (ca->call_point(api, "no.such.point", NULL, 0, 1, &cout) != -1 || cout != 0xdeadbeefu) return 65;
     if (ca->call_point(api, NULL, NULL, 0, 1, &cout) != -1) return 66;
     if (ca->call_addr(api, 0x12345678u, NULL, 0, 1, &cout) != -1) return 67;
+#ifdef _WIN32
+    const RmNativeTouchButtonV1 *(*get_tb)(void) = (const RmNativeTouchButtonV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_TOUCH_BUTTON_V1_NAME);
+#else
     const RmNativeTouchButtonV1 *(*get_tb)(void) = (const RmNativeTouchButtonV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_TOUCH_BUTTON_V1_NAME);
+#endif
     const RmNativeTouchButtonV1 *tb = get_tb ? get_tb() : NULL;
     if (!tb || tb->abi != RM_TOUCH_BUTTON_API_VERSION || tb->size != sizeof *tb) return 68;
     RmTouchButtonSpecV1 ts = {sizeof ts, 1, 1, 0, 0.5f, 0.5f, 0.1f, 1.0f, NULL, "Native", "B"};
