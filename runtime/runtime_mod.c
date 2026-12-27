@@ -742,8 +742,8 @@ static void callback_error(RmMod *m) {
 }
 
 static void settings_activate(const char *row_id) {
-    if (!strncmp(row_id, "rm.manage.toggle.", 17)) {
-        rm_manage_toggle(row_id + 17);
+    if (!strncmp(row_id, RM_ORDER_PREFIX, sizeof RM_ORDER_PREFIX - 1)) {
+        rm_manage_toggle(row_id + sizeof RM_ORDER_PREFIX - 1);
         return;
     }
     int i = settings_find_row(row_id);
@@ -929,16 +929,14 @@ static void rm_manage_toggle(const char *id) {
         LOG("[rm] %s %s (restart required)\n", k->enabled ? "enabled" : "disabled", id);
 }
 
-static void emit_manage_row(RmUiEmit emit, void *ctx, const char *id, const char *title, const char *help, int action) {
+static void emit_manage_row(RmUiEmit emit, void *ctx, const char *id, const char *title, const char *help) {
     RmUiRow row;
     memset(&row, 0, sizeof row);
     snprintf(row.id, sizeof row.id, "%s", id);
     snprintf(row.title, sizeof row.title, "%.199s", title ? title : "");
     snprintf(row.help, sizeof row.help, "%.511s", help ? help : "");
-    row.kind = action ? RM_UI_ACTION : RM_UI_HEADER;
-    row.header = !action;
-    row.action = action;
-    row.enabled = action ? 1 : 0;
+    row.kind = RM_UI_HEADER;
+    row.header = 1;
     emit(ctx, &row);
 }
 
@@ -1020,31 +1018,57 @@ static int known_setting_count(RmMod *m) {
     return n;
 }
 
-// Unified Runtime Mods panel (F1 -> Mods -> Runtime Mods; RM_UI_PAGE_MANAGE): installed-mod manifest list with
-// metadata + dependency status + enable/disable, actual load order, all mod settings grouped by mod, conflicts/errors.
+static void mod_diagnostic(RmKnown *k, int language, char *detail, size_t cap) {
+    int batch = atomic_load(&k->batch);
+    if (k->failed || batch != BATCH_NONE) {
+        if (k->failed) {
+            snprintf(detail, cap, "%s: %s", k->id, k->diagnostic);
+        } else {
+            const char *status = settings_text(language, batch == BATCH_PENDING ? "pending" :
+                batch == BATCH_REGISTERED ? "registered" : batch == BATCH_UNAVAILABLE ? "adapter unavailable" : "rejected");
+            if (batch == BATCH_REJECTED)
+                snprintf(detail, cap, "register_content: %s (rc=%u) %s", status, k->batch_rc, k->diagnostic);
+            else snprintf(detail, cap, "register_content: %s", status);
+        }
+    }
+}
+
+// The installed list also includes disabled and failed mods. Only live settings get a Settings action.
+static void emit_mod_list(int language, RmUiEmit emit, void *ctx) {
+    for (int i = 0; i < H->nknown; i++) {
+        RmKnown *k = H->known[H->ui_order ? H->ui_order[i].draft : i];
+        RmUiRow row = {0};
+        const char *name = k->name[0] ? k->name : k->id;
+        for (int j = 0; j < H->nmods; j++) {
+            RmMod *m = H->mods[j];
+            if (!m->active || strcmp(m->id, k->id)) continue;
+            name = locale_text(m, language, "name", name);
+            if (known_setting_count(m)) row.settings_page = RM_UI_PAGE_SETTINGS + j;
+            break;
+        }
+        snprintf(row.id, sizeof row.id, RM_ORDER_PREFIX "%s", k->id);
+        snprintf(row.title, sizeof row.title, "%d. %s", i + 1, name);
+        snprintf(row.value, sizeof row.value, "%s", settings_text(language, k->enabled ? "On" : "Off"));
+        char detail[512] = "";
+        mod_diagnostic(k, language, detail, sizeof detail);
+        snprintf(row.help, sizeof row.help, "%s%s%s%s%s", settings_text(language, "* Restart required"),
+                 k->native_file[0] ? "\nnative=" : "", k->native_file, detail[0] ? "\n" : "", detail);
+        row.kind = RM_UI_ORDER;
+        row.enabled = row.cold = 1;
+        row.on = k->enabled;
+        row.movable = H->ui_order != NULL;
+        emit(ctx, &row);
+    }
+}
+
 static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     char title[260], help[1024], id[96];
     int loaded = runtime_mods_loaded_count(), failed = runtime_mods_failed_count();
     snprintf(help, sizeof help, "%d installed, %d loaded, %d failed", H->nknown, loaded, failed);
-    emit_manage_row(emit, ctx, "rm.manage.header", settings_text(language, "Runtime Mods"), help, 0);
-    if (known_any_pending()) emit_manage_row(emit, ctx, "rm.manage.pending", settings_text(language, "* Restart required"), "", 0);
+    emit_manage_row(emit, ctx, "rm.manage.header", settings_text(language, "Runtime Mods"), help);
+    if (known_any_pending()) emit_manage_row(emit, ctx, "rm.manage.pending", settings_text(language, "* Restart required"), "");
 
-    if (H->ui_order) {
-        emit_manage_row(emit, ctx, "rm.manage.section.priority", settings_text(language, "Load order on restart"), "", 0);
-        for (int i = 0; i < H->nknown; i++) {
-            RmKnown *k = H->known[H->ui_order[i].draft];
-            RmUiRow row = {0};
-            snprintf(row.id, sizeof row.id, RM_ORDER_PREFIX "%s", k->id);
-            snprintf(row.title, sizeof row.title, "%d. %s", i + 1, k->name);
-            snprintf(row.value, sizeof row.value, "%s", settings_text(language, k->enabled ? "On" : "Off"));
-            snprintf(row.help, sizeof row.help, "%s", k->id);
-            row.kind = RM_UI_ORDER;
-            row.enabled = row.cold = 1;
-            emit(ctx, &row);
-        }
-    }
-
-    emit_manage_row(emit, ctx, "rm.manage.section.mods", settings_text(language, "Installed mods"), "", 0);
+    emit_manage_row(emit, ctx, "rm.manage.section.mods", settings_text(language, "Installed mods"), "");
     for (int i = 0; i < H->nknown; i++) {
         RmKnown *k = H->known[i];
         int batch = atomic_load(&k->batch);
@@ -1077,29 +1101,19 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
                           k->dep_list[d].id, k->dep_list[d].range, st);
         }
         snprintf(id, sizeof id, "rm.manage.hdr.%s", k->id);
-        emit_manage_row(emit, ctx, id, title, help, 0);
-        // Headers are not selectable everywhere. Also show the detail on
-        // the focusable toggle so that long reasons can wrap in the help pane.
+        emit_manage_row(emit, ctx, id, title, help);
         char detail[512] = "";
-        if (k->failed || batch != BATCH_NONE) {
-            if (k->failed) {
-                snprintf(detail, sizeof detail, "%s: %s", k->id, k->diagnostic);
-            } else {
-                const char *status = settings_text(language, batch == BATCH_PENDING ? "pending" :
-                    batch == BATCH_REGISTERED ? "registered" : batch == BATCH_UNAVAILABLE ? "adapter unavailable" : "rejected");
-                if (batch == BATCH_REJECTED)
-                    snprintf(detail, sizeof detail, "register_content: %s (rc=%u) %s", status, k->batch_rc, k->diagnostic);
-                else snprintf(detail, sizeof detail, "register_content: %s", status);
-            }
+        mod_diagnostic(k, language, detail, sizeof detail);
+        if (detail[0]) {
             snprintf(id, sizeof id, "rm.manage.diagnostic.%s", k->id);
-            emit_manage_row(emit, ctx, id, detail, detail, 0);
+            emit_manage_row(emit, ctx, id, detail, detail);
         }
         if (k->version[0] || k->author[0] || k->description[0]) {
             snprintf(title, sizeof title, "%s%s%s%s%s",
                      k->version[0] ? k->version : "", k->version[0] && k->author[0] ? " - " : "",
                      k->author[0] ? k->author : "", k->description[0] ? ": " : "", k->description[0] ? k->description : "");
             snprintf(id, sizeof id, "rm.manage.meta.%s", k->id);
-            emit_manage_row(emit, ctx, id, title, k->homepage[0] ? k->homepage : k->license, 0);
+            emit_manage_row(emit, ctx, id, title, k->homepage[0] ? k->homepage : k->license);
         }
         for (int d = 0; d < k->ndeps; d++) {
             char st[160];
@@ -1108,63 +1122,53 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
                      k->dep_list[d].kind == RM_DEP_REQUIRED ? "requires" : k->dep_list[d].kind == RM_DEP_OPTIONAL ? "optional" : "conflicts",
                      k->dep_list[d].id, k->dep_list[d].range, st);
             snprintf(id, sizeof id, "rm.manage.dep.%s.%d", k->id, d);
-            emit_manage_row(emit, ctx, id, title, st, 0);
+            emit_manage_row(emit, ctx, id, title, st);
         }
-        const char *verb = k->enabled ? settings_text(language, "Turn off") : settings_text(language, "Turn on");
-        snprintf(title, sizeof title, "%s %s", verb, k->name);
-        snprintf(id, sizeof id, "rm.manage.toggle.%s", k->id);
-        snprintf(help, sizeof help, "%s%s%s%s%s", settings_text(language, "* Restart required"),
-                 k->native_file[0] ? "\nnative=" : "", k->native_file, detail[0] ? "\n" : "", detail);
-        emit_manage_row(emit, ctx, id, title, help, 1);
     }
 
-    emit_manage_row(emit, ctx, "rm.manage.section.order", settings_text(language, "Current load order"), "", 0);
+    emit_manage_row(emit, ctx, "rm.manage.section.order", settings_text(language, "Current load order"), "");
     if (H->nmods == 0) {
-        emit_manage_row(emit, ctx, "rm.manage.order.none", "-", "", 0);
+        emit_manage_row(emit, ctx, "rm.manage.order.none", "-", "");
     } else {
         for (int i = 0; i < H->nmods; i++) {
             RmMod *m = H->mods[i];
             snprintf(title, sizeof title, "%d. %s %s", i + 1, m->name[0] ? m->name : m->id, m->version);
             snprintf(id, sizeof id, "rm.manage.order.%d", i);
-            emit_manage_row(emit, ctx, id, title, m->id, 0);
+            emit_manage_row(emit, ctx, id, title, m->id);
         }
     }
 
-    int any_settings = 0;
-    for (int i = 0; i < H->nmods; i++) if (known_setting_count(H->mods[i])) any_settings = 1;
-    if (any_settings) {
-        emit_manage_row(emit, ctx, "rm.manage.section.settings", settings_text(language, "Mod settings"), "", 0);
-        for (int i = 0; i < H->nmods; i++) {
-            RmMod *m = H->mods[i];
-            if (!known_setting_count(m)) continue;
-            snprintf(title, sizeof title, "%s: %s", settings_text(language, "Settings"), m->name[0] ? m->name : m->id);
-            snprintf(id, sizeof id, "rm.manage.settings.%s", m->id);
-            emit_manage_row(emit, ctx, id, title, m->id, 0);
-            for (int j = 0; j < H->nsettings; j++) {
-                RmSetting *s = H->settings[j];
-                if (!s->active || s->mod != m) continue;
-                emit_setting_row(m, s, language, emit, ctx);
-            }
-        }
-    }
-
-    emit_manage_row(emit, ctx, "rm.manage.conflicts", settings_text(language, "Mod conflicts"), "", 0);
+    emit_manage_row(emit, ctx, "rm.manage.conflicts", settings_text(language, "Mod conflicts"), "");
     if (H->nconflicts == 0) {
-        emit_manage_row(emit, ctx, "rm.manage.no_conflicts", settings_text(language, "No conflicts found"), "", 0);
+        emit_manage_row(emit, ctx, "rm.manage.no_conflicts", settings_text(language, "No conflicts found"), "");
     } else {
         for (int i = 0; i < H->nconflicts; i++) {
             if (!H->conflicts[i]->active) continue;
             snprintf(id, sizeof id, "rm.manage.conflict.%d", i);
-            emit_manage_row(emit, ctx, id, H->conflicts[i]->detail, H->conflicts[i]->detail, 0);
+            emit_manage_row(emit, ctx, id, H->conflicts[i]->detail, H->conflicts[i]->detail);
         }
     }
     if (H->nfailed > 0 || runtime_mods_last_init_error()[0]) {
         snprintf(title, sizeof title, "%s: %s", settings_text(language, "Failed"), runtime_mods_last_init_error());
-        emit_manage_row(emit, ctx, "rm.manage.last_error", title, runtime_mods_last_init_error(), 0);
+        emit_manage_row(emit, ctx, "rm.manage.last_error", title, runtime_mods_last_init_error());
     }
 }
 
 static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
+    if (page == RM_UI_PAGE_LIST) {
+        emit_mod_list(language, emit, ctx);
+        return;
+    }
+    if (page >= RM_UI_PAGE_SETTINGS) {
+        int index = page - RM_UI_PAGE_SETTINGS;
+        if (index >= H->nmods || !H->mods[index]->active) return;
+        RmMod *m = H->mods[index];
+        for (int i = 0; i < H->nsettings; i++) {
+            RmSetting *s = H->settings[i];
+            if (s->active && s->mod == m) emit_setting_row(m, s, language, emit, ctx);
+        }
+        return;
+    }
     if (page == RM_UI_PAGE_MANAGE) {
         emit_manage_rows(language, emit, ctx);
         return;
@@ -1189,17 +1193,6 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
             if (!s->active || s->mod != m || s->page_index != page) continue;
             emit_setting_row(m, s, language, emit, ctx);
         }
-    }
-    if (page == 6 && (H->nknown > 0 || H->nmods > 0 || H->nfailed > 0 || H->nconflicts > 0)) {
-        RmUiRow row;
-        memset(&row, 0, sizeof row);
-        snprintf(row.id, sizeof row.id, "rm.manage");
-        snprintf(row.title, sizeof row.title, "%s", settings_text(language, "Runtime Mods"));
-        snprintf(row.help, sizeof row.help, "%s", settings_text(language, "Open the Runtime Mods panel: installed mods, dependencies, load order and all mod settings"));
-        row.kind = RM_UI_ACTION;
-        row.action = 1;
-        row.enabled = 1;
-        emit(ctx, &row);
     }
 }
 

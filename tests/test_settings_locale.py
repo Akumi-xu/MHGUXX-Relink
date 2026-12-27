@@ -143,6 +143,7 @@ class SettingsLocaleTest(unittest.TestCase):
         source = re.sub(r'\bextern\s+"C"', '', source)
         unchanged = {"English", "Español", "中文", "한국어", "日本語", "Français", "Deutsch", "Русский",
                      "Chinese", "Korean", "Japanese", "French", "German", "Russian",
+                     "Forge-Mod", "Runtime-Mod",
                      "Xbox", "Switch", "PlayStation", "HMOS", "FSR", "MSAA", "FXAA", "Discord",
                      "Settings##main", "Settings##dropdown", "Settings##bind",
                      "A", "B", "X", "Y", "L", "R", "ZL", "ZR",

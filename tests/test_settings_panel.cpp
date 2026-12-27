@@ -261,39 +261,28 @@ static double rm_float_cur = 1.5;
 static char rm_text_cur[64] = "Abc";
 static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
     if (page == RM_UI_PAGE_MANAGE) {
-        RmUiRow h;
-        memset(&h, 0, sizeof h);
-        snprintf(h.id, sizeof h.id, "rm.manage.header");
-        snprintf(h.title, sizeof h.title, "Runtime Test Mods");
+        RmUiRow h = {};
+        snprintf(h.id, sizeof h.id, "rm.manage.order.0");
+        snprintf(h.title, sizeof h.title, "1. Test");
+        snprintf(h.help, sizeof h.help, "test");
         h.kind = RM_UI_HEADER, h.header = 1;
         emit(ctx, &h);
+        return;
+    }
+    if (page == RM_UI_PAGE_LIST) {
+        RmUiRow h;
         for (int i = 0; i < 2; ++i) {
             memset(&h, 0, sizeof h);
             snprintf(h.id, sizeof h.id, "rm.manage:priority:%d", i ^ rm_reverse);
             snprintf(h.title, sizeof h.title, "Mod %d", i ^ rm_reverse);
-            h.kind = RM_UI_ORDER, h.enabled = 1;
+            h.kind = RM_UI_ORDER, h.enabled = h.movable = h.on = 1;
+            if ((i ^ rm_reverse) == 0) h.settings_page = RM_UI_PAGE_SETTINGS;
             emit(ctx, &h);
         }
-        memset(&h, 0, sizeof h);
-        snprintf(h.id, sizeof h.id, "rm.manage.section.mods");
-        snprintf(h.title, sizeof h.title, "Installed mods");
-        h.kind = RM_UI_HEADER, h.header = 1;
-        emit(ctx, &h);
-        memset(&h, 0, sizeof h);
-        snprintf(h.id, sizeof h.id, "rm.manage.toggle.test");
-        snprintf(h.title, sizeof h.title, "Toggle test mod");
-        h.kind = RM_UI_ACTION, h.action = 1, h.enabled = 1;
-        emit(ctx, &h);
         return;
     }
-    if (page != 6) return;
-    RmUiRow r;
-    memset(&r, 0, sizeof r);
-    snprintf(r.id, sizeof r.id, "rm.test.header");
-    snprintf(r.title, sizeof r.title, "Runtime Test Mod");
-    r.kind = RM_UI_HEADER, r.header = 1;
-    emit(ctx, &r);
-    memset(&r, 0, sizeof r);
+    if (page != RM_UI_PAGE_SETTINGS) return;
+    RmUiRow r = {};
     snprintf(r.id, sizeof r.id, "rm.test.flag");
     snprintf(r.title, sizeof r.title, "Test flag");
     snprintf(r.value, sizeof r.value, "%s", rm_bool_cur ? "On" : "Off");
@@ -306,11 +295,6 @@ static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
     r.kind = RM_UI_CHOICE, r.enabled = 1, r.menu = 1, r.nchoices = 2, r.selected = rm_choice_cur;
     snprintf(r.choices[0], sizeof r.choices[0], "Alpha");
     snprintf(r.choices[1], sizeof r.choices[1], "Beta");
-    emit(ctx, &r);
-    memset(&r, 0, sizeof r);
-    snprintf(r.id, sizeof r.id, "rm.manage");
-    snprintf(r.title, sizeof r.title, "Runtime Mods");
-    r.kind = RM_UI_ACTION, r.action = 1, r.enabled = 1;
     emit(ctx, &r);
     memset(&r, 0, sizeof r);
     snprintf(r.id, sizeof r.id, "rm.test.text");
@@ -342,7 +326,7 @@ static void rm_fake_adjust(const char *id, int delta) {
     rm_dirty_flag = rm_bool_cur != rm_bool_saved || rm_choice_cur != rm_choice_saved;
 }
 static void rm_fake_activate(const char *id) {
-    if (!strcmp(id, "rm.manage.toggle.test")) { rm_toggles++; return; }
+    if (!strcmp(id, "rm.manage:priority:1")) { rm_toggles++; return; }
     if (!strcmp(id, "rm.test.run")) { rm_runs++; return; }
     if (!strcmp(id, "rm.test.flag")) rm_bool_cur = !rm_bool_cur;
     rm_dirty_flag = rm_bool_cur != rm_bool_saved || rm_choice_cur != rm_choice_saved;
@@ -694,6 +678,8 @@ int main() {
     for (float v : config_editable().hp.scale)
         assert(v == 1.f);
     tab();
+    selected("mods.open.forge");
+    confirm();
     selected("mod.Aaa");
     // The Mods tab: the conflict scan runs on another thread; Aaa and Bbb both replace a.bin
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -759,7 +745,10 @@ int main() {
     press(ImGuiKey_GamepadDpadLeft);  // off
     assert(settings_panel_dirty());
     press(ImGuiKey_End);
-    press(ImGuiKey_GamepadDpadUp);
+    selected("mods.forge.back");
+    confirm();
+    selected("mods.open.forge");
+    down(2);
     selected("save");
     confirm();
     assert(!settings_panel_dirty());
@@ -773,24 +762,33 @@ int main() {
     // The Forge menu's size (the end of the tab): used as set while the menu is open, saved with Save
     assert(settings_panel_forge_scale() == 100);
     press(ImGuiKey_Home);
+    confirm();
     down_to("mods.forge.scale");
     press(ImGuiKey_GamepadDpadRight);
     assert(settings_panel_forge_scale() == 110 && config_editable().forge_scale == 100 && settings_panel_dirty());
     press(ImGuiKey_End);
-    press(ImGuiKey_GamepadDpadUp);
+    selected("mods.forge.back");
+    confirm();
+    selected("mods.open.forge");
+    down(2);
     selected("save");
     confirm();
     assert(config_editable().forge_scale == 110 && !settings_panel_dirty());
     press(ImGuiKey_Home);
+    confirm();
     down_to("mods.forge.scale");
     press(ImGuiKey_GamepadDpadLeft);
     press(ImGuiKey_End);
-    press(ImGuiKey_GamepadDpadUp);
+    selected("mods.forge.back");
+    confirm();
+    selected("mods.open.forge");
+    down(2);
     selected("save");
     confirm();
     assert(config_editable().forge_scale == 100 && !settings_panel_dirty());
     // Choosing which of two conflicting mods is used moves it below the other
     press(ImGuiKey_Home);
+    confirm();
     down(4);  // (Aaa, Bbb, then the off ones _Ddd and Ccc)
     selected("mods.conflicts");
     confirm();
@@ -807,7 +805,10 @@ int main() {
     selected("mods.conflicts");
     assert(settings_panel_dirty());
     press(ImGuiKey_End);
-    press(ImGuiKey_GamepadDpadUp);
+    selected("mods.forge.back");
+    confirm();
+    selected("mods.open.forge");
+    down(2);
     selected("save");
     confirm();
     {
@@ -1597,8 +1598,7 @@ int main() {
             config_runtime_init(&done);
         }
     }
-    // Runtime Mods rows: appended to the Mods page after the normal rows, only while loaded. Navigate to them,
-    // toggle the bool and the choice through the controller, Save, Reset and Discard.
+    // The list owns ordering and toggles. Settings and the read-only report are separate subviews.
     {
         rm_ui_bind(&rm_fake_ops);
         opened = true;
@@ -1610,11 +1610,21 @@ int main() {
         tab();
         tab();
         tab();  // Mods page
-        down_to("rm.test.flag");
+        selected("mods.open.forge");
+        down();
+        selected("mods.open.runtime");
+        confirm();
+        selected("rm.manage:priority:0");
+        confirm();
+        down();
+        selected("choice.1");  // Settings
+        confirm();
+        selected("rm.test.flag");
+        assert(!rm_toggles);
         press(ImGuiKey_GamepadDpadLeft);  // On -> Off
         assert(rm_bool_cur == 0);
         assert(settings_panel_dirty());
-        down();  // (the header, flag, then this choice; the normal rows follow)
+        down();
         selected("rm.test.mode");
         confirm();
         selected("choice.0");  // Alpha (the current choice gets the focus first)
@@ -1626,9 +1636,8 @@ int main() {
         assert(settings_panel_dirty());
         io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
         idle(5);
-        down();  // the "Runtime Mods" entry row (appended after the fake settings rows)
-        selected("rm.manage");
-        confirm();
+        back();
+        selected("rm.manage:priority:0");
         ImRect first = focused_row_rect("rm.manage:priority:0");
         down();
         ImRect second = focused_row_rect("rm.manage:priority:1");
@@ -1636,17 +1645,42 @@ int main() {
         selected("rm.manage:priority:0");
         assert(rm_reverse && !rm_toggles && settings_panel_dirty());
         down();
+        selected("rm.manage");
+        down();
+        selected("rm.manage:save");
+        down();
+        selected("rm.list.back");
+        press(ImGuiKey_GamepadDpadUp);
         selected("rm.manage:save");
         confirm();
         assert(rm_saves == 1 && !settings_panel_dirty());
-        down_to("rm.manage.toggle.test");
+        press(ImGuiKey_Home);
+        selected("rm.manage:priority:1");
+        confirm();
+        press(ImGuiKey_End);
+        selected("choice.2");  // no Settings for this mod
+        press(ImGuiKey_Home);
         confirm();
         assert(rm_toggles == 1);
-        back();
+        down_to("rm.manage");
+        confirm();
+        selected("rm.manage.order.0");
+        confirm();
+        assert(rm_toggles == 1);
+        down();
+        selected("rm.manage.back");
+        confirm();
         io.ConfigFlags &= ~ImGuiConfigFlags_IsTouchScreen;
         idle();
         selected("rm.manage");
+        press(ImGuiKey_Home);
         down();
+        selected("rm.manage:priority:0");
+        confirm();
+        down();
+        confirm();
+        assert(rm_toggles == 1);
+        down(2);
         selected("rm.test.text");
         confirm();  // opens the keyboard view
         selected("key.0");
@@ -1661,10 +1695,18 @@ int main() {
         selected("rm.test.run");
         confirm();
         assert(rm_runs == 1);
-        press(ImGuiKey_GamepadFaceUp);  // Y saves from the tab
+        press(ImGuiKey_GamepadFaceUp);  // Y saves from the detail page
         idle();
         assert(rm_saves == 2 && !settings_panel_dirty());
         assert(rm_bool_cur == 0 && rm_choice_cur == 1);
+        press(ImGuiKey_End);
+        selected("rm.settings.back");
+        confirm();
+        selected("rm.manage:priority:0");
+        press(ImGuiKey_End);
+        selected("rm.list.back");
+        confirm();
+        selected("mods.open.runtime");
         press(ImGuiKey_End);
         selected("reset");
         confirm();
