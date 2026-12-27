@@ -204,6 +204,12 @@ uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonster
     out->speed = 1.5f;
     return 127;
 }
+uint32_t rm_monster_observed(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
+                             const RmMonsterObservationV1 *obs) {
+    assert(obs->size == sizeof *obs && obs->version == 1 && obs->instance == view->base.instance);
+    assert(rm_monster_extra_joint(obs, 47) && rm_monster_extra_joint(obs, 47)[2] == -7.f);
+    return rm_monster_think(owner, view, out);
+}
 static void monster_exchange(void) {
     const uint32_t addr = HEAP_BASE + 0xef0000;
     RmMonsterViewV2 view = {.base = {.size = sizeof view.base, .version = 1, .species = 180, .instance = 9},
@@ -224,6 +230,19 @@ static void monster_exchange(void) {
     monster_service(&probe);
     memcpy(&control, G2H(addr + sizeof view), sizeof control);
     assert(probe.r[0] == 127 && control.flags == RM_CONTROL_SPEED && control.speed == 1.5f);
+    RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1, .instance = 9, .joint_count = 48,
+                                  .joint_mask = {0, 1u << 15}};
+    obs.joint[47][2] = -7.f;
+    const uint32_t suffix = addr + sizeof view + sizeof control;
+    memcpy(G2H(suffix), &obs, sizeof obs);
+    probe.r[0] = 7;
+    probe.r[2] += sizeof obs - 1;
+    monster_service(&probe);
+    assert(probe.r[0] == RM_MONSTER_DEFAULT);
+    probe.r[0] = 7;
+    ++probe.r[2];
+    monster_service(&probe);
+    assert(probe.r[0] == 127 && !memcmp(G2H(suffix), &obs, sizeof obs));
     assert(!memcmp(G2H(addr), &view, sizeof view));
 }
 static void monster_ailments(Cpu *c) {
@@ -285,6 +304,7 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD(CONTROL "\"native\":true," MOVES FINISH),
         BAD(CONTROL MOVES "},{\"id\":255,\"clip\":3,\"next\":0" FINISH),
         BAD(CONTROL "\"watch_joints\":[255]," MOVES FINISH),
+        BAD(CONTROL "\"observations\":{}," MOVES FINISH),
         BAD(CONTROL "\"watch_joints\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]," MOVES FINISH),
         BAD(CONTROL "\"encounter\":{\"attack\":0,\"defense\":1}," MOVES FINISH),
         BAD(CONTROL "\"encounter\":{\"attack\":1,\"defense\":9}," MOVES FINISH),
@@ -346,6 +366,7 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
                 CONTROL "\"callback\":true,\"attack_rows\":2,\"preserve_area\":true,"
                 GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"
                 "\"watch_joints\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"
+                "\"observations\":{\"joints\":[16,17,254]},"
                 "\"captured\":[254,254],\"rewards\":[{\"slot\":1,\"parts\":1,\"items\":[[60,1,17],[40,2,9]]}],"
                 "\"encounter\":{\"attack\":7,\"defense\":1,\"riding\":[50,100,550],\"flash\":[1200,960,720,480],"
                 "\"pitfall\":[600,480,360,240,120],\"shock\":[480,360,240,120]}," MOVES
@@ -356,6 +377,12 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
                 "{\"id\":254,\"clip\":4,\"next\":0" FINISH);
     const char declarative[] = CONTENT(COMMON GRAPH);
     assert(send(c,declarative,sizeof declarative-1)==2 && hooks==before);
+    static const char invalid_extra[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":[255]}," MOVES FINISH);
+    assert(send(c, invalid_extra, sizeof invalid_extra-1) == 2 && hooks == before);
+    static const char too_many[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":["
+        "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,"
+        "32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48]}," MOVES FINISH);
+    assert(send(c, too_many, sizeof too_many-1) == 2 && hooks == before);
     assert(send(c,good,sizeof good-1)==0 && hooks>before);
     uint32_t root=LD32(base+0x1839618);
     assert(LD32(LD32(root+4*137)+4*35)==(0x40000000u | 137u<<8 | 35u));

@@ -5,6 +5,7 @@
 #endif
 #include "mod_native.h"
 #include "mod_native_content.h"
+#include "mod_native_monster.h"
 #include "mod_native_pcm.h"
 #include "mod_native_lookup.h"
 #define SYM(name) rm_native_lookup(host, name)
@@ -24,6 +25,22 @@ static uint32_t think(const RmMonsterFrameV1 *frame) {
 static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
     if (view->version != 2 || view->size != sizeof *view || view->joint_mask != 1)
         return RM_MONSTER_DEFAULT;
+    if (view->base.move == 222) {
+        RmNativeMonsterObservationV1 read_obs = (RmNativeMonsterObservationV1)SYM("rm_native_monster_observation_v1");
+        RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1};
+        RmHostApi copy = *host;
+        RmMonsterViewV2 other = *view;
+        if (!read_obs || !read_obs(&copy, view, &obs) || !read_obs(host, &other, &obs)) return 0;
+        obs.size--;
+        if (!read_obs(host, view, &obs)) return 0;
+        obs.size++;
+        obs.version = 2;
+        if (!read_obs(host, view, &obs) || obs.instance) return 0;
+        obs.version = 1;
+        if (read_obs(host, view, &obs)) return 10; // plain V2 call
+        const float *joint = rm_monster_extra_joint(&obs, 47);
+        return joint && joint[2] == 59.f && obs.instance == view->base.instance ? 11 : 0;
+    }
     out->flags = RM_CONTROL_TURN;
     out->turn_degrees = view->joint[0][0];
     return think(&view->base);

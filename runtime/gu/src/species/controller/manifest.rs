@@ -5,6 +5,24 @@ use crate::monster_rewards::manifest::{CompiledRewardRow, compile_row};
 use alloc::collections::BTreeSet;
 use gu_bindings::monster::rewards::{self, Entry};
 
+impl Move {
+    // uModel's 16-bank array and GU's own slot resolver. Keep the sample
+    // number only. Motion resources can be replaced as actors change areas.
+    pub(super) fn last_sample(&self, actor: u32) -> Result<u32, &'static str> {
+        use crate::gu::{gu, read};
+        let bank = u32::from(self.clip >> 8);
+        let resource = unsafe { read::<u32>(actor, 0xf04 + 4 * bank) };
+        if resource == 0 {
+            return Err("unbound motion bank");
+        }
+        let ptr = unsafe { gu!(0xb49e54, resource, u32::from(self.clip & 255)) };
+        if ptr == 0 {
+            return Err("empty motion slot");
+        }
+        Ok(unsafe { read::<u32>(ptr, 8) })
+    }
+}
+
 impl Controller {
     // Compact controllers historically described one fixed-rank encounter.
     // Compile that shorthand through the same checked compiler as top-level
@@ -97,6 +115,12 @@ impl Controller {
             .is_some_and(|n| !(1..=600).contains(&n) || self.reaction.is_none())
         {
             return Err("invalid boarding frame or no reaction".into());
+        }
+        if let Some(req) = &self.observations {
+            if !self.native {
+                return Err("controller callback required for observations".into());
+            }
+            req.validate()?;
         }
         if self.watch_joints.len() > 16
             || self.watch_joints.contains(&255)
@@ -210,20 +234,10 @@ impl Controller {
         &self,
         ctx: &MonsterContext<'_>,
     ) -> Result<(), (u8, &'static str)> {
-        use crate::gu::{gu, read};
+        use crate::gu::read;
         let actor = ctx.actor_address();
         for m in &self.moves {
-            // uModel's 16-bank array, with the same slot resolver used by GU.
-            let bank = u32::from(m.clip >> 8);
-            let resource = unsafe { read::<u32>(actor, 0xf04 + 4 * bank) };
-            if resource == 0 {
-                return Err((m.id, "unbound motion bank"));
-            }
-            let ptr = unsafe { gu!(0xb49e54, resource, u32::from(m.clip & 255)) };
-            if ptr == 0 {
-                return Err((m.id, "empty motion slot"));
-            }
-            let last = unsafe { read::<u32>(ptr, 8) };
+            let last = m.last_sample(actor).map_err(|reason| (m.id, reason))?;
             if last == 0
                 || last > 65535
                 || u32::from(m.first) >= last

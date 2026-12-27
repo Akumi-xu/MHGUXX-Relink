@@ -7,12 +7,15 @@
 #include "mod_native.h"
 #include "mod_native_content.h"
 #include "mod_native_pcm.h"
+#include "mod_native_monster.h"
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
 _Static_assert(sizeof(RmMonsterFrameV1) == 104 && offsetof(RmMonsterViewV2, base) == 0, "monster v1 prefix");
 _Static_assert(sizeof(RmMonsterViewV2) == 436 && sizeof(RmMonsterControlV2) == 64, "monster v2");
 _Static_assert(sizeof(RmMonsterExchangeV2) == 500 && sizeof(RmCatalogV1) == 8296, "portable content ABI");
 _Static_assert(sizeof(RmPcmV1) == 56 && sizeof(RmPcmSpatialV1) == 64, "PCM and spatial v1");
+_Static_assert(sizeof(RmMonsterObservationV1) == 684 && offsetof(RmMonsterObservationV1, joint) == 108 &&
+               offsetof(RmMonsterObservationV1, listener) == 48, "monster observation v1");
 _Static_assert(sizeof(RmPcmMixedV1) == 72 && sizeof(RmPcmMixConfigV1) == 208, "PCM actor mix v1");
 _Static_assert(sizeof(RmHostApi) - 6 * sizeof(void *) == 944, "legacy v13 size");
 _Static_assert(offsetof(RmHostApi, event_add) - 8 == 184, "v13 event_add");

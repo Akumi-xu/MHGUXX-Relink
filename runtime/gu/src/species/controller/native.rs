@@ -68,15 +68,29 @@ struct Control {
     drop_watch: u32,
     shake: u32,
 }
-#[derive(Default)]
 #[repr(C)]
 pub(crate) struct Exchange {
     view: View,
     control: Control,
+    // Preserve the 500-byte V2 prefix. Initialize and send the read-only
+    // suffix only when requested. The trailing local flag never leaves GU.
+    extra: core::mem::MaybeUninit<super::observation::Snapshot>,
+    extended: bool,
 }
-const _: () =
-    assert!(core::mem::size_of::<View>() == 436 && core::mem::size_of::<Exchange>() == 500);
+const _: () = {
+    assert!(core::mem::size_of::<View>() == 436);
+    assert!(core::mem::offset_of!(Exchange, extra) == 500);
+    assert!(core::mem::offset_of!(Exchange, extended) == 1184);
+};
 impl Exchange {
+    pub(crate) fn wire_size(&self) -> usize {
+        if self.extended {
+            core::mem::offset_of!(Self, extended)
+        } else {
+            core::mem::offset_of!(Self, extra)
+        }
+    }
+
     fn new(base: Frame) -> Self {
         Self {
             view: View {
@@ -85,7 +99,9 @@ impl Exchange {
                 version: 2,
                 ..View::default()
             },
-            ..Self::default()
+            control: Control::default(),
+            extra: core::mem::MaybeUninit::uninit(),
+            extended: false,
         }
     }
     fn observe(&mut self, ctx: &MonsterContext<'_>, joints: &[u8]) {
@@ -263,6 +279,16 @@ impl Controller {
         let end = f.flags & END != 0;
         let mut exchange = Exchange::new(f);
         exchange.observe(ctx, &self.watch_joints);
+        if let Some(request) = &self.observations {
+            if let Some(node) = self.node(f.movement as u8)
+                && s.clip_last != 0
+            {
+                exchange.extra.write(request.snapshot(ctx, s, node));
+                exchange.extended = true;
+            }
+            s.observed = f.into();
+            s.pose_entry = false;
+        }
         if s.shock {
             exchange.view.signals |= SHOCK_TRAP;
         }
@@ -327,6 +353,7 @@ impl Controller {
             // cannot run during these reactions, including clip changes.
             continued = riding && end;
             s.pose = Some(key);
+            s.pose_entry = self.observations.is_some();
             s.frame.movement = key.into();
             s.frame.clip = pose.clip.into();
             s.frame.sample = f32::from(pose.first);
