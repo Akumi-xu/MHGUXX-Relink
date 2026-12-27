@@ -2,6 +2,7 @@
 """Build offline asset tools from a trusted local mhgu-mods Git revision, leaving its worktree alone."""
 import argparse
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -50,6 +51,43 @@ mhgu-resource = { path = "../../crates/mhgu-resource" }
     shutil.copyfile(Path(__file__).parent / "tools/frontier_motions.rs", src / "main.rs")
 
 
+def effect_crate(src, weapons):
+    # Preserve the upstream clip dispatcher when a plain table is available. Without it, only
+    # compile banks with known arguments: no vacuum speed, full-fire tint or implicit clip rows.
+    shutil.copyfile(Path(__file__).parent / "tools/frontier_effects.rs", src / "fx.rs")
+    with (src.parent / "Cargo.toml").open("a", encoding="utf-8") as cargo:
+        cargo.write('[[bin]]\nname = "frontier-effects"\npath = "src/fx.rs"\n')
+    with (src / "lib.rs").open("a", encoding="utf-8") as lib:
+        lib.write("pub mod model;\npub mod effects;\n")
+    effects = src / "effects.rs"
+    text = effects.read_text(encoding="utf-8").replace("image, pac,", "image, pac::fx as pac,")
+    effects.write_text(text, encoding="utf-8")
+    hunter = (weapons / "hunter.rs").read_text(encoding="utf-8")
+    (src / "parameters.rs").write_text("use anyhow::{Context, Result, ensure};\n" +
+        hunter[hunter.index("pub fn dual_blades_parameters"):hunter.index("/// GU HTS group zero")], encoding="utf-8")
+    text = (weapons / "hunter_fx.rs").read_text(encoding="utf-8")
+    text = text.replace("image, pac};", "image, pac::fx as pac};")
+    text = text.replace('pac::decode(read(&dat.join("mhfdat.bin"))?)?', 'mhfz_resource::pac::parameters(dat)?')
+    text = text.replace('let word = |at: usize|', 'if data.is_empty() { return Ok(vec![]); }\n    let word = |at: usize|')
+    text = text.replace('let directory = u32::from_le_bytes(',
+                        'if mhfdat.is_empty() { continue; }\n            let directory = u32::from_le_bytes(')
+    text = text.replace('let params = crate::hunter::dual_blades_parameters(&mhfdat)?;',
+                        'let params = if mhfdat.is_empty() { &[] } else { crate::parameters::dual_blades_parameters(&mhfdat)? };')
+    text = text.replace('let clips = word(weapon + 4)?;',
+                        'mhfz_resource::pac::check_fx_tracks(data, weapon)?; let clips = word(weapon + 4)?;')
+    (src / "hunter_fx.rs").write_text(text, encoding="utf-8")
+    (src / "hunter_fx").mkdir()
+    text = (weapons / "hunter_fx/weapon.rs").read_text(encoding="utf-8")
+    for offset in (172, 176):
+        color = f"argb_as_rgba(word(params, {offset}))"
+        start = text.rindex("let colors = [", 0, text.index(color))
+        end = text.index("];", text.index(color)) + 2
+        text = (text[:start] + text[start:text.index(color)].replace("let colors = [", "let mut colors = vec![")
+                + "]; if !params.is_empty() { colors.push(" + color + "); }" + text[end:])
+    text = text.replace("for color in colors {", "for &color in &colors {")
+    (src / "hunter_fx/weapon.rs").write_text(text, encoding="utf-8")
+
+
 def media_crate(root):
     src = root / "tools/mhfz-resource/src"
     weapons = root / "tools/mhfz-weapon-port/src"
@@ -64,7 +102,16 @@ def media_crate(root):
     pac = src / "pac.rs"
     text = pac.read_text(encoding="utf-8")
     plain = (Path(__file__).parent / "tools/frontier_pac.rs").read_text(encoding="utf-8")
-    pac.write_text(plain + text[text.index("pub fn member("):text.index("#[cfg(test)]")], encoding="utf-8")
+    readers = text[text.index("pub fn member("):text.index("#[cfg(test)]")]
+    fx = readers[:readers.index("/// Find an exact member")]
+    pac.write_text(plain + readers + "pub mod fx { use super::word; pub use super::decode_fx as decode; "
+                   "use anyhow::{Context, Result, ensure};\n" + fx + "}\n", encoding="utf-8")
+    image = src / "image.rs"
+    image.write_text(image.read_text(encoding="utf-8").replace("bytes: usize::MAX", "bytes: 16 << 20"), encoding="utf-8")
+    effect_crate(src, weapons)
+    from tools.frontier_timing import build_controllers
+    for bank, rows in build_controllers(root / "plugins").items():
+        (src / f"{bank}.json").write_text(json.dumps(rows), encoding="utf-8")
     source = src / "sound/source.rs"
     text = source.read_text(encoding="utf-8").replace("    fs,\n", "").replace("fs::read(", "pac::read(")
     text = text.replace("pcm.extend(packet);", 'ensure!(pcm.len() + packet.len() <= 16 << 20, "oversized PCM");\n            pcm.extend(packet);')
@@ -95,8 +142,13 @@ def build(repo, output, media=False):
     paths.extend(f"tools/mhfz-resource/src/{m}.rs" for m in (*MODULES, "lib"))
     bins = BINS
     if media:
-        bins += ("frontier-media",)
+        bins += ("frontier-media", "frontier-effects")
         paths.extend(NATIVE_CUES)
+        paths.extend(["plugins/magnet-spike/src/native_media/rows.rs", "plugins/magnet-spike/src/shock.rs",
+                      "plugins/magnet-spike/src/fx.rs", "plugins/switch-axe-extreme/src/fx/timeline.rs",
+                      "tools/mhfz-resource/src/model.rs", "tools/mhfz-resource/src/effects.rs",
+                      "tools/mhfz-resource/src/effects", "tools/mhfz-weapon-port/src/hunter_fx.rs",
+                      "tools/mhfz-weapon-port/src/hunter_fx/weapon.rs"])
         paths.extend(["tools/mhfz-resource/src/pac.rs", "tools/mhfz-resource/src/image.rs", "tools/mhfz-resource/src/sound",
                       "tools/mhfz-weapon-port/src/hunter_hud.rs", "tools/mhfz-weapon-port/src/hunter_hud",
                       "tools/mhfz-weapon-port/src/sound/mod.rs", "tools/mhfz-weapon-port/src/sound/gs.rs"])
@@ -131,7 +183,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", type=Path, help="trusted local mhgu-mods checkout containing " + REV)
     parser.add_argument("--out", type=Path, required=True, help="new tools directory; never overwrite")
-    parser.add_argument("--frontier-media", action="store_true", help="also build the standalone PC sound and HUD converter")
+    parser.add_argument("--frontier-media", action="store_true", help="also build the PC sound/HUD and weapon effects converters")
     args = parser.parse_args()
     try:
         build(args.repo, args.out, args.frontier_media)

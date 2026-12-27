@@ -69,7 +69,8 @@
         "¡Persigue a quien lleva el\r\nfruto del cactus! Envaina\r\ny pulsa A para recogerlo.\r\nPulsa A para hacerlo rodar\r\no párate y pulsa B para\r\ndejarlo. ¡Ojo con las púas!"
       ]
     },
-    "client": "MHF-Z"
+    "client": "MHF-Z",
+    "icon_member": 115
   },
   "em057_01-stygian-zinogre": {
     "converter": "mh4u-monster-port",
@@ -240,7 +241,8 @@
         "Abate a un Doragyurosu supremo"
       ]
     },
-    "client": "MHF-Z"
+    "client": "MHF-Z",
+    "icon_member": 82
   },
   "em111-voljang": {
     "converter": "mhfz-monster-port",

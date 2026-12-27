@@ -12,6 +12,7 @@ from unittest.mock import patch
 import zlib
 
 from gu_ports import populate, ports
+from tools import frontier_effects as fx, frontier_timing as timing
 from tools import frontier_media, frontier_quest as quest, mh4u_data, port_textures as art
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,10 @@ class TestPorts(unittest.TestCase):
         dest = self.out/'converter'
         self.assertEqual({p.name for p in dest.iterdir()}, ports.PORTS.keys())
         self.assertEqual(len(ports.PORTS), 20)
+        for port in ports.PORTS.values():
+            if 'motion_bank' in port:
+                suffix = '.' + timing.WEAPONS[port['motion_bank']][2].decode().lower()
+                self.assertEqual(sum(f.endswith(suffix) for f in port.get('build', port.get('romfs'))), 1)
         self.assertEqual(len(list(ports.PLUGINS.rglob('*.json'))), 46)
         rows = [ports.load(p) for p in dest.glob('*/content.json')]
         self.assertEqual(sum(len(w['equipments']) for r in rows for w in r.get('weapons', [])), 29)
@@ -289,7 +294,15 @@ class TestPorts(unittest.TestCase):
         options = dict(frontier_dat=self.root, frontier_motions=self.root)
         with self.assertRaisesRegex(ValueError, '--data-only'):
             ports.export([name], self.out, **options)
-        lmt = struct.pack('<4sHHI', b'LMT\0', 67, 1, 12) + bytes(64)
+        lmt = bytearray(struct.pack('<4sHHI', b'LMT\0', 67, 1, 12) + bytes(64+72+16))
+        struct.pack_into('<Ii', lmt, 20, 10, -1)
+        struct.pack_into('<I', lmt, 12+52, 76)
+        struct.pack_into('<H', lmt, 76, 3)
+        struct.pack_into('<2I', lmt, 76+64, 2, 148)
+        struct.pack_into('<4I', lmt, 148, 1, 9, 0, 1)
+        for bad in [(1,9,1,1), (1,8,0,1), (2,9,0,1), (1,0,0,1)]:
+            with self.assertRaises(ValueError):
+                list(timing.equipment(lmt[:-16]+struct.pack('<4I', *bad), [12], '0'))
         rows = [(rf'player\mot\frontier_gl\{key}', 0x76820D81, lmt) for key in (0, 2, 4, 'reload')]
         with patch.object(ports, 'tool', return_value=self.root/'converter'), patch.object(ports.subprocess, 'check_output') as convert:
             for invalid in (rows[:-1], rows + rows[:1], rows[:-1]+[(*rows[-1][:2], lmt[:8]+bytes(68))]):
@@ -300,6 +313,159 @@ class TestPorts(unittest.TestCase):
             convert.return_value = arc(17, rows)
             ports.export([name], self.out, data_only=True, **options)
         self.assertEqual((self.out/'converter'/name/'motions.arc').read_bytes(), arc(17, rows))
+        clips = ports.load(self.out/'converter'/name/'native-only/equipment.json')
+        self.assertEqual([c['group'] for c in clips], ['0','2','4','reload'])
+        self.assertEqual([c.get('clip') for c in clips], [1000,1200,1400,None])
+        self.assertEqual(clips[0]['equipment'], [dict(frame=0, duration=9, sockets=[3])])
+        self.assertFalse((self.out/'runtime_mods').exists())
+
+    def test_frontier_controllers(self):
+        # Cross-check the pinned source readers against the corresponding in-tree Rust ports.
+        src = ROOT/'runtime/gu/src/ports'
+        ms = src/'magnet_spike'
+        read = lambda p: p.read_text(encoding='utf-8')
+        rows = timing._magnet(read(ms/'native_media/rows.rs'))
+        self.assertEqual(len(rows), 91)
+        scene = timing._shock(read(ms/'shock.rs'), read(ms/'fx.rs'))
+        self.assertEqual([e['frame'] for e in scene if 'pulse' in e], [6,10,14,20])
+        self.assertEqual([e['request'] for e in scene], [15]*10 + [16]*6)
+        (self.root/'controller.json').write_text(json.dumps(dict(controller=rows, scene=scene)))
+        selectors = {(b, i): 1 for b in [4037,4038] for i in range(100)}
+        result = timing.triggers('frontier_ms', self.root, 76, selectors)
+        self.assertEqual([e['frame'] for e in result['scene'] if e['request']=='AdvancingImpact'], [0,6,12])
+        self.assertTrue(all(e['shared_cursor'] for e in result['controller'] if e['clip'] == 1414))
+        self.assertEqual([(e['frame'],e['request']) for e in result['controller'] if e['kind']=='rear_impact'],
+                         [(56,16),(56,15)])
+        self.assertEqual([(e['audience'],e['frame'],e['arm_events']) for e in result['gates']
+                          if e['kind']=='bind_finisher'], [('Local',184,[43]),('Peer',164,[44,43])])
+        self.assertEqual([e['row'] for e in result['scene'] if 'pulse' in e], [12]*4)
+        source = read(src/'switch_axe_extreme/fx/timeline.rs')
+        axe = timing._axe(source)
+        self.assertEqual(len(axe), 179)
+        self.assertTrue(any(e.get('states') == [90,92] for e in axe))
+        with self.assertRaisesRegex(ValueError, 'guard'):
+            timing._axe(source.replace('&& monster_guard', '&& missing_guard'))
+        (self.root/'controller.json').write_text(json.dumps(dict(controller=axe, scene=[])))
+        selectors = {(b,i): b-4000 for b in range(4000,4040) for i in range(100)}
+        rows = timing.triggers('frontier_sa', self.root, 216, selectors)['controller']
+        lead = [e for e in rows if e['clip']==1068 and e['kind']=='charged_swing']
+        self.assertEqual([(e['frame'],e['routes']) for e in lead], [(24,[16,17,18,19])])
+        self.assertEqual([e['scene_tick_period'] for e in rows if e['kind']=='discharge_glow'], [5,4,4])
+        tf = timing.triggers('frontier_tf', self.root, 84, {})
+        self.assertEqual([(e['every'],e['route']) for e in tf['scene'] if e['request']=='Dance'], [(8,62),(8,63),(6,64)])
+        rows = tf['controller']
+        self.assertEqual([(e['frame'],e['cycle']) for e in rows if e['clip']==1409], [(40,0),(100,0),(60,1)])
+        self.assertEqual([e['route'] for e in rows if e['kind']=='pierce'], [59,59])
+        for full in [False, True]:
+            rows = timing.triggers('frontier_gl', self.root, 74, {}, full)['controller']
+            self.assertEqual(any(e['kind']=='guard_flash' for e in rows), not full)
+
+    def test_frontier_handoffs_and_observations(self):
+        cuts = list(timing._handoffs('frontier_ms'))
+        sampled = [e for e in cuts if 'hold_sample' in e]
+        self.assertEqual((len(sampled), len({e['clip'] for e in sampled})), (24,22))
+        self.assertEqual([(e['frame'],e['from_joint'],e['to_joint'],e['hold_sample'])
+                          for e in sampled if e['clip']==1043], [(11,8,12,10),(140,12,8,139)])
+        self.assertEqual([(e['clip'],e['frame']) for e in cuts if 'hold_sample' not in e],
+                         [(1441,22),(1018,21),(1018,340)])
+        tf = timing.triggers('frontier_tf', self.root, 84, {})
+        self.assertEqual([(e['hand'],e['frame'],e['on_back']) for e in tf['handoffs'] if e['clip']==1210],
+                         [('primary',12,False),('offhand',20,False),('primary',332,True),('offhand',340,True)])
+        sns = timing.triggers('frontier_sns', self.root, 23, {})['observations']
+        self.assertEqual([(e['part'],e['frame'],e['duration']) for e in sns if e.get('clip')==1437],
+                         [('shield',4,14),('blade',28,6)])
+        gl = timing.triggers('frontier_gl', self.root, 74, {})['observations']
+        self.assertEqual([(e['frame'],e['end_exclusive'],e['target']) for e in gl if e.get('clock')=='press'],
+                         [(36,80,9),(36,80,14)])
+        ls = timing.triggers('frontier_ls', self.root, 83, {})
+        self.assertEqual([e['frame'] for e in ls['controller'] if e['states']==[81]], list(range(36,61,2)))
+        self.assertEqual([e['frame'] for e in ls['gates'] if e['kind'].startswith('sweep_')], [26,46])
+
+    def test_frontier_clocks(self):
+        data = bytearray(8192)
+        data[:4] = b'mhf\x1a'
+        struct.pack_into('<3I', data, 0x614, 0x700,0x800,0x900)
+        struct.pack_into('<2I', data, 0x700, 74,0xa00)
+        struct.pack_into('<6I', data, 0xa00, 1,0x1200,1,0x1220,1,0x1260)
+        struct.pack_into('<6H', data, 0x1200, 4,1469,0,4,70,1)
+        struct.pack_into('<3H', data, 0x1220, 8,2,3)
+        for i, at in enumerate((6,14,24,32)):
+            struct.pack_into('<HBbHH', data, 0x1220+at, 0,0,-1,40+i,1)
+        struct.pack_into('<H', data, 0x1236, 13)
+        struct.pack_into('<HBb4H', data, 0x1260, 1,0,-2,62,1,5,7)
+        for entry, pos in [(0x808,0x1340), (0x908,0x1300)]:
+            struct.pack_into('<II', data, entry, 1,pos)
+            struct.pack_into('<HHI', data, pos, 1469,1,pos+32)
+        struct.pack_into('<4H2B3h', data, 0x1360, 50,6,4022,15,0,0,0,-6,0)
+        struct.pack_into('<11H', data, 0x1320, 55,6,0,15,4,16,4,0,0,0,0)
+        parsed = timing.table_clocks(data, 'frontier_gs')
+        action, = parsed['actions']
+        self.assertEqual(action['steps'][0]['until'], 70)
+        branch, = action['branches']
+        self.assertEqual(branch['target'], 13)
+        for i, k in enumerate(('accept','close','execute','expire')):
+            self.assertEqual(branch[k], (0,0,-1,40+i,1))
+        self.assertEqual(action['events'][0]['gate'], (1,0,-2,62,1))
+        self.assertEqual(parsed['source_fx'][0]['offset'], (0,-6,0))
+        self.assertEqual(parsed['sound'][0]['choices'][:2], [(15,4),(16,4)])
+        for at, value in [(0x614,0), (0x618,0), (0x61c,0), (0x700,73), (0xa00,65537), (0x1304,8180), (0x1344,0)]:
+            bad = data.copy()
+            struct.pack_into('<I', bad, at, value)
+            with self.assertRaises(ValueError):
+                timing.table_clocks(bad, 'frontier_gs')
+
+    def test_frontier_effects(self):
+        name, bank = 'dual-blades-extreme', 'frontier_db'
+        opts = dict(data_only=True, frontier_dat=self.root, frontier_effects=self.root, gu_native=self.root)
+        for wrong in (dict(data_only=False), dict(gu_native=None), dict(frontier_dat=None)):
+            with self.assertRaisesRegex(ValueError, '--frontier-effects'):
+                ports.export([name], self.out, **dict(opts, **wrong))
+        prefix = 'effect\\'+bank+'\\'
+        mrl = struct.pack('<4s5I12x64s', b'MRL\0', 34,1,1,0xb2d34c60,24, (prefix+'t').encode())
+        efl = bytearray(192)
+        struct.pack_into('<4s12xHH', efl, 0, b'EFL\0',1,1)
+        struct.pack_into('<64s', efl, 128, (prefix+'m').encode())
+        ref = (prefix+'e0').encode()
+        pel = struct.pack('<4s3IB', b'PEL\0',15,0,1,len(ref)) + ref + bytes(165)
+        entries = [(prefix+'t',fx.TEX,b'TEX\0'), (prefix+'m',fx.MRL,mrl), (prefix+'m',fx.MOD,b'MOD\0'),
+                   (prefix+'e0',fx.EFL,efl), (prefix+'particles',fx.PEL,pel)]
+        for invalid in [entries[1:], entries[:2]+entries[3:], [('../t',fx.TEX,b'TEX\0')]+entries[1:],
+                        entries[:-1]+[(prefix+'particles',fx.PEL,pel+b'x')]+entries[-1:]]:
+            with self.assertRaises(ValueError):
+                fx.geometry(arc(17,invalid), bank, 1)
+        def convert(cmd, check):
+            dest = cmd[-1]
+            dest.mkdir()
+            (dest/'geometry.arc').write_bytes(arc(17, entries))
+            (dest/'routes.bin').write_bytes(struct.pack('<HH', *route))
+            (dest/'bindings.tsv').write_bytes(b'mesh\tmaterial\ttexture_slot\tatlas\n0\t0\t0\t0\n')
+        with patch.object(ports, 'tool', return_value='convert'), patch.object(ports.subprocess, 'run', side_effect=convert):
+            for route in [(1,1),(0,0),(0,2)]:
+                with self.assertRaises(ValueError):
+                    ports.export([name], self.out, **opts)
+                self.assertFalse(self.out.exists())
+            route = (0,1)
+            ports.export([name], self.out, **opts)
+            program = bytearray(16+89*24) + b'HZ\x64\0'
+            struct.pack_into('<4sHH4I', program, 0, b'FDBA',3,89,0,len(program),1,len(program))
+            program += struct.pack('<6H', 4,1450,0,4,50,1)
+            quest.emit(self.root, name+'/target/assets/dual_blades.fdba', program)
+            target = self.root/'from-program'
+            ports.export([name], target, plugins=self.root, **opts)
+            timeline = ports.load(target/'converter'/name/'native-only/effects/triggers.json')
+            self.assertEqual(timeline['action_source'], 'dual_blades.fdba')
+            self.assertEqual(timeline['actions'][0]['steps'][0]['clip'], 1450)
+        dest = self.out/'converter'/name
+        summary = ports.load(dest/'profile.json')['effects']
+        self.assertFalse(summary['motion_table'])
+        self.assertEqual((summary['layers'], summary['observations']), (1,25))
+        self.assertIsNone(summary['outside_clip'])
+        self.assertIsNone(summary['missing_clips'])
+        timeline = ports.load(dest/'native-only/effects/triggers.json')
+        self.assertNotIn('actions', timeline)
+        self.assertEqual([(e['frame'],e['hand_slot']) for e in timeline['observations'] if e.get('kind')=='aerial_contact'],
+                         [(24,0),(30,1),(38,0),(46,1),(54,0)])
+        self.assertFalse((dest/'native-only/effects/motion_fx.bin').exists())
         self.assertFalse((self.out/'runtime_mods').exists())
 
     def test_frontier_native_cues(self):
@@ -386,6 +552,7 @@ class TestPorts(unittest.TestCase):
         icon.putpixel((16,8), (1,2,3,4))
         pac('micon128.bin', 3, icon)
         header = bytearray(2048)
+        header[:4] = b'mhf\x1a'
         struct.pack_into('<I', header, 0x51c, 1400)
         struct.pack_into('<H', header, 1400+130*2, 3)
         (self.root/'mhfdat.bin').write_bytes(header)
@@ -402,7 +569,17 @@ class TestPorts(unittest.TestCase):
         self.assertEqual(next(self.out.rglob('icon.tex')).stat().st_size, 16408)
         profile = ports.load(self.out/'converter/frontier-maps/profile.json')
         self.assertEqual(profile['source_bounds_px'], [[127,170,128,171],[10,11,11,12]])
+        info = ports.load(self.out/'converter'/names[0]/'profile.json')
+        entry = next(iter(info['actors'].values()))['icon_texture']
+        self.assertEqual((entry['source'], entry['member']), ('mhfdat.bin', 3))
         (self.root/'mhfdat.bin').unlink()
+        with patch.object(art.hashlib, 'sha256') as digest:
+            digest.return_value.hexdigest.return_value = 'ee1362fdb39a469656e0f0030cba894f2532b2844ed9a89150beb59003dde93d'
+            for key, species, member in [(names[0],130,115), ('em110-supremacy-doragyurosu',95,82)]:
+                pac('micon128.bin', member, icon)
+                entry = dict(code=10000+species)
+                self.assertEqual(art.frontier_icon(self.root, ports.PORTS[key], entry, True), mapped)
+                self.assertEqual((entry['source'],entry['member']), ('pc-atlas',member))
         with self.assertRaisesRegex(ValueError, 'mhfdat.bin'):
             ports.export(names, self.root/'missing', frontier_dat=self.root)
         self.assertFalse((self.root/'missing').exists())

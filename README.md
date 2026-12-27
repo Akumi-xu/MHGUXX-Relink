@@ -367,7 +367,9 @@ RoomPassword =       ; optional: a password for the room
 
 **导入 mhgu-mods 的注册数据**：[转换器](sdk/runtime-mod/converters/import_ports.py) 对照 [上游 0f76432](https://github.com/a3905579045-alt/mhgu-mods/tree/0f76432b9c780df37a0de1ccea74eff04a1abcae)，收录 6 个怪物包的 9 个实体、87 件素材、17 行捕获/破坏奖励、18 个任务，以及古迹、千剑山、物种图标和出生点的转换参数。另有 7 份武器清单（29 把），旧 SDK 的防具、护石、道具等示例保留在独立目录，不自动安装。用 `python sdk/runtime-mod/converters/import_ports.py all --data-only --out gu-data` 导出注册批次和剥取、报酬等中间表。
 
-**没有 Vita 也能转换的内容**：用自备的 4G 明文 CCI 或 RomFS、GU 1.4.0 `romfs/nativeNX` 和[离线工具](sdk/runtime-mod/converters/build_port_tools.py)，可生成千剑山、蛇王龙和蛇帝龙的两个关联包，含场景、头尾实体、任务和声音。边境 PC 客户端根目录或 `dat` 可用于导出 8 类武器的猎人动作、部分图标和古迹小地图边界。加 `--frontier-media` 还可转换 8 类武器和 4 种怪物的音库、部分武器的 HUD、震动和音效事件。**这些是离线中间数据，不是完整武器或怪物包**，GU 数据不能替代边境的行为与判定表。蛇王龙包需用生成的绑定启用 `em090-dalamadur` 重新编译；ARM 回放不等于实机战斗。见 [SDK 的导入步骤](sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据)。
+**没有 Vita 也能转换的内容**：用自备的 4G 明文 CCI 或 RomFS、GU 1.4.0 `romfs/nativeNX` 和[离线工具](sdk/runtime-mod/converters/build_port_tools.py)，可生成千剑山、蛇王龙和蛇帝龙的两个关联包，含场景、头尾实体、任务和声音。蛇王龙包需用生成的绑定启用 `em090-dalamadur` 重新编译；ARM 回放不等于实机战斗。
+
+**边境 PC 动作与时序**：从客户端根目录或 `dat` 可导出 8 类武器的猎人动作、装备挂点、部分图标和古迹小地图边界。`--frontier-media` 转换 8 类武器和 4 种怪物的音库、部分 HUD、震动和音效事件。`--frontier-effects` 配合 GU 模板转换武器特效，并在各包的 `native-only/effects/triggers.json` 分开记录动作触发、输入窗口、场景延迟和换手时点。即使缺少 `mhfdat.bin`，仍可查控制器和上游回放中的已知时序。**这些是离线中间数据，不是完整武器或怪物包**，不能用回放观察值代替原始动作和判定表。见 [SDK 的导入步骤](sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据)。
 
 Lua 作者也可用 [SDK](sdk/runtime-mod/README.md) 的 `mhgu.*` 声明内容。F1 → 模组 → 运行时模组可查看依赖、加载顺序、设置与冲突。
 在「重启后加载顺序」中拖动模组或选择「上移」「下移」，按「保存」将顺序写入 `runtime_mods/enabled.txt`。重启时仍会遵守依赖和模组清单中的排序规则。「当前加载顺序」显示本次启动的实际结果。`rmod_list.py` 可离线检查。项目不附带 Eden Browser、Anime Toon 等外部模组。

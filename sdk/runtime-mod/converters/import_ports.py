@@ -11,7 +11,9 @@ import tempfile
 import zlib
 
 from tools.dalamadur import prepare_quests
+from tools.frontier_effects import build_effects
 from tools.frontier_media import unpack_media
+from tools.frontier_timing import STATE_COUNTS, WEAPONS, equipment
 from tools.frontier_quest import OBJECTIVES, ArenaQuest, Payout, build_arena_quests, members, read_archive, reward_table
 from tools.mh4u_data import build_assets, read_data
 from tools.port_textures import convert_art, icon_sheet
@@ -86,6 +88,7 @@ def tool(folder, name):
 def hunter_motions(exe, dat, name):
     data = subprocess.check_output([exe, dat, name])
     bank = PORTS[name]["motion_bank"]
+    clips = []
     groups = ["0", "2", "4"] + (["reload"] if name == "gunlance-extreme" else [])
     expected = {rf"player\mot\{bank}\{group}" for group in groups}
     for path, kind, _, _, unpack in members(data):
@@ -101,9 +104,10 @@ def hunter_motions(exe, dat, name):
             raise ValueError("missing long sword instant slash")
         if not any(slots) or any(off and not 8 + 4*count <= off <= len(lmt) - 64 for off in slots):
             raise ValueError(f"invalid hunter motion slots: {path}")
+        clips.extend(equipment(lmt, slots, path.rsplit("\\", 1)[-1]))
     if expected:
         raise ValueError(f"missing hunter motions: {sorted(expected)}")
-    return data
+    return data, clips
 
 
 def tables(folder):
@@ -280,7 +284,8 @@ def monster(folder, batch, files, profile, mh4u_quests, gu_native, destination):
 
 
 def registration(name, mh4u_quests=None, gu_native=None, destination=None, *,
-                 sheet=None, frontier_dat=None, data_only=False, frontier_media=None):
+                 sheet=None, frontier_dat=None, data_only=False, frontier_media=None, frontier_motions=None,
+                 frontier_effects=None, plugins=None):
     info = dict(PORTS[name])
     folder = PLUGINS / name
     batch, files = {"ports": [name]}, {}
@@ -300,6 +305,20 @@ def registration(name, mh4u_quests=None, gu_native=None, destination=None, *,
     if frontier_media:
         raw = subprocess.check_output([frontier_media, frontier_dat, name])
         info["media"] = unpack_media(raw, info, destination, files)
+    if "motion_bank" in info:
+        clips = []
+        if frontier_motions:
+            files["motions.arc"], clips = hunter_motions(frontier_motions, frontier_dat, name)
+            files["native-only/equipment.json"] = json.dumps(clips, indent=2).encode()
+        if frontier_effects:
+            program = None
+            if plugins and not (frontier_dat / "mhfdat.bin").exists():
+                suffix = "." + WEAPONS[info["motion_bank"]][2].decode().lower()
+                source, = [f for f in info.get("build", info.get("romfs", [])) if f.endswith(suffix)]
+                program = (source, convert_input(plugins / name / "target/assets" / source, "romfs" in info))
+            destination.parent.mkdir(exist_ok=True, parents=True)
+            info["effects"] = build_effects(frontier_effects, frontier_dat, gu_native, info["motion_bank"],
+                                            files, clips, destination.parent, program)
     files["profile.json"] = json.dumps(info, ensure_ascii=False, indent=2).encode()
     return batch, files
 
@@ -333,7 +352,7 @@ def convert_input(path, runtime):
     if path.suffix.startswith(".f") and not path.suffix.endswith("se"):
         expected = path.suffix[1:].upper().encode()
         version = {b"FSAA": 5, b"FMSA": 8}.get(expected, 3)
-        states = {b"FTFA":153, b"FMSA":165, b"FSNS":53, b"FGSA":74, b"FDBA":89, b"FLSA":85, b"FGLA":82, b"FSAA":178}[expected]
+        states = STATE_COUNTS[expected]
         if not data.startswith(struct.pack("<4sHH", expected, version, states)) or data[16+states*24:18+states*24] != b"HZ":
             raise ValueError("wrong action table format/version")
     return data
@@ -350,7 +369,8 @@ def write_mod(base, name, batch, dependency):
 
 
 def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_quests=None, gu_native=None,
-           mh4u_dat=None, frontier_dat=None, mh4u_tools=None, frontier_motions=None, frontier_media=None):
+           mh4u_dat=None, frontier_dat=None, mh4u_tools=None, frontier_motions=None, frontier_media=None,
+           frontier_effects=None):
     if not names and not table_dir or table_dir and names:
         raise ValueError("select ports or --tables, not both")
     if names == ["all"]:
@@ -380,17 +400,22 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
             raise ValueError("--mh4u-dat requires a MH4G/MH4U monster port or --mh4u-tools")
         if "em090-dalamadur" in names and mh4u_quests is None:
             mh4u_quests = read_data(mh4u_dat, "quest01.arc")
+    weapons = {n for n in names if "motion_bank" in PORTS[n]}
+    if frontier_effects:
+        if not data_only or not frontier_dat or not gu_native or not weapons:
+            raise ValueError("--frontier-effects requires --data-only, --frontier-dat, --gu-native and a Frontier weapon port")
+        frontier_effects = tool(directory(frontier_effects), "frontier-effects")
     if frontier_motions:
-        if not data_only or not frontier_dat or not any("motion_bank" in PORTS[n] for n in names):
+        if not data_only or not frontier_dat or not weapons:
             raise ValueError("--frontier-motions requires --data-only, --frontier-dat and a Frontier weapon port")
         frontier_motions = tool(directory(frontier_motions), "frontier-motions")
-    media_ports = {n for n in names if "motion_bank" in PORTS[n] or PORTS[n].get("converter") == "mhfz-monster-port"}
+    media_ports = weapons | {n for n in names if PORTS[n].get("converter") == "mhfz-monster-port"}
     if frontier_media:
         if not data_only or not frontier_dat or not media_ports:
             raise ValueError("--frontier-media requires --data-only, --frontier-dat and a Frontier weapon or monster port")
         frontier_media = tool(directory(frontier_media), "frontier-media")
     if frontier_dat:
-        if not frontier_motions and not frontier_media and not any(
+        if not frontier_motions and not frontier_media and not frontier_effects and not any(
                 "weapon_tile" in PORTS[n] or "map_txb_index" in PORTS[n]
                 or PORTS[n].get("converter") == "mhfz-monster-port" for n in names):
             raise ValueError("--frontier-dat requires a Frontier icon or map port")
@@ -398,8 +423,8 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
         if (frontier_dat / "dat").is_dir() and not (frontier_dat / "mhf.bin").exists():
             frontier_dat = directory(frontier_dat / "dat")
     if gu_native:
-        if not mh4u_tools and not any(name.startswith("em") for name in names):
-            raise ValueError("--gu-native requires a monster port or --mh4u-tools")
+        if not mh4u_tools and not frontier_effects and not any(name.startswith("em") for name in names):
+            raise ValueError("--gu-native requires a monster port, --frontier-effects or --mh4u-tools")
         gu_native = directory(gu_native)
     deps = {name: MAPS.get(PORTS[name].get("map")) for name in names if name.startswith("em")}
     names = list(dict.fromkeys([dep for dep in deps.values() if dep] + names))
@@ -416,11 +441,10 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
             dest = (stage / "converter" / name if data_only else base) / "romfs/nativeNX"
             batch, files = (tables(table_dir), {}) if table_dir else registration(
                 name, mh4u_quests, gu_native, dest, sheet=sheet, frontier_dat=frontier_dat, data_only=data_only,
-                frontier_media=frontier_media if name in media_ports else None)
+                frontier_media=frontier_media if name in media_ports else None,
+                frontier_motions=frontier_motions, frontier_effects=frontier_effects, plugins=plugins)
             if data_only:
                 files["content.json"] = encode(batch)
-                if frontier_motions and "motion_bank" in info:
-                    files["motions.arc"] = hunter_motions(frontier_motions, frontier_dat, name)
             else:
                 write_mod(base, name, batch, deps.get(name))
                 if mh4u_tools:
@@ -457,12 +481,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ports", nargs="*", help="port names or all")
     parser.add_argument("--plugins", type=Path, help="trusted local mhgu-mods/plugins with target/assets")
-    parser.add_argument("--gu-native", type=Path, help="build quest ARCs from local GU 1.4.0 nativeNX templates")
+    parser.add_argument("--gu-native", type=Path, help="local GU 1.4.0 nativeNX templates for quests or weapon FX")
     parser.add_argument("--mh4u-quests", type=Path, help="MH4G/MH4U quest01.arc for the three Dalamadur missions")
     parser.add_argument("--mh4u-dat", type=Path, help="extracted MH4U/MH4G RomFS or plain MH4G CCI: quests and icons")
     parser.add_argument("--mh4u-tools", type=Path, help="trusted local mh4u-stage-port and dalamadur-assets directory for MH4G")
     parser.add_argument("--frontier-dat", type=Path, help="local Frontier PC client root or dat directory (Pillow for icons and map bounds)")
     parser.add_argument("--frontier-motions", type=Path, help="trusted local frontier-motions directory (hunter-only, --data-only)")
+    parser.add_argument("--frontier-effects", type=Path, help="trusted frontier-effects directory (FX and timing, --data-only)")
     parser.add_argument("--frontier-media", type=Path, help="trusted frontier-media directory (SFX and HUD, --data-only)")
     parser.add_argument("--tables", type=Path, help="convert one nativeNX/table tree instead of named ports")
     parser.add_argument("--out", type=Path, help="new output directory; never overwrite")
@@ -478,7 +503,7 @@ def main():
     try:
         features = export(args.ports, args.out, args.plugins, args.data_only, args.tables, args.mh4u_quests,
                           args.gu_native, args.mh4u_dat, args.frontier_dat, args.mh4u_tools, args.frontier_motions,
-                          args.frontier_media)
+                          args.frontier_media, args.frontier_effects)
     except (KeyError, OSError, TypeError, ValueError, AttributeError, IndexError, StopIteration,
             struct.error, zlib.error, subprocess.CalledProcessError) as e:
         parser.error(str(e))

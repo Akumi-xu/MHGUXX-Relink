@@ -57,7 +57,8 @@ below.
   content scanners, monster, combat and save runtime, a subset of crates/mhgu-monster-dsl, mhfz-sdk,
   mhxr-sdk, mhgu-utilities-api, plugin controllers and manuals (runtime/gu/src/ports), offline replay tests,
   registration manifests, examples, validation, quest and texture conversion code, plus the offline
-  4G and Frontier hunter motion, HUD, sound bank and native sound event tool adaptations
+  4G and Frontier hunter motion, HUD, sound bank, native sound event and weapon effects tools,
+  action timelines, controller conditions and observations adapted from plugin replays and manuals
   (sdk/runtime-mod/converters).
   MIT License, Copyright (c) 2026 super-wzk and mhgu-mods contributors; accel-axe: Copyright (c) 2026
   knivesphere (Bilibili). See runtime/gu/LICENSE-MIT, sdk/runtime-mod/converters/LICENSE,

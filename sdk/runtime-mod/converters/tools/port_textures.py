@@ -121,12 +121,15 @@ def frontier_icon(dat, info, icon, data_only):
     table_file = dat / "mhfdat.bin"
     if table_file.exists() or table_file.is_symlink():
         header = read_archive(table_file, 64)
+        if not header.startswith(b"mhf\x1a") or len(header) < 0x520:
+            raise ValueError("expected a plain mhfdat.bin")
         table, = struct.unpack_from("<I", header, 0x51c)
         if not 0 < table <= len(header) - 354:
             raise ValueError("expected a plain mhfdat.bin with the species icon table")
         member, = struct.unpack_from("<H", header, table + species*2)
+        icon["source"] = "mhfdat.bin"
     else:
-        # Only the two indices documented by the upstream plugins, on the checked PC pack.
+        # Two upstream references plus the two manually identified PC atlas sprites, never other packs.
         member = info.get("icon_member")
         if member is None or hashlib.sha256(pack).hexdigest() != "ee1362fdb39a469656e0f0030cba894f2532b2844ed9a89150beb59003dde93d":
             message = f"species {species} needs plain dat/mhfdat.bin for its icon"
@@ -135,6 +138,7 @@ def frontier_icon(dat, info, icon, data_only):
             print(f"Skipped: {message}", file=sys.stderr)
             icon["missing"] = "mhfdat.bin"
             return None
+        icon["source"] = "pc-atlas" if member in (82, 115) else "upstream"
     if member >= 142 or member == 132:
         raise ValueError(f"no dedicated icon for Frontier species {species}")
     icon["member"] = member

@@ -251,21 +251,36 @@ python sdk/runtime-mod/converters/import_ports.py tonfa magnet-spike --plugins p
 
 **只转换数据**：`--data-only` 在 `converter/<包名>/` 写出 `content.json` 和 `profile.json`。前者是 §8 的三端共用批次（每批上限 65536 字节）；后者是源参数与资源索引，含物种图标代码和路径、出生点、镜像任务、难度、文本及多实体分组，不传给注册接口。`--tables` 改为把指定目录的表合并到 `converter/tables/content.json`，支持旧版 `item/`、`monster_reward/`、`quest/` 内的数组或对象、`equipment/` 及 Relink 的内容行；不接受 `ports` 或原始 `quest.json` 资产配置，按包名导入这些内容。ID、字段和依赖的最终检查由 GU 注册层完成。
 
-**本地资源转换（不需要 Vita）**：以下是可选步骤，原来的 `--tables`、`--plugins` 和纯数据导出不依赖这些工具。先准备可信的本地 `mhgu-mods` Git 仓库（包含上面固定的提交）、支持 Rust 2024 的 Cargo 和本机依赖缓存。用 [build_port_tools.py](converters/build_port_tools.py) 从该提交在临时目录**离线**编译三个工具，不切换、不改写上游工作区。构建时加 `--frontier-media` 会多生成一个 `frontier-media`，另需缓存 `lewton 0.10` 和 `png 0.17`。4G 音频转换还要求 `PATH` 中有支持 `libopus` 的 `ffmpeg`。只传入可信工具目录，路径中不要含 `..`。
+**本地资源转换（不需要 Vita）**：以下是可选步骤，原来的 `--tables`、`--plugins` 和纯数据导出不依赖这些工具。先准备可信的本地 `mhgu-mods` Git 仓库（包含上面固定的提交）、支持 Rust 2024 的 Cargo 和本机依赖缓存。用 [build_port_tools.py](converters/build_port_tools.py) 从该提交在临时目录**离线**编译三个工具，不切换、不改写上游工作区。构建时加 `--frontier-media` 会额外生成 `frontier-media` 和 `frontier-effects` 两个工具，另需缓存 `lewton 0.10` 和 `png 0.17`。4G 音频转换还要求 `PATH` 中有支持 `libopus` 的 `ffmpeg`。只传入可信工具目录，路径中不要含 `..`。
 
 ```sh
 python sdk/runtime-mod/converters/build_port_tools.py path/to/mhgu-mods --frontier-media --out gu-tools
 python sdk/runtime-mod/converters/import_ports.py em090-dalamadur --mh4u-dat path/to/MH4GV2.cci --gu-native path/to/romfs/nativeNX --mh4u-tools gu-tools --out speartip
-python sdk/runtime-mod/converters/import_ports.py all --data-only --mh4u-dat path/to/MH4GV2.cci --gu-native path/to/romfs/nativeNX --frontier-dat "path/to/Monster Hunter Fz" --frontier-motions gu-tools --frontier-media gu-tools --out gu-converted
+python sdk/runtime-mod/converters/import_ports.py all --data-only --mh4u-dat path/to/MH4GV2.cci --gu-native path/to/romfs/nativeNX --frontier-dat "path/to/Monster Hunter Fz" --frontier-motions gu-tools --frontier-media gu-tools --frontier-effects gu-tools --out gu-converted
 ```
 
 - **千剑山和双蛇**：第二行用 `mh4u-stage-port`、`dalamadur-assets` 将 4G 的 `m08` 和两区内嵌小地图、怪物、开场、环境音与战斗音乐转成 GU 资源。`speartip/runtime_mods` 含 `gu-mh4u-maps` 和依赖它的 `gu-em090-dalamadur`，后者登记 4 个头尾实体、29 件素材和 3 个任务。只做地图时把包名换成 `mh4u-maps`。这里的完整素材适配针对 **4G 单目录 `data/` + `sound/`**，不是任意 4U 版本；GU 输入是已展开的 `romfs/nativeNX`，不是 XCI。`--mh4u-tools` 不与 `--data-only` 或 `--plugins` 混用。
 - **编译与验证**：保留 `speartip/plugins`，按下方千剑山示例使用该目录的绝对路径和 `--features em090-dalamadur`，再将两个模组目录复制到相应客户端。不要只复制 `runtime_mods` 到默认构建。上游 SDK 仅作为离线资源工具的格式依赖，不提供注册后端。导出时交叉核对图标、ARC 中的 EMC 与散文件、20 份剥取表及物种绑定。GU 1.4.0 ARM 回放已验证两区查询、营地碰撞数据、环境音请求和破坏组 50/51/52 的切换。
-- **边境猎人动作**：第三行按选包从 PC `parts` 下的男女猎人骨架与 `motion/*.mot` 导出 `converter/<包名>/motions.arc`，也可以只选一个包。`--frontier-motions` 必须配合 `--frontier-dat` 和 `--data-only`。本地 8 类（大剑、片手剑、双剑、太刀、铳枪、穿龙棍、斩斧、磁斩锤）共 25 份 LMT v67、929 个非空槽，含性别差异和铳枪装填。太刀瞬斩按上游位移记录校准，并核对第 28、44、46 帧。`motions.arc` 不含穿龙棍副手模型、磁斩锤变形部件、攻击判定、粒子或音效表。
+- **边境猎人动作**：第三行按选包从 PC `parts` 下的男女猎人骨架与 `motion/*.mot` 导出 `converter/<包名>/motions.arc`，也可以只选一个包。`--frontier-motions` 必须配合 `--frontier-dat` 和 `--data-only`。本地 8 类（大剑、片手剑、双剑、太刀、铳枪、穿龙棍、斩斧、磁斩锤）共 25 份 LMT v67、929 个非空槽，含性别差异和铳枪装填。`native-only/equipment.json` 按组和槽记录片段长度、循环点和非空挂点区间，校验末帧复位。638 个槽共 706 段挂点记录，和武器换手、命中判定不是同一张表。太刀瞬斩按上游位移记录校准，并核对第 28、44、46 帧。`motions.arc` 不含穿龙棍副手模型、磁斩锤变形部件、攻击判定、粒子或音效表。
 - **边境音效和 HUD**：`--frontier-media gu-tools` 也要求 `--frontier-dat` 和 `--data-only`，可与 `--frontier-motions` 分开使用。仅转换 8 类武器与炎角龙、极吼雷狼龙、霸种冥雷龙、红莲狮子的音库。读取 `dat/sound` 和 `dat/extend/*snd.abn` 内的实际模型音库，不把散目录中零字节的同名文件当作音源。输出在 `converter/<包名>/romfs/nativeNX/` 下。本地共 38 对 SBKR/SRQR、603 份 DSP ADPCM（含跨包重复和 2 份静音）、7 份震动和 6 张 HUD。太刀、斩斧和磁斩锤的 HUD 用 `mhf.bin`，双剑槽用上游绘制的素材；没有穿龙棍配色参数就不生成它的 HUD。
 - **音效触发范围**：`profile.json` 的 `media.banks` 列出各库的请求号。大剑、片手剑、双剑、太刀、铳枪、磁斩锤另有 `native-only/cues.bin`，仅含上游 `*_native.txt` 的 349 条事件，保留变体权重和静音。大剑动作 1002 第 32 帧的 `iron` 请求 12 在本地音库中没有对应音区，列在 `media.native.unmapped`，不替换成其他声音。`media.motion_table=false` 表示没有从 `mhfdat.bin` 导出完整逐帧音效表。**不要把这些中间数据当作完整包安装或覆盖原有资源。**
 - **音库验证范围**：GU 1.4.0 ARM 离线回放验证 38 对音库加载、1,201 条请求查找和入队（1,047 条播放、154 条停止）。603 份波形均通过 Relink 逐样本与分块解码比对；未验证实机发声、震动或 HUD 显示。
 - **动作验证范围**：GU 1.4.0 ARM 回放中，25 份边境猎人动作和 26 份 4G 怪物、开场动作 LMT 均通过原生加载与槽位查询。回放不等于实机狩猎。
+
+**边境武器特效与动作触发时序**：`--frontier-effects gu-tools` 要求 `--data-only`、`--frontier-dat`、`--gu-native` 和至少一个边境武器包。读取 PC `dat/effect.bin` 和 GU `arc/player/quest/w00.arc`，在 `converter/<包名>/native-only/effects/` 写出 `geometry.arc`、`routes.bin`、`bindings.tsv`、`triggers.json`，按武器补充选择器、刀轨跨度或穿刺偏移。`profile.json` 的 `effects` 汇总每包数量、数据源和缺项。本地缺主表时，8 包合计 624 条路由、7,429 层、530 个模型、125 张纹理。路由号只在当前导出包内有效，不能与另一批成品表混用。
+
+| `triggers.json` 分组 | 本地记录数 | 读法 |
+| --- | ---: | --- |
+| `controller` | 384 | 控制器触发条件，包括特效和声音。`motion` 取未混合且未扫描的 `[当前姿势, 下一播放帧)`；`crossed` 取 `[上一帧, 当前帧)`，斩斧循环时拆开首尾；`reached` 取 `(上一帧, 当前帧]`。`pose` 要等混合结束，`entry` 在切入时检查，起播帧不一定是 0。 |
+| `gates` | 54 | 动作、输入、部件和落地条件，不是命中次数。太刀 1451 第 26 帧开始取样，两端最后取样帧为 30 和 42，第 46 帧才检查扫掠。磁缚终结回放从 164 帧、本地从 184 帧检查，仍需事件及目标控制权。 |
+| `scene` | 34 | 从请求或状态计时器起算，不是动作帧。磁斩锤增强冲击请求 15 在请求后 6、10、14、20 个 GU 场景帧检查接触。`scene_tick_period` 则以两个 GU 帧为一刻。 |
+| `handoffs` | 43 | 穿龙棍主副手独立切换 16 次。磁斩锤回放在 22 个片段中给出 24 次换手，切换前的分数帧保持上一采样；另有控制器的 3 个挂点切换条件。 |
+| `observations` | 113 | 带 `source` 的上游回放断言或说明记录。按键帧、执行帧和观测帧分开，不能当作完整事件行，也不是本次实机测量。 |
+
+同时传 `--frontier-motions` 才按猎人 LMT 基础槽对比。`outside_clip` 标出 11 条超出单片段长度的条件：磁斩锤 1069、1079、1414、1415 合计 10 条（磁吸跨片段共用 `shared_cursor`），斩斧 1498 长 33 帧却有第 54 帧的条件。磁斩锤 1441 第 22 帧的换手在本地缺少对应猎人片段，另标 `missing_clip`。保留原值供排查，不截短或宣称能触发。
+
+- 若有匹配的**明文** `dat/mhfdat.bin`，另读 `0x614` 的动作步骤、分支和事件（`actions`，含接收、关闭、执行、过期条件），`0x618` 的原始粒子行（`source_fx`）和 `0x61c` 的声音通道、条件和权重（`sound`）。`motion_fx.bin` 是经过上游筛选的 18 字节行，和原始行不同。三目录读取目前只用合成表验证，不代表已恢复 `mhfsdt.bin` 的攻击判定或实机效果。
+- 没有主表时 `effects.motion_table=false`，不写空 `motion_fx.bin`，也不虚构双剑最高档颜色、片手真空波或穿龙棍、磁斩锤依赖主表的动态路由。有可信成品时可在第三行附加 `--plugins path/to/mhgu-mods/plugins`，从每个所选武器的 `target/assets` 动作程序（如 `.ftfa`、`.fmsa`）读取 `actions`，不会反推原始粒子和声音行。`media.motion_table` 单独描述 `cues.bin`，不受这里的 `sound` 影响。
 
 **4G / 4U 任务与图标**：不指定源文件时生成 15 份主奖励 REM，其余 3 项仅保留 `source_quest`。可按下列方式补齐：
 
@@ -275,7 +290,7 @@ python sdk/runtime-mod/converters/import_ports.py all --data-only --mh4u-dat pat
 
 **边境 PC 数据**：`--frontier-dat` 可以指向客户端根目录（如 `D:/Monster Hunter Fz`）或其中的 `dat`。按选包读取 `mhf.bin` 第 54 项中的穿龙棍、磁斩锤图标，`map.txb` 第 58 项中的古迹营地、战斗区边界（`profile.json` 的 `source_bounds_px`，右下界不含），以及 `mhfdat.bin` 的物种映射和 `micon128.bin` 的图标。图标输出至各包的 `romfs/nativeNX/GUI/`，不在批次里嵌入二进制文件。
 
-缺少明文 `dat/mhfdat.bin` 时，仅对校验吻合的 PC 图标包使用上游明确记录的极吼雷狼龙（120）、红莲狮子（131）索引。炎角龙、霸种冥雷龙等无法确定映射时，`--data-only` 保留注册行并在 `icon_texture.missing` 和控制台标明缺件；带 `--frontier-dat` 生成安装包时缺图则报错。不要用汉化文本片段替代表头。工具不处理加密资源，不会从 PC 客户端生成 Vita 行为绑定；计算小地图边界不等于生成完整地图。
+优先使用明文 `dat/mhfdat.bin` 的物种映射。缺表时仅对 SHA-256 完全匹配的本地 PC 图标包使用上游记录的极吼雷狼龙（120）、红莲狮子（131）以及人工比对图集的炎角龙（115）、霸种冥雷龙（82）。`icon_texture.source` 分别标明 `mhfdat.bin`、`upstream` 或 `pc-atlas`。无法确定映射时，`--data-only` 保留注册行并在 `icon_texture.missing` 和控制台标明缺件；带 `--frontier-dat` 生成安装包时缺图则报错。不要用汉化文本片段替代表头。工具不处理加密资源，不会从 PC 客户端生成 Vita 行为绑定；计算小地图边界不等于生成完整地图。
 
 **仍缺哪些源文件**：完整边境武器和怪物需要相应的可读 PC 数据（例如 `mhfdat.bin`、`mhfsdt.bin`、`mhfemd.bin` 及对应模型或场景）。上游边境怪物原生行为提取还用到 Vita `research/mhfz/eboot.bin.elf`，铳枪另需由它生成的 `shell_geometry.bin`、`reload_hinges.bin`。狱狼龙的原生选招另用匹配的 4U `main.elf`。如已有可信转换结果，可直接用 `--plugins` 读 `target/assets`，另配相应 `romfs/nativeNX`；不要拿 GU 文件代替缺失的源表。
 
