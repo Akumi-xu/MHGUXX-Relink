@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
-> 对应预览版：`0.28.0-preview`（2026-12-28，第四版；前三版 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run199 后；0.27.0-preview 之后）：`make ci` **1471 checks** 双后端 + audio-pack 57 + docs-links **91/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1280/0**（正常 1471/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **51 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 对应预览版：`0.29.0-preview`（2026-12-28，第五版；0.28.0-preview 已撤回；更早 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
+> 当前 master 基线（run201 后；0.27.0-preview 之后）：`make ci` **1474 checks** 双后端 + audio-pack 57 + docs-links **91/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1283/0**（正常 1474/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **52 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -46,6 +46,17 @@
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
 
+## 虚拟按键/触摸 API 通用化（run201，2026-12-28；0.28 已撤回，0.29 重新发布）
+
+- **背景**：0.28 的虚拟按键只有 `down/pressed/visible`，做不了轮盘/滑块/摇杆；`visible=false` 又同时禁用命中。按“API 必须通用、不能局限”撤回 0.28（release+tag 删除）并升级：
+  - `spec` 新增 `hit`（默认 true）与 `visible` 分离：`visible=false,hit=true`=隐身触控区（模组 HUD 自绘）；`visible=true,hit=false`=仅展示。
+  - `state`：`down/pressed/released/canceled/visible/hit/inside/pointers/x/y/start_x/start_y/dx/dy`（沿读取后清零；多指/主指针；`dx=(x-start_x)*aspect, dy=y-start_y`）；捕获后指针任意移动，松开任意处释放；菜单/输入/聊天/编辑/FocusLost → canceled。
+  - **原始触摸/指针流**：`rm.touch_points()`/`rm.touch_events(max)`（Lua）、`rm_touch_points/events`（WASM）、`rm_native_touch_stream_v1`（24B/32B/36B）；真实手指 + 桌面左键；10 指针/64 事件环；`dx/dy` 高度单位。虚拟按键捕获时原始流仍收到同一指针。
+  - Native 虚拟按键 `rm_native_touch_button_v2`（40B abi=2；spec 56B；state 40B；0.28 的 v1 移除）；导出 50→**52**。
+- **验证**：`test_touch_buttons.c`（轨迹/沿/多指/鼠标/隐身/仅展示/原始流 64 环）+ `make test-touch-buttons` 纳入 CI；无头 **1474**（+3；`touch-button-test` 隐身轮盘按钮 + `touch-stream-test` + native/WASM fixture + ABI）；`make ci` 1474、leak **1474/0** 正常 / **1283/0** skip-WASM、gu、`test-settings-panel` 通过；导出 52。真实游戏 run201（Linux town，本地轮盘探针不提交）：隐身触控区 `visible=false,hit=true,size=0.8` + HUD 自绘轮盘；鼠标按下→`OPEN raw_points=1 raw_events=1`→右上 `dx=0.12 sector=right`→上 `dy=-0.13 sector=up`→F12 截图（`run201-wheel.png`，无宿主按钮、扇区高亮）→松开 `CLOSE sector=up`；证据 `evidence/p2/run201-*`。
+- **未验证/边界**：Android/OHOS 真机多指/触屏（本机无头 finger 捕获 + 桌面鼠标实机）；WASM/native 实机；与内置触控/菜单手势重叠；64 事件溢出丢最旧；按钮坐标按窗口比例不随 4:3 黑边对齐；`touch_events` 需每帧读（否则丢最旧）。
+- **下一步**：0.29.0-preview 发布（Linux/Windows/Android + SHA256SUMS）。
+
 ## 虚拟按键 API（run199，2026-12-28）
 
 - **新增**：Lua `rm.touch_button_add/set/remove/state`；WASM `rm_touch_button_*`；native 可选导出 `rm_native_touch_button_v1`（40B、abi=1、导出 50→**51**；`runtime/mod_native_touch.h`）。模组注册屏幕按钮（窗口比例 `x,y`、`size` 直径/窗口高、`opacity`、`visible`、`label`、`buttons="A"/"X+A"/"ZL"...`、`id`）；宿主绘制（触控风格、F12 截图可见）并路由 Android/OHOS 手指 + 桌面左键；按下时 `buttons` 作为 scripted 手柄输入进入游戏/动作层/`rm.input_*`；`state` 返回 `down/pressed/visible`（pressed 为读取后清零的沿）；每模组句柄、卸载自动清理；菜单/输入/聊天/编辑/FocusLost 释放；独立于 `[Touch] Enable`。
@@ -53,7 +64,7 @@
 - **验证**：`make test-touch-buttons`（C 单测）通过并纳入 `make ci`/workflow/`scripts/ci.sh`；无头 `test-runtime-mod` **1471**（+17；Lua fixture + native/WASM fixture + ABI 40/56/16B）；`make ci` 1471 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1471/0** 正常 / **1280/0** skip-WASM（valgrind 0/0）；gu-content 376/376/381/0；`test-settings-panel` 通过；导出 51。
   - Linux 实机 run199（town，本地探针不提交）：注册 `VBTN ZL`/`R`；鼠标点按→`vbtn state down=true pressed=true ... gameZL=true` / `h2down=true gameR=true`，松开归零；F12 截图可见两按钮，R 按下触发游戏连接菜单；`evidence/p2/run199-vbtn*`。
 - **未验证/边界**：Android/OHOS 真机多指/真实触屏（本机无头 finger 捕获 + 桌面鼠标）；WASM/native 实机；与内置触控/菜单手势重叠的实机；图标/摇杆/连发/长按/回调（用轮询或绑定游戏键）；`buttons` 不含键盘/鼠标/自定义动作名；坐标窗口比例不随 4:3 黑边对齐。
-- **下一步**：发布最新预览版（0.28.0-preview）。
+- **下一步**：发布 0.29.0-preview（Linux/Windows/Android + SHA256SUMS）。
 
 ## 画面比例自适应（1:1..10）+ 4:3 模组（run198，2026-12-28）
 
@@ -61,7 +72,7 @@
 - **4:3 模组 `aspect-43`**：**按用户要求不提交到仓库/发布包**，单独交付到用户下载目录（`~/Downloads/aspect-43/`、`aspect-43.zip`；供转交他人）；仓库只含宿主能力、测试、文档与证据。
 - **验证**：无头 `test-runtime-mod` **1454**（+4；`test_startup_aspect`）；`test-settings-panel`（F1 Display 行）与 `test-settings-locale` 通过；`make ci` 1454 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1454/0** 正常 / **1263/0** skip-WASM；gu-content 376/376/381/0；导出 50。Linux 实机 run198：4:3 模组/配置/窗口（960x720 居中 1.332；quest 内容框 1.335 HUD 完整；1024x768 铺满）；**Auto 奇怪比例**：5:4 → shape 1.250、1:1 → shape 1.000（HUD 可用）、16:10 → shape 1.600；截图/日志 `evidence/p2/run198-*`。
 - **未验证**：Windows/Android/OHOS 真机；触控布局在 5:4/1:1/4:3 下的位置；装备/商店/过场/FMV；FSR/HDR+窄比例；F1 预设的实机鼠标/手柄点击（headless `test-settings-panel` 通过）。
-- **后续**：虚拟按键 API（移动端触屏）、0.28.0-preview 发布。
+- **后续**：虚拟按键 API（移动端触屏）已完成 run201；0.28 撤回，0.29.0-preview 重新发布。
 
 ## PR #46 合入：native scene 逐片元边缘光（run197，2026-12-28）
 
@@ -238,7 +249,7 @@
 
 ## 6. 重新生成 `generated/` 并全量回归（发布质量项）
 
-**现状**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`、`2668dbe` 等），因此 `make dist` 的 `GEN_ID` 守卫生效（当前 `generated/gen.id=db4b154441ed87b3`，当前工具期望 `6eff9791d1cb95fd`）。本次 `0.28.0-preview`（以及 0.27/0.26/0.25）的 **Linux 归档沿用现有 `generated/` 构建**（运行时/测试/实机均基于它通过）；为快速发预览未在发布前跑完整 `make gen`。
+**现状**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`、`2668dbe` 等），因此 `make dist` 的 `GEN_ID` 守卫生效（当前 `generated/gen.id=db4b154441ed87b3`，当前工具期望 `6eff9791d1cb95fd`）。本次 `0.29.0-preview`（以及 0.28/0.27/0.26/0.25）的 **Linux 归档沿用现有 `generated/` 构建**（运行时/测试/实机均基于它通过）；为快速发预览未在发布前跑完整 `make gen`。
 **需要帮忙 / 正式版前必做**：
 1. 在持有游戏文件的机器上 `make gen GAME=<含 exefs/romfs 的目录>` 重新生成 `generated/`（会更新 `generated/gen.id`）；
 2. `make -j8`、`make ci`、`make leak-runtime-mod`，并重跑真实 save 副本任务（run105/107/108/137/148/153 等）确认 NEON 修正无回归；

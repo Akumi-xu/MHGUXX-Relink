@@ -1,0 +1,28 @@
+run202：0.29.0-preview 第五版预览版发布（0.28 撤回后重新发布；2026-12-28）
+
+== 版本 ==
+- `0.28.0-preview`（第四版）因虚拟按键 API 不够通用已**撤回**：GitHub release 与 tag 已删除，资产不再提供；旧记录仅留档于 `run200-0.28-preview-smoke.*` 与 `run199-vbtn.*`。
+- `0.29.0-preview`（第五版）：= 0.28 内容（PR #37–#46、run185–199：视觉同步接口、Lua/WASM shader、画幅自适应/F1 预设、4:3 manifest 等）+ **run201 虚拟按键/触摸通用化 + 原始触摸流**（轨迹/沿/hit-visible/多指/原始流；导出 50→**52**；基线 1474/1474·1283）。
+
+== 源码/测试 ==
+- 代码提交：`edc9bfd1`（run201 通用化）+ 发布文档提交（tag 指向）；tag `0.29.0-preview`。
+- `make ci` **1474 checks** 双后端 + `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6 + native-abi/layering；`make leak-runtime-mod` **1474/0** 正常 / **1283/0** skip-WASM（valgrind 0/0）；`test-gu-content` 376/376/381/0；`test-settings-panel` 通过；导出 **52**。
+
+== Linux ==
+- `make -j12 VERSION=0.29.0-preview` + `python3 tools/dist.py build dist linux 0.29.0-preview`；`tar -tzf` 通过。
+- `Linux-MHGUXX-Relink.0.29.0-preview.tar.gz`：**66,055,815 bytes**；sha256 `d24d9d694464164c9a0cffa302cd6a1bd3faa7cecff0d09660217fe31516f160`。
+- 实机冒烟 run202（Linux x86_64，存档副本，无 mod）：`[04:39:28.455] MHGUXX-Relink 0.29.0-preview`、`Runtime Mods: 0 loaded, 0 failed`、town 正常、截图 `run202-0.29-preview-smoke.png`、无 error/FATAL（`run202-0.29-preview-smoke.log.txt`）。
+
+== Android ==
+- `ANDROID_HOME=/opt/android-sdk JAVA_HOME=/usr/lib/jvm/java-21-openjdk make -j12 PLATFORM=android ABI=arm64-v8a VERSION=0.29.0-preview APP_ID=io.github.morerokk.mhguxxrelink.preview`。
+- `Android-MHGUXX-Relink.0.29.0-preview-arm64.apk`：**169,180,101 bytes**；sha256 `85525d9c57eab890595b89d03fb7a8255f5216dc54dd466687b4d83d86b050b5`。
+- `aapt2 dump badging`：`package io.github.morerokk.mhguxxrelink.preview`、`versionCode 1467`、`versionName 0.29.0-preview`、`native-code arm64-v8a`；`apksigner`：`CN=Android Debug`（debug 签名；未真机）。
+
+== Windows ==
+- `gh workflow run windows-runtime.yml --ref 0.29.0-preview`（run `52167887956`；状态：**success**）。
+- 由 CI artifact `windows-runtime-no-gamedll` + 本地交叉 `mhgugame.dll`（`/tmp/win27-obj` 391 对象 + 新 CI `mhguxx-relink.dll.a` + 同 `gamelib.id` a40a39ccca237293）组成。
+- `Windows-MHGUXX-Relink.0.29.0-preview.zip`：66,999,418 bytes；sha256 `7d4238a41c0823da9aade41549f8de48e4cf9471fe7e2783dc4b50b76d94169f`；`unzip -t`/PE 导入导出/`0.29.0-preview` 版本串校验；未 Windows 实机。
+
+== 发布 ==
+- `SHA256SUMS-0.29.0-preview.txt`（Linux/Windows/Android）；GitHub pre-release `0.29.0-preview`（第五版）；tag 指向发布说明/资产提交。
+- 未附：OHOS HAP、4:3 模组（单独交付下载目录）、Windows/Android 真机验证；沿用现有 `generated/` 构建；外部模组不打包。

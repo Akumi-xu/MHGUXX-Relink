@@ -1,0 +1,3 @@
+d24d9d694464164c9a0cffa302cd6a1bd3faa7cecff0d09660217fe31516f160  Linux-MHGUXX-Relink.0.29.0-preview.tar.gz
+7d4238a41c0823da9aade41549f8de48e4cf9471fe7e2783dc4b50b76d94169f  Windows-MHGUXX-Relink.0.29.0-preview.zip
+85525d9c57eab890595b89d03fb7a8255f5216dc54dd466687b4d83d86b050b5  Android-MHGUXX-Relink.0.29.0-preview-arm64.apk

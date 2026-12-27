@@ -6,11 +6,11 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run199 后；PR #45/#44/#46 已合入）
+## 当前状态快照（2026-12-28，run201 后；PR #45/#44/#46 已合入；0.28 已撤回，0.29.0-preview 发布）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1471 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1280/0**（正常 1471/0）；
-  `tools/check_host_symbols.py` **51 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**1474 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1283/0**（正常 1474/0）；
+  `tools/check_host_symbols.py` **52 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -713,17 +713,28 @@
 - **用户实机反馈的边界（如实记录）**：加工店→生产武器只有原版 14 类、道具箱→更改风格·狩技只有原版 6 风格，看不到“测试”。原因：本轮完成的是**注册/运行时身份**层（lookup 克隆、名称/数值/图标绑定、类型/style 元数据与占号、装备时 base 风格应用），未注入 GU 原生菜单：① 更改风格列表是 GU 6 条原生记录+8 行控件（需按 super-wzk `weapon/style/menu.rs`：0x548b7c open/0x5490fc update/0x557d78/0x54edec/0x54ee34/0x557d90/0x5c5500/0x5c55b0/0x637958/0x561270 注入自定义风格行、选择/应用/保存 style_id）；② 生产武器是 GU 14 类类别行 + 原生生产目录（需按 `weapon/trade/menu.rs`+`native.rs`：0x592fe0/0x593514 类别、0x6f2b30 open_smith、0x6f9438/0x6f53e4/0x6f8648/0x6f9b18 目录/行/详情、提交/素材等）；③ 自定义 style_id/type_id 的存档/联机同步（super-wzk profile/multiplayer）亦未接入。文档 HELP-WANTED §1/§2 与 evidence run183 已把“注册层可用 ≠ 原生菜单已显示”和下一步写清。
 - 测试计数更新：1021→1025 checks、941→945 leak（新增 `test_mhgu_weapon_type` +4 checks；`test_content_icon_record` 已在 run182）。
 
-## 0.28.0-preview 第四预览版发布（2026-12-28）
+## 虚拟按键/触摸 API 通用化（run201，2026-12-28；0.28 撤回，0.29 重新发布）
 
-- tag/commit：`0.28.0-preview`（最终指向发布说明/资产提交；代码基线=`5b4ba6b4` + 发布文档提交）。
-- 自 0.27 后：合并 PR #37–#46（Forge/RM 分列、怪物观察/时间轴、索引场景、投射物/动态判定/骨骼/材质、GU ports/转换器、Frontier 动作图、命中历史/优先级/地形、怪物控制器扩展、文件式 shader stage、native scene rim），run185–run199 的 fork 改动（视觉同步接口 run190–193、Lua/WASM shader run194、画面比例自适应/F1 预设/4:3 manifest run198、虚拟按键 run199）。
-- 资产：
-  - `Linux-MHGUXX-Relink.0.28.0-preview.tar.gz`：66,044,013 B；sha256 `e0e686d80f909c5eb05d3b1115261e1b400499d22a0c9a95017f71bd6321cf35`（`make -j12 VERSION=0.28.0-preview` + `tools/dist.py`；`tar -tzf` 校验通过；updater 0.28.0-preview）。
-  - `Android-MHGUXX-Relink.0.28.0-preview-arm64.apk`：169,163,717 B；sha256 `0b1663d37a051eb2622a7389980da2c600fead7324fe7f16e3361862d5939d01`；`package io.github.morerokk.mhguxxrelink.preview`、`versionName 0.28.0-preview`、`versionCode 1465`、`arm64-v8a`、debug 签名（`CN=Android Debug`）；`aapt2`/`apksigner` 校验通过；未真机。
-  - `Windows-MHGUXX-Relink.0.28.0-preview.zip`：66,991,911 B；sha256 `ad4a90a60af4d90bd04a35bd125d29df2f41f863cd2304d9980af0aadf6adff4`；CI `windows-runtime-no-gamedll` run `52162697079` success + 本地交叉 `mhgugame.dll`（同 gamelib.id `a40a39ccca237293`）；`unzip -t`/PE 导入导出检查通过；未 Windows 实机。
-  - `SHA256SUMS-0.28.0-preview.txt`（三资产）；GitHub pre-release tag `0.28.0-preview`。
-- 验证：`make ci` **1471 checks** 双后端 + `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6 + native-abi/layering；`make leak-runtime-mod` **1471/0** 正常 / **1280/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 376/376/381/0；`make test-settings-panel` 通过；导出 **51** 项；Linux 归档 `tar -tzf` 通过；Android badging/apksigner 通过；Linux 冒烟 run200（`MHGUXX-Relink 0.28.0-preview`、`Runtime Mods 0/0`、town 正常、`evidence/p2/run200-0.28-preview-smoke.*`）；`runtime-mods` CI（tag/master）结果见 GitHub Actions。
-- 说明/边界：4:3 模组 `aspect-43` 按用户要求不随仓库/发布包（单独交付到下载目录）；Windows/Android/OHOS 真机未运行；OHOS HAP 未附；`generated/` 沿用 2026-12-20 版本（GEN_ID 守卫未过，沿用 0.25–0.27 做法）；外部模组（Eden/Anime Toon 等）不打包/不内置/不自动启用；Android `.preview` debug 签名不能覆盖正式版；其他未验证项见 `RELEASE-P2-PREVIEW.md` 与各 run 证据。
+- **0.28.0-preview 撤回**：release 与 tag 已删除（该版虚拟按键仅 `down/pressed/visible`，无法做轮盘/滑块，且 `visible=false` 同时禁用命中）；0.29.0-preview 重新发布。
+- **虚拟按键 v2**：`spec` 新增 `hit`（与 `visible` 分离：`visible=false,hit=true` 隐身触控区、`visible=true,hit=false` 仅展示）；`state` → `down/pressed/released/canceled/visible/hit/inside/pointers/x/y/start_x/start_y/dx/dy`（沿读取后清零；每按钮≤16 捕获指针、主指针=最早仍按住；`dx=(x-start_x)*aspect, dy=y-start_y`）；捕获后移动任意位置、松开任意处释放；菜单/输入/聊天/布局编辑/FocusLost → canceled；`buttons` 仍可选喂游戏键。捕获鼠标移动被按钮消费、不转镜头/游戏。
+- **原始触摸/指针流**：`runtime/touch_track.c/.h`（≤10 指针 + 64 事件环；真实手指 source=0 + 桌面左键 source=1；`down/move/up/cancel`；窗口比例 + dx/dy 高度单位；非活动状态清空）；Lua `rm.touch_points()`/`rm.touch_events(max)`；WASM `rm_touch_points/events`（8/9 doubles 每行）；native `rm_native_touch_stream_v1`（24B；point 32B/event 36B；`runtime/mod_native_touch_stream.h`）。
+- **Native/WASM**：`rm_native_touch_button_v2`（40B abi=2；spec 56B flags visible/hit；state 40B 轨迹/沿/inside/pointers；0.28 的 v1 移除）；WASM `add/set` 加 `hit`、`state` flags 扩到 bit6、`state2(geo,pointers)`；导出 50→**52**（v2 + stream）。
+- **测试**：`tests/test_touch_buttons.c` 重写（轨迹/沿/多指/主指针切换/鼠标捕获/隐身与仅展示/`set`/owner/原始流 64 环/reset）；无头 **1474**（+3）：`touch-button-test` 隐身 `hit=true` 轮盘按钮（press/move/release/cancel/remove）+ `touch-stream-test`（`rm.touch_points/events` 鼠标 down/move/up）+ native/WASM fixture + `test_native_abi` 40/56/40 + 24/32/36；`make ci` 1474、leak **1474/0** 正常 / **1283/0** skip-WASM（valgrind 0/0）、gu 376/376/381/0、settings-panel 通过；导出 52。
+- **真实游戏 run201**（Linux town，`.work/wheel` 本地探针，不提交）：`visible=false,hit=true,size=0.8` 隐身触控区 + `rm.ui_panel(hud)` 自绘轮盘；鼠标按下 `wheel OPEN hit=true vis=false raw_points=1 raw_events=1` → 右上 `TRACK x=0.63 y=0.50 dx=0.12 dy=0.00 inside=true pointers=1 sector=right` → 上 `TRACK ... dx=0.00 dy=-0.13 ... sector=up` → F12 截图（`run201-wheel.png`，无宿主默认按钮、轮盘上扇区高亮）→ 松开 `wheel CLOSE sector=up dx=0.00 dy=-0.13`；无 error。
+- **未验证/边界**：Android/OHOS 真机多指/触屏；WASM/native 实机；与内置触控/菜单手势重叠；64 事件溢出丢最旧；按钮坐标窗口比例不随 4:3 黑边对齐。
+- 证据：`evidence/p2/run201-touch-general.txt`、`run201-wheel.png`、`run201-wheel.log.txt`；`run199` 为撤回的 0.28 旧版记录（已被本项取代）。
+
+## 0.28.0-preview 撤回；0.29.0-preview 第五预览版发布（2026-12-28）
+
+- **0.28.0-preview**：曾发布后按“虚拟按键 API 需更通用”撤回——GitHub release 与 tag `0.28.0-preview` 已删除，不再提供资产。
+- **0.29.0-preview**（当前预览版，tag 最终指向发布说明/资产提交；代码=`edc9bfd1` + 发布文档提交）：内容 = 0.28 的 PR #37–#46 / run185–199 + **run201 虚拟按键/触摸通用化 + 原始触摸流**（导出 52；基线 1474/1474·1283；见上节）。
+- 资产（见 `RELEASE-P2-PREVIEW.md`）：
+  - `Linux-MHGUXX-Relink.0.29.0-preview.tar.gz`：66,055,815 B；sha256 `d24d9d694464164c9a0cffa302cd6a1bd3faa7cecff0d09660217fe31516f160`；`tar -tzf` 通过。
+  - `Android-MHGUXX-Relink.0.29.0-preview-arm64.apk`：169,180,101 B；sha256 `85525d9c57eab890595b89d03fb7a8255f5216dc54dd466687b4d83d86b050b5`；`package io.github.morerokk.mhguxxrelink.preview`、`versionName 0.29.0-preview`、`versionCode 1467`、`arm64-v8a`、debug 签名；`aapt2`/`apksigner` 通过；未真机。
+  - `Windows-MHGUXX-Relink.0.29.0-preview.zip`：66,999,418 B；sha256 `7d4238a41c0823da9aade41549f8de48e4cf9471fe7e2783dc4b50b76d94169f`；CI `52167887956` success + 本地交叉 `mhgugame.dll`（同 gamelib.id `a40a39ccca237293`）；`unzip -t`/PE 导入导出/版本串通过；未 Windows 实机（CI run `52167887956` + 本地交叉 `mhgugame.dll`；未 Windows 实机）。
+  - `SHA256SUMS-0.29.0-preview.txt`；GitHub pre-release tag `0.29.0-preview`。
+- 验证：`make ci` **1474 checks** 双后端 + `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6 + native-abi/layering；`make leak-runtime-mod` **1474/0** 正常 / **1283/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 376/376/381/0；`make test-settings-panel` 通过；导出 **52**；Linux 冒烟 run202（`MHGUXX-Relink 0.29.0-preview`、town、`Runtime Mods 0/0`）；Android badging/apksigner；Windows `unzip -t`/PE 导入导出/版本串；`runtime-mods` CI（tag/master）见 Actions。
+- 说明/边界：4:3 模组 `aspect-43` 仍不随仓库/发布包（单独交付下载目录）；Windows/Android/OHOS 真机未运行；OHOS HAP 未附；`generated/` 沿用现有版本；外部模组不打包；完整未验证项见 `RELEASE-P2-PREVIEW.md`、P2-HELP 与 `run201-touch-general.txt`。
 
 ## 0.27.0-preview 第三预览版发布（2026-12-27）
 
@@ -908,7 +919,7 @@
 - **未验证/边界**：Windows/Android/OHOS 真机；触控布局随 5:4/1:1/4:3 的位置；装备/商店/过场/FMV/预览窗；FSR/HDR+窄比例；F1 预设仅 headless 测试通过（未实机点击）；`rm.ui_panel` HUD 固定 1280x720 逻辑坐标；1:1 以下钳到 1:1。
 - 证据：`evidence/p2/run198-aspect43-mod.txt`、`run198-aspect43-*.png/.log.txt`、`run198-auto-*.png/.log.txt`。
 
-## 虚拟按键 API（run199，2026-12-28）
+## 虚拟按键 API（run199，2026-12-28；0.28 已撤回，已被 run201 通用化取代）
 
 - **新增**：Lua `rm.touch_button_add/set/remove/state`；WASM `rm_touch_button_*`；native 可选导出 `rm_native_touch_button_v1`（`RmNativeTouchButtonV1` 40B、abi=1；`RmTouchButtonSpecV1` 56B、`RmTouchButtonStateV1` 16B；`runtime/mod_native_touch.h`；导出 50→**51**）。
   - 规格：窗口比例中心 `x,y`、`size` 直径/窗口高（0.02..0.90）、`opacity`、`visible`、`label`（1..63B）、`buttons`（`A/B/X/Y/L/R/ZL/ZR/Plus/Minus/Up/Down/Left/Right/L3/R3`，`+`/`,` 连接；空=仅轮询）、`id` 可选；Lua `set` 部分更新、WASM/native `set` 全量。

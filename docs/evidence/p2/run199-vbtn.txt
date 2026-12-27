@@ -1,3 +1,5 @@
+（注：0.28.0-preview 已撤回；本文件记录旧版虚拟按键 API，已被 run201 通用化取代。）
+
 run199：虚拟按键 API（`rm.touch_button_*` / `rm_touch_button_*` / `rm_native_touch_button_v1`，run199）
 
 == 目标 ==
