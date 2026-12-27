@@ -1860,7 +1860,46 @@ static void test_native_scene(void) {
     RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, RM_SCENE_RADIAL_V1, 3, v};
     b.version++; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.version--;
     b.size--; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.size++;
-    b.flags |= 32; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~32u;
+    b.flags |= 64; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~64u;
+    static uint16_t idx[RM_SCENE_MAX_INDICES_V1] = {0, 1, 2, 2, 3, 0};
+    RmSceneIndexedV1 mesh = {b, .002f, 6, idx};
+    mesh.batch.flags |= RM_SCENE_INDEXED_V1;
+    CHECK(rm_scene_append(&scratch, 0, &mesh.batch) < 0); // missing extension
+    mesh.batch.size = sizeof mesh;
+    CHECK(rm_scene_append(&scratch, 0, &mesh.batch) < 0); // index 3 out of range
+    mesh.batch.count = 4;
+    mesh.indices = NULL; CHECK(rm_scene_append(&scratch, 0, &mesh.batch) < 0); mesh.indices = idx;
+    mesh.index_count = 0; CHECK(rm_scene_append(&scratch, 0, &mesh.batch) < 0);
+    mesh.index_count = 5; CHECK(rm_scene_append(&scratch, 0, &mesh.batch) < 0);
+    mesh.index_count = RM_SCENE_MAX_INDICES_V1 + 3; CHECK(rm_scene_append(&scratch, 0, &mesh.batch) < 0);
+    mesh.index_count = 6;
+    v[3].uv[0] = NAN; CHECK(rm_scene_append(&scratch, 0, &mesh.batch) < 0); v[3].uv[0] = 0;
+    mesh.batch.count = 5;
+    v[4].clip[0] = NAN; CHECK(rm_scene_append(&scratch, 0, &mesh.batch) < 0); v[4].clip[0] = 0;
+    mesh.batch.count = 4;
+    CHECK(!scratch.count && !scratch.used);
+    v[2].rgba = 42;
+    CHECK(!rm_scene_append(&scratch, 0, &mesh.batch));
+    v[2].rgba = 0;
+    idx[3] = 0;
+    CHECK(scratch.used == 6 && scratch.count == 1 && scratch.draws[0].count == 6);
+    CHECK(scratch.draws[0].flags == b.flags && scratch.draws[0].depth_span == 0);
+    CHECK(scratch.vertices[2].rgba == 42 && scratch.vertices[3].rgba == 42);
+    idx[3] = 2;
+    b.count = RM_SCENE_MAX_VERTICES_V1 - 3;
+    CHECK(rm_scene_append(&scratch, 0, &b) < 0); // shared source budget
+    b.count = 3;
+    scratch.count = scratch.used = 0;
+    mesh.batch.flags |= RM_SCENE_ADDITIVE_V1 | RM_SCENE_DEPTH_FADE_V1;
+    mesh.index_count = RM_SCENE_MAX_INDICES_V1;
+    CHECK(!rm_scene_append(&scratch, 0, &mesh.batch));
+    CHECK(scratch.draws[0].depth_span == mesh.depth_span && rm_scene_can_continue(&scratch));
+    CHECK(rm_scene_append(&scratch, 0, &b) < 0); // per-owner expansion limit
+    b.count = RM_SCENE_MAX_VERTICES_V1;
+    CHECK(!rm_scene_append(&scratch, 1, &b) && scratch.used == RM_SCENE_VERTICES);
+    b.count = 3;
+    CHECK(rm_scene_append(&scratch, 2, &b) < 0);
+    scratch.count = scratch.used = 0;
     RmSceneDepthFadeV1 fade = {b, .0025f};
     fade.batch.flags |= RM_SCENE_ADDITIVE_V1 | RM_SCENE_DEPTH_FADE_V1;
     CHECK(rm_scene_append(&scratch, 0, &fade.batch) < 0);  // no tail
@@ -1928,6 +1967,10 @@ static void test_native_scene(void) {
     CHECK(!rm_scene_append(&scratch, 1, &fade.batch));
     CHECK(rm_scene_can_filter(&scratch) && rm_scene_can_continue(&scratch));
     CHECK(scratch.draws[0].atlas == 1 && scratch.draws[1].atlas == 2);
+    mesh.batch.flags = fade.batch.flags | RM_SCENE_INDEXED_V1;
+    mesh.index_count = 6;
+    CHECK(!rm_scene_append(&scratch, 1, &mesh.batch));
+    CHECK(scratch.draws[2].atlas == 2 && rm_scene_can_filter(&scratch));
     rm_scene_free_images(&scratch);
     CHECK(!scratch.images && !scratch.pixels);
     scratch.count = scratch.used = 0;

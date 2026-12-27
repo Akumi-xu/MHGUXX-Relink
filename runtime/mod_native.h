@@ -181,6 +181,18 @@ typedef struct RmSceneDepthFadeV1 {
     RmSceneBatchV1 batch;
     float depth_span;
 } RmSceneDepthFadeV1;
+// Optional indexed triangle list for native submissions. Use sizeof(RmSceneIndexedV1)
+// for batch.size. batch.count counts source vertices. Indices are zero-based and
+// copied as triangles on submit. depth_span is used only with DEPTH_FADE.
+// Older hosts reject the flag. Retry with an ordinary, smaller triangle list.
+#define RM_SCENE_INDEXED_V1 32u
+#define RM_SCENE_MAX_INDICES_V1 (3u * RM_SCENE_MAX_VERTICES_V1)
+typedef struct RmSceneIndexedV1 {
+    RmSceneBatchV1 batch;
+    float depth_span;
+    uint32_t index_count;
+    const uint16_t *indices;
+} RmSceneIndexedV1;
 // 0: copied for this frame (no guarantee of visibility). Negative: unavailable,
 // too late, invalid input or exhausted frame budget. Never retains mod pointers.
 typedef int (*RmSceneSubmitFnV1)(const RmHostApi *api, const RmSceneBatchV1 *batch);

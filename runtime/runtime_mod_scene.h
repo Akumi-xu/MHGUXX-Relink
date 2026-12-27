@@ -12,6 +12,7 @@ enum { RM_SCENE_MOD_BATCHES = 16, RM_SCENE_BATCHES = 64, RM_SCENE_VERTICES = 4 *
 typedef struct {
     uint32_t owner, first, count, flags, atlas;
     float depth_span;
+    uint32_t source_count;
 } RmSceneDraw;
 
 enum { RM_SCENE_ATLASES = 16, RM_SCENE_PIXEL_LIMIT = 16 * 1024 * 1024 };
@@ -73,15 +74,23 @@ static inline void rm_scene_free_images(RmSceneFrame *f) {
 static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmSceneBatchV1 *b) {
     if (!b || b->size < sizeof *b || b->version != RM_SCENE_VERSION_V1 ||
         (b->flags & ~(RM_SCENE_ADDITIVE_V1 | RM_SCENE_RADIAL_V1 | RM_SCENE_TEXTURED_V1 |
-                      RM_SCENE_DEPTH_FADE_V1 | RM_SCENE_SOFT_EDGE_V1)) || !b->vertices ||
-        !b->count || b->count % 3 || b->count > RM_SCENE_MAX_VERTICES_V1) return -1;
-    if (f->count >= RM_SCENE_BATCHES || b->count > RM_SCENE_VERTICES - f->used) return -1;
+                      RM_SCENE_DEPTH_FADE_V1 | RM_SCENE_SOFT_EDGE_V1 | RM_SCENE_INDEXED_V1)) ||
+        !b->vertices || !b->count || b->count > RM_SCENE_MAX_VERTICES_V1) return -1;
+    const RmSceneIndexedV1 *indexed = NULL;
+    uint32_t count = b->count;
+    if (b->flags & RM_SCENE_INDEXED_V1) {
+        if (b->size < sizeof(RmSceneIndexedV1)) return -1;
+        indexed = (const RmSceneIndexedV1 *)b;
+        count = indexed->index_count;
+        if (!indexed->indices || !count || count > RM_SCENE_MAX_INDICES_V1) return -1;
+    }
+    if (count % 3 || f->count >= RM_SCENE_BATCHES || count > RM_SCENE_VERTICES - f->used) return -1;
     if ((b->flags & RM_SCENE_SOFT_EDGE_V1) &&
         (!(b->flags & RM_SCENE_TEXTURED_V1) || !(b->flags & RM_SCENE_DEPTH_FADE_V1))) return -1;
     float span = 0;
     if (b->flags & RM_SCENE_DEPTH_FADE_V1) {
         if (!(b->flags & RM_SCENE_ADDITIVE_V1) || b->size < sizeof(RmSceneDepthFadeV1)) return -1;
-        span = ((const RmSceneDepthFadeV1 *)b)->depth_span;
+        span = indexed ? indexed->depth_span : ((const RmSceneDepthFadeV1 *)b)->depth_span;
         if (!isfinite(span) || span <= 0 || span > 1) return -1;
     }
     uint32_t atlas = 0;
@@ -89,21 +98,36 @@ static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmScene
         atlas = rm_scene_image(f, owner);
         if (!atlas || (b->flags & RM_SCENE_RADIAL_V1)) return -1;
     }
-    uint32_t batches = 0, total = b->count;
+    uint32_t batches = 0, total = b->count, expanded = count;
     for (uint32_t i = 0; i < f->count; i++) {
         if (f->draws[i].owner != owner) continue;
         batches++;
-        total += f->draws[i].count;
+        total += f->draws[i].source_count;
+        expanded += f->draws[i].count;
     }
-    if (batches >= RM_SCENE_MOD_BATCHES || total > RM_SCENE_MAX_VERTICES_V1) return -1;
-    RmSceneVertexV1 *v = f->vertices + f->used;
-    memcpy(v, b->vertices, b->count * sizeof *v);
+    if (batches >= RM_SCENE_MOD_BATCHES || total > RM_SCENE_MAX_VERTICES_V1 ||
+        expanded > RM_SCENE_MAX_INDICES_V1) return -1;
+    // Check each source vertex once, including any unreferenced tail.
     for (uint32_t i = 0; i < b->count; i++) {
-        for (int j = 0; j < 4; j++) if (!isfinite(v[i].clip[j])) return -1;
-        if (!isfinite(v[i].uv[0]) || !isfinite(v[i].uv[1])) return -1;
+        const RmSceneVertexV1 *src = b->vertices + i;
+        for (int j = 0; j < 4; j++) if (!isfinite(src->clip[j])) return -1;
+        if (!isfinite(src->uv[0]) || !isfinite(src->uv[1])) return -1;
     }
-    f->draws[f->count++] = (RmSceneDraw){owner, f->used, b->count, b->flags, atlas, span};
-    f->used += b->count;
+    // Keep the renderer and its fixed frame allocation unchanged. Only publish
+    // a draw once the entire list has been validated and expanded.
+    RmSceneVertexV1 *v = f->vertices + f->used;
+    if (indexed) {
+        for (uint32_t i = 0; i < count; i++) {
+            uint16_t index = indexed->indices[i];
+            if (index >= b->count) return -1;
+            v[i] = b->vertices[index];
+        }
+    } else {
+        memcpy(v, b->vertices, count * sizeof *v);
+    }
+    f->draws[f->count++] = (RmSceneDraw){owner, f->used, count, b->flags & ~RM_SCENE_INDEXED_V1,
+                                        atlas, span, b->count};
+    f->used += count;
     return 0;
 }
 
