@@ -1,4 +1,4 @@
-//! Hunter-only export from the PC player PACs and JKR-compressed MOTs.
+//! Hunter and optional unbound w13w export from the PC player PACs and JKR-compressed MOTs.
 //! Built alongside the selected upstream motion modules by build_port_tools.py.
 use anyhow::{Context, Result, ensure};
 use hunter::Weapon;
@@ -81,7 +81,18 @@ fn main() -> Result<()> {
         Some("magnet-spike") => Weapon::MagnetSpike,
         _ => anyhow::bail!("expected a Frontier weapon port name"),
     };
-    let data = hunter::motions(&Path::new(&dat).canonicalize()?, weapon)?;
+    let dat = Path::new(&dat).canonicalize()?;
+    let data = hunter::motions(&dat, weapon)?;
+    if matches!(weapon, Weapon::MagnetSpike)
+        && args.next().as_deref() == Some("--with-parts".as_ref())
+    {
+        let path = dat.join("motion/w13w.mot");
+        if path.try_exists()? || path.is_symlink() {
+            let bytes = pac::decode(read(&path)?)?;
+            let parts = mhfz_resource::lmt::magnet_parts(&bytes)?;
+            writeln!(std::io::stdout().lock(), "{parts}")?;
+        }
+    }
     std::io::stdout().write_all(&data)?;
     Ok(())
 }

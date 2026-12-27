@@ -4,7 +4,7 @@ import io
 import struct
 import sys
 
-from .frontier_quest import emit, members, read_archive
+from .frontier_quest import emit, has_parameters, members, read_archive
 
 
 def sprite(side, rgba):
@@ -119,7 +119,7 @@ def frontier_icon(dat, info, icon, data_only):
         raise ValueError(f"invalid Frontier species {species}")
     pack = read_archive(dat / "micon128.bin")
     table_file = dat / "mhfdat.bin"
-    if table_file.exists() or table_file.is_symlink():
+    if has_parameters(dat):
         header = read_archive(table_file, 64)
         if not header.startswith(b"mhf\x1a") or len(header) < 0x520:
             raise ValueError("expected a plain mhfdat.bin")

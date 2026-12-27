@@ -13,6 +13,10 @@ pub fn parameters(dat: &Path) -> Result<Vec<u8>> {
         return Ok(vec![]);
     }
     let data = bounded(path, 64 << 20)?;
+    // HY5 ships an opaque table. Use only the independent PC resources in this case.
+    if data.starts_with(b"ecd\x1a") {
+        return Ok(vec![]);
+    }
     ensure!(
         data.starts_with(b"mhf\x1a") && data.len() >= 0x664,
         "expected plain mhfdat.bin"

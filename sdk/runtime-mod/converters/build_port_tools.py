@@ -13,11 +13,11 @@ import zipfile
 REV = "0f76432b9c780df37a0de1ccea74eff04a1abcae"
 MODULES = ("decoded", "fmod", "fskl", "jkr", "lmt", "motion", "rig")
 NATIVE_CUES = tuple(f"tools/mhfz-weapon-port/src/sound/{bank}_native.txt" for bank in ("gs", "db", "gl", "ms", "ls", "sns"))
-BINS = ("mh4u-stage-port", "dalamadur-assets", "frontier-motions")
+BINS = ("mh4u-stage-port", "dalamadur-assets", "frontier-motions", "frontier-monsters")
 
 
 def motion_crate(root):
-    # Only the plain MOT/rig readers and the hunter part of hunter.rs. No equipment, HTS or action tables.
+    # Only MOT/rig data, no equipment models, HTS or action tables.
     crate = root / "tools/mhfz-resource"
     src = crate / "src"
     (crate / "Cargo.toml").write_text('''[package]
@@ -29,6 +29,7 @@ name = "mhfz_resource"
 [dependencies]
 anyhow = "1"
 glam = "0.33"
+serde_json = "1"
 mhgu-resource = { path = "../../crates/mhgu-resource" }
 ''', encoding="utf-8")
     lib = src / "lib.rs"
@@ -36,6 +37,17 @@ mhgu-resource = { path = "../../crates/mhgu-resource" }
     modules = "".join(f"pub mod {name};\n" for name in MODULES)
     lib.write_text(text[:text.index("pub mod")] + modules + text[text.index("pub use decoded"):text.index("#[cfg(test)]")],
                    encoding="utf-8")
+    # Reuse the hunter decoder's private Curve::read without rebuilding or guessing the weapon rig.
+    with (src / "lmt.rs").open("a", encoding="utf-8") as lmt:
+        lmt.write((Path(__file__).parent / "tools/frontier_parts.rs").read_text(encoding="utf-8"))
+    # Reuse the actual channel binding, idle fallback, curve sampler and root-motion extraction.
+    (src / "bin").mkdir()
+    shutil.copyfile(Path(__file__).parent / "tools/frontier_monsters.rs", src / "bin/frontier-monsters.rs")
+    motions = (root / "tools/mhfz-monster-port/src/motion.rs").read_text(encoding="utf-8")
+    motion_code = (motions[:motions.index("#[cfg(test)]")] + motions[motions.index("const CLIPS_PER_CHANNEL"):
+                   motions.index("pub(super) fn convert(")])
+    motion_code = motion_code.replace('end.fract() == 0.', 'end.fract() == 0. && end < 4096.')
+    (src / "monster_motion.rs").write_text(motion_code, encoding="utf-8")
     text = (root / "tools/mhfz-weapon-port/src/hunter.rs").read_text(encoding="utf-8")
     text = (text[:text.index("    let instant_travel =")] + "    let instant_travel = super::INSTANT_TRAVEL;\n"
             + text[text.index("    let mut assets = Vec::new();"):text.index("    if weapon == Weapon::MagnetSpike {")]
@@ -138,8 +150,12 @@ def build(repo, output, media=False):
         raise ValueError(f"output already exists: {output}")
     paths = ["crates/mhgu-sdk", "crates/mhgu-resource", "tools/mh4u-resource", "tools/mh4u-stage-port",
              "tools/mh4u-monster-port", "tools/monster-port", "plugins/em090-dalamadur/assets",
-             "tools/mhfz-weapon-port/src/hunter.rs", "LICENSE"]
+             "tools/mhfz-weapon-port/src/hunter.rs", "tools/mhfz-monster-port/src/motion.rs", "LICENSE"]
     paths.extend(f"tools/mhfz-resource/src/{m}.rs" for m in (*MODULES, "lib"))
+    from tools.monster_timing import CONTROLLERS, controller
+    for name, source in CONTROLLERS.items():
+        sources = ('combat.rs', 'combat/swings.rs', 'sound.rs') if source=='em146_b' else ('combat.rs', 'actions.rs')
+        paths.extend(f"plugins/{name}/src/{f}" for f in sources)
     bins = BINS
     if media:
         bins += ("frontier-media", "frontier-effects")
@@ -159,6 +175,7 @@ def build(repo, output, media=False):
         root = Path(tmp).resolve()
         with zipfile.ZipFile(io.BytesIO(archive)) as files:
             files.extractall(root, [n for n in files.namelist() if n.endswith((".rs", "/Cargo.toml")) or n == "LICENSE" or n in NATIVE_CUES])
+        monsters = {source: controller(source, root/'plugins'/name/'src') for name, source in CONTROLLERS.items()}
         motion_crate(root)
         if media:
             media_crate(root)
@@ -175,6 +192,7 @@ members = ["tools/mh4u-stage-port", "plugins/em090-dalamadur/assets", "tools/mhf
         for name in bins:
             file = name + (".exe" if os.name == "nt" else "")
             (root / "target/release" / file).rename(dest / file)
+        (dest / "frontier-monsters.json").write_text(json.dumps(monsters), encoding="utf-8")
         shutil.copyfile(root / "LICENSE", dest / "LICENSE")
         dest.rename(output)
 
