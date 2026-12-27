@@ -185,6 +185,47 @@ static void gu_monster(Cpu *c) {
     memcpy(G2H(src + sizeof view), &out, sizeof out);
 }
 
+static uint32_t hud_entry, staged_hud;
+static _Thread_local GuHudDraw hud_draw;
+static _Thread_local int hud_menu;
+
+int gu_hud_enabled(void) { return hud_entry != 0; }
+
+void gu_hud_frame(void *cpu, GuHudDraw draw, int menu, float w, float h, float dt) {
+    if (!cpu || !hud_entry || hud_draw) return;
+    Cpu *c = cpu, saved = *c;
+    hud_draw = draw;
+    hud_menu = menu;
+    c->r[0] = menu;
+    memcpy(&c->r[1], &w, 4);
+    memcpy(&c->r[2], &h, 4);
+    memcpy(&c->r[3], &dt, 4);
+    guest_call(c, hud_entry);
+    hud_draw = NULL;
+    *c = saved;
+}
+
+static void gu_hud(Cpu *c) {
+    uint32_t op = c->r[0] >> 8, n = c->r[0] & 255, p = c->r[1];
+    c->r[0] = 0;
+    if (!op && !n && pending && !hud_entry && !staged_hud && in_text(p)) {
+        staged_hud = p;
+        c->r[0] = 1;
+        return;
+    }
+    if (!hud_draw || !p || !op || op > 5 || (op <= 2) != !!hud_menu) return;
+    if (hud_menu) {
+        for (n = 0; n < 128; ++n) {
+            if (p + n < p || !kernel_mapped(p + n, 1)) return;
+            if (!LD8(p + n)) break;
+        }
+        if (!n || n == 128) return;
+    } else if (n < (op == 5 ? 3u : 2u) || n > 22 || !kernel_mapped(p, n * 8)) return;
+    float width;
+    memcpy(&width, &c->r[3], 4);
+    c->r[0] = hud_draw(op, G2H(p), n, c->r[2], width);
+}
+
 static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
     if (count < 0 || !size || size > RM_CONTENT_BATCH_MAX) return 1;
     memcpy(G2H(scratch), json, size);
@@ -192,6 +233,7 @@ static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
     c->r[1] = size;
     c->r[2] = rm_monster_batch_owner();
     int before = count;
+    staged_hud = 0;
     guest_call(c, image.apply);
     if (count < 0) return 1;
     if (c->r[0]) {
@@ -211,6 +253,7 @@ static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
         count = -1;
         return 1;
     }
+    if (staged_hud) hud_entry = staged_hud;
     committed = true;
     count = 0;
     return 0;
@@ -253,7 +296,7 @@ void gu_content_init(void) {
     uint32_t services[] = {loader_find_symbol("memalign"), loader_find_symbol("free"),
         hle_register("gu:attach", gu_attach), hle_register("gu:log", gu_log),
         hle_register("gu:load", gu_load), hle_register("gu:store", gu_store),
-        hle_register("gu:monster", gu_monster)};
+        hle_register("gu:monster", gu_monster), hle_register("gu:hud", gu_hud)};
     scratch = hle_try_alloc(RM_CONTENT_BATCH_MAX + sizeof services);
     if (!services[0] || !services[1] || !scratch || !fnhook_set_outer(APP_RUN, hle_register("gu:run", app_run))) {
         LOG("[gu] startup unavailable: check GU 1.4.0 and runtime limits\n");

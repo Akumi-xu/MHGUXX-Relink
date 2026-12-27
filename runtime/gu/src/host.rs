@@ -15,6 +15,7 @@ pub(crate) struct Services {
     load: unsafe extern "C" fn(u32, *mut u8, usize) -> i32,
     store: unsafe extern "C" fn(u32, *const u8, usize, u32) -> i32,
     monster: extern "C" fn(u32, *mut c_void, usize) -> u32,
+    hud: extern "C" fn(u32, *const (), u32, u32) -> u32,
 }
 static HOST: AtomicPtr<Services> = AtomicPtr::new(core::ptr::null_mut());
 pub(crate) unsafe fn init(ptr: *const Services) {
@@ -31,6 +32,10 @@ pub(crate) fn monster(owner: u32, frame: &mut crate::species::controller::Exchan
 pub(crate) fn monster_actions(owner: u32, packet: &mut crate::species::controller::Packet) -> u32 {
     let size = core::mem::size_of_val(packet);
     (host().monster)(owner, core::ptr::from_mut(packet).cast(), size)
+}
+
+pub(crate) fn hud(op: u32, data: *const (), value: u32, width: u32) -> u32 {
+    (host().hud)(op, data, value, width)
 }
 
 struct Heap;
@@ -109,7 +114,7 @@ macro_rules! gu_hook {
     };
 }
 macro_rules! install {
-    ($base:expr, $name:ident) => {{
+    ($base:expr, $name:ident $(,)?) => {{
         #[allow(unused_unsafe)]
         unsafe {
             crate::host::attach(

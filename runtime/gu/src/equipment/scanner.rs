@@ -133,7 +133,7 @@ pub(crate) fn pending_id(id: u16) -> bool {
     })
 }
 
-pub(crate) fn commit_extras(parsed: &mut super::manifest::ParsedManifest) -> Result<(), String> {
+pub(crate) fn validate_extras(parsed: &super::manifest::ParsedManifest) -> Result<(), String> {
     let mut tiers = BTreeSet::new();
     if parsed
         .amulet_tiers
@@ -150,6 +150,10 @@ pub(crate) fn commit_extras(parsed: &mut super::manifest::ParsedManifest) -> Res
     {
         return Err("duplicate amulet tier or equipment preset".into());
     }
+    Ok(())
+}
+
+pub(crate) fn commit_extras(parsed: &mut super::manifest::ParsedManifest) -> Result<(), String> {
     for (name, preset) in parsed.effect_presets.drain(..) {
         super::manager::EFFECTS
             .register_preset(name, preset)

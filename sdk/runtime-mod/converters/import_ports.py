@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+"""Convert mhgu-mods registration sources and local converter output, without running plugins."""
+import argparse
+import json
+import os
+import re
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import zlib
+
+from tools.dalamadur import prepare_quests
+from tools.frontier_effects import build_effects
+from tools.frontier_media import unpack_media
+from tools.frontier_timing import STATE_COUNTS, WEAPONS, equipment
+from tools.frontier_quest import OBJECTIVES, ArenaQuest, Payout, build_arena_quests, members, read_archive, reward_table
+from tools.mh4u_data import build_assets, read_data
+from tools.port_textures import convert_art, icon_sheet
+from tools.monster_port import actors, reward_manifest
+from tools.weapon_ids import check_weapons, weapon_sources
+
+ROOT = Path(__file__).resolve().parent
+PLUGINS = ROOT / "plugins"
+PORTS = json.loads((ROOT / "ports.json").read_bytes())
+MAPS = {v["map"]: k for k, v in PORTS.items() if k.endswith("-maps")}
+DIFFICULTY = {10334: (4, 24), 10701: (5, 47), 11408: (None, 80)}
+LISTS = {"items", "weapons", "armor", "quests", "rewards", "monsters", "maps",
+         "icons", "resources", "styles", "controllers"}
+# Taken out of the board row by frontier_monster.py / mh4u_monster.py, not discarded.
+QUEST_ASSETS = {"main_rewards", "second_rewards", "second_condition", "source_quest", "titles",
+                "objective", "hp_rank", "stat_ranks", "stat_increase", "break_slot", "payout", "supplies"}
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key: {key}")
+        result[key] = value
+    return result
+
+
+def load(path):
+    return json.loads(path.read_bytes(), object_pairs_hook=unique)
+
+
+def encode(batch):
+    data = json.dumps(batch, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    if not batch or len(data) > 65536:
+        raise ValueError(f"empty or oversized registration batch ({len(data)} bytes); split the input")
+    return data
+
+
+def merge(batch, doc):
+    for key, rows in doc.items():
+        if key in LISTS and isinstance(rows, list):
+            if not all(isinstance(r, dict) for r in rows):
+                raise ValueError(f"expected objects in {key}")
+            batch.setdefault(key, []).extend(rows)
+        elif key == "amulets" and isinstance(rows, dict):
+            for section, entries in rows.items():
+                if section not in {"tiers", "slot_pools", "skill_pools"} or not isinstance(entries, list) or not all(isinstance(r, dict) for r in entries):
+                    raise ValueError(f"invalid amulet section {section}")
+                batch.setdefault(key, {}).setdefault(section, []).extend(entries)
+        elif key in ("effect_presets", "trait_presets") and isinstance(rows, dict):
+            existing = batch.setdefault(key, {})
+            if existing.keys() & rows.keys():
+                raise ValueError(f"duplicate {key}")
+            existing.update(rows)
+        else:
+            raise ValueError(f"unknown or malformed registration: {key}")
+
+
+def directory(folder):
+    if not folder.is_dir() or folder.is_symlink() or folder.absolute() != folder.resolve():
+        raise ValueError(f"not a regular input directory: {folder}")
+    return folder.resolve()
+
+
+def tool(folder, name):
+    exe = folder / (name + (".exe" if os.name == "nt" else ""))
+    if not exe.is_file() or exe.is_symlink() or exe.resolve() != exe or not os.access(exe, os.X_OK):
+        raise ValueError(f"missing or invalid local converter: {exe}")
+    return exe
+
+
+def hunter_motions(exe, dat, name):
+    data = subprocess.check_output([exe, dat, name])
+    bank = PORTS[name]["motion_bank"]
+    clips = []
+    groups = ["0", "2", "4"] + (["reload"] if name == "gunlance-extreme" else [])
+    expected = {rf"player\mot\{bank}\{group}" for group in groups}
+    for path, kind, _, _, unpack in members(data):
+        if path not in expected or kind != 0x76820D81:
+            raise ValueError(f"unexpected hunter motion: {path}")
+        expected.remove(path)
+        lmt = unpack()
+        magic, version, count = struct.unpack_from("<4sHH", lmt)
+        if (magic, version) != (b"LMT\0", 67) or not 0 < count <= 256:
+            raise ValueError(f"invalid hunter motion list: {path}")
+        slots = struct.unpack_from(f"<{count}I", lmt, 8)
+        if name == "long-sword-extreme" and path.endswith("\\4") and (count != 189 or not slots[51]):
+            raise ValueError("missing long sword instant slash")
+        if not any(slots) or any(off and not 8 + 4*count <= off <= len(lmt) - 64 for off in slots):
+            raise ValueError(f"invalid hunter motion slots: {path}")
+        clips.extend(equipment(lmt, slots, path.rsplit("\\", 1)[-1]))
+    if expected:
+        raise ValueError(f"missing hunter motions: {sorted(expected)}")
+    return data, clips
+
+
+def tables(folder):
+    """Read a nativeNX/table tree or a selected subset. Never load examples implicitly."""
+    folder = directory(folder)
+    batch = {}
+    for path in sorted(folder.rglob("*.json")):
+        if path.is_symlink() or path.resolve() != path or not path.is_file():
+            raise ValueError(f"not a regular table: {path}")
+        parts = path.relative_to(folder).parts
+        doc = load(path)
+        key = {"item": "items", "quest": "quests", "monster_reward": "rewards"}.get(parts[0])
+        if isinstance(doc, list) and key:
+            doc = {key: doc}
+        if not isinstance(doc, dict):
+            raise ValueError(f"expected a table object in {path}")
+        if "weapon" in doc:
+            if doc.keys() - {"weapon", "archive", "presets", "effect_presets", "trait_presets", "derivations", "equipments"}:
+                raise ValueError(f"unexpected weapon key in {path}")
+            doc.setdefault("equipments", [])
+            doc = {"weapons": [doc]}
+        elif parts[:2] == ("equipment", "armor") or "armor" in doc:
+            if "equipments" in doc and "armor" in doc:
+                raise ValueError(f"ambiguous armor in {path}")
+            rows = doc.pop("equipments") if "equipments" in doc else doc.pop("armor")
+            defaults = {key: doc.pop(key) for key in ("archive", "part") if key in doc}
+            doc["armor"] = [defaults | row for row in rows]
+        if "presets" in doc:
+            merge(batch, {"effect_presets": doc.pop("presets")})
+        merge(batch, doc)
+    for kind, field in (("items", "id"), ("quests", "quest_id"), ("maps", "id"), ("icons", "slot"),
+                        ("monsters", "id"), ("styles", "id")):
+        rows = batch.get(kind, [])
+        if len({r[field] for r in rows}) != len(rows):
+            raise ValueError(f"duplicate {kind}.{field}")
+    if not any(batch.values()):
+        raise ValueError("no registration rows")
+    return batch
+
+
+def drops(rows, items):
+    total = 0
+    for row in rows:
+        if set(row) != {"item", "quantity", "weight"} or any(type(v) is not int for v in row.values()):
+            raise ValueError(f"invalid drop: {row}")
+        item, qty, weight = row["item"], row["quantity"], row["weight"]
+        if not (1 <= item <= 2990 or item in items) or not 1 <= qty <= 99 or not 1 <= weight <= 100:
+            raise ValueError(f"unknown item or invalid drop: {row}")
+        total += weight
+        yield item, qty, weight
+    if total != 100:
+        raise ValueError(f"drop weights sum to {total}, expected 100")
+
+
+def gathering(points, items):
+    # monster-port/src/gathering.rs: PSB stores only loot, not model-dependent geometry.
+    if not {"body", "tail"}.intersection(points) or points.keys() - {"body", "tail", "shiny"}:
+        raise ValueError("invalid gathering points")
+    end = b"\xff\xff\0\0"
+    for bank in ("items", "low", "high", "items", "g"):
+        data = bytearray(b"\xff" * 26)
+        struct.pack_into("<I", data, 0, 0x14120103)
+        for slot, name in ((8, "tail"), (5, "body"), (14, "shiny")):
+            if name not in points:
+                continue
+            point = points[name]
+            if point.keys() - {"count", "items", "low", "high", "g"} or type(point["count"]) is not int or not 1 <= point["count"] <= (127 if slot == 14 else 255):
+                raise ValueError(f"invalid {name} carve point")
+            rows = point.get(bank, point["items"])
+            first = (len(data) - 26) // 4
+            if first + len(rows) >= 80:
+                raise ValueError(f"{bank} exceeds 80 PSB records")
+            data[slot] = first
+            for item, qty, weight in drops(rows, items):
+                data.extend(struct.pack("<BBH", weight, qty, item))
+            data.extend(end)
+        data[4] = (len(data) - 26) // 4
+        yield bytes(data) + end * (80 - data[4])
+
+
+def monster(folder, batch, files, profile, mh4u_quests, gu_native, destination):
+    roster = actors(folder / "port.toml")
+    frontier = profile["converter"] == "mhfz-monster-port"
+    namespace = "frontier" if frontier else "mh4u"
+    material_ids = range(20000, 40000) if frontier else range(40000, 43000)
+    quest_ids = range(11000000, 12000000) if frontier else range(14000000, 14100000)
+    materials = folder / "materials.json"
+    if materials.exists():
+        merge(batch, load(materials))
+    items = {r["id"] for r in batch.get("items", [])}
+    if len(items) != len(batch.get("items", [])) or any(type(i) is not int or i not in material_ids for i in items):
+        raise ValueError(f"invalid material IDs: {folder}")
+    rewards = folder / "rewards.json"
+    if rewards.exists():
+        reward_manifest(rewards.read_bytes(), {a.species for a in roster}, items)
+        merge(batch, load(rewards))
+    entities = profile["actors"] = {}
+    for actor in roster:
+        key = "gathering.json" if actor.role == "body" else f"gathering.{actor.role}.json"
+        points = load(folder / key)
+        source = actor.profile["source"]
+        icon = (10000 if frontier else 14000) + int(source[2:5])
+        entities[actor.role] = dict(source=source, species=actor.species, tag=actor.tag,
+                                    icon_texture=dict(code=icon, path=fr"GUI\{namespace}\species\{actor.tag}"),
+                                    counts={k: v["count"] for k, v in points.items()})
+        for bank, data in enumerate(gathering(points, items)):
+            files[f"enemy/hagi/hagi_s{bank}_{actor.tag}.psb"] = data
+    config = load(folder / "quest.json")
+    if set(config) != {"quests", "main_rewards"} or not config["quests"]:
+        raise ValueError(f"invalid quest definition: {folder}")
+    if folder.name == "em090-dalamadur" and mh4u_quests is not None:
+        prepare_quests(config, mh4u_quests)
+    roles = {a.role: a for a in roster}
+    parties = profile.get("parties", [list(roles)])
+    if sorted(r for party in parties for r in party) != sorted(roles):
+        raise ValueError("encounters must partition the configured roles")
+    teams = {tuple(roles[r].species for r in party): [roles[r] for r in party] for party in parties}
+    groups = {key: [] for key in teams}
+    encounters = profile["encounters"] = {}
+    map_id = profile["map"]
+    for quest in config["quests"]:
+        number = quest["quest_id"]
+        required = quest["required_species"]
+        kinds = tuple(required) if isinstance(required, list) else (required,)
+        template = quest["unlock"]["quest_id"]
+        if (type(number) is not int or number not in quest_ids or number in encounters or kinds not in teams
+                or quest.get("required_map") != (map_id if map_id >= 28 else None)
+                or quest["icons"] != [entities[teams[kinds][0].role]["icon_texture"]["code"]]
+                or quest["unlock"]["kind"] != "mirror" or template not in DIFFICULTY):
+            raise ValueError(f"inconsistent quest: {number}")
+        batch.setdefault("quests", []).append({k: v for k, v in quest.items() if k not in QUEST_ASSETS})
+        encounter = encounters[number] = dict(template=template, actors=[a.tag for a in teams[kinds]])
+        if "source_quest" in quest:
+            encounter["source_quest"] = quest["source_quest"]
+            if mh4u_quests is None:
+                if gu_native:
+                    raise ValueError("--mh4u-quests or --mh4u-dat required for Dalamadur quest conversion")
+                continue  # Keep the source pointer instead of emitting a fabricated empty reward lane.
+        inc, hp = DIFFICULTY[template]
+        ranks = quest.get("stat_ranks")
+        hp = quest.get("hp_rank", hp)
+        objective = quest.get("objective", "slay")
+        if (objective not in OBJECTIVES or type(hp) is not int or not 0 <= hp <= 255
+                or ranks is not None and ("stat_increase" in quest or len(ranks) != 2
+                                         or any(type(r) is not int or not 0 <= r <= 255 for r in ranks))):
+            raise ValueError(f"invalid difficulty: {number}")
+        inc = None if ranks else quest.get("stat_increase", inc)
+        encounter.update(hp_rank=hp, stat_ranks=ranks, stat_increase=inc, objective=objective)
+        for field in ("titles", "payout", "break_slot", "second_condition"):
+            if field in quest:
+                encounter[field] = quest[field]
+        main = reward_table(quest.get("main_rewards", config["main_rewards"]), items)
+        files[f"quest/{number}/rem_7{number%100000:05d}.rem"] = main
+        second = supplies = payout = None
+        if "second_rewards" in quest:
+            second = reward_table(quest["second_rewards"], items, lane=quest.get("second_condition", 2))
+            files[f"quest/{number}/rem_8{number%100000:05d}.rem"] = second
+        if "supplies" in quest:
+            supplies = quest["supplies"]
+            files[f"quest/{number}/supp_{number}.sup"] = supplies.slots
+            encounter["supply_triggers"] = list(supplies.triggers)
+        if "payout" in quest:
+            payout = Payout(**quest["payout"])
+        groups[kinds].append(ArenaQuest(template, number, inc, hp, main, quest.get("titles"), objective,
+                                        ranks, second, quest.get("break_slot"), payout, supplies))
+    if gu_native:
+        for key, quests in groups.items():
+            primary, *extra = teams[key]
+            build_arena_quests(gu_native, destination, quests, primary.species, primary.tag, map_id,
+                               profile["spawn"], profile["titles"], client=profile["client"],
+                               additional=extra, fixed_size_percent=profile.get("fixed_size_percent"))
+    for p in [folder / "port.toml", folder / "quest.json", *folder.glob("gathering*.json")]:
+        files[p.name] = p.read_bytes()
+
+
+def registration(name, mh4u_quests=None, gu_native=None, destination=None, *,
+                 sheet=None, frontier_dat=None, data_only=False, frontier_media=None, frontier_motions=None,
+                 frontier_effects=None, plugins=None):
+    info = dict(PORTS[name])
+    folder = PLUGINS / name
+    batch, files = {"ports": [name]}, {}
+    if name.startswith("em"):
+        monster(folder, batch, files, info, mh4u_quests, gu_native, destination)
+    if "icon" in info:
+        weapon = load(folder / "equipment.json")
+        if weapon["weapon"] != info["style"]:
+            raise ValueError(f"mismatched weapon class: {name}")
+        batch["weapons"] = [weapon]
+    if "relics" in info:
+        batch["weapons"] = [load(folder / "weapon" / f"w{kind:02}.json") for kind in (0, 1, 11)]
+        if sum(len(c["equipments"]) for c in batch["weapons"]) != len(info["relics"]):
+            raise ValueError("relic source/model count mismatch")
+    if sheet or frontier_dat:
+        convert_art(info, destination, sheet, frontier_dat, data_only)
+    if frontier_media:
+        raw = subprocess.check_output([frontier_media, frontier_dat, name])
+        info["media"] = unpack_media(raw, info, destination, files)
+    if "motion_bank" in info:
+        clips = []
+        if frontier_motions:
+            files["motions.arc"], clips = hunter_motions(frontier_motions, frontier_dat, name)
+            files["native-only/equipment.json"] = json.dumps(clips, indent=2).encode()
+        if frontier_effects:
+            program = None
+            if plugins and not (frontier_dat / "mhfdat.bin").exists():
+                suffix = "." + WEAPONS[info["motion_bank"]][2].decode().lower()
+                source, = [f for f in info.get("build", info.get("romfs", [])) if f.endswith(suffix)]
+                program = (source, convert_input(plugins / name / "target/assets" / source, "romfs" in info))
+            destination.parent.mkdir(exist_ok=True, parents=True)
+            info["effects"] = build_effects(frontier_effects, frontier_dat, gu_native, info["motion_bank"],
+                                            files, clips, destination.parent, program)
+    files["profile.json"] = json.dumps(info, ensure_ascii=False, indent=2).encode()
+    return batch, files
+
+
+def check_species(src, name):
+    # Match the constants generated by monster-port::resources, not a filename alone.
+    frontier = PORTS[name]["converter"] == "mhfz-monster-port"
+    expected = {"SPECIES" + ("" if frontier else "_" + a.role.upper()): (a.species & 255, a.species >> 8)
+                for a in actors(PLUGINS / name / "port.toml")}
+    entries = re.findall(r"(?m)^\s*pub const (SPECIES\w*):\s*mhgu_sdk::monster::MonsterKind\s*=\s*"
+                         r"mhgu_sdk::monster::MonsterKind::large\((\d+),\s*(\d+)\)\.unwrap\(\);", src)
+    if len(entries) != len(expected) or {k: (int(a), int(b)) for k, a, b in entries} != expected:
+        raise ValueError(f"bindings.rs species mismatch for {name}")
+
+
+def convert_input(path, runtime):
+    if (path.is_symlink() or not path.is_file() or path.resolve() != path
+            or not 0 < path.stat().st_size <= (1 if runtime else 32) * 1024**2):
+        raise ValueError("symlink, empty or oversized input")
+    data = path.read_bytes()
+    if path.suffix == ".rs":
+        # Only accept trusted converter output. This is Rust source, not a runtime script.
+        src = data.decode("utf-8").replace("//! Generated by", "// Generated by")
+        if path.name == "bindings.rs":
+            check_species(src, path.parents[2].name)
+        src = src.replace("crate::sweep::Blade", "crate::ports::tarnished::sweep::Blade")
+        src = src.replace("mhgu_sdk::", "gu_bindings::").replace("mhfz_sdk::", "crate::ports::frontier::")
+        if not src.strip():
+            raise ValueError("empty Rust bindings")
+        data = src.encode()
+    if path.suffix.startswith(".f") and not path.suffix.endswith("se"):
+        expected = path.suffix[1:].upper().encode()
+        version = {b"FSAA": 5, b"FMSA": 8}.get(expected, 3)
+        states = STATE_COUNTS[expected]
+        if not data.startswith(struct.pack("<4sHH", expected, version, states)) or data[16+states*24:18+states*24] != b"HZ":
+            raise ValueError("wrong action table format/version")
+    return data
+
+
+def write_mod(base, name, batch, dependency):
+    base.mkdir(exist_ok=True, parents=True)
+    (base / "content.json").write_bytes(encode(batch))
+    ini = f"[mod]\nid = gu-{name}\nname = GU {name}\nversion = 1.0.0\nkind = lua\napi = 1\ngame = 1.4.0\nlua = main.lua\n"
+    if dependency:
+        ini += f"\n[dependencies]\ngu-{dependency} = >=1.0.0\n"
+    (base / "mod.ini").write_bytes(ini.encode())
+    (base / "main.lua").write_bytes(b'assert(rm.register_content(assert(rm.asset_read("content.json"))))\n')
+
+
+def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_quests=None, gu_native=None,
+           mh4u_dat=None, frontier_dat=None, mh4u_tools=None, frontier_motions=None, frontier_media=None,
+           frontier_effects=None):
+    if not names and not table_dir or table_dir and names:
+        raise ValueError("select ports or --tables, not both")
+    if names == ["all"]:
+        names = list(PORTS)
+    if len(set(names)) != len(names) or set(names) - PORTS.keys():
+        raise ValueError("unknown or duplicate port; see --list")
+    if output.exists() or output.is_symlink():
+        raise ValueError(f"output already exists: {output}")
+    if mh4u_tools:
+        if (data_only or plugins or not mh4u_dat or not gu_native or gu_native.name != "nativeNX"
+                or not names or set(names) - {"mh4u-maps", "em090-dalamadur"}):
+            raise ValueError("--mh4u-tools requires mh4u-maps or em090-dalamadur, --mh4u-dat and "
+                             "--gu-native .../nativeNX, without --data-only or --plugins")
+        mh4u_tools = directory(mh4u_tools)
+    if plugins:
+        plugins = directory(plugins)
+    if mh4u_quests:
+        if "em090-dalamadur" not in names:
+            raise ValueError("--mh4u-quests requires em090-dalamadur")
+        mh4u_quests = read_archive(mh4u_quests.absolute(), 128)
+    sheet = None
+    if mh4u_dat:
+        mh4u_dat = mh4u_dat.absolute()
+        if any("icon_tiles" in PORTS[name] for name in names):
+            sheet = icon_sheet(read_data(mh4u_dat, "core_common.arc"))
+        elif not mh4u_tools:
+            raise ValueError("--mh4u-dat requires a MH4G/MH4U monster port or --mh4u-tools")
+        if "em090-dalamadur" in names and mh4u_quests is None:
+            mh4u_quests = read_data(mh4u_dat, "quest01.arc")
+    weapons = {n for n in names if "motion_bank" in PORTS[n]}
+    if frontier_effects:
+        if not data_only or not frontier_dat or not gu_native or not weapons:
+            raise ValueError("--frontier-effects requires --data-only, --frontier-dat, --gu-native and a Frontier weapon port")
+        frontier_effects = tool(directory(frontier_effects), "frontier-effects")
+    if frontier_motions:
+        if not data_only or not frontier_dat or not weapons:
+            raise ValueError("--frontier-motions requires --data-only, --frontier-dat and a Frontier weapon port")
+        frontier_motions = tool(directory(frontier_motions), "frontier-motions")
+    media_ports = weapons | {n for n in names if PORTS[n].get("converter") == "mhfz-monster-port"}
+    if frontier_media:
+        if not data_only or not frontier_dat or not media_ports:
+            raise ValueError("--frontier-media requires --data-only, --frontier-dat and a Frontier weapon or monster port")
+        frontier_media = tool(directory(frontier_media), "frontier-media")
+    if frontier_dat:
+        if not frontier_motions and not frontier_media and not frontier_effects and not any(
+                "weapon_tile" in PORTS[n] or "map_txb_index" in PORTS[n]
+                or PORTS[n].get("converter") == "mhfz-monster-port" for n in names):
+            raise ValueError("--frontier-dat requires a Frontier icon or map port")
+        frontier_dat = directory(frontier_dat)
+        if (frontier_dat / "dat").is_dir() and not (frontier_dat / "mhf.bin").exists():
+            frontier_dat = directory(frontier_dat / "dat")
+    if gu_native:
+        if not mh4u_tools and not frontier_effects and not any(name.startswith("em") for name in names):
+            raise ValueError("--gu-native requires a monster port, --frontier-effects or --mh4u-tools")
+        gu_native = directory(gu_native)
+    deps = {name: MAPS.get(PORTS[name].get("map")) for name in names if name.startswith("em")}
+    names = list(dict.fromkeys([dep for dep in deps.values() if dep] + names))
+    manifests = [(slug, p) for slug, p in weapon_sources() if slug in names]
+    if manifests:
+        check_weapons(manifests, sources=weapon_sources())
+    missing, features = [], []
+    output.parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp).resolve() / "out"
+        for name in names or ["tables"]:
+            info = PORTS.get(name, {})
+            base = stage / "runtime_mods" / f"gu-{name}"
+            dest = (stage / "converter" / name if data_only else base) / "romfs/nativeNX"
+            batch, files = (tables(table_dir), {}) if table_dir else registration(
+                name, mh4u_quests, gu_native, dest, sheet=sheet, frontier_dat=frontier_dat, data_only=data_only,
+                frontier_media=frontier_media if name in media_ports else None,
+                frontier_motions=frontier_motions, frontier_effects=frontier_effects, plugins=plugins)
+            if data_only:
+                files["content.json"] = encode(batch)
+            else:
+                write_mod(base, name, batch, deps.get(name))
+                if mh4u_tools:
+                    plugins = stage.parent / "plugins"
+                    exe = tool(mh4u_tools, "mh4u-stage-port" if name == "mh4u-maps" else "dalamadur-assets")
+                    build_assets(exe, mh4u_dat, gu_native, PLUGINS / name, plugins / name, dest, files)
+                if "build" in info:
+                    features.append(name)
+                for file in info.get("build", info.get("romfs", [])):
+                    rel = Path(name) / "target/assets" / file
+                    if plugins is None:
+                        missing.append(str(rel))
+                        continue
+                    try:
+                        data = convert_input(plugins / rel, "romfs" in info)
+                    except (OSError, ValueError) as e:
+                        missing.append(f"{rel}: {e}")
+                        continue
+                    dest = (base / "romfs/nativeNX/relink" / name / file if "romfs" in info
+                            else stage / "plugins" / rel)
+                    dest.parent.mkdir(exist_ok=True, parents=True)
+                    dest.write_bytes(data)
+            for path, data in files.items():
+                dest = stage / "converter" / name / path
+                dest.parent.mkdir(exist_ok=True, parents=True)
+                dest.write_bytes(data)
+        if missing:
+            raise ValueError("missing or invalid converter inputs:\n" + "\n".join(missing))
+        stage.rename(output)
+    return features
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ports", nargs="*", help="port names or all")
+    parser.add_argument("--plugins", type=Path, help="trusted local mhgu-mods/plugins with target/assets")
+    parser.add_argument("--gu-native", type=Path, help="local GU 1.4.0 nativeNX templates for quests or weapon FX")
+    parser.add_argument("--mh4u-quests", type=Path, help="MH4G/MH4U quest01.arc for the three Dalamadur missions")
+    parser.add_argument("--mh4u-dat", type=Path, help="extracted MH4U/MH4G RomFS or plain MH4G CCI: quests and icons")
+    parser.add_argument("--mh4u-tools", type=Path, help="trusted local mh4u-stage-port and dalamadur-assets directory for MH4G")
+    parser.add_argument("--frontier-dat", type=Path, help="local Frontier PC client root or dat directory (Pillow for icons and map bounds)")
+    parser.add_argument("--frontier-motions", type=Path, help="trusted local frontier-motions directory (hunter-only, --data-only)")
+    parser.add_argument("--frontier-effects", type=Path, help="trusted frontier-effects directory (FX and timing, --data-only)")
+    parser.add_argument("--frontier-media", type=Path, help="trusted frontier-media directory (SFX and HUD, --data-only)")
+    parser.add_argument("--tables", type=Path, help="convert one nativeNX/table tree instead of named ports")
+    parser.add_argument("--out", type=Path, help="new output directory; never overwrite")
+    parser.add_argument("--data-only", action="store_true", help="emit converter data only, not installable mods")
+    parser.add_argument("--list", action="store_true")
+    args = parser.parse_args()
+    if args.list:
+        for name, info in PORTS.items():
+            print(name, info.get("converter", "builtin"), *info.get("build", info.get("romfs", [])))
+        return
+    if not args.out:
+        parser.error("--out is required")
+    try:
+        features = export(args.ports, args.out, args.plugins, args.data_only, args.tables, args.mh4u_quests,
+                          args.gu_native, args.mh4u_dat, args.frontier_dat, args.mh4u_tools, args.frontier_motions,
+                          args.frontier_media, args.frontier_effects)
+    except (KeyError, OSError, TypeError, ValueError, AttributeError, IndexError, StopIteration,
+            struct.error, zlib.error, subprocess.CalledProcessError) as e:
+        parser.error(str(e))
+    if features:
+        print(f'RELINK_GU_ASSETS={(args.out.resolve() / "plugins").as_posix()}')
+        print('GU_CARGO_FLAGS="--features ' + ','.join(features) + '"')
+    if not args.data_only and not args.mh4u_tools:
+        print("Provide matching local RomFS resources separately; do not load duplicate NRO or table rows.")
+
+
+if __name__ == "__main__":
+    main()

@@ -16,6 +16,7 @@ mod monster;
 mod monster_ailments;
 mod monster_native;
 mod monster_rewards;
+mod ports;
 mod quest;
 mod registry;
 mod save;
@@ -72,7 +73,7 @@ fn compatibility() -> bool {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn gu_compat(commit: u32) -> u32 {
-    if !unsafe { gu_bindings::service::legacy_services(commit != 0) } {
+    if !unsafe { gu_bindings::service::legacy_services(commit != 0, ports::OPTIONAL_SERVICES) } {
         return 1;
     }
     if commit == 0 {
@@ -91,5 +92,9 @@ unsafe extern "C" fn gu_compat(commit: u32) -> u32 {
 #[cfg(feature = "replay")]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn gu_test_get(name: *const core::ffi::c_char, magic: u32) -> usize {
-    gu_bindings::service::address(unsafe { core::ffi::CStr::from_ptr(name) }, magic).unwrap_or(0)
+    let name = unsafe { core::ffi::CStr::from_ptr(name) };
+    if name == c"relink::PortCheck" && magic == u32::from_le_bytes(*b"PRT1") {
+        return ports::replay_check();
+    }
+    gu_bindings::service::address(name, magic).unwrap_or(0)
 }

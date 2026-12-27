@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
+#include <cmath>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -1834,6 +1835,28 @@ static int rm_ui_select_draw(const char *l, const char *opts, int idx) {
     return idx;
 }
 
+static uint32_t gu_damage_draw(unsigned op, const void *data, unsigned count, uint32_t value, float width) {
+    if (op == 1) {
+        bool on = value != 0;
+        ImGui::Checkbox(static_cast<const char *>(data), &on);
+        return on;
+    }
+    if (op == 2) {
+        int size = (int)value;
+        ImGui::SliderInt(static_cast<const char *>(data), &size, 75, 150, "%d", ImGuiSliderFlags_AlwaysClamp);
+        return size;
+    }
+    ImVec2 points[22];
+    if (count > 22) return 0;
+    memcpy(points, data, count * sizeof *points);
+    for (unsigned i = 0; i < count; ++i)
+        if (!std::isfinite(points[i].x) || !std::isfinite(points[i].y)) return 0;
+    auto *list = ImGui::GetBackgroundDrawList();
+    if (op == 5) list->AddConcavePolyFilled(points, count, value);
+    else if (width > 0 && width < 128) list->AddPolyline(points, count, value, width, op == 4 ? ImDrawFlags_Closed : ImDrawFlags_None);
+    return 1;
+}
+
 void overlay_frame(void *cpu) {
     if (!g_ready) return;
     std::lock_guard<std::mutex> frame(g_frame_lock);
@@ -1859,7 +1882,7 @@ void overlay_frame(void *cpu) {
         e.kind = Ev::CLEAR;
         queue(e);
     }
-    bool open = g_open, free_render = forge_plugins_have(FORGE_IMGUI_FREE_RENDER);
+    bool open = g_open, free_render = forge_plugins_have(FORGE_IMGUI_FREE_RENDER) || gu_hud_enabled();
     uint64_t now = SDL_GetTicksNS();
     bool notice = notice_due(now) && !g_notice_hold;
     char line[256];
@@ -1966,13 +1989,23 @@ void overlay_frame(void *cpu) {
                 int n = forge_plugin_titles(names, 16);
                 for (int i = 0; i < n; i++) ImGui::BulletText("%s", names[i]);
             }
-            if (ImGui::CollapsingHeader("Plugin UI")) forge_imgui_run(cpu, FORGE_IMGUI_RENDER);
+            if (ImGui::CollapsingHeader("Plugin UI")) {
+                if (gu_hud_enabled() && ImGui::TreeNode("MHGU Utilities")) {
+                    gu_hud_frame(cpu, gu_damage_draw, 1, 0, 0, 0);
+                    ImGui::TreePop();
+                }
+                forge_imgui_run(cpu, FORGE_IMGUI_RENDER);
+            }
         }
         ImGui::End();
         if (k != 1) forge_scale_end(normal);
         if (!keep) set_open(false);
     }
     forge_imgui_run(cpu, FORGE_IMGUI_FREE_RENDER);
+    if (gu_hud_enabled()) {
+        const auto &hud_io = ImGui::GetIO();
+        gu_hud_frame(cpu, gu_damage_draw, 0, hud_io.DisplaySize.x, hud_io.DisplaySize.y, hud_io.DeltaTime);
+    }
 #ifdef MHGU_OHOS
 #endif
     // Hide the on-screen controls while a hardware controller is being used (ohos_gamepad.c's 8 s idle window):
