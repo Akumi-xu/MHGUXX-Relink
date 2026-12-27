@@ -218,6 +218,7 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 
 - 武器、风格、道具、防具、狩技、怪物、奖励、任务、地图、图标、装备交易、护石及效果预设见[注册协议](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)。同一示例的三种实现使用相同 ID，只启用其中一个。
 - `resources` 预加载资源，`monsters[].behavior` 和 `bgm` 指定怪物行为与战斗音乐。资源须由作者提供。`monsters[].ailments` 可直接配置异常规则。
+- Lua、WASM 与原生 V2 回调均可选用 [`controller.observations`](../../docs/RUNTIME-MODS-MONSTERS.md#可选的-v2-时间轴关节与听者) 读取时间轴、额外关节、本地听者和镜头，并按需计算触发时机和声音方位。原有回调和交换区大小保持不变。
 - [逐帧决策、动态采集、站立平台与搬运](../../docs/RUNTIME-MODS-MONSTERS.md)：为对应的怪物设 `controller.callback=true`，用 `mhgu.native_rows(rows, think)` 或 `rm.register_monsters_v2`、`rm_register_monsters_v2`、`rm_native_register_monsters_v2` 替代普通入口。WASM 需导出 `rmod_monster_think_v2` 并保留一个静态交换区。`carry` 让单人猎人按 A 拾取或放下模组绘制的场景物件，不是平台搬运猎人。
 - 独立音效可直接调用 `rm.pcm_v1`、`rm_pcm_v1` 或 `rm_native_pcm_v1`，不要求注册怪物。初始化时复制采样页，激活后才可播放。
 - [RM 内容目录和实例](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)使用 `rm.content_*` / `rm.instance_*`、`rm_catalog_v1` 或 `rm_native_catalog_v1`。这些 ID 不替你占用 GU 表里的行。
