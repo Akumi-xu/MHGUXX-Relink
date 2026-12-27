@@ -224,10 +224,11 @@ def _handoffs(bank):
         for clip, frame, old, new in cuts:
             yield dict(clip=clip, frame=frame, from_joint=old, to_joint=new, hold_sample=frame-1,
                        source='verify_swing_frames.py', clock='pose')
-        # The controller also addresses 1441, absent from the checked PC hunter LMT.
-        for clip, frame, old, new in [(1441,22,2,8), (1018,21,2,8), (1018,340,8,2)]:
-            yield dict(clip=clip, frame=frame, from_joint=old, to_joint=new, source='motion.rs::socket',
-                       clock='socket' if clip == 1018 else 'pose')
+        # socket() is known even when either archive has a null slot. Never substitute w12:1441.
+        yield dict(clip=1441, frame=22, from_joint=2, to_joint=8, requires='blend <= 0',
+                   hunter_groups=[4,5], weapon_group=4, slot=41, source='motion.rs::socket', clock='pose')
+        for frame, old, new in [(21,2,8), (340,8,2)]:
+            yield dict(clip=1018, frame=frame, from_joint=old, to_joint=new, source='motion.rs::socket', clock='socket')
     elif bank == 'frontier_tf':
         # tonfa/motion.rs::on_back evaluates each hand separately, including during sharpening.
         for clip, primary, offhand, back in [(1002,10,10,False), (1003,38,66,True), (1009,66,56,True),
@@ -436,6 +437,65 @@ def triggers(bank, path, count, selectors, full=False):
     for probe in probes:
         probe.setdefault('source', source.get(bank, 'verify_port.py'))
     return dict(controller=events, gates=gates, scene=scene, handoffs=list(_handoffs(bank)), observations=probes)
+
+
+def part_clocks(parts):
+    if parts['source'] != 'w13w.mot' or parts['tracks'] != 11 or not parts['clips']:
+        raise ValueError('invalid magnet spike part tracks')
+    lengths = {}
+    sizes = {0:85, 1:70, 2:25, 4:100}
+    for row in parts['clips']:
+        group, slot = row['group'], row['slot']
+        if (not 0 <= slot < sizes.get(group, 0) or (group, slot) in lengths
+                or not 0 < row['frames'] <= 4096 or not -1 <= row['loop'] < row['frames']):
+            raise ValueError('invalid w13w slot')
+        lengths[group, slot] = row['frames']
+    return lengths
+
+
+def resolve_clocks(timing, bank, body, parts=None):
+    events = timing['controller']
+    if bank == 'frontier_sa' and 1498 in body:
+        # crossed_frame is half-open and only restarts on a real wrap. No carry from 1498.
+        lead = body[1498]
+        for i, e in enumerate(events):
+            if (e.get('clip') == 1498 and e['kind'] == 'charged_swing' and e['frame'] == 54
+                    and lead['loop'] == -1 and e['frame'] >= lead['frames']):
+                timing['unreachable'] = [dict(events.pop(i), reason='non_looping_lead', frames=lead['frames'])]
+                break
+    if bank != 'frontier_ms':
+        return
+    if parts:
+        for cut in timing['handoffs']:
+            key = divmod(cut['clip']-1000, 100)
+            cut['weapon_frames'] = parts.get(key)
+            cut['missing_weapon_clip'] = key not in parts
+            if key in parts and cut['frame'] >= parts[key]:
+                raise ValueError('magnet spike handoff outside weapon motion')
+    if not body:
+        return
+    # Playback.next is an event index, not elapsed frames. Use the target row's offset;
+    # the two wrists at frame 30 have the same kind but different selectors.
+    def indices(clip, state):
+        return [i for i, e in enumerate(events) if e.get('shared_cursor') and e['clip']==clip and state in e['states']]
+
+    for state, opener, target, last, start in [(61,1069,1472,28,34), (62,1414,1472,10,10),
+                                              (71,1079,1460,28,34), (72,1415,1460,10,10)]:
+        if body.get(opener, {}).get('frames') != last+1 or body.get(target, {}).get('frames', 0) <= max(30,start):
+            continue
+        if 'actions' in timing:
+            steps = next((a['steps'] for a in timing['actions'] if a['state']==state), [])
+            if len(steps)<2 or (steps[0]['clip'], steps[1]['clip'], steps[1]['start']) != (opener, target, start):
+                continue
+        src, dst = indices(opener, state), indices(target, state)
+        for rows in (src, dst):
+            if [(events[i]['frame'], events[i]['kind'], events[i].get('selector')) for i in rows] != [
+                    (10,'Part',5), (10,'Mark',7), (24,'Line',None), (30,'Part',1), (30,'Part',2)]:
+                raise ValueError('inconsistent magnet spike shared cursor')
+        for cursor, (i,j) in enumerate(zip(src, dst)):
+            if events[i]['frame'] > last:
+                events[i]['continuation'] = dict(state=state, clip=target, last=last, entry=start, cursor=cursor,
+                    controller_index=j, first_unblended_frame=max(start, events[j]['frame']), source='verify_peer.py')
 
 
 def equipment(lmt, slots, group):

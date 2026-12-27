@@ -12,10 +12,18 @@ OBJECTIVES = {"hunt": (0, 1), "slay": (1, 1), "capture": (2, 2)}
 EXT, LINK, MESSAGE = 0x1BBFD18E, 0x00E0BB1C, 0x242BB29A
 
 
-def read_archive(path, limit=16):
+def read_archive(path, limit=16, *, header=False):
     if path.is_symlink() or path.resolve() != path or not path.is_file() or path.stat().st_size > limit * 1024**2:
         raise ValueError(f"invalid or oversized local archive: {path}")
+    if header:
+        with path.open('rb') as stream:
+            return stream.read(4)
     return path.read_bytes()
+
+
+def has_parameters(dat):
+    path = dat / 'mhfdat.bin'
+    return (path.exists() or path.is_symlink()) and read_archive(path, 64, header=True) != b'ecd\x1a'
 
 
 def members(raw, *, expected_version=17):

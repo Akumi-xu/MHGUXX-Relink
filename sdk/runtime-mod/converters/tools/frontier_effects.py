@@ -6,8 +6,8 @@ import struct
 import subprocess
 import tempfile
 
-from .frontier_quest import members, read_archive
-from .frontier_timing import table_clocks, triggers
+from .frontier_quest import has_parameters, members, read_archive
+from .frontier_timing import resolve_clocks, table_clocks, triggers
 
 TEX, MRL, MOD, EFL, PEL = 0x241F5DEB, 0x2749C8A8, 0x58A15856, 0x6D5AE854, 0x5A525C16
 
@@ -61,9 +61,9 @@ def geometry(raw, bank, layers):
     return dict(layers=layers, meshes=len(meshes), textures=len(textures))
 
 
-def build_effects(exe, dat, gu, bank, files, clips, staging, program=None):
+def build_effects(exe, dat, gu, bank, files, clips, staging, program=None, weapon_frames=None):
     table = dat / 'mhfdat.bin'
-    full = table.exists() or table.is_symlink()
+    full = has_parameters(dat)
     clocks = {}
     if full:
         clocks = table_clocks(read_archive(table, 64), bank)
@@ -124,17 +124,18 @@ def build_effects(exe, dat, gu, bank, files, clips, staging, program=None):
             raise ValueError('empty Frontier motion FX')
     outside = 0
     missing_clips = set()
-    lengths = {c['clip']: c['frames'] for c in clips if 'clip' in c and not c['female_override']}
+    body = {c['clip']: c for c in clips if 'clip' in c and not c['female_override']}
+    resolve_clocks(timing, bank, body, weapon_frames)
     for event in timing['controller'] + timing['observations'] + timing['gates'] + timing['scene'] + timing['handoffs']:
         indices = [event.get(k) for k in ('route', 'delayed_route', 'flash_route')]
         if any(not 0 <= i < len(routes) for i in indices + event.get('routes', []) if i is not None):
             raise ValueError('trigger references missing FX route')
-        if not lengths or 'clip' not in event:
+        if not body or 'clip' not in event:
             continue
-        if event['clip'] not in lengths:
+        if event['clip'] not in body:
             event['missing_clip'] = True
             missing_clips.add(event['clip'])
-        elif event['frame'] >= lengths[event['clip']]:
+        elif event['frame'] >= body[event['clip']]['frames'] and 'continuation' not in event:
             event['outside_clip'] = True
             outside += 1
     if not full:
@@ -149,4 +150,5 @@ def build_effects(exe, dat, gu, bank, files, clips, staging, program=None):
                 source_fx=len(clocks.get('source_fx', [])), sound=len(clocks.get('sound', [])),
                 controller=len(timing['controller']), gates=len(timing['gates']), scene=len(timing['scene']),
                 observations=len(timing['observations']), handoffs=len(timing['handoffs']),
+                continued=sum('continuation' in e for e in timing['controller']), unreachable=len(timing.get('unreachable', [])),
                 missing_clips=sorted(missing_clips) if clips else None, outside_clip=outside if clips else None)

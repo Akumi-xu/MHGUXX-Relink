@@ -369,7 +369,9 @@ RoomPassword =       ; optional: a password for the room
 
 **没有 Vita 也能转换的内容**：用自备的 4G 明文 CCI 或 RomFS、GU 1.4.0 `romfs/nativeNX` 和[离线工具](sdk/runtime-mod/converters/build_port_tools.py)，可生成千剑山、蛇王龙和蛇帝龙的两个关联包，含场景、头尾实体、任务和声音。蛇王龙包需用生成的绑定启用 `em090-dalamadur` 重新编译；ARM 回放不等于实机战斗。
 
-**边境 PC 动作与时序**：从客户端根目录或 `dat` 可导出 8 类武器的猎人动作、装备挂点、部分图标和古迹小地图边界。`--frontier-media` 转换 8 类武器和 4 种怪物的音库、部分 HUD、震动和音效事件。`--frontier-effects` 配合 GU 模板转换武器特效，并在各包的 `native-only/effects/triggers.json` 分开记录动作触发、输入窗口、场景延迟和换手时点。即使缺少 `mhfdat.bin`，仍可查控制器和上游回放中的已知时序。**这些是离线中间数据，不是完整武器或怪物包**，不能用回放观察值代替原始动作和判定表。见 [SDK 的导入步骤](sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据)。
+**边境 PC 动作与时序**：`--frontier-motions` 导出 8 类武器的猎人动作、装备挂点和磁斩锤独立部件曲线。配合 `--frontier-effects` 可查输入窗口、换手时点和磁吸跨片段事件。`--frontier-media` 转换武器、怪物音库及部分 HUD、震动和音效事件。另支持部分图标和古迹小地图边界。
+
+**边境怪物动作**：`--frontier-monsters` 从本地明文 PAC 导出骨架、LMT 和粒子触发时序。普通 PC 客户端实测 25 组、854 个片段，HY5 覆盖前者，共 35 组、1,709 个片段。四个已注册怪物另有 639 条控制器标记和 99 组动作序列；它们的源 PAC 均为 ECD，未用其他怪物的动作替代。**这是离线转换，不是可直接安装的完整怪物包。** 见 [SDK 的导入步骤及缺件说明](sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据)。
 
 Lua 作者也可用 [SDK](sdk/runtime-mod/README.md) 的 `mhgu.*` 声明内容。F1 → 模组 → 运行时模组可查看依赖、加载顺序、设置与冲突。
 在「重启后加载顺序」中拖动模组或选择「上移」「下移」，按「保存」将顺序写入 `runtime_mods/enabled.txt`。重启时仍会遵守依赖和模组清单中的排序规则。「当前加载顺序」显示本次启动的实际结果。`rmod_list.py` 可离线检查。项目不附带 Eden Browser、Anime Toon 等外部模组。
