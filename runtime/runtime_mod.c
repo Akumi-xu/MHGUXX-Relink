@@ -3878,6 +3878,9 @@ typedef struct {
     const RmMonsterViewV2 *view;
     const RmMonsterObservationV1 *data;
     RmMonsterActions *actions;
+    const RmMonsterTerrain *terrain;
+    uint32_t trace_budget;
+    bool tracing;
     bool committed;
 } RmMonsterScope;
 static __thread RmMonsterScope monster_scope;
@@ -3928,6 +3931,8 @@ static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterA
     uint32_t flags = cmd->data.attack.flags;
     uint32_t allowed = RM_ACTION_OVERRIDE;
     if (kind == RM_ACTION_LAUNCH) allowed |= RM_ACTION_PIERCE | RM_ACTION_IGNORE_TERRAIN;
+    if (kind == RM_ACTION_ATTACK) allowed |= RM_ACTION_CLIP_TERRAIN;
+    if (kind != RM_ACTION_RESHAPE) allowed |= RM_ACTION_GROUP_MASK | RM_ACTION_PRIORITY_MASK;
     float frames = cmd->data.attack.frames, radius = cmd->data.attack.radius;
     if ((flags & ~allowed) || cmd->data.attack.row > UINT16_MAX ||
         (flags & RM_ACTION_OVERRIDE && (cmd->data.attack.power > UINT16_MAX || cmd->data.attack.reaction > UINT8_MAX)) ||
@@ -3986,8 +3991,41 @@ int rm_script_monster_action_state(const RmMod *mod, uint32_t slot, RmMonsterAct
     return monster_action_state(script_actions(mod), slot, out);
 }
 
+static int monster_trace(RmMonsterActions *actions, const RmMonsterTraceV1 *q, RmMonsterTraceResultV1 *out) {
+    RmMonsterScope *s = &monster_scope;
+    if (!actions || s->tracing || !s->terrain || !s->terrain->query || !q || !out ||
+        q->size != sizeof *q || q->version != 1 || out->size != sizeof *out || out->version != 1 ||
+        !(q->radius >= 0 && q->radius <= 2048) ||
+        !monster_vector(q->start, 3, -1000000, 1000000) || !monster_vector(q->end, 3, -1000000, 1000000))
+        return -1;
+    bool stationary = q->start[0] == q->end[0] && q->start[1] == q->end[1] && q->start[2] == q->end[2];
+    if (stationary && !q->radius) return -1;
+    uint32_t cost = q->radius && !stationary ? 4 : 1;
+    if (s->trace_budget < cost) return -1;
+    s->trace_budget -= cost;
+    RmMonsterTraceV1 copy = *q;
+    if (!copy.layers) copy.layers = RM_TRACE_DEFAULT_LAYERS;
+    RmMonsterTraceResultV1 result = {.size = sizeof result, .version = 1};
+    s->tracing = true;
+    int rc = s->terrain->query(s->terrain->ctx, s->view->base.area, &copy, &result);
+    s->tracing = false;
+    if (rc || result.size != sizeof result || result.version != 1) return -1;
+    *out = result;
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_monster_trace_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
+                                                const RmMonsterTraceV1 *q, RmMonsterTraceResultV1 *out) {
+    return monster_trace(native_actions(api, view), q, out);
+}
+
+int rm_script_monster_trace(const RmMod *mod, const RmMonsterTraceV1 *q, RmMonsterTraceResultV1 *out) {
+    return monster_trace(script_actions(mod), q, out);
+}
+
 uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
-                            const RmMonsterObservationV1 *obs, RmMonsterActions *actions) {
+                            const RmMonsterObservationV1 *obs, RmMonsterActions *actions,
+                            const RmMonsterTerrain *terrain) {
     if (actions) actions->count = UINT32_MAX;
     if (!view || !owner || owner > (uint32_t)H->nmods || !view->base.instance || (!obs && !actions) ||
         (obs && (obs->size != sizeof *obs || obs->version != 1 || obs->joint_count > RM_OBS_EXTRA_JOINTS ||
@@ -3996,7 +4034,8 @@ uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonst
         return RM_MONSTER_DEFAULT;
     if (actions) actions->count = 0;
     RmMonsterScope previous = monster_scope;
-    monster_scope = (RmMonsterScope){H->mods[owner - 1], view, obs, actions, false};
+    monster_scope = (RmMonsterScope){.owner = H->mods[owner - 1], .view = view, .data = obs, .actions = actions,
+                                     .terrain = terrain, .trace_budget = RM_TRACE_BUDGET};
     uint32_t next = rm_monster_think(owner, view, out);
     if (actions && !monster_scope.committed) actions->count = UINT32_MAX;
     monster_scope = previous;
@@ -4005,7 +4044,7 @@ uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonst
 
 uint32_t rm_monster_observed(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
                              const RmMonsterObservationV1 *obs) {
-    return rm_monster_actions(owner, view, out, obs, NULL);
+    return rm_monster_actions(owner, view, out, obs, NULL, NULL);
 }
 
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {

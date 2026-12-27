@@ -88,8 +88,15 @@ typedef struct {
     uint32_t count;
     RmMonsterActionV1 commands[RM_ACTION_LIMIT];
 } RmMonsterActions;
+// Host-only bridge. No function pointer is carried in the mod's packet.
+typedef struct {
+    int (*query)(void *ctx, uint32_t area, const RmMonsterTraceV1 *, RmMonsterTraceResultV1 *);
+    void *ctx;
+} RmMonsterTerrain;
 uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
-                            const RmMonsterObservationV1 *obs, RmMonsterActions *actions);
+                            const RmMonsterObservationV1 *obs, RmMonsterActions *actions,
+                            const RmMonsterTerrain *terrain);
+int rm_script_monster_trace(const RmMod *mod, const RmMonsterTraceV1 *q, RmMonsterTraceResultV1 *out);
 int rm_script_monster_action(const RmMod *mod, const RmMonsterActionV1 *cmd);
 int rm_script_monster_action_state(const RmMod *mod, uint32_t slot, RmMonsterActionStateV1 *out);
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out);

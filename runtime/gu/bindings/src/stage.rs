@@ -95,11 +95,25 @@ mod runtime {
         layers: u32,
         mask: u32,
     ) -> Option<(TerrainHit, u8)> {
+        let (hit, object, _) = trace_surface(area, from, to, layers, mask)?;
+        Some((hit, object))
+    }
+
+    /// The native surface record contains the stage object and the contact
+    /// normal at +32 (1818C0). A surface without a usable normal returns zero.
+    pub fn trace_surface(
+        area: u8,
+        from: [f32; 3],
+        to: [f32; 3],
+        layers: u32,
+        mask: u32,
+    ) -> Option<(TerrainHit, u8, [f32; 3])> {
         #[repr(align(16))]
         struct Contact([u32; 12]);
         let mut surface = Contact([0; 12]);
         let hit = trace(area, from, to, layers, mask, Some(&mut surface.0))?;
-        Some((hit, surface.0[0].to_le_bytes()[3]))
+        let normal = core::array::from_fn(|i| f32::from_bits(surface.0[8 + i]));
+        Some((hit, surface.0[0].to_le_bytes()[3], normal))
     }
 
     fn trace(
@@ -383,3 +397,8 @@ mod runtime {
 
 #[cfg(all(target_arch = "arm", target_endian = "little"))]
 pub use runtime::*;
+
+#[cfg(all(target_arch = "arm", target_endian = "little"))]
+mod capsule;
+#[cfg(all(target_arch = "arm", target_endian = "little"))]
+pub use capsule::TerrainProbe;

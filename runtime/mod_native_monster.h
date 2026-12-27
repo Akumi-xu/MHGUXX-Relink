@@ -21,7 +21,10 @@ enum {
 enum {
     RM_ACTION_OVERRIDE = 1, // replace the live HDE power and reaction
     RM_ACTION_PIERCE = 2,  // keep flying after a receiver contact
-    RM_ACTION_IGNORE_TERRAIN = 4
+    RM_ACTION_IGNORE_TERRAIN = 4,
+    RM_ACTION_CLIP_TERRAIN = 8, // ATTACK: clip its center line on creation and each reshape
+    RM_ACTION_GROUP_SHIFT = 8, RM_ACTION_GROUP_MASK = 0xff00,
+    RM_ACTION_PRIORITY_SHIFT = 16, RM_ACTION_PRIORITY_MASK = 0xff0000
 };
 enum {
     RM_MATERIAL_COLOR = 1, RM_MATERIAL_LIGHT = 2,
@@ -50,6 +53,18 @@ typedef struct RmMonsterActionV1 {
     } data;
 } RmMonsterActionV1;
 
+// Opt in on LAUNCH or ATTACK. Zero group = independent GU hit history.
+// Same nonzero group within one move shares a GU serial per continuous attack.
+// Higher priorities are tested first for this actor. RESHAPE retains both.
+// Hosts before rm_native_monster_trace_v1 reject the new flag bits.
+static inline int rm_monster_hit_group(RmMonsterActionV1 *cmd, uint32_t group, uint32_t priority) {
+    if (!cmd || (cmd->kind != RM_ACTION_ATTACK && cmd->kind != RM_ACTION_LAUNCH) ||
+        group > 255 || priority > 255) return -1;
+    cmd->data.attack.flags = (cmd->data.attack.flags & ~(RM_ACTION_GROUP_MASK | RM_ACTION_PRIORITY_MASK)) |
+                             (group << RM_ACTION_GROUP_SHIFT) | (priority << RM_ACTION_PRIORITY_SHIFT);
+    return 0;
+}
+
 typedef struct RmMonsterActionStateV1 {
     uint32_t size, version, instance, kind, slot, status, contact; // 255 = no receiver
     float start[3], end[3], remaining;
@@ -62,6 +77,31 @@ typedef int (*RmNativeMonsterActionV1)(const struct RmHostApi *, const RmMonster
                                       const RmMonsterActionV1 *);
 typedef int (*RmNativeMonsterActionStateV1)(const struct RmHostApi *, const RmMonsterViewV2 *,
                                            uint32_t slot, RmMonsterActionStateV1 *);
+
+// Optional rm_native_monster_trace_v1. Synchronous, read-only, scoped to
+// controller.actions and the active area. Does not consume an attack slot.
+// radius=0: segment. Positive radius: sphere sweep, or overlap if start=end.
+// layers=0 selects the ordinary GU projectile layers. mask=0 is unfiltered.
+// Per callback: rays and overlaps cost 1 unit each, moving spheres cost 4.
+typedef struct RmMonsterTraceV1 {
+    uint32_t size, version, layers, mask;
+    float start[3], end[3], radius;
+} RmMonsterTraceV1;
+enum {
+    RM_TRACE_HIT = 1, RM_TRACE_INITIAL = 2, RM_TRACE_NORMAL = 4, RM_TRACE_SURFACE = 8,
+    RM_TRACE_DEFAULT_LAYERS = 2 | 16 | 32, RM_TRACE_BUDGET = 16
+};
+typedef struct RmMonsterTraceResultV1 {
+    uint32_t size, version, flags, kind, object;
+    float position[3]; // center on the requested path, or end on a miss
+    float point[3];    // terrain point, kind and object require RM_TRACE_SURFACE
+    float normal[3];   // unit vector when RM_TRACE_NORMAL is set
+    float distance, fraction;
+} RmMonsterTraceResultV1;
+// Initialize size and version=1 on both values. Returns 0 for hit or miss,
+// -1 on error (including budget exhaustion); the previous result is preserved.
+typedef int (*RmNativeMonsterTraceV1)(const struct RmHostApi *, const RmMonsterViewV2 *,
+                                     const RmMonsterTraceV1 *, RmMonsterTraceResultV1 *);
 
 // Optional rm_native_monster_observation_v1. During this mod's V2 think
 // callback pass the original api and view, plus a caller-owned output with

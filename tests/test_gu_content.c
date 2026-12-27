@@ -16,6 +16,7 @@
 #define RUN (MAIN_BASE + 0xb8692c)
 #define RANGE (MAIN_BASE + 0x6f3e04)
 #define THREAD (MAIN_BASE + 0x13effd4)
+#define STAGE_MANAGER (MAIN_BASE + 0x21270e0)
 Module g_modules[MAX_MODULES];
 const char *g_save_dir;
 uint8_t g_fnhook[HLE_BASE >> 5];
@@ -153,6 +154,28 @@ uint32_t loader_find_symbol(const char *name) {
     assert(!strcmp(name, "memalign") || !strcmp(name, "free"));
     return hle_register(name, !strcmp(name, "free") ? release : allocate);
 }
+// Supply one flat test surface to the real guest query entry. The filter,
+// result layout, projection, initial-overlap handling and nested CPU call
+// all run in the adapter, in both interpreter and JIT modes.
+static int filters, contacts;
+static void trace_floor(Cpu *c) {
+    assert(c->r[0] == LD32(STAGE_MANAGER) && c->r[3] == 3);
+    const float *to = G2H(c->r[1]), *from = G2H(c->r[2]);
+    uint32_t sp = c->r[13], surface = LD32(sp + 4);
+    assert(LD32(sp + 8) == RM_TRACE_DEFAULT_LAYERS && !LD32(sp + 12));
+    c->r[0] = 0;
+    if (from[1] <= 0 || to[1] > 0) return;
+    memcpy(G2H(LD32(sp)), (float[3]){0}, 12);
+    ST32(surface, 4u << 24);
+    memcpy(G2H(surface + 32), (float[3]){0, 1, 0}, 12);
+    c->r[0] = 16;
+}
+static void sweep_floor(Cpu *c) {
+    assert(filters == 1 && contacts == 1 && c->r[0] == LD32(STAGE_MANAGER));
+    float *to = G2H(c->r[1]), *sphere = G2H(c->r[3]);
+    c->r[0] = to[1] <= sphere[3];
+    if (c->r[0]) to[1] = sphere[3] + .1f;
+}
 void rt_dispatch(Cpu *c) {
     if (interp_owns(c->pc)) interp_run(c);
     else if (c->pc == hit_original) {
@@ -161,6 +184,16 @@ void rt_dispatch(Cpu *c) {
     }
     else if (c->pc == capture_original) c->r[0] = 1;
     else if (c->pc == THREAD) c->r[0] = 42;
+    else if (c->pc == MAIN_BASE + 0x1838fc) trace_floor(c);
+    else if (c->pc == MAIN_BASE + 0xc178c0) ++filters;
+    else if (c->pc == MAIN_BASE + 0xc17aa0) {
+        assert(filters == 1 && c->r[1] == RM_TRACE_DEFAULT_LAYERS && !c->r[2] && c->r[3] == (1 << 3));
+    }
+    else if (c->pc == MAIN_BASE + 0xc179e4) --filters;
+    else if (c->pc == MAIN_BASE + 0xc1c3b8) ++contacts;
+    else if (c->pc == MAIN_BASE + 0xc1bb28) --contacts;
+    else if (c->pc == MAIN_BASE + 0xc31ca8) sweep_floor(c);
+    else if (c->pc == MAIN_BASE + 0x183240) memcpy(G2H(c->r[0]), (float[4]){0,1,0,0}, 16);
     else if (c->pc == MAIN_BASE + 0x7cbdb4) {
         // Only an optional port conflicts. Detect it before staging any batch.
         if (collision && !strcmp(G2H(c->r[0]), "mhgu::DamageNumbersV1")) c->r[0] = 1;
@@ -215,7 +248,28 @@ uint32_t rm_monster_observed(uint32_t owner, const RmMonsterViewV2 *view, RmMons
     return rm_monster_think(owner, view, out);
 }
 uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
-                            const RmMonsterObservationV1 *obs, RmMonsterActions *batch) {
+                            const RmMonsterObservationV1 *obs, RmMonsterActions *batch,
+                            const RmMonsterTerrain *terrain) {
+    assert(terrain && terrain->query && terrain->ctx);
+    RmMonsterTraceV1 q = {.size = sizeof q, .version = 1, .layers = RM_TRACE_DEFAULT_LAYERS,
+                          .start = {0, 10, 0}, .end = {0, -10, 0}};
+    RmMonsterTraceResultV1 h = {0};
+    assert(terrain->query(terrain->ctx, 13, &q, &h) == -1 && !h.size);
+    assert(!LD32(STAGE_MANAGER));
+    assert(terrain->query(terrain->ctx, 3, &q, &h) == -1 && !h.size);
+    ST32(STAGE_MANAGER, HEAP_BASE);
+    assert(!terrain->query(terrain->ctx, 3, &q, &h));
+    assert(h.size == sizeof h && h.version == 1 && h.flags == (RM_TRACE_HIT | RM_TRACE_NORMAL | RM_TRACE_SURFACE));
+    assert(h.kind == 16 && h.object == 4 && h.normal[1] == 1 && h.fraction == .5f && h.distance == 10);
+    q.radius = 2;
+    assert(!terrain->query(terrain->ctx, 3, &q, &h));
+    assert(h.position[1] == 2 && h.point[1] == 0 && h.distance == 8 && h.fraction == .4f);
+    q.end[1] = 10;
+    assert(!terrain->query(terrain->ctx, 3, &q, &h) && !h.flags && h.fraction == 1 && h.position[1] == 10);
+    q.start[1] = 1;
+    assert(!terrain->query(terrain->ctx, 3, &q, &h) && (h.flags & RM_TRACE_INITIAL));
+    assert(h.position[1] == 1 && !h.distance && !h.fraction && !filters && !contacts);
+    ST32(STAGE_MANAGER, 0);
     assert(batch->slots[15].remaining == 123.5f && batch->count == UINT32_MAX);
     batch->commands[0] = (RmMonsterActionV1){.size = sizeof(RmMonsterActionV1), .version = 1,
         .kind = RM_ACTION_BONE, .slot = 254, .data.bone.scale = {1, 2, 3}};
@@ -261,6 +315,8 @@ static void monster_exchange(void) {
     batch.slots[15].remaining = 123.5f;
     batch.commands[1].kind = 99;
     probe.r[2] += 4 + sizeof batch;
+    probe.r[13] = STACK_BASE + 0x80000;
+    probe.r[14] = 1234;
     for (int enabled = 0; enabled < 3; ++enabled) {
         ST32(observed, enabled);
         memcpy(G2H(start), &batch, sizeof batch);
@@ -273,6 +329,7 @@ static void monster_exchange(void) {
             continue;
         }
         assert(probe.r[0] == (uint32_t)(126 + enabled) && result.count == 1);
+        assert(probe.r[1] == addr && probe.r[13] == STACK_BASE + 0x80000 && probe.r[14] == 1234);
         assert(result.commands[0].slot == 254 && result.commands[0].data.bone.scale[2] == 3);
         assert(result.commands[1].kind == 99 && !memcmp(result.slots, batch.slots, sizeof batch.slots));
     }

@@ -12,7 +12,9 @@ assert(rm.setting_bool{id='sound', default=true} and rm.setting_locale('sound','
 local panel = assert(rm.ui_panel('Creature', function() end))
 assert(rm.monster_observation_v1() == nil and rm.monster_cue_v1(0) == rm.CUE_NONE)
 assert(rm.monster_spatial_v1({1, 2, 3}) == nil)
-local shot = {kind=rm.ACTION_LAUNCH, slot=0, radius=6, frames=9, velocity={0,0,40}}
+local shot = {kind=rm.ACTION_LAUNCH, slot=0, radius=6, frames=9, velocity={0,0,40}, group=5, priority=9}
+local ray = {start={0,10,0}, ["end"]={0,-10,0}}
+assert(rm.monster_trace_v1(ray) == nil)
 assert(rm.monster_action_state_v1(3) == nil and not rm.monster_action_v1(shot))
 local monster = {id=3385, name='Lua', resource_template=57, ailments={allow_capture=false},
     controller={callback=true, initial=0, slain=1, platform={radius=55},
@@ -28,6 +30,13 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
     end
     local obs = rm.monster_observation_v1()
     if f.flags == rm.MONSTER_TARGET then
+        local hit = assert(rm.monster_trace_v1(ray))
+        assert(hit.hit and hit.flags == rm.TRACE_HIT + rm.TRACE_NORMAL + rm.TRACE_SURFACE)
+        assert(hit.object == 2 and hit.kind == 16 and hit.normal[2] == 1 and hit.fraction == .5)
+        assert(rm.monster_trace_v1{start={0,10,0}} == nil)
+        assert(rm.monster_trace_v1{start={0,10,0}, radius=2}.distance == 10)
+        assert(not rm.monster_action_v1{kind=rm.ACTION_ATTACK,slot=0,radius=1,frames=1,group=256})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_LAUNCH,slot=0,radius=1,frames=1,flags=rm.ACTION_CLIP_TERRAIN})
         local s = assert(rm.monster_action_state_v1(3))
         assert(s.instance == 7 and s.remaining == 29 and s.status == rm.ACTION_ACTIVE and obs.instance == 7)
         assert(not rm.monster_action_v1{kind=rm.ACTION_BONE,slot=255})

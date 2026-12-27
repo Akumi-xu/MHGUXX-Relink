@@ -154,6 +154,62 @@ end
 - 新建时 `row` 必须在控制器声明的 `attack_rows` 以内，并对应当前实例实际绑定的 HDE 行及 HTS 组。由 GU 执行命中与伤害结算。`OVERRIDE` 同时指定 `power`（0 至 65535）和 `reaction`（0 至 255）。变形时不指定覆盖则保留当前值。坐标绝对值至多 1000000，速度各分量至多 ±4096，加速度至多 ±256。半径须大于 0 且不超过 2048，寿命须大于 0 且不超过 3600 场景帧。
 - 状态含 `instance, kind, slot, status, contact, start, end, remaining`。`status` 为 `IDLE, ACTIVE, HIT, TERRAIN, EXPIRED, CANCELLED, REJECTED` 之一，常量前缀为 `RM_ACTION_`。终态保留至复用。读取 `contact` 检查 GU 接触值，255 表示未报告接触。接触本身不能证明扣血，也不触发动作通道的抓取许可。新建后检查后续回调，攻击行不可用或接触池不足都可能导致 `REJECTED`。
 
+### 多个判定共用一次命中
+
+新建 `ATTACK` 或 `LAUNCH` 时可选填两个 0 至 255 的整数。Lua 直接填写 `group` 和 `priority`。Native 和 WASM 在设置 `kind` 和原有 `flags` 后调用 `rm_monster_hit_group(&cmd, group, priority)`，返回 0 表示写入成功。旧命令两个字段均为 0，结构体大小保持不变。
+
+- `group = 0` 让每个判定持有独立的 GU 攻击序号。相同实例、同一动作中的非零同组判定共用首个有效成员的序号。GU 按受击者处理命中历史，一个目标被击中后其他目标仍可中招。各槽的 `contact` 仍只反映本槽的接触情况。
+- `RESHAPE` 保留组号和优先级。最后一个成员在本次更新到期或取消时，可在本次回调用另一槽接续该组。一次更新结束时没有成员，下一次使用该编号就开始新的一击。动作切换或受击时重新分组，已经飞出的独立弹体保留原序号。
+- `priority` 越高，同一实例的独立攻击判定越早交给 GU 检测。同值保持原有顺序。不改变其他实例、原生攻击和动作图通道的位置，也不绕过防御与无敌。若需要固定先后，请给出不同优先级。
+
+例如，尾根与尾尖属于同一次甩尾，外围风压是独立效果。下面假定三个槽都空闲，只在攻击窗口开始时提交一次。后续更新可用 `RESHAPE` 移动各段。
+
+```lua
+if rm.monster_trace_v1 then
+    rm.monster_action_v1{kind=rm.ACTION_ATTACK, slot=0, group=1, priority=9,
+        row=0, start=root, ["end"]=middle, radius=70, frames=6}
+    rm.monster_action_v1{kind=rm.ACTION_ATTACK, slot=1, group=1, priority=9,
+        row=0, start=middle, ["end"]=tip, radius=55, frames=6}
+    rm.monster_action_v1{kind=rm.ACTION_ATTACK, slot=2, group=2, priority=1,
+        row=1, start=root, ["end"]=tip, radius=100, frames=6}
+end
+```
+
+### 实时查询当前区域的地形
+
+仅在启用了 `controller.actions` 的 V2 回调中可用。查询立即返回，只读当前实例所在区域的关卡碰撞，不能选择其他区域或查询猎人。查询不创建攻击，也不占用命令或攻击槽。Lua 和 Native 可探测本节新增的查询函数来判断宿主是否同时支持分组、优先级和地形截断。旧宿主应使用原动作命令并省略新增字段。静态导入新函数的 WASM 模块需要对应版本的宿主。
+
+| 入口 | 调用 | 返回值 |
+|---|---|---|
+| Lua | `rm.monster_trace_v1{start=p, ["end"]=q, radius=r}` | 结果表，查询失败时为 `nil` |
+| WASM | `rm_monster_trace_v1(&query, &result)` | 成功为 0，失败为 -1 |
+| Native | `rm_native_monster_trace_v1(api, view, &query, &result)` | 成功为 0，失败为 -1 |
+
+Native 和 WASM 使用 `RmMonsterTraceV1` 和 `RmMonsterTraceResultV1`，两者都要先填 `size` 与 `version = 1`，失败保留原输出。Native 需要当前回调的原始 API 和视图。Lua 的 `start` 必填，省略 `["end"]` 时取起点。坐标是 GU 世界坐标，各分量绝对值至多 1000000。`layers = 0` 选择弹体常用的 `2 | 16 | 32`，`mask = 0` 使用默认过滤。
+
+| 条件 | 形状 | 每次开销 |
+|---|---|---|
+| `radius = 0`，起终点不同 | 有限线段射线 | 1 |
+| `0 < radius <= 2048`，起终点相同 | 球体重叠 | 1 |
+| `0 < radius <= 2048`，起终点不同 | 从起点扫至终点的球体，先检查起点重叠 | 4 |
+
+每次回调有 `RM_TRACE_BUDGET`（16）个单位。额度不足或地形服务不可用表示查询失败。成功后检查 `flags`，Lua 也可直接读 `hit`。
+
+- `RM_TRACE_HIT` 表示碰到地形。`position` 为路径上的中心，`distance` 为已走距离，`fraction` 为 0 至 1 的路径比例。未命中时返回终点、全长和 1。
+- `RM_TRACE_INITIAL` 表示起点球体已重叠，即使移动方向正在远离地面也会返回起点，距离和比例都为 0。
+- `RM_TRACE_NORMAL` 表示 `normal` 为有效单位法线。`RM_TRACE_SURFACE` 表示 `point`、`kind` 和 `object` 有效，分别是表面点、碰撞类型位及地形对象编号。球体在棱边接触时可能只能确定碰撞，不能确定表面信息。
+
+```lua
+-- 在持续喷射期间，每次回调使用本帧的嘴部和远端坐标。
+local h = rm.monster_trace_v1{start=mouth, ["end"]=tip, radius=35}
+if h then
+    rm.monster_action_v1{kind=rm.ACTION_RESHAPE, slot=0, start=mouth,
+        ["end"]=h.position, radius=35, frames=2}
+end
+```
+
+仅需沿中心线截断时，在新建 `ATTACK` 时加上 `RM_ACTION_CLIP_TERRAIN`。创建和每次 `RESHAPE` 都按本次请求端点重查，后续状态中的 `end` 为实际截点。多段喷射可先查整条路径，再按 `fraction` 分段，避免继续在墙后创建后续判定。
+
 ### 按帧控制外观
 
 ```lua
