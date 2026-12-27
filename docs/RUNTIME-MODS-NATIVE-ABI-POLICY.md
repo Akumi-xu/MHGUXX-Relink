@@ -514,7 +514,7 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
   headless 测试未绑定→open 返回 -1；测试用假 ops 验证 Lua 路径）。仅虚拟 LDN 网络（非宿主 OS socket，那仍是 `rm.net_*`/`api->net_*`）；无认证/加密；离线 send 丢弃但返回长度；
   广播会回送本机需自过滤；payload ≤65504；双实例/真实联机交付未实测；Windows/Android 实机未测。
 
-## 独立导出 `rm_native_proxy_v1`（代理模型/资源，run192，版本 1，实验性）
+## 独立导出 `rm_native_proxy_v1`（代理模型/资源，run192，版本 1；帕利科副本可见验证）
 
 - 形态：`RM_NATIVE_EXPORT const RmNativeProxyV1 *rm_native_proxy_v1(void);`（getter；`runtime/mod_native_proxy.h`；48B/字段偏移由 `test_native_abi` 锁定；`abi=1`）；
   可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 48→**49** 项。
@@ -522,5 +522,5 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
   `draw(api,h,ctx,masks)`（0x93b124；游戏线程；ctx 来自 actor.draw/draw_model arg1）、`destroy(api,h)`（0x93992c + 0x887660 释放；best-effort）。
   资源管理器 `[0x2326a64]` vtable+0x30 `get_resource(mgr,type,name,2)`（+0x50&1 就绪）；每 mod 8 句柄、最多 4 依赖；`remove_mod_bits` 自动清理；
   仅游戏线程的 `ready/draw/destroy` 走 `rm_host_guest_call`；create 可在 rmod_init。headless 无游戏全局→ready pending；Lua/WASM 共用 `runtime_mod_proxy.c`。
-- 验证/状态：无头 1403 checks、native/WASM fixture、48B 断言；真实游戏 run192 create/ready/resource/apply/draw-call/destroy 跑通（玩家 body 19 joints、Palico 14 joints 同资源指针）；
-  **代理模型画面可见性未验证**（同资源同 ctx 绘制看不到副本），仍实验性；详见 `docs/evidence/p2/run192-proxy.txt`。
+- 验证/状态：无头 1405 checks（+5）、native/WASM fixture、48B 断言；真实游戏 run192：帕利科代理（14 joints、普通 joint 骨架、+1.5 x、真实 Palico draw_model ctx）**画面可见**（截图两个帕利科，900 次绘制无错误、unmapped=0）；
+  玩家 body 代理（19 joints）绘制调用 900 次成功但截图中未单独辨认。早先不可见为测试 helper 误用（`float_from_u32` 是读地址；非 kind-map 模型用 `plain_skeleton`）。详见 `docs/evidence/p2/run192-proxy.txt`。

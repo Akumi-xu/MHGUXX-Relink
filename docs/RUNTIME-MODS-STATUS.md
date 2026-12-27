@@ -9,7 +9,7 @@
 ## 当前状态快照（2026-12-28，run192 后）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1403 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1218/0**（正常 1403/0）；
+  （LuaJIT + Lua54，**1405 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1220/0**（正常 1405/0）；
   `tools/check_host_symbols.py` **49 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
@@ -810,11 +810,13 @@
 - **未验证/边界**：双实例或真实联机的跨进程 LDN 交付未实测（底层就是游戏的 `ldn_send`/`vsock_deliver`；离线 send 返回长度但被丢弃、广播会回送本机需自过滤）；WASM recv 未暴露发送方 IP/port；Windows/Android 实机未测；`rm.net_ldn_*` 与 `rm.net_*` 并存但用途不同。
 - **下一步（Goal）**：代理模型/资源创建与绘制 API → 道具效果调用/重放 → shader/render 扩到 Lua/WASM（静态 shader override 等）。
 
-## 视觉同步接口第 2 步：代理模型/资源 API（run192，2026-12-28，实验性）
+## 视觉同步接口第 2 步：代理模型/资源 API（run192，2026-12-28；帕利科副本已可见）
 
 - **需求/参考**：视觉同步需要额外模型代理（随从/坐骑/远端玩家等）；参考插件的 `get_resource` + 模型初始化/绘制/销毁序列。用户要求先做视觉同步接口、再扩 Lua/WASM shader/render（Goal 第 2 步）。
 - **新增**：
   - `runtime/mod_native_proxy.h` + `runtime/runtime_mod_proxy.c`：`rm.proxy_create(name[, {type, deps}])`、`ready`、`model`、`draw(h, ctx[, masks])`、`destroy`；资源管理器 `mgr=[0x2326a64]` vtable+0x30 `get_resource(mgr,type,name,2)`（资源 `+0x50 & 1` 就绪）；0xfd0 guest 模型存储 `0x9396a8`→`0x939da4`（校验 `+0xf0==res && +0x490!=0`）；`0x93b124(obj,ctx)` 绘制；`0x93992c` 销毁 + `0x887660` 释放；依赖 0..4；每 mod 8 句柄；`remove_mod_bits`→`rm_proxy_drop_owner`；ready/draw 仅游戏线程（`rm_host_guest_call`），create/destroy 可在 rmod_init。
   - Lua/WASM 包装（`rm_proxy_*`；WASM deps blob `<u32 LE type><u8 len><name>`）；native 可选导出 `rm_native_proxy_v1`（48B，导出 48→**49**）；`lib/model.lua` `masks/set_masks`；`rmod_check` KNOWN_API；`test_native_abi` 48B/偏移。
-- **验证**：无头 **1403/0**（+3；`proxy-api-test`：create/model/ready pending/draw 未 ready 错误/错参数/destroy/带 type+deps）；native_p4/wasm_p4 fixture 导出/错误路径；`make ci` 通过、leak **1403/0** 正常 / **1218/0** skip-WASM（valgrind 0/0）、`test-gu-content` 通过；真实游戏 run192（town）：玩家 body 资源与帕利科 `otomo\mod\ot147\o_body147` 均同资源指针、`ready`、`skeleton/apply_skeleton`（19/14）、`proxy_draw` 进入 `game.model.draw`（hook 命中）、`proxy_destroy=true`。
-- **未达成/下一步**：代理模型**画面不可见**（同资源/同 ctx/平移 root+joints/position、cull=0、复制 bounds/masks/alpha、actor.draw 前后/draw_model hook 内均试过；截图只有原模型）。proxy 基类 vtable `0x0198bf48` 与真实模型（玩家 `0x01948534`/Palico `0x01946bd0`）不同，`+0xebc` 等字段不同；怀疑还需渲染注册/动画状态或走不同 draw 分支。继续定位可见 clone 后再标完成；随后道具效果重放 → Lua/WASM shader/render。详情 `evidence/p2/run192-proxy.*`。
+- **验证**：无头 **1405/0**（+5；`proxy-api-test` 3 项：create/model/ready pending/未 ready draw 错误/错参数/destroy/type+deps；model.lua `plain_skeleton/apply_plain_skeleton/shift_words/float_from_bits` 2 项）；native_p4/wasm_p4 fixture；`make ci` 通过、leak **1405/0** 正常 / **1220/0** skip-WASM（valgrind 0/0）、`test-gu-content` 通过。
+  - 真实游戏 run192（town，最终日志无 unmapped/error）：帕利科 `otomo\mod\ot147\o_body147` 代理（14 joints、同资源指针、基类 vtable、普通 joint 骨架、+1.5 x、真实 Palico draw_model ctx）→ **画面出现第二个帕利科**（`run192-proxy.png`/`-crop.png`：左代理副本、右原帕利科；`P drawn=900`）；玩家 body 代理（19 joints、kind 骨架、-1.5 x）`B drawn=900` 但截图中未单独辨认；`proxy_destroy` best-effort。
+- **根因修正**：早先“不可见”是测试 helper 误用——`model.float_from_u32` 是**读地址**接口（矩阵词值被当地址传入，把平移改成绝对值 1.5/原点的偏移并刷 unmapped 日志）；应用 `float_from_bits`/`shift_words`；且帕利科无 hunter kind map，应用 `plain_skeleton/apply_plain_skeleton` 而非 `skeleton/apply_skeleton`。
+- **剩余/下一步**：玩家 body 等 actor 类模型代理可见性单独确认（可选）/真实多玩家；**道具效果重放 helper**；双实例 LDN 交付验证；之后 Lua/WASM shader/render。详情 `evidence/p2/run192-proxy.*`。

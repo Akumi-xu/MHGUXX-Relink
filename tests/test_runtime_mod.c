@@ -1244,7 +1244,20 @@ static const char *LUA_MODEL_POINT =
     "  rm.guest_write_u32(0x10000614, n)\n"
     "  local x2 = model.joint_translation(m, 0)\n"
     "  rm.guest_write_u32(0x10000618, model.u32_from_float(x2 or 0))\n"
-    "end)\n";
+    "end)\n"
+    "-- run192 helpers: plain joint skeleton + float bits + shift_words + apply_plain_skeleton\n"
+    "local plain = model.plain_skeleton(0x10000500)\n"
+    "model.shift_words(plain.root, 1.0, 0, 0)\n"
+    "model.shift_words(plain.joints[2].words, 1.5, 0, 0)\n"
+    "rm.guest_write_u32(0x10000640, #plain.joints)\n"
+    "rm.guest_write_u32(0x10000644, model.u32_from_float(model.float_from_bits(plain.root[13])))\n"
+    "rm.guest_write_u32(0x10000648, model.u32_from_float(model.float_from_bits(plain.joints[2].words[13])))\n"
+    "rm.guest_write_u32(0x10000b00 + 0x490, 2)\n"
+    "rm.guest_write_u32(0x10000b00 + 0x494, 0x10000d00)\n"
+    "local wrote = model.apply_plain_skeleton(0x10000b00, plain)\n"
+    "rm.guest_write_u32(0x1000064c, wrote)\n"
+    "rm.guest_write_u32(0x10000650, rm.guest_read_u32(0x10000b00 + 0xb0 + 0x30))\n"
+    "rm.guest_write_u32(0x10000654, rm.guest_read_u32(0x10000d00 + 0xa0 + 0x10 + 0x30))\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -4322,6 +4335,8 @@ static void test_model_points(void) {
     CHECK(LD32(0x10000614) == 2 && LD32(0x10000618) == wrestored && LD32(0x10000840) == wrestored && LD32(0x100008e0) == 0x40000000u);
     CHECK(LD32(0x10000620) == 0xA94FF0u && LD32(0x10000624) == 0xA94FF0u && LD32(0x10000628) == 0xA94FF0u && LD32(0x1000062c) == 0x71BED0u);
     CHECK(LD32(0x10000630) == 0x8A5u && LD32(0x10000634) == 0xDD0u && LD32(0x10000638) == 2u && LD32(0x1000063c) == 0x14C68u);
+    CHECK(LD32(0x10000640) == 2 && LD32(0x10000644) == 0x40200000u && LD32(0x10000648) == 0x40600000u);
+    CHECK(LD32(0x1000064c) == 2 && LD32(0x10000650) == 0x40200000u && LD32(0x10000654) == 0x40600000u);
     CHECK(runtime_mods_error_count("model-point-test") == 0);
     stop();
 }

@@ -61,8 +61,30 @@ local function fenc(v)
     if mi >= 8388608 then e = e + 1; mi = 0 end
     return sign + (e + 127) * 8388608 + mi
 end
-M.float_from_u32 = fdec
-M.u32_from_float = fenc
+M.float_from_u32 = fdec  -- (legacy name: takes a guest ADDRESS and reads a float)
+M.u32_from_float = fenc  -- float -> u32 bit pattern (for writing float fields with guest_write_u32)
+-- Decode/encode IEEE-754 bits held in a Lua number (e.g. matrix words from root_words/joint_words/skeleton).
+local function fdec_bits(u)
+    local sign = 1
+    if u >= 2147483648 then sign = -1; u = u - 2147483648 end
+    local e = math.floor(u / 8388608)
+    local m = u - e * 8388608
+    if e == 0 then
+        if m == 0 then return 0.0 end
+        return sign * (m / 8388608) * (2 ^ -126)
+    end
+    if e == 255 then return 0.0 end
+    return sign * (1 + m / 8388608) * (2 ^ (e - 127))
+end
+M.float_from_bits = fdec_bits
+M.bits_from_float = fenc                       -- alias of u32_from_float (float -> u32 bits)
+function M.shift_words(words, dx, dy, dz)
+    if type(words) ~= 'table' or #words < 16 then return false end
+    words[13] = fenc(fdec_bits(words[13]) + (dx or 0))
+    words[14] = fenc(fdec_bits(words[14]) + (dy or 0))
+    words[15] = fenc(fdec_bits(words[15]) + (dz or 0))
+    return true
+end
 
 local function cstr(a, n)
     local b = rm.guest_read_bytes(a, n)
@@ -248,6 +270,37 @@ function M.apply_skeleton(model, sk)
     for _, e in ipairs(sk.joints) do
         if type(e) == 'table' and type(e.words) == 'table' and #e.words >= 16 then
             if M.set_kind_words(model, e.kind, e.words) then n = n + 1 end
+        end
+    end
+    return n
+end
+
+-- ---- plain joint-array skeleton (models WITHOUT the hunter kind map: extra/otomo/NPC models) ----
+-- Palico/NPC/extra models keep only a joint array at +0x494 (stride 0xa0, world matrix at joint+0x10, translation at
+-- +0x30); their +0x498 is not a kind map, so the kind-based skeleton()/apply_skeleton() do not apply. Use these:
+--   local sk = model.plain_skeleton(real_model)      -- {root={16 words}, joints={{index=0,words={...}}, ...}}
+--   model.shift_words(sk.root, 2, 0, 0); for _, e in ipairs(sk.joints) do model.shift_words(e.words, 2, 0, 0) end
+--   model.apply_plain_skeleton(proxy_obj, sk)
+function M.plain_skeleton(model)
+    local sk = { root = {}, joints = {} }
+    if type(model) ~= 'number' or model == 0 then return sk end
+    sk.root = M.root_words(model) or {}
+    local count = u32(model + M.OFF.joint_count)
+    if count == 0 or count > M.MAX_JOINTS then return sk end
+    for i = 0, count - 1 do
+        local w = M.joint_words(model, i)
+        if w then sk.joints[#sk.joints + 1] = { index = i, words = w } end
+    end
+    return sk
+end
+function M.apply_plain_skeleton(model, sk)
+    if type(model) ~= 'number' or model == 0 or type(sk) ~= 'table' then return 0 end
+    if type(sk.root) == 'table' and #sk.root >= 16 then M.set_root_words(model, sk.root) end
+    if type(sk.joints) ~= 'table' then return 0 end
+    local n = 0
+    for _, e in ipairs(sk.joints) do
+        if type(e) == 'table' and type(e.index) == 'number' and type(e.words) == 'table' and #e.words >= 16 then
+            if M.set_joint_words(model, e.index, e.words) == 16 then n = n + 1 end
         end
     end
     return n
