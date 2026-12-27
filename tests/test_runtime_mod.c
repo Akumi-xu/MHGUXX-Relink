@@ -372,6 +372,13 @@ static const RmUiRow *row_find(Rows *b, const char *id) {
 }
 static int row_value_is(const RmUiRow *r, const char *v) { return r && !strcmp(r->value, v); }
 
+static Rows *diagnostic_rows(int language) {
+    static Rows rows;
+    rows.n = 0;
+    rm_ui_rows(RM_UI_PAGE_MANAGE, language, collect, &rows);
+    return &rows;
+}
+
 // ---- fixture Lua ----
 static const char *LUA_HIT_INFO =
     "rm.setting_bool{ id='show_damage', page='mods', key='show_damage', label='Show damage numbers', label_key='label.show_damage', "
@@ -1608,6 +1615,16 @@ static void test_dependencies(void) {
         stop();
     }
     {
+        const char *both[] = {"dep-missing", "dep-old", "dep-lib"};
+        start(both, 3);
+        Rows *errors = diagnostic_rows(0);
+        const RmUiRow *missing = row_find(errors, "rm.manage.hdr.dep-missing");
+        const RmUiRow *old = row_find(errors, "rm.manage.diagnostic.dep-old");
+        CHECK(runtime_mods_failed_count() == 2 && runtime_mods_loaded_count() == 1);
+        CHECK(missing && strstr(missing->help, "'not-there' is not enabled") && !strstr(missing->help, "dep-lib"));
+        CHECK(old && strstr(old->title, "found 2.1.0") && !strstr(old->title, "not-there"));
+        CHECK(!row_find(errors, "rm.manage.diagnostic.dep-lib"));
+        stop();
         const char *ids[] = {"dep-missing"};
         start(ids, 1);
         printf("missing dep: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error());
@@ -3180,6 +3197,7 @@ static uint32_t accept_monster_batch(Cpu *cpu, const char *json, uint32_t len) {
         put(files[monster_count], json);
     }
     monster_owners[monster_count++] = rm_monster_batch_owner();
+    if (monster_result && monster_count == 1) rm_host_content_error("invalid\nmove", 12);
     return monster_result;
 }
 
@@ -3264,7 +3282,20 @@ static void test_monster_dispatch(void) {
         start(ids, 2);
         CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_content_pending());
         CHECK(!runtime_mods_monster_ready(ids[0]) && !runtime_mods_monster_ready(ids[1]));
+        Rows *rows = diagnostic_rows(0);
+        const RmUiRow *first = row_find(rows, "rm.manage.diagnostic.native-monster1");
+        CHECK(first && strstr(first->title, "pending"));
+        const RmUiRow *hdr = row_find(rows, "rm.manage.hdr.native-monster1");
+        CHECK(hdr && strstr(hdr->help, "native=monster."));
         runtime_mods_content_drain(NULL, accept_monster_batch);
+        rows = diagnostic_rows(0);
+        first = row_find(rows, "rm.manage.diagnostic.native-monster1");
+        const RmUiRow *second = row_find(rows, "rm.manage.diagnostic.native-monster2");
+        CHECK(first && strstr(first->title, monster_result ? "rejected (rc=1) invalid move" : "registered"));
+        CHECK(second && !strstr(second->help, "invalid move"));
+        const RmUiRow *toggle = row_find(diagnostic_rows(2), "rm.manage.toggle.native-monster1");
+        CHECK(toggle && strstr(toggle->help, monster_result ? "注册被拒绝" : "注册成功"));
+        CHECK(runtime_mods_loaded_count() == 2 && !runtime_mods_failed_count());
         CHECK(monster_count == 2 && monster_owners[0] != monster_owners[1] && !rm_monster_batch_owner());
         CHECK(!runtime_mods_content_pending());
         CHECK(runtime_mods_monster_ready(ids[0]) == !monster_result);
@@ -3296,6 +3327,12 @@ static void test_monster_dispatch(void) {
         rm_pcm_mix(sink, 1, 48000, NULL);
         CHECK(sink[0] == 0 && sink[1] == 0);  // pending second sample retired with its owner
     }
+    start(ids, 1);
+    runtime_mods_content_drain(NULL, NULL);
+    const RmUiRow *diag = row_find(diagnostic_rows(0), "rm.manage.diagnostic.native-monster1");
+    CHECK(diag && strstr(diag->title, "adapter unavailable") && !strstr(diag->help, "invalid move"));
+    CHECK(!runtime_mods_monster_ready(ids[0]) && !runtime_mods_content_pending());
+    stop();
     puts("V1/V2 monster dispatch, batch ownership, rejection, PCM and shutdown OK");
 }
 

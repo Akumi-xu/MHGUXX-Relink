@@ -1412,10 +1412,21 @@ end_reason          u8       0 进行中 / 1 完成 / 2 取消 / 3 被打断
 
 ## 9. Optional Runtime Mods host exports: native resource interfaces, panel focus & scoped Forge companions
 
-These optional exports are independent of the frozen Native API v17 table (see `RUNTIME-MODS-NATIVE-ABI-POLICY.md`; current
-export list **35**). Resolve them by name at runtime (on Windows `GetProcAddress(GetModuleHandleW(NULL), ...)`; on Linux
-`dlsym(RTLD_DEFAULT, ...)`). A missing symbol means the capability is unavailable and an older launcher can still load the mod.
+These optional exports are independent of the frozen Native API v17 table (see `RUNTIME-MODS-NATIVE-ABI-POLICY.md`).
+For v17 mods include [mod_native_lookup.h](../runtime/mod_native_lookup.h) and call `rm_native_lookup(api, name)`
+during initialization. On Android, SDL may load the host locally. The helper finds the module supplying
+`api->asset_read`, reopens only an already loaded handle, and checks the symbol belongs to that module.
+On glibc define `_GNU_SOURCE` before system headers for the same owner check. The helper is compiled into
+your mod and works with existing v17 hosts. Rebuild old mods that relied on process-wide lookup.
+Store any needed pointers for this mod's lifetime. Skip an unavailable optional capability. When a capability
+is required, return a specific `rmod_last_error()` string and declare the native ABI range to avoid a v13 retry.
 Nothing in `RmHostApi` v13/v17 changes. For `rm_native_register_content_v1` see §5.3.8 (one startup batch, not `rm_native_forge_v1`).
+
+The Runtime Mods management page keeps each load failure with its own mod. Focus the mod's toggle for details,
+including the selected native filename. A successful content submission queues a batch. Its separate
+`register_content` row moves from pending to registered, rejected (return code and available adapter reason),
+or adapter unavailable. A rejected batch does not unload the plugin or change its dependency status.
+The startup loaded/failed counts still describe plugin initialization.
 
 ### Native provider discovery & guest arena statistics (PR #22; `runtime/mod_native_resources.h`)
 

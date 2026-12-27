@@ -386,6 +386,10 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     }
     puts("Common monster declaration, native ownership, slot 35, contacts and rejection paths OK");
 }
+static char rejection[256];
+void rm_host_content_error(const char *reason, size_t len) {
+    snprintf(rejection, sizeof rejection, "%.*s", (int)len, reason);
+}
 void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32_t)) {
     static char batch[RM_CONTENT_BATCH_MAX+1];
     FILE *f = fopen("sdk/runtime-mod/examples/forge-content-c/content.json", "rb");
@@ -396,12 +400,15 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     if (collision) { assert(c && !send && !outer); return; }
     assert(c && send && !outer);
     assert(send(c, "{", 1) == 2);
+    assert(strstr(rejection, "batch:"));
+    rejection[0] = 0;
     // Reject a free button route into a paid art before reserving the demo's style ID.
     static const char free_art[] =
         "{\"styles\":[{\"id\":60001,\"weapon\":0,\"name\":\"Bad\",\"details\":\"\",\"controller\":\"stock\",\"art_slots\":1,"
         "\"moves\":[{\"id\":1,\"button\":\"x\",\"motion\":5102,\"end\":40}],"
         "\"hunter_arts\":[{\"id\":1001,\"name\":\"Paid\",\"cost\":10,\"move_id\":1}]}]}";
     assert(send(c, free_art, sizeof free_art - 1) == 2);
+    assert(*rejection && !strstr(rejection, "batch:"));
     assert(!hooks && !prev);
     if (invalid) return;
     if (full) {

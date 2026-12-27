@@ -9,24 +9,28 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
 #else
 #include "mod_native.h"
 #include "mod_native_content.h"
-#ifdef _WIN32
-#include <windows.h>
-#define RESOLVE(name) GetProcAddress(GetModuleHandleW(NULL), name)
-#else
-#include <dlfcn.h>
-#define RESOLVE(name) dlsym(RTLD_DEFAULT, name)
+#include "mod_native_lookup.h"
+static const char *failure;
+#ifdef __cplusplus
+extern "C"
 #endif
+RM_NATIVE_EXPORT const char *rmod_last_error(void) { return failure; }
 #ifdef __cplusplus
 extern "C"
 #endif
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
-    if (!api || !RM_HOST_HAS_FIELD(api, asset_free)) return -1;
-    RmNativeRegisterContentFn submit = (RmNativeRegisterContentFn)RESOLVE("rm_native_register_content_v1");
+    failure = "Relink native ABI v17 required";
+    if (!api || !RM_HOST_HAS_FIELD(api, asset_free) || !api->asset_free) return -1;
+    failure = "missing host export rm_native_register_content_v1";
+    RmNativeRegisterContentFn submit = (RmNativeRegisterContentFn)rm_native_lookup(api, "rm_native_register_content_v1");
+    if (!submit) return -1;
+    failure = "cannot read content.json";
     void *json;
     int len;
-    if (!submit || api->asset_read(api, "content.json", &json, &len)) return -1;
+    if (api->asset_read(api, "content.json", &json, &len)) return -1;
     int rc = submit(api, (const char *)json, (uint32_t)len);
     api->asset_free(json);
+    failure = rc ? "cannot queue content.json" : NULL;
     return rc;
 }
 #endif

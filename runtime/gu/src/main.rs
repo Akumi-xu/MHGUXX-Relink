@@ -58,7 +58,7 @@ unsafe extern "C" fn gu_apply(data: *const u8, len: usize, owner: u32) -> u32 {
     match registry::apply(unsafe { core::slice::from_raw_parts(data, len) }, owner) {
         Ok(()) => 0,
         Err(err) => {
-            error!("{err}");
+            host::reject(&err);
             2
         }
     }

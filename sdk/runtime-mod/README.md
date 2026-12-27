@@ -143,6 +143,20 @@ before = some-other-mod
 ## 4. Native（`.so` / `.dll`）
 
 ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples/native-hello`](examples/native-hello)。
+
+使用 v17 的原生模组可以在初始化时用 [mod_native_lookup.h](../../runtime/mod_native_lookup.h) 探测宿主导出。Android 上 SDL 可能只在局部范围加载宿主。此头文件按传入的 API 定位宿主，旧模组需重新编译。原有 v17 启动器也能使用。glibc 平台如需校验模块归属，先于系统头文件定义 `_GNU_SOURCE`。
+
+```c
+#include "mod_native_lookup.h"
+// 在 rmod_init(api) 中。依赖 v17 时，在 mod.ini 声明 native_abi_min = 17。
+const char *required[] = {"rm_native_register_monsters_v2", "rm_native_pcm_v1"};
+const char *missing = rm_native_missing_export(api, required, 2);
+// missing 非空时可用 rmod_last_error 返回缺少的名称，初始化失败返回 -1。
+// 可选功能单独查询，例如 rm_native_lookup(api, "rm_native_scene_submit_v1")。
+```
+
+管理页按每个模组显示加载错误、所选原生库和内容注册结果。用手柄选中开关可读完整说明。内容需要先排队，再由游戏接受或拒绝。插件加载数仍按初始化结果统计。见[完整示例](examples/forge-content-c/main.c)。
+
 原生 Mod 接口发现（`rm_native_query_interface` / `rmod_query_interface`）和客机内存统计（`rm_native_guest_arena_stats`）见 [RUNTIME-MODS-API.md §9](../../docs/RUNTIME-MODS-API.md#9-optional-runtime-mods-host-exports-native-resource-interfaces-panel-focus--scoped-forge-companions)。
 
 三端共用场景绘制与图集。Lua 使用 `rm.scene_atlas_v1(w,h,rgba)`、`rm.scene_submit_v1(flags,vertices,depth_span)`，WASM 使用 `rm_scene_atlas_v1`、`rm_scene_submit_v1`，参数见 [WASM 头文件](wasm/rmod_wasm.h)。以下容量和绘制限制适用于三端。
