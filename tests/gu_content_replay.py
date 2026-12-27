@@ -46,9 +46,9 @@ def load_adapter(g):
         g.hook(ret, addr, handler, previous)
         return 1
 
-    def log(addr, length, fatal, _):
+    def log(addr, length, kind, _):
         g.logs.append(bytes(g.cpu.mem_read(addr, length)).decode())
-        assert not fatal, g.logs[-5:]
+        assert kind in (0, 2), g.logs[-5:]
 
     def load(slot, addr, size, _):
         assert slot == 0

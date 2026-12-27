@@ -144,6 +144,7 @@ typedef struct {
 #define RM_MAX_ORDER 16
 
 enum { RM_DEP_REQUIRED = 1, RM_DEP_OPTIONAL = 2, RM_DEP_CONFLICT = 3 };
+enum { BATCH_NONE, BATCH_PENDING, BATCH_REGISTERED, BATCH_REJECTED, BATCH_UNAVAILABLE };
 typedef struct {
     char id[48];
     char range[128];
@@ -157,6 +158,10 @@ typedef struct {
     int enabled;           // requested for next startup
     int boot_enabled;      // selection at this startup
     int failed;
+    char diagnostic[352];  // init failure OR final content rejection, never another mod's last error
+    char native_file[128];
+    atomic_int batch;      // publish the game thread's rejection text to the management panel
+    uint32_t batch_rc;
     char kind[16];         // lua|native|wasm (management view)
     char deps[220];        // required/optional/conflict declarations, for the management view
     char author[64];       // optional manifest metadata (unified panel / mod list)
@@ -351,11 +356,17 @@ void rm_host_set_error(const char *fmt, ...) {
     set_error("%s", msg);
 }
 
-static void set_init_error(const char *fmt, ...) {
+static RmKnown *known_find(const char *id);
+
+static void set_init_error(const char *id, const char *fmt, ...) {
+    char reason[400];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(H->last_init_error, sizeof H->last_init_error, fmt, ap);
+    vsnprintf(reason, sizeof reason, fmt, ap);
     va_end(ap);
+    RmKnown *k = id ? known_find(id) : NULL;
+    if (k) snprintf(k->diagnostic, sizeof k->diagnostic, "%.351s", reason);
+    snprintf(H->last_init_error, sizeof H->last_init_error, "%s%s%s", id ? id : "", id ? ": " : "", reason);
     H->nfailed++;
     LOG("[rm] load error: %s\n", H->last_init_error);
 }
@@ -1037,10 +1048,16 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     emit_manage_row(emit, ctx, "rm.manage.section.mods", settings_text(language, "Installed mods"), "", 0);
     for (int i = 0; i < H->nknown; i++) {
         RmKnown *k = H->known[i];
-        snprintf(title, sizeof title, "%s%s%s", k->name, k->failed ? " - " : "", k->failed ? settings_text(language, "Failed") : "");
+        int batch = atomic_load(&k->batch);
+        const char *failure = k->failed ? "Failed" : batch >= BATCH_REJECTED ? "Content registration failed" : NULL;
+        snprintf(title, sizeof title, "%s%s%s", k->name, failure ? " - " : "", failure ? settings_text(language, failure) : "");
         // Keep the historical prefix ("kind=...; <deps>") for compatibility; append manifest metadata and live dependency
         // status after it. Do not mention [load_order] here (the load-order section below owns that).
         int n = snprintf(help, sizeof help, "kind=%s%s%s", k->kind[0] ? k->kind : "?", k->deps[0] ? "; " : "", k->deps);
+        if (k->failed && n > 0 && (size_t)n < sizeof help)
+            n += snprintf(help + n, sizeof help - (size_t)n, "; %s", k->diagnostic);
+        if (k->native_file[0] && n > 0 && (size_t)n < sizeof help)
+            n += snprintf(help + n, sizeof help - (size_t)n, "; native=%s", k->native_file);
         if (k->version[0] && n > 0 && (size_t)n < sizeof help)
             n += snprintf(help + n, sizeof help - (size_t)n, "; version=%s", k->version);
         if (k->author[0] && n > 0 && (size_t)n < sizeof help)
@@ -1053,8 +1070,6 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
             n += snprintf(help + n, sizeof help - (size_t)n, "; license=%s", k->license);
         if (!k->boot_enabled && n > 0 && (size_t)n < sizeof help)
             n += snprintf(help + n, sizeof help - (size_t)n, "; disabled");
-        else if (k->failed && n > 0 && (size_t)n < sizeof help)
-            n += snprintf(help + n, sizeof help - (size_t)n, "; %s", runtime_mods_last_init_error());
         for (int d = 0; d < k->ndeps && n > 0 && (size_t)n < sizeof help; d++) {
             char st[160];
             dep_status_text(&k->dep_list[d], st, sizeof st);
@@ -1064,6 +1079,22 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
         }
         snprintf(id, sizeof id, "rm.manage.hdr.%s", k->id);
         emit_manage_row(emit, ctx, id, title, help, 0);
+        // Headers are not selectable everywhere. Also show the detail on
+        // the focusable toggle so that long reasons can wrap in the help pane.
+        char detail[512] = "";
+        if (k->failed || batch != BATCH_NONE) {
+            if (k->failed) {
+                snprintf(detail, sizeof detail, "%s: %s", k->id, k->diagnostic);
+            } else {
+                const char *status = settings_text(language, batch == BATCH_PENDING ? "pending" :
+                    batch == BATCH_REGISTERED ? "registered" : batch == BATCH_UNAVAILABLE ? "adapter unavailable" : "rejected");
+                if (batch == BATCH_REJECTED)
+                    snprintf(detail, sizeof detail, "register_content: %s (rc=%u) %s", status, k->batch_rc, k->diagnostic);
+                else snprintf(detail, sizeof detail, "register_content: %s", status);
+            }
+            snprintf(id, sizeof id, "rm.manage.diagnostic.%s", k->id);
+            emit_manage_row(emit, ctx, id, detail, detail, 0);
+        }
         if (k->version[0] || k->author[0] || k->description[0]) {
             snprintf(title, sizeof title, "%s%s%s%s%s",
                      k->version[0] ? k->version : "", k->version[0] && k->author[0] ? " - " : "",
@@ -1083,7 +1114,9 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
         const char *verb = k->enabled ? settings_text(language, "Turn off") : settings_text(language, "Turn on");
         snprintf(title, sizeof title, "%s %s", verb, k->name);
         snprintf(id, sizeof id, "rm.manage.toggle.%s", k->id);
-        emit_manage_row(emit, ctx, id, title, settings_text(language, "* Restart required"), 1);
+        snprintf(help, sizeof help, "%s%s%s%s%s", settings_text(language, "* Restart required"),
+                 k->native_file[0] ? "\nnative=" : "", k->native_file, detail[0] ? "\n" : "", detail);
+        emit_manage_row(emit, ctx, id, title, help, 1);
     }
 
     emit_manage_row(emit, ctx, "rm.manage.section.order", settings_text(language, "Current load order"), "", 0);
@@ -5441,12 +5474,12 @@ static void fail_plan(RmManifest *plans, int i, int *state, const char *fmt, ...
     va_start(ap, fmt);
     vsnprintf(msg, sizeof msg, fmt, ap);
     va_end(ap);
-    set_init_error("%s: %s", plans[i].id, msg);
+    set_init_error(plans[i].id, "%s", msg);
 }
 
 static void load_plans(RmManifest *plans, int n) {
     int *state = calloc((size_t)(n ? n : 1), sizeof *state);
-    if (!state) { set_init_error("out of memory"); return; }
+    if (!state) { set_init_error(NULL, "out of memory"); return; }
     for (int i = 0; i < n; i++) state[i] = PLAN_PENDING;
 
     // 1. validate declared dependencies: presence, version ranges, conflicts (optional present must match too)
@@ -5548,7 +5581,7 @@ static void load_plans(RmManifest *plans, int n) {
         char ierr[400] = "";
         if (init_mod(plans[pick].id, &plans[pick], ierr, sizeof ierr) != 0) {
             state[pick] = PLAN_FAILED;
-            set_init_error("%s: init error: %.300s", plans[pick].id, ierr);
+            set_init_error(plans[pick].id, "init error: %.300s", ierr);
             H->nfailed--;  // the failed RmMod itself is counted by runtime_mods_failed_count
         } else {
             state[pick] = PLAN_LOADED;
@@ -5559,7 +5592,8 @@ static void load_plans(RmManifest *plans, int n) {
 
 static int known_add(const char *id, int enabled) {
     RmKnown *k = vec_new((void ***)&H->known, &H->nknown, &H->cap_known, sizeof *k);
-    if (!k) { set_init_error("out of memory"); return 0; }
+    if (!k) { set_init_error(NULL, "out of memory"); return 0; }
+    atomic_init(&k->batch, BATCH_NONE);
     snprintf(k->id, sizeof k->id, "%s", id);
     snprintf(k->name, sizeof k->name, "%s", id);
     k->enabled = k->boot_enabled = enabled;
@@ -5574,7 +5608,7 @@ static void known_manifest(RmKnown *k, RmManifest *mf) {
     char err[360] = "";
     if (k->boot_enabled) {
         k->failed = parse_mod(k->id, mf, err, sizeof err) != 0;
-        if (k->failed) set_init_error("%s: %.300s", k->id, err);
+        if (k->failed) set_init_error(k->id, "%.300s", err);
         else H->nplans++;
     } else {
         char path[PATH_MAX];
@@ -5582,6 +5616,7 @@ static void known_manifest(RmKnown *k, RmManifest *mf) {
         parse_manifest(path, mf, err, sizeof err);
     }
     if (mf->name[0]) snprintf(k->name, sizeof k->name, "%s", mf->name);
+    if (!strcmp(mf->kind, "native")) snprintf(k->native_file, sizeof k->native_file, "%.127s", mf->native);
     if (mf->version[0]) snprintf(k->version, sizeof k->version, "%s", mf->version);
     snprintf(k->kind, sizeof k->kind, "%s", (mf->kind[0] && !err[0]) ? mf->kind : "?");
     snprintf(k->author, sizeof k->author, "%s", mf->author);
@@ -5620,7 +5655,7 @@ void runtime_mods_scan(int auto_enable) {
     memset(H, 0, sizeof *H);
     H->auto_enable = auto_enable;
     if (snprintf(H->dir, sizeof H->dir, "%s", runtime_mods_dir()) >= PATH_MAX - 64) {
-        set_init_error("runtime mods path too long");
+        set_init_error(NULL, "runtime mods path too long");
         return;
     }
     char path[PATH_MAX];
@@ -5628,7 +5663,7 @@ void runtime_mods_scan(int auto_enable) {
     struct stat st;
     // Missing enabled.txt is normal now (drop-in): read_enabled returns an empty list, then the folder scan enables all.
     char *list = read_enabled(path);
-    if (!list) { set_init_error("cannot read %s", path); return; }
+    if (!list) { set_init_error(NULL, "cannot read %s", path); return; }
     for (char *save = NULL, *line = strtok_r(list, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
         char id[64]; int off;
         enabled_entry(line, id, &off);
@@ -5673,7 +5708,7 @@ void runtime_mods_scan(int auto_enable) {
     int enabled = 0;
     for (int i = 0; i < H->nknown; i++) enabled += H->known[i]->boot_enabled;
     H->plans = calloc((size_t)enabled + 1, sizeof *H->plans);  // one scratch slot for disabled entries
-    if (!H->plans) { set_init_error("out of memory"); return; }
+    if (!H->plans) { set_init_error(NULL, "out of memory"); return; }
     for (int i = 0; i < H->nknown; i++) known_manifest(H->known[i], &H->plans[H->nplans]);
 }
 
@@ -5728,17 +5763,39 @@ int runtime_mods_monster_ready(const char *id) {
     return 0;
 }
 
+// One synchronous GU transaction. Do not infer errors from ordinary log output.
+static __thread RmKnown *registering;
+void rm_host_content_error(const char *reason, size_t len) {
+    if (!registering || !reason) return;
+    char *out = registering->diagnostic;
+    size_t cap = sizeof registering->diagnostic - 1;
+    if (len > cap) {
+        len = cap;
+        while (len && ((unsigned char)reason[len] & 0xc0) == 0x80) --len;
+    }
+    for (size_t i = 0; i < len; ++i) out[i] = (unsigned char)reason[i] < 32 ? ' ' : reason[i];
+    out[len] = 0;
+}
+
 void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, const char *, uint32_t)) {
     for (int i = 0; i < H->nmods; ++i) {
         RmMod *m = H->mods[i];
         if (!m->content_batch) continue;
+        RmKnown *k = known_find(m->id);
+        registering = k;
         if (m->active && !m->failed && !m->rollback_done) {
             monster_batch_owner = (m->monster_think || m->monster_think2) ? (uint32_t)i + 1 : 0;
             uint32_t rc = send ? send(cpu, m->content_batch, (uint32_t)strlen(m->content_batch)) : UINT32_MAX;
             m->monster_ready = !rc && monster_batch_owner;
             monster_batch_owner = 0;
-            LOG("[rm] register_content %s: %s (rc=%u)\n", m->id, rc ? "rejected" : "registered", rc);
+            if (k) {
+                k->batch_rc = rc;
+                atomic_store(&k->batch, !send ? BATCH_UNAVAILABLE : rc ? BATCH_REJECTED : BATCH_REGISTERED);
+            }
+            LOG("[rm] register_content %s: %s (rc=%u)%s%s\n", m->id, rc ? "rejected" : "registered", rc,
+                !send ? " adapter unavailable" : rc && k && *k->diagnostic ? " " : "", rc && k ? k->diagnostic : "");
         }
+        registering = NULL;
         free(m->content_batch);
         m->content_batch = NULL;
     }
@@ -5768,6 +5825,13 @@ void runtime_mods_init(const char *port_version) {
     for (int i = 0; i < H->nknown; i++) {
         RmKnown *k = H->known[i];
         k->failed = k->boot_enabled && !rm_host_mod_loaded(NULL, k->id);
+    }
+    for (int i = 0; i < H->nmods; ++i) {
+        RmMod *m = H->mods[i];
+        if (m->active && m->content_batch) {
+            RmKnown *k = known_find(m->id);
+            if (k) atomic_store(&k->batch, BATCH_PENDING);
+        }
     }
     LOG("[rm] Runtime Mods: %d loaded, %d failed (Lua %s%s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
         rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");

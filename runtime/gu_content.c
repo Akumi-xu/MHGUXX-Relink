@@ -34,8 +34,11 @@ static uint32_t text, scratch;
 
 static void gu_log(Cpu *c) {
     uint32_t p = c->r[0], n = c->r[1];
-    if (n <= 4096 && kernel_mapped(p, n)) LOG("[gu] %.*s\n", (int)n, (const char *)G2H(p));
-    if (c->r[2]) FATAL("GU content adapter stopped\n");
+    if (n <= 4096 && kernel_mapped(p, n)) {
+        LOG("[gu] %.*s\n", (int)n, (const char *)G2H(p));
+        if (c->r[2] == 2) rm_host_content_error((const char *)G2H(p), n);
+    }
+    if (c->r[2] && c->r[2] != 2) FATAL("GU content adapter stopped\n");
 }
 
 // Sidecars have fixed names. A missing file is not the same as unreadable/empty/oversize data.

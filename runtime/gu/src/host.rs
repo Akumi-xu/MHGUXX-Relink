@@ -47,6 +47,11 @@ unsafe impl GlobalAlloc for Heap {
 pub(crate) fn log(message: &str, fatal: bool) {
     (host().log)(message.as_ptr(), message.len(), fatal as u32);
 }
+// The embedded adapter and gu_content.c are built together. Tag 2 carries
+// just this batch's rejection. Ordinary diagnostics (0) and panic (1) stay separate.
+pub(crate) fn reject(message: &str) {
+    (host().log)(message.as_ptr(), message.len(), 2);
+}
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     log("fatal ARM content adapter error", true);

@@ -220,6 +220,7 @@ int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id);
 int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t last, uint32_t *out);
 void rm_host_claims_release(RmMod *mod);
 int rm_host_register_content(RmMod *mod, const char *json, size_t len);
+void rm_host_content_error(const char *reason, size_t len);
 int rm_host_content_meta_set(RmMod *mod, const char *kind, uint32_t id, const char *json);
 const char *rm_host_content_meta_get(const char *kind, uint32_t id, const char **owner);
 int rm_host_content_meta_count(const char *kind);

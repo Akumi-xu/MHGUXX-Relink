@@ -1,15 +1,13 @@
 // Real native consumers of the optional monster and PCM exports. Each copy
 // owns the same page/instance numbers, but returns a different move.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "mod_native.h"
 #include "mod_native_content.h"
 #include "mod_native_pcm.h"
-#ifdef _WIN32
-#include <windows.h>
-#define SYM(name) GetProcAddress(GetModuleHandleW(NULL), name)
-#else
-#include <dlfcn.h>
-#define SYM(name) dlsym(RTLD_DEFAULT, name)
-#endif
+#include "mod_native_lookup.h"
+#define SYM(name) rm_native_lookup(host, name)
 
 static const RmHostApi *host;
 static RmNativePcmV1 pcm;
@@ -34,6 +32,11 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     host = api;
+    const char *needs[] = {"rm_native_pcm_v1", "rm_native_register_monsters_v2", "rm_native_absent"};
+    if (rm_native_missing_export(api, needs, 2) || rm_native_missing_export(api, needs, 3) != needs[2] ||
+        SYM("rmod_init") || SYM("") || rm_native_lookup(NULL, needs[0])) return -1;
+    RmHostApi partial = {.version = 17, .size = offsetof(RmHostApi, asset_read)};
+    if (rm_native_lookup(&partial, needs[0])) return -1;
     pcm = (RmNativePcmV1)SYM("rm_native_pcm_v1");
     RmNativeRegisterMonstersV1 v1 = (RmNativeRegisterMonstersV1)SYM("rm_native_register_monsters_v1");
     RmNativeRegisterMonstersV2 v2 = (RmNativeRegisterMonstersV2)SYM("rm_native_register_monsters_v2");
