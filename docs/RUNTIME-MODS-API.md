@@ -1482,6 +1482,11 @@ Additive batches may request `RM_SCENE_DEPTH_FADE_V1`. Textured fades can additi
 `RM_SCENE_SOFT_EDGE_V1` to soften abrupt occlusion at opaque silhouettes. Both use `RmSceneDepthFadeV1`.
 Older hosts can reject either flag. See the native ABI policy for the retry sequence and rendering limits.
 
+Native callers can also submit a uint16 triangle list via `RM_SCENE_INDEXED_V1` and
+`RmSceneIndexedV1`. Per mod, the 6144 limit counts input vertices. The expanded list shares a limit of
+18432 vertices with ordinary draws and still counts against the frame-wide 24576. See the native ABI
+policy for the layout and fallback. Lua and WASM use the original non-indexed format.
+
 ### `rm_native_scene_atlas_v1` (optional texture for scene batches)
 
 `typedef int (*RmSceneAtlasFnV1)(const RmHostApi *api, const RmSceneAtlasV1 *atlas);`
