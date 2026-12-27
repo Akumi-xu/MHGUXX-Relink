@@ -3290,6 +3290,27 @@ static uint32_t accept_monster_batch(Cpu *cpu, const char *json, uint32_t len) {
     return monster_result;
 }
 
+static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
+    v.base.flags = RM_MONSTER_END;
+    v.base.hp = 20;
+    v.base.sample = 178.875f;
+    RmMonsterObservationV1 obs = {
+        .size = sizeof obs, .version = 1, .instance = v.base.instance,
+        .flags = RM_OBS_PREVIOUS | RM_OBS_MOTION_END | RM_OBS_CAMERA | RM_OBS_LISTENER | RM_OBS_LOCAL_HIT,
+        .previous_move = v.base.move, .previous_clip = v.base.clip, .previous_sample = 177.5f,
+        .before_seek = v.base.sample, .last = 182, .end_exclusive = 183,
+        .forward = {0, 0, -1}, .right = {1, 0, 0},
+        .joint_count = 48, .joint_mask = {1u << 31, 1u << 15}, .joint = {[47] = {3, 4, 0}}
+    };
+    RmMonsterControlV2 out = {0};
+    CHECK(rm_monster_observed(owner, &v, &out, &obs) == 124 && out.flags == RM_CONTROL_SPEED && out.speed == 2);
+    CHECK(obs.joint[47][0] == 3 && obs.last == 182 && v.base.sample == 178.875f);
+    obs.flags |= RM_OBS_LIMIT;
+    obs.end_exclusive = 179;
+    out = (RmMonsterControlV2){0};
+    CHECK(rm_monster_observed(owner, &v, &out, &obs) == 125 && out.speed == 2);
+}
+
 static void test_script_monsters(void) {
     const char *ids[] = {"native-monster2", "lua-monster", "wasm-monster"};
     mod(ids[1], "", "");
@@ -3327,10 +3348,13 @@ static void test_script_monsters(void) {
             // The mix bus applies a sinc filter; check the contribution of all three voices.
             CHECK(sink[0] > .58f && sink[0] < .68f && sink[1] == .5f * sink[0]);
             for (int i = 1; i <= 2; ++i) {
+                test_script_observations(monster_owners[i], v);
                 RmMonsterControlV2 out = {0};
                 v.base.flags = 0;
                 v.base.hp = 0;
-                CHECK(rm_monster_think(monster_owners[i], &v, &out) == RM_MONSTER_DEFAULT && !out.flags);
+                // A trapped controller must not leave its observation visible in the next plain callback.
+                RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1, .instance = v.base.instance};
+                CHECK(rm_monster_observed(monster_owners[i], &v, &out, &obs) == RM_MONSTER_DEFAULT && !out.flags);
                 CHECK(runtime_mods_error_count(ids[i]) == 1);
                 v.base.hp = 20;
                 CHECK(rm_monster_think(monster_owners[i], &v, &out) == 7u + i);

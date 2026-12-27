@@ -10,14 +10,37 @@ assert(not pcall(mhgu.native_rows, {}, function() end))
 assert(rm.guest_arena_stats().version == 1)
 assert(rm.setting_bool{id='sound', default=true} and rm.setting_locale('sound','label.sound','help.sound'))
 local panel = assert(rm.ui_panel('Creature', function() end))
+assert(rm.monster_observation_v1() == nil and rm.monster_cue_v1(0) == rm.CUE_NONE)
+assert(rm.monster_spatial_v1({1, 2, 3}) == nil)
 local monster = {id=3385, name='Lua', resource_template=57, ailments={allow_capture=false},
     controller={callback=true, initial=0, slain=1, platform={radius=55},
+    observations={joints={0,1}},
     moves={{id=0,clip=1,next=0},{id=1,clip=2,next=1}}}}
 mhgu.native_rows({monsters={monster}}, function(v, out)
     local f = v.base
     assert(v.size == 436 and f.size == 104 and f.instance == 7 and not out.flags)
     assert(v.lanes[3][8] == -3 and f.target[2] == 16 and v.break_remaining[8] == -1)
     if f.hp == 0 then out.flags = rm.CONTROL_DROP; out.drop_watch = -1; return end
+    local obs = rm.monster_observation_v1()
+    if f.flags == rm.MONSTER_END then
+        assert(obs.size == 684 and obs.version == 1 and obs.instance == f.instance)
+        assert(obs.previous_move == f.move and obs.previous_sample == 177.5 and obs.before_seek == f.sample)
+        assert(obs.joint_count == rm.OBS_EXTRA_JOINTS and obs.joint_mask[1] == 2^31 and obs.joint_mask[2] == 2^15)
+        assert(not obs.joint[1] and obs.joint[32] and obs.joint[48][1] == 3)
+        local cut = obs.end_exclusive == 179
+        local flags = rm.OBS_PREVIOUS + rm.OBS_MOTION_END + rm.OBS_CAMERA + rm.OBS_LISTENER + rm.OBS_LOCAL_HIT
+        assert(obs.flags == flags + (cut and rm.OBS_LIMIT or 0))
+        local s = assert(rm.monster_spatial_v1(obs.joint[48], 4))
+        assert(s.distance == 3 and s.to_listener[1] == -3 and math.abs(s.pan-.6) < .001)
+        assert(not pcall(rm.monster_spatial_v1, {1,2}))
+        f.sample, obs.last, obs.joint[48][1] = 0, 0, 0
+        assert(rm.monster_observation_v1().joint[48][1] == 3)
+        assert(rm.monster_cue_v1(178) == rm.CUE_CROSSED and rm.monster_cue_v1(180) == rm.CUE_NONE)
+        assert(rm.monster_cue_v1(180, 4) == (cut and rm.CUE_NONE or rm.CUE_TAIL))
+        out.flags, out.speed = rm.CONTROL_SPEED, 2
+        return cut and 125 or 124
+    end
+    assert(not obs and rm.monster_cue_v1(178) == rm.CUE_NONE)
     if f.flags == rm.MONSTER_RETIRED then return end
     if f.flags == rm.MONSTER_SPAWN then
         assert(rm.ui_panel_focus(panel, true) and not rm.ui_panel_focus(panel + 1, true))

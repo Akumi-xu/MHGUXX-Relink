@@ -1,7 +1,9 @@
 #ifndef MOD_NATIVE_MONSTER_H
 #define MOD_NATIVE_MONSTER_H
 #include <stddef.h>
+#ifndef __wasm__
 #include <math.h>
+#endif
 #include "mod_native_content.h"
 
 // Optional rm_native_monster_observation_v1. During this mod's V2 think
@@ -50,6 +52,11 @@ typedef struct RmMonsterSpatialV1 {
     float pan, azimuth;          // -1..+1 right-positive, signed degrees from camera forward
 } RmMonsterSpatialV1;
 
+enum { RM_CUE_NONE, RM_CUE_CROSSED, RM_CUE_TAIL };
+
+// Freestanding WASM clients use the matching imports in rmod_wasm.h.
+// Both script backends run the calculations against the host's original values.
+#ifndef __wasm__
 // Attenuate from the local hunter, pan from the camera. Camera alone uses
 // the eye for both. Without a camera the mix stays centered. The mod still
 // owns its gain curves, directional lobes, occlusion and PCM routing.
@@ -90,7 +97,6 @@ static inline int rm_monster_spatial_v1(const RmMonsterObservationV1 *obs, const
 // sustained starts. An optional [0,8] sample tolerance covers one-shot sounds
 // clipped by an early native END. Repeated END, interrupted entries, seeks and
 // area changes must not flush an unplayed part of the previous timeline.
-enum { RM_CUE_NONE, RM_CUE_CROSSED, RM_CUE_TAIL };
 static inline int rm_monster_cue_v1(const RmMonsterFrameV1 *f, const RmMonsterObservationV1 *obs,
                                     float at, float tail) {
     if (!f || f->size != sizeof *f || f->version != 1 || !f->instance || !isfinite(f->sample) ||
@@ -110,4 +116,5 @@ static inline int rm_monster_cue_v1(const RmMonsterFrameV1 *f, const RmMonsterOb
         tail > 0.f && tail <= 8.f && obs->last - f->sample <= tail) return RM_CUE_TAIL;
     return RM_CUE_NONE;
 }
+#endif // !__wasm__
 #endif

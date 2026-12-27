@@ -44,21 +44,59 @@ For GU 1.4.0, a mod can add a motion graph to an independent large species. Lua,
 
 ## 可选的 V2 时间轴、关节与听者
 
-Native V2 mods can opt in to a value-only snapshot of the current tick. Resolve
-`rm_native_monster_observation_v1` from the active host **before** constructing the
-content batch. On older hosts omit `observations` entirely and keep using the
-existing V2 view. The helper functions are in [mod_native_monster.h](../runtime/mod_native_monster.h).
+Lua, WASM and Native V2 controllers can opt in to a value-only snapshot of the
+current tick. The existing frame, control reply and 500-byte WASM exchange
+stay unchanged. The layouts and flag definitions are in
+[mod_native_monster.h](../runtime/mod_native_monster.h).
 
-先检查独立导出，再构造注册用的 JSON。旧版严格解析控制器字段，即使宿主同为 v17，也要在缺少导出时省略整个 `observations`。以下字段放在使用原生回调的 `controller` 中。传空对象 `{}` 只采集时间轴、听者和命中信息。
+以下字段放在 `controller` 中。只需要时间轴、听者和命中信息时，JSON 用 `"observations": {}`。Lua 的 `mhgu.native_rows` 会把空表编码为数组，此时请写 `observations = {joints = {}}`。没有启用、暂停、销毁或不在本模组的回调期间均无法读取。读取到的是本次回调的副本，修改副本不会改变宿主的时机和定位计算。
 
 ```json
 {
-  "native": true,
+  "callback": true,
   "observations": { "joints": [2, 18, 54] }
 }
 ```
 
-在 V2 回调期间用初始化时的原始 `api` 和本次收到的 `view` 查询。下例的 `observe` 为已解析的 `RmNativeMonsterObservationV1` 函数指针。成功时返回 0 并复制数据，失败时返回 -1，输出保持原样。不要缓存回调参数。停用、离区暂停和销毁通知期间没有快照。
+### Lua 5.4 / LuaJIT 快照
+
+构造注册数据前检查 `rm.monster_observation_v1` 是否存在。兼容旧宿主时省略整个 `observations`，并在回调中跳过这些函数。数组从 1 开始。缺失的关节在 `obs.joint` 内为 `nil`，遍历请使用 `obs.joint_count`。只有查询快照时才构造额外的 Lua 表。
+
+```lua
+-- In think(v, out), using the joint list above.
+local obs = rm.monster_observation_v1 and rm.monster_observation_v1()
+if obs then
+    local point = obs.joint[2] -- joint 18
+    local s = point and rm.monster_spatial_v1(point, 120)
+    local due = rm.monster_cue_v1(30, 0)
+    if s and due == rm.CUE_CROSSED then
+        -- Use s.distance, s.pan and s.azimuth for a cue on this move.
+    end
+end
+```
+
+### WASM 快照
+
+包含 `mod_native_monster.h` 和 [rmod_wasm.h](../sdk/runtime-mod/wasm/rmod_wasm.h)。新增导入只在使用时才需要。引用这些导入的模块需要支持它们的宿主，旧模块仍可沿用原交换区。结构和坐标缓冲区使用 4 字节对齐的模块内存。每次调用都重新解析地址，支持 `memory.grow`。
+
+```c
+// In rmod_monster_think_v2, independent of the existing exchange.
+RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1};
+if (rm_monster_observation_v1(&obs) == 0) {
+    const float *point = rm_monster_extra_joint(&obs, 1); // joint 18
+    RmMonsterSpatialV1 s;
+    if (point && rm_monster_spatial_v1(point, 120.f, &s) == 0 &&
+        rm_monster_cue_v1(30.f, 0.f) == RM_CUE_CROSSED) {
+        // Use s.distance, s.pan and s.azimuth.
+    }
+}
+```
+
+Lua 和 WASM 的时机、定位函数在回调内直接使用宿主原始帧，不需要先读整份快照。没有可用快照时，时机函数返回 `CUE_NONE`，Lua 读取和定位返回 `nil`，WASM 读取和定位返回 -1 且不改写输出。Lua 的容差和耳高均可省略，默认值为 0。
+
+### Native 快照
+
+先在活动宿主中解析独立导出 `rm_native_monster_observation_v1`，缺少时省略整个 `observations`。在 V2 回调期间用初始化时的原始 `api` 和本次收到的 `view` 查询。下例的 `observe` 为已解析的 `RmNativeMonsterObservationV1` 函数指针。成功时返回 0 并复制数据，失败时返回 -1，输出保持原样。不要缓存回调参数。
 
 ```c
 RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1};
@@ -73,11 +111,13 @@ if (observe && observe(api, view, &obs) == 0) {
 }
 ```
 
-- 额外关节按声明顺序返回，最多 48 项，编号 0 至 254。按索引检查两段 `joint_mask` 或调用 `rm_monster_extra_joint`。无效关节返回空指针。原有 16 项 `watch_joints` 和控制输出的索引不变。
+### 三端共用规则
+
+- 额外关节按声明顺序返回，最多 48 项，编号 0 至 254。按索引检查两段 `joint_mask` 或调用 `rm_monster_extra_joint`。C 辅助函数对无效关节返回空指针。原有 16 项 `watch_joints` 和控制输出的索引不变。
 - `RM_OBS_PREVIOUS` 标记同实例、同区域的上次回调。切换区域时清空连续性。`REPLACED` 表示上次没有收到 END 就换了动作。`POSE_ENTRY` 标记回调选定反应姿势后的首帧，即使 GU 动作号相同也要重置该动作的一次性音效记录。
 - `first` 和 `last` 包含首尾样本，`end_exclusive` 受动作图的 `end` 限制。`MOTION_END` 表示动画终止，`LIMIT` 表示到达声明的截止位置，两者可以同时成立。异常状态的 `LOOP`、`RELEASE` 分别表示回到保持段和跳到恢复段，`before_seek` 保留跳转前样本，`REWIND` 表示其他倒退。
 - `rm_monster_cue_v1` 通常检查上次样本之后到当前样本的区间。入场时包含首样本，跳转和倒退时只匹配落点。一次性声音可以指定大于 0 且不超过 8 个样本的容差，动画自然提前结束时返回 `RM_CUE_TAIL`。声明的截断、受伤中断、重复 END 和跨区不补尾。持续声起点使用 0 容差。调用方仍按实例、动作及事件去重和停声，不能用补尾驱动攻击或状态转换。
-- `LISTENER` 取同区本地猎人，与 AI 目标无关。`CAMERA` 提供镜头位置和朝向。空间辅助函数用猎人加耳高计算距离，用镜头计算左右声像和角度。只有镜头时用镜头作听点，只有猎人时居中，两者都没有时返回 -1。`LOCAL_HIT` 表示此怪物被记录的命中对象为本地猎人，不能据此推断实际扣血。
+- `LISTENER` 取同区本地猎人，与 AI 目标无关。`CAMERA` 提供镜头位置和朝向。空间辅助函数用猎人加耳高计算距离，用镜头计算左右声像和角度。只有镜头时用镜头作听点，只有猎人时居中，两者都没有时返回失败。`obs.flags` 中的 `RM_OBS_LOCAL_HIT` 检查本地猎人，`view.signals` 中的 `RM_HUNTER_HIT` 检查主目标猎人。两者均不能单独证明扣血。
 
 ## 动作、判定与奖励
 

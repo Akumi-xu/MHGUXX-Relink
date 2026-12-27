@@ -3804,6 +3804,13 @@ typedef struct {
 } RmObservationScope;
 static __thread RmObservationScope observation_scope;
 
+const RmMonsterObservationV1 *rm_script_monster_observation(const RmMod *mod, const RmMonsterFrameV1 **frame) {
+    const RmObservationScope *s = &observation_scope;
+    if (!mod || !s->data || s->owner != mod || !mod->script_think || !mod->monster_busy) return NULL;
+    if (frame) *frame = &s->view->base;
+    return s->data;
+}
+
 RM_NATIVE_EXPORT int rm_native_monster_observation_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
                                                      RmMonsterObservationV1 *out) {
     const RmObservationScope *s = &observation_scope;

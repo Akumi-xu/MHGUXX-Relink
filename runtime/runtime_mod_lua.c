@@ -1347,6 +1347,56 @@ static int l_guest_arena_stats(lua_State *L) {
     FIELD(&s, reusable_bytes); FIELD(&s, free_blocks); FIELD(&s, largest_free);
     return 1;
 }
+// Build the extra table only when the controller asks for it. Invalid
+// joints are absent, and joint_count includes those holes.
+static int l_monster_observation_v1(lua_State *L) {
+    const RmMonsterObservationV1 *v = rm_script_monster_observation(lua_mod(L), NULL);
+    if (!v) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 19);
+    FIELD(v, size); FIELD(v, version); FIELD(v, instance); FIELD(v, flags);
+    FIELD(v, previous_move); FIELD(v, previous_clip); FIELD(v, previous_flags);
+    FIELD(v, previous_sample); FIELD(v, before_seek);
+    FIELD(v, first); FIELD(v, last); FIELD(v, end_exclusive);
+    VECTOR(listener); VECTOR(eye); VECTOR(forward); VECTOR(right);
+    FIELD(v, joint_count); VECTOR(joint_mask);
+    lua_createtable(L, (int)v->joint_count, 0);
+    for (uint32_t i = 0; i < v->joint_count; ++i) {
+        if (!rm_monster_extra_joint(v, i)) continue;
+        PUSH_VECTOR(v->joint[i]);
+        lua_rawseti(L, -2, (int)i + 1);
+    }
+    lua_setfield(L, -2, "joint");
+    return 1;
+}
+
+static int l_monster_cue_v1(lua_State *L) {
+    const RmMonsterFrameV1 *f = NULL;
+    const RmMonsterObservationV1 *obs = rm_script_monster_observation(lua_mod(L), &f);
+    float at = (float)value_number(L, 1);
+    float tail = lua_isnoneornil(L, 2) ? 0.f : (float)value_number(L, 2);
+    lua_pushinteger(L, rm_monster_cue_v1(f, obs, at, tail));
+    return 1;
+}
+
+static int l_monster_spatial_v1(lua_State *L) {
+    const RmMonsterObservationV1 *obs = rm_script_monster_observation(lua_mod(L), NULL);
+    if (!obs) { lua_pushnil(L); return 1; }
+    luaL_checktype(L, 1, LUA_TTABLE);
+    float source[3];
+    for (int i = 0; i < 3; ++i) {
+        lua_rawgeti(L, 1, i + 1);
+        source[i] = (float)value_number(L, -1);
+        lua_pop(L, 1);
+    }
+    float height = lua_isnoneornil(L, 2) ? 0.f : (float)value_number(L, 2);
+    RmMonsterSpatialV1 s;
+    if (rm_monster_spatial_v1(obs, source, height, &s)) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 4);
+    PUSH_VECTOR(s.to_listener); lua_setfield(L, -2, "to_listener");
+    FIELD(&s, distance); FIELD(&s, pan); FIELD(&s, azimuth);
+    return 1;
+}
+
 static int lua_monster_frame(lua_State *L) {
     RmModLua *p = lua_mod(L)->lua_priv;
     if (!p->view || lua_gettop(L)) return luaL_error(L, "no monster frame");
@@ -1828,6 +1878,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"asset_read", l_asset_read},
         {"shared_set", l_shared_set},
         {"register_monsters_v2", l_register_monsters_v2},
+        {"monster_observation_v1", l_monster_observation_v1},
+        {"monster_cue_v1", l_monster_cue_v1},
+        {"monster_spatial_v1", l_monster_spatial_v1},
         {"pcm_v1", l_pcm_v1},
         {"scene_atlas_v1", l_scene_atlas_v1},
         {"scene_submit_v1", l_scene_submit_v1},
@@ -1958,6 +2011,10 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(MONSTER_SLAIN); CONSTANT(MONSTER_RETIRED); CONSTANT(MONSTER_AREA_CHANGED);
     CONSTANT(MONSTER_SPAWN); CONSTANT(MONSTER_SUSPEND); CONSTANT(MONSTER_SEEK);
     CONSTANT(MONSTER_CAPTURED); CONSTANT(MONSTER_RIDING); CONSTANT(MONSTER_DEFAULT);
+    CONSTANT(OBS_PREVIOUS); CONSTANT(OBS_MOTION_END); CONSTANT(OBS_LIMIT); CONSTANT(OBS_REPLACED);
+    CONSTANT(OBS_LOOP); CONSTANT(OBS_RELEASE); CONSTANT(OBS_REWIND); CONSTANT(OBS_POSE_ENTRY);
+    CONSTANT(OBS_LISTENER); CONSTANT(OBS_CAMERA); CONSTANT(OBS_LOCAL_HIT); CONSTANT(OBS_EXTRA_JOINTS);
+    CONSTANT(CUE_NONE); CONSTANT(CUE_CROSSED); CONSTANT(CUE_TAIL);
     CONSTANT(CONTROL_SPEED); CONSTANT(CONTROL_TURN); CONSTANT(CONTROL_RAGE);
     CONSTANT(CONTROL_ZONES); CONSTANT(CONTROL_DETACH); CONSTANT(CONTROL_REACTION);
     CONSTANT(CONTROL_SPAWN_HP); CONSTANT(CONTROL_TRAVEL); CONSTANT(CONTROL_DROP);

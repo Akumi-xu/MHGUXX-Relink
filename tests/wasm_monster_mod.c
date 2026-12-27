@@ -1,11 +1,14 @@
 // Real wasm32 client. Runs alongside the Lua and Native fixtures, sharing neither memory nor handles.
 #include "mod_native.h"
 #include "mod_native_content.h"
+#include "mod_native_monster.h"
 #include "mod_native_pcm.h"
 #include "mod_native_resources.h"
 #include "rmod_wasm.h"
 
 static RmMonsterExchangeV2 exchange;
+static RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1};
+_Static_assert(sizeof obs == 684 && sizeof exchange == 500 && sizeof(RmMonsterSpatialV1) == 24, "monster ABI");
 static int panel;
 RM_EXPORT("panel_draw") void panel_draw(void) {}
 static RmCatalogV1 row = {.size = sizeof row, .kind = "monster", .id = 6002};
@@ -13,6 +16,7 @@ static int catalog(int op) { row.op = op; return rm_catalog_v1(&row); }
 #define REQUIRE(x) do { if (!(x)) return __LINE__; } while (0)
 
 int rmod_init(void) {
+    REQUIRE(rm_monster_observation_v1(&obs) == -1 && !obs.instance && rm_monster_cue_v1(0, 0) == RM_CUE_NONE);
     RmGuestArenaStats stats = {.size = sizeof stats, .version = 1};
     REQUIRE(!rm_guest_arena_stats(&stats) && stats.version == 1);
     panel = rm_ui_panel(RM_STR("Wasm"), RM_STR("panel_draw"));
@@ -42,7 +46,7 @@ int rmod_init(void) {
     REQUIRE(!rm_pcm_v1(&page) && rm_pcm_v1(&page) == -1);
     const char json[] = "{\"monsters\":[{\"id\":3641,\"name\":\"Wasm\",\"resource_template\":57,"
         "\"ailments\":{\"buildup_percent\":[50,0,100,100,200]},\"controller\":{\"callback\":true,"
-        "\"carry\":{\"radius\":40},"
+        "\"observations\":{\"joints\":[0,1]},\"carry\":{\"radius\":40},"
         "\"gather\":{\"kind\":\"mining\",\"count\":2,\"height\":30,\"radius\":50,\"items\":[[100,1,43]]},"
         "\"initial\":0,\"slain\":1,\"moves\":["
         "{\"id\":0,\"clip\":1,\"next\":0},{\"id\":1,\"clip\":2,\"next\":1}]}}]}";
@@ -57,6 +61,36 @@ uint32_t think(RmMonsterExchangeV2 *x) {
     const RmMonsterViewV2 *v = &x->view;
     REQUIRE(x == &exchange && v->size == sizeof *v && v->base.instance == 7 && !x->control.flags);
     if (!v->base.hp) { x->control.flags = RM_CONTROL_DROP; __builtin_trap(); }
+    if (v->base.flags == RM_MONSTER_END) {
+        REQUIRE(rm_monster_observation_v1((void *)0xfffffffc) == -1);
+        REQUIRE(rm_monster_observation_v1((void *)((char *)&obs + 1)) == -1);
+        obs.instance = 99;
+        obs.version = 2;
+        REQUIRE(rm_monster_observation_v1(&obs) == -1 && obs.instance == 99);
+        obs.version = 1;
+        --obs.size;
+        REQUIRE(rm_monster_observation_v1(&obs) == -1 && obs.instance == 99);
+        ++obs.size;
+        REQUIRE(!rm_monster_observation_v1(&obs) && obs.instance == 7 && obs.previous_move == v->base.move);
+        REQUIRE(obs.previous_sample == 177.5f && obs.before_seek == v->base.sample && (obs.flags & RM_OBS_LOCAL_HIT));
+        REQUIRE(!rm_monster_extra_joint(&obs, 0) && rm_monster_extra_joint(&obs, 31));
+        const float *p = rm_monster_extra_joint(&obs, 47);
+        REQUIRE(p && p[0] == 3 && p[1] == 4);
+        RmMonsterSpatialV1 s = {.distance = -1};
+        REQUIRE(rm_monster_spatial_v1((void *)0xfffffffc, 4, &s) == -1 && s.distance == -1);
+        REQUIRE(rm_monster_spatial_v1(p, 4, (void *)0xfffffffc) == -1);
+        REQUIRE(!rm_monster_spatial_v1(p, 4, &s) && s.distance == 3 && s.pan == .6f && s.to_listener[0] == -3);
+        int cut = obs.flags & RM_OBS_LIMIT;
+        x->view.base.sample = obs.last = obs.joint[47][0] = 0;
+        REQUIRE(rm_monster_cue_v1(178, 0) == RM_CUE_CROSSED && rm_monster_cue_v1(180, 0) == RM_CUE_NONE);
+        REQUIRE(rm_monster_cue_v1(180, 4) == (cut ? RM_CUE_NONE : RM_CUE_TAIL));
+        REQUIRE(__builtin_wasm_memory_grow(0, 1) != (unsigned)-1);
+        REQUIRE(!rm_monster_observation_v1(&obs) && obs.joint[47][0] == 3 && obs.last == 182);
+        x->control.flags = RM_CONTROL_SPEED;
+        x->control.speed = 2;
+        return cut ? 125 : 124;
+    }
+    REQUIRE(rm_monster_observation_v1(&obs) == -1 && rm_monster_cue_v1(178, 4) == RM_CUE_NONE);
     if (v->base.flags & RM_MONSTER_RETIRED) return RM_MONSTER_DEFAULT;
     if (v->base.flags & RM_MONSTER_SPAWN) {
         REQUIRE(rm_ui_panel_focus(panel, 1) && !rm_ui_panel_focus(panel - 1, 1));

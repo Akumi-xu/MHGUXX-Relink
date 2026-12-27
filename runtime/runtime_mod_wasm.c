@@ -1028,6 +1028,40 @@ static void n_register_monsters_v2(wasm_exec_env_t env, uint64_t *args) {
     native_raw_set_return(0);
 }
 
+// Never cache a pointer into module memory: the controller may have grown
+// memory since registration or even since its last observation this tick.
+static void n_monster_observation_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    RmWasm *w = wasm_caller(env);
+    const RmMonsterObservationV1 *obs = w ? rm_script_monster_observation(w->owner, NULL) : NULL;
+    RmMonsterObservationV1 *out = (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *out);
+    native_raw_set_return(-1);
+    if (!obs || !out || out->size != sizeof *out || out->version != 1) return;
+    *out = *obs;
+    native_raw_set_return(0);
+}
+static void n_monster_cue_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(float, at, args);
+    native_raw_get_arg(float, tail, args);
+    RmWasm *w = wasm_caller(env);
+    const RmMonsterFrameV1 *f = NULL;
+    const RmMonsterObservationV1 *obs = w ? rm_script_monster_observation(w->owner, &f) : NULL;
+    native_raw_set_return(rm_monster_cue_v1(f, obs, at, tail));
+}
+static void n_monster_spatial_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, src, args);
+    native_raw_get_arg(float, height, args);
+    native_raw_get_arg(uint32_t, dst, args);
+    RmWasm *w = wasm_caller(env);
+    const RmMonsterObservationV1 *obs = w ? rm_script_monster_observation(w->owner, NULL) : NULL;
+    const float *source = (src & 3) ? NULL : wasm_buffer(w, src, 3 * sizeof(float));
+    RmMonsterSpatialV1 *out = (dst & 3) ? NULL : wasm_buffer(w, dst, sizeof *out);
+    native_raw_set_return(rm_monster_spatial_v1(obs, source, height, out));
+}
+
 static void n_guest_arena_stats(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args);
@@ -1437,6 +1471,9 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_data_write", (void *)n_data_write, NULL, NULL},
     {"rm_data_delete", (void *)n_data_delete, NULL, NULL},
     {"rm_register_monsters_v2", (void *)n_register_monsters_v2, "(iii)i", NULL},
+    {"rm_monster_observation_v1", (void *)n_monster_observation_v1, "(i)i", NULL},
+    {"rm_monster_cue_v1", (void *)n_monster_cue_v1, "(ff)i", NULL},
+    {"rm_monster_spatial_v1", (void *)n_monster_spatial_v1, "(ifi)i", NULL},
     {"rm_guest_arena_stats", (void *)n_guest_arena_stats, "(i)i", NULL},
     {"rm_catalog_v1", (void *)n_catalog_v1, "(i)i", NULL},
     {"rm_pcm_v1", (void *)n_pcm_v1, "(i)i", NULL},
