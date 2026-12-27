@@ -7,6 +7,7 @@
 #include "rmod_wasm.h"
 
 static RmMonsterExchangeV2 exchange;
+static RmMonsterWorldV1 world = {.size = sizeof world, .version = 1};
 static RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1};
 static RmMonsterActionStateV1 state = {.size = sizeof state, .version = 1};
 static RmMonsterTraceV1 ray = {.size = sizeof ray, .version = 1, .start = {0,10,0}, .end = {0,-10,0}};
@@ -30,6 +31,7 @@ static int catalog(int op) { row.op = op; return rm_catalog_v1(&row); }
 
 int rmod_init(void) {
     REQUIRE(rm_monster_trace_v1(&ray, &result) == -1 && !result.flags);
+    REQUIRE(rm_monster_world_v1(&world) == -1);
     REQUIRE(rm_monster_action_v1(&shot) == -1 && rm_monster_action_state_v1(0, &state) == -1);
     REQUIRE(rm_monster_observation_v1(&obs) == -1 && !obs.instance && rm_monster_cue_v1(0, 0) == RM_CUE_NONE);
     RmGuestArenaStats stats = {.size = sizeof stats, .version = 1};
@@ -75,6 +77,69 @@ RM_EXPORT("rmod_monster_think_v2")
 uint32_t think(RmMonsterExchangeV2 *x) {
     const RmMonsterViewV2 *v = &x->view;
     REQUIRE(x == &exchange && v->size == sizeof *v && v->base.instance == 7 && !x->control.flags);
+    if (v->base.move == 225) {
+        RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .kind = RM_ACTION_TARGET,
+                               .data.target = {RM_TARGET_PALICO, 1}};
+        if (v->base.flags == RM_MONSTER_REPLICA) {
+            if (rm_monster_world_v1(&world)) return 0;
+            RmMonsterContactV1 e = world.events[0];
+            return e.kind == RM_EVENT_REPLICA && e.slot == 5 && e.phase == 3 && e.state == 81 &&
+                rm_monster_action_v1(&a) == -1 ? 124 : 0;
+        }
+        if (rm_monster_action_v1(&a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_FOLLOW, .slot = 3,
+                                 .data.follow = {57, 8, 9, 255, 2}};
+        if (rm_monster_action_v1(&a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_ATTACK, .slot = 2,
+                                 .data.attack = {.flags = RM_ACTION_JOINT, .radius = 10, .frames = 8, .joint = 17}};
+        if (rm_monster_action_v1(&a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_AILMENT,
+                                 .slot = RM_AILMENT_PARALYSIS, .data.ailment = {0, 50, 130}};
+        if (rm_monster_action_v1(&a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_STAGE_BREAK, .slot = 3,
+                                 .data.stage = {100}};
+        if (!rm_monster_action_v1(&a)) return 0;
+        a.data.stage.map = 71;
+        if (rm_monster_action_v1(&a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_HURT_BONE, .slot = 17,
+                                 .data.bone = {.scale = {2, 1, 1}}};
+        if (rm_monster_action_v1(&a)) return 0;
+        a.kind = RM_ACTION_BONE;
+        if (!rm_monster_action_v1(&a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_SYNC, .slot = 255,
+                                 .data.sync = {3, 81}};
+        if (rm_monster_action_v1(&a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_REINFORCE,
+                                 .data.reinforce = {4119, 2, 4}};
+        if (!rm_monster_action_v1(&a)) return 0;
+        a.data.reinforce.limit = 2;
+        if (rm_monster_action_v1(&a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_RELOCATE, .slot = 3,
+                                 .data.relocate = {57, 8, 9, 13}};
+        if (!rm_monster_action_v1(&a)) return 0;
+        a.data.relocate.area = 4;
+        if (rm_monster_action_v1(&a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_WITHDRAW, .slot = 1,
+                                 .data.withdraw = {4119, 42, 3}};
+        return rm_monster_action_v1(&a) ? 0 : 125;
+    }
+    if (v->base.move == 224) {
+        REQUIRE(rm_monster_world_v1((void *)0xfffffffc) == -1 && rm_monster_world_v1((void *)((char *)&world + 1)) == -1);
+        REQUIRE(!rm_monster_world_v1(&world) && world.events[0].amount == 75 && world.roster[0].revision == 9);
+        RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .kind = RM_ACTION_FLIGHT,
+                               .data.flight = {RM_FLIGHT_MOVE, {0,-24,0}, 7, 1}};
+        REQUIRE(!rm_monster_action_v1(&a));
+        a.kind = RM_ACTION_TARGET;
+        a.data.target.mode = RM_TARGET_LOCK;
+        a.data.target.hunter = 2;
+        REQUIRE(!rm_monster_action_v1(&a));
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_CAMERA,
+                                 .data.camera = {.5f, 32, 60, 4001}};
+        REQUIRE(rm_monster_action_v1(&a) == -1);
+        a.data.camera.radius = 150;
+        REQUIRE(!rm_monster_action_v1(&a));
+        return 127;
+    }
     if (!v->base.hp) {
         rm_monster_action_v1(&shot);
         x->control.flags = RM_CONTROL_DROP;

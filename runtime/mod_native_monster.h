@@ -7,14 +7,31 @@
 #include "mod_native_content.h"
 
 // Optional controller.actions extension to a registered V2 think callback.
-// All positions are GU world coordinates. Time is in scene frames.
+// Positions are GU world coordinates unless noted. Time is in scene frames.
 enum {
     RM_ACTION_LAUNCH = 1,   // start, velocity, gravity (acceleration on Y)
     RM_ACTION_ATTACK = 2,   // start..end, equal endpoints make a sphere
     RM_ACTION_RESHAPE = 3,  // update an ATTACK in place, frames=0 keeps its deadline
     RM_ACTION_CANCEL = 4,
-    RM_ACTION_BONE = 5,     // slot = logical joint, visual only, one tick
+    RM_ACTION_BONE = 5,     // slot = logical joint, draw and JOINT attacks, one tick
     RM_ACTION_MATERIAL = 6, // slot = model material index, one tick
+    RM_ACTION_FLIGHT = 7,  // slot 0; velocity in world units per scene frame
+    RM_ACTION_PROBE = 8,   // slot 0; read the result at the next tick
+    RM_ACTION_TARGET = 9,  // slot 0; persistent until cleared or target leaves
+    RM_ACTION_THREAT = 10, // slot = hunter
+    RM_ACTION_VITALS = 11, // slot 0; zero hp/rates leave them unchanged
+    RM_ACTION_PART = 12,   // slot = part; positive remaining counters
+    RM_ACTION_ZONE = 13,   // slot = part; row in controller.zones
+    RM_ACTION_AILMENT = 14,// slot 0: timed restraint; 1..5: buildup; 6: cure poison; 7..8: flash/trap
+    RM_ACTION_IMPACT = 15, // slot 0; next tick's confirmed contacts
+    RM_ACTION_FOLLOW = 16, // slot = GU roster slot; one tick, joint 255 = root
+    RM_ACTION_STAGE_BREAK = 17, // slot = destructible ID on the active map and area
+    RM_ACTION_HURT_BONE = 18, // BONE plus GU's body volume pass, one tick
+    RM_ACTION_CAMERA = 19, // slot 0; local ordinary quest orbit, one tick
+    RM_ACTION_SYNC = 20, // slot 0..15 for a live projectile, 255 for state only
+    RM_ACTION_REINFORCE = 21, // slot 0; one dormant small monster in the current area, offline solo
+    RM_ACTION_RELOCATE = 22, // roster slot; request a native route, offline solo
+    RM_ACTION_WITHDRAW = 23, // roster slot; own summoned small monster only, offline solo
     RM_ACTION_SLOTS = 16,
     RM_ACTION_LIMIT = 32
 };
@@ -23,6 +40,7 @@ enum {
     RM_ACTION_PIERCE = 2,  // keep flying after a receiver contact
     RM_ACTION_IGNORE_TERRAIN = 4,
     RM_ACTION_CLIP_TERRAIN = 8, // ATTACK: clip its center line on creation and each reshape
+    RM_ACTION_JOINT = 16, // ATTACK/RESHAPE: local endpoints, world radius
     RM_ACTION_GROUP_SHIFT = 8, RM_ACTION_GROUP_MASK = 0xff00,
     RM_ACTION_PRIORITY_SHIFT = 16, RM_ACTION_PRIORITY_MASK = 0xff0000
 };
@@ -34,12 +52,48 @@ enum {
     RM_ACTION_IDLE, RM_ACTION_ACTIVE, RM_ACTION_HIT, RM_ACTION_TERRAIN,
     RM_ACTION_EXPIRED, RM_ACTION_CANCELLED, RM_ACTION_REJECTED
 };
+enum { RM_FLIGHT_TAKEOFF = 1, RM_FLIGHT_MOVE, RM_FLIGHT_HOVER, RM_FLIGHT_LAND };
+enum { RM_TARGET_AUTO, RM_TARGET_LOCK, RM_TARGET_CLEAR, RM_TARGET_PALICO };
+enum { RM_AILMENT_TIMER, RM_AILMENT_POISON, RM_AILMENT_SLEEP, RM_AILMENT_PARALYSIS, RM_AILMENT_STUN, RM_AILMENT_EXHAUST,
+       RM_AILMENT_CURE_POISON, RM_AILMENT_FLASH, RM_AILMENT_TRAP };
+enum { RM_WORLD_FLYING = 1, RM_WORLD_BLOCKED = 2, RM_WORLD_FLOOR = 4,
+       RM_WORLD_PROBED = 8, RM_WORLD_HIT = 16, RM_WORLD_PROBE_FLOOR = 32, RM_WORLD_STAGE_TRIGGERED = 64, RM_WORLD_SYNC = 128,
+       RM_WORLD_REINFORCE_QUEUED = 256, RM_WORLD_RELOCATE_REQUESTED = 512, RM_WORLD_WITHDRAW_REQUESTED = 1024 };
+enum { RM_EVENT_DAMAGE = 1, RM_EVENT_HUNTER_HIT, RM_EVENT_PROJECTILE_HIT, RM_EVENT_SETTLEMENT, RM_EVENT_REPLICA };
+enum { RM_WORLD_ROSTER = 10, RM_WORLD_EVENTS = 16 };
+
+typedef struct RmMonsterMemberV1 {
+    uint32_t species, set_id, revision, slot, area, hp, max_hp, action, local;
+    float position[3];
+} RmMonsterMemberV1;
+typedef struct RmMonsterContactV1 {
+    uint32_t kind, hunter;
+    union { uint32_t part, slot; }; // slot, phase, state only for RM_EVENT_REPLICA
+    uint32_t amount, hitzone;
+    union { uint32_t serial, phase; };
+    union { uint32_t reaction, state; };
+    float position[3]; // damage: GU contact; outgoing hit: hunter root
+} RmMonsterContactV1;
+typedef struct RmMonsterWorldV1 {
+    uint32_t size, version, instance, flags, set_id, revision, target, hunters;
+    uint32_t airborne, detected, terrain, count, event_count, dropped, ailments;
+    uint32_t palicos, target_kind; // 0 absent, 1 hunter, 2 Palico; target is the roster index
+    float ground, floor, probe_floor, point[3], hunter[4][3];
+    RmMonsterMemberV1 roster[RM_WORLD_ROSTER];
+    RmMonsterContactV1 events[RM_WORLD_EVENTS];
+    float palico[4][3];
+    int32_t buildup[5], threshold[5]; // index = RM_AILMENT_* - 1
+    float poison_elapsed, ailment_frames;
+} RmMonsterWorldV1;
+typedef int (*RmNativeMonsterWorldV1)(const struct RmHostApi *, const RmMonsterViewV2 *, RmMonsterWorldV1 *);
+
 typedef struct RmMonsterActionV1 {
     uint32_t size, version, kind, slot;
     union {
         struct {
             uint32_t flags, row, power, reaction;
-            float start[3], end[3], velocity[3], radius, frames, gravity;
+            float start[3], end[3], velocity[3], radius, frames;
+            union { float gravity; uint32_t joint; };
         } attack;
         struct {
             // Animated local axes. Rotation in radians, applied X, Y, Z.
@@ -50,6 +104,22 @@ typedef struct RmMonsterActionV1 {
             float color[4], light[3]; // RGBA, diffuse light RGB
             uint32_t source; // borrow selected maps from this material on the same model
         } material;
+        struct { uint32_t mode; float velocity[3], radius; uint32_t relative; } flight;
+        struct { float weight, height, fov, radius; } camera;
+        struct { float start[3], end[3]; } probe;
+        struct { uint32_t mode, hunter; } target;
+        struct { int32_t delta; } threat;
+        struct { uint32_t hp; float attack, defense; uint32_t min_hp; } vitals; // renew only min_hp each tick
+        struct { uint32_t stagger, durability; } part;
+        struct { uint32_t row; } zone;
+        struct { uint32_t frames, buildup, threshold; } ailment;
+        struct { uint32_t stun, thunder, reaction; } impact; // reaction 256 = preserve
+        struct { uint32_t species, set_id, revision, joint, mirror_hp; } follow; // 1: ratio; 2: ratio + nonlethal damage relay
+        struct { uint32_t map; } stage;
+        struct { uint32_t phase, state; } sync;
+        struct { uint32_t species, set_type, limit; } reinforce;
+        struct { uint32_t species, set_id, revision, area; } relocate;
+        struct { uint32_t species, set_id, revision; } withdraw;
     } data;
 } RmMonsterActionV1;
 

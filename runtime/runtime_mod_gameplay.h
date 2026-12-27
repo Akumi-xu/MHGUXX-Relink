@@ -27,7 +27,7 @@ void rm_gameplay_enable_tracking(void);  // installs fnhook tracking after the h
 int rm_gameplay_is_tracking_addr(uint32_t addr);
 int rm_gameplay_is_apply_addr(uint32_t addr);
 int rm_gameplay_apply_pending(void);
-void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr);  // tracking before hook dispatch
+void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr, uint32_t sp);  // tracking before hook dispatch
 void rm_gameplay_sync_call(uint32_t addr, const uint32_t args[4]);   // keep pending hit args in sync with terminal args
 int rm_gameplay_hook_allowed(uint32_t point_id, int is_apply, int apply_pending);
 // Event names to emit at an address after hooks: returns count (0..2) for MHGU special points (monster.apply and the
@@ -36,7 +36,7 @@ int rm_gameplay_event_names(uint32_t addr, int apply_pending, const char **out, 
 // WASM event callback kind for a game.* event name (3..14); L0 handles host.frame/host.settings_save itself.
 int rm_gameplay_event_kind(const char *name);
 // Fill the structured hit context for the active call (game.hit.damage pending / apply-stage settle).
-int rm_gameplay_hit_context(uint32_t addr, int after, const uint32_t args[4], RmHitInfo *out);
+int rm_gameplay_hit_context(uint32_t addr, int after, const uint32_t args[4], RmHitInfo *out, RmHitDetailV1 *detail);
 
 #ifdef __cplusplus
 }

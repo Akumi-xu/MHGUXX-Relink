@@ -22,3 +22,10 @@ typedef struct {
     uint32_t pending;        // 1: game.hit.damage stage (HP not applied yet; hp_* nil)
 } RmHitInfo;
 #endif
+
+// Optional contact-time snapshot; an aggregate or ambiguous attribution has no detail.
+enum { RM_HIT_MOTION = 1, RM_HIT_POSITION = 2, RM_HIT_TARGET = 4, RM_HIT_ZONE = 8 };
+typedef struct RmHitDetailV1 {
+    uint32_t size, version, flags, motion_id, target_kind, hitzone;
+    float motion_frame, world_pos[3];
+} RmHitDetailV1;

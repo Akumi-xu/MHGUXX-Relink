@@ -49,7 +49,7 @@ extern "C" fn subscribe(observer: HunterDamageFn) -> bool {
 
 pub(crate) fn enable() {
     if !ENABLED.swap(true, Ordering::AcqRel) {
-        install!(gu_bindings::memory::text(), queue_damage);
+        super::install_damage_queue();
         let base = gu_bindings::memory::text();
         install!(base, dispatch);
         unsafe {
@@ -309,7 +309,7 @@ pub(crate) unsafe fn resolved(
 
 pub(super) fn accepted(ctx: &MonsterContext<'_>, part: u8, amount: u32) {
     if ENABLED.load(Ordering::Acquire) {
-        CURRENT.with(|slot| {
+        let event = CURRENT.with(|slot| {
             if let Some(c) = slot
                 && c.target == ctx.actor_address()
                 && let Some(roll) = c.roll.take_if(|roll| roll.part == part)
@@ -327,16 +327,12 @@ pub(super) fn accepted(ctx: &MonsterContext<'_>, part: u8, amount: u32) {
                     local: roll.local,
                     source: DamageSource::NONE,
                 });
+                return c.event;
             }
+            None
         });
+        if ctx.locally_owned() {
+            crate::species::controller::incoming(ctx, part, amount, event);
+        }
     }
 }
-
-gu_hook! { 0x9d6f8,
-unsafe fn queue_damage(actor: u32, part: u32, amount: i32, mode: i32) -> i32 {
-    let value = original!(actor, part, amount, mode);
-    if value > 0 && part < 8 && on_game_thread() && let Some(ctx) = unsafe { MonsterContext::from_raw(actor) } {
-        accepted(&ctx, part as u8, value as u32);
-    }
-    value
-}}

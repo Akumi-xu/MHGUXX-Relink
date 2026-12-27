@@ -87,12 +87,14 @@ typedef struct {
     RmMonsterActionStateV1 slots[RM_ACTION_SLOTS];
     uint32_t count;
     RmMonsterActionV1 commands[RM_ACTION_LIMIT];
+    RmMonsterWorldV1 world;
 } RmMonsterActions;
 // Host-only bridge. No function pointer is carried in the mod's packet.
 typedef struct {
     int (*query)(void *ctx, uint32_t area, const RmMonsterTraceV1 *, RmMonsterTraceResultV1 *);
     void *ctx;
 } RmMonsterTerrain;
+const RmMonsterWorldV1 *rm_script_monster_world(const RmMod *mod);
 uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
                             const RmMonsterObservationV1 *obs, RmMonsterActions *actions,
                             const RmMonsterTerrain *terrain);
@@ -145,7 +147,7 @@ typedef struct RmSetting {
 
 // ---- host operations used by runtime_mod_lua.c (all return 0 ok, -1 error; message via rm_host_last_error)
 int rm_host_current_phase(RmMod *mod);
-int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out);
+int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out, RmHitDetailV1 *detail);
 int rm_host_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out);
 int rm_host_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value);
 int rm_host_call_result(RmMod *mod, long long call_id, uint32_t *out);

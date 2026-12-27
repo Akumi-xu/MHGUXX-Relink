@@ -1,0 +1,330 @@
+//! Opt-in CommonLarge playback. GU owns position and combat; only the owner runs AI.
+use super::*;
+use gu_bindings::{
+    entity::MonsterSpawn,
+    monster::network::{self, ActionSequence, CheckedCodec, Words},
+};
+
+pub(super) static CODEC: CheckedCodec = CheckedCodec {
+    pack,
+    unpack,
+    snapshot: Some(receive),
+};
+
+#[derive(Default)]
+struct Stream {
+    key: (MonsterSpawn, u32, Option<u8>, bool),
+    actions: ActionSequence,
+    snapshots: ActionSequence,
+    effects: ActionSequence,
+    effect: Option<(u8, Words)>,
+    instance: u32,
+    entry: Option<u16>,
+    elapsed: f32,
+    pending: Option<(u8, Words)>,
+}
+static STREAMS: Shared<BTreeMap<u32, Stream>> = Shared::new(BTreeMap::new());
+
+// A status block and even the actor address can be recycled between spawns.
+fn stream<'a>(all: &'a mut BTreeMap<u32, Stream>, ctx: &MonsterContext<'_>) -> &'a mut Stream {
+    let actor = ctx.actor_address();
+    let key = (
+        ctx.spawn(),
+        unsafe { crate::gu::read(actor, 5160) },
+        ctx.network_controller(),
+        ctx.locally_owned(),
+    );
+    let s = all.entry(actor).or_default();
+    if s.key != key {
+        *s = Stream {
+            key,
+            ..Stream::default()
+        };
+    }
+    s
+}
+
+pub(super) fn refresh(ctx: &MonsterContext<'_>, available: bool) {
+    STREAMS.with(|all| {
+        if all.contains_key(&ctx.actor_address()) {
+            let s = stream(all, ctx);
+            // Discard an undelivered pose, not the sequence guards, during an area unload.
+            let area = (available && ctx.health().0 > 0).then(|| ctx.character().area());
+            for packet in [&mut s.effect, &mut s.pending] {
+                if packet.is_some_and(|(a, _)| Some(a) != area) {
+                    *packet = None;
+                }
+            }
+        }
+    });
+}
+
+pub(super) fn retire(actor: u32) {
+    STREAMS.with(|s| s.remove(&actor));
+}
+
+fn controller(ctx: &MonsterContext<'_>) -> Option<&'static Controller> {
+    CONTROLLERS
+        .with(|all| all.get(&ctx.kind()).map(|e| e.0))
+        .filter(|c| c.sync != 0)
+}
+
+fn action_id(id: ActionId) -> u32 {
+    u32::from(id.group) << 8 | u32::from(id.slot)
+}
+
+extern "C" fn pack(ctx: &MonsterContext<'_>, id: ActionId, out: &mut Words) {
+    let Some(c) = controller(ctx) else { return };
+    STREAMS.with(|all| {
+        let s = stream(all, ctx);
+        let serial = s.actions.issue();
+        s.entry = Some(serial);
+        *out = [
+            u32::from(c.sync) << 16 | u32::from(serial),
+            action_id(id),
+            u32::from(ctx.kind().0),
+            0,
+        ];
+    });
+}
+
+extern "C" fn unpack(ctx: &MonsterContext<'_>, id: ActionId, words: &Words) -> bool {
+    let Some(c) = controller(ctx) else {
+        return false;
+    };
+    if words[0] >> 16 != u32::from(c.sync)
+        || words[1] != action_id(id)
+        || words[2] != u32::from(ctx.kind().0)
+        || words[3] != 0
+    {
+        return false;
+    }
+    if id.group == 3
+        && id.slot >= 128
+        && !c
+            .moves
+            .iter()
+            .any(|m| !m.terminal && 128 + m.id.min(126) == id.slot)
+    {
+        return false;
+    }
+    STREAMS.with(|all| {
+        let s = stream(all, ctx);
+        let serial = words[0] as u16;
+        if !s.actions.accept(ctx, serial) {
+            return false;
+        }
+        s.entry = Some(serial);
+        for packet in [&mut s.effect, &mut s.pending] {
+            if packet.is_some_and(|(_, p)| p[3] >> 16 != u32::from(serial)) {
+                *packet = None;
+            }
+        }
+        true
+    })
+}
+
+// Snapshot and action counters are separate: a new phase may overtake its own GU entry.
+pub(super) fn publish(ctx: &MonsterContext<'_>, c: &Controller, state: &State) {
+    let version = c.sync;
+    let f = state.frame;
+    if version == 0
+        || f.flags & (REACTION | SLAIN) != 0
+        || !(f.delta > 0.)
+        || ctx.network_controller().is_none()
+    {
+        return;
+    }
+    if c.sync_effects
+        && let Some([flags, xz, y]) = state
+            .actions
+            .as_ref()
+            .and_then(|a| a.effect(ctx.simulation_position()))
+    {
+        let words = STREAMS.with(|all| {
+            let s = stream(all, ctx);
+            [
+                u32::from(version) << 16 | u32::from(s.effects.issue()),
+                flags | f.movement << 16,
+                xz,
+                u32::from(s.entry.unwrap_or(0)) << 16 | y,
+            ]
+        });
+        network::send(ctx, &words);
+    }
+    let packet = STREAMS.with(|all| {
+        let s = stream(all, ctx);
+        s.elapsed += f.delta;
+        if s.elapsed < 12. && f.flags & (ENTRY | SEEK) == 0 {
+            return None;
+        }
+        s.elapsed = 0.;
+        Some([
+            u32::from(version) << 16 | u32::from(s.snapshots.issue()),
+            f.action | f.movement << 16 | u32::from(ctx.is_flying()) << 24,
+            f.sample.to_bits(),
+            u32::from(ctx.yaw()) | u32::from(s.entry.unwrap_or(0)) << 16,
+        ])
+    });
+    if let Some(words) = packet {
+        network::send(ctx, &words);
+    }
+}
+
+fn pose(
+    c: &'static Controller,
+    ctx: &MonsterContext<'_>,
+    words: &Words,
+) -> Option<(&'static Move, u32)> {
+    let [header, flags, bits, _] = *words;
+    let id = (flags >> 16) as u8;
+    if header >> 16 != u32::from(c.sync)
+        || flags >> 25 != 0
+        || flags & 65535 != action_id(ActionId::new(3, 128 + id.min(126)))
+    {
+        return None;
+    }
+    let m = c.node(id)?;
+    let sample = f32::from_bits(bits);
+    let last = m.last_sample(ctx.actor_address()).ok()?;
+    if m.terminal
+        || last > 65535
+        || !(f32::from(m.first)..=last as f32).contains(&sample)
+        || m.end.is_some_and(|end| sample >= f32::from(end))
+    {
+        return None;
+    }
+    Some((m, sample as u32))
+}
+
+extern "C" fn receive(ctx: &MonsterContext<'_>, words: &Words) {
+    let Some(c) = controller(ctx) else {
+        return;
+    };
+    if !ctx.in_active_area() || !ctx.character().has_model() || words[0] >> 16 != u32::from(c.sync)
+    {
+        return;
+    }
+    let tag = words[1] >> 24;
+    if c.sync_effects && (0xa0..=0xb0).contains(&tag) {
+        if !c.selectable((words[1] >> 16) as u8)
+            || (tag == 0xb0 && (words[2] != 0 || words[3] as u16 != 0))
+        {
+            return;
+        }
+        STREAMS.with(|all| {
+            let s = stream(all, ctx);
+            if s.effects.accept(ctx, words[0] as u16) {
+                s.effect = Some((ctx.character().area(), *words));
+            }
+        });
+        return;
+    }
+    if pose(c, ctx, words).is_none() {
+        return;
+    }
+    STREAMS.with(|all| {
+        let s = stream(all, ctx);
+        if s.snapshots.accept(ctx, words[0] as u16) {
+            s.pending = Some((ctx.character().area(), *words));
+        }
+    });
+}
+
+pub(super) fn playback(c: &'static Controller, ctx: &mut MonsterContext<'_>) {
+    if c.sync == 0 || ctx.health().0 == 0 {
+        return;
+    }
+    let Some(words) = STREAMS.with(|all| {
+        let s = all.get_mut(&ctx.actor_address())?;
+        let (_, w) = s.pending?;
+        if u32::from(s.entry.unwrap_or(0)) != w[3] >> 16
+            || action_id(ctx.current_action()) != w[1] & 65535
+        {
+            return None;
+        }
+        s.pending = None;
+        Some(w)
+    }) else {
+        return;
+    };
+    let Some((m, sample)) = pose(c, ctx, &words) else {
+        return;
+    };
+    if ctx.take_action_entry()
+        || ctx.character().packed_motion() != m.clip
+        || (ctx.character().motion_sample() - sample as f32).abs() > 4.
+    {
+        ctx.play_clip_blended(m.clip, sample, m.blend.unwrap_or(3.));
+        ctx.set_motion_speed(m.speed.unwrap_or(1.));
+    }
+    ctx.set_yaw(Angle::from_units(words[3] as u16));
+    ctx.set_flying(words[1] & (1 << 24) != 0);
+}
+
+// Deliver only after GU accepts the corresponding action, outside the network handler.
+pub(super) fn present(c: &Controller, ctx: &MonsterContext<'_>, owner: u32) {
+    let action = ctx.current_action();
+    let Some((instance, [_, flags, xz, y])) = STREAMS.with(|all| {
+        let s = all.get_mut(&ctx.actor_address())?;
+        let (_, words) = s.effect?;
+        let id = (words[1] >> 16) as u8;
+        if u32::from(s.entry.unwrap_or(0)) != words[3] >> 16
+            || action != ActionId::new(3, 128 + id.min(126))
+        {
+            return None;
+        }
+        s.effect = None;
+        if s.instance == 0 {
+            s.instance = SERIAL.fetch_add(1, Ordering::Relaxed);
+        }
+        Some((s.instance, words))
+    }) else {
+        return;
+    };
+    let id = (flags >> 16) as u8;
+    let Some(node) = c.node(id) else {
+        return;
+    };
+    if node.terminal || node.last_sample(ctx.actor_address()).is_err() {
+        return;
+    }
+    let (hp, max_hp) = ctx.health();
+    let position = ctx.simulation_position();
+    let slot = if flags >> 24 == 0xb0 {
+        255
+    } else {
+        (flags >> 24) & 15
+    };
+    let offset = [xz, y, xz >> 16].map(|v| f32::from(v as i16));
+    let point: [f32; 3] = core::array::from_fn(|i| position[i] + offset[i]);
+    if !position.iter().chain(&point).all(|v| v.abs() <= 1_000_000.) {
+        return;
+    }
+    let frame = Frame {
+        size: size_of::<Frame>() as u32,
+        version: 1,
+        instance,
+        species: u32::from(ctx.kind().0),
+        flags: REPLICA,
+        action: action_id(action),
+        movement: id.into(),
+        clip: node.clip.into(),
+        area: ctx.character().area().into(),
+        hp,
+        max_hp,
+        position,
+        sample: ctx.character().motion_sample(),
+        yaw: f32::from(ctx.yaw()) * (360. / 65536.),
+        ..Frame::default()
+    };
+    Packet::present(
+        ctx,
+        owner,
+        frame,
+        slot,
+        (flags >> 8) & 255,
+        flags & 255,
+        point,
+    );
+}

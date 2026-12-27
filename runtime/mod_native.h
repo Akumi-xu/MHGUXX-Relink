@@ -88,6 +88,7 @@ typedef int (*RmCallOriginFn)(const RmHostApi *, RmCallHandle *, RmCallOrigin *)
 
 // L1 gameplay structs (RmHitInfo etc.) live in mod_native_gameplay.h; include kept for existing mods/code.
 #include "mod_native_gameplay.h"
+typedef int (*RmNativeHitDetailV1)(const RmHostApi *, RmCallHandle *, RmHitDetailV1 *);
 
 // Hook callback. `call` is only valid during this callback (and nested call_next/terminal handling).
 // AROUND handlers must call api->call_next(api, call) to continue (cached on later calls); omitting it short-circuits.

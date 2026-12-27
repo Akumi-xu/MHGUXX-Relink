@@ -82,8 +82,11 @@ impl Controller {
             return Err("invalid controller size or initial move".into());
         }
         let mut terminal = BTreeSet::from([self.slain]);
+        if let Some(id) = self.air_slain {
+            terminal.insert(id);
+        }
         if let Some(captures) = self.captured {
-            if captures.contains(&self.slain) {
+            if captures.iter().any(|&id| terminal.contains(&id)) {
                 return Err("capture must use a separate terminal pose".into());
             }
             terminal.extend(captures);
@@ -107,6 +110,21 @@ impl Controller {
         if !self.selectable(self.initial) || self.reaction.is_some_and(|id| !self.selectable(id)) {
             return Err("invalid controller entry or reaction".into());
         }
+        if self.air_reaction.is_some_and(|id| !self.selectable(id))
+            || [self.air_reaction, self.air_slain]
+                .into_iter()
+                .flatten()
+                .any(|id| {
+                    self.node(id).is_none_or(|m| {
+                        !m.hits.is_empty()
+                            || !m.flight.is_some_and(actions::Flight::vertical_landing)
+                    })
+                })
+        {
+            return Err(
+                "air reactions and deaths require a vertical landing without attacks".into(),
+            );
+        }
         if self.encounter.as_ref().is_some_and(|p| !p.valid()) {
             return Err("invalid fixed contact rates or status durations".into());
         }
@@ -115,6 +133,15 @@ impl Controller {
             .is_some_and(|n| !(1..=600).contains(&n) || self.reaction.is_none())
         {
             return Err("invalid boarding frame or no reaction".into());
+        }
+        if self.directions.len() > usize::from(self.attack_rows) {
+            return Err("more directions than declared HDE rows".into());
+        }
+        if self.zones.len() > 64 || !self.actions && !self.zones.is_empty() {
+            return Err("zones require actions and at most 64 rows".into());
+        }
+        if self.sync_effects && (self.sync == 0 || !self.actions) {
+            return Err("sync_effects requires sync and actions".into());
         }
         if self.actions && !self.native {
             return Err("controller callback required for actions".into());
@@ -166,6 +193,13 @@ impl Controller {
                 || !(0.0..=180.).contains(&m.turn)
                 || !(-1000.0..=1000.).contains(&m.forward)
                 || (m.track && m.forward != 0.)
+                || m.camera.is_some_and(|shot| !shot.valid())
+                || m.flight.is_some_and(|flight| {
+                    !flight.valid()
+                        || (m.terminal && self.air_slain != Some(m.id))
+                        || m.track
+                        || m.forward != 0.
+                })
                 || m.links.len() > 64
                 || m.hits.len() > 64
                 || m.markers.len() > 64

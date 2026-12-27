@@ -74,6 +74,7 @@ RM_IMPORT("rm_forge_content") extern int rm_forge_content(const char *json, int 
 // mod_native_pcm.h (audio) and mod_native.h (scene). No native library or SDK service required.
 struct RmMonsterExchangeV2;
 struct RmMonsterObservationV1;
+struct RmMonsterWorldV1;
 struct RmMonsterActionV1;
 struct RmMonsterActionStateV1;
 struct RmMonsterTraceV1;
@@ -90,6 +91,8 @@ RM_IMPORT("rm_register_monsters_v2") extern int rm_register_monsters_v2(const ch
 // writing on failure. The helpers use the original frame, even if the module edits its own copy.
 RM_IMPORT("rm_monster_observation_v1") extern int rm_monster_observation_v1(struct RmMonsterObservationV1 *out);
 // Optional during V2 think with controller.actions. See mod_native_monster.h.
+// World output is a separate size/version=1 buffer, not an extension of the exchange.
+RM_IMPORT("rm_monster_world_v1") extern int rm_monster_world_v1(struct RmMonsterWorldV1 *out);
 RM_IMPORT("rm_monster_action_v1") extern int rm_monster_action_v1(const struct RmMonsterActionV1 *cmd);
 RM_IMPORT("rm_monster_action_state_v1") extern int rm_monster_action_state_v1(unsigned slot, struct RmMonsterActionStateV1 *out);
 RM_IMPORT("rm_monster_trace_v1") extern int rm_monster_trace_v1(const struct RmMonsterTraceV1 *query,
@@ -217,6 +220,10 @@ RM_IMPORT("rm_guest_call8") extern int rm_guest_call8(int addr, int a0, int a1, 
 // game.hit.settle (0x297ddc, alias of game.monster.apply; hooks only run when pending hits exist): confirmed HP.
 // Returns 1 on success, -1 on error.
 RM_IMPORT("rm_hit_context") extern int rm_hit_context(int call_id, unsigned int *out);
+// Optional contact fields: include mod_native_gameplay.h, set size and version=1.
+// Returns 0 on success (inspect flags for individual fields), -1 on error.
+struct RmHitDetailV1;
+RM_IMPORT("rm_hit_detail_v1") extern int rm_hit_detail_v1(int call_id, struct RmHitDetailV1 *out);
 RM_IMPORT("rm_guest_call_fp") extern int rm_guest_call_fp(int addr, const unsigned int *ints, int nints,
                                                            const float *floats, int nfloats,
                                                            const double *doubles, int ndoubles,

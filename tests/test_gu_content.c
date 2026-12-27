@@ -274,6 +274,10 @@ uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonst
     batch->commands[0] = (RmMonsterActionV1){.size = sizeof(RmMonsterActionV1), .version = 1,
         .kind = RM_ACTION_BONE, .slot = 254, .data.bone.scale = {1, 2, 3}};
     batch->count = 1;
+    if (batch->world.size) {
+        assert(batch->world.size == sizeof batch->world && batch->world.instance == 9 && batch->world.palicos == 4);
+        batch->commands[0].slot = 12;
+    }
     return obs ? rm_monster_observed(owner, view, out, obs) : rm_monster_think(owner, view, out) - 1;
 }
 static void monster_exchange(void) {
@@ -314,10 +318,12 @@ static void monster_exchange(void) {
     RmMonsterActions batch = {0};
     batch.slots[15].remaining = 123.5f;
     batch.commands[1].kind = 99;
-    probe.r[2] += 4 + sizeof batch;
     probe.r[13] = STACK_BASE + 0x80000;
     probe.r[14] = 1234;
-    for (int enabled = 0; enabled < 3; ++enabled) {
+    batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = 9, .palicos = 4};
+    for (int n = 0; n < 6; ++n) {
+        int enabled = n % 3;
+        probe.r[2] = start - addr + (n < 3 ? offsetof(RmMonsterActions, world) : sizeof batch);
         ST32(observed, enabled);
         memcpy(G2H(start), &batch, sizeof batch);
         probe.r[0] = 7;
@@ -330,7 +336,7 @@ static void monster_exchange(void) {
         }
         assert(probe.r[0] == (uint32_t)(126 + enabled) && result.count == 1);
         assert(probe.r[1] == addr && probe.r[13] == STACK_BASE + 0x80000 && probe.r[14] == 1234);
-        assert(result.commands[0].slot == 254 && result.commands[0].data.bone.scale[2] == 3);
+        assert(result.commands[0].slot == (n < 3 ? 254 : 12) && result.commands[0].data.bone.scale[2] == 3);
         assert(result.commands[1].kind == 99 && !memcmp(result.slots, batch.slots, sizeof batch.slots));
     }
 }

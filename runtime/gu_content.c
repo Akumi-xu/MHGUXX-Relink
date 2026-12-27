@@ -179,9 +179,10 @@ static void gu_monster(Cpu *c) {
     const uint32_t prefix = sizeof view + sizeof out;
     bool extended = c->r[2] == prefix + sizeof(RmMonsterObservationV1);
     _Static_assert(sizeof(RmMonsterActionV1) == 80 && sizeof(RmMonsterActionStateV1) == 56 &&
-                   sizeof(RmMonsterActions) == 3460, "monster actions ABI");
+                   offsetof(RmMonsterActions, world) == 3460 && sizeof(RmMonsterWorldV1) == 1356, "monster actions ABI");
     const uint32_t header = prefix + sizeof(RmMonsterObservationV1) + 4;
-    bool actions = c->r[2] == header + sizeof(RmMonsterActions);
+    bool world = c->r[2] == header + sizeof(RmMonsterActions);
+    bool actions = world || c->r[2] == header + offsetof(RmMonsterActions, world);
     if (!owner || (!extended && !actions && c->r[2] != prefix) || !kernel_mapped(src, c->r[2])) return;
     memcpy(&view, G2H(src), sizeof view);
     if (actions) {
@@ -192,6 +193,8 @@ static void gu_monster(Cpu *c) {
         if (observed) memcpy(&obs, G2H(src + prefix), sizeof obs);
         RmMonsterActions batch;
         memcpy(batch.slots, G2H(src + header), sizeof batch.slots);
+        batch.world.size = 0;
+        if (world) memcpy(&batch.world, G2H(src + header + offsetof(RmMonsterActions, world)), sizeof batch.world);
         batch.count = UINT32_MAX;
         uint32_t dest = src + header + sizeof batch.slots;
         MonsterTraceContext ctx = {c, dest + 4};

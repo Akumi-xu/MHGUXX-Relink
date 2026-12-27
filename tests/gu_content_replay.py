@@ -232,9 +232,11 @@ def controlled_species(g, send):
     assert frames == [(1, ids[2], 0)], (frames, g.logs[-4:])
     flags = 4096  # CONTROL_PLATFORM
     tick(ids[3])
-    hunter, methods, quest = g.alloc(16384), g.alloc(32), g.alloc(4)
+    hunter, methods, quest = g.alloc(16384), g.alloc(160), g.alloc(4)
     g.put(hunter, methods)
     g.put(methods+20, quest)
+    g.put(methods+136, g.alloc(4))
+    g.stub(g.get(methods+136),lambda *_: 0)  # no AI target on synthetic hunter
     g.stub(quest, lambda *_: 0x1886bb8)
 
     def grounded(x):
@@ -337,6 +339,621 @@ def controlled_species(g, send):
     action(g, hunter, 64, 25)
     assert pickup(False) == (64, 25) and g.half(hunter+9504) == 97
     print('Offline A-button field carry, release, cancellation and damage interruption passed')
+
+    # Drive the guest controller through the same callback packet as all three clients.
+    wing = dict(id=0xa39, name='Wing', resource_template=57,
+                note=dict(description=[None, 'Wings'], tips=['Tip'], danger=6, capturable=True),
+                controller=dict(callback=True, actions=True, initial=0, slain=1, sync=73, sync_effects=True, attack_rows=1, zones=[[44]*10],
+                                moves=[dict(id=0, clip=1, next=0), dict(id=1, clip=2, next=1)]))
+    def register(expect):
+        send(json.dumps(dict(monsters=[wing])).encode(), expect, owner=1)
+    wing['controller']['sync'] = 0
+    register(2)
+    wing['controller']['sync'] = 73
+    wing['note']['danger'] = 9
+    register(2)
+    wing['note']['danger'] = 6
+    wing['controller']['moves'][0]['flight'] = dict(mode=4, velocity=[0, 1, 0])
+    register(2)
+    wing['controller']['moves'][0]['flight'] = dict(mode=1, velocity=[0, 2, 3], radius=-1)
+    register(2)
+    wing['controller']['air_reaction'] = 0
+    wing['controller']['moves'][0]['flight'] = dict(mode=4, velocity=[1, -2, 0])
+    register(2)  # no sideways movement from a reaction
+    del wing['controller']['air_reaction']
+    del wing['controller']['moves'][0]['flight']
+    wing['controller']['moves'][0]['camera'] = dict(weight=0)
+    register(2)
+    del wing['controller']['moves'][0]['camera']
+    register(0)
+    dtb = g.alloc(256)
+    g.put(actor+30184, dtb)
+    g.put(actor+30188, dtb)
+    g.put(dtb+132, clip)
+    g.put(dtb+197, 1)
+    g.put(0x21270e0, dtb)
+    g.put(0x1885b58, 0)
+    g.put(actor+28, 0x3f800000)
+    g.put(actor+29664, 3 | 128 << 8)
+    g.put(status+880, 100)
+    g.put(status+884, 100)
+    g.cpu.mem_write(status+64, bytes(12))
+    def mode(on):
+        g.cpu.mem_write(status+442, bytes([on]))
+    def pos():
+        return struct.unpack('<3f', g.cpu.mem_read(status+64, 12))
+    replace(g, 0x76154, lambda who, group, slot, mode: g.put(who+29664, group | slot << 8) or 1)
+    replace(g, 0x18192c, lambda *_: int(known_floor))  # floor output initialized to zero
+    replace(g, 0x1838fc, lambda *_: wall)
+    replace(g, 0xbca40, lambda *_: mode(1))
+    replace(g, 0xbc8b0, lambda _, on, *args: mode(on))
+    replace(g, 0xbf178, lambda *_: int(pos()[1] == 0))
+    replace(g, g.trampolines.get(0x9d6f8, 0x9d6f8), lambda _, part, amount, mode: amount)
+    def world(owner, buf, size, _):
+        if size == 500 and g.get(buf+16) & 128:
+            return 0xffffffff
+        assert owner == 1 and size == 6004, (owner, size)
+        w = buf + 4648
+        assert g.get(w) == 1356 and g.get(w+8) == g.get(buf+12)
+        if g.get(buf+16) == 16384:
+            effects.append(struct.unpack('<7I3f',g.cpu.mem_read(w+620,40)))
+            g.put(buf+436, 128)
+            g.put(buf+484, 0x41200000)  # no remote travel or AI even with a hostile reply
+            return 1
+        snapshots.append(bytes(g.cpu.mem_read(w, 1356)))
+        shapes.append(struct.unpack('<7I7f', g.cpu.mem_read(buf+1188,56)))
+        g.put(buf+436, 128)  # conflicting V2 horizontal travel must not stack
+        g.put(buf+484, 0x41200000)
+        for i, (kind, slot, fmt, data) in enumerate(commands):
+            g.cpu.mem_write(buf+2088+i*80, struct.pack('<4I'+fmt, 80, 1, kind, slot, *data).ljust(80, b'\0'))
+        if commit:
+            g.put(buf+2084, len(commands))
+        return 0xffffffff
+    def fly(op, velocity, *extra):
+        commands[:] = [(7, 0, 'I3f', (op, *velocity)), *extra]
+        tick(wing['id'])
+        return struct.unpack_from('<I', snapshots[-1], 12)[0]
+    replace(g, g.monster_callback, world)
+    commands, snapshots, shapes = [], [], []
+    wall, known_floor, commit = 0, True, True
+    g.put(0x21270e0,0)
+    fly(1,(0,10,0), (8,0,'6f',(0,10,0,0,20,0)))
+    assert pos() == (0,0,0) and not g.half(status+442)
+    g.put(0x21270e0,dtb)
+    fly(1, (0, 30, 0), (11, 0, 'I2f', (70, 1.5, 2.0)), (12, 2, '2I', (32, 44)),
+        (13, 2, 'I', (0,)), (14, 1, '3I', (0, 28, 120)), (8, 0, '6f', (0,10,0,0,20,0)))
+    assert snapshots[-1][12] == 128 | 2 | 4
+    assert pos() == (0,30,0) and g.get(status+880) == 70, (pos(),g.logs[-5:])
+    assert g.half(status+982) == 32 and g.half(status+984) == 44 and g.half(status+23712) == 120
+    assert g.cpu.mem_read(g.get(status+1056), 10) == bytes([44])*10
+    for i in range(18):
+        g.run(g.hooks[0x9D6F8], actor, 3, i+1, 0)
+    assert fly(3, (0,0,0)) == 128 | 1 | 4 | 8 | 32 and pos() == (0,30,0)
+    assert struct.unpack_from('<II', snapshots[-1], 48) == (16, 2)
+    assert struct.unpack_from('<4I', snapshots[-1], 620) == (1, 255, 3, 1)
+    wall = 2
+    fly(2, (20,-5,0))
+    assert pos() == (0,30,0) and struct.unpack_from('<I', snapshots[-1], 48)[0] == 0
+    wall = 0
+    assert fly(2, (20,-5,0)) & 2 and pos() == (20,25,0)
+    # The center ray is clear but the body can start in or graze a wall.
+    for addr in (0xc178c0, 0xc17aa0, 0xc179e4, 0xc1c3b8, 0xc1bb28, 0x183240):
+        replace(g, addr, lambda *_: 0)
+    sweeps = []
+    def sweep(_, dst, src, sphere):
+        assert struct.unpack('<f',g.cpu.mem_read(sphere+12,4))[0] == 7
+        sweeps.append(struct.unpack('<3f',g.cpu.mem_read(src,12)))
+        moving = g.cpu.mem_read(src,12) != g.cpu.mem_read(dst,12)
+        return int(obstacle == int(moving))
+    replace(g, 0xc31ca8, sweep)
+    g.put(status+84, 16384)  # +Z in model space becomes world +X
+    commands[:] = [(7,0,'I4fI',(2,0,0,8,7,1))]
+    for obstacle in (0,1,2):
+        tick(wing['id'])
+        assert abs(pos()[0] - (28 if obstacle == 2 else 20)) < .001
+        if obstacle: assert snapshots[-1][12] & 2
+    assert sweeps == [(20,32.5,0)]*5
+    g.put(status+84,0)
+    g.cpu.mem_write(status+64,struct.pack('<3f',20,25,0))
+    g.put(actor+28, 0)
+    fly(2, (10,10,10))
+    assert pos() == (20,25,0)
+    g.put(actor+28, 0x3f800000)
+    known_floor = False
+    fly(4, (10,-40,0))
+    assert pos() == (20,25,0)
+    known_floor = True
+    fly(4, (10,-40,0))
+    assert pos() == (30,0,0) and not g.half(status+442) & 255
+    fly(1, (0,5,0))
+    g.put(actor+29664, 10)
+    fly(2, (10,10,0))
+    assert not g.half(status+442) & 255 and pos()[0] == 30
+    g.put(actor+29664, 3 | 128 << 8)
+    fly(1, (0,5,0))
+    commit = False
+    fly(2, (10,10,0))
+    assert not g.half(status+442) & 255
+    print('World: takeoff, hover, dive, probe, blocked, pause, landing, interruption, abort, combat and hit queue passed')
+
+    commit = True
+    def settle(*_):
+        ratio = struct.unpack('<f', g.cpu.mem_read(status+896, 4))[0]
+        # GU multiplies in f32 before truncation (0.42f * 100 = 42, not 41).
+        floor, = struct.unpack('<f', struct.pack('<f',ratio*g.get(status+884)))
+        g.put(status+880, int(floor))
+        return 1
+    replace(g, g.trampolines.get(0x97ddc,0x97ddc), settle)
+    commands[:] = [(11, 0, 'IffI', (0,0,0,37)), *( (14, i, '3I', (0, 13+i, 70+i)) for i in range(1,6))]
+    tick(wing['id'])
+    assert g.run(g.hooks[0x97ddc], actor) == 1 and g.get(status+880) == 37 and not g.get(status+896)
+    commands.clear()
+    tick(wing['id'])
+    assert struct.unpack_from('<4I', snapshots[-1], 620) == (4,255,255,33)
+    assert struct.unpack_from('<10i', snapshots[-1], 1308) == (*range(14,19), *range(71,76))
+    g.put(status+896, 0x3e800000)  # native quest floor survives release
+    g.run(g.hooks[0x97ddc], actor)
+    assert g.get(status+880) == 25 and g.get(status+896) == 0x3e800000
+    print('Settlement: scoped native HP floor, actual HP loss and five buildup/threshold pairs passed')
+
+    cured = []
+    def cure(who, *_):
+        cured.append(who)
+        g.put(status+24072,0)
+    replace(g,0xa257c,cure)
+    g.put(status+24072,2)
+    g.put(status+0x59c,0x3f800000)
+    g.put(status+23996,0x3f800000)
+    commands[:] = [(14,i,'I',(15+i,)) for i in (6,7,8)]
+    tick(wing['id'])
+    tick(wing['id'])
+    assert cured == [actor] and g.get(status+0x59c) == 0x41b00000 and g.get(status+23996) == 0x41b80000
+    g.put(status+0x59c,0)
+    g.put(status+23996,0)
+    print('Ailments: native poison recovery once and live flash/trap timers passed')
+
+    scene, manager, desc = g.alloc(108), g.alloc(212), g.alloc(64)
+    g.put(0x188ca48, scene)
+    g.put(scene+28, 5)
+    g.put(0x188ad90, manager)
+    g.put(manager+164, desc)
+    g.put(desc+8, 1)
+    cat = g.alloc(14000)
+    g.put(0x1885468, manager)
+    g.put(cat+13096, desc)
+    g.cpu.mem_write(cat+64, struct.pack('<fff',1,2,3))
+    replace(g, 0xc2f88, lambda actor, mode, slot, _: cat if slot == 1 else 0)
+    replace(g, 0xb70a4, lambda *_: int(cat_available))
+    replace(g, 0xc46c8, lambda *_: g.cpu.mem_write(status+464, struct.pack('<fff',1,2,3)))
+    cat_available = True
+    commands[:] = [(9,0,'II',(3,1))]
+    tick(wing['id'])
+    commands.clear()
+    tick(wing['id'])
+    assert struct.unpack_from('<II',snapshots[-1],60) == (2,2) and snapshots[-1][24] == 1
+    assert struct.unpack_from('<3f',snapshots[-1],1272) == (1,2,3)
+    cat_available = False
+    tick(wing['id'])
+    assert g.get(status+564) & 255 == 255 and not g.half(status+560)
+
+    roster, parent, pstatus = g.alloc(9800), g.alloc(0x10000), g.alloc(0x8000)
+    g.put(0x1851fe0, roster)
+    g.put(roster+9492, 1)
+    g.put(roster+28+4*3,parent)
+    g.put(parent+5160,pstatus)
+    for off, value in [(46576,57),(46585,1),(30290,1),(240,clip),(29728,1)]:
+        g.put(parent+off,value)
+    for off, value in [(416,1),(880,80),(884,160),(438,8),(23744,9)]:
+        g.put(pstatus+off,value)
+    g.cpu.mem_write(pstatus+64, struct.pack('<fff',30,40,50))
+    commands[:] = [(16,3,'5I',(57,8,9,255,1))]
+    tick(wing['id'])
+    assert snapshots[-1][44] == 1 and struct.unpack_from('<4I',snapshots[-1],140) == (57,8,9,3)
+    assert pos() == (30,40,50) and g.get(status+880) == 50
+    g.put(pstatus+23744,10)
+    g.put(pstatus+880,10)
+    tick(wing['id'])
+    assert g.get(status+880) == 50
+    commands.clear()
+    tick(wing['id'])
+    assert snapshots[-1][12] & 2
+    print('Roster: Palico tracking, release, parent following, HP mirror and changed revision rejected')
+
+    # Execute GU's actual reserve queue and native area-request checks, not a spawn stub.
+    g.put(0x1885b58,players)
+    g.put(roster+28,actor)
+    g.put(actor+46585,1)
+    g.put(actor+30290,1)
+    g.cpu.mem_write(status+416,b'\1')
+    g.put(status+438,7)
+    vt = g.alloc(160)
+    g.put(vt+136,g.alloc(4))
+    g.stub(g.get(vt+136),lambda *_: 1)
+    for target in (actor,parent):
+        g.put(target,vt)
+    for ptr in (scene+73,actor+4180,hunter+4180,parent+4180):
+        g.cpu.mem_write(ptr,b'\1')
+    routes = g.alloc(16)
+    g.put(parent+30244,routes)
+    g.put(routes+8,1<<4)
+    row = roster+4624
+    g.cpu.mem_write(row+4,struct.pack('<HH6B',4119,42,1,0,2,1,0,1))
+    def request(*ops):
+        commands[:] = ops
+        tick(wing['id'])
+        commands.clear()
+        tick(wing['id'])
+        return struct.unpack_from('<I',snapshots[-1],12)[0] & 1792
+    summon = (21,0,'3I',(4119,2,2))
+    route = (22,3,'4I',(57,8,10,4))
+    assert request(summon) == 0 and g.cpu.mem_read(row+11,1)[0] == 1  # ordinary wave, not a summon
+    g.cpu.mem_write(row+15,b'\3')
+    g.cpu.mem_write(network+1598,b'\1')
+    assert request(summon,route) == 0 and not g.get(pstatus+24004)
+    g.cpu.mem_write(network+1598,b'\0')
+    assert request((21,0,'3I',(4119,1,2)),(22,3,'4I',(57,8,9,4))) == 0  # wrong type + revision
+    assert request((22,3,'4I',(57,8,10,3))) == 0  # not in the target's MTD mask
+    g.put(roster+28+4*4,parent)
+    assert request(route) == 0  # GU chooses by species, so two possible matches are unsafe
+    g.put(roster+28+4*4,0)
+    assert request(summon,route) == 768
+    assert g.half(pstatus+24004) == 0x0401 and g.cpu.mem_read(row+11,1)[0] == 2
+    assert struct.unpack('<HHH6B',g.cpu.mem_read(roster+80,12)) == (7,42,4119,2,255,1,9,1,255)
+    g.cpu.mem_write(row+11,b'\1')
+    assert request(summon,route) == 0 and not g.cpu.mem_read(roster+138,1)[0]
+    g.cpu.mem_write(roster+80,bytes(48))
+    # A synthetic spawned child; only its actual summoner can select the GU retirement action.
+    child, child_status = g.alloc(0x10000), g.alloc(0x8000)
+    g.put(roster+32,child)
+    for off,value in [(0,vt),(5160,child_status),(240,clip),(46576,4119),(46585,1),(30290,1),
+                      (4180,1),(29664,3),(29728,1)]:
+        g.put(child+off,value)
+    for off,value in [(416,1),(438,42),(880,50),(884,50),(23735,3),(23744,3),(23752,8)]:
+        g.put(child_status+off,value)
+    leave = (23,1,'3I',(4119,42,3))
+    g.put(0x188ae38,g.alloc(3600))
+    replace(g,0x49694,lambda *_: 0)
+    assert request(leave) == 0 and g.half(child+29664) == 3
+    g.put(child_status+23752,7)
+    assert request((21,0,'3I',(4119,2,1))) == 0 and not g.cpu.mem_read(roster+90,1)[0]  # at quota
+    g.cpu.mem_write(row,bytes(76))
+    assert request((23,1,'3I',(4119,42,2))) == 0
+    assert request(leave) == 1024 and g.half(child+29664) == 0xff0c
+    assert request(leave) == 0
+    g.cpu.mem_write(child_status+417,b'\1')  # second phase, no exit animation on the fixture
+    g.run(0xa6bb8,child)
+    assert g.cpu.mem_read(child_status+23745,1)[0] == 4 and g.get(child_status+880) == 50
+    g.put(roster+32,0)
+    g.put(0x188ae38,0)
+    print('GU summon withdrawal: parent, revision, repeated exit and native nonlethal retirement passed')
+    for ptr in (scene+73,actor+4180,hunter+4180,parent+4180):
+        g.cpu.mem_write(ptr,b'\0')
+    g.put(pstatus+24004,0)
+    g.put(roster+28,0)
+    g.put(0x1885b58,0)
+    print('GU solo reserve and route: native queue, MTD, online, stale, ambiguous and duplicate guards passed')
+
+    # Only matching local controllers may relay settled loss. Never replay accepted hits.
+    g.put(pstatus+884,100)
+    g.put(pstatus+880,80)
+    g.put(pstatus+896,0x3e800000)
+    for off,value in [(46576,wing['id']), (46580,wing['id']), (29664,3 | 128 << 8), (28,0x3f800000), (0xf04,clip)]:
+        g.put(parent+off,value)
+    commands[:] = [(11,0,'IffI',(0,0,0,42))]
+    g.run(g.hooks[0xADB3C],parent)
+    commands[:] = [(16,3,'5I',(wing['id'],8,10,255,2))]
+    tick(wing['id'])
+    assert g.get(status+880) == 80
+    g.run(g.hooks[0x9D6F8], actor, 3, 60, 0)
+    assert g.get(pstatus+880) == 80
+    g.run(g.hooks[0x97ddc],actor)
+    assert g.get(status+880) == g.get(pstatus+880) == 42, (g.get(status+880),g.get(pstatus+880))
+    assert g.get(pstatus+896) == g.get(status+896) == 0x3e800000
+    g.put(pstatus+880,72)
+    tick(wing['id'])
+    assert g.get(status+880) == 72
+    g.put(pstatus+23744,11)
+    g.run(g.hooks[0x97ddc],actor)
+    assert g.get(status+880) == 25 and g.get(pstatus+880) == 72
+    commands.clear()
+    tick(wing['id'])
+    print('Linked health: only settled loss relayed once, parent floor and recycled roster slot protected')
+
+    cam = g.alloc(3000)
+    g.put(cam,0x1730d0c)
+    g.put(cam+152,1)
+    g.put(cam+2140,hunter)
+    g.put(cam+60,0x42700000)  # ordinary 60-degree orbit
+    g.cpu.mem_write(cam+64,struct.pack('<3f',0,10,100))
+    for hook in (0x26e64, 0x21a90):
+        replace(g, g.trampolines.get(hook,hook),lambda *_: 1)
+    def orbit():
+        g.run(g.hooks[0x26e64],cam,3)
+        return struct.unpack('<f',g.cpu.mem_read(cam+60,4))[0]
+    commands[:] = [(19,0,'4f',(1,20,45,200))]
+    x,y,z=pos()
+    tick(wing['id'])
+    g.put(0x1885b58,players)
+    g.put(cam+368,1)
+    assert orbit() == 60  # GU special camera takes precedence
+    g.put(cam+368,0)
+    assert orbit() == 45
+    assert struct.unpack('<3f',g.cpu.mem_read(cam+96,12)) == (x,y+20,z)
+    assert struct.unpack('<3f',g.cpu.mem_read(cam+64,12)) == (x,10,z+200)
+    g.run(g.hooks[0x21a90],cam)
+    g.put(0x1885b58,0)
+    commands.clear()
+    tick(wing['id'])
+    g.put(0x1885b58,players)
+    assert orbit() == 60
+    g.put(0x1885b58,0)
+    print('Quest camera: same-area focus, projection restore and special camera guard passed')
+
+    breaks = []
+    g.put(desc+16,71)
+    g.put(0x18977a0, manager)
+    replace(g, 0x4fffd4, lambda *_: 0)
+    replace(g, 0x501104, lambda *_: int(bool(breaks)))
+    replace(g, 0x500e9c, lambda *_: desc)
+    replace(g, 0x501ec0, lambda manager, area, obj, _: breaks.append((manager,area,obj)))
+    for expected_map in (72,71,71,71):
+        commands[:] = [(17,3,'I',(expected_map,))]
+        tick(wing['id'])
+    assert [w[12]&64 for w in snapshots[-4:]] == [0,0,64,0], (breaks,[w[12] for w in snapshots[-4:]])
+    assert breaks == [(manager,0,3)]
+    g.put(0x18977a0,0)
+    commands.clear()
+    print('Stage: wrong map and repeated destruction suppressed, success reported once')
+    g.put(0x188ca48,0)
+    g.put(0x1885468,0)
+
+    # Bind an HDE/HTS pair and exercise a live attack against the animated + drawn joint.
+    vt, mat, mapping, hde, rows, group = [g.alloc(256) for _ in range(6)]
+    g.put(actor,vt)
+    g.put(actor+1172,mat)
+    g.put(actor+1176,mapping)
+    g.put(actor+1168,1)
+    g.put(vt+208,g.alloc(4))
+    g.stub(g.get(vt+208),lambda *_:mat)
+    g.cpu.mem_write(mat, struct.pack('<16f',1,0,0,0,0,1,0,0,0,0,1,0,12,5,4,1))
+    g.put(actor+0x75d4,hde)
+    g.put(actor+0x75dc,hde)
+    g.put(hde+100,group)
+    g.put(hde+104,rows)
+    g.put(group+4,1)
+    g.put(group+8,rows)
+    g.put(rows,rows+64)
+    replace(g,0x70ffc,lambda *_:rows)
+    replace(g,0x7105c,lambda *_:hde)
+    replace(g,0x16a4e4,lambda *_:group)
+    def init_contact(hit, _, who, row):
+        g.put(hit+12,who)
+        g.cpu.mem_write(hit+5,b'\x01')
+    replace(g,0x168be8,init_contact)
+    commands[:] = [(2,0,'4I11fI',(16,0,0,0, 1,0,0, 2,0,0, 0,0,0, 5,8,17)),
+                   (5,17,'9f',(10,0,0, 0,0,0, 3,1,1))]
+    tick(wing['id'])
+    commands.clear()
+    tick(wing['id'])
+    assert shapes[-1][5] == 1 and shapes[-1][7:13] == (25,5,4,28,5,4), shapes[-1]
+    g.cpu.mem_write(mapping+17,b'\xff')
+    tick(wing['id'])
+    assert shapes[-1][7:13] == (13,5,4,14,5,4), shapes[-1]
+    tick(wing['id'])
+    assert shapes[-1][5] == 6
+    print('Joint hitbox: HDE activation, transformed endpoints, one-frame bone edit and unbinding passed')
+
+    g.put(roster+28,actor)
+    g.put(actor+46585,1)
+    g.put(actor+30290,1)
+    g.put(status+416,1)
+    g.put(actor+1172,mat-16)
+    g.cpu.mem_write(mapping+17,b'\0')
+    def joint_x():
+        return struct.unpack('<f', g.cpu.mem_read(mat+48,4))[0]
+    seen = []
+    replace(g, g.trampolines.get(0x16abac,0x16abac), lambda *_: seen.append(joint_x()) or 7)
+    for kind in (18,5):
+        commands[:] = [(kind,17,'9f',(10,0,0, 0,0,0, 3,1,1))]
+        tick(wing['id'])
+        assert g.run(g.hooks[0x16abac],manager) == 7
+        assert joint_x() == 12
+    assert seen == [22,12], seen
+    print('Hurt pass: opted-in joint scoped to native collision; visual BONE leaves it alone')
+
+    # Send using the built-in CommonLarge extension, then replay on a non-owner.
+    g.put(status+424,8)
+    g.put(status+438,7)
+    g.put(status+23744,1)
+    g.put(actor+29732,2)
+    packet, data, network, process = [g.alloc(256) for _ in range(4)]
+    g.cpu.mem_write(data,struct.pack('<4BHBB',0,2,0,1,7,1,0))
+    g.put(data+107,3)
+    g.put(data+69,128)
+    for addr in (0x1eb1e8,0x1f51f4,0xcc154):
+        replace(g,g.trampolines.get(addr,addr),lambda *_:1)
+    g.run(g.hooks[0x1eb1e8], packet, data)
+    assert bytes(g.cpu.mem_read(packet+152,2)) == b'R1'
+    g.cpu.mem_write(data+134,bytes(g.cpu.mem_read(packet+152,18)))
+    g.put(0x18843f0,network)
+    g.put(process+16,1)
+    g.put(process+36,1)
+    replace(g,0x227b3c,lambda *_:process)
+    replace(g,0x49694,lambda *_:2)
+    sent = []
+    replace(g,0x1f00f8,lambda _,ptr,*args: sent.append(bytes(g.cpu.mem_read(ptr,40))) or 1)
+    g.put(status+416,1)
+    g.put(status+84,420)
+    # The live shot endpoint is compressed relative to the owner after takeoff.
+    effects = []
+    x,y,z = pos()
+    shot = (1,5,'4I12f',(0,0,0,0, x,y,z, 0,0,0, -4,3,20, 5,8,0))
+    fly(1,(0,5,0),shot,(20,5,'2I',(3,81)))
+    assert len(sent) == 2 and sent[-1][8:12] == b'MRS1', sent
+    effect = sent[0]
+    assert effect[23] == 0xa5, effect
+    g.put(0x18843f0,0)
+    g.put(actor+29728,0)
+    g.put(status+84,0)
+    mode(0)
+    g.put(packet,0x1741604)
+    callbacks = len(snapshots)
+    def deliver(raw,source=2):
+        g.cpu.mem_write(packet+8,raw)
+        g.run(g.hooks[0x1f51f4],0,packet,1,source)
+        tick(wing['id'])
+        assert callbacks == len(snapshots)
+    deliver(effect,1)
+    deliver(effect)
+    assert not effects
+    deliver(sent[-1],1)
+    for off, val in ((18,74),(22,17),(24,0x7fc00000),(6,2)):
+        bad = bytearray(sent[-1])
+        struct.pack_into('<I' if off == 24 else '<B',bad,off,val)
+        deliver(bytes(bad))
+    # The right pose with the wrong (previous owner) action sequence must wait.
+    deliver(sent[-1])
+    assert not g.get(status+84) and not g.half(status+442)
+    assert g.run(g.hooks[0xcc154],actor,data,2) == 1
+    assert g.run(g.hooks[0xcc154],actor,data,2) == 0
+    deliver(sent[-1])
+    assert g.get(status+84) == 420 and g.half(status+442)&1
+    deliver(effect)
+    assert effects == [(5,255,5,0,255,3,81,x-4,y+3,z+20)], effects
+    assert pos() == (x,y+5,z)
+    print('Replica: opt-in read-only phase, state and projectile snapshot, delivery and dedup passed')
+    g.put(status+84,1)
+    deliver(sent[-1])
+    assert g.get(status+84) == 1
+    # A later pose waits for entry two. Unloading drops it without reopening the replay window.
+    waiting = bytearray(sent[-1])
+    struct.pack_into('<H',waiting,16,2)
+    struct.pack_into('<H',waiting,30,2)
+    deliver(bytes(waiting))
+    g.put(actor+240,0)
+    tick(wing['id'])
+    g.put(actor+240,clip)
+    g.cpu.mem_write(data+136,struct.pack('<H',2))
+    assert g.run(g.hooks[0xcc154],actor,data,2) == 1
+    deliver(bytes(waiting))
+    assert g.get(status+84) == 1
+    g.put(actor+29728,1)
+    g.put(0x1851fe0,0)
+    print('Replica: owner snapshot, remote flight/yaw, wrong member/version/clip, NaN, revision and duplicate rejected')
+
+    # Preserve the lethal settlement even if GU defers the death group for a tick.
+    g.put(status+896,0)
+    commands.clear()
+    tick(wing['id'])
+    before = g.get(status+880)
+    g.run(g.hooks[0x97ddc], actor)
+    tick(wing['id'])
+    g.put(actor+29664,11)
+    commands[:] = [(11,0,'I',(99,))]
+    tick(wing['id'])
+    assert before and not g.get(status+880)
+    assert struct.unpack_from('<4I', snapshots[-1], 620) == (4,255,255,before)
+    print('Lethal settlement reaches the read-only terminal world snapshot')
+
+    mode(0)
+    g.put(status+880,100)
+    g.put(actor+29664, 3 | 128 << 8)
+    g.cpu.mem_write(status+64,bytes(12))
+    graph = dict(id=0xa3a, name='Air', resource_template=57, controller=dict(initial=0, slain=3, air_reaction=4, air_slain=5, moves=[
+        dict(id=0,clip=1,next=0,flight=dict(mode=1,velocity=[0,10,0]),links=[dict(to=1,flying=True,blocked=False)]),
+        dict(id=1,clip=2,next=2,flight=dict(mode=3)),
+        dict(id=2,clip=1,next=2,flight=dict(mode=4,velocity=[0,-30,0]),links=[dict(to=0,flying=False,blocked=False)]),
+        dict(id=3,clip=2,next=3,camera=dict(weight=1,fov=55)),
+        dict(id=4,clip=1,next=0,flight=dict(mode=4,velocity=[0,-4,0])),
+        dict(id=5,clip=2,next=5,flight=dict(mode=4,velocity=[0,-7,0]))]))
+    send(json.dumps(dict(monsters=[graph])).encode())
+    for step, (y,slot) in enumerate([(10,128),(20,129),(20,129),(20,130),(0,130),(0,128)]):
+        g.cpu.mem_write(actor+1206,bytes([4 if step%2 else 0]))
+        tick(graph['id'])
+        assert pos()[1] == y and g.half(actor+29664) == 3 | slot << 8, (step,pos(),g.half(actor+29664))
+    assert not g.half(status+442) & 1
+    g.cpu.mem_write(actor+1206,b'\0')
+    print('Declarative flight: takeoff, airborne links, hover and native landing without a callback passed')
+    for group, descent in ((10,4), (11,7)):
+        g.put(actor+29664, 3 | 128 << 8)
+        tick(graph['id'])
+        tick(graph['id'])
+        assert pos()[1] == 20
+        if group == 11:
+            g.put(status+880,0)
+            tick(graph['id'])  # GU has not entered group 11 yet
+            assert pos()[1] == 20 and g.half(status+442) & 1
+        g.put(actor+29664,group)
+        for i in range(1, 1 + (20 + descent - 1) // descent):
+            if i == 2:  # the falling clip ends well before touchdown
+                g.cpu.mem_write(actor+1206,b'\x04')
+                g.put(actor+28,0)
+                tick(graph['id'])
+                assert pos()[1] == 20-descent and g.half(status+442)&1
+                g.put(actor+28,0x3f800000)
+            tick(graph['id'])
+            assert pos()[1] == max(0,20-i*descent) and (g.half(status+442) & 1) == (pos()[1] > 0)
+            assert g.half(actor+29664) == group and g.cpu.mem_read(status+417,1)[0] != 255
+        tick(graph['id'])
+        if group == 10:
+            assert g.half(actor+29664) == 3 | 128 << 8
+        else:
+            assert g.cpu.mem_read(status+417,1)[0] == 255
+        g.cpu.mem_write(actor+1206,b'\0')
+    g.put(status+880,100)
+    g.put(actor+29664, 3 | 128 << 8)
+    tick(graph['id'])
+    g.put(actor+29664,10)
+    known_floor = False
+    tick(graph['id'])
+    g.cpu.mem_write(actor+1206,b'\x04')
+    g.put(actor+28,0x41000000)  # eight scene frames a tick
+    for _ in range(37):
+        tick(graph['id'])
+    assert g.half(status+442)&1 and g.half(actor+29664) == 10
+    tick(graph['id'])
+    assert not g.half(status+442)&1 and g.half(actor+29664) == 3 | 128 << 8
+    g.cpu.mem_write(actor+1206,b'\0')
+    g.put(actor+28,0x3f800000)
+    known_floor = True
+    print('Short air flinch and lethal clips: paused fall, landing before settlement and missing floor timeout passed')
+
+    # No replacement species or CommonLarge graph: the original and a small selector
+    # can only request native group-3 slots declared by their own owner.
+    override = dict(monster_overrides=[dict(id=57, slots=[1], takeover=True), dict(id=0x1001, slots=[2])])
+    send(json.dumps(override).encode(), 2)
+    send(json.dumps(override).encode(), owner=2)
+    send(json.dumps(override).encode(), 2, owner=2)
+    def stock(owner, buf, size, _):
+        if size == 500 and g.get(buf+16) & 128:
+            return 0xffffffff
+        assert owner == 2 and size == 6004
+        g.put(buf+2084, 0)
+        return choice
+    replace(g, g.monster_callback, stock)
+    for species, allowed in ((57,1), (0x1001,2)):
+        g.put(actor+46580, species & 255)
+        g.put(actor+46576, species)
+        g.put(actor+29664, 3)
+        choice = 127
+        g.run(g.hooks[0xADB3C], actor)
+        assert g.half(actor+29664) == 3
+        choice = allowed
+        g.run(g.hooks[0xADB3C], actor)
+        assert g.half(actor+29664) == 3 | allowed << 8
+        g.run(g.hooks[0x76154],actor,3,4,0)
+        assert g.half(actor+29664) == 3 | (allowed if species == 57 else 4) << 8
+        g.run(g.hooks[0x76154],actor,3,4,1)
+        assert g.half(actor+29664) == 3 | 4 << 8
+        g.put(actor+29664,0xff0c)
+        g.run(g.hooks[0xADB3C], actor)
+        assert g.half(actor+29664) == 0xff0c  # never redirect a native withdrawal
+        mode(1)  # a stock flight is not ours to cancel
+        g.put(actor+29664, 10)
+        g.run(g.hooks[0xADB3C], actor)
+        assert g.half(actor+29664) == 10 and g.half(status+442)&1
+        mode(0)
+    print('Stock override: native and small selectors, conflicts, action allowlist and reaction guard passed')
 
 
 def tables(g, send):

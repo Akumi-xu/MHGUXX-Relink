@@ -5,6 +5,8 @@ mod field;
 mod manifest;
 mod native;
 mod observation;
+mod replica;
+mod stock;
 pub(crate) use actions::Packet;
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -22,21 +24,34 @@ use gu_bindings::{
 pub(crate) use native::Exchange;
 use native::notify_state;
 use serde::Deserialize;
+pub(crate) use stock::Override;
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Controller {
     initial: u8,
     slain: u8,
     reaction: Option<u8>,
+    air_reaction: Option<u8>,
+    air_slain: Option<u8>,
     #[serde(default, alias = "callback")]
     pub(crate) native: bool,
     #[serde(default)]
     trace: bool,
     #[serde(default)]
+    sync: u16,
+    #[serde(default)]
+    sync_effects: bool,
+    #[serde(default)]
     attack_rows: u16,
     #[serde(default)]
+    directions: Vec<Direction>,
+    #[serde(skip)]
+    stock_slots: Option<Vec<u8>>,
+    #[serde(default)]
     actions: bool,
+    #[serde(default)]
+    zones: Vec<[u8; 10]>,
     observations: Option<observation::Request>,
     #[serde(default)]
     watch_joints: Vec<u8>,
@@ -62,6 +77,14 @@ pub(crate) struct Controller {
     // valid move or index. Resolve sparse logical IDs without per-tick scans.
     #[serde(skip)]
     indices: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Direction {
+    Native,
+    Owner(i16),
+    Hunter(i16),
 }
 
 #[derive(Deserialize)]
@@ -173,6 +196,8 @@ struct Move {
     turn: f32,
     #[serde(default)]
     forward: f32,
+    flight: Option<actions::Flight>,
+    camera: Option<Camera>,
     #[serde(default)]
     track: bool,
     #[serde(default)]
@@ -194,6 +219,8 @@ struct Link {
     hp_gt: Option<f32>,
     target: Option<bool>,
     enraged: Option<bool>,
+    flying: Option<bool>,
+    blocked: Option<bool>,
     chance: Option<u8>,
 }
 
@@ -264,6 +291,7 @@ const SUSPEND: u32 = 1024;
 const SEEK: u32 = 2048;
 const CAPTURED: u32 = 4096;
 const RIDING: u32 = 8192;
+const REPLICA: u32 = 16384;
 
 #[derive(Default)]
 struct State {
@@ -275,6 +303,7 @@ struct State {
     flash_left: f32,
     shock: bool,
     status: u32,
+    spawn: gu_bindings::entity::MonsterSpawn,
     frame: Frame,
     observed: observation::Previous,
     pose_entry: bool,
@@ -295,6 +324,10 @@ struct State {
     grip: f32,
     field: field::Active,
     actions: Option<Box<actions::Active>>,
+    flying: bool,
+    fall_overrun: f32,
+    stock_choice: Option<u8>,
+    camera: Option<Camera>,
 }
 static CONTROLLERS: Shared<BTreeMap<MonsterKind, (&'static Controller, u32)>> =
     Shared::new(BTreeMap::new());
@@ -322,10 +355,27 @@ impl Controller {
         self.install_field()?;
         if self.actions {
             actions::install();
+            crate::monster::damage::enable();
         }
         let mut entity = MonsterEntity::new(Box::leak(Box::new(species)));
         entity.hooks = Some(&TICKS);
         entity.combat = Some(&CONTACTS);
+        if self.sync != 0 {
+            entity.replication = Some(monster::Replication::Checked(&replica::CODEC));
+        }
+        if !self.directions.is_empty() {
+            use monster::direction::AttackDirection;
+            let rows: Vec<_> = self
+                .directions
+                .drain(..)
+                .map(|v| match v {
+                    Direction::Native => AttackDirection::Native,
+                    Direction::Owner(offset) => AttackDirection::OwnerAtSpawn(offset),
+                    Direction::Hunter(offset) => AttackDirection::RelativeToHunter(offset),
+                })
+                .collect();
+            entity.directions = Some(Box::leak(rows.into_boxed_slice()));
+        }
         if self.native {
             entity.on_hunter_hit = Some(confirmed_hit);
         }
@@ -365,7 +415,7 @@ impl Controller {
 }
 
 impl Link {
-    fn matches(&self, f: &Frame, ctx: &MonsterContext<'_>, index: usize) -> bool {
+    fn matches(&self, f: &Frame, ctx: &MonsterContext<'_>, index: usize, blocked: bool) -> bool {
         let target = f.flags & TARGET != 0;
         let hp = f.hp as f32 / f.max_hp.max(1) as f32;
         self.target.is_none_or(|x| x == target)
@@ -374,12 +424,103 @@ impl Link {
             && self.angle.is_none_or(|v| target && f.bearing.abs() <= v)
             && self.hp_le.is_none_or(|v| hp <= v)
             && self.hp_gt.is_none_or(|v| hp > v)
+            && self.blocked.is_none_or(|yes| yes == blocked)
+            && self.flying.is_none_or(|yes| yes == ctx.is_flying())
             && self.enraged.is_none_or(|v| v == (f.flags & ENRAGED != 0))
             && self
                 .chance
                 .is_none_or(|p| ctx.action_roll(index as u32) % 100 < u32::from(p))
     }
 }
+
+#[repr(C)]
+#[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Camera {
+    pub weight: f32,
+    #[serde(default)]
+    pub height: f32,
+    #[serde(default)]
+    pub fov: f32,
+    #[serde(default)]
+    pub radius: f32,
+}
+
+impl Camera {
+    fn valid(self) -> bool {
+        self.weight > 0.
+            && self.weight <= 1.
+            && (-2048.0..=2048.).contains(&self.height)
+            && (self.fov == 0. || (15.0..=110.).contains(&self.fov))
+            && (self.radius == 0. || (10.0..=4000.).contains(&self.radius))
+    }
+}
+
+// Select a single shot from the local area, independent of update or pointer order.
+pub(crate) fn camera(actor: u32) -> Option<(Camera, [f32; 3])> {
+    if actor == 0
+        || !gu_bindings::service::on_game_thread()
+        || !ACTORS.with(|a| a.values().any(|s| s.camera.is_some()))
+    {
+        return None;
+    }
+    let hunter = unsafe { gu_bindings::hunter::Hunter::local() }?;
+    if hunter.actor_address() != actor || !hunter.is_quest() {
+        return None;
+    }
+    let area = u32::from(hunter.area());
+    ACTORS.with(|a| {
+        let s = a
+            .values()
+            .filter(|s| s.camera.is_some() && !s.suspended && s.frame.area == area)
+            .min_by_key(|s| s.frame.instance)?;
+        let mut p = s.frame.position;
+        let shot = s.camera?;
+        p[1] += shot.height;
+        (shot.valid() && p.iter().all(|v| v.abs() <= 1_000_000.)).then_some((shot, p))
+    })
+}
+
+impl State {
+    fn move_air(&mut self, ctx: &mut MonsterContext<'_>, graph: Option<actions::Flight>) -> bool {
+        if self.actions.as_ref().is_some_and(|a| !a.updated) {
+            self.land(ctx);
+            return false;
+        }
+        if self.actions.as_ref().is_some_and(|a| a.following) {
+            return false;
+        }
+        // Only a validated graph descent may move a falling or dying actor.
+        let flight = if self.frame.flags & (SLAIN | REACTION) != 0 {
+            if !self.flying || self.frame.flags & END != 0 || graph.is_none() {
+                self.land(ctx);
+                return false;
+            }
+            graph
+        } else {
+            self.actions.as_ref().and_then(|a| a.flight()).or(graph)
+        };
+        let Some(flight) = flight else {
+            return false;
+        };
+        let was_airborne = ctx.is_flying();
+        let blocked = flight.step(ctx, self.frame);
+        if let Some(a) = &mut self.actions {
+            a.blocked(blocked);
+        }
+        // Don't claim or forcibly land a stock actor that took off by itself.
+        self.flying = ctx.is_flying() && (self.flying || !was_airborne);
+        blocked
+    }
+
+    fn land(&mut self, ctx: &mut MonsterContext<'_>) {
+        if self.flying && ctx.locally_owned() && ctx.set_flying(false) && !ctx.is_flying() {
+            self.flying = false;
+        }
+    }
+}
+
+pub(crate) use actions::{body_pass, incoming};
 
 fn retire_state(mut s: State) {
     s.actions = None;
@@ -388,6 +529,7 @@ fn retire_state(mut s: State) {
 }
 
 extern "C" fn retire(actor: u32) {
+    replica::retire(actor);
     if let Some(state) = ACTORS.with(|a| a.remove(&actor)) {
         retire_state(state);
     }
@@ -397,6 +539,7 @@ extern "C" fn confirmed_hit(ctx: &MonsterContext<'_>, hit: &mut HunterHit<'_>) {
     if !gu_bindings::service::on_game_thread() || !ctx.locally_owned() {
         return;
     }
+    actions::outgoing(ctx, hit);
     // A projectile can arrive during a later grab window. Only a motion
     // channel hit may grant the carry token or set the local hit observation.
     if hit.is_explicit_contact() {
@@ -425,18 +568,25 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
         .with(|a| a.get_mut(&actor).map(core::mem::take))
         .unwrap_or_default();
     let status = unsafe { crate::gu::read::<u32>(actor, 0x1428) };
-    if (s.frame.instance != 0 || s.invalid)
-        && (s.frame.species != u32::from(kind.0) || s.status != status)
-    {
+    if (s.frame.instance != 0 || s.invalid) && (s.spawn != ctx.spawn() || s.status != status) {
         ACTORS.with(|a| a.remove(&actor));
         retire_state(s);
         s = State::default();
     }
     s.status = status;
+    s.spawn = ctx.spawn();
     let available = ctx.in_active_area() && ctx.character().has_model();
+    if c.sync != 0 {
+        replica::refresh(ctx, available);
+    }
+    if !available && s.flying {
+        s.land(ctx);
+    }
     if !available && c.preserve_area && s.frame.instance != 0 && ctx.locally_owned() {
         if !s.suspended {
-            ctx.close_attacks();
+            if c.stock_slots.is_none() {
+                ctx.close_attacks();
+            }
             s.live = [0; 2];
             if let Some(previous) = s.riding_table.take() {
                 ctx.leave_riding_table(previous);
@@ -453,8 +603,14 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
         return;
     }
     if !available || !ctx.locally_owned() {
+        if available {
+            replica::playback(c, ctx);
+            if c.sync_effects {
+                replica::present(c, ctx, owner);
+            }
+        }
         if s.frame.instance != 0 || s.invalid {
-            if ctx.locally_owned() {
+            if ctx.locally_owned() && c.stock_slots.is_none() {
                 ctx.close_attacks();
                 if let Some(previous) = s.riding_table.take() {
                     ctx.leave_riding_table(previous);
@@ -469,7 +625,8 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
         ACTORS.with(|a| a.insert(actor, s));
         return;
     }
-    if s.frame.instance == 0
+    if c.stock_slots.is_none()
+        && s.frame.instance == 0
         && let Err((id, reason)) = c.check_bindings(ctx)
     {
         ctx.close_attacks();
@@ -483,12 +640,18 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
         return;
     }
     s.owner = owner;
+    s.camera = None;
     s.field.updated = false;
     if let Some(a) = s.actions.as_mut() {
         a.updated = false;
     }
-    c.tick(ctx, &mut s);
+    if let Some(slots) = &c.stock_slots {
+        c.stock_tick(ctx, &mut s, slots);
+    } else {
+        c.tick(ctx, &mut s);
+    }
     if s.actions.as_ref().is_some_and(|a| !a.updated) {
+        s.land(ctx);
         s.actions = None;
     }
     if !s.field.updated {
@@ -500,7 +663,7 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
 }
 
 impl Controller {
-    fn tick(&self, ctx: &mut MonsterContext<'_>, s: &mut State) {
+    fn tick(&'static self, ctx: &mut MonsterContext<'_>, s: &mut State) {
         let (hp, max_hp) = ctx.health();
         if max_hp == 0 {
             return;
@@ -527,15 +690,21 @@ impl Controller {
         let area = ctx.character().area() as u32;
         let spawn = prev.instance == 0;
         let moved = !spawn && (s.suspended || area != prev.area);
-        if moved || hp == 0 {
-            s.actions = None;
+        if moved || (hp == 0 && self.air_slain.is_none()) {
+            s.land(ctx);
         }
         if moved {
+            s.actions = None;
             s.field.clear();
         }
         s.suspended = false;
         let mut action = ctx.current_action();
         if action.group != 11 && hp == 0 {
+            // Keep the last settlement until GU enters its death action, not the live attacks.
+            if let Some(a) = &mut s.actions {
+                a.stop();
+                a.updated = true;
+            }
             ctx.close_attacks();
             return; // GU owns lethal hit/quest processing and the transition to group 11.
         }
@@ -565,7 +734,11 @@ impl Controller {
             || moved
             || prev.action != ((u32::from(action.group) << 8) | u32::from(action.slot))
         {
-            s.pose = None;
+            s.pose = if reaction && !opt_in && !finisher && s.flying && ctx.is_flying() {
+                self.air_reaction
+            } else {
+                None
+            };
             s.released = false;
             s.held_frames = 0.;
         }
@@ -577,6 +750,8 @@ impl Controller {
         } else if dead {
             if prev.flags & (SLAIN | CAPTURED) == SLAIN {
                 prev.movement as u8
+            } else if let Some(id) = self.air_slain.filter(|_| s.flying && ctx.is_flying()) {
+                id
             } else {
                 self.node(prev.movement as u8)
                     .and_then(|m| m.on_slain)
@@ -621,6 +796,7 @@ impl Controller {
             || prev.action != packed
             || (!reaction && id >= 126 && prev.movement != u32::from(id));
         if entry {
+            s.fall_overrun = 0.;
             ctx.close_attacks();
             s.live = [0; 2];
             ctx.take_action_entry();
@@ -725,15 +901,35 @@ impl Controller {
         if ctx.is_enraged() {
             f.flags |= ENRAGED;
         }
-        let end = !entry
+        let falling = (dead && !captured && self.air_slain == Some(id))
+            || (reaction && self.air_reaction == Some(id) && s.pose == Some(id));
+        let mut end = !entry
             && f.flags & SEEK == 0
             && (ctx.character().motion_ended() || m.end.is_some_and(|e| f.sample >= f32::from(e)));
+        // Hold the last pose through descent, but don't strand a quest on missing terrain.
+        if end && falling && s.flying {
+            s.fall_overrun += delta;
+            end = s.fall_overrun > 300.;
+        }
         if end {
             f.flags |= END;
         }
         if !dead && !reaction {
             let mut nearest = None;
-            for (i, p) in ctx.hunters_in_area().into_iter().enumerate() {
+            let hunters = ctx.hunters_in_area();
+            let locked = s.actions.as_mut().and_then(|a| a.locked(ctx, &hunters));
+            if let Some(i @ 5..=8) = locked
+                && let Some(target) = ctx.primary_target_position()
+            {
+                let aim = Bearing::between_xz((pos[0], pos[2]), (target[0], target[2]));
+                f.target = target;
+                f.distance = aim.distance;
+                nearest = Some((i as u8, aim.yaw));
+            }
+            for (i, p) in hunters.into_iter().enumerate() {
+                if locked.is_some_and(|slot| slot != i) {
+                    continue;
+                }
                 let Some(target) = p else {
                     continue;
                 };
@@ -746,10 +942,10 @@ impl Controller {
             }
             if let Some((slot, yaw)) = nearest {
                 f.flags |= TARGET;
-                if ctx.primary_hunter() != Some(slot) {
+                if slot < 4 && ctx.primary_hunter() != Some(slot) {
                     ctx.track_hunter(slot);
                 }
-                if !ctx.in_battle() && entry {
+                if slot < 4 && !ctx.in_battle() && entry {
                     ctx.engage_hunter(slot);
                 }
                 let heading = Angle::from_units(ctx.yaw());
@@ -763,9 +959,9 @@ impl Controller {
                     );
                 }
             }
-            if !end && m.track {
+            if delta > 0. && !end && m.track {
                 ctx.apply_motion_track(m.clip, Angle::from_units(ctx.yaw()));
-            } else if !end && m.forward != 0. {
+            } else if delta > 0. && !end && m.forward != 0. {
                 ctx.set_local_motion([0., 0., m.forward], [0.; 3]);
                 ctx.step_local_motion();
             }
@@ -859,6 +1055,14 @@ impl Controller {
         }
         s.frame = f;
         let (choice, continued) = self.decide(ctx, s, prev);
+        let flight = m
+            .flight
+            .filter(|_| (!dead && !reaction) || (falling && (!reaction || s.pose == Some(id))));
+        let blocked = s.move_air(ctx, flight);
+        if s.actions.as_ref().is_none_or(|a| a.updated) {
+            s.camera = s.camera.or(m.camera);
+        }
+        replica::publish(ctx, self, s);
         if dead {
             if end {
                 ctx.finish_slain_motion();
@@ -906,7 +1110,7 @@ impl Controller {
                 m.links
                     .iter()
                     .enumerate()
-                    .find(|(i, l)| l.matches(&f, ctx, *i))
+                    .find(|(i, l)| l.matches(&f, ctx, *i, blocked))
                     .map_or(m.next, |(_, l)| l.to)
             });
             if s.live != [0; 2] {
