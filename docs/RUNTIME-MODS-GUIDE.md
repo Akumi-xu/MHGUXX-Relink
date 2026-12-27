@@ -156,6 +156,19 @@ if not p then error(e) end
 - 限制：无表格/树/多窗口/自定义绘制；不新增 F1 顶层 tab（设计决策：用 overlay 面板承载，保持 F1 控制器/几何/8 语言稳定）；每面板位置/大小走 ImGui ini，不做业务状态持久化（业务状态请用 `setting_*`/`config_get_*` 或自己的文件）。
 - 示例：[`examples/ui-panel`](../sdk/runtime-mod/examples/ui-panel)。
 
+### 7.4.1 自定义 UI 字体（run187）
+
+宿主已内置 `JetBrainsMapleMono-Regular.ttf`（主字体）+ `mhguxx-relink-cjk.otf`（韩文/回退）+ `NotoEmoji-Regular.ttf`（单色 emoji；不回退系统字体也能显示中文/日文/韩文/俄文与常见 emoji）。模组可让自绘 `rm.ui_*` 面板/整页/HUD 使用自己的字体：
+```lua
+local h = rm.ui_font('@jetbrains', 20)         -- 内置字体：@jetbrains / @cjk / @emoji
+local my = rm.ui_font('assets/fonts/my.ttf', 18) -- 或模组目录相对路径（≤64 MiB）
+local mem = rm.ui_font_raw(rm.asset_read('assets/fonts/my.ttf'), 16)
+rm.ui_font_use(h)  -- 该模组后续 rm.ui_* / HUD 用此字体；rm.ui_font_use(0) 恢复宿主默认
+```
+- 在 `rmod_init`/顶层或 `host.frame` 回调加载；不要在面板/HUD 的 draw 回调里加载（ImGui 正在建帧）。句柄 1..16 归属本模组，进程内常驻。
+- 回退链：自定义字体 → 内置 CJK 子集 → 内置单色 emoji → ImGui 默认拉丁字体；颜色 emoji 不支持，ZWJ 序列不整形。
+- native 可选导出 `rm_native_ui_font_v1`（`RmNativeUiFontV1`）；WASM `rm_ui_font*`/`rm_ui_font_use`；完整 API/边界见 [`RUNTIME-MODS-API.md`](RUNTIME-MODS-API.md) §3.6.1 与示例 [`examples/ui-font`](../sdk/runtime-mod/examples/ui-font)。
+
 ### 7.5 新增模组武器 / 内容 API（P4 起步）
 
 `lib/content.lua`（见 `sdk/runtime-mod/lib/content.lua`，复制到 mod 的 `lib/` 后用 `assert(load(rm.asset_read('lib/content.lua')))()` 加载）：
@@ -445,7 +458,7 @@ before = other
   ```
 - 导出：`rmod_init() -> i32`（0 成功）、hook `fn(i32 call_id)`、event `fn(i32 kind)`、action/panel `fn()`。
 - WASM 输入/键位/网络/HUD：`rm_input_down/pressed/released/key_pressed/mouse/mouse_free`、`rm_keybind_rows_count/row/get/mod/set`、`rm_net_tcp_*`/`rm_net_udp_*`/`rm_net_close/resolve`、`rm_ui_panel_ex`（HUD 参数）；与 Lua/native API 语义一致（键位行名/`Pad A` 约定见 §7.7）。
-- import 模块 `rm` 列表见头文件：`rm_log`、`rm_notify`、`rm_setting_bool/int/text/float/choice/action`、`rm_setting_locale`、`rm_config_get_bool/int/text/float`、`rm_hook_add/remove/add_addr`、`rm_insn_add/remove/skip`、`rm_event_add/remove`、`rm_call_arg/set_arg/result/set_result/next/skip`、`rm_guest_read/write_bytes`、`rm_guest_call/rm_guest_call8/rm_guest_alloc/rm_guest_free/rm_guest_exec/rm_guest_scan`、`rm_game_base`、`rm_mod_loaded/mod_version`、`rm_point_addr`、`rm_patch_add/remove`、`rm_ui_panel/rm_ui_panel_remove/rm_ui_text/rm_ui_button/rm_ui_checkbox/rm_ui_slider/rm_ui_input/rm_ui_select`。
+- import 模块 `rm` 列表见头文件：`rm_log`、`rm_notify`、`rm_setting_bool/int/text/float/choice/action`、`rm_setting_locale`、`rm_config_get_bool/int/text/float`、`rm_hook_add/remove/add_addr`、`rm_insn_add/remove/skip`、`rm_event_add/remove`、`rm_call_arg/set_arg/result/set_result/next/skip`、`rm_guest_read/write_bytes`、`rm_guest_call/rm_guest_call8/rm_guest_alloc/rm_guest_free/rm_guest_exec/rm_guest_scan`、`rm_game_base`、`rm_mod_loaded/mod_version`、`rm_point_addr`、`rm_patch_add/remove`、`rm_ui_panel/rm_ui_panel_remove/rm_ui_text/rm_ui_button/rm_ui_checkbox/rm_ui_slider/rm_ui_input/rm_ui_select`；自定义 UI 字体：`rm_ui_font/rm_ui_font_builtin/rm_ui_font_memory/rm_ui_font_use`（run187）。
 - Rust no_std 示例：[`examples/wasm-rust`](../sdk/runtime-mod/examples/wasm-rust)（`rustup target add wasm32-unknown-unknown`，`./build.sh`；`#[link(wasm_import_module = "rm")]`）。
 - AOT：`sdk/runtime-mod/fetch_wamrc.sh` 取预编译 `wamrc` 2.3.0；`wamrc -o mod.aot mod.wasm`（Android：`wamrc --target=aarch64 -o mod.aarch64.aot mod.wasm`）；manifest 同时给 `wasm = mod.wasm`（fallback）和 `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；运行时按主机架构优先 AOT，缺省回退 wasm；日志 `backend=aot|wasm`。
 - 运行平台：Linux 桌面 Fast-JIT 默认（`RM_WASM_INTERP=1` 退回解释器）；Android arm64 interp/AOT（交叉构建）；Windows/OHOS stub。

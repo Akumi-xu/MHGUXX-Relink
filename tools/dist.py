@@ -47,11 +47,12 @@ def files(build, platform):
         for n in sorted(names):
             p = os.path.join(d, n)
             out.append(('licenses/' + os.path.relpath(p, lic).replace(os.sep, '/'), p, False))
-    n = 'mhguxx-relink-cjk.otf'  # (the menus' Chinese, Korean and symbol glyphs: overlay.cpp)
-    font = os.path.join(build, n)
-    if not os.path.isfile(font):
-        sys.exit(f'dist: {font} is missing (make first)')
-    out.append((n, font, False))
+    # Bundled UI fonts (runtime/overlay.cpp): primary JetBrains Maple Mono, CJK fallback, monochrome emoji.
+    for n in ('mhguxx-relink-cjk.otf', 'JetBrainsMapleMono-Regular.ttf', 'NotoEmoji-Regular.ttf'):
+        font = os.path.join(build, n)
+        if not os.path.isfile(font):
+            sys.exit(f'dist: {font} is missing (make first)')
+        out.append((n, font, False))
     return out
 
 

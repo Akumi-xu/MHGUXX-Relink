@@ -804,7 +804,7 @@ private startThermalPoll(): void {
       const sandbox: string = ctx !== null ? ctx.filesDir + '/home' : this.cfgDir;
       const home = (this.directMode && this.cfgDir.length > 0 && !this.cfgDir.startsWith(sandbox))
         ? this.cfgDir : sandbox;
-      this.ensureCjkFont(ctx, home);
+      this.ensureBundledFonts(ctx, home);
       this.ensureTouchIcons(ctx, home);
       this.saveDir = this.saveDirFor(home);   // 云面板用（跟随真实大小写，安卓 CloudLayout 语义）
       // 云存档暂存应用（安卓 MHGUActivity.onCreate 的 CloudCore.applyPending）：
@@ -838,19 +838,22 @@ private startThermalPoll(): void {
   // 旧版 Relink 的配置文件夹用 <cfg>/Saves；两种都认（有 save_0 的那个优先），玩家不用手动搬。
 
 
-  // 设置面板的 ImGui 字体 mhguxx-relink-cjk.otf（Noto Sans CJK 子集）：HAP rawfile 里带一份，
-  // 首次启动落到 MHGU_HOME（cwd）；runtime 的 release_font() 按这个相对名找它，中文/韩文不再是方框。
-  private ensureCjkFont(ctx: common.UIAbilityContext | null, home: string): void {
+  // 内置界面字体（HAP rawfile 里各带一份，首次启动落到 MHGU_HOME/cwd；runtime 的 release_font() 按相对名找）：
+  // JetBrainsMapleMono-Regular.ttf（主字体）、mhguxx-relink-cjk.otf（CJK/韩文/符号回退）、NotoEmoji-Regular.ttf（单色 emoji）。
+  // 缺哪个就跳过哪个（旧 HAP 仍能用其余字体/系统回退）。
+  private ensureBundledFonts(ctx: common.UIAbilityContext | null, home: string): void {
     if (ctx === null) return;
-    try {
-      mkdirs(home);
-      const dst = home + '/mhguxx-relink-cjk.otf';
-      try { if (fs.accessSync(dst)) return; } catch (e) { /* copy below */ }
-      const bytes: Uint8Array = ctx.resourceManager.getRawFileContentSync('mhguxx-relink-cjk.otf');
-      const f = fs.openSync(dst, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-      fs.writeSync(f.fd, bytes.buffer);
-      fs.closeSync(f);
-    } catch (e) {
+    try { mkdirs(home); } catch (e) { return; }
+    for (const name of ['JetBrainsMapleMono-Regular.ttf', 'mhguxx-relink-cjk.otf', 'NotoEmoji-Regular.ttf']) {
+      try {
+        const dst = home + '/' + name;
+        try { if (fs.accessSync(dst)) continue; } catch (e) { /* copy below */ }
+        const bytes: Uint8Array = ctx.resourceManager.getRawFileContentSync(name);
+        const f = fs.openSync(dst, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+        fs.writeSync(f.fd, bytes.buffer);
+        fs.closeSync(f);
+      } catch (e) {
+      }
     }
   }
 

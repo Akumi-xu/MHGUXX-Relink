@@ -1315,6 +1315,39 @@ static void n_ui_texture_destroy(wasm_exec_env_t env, uint64_t *args) {
     rm_host_ui_texture_destroy((int)h);
     native_raw_set_return(0);
 }
+static void n_ui_font(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(double, size, args);
+    char *path = wasm_str(g_wasm, pp, pl);
+    uint32_t rc = path ? (uint32_t)rm_host_ui_font_load_file(g_wasm->owner, path, (float)size) : 0;
+    free(path);
+    native_raw_set_return(rc);
+}
+static void n_ui_font_builtin(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
+    native_raw_get_arg(double, size, args);
+    char *name = wasm_str(g_wasm, np, nl);
+    uint32_t rc = name ? (uint32_t)rm_host_ui_font_load_builtin(g_wasm->owner, name, (float)size) : 0;
+    free(name);
+    native_raw_set_return(rc);
+}
+static void n_ui_font_memory(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
+    native_raw_get_arg(double, size, args);
+    uint32_t rc = 0;
+    if (g_wasm->inst && pl >= 128 && wasm_runtime_validate_app_addr(g_wasm->inst, pp, pl))
+        rc = (uint32_t)rm_host_ui_font_load_mem(g_wasm->owner, wasm_runtime_addr_app_to_native(g_wasm->inst, pp), pl,
+                                                (float)size);
+    native_raw_set_return(rc);
+}
+static void n_ui_font_use(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_ui_font_use(g_wasm->owner, (int)h) == 0 ? 0 : (uint32_t)-1);
+}
 static void n_ui_space(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(double, h, args);
@@ -1515,6 +1548,10 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_ui_texture_file", (void *)n_ui_texture_file, NULL, NULL},
     {"rm_ui_texture_raw", (void *)n_ui_texture_raw, NULL, NULL},
     {"rm_ui_texture_destroy", (void *)n_ui_texture_destroy, NULL, NULL},
+    {"rm_ui_font", (void *)n_ui_font, NULL, NULL},
+    {"rm_ui_font_builtin", (void *)n_ui_font_builtin, NULL, NULL},
+    {"rm_ui_font_memory", (void *)n_ui_font_memory, NULL, NULL},
+    {"rm_ui_font_use", (void *)n_ui_font_use, NULL, NULL},
     {"rm_ui_space", (void *)n_ui_space, NULL, NULL},
     {"rm_ui_rect", (void *)n_ui_rect, NULL, NULL},
     {"rm_ui_line", (void *)n_ui_line, NULL, NULL},

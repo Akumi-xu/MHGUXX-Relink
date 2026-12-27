@@ -304,9 +304,12 @@ Every setting is also in `mhguxx-relink.ini`, with a comment above each one that
 - `[Application]`: `ConfirmExit` (ask before the window closes), and the settings menu's `Language` (English /
   Spanish / 中文, Simplified Chinese / 한국어, Korean / 日本語, Japanese / Français, French / Deutsch, German /
   Русский, Russian; a new player gets the system's language when it is one of these,
-  else English, and a saved Language always stays. The Chinese, Korean, Japanese and Russian glyphs come from `mhguxx-relink-cjk.otf`
-  beside the program, else from the system's fonts (Android: Noto Sans CJK); a mod can bring its
-  own as romfs `nativeNX/forge/fonts/MHGU-CJK.ttf`), `ButtonIcons` (Xbox / Switch /
+  else English, and a saved Language always stays. The UI fonts are bundled beside the program: `JetBrainsMapleMono-Regular.ttf`
+  is the primary font (Latin, Chinese/Japanese, Cyrillic, Nerd Font icons and symbols), `mhguxx-relink-cjk.otf` adds Korean and
+  missing glyphs, and `NotoEmoji-Regular.ttf` provides monochrome emoji (colour emoji are not supported); the system fonts
+  (Android: Noto Sans CJK) are only fallbacks if a bundled file is missing. A Forge mod can bring its own as romfs
+  `nativeNX/forge/fonts/MHGU-CJK.ttf`; Runtime Mods can load their own or the bundled fonts for custom UI with `rm.ui_font*`),
+  `ButtonIcons` (Xbox / Switch /
   PlayStation), `Theme` (Hunter, the default / Gold / Blue: the settings menu's colours) and
   `MenuScale` (50 to 200 percent), and `Updates` (Ask / Auto / Off: what `mhguxx-relink-updater` does, see "Staying up
   to date"). With the mouse, drag the top of the settings menu (its tabs) to move it, and the grip at its bottom right

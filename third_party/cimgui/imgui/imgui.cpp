@@ -2633,11 +2633,22 @@ int ImTextCharFromUtf8(unsigned int* out_char, const char* in_text, const char* 
     *out_char |= (uint32_t)(s[3] & 0x3f) <<  0;
     *out_char >>= shiftc[len];
 
-    // Accumulate the various error conditions.
+    // MHGUXX-Relink: in a 16-bit ImWchar build (the default; Forge plugins' ImFont/ImFontConfig ABI expects it),
+    // map supplementary emoji U+1F000..U+1FAFF to BMP Private Use U+E000..U+EAFF instead of rejecting them. The bundled
+    // NotoEmoji-Regular.ttf maps the same PUA codepoints to its emoji glyphs (tools/remap_emoji_font.py). This keeps
+    // ImWchar/ImFont/ImFontConfig layouts unchanged, so Forge plugin ABI and static 16-bit GlyphRanges stay compatible.
+#ifndef IMGUI_USE_WCHAR32
+    int e = 0;
+    const bool relink_emoji = (*out_char >= 0x1F000u && *out_char < 0x1FB00u);
+    e  = (*out_char < mins[len]) << 6; // non-canonical encoding
+    e |= ((*out_char >> 11) == 0x1b) << 7;  // surrogate half?
+    e |= ((*out_char > IM_UNICODE_CODEPOINT_MAX) && !relink_emoji) << 8;
+#else
     int e = 0;
     e  = (*out_char < mins[len]) << 6; // non-canonical encoding
     e |= ((*out_char >> 11) == 0x1b) << 7;  // surrogate half?
     e |= (*out_char > IM_UNICODE_CODEPOINT_MAX) << 8;  // out of range we can store in ImWchar (FIXME: May evolve)
+#endif
     e |= (s[1] & 0xc0) >> 2;
     e |= (s[2] & 0xc0) >> 4;
     e |= (s[3]       ) >> 6;
@@ -2653,6 +2664,10 @@ int ImTextCharFromUtf8(unsigned int* out_char, const char* in_text, const char* 
         wanted = ImMin(wanted, !!s[0] + !!s[1] + !!s[2] + !!s[3]);
         *out_char = IM_UNICODE_CODEPOINT_INVALID;
     }
+#ifndef IMGUI_USE_WCHAR32
+    else if (relink_emoji)
+        *out_char = 0xE000u + (*out_char - 0x1F000u);
+#endif
 
     return wanted;
 }

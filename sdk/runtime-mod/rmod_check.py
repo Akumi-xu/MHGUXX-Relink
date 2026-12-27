@@ -20,7 +20,7 @@ KNOWN_API = {
     "guest_write_u32", "guest_read_bytes", "guest_write_bytes", "guest_call", "guest_call_fp", "hit_context", "guest_alloc", "guest_free", "guest_exec", "guest_scan", "point_addr",
     "asset_read", "asset_list", "shared_set", "shared_get", "shared_delete", "shared_exists", "shared_keys", "data_list", "romfs_list", "save_read", "save_write", "save_delete", "save_exists",
     "save_tx_begin", "save_tx_write", "save_tx_delete", "save_tx_commit", "save_tx_discard", "save_tx_status", "save_tx_recover",
-    "data_read", "data_write", "data_delete", "data_exists", "romfs_read", "romfs_exists", "ui_texture", "ui_texture_raw", "ui_texture_destroy", "ui_image", "ui_image_at", "ui_space",
+    "data_read", "data_write", "data_delete", "data_exists", "romfs_read", "romfs_exists", "ui_font", "ui_font_raw", "ui_font_use", "ui_texture", "ui_texture_raw", "ui_texture_destroy", "ui_image", "ui_image_at", "ui_space",
     "ui_rect", "ui_line", "ui_text_at", "ui_progress", "ui_content_w", "ui_content_h",
     "patch_add", "patch_remove", "game_base",
     "register_content", "forge_content", "content_claim", "content_alloc", "content_meta", "content_meta_get", "content_list",

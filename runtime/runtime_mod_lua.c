@@ -922,6 +922,35 @@ static int l_ui_texture_destroy(lua_State *L) {
     lua_pushboolean(L, 1);
     return 1;
 }
+static int l_ui_font(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *src = luaL_checkstring(L, 1);
+    double size = luaL_optnumber(L, 2, 0);
+    int h = src[0] == '@' ? rm_host_ui_font_load_builtin(m, src, (float)size)
+                          : rm_host_ui_font_load_file(m, src, (float)size);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_ui_font_raw(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    size_t len = 0;
+    const char *data = luaL_checklstring(L, 1, &len);
+    double size = luaL_optnumber(L, 2, 0);
+    if (len > 0xffffffffu) return api_err(L, "ui_font_raw: font too large");
+    int h = rm_host_ui_font_load_mem(m, data, (uint32_t)len, (float)size);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_ui_font_use(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_optinteger(L, 1, 0);
+    if (h < 0 || h > 1000000) return api_err(L, "ui_font_use: invalid font handle");
+    if (rm_host_ui_font_use(m, (int)h) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
 static int l_ui_image(lua_State *L) {
     int handle = (int)luaL_checkinteger(L, 1);
     double w = luaL_optnumber(L, 2, 0), h = luaL_optnumber(L, 3, 0);
@@ -1973,6 +2002,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_texture", l_ui_texture},
         {"ui_texture_raw", l_ui_texture_raw},
         {"ui_texture_destroy", l_ui_texture_destroy},
+        {"ui_font", l_ui_font},
+        {"ui_font_raw", l_ui_font_raw},
+        {"ui_font_use", l_ui_font_use},
         {"ui_image", l_ui_image},
         {"ui_image_at", l_ui_image_at},
         {"ui_space", l_ui_space},

@@ -67,6 +67,7 @@ struct RmMod {
     RmMonsterThinkV2 monster_think2;
     int (*script_think)(RmMod *, const RmMonsterViewV2 *, RmMonsterControlV2 *, uint32_t *, char *, size_t);
     bool monster_ready, monster_busy;
+    int ui_font;  // selected custom font handle for this mod's rm.ui_* panels/pages/HUD (0 = host default)
 };
 
 int rm_host_guest_arena_stats(RmGuestArenaStats *out);
@@ -77,6 +78,10 @@ struct RmSceneBatchV1;
 int rm_host_scene_atlas(RmMod *mod, const struct RmSceneAtlasV1 *atlas);
 int rm_host_scene_submit(RmMod *mod, const struct RmSceneBatchV1 *batch);
 int rm_host_panel_focus(RmMod *mod, int handle, int focus);
+int rm_host_ui_font_load_file(RmMod *mod, const char *asset_path, float size_px);
+int rm_host_ui_font_load_mem(RmMod *mod, const void *data, uint32_t len, float size_px);
+int rm_host_ui_font_load_builtin(RmMod *mod, const char *name, float size_px);
+int rm_host_ui_font_use(RmMod *mod, int handle);
 uint32_t rm_monster_batch_owner(void);
 typedef struct {
     RmMonsterActionStateV1 slots[RM_ACTION_SLOTS];
