@@ -123,7 +123,9 @@ if (observe && observe(api, view, &obs) == 0) {
 
 ## 倒地期间的引导
 
-`RM_CONTROL_GRIP` 在本地单人任务中要求本体攻击窗口内已确认猎人受击和扣血。使用 `drop_watch` 选择每帧引导的挂点。默认仅处理 64/4、5、119、120。同时设置 `RM_CONTROL_GRIP_TUMBLE` 可处理由本次命中引起的 64/25 和 64/26，以及紧随其后的 64/33。单独的 64/33 不能发起引导。状态结束、目标离区、怪物受击中断或引导超时后停止。动作和恢复时间仍由 GU 决定。该标志不能独立发起抓取。
+`RM_CONTROL_GRIP` 在本地单人任务中要求本体攻击窗口内已确认猎人受击和扣血。使用 `drop_watch` 选择每帧引导的挂点。默认仅处理 64/4、5、119、120。同时设置 `RM_CONTROL_GRIP_TUMBLE` 可处理由本次命中引起的 64/25、64/26 接 64/33，以及反方向的 64/36 接 64/34。下摔途中可由 64/34 转入 64/33。单独的 64/33 或 64/34 不能发起引导。状态结束、目标离区、怪物受击中断或引导超时后停止。动作和恢复时间仍由 GU 决定。该标志不能独立发起抓取。
+
+猎人气绝时，GU 在 `RM_HUNTER_RESTRAINED` 的基础上同时返回 `RM_HUNTER_STUNNED`。仅希望追击气绝目标的控制器应单独检查后者。 / `RM_HUNTER_STUNNED` identifies GU stun within the broader `RM_HUNTER_RESTRAINED` signal. Other restraints alone do not set it.
 
 ### 连续引导和拘束追加伤害
 
@@ -272,7 +274,8 @@ end
 
 | 字段 | 含义 |
 |---|---|
-| `moves` | 2 至 255 个节点。`id` 唯一且在 0 至 254。`initial` 为 0 至 126 的普通节点，`reaction` 是可选的受击节点。普通动作使用 GU 组 3，物理槽为 `128 + min(id,126)`。读取 `base.move` 区分共用物理槽的逻辑动作。 |
+| `moves` | 默认 2 至 255 个节点。`id` 唯一且在 0 至 254。`initial` 为 0 至 126 的普通节点，`reaction` 是可选的受击节点。普通动作使用 GU 组 3，物理槽为 `128 + min(id,126)`。读取 `base.move` 区分共用物理槽的逻辑动作。 |
+| `wide_moves` | 可选，默认关闭。启用后最多 1024 个逻辑动作，编号 0 至 1023，可跨动作库。起始动作仍限 0 至 126，每个库的槽位上限不变。回调选择、派生、受击与终结动作均使用完整编号。 / Opt in to 2–1024 moves with IDs 0–1023. Keep the initial ID at 0–126 and each bank slot at 0–254. Callbacks, links, reactions and terminal poses use full logical IDs. |
 | `clip` | `bank * 256 + slot`，库号为 0 至 5 或 9，库内槽为 0 至 254。`first`、`end`、`interrupt` 使用动作采样帧。`speed` 为 0.01 至 8，默认 1。`blend` 为 0 至 120，默认 3。 |
 | `turn`、`track`、`forward` | 每场景帧的最大转角以度为单位，朝向同区最近猎人。`track: true` 使用导入动作的位移轨，不能同时指定非零前进速度。 |
 | `next`、`links` | 正常结束时，按顺序使用首个满足条件的 `to`，否则使用必填的 `next`。可按 `target`、距离 `min/max`、角度 `angle`、血量比例 `hp_gt/hp_le`、`enraged` 与百分比 `chance` 选择。 |

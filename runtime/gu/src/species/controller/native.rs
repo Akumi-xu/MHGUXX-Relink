@@ -27,6 +27,7 @@ const HUNTER_RESTRAINED: u32 = 1 << 6;
 const SHOCK_TRAP: u32 = 1 << 7;
 const HUNTER_HIT: u32 = 1 << 8;
 const HUNTER_GUIDED: u32 = 1 << 14;
+const HUNTER_STUNNED: u32 = 1 << 15;
 
 // V2 is an opt-in callback. The host still offers the exact 104-byte
 // v1 prefix to existing callbacks. No live guest address is exposed.
@@ -130,6 +131,9 @@ impl Exchange {
                 };
             if unsafe { hunter.is_restrained() } {
                 v.signals |= HUNTER_RESTRAINED;
+                if unsafe { hunter.is_stunned() } {
+                    v.signals |= HUNTER_STUNNED;
+                }
             }
         }
         // The backing status is borrowed from the same live context for this tick.
@@ -284,7 +288,7 @@ impl Controller {
         let mut exchange = Exchange::new(f);
         exchange.observe(ctx, &self.watch_joints);
         if let Some(request) = &self.observations {
-            if let Some(node) = self.node(f.movement as u8)
+            if let Some(node) = self.node(f.movement as u16)
                 && s.clip_last != 0
             {
                 exchange.extra.write(request.snapshot(ctx, s, node));
@@ -331,7 +335,7 @@ impl Controller {
         if reaction
             && (entry || riding && end && s.riding_frames < 1800.)
             && c.flags & CONTROL_REACTION != 0
-            && let Ok(key) = u8::try_from(c.reaction_move)
+            && let Ok(key) = u16::try_from(c.reaction_move)
             && let Some(pose) = self.node(key)
             && !pose.terminal
             && (pose.hits.is_empty() || pose.sustain.is_some() || riding)

@@ -392,6 +392,15 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD("\"resources\":[{\"slot\":4,\"path\":\"a\"},{\"slot\":4,\"path\":\"b\"}]," GRAPH),
         BAD(CONTROL "\"native\":true," MOVES FINISH),
         BAD(CONTROL MOVES "},{\"id\":255,\"clip\":3,\"next\":0" FINISH),
+        BAD(CONTROL MOVES "},{\"id\":256,\"clip\":3,\"next\":0" FINISH),
+#define WIDE CONTROL "\"wide_moves\":true," MOVES
+        BAD(WIDE "},{\"id\":1024,\"clip\":3,\"next\":0" FINISH),
+        BAD(WIDE "},{\"id\":320,\"clip\":3,\"next\":256" FINISH),
+        BAD(WIDE "},{\"id\":256,\"clip\":3,\"next\":0},{\"id\":256,\"clip\":4,\"next\":0" FINISH),
+        BAD(WIDE "},{\"id\":256,\"clip\":511,\"next\":0" FINISH),
+        BAD(WIDE ",\"links\":[{\"to\":256}]" FINISH),
+        BAD(WIDE ",\"on_slain\":[0,20,257]" FINISH),
+#undef WIDE
         BAD(CONTROL "\"watch_joints\":[255]," MOVES FINISH),
         BAD(CONTROL "\"observations\":{}," MOVES FINISH),
         BAD(CONTROL "\"actions\":true," MOVES FINISH),
@@ -467,7 +476,7 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     }
     const char good[] = CONTENT(COMMON "\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
                 "\"ailments\":{\"buildup_percent\":[50,0,100,100,200],\"allow_capture\":false},"
-                CONTROL "\"callback\":true,\"grip_frames\":180,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,"
+                CONTROL "\"callback\":true,\"wide_moves\":true,\"grip_frames\":180,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,"
                 GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"
                 "\"watch_joints\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"
                 "\"observations\":{\"joints\":[16,17,254],\"offsets\":[[0,0,0],[1,-2,3],[4096,0,0]]},"
@@ -480,6 +489,9 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
                 "{\"id\":127,\"clip\":3,\"next\":0,\"sustain\":[4,10],\"hits\":[{\"row\":1,\"start\":12,\"stop\":15}]},"
                 "{\"id\":126,\"clip\":5,\"next\":0,\"grip_hits\":[[2,3],[9,1]],"
                 "\"grip_slam\":{\"at\":12,\"frames\":6,\"distance\":320,\"loss\":8}},"
+                "{\"id\":255,\"clip\":5,\"next\":256,\"links\":[{\"to\":1023}]},"
+                "{\"id\":256,\"clip\":6,\"next\":1023,\"on_slain\":[4,8,254]},"
+                "{\"id\":1023,\"clip\":7,\"next\":255},"
                 "{\"id\":254,\"clip\":4,\"next\":0" FINISH);
     const char declarative[] = CONTENT(COMMON GRAPH);
     assert(send(c,declarative,sizeof declarative-1)==2 && hooks==before);

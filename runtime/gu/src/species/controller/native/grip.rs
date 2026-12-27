@@ -7,9 +7,9 @@ use gu_bindings::geometry::world_offset;
 pub(crate) struct Grip {
     last_hp: u32,
     left: f32,
-    tumble: bool,
+    tumble: Option<u16>,
     guided: bool,
-    sequence: Option<u8>,
+    sequence: Option<u16>,
     spent: u8,
     flight: Option<Flight>,
 }
@@ -46,8 +46,11 @@ impl Grip {
         if fresh {
             *self = Self {
                 left: f32::from(controller.grip_frames.unwrap_or(260)),
-                // 33 may continue a tumble, but cannot start one.
-                tumble: matches!(v.hunter_action as u16, 25 | 26),
+                // Fall actions only continue their matching initial tumble.
+                tumble: match v.hunter_action as u16 {
+                    initial @ (25 | 26 | 36) => Some(initial),
+                    _ => None,
+                },
                 ..Self::default()
             };
         }
@@ -57,7 +60,15 @@ impl Grip {
             return;
         }
         self.left -= f.delta;
-        self.tumble &= matches!(v.hunter_action as u16, 25 | 26 | 33);
+        self.tumble = match (self.tumble, v.hunter_action as u16) {
+            (Some(25 | 26 | 33), 33) => Some(33),
+            (Some(36 | 34), 34) => Some(34),
+            // GU can turn the reverse fall face up on touchdown. This leg
+            // is valid only during the throw that already owns the hunter.
+            (Some(34), 33) if self.flight.is_some() => Some(33),
+            (Some(old), current) if old == current => Some(old),
+            _ => None,
+        };
         if f.flags & (AREA_CHANGED | REACTION | SLAIN) != 0
             || v.hunter_hp == 0
             || v.hunter_action >> 16 != 64
@@ -102,10 +113,10 @@ impl Grip {
         let v = &exchange.view;
         let f = &v.base;
         let c = &exchange.control;
-        let tumble = self.tumble && c.flags & CONTROL_GRIP_TUMBLE != 0;
+        let tumble = self.tumble.is_some() && c.flags & CONTROL_GRIP_TUMBLE != 0;
         let point = v.joint[c.drop_watch as usize];
         let cue = controller
-            .node(f.movement as u8)
+            .node(f.movement as u16)
             .filter(|node| follow && (!node.grip_hits.is_empty() || node.grip_slam.is_some()));
         let Some(node) = cue else {
             return self.sequence.is_none()

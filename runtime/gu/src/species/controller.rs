@@ -26,9 +26,12 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Controller {
-    initial: u8,
-    slain: u8,
-    reaction: Option<u8>,
+    initial: u16,
+    slain: u16,
+    reaction: Option<u16>,
+    // Opt in explicitly so the original manifest rejects IDs >= 255 as before.
+    #[serde(default)]
+    wide_moves: bool,
     #[serde(default, alias = "callback")]
     pub(crate) native: bool,
     #[serde(default)]
@@ -56,14 +59,13 @@ pub(crate) struct Controller {
     boarding_frame: Option<u16>,
     // GU's ordinary capture result has two terminal animations. The order
     // here is pitfall, then shock; absence preserves the V1 terminal pose.
-    captured: Option<[u8; 2]>,
+    captured: Option<[u16; 2]>,
     #[serde(default)]
     rewards: Vec<Bonus>,
     moves: Vec<Move>,
-    // Built once on the guest, not part of the wire format. FF is never a
-    // valid move or index. Resolve sparse logical IDs without per-tick scans.
+    // Built once on the guest. Resolve sparse logical IDs without per-tick scans.
     #[serde(skip)]
-    indices: Vec<u8>,
+    indices: Vec<u16>,
 }
 
 #[derive(Deserialize)]
@@ -169,11 +171,11 @@ impl Encounter {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Move {
-    id: u8,
+    id: u16,
     #[serde(skip)]
     terminal: bool,
     clip: u16,
-    next: u8,
+    next: u16,
     #[serde(default)]
     first: u16,
     end: Option<u16>,
@@ -219,7 +221,7 @@ struct Slam {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Link {
-    to: u8,
+    to: u16,
     min: Option<f32>,
     max: Option<f32>,
     angle: Option<f32>,
@@ -316,8 +318,8 @@ struct State {
     before_seek: f32,
     // One-based window indices, zero for a closed channel.
     live: [u8; 2],
-    pose: Option<u8>,
-    extended_move: Option<u8>,
+    pose: Option<u16>,
+    extended_move: Option<u16>,
     released: bool,
     held_frames: f32,
     riding_frames: f32,
@@ -372,23 +374,23 @@ impl Controller {
         Ok(())
     }
 
-    fn node(&self, id: u8) -> Option<&Move> {
+    fn node(&self, id: u16) -> Option<&Move> {
         self.moves
             .get(usize::from(*self.indices.get(usize::from(id))?))
     }
 
-    fn selectable(&self, id: u8) -> bool {
+    fn selectable(&self, id: u16) -> bool {
         self.node(id).is_some_and(|m| !m.terminal)
     }
 
-    fn transition(&self, ctx: &mut MonsterContext<'_>, s: &mut State, id: u8) {
+    fn transition(&self, ctx: &mut MonsterContext<'_>, s: &mut State, id: u16) {
         // Slot FF belongs to GU. Reuse FE as the physical action for
         // extended IDs; keep the actual logical clip on this actor. A
         // chain between two such clips restarts the current GU action.
         if id >= 126 {
             s.extended_move = Some(id);
         }
-        let next = ActionId::new(3, 128 + id.min(126));
+        let next = ActionId::new(3, 128 + id.min(126) as u8);
         if ctx.current_action() == next {
             ctx.restart_motion_sequence();
         } else {
@@ -616,14 +618,14 @@ impl Controller {
                 .map_or(self.slain, |poses| poses[usize::from(action.slot != 18)])
         } else if dead {
             if prev.flags & (SLAIN | CAPTURED) == SLAIN {
-                prev.movement as u8
+                prev.movement as u16
             } else {
-                self.node(prev.movement as u8)
+                self.node(prev.movement as u16)
                     .and_then(|m| m.on_slain)
                     .filter(|&[lo, hi, _]| {
                         !spawn && (f32::from(lo)..f32::from(hi)).contains(&prev.sample)
                     })
-                    .map_or(self.slain, |[_, _, id]| id as u8)
+                    .map_or(self.slain, |[_, _, id]| id)
             }
         } else if reaction {
             s.pose.or(self.reaction).unwrap_or(self.initial)
@@ -636,14 +638,14 @@ impl Controller {
                     if v == 126 {
                         s.extended_move.unwrap_or(126)
                     } else {
-                        v
+                        u16::from(v)
                     }
                 })
                 .filter(|&v| self.selectable(v));
             if spawn || moved || active.is_none() {
                 self.transition(ctx, s, self.initial);
                 action = ctx.current_action();
-                if action != ActionId::new(3, 128 + self.initial) {
+                if action != ActionId::new(3, 128 + self.initial as u8) {
                     return;
                 }
                 self.initial
@@ -940,7 +942,7 @@ impl Controller {
             return;
         }
         let can_interrupt = m.interrupt.is_some_and(|i| f.sample >= f32::from(i));
-        let selected = u8::try_from(choice).ok().filter(|&v| self.selectable(v));
+        let selected = u16::try_from(choice).ok().filter(|&v| self.selectable(v));
         if end || (can_interrupt && selected.is_some()) {
             let next = selected.unwrap_or_else(|| {
                 m.links

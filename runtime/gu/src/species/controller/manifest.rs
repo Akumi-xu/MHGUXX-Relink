@@ -81,7 +81,8 @@ impl Controller {
         {
             return Err("missing common actor resource".into());
         }
-        if !(2..=255).contains(&self.moves.len()) || self.initial > 126 {
+        let limit = if self.wide_moves { 1024 } else { 255 };
+        if !(2..=limit).contains(&self.moves.len()) || self.initial > 126 {
             return Err("invalid controller size or initial move".into());
         }
         let mut terminal = BTreeSet::from([self.slain]);
@@ -91,14 +92,15 @@ impl Controller {
             }
             terminal.extend(captures);
         }
-        self.indices = alloc::vec![u8::MAX; 255];
+        self.indices = alloc::vec![u16::MAX; limit];
         for (i, m) in self.moves.iter().enumerate() {
-            if m.id == u8::MAX || self.indices[usize::from(m.id)] != u8::MAX {
+            let key = usize::from(m.id);
+            if key >= limit || self.indices[key] != u16::MAX {
                 return Err("invalid or duplicate controller move".into());
             }
-            self.indices[usize::from(m.id)] = i as u8;
+            self.indices[key] = i as u16;
             if let Some([_, _, id]) = m.on_slain {
-                terminal.insert(u8::try_from(id).map_err(|_| "invalid terminal move")?);
+                terminal.insert(id);
             }
         }
         if terminal.iter().any(|&id| self.node(id).is_none()) {
@@ -265,7 +267,7 @@ impl Controller {
     pub(super) fn check_bindings(
         &self,
         ctx: &MonsterContext<'_>,
-    ) -> Result<(), (u8, &'static str)> {
+    ) -> Result<(), (u16, &'static str)> {
         let actor = ctx.actor_address();
         for m in &self.moves {
             let last = m.last_sample(actor).map_err(|reason| (m.id, reason))?;

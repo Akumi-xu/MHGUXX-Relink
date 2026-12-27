@@ -750,7 +750,7 @@ impl<'a> MonsterContext<'a> {
         self.guide_knocked_down_hunter(point, delta, false)
     }
 
-    /// A controller can also opt into the shorter 64/25 and 64/26 tumbles and their fall.
+    /// A controller can also opt into the 64/25, 64/26 and reverse 64/36 tumbles and their fall.
     /// Never synthesize a damage action or prolong its recovery.
     pub fn guide_knocked_down_hunter(&self, mut point: [f32; 3], delta: f32, tumble: bool) -> bool {
         if !self.locally_owned()
@@ -772,7 +772,7 @@ impl<'a> MonsterContext<'a> {
             || !unsafe { target.is_alive() }
             || !match target.current_action() {
                 (64, 4 | 5 | 119 | 120) => true,
-                (64, 25 | 26 | 33) => tumble,
+                (64, 25 | 26 | 33 | 34 | 36) => tumble,
                 _ => false,
             }
         {
