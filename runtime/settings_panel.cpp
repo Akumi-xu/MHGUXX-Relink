@@ -3795,11 +3795,11 @@ std::vector<Row> rows_for_view(bool *open) {
         action(r, "mods.forge.back", tr("Back"), []() { pop(); });
     } else if (s.view == View::RmList) {
         append_runtime_mod_rows(r, RM_UI_PAGE_LIST);
-        if (!r.empty()) {
-            action(r, "rm.manage:save", tr("Save"), []() { s.command = Command::Save; }, dirty());
+        if (!r.empty())
             spacer(r, "rm.list.gap");
-        }
         action(r, "rm.manage", tr("Runtime Mods"), []() { push(View::RmMods, ""); });
+        spacer(r, "rm.list.actions.gap");
+        action(r, "rm.manage:save", tr("Save"), []() { s.command = Command::Save; }, dirty());
         action(r, "rm.list.back", tr("Back"), []() { pop(); });
     } else if (s.view == View::RmSettings) {
         append_runtime_mod_rows(r, s.rm_page);

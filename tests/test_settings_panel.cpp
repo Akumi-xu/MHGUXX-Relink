@@ -1645,6 +1645,12 @@ int main() {
         selected("rm.manage:priority:0");
         assert(rm_reverse && !rm_toggles && settings_panel_dirty());
         down();
+        selected("rm.manage");
+        down();
+        selected("rm.manage:save");
+        down();
+        selected("rm.list.back");
+        press(ImGuiKey_GamepadDpadUp);
         selected("rm.manage:save");
         confirm();
         assert(rm_saves == 1 && !settings_panel_dirty());
