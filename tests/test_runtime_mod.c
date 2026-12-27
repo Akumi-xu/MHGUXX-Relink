@@ -372,6 +372,13 @@ static const RmUiRow *row_find(Rows *b, const char *id) {
 }
 static int row_value_is(const RmUiRow *r, const char *v) { return r && !strcmp(r->value, v); }
 
+static Rows *mod_list(int language) {
+    static Rows rows;
+    rows.n = 0;
+    rm_ui_rows(RM_UI_PAGE_LIST, language, collect, &rows);
+    return &rows;
+}
+
 static Rows *diagnostic_rows(int language) {
     static Rows rows;
     rows.n = 0;
@@ -1289,9 +1296,7 @@ static void test_f1_events(void) {
     printf("rows en=%d:", b.n);
     for (int i = 0; i < b.n; i++) printf(" [%s=%s]", b.rows[i].id, b.rows[i].value);
     printf("\n");
-    CHECK(b.n == 4);  // header + 2 settings + "Runtime Mods" management entry
-    const RmUiRow *mg = row_find(&b, "rm.manage");
-    CHECK(mg && mg->action && !strcmp(mg->title, "Runtime Mods"));
+    CHECK(b.n == 3);  // header + two settings
     const RmUiRow *hdr = row_find(&b, "rm.hit-info.header");
     CHECK(hdr && hdr->kind == RM_UI_HEADER && hdr->header);
     const RmUiRow *sd = row_find(&b, "rm.hit-info.show_damage");
@@ -1311,11 +1316,11 @@ static void test_f1_events(void) {
     memset(&b, 0, sizeof b);
     rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
     const RmUiRow *mh = row_find(&b, "rm.manage.header");
-    const RmUiRow *mt = row_find(&b, "rm.manage.toggle.hit-info");
+    const RmUiRow *mt = row_find(mod_list(0), "rm.manage:priority:hit-info");
     CHECK(mh && mh->header && !strcmp(mh->title, "Runtime Mods"));
-    CHECK(mt && mt->action && !strcmp(mt->title, "Turn off hit-info"));
+    CHECK(mt && mt->on && mt->settings_page);
     CHECK(row_find(&b, "rm.manage.conflicts") && row_find(&b, "rm.manage.no_conflicts"));
-    rm_ui_activate("rm.manage.toggle.hit-info");
+    rm_ui_activate("rm.manage:priority:hit-info");
     char enbuf[1024] = "";
     {
         FILE *ef = fopen("obj/runtime-mod-test/mods/enabled.txt", "rb");
@@ -1325,10 +1330,10 @@ static void test_f1_events(void) {
     memset(&b, 0, sizeof b);
     rm_ui_rows(RM_UI_PAGE_MANAGE, 2, collect, &b);
     CHECK(row_find(&b, "rm.manage.pending") != NULL);
-    mt = row_find(&b, "rm.manage.toggle.hit-info");
-    CHECK(mt && !strcmp(mt->title, "启用 hit-info"));  // Turn on in zh
+    mt = row_find(mod_list(0), "rm.manage:priority:hit-info");
+    CHECK(mt && !mt->on);
     CHECK(row_find(&b, "rm.manage.header") && !strcmp(row_find(&b, "rm.manage.header")->title, "运行时模组"));
-    rm_ui_activate("rm.manage.toggle.hit-info");
+    rm_ui_activate("rm.manage:priority:hit-info");
     memset(enbuf, 0, sizeof enbuf);
     {
         FILE *ef = fopen("obj/runtime-mod-test/mods/enabled.txt", "rb");
@@ -1338,8 +1343,8 @@ static void test_f1_events(void) {
     memset(&b, 0, sizeof b);
     rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
     CHECK(row_find(&b, "rm.manage.pending") == NULL);
-    mt = row_find(&b, "rm.manage.toggle.hit-info");
-    CHECK(mt && !strcmp(mt->title, "Turn off hit-info"));
+    mt = row_find(mod_list(0), "rm.manage:priority:hit-info");
+    CHECK(mt && mt->on);
     rm_ui_adjust("rm.hit-info.show_damage", -1);
     rm_ui_set_choice("rm.hit-info.style", 1);
     CHECK(rm_ui_dirty() == 1);
@@ -1692,8 +1697,7 @@ static void test_dependencies(void) {
     }
 }
 
-// Unified Runtime Mods panel (RM_UI_PAGE_MANAGE): manifest metadata, dependency status, load order and all mod
-// settings grouped by mod. Covers the Forge-panel parity work (mod list/manifest + config hub).
+// The management report and individual settings pages have disjoint contents.
 static void test_mod_panel(void) {
     printf("\n== unified Runtime Mods panel: manifest metadata, dependency status, load order, settings/toggles ==\n");
     {
@@ -1702,10 +1706,6 @@ static void test_mod_panel(void) {
         CHECK(runtime_mods_loaded_count() == 2);
         Rows b;
         memset(&b, 0, sizeof b);
-        rm_ui_rows(6, 0, collect, &b);
-        const RmUiRow *mg = row_find(&b, "rm.manage");
-        CHECK(mg && mg->action && strstr(mg->help, "Runtime Mods panel") != NULL);
-        memset(&b, 0, sizeof b);
         rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
         const RmUiRow *hdr = row_find(&b, "rm.manage.hdr.meta-panel");
         CHECK(hdr && strstr(hdr->help, "kind=lua") && strstr(hdr->help, "version=1.0.0") != NULL);
@@ -1713,27 +1713,30 @@ static void test_mod_panel(void) {
         CHECK(hdr && strstr(hdr->help, "homepage=https://example.invalid/meta") && strstr(hdr->help, "license=MIT") != NULL);
         const RmUiRow *meta = row_find(&b, "rm.manage.meta.meta-panel");
         CHECK(meta && !strcmp(meta->title, "1.0.0 - Alice: Panel demo mod") && !strcmp(meta->help, "https://example.invalid/meta"));
-        CHECK(row_find(&b, "rm.manage.section.mods") && row_find(&b, "rm.manage.section.order") && row_find(&b, "rm.manage.section.settings"));
+        CHECK(row_find(&b, "rm.manage.section.mods") && row_find(&b, "rm.manage.section.order") && !row_find(&b, "rm.manage.section.settings"));
         // load order rows exist for both loaded mods
         CHECK(row_find(&b, "rm.manage.order.0") && row_find(&b, "rm.manage.order.1") && !row_find(&b, "rm.manage.order.2"));
-        // settings of a mod declared with the default page appear in the unified panel too, with the same row ids
-        CHECK(row_find(&b, "rm.manage.settings.meta-panel"));
+        CHECK(!row_find(&b, "rm.meta-panel.flag") && !row_find(&b, "rm.manage:priority:meta-panel"));
+        const RmUiRow *dep_hdr = row_find(&b, "rm.manage.hdr.dep-lib");
+        CHECK(dep_hdr && strstr(dep_hdr->help, "kind=lua") && strstr(dep_hdr->help, "; disabled") != NULL);
+        Rows *list = mod_list(0);
+        const RmUiRow *meta_row = row_find(list, "rm.manage:priority:meta-panel");
+        const RmUiRow *disabled = row_find(list, "rm.manage:priority:dep-lib");
+        CHECK(disabled && !disabled->settings_page && !disabled->on);
+        CHECK(meta_row && meta_row->settings_page);
+        b.n = 0;
+        rm_ui_rows(meta_row->settings_page, 0, collect, &b);
         const RmUiRow *flag = row_find(&b, "rm.meta-panel.flag");
         const RmUiRow *mode = row_find(&b, "rm.meta-panel.mode");
         CHECK(flag && flag->kind == RM_UI_BOOL && row_value_is(flag, "On"));
         CHECK(mode && mode->kind == RM_UI_CHOICE && mode->selected == 1 && row_value_is(mode, "B"));
-        const RmUiRow *hit_sd = row_find(&b, "rm.hit-info.show_damage");
-        CHECK(hit_sd && hit_sd->kind == RM_UI_BOOL);  // (value persists from earlier F1 tests)
-        // settings in the hub stay interactive through the same row ids
+        CHECK(!row_find(&b, "rm.hit-info.show_damage"));
         rm_ui_adjust("rm.meta-panel.flag", -1);
         CHECK(rm_ui_dirty() == 1);
         memset(&b, 0, sizeof b);
-        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        rm_ui_rows(meta_row->settings_page, 0, collect, &b);
         CHECK(row_value_is(row_find(&b, "rm.meta-panel.flag"), "Off"));
         CHECK(rm_ui_save() == 0 && rm_ui_dirty() == 0);
-        // disabled installed mods still appear in the manifest list, flagged disabled
-        const RmUiRow *dep_hdr = row_find(&b, "rm.manage.hdr.dep-lib");
-        CHECK(dep_hdr && strstr(dep_hdr->help, "kind=lua") && strstr(dep_hdr->help, "; disabled") != NULL);
         stop();
     }
     {
@@ -3379,7 +3382,7 @@ static void test_monster_dispatch(void) {
         const RmUiRow *second = row_find(rows, "rm.manage.diagnostic.native-monster2");
         CHECK(first && strstr(first->title, monster_result ? "rejected (rc=1) invalid move" : "registered"));
         CHECK(second && !strstr(second->help, "invalid move"));
-        const RmUiRow *toggle = row_find(diagnostic_rows(2), "rm.manage.toggle.native-monster1");
+        const RmUiRow *toggle = row_find(mod_list(2), "rm.manage:priority:native-monster1");
         CHECK(toggle && strstr(toggle->help, monster_result ? "注册被拒绝" : "注册成功"));
         CHECK(runtime_mods_loaded_count() == 2 && !runtime_mods_failed_count());
         CHECK(monster_count == 2 && monster_owners[0] != monster_owners[1] && !rm_monster_batch_owner());
@@ -4451,9 +4454,9 @@ static void test_manage_order(const char *path, Rows *rows) {
     runtime_mods_init("test-version");
     rows->n = 0;
     rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, rows);
-    const RmUiRow *z = row_find(rows, "rm.manage:priority:z-lib");
+    const RmUiRow *z = row_find(mod_list(0), "rm.manage:priority:z-lib");
     CHECK(z && z->kind == RM_UI_ORDER && z->enabled && z->cold && !strcmp(z->title, "1. z-lib"));
-    CHECK(row_value_is(z, "On") && row_value_is(row_find(rows, "rm.manage:priority:wrong-game"), "Off"));
+    CHECK(row_value_is(z, "On") && row_value_is(row_find(mod_list(0), "rm.manage:priority:wrong-game"), "Off"));
     rm_ui_adjust("rm.manage:priority:z-lib", -1);
     rm_ui_adjust("rm.manage:priority:unknown", 2);
     CHECK(!rm_ui_dirty());
@@ -4463,12 +4466,12 @@ static void test_manage_order(const char *path, Rows *rows) {
     CHECK(!rm_ui_dirty() && enabled_is(path, initial));
     rows->n = 0;
     rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, rows);
-    z = row_find(rows, "rm.manage:priority:z-lib");
+    z = row_find(mod_list(0), "rm.manage:priority:z-lib");
     CHECK(z && !strcmp(z->title, "1. z-lib") && !row_find(rows, "rm.manage.pending"));
 
     rm_ui_adjust("rm.manage:priority:z-lib", 3);
     rm_ui_adjust("rm.manage:priority:a-new", -2);
-    rm_ui_activate("rm.manage.toggle.a-new");
+    rm_ui_activate("rm.manage:priority:a-new");
     const char *toggled = "# priority\nz-lib  # library\n; note\n# off: wrong-game ; incompatible\nb-user\n# off: a-new\n";
     CHECK(rm_ui_dirty() && enabled_is(path, toggled));  // the immediate toggle did not save the draft
     put_bytes("enabled.txt", (const unsigned char *)"z-lib\0", 6);
@@ -4476,12 +4479,12 @@ static void test_manage_order(const char *path, Rows *rows) {
     put("enabled.txt", toggled);
     CHECK(rm_ui_save() == 0 && !rm_ui_dirty());
     CHECK(enabled_is(path, "# priority\n# off: a-new\n; note\n# off: wrong-game ; incompatible\nb-user\nz-lib  # library\n"));
-    rm_ui_activate("rm.manage.toggle.a-new");
+    rm_ui_activate("rm.manage:priority:a-new");
     rm_ui_adjust("rm.manage:priority:z-lib", -3);
     rm_ui_discard();  // restore the newly saved order, not the boot order
     rows->n = 0;
     rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, rows);
-    z = row_find(rows, "rm.manage:priority:z-lib");
+    z = row_find(mod_list(0), "rm.manage:priority:z-lib");
     const RmUiRow *first = row_find(rows, "rm.manage.order.0");
     CHECK(z && !strcmp(z->title, "4. z-lib") && row_find(rows, "rm.manage.pending"));
     CHECK(first && first->header && !strcmp(first->help, "z-lib"));  // actual order is unchanged
@@ -4536,9 +4539,9 @@ static void test_android_drop_in(void) {
     CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "a-new"));
     Rows rows = {0};
     rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &rows);
-    const RmUiRow *toggle = row_find(&rows, "rm.manage.toggle.a-new");
-    CHECK(toggle && !strcmp(toggle->title, "Turn off a-new") && !row_find(&rows, "rm.manage.pending"));
-    rm_ui_activate("rm.manage.toggle.a-new");
+    const RmUiRow *toggle = row_find(mod_list(0), "rm.manage:priority:a-new");
+    CHECK(toggle && toggle->on && !row_find(&rows, "rm.manage.pending"));
+    rm_ui_activate("rm.manage:priority:a-new");
     CHECK(runtime_mods_loaded_count() == 2);  // no hot unloading
     stop();
 
@@ -4553,9 +4556,9 @@ static void test_android_drop_in(void) {
     CHECK(runtime_mods_loaded_id(1) && !strcmp(runtime_mods_loaded_id(1), "b-user"));
     rows.n = 0;
     rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &rows);
-    toggle = row_find(&rows, "rm.manage.toggle.a-new");
-    CHECK(toggle && !strcmp(toggle->title, "Turn on a-new") && !row_find(&rows, "rm.manage.pending"));
-    rm_ui_activate("rm.manage.toggle.a-new");
+    toggle = row_find(mod_list(0), "rm.manage:priority:a-new");
+    CHECK(toggle && !toggle->on && !row_find(&rows, "rm.manage.pending"));
+    rm_ui_activate("rm.manage:priority:a-new");
     stop();
     runtime_mods_scan(1);
     runtime_mods_init("test-version");
@@ -4567,7 +4570,7 @@ static void test_android_drop_in(void) {
     runtime_mods_init("test-version");
     CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 0);
     CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "z-lib"));
-    rm_ui_activate("rm.manage.toggle.z-lib");
+    rm_ui_activate("rm.manage:priority:z-lib");
     stop();
     runtime_mods_scan(1);
     runtime_mods_init("test-version");
@@ -4645,7 +4648,7 @@ static void test_drop_in_and_stale(void) {
     CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "m1"));
     CHECK(runtime_mods_last_init_error()[0] == 0);
     // toggling a mod rewrites enabled.txt and drops the stale entries (deleted-mod / also-deleted) in passing
-    rm_ui_activate("rm.manage.toggle.m1");
+    rm_ui_activate("rm.manage:priority:m1");
     {
         char enbuf[2048] = "";
         snprintf(path, sizeof path, "%s/enabled.txt", g_mods);

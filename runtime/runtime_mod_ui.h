@@ -12,6 +12,8 @@ extern "C" {
 #endif
 
 #define RM_UI_PAGE_MANAGE 100  // internal page for the Runtime Mods management/conflict subview
+#define RM_UI_PAGE_LIST 101
+#define RM_UI_PAGE_SETTINGS 102  // plus the loaded mod index, independent of draft load order
 #define RM_UI_TEXT_MAX 128     // text setting value capacity (bytes incl. NUL)
 
 enum {
@@ -30,6 +32,8 @@ typedef struct RmUiRow {
     char title[200];
     char value[160];
     char help[512];
+    int on, movable;    // RM_UI_ORDER switch and drag handle
+    int settings_page;  // list rows only, zero if there are no options
     int kind;           // RM_UI_*
     int enabled, cold, menu, header, action;
     int nchoices, selected;

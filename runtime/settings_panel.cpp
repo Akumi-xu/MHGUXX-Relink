@@ -86,7 +86,7 @@ static void open_cloud() {
 #endif
 
 namespace {
-enum class View { Main, Keyboard, CloseChanges, Exit, Restart, Reset, Move, Conflicts, RmMods, KeyCapture, Keybinds, Actions, Changelog, OfflineFriends, PadPick, KeepScreens };
+enum class View { Main, Keyboard, CloseChanges, Exit, Restart, Reset, Move, Conflicts, ForgeMods, RmList, RmSettings, RmMods, KeyCapture, Keybinds, Actions, Changelog, OfflineFriends, PadPick, KeepScreens };
 enum class Command { None, Save };
 struct Row {
     std::string id, title, value;
@@ -131,6 +131,8 @@ struct State {
     bool editing = false, floating = false, advanced = false, focus_request = true, saved_notice = false;
     int page = 0;
     View view = View::Main;
+    int rm_page = 0;
+    std::string rm_title;
     Command command = Command::None;
     std::string focus, error;
     std::string help_row, hovered;  // the row whose help shows (the one focused or pointed at last); the one pointed at
@@ -352,7 +354,7 @@ GuideLayout guide_layout(float width) {
     GuideLayout layout;
     float f = ImGui::GetFontSize(), x = 0, y = 0;
     const char *labels[] = {"Navigation", "Confirm", "Back", "Save"};
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < (s.view == View::RmMods ? 3 : 4); i++) {
         float item_width = f * 1.4f + ImGui::CalcTextSize(tr(labels[i])).x;
         if (x && x + item_width > width) {
             x = 0;
@@ -425,7 +427,7 @@ void draw_guides(ImGuiWindow *window, const GuideLayout &layout, float top) {
     const int icons[] = {SettingsIcons::Dpad, SettingsIcons::Confirm, SettingsIcons::Back, SettingsIcons::Save};
     const char *labels[] = {"Navigation", "Confirm", "Back", "Save"};
     float f = ImGui::GetFontSize();
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < (s.view == View::RmMods ? 3 : 4); i++) {
         ImVec2 pos(start.x + layout.offset[i].x, start.y + layout.offset[i].y);
         // (Save: the top face button, Y / X / triangle - Ctrl+S on the keyboard - greyed while there is nothing to save)
         SettingsIcons::draw(draw, pos, f, s.draft.button_icons, icons[i],
@@ -591,6 +593,9 @@ bool equal(const Config &a, const Config &b) {
     return true;
 }
 bool actions_dirty() { return memcmp(&acts().draft, &acts().saved, sizeof(ActProfile)) != 0; }
+bool can_save_here() {
+    return s.view == View::Main || s.view == View::ForgeMods || s.view == View::RmSettings || s.view == View::RmList;
+}
 bool dirty() { return !equal(s.draft, s.saved) || mods_dirty() || cheats_dirty() || actions_dirty() || rm_ui_dirty(); }
 bool pending_text() {
     bool editing = s.view == View::Keyboard;
@@ -2649,7 +2654,31 @@ void cheat_rows(std::vector<Row> &r) {
         r.push_back(std::move(row));
     }
 }
-void mods_rows(std::vector<Row> &r) {
+// Both lists use the same row menu. Only the grip starts a drag.
+void mod_menu(Row &row, bool on, std::function<void(bool)> set_on, int settings_page = 0) {
+    Row copy = row;
+    row.menu = true;
+    row.activate = [copy, on, set_on, settings_page]() {
+        std::vector<std::string> items = {tr(on ? "Turn off" : "Turn on")};
+        if (settings_page)
+            items.push_back(tr("Settings"));
+        if (copy.move) {
+            items.push_back(tr("Move up"));
+            items.push_back(tr("Move down"));
+        }
+        choices(copy, std::move(items), -1, [copy, on, set_on, settings_page](int v) {
+            if (v == 0)
+                set_on(!on);
+            else if (settings_page && v == 1) {
+                s.rm_page = settings_page;
+                s.rm_title = copy.title;
+                push(View::RmSettings, "");
+            } else if (copy.move)
+                copy.move(v == (settings_page ? 2 : 1) ? -1 : 1);
+        });
+    };
+}
+void forge_mods_rows(std::vector<Row> &r) {
     if (!mods.scan)
         start_scan();
     auto result = mods.scan;  // (the scan thread fills it; `done` says when)
@@ -2691,17 +2720,7 @@ void mods_rows(std::vector<Row> &r) {
                 s.saved_notice = false;
             };
         }
-        Row copy = row;
-        row.menu = true;
-        row.activate = [copy, on, set_on]() {
-            choices(copy, {tr(on ? "Turn off" : "Turn on"), tr("Move up"), tr("Move down")}, -1,
-                    [set_on, move = copy.move, on](int v) {
-                        if (v == 0)
-                            set_on(!on);
-                        else if (move)
-                            move(v == 1 ? -1 : 1);
-                    });
-        };
+        mod_menu(row, on, set_on);
         r.push_back(std::move(row));
     }
     header(r, "mods.header", tr("Load order"));  // (the rows below are not mods)
@@ -2900,9 +2919,6 @@ void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
         const std::string id = row.id;
         if (s.view == View::RmMods && row.header && id == "rm.manage.header")
             return;  // the subview already displays its title
-        // Keep Save next to the editable list, above the (potentially long) manifest section.
-        if (s.view == View::RmMods && row.header && !r.empty() && r.back().move)
-            action(r, "rm.manage:save", tr("Save"), []() { s.command = Command::Save; }, dirty());
         if (u->kind == RM_UI_FLOAT) {
             add_number(r, id, u->title,
                        [id]() { return rm_ui_get_float(id.c_str()); },
@@ -2934,19 +2950,23 @@ void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
             return;
         }
         if (u->kind == RM_UI_ORDER) {
-            row.menu = true;
-            row.move = [id](int d) {
-                rm_ui_adjust(id.c_str(), d);
+            if (u->movable)
+                row.move = [id](int d) {
+                    rm_ui_adjust(id.c_str(), d);
+                    s.saved_notice = false;
+                };
+            mod_menu(row, u->on, [id](bool) {
+                rm_ui_activate(id.c_str());
                 s.saved_notice = false;
-            };
-            row.activate = [copy = row]() {
-                choices(copy, {tr("Move up"), tr("Move down")}, -1,
-                        [move = copy.move](int v) { move(v == 0 ? -1 : 1); });
-            };
+            }, u->settings_page);
         } else if (row.header) {
+            // Keep report entries focusable for scrolling and reading their help with a controller.
+            if (s.view == View::RmMods && !row.help.empty()) {
+                row.header = false;
+                row.enabled = true;
+            }
         } else if (row.action) {
-            if (id == "rm.manage") row.activate = []() { push(View::RmMods, ""); };
-            else row.activate = [id]() { rm_ui_activate(id.c_str()); };
+            row.activate = [id]() { rm_ui_activate(id.c_str()); };
         } else {
             Row copy = row;
             row.adjust = [id](int d) { rm_ui_adjust(id.c_str(), d); };
@@ -3364,7 +3384,8 @@ std::vector<Row> main_rows() {
         break;
     }
     case MODS_PAGE:
-        mods_rows(r);
+        action(r, "mods.open.forge", "Forge-Mod", []() { push(View::ForgeMods, ""); });
+        action(r, "mods.open.runtime", "Runtime-Mod", []() { push(View::RmList, ""); });
         break;
     case CHEATS_PAGE:
         cheat_rows(r);
@@ -3565,7 +3586,8 @@ std::vector<Row> main_rows() {
     }
 #endif
     }
-    append_runtime_mod_rows(r, s.page);
+    if (s.page != MODS_PAGE)
+        append_runtime_mod_rows(r, s.page);
     spacer(r, "actions.gap");  // (Save and Reset this tab, and on Menu Options Restart and Exit game, apart)
     if (s.page == APP_PAGE) {
         // (OHOS: the shell restarts the app through restartApp(); Android: RestartActivity)
@@ -3768,6 +3790,20 @@ std::vector<Row> rows_for_view(bool *open) {
         }
         action(r, "key.accept", tr(editor == Editor::Paste ? "Add" : "Accept"), []() { accept_keyboard(); });
         action(r, "key.cancel", tr("Cancel"), []() { pop(); });
+    } else if (s.view == View::ForgeMods) {
+        forge_mods_rows(r);
+        action(r, "mods.forge.back", tr("Back"), []() { pop(); });
+    } else if (s.view == View::RmList) {
+        append_runtime_mod_rows(r, RM_UI_PAGE_LIST);
+        if (!r.empty()) {
+            action(r, "rm.manage:save", tr("Save"), []() { s.command = Command::Save; }, dirty());
+            spacer(r, "rm.list.gap");
+        }
+        action(r, "rm.manage", tr("Runtime Mods"), []() { push(View::RmMods, ""); });
+        action(r, "rm.list.back", tr("Back"), []() { pop(); });
+    } else if (s.view == View::RmSettings) {
+        append_runtime_mod_rows(r, s.rm_page);
+        action(r, "rm.settings.back", tr("Back"), []() { pop(); });
     } else if (s.view == View::RmMods) {
         append_runtime_mod_rows(r, RM_UI_PAGE_MANAGE);
         action(r, "rm.manage.back", tr("Back"), []() { pop(); });
@@ -4009,7 +4045,8 @@ struct ModDrop {
         if (mouse.y >= rect.GetCenter().y)
             slot = i + 1, line = rect.Max.y;
         bounds.Max.y = rect.Max.y;
-        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left) &&
+            ImGui::GetIO().MouseClickedPos[ImGuiMouseButton_Left].x < rect.Min.x + grip)
             s.dragged_mod = r.id;
         if (s.dragged_mod == r.id) {
             from = i;
@@ -4382,7 +4419,7 @@ void draw_touch_footer(ImGuiWindow *window, float height, float top, bool *open)
     float left = inner_min.x + pad, right = inner_max.x - std::max(pad, grip_size());
     float gap = std::max(f * .5f, 8.f);
     float avail = std::max(f * 4.f, right - left);
-    bool can_save = s.view == View::Main || s.view == View::RmMods;
+    bool can_save = can_save_here();
     bool save_on = can_save && dirty();
     float bw = can_save ? (avail - gap) * .5f : avail;
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
@@ -4462,7 +4499,7 @@ void mouse_drag(ImGuiViewport *vp, float width) {
         ImVec2 corner(w->Pos.x + w->Size.x, w->Pos.y + w->Size.y);
         s.dragged = false;
         bool grip = ImRect(ImVec2(corner.x - g, corner.y - g), corner).Contains(io.MousePos);
-        float header = s.header_bottom - (s.view == View::RmMods ? w->Scroll.y : 0.f);
+        float header = s.header_bottom - (s.view != View::Main ? w->Scroll.y : 0.f);
         bool top = ImRect(w->Pos, ImVec2(corner.x, w->Pos.y + header)).Contains(io.MousePos);
         s.dragging = grip ? 2 : top ? 1 : 0;
         s.drag_mouse = io.MousePos;
@@ -4787,7 +4824,7 @@ void settings_panel(bool *open) {
             close_dropdown();  // (a click elsewhere: on a row, it acts as it does with no dropdown open)
     }
     bool touch = touch_ui();
-    bool pinned_guides = s.view == View::Main;
+    bool pinned_guides = can_save_here() || s.view == View::RmMods;
     bool pinned_footer = pinned_guides || touch;  // (touch: Back and Save stay pinned in every view)
     bool clipped_body = false;
 #ifdef MHGU_OHOS
@@ -4815,8 +4852,8 @@ void settings_panel(bool *open) {
         ImGui::PushClipRect(
             window->InnerClipRect.Min,
             ImVec2(window->InnerClipRect.Max.x, std::max(window->InnerClipRect.Min.y, help_top - spacing)), true);
-    // Save from a tab or the Runtime Mods list: the top face button, or Ctrl+S.
-    if ((s.view == View::Main || s.view == View::RmMods) && !s.dropdown.open && s.dragged_mod.empty() &&
+    // Save from a tab or an editable mod subview: the top face button, or Ctrl+S.
+    if (can_save_here() && !s.dropdown.open && s.dragged_mod.empty() &&
         (pressed(ImGuiKey_GamepadFaceUp) || (ImGui::GetIO().KeyCtrl && pressed(ImGuiKey_S))) && dirty())
         s.command = Command::Save;
     if (s.view == View::Main) {
@@ -4915,7 +4952,10 @@ void settings_panel(bool *open) {
                             window->ClipRect.Max, true);
         clipped_body = true;
     } else {
-        std::string title = s.view == View::Keyboard ? s.keyboard.title
+        std::string title = s.view == View::ForgeMods ? "Forge-Mod"
+                            : s.view == View::RmList ? "Runtime-Mod"
+                            : s.view == View::RmSettings ? s.rm_title
+                            : s.view == View::Keyboard ? s.keyboard.title
                             : s.view == View::KeyCapture && acts().capture >= 0
                                 ? fmt(acts().dev == 0 ? "Press a controller button for: %s (Esc or wait: cancel)"
                                                       : "Press a key or mouse button for: %s (Esc: cancel)",
@@ -5031,7 +5071,7 @@ void settings_panel(bool *open) {
     draw_rows(rows);
     float help_wrap = window->InnerRect.GetWidth() - 2 * ImGui::GetStyle().WindowPadding.x;
     std::string help;
-    if (s.view == View::Main) {  // (the row moved to, or the one the mouse moved onto)
+    if (pinned_guides) {  // (the row moved to, or the one the mouse moved onto)
         static std::string last_focus;
         if (s.focus != last_focus)
             last_focus = s.help_row = s.focus;
@@ -5099,7 +5139,7 @@ void settings_panel(bool *open) {
             ImGui::PopStyleColor();
             ImGui::TextWrapped("%s", tr("Cheats turn on and off when you press Save, no restart needed. Turning one off undoes its changes to the game's code; values it already changed (money, items) stay. Cheats added with Add a cheat work right away; cheat files added or edited in the folder show up the next time this menu opens."));
         }
-        if (std::any_of(rows.begin(), rows.end(), [](const Row &r) { return r.cold; }))  // (the rows with " *")
+        if (s.page == MODS_PAGE || std::any_of(rows.begin(), rows.end(), [](const Row &r) { return r.cold; }))  // (the rows with " *")
             ImGui::TextUnformatted(tr("* Restart required"));
     }
     // Keep scroll space for the pinned hints so the last action can scroll fully above them.
