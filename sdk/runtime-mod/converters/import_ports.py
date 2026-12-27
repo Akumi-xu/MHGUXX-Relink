@@ -11,6 +11,7 @@ import tempfile
 import zlib
 
 from tools.dalamadur import prepare_quests
+from tools.frontier_media import unpack_media
 from tools.frontier_quest import OBJECTIVES, ArenaQuest, Payout, build_arena_quests, members, read_archive, reward_table
 from tools.mh4u_data import build_assets, read_data
 from tools.port_textures import convert_art, icon_sheet
@@ -279,7 +280,7 @@ def monster(folder, batch, files, profile, mh4u_quests, gu_native, destination):
 
 
 def registration(name, mh4u_quests=None, gu_native=None, destination=None, *,
-                 sheet=None, frontier_dat=None, data_only=False):
+                 sheet=None, frontier_dat=None, data_only=False, frontier_media=None):
     info = dict(PORTS[name])
     folder = PLUGINS / name
     batch, files = {"ports": [name]}, {}
@@ -296,6 +297,9 @@ def registration(name, mh4u_quests=None, gu_native=None, destination=None, *,
             raise ValueError("relic source/model count mismatch")
     if sheet or frontier_dat:
         convert_art(info, destination, sheet, frontier_dat, data_only)
+    if frontier_media:
+        raw = subprocess.check_output([frontier_media, frontier_dat, name])
+        info["media"] = unpack_media(raw, info, destination, files)
     files["profile.json"] = json.dumps(info, ensure_ascii=False, indent=2).encode()
     return batch, files
 
@@ -346,7 +350,7 @@ def write_mod(base, name, batch, dependency):
 
 
 def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_quests=None, gu_native=None,
-           mh4u_dat=None, frontier_dat=None, mh4u_tools=None, frontier_motions=None):
+           mh4u_dat=None, frontier_dat=None, mh4u_tools=None, frontier_motions=None, frontier_media=None):
     if not names and not table_dir or table_dir and names:
         raise ValueError("select ports or --tables, not both")
     if names == ["all"]:
@@ -380,12 +384,19 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
         if not data_only or not frontier_dat or not any("motion_bank" in PORTS[n] for n in names):
             raise ValueError("--frontier-motions requires --data-only, --frontier-dat and a Frontier weapon port")
         frontier_motions = tool(directory(frontier_motions), "frontier-motions")
+    media_ports = {n for n in names if "motion_bank" in PORTS[n] or PORTS[n].get("converter") == "mhfz-monster-port"}
+    if frontier_media:
+        if not data_only or not frontier_dat or not media_ports:
+            raise ValueError("--frontier-media requires --data-only, --frontier-dat and a Frontier weapon or monster port")
+        frontier_media = tool(directory(frontier_media), "frontier-media")
     if frontier_dat:
-        if not frontier_motions and not any(
+        if not frontier_motions and not frontier_media and not any(
                 "weapon_tile" in PORTS[n] or "map_txb_index" in PORTS[n]
                 or PORTS[n].get("converter") == "mhfz-monster-port" for n in names):
             raise ValueError("--frontier-dat requires a Frontier icon or map port")
         frontier_dat = directory(frontier_dat)
+        if (frontier_dat / "dat").is_dir() and not (frontier_dat / "mhf.bin").exists():
+            frontier_dat = directory(frontier_dat / "dat")
     if gu_native:
         if not mh4u_tools and not any(name.startswith("em") for name in names):
             raise ValueError("--gu-native requires a monster port or --mh4u-tools")
@@ -404,7 +415,8 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
             base = stage / "runtime_mods" / f"gu-{name}"
             dest = (stage / "converter" / name if data_only else base) / "romfs/nativeNX"
             batch, files = (tables(table_dir), {}) if table_dir else registration(
-                name, mh4u_quests, gu_native, dest, sheet=sheet, frontier_dat=frontier_dat, data_only=data_only)
+                name, mh4u_quests, gu_native, dest, sheet=sheet, frontier_dat=frontier_dat, data_only=data_only,
+                frontier_media=frontier_media if name in media_ports else None)
             if data_only:
                 files["content.json"] = encode(batch)
                 if frontier_motions and "motion_bank" in info:
@@ -449,8 +461,9 @@ def main():
     parser.add_argument("--mh4u-quests", type=Path, help="MH4G/MH4U quest01.arc for the three Dalamadur missions")
     parser.add_argument("--mh4u-dat", type=Path, help="extracted MH4U/MH4G RomFS or plain MH4G CCI: quests and icons")
     parser.add_argument("--mh4u-tools", type=Path, help="trusted local mh4u-stage-port and dalamadur-assets directory for MH4G")
-    parser.add_argument("--frontier-dat", type=Path, help="local Frontier dat directory: icons and map bounds (Pillow)")
+    parser.add_argument("--frontier-dat", type=Path, help="local Frontier PC client root or dat directory (Pillow for icons and map bounds)")
     parser.add_argument("--frontier-motions", type=Path, help="trusted local frontier-motions directory (hunter-only, --data-only)")
+    parser.add_argument("--frontier-media", type=Path, help="trusted frontier-media directory (SFX and HUD, --data-only)")
     parser.add_argument("--tables", type=Path, help="convert one nativeNX/table tree instead of named ports")
     parser.add_argument("--out", type=Path, help="new output directory; never overwrite")
     parser.add_argument("--data-only", action="store_true", help="emit converter data only, not installable mods")
@@ -464,7 +477,8 @@ def main():
         parser.error("--out is required")
     try:
         features = export(args.ports, args.out, args.plugins, args.data_only, args.tables, args.mh4u_quests,
-                          args.gu_native, args.mh4u_dat, args.frontier_dat, args.mh4u_tools, args.frontier_motions)
+                          args.gu_native, args.mh4u_dat, args.frontier_dat, args.mh4u_tools, args.frontier_motions,
+                          args.frontier_media)
     except (KeyError, OSError, TypeError, ValueError, AttributeError, IndexError, StopIteration,
             struct.error, zlib.error, subprocess.CalledProcessError) as e:
         parser.error(str(e))

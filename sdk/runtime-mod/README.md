@@ -251,17 +251,20 @@ python sdk/runtime-mod/converters/import_ports.py tonfa magnet-spike --plugins p
 
 **只转换数据**：`--data-only` 在 `converter/<包名>/` 写出 `content.json` 和 `profile.json`。前者是 §8 的三端共用批次（每批上限 65536 字节）；后者是源参数与资源索引，含物种图标代码和路径、出生点、镜像任务、难度、文本及多实体分组，不传给注册接口。`--tables` 改为把指定目录的表合并到 `converter/tables/content.json`，支持旧版 `item/`、`monster_reward/`、`quest/` 内的数组或对象、`equipment/` 及 Relink 的内容行；不接受 `ports` 或原始 `quest.json` 资产配置，按包名导入这些内容。ID、字段和依赖的最终检查由 GU 注册层完成。
 
-**本地资源转换（不需要 Vita）**：以下是可选步骤，原来的 `--tables`、`--plugins` 和纯数据导出不依赖这些工具。先准备可信的本地 `mhgu-mods` Git 仓库（包含上面固定的提交）、支持 Rust 2024 的 Cargo 和本机依赖缓存。用 [build_port_tools.py](converters/build_port_tools.py) 从该提交在临时目录**离线**编译三个工具，不切换、不改写上游工作区。4G 音频转换还要求 `PATH` 中有支持 `libopus` 的 `ffmpeg`。只给下列参数传自己信任的可执行文件目录。
+**本地资源转换（不需要 Vita）**：以下是可选步骤，原来的 `--tables`、`--plugins` 和纯数据导出不依赖这些工具。先准备可信的本地 `mhgu-mods` Git 仓库（包含上面固定的提交）、支持 Rust 2024 的 Cargo 和本机依赖缓存。用 [build_port_tools.py](converters/build_port_tools.py) 从该提交在临时目录**离线**编译三个工具，不切换、不改写上游工作区。构建时加 `--frontier-media` 会多生成一个 `frontier-media`，另需缓存 `lewton 0.10` 和 `png 0.17`。4G 音频转换还要求 `PATH` 中有支持 `libopus` 的 `ffmpeg`。只传入可信工具目录，路径中不要含 `..`。
 
 ```sh
-python sdk/runtime-mod/converters/build_port_tools.py path/to/mhgu-mods --out gu-tools
+python sdk/runtime-mod/converters/build_port_tools.py path/to/mhgu-mods --frontier-media --out gu-tools
 python sdk/runtime-mod/converters/import_ports.py em090-dalamadur --mh4u-dat path/to/MH4GV2.cci --gu-native path/to/romfs/nativeNX --mh4u-tools gu-tools --out speartip
-python sdk/runtime-mod/converters/import_ports.py all --data-only --mh4u-dat path/to/MH4GV2.cci --gu-native path/to/romfs/nativeNX --frontier-dat "path/to/Monster Hunter Fz/dat" --frontier-motions gu-tools --out gu-converted
+python sdk/runtime-mod/converters/import_ports.py all --data-only --mh4u-dat path/to/MH4GV2.cci --gu-native path/to/romfs/nativeNX --frontier-dat "path/to/Monster Hunter Fz" --frontier-motions gu-tools --frontier-media gu-tools --out gu-converted
 ```
 
 - **千剑山和双蛇**：第二行用 `mh4u-stage-port`、`dalamadur-assets` 将 4G 的 `m08` 和两区内嵌小地图、怪物、开场、环境音与战斗音乐转成 GU 资源。`speartip/runtime_mods` 含 `gu-mh4u-maps` 和依赖它的 `gu-em090-dalamadur`，后者登记 4 个头尾实体、29 件素材和 3 个任务。只做地图时把包名换成 `mh4u-maps`。这里的完整素材适配针对 **4G 单目录 `data/` + `sound/`**，不是任意 4U 版本；GU 输入是已展开的 `romfs/nativeNX`，不是 XCI。`--mh4u-tools` 不与 `--data-only` 或 `--plugins` 混用。
 - **编译与验证**：保留 `speartip/plugins`，按下方千剑山示例使用该目录的绝对路径和 `--features em090-dalamadur`，再将两个模组目录复制到相应客户端。不要只复制 `runtime_mods` 到默认构建。上游 SDK 仅作为离线资源工具的格式依赖，不提供注册后端。导出时交叉核对图标、ARC 中的 EMC 与散文件、20 份剥取表及物种绑定。GU 1.4.0 ARM 回放已验证两区查询、营地碰撞数据、环境音请求和破坏组 50/51/52 的切换。
-- **边境猎人动作**：第三行按选包从 PC `parts` 下的男女猎人骨架与 `motion/*.mot` 导出 `converter/<包名>/motions.arc`，也可以只选一个包。`--frontier-motions` 必须配合 `--frontier-dat` 和 `--data-only`。本地 8 类（大剑、片手剑、双剑、太刀、铳枪、穿龙棍、斩斧、磁斩锤）共 25 份 LMT v67、929 个非空槽，含性别差异和铳枪装填。太刀瞬斩按上游位移记录校准，并核对第 28、44、46 帧。**这些只是猎人动作中间数据，不可直接覆盖整包**，不含穿龙棍副手模型、磁斩锤变形部件、攻击判定、粒子或音效表。
+- **边境猎人动作**：第三行按选包从 PC `parts` 下的男女猎人骨架与 `motion/*.mot` 导出 `converter/<包名>/motions.arc`，也可以只选一个包。`--frontier-motions` 必须配合 `--frontier-dat` 和 `--data-only`。本地 8 类（大剑、片手剑、双剑、太刀、铳枪、穿龙棍、斩斧、磁斩锤）共 25 份 LMT v67、929 个非空槽，含性别差异和铳枪装填。太刀瞬斩按上游位移记录校准，并核对第 28、44、46 帧。`motions.arc` 不含穿龙棍副手模型、磁斩锤变形部件、攻击判定、粒子或音效表。
+- **边境音效和 HUD**：`--frontier-media gu-tools` 也要求 `--frontier-dat` 和 `--data-only`，可与 `--frontier-motions` 分开使用。仅转换 8 类武器与炎角龙、极吼雷狼龙、霸种冥雷龙、红莲狮子的音库。读取 `dat/sound` 和 `dat/extend/*snd.abn` 内的实际模型音库，不把散目录中零字节的同名文件当作音源。输出在 `converter/<包名>/romfs/nativeNX/` 下。本地共 38 对 SBKR/SRQR、603 份 DSP ADPCM（含跨包重复和 2 份静音）、7 份震动和 6 张 HUD。太刀、斩斧和磁斩锤的 HUD 用 `mhf.bin`，双剑槽用上游绘制的素材；没有穿龙棍配色参数就不生成它的 HUD。
+- **音效触发范围**：`profile.json` 的 `media.banks` 列出各库的请求号。大剑、片手剑、双剑、太刀、铳枪、磁斩锤另有 `native-only/cues.bin`，仅含上游 `*_native.txt` 的 349 条事件，保留变体权重和静音。大剑动作 1002 第 32 帧的 `iron` 请求 12 在本地音库中没有对应音区，列在 `media.native.unmapped`，不替换成其他声音。`media.motion_table=false` 表示没有从 `mhfdat.bin` 导出完整逐帧音效表。**不要把这些中间数据当作完整包安装或覆盖原有资源。**
+- **音库验证范围**：GU 1.4.0 ARM 离线回放验证 38 对音库加载、1,201 条请求查找和入队（1,047 条播放、154 条停止）。603 份波形均通过 Relink 逐样本与分块解码比对；未验证实机发声、震动或 HUD 显示。
 - **动作验证范围**：GU 1.4.0 ARM 回放中，25 份边境猎人动作和 26 份 4G 怪物、开场动作 LMT 均通过原生加载与槽位查询。回放不等于实机狩猎。
 
 **4G / 4U 任务与图标**：不指定源文件时生成 15 份主奖励 REM，其余 3 项仅保留 `source_quest`。可按下列方式补齐：
@@ -270,7 +273,7 @@ python sdk/runtime-mod/converters/import_ports.py all --data-only --mh4u-dat pat
 - 只需任务时传 `--mh4u-quests path/to/quest01.arc`，也可用它覆盖上面的任务源。按 v005 任务 10709、10721、11030 校验物种、目标和报酬，导出 3 组主副奖励、40 格补给、副任务条件和难度。4G 单语言文本按源表复用，不自动翻译；清单中的简繁中文保留。全选并带任务源时共 21 份 REM、3 份 SUP。
 - 再加 `--gu-native path/to/nativeNX` 用自备的 GU 1.4.0 原始任务模板生成 `romfs/nativeNX/loc/arc/quest/` 下的任务 ARC。含蛇王龙时必须同时指定上面任一任务源。不指定 GU 模板时需另配已转换的任务资源。本地用 5 份 GU 原版模板核对了 18 份任务 ARC、EXT、QDL 和 126 份 GMD。没有副任务的任务不再沿用模板的副任务报酬金、点数和 HRP；有破坏目标的保留相应报酬。裸 PSB/REM 不能直接安装，剥取位置和模型几何仍需匹配的本地怪物转换器打包。
 
-**边境 PC 数据**：`--frontier-dat` 指向 `dat` 而不是客户端根目录。按选包读取 `mhf.bin` 第 54 项中的穿龙棍、磁斩锤图标，`map.txb` 第 58 项中的古迹营地、战斗区边界（`profile.json` 的 `source_bounds_px`，右下界不含），以及 `mhfdat.bin` 的物种映射和 `micon128.bin` 的图标。图标输出至各包的 `romfs/nativeNX/GUI/`，不在批次里嵌入二进制文件。
+**边境 PC 数据**：`--frontier-dat` 可以指向客户端根目录（如 `D:/Monster Hunter Fz`）或其中的 `dat`。按选包读取 `mhf.bin` 第 54 项中的穿龙棍、磁斩锤图标，`map.txb` 第 58 项中的古迹营地、战斗区边界（`profile.json` 的 `source_bounds_px`，右下界不含），以及 `mhfdat.bin` 的物种映射和 `micon128.bin` 的图标。图标输出至各包的 `romfs/nativeNX/GUI/`，不在批次里嵌入二进制文件。
 
 缺少明文 `dat/mhfdat.bin` 时，仅对校验吻合的 PC 图标包使用上游明确记录的极吼雷狼龙（120）、红莲狮子（131）索引。炎角龙、霸种冥雷龙等无法确定映射时，`--data-only` 保留注册行并在 `icon_texture.missing` 和控制台标明缺件；带 `--frontier-dat` 生成安装包时缺图则报错。不要用汉化文本片段替代表头。工具不处理加密资源，不会从 PC 客户端生成 Vita 行为绑定；计算小地图边界不等于生成完整地图。
 

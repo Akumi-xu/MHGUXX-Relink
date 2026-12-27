@@ -11,6 +11,7 @@ import zipfile
 
 REV = "0f76432b9c780df37a0de1ccea74eff04a1abcae"
 MODULES = ("decoded", "fmod", "fskl", "jkr", "lmt", "motion", "rig")
+NATIVE_CUES = tuple(f"tools/mhfz-weapon-port/src/sound/{bank}_native.txt" for bank in ("gs", "db", "gl", "ms", "ls", "sns"))
 BINS = ("mh4u-stage-port", "dalamadur-assets", "frontier-motions")
 
 
@@ -49,32 +50,77 @@ mhgu-resource = { path = "../../crates/mhgu-resource" }
     shutil.copyfile(Path(__file__).parent / "tools/frontier_motions.rs", src / "main.rs")
 
 
-def build(repo, output):
+def media_crate(root):
+    src = root / "tools/mhfz-resource/src"
+    weapons = root / "tools/mhfz-weapon-port/src"
+    with (src.parent / "Cargo.toml").open("a", encoding="utf-8") as cargo:
+        cargo.write('lewton = "0.10"\npng = "0.17"\n[[bin]]\nname = "frontier-media"\npath = "src/media.rs"\n')
+    with (src / "lib.rs").open("a", encoding="utf-8") as lib:
+        lib.write("\npub mod image;\npub mod sound;\npub mod pac;\n")
+    shutil.copyfile(Path(__file__).parent / "tools/frontier_media.rs", src / "media.rs")
+    shutil.copyfile(weapons / "hunter_hud.rs", src / "hunter_hud.rs")
+    shutil.copytree(weapons / "hunter_hud", src / "hunter_hud")
+    # Use the pinned directory readers, with only the plain/JKR envelopes supported here.
+    pac = src / "pac.rs"
+    text = pac.read_text(encoding="utf-8")
+    plain = (Path(__file__).parent / "tools/frontier_pac.rs").read_text(encoding="utf-8")
+    pac.write_text(plain + text[text.index("pub fn member("):text.index("#[cfg(test)]")], encoding="utf-8")
+    source = src / "sound/source.rs"
+    text = source.read_text(encoding="utf-8").replace("    fs,\n", "").replace("fs::read(", "pac::read(")
+    text = text.replace("pcm.extend(packet);", 'ensure!(pcm.len() + packet.len() <= 16 << 20, "oversized PCM");\n            pcm.extend(packet);')
+    text = text.replace("let mut waves = Vec::new();", "let mut waves = Vec::new();\n        let mut budget = 16usize << 20;")
+    text = text.replace("let slice = pcm", 'budget = budget.checked_sub(n).context("oversized waveform bank")?;\n            let slice = pcm')
+    source.write_text(text, encoding="utf-8")
+    # Keep the native event rows and bank routing, never synthesize missing mhfdat events.
+    dest = src / "weapon_sound"
+    dest.mkdir()
+    for path in NATIVE_CUES:
+        shutil.copyfile(root / path, dest / Path(path).name)
+    gs = (weapons / "sound/gs.rs").read_text(encoding="utf-8")
+    gs = (gs[:gs.index("use std::fs;")] + gs[gs.index("// The PC loose"):gs.index("    let b = pac::decode(")]
+          + gs[gs.index("    let mut clips ="):gs.index("    let dir = word(&b, 0x61c)")]
+          + "    crate::add_direct(weapon, &mut cues);\n" + gs[gs.index("    let mut out = vec![0; 500 * 4]"):])
+    gs = gs.replace("timeline(dat:", "timeline(_dat:").replace("fs::read(", "pac::read(")
+    (dest / "gs.rs").write_text(gs, encoding="utf-8")
+    text = (weapons / "sound/mod.rs").read_text(encoding="utf-8")
+    (dest / "mod.rs").write_text(text.replace("std::fs::read(", "crate::read("), encoding="utf-8")
+
+
+def build(repo, output, media=False):
     if output.exists() or output.is_symlink():
         raise ValueError(f"output already exists: {output}")
     paths = ["crates/mhgu-sdk", "crates/mhgu-resource", "tools/mh4u-resource", "tools/mh4u-stage-port",
              "tools/mh4u-monster-port", "tools/monster-port", "plugins/em090-dalamadur/assets",
              "tools/mhfz-weapon-port/src/hunter.rs", "LICENSE"]
     paths.extend(f"tools/mhfz-resource/src/{m}.rs" for m in (*MODULES, "lib"))
+    bins = BINS
+    if media:
+        bins += ("frontier-media",)
+        paths.extend(NATIVE_CUES)
+        paths.extend(["tools/mhfz-resource/src/pac.rs", "tools/mhfz-resource/src/image.rs", "tools/mhfz-resource/src/sound",
+                      "tools/mhfz-weapon-port/src/hunter_hud.rs", "tools/mhfz-weapon-port/src/hunter_hud",
+                      "tools/mhfz-weapon-port/src/sound/mod.rs", "tools/mhfz-weapon-port/src/sound/gs.rs"])
     archive = subprocess.check_output(["git", "--no-replace-objects", "-C", repo, "archive", "--format=zip", REV, *paths],
                                       env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
     output.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         root = Path(tmp).resolve()
         with zipfile.ZipFile(io.BytesIO(archive)) as files:
-            files.extractall(root, [n for n in files.namelist() if n.endswith((".rs", "/Cargo.toml")) or n == "LICENSE"])
+            files.extractall(root, [n for n in files.namelist() if n.endswith((".rs", "/Cargo.toml")) or n == "LICENSE" or n in NATIVE_CUES])
         motion_crate(root)
+        if media:
+            media_crate(root)
         (root / "Cargo.toml").write_text('''[workspace]
 resolver = "3"
 exclude = ["crates/mhgu-sdk", "crates/mhgu-resource"]
 members = ["tools/mh4u-stage-port", "plugins/em090-dalamadur/assets", "tools/mhfz-resource"]
 ''', encoding="utf-8")
-        targets = [flag for name in BINS for flag in ("--bin", name)]
+        targets = [flag for name in bins for flag in ("--bin", name)]
         subprocess.run(["cargo", "build", "--offline", "--release", "--target-dir", "target", *targets],
                        cwd=root, check=True)
         dest = root / "out"
         dest.mkdir()
-        for name in BINS:
+        for name in bins:
             file = name + (".exe" if os.name == "nt" else "")
             (root / "target/release" / file).rename(dest / file)
         shutil.copyfile(root / "LICENSE", dest / "LICENSE")
@@ -85,8 +131,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", type=Path, help="trusted local mhgu-mods checkout containing " + REV)
     parser.add_argument("--out", type=Path, required=True, help="new tools directory; never overwrite")
+    parser.add_argument("--frontier-media", action="store_true", help="also build the standalone PC sound and HUD converter")
     args = parser.parse_args()
     try:
-        build(args.repo, args.out)
+        build(args.repo, args.out, args.frontier_media)
     except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         parser.error(str(error))

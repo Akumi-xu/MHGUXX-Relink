@@ -12,7 +12,7 @@ from unittest.mock import patch
 import zlib
 
 from gu_ports import populate, ports
-from tools import frontier_quest as quest, mh4u_data, port_textures as art
+from tools import frontier_media, frontier_quest as quest, mh4u_data, port_textures as art
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ports.ROOT.parent))
@@ -301,6 +301,67 @@ class TestPorts(unittest.TestCase):
             ports.export([name], self.out, data_only=True, **options)
         self.assertEqual((self.out/'converter'/name/'motions.arc').read_bytes(), arc(17, rows))
         self.assertFalse((self.out/'runtime_mods').exists())
+
+    def test_frontier_native_cues(self):
+        directory = struct.pack('<HH',2000,1) + struct.pack('<HH',2012,0)*499
+        event = struct.pack('<HBBBB6x',32,2,1,12,8)
+        data = directory + event
+        result = frontier_media._native(data, {'iron': [12]})
+        self.assertEqual(result, {'file':'native-only/cues.bin', 'events':1, 'unmapped':[]})
+        self.assertEqual(frontier_media._native(data, {'iron': []})['unmapped'],
+                         [dict(clip=1000,frame=32,bank='iron',cue=12)])
+        for bad in (data[:-1], data+b'x', bytes(4)+data[4:], directory+event[:5]+bytes(7)):
+            with self.assertRaises(ValueError):
+                frontier_media._native(bad, {'iron': [12]})
+
+    def test_frontier_media(self):
+        dat = self.root/'dat'
+        dat.mkdir()
+        name = 'switch-axe-extreme'
+        opts = dict(frontier_dat=self.root, frontier_media=self.root)
+        for names, options in [([name], opts), (['mh4u-maps'], dict(opts, data_only=True)),
+                               ([name], dict(frontier_media=self.root, data_only=True))]:
+            with self.assertRaisesRegex(ValueError, '--frontier-media'):
+                ports.export(names, self.out, **options)
+        base = r'sound\se\pl\frontier_sa'
+        rows = []
+        for bank in ('blade','common','weapon'):
+            path = base+'\\'+bank
+            wave = path+r'\w00'
+            sb = struct.pack('<4s7I', b'SBKR',4,1,1,0,0x08020001,0,0) + wave.encode()+b'\0'
+            sb += struct.pack('<I72xBB2x', 0x79c47b59,1,1)
+            sr = bytearray(188)
+            struct.pack_into('<4sII20xI', sr,0,b'SRQR',5,1,184)
+            struct.pack_into('<HB5xB',sr,52,4096,1,1)
+            struct.pack_into('<HH',sr,52+28,65535,1)
+            struct.pack_into('<I',sr,184,188)
+            sr.extend(path.encode()+b'\0')
+            dsp = bytearray(376)
+            struct.pack_into('<3I84xII',dsp,0,2,0x01000001,8,14,44100)
+            rows.extend([(path,0x15d782fb,sb), (path,0x1bcc4966,sr), (wave,0x79c47b59,dsp)])
+        size = 3072*1024*4
+        tex = struct.pack('<4s5I', b'TEX\0',0x200080a0,1024<<19|3072<<6|1,0x10701,size,0) + b'\xff'*size
+        hud = (r'GUI\frontier_sa\gauge',0x241f5deb,tex)
+        pad = (base+r'\feedback',0x358012e8,struct.pack('<4sIIHH',b'VIB\0',538313479,48,60000,3)+bytes(48))
+        with patch.object(ports, 'tool', return_value=self.root/'converter'), patch.object(ports.subprocess, 'check_output') as convert:
+            wrong_note = bytearray(rows[1][2])
+            wrong_note[52+2] = 2
+            for invalid in (rows[:1]+[(*rows[1][:2],wrong_note)]+rows[2:], rows[:-1], rows+rows[:1], [(*rows[0][:2],sb)]+rows[1:],
+                            [(base+r'\..\w00',*rows[2][1:])]+rows,
+                            rows+[(r'GUI\frontier_sa\other',0x241f5deb,b'TEX\0')]):
+                convert.return_value = arc(17, invalid+[pad,hud])
+                with self.assertRaises(ValueError):
+                    ports.export([name], self.out, data_only=True, **opts)
+                self.assertFalse(self.out.exists())
+            convert.return_value = arc(17, rows+[pad,hud])
+            ports.export([name], self.out, data_only=True, **opts)
+            convert.assert_called_with([self.root/'converter', dat, name])
+        out = self.out/'converter'/name
+        self.assertEqual(len(list(out.rglob('*.srqr'))),3)
+        self.assertEqual((out/'romfs/nativeNX/GUI/frontier_sa/gauge.tex').read_bytes(),tex)
+        self.assertFalse((self.out/'runtime_mods').exists())
+        self.assertFalse((out/'native-only').exists())
+        self.assertEqual(ports.load(out/'profile.json')['media']['waves'],3)
 
     def test_icon_rounding(self):
         # At (4, 3) the red channel is 153.5 in exact arithmetic, just below it in f32.
