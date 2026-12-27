@@ -264,10 +264,10 @@ game = 1.4.0
 lua = main.lua
 startup_aspect = 4:3
 ```
-- 宿主在配置/窗口/渲染器/FSR/HDR 初始化前读取所有已启用 mod 的 `startup_aspect`；无需 Lua/native 调用，全平台（Linux/Windows/Android/OHOS）同一路径。
-- 4:3 窗口铺满；16:9/超宽/手机全屏按 4:3 居中左右黑边；3D 相机保持 16:9 宽度并多看到上下，HUD 仍按 16:9 压扁/贴边。
-- 优先级：`MHGU_ASPECT=4:3`（调试）> mod `startup_aspect`（后加载者生效）> `[Display] AspectRatio` > 窗口比例；`AspectRatio=4:3` 在配置里也直接可用（下限由 16:10 放宽为 4:3）。
-- 启用/禁用后重启；manifest 字段由宿主直接读取，不需要 Lua/native 调用。未验证（真机 Android/OHOS/Windows、4:3 触控布局、装备/过场）见 `evidence/p2/run198-aspect43-mod.txt`。
+- **4:3 只是其中一种**；宿主支持 1:1..10 的任意窗口/屏幕比例。普通使用优先 `AspectRatio = Auto`（跟随窗口/屏幕比例）或 F1 → Display → Aspect ratio 预设（Auto / 4:3 / 16:10 / 16:9 / 21:9 / Custom）；5:4、3:2、32:9 等奇怪比例用 Auto 或 Custom（1.25/1.50/3.55 等）。
+- 模组需要在启动时强制某个比例时，在 `mod.ini` 写 `startup_aspect = 4:3`（或任意 N:M/N/M/数值）：宿主在配置/窗口/渲染器/FSR/HDR 初始化前读取所有已启用 mod；无需 Lua/native 调用，全平台同一路径；后加载者生效，`MHGU_ASPECT` 环境变量优先。
+- 窗口/屏幕比例与图片不一致时按图片比例居中留黑边；更窄于 16:9 时 3D 相机保持 16:9 宽度并多看到上下，HUD 按 16:9 压扁/贴边（1:1 也可用）；更宽时向两侧扩展。
+- 启用/禁用后重启；manifest 字段由宿主直接读取。未验证（真机 Android/OHOS/Windows、触控布局、装备/过场）见 `evidence/p2/run198-aspect43-mod.txt`。
 
 ### 7.5 新增模组武器 / 内容 API（P4 起步）
 

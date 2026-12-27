@@ -38,3 +38,16 @@ run198：4:3 画面 RM 模组（`aspect-43`）+ manifest `startup_aspect`（全�
 - 未验证/边界：Windows/Android/OHOS 真机；4:3 下的任务中 HUD 位置在 **手机全屏+触控布局**（触控用窗口比例，16:9 窗口时内置触控按钮可能落在左右黑边上；
   4:3 窗口走窄布局）；装备/商店/过场/FMV/预览窗；FSR/HDR 同时开启的 4:3；`AspectRatio=4:3` 与 mod 同时设置（mod 优先）；>10 或 <4:3 被钳制/拒绝；
   4:3 下 `rm.ui_panel` HUD 仍按 1280x720 逻辑坐标（非 picture-aware）。这些留待设备/后续验证。
+
+== 补充：自动适配任意比例 + F1 预设（同一 run198，回应“4:3 只是其中一种/启动器功能”）==
+- 宿主不再把 4:3 当特例：画面比例支持 **1:1..10**（输入 0.5..10，>10 钳到 10，<1:1 钳到 1:1）；`[Display] AspectRatio = Auto` 直接跟随窗口/屏幕比例；
+  F1 → Display → Aspect ratio 改为预设 `Auto / 4:3 / 16:10 / 16:9 / 21:9 / Custom`（Custom 显示 0.05 步进数值行；可设 5:4=1.25、3:2=1.50、32:9=3.55）；
+  manifest `startup_aspect` 仍可用（通用比例；4:3 模组只是设 4:3）。
+- 无头：`test-settings-panel` 通过（F1 Display 行/布局/焦点/触摸等既有断言；本机 headless ImGui，未实机点击 F1 预设）；`test-settings-locale` 通过；
+  `test-runtime-mod` 1454/0、leak 1454/0 正常 / 1263/0 skip、export 50。
+- 真实游戏 Auto 自动适配（无 mod，`MHGU_CONFIG=.work/autoweird/config.ini` 仅 `[Display] AspectRatio = Auto`，town）：
+  - `MHGU_WINDOW=1280x1024`（5:4）→ 日志 `3D 1280x1024 (shape 1.250, HUD 1.250 wide)`；截图 `run198-auto-5x4.png` 内容框比 **1.256**；
+  - `MHGU_WINDOW=1024x1024`（1:1）→ 日志 `3D 1024x1024 (shape 1.000, HUD 1.000 wide)`；截图 `run198-auto-1x1.png` 内容框比 **1.000**；
+    1:1 下 HUD/菜单/帮助仍在画面内（HUD 压到 16:9 的 56% 高度，可读但更扁；3D 上下视野更大），证明最窄 1:1 可用；
+  - `MHGU_WINDOW=1280x800`（16:10）→ `shape 1.600`，内容框比 **1.609**。
+  - 结论：奇怪比例用 Auto 即可自动得到对应画面；4:3 等固定比例用 F1 预设/配置/manifest（模组）。1:1 以下会钳到 1:1 并留黑边（未验证触控布局在 5:4/1:1/4:3 下的位置）。

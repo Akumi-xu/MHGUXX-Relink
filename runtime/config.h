@@ -89,7 +89,7 @@ typedef struct {
                               // the mouse is the camera / right stick only and its buttons are the [Keybinds]
     int mouse_input;          // [Mouse] MouseInput: 0: the game takes nothing from the mouse (or a touch screen's taps,
                               // which come as a mouse): no camera, no clicks, no menu pointer (Forge's menu still has it)
-    float aspect_ratio;       // the picture's shape (width / height), 0: the window's; never below 4:3 (config.c)
+    float aspect_ratio;       // the picture's shape (width / height), 0: the window's (Auto); clamped to 1:1..10 (config.c)
     float fov;                // 3D camera field of view factor (1: the game's)
     int ui_anchor;            // where the HUD goes on a picture wider than 16:9: UI_*
     int background_input;     // the controller keeps working while the window is in the background (runtime/ui.c)
@@ -246,7 +246,7 @@ extern uint32_t g_render_size[2];  // read by the game code (tools/gen.py PATCHE
 extern uint32_t g_render_host[2];  // the 3D picture's real size: g_render_size, or larger with resolution scaling
 extern float g_rscale[2];          // resolution scaling: g_render_host / g_render_size (1: off). The game renders at
                                    // g_render_size, the renderer its screen-sized targets this much larger (textures.c)
-extern float g_render_aspect;      // the picture's shape, 4:3 or wider: the 3D cameras' aspect (tools/gen.py PATCHES)
+extern float g_render_aspect;      // the picture's shape, 1:1..10 (0.5..10 input; Auto = the window's): the 3D cameras' aspect (tools/gen.py PATCHES)
 extern float g_fov_scale;          // boot diagnostic value; camera_fovy reads config_live_fov()
 extern uint32_t g_ui_size[2];      // the game's 2D canvas size (tools/gen.py PATCHES: 0xdbcd48, 0xdbcd54)
 extern float g_ui_anchor_aspect;   // the HUD's width / height, 16:9 .. g_render_aspect (nvn/vulkan/exec.c)

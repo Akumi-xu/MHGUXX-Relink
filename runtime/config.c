@@ -1848,15 +1848,16 @@ void config_load(void) {
 
     int tw = g_config.width, th = g_config.height;  // (Borderless shows the image at the desktop size)
     if (g_config.display_mode == DISPLAY_BORDERLESS) tw = tw < desktop_w ? tw : desktop_w, th = th < desktop_h ? th : desktop_h;
-    // The picture's shape: the window's or AspectRatio's, at least 4:3. Narrower than 16:9 the picture keeps 16:9's
-    // width and shows more above/below (camera_fovy, gen.py PATCHES); the HUD is flattened (nvn/vulkan/exec.c).
-    // Wider than 16:9 shows more to the sides. Below 4:3 the HUD no longer fits: 4:3 is the narrowest picture.
+    // The picture's shape: the window's, AspectRatio's or a mod's startup_aspect, allowed from 1:1 (square) to ultrawide.
+    // Narrower than 16:9 keeps 16:9's width and shows more above/below (camera_fovy, gen.py PATCHES); the HUD is
+    // flattened (nvn/vulkan/exec.c). Wider than 16:9 shows more to the sides. Below 1:1 the HUD no longer fits.
     float aspect = g_config.aspect_ratio > 0 ? g_config.aspect_ratio : (float)tw / (float)th;
-    if (aspect < 4.0f / 3.0f - 0.005f) {
+    if (aspect < 1.0f - 0.005f) {
         if (g_config.aspect_ratio > 0)
-            LOG("[config] AspectRatio %.3f is narrower than 4:3, which the HUD needs: using 4:3\n", aspect);
-        aspect = 4.0f / 3.0f;
+            LOG("[config] AspectRatio %.3f is narrower than 1:1, which the HUD needs: using 1:1\n", aspect);
+        aspect = 1.0f;
     }
+    if (aspect > 10.0f) aspect = 10.0f;  // (the AspectRatio range; no real window is wider)
     if (fabsf(aspect - 16.0f / 9.0f) < 0.01f) aspect = 16.0f / 9.0f;  // (1366x768 and the like)
     if (render_auto && g_config.fsr && g_config.display_mode == DISPLAY_BORDERLESS && (tw < desktop_w || th < desktop_h)) {
         // FSR, Borderless: it upscales straight to the size the picture is shown at (the screen, in the picture's shape)

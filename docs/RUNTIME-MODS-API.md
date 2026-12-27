@@ -83,13 +83,13 @@ end)
 if not h then error(e) end
 rm.log('info', 'hello loaded')
 ```
-**启动画面比例 `startup_aspect`（run198）**：`mod.ini` 的 `[mod]` 可写 `startup_aspect = 4:3`（也接受 `16:9`、`4/3` 或 0.5..10 的比例数；`Auto` 表示不指定）。
+**启动画面比例 `startup_aspect`（run198）**：`mod.ini` 的 `[mod]` 可写 `startup_aspect = 4:3`（也接受 `16:10`、`16:9`、`21:9`、`N:M`、`N/M` 或 0.5..10 的比例数；`Auto` 表示不指定）。**4:3 只是其中一种比例**，任何比例都走同一路径；普通用户/奇怪屏幕比例优先用 `AspectRatio = Auto`（跟随窗口/屏幕比例）或 F1 → Display → Aspect ratio 预设。
 宿主在读取配置、创建窗口、初始化渲染器/FSR/HDR 之前扫描已启用 mod 的清单并应用它（`runtime_mods_startup_aspect()` → `config_load()`），所以渲染目标、2D HUD 画布、
 GPU 池和所有平台（Linux/Windows/Android/OHOS）的尺寸解析一致，**不是运行期改分辨率**。规则：
-- 比例下限为 **4:3**（窄于 4:3 钳到 4:3；4:3 是 HUD 仍能排布的最窄画面）；`4:3` 时 3D 相机保持 16:9 的宽度并上下扩展（Vert+），HUD 按 16:9 设计压扁/贴边（与 16:10 同一逻辑）。
-- 4:3 窗口（如 `Resolution = 1024x768` / `MHGU_WINDOW=1024x768`）铺满；更宽的窗口/手机全屏按图片比例居中、左右黑边（present 既有 fit 逻辑）。
-- 优先级：`MHGU_ASPECT` 环境变量（调试）> 已启用 mod 的 `startup_aspect`（按启用/目录顺序，后者生效）> `[Display] AspectRatio` > 窗口比例。非法值使该 mod 校验失败并报 `bad startup_aspect`。
-- 启用/停用后需重启（清单/设置重启生效）。用法示例：在 `mod.ini` 写 `startup_aspect = 4:3`（不需要 Lua/native 调用）；验证范围见 `evidence/p2/run198-aspect43-mod.txt`（Windows/Android/OHOS 真机、4:3 触控布局、装备/过场等未验证）。
+- 比例支持 **1:1 .. 10:1**（更窄钳到 1:1；`AspectRatio` 输入范围 0.5..10，但 HUD 能排布的下限是 1:1）；`Auto` 直接跟随窗口/屏幕比例，所以 5:4、3:2、16:10、16:9、21:9、32:9 等都会自动得到对应画面；更窄于 16:9 时 3D 相机保持 16:9 的宽度并上下扩展（Vert+），HUD 按 16:9 设计压扁/贴边（`nvn/vulkan/exec.c` 的既有逻辑，1:1 仍可用）；更宽于 16:9 时向两侧扩展。
+- **F1 → Display → Aspect ratio**（启动器自带设置，run198 完善）：`Auto`（窗口/屏幕比例）/ `4:3` / `16:10` / `16:9` / `21:9` / `Custom`（0.05 步进，可设 5:4=1.25、3:2=1.50、32:9=3.55 等任意比例）；`[Display] AspectRatio = 4:3` 或 `1.25` 同样有效。4:3 窗口/屏幕（`Resolution = 1024x768`、`MHGU_WINDOW=1024x768`）铺满；窗口/屏幕比例与图片不一致时按图片比例居中留黑边（present 既有 fit 逻辑）。
+- 优先级：`MHGU_ASPECT` 环境变量（调试）> 已启用 mod 的 `startup_aspect`（按启用/目录顺序，后者生效）> `[Display] AspectRatio`（含 F1 预设/自定义）> `Auto` 跟随窗口比例。非法 `startup_aspect` 使该 mod 校验失败并报 `bad startup_aspect`。
+- 启用/停用后需重启（清单/设置重启生效）。用法示例：在 `mod.ini` 写 `startup_aspect = 4:3`（不需要 Lua/native 调用）；验证范围见 `evidence/p2/run198-aspect43-mod.txt`（Windows/Android/OHOS 真机、触控布局、装备/过场等未验证）。
 
 把可信的 `hello/` 目录放入 `runtime_mods/`：**所有平台（Windows/Linux/Android/OHOS）下次启动自动加载（drop-in）**，无需手动创建/编辑 `enabled.txt`；删除模组文件夹即卸载，`enabled.txt` 残留旧行会被自动忽略、不报错。`enabled.txt` 现在只用于可选的停用/排序：纯 `id` 行保持独立 mod 顺序，`# off: <id>` 停用（F1 面板开关写入它）；F1 → 模组 可见行与 **运行时模组** 统一面板入口。依赖写在 `mod.ini`：
 ```ini
