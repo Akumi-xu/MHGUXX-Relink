@@ -221,8 +221,8 @@ without the symbol, or when submission returns a negative value.
   without writing depth, stencil or destination alpha. Batches are drawn in submission order.
 - The host copies the vertices before returning 0. This means queued, not
   guaranteed visible. No callbacks, mod pointers, GPU handles or shaders
-  cross the render boundary. A mod may submit 16 batches and 6,144 vertices
-  per frame. The shared limits are 64 batches and 24,576 vertices. Invalid,
+  cross the render boundary. A mod may submit 16 batches and 6,144 input vertices
+  per frame. The shared limits are 64 batches and 24,576 expanded vertices. Invalid,
   late and over-budget batches are rejected in full.
 - Vulkan consumes the queue once, at the end of a qualifying scene pass
   before post-processing. Detection is conservative and specific to this
@@ -232,6 +232,25 @@ without the symbol, or when submission returns a negative value.
   during loading or when no suitable pass was found. Do not use this for
   HUDs, gameplay decisions, or effects that must render on every camera.
   Re-submit visible geometry each frame.
+
+Native mods can reuse vertices within a batch. For example, four vertices can form a quad.
+
+```c
+uint16_t indices[] = {0, 1, 2, 2, 3, 0};
+RmSceneIndexedV1 quad = {
+    {sizeof quad, RM_SCENE_VERSION_V1, RM_SCENE_INDEXED_V1, 4, vertices},
+    0, 6, indices
+};
+int rc = submit(api, &quad.batch);
+```
+
+- `batch.count` counts source vertices. Each zero-based index must be less than that count.
+  `index_count` must be positive and divisible by three. Set `depth_span` for depth fades as below.
+- The host expands indices in order before returning. All draws of a mod together may output
+  at most `RM_SCENE_MAX_INDICES_V1` (18,432) vertices per frame. Each ordinary vertex counts
+  toward both budgets. Shared frame storage and renderer behavior are unchanged.
+- Older hosts reject the flag. On failure, expand a smaller list yourself, remove the flag,
+  and retry with the ordinary batch or depth-fade layout. A failed call consumes no budget.
 
 Additive effects can opt in to an approximate fade at opaque surfaces.
 Start with an ordinary additive batch, with or without a texture or radial
