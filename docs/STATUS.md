@@ -3028,3 +3028,31 @@ the process with _exit: a module's shutdown is called from there, after vkDevice
 is an export (mhgu_engine_module_api) read before the entry is called: refused after the entry had run, a newer module could
 have written past the host's table and left hooks into a library about to be unloaded. MhguHost.port_version is what a module
 checks against the port's internals, which are not an API. The fault report names the modules that were loaded.
+
+## Upstream sync 0.24.2 → 682d7dba (2026-12-27, third preview prep)
+
+- Merged `upstream/master` (morerokk/MHGURecomp, 18 commits after `162604dc`, includes tag `0.24.2`) into fork master
+  `60a98e05` (origin PR #31–#36: drag-and-drop load order, monster runtime controllers, monster observations, PCM voice
+  mixing, built-in content registration/diagnostics, OHOS XEngine presets). Backup: branch `backup/pre-upstream-0.24.2`.
+- Upstream changes brought in: `[Upscaler] FrameGeneration` (Light compute pass / AMD FSR 3.1 frame generation through
+  `third_party/fsr-vulkan`, off by default, 2x; `runtime/nvn/vulkan/framegen.c` + fsr/exec/device hooks), Forge menu scale
+  (`[Application] ForgeMenuScale` 50–300%, `settings_panel_forge_scale`), frame-generation Alt+Tab freeze fix, dual-screen
+  panel 960x540 / FSR Performance 1080p, map panel zoom fix (#616), scenery/model >8192 pipelines fix (#617), Village
+  quests in Hub counter/quest-list fixes (#573/#611), Forge overlay long-run vanish fix (#603), issue malware-comment
+  workflow, docs/FSR-PORT/SETTINGS_UI updates.
+- Conflict resolutions:
+  - **framegen.c/h name collision**: fork OHOS Graphics Accelerate Kit probe (`vk_framegen_probe/present/pacing`,
+    `vk_fsr_framegen_depth/camera`) and upstream general frame generation (`vk_fg_*`, `FgFrame`) both added
+    `runtime/nvn/vulkan/framegen.c/h`. Kept upstream general FG as `framegen.c/h`; moved fork OHOS GA probe to
+    `runtime/nvn/vulkan/ohos_framegen.c/h` (updated `vi.c` comment and `docs/ohos-accel/DELIVERY-REPORT.md`).
+  - `vk.h`: kept fork `fsr_rate_att/fsr_rate_texel` (XEngine VRS) + upstream `fg_features`.
+  - `fsr.c`: kept fork XEngine/SGSR2 upscaler log + XEG replacement log and added upstream `vk_fg_init(rw,rh,ow,oh)`.
+  - `config.c`: kept fork `[Graphics] AccelPreset` + added upstream `[Upscaler] FrameGeneration`; merged updater doc
+    strings with fork `mhguxx-relink-updater` names + added upstream ForgeMenuScale docs.
+  - `settings_panel.h/.cpp`, `settings_locale.h`, `tests/test_settings.c`, `tests/test_settings_panel.cpp`: kept fork
+    additions (`SettingsCounters/settings_panel_counters`, `AllowLiveJoin` assert, Forge button fix/unified panel) and
+    upstream additions (`settings_panel_forge_scale`, ForgeMenuScale strings, real platform stubs in the test).
+  - `exec.c`: kept fork `scene_pass_draw` and used upstream `game_depth_write` for grass shadow tracking.
+  - `README.md` / `docs/STATUS.md`: kept fork Chinese README/STATUS as base and added upstream FrameGeneration /
+    ForgeMenuScale / AllowLiveJoin notes + this sync entry; upstream translated READMEs auto-merged.
+- Remaining: build/tests/full CI, Windows/Android/Linux artifacts and 0.27.0-preview pre-release.

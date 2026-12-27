@@ -460,6 +460,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(fsr_objmotion);
     SAME(fsr_reactive);
     SAME(fsr_animsurf);
+    SAME(framegen);
     SAME(vsync);
     SAME(shader_prewarm);
     SAME(jit);
@@ -542,6 +543,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(discord_hunter);
     SAME(language);
     SAME(menu_scale);
+    SAME(forge_scale);
     SAME(menu_confirm);
     SAME(confirm_exit);
     SAME(show_fps);
@@ -2371,6 +2373,7 @@ void reset_section() {
         c.fsr_objmotion = f.fsr_objmotion;
         c.fsr_reactive = f.fsr_reactive;
         c.fsr_animsurf = f.fsr_animsurf;
+        c.framegen = f.framegen;
         c.show_fps = f.show_fps;
         c.show_battery = f.show_battery;
         c.show_temperature = f.show_temperature;
@@ -2478,6 +2481,7 @@ void reset_section() {
             m.on = m.name[0] != '_';
         std::sort(mods.draft.begin(), mods.draft.end(),
                   [](const ModEntry &a, const ModEntry &b) { return strcasecmp(a.name, b.name) < 0; });
+        c.forge_scale = f.forge_scale;
         break;
     case CHEATS_PAGE:
         for (int i = 0; i < (int)cheat_tab.draft.size(); ++i)
@@ -2748,6 +2752,7 @@ void mods_rows(std::vector<Row> &r) {
     // is always available; gating it on "a plugin with an ImGui entry point started" blacked it out on a clean install.
     action(r, "mods.forge", tr("Open the Forge menu"), []() { forge_requested = true; });
     r.back().help = tr("The Forge plugins' own settings, over this menu. Cancel (the button that goes back in the game's menus) or Start + Back closes it and comes back here. On a keyboard the Forge menu key (Insert unless changed in Keybinds) opens and closes it.");
+    number(r, "mods.forge.scale", "Forge menu scale (%)", &s.draft.forge_scale, (int)lo("ForgeMenuScale"), (int)hi("ForgeMenuScale"), 10, ini("ForgeMenuScale"));
 }
 // The playback devices plugged in now, by the names [Audio] Device keeps (looked up once a second: the rows are
 // rebuilt every frame). Left out: a name the file couldn't hold or read back.
@@ -3146,6 +3151,9 @@ std::vector<Row> main_rows() {
             add_bool(r, "fsr.motion", "Object motion", &c.fsr_objmotion, ini("ObjectMotion"));
             number(r, "fsr.reactive", tr("Reactive mask"), &c.fsr_reactive, lo("Reactive"), hi("Reactive"), .05f, ini("Reactive"));
             add_bool(r, "fsr.surfaces", "Animated surfaces", &c.fsr_animsurf, ini("AnimSurf"));
+            add_choice(r, "fsr.framegen", "Frame generation", c.framegen, {tr("Off"), tr("Light"), tr("FSR 3.1")},
+                       [](int v) { s.draft.framegen = v; }, ini("FrameGeneration"));
+            r.back().help = tr("A generated frame between each two of the game's. Light costs very little; FSR 3.1 costs more. Takes effect after a restart.");
         }
 #endif
         header(r, "hdr.header", "HDR");
@@ -4512,6 +4520,8 @@ int settings_panel_language() { return s.editing ? s.draft.language : config_edi
 SettingsCounters settings_panel_counters() {
     return {s.draft.show_fps != 0, s.draft.show_battery, s.draft.show_temperature, s.draft.show_power};
 }
+int settings_panel_forge_scale() { return s.editing ? s.draft.forge_scale : config_editable().forge_scale; }
+
 bool settings_panel_confirming() { return is_confirming.load() || request_exit.load(); }
 bool settings_panel_key(int scancode) {
     if (!is_capturing.load())

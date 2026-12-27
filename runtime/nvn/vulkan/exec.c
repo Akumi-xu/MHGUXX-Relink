@@ -26,6 +26,8 @@
 #include "../../kernel.h"
 #include "../../hud_touch.h"
 #include "hud_layout.h"
+#include "framegen.h"
+
 #include "fsr.h"
 #include "hdr.h"
 #include "shaders.h"
@@ -287,7 +289,10 @@ void vk_submit_extra(VkSemaphore wait, VkSemaphore signal) {
         vk_lost_report("device lost (a test)");
         FATAL("device loss made up by MHGU_GPU_LOST_TEST\n");
     }
-    VK_CHECK(vkQueueSubmit(g_vk.queue, 1, &si, fence));
+    vk_queue_lock();
+    VkResult sr = vkQueueSubmit(g_vk.queue, 1, &si, fence);
+    vk_queue_unlock();
+    VK_CHECK(sr);
     if (g_vk_steps) vk_steps_sent_(submit_seq + 1);
     gp_submission(signal ? 5 : 4);
     if (g_vk.fences) {
@@ -366,35 +371,78 @@ VkDescriptorSet vk_alloc_set(VkDescriptorSetLayout layout) {
     }
 }
 
-// ================================================================== transient memory ring
+// ================================================================== transient memory rings
 // 32 MB host-visible chunks; a chunk is reused once every submission that allocated from it has completed.
+// Two rings. RING_DRAW: what draws read in place (vertices, indices, uniforms), in video memory the CPU can write where
+// there is any: the GPU reads it faster (4K on an RTX 5070 Ti: 1.05 ms a frame, 1.14 from system RAM). RING_STAGING:
+// what is only copied into images and buffers (1 MB of textures a frame), in system RAM.
+// Issue #608: on an RTX 3050 Laptop (driver 546.30) parts of such video memory chunks take 15 - 24 ms per MB to write
+// instead of 0.2 - 0.4, a hitch each time the ring came round to them. So the draw ring's chunks have their write speed
+// measured, and the ring moves to system RAM for good when one has slow parts.
+// MHGU_RING_HOST=1: the draw ring in system RAM from the start; 0: never measured or moved.
 #define CHUNK_SIZE (32ull << 20)
-typedef struct { VkBuffer buf; VmaAllocation mem; uint8_t *ptr; uint64_t size, used, seq; } Chunk;
-static Chunk *chunks;
-static int nchunks, active = -1;
+enum { RING_DRAW, RING_STAGING, RINGS };
+typedef struct { VkBuffer buf; VmaAllocation mem; uint8_t *ptr; uint64_t size, used, seq; int checks; } Chunk;
+static struct { Chunk *chunks; int n, active; } rings[RINGS] = {{.active = -1}, {.active = -1}};
+static int ring_host = -1;  // the draw ring: 1 in system RAM, 0 in video memory (where the CPU can write it)
+static bool ring_measured = true;
 
-static int new_chunk(uint64_t size) {
-    chunks = realloc(chunks, (nchunks + 1) * sizeof *chunks);
-    Chunk *c = &chunks[nchunks];
+static int new_chunk(int r, uint64_t size) {
+    if (ring_host < 0) {
+        const char *v = getenv("MHGU_RING_HOST");
+        ring_host = v && atoi(v) != 0;
+        ring_measured = !v;
+    }
+    rings[r].chunks = realloc(rings[r].chunks, (rings[r].n + 1) * sizeof(Chunk));
+    Chunk *c = &rings[r].chunks[rings[r].n];
     memset(c, 0, sizeof *c);
-    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size,
-                             .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-                                      VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                      VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
-    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO,
+    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
+    if (r == RING_DRAW)
+        bi.usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    VmaAllocationCreateInfo ai = {.usage = r == RING_STAGING || ring_host ? VMA_MEMORY_USAGE_AUTO_PREFER_HOST : VMA_MEMORY_USAGE_AUTO,
                                   .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
     VmaAllocationInfo info;
     VK_CHECK(vmaCreateBuffer(g_vk.vma, &bi, &ai, &c->buf, &c->mem, &info));
     c->ptr = info.pMappedData;
     c->size = size;
-    return nchunks++;
+    // (measured when new and at its first two reuses: a driver may only move it to video memory once the GPU uses it)
+    VkMemoryPropertyFlags mf;
+    vmaGetMemoryTypeProperties(g_vk.vma, info.memoryType, &mf);
+    if (r == RING_DRAW && ring_measured && !ring_host && (mf & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) &&
+        g_vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+        c->checks = 3;
+    return rings[r].n++;
 }
 
-VkSpan vk_transient(uint64_t size, uint64_t align) {
+// Whether parts of an idle chunk are slow to write: 16 KB at each MB, below 300 MB/s three times in a row (a slow part
+// does ~65, the slowest links in use over 1000), at two places (the slow parts are MBs long). Overwrites the chunk.
+#define SLOW_PROBE 16384
+#define SLOW_NS (SLOW_PROBE * 10ull / 3)
+static bool chunk_slow(Chunk *c) {
+    static const uint8_t src[SLOW_PROBE];
+    int slow = 0;
+    for (uint64_t off = 0; off + SLOW_PROBE <= c->size; off += 1 << 20) {
+        uint64_t best = ~0ull;
+        for (int k = 0; k < 3 && best > SLOW_NS; k++) {
+            uint64_t t = plat_now_ns();
+            memcpy(c->ptr + off, src, SLOW_PROBE);
+            t = plat_now_ns() - t;
+            if (t < best) best = t;
+        }
+        if (best <= SLOW_NS || ++slow < 2) continue;
+        LOG("[vk] video memory is slow to write here (%.0f MB/s, %llu MB into a chunk): vertices and uniforms go in system RAM\n",
+            SLOW_PROBE * 1e3 / best, (unsigned long long)(off >> 20));
+        return true;
+    }
+    return false;
+}
+
+static VkSpan ring_alloc(int r, uint64_t size, uint64_t align) {
     if (align < 16) align = 16;
     uint64_t pending = vk_pending_seq();
-    if (active >= 0) {
-        Chunk *c = &chunks[active];
+    if (rings[r].active >= 0) {
+        Chunk *c = &rings[r].chunks[rings[r].active];
         uint64_t off = (c->used + align - 1) & ~(align - 1);
         if (off + size <= c->size) {
             c->used = off + size;
@@ -404,13 +452,33 @@ VkSpan vk_transient(uint64_t size, uint64_t align) {
     }
     uint64_t done = vk_completed_seq();
     int pick = -1;
-    for (int i = 0; i < nchunks; i++)
-        if (i != active && chunks[i].seq <= done && chunks[i].size >= size) { pick = i; break; }
-    if (pick < 0) pick = new_chunk(size > CHUNK_SIZE ? size : CHUNK_SIZE);
-    active = pick;
-    chunks[pick].used = size;
-    chunks[pick].seq = pending;
-    return (VkSpan){chunks[pick].buf, 0, chunks[pick].ptr};
+    for (int i = 0; i < rings[r].n; i++)
+        if (i != rings[r].active && rings[r].chunks[i].seq <= done && rings[r].chunks[i].size >= size) { pick = i; break; }
+    uint64_t fresh = size > CHUNK_SIZE ? size : CHUNK_SIZE;
+    if (pick < 0) pick = new_chunk(r, fresh);
+    if (rings[r].chunks[pick].checks) {
+        rings[r].chunks[pick].checks--;
+        if (chunk_slow(&rings[r].chunks[pick])) {  // every chunk goes once the work that may read it has completed
+            for (int i = 0; i < rings[r].n; i++) vk_defer_buffer(rings[r].chunks[i].buf, rings[r].chunks[i].mem);
+            rings[r].n = 0;
+            ring_host = 1;
+            pick = new_chunk(r, fresh);
+        }
+    }
+    Chunk *c = &rings[r].chunks[pick];
+    rings[r].active = pick;
+    c->used = size;
+    c->seq = pending;
+    return (VkSpan){c->buf, 0, c->ptr};
+}
+
+VkSpan vk_transient(uint64_t size, uint64_t align) { return ring_alloc(RING_DRAW, size, align); }
+VkSpan vk_staging(uint64_t size, uint64_t align) { return ring_alloc(RING_STAGING, size, align); }
+
+VkSpan vk_staging_copy(const void *data, uint64_t size, uint64_t align) {
+    VkSpan s = vk_staging(size ? size : 16, align);
+    if (size) memcpy(s.ptr, data, size);
+    return s;
 }
 
 VkSpan vk_transient_copy(const void *data, uint64_t size, uint64_t align) {
@@ -608,7 +676,7 @@ static bool vcache(uint64_t addr, uint64_t size, VkBuffer *buf) {
         if (n < 0) since = 0;  // (scattered: the whole range)
         else {
             for (int k = 0; k < n; k++) {
-                VkSpan s = vk_transient_copy((uint8_t *)G2H((uint32_t)addr) + rg[k].dstOffset, rg[k].size, 16);
+                VkSpan s = vk_staging_copy((uint8_t *)G2H((uint32_t)addr) + rg[k].dstOffset, rg[k].size, 16);
                 rg[k].srcOffset = s.off;
                 vkCmdCopyBuffer(vk_upload_cmd(), s.buf, e->buf, 1, &rg[k]);
                 stat_copy_bytes += rg[k].size;
@@ -617,7 +685,7 @@ static bool vcache(uint64_t addr, uint64_t size, VkBuffer *buf) {
         }
     }
     if (copy && !since) {
-        VkSpan s = vk_transient_copy(G2H((uint32_t)addr), size, 16);
+        VkSpan s = vk_staging_copy(G2H((uint32_t)addr), size, 16);
         VkBufferCopy rg = {s.off, 0, size};
         vkCmdCopyBuffer(vk_upload_cmd(), s.buf, e->buf, 1, &rg);
         stat_copy_bytes += size;
@@ -3415,6 +3483,13 @@ typedef struct {
     uint8_t sample_shading;  // (MSAA) every sample shaded (exec.c pass_models)
 } PipeKey;
 
+// A blend that mixes with what is there, on some target: not just enabled (ONE, ZERO, add replaces).
+static bool really_blends(const PipeKey *k) {
+    for (int i = 0; i < 8; i++)
+        if ((k->blend_on >> i & 1) && !(k->blend[i][1] == 2 && k->blend[i][2] == 1 && k->blend[i][5] <= 1)) return true;
+    return false;
+}
+
 #ifdef MHGU_DUAL_SCREEN
 // A bottom piece's outline on the 1280x720 canvas: its vertices (attribute 0, the position: 2 or more 32-bit floats)
 // through its model matrix, the first 64 at most. All zero when the position isn't a float pair or more.
@@ -3447,23 +3522,48 @@ typedef struct Pipe {
     uint64_t t_req;
     struct Pipe *next;  // (Prog.prewarm)
 } Pipe;
-#define PIPE_TAB 8192
-static struct { uint64_t key; Pipe *pipe; } pipe_tab[PIPE_TAB];
+// Every pipeline of this run by its state's hash (render thread only). Open addressing, twice as big whenever half of
+// it is used: each MSAA setting has pipelines of its own for most of the scene's draws (2300 at 4x alone after some
+// weeks of play) and cache/pipelines.bin brings all of them back at every start, so no fixed size is enough. It was
+// 8192 slots once: with those taken, every draw needing another pipeline was skipped, after a restart too (#617).
+typedef struct { uint64_t key; Pipe *pipe; } PipeEnt;
+static PipeEnt *pipe_tab;
+static uint32_t pipe_cap, pipe_n;  // (pipe_cap: a power of two)
+
+static PipeEnt *pipe_find(PipeEnt *tab, uint32_t cap, uint64_t key) {  // key's entry, or the empty one for it
+    uint32_t i = (uint32_t)(key ^ (key >> 29)) & (cap - 1);
+    while (tab[i].key && tab[i].key != key) i = (i + 1) & (cap - 1);
+    return &tab[i];
+}
+
+static bool pipe_tab_grow(void) {
+    uint32_t cap = pipe_cap ? pipe_cap * 2 : 16384;
+    PipeEnt *t = calloc(cap, sizeof *t);
+    if (!t) return false;
+    for (uint32_t i = 0; i < pipe_cap; i++)
+        if (pipe_tab[i].key) *pipe_find(t, cap, pipe_tab[i].key) = pipe_tab[i];
+    free(pipe_tab);
+    pipe_tab = t;
+    pipe_cap = cap;
+    return true;
+}
 
 static Pipe *pipe_slot(const PipeKey *k, bool *created) {
+    *created = false;
     uint64_t ph = hash_words(0xcbf29ce484222325ull, k, sizeof *k);
     if (!ph) ph = 1;
-    uint32_t pslot = (uint32_t)(ph ^ (ph >> 29)) & (PIPE_TAB - 1);
-    for (int n = 0; pipe_tab[pslot].key && pipe_tab[pslot].key != ph; n++, pslot = (pslot + 1) & (PIPE_TAB - 1))
-        if (n == PIPE_TAB) return NULL;
-    *created = !pipe_tab[pslot].pipe;
-    if (*created) {
+    // (out of memory: the old table serves on while it has an empty entry left, which ends pipe_find's search)
+    if (pipe_n >= pipe_cap / 2 && !pipe_tab_grow() && pipe_n + 1 >= pipe_cap) return NULL;
+    PipeEnt *e = pipe_find(pipe_tab, pipe_cap, ph);
+    if (!e->key) {
         Pipe *pp = calloc(1, sizeof *pp);
+        if (!pp) return NULL;
         pp->k = *k;
-        pipe_tab[pslot].key = ph;
-        pipe_tab[pslot].pipe = pp;
+        *e = (PipeEnt){ph, pp};
+        pipe_n++;
+        *created = true;
     }
-    return pipe_tab[pslot].pipe;
+    return e->pipe;
 }
 
 // ---- pipeline cache (with the program cache): cache/pipelines.bin records each pipeline's state, its program by
@@ -3510,12 +3610,16 @@ static void pipecache_init(const CacheHeader *hdr) {
             plist_export_add(*c, &r);
             r.k.prog = *c;
             r.k.rp = vk_render_pass(r.color, r.k.ncolor, r.depth, r.k.samples);
-            bool created;
-            Pipe *pp = pipe_slot(&r.k, &created);
-            if (!pp || !created) continue;
-            pp->next = (*c)->prewarm;
-            (*c)->prewarm = pp;
-            n++;
+            // (FG: a blended 3D draw asks for the same pipeline without depth writes, draw(): both are made ready)
+            for (int v = 0; v < (g_fg_on && r.k.depth_write && really_blends(&r.k) ? 2 : 1); v++) {
+                if (v) r.k.depth_write = false;
+                bool created;
+                Pipe *pp = pipe_slot(&r.k, &created);
+                if (!pp || !created) continue;
+                pp->next = (*c)->prewarm;
+                (*c)->prewarm = pp;
+                n++;
+            }
         }
         if (cache_readonly) { fclose(f); f = NULL; }  // (progcache_open: another game writes it)
         else {
@@ -3536,7 +3640,7 @@ static void pipecache_init(const CacheHeader *hdr) {
     if (n) LOG("[vk] pipeline cache: %d pipelines to build\n", n);
 }
 
-static void pipecache_store(const Pipe *pp) {
+static void pipecache_store(const Pipe *pp, uint8_t game_depth_write) {
     if (!pipecache_f || !pp->k.prog->ck) return;
     PipeRec r;
     memset(&r, 0, sizeof r);
@@ -3547,6 +3651,7 @@ static void pipecache_store(const Pipe *pp) {
     r.depth = pass_depth;
     r.k = pp->k;
     r.k.prog = NULL;
+    r.k.depth_write = game_depth_write;
     r.k.rp = VK_NULL_HANDLE;
     fwrite(&r, sizeof r, 1, pipecache_f);
     fflush(pipecache_f);
@@ -3604,9 +3709,10 @@ static void plist_seen(const uint64_t code[2], const uint64_t cmax[2], const uin
 }
 
 // (render thread) r's pipeline for program p with these colour formats, built once p is (as pipelines.bin's)
-static int plist_attach_as(Prog *p, const ListRec *r, const VkFormat color[8]) {
+static int plist_attach_one(Prog *p, const ListRec *r, const VkFormat color[8], bool no_depth_write) {
     PipeKey k = r->k;
     k.prog = p;
+    if (no_depth_write) k.depth_write = false;
     for (int i = 0; i < 32; i++)
         if (k.attr_mask & (1u << i)) k.attr_fmt[i] = vertex_format_supported(k.attr_fmt[i]);
     VkFormat depth = r->depth;
@@ -3622,6 +3728,12 @@ static int plist_attach_as(Prog *p, const ListRec *r, const VkFormat color[8]) {
     if (s == 1) run_job(build_pipeline, pp);
     else if (s == 2) set_state(&pp->state, 2, 0);
     return 1;
+}
+
+static int plist_attach_as(Prog *p, const ListRec *r, const VkFormat color[8]) {
+    int n = plist_attach_one(p, r, color, false);
+    if (g_fg_on && r->k.depth_write && really_blends(&r->k)) n += plist_attach_one(p, r, color, true);  // (FG, draw())
+    return n;
 }
 
 // HDR (hdr.c): the pipelines it draws instead of the game's own. A record marked PL_HDR is one of them (a post-chain
@@ -5126,12 +5238,18 @@ static void draw(CmdRec *r, bool indexed) {
             k.sten_ops[f][3] = (uint8_t)compare_fn(f ? st.ds[4] >> 4 : st.ds[4] & 0xF);
         }
     }
+    // FG: a blended draw into the 3D scene writes no depth while frames are generated (a faded object near the camera
+    // or a glow card that does is a solid wall to them, and what moves behind it breaks up). Menus, the HUD and draws
+    // with blending on that only replace (ONE, ZERO) are left alone. Part of the key; the HUD detection above (fd)
+    // keeps seeing the game's own state.
+    bool game_depth_write = k.depth_write;
+    if (g_fg_on && k.depth_write && really_blends(&k) && vk_fsr_scene_depth(st.rt.depth)) k.depth_write = false;
     bool created;
     Pipe *pp = pipe_slot(&k, &created);
     if (!pp) { stat_skipped++; return; }
     if (created) {
         pp->t_req = plat_now_ns();
-        pipecache_store(pp);
+        pipecache_store(pp, game_depth_write);  // (the game's own state, whatever FG made of it)
         run_job(build_pipeline, pp);
     }
     // A movie frame is the whole picture: skipped, the screen showed the pass's black clear for a few frames at the
@@ -5370,7 +5488,9 @@ static void draw(CmdRec *r, bool indexed) {
     }
     if (mf_tex) models_fxaa_note();
 #ifdef MHGU_DUAL_SCREEN
-    if (ui_bottom >= 0 && !k.stencil_test) {
+    // (a stencil test that always passes hides nothing: rendering at 960x540, FSR Performance at 1080p too, the game
+    // leaves one on for its whole HUD, which then stayed on the main screen)
+    if (ui_bottom >= 0 && (!k.stencil_test || st.ds[4] == 0x88)) {
         BottomDraw bd = {.group = ui_bottom, .pipe = pp->pipe, .layout = pr->layout, .sets = {sets[0], sets[1]},
                          .indexed = use_index, .ib = ib.buf, .io = ib.off, .it = itype_vk, .count = use_index ? icount : count,
                          .inst = inst, .first = first, .base_inst = base_inst, .base_vertex = base_vertex};
@@ -5394,7 +5514,8 @@ static void draw(CmdRec *r, bool indexed) {
     else vkCmdDrawIndexed(cb, icount, inst, 0, base_vertex, base_inst);
     if (scene_pass.color && k.depth_test && (k.depth_op == VK_COMPARE_OP_LESS || k.depth_op == VK_COMPARE_OP_LESS_OR_EQUAL))
         scene_pass_draw(&scene_pass, k.write_mask[0], k.depth_write, k.blend_on & 1);
-    if (k.depth_write) grass_shadow_drawn(r, indexed, prog_fs_hash(pr));  // (tall grass: its main pass, grass_depth_laid)
+    if (game_depth_write) grass_shadow_drawn(r, indexed, prog_fs_hash(pr));  // (tall grass: its main pass, grass_depth_laid)
+
     stat_draws++;
     if (g_fsr_objvel && pr->fsrcap && (k.depth_write || (k.depth_test && pr->vi->cbuf_dynamic)) && inst == 1 && pass_samples == 1) {
         // FSR object motion: the same draw again through the capture variant of its vertex shader (rasterizer
@@ -5419,6 +5540,14 @@ static void draw(CmdRec *r, bool indexed) {
             if (!use_index) vkCmdDraw(cb, count, 1, first, base_inst);
             else vkCmdDrawIndexed(cb, icount, 1, 0, base_vertex, base_inst);
         }
+    }
+    // FG: the game's final draw (its picture to the window texture) once more, from and into the pictures without the
+    // HUD (fsr.c): the same shader and constants (brightness, gamma), so the two differ only by the HUD
+    if (g_fg_on && vk_fsr_replay_begin(&fd)) {
+        st.rt_dirty = true;
+        draw(r, indexed);
+        vk_fsr_replay_end();
+        st.rt_dirty = true;
     }
 }
 
@@ -5499,7 +5628,7 @@ static void copy_buffer_to_texture(uint64_t src, const TexRef *dst) {
     vk_full_barrier(cb);
     bool decode = vk_tex_decoded(b);  // (blocks the GPU can't read: decoded texels, the region's size)
     uint64_t out_row = decode ? (uint64_t)rg[3] * vk_tex_texel_size(b) : (uint64_t)wb * out_bpb;
-    VkSpan s = vk_transient(out_row * (decode ? (uint32_t)rg[4] : hb) * nz, 16);
+    VkSpan s = vk_staging(out_row * (decode ? (uint32_t)rg[4] : hb) * nz, 16);
     uint8_t *blocks = decode ? malloc((uint64_t)wb * fi->bpb * hb) : NULL;
     for (uint32_t z = 0; z < nz; z++) {
         if (decode) {

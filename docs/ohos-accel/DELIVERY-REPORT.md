@@ -17,7 +17,7 @@
 - 真机证据：`[xeg-vrs] enabled: tile=16 sensitivity=0.50` → `rate attachment: texel 32x32 (min 8x8)` → `rate image 74x42 for pass 2346x1320`。全程无 SIGSEGV。
 
 ### C. Graphics Accelerate 超帧（Vulkan 内插 + 双 present）
-- `runtime/nvn/vulkan/framegen.c/.h`（新增）：dlopen `libframegeneration.so`，持久 context（INTERPOLATION + BASIC ME + 按 `nvn_depth_mode()` 选 CvvZ）。
+- `runtime/nvn/vulkan/ohos_framegen.c/.h`（新增）：dlopen `libframegeneration.so`，持久 context（INTERPOLATION + BASIC ME + 按 `nvn_depth_mode()` 选 CvvZ）。
 - 每帧流程：`vk_framegen_present` 捕获 timeline 值 → 游戏主提交显示真实帧 → `vk_framegen_second_present` 用第二张 swapchain 图：等 acquire+timeline → kit Dispatch（真彩+场景深度+相机矩阵，输出自建 image）→ blit 到窗口图 → present。
 - 输入：`fsr.c` 新导出 `vk_fsr_framegen_depth / vk_fsr_framegen_camera`（场景深度图 + view*proj 及逆，列主序）；交给 kit 的 view 全部为本文件自有创建（不共享缓存）。
 - **闪烁修复（vi.c pacing）**：`vk_framegen_pacing()==1` 时引擎限帧写入 ½ 目标（30 渲染）而 DisplaySoloist hint 保持全速（60 显示）——30 渲染 + 30 生成 = 60，两 present 恰好一个 vsync 一个。这是第一版（未减速直接双 present 打满 mailbox）闪烁的根因修复。

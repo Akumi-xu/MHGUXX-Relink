@@ -33,7 +33,7 @@ void vi_apply_framerate(void) {  // (also called per presented frame: runtime/nv
     float want = framerate();
     float display = want;
 #ifdef MHGU_OHOS
-    // Frame generation (framegen.c): while the generated frame is shown, the game renders at half the
+    // Frame generation (ohos_framegen.c): while the generated frame is shown, the game renders at half the
     // display rate and the second present fills the other vsync - 30 rendered + 30 generated = 60 shown.
     // The display rate is capped at 60 here: a 240 fps ini would otherwise mean 120 renders + 120
     // generated per second (measured: power up, fps down), and frame generation's whole point is reach

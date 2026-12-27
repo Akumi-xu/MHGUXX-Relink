@@ -18,6 +18,8 @@ int settings_panel_language(void); // The menu's language (settings_locale.h): p
 // Display groups for the touch layout preview, including choices not saved yet.
 typedef struct { bool fps; int battery, temperature, power; } SettingsCounters;
 SettingsCounters settings_panel_counters(void);
+int settings_panel_forge_scale(void); // [Application] ForgeMenuScale, in percent: as set in the menu while it is open, else saved (game frame).
+
 bool settings_panel_key(int scancode); // Choosing a key (keybind, chat): takes the key pressed (host event thread).
 bool settings_panel_mouse(int button); // Choosing a keybind: takes the mouse button pressed away from the menu's rows.
 #ifdef __cplusplus

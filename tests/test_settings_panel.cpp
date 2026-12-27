@@ -47,20 +47,25 @@ extern "C" const char *plat_utf8_path(const char *path, char *buf, size_t size) 
     SDL_strlcpy(buf, path, size);
     return buf;
 }
-// (runtime/arcmerge.c caches by file stamps: the platform sources are not linked here; a weak stub keeps the link
-// working, and a real one, if it is ever linked, wins)
-#if defined(__GNUC__) || defined(__clang__)
-extern "C" __attribute__((weak)) bool plat_file_stamp(const char *, uint64_t *, int64_t *, int64_t *) { return false; }
-// (arcmerge.c's retry of a file move: platform.c is not linked in this test either)
-extern "C" __attribute__((weak)) unsigned long plat_process_id(void) { return 1; }
-extern "C" __attribute__((weak)) uint64_t plat_now_ns(void) { return 0; }
-extern "C" __attribute__((weak)) void plat_sleep_until_ns(uint64_t) {}
-#else
-extern "C" bool plat_file_stamp(const char *, uint64_t *, int64_t *, int64_t *) { return false; }
+// (runtime/platform, for arcmerge.c: a file's change stamp is its time here)
+extern "C" uint64_t plat_now_ns(void) {
+    return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+extern "C" void plat_sleep_until_ns(uint64_t t) {
+    uint64_t now = plat_now_ns();
+    if (t > now) std::this_thread::sleep_for(std::chrono::nanoseconds(t - now));
+}
 extern "C" unsigned long plat_process_id(void) { return 1; }
-extern "C" uint64_t plat_now_ns(void) { return 0; }
-extern "C" void plat_sleep_until_ns(uint64_t) {}
-#endif
+extern "C" bool plat_file_stamp(const char *path, uint64_t *size, int64_t *mtime, int64_t *change) {
+    std::error_code e1, e2;
+    uintmax_t bytes = std::filesystem::file_size(path, e1);
+    auto time = std::filesystem::last_write_time(path, e2);
+    if (e1 || e2) return false;
+    *size = (uint64_t)bytes;
+    *mtime = *change = (int64_t)time.time_since_epoch().count();
+    return true;
+}
+
 extern "C" int ldn_hub_status(const char *, const char *, int *, int *) { return 0; }
 extern "C" void ldn_hub_check(const char *, const char *) {}
 extern "C" void quest_live_join_request(void) {}  // (XTH mid-join: the row only fires the request; no game thread here)
@@ -765,6 +770,25 @@ int main() {
         assert(list.find("\nCcc\n") == std::string::npos && list.find("# off: Ccc\n") != std::string::npos);
         assert(list.find("\n_Ddd\n") == std::string::npos);
     }
+    // The Forge menu's size (the end of the tab): used as set while the menu is open, saved with Save
+    assert(settings_panel_forge_scale() == 100);
+    press(ImGuiKey_Home);
+    down_to("mods.forge.scale");
+    press(ImGuiKey_GamepadDpadRight);
+    assert(settings_panel_forge_scale() == 110 && config_editable().forge_scale == 100 && settings_panel_dirty());
+    press(ImGuiKey_End);
+    press(ImGuiKey_GamepadDpadUp);
+    selected("save");
+    confirm();
+    assert(config_editable().forge_scale == 110 && !settings_panel_dirty());
+    press(ImGuiKey_Home);
+    down_to("mods.forge.scale");
+    press(ImGuiKey_GamepadDpadLeft);
+    press(ImGuiKey_End);
+    press(ImGuiKey_GamepadDpadUp);
+    selected("save");
+    confirm();
+    assert(config_editable().forge_scale == 100 && !settings_panel_dirty());
     // Choosing which of two conflicting mods is used moves it below the other
     press(ImGuiKey_Home);
     down(4);  // (Aaa, Bbb, then the off ones _Ddd and Ccc)

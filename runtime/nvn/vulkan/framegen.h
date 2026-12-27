@@ -1,38 +1,34 @@
-// Graphics Accelerate Kit frame generation (超帧, Vulkan interpolation mode): runtime/nvn/vulkan/framegen.c.
-// HarmonyOS only, off by default (MHGU_FRAMEGEN=1). See framegen.c for what is and is not wired.
+// Frame generation ([Upscaler] FrameGeneration = Light or FSR, with FSR on): runtime/nvn/vulkan/framegen.c. The hook points
+// in fsr.c, exec.c and device.c are marked "FG:"; with it off the game is drawn as without them.
 #pragma once
+#include "vk.h"
 
-#ifdef MHGU_OHOS
+extern bool g_fg_on;  // on and possible (vk_fg_init; off again only if something fails): blended 3D draws write no depth
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+// What one presented frame gives frame generation (fsr.c vk_fsr_present).
+typedef struct {
+    bool valid;                  // a 3D scene went through the upscaler and every picture below is this frame's
+    bool reset;                  // the upscaler reset its history (a cut, the first scene frame)
+    TexBackend *color;           // the picture presented (output size)
+    TexBackend *hudless;         // the same picture without the HUD (the game's final draw done again without it)
+    TexBackend *depth, *motion;  // render size: R32F depth, RG32F motion vectors (render pixels, without jitter)
+    uint32_t rw, rh;
+    float jitter[2], cam_near, cam_far, fovy, eye[3], right[3], up[3], forward[3];
+} FgFrame;
 
-// One shot, from backend_init once the device and the swapchain exist: resolves libframegeneration.so,
-// creates a context from the live Vulkan handles, configures and activates it, then destroys it again.
-// Nothing is hooked: the present path is untouched. Safe to call unconditionally - it returns at the
-// first missing piece and the only trace is one log line (and no line at all while the feature is off,
-// so a build without MHGU_FRAMEGEN=1 behaves exactly as before).
-void vk_framegen_probe(void);
+void vk_fg_init(uint32_t rw, uint32_t rh, uint32_t ow, uint32_t oh);  // fsr.c vk_fsr_init: FSR is on
+void vk_fg_frame(const FgFrame *f);  // fsr.c, at each present
 
-// From backend_present (device.c) with the frame that would be shown. Returns the texture to show at this
-// present - the kit's interpolated frame when generation is running, or t itself otherwise - and owns its
-// own pacing and kit dispatches. Inactive (returns t) until the probe succeeded and the frame inputs
-// (depth, camera) are available.
-NvnTexture *vk_framegen_present(NvnTexture *t);
-
-// From backend_present, right after frame_end has shown the real frame: shows the generated frame as a
-// second present (its own acquire, blit and submit, ordered by the main submit's timeline value). No-op
-// while frame generation is inactive.
-void vk_framegen_second_present(void);
-
-// vi.c's frame-rate write (runtime/hle/vi.c): 1 while the generated frame is being shown - the caller then
-// halves the game's render rate (two presents land one per vsync) and keeps the display rate hint at the
-// full rate. 0 on any other frame: full render rate, one present.
-int vk_framegen_pacing(void);
-
-#ifdef __cplusplus
-}
-#endif
-
-#endif  // MHGU_OHOS
+// device.c backend_present, in this order:
+void vk_fg_tick(void);                   // once per present, as it arrives: the game's frame interval
+bool vk_fg_idle(void);                   // no picture is with the pacer
+void vk_fg_flush(void);                  // waits until every paced picture is presented (before the swapchain is remade)
+void vk_fg_wait_room(void);              // waits until at most one paced pair is left (before a generated frame)
+TexBackend *vk_fg_generate(void);        // records the generated picture; NULL: none to show this frame
+void vk_fg_after_present(void);          // (MHGU_FG_DUMP, the log)
+#define FG_PICTURES 4
+uint32_t vk_fg_picture(void);            // which of the FG_PICTURES to draw the next paced one into (waits until it is free)
+// Hands a submitted picture (window size and format, left in TRANSFER_SRC) to the pacer, which copies it into a window
+// image and presents that (generated: with its submission; else 0).
+void vk_fg_pace_present(VkImage picture, uint64_t seq, bool generated);
+bool vk_fg_swapchain_stale(void);        // a paced present found the swapchain out of date (read once)
