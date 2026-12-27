@@ -81,6 +81,7 @@ nice-lib = >=1.0.0
 [conflicts]                 # 若存在且版本匹配 => 本 mod 不加载
 bad-mod = >=1.0.0
 
+# startup_aspect = 4:3      # 可选：启动画面比例（4:3..10；4:3 与 16:10/16:9/超宽都支持；见 docs/RUNTIME-MODS-API.md §1）
 [load_order]                # 仅影响启用 mod 的顺序；目标未启用则忽略
 after = dep-lib
 before = some-other-mod

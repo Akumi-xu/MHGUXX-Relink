@@ -21,6 +21,10 @@ jit = auto                  # LuaJIT only: auto/on (fast, default) | off (interp
 # memory_max = 0            # Lua memory cap (e.g. 32MiB); LuaJIT JIT trace memory is outside it
 # instruction_limit = 0     # count-hook budget per callback (Lua 5.4; LuaJIT interpreter with jit=off)
 # timeout_ms = 0            # wall-clock cap per callback (Lua 5.4; LuaJIT interpreter with jit=off)
+# Optional startup picture aspect on every platform: 4:3..10 (4:3 is the narrowest; wider than 16:9 shows more to the sides;
+# narrower than 16:9 keeps 16:9's width and adds height; a 4:3 picture in a wider window is pillarboxed). Applied before the
+# window/renderer/FSR/HDR are sized; MHGU_ASPECT env overrides it; the last enabled mod with a value wins. Restart to change.
+# startup_aspect = 4:3
 # Legacy "permissions = ..." fields are accepted and ignored.
 
 # Optional MC-style dependencies (mod IDs + semver ranges):

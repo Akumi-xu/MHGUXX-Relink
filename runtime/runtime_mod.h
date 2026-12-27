@@ -81,6 +81,7 @@ void runtime_mods_make_dir(void);
 const char *runtime_mods_dir(void);
 // Take one startup snapshot for Forge, the runtime loader and RomFS, before any mod runs.
 void runtime_mods_scan(int auto_enable);
+float runtime_mods_startup_aspect(void);  // [mod] startup_aspect of enabled mods, before config_load (0: none)
 int runtime_mods_romfs_layers(const char **out, int max);
 void runtime_mods_init(const char *port_version);
 // Opt-in, process-lifetime content: one borrowed JSON batch per successfully initialized mod.

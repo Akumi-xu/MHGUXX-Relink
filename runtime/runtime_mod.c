@@ -5613,6 +5613,7 @@ typedef struct RmManifest {
     uint64_t memory_max, instruction_limit;
     int timeout_ms;
     int jit;  // 2 auto, 1 on, 0 off
+    float startup_aspect;  // [mod] startup_aspect (0: none): the picture shape a mod asks for at launch (config.c)
     RmDep deps[RM_MAX_DEPS];
     int ndeps;
     char after[RM_MAX_ORDER][48];
@@ -5882,6 +5883,23 @@ static const char *native_host_key(void) {
 #undef RM_NATIVE_OS
 }
 
+// A picture shape for [mod] startup_aspect: "Auto" (0), "4:3"/"4/3", or a ratio 0.5..10.
+static int rm_parse_aspect(const char *v, float *out) {
+    float n, d, a;
+    char sep, *end;
+    if (!v || !*v) return 0;
+    if (!strcasecmp(v, "auto")) { *out = 0; return 1; }
+    if (sscanf(v, "%f %c %f", &n, &sep, &d) == 3 && (sep == ':' || sep == '/') && n > 0 && d > 0) {
+        a = n / d;
+    } else {
+        a = strtof(v, &end);
+        if (end == v || *end) return 0;
+    }
+    if (!(a > 0.0f && a <= 10.0f) || a < 0.5f) return 0;
+    *out = a;
+    return 1;
+}
+
 static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t errsz) {
     memset(mf, 0, sizeof *mf);
     mf->api = 1;
@@ -5991,6 +6009,13 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
             else if (!rm_strcasecmp(v, "on") || !strcmp(v, "1")) mf->jit = 1;
             else if (!rm_strcasecmp(v, "auto")) mf->jit = 2;
             else { snprintf(err, errsz, "bad jit '%s' (auto/on/off)", v); free(buf); return -1; }
+        }
+        else if (!strcmp(k, "startup_aspect")) {
+            if (!rm_parse_aspect(v, &mf->startup_aspect)) {
+                snprintf(err, errsz, "bad startup_aspect '%s' (4:3, 16:9 or 0.5..10)", v);
+                free(buf);
+                return -1;
+            }
         }
         // permissions and unknown [mod] keys: accepted/ignored (trust model: no permission gating; forward-compatible metadata)
     }
@@ -6628,6 +6653,18 @@ void runtime_mods_scan(int auto_enable) {
     H->plans = calloc((size_t)enabled + 1, sizeof *H->plans);  // one scratch slot for disabled entries
     if (!H->plans) { set_init_error(NULL, "out of memory"); return; }
     for (int i = 0; i < H->nknown; i++) known_manifest(H->known[i], &H->plans[H->nplans]);
+}
+
+// The picture shape the enabled mods ask for at launch ([mod] startup_aspect). Called before the window and the
+// renderer exist; the last enabled mod (load order) with a value wins. config.c applies it before sizing anything.
+float runtime_mods_startup_aspect(void) {
+    runtime_mods_scan(RM_AUTO_ENABLE);
+    float aspect = 0.0f;
+    const char *from = NULL;
+    for (int i = 0; i < H->nplans; i++)
+        if (H->plans[i].startup_aspect > 0.0f) aspect = H->plans[i].startup_aspect, from = H->plans[i].id;
+    if (aspect > 0.0f) LOG("[rm] startup_aspect %.3f requested by mod %s\n", aspect, from ? from : "?");
+    return aspect;
 }
 
 int runtime_mods_romfs_layers(const char **out, int max) {

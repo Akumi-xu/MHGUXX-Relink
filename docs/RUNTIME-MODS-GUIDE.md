@@ -251,6 +251,24 @@ local h2 = rm.shader_override(1, 0x7af72800, full_glsl_source)       -- 整个 s
 - 约束：不可增删 shader 绑定/varying；整体 override 需从 dump 的 GLSL 出发再改；`clear` 不回改已编译 program；route hook 仍仅 native。
 - 实机 run194：patch+override 命中并成功编译运行（日志 `[shader] mod script override/patch ...`），clear 成功；所选 shader 在镜头中无明显可见变化，**可见着色差异未验证**。详见 API M5-9 / `evidence/p2/run194-shader-script.*`。
 
+### 7.4.6 4:3 画面 / 启动画面比例（`startup_aspect`，run198）
+
+```ini
+[mod]
+id = my-mod
+name = My Picture Shape
+version = 1.0.0
+kind = lua
+api = 1
+game = 1.4.0
+lua = main.lua
+startup_aspect = 4:3
+```
+- 宿主在配置/窗口/渲染器/FSR/HDR 初始化前读取所有已启用 mod 的 `startup_aspect`；无需 Lua/native 调用，全平台（Linux/Windows/Android/OHOS）同一路径。
+- 4:3 窗口铺满；16:9/超宽/手机全屏按 4:3 居中左右黑边；3D 相机保持 16:9 宽度并多看到上下，HUD 仍按 16:9 压扁/贴边。
+- 优先级：`MHGU_ASPECT=4:3`（调试）> mod `startup_aspect`（后加载者生效）> `[Display] AspectRatio` > 窗口比例；`AspectRatio=4:3` 在配置里也直接可用（下限由 16:10 放宽为 4:3）。
+- 启用/禁用后重启；manifest 字段由宿主直接读取，不需要 Lua/native 调用。未验证（真机 Android/OHOS/Windows、4:3 触控布局、装备/过场）见 `evidence/p2/run198-aspect43-mod.txt`。
+
 ### 7.5 新增模组武器 / 内容 API（P4 起步）
 
 `lib/content.lua`（见 `sdk/runtime-mod/lib/content.lua`，复制到 mod 的 `lib/` 后用 `assert(load(rm.asset_read('lib/content.lua')))()` 加载）：

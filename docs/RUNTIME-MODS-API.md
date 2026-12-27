@@ -71,6 +71,8 @@ author = Your Name
 description = One line about what this mod does
 homepage = https://example.com/my-mod
 license = MIT
+# 可选：启动画面比例（见下）
+# startup_aspect = 4:3
 ```
 ```lua
 rm.setting_bool{ id='enabled', page='mods', label='Hello enabled', default=true }
@@ -81,6 +83,14 @@ end)
 if not h then error(e) end
 rm.log('info', 'hello loaded')
 ```
+**启动画面比例 `startup_aspect`（run198）**：`mod.ini` 的 `[mod]` 可写 `startup_aspect = 4:3`（也接受 `16:9`、`4/3` 或 0.5..10 的比例数；`Auto` 表示不指定）。
+宿主在读取配置、创建窗口、初始化渲染器/FSR/HDR 之前扫描已启用 mod 的清单并应用它（`runtime_mods_startup_aspect()` → `config_load()`），所以渲染目标、2D HUD 画布、
+GPU 池和所有平台（Linux/Windows/Android/OHOS）的尺寸解析一致，**不是运行期改分辨率**。规则：
+- 比例下限为 **4:3**（窄于 4:3 钳到 4:3；4:3 是 HUD 仍能排布的最窄画面）；`4:3` 时 3D 相机保持 16:9 的宽度并上下扩展（Vert+），HUD 按 16:9 设计压扁/贴边（与 16:10 同一逻辑）。
+- 4:3 窗口（如 `Resolution = 1024x768` / `MHGU_WINDOW=1024x768`）铺满；更宽的窗口/手机全屏按图片比例居中、左右黑边（present 既有 fit 逻辑）。
+- 优先级：`MHGU_ASPECT` 环境变量（调试）> 已启用 mod 的 `startup_aspect`（按启用/目录顺序，后者生效）> `[Display] AspectRatio` > 窗口比例。非法值使该 mod 校验失败并报 `bad startup_aspect`。
+- 启用/停用后需重启（清单/设置重启生效）。用法示例：在 `mod.ini` 写 `startup_aspect = 4:3`（不需要 Lua/native 调用）；验证范围见 `evidence/p2/run198-aspect43-mod.txt`（Windows/Android/OHOS 真机、4:3 触控布局、装备/过场等未验证）。
+
 把可信的 `hello/` 目录放入 `runtime_mods/`：**所有平台（Windows/Linux/Android/OHOS）下次启动自动加载（drop-in）**，无需手动创建/编辑 `enabled.txt`；删除模组文件夹即卸载，`enabled.txt` 残留旧行会被自动忽略、不报错。`enabled.txt` 现在只用于可选的停用/排序：纯 `id` 行保持独立 mod 顺序，`# off: <id>` 停用（F1 面板开关写入它）；F1 → 模组 可见行与 **运行时模组** 统一面板入口。依赖写在 `mod.ini`：
 ```ini
 [dependencies]
@@ -506,7 +516,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1426 checks（含 `test-mod-shaders`）、leak 1235/0（正常 1426/0）。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1454 checks（含 `test-mod-shaders`）、leak 1263/0（正常 1454/0）。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 

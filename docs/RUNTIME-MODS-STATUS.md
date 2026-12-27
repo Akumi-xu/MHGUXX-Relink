@@ -6,10 +6,10 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run197 后；PR #45/#44/#46 已合入）
+## 当前状态快照（2026-12-28，run198 后；PR #45/#44/#46 已合入）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1450 checks**）+ `test-mod-shaders` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1259/0**（正常 1450/0）；
+  （LuaJIT + Lua54，**1454 checks**）+ `test-mod-shaders` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1263/0**（正常 1454/0）；
   `tools/check_host_symbols.py` **50 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
@@ -882,6 +882,19 @@
     - 混合队列（RIM + 普通 additive 小三角，使 `rm_scene_can_filter` 为 false）：`9 vertices in 2 batches (1280x720, 1x)`；截图 `run197-pr46-rim.png` 可见中左明亮白色加法边缘光四边形（左亮右渐隐）与左侧小三角，城镇/HUD 正常、无 shader/render 错误（主 pass 普通深度测试路径可见生效）。
 - **未验证**：Linux 上 sampled-depth 路径贴合已有表面的可见边缘光；4× MSAA（作者 Windows 已测 1×/4×）；Android 设备/多人；`RmSceneRimV1` 与其他 flags 混用（按校验应拒绝）；其他 GPU 驱动。
 - 证据：`evidence/p2/run197-pr46-merge.txt`、`run197-pr46-rim.png`、`run197-pr46-sampled-discard.png`、`run197-pr46-rim.log.txt`、`run197-pr46-sampled-discard.log.txt`。
+
+## 4:3 画面支持与 4:3 模组交付（run198，2026-12-28）
+
+- **宿主改动**：
+  - `runtime/config.c`：画面比例下限 16:10 → **4:3**（`[Display] AspectRatio=4:3`、`MHGU_ASPECT=4:3` 直接可用；<4:3 钳到 4:3）；新增 `config_set_startup_aspect()`；`config_load()` 在环境覆盖后、尺寸解析前应用 mod 请求；仍无运行期改比例（渲染目标/UI 画布/GPU 池/FSR 需启动前确定）。
+  - `runtime/runtime_mod.c`/`runtime_mod.h`：manifest `[mod] startup_aspect`（`Auto`/`N:M`/`N/M`/0.5..10；非法值报 `bad startup_aspect`）；`runtime_mods_startup_aspect()` 复用 `runtime_mods_scan()` 在配置/窗口前读取已启用 mod，后加载者生效并打 `[rm] startup_aspect ...`。
+  - `runtime/main.c`：`ui_init()` 前调用上述并 `config_set_startup_aspect()`（在窗口、renderer、FSR/HDR 之前；全平台同一路径）。
+  - 无新宿主导出/ABI/rmod_check 变更（仍 50 项导出、v17/992）。
+- **4:3 模组**：按用户要求**不放到仓库/发布包**；单独交付 `~/Downloads/aspect-43/` 与 `aspect-43.zip`（`mod.ini` 的 `startup_aspect = 4:3` + 只打日志的 `main.lua` + README）。仓库文档只给通用 manifest 用法（`docs/RUNTIME-MODS-API.md` §1、GUIDE 7.4.6、SDK README/mod.ini.example）。
+- **验证**：无头 `test-runtime-mod` **1454/0**（+4；`test_startup_aspect`：4:3 → 1.3333；`aspect-bad=16:0` → 0 且 init error 含 `bad startup_aspect`）；`make ci` 1454 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1454/0** 正常 / **1263/0** skip-WASM（valgrind 0/0）；gu-content 376/376/381/0；导出 50。
+  - Linux 实机 run198（`.work/aspect43` 临时夹具，不提交）：town 1280x720 模组路径 → `startup_aspect 1.333 requested by mod aspect-43`、`Runtime Mod startup_aspect 1.333 overrides [Display] AspectRatio`、`windowed 1280x720, 3D 960x720 (shape 1.333, HUD 1.333 wide)`；截图内容框比 **1.332**（居中左右黑边）；quest 101 → 内容框比 **1.335**，HUD/HP/迷你地图/狩技/道具栏/名单全在 4:3 内；`MHGU_WINDOW=1024x768` → `3D 1024x768`，内容框比 **1.335** 铺满窗口；无 error/崩溃。
+- **未验证/边界**：Windows/Android/OHOS 真机；4:3 触控布局（内置触控用窗口比例；16:9 窗口可能落黑边上，4:3 窗口走窄布局）；装备/商店/过场/FMV/预览窗；FSR/HDR 与 4:3 同时；`AspectRatio=4:3` 与 mod 同设（mod 优先）；`rm.ui_panel` HUD 在 4:3 仍按 1280x720 逻辑坐标。
+- 证据：`evidence/p2/run198-aspect43-mod.txt`、`run198-aspect43-mod.png`、`run198-aspect43-quest.png`、`run198-aspect43-1024x768.png`、对应 `.log.txt`。
 
 ## Goal 收尾
 

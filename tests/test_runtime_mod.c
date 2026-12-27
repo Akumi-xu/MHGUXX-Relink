@@ -3111,6 +3111,32 @@ static void test_call_point_api(void) {
     stop();
 }
 
+static const char *LUA_ASPECT43 =
+    "rm.log('info', 'aspect43 fixture loaded')\n";
+
+static void test_startup_aspect(void) {
+    printf("\n== manifest startup_aspect: 4:3 picture request before config/renderer ==\n");
+    mod("aspect43-test", "startup_aspect = 4:3", LUA_ASPECT43);
+    put("enabled.txt", "aspect43-test\n");
+    float a = runtime_mods_startup_aspect();
+    printf("startup_aspect: %.4f (expected 1.3333)\n", a);
+    CHECK(fabsf(a - 4.0f / 3.0f) < 0.001f);
+    const char *ids[] = {"aspect43-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    stop();
+    mod("aspect-bad", "startup_aspect = 16:0", "rm.log('info', 'bad')\n");
+    put("enabled.txt", "aspect-bad\n# off: aspect43-test\n");
+    a = runtime_mods_startup_aspect();
+    CHECK(a == 0.0f);
+    const char *bad[] = {"aspect-bad"};
+    start(bad, 1);
+    printf("aspect-bad: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error());
+    CHECK(runtime_mods_failed_count() == 1 && strstr(runtime_mods_last_init_error(), "startup_aspect"));
+    stop();
+}
+
 static void test_shader_script_api(void) {
     printf("\n== shader_override/patch/clear: script shader transforms (override, patch, wildcard, chained, clear) ==\n");
     const char *ids[] = {"shader-script-test"};
@@ -5465,6 +5491,7 @@ int main(int argc, char **argv) {
     test_net_ldn_api();
     test_proxy_api();
     test_call_point_api();
+    test_startup_aspect();
     test_shader_script_api();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();

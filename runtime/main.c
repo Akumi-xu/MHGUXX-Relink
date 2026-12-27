@@ -8,6 +8,7 @@
 #include <strings.h>
 
 #include "camera_jitter.h"
+#include "config.h"
 #include "gamelib.h"
 #include "hle.h"
 #include "hle/itembar.h"
@@ -318,6 +319,10 @@ int main(int argc, char **argv) {
 #endif
     { void fnprof_init(void); fnprof_init(); }
     crash_handler_install();
+    {   // A Runtime Mod's manifest startup_aspect: before the window, renderer and FSR/HDR are sized.
+        float startup_aspect = runtime_mods_startup_aspect();
+        if (startup_aspect > 0.0f) config_set_startup_aspect(startup_aspect);
+    }
     ui_init();
 #if !defined(__ANDROID__) && !defined(__OHOS__)
     engine_modules_init(MHGU_VERSION);  // (the ones engine_modules/enabled.txt lists: runtime/engine_module.c)

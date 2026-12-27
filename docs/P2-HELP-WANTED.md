@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run197 后；0.27.0-preview 之后）：`make ci` **1450 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1259/0**（正常 1450/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **50 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 当前 master 基线（run198 后；0.27.0-preview 之后）：`make ci` **1454 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1263/0**（正常 1454/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **50 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -45,6 +45,14 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## 4:3 画面支持与 4:3 模组（run198，2026-12-28）
+
+- **宿主**：画面比例下限 16:10→**4:3**；新增 RM manifest `[mod] startup_aspect = 4:3`（`Auto`/`N:M`/`N/M`/0.5..10；非法值校验失败）；`runtime_mods_startup_aspect()` 在配置/窗口/渲染器/FSR/HDR 初始化前扫描已启用 mod；`main.c` 在 `ui_init()` 前应用；`MHGU_ASPECT` 环境变量优先；后加载 mod 优先；4:3 铺满，更宽窗口/手机全屏居中左右黑边；HUD 按 16:9 压扁/贴边（既有逻辑）；无需新原生导出、ABI/rmod_check 不变（导出仍 50）。
+- **4:3 模组 `aspect-43`**：**按用户要求不提交到仓库/发布包**，单独交付到用户下载目录（`~/Downloads/aspect-43/` 与 `aspect-43.zip`；供转交他人）。仓库只含宿主能力、测试、文档与证据；`docs/RUNTIME-MODS-API.md`/`GUIDE` 用通用 manifest 示例说明 `startup_aspect`。
+- **验证**：无头 `test-runtime-mod` **1454**（+4；`test_startup_aspect`：4:3→1.3333、`aspect-bad=16:0` 被拒并报 `bad startup_aspect`）；`make ci` 1454 双后端 + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6 + native-abi/layering；leak **1454/0** 正常 / **1263/0** skip-WASM（valgrind 0/0）；gu-content 376/376/381/0。Linux 实机 run198：模组路径 town `3D 960x720 (shape 1.333)` 内容框比 1.332、quest 101 内容框 1.335 且 HUD 全在 4:3 内、1024x768 窗口 `3D 1024x768` 铺满（内容框 1.335）；截图/日志见 `evidence/p2/run198-aspect43-*`。
+- **未验证**：Windows/Android/OHOS 真机；4:3 下触控布局（内置触控用窗口比例；16:9 窗口可能落在左右黑边上；4:3 窗口走窄布局）、装备/商店/过场/FMV、FSR/HDR 与 4:3 同时开启、`AspectRatio=4:3` 与 mod 同设、`rm.ui_panel` HUD 在 4:3 下仍按 1280x720 逻辑坐标。
+- **后续**：虚拟按键 API（下一项）、0.28.0-preview 发布。
 
 ## PR #46 合入：native scene 逐片元边缘光（run197，2026-12-28）
 
