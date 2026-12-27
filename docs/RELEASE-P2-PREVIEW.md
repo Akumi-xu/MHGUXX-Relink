@@ -42,9 +42,9 @@
 - 实机：Linux run184（0.27 构建启动/任务冒烟，见 `evidence/p2/run184-0.27-preview-smoke.txt`）；此前 run174–run183 见证据索引。
 
 ## 发布资产（GitHub Releases；无需网盘）
-- `Linux-MHGUXX-Relink.0.27.0-preview.tar.gz` — Linux x86_64 归档（`mhguxx-relink`/`mhgugame.so`/updater/`libmhgu_cloud.so`/pipelines/licenses/CJK 字体/空 data/mods/cheats/bonus；**不含游戏文件**；自备 `data/exefs`+`data/romfs`）。
-- `Windows-MHGUXX-Relink.0.27.0-preview.zip` — Windows x86_64 包（`mhguxx-relink.exe`/`mhgugame.dll`（CI `windows-runtime-no-gamedll` + 本地交叉链接同一 `gamelib.id`）/updater/`mhgu_cloud.dll`/SDL3/libshaderc/libusb/CJK/pipelines/licenses；**不含游戏文件与 `vulkan-1.dll`**）。
-- `Android-MHGUXX-Relink.0.27.0-preview-arm64.apk` — Android arm64-v8a APK：versionName `0.27.0-preview`、package `io.github.morerokk.mhguxxrelink.preview`（可与正式包并存）、**debug 签名**（不能覆盖正式版）；含 libmain/libmhgugame/libSDL3+assets（不含游戏文件）。
+- `Linux-MHGUXX-Relink.0.27.0-preview.tar.gz`（55,497,825 bytes；SHA-256 `642bdc50f40a7ac1414a58f410f57ada5916685368ed8709b6e9a604062cff91`）— Linux x86_64 归档（`mhguxx-relink`/`mhgugame.so`/updater/`libmhgu_cloud.so`/pipelines/licenses/CJK 字体/空 data/mods/cheats/bonus；**不含游戏文件**；自备 `data/exefs`+`data/romfs`）。
+- `Windows-MHGUXX-Relink.0.27.0-preview.zip`（56,360,314 bytes；SHA-256 `8bf6870d663ba3486ebd088e1188d421ebe64d7bcc051ae2dbc55fc5c0396fe7`）— Windows x86_64 包（`mhguxx-relink.exe`/`mhgugame.dll`（CI `windows-runtime-no-gamedll` + 本地交叉链接同一 `gamelib.id`）/updater/`mhgu_cloud.dll`/SDL3/libshaderc/libusb/CJK/pipelines/licenses；**不含游戏文件与 `vulkan-1.dll`**）。
+- `Android-MHGUXX-Relink.0.27.0-preview-arm64.apk`（158,431,873 bytes；SHA-256 `2ffd3cfd52e4bee09913352e60542792b2e00b6122dc049971a0e7f26861d40c`）— Android arm64-v8a APK：versionName `0.27.0-preview`、package `io.github.morerokk.mhguxxrelink.preview`（可与正式包并存）、**debug 签名**（不能覆盖正式版）；含 libmain/libmhgugame/libSDL3+assets（不含游戏文件）。
 - `SHA256SUMS-0.27.0-preview.txt` — 三个资产的 SHA-256（以该文件为准）。
 - 源码：GitHub 自动生成的 tag 源码归档（`0.27.0-preview`）。
 - **未附**：OHOS HAP（需 OHOS 工具链/签名 + 真机验证）；Windows/Android 真机运行验证；`generated/` 重生成（`GEN_ID` 与当前 tools 不一致的遗留仍在：预览包沿用现有 `generated/` 构建，`make dist` 守卫不通过时用 `tools/dist.py` 直接打包；正式版前需 `make gen` + 全量回归，见 HELP-WANTED §6）。
@@ -55,7 +55,7 @@
 - `make leak-runtime-mod`：**1136 checks / 0 failures**；valgrind **0 errors / 0 leaks**。
 - `make test-gu-content` 通过（Relink 解释器/JIT 内置 GU 适配器）；`make test-settings-panel` 通过。
 - 实机 Linux run184：0.27 构建启动/任务 404 冒烟（见证据）；旧 run122–run183 证据保留。
-- Windows CI：tag `0.27.0-preview` 的 `windows-runtime` 结果见 release 说明/run；tag/master `runtime-mods-ci` 运行结果见 GitHub Actions。
+- Windows CI：tag `0.27.0-preview` 的 `windows-runtime`（run 52062340925）**success**（含新的 `runtime/gu` Rust 构建）；`mhgugame.dll` 本地交叉编译（gamelib.id a40a39ccca237293），`unzip -t` 通过；tag/master `runtime-mods-ci` 运行结果见 GitHub Actions。
 - 无 open PR（PR #31–#36 已合并；上一版 #24 等已合并）。
 
 ## 升级注意

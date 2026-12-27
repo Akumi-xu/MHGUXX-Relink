@@ -1,0 +1,23 @@
+0.27.0-preview Linux build real-game smoke (quest 404, area 4; 2026-12-27)
+
+== Build ==
+- master e7c3e448 + release docs f6425eed; make -j8 VERSION=0.27.0-preview (relink-gu ARM32 Rust image built with rustup target armv7a-none-eabi); binary reports 0.27.0-preview.
+- Save: real-save copy .work/rel27/save (untouched original); mods dir empty; MHGU_QUICKHUNT=404 MHGU_START_AREA=4 MHGU_WINDOW=1280x720 MHGU_NO_PREWARM=1.
+
+== Log excerpts ==
+[13:24:52.116] loaded main  at 00200000 size 02147000 syms 780
+[13:24:52.129] loaded sdk   at 02400000 size 00941000 syms 20490
+[13:24:52.741] [quickhunt] hunts start in area 4
+[13:24:52.741] [quickhunt] quest 404: pressing A to the town, then departing
+[13:24:52.743] [rm] Runtime Mods: 0 loaded, 0 failed (Lua luajit + native)
+[13:24:55.401] [vk] 58.2 fps (frame 117)
+[13:24:57.411] [vk] 58.7 fps (frame 235)
+[13:24:59.411] [vk] 60.0 fps (frame 355)
+[13:25:01.418] [vk] 59.8 fps (frame 475)
+[13:25:03.421] [vk] 59.9 fps (frame 595)
+[13:25:05.426] [vk] 59.8 fps (frame 715)
+[13:25:07.431] [vk] 59.8 fps (frame 835)
+
+== Result ==
+- Game started, title/town flow and quest 404 departure reached (departing: start area 0, now 4), 60 fps (59.5–60.1), no fatal/error/stopped-because lines; Runtime Mods 0 loaded/0 failed; screenshot run184-0.27-preview-smoke.png (town/departure frame).
+- Scope: startup + town → quest departure smoke only; not a full in-area hunt/real-registry/Enabled-content verification. Built-in GU registry tests: make test-gu-content passed; real in-game 测试 style/type/menu/trade validation still pending (see HELP-WANTED).
