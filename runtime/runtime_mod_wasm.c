@@ -7,6 +7,7 @@
 #include <pthread.h>
 
 #include "runtime_mod_internal.h"
+#include "touch_track.h"
 #include "runtime_mod_wasm.h"
 
 #ifdef RM_USE_WAMR
@@ -609,10 +610,10 @@ static void n_touch_button_add(wasm_exec_env_t env, uint64_t *args) {
     native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
     native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
     native_raw_get_arg(double, sz, args); native_raw_get_arg(double, op, args);
-    native_raw_get_arg(uint32_t, vis, args);
+    native_raw_get_arg(uint32_t, vis, args); native_raw_get_arg(uint32_t, hit, args);
     char *label = wasm_tb_text(lp, ll), *buttons = wasm_tb_text(bp, bl);
     int h = -1;
-    if (label && buttons) h = rm_host_touch_button_add(g_wasm->owner, label, buttons, (float)x, (float)y, (float)sz, (float)op, vis ? 1 : 0);
+    if (label && buttons) h = rm_host_touch_button_add(g_wasm->owner, label, buttons, (float)x, (float)y, (float)sz, (float)op, vis ? 1 : 0, hit ? 1 : 0);
     free(label); free(buttons);
     native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
 }
@@ -623,12 +624,12 @@ static void n_touch_button_set(wasm_exec_env_t env, uint64_t *args) {
     native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
     native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
     native_raw_get_arg(double, sz, args); native_raw_get_arg(double, op, args);
-    native_raw_get_arg(uint32_t, vis, args);
+    native_raw_get_arg(uint32_t, vis, args); native_raw_get_arg(uint32_t, hit, args);
     char *label = wasm_tb_text(lp, ll), *buttons = wasm_tb_text(bp, bl);
     int r = -1;
     if (label && buttons)
         r = rm_host_touch_button_set(g_wasm->owner, (int)handle, 1, label, 1, buttons, 1, (float)x, 1, (float)y, 1, (float)sz, 1,
-                                     (float)op, 1, vis ? 1 : 0);
+                                     (float)op, 1, vis ? 1 : 0, 1, hit ? 1 : 0);
     free(label); free(buttons);
     native_raw_set_return(r == 0 ? 0u : (uint32_t)-1);
 }
@@ -637,12 +638,68 @@ static void n_touch_button_remove(wasm_exec_env_t env, uint64_t *args) {
     native_raw_get_arg(uint32_t, handle, args);
     native_raw_set_return(rm_host_touch_button_remove(g_wasm->owner, (int)handle) == 0 ? 0u : (uint32_t)-1);
 }
+static uint32_t tb_state_bits(const RmTouchButtonView *v) {
+    uint32_t f = 0;
+    if (v->down) f |= 1u;
+    if (v->pressed) f |= 2u;
+    if (v->released) f |= 4u;
+    if (v->canceled) f |= 8u;
+    if (v->visible) f |= 16u;
+    if (v->hit) f |= 32u;
+    if (v->inside) f |= 64u;
+    return f;
+}
 static void n_touch_button_state(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, handle, args);
-    int d = 0, p = 0, v = 0;
-    if (rm_host_touch_button_state(g_wasm->owner, (int)handle, &d, &p, &v) != 0) { native_raw_set_return((uint32_t)-1); return; }
-    native_raw_set_return((d ? 1u : 0u) | (p ? 2u : 0u) | (v ? 4u : 0u));
+    RmTouchButtonView v;
+    if (rm_host_touch_button_state(g_wasm->owner, (int)handle, &v) != 0) { native_raw_set_return((uint32_t)-1); return; }
+    native_raw_set_return(tb_state_bits(&v));
+}
+static void n_touch_button_state2(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, handle, args);
+    native_raw_get_arg(uint32_t, gp, args); native_raw_get_arg(uint32_t, pp, args);
+    RmTouchButtonView v;
+    if (rm_host_touch_button_state(g_wasm->owner, (int)handle, &v) != 0) { native_raw_set_return((uint32_t)-1); return; }
+    double *g = gp ? wasm_out(gp, 6 * sizeof(double)) : NULL;
+    uint32_t *pc = pp ? wasm_out(pp, sizeof(uint32_t)) : NULL;
+    if ((gp && !g) || (pp && !pc)) { native_raw_set_return((uint32_t)-1); return; }
+    if (g) { g[0] = v.cur_x; g[1] = v.cur_y; g[2] = v.start_x; g[3] = v.start_y; g[4] = v.dx; g[5] = v.dy; }
+    if (pc) *pc = (uint32_t)v.pointers;
+    native_raw_set_return(tb_state_bits(&v));
+}
+static void n_touch_points(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, mx, args);
+    if (mx > TOUCH_TRACK_MAX) { native_raw_set_return((uint32_t)-1); return; }
+    double *o = mx ? wasm_out(op, mx * 8 * sizeof(double)) : NULL;
+    if (mx && !o) { native_raw_set_return((uint32_t)-1); return; }
+    RmTouchPoint pts[TOUCH_TRACK_MAX];
+    int n = touch_track_points(pts, (int)mx);
+    for (int i = 0; i < n; i++) {
+        double *r = o + i * 8;
+        r[0] = (double)pts[i].id; r[1] = (double)pts[i].source;
+        r[2] = pts[i].x; r[3] = pts[i].y; r[4] = pts[i].start_x; r[5] = pts[i].start_y;
+        r[6] = pts[i].dx; r[7] = pts[i].dy;
+    }
+    native_raw_set_return((uint32_t)n);
+}
+static void n_touch_events(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, mx, args);
+    if (mx > TOUCH_TRACK_EVENT_MAX) { native_raw_set_return((uint32_t)-1); return; }
+    double *o = mx ? wasm_out(op, mx * 9 * sizeof(double)) : NULL;
+    if (mx && !o) { native_raw_set_return((uint32_t)-1); return; }
+    RmTouchEvent ev[TOUCH_TRACK_EVENT_MAX];
+    int n = touch_track_events(ev, (int)mx);
+    for (int i = 0; i < n; i++) {
+        double *r = o + i * 9;
+        r[0] = (double)ev[i].id; r[1] = (double)ev[i].source; r[2] = (double)ev[i].phase;
+        r[3] = ev[i].x; r[4] = ev[i].y; r[5] = ev[i].start_x; r[6] = ev[i].start_y;
+        r[7] = ev[i].dx; r[8] = ev[i].dy;
+    }
+    native_raw_set_return((uint32_t)n);
 }
 static void n_shader_override(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
@@ -1712,6 +1769,9 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_touch_button_set", (void *)n_touch_button_set, NULL, NULL},
     {"rm_touch_button_remove", (void *)n_touch_button_remove, NULL, NULL},
     {"rm_touch_button_state", (void *)n_touch_button_state, NULL, NULL},
+    {"rm_touch_button_state2", (void *)n_touch_button_state2, NULL, NULL},
+    {"rm_touch_points", (void *)n_touch_points, NULL, NULL},
+    {"rm_touch_events", (void *)n_touch_events, NULL, NULL},
     {"rm_ui_panel_remove", (void *)n_ui_panel_remove, NULL, NULL},
     {"rm_ui_text", (void *)n_ui_text, NULL, NULL},
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},

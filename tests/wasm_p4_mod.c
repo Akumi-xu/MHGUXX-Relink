@@ -115,12 +115,22 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (sp < 1) return 56;
     if (rm_shader_patch(1, 0, "a", 0, "b", 1, 1) != -1) return 57;
     if (rm_shader_clear(sp) != 0) return 58;
-    int tb = rm_touch_button_add("W", 1, "B", 1, 0.25, 0.5, 0.12, 1.0, 1);
+    int tb = rm_touch_button_add("W", 1, "B", 1, 0.25, 0.5, 0.12, 1.0, 1, 1);
     if (tb < 1) return 59;
-    if (rm_touch_button_state(tb) != 4) return 60;  // visible, not down, no edge
-    if (rm_touch_button_set(tb, "W2", 2, "X+A", 3, 0.3, 0.5, 0.12, 1.0, 1) != 0) return 61;
-    if (rm_touch_button_remove(tb) != 0) return 62;
-    if (rm_touch_button_add("bad", 3, "NOPE", 4, 0.5, 0.5, 0.1, 1.0, 1) != -1) return 63;
-    if (rm_touch_button_state(999) != -1) return 64;
+    int fl = rm_touch_button_state(tb);
+    if (fl < 0 || (fl & (16 | 32)) != (16 | 32) || (fl & 1)) return 60;  // visible + hit, not down
+    double geo[6] = {0}; unsigned ptrs = 99;
+    int f2 = rm_touch_button_state2(tb, geo, &ptrs);
+    if (f2 < 0 || ptrs != 0 || geo[0] != 0.25 || geo[2] != 0.25 || geo[4] != 0.0) return 61;
+    if (rm_touch_button_set(tb, "W2", 2, "X+A", 3, 0.3, 0.5, 0.12, 1.0, 0, 1) != 0) return 62;
+    fl = rm_touch_button_state(tb);
+    if (fl < 0 || (fl & 16) || !(fl & 32)) return 63;  // hidden but hittable
+    if (rm_touch_button_remove(tb) != 0) return 64;
+    if (rm_touch_button_add("bad", 3, "NOPE", 4, 0.5, 0.5, 0.1, 1.0, 1, 1) != -1) return 65;
+    if (rm_touch_button_state(999) != -1) return 66;
+    double tbuf[18];
+    if (rm_touch_points(tbuf, 2) != 0) return 67;
+    if (rm_touch_events(tbuf, 2) != 0) return 68;
+    if (rm_touch_points(tbuf, 999) != -1 || rm_touch_events(tbuf, 999) != -1) return 69;
     return 0;
 }

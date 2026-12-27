@@ -1,0 +1,40 @@
+run201：虚拟按键/触摸 API 通用化（run201；0.28.0-preview 已撤回，0.29.0-preview 重新发布）
+
+== 背景 ==
+- 0.28.0-preview 的虚拟按键只有 `down/pressed/visible`，无法做轮盘/滑块/摇杆等滑动类手势；同理 `visible=false` 同时禁用命中，无法“隐藏宿主按钮、自行画 HUD 但保留触控区”。
+- 按“模组 API 是制作模组的工具，必须通用、不能局限”的原则，撤回 0.28.0-preview（release + tag 已删除），把虚拟按键改成**捕获指针的轨迹状态**，并补一层**通用原始触摸/指针流**；0.29.0-preview 重新发布。
+
+== API 变更（三端）==
+- **虚拟按键（Lua `rm.touch_button_*`；WASM `rm_touch_button_*`；native `rm_native_touch_button_v2`）**
+  - `spec` 新增 `hit`（默认 true）：`visible` 只管宿主是否画默认圆钮；`hit` 管是否可命中/捕获。`visible=false, hit=true` = 隐身触控区（模组自绘轮盘/摇杆）；`visible=true, hit=false` = 仅展示。
+  - 捕获后指针可移动到任意位置；按钮状态（Lua `state` 表 / WASM `state` 位 / native `RmTouchButtonStateV2`）：
+    - `down`（当前是否捕获）、`pressed`（按下沿）、`released`（最后指针松开沿）、`canceled`（菜单/焦点丢失/卸载/reset 取消沿）——沿在 `state` 读取后清零；
+    - `x, y` 当前主指针窗口比例；`start_x, start_y` 按下点；`dx = (x-start_x)*aspect`、`dy = y-start_y`（高度单位，方便算角度/半径）；
+    - `inside`（主指针是否仍在按钮圆形范围内）、`pointers`（该按钮当前捕获的指针数；主指针=最早仍按住的指针）、`visible`/`hit`。
+  - `set` 仍为部分更新（新增 `hit`）；WASM/native 的 `set` 为全量。WASM `rm_touch_button_state(handle)` 返回 -1 或 flags（bit0 down,1 pressed,2 released,3 canceled,4 visible,5 hit,6 inside）；`rm_touch_button_state2(handle, double *geo, unsigned *pointers)` 另返回 `geo[0..5]=x,y,start_x,start_y,dx,dy` 与指针数（同样清沿）。
+  - Native：`rm_native_touch_button_v2`（40B、abi=2；`RmTouchButtonSpecV2` 56B、`RmTouchButtonStateV2` 40B；`runtime/mod_native_touch.h`）。0.28 的 v1 随撤回移除；导出仍从 50→**51**（v2）。
+- **原始触摸/指针流（Lua `rm.touch_points()` / `rm.touch_events(max)`；WASM `rm_touch_points` / `rm_touch_events`；native `rm_native_touch_stream_v1`）**
+  - 来源：Android/OHOS 真实手指（source=0/touch，id=fingerID）+ 桌面左键鼠标（source=1/mouse，id=0）；按窗口比例坐标；`dx=(x-start_x)*aspect`、`dy=y-start_y`。
+  - `touch_points()`：当前按住的指针数组 `{id, source, x, y, start_x, start_y, dx, dy}`（≤10）；
+  - `touch_events(max)`：自上次读取以来排队的指针事件（64 环；每帧读一次）`{id, source, phase="down"/"move"/"up"/"cancel", x, y, start_x, start_y, dx, dy}`；`max` 可限制条数，未读事件留到下次；
+  - 独立于虚拟按键：即使没有注册按钮，模组也能在屏幕任意位置做手势；虚拟按键捕获手指时原始流仍会收到该手指事件（mod 可二选一或叠加）。
+  - WASM：`rm_touch_points(double *out,int max)` 每行 8 doubles（id,source,x,y,start_x,start_y,dx,dy）；`rm_touch_events` 每行 9 doubles（+phase）；返回条数/-1。
+  - Native：`rm_native_touch_stream_v1`（24B、abi=1；`RmTouchPointV1` 32B、`RmTouchEventV1` 36B；`runtime/mod_native_touch_stream.h`；导出 51→**52**）。
+  - 输入路由：`host_input.c` 在 Android/OHOS 手指与桌面鼠标事件处同时喂原始流（仅非菜单/非输入/非聊天/非布局编辑时；这些状态切换/焦点丢失会 reset 并给按住按钮 canceled 沿）；桌面鼠标捕获虚拟按钮时移动被按钮消费、不转给游戏/镜头，原始流照常收到。
+- 宿主绘制/路由：`overlay.cpp` 对 `count>0` 开启 overlay 帧并调用 `touch_hud.cpp` 的 `touch_buttons_draw()`（只画 `visible` 的按钮）；`buttons` 仍可选喂游戏手柄键（经 `b/script_b`/`host_input_scripted_held`），不影响轨迹状态。
+
+== 验证 ==
+- `tests/test_touch_buttons.c`（`make test-touch-buttons`，纳入 `make ci`/CI/`scripts/ci.sh`）：解析/校验、owner 隔离、顶层优先、隐身触控区命中/仅展示不命中、按下→移动→松开的 `x/y/start/dx/dy/inside/pointers/pressed/released/canceled`、双指同按钮/主指针切换、鼠标捕获轨迹、取消/reset、`set` 改 hit、`drop_owner`；原始流 points/events/取消/64 环溢出/reset。通过。
+- 无头 `test-runtime-mod`：**1474 checks** 双后端（较 run199 +3）：
+  - `touch-button-test` Lua：隐身 `hit=true` 轮盘按钮（add `visible=false,hit=true`）+ 仅展示 `hit=false` + 非法 add + partial set；`host.frame` 读 state：按下 `true/1/0.50/0.50/0.00/0.00/true/true/false`、移动 `false/1/0.60/0.40/0.18/-0.10/false/true/false`、松开 `released/0/false`、`h` 按键位 `X+A`、cancel、frame5 移除 display 按钮（`true/true/true`）。
+  - `touch-stream-test` Lua：`rm.touch_points()/rm.touch_events(32)` 轮询鼠标 down/move/up：`1/1/mouse:0.20:0.00/down:mouse:0.00` → `1/1/mouse:0.40:0.36/move:mouse:0.20` → `0/1/-/up:mouse:0.20`。
+  - `native_p4`：`rm_native_touch_button_v2`（40B/abi=2、spec/state、add/state/set/remove/非法）、`rm_native_touch_stream_v1`（24B、points/events 空/非法 max）；`wasm_p4`：`rm_touch_button_add(...,visible,hit)`、`state` flags（visible|hit）、`state2` geo/pointers、`set` 改 visible=0/hit=1、`rm_touch_points/events`；`test_native_abi` 断言 V2/stream 结构大小与偏移。
+  - `rmod_check` KNOWN_API 加 `touch_points`/`touch_events`；`tools/check_host_symbols.py` **52** 项导出。
+- 真实游戏 run201（Linux town，`.work/wheel` 本地轮盘探针，不提交）：
+  - 模组注册**隐身触控区** `visible=false,hit=true,size=0.8,buttons=''`；用 `rm.ui_panel(...,{hud=true})` 自绘轮盘 HUD；`host.frame` 轮询 state：`pressed` 展开、`dx/dy` 算扇区、`released` 提交。
+  - 鼠标操作（本机 942x1014 窗口）：`mouseat 471 507` → `mousebtn 1 1` → `mouseat 590 507`（右）→ `mouseat 471 380`（上）→ F12 截图 → `mousebtn 1 0`。
+  - 日志：`wheel OPEN hit=true vis=false raw_points=1 raw_events=1`（隐身+原始流同时收到）；`wheel TRACK x=0.63 y=0.50 dx=0.12 dy=0.00 dist=0.12 inside=true pointers=1 sector=right`；`wheel TRACK x=0.50 y=0.37 dx=0.00 dy=-0.13 dist=0.13 inside=true pointers=1 sector=up`；`wheel CLOSE sector=up dx=0.00 dy=-0.13`。
+  - F12 截图 `run201-wheel.png`：看不到宿主默认圆钮（隐形触控区），右侧为模组自绘 HUD 轮盘（上扇区高亮、`sector=up`、dx/dy 文本；面板定位在 1280x720 逻辑坐标下稍偏右被裁切，仅探针外观）。
+  - 无 error/崩溃；原始流在真实鼠标下 `raw_points=1/raw_events=1` 证实接入。
+- `make ci`：**1474 checks** 双后端 + `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6 + native-abi/layering；`make leak-runtime-mod`：**1474/0** 正常 / **1283/0** skip-WASM（valgrind 0/0）；`test-gu-content` 376/376/381/0；`test-settings-panel` 通过；导出 **52**。
+- 未验证/边界：Android/OHOS 真机真实多指与触摸屏（本机：无头 finger 捕获/原始流单测 + 桌面鼠标实机）；WASM/native 实机；与内置触控/菜单手势重叠；`touch_events` 只保留最近 64 条（溢出丢最旧）；最多 10 个原始指针/每按钮 16 个指针；`rm.input_touch` 仍是旧的鼠标模拟触控（与本 API 独立）；按钮坐标是窗口比例，不随 4:3 图片黑边对齐。

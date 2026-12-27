@@ -14,6 +14,7 @@
 
 #include "platform.h"
 #include "runtime_mod_internal.h"
+#include "touch_track.h"
 #include "runtime_mod_lua.h"
 
 #ifdef RM_USE_LUAJIT
@@ -629,14 +630,14 @@ static int l_call_skip(lua_State *L) {
 }
 
 typedef struct {
-    int has_label, has_buttons, has_x, has_y, has_size, has_opacity, has_visible;
+    int has_label, has_buttons, has_x, has_y, has_size, has_opacity, has_visible, has_hit;
     char id[64], label[64], buttons[64];
     float x, y, size, opacity;
-    int visible;
+    int visible, hit;
 } TbFields;
 static void tb_fields(lua_State *L, int table, TbFields *f) {
     memset(f, 0, sizeof *f);
-    f->x = 0.5f, f->y = 0.5f, f->size = 0.10f, f->opacity = 1.0f, f->visible = 1;
+    f->x = 0.5f, f->y = 0.5f, f->size = 0.10f, f->opacity = 1.0f, f->visible = 1, f->hit = 1;
     lua_getfield(L, table, "id");
     if (lua_isstring(L, -1)) snprintf(f->id, sizeof f->id, "%.63s", lua_tostring(L, -1));
     lua_pop(L, 1);
@@ -661,6 +662,9 @@ static void tb_fields(lua_State *L, int table, TbFields *f) {
     lua_getfield(L, table, "visible");
     if (!lua_isnil(L, -1)) { f->has_visible = 1; f->visible = lua_toboolean(L, -1) ? 1 : 0; }
     lua_pop(L, 1);
+    lua_getfield(L, table, "hit");
+    if (!lua_isnil(L, -1)) { f->has_hit = 1; f->hit = lua_toboolean(L, -1) ? 1 : 0; }
+    lua_pop(L, 1);
 }
 static int l_touch_button_add(lua_State *L) {
     RmMod *m = lua_mod(L);
@@ -668,7 +672,7 @@ static int l_touch_button_add(lua_State *L) {
     TbFields f;
     tb_fields(L, 1, &f);
     const char *label = f.has_label ? f.label : (f.id[0] ? f.id : "Button");
-    int h = rm_host_touch_button_add(m, label, f.buttons, f.x, f.y, f.size, f.opacity, f.visible);
+    int h = rm_host_touch_button_add(m, label, f.buttons, f.x, f.y, f.size, f.opacity, f.visible, f.hit);
     if (h <= 0) return api_err(L, "%s", rm_host_last_error());
     lua_pushinteger(L, (lua_Integer)h);
     return 1;
@@ -680,7 +684,7 @@ static int l_touch_button_set(lua_State *L) {
     TbFields f;
     tb_fields(L, 2, &f);
     if (rm_host_touch_button_set(m, (int)handle, f.has_label, f.label, f.has_buttons, f.buttons, f.has_x, f.x, f.has_y, f.y,
-                                 f.has_size, f.size, f.has_opacity, f.opacity, f.has_visible, f.visible) != 0)
+                                 f.has_size, f.size, f.has_opacity, f.opacity, f.has_visible, f.visible, f.has_hit, f.hit) != 0)
         return api_err(L, "%s", rm_host_last_error());
     lua_pushboolean(L, 1);
     return 1;
@@ -695,12 +699,63 @@ static int l_touch_button_remove(lua_State *L) {
 static int l_touch_button_state(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer handle = luaL_checkinteger(L, 1);
-    int d = 0, p = 0, v = 0;
-    if (rm_host_touch_button_state(m, (int)handle, &d, &p, &v) != 0) return api_err(L, "%s", rm_host_last_error());
+    RmTouchButtonView v;
+    if (rm_host_touch_button_state(m, (int)handle, &v) != 0) return api_err(L, "%s", rm_host_last_error());
     lua_newtable(L);
-    lua_pushboolean(L, d); lua_setfield(L, -2, "down");
-    lua_pushboolean(L, p); lua_setfield(L, -2, "pressed");
-    lua_pushboolean(L, v); lua_setfield(L, -2, "visible");
+    lua_pushboolean(L, v.down); lua_setfield(L, -2, "down");
+    lua_pushboolean(L, v.pressed); lua_setfield(L, -2, "pressed");
+    lua_pushboolean(L, v.released); lua_setfield(L, -2, "released");
+    lua_pushboolean(L, v.canceled); lua_setfield(L, -2, "canceled");
+    lua_pushboolean(L, v.visible); lua_setfield(L, -2, "visible");
+    lua_pushboolean(L, v.hit); lua_setfield(L, -2, "hit");
+    lua_pushboolean(L, v.inside); lua_setfield(L, -2, "inside");
+    lua_pushinteger(L, v.pointers); lua_setfield(L, -2, "pointers");
+    lua_pushnumber(L, v.cur_x); lua_setfield(L, -2, "x");
+    lua_pushnumber(L, v.cur_y); lua_setfield(L, -2, "y");
+    lua_pushnumber(L, v.start_x); lua_setfield(L, -2, "start_x");
+    lua_pushnumber(L, v.start_y); lua_setfield(L, -2, "start_y");
+    lua_pushnumber(L, v.dx); lua_setfield(L, -2, "dx");
+    lua_pushnumber(L, v.dy); lua_setfield(L, -2, "dy");
+    return 1;
+}
+static int l_touch_points(lua_State *L) {
+    RmTouchPoint pts[TOUCH_TRACK_MAX];
+    int n = touch_track_points(pts, (int)TOUCH_TRACK_MAX);
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        lua_createtable(L, 0, 8);
+        lua_pushinteger(L, pts[i].id); lua_setfield(L, -2, "id");
+        lua_pushstring(L, pts[i].source == TOUCH_SRC_MOUSE ? "mouse" : "touch"); lua_setfield(L, -2, "source");
+        lua_pushnumber(L, pts[i].x); lua_setfield(L, -2, "x");
+        lua_pushnumber(L, pts[i].y); lua_setfield(L, -2, "y");
+        lua_pushnumber(L, pts[i].start_x); lua_setfield(L, -2, "start_x");
+        lua_pushnumber(L, pts[i].start_y); lua_setfield(L, -2, "start_y");
+        lua_pushnumber(L, pts[i].dx); lua_setfield(L, -2, "dx");
+        lua_pushnumber(L, pts[i].dy); lua_setfield(L, -2, "dy");
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+static int l_touch_events(lua_State *L) {
+    lua_Integer max = lua_isnoneornil(L, 1) ? 32 : luaL_checkinteger(L, 1);
+    if (max < 1 || max > (lua_Integer)TOUCH_TRACK_EVENT_MAX) return api_err(L, "touch_events: max must be 1..%d", (int)TOUCH_TRACK_EVENT_MAX);
+    RmTouchEvent ev[TOUCH_TRACK_EVENT_MAX];
+    int n = touch_track_events(ev, (int)max);
+    static const char *const phases[] = {"down", "move", "up", "cancel"};
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        lua_createtable(L, 0, 9);
+        lua_pushinteger(L, ev[i].id); lua_setfield(L, -2, "id");
+        lua_pushstring(L, ev[i].source == TOUCH_SRC_MOUSE ? "mouse" : "touch"); lua_setfield(L, -2, "source");
+        lua_pushstring(L, phases[ev[i].phase >= 0 && ev[i].phase < 4 ? ev[i].phase : 3]); lua_setfield(L, -2, "phase");
+        lua_pushnumber(L, ev[i].x); lua_setfield(L, -2, "x");
+        lua_pushnumber(L, ev[i].y); lua_setfield(L, -2, "y");
+        lua_pushnumber(L, ev[i].start_x); lua_setfield(L, -2, "start_x");
+        lua_pushnumber(L, ev[i].start_y); lua_setfield(L, -2, "start_y");
+        lua_pushnumber(L, ev[i].dx); lua_setfield(L, -2, "dx");
+        lua_pushnumber(L, ev[i].dy); lua_setfield(L, -2, "dy");
+        lua_rawseti(L, -2, i + 1);
+    }
     return 1;
 }
 static int l_shader_override(lua_State *L) {
@@ -2393,6 +2448,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"touch_button_set", l_touch_button_set},
         {"touch_button_remove", l_touch_button_remove},
         {"touch_button_state", l_touch_button_state},
+        {"touch_points", l_touch_points},
+        {"touch_events", l_touch_events},
         {"shader_patch", l_shader_patch},
         {"shader_clear", l_shader_clear},
         {"guest_alloc", l_guest_alloc},

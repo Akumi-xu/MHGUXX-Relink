@@ -7,6 +7,7 @@
 #include "mod_native_proxy.h"
 #include "mod_native_call.h"
 #include "mod_native_touch.h"
+#include "mod_native_touch_stream.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -289,22 +290,35 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (ca->call_point(api, NULL, NULL, 0, 1, &cout) != -1) return 66;
     if (ca->call_addr(api, 0x12345678u, NULL, 0, 1, &cout) != -1) return 67;
 #ifdef _WIN32
-    const RmNativeTouchButtonV1 *(*get_tb)(void) = (const RmNativeTouchButtonV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_TOUCH_BUTTON_V1_NAME);
+    const RmNativeTouchButtonV2 *(*get_tb)(void) = (const RmNativeTouchButtonV2 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_TOUCH_BUTTON_V2_NAME);
 #else
-    const RmNativeTouchButtonV1 *(*get_tb)(void) = (const RmNativeTouchButtonV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_TOUCH_BUTTON_V1_NAME);
+    const RmNativeTouchButtonV2 *(*get_tb)(void) = (const RmNativeTouchButtonV2 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_TOUCH_BUTTON_V2_NAME);
 #endif
-    const RmNativeTouchButtonV1 *tb = get_tb ? get_tb() : NULL;
+    const RmNativeTouchButtonV2 *tb = get_tb ? get_tb() : NULL;
     if (!tb || tb->abi != RM_TOUCH_BUTTON_API_VERSION || tb->size != sizeof *tb) return 68;
-    RmTouchButtonSpecV1 ts = {sizeof ts, 1, 1, 0, 0.5f, 0.5f, 0.1f, 1.0f, NULL, "Native", "B"};
+    RmTouchButtonSpecV2 btn = {sizeof btn, 2, 3u, 0, 0.5f, 0.5f, 0.1f, 1.0f, NULL, "Native", "B"};
     int tbh = 0;
-    if (tb->add(api, &ts, &tbh) != 0 || tbh < 1) return 69;
-    RmTouchButtonStateV1 tstate = {0};
-    if (tb->state(api, tbh, &tstate) != 0 || tstate.down || tstate.pressed || !tstate.visible) return 70;
-    ts.x = 0.25f;
-    if (tb->set(api, tbh, &ts) != 0) return 71;
+    if (tb->add(api, &btn, &tbh) != 0 || tbh < 1) return 69;
+    RmTouchButtonStateV2 tstate = {0};
+    if (tb->state(api, tbh, &tstate) != 0 || tstate.size != sizeof tstate ||
+        (tstate.flags & (RM_TOUCH_BUTTON_VISIBLE | RM_TOUCH_BUTTON_HIT)) != (RM_TOUCH_BUTTON_VISIBLE | RM_TOUCH_BUTTON_HIT) ||
+        (tstate.flags & RM_TOUCH_BUTTON_DOWN) || tstate.pointers != 0) return 70;
+    btn.x = 0.25f;
+    if (tb->set(api, tbh, &btn) != 0) return 71;
     if (tb->remove(api, tbh) != 0 || tb->state(api, tbh, &tstate) != -1) return 72;
     if (tb->add(api, NULL, &tbh) != -1 || tb->remove(api, 999) != -1) return 73;
     if (tb->state(api, 999, &tstate) != -1) return 74;
+#ifdef _WIN32
+    const RmNativeTouchStreamV1 *(*get_ts)(void) = (const RmNativeTouchStreamV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_TOUCH_STREAM_V1_NAME);
+#else
+    const RmNativeTouchStreamV1 *(*get_ts)(void) = (const RmNativeTouchStreamV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_TOUCH_STREAM_V1_NAME);
+#endif
+    const RmNativeTouchStreamV1 *tsp = get_ts ? get_ts() : NULL;
+    if (!tsp || tsp->abi != RM_TOUCH_STREAM_API_VERSION || tsp->size != sizeof *tsp) return 75;
+    RmTouchPointV1 tpts[4]; RmTouchEventV1 tevs[4];
+    if (tsp->points(api, tpts, 4) != 0) return 76;
+    if (tsp->events(api, tevs, 4) != 0) return 77;
+    if (tsp->points(api, tpts, 999) != -1 || tsp->events(api, tevs, 999) != -1) return 78;
     api->log(api, 0, "native-p4 init ok");
     return 0;
 }

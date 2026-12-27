@@ -557,7 +557,7 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
 ## 独立导出 `rm_native_call_v1`（游戏函数/命名点调用与重放，run193，版本 1）
 
 - 形态：`RM_NATIVE_EXPORT const RmNativeCallV1 *rm_native_call_v1(void);`（getter；`runtime/mod_native_call.h`；24B/字段偏移由 `test_native_abi` 锁定；`abi=1`）；
-  可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 49→**51** 项。
+  可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 49→**52** 项。
 - 字段：`call_point(api,name,args,nargs,original,out)`、`call_addr(api,addr,args,nargs,original,out)`；0 成功并写 `*out`（可空），-1 错误。
   `original != 0` 绕过该入口所有 hook（`fnhook_call_original` + `t_guest_cpu` 上下文；重放不重入自己的 AROUND/Forge/端口 hook）；`original == 0` 走正常 hook 链。
   仅游戏线程 hook/`host.frame`（无当前 CPU 报错）；参数 0..8 个 u32；浮点/双精度未支持；地址必须是 recompiled 函数入口。Lua `rm.call_point` / WASM `rm_call_point` 共用
@@ -567,14 +567,15 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
   `original=false` 调用后 `events_after=3`、`itemfx #3 in_replay=true`；无错误/崩溃，任务内用药正常。证据 `docs/evidence/p2/run193-itemfx-replay.txt`。
   未验证：真实双玩家 ITEMFX 同步；WASM/native 实机；浮点/>8 参数函数；Windows/Android。
 
-## 独立导出 `rm_native_touch_button_v1`（虚拟按键，run199，版本 1）
+## 独立导出 `rm_native_touch_button_v2`（虚拟按键通用指针轨迹，run201，版本 2）与 `rm_native_touch_stream_v1`（原始触摸流，版本 1）
 
-- 形态：`RM_NATIVE_EXPORT const RmNativeTouchButtonV1 *rm_native_touch_button_v1(void);`（getter；`runtime/mod_native_touch.h`；40B：`size,abi` + `add/set/remove/state`；`abi=1`；`tools/check_host_symbols.py` 50→**51**）。
-- 数据：`RmTouchButtonSpecV1` 56B（`size,version,flags,reserved,x,y,size_frac,opacity,id,label,buttons`；`flags` bit0=visible；`version=1`；host 拷贝 label/buttons；`buttons` 为 `A/B/X/Y/L/R/ZL/ZR/Plus/Minus/Up/Down/Left/Right/L3/R3` 以 `+`/`,` 连接）；
-  `RmTouchButtonStateV1` 16B（`down,pressed,visible,reserved`；`pressed` 是读取后清零的按下沿）。
-- 行为：`add` 返回 0 并写 handle（>=1），`set`（全量）/`remove`/`state` 返回 0/-1；句柄归调用模组所有，卸载/回滚自动删除并释放其捕获的手指/鼠标；
-  host 绘制（touch_hud.cpp）并路由（Android/OHOS 手指 + 桌面左键）；`buttons` 按住时会作为 scripted 手柄输入进入游戏、`rm.input_*` 与风格指令。
-  坐标是窗口比例（x/y 中心、size 直径/窗口高），与图片黑边无关；`AspectRatio` 4:3/1:1 等不影响窗口比例坐标。
-- 验证：`test_touch_buttons.c`（解析/校验/命中/多指/鼠标/按键位/owner 清理）；无头 1471 checks（Lua/native/WASM fixture + ABI 40/56/16B）；
-  真实游戏 run199（Linux town）：鼠标点按 `VBTN ZL`/`R` → `gameZL=true`/`gameR=true`，F12 截图可见两按钮，R 按下触发游戏连接菜单；证据 `docs/evidence/p2/run199-vbtn.txt`。
-  未验证：Android/OHOS 真机多指/触屏、WASM/native 实机、与内置触控重叠的实机。
+- 0.28.0-preview 的 `rm_native_touch_button_v1`（40B，仅 down/pressed/visible）随该预览版撤回，不再保留；`0.29.0-preview` 起使用 v2 + 原始流（导出 50→**52** 项）。
+- `rm_native_touch_button_v2`：`RM_NATIVE_EXPORT const RmNativeTouchButtonV2 *rm_native_touch_button_v2(void);`（`runtime/mod_native_touch.h`；40B：`size,abi` + `add/set/remove/state`；`abi=2`）。
+  - `RmTouchButtonSpecV2` 56B：`size,version(2),flags,reserved,x,y,size_frac,opacity,id,label,buttons`；`flags` bit0=visible（宿主绘制默认圆钮）、bit1=hit（可命中/捕获）；`visible=0,hit=1` 为隐身触控区（模组自绘轮盘等），`visible=1,hit=0` 仅展示。
+  - `RmTouchButtonStateV2` 40B：`size,flags,pointers,reserved,x,y,start_x,start_y,dx,dy`；`flags`：bit0 down、bit1 pressed、bit2 released、bit3 canceled、bit4 visible、bit5 hit、bit6 inside；三个沿在 `state` 读取后清零；`dx=(x-start_x)*aspect`、`dy=y-start_y`（高度单位）；`pointers` 为捕获指针数（同一按钮可多指；主指针=最早仍按住者）。
+  - 行为：捕获后指针可移动任意位置，移动由按钮消费、不转给游戏/镜头；松开任意处释放；菜单/输入/聊天/布局编辑/FocusLost → 释放并置 canceled；每模组句柄、卸载/回滚自动清理；`buttons` 仍可选作为 scripted 手柄输入。线程安全。
+- `rm_native_touch_stream_v1`：`RM_NATIVE_EXPORT const RmNativeTouchStreamV1 *rm_native_touch_stream_v1(void);`（`runtime/mod_native_touch_stream.h`；24B：`size,abi` + `points/events`；`abi=1`）。
+  - `RmTouchPointV1` 32B（`id,source,x,y,start_x,start_y,dx,dy`）；`RmTouchEventV1` 36B（`id,source,phase,x,y,start_x,start_y,dx,dy`；phase 0 down/1 move/2 up/3 cancel）；`source` 0=触屏手指、1=桌面左键鼠标；坐标窗口比例，`dx/dy` 高度单位。
+  - `points(api,out,max)` 返回当前指针数（≤10）；`events(api,out,max)` 从 64 条环形队列取最多 max 条并移除（未取走保留）；`max` 越界返回 -1；仅非菜单/输入/聊天/布局编辑时投递，状态切换/FocusLost 清空；Android/OHOS 真实手指 + 桌面左键；与 `rm.input_touch`（旧鼠标模拟触控）独立。
+- 验证：`tests/test_touch_buttons.c` + `test-touch-buttons`（轨迹/沿/多指/隐身/仅展示/鼠标/原始流/64 环/reset）；无头 1474 checks（`test-runtime-mod` + native/WASM fixture + `test_native_abi` 断言 40/56/40/24/32/36B）；真实游戏 run201 轮盘探针（`visible=0,hit=1` 隐身区，鼠标按下→拖到右/上→松开：`dx=0.12 sector=right`、`dy=-0.13 sector=up`、`CLOSE sector=up`；`raw_points=1 raw_events=1`）；`make ci` 1474、leak 1474/0 正常 / 1283/0 skip-WASM、gu、settings-panel；导出 52。
+  未验证：Android/OHOS 真机多指/触屏、WASM/native 实机、与内置触控/菜单手势重叠；`buttons` 不含键盘/鼠标/自定义动作名；按钮坐标按窗口比例，不随 4:3 黑边对齐。

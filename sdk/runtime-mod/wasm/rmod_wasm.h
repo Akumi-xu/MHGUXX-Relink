@@ -172,13 +172,21 @@ RM_IMPORT("rm_call_point") extern int rm_call_point(const char *name, int name_l
 RM_IMPORT("rm_shader_override") extern int rm_shader_override(int stage, unsigned code, const char *source, int source_len);
 RM_IMPORT("rm_shader_patch") extern int rm_shader_patch(int stage, unsigned code, const char *old_text, int old_len, const char *new_text, int new_len, int all);
 RM_IMPORT("rm_shader_clear") extern int rm_shader_clear(int handle);
-// Virtual on-screen buttons (touch screens / desktop mouse; see Lua rm.touch_button_*). x,y are window fractions,
-// size is diameter/window height, buttons is "A", "X+A", ... ("" = none). add returns handle >=1 or -1. set replaces
-// all fields (label required). state returns -1 on error, else bit0 = down, bit1 = pressed (edge cleared by the call).
-RM_IMPORT("rm_touch_button_add") extern int rm_touch_button_add(const char *label, int label_len, const char *buttons, int buttons_len, double x, double y, double size, double opacity, int visible);
-RM_IMPORT("rm_touch_button_set") extern int rm_touch_button_set(int handle, const char *label, int label_len, const char *buttons, int buttons_len, double x, double y, double size, double opacity, int visible);
+// Virtual on-screen buttons (touch/mouse; see Lua rm.touch_button_* and native v2). x,y window fractions; size is
+// diameter/height; visible = host draws; hit = takes touches (independent: visible=0,hit=1 = invisible hit area);
+// buttons = "A", "X+A", ... ("" = none). add returns handle >=1 or -1; set replaces all fields (label required).
+// state returns -1 or flags: bit0 down, bit1 pressed, bit2 released, bit3 canceled, bit4 visible, bit5 hit, bit6 inside
+// (edges cleared by the call). state2(handle, geo, pointers): geo[0..5]=x,y,start_x,start_y,dx,dy (double, window fractions
+// / height units); pointers = unsigned captured-pointer count; returns flags or -1 (clears edges; use state or state2).
+// Raw touch stream: rm_touch_points(out,max) rows of 8 doubles (id,source,x,y,start_x,start_y,dx,dy; source 0 touch /
+// 1 mouse); rm_touch_events(out,max) rows of 9 doubles (id,source,phase,x,y,start_x,start_y,dx,dy; phase 0..3). Return count/-1.
+RM_IMPORT("rm_touch_button_add") extern int rm_touch_button_add(const char *label, int label_len, const char *buttons, int buttons_len, double x, double y, double size, double opacity, int visible, int hit);
+RM_IMPORT("rm_touch_button_set") extern int rm_touch_button_set(int handle, const char *label, int label_len, const char *buttons, int buttons_len, double x, double y, double size, double opacity, int visible, int hit);
 RM_IMPORT("rm_touch_button_remove") extern int rm_touch_button_remove(int handle);
 RM_IMPORT("rm_touch_button_state") extern int rm_touch_button_state(int handle);
+RM_IMPORT("rm_touch_button_state2") extern int rm_touch_button_state2(int handle, double *geo, unsigned *pointers);
+RM_IMPORT("rm_touch_points") extern int rm_touch_points(double *out, int max);
+RM_IMPORT("rm_touch_events") extern int rm_touch_events(double *out, int max);
 RM_IMPORT("rm_ui_panel_remove") extern int rm_ui_panel_remove(int handle);
 RM_IMPORT("rm_ui_text") extern void rm_ui_text(const char *text, int tl);
 RM_IMPORT("rm_ui_button") extern int rm_ui_button(const char *label, int ll);

@@ -27,6 +27,7 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #endif
 
 #include "touch_buttons.h"
+#include "touch_track.h"
 #include "hle/input.h"
 #include "rt.h"
 #include "mod_native.h"
@@ -3114,31 +3115,50 @@ static void test_call_point_api(void) {
 }
 
 static const char *LUA_TOUCH_BUTTONS =
-    "local h, e = rm.touch_button_add{ id='tb1', label='Test A', x=0.25, y=0.5, size=0.12, opacity=0.8, buttons='A' }\n"
+    "local h,e = rm.touch_button_add{ id='tb1', label='Test A', x=0.25, y=0.5, size=0.12, opacity=0.8, buttons='A' }\n"
     "if not h then error(tostring(e)) end\n"
-    "local hb, eb = rm.touch_button_add{ label='Hold Z', x=0.75, y=0.5, size=0.12, buttons='ZL' }\n"
-    "if not hb then error(tostring(eb)) end\n"
-    "local hd, ed = rm.touch_button_add{ label='Hidden', x=0.5, y=0.2, size=0.10, buttons='B', visible=false }\n"
-    "if not hd then error(tostring(ed)) end\n"
-    "local bad, berr = rm.touch_button_add{ label='bad', buttons='NOPE' }\n"
-    "local badx, berrx = rm.touch_button_add{ label='badx', x=2.0 }\n"
-    "local setok, serr = rm.touch_button_set(h, { x = 0.30, buttons = 'X+A' })\n"
-    "local frames = 0\n"
+    "local hw,we = rm.touch_button_add{ label='Wheel hit', x=0.5, y=0.5, size=0.2, visible=false, hit=true, buttons='' }\n"
+    "if not hw then error(tostring(we)) end\n"
+    "local hd,de = rm.touch_button_add{ label='Display', x=0.9, y=0.9, size=0.1, hit=false, buttons='' }\n"
+    "if not hd then error(tostring(de)) end\n"
+    "local bad = rm.touch_button_add{ label='bad', buttons='NOPE' }\n"
+    "local setok = rm.touch_button_set(h, { x = 0.30, buttons = 'X+A' })\n"
+    "local frames, lx, ly = 0, -1, -1\n"
     "rm.event('host.frame', function()\n"
     "  frames = frames + 1\n"
-    "  local s = rm.touch_button_state(h)\n"
-    "  local sb = rm.touch_button_state(hb)\n"
-    "  if (s and (s.down or s.pressed)) or (sb and (sb.down or sb.pressed)) then\n"
-    "    rm.notify('touch-button', table.concat({tostring(s and s.down), tostring(s and s.pressed), tostring(sb and sb.down), tostring(sb and sb.pressed), tostring(bad == nil), tostring(badx == nil), tostring(setok == true)}, '/'))\n"
+    "  local s = rm.touch_button_state(hw)\n"
+    "  local sh = rm.touch_button_state(h)\n"
+    "  if s and s.down then\n"
+    "    if s.pressed or s.x ~= lx or s.y ~= ly then\n"
+    "      lx, ly = s.x, s.y\n"
+    "      rm.notify('touch-button', table.concat({tostring(s.pressed), tostring(s.pointers), string.format('%.2f', s.x), string.format('%.2f', s.y), string.format('%.2f', s.dx), string.format('%.2f', s.dy), tostring(s.inside), tostring(s.hit), tostring(s.visible)}, '/'))\n"
+    "    end\n"
+    "  elseif s and (s.released or s.canceled) then\n"
+    "    rm.notify('touch-button-up', (s.released and 'released' or 'canceled') .. '/' .. tostring(s.pointers) .. '/' .. tostring(s.down))\n"
     "  end\n"
-    "  if frames == 8 then\n"
-    "    local rmok = rm.touch_button_remove(hb)\n"
-    "    local gone = rm.touch_button_state(hb) == nil\n"
-    "    local after = rm.touch_button_remove(hb)\n"
+    "  if sh and sh.pressed then rm.notify('touch-button-h', table.concat({tostring(sh.down), tostring(sh.pointers), tostring(sh.hit), tostring(sh.visible), tostring(bad == nil), tostring(setok == true)}, '/')) end\n"
+    "  if frames == 5 then\n"
+    "    local rmok = rm.touch_button_remove(hd)\n"
+    "    local gone = rm.touch_button_state(hd) == nil\n"
+    "    local after = rm.touch_button_remove(hd)\n"
     "    rm.notify('touch-button-rm', tostring(rmok) .. '/' .. tostring(gone) .. '/' .. tostring(after == nil))\n"
     "  end\n"
     "end)\n"
-    "rm.log('info', 'touch-button fixture loaded h='..tostring(h)..' hb='..tostring(hb)..' hd='..tostring(hd))\n";
+    "rm.log('info', 'touch-button fixture loaded h='..tostring(h)..' hw='..tostring(hw)..' hd='..tostring(hd))\n";
+
+static const char *LUA_TOUCH_STREAM =
+    "rm.event('host.frame', function()\n"
+    "  local pts = rm.touch_points()\n"
+    "  local evs = rm.touch_events(32)\n"
+    "  if #evs > 0 or #pts > 0 then\n"
+    "    local p = pts[1]\n"
+    "    local e = evs[1]\n"
+    "    local ps = p and (p.source .. ':' .. string.format('%.2f', p.x) .. ':' .. string.format('%.2f', p.dx)) or '-'\n"
+    "    local es = e and (e.phase .. ':' .. e.source .. ':' .. string.format('%.2f', e.dy)) or '-'\n"
+    "    rm.notify('touch-stream', tostring(#pts) .. '/' .. tostring(#evs) .. '/' .. ps .. '/' .. es)\n"
+    "  end\n"
+    "end)\n"
+    "rm.log('info', 'touch-stream fixture loaded')\n";
 
 static const char *LUA_ASPECT43 =
     "rm.log('info', 'aspect43 fixture loaded')\n";
@@ -3147,6 +3167,7 @@ static void test_startup_aspect(void) {
     printf("\n== manifest startup_aspect: 4:3 picture request before config/renderer ==\n");
     mod("aspect43-test", "startup_aspect = 4:3", LUA_ASPECT43);
     mod("touch-button-test", "", LUA_TOUCH_BUTTONS);
+    mod("touch-stream-test", "", LUA_TOUCH_STREAM);
     put("enabled.txt", "aspect43-test\n");
     float a = runtime_mods_startup_aspect();
     printf("startup_aspect: %.4f (expected 1.3333)\n", a);
@@ -3168,40 +3189,57 @@ static void test_startup_aspect(void) {
 }
 
 static void test_touch_button_api(void) {
-    printf("\n== touch_button_*: virtual buttons, finger/pointer capture, button bits, owner cleanup ==\n");
+    printf("\n== touch_button_* + touch stream: trajectory, edges, hit/visible, raw stream, owner cleanup ==\n");
     touch_buttons_reset_all();
-    const char *ids[] = {"touch-button-test"};
+    touch_track_reset();
+    const char *ids[] = {"touch-button-test", "touch-stream-test"};
     g_notify_count = 0;
     g_notice_title[0] = g_notice_text[0] = 0;
-    start(ids, 1);
+    start(ids, 2);
     printf("touch-button: loaded=%d failed=%d count=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
            touch_buttons_count(), runtime_mods_last_init_error());
-    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
-    CHECK(touch_buttons_count() == 3);  // h, hb, hd (bad ones rejected)
-    CHECK(touch_buttons_finger_down(1, 0.30f, 0.5f, 16.f / 9.f));  // h was moved to x=0.30 and X+A
-    runtime_mods_frame(0.016f);
-    printf("touch-button: frame1 notify=%d '%s/%s'\n", g_notify_count, g_notice_title, g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(touch_buttons_count() == 3);  // h, hw (invisible hit), hd (display-only)
+    // Wheel-style drag: press on invisible hit area, move out, release.
+    CHECK(touch_buttons_finger_down(7, 0.5f, 0.5f, 16.f / 9.f));
+    runtime_mods_frame(0.016f);  // frame 1
+    printf("touch-button: f1 notify=%d '%s/%s'\n", g_notify_count, g_notice_title, g_notice_text);
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "touch-button") &&
-          !strcmp(g_notice_text, "true/true/false/false/true/true/true"));
+          !strcmp(g_notice_text, "true/1/0.50/0.50/0.00/0.00/true/true/false"));
+    CHECK(touch_buttons_finger_motion(7, 0.6f, 0.4f, 16.f / 9.f));
+    runtime_mods_frame(0.016f);  // frame 2
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_text, "false/1/0.60/0.40/0.18/-0.10/false/true/false"));
+    CHECK(touch_buttons_finger_up(7, 0.6f, 0.4f, 16.f / 9.f, false));
+    runtime_mods_frame(0.016f);  // frame 3
+    CHECK(g_notify_count == 3 && !strcmp(g_notice_title, "touch-button-up") && !strcmp(g_notice_text, "released/0/false"));
+    // h: moved to x=.30 + X+A; display-only hd is not hittable.
+    CHECK(touch_buttons_finger_down(8, 0.30f, 0.5f, 16.f / 9.f));
+    runtime_mods_frame(0.016f);  // frame 4
+    CHECK(g_notify_count == 4 && !strcmp(g_notice_title, "touch-button-h") && !strcmp(g_notice_text, "true/1/true/true/true/true"));
     CHECK((touch_buttons_bits() & ((1ull << BTN_X) | (1ull << BTN_A))) == ((1ull << BTN_X) | (1ull << BTN_A)));
-    runtime_mods_frame(0.016f);
-    CHECK(g_notify_count == 2 && !strcmp(g_notice_text, "true/false/false/false/true/true/true"));
-    CHECK(touch_buttons_finger_down(2, 0.75f, 0.5f, 16.f / 9.f));  // hb
-    runtime_mods_frame(0.016f);
-    CHECK(g_notify_count == 3 && !strcmp(g_notice_text, "true/false/true/true/true/true/true"));
-    CHECK(touch_buttons_bits() & (1ull << BTN_ZL));
-    CHECK(!touch_buttons_finger_down(3, 0.5f, 0.2f, 16.f / 9.f));  // hidden button: no hit
-    CHECK(touch_buttons_finger_up(1, 0.30f, 0.5f, 16.f / 9.f, false));
-    CHECK(touch_buttons_finger_up(2, 0.75f, 0.5f, 16.f / 9.f, false));
-    CHECK(touch_buttons_bits() == 0);
-    for (int i = 0; i < 5; i++) runtime_mods_frame(0.016f);  // frames 4..8: frame 8 removes hb
-    printf("touch-button: frame8 notify=%d '%s/%s' count=%d\n", g_notify_count, g_notice_title, g_notice_text,
+    CHECK(!touch_buttons_finger_down(9, 0.9f, 0.9f, 16.f / 9.f));  // hit=false
+    touch_buttons_reset_input();  // cancel held h
+    runtime_mods_frame(0.016f);  // frame 5: hd removed (touch-button-rm)
+    printf("touch-button: f5 notify=%d '%s/%s' count=%d\n", g_notify_count, g_notice_title, g_notice_text,
            touch_buttons_count());
     CHECK(!strcmp(g_notice_title, "touch-button-rm") && !strcmp(g_notice_text, "true/true/true"));
     CHECK(touch_buttons_count() == 2);
-    CHECK(runtime_mods_error_count("touch-button-test") == 0);
+    CHECK(touch_buttons_bits() == 0);
+    // Raw stream (fixture polls rm.touch_points / rm.touch_events every frame).
+    touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_DOWN, 0.2f, 0.3f, 16.f / 9.f);
+    runtime_mods_frame(0.016f);  // frame 6
+    printf("touch-stream: f6 notify=%d '%s/%s'\n", g_notify_count, g_notice_title, g_notice_text);
+    CHECK(!strcmp(g_notice_title, "touch-stream") && !strcmp(g_notice_text, "1/1/mouse:0.20:0.00/down:mouse:0.00"));
+    touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_MOVE, 0.4f, 0.5f, 16.f / 9.f);
+    runtime_mods_frame(0.016f);  // frame 7
+    CHECK(!strcmp(g_notice_title, "touch-stream") && !strcmp(g_notice_text, "1/1/mouse:0.40:0.36/move:mouse:0.20"));
+    touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_UP, 0.4f, 0.5f, 16.f / 9.f);
+    runtime_mods_frame(0.016f);  // frame 8
+    CHECK(!strcmp(g_notice_text, "0/1/-/up:mouse:0.20"));
+    CHECK(runtime_mods_error_count("touch-button-test") == 0 && runtime_mods_error_count("touch-stream-test") == 0);
     stop();
     CHECK(touch_buttons_count() == 0);  // owner drop on unload
+    touch_track_reset();
 }
 
 static void test_shader_script_api(void) {

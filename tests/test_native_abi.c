@@ -13,6 +13,7 @@
 #include "mod_native_proxy.h"
 #include "mod_native_call.h"
 #include "mod_native_touch.h"
+#include "mod_native_touch_stream.h"
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
 _Static_assert(sizeof(RmMonsterFrameV1) == 104 && offsetof(RmMonsterViewV2, base) == 0, "monster v1 prefix");
@@ -35,12 +36,18 @@ _Static_assert(sizeof(RmNativeProxyV1) == 48 && offsetof(RmNativeProxyV1, create
                offsetof(RmNativeProxyV1, model) == 24 && offsetof(RmNativeProxyV1, destroy) == 40, "native proxy v1");
 _Static_assert(sizeof(RmNativeCallV1) == 24 && offsetof(RmNativeCallV1, call_point) == 8 &&
                offsetof(RmNativeCallV1, call_addr) == 16, "native call v1");
-_Static_assert(sizeof(RmNativeTouchButtonV1) == 40 && offsetof(RmNativeTouchButtonV1, add) == 8 &&
-               offsetof(RmNativeTouchButtonV1, set) == 16 && offsetof(RmNativeTouchButtonV1, remove) == 24 &&
-               offsetof(RmNativeTouchButtonV1, state) == 32, "native touch button v1");
-_Static_assert(sizeof(RmTouchButtonSpecV1) == 56 && offsetof(RmTouchButtonSpecV1, label) == 40 &&
-               offsetof(RmTouchButtonSpecV1, buttons) == 48, "touch button spec v1");
-_Static_assert(sizeof(RmTouchButtonStateV1) == 16, "touch button state v1");
+_Static_assert(sizeof(RmNativeTouchButtonV2) == 40 && offsetof(RmNativeTouchButtonV2, add) == 8 &&
+               offsetof(RmNativeTouchButtonV2, set) == 16 && offsetof(RmNativeTouchButtonV2, remove) == 24 &&
+               offsetof(RmNativeTouchButtonV2, state) == 32, "native touch button v2");
+_Static_assert(sizeof(RmTouchButtonSpecV2) == 56 && offsetof(RmTouchButtonSpecV2, flags) == 8 &&
+               offsetof(RmTouchButtonSpecV2, x) == 16 && offsetof(RmTouchButtonSpecV2, label) == 40 &&
+               offsetof(RmTouchButtonSpecV2, buttons) == 48, "touch button spec v2");
+_Static_assert(sizeof(RmTouchButtonStateV2) == 40 && offsetof(RmTouchButtonStateV2, flags) == 4 &&
+               offsetof(RmTouchButtonStateV2, pointers) == 8 && offsetof(RmTouchButtonStateV2, x) == 16 &&
+               offsetof(RmTouchButtonStateV2, dx) == 32, "touch button state v2");
+_Static_assert(sizeof(RmNativeTouchStreamV1) == 24 && offsetof(RmNativeTouchStreamV1, points) == 8 &&
+               offsetof(RmNativeTouchStreamV1, events) == 16, "native touch stream v1");
+_Static_assert(sizeof(RmTouchPointV1) == 32 && sizeof(RmTouchEventV1) == 36, "touch point/event v1");
 _Static_assert(sizeof(RmMonsterExchangeV2) == 500 && sizeof(RmCatalogV1) == 8296, "portable content ABI");
 _Static_assert(sizeof(RmPcmV1) == 56 && sizeof(RmPcmSpatialV1) == 64, "PCM and spatial v1");
 _Static_assert(sizeof(RmMonsterObservationV1) == 684 && offsetof(RmMonsterObservationV1, joint) == 108 &&

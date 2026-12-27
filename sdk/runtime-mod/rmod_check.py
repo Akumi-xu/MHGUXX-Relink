@@ -28,7 +28,7 @@ KNOWN_API = {
     "guest_arena_stats", "input_down", "input_key_pressed", "input_mouse", "input_mouse_free", "input_pressed",
     "input_released", "input_sticks", "input_touch", "keybind_get", "keybind_mod", "keybind_rows", "keybind_set",
     "net_accept", "net_close", "net_recv", "net_recvfrom", "net_resolve", "net_send", "net_sendto",
-    "net_tcp_connect", "net_tcp_listen", "net_udp_open", "net_ldn_open", "net_ldn_send", "net_ldn_sendto", "net_ldn_recv", "net_ldn_close", "proxy_create", "proxy_ready", "proxy_model", "proxy_draw", "proxy_destroy", "call_point", "shader_override", "shader_patch", "shader_clear", "touch_button_add", "touch_button_set", "touch_button_remove", "touch_button_state", "nvn_draw", "nvn_draws", "pcm_v1",
+    "net_tcp_connect", "net_tcp_listen", "net_udp_open", "net_ldn_open", "net_ldn_send", "net_ldn_sendto", "net_ldn_recv", "net_ldn_close", "proxy_create", "proxy_ready", "proxy_model", "proxy_draw", "proxy_destroy", "call_point", "shader_override", "shader_patch", "shader_clear", "touch_button_add", "touch_button_set", "touch_button_remove", "touch_button_state", "touch_points", "touch_events", "nvn_draw", "nvn_draws", "pcm_v1",
     "register_monsters_v2", "scene_atlas_v1", "scene_submit_v1", "setting_locale", "ui_panel_focus",
     "monster_observation_v1", "monster_cue_v1", "monster_spatial_v1",
     "monster_action_v1", "monster_action_state_v1", "monster_trace_v1",

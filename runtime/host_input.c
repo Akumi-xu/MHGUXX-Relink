@@ -56,6 +56,7 @@
 #include "touch_arts.h"
 #include "touch.h"
 #include "touch_buttons.h"
+#include "touch_track.h"
 #include "touch_combo.h"
 
 #define B(x) (1ull << (x))
@@ -1390,6 +1391,10 @@ static bool android_touch_event(const SDL_Event *e) {
     // Runtime Mod virtual buttons: active on touch screens even when the built-in touch controls are off; a finger that
     // lands on one is captured by it (held; released anywhere) before menus/gestures/camera get it.
     if (!overlay_menu_open() && !textinput_active() && !chat_active() && !touch_edit_active()) {
+        const int tp = e->type == SDL_EVENT_FINGER_DOWN ? TOUCH_PHASE_DOWN
+                     : e->type == SDL_EVENT_FINGER_MOTION ? TOUCH_PHASE_MOVE
+                     : e->type == SDL_EVENT_FINGER_UP ? TOUCH_PHASE_UP : TOUCH_PHASE_CANCEL;
+        touch_track_event(TOUCH_SRC_TOUCH, finger, tp, fx, fy, aspect);  // raw stream (all fingers, before capture)
         if (e->type == SDL_EVENT_FINGER_DOWN) {
             if (touch_buttons_finger_down(finger, fx, fy, aspect)) return true;
         } else if (e->type == SDL_EVENT_FINGER_MOTION) {
@@ -1617,15 +1622,26 @@ void host_input_event(const SDL_Event *e) {
     if (overlay_event(e)) return;  // (Forge's menu open: keyboard and mouse are its)
     if (chat_mouse(e)) return;  // (typing a line of chat: the mouse drags its box)
     if (textinput_event(e)) return;  // (typing into a text entry: not controller buttons)
-    if (!overlay_menu_open() && !textinput_active() && !chat_active() && !touch_edit_active()) {  // Runtime Mod virtual buttons
+    if (!overlay_menu_open() && !textinput_active() && !chat_active() && !touch_edit_active()) {  // Runtime Mod touch capture
         SDL_Window *win = ui_window();
         int ww = 0, wh = 0;
         if (win && SDL_GetWindowSize(win, &ww, &wh) && ww > 0 && wh > 0) {
-            if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_LEFT && !touch &&
-                touch_buttons_pointer_down(e->button.x / (float)ww, e->button.y / (float)wh, (float)ww / (float)wh))
-                return;
-            if (e->type == SDL_EVENT_MOUSE_BUTTON_UP && e->button.button == SDL_BUTTON_LEFT && !touch && touch_buttons_pointer_up())
-                return;
+            const bool motion = e->type == SDL_EVENT_MOUSE_MOTION;
+            const bool down = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_LEFT && !touch;
+            const bool up = e->type == SDL_EVENT_MOUSE_BUTTON_UP && e->button.button == SDL_BUTTON_LEFT && !touch;
+            if (motion || down || up) {
+                const float fx = (motion ? e->motion.x : e->button.x) / (float)ww;
+                const float fy = (motion ? e->motion.y : e->button.y) / (float)wh;
+                const float asp = (float)ww / (float)wh;
+                // Raw pointer stream (mouse = source 1, id 0), even when a virtual button captures it.
+                if (down) touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_DOWN, fx, fy, asp);
+                else if (up) touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_UP, fx, fy, asp);
+                else if (motion && (ui_mouse & (1u << SDL_BUTTON_LEFT))) touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_MOVE, fx, fy, asp);
+                // Virtual buttons: capture on press, follow motion anywhere, release on mouse up (not delivered to the game).
+                if (down && touch_buttons_pointer_down(fx, fy, asp)) return;
+                if (motion && touch_buttons_pointer_active()) { touch_buttons_pointer_motion(fx, fy, asp); return; }
+                if (up && touch_buttons_pointer_up()) return;
+            }
         }
     }
     switch (e->type) {
@@ -2425,7 +2441,7 @@ void host_input_update(void) {
         const bool vb_active = !typing && !chat_active() && !overlay_menu_open() && !touch_edit_active();
         if (vb_active != vb_active_prev) {
             vb_active_prev = vb_active;
-            if (!vb_active) touch_buttons_reset_input();
+            if (!vb_active) touch_buttons_reset_input(), touch_track_reset();
         }
         if (vb_active) {
             const uint64_t vbb = touch_buttons_bits();
