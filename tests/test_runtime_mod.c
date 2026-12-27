@@ -900,6 +900,19 @@ static const char *LUA_MHGU_WEAPON_TYPE =
     "local ids = content._icon_state_ids('GUI' .. string.char(92) .. 'testreg' .. string.char(92) .. 'icon') or {}\n"
     "rm.notify('wtype', string.format('%s|%s|%s|%d|%d|0x%x|0x%x|%s|%d|%d|%s|%s|%d|%s|%d|%d', te.def.name, we.def.name, we.values.type_ref, te.values.type_id, we.values.kind, we.values.base_id, we.values.piece_id, we.values.icon or '?', we.values.icon_slot or 0, w2.values.icon_slot or 0, we.values.style_ref or '?', w2.values.style_ref or '?', se.values.base_index, tostring(se.values.type_kinds['testreg:type']), #ids, (we.values.icon_from_type and 1 or 0) + (w2.values.icon_from_type and 1 or 0)))\n";
 
+static const char *LUA_UI_FONT =
+    "local h, e = rm.ui_font('@jetbrains', 20)\n"
+    "if type(h) ~= 'number' then error('ui_font: ' .. tostring(e)) end\n"
+    "local h2, e2 = rm.ui_font_raw(string.rep('x', 200), 14)\n"
+    "if type(h2) ~= 'number' then error('ui_font_raw: ' .. tostring(e2)) end\n"
+    "local h3, e3 = rm.ui_font('@nope', 12)\n"
+    "if h3 then error('missing bundled font accepted') end\n"
+    "local bad, berr = rm.ui_font_use(99)\n"
+    "if bad then error('foreign font handle accepted') end\n"
+    "if not rm.ui_font_use(h) then error('ui_font_use failed') end\n"
+    "rm.ui_panel('Font Panel', function() rm.ui_text('font') end)\n"
+    "rm.notify('ui-font', tostring(h) .. '/' .. tostring(h2) .. '/' .. tostring(e3 ~= nil))\n";
+
 static const char *LUA_REG_ID_A =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('id-a:blade', {name='A', kind=7, data_id=0x7f40, icon='icon'})\n"
@@ -2860,6 +2873,40 @@ static void test_mhgu_registry(void) {
     CHECK(strstr(abuf, "\"target\":\"sound/se/pl/vo/f15/wav/f15_00.mca\"") != NULL);
     CHECK(strstr(abuf, "\"preserve_patterns\":[\"*.sbkr\",\"*.srqr\"]") != NULL);
     stop();
+}
+
+static int fake_font_add(const void *data, uint32_t len, float size) {
+    (void)data;
+    return (len == 200 && size == 14.0f) ? 4 : 0;
+}
+static int fake_font_builtin(const char *name, float size) {
+    return name && !strcmp(name, "@jetbrains") && size == 20.0f ? 3 : 0;
+}
+static int fake_font_push(int handle) { return handle == 3 || handle == 4; }
+static void fake_font_pop(void) {}
+static const char *fake_font_error(void) { return "fake font error"; }
+
+static void test_ui_font_api(void) {
+    printf("\n== custom UI fonts: rm.ui_font / ui_font_raw / ui_font_use, native export, panel font binding ==\n");
+    const RmNativeUiFontV1 *nf = rm_native_ui_font_v1();
+    CHECK(nf && nf->abi == 1 && nf->size >= sizeof *nf && nf->load_asset && nf->load_builtin && nf->load_memory && nf->use);
+    CHECK(nf && nf->load_asset(NULL, "x.ttf", 12, NULL) != 0 && nf->use(NULL, 0) != 0);
+    RmUiFontOps ops = {fake_font_add, fake_font_builtin, fake_font_push, fake_font_pop, fake_font_error};
+    rm_ui_font_bind(&ops);
+    const char *ids[] = {"ui-font-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("ui-font: loaded=%d failed=%d err=%s notify=%d '%s/%s' panels=%d font=%d errors=%d\n",
+           runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count,
+           g_notice_title, g_notice_text, runtime_mods_ui_panel_count(), runtime_mods_ui_panel_font(0),
+           runtime_mods_error_count("ui-font-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "ui-font") && !strcmp(g_notice_text, "3/4/true"));
+    CHECK(runtime_mods_ui_panel_count() == 1 && runtime_mods_ui_panel_font(0) == 3);
+    CHECK(runtime_mods_error_count("ui-font-test") == 0);
+    stop();
+    rm_ui_font_bind(NULL);
 }
 
 static void test_mhgu_weapon_type(void) {
@@ -4899,6 +4946,7 @@ int main(int argc, char **argv) {
     mod("content-slot-test", "", LUA_CONTENT_SLOT);
     mod("registry-test", "", LUA_MHGU_REGISTRY);
     mod("registry-type", "", LUA_MHGU_WEAPON_TYPE);
+    mod("ui-font-test", "", LUA_UI_FONT);
     mod("registry-bad", "", LUA_MHGU_BAD);
     mod("registry-id-a", "", LUA_REG_ID_A);
     mod("registry-id-b", "", LUA_REG_ID_B);
@@ -5086,6 +5134,7 @@ int main(int argc, char **argv) {
     test_content_weapon_stats();
     test_mhgu_registry();
     test_mhgu_weapon_type();
+    test_ui_font_api();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();

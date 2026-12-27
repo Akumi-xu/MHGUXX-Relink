@@ -42,6 +42,18 @@ int rm_ui_texture_create_raw(const void *rgba, int w, int h);
 void rm_ui_texture_destroy(int handle);
 void rm_ui_textures_reset(void);
 void rm_ui_draw_bind(const RmUiDrawOps *ops);  // overlay.cpp binds ImGui text/button while drawing mod panels
+
+// Mod custom UI fonts (loaded by a mod for its panels/pages/HUD; overlay.cpp implements the ops). Handles are 1..16;
+// a handle belongs to the mod that loaded it, and 0 selects the host's default font. A handle is valid until restart.
+#define RM_UI_FONT_MAX 16
+typedef struct RmUiFontOps {
+    int (*add)(const void *data, uint32_t len, float size_px);  // font bytes; returns handle 1..16, or 0 (last_error)
+    int (*add_builtin)(const char *name, float size_px);        // "jetbrains" | "cjk" | "emoji" (bundled host fonts)
+    int (*push)(int handle);                                    // 1 when pushed onto ImGui's font stack
+    void (*pop)(void);
+    const char *(*last_error)(void);
+} RmUiFontOps;
+void rm_ui_font_bind(const RmUiFontOps *ops);
 int runtime_mods_ui_panel_count(void);
 const char *runtime_mods_ui_panel_title(int index);
 int runtime_mods_ui_panel_draw(int index);
@@ -54,6 +66,7 @@ struct RmHudFrame;
 int runtime_mods_ui_draw_hud(int index, const struct RmHudFrame *frame);
 int runtime_mods_ui_panel_focus(uint64_t *seq);
 int runtime_mods_ui_panel_page(int index);                     // 1 = full-page view (rm.ui_page)
+int runtime_mods_ui_panel_font(int index);                     // the panel mod's selected custom font handle, or 0
 
 enum {
     RM_CONFLICT_REPLACE_MULTIPLE = 1,

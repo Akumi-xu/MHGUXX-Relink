@@ -7,6 +7,7 @@
 | `forge-bridge` / `forge-content-c` | L1 MHGU | 可选原生内容：Lua 或同一份 C 源码构建 native、WASM |
 | `hello-f1` | L0 Host | 最小 F1 设置行 + 日志 |
 | `f1-page` | L0 Host | F1 action 打开 `rm.ui_page` 整页 |
+| `ui-font` | L0 Host | 模组自定义 UI 字体：`rm.ui_font`（`@jetbrains`/资产/`_raw`）+ `rm.ui_font_use` 绑定到 RM 面板/HUD，缺字回退内置 CJK+emoji |
 | `ui-panel` / `ui-image` | L0 Host | `rm.ui_panel` 自定义面板 / 贴图 |
 | `hud-panel` | L0 Host | 只读 HUD 面板 |
 | `game-events` | L0 Host | 命名点事件（`game.update/hit/...`） |

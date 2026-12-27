@@ -2302,6 +2302,79 @@ int rm_host_ui_texture_file(RmMod *mod, const char *path) {
 void rm_host_ui_texture_destroy(int handle) {
     if (handle > 0) rm_ui_texture_destroy(handle);
 }
+
+// ---- mod custom UI fonts: the per-mod handles exposed as rm.ui_font*, rm_native_ui_font_v1 and rm_ui_font* ------
+static const RmUiFontOps *g_ui_font_ops;
+static RmMod *g_ui_font_owner[RM_UI_FONT_MAX + 1];
+void rm_ui_font_bind(const RmUiFontOps *ops) {
+    g_ui_font_ops = ops;
+    if (!ops) memset(g_ui_font_owner, 0, sizeof g_ui_font_owner);
+}
+static int mod_font_claim(RmMod *m, int handle, const char *what) {
+    if (handle <= 0 || handle > RM_UI_FONT_MAX) {
+        set_error("%s: font was not loaded", what);
+        return 0;
+    }
+    if (g_ui_font_owner[handle] && g_ui_font_owner[handle] != m) {
+        set_error("%s: font handle %d belongs to another mod", what, handle);
+        return 0;
+    }
+    g_ui_font_owner[handle] = m;
+    return 1;
+}
+int rm_host_ui_font_load_mem(RmMod *m, const void *data, uint32_t len, float size_px) {
+    if (!m || !data || len < 128) { set_error("ui_font: font data required"); return 0; }
+    if (!g_ui_font_ops || !g_ui_font_ops->add) { set_error("ui_font: overlay or font support is unavailable"); return 0; }
+    int h = g_ui_font_ops->add(data, len, size_px);
+    if (h <= 0) {
+        const char *e = g_ui_font_ops->last_error ? g_ui_font_ops->last_error() : NULL;
+        set_error("ui_font: %s", e && *e ? e : "font not loaded");
+        return 0;
+    }
+    if (!mod_font_claim(m, h, "ui_font")) return 0;
+    return h;
+}
+int rm_host_ui_font_load_file(RmMod *m, const char *asset_path, float size_px) {
+    if (!m || !asset_path || !*asset_path) { set_error("ui_font: asset path required"); return 0; }
+    if (!asset_rel_ok(asset_path)) { set_error("ui_font: font path must be relative to the mod (no .., drive or backslash)"); return 0; }
+    char full[PATH_MAX];
+    snprintf(full, sizeof full, "%s/%s", m->dir, asset_path);
+    FILE *f = fopen(full, "rb");
+    if (!f) { set_error("ui_font: cannot open font asset %s", asset_path); return 0; }
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); set_error("ui_font: cannot seek font asset %s", asset_path); return 0; }
+    long sz = ftell(f);
+    if (sz < 128 || sz > (64L << 20)) { fclose(f); set_error("ui_font: font asset must be 128 B .. 64 MiB"); return 0; }
+    rewind(f);
+    unsigned char *raw = malloc((size_t)sz);
+    int ok = raw && fread(raw, 1, (size_t)sz, f) == (size_t)sz;
+    fclose(f);
+    if (!ok) { free(raw); set_error("ui_font: cannot read font asset %s", asset_path); return 0; }
+    int h = rm_host_ui_font_load_mem(m, raw, (uint32_t)sz, size_px);
+    free(raw);
+    return h;
+}
+int rm_host_ui_font_load_builtin(RmMod *m, const char *name, float size_px) {
+    if (!m || !name || !*name) { set_error("ui_font: bundled font name required"); return 0; }
+    if (!g_ui_font_ops || !g_ui_font_ops->add_builtin) { set_error("ui_font: overlay or font support is unavailable"); return 0; }
+    int h = g_ui_font_ops->add_builtin(name, size_px);
+    if (h <= 0) {
+        const char *e = g_ui_font_ops->last_error ? g_ui_font_ops->last_error() : NULL;
+        set_error("ui_font: %s", e && *e ? e : "bundled font not loaded");
+        return 0;
+    }
+    if (!mod_font_claim(m, h, "ui_font")) return 0;
+    return h;
+}
+int rm_host_ui_font_use(RmMod *m, int handle) {
+    if (!m) return -1;
+    if (handle == 0) { m->ui_font = 0; return 0; }
+    if (handle < 1 || handle > RM_UI_FONT_MAX || !g_ui_font_owner[handle] || g_ui_font_owner[handle] != m) {
+        set_error("ui_font_use: unknown font handle %d for this mod", handle);
+        return -1;
+    }
+    m->ui_font = handle;
+    return 0;
+}
 void rm_host_ui_space(float h) { if (g_ui_draw.space) g_ui_draw.space(h); }
 void rm_host_ui_rect(float x, float y, float w, float h, uint32_t color) { if (g_ui_draw.rect) g_ui_draw.rect(x, y, w, h, color); }
 void rm_host_ui_line(float x1, float y1, float x2, float y2, float th, uint32_t color) { if (g_ui_draw.line) g_ui_draw.line(x1, y1, x2, y2, th, color); }
@@ -2413,6 +2486,10 @@ const char *runtime_mods_ui_panel_title(int index) {
 void runtime_mods_ui_panel_close(int index) {
     RmUiPanel *p = ui_panel_at(index);
     if (p) p->active = 0;
+}
+int runtime_mods_ui_panel_font(int index) {
+    RmUiPanel *p = ui_panel_at(index);
+    return p && p->mod ? p->mod->ui_font : 0;
 }
 int runtime_mods_ui_draw_hud(int index, const RmHudFrame *frame) {
     RmUiPanel *p = ui_panel_at(index);
@@ -4076,6 +4153,41 @@ RM_NATIVE_EXPORT const RmNativeInstanceV1 *rm_native_instance_v1(void) {
     };
     return &v;
 }
+// Optional custom UI fonts for native Runtime Mods (rm_native_ui_font_v1; resolved with dlsym/GetProcAddress).
+static int nf_ui_font_asset(const RmHostApi *api, const char *path, float size_px, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !out_handle) return -1;
+    int h = rm_host_ui_font_load_file(m, path, size_px);
+    if (h <= 0) return -1;
+    *out_handle = h;
+    return 0;
+}
+static int nf_ui_font_builtin(const RmHostApi *api, const char *name, float size_px, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !out_handle) return -1;
+    int h = rm_host_ui_font_load_builtin(m, name, size_px);
+    if (h <= 0) return -1;
+    *out_handle = h;
+    return 0;
+}
+static int nf_ui_font_memory(const RmHostApi *api, const void *data, uint32_t len, float size_px, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !out_handle || !data || len < 128) return -1;
+    int h = rm_host_ui_font_load_mem(m, data, len, size_px);
+    if (h <= 0) return -1;
+    *out_handle = h;
+    return 0;
+}
+static int nf_ui_font_use(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_ui_font_use(m, handle) : -1;
+}
+RM_NATIVE_EXPORT const RmNativeUiFontV1 *rm_native_ui_font_v1(void) {
+    static const RmNativeUiFontV1 v = {sizeof v, 1, nf_ui_font_asset, nf_ui_font_builtin, nf_ui_font_memory,
+                                      nf_ui_font_use};
+    return &v;
+}
+
 // A handle is owned by one mod, unlike a transient overlay index.
 RM_NATIVE_EXPORT int rm_native_panel_focus_v1(const RmHostApi *api, int handle, int focus) {
     return rm_host_panel_focus(native_api_mod(api), handle, focus);
@@ -6021,6 +6133,9 @@ void runtime_mods_init(const char *port_version) {
 
 void runtime_mods_shutdown(void) {
     if (!H->dir[0]) return;
+    for (int i = 0; i < H->nmods; i++)
+        if (H->mods[i]) H->mods[i]->ui_font = 0;
+    memset(g_ui_font_owner, 0, sizeof g_ui_font_owner);
     free(H->plans);
     H->plans = NULL;
     for (int i = 0; i < H->nmods; i++) {

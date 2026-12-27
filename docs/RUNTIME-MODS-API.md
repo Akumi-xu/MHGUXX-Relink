@@ -113,7 +113,7 @@ after = dep-lib
 - **补丁**：`rm.patch_add(addr, bytes, label) -> handle`、`rm.patch_remove(handle)`；数据区叠加/冲突保留先到者/恢复；代码区（同一函数内）自动 `dispatch_interpret` 解释执行（移除后函数保持解释）。
 - **客机访问**：`rm.point_addr(name)`、`rm.game_base()`、`rm.guest_read_u32/write_u32`、`rm.guest_read_bytes/write_bytes`、`rm.guest_call(addr, a0..a7)`（8 参：r0-r3+栈；仅钩子/事件/动作的游戏线程回调）、`rm.guest_scan(pattern [, start [, size]])`；**P4**：`rm.guest_alloc(size)`/`rm.guest_free(addr)`（HLE 堆 arena 复用）、`rm.guest_exec(addr, a0..a7)`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）。
 - **指令级钩子**：`rm.hook_insn(addr, rm.BEFORE|rm.AFTER, priority, fn)` / `rm.insn_remove(h)` / `rm.insn_skip(call, new_pc)`；含 PC 的函数切解释器；有指令钩子时解释器 JIT 关闭（性能注意）；优先用入口/命名点。
-- **自定义 UI**：`rm.ui_panel(title, function() ... end)` / `rm.ui_remove(h)`；控件 `ui_text`、`ui_button`、`ui_checkbox`、`ui_slider`、`ui_input`、`ui_select`、`ui_table`、`ui_tree`/`ui_tree_end`；**P4 自绘/资源**：`asset_read`、`ui_texture`/`ui_texture_raw`/`ui_texture_destroy`、`ui_space/rect/line/text_at/image/image_at/progress/content_w/h`；面板存在时自动捕获 overlay 输入（不打开 Forge 窗口）；`rm.ui_panel(title, fn, {hud=true,x=,y=,w=,h=})` 为只读 HUD（不捕获输入、无标题栏、固定坐标）。
+- **自定义 UI**：`rm.ui_panel(title, function() ... end)` / `rm.ui_remove(h)`；控件 `ui_text`、`ui_button`、`ui_checkbox`、`ui_slider`、`ui_input`、`ui_select`、`ui_table`、`ui_tree`/`ui_tree_end`；**P4 自绘/资源**：`asset_read`、`ui_texture`/`ui_texture_raw`/`ui_texture_destroy`、`ui_space/rect/line/text_at/image/image_at/progress/content_w/h`；**自定义 UI 字体（2026-12-27）**：`ui_font(source[, size])`、`ui_font_raw(bytes[, size])`、`ui_font_use(handle)`（见 §3.6.1）；面板存在时自动捕获 overlay 输入（不打开 Forge 窗口）；`rm.ui_panel(title, fn, {hud=true,x=,y=,w=,h=})` 为只读 HUD（不捕获输入、无标题栏、固定坐标）。
 - **其它**：`rm.notify(title, text)`、`rm.log(level, msg)`、`rm.mod_loaded(id)`、`rm.mod_version(id)`、`rm.api_version()`；完整列表见 [`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)。
 
 ### 3. WASM（`kind=wasm`，Linux 桌面 Fast-JIT / Android interp）
@@ -139,7 +139,7 @@ game = 1.4.0
   arch = `x86_64`/`aarch64`；如 `native_windows_x86_64 = example.dll`、`native_android_aarch64 = libexample.so`）。精确匹配优先且与键顺序无关；
   未声明当前平台时才回退 `native = ...`；选中的入口缺失/非法/加载失败时模组直接失败，不会回退到其他库；`rmod_check` 检查所有声明的入口
   （同目录纯文件名、1–127 字节、文件存在）；旧宿主只识别 `native`。
-- 头文件 [`runtime/mod_native.h`](../runtime/mod_native.h)，导出 `rmod_init(const RmHostApi*)`、可选 `rmod_shutdown`；`RM_NATIVE_API_VERSION` 14（v6：`guest_alloc/guest_free/guest_exec`；v7：`asset_read/asset_free`、`ui_texture_*`、自绘 `ui_*`；v8：`romfs_read/romfs_exists`；v9：`input_*`、`keybind_*`、`net_*`、`ui_panel_add_ex`；v10：`save_*`、`data_*`；v11：`*_list_*` 枚举；v12：`input_sticks/touch`；v13：`save_tx_*`/`ui_page_add`；v14：`guest_call_fp`；v15：`hit_context`；v16：`shared_set/get/delete/exists`；v17：`RmHitInfo` 增 hp_confirmed/settled/positive/aggregate/pending_count/pending）（F1 六类 + locale、钩子/事件/指令钩子、调用控制、guest、补丁、UI 面板、`game_base`/`point_addr`/mod 查询）。
+- 头文件 [`runtime/mod_native.h`](../runtime/mod_native.h)，导出 `rmod_init(const RmHostApi*)`、可选 `rmod_shutdown`；**可选导出 `rm_native_ui_font_v1`**（`RmNativeUiFontV1`，自定义 UI 字体，见 §9）；`RM_NATIVE_API_VERSION` 14（v6：`guest_alloc/guest_free/guest_exec`；v7：`asset_read/asset_free`、`ui_texture_*`、自绘 `ui_*`；v8：`romfs_read/romfs_exists`；v9：`input_*`、`keybind_*`、`net_*`、`ui_panel_add_ex`；v10：`save_*`、`data_*`；v11：`*_list_*` 枚举；v12：`input_sticks/touch`；v13：`save_tx_*`/`ui_page_add`；v14：`guest_call_fp`；v15：`hit_context`；v16：`shared_set/get/delete/exists`；v17：`RmHitInfo` 增 hp_confirmed/settled/positive/aggregate/pending_count/pending）（F1 六类 + locale、钩子/事件/指令钩子、调用控制、guest、补丁、UI 面板、`game_base`/`point_addr`/mod 查询）。
 - 回调运行在游戏线程；native 崩溃归因 exit code 25；Lua 错误不会杀进程。
 
 ### 5. 错误、调试与打包
@@ -506,7 +506,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1340 checks、leak 1166/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1346 checks、leak 1172/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -954,6 +954,22 @@ mhgu.finalize()
 - 模型：已有模型用 `model_id`；新 ARC/模型用 overlay，至少核对 `swo<id>/ken<id>/saya<id>` 命名与 `model` 字段（M4 记录）。
 - 自定义 UI 贴图：`assets/*.png` 用 `rm.ui_texture`；不放到 `romfs/nativeNX`（避免与游戏资源混淆）。
 - 资源缺失/非法：声明期检查字段/形状；实际 TEX/归档加载失败在运行时记录错误并保持原版图标/模型（不崩溃）。
+
+#### 6.1 自定义 UI 字体（2026-12-27，run187）
+
+宿主 UI 字体已内置（程序旁/Android assets/OHOS rawfile）：`JetBrainsMapleMono-Regular.ttf`（主字体：拉丁、中文/日文、西里尔、Nerd 图标、符号）、`mhguxx-relink-cjk.otf`（韩文/翻译/符号回退）、`NotoEmoji-Regular.ttf`（单色 emoji；ImGui/stb_truetype 不支持彩色 emoji）。模组可把自己的字体用于 **Runtime Mods 自绘 UI**（`rm.ui_panel` / `rm.ui_page` / HUD 里的 `rm.ui_*`；宿主 F1 设置行仍用宿主字体）：
+
+- **Lua**：
+  - `rm.ui_font(source[, size_px]) -> handle | nil, err`：`source` 为内置字体 `@jetbrains` / `@cjk` / `@emoji`，或模组目录下字体路径（通常放 `assets/`，如 `"assets/fonts/my.ttf"`；相对模组目录、TTF/OTF、≤64 MiB）；`size_px` 6..128，省略/0 = 宿主 UI 字号（Forge `font_size`，默认 12）。返回本模组拥有的句柄 1..16。
+  - `rm.ui_font_raw(bytes[, size_px]) -> handle | nil, err`：从内存字节加载字体（如内嵌/`rm.asset_read` 读出的字体）。
+  - `rm.ui_font_use(handle)`：本模组后续 `rm.ui_*` / HUD 绘制使用该字体；`0` 恢复宿主默认；未知/他人的句柄报错。字体应在 `rmod_init`/顶层或 `host.frame` 回调加载，**不要在面板/HUD 的 draw 回调里加载**（ImGui 正在建帧；会报 `load fonts in rmod_init or host.frame...`）。
+  - 回退：自定义字体自身字形优先 → 内置 CJK 子集 → 内置单色 emoji → ImGui 默认拉丁字体；因此自定义字体缺中文/韩文/emoji 时通常不会变问号（四者都缺才缺）。句柄/字体进程内常驻、最多 16 个；模组关闭或重启后重新加载；`runtime_mods_shutdown` 清空归属。
+- **native**：可选导出 `rm_native_ui_font_v1`（`RmNativeUiFontV1`，`dlsym`/`GetProcAddress` 或 `rm_native_lookup(api, "rm_native_ui_font_v1")` 解析）：
+  - `load_asset(api, path, size_px, &handle)`（模组目录相对路径，通常 `assets/...`）、`load_builtin(api, "jetbrains"|"cjk"|"emoji", size_px, &handle)`、`load_memory(api, data, len, size_px, &handle)`；成功返回 0 并写 1..16；
+  - `use(api, handle)`：0 恢复宿主默认；成功 0/失败 -1（`api->last_error(api)` 取原因）。
+- **WASM**：`rm_ui_font(path, len, size)`、`rm_ui_font_builtin(name, len, size)`、`rm_ui_font_memory(ptr, len, size)` 返回句柄（0 = 失败）；`rm_ui_font_use(handle)` 返回 0/-1；声明见 `sdk/runtime-mod/wasm/rmod_wasm.h`。
+- 示例：`sdk/runtime-mod/examples/ui-font/`（加载 `@jetbrains` 22px / 14px + `@emoji` 26px，面板内切换并绘制中文/日文/韩文/俄文/emoji）。无头：`test_ui_font_api`（fake ops 验证 `ui_font`/`ui_font_raw`/`ui_font_use`、归属与面板字体绑定、native 导出）+ `wasm_p4_mod` 字体 import 探针。实机：run187 截图见 `evidence/p2/run187-mod-ui-font.png`。
+- 边界：ImGui 保持 16 位 `ImWchar`（Forge 插件 ABI 的 `ImFont`/`ImFontConfig` 布局依赖它）；`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射到 BMP PUA U+E000..U+EAFF，内置 `NotoEmoji-Regular.ttf` 提供对应 PUA 字形（`tools/remap_emoji_font.py`），因此 emoji 在宿主/RM/Forge 文本里都能显示且不破坏 Forge ABI；颜色 emoji（CBDT/CBLC）不支持；字体只支持 stb_truetype 能读的 TTF/CFF；Forge 插件继续用其 ImGui 字体 API（`AddFontFromFileTTF`/`AddFontFromMemoryTTF`）且 16 位 `ImWchar` ABI 不变（静态 GlyphRanges 数组保持兼容）；单个补充平面 emoji 可显示，ZWJ 组合序列按独立字形呈现（ImGui 不做字形整形）。
 
 ### 7. 兼容、安全与边界
 
@@ -1517,6 +1533,17 @@ See `RUNTIME-MODS-NATIVE-ABI-POLICY.md` for limits, lifetime, fallback and a min
   stay by visible index after another panel (for example a HUD) closes. Handles passed to the focused export are
   mod-facing handles (1-based), not visible indices.
 
+### `rm_native_ui_font_v1` (custom UI fonts, 2026-12-27)
+
+`typedef const RmNativeUiFontV1 *(*RmNativeUiFontV1Fn)(void);`
+
+Resolve with `rm_native_lookup(api, "rm_native_ui_font_v1")` or `dlsym`/`GetProcAddress`; verify `abi == 1` and `size >= sizeof(RmNativeUiFontV1)`.
+Loads a font for this mod's Runtime Mods custom UI (`rm.ui_*` panels/pages/HUD); handles 1..16 are owned by the calling mod, `use(api, 0)` resets to
+the host font. `load_asset` reads a path relative to the mod directory (usually `assets/...`, like `ui_texture_file`), `load_builtin` accepts `"jetbrains"`, `"cjk"` or `"emoji"`,
+`load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK subset, monochrome emoji and ImGui's Latin default.
+Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **45**
+(`rm_native_ui_font_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+
 ### `rm_native_forge_v1` (scoped Forge companions)
 
 `typedef const RmScopedForgeV1 *(*RmNativeForgeV1)(void);`
@@ -1638,7 +1665,7 @@ make leak-runtime-mod           # valgrind（RM_TEST_SKIP_WASM=1）：285 checks
 make bench-hooks-game           # 真实游戏 RM vs Forge 钩子基准
 python3 sdk/runtime-mod/rmod_audit.py repo/mods/* --json > audit.json
 ```
-- GitHub Actions：`.github/workflows/ci.yml`（ubuntu-24.04：clang/cmake/valgrind + `pip install cryptography` → `test-rmod-sdk` → 双后端 `test-runtime-mod` → `leak-runtime-mod`）。
+- GitHub Actions：`.github/workflows/ci.yml`（ubuntu-24.04：clang/cmake/valgrind + `pip install cryptography` → `test-rmod-sdk` → `test-settings-locale` → 双后端 `test-runtime-mod` → `leak-runtime-mod`）。
 - 每个发布 PR 跑：`rmod_check` + `rmod_audit` + `rmod_pack verify` + 实机 smoke；高风险 mod 要求双人 review + 作者说明。
 - 长跑：`docs/archive/RUNTIME-MODS-VS-FORGE.md`/`RUNTIME-MODS-STATUS.md` 记录 32s 8 mod + ForgeBench 同场（0 失败、无错误/冲突；RSS 增长与无 mod 基线对比见状态表；更长/valgrind 泄漏归因仍待做）。
 

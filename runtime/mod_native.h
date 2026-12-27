@@ -219,6 +219,22 @@ typedef int (*RmHudAddFn)(const RmHostApi *, const RmHudSpec *, int *handle);
 // Action row callback, also used by panels and pages.
 typedef void (*RmActionFn)(const RmHostApi *api, void *user);
 
+// Optional rm_native_ui_font_v1: load a custom font for this mod's Runtime Mods custom UI (rm.ui_* panels/pages/HUD,
+// drawn with ImGui). Resolve with dlsym(RTLD_DEFAULT, ...) / GetProcAddress(GetModuleHandleW(NULL), ...).
+// Handles belong to the calling mod; 0 selects the host default font. size_px <= 0 uses the host UI font size.
+// Fonts stay resident until process exit; load before drawing (rmod_init or a host.frame callback), not inside a panel.
+// A mod can load a font file from its assets (path is relative to the mod's assets/, like ui_texture_file), raw font
+// bytes from memory, or one of the bundled host fonts: "jetbrains" (JetBrains Maple Mono), "cjk", "emoji".
+typedef struct RmNativeUiFontV1 {
+    uint32_t size, abi;
+    int (*load_asset)(const struct RmHostApi *api, const char *asset_path, float size_px, int *out_handle);
+    int (*load_builtin)(const struct RmHostApi *api, const char *name, float size_px, int *out_handle);
+    int (*load_memory)(const struct RmHostApi *api, const void *data, uint32_t len, float size_px, int *out_handle);
+    int (*use)(const struct RmHostApi *api, int handle);  // 0 resets this mod to the host font
+} RmNativeUiFontV1;
+typedef const RmNativeUiFontV1 *(*RmNativeUiFontV1Fn)(void);
+RM_NATIVE_EXPORT const RmNativeUiFontV1 *rm_native_ui_font_v1(void);
+
 struct RmHostApi {
     uint32_t size;     // sizeof(RmHostApi) in this host; check it is at least what your build needs
     uint32_t version;  // RM_NATIVE_API_VERSION

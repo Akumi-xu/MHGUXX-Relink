@@ -173,6 +173,12 @@ RM_IMPORT("rm_asset_read") extern int rm_asset_read(const char *path, int pl, vo
 RM_IMPORT("rm_ui_texture_file") extern int rm_ui_texture_file(const char *path, int pl);
 RM_IMPORT("rm_ui_texture_raw") extern int rm_ui_texture_raw(const void *rgba, int len, int w, int h);
 RM_IMPORT("rm_ui_texture_destroy") extern void rm_ui_texture_destroy(int handle);
+// Custom fonts for this mod's rm_ui_* custom UI (panels/pages/HUD): load a font asset from assets/, the bundled host
+// fonts ("jetbrains" | "cjk" | "emoji"), or raw font bytes; use(handle) selects it for this mod's UI (0 = host font).
+RM_IMPORT("rm_ui_font") extern int rm_ui_font(const char *path, int pl, double size);
+RM_IMPORT("rm_ui_font_builtin") extern int rm_ui_font_builtin(const char *name, int nl, double size);
+RM_IMPORT("rm_ui_font_memory") extern int rm_ui_font_memory(const void *data, int len, double size);
+RM_IMPORT("rm_ui_font_use") extern int rm_ui_font_use(int handle);
 RM_IMPORT("rm_ui_space") extern void rm_ui_space(double h);
 RM_IMPORT("rm_ui_rect") extern void rm_ui_rect(double x, double y, double w, double h, unsigned int color);
 RM_IMPORT("rm_ui_line") extern void rm_ui_line(double x1, double y1, double x2, double y2, double thickness, unsigned int color);

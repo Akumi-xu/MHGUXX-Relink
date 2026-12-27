@@ -95,5 +95,8 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (!rm_save_tx_begin() || !rm_save_tx_delete(S("save_0/wasm-tx.txt")) || !rm_save_tx_commit()) return 35;
     if (rm_save_exists(S("save_0/wasm-tx.txt"))) return 36;
     if (rm_event_add(S("host.frame"), 0, S("on_frame")) < 1) return 19;
+    // custom UI font imports must be registered (headless host has no overlay: builtin load returns 0, use(0) succeeds)
+    if (rm_ui_font_use(0) != 0) return 44;
+    if (rm_ui_font_builtin(S("jetbrains"), 20.0) != 0) return 45;
     return 0;
 }

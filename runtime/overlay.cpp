@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
+#include <cstdarg>
 #include <cmath>
 #include <climits>
 #include <cstdio>
@@ -568,6 +569,8 @@ static void forge_style(ImGuiStyle &style) {  // Forge's own (source/forge/graph
 static ImFont *g_ui_font;
 static std::string g_ui_cjk;  // a mod's MHGU-CJK.ttf merged into g_ui_font ("": none)
 static bool g_ui_release;     // the release's mhguxx-relink-cjk.otf was merged into g_ui_font
+static bool g_ui_jetbrains;   // the bundled JetBrainsMapleMono-Regular.ttf is the main UI font
+static bool g_ui_emoji;       // the bundled NotoEmoji-Regular.ttf was merged into g_ui_font
 static bool g_han_tried;      // the system's Chinese glyphs were merged into g_ui_font, or no font for them was found
 static bool g_hangul_tried;   // the Korean glyphs were merged into g_ui_font, or no font for them was found
 static bool g_japanese_tried; // the Japanese glyphs were merged into g_ui_font, or no font for them was found
@@ -746,7 +749,8 @@ extern "C" void *overlay_font_copy(const void *data, size_t n, int font_no, cons
 // reads only files, not the APK's assets), and checked first (font_problem): ImGui stops the program on a font it
 // can't read (an assert, not an error), and some can't be: Android 13 and later have Noto Sans CJK as a variable font
 // (CFF2), which stb_truetype does not read, and a mod's MHGU-CJK.ttf (from_mod) may be anything.
-static bool font_merge(ImFont *into, const char *path, int font_no = 0, bool from_mod = false) {
+static bool font_merge_at(ImFont *into, const char *path, int font_no, bool from_mod, float size) {
+    if (size <= 0) size = g_font_size;
     size_t n = 0;
     void *file = font_file(path, &n);
     if (!file) return false;
@@ -761,8 +765,11 @@ static bool font_merge(ImFont *into, const char *path, int font_no = 0, bool fro
     cfg.MergeMode = true;
     cfg.DstFont = into;
     cfg.FontNo = font_no;
-    cfg.SizePixels = g_font_size;  // (the same size, so the menu's rows keep the height they have in English)
-    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(owned, (int)n, g_font_size, &cfg) != nullptr;
+    cfg.SizePixels = size;  // (the same size, so the menu's rows keep the height they have in English)
+    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(owned, (int)n, size, &cfg) != nullptr;
+}
+static bool font_merge(ImFont *into, const char *path, int font_no = 0, bool from_mod = false) {
+    return font_merge_at(into, path, font_no, from_mod, g_font_size);
 }
 
 struct FontFile {
@@ -1054,6 +1061,8 @@ static void ini_save_if_wanted(void) {  // (after the frame's Render)
     }
 }
 
+static void rm_ui_font_bind_overlay(void);
+
 // The context, ImGui's own font and Forge's style at 12 px: from the start (overlay_init_early), Forge's settings
 // once its config is read (overlay_init). (Under g_frame_lock: the loading screen may be drawing.)
 // cjk_font: a mod's Chinese font (NULL: none), merged into the menus' font ahead of the release's, which still gives
@@ -1083,7 +1092,17 @@ static bool context_init(const char *font_path, const char *cjk_font, float font
     ImFontConfig cfg;
     cfg.SizePixels = g_font_size;
     std::string mod = cjk_font ? cjk_font : "";
-    ImFont *font = font_path ? font_add(font_path, cfg) : nullptr;
+    // Bundled UI font first (the release ships JetBrainsMapleMono-Regular.ttf; CJK subset and monochrome emoji merge
+    // below). A Forge mod's Roboto-Medium.ttf and ImGui's own vector font stay as fallbacks for builds without it.
+    std::string bundled_ui = release_font("JetBrainsMapleMono-Regular.ttf");
+    bool bundled_used = false;
+    ImFont *font = nullptr;
+    if (!bundled_ui.empty()) {
+        font = font_add(bundled_ui.c_str(), cfg);
+        bundled_used = font != nullptr;
+        if (!font) LOG("[overlay] bundled UI font %s did not load; falling back\n", bundled_ui.c_str());
+    }
+    if (!font && font_path) font = font_add(font_path, cfg);
     if (font) io.FontDefault = font;
     // (ImGui's own; again when a mod's Chinese font comes after another was merged: the first source that has a glyph
     // is the one drawn, so the mod's goes into a font of its own, ahead of the release's)
@@ -1092,9 +1111,10 @@ static bool context_init(const char *font_path, const char *cjk_font, float font
     ImFont *ui = io.FontDefault ? io.FontDefault : io.Fonts->Fonts[0];
     if (ui != g_ui_font) {  // (a new font for the menus: the translations' glyphs merge into it again)
         g_ui_cjk.clear();
-        g_ui_release = g_han_tried = g_hangul_tried = g_japanese_tried = g_cyrillic_tried = false;
+        g_ui_release = g_ui_emoji = g_ui_jetbrains = g_han_tried = g_hangul_tried = g_japanese_tried = g_cyrillic_tried = false;
     }
     g_ui_font = ui;
+    g_ui_jetbrains = bundled_used;
     if (!mod.empty() && g_ui_cjk.empty()) {
         if (font_merge(ui, mod.c_str(), 0, true)) g_ui_cjk = mod;
         else LOG("[overlay] Chinese glyphs: %s did not load\n", mod.c_str());
@@ -1104,12 +1124,18 @@ static bool context_init(const char *font_path, const char *cjk_font, float font
         if (font_merge(ui, release.c_str())) g_ui_release = true;
         else LOG("[overlay] CJK glyphs: %s did not load\n", release.c_str());
     }
+    std::string emoji = g_ui_emoji ? std::string() : release_font("NotoEmoji-Regular.ttf");
+    if (!emoji.empty()) {
+        if (font_merge(ui, emoji.c_str())) g_ui_emoji = true;
+        else LOG("[overlay] emoji glyphs: %s did not load\n", emoji.c_str());
+    }
     ImGuiStyle style;
     ImGui::StyleColorsDark(&style);
     forge_style(style);
     style.FontSizeBase = g_font_size;
     ImGui::GetStyle() = g_base_style = style;
     g_scale = 0;  // (frame_setup scales it again)
+    rm_ui_font_bind_overlay();  // (mod custom UI fonts; handles are ImGui fonts in this overlay's atlas)
     return font != nullptr;
 }
 
@@ -1130,10 +1156,11 @@ void overlay_init(const char *font_path, const char *cjk_font, float font_size) 
     std::lock_guard<std::mutex> l(g_frame_lock);
     bool font = context_init(font_path, cjk_font, font_size);
     g_enabled = true;
-    LOG("[forge] ImGui %s overlay: %s opens the menu (font %s, %.0f px; mod's Chinese glyphs %s; CJK glyphs %s)\n",
+    LOG("[forge] ImGui %s overlay: %s opens the menu (font %s, %.0f px; mod's Chinese glyphs %s; CJK glyphs %s; emoji %s)\n",
         IMGUI_VERSION, config_live_forge_key() ? SDL_GetScancodeName((SDL_Scancode)config_live_forge_key()) : "(no key) the settings' Mods tab",
-        font ? font_path : "ImGui's", g_font_size,
-        g_ui_cjk.empty() ? "none" : g_ui_cjk.c_str(), g_ui_release ? "the release's" : "none");
+        g_ui_jetbrains ? "bundled JetBrains Maple Mono" : (font ? font_path : "ImGui's"), g_font_size,
+        g_ui_cjk.empty() ? "none" : g_ui_cjk.c_str(),
+        g_ui_release ? "bundled mhguxx-relink-cjk.otf" : "none", g_ui_emoji ? "bundled NotoEmoji-Regular.ttf" : "none");
 }
 
 // ------------------------------------------------------------------ notices (any thread -> game thread)
@@ -1743,6 +1770,100 @@ static void rm_ui_progress_draw(float x, float y, float w, float h, float frac, 
 static float rm_ui_content_w_draw(void) { return g_rm_content.x; }
 static float rm_ui_content_h_draw(void) { return g_rm_content.y; }
 
+// ---- RM custom UI fonts (rm.ui_font* / native rm_native_ui_font_v1 / WASM rm_ui_font*) -------------------------
+#define RM_FONT_MAX RM_UI_FONT_MAX
+struct RmFontSlot { ImFont *font; float size; int alive; };
+static RmFontSlot g_rm_fonts[RM_FONT_MAX];
+static char g_rm_font_err[240];
+static int g_rm_font_push_depth;
+static bool g_rm_in_panel_draw;  // (set around mod UI callbacks: a font cannot be added while a frame is being built)
+
+static void rm_font_fail(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(g_rm_font_err, sizeof g_rm_font_err, fmt, ap);
+    va_end(ap);
+    LOG("[rm] ui font: %s\n", g_rm_font_err);
+}
+static int rm_ui_font_add_data(const void *data, uint32_t len, float size_px) {
+    g_rm_font_err[0] = 0;
+    if (!ImGui::GetCurrentContext()) { rm_font_fail("overlay is not initialized"); return 0; }
+    if (g_rm_in_panel_draw) { rm_font_fail("load fonts in rmod_init or host.frame, not inside a panel/HUD draw"); return 0; }
+    if (!data || len < 128 || len > FONT_MAX) { rm_font_fail("font data must be 128 B .. 64 MiB"); return 0; }
+    float size = size_px > 0 ? size_px : g_font_size;
+    if (size < 6 || size > 128) { rm_font_fail("font size must be 6..128 px (got %.1f)", (double)size); return 0; }
+    const char *why = font_problem((const unsigned char *)data, len, 0, true);
+    if (why) { rm_font_fail("not a font ImGui can read: %s", why); return 0; }
+    int slot = -1;
+    for (int i = 0; i < RM_FONT_MAX; i++) if (!g_rm_fonts[i].alive) { slot = i; break; }
+    if (slot < 0) { rm_font_fail("no free font slot (at most %d custom fonts)", RM_FONT_MAX); return 0; }
+    void *owned = font_for_imgui(data, len);
+    if (!owned) { rm_font_fail("out of memory"); return 0; }
+    ImFontConfig cfg;
+    cfg.SizePixels = size;
+    ImFont *f = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(owned, (int)len, size, &cfg);
+    if (!f) { rm_font_fail("ImGui rejected the font"); return 0; }
+    // Missing glyphs fall back to the bundled CJK subset (Korean etc.), the bundled monochrome emoji and ImGui's
+    // default Latin vector font; the custom font's own glyphs come first.
+    std::string cjk = release_font("mhguxx-relink-cjk.otf");
+    if (!cjk.empty()) font_merge_at(f, cjk.c_str(), 0, false, size);
+    std::string emoji = release_font("NotoEmoji-Regular.ttf");
+    if (!emoji.empty()) font_merge_at(f, emoji.c_str(), 0, false, size);
+    ImFontConfig def;
+    def.MergeMode = true;
+    def.DstFont = f;
+    def.SizePixels = size;
+    ImGui::GetIO().Fonts->AddFontDefault(&def);
+    g_rm_fonts[slot] = {f, size, 1};
+    LOG("[rm] ui font #%d loaded (%u bytes, %.0f px; fallbacks CJK %s, emoji %s)\n", slot + 1, len, (double)size,
+        cjk.empty() ? "none" : "bundled", emoji.empty() ? "none" : "bundled");
+    return slot + 1;
+}
+static int rm_ui_font_add(const void *data, uint32_t len, float size_px) {
+    return rm_ui_font_add_data(data, len, size_px);
+}
+static int rm_ui_font_add_builtin(const char *name, float size_px) {
+    g_rm_font_err[0] = 0;
+    if (!name || !*name) { rm_font_fail("builtin font name required (jetbrains, cjk, emoji)"); return 0; }
+    const char *base = name;
+    while (*base == '@') base++;
+    char low[32];
+    size_t i = 0;
+    for (; base[i] && i + 1 < sizeof low; i++) low[i] = (char)tolower((unsigned char)base[i]);
+    low[i] = 0;
+    const char *file = NULL;
+    if (!strcmp(low, "jetbrains") || !strcmp(low, "ui") || !strcmp(low, "default")) file = "JetBrainsMapleMono-Regular.ttf";
+    else if (!strcmp(low, "cjk")) file = "mhguxx-relink-cjk.otf";
+    else if (!strcmp(low, "emoji")) file = "NotoEmoji-Regular.ttf";
+    else { rm_font_fail("unknown bundled font '%s' (use jetbrains, cjk or emoji)", name); return 0; }
+    std::string path = release_font(file);
+    if (path.empty()) { rm_font_fail("bundled font %s is not installed beside the program/assets", file); return 0; }
+    size_t n = 0;
+    void *bytes = font_file(path.c_str(), &n);
+    if (!bytes) { rm_font_fail("cannot read bundled font %s", path.c_str()); return 0; }
+    int h = rm_ui_font_add_data(bytes, (uint32_t)n, size_px);
+    SDL_free(bytes);
+    return h;
+}
+static int rm_ui_font_push(int handle) {
+    if (handle < 1 || handle > RM_FONT_MAX) return 0;
+    RmFontSlot *s = &g_rm_fonts[handle - 1];
+    if (!s->alive || !s->font) return 0;
+    ImGui::PushFont(s->font, s->size);
+    g_rm_font_push_depth++;
+    return 1;
+}
+static void rm_ui_font_pop(void) {
+    if (g_rm_font_push_depth > 0) {
+        ImGui::PopFont();
+        g_rm_font_push_depth--;
+    }
+}
+static const char *rm_ui_font_last_error(void) { return g_rm_font_err; }
+static const RmUiFontOps g_rm_font_ops = {rm_ui_font_add, rm_ui_font_add_builtin, rm_ui_font_push, rm_ui_font_pop,
+                                          rm_ui_font_last_error};
+static void rm_ui_font_bind_overlay(void) { rm_ui_font_bind(&g_rm_font_ops); }
+
 static void rm_ui_text_draw(const char *s) { ImGui::TextUnformatted(s ? s : ""); }
 static int rm_ui_button_draw(const char *l) { return ImGui::Button(l ? l : "") ? 1 : 0; }
 static int rm_ui_checkbox_draw(const char *l, int v) {
@@ -2027,7 +2148,13 @@ void overlay_frame(void *cpu) {
         const RmHudFrame hud = {sizeof(RmHudFrame), RM_HUD_VERSION, (float)w, (float)h, g_open ? 1 : 0,
                                 hud_image, hud_rect, hud_circle, hud_triangle, hud_text, hud_measure};
         for (int i = 0; i < rm_ui_panels; i++) {
-            if (runtime_mods_ui_draw_hud(i, &hud)) continue;
+            const int panel_font = runtime_mods_ui_panel_font(i);
+            int pushed = rm_ui_font_push(panel_font);
+            g_rm_in_panel_draw = true;
+            const int is_hud = runtime_mods_ui_draw_hud(i, &hud);
+            g_rm_in_panel_draw = false;
+            if (pushed) rm_ui_font_pop();
+            if (is_hud) continue;
             const char *title = runtime_mods_ui_panel_title(i);
             if (!title) continue;
             bool keep = true;
@@ -2069,7 +2196,11 @@ void overlay_frame(void *cpu) {
                      ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) keep = false;
                 g_rm_origin = ImGui::GetCursorScreenPos();
                 g_rm_content = ImGui::GetContentRegionAvail();
+                int fp = rm_ui_font_push(panel_font);
+                g_rm_in_panel_draw = true;
                 runtime_mods_ui_panel_draw(i);
+                g_rm_in_panel_draw = false;
+                if (fp) rm_ui_font_pop();
             }
             ImGui::End();
             if (!keep) runtime_mods_ui_panel_close(i);

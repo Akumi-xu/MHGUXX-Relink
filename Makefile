@@ -509,7 +509,7 @@ test-rmod-sdk:
 	python3 tests/test_rmod_audit.py
 	python3 tests/test_rmod_list.py
 	python3 tests/test_hit_settle_csv.py
-	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
+	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/ui-font sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
 
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
 .PHONY: ci
@@ -521,6 +521,7 @@ ci:
 	$(MAKE) test-rmod-sdk
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
+	$(MAKE) test-settings-locale
 
 .PHONY: test-layering
 test-layering:
@@ -930,22 +931,36 @@ $(B)/pipelines.list: extras/pipelines.list
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-# The glyphs ImGui's font has not (the host menu's Chinese and Korean translations, kana, arrows and shapes), which
-# the overlay loads from beside the program (runtime/overlay.cpp): a subset of Noto Sans CJK SC
-# (tools/subset_cjk_font.py), SIL Open Font License 1.1 (THIRD_PARTY_NOTICES). Android has it in the APK's assets
-# (android/apk.mk): its own Noto Sans CJK is a variable font from Android 13 on, which ImGui can't read.
-CJK_FONTS := mhguxx-relink-cjk.otf
+# Fonts beside the program (runtime/overlay.cpp; Android/OHOS assets): the built-in host UI font
+# JetBrainsMapleMono-Regular.ttf, the CJK/symbol subset mhguxx-relink-cjk.otf (Korean, translations, symbols) and
+# NotoEmoji-Regular.ttf (monochrome emoji for stb_truetype). Licenses: extras/fonts/LICENSE-*.txt and
+# THIRD_PARTY_NOTICES. Android has them in the APK's assets (android/apk.mk).
+BUNDLED_FONTS := mhguxx-relink-cjk.otf JetBrainsMapleMono-Regular.ttf NotoEmoji-Regular.ttf
+BUNDLED_FONT_SRC := extras/mhguxx-relink-cjk.otf extras/fonts/JetBrainsMapleMono-Regular.ttf extras/fonts/NotoEmoji-Regular.ttf
 $(B)/mhguxx-relink-%.otf: extras/mhguxx-relink-%.otf
 	@mkdir -p $(dir $@)
 	cp $< $@
-cjkfont: $(addprefix $(B)/,$(CJK_FONTS))
+$(B)/JetBrainsMapleMono-Regular.ttf: extras/fonts/JetBrainsMapleMono-Regular.ttf
+	@mkdir -p $(dir $@)
+	cp $< $@
+$(B)/NotoEmoji-Regular.ttf: extras/fonts/NotoEmoji-Regular.ttf
+	@mkdir -p $(dir $@)
+	cp $< $@
+cjkfont: $(addprefix $(B)/,$(BUNDLED_FONTS))
 
 LICENSE_TXT = $(B)/licenses/LICENSE.txt $(B)/licenses/THIRD_PARTY_NOTICES.txt $(if $(AV_DEPS),$(B)/licenses/FFmpeg.txt) \
               $(if $(SDL_DEPS),$(B)/licenses/SDL3.txt) $(if $(SHADERC_DEPS),$(B)/licenses/shaderc.txt) \
               $(if $(ZSTD_DEPS),$(B)/licenses/zstd.txt) \
+              $(B)/licenses/OFL-JetBrainsMapleMono.txt $(B)/licenses/OFL-NotoEmoji.txt \
               $(B)/licenses/AppIcon-GPL-3.0-only.txt $(B)/licenses/AppIcon-source.svg
 licenses: $(LICENSE_TXT)
 $(B)/licenses/%.txt: %
+	@mkdir -p $(dir $@)
+	cp $< $@
+$(B)/licenses/OFL-JetBrainsMapleMono.txt: extras/fonts/LICENSE-JetBrainsMapleMono.txt
+	@mkdir -p $(dir $@)
+	cp $< $@
+$(B)/licenses/OFL-NotoEmoji.txt: extras/fonts/LICENSE-NotoEmoji.txt
 	@mkdir -p $(dir $@)
 	cp $< $@
 $(B)/licenses/AppIcon-GPL-3.0-only.txt: extras/icon/LICENSE
@@ -1061,7 +1076,7 @@ endif
 # Exercise real ImGui navigation without a game dump or graphics device.
 .PHONY: test-settings-panel
 # The headless test stubs the runtime, including its save service (and does not compile the Windows cloud panel in).
-$(O)/settings-test/panel.o: runtime/settings_panel.cpp runtime/settings_panel.h runtime/settings_locale.h $(O)/version.id $(LIB_STAMPS)
+$(O)/settings-test/panel.o: runtime/settings_panel.cpp runtime/settings_panel.h runtime/settings_locale.h $(IMGUI)/imgui/imconfig.h $(O)/version.id $(LIB_STAMPS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) -DMHGU_VERSION='"$(VERSION)"' -Iruntime -c $< -o $@
 test-settings-panel: $(O)/settings-test/panel.o $(O)/rt/binding_view.o $(O)/rt/actions.o $(O)/rt/modorder.o $(O)/rt/arcmerge.o $(O)/rt/config.o $(O)/rt/config_store.o $(O)/rt/log.o $(O)/rt/touch.o $(O)/rt/touch_combo.o $(O)/rt/runtime_mod_ui.o $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/imgui/imgui/imgui_tables.o $(O)/imgui/imgui/imgui_widgets.o $(LIB_STAMPS)
@@ -1080,6 +1095,7 @@ preview-bindings: $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/im
 .PHONY: test-settings-locale
 test-settings-locale:
 	$(PY) tests/test_settings_locale.py
+	$(PY) tests/test_bundled_fonts.py
 
 # Cloud-save naming contract: unified Relink_ upload prefix across Android/OHOS/Windows/Linux, and readers that list
 # XTH's OHOS_/Android_/PC_ archives and unprefixed .zip files. No device, network or Rust needed.

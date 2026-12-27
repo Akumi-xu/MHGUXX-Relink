@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（PR #40/#41 后；0.27.0-preview 之后）：`make ci` **1340 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 18** + test-layering + native-abi v17；`make leak-runtime-mod` **1166/0**；`make test-gu-content`/`test-settings-panel`/`test-settings-locale` 通过；宿主导出 **44 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183）。
+> 当前 master 基线（run187 后；0.27.0-preview 之后）：`make ci` **1346 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 18** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1172/0**（正常 1346/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **45 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -23,6 +23,17 @@
 - 标杆 parity：用 RM 重写 2–3 个热门 Forge 插件（任务标记、外观联动、装备 UI），记录功能/帧耗/行数对照（不得提交外部插件源码/资源）。
 - 共享状态 Forge 侧写入适配器（`rm.shared_*` / `forge_snapshot.lua` 已有 RM 侧，Forge 侧仍外部）。
 - 上游 PR #613（126→510 插件/regions 2048）未合并；若合并需更新 `FORGE-COEXISTENCE.md` 上限与测试。
+
+## 内置字体与模组自定义 UI 字体（run187，0.27 之后）
+
+**已做**：宿主/启动器内置 `JetBrainsMapleMono-Regular.ttf`（主字体）+ `mhguxx-relink-cjk.otf`（韩文/回退）+ `NotoEmoji-Regular.ttf`（单色 emoji；16 位 ImWchar + BMP PUA 映射，Forge ABI 不变）；Linux/Windows/Android/OHOS 打包接线与 OFL 许可；RM 自定义 UI 字体：Lua `rm.ui_font/ui_font_raw/ui_font_use`、native 可选导出 `rm_native_ui_font_v1`、WASM `rm_ui_font*/rm_ui_font_use`；示例 `examples/ui-font`；run187 实机（Linux）验证中文/日文/韩文/俄文 + 单色 emoji；文档/证据见 `evidence/p2/run187-fonts-and-mod-ui-fonts.txt`。Forge 插件字体 API 不变（16 位 ImWchar 静态范围保持兼容）。
+
+**仍缺（欢迎 PR/验证）**：
+- **Android APK / OHOS HAP / Windows 实机**加载内置字体与 emoji 未验证（本次仅 Linux 实机；打包接线已改：`android/apk.mk`、`ohos/.../Index.ets` + rawfile、`tools/dist.py`、Windows workflow `build/.`）。
+- 颜色 emoji 不支持（ImGui/stb_truetype 不渲染 CBDT/CBLC）；ZWJ/肤色/旗帜等组合序列按独立字形显示；`U+1F000..U+1FAFF` 之外的补充平面字符未映射。
+- 系统字体回退仍保留给内置字体覆盖不到的字形（CJK 生僻字、阿拉伯/泰文/希伯来等）；如需全内置需再评估体积（18 MB JetBrains 已使包体 +~19 MB）。
+- 自定义字体仅作用于 RM `rm.ui_*` 面板/整页/HUD；宿主 F1 设置行/模组设置、Forge 插件 UI 仍用各自字体；模组字体热重载/卸载未实现（进程内常驻，句柄上限 16）。
+- 真实 Forge 插件在 16 位 ABI 下的字体/emoji 文本回归未跑（仅与本仓库 Forge 窄桥夹具/static asserts 验证 ABI 未变）；模组设置行/F1 面板若需自定义字体是后续需求。
 
 ## 0. 怎么帮忙（PR 约定）
 

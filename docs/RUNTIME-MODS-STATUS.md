@@ -6,11 +6,12 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-27，PR #40/#41 后）
+## 当前状态快照（2026-12-27，run187 后）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **18** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1340 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **1166/0**；
-  `tools/check_host_symbols.py` **44 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**1346 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1172/0**（正常 1346/0）；
+  `tools/check_host_symbols.py` **45 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
+- **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
   （WAMR Fast-JIT/AOT/interp）与 native v17 能力对齐；`MHGU_CONTROL`/`MHGU_INPUT` 注入的 Pad 按键并入 RM input snapshot（run148）。
@@ -751,3 +752,18 @@
   - 默认无内容声明 `ports` 时行为保持原版；feature-gated 控制器默认不编译。
 - 本地验证（Linux，PR #41 树 + merge）：`make -j8` OK（Rust `relink-gu` 1m16s + 链接）；`make ci` **1340 checks** 双后端 + audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + **test_mhgu_ports 18** + layering/native-abi；`make leak-runtime-mod` **1166/0**（valgrind 0/0）；`make test-gu-content` OK（376/376/381 hooks 等）；`test-settings-panel`/`test-settings-locale` OK；真实游戏 run186：无 mod 城镇、60fps、`Runtime Mods 0/0`、无 error（`evidence/p2/run186-pr41-smoke.*`）。
 - 边界：PR 作者注明可选游戏数据回放、生成绑定后的控制器构建、完整实机行为未验证；run186 仅无 mod 城镇冒烟；可选 ports/转换产物/伤害数字 HUD 的真机逐项验证、生成绑定/features 重编译、旧内容与新 ports 混用矩阵仍待（见 `P2-HELP-WANTED.md`）。
+
+## 内置字体与模组自定义 UI 字体（run187，2026-12-27）
+
+- **需求**：用户要求启动器/宿主内置字体（不再依赖外部/系统字体导致缺字问号；用 JetBrains Maple Mono + emoji 字体），并补模组加载自定义字体（模组画 UI 用）。
+- **实现**：
+  - `extras/fonts/JetBrainsMapleMono-Regular.ttf`（18 MB，OFL；Fusion-JetBrainsMapleMono；主 UI 字体：拉丁/中文/日文/西里尔/Nerd 图标/符号）、`extras/fonts/NotoEmoji-Regular.ttf`（887 KB，OFL；Noto Emoji 修改版：单色 emoji + BMP PUA 别名，`tools/remap_emoji_font.py`）、保留 `extras/mhguxx-relink-cjk.otf`（韩文/回退）；`THIRD_PARTY_NOTICES`/`extras/fonts/README.md` 记录许可/修改/哈希。
+  - `runtime/overlay.cpp`：主字体优先内置 JetBrains（缺才退回 Forge 模组字体/ImGui 默认）；合并顺序 Forge CJK → 内置 CJK → Noto Emoji → 逐语言系统回退（仅探测缺字时）；`overlay_init_early` 同样先用内置字体；日志打印 bundled 字体/CJK/emoji。
+  - Emoji 与 Forge ABI：ImGui 保持 16 位 `ImWchar`（`forge_imgui_thunks.inc` static asserts 全部通过）；`third_party/cimgui/imgui/imgui.cpp` 的 `ImTextCharFromUtf8` 局部补丁把 U+1F000..U+1FAFF 映射到 BMP PUA U+E000..U+EAFF；`NotoEmoji-Regular.ttf` cmap 加同批 PUA 别名（字形/名称/许可不变）。颜色 emoji（CBDT/CBLC）不支持；ZWJ 序列不整形。
+  - 打包：`Makefile`（`BUNDLED_FONTS`/`BUNDLED_FONT_SRC`/`cjkfont`/`licenses/OFL-*.txt`）、`tools/dist.py`、`android/apk.mk`（assets）、OHOS `Index.ets`（rawfile → MHGU_HOME 全部拷贝；rawfile 带三字体）、Windows workflow 随 `build/.` 打包。
+  - 模组自定义 UI 字体：`runtime_mod.h` `RmUiFontOps`/`rm_ui_font_bind`/`RM_UI_FONT_MAX 16`；`runtime_mod.c` 归属/加载（`rm_host_ui_font_load_file` 直接读模组目录相对路径 ≤64 MiB，不受 `asset_read` 8 MiB 限制）、`rm_host_ui_font_load_mem/load_builtin/use`、`rm_native_ui_font_v1` 可选导出（`RmNativeUiFontV1`: `load_asset/load_builtin/load_memory/use`）；`overlay.cpp` 16 槽位 ImGui 字体（`font_merge_at` 合并 CJK+emoji+ImGui 默认拉丁回退；`PushFont(font,size)`）；`runtime_mods_ui_panel_font` + 面板/HUD 回调前后 push/pop；帧内 draw 回调加载被拒绝。Lua `ui_font`/`ui_font_raw`/`ui_font_use`；WASM `rm_ui_font`/`rm_ui_font_builtin`/`rm_ui_font_memory`/`rm_ui_font_use`；`rmod_check.py` KNOWN_API；`examples/ui-font`；`docs/RUNTIME-MODS-API.md` §3.6.1 + §9；导出 44→**45**。
+  - 测试：`tests/test_bundled_fonts.py`（6 tests：哈希/源/许可/覆盖/打包/API 接线，`make ci` 的 `test-settings-locale` 运行）；`tests/test_runtime_mod.c::test_ui_font_api`（fake ops + Lua fixture：`@jetbrains` 20px→#3、200B raw 14px→#4、坏内置/他人句柄拒绝、`ui_font_use` 绑定面板字体、native 导出版本/空 API 错误；+6 checks → 1346）；`tests/wasm_p4_mod.c` 调 `rm_ui_font_use(0)`/`rm_ui_font_builtin("jetbrains")` 验证 WASM import 注册（headless 返回 0）；`rmod_check ui-font` 0/0；`test_rmod_check` 的 bindings/host 校验通过。
+- **本地验证**（Linux x86_64，工作树基于 `22b70dc2`）：
+  - `make -j8` OK；`make ci`：**1346 checks** 双后端 + audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 18 + settings-locale（2+6）全绿；`make leak-runtime-mod`：**1346/0**（正常）/ **1172/0**（skip WASM；valgrind 0/0）；`test-gu-content`、`test-settings-panel` OK。
+  - 真实游戏 run187（保存副本，`MHGU_QUICKHUNT=town`，60 fps）：日志 `font bundled JetBrains Maple Mono, 12 px; ... CJK glyphs bundled mhguxx-relink-cjk.otf; emoji bundled NotoEmoji-Regular.ttf`；`ui-font` 示例 `ui font #3/#4/#5`、`font-asset` 本地模组 `ui font #1/#2`（资产 `assets/emoji.ttf` + `asset_read`+`ui_font_raw`）；`Runtime Mods: 2 loaded, 0 failed`；无 `[rm] ui font:` 错误/FATAL/error。截图 `evidence/p2/run187-mod-ui-font.png`（22px JetBrains：中文/日文/韩文/俄文 + 😀👍✨❤⭐🚀🎮 单色 emoji；14px 正文字体）、`run187-bundled-host-ui.png`（F1 宿主 ImGui 面板中文用内置 JetBrains）；日志 `run187-mod-ui-font.log.txt` / `run187-bundled-host-ui.log.txt`；说明 `run187-fonts-and-mod-ui-fonts.txt`。
+- **边界**：Android/OHOS/Windows 实机未跑（仅打包接线；Windows workflow 未触发）；颜色 emoji 不支持；ZWJ 组合序列不整形；U+1F000..U+1FAFF 之外补充平面字符未映射；CJK 生僻字/其他脚本仍可回退系统字体；模组字体仅 RM 自绘 UI（F1 设置行/Forge 插件 UI 用各自字体）、进程内常驻/最多 16、不可热卸载；Forge 插件字体/emoji 文本真实回归未跑（ABI static asserts 通过）。详见 `evidence/p2/run187-fonts-and-mod-ui-fonts.txt`。

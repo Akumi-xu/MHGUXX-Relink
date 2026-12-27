@@ -36,7 +36,7 @@ APK_VERSION_CODE := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 BAT         := $(if $(wildcard $(BUILD_TOOLS)/d8.bat),.bat)
 SDK_ENV     := JAVA_HOME="$(call win_path,$(JDK))" PATH="$(JDK)/bin:$$PATH"
 APK_DEPS     = cloud/licenses/Android-dependencies.txt $(if $(filter arm64-v8a,$(ABI)),$(B)/hooks/libmain_hook.so) android/AndroidManifest.xml $(APP_RES) $(APK_O)/classes.dex $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(SDL_DEPS) \
-               android/apk.py extras/pipelines.list $(addprefix extras/,$(CJK_FONTS)) $(LICENSE_TXT) $(BONUS) \
+               android/apk.py extras/pipelines.list $(BUNDLED_FONT_SRC) $(LICENSE_TXT) $(BONUS) \
                $(wildcard extras/touch-icons/*/*) extras/touch-icons/LICENSE extras/touch-icons/README.md \
                $(wildcard extras/icon/*)
 DEBUG_SIGN   = --ks "$(call win_path,$(DEBUG_KEY))" --ks-pass pass:android --key-pass pass:android
@@ -50,7 +50,7 @@ DIST_APK     = $(DIST)/Android-MHGUXX-Relink.$(VERSION).apk
 define pack_apk
 @mkdir -p $(B)/lib/$(ABI) $(APK_O) $(dir $(1))
 cp $(SDL_DEPS) $(B)/lib/$(ABI)/
-rm -rf $(APK_O)/assets && mkdir -p $(APK_O)/assets/bonus $(APK_O)/assets/hooks && cp extras/pipelines.list $(addprefix extras/,$(CJK_FONTS)) \
+rm -rf $(APK_O)/assets && mkdir -p $(APK_O)/assets/bonus $(APK_O)/assets/hooks && cp extras/pipelines.list $(BUNDLED_FONT_SRC) \
     $(APK_O)/assets/ && for f in $(B)/hooks/*.so; do [ ! -e "$$f" ] || cp "$$f" $(APK_O)/assets/hooks/ || exit 1; done && cp -r $(B)/licenses $(APK_O)/assets/ && cp -r extras/touch-icons $(APK_O)/assets/ && cp -r extras/icon $(APK_O)/assets/ $(if $(BONUS),&& cp "$(BONUS)" $(APK_O)/assets/bonus/system)
 cp cloud/licenses/Android-dependencies.txt $(APK_O)/assets/licenses/MHGUCloud-ThirdParty.txt
 "$(BUILD_TOOLS)/aapt2" compile --dir android/res -o $(APK_O)/res.zip
