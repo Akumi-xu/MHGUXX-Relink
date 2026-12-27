@@ -13,6 +13,7 @@ const CONTROL_TRAVEL: u32 = 1 << 7;
 const CONTROL_DROP: u32 = 1 << 8;
 const CONTROL_SHAKE: u32 = 1 << 9;
 const CONTROL_GRIP: u32 = 1 << 10;
+const CONTROL_GRIP_TUMBLE: u32 = 1 << 14;
 
 const HUNTER_ACTIVE: u32 = 1 << 0;
 const HUNTER_AIRBORNE: u32 = 1 << 1;
@@ -324,10 +325,13 @@ impl Controller {
             && v.hunter_action >> 16 == 64
         {
             s.grip = 260.;
+            // A fall (33) may continue a confirmed tumble, never initiate one.
+            s.grip_tumble = matches!(v.hunter_action as u16, 25 | 26);
         }
         s.last_hunter_hp = v.hunter_hp;
         if s.grip > 0. {
             s.grip -= f.delta;
+            s.grip_tumble &= matches!(v.hunter_action as u16, 25 | 26 | 33);
             if moved || reaction || dead || v.hunter_hp == 0 || v.hunter_action >> 16 != 64 {
                 s.grip = 0.;
             } else if c.flags & CONTROL_GRIP != 0
@@ -335,7 +339,11 @@ impl Controller {
                 && v.joint_mask & (1 << c.drop_watch) != 0
             {
                 let point = v.joint[c.drop_watch as usize];
-                let guided = ctx.guide_prone_hunter(point, f.delta);
+                let guided = ctx.guide_knocked_down_hunter(
+                    point,
+                    f.delta,
+                    s.grip_tumble && c.flags & CONTROL_GRIP_TUMBLE != 0,
+                );
                 if self.trace && (entry || s.grip >= 258.) {
                     info!(
                         "monster grip={} remaining={} hand={}",
@@ -369,10 +377,13 @@ impl Controller {
             s.frame.max_hp = c.spawn_hp;
         }
         exchange.apply(ctx, self.detachable_tail);
+        if !dead && let Some(active) = s.actions.as_ref().filter(|a| a.updated) {
+            active.apply_adjustments(ctx, s.trap_entry);
+        }
         if c.flags & CONTROL_RAGE != 0
             && let Some(p) = &self.encounter
         {
-            ctx.set_contact_rates(p.attack, p.defense);
+            p.apply_rates(ctx);
         }
 
         (next, continued)

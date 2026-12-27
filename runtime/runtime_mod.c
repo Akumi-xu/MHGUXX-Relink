@@ -3910,6 +3910,12 @@ static bool monster_vector(const float *values, int n, float min, float max) {
 
 static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterActionV1 *cmd) {
     const uint32_t kind = cmd->kind, slot = cmd->slot;
+    if (kind == RM_ACTION_TRAP_BONUS)
+        return slot == 0 && cmd->data.part.value > 0 && cmd->data.part.value <= 7200;
+    if (kind == RM_ACTION_HIT_ZONE)
+        return slot < 8 && cmd->data.part.value < 8;
+    if (kind == RM_ACTION_BREAK_HP)
+        return slot < 8 && cmd->data.part.value > 0 && cmd->data.part.value <= INT16_MAX;
     if (kind == RM_ACTION_BONE)
         return slot < 255 && monster_vector(cmd->data.bone.offset, 3, -4096, 4096) &&
                monster_vector(cmd->data.bone.rotation, 3, -64, 64) &&

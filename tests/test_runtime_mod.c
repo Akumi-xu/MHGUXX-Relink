@@ -3433,7 +3433,7 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     batch.slots[3] = (RmMonsterActionStateV1){.instance = 7, .status = RM_ACTION_ACTIVE, .remaining = 29};
     v.base.flags = RM_MONSTER_TARGET;
     RmMonsterTerrain terrain = {test_terrain, &v.base.area};
-    CHECK(rm_monster_actions(owner, &v, &out, &obs, &batch, &terrain) == 126 && batch.count == 4);
+    CHECK(rm_monster_actions(owner, &v, &out, &obs, &batch, &terrain) == 126 && batch.count == 7);
     CHECK(batch.commands[0].kind == RM_ACTION_LAUNCH && batch.commands[0].data.attack.velocity[2] == 40);
     CHECK(batch.commands[0].data.attack.flags == ((5u << 8) | (9u << 16)));
     CHECK(batch.commands[1].kind == RM_ACTION_CANCEL && batch.commands[1].slot == 3);
@@ -3441,6 +3441,9 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     CHECK(batch.commands[3].kind == RM_ACTION_MATERIAL && batch.commands[3].data.material.color[1] == .5f);
     CHECK(batch.commands[3].data.material.flags == (RM_MATERIAL_COLOR | RM_MATERIAL_BASE_MAP) &&
           batch.commands[3].data.material.source == 5);
+    CHECK(batch.commands[4].kind == RM_ACTION_HIT_ZONE && batch.commands[4].data.part.value == 7);
+    CHECK(batch.commands[5].kind == RM_ACTION_BREAK_HP && batch.commands[5].data.part.value == 32767);
+    CHECK(batch.commands[6].kind == RM_ACTION_TRAP_BONUS && batch.commands[6].data.part.value == 300);
 }
 
 static void test_script_monsters(void) {

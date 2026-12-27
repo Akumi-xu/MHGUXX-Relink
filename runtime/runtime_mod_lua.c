@@ -1563,7 +1563,11 @@ static int l_monster_action_v1(lua_State *L) {
     RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .slot = value_u32(L, -1)};
     lua_pop(L, 1);
     a.kind = UINT_FIELD(1, kind);
-    if (a.kind == RM_ACTION_BONE) {
+    if (a.kind == RM_ACTION_HIT_ZONE || a.kind == RM_ACTION_BREAK_HP || a.kind == RM_ACTION_TRAP_BONUS) {
+        lua_getfield(L, 1, "value");
+        a.data.part.value = value_u32(L, -1);
+        lua_pop(L, 1);
+    } else if (a.kind == RM_ACTION_BONE) {
         for (int i = 0; i < 3; i++) a.data.bone.scale[i] = 1;
         float_array(L, 1, "offset", a.data.bone.offset, 3);
         float_array(L, 1, "rotation", a.data.bone.rotation, 3);
@@ -2128,6 +2132,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(CUE_NONE); CONSTANT(CUE_CROSSED); CONSTANT(CUE_TAIL);
     CONSTANT(ACTION_LAUNCH); CONSTANT(ACTION_ATTACK); CONSTANT(ACTION_RESHAPE);
     CONSTANT(ACTION_CANCEL); CONSTANT(ACTION_BONE); CONSTANT(ACTION_MATERIAL);
+    CONSTANT(ACTION_HIT_ZONE); CONSTANT(ACTION_BREAK_HP); CONSTANT(ACTION_TRAP_BONUS);
     CONSTANT(ACTION_SLOTS); CONSTANT(ACTION_LIMIT); CONSTANT(ACTION_OVERRIDE);
     CONSTANT(ACTION_PIERCE); CONSTANT(ACTION_IGNORE_TERRAIN);
     CONSTANT(ACTION_CLIP_TERRAIN);
@@ -2140,7 +2145,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(CONTROL_SPEED); CONSTANT(CONTROL_TURN); CONSTANT(CONTROL_RAGE);
     CONSTANT(CONTROL_ZONES); CONSTANT(CONTROL_DETACH); CONSTANT(CONTROL_REACTION);
     CONSTANT(CONTROL_SPAWN_HP); CONSTANT(CONTROL_TRAVEL); CONSTANT(CONTROL_DROP);
-    CONSTANT(CONTROL_SHAKE); CONSTANT(CONTROL_GRIP); CONSTANT(HUNTER_ACTIVE);
+    CONSTANT(CONTROL_SHAKE); CONSTANT(CONTROL_GRIP); CONSTANT(CONTROL_GRIP_TUMBLE);
+    CONSTANT(HUNTER_ACTIVE);
     CONSTANT(HUNTER_AIRBORNE); CONSTANT(MONSTER_BLIND); CONSTANT(MONSTER_ASLEEP);
     CONSTANT(MONSTER_PARALYZED); CONSTANT(MONSTER_STUNNED); CONSTANT(HUNTER_RESTRAINED);
     CONSTANT(MONSTER_SHOCK_TRAP);

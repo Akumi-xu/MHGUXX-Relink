@@ -15,6 +15,9 @@ enum {
     RM_ACTION_CANCEL = 4,
     RM_ACTION_BONE = 5,     // slot = logical joint, visual only, one tick
     RM_ACTION_MATERIAL = 6, // slot = model material index, one tick
+    RM_ACTION_HIT_ZONE = 7, // slot = hitzone, part.value = alternate DTT row (0..7)
+    RM_ACTION_BREAK_HP = 8, // slot = part, part.value = remaining independent break HP (1..32767)
+    RM_ACTION_TRAP_BONUS = 9, // slot 0, part.value = extra frames (1..7200) on new encounter pitfall/shock curve use
     RM_ACTION_SLOTS = 16,
     RM_ACTION_LIMIT = 32
 };
@@ -50,6 +53,9 @@ typedef struct RmMonsterActionV1 {
             float color[4], light[3]; // RGBA, diffuse light RGB
             uint32_t source; // borrow selected maps from this material on the same model
         } material;
+        struct {
+            uint32_t value;
+        } part;
     } data;
 } RmMonsterActionV1;
 

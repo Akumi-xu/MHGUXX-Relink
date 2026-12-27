@@ -456,9 +456,9 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
                 CONTROL "\"callback\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,"
                 GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"
                 "\"watch_joints\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"
-                "\"observations\":{\"joints\":[16,17,254]},"
-                "\"captured\":[254,254],\"rewards\":[{\"slot\":1,\"parts\":1,\"items\":[[60,1,17],[40,2,9]]}],"
-                "\"encounter\":{\"attack\":7,\"defense\":1,\"riding\":[50,100,550],\"flash\":[1200,960,720,480],"
+                "\"observations\":{\"joints\":[16,17,254],\"offsets\":[[0,0,0],[1,-2,3],[4096,0,0]]},"
+                "\"captured\":[254,254],\"rewards\":[{\"slot\":1,\"parts\":3,\"any_part\":true,\"min_stage\":2,\"items\":[[60,1,17],[40,2,9]]}],"
+                "\"encounter\":{\"attack\":7,\"enraged_attack\":8,\"defense\":1,\"riding\":[50,100,550],\"flash\":[1200,960,720,480],"
                 "\"pitfall\":[600,480,360,240,120],\"shock\":[480,360,240,120]}," MOVES
                 ",\"hits\":[{\"row\":1,\"start\":2,\"stop\":8,\"exclude_mask\":1},"
                 "{\"row\":0,\"start\":2,\"stop\":8,\"require_mask\":1},"
@@ -469,6 +469,14 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     assert(send(c,declarative,sizeof declarative-1)==2 && hooks==before);
     static const char invalid_extra[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":[255]}," MOVES FINISH);
     assert(send(c, invalid_extra, sizeof invalid_extra-1) == 2 && hooks == before);
+    static const char rage[] = BAD(CONTROL "\"callback\":true,\"encounter\":{\"attack\":7,\"defense\":1,\"enraged_attack\":31}," MOVES FINISH);
+    static const char stage[] = BAD(CONTROL "\"callback\":true,\"rewards\":[{\"slot\":1,\"parts\":1,\"min_stage\":0,\"items\":[[100,1,17]]}]," MOVES FINISH);
+    assert(send(c, rage, sizeof rage-1) == 2 && hooks == before);
+    assert(send(c, stage, sizeof stage-1) == 2 && hooks == before);
+    static const char mismatch[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":[1,1],\"offsets\":[[0,1,0]]}," MOVES FINISH);
+    static const char outside[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":[1],\"offsets\":[[0,-4097,0]]}," MOVES FINISH);
+    assert(send(c, mismatch, sizeof mismatch-1) == 2 && hooks == before);
+    assert(send(c, outside, sizeof outside-1) == 2 && hooks == before);
     static const char too_many[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":["
         "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,"
         "32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48]}," MOVES FINISH);

@@ -8,6 +8,8 @@ const EXTRA: usize = 48;
 pub(super) struct Request {
     #[serde(default)]
     joints: Vec<u8>,
+    #[serde(default)]
+    offsets: Vec<[f32; 3]>,
 }
 
 // The control reply may change s.frame in place. Preserve only the public
@@ -75,6 +77,17 @@ impl Request {
     pub(super) fn validate(&self) -> Result<(), &'static str> {
         if self.joints.len() > EXTRA {
             return Err("observations.joints allows at most 48 entries");
+        }
+        if !self.offsets.is_empty() && self.offsets.len() != self.joints.len() {
+            return Err("observations.offsets must match joints");
+        }
+        if self
+            .offsets
+            .iter()
+            .flatten()
+            .any(|x| !(-4096.0..=4096.0).contains(x))
+        {
+            return Err("observations.offsets outside local coordinate range");
         }
         if self.joints.contains(&255) {
             return Err("observations.joints contains 255, expected joint IDs 0..254");
@@ -164,7 +177,14 @@ impl Request {
             }
         }
         for (i, &id) in self.joints.iter().enumerate() {
-            if let Some(xyz) = ctx.character().joint_position(id.into())
+            let point = if let Some([x, y, z]) = self.offsets.get(i).copied() {
+                ctx.character().joint_transform(id.into()).map(|m| {
+                    core::array::from_fn(|k| m[12 + k] + x * m[k] + y * m[4 + k] + z * m[8 + k])
+                })
+            } else {
+                ctx.character().joint_position(id.into())
+            };
+            if let Some(xyz) = point
                 && xyz.into_iter().all(f32::is_finite)
             {
                 out.joint[i] = xyz;

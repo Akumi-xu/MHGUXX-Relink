@@ -48,6 +48,18 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
         assert(rm.monster_action_v1{kind=rm.ACTION_BONE,slot=0,scale={1,1,2}})
         assert(rm.monster_action_v1{kind=rm.ACTION_MATERIAL,slot=0,flags=rm.MATERIAL_COLOR+rm.MATERIAL_BASE_MAP,
                                     color={1,.5,1,1},source=5})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_HIT_ZONE,slot=8,value=0})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_HIT_ZONE,slot=0,value=8})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_BREAK_HP,slot=0,value=0})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_BREAK_HP,slot=0,value=32768})
+        assert(rm.monster_action_v1{kind=rm.ACTION_HIT_ZONE,slot=0,value=7})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_HIT_ZONE,slot=0,value=3})
+        assert(rm.monster_action_v1{kind=rm.ACTION_BREAK_HP,slot=0,value=32767})
+        assert(rm.CONTROL_GRIP_TUMBLE == 16384)
+        assert(not rm.monster_action_v1{kind=rm.ACTION_TRAP_BONUS,slot=1,value=60})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_TRAP_BONUS,slot=0,value=7201})
+        assert(rm.monster_action_v1{kind=rm.ACTION_TRAP_BONUS,slot=0,value=300})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_TRAP_BONUS,slot=0,value=300})
         return 126
     end
     assert(rm.monster_action_state_v1(3) == nil)

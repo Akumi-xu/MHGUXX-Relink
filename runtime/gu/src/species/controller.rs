@@ -70,6 +70,8 @@ struct Encounter {
     attack: f32,
     defense: f32,
     #[serde(default)]
+    enraged_attack: Option<f32>,
+    #[serde(default)]
     flash: Vec<u16>,
     #[serde(default)]
     pitfall: Vec<u16>,
@@ -85,14 +87,21 @@ struct Encounter {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Bonus {
-    slot: u8,             // 0 capture, 1..=5 break slots
-    parts: u8,            // all selected DTT part stages must have advanced
+    slot: u8,  // 0 capture, 1..=5 break slots
+    parts: u8, // mask of DTT parts
+    #[serde(default)]
+    min_stage: Option<u8>,
+    #[serde(default)]
+    any_part: bool,
     items: Vec<[u16; 3]>, // chance, count, item
 }
 
 impl Encounter {
     fn valid(&self) -> bool {
         (0.01..=30.).contains(&self.attack)
+            && self
+                .enraged_attack
+                .is_none_or(|v| (0.01..=30.).contains(&v))
             && (0.01..=8.).contains(&self.defense)
             && self.riding.is_none_or(|[first, step, cap]| {
                 first != 0 && first <= cap && cap <= i16::MAX as u16 && step <= i16::MAX as u16
@@ -102,8 +111,16 @@ impl Encounter {
                 .all(|v| v.len() <= 20 && v.iter().all(|n| (1..=7200).contains(n)))
     }
 
+    fn apply_rates(&self, ctx: &mut MonsterContext<'_>) {
+        let attack = self
+            .enraged_attack
+            .filter(|_| ctx.is_enraged())
+            .unwrap_or(self.attack);
+        ctx.set_contact_rates(attack, self.defense);
+    }
+
     fn apply(&self, ctx: &mut MonsterContext<'_>, s: &mut State) {
-        ctx.set_contact_rates(self.attack, self.defense);
+        self.apply_rates(ctx);
         if let Some(curve) = self.riding {
             ctx.set_riding_curve(curve);
         }
@@ -136,6 +153,7 @@ impl Encounter {
             } else {
                 ctx.set_trap_frames(duration);
                 s.shock = i == 2;
+                s.trap_entry = true;
             }
         }
         s.counts = counts;
@@ -274,6 +292,7 @@ struct State {
     uses: [u8; 3],
     flash_left: f32,
     shock: bool,
+    trap_entry: bool,
     status: u32,
     frame: Frame,
     observed: observation::Previous,
@@ -293,6 +312,7 @@ struct State {
     hit_hunter: u32,
     last_hunter_hp: u32,
     grip: f32,
+    grip_tumble: bool,
     field: field::Active,
     actions: Option<Box<actions::Active>>,
 }
@@ -505,15 +525,23 @@ impl Controller {
         if max_hp == 0 {
             return;
         }
+        s.trap_entry = false;
         if let Some(profile) = &self.encounter {
             profile.apply(ctx, s);
         }
         for group in &self.rewards {
             if group.slot != 0
                 && !ctx.part_break_reward_reported(group.slot)
-                && (0..8).all(|i| {
-                    group.parts & (1 << i) == 0 || ctx.part_break_stage(i).unwrap_or(0) > 0
-                })
+                && {
+                    let mut parts = (0..8).filter(|i| group.parts & (1 << i) != 0);
+                    let met =
+                        |i| ctx.part_break_stage(i).unwrap_or(0) >= group.min_stage.unwrap_or(1);
+                    if group.any_part {
+                        parts.any(met)
+                    } else {
+                        parts.all(met)
+                    }
+                }
                 && ctx.report_part_break_reward(group.slot)
                 && self.trace
             {

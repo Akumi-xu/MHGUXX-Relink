@@ -40,6 +40,9 @@ impl Controller {
         }
         let mut groups = Vec::with_capacity(self.rewards.len());
         for g in &self.rewards {
+            if g.min_stage == Some(0) || (g.slot == 0 && (g.any_part || g.min_stage.is_some())) {
+                return Err("invalid break stage or capture condition".into());
+            }
             let condition = match (g.slot, g.parts) {
                 (0, 0) => rewards::CONDITION_CAPTURE,
                 (_, 0) | (0, _) => return Err("invalid break or capture mask".into()),

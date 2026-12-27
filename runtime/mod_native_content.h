@@ -71,7 +71,8 @@ enum {
     RM_CONTROL_SPAWN_HP = 64, RM_CONTROL_TRAVEL = 128,
     RM_CONTROL_DROP = 256, RM_CONTROL_SHAKE = 512, RM_CONTROL_GRIP = 1024,
     // Keep enabled each tick. CARRY only offers offline, player-initiated pickup.
-    RM_CONTROL_GATHER = 2048, RM_CONTROL_PLATFORM = 4096, RM_CONTROL_CARRY = 8192
+    RM_CONTROL_GATHER = 2048, RM_CONTROL_PLATFORM = 4096, RM_CONTROL_CARRY = 8192,
+    RM_CONTROL_GRIP_TUMBLE = 16384 // with GRIP, also guide solo knockdown actions 64/25 and 64/26
 };
 typedef struct RmMonsterControlV2 {
     uint32_t flags, draw_mask, draw_visible, gate_mask, gate_set;
