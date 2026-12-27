@@ -1,8 +1,17 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（0.27.0-preview）：`make ci` **1318 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 0/0 + test-layering + native-abi v17；`make leak-runtime-mod` **1157/0**；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **41 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183）。
+> 当前 master 基线（0.27.0-preview）：`make ci` **1340 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 18** + test-layering + native-abi v17；`make leak-runtime-mod` **1166/0**；`make test-gu-content`/`test-settings-panel`/`test-settings-locale` 通过；宿主导出 **44 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
+
+## 可选内容 ports / 转换器（PR #41，0.27 之后）
+
+**已做**：`runtime/gu/src/ports/` 可选控制器（默认 `frontier-maps` 70、`mh4u-maps` 60、`frontier-equipment`、`mhgu-utilities`/伤害数字 HUD、`tonfa` 17、`magnet-spike` 16；Cargo feature 选装 `accel-axe`、六极之型、`tarnished`、六个怪物包）；`ports` manifest 校验（重复/占号/缺模型/缺表拒绝）；低编号原版武器/原生派生；`sdk/runtime-mod/converters/` 离线导入与 4G/边境 PC 转换（不附游戏数据；MIT notices 已更新）。本地 `make ci` 1340 + `test_mhgu_ports` 18 + `test-gu-content` ports/HUD 断言通过。
+**仍缺（欢迎 PR/验证）**：
+- **真实游戏逐项验证**：可选 ports 控制器（极之型/穿龙棍/磁斩锤/怪物包）、伤害数字 HUD、转换产物（地图/动作/音效/特效/任务/图标）在游戏内的效果；run186 仅无 mod 城镇启动冒烟。PR 作者亦注明可选游戏数据回放、生成绑定后的控制器构建、完整实机行为未验证。
+- 转换器需要用户自备 MH4G/MH4U/Frontier PC 数据与上游 mhgu-mods 仓库；生成绑定/features 重编译流程（千剑山/蛇王龙/蛇帝龙、极之型、怪物包）需真机验证与文档示例。
+- `test-gu-replay` 仍需外部 Unicorn/夹具/`main.elf`；`GU_REPLAY_PORTS` 回放不等于实机战斗。
+- 旧 `-秘传珠兼容7`/legacy GUI 内容与新 `ports` 的混用/迁移矩阵（勿重复注册）。
 
 ## Forge 窄桥（`FORGE-COEXISTENCE.md`；0.27 之后）
 

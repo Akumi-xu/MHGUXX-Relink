@@ -1,0 +1,23 @@
+run186：PR #40 + PR #41 合并后 Linux 构建/全量测试/实机冒烟（2026-12-27）
+
+== 合并 ==
+- 同步 origin：`master` fast-forward 到 `54ba1584`（PR #40，Akumi-xu：scoped monster projectiles / dynamic hit volumes / joint & material controls；`rm_native_monster_action_v1`、`rm_native_monster_action_state_v1`；宿主导出 42→44）。
+- 审查并合并 PR #41（a3905579045-alt）：`Runtime Mods: integrate optional GU content ports and offline MH4G and Frontier PC converters`
+  - 351 files, +85021/−41；255 Rust / 47 JSON / 15 Python；无二进制/游戏文件/存档；MIT notices 更新（mhgu-mods 0f76432 + accel-axe 作者）。
+  - 内容：`runtime/gu/src/ports/` 可选控制器（默认 `frontier-maps` 70、`mh4u-maps` 60、`frontier-equipment`、`mhgu-utilities`/伤害数字 HUD、`tonfa` 17、`magnet-spike` 16；Cargo features 选装 `accel-axe`、六极之型、`tarnished`、六个怪物包）；`ports` manifest 校验；低编号原版武器/原生派生；`sdk/runtime-mod/converters/` 离线导入与 4G/边境 PC 转换工具（需用户自备游戏数据/上游 mhgu-mods 仓库；不随包分发游戏资源）。
+  - 合并方式：本地 `git merge --no-ff pr41` → merge commit `28fe8828`（PR 已含 origin/master `54ba1584`；无冲突）；PR 的 GitHub CI `runtime-mods` run 52109385846 success。
+- 审查结论：代码/目录结构清晰，可选 ports 仅由内容批次 `ports` 数组启用（无注册时保持原版行为）；notices/许可证齐全；无游戏二进制；默认构建不含 feature-gated 控制器。
+
+== 本地验证（Linux x86_64，PR #41 树 = 558e9ef2 + 本地 merge 28fe8828）==
+- `make -j8`：成功（Rust `relink-gu` release 1m16s + host 链接）。
+- `make ci`：**1340 checks** 双后端（LuaJIT + Lua54），0 failures；audio-pack 57；docs-links **90/0**；hit-settle-csv 7；test_rmod_check 22；**test_mhgu_ports 18**；layering/native-abi v17 OK。
+- `make leak-runtime-mod`：**1340 / 0**（正常）/ **1166 / 0**（RM_TEST_SKIP_WASM，valgrind 0 errors / 0 leaks）。
+- `make test-gu-content`：通过（混合/独立/拒绝/槽位；`Embedded GU adapter OK (376 hooks, 349 originals)` 等；新增 ports/HUD 断言）。
+- `make test-settings-panel`、`make test-settings-locale`：通过。
+- 真实游戏冒烟（run186）：保存副本 `.work/pr41-smoke/save`；mods 空；`MHGU_QUICKHUNT=town`；新 `relink-gu` 镜像启动正常，到城镇、59–60 fps、`Runtime Mods: 0 loaded, 0 failed`、无 FATAL/error/exit 异常；截图 `run186-pr41-smoke.png`，日志 `run186-pr41-smoke.log.txt`。
+
+== 边界（如实记录，详见 PR #41 描述与 docs/RUNTIME-MODS-STATUS.md）==
+- PR 作者明确：可选游戏数据回放（`test-gu-replay` + 真实游戏数据）、生成绑定后的控制器构建、完整实机行为**未验证**；本次 run186 仅无 mod 城镇启动冒烟，未逐项验证 `ports` 控制器/伤害数字 HUD/转换产物在真实游戏中的效果。
+- 转换器需要用户自备 MH4G/MH4U/Frontier PC 数据与上游 mhgu-mods 仓库（离线编译工具）；不附游戏资源、不执行上游 package.py。
+- 六个怪物控制器/极之型等需 `--features` 重新编译并生成绑定；默认构建不含这些 feature-gated 控制器。
+- 默认 ports（frontier-maps/mh4u-maps/frontier-equipment/mhgu-utilities/tonfa/magnet-spike）虽已编入，但需内容批次声明 `ports` 才启用；真实游戏逐项验证仍待（HELP-WANTED）。

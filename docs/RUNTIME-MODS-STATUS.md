@@ -6,10 +6,10 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-26）
+## 当前状态快照（2026-12-27，PR #40/#41 后）
 
-- **接入前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1025 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **945/0**；
+- **接入前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **18** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
+  （LuaJIT + Lua54，**1340 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **1166/0**；
   `tools/check_host_symbols.py` **34 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -741,3 +741,13 @@
 - 边界：仅 Linux + 本地测试 NRO；Windows/Android/OHOS companion 未实测；本地 ForgeBench/hookbench/预设/NRO 不提交（`poc/forge-bench` 仅源码；预设来自外部项目）；仍是窄桥，无全量 Forge 兼容、无热卸载/回滚。
 - 附带修复：上游同步合并后 `ja/fr/de/ru` 缺 `Forge menu scale (%)`/`Frame generation`/`Light`/帮助/`Between 50 and 300` 6 个键（`make test-settings-locale` 失败）——补齐四语条目并保持与 es 同序；`tests/test_settings_locale.py` 通过（字体覆盖 OK）。PR #37–#39 后 `make ci` 测试计数为 **1318 checks**（0.27.0-preview 发布时为 1291），leak 为 **1157/0**（发布时 1136）。
 - 基线：`make ci` **1318 checks** 双后端 + audio 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 0/0 + layering + native-abi v17；`make leak-runtime-mod` **1157/0**；`make test-gu-content`/`test-settings-panel` 通过（本轮重新验证见下）。
+
+## PR #40/#41 合并与验证（run186，2026-12-27）
+
+- 同步 origin：`master` fast-forward `54ba1584`（PR #40，Akumi-xu：scoped monster projectiles / dynamic hit volumes / joint & material controls；`rm_native_monster_action_v1`、`rm_native_monster_action_state_v1`；宿主导出 **44 项**）。
+- PR #41（a3905579045-alt）审查并合并：`Runtime Mods: integrate optional GU content ports and offline MH4G and Frontier PC converters`。
+  - 351 files（255 Rust / 47 JSON / 15 Python / 10 txt / 10 toml）+85,021/−41；无二进制/游戏数据/存档；MIT notices 更新；PR CI `runtime-mods` run 52109385846 success；本地 `git merge --no-ff pr41` → `28fe8828`（无冲突）。
+  - 内容：`runtime/gu/src/ports/` 可选控制器与伤害数字 HUD（默认 `frontier-maps` 70、`mh4u-maps` 60、`frontier-equipment`、`mhgu-utilities`、`tonfa` 17、`magnet-spike` 16；feature-gated `accel-axe`/六极之型/`tarnished`/六个怪物包）；`ports` 清单校验、低编号原版武器/原生派生；`sdk/runtime-mod/converters/` 离线导入与 4G/边境 PC 转换（需自备游戏数据/上游 mhgu-mods；不随包分发资源）。
+  - 默认无内容声明 `ports` 时行为保持原版；feature-gated 控制器默认不编译。
+- 本地验证（Linux，PR #41 树 + merge）：`make -j8` OK（Rust `relink-gu` 1m16s + 链接）；`make ci` **1340 checks** 双后端 + audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + **test_mhgu_ports 18** + layering/native-abi；`make leak-runtime-mod` **1166/0**（valgrind 0/0）；`make test-gu-content` OK（376/376/381 hooks 等）；`test-settings-panel`/`test-settings-locale` OK；真实游戏 run186：无 mod 城镇、60fps、`Runtime Mods 0/0`、无 error（`evidence/p2/run186-pr41-smoke.*`）。
+- 边界：PR 作者注明可选游戏数据回放、生成绑定后的控制器构建、完整实机行为未验证；run186 仅无 mod 城镇冒烟；可选 ports/转换产物/伤害数字 HUD 的真机逐项验证、生成绑定/features 重编译、旧内容与新 ports 混用矩阵仍待（见 `P2-HELP-WANTED.md`）。
