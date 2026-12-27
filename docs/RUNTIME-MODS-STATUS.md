@@ -8,9 +8,9 @@
 
 ## 当前状态快照（2026-12-27，PR #40/#41 后）
 
-- **接入前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **18** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
+- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **18** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**1340 checks**）+ `test-audio-pack` **57 checks**；`make leak-runtime-mod` **1166/0**；
-  `tools/check_host_symbols.py` **34 项导出**；`rmod_check` 0/0。近期 master CI 运行 success（`git log` / GitHub Actions）。
+  `tools/check_host_symbols.py` **44 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
   （WAMR Fast-JIT/AOT/interp）与 native v17 能力对齐；`MHGU_CONTROL`/`MHGU_INPUT` 注入的 Pad 按键并入 RM input snapshot（run148）。
@@ -44,7 +44,7 @@
 - **本地验证**：Windows 测试宿主 LuaJIT 和 Lua 5.4 各 1222 checks / 0 failures（含 DLL、WAMR）。Relink 解释器和 JIT 已用模拟游戏环境测试启动、拒绝与回滚；
   正式镜像独立模式 362 个钩子、337 个原函数入口；混用 374 个钩子、349 个原函数入口、75 个旧 ABI 服务。模拟钩子表满后回滚到 0 个钩子。
   三端分别通过 GU 1.4.0 独立与混用回放，含旧 JSON、双向 ID 冲突、真实 `frontier_maps.nro` 回调与新版地图共存。三端怪物批次还在同一次回放中注册，使用模拟实例、宿主决策和采集池验证平台边界、采集点移动与耗尽、按 A 搬运、受伤中断及退场清理。
-  回放用合成 LMT/HDP/HTS 和部分模拟服务，执行 GU 动作、碰撞、蓄力和装备详情逻辑；覆盖两套质变倍率、工房退珠、V2/V3 往返、跨页整理及两轮读档。宿主导出检查清单 41 项，v17/v13 表布局不变。`test-audio-pack` 57 checks 及 MCA/DSP 混音、Opus 编解码两项测试通过。
+  回放用合成 LMT/HDP/HTS 和部分模拟服务，执行 GU 动作、碰撞、蓄力和装备详情逻辑；覆盖两套质变倍率、工房退珠、V2/V3 往返、跨页整理及两轮读档。宿主导出检查清单 42 项（PR #40 后 44 项），v17/v13 表布局不变。`test-audio-pack` 57 checks 及 MCA/DSP 混音、Opus 编解码两项测试通过。
 - **仍需实机**：怪物行为、交互与音画效果、狩技/换装/工房菜单、战灰操作、贴身挥击、狩技条和实际怪物扣血、交易和图标逐屏显示与恢复、存档往返、真实任务和场景、新编码 Opus 与游戏内 15.arc 语音。
   run171/172 仅验证已有格式 BGM 覆盖。动作/模型/AI 等资源由作者提供，联机收发仅做本地包回放；Windows/Android/OHOS 由项目方或贡献者验收。
 
