@@ -40,6 +40,8 @@ pub(crate) struct Controller {
     observations: Option<observation::Request>,
     #[serde(default)]
     watch_joints: Vec<u8>,
+    // Opt into continuous, contact-bound grip guidance with a hard time limit.
+    grip_frames: Option<u16>,
     gather: Option<field::Gather>,
     platform: Option<field::Zone>,
     carry: Option<field::Zone>,
@@ -197,8 +199,21 @@ struct Move {
     links: Vec<Link>,
     #[serde(default)]
     hits: Vec<Hit>,
+    // [sample, fixed loss] while the local hunter is still held by this actor.
+    #[serde(default)]
+    grip_hits: Vec<[u16; 2]>,
+    grip_slam: Option<Slam>,
     #[serde(default)]
     markers: Vec<Marker>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Slam {
+    at: u16,
+    distance: u16,
+    frames: u8,
+    loss: u8,
 }
 
 #[derive(Deserialize)]
@@ -310,9 +325,7 @@ struct State {
     // Damage in a group-64 reaction only qualifies if GU reported this
     // actor's own hit against the primary hunter in the same window.
     hit_hunter: u32,
-    last_hunter_hp: u32,
-    grip: f32,
-    grip_tumble: bool,
+    grip: native::Grip,
     field: field::Active,
     actions: Option<Box<actions::Active>>,
 }
@@ -461,9 +474,8 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
             if let Some(previous) = s.riding_table.take() {
                 ctx.leave_riding_table(previous);
             }
-            s.grip = 0.;
+            s.grip = native::Grip::default();
             s.hit_hunter = 0;
-            s.last_hunter_hp = 0;
             s.field.clear();
             s.actions = None;
             s.suspended = true;

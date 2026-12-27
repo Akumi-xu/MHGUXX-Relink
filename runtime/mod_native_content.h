@@ -90,7 +90,8 @@ enum {
     RM_MONSTER_PARALYZED = 16, RM_MONSTER_STUNNED = 32,
     RM_HUNTER_RESTRAINED = 64, RM_MONSTER_SHOCK_TRAP = 128,
     RM_HUNTER_HIT = 256, RM_GATHER_ACTIVE = 512, RM_GATHER_SPENT = 1024,
-    RM_CARRY_ACTIVE = 2048, RM_CARRY_RELEASING = 4096, RM_CARRY_RELEASED = 8192
+    RM_CARRY_ACTIVE = 2048, RM_CARRY_RELEASING = 4096, RM_CARRY_RELEASED = 8192,
+    RM_HUNTER_GUIDED = 16384 // this actor guided the local hunter on the preceding simulation tick
 };
 // Only writes under draw_mask and gate_mask are applied. alt_zones bit i
 // selects slot i in the second DTT table. A zero rage_frames requests exit.

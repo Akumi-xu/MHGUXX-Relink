@@ -1,6 +1,8 @@
 //! Value-only exchange with runtime/mod_native_content.h. Only a validated
 //! request reaches the local simulation owner; the host never sees GU pointers.
 use super::*;
+mod grip;
+pub(super) use grip::Grip;
 
 const CONTROL_SPEED: u32 = 1 << 0;
 const CONTROL_TURN: u32 = 1 << 1;
@@ -24,6 +26,7 @@ const STUNNED: u32 = 1 << 5;
 const HUNTER_RESTRAINED: u32 = 1 << 6;
 const SHOCK_TRAP: u32 = 1 << 7;
 const HUNTER_HIT: u32 = 1 << 8;
+const HUNTER_GUIDED: u32 = 1 << 14;
 
 // V2 is an opt-in callback. The host still offers the exact 104-byte
 // v1 prefix to existing callbacks. No live guest address is exposed.
@@ -301,6 +304,14 @@ impl Controller {
         if confirmed {
             exchange.view.signals |= HUNTER_HIT;
         }
+        if s.grip.guided()
+            && !moved
+            && !reaction
+            && !dead
+            && exchange.view.hunter_action >> 16 == 64
+        {
+            exchange.view.signals |= HUNTER_GUIDED;
+        }
         exchange.view.signals |= s.field.signals();
         let next = if self.actions && !dead {
             self.dispatch_actions(ctx, s, &mut exchange)
@@ -316,42 +327,7 @@ impl Controller {
         };
         s.field
             .update(self, f.area as u8, if dead { 0 } else { c.flags }, anchor);
-        // Only a real local hit in one of this actor's open windows can
-        // start a grip. Never keep a pointer or force a damage action.
-        if confirmed
-            && s.last_hunter_hp > v.hunter_hp
-            && v.hunter_hp != 0
-            && (f.open_channels | prev.open_channels) != 0
-            && v.hunter_action >> 16 == 64
-        {
-            s.grip = 260.;
-            // A fall (33) may continue a confirmed tumble, never initiate one.
-            s.grip_tumble = matches!(v.hunter_action as u16, 25 | 26);
-        }
-        s.last_hunter_hp = v.hunter_hp;
-        if s.grip > 0. {
-            s.grip -= f.delta;
-            s.grip_tumble &= matches!(v.hunter_action as u16, 25 | 26 | 33);
-            if moved || reaction || dead || v.hunter_hp == 0 || v.hunter_action >> 16 != 64 {
-                s.grip = 0.;
-            } else if c.flags & CONTROL_GRIP != 0
-                && c.drop_watch < v.joint.len() as u32
-                && v.joint_mask & (1 << c.drop_watch) != 0
-            {
-                let point = v.joint[c.drop_watch as usize];
-                let guided = ctx.guide_knocked_down_hunter(
-                    point,
-                    f.delta,
-                    s.grip_tumble && c.flags & CONTROL_GRIP_TUMBLE != 0,
-                );
-                if self.trace && (entry || s.grip >= 258.) {
-                    info!(
-                        "monster grip={} remaining={} hand={}",
-                        guided, s.grip, c.drop_watch
-                    );
-                }
-            }
-        }
+        s.grip.update(self, ctx, prev, &exchange, confirmed);
         if reaction
             && (entry || riding && end && s.riding_frames < 1800.)
             && c.flags & CONTROL_REACTION != 0
