@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run189 后；0.27.0-preview 之后）：`make ci` **1379 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1194/0**（正常 1379/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **46 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 当前 master 基线（run190 后；0.27.0-preview 之后）：`make ci` **1393 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1208/0**（正常 1393/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **47 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -23,6 +23,28 @@
 - 标杆 parity：用 RM 重写 2–3 个热门 Forge 插件（任务标记、外观联动、装备 UI），记录功能/帧耗/行数对照（不得提交外部插件源码/资源）。
 - 共享状态 Forge 侧写入适配器（`rm.shared_*` / `forge_snapshot.lua` 已有 RM 侧，Forge 侧仍外部）。
 - 上游 PR #613（126→510 插件/regions 2048）未合并；若合并需更新 `FORGE-COEXISTENCE.md` 上限与测试。
+
+## Shader/Render 接口 + 视觉同步参考（run190，0.27 之后）
+
+**已做**：
+- 可选 native 导出 **`rm_native_render_v1`**（`runtime/mod_native_render.h`；导出 46→**47**）：
+  - **GLSL shader transform**：`shader_transform_add(api, user, fn)` 在宿主把游戏 NVN shader 翻译成 GLSL 后、编译前回调；参数 `stage`（VS/FS/CS）、`code_addr`、`code_hash`（FNV-1a 64）、可写 GLSL 缓冲（1 MiB）；返回 0 不变 / 新长度 / >cap 失败保原；链式；`shader_transform_remove`；`rmod_init` 中注册（首次编译前；已编译 program 不回改）。
+  - **NVN route hook**：`route_hook(api, "nvn…", wrapper, &original)`；`rmod_init` 中提前注册时 host 预建 slot，游戏稍后 `nvnDeviceGetProcAddress`/`nvnBootstrapLoader` 拿到 wrapper；也可替换已解析路由；`original(cpu)` 转发；`route_unhook` LIFO；失败/卸载自动恢复；最多 64 条、每 mod 每路由 1 条；仅 `nvn*`。辅助：`nvn_args(cpu, "iiiil", x[16], f[8])`（如 DrawElements `iiiil`、BaseVertex `iiiili`）、`arg_u32/arg_f32`、`ret_u32/ret_u64/ret_f32`。
+  - 实现：`runtime_mod.c` + `dispatch.c`（`hle_route_replace/restore` 原子 slot）+ `nvn/vulkan/exec.c`（VS/FS/CS 编译前变换）+ `nvn/nvn_args.c`/`main.c` 绑定；headless 测试不链接 dispatch/nvn_args。
+  - 验证：`test_render_api`（+14 checks；错误路径/辅助函数/假 nvn_args 桥）、`test_native_abi`（`RmNativeRenderV1` 88B/偏移）、`native_p4_mod` 真实 native fixture 解析导出/错误路径；真实游戏 run190：VS/FS transform 生效并编译、`nvnCommandBufferDrawElementsBaseVertex` wrapper 转发 50 万+次画面正常。
+- **视觉同步参考补全**（外部 `MHGURecomp-Multiplayer-Visual-Sync` 为 Forge 插件，不用 shader；它 hook 的渲染/模型函数与本仓库缺的骨架/actor 辅助已补）：
+  - 命名点：`game.model.draw_model`（0xb3b124）、`game.model.pose_a`（0xb55c84）、`game.model.pose_b`（0xb56aa0）、`game.actor.draw`（0x739da4）、`game.item.effect`（0x4fafc4）、`game.model.start_clip`（0xb54640）。
+  - `sdk/runtime-mod/lib/model.lua`：`kind_index/kind_words/set_kind_words/set_joint_words/root_words/set_root_words/skeleton/apply_skeleton`（kind map +0x498、record 160B/posed +0x10、root +0xb0）；`actor_for_slot/local_slot/actor_for_local/actor_parts`（sPlayer +0x1c+4*slot；actor+0x2384[0..8] 部件模型；id 0=actor 自身）。
+  - 实机 run190：frame1500 `draws=52288/actor.draw=51633/pose=6911/start_clip=55`；`probe TOWN actor=203096448 path=player\mod\f\pl734\f_body734 parts=9 kinds=19 root_words=16 apply=19`；town 前（存档选择/预览）`local_actor=nil`，town 内 `slots=…/nil/nil/nil`。
+  - 外部视觉同步 Forge 插件单独实测：`mirror init base=00200000 start_clip=00b54640 draw=1 eval=1/1 fx=1 actor=1`、`channel open port=47350 mod=8`，城镇正常；双端真实同步未测。
+- 文档：`RUNTIME-MODS-API.md`（M5-5 + §9 + model 辅助 + 命名点）、`RUNTIME-MODS-NATIVE-ABI-POLICY.md`（`rm_native_render_v1`）、`RUNTIME-MODS-GUIDE.md` §7.4.2、`ANIME-TOON-COMPAT.md`/`FORGE-COEXISTENCE.md` 注记、证据 `run190-render-shader.*`/`run190-visual-sync-forge-load.*`。
+
+**仍缺（欢迎 PR/验证）**：
+- **代理模型/资源 API**：从资源名创建/初始化/绘制/释放额外模型实例（坐骑/随从代理）——视觉同步 mount/Palico 镜像的核心，尚未 formal 化；目前只能 native 用 `guest_call` 直调游戏资源函数（需用户自备地址/结构知识）。
+- **LDN/vsock 广播网络 API**：`rm.net_*` 是宿主 OS socket，不经游戏 `_ZN2nn6socket*`/vsock/LDN 虚拟局域网；RM 模组尚不能像该 Forge 插件那样通过 LDN 广播（端口 47350/MSYNC）同步给同 hub 玩家。需 formal `rm.net_ldn_*`（或等价）接口并做双实例/跨机器验证。
+- **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
+- **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
+- 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
 
 ## 怪物共享命中、优先级与地形查询（PR #43，run189，0.27 之后）
 

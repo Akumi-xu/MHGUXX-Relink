@@ -37,6 +37,8 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #include "runtime_mod_pcm.h"
 #include "runtime_mod_ui.h"
 #include "mod_native_scoped.h"
+#include "mod_native_render.h"
+#include "runtime_render_hooks.h"
 extern int rm_native_panel_focus_v1(const struct RmHostApi *, int, int);
 extern int rm_native_guest_arena_stats(RmGuestArenaStats *);
 extern const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery *);
@@ -2886,6 +2888,49 @@ static int fake_font_push(int handle) { return handle == 3 || handle == 4; }
 static void fake_font_pop(void) {}
 static const char *fake_font_error(void) { return "fake font error"; }
 
+struct TestRenderArgs { uint64_t x[16]; float f[8]; };
+static void fake_nvn_args_bridge(void *cpu, const char *sig, void *out) {
+    struct TestRenderArgs *a = out;
+    memset(a, 0, sizeof *a);
+    if (cpu && sig && !strcmp(sig, "iiifl")) { a->x[0] = 11; a->x[1] = 22; a->x[2] = 0x1234; a->x[3] = 0x1122334455667788ull; a->f[0] = 1.5f; }
+}
+
+static void test_render_api(void) {
+    printf("\n== native render/shader interface: rm_native_render_v1 helpers and error paths ==\n");
+    const RmNativeRenderV1 *r = rm_native_render_v1();
+    CHECK(r && r->size == sizeof *r && r->abi == RM_RENDER_API_VERSION);
+    CHECK(r->shader_transform_add && r->shader_transform_remove && r->route_hook && r->route_unhook && r->nvn_args);
+    CHECK(r->shader_transform_add(NULL, NULL, NULL) == -1);
+    CHECK(r->shader_transform_remove(NULL, 1) == -1);
+    CHECK(r->route_hook(NULL, "nvnCommandBufferDrawElements", NULL, NULL) == -1);
+    CHECK(r->route_unhook(NULL, "nvnCommandBufferDrawElements") == -1);
+    CHECK(r->nvn_args(NULL, "i", NULL, NULL) == -1);
+    uint64_t x[16];
+    float f[8];
+    struct Cpu cpu;
+    memset(&cpu, 0, sizeof cpu);
+    cpu.r[3] = 0x12345678u;
+    cpu.v.f[2] = 2.5f;
+    CHECK(r->arg_u32(&cpu, 3) == 0x12345678u && r->arg_u32(NULL, 3) == 0 && r->arg_u32(&cpu, 99) == 0);
+    CHECK(r->arg_f32(&cpu, 2) == 2.5f && r->arg_f32(NULL, 0) == 0.0f);
+    r->ret_u32(&cpu, 0xabcdef01u);
+    CHECK(cpu.r[0] == 0xabcdef01u);
+    r->ret_u64(&cpu, 0x1122334455667788ull);
+    CHECK(cpu.r[0] == 0x55667788u && cpu.r[1] == 0x11223344u);
+    r->ret_f32(&cpu, 1.25f);
+    CHECK(cpu.v.f[0] == 1.25f);
+    r->ret_u32(NULL, 1); r->ret_u64(NULL, 1); r->ret_f32(NULL, 1.0f);  // must be safe no-ops
+    char *out = NULL;
+    uint32_t olen = 0;
+    CHECK(rm_render_transform_glsl(RM_SHADER_FRAGMENT, 0x1234, 0x55, "void main(){}", 13, &out, &olen) == 0 && !out);
+    rm_render_bind_nvn_args(fake_nvn_args_bridge);
+    memset(x, 0, sizeof x);
+    memset(f, 0, sizeof f);
+    CHECK(r->nvn_args(&cpu, "iiifl", x, f) == 0 && x[0] == 11 && x[1] == 22 && x[2] == 0x1234 &&
+          x[3] == 0x1122334455667788ull && f[0] == 1.5f);
+    rm_render_bind_nvn_args(NULL);
+}
+
 static void test_ui_font_api(void) {
     printf("\n== custom UI fonts: rm.ui_font / ui_font_raw / ui_font_use, native export, panel font binding ==\n");
     const RmNativeUiFontV1 *nf = rm_native_ui_font_v1();
@@ -5154,6 +5199,7 @@ int main(int argc, char **argv) {
     test_mhgu_registry();
     test_mhgu_weapon_type();
     test_ui_font_api();
+    test_render_api();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();

@@ -93,6 +93,10 @@ int dispatch_interpret(uint32_t entry, uint32_t end);
 uint32_t hle_register(const char *name, HostFn fn);  // returns a fake guest address
 HostFn hle_lookup_impl(const char *name);
 void hle_override(uint32_t guest_addr, HostFn fn, const char *name);
+// Replace/restore an existing HLE route slot (host implementation registered for a guest import name) by name.
+// Used by the native render/shader interface; returns 0 on success, -1 if the route does not exist or has no handler.
+int hle_route_replace(const char *name, HostFn fn, HostFn *previous);
+int hle_route_restore(const char *name, HostFn fn, HostFn restore);
 // Function hooks: calls of the recompiled function at addr run detour (any guest address: recompiled, interpreted or
 // host code) instead, with the function's arguments and return address (detour 0 removes the hook). The check sits
 // in every function's entry (FN_ENTER, cpu.h). fnhook_call_original runs the function itself; a trampoline address

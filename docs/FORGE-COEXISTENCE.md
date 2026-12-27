@@ -111,3 +111,12 @@
 - 代码：`runtime/mod_native_scoped.h`、`runtime/forge_scoped.inc`、`runtime/loader.c`（`scoped_symbols`）、`runtime/forge.c`（`forge_init` 安全启动、`frame_update` 中 `scope_cpu` 包裹 `runtime_mods_frame`）
 - 证据：`evidence/p2/run185-forge-narrow-bridge.txt` 及日志/截图
 - 历史对比：`archive/RUNTIME-MODS-VS-FORGE.md`（2026-12-24，勿当现状）
+
+## 外置 Forge 插件实测（run190，2026-12-27）
+
+- 外部 `XDfield/MHGURecomp-Multiplayer-Visual-Sync` v0.1.0（MIT，AArch32 Forge 2.0 NRO，release sha256 `3b82b704…`）作为**全局 Forge 插件**放入 `mods/MHGURecomp-Multiplayer-Visual-Sync/romfs/nativeNX/plugins/` + `load_order.txt`：
+  - 本 fork Linux master 构建加载成功：`[forge] plugin mhgu_multiplayer_visual_sync.nro`；`[mhgu-visual-sync] mirror init base=00200000 start_clip=00b54640 draw=1 eval=1/1 fx=1 actor=1`；
+    `channel open port=47350 mod=8`；城镇启动正常。它依赖 `forge_hook_create`/`forge_mem_getMainTextAddr`/`forge_log` 与 `_ZN2nn6socket*`（vsock/LDN），全部在全局 Forge 路径可用。
+  - 它不能用 `rm_native_forge_v1` scoped companion 承载（其导入超出 scoped 白名单：`_ZN2nn6socket*` 等；`hle_*`/NVN 导入同样被 scoped 拒绝）。
+  - 其 hook/调用地址在当前 `generated/main` 均存在（`f_b3b124`、`f_739da4`、`f_b55c84`、`f_b56aa0`、`f_4fafc4` 等）；**双端真实同步/联机未测**（单实例）；README 自述主要按 2 人、0.21.4.x/1.4.0 测试。
+  - 本仓库不打包/不内置该外部插件；证据 `docs/evidence/p2/run190-visual-sync-forge-load.*`。

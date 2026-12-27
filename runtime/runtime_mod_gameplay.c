@@ -367,6 +367,13 @@ void rm_gameplay_init(void) {
     rm_host_point_register("game.model.before_draw", 0x894FF0u, 13);
     rm_host_point_register("game.model.after_draw", 0x894FF0u, 14);
     rm_host_point_register("game.model.stage_draw", 0x51BED0u, 15);
+    // Render/model/actor functions used by the external MHGURecomp Multiplayer Visual Sync Forge plugin (run190).
+    rm_host_point_register("game.model.draw_model", 0x93B124u, 16);
+    rm_host_point_register("game.model.pose_a", 0x955C84u, 17);
+    rm_host_point_register("game.model.pose_b", 0x956AA0u, 18);
+    rm_host_point_register("game.actor.draw", 0x539DA4u, 19);
+    rm_host_point_register("game.item.effect", 0x2FAFC4u, 20);
+    rm_host_point_register("game.model.start_clip", 0x954640u, 21);
     G.hit_damage_point_id = 8;
     G.hit_settle_point_id = 11;
     G.track_enabled = (G.track_hit_addr && G.track_damage_addr && G.track_apply_addr) ? 1 : 0;

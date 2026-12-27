@@ -2,6 +2,7 @@
 #include "mod_native.h"
 #include "mod_native_resources.h"
 #include "mod_native_scoped.h"
+#include "mod_native_render.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -150,6 +151,7 @@ static void on_frame(const RmHostApi *api, void *user, const char *name, double 
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (!api || api->size < sizeof(RmHostApi) || api->version != RM_NATIVE_API_VERSION) return 1;
+    const RmNativeRenderV1 *rr;
     // keybind rows
     const char *rows[32];
     int nrows = api->keybind_rows(api, rows, 32);
@@ -237,6 +239,18 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (api->shared_delete(api, "native-p4.kv") != 0 || api->shared_exists(api, "native-p4.kv")) return 42;
     int h = 0;
     if (api->event_add(api, "host.frame", 0, on_frame, NULL, &h) != 0) return 20;
+#ifdef _WIN32
+    const RmNativeRenderV1 *(*get_render)(void) = (const RmNativeRenderV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_RENDER_V1_NAME);
+#else
+    const RmNativeRenderV1 *(*get_render)(void) = (const RmNativeRenderV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_RENDER_V1_NAME);
+#endif
+    if (!get_render || !(rr = get_render()) || rr->abi != RM_RENDER_API_VERSION || rr->size != sizeof *rr) return 50;
+    int th = rr->shader_transform_add(api, NULL, NULL);
+    if (th != -1) return 51;
+    RmNvnWrapperFn o = NULL;
+    if (rr->route_hook(api, "nvnNoSuchRoute", (RmNvnWrapperFn)api->log, &o) != -1) return 52;
+    if (rr->route_hook(api, "notNvnRoute", (RmNvnWrapperFn)api->log, &o) != -1) return 53;
+    if (rr->nvn_args(NULL, "i", NULL, NULL) != -1) return 54;
     api->log(api, 0, "native-p4 init ok");
     return 0;
 }

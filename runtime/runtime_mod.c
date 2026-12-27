@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,8 @@
 #include "runtime_mod_ui.h"
 #include "mod_native.h"
 #include "mod_native_content.h"
+#include "mod_native_render.h"
+#include "runtime_render_hooks.h"
 #include "runtime_mod_scene.h"
 #include "runtime_mod_gameplay.h"
 #include "settings_locale.h"
@@ -3603,6 +3606,248 @@ static RmHostApi g_native_api;
 
 static RmMod *native_api_mod(const RmHostApi *api) { return api && api->ctx ? (RmMod *)api->ctx : NULL; }
 
+// ---- Native render/shader interface (rm_native_render_v1; runtime/mod_native_render.h) --------------------------
+// GLSL transforms (renderer calls rm_render_transform_glsl from runtime/nvn/vulkan/exec.c) and NVN HLE route wrappers
+// (dispatch.c hle_route_replace/restore). Handles/ownership are per mod; rollback/shutdown restores hooks and drops
+// transforms in remove_mod_bits() -> rm_render_drop_owner().
+typedef struct {
+    RmMod *owner;
+    void *user;
+    RmShaderTransformFn fn;
+    int handle;
+    int active;
+} RmRenderTransform;
+typedef struct {
+    RmMod *owner;
+    char name[128];
+    HostFn wrapper, original;
+    int active;
+} RmRenderRoute;
+static pthread_mutex_t g_render_mu = PTHREAD_MUTEX_INITIALIZER;
+static RmRenderTransform g_render_transforms[RM_RENDER_MAX_TRANSFORMS];
+static RmRenderRoute g_render_routes[RM_RENDER_MAX_ROUTES];
+static int g_render_next_handle = 1;
+static RmRenderNvnArgsFn g_render_nvn_args_fn;
+static RmRenderRouteHookFn g_render_route_hook_fn;
+static RmRenderRouteRestoreFn g_render_route_restore_fn;
+static RmRenderRouteLookupFn g_render_route_lookup_fn;
+static RmRenderRouteRegisterFn g_render_route_register_fn;
+
+void rm_render_bind_nvn_args(RmRenderNvnArgsFn fn) { __atomic_store_n(&g_render_nvn_args_fn, fn, __ATOMIC_RELEASE); }
+void rm_render_bind_hooks(RmRenderRouteHookFn hook, RmRenderRouteRestoreFn restore, RmRenderRouteLookupFn lookup,
+                          RmRenderRouteRegisterFn reg) {
+    __atomic_store_n(&g_render_route_hook_fn, hook, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_render_route_restore_fn, restore, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_render_route_lookup_fn, lookup, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_render_route_register_fn, reg, __ATOMIC_RELEASE);
+}
+
+int rm_render_transform_glsl(uint32_t stage, uint32_t code_addr, uint64_t code_hash, const char *source, uint32_t len,
+                             char **out, uint32_t *out_len) {
+    if (!source || !out || !out_len) return -1;
+    RmRenderTransform snap[RM_RENDER_MAX_TRANSFORMS];
+    int n = 0;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_RENDER_MAX_TRANSFORMS; i++)
+        if (g_render_transforms[i].active) snap[n++] = g_render_transforms[i];
+    pthread_mutex_unlock(&g_render_mu);
+    if (!n) return 0;
+    uint32_t cap = RM_SHADER_TRANSFORM_CAP;
+    if ((uint64_t)len + 1 > cap) return -1;
+    char *a = malloc(cap), *b = malloc(cap);
+    if (!a || !b) { free(a); free(b); return -1; }
+    memcpy(a, source, len);
+    a[len] = 0;
+    char *cur = a, *next = b;
+    uint32_t cur_len = len;
+    int changed = 0;
+    for (int i = 0; i < n; i++) {
+        memcpy(next, cur, (size_t)cur_len + 1);
+        uint32_t r = snap[i].fn(snap[i].user, stage, code_addr, code_hash, next, cur_len, cap);
+        if (r == 0) continue;
+        if (r >= cap) {
+            LOG("[render] shader transform #%d (mod %s) failed: stage %u code %08x returned %u (cap %u), kept previous source\n",
+                snap[i].handle, snap[i].owner ? snap[i].owner->id : "?", stage, code_addr, r, cap);
+            continue;
+        }
+        next[r] = 0;
+        char *swap = cur; cur = next; next = swap;
+        cur_len = r;
+        changed = 1;
+    }
+    if (!changed) { free(a); free(b); return 0; }
+    char *other = (cur == a) ? b : a;
+    free(other);
+    *out = cur;
+    *out_len = cur_len;
+    LOG("[shader] mod GLSL transform: stage %u code %08x hash %016llx -> %u bytes\n", stage, code_addr,
+        (unsigned long long)code_hash, cur_len);
+    return 1;
+}
+
+static int render_transform_add(const RmHostApi *api, void *user, RmShaderTransformFn fn) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !fn) { set_error("render: shader transform needs a native mod and callback"); return -1; }
+    int handle = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_RENDER_MAX_TRANSFORMS; i++) {
+        if (g_render_transforms[i].active) continue;
+        handle = g_render_next_handle++;
+        if (g_render_next_handle <= 0) g_render_next_handle = 1;
+        g_render_transforms[i] = (RmRenderTransform){m, user, fn, handle, 1};
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (handle < 0) set_error("render: too many shader transforms (max %d)", RM_RENDER_MAX_TRANSFORMS);
+    return handle;
+}
+
+static int render_transform_remove(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    if (!m || handle <= 0) return -1;
+    int r = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_RENDER_MAX_TRANSFORMS; i++) {
+        if (g_render_transforms[i].active && g_render_transforms[i].handle == handle) {
+            if (g_render_transforms[i].owner != m) { set_error("render: shader transform %d belongs to another mod", handle); break; }
+            g_render_transforms[i].active = 0;
+            r = 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (r < 0 && !strstr(rm_host_last_error(), "belongs")) set_error("render: unknown shader transform %d", handle);
+    return r;
+}
+
+static int render_route_hook(const RmHostApi *api, const char *route, RmNvnWrapperFn wrapper, RmNvnWrapperFn *original) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !route || !wrapper || !original) { set_error("render: route_hook needs a native mod, route, wrapper and original"); return -1; }
+    if (strncmp(route, "nvn", 3) || strlen(route) >= sizeof g_render_routes[0].name) {
+        set_error("render: route_hook only wraps existing NVN HLE routes (nvn...)");
+        return -1;
+    }
+    pthread_mutex_lock(&g_render_mu);
+    int slot = -1;
+    for (int i = 0; i < RM_RENDER_MAX_ROUTES; i++) {
+        if (g_render_routes[i].active && g_render_routes[i].owner == m && !strcmp(g_render_routes[i].name, route)) {
+            pthread_mutex_unlock(&g_render_mu);
+            set_error("render: route %s is already hooked by this mod", route);
+            return -1;
+        }
+        if (!g_render_routes[i].active && slot < 0) slot = i;
+    }
+    if (slot < 0) {
+        pthread_mutex_unlock(&g_render_mu);
+        set_error("render: too many NVN route hooks (max %d)", RM_RENDER_MAX_ROUTES);
+        return -1;
+    }
+    RmRenderRouteHookFn hook_fn = __atomic_load_n(&g_render_route_hook_fn, __ATOMIC_ACQUIRE);
+    RmRenderRouteLookupFn lookup_fn = __atomic_load_n(&g_render_route_lookup_fn, __ATOMIC_ACQUIRE);
+    RmRenderRouteRegisterFn reg_fn = __atomic_load_n(&g_render_route_register_fn, __ATOMIC_ACQUIRE);
+    RmRenderFn prev = NULL;
+    int hooked = hook_fn ? hook_fn(route, wrapper, &prev) : -1;
+    if (hooked != 0 || !prev) {
+        // NVN routes are resolved lazily by the game's nvnDeviceGetProcAddress()/nvnBootstrapLoader(), after mods
+        // init. Register the route now with our wrapper; when the game resolves it, hle_register() returns this slot
+        // and the wrapper receives the original host implementation directly. Otherwise reject unknown routes.
+        RmRenderFn impl = lookup_fn ? lookup_fn(route) : NULL;
+        if (!impl || !reg_fn || !reg_fn(route, wrapper)) {
+            pthread_mutex_unlock(&g_render_mu);
+            set_error("render: NVN route %s is not available on this host", route);
+            return -1;
+        }
+        prev = impl;
+    }
+    g_render_routes[slot].owner = m;
+    snprintf(g_render_routes[slot].name, sizeof g_render_routes[slot].name, "%s", route);
+    g_render_routes[slot].wrapper = (HostFn)wrapper;
+    g_render_routes[slot].original = (HostFn)prev;
+    g_render_routes[slot].active = 1;
+    *original = (RmNvnWrapperFn)prev;
+    pthread_mutex_unlock(&g_render_mu);
+    LOG("[render] mod %s hooked NVN route %s\n", m->id, route);
+    return 0;
+}
+
+static int render_route_unhook(const RmHostApi *api, const char *route) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !route) return -1;
+    int r = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_RENDER_MAX_ROUTES; i++) {
+        RmRenderRoute *h = &g_render_routes[i];
+        if (!h->active || h->owner != m || strcmp(h->name, route)) continue;
+        RmRenderRouteRestoreFn restore_fn = __atomic_load_n(&g_render_route_restore_fn, __ATOMIC_ACQUIRE);
+        if (!restore_fn || restore_fn(route, (RmRenderFn)h->wrapper, (RmRenderFn)h->original) != 0) {
+            set_error("render: route %s has another hook above this mod's (unhook in reverse order)", route);
+        } else {
+            h->active = 0;
+            r = 0;
+        }
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (r < 0 && !rm_host_last_error()[0]) set_error("render: route %s is not hooked by this mod", route);
+    return r;
+}
+
+void rm_render_drop_owner(RmMod *m) {
+    if (!m) return;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_RENDER_MAX_TRANSFORMS; i++)
+        if (g_render_transforms[i].active && g_render_transforms[i].owner == m) g_render_transforms[i].active = 0;
+    for (int i = RM_RENDER_MAX_ROUTES - 1; i >= 0; i--) {
+        RmRenderRoute *h = &g_render_routes[i];
+        if (!h->active || h->owner != m) continue;
+        RmRenderRouteRestoreFn restore_fn = __atomic_load_n(&g_render_route_restore_fn, __ATOMIC_ACQUIRE);
+        if (!restore_fn || restore_fn(h->name, (RmRenderFn)h->wrapper, (RmRenderFn)h->original) != 0)
+            LOG("[render] mod %s: could not restore NVN route %s (another hook is above it)\n", m->id, h->name);
+        h->active = 0;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+}
+
+static int render_nvn_args(void *cpu, const char *sig, uint64_t *x, float *f) {
+    RmRenderNvnArgsFn fn = __atomic_load_n(&g_render_nvn_args_fn, __ATOMIC_ACQUIRE);
+    if (!fn || !cpu || !sig || !x || !f) return -1;
+    struct { uint64_t x[16]; float f[8]; } a;
+    memset(&a, 0, sizeof a);
+    fn(cpu, sig, &a);
+    memcpy(x, a.x, sizeof a.x);
+    memcpy(f, a.f, sizeof a.f);
+    return 0;
+}
+static uint32_t render_arg_u32(void *cpu, unsigned index) {
+    return cpu && index < 16 ? ((Cpu *)cpu)->r[index] : 0;
+}
+static float render_arg_f32(void *cpu, unsigned index) {
+    return cpu && index < 64 ? ((Cpu *)cpu)->v.f[index] : 0.0f;
+}
+static void render_ret_u32(void *cpu, uint32_t value) { if (cpu) ((Cpu *)cpu)->r[0] = value; }
+static void render_ret_u64(void *cpu, uint64_t value) {
+    if (!cpu) return;
+    ((Cpu *)cpu)->r[0] = (uint32_t)value;
+    ((Cpu *)cpu)->r[1] = (uint32_t)(value >> 32);
+}
+static void render_ret_f32(void *cpu, float value) { if (cpu) ((Cpu *)cpu)->v.f[0] = value; }
+
+static const RmNativeRenderV1 g_render_api = {
+    sizeof g_render_api,
+    RM_RENDER_API_VERSION,
+    render_transform_add,
+    render_transform_remove,
+    render_route_hook,
+    render_route_unhook,
+    render_nvn_args,
+    render_arg_u32,
+    render_arg_f32,
+    render_ret_u32,
+    render_ret_u64,
+    render_ret_f32,
+};
+RM_NATIVE_EXPORT const RmNativeRenderV1 *rm_native_render_v1(void) { return &g_render_api; }
+
 // Append-only so an old guest pointer cannot call a different mod after a reload.
 // As with hooks, register on the game thread and unload only after it quiesces.
 typedef struct { RmMod *owner; RmGuestCallback cb; } GuestSlot;
@@ -5721,6 +5966,7 @@ RM_NATIVE_EXPORT const RmInterfaceHeader *rm_native_query_interface(const RmInte
 static void remove_mod_bits(RmMod *m) {
     remove_mod_insns(m);
     remove_mod_ui(m);
+    rm_render_drop_owner(m);
     for (int i = 0; i < H->nhooks; i++) {
         RmHook *hk = H->hooks[i];
         if (hk->active && hk->mod == m) {

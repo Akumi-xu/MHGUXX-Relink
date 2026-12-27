@@ -33,6 +33,8 @@
 #include "shaders.h"
 #include "../scene_pass.h"
 #include "scene_fx.h"
+#include "../../runtime_render_hooks.h"
+#include "../../mod_native_render.h"
 #include "vk.h"
 #ifdef MHGU_OHOS
 #include "../../platform/ohos_xengine.h"
@@ -2929,9 +2931,32 @@ static void save_glsl(const char *src, uint64_t addr, const char *suffix) {
 #define FXAA_FS_HASH 0x8530ded68f4407dfull  // the game's FXAA fragment shader
 static uint64_t prog_fs_hash(Prog *p);
 
+// Native render/shader interface: hash the guest shader code (stable key for mods) and let registered mod callbacks
+// transform the translated GLSL before compilation. On success the ShaderInfo owns the new NUL-terminated buffer.
+static uint64_t shader_code_hash(uint64_t code, uint64_t max_len) {
+    if (!code || !max_len) return 0;
+    const uint8_t *p = G2H((uint32_t)code);
+    uint32_t n = (uint32_t)(max_len < 65536 ? max_len : 65536);
+    uint64_t h = 1469598103934665603ull;
+    for (uint32_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ull; }
+    return h;
+}
+static void shader_transform(ShaderInfo *si, uint64_t code, uint64_t cmax, uint32_t stage) {
+    if (!si || !si->msl || !code) return;
+    char *out = NULL;
+    uint32_t n = 0;
+    uint64_t h = shader_code_hash(code, cmax);
+    if (rm_render_transform_glsl(stage, (uint32_t)code, h, si->msl, (uint32_t)strlen(si->msl), &out, &n) > 0 && out) {
+        free(si->msl);
+        si->msl = out;
+    }
+}
+
 static void compile_program(void *arg) {
     Prog *p = arg;
     uint64_t t0 = plat_now_ns();
+    shader_transform(p->vi, p->code[0], p->cmax[0], RM_SHADER_VERTEX);
+    shader_transform(p->fi, p->code[1], p->cmax[1], RM_SHADER_FRAGMENT);
     size_t nv = 0, nf = 0;
     uint32_t *sv = vk_glsl_to_spirv(p->vi->msl, STAGE_VERTEX, "vs", &nv);
     const char *fsrc = p->fi->msl;
@@ -4748,6 +4773,7 @@ static CsProg *compute_program(NvnProgram *np) {
         cp->local[i] = s5->control ? *(const uint32_t *)(s5->control + 0x748 + 4 * i) : 1;
         if (!cp->local[i]) cp->local[i] = 1;
     }
+    shader_transform(cp->si, s5->code_addr, s5->const_offset ? s5->const_offset : 0x10000, RM_SHADER_COMPUTE);
     save_glsl(cp->si->msl, s5->code_addr, "cs");
     run_job(build_compute, cp);
     return cp;

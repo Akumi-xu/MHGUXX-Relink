@@ -484,3 +484,22 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
   2.0.0-preview.2 在 quest 101 观察 interface/arena；本机无 Windows/外部模组二进制，未复现）；Windows host symbol guard 32 项由
   Windows CI 验证；Android/OHOS native 未验证（可选导出仅桌面 native 层）。文档按仓库合并政策并入
   `RUNTIME-MODS-API.md §9`，不保留单独 `NATIVE-MOD-RESOURCES.md`。
+
+## 独立导出 `rm_native_render_v1`（shader/render 接口，run190，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT const RmNativeRenderV1 *rm_native_render_v1(void);`（getter，需调用；`size`/`abi=1` 校验），定义在
+  `runtime/mod_native_render.h`，实现 `runtime/runtime_mod.c` + `dispatch.c`（`hle_route_replace/restore`）+ `nvn/vulkan/exec.c`（GLSL 变换）。
+  可选导出，不进 `RmHostApi` v17；`test_native_abi` 锁 88B 布局/字段偏移；`tools/check_host_symbols.py` 导出清单 46→**47**。
+- 能力与边界：
+  1. **GLSL shader transform**（`shader_transform_add/remove`）：在 `compile_program`/`build_compute` 编译前改写宿主翻译的
+     VS/FS/CS GLSL；回调按注册顺序链式、1 MiB 缓冲、返回 0 不变/新长度/>cap 失败保原；沿用原 `ShaderInfo` 反射/管线/缓存；
+     必须保持原 uniform/纹理/attribute/varying 接口（不支持增删绑定）；`rmod_init` 中注册（首次编译前，已编译不回改）；
+     回调在编译线程运行，须快、线程安全、不可回调宿主；`MHGU_GLSL_OVERRIDE` 仍可覆盖。
+  2. **NVN route hook**（`route_hook/unhook`）：按 `nvn*` 名称包装现存/延迟解析的 NVN HLE 路由；`rmod_init` 中提前注册由宿主预建
+     slot（游戏 `nvnDeviceGetProcAddress`/`nvnBootstrapLoader` 返回 wrapper，`original` 为宿主原实现）；已解析路由可替换（`original` 为当前外层）；
+     每 mod 每路由 1 个、最多 64 条；`route_unhook` 仅最外层（LIFO）；rollback/shutdown 自动恢复；`RmHostApi`/V2/80B 不变。
+     参数/返回值助手：`nvn_args(cpu,sig,x[16],f[8])`、`arg_u32/arg_f32`、`ret_u32/ret_u64/ret_f32`；`nvn_args` 依赖
+     `runtime/nvn/nvn_args.c`，headless 测试不绑定（返回 -1），真实宿主由 `main.c` 绑定；HLE 路由替换也经 `main.c` 绑定，
+     headless 测试不链接 `dispatch.c`。
+  3. 仅 native；Lua/WASM 不提供 shader/route 回调。验收：`tests/test_native_abi.c`、`tests/test_runtime_mod.c::test_render_api`、
+     `tests/native_p4_mod.c`（导出/错误路径）、实机 run190（VS/FS 变换、BaseVertex wrapper 50 万+转发、正常画面）。

@@ -39,3 +39,9 @@ README 记录已实测群版 `master-bda3906c`，对主线 `7718b155` 的 v17 �
 - 相关 ABI 审计脚本/守卫：`tools/check_host_symbols.py`（新增 hle 导出）；本机偏移核验命令见下：
   `gcc -I runtime` 编译 `sizeof(RmHostApi)`/`offsetof(...)` 探针（结果 `size=992, call_next=176, hit_context=168, shared_set=568,
   data_delete=600, guest_call_fp=904, guest_scan=912`）。
+
+## 2026-12-27 更新：正式 shader/render 接口（run190）
+
+- 新增可选 native 导出 **`rm_native_render_v1`**：GLSL shader transform（改写宿主翻译的 VS/FS/CS GLSL 后编译）+ NVN route hook（按 `nvn*` 名称包装路由、提前注册、原实现转发、LIFO/自动恢复、`nvn_args`/`arg_*`/`ret_*` 参数助手）。
+  这给 Anime Toon 这类渲染模组提供了**正式接口**，不再需要裸 `hle_lookup_impl`/`hle_register` + guest call-site 补丁；本机 run190 已验证 VS/FS 变换与 `nvnCommandBufferDrawElementsBaseVertex` wrapper 转发（50 万+次；详见 `docs/evidence/p2/run190-render-shader.txt`）。
+- 边界：GLSL 变换须保持原 shader 绑定/attribute/varying 接口（不支持增删绑定）；仅 native；已编译 shader 不回改；Anime Toon 10.x 本身**未在本机编译/运行**，也未移植到新接口；其 22 路由/自绘 shader 方案与 `rm_native_render_v1` 的关系见 API M5-5 / ABI-POLICY。

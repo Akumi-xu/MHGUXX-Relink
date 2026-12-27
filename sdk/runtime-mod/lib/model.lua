@@ -23,6 +23,17 @@ M.JOINT_STRIDE = 0xa0
 M.JOINT_WORLD = 0x10
 M.RESOURCE_PATH = 0x08
 M.MAX_JOINTS = 128
+-- 2026-12-27: hunter part models (M5 model.draw) keep a kind -> skeleton-record map at +0x498 (256 bytes), record
+-- count at +0x490 and the 160-byte records at +0x494 (posed 4x4 world at record +0x10); the model root 4x4 is at +0xb0.
+-- Actor part pointers (ids 0..9, id 0 = the actor itself) are at actor + 0x2384 + 4*(id-1); player slots come from the
+-- game's sPlayer/sGameContext globals. Reference: MHGURecomp Multiplayer Visual Sync (external Forge plugin).
+M.KIND_MAP = 0x498
+M.ROOT_MATRIX = 0xb0
+M.ACTOR_PARTS = 0x2384
+M.PLAYER_ADDR = 0x1a85b58
+M.PLAYER_SLOT0 = 0x1c
+M.GAME_CTX_ADDR = 0x1a8ca48
+M.GAME_LOCAL_SLOT = 0x30
 
 local function u32(a) return rm.guest_read_u32(a) or 0 end
 local function fdec(a)
@@ -143,6 +154,126 @@ function M.restore_joints(saved)
         n = n + 1
     end
     return n
+end
+
+-- ---- kind-addressed skeleton records (hunter parts/weapons; same data the visual-sync reference plugin mirrors) ----
+-- Joint index for a skeleton kind (0..255) from the model's kind map, or nil when absent/out of range.
+function M.kind_index(model, kind)
+    if type(model) ~= 'number' or model == 0 or type(kind) ~= 'number' or kind < 0 or kind > 255 then return nil end
+    local map, count = u32(model + M.KIND_MAP), u32(model + M.OFF.joint_count)
+    if map == 0 or count == 0 or count > 256 then return nil end
+    local b = rm.guest_read_bytes(map + kind, 1)
+    if not b or #b ~= 1 then return nil end
+    local idx = b:byte(1)
+    if idx == 0xff or idx >= count then return nil end
+    return idx
+end
+
+-- 4x4 world matrix (16 u32 words) of skeleton kind `kind`, or nil (missing kind/invalid model).
+function M.kind_words(model, kind)
+    local idx = M.kind_index(model, kind)
+    return idx and M.joint_words(model, idx) or nil
+end
+
+-- Write a 4x4 world matrix for skeleton kind `kind`; returns true on success.
+function M.set_kind_words(model, kind, words)
+    local idx = M.kind_index(model, kind)
+    if not idx or type(words) ~= 'table' then return false end
+    return M.set_joint_words(model, idx, words)
+end
+
+-- Write joint i's 4x4 world matrix (16 u32 words) at joint + 0x10; returns 16 on success.
+function M.set_joint_words(model, i, words)
+    if type(i) ~= 'number' or i < 0 or i >= M.MAX_JOINTS or type(words) ~= 'table' or #words < 16 then return 0 end
+    local a = M.joint_addr(model, i)
+    if not a then return 0 end
+    for k = 0, 15 do rm.guest_write_u32(a + k * 4, words[k + 1] or 0) end
+    return 16
+end
+
+-- Root 4x4 matrix of a model (model + 0xb0), 16 u32 words.
+function M.root_words(model)
+    if type(model) ~= 'number' or model == 0 then return nil end
+    local t = {}
+    for k = 0, 15 do t[k + 1] = u32(model + M.ROOT_MATRIX + k * 4) end
+    return t
+end
+
+function M.set_root_words(model, words)
+    if type(model) ~= 'number' or model == 0 or type(words) ~= 'table' or #words < 16 then return false end
+    for k = 0, 15 do rm.guest_write_u32(model + M.ROOT_MATRIX + k * 4, words[k + 1] or 0) end
+    return true
+end
+
+-- Capture a model's root + kind-addressed joint matrices: {root={16 words}, joints={{kind=,index=,words={...}}, ...}}.
+-- `joints` is ordered by kind ascending; stage models (no kind map) return an empty list. Safe on invalid models.
+function M.skeleton(model)
+    local sk = { root = {}, joints = {} }
+    if type(model) ~= 'number' or model == 0 then return sk end
+    sk.root = M.root_words(model) or {}
+    local count, map, recs = u32(model + M.OFF.joint_count), u32(model + M.KIND_MAP), u32(model + M.OFF.joints)
+    if count == 0 or count > 256 or map == 0 or recs == 0 then return sk end
+    for kind = 0, 255 do
+        local idx = M.kind_index(model, kind)
+        if idx then
+            local w = M.joint_words(model, idx)
+            if w then sk.joints[#sk.joints + 1] = { kind = kind, index = idx, words = w } end
+        end
+    end
+    return sk
+end
+
+-- Apply a captured skeleton to `model`: writes root (if present) and every kind whose kind map exists on the target.
+-- Returns the number of joint matrices written (0 when the model has no matching kind map).
+function M.apply_skeleton(model, sk)
+    if type(model) ~= 'number' or model == 0 or type(sk) ~= 'table' then return 0 end
+    if type(sk.root) == 'table' and #sk.root >= 16 then M.set_root_words(model, sk.root) end
+    local count, map, recs = u32(model + M.OFF.joint_count), u32(model + M.KIND_MAP), u32(model + M.OFF.joints)
+    if count == 0 or count > 256 or map == 0 or recs == 0 or type(sk.joints) ~= 'table' then return 0 end
+    local n = 0
+    for _, e in ipairs(sk.joints) do
+        if type(e) == 'table' and type(e.words) == 'table' and #e.words >= 16 then
+            if M.set_kind_words(model, e.kind, e.words) then n = n + 1 end
+        end
+    end
+    return n
+end
+
+-- ---- actor/part model lookup (MHGU 1.4.0 globals; read-only helpers) ----
+-- Hunter/actor model for a player slot 0..3 (from sPlayer + 0x1c + 4*slot), or nil.
+function M.actor_for_slot(slot)
+    if type(slot) ~= 'number' or slot < 0 or slot > 3 then return nil end
+    local sp = u32(M.PLAYER_ADDR)
+    if sp == 0 then return nil end
+    local a = u32(sp + M.PLAYER_SLOT0 + 4 * slot)
+    return a ~= 0 and a or nil
+end
+-- Local player slot 0..3 (from sGameContext + 0x30), or nil.
+function M.local_slot()
+    local gc = u32(M.GAME_CTX_ADDR)
+    if gc == 0 then return nil end
+    local s = u32(gc + M.GAME_LOCAL_SLOT)
+    return s < 4 and s or nil
+end
+function M.actor_for_local()
+    local s = M.local_slot()
+    return s and M.actor_for_slot(s) or nil
+end
+-- Model objects of an actor: id 0 = the actor itself, ids 1..9 = actor+0x2384[] part models (deduplicated);
+-- optional with_context=true adds M.context(model). Returns a list of {id=, model=, context=?}.
+function M.actor_parts(actor, with_context)
+    local out, seen = {}, {}
+    if type(actor) ~= 'number' or actor == 0 then return out end
+    local function add(id, obj)
+        if obj == 0 or seen[obj] then return end
+        seen[obj] = true
+        local e = { id = id, model = obj }
+        if with_context then e.context = M.context(obj) end
+        out[#out + 1] = e
+    end
+    add(0, actor)
+    for id = 1, 9 do add(id, u32(actor + M.ACTOR_PARTS + 4 * (id - 1))) end
+    return out
 end
 
 -- Wrap the model draw: before(model, ctx) runs before the original (may return a token), after(model, ctx, token)

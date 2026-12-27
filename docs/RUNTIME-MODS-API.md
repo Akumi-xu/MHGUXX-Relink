@@ -506,7 +506,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1379 checks、leak 1194/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1393 checks、leak 1208/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -1356,6 +1356,41 @@ local reg = content.register_weapon{
 - 无头 `test_nvn_draw_api`：宿主 `rm_nvn_draw_note` 两次后 `rm.nvn_draw`/`rm.nvn_draws(16)` 字段与环形顺序断言 →
   **749 checks**（LuaJIT/5.4）、valgrind **669/0**。探针 `scripts/real/mods/nvn-read/`。
 
+### M5-5 原生 Shader/Render 接口 + 模型/骨架/actor 辅助（run190）
+
+> 参考：Anime Toon 10.x（外部 native 渲染模组，用 22 个 NVN 路由接管做卡通/描边/材质）与
+> `MHGURecomp-Multiplayer-Visual-Sync`（外部 Forge 插件，hook draw_model/pose/actor draw/item effect + 骨架/actor 数据）。
+> 本仓库不打包/不内置这些外部模组。
+
+**`rm_native_render_v1`（可选 native 导出，导出 47 项）** — 头文件 [`runtime/mod_native_render.h`](../runtime/mod_native_render.h)，
+函数签名 `RM_NATIVE_EXPORT const RmNativeRenderV1 *rm_native_render_v1(void);`（**是 getter，要调用**：`const RmNativeRenderV1 *(*get)(void)=rm_native_lookup(api,"rm_native_render_v1"); rr=get?get():NULL;`，
+校验 `rr->abi==1 && rr->size>=sizeof`）。仅 native（host 回调）；`RmHostApi` v17/V2 exchange/80B action 命令不变。
+
+1. **GLSL shader transform**（改游戏 shader，不需 patch 游戏代码）：
+   - `shader_transform_add(api, user, fn)` 返回 handle（1..16，按注册顺序链式；`shader_transform_remove(api, handle)`）。
+   - 回调 `uint32_t fn(void *user, uint32_t stage, uint32_t code_addr, uint64_t code_hash, char *source, uint32_t len, uint32_t cap)`：
+     `stage` 0=VS/1=FS/5=CS；`source` 为宿主翻译后的 Vulkan GLSL（1 MiB 缓冲，`source[len]=0`）；返回 0=不变，或改写后的新长度（<cap，保留 NUL）；
+     返回 ≥cap 或失败 → 保留上一版并记日志。`code_addr` 是 guest shader 代码地址，`code_hash` 是宿主对最多 64 KiB 代码的 FNV-1a 64。
+   - 宿主在 `compile_program`/`build_compute` 编译前调用（`runtime/nvn/vulkan/exec.c`），沿用原 `ShaderInfo` 反射/管线/程序缓存；
+     **须在 shader 首次编译前注册（`rmod_init`）**；已编译 program 不回溯；回调在编译线程运行，须快、线程安全、不可回调宿主。
+   - 约束：**保持原 shader 的 uniform/纹理/attribute/varying 接口**（可改逻辑/追加 helper；新增/删除绑定不支持）；调试用 `MHGU_GLSL_OVERRIDE` 仍在其后覆盖。
+2. **NVN route hook**（包装游戏 NVN HLE 路由，完整自定义 pass/draw）：
+   - `route_hook(api, "nvn…", wrapper, &original)`：`wrapper`/`original` 为 `void (*)(void *cpu)`（`cpu` 不透明寄存器上下文）；转发 `original(cpu)`；只用 `nvn*` 现存路由；每个 mod 每路由 1 个、最多 64 条；`route_unhook(api, name)` 仅最外层（LIFO）；rollback/shutdown 自动恢复。
+   - NVN 路由由游戏 `nvnDeviceGetProcAddress`/`nvnBootstrapLoader` 延迟解析：在 `rmod_init` 里提前 `route_hook` 也可以——宿主预建 HLE slot，游戏解析时拿到 wrapper；`original` 为宿主原实现（已解析路由时为当前外层）。
+   - 参数助手：`nvn_args(cpu, sig, uint64_t x[16], float f[8])`（`sig` 同 `runtime/nvn/nvn.h`：`i` 32 位/指针、`l` 64 位、`f` float；如 `nvnCommandBufferDrawElements="iiiil"`、`...BaseVertex="iiiili"`）；
+     `arg_u32(cpu,i)`/`arg_f32(cpu,i)` 读原始 r[i]/s[i]；`ret_u32/ret_u64/ret_f32` 写返回值。包装函数在调用该 NVN 路由的线程执行。
+   - 示例：`rmod_init` 里 `route_hook(api,"nvnCommandBufferDrawElementsBaseVertex",wrap,&orig)`；`wrap(cpu)` 用 `nvn_args` 取 count，`orig(cpu)` 转发。
+3. **命名点（视觉同步参考）**：`game.model.draw_model`（0xb3b124）、`game.model.pose_a`（0xb55c84）、`game.model.pose_b`（0xb56aa0）、
+   `game.actor.draw`（0x739da4）、`game.item.effect`（0x4fafc4）、`game.model.start_clip`（0xb54640）——与 `game.model.draw` 一样用 `rm.hook`/`rm.event`。
+4. **`lib/model.lua` 增补**（纯 SDK，用 `rm.guest_*`）：`kind_index/kind_words/set_kind_words/set_joint_words/root_words/set_root_words/skeleton/apply_skeleton`
+   （model+0x498 kind→record map、+0x490 count、+0x494 160B records、+0x10 posed 4x4、+0xb0 root；`skeleton` 返回 `{root, joints={{kind,index,words}}}`；`apply_skeleton` 写回并返回写入数）；
+   `actor_for_slot/local_slot/actor_for_local/actor_parts`（`sPlayer=[0x1a85b58]`、`+0x1c+4*slot`、`sGameContext=[0x1a8ca48]`、`+0x30` 本地槽；`actor+0x2384[0..8]` 部件模型，id 0=actor 自身；仅 town/quest 中有效，存档选择/预览为 0/空）。
+5. **实机 run190**（证据 `evidence/p2/run190-render-shader.*`）：`render-hook` native + `model-probe` Lua；
+   `[shader] mod GLSL transform` VS/FS 生效并编译；`nvnCommandBufferDrawElementsBaseVertex` wrapper 转发 50 万+次画面正常；
+   frame1500 `draws=52288/actor.draw=51633/pose=6911/start_clip=55`；`probe TOWN ... parts=9 kinds=19 root_words=16 apply=19`；
+   `game.item.effect` 已挂钩（未使用道具，计数 0）。外部视觉同步 Forge 插件单独实测加载/5 hooks/vsock 打开（`run190-visual-sync-forge-load.*`；双端同步未测）。
+6. **未补**：代理模型/资源创建与绘制、LDN/vsock 广播网络、道具效果调用重放、面向新几何的自定义 GLSL pipeline（当前仅改写既有 shader；自定义三角形仍用固定 scene shader 或 route hook 接管 NVN）；详见 `P2-HELP-WANTED.md`。
+
 ### 目标轮 19：`game.model.stage_draw` 独立实机验证（run64）
 
 - 探针 `scripts/real/mods/stage-probe` 同时挂 `game.model.stage_draw`（0x71bed0）BEFORE/AFTER：
@@ -1542,8 +1577,22 @@ Resolve with `rm_native_lookup(api, "rm_native_ui_font_v1")` or `dlsym`/`GetProc
 Loads a font for this mod's Runtime Mods custom UI (`rm.ui_*` panels/pages/HUD); handles 1..16 are owned by the calling mod, `use(api, 0)` resets to
 the host font. `load_asset` reads a path relative to the mod directory (usually `assets/...`, like `ui_texture_file`), `load_builtin` accepts `"jetbrains"`, `"cjk"` or `"emoji"`,
 `load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK subset, monochrome emoji and ImGui's Latin default.
-Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **46**
-(`rm_native_ui_font_v1` + `rm_native_monster_trace_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **47**
+(`rm_native_ui_font_v1` + `rm_native_monster_trace_v1` + `rm_native_render_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+
+### `rm_native_render_v1` (shader/render interface, run190)
+
+`RM_NATIVE_EXPORT const RmNativeRenderV1 *rm_native_render_v1(void);` (a getter: call it; verify `abi == 1` and `size >= sizeof`).
+Structure/contract in `runtime/mod_native_render.h`; `RmHostApi` v17 unchanged; native-only. Fields: `shader_transform_add/remove`,
+`route_hook/unhook`, `nvn_args`, `arg_u32/arg_f32`, `ret_u32/ret_u64/ret_f32` (88 bytes on 64-bit; locked by `test_native_abi`).
+- Shader transforms rewrite the host's translated Vulkan GLSL for VS/FS/CS before compile; callbacks run in registration order on the
+  renderer's compile thread; register in `rmod_init` before first compile; preserve the shader's bindings/varyings; see §M5-5.
+- Route hooks wrap existing `nvn*` HLE routes by name, return the original handler (`void (*)(void*)`), can be installed in
+  `rmod_init` before the game resolves `nvnDeviceGetProcAddress`, and restore on `route_unhook` (LIFO) / mod rollback / shutdown.
+- `nvn_args(cpu, sig, x, f)` decodes NVN arguments (`i`/`l`/`f`, e.g. `"iiiil"` for `nvnCommandBufferDrawElements`, `"iiiili"` for
+  `...BaseVertex`); `arg_*`/`ret_*` read/write raw CPU registers. Verified in run190 (VS/FS transform compiled; BaseVertex wrapper
+  forwarded 500k+ draws; normal town render). Limits/boundaries: native only; no new bindings in transforms; compute path untested
+  in real game; route hooks available only after/around NVN route resolution, wrappers must be fast and thread-safe.
 
 ### `rm_native_forge_v1` (scoped Forge companions)
 

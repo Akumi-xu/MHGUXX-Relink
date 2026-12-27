@@ -169,6 +169,28 @@ rm.ui_font_use(h)  -- 该模组后续 rm.ui_* / HUD 用此字体；rm.ui_font_us
 - 回退链：自定义字体 → 内置 CJK 子集 → 内置单色 emoji → ImGui 默认拉丁字体；颜色 emoji 不支持，ZWJ 序列不整形。
 - native 可选导出 `rm_native_ui_font_v1`（`RmNativeUiFontV1`）；WASM `rm_ui_font*`/`rm_ui_font_use`；完整 API/边界见 [`RUNTIME-MODS-API.md`](RUNTIME-MODS-API.md) §3.6.1 与示例 [`examples/ui-font`](../sdk/runtime-mod/examples/ui-font)。
 
+### 7.4.2 Shader/Render 接口、模型/骨架辅助（run190）
+
+参考 Anime Toon 10.x（NVN 路由/着色器）与 MHGURecomp-Multiplayer-Visual-Sync（draw_model/pose/actor/骨架）补齐：
+```c
+// native mod: rm_native_render_v1 is a GETTER -> resolve and call it
+const RmNativeRenderV1 *(*get)(void) = (void*)rm_native_lookup(api, "rm_native_render_v1");
+const RmNativeRenderV1 *rr = get ? get() : NULL;
+if (!rr || rr->abi != 1 || rr->size < sizeof *rr) return 1;
+// 1) GLSL shader transform (register in rmod_init, before shaders compile)
+rr->shader_transform_add(api, my_ctx, my_glsl_callback);   // edits source[0..len] in place; 0=unchanged / new len
+// 2) NVN route wrapper (works even before nvnDeviceGetProcAddress resolves the route)
+RmNvnWrapperFn orig;
+rr->route_hook(api, "nvnCommandBufferDrawElementsBaseVertex", my_wrap, &orig);
+//   my_wrap(void *cpu): decode with rr->nvn_args(cpu,"iiiili",x,f), then orig(cpu);
+```
+- 详见 `docs/RUNTIME-MODS-API.md` M5-5 / §9 与 `RUNTIME-MODS-NATIVE-ABI-POLICY.md`；仅 native；GLSL 须保持原 shader 绑定/varying 接口；route 仅 `nvn*`，LIFO 卸载/自动恢复。
+- 视觉同步参考的命名点：`game.model.draw_model`、`game.model.pose_a`、`game.model.pose_b`、`game.actor.draw`、`game.item.effect`、`game.model.start_clip`（`rm.hook`/`rm.event`）。
+- `lib/model.lua` 新辅助：`model.skeleton(m)` / `model.apply_skeleton(m, sk)`、`kind_words/set_kind_words/set_joint_words/root_words/set_root_words`（kind map +0x498、record +0x10、root +0xb0）、
+  `model.local_slot()/actor_for_slot()/actor_for_local()/actor_parts(actor, with_context)`（town/quest 有效；存档选择/预览为 0）。
+- 实机 run190：VS/FS 变换、BaseVertex wrapper 50 万+转发、`probe TOWN ... parts=9 kinds=19 root_words=16 apply=19`；证据 `evidence/p2/run190-render-shader.*`。
+- 尚未补：代理模型/资源创建、LDN/vsock 广播、道具效果重放、自定义 GLSL 新几何 pipeline（见 `P2-HELP-WANTED.md`）。
+
 ### 7.5 新增模组武器 / 内容 API（P4 起步）
 
 `lib/content.lua`（见 `sdk/runtime-mod/lib/content.lua`，复制到 mod 的 `lib/` 后用 `assert(load(rm.asset_read('lib/content.lua')))()` 加载）：

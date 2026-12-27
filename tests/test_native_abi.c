@@ -8,6 +8,7 @@
 #include "mod_native_content.h"
 #include "mod_native_pcm.h"
 #include "mod_native_monster.h"
+#include "mod_native_render.h"
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
 _Static_assert(sizeof(RmMonsterFrameV1) == 104 && offsetof(RmMonsterViewV2, base) == 0, "monster v1 prefix");
@@ -21,6 +22,9 @@ _Static_assert(sizeof(RmMonsterActionStateV1) == 56 && offsetof(RmMonsterActionS
 _Static_assert(sizeof(RmMonsterTraceV1) == 44 && offsetof(RmMonsterTraceV1, radius) == 40 &&
                sizeof(RmMonsterTraceResultV1) == 64 && offsetof(RmMonsterTraceResultV1, position) == 20 &&
                offsetof(RmMonsterTraceResultV1, fraction) == 60, "monster trace v1");
+_Static_assert(sizeof(RmNativeRenderV1) == 88 && offsetof(RmNativeRenderV1, shader_transform_add) == 8 &&
+               offsetof(RmNativeRenderV1, route_hook) == 24 && offsetof(RmNativeRenderV1, nvn_args) == 40 &&
+               offsetof(RmNativeRenderV1, ret_f32) == 80, "native render API v1");
 _Static_assert(sizeof(RmMonsterExchangeV2) == 500 && sizeof(RmCatalogV1) == 8296, "portable content ABI");
 _Static_assert(sizeof(RmPcmV1) == 56 && sizeof(RmPcmSpatialV1) == 64, "PCM and spatial v1");
 _Static_assert(sizeof(RmMonsterObservationV1) == 684 && offsetof(RmMonsterObservationV1, joint) == 108 &&

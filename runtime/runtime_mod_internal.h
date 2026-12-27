@@ -78,6 +78,9 @@ struct RmSceneBatchV1;
 int rm_host_scene_atlas(RmMod *mod, const struct RmSceneAtlasV1 *atlas);
 int rm_host_scene_submit(RmMod *mod, const struct RmSceneBatchV1 *batch);
 int rm_host_panel_focus(RmMod *mod, int handle, int focus);
+/* Native render/shader interface cleanup (runtime_mod.c, mod_native_render.h): unhook this mod's NVN routes and remove
+   its GLSL transforms. Called from remove_mod_bits (rollback/shutdown). */
+void rm_render_drop_owner(RmMod *mod);
 int rm_host_ui_font_load_file(RmMod *mod, const char *asset_path, float size_px);
 int rm_host_ui_font_load_mem(RmMod *mod, const void *data, uint32_t len, float size_px);
 int rm_host_ui_font_load_builtin(RmMod *mod, const char *name, float size_px);

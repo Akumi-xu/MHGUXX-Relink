@@ -15,6 +15,7 @@
 #include "kernel.h"
 #include "mods.h"
 #include "runtime_mod.h"
+#include "runtime_render_hooks.h"
 #include "engine_module.h"
 #include "app_actions.h"
 #include "net/discord.h"
@@ -84,6 +85,9 @@ static void boot(const char *root) {
         FATAL("%s\n", why);
     }
     loader_load(exefs);
+    rm_render_bind_nvn_args(rm_render_nvn_args_bridge);  // (native render/shader interface: NVN argument decoding)
+    rm_render_bind_hooks((RmRenderRouteHookFn)hle_route_replace, (RmRenderRouteRestoreFn)hle_route_restore,
+                         (RmRenderRouteLookupFn)hle_lookup_impl, (RmRenderRouteRegisterFn)hle_register);
     kernel_init();
     dispatch_init();
     mods_patch_code();  // (the mods' patches of the game's code: runtime/mods.c)

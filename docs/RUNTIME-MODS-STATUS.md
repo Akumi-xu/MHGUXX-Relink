@@ -6,11 +6,11 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-27，run189 后）
+## 当前状态快照（2026-12-27，run190 后）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1379 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1194/0**（正常 1379/0）；
-  `tools/check_host_symbols.py` **46 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**1393 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1208/0**（正常 1393/0）；
+  `tools/check_host_symbols.py` **47 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -786,3 +786,15 @@
 - **审查要点**：已核对 GU 前插排序方向（低优先级先入队→高优先级最终先检测）、同值保序、非显式槽 `enqueue_index` 不变、`RESHAPE` 提前返回保留组/序号与 CLIP、`groups[]` 预填处理同 tick 取消/到期交接、`monster_trace` 失败保留输出/预算/重入保护、`gu_trace` Cpu 恢复与交换区边界、`rm_monster_hit_group` 仅 ATTACK/LAUNCH 且 ≤255、ABI 尺寸断言、导出清单 46。
 - **边界（未验证）**：新 group/priority/CLIP_TERRAIN/地形查询的**实机行为**未在本机复验（需自定义控制器；作者 Windows Recomp 离线实测与 Android 交叉编译；本机仅构建 + synthetic GU + API 测试 + 无 mod 启动）；GU 固定地址/结构在 Linux 未触发；Android 真机/多人/跨版本镜像未测。证据：`evidence/p2/run189-pr43-merge.txt`、`run189-pr43-smoke.png`/`.log.txt`、`run189-pr43-ci-summary.txt`。
 - 上游 PR 观察不变：`morerokk/MHGURecomp#613`（Forge 128→512/regions 2048）open、maintainer 暂缓；`#59` macOS open/冲突。
+
+## Shader/Render 接口与视觉同步参考（run190，2026-12-27）
+
+- **需求**：用户指出没有正式通用 shader API，要求补全；并给出 `XDfield/MHGURecomp-Multiplayer-Visual-Sync`（Forge 2.0 AArch32 NRO，MIT，v0.1.0）作为参考，按既有做法用外部模组补接口。
+- **参考模组分析**：该插件**不使用 shader/NVN/材质 API**；它 hook `draw_model`（+0x93b124）、`pose_a/b`（+0x955c84/0x956aa0）、`actor_draw`（+0x539da4）、道具效果（+0x2fafc4）、资源管理器 vtable+0x30；读/写 actor 部件、model kind→record 骨架、root 矩阵；用 `_ZN2nn6socket*` 走 vsock/LDN UDP 广播（47350，mod 8）做纯 CPU 表现同步。其 hook 地址在当前 `generated/main` 全部存在；在本 fork 作为**全局 Forge 插件**实测可加载/初始化（`mirror init base=00200000 start_clip=00b54640 draw=1 eval=1/1 fx=1 actor=1`；`channel open port=47350 mod=8`；单机，双端同步未测）。
+- **新接口 `rm_native_render_v1`**（可选 native 导出，46→**47**；`runtime/mod_native_render.h`）：
+  - `shader_transform_add/remove`：在宿主编译游戏 NVN shader 的 Vulkan GLSL（VS/FS/CS）前，按 stage + code 地址/FNV 哈希回调改写；链式、1 MiB、失败保原、复用原 `ShaderInfo`/管线/缓存；`rmod_init` 注册；保持原绑定接口；native-only。
+  - `route_hook/unhook`：按 `nvn*` 名称包装 NVN HLE 路由（含游戏尚未 `nvnDeviceGetProcAddress` 解析时的提前注册：host 预建 slot，游戏拿到 wrapper；`original` 宿主原实现；LIFO/失败/卸载恢复）；辅助 `nvn_args("iiiil")`/`arg_*`/`ret_*` 解码/写返回；不依赖裸 `hle_*`/guest call-site 补丁。
+  - 实现：`runtime_mod.c` 注册表/所有权 + `dispatch.c` `hle_route_replace/restore`（原子 slot）+ `nvn/vulkan/exec.c` 编译前变换 + `nvn/nvn_args.c`/`main.c` 绑定（headless 不链接）；`test_native_abi` 88B 布局断言；`test_render_api`（+14 checks）；`native_p4_mod` 真实 fixture 导出/错误路径。
+- **视觉同步参考补全**：命名点 `game.model.draw_model`/`game.model.pose_a`/`game.model.pose_b`/`game.actor.draw`/`game.item.effect`/`game.model.start_clip`；`model.lua` 增 `skeleton/apply_skeleton/kind_* /root_words/set_*` 与 `actor_for_slot/local_slot/actor_for_local/actor_parts`（kind map +0x498、record +0x10、root +0xb0；sPlayer +0x1c+4*slot、actor+0x2384 parts；town/quest 有效，存档选择/预览为 0）。
+- **本地验证**（Linux x86_64，master 工作树；本地夹具 `.work/render-hook` 不提交）：`make -j8` OK；`make ci` **1393 checks** 双后端 + audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale(2+6) + layering/native-abi；`make leak-runtime-mod` **1393/0**（正常）/ **1208/0**（skip-WASM；valgrind 0/0）；`test-gu-content` OK。真实游戏 run190（native `render-hook` + Lua `model-probe`，town 60fps）：`[shader] mod GLSL transform` VS/FS 生效并编译；`nvnCommandBufferDrawElementsBaseVertex` wrapper 转发 50 万+次画面正常；frame1500 `draws=52288/actor.draw=51633/pose=6911/start_clip=55/item=0`；`probe TOWN actor=203096448 path=player\mod\f\pl734\f_body734 parts=9 kinds=19 root_words=16 apply=19`；截图 `evidence/p2/run190-render-shader.png`（Bherna 正常）。外部视觉同步插件证据 `run190-visual-sync-forge-load.*`（单机加载/初始化；双端未测）。
+- **边界/未补**：shader/route 仅 native；GLSL 变换须保持原绑定/varying（不能增删绑定），已编译 shader 不回改；仅注释追加验证了编译/缓存路径，未验证着色效果，未与 Anime Toon 同场；compute 未实机；route 仅 `nvn*`、每 mod 每路由 1 个、最多 64；视觉同步还缺**代理模型/资源创建绘制**、**LDN/vsock 广播 API**（`rm.net_*` 是 OS socket，不走 vsock/LDN）、**道具效果调用重放 helper**；自定义新几何 GLSL pipeline 未做。文档：API M5-5/§9、NATIVE-ABI-POLICY、GUIDE §7.4.2、ANIME-TOON-COMPAT、FORGE-COEXISTENCE。
