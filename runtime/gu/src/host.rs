@@ -25,11 +25,7 @@ fn host() -> &'static Services {
 }
 
 pub(crate) fn monster(owner: u32, frame: &mut crate::species::controller::Exchange) -> u32 {
-    (host().monster)(
-        owner,
-        core::ptr::from_mut(frame).cast(),
-        core::mem::size_of_val(frame),
-    )
+    (host().monster)(owner, core::ptr::from_mut(frame).cast(), frame.wire_size())
 }
 
 struct Heap;

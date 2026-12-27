@@ -406,7 +406,8 @@ int rm_native_content_meta_set_v1(const struct RmHostApi *api, const char *kind,
 ## 大型怪物与 PCM 独立导出
 
 - `rm_native_register_monsters_v1` 和 `rm_native_register_monsters_v2` 共用启动内容批次与活动模组所有权检查。V2 保留只读 V1 帧前缀，增加只读视图和独立的控制输出。使用 [mod_native_content.h](../runtime/mod_native_content.h) 声明的函数指针。
-- `rm_native_pcm_v1` 按命令结构大小校验，扩展命令按能力查询。使用 [mod_native_pcm.h](../runtime/mod_native_pcm.h)。三个导出均不改 v13/v17 表，缺失时模组应回退到支持的功能，或在入队之前报告缺少依赖。
+- `rm_native_monster_observation_v1` 在启用观察的原生 V2 回调中复制只读快照。调用时传入本模组的原始 API、本次视图和已设置大小及版本的输出。使用 [mod_native_monster.h](../runtime/mod_native_monster.h)。旧宿主缺少该导出时省略控制器的 `observations` 字段。
+- `rm_native_pcm_v1` 按命令结构大小校验，扩展命令按能力查询。使用 [mod_native_pcm.h](../runtime/mod_native_pcm.h)。这些独立导出均不改 v13/v17 表，缺失时模组应回退到支持的功能，或在入队之前报告缺少依赖。
 - [控制器、回调生命周期与音效示例](RUNTIME-MODS-MONSTERS.md)使用的帧和命令布局受 `make test-native-abi` 保护。
 
 ## 独立导出 `rm_native_instance_v1`（P2.1，版本 1）

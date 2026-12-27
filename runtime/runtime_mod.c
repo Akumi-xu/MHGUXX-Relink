@@ -3792,6 +3792,38 @@ RM_NATIVE_EXPORT int rm_native_register_monsters_v2(const RmHostApi *api, const 
 static __thread uint32_t monster_batch_owner;
 uint32_t rm_monster_batch_owner(void) { return monster_batch_owner; }
 
+// Only the current API and view on this V2 callback's thread can query
+// the snapshot. The caller must not retain the view beyond the callback.
+typedef struct {
+    RmMod *owner;
+    const RmMonsterViewV2 *view;
+    const RmMonsterObservationV1 *data;
+} RmObservationScope;
+static __thread RmObservationScope observation_scope;
+
+RM_NATIVE_EXPORT int rm_native_monster_observation_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
+                                                     RmMonsterObservationV1 *out) {
+    const RmObservationScope *s = &observation_scope;
+    if (!s->data || !api || !out || s->view != view || g_native_running != s->owner ||
+        !s->owner->monster_busy || !s->owner->monster_think2 || s->owner->native_api != api ||
+        out->size != sizeof *out || out->version != 1) return -1;
+    *out = *s->data;
+    return 0;
+}
+
+uint32_t rm_monster_observed(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
+                             const RmMonsterObservationV1 *obs) {
+    if (!view || !owner || owner > (uint32_t)H->nmods || !obs || obs->size != sizeof *obs ||
+        obs->version != 1 || obs->joint_count > RM_OBS_EXTRA_JOINTS || !obs->instance ||
+        obs->instance != view->base.instance || (view->base.flags & (RM_MONSTER_RETIRED | RM_MONSTER_SUSPEND)))
+        return RM_MONSTER_DEFAULT;
+    RmObservationScope previous = observation_scope;
+    observation_scope = (RmObservationScope){H->mods[owner - 1], view, obs};
+    uint32_t next = rm_monster_think(owner, view, out);
+    observation_scope = previous;
+    return next;
+}
+
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
     if (!view || !out || view->size != sizeof *view || view->version != 2) return RM_MONSTER_DEFAULT;
     const RmMonsterFrameV1 *frame = &view->base;

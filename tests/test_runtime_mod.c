@@ -3141,6 +3141,92 @@ static uint32_t check_content_batch(Cpu *cpu, const char *json, uint32_t len) {
     batches++;
     return 0;
 }
+static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
+    RmMonsterFrameV1 *f = &view.base;
+    f->move = 222;
+    f->sample = 178.875f;
+    f->flags = RM_MONSTER_END;
+    RmMonsterControlV2 out = {0};
+    RmMonsterObservationV1 obs = {
+        .size = sizeof obs, .version = 1, .instance = f->instance,
+        .previous_move = f->move, .previous_clip = f->clip, .previous_sample = 177.5f,
+        .flags = RM_OBS_PREVIOUS | RM_OBS_MOTION_END, .last = 182.f, .end_exclusive = 183.f,
+        .joint_count = 48, .joint_mask = {1u << 31, 1u << 15}
+    };
+    obs.joint[47][2] = 59.f;
+    CHECK(rm_monster_think(owner, &view, &out) == 10);
+    CHECK(rm_monster_observed(owner, &view, &out, &obs) == 11);
+    CHECK(rm_monster_think(owner, &view, &out) == 10);
+    CHECK(!out.flags && rm_monster_extra_joint(&obs, 31) && !rm_monster_extra_joint(&obs, 32));
+    CHECK(!rm_monster_extra_joint(&obs, 48) && !rm_monster_extra_joint(&obs, UINT32_MAX));
+    obs.joint_count++;
+    CHECK(rm_monster_observed(owner, &view, &out, &obs) == RM_MONSTER_DEFAULT);
+    obs.joint_count--;
+    obs.instance++;
+    CHECK(rm_monster_observed(owner, &view, &out, &obs) == RM_MONSTER_DEFAULT);
+    obs.instance--;
+    obs.size--;
+    CHECK(rm_monster_observed(owner, &view, &out, &obs) == RM_MONSTER_DEFAULT);
+    obs.size++;
+    CHECK(rm_monster_cue_v1(f, &obs, 178, 0) == RM_CUE_CROSSED);
+    CHECK(rm_monster_cue_v1(f, &obs, 177.5f, 8) == RM_CUE_NONE);
+    CHECK(rm_monster_cue_v1(f, &obs, 180, 4) == RM_CUE_TAIL);
+    CHECK(!rm_monster_cue_v1(f, &obs, 180, 0) && !rm_monster_cue_v1(f, &obs, 180, 9));
+    CHECK(!rm_monster_cue_v1(f, &obs, 180, 2) && !rm_monster_cue_v1(f, &obs, 183, 8));
+    obs.previous_flags = RM_MONSTER_END;
+    CHECK(!rm_monster_cue_v1(f, &obs, 180, 8)); // repeated END
+    obs.previous_flags = 0;
+    obs.flags |= RM_OBS_LIMIT;
+    CHECK(!rm_monster_cue_v1(f, &obs, 180, 8)); // authored cut
+    obs.flags &= ~RM_OBS_LIMIT;
+    const uint32_t skip[] = {RM_MONSTER_DAMAGE, RM_MONSTER_AREA_CHANGED, RM_MONSTER_SEEK,
+                             RM_MONSTER_ENTRY, RM_MONSTER_REACTION, RM_MONSTER_SUSPEND, RM_MONSTER_RETIRED};
+    for (size_t i = 0; i < sizeof skip / sizeof skip[0]; ++i) {
+        f->flags = RM_MONSTER_END | skip[i];
+        CHECK(!rm_monster_cue_v1(f, &obs, 180, 8));
+    }
+    CHECK(rm_monster_observed(owner, &view, &out, &obs) == RM_MONSTER_DEFAULT);
+    f->flags = RM_MONSTER_SEEK;
+    f->sample = 181;
+    CHECK(!rm_monster_cue_v1(f, &obs, 180, 0) && rm_monster_cue_v1(f, &obs, 181, 0) == RM_CUE_CROSSED);
+    f->flags = 0;
+    CHECK(rm_monster_cue_v1(f, &obs, 180, 0) == RM_CUE_CROSSED);
+    obs.flags |= RM_OBS_REWIND;
+    CHECK(!rm_monster_cue_v1(f, &obs, 180, 0));
+
+    // A pose selected by CONTROL_REACTION starts after the previous
+    // callback. Its first observed tick can already be past pose.first.
+    obs.flags = RM_OBS_PREVIOUS | RM_OBS_REPLACED | RM_OBS_POSE_ENTRY;
+    obs.previous_move = 95;
+    obs.first = 3;
+    f->move = 105;
+    f->sample = 4.75f;
+    f->flags = RM_MONSTER_REACTION;
+    CHECK(rm_monster_cue_v1(f, &obs, 3, 0) == RM_CUE_CROSSED);
+    CHECK(rm_monster_cue_v1(f, &obs, 4, 0) == RM_CUE_CROSSED);
+    CHECK(!rm_monster_cue_v1(f, &obs, 2, 8) && !rm_monster_cue_v1(f, &obs, 5, 8));
+    f->flags |= RM_MONSTER_SEEK;
+    CHECK(!rm_monster_cue_v1(f, &obs, 3, 8));
+    f->sample = NAN;
+    CHECK(!rm_monster_cue_v1(f, &obs, 4, 8));
+
+    float source[] = {3.f, 4.f, 0.f};
+    RmMonsterSpatialV1 spatial;
+    CHECK(rm_monster_spatial_v1(&obs, source, 4, &spatial) == -1);
+    obs.flags = RM_OBS_LISTENER;
+    CHECK(!rm_monster_spatial_v1(&obs, source, 4, &spatial) && spatial.distance == 3 && spatial.pan == 0);
+    obs.flags |= RM_OBS_CAMERA;
+    obs.forward[2] = -1;
+    obs.right[0] = 1;
+    CHECK(!rm_monster_spatial_v1(&obs, source, 4, &spatial) && spatial.pan == .6f && spatial.distance == 3);
+    source[0] *= -1;
+    obs.flags = RM_OBS_CAMERA;
+    CHECK(!rm_monster_spatial_v1(&obs, source, 4, &spatial) && spatial.pan == -.6f && spatial.distance == 5);
+    CHECK(!rm_monster_spatial_v1(&obs, obs.eye, 4, &spatial) && spatial.pan == 0 && spatial.distance == 0);
+    source[0] = NAN;
+    CHECK(rm_monster_spatial_v1(&obs, source, 4, &spatial) == -1);
+}
+
 static void test_content_c(const char *backend, const char *ini) {
     const char *ids[] = {"forge-content-c"};
     mod(ids[0], ini, "");
@@ -3218,6 +3304,7 @@ static void test_monster_dispatch(void) {
         if (!monster_result) {
             CHECK(a == 6 && b == 7 && control.flags == RM_CONTROL_TURN && control.turn_degrees == 24.f);
             CHECK(sink[0] == .375f && sink[1] == .1875f);
+            test_monster_observations(monster_owners[1], view);
         } else {
             CHECK(a == RM_MONSTER_DEFAULT && b == RM_MONSTER_DEFAULT && !control.flags);
             CHECK(sink[0] == 0 && sink[1] == 0);

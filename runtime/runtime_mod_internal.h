@@ -11,6 +11,7 @@
 #include "mod_native_resources.h"
 #include "mod_native_content.h"
 #include "mod_native_gameplay.h"
+#include "mod_native_monster.h"
 #include "runtime_mod.h"
 #include "runtime_mod_ui.h"
 
@@ -68,6 +69,8 @@ struct RmMod {
 
 uint32_t rm_monster_batch_owner(void);
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out);
+uint32_t rm_monster_observed(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
+                             const RmMonsterObservationV1 *observation);
 
 enum { RM_SET_BOOL = 1, RM_SET_INT = 2, RM_SET_CHOICE = 3, RM_SET_TEXT = 4, RM_SET_FLOAT = 5, RM_SET_ACTION = 6 };
 

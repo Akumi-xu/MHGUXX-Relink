@@ -42,6 +42,43 @@ For GU 1.4.0, a mod can add a motion graph to an independent large species. Regi
 
 独立控制器至少需要[资源槽](../runtime/gu/bindings/src/monster/species/resources.rs) 0、4、30、32、33、34，分别用于本体、第一组动作、身体碰撞、基础参数、调参和部位数据。动作库 0 到 5 使用槽 4 到 9，动作库 9 使用槽 10。主攻击和形状表对应 26、28，副表对应 27、29。槽 35 为动作参数，36 保留。`detachable_tail` 还需要槽 1 的独立模型以及 46 至 50 的剥取资源。
 
+## 可选的 V2 时间轴、关节与听者
+
+Native V2 mods can opt in to a value-only snapshot of the current tick. Resolve
+`rm_native_monster_observation_v1` from the active host **before** constructing the
+content batch. On older hosts omit `observations` entirely and keep using the
+existing V2 view. The helper functions are in [mod_native_monster.h](../runtime/mod_native_monster.h).
+
+先检查独立导出，再构造注册用的 JSON。旧版严格解析控制器字段，即使宿主同为 v17，也要在缺少导出时省略整个 `observations`。以下字段放在使用原生回调的 `controller` 中。传空对象 `{}` 只采集时间轴、听者和命中信息。
+
+```json
+{
+  "native": true,
+  "observations": { "joints": [2, 18, 54] }
+}
+```
+
+在 V2 回调期间用初始化时的原始 `api` 和本次收到的 `view` 查询。下例的 `observe` 为已解析的 `RmNativeMonsterObservationV1` 函数指针。成功时返回 0 并复制数据，失败时返回 -1，输出保持原样。不要缓存回调参数。停用、离区暂停和销毁通知期间没有快照。
+
+```c
+RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1};
+if (observe && observe(api, view, &obs) == 0) {
+    const float *point = rm_monster_extra_joint(&obs, 1); // joint 18
+    RmMonsterSpatialV1 spatial;
+    if (point && rm_monster_spatial_v1(&obs, point, 120.f, &spatial) == 0) {
+        // Use spatial.distance, spatial.pan and spatial.azimuth for this emitter.
+    }
+    int due = rm_monster_cue_v1(&view->base, &obs, 30.f, 0.f);
+    // Dispatch a move-specific cue once when due == RM_CUE_CROSSED.
+}
+```
+
+- 额外关节按声明顺序返回，最多 48 项，编号 0 至 254。按索引检查两段 `joint_mask` 或调用 `rm_monster_extra_joint`。无效关节返回空指针。原有 16 项 `watch_joints` 和控制输出的索引不变。
+- `RM_OBS_PREVIOUS` 标记同实例、同区域的上次回调。切换区域时清空连续性。`REPLACED` 表示上次没有收到 END 就换了动作。`POSE_ENTRY` 标记回调选定反应姿势后的首帧，即使 GU 动作号相同也要重置该动作的一次性音效记录。
+- `first` 和 `last` 包含首尾样本，`end_exclusive` 受动作图的 `end` 限制。`MOTION_END` 表示动画终止，`LIMIT` 表示到达声明的截止位置，两者可以同时成立。异常状态的 `LOOP`、`RELEASE` 分别表示回到保持段和跳到恢复段，`before_seek` 保留跳转前样本，`REWIND` 表示其他倒退。
+- `rm_monster_cue_v1` 通常检查上次样本之后到当前样本的区间。入场时包含首样本，跳转和倒退时只匹配落点。一次性声音可以指定大于 0 且不超过 8 个样本的容差，动画自然提前结束时返回 `RM_CUE_TAIL`。声明的截断、受伤中断、重复 END 和跨区不补尾。持续声起点使用 0 容差。调用方仍按实例、动作及事件去重和停声，不能用补尾驱动攻击或状态转换。
+- `LISTENER` 取同区本地猎人，与 AI 目标无关。`CAMERA` 提供镜头位置和朝向。空间辅助函数用猎人加耳高计算距离，用镜头计算左右声像和角度。只有镜头时用镜头作听点，只有猎人时居中，两者都没有时返回 -1。`LOCAL_HIT` 表示此怪物被记录的命中对象为本地猎人，不能据此推断实际扣血。
+
 ## 动作、判定与奖励
 
 | 字段 | 含义 |

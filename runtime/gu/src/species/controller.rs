@@ -2,6 +2,7 @@
 //! State is per spawn. No registry lock is held across a GU or host call.
 mod manifest;
 mod native;
+mod observation;
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::sync::atomic::{AtomicU32, Ordering};
 use gu_bindings::{
@@ -31,6 +32,7 @@ pub(crate) struct Controller {
     trace: bool,
     #[serde(default)]
     attack_rows: u16,
+    observations: Option<observation::Request>,
     #[serde(default)]
     watch_joints: Vec<u8>,
     #[serde(default)]
@@ -266,6 +268,10 @@ struct State {
     shock: bool,
     status: u32,
     frame: Frame,
+    observed: observation::Previous,
+    pose_entry: bool,
+    clip_last: u16,
+    before_seek: f32,
     // One-based window indices, zero for a closed channel.
     live: [u8; 2],
     pose: Option<u8>,
@@ -612,6 +618,18 @@ impl Controller {
             open_channels: 0,
             damage: if spawn { 0 } else { prev.hp.saturating_sub(hp) },
         };
+        if self.observations.is_some() {
+            // A native reaction can replace the playing clip after its
+            // entry callback, without starting a new GU action.
+            if entry || s.pose_entry {
+                s.clip_last = m
+                    .last_sample(ctx.actor_address())
+                    .ok()
+                    .and_then(|last| u16::try_from(last).ok())
+                    .unwrap_or(0);
+            }
+            s.before_seek = f.sample;
+        }
         if entry {
             f.flags |= ENTRY;
         } else if reaction

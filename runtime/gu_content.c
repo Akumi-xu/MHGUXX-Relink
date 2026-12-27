@@ -149,9 +149,18 @@ static void gu_monster(Cpu *c) {
     RmMonsterViewV2 view;
     RmMonsterControlV2 out = {0};
     _Static_assert(sizeof view == 436 && sizeof out == 64, "monster exchange ABI");
-    if (!owner || c->r[2] != sizeof view + sizeof out || !kernel_mapped(src, c->r[2])) return;
+    _Static_assert(sizeof(RmMonsterObservationV1) == 684, "monster observation ABI");
+    const uint32_t prefix = sizeof view + sizeof out;
+    bool extended = c->r[2] == prefix + sizeof(RmMonsterObservationV1);
+    if (!owner || (!extended && c->r[2] != prefix) || !kernel_mapped(src, c->r[2])) return;
     memcpy(&view, G2H(src), sizeof view);
-    c->r[0] = rm_monster_think(owner, &view, &out);
+    if (extended) {
+        RmMonsterObservationV1 obs;
+        memcpy(&obs, G2H(src + prefix), sizeof obs);
+        c->r[0] = rm_monster_observed(owner, &view, &out, &obs);
+    } else {
+        c->r[0] = rm_monster_think(owner, &view, &out);
+    }
     memcpy(G2H(src + sizeof view), &out, sizeof out);
 }
 
