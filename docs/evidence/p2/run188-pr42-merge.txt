@@ -1,0 +1,53 @@
+run188：PR #42 审查、合并与验证（2026-12-27）
+
+== PR #42 ==
+- 仓库/编号：MHRelink/MHGUXX-Relink#42（OPEN → 经 GitHub merge 标记 MERGED）；作者 a3905579045-alt；分支 `master` → `master`；
+  原提交 `9f16f9a9`（父 `22b70dc2`）；作者随后将本 fork master（含 run187 字体/CI 提交 `8c7ab5a2`）合入分支，head `7fc18b65`
+  （merge 提交；与本地 `00cab421` 树内容逐字节相同）；CI `runtime-mods`（原 head）run 52114302614 success；合并前无评论/review。
+- 标题：Runtime Mods: export Frontier monster motions and controller timelines, resolve shared weapon timing
+- 规模：16 files，+1000/−43；全部为离线转换器/SDK 文档/测试，**不改游戏运行时、不改 ABI/导出、不含二进制/游戏数据/存档**：
+  - 新增 `sdk/runtime-mod/converters/tools/frontier_monsters.py`（183 行；PAC→骨架/LMT/type-2 FX 时序校验与解包、怪物控制器 JSON）、
+    `frontier_monsters.rs`（257 行；读明文 PAC 的 FSKL/MOT/LMT/事件表并输出 metadata+LMT）、`frontier_parts.rs`（75 行；磁斩锤 w13w 独立部件曲线）、
+    `monster_timing.py`（157 行；从固定 upstream 控制器源码提取四只怪物标记/动作序列）；
+  - 修改 `build_port_tools.py`（构建 `frontier-monsters` + `frontier-monsters.json`，复制/拼接 upstream mhfz-resource 源码与控制器源码）、
+    `import_ports.py`（新增 `--frontier-monsters`；写 `converter/frontier-monsters/`：`fz_pose.lmt`、`timing.json`、`unbound.json`、`index.json`；
+    各包 `native-only/controller.json`、`profile.json motion.status`；磁斩锤 `--with-parts` → `native-only/w13w.json`）、
+    `frontier_timing.py`（`part_clocks`/`resolve_clocks`：磁斩锤跨片段 `continuation`、1498 不可达、换手/武器片段边界）、
+    `frontier_effects.py`、`frontier_quest.py`（`has_parameters` 识别 ECD 封装）、`frontier_pac.rs`（ECD→空参数，仅用独立 PC 资源）、
+    `frontier_motions.rs`、`port_textures.py`、`README.md`、`sdk/runtime-mod/README.md`、`THIRD_PARTY_NOTICES`（mhgu-mods 归因增补 weapon part/monster motion）；
+  - `tests/test_mhgu_ports.py` +133/−1：新增 `test_monster_controllers`（用仓库内固定端口源验证 215/44、84/2、130/32、210/21 标记/序列与 1498/1441/1018 时钟边界）
+    与 `test_monster_pacs`（合成 LMT/FX/mhfdat、ECD 处理、`--frontier-monsters` 参数校验、磁盘输出、profile status）；18→20 tests。
+- 审查结论：范围清晰、无运行时改动；输入边界/路径/大小/符号链接校验与错误路径完整；测试值由固定仓库源码/合成数据推导（非游戏数据）；
+  MIT 归因已随新工具更新；无游戏文件。**作者自述**：可选工具在本次提交中未重新编译/未对真实游戏归档测试（其 README 中的真实 PC/HY5 片段/帧数、
+  GU 离线回放计数为作者本地结果；本仓库不能复现，因不含 Frontier 游戏数据）。
+
+== 本地验证（Linux x86_64；合并树 `00cab421` = master 8c7ab5a2 + PR #42 9f16f9a9，无冲突）==
+- `git merge --no-ff origin/pr42` → merge commit `00cab421`；`git diff --check` 无问题。
+- `python3 tests/test_mhgu_ports.py`：**20 tests OK**（0.685s；原 18）。
+- `make ci`：**1346 checks** 双后端（LuaJIT + Lua54）+ audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + **test_mhgu_ports 20**
+  + `test-settings-locale`（2+6）+ layering/native-abi 全绿（ci_rc=0）。
+- `make leak-runtime-mod`：**1346/0**（正常）/ **1172/0**（skip WASM）；valgrind 0 errors / 0 leaks。
+- 可选转换器工具实际构建验证（补作者未重建项）：从 `super-wzk/mhgu-mods` 拉取固定提交 `0f76432b9c780df37a0de1ccea74eff04a1abcae` 到临时仓库，
+  用 PR 的 `build_port_tools.py` 构建默认工具集（`mh4u-stage-port`、`dalamadur-assets`、`frontier-motions`、`frontier-monsters`）：
+  - 注：本地临时副本把 `cargo build --offline` 改为联网解析（本机 cargo cache 缺 `mhgu-forge-sys 1.5.0` 的 target-specific 索引元数据；非 PR 缺陷；缓存齐全时 `--offline` 可用）；
+  - 结果：`Finished release profile [optimized] target(s) in 27.83s`；产出 `frontier-monsters`（841K）、`frontier-motions`（888K）、`frontier-monsters.json`（50K）等；
+    `frontier-monsters` 对非 PAC 输入正确报 `expected plain monster PAC`；`frontier-motions` 无参数正确报 `expected PC dat directory`；
+  - 生成的 `frontier-monsters.json` 控制器计数与 README/测试一致：`em130` 215 markers/44 sequences，`em146_b` 84/2，`em095_c` 130/32，`em158` 210/21；
+  - 构建日志 `run188-build-port-tools.log.txt`；生成的控制器 JSON 副本 `run188-frontier-monsters.json`（仅上游 MIT 控制器常量翻译的标记，无游戏数据）；
+  - 构建产物二进制未提交。
+- 未验证（如实）：真实 Frontier PC (`emmodel/*.pac`、`mhfdat.bin` 等) 与 HY5 归档的实际导出（无游戏数据；作者同样注明未在本次提交验证）；
+  `--frontier-motions --with-parts` 对真实 `w13w.mot` 的输出；导出数据在 GU 实机中的加载/蒙皮/判定/控制器行为（PR 明确为离线中间数据，非完整怪物包）；
+  `--frontier-media` 构建路径未在本次重建（PR #41 范围）；Windows/macOS 构建可选工具未测。
+
+== 上游仓库 PR 观察（未合并到本 fork）==
+- `morerokk/MHGURecomp#613`（open，2026-12-26，`spiritsu5275-afk`）：`Forge: raise module/plugin limit from 128 to 512`，2 files +5/−4
+  （`runtime/rt.h` MAX_MODULES 128→512；`runtime/kernel.c` MAX_REGIONS 1024→2048）；无 CI checks；maintainer `morerokk` 评论称
+  因即将到来的 mod 改动暂缓合并、之后再判断是否必要。本 fork 的 `docs/FORGE-COEXISTENCE.md` 已记录该上游 PR 待定；若上游合并，
+  同步上游时需更新 Forge 插件上限文档（510 插件/1530 regions）并复测窄桥/安全启动。
+- `morerokk/MHGURecomp#59`（open，2026-10-27，`mhvuze`）：`macOS: native Apple Silicon build, app and release`，与当前 upstream master 冲突（CONFLICTING），
+  无 checks；与本 fork（Linux/Windows/Android/OHOS）无关，未采纳。
+
+== 合并后状态 ==
+- master：`00cab421`（本地 merge PR #42，树内容 = 作者 head `7fc18b65`）+ 本证据/文档提交；PR #42 经 GitHub merge 标记 MERGED（merge commit 由 GitHub 生成，树与本 master 一致）。
+- 基线：`make ci` 1346 双后端 + audio 57 + docs 90/0 + hit-settle 7 + rmod_check 22 + **test_mhgu_ports 20** + settings-locale(2+6)；
+  `make leak-runtime-mod` 1172/0（正常 1346/0）；宿主导出 45 项；docs 90/0。

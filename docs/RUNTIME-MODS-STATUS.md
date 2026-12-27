@@ -6,9 +6,9 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-27，run187 后）
+## 当前状态快照（2026-12-27，run188 后）
 
-- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **18** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
+- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**1346 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1172/0**（正常 1346/0）；
   `tools/check_host_symbols.py` **45 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
@@ -767,3 +767,13 @@
   - `make -j8` OK；`make ci`：**1346 checks** 双后端 + audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 18 + settings-locale（2+6）全绿；`make leak-runtime-mod`：**1346/0**（正常）/ **1172/0**（skip WASM；valgrind 0/0）；`test-gu-content`、`test-settings-panel` OK。
   - 真实游戏 run187（保存副本，`MHGU_QUICKHUNT=town`，60 fps）：日志 `font bundled JetBrains Maple Mono, 12 px; ... CJK glyphs bundled mhguxx-relink-cjk.otf; emoji bundled NotoEmoji-Regular.ttf`；`ui-font` 示例 `ui font #3/#4/#5`、`font-asset` 本地模组 `ui font #1/#2`（资产 `assets/emoji.ttf` + `asset_read`+`ui_font_raw`）；`Runtime Mods: 2 loaded, 0 failed`；无 `[rm] ui font:` 错误/FATAL/error。截图 `evidence/p2/run187-mod-ui-font.png`（22px JetBrains：中文/日文/韩文/俄文 + 😀👍✨❤⭐🚀🎮 单色 emoji；14px 正文字体）、`run187-bundled-host-ui.png`（F1 宿主 ImGui 面板中文用内置 JetBrains）；日志 `run187-mod-ui-font.log.txt` / `run187-bundled-host-ui.log.txt`；说明 `run187-fonts-and-mod-ui-fonts.txt`。
 - **边界**：Android/OHOS/Windows 实机未跑（仅打包接线；Windows workflow 未触发）；颜色 emoji 不支持；ZWJ 组合序列不整形；U+1F000..U+1FAFF 之外补充平面字符未映射；CJK 生僻字/其他脚本仍可回退系统字体；模组字体仅 RM 自绘 UI（F1 设置行/Forge 插件 UI 用各自字体）、进程内常驻/最多 16、不可热卸载；Forge 插件字体/emoji 文本真实回归未跑（ABI static asserts 通过）。详见 `evidence/p2/run187-fonts-and-mod-ui-fonts.txt`。
+
+## PR #42 合并与验证（run188，2026-12-27）
+
+- **PR**：MHRelink/MHGUXX-Relink#42，a3905579045-alt，`Runtime Mods: export Frontier monster motions and controller timelines, resolve shared weapon timing`；16 files +1000/−43（离线转换器/文档/测试；无运行时/ABI/导出/游戏数据/二进制）。原提交 `9f16f9a9`；作者随后把 master（含 run187 字体/CI 提交）合并入分支 `7fc18b65`（与本地 merge `00cab421` 树内容一致）；PR CI（合并后 head）与本地验证通过后经 GitHub merge 标记 MERGED。
+- **内容**：`--frontier-monsters`（明文 PAC→FSKL/LMT/type-2 FX 时序 + 四只怪物 `controller.json`；`build_port_tools.py` 增建 `frontier-monsters` + `frontier-monsters.json`）；磁斩锤 `--frontier-motions --with-parts` 输出 `w13w.json`；`resolve_clocks`（跨片段 `continuation`、1498 不可达、换手/武器片段边界）；`has_parameters` 识别 ECD 封装（`mhfdat.bin` ECD 时不用它）；控制器计数 `em130` 215/44、`em146_b` 84/2、`em095_c` 130/32、`em158` 210/21；MIT 归因（mhgu-mods 增补 weapon part/monster motion）/README/SDK 文档更新；`tests/test_mhgu_ports.py` 18→20（`test_monster_controllers`/`test_monster_pacs`）。
+- **本地验证**（Linux x86_64；合并树 `00cab421`）：`python3 tests/test_mhgu_ports.py` **20 tests OK**；`make ci` **1346 checks** 双后端 + audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + **test_mhgu_ports 20** + settings-locale(2+6)；`make leak-runtime-mod` **1346/0**（正常）/ **1172/0**（skip WASM；valgrind 0/0）。
+- **可选工具编译验证**：从 `super-wzk/mhgu-mods` 固定提交 `0f76432b`（临时仓库）用 PR 的 `build_port_tools.py` 构建 → `frontier-monsters`/`frontier-motions`/`mh4u-stage-port`/`dalamadur-assets` 编译成功（27.83s；本机 cargo cache 缺 `mhgu-forge-sys` 索引元数据，临时去掉 `--offline` 联网解析；非 PR 缺陷）；`frontier-monsters.json` 控制器计数与测试/文档一致；非 PAC/无参数错误路径正确；生成二进制未提交。
+- **未验证/边界**：真实 Frontier PC / HY5 归档导出、`--with-parts` 真实 `w13w.mot`、`--frontier-media` 重建、实机蒙皮/粒子/音效/行为均未在本仓库复现（无游戏数据；作者亦注明未在本次提交重建/实测）；导出物为离线中间数据，非完整怪物包。
+- 证据：`evidence/p2/run188-pr42-merge.txt`、`run188-build-port-tools.log.txt`、`run188-frontier-monsters.json`；`evidence/README.md` 已登记。
+- 上游 PR 观察（未合并）：`morerokk/MHGURecomp#613`（Forge 上限 128→512 / regions 2048）仍 open，maintainer 评论暂缓等待 mod 改动；`#59` macOS 仍 open/冲突。若上游合并 #613，本 fork 同步上游时需更新 Forge 上限/`FORGE-COEXISTENCE.md`。

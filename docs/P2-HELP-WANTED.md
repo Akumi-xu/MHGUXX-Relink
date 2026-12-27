@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run187 后；0.27.0-preview 之后）：`make ci` **1346 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 18** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1172/0**（正常 1346/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **45 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 当前 master 基线（run188 后；0.27.0-preview 之后）：`make ci` **1346 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1172/0**（正常 1346/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **45 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -23,6 +23,21 @@
 - 标杆 parity：用 RM 重写 2–3 个热门 Forge 插件（任务标记、外观联动、装备 UI），记录功能/帧耗/行数对照（不得提交外部插件源码/资源）。
 - 共享状态 Forge 侧写入适配器（`rm.shared_*` / `forge_snapshot.lua` 已有 RM 侧，Forge 侧仍外部）。
 - 上游 PR #613（126→510 插件/regions 2048）未合并；若合并需更新 `FORGE-COEXISTENCE.md` 上限与测试。
+
+## 边境怪物动作/控制器导出（PR #42，run188，0.27 之后）
+
+**已做**：合并 PR #42（a3905579045-alt；`9f16f9a9`，作者把 master 合入分支 `7fc18b65`；16 files +1000/−43，离线转换器/文档/测试，无运行时与二进制）：
+- `build_port_tools.py` 增建 `frontier-monsters`（并生成 `frontier-monsters.json` 控制器常量）；`import_ports.py --frontier-monsters` 从明文 PAC 导出 `fz_pose.lmt`、`timing.json`、`unbound.json`、`index.json`，各包写 `native-only/controller.json` 与 `profile.json motion.status`；仅支持 `--data-only`。
+- 四只怪物控制器标记/序列（`em130` 215/44、`em146_b` 84/2、`em095_c` 130/32、`em158` 210/21）；磁斩锤 `--frontier-motions --with-parts` 输出 `w13w.json`（独立部件曲线）；`resolve_clocks` 处理跨片段 `continuation`/1498 不可达/换手与武器片段边界；ECD 封装识别（不拿别的怪物/普通种替代）。
+- MIT 归因/README/SDK 文档/API 说明更新；`test_mhgu_ports.py` 18→20（`test_monster_controllers` 从仓库固定端口源码验证计数与边界；`test_monster_pacs` 合成 LMT/FX/mhfdat + 参数/输出/ECD）。
+- 本地验证：`make ci` 1346 双后端 + audio 57 + docs 90/0 + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale(2+6)；`make leak-runtime-mod` 1172/0；用固定 `mhgu-mods` `0f76432b` 实际编译 `frontier-monsters`/`frontier-motions` 成功，生成的控制器 JSON 计数与测试/文档一致；非 PAC/无参数错误路径正确。
+- 证据：`docs/evidence/p2/run188-pr42-merge.txt`、`run188-build-port-tools.log.txt`、`run188-frontier-monsters.json`。
+
+**仍缺（欢迎 PR/验证）**：
+- **真实 Frontier PC / HY5 归档导出未复验**：本仓库不含 Frontier 游戏数据；作者 README 的真实 PAC 统计（普通 PC 25 组/854 片段、HY5 35 组/1,709 片段、GU 离线回放 35 份 LMT/7,035 次槽位查询等）是作者本地结果，本次合并只验证了合成数据测试 + 工具编译 + 控制器常量提取。
+- `--frontier-motions --with-parts` 对真实 `w13w.mot` 的输出与 `w13w.json` 字段（163 片段/27,361 键等）未复核；真实 `--frontier-media` 构建路径未重建。
+- 导出物是离线中间数据，**不是可直接安装的完整怪物包**：缺模型、行为表、攻击判定/完整选招；未验证实机蒙皮/粒子/音效/控制器行为。
+- 可选 Rust 工具依赖 `mhgu-mods` 固定提交与本地 cargo 缓存；本机离线构建因缺 `mhgu-forge-sys` 索引元数据改为联网解析后通过（脚本默认 `--offline`，缓存齐全时无需改）；Windows/macOS 构建未测。
 
 ## 内置字体与模组自定义 UI 字体（run187，0.27 之后）
 
