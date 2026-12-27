@@ -13,6 +13,7 @@ typedef struct {
     uint32_t owner, first, count, flags, atlas;
     float depth_span;
     uint32_t source_count;
+    float power, gain, inv_projection[2];
 } RmSceneDraw;
 
 enum { RM_SCENE_ATLASES = 16, RM_SCENE_PIXEL_LIMIT = 16 * 1024 * 1024 };
@@ -30,11 +31,11 @@ typedef struct {
     RmSceneVertexV1 vertices[RM_SCENE_VERTICES];
 } RmSceneFrame;
 
-// A feedback copy can split a single scene. Only an entirely soft additive
-// frame may follow that split. Never reorder or postpone a legacy batch.
+// A feedback copy can split a single scene. Soft additive and surface
+// batches can follow that split. Never reorder or postpone a legacy batch.
 static inline bool rm_scene_can_continue(const RmSceneFrame *f) {
     for (uint32_t i = 0; i < f->count; i++)
-        if (!(f->draws[i].flags & RM_SCENE_DEPTH_FADE_V1)) return false;
+        if (!(f->draws[i].flags & (RM_SCENE_DEPTH_FADE_V1 | RM_SCENE_RIM_V1))) return false;
     return f->count != 0;
 }
 
@@ -42,7 +43,7 @@ static inline bool rm_scene_can_continue(const RmSceneFrame *f) {
 // color-only pass. A mixed frame retains depth testing and draw order.
 static inline bool rm_scene_can_filter(const RmSceneFrame *f) {
     for (uint32_t i = 0; i < f->count; i++)
-        if (!(f->draws[i].flags & RM_SCENE_SOFT_EDGE_V1)) return false;
+        if (!(f->draws[i].flags & (RM_SCENE_SOFT_EDGE_V1 | RM_SCENE_RIM_V1))) return false;
     return f->count != 0;
 }
 
@@ -74,8 +75,17 @@ static inline void rm_scene_free_images(RmSceneFrame *f) {
 static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmSceneBatchV1 *b) {
     if (!b || b->size < sizeof *b || b->version != RM_SCENE_VERSION_V1 ||
         (b->flags & ~(RM_SCENE_ADDITIVE_V1 | RM_SCENE_RADIAL_V1 | RM_SCENE_TEXTURED_V1 |
-                      RM_SCENE_DEPTH_FADE_V1 | RM_SCENE_SOFT_EDGE_V1 | RM_SCENE_INDEXED_V1)) ||
+                      RM_SCENE_DEPTH_FADE_V1 | RM_SCENE_SOFT_EDGE_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_RIM_V1)) ||
         !b->vertices || !b->count || b->count > RM_SCENE_MAX_VERTICES_V1) return -1;
+    const RmSceneRimV1 *rim = NULL;
+    if (b->flags & RM_SCENE_RIM_V1) {
+        if (b->size < sizeof *rim || b->flags != (RM_SCENE_ADDITIVE_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_RIM_V1))
+            return -1;
+        rim = (const RmSceneRimV1 *)b;
+        if (!(rim->power > 0 && rim->power <= 128 && rim->gain > 0 && rim->gain <= 64)) return -1;
+        for (int j = 0; j < 2; j++)
+            if (!(rim->inv_projection[j] >= 0 && rim->inv_projection[j] <= 64)) return -1;
+    }
     const RmSceneIndexedV1 *indexed = NULL;
     uint32_t count = b->count;
     if (b->flags & RM_SCENE_INDEXED_V1) {
@@ -112,6 +122,7 @@ static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmScene
         const RmSceneVertexV1 *src = b->vertices + i;
         for (int j = 0; j < 4; j++) if (!isfinite(src->clip[j])) return -1;
         if (!isfinite(src->uv[0]) || !isfinite(src->uv[1])) return -1;
+        if (rim && (fabsf(src->uv[0]) > 1 || fabsf(src->uv[1]) > 1)) return -1;
     }
     // Keep the renderer and its fixed frame allocation unchanged. Only publish
     // a draw once the entire list has been validated and expanded.
@@ -125,8 +136,15 @@ static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmScene
     } else {
         memcpy(v, b->vertices, count * sizeof *v);
     }
-    f->draws[f->count++] = (RmSceneDraw){owner, f->used, count, b->flags & ~RM_SCENE_INDEXED_V1,
-                                        atlas, span, b->count};
+    RmSceneDraw d = {.owner = owner, .first = f->used, .count = count,
+                     .flags = b->flags & ~RM_SCENE_INDEXED_V1, .atlas = atlas,
+                     .depth_span = span, .source_count = b->count};
+    if (rim) {
+        d.power = rim->power;
+        d.gain = rim->gain;
+        memcpy(d.inv_projection, rim->inv_projection, sizeof d.inv_projection);
+    }
+    f->draws[f->count++] = d;
     f->used += count;
     return 0;
 }

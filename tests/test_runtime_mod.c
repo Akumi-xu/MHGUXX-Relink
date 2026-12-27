@@ -1910,6 +1910,48 @@ static void test_native_views(void) {
 }
 
 
+static void test_native_scene_rim(RmSceneFrame *f) {
+    RmSceneVertexV1 v[3] = {0};
+    uint16_t indices[] = {0, 1, 2};
+    const uint32_t flags = RM_SCENE_ADDITIVE_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_RIM_V1;
+    RmSceneRimV1 r = {{{sizeof r, RM_SCENE_VERSION_V1, flags, 3, v}, 0, 3, indices}, 2, .75f, {.8f, .45f}};
+    RmSceneBatchV1 *b = &r.mesh.batch;
+    b->size--;
+    CHECK(rm_scene_append(f, 0, b) < 0);
+    b->size++;
+    const uint32_t bad[] = {RM_SCENE_ADDITIVE_V1, RM_SCENE_INDEXED_V1, RM_SCENE_TEXTURED_V1,
+                            RM_SCENE_RADIAL_V1, RM_SCENE_DEPTH_FADE_V1, RM_SCENE_SOFT_EDGE_V1};
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+        b->flags = flags ^ bad[i];
+        CHECK(rm_scene_append(f, 0, b) < 0);
+    }
+    b->flags = flags;
+    r.power = NAN; CHECK(rm_scene_append(f, 0, b) < 0);
+    r.power = 129; CHECK(rm_scene_append(f, 0, b) < 0);
+    r.power = 2;
+    r.gain = INFINITY; CHECK(rm_scene_append(f, 0, b) < 0);
+    r.gain = 0; CHECK(rm_scene_append(f, 0, b) < 0);
+    r.gain = .75f;
+    r.inv_projection[1] = -.1f; CHECK(rm_scene_append(f, 0, b) < 0);
+    r.inv_projection[1] = .45f;
+    v[1].uv[0] = -1.01f; CHECK(rm_scene_append(f, 0, b) < 0);
+    v[1].uv[0] = -1;
+    indices[2] = 3; CHECK(rm_scene_append(f, 0, b) < 0);
+    CHECK(!f->count && !f->used && !f->images);
+    indices[2] = 2;
+    CHECK(!rm_scene_append(f, 0, b));
+    v[1].uv[0] = 0;
+    r.gain = r.power = r.inv_projection[1] = 0;
+    CHECK(f->count == 1 && f->used == 3 && !f->draws[0].atlas && f->vertices[1].uv[0] == -1);
+    CHECK(f->draws[0].power == 2 && f->draws[0].gain == .75f && f->draws[0].inv_projection[1] == .45f);
+    CHECK(rm_scene_can_filter(f) && rm_scene_can_continue(f));
+    b->flags = RM_SCENE_ADDITIVE_V1;
+    CHECK(!rm_scene_append(f, 1, b));
+    CHECK(!rm_scene_can_filter(f) && !rm_scene_can_continue(f));
+    CHECK(!f->draws[1].power && !f->draws[1].gain);
+    f->count = f->used = 0;
+}
+
 static void test_native_scene(void) {
     ScenePass pass = {0};
     scene_pass_begin(&pass, 1, 10, 20, true);
@@ -1935,11 +1977,12 @@ static void test_native_scene(void) {
     CHECK(!pass.color && !scene_pass_ready(&pass));
 
     static RmSceneFrame scratch;
+    test_native_scene_rim(&scratch);
     static RmSceneVertexV1 v[RM_SCENE_MAX_VERTICES_V1];
     RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, RM_SCENE_RADIAL_V1, 3, v};
     b.version++; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.version--;
     b.size--; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.size++;
-    b.flags |= 64; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~64u;
+    b.flags |= 128; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~128u;
     static uint16_t idx[RM_SCENE_MAX_INDICES_V1] = {0, 1, 2, 2, 3, 0};
     RmSceneIndexedV1 mesh = {b, .002f, 6, idx};
     mesh.batch.flags |= RM_SCENE_INDEXED_V1;
@@ -2050,6 +2093,11 @@ static void test_native_scene(void) {
     mesh.index_count = 6;
     CHECK(!rm_scene_append(&scratch, 1, &mesh.batch));
     CHECK(scratch.draws[2].atlas == 2 && rm_scene_can_filter(&scratch));
+    RmSceneRimV1 surface = {mesh, 4, 1, {0, 0}};
+    surface.mesh.batch.size = sizeof surface;
+    surface.mesh.batch.flags = RM_SCENE_RIM_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_ADDITIVE_V1;
+    CHECK(!rm_scene_append(&scratch, 0, &surface.mesh.batch));
+    CHECK(!scratch.draws[3].atlas && rm_scene_can_filter(&scratch) && rm_scene_can_continue(&scratch));
     rm_scene_free_images(&scratch);
     CHECK(!scratch.images && !scratch.pixels);
     scratch.count = scratch.used = 0;
