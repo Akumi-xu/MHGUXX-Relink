@@ -115,5 +115,12 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (sp < 1) return 56;
     if (rm_shader_patch(1, 0, "a", 0, "b", 1, 1) != -1) return 57;
     if (rm_shader_clear(sp) != 0) return 58;
+    int tb = rm_touch_button_add("W", 1, "B", 1, 0.25, 0.5, 0.12, 1.0, 1);
+    if (tb < 1) return 59;
+    if (rm_touch_button_state(tb) != 4) return 60;  // visible, not down, no edge
+    if (rm_touch_button_set(tb, "W2", 2, "X+A", 3, 0.3, 0.5, 0.12, 1.0, 1) != 0) return 61;
+    if (rm_touch_button_remove(tb) != 0) return 62;
+    if (rm_touch_button_add("bad", 3, "NOPE", 4, 0.5, 0.5, 0.1, 1.0, 1) != -1) return 63;
+    if (rm_touch_button_state(999) != -1) return 64;
     return 0;
 }

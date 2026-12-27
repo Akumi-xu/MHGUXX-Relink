@@ -269,6 +269,23 @@ startup_aspect = 4:3
 - 窗口/屏幕比例与图片不一致时按图片比例居中留黑边；更窄于 16:9 时 3D 相机保持 16:9 宽度并多看到上下，HUD 按 16:9 压扁/贴边（1:1 也可用）；更宽时向两侧扩展。
 - 启用/禁用后重启；manifest 字段由宿主直接读取。未验证（真机 Android/OHOS/Windows、触控布局、装备/过场）见 `evidence/p2/run198-aspect43-mod.txt`。
 
+### 7.4.7 虚拟按键（触屏/鼠标，`rm.touch_button_*`，run199）
+
+```lua
+local h, e = rm.touch_button_add{ id='my-zl', label='ZL', x=0.15, y=0.5, size=0.12, opacity=0.9, buttons='ZL' }
+if not h then error(tostring(e)) end
+local h2 = rm.touch_button_add{ label='Mod', x=0.5, y=0.85, size=0.10, buttons='' }  -- 只轮询，不喂游戏键
+rm.event('host.frame', function()
+    local s = rm.touch_button_state(h)
+    local s2 = rm.touch_button_state(h2)
+    if s and s.down then rm.log('info', 'ZL held') end
+    if s2 and s2.pressed then rm.log('info', 'Mod button pressed') end
+end)
+```
+- 宿主用内置触控风格画圆钮+标签（F12 截图可见）；Android/OHOS 手指或桌面鼠标左键按下捕获，松开任意处释放；多指同时按；重叠时新按钮在上；隐藏不显示不命中；独立于 `[Touch] Enable`；菜单/输入/聊天/编辑/FocusLost 释放。
+- `buttons` 为游戏手柄键（`A B X Y L R ZL ZR Plus Minus Up Down Left Right L3 R3`，`+`/`,` 连接）；按住时作为 scripted 输入喂游戏/动作层/`rm.input_*`；`rm.touch_button_set(h,{...})` 部分更新；`rm.touch_button_remove(h)`；`rm.touch_button_state(h)` → `{down,pressed,visible}`（`pressed` 读取后清零）。
+- WASM `rm_touch_button_*`；native 可选导出 `rm_native_touch_button_v1`（40B；`mod_native_touch.h`；导出 51）。实机 run199 见 `evidence/p2/run199-vbtn*`；Android/OHOS 真机多指/WASM/native 实机未验证。
+
 ### 7.5 新增模组武器 / 内容 API（P4 起步）
 
 `lib/content.lua`（见 `sdk/runtime-mod/lib/content.lua`，复制到 mod 的 `lib/` 后用 `assert(load(rm.asset_read('lib/content.lua')))()` 加载）：

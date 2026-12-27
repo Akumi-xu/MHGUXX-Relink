@@ -599,6 +599,51 @@ static void n_net_close(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, h, args);
     rm_host_net_close((int)h); native_raw_set_return(0);
 }
+static char *wasm_tb_text(uint32_t ptr, uint32_t len) {
+    if (len == 0) { char *s = malloc(1); if (s) s[0] = 0; return s; }
+    return wasm_str(g_wasm, ptr, len);
+}
+static void n_touch_button_add(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
+    native_raw_get_arg(double, sz, args); native_raw_get_arg(double, op, args);
+    native_raw_get_arg(uint32_t, vis, args);
+    char *label = wasm_tb_text(lp, ll), *buttons = wasm_tb_text(bp, bl);
+    int h = -1;
+    if (label && buttons) h = rm_host_touch_button_add(g_wasm->owner, label, buttons, (float)x, (float)y, (float)sz, (float)op, vis ? 1 : 0);
+    free(label); free(buttons);
+    native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
+}
+static void n_touch_button_set(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, handle, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
+    native_raw_get_arg(double, sz, args); native_raw_get_arg(double, op, args);
+    native_raw_get_arg(uint32_t, vis, args);
+    char *label = wasm_tb_text(lp, ll), *buttons = wasm_tb_text(bp, bl);
+    int r = -1;
+    if (label && buttons)
+        r = rm_host_touch_button_set(g_wasm->owner, (int)handle, 1, label, 1, buttons, 1, (float)x, 1, (float)y, 1, (float)sz, 1,
+                                     (float)op, 1, vis ? 1 : 0);
+    free(label); free(buttons);
+    native_raw_set_return(r == 0 ? 0u : (uint32_t)-1);
+}
+static void n_touch_button_remove(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, handle, args);
+    native_raw_set_return(rm_host_touch_button_remove(g_wasm->owner, (int)handle) == 0 ? 0u : (uint32_t)-1);
+}
+static void n_touch_button_state(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, handle, args);
+    int d = 0, p = 0, v = 0;
+    if (rm_host_touch_button_state(g_wasm->owner, (int)handle, &d, &p, &v) != 0) { native_raw_set_return((uint32_t)-1); return; }
+    native_raw_set_return((d ? 1u : 0u) | (p ? 2u : 0u) | (v ? 4u : 0u));
+}
 static void n_shader_override(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, stage, args); native_raw_get_arg(uint32_t, code, args);
@@ -1663,6 +1708,10 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_shader_override", (void *)n_shader_override, NULL, NULL},
     {"rm_shader_patch", (void *)n_shader_patch, NULL, NULL},
     {"rm_shader_clear", (void *)n_shader_clear, NULL, NULL},
+    {"rm_touch_button_add", (void *)n_touch_button_add, NULL, NULL},
+    {"rm_touch_button_set", (void *)n_touch_button_set, NULL, NULL},
+    {"rm_touch_button_remove", (void *)n_touch_button_remove, NULL, NULL},
+    {"rm_touch_button_state", (void *)n_touch_button_state, NULL, NULL},
     {"rm_ui_panel_remove", (void *)n_ui_panel_remove, NULL, NULL},
     {"rm_ui_text", (void *)n_ui_text, NULL, NULL},
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},

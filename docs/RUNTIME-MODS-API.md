@@ -1487,6 +1487,25 @@ local reg = content.register_weapon{
 - 约束：必须保持原 shader 的 uniform/纹理/attribute/varying 接口（不可增删绑定）；整体 override 需自备完整 GLSL；stage 可用 0/1/5；compute 未实机；route hook 仍仅 native。
 - 验证：无头 **1420 checks**（+11；`shader-script-test`：patch + wildcard patch + override + 不匹配 + clear 后失效；错误路径；WASM fixture）；真实游戏 run194（town）：`shader-probe` 注册 `patch(1,0x7af34100,...)` + `override(1,0x7af72800, dump原文+注释)` → 日志 `[shader] mod script override: stage 1 code 7af72800 -> 5145 bytes`、`[shader] mod script patch: stage 1 code 7af34100 (1 occurrence, 4564 bytes)`、`clear=true/true`；无 shader/render error、画面正常；`7af34100` 在该镜头无可见变化，`rm.shader_*` 的可见改色/描边仍未单独验证。可见 shader 修改已由文件式 stage（PR #45：`.after` 整屏红、`.replace` 整屏绿，run195）验证；两者可同场（run195 日志三条均 applied）。证据 `evidence/p2/run194-shader-script.*`、`evidence/p2/run195-pr45-merge.txt`。
 
+### M5-10 虚拟按键（touch buttons）：`rm.touch_button_*` / `rm_touch_button_*` / `rm_native_touch_button_v1`（run199）
+
+> 给移动端触屏/桌面鼠标用的**模组自绘虚拟按键**：模组注册屏幕按钮，按下时直接喂游戏手柄键（默认动作、风格指令、`rm.input_*` 都能收到），也可在 `host.frame` 轮询状态做模组自己的逻辑。独立于 `[Touch] Enable` 与内置触控布局；宿主绘制/路由，模组不碰 ImGui/输入注入。
+- Lua：
+  - `rm.touch_button_add(spec) -> handle`；`rm.touch_button_set(handle, spec) -> true`（部分更新）；`rm.touch_button_remove(handle) -> true`；
+    `rm.touch_button_state(handle) -> {down=bool, pressed=bool, visible=bool}`（`pressed` 是按下沿，读取后清零；未知/他人句柄返回 nil,err）。
+  - `spec`：`x,y` 窗口比例中心（0..1）；`size` 直径/窗口高（0.02..0.90，默认 0.10）；`visible`（默认 true）；`opacity` 0..1；`label`（UTF-8 1..63 字节，默认 `id`/`"Button"`）；
+    `buttons`（`"A"`、`"X+A"`、`"ZL"`、`"R3"` 等，`+`/`,` 分隔；空=不喂键、仅轮询）；`id` 可选。
+  - `buttons` 名：`A B X Y L R ZL ZR Plus Minus Up Down Left Right L3 R3`（大小写不敏感）。
+- WASM：`rm_touch_button_add(label,label_len,buttons,buttons_len,x,y,size,opacity,visible)`；`rm_touch_button_set(handle,label,label_len,buttons,buttons_len,x,y,size,opacity,visible)`（全量）；
+  `rm_touch_button_remove(handle)`；`rm_touch_button_state(handle)`（返回 -1 错误，或 bit0=down / bit1=pressed / bit2=visible；同一状态读取会清 pressed 沿）。
+- Native：可选导出 `rm_native_touch_button_v1`（getter；`RmNativeTouchButtonV1` 40B、abi=1；`runtime/mod_native_touch.h`；导出 50→**51**）：
+  `add(api,spec,&handle)`、`set(api,handle,spec)`、`remove(api,handle)`、`state(api,handle,&state)`；`RmTouchButtonSpecV1` 56B（`flags` bit0=visible），`RmTouchButtonStateV1` 16B。
+- 宿主实现：`runtime/touch_buttons.c/.h`（注册表/命中/手指与鼠标捕获/按键位/owner 清理/状态沿）；`host_input.c`（Android/OHOS 手指优先路由；桌面左键；`b`/`script_b` 注入；`host_input_scripted_held` 让 `rm.input_*`/commands 可见；菜单/输入/编辑/FocusLost 释放）；
+  `touch_hud.cpp` 用宿主触控风格绘制（F12 截图可见），`overlay.cpp` 独立于 `[Touch] Enable` 在非菜单时绘制；`remove_mod_bits` 自动清理按钮并释放捕获。
+- 行为：按住 `buttons` 即保持该游戏键；松开位置不限（捕获后任意处抬起释放）；多指可同时按多个按钮；重叠时新注册的在上；不可见不绘制不命中；每模组按句柄拥有；线程安全。
+- 验证：`make test-touch-buttons`（C 单测）；无头 `test-runtime-mod` **1471**（Lua fixture 覆盖 add/set/remove/state/隐藏/非法/host.frame 轮询；native/WASM fixture；ABI 40/56/16B）；`make ci`、leak **1471/0** 正常 / **1280/0** skip-WASM、gu、`test-settings-panel` 通过；导出 **51**。真实游戏 run199（Linux town，本地探针不提交）：注册 `VBTN ZL`/`R`，桌面鼠标点按→日志 `down=true pressed=true h2down=false gameZL=true ...`、`h2down=true gameR=true`；F12 截图可见两按钮，R 按下触发了游戏连接菜单；`evidence/p2/run199-vbtn*`。
+- 未验证/边界：Android/OHOS 真机多指与真实触屏（本机仅无头 finger 捕获 + 桌面鼠标）；与内置触控/菜单手势重叠的实机；WASM/native 实机；标签 CJK/超长截断仅 `draw_text_fit`；无图标/摇杆/连发/长按/回调（轮询状态或绑定游戏键）；`buttons` 不含键盘/鼠标/自定义动作名；坐标是窗口比例，不随 4:3 黑边对齐。
+
 ### 目标轮 19：`game.model.stage_draw` 独立实机验证（run64）
 
 - 探针 `scripts/real/mods/stage-probe` 同时挂 `game.model.stage_draw`（0x71bed0）BEFORE/AFTER：
@@ -1684,8 +1703,19 @@ Resolve with `rm_native_lookup(api, "rm_native_ui_font_v1")` or `dlsym`/`GetProc
 Loads a font for this mod's Runtime Mods custom UI (`rm.ui_*` panels/pages/HUD); handles 1..16 are owned by the calling mod, `use(api, 0)` resets to
 the host font. `load_asset` reads a path relative to the mod directory (usually `assets/...`, like `ui_texture_file`), `load_builtin` accepts `"jetbrains"`, `"cjk"` or `"emoji"`,
 `load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK subset, monochrome emoji and ImGui's Latin default.
-Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **50**
+Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **51**
 (`rm_native_ui_font_v1` + `rm_native_monster_trace_v1` + `rm_native_render_v1` + `rm_native_net_ldn_v1` + `rm_native_proxy_v1` + `rm_native_call_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+
+### `rm_native_touch_button_v1` (virtual on-screen buttons, run199)
+
+`RM_NATIVE_EXPORT const RmNativeTouchButtonV1 *rm_native_touch_button_v1(void);` (getter; 40-byte struct, `abi==1`; `runtime/mod_native_touch.h`).
+`add(api,spec,&handle)` / `set(api,handle,spec)` (full replace) / `remove(api,handle)` / `state(api,handle,&state)`; `RmTouchButtonSpecV1` is 56 bytes
+(`flags` bit0 visible; `x,y` window fractions; `size_frac` diameter/height; `opacity`; `label`/`buttons` copied; `id` optional) and
+`RmTouchButtonStateV1` is 16 bytes (`down`, `pressed` edge cleared by `state`, `visible`). `buttons` takes gamepad names (`A`, `X+A`, `ZL`, ...).
+Lua `rm.touch_button_*` / WASM `rm_touch_button_*` share the host helpers; buttons are owned by the calling mod, drawn and hit-tested by the host
+(touch + desktop left mouse), removed/released on unload/rollback. Verified headless (make test-touch-buttons, 1471 checks) and in the real game run199
+(Linux town, mouse press → `gameZL=true` / `gameR=true`, R also opened the game connection menu; F12 screenshot with buttons). Android/OHOS device
+multi-touch, in-game WASM/native and overlap with built-in touch controls remain untested.
 
 ### `rm_native_call_v1` (call/replay a game function or named point, run193)
 

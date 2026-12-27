@@ -6,6 +6,7 @@
 #include "mod_native_net.h"
 #include "mod_native_proxy.h"
 #include "mod_native_call.h"
+#include "mod_native_touch.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -287,6 +288,19 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (ca->call_point(api, "no.such.point", NULL, 0, 1, &cout) != -1 || cout != 0xdeadbeefu) return 65;
     if (ca->call_point(api, NULL, NULL, 0, 1, &cout) != -1) return 66;
     if (ca->call_addr(api, 0x12345678u, NULL, 0, 1, &cout) != -1) return 67;
+    const RmNativeTouchButtonV1 *(*get_tb)(void) = (const RmNativeTouchButtonV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_TOUCH_BUTTON_V1_NAME);
+    const RmNativeTouchButtonV1 *tb = get_tb ? get_tb() : NULL;
+    if (!tb || tb->abi != RM_TOUCH_BUTTON_API_VERSION || tb->size != sizeof *tb) return 68;
+    RmTouchButtonSpecV1 ts = {sizeof ts, 1, 1, 0, 0.5f, 0.5f, 0.1f, 1.0f, NULL, "Native", "B"};
+    int tbh = 0;
+    if (tb->add(api, &ts, &tbh) != 0 || tbh < 1) return 69;
+    RmTouchButtonStateV1 tstate = {0};
+    if (tb->state(api, tbh, &tstate) != 0 || tstate.down || tstate.pressed || !tstate.visible) return 70;
+    ts.x = 0.25f;
+    if (tb->set(api, tbh, &ts) != 0) return 71;
+    if (tb->remove(api, tbh) != 0 || tb->state(api, tbh, &tstate) != -1) return 72;
+    if (tb->add(api, NULL, &tbh) != -1 || tb->remove(api, 999) != -1) return 73;
+    if (tb->state(api, 999, &tstate) != -1) return 74;
     api->log(api, 0, "native-p4 init ok");
     return 0;
 }

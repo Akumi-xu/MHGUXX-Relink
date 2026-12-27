@@ -99,6 +99,14 @@ int rm_host_shader_override(RmMod *mod, int stage, uint32_t code_addr, const voi
 int rm_host_shader_patch(RmMod *mod, int stage, uint32_t code_addr, const void *old_text, int old_len,
                          const void *new_text, int new_len, int all);
 int rm_host_shader_clear(RmMod *mod, int handle);
+
+// Virtual on-screen buttons (rm.touch_button_* / rm_native_touch_button_v1; runtime/touch_buttons.c).
+int rm_host_touch_button_add(RmMod *mod, const char *label, const char *buttons, float x, float y, float size, float opacity, int visible);
+int rm_host_touch_button_set(RmMod *mod, int handle, int have_label, const char *label, int have_buttons, const char *buttons,
+                             int have_x, float x, int have_y, float y, int have_size, float size,
+                             int have_opacity, float opacity, int have_visible, int visible);
+int rm_host_touch_button_remove(RmMod *mod, int handle);
+int rm_host_touch_button_state(RmMod *mod, int handle, int *down, int *pressed, int *visible);
 void rm_shader_script_drop_owner(RmMod *mod);
 int rm_host_ui_font_load_file(RmMod *mod, const char *asset_path, float size_px);
 int rm_host_ui_font_load_mem(RmMod *mod, const void *data, uint32_t len, float size_px);

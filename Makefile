@@ -477,7 +477,7 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_settle tests/wasm_hit_mod.c -o $(O)/runtime-mod-test/mods/wasm-hit/mod.wasm
 	@if [ -n "$(WAMRC)" ] && [ -x "$(WAMRC)" ]; then mkdir -p $(O)/runtime-mod-test/mods/wasm-aot && cp $(O)/runtime-mod-test/mods/wasm-test/mod.wasm $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm && "$(WAMRC)" -o $(O)/runtime-mod-test/mods/wasm-aot/mod.aot $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm >/dev/null; echo "wasm-aot built with $(WAMRC)"; else echo "WAMRC not found: AOT test skipped"; fi
 endif
-	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread $(if $(filter windows,$(PLATFORM)),,-rdynamic) -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/touch_buttons.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread $(if $(filter windows,$(PLATFORM)),,-rdynamic) -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
 
 # Hook-chain latency benchmark (host-only stubs; Lua + native chains). Not a Forge hook benchmark.
@@ -495,7 +495,7 @@ leak-runtime-mod: test-runtime-mod
 bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	@rm -rf $(O)/runtime-mod-test/benchmods && mkdir -p $(O)/runtime-mod-test/benchmods/bench-native
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_bench_mod.c -o $(O)/runtime-mod-test/benchmods/bench-native/native-bench.so
-	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/bench_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread -o $(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/bench_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/touch_buttons.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread -o $(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/benchmods
 
 # Runtime Mods SDK checks: examples pass rmod_check, the bash/unit tests pass, and the SDK mod_api.h copy matches.
@@ -522,6 +522,7 @@ ci:
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
 	$(MAKE) test-mod-shaders
+	$(MAKE) test-touch-buttons
 	$(MAKE) test-settings-locale
 
 .PHONY: test-layering
@@ -737,7 +738,7 @@ $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 $(O)/rt/forge_imgui.o: runtime/forge_imgui_thunks.inc $(IMGUI)/cimgui.h
 $(O)/rt/forge_imgui.o: RTFLAGS += -DCIMGUI_NO_EXPORT -Wno-unused-variable
 
-$(O)/rt/overlay.o: runtime/overlay.cpp runtime/overlay.h runtime/forge.h runtime/runtime_mod.h $(IMGUI)/imgui/imconfig.h $(IMGUI)/imgui/imstb_truetype.h
+$(O)/rt/overlay.o: runtime/overlay.cpp runtime/overlay.h runtime/forge.h runtime/runtime_mod.h runtime/touch_buttons.h $(IMGUI)/imgui/imconfig.h $(IMGUI)/imgui/imstb_truetype.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) $(PANEL_OSFLAGS) $(if $(filter 1,$(NULL_GPU)),-DMHGU_NULL_BACKEND) -Wall -Iruntime -c $< -o $@
 
@@ -750,7 +751,7 @@ $(O)/rt/binding_view.o: runtime/binding_view.cpp runtime/binding_view.h runtime/
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) -Wall -Iruntime -c $< -o $@
 
 $(O)/rt/overlay.o $(O)/rt/touch_hud.o: runtime/touch_displays.h runtime/touch.h runtime/settings_panel.h runtime/settings_locale.h runtime/config.h runtime/perfstats.h
-$(O)/rt/touch_hud.o: runtime/touch_hud.cpp runtime/touch_hud.h runtime/touch_icons.h runtime/hle/input_view.h
+$(O)/rt/touch_hud.o: runtime/touch_hud.cpp runtime/touch_hud.h runtime/touch_icons.h runtime/hle/input_view.h runtime/touch_buttons.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) -Wall -Iruntime -c $< -o $@
 
@@ -1176,7 +1177,14 @@ test-touch-icons:
 
 # The touch HUD and layout editor drawn with real ImGui, no graphics device (icon textures, a drag, Escape cancels).
 .PHONY: test-touch-hud
-test-touch-hud: $(O)/rt/touch_hud.o $(O)/rt/touch.o $(O)/rt/touch_icons.o $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/imgui/imgui/imgui_tables.o $(O)/imgui/imgui/imgui_widgets.o
+test-touch-hud: $(O)/rt/touch_hud.o $(O)/rt/touch.o $(O)/rt/touch_icons.o $(O)/rt/touch_buttons.o $(O)/imgui/imgui/imgui.o $(O)/imgui/imgui/imgui_draw.o $(O)/imgui/imgui/imgui_tables.o $(O)/imgui/imgui/imgui_widgets.o
 	@mkdir -p $(O)/settings-test
 	$(CXX) $(IMGUIFLAGS) -Wall -Iruntime tests/test_touch_hud.cpp $(filter %.o,$^) -lm -o $(O)/settings-test/test-touch-hud$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-touch-hud$(if $(filter windows,$(PLATFORM)),.exe)
+
+# Runtime Mod virtual buttons: pure C registry/hit-test/finger-capture/button-bit tests.
+.PHONY: test-touch-buttons
+test-touch-buttons:
+	@mkdir -p $(O)/settings-test
+	$(CC) -O2 -Wall -Iruntime tests/test_touch_buttons.c runtime/touch_buttons.c -lpthread -o $(O)/settings-test/test-touch-buttons$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-touch-buttons$(if $(filter windows,$(PLATFORM)),.exe)

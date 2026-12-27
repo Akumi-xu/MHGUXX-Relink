@@ -79,6 +79,7 @@ extern "C" {
 #include "settings_panel.h"
 #include "touch.h"
 #include "touch_hud.h"
+#include "touch_buttons.h"
 #include "perfstats.h"
 #include "touch_displays.h"
 
@@ -2023,7 +2024,8 @@ void overlay_frame(void *cpu) {
 #endif
     bool paused = pause_held();
     const bool touch_game = config_live_touch_enable() && !open && !touch_edit_active();  // (the on-screen controls)
-    if (!open && !free_render && !notice && !chat && !fps && !loading && !hdr_stats && !paused && !touch_game && rm_ui_panels == 0) {  // (nothing to draw)
+    const bool rm_buttons = !open && !touch_edit_active() && touch_buttons_count() > 0;  // (Runtime Mod virtual buttons)
+    if (!open && !free_render && !notice && !chat && !fps && !loading && !hdr_stats && !paused && !touch_game && !rm_buttons && rm_ui_panels == 0) {  // (nothing to draw)
         std::lock_guard<std::mutex> l(g_snap_lock);
         if (g_snap.Valid) snap_clear();
         apply_input(io);  // (keep the queue short)
@@ -2132,6 +2134,7 @@ void overlay_frame(void *cpu) {
     // Hide the on-screen controls while a hardware controller is being used (ohos_gamepad.c's 8 s idle window):
     // both drive the same virtual gamepad, and dead icons over the picture are only in the way.
     if (!g_open && config_live_touch_enable() && !touch_edit_active()) touch_hud_draw();
+    if (!g_open && !touch_edit_active() && touch_buttons_count() > 0) touch_buttons_draw();
     if (paused) draw_paused();
     if (notice) draw_notice(now, scale);
     if (chat) draw_chat(line, now, scale);

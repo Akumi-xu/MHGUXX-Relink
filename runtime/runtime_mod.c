@@ -30,6 +30,8 @@
 #include "mod_native_net.h"
 #include "mod_native_proxy.h"
 #include "mod_native_call.h"
+#include "mod_native_touch.h"
+#include "touch_buttons.h"
 #include "runtime_render_hooks.h"
 #include "runtime_mod_scene.h"
 #include "runtime_mod_gameplay.h"
@@ -4166,6 +4168,88 @@ static const RmNativeProxyV1 g_proxy_api = {sizeof g_proxy_api, RM_PROXY_API_VER
                                             nproxy_model, nproxy_draw, nproxy_destroy};
 RM_NATIVE_EXPORT const RmNativeProxyV1 *rm_native_proxy_v1(void) { return &g_proxy_api; }
 
+// ---- Virtual on-screen buttons (touch_buttons.c; Lua/WASM + rm_native_touch_button_v1) -----------------------------
+static int tb_copy_spec(RmTouchButtonSpec *s, const char *label, const char *buttons, float x, float y, float size,
+                        float opacity, int visible) {
+    memset(s, 0, sizeof *s);
+    s->x = x, s->y = y, s->size = size, s->opacity = opacity, s->visible = visible ? 1 : 0;
+    if (!label || !*label) label = "Button";
+    if (strlen(label) >= sizeof s->label || strlen(buttons ? buttons : "") >= sizeof s->buttons) {
+        set_error("touch_button: label/buttons too long (max 63 bytes)");
+        return -1;
+    }
+    snprintf(s->label, sizeof s->label, "%s", label);
+    snprintf(s->buttons, sizeof s->buttons, "%s", buttons ? buttons : "");
+    return 0;
+}
+int rm_host_touch_button_add(RmMod *mod, const char *label, const char *buttons, float x, float y, float size, float opacity,
+                             int visible) {
+    RmTouchButtonSpec s;
+    if (!mod) { set_error("touch_button_add: no mod"); return -1; }
+    if (tb_copy_spec(&s, label, buttons, x, y, size, opacity, visible) != 0) return -1;
+    int h = touch_buttons_add(mod, &s);
+    if (h <= 0) { set_error("touch_button_add: invalid button (label 1..63, buttons A/B/X/Y/L/R/ZL/ZR/Plus/Minus/Up/Down/Left/Right/L3/R3, x/y 0..1, size 0.02..0.90, opacity 0..1) or too many buttons"); return -1; }
+    return h;
+}
+int rm_host_touch_button_set(RmMod *mod, int handle, int have_label, const char *label, int have_buttons, const char *buttons,
+                             int have_x, float x, int have_y, float y, int have_size, float size,
+                             int have_opacity, float opacity, int have_visible, int visible) {
+    if (!mod) { set_error("touch_button_set: no mod"); return -1; }
+    RmTouchButtonView v;
+    if (touch_buttons_get(mod, handle, &v) != 0) { set_error("touch_button_set: unknown button handle %d", handle); return -1; }
+    RmTouchButtonSpec s;
+    if (tb_copy_spec(&s, have_label ? label : v.label, have_buttons ? buttons : v.buttons,
+                     have_x ? x : v.x, have_y ? y : v.y, have_size ? size : v.size, have_opacity ? opacity : v.opacity,
+                     have_visible ? visible : v.visible) != 0) return -1;
+    if (touch_buttons_set(mod, handle, &s) != 0) { set_error("touch_button_set: invalid values or unknown handle %d", handle); return -1; }
+    return 0;
+}
+int rm_host_touch_button_remove(RmMod *mod, int handle) {
+    if (!mod || touch_buttons_remove(mod, handle) != 0) { set_error("touch_button_remove: unknown button handle %d", handle); return -1; }
+    return 0;
+}
+int rm_host_touch_button_state(RmMod *mod, int handle, int *down, int *pressed, int *visible) {
+    if (!mod || touch_buttons_state(mod, handle, down, pressed, visible) != 0) { set_error("touch_button_state: unknown button handle %d", handle); return -1; }
+    return 0;
+}
+static int ntb_add(const RmHostApi *api, const RmTouchButtonSpecV1 *spec, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    if (out_handle) *out_handle = -1;
+    if (!m) { set_error("touch_button_add: no mod"); return -1; }
+    if (!spec) { set_error("touch_button_add: null spec"); return -1; }
+    if (spec->size < sizeof *spec || spec->version != 1) {
+        set_error("touch_button_add: bad spec size %u (host %u) version %u", spec->size, (unsigned)sizeof *spec, spec->version);
+        return -1;
+    }
+    if (spec->id && strlen(spec->id) > 63) { set_error("touch_button_add: id too long"); return -1; }
+    int h = rm_host_touch_button_add(m, spec->label, spec->buttons, spec->x, spec->y, spec->size_frac, spec->opacity,
+                                     (spec->flags & 1u) != 0);
+    if (h <= 0) return -1;
+    if (out_handle) *out_handle = h;
+    return 0;
+}
+static int ntb_set(const RmHostApi *api, int handle, const RmTouchButtonSpecV1 *spec) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !spec || spec->size < sizeof *spec || spec->version != 1) return -1;
+    return rm_host_touch_button_set(m, handle, 1, spec->label, 1, spec->buttons, 1, spec->x, 1, spec->y, 1, spec->size_frac,
+                                    1, spec->opacity, 1, (spec->flags & 1u) != 0);
+}
+static int ntb_remove(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_touch_button_remove(m, handle) : -1;
+}
+static int ntb_state(const RmHostApi *api, int handle, RmTouchButtonStateV1 *out) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !out) return -1;
+    int d = 0, p = 0, v = 0;
+    if (rm_host_touch_button_state(m, handle, &d, &p, &v) != 0) return -1;
+    out->down = (uint32_t)d, out->pressed = (uint32_t)p, out->visible = (uint32_t)v, out->reserved = 0;
+    return 0;
+}
+static const RmNativeTouchButtonV1 g_touch_button_api = {sizeof g_touch_button_api, RM_TOUCH_BUTTON_API_VERSION, ntb_add,
+                                                         ntb_set, ntb_remove, ntb_state};
+RM_NATIVE_EXPORT const RmNativeTouchButtonV1 *rm_native_touch_button_v1(void) { return &g_touch_button_api; }
+
 // ---- Native call/replay interface (rm_native_call_v1; mod_native_call.h) ---------------------------------------
 static int ncall_point(const RmHostApi *api, const char *name, const uint32_t *args, int nargs, int original, uint32_t *out) {
     RmMod *m = native_api_mod(api);
@@ -6331,6 +6415,7 @@ static void remove_mod_bits(RmMod *m) {
     rm_render_drop_owner(m);
     rm_net_ldn_drop_owner(m);
     rm_proxy_drop_owner(m);
+    touch_buttons_drop_owner(m);
     for (int i = 0; i < H->nhooks; i++) {
         RmHook *hk = H->hooks[i];
         if (hk->active && hk->mod == m) {

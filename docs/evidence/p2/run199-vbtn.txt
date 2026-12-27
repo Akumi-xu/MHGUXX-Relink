@@ -1,0 +1,45 @@
+run199：虚拟按键 API（`rm.touch_button_*` / `rm_touch_button_*` / `rm_native_touch_button_v1`，run199）
+
+== 目标 ==
+让 RM 模组在移动端触屏（以及桌面鼠标）上注册自己的屏幕虚拟按键：可显示、可点/可触、按下时直接喂游戏手柄键（默认动作/风格指令/游戏输入都能收到），
+同时模组可在 `host.frame` 里轮询按键状态来做自己的逻辑。不是给内置触控布局加配置项，而是给所有模组一个通用、最小的新 API。
+
+== API（三端）==
+- Lua：`rm.touch_button_add(spec)`, `rm.touch_button_set(handle, spec)`, `rm.touch_button_remove(handle)`, `rm.touch_button_state(handle)`。
+  - `spec`：`x,y`（窗口比例 0..1，中心）、`size`（直径/窗口高，0.02..0.90，默认 0.10）、`visible`（默认 true）、`opacity`（0..1）、
+    `label`（UTF-8 1..63 字节，默认 id 或 "Button"）、`buttons`（`"A"`、`"X+A"`、`"ZL"`、`"R3"` 等，`+`/`,` 分隔；也可空 = 不喂键，仅轮询）、`id`（可选）。
+  - `set` 为部分更新（只改给出的字段）；`state` 返回 `{down=bool, pressed=bool, visible=bool}`：`down`=按住；`pressed`=按下沿（读取后清零，一帧内读一次即可）；未知/他人句柄返回 nil,err。
+  - 允许在 `rmod_init`/`host.frame` 等任意模组回调中调用；按钮/所有状态线程安全；每个按钮由注册它的模组拥有，卸载/回滚自动删除并释放其按住的手指/鼠标。
+- WASM：`rm_touch_button_add(label,label_len,buttons,buttons_len,x,y,size,opacity,visible)` → handle / -1；
+  `rm_touch_button_set(handle,label,label_len,buttons,buttons_len,x,y,size,opacity,visible)`（全量）→ 0/-1；
+  `rm_touch_button_remove(handle)` → 0/-1；`rm_touch_button_state(handle)` → -1 或 bit0=down/bit1=pressed/bit2=visible（不清除 edge；每次调用都返回当前 edge？实现：state 读取会清 edge，见下）。
+  说明：WASM `state` 走同一 `touch_buttons_state`（读后清 pressed）；需要持续轮询；`visible` 位返回当前可见性。
+- Native：可选导出 `rm_native_touch_button_v1`（getter；`RmNativeTouchButtonV1` 40B、abi=1；`runtime/mod_native_touch.h`；导出 50→**51**）：
+  `add(api, spec, &handle)`、`set(api, handle, spec)`（全量）、`remove(api, handle)`、`state(api, handle, &state)`；
+  `RmTouchButtonSpecV1` 56B（`flags` bit0=visible；`x,y,size_frac,opacity`；`id/label/buttons` 指针，host 拷贝），`RmTouchButtonStateV1` 16B（down/pressed/visible）。
+- 宿主实现：`runtime/touch_buttons.c/.h`（纯 C：注册表、命中测试、手指/鼠标捕获、按键位、owner 清理、状态边沿；`touch_buttons_bits()` 返回当前按住的游戏手柄位）；
+  `runtime_mod.c` 句柄/owner 胶水与 native 导出；`runtime_mod_lua.c` / `runtime_mod_wasm.c` 包装；`remove_mod_bits` 调 `touch_buttons_drop_owner`。
+  `rmod_check.py` KNOWN_API 加 4 个名字；`tools/check_host_symbols.py` 51 项；`test_native_abi` 断言 40B/56B/16B 与偏移。
+- 输入/绘制集成：
+  - `host_input.c`：Android/OHOS 手指事件先问虚拟按键（命中即捕获该 finger，移动/抬起全由它消费；不依赖 `[Touch] Enable`）；
+    桌面左键鼠标在非菜单/输入状态命中时捕获并消费（松开任意处释放）；`host_input_update` 把 `touch_buttons_bits()` 合并进 `b` 与 `script_b`
+    （动作层按 scripted 输入处理；`host_input_scripted_held` 也并入，`rm.input_*`/style.commands 能读到）；菜单/输入/聊天/布局编辑/FocusLost 时释放全部；
+  - `touch_hud.cpp` `touch_buttons_draw()`：用宿主触控风格画圆（暗底金边、按下高亮、`draw_text_fit` 居中标签；F12 截图可见），
+    `overlay.cpp` 独立于 `[Touch] Enable` 绘制（`!g_open && !touch_edit_active` 且 count>0 时进入 overlay 帧）。
+  - 语义：按下即喂 `buttons`（按住保持）；`pressed` 为下降沿；松开位置不影响释放；多指可分别按多个按钮；不可见按钮不命中不绘制；新注册的按钮在重叠时优先（handle 大的在上）。
+
+== 验证 ==
+- `make test-touch-buttons`：通过（`tests/test_touch_buttons.c`：按钮解析 A/X+A/ZL+R/非法、spec 校验、owner 隔离、命中/顶层优先、双指同按钮、pointer 按下/释放、按键位、隐藏不命中、set/get/remove/drop_owner/reset）。
+- 无头 `test-runtime-mod`：**1471 checks** 双后端（较 run198 +17）：`touch-button-test` Lua fixture（add 2 按钮 + 隐藏按钮 + 2 个非法 add、partial set 移动/换键、host.frame 轮询 state、frame8 remove 并验证状态失效）+
+  `native_p4`（export 40B/abi、add/state/set/remove、非法参数/未知句柄 -1）+ `wasm_p4`（add/state/set/remove/非法 -1）+ ABI 断言。
+- `make ci`：通过（含 `test-touch-buttons`、`test-mod-shaders`、docs 91/0、audio 57、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering）；
+  `make leak-runtime-mod`：**1471/0** 正常 / **1280/0** skip-WASM（valgrind 0/0）；`test-gu-content` 通过（376/376/381/0）；`make test-settings-panel` 通过；导出 **51** 项。
+- 真实游戏 run199（Linux，town，本地 `.work/vbtn` 探针，不提交；`MHGU_window` 1280x720 → swapchain 942x1014 本机显示）：
+  - 探针注册 `VBTN ZL`（x=.15,y=.5,size=.14,buttons="ZL"）与 `R`（x=.85,y=.5,size=.12,buttons="R"）；F12 截图 `run199-vbtn-buttons.png` 可见两个虚拟按键（宿主触控风格圆钮+标签）。
+  - `mouseat 141 507` + `mousebtn 1 1/0`（窗口坐标；本机窗口 942x1014）：日志
+    `vbtn state down=true pressed=true h2down=false gameZL=true gameR=false` → 松开 `down=false`；`game Pad ZL` 在按住时为真；
+  - 第二按钮 `mouseat 801 507` + 按下/松开：`h2down=true`、`gameR=true` → 松开归零；日志 `vbtn state down=false pressed=false h2down=true gameZL=false gameR=true`。
+  - 截图中 R 按下还触发了游戏自身的连接菜单提示（“连接菜单/切换连接/断开连接”），进一步证明键盘位确实进入游戏输入；F12 截图包含 overlay 虚拟按键。
+  - `shot` 的普通游戏截图不含 ImGui 按钮；F12 才含——与既有 overlay 行为一致。
+- 未验证/边界：Android/OHOS 真机多指触控与真实触摸屏（本机仅桌面鼠标路径 + 无头 finger 捕获测试）；与内置触控布局/菜单手势的重叠优先级仅按“虚拟按键先”实现，未真机；标签 CJK/超长截断仅 `draw_text_fit`；
+  WASM/native 实机（仅 headless fixtures）；按钮无图标（只用文字标签）；无拖动/摇杆/连发/长按/自定义按下回调（用轮询 `down/pressed` 或绑定游戏键）；`buttons` 仅游戏手柄键（不含键盘/鼠标/自定义动作名）；按钮坐标是窗口比例，不随 4:3 图片黑边自动对齐（模组自行按窗口定位）。

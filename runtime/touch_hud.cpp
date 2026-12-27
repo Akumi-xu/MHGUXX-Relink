@@ -21,6 +21,7 @@
 #include "settings_locale.h"
 #include "settings_panel.h"
 #include "touch.h"
+#include "touch_buttons.h"
 #include "touch_icons.h"
 #include "touch_displays.h"
 #include "hle/input_view.h"
@@ -416,6 +417,33 @@ extern "C" void touch_hud_draw(void) {
                                                                   : IM_COL32(244, 232, 200, (int)(255 * a)),
                          IM_COL32(28, 20, 15, (int)(255 * a)));
         }
+    }
+}
+
+// Runtime Mod virtual buttons (runtime/touch_buttons.c): drawn with the host touch style on the background draw list,
+// independent of [Touch] Enable; host_input.c routes fingers and desktop mouse clicks to them.
+extern "C" void touch_buttons_draw(void) {
+    ImGuiIO &io = ImGui::GetIO();
+    const float w = io.DisplaySize.x, h = io.DisplaySize.y;
+    if (w <= 1.0f || h <= 1.0f) return;
+    RmTouchButtonView bt[TOUCH_BUTTON_MAX];
+    const int n = touch_buttons_list(bt, (int)TOUCH_BUTTON_MAX);
+    if (n <= 0) return;
+    const float base = current_opacity();
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    for (int i = 0; i < n; i++) {
+        const RmTouchButtonView &b = bt[i];
+        if (!b.visible) continue;
+        const float cx = b.x * w, cy = b.y * h, r = b.size * h * 0.5f;
+        const float a = std::clamp(base * b.opacity, 0.0f, 1.0f);
+        if (a <= 0.001f || r < 2.0f) continue;
+        const float th = std::max(2.0f, 0.004f * h);
+        const ImU32 bg = b.down ? IM_COL32(214, 172, 82, (int)(230 * a)) : IM_COL32(24, 20, 16, (int)(195 * a));
+        const ImU32 edge = b.down ? IM_COL32(255, 236, 170, (int)(255 * a)) : IM_COL32(222, 186, 96, (int)(255 * a));
+        const float fg_a = b.down ? 0.98f : 0.94f;
+        dl->AddCircleFilled(ImVec2(cx, cy), r, bg, 32);
+        dl->AddCircle(ImVec2(cx, cy), r, edge, 32, th);
+        draw_text_fit(dl, b.label, cx, cy, r * 1.55f, r * 0.95f, a * fg_a);
     }
 }
 

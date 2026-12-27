@@ -7,5 +7,6 @@ make test-rmod-sdk
 make test-runtime-mod
 make RM_LUA=lua54 test-runtime-mod
 make test-mod-shaders
+make test-touch-buttons
 if [ "${LEAK:-0}" = 1 ]; then make leak-runtime-mod; fi
 echo "ci: OK"

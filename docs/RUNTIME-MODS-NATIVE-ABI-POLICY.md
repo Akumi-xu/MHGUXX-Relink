@@ -557,7 +557,7 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
 ## 独立导出 `rm_native_call_v1`（游戏函数/命名点调用与重放，run193，版本 1）
 
 - 形态：`RM_NATIVE_EXPORT const RmNativeCallV1 *rm_native_call_v1(void);`（getter；`runtime/mod_native_call.h`；24B/字段偏移由 `test_native_abi` 锁定；`abi=1`）；
-  可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 49→**50** 项。
+  可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 49→**51** 项。
 - 字段：`call_point(api,name,args,nargs,original,out)`、`call_addr(api,addr,args,nargs,original,out)`；0 成功并写 `*out`（可空），-1 错误。
   `original != 0` 绕过该入口所有 hook（`fnhook_call_original` + `t_guest_cpu` 上下文；重放不重入自己的 AROUND/Forge/端口 hook）；`original == 0` 走正常 hook 链。
   仅游戏线程 hook/`host.frame`（无当前 CPU 报错）；参数 0..8 个 u32；浮点/双精度未支持；地址必须是 recompiled 函数入口。Lua `rm.call_point` / WASM `rm_call_point` 共用
@@ -566,3 +566,15 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
   真实游戏 run193（quest 101，`wheel` 选道具 + `act ItemUse`）：`game.item.effect` 捕获 `(actor,b,c,d)`；`call_next` result=0；hook 内与 `host.frame` 延迟 `call_point(..., original=true)` 均 result=0 且 `events_after=1`；
   `original=false` 调用后 `events_after=3`、`itemfx #3 in_replay=true`；无错误/崩溃，任务内用药正常。证据 `docs/evidence/p2/run193-itemfx-replay.txt`。
   未验证：真实双玩家 ITEMFX 同步；WASM/native 实机；浮点/>8 参数函数；Windows/Android。
+
+## 独立导出 `rm_native_touch_button_v1`（虚拟按键，run199，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT const RmNativeTouchButtonV1 *rm_native_touch_button_v1(void);`（getter；`runtime/mod_native_touch.h`；40B：`size,abi` + `add/set/remove/state`；`abi=1`；`tools/check_host_symbols.py` 50→**51**）。
+- 数据：`RmTouchButtonSpecV1` 56B（`size,version,flags,reserved,x,y,size_frac,opacity,id,label,buttons`；`flags` bit0=visible；`version=1`；host 拷贝 label/buttons；`buttons` 为 `A/B/X/Y/L/R/ZL/ZR/Plus/Minus/Up/Down/Left/Right/L3/R3` 以 `+`/`,` 连接）；
+  `RmTouchButtonStateV1` 16B（`down,pressed,visible,reserved`；`pressed` 是读取后清零的按下沿）。
+- 行为：`add` 返回 0 并写 handle（>=1），`set`（全量）/`remove`/`state` 返回 0/-1；句柄归调用模组所有，卸载/回滚自动删除并释放其捕获的手指/鼠标；
+  host 绘制（touch_hud.cpp）并路由（Android/OHOS 手指 + 桌面左键）；`buttons` 按住时会作为 scripted 手柄输入进入游戏、`rm.input_*` 与风格指令。
+  坐标是窗口比例（x/y 中心、size 直径/窗口高），与图片黑边无关；`AspectRatio` 4:3/1:1 等不影响窗口比例坐标。
+- 验证：`test_touch_buttons.c`（解析/校验/命中/多指/鼠标/按键位/owner 清理）；无头 1471 checks（Lua/native/WASM fixture + ABI 40/56/16B）；
+  真实游戏 run199（Linux town）：鼠标点按 `VBTN ZL`/`R` → `gameZL=true`/`gameR=true`，F12 截图可见两按钮，R 按下触发游戏连接菜单；证据 `docs/evidence/p2/run199-vbtn.txt`。
+  未验证：Android/OHOS 真机多指/触屏、WASM/native 实机、与内置触控重叠的实机。

@@ -628,6 +628,81 @@ static int l_call_skip(lua_State *L) {
     return 1;
 }
 
+typedef struct {
+    int has_label, has_buttons, has_x, has_y, has_size, has_opacity, has_visible;
+    char id[64], label[64], buttons[64];
+    float x, y, size, opacity;
+    int visible;
+} TbFields;
+static void tb_fields(lua_State *L, int table, TbFields *f) {
+    memset(f, 0, sizeof *f);
+    f->x = 0.5f, f->y = 0.5f, f->size = 0.10f, f->opacity = 1.0f, f->visible = 1;
+    lua_getfield(L, table, "id");
+    if (lua_isstring(L, -1)) snprintf(f->id, sizeof f->id, "%.63s", lua_tostring(L, -1));
+    lua_pop(L, 1);
+    lua_getfield(L, table, "label");
+    if (lua_isstring(L, -1)) { f->has_label = 1; snprintf(f->label, sizeof f->label, "%.63s", lua_tostring(L, -1)); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "buttons");
+    if (lua_isstring(L, -1)) { f->has_buttons = 1; snprintf(f->buttons, sizeof f->buttons, "%.63s", lua_tostring(L, -1)); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "x");
+    if (lua_isnumber(L, -1)) { f->has_x = 1; f->x = (float)lua_tonumber(L, -1); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "y");
+    if (lua_isnumber(L, -1)) { f->has_y = 1; f->y = (float)lua_tonumber(L, -1); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "size");
+    if (lua_isnumber(L, -1)) { f->has_size = 1; f->size = (float)lua_tonumber(L, -1); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "opacity");
+    if (lua_isnumber(L, -1)) { f->has_opacity = 1; f->opacity = (float)lua_tonumber(L, -1); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "visible");
+    if (!lua_isnil(L, -1)) { f->has_visible = 1; f->visible = lua_toboolean(L, -1) ? 1 : 0; }
+    lua_pop(L, 1);
+}
+static int l_touch_button_add(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    if (!lua_istable(L, 1)) return api_err(L, "touch_button_add: spec table required");
+    TbFields f;
+    tb_fields(L, 1, &f);
+    const char *label = f.has_label ? f.label : (f.id[0] ? f.id : "Button");
+    int h = rm_host_touch_button_add(m, label, f.buttons, f.x, f.y, f.size, f.opacity, f.visible);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_touch_button_set(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    if (!lua_istable(L, 2)) return api_err(L, "touch_button_set: spec table required");
+    TbFields f;
+    tb_fields(L, 2, &f);
+    if (rm_host_touch_button_set(m, (int)handle, f.has_label, f.label, f.has_buttons, f.buttons, f.has_x, f.x, f.has_y, f.y,
+                                 f.has_size, f.size, f.has_opacity, f.opacity, f.has_visible, f.visible) != 0)
+        return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_touch_button_remove(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    if (rm_host_touch_button_remove(m, (int)handle) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_touch_button_state(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    int d = 0, p = 0, v = 0;
+    if (rm_host_touch_button_state(m, (int)handle, &d, &p, &v) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_newtable(L);
+    lua_pushboolean(L, d); lua_setfield(L, -2, "down");
+    lua_pushboolean(L, p); lua_setfield(L, -2, "pressed");
+    lua_pushboolean(L, v); lua_setfield(L, -2, "visible");
+    return 1;
+}
 static int l_shader_override(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer stage = luaL_checkinteger(L, 1);
@@ -2314,6 +2389,10 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"guest_call", l_guest_call},
         {"call_point", l_call_point},
         {"shader_override", l_shader_override},
+        {"touch_button_add", l_touch_button_add},
+        {"touch_button_set", l_touch_button_set},
+        {"touch_button_remove", l_touch_button_remove},
+        {"touch_button_state", l_touch_button_state},
         {"shader_patch", l_shader_patch},
         {"shader_clear", l_shader_clear},
         {"guest_alloc", l_guest_alloc},

@@ -6,11 +6,11 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run198 后；PR #45/#44/#46 已合入）
+## 当前状态快照（2026-12-28，run199 后；PR #45/#44/#46 已合入）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1454 checks**）+ `test-mod-shaders` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1263/0**（正常 1454/0）；
-  `tools/check_host_symbols.py` **50 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**1471 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1280/0**（正常 1471/0）；
+  `tools/check_host_symbols.py` **51 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -895,6 +895,17 @@
   - **Auto 自动适配奇怪比例**（无 mod、`AspectRatio = Auto`、`MHGU_WINDOW=...`）：`1280x1024`（5:4）→ `3D 1280x1024 shape 1.250`、内容框 1.256；`1024x1024`（1:1）→ `3D 1024x1024 shape 1.000`、内容框 1.000，HUD 仍可用；`1280x800`（16:10）→ `shape 1.600`、内容框 1.609。截图/日志 `evidence/p2/run198-auto-*`。
 - **未验证/边界**：Windows/Android/OHOS 真机；触控布局随 5:4/1:1/4:3 的位置；装备/商店/过场/FMV/预览窗；FSR/HDR+窄比例；F1 预设仅 headless 测试通过（未实机点击）；`rm.ui_panel` HUD 固定 1280x720 逻辑坐标；1:1 以下钳到 1:1。
 - 证据：`evidence/p2/run198-aspect43-mod.txt`、`run198-aspect43-*.png/.log.txt`、`run198-auto-*.png/.log.txt`。
+
+## 虚拟按键 API（run199，2026-12-28）
+
+- **新增**：Lua `rm.touch_button_add/set/remove/state`；WASM `rm_touch_button_*`；native 可选导出 `rm_native_touch_button_v1`（`RmNativeTouchButtonV1` 40B、abi=1；`RmTouchButtonSpecV1` 56B、`RmTouchButtonStateV1` 16B；`runtime/mod_native_touch.h`；导出 50→**51**）。
+  - 规格：窗口比例中心 `x,y`、`size` 直径/窗口高（0.02..0.90）、`opacity`、`visible`、`label`（1..63B）、`buttons`（`A/B/X/Y/L/R/ZL/ZR/Plus/Minus/Up/Down/Left/Right/L3/R3`，`+`/`,` 连接；空=仅轮询）、`id` 可选；Lua `set` 部分更新、WASM/native `set` 全量。
+  - 语义：按住 `buttons` 即持续喂对应游戏手柄键（作为 scripted 输入进 `b/script_b`、`host_input_scripted_held`，所以动作层/style.commands/`rm.input_*` 都可见）；`pressed` 为按下沿（state 读取后清零）；多指可同时按多按钮；重叠时新按钮在上；不可见不命中/不绘制；每模组句柄，卸载/回滚自动删除并释放捕获；菜单/输入/聊天/布局编辑/FocusLost 时 reset。
+- **实现**：`runtime/touch_buttons.c/.h`；`host_input.c`；`touch_hud.cpp` `touch_buttons_draw()`；`overlay.cpp`；`runtime_mod.c`（`rm_host_touch_button_*`、native 导出、`remove_mod_bits` drop）；Lua/WASM 包装；`rmod_check` KNOWN_API；`tools/check_host_symbols.py` 51。
+- **验证**：`make test-touch-buttons`（C 单测）通过并纳入 `make ci`/workflow/`scripts/ci.sh`；无头 `test-runtime-mod` **1471**（+17；`touch-button-test` Lua fixture + `native_p4` + `wasm_p4` + `test_native_abi` 40/56/16B）；`make ci` 1471 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1471/0** 正常 / **1280/0** skip-WASM（valgrind 0/0）；gu-content 376/376/381/0；`test-settings-panel` 通过；导出 51。
+  - Linux 实机 run199（town，本地探针 `.work/vbtn` 不提交）：`VBTN ZL`（x=.15,y=.5,size=.14,buttons=ZL）与 `R`（x=.85,y=.5,size=.12,buttons=R）；鼠标点按→`vbtn state down=true pressed=true h2down=false gameZL=true gameR=false`；松开→`down=false`；第二按钮→`h2down=true ... gameR=true`；F12 截图 `run199-vbtn-buttons.png` 可见两按钮；按 R 触发游戏连接菜单；`shot` 不含 ImGui overlay，F12 才含。
+- **未验证/边界**：Android/OHOS 真机多指/触屏；WASM/native 实机；与内置触控/菜单手势重叠实机；无图标/摇杆/连发/长按/回调；`buttons` 仅游戏手柄键；坐标窗口比例不随 4:3 黑边对齐。
+- 证据：`evidence/p2/run199-vbtn.txt`、`run199-vbtn-buttons.png`、`run199-vbtn.log.txt`。
 
 ## Goal 收尾
 

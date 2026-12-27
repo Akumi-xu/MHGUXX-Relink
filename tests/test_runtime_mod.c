@@ -26,6 +26,8 @@ static void *guest_map(uintptr_t a, size_t n) {
 static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #endif
 
+#include "touch_buttons.h"
+#include "hle/input.h"
 #include "rt.h"
 #include "mod_native.h"
 #include "runtime_mod_scene.h"
@@ -3111,12 +3113,40 @@ static void test_call_point_api(void) {
     stop();
 }
 
+static const char *LUA_TOUCH_BUTTONS =
+    "local h, e = rm.touch_button_add{ id='tb1', label='Test A', x=0.25, y=0.5, size=0.12, opacity=0.8, buttons='A' }\n"
+    "if not h then error(tostring(e)) end\n"
+    "local hb, eb = rm.touch_button_add{ label='Hold Z', x=0.75, y=0.5, size=0.12, buttons='ZL' }\n"
+    "if not hb then error(tostring(eb)) end\n"
+    "local hd, ed = rm.touch_button_add{ label='Hidden', x=0.5, y=0.2, size=0.10, buttons='B', visible=false }\n"
+    "if not hd then error(tostring(ed)) end\n"
+    "local bad, berr = rm.touch_button_add{ label='bad', buttons='NOPE' }\n"
+    "local badx, berrx = rm.touch_button_add{ label='badx', x=2.0 }\n"
+    "local setok, serr = rm.touch_button_set(h, { x = 0.30, buttons = 'X+A' })\n"
+    "local frames = 0\n"
+    "rm.event('host.frame', function()\n"
+    "  frames = frames + 1\n"
+    "  local s = rm.touch_button_state(h)\n"
+    "  local sb = rm.touch_button_state(hb)\n"
+    "  if (s and (s.down or s.pressed)) or (sb and (sb.down or sb.pressed)) then\n"
+    "    rm.notify('touch-button', table.concat({tostring(s and s.down), tostring(s and s.pressed), tostring(sb and sb.down), tostring(sb and sb.pressed), tostring(bad == nil), tostring(badx == nil), tostring(setok == true)}, '/'))\n"
+    "  end\n"
+    "  if frames == 8 then\n"
+    "    local rmok = rm.touch_button_remove(hb)\n"
+    "    local gone = rm.touch_button_state(hb) == nil\n"
+    "    local after = rm.touch_button_remove(hb)\n"
+    "    rm.notify('touch-button-rm', tostring(rmok) .. '/' .. tostring(gone) .. '/' .. tostring(after == nil))\n"
+    "  end\n"
+    "end)\n"
+    "rm.log('info', 'touch-button fixture loaded h='..tostring(h)..' hb='..tostring(hb)..' hd='..tostring(hd))\n";
+
 static const char *LUA_ASPECT43 =
     "rm.log('info', 'aspect43 fixture loaded')\n";
 
 static void test_startup_aspect(void) {
     printf("\n== manifest startup_aspect: 4:3 picture request before config/renderer ==\n");
     mod("aspect43-test", "startup_aspect = 4:3", LUA_ASPECT43);
+    mod("touch-button-test", "", LUA_TOUCH_BUTTONS);
     put("enabled.txt", "aspect43-test\n");
     float a = runtime_mods_startup_aspect();
     printf("startup_aspect: %.4f (expected 1.3333)\n", a);
@@ -3135,6 +3165,43 @@ static void test_startup_aspect(void) {
            runtime_mods_last_init_error());
     CHECK(runtime_mods_failed_count() == 1 && strstr(runtime_mods_last_init_error(), "startup_aspect"));
     stop();
+}
+
+static void test_touch_button_api(void) {
+    printf("\n== touch_button_*: virtual buttons, finger/pointer capture, button bits, owner cleanup ==\n");
+    touch_buttons_reset_all();
+    const char *ids[] = {"touch-button-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("touch-button: loaded=%d failed=%d count=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           touch_buttons_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(touch_buttons_count() == 3);  // h, hb, hd (bad ones rejected)
+    CHECK(touch_buttons_finger_down(1, 0.30f, 0.5f, 16.f / 9.f));  // h was moved to x=0.30 and X+A
+    runtime_mods_frame(0.016f);
+    printf("touch-button: frame1 notify=%d '%s/%s'\n", g_notify_count, g_notice_title, g_notice_text);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "touch-button") &&
+          !strcmp(g_notice_text, "true/true/false/false/true/true/true"));
+    CHECK((touch_buttons_bits() & ((1ull << BTN_X) | (1ull << BTN_A))) == ((1ull << BTN_X) | (1ull << BTN_A)));
+    runtime_mods_frame(0.016f);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_text, "true/false/false/false/true/true/true"));
+    CHECK(touch_buttons_finger_down(2, 0.75f, 0.5f, 16.f / 9.f));  // hb
+    runtime_mods_frame(0.016f);
+    CHECK(g_notify_count == 3 && !strcmp(g_notice_text, "true/false/true/true/true/true/true"));
+    CHECK(touch_buttons_bits() & (1ull << BTN_ZL));
+    CHECK(!touch_buttons_finger_down(3, 0.5f, 0.2f, 16.f / 9.f));  // hidden button: no hit
+    CHECK(touch_buttons_finger_up(1, 0.30f, 0.5f, 16.f / 9.f, false));
+    CHECK(touch_buttons_finger_up(2, 0.75f, 0.5f, 16.f / 9.f, false));
+    CHECK(touch_buttons_bits() == 0);
+    for (int i = 0; i < 5; i++) runtime_mods_frame(0.016f);  // frames 4..8: frame 8 removes hb
+    printf("touch-button: frame8 notify=%d '%s/%s' count=%d\n", g_notify_count, g_notice_title, g_notice_text,
+           touch_buttons_count());
+    CHECK(!strcmp(g_notice_title, "touch-button-rm") && !strcmp(g_notice_text, "true/true/true"));
+    CHECK(touch_buttons_count() == 2);
+    CHECK(runtime_mods_error_count("touch-button-test") == 0);
+    stop();
+    CHECK(touch_buttons_count() == 0);  // owner drop on unload
 }
 
 static void test_shader_script_api(void) {
@@ -5492,6 +5559,7 @@ int main(int argc, char **argv) {
     test_proxy_api();
     test_call_point_api();
     test_startup_aspect();
+    test_touch_button_api();
     test_shader_script_api();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();

@@ -172,6 +172,13 @@ RM_IMPORT("rm_call_point") extern int rm_call_point(const char *name, int name_l
 RM_IMPORT("rm_shader_override") extern int rm_shader_override(int stage, unsigned code, const char *source, int source_len);
 RM_IMPORT("rm_shader_patch") extern int rm_shader_patch(int stage, unsigned code, const char *old_text, int old_len, const char *new_text, int new_len, int all);
 RM_IMPORT("rm_shader_clear") extern int rm_shader_clear(int handle);
+// Virtual on-screen buttons (touch screens / desktop mouse; see Lua rm.touch_button_*). x,y are window fractions,
+// size is diameter/window height, buttons is "A", "X+A", ... ("" = none). add returns handle >=1 or -1. set replaces
+// all fields (label required). state returns -1 on error, else bit0 = down, bit1 = pressed (edge cleared by the call).
+RM_IMPORT("rm_touch_button_add") extern int rm_touch_button_add(const char *label, int label_len, const char *buttons, int buttons_len, double x, double y, double size, double opacity, int visible);
+RM_IMPORT("rm_touch_button_set") extern int rm_touch_button_set(int handle, const char *label, int label_len, const char *buttons, int buttons_len, double x, double y, double size, double opacity, int visible);
+RM_IMPORT("rm_touch_button_remove") extern int rm_touch_button_remove(int handle);
+RM_IMPORT("rm_touch_button_state") extern int rm_touch_button_state(int handle);
 RM_IMPORT("rm_ui_panel_remove") extern int rm_ui_panel_remove(int handle);
 RM_IMPORT("rm_ui_text") extern void rm_ui_text(const char *text, int tl);
 RM_IMPORT("rm_ui_button") extern int rm_ui_button(const char *label, int ll);
