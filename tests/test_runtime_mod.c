@@ -938,6 +938,15 @@ static const char *LUA_PROXY_API =
     "local ok2 = h2 and rm.proxy_destroy(h2)\n"
     "rm.notify('proxy-api', table.concat({tostring(h), tostring(m ~= nil and m ~= 0), tostring(r), tostring(d), tostring(bad), tostring(ok), tostring(h2), tostring(ok2)}, '/'))\n";
 
+static const char *LUA_CALL_POINT =
+    "rm.event('host.frame', function()\n"
+    "  local r, e = rm.call_point('game.model.draw', {1, 2, 3}, {original=true})\n"
+    "  local r2, e2 = rm.call_point('game.model.draw', {7}, {original=false})\n"
+    "  local bad, berr = rm.call_point('no.such.point', {})\n"
+    "  local many, merr = rm.call_point('game.model.draw', {1,2,3,4,5,6,7,8,9})\n"
+    "  rm.notify('call-point', table.concat({tostring(r), tostring(e), tostring(r2), tostring(e2), tostring(bad), tostring(many)}, '/'))\n"
+    "end)\n";
+
 static const char *LUA_REG_ID_A =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('id-a:blade', {name='A', kind=7, data_id=0x7f40, icon='icon'})\n"
@@ -3011,6 +3020,30 @@ static void test_proxy_api(void) {
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "proxy-api") &&
           !strcmp(g_notice_text, "1/true/false/nil/nil/true/1/true"));
     CHECK(runtime_mods_error_count("proxy-api-test") == 0);
+    stop();
+}
+
+static void test_call_point_api(void) {
+    printf("\n== call_point: call a named game point (original bypass hook path / hooked path) ==\n");
+    g_original_calls = 0;
+    const char *ids[] = {"call-point-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[13] = 0x10000000u;
+    g_cur_cpu = &c;
+    runtime_mods_frame(0.016f);
+    g_cur_cpu = NULL;
+    printf("call-point: loaded=%d failed=%d err=%s notify=%d '%s/%s' originals=%d errors=%d\n", runtime_mods_loaded_count(),
+           runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count, g_notice_title, g_notice_text,
+           g_original_calls, runtime_mods_error_count("call-point-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "call-point") &&
+          !strcmp(g_notice_text, "43981/nil/7/nil/nil/nil"));
+    CHECK(g_original_calls == 1);
+    CHECK(runtime_mods_error_count("call-point-test") == 0);
     stop();
 }
 
@@ -5134,6 +5167,7 @@ int main(int argc, char **argv) {
     mod("ui-font-test", "", LUA_UI_FONT);
     mod("net-ldn-test", "", LUA_NET_LDN);
     mod("proxy-api-test", "", LUA_PROXY_API);
+    mod("call-point-test", "", LUA_CALL_POINT);
     mod("registry-bad", "", LUA_MHGU_BAD);
     mod("registry-id-a", "", LUA_REG_ID_A);
     mod("registry-id-b", "", LUA_REG_ID_B);
@@ -5325,6 +5359,7 @@ int main(int argc, char **argv) {
     test_render_api();
     test_net_ldn_api();
     test_proxy_api();
+    test_call_point_api();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();

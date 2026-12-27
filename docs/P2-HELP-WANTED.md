@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run192 后；0.27.0-preview 之后）：`make ci` **1405 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1220/0**（正常 1405/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **49 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 当前 master 基线（run193 后；0.27.0-preview 之后）：`make ci` **1409 checks** 双后端 + audio-pack 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1224/0**（正常 1409/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **50 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -46,6 +46,17 @@
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
 
+## 道具效果调用/重放（run193，0.27 之后）
+
+**已做**：
+- `rm.call_point(name, args[, {original=true}])`（Lua，`args` 0..8 个 u32，返回 r0 或 nil,err）；WASM `rm_call_point(name,name_len,args*,argc,original,out*)`；native 可选导出 `rm_native_call_v1`（24B，导出 49→**50**）：`call_point`/`call_addr(api,name/addr,args,nargs,original,out)`。
+- `original=true`（默认）绕过入口所有 hook（RM/Forge/端口），用于重放捕获的参数而不重入自己的 AROUND；`original=false` 走正常 hook 链。仅游戏线程（hook/`host.frame`）可用；最多 8 个整数参数；浮点/双精度未支持（道具效果 4×u32 已实测）。
+- 实现：`runtime_mod.c` `rm_host_guest_call_original`（`fnhook_call_original` + `t_guest_cpu` 上下文）/`rm_host_call_point`；`runtime/mod_native_call.h`；Lua/WASM 包装；`rmod_check` KNOWN_API；`test_native_abi` 24B。
+- 实机 run193（quest 101；`MHGU_QUICKHUNT=101` + `wheel -1`×2 选道具 + `act ItemUse 4`）：`game.item.effect` 层面捕获 `actor=0c0f3220 slot=0 args=00200001/00200001/00000000`；`call_next` 得 result=0；
+  hook 内 inline replay 与 `host.frame` 延迟 replay（`original=true`）均 result=0、`events_after=1`（未重入）；第 2 次触发后 `original=false` → `events_after=3`、`itemfx #3 in_replay=true`；截图任务内用药正常。日志/截图见 `evidence/p2/run193-itemfx-replay.*`。
+- 无头：**1409 checks**（+4；`call-point-test` fixture 在 `host.frame` 里测 original=true/false、未知点名、9 参数；native/WASM fixture；ABI）；`make ci`/leak **1409/0** / **1224/0** / gu OK。
+- **未验证**：真实双玩家 ITEMFX 同步（本质仍需双实例 LDN + 同步协议实现/测试）；WASM/native call_point 实机；浮点参数/超过 8 参数函数；Windows/Android。
+
 ## 代理模型/资源 API（run192，0.27 之后，已验证可见）
 
 **已做（路径跑通 + 帕利科副本可见）**：
@@ -54,7 +65,7 @@
 - 无头：**1403 checks**（+3），`proxy-api-test` fixture（create/model/ready pending/draw 未 ready 错误/destroy/带 type+deps）；native/WASM fixture；`make ci` 通过、leak **1403/0** / **1218/0**、gu OK。
 - 真实游戏 run192：玩家 body 资源（同资源指针、joints=19、kinds=19、apply=19）与帕利科资源 `otomo\mod\ot147\o_body147`（同资源指针、joints=14、apply=14）均 `create→ready→apply_skeleton→draw→destroy` 成功；`proxy_draw` 进入 `game.model.draw`（hook 命中）；`proxy_destroy=true`。
 - **修正与可见验证**：早先“不可见”是测试 helper 误用：(1) `model.float_from_u32` 是**读地址**的旧接口，矩阵词值被当地址传入 → 平移被写成绝对值 1.5/4.0（落原点附近）并产生大量 unmapped 日志；应使用新增 `model.float_from_bits` / `bits_from_float` / `shift_words(words,dx,dy,dz)`。(2) 帕利科/NPC/extra 模型没有 hunter kind map（+0x498），不能 `skeleton/apply_skeleton`；应使用新增 `plain_skeleton/apply_plain_skeleton` 按 joint 索引读写 +0x494 数组。修正后（基类 vtable、+1.5 x 平移、真实 Palico draw_model ctx）：**画面出现第二个帕利科**（`run192-proxy.png`/`-crop.png`；左代理副本、右原帕利科），`P drawn=900`、unmapped=0；同时玩家 body 代理 `B drawn=900`（19 joints，截图中未单独辨认）。`plain_skeleton/shift_words` 等已加无头 `model-point-test` 断言（1405 checks）。
-- **仍未做**：道具效果重放 helper；真实多玩家同步/双实例 LDN 交付；Windows/Android 实机；玩家 body 副本的单独可见确认（可选）。
+- **仍未做**：道具效果重放 helper **已做（run193，`rm.call_point`/`rm_native_call_v1`，quest 101 实测）**；真实多玩家同步/双实例 LDN 交付未测；Windows/Android 实机；玩家 body 副本的单独可见确认（可选）；Lua/WASM shader/render（下一步）。
 - 边界：真实多玩家同步未测；destroy best-effort（teardown 无 CPU 时只释放 guest 存储）；ready/draw 需游戏线程（hook/host.frame）。
 
 ## LDN/vsock 虚拟局域网广播网络（run191，0.27 之后）

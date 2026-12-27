@@ -212,6 +212,29 @@ rr->route_hook(api, "nvnCommandBufferDrawElementsBaseVertex", my_wrap, &orig);
 - 实机 run190：VS/FS 变换、BaseVertex wrapper 50 万+转发、`probe TOWN ... parts=9 kinds=19 root_words=16 apply=19`；证据 `evidence/p2/run190-render-shader.*`。
 - 尚未补：代理模型/资源创建、LDN/vsock 广播、道具效果重放、自定义 GLSL 新几何 pipeline（见 `P2-HELP-WANTED.md`）。
 
+### 7.4.4 道具效果调用/重放（`rm.call_point`，run193）
+
+```lua
+local pending
+rm.hook('game.item.effect', rm.AROUND, 50, function(call)
+    local a,b,c,d = rm.call_arg(call,0), rm.call_arg(call,1), rm.call_arg(call,2), rm.call_arg(call,3)
+    rm.call_next(call); local res = rm.call_result(call)     -- 本地/正常路径
+    pending = {a,b,c,d}                                      -- 远端路径可改为“保存并不调 call_next”
+end)
+rm.event('host.frame', function()
+    if pending then
+        local a,b,c,d = table.unpack(pending); pending = nil
+        local r, e = rm.call_point('game.item.effect', {a,b,c,d})              -- 默认 original=true：绕过自身 hook 重放
+        -- rm.call_point('game.item.effect', {a,b,c,d}, {original=false})      -- 走正常 hook 链（会重入上面的 AROUND）
+    end
+end)
+```
+- `rm.call_point(name, args[, {original}])` → r0 或 nil,err；参数 0..8 个 u32；只能在游戏线程 hook/`host.frame` 调用；默认绕过该入口全部 hook（RM/Forge/端口），
+  适合重放捕获的参数而不重入自己；`original=false` 走正常 hook 链。WASM：`rm_call_point`；native：可选导出 `rm_native_call_v1`（24B、导出 50）：`call_point`/`call_addr`。
+- 实机 run193（quest 101，`wheel` 选道具 + `act ItemUse`）：`game.item.effect` 捕获 actor/b/c/d；inline 与 `host.frame` 延迟 replay（original=true）均不重入（events_after=1）；
+  `original=false` → events_after=3、`in_replay=true`。详见 API M5-8 与 `evidence/p2/run193-itemfx-replay.*`。
+- 限制：浮点/双精度参数未支持（道具效果是 4×u32 已实测）；真实双玩家同步未测。
+
 ### 7.5 新增模组武器 / 内容 API（P4 起步）
 
 `lib/content.lua`（见 `sdk/runtime-mod/lib/content.lua`，复制到 mod 的 `lib/` 后用 `assert(load(rm.asset_read('lib/content.lua')))()` 加载）：

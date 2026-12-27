@@ -6,11 +6,11 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run192 后）
+## 当前状态快照（2026-12-28，run193 后）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1405 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1220/0**（正常 1405/0）；
-  `tools/check_host_symbols.py` **49 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**1409 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1224/0**（正常 1409/0）；
+  `tools/check_host_symbols.py` **50 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -820,3 +820,14 @@
   - 真实游戏 run192（town，最终日志无 unmapped/error）：帕利科 `otomo\mod\ot147\o_body147` 代理（14 joints、同资源指针、基类 vtable、普通 joint 骨架、+1.5 x、真实 Palico draw_model ctx）→ **画面出现第二个帕利科**（`run192-proxy.png`/`-crop.png`：左代理副本、右原帕利科；`P drawn=900`）；玩家 body 代理（19 joints、kind 骨架、-1.5 x）`B drawn=900` 但截图中未单独辨认；`proxy_destroy` best-effort。
 - **根因修正**：早先“不可见”是测试 helper 误用——`model.float_from_u32` 是**读地址**接口（矩阵词值被当地址传入，把平移改成绝对值 1.5/原点的偏移并刷 unmapped 日志）；应用 `float_from_bits`/`shift_words`；且帕利科无 hunter kind map，应用 `plain_skeleton/apply_plain_skeleton` 而非 `skeleton/apply_skeleton`。
 - **剩余/下一步**：玩家 body 等 actor 类模型代理可见性单独确认（可选）/真实多玩家；**道具效果重放 helper**；双实例 LDN 交付验证；之后 Lua/WASM shader/render。详情 `evidence/p2/run192-proxy.*`。
+
+## 视觉同步接口第 3 步：道具效果调用/重放（run193，2026-12-28）
+
+- **需求/参考**：视觉同步 ITEMFX：hook `game.item.effect` 保存 `(actor,b,c,d)`，本地槽位正常调用，远端槽位扣住原生调用，事件到达后用**原始函数**重放一次（绕过自己的 AROUND hook）。
+- **新增**：
+  - `runtime_mod.c`：`rm_host_guest_call_original`（`fnhook_call_original` + `t_guest_cpu` 上下文；绕过入口所有 hook）与 `rm_host_call_point`；`rm.call_point(name,args[,{original=true}])`（Lua，返回 r0）；WASM `rm_call_point(name,nl,args*,argc,original,out*)`；native 可选导出 `rm_native_call_v1`（`runtime/mod_native_call.h`；24B；`call_point`/`call_addr`；导出 49→**50**）。
+  - `rmod_check.py` KNOWN_API 加 `call_point`；`test_native_abi` 24B/偏移；native_p4/wasm_p4 fixture 错误路径；`test_runtime_mod.c` `call-point-test` fixture。
+- **验证**：无头 **1409/0**（+4；fixture 在 `host.frame` 中：`original=true`→0xABCD 且 `g_original_calls==1`；`original=false`→走 `rt_dispatch`；未知点名/9 参数报错）；`make ci` 通过、leak **1409/0** 正常 / **1224/0** skip-WASM（valgrind 0/0）、`test-gu-content` 通过。
+  - 真实游戏 run193（quest 101；`wheel -1`×2 选道具 + `act ItemUse 4`，`game.item.effect` 实际触发）：`itemfx #1 actor=0c0f3220 slot=0 local=true args=00200001/00200001/00000000`，`original result=0`；
+    hook 内 inline `call_point(..., original=true)` → result=0、`events_after=1`；`host.frame` 延迟一帧 replay → result=0、`events_after=1`（不重入）；第 2 次使用后 `call_point(..., original=false)` → `events_after=3`、`itemfx #3 in_replay=true`；无 error/崩溃，任务内用药正常（截图 `run193-itemfx-replay.png`）。
+- **剩余/下一步**：真实双玩家 ITEMFX 同步/双实例 LDN 交付（尚未自动化联机）；WASM/native `call_point` 实机；浮点/超过 8 参数函数未支持；Windows/Android。之后把 shader/render 扩到 Lua/WASM（静态 shader override 等）。

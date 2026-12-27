@@ -1,0 +1,50 @@
+run193：视觉同步接口第 3 步 —— 道具效果调用/重放（`rm.call_point` / `rm_native_call_v1`）
+
+== 背景与目标 ==
+- 外部参考模组 `MHGURecomp-Multiplayer-Visual-Sync` 的道具效果（ITEMFX）同步：
+  - hook 游戏 `0x4fafc4`（`medicine_fx_hook(actor,b,c,d)`）；本地 actor 槽位调用原始函数并广播事件；
+  - 远端 actor 槽位的原生调用先**扣住**（保存 actor/b/c/d，返回 0），收到事件后在 update 中调用**原始函数**（绕过自己的 hook）恰好重放一次。
+- RM 已有命名点 `game.item.effect`（0x4fafc4），但“从事件（host.frame 等）重放保存的参数”需要能调用游戏函数且**不重新进入自己的 AROUND hook**（否则会被扣住/递归）。
+- 本次新增：
+  - 宿主：`rm_host_guest_call_original()`（`fnhook_call_original` + `t_guest_cpu` 正确上下文）与 `rm_host_call_point()`；`rm.call_point(name, args, opts)`（Lua）：
+    调用命名点对应的游戏函数，返回 r0；`args` 最多 8 个 u32；`opts.original` 默认 **true** = 绕过该入口所有 hook（RM AROUND/BEFORE/AFTER、Forge detour、端口 hook），`false` = 走正常 hook 链。
+  - WASM：`rm_call_point(name, name_len, args*, argc, original, out*)`（import；返回 0/-1）。
+  - Native：可选导出 `rm_native_call_v1`（getter；`RmNativeCallV1` 24B、abi=1；`runtime/mod_native_call.h`；导出 49→**50**）：`call_point(api,name,args,nargs,original,out)`、`call_addr(api,addr,args,nargs,original,out)`。
+  - `rmod_check.py` KNOWN_API 加 `call_point`；`tools/check_host_symbols.py` 50；`test_native_abi` 24B/偏移断言；`rmod_check`/native/WASM fixtures。
+- 用法（视觉同步式）：
+  ```lua
+  rm.hook('game.item.effect', rm.AROUND, 50, function(call)
+      local a,b,c,d = rm.call_arg(call,0), rm.call_arg(call,1), rm.call_arg(call,2), rm.call_arg(call,3)
+      -- 本地槽位：正常调用并广播；远端槽位：保存参数、返回 0（不调 call_next），收到事件后再重放：
+      rm.call_next(call)
+      local res = rm.call_result(call)
+      -- host.frame 收到事件后（可延迟一帧）：
+      -- rm.call_point('game.item.effect', {a,b,c,d})            -- 默认 original=true，不再进入本 hook
+      -- rm.call_point('game.item.effect', {a,b,c,d}, {original=false}) -- 如需走 hook 链
+  end)
+  ```
+
+== 无头验证 ==
+- `make test-runtime-mod`：**1409 checks / 0 failures**（较 run192 +4）：
+  - `call-point-test` fixture（在 `host.frame` 事件中运行，headless 设 fake current CPU）：`rm.call_point('game.model.draw', {1,2,3}, {original=true})` → `43981`（0xABCD）；`original=false` → 7（走 `rt_dispatch`）；未知点名/9 个参数 → nil,err；`g_original_calls==1`（只有 original=true 走 `fnhook_call_original`）；notify `call-point/43981/nil/7/nil/nil/nil`；errors=0。
+  - `native_p4_mod`：解析 `rm_native_call_v1`、24B/ABI；未知点名/null 名/非法地址调用返回 -1 且不写 out；`wasm_p4_mod`：`rm_call_point` import 解析 + 未知点名返回 -1；`test_native_abi` 24B/偏移。
+  - `rmod_check` KNOWN_API；`tools/check_host_symbols.py` 导出 **50**。
+- `make ci` / `make leak-runtime-mod` / `make test-gu-content`：见末尾结果回填。
+
+== 真实游戏（Linux x86_64，quest 101；`.work/itemfx` 本地夹具，不提交）==
+- 触发方式：`MHGU_QUICKHUNT=101` → 进入任务；`control`：`wheel -1`×2 选道具 → `act ItemUse 4` 使用道具（quest 101 默认道具栏为空，需先滚轮选道具）；`game.item.effect` 在 quest 中实际触发。
+- 探针输出（`run193-itemfx-replay.log.txt`，截图 `run193-itemfx-replay.png` 显示任务中猎人使用药水）：
+  - 第 1 次使用：`itemfx #1 actor=0c0f3220 slot=0 local=true args=00200001/00200001/00000000` → `original result=0`；
+    - `INLINE REPLAY (original=true bypass) result=0 err=nil events_after=1`（在 hook 内立即 replay，**events 仍为 1** → 未重入 hook）；
+    - `REPLAY #1 (original=true bypass) result=0 err=nil events_after=1`（`host.frame` 延迟一帧 replay，同样不重入）；
+  - 第 2 次使用：`itemfx #2 ... original result=0` → `REPLAY #2 ... events_after=2`（同样 bypass，不重入）；
+    - 随后 `HOOKED CALL (original=false) result=0 err=nil events_after=3`，并出现 `itemfx #3 ... in_replay=true` → 证明 `original=false` 会正常进入 AROUND hook（并在 hook 内 `call_next` 调原始函数）；
+  - 期间无 hook error/崩溃，任务画面正常，药水使用成功（血条/画面正常）。
+- 说明：`rm.call_point` 默认 bypass（`original=true`）是重放语义；`original=false` 用于需要经过 hook 链（例如让其他模组看到一次调用）。重放调用返回 r0；若游戏函数需要浮点/双精度参数或 >8 参数，当前接口不支持（道具效果是 4 个整数 u32，已实测）。
+- 未验证：真实双玩家 ITEMFX 同步（需 LDN 双实例/联机）；Windows/Android 实机；WASM/native 的 `call_point` 实机（仅 headless fixture）；其他游戏函数的参数类型（浮点等）。
+
+== 结果回填 ==
+- `make ci`：通过（`test-runtime-mod` 双后端 **1409 checks**、audio 57、docs 90/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi、layering）。
+- `make leak-runtime-mod`：**1409/0**（正常）/ **1224/0**（skip-WASM）；valgrind `definitely lost: 0`、`ERROR SUMMARY: 0 errors`。
+- `make test-gu-content`：通过（嵌入 GU adapter 376/376/381/0 hooks）。
+- 导出：`tools/check_host_symbols.py` **50 项**；`rmod_check` KNOWN_API 含 `call_point`。

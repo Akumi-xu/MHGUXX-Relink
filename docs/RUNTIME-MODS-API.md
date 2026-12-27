@@ -506,7 +506,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1405 checks、leak 1220/0。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1409 checks、leak 1224/0。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -1435,6 +1435,34 @@ local reg = content.register_weapon{
 - 验证：无头 **1405 checks**（+5；proxy fixture 3 + model helper 断言 2）；native/WASM fixture；真实游戏 run192：帕利科 `otomo\mod\ot147\o_body147`（14 joints、与真实模型同资源指针、基类 vtable、普通 joint 骨架、+1.5 x）在真实 Palico draw_model ctx 中**可见**（`P drawn=900`，截图两个帕利科）；玩家 body 代理（19 joints、kind 骨架、-1.5 x）`B drawn=900` 但截图中未单独辨认；`unmapped=0`、无错误。证据 `evidence/p2/run192-proxy.*`。
 - 未验证/待办：真实多玩家同步/双实例；玩家 body 等 actor 类模型的独立可见确认；WASM 资源名/依赖构造的实机测试；Windows/Android。
 
+### M5-8 道具效果调用/重放：`rm.call_point` / `rm_native_call_v1`（run193）
+
+> 参考视觉同步的 ITEMFX 同步：hook `game.item.effect` 捕获 `(actor,b,c,d)`，本地槽位转发调用，远端槽位先扣住原生调用、收到事件后用**原始函数**重放一次（不能重新进入自己的 AROUND hook）。
+- Lua：`rm.call_point(name, args[, opts])`：
+  - `name`：已注册命名点（如 `"game.item.effect"`、`"game.model.draw"`）；`args`：0..8 个 u32 的 table；返回 **r0**（整数），失败 `nil, err`。
+  - `opts.original` 默认 **true**：绕过该入口的全部 hook（RM AROUND/BEFORE/AFTER、Forge detour、端口 hook），直接运行游戏函数本体（重放语义）；
+    `original=false`：走正常 hook 链（会进入自己的 AROUND 等）。
+  - 只能在游戏线程的 hook/`host.frame` 等回调中调用（无当前 CPU 报错）；不经过 `call_next`，可在事件里独立调用。
+  - 典型用法：
+    ```lua
+    rm.hook('game.item.effect', rm.AROUND, 50, function(call)
+        local a,b,c,d = rm.call_arg(call,0), rm.call_arg(call,1), rm.call_arg(call,2), rm.call_arg(call,3)
+        rm.call_next(call); local res = rm.call_result(call)   -- 本地：正常执行
+        pending = {a,b,c,d}                                    -- 远端：保存参数、不调 call_next（扣住）
+    end)
+    rm.event('host.frame', function()
+        if pending then local a,b,c,d = table.unpack(pending); pending = nil
+            local r, e = rm.call_point('game.item.effect', {a,b,c,d})   -- 原始函数重放；不触发上面的 hook
+        end
+    end)
+    ```
+- WASM：`rm_call_point(name, name_len, args*, argc, original, out*) -> int`（0 成功/-1 错误；`out` 可空，写 r0）。
+- Native：可选导出 `rm_native_call_v1`（getter；`RmNativeCallV1` 24B、abi=1；`runtime/mod_native_call.h`；导出 49→**50**）：
+  `call_point(api,name,args,nargs,original,out)`、`call_addr(api,addr,args,nargs,original,out)`（0/-1；`out` 可空）。
+- 边界：最多 8 个整数参数（u32）；浮点/双精度/返回浮点未支持（`guest_call_fp` 另行用于浮点）；不能调用非 recompiled 函数入口；重放 `original=true` 会绕过所有 hook，请自行保证参数/状态有效。
+- 验证：无头 **1409 checks**（+4；`call-point-test` 在 `host.frame` 中：`original=true`→0xABCD 且 `g_original_calls==1`、`original=false`→走 `rt_dispatch`、未知点名/9 参数报错；native/WASM fixture；ABI 24B）；真实游戏 run193（quest 101：`wheel` 选道具 + `act ItemUse`）：`game.item.effect` 捕获/`call_next`、inline 与 `host.frame` replay（original=true）均 `events_after=1`、`original=false` 调用后 `events_after=3` 且 `itemfx #3 in_replay=true`；无错误、用药正常。证据 `evidence/p2/run193-itemfx-replay.*`。
+- 未验证：真实双玩家 ITEMFX 同步；WASM/native `call_point` 实机；浮点/多参数游戏函数；Windows/Android。
+
 ### 目标轮 19：`game.model.stage_draw` 独立实机验证（run64）
 
 - 探针 `scripts/real/mods/stage-probe` 同时挂 `game.model.stage_draw`（0x71bed0）BEFORE/AFTER：
@@ -1621,8 +1649,19 @@ Resolve with `rm_native_lookup(api, "rm_native_ui_font_v1")` or `dlsym`/`GetProc
 Loads a font for this mod's Runtime Mods custom UI (`rm.ui_*` panels/pages/HUD); handles 1..16 are owned by the calling mod, `use(api, 0)` resets to
 the host font. `load_asset` reads a path relative to the mod directory (usually `assets/...`, like `ui_texture_file`), `load_builtin` accepts `"jetbrains"`, `"cjk"` or `"emoji"`,
 `load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK subset, monochrome emoji and ImGui's Latin default.
-Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **49**
-(`rm_native_ui_font_v1` + `rm_native_monster_trace_v1` + `rm_native_render_v1` + `rm_native_net_ldn_v1` + `rm_native_proxy_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **50**
+(`rm_native_ui_font_v1` + `rm_native_monster_trace_v1` + `rm_native_render_v1` + `rm_native_net_ldn_v1` + `rm_native_proxy_v1` + `rm_native_call_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+
+### `rm_native_call_v1` (call/replay a game function or named point, run193)
+
+`RM_NATIVE_EXPORT const RmNativeCallV1 *rm_native_call_v1(void);` (getter; 24-byte struct, `abi==1`; `runtime/mod_native_call.h`).
+`call_point(api,name,args,nargs,original,out)` resolves a registered named point; `call_addr(api,addr,args,nargs,original,out)` takes
+a recompiled function entry; both return 0 and write r0 to `*out` (optional) or -1. `original != 0` bypasses every hook at that
+entry (RM AROUND/BEFORE/AFTER, Forge, port) for replay; `original == 0` goes through the hook chain. Game-thread hooks or
+`host.frame` only; up to 8 u32 args; floats/doubles unsupported. Lua `rm.call_point` / WASM `rm_call_point` share the host helpers
+(`rm_host_guest_call_original`, `rm_host_call_point`). Verified headless (1409 checks) and in the real game run193 (quest 101 item
+use: `game.item.effect` replay with original=true does not re-enter the hook — events_after=1; original=false enters it —
+events_after=3 with in_replay=true). Two-peer ITEMFX sync / Windows / Android untested.
 
 ### `rm_native_proxy_v1` (proxy model/resource API, run192; Palico clone visibly verified)
 

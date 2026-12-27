@@ -29,6 +29,7 @@
 #include "mod_native_render.h"
 #include "mod_native_net.h"
 #include "mod_native_proxy.h"
+#include "mod_native_call.h"
 #include "runtime_render_hooks.h"
 #include "runtime_mod_scene.h"
 #include "runtime_mod_gameplay.h"
@@ -3024,6 +3025,32 @@ int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int narg
     return 0;
 }
 
+// ---- rm.call_point / rm_native_call_v1: call a game function / named point; `original` bypasses every hook ----
+static void guest_run_original(Cpu *cpu, uint32_t addr) {
+    Cpu *prev = t_guest_cpu;
+    t_guest_cpu = cpu;
+    fnhook_call_original(cpu, addr);
+    t_guest_cpu = prev;
+}
+int rm_host_guest_call_original(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
+    (void)mod;
+    if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("call_point: %08x is not a recompiled function entry", addr); return -1; }
+    Cpu *cur = guest_current();
+    if (!cur) { set_error("call_point: only callable from a hook/event on the game thread"); return -1; }
+    Cpu tmp = *cur;
+    if (guest_prepare_call(cur, &tmp, args, nargs) != 0) return -1;
+    tmp.pc = addr;
+    guest_run_original(&tmp, addr);
+    if (out) *out = tmp.r[0];
+    return 0;
+}
+int rm_host_call_point(RmMod *mod, const char *name, const uint32_t *args, int nargs, int original, uint32_t *out) {
+    if (!name || !*name) { set_error("call_point: named point required"); return -1; }
+    uint32_t addr = rm_host_point_addr(name);
+    if (!addr) { set_error("call_point: unknown named point '%s'", name); return -1; }
+    return original ? rm_host_guest_call_original(mod, addr, args, nargs, out)
+                    : rm_host_guest_call(mod, addr, args, nargs, out);
+}
 // P5: hard-float guest calls (AAPCS VFP): integer args r0-r3 (+stack, same as guest_call), then float args in
 // s0-s15 (floats array) OR double args in d0-d7 (doubles array); returns (r0, s0/f0, d0). Mixed float+double args in
 // one call are rejected (s/d share the register bank; separate calls or a typed wrapper would be needed).
@@ -3908,6 +3935,19 @@ static int nproxy_destroy(const RmHostApi *api, int handle) {
 static const RmNativeProxyV1 g_proxy_api = {sizeof g_proxy_api, RM_PROXY_API_VERSION, nproxy_create, nproxy_ready,
                                             nproxy_model, nproxy_draw, nproxy_destroy};
 RM_NATIVE_EXPORT const RmNativeProxyV1 *rm_native_proxy_v1(void) { return &g_proxy_api; }
+
+// ---- Native call/replay interface (rm_native_call_v1; mod_native_call.h) ---------------------------------------
+static int ncall_point(const RmHostApi *api, const char *name, const uint32_t *args, int nargs, int original, uint32_t *out) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_call_point(m, name, args, nargs, original, out) : -1;
+}
+static int ncall_addr(const RmHostApi *api, uint32_t addr, const uint32_t *args, int nargs, int original, uint32_t *out) {
+    RmMod *m = native_api_mod(api);
+    if (!m) return -1;
+    return original ? rm_host_guest_call_original(m, addr, args, nargs, out) : rm_host_guest_call(m, addr, args, nargs, out);
+}
+static const RmNativeCallV1 g_call_api = {sizeof g_call_api, RM_CALL_API_VERSION, ncall_point, ncall_addr};
+RM_NATIVE_EXPORT const RmNativeCallV1 *rm_native_call_v1(void) { return &g_call_api; }
 
 // Append-only so an old guest pointer cannot call a different mod after a reload.
 // As with hooks, register on the game thread and unload only after it quiesces.

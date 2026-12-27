@@ -271,6 +271,9 @@ int rm_host_hook_remove(RmMod *mod, int handle);
 uint32_t rm_host_game_base(void);
 uint32_t rm_host_point_addr(const char *name);
 int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
+// Call a game function from a game-thread hook/event. original != 0 bypasses all hooks at the entry (replay path).
+int rm_host_guest_call_original(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
+int rm_host_call_point(RmMod *mod, const char *name, const uint32_t *args, int nargs, int original, uint32_t *out);
 int rm_host_guest_call_fp(RmMod *mod, uint32_t addr, const uint32_t *ints, int nints,
                           const float *floats, int nfloats, const double *doubles, int ndoubles,
                           uint32_t *out_r0, float *out_f0, double *out_d0);

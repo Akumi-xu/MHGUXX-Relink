@@ -599,6 +599,28 @@ static void n_net_close(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, h, args);
     rm_host_net_close((int)h); native_raw_set_return(0);
 }
+static void n_call_point(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
+    native_raw_get_arg(uint32_t, ap, args); native_raw_get_arg(uint32_t, ac, args);
+    native_raw_get_arg(uint32_t, orig, args); native_raw_get_arg(uint32_t, op, args);
+    if (ac > 8) { native_raw_set_return((uint32_t)-1); return; }
+    uint32_t av[8] = {0};
+    if (ac) {
+        if (!ap || !wasm_runtime_validate_app_addr(g_wasm->inst, ap, ac * sizeof(uint32_t))) { native_raw_set_return((uint32_t)-1); return; }
+        memcpy(av, wasm_runtime_addr_app_to_native(g_wasm->inst, ap), ac * sizeof(uint32_t));
+    }
+    char *name = wasm_str(g_wasm, np, nl);
+    if (!name) { native_raw_set_return((uint32_t)-1); return; }
+    uint32_t out = 0;
+    int r = rm_host_call_point(g_wasm->owner, name, av, (int)ac, (int)orig, &out);
+    free(name);
+    if (r == 0 && op) {
+        if (!wasm_runtime_validate_app_addr(g_wasm->inst, op, sizeof(uint32_t))) { native_raw_set_return((uint32_t)-1); return; }
+        *(uint32_t *)wasm_runtime_addr_app_to_native(g_wasm->inst, op) = out;
+    }
+    native_raw_set_return(r == 0 ? 0u : (uint32_t)-1);
+}
 static void n_proxy_create(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
@@ -1609,6 +1631,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_proxy_model", (void *)n_proxy_model, NULL, NULL},
     {"rm_proxy_draw", (void *)n_proxy_draw, NULL, NULL},
     {"rm_proxy_destroy", (void *)n_proxy_destroy, NULL, NULL},
+    {"rm_call_point", (void *)n_call_point, NULL, NULL},
     {"rm_ui_panel_remove", (void *)n_ui_panel_remove, NULL, NULL},
     {"rm_ui_text", (void *)n_ui_text, NULL, NULL},
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},

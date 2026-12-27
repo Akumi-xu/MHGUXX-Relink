@@ -124,4 +124,4 @@
 - 后续（run191）：LDN/vsock 广播已 formal 化为 RM 三端接口 `rm.net_ldn_*` / `rm_native_net_ldn_v1`（同游戏 `_ZN2nn6socket*` 虚拟网络，非宿主 OS socket），
   RM 模组可不再依赖全局 Forge 插件做 MSYNC 式跨玩家广播；但**代理模型/资源 API 与真实双端同步仍未完成/未测**，当前视觉同步整包仍建议走全局 Forge 路径。
 
-- run192：代理模型/资源 API 已加（`rm.proxy_*` / `rm_native_proxy_v1`，导出 49）；资源加载/初始化/骨架/绘制/销毁实机跑通，**帕利科代理副本已可见**（900 次绘制无错误）；视觉同步的完整 RM 替代仍需道具重放 + 真实联机验证（LDN 双实例未测），暂仍以全局 Forge 插件为准。
+- run192/193：代理模型/资源 API（`rm.proxy_*` / `rm_native_proxy_v1`，帕利科副本实机可见）与道具效果调用/重放（`rm.call_point` / `rm_native_call_v1`，quest 101 实测 original=true 绕过 hook 重放/ original=false 重入）已补齐；视觉同步的完整 RM 替代仍需真实双人联机同步/双实例 LDN 交付验证（未测），暂仍以全局 Forge 插件为准。

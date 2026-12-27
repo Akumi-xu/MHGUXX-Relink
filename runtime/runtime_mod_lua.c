@@ -628,6 +628,34 @@ static int l_call_skip(lua_State *L) {
     return 1;
 }
 
+static int l_call_point(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *name = luaL_checkstring(L, 1);
+    uint32_t args[8];
+    int nargs = 0;
+    if (!lua_isnoneornil(L, 2)) {
+        if (!lua_istable(L, 2)) return api_err(L, "call_point: args must be a table of 0..8 integers");
+        lua_Integer n = (lua_Integer)lua_rawlen(L, 2);
+        if (n < 0 || n > 8) return api_err(L, "call_point: at most 8 arguments");
+        for (lua_Integer i = 1; i <= n; i++) {
+            lua_rawgeti(L, 2, i);
+            args[i - 1] = (uint32_t)luaL_checkinteger(L, -1);
+            lua_pop(L, 1);
+        }
+        nargs = (int)n;
+    }
+    int original = 1;
+    if (!lua_isnoneornil(L, 3)) {
+        if (!lua_istable(L, 3)) return api_err(L, "call_point: opts must be a table");
+        lua_getfield(L, 3, "original");
+        if (!lua_isnil(L, -1)) original = lua_toboolean(L, -1) ? 1 : 0;
+        lua_pop(L, 1);
+    }
+    uint32_t out = 0;
+    if (rm_host_call_point(m, name, args, nargs, original, &out) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)out);
+    return 1;
+}
 static int l_guest_read_u32(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer addr;
@@ -2237,6 +2265,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"patch_add", l_patch_add},
         {"patch_remove", l_patch_remove},
         {"guest_call", l_guest_call},
+        {"call_point", l_call_point},
         {"guest_alloc", l_guest_alloc},
         {"guest_arena_stats", l_guest_arena_stats},
         {"guest_free", l_guest_free},

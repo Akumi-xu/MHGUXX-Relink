@@ -524,3 +524,16 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
   仅游戏线程的 `ready/draw/destroy` 走 `rm_host_guest_call`；create 可在 rmod_init。headless 无游戏全局→ready pending；Lua/WASM 共用 `runtime_mod_proxy.c`。
 - 验证/状态：无头 1405 checks（+5）、native/WASM fixture、48B 断言；真实游戏 run192：帕利科代理（14 joints、普通 joint 骨架、+1.5 x、真实 Palico draw_model ctx）**画面可见**（截图两个帕利科，900 次绘制无错误、unmapped=0）；
   玩家 body 代理（19 joints）绘制调用 900 次成功但截图中未单独辨认。早先不可见为测试 helper 误用（`float_from_u32` 是读地址；非 kind-map 模型用 `plain_skeleton`）。详见 `docs/evidence/p2/run192-proxy.txt`。
+
+## 独立导出 `rm_native_call_v1`（游戏函数/命名点调用与重放，run193，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT const RmNativeCallV1 *rm_native_call_v1(void);`（getter；`runtime/mod_native_call.h`；24B/字段偏移由 `test_native_abi` 锁定；`abi=1`）；
+  可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 49→**50** 项。
+- 字段：`call_point(api,name,args,nargs,original,out)`、`call_addr(api,addr,args,nargs,original,out)`；0 成功并写 `*out`（可空），-1 错误。
+  `original != 0` 绕过该入口所有 hook（`fnhook_call_original` + `t_guest_cpu` 上下文；重放不重入自己的 AROUND/Forge/端口 hook）；`original == 0` 走正常 hook 链。
+  仅游戏线程 hook/`host.frame`（无当前 CPU 报错）；参数 0..8 个 u32；浮点/双精度未支持；地址必须是 recompiled 函数入口。Lua `rm.call_point` / WASM `rm_call_point` 共用
+  `rm_host_guest_call_original` / `rm_host_call_point`（`runtime_mod.c`）。
+- 验证：无头 1409 checks（+4；`call-point-test`：original=true 返回 0xABCD 且 `g_original_calls==1`，original=false 走 `rt_dispatch`，未知点名/9 参数报错；native/WASM fixture 错误路径；24B 断言）；
+  真实游戏 run193（quest 101，`wheel` 选道具 + `act ItemUse`）：`game.item.effect` 捕获 `(actor,b,c,d)`；`call_next` result=0；hook 内与 `host.frame` 延迟 `call_point(..., original=true)` 均 result=0 且 `events_after=1`；
+  `original=false` 调用后 `events_after=3`、`itemfx #3 in_replay=true`；无错误/崩溃，任务内用药正常。证据 `docs/evidence/p2/run193-itemfx-replay.txt`。
+  未验证：真实双玩家 ITEMFX 同步；WASM/native 实机；浮点/>8 参数函数；Windows/Android。

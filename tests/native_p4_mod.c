@@ -5,6 +5,7 @@
 #include "mod_native_render.h"
 #include "mod_native_net.h"
 #include "mod_native_proxy.h"
+#include "mod_native_call.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -275,6 +276,17 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (px->create(api, "", 0, NULL, 0) != -1) return 61;
     if (px->create(api, "x", 0, NULL, 1) != -1) return 62;
     if (px->ready(api, 999) != -1 || px->model(api, 999) != 0 || px->destroy(api, 999) != -1) return 63;
+#ifdef _WIN32
+    const RmNativeCallV1 *(*get_call)(void) = (const RmNativeCallV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_CALL_V1_NAME);
+#else
+    const RmNativeCallV1 *(*get_call)(void) = (const RmNativeCallV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_CALL_V1_NAME);
+#endif
+    const RmNativeCallV1 *ca = get_call ? get_call() : NULL;
+    if (!ca || ca->abi != RM_CALL_API_VERSION || ca->size != sizeof *ca) return 64;
+    uint32_t cout = 0xdeadbeefu;
+    if (ca->call_point(api, "no.such.point", NULL, 0, 1, &cout) != -1 || cout != 0xdeadbeefu) return 65;
+    if (ca->call_point(api, NULL, NULL, 0, 1, &cout) != -1) return 66;
+    if (ca->call_addr(api, 0x12345678u, NULL, 0, 1, &cout) != -1) return 67;
     api->log(api, 0, "native-p4 init ok");
     return 0;
 }

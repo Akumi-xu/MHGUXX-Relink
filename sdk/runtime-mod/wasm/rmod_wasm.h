@@ -161,6 +161,10 @@ RM_IMPORT("rm_proxy_ready") extern int rm_proxy_ready(int handle);
 RM_IMPORT("rm_proxy_model") extern unsigned rm_proxy_model(int handle);
 RM_IMPORT("rm_proxy_draw") extern int rm_proxy_draw(int handle, unsigned ctx, const unsigned *masks);
 RM_IMPORT("rm_proxy_destroy") extern int rm_proxy_destroy(int handle);
+// Call a game function/named point from a hook/host.frame (game thread). `original` != 0 bypasses hooks at the entry
+// (replay path; no re-entry into the mod's own AROUND hook). args: up to 8 u32 (NULL if none); out: optional r0.
+// Returns 0 on success, -1 on error (unknown point, no game-thread CPU, >8 args).
+RM_IMPORT("rm_call_point") extern int rm_call_point(const char *name, int name_len, const unsigned *args, int argc, int original, unsigned *out);
 RM_IMPORT("rm_ui_panel_remove") extern int rm_ui_panel_remove(int handle);
 RM_IMPORT("rm_ui_text") extern void rm_ui_text(const char *text, int tl);
 RM_IMPORT("rm_ui_button") extern int rm_ui_button(const char *label, int ll);

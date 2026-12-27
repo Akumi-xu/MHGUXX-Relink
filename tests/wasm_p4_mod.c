@@ -106,5 +106,6 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (rm_proxy_ready(px) != 0) return 49;  // headless: no game globals mapped -> pending
     if (rm_proxy_model(px) == 0) return 50;
     if (rm_proxy_destroy(px) != 0) return 51;
+    if (rm_call_point("nope", 4, 0, 0, 1, 0) != -1) return 52;
     return 0;
 }
