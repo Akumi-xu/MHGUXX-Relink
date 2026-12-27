@@ -1626,6 +1626,12 @@ Native callers can also submit a uint16 triangle list via `RM_SCENE_INDEXED_V1` 
 18432 vertices with ordinary draws and still counts against the frame-wide 24576. See the native ABI
 policy for the layout and fallback. Lua and WASM use the original non-indexed format.
 
+Native callers can submit an opaque surface's clip positions and signed octahedral view normals
+via `RmSceneRimV1` with `RM_SCENE_RIM_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_ADDITIVE_V1`.
+The renderer interpolates normals and evaluates view-dependent edge lighting per fragment.
+The existing vertex and index budgets apply. Resolve the same submission function and handle
+rejection, including on earlier ABI 17 builds. See the native ABI policy for an example.
+
 ### `rm_native_scene_atlas_v1` (optional texture for scene batches)
 
 `typedef int (*RmSceneAtlasFnV1)(const RmHostApi *api, const RmSceneAtlasV1 *atlas);`

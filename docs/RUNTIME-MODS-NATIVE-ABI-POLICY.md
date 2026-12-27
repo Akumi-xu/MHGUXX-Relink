@@ -252,6 +252,35 @@ int rc = submit(api, &quad.batch);
 - Older hosts reject the flag. On failure, expand a smaller list yourself, remove the flag,
   and retry with the ordinary batch or depth-fade layout. A failed call consumes no budget.
 
+For view-dependent rim lighting, submit an indexed copy of the visible opaque surface with the
+same clip coordinates. Supply unit normals in view space (+X right, +Y up, +Z forward).
+Encode each normal as a signed octahedral pair in `uv` before submission.
+
+```c
+float s = 1.f / (fabsf(nx) + fabsf(ny) + fabsf(nz));
+float x = nx * s, y = ny * s;
+v->uv[0] = nz >= 0 ? x : copysignf(1.f - fabsf(y), x);
+v->uv[1] = nz >= 0 ? y : copysignf(1.f - fabsf(x), y);
+// Once all vertices are encoded, reuse the indexed layout shown above.
+RmSceneRimV1 rim = {quad, 2.f, 0.75f, {1.f / scale_x, 1.f / scale_y}};
+rim.mesh.batch.size = sizeof rim;
+rim.mesh.batch.flags = RM_SCENE_ADDITIVE_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_RIM_V1;
+int rc = submit(api, &rim.mesh.batch);
+```
+
+- These three flags are required and exclusive. Use unpremultiplied vertex colors. The shader
+  decodes normals before interpolation, normalizes per pixel and adds
+  `rgb * alpha * gain * pow(1 - abs(dot(N,V)), power)`. UV components must be in [-1,1],
+  power in (0,128], gain in (0,64] and both reciprocal projection scales in [0,64].
+  For an orthographic view set both to zero. No atlas is needed.
+- When all batches allow sampled depth and it is available, the shader restricts the surface to
+  a small depth tolerance at the visible geometry. Otherwise it uses the regular attachment
+  depth test. Neither path writes depth or destination alpha. Geometry, pose and projection
+  are caller-owned. Submit only the intended visible parts each frame.
+- Older hosts reject the flag. Callers can shade the same vertices on the CPU and retry with
+  a supported triangle layout, or omit the layer. As with all batches, a rejection may also
+  indicate an exhausted budget or a closed frame.
+
 Additive effects can opt in to an approximate fade at opaque surfaces.
 Start with an ordinary additive batch, with or without a texture or radial
 falloff. The extension uses the existing submission function and v1 version.
