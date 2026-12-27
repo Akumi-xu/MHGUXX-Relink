@@ -120,6 +120,12 @@ mod runtime {
             unsafe { *((self.hit + 52) as *const u16) }
         }
 
+        /// Independent controller contacts have their own slot feedback.
+        #[doc(hidden)]
+        pub fn is_explicit_contact(&self) -> bool {
+            crate::monster::world::explicit_contact(self.hit)
+        }
+
         pub fn hit_power(&self) -> u16 {
             unsafe { *((self.hit + 56) as *const u16) }
         }

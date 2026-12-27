@@ -152,7 +152,8 @@ impl MonsterContext<'_> {
     /// HDE contact owned by this monster, or the runtime lacks this extension.
     pub fn sustain_world_attack_swept(&self, id: u32, position: [f32; 3]) -> bool {
         position.iter().all(|v| v.is_finite())
-            && world().is_some_and(|api| unsafe { (api.swept.0)(self.actor_address(), id, &position) })
+            && world()
+                .is_some_and(|api| unsafe { (api.swept.0)(self.actor_address(), id, &position) })
     }
     /// Set the absolute radius of one live HDE world sphere in game units.
     /// Keeps its center, timing, serial and hit history. A pending swept path
@@ -190,6 +191,10 @@ impl MonsterContext<'_> {
 
 enum Geometry {
     Attached(usize),
+    Explicit {
+        shape: WorldShape,
+        count: usize,
+    },
     SweepSegment {
         from: [f32; 3],
         to: [f32; 3],
@@ -204,7 +209,7 @@ enum Geometry {
 impl Geometry {
     fn len(&self) -> usize {
         match self {
-            Self::Attached(count) => *count,
+            Self::Attached(count) | Self::Explicit { count, .. } => *count,
             Self::SweepSegment { .. } => 1,
             Self::World { shapes, .. } => shapes.len(),
         }
@@ -221,6 +226,16 @@ struct Slot {
     result: Option<u8>,
 }
 static SLOTS: Shared<Vec<Slot>> = Shared::new(Vec::new());
+
+pub(super) fn explicit_contact(raw: u32) -> bool {
+    SLOTS.with(|slots| {
+        slots.iter().any(|s| {
+            matches!(s.geometry, Geometry::Explicit { .. })
+                && s.storage.iter().next().unwrap().as_raw() == raw
+        })
+    })
+}
+
 static SERVICE_API: Service = Service {
     create,
     cancel,
@@ -449,21 +464,127 @@ fn owner_is_live(owner: u32, spawn: MonsterSpawn, area: u8) -> bool {
 }
 
 unsafe extern "C" fn create(actor: u32, attack: &WorldAttack) -> u32 {
-    spawn_contact(actor, attack.row, attack.elapsed, Some((attack, 0)))
+    spawn_contact(
+        actor,
+        attack.row,
+        attack.elapsed,
+        Placement::Template(attack, 0),
+    )
 }
 unsafe extern "C" fn create_pitched(actor: u32, attack: &WorldAttack, pitch: u16) -> u32 {
-    spawn_contact(actor, attack.row, attack.elapsed, Some((attack, pitch)))
+    spawn_contact(
+        actor,
+        attack.row,
+        attack.elapsed,
+        Placement::Template(attack, pitch),
+    )
 }
 
 unsafe extern "C" fn create_attached(actor: u32, row: u16, elapsed: f32) -> bool {
-    spawn_contact(actor, row, elapsed, None) != 0
+    spawn_contact(actor, row, elapsed, Placement::Attached) != 0
 }
 
 unsafe extern "C" fn create_attached_handle(actor: u32, row: u16, elapsed: f32) -> u32 {
-    spawn_contact(actor, row, elapsed, None)
+    spawn_contact(actor, row, elapsed, Placement::Attached)
 }
 
-fn spawn_contact(actor: u32, row: u16, elapsed: f32, world: Option<(&WorldAttack, u16)>) -> u32 {
+// The resident controller can supply its own world capsule even if the
+// source row normally uses a joint. Keep this out of the published service
+// tables so older clients retain their layout and template semantics.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct WorldShape {
+    pub start: [f32; 3],
+    pub end: [f32; 3],
+    pub radius: f32,
+    pub damage: Option<(u16, u8)>,
+}
+
+impl WorldShape {
+    fn valid(self) -> bool {
+        self.radius > 0.
+            && self.radius <= 2048.
+            && self
+                .start
+                .iter()
+                .chain(&self.end)
+                .all(|v| v.abs() <= 1_000_000.)
+    }
+
+    fn refresh(self, hit: Contact<'_>) {
+        // Submit just this scan. GU tests a positive window on the update
+        // that consumes it, including a 30 Hz step. A longer window renewed
+        // each tick would look like a new delayed attack to atkstep.c at
+        // high frame rates. Keep GU's serial and history across shape edits.
+        hit.set_window(0., 1.);
+        if let Some((power, reaction)) = self.damage {
+            hit.0.set(Field::at(56), power);
+            hit.0.set(Field::at(58), reaction);
+        }
+    }
+}
+
+enum Placement<'a> {
+    Attached,
+    Template(&'a WorldAttack, u16),
+    Explicit(WorldShape),
+}
+
+/// # Safety
+/// Called by the resident controller on the game thread with a validated
+/// HDE row and HTS group on this actor.
+#[doc(hidden)]
+pub unsafe fn begin_shape(ctx: &MonsterContext<'_>, row: u16, shape: WorldShape) -> u32 {
+    if !shape.valid() {
+        return 0;
+    }
+    spawn_contact(ctx.actor_address(), row, 0., Placement::Explicit(shape))
+}
+
+#[doc(hidden)]
+pub fn update_shape(ctx: &MonsterContext<'_>, id: u32, shape: WorldShape) -> bool {
+    if !shape.valid() {
+        return false;
+    }
+    let spawn = ctx.spawn();
+    let area = ctx.character().area();
+    SLOTS.with(|slots| {
+        let Some(s) = slots
+            .iter_mut()
+            .find(|s| s.id == id && s.spawn == spawn && s.area == area)
+        else {
+            return false;
+        };
+        let hit = s.storage.iter().next().unwrap();
+        if !hit.enabled() || hit.owner_address() != ctx.actor_address() {
+            return false;
+        }
+        let Geometry::Explicit { shape: current, .. } = &mut s.geometry else {
+            return false;
+        };
+        *current = shape;
+        shape.refresh(hit);
+        true
+    })
+}
+
+/// Cancel by identity only. The actor may already have been removed.
+#[doc(hidden)]
+pub fn end_shape(actor: u32, id: u32) {
+    SLOTS.with(|slots| {
+        if let Some(s) = slots
+            .iter()
+            .find(|s| s.id == id && matches!(s.geometry, Geometry::Explicit { .. }))
+        {
+            let hit = s.storage.iter().next().unwrap();
+            if hit.owner_address() == actor {
+                hit.disable();
+            }
+        }
+    });
+}
+
+fn spawn_contact(actor: u32, row: u16, elapsed: f32, placement: Placement<'_>) -> u32 {
     let Some(ctx) = (unsafe { MonsterContext::from_raw(actor) }) else {
         return 0;
     };
@@ -487,23 +608,40 @@ fn spawn_contact(actor: u32, row: u16, elapsed: f32, world: Option<(&WorldAttack
     if !(1..=64).contains(&count) {
         return 0;
     }
-    let geometry = if let Some((attack, pitch)) = world {
-        let Some(shapes) = world_geometry(attack, group, count, pitch) else {
-            return 0;
-        };
-        shapes
-    } else {
-        Geometry::Attached(count)
+    let attached = matches!(placement, Placement::Attached);
+    let geometry = match placement {
+        Placement::Attached => Geometry::Attached(count),
+        Placement::Template(attack, pitch) => {
+            let Some(shapes) = world_geometry(attack, group, count, pitch) else {
+                return 0;
+            };
+            shapes
+        }
+        Placement::Explicit(shape) => {
+            let Some(list) = (unsafe { Object::at(group.get(Field::at(8))) }) else {
+                return 0;
+            };
+            if list.get::<u32>(Field::at(0)) == 0 {
+                return 0;
+            }
+            Geometry::Explicit { shape, count }
+        }
     };
     SLOTS.with(|slots| {
-        let index = allocate_slot(slots, next_id(), ctx.spawn(), ctx.character().area(), geometry);
+        let index = allocate_slot(
+            slots,
+            next_id(),
+            ctx.spawn(),
+            ctx.character().area(),
+            geometry,
+        );
         let s = &mut slots[index];
         let hit = s.storage.iter().next().unwrap();
         let init: unsafe extern "C" fn(u32, u32, u32, u32, u32, u32, u32, u32) =
             unsafe { core::mem::transmute(entry(0x168be8)) };
         // Target categories selected by 7DC2C for an ordinary monster HDE.
         let mut targets = 23;
-        if world.is_none() {
+        if attached {
             let flags = hde.get::<u32>(Field::at(12));
             targets |= (flags >> 16) & 8 | (flags >> 15) & 0x20;
         }
@@ -521,24 +659,31 @@ fn spawn_contact(actor: u32, row: u16, elapsed: f32, world: Option<(&WorldAttack
         };
         // 7DC2C gives an ordinary body strike bit 4. Leave its owner-motion
         // clock bit clear so 16919C advances this independent HDE on scene time.
-        if world.is_none() {
+        if attached {
             hit.0
                 .set(Field::at(48), hit.0.get::<u32>(Field::at(48)) | 0x10);
         }
-        let damage_flags = world.map_or(0, |(a, _)| a.damage_flags);
+        let (delay, damage_flags) = match placement {
+            Placement::Template(a, _) => (a.delay, a.damage_flags),
+            _ => (0., 0),
+        };
         if damage_flags != 0 {
             unsafe {
                 let flags = (hit.as_raw() + 64) as *mut u32;
                 flags.write(flags.read() | damage_flags);
             }
         }
-        let remaining = world.map_or(0., |(a, _)| a.delay) + hit.delay() - elapsed;
-        let duration = hit.duration() + remaining.min(0.);
-        if duration <= 0. {
-            hit.disable();
-            return 0;
+        if let Placement::Explicit(shape) = placement {
+            shape.refresh(hit);
+        } else {
+            let remaining = delay + hit.delay() - elapsed;
+            let duration = hit.duration() + remaining.min(0.);
+            if duration <= 0. {
+                hit.disable();
+                return 0;
+            }
+            hit.set_window(remaining.max(0.), duration);
         }
-        hit.set_window(remaining.max(0.), duration);
         if !hit.enabled() {
             return 0;
         }
@@ -636,7 +781,10 @@ pub unsafe fn enqueue(manager: u32) {
                         unsafe { segment.enqueue(manager) };
                     }
                 }
-                slots[i].submitted = matches!(s.geometry, Geometry::World { .. });
+                slots[i].submitted = matches!(
+                    s.geometry,
+                    Geometry::World { .. } | Geometry::Explicit { .. }
+                );
             } else {
                 hit.disable()
             }
@@ -683,6 +831,19 @@ pub unsafe fn expand(raw: u32) -> Option<u32> {
             unsafe { ((raw + 28) as *mut u32).write(64) };
             return Some(0);
         }
+        if let Geometry::Explicit { shape, count } = slot.geometry {
+            let kind = if shape.start == shape.end { 1 } else { 2 };
+            unsafe {
+                Contact::submit_world_shape(manager, kind, shape.start, shape.end, shape.radius)
+            };
+            // 16BB38 iterates the original HTS group length. Reserve its
+            // other entries as disabled shapes, exactly like GU 1697FC,
+            // so it can never test the next contact's geometry as ours.
+            for _ in 1..count {
+                unsafe { Contact::submit_world_shape(manager, 0, [0.; 3], [0.; 3], 0.) };
+            }
+            return Some(count as u32);
+        }
         if let Geometry::SweepSegment { from, to, radius } = slot.geometry {
             unsafe { Contact::submit_world_shape(manager, 2, from, to, radius) };
             return Some(1);
@@ -714,9 +875,13 @@ pub unsafe fn expand(raw: u32) -> Option<u32> {
 // owner is queryable, never an attached strike or an individual sweep leg.
 fn hde_contact(owner: u32, id: u32) -> Option<u8> {
     SLOTS.with(|slots| {
-        let slot = slots
-            .iter()
-            .find(|s| s.id == id && matches!(s.geometry, Geometry::World { .. }))?;
+        let slot = slots.iter().find(|s| {
+            s.id == id
+                && matches!(
+                    s.geometry,
+                    Geometry::World { .. } | Geometry::Explicit { .. }
+                )
+        })?;
         let hit = slot.storage.iter().next()?;
         if hit.enabled() && hit.owner_address() == owner {
             slot.result

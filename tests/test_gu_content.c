@@ -214,6 +214,14 @@ uint32_t rm_monster_observed(uint32_t owner, const RmMonsterViewV2 *view, RmMons
     assert(rm_monster_extra_joint(obs, 47) && rm_monster_extra_joint(obs, 47)[2] == -7.f);
     return rm_monster_think(owner, view, out);
 }
+uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
+                            const RmMonsterObservationV1 *obs, RmMonsterActions *batch) {
+    assert(batch->slots[15].remaining == 123.5f && batch->count == UINT32_MAX);
+    batch->commands[0] = (RmMonsterActionV1){.size = sizeof(RmMonsterActionV1), .version = 1,
+        .kind = RM_ACTION_BONE, .slot = 254, .data.bone.scale = {1, 2, 3}};
+    batch->count = 1;
+    return obs ? rm_monster_observed(owner, view, out, obs) : rm_monster_think(owner, view, out) - 1;
+}
 static void monster_exchange(void) {
     const uint32_t addr = HEAP_BASE + 0xef0000;
     RmMonsterViewV2 view = {.base = {.size = sizeof view.base, .version = 1, .species = 180, .instance = 9},
@@ -248,6 +256,26 @@ static void monster_exchange(void) {
     monster_service(&probe);
     assert(probe.r[0] == 127 && !memcmp(G2H(suffix), &obs, sizeof obs));
     assert(!memcmp(G2H(addr), &view, sizeof view));
+    const uint32_t observed = suffix + sizeof obs, start = observed + 4;
+    RmMonsterActions batch = {0};
+    batch.slots[15].remaining = 123.5f;
+    batch.commands[1].kind = 99;
+    probe.r[2] += 4 + sizeof batch;
+    for (int enabled = 0; enabled < 3; ++enabled) {
+        ST32(observed, enabled);
+        memcpy(G2H(start), &batch, sizeof batch);
+        probe.r[0] = 7;
+        monster_service(&probe);
+        RmMonsterActions result;
+        memcpy(&result, G2H(start), sizeof result);
+        if (enabled == 2) {
+            assert(probe.r[0] == RM_MONSTER_DEFAULT && !memcmp(&result, &batch, sizeof batch));
+            continue;
+        }
+        assert(probe.r[0] == (uint32_t)(126 + enabled) && result.count == 1);
+        assert(result.commands[0].slot == 254 && result.commands[0].data.bone.scale[2] == 3);
+        assert(result.commands[1].kind == 99 && !memcmp(result.slots, batch.slots, sizeof batch.slots));
+    }
 }
 static void monster_ailments(Cpu *c) {
     assert(queue_hit && capture_health && hit_original && capture_original);
@@ -309,6 +337,7 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD(CONTROL MOVES "},{\"id\":255,\"clip\":3,\"next\":0" FINISH),
         BAD(CONTROL "\"watch_joints\":[255]," MOVES FINISH),
         BAD(CONTROL "\"observations\":{}," MOVES FINISH),
+        BAD(CONTROL "\"actions\":true," MOVES FINISH),
         BAD(CONTROL "\"watch_joints\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]," MOVES FINISH),
         BAD(CONTROL "\"encounter\":{\"attack\":0,\"defense\":1}," MOVES FINISH),
         BAD(CONTROL "\"encounter\":{\"attack\":1,\"defense\":9}," MOVES FINISH),
@@ -367,7 +396,7 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     }
     const char good[] = CONTENT(COMMON "\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
                 "\"ailments\":{\"buildup_percent\":[50,0,100,100,200],\"allow_capture\":false},"
-                CONTROL "\"callback\":true,\"attack_rows\":2,\"preserve_area\":true,"
+                CONTROL "\"callback\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,"
                 GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"
                 "\"watch_joints\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"
                 "\"observations\":{\"joints\":[16,17,254]},"

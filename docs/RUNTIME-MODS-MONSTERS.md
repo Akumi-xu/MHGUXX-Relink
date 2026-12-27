@@ -119,6 +119,58 @@ if (observe && observe(api, view, &obs) == 0) {
 - `rm_monster_cue_v1` 通常检查上次样本之后到当前样本的区间。入场时包含首样本，跳转和倒退时只匹配落点。一次性声音可以指定大于 0 且不超过 8 个样本的容差，动画自然提前结束时返回 `RM_CUE_TAIL`。声明的截断、受伤中断、重复 END 和跨区不补尾。持续声起点使用 0 容差。调用方仍按实例、动作及事件去重和停声，不能用补尾驱动攻击或状态转换。
 - `LISTENER` 取同区本地猎人，与 AI 目标无关。`CAMERA` 提供镜头位置和朝向。空间辅助函数用猎人加耳高计算距离，用镜头计算左右声像和角度。只有镜头时用镜头作听点，只有猎人时居中，两者都没有时返回失败。`obs.flags` 中的 `RM_OBS_LOCAL_HIT` 检查本地猎人，`view.signals` 中的 `RM_HUNTER_HIT` 检查主目标猎人。两者均不能单独证明扣血。
 
+## 独立弹体、动态判定与外观控制
+
+Set `"callback": true, "actions": true` on the controller for per-spawn projectile and hit volumes, draw-time joint transforms and material overrides. Call only from that controller's live V2 think callback. This extension does not change V2 or the host API table. It does not load source-game assets or replicate actions over the network.
+
+`actions` 和 `observations` 可分别启用。使用旧宿主时，Lua 和 Native 在注册前检查两个新入口，缺少时省略整个 `actions` 字段及相关调用。使用新 import 的 WASM 模块需要支持该 import 的宿主。所有命令和状态都是值副本。不要保留宿主指针。
+
+| 运行方式 | 提交 | 查询攻击槽 |
+|---|---|---|
+| Lua 5.4 / LuaJIT | `rm.monster_action_v1{...}` 返回布尔值 | `rm.monster_action_state_v1(slot)` 返回表或 `nil` |
+| WASM | `rm_monster_action_v1(&cmd)` | `rm_monster_action_state_v1(slot, &state)` |
+| Native 独立导出 | `rm_native_monster_action_v1(api, view, &cmd)` | `rm_native_monster_action_state_v1(api, view, slot, &state)` |
+
+C 端使用 [mod_native_monster.h](../runtime/mod_native_monster.h) 中的 `RmMonsterActionV1` 和 `RmMonsterActionStateV1`，结构体清零后填写 `size = sizeof 结构体` 和 `version = 1`。Native 传入本模组的原始 API 和当前视图。成功返回 0，失败返回 -1 且不写输出。WASM 另需 [rmod_wasm.h](../sdk/runtime-mod/wasm/rmod_wasm.h)。Lua 将 `data.attack`、`data.bone` 或 `data.material` 的字段直接写在命令表中，常量用 `rm.` 替换 `RM_`。
+
+### 从嘴部发射
+
+以下示例假设动作 1 的标记位 0 表示发射，`watch_joints` 的第一项是嘴部，攻击行 0 已绑定。动作图里不要再给同一次攻击添加重复的 `hits` 窗口。
+
+```lua
+-- Inside think(v, out), after checking the exports at registration.
+local s = rm.monster_action_state_v1(0)
+if s and v.base.move == 1 and v.base.markers % 2 == 1
+   and v.joint_mask % 2 == 1 and s.status ~= rm.ACTION_ACTIVE then
+    rm.monster_action_v1{kind=rm.ACTION_LAUNCH, slot=0, row=0,
+        start=v.joint[1], velocity={0, 4, 24}, gravity=-0.2,
+        radius=32, frames=60}
+end
+```
+
+- 每个实例有 16 个独立攻击槽（0 至 15），与动作图的两个通道互不占用。每次回调最多 32 条命令，同一攻击槽、同一关节、同一材质各允许一条，三类可以使用相同编号。回调中读到的是提交前的状态，提交成功表示进入队列。实例切区、暂停、死亡、销毁或回调失败时清理命令和活动效果。
+- `LAUNCH` 用 GU 世界坐标 `start`、每场景帧速度 `velocity`、Y 轴加速度 `gravity` 发射。每步用胶囊覆盖起止点，切换动作后仍独立飞行。默认沿中心线检测地形并在首个接触或寿命到期时结束。`PIERCE` 允许接触后继续飞行，`IGNORE_TERRAIN` 跳过地形检测。需要轨迹、模型或音效时可用状态中的坐标单独驱动。
+- `ATTACK` 在 `start` 至 `end` 之间建立胶囊，相同端点表示球。Lua 省略 `end` 时取起点，显式填写时需用 `["end"]`。`RESHAPE` 调整活动判定的端点和半径，保留攻击序号及命中历史，`frames = 0` 保留原截止时间。切换动作或进入受击反应会取消动态判定。`CANCEL` 提前结束活动弹体或判定。
+- 新建时 `row` 必须在控制器声明的 `attack_rows` 以内，并对应当前实例实际绑定的 HDE 行及 HTS 组。由 GU 执行命中与伤害结算。`OVERRIDE` 同时指定 `power`（0 至 65535）和 `reaction`（0 至 255）。变形时不指定覆盖则保留当前值。坐标绝对值至多 1000000，速度各分量至多 ±4096，加速度至多 ±256。半径须大于 0 且不超过 2048，寿命须大于 0 且不超过 3600 场景帧。
+- 状态含 `instance, kind, slot, status, contact, start, end, remaining`。`status` 为 `IDLE, ACTIVE, HIT, TERRAIN, EXPIRED, CANCELLED, REJECTED` 之一，常量前缀为 `RM_ACTION_`。终态保留至复用。读取 `contact` 检查 GU 接触值，255 表示未报告接触。接触本身不能证明扣血，也不触发动作通道的抓取许可。新建后检查后续回调，攻击行不可用或接触池不足都可能导致 `REJECTED`。
+
+### 按帧控制外观
+
+```lua
+-- Use the logical joint and material indices of the loaded model.
+if v.rage_left > 0 then
+    rm.monster_action_v1{kind=rm.ACTION_BONE, slot=9,
+        offset={0, 3, 0}, rotation={0.1, 0, 0}, scale={1, 1.12, 1}}
+    rm.monster_action_v1{kind=rm.ACTION_MATERIAL, slot=0,
+        flags=rm.MATERIAL_LIGHT + rm.MATERIAL_BASE_MAP,
+        light={1.2, 0.7, 0.6}, source=1}
+end
+```
+
+- `BONE` 的 `slot` 为逻辑关节号（0 至 254）。在动画采样后的该关节局部空间依次缩放、绕 X/Y/Z 旋转、平移。`scale` 每轴 0.01 至 8，Lua 默认全 1，C 端须填写。`rotation` 用弧度，每轴 ±64 以内。`offset` 每轴 ±4096 以内。只影响该关节的绘制矩阵，不改变动画、关节观察值或命中判定。
+- `MATERIAL` 的 `slot` 为模型材质号（0 至 255）。`MATERIAL_COLOR` 设置 `color` RGBA，`MATERIAL_LIGHT` 设置 `light` 漫反射光 RGB。RGB 分量范围 0 至 8，透明度范围 0 至 1，实际显示取决于着色器。`MATERIAL_BASE_MAP`、`MATERIAL_NORMAL_MAP`、`MATERIAL_SPECULAR_MAP` 可组合，从同一模型的 `source` 材质号借用对应底色、法线、高光贴图。所有来源均按本次绘制前的绑定读取，允许两个材质互换贴图。
+- 只在对应绘制阶段应用并随即恢复。持续效果需每次回调重发。不支持的着色器输入、缺少的贴图、无效模型槽和已移除的关节会被跳过。
+
 ## 动作、判定与奖励
 
 | 字段 | 含义 |

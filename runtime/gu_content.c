@@ -155,9 +155,27 @@ static void gu_monster(Cpu *c) {
     _Static_assert(sizeof(RmMonsterObservationV1) == 684, "monster observation ABI");
     const uint32_t prefix = sizeof view + sizeof out;
     bool extended = c->r[2] == prefix + sizeof(RmMonsterObservationV1);
-    if (!owner || (!extended && c->r[2] != prefix) || !kernel_mapped(src, c->r[2])) return;
+    _Static_assert(sizeof(RmMonsterActionV1) == 80 && sizeof(RmMonsterActionStateV1) == 56 &&
+                   sizeof(RmMonsterActions) == 3460, "monster actions ABI");
+    const uint32_t header = prefix + sizeof(RmMonsterObservationV1) + 4;
+    bool actions = c->r[2] == header + sizeof(RmMonsterActions);
+    if (!owner || (!extended && !actions && c->r[2] != prefix) || !kernel_mapped(src, c->r[2])) return;
     memcpy(&view, G2H(src), sizeof view);
-    if (extended) {
+    if (actions) {
+        uint32_t observed;
+        memcpy(&observed, G2H(src + header - 4), sizeof observed);
+        if (observed > 1) return;
+        RmMonsterObservationV1 obs;
+        if (observed) memcpy(&obs, G2H(src + prefix), sizeof obs);
+        RmMonsterActions batch;
+        memcpy(batch.slots, G2H(src + header), sizeof batch.slots);
+        batch.count = UINT32_MAX;
+        c->r[0] = rm_monster_actions(owner, &view, &out, observed ? &obs : NULL, &batch);
+        uint32_t dest = src + header + sizeof batch.slots;
+        memcpy(G2H(dest), &batch.count, sizeof batch.count);
+        if (batch.count <= RM_ACTION_LIMIT)
+            memcpy(G2H(dest + 4), batch.commands, batch.count * sizeof batch.commands[0]);
+    } else if (extended) {
         RmMonsterObservationV1 obs;
         memcpy(&obs, G2H(src + prefix), sizeof obs);
         c->r[0] = rm_monster_observed(owner, &view, &out, &obs);

@@ -12,6 +12,8 @@ assert(rm.setting_bool{id='sound', default=true} and rm.setting_locale('sound','
 local panel = assert(rm.ui_panel('Creature', function() end))
 assert(rm.monster_observation_v1() == nil and rm.monster_cue_v1(0) == rm.CUE_NONE)
 assert(rm.monster_spatial_v1({1, 2, 3}) == nil)
+local shot = {kind=rm.ACTION_LAUNCH, slot=0, radius=6, frames=9, velocity={0,0,40}}
+assert(rm.monster_action_state_v1(3) == nil and not rm.monster_action_v1(shot))
 local monster = {id=3385, name='Lua', resource_template=57, ailments={allow_capture=false},
     controller={callback=true, initial=0, slain=1, platform={radius=55},
     observations={joints={0,1}},
@@ -20,8 +22,26 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
     local f = v.base
     assert(v.size == 436 and f.size == 104 and f.instance == 7 and not out.flags)
     assert(v.lanes[3][8] == -3 and f.target[2] == 16 and v.break_remaining[8] == -1)
-    if f.hp == 0 then out.flags = rm.CONTROL_DROP; out.drop_watch = -1; return end
+    if f.hp == 0 then
+        rm.monster_action_v1(shot)
+        out.flags = rm.CONTROL_DROP; out.drop_watch = -1; return
+    end
     local obs = rm.monster_observation_v1()
+    if f.flags == rm.MONSTER_TARGET then
+        local s = assert(rm.monster_action_state_v1(3))
+        assert(s.instance == 7 and s.remaining == 29 and s.status == rm.ACTION_ACTIVE and obs.instance == 7)
+        assert(not rm.monster_action_v1{kind=rm.ACTION_BONE,slot=255})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_MATERIAL,slot=1,flags=rm.MATERIAL_COLOR,color={1,2,1,2}})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_MATERIAL,slot=1,flags=rm.MATERIAL_NORMAL_MAP,source=256})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_MATERIAL,slot=256,flags=rm.MATERIAL_SPECULAR_MAP,source=0})
+        assert(rm.monster_action_v1(shot) and not rm.monster_action_v1(shot))
+        assert(rm.monster_action_v1{kind=rm.ACTION_CANCEL,slot=3})
+        assert(rm.monster_action_v1{kind=rm.ACTION_BONE,slot=0,scale={1,1,2}})
+        assert(rm.monster_action_v1{kind=rm.ACTION_MATERIAL,slot=0,flags=rm.MATERIAL_COLOR+rm.MATERIAL_BASE_MAP,
+                                    color={1,.5,1,1},source=5})
+        return 126
+    end
+    assert(rm.monster_action_state_v1(3) == nil)
     if f.flags == rm.MONSTER_END then
         assert(obs.size == 684 and obs.version == 1 and obs.instance == f.instance)
         assert(obs.previous_move == f.move and obs.previous_sample == 177.5 and obs.before_seek == f.sample)

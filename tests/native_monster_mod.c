@@ -25,6 +25,37 @@ static uint32_t think(const RmMonsterFrameV1 *frame) {
 static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
     if (view->version != 2 || view->size != sizeof *view || view->joint_mask != 1)
         return RM_MONSTER_DEFAULT;
+    if (view->base.move == 223) {
+        RmNativeMonsterActionV1 send = (RmNativeMonsterActionV1)SYM("rm_native_monster_action_v1");
+        RmNativeMonsterActionStateV1 get = (RmNativeMonsterActionStateV1)SYM("rm_native_monster_action_state_v1");
+        RmMonsterActionStateV1 s = {.size = sizeof s, .version = 1};
+        RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .kind = RM_ACTION_ATTACK,
+                                .data.attack = {.radius = 5, .frames = 3, .row = 7}};
+        RmHostApi copy = *host;
+        RmMonsterViewV2 other = *view;
+        if (!send || !get || !send(&copy, view, &a) || !send(host, &other, &a) ||
+            !get(host, &other, 1, &s) || !get(&copy, view, 1, &s) || !get(host, view, 16, &s)) return 0;
+        if (get(host, view, 1, &s)) return send(host, view, &a) ? 12 : 0;
+        if (s.status != RM_ACTION_ACTIVE || s.remaining != 8) return 0;
+        a.version++;
+        if (!send(host, view, &a)) return 0;
+        a.version--;
+        a.data.attack.radius = NAN;
+        if (!send(host, view, &a)) return 0;
+        a.data.attack.radius = 10;
+        if (send(host, view, &a) || !send(host, view, &a)) return 0;
+        a.slot = 1;
+        if (!send(host, view, &a)) return 0;
+        a.kind = RM_ACTION_RESHAPE;
+        if (send(host, view, &a)) return 0;
+        a.kind = RM_ACTION_CANCEL;
+        if (!send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_BONE,
+                                 .data.bone.scale = {1, 1, 1}};
+        for (a.slot = 0; a.slot < RM_ACTION_LIMIT - 2; a.slot++)
+            if (send(host, view, &a)) return 0;
+        return send(host, view, &a) ? 13 : 0;
+    }
     if (view->base.move == 222) {
         RmNativeMonsterObservationV1 read_obs = (RmNativeMonsterObservationV1)SYM("rm_native_monster_observation_v1");
         RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1};

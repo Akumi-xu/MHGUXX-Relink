@@ -72,10 +72,10 @@ struct Control {
 pub(crate) struct Exchange {
     view: View,
     control: Control,
-    // Preserve the 500-byte V2 prefix. Initialize and send the read-only
-    // suffix only when requested. The trailing local flag never leaves GU.
+    // Preserve both old exchange sizes. Only the action packet transmits
+    // the final word to indicate whether the observation was initialized.
     extra: core::mem::MaybeUninit<super::observation::Snapshot>,
-    extended: bool,
+    extended: u32,
 }
 const _: () = {
     assert!(core::mem::size_of::<View>() == 436);
@@ -84,14 +84,14 @@ const _: () = {
 };
 impl Exchange {
     pub(crate) fn wire_size(&self) -> usize {
-        if self.extended {
+        if self.extended != 0 {
             core::mem::offset_of!(Self, extended)
         } else {
             core::mem::offset_of!(Self, extra)
         }
     }
 
-    fn new(base: Frame) -> Self {
+    pub(super) fn new(base: Frame) -> Self {
         Self {
             view: View {
                 base,
@@ -101,7 +101,7 @@ impl Exchange {
             },
             control: Control::default(),
             extra: core::mem::MaybeUninit::uninit(),
-            extended: false,
+            extended: 0,
         }
     }
     fn observe(&mut self, ctx: &MonsterContext<'_>, joints: &[u8]) {
@@ -284,7 +284,7 @@ impl Controller {
                 && s.clip_last != 0
             {
                 exchange.extra.write(request.snapshot(ctx, s, node));
-                exchange.extended = true;
+                exchange.extended = 1;
             }
             s.observed = f.into();
             s.pose_entry = false;
@@ -301,7 +301,11 @@ impl Controller {
             exchange.view.signals |= HUNTER_HIT;
         }
         exchange.view.signals |= s.field.signals();
-        let next = crate::host::monster(s.owner, &mut exchange);
+        let next = if self.actions && !dead {
+            self.dispatch_actions(ctx, s, &mut exchange)
+        } else {
+            crate::host::monster(s.owner, &mut exchange)
+        };
         let c = &exchange.control;
         let v = &exchange.view;
         let anchor = |watch: Option<u8>| match watch {
