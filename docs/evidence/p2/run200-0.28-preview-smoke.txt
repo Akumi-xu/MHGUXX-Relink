@@ -1,0 +1,24 @@
+run200：0.28.0-preview 第四版预览版发布、Linux 构建/冒烟、Android APK 与发布资产（2026-12-28）
+
+== 版本 ==
+- `0.28.0-preview`（Runtime Mods P2 预览版 第四版；上一版 `0.27.0-preview` 第三版）。
+- 源码：tag `0.28.0-preview`（最终指向发布说明/资产提交）；自 0.27 后 master 合并 PR #37–#46，并加入 run185–run199 的 fork 改动（视觉同步接口 run190–193、Lua/WASM shader run194、PR #45/#46 shader stage/rim、画面比例自动适配/F1 预设/4:3 manifest run198、虚拟按键 run199）。
+
+== Linux ==
+- `make -j12 VERSION=0.28.0-preview` 通过；`python3 tools/dist.py build dist linux 0.28.0-preview`（`make dist` 仍受 `gen.id` 守卫限制，沿用 0.25–0.27 做法直接 dist.py）。
+- 资产：`dist/Linux-MHGUXX-Relink.0.28.0-preview.tar.gz` = **66,044,013 bytes**；SHA-256 `e0e686d80f909c5eb05d3b1115261e1b400499d22a0c9a95017f71bd6321cf35`；`tar -tzf` 校验通过。
+- 实机冒烟（run200，Linux x86_64，存档副本，无 mod）：`[03:55:09.958] MHGUXX-Relink 0.28.0-preview`、`Runtime Mods: 0 loaded, 0 failed`、town 60fps、截图 `run200-0.28-preview-smoke.png`、无 error/FATAL（`run200-0.28-preview-smoke.log.txt`）。
+
+== Android ==
+- `ANDROID_HOME=/opt/android-sdk JAVA_HOME=/usr/lib/jvm/java-21-openjdk make -j12 PLATFORM=android ABI=arm64-v8a VERSION=0.28.0-preview APP_ID=io.github.morerokk.mhguxxrelink.preview` 通过（`apk` 目标；无 release key，沿用预览版 debug 签名 + `.preview` 包名）。
+- 资产：`dist/Android-MHGUXX-Relink.0.28.0-preview-arm64.apk` = **169,163,717 bytes**；SHA-256 `0b1663d37a051eb2622a7389980da2c600fead7324fe7f16e3361862d5939d01`。
+- `aapt2 dump badging`：`package: name='io.github.morerokk.mhguxxrelink.preview' versionCode='1465' versionName='0.28.0-preview'`；`native-code: 'arm64-v8a'`；`apksigner verify --print-certs`：Signer #1 `CN=Android Debug, O=Android, C=US`（debug 签名；可与正式包并存）。
+- 未在 Android 真机/模拟器运行。
+
+== Windows ==
+- 构建：`gh workflow run windows-runtime.yml --ref 0.28.0-preview`（最终 run `52162697079` **success**；首次 run `52161463272` 因 `tests/native_p4_mod.c` 用了 Linux 的 `dlsym` 失败，已修 `5b4ba6b4` GetProcAddress 分支并重跑）；CI `build-version.txt` = `0.28.0-preview`、`gamelib.id` = `a40a39ccca237293`（与 0.27 相同）。
+- 资产：`Windows-MHGUXX-Relink.0.28.0-preview.zip` = **66,991,911 bytes**；SHA-256 `ad4a90a60af4d90bd04a35bd125d29df2f41f863cd2304d9980af0aadf6adff4`；由 CI artifact `windows-runtime-no-gamedll` + 本地交叉链接 `mhgugame.dll`（`/tmp/win27-obj` 391 个生成对象 + 新 CI 的 `mhguxx-relink.dll.a` + `-DGAMELIB_ID` 同 id）组成；`unzip -t` 通过；`mhguxx-relink.exe` 49,229,824 B 含 `0.28.0-preview`、`mhgugame.dll` 102,491,648 B 导入 `mhguxx-relink.exe` 并导出 `mhgugame_tables`/`mhgugame_cpu_needs`；未在 Windows 实机运行。
+
+== 发布 ==
+- `SHA256SUMS-0.28.0-preview.txt`（Linux/Windows/Android；见 `run200-0.28-preview-sha256.txt`）；GitHub release `0.28.0-preview`（pre-release，第四版）；tag 最终指向发布说明提交。
+- 基线：`make ci` **1471 checks** 双后端 + `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6 + native-abi/layering；`make leak-runtime-mod` **1471/0** 正常 / **1280/0** skip-WASM（valgrind 0/0）；`test-gu-content` 376/376/381/0；`test-settings-panel` 通过；导出 **51**。

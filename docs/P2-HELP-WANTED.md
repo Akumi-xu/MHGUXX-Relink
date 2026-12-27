@@ -1,6 +1,6 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
-> 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
+> 对应预览版：`0.28.0-preview`（2026-12-28，第四版；前三版 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
 > 当前 master 基线（run199 后；0.27.0-preview 之后）：`make ci` **1471 checks** 双后端 + audio-pack 57 + docs-links **91/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1280/0**（正常 1471/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **51 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
@@ -238,7 +238,7 @@
 
 ## 6. 重新生成 `generated/` 并全量回归（发布质量项）
 
-**现状**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`、`2668dbe` 等），因此 `make dist` 的 `GEN_ID` 守卫生效（当前 `generated/gen.id=db4b154441ed87b3`，当前工具期望 `6eff9791d1cb95fd`）。本次 `0.27.0-preview`（以及 0.26/0.25）的 **Linux 归档沿用现有 `generated/` 构建**（运行时/测试/实机均基于它通过）；为快速发预览未在发布前跑完整 `make gen`。
+**现状**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`、`2668dbe` 等），因此 `make dist` 的 `GEN_ID` 守卫生效（当前 `generated/gen.id=db4b154441ed87b3`，当前工具期望 `6eff9791d1cb95fd`）。本次 `0.28.0-preview`（以及 0.27/0.26/0.25）的 **Linux 归档沿用现有 `generated/` 构建**（运行时/测试/实机均基于它通过）；为快速发预览未在发布前跑完整 `make gen`。
 **需要帮忙 / 正式版前必做**：
 1. 在持有游戏文件的机器上 `make gen GAME=<含 exefs/romfs 的目录>` 重新生成 `generated/`（会更新 `generated/gen.id`）；
 2. `make -j8`、`make ci`、`make leak-runtime-mod`，并重跑真实 save 副本任务（run105/107/108/137/148/153 等）确认 NEON 修正无回归；

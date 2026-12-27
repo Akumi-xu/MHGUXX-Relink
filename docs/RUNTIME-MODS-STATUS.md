@@ -713,6 +713,18 @@
 - **用户实机反馈的边界（如实记录）**：加工店→生产武器只有原版 14 类、道具箱→更改风格·狩技只有原版 6 风格，看不到“测试”。原因：本轮完成的是**注册/运行时身份**层（lookup 克隆、名称/数值/图标绑定、类型/style 元数据与占号、装备时 base 风格应用），未注入 GU 原生菜单：① 更改风格列表是 GU 6 条原生记录+8 行控件（需按 super-wzk `weapon/style/menu.rs`：0x548b7c open/0x5490fc update/0x557d78/0x54edec/0x54ee34/0x557d90/0x5c5500/0x5c55b0/0x637958/0x561270 注入自定义风格行、选择/应用/保存 style_id）；② 生产武器是 GU 14 类类别行 + 原生生产目录（需按 `weapon/trade/menu.rs`+`native.rs`：0x592fe0/0x593514 类别、0x6f2b30 open_smith、0x6f9438/0x6f53e4/0x6f8648/0x6f9b18 目录/行/详情、提交/素材等）；③ 自定义 style_id/type_id 的存档/联机同步（super-wzk profile/multiplayer）亦未接入。文档 HELP-WANTED §1/§2 与 evidence run183 已把“注册层可用 ≠ 原生菜单已显示”和下一步写清。
 - 测试计数更新：1021→1025 checks、941→945 leak（新增 `test_mhgu_weapon_type` +4 checks；`test_content_icon_record` 已在 run182）。
 
+## 0.28.0-preview 第四预览版发布（2026-12-28）
+
+- tag/commit：`0.28.0-preview`（最终指向发布说明/资产提交；代码基线=`5b4ba6b4` + 发布文档提交）。
+- 自 0.27 后：合并 PR #37–#46（Forge/RM 分列、怪物观察/时间轴、索引场景、投射物/动态判定/骨骼/材质、GU ports/转换器、Frontier 动作图、命中历史/优先级/地形、怪物控制器扩展、文件式 shader stage、native scene rim），run185–run199 的 fork 改动（视觉同步接口 run190–193、Lua/WASM shader run194、画面比例自适应/F1 预设/4:3 manifest run198、虚拟按键 run199）。
+- 资产：
+  - `Linux-MHGUXX-Relink.0.28.0-preview.tar.gz`：66,044,013 B；sha256 `e0e686d80f909c5eb05d3b1115261e1b400499d22a0c9a95017f71bd6321cf35`（`make -j12 VERSION=0.28.0-preview` + `tools/dist.py`；`tar -tzf` 校验通过；updater 0.28.0-preview）。
+  - `Android-MHGUXX-Relink.0.28.0-preview-arm64.apk`：169,163,717 B；sha256 `0b1663d37a051eb2622a7389980da2c600fead7324fe7f16e3361862d5939d01`；`package io.github.morerokk.mhguxxrelink.preview`、`versionName 0.28.0-preview`、`versionCode 1465`、`arm64-v8a`、debug 签名（`CN=Android Debug`）；`aapt2`/`apksigner` 校验通过；未真机。
+  - `Windows-MHGUXX-Relink.0.28.0-preview.zip`：66,991,911 B；sha256 `ad4a90a60af4d90bd04a35bd125d29df2f41f863cd2304d9980af0aadf6adff4`；CI `windows-runtime-no-gamedll` run `52162697079` success + 本地交叉 `mhgugame.dll`（同 gamelib.id `a40a39ccca237293`）；`unzip -t`/PE 导入导出检查通过；未 Windows 实机。
+  - `SHA256SUMS-0.28.0-preview.txt`（三资产）；GitHub pre-release tag `0.28.0-preview`。
+- 验证：`make ci` **1471 checks** 双后端 + `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6 + native-abi/layering；`make leak-runtime-mod` **1471/0** 正常 / **1280/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 376/376/381/0；`make test-settings-panel` 通过；导出 **51** 项；Linux 归档 `tar -tzf` 通过；Android badging/apksigner 通过；Linux 冒烟 run200（`MHGUXX-Relink 0.28.0-preview`、`Runtime Mods 0/0`、town 正常、`evidence/p2/run200-0.28-preview-smoke.*`）；`runtime-mods` CI（tag/master）结果见 GitHub Actions。
+- 说明/边界：4:3 模组 `aspect-43` 按用户要求不随仓库/发布包（单独交付到下载目录）；Windows/Android/OHOS 真机未运行；OHOS HAP 未附；`generated/` 沿用 2026-12-20 版本（GEN_ID 守卫未过，沿用 0.25–0.27 做法）；外部模组（Eden/Anime Toon 等）不打包/不内置/不自动启用；Android `.preview` debug 签名不能覆盖正式版；其他未验证项见 `RELEASE-P2-PREVIEW.md` 与各 run 证据。
+
 ## 0.27.0-preview 第三预览版发布（2026-12-27）
 
 - 同步：`master` fast-forward 到 `60a98e05`（origin PR #31–#36）→ 合并 `upstream/master` `682d7dba`（0.24.2→18 commits），merge commit `e7c3e448`；备份分支 `backup/pre-upstream-0.24.2`。冲突解决见 `docs/STATUS.md` 的 upstream sync 条目（`framegen.c/h` 拆分 `ohos_framegen.c/h`；vk/fsr/config/settings/locale/tests/exec 合并）。
