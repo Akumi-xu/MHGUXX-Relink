@@ -10,7 +10,7 @@
 | --- | --- |
 | [README.md](../README.md)（及 `README.en/zh-CN/...`） | 项目介绍、平台支持、构建/安装、鸿蒙/HarmonyOS、**Runtime Mods（RM API）总览** |
 | [FAQ.md](../FAQ.md)（多语言 `FAQ.*.md`） | 常见问题（含鸿蒙手机/PC、模组、存档等） |
-| [RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md) | **0.26.0-preview 预览版发布说明（第二版）**：相对 0.25 新增/验证/发布资产/升级注意/已知边界（0.25 为上一版） |
+| [RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md) | **0.27.0-preview 预览版发布说明（第三版）**：上游 0.24.2→682d7dba 同步/PR #31–#36/run182–183/内置原生注册 §5.3.8/验证/发布资产/升级注意/已知边界（0.26、0.25 为前两版） |
 | [P2-HELP-WANTED.md](P2-HELP-WANTED.md) | **预览版待补全的困境 / 欢迎 PR 帮忙**：原生 UI、风格/狩技引擎、内容表、音频、平台打包、generated 重生成、PR 约定 |
 | [STATUS.md](STATUS.md) | 上游移植状态与工作笔记（引擎/图形/系统服务/已知问题；随上游同步） |
 | [PORT-OHOS-MIGRATION.md](PORT-OHOS-MIGRATION.md) | OHOS（HarmonyOS 手机 arm64 与 PC x86_64/2in1）构建/签名/安装/验证 |
@@ -63,11 +63,11 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 `RUNTIME-MOD-API.md` 研究草案、`RUNTIME-MODS-VS-FORGE.md`、`RUNTIME-MODS-REPLAY-SOURCE-NOTES.md`、旧验证记录等。
 归档文件保留历史内容与当时数字，不再维护。
 
-## 6. 当前快照（2026-12-26，详见 `RUNTIME-MODS-STATUS.md`）
+## 6. 当前快照（2026-12-27，详见 `RUNTIME-MODS-STATUS.md`）
 
-- **接入前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-docs-links`（81 文件 0 断链）+ SDK/rmod_check + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1025 checks**）+ audio-pack **57 checks**；`make leak-runtime-mod` **945/0**；`tools/check_host_symbols.py`
-  **34 项导出**（含 PR #22 `rm_native_query_interface`/`rm_native_guest_arena_stats`、PR #23 `rm_native_scene_submit_v1`、PR #24 `rm_native_scene_atlas_v1`）；`rmod_check` 0/0；docs-links **81/0**。
+- **当前 master 测试/CI（0.27.0-preview）**：`make ci` = native-abi v17 + `test-layering` + `test-docs-links`（**89 文件 0 断链**）+ SDK/rmod_check + `hit-settle-csv` 7 + audio-pack **57 checks** + `test-runtime-mod` 双后端
+  （LuaJIT + Lua54，**1291 checks**）；`make leak-runtime-mod` **1136/0**（valgrind 0 errors/0 leaks）；`tools/check_host_symbols.py` **41 项导出**
+  （含内置 GU 内容注册/怪物/PCM、`rm_native_shared_key_v1`/`rm_native_catalog_v1`、`rm_native_query_interface`/`rm_native_guest_arena_stats`、场景/图集等）；`rmod_check` 0/0；`make test-gu-content` 通过；`make test-settings-panel` 通过；docs-links **89/0**。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；
   LuaJIT、Lua 5.4、WASM（WAMR Fast-JIT/AOT/interp）与 native（v17）能力对齐；脚本/注入输入并入 RM input snapshot（run148）。
 - **注册层 `mhgu.*`**：声明式 `weapon/style/setting/hud/audio/item/equipment/trait/effect/monster/quest/map/recipe` + `finalize`；
@@ -82,6 +82,7 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
   校验 + 重建 ARC 的 ROMFS overlay 游戏内冒烟 run151；**run152 `rm.romfs_read` 读回**证明覆盖层提供 `--encode-wav` 重建 ARC（275,504 B/原版 275,777 B）；
   **run171/172 BGM 覆盖播放验证**：`MHGU_AUDIO_WAV` 捕获 Bherna 混音，基线 corr 0.999/0.969 → 替换 BGM 后 0.986/0.677
   （频段/RMS 变化）→ 游戏音频确实播放 mod romfs 的 BGM）。
+- **0.27.0-preview 第三版预览版（2026-12-27）**：同步上游 MHGURecomp 0.24.2→`682d7dba`（`[Upscaler] FrameGeneration` Light/FSR 3.1 帧生成 + Alt+Tab 修复、`[Application] ForgeMenuScale` 50–300%、Forge overlay 长时消失修复、双屏 960x540/FSR Performance 1080p、地图缩放 #616、>8192 管线 #617、Village quests in Hub #573/#611、AllowLiveJoin、恶意评论工作流）；合入 PR #31（Mods/Runtime Mods 拖拽排序）、#32/#36（怪物运行时控制器/动作图、时间轴/关节/听者观察）、#33（OHOS XEngine 预设/AI 超分/手柄/云存档/SDL 收编；OHOS HAP 未附）、#34（Lua/WASM/Native 统一怪物回调与内容服务、PCM 语音混音、内置 GU 注册 §5.3.8、旧 SDK 共存）、#35（Android 本地宿主导出解析、按 mod 注册诊断）；内置原生内容注册支持独立武器类别/风格/招式/狩技/工房质变/战灰/刀光/怪物/任务/地图等（§5.3.8，41 项导出，`runtime/gu` ARM32 Rust 镜像）；保留 fork OHOS GA 超帧探针为 `ohos_framegen.c/h`；run182/run183 修复与 `weapon_type` 层保留；`make ci` **1291 checks** 双后端 + audio 57 + docs 89/0 + hit-settle-csv 7；leak **1136/0**；Linux 归档/Windows 包/Android APK 见 release（`RELEASE-P2-PREVIEW.md`）。
 - **run183 注册机制完善：武器类型层 + 测试/测试/测试（2026-12-26）**：`mhgu.weapon_type`（`type_id` 16..65535 经宿主 `content_claim("weapon_type")` 全局占号；载体 kind/base/icon/icon_slot/model/默认 style/stats 由类型拥有；`mhgu.weapon{type=...}` 继承）、同类型多武器共享一个私有图标 descriptor（`icon_install` 按 icon path 合并 ids）、风格 `kinds` 可按类型 ID 绑定（`style_allows`）；WASM `content_c.h` 对等 `RmWeaponType`/`rm_content_register_weapon_type`/`rm_content_register_weapon_under_type`；`scripts/real/mods/register-test` 注册风格/类型/武器全叫 **测试**（载体 ls/base 0x67/icon_slot 220/piece 0x7f71），实机加载 `weapon_type type_id=16`、`cloned 0x7f71`、`style 测试 activated base 0→5`；无头 `test_mhgu_weapon_type` **1025 checks / leak 945/0**；**边界**：原生菜单（加工店 14 类/更改风格 6 风格）尚未注入，见 HELP-WANTED §1/§2 的下一步（风格菜单 + 工坊目录/配方）。
 - **run182 图标详情/替换弹窗修复（用户实测反馈）**：`0x77f468` 装备详情 hook 改为按 record 装备 id 绑定（防具/原版候选不再被自定义图标覆盖）；支持替换弹窗候选的**栈上临时记录**（`0xefffxxxx`，修正 `icon_record_id` 地址范围）；真实日志 `detail_panel#4` 原版候选 id=0x6f 不绑、`#14/15` 自定义候选 id=0x7f31 绑、防具 0x42a 不绑，用户确认修好；新增无头回归 `test_content_icon_record`（堆/栈/零/非法），**1021 checks / leak 941/0**；证据 `evidence/p2/run182-ui-icon-detail-replace-fix.txt`、`run182-bug-*.png`；P2-HELP §1/§2 补独立武器类型/WASM 说明。
 - **PR #24 合并（场景图集）**：`rm_native_scene_atlas_v1`（每 mod 不可变 RGBA8 图集，单边≤2048、最多 16 张/16,777,216 像素；`RM_SCENE_TEXTURED_V1` 只采样自己的图集，径向互斥；上传走独立命令缓冲，present/重启安全释放）；导出 **34 项**；headless `test_native_scene` 扩到 **1017 checks / leak 937/0**；本地 Linux 1280x720 1x quest 404 实机 `Runtime Mod scene atlas: 1x1` + `6 vertices in 2 batches`、`scene accepted`（`evidence/p2/run179-pr24-scene-atlas-linux.png`）；作者 Windows 1x/4x MSAA 1280x908 图集验证为外部验证。

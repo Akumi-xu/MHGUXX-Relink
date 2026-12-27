@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
-> 对应预览版：`0.26.0-preview`（2026-12-25，第二版；上一版 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 接入前 master 基线（0.26.0-preview）：`make ci` **1025 checks** 双后端 + audio-pack 57 + docs-links **81/0** + rmod_check 0/0 + test-layering；`make leak-runtime-mod` **945/0**（0.25.0-preview 时为 749/669；0.26 新增统一面板/依赖/清单、全平台 drop-in、Forge 按钮、PR #22–#24、分层 Phase 2）。
+> 对应预览版：`0.27.0-preview`（2026-12-27，第三版；前两版 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
+> 当前 master 基线（0.27.0-preview）：`make ci` **1291 checks** 双后端 + audio-pack 57 + docs-links **89/0** + hit-settle-csv 7 + rmod_check 0/0 + test-layering + native-abi v17；`make leak-runtime-mod` **1136/0**；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **41 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 0. 怎么帮忙（PR 约定）
@@ -31,6 +31,8 @@
 - 风格列表：按 super-wzk `weapon/style/menu.rs`（0x548b7c open、0x5490fc update、光标/列表控件 0x557d78/0x54edec/0x54ee34/0x557d90/0x5c5500/0x5c55b0/0x637958/0x561270）把自定义风格行加入 6 原生行后、处理选择/应用/保存 style_id/狩技页；
 - 工坊：按 `weapon/trade/menu.rs`+`native.rs` 核对类别行（0x592fe0/0x593514）、生产目录/行/详情（0x6f2b30/0x6f9438/0x6f53e4/0x6f8648/0x6f9b18）与素材/金额/提交；
 - 自定义类型/风格 ID 的存档/联机同步（super-wzk `profile`/`multiplayer`）。
+
+**0.27 新增：内置原生内容注册（§5.3.8）已提供**：Lua/Native/WASM 可通过 Relink 内置 GU 注册后端注册独立武器类别、风格/招式/狩技、工房质变/战灰、道具/防具/怪物/任务/地图等（`RUNTIME-MODS-API.md` §5.3.8、`runtime/gu/README.md`、`RUNTIME-MODS-MONSTERS.md`）；旧“克隆底装”路径仍不会出现在原生工坊/风格菜单。**仍缺真实游戏逐屏验证**与资源/作者内容；`test-gu-replay` 需外部 Unicorn/上游夹具/`main.elf`，本机未跑。
 
 **剩余卡点**：
 - 道具箱 **“取出道具” → 10x10 储物格**（`GAME-ACTIONS.md` 记录 item box grid `0x9169dc`、翻页 `0x85f8c4`/`0x85f914`）尚未进入/截图；
@@ -79,7 +81,7 @@
 
 ## 6. 重新生成 `generated/` 并全量回归（发布质量项）
 
-**现状**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`、`2668dbe` 等），因此 `make dist` 的 `GEN_ID` 守卫生效（当前 `generated/gen.id=db4b154441ed87b3`，当前工具期望 `6eff9791d1cb95fd`）。本次 `0.26.0-preview`（以及 0.25.0-preview）的 **Linux 归档沿用现有 `generated/` 构建**（运行时/测试/实机均基于它通过）；为快速发预览未在发布前跑完整 `make gen`。
+**现状**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`、`2668dbe` 等），因此 `make dist` 的 `GEN_ID` 守卫生效（当前 `generated/gen.id=db4b154441ed87b3`，当前工具期望 `6eff9791d1cb95fd`）。本次 `0.27.0-preview`（以及 0.26/0.25）的 **Linux 归档沿用现有 `generated/` 构建**（运行时/测试/实机均基于它通过）；为快速发预览未在发布前跑完整 `make gen`。
 **需要帮忙 / 正式版前必做**：
 1. 在持有游戏文件的机器上 `make gen GAME=<含 exefs/romfs 的目录>` 重新生成 `generated/`（会更新 `generated/gen.id`）；
 2. `make -j8`、`make ci`、`make leak-runtime-mod`，并重跑真实 save 副本任务（run105/107/108/137/148/153 等）确认 NEON 修正无回归；
