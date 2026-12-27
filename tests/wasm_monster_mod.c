@@ -17,6 +17,10 @@ static RmMonsterActionV1 shot = {.size = sizeof shot, .version = 1, .kind = RM_A
 static RmMonsterActionV1 cancel = {.size = sizeof cancel, .version = 1, .kind = RM_ACTION_CANCEL, .slot = 3};
 static RmMonsterActionV1 bone = {.size = sizeof bone, .version = 1, .kind = RM_ACTION_BONE,
                                  .data.bone.scale = {1, 1, 2}};
+static RmMonsterActionV1 zone = {.size = sizeof zone, .version = 1, .kind = RM_ACTION_HIT_ZONE,
+                                 .data.part.value = 7};
+static RmMonsterActionV1 hp = {.size = sizeof hp, .version = 1, .kind = RM_ACTION_BREAK_HP,
+                               .data.part.value = 32767};
 static RmMonsterActionV1 mat = {.size = sizeof mat, .version = 1, .kind = RM_ACTION_MATERIAL,
                                 .data.material = {.flags = RM_MATERIAL_COLOR | RM_MATERIAL_BASE_MAP,
                                                   .color = {1, .5f, 1, 1}, .source = 5}};
@@ -92,6 +96,13 @@ uint32_t think(RmMonsterExchangeV2 *x) {
         REQUIRE(!rm_monster_observation_v1(&obs) && obs.instance == 7);
         REQUIRE(!rm_monster_action_v1(&shot) && rm_monster_action_v1(&shot) == -1);
         REQUIRE(!rm_monster_action_v1(&cancel) && !rm_monster_action_v1(&bone) && !rm_monster_action_v1(&mat));
+        REQUIRE(!rm_monster_action_v1(&zone) && rm_monster_action_v1(&zone) == -1);
+        REQUIRE(!rm_monster_action_v1(&hp));
+        hp.kind = RM_ACTION_TRAP_BONUS;
+        hp.data.part.value = 300;
+        REQUIRE(!rm_monster_action_v1(&hp));
+        hp.kind = RM_ACTION_BREAK_HP;
+        hp.data.part.value = 32767;
         return 126;
     }
     REQUIRE(rm_monster_action_state_v1(3, &state) == -1);
