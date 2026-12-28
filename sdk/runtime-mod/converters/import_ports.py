@@ -11,11 +11,11 @@ import tempfile
 import zlib
 
 from tools.dalamadur import prepare_quests
-from tools.frontier_effects import build_effects
-from tools.frontier_media import unpack_media
+from tools.frontier_effects import MOD, MRL, TEX, build_effects, check_material, effect_tables, geometry_rows
+from tools.frontier_media import media_rows, unpack_media
 from tools.frontier_monsters import build_monsters
-from tools.frontier_timing import STATE_COUNTS, WEAPONS, equipment, part_clocks
-from tools.frontier_quest import OBJECTIVES, ArenaQuest, Payout, build_arena_quests, has_parameters, members, read_archive, reward_table
+from tools.frontier_timing import STATE_COUNTS, WEAPONS, equipment, part_clocks, table_clocks
+from tools.frontier_quest import OBJECTIVES, ArenaQuest, Payout, build_arena_quests, emit, has_parameters, members, read_archive, reward_table
 from tools.mh4u_data import build_assets, read_data
 from tools.port_textures import convert_art, icon_sheet
 from tools.monster_port import actors, reward_manifest
@@ -86,6 +86,16 @@ def tool(folder, name):
     return exe
 
 
+def motion_slots(path, lmt):
+    magic, version, count = struct.unpack_from("<4sHH", lmt)
+    if (magic, version) != (b"LMT\0", 67) or not 0 < count <= 256:
+        raise ValueError(f"invalid hunter motion list: {path}")
+    slots = struct.unpack_from(f"<{count}I", lmt, 8)
+    if not any(slots) or any(off and not 8 + 4*count <= off <= len(lmt) - 64 for off in slots):
+        raise ValueError(f"invalid hunter motion slots: {path}")
+    return slots
+
+
 def hunter_motions(exe, dat, name, files):
     weapon_frames = None
     args = [exe, dat, name]
@@ -107,14 +117,9 @@ def hunter_motions(exe, dat, name, files):
             raise ValueError(f"unexpected hunter motion: {path}")
         expected.remove(path)
         lmt = unpack()
-        magic, version, count = struct.unpack_from("<4sHH", lmt)
-        if (magic, version) != (b"LMT\0", 67) or not 0 < count <= 256:
-            raise ValueError(f"invalid hunter motion list: {path}")
-        slots = struct.unpack_from(f"<{count}I", lmt, 8)
-        if name == "long-sword-extreme" and path.endswith("\\4") and (count != 189 or not slots[51]):
+        slots = motion_slots(path, lmt)
+        if name == "long-sword-extreme" and path.endswith("\\4") and (len(slots) != 189 or not slots[51]):
             raise ValueError("missing long sword instant slash")
-        if not any(slots) or any(off and not 8 + 4*count <= off <= len(lmt) - 64 for off in slots):
-            raise ValueError(f"invalid hunter motion slots: {path}")
         clips.extend(equipment(lmt, slots, path.rsplit("\\", 1)[-1]))
     if expected:
         raise ValueError(f"missing hunter motions: {sorted(expected)}")
@@ -379,6 +384,76 @@ def convert_input(path, runtime):
     return data
 
 
+def import_magnet_spike(folder, dest, weapon, info):
+    """Stage the two mhfz-weapon-port outputs directly, without the Forge packaging step."""
+    bank = info['motion_bank']
+    program = convert_input(folder/'magnet_spike.fmsa', True)
+    table_clocks(program, bank, program=True)
+    params = 4 + 83*2 + 165  # MSPR parameters and per-state form, after the MSCT costs
+    if not program.startswith(b'MSPR', -params) or not program.startswith(b'MSCT', -params-4-165):
+        raise ValueError('missing Magnet Spike action parameters')
+    sound = convert_input(folder/'frontier_ms_sound.flse', True)
+    end = 2000
+    for offset, count in struct.iter_unpack('<HH', sound[:2000]):
+        if offset != end:
+            raise ValueError('invalid Magnet Spike sound directory')
+        end += 12*count
+    if end != len(sound) or any(not 1 <= ch <= 4 for ch in sound[2003::12]):
+        raise ValueError('invalid Magnet Spike sound events')
+    fx = {f: convert_input(folder/'effects'/f, True) for f in ('routes.bin', 'motion_fx.bin', 'selectors.bin')}
+    routes, layers, _ = effect_tables(bank, fx)
+    if len(routes) < 47 or layers > 65535:
+        raise ValueError('invalid Magnet Spike route count')
+    icon = read_archive(folder/'icon.tex', 1)
+    if len(icon) != 24+64*64*4 or struct.unpack_from('<4s5I', icon) != (
+            b'TEX\0', 0x200080a0, 64<<19 | 64<<6 | 1, 0x10701, 64*64*4, 0):
+        raise ValueError('expected a 64x64 Magnet Spike icon')
+
+    raw = read_archive(folder/'magnet_spike.arc', 128)
+    motions = {rf'player\mot\frontier_ms\{g}': 128+n for g, n in ((0,85), (2,25), (4,100))}
+    motions.update({rf'weapon\frontier\magnet_spike\mot\{g}': n for g, n in ((0,85), (1,70), (2,25), (4,100))})
+    shapes = {rf'player\hit\frontier_ms\melee_{i}' for i in range(1,9)}
+    shapes.update((r'player\hit\frontier_ms\shock', r'player\hit\frontier_ms\bind_finisher'))
+    models = {row['model'] for row in weapon['equipments']}
+    textures, materials, seen = set(), set(), set()
+    media, effects = [], []
+    total = 0
+    for entry in members(raw):
+        path, kind, flags, _, unpack = entry
+        total += flags & 0x1fffffff
+        if total > 256*1024**2 or (path, kind) in seen:
+            raise ValueError(f'oversized or duplicate Magnet Spike resource: {path}')
+        seen.add((path, kind))
+        if path.startswith(('sound\\', 'GUI\\')):
+            media.append(entry)
+        elif path.startswith('effect\\'):
+            effects.append(entry)
+        elif kind == 0x76820d81 and path in motions:
+            if len(motion_slots(path, unpack())) != motions.pop(path):
+                raise ValueError(f'wrong motion bank size: {path}')
+        elif kind == 0x5653c1b0 and path in shapes and unpack().startswith(b'HTS\0'):
+            shapes.remove(path)
+        elif kind == TEX and any(path.startswith(m+'_') for m in models) and unpack().startswith(b'TEX\0'):
+            textures.add(path)
+        elif kind == MRL and path in models:
+            check_material(unpack(), textures)
+            materials.add(path)
+        elif kind == MOD and path in materials and unpack().startswith(b'MOD\0'):
+            models.remove(path)
+        else:
+            raise ValueError(f'unexpected Magnet Spike resource: {path}')
+    if models or motions or shapes:
+        raise ValueError(f'incomplete Magnet Spike archive: {sorted(models | motions.keys() | shapes)}')
+    media_rows(media, info)
+    geometry_rows(effects, bank, layers)
+    emit(dest, 'arc/frontier/magnet_spike.arc', raw)
+    emit(dest, info['icon_path'].replace('\\', '/') + '.tex', icon)
+    tables = {'magnet_spike.fmsa': program, 'frontier_ms_sound.flse': sound,
+              **{'frontier_ms_'+name: data for name, data in fx.items()}}
+    for file in info['romfs']:
+        emit(dest, 'relink/magnet-spike/'+file, tables[file])
+
+
 def write_mod(base, name, batch, dependency):
     base.mkdir(exist_ok=True, parents=True)
     (base / "content.json").write_bytes(encode(batch))
@@ -391,7 +466,7 @@ def write_mod(base, name, batch, dependency):
 
 def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_quests=None, gu_native=None,
            mh4u_dat=None, frontier_dat=None, mh4u_tools=None, frontier_motions=None, frontier_media=None,
-           frontier_effects=None, frontier_monsters=None):
+           frontier_effects=None, frontier_monsters=None, magnet_spike_assets=None):
     if not names and not table_dir or table_dir and names:
         raise ValueError("select ports or --tables, not both")
     if names == ["all"]:
@@ -400,6 +475,10 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
         raise ValueError("unknown or duplicate port; see --list")
     if output.exists() or output.is_symlink():
         raise ValueError(f"output already exists: {output}")
+    if magnet_spike_assets is not None:
+        if names != ['magnet-spike'] or plugins or data_only or frontier_dat:
+            raise ValueError('--magnet-spike-assets requires only magnet-spike, without --plugins, --frontier-dat or --data-only')
+        magnet_spike_assets = directory(magnet_spike_assets)
     if mh4u_tools:
         if (data_only or plugins or not mh4u_dat or not gu_native or gu_native.name != "nativeNX"
                 or not names or set(names) - {"mh4u-maps", "em090-dalamadur"}):
@@ -485,7 +564,10 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
                     build_assets(exe, mh4u_dat, gu_native, PLUGINS / name, plugins / name, dest, files)
                 if "build" in info:
                     features.append(name)
-                for file in info.get("build", info.get("romfs", [])):
+                if magnet_spike_assets:
+                    import_magnet_spike(magnet_spike_assets, dest, batch['weapons'][0], info)
+                inputs = () if magnet_spike_assets else info.get("build", info.get("romfs", []))
+                for file in inputs:
                     rel = Path(name) / "target/assets" / file
                     if plugins is None:
                         missing.append(str(rel))
@@ -513,6 +595,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ports", nargs="*", help="port names or all")
     parser.add_argument("--plugins", type=Path, help="trusted local mhgu-mods/plugins with target/assets")
+    parser.add_argument("--magnet-spike-assets", type=Path, help="trusted local magnet-spike-battle output with icon.tex")
     parser.add_argument("--gu-native", type=Path, help="local GU 1.4.0 nativeNX templates for quests or weapon FX")
     parser.add_argument("--mh4u-quests", type=Path, help="MH4G/MH4U quest01.arc for the three Dalamadur missions")
     parser.add_argument("--mh4u-dat", type=Path, help="extracted MH4U/MH4G RomFS or plain MH4G CCI: quests and icons")
@@ -536,14 +619,14 @@ def main():
     try:
         features = export(args.ports, args.out, args.plugins, args.data_only, args.tables, args.mh4u_quests,
                           args.gu_native, args.mh4u_dat, args.frontier_dat, args.mh4u_tools, args.frontier_motions,
-                          args.frontier_media, args.frontier_effects, args.frontier_monsters)
+                          args.frontier_media, args.frontier_effects, args.frontier_monsters, args.magnet_spike_assets)
     except (KeyError, OSError, TypeError, ValueError, AttributeError, IndexError, StopIteration,
             struct.error, zlib.error, subprocess.CalledProcessError) as e:
         parser.error(str(e))
     if features:
         print(f'RELINK_GU_ASSETS={(args.out.resolve() / "plugins").as_posix()}')
         print('GU_CARGO_FLAGS="--features ' + ','.join(features) + '"')
-    if not args.data_only and not args.mh4u_tools:
+    if not args.data_only and not args.mh4u_tools and not args.magnet_spike_assets:
         print("Provide matching local RomFS resources separately; do not load duplicate NRO or table rows.")
 
 

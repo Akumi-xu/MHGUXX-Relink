@@ -82,6 +82,10 @@ int rm_host_ui_font_load_file(RmMod *mod, const char *asset_path, float size_px)
 int rm_host_ui_font_load_mem(RmMod *mod, const void *data, uint32_t len, float size_px);
 int rm_host_ui_font_load_builtin(RmMod *mod, const char *name, float size_px);
 int rm_host_ui_font_use(RmMod *mod, int handle);
+// A null frame probes for subscribers; otherwise returns at most one command bit.
+uint32_t rm_magnet_spike_frame(const RmMagnetSpikeV1 *frame);
+int rm_host_magnet_spike(const RmMod *mod, RmMagnetSpikeV1 *out);
+int rm_host_magnet_command(const RmMod *mod, uint32_t command);
 uint32_t rm_monster_batch_owner(void);
 typedef struct {
     RmMonsterActionStateV1 slots[RM_ACTION_SLOTS];

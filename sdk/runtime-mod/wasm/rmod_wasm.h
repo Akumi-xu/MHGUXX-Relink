@@ -6,7 +6,7 @@
 //                                     5 = game.monster.apply, 6 = game.monster.aggro, 7 = game.reaction.rank,
 //                                     8 = game.net.action, 9 = game.equip.lookup, 10 = game.hit.damage,
 //                                     11 = game.equip.icon_rect, 12 = game.equip.icon_set,
-//                                     13 = game.hit.settle)
+//                                     13 = game.hit.settle, 14 = game.model.draw, 15 = game.magnet_spike)
 // Strings are (ptr, len) pairs into the module's linear memory (read-only, copied by the host).
 #ifndef RMOD_WASM_H
 #define RMOD_WASM_H
@@ -224,6 +224,10 @@ RM_IMPORT("rm_hit_context") extern int rm_hit_context(int call_id, unsigned int 
 // Returns 0 on success (inspect flags for individual fields), -1 on error.
 struct RmHitDetailV1;
 RM_IMPORT("rm_hit_detail_v1") extern int rm_hit_detail_v1(int call_id, struct RmHitDetailV1 *out);
+// Event 15 only; include mod_native_gameplay.h, set size and version=1.
+struct RmMagnetSpikeV1;
+RM_IMPORT("rm_magnet_spike_v1") extern int rm_magnet_spike_v1(struct RmMagnetSpikeV1 *out);
+RM_IMPORT("rm_magnet_spike_command_v1") extern int rm_magnet_spike_command_v1(unsigned int command);
 RM_IMPORT("rm_guest_call_fp") extern int rm_guest_call_fp(int addr, const unsigned int *ints, int nints,
                                                            const float *floats, int nfloats,
                                                            const double *doubles, int ndoubles,

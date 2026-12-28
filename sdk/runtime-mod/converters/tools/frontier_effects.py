@@ -12,24 +12,34 @@ from .frontier_timing import resolve_clocks, table_clocks, triggers
 TEX, MRL, MOD, EFL, PEL = 0x241F5DEB, 0x2749C8A8, 0x58A15856, 0x6D5AE854, 0x5A525C16
 
 
+def check_material(data, textures):
+    if not data.startswith(b'MRL\0\x22\0\0\0'):
+        raise ValueError('invalid Frontier material')
+    count, _, start = struct.unpack_from('<3I', data, 12)
+    if not count or start+76*count > len(data):
+        raise ValueError('invalid Frontier material directory')
+    for i in range(start, start+76*count, 76):
+        if data[i+12:i+76].split(b'\0',1)[0].decode('ascii') not in textures:
+            raise ValueError('missing Frontier texture')
+
+
 def geometry(raw, bank, layers):
+    return geometry_rows(members(raw), bank, layers)
+
+
+def geometry_rows(rows, bank, layers):
     # Verify dependencies in GU load order, including each PEL -> EFL -> MOD -> MRL -> TEX edge.
     prefix = rf'effect\{bank}' + '\\'
     textures, materials, meshes = set(), set(), set()
     effects, done = 0, False
-    for name, kind, _, _, unpack in members(raw):
+    for name, kind, _, _, unpack in rows:
         data = unpack()
         if done or not name.startswith(prefix) or not name[len(prefix):].replace('_','').isalnum():
             raise ValueError(f'unexpected FX path: {name}')
         if kind == TEX and data.startswith(b'TEX\0') and name not in textures:
             textures.add(name)
-        elif kind == MRL and data.startswith(b'MRL\0\x22\0\0\0') and name not in materials:
-            count, _, start = struct.unpack_from('<3I', data, 12)
-            if not count or start+76*count > len(data):
-                raise ValueError('invalid FX material directory')
-            for i in range(start, start+76*count, 76):
-                if data[i+12:i+76].split(b'\0',1)[0].decode('ascii') not in textures:
-                    raise ValueError('missing FX texture')
+        elif kind == MRL and name not in materials:
+            check_material(data, textures)
             materials.add(name)
         elif kind == MOD and data.startswith(b'MOD\0') and name in materials and name not in meshes:
             meshes.add(name)
@@ -61,6 +71,34 @@ def geometry(raw, bank, layers):
     return dict(layers=layers, meshes=len(meshes), textures=len(textures))
 
 
+def effect_tables(bank, parts):
+    routes = list(struct.iter_unpack('<HH', parts['routes.bin']))
+    layers = 0
+    for start, size in routes:
+        if start != layers or not size:
+            raise ValueError('invalid FX layer range')
+        layers += size
+    selectors = {}
+    if 'selectors.bin' in parts:
+        fmt = '<HHH' if bank == 'frontier_ms' else '<HH'
+        for i, (b, key, *index) in enumerate(struct.iter_unpack(fmt, parts['selectors.bin'])):
+            route = index[0] if index else i
+            if (b, key) in selectors or route >= len(routes):
+                raise ValueError('invalid FX selector')
+            selectors[b, key] = route
+    if 'motion_fx.bin' in parts:
+        previous = 0
+        for clip, frame, kind, b, key, *_ in struct.iter_unpack('<5H2B3h', parts['motion_fx.bin']):
+            if (not 1000 <= clip < 1500 or clip < previous or kind > 7
+                    or bank == 'frontier_tf' and kind in (2,3,4,6) and key >= len(routes)
+                    or bank == 'frontier_ms' and kind != 1 and ((b,key) not in selectors or kind == 5 and (b+1,key) not in selectors)):
+                raise ValueError('invalid Frontier motion FX')
+            previous = clip
+        if not previous:
+            raise ValueError('empty Frontier motion FX')
+    return routes, layers, selectors
+
+
 def build_effects(exe, dat, gu, bank, files, clips, staging, program=None, weapon_frames=None):
     table = dat / 'mhfdat.bin'
     full = has_parameters(dat)
@@ -81,12 +119,7 @@ def build_effects(exe, dat, gu, bank, files, clips, staging, program=None, weapo
         if full:
             names.append('motion_fx.bin')
         parts = {name: read_archive(path / name) for name in names}
-        routes = list(struct.iter_unpack('<HH', parts['routes.bin']))
-        layers = 0
-        for start, size in routes:
-            if start != layers or not size:
-                raise ValueError('invalid FX layer range')
-            layers += size
+        routes, layers, selectors = effect_tables(bank, parts)
         summary = geometry(parts['geometry.arc'], bank, layers)
         bindings = parts['bindings.tsv'].splitlines()
         if (len(bindings) < 2 or bindings[0] != b'mesh\tmaterial\ttexture_slot\tatlas'
@@ -102,26 +135,8 @@ def build_effects(exe, dat, gu, bank, files, clips, staging, program=None, weapo
                 spans = struct.unpack('<f', parts['trail_span.bin'])
             if not all(0 < x < math.inf for x in spans):
                 raise ValueError('invalid blade span')
-        selectors = {}
-        if 'selectors.bin' in parts:
-            fmt = '<HHH' if bank == 'frontier_ms' else '<HH'
-            for i, (b, key, *index) in enumerate(struct.iter_unpack(fmt, parts['selectors.bin'])):
-                route = index[0] if index else i
-                if (b, key) in selectors or route >= len(routes):
-                    raise ValueError('invalid FX selector')
-                selectors[b, key] = route
         timing = triggers(bank, path, len(routes), selectors, full)
     timing.update(clocks)
-    if full:
-        previous = 0
-        for clip, frame, kind, b, key, *_ in struct.iter_unpack('<5H2B3h', parts['motion_fx.bin']):
-            if (not 1000 <= clip < 1500 or clip < previous or kind > 7
-                    or bank == 'frontier_tf' and kind in (2,3,4,6) and key >= len(routes)
-                    or bank == 'frontier_ms' and kind != 1 and ((b,key) not in selectors or kind == 5 and (b+1,key) not in selectors)):
-                raise ValueError('invalid Frontier motion FX')
-            previous = clip
-        if not previous:
-            raise ValueError('empty Frontier motion FX')
     outside = 0
     missing_clips = set()
     body = {c['clip']: c for c in clips if 'clip' in c and not c['female_override']}

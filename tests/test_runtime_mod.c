@@ -3488,6 +3488,35 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
           batch.commands[3].data.material.source == 5);
 }
 
+static void test_magnet_event(void) {
+    RmMagnetSpikeV1 v = {.size = sizeof v, .version = 1, .flags = RM_MS_SOLO, .units = 301,
+        .allowed = (1u << RM_MS_SHOT) | (1u << RM_MS_ATTRACT) | (1u << RM_MS_CHANGE_MODE),
+        .mark_pos = {1,2,7}, .bind_goal = 99};
+    CHECK(rm_magnet_spike_frame(NULL) == 1);
+    v.state = 58;
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_ATTRACT); // WASM
+    v.state = 90;
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_CHANGE_MODE); // Native ahead of WASM
+    v.state = 99;
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_SHOT); // Lua ahead of Native
+    v.allowed &= ~(1u << RM_MS_SHOT);
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_CHANGE_MODE);
+    v.allowed |= 1u << RM_MS_SHOT;
+    v.state = 100;
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_CHANGE_MODE); // failed Lua callback rolled back
+    CHECK(runtime_mods_error_count("lua-monster") == 1);
+    v.state = 82;
+    v.commands = 1u << RM_MS_X;
+    CHECK(!rm_magnet_spike_frame(&v));
+    v.commands = v.flags = 0;
+    CHECK(!rm_magnet_spike_frame(&v));
+    v.flags = RM_MS_SOLO;
+    v.version = 2;
+    CHECK(!rm_magnet_spike_frame(&v));
+    v.version = 1;
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_SHOT);
+}
+
 static void test_script_monsters(void) {
     const char *ids[] = {"native-monster2", "lua-monster", "wasm-monster"};
     mod(ids[1], "", "");
@@ -3502,6 +3531,7 @@ static void test_script_monsters(void) {
         start(ids, 3);
         CHECK(runtime_mods_loaded_count() == 3);
         runtime_mods_content_drain(NULL, accept_monster_batch);
+        if (monster_result) test_magnet_event();
         CHECK(monster_count == 3);
         RmMonsterViewV2 v = {.base = {.size = sizeof v.base, .version = 1, .instance = 7, .hp = 20,
             .target = {0,16}, .move = 5, .flags = RM_MONSTER_SPAWN}, .size = sizeof v, .version = 2,

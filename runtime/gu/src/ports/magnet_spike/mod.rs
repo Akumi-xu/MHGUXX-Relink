@@ -21,6 +21,61 @@ use gu_bindings::weapon::{
     style::{RegisterError, Style, hud, part_motion, remote, rules},
 };
 
+// Mirrors RmMagnetSpikeV1. Never expose GU addresses to the callbacks.
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct Frame {
+    size: u32,
+    version: u32,
+    flags: u32,
+    commands: u32,
+    allowed: u32,
+    mode: u32,
+    active_mode: u32,
+    group: u32,
+    slot: u32,
+    state: u32,
+    step: u32,
+    cycles: u32,
+    clip: u32,
+    frame: f32,
+    blend: f32,
+    flight: u32,
+    landing: u32,
+    guard_hits: u32,
+    charge_frames: f32,
+    units: u32,
+    capacity: u32,
+    segment: u32,
+    boost_capacity: u32,
+    boosts: u32,
+    cooling: u32,
+    slash_charge: u32,
+    impact_charge: u32,
+    slash_frames: f32,
+    impact_frames: f32,
+    shots: u32,
+    range: u32,
+    mark_slot: u32,
+    mark_species: u32,
+    mark_set_id: u32,
+    mark_revision: u32,
+    mark_row: u32,
+    mark_part: u32,
+    mark_frames: f32,
+    mark_pos: [f32; 3],
+    bind_species: u32,
+    bind_set_id: u32,
+    bind_revision: u32,
+    bind_value: u32,
+    bind_threshold: u32,
+    bind_phase: u32,
+    bind_ticks: u32,
+    bind_progress: u32,
+    bind_goal: u32,
+}
+const _: () = assert!(size_of::<Frame>() == 200);
+
 const MAGNET_SPIKE: WeaponId = WeaponId::new(16).unwrap();
 const MAGNET_SPIKE_ICON: u8 = 255;
 

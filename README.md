@@ -356,6 +356,7 @@ RoomPassword =       ; optional: a password for the room
 | 功能 | GU 1.4.0 支持的内容 |
 | --- | --- |
 | 武器、风格与狩技 | 注册武器及独立武器类别、风格、道具、防具和狩技。自定义狩技可选装，各槽独立蓄力和消耗。 |
+| 磁斩锤 | Lua、Native 和 WASM 通过 [game.magnet_spike](docs/RUNTIME-MODS-API.md#磁斩锤战斗接口) 读取斩打形态、磁力与强化、磁界弹标记、腾空和磁缚进度。离线单人可提交变形、发射、吸斥、回避和终结等输入，玩家操作优先；联机只读。 |
 | 怪物与奖励 | 注册变种、独立物种、图鉴和捕获／破坏奖励。可用行为文件、[动作图与逐帧决策](docs/RUNTIME-MODS-MONSTERS.md)，或接管指定原版物种的普通选招。三端共用[飞行与地形检测](docs/RUNTIME-MODS-MONSTERS.md#飞行与落地)、目标、肉质、异常和命中事件。离线单人支持[召唤预留小怪、撤回召唤物和请求换区](docs/RUNTIME-MODS-MONSTERS.md#单人增援撤退与换区)。可选联机回放动作与弹体表现，不复制完整战斗状态。 |
 | 交易、任务与地图 | 商店购买、工房生产、装备强化与派生；注册任务、多语言地图和私有图标。 |
 | 装备定制 | 设置护石等级、技能池、孔位概率和装备效果/特性预设。预设需要对应模板。部分高编号近战武器支持 14 种质变和 ZR 战灰。 |
@@ -369,7 +370,7 @@ RoomPassword =       ; optional: a password for the room
 
 **没有 Vita 也能转换的内容**：用自备的 4G 明文 CCI 或 RomFS、GU 1.4.0 `romfs/nativeNX` 和[离线工具](sdk/runtime-mod/converters/build_port_tools.py)，可生成千剑山、蛇王龙和蛇帝龙的两个关联包，含场景、头尾实体、任务和声音。蛇王龙包需用生成的绑定启用 `em090-dalamadur` 重新编译；ARM 回放不等于实机战斗。
 
-**边境 PC 动作与时序**：`--frontier-motions` 导出 8 类武器的猎人动作、装备挂点和磁斩锤独立部件曲线。配合 `--frontier-effects` 可查输入窗口、换手时点和磁吸跨片段事件。`--frontier-media` 转换武器、怪物音库及部分 HUD、震动和音效事件。另支持部分图标和古迹小地图边界。
+**边境 PC 动作与时序**：`--frontier-motions` 导出 8 类武器的猎人动作、装备挂点和磁斩锤独立部件曲线。配合 `--frontier-effects` 可查输入窗口、换手时点和磁吸跨片段事件。`--frontier-media` 转换武器、怪物音库及部分 HUD、震动和音效事件。另支持部分图标和古迹小地图边界。磁斩锤可用 [`--magnet-spike-assets`](sdk/runtime-mod/README.md#直接导入磁斩锤) 直接导入本地完整转换结果，不需先打包 Forge 插件。
 
 **边境怪物动作**：`--frontier-monsters` 从本地明文 PAC 导出骨架、LMT 和粒子触发时序。普通 PC 客户端实测 25 组、854 个片段，HY5 覆盖前者，共 35 组、1,709 个片段。四个已注册怪物另有 639 条控制器标记和 99 组动作序列；它们的源 PAC 均为 ECD，未用其他怪物的动作替代。**这是离线转换，不是可直接安装的完整怪物包。** 见 [SDK 的导入步骤及缺件说明](sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据)。
 

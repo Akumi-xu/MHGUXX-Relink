@@ -1432,6 +1432,34 @@ static int l_monster_spatial_v1(lua_State *L) {
     return 1;
 }
 
+static int l_magnet_spike_v1(lua_State *L) {
+    RmMagnetSpikeV1 s = {.size = sizeof s, .version = 1};
+    if (rm_host_magnet_spike(lua_mod(L), &s)) { lua_pushnil(L); return 1; }
+    const RmMagnetSpikeV1 *v = &s;
+    lua_createtable(L, 0, 48);
+    FIELD(v, size); FIELD(v, version); FIELD(v, flags); FIELD(v, commands); FIELD(v, allowed); FIELD(v, mode);
+    FIELD(v, active_mode); FIELD(v, group); FIELD(v, slot); FIELD(v, state); FIELD(v, step); FIELD(v, cycles);
+    FIELD(v, clip);
+    FIELD(v, frame); FIELD(v, blend);
+    FIELD(v, flight); FIELD(v, landing); FIELD(v, guard_hits);
+    FIELD(v, charge_frames);
+    FIELD(v, units); FIELD(v, capacity); FIELD(v, segment); FIELD(v, boost_capacity); FIELD(v, boosts); FIELD(v, cooling);
+    FIELD(v, slash_charge); FIELD(v, impact_charge);
+    FIELD(v, slash_frames); FIELD(v, impact_frames);
+    FIELD(v, shots); FIELD(v, range); FIELD(v, mark_slot); FIELD(v, mark_species); FIELD(v, mark_set_id); FIELD(v, mark_revision);
+    FIELD(v, mark_row); FIELD(v, mark_part);
+    FIELD(v, mark_frames); VECTOR(mark_pos);
+    FIELD(v, bind_species); FIELD(v, bind_set_id); FIELD(v, bind_revision); FIELD(v, bind_value); FIELD(v, bind_threshold); FIELD(v, bind_phase);
+    FIELD(v, bind_ticks); FIELD(v, bind_progress); FIELD(v, bind_goal);
+    return 1;
+}
+static int l_magnet_spike_command_v1(lua_State *L) {
+    lua_Integer id;
+    lua_pushboolean(L, arg_int(L, 1, &id) && id >= 0 && id < 32 &&
+                    !rm_host_magnet_command(lua_mod(L), (uint32_t)id));
+    return 1;
+}
+
 static int l_monster_world_v1(lua_State *L) {
     const RmMonsterWorldV1 *v = rm_script_monster_world(lua_mod(L));
     if (!v) { lua_pushnil(L); return 1; }
@@ -2089,6 +2117,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"register_monsters_v2", l_register_monsters_v2},
         {"monster_observation_v1", l_monster_observation_v1},
         {"monster_action_v1", l_monster_action_v1},
+        {"magnet_spike_v1", l_magnet_spike_v1},
+        {"magnet_spike_command_v1", l_magnet_spike_command_v1},
         {"monster_world_v1", l_monster_world_v1},
         {"monster_action_state_v1", l_monster_action_state_v1},
         {"monster_trace_v1", l_monster_trace_v1},
@@ -2230,6 +2260,11 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(OBS_PREVIOUS); CONSTANT(OBS_MOTION_END); CONSTANT(OBS_LIMIT); CONSTANT(OBS_REPLACED);
     CONSTANT(OBS_LOOP); CONSTANT(OBS_RELEASE); CONSTANT(OBS_REWIND); CONSTANT(OBS_POSE_ENTRY);
     CONSTANT(OBS_LISTENER); CONSTANT(OBS_CAMERA); CONSTANT(OBS_LOCAL_HIT); CONSTANT(OBS_EXTRA_JOINTS);
+    CONSTANT(MS_DRAWN); CONSTANT(MS_SOLO); CONSTANT(MS_EVADED); CONSTANT(MS_CHARGED);
+    CONSTANT(MS_MARKED); CONSTANT(MS_EVADE); CONSTANT(MS_X); CONSTANT(MS_A); CONSTANT(MS_CHORD);
+    CONSTANT(MS_CHANGE_MODE); CONSTANT(MS_STEP_FORWARD); CONSTANT(MS_STEP_RIGHT); CONSTANT(MS_MAGNET_ATTACK);
+    CONSTANT(MS_STEP_BACK); CONSTANT(MS_BOOST); CONSTANT(MS_GUARD); CONSTANT(MS_STEP_LEFT);
+    CONSTANT(MS_SHOT); CONSTANT(MS_REPEL); CONSTANT(MS_ATTRACT);
     CONSTANT(CUE_NONE); CONSTANT(CUE_CROSSED); CONSTANT(CUE_TAIL);
     CONSTANT(ACTION_LAUNCH); CONSTANT(ACTION_ATTACK); CONSTANT(ACTION_RESHAPE);
     CONSTANT(ACTION_FLIGHT); CONSTANT(ACTION_PROBE); CONSTANT(ACTION_TARGET); CONSTANT(ACTION_THREAT);

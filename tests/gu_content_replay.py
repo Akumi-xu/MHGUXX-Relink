@@ -39,7 +39,7 @@ def load_adapter(g):
     assert all(base < f < text_end for f in (start, apply, g.test_get, g.compat))
     g.cpu.mem_map(base, end-base)
     g.cpu.mem_write(base, raw)
-    services = g.alloc(32)
+    services = g.alloc(36)
     ret = g.alloc(24)
 
     def attach(addr, handler, previous, _):
@@ -67,11 +67,13 @@ def load_adapter(g):
         g.files[(SAVE, backup) if backup else SAVE] = bytes(g.cpu.mem_read(addr, size))
         return 0
 
-    for i, fn in enumerate((lambda align, size, *_: g.alloc(size), lambda *_: 0, attach, log, load, store, lambda *_: 0xffffffff, lambda *_: 1)):
+    for i, fn in enumerate((lambda align, size, *_: g.alloc(size), lambda *_: 0, attach, log, load, store,
+                            lambda *_: 0xffffffff, lambda *_: 1, lambda *_: 0)):
         code = g.alloc(4)
         g.stub(code, fn)
         g.put(services+4*i, code)
     g.monster_callback = g.get(services+24)
+    g.magnet_callback = g.get(services+32)
     assert g.run(start, 0, services, count=45000000) == 0
     return apply
 
@@ -170,6 +172,73 @@ def weapon_ports(g, send):
     import gu_ports
     gu_ports.check(g, send)
     assert api_for(g, b'relink::PortCheck', b'PRT1') == 3, g.logs[-5:]
+    from verify_style import setup_controller, DISPATCH, WEAPON_DISPATCH, CHANGE_ACTION
+    select_character(g, 0)
+    p, _, _ = hunters(g)
+    network = g.alloc(0x16280)
+    g.put(0x18843F0, network)
+    g.put(p+5060, g.get(0x1885B58)+124)
+    g.put(p, 0x174D838)
+    g.put(p+240, g.alloc(128))
+    g.put(p+5068, 1)
+    g.put(p+5104, 1)
+    g.put(p+5078, 100)
+    g.put(p+10057, 1)
+    g.put(p+28, 0x3f800000)
+    g.put(0x188C670, g.alloc(27704))
+    setup_controller(g, p)
+    replace(g, 0x65FA04, lambda *_: 0x800)
+    replace(g, g.originals[CHANGE_ACTION], lambda a, group, slot, _: action(g, a, group, slot))
+    for addr in (g.originals[WEAPON_DISPATCH], g.get(0x174D838+792), 0x2A8B34, 0x27D5C4,
+                 0x3A5ED0, 0x5584A0, 0x27FE18, 0x27DB78):
+        replace(g, addr, lambda *_: 0)
+    frames = []
+
+    def callback(ptr, size, *_):
+        if not ptr and not size:
+            return 1
+        assert size == 200
+        frames.append(struct.unpack('<50I', g.cpu.mem_read(ptr, size)))
+        return request
+
+    replace(g, g.magnet_callback, callback)
+    action(g, p, 1, 0)
+    change = 1 << 5
+    request = change
+
+    def tick():
+        before = len(frames)
+        g.run(DISPATCH, p)
+        assert len(frames) == before+1
+        return frames[-1]
+
+    idle = (1, 0)
+    # An invalid/missing network state, a paused actor or physical input vetoes the request.
+    for address, value in [(0x18843F0, 0), (network+1598, 1), (p+28, 0), (p+5116, 0x200), (p+5172, 64)]:
+        saved = g.get(address)
+        g.put(address, value)
+        assert not tick()[4] and state(g, p) == idle
+        g.put(address, saved)
+    g.put(p+5088, 0x42c80000)
+    for request in (change | 1 << 2, 1 << 31, 1 << 24, 1 << 9):  # multi, unknown, no mark, too costly
+        assert tick()[4] & change and state(g, p) == idle
+    request = change
+    g.put(p+5088, 0)  # no stamina
+    assert tick()[4] & change and state(g, p) == idle
+    g.put(p+5088, 0x42c80000)
+    v = tick()
+    assert v[:4] == (200, 1, 3, 0) and v[5:10] == (0, 0, 1, 0, 0xffffffff)
+    assert v[19:22] == (200, 400, 100) and state(g, p) == (16, 0x8000 + 90)
+    v = tick()
+    assert v[5:10] == (1, 1, 16, 0x8000+90, 90) and v[19] == 100
+    assert state(g, p) == (16, 0x8000+90)  # no open branch in the synthetic clip
+    action(g, p, *idle)
+    g.put(p+5112, 0x20)
+    g.put(p+5116, 0x20)
+    g.put(p+5124, 0x20)
+    v = tick()
+    assert v[3:5] == (1 << 2, 0) and state(g, p) == (16, 0x8000+18)
+    print('Magnet Spike: synchronous state, input priority, solo gates, mode change and costs OK')
 
 
 def registration_tables(g, send):
@@ -2059,7 +2128,7 @@ if __name__ == '__main__':
         game, send = start(image, batches, mixed=True)
         tables(game, send)
         if backend == 'lua':
-            weapon_ports(*start(image, batches))
+            weapon_ports(*start(image, batches, 0x1001))
             registration_tables(*start(image, batches))
             if names := os.environ.get('GU_REPLAY_PORTS'):
                 import gu_ports

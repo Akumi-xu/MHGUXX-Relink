@@ -45,7 +45,7 @@ L0  底层 Hook / 宿主框架（rm.* / host）
 - **P5 命中/结算跟踪**：`hit_track*`/`pending_hits`/`apply_*`/`dmg_*` 状态从 `struct RmHost` 移到 `RmGameplay G`（`runtime_mod_gameplay.c`）；
   `rm_gameplay_hook_enter`（原 `runtime_mod_hook_enter` 的跟踪块）、`rm_gameplay_sync_call`（原 `hit_sync_pending_args`）、
   `rm_gameplay_hit_context`（原 `rm_host_hit_context` 实现）、`rm_gameplay_hook_allowed`（`game.hit.settle` 仅 pending 时允许）、
-  `rm_gameplay_event_names`（`game.monster.apply` + `game.hit.settle` 别名）、`rm_gameplay_event_kind`（WASM `game.*` kind 3..14）
+  `rm_gameplay_event_names`（`game.monster.apply` + `game.hit.settle` 别名）、`rm_gameplay_event_kind`（WASM `game.*` kind 3..15，其中 15 是控制器同步事件 `game.magnet_spike`，不进普通队列）
   全部归 L1。
 - **L0 保留的通用分发**：`runtime_mod_hook_enter` 只做通用 hook/event/around/terminal 调度，调用 `rm_gameplay_hook_enter`/`sync_call`/
   `is_apply_addr`/`apply_pending`/`hook_allowed`/`event_names`；`runtime_mod_hook_has` 用 `rm_gameplay_is_tracking_addr`；`hook_eligible`

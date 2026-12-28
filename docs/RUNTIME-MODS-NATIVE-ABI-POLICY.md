@@ -427,6 +427,10 @@ int rm_native_content_meta_set_v1(const struct RmHostApi *api, const char *kind,
 - `rm_native_catalog_v1(api,&row)` 使用 [RmCatalogV1](../runtime/mod_native_content.h) 值结构（8296 字节），和 WASM `rm_catalog_v1`、Lua `rm.content_*` / `rm.instance_*` 共用内容占号、区间分配、元数据与实例。旧 `rm_native_content_*`、`rm_native_instance_v1` 保留不变。
 - `rm_native_shared_key_v1(api,-1,NULL,0)` 刷新共享键列表并返回数量，再用从 0 开始的下标和 65 字节缓冲区读取键名。函数指针类型 `RmNativeSharedKeyV1` 在 [mod_native.h](../runtime/mod_native.h)。两项独立导出只接受当前执行模组的 API。
 
+## 磁斩锤独立导出
+
+用 [rm_native_lookup](../runtime/mod_native_lookup.h) 解析 `rm_native_magnet_spike_v1` 和 `rm_native_magnet_spike_command_v1`。两项可选，不改变 v13/v17 函数表。`api->event_add` 订阅 [game.magnet_spike](RUNTIME-MODS-API.md#磁斩锤战斗接口)；须在回调中使用原始 API 指针。`RmMagnetSpikeV1` 为 200 字节，调用前填 `size` 和 `version=1`，输出按值复制。命令传 `RM_MS_*` 编号。成功返回 0，拒绝返回 −1。旧宿主没有导出时跳过订阅。
+
 ## 大型怪物与 PCM 独立导出
 
 - `rm_native_monster_action_v1` 与 `rm_native_monster_action_state_v1` 只在启用 [controller.actions](RUNTIME-MODS-MONSTERS.md) 的本模组 V2 回调中有效。传入原始 API 和当前视图，按 [mod_native_monster.h](../runtime/mod_native_monster.h) 初始化 `size` 和 `version`。两项导出都存在时再注册该字段，旧宿主可省略。两个接口均按值复制，保留原 V2 交换区和 v13/v17 表布局。

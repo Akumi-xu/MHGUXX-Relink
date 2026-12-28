@@ -368,8 +368,13 @@ pub(super) fn marked_row(actor: u32, peer: Option<usize>, spawn: MonsterSpawn) -
         .then(|| target.contact().row)
 }
 
-pub(super) fn bind_input(actor: u32, input: &Input, pad: &Pad) -> Option<BindInput> {
-    METERS.with(|meters| meters.input(actor, input, pad, scene_frames()))
+pub(super) fn bind_input(
+    actor: u32,
+    input: &Input,
+    pad: &Pad,
+    requested: u32,
+) -> Option<BindInput> {
+    METERS.with(|meters| meters.input(actor, input, pad, requested, scene_frames()))
 }
 
 pub(super) fn begin_bind_finisher(actor: u32) {
@@ -519,6 +524,53 @@ fn artwork(actor: u32, state: &Magnet) -> [MeterSprite; METER_SPRITES] {
         };
     }
     sprites
+}
+
+pub(super) fn snapshot(actor: u32, out: &mut super::Frame) {
+    let mark = MAGNETS.with(actor, |state| {
+        out.units = state.gauge.units.into();
+        out.capacity = program::parameter(17).into();
+        out.segment = segment_units().into();
+        out.boost_capacity = boost_capacity().into();
+        out.boosts = state.active_boosts().into();
+        for (index, charge, frames) in [
+            (0, &mut out.slash_charge, &mut out.slash_frames),
+            (1, &mut out.impact_charge, &mut out.impact_frames),
+        ] {
+            match state.boosts[index] {
+                Boost::Charging(n) => *charge = n.into(),
+                Boost::Active(left) => *frames = left,
+                Boost::Cooling(left) => {
+                    *frames = left;
+                    out.cooling |= 1 << index;
+                }
+            }
+        }
+        out.shots = state.shots.len() as u32;
+        let mark = state.mark.as_ref()?;
+        let point = unsafe { mark.target.position_for(actor) }?;
+        if !point.iter().all(|p| p.is_finite()) || !(mark.remaining > 0.) {
+            return None;
+        }
+        let origin = unsafe { Character::from_raw(actor) }?.position();
+        out.range = match MarkRange::between(origin, point) {
+            Some(MarkRange::Repel) => 1,
+            Some(MarkRange::Attract) => 2,
+            None => 0,
+        };
+        let spawn = mark.target.spawn();
+        out.flags |= 16;
+        out.mark_slot = mark.target.local_slot().into();
+        out.mark_species = spawn.kind.into();
+        out.mark_set_id = spawn.set_id.into();
+        out.mark_revision = spawn.revision.into();
+        out.mark_row = mark.target.contact().row.into();
+        out.mark_part = mark.target.contact().part.into();
+        out.mark_frames = mark.remaining;
+        out.mark_pos = point;
+        Some(spawn)
+    });
+    METERS.with(|meters| meters.snapshot(actor, mark, out));
 }
 
 pub extern "C" fn meter(actor: u32) -> Meter {

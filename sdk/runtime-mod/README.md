@@ -220,6 +220,7 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 
 - 武器、风格、道具、防具、狩技、怪物、奖励、任务、地图、图标、装备交易、护石及效果预设见[注册协议](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)。同一示例的三种实现使用相同 ID，只启用其中一个。
 - `resources` 预加载资源，`monsters[].behavior` 和 `bgm` 指定怪物行为与战斗音乐。资源须由作者提供。`monsters[].ailments` 可直接配置异常规则。
+- [磁斩锤战斗接口和三端示例](../../docs/RUNTIME-MODS-API.md#磁斩锤战斗接口)：在同步事件 `game.magnet_spike` 中读取形态、磁力、标记和磁缚状态，离线单人可提交命令。WASM 事件编号 15，Native 按名解析独立导出。订阅者不重复注册武器。
 - Lua、WASM 与原生 V2 回调均可选用 [`controller.observations`](../../docs/RUNTIME-MODS-MONSTERS.md#可选的-v2-时间轴关节与听者) 读取时间轴、额外关节、本地听者和镜头，并按需计算触发时机和声音方位。原有回调和交换区大小保持不变。
 - [逐帧决策、动态采集、站立平台与搬运](../../docs/RUNTIME-MODS-MONSTERS.md)：为对应的怪物设 `controller.callback=true`，用 `mhgu.native_rows(rows, think)` 或 `rm.register_monsters_v2`、`rm_register_monsters_v2`、`rm_native_register_monsters_v2` 替代普通入口。WASM 需导出 `rmod_monster_think_v2` 并保留一个静态交换区。`carry` 让单人猎人按 A 拾取或放下模组绘制的场景物件，不是平台搬运猎人。
 - [飞行与落地](../../docs/RUNTIME-MODS-MONSTERS.md#飞行与落地)可只写 `moves[].flight`。逐帧调度用 `controller.actions=true` 或顶层 `monster_overrides`；Lua `rm.monster_world_v1()`、WASM `rm_monster_world_v1`、Native `rm_native_monster_world_v1` 共用世界快照和命中队列。现有动作命令可控制目标、仇恨、攻防、异常、肉质、跟随、关节判定、镜头和场景破坏；离线单人支持[增援、撤退与换区](../../docs/RUNTIME-MODS-MONSTERS.md#单人增援撤退与换区)。`sync` / `sync_effects` 只回放动作和表现。
@@ -253,7 +254,22 @@ python sdk/runtime-mod/converters/import_ports.py tonfa magnet-spike --plugins p
 
 **只转换数据**：`--data-only` 在 `converter/<包名>/` 写出 `content.json` 和 `profile.json`。前者是 §8 的三端共用批次（每批上限 65536 字节）；后者是源参数与资源索引，含物种图标代码和路径、出生点、镜像任务、难度、文本及多实体分组，不传给注册接口。`--tables` 改为把指定目录的表合并到 `converter/tables/content.json`，支持旧版 `item/`、`monster_reward/`、`quest/` 内的数组或对象、`equipment/` 及 Relink 的内容行；不接受 `ports` 或原始 `quest.json` 资产配置，按包名导入这些内容。ID、字段和依赖的最终检查由 GU 注册层完成。
 
-**本地资源转换（不需要 Vita）**：以下是可选步骤，原来的 `--tables`、`--plugins` 和纯数据导出不依赖这些工具。先准备可信的本地 `mhgu-mods` Git 仓库（包含上面固定的提交）、支持 Rust 2024 的 Cargo 和本机依赖缓存。用 [build_port_tools.py](converters/build_port_tools.py) 从该提交在临时目录**离线**编译四个工具（含 `frontier-monsters` 及配套 `frontier-monsters.json`），不切换、不改写上游工作区。需缓存 `serde_json 1`。构建时加 `--frontier-media` 会额外生成 `frontier-media` 和 `frontier-effects` 两个工具，另需缓存 `lewton 0.10` 和 `png 0.17`。4G 音频转换还要求 `PATH` 中有支持 `libopus` 的 `ffmpeg`。只传入可信工具目录，路径中不要含 `..`。
+#### 直接导入磁斩锤
+
+已有上游 `mhfz-weapon-port` 的完整输出时，只运行最后一行。否则，用本地工具和自备的可读资源准备同一目录：
+
+```sh
+mhfz-weapon-port magnet-spike-battle path/to/dat --material-template path/to/nativeNX/arc/enemy/em030_00.arc --gu-weapon path/to/nativeNX/arc/player/quest/w00.arc -o ms-assets
+mhfz-weapon-port magnet-spike-icon path/to/dat -o ms-assets/icon.tex
+python sdk/runtime-mod/converters/import_ports.py magnet-spike --magnet-spike-assets ms-assets --out ms-pack
+```
+
+- 输入：`magnet_spike.arc`、`icon.tex`、`magnet_spike.fmsa`（v8）、`frontier_ms_sound.flse` 和 `effects/` 下的 `routes.bin`、`motion_fx.bin`、`selectors.bin`。检查两把武器的模型与材质引用、猎人和武器动作库、判定、音库、HUD、粒子及配套表。仅有 `motions.arc`、缺少完整动作主表或只有下文的中间数据时不能使用此路径。
+- 安装 `ms-pack/runtime_mods/gu-magnet-spike/`。其中只带对应 ARC、图标和五张运行时表，入口用 Relink 注册 `0x1001` 和 `0x1002`，不导入 NRO 和旧 SDK 表。**不要再加载同一武器的旧插件或注册表**。用 Native/WASM 替代生成的 Lua 注册入口时保留 `romfs/` 和 `content.json`。此参数仅用于单独的 `magnet-spike`，不与 `--plugins`、`--frontier-dat`、`--data-only` 混用。
+
+#### 本地资源转换（不需要 Vita）
+
+以下是可选步骤，原来的 `--tables`、`--plugins` 和纯数据导出不依赖这些工具。先准备可信的本地 `mhgu-mods` Git 仓库（包含上面固定的提交）、支持 Rust 2024 的 Cargo 和本机依赖缓存。用 [build_port_tools.py](converters/build_port_tools.py) 从该提交在临时目录**离线**编译四个工具（含 `frontier-monsters` 及配套 `frontier-monsters.json`），不切换、不改写上游工作区。需缓存 `serde_json 1`。构建时加 `--frontier-media` 会额外生成 `frontier-media` 和 `frontier-effects` 两个工具，另需缓存 `lewton 0.10` 和 `png 0.17`。4G 音频转换还要求 `PATH` 中有支持 `libopus` 的 `ffmpeg`。只传入可信工具目录，路径中不要含 `..`。
 
 ```sh
 python sdk/runtime-mod/converters/build_port_tools.py path/to/mhgu-mods --frontier-media --out gu-tools

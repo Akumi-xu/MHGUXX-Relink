@@ -85,7 +85,7 @@ def _native(data, ids):
     return dict(file="native-only/cues.bin", events=(cursor-2000)//12, unmapped=silent)
 
 
-def unpack_media(raw, profile, dest, files):
+def media_rows(rows, profile, dest=None):
     bank = profile.get("motion_bank")
     if bank:
         root = rf"sound\se\pl\{bank}"
@@ -104,7 +104,7 @@ def unpack_media(raw, profile, dest, files):
     expected, waves, written = set(), set(), set()
     pad = bool(bank and bank != "frontier_tf")
     native = None
-    for path, kind, _, _, unpack in members(raw):
+    for path, kind, _, _, unpack in rows:
         key = path.rsplit("\\", 1)[-1]
         out = path.replace("\\", "/")
         data = unpack()
@@ -142,13 +142,19 @@ def unpack_media(raw, profile, dest, files):
         if file in written:
             raise ValueError(f"duplicate Frontier media: {file}")
         written.add(file)
-        emit(dest, file, data)
+        if dest is not None:
+            emit(dest, file, data)
     if ids.keys() != required or zones != notes or expected != waves or not waves or pad or textures:
         raise ValueError(f"incomplete Frontier media: {root}")
+    return dict(banks=ids, waves=len(waves), motion_table=False), native
+
+
+def unpack_media(raw, profile, dest, files):
+    result, native = media_rows(members(raw), profile, dest)
+    bank = profile.get("motion_bank")
     if (native is not None) != (bank not in (None, "frontier_sa", "frontier_tf")):
-        raise ValueError(f"unexpected native cue coverage: {root}")
-    result = dict(banks=ids, waves=len(waves), motion_table=False)
+        raise ValueError(f"unexpected native cue coverage: {bank}")
     if native is not None:
-        result["native"] = _native(native, ids)
+        result["native"] = _native(native, result["banks"])
         files[result["native"]["file"]] = native
     return result
