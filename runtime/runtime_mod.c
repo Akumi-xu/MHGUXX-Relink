@@ -4891,6 +4891,24 @@ int rm_script_monster_action_state(const RmMod *mod, uint32_t slot, RmMonsterAct
     return monster_action_state(script_actions(mod), slot, out);
 }
 
+static int monster_pose(const RmMonsterActions *batch, RmMonsterPoseV1 *out) {
+    if (!batch || !out || out->size != sizeof *out || out->version != 1 ||
+        batch->pose.size != sizeof *out || batch->pose.version != 1 ||
+        !batch->pose.joint_count || batch->pose.joint_count > RM_POSE_JOINTS_V1 ||
+        batch->pose.instance != monster_scope.view->base.instance) return -1;
+    *out = batch->pose;
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_monster_pose_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
+                                               RmMonsterPoseV1 *out) {
+    return monster_pose(native_actions(api, view), out);
+}
+
+int rm_script_monster_pose(const RmMod *mod, RmMonsterPoseV1 *out) {
+    return monster_pose(script_actions(mod), out);
+}
+
 static int monster_combat(const RmMonsterActions *batch, RmMonsterCombatV1 *out) {
     if (!batch || !out || out->size != sizeof *out || out->version != 1 ||
         batch->combat.size != sizeof *out || batch->combat.version != 1) return -1;

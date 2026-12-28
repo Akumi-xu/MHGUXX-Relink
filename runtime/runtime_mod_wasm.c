@@ -1293,6 +1293,13 @@ static void n_monster_action_state_v1(wasm_exec_env_t env, uint64_t *args) {
     RmMonsterActionStateV1 *out = !w || (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *out);
     native_raw_set_return(out ? rm_script_monster_action_state(w->owner, slot, out) : -1);
 }
+static void n_monster_pose_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    RmWasm *w = wasm_caller(env);
+    RmMonsterPoseV1 *out = !w || (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *out);
+    native_raw_set_return(out ? rm_script_monster_pose(w->owner, out) : -1);
+}
 static void n_monster_combat_v1(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args);
@@ -1959,6 +1966,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_monster_observation_v1", (void *)n_monster_observation_v1, "(i)i", NULL},
     {"rm_monster_action_v1", (void *)n_monster_action_v1, "(i)i", NULL},
     {"rm_monster_action_state_v1", (void *)n_monster_action_state_v1, "(ii)i", NULL},
+    {"rm_monster_pose_v1", (void *)n_monster_pose_v1, "(i)i", NULL},
     {"rm_monster_combat_v1", (void *)n_monster_combat_v1, "(i)i", NULL},
     {"rm_monster_trace_v1", (void *)n_monster_trace_v1, "(ii)i", NULL},
     {"rm_monster_cue_v1", (void *)n_monster_cue_v1, "(ff)i", NULL},

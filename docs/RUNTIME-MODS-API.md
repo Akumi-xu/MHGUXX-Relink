@@ -673,6 +673,7 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
 | [命中上下文的可选细节](RUNTIME-MODS-GUIDE.md)（仅命中钩子） | `rm.hit_context(call)` | `rm_hit_detail_v1(call,out)` | `rm_native_hit_detail_v1(api,call,out)` |
 | [共享命中、优先级与地形查询](RUNTIME-MODS-MONSTERS.md#实时查询当前区域的地形) | `group`、`priority`、`rm.monster_trace_v1` | `rm_monster_hit_group`、`rm_monster_trace_v1` | `rm_monster_hit_group` 内联函数、`rm_native_monster_trace_v1` |
 | [怪物战斗回执 / Combat reports](RUNTIME-MODS-MONSTERS.md#怪物战斗回执) | `rm.monster_combat_v1()` | `rm_monster_combat_v1(out)` | `rm_native_monster_combat_v1` |
+| [关节变换与相机 / Attachment transforms and camera](RUNTIME-MODS-MONSTERS.md#关节变换与相机) | `rm.monster_pose_v1()` | `rm_monster_pose_v1(out)` | `rm_native_monster_pose_v1(api,view,out)` |
 | 独立 PCM、空间声源与总线 | `rm.pcm_v1{...}` | `rm_pcm_v1` | `rm_native_pcm_v1` |
 | 私有图集、场景三角形 | `rm.scene_atlas_v1`、`rm.scene_submit_v1` | `rm_scene_atlas_v1`、`rm_scene_submit_v1` | `rm_native_scene_atlas_v1`、`rm_native_scene_submit_v1` |
 | 内容目录、运行时实例 | `rm.content_*`、`rm.instance_*` | `rm_catalog_v1` | `rm_native_catalog_v1`，兼容原查询和写入接口 |

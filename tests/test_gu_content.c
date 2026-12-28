@@ -19,6 +19,10 @@
 #define STAGE_MANAGER (MAIN_BASE + 0x21270e0)
 Module g_modules[MAX_MODULES];
 const char *g_save_dir;
+float camera_fovy(float fovy, float aspect) {
+    assert(aspect == 1.75f && fovy > 0.87f && fovy < 0.88f);
+    return fovy * 1.25f;
+}
 uint8_t g_fnhook[HLE_BASE >> 5];
 static uint32_t outer, heap = HEAP_BASE;
 static HostFn callbacks[16], monster_service, magnet_service;
@@ -295,6 +299,15 @@ uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonst
     assert(h.position[1] == 1 && !h.distance && !h.fraction && !filters && !contacts);
     ST32(STAGE_MANAGER, 0);
     assert(batch->slots[15].remaining == 123.5f && batch->count == UINT32_MAX);
+    if (batch->pose.size) {
+        const float (*joint)[3] = rm_monster_pose_joint(&batch->pose, 63);
+        assert(joint && joint[3][2] == -41 && !rm_monster_pose_joint(&batch->pose, 62));
+        assert(!rm_monster_pose_joint(&batch->pose, 64));
+        if (!batch->combat.size) {
+            assert(batch->pose.flags == RM_POSE_CAMERA_V1);
+            assert(batch->pose.fov > 62.49f && batch->pose.fov < 62.51f);
+        } else assert(!batch->pose.flags);
+    }
     if (batch->combat.size) {
         assert(batch->combat.instance == view->base.instance && batch->combat.version == 1);
         assert(batch->combat.accepted[3] == 175 && batch->combat.last_part == 3);
@@ -353,13 +366,32 @@ static void monster_exchange(void) {
     batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = 9, .palicos = 4};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = 9,
                                         .accepted = {[3] = 175}, .last_part = 3, .hits = 2};
-    for (int trial = 0; trial < 11; ++trial) {
+    for (int trial = 0; trial < 20; ++trial) {
         int enabled = trial % 3;
-        // Original actions, actions with the world observer, and optional combat credits.
+        // All three older layouts, poses with and without combat, then invalid tails.
         probe.r[2] = start - addr + (trial < 3 ? offsetof(RmMonsterActions, world) :
-                                     trial < 6 ? offsetof(RmMonsterActions, combat) : sizeof batch);
-        if (trial == 9) batch.combat.instance++;
-        if (trial == 10) --probe.r[2];
+                                     trial < 6 ? offsetof(RmMonsterActions, combat) :
+                                     trial < 9 ? offsetof(RmMonsterActions, pose) : sizeof batch);
+        batch.pose = (RmMonsterPoseV1){.size = sizeof batch.pose, .version = 1, .instance = 9,
+            .joint_count = 64, .joint_mask = {0, 0x80000000u}, .joint = {[63][3][2] = -41}};
+        if (trial == 12) {
+            batch.combat = (RmMonsterCombatV1){0};
+            batch.pose.flags = RM_POSE_CAMERA_V1;
+            batch.pose.fov = 50.f;
+            batch.pose.aspect = 1.75f;
+        }
+        if (trial == 13) batch.pose.instance++;
+        if (trial == 14) batch.pose.version++;
+        if (trial == 15) batch.pose.joint_count++;
+        if (trial == 16) batch.pose.joint_count = 0;
+        if (trial == 17) batch.pose.size--;
+        if (trial == 18) --probe.r[2];
+        if (trial == 19) {
+            probe.r[2] = start - addr + offsetof(RmMonsterActions, pose);
+            batch.combat.size = sizeof batch.combat;
+            batch.combat.version = 1;
+            batch.combat.instance = 10;
+        }
         ST32(observed, enabled);
         memcpy(G2H(start), &batch, sizeof batch);
         probe.r[0] = 7;
@@ -368,7 +400,8 @@ static void monster_exchange(void) {
         memcpy(&result, G2H(start), sizeof result);
         assert(!memcmp(&batch.world, &result.world, sizeof batch.world));
         assert(!memcmp(&batch.combat, &result.combat, sizeof batch.combat));
-        if (enabled == 2 || trial >= 9) {
+        assert(!memcmp(&batch.pose, &result.pose, sizeof batch.pose));
+        if (enabled == 2 || trial >= 13) {
             assert(probe.r[0] == RM_MONSTER_DEFAULT && !memcmp(&result, &batch, sizeof batch));
             continue;
         }
@@ -453,6 +486,8 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD(CONTROL "\"observations\":{}," MOVES FINISH),
         BAD(CONTROL "\"actions\":true," MOVES FINISH),
         BAD(CONTROL "\"native\":true,\"combat\":true," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"pose_joints\":[0]," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true,\"pose_joints\":[255]," MOVES FINISH),
         BAD(CONTROL "\"callback\":true,\"attack_rows\":2,\"elemental_damage\":[[2,75,50]]," MOVES FINISH),
         BAD(CONTROL "\"callback\":true,\"attack_rows\":2,\"elemental_damage\":[[1,75,76]]," MOVES FINISH),
         BAD(CONTROL "\"callback\":true,\"attack_rows\":2,\"elemental_damage\":[[1,75,0]]," MOVES FINISH),
@@ -547,7 +582,7 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     }
     const char good[] = CONTENT(COMMON "\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
                 "\"ailments\":{\"buildup_percent\":[50,0,100,100,200],\"allow_capture\":false},"
-                CONTROL "\"callback\":true,\"wide_moves\":true,\"grip_frames\":180,\"grip_pose\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,\"combat\":true,"
+                CONTROL "\"callback\":true,\"wide_moves\":true,\"grip_frames\":180,\"grip_pose\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,\"combat\":true,\"pose_joints\":[0,254],"
                 "\"jump_slain\":{\"move\":253,\"impact\":4,\"gravity\":0.3,\"speed\":30},"
                 "\"elemental_damage\":[[1,75,50]],"
                 GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"

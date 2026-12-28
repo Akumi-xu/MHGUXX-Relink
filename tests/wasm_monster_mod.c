@@ -184,6 +184,12 @@ uint32_t think(RmMonsterExchangeV2 *x) {
         RmMonsterActionV1 jump = {.size = sizeof jump, .version = 1, .kind = RM_ACTION_AIR_STEP,
                                    .data.air = {.dy = -42, .probe = 64}};
         REQUIRE(!rm_monster_action_v1(&jump));
+        RmMonsterPoseV1 pose = {.size = sizeof pose, .version = 1};
+        REQUIRE(rm_monster_pose_v1((void *)0xfffffffc) == -1);
+        REQUIRE(rm_monster_pose_v1((void *)((char *)&pose + 1)) == -1);
+        REQUIRE(!rm_monster_pose_v1(&pose) && pose.flags == RM_POSE_CAMERA_V1 && pose.fov == 48);
+        REQUIRE(rm_monster_pose_joint(&pose, 63) && pose.joint[63][3][2] == -41);
+        REQUIRE(!rm_monster_pose_joint(&pose, 62) && !rm_monster_pose_joint(&pose, 64));
         RmMonsterCombatV1 r = {.size = sizeof r, .version = 1};
         REQUIRE(rm_monster_combat_v1((void *)0xfffffffc) == -1);
         REQUIRE(rm_monster_combat_v1((void *)((char *)&r + 1)) == -1);

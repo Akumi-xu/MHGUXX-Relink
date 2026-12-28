@@ -1728,6 +1728,31 @@ static int l_guest_arena_stats(lua_State *L) {
 }
 // Build the extra table only when the controller asks for it. Invalid
 // joints are absent, and joint_count includes those holes.
+static int l_monster_pose_v1(lua_State *L) {
+    RmMonsterPoseV1 state = {.size = sizeof state, .version = 1};
+    const RmMonsterPoseV1 *v = &state;
+    if (rm_script_monster_pose(lua_mod(L), &state)) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 14);
+    FIELD(v, size); FIELD(v, version); FIELD(v, instance); FIELD(v, flags);
+    FIELD(v, joint_count); VECTOR(joint_mask);
+    if (v->flags & RM_POSE_CAMERA_V1) {
+        FIELD(v, far_z); FIELD(v, near_z); FIELD(v, aspect); FIELD(v, fov);
+        VECTOR(eye); VECTOR(up); VECTOR(target);
+    }
+    lua_createtable(L, (int)v->joint_count, 0);
+    for (uint32_t i = 0; i < v->joint_count; ++i) {
+        if (!rm_monster_pose_joint(v, i)) continue;
+        lua_createtable(L, 4, 0);
+        for (int axis = 0; axis < 4; ++axis) {
+            PUSH_VECTOR(v->joint[i][axis]);
+            lua_rawseti(L, -2, axis + 1);
+        }
+        lua_rawseti(L, -2, (int)i + 1);
+    }
+    lua_setfield(L, -2, "joint");
+    return 1;
+}
+
 static int l_monster_observation_v1(lua_State *L) {
     const RmMonsterObservationV1 *v = rm_script_monster_observation(lua_mod(L), NULL);
     if (!v) { lua_pushnil(L); return 1; }
@@ -2500,6 +2525,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"magnet_spike_command_v1", l_magnet_spike_command_v1},
         {"monster_world_v1", l_monster_world_v1},
         {"monster_combat_v1", l_monster_combat_v1},
+        {"monster_pose_v1", l_monster_pose_v1},
         {"monster_action_state_v1", l_monster_action_state_v1},
         {"monster_trace_v1", l_monster_trace_v1},
         {"monster_cue_v1", l_monster_cue_v1},
@@ -2688,6 +2714,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(ACTION_HIT_ZONE); CONSTANT(ACTION_BREAK_HP); CONSTANT(ACTION_TRAP_BONUS); CONSTANT(ACTION_POSE_PAIR);
     CONSTANT(ACTION_REACTION_GUARD); CONSTANT(GUARD_FLINCH); CONSTANT(GUARD_SECONDARY);
     CONSTANT(COMBAT_GUARDED); CONSTANT(COMBAT_REACTION);
+    lua_pushinteger(L, RM_POSE_CAMERA_V1); lua_setfield(L, -2, "POSE_CAMERA");
     CONSTANT(ACTION_GRIP_JOINT); CONSTANT(HUNTER_SLAMMED);
     CONSTANT(ACTION_AIR_STEP); CONSTANT(MONSTER_IN_FLIGHT); CONSTANT(MONSTER_LANDED);
     CONSTANT(ACTION_SLOTS); CONSTANT(ACTION_LIMIT); CONSTANT(ACTION_OVERRIDE);

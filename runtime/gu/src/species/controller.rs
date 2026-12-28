@@ -59,6 +59,8 @@ pub(crate) struct Controller {
     zones: Vec<[u8; 10]>,
     #[serde(default)]
     combat: bool,
+    #[serde(default)]
+    pose_joints: Vec<u8>,
     // (HDE row, expected total power, elemental share). The element
     // itself is carried by the live GU contact and still drives blights.
     #[serde(default)]

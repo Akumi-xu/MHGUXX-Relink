@@ -3794,6 +3794,8 @@ static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     test_monster_world(owner, view);
     f->move = 223;
     RmMonsterActions batch = {0};
+    batch.pose = (RmMonsterPoseV1){.size = sizeof batch.pose, .version = 1, .instance = f->instance,
+        .joint_count = 64, .joint_mask = {0, 0x80000000u}, .joint = {[63][3][2] = -41}};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = f->instance,
                                           .hits = 2, .last_part = 6, .accepted = {[6] = 137}};
     batch.slots[1] = (RmMonsterActionStateV1){.kind = RM_ACTION_ATTACK, .status = RM_ACTION_ACTIVE, .remaining = 8};
@@ -3957,6 +3959,9 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     RmMonsterActions batch = {0};
     batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = v.base.instance,
         .event_count = 1, .events = {{.kind = RM_EVENT_DAMAGE, .part = 4, .amount = 91}}};
+    batch.pose = (RmMonsterPoseV1){.size = sizeof batch.pose, .version = 1, .instance = 7,
+        .flags = RM_POSE_CAMERA_V1, .fov = 48, .up = {0,1,0}, .target = {0,0,1}, .joint_count = 64,
+        .joint_mask = {0, 0x80000000u}, .joint = {[63][3][2] = -41}};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = 7,
         .flags = RM_COMBAT_REACTION | RM_COMBAT_GUARDED, .reaction = 3, .part = 4, .secondary = 255,
         .bearing = -127.5f, .accepted = {[4] = 256, [7] = 12}, .last_part = 7, .hits = 3};
