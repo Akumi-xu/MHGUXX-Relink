@@ -222,6 +222,12 @@ unsafe fn initialize(
     {
         callback(&mut context);
     }
+    if gu_bindings::service::on_game_thread()
+        && let Some(ctx) = unsafe { MonsterContext::from_raw(actor) }
+        && u32::from(ctx.kind().0) == id
+    {
+        crate::monster::rm::fire(&ctx, crate::monster::rm::Hook::Create, [mode, flags, 0, 0]);
+    }
     result
 }}
 
@@ -234,6 +240,8 @@ pub(super) fn install_factory() {
         );
     }
 }
-pub(super) fn install_init() {
-    install!(gu_bindings::memory::text(), initialize);
+pub(crate) fn install_init() {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    static INSTALLED: AtomicBool = AtomicBool::new(false);
+    if !INSTALLED.swap(true, Ordering::AcqRel) { install!(gu_bindings::memory::text(), initialize); }
 }

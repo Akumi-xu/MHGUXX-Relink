@@ -314,7 +314,10 @@ int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t
 void rm_host_claims_release(RmMod *mod);
 int rm_host_register_controller(RmMod *mod, const RmControllerV1 *spec);
 void rm_controller_error(RmMod *mod, const char *reason);
+typedef int (*RmMonsterOpFn)(void *, RmMonsterOpV1 *, const char *, uint32_t);
+int rm_monster_hook_scoped(uint32_t owner, RmMonsterHookV1 *event, RmMonsterOpFn call, void *ctx);
 int rm_monster_hook(uint32_t owner, RmMonsterHookV1 *event);
+int rm_script_monster_op(const RmMod *m, RmMonsterOpV1 *op, const char *json, uint32_t len);
 int rm_host_register_think(RmMod *mod, const char *json, size_t len);
 int rm_host_register_content(RmMod *mod, const char *json, size_t len);
 #define RM_STYLE_MAX (1u << 20)

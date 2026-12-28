@@ -20,7 +20,7 @@ mod hunt;
 pub(crate) mod icon;
 mod notes;
 pub(crate) mod response;
-mod spawn;
+pub(crate) mod spawn;
 mod templates;
 
 struct Definition {

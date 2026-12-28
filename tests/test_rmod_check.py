@@ -74,6 +74,28 @@ class RmodCheckTest(unittest.TestCase):
         header = (ROOT / 'sdk/runtime-mod/wasm/rmod_wasm.h').read_text(encoding='utf-8')
         self.assertEqual(set(re.findall(r'{"(rm_\w+)"', wasm)), set(re.findall(r'RM_IMPORT\("(rm_\w+)"', header)))
 
+    def test_monster_hook_ids(self):
+        header = (ROOT / 'runtime/mod_native_content.h').read_text(encoding='utf-8')
+        lua = (ROOT / 'runtime/runtime_mod_lua.c').read_text(encoding='utf-8')
+        guest = (ROOT / 'runtime/gu/src/monster/rm.rs').read_text(encoding='utf-8')
+        hooks = re.findall(r'\bRM_(HOOK_\w+)', header)
+        variants = guest.split('enum Hook {', 1)[1].split('}', 1)[0]
+        self.assertEqual([h[5:].replace('_', '').lower() for h in hooks],
+                         re.findall(r'[a-z]+', variants.lower()))
+        self.assertCountEqual(hooks, re.findall(r'CONSTANT\((HOOK_\w+)\)', lua))
+        self.assertEqual(set(hooks), {name for name in rc.KNOWN_API if name.startswith('HOOK_')})
+
+    def test_monster_op_ids(self):
+        header = (ROOT / 'runtime/mod_native_content.h').read_text(encoding='utf-8')
+        lua = (ROOT / 'runtime/runtime_mod_lua.c').read_text(encoding='utf-8')
+        ops = re.findall(r'\bRM_(MOP_\w+)', header)
+        guest = (ROOT / 'runtime/gu/src/monster/rm/ops.rs').read_text(encoding='utf-8')
+        ids = re.findall(r'const (\w+): u32 = (\d+);', guest)
+        self.assertEqual(ids, [(name[4:], str(i)) for i, name in enumerate(ops, 1)])
+        self.assertCountEqual(ops, re.findall(r'CONSTANT\((MOP_\w+)\)', lua))
+        self.assertEqual(set(ops), {name for name in rc.KNOWN_API if name.startswith('MOP_')})
+        self.assertIn('monster_op_v1', rc.KNOWN_API)
+
     def test_valid_mod(self):
         e, w = self.errors(self.make())
         self.assertEqual(e, [])

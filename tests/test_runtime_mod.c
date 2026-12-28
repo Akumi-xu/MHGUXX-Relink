@@ -4211,6 +4211,14 @@ static uint32_t controller_send(Cpu *cpu, const char *json, uint32_t len) {
     }
     return controller_index == controller_reject;
 }
+static int controller_op(void *user, RmMonsterOpV1 *op, const char *json, uint32_t len) {
+    ++*(int *)user;
+    CHECK(op->op == RM_MOP_PROGRAM && op->slot == 2 && op->values[0] == -1.25f && op->args[0] == UINT32_MAX);
+    CHECK(len == 2 && !memcmp(json, "{}", len) && !op->result[0] && !op->data[1]);
+    op->result[0] = 0x87654321;
+    op->data[1] = 0.125f;
+    return 0;
+}
 static void test_controllers(void) {
     puts("== independent update/HUD, RM ownership, batches, callback errors and rollback ==");
     const char *ids[] = {"rm-native", "rm-lua", "rm-wasm"};
@@ -4230,7 +4238,14 @@ static void test_controllers(void) {
         "assert(rm.hud_circle(5,6,7,0x12345678) and rm.hud_triangle(10,11,12,13,14,15,0xabcdef01))\n"
         "assert(rm.hud_text(1,2,18,0x11223344,'A中') and rm.hud_measure(18,'A中')==24)\n"
         "assert(rm.hud_image(3,0,0,20,40,0.25,0,0.75,1,0x01020304)) end, function(e)\n"
-        "assert(e.size==64); if e.event==rm.HOOK_REQUEST and e.args[3]==42 then return t,d,e.species,2 end end))\n"
+        "assert(e.size==64 and rm.HOOK_HUNTER_HIT==25 and rm.HOOK_AI_SET==39 and rm.HOOK_AILMENT_METER==41)\n"
+        "if e.event==rm.HOOK_DRIVE then local p=rm.monster_op_v1{op=rm.MOP_PROGRAM,slot=2,args={4294967295},values={-1.25},json='{}'}\n"
+        "assert(p.result[1]==0x87654321 and p.data[2]==0.125 and not rm.monster_op_v1{op=rm.MOP_ACTION,json='x'})\n"
+        "assert(not rm.monster_op_v1{op=rm.MOP_PROFILE,json=string.rep('x',8193)})\n"
+        "local q={op=rm.MOP_PROGRAM,slot=2,args={4294967295},values={-1.25},json='{}'}\n"
+        "for i=2,64 do assert(rm.monster_op_v1(q)) end; assert(not rm.monster_op_v1(q)) end\n"
+        "if e.event>=rm.HOOK_HUNTER_HIT then return e.event,e.args[1],e.args[4],2 end\n"
+        "if e.event==rm.HOOK_REQUEST and e.args[3]==42 then return t,d,e.species,2 end end))\n"
         "assert(not rm.register_controller_v1(function() end))\n"
         "local j=rm.asset_read('style.json'); assert(rm.register_content('{}'))\n"
         "assert(rm.register_monsters_v2('[]',function() return 5 end))\n"
@@ -4276,6 +4291,17 @@ static void test_controllers(void) {
             CHECK(rm_monster_hook(i, &msg) && msg.result[0] == 2 && msg.result[1] == 1);
         }
 #endif
+        RmMonsterHookV1 ext = {.size = sizeof ext, .args = {0x80000001,0,0,UINT32_MAX}};
+        for (int i=1; i<=n; ++i) {
+            if (pass && i == 2) continue;
+            for (ext.event=RM_HOOK_HUNTER_HIT; ext.event<=RM_HOOK_CODEC_RECEIVE; ++ext.event) {
+                int calls = 0;
+                CHECK(rm_monster_hook_scoped(i, &ext, controller_op, &calls) && calls == (ext.event == RM_HOOK_DRIVE ? (i==2 ? 64 : 1) : 0) &&
+                      ext.result[0] == ext.event && ext.result[1] == ext.args[0] &&
+                      ext.result[2] == UINT32_MAX && ext.result[3] == (unsigned)i);
+            }
+            CHECK(!rm_monster_hook(i, &ext)); // All fixtures would accept an unknown event.
+        }
         msg.event = RM_HOOK_TICK;
         for (int i=1; i<=n; ++i) CHECK(!rm_monster_hook(i, &msg));
         msg.event = RM_HOOK_REQUEST;
