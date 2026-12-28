@@ -314,6 +314,38 @@ end
 - `MATERIAL` 的 `slot` 为模型材质号（0 至 255）。`MATERIAL_COLOR` 设置 `color` RGBA，`MATERIAL_LIGHT` 设置 `light` 漫反射光 RGB。RGB 分量范围 0 至 8，透明度范围 0 至 1，实际显示取决于着色器。`MATERIAL_BASE_MAP`、`MATERIAL_NORMAL_MAP`、`MATERIAL_SPECULAR_MAP` 可组合，从同一模型的 `source` 材质号借用对应底色、法线、高光贴图。所有来源均按本次绘制前的绑定读取，允许两个材质互换贴图。
 - 只在对应绘制阶段应用并随即恢复。持续效果需每次回调重发。不支持的着色器输入、缺少的贴图、无效模型槽和已移除的关节会被跳过。
 
+### 关节变换与相机
+
+#### Attachment transforms and camera
+
+在控制器中声明 `"callback":true,"actions":true,"pose_joints":[9,24]`。当前实例的 V2 回调可读取一次模拟姿态快照，同一帧多次查询得到相同内容。列表顺序决定返回槽位。上例中槽位 0 对应逻辑关节 9，槽位 1 对应逻辑关节 24。最多 64 个编号，每个为 0 至 254。省略列表或留空会关闭采集。可以单独使用，无需开启 `combat`。
+
+Set `callback` and `actions` to true and declare `pose_joints` in the controller. The active V2 callback can read the same simulation snapshot repeatedly. Up to 64 logical joint IDs in 0–254 are accepted. Slots follow declaration order, so `[9,24]` puts joint 9 in slot 0 and joint 24 in slot 1. Omit the list or leave it empty to disable sampling. Combat reports are independent.
+
+| 绑定 / Binding | 读取当前快照 / Read the current snapshot |
+| --- | --- |
+| Native | `rm_native_monster_pose_v1(api, view, &pose)` via `RmNativeMonsterPoseV1` |
+| WASM | `rm_monster_pose_v1(&pose)` |
+| Lua | `rm.monster_pose_v1()` returns a table or `nil` |
+
+C 端初始化 `RmMonsterPoseV1 pose = {.size = sizeof pose, .version = 1};`。返回 0 后用 `rm_monster_pose_joint(&pose, slot)` 读取，查询失败返回 -1。单个关节缺失时，对应的 `joint_mask` 位为 0，辅助函数返回 `NULL`，其余槽位不变。Lua 从 1 开始编号，按 `joint_count` 遍历并跳过空槽。每个关节依次存放 X、Y、Z 轴和世界坐标原点四个三维向量，保留轴长。快照采样早于仅供绘制的骨骼修改。
+
+Initialize the C result as shown above. On success (0), read a zero-based slot through `rm_monster_pose_joint(&pose, slot)`. The query returns -1 if unavailable. Missing joints clear the corresponding bit in `joint_mask[slot / 32]` and the helper returns `NULL`. In Lua, iterate from 1 to `joint_count` and skip nil entries. Each transform holds four float3 columns in order, the X, Y and Z axes followed by the world origin. Axis lengths are preserved. The snapshot precedes draw-only bone edits.
+
+```lua
+local pose = rm.monster_pose_v1()
+if pose and pose.joint[1] then
+    local z, origin = pose.joint[1][3], pose.joint[1][4]
+    -- Local offset (0, 0, 8) in GU units.
+    local point = {}
+    for i = 1, 3 do point[i] = origin[i] + 8 * z[i] end
+end
+```
+
+仅在 `flags` 包含 `RM_POSE_CAMERA_V1`（Lua 为 `rm.POSE_CAMERA`）时读取 `eye`、`up`、`target`、`near_z`、`far_z`、`aspect` 和 `fov`。垂直视角以度为单位，已应用宿主的视角调整。缺少相机时仍可读取关节。终结动作中的后续回调仍会更新姿态，战斗回执和动态攻击不会重启。若要绘制场景特效，可在控制器回调中保存数值，再由 `host.frame` 一次提交本次更新的图元。不要保留回调中的视图指针。旧宿主上，Native 和 Lua 模组应在注册前探测查询入口，缺少时省略 `pose_joints`。直接导入新函数的 WASM 需要支持此接口的宿主。
+
+Read the camera fields only when `flags` contains `RM_POSE_CAMERA_V1` (Lua `rm.POSE_CAMERA`). The vertical FOV is in degrees and includes the host projection adjustment. Missing camera data leaves joints usable. Later callbacks in a terminal motion still receive fresh transforms after combat reports and live attacks have ended. For scene effects, copy values in the controller callback and submit that update's batches together from `host.frame`. Never retain the callback's view pointer. Native and Lua mods can probe for the query before registration and omit `pose_joints` on older hosts. A WASM module importing the function requires a compatible host.
+
 ## 飞行与落地
 
 仅用动作图就能飞。以下是 `controller` 示例，替换为自己的动作槽和速度。`links` 在片段结束时检查本次移动后的飞行状态与是否受阻。起飞失败重新尝试；落地尚未完成时重复下降段。

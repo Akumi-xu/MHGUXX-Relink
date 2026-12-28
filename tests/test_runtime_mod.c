@@ -3793,6 +3793,8 @@ static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     test_monster_world(owner, view);
     f->move = 223;
     RmMonsterActions batch = {0};
+    batch.pose = (RmMonsterPoseV1){.size = sizeof batch.pose, .version = 1, .instance = f->instance,
+        .joint_count = 64, .joint_mask = {0, 0x80000000u}, .joint = {[63][3][2] = -41}};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = f->instance,
                                           .hits = 2, .last_part = 6, .accepted = {[6] = 137}};
     batch.slots[1] = (RmMonsterActionStateV1){.kind = RM_ACTION_ATTACK, .status = RM_ACTION_ACTIVE, .remaining = 8};
@@ -3805,6 +3807,12 @@ static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     CHECK(batch.commands[1].slot == 1 && batch.commands[1].kind == RM_ACTION_RESHAPE);
     CHECK(batch.commands[RM_ACTION_LIMIT - 1].data.bone.scale[2] == 1);
     CHECK(rm_monster_think(owner, &view, &plain) == 12);
+    // A later terminal tick has a fresh pose but no receipts or permission to attack.
+    f->flags = RM_MONSTER_SLAIN;
+    batch.combat = (RmMonsterCombatV1){0};
+    batch.slots[1] = (RmMonsterActionStateV1){0};
+    batch.pose.joint[63][3][2] = -56;
+    CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch, &terrain) == 14 && !batch.count);
     f->flags = RM_MONSTER_SUSPEND;
     CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch, &terrain) == RM_MONSTER_DEFAULT && batch.count == UINT32_MAX);
     f->move = 222;
@@ -3956,6 +3964,9 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     RmMonsterActions batch = {0};
     batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = v.base.instance,
         .event_count = 1, .events = {{.kind = RM_EVENT_DAMAGE, .part = 4, .amount = 91}}};
+    batch.pose = (RmMonsterPoseV1){.size = sizeof batch.pose, .version = 1, .instance = 7,
+        .flags = RM_POSE_CAMERA_V1, .fov = 48, .up = {0,1,0}, .target = {0,0,1}, .joint_count = 64,
+        .joint_mask = {0, 0x80000000u}, .joint = {[63][3][2] = -41}};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = 7,
         .flags = RM_COMBAT_REACTION | RM_COMBAT_GUARDED, .reaction = 3, .part = 4, .secondary = 255,
         .bearing = -127.5f, .accepted = {[4] = 256, [7] = 12}, .last_part = 7, .hits = 3};

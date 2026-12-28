@@ -59,6 +59,8 @@ pub(crate) struct Controller {
     zones: Vec<[u8; 10]>,
     #[serde(default)]
     combat: bool,
+    #[serde(default)]
+    pose_joints: Vec<u8>,
     // (HDE row, expected total power, elemental share). The element
     // itself is carried by the live GU contact and still drives blights.
     #[serde(default)]
@@ -416,6 +418,7 @@ struct State {
     jump: actions::Jump,
     field: field::Active,
     actions: Option<Box<actions::Active>>,
+    terminal_pose: Option<Box<actions::Packet>>,
     flying: bool,
     fall_overrun: f32,
     stock_choice: Option<u8>,

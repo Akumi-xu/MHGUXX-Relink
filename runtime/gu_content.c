@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include "rt.h"
 #include "forge.h"
+#include "config.h"
 #include "interp.h"
 #include "runtime_mod_internal.h"
 
@@ -186,10 +187,12 @@ static void gu_monster(Cpu *c) {
                    offsetof(RmMonsterActions, world) == 3460 && sizeof(RmMonsterWorldV1) == 1356 &&
                    offsetof(RmMonsterActions, combat) == 4816 && sizeof(RmMonsterCombatV1) == 72 &&
                    offsetof(RmMonsterCombatV1, accepted) == 16 && offsetof(RmMonsterCombatV1, bearing) == 68 &&
-                   sizeof(RmMonsterActions) == 4888, "monster actions ABI");
+                   offsetof(RmMonsterActions, pose) == 4888 && sizeof(RmMonsterPoseV1) == 3152 &&
+                   offsetof(RmMonsterPoseV1, joint) == 80 && sizeof(RmMonsterActions) == 8040, "monster actions ABI");
     const uint32_t header = prefix + sizeof(RmMonsterObservationV1) + 4;
-    bool combat = c->r[2] == header + sizeof(RmMonsterActions);
-    bool world = combat || c->r[2] == header + offsetof(RmMonsterActions, combat);
+    bool pose = c->r[2] == header + sizeof(RmMonsterActions);
+    bool combat = c->r[2] == header + offsetof(RmMonsterActions, pose);
+    bool world = pose || combat || c->r[2] == header + offsetof(RmMonsterActions, combat);
     bool actions = world || c->r[2] == header + offsetof(RmMonsterActions, world);
     if (!owner || (!extended && !actions && c->r[2] != prefix) || !kernel_mapped(src, c->r[2])) return;
     memcpy(&view, G2H(src), sizeof view);
@@ -201,10 +204,27 @@ static void gu_monster(Cpu *c) {
         if (observed) memcpy(&obs, G2H(src + prefix), sizeof obs);
         RmMonsterActions batch;
         batch.combat = (RmMonsterCombatV1){0};
-        if (combat) {
+        batch.pose.size = 0;
+        if (pose) {
+            memcpy(&batch.pose, G2H(src + header + offsetof(RmMonsterActions, pose)), sizeof batch.pose);
+            if (batch.pose.size != sizeof batch.pose || batch.pose.version != 1 ||
+                batch.pose.instance != view.base.instance || !batch.pose.joint_count ||
+                batch.pose.joint_count > RM_POSE_JOINTS_V1) return;
+            if (batch.pose.flags & RM_POSE_CAMERA_V1) {
+                // The guest stores unscaled degrees. Use the same live FOV
+                // and aspect adjustment as the perspective matrix callers.
+                const float radians = 0.01745329252f;
+                float fov = camera_fovy(batch.pose.fov * radians, batch.pose.aspect) / radians;
+                if (fov > 1.f && fov < 179.f) batch.pose.fov = fov;
+                else batch.pose.flags &= ~RM_POSE_CAMERA_V1;
+            }
+        }
+        if (combat || pose) {
             memcpy(&batch.combat, G2H(src + header + offsetof(RmMonsterActions, combat)), sizeof batch.combat);
-            if (batch.combat.size != sizeof batch.combat || batch.combat.version != 1 ||
-                batch.combat.instance != view.base.instance) return;
+            // A pose may be requested without combat reporting.
+            if ((combat || batch.combat.size) &&
+                (batch.combat.size != sizeof batch.combat || batch.combat.version != 1 ||
+                 batch.combat.instance != view.base.instance)) return;
         }
         memcpy(batch.slots, G2H(src + header), sizeof batch.slots);
         batch.world.size = 0;
