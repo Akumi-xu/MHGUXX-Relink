@@ -494,6 +494,33 @@ int main(int argc, char **argv) {
         set_env("MHGU_CONFIG", path);
         g_config = initial; config_load();
     }
+    {   // [Display] StreamerMode: off by default; a hot choice (Off, Auto, Controller, Keyboard); saved/live
+        assert(config_defaults().streamer_mode == STREAMER_OFF && config_live_streamer_mode() == STREAMER_OFF);
+        const ConfigSetting *s = config_setting("StreamerMode");
+        assert(s && s->section && !strcmp(s->section, "Display") && s->kind == SET_CHOICE && !s->restart &&
+               s->choices && !strcmp(s->choices, "Off,Auto,Controller,Keyboard"));
+        char h[2048];
+        assert(config_help("StreamerMode", h, sizeof h) && strstr(h, "bottom-left") && strstr(h, "Auto"));
+        char streamer_path[1200];
+        snprintf(streamer_path, sizeof streamer_path, "%s.streamer", path);
+        remove(streamer_path);
+        set_env("MHGU_CONFIG", streamer_path);
+        g_config = initial; config_load();
+        char *st = read_file(streamer_path);
+        assert(st && strstr(st, "StreamerMode = Off") && strstr(st, "Streamer mode"));
+        free(st);
+        Config sc = config_editable();
+        sc.streamer_mode = STREAMER_AUTO;
+        assert(config_save(&sc, error, sizeof error) && config_live_streamer_mode() == STREAMER_AUTO &&
+               !config_restart_key("StreamerMode"));
+        sc.streamer_mode = STREAMER_CONTROLLER;
+        assert(config_save(&sc, error, sizeof error) && config_live_streamer_mode() == STREAMER_CONTROLLER);
+        g_config = initial; config_load();
+        assert(config_editable().streamer_mode == STREAMER_CONTROLLER && config_live_streamer_mode() == STREAMER_CONTROLLER);
+        remove(streamer_path);
+        set_env("MHGU_CONFIG", path);
+        g_config = initial; config_load();
+    }
     {   // [Multiplayer] AcceptModdedDamage: off by default, an environment override, and a hot INI setting
         char accept_path[1200];
         snprintf(accept_path, sizeof accept_path, "%s.accept", path);

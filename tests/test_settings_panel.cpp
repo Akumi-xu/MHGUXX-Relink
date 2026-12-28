@@ -615,6 +615,49 @@ int main() {
         tab_to("display.mode", ImGuiKey_GamepadL1);
     }
 
+    // [Display] Streamer mode: a saved, live choice (Off, Auto, Controller, Keyboard). The drawing itself is exercised
+    // by the real-game smoke runs (the overlay is not built into this headless test).
+    {
+        remove("obj/settings-test/panel-settings.ini");
+        Config fresh = config_defaults();
+        config_store_loaded(&fresh);
+        config_runtime_init(&fresh);
+        opened = false;
+        frame();
+        act_init(nullptr);
+        opened = true;
+        idle();
+        tab_to("display.mode", ImGuiKey_GamepadL1);
+        down_to("streamer.mode");
+        confirm();  // (current: Off; the choices are Off, Auto, Controller, Keyboard)
+        selected("choice.0");
+        down();
+        selected("choice.1");
+        confirm();
+        selected("streamer.mode");
+        press(ImGuiKey_GamepadFaceUp);  // Y saves
+        assert(!settings_panel_dirty());
+        assert(config_editable().streamer_mode == STREAMER_AUTO && config_live_streamer_mode() == STREAMER_AUTO);
+        press(ImGuiKey_Home);  // (Save leaves the focus on Reset)
+        down_to("streamer.mode");
+        confirm();  // (current: Auto, choice 1; move to Keyboard: choice 3)
+        selected("choice.1");
+        down(2);
+        selected("choice.3");
+        confirm();
+        selected("streamer.mode");
+        press(ImGuiKey_GamepadFaceUp);
+        assert(!settings_panel_dirty());
+        assert(config_editable().streamer_mode == STREAMER_KEYBOARD && config_live_streamer_mode() == STREAMER_KEYBOARD);
+        opened = false;
+        frame();
+        config_store_loaded(&baseline);
+        config_runtime_init(&baseline);
+        opened = true;
+        idle();
+        tab_to("display.mode", ImGuiKey_GamepadL1);
+    }
+
     idle();
     selected("display.mode");
     // A click outside the menu unfocuses every window; the menu takes its focus back (it used to assert in SetNavID)

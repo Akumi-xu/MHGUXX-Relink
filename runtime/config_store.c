@@ -50,6 +50,7 @@ static SDL_AtomicInt live_hdr_highlights = {0x42700000}, live_hdr_shadows = {0x4
 static SDL_AtomicInt live_hdr_saturation = {0x42480000}, live_hdr_highlight_saturation = {0x42a40000};  // 50, 82
 // [Performance]
 static SDL_AtomicInt show_fps;
+static SDL_AtomicInt streamer_mode;
 static SDL_AtomicInt show_battery;
 static SDL_AtomicInt show_power;
 static SDL_AtomicInt show_temperature;
@@ -146,6 +147,8 @@ static HpScale live_hp;
 // remove an unchanged FOV/FPS override supplied by the development environment.
 static void publish_live(const Config *c, bool all) {
     if (all || c->fps != saved.fps) set_float(&live_fps, (float)c->fps);
+    if (all || c->streamer_mode != saved.streamer_mode)
+        SDL_SetAtomicInt(&streamer_mode, c->streamer_mode);
     if (all || c->fov != saved.fov) set_float(&live_fov, c->fov);
     if (all || c->mouse_sensitivity != saved.mouse_sensitivity) set_float(&live_mouse, c->mouse_sensitivity);
     if (all || c->mouse_sensitivity_y != saved.mouse_sensitivity_y) set_float(&live_mouse_y, c->mouse_sensitivity_y);
@@ -468,6 +471,7 @@ int config_show_battery(void) { return SDL_GetAtomicInt(&show_battery); }
 int config_show_power(void) { return SDL_GetAtomicInt(&show_power); }
 int config_show_temperature(void) { return SDL_GetAtomicInt(&show_temperature); }
 bool config_show_fps(void) { return SDL_GetAtomicInt(&show_fps) != 0; }
+int config_live_streamer_mode(void) { return SDL_GetAtomicInt(&streamer_mode); }
 bool config_restart_required(const Config *c) {
     if (!runtime_ready) return false;
     for (int i = 0; i < g_nsettings; i++) {

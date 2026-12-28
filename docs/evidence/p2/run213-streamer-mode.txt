@@ -1,0 +1,26 @@
+run213：主播模式 / Streamer mode（左下角实时输入显示）（2026-12-28）
+
+== 功能 ==
+- 新设置 `[Display] StreamerMode`（F1 → 显示 → 主播模式 / Streamer mode）：`Off`（默认）/ `Auto` / `Controller` / `Keyboard`；保存即时生效（`config_live_streamer_mode` 原子 live getter）。
+- 开启后窗口左下角显示实时输入框：
+  - `Auto` 按最后使用的设备自动切换（`host_input_last_device`：键盘/鼠标/滚轮 → 键盘+鼠标图；手柄按钮/扳机/摇杆 → 手柄图；无手柄且无触控时初始为键盘）；`Controller`/`Keyboard` 可固定。
+  - 手柄图：L1/L2/L3、R1/R2/R3、十字键、四个面键、Back/Start、双摇杆及方向楔形；按下的按钮/扳机（模拟扳机过阈值）与摇杆方向（原始物理轴 ±约37%）绿色填充高亮；面键标签默认按 Switch 位置 X/Y/A/B（`FaceButtons=Position`），`FaceButtons=Label` 时用控制器物理标签（SDL，找不到时 Xbox 字母）；背键/Guide/触摸板/Misc1-6 等图上没有的额外按钮在下方以名字列出（如 `Left paddle 1`）。
+  - 键盘+鼠标图：完整键盘（Esc/F1-F12/主键区/导航/小键盘）+ 鼠标左右/中键/滚轮/侧键；按下的键、鼠标键、滚轮高亮；recomp 保留键暗显；图上没有的键（媒体键等）在下方列出。
+  - 标题 `Controller` / `Keyboard` 用菜单语言（`settings_text(config_language(), ...)`，7 语言 key 已有）。
+  - 输入来源为 `host_input_held`（物理键盘/鼠标/手柄状态，不是 Game actions 重映射后的按钮字）+ `host_input_pad_axes`，显示“玩家实际按了什么”。
+  - 打开的设置/Forge/其它 overlay 菜单、触控布局编辑器、或在屏幕触控开启时隐藏；关闭后恢复；游戏内 F12 截图/录屏会包含它；overlay 的 notice/FPS/暂停文字绘制在其上。
+  - 复用了 Game actions 的 `runtime/binding_view`（手柄与键盘/鼠标线稿）：新增 `BVParams.face_labels[4]`（N/W/E/S 可选标签，参与 layout cache key）和 `BVParams.passive`（不创建 InvisibleButton、不 hover/点击/提示/改鼠标光标；调用方自己 Dummy 保持游标在窗口内）；默认行为不变。
+- 实现：`runtime/config.h/.c` + `config_store.c`（STREAMER_* 枚举、字段、默认模板 `[Display] StreamerMode = Off`、SET_CHOICE、live 原子）、`runtime/settings_panel.cpp`（Display 行 `streamer.mode`、same/reset、help）、`runtime/settings_panel.h` + `runtime/host_input.c`（`host_input_pad_axes`、`host_input_pad_face_labels`）、`runtime/overlay.cpp`（`draw_streamer()`、early-return/`overlay_busy` 计入、菜单/触控编辑/触控显示时隐藏）、`runtime/binding_view.h/.cpp`（face_labels/passive）、7 语言 locale、`docs/STREAMER-MODE.md`。
+- 无新导出/ABI/键位/`[Actions]`/`[Touch]` 语法变化；仅新增 `[Display] StreamerMode` 设置。
+
+== 验证 ==
+- `make -j12` 通过。
+- `make test-settings` 通过：新增 StreamerMode 默认值 Off、SET_CHOICE 无重启、choices 字符串、`config_help`、默认 INI 模板、保存/重载、live getter（Auto → Controller）。
+- `make test-settings-panel` 通过：新增 Display 行配音 Off→Auto→Keyboard 保存并核对 live；既有 Display、设置、Touch、Game actions chord、组合按键触发键用例全部回归通过。
+- `make test-settings-locale` 通过（7 语言新文案 + 字体覆盖）。
+- 真机 Linux（town，`MHGU_CONTROL` `keyev`）：
+  1) `StreamerMode = Keyboard`：按住 `w`+`Space` 时左下角键盘框明显高亮 W 与 Space、鼠标图正常（`run213-streamer-keyboard.png`，1896×1014；`run213-streamer-keyboard.log.txt`）。
+  2) `StreamerMode = Controller`：显示手柄线稿（L2/R2/L1/R1/L3/R3、十字键、X/Y/A/B 面键），`run213-streamer-controller.png`。
+  3) `StreamerMode = Auto`：按 `w`+`Space` 显示键盘（`run213-streamer-auto.png`）。
+  4) 菜单开关：F1 打开时左下角输入框隐藏（`run213-streamer-menu-hidden.png`），F1 关闭后恢复（`run213-streamer-menu-closed.png`），无断言/崩溃。
+- 未验证：实体手柄按钮/扳机/摇杆在实时 overlay 中高亮与 Auto 从键盘切到手柄（键盘路径与绘制由真机/预览覆盖，手柄 held 高亮由 `binding_view` 预览 `pad_held` 覆盖）；Android/Windows 实机；译文母语审校；触控开启时按设计隐藏；带黑边窗口（本测试环境的 942×1014 / 1896×1014 窗口）中按窗口左下角而非游戏画面左下角定位；完整键盘无紧凑布局；鼠标移动不显示。

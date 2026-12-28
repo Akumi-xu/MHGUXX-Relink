@@ -580,6 +580,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(menu_confirm);
     SAME(confirm_exit);
     SAME(show_fps);
+    SAME(streamer_mode);
     SAME(menu_chord);
     SAME(title_back_exit);
     SAME(show_battery);
@@ -2569,6 +2570,7 @@ void reset_section() {
         c.aspect_ratio = f.aspect_ratio;
         c.fov = f.fov;
         c.ui_anchor = f.ui_anchor;
+        c.streamer_mode = f.streamer_mode;
 #if defined(MHGU_DUAL_SCREEN) && !defined(__ANDROID__) && !defined(MHGU_OHOS)  // (Android/OHOS: on its own tab)
         c.second_display = f.second_display;
         SDL_strlcpy(c.bottom_panels, f.bottom_panels, sizeof c.bottom_panels);
@@ -3253,6 +3255,10 @@ std::vector<Row> main_rows() {
         add_choice(
             r, "anchor", "HUD anchor", c.ui_anchor - 1, {"16:9", "21:9", "32:9", tr("Edges")},
             [](int v) { c.ui_anchor = v + 1; }, ini("UIAnchor"));
+        add_choice(r, "streamer.mode", "Streamer mode", c.streamer_mode,
+                   {tr("Off"), tr("Auto"), tr("Controller"), tr("Keyboard")},
+                   [](int v) { c.streamer_mode = v; }, ini("StreamerMode"));
+        r.back().help = tr("Shows the inputs held now in a box at the bottom-left corner: the keyboard and mouse or the controller, following the device last used (or always the one picked). For streams and recordings. Hidden while a menu is open or the on-screen touch controls are shown. Takes effect when Save is pressed.");
 #if defined(MHGU_DUAL_SCREEN) && !defined(__ANDROID__) && !defined(MHGU_OHOS)  // (Android/OHOS: on its own tab)
         dual_screen_rows(r);
 #endif

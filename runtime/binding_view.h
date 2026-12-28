@@ -113,6 +113,10 @@ struct BVParams {
     BVColors colors = {};
     float font_px = 13.f;
     float max_height = 0;  // the height the drawing may take (0: any): it picks the controller's layout and bv_fit_width the size
+    // The streamer input display: face-button labels N, W, E, S (nullptr: "N", "W", "E", "S"), and a drawing-only mode
+    // (no hover, click, cursor or tooltip; the caller places it)
+    const char *face_labels[4] = {nullptr, nullptr, nullptr, nullptr};
+    bool passive = false;
 };
 struct BVResult {
     int clicked = 0;   // the input the player clicked (0 none)

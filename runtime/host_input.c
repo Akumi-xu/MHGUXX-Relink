@@ -2133,6 +2133,36 @@ static int pad_capture_poll(bool capturing) {
 // The on-screen controls are the controller: until a real keyboard/mouse or pad is used, a touch device defaults to
 // the controller prompts (old Android behaviour: virtual buttons look like gamepad buttons, not keyboard keys).
 int host_input_last_device(void) { return g_last_dev >= 0 ? g_last_dev : (pad || config_live_touch_enable()) ? 0 : 1; }
+// The physical controller's sticks (left x, y then right x, y; y up, -32767..32767) for the streamer input display; zeros
+// when no controller is in use.
+void host_input_pad_axes(int axes[4]) {
+    for (int i = 0; i < 4; i++) axes[i] = 0;
+    if (!pad) return;
+    axes[0] = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+    axes[1] = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+    axes[2] = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX);
+    axes[3] = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY);
+}
+// The physical face-button labels of the controller in use (N, W, E, S): SDL's labels, or an Xbox pad's letters when
+// it gives none or there is no controller. [Controls] FaceButtons = Label reads these; Position uses the Switch letters.
+void host_input_pad_face_labels(char out[4][8]) {
+    static const char *const fallback[4] = {"Y", "X", "B", "A"};  // N, W, E, S: an Xbox pad's physical letters
+    static const SDL_GamepadButton face[4] = {SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_WEST,
+                                              SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH};
+    for (int i = 0; i < 4; i++) {
+        const char *l = fallback[i];
+        if (pad) {
+            switch (SDL_GetGamepadButtonLabel(pad, face[i])) {
+            case SDL_GAMEPAD_BUTTON_LABEL_A: l = "A"; break;
+            case SDL_GAMEPAD_BUTTON_LABEL_B: l = "B"; break;
+            case SDL_GAMEPAD_BUTTON_LABEL_X: l = "X"; break;
+            case SDL_GAMEPAD_BUTTON_LABEL_Y: l = "Y"; break;
+            default: break;
+            }
+        }
+        snprintf(out[i], 8, "%s", l);
+    }
+}
 int host_input_sw_sources(int btn, int dev, int *out, int max) { return act_sw_sources(NULL, btn, dev, out, max); }
 // The inputs that are down right now, for the settings menu's drawing of the controller or the keyboard (it lights them):
 // SDL scancodes, KEY_MOUSE + button, the wheel while a notch is a press, and ACT_PAD + the controller's buttons

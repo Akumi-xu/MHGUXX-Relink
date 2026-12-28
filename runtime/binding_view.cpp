@@ -307,7 +307,8 @@ struct Builder {
     }
 };
 
-void build_controller(Layout &L, float fs, float W, float chip_w, float gutter, float pad, bool columns) {
+void build_controller(Layout &L, float fs, float W, float chip_w, float gutter, float pad, bool columns,
+                      const char *const face_labels[4]) {
     float dw = W - 2 * (chip_w + gutter);
     float S = std::min(dw / CW, .085f * fs);
     S = std::max(S, .12f);
@@ -383,11 +384,15 @@ void build_controller(Layout &L, float fs, float W, float chip_w, float gutter, 
             anchors_rect(s);
         }
     }
-    // face buttons, named by position
-    b.circle(PAD_BTN(SDL_GAMEPAD_BUTTON_NORTH), 765, 188, 33, "N", SIDE_R, 1.15f);
-    b.circle(PAD_BTN(SDL_GAMEPAD_BUTTON_WEST), 700, 253, 33, "W", SIDE_R, 1.15f);
-    b.circle(PAD_BTN(SDL_GAMEPAD_BUTTON_EAST), 830, 253, 33, "E", SIDE_R, 1.15f);
-    b.circle(PAD_BTN(SDL_GAMEPAD_BUTTON_SOUTH), 765, 318, 33, "S", SIDE_R, 1.15f);
+    // face buttons, named by position (the streamer input display can pass the controller's own labels)
+    const char *lab_n = face_labels && face_labels[0] ? face_labels[0] : "N";
+    const char *lab_w = face_labels && face_labels[1] ? face_labels[1] : "W";
+    const char *lab_e = face_labels && face_labels[2] ? face_labels[2] : "E";
+    const char *lab_s = face_labels && face_labels[3] ? face_labels[3] : "S";
+    b.circle(PAD_BTN(SDL_GAMEPAD_BUTTON_NORTH), 765, 188, 33, lab_n, SIDE_R, 1.15f);
+    b.circle(PAD_BTN(SDL_GAMEPAD_BUTTON_WEST), 700, 253, 33, lab_w, SIDE_R, 1.15f);
+    b.circle(PAD_BTN(SDL_GAMEPAD_BUTTON_EAST), 830, 253, 33, lab_e, SIDE_R, 1.15f);
+    b.circle(PAD_BTN(SDL_GAMEPAD_BUTTON_SOUTH), 765, 318, 33, lab_s, SIDE_R, 1.15f);
     // centre
     b.circle(PAD_BTN(SDL_GAMEPAD_BUTTON_BACK), 432, 272, 17, "", SIDE_B, 1.f, ICON_BACK);
     b.circle(PAD_BTN(SDL_GAMEPAD_BUTTON_START), 568, 272, 17, "", SIDE_B, 1.f, ICON_START);
@@ -508,6 +513,8 @@ uint64_t layout_key(const BVParams &p, float W) {
     int w = (int)W, f = (int)(p.font_px * 10);
     int mh = (int)p.max_height;
     h = fnv(h, &p.scheme, sizeof p.scheme), h = fnv(h, &w, sizeof w), h = fnv(h, &f, sizeof f), h = fnv(h, &mh, sizeof mh);
+    for (int i = 0; i < 4; i++)
+        if (p.face_labels[i]) h = fnv(h, p.face_labels[i], strlen(p.face_labels[i]) + 1);
     for (int i = 0; i < p.n_inputs; i++) {
         const BVInput &in = p.inputs[i];
         h = fnv(h, &in.code, sizeof in.code), h = fnv(h, &in.n, sizeof in.n), h = fnv(h, &in.conflict, sizeof in.conflict);
@@ -774,7 +781,7 @@ void build_layout(Layout &L, const BVParams &p, float W, int mode) {
     if (p.scheme == BV_CONTROLLER) {
         float chip_w = columns ? std::clamp(W * .19f, fs * 8.f, fs * 13.f) : 0.f;
         gutter = columns ? fs * 2.2f : pad;
-        build_controller(L, fs, W, chip_w, gutter, pad, columns);
+        build_controller(L, fs, W, chip_w, gutter, pad, columns, p.face_labels);
     } else {
         // keyboard and mouse
         std::vector<KeyDef> keys;
@@ -1102,11 +1109,14 @@ BVResult bv_draw(const char *id, float width, float height, const BVParams &p) {
     ImVec2 off = org + ImVec2(0, std::max(0.f, (height - L.need_h) * .5f));
     const BVColors &C = p.colors;
 
-    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-    ImGui::InvisibleButton(id, ImVec2(width, height));
-    ImGui::PopItemFlag();
-    bool region_hover = ImGui::IsItemHovered();
-    bool pressed = ImGui::IsItemDeactivated() && ImGui::IsItemHovered();
+    bool region_hover = false, pressed = false;
+    if (!p.passive) {
+        ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+        ImGui::InvisibleButton(id, ImVec2(width, height));
+        ImGui::PopItemFlag();
+        region_hover = ImGui::IsItemHovered();
+        pressed = ImGui::IsItemDeactivated() && ImGui::IsItemHovered();
+    }
     ImVec2 mouse = ImGui::GetIO().MousePos - off;
 
     // what the mouse is over (the topmost shape)

@@ -52,6 +52,7 @@ si vous en rencontrez un, merci d'[ouvrir une issue](https://github.com/MHRelink
 | --- | --- |
 | **Graphismes** | Résolution, résolution de rendu (supersampling), MSAA, FXAA, mise à l'échelle FSR 3.1, sortie HDR, VSync, distance d'affichage accrue |
 | **Écrans** | Tout format d'écran large (16:10, 16:9 ou plus large), avec des options d'ajustement du HUD pour l'ultrawide |
+| **Mode streamer** | Affichage en direct des entrées en bas à gauche (clavier+souris ou manette, selon le dernier appareil utilisé ou fixé ; surbrillance des touches/boutons/gâchettes/directions de stick et noms des boutons supplémentaires comme les boutons arrière) pour les diffusions et enregistrements ; F1 > Display > Streamer mode. Détails : [docs/STREAMER-MODE.md](docs/STREAMER-MODE.md) |
 | **Fréquence d'images** | Des fréquences d'images entre 30 et 240 fps, avec des correctifs pour les bugs que GU présente normalement sur émulateur à haute fréquence d'images |
 | **Contrôles** | Presque toutes les manettes sont prises en charge (SDL), ainsi que le clavier et la souris en natif. |
 | **Contrôles tactiles (Android / téléphones HarmonyOS)** | Sticks à l'écran (le stick droit et la croix directionnelle sont masqués au départ derrière des boutons de bascule), glissement du doigt pour la caméra, boutons d'action et de tranche, six boutons combinés optionnels (déclenchables aussi par un bouton de manette/bouton arrière ou une touche du clavier, même avec les commandes tactiles désactivées) et raccourcis, avec 32 jeux d'icônes (112 icônes chacun), des icônes qui suivent votre arme, l'état complet arme sortie/rangée, le style et le Prowler, des appuis sur les Arts de chasseur, le balayage/appui sur la barre d'objets, le verrouillage des monstres (appui ou appui long sur l'icône de cible, R3, bouton cadenas) et un éditeur de disposition localisé. Détails : [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
@@ -252,7 +253,8 @@ Chaque réglage est aussi présent dans `mhguxx-relink.ini`, avec un commentaire
 - `[Display]` : `Mode` (Borderless / Fullscreen / Windowed), `Resolution`, `RenderResolution` (la résolution 3D),
   `AspectRatio` (Auto suit la fenêtre : 16:10 et tout format plus large la remplissent, un format plus étroit s'affiche en 16:10 avec des bandes), `FOV`
   (1.0 = celui du jeu), `UIAnchor` (Center garde le HUD dans le 16:9 central sur un écran ultra-large, Edges l'étale
-  vers les côtés). La fenêtre s'ouvre là où elle était lors de la dernière fermeture du jeu, à cette taille (jusqu'à ce que `Resolution` change) et sur
+  vers les côtés), `StreamerMode` (Off / Auto / Controller / Keyboard : affichage en direct des entrées en bas à gauche,
+  Off par défaut ; voir [docs/STREAMER-MODE.md](docs/STREAMER-MODE.md)). La fenêtre s'ouvre là où elle était lors de la dernière fermeture du jeu, à cette taille (jusqu'à ce que `Resolution` change) et sur
   le même moniteur (en plein écran aussi), en fenêtre ou en plein écran comme vous l'avez laissé avec F11 / Alt+Entrée (jusqu'à ce que `Mode`
   change),
   ces informations étant conservées dans `window.txt` à côté de `mhguxx-relink.ini` (pas sous Wayland, où les programmes ne peuvent pas placer leurs fenêtres)

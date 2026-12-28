@@ -50,6 +50,7 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 | --- | --- |
 | **Graphics** | Resolution, render resolution (supersampling), MSAA, FXAA, FSR 3.1 upscaling, HDR output, VSync, longer draw distance |
 | **Screens** | Any widescreen aspect ratio (16:10, 16:9 or anything wider), with HUD adjustment options for ultrawide |
+| **Streamer mode** | A live input display in the bottom-left corner (keyboard+mouse or controller, following the device last used or fixed; lights held keys/buttons/triggers/stick directions and names extra buttons such as back paddles) for streams and recordings; F1 > Display > Streamer mode. Details: [docs/STREAMER-MODE.md](docs/STREAMER-MODE.md) |
 | **Frame rate** | Framerates anywhere between 30-240 fps, with fixes for bugs that GU normally has on emulators at high frame rates |
 | **Controls** | Almost any controller is supported (SDL), as well as native keyboard+mouse support. |
 | **Touch controls (Android / HarmonyOS phones)** | On-screen sticks (the right stick and D-pad start hidden behind toggle buttons), camera drag, face and shoulder buttons, six optional combined buttons (also pressable from a controller button/back paddle or keyboard key, even with Touch controls off) and shortcuts, with 32 icon sets (112 icons each), icons that follow your weapon, complete drawn/sheathed state, style and Prowler, Hunter Art taps, item-bar swipe/tap, monster lock-on (target icon tap/hold, R3, padlock button) and a localized layout editor. Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
@@ -250,7 +251,8 @@ Every setting is also in `mhguxx-relink.ini`, with a comment above each one that
 - `[Display]`: `Mode` (Borderless / Fullscreen / Windowed), `Resolution`, `RenderResolution` (the 3D resolution),
   `AspectRatio` (Auto follows the window: 16:10 and anything wider fill it, narrower gets 16:10 with bars), `FOV`
   (1.0 = the game's), `UIAnchor` (Center keeps the HUD in the middle 16:9 on an ultrawide screen, Edges spreads it
-  to the sides). The window opens where it was when the game last closed, at that size (until `Resolution` changes) and on
+  to the sides), `StreamerMode` (Off / Auto / Controller / Keyboard: a live input display at the bottom-left, default
+  Off; see [docs/STREAMER-MODE.md](docs/STREAMER-MODE.md)). The window opens where it was when the game last closed, at that size (until `Resolution` changes) and on
   the same monitor (full screen too), windowed or full screen as it was left with F11 / Alt+Enter (until `Mode`
   changes),
   kept in `window.txt` beside `mhguxx-relink.ini` (not on Wayland, where programs can't place their windows)

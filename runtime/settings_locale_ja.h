@@ -518,6 +518,8 @@ static inline const char *settings_text_ja(const char *english) {
         {"Off (FSR)", "オフ（FSR）"},
         {"Off (HDR)", "オフ（HDR）"},
         {"Game actions", "ゲームアクション"},
+        {"Streamer mode", "配信者モード"},
+        {"Shows the inputs held now in a box at the bottom-left corner: the keyboard and mouse or the controller, following the device last used (or always the one picked). For streams and recordings. Hidden while a menu is open or the on-screen touch controls are shown. Takes effect when Save is pressed.", "左下の枠に今押している入力を表示します。キーボードとマウス、またはコントローラーを、最後に使ったデバイスに合わせて表示します（選んだものに固定も可能）。配信や録画向けです。メニューを開いているときや画面タッチ操作を表示しているときは隠れます。保存で反映されます。"},
         {"Rebind the game itself: every action of a hunt, of the town and of the menus on the controller button, key or mouse button you choose, also per weapon, with the controller or the keyboard drawn beside the list. The keys for moving, the item bar and chat are there too (Keys). Off by default.", "ゲーム本体の操作を割り当て直します：狩猟中、町、メニューのすべてのアクションを、選んだコントローラーのボタン、キー、マウスボタンに割り当てられます。武器種ごとの設定も可能で、一覧の横にコントローラーまたはキーボードが表示されます。移動、アイテムバー、チャットのキーもここにあります（「キー」）。既定はオフです。"},
         {"Rebind game actions", "ゲームアクションを再割り当て"},
         {"On: the game reads the bindings below instead of the controller's buttons and the keybinds. An action left on Default keeps the button it has now. Off: nothing of the game is changed.", "オン：ゲームはコントローラーのボタンやキー割り当ての代わりに、下の割り当てを読み取ります。「既定」のままのアクションは、現在のボタンをそのまま使います。オフ：ゲームの操作は一切変更されません。"},
