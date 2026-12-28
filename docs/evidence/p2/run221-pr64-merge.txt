@@ -20,3 +20,10 @@ run221：PR #64 审查/合并（OHOS Graphics Accelerate 超帧 + XEngine 超分
 - `clang -std=c11 -fsyntax-only -DMHGU_OHOS` 编译 `runtime/nvn/vulkan/ohos_framegen.c`：rc=0（修复头文件原型后）。
 - 未验证/限制：本机无 OHOS SDK/设备，未做 `PLATFORM=ohos` 编译、HAP 打包、真机超帧/超分/VRS 复验（作者在 SGT-AL10/Maleoon 935 上实测：仅超帧 58.6 渲染 + 58.6 预测 = 117.2 送显/120Hz，无闪烁；pacing 观感/双送显在作者交付报告中列为未验证项）；无 OHOS 设备，Dummy/语言/`MHGU_FRAMEGEN_DUMP` 改动未真机验证；`MHGU_LANGUAGE=8` 强制中文未改。
 - 提交：`d014cebf`（merge PR #64）、`c685d241`（审查清理）；CI 见下方追加。
+
+== 提交后最终验证（master `c685d241` 代码 / `a09ead26` 文档）==
+- Linux：`make -j2` 通过；`make ci` **2183** 双后端 0 failures、docs **96/0**、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6；`test-settings`、`test-settings-panel`、`test-settings-locale`、`test-actions`（2,983,473）通过；`clang -std=c11 -fsyntax-only -DMHGU_OHOS ohos_framegen.c` rc=0。
+- GitHub `runtime-mods` CI（`c685d241`）：success。
+- GitHub Windows runtime CI run `52370692412`（`c685d241`）：success；`host-symbols: 23/23 COFF symbols + 59/59 exports OK`；Windows runtime-mod **2169 checks** 双后端 0 failures。
+- OSX-KVM：macOS Sonoma **安装完成**（安装于 ~03:47 结束；MacHDD wr 48.6GB/rd 68.9GB；重启直接进入已安装系统，无需手动选 OpenCore）；03:50:09 进入 Setup Assistant（国家/地区界面 setup-1.png），正在用 QMP 驱动（国家→键盘→跳过 Apple ID→建用户 elite→跳过附加项→桌面→开 Remote Login/SSH 2222）；VM pid 249576 / 4GB / host avail ~3.4GB / OOM guard。截至本段 Setup Assistant 尚未完成；最新状态见 DEPLOY-NOTES 与 setup-*.png。
+- 提交：`d014cebf`（merge PR #64）、`c685d241`（审查清理）、`eccf3be3`/`a09ead26`（run221 证据/OSX 进度/文档）。
