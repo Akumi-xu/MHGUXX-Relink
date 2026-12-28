@@ -30,3 +30,6 @@ run221：PR #64 审查/合并（OHOS Graphics Accelerate 超帧 + XEngine 超分
 
 == OSX-KVM 追加（04:06）==
 - macOS Sonoma 14.8.10 (23J643, x86_64) 已安装并到桌面；SSH 密钥登录已验证：`ssh -i .work/OSX-KVM/ssh/osx-kvm_ed25519 -p 2222 elite@127.0.0.1`（账户 elite，密码见 DEPLOY-NOTES §4）；CLT for Xcode-16.2 04:03 起安装中；VM 4GB/4vCPU 运行中 + OOM guard；x86_64/vmware-svga 无 Metal/GPU 直通（可作编译/无头测试沙箱，不能验证可玩 Metal/MoltenVK Mac 版）。详见 run220-osx-kvm-deploy.txt（04:06 版）与 .work/OSX-KVM/evidence/。
+
+== OSX-KVM 最终追加（04:06）==
+- macOS Sonoma 14.8.10 (23J643, x86_64) 已部署完成：Finder 桌面 03:58、账户 elite/elite123（sudo）、SSH 密码与密钥均验证（`ssh -p 2222 elite@127.0.0.1` / `ssh -i .work/OSX-KVM/ssh/osx-kvm_ed25519 ...`）、VNC 5901/QMP qmp.sock、VM 4GB/4vCPU 运行中 + OOM guard；仅剩 CLT Xcode-16.2 未装上（softwareupdate Error installing updates，待重试）；Homebrew/Rust/Relink 依赖未装；x86_64 无 Metal/GPU 直通。详见 run220-osx-kvm-deploy.txt（04:06 版，34KB）。

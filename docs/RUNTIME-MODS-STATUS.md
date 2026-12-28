@@ -731,7 +731,7 @@
 ## Android IME/手柄输入修复 + OSX-KVM 部署 + Mac 版评估（run220，2026-12-29）
 
 - **Android 输入**：联机 Hub“仅地图可用”= 内联键盘 IME 收起未取消 → `textinput_active` 卡住 → 动作层 suppress 清空 managed 按钮（原始字地图 R3 仍通）；`host_input.c` Android `SCREEN_KEYBOARD_HIDDEN` 150ms 后 `TI_CANCEL`（Enter 不抢）+ `SDLActivity` 始终上报 shown。重置动作后右摇杆=无 reset→轴代码路径；最匹配 SDL Android `SDLDummyEdit` 缺 `setOnGenericMotionListener` 吞轴（`android/sdl_java_patch.py` 修 3 处 Java + `apk.mk` 编译补丁副本；旧 Relink fork 已有同款修复）。Linux 构建、NDK arm64 `host_input.o`、javac 全量、`obj-android/apk/classes.dex` 重建通过；无 Android 真机完整游戏测试/IME/联机 Hub，未重打包完整 APK。详见 [ANDROID-INPUT-FIXES.md](ANDROID-INPUT-FIXES.md)。
-- **OSX-KVM**：Sonoma 安装器/磁盘擦除完成；macOS 安装完成（~03:47；MacHDD wr 48.6GB/rd 68.9GB；6GB OOM 后 4GB 恢复）；03:50 进入 Setup Assistant（QMP 驱动建用户 elite/开 SSH 2222 中）；VM 运行中 + OOM guard；脚本/QMP/VNC/恢复见 `evidence/p2/run220-osx-kvm-deploy.txt`。
+- **OSX-KVM 部署完成**：macOS Sonoma 14.8.10 (23J643, Darwin 23.6.0 x86_64) 已安装并到桌面（03:58）；账户 `elite`/`elite123`（sudo 可用）；SSH 密码与密钥均验证（Remote Login 持久化），VNC `127.0.0.1:5901`、QMP `.work/OSX-KVM/qmp.sock`；VM 4GB/4vCPU + OOM guard 运行中；**仅剩 CLT for Xcode-16.2 未装上**（`softwareupdate` Error installing updates，待重试）；Homebrew/Rust/Relink 依赖未装；x86_64/vmware-svga 无 Metal/GPU 直通。脚本/QMP/VNC/恢复/证据见 `evidence/p2/run220-osx-kvm-deploy.txt` 与 `.work/OSX-KVM/evidence/`。
 - **提交后验证**：Linux `make ci` 2183 双后端/docs 94/0；Windows CI run `52366123014`（`53f57e93`）success：`23/23 COFF + 59/59 exports`、Windows 2169 checks 双后端；runtime-mods CI success；Android NDK `host_input.o`、javac、`classes.dex` 重建通过；未重打包完整 APK。
 - **Mac 版**：本 fork 无 Darwin/Metal；上游 PR #59 Apple Silicon OPEN/CONFLICTING，试合 20 文件/61 hunks + fork 特有问题；本机 x86_64 无 Metal 直通，只能编译/无头测试；完整评估 `evidence/p2/run220-mac-port-assessment.txt`。建议独立 `macos` 分支，暂不直接合 master。
 

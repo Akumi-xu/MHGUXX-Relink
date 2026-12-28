@@ -58,3 +58,9 @@ B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径—
 - SSH 已验证（密钥免密）：`ssh -i .work/OSX-KVM/ssh/osx-kvm_ed25519 -p 2222 elite@127.0.0.1` → `macOS 14.8.10 23J643 x86_64`；本地账户 `elite`（密码见 .work/OSX-KVM/DEPLOY-NOTES.md §4，勿公开）；VNC 127.0.0.1:5901，QMP .work/OSX-KVM/qmp.sock。
 - 构建工具：Command Line Tools for Xcode-16.2（~734MB）于 04:03 起在 guest 内安装中（`softwareupdate -i "Command Line Tools for Xcode-16.2"`；`xcode-select -p` 暂未就绪）；Homebrew/Rust/Relink 依赖未装。VM 4GB/4vCPU，宿主可用 ~3.4GB、OOM guard 保留；x86_64 + vmware-svga，无 Metal/GPU 直通（不能验证 Metal/MoltenVK 可玩性；Apple Silicon 构建仍需真机/arm64 CI）。
 - 最新状态、完整恢复/驱动步骤、文件清单见 `run220-osx-kvm-deploy.txt`（= `.work/OSX-KVM/DEPLOY-NOTES.md`），截图 `.work/OSX-KVM/evidence/`（setup-*.png/desktop-*.png/ssh-*.png 等）。
+
+== OSX-KVM 部署完成（04:06 最终）==
+- macOS Sonoma 14.8.10 (23J643, Darwin 23.6.0 x86_64)，hostname elites-iMac.local，Finder 桌面 03:58；Setup Assistant 完成（US/English、跳过 Apple ID、Location/Analytics off、Screen Time later、Light）；4GiB/4vCPU/128GiB（Data 3.7GiB used, 111GiB free），en0 10.0.2.15/24。
+- 账户：`elite` / `elite123`（管理员，sudo 可用；见 DEPLOY-NOTES §4）。SSH：Remote Login On（`launchctl load -w .../ssh.plist`，`systemsetup` 遇 TCC 错；持久化）；密码与密钥均验证：`sshpass -p elite123 ssh -p 2222 elite@127.0.0.1` → PASSWORD_LOGIN_OK；`ssh -i .work/OSX-KVM/ssh/osx-kvm_ed25519 -p 2222 -o IdentitiesOnly=yes elite@127.0.0.1` → KEY_LOGIN_OK；scp 可用。
+- VM：pid 249576，QEMU RSS 4.26GB，宿主可用 ~3.34GB，qcow2 30,188MiB；VNC 127.0.0.1:5901；QMP `.work/OSX-KVM/qmp.sock`；monitor-install.sh + OOM guard (<1500MB 自动停) 仍运行。
+- 构建工具：CLT for Xcode-16.2 下载完成（~734MB）但 `softwareupdate -i` 报 "Error installing updates."；`xcode-select -p` 未就绪（待 GUI/Terminal 重试或 `xcode-select --install`）；Homebrew/Rust/Relink 依赖未装。恢复/使用/驱动步骤见 run220-osx-kvm-deploy.txt §4/§5。
