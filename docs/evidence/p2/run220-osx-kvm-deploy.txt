@@ -1,0 +1,299 @@
+# OSX-KVM headless deployment notes (macOS Sonoma on this host)
+
+Deployed from https://github.com/kholia/OSX-KVM (already cloned in this directory,
+commit `4c378a4` "Support for macOS Tahoe"). Only this `.work/OSX-KVM` directory,
+`/tmp` and `evidence/` were modified. Other `.work` dirs and the main repo were not touched.
+
+Last updated: 2026-12-29 ~03:00 (Asia/Shanghai). **Install is still running** — see
+"Current state" below for the latest verified stage.
+
+---
+
+## 1. Host environment / prerequisites found
+
+- Host CPU: Intel i7-10750H (Comet Lake), `vmx`, `avx2`, `aes`, `popcnt`, `xsave`, `sse4_2`,
+  `ssse3`; 12 logical CPUs visible; ~15 GiB RAM; 155 GB free on `/home` (btrfs).
+- `/dev/kvm` present and world read/write (`crw-rw-rw-`), `kvm_intel` loaded.
+- QEMU `11.1.4`, `qemu-img`, `qemu-nbd`, ImageMagick (`magick`/`convert`), `ffmpeg`,
+  `mtools` (`mcopy`/`mdir`), `7z`, `script`, `fdisk`, `python3` available.
+- **Not installed / unavailable**: `dmg2img`, `guestfish`/`libguestfs`, `vncdotool`,
+  `vncviewer`, `socat`, `nc`, `sgdisk`; **no passwordless sudo** (`sudo -n` fails).
+- `/sys/module/kvm/parameters/ignore_msrs` = `N`, `report_ignored_msrs` = `Y`
+  (root-only; could not change without sudo). **It was not needed** — boot works with
+  the CPU model below.
+- Repo files needed for boot:
+  - `OpenCore/OpenCore.qcow2` (19 MB, tracked in git; contains EFI/OC + OpenCore.efi + config.plist)
+  - `OVMF_CODE_4M.fd` (3.5 MB), `OVMF_VARS-1920x1080.fd` (128 KB)
+  - `BaseSystem.dmg` -> `BaseSystem.img` (recovery/installer media, see below)
+  - `mac_hdd_ng.img` (128 GiB qcow2 target disk, sparse)
+- Discrepancies found in the repo scripts:
+  - `boot-macOS-headless.sh` references `OVMF_CODE.fd`, which **does not exist** in the
+    repo (only `OVMF_CODE_4M.fd`). It also hardcodes `Haswell-noTSX`-era assumptions,
+    RAM 7192 MiB, `-monitor stdio`, and a VNC password. Do **not** use it as-is.
+  - `OpenCore-Boot.sh` is current (uses `OVMF_CODE_4M.fd`, active CPU line
+    `Skylake-Client,-hle,-rtm` for Sequoia/Tahoe) but has `-monitor stdio` and no VNC.
+  - `notes.md` says "for macOS Sonoma change Penryn to Haswell-noTSX". On this host
+    **`Haswell-noTSX` resets the guest** (see section 3); `Skylake-Client,-hle,-rtm` works.
+  - `dmg2img` is not installed; `qemu-img convert BaseSystem.dmg -O raw BaseSystem.img`
+    works instead (used by the repo Makefile anyway).
+  - `OpenCore/opencore-image-ng.sh` needs `guestfish`, which is not installed — not
+    needed unless rebuilding OpenCore.qcow2 from `OpenCore/EFI` + config.plist.
+
+## 2. Exact commands / artifacts
+
+### 2.1 Recovery image download (macOS Sonoma)
+
+```bash
+cd /home/elite/Documents/deepseek-harness/default-workspace/.work/OSX-KVM
+# remove partial BaseSystem.dmg/chunklist left by the interrupted fetch
+rm -f BaseSystem.dmg BaseSystem.chunklist BaseSystem.img
+python3 fetch-macOS-v2.py -s sonoma          # non-interactive; -s selects product
+```
+
+- Downloaded product `696-08090` from `oscdn.apple.com`:
+  - `BaseSystem.chunklist`: 3,028 bytes (76 chunks)
+  - `BaseSystem.dmg`: 789,568,598 bytes (753 MiB)
+  - DMG unpacks to 3,215,118,336 bytes (2.99 GiB) — macOS **14.6.1 (23G93)** per Disk Utility.
+- **Gotcha:** when stdout is not a TTY (e.g. piped to `tee`/background), the script's
+  built-in `verify_image()` calls `os.get_terminal_size()` without a fallback and dies
+  with `[Errno 25] Inappropriate ioctl for device` *after* a complete download (false
+  failure). Log: `fetch-sonoma.log`. Verify separately under a PTY instead:
+
+  ```bash
+  cat > /tmp/verify_bs.py <<'EOF'
+  import importlib.util, os
+  repo = "/home/elite/Documents/deepseek-harness/default-workspace/.work/OSX-KVM"
+  os.chdir(repo)
+  spec = importlib.util.spec_from_file_location("fetchmac", os.path.join(repo, "fetch-macOS-v2.py"))
+  m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+  m.verify_image("BaseSystem.dmg", "BaseSystem.chunklist")
+  EOF
+  script -qec "python3 /tmp/verify_bs.py" /dev/null
+  # -> "Image verification complete!" all 76 chunks + trailing data SHA-256 match
+  ```
+
+### 2.2 Convert to raw + create target disk
+
+```bash
+qemu-img convert BaseSystem.dmg -O raw BaseSystem.img   # 3.0 GiB raw, ~1.9 GiB actual (sparse)
+qemu-img create -f qcow2 mac_hdd_ng.img 128G            # 128 GiB virtual, ~194 KiB actual
+```
+
+`BaseSystem.img` is a raw HFS+ volume (read-only InstallMedia on SATA 3); Do **not**
+delete `BaseSystem.dmg` — it is tracked in `.gitignore` but needed to regenerate.
+
+### 2.3 Launcher (`run-headless.sh`) + QMP helper (`qmp.py`)
+
+`run-headless.sh` is the canonical way to start/stop the VM. It is adapted from
+`OpenCore-Boot.sh` (current upstream CPU/OVMF/kext setup) with:
+`-display none -vnc 127.0.0.1:1` (TCP **5901**, localhost only, no password),
+`-qmp unix:$PWD/qmp.sock,server=on,wait=off` (QMP instead of stdio monitor),
+RAM **4096 MiB** by default (6144 MiB OOMed this host, see 3.4), 4 vCPUs
+(`-smp 4,cores=2,sockets=1`), disk cache writeback,
+`-netdev user,hostfwd=tcp:127.0.0.1:2222-:22` (SSH forward for post-install),
+`-device vmware-svga`, `OpenCore/OpenCore.qcow2`, `BaseSystem.img`, `mac_hdd_ng.img`.
+
+```bash
+cd .work/OSX-KVM
+./run-headless.sh                 # start in background (pid in qemu.pid, log in qemu.log)
+./run-headless.sh status          # pid + QMP state + endpoints
+./run-headless.sh stop            # QMP quit -> SIGTERM -> SIGKILL fallback
+./run-headless.sh shot NAME       # PNG -> evidence/NAME.png (+ evidence/latest.png)
+./run-headless.sh reset           # QMP system_reset
+./qmp.py key right                # key chords: 'meta+q', 'ret', 'shift+tab', 'f2', ...
+./qmp.py type "some text"
+./qmp.py click 640 500            # absolute pointer click (pixel coords on 1280x800)
+./qmp.py hmp "info usernet"       # arbitrary HMP monitor command via QMP
+```
+
+Environment overrides: `CPU_MODEL` (default `Skylake-Client,-hle,-rtm`),
+`ALLOCATED_RAM` (4096), `CPU_CORES` (2), `CPU_THREADS` (4), `VNC_LISTEN`,
+`QMP_SOCK`, `LOG`, `OPENCORE_IMG`, `INSTALL_IMG`, `DISK`, `SSH_PORT`,
+`EXTRA_QEMU_OPTS` (e.g. `EXTRA_QEMU_OPTS="-no-reboot -d cpu_reset -D /tmp/qemu-debug.log"`).
+
+**Endpoint summary (current VM):**
+- VNC: `127.0.0.1:5901` (`-vnc 127.0.0.1:1`, display `:1`, no password; `vncviewer 127.0.0.1:5901`)
+- QMP: `unix:/home/elite/Documents/deepseek-harness/default-workspace/.work/OSX-KVM/qmp.sock`
+- QEMU log: `qemu.log` (appends start command line + any stderr), PID: `qemu.pid`
+- SSH forward: `127.0.0.1:2222` -> guest `:22` (`ssh -p 2222 user@127.0.0.1`; not configured yet)
+- Console/serial: none (macOS has no serial console; screenshots via QMP `screendump`, PNG 1280x800)
+
+`qmp.py` uses only Python stdlib (no `vncdotool` needed):
+`screendump` (PNG), `send-key` (QKeyCode chords), `input-send-event` (absolute USB-tablet
+coords + buttons), `human-monitor-command`, `query-status`, `quit`, `reset`.
+Notes on automation: absolute `usb-tablet` clicks at pixel `(x, y)` mapped to `0..32767`
+on a 1280x800 screen; **macOS toolbar buttons need a longer hover/hold** — `qmp.py click`
+defaults to 0.4 s settle + 180 ms hold, which works; plain 80 ms clicks only highlight.
+
+### 2.4 Boot picker / installer operation with QMP
+
+At the OpenCore picker: `./qmp.py key right` then `./qmp.py key ret` (or click the
+"macOS Base System" icon at `(716, 400)` then `ret`). After ~40-60 s (Skylake-Client,
+no `-v`) the macOS Recovery GUI appears (`Reinstall macOS Sonoma`, `Disk Utility`, ...).
+
+Driver used for install (all coordinates are for 1280x800; see `evidence/` PNGs):
+1. Recovery window: click `Disk Utility` row `(528, 450)` -> click `Continue` `(824, 521)`.
+2. Disk Utility: click `QEMU HARDDISK Media` (137.44 GB / disk0) `(190, 207)` ->
+   click `Erase` `(966, 158)` (long hold) -> dialog defaults APFS + GUID Partition Map,
+   type new name `Macintosh HD` -> click `Erase` `(825, 513)` -> wait for
+   "Erase process is complete" -> click `Done` `(821, 470)`.
+3. `./qmp.py key "meta+q"` quits Disk Utility.
+4. Recovery window: click `Reinstall macOS Sonoma` row `(560, 268)` -> click `Continue`
+   `(824, 521)` -> `Install macOS Sonoma` app: `Continue` `(640, 643)`.
+5. "Loading Installation Information..." (~30 s) -> license: `Agree` `(682, 644)` ->
+   confirm sheet `Agree` `(700, 454)`.
+6. Disk selection: click `Macintosh HD` `(543, 500)` -> `Continue` `(683, 643)`.
+7. Install progress screen: "macOS Sonoma will be installed on the disk 'Macintosh HD'"
+   with progress bar and "About N hours and N minutes remaining". Guest downloads the
+   installer payload from Apple over the slirp/virtio-net NAT (visible via
+   `./qmp.py hmp "info usernet"` -> HTTPS connections to Apple CDN) and writes to
+   `mac_hdd_ng.img` (~9 MB/s observed => ~270 MB/min; disk grew 273 MB -> 2.8 GB in
+   first ~6 min).
+8. When stage 1 finishes, the VM **reboots** into OpenCore again. Select the new
+   "macOS Installer" entry / continue, then Setup Assistant, then desktop.
+
+## 3. Troubleshooting history (important for reproducing)
+
+### 3.1 `Haswell-noTSX` -> early reset (fixed by using `Skylake-Client,-hle,-rtm`)
+
+First attempt used `-cpu Haswell-noTSX,...` (following `notes.md`). At the OpenCore
+picker, selecting `macOS Base System` showed the Apple logo for ~5 s, then black, then
+the TianoCore/OpenCore picker again (reboot), repeatedly. With a debug OpenCore image
+(see 3.2) verbose output showed boot.efi reaching:
+
+```
+#EB.LD.LKC|R.2 <"System\Library\KernelCollections\BootKernelExtensions.kc">
+```
+
+then black -> OVMF reset (no panic text; guest reset/triple fault very early in kernel).
+Switching to the upstream `OpenCore-Boot.sh` active model
+`-cpu Skylake-Client,-hle,-rtm,kvm=on,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on,...`
+booted the kernel immediately (verbose log showed HFS mounts for dsk0/dsk1, launchd
+early boot, then the Recovery GUI). Evidence: `evidence/verbose/01-024330.png`,
+`evidence/diag1-now.png`, `evidence/installer-gui.png`.
+
+### 3.2 Debug OpenCore image (not needed for normal boot; original untouched)
+
+`OpenCore/OpenCore.qcow2` was copied/patched to `OpenCore/OpenCore-debug.qcow2` with
+`boot-args = "-v keepsyms=1 debug=0x100"` (verbose + keep screen on panic) using tools
+available without root:
+
+```bash
+qemu-img convert -O raw OpenCore/OpenCore.qcow2 /tmp/OpenCore.raw
+# GPT partition 1 (EFI) starts at sector 2048 = 1 MiB; mtools accesses it via @@offset
+mcopy -i /tmp/OpenCore.raw@@1048576 ::/EFI/OC/config.plist /tmp/oc-config-from-image.plist
+sed 's#<string>keepsyms=1</string>#<string>-v keepsyms=1 debug=0x100</string>#' \
+    /tmp/oc-config-from-image.plist > /tmp/oc-config-verbose.plist
+cp /tmp/OpenCore.raw /tmp/OpenCore-verbose.raw
+mcopy -o -i /tmp/OpenCore-verbose.raw@@1048576 /tmp/oc-config-verbose.plist ::/EFI/OC/config.plist
+qemu-img convert -O qcow2 /tmp/OpenCore-verbose.raw OpenCore/OpenCore-debug.qcow2
+# use via: OPENCORE_IMG=OpenCore/OpenCore-debug.qcow2 ./run-headless.sh
+```
+
+The image's `config.plist` is identical to `OpenCore/config.plist` (SMBIOS iMac19,1,
+SecureBootModel Disabled, ShowPicker True, Timeout 2, `keepsyms=1`, no CPUID spoofing,
+DummyPowerManagement True, ProvideCurrentCpuInfo True). The debug image is only for
+diagnostics; normal runs use the original `OpenCore/OpenCore.qcow2`.
+
+### 3.3 Other notes
+
+- OpenCore picker does **not** auto-boot after `Timeout=2` in practice; it waits at the
+  picker with `EFI` selected, so always send `right` + `ret` (or click) to boot BaseSystem.
+- Guest boots at 1280x800 (vmware-svga); QMP screenshots are 1280x800 PNG.
+- `ignore_msrs=N` on this host was **not** a blocker for Skylake-Client boot. If you get
+  early kernel resets on another CPU model, first try `Skylake-Client,-hle,-rtm`; if
+  still failing, the documented `echo 1 | sudo tee /sys/module/kvm/parameters/ignore_msrs`
+  needs root (not available here).
+- `-no-reboot` is useful only for diagnostics (QEMU exits instead of resetting when the
+  guest reboots, revealing a reset). Leave it off for real installs/runs.
+- `screen.png`, `screen2.png`, `screen3.png` (+ `.ppm`) in repo root were captured by
+  the lead during the first verbose boot attempt; preserved as evidence.
+
+## 4. Current state (as of last update)
+
+- **Download**: DONE + verified (chunklist all 76 chunks match). `BaseSystem.dmg`
+  789,568,598 B; `BaseSystem.img` 3.0 GiB raw.
+- **Disk**: `mac_hdd_ng.img` 128 GiB qcow2; erased in Disk Utility as APFS/GUID
+  "Macintosh HD" (137.44 GB visible) — erase completed successfully.
+- **Boot**: DONE — OpenCore picker -> macOS Base System (Sonoma 14.6.1 recovery) boots
+  with `Skylake-Client,-hle,-rtm`; installer GUI reached.
+- **Install**: IN PROGRESS — "Install macOS Sonoma" running against `Macintosh HD`
+  since 02:54; at 03:00 guest had written ~2.8 GB (steady ~9 MB/s) and was downloading
+  from Apple CDN over the user-mode network. Initial estimate "About 2h32m", dropping
+  (1h49m at 02:57). Expected to be tens of minutes; see `install-monitor.log` and
+  `evidence/install-monitor/` for the latest auto-captured frames.
+- **Post-install** (Setup Assistant: language/country/keyboard/Apple ID skip/user
+  account/SSH) NOT yet done; no SSH credentials or Remote Login configured yet.
+- **Screenshots / evidence**: `evidence/` (`opencore-picker.png`,
+  `opencore-picker-selected.png`, `verbose/01-024330.png`, `installer-gui.png`,
+  `du-target-disk0.png`, `du-erase-dialog-ready.png`, `du-erase-complete.png`,
+  `installer-intro.png`, `installer-license.png`, `installer-license-confirm.png`,
+  `installer-disk-select.png`, `installer-disk-selected.png`, `install-start.png`,
+  `install-progress.png`, `install-monitor/NNN-HHMMSS.png`, ...).
+
+## 5. How to continue / restart
+
+```bash
+cd /home/elite/Documents/deepseek-harness/default-workspace/.work/OSX-KVM
+./run-headless.sh status                 # is the VM alive? QMP state
+./run-headless.sh stop                   # if restarting
+./run-headless.sh                         # start (VNC 127.0.0.1:5901, QMP qmp.sock)
+./run-headless.sh shot check-$(date +%H%M%S)   # look at screen
+```
+
+- If the VM was stopped mid-install: restart and boot `macOS Base System` at the
+  OpenCore picker (right + ret); the installer may allow resuming the target disk, or
+  redo erase+install (installer downloads again).
+- After stage 1 reboot: at OpenCore picker select the new `macOS Installer` entry
+  (right/left + ret) — or whatever entry is on `Macintosh HD` rather than BaseSystem —
+  and let it finish; then Setup Assistant appears.
+- Setup Assistant basics: choose language -> country -> keyboard -> skip Apple ID
+  (or "Set Up Later") -> create user (e.g. `elite`) -> skip iCloud/Pay/Siri/etc. ->
+  desktop. Use `./qmp.py click`/`type`/`key` with screenshots at each screen.
+- Enable SSH once at the desktop: System Settings -> General -> Sharing -> Remote Login
+  (or Terminal: `sudo systemsetup -setremotelogin on`; user needs password/admin).
+  Then from host: `ssh -p 2222 <user>@127.0.0.1` (hostfwd configured in launcher).
+  For software builds: install Xcode Command Line Tools (`xcode-select --install`) or
+  Xcode; macOS will prompt over network — needs Apple ID only for Xcode, not CLT.
+- To VNC from host: `vncviewer 127.0.0.1:5901` (or any VNC client); no password, bound
+  to localhost only. QMP alternative: `./qmp.py screendump out.png`; a small helper
+  `qmp.py` can also drive keys/clicks.
+
+## 6. Limitations / caveats
+
+- **No sudo / no package installs** on the host: could not set
+  `/sys/module/kvm/parameters/ignore_msrs=1` (not needed with Skylake-Client), could not
+  install `dmg2img`, `guestfish`, `vncdotool`, etc. Everything here uses preinstalled
+  tools (QEMU, `qemu-img`, `mtools`, Python stdlib, ImageMagick, `7z`, `script`).
+- **No hardware acceleration for graphics** (`vmware-svga` only, no Metal/GPU), no
+  audio output, USB passthrough, or networking beyond user-mode NAT/port-forward.
+  Fine for CLI builds; GUI is software-rendered at 1280x800.
+- **macOS EULA**: running macOS on non-Apple hardware may violate Apple's software
+  license agreement; this setup is for local testing/research. User's responsibility.
+  Repo README also notes this; the OSK string is included in the public repo.
+- **Installer download depends on Apple CDN** from inside the guest (slirp NAT); speed
+  here ~9 MB/s. The installer will need to reach Apple servers for the ~13 GB payload;
+  if Apple changes recovery URLs, `fetch-macOS-v2.py`/recovery download may need updates.
+- **Do not use `boot-macOS-headless.sh` as-is** (missing `OVMF_CODE.fd`, stdio monitor,
+  VNC password prompt). Use `run-headless.sh`.
+- The OpenCore picker requires manual selection; the install reboots at least once into
+  a second stage that needs the new disk entry selected (unless the default picker times
+  out and picks it — not observed).
+- Original `OpenCore/OpenCore.qcow2` and `OpenCore/config.plist` are untouched; the
+  debug image `OpenCore/OpenCore-debug.qcow2` is a separate untracked artifact.
+- `.gitignore` covers `*.img`, `*.dmg`, `*.chunklist`; `evidence/`, `run-headless.sh`,
+  `qmp.py`, `OpenCore-debug.qcow2`, `qemu.log`, `install-monitor.log`, `qmp.sock`,
+  `qemu.pid` are untracked local additions (the repo itself remains uncommitted).
+
+## 7. File inventory (local additions)
+
+| Path | Purpose |
+|---|---|
+| `run-headless.sh` | launcher: start/stop/status/shot/reset/hmp, VNC + QMP + log |
+| `qmp.py` | stdlib QMP client: PNG screendump, key/type, absolute click/move, hmp, reset/quit |
+| `OpenCore/OpenCore-debug.qcow2` | copy of OpenCore.qcow2 with verbose boot-args (diagnostics) |
+| `evidence/` | install/boot screenshots (PNG), `evidence/install-monitor/` periodic frames |
+| `install-monitor.log` | timestamped disk/CPU/screenshot-size log during install |
+| `fetch-sonoma.log` | fetch-macOS-v2.py output (shows false verify error from non-TTY) |
+| `qemu.log` | QEMU stdout/stderr + start command history |
+| `DEPLOY-NOTES.md` | this file |

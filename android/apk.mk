@@ -17,7 +17,9 @@ TARGET_API  := $(patsubst android-%,%,$(notdir $(patsubst %/,%,$(dir $(ANDROID_J
 ADB         := $(ANDROID_SDK)/platform-tools/adb
 APK         := $(B)/MHGUXX-Relink.apk
 APK_O       := obj-android/apk
-JAVA_SRC    := $(SDL3_DIR)/src/android-project/app/src/main/java/org/libsdl/app
+SDL_JAVA_SRC := $(SDL3_DIR)/src/android-project/app/src/main/java/org/libsdl/app
+# (a copy of SDL's Java with android/sdl_java_patch.py: the Android IME/focus input fixes; no trailing inline comment)
+PATCHED_JAVA := $(APK_O)/sdl-java
 APP_JAVA    := $(wildcard android/java/io/github/morerokk/mhguxxrelink/*.java)  # (the app's own: the import)
 APP_JAVA    += $(wildcard android/java/io/github/mhsave/*.java)  # (cloud saves: WebDAV, save conversion, ZIP)
 CLOUD_JARS  := $(wildcard android/libs/*.jar)  # (the cloud page's dependencies: okhttp, okio, kotlin-stdlib, annotations)
@@ -68,10 +70,17 @@ endef
 
 apk: $(APK)
 
-$(APK_O)/classes.dex: $(SDL3_DIR)/.built $(APP_JAVA) $(CLOUD_JARS)
+# SDL's Android Java is patched in a copy under $(APK_O): do not edit the extracted tarball tree (a rebuild or another
+# platform's SDL tree must not depend on a stale in-place edit). The script fails loudly if SDL changes an anchor.
+$(PATCHED_JAVA)/.patched: android/sdl_java_patch.py $(SDL3_DIR)/.built
+	rm -rf $(PATCHED_JAVA)
+	$(PY) android/sdl_java_patch.py "$(SDL_JAVA_SRC)" "$(PATCHED_JAVA)"
+	@touch $@
+
+$(APK_O)/classes.dex: $(PATCHED_JAVA)/.patched $(APP_JAVA) $(CLOUD_JARS)
 	rm -rf $(APK_O)/classes $(APK_O)/dex && mkdir -p $(APK_O)/classes $(APK_O)/dex
 	"$(JDK)/bin/javac" -nowarn -Xlint:-options -source 8 -target 8 -encoding UTF-8 -classpath "$(call win_path,$(ANDROID_JAR))$(if $(BAT),;,:)android/libs/*" \
-	    -d $(APK_O)/classes $(JAVA_SRC)/*.java $(APP_JAVA)
+	    -d $(APK_O)/classes $(PATCHED_JAVA)/*.java $(APP_JAVA)
 	"$(JDK)/bin/jar" cf $(APK_O)/app-classes.jar -C $(APK_O)/classes .
 	$(SDK_ENV) "$(BUILD_TOOLS)/d8$(BAT)" --release --min-api $(API) --lib "$(call win_path,$(ANDROID_JAR))" --output $(APK_O)/dex \
 	    $(APK_O)/app-classes.jar $(CLOUD_JARS)

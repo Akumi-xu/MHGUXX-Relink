@@ -10,9 +10,9 @@
 
 [三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。
 
-## 当前状态快照（2026-12-29，run219 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57/#58/#60/#61/#62/#63/#65/#66 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
+## 当前状态快照（2026-12-29，run220 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57/#58/#60/#61/#62/#63/#65/#66 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
 
-- **当前 master 测试/CI**：`make ci` = native-abi 守卫（v17/992B）+ `test-layering` + `test-docs-links`（**93 文件 0 断链**）+ SDK/rmod_check（**24 tests**；`rmod_check` 0/0）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端（LuaJIT + Lua54，**2183 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0/0）；`tools/check_host_symbols.py` **59 项导出**（`rm_native_register_controller_v1`、`rm_native_monster_op_v1`）；`test-gu-content` **461/461/473/0** hooks（originals 434/434/446/1）；`test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；Windows runtime CI `23/23 COFF + 59/59 exports`、Windows runtime-mod **2169 checks**（run `52347365025`）；近期 master CI success（`git log` / GitHub Actions）。
+- **当前 master 测试/CI**：`make ci` = native-abi 守卫（v17/992B）+ `test-layering` + `test-docs-links`（**94 文件 0 断链**）+ SDK/rmod_check（**24 tests**；`rmod_check` 0/0）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端（LuaJIT + Lua54，**2183 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0/0）；`tools/check_host_symbols.py` **59 项导出**（`rm_native_register_controller_v1`、`rm_native_monster_op_v1`）；`test-gu-content` **461/461/473/0** hooks（originals 434/434/446/1）；`test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；Windows runtime CI `23/23 COFF + 59/59 exports`、Windows runtime-mod **2169 checks**（run `52347365025`）；近期 master CI success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -720,6 +720,12 @@
 - `runtime/rt.h`：`MAX_MODULES` 128→**1024**（`MAX_PLUGINS=1022`）；`runtime/kernel.c`：新增 `MAX_REGIONS 4096` + `_Static_assert(MAX_REGIONS >= 3*MAX_MODULES + 128)`，regions 数组/两处硬编码改用 `MAX_REGIONS`；`runtime/forge.c` 修正过期 hook 文案。未改 hooks 2048 / interp 1024 / kept 2048 / 插件 guest 内存 140 MiB / scoped gates 256。
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
+
+## Android IME/手柄输入修复 + OSX-KVM 部署 + Mac 版评估（run220，2026-12-29）
+
+- **Android 输入**：联机 Hub“仅地图可用”= 内联键盘 IME 收起未取消 → `textinput_active` 卡住 → 动作层 suppress 清空 managed 按钮（原始字地图 R3 仍通）；`host_input.c` Android `SCREEN_KEYBOARD_HIDDEN` 150ms 后 `TI_CANCEL`（Enter 不抢）+ `SDLActivity` 始终上报 shown。重置动作后右摇杆=无 reset→轴代码路径；最匹配 SDL Android `SDLDummyEdit` 缺 `setOnGenericMotionListener` 吞轴（`android/sdl_java_patch.py` 修 3 处 Java + `apk.mk` 编译补丁副本；旧 Relink fork 已有同款修复）。Linux 构建、NDK arm64 `host_input.o`、javac 全量、`obj-android/apk/classes.dex` 重建通过；无 Android 真机完整游戏测试/IME/联机 Hub，未重打包完整 APK。详见 [ANDROID-INPUT-FIXES.md](ANDROID-INPUT-FIXES.md)。
+- **OSX-KVM**：Sonoma 安装器/磁盘擦除完成，安装中（6GB OOM 后 4GB 恢复，ETA 40–60min）；未完成 macOS 安装/用户/SSH；脚本/QMP/VNC 见 `evidence/p2/run220-osx-kvm-deploy.txt`。
+- **Mac 版**：本 fork 无 Darwin/Metal；上游 PR #59 Apple Silicon OPEN/CONFLICTING，试合 20 文件/61 hunks + fork 特有问题；本机 x86_64 无 Metal 直通，只能编译/无头测试；完整评估 `evidence/p2/run220-mac-port-assessment.txt`。建议独立 `macos` 分支，暂不直接合 master。
 
 ## 数据补丁三方合并 + 冲突合并语义完善（run219，2026-12-29）
 

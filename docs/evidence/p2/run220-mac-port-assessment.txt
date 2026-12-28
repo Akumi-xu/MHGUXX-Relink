@@ -1,0 +1,301 @@
+# macOS 移植评估 — MHGUXX-Relink
+
+- 日期：2026-12-29 02:54 CST（Asia/Shanghai）
+- 性质：**只读评估**。未改动 `MHGUXX-Relink` 与 `.work/OSX-KVM`；试合并在 `/tmp` 临时 clone/worktree（`/tmp/mhgu-repo`、`/tmp/wt-mac`、`/tmp/wt-mac-eol`、`/tmp/wt-upstream`）完成，未在原仓库建分支/提交。
+- 基线：本地 `master` = `6da21a87`（2026-12-29 01:36 +0800；任务里写的 `6c024bea` 是其前 3 个提交），= `upstream/master` `682d7db`（2026-12-26，0.30.0-preview 之后 36 个提交）+ **588 个 fork 提交**。
+- 上游 PR #59：`morerokk/MHGURecomp#59`，head `6bd7958`（`mhvuze/MHGURecomp` 的 `macos` 分支，tag `macos-0.23.5`，2026-12-22），base `3803d08`（upstream 2026-12-22，tag `0.30.0-preview`，比当前 upstream master 落后 36 个提交）。
+
+## 结论速览
+
+1. **当前 fork 没有任何 macOS 支持（no）**：没有 `runtime/platform/darwin.c`（已确认），Makefile 没有 Darwin 分支（在 macOS 上会落到 Linux 分支），没有 Metal/MoltenVK/`.m`/Apple 平台层，JIT 被显式在 Apple 上关闭；README 明确让 Mac 用户去 `mhvuze` 分支；CI 只有 Ubuntu/Windows。
+2. **上游 PR #59 是一份完整、可用、但未被维护者合并的 Apple Silicon 移植**：open / `CONFLICTING` / `DIRTY`；62 文件 +4840/−183；作者在 `mhvuze/MHGURecomp` 的 fork 上持续发布 `macos-*`（当前 `macos-0.23.5`）；维护者明确表示不会自己构建/发布/维护 macOS；作者实测 M1 Pro + macOS 26.4.1 + MoltenVK 1.4.2。**Intel x86_64 未测试**（`darwin.c` 有 x86_64 分支，但 `make macos-deps` 硬编码 `arm64`）。
+3. **试合并到本 fork**：20 个冲突文件 / 61 个冲突块；其中 3 个是整文件 CRLF 冲突（`runtime/host_input.c`、`runtime/nvn/vulkan/vk.h`、`runtime/rt.h`），用 `-X ignore-space-at-eol` 后为 18 文件 / 59 块。多数是“双方各自新增”的合并；真正需要语义整合的是 `Makefile`、`device.c`、`exec.c`、`fsr.c`、`config.c`、`settings_panel.cpp`、测试与 README。
+4. **工作量**：纯合并 + 首次编译 ≈ **M**（1–2 人日）；把 fork 的功能对齐、打包出可发布的 Apple Silicon 版 ≈ **L**（约 1.5–2.5 人周，含真实 Mac 验证）；全量对齐（cloud、WASM Runtime Mods、全部 fork 设置在原生窗口、MetalFX/FrameGeneration 验证、Intel x86_64）≈ **XL**（3–5 人周+）。
+5. **OSX-KVM x86_64 现状**：团队已在 `.work/OSX-KVM` 启动 macOS Sonoma 安装 VM（`osx-kvm-deploy` 负责；02:54 时安装器正在写 `mac_hdd_ng.img`，约 383 MB），**尚未装完 macOS**。该 VM 用 `vmware-svga`、无 GPU 直通，宿主机是 RTX 2060 Mobile 且无 IOMMU group；**可以（打 x86_64 补丁后）做编译/链接/无头单测/打包检查的沙箱，但无法运行游戏**（MoltenVK 需要 Metal）。**真正运行验证和 arm64 发布必须用 Apple Silicon 硬件或 arm64 CI**。
+6. **推荐路径**：从 `master` 拉专用分支（如 `macos`），合并 PR #59 head，保留 fork 全部功能并改名/改路径，先做 **Apple Silicon arm64 + MoltenVK 基础 + Lua Runtime Mods + 原生设置窗口（补齐 fork 行）**；MetalFX、FrameGeneration、WASM、cloud、Intel 分期；发布命名 `MHGUXX-Relink.app` / `macOS-MHGUXX-Relink.<version>.zip`，ad-hoc 签名（不做 notarization 时按 PR 方式说明 Open Anyway）。
+
+---
+
+## 1. 当前 fork 的 macOS 就绪度（no / 仅个别前向兼容代码）
+
+### 1.1 构建与平台层
+- `Makefile:9-13`：`UNAME` 只分 `MINGW/MSYS/CYGWIN/Windows_NT -> windows`，其余一律 `PLATFORM := linux`；没有 `Darwin` 分支。
+- `Makefile:39-42`：`RT_SRC` 末尾是 `runtime/platform/$(PLATFORM).c`。`runtime/platform/` 只有 `android.c linux.c linux_glibc.c linux_sdl.c ohos*.c windows.c`，**没有 `darwin.c`**。
+- 若在 macOS 直接 `make`：会走 Linux 分支——`runtime/platform/linux.c`、`linux_glibc.c`（glibc `.symver` 包装）、`linux_sdl.c`、Linux 的 SDL3/shaderc/FFmpeg 构建（SDL 需要 X11/Wayland/PipeWire/ALSA 等）、`-fuse-ld=lld -Wl,--exclude-libs,ALL -lvulkan ...`；不可用。
+- 仓库内 `runtime/**/*.m` 为 0；`runtime/platform/darwin*` 为 0；`runtime/nvn/vulkan/metalfx*` 为 0；没有 `__APPLE__` 的 Metal/MoltenVK 代码。
+- `__APPLE__` 全部出现处（排除 vendored/obj/dist）仅 4 个文件：
+  - `runtime/interp_jit.h:30`、`runtime/jit_mem.c:5`：`#if ... && !defined(__APPLE__)`，**显式禁用 JIT**（注释：Apple 需要 MAP_JIT 和 per-thread write protect）。
+  - `runtime/mod_native_lookup.h:25`：`__APPLE__` 走 `dladdr`/`dlopen(RTLD_NOLOAD)` 的 owner 校验路径（前向兼容）。
+  - `runtime/runtime_mod.c:6400`：`native_host_key()` 有 `RM_NATIVE_OS "macos"` -> `native_macos_aarch64/x86_64`（前向兼容）。
+
+### 1.2 文档 / CI / 命名
+- `README.md:84` 与 `README.en.md:86`：**“如需 Mac OSX 支持，请查看 mhvuze 的分支！https://github.com/mhvuze/MHGURecomp/releases”**；Requirements 只写 Windows/Linux/Android/HarmonyOS。
+- `.github/workflows/`：`ci.yml` 仅 `ubuntu-24.04`；`windows-runtime.yml` 仅 `windows-latest`；无 macOS。
+- 文档里没有 macOS 构建/安装/发布章节；`docs/STATUS.md:6` 说明 Windows/Linux 会迁移旧 `MHGURecomp` 数据目录与配置。
+- fork 已统一改名：exe `mhguxx-relink`、ini `mhguxx-relink.ini`、用户目录 `MHGUXX-Relink`（Windows `%APPDATA%\MHGUXX-Relink`，Linux `~/.local/share/MHGUXX-Relink`）、图标 `extras/icon/mhguxx-relink.ico`、字体 `extras/mhguxx-relink-cjk.otf`；PR #59 全部仍是 `mhgurecomp`/`MHGURecomp`（见 §3.4）。
+- `Makefile` 的 `make ci`（`Makefile:592-602`）默认调用 `RM_LUA=luajit test-runtime-mod`（darwin 上会直接报错）与原生 `.so` 模组；`scripts/ci.sh` 也是 Linux 取向。
+
+### 1.3 fork 相对 upstream 的增量（决定移植量）
+- 588 个 fork 提交；相对 `upstream/master` 改/增 9629 个文件（大部分是 `ohos/`、`extras/`、`third_party/`、`docs/` 新文件），`runtime/` 有 461 个文件变化。
+- PR #59 不知道的 fork 功能（均需在 macOS 上验证/接入）：
+  - **Runtime Mods**：Lua 5.4（默认）/ LuaJIT（仅 Linux 桌面；`Makefile:50-54`）、WASM（WAMR；`Makefile:77` 仅 linux/android/windows）、Native（`runtime_mod.c`、`mod_native_*.h`、`sdk/runtime-mod/`、`tests/native_*_mod.c`）。
+  - **云存档**：`cloud/pc` Rust crate（`libmhgu_cloud.so` / `mhgu_cloud.dll`；`Makefile:603-630`、`PANEL_OSFLAGS` `Makefile:307`、`runtime/cloud_panel.cpp`）；Android/OHOS 另有实现。
+  - **GU 内容 / ARM32 镜像**：`runtime/gu` Rust crate（`armv7a-none-eabi`，`Makefile:779-786`）+ `runtime/gu_content.c` 的 `.incbin`。
+  - **渲染器扩展**：FSR 3.1 + SGSR 2 + XEngine（OHOS）+ FSR 4 模块接口 + **FrameGeneration**（`framegen.c`，`[Upscaler] FrameGeneration`）+ HDR 扩展 + `mod_shaders`/`scene_fx` 等。
+  - **桌面触控 / Streamer mode / Lock-on / Game actions / 新 Forge 设置**、更多设置项与 8 语言 README/FAQ/F1 locale。
+  - **Android/OHOS** 整条平台线（本次不需要移植到 Mac，但 Makefile/配置/测试要共存）。
+
+---
+
+## 2. 上游 PR #59：状态、分支、内容与要求
+
+### 2.1 元数据（2026-12-29 通过 `gh` 与 `git ls-remote` 核对）
+| 项 | 值 |
+|---|---|
+| PR | https://github.com/morerokk/MHGURecomp/pull/59 |
+| 标题 | `macOS: native Apple Silicon build, app and release` |
+| 状态 | **OPEN**、非 draft、`mergeable=CONFLICTING`、`mergeStateStatus=DIRTY`、无 review、13 条评论 |
+| 作者 / 分支 | `mhvuze`（Vuze）/ `mhvuze/MHGURecomp` 的 `macos` 分支；head `6bd795830b935457a90e1fa4f09ab5c464dd74e2`，即 tag `macos-0.23.5` |
+| base | `3803d08`（upstream master，2026-12-22，tag `0.30.0-preview`）；PR 自述 “synced through upstream 3803d08”，发布版叫 `macos-0.23.5` |
+| 规模 | 62 文件，**+4840 / −183**；GitHub API `commits=154`（`git rev-list 3803d08..pr59` 含上游 merge 共 811 个可达提交） |
+| 时间 | 创建 2026-10-27，最后更新 2026-12-22；`macos` 分支 head 与 PR head 一致 |
+| 上游是否有 `macos` 分支 | **没有**；`morerokk/MHGURecomp` 只有 `master`。`mhvuze/MHGURecomp` 维护 `macos` 分支与 `macos-0.13.3`…`macos-0.23.5` tags |
+| 与当前 upstream master `682d7db` 的冲突 | 8 文件 / 16 块：`runtime/config.c`(4)、`config.h`(1)、`nvn/vulkan/device.c`(4)、`fsr.c`(1)、`vk.h`(1)、`settings_locale.h`(1)、`settings_panel.cpp`(3)、`tests/test_settings_panel.cpp`(1) |
+
+### 2.2 维护者/作者态度（评论摘要）
+- `morerokk`：认可方向，但“我自己无法构建/发布 Mac 版，也无法在改其他东西后做冒烟测试”；愿意在 README/releases 里链接 Mac/ARM fork；后续（2026-11-24）提醒 Forge JIT 变更不影响构建，Apple 可继续用解释器。
+- `mhvuze`：先把 PR 留着，“想自己构建 Mac 的人可以自行合并”；其 fork 持续发布（`https://github.com/mhvuze/MHGURecomp/releases`）；`cerroverb` 的 ARM64/iOS fork 也被链接。
+- 结论：**不要等上游合并**；Mac 版需要我们自己维护构建与发布（与 PR 维护者处境相同），PR #59 可作为权威参考/上游来源，也可与 `mhvuze` 协作 rebase。
+
+### 2.3 PR 内容（62 文件，按区域）
+- **平台层**（新增）：`runtime/platform/darwin.c` (+506)、`darwin_gamecode.m` (+236)、`darwin_menu.m` (+197)、`darwin_settings.m` (+734)、`darwin_ui.h` (+18)；`platform.h` 增加 macOS 声明。
+  - 4GB guest 窗口 hint + 校验（无 `MAP_FIXED_NOREPLACE`）、64KB 懒提交、kqueue `NOTE_CRITICAL` 定时（避免 57fps）、`~/Library/Application Support/MHGURecomp`、`osascript` 错误框、Mach-O section bounds、`plat_plain_entry`（lstat）、`plat_count_files`、`plat_process_id/wait_process`、`plat_touch_hook`（Apple Silicon ESR WnR）。
+  - Apple Silicon JIT 启用：`MAP_JIT` + `pthread_jit_write_protect_np`（`interp_jit.h`/`jit_mem.c`/`interp_jit_a64.h`/`interp_jit_x64.h`；**Intel Mac 仍只解释器**）。
+- **构建**：`Makefile` Darwin 分支（+117/−32）；`tools/macos_deps.sh` (+123)、`make_app.py` (+359)、`build_gamecode.py` (+135)、`mac_icon.py` (+145)、`run-game.sh` (+12)。
+  - `MACOS_MIN ?= 13.0`；`EXE := $(B)/mhgurecomp`；`GAMELIB := $(B)/mhgugame.dylib`（`-bundle -bundle_loader $(EXE)`）；`.m` 用 `-fobjc-arc` + `-framework Cocoa/Metal/MetalFX`；`-lSDL3 -lvulkan -lshaderc_shared ... -lz -lpthread -lm`；x86_64 回退 `-march=x86-64-v2`（PR 描述写 v3，代码是 v2），arm64 用 `-mcpu=apple-m1`。
+  - `make macos-deps`：从源码构建 **SDL3 3.4.18、Vulkan loader 1.4.363、shaderc 2026.4、FFmpeg 9.0.2（LGPL，shared）** 到 `third_party/macos-deps/`——版本与 fork Makefile 固定版本一致；MoltenVK 1.4.2 来自 Homebrew；VMA 头文件（fork 已有 `third_party/vk_mem_alloc/vk_mem_alloc.h`）。**`CMAKE_OSX_ARCHITECTURES=arm64` 硬编码**（`tools/macos_deps.sh:32`）。
+  - 新增 `make app`（个人自用 `.app`，含游戏代码与 APFS clone 的游戏文件）、`make release`（`release/macOS-MHGURecomp.<version>.zip`，约 8MB，不含游戏代码/文件，首次启动用本机 python3+clang 构建 `gamecode/mhgugame-<id>.dylib`）、`make release-app`。
+  - `make_app.py` 发布检查：不含游戏代码、所有二进制最低版本 ≤ `MACOS_MIN`、只加载 app 内/系统库、不出现构建者 home 路径、许可证齐全；**ad-hoc 签名，不做 notarization**（README 教用户 Open Anyway / `xattr -dr com.apple.quarantine`）。
+- **MoltenVK / 渲染**：`device.c` (+114/−17)、`exec.c` (+406/−33)、`fsr.c` (+164/−5)、`vk.h`、`nvn.h`、`backend_null.c`、`overlay.cpp`、`hdr.c`、`shaders.c`、`translate.c`、`shader.h`、新增 `metalfx.m` (+212)/`metalfx.h`。
+  - `VK_KHR_portability_enumeration` + `VK_KHR_portability_subset`；surface 必须在主线程创建（AppKit 只接受主线程的 Metal layer）；MoltenVK 下不读写 `cache/vk_pipelines.bin`、`vkCreateGraphicsPipelines` 不传 `VkPipelineCache`；swapchain 大小稳定 3 帧再重建 + `check_suboptimal`；HDR Auto→scRGB（203 nit 白点、不发 HDR10 metadata）；`g_vk_owner` 改 `pthread_t`。
+  - **MetalFX**（`[Upscaler] MetalFX`，仅 macOS）：`VK_EXT_metal_objects` + timeline `MTLSharedEvent` + 独立 Metal queue + RCAS；`exec.c` `vk_wait_next_submit`。
+  - **Metal shader warm-up**（仅 MoltenVK）：在 upstream `ShaderPrewarm` 上预建 pipeline 把 Metal library 预热进 macOS shader cache，`cache/warmed.bin`、`MHGU_PREBUILD`/`MHGU_WARM_WORKERS`、Loading 框第二行 “Building Metal shaders”；并含共享改动：SPIR-V 专用队列、pipeline worker 数、alpha test 变 specialization constant、shader cache 按源码 hash 键控。
+  - 共享改动（Win/Linux 也受影响）：窗口保持画面比例（aspect lock）、HiDPI 桌面尺寸、`backend_quit`、`MHGU_FPS` 分位、`MHGU_CONTROL sdlkey/set/unset/settingsshot`、settings help 裁剪等。
+- **Mac app / 设置**：`darwin_settings.m`/`darwin_menu.m`/`darwin_ui.h`、`config.c` (+560/−18)、`config.h` (+35)、`ui.c` (+92/−5)、`settings_panel.cpp` (+25/−5)、`settings_locale.h`、`services/audio.c`（Mac 256 帧缓冲）、`bonus.c`（app 内 donor save）、`net/discord.c`、`engine_module.c`（`.dylib`）、`host_input.c`（`sdlkey`/`set`/`unset`/`settingsshot`；CRLF 保持）。
+  - 新增 `g_setting_rows[]`（`SettingRow`: tab/section/key/title/kind/choices/labels/live/menu）+ `config_get/config_same_value/config_restart_pending/config_set/config_check/config_live/config_quests/config_remove`；原生 Settings 窗口/菜单按表自动生成 tab 与行；`config.c` 默认 ini 内加大量 `#ifdef __APPLE__` 文案/默认值（PauseKey 默认 P、SaveLocation 路径/Choose… 按钮、MetalFX、ShowBattery、Dual Screen 行等）。
+- **文档**：PR README 增加 macOS 章节/安装/发布/Requirements；`tests/test_settings.c` +68、`tests/test_settings_panel.cpp` +39；`tools/nso.py` 纯 Python LZ4 fallback（让系统 python3 能跑 `build_gamecode.py`）、`test_lift.py`/`test_harness.c`/`test_jit*` arm64 适配、`vkprobe` portability。
+
+### 2.4 依赖与构建步骤（PR README，实测环境 M1 Pro / macOS 26.4.1 / MoltenVK 1.4.2）
+```bash
+brew install cmake pkg-config vulkan-headers molten-vk python@3.12   # + Xcode Command Line Tools
+make macos-deps                    # 一次性构建 SDL3 / Vulkan loader / shaderc / FFmpeg 到 third_party/macos-deps
+# （VMA 头文件：PR README 让手动下载；本 fork 已有 third_party/vk_mem_alloc/vk_mem_alloc.h，无需）
+python3.12 -m venv tools/venv && tools/venv/bin/pip install -r tools/requirements.txt  # 仅 make gen / test-lift 需要
+make gen GAME=../mhgu/game
+make -j10 GAME=../mhgu/game
+./run-game.sh
+make app GAME=../mhgu/game        # app/MHGURecomp.app
+make release VERSION=... [BONUS=...]   # release/macOS-MHGURecomp.<version>.zip
+```
+- **最低要求**：macOS 13（`MACOS_MIN=13.0`，Ventura）+ Apple Silicon（测试路径）；构建需要 Xcode 命令行工具（Clang/make/SDK，`xcrun --sdk macosx`）与 Homebrew；MetalFX 框架需 macOS 13+ SDK；MoltenVK 1.4.2 自述可跑 macOS 12+。PR 在 macOS 26.4.1 上验证；Xcode 15/16（Sonoma/Sequoia）应可构建 `-mmacosx-version-min=13.0` 目标（未由 PR 验证，VM 里需实测）。
+- **Intel x86_64 现状**：PR 说明 “Intel Macs were not tested. `darwin.c` has an x86_64 path and the Makefile falls back to `-march=x86-64-v2` there, but neither has been run.” 另外 `make macos-deps` 硬编码 arm64、JIT 在 Intel 上关闭、MetalFX 在 Intel GPU 上未验证；Apple Silicon 是唯一受支持/验证的发布目标。
+
+---
+
+## 3. 试合并到本 fork（`/tmp/wt-mac`）
+
+方法：`git clone --shared MHGUXX-Relink /tmp/mhgu-repo`；在 clone 中 `git fetch upstream master` 与 `git fetch https://github.com/morerokk/MHGURecomp.git refs/pull/59/head:pr59`；`git worktree add /tmp/wt-mac master`；`git merge --no-commit --no-ff pr59`。原仓库未动。
+
+### 3.1 冲突总览
+- **20 个文件 / 61 个冲突块**（`git diff --diff-filter=U`）。
+- 其中 **3 个是整文件行尾冲突**（fork 已转 LF，PR/upstream 仍是 CRLF）：`runtime/host_input.c`、`runtime/nvn/vulkan/vk.h`、`runtime/rt.h`。用 `-X ignore-space-at-eol` 再试：**18 文件 / 59 块**（`host_input.c`、`rt.h` 自动合并；`vk.h` 仍需手动，但只是 CRLF + 2 个字段/1 个函数）。
+- `device.c`、`bonus.c` 双方都是 CRLF，不存在行尾问题。
+- 参考：PR 对当前 upstream master 是 8 文件 / 16 块（见 §2.1）；我们的冲突 = PR 与 upstream 的 16 块 + fork 588 提交的叠加。
+
+| 文件 | 块数 | 类别 / 说明 | 难度 |
+|---|---:|---|---|
+| `Makefile` | 11 | 头部注释；`GENARCH`（darwin x86_64/arm64）；`RT_OBJ`（要同时保留 `.m` 对象、`touch_hud.o`、`RM_LUA_OBJS`、`RM_WASM_OBJS`）；`IMGUIFLAGS`/`PANEL_OSFLAGS`/`-std=gnu++17`；测试链接 `TEST_LDFLAGS`；**WAMR/Lua/GU 大段（96 行） vs PR 的 `SHADER_ID/PIPELINE_ID`（10 行）——两边全保留**；overlay/settings_panel/vma 编译 flags | 中 |
+| `runtime/config.c` | 6 | 默认 ini：`MetalFX`（`#ifdef __APPLE__`）vs `FrameGeneration`；Language 注释（fork 8 语言 vs PR “F1 menu” 4 语言）；`ForgeMenuScale`/updater `#ifndef __APPLE__`；SaveLocation 默认路径；`g_settings`：`MetalFX` vs `AccelPreset`/`FrameGeneration`；`MHGU_METALFX` vs `MHGU_FG` | 中 |
+| `runtime/config.h` | 1 | `fsr_metalfx` vs `framegen` 字段（都保留） | 易 |
+| `runtime/gamelib.h` | 1 | `__APPLE__` 的 `mhgugame.dylib`/`GAMELIB_EXPORT` vs fork 的 `__OHOS__` 分支（都保留） | 易 |
+| `runtime/host_input.c` | 1 | 整文件行尾（LF vs CRLF）；PR 的 `sdlkey`/`set`/`unset`/`settingsshot` 内容可自动合并 | 易（保留 LF） |
+| `runtime/nvn/backend_null.c` | 1 | fork 的 debug 变量/MSAA 函数 vs PR 的 `backend_quit`/`shader_warmup_progress`（都保留） | 易 |
+| `runtime/nvn/vulkan/device.c` | 7 | ①锁/owner（fork `vk_held` vs PR `pthread_t g_vk_owner`）；②`ohos_perf_config` vs `sc_req_w/h/sc_stale`；③swapchain 3 帧稳定 + `vk_fg_swapchain_stale()`；④`overlay_tick()` vs `vk_fg_tick()`（两处调用/顺序）；⑤退出 `pipeline_cache_save` 与 FG idle；⑥Android `vk_android_quit` vs Apple 主线程 `create_surface`（两平台分支都保留）；⑦`#elif defined(__OHOS__)` vs `#elif !defined(__APPLE__)` | **难/高风险** |
+| `runtime/nvn/vulkan/exec.c` | 4 | ①`jobs_stop`；②fork 的 `run_job/run_ahead` vs PR 的 `pipe_workers`/`program_q`/`warm_q` 队列；③`p->wk = warm_key(...)` vs fork `MHGU_SAVE_GLSL`；④prewarm 循环：PR 的 `prebuild_on()`/`warmed_has`/warm 分支 | **难/高风险** |
+| `runtime/nvn/vulkan/fsr.c` | 4 | ①MetalFX RCAS 76 行；②`use_mfx` vs fork 的 `sgsr2`/`prep_ready`/`fsr_capable`/XEG；③`g_config.fsr_metalfx`/`vk_mfx_init` + fork 的 FSR 能力检查；④日志 + `vk_fg_init()`（FG 必须保留） | **难**（可先关 MetalFX 降风险） |
+| `runtime/nvn/vulkan/vk.h` | 1 | 整文件行尾 + PR 的 `portability`/`metal_objects`/`vk_wait_next_submit` | 易 |
+| `runtime/overlay.cpp` | 3 | ①电池/温度：`__ANDROID__/__OHOS__` vs `__ANDROID__/__APPLE__`（三平台合并，fork 还有 `ShowPower`）；②面板打开/`style_hud`；③`forge_imgui_run`/触控绘制 | 中 |
+| `runtime/rt.h` | 1 | 整文件行尾 | 易（EOL 忽略自动合并） |
+| `runtime/services/audio.c` | 2 | PR 的 Mac 256 帧 `SDL_SetHint` vs fork 的 `RM_AUDIO_REPLAY` 守卫/`__ANDROID__||__OHOS__` | 易 |
+| `runtime/services/bonus.c` | 1 | 改名 + app `Contents/Resources/bonus` 路径（fork 是 `mhguxx-relink`/`MHGUXX-Relink`） | 易 |
+| `runtime/settings_locale.h` | 4 | PR 的 Mac SaveLocation 文案（en/zh/ko/es）+ MetalFX 翻译 vs fork 新增文案 | 易–中（fork 另有 ja/fr/de/ru 表，Mac 新串会回退英文） |
+| `runtime/settings_panel.cpp` | 7 | `SAME/reset` 的 `fsr_metalfx`；`__APPLE__` 电池行（fork 已有 `phone_ui`/触控）；MetalFX 行；SaveLocation 文案；**pinned help 高度/裁剪（fork 已重做 help_cap/clip，PR 的 Patch 需要合并去重）** | 中 |
+| `runtime/ui.c` | 1 | 窗口图标 asm：fork 路径 `mhguxx-relink-128.png` + PR 的 `!defined(__APPLE__)` 守卫 | 易 |
+| `tests/test_settings.c` | 1 | fork 末尾 +375 行 vs PR 末尾 +68 行 Apple 测试（都保留，但 PR 测试需按 fork 设置/默认值调整） | 易–中 |
+| `tests/test_settings_panel.cpp` | 1 | fork 的 `plat_*` stub vs PR 的 stub 变更（fork +1208 行）；合并后按 fork 测试基线适配 | 中 |
+
+### 3.2 自动合并但必须人工复核的语义点
+- `runtime/main.c`：PR 的 `#ifdef __APPLE__`（`DATA_FOLDER`、`MHGU_HOME/data`、release app 缺游戏文件时 `mkdir data; open data`、`plat_gamecode_ready`）已自动并入；需把 `mhgurecomp` 文案改成 `mhguxx-relink`，并确认与 fork 的 `runtime_mods_make_dir()`/`cloud`/`GU` 初始化顺序兼容。
+- `runtime/dispatch.c`、`runtime/hle.h`、`runtime/ipc.c/.h`：PR 的 Mach-O section bounds 修复 + fork 变更，自动合并；需在 arm64/x86_64 上验证 HLE/service 表地址/边界。
+- `runtime/net/discord.c`（Apple `SO_NOSIGPIPE`/`FD_CLOEXEC`）、`runtime/engine_module.c`（`.dylib`）、`runtime/nvn/maxwell/translate.c`（alpha test 特化常量）、`runtime/nvn/maxwell/shader.h`、`runtime/hdr.c`/`shaders.c`（scRGB 203 nit）、`runtime/config_store.c`、`tools/nso.py`（纯 Python LZ4 回退）、`tools/test_lift.py`/`test_jit*`（arm64）都已自动合并。
+- 已核对：`runtime/platform.h` 合并后声明的 `plat_*` 在 Darwin 侧都有实现（`darwin.c`、`darwin_gamecode.m`、`darwin_menu.m`；`plat_touch_hook` 变量在 `darwin.c:70`），未发现缺符号。`runtime/sampler.c` 在 macOS 会落到 `#else` 空 stub（OHOS 的 POSIX 采样分支不编译），不是阻塞点。
+
+### 3.3 fork 特有、PR 未覆盖的 Mac 构建/功能缺口
+1. **Mach-O 内联汇编（硬阻塞，2 处 + 1 处已由 PR 处理）**
+   - `runtime/gu_content.c:13-21`：fork 独有；`.pushsection .rodata` + `.globl relink_gu` + `.incbin`（ELF/COFF 写法）。macOS 需 `__DATA,__const`（或 `__TEXT,__const`）与 `_relink_gu`/`_relink_gu_end` 前导下划线，照 PR 修 `ffx_fsr3_glsl.c`/`sgsr2_glsl.c` 的方式处理。
+   - `third_party/fsr-vulkan/src/ffx_fg_glsl.c:15-17`：**PR base（3803d08）没有此文件**，fork 的 `Makefile` `FSR_SRC` 会编译它（FrameGeneration）；其 `EMBED` 宏仍是 `.pushsection .rodata` + `ffx_fg_glsl_*`，必须加同样的 `#ifdef __APPLE__` 修复。`ffx_fi_shaderblobs.cpp`/`ffx_of_shaderblobs.cpp` 是普通 C++，无内联 asm。
+   - `runtime/ui.c` 图标 `.incbin`：PR 已加 `!defined(__APPLE__)`，冲突解决时保留守卫即可（Mac 用 app bundle 图标）。
+2. **命名/路径/用户目录迁移（约 101 处 `mhgurecomp|MHGURecomp|MHGU Recomp`，分布在 17 个 PR 触及文件）**
+   - `EXE`、`MHGURecomp.app`、`local.mhgurecomp.game`、`mhgurecomp.ini`、`~/Library/Application Support/MHGURecomp`、`mhgurecomp.ico`、`mhgurecomp-cjk.otf`、`run-game.sh`、`darwin.c` 错误文案、`Settings` 窗口标题、README、`Makefile`、`make_app.py`、`mac_icon.py`、`config.c` 文案、`settings_locale.h` 文案、`bonus.c`、`main.c`、`hdr.c` 等都需改成 `mhguxx-relink`/`MHGUXX-Relink`。
+   - `runtime/platform/darwin.c:268-273` 当前写死 `MHGURecomp`；fork 的 `linux.c`/`windows.c` 已有“新建 `MHGUXX-Relink`，旧 `MHGURecomp` 迁移”逻辑（`docs/STATUS.md:6`）。Mac 建议同样处理：新目录 `~/Library/Application Support/MHGUXX-Relink`，若不存在而旧 `MHGURecomp` 存在则迁移/改名（mhvuze 的 Mac 用户已有旧存档）；`config.c` 已有 `mhgurecomp.ini -> mhguxx-relink.ini` 迁移，可直接复用。
+   - `tools/make_app.py:39` `EXE = "mhgurecomp"`、`extras/icon/mhgurecomp.ico`、`mhgurecomp-cjk.otf`、`Contents/Resources/Licenses/MHGURecomp` 等都要对齐 fork 资产（fork 现在是 `extras/icon/mhguxx-relink.ico`、`extras/mhguxx-relink-cjk.otf`；`extras/pipelines.list`、`third_party/vk_mem_alloc/vk_mem_alloc.h` 已在仓库）。
+3. **构建系统与 fork 功能接入（`Makefile` 之外）**
+   - `RT_OBJ` 要包含 `.m` 对象 + fork 的 `touch_hud.o`、`RM_LUA_OBJS`、`RM_WASM_OBJS`；`IMGUIFLAGS` 要同时有 `-std=gnu++17` 与 fork 的 `PANEL_OSFLAGS`，且 `overlay.o`/`settings_panel.o`/`cloud_panel.o` 规则要加 `$(OSFLAGS)`（PR 的 `-I$(DEPS)/include`/`-mmacosx-version-min` 需要）。
+   - `RM_LUA`：`Makefile:50-54` 在 darwin 默认 `lua54`（可用）；`luajit` 仅声明支持 Linux/Windows/Android，darwin 上 `RM_LUA=luajit` 直接报错；`make ci` 固定调用 `RM_LUA=luajit`，**macOS 不能照搬 `make ci`**（需 `ci-macos`：Lua 5.4 only）。
+   - `RM_WASM`：`Makefile:77` 在 darwin 默认 0 -> **WASM Runtime Mods 默认关闭**；要开启需给 WAMR 增加 Darwin CMake 构建（arm64 只能 interp/AOT，x86_64 才可能 fast-jit；WAMR 2.3.0 在 macOS 的可行性未验证）。
+   - **Cloud**：`Makefile:603` `ifneq ($(filter windows linux,$(PLATFORM)),)` 在 darwin 跳过整个 cloud 块；`PANEL_OSFLAGS`（`Makefile:307`）与 `MHGU_CLOUD_PC` 也只对 wins/linux；`runtime/cloud_panel.cpp:36` 写死 `libmhgu_cloud.so`；非 Windows 凭据/配置目录走 `XDG_CONFIG_HOME`/`~/.config/mhguxx-relink/cloud.conf`（Mac 上可用但不合 `Library` 约定）。开 cloud 需：给 darwin 加 `MHGU_CLOUD_PC`、cargo 构建 `libmhgu_cloud.dylib`、改库名、处理 app bundle 加载路径（`cloud_panel` 用 `SDL_GetBasePath()`；macOS app 内 `SDL_GetBasePath()` 通常返回 `Contents/Resources`，而 `make_app.py` 把非系统库放 `Contents/Frameworks`，需统一）、`make_app` 显式打包与 `check_release` 依赖检查（dlopen 库不在 `otool -L` 里，需要额外处理）。
+   - **GU 内容**：`runtime/gu` Rust crate（`Makefile:779-786`）需 `cargo` + `armv7a-none-eabi` target（`rustup target add armv7a-none-eabi`；edition 2024 需 Rust ≥1.85；首次构建联网取 crates）；`runtime/gu/build.rs` 只传 `-Tlayout.ld --oformat=binary`，不依赖 objcopy；移植上可行。还需 §3.3.1 的 `gu_content.c` asm 修复；`test-gu-content` 规则含 `-pthread`，可检查。
+   - **原生 Runtime Mods**：`runtime_mod.c` 加载 manifest 的 `native` 文件名（无扩展名硬编码，`dlopen(path)`；`RM_NATIVE_DESKTOP=1` 在非 OHOS 桌面生效；`native_host_key()` 已有 `native_macos_*`；`mod_native_lookup.h` 已有 Apple 路径）；但 `sdk/runtime-mod/` 文档、示例、`Makefile` 的 `test-runtime-mod`/`test-native-*` 规则都是 `.so` + `-shared ... -ldl`（`Makefile:449-467`），且 `make ci`/`scripts/ci.sh` 会构建它们；macOS 需 `.dylib` 约定、确认产物链接参数（如 `-undefined dynamic_lookup` 或仅用 API 函数指针）、更新 SDK 文档/测试。补充核对：`-ldl` 在 macOS 上**通常可用**——SDK 的 `libdl.tbd` 转发到 libSystem（已核对 MacOSX11.3 SDK）；PR 主链接虽不带，但 fork 测试规则保留 `-ldl` 不一定报错；真正要处理的是 `.so`/`.dylib` 命名约定、`dlopen` 测试路径与文档。测试与原生模组规则仍建议按平台分支。
+   - **Updater**：PR 的 Darwin 分支不构建 `mhguxx-relink-updater`，配置里 `Updates` 行/文案 `#ifndef __APPLE__`；fork 的 `updater/`/`dist`/`bundle` 逻辑在 Mac 不参与，`all` 里 `UPDATER` 为空即可；`make dist` 目前是 Windows/Linux 路径，Mac 用 PR 的 `release`（建议改名 `macOS-MHGUXX-Relink.<version>.zip` 或扩展 `tools/dist.py`）。
+   - `all` 的辅助目标 `data`（`cp -cR` APFS clone）、`licenses`、`pipelist`、`cjkfont` 在 Mac 上只是拷贝/写文本，PR 已验证 `make app`；`make release` 只依赖 `$(EXE)`，不需要游戏文件。
+4. **Legacy 工具/规则**
+   - `Makefile` 里 fork 独有的 `test-*`/native mod 规则使用 `-ldl`、`-shared`、`.so`（如 `Makefile:449-467`/`522-540`/`557`），以及 `-fuse-ld=lld`/`-rdynamic`（如 `Makefile:291/304`，主要在 Linux/Windows 主链接与 updater）。主 Darwin 链接已由 PR 分支覆盖（`-lz -lpthread -lm -framework ...`，无 `-fuse-ld=lld`；PR 的 `ENGMOD_CC` 也按 darwin 用 `-shared + MINFLAG`）；`-ldl` 可链接（`libdl.tbd`），`-rdynamic` PR 实测可编译，真正要改的是 `.so`→`.dylib` 命名/加载测试与 `test-*` 的 Darwin 分支，或独立 `test-macos` 目标。
+   - `tools/macos_deps.sh:32` 硬编码 `CMAKE_OSX_ARCHITECTURES=arm64`（Intel VM 必须参数化/改为 `uname -m` 或 `x86_64`；FFmpeg 也按宿主 `x86_64` 配置）。
+   - `runtime/platform/darwin.c:192` 非 bundle 场景只探测 `/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json`；Intel Mac/VM 的 Homebrew 是 `/usr/local`，需要补 `/usr/local/etc/vulkan/icd.d/MoltenVK_icd.json`（或由环境变量/`BREW` 传入）；`make_app` 走 `brew --prefix` 不受影响。
+5. **渲染器语义整合（最大不确定性）**
+   - fork 在 `device.c`/`exec.c`/`fsr.c`/`overlay.cpp`/`config.c` 上相对 PR base 的增量：FSR 3.1/4 + SGSR2 + XEngine、**FrameGeneration**、HDR、OHOS/Framegen、mod shaders/scene FX、触控 HUD、Streamer、Touch 设置、锁屏 HUD 等。
+   - PR 的 MoltenVK 改动（portability、surface 主线程、swapchain 3 帧稳定、不读写 pipeline cache、HDR scRGB、`g_vk_owner`、Metal warm-up 队列）与 fork 的 FG/XEG/SGSR2/HDR/OHOS 路径都在同一批函数里；尤其 `exec.c` 的 `compile_q`/`run_ahead` vs `program_q`/`warm_q`、`device.c` 的 FG stale/`vk_fg_tick`/`overlay_tick`、`fsr.c` 的 `use_mfx` vs `prep_ready/fsr_capable/XEG` 必须真机验证。
+   - **建议首版把 MetalFX 默认关闭/标为实验，FrameGeneration 默认 Off 并单独验证**；先保证 FSR 3.1 关闭、SDR、无 FG 的“基础路径”在 MoltenVK 上 60fps 可玩。MetalFX+FG 同时开启完全未测试；MetalFX 在 Intel GPU 上未验证（VM 无 Metal）。
+6. **原生设置窗口 / 菜单覆盖不全**
+   - PR 的 `g_setting_rows[]` 只有 **119 行 + 23 个 KEYBIND = 142 个 key**，覆盖其 base 的 ini；fork 的默认 ini 有 **203 个 key**。**约 61 个 key（按 section 计 59）没有行**：
+     - **fork 特有 / Mac 相关（约 54 个）**：`[Display]` Streamer* 15；`[Touch]` 30（Enable/HideWithController/IconSet/Look/Opacity/FloatingLeftStick/Combo1..6 及 Name/Pad/Key）；`FrameGeneration`；`AccelPreset`；`ShowPower`；`LockOn`/`PersistentLockOn`；`AcceptModdedDamage`/`AllowLiveJoin`；`ForgeMenuScale`；`SwapScreens`。
+     - **有意省略/平台限定（约 5 个）**：`ShowTemperature`（Android）、`SteamDeckFixes`（Linux）、`Updates`（无 updater）、`SaveFolder`/`GameFolder`（Android；SaveLocation 另行处理）。
+   - 影响：原生 **Settings 窗口 / 菜单栏菜单**只显示 PR 表的设置；fork 新增设置仍可在 **F1 ImGui 菜单**里改（fork 的 `settings_panel.cpp` 完整保留），但两处不一致。`darwin_settings.m` 的 tab 是从 `g_setting_rows` 动态收集的，所以**补行即可自动出现在窗口/菜单**；`config_get/set/check/live/restart_pending` 依赖 `row_of(key)` + `config_setting(key)`（`g_settings`），补行时需确认 key 在 `g_settings` 中；`[Touch] Combo*` 不是 `g_settings` 行（特殊解析），建议原生窗口先不放（由 F1 触控页覆盖）或单独实现。
+   - 译文：PR 只为 `zh/ko/es` 加了 Mac 专属字符串（`settings_locale.h` 中约 14 处）；fork 还有独立的 `settings_locale_ja.h`/`_fr.h`/`_de.h`/`_ru.h`，Mac 新串会回退英文（可后补）。
+   - 设置默认值/迁移：Mac 版 `PauseKey` 默认 `P`（PR）；`ShowBattery` 在 `__APPLE__` 也显示；`SaveLocation` 的 `Choose…` 按钮/`~` 展开；fork 的 `Streamer`/`Afterburner` 类设置在新 Mac 上需确认默认值合理。
+7. **测试 / CI / 文档**
+   - `tests/test_settings.c`、`test_settings_panel.cpp` 的 PR Apple 分支测试是按 upstream 设置写的，fork 的默认值/行数/语言更多，合并后需适配（如 `down(n)` 行号、默认语言、`PauseKey`、Touch/Streamer 行）。
+   - `make ci` 依赖 LuaJIT（darwin 会直接报不支持）、`.so` native mods、`scripts/ci.sh`；macOS 应新增 `ci-macos`（`test-settings`、`test-settings-panel`、`test-actions`、`test-engine-module`、`test-runtime-mod`（Lua 5.4）、`test-gu-content`、`test-lift`（arm64 可选）等）。
+   - 8 个 README（`README.md` 中文默认 + `README.en/ja/ko/es/fr/de/ru`）与 FAQ：删除“Mac 看 mhvuze fork”的指引，新增 macOS 构建/安装/发布章节（PR 只有英文 README；fork 文档体系更大）；`docs/STATUS.md`/`docs/README.md` 需记录支持矩阵、已知限制（cloud/WASM/MetalFX 等）。
+   - CI：GitHub Actions 增加 macOS runner（`macos-14`/`macos-15` arm64；是否能在 runner 上跑真实 Metal 游戏需验证；至少可做编译+无头测试）；发布包命名对齐 `dist`（目前 `tools/dist.py` 只认 windows/linux）。
+
+### 3.4 工作量估算
+| 工作项 | 估算 | 说明 |
+|---|---|---|
+| 冲突解决 + 首次编译（x86_64 VM 或 arm64 Mac） | 1–2 人日 | 61 块中多数 addititve；3 个整文件 EOL；`Makefile`/`config`/`settings_panel`/tests 是主要手工项 |
+| fork 构建接入 + 改名 + asm 修复 + 路径迁移 | 1–2 人日 | `gu_content.c`、`ffx_fg_glsl.c`、~100 处改名、darwin.c/ICD/user dir、macos_deps arch、test 规则 |
+| Runtime Mods（Lua/native；WASM 可选）+ GU + cloud（Rust dylib/打包）+ 原生设置行 | 2–4 人日 | Lua 5.4 基本即插即用；native `.dylib`/SDK/测试、cloud 打包、~54 行设置/翻译是主要工作 |
+| 渲染器在 MoltenVK 上的语义整合与验证（FSR/FG/HDR/MetalFX） | 2–4 人日 | 依赖真实 Apple Silicon；MetalFX/FG 可延后 |
+| 测试、CI、8 语言文档、release 打包/签名流程 | 2–3 人日 | README/FAQ 工作量大；notarization 不在首版范围 |
+| **合计** | **约 8–15 人日（1.5–3 人周）** | **可发布 Apple Silicon 版 = L**；**仅合并 = M**；**全功能对齐 + Intel + MetalFX/FG/WASM = XL（3–5 人周+）** |
+
+> 以上不含获取 Apple Silicon 测试硬件的等待时间；也不含 MetalFX/FrameGeneration 等“可能需反复调”的渲染问题。
+
+---
+
+## 4. OSX-KVM x86_64 能否构建/验证？
+
+### 4.1 当前团队 VM 状态（只读观察，02:54）
+- `.work/OSX-KVM/` 由 `osx-kvm-deploy` 负责；已拉取 Sonoma recovery（`BaseSystem.dmg` 753M / `BaseSystem.img` 3.0G）。
+- QEMU 进程（pid 238927，启动约 02:46）：`-name macos-sonoma -enable-kvm -m 6144 -cpu Skylake-Client,-hle,-rtm,... -smp 4 -device vmware-svga -display none -vnc 127.0.0.1:1 -qmp unix:.../qmp.sock ... -netdev user,hostfwd=tcp:127.0.0.1:2222-:22`。
+- 02:53–02:54 证据：`evidence/install-start.png`、`installer-disk-selected.png`、`latest.png`；`mac_hdd_ng.img` 已增长到约 383 MB——**安装器刚开始写入磁盘，macOS 尚未安装完成**；Xcode/Homebrew/Rust 尚无。
+- 辅助脚本（untracked，队友添加，非上游内容）：`run-headless.sh`、`qmp.py`、`evidence/`、`qemu.log`、`qemu.pid`；VNC `127.0.0.1:5901`，SSH 端口转发 `127.0.0.1:2222`（guest sshd 需装好后在系统设置开启 Remote Login 才可用）。
+- 宿主机：Intel i7-10750H（6C/12T，有 vmx/KVM）、15 GiB RAM（当前可用约 6–7 GiB）、NVIDIA RTX 2060 Mobile、**无 `/sys/kernel/iommu_groups`（无 IOMMU group）**、QEMU 11.1.4、磁盘剩余 ~152 GiB。VM 分配 4 vCPU / 6 GiB。
+
+### 4.2 能否构建？——**可以，但需要 x86_64 适配补丁**
+在 VM 里（macOS 14 Sonoma + Xcode CLT + Homebrew）理论上可完成：
+1. 安装 macOS Sonoma（进行中；OSX-KVM 当前 commit “Support for macOS Tahoe”，Sonoma/Ventura 均可）。
+2. 安装 Xcode Command Line Tools（`xcode-select --install`，约 1–2 GB；不需要完整 Xcode；`xcrun --sdk macosx` 可用）、Homebrew（x86_64 前缀 `/usr/local`）。
+3. `brew install cmake pkg-config vulkan-headers molten-vk git python@3.12`（**注意**：Homebrew 在 x86_64 Sonoma 上对 `molten-vk` 可能无 bottle/需源码构建或从 MoltenVK GitHub release 取 universal dylib + ICD；`vulkan-headers` 同理；需实测）。
+4. Rust：`rustup` stable + `rustup target add armv7a-none-eabi`（为 `runtime/gu` 镜像；若交叉 arm64 再加 `aarch64-apple-darwin`）；`cargo` 首次构建取 crates（网络由 QEMU user-net 提供）。
+5. 运行 `make gen`/测试可用 `python3.12 -m venv tools/venv && pip install -r tools/requirements.txt`；或直接系统 python3（PR 的 `nso.py` 已带纯 Python LZ4 回退，`make gen` 不需要 lz4；但 `tools/test_lift.py` 需 capstone/unicorn）。
+6. 构建：`make macos-deps`（SDL3/Vulkan loader/shaderc/FFmpeg 源码构建；4 vCPU 上预计 10–25 分钟、数 GB 磁盘）→ `make -j4`（无游戏 dump 也可编译 runtime；`make release` 不需要游戏文件）；如要构建游戏代码库，拷贝 `exefs/`、`romfs/`（或仓库已有 `generated/` ~298 MB）进 VM，注意 6 GiB RAM 下 `-j4` 左右。
+7. **x86_64 必须打的补丁（相对 PR 原样）**：
+   - `tools/macos_deps.sh:32` `CMAKE_OSX_ARCHITECTURES=arm64` → `x86_64`/`$(uname -m)`；FFmpeg 按 host x86_64 configure（一般默认）。
+   - `runtime/platform/darwin.c:192` 增加 `/usr/local/etc/vulkan/icd.d/MoltenVK_icd.json`（或运行时 `VK_DRIVER_FILES`/`VK_ADD_DRIVER_FILES`）；`make_app.py` 用 `brew --prefix` 已兼容 `/usr/local`。
+   - `Makefile` `GENARCH`：x86_64 走 `-march=x86-64-v2`（Docker/VM 的 Haswell/Skylake 支持 SSE4.2/POPCNT；PR 代码即 v2；无需 `-mcpu=apple-m1`）。
+   - 我们 fork 的其余补丁（§3.3）：`gu_content.c`/`ffx_fg_glsl.c` Mach-O asm、改名/路径、cloud/WASM/native mod 选择、`test-*`/native mod 的 `.so`→`.dylib` 与 Darwin 分支、`make ci` 的 LuaJIT。
+   - PR 的 `darwin.c` x86_64 分支（`ucontext` 的 `__err` vs arm64 `__esr`）未由作者运行过，需编译/单测验证；JIT 在 Intel 上按 PR 设计关闭（解释器路径）；`-framework MetalFX` 在 Intel SDK 可链接，但运行是否支持未验证。
+8. 还有一点：PR/upstream 的 `extras/icon/mhgurecomp.ico` 等在 fork 已改名，`make_app.py`/`mac_icon.py`/`cjkfont` 路径要按 §3.3.2 改；`third_party/vk_mem_alloc/vk_mem_alloc.h` fork 已有。
+
+### 4.3 能否运行/验证？——**在这台宿主机上不能（无 Metal）**
+- VM 显示设备是 QEMU `vmware-svga`；macOS 在 QEMU 下没有可用的 Metal 驱动/GPU 加速（`vmware-svga` 只提供帧缓冲；OSX-KVM 的 GPU 加速/直通在 `notes.md` 里是独立的 VFIO 方案）。
+- 宿主机只有一块 NVIDIA RTX 2060 Mobile：macOS Sonoma 不支持 NVIDIA（Web Driver 早已停在 High Sierra）；且无 IOMMU group，连 VFIO 直通也不可行。CPU 核显直通也不适用于当前配置。
+- 因此 **MoltenVK 无法枚举/创建 Metal 设备**（预期 `vkEnumeratePhysicalDevices` 为空或 `vkCreateDevice` 失败）；游戏无法渲染/启动到可玩状态。可在装好 macOS 后先跑 `tools/vkprobe`/`system_profiler SPDisplaysDataType`/Metal 小探针确认（结论预期：无 Metal）。
+- VM 能做的：**编译/链接**（runtime、依赖、release app、`make_app` 的 otool/依赖/最低版本检查）、**无头单测**（`test-settings`、`test-settings-panel`、`test-actions`、`test-engine-module`、`test-runtime-mod`（Lua 5.4）、`test-gu-content`、`test-lift` 视依赖）、**打包检查**（`make release` 的 `check_release`）、otool/签名/结构检查、x86_64 可执行文件启动到 Vulkan 初始化前（可能报无设备）。
+- 不能做的：真实游玩/60fps/HDR/MetalFX/FrameGeneration/音频延迟/手柄/Local Play/Forge/Runtime Mods 实机、arm64 二进制运行、Gatekeeper/notarization 验证。
+
+### 4.4 Apple Silicon vs x86_64 建议
+- **发布目标应选 Apple Silicon（arm64）**：PR 唯一测试过的路径；性能（M1 Pro 60fps）、MetalFX、JIT（Forge 插件/解释代码）都依赖 arm64；`darwin.c`/`macos_deps`/`make_app` 都以 arm64 为默认。
+- **Intel x86_64 仅作实验/兼容**：PR 明确未测试；JIT 关闭；MetalFX 在 Intel GPU 未验证；`macos_deps`/`darwin.c` 需适配（§4.2）。适合作为 VM 冒烟/CI，不建议作为首发发布目标；等 arm64 版本稳定后再评估。
+- **在 x86_64 VM 里交叉编译 arm64**：理论可行（`CMAKE_OSX_ARCHITECTURES=arm64` + `cargo --target aarch64-apple-darwin` + `GENARCH=-mcpu=apple-m1` + FFmpeg `--arch=arm64`），但需要改多处、且产物无法在 VM 运行/验证，不建议作为主路径；如没有 Apple Silicon 机器，优先考虑 GitHub Actions 的 arm64 macOS runner（`macos-14`/`macos-15`；构建/无头测试可行，Metal 游戏实机仍需真机或自托管 Mac）。
+- **真实运行验证**：需要一台 Apple Silicon Mac（M1 及以上；macOS 13+；Metal 支持）。没有它，最多只能“编译通过 + 无头测试通过”，不能宣称 Mac 版可发布（PR 维护者担心的正是这点）。
+- 当前 VM 的定位建议：**x86_64 编译/测试沙箱**（验证合并后的 Makefile、asm、路径、tests、release 打包）；等 Apple Silicon 机器/runner 到位后再做真机 bring-up。
+
+---
+
+## 5. 推荐路径（分阶段）
+
+### Phase 0：专用分支 + 合并（不改 master）
+```bash
+git switch -c macos master
+git fetch upstream pull/59/head:pr59
+git merge --no-commit --no-ff pr59      # 或 -X ignore-space-at-eol；3 个 CRLF 整文件冲突保留 fork 的 LF
+# 按 §3.1 表解决 20 个文件；保留双方新增，不改 fork 功能行为
+```
+- 解决原则：EOL 文件保留 fork 的 LF（`host_input.c`/`vk.h`/`rt.h`）；`Makefile`/`config.c`/`settings_panel.cpp`/tests/README 以 fork 结构为主，把 PR 的 Darwin/Apple 段嵌入；`device.c`/`exec.c`/`fsr.c` 保留双方逻辑，先让 `MetalFX=Off`/`FG=Off` 路径可编译。
+- 完成标志：`git merge` 提交（仅分支，不 push master）；记录 PR 来源与 `6bd7958` 引用；后续 rebase upstream 时便于再冲突处理。
+
+### Phase 1：Apple Silicon 构建与基础运行（MVP）
+- 合并后先改构建/命名/asm：
+  - `Makefile` Darwin 分支接入 fork 功能；`EXE := $(B)/mhguxx-relink`；`GAMELIB := $(B)/mhgugame.dylib`；`UPDATER :=`；`APP`/`release` 改名；`macos-deps` 支持 arch；`all` 测试目标加 Darwin 分支。
+  - 改名/路径：`runtime/platform/darwin*.c/.m`、`main.c`、`ui.c`、`bonus.c`、`config.c`（ini/路径/文案）、`settings_locale.h`、`tools/make_app.py`、`mac_icon.py`、`run-game.sh`、`Makefile`、README。
+  - `runtime/platform/darwin.c`：用户目录 `MHGUXX-Relink` + 旧 `MHGURecomp` 迁移；`plat_init` 兼容 `/usr/local` Brew；错误/日志文案改名。
+  - asm：`runtime/gu_content.c`、`third_party/fsr-vulkan/src/ffx_fg_glsl.c` 加 `__APPLE__` Mach-O 分支；`runtime/ui.c` 保留 PR 的 `!defined(__APPLE__)`。
+  - `config.c`/`settings_panel.cpp`/`overlay.cpp`/`audio.c`/`tests` 冲突解决；先补或标注缺失的 fork 设置行（见 Phase 2）。
+- 首版功能开关建议：
+  - `[Upscaler] MetalFX = Off`（默认；代码保留，标实验；Intel 不启用）。
+  - `[Upscaler] FrameGeneration = Off`（默认；在 MoltenVK 上单独验证后再默认开启）。
+  - `RM_WASM=0`（darwin 默认）；`RM_LUA=lua54`（默认）。
+  - cloud：MVP 可先不定义 `MHGU_CLOUD_PC`（面板不显示；Android/OHOS 云不受影响），或同时做 Phase 2 的 Rust dylib。
+  - updater：不构建（与 PR 一致）；`Updates`/`SaveFolder`/`GameFolder` 等按 PR 省略。
+- 验证（按优先级）：
+  1. Apple Silicon 真机：`make macos-deps` → `make gen` → `make -j` → `./run-game.sh`；启动、设置菜单、窗口/全屏、任务/城镇/战斗、电影、音频、DualSense、Local Play、Forge 插件、Lua Runtime Mod、F1 菜单、原生 Settings 窗口/菜单、存档/读档。
+  2. `make test-settings test-settings-panel test-actions test-engine-module test-runtime-mod`（Lua 5.4）；`test-gu-content`；`test-lift`（arm64，若装 capstone/unicorn）；`make ci-macos` 新增。
+  3. `make app`（个人 app，含游戏文件/gamecode）；`make release VERSION=...`；用 `make_app.py` 的 `check_release` 验证无游戏代码/最低版本/依赖/许可证；ad-hoc 签名；写清 Gatekeeper **Open Anyway** 说明。
+- 若暂时没有 Apple Silicon 真机：用 OSX-KVM x86_64 做编译/无头测试/打包检查（§4.2 补丁），但**不要对外发布**，直到有 arm64 真机或 arm64 CI + 人工验证。
+
+### Phase 2：功能对齐与发布
+- **设置窗口/菜单补齐**：为 Mac 相关缺失 key 添加 `g_setting_rows` 行（Streamer 15、Touch 30（先不含 Combo* 或单独实现）、FrameGeneration、AccelPreset、ShowPower、LockOn/PersistentLockOn、AcceptModdedDamage/AllowLiveJoin、ForgeMenuScale、SwapScreens）；`config_help` 注释已有（来自默认 ini）；`settings_locale_ja/fr/de/ru` 补 Mac 新串（回退英文可接受但最好补齐）；`config_set/get/check` 验证每个新行可保存/重启生效；F1 与原生窗口一致性测试。
+- **Runtime Mods**：Lua 5.4 实机（native `.dylib` 在 `mods/` 加载、SDK/README 写 `.dylib`、`Makefile` test 规则 Darwin 化）；WASM（若需要：WAMR Darwin CMake、arm64 interp/AOT 性能/兼容）；`test-runtime-mod`/`test-gu-content` 纳入 `ci-macos`；原生模组发布示例/文档。
+- **Cloud**：darwin 加 `MHGU_CLOUD_PC`、构建/打包 `libmhgu_cloud.dylib`、`cloud_panel.cpp` 库名与路径（app bundle 放 `Contents/Frameworks` 还是 `Resources` 需统一；`SDL_GetBasePath` 需实测）、配置目录改用 `~/Library/Application Support/MHGUXX-Relink`（或保留 XDG 并文档化）、`cloud/README.md` 更新；Rust stable/Cargo 作为 Mac 构建前置；`make test-cloud-*` 冒烟。
+- **渲染**：在 M1+ 上验证 MetalFX（关闭 FG 时）与 FG（关闭 MetalFX 时）分别工作；确认与 SGSR2/XEG/FSR4 的互斥/回退；HDR scRGB 在 XDR 屏；Intel 路径可选。
+- **发布/CI**：GitHub Actions 增加 `macos-14`/`macos-15` arm64 job（`make macos-deps` 缓存、`make -j`、无头测试、`make release` 产物上传）；`make dist` 或 `tools/dist.py` 支持 `macOS-MHGUXX-Relink.<version>.zip`；可选 Developer ID + notarization（需 Apple 开发者账号；PR 当前只 ad-hoc）；版本号/`VERSION` 与 Linux/Windows 发布对齐；更新 8 个 README/FAQ（去掉“去 mhvuze fork”，写清 macOS 13+ Apple Silicon、MetalFX/FG/WASM/cloud 支持范围、Intel 实验）。
+- **上游协作**：保持与 `mhvuze` fork 的差异记录；若不打算上游化，至少把 PR #59 作为参考并在 docs/README 致谢/标注来源；如想减少维护量，可与 `mhvuze` 协商由我们（或共同）维护一个合并后的 macOS 分支，但 fork 588 提交的差异意味着仍需自行维护。
+
+---
+
+## 6. 风险与未知项
+
+1. **真机验证缺失（最大风险）**：当前工作区无 Apple Silicon 硬件；OSX-KVM x86_64 无 Metal，不能跑游戏；PR 的 60fps/HDR/MetalFX/Local Play/音频/手柄结论都来自 M1 Pro + macOS 26.4.1。需要在有 Apple Silicon 的机器或自托管 Mac runner 上做完整验证；GitHub 托管 arm64 runner 能否提供 Metal/GPU 给游戏实机需确认（通常不能依赖它做游戏运行验证）。
+2. **PR 已落后**：PR base 3803d08 比当前 upstream `682d7db` 少 36 个提交，PR 自身与 upstream 已 8 文件/16 块冲突；fork 又比 upstream 多 588 提交；合并后等同一次“PR × fork feature”的大交叉，`device.c`/`exec.c`/`fsr.c` 的语义回归风险最高。
+3. **渲染器交叉影响**：fork 的 FrameGeneration、XEngine/SGSR2、FSR4 模块接口、HDR 扩展、mod shaders、OHOS 路径与 PR 的 MoltenVK portability/surface/swapchain/pipeline-cache/warm-up 改动叠加；MetalFX+FG、MetalFX+SGSR2/XEG 的互斥/回退、warm-up 与 FG/FSR 的队列时序都可能出问题；PR 只在 upstream 0.23.5 的 FSR3.1 路径上测过 MetalFX。
+4. **Intel x86_64 未验证**：`darwin.c` x86_64 路径、`-march=x86-64-v2`、无 JIT、MetalFX 在 Intel GPU 支持、`macos_deps` arm64 硬编码、Homebrew x86_64 `molten-vk` 供给、4 GB guest 窗口在 Intel 的 hint/校验，均未运行过；建议明确标“实验/不支持”。
+5. **OSX-KVM 当前状态**：VM 仍在安装 Sonoma；Xcode CLT/Homebrew/Rust/依赖构建尚未开始；6 GiB RAM + 4 vCPU 下编译 shaderc/FFmpeg/游戏代码可能较慢/需 `-j2`、可能需要临时加 RAM；VM 内网络/SSH 需装完后配置；x86_64 补丁（§4.2）尚未做。
+6. **命名/迁移/用户数据**：fork 改名到 `MHGUXX-Relink` 后，PR 的 Mac 文件仍写 `MHGURecomp`；若不做旧目录迁移，mhvuze 的 Mac 用户旧存档/Mod 不会自动出现在新目录；需决定是否兼容旧目录（推荐迁移）。
+7. **功能范围/预期管理**：首版若不做 cloud/WASM/MetalFX/FG，应在 README/FAQ 明确“与 Windows/Linux 的功能差异”；否则用户会认为“Mac 版缺功能/云存档不能用”。
+8. **法律/发布**：FFmpeg 为 LGPL（PR 用 shared lib + Licenses/源码/configure 行满足）；MoltenVK 的 license 文件随 app；ad-hoc 签名未 notarize，用户需 Open Anyway；不得随发布包分发游戏代码/游戏文件（PR 的 `make release` 即无游戏代码，首次启动由玩家 dump 构建）；`make_app.py` 的检查需保留。
+9. **CI/维护成本**：macOS 构建需要持续维护（PR 维护者明确不愿承担）；`make ci`/tests 的 Darwin 分支、macos-deps 版本升级、macOS 新版本/Xcode 变化（如 PR 已处理 SDKROOT 问题）、Rust/cloud/WAMR 工具链；需要指定 owner 与 arm64 runner。
+
+---
+
+## 7. 关键证据与命令（供复核）
+
+- 原仓库未改动：`git -C MHGUXX-Relink rev-parse HEAD` → `6da21a8717c0aad8a80b12e274cd78699172daee`；`git status --short` 仅原有未跟踪 `cache/`、`forge_imgui.ini`；无新分支/提交。`.work/OSX-KVM` 仅读取（其 untracked `run-headless.sh`/`qmp.py`/`evidence/`/`qemu.log`/`qemu.pid`/`fetch-sonoma.log` 是 `osx-kvm-deploy` 的产物）。
+- PR 元数据：`gh pr view 59 -R morerokk/MHGURecomp --json title,state,mergeable,mergeStateStatus,headRefName,headRepositoryOwner,baseRefName,additions,deletions,changedFiles,commits,comments`；`gh api repos/morerokk/MHGURecomp/pulls/59`；`git ls-remote https://github.com/mhvuze/MHGURecomp.git`（`macos` head `6bd7958`、tag `macos-0.23.5`）；`git ls-remote upstream`（仅 `refs/heads/master`；`refs/pull/59/head`=`6bd7958`）。
+- 试合并：`/tmp/mhgu-repo`（`git clone --shared`）→ `git fetch upstream master` + `git fetch ... refs/pull/59/head:pr59` → `git worktree add --detach /tmp/wt-mac master` → `git merge --no-commit --no-ff pr59`；冲突统计来自 `git diff --name-only --diff-filter=U` 与各文件 `^<<<<<<<` 计数；EOL 组同理在 `/tmp/wt-mac-eol`（`-X ignore-space-at-eol`）；PR vs upstream 在 `/tmp/wt-upstream`（`upstream/master` + merge pr59）。
+- 关键文件行号（fork 原仓库）：`Makefile:9-13`（平台探测）、`:39-42`（platform 源）、`:50-54`（RM_LUA）、`:77`（RM_WASM）、`:307`（PANEL_OSFLAGS）、`:603-630`（cloud）、`:449-467`/`:522-540`（native mod 测试规则）、`:592-602`（make ci）、`:779-786`（GU Rust 镜像）；`runtime/interp_jit.h:30`、`runtime/jit_mem.c:5`、`runtime/mod_native_lookup.h:25`、`runtime/runtime_mod.c:6400`；`runtime/gu_content.c:13-21`；`README.md:84`、`README.en.md:86`；`docs/STATUS.md:6`。
+- PR 关键行号：`tools/macos_deps.sh:18-21`（依赖版本）、`:32`（arm64 硬编码）；`runtime/platform/darwin.c:192`（`/opt/homebrew`）、`:268-273`（`MHGURecomp` 用户目录）、`:454-461`（x86_64 ucontext 分支）；`tools/make_app.py:39`（`EXE`）；`runtime/platform/darwin_settings.m`（`g_setting_rows` 消费/tab 生成）；`runtime/config.c`（`g_setting_rows` 定义于合并后的 ~1206-1395 行）。
+- 设置覆盖统计：合并树中 `g_setting_rows` 119 行 + 23 个 `KEYBIND` = 142；默认 ini 203 个 key；缺失按 section：`[Display]` 15（全部 Streamer*）、`[Touch]` 30、`[Upscaler]` 1（FrameGeneration）、`[Graphics]` 2（AccelPreset、SteamDeckFixes）、`[Performance]` 2（ShowTemperature、ShowPower）、`[Controls]` 2（LockOn、PersistentLockOn）、`[Multiplayer]` 2（AcceptModdedDamage、AllowLiveJoin）、`[Application]` 2（ForgeMenuScale、Updates）、`[Android]` 2（SaveFolder、GameFolder）、`[Dual Screen]` 1（SwapScreens）。
+- 版本/提交：`upstream/master=682d7db`（2026-12-26，`upstream..master` 0；`master` 在其上 588 个提交）；`pr59=6bd7958`；`merge-base(pr59,upstream/master)=3803d08`（`0.30.0-preview`）；`3803d08..upstream/master=36`；`3803d08..pr59` 可达 811 个提交（API 计 154）。
+- VM 观察：`ps -o pid,etime,rss,cmd -p $(cat .work/OSX-KVM/qemu.pid)`（02:54：pid 238927，运行 7 分钟，RSS ≈ 4.5 GB）；`ls -lh .work/OSX-KVM/mac_hdd_ng.img`（383 MB，02:54）；`evidence/` 最新为 `install-start.png`/`installer-disk-selected.png`/`latest.png`；宿主机 `lspci` 只有 NVIDIA TU106M，`/sys/kernel/iommu_groups` 为空；QEMU 启动参数含 `-device vmware-svga -display none -vnc 127.0.0.1:1`。

@@ -1,0 +1,37 @@
+run220：Android IME/手柄输入修复 + OSX-KVM 部署 + Mac 版评估（2026-12-29）
+
+== 用户报告 ==
+1) 安卓：联机集会所（Hub/酒吧）内实体手柄输入失效——角色不能动、大多数按键无反应、仅 L2（地图）可用；游戏未卡死；断网/退出联机不恢复；需重启游戏。当天 2–3 次，无固定触发。
+2) 安卓：设置启动器点击“重置游戏动作”后实体手柄右摇杆无法使用；开启触屏模式后右摇杆恢复、关闭又失效；重装无效。不确定是否全平台。
+
+== 定位（rstick-bug 子代理 + 复核）==
+A. 集会所输入失效（高置信）：游戏内联键盘（swkbd，联机 Hub 的聊天/文本输入）打开 → textinput_begin → Android SDL 弹出系统 IME。用户用 Back/下滑/点空白收起 IME 时 SDL 发 SDL_EVENT_SCREEN_KEYBOARD_HIDDEN；此前只有 overlay.cpp 的宿主设置菜单消费它，游戏文本输入无人取消 → textinput_active() 永远为 true、swkbd 停在 ik_state=3（无宿主 UI 可见）。host_input_update 中 typing=true → act_update(..., suppress=true) → act_sample 输出全 0；input_view 的 act_view 把 gameplay/menu/town 引擎字里所有 action-managed 按钮位清零。原始字读取（标题 ZL+ZR、选项 L+R、R3/地图）绕过 act_view，所以地图可用而其余按钮/移动失效；游戏内联键盘状态本身忽略摇杆。退出联机/重连不清理宿主文本状态，只能重启。
+B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径——act.reset 只 memset p.dev/设 layout；act_save 只替换 [Actions*]；act_view 只改按钮位 0xFFFF，不碰 lx/ly/rx/ry；Linux 用 reset 等价配置（[Actions] Enable=1/ManageMenus=1/Scheme=Controller/Layout=Advanced）实测：camstat 偏航变化、暂停菜单右摇杆可移动选择；触屏开/关也不影响物理轴。最匹配的 Android 机制：bundled SDL 3.4.18 的 SDLDummyEdit 只有 setOnKeyListener——IME 文本编辑器取得焦点时，Android 把摇杆轴 MotionEvent 交给焦点 view 而非 SDLSurface，轴全部丢失、按钮经 onKey 仍可用；IME 收起时若未走 SDL_StopTextInput，DummyEdit 可能保留焦点，需切后台/重启恢复。成熟 Relink fork（.work/old-relink）正好带 `setOnGenericMotionListener(SDLActivity.getMotionListener());` 与“编辑文本后方向输入丢失，需切后台恢复”的 CHANGELOG。Reset 点击 ↔ 触屏开关 A/B 在 Linux 未复现，可能为焦点/IME 时序或触摸右摇杆/拖拽混淆；设备上可通过“切后台恢复/按 Enter 而非 Back 收起键盘是否恢复右摇杆”确认；若仍复现，看新日志 [input] text entry / screen keyboard hidden。
+
+== 修复 ==
+- runtime/host_input.c（仅 Android）：
+  * SCREEN_KEYBOARD_HIDDEN 且 textinput_active() 时记录 textinput_hidden_ns；host_input_update 中 150ms 宽限后若仍 active → textinput_key(TI_CANCEL) + 日志；若游戏已 end（Enter/确认）则清除不取消（避免 TI_CANCEL 覆盖 TI_ENTER）。
+  * 文本输入打开/关闭日志 `[input] text entry open (Plus confirms, B cancels)` / `closed`，便于后续诊断。
+- android/sdl_java_patch.py（新增）：从 SDL 源码目录复制到 obj-android/apk/sdl-java 并做 3 处断言式替换（不改 tarball 解压目录；锚点缺失即构建失败）：
+  1) SDLDummyEdit 构造：setOnGenericMotionListener(SDLActivity.getMotionListener())；
+  2) SDLSurface.onApplyWindowInsets：IME 隐藏时 requestFocus()；
+  3) SDLActivity.ShowTextInputTask：无条件 onNativeScreenKeyboardShown()（isAcceptingText 竞态会漏 HIDDEN 事件；API29 等）。
+- android/apk.mk：PATCHED_JAVA/SDL_JAVA_SRC/.patched 规则；classes.dex 依赖 patches 并用 patched Java 编译（修复变量尾随空格导致的 make 目标错误后通过）。
+
+== 验证 ==
+- Linux：`make -j4` relink OK（`runtime/settings_panel.cpp` 既有 2 warning 不变）；Linux 真机历史验证右摇杆/菜单/触屏开关正常。
+- Android native：`make PLATFORM=android ABI=arm64-v8a obj-android/arm64-v8a/rt/host_input.o` rc=0（NDK clang 编译 __ANDROID__ 路径）。
+- Android Java：`android/sdl_java_patch.py` 在 obj/sdl3-3.4.18 源上生成 /tmp/sdl-java-patched（12 个 Java 文件，3 处替换）；JDK21 + android-36 android.jar + android/libs/* 全量 javac rc=0；`make PLATFORM=android ABI=arm64-v8a obj-android/apk/classes.dex` rc=0（重建 3,175,148 B classes.dex，含 patched SDL Java）。
+- 未验证：无 Android 设备/模拟器可跑完整游戏；IME 隐藏取消与 DummyEdit 轴路由未在真机实测；未重新打包完整 APK（只编译了 Java/dex 与 arm64 host_input.o；发布前需 `make PLATFORM=android ABI=arm64-v8a`）；联机 Hub 实机未测。
+
+== OSX-KVM 部署（详见 run220-osx-kvm-deploy.txt）==
+- 已克隆 kholia/OSX-KVM（commit 4c378a4）；下载校验 Sonoma BaseSystem（789,568,598 B，76 chunks 匹配）→ BaseSystem.img；创建 mac_hdd_ng.img（128G qcow2）；OpenCore/OVMF 启动。
+- 根因/调整：Haswell-noTSX 在 Sonoma 启动后复位；改用 Skylake-Client,-hle,-rtm 正常。下载脚本非 TTY 时 verify_image 调 os.get_terminal_size 报错（伪失败），可 --action verify 另验。
+- 已到 macOS 恢复/安装器 GUI：Disk Utility 擦除 Macintosh HD（APFS/GUID），启动 Install macOS Sonoma；安装期间 QEMU 6GB 被宿主 OOM-kill（mac_hdd_ng.img qemu-img check 无错，约 3.8GB 写入），已用 4GB 重启并恢复安装流程（见 DEPLOY-NOTES 最新状态/evidence 截图）。完整 macOS 安装尚未完成；VM 为 x86_64/无 GPU 直通（vmware-svga），无法验证 Metal/MoltenVK 游戏运行。
+- 启动脚本/QMP/VNC 端点与恢复步骤见 run220-osx-kvm-deploy.txt；VM 证据 .work/OSX-KVM/evidence/。
+
+== Mac 版评估（完整报告见 run220-mac-port-assessment.txt）==
+- 现状：本 fork（MHGUXX-Relink，master 6da21a87，上游 682d7db + 588 fork commits）没有 macOS 支持：无 runtime/platform/darwin.c、无 Darwin Makefile 分支、无 .m/MoltenVK、Apple 上 JIT 关闭；README 指向 mhvuze fork。
+- 上游 PR #59（mhvuze/MHGURecomp:macos，6bd7958）：完整 Apple Silicon 端口（darwin.c、app bundle/原生设置窗、MoltenVK/MetalFX、打包签名），但 OPEN/CONFLICTING，仅 Apple Silicon 验证；x86_64 未验证。
+- 试合到本 fork：20 个冲突文件/61 hunks（含 3 个整文件 CRLF 冲突：host_input.c/vk.h/rt.h；忽略行尾后 18/59）；语义冲突集中在 Makefile/device/exec/fsr/config/settings/overlay/tests。另有 fork 新阻塞：gu_content.c 与 ffx_fg_glsl.c 内联汇编为 ELF/COFF（需 Mach-O __DATA,__const + _relink_gu 等）；品牌/路径约 101 处；Mac 原生设置表缺 ~54 个 fork 键；cloud 仅 win/linux；WAMR 默认关、LuaJIT 不支持 darwin（需 lua54/ci-macos）。
+- 评估：合并+首编译 M（约 1–2 人日）；Apple Silicon 可发布 L（1.5–2.5 周）；全对齐 XL（3–5 周）。本机 OSX-KVM 为 x86_64、无 Metal/GPU 直通，只能作编译/无头测试沙箱（还需先修 x86_64 假设/汇编），不能验证可玩 Mac 版；可玩发布必须 Apple Silicon 真机/CI runner。建议单独 macos 分支合入 PR 6bd7958、修 Mach-O 汇编/品牌/设置表，MVP 用 Apple Silicon + lua54 + 原生设置；暂不直接合 master；当前 Mac 用户可用 mhvuze 的 macos-0.23.5 发布。

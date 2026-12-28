@@ -84,6 +84,12 @@ static SDL_Gamepad *pad;  // the controller read: of those open, the one a butto
 static struct { SDL_Gamepad *pad; uint64_t opened_ns; } pads[MAX_PADS];
 static int npads;
 static SDL_AtomicInt pads_connected;  // (any controller open: read by touch_controls_active on the game thread)
+#if defined(__ANDROID__)
+// The system IME was hidden (Back, a tap outside, swipe down) while a game text entry is still open. Cancel it in
+// host_input_update after a short grace period: a soft-keyboard Enter that hides the IME arrives through the same
+// event and must confirm the entry, not cancel it (textinput_poll's TI_CANCEL would win over the pending TI_ENTER).
+static uint64_t textinput_hidden_ns;
+#endif
 
 // [Keybinds] (config.h BIND_*): the Switch button each presses (-1: the left stick's directions, walking; -2: the item
 // bar, turned directly)
@@ -1659,6 +1665,15 @@ void host_input_event(const SDL_Event *e) {
     if (overlay_event(e)) return;  // (Forge's menu open: keyboard and mouse are its)
     if (chat_mouse(e)) return;  // (typing a line of chat: the mouse drags its box)
     if (textinput_event(e)) return;  // (typing into a text entry: not controller buttons)
+#if defined(__ANDROID__)
+    if (e->type == SDL_EVENT_SCREEN_KEYBOARD_HIDDEN) {
+        // The game's inline keyboard has no visible host UI (swkbd.c keeps only the game's own entry box), and SDL no
+        // longer calls onNativeKeyboardFocusLost for a swipe/tap outside. Without a cancel, textinput_active() stays
+        // true, the game waits in ik_state=3 and the action layer suppresses every managed button until a restart.
+        if (textinput_active()) textinput_hidden_ns = plat_now_ns();
+        return;
+    }
+#endif
     if (!overlay_menu_open() && !textinput_active() && !chat_active() && !touch_edit_active()) {  // Runtime Mod touch capture
         SDL_Window *win = ui_window();
         int ww = 0, wh = 0;
@@ -2302,12 +2317,24 @@ void host_input_update(void) {
     pick_refresh();
     quickhunt_poll();  // (debug, MHGU_QUICKHUNT: runtime/hle/quickhunt.c)
     textinput_update();
+#if defined(__ANDROID__)
+    if (textinput_hidden_ns) {
+        if (!textinput_active()) {
+            textinput_hidden_ns = 0;  // (confirmed/cancelled by the game before the grace period: no cancel)
+        } else if (plat_now_ns() - textinput_hidden_ns >= 150000000ull) {
+            LOG("[input] screen keyboard hidden while a game text entry was open: cancelling the entry\n");
+            textinput_key(TI_CANCEL);
+            textinput_hidden_ns = 0;
+        }
+    }
+#endif
     uint64_t b = 0;
     int lx = 0, ly = 0, rx = 0, ry = 0;
     static bool typing;
     if (textinput_active() != typing) {
         typing = !typing;
         memset(keys, 0, sizeof keys);  // (keys held when the entry opened are typing now, or released)
+        LOG("[input] text entry %s\n", typing ? "open (Plus confirms, B cancels)" : "closed");
     }
     combo_refresh(!overlay_menu_open() && !typing && !touch_edit_active());
 
