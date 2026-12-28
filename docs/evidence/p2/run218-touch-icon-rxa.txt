@@ -30,3 +30,8 @@ run218：收刀状态 X+A 独立图标（R+X+A，图标自带按键提示；移�
 - 图标生成器 `gen.py` 属于图标包工程，未 vendored 进本仓库（`extras/touch-icons/README.md` 既有说明）；本次修改了 `.work/new-icons/mhgu-buttons` 下 32 份生成脚本并重新生成，只提交生成的 SVG 与文档。若上游图标包需要同步 `gen.py` 改动，应把 `badge_rxa`/`art_rxa_draw`/`rxa-draw` 注册同步过去。
 - 新图标视觉风格沿用现有 32 套的配色/边框/字重；R+X+A 胶囊比 X+A 胶囊更长（宽 72 vs 50，在 128 viewBox 内右缘对齐）。
 - 未在真实 Android 设备上看 HUD 显示（同前，无设备）。
+
+== 提交后最终验证（master `b62e4c4b`，run218）==
+- 本地 `make ci`：`runtime-mod-test` **2166 checks** 双后端 0 failures、docs **93/0**、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6；`test-touch-icons` **166735 checks**（104 resolved、113 icons × 32 styles）、`test-touch-hud` PASS；`test-gu-content` 461/461/473/0（originals 434/434/446/1）；`make leak-runtime-mod` 2166/0 正常 / 1752/0 skip-WASM（valgrind 0 errors/0 leaks）。
+- Android arm64 交叉编译（含 113 图标 × 32 套资源）：`android_rc=0`。
+- GitHub `runtime-mods` CI（`b62e4c4b`）：success；Windows runtime CI run `52335501951`：success，`23/23 COFF + 59/59 exports OK`，Windows runtime-mod **2152 checks** 双后端 0 failures。

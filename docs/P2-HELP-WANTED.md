@@ -48,7 +48,7 @@
 - **PR #65**（a3905579045-alt，+2652/−114）：怪物事件/操作 50→63、32→63；小怪模板注册/批次预检（事件 60）；实例 AI/托管行为/节点组波次/对等交换；64B/128B/v17/导出 59 不变；merge `0c11ae2f`。
 - **防冲突/架构**：`RM_CONFLICT_CONTENT_CLAIM=6`（重复内容占用记录冲突，F1 可见）+ `RUNTIME-MODS-ARCHITECTURE.md` §6 所有权/冲突矩阵/诊断/作者清单。
 - **触控 X+A 独立图标**：`rxa-draw`（R+X+A 提示内置于生成的 SVG；32 套×113；去掉 `R+A` 叠加）；`test-touch-icons` 166735 checks/104 resolved；`test-touch-hud` PASS。
-- 验证：`make test-runtime-mod` 2166 双后端、`make ci` 2166、rmod_check 24、`test-gu-content` 461/461/473/0、`leak-runtime-mod` 2166/0 与 1752/0（valgrind 0/0）、docs 93/0；Android/Windows 见证据。未验证：PR #65 实机/混合包/联机；新图标在无头 Linux HUD 显示（纹理未光栅化，已 rsvg+全量光栅测试）；PR #64 OHOS 暂未合并。证据 `evidence/p2/run218-*.txt`。
+- 验证：`make test-runtime-mod` 2166 双后端、`make ci` 2166、rmod_check 24、`test-gu-content` 461/461/473/0、`leak-runtime-mod` 2166/0 与 1752/0（valgrind 0/0）、docs 93/0；Android 编译通过、Windows CI `23/23 COFF + 59/59 exports` / **2152 checks**（run `52335501951`）；本地 `leak-runtime-mod` 2166/0 与 1752/0（valgrind 0/0）。未验证：PR #65 实机/混合包/联机；新图标在无头 Linux HUD 显示（纹理未光栅化，已 rsvg+全量光栅测试）；PR #64 OHOS 暂未合并。证据 `evidence/p2/run218-*.txt`。
 
 ## PR #62/#63 合入 + Android 手柄自动隐藏触屏（run217，2026-12-28）
 
