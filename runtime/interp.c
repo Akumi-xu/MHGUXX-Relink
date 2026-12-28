@@ -1200,6 +1200,10 @@ static pthread_mutex_t range_lock = PTHREAD_MUTEX_INITIALIZER;
 #define OWN_SHIFT 8
 static uint8_t own_all[1u << (32 - OWN_SHIFT - 3)], own_some[1u << (32 - OWN_SHIFT - 3)];
 static void own_mark(uint32_t lo, uint32_t hi) {
+#ifdef MHGU_TEST_INTERP_RANGES
+    extern unsigned test_interp_mark_calls;
+    test_interp_mark_calls++;
+#endif
     for (uint64_t k = lo >> OWN_SHIFT; lo < hi && k <= (uint64_t)(hi - 1) >> OWN_SHIFT; k++) {
         uint64_t a = k << OWN_SHIFT;
         uint8_t *m = a >= lo && a + (1u << OWN_SHIFT) <= hi ? own_all : own_some;

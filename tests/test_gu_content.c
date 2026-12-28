@@ -904,12 +904,19 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     memcpy(batch + size, "]}", 2);
     assert(send(c, batch, size + 2) == 2);
 }
+unsigned test_interp_mark_calls;
+
 // Synthetic guest addresses below the game. Include partial chunks and a gap within one chunk.
 static void test_interp_ranges(void) {
     const uint32_t b = MAIN_BASE / 2;
+    unsigned before = test_interp_mark_calls;
     interp_add_range(b + 4, b + 0x208);
+    assert(test_interp_mark_calls > before);
+    // Re-marking a whole allocation on every callback leaves interp_owns unchanged.
+    unsigned marked = test_interp_mark_calls;
     interp_add_range(b + 4, b + 0x208);  // same range
     interp_add_range(b + 8, b + 0x204);  // strictly contained
+    assert(test_interp_mark_calls == marked);
     assert(!interp_owns(b + 3) && interp_owns(b + 4) && interp_owns(b + 0x207));
     interp_add_range(b + 0x20c, b + 0x210);
     assert(!interp_owns(b + 0x208) && interp_owns(b + 0x20c));
