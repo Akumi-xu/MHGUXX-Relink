@@ -1,0 +1,29 @@
+run214：主播模式增强（输入历史 + APM + 摇杆位置 + 位置/大小/紧凑键盘选项）（2026-12-28）
+
+== 背景 ==
+- run213 的主播模式只有左下角固定位置的当前输入框（键盘+鼠标 / 手柄）；本次按「太单调」的反馈补齐：
+  最近输入历史、APM、手柄摇杆位置点，以及位置/大小/紧凑键盘/历史开关选项。
+
+== 新增功能 ==
+- 新设置（`[Display]`，全部按 Save 即时生效，删除 Reset 当前页一并恢复；默认值保持 run213 行为）：
+  * `StreamerPosition = BottomLeft`（默认）/ `BottomRight` / `TopLeft` / `TopRight`：输入框所在窗口角落。
+  * `StreamerSize = Small` / `Medium`（默认）/ `Large`：整体缩放（图、标题、历史芯片、内边距；仍按窗口尺寸钳制）。
+  * `StreamerCompactKeyboard = Off`（默认）/ `On`：键盘图去掉 Prt/Scr/Pau、导航区和小键盘（保留 Esc/F1–F12/主键区 + 鼠标），同宽下按键约大 40%。
+  * `StreamerHistory = On`（默认）/ `Off`：开启时在输入框底部显示最近 8 次按下的**输入历史**（最新在最右，最新一枚高亮；只显示按下的边沿，不重复；摇杆方向不进入历史），并在右上角显示 `APM`（最近 5 秒按下次数的每分钟折算：presses ≤64 环形窗口，APM = recent×12，自然衰减）；关闭时两者都不显示且清空状态。
+  * 历史 token：键盘键（W、Space、Enter、LShift 等，SDL 名；常用修饰键缩写）、鼠标键/滚轮、手柄按钮（L1/R1/L2/R2/L3/R3、D-pad 方向、Start/Back、按当前面键标签 X/Y/A/B 或物理标签）、额外按键（Left paddle 1 等）。
+- 手柄图：除方向楔形高亮（原始物理轴 > 约 37%）外，新增**摇杆位置点**——L3/R3 圆帽内按原始轴偏移画绿色圆点（归中/小于 0.08 不画；由 `host_input_pad_axes` 提供原始轴；`binding_view` 新增 `BVParams.stick_l/stick_r`）。
+- `binding_view` 新增 `compact_keyboard`（影响键盘布局与 layout cache key）与 `stick_l/stick_r`，默认值保持 Game actions 屏幕不变；`BVParams.passive`/`face_labels` 沿用 run213。
+- 隐藏/恢复沿用 run213：设置/Forge 菜单、触控布局编辑、屏幕触控显示时隐藏；隐藏/关闭历史时清空 prev/history/APM 状态，避免陈旧按键在恢复时重现。
+- 7 语言补齐 15 条新文案（4 标题 + 7 选项 + 4 说明）并改写 Streamer mode 说明；字体覆盖通过；`README*`、`docs/STREAMER-MODE.md` 同步。
+- 无新导出/ABI/键位/`[Actions]`/`[Touch]` 语法变化；仅新增 `[Display] Streamer*` 设置。
+
+== 验证 ==
+- `make -j12` 通过；`make ci`：`ci_rc=0`，`runtime-mod-test` **1689** 双后端 0 failures、docs **93/0**、audio 57、rmod_check 22、native-abi v17、settings-locale 6、hit-settle 7、mod-shaders、touch-buttons。
+- `make test-settings`：5 个新设置默认值、SET_CHOICE/ON_OFF、choices、help（INI 注释）、默认模板含 `StreamerPosition/Size/CompactKeyboard/History`、保存/重载、live getter（位置 TopRight/BottomRight、大小 Large/Small、compact、history）。
+- `make test-settings-panel`：真实 ImGui 帧循环下 Display 行依次设置 `Off→Auto→Keyboard`、`Streamer position = Top right`、`Streamer size = Large`、`Compact keyboard = On`、`Input history = Off`，每次 Y 保存并核对 config_editable/config_live_*；既有 Display/设置/Touch/Game actions chord/组合按键触发全部回归通过。
+- `make test-settings-locale` 通过（2+6 tests；新 15 条文案 7 语言 + 字体）。
+- 真机 Linux（town，`MHGU_CONTROL` `keyev`；环境连接有 BEITONG D2Z BFM GAMEPAD `20bc:5053`）：
+  1) 默认 Keyboard：依次按 `W`、`Space`、`A`（`keyev` 无 LShift 名称，未计入），再按住 `W`+`D`：截图 `run214-streamer-history.png` 显示 `APM 60`、历史 `W Space A D W`（最新 W 高亮）、W/D 高亮。日志 `run214-streamer-history.log.txt`。
+  2) `StreamerPosition=TopRight`、`StreamerSize=Large`、`StreamerCompactKeyboard=On`：`run214-streamer-custom.png` 显示右上角更大的紧凑键盘（Esc/F1–F12 + 主键区 + 鼠标，无导航/小键盘）、历史与 APM 60。
+  3) `StreamerMode=Controller`：`run214-streamer-controller-history.png` 显示手柄图实际按下 B 高亮、历史 `R1 R1 L1 R1 R1 L2 R2 B`、`APM 24`（环境手柄在运行中有按键事件；日志确认 gamepad in use）→ 手柄 held/历史 token/APM 真机路径得到验证。
+- 未验证：摇杆位置点真机高亮（环境手柄未产生过阈值/非零轴移动；仅编译 + 轴 API + 楔形逻辑检查）、Auto 在键盘↔手柄间实机切换（run213 键盘路径 + 本次 Controller 强制显示）、`FaceButtons=Label` 物理标签真机、Android/Windows 实机、译文母语审校；黑边窗口按窗口角落定位（截图环境为 942×1014 带黑边，输入框落在窗口角落/黑边）；无鼠标移动显示；历史/APM 不持久化。

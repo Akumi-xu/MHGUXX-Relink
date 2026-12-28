@@ -50,7 +50,7 @@ static SDL_AtomicInt live_hdr_highlights = {0x42700000}, live_hdr_shadows = {0x4
 static SDL_AtomicInt live_hdr_saturation = {0x42480000}, live_hdr_highlight_saturation = {0x42a40000};  // 50, 82
 // [Performance]
 static SDL_AtomicInt show_fps;
-static SDL_AtomicInt streamer_mode;
+static SDL_AtomicInt streamer_mode, streamer_position, streamer_size, streamer_compact_keyboard, streamer_history = {1};
 static SDL_AtomicInt show_battery;
 static SDL_AtomicInt show_power;
 static SDL_AtomicInt show_temperature;
@@ -149,6 +149,14 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->fps != saved.fps) set_float(&live_fps, (float)c->fps);
     if (all || c->streamer_mode != saved.streamer_mode)
         SDL_SetAtomicInt(&streamer_mode, c->streamer_mode);
+    if (all || c->streamer_position != saved.streamer_position)
+        SDL_SetAtomicInt(&streamer_position, c->streamer_position);
+    if (all || c->streamer_size != saved.streamer_size)
+        SDL_SetAtomicInt(&streamer_size, c->streamer_size);
+    if (all || c->streamer_compact_keyboard != saved.streamer_compact_keyboard)
+        SDL_SetAtomicInt(&streamer_compact_keyboard, c->streamer_compact_keyboard);
+    if (all || c->streamer_history != saved.streamer_history)
+        SDL_SetAtomicInt(&streamer_history, c->streamer_history);
     if (all || c->fov != saved.fov) set_float(&live_fov, c->fov);
     if (all || c->mouse_sensitivity != saved.mouse_sensitivity) set_float(&live_mouse, c->mouse_sensitivity);
     if (all || c->mouse_sensitivity_y != saved.mouse_sensitivity_y) set_float(&live_mouse_y, c->mouse_sensitivity_y);
@@ -472,6 +480,10 @@ int config_show_power(void) { return SDL_GetAtomicInt(&show_power); }
 int config_show_temperature(void) { return SDL_GetAtomicInt(&show_temperature); }
 bool config_show_fps(void) { return SDL_GetAtomicInt(&show_fps) != 0; }
 int config_live_streamer_mode(void) { return SDL_GetAtomicInt(&streamer_mode); }
+int config_live_streamer_position(void) { return SDL_GetAtomicInt(&streamer_position); }
+int config_live_streamer_size(void) { return SDL_GetAtomicInt(&streamer_size); }
+int config_live_streamer_compact_keyboard(void) { return SDL_GetAtomicInt(&streamer_compact_keyboard) != 0; }
+int config_live_streamer_history(void) { return SDL_GetAtomicInt(&streamer_history) != 0; }
 bool config_restart_required(const Config *c) {
     if (!runtime_ready) return false;
     for (int i = 0; i < g_nsettings; i++) {

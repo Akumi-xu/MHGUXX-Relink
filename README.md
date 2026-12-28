@@ -48,7 +48,7 @@
 | --- | --- |
 | **画面** | 分辨率、渲染分辨率（超采样）、MSAA、FXAA、FSR 3.1 超分辨率、帧生成（FrameGeneration：Light / FSR 3.1）、HDR 输出、垂直同步、更远的绘制距离 |
 | **屏幕** | 支持任意宽屏宽高比（16:10、16:9 或更宽），并为超宽屏提供 HUD 调整选项 |
-| **主播模式** | 左下角实时输入显示（键盘+鼠标或手柄，按最后使用的设备自动切换或固定；高亮按下的按键/按钮/扳机/摇杆方向，背键等额外按键也会列出），适合直播与录屏；F1 → 显示 → 主播模式。见 [docs/STREAMER-MODE.md](docs/STREAMER-MODE.md) |
+| **主播模式** | 实时输入显示（键盘+鼠标或手柄，按最后使用的设备自动切换或固定；高亮按下的按键/按钮/扳机/摇杆方向/摇杆位置，背键等额外按键列名；最近 8 次输入历史 + APM 计数；可选左下/右下/左上/右上、小/中/大、紧凑键盘），适合直播与录屏；F1 → 显示 → 主播模式。见 [docs/STREAMER-MODE.md](docs/STREAMER-MODE.md) |
 | **帧率** | 帧率可设在 30 到 240 fps 之间，并修复了 GU 在模拟器上高帧率运行时通常会出现的 bug |
 | **操作** | 几乎支持所有手柄（SDL），同时原生支持键盘鼠标。 |
 | **触控操作（Android / 鸿蒙手机）** | 屏幕虚拟摇杆（右摇杆和十字键默认隐藏在切换按钮后）、拖动视角、面板与肩键、六个可选组合按键（可加绑手柄按键/背键或键盘按键触发，不开启触控也能按）和快捷按钮；32 套图标（每套 112 个图标），图标会随武器、完整的拔刀/收刀状态、狩猎风格和猎猫变化；支持点按狩技、滑动/点击道具栏、怪物锁定（点按/长按目标图标、R3、挂锁按钮），并带有本地化的布局编辑器。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
@@ -222,7 +222,7 @@ Escape、Insert、F1 以及 F7 到 F12 被重编译层保留，无法绑定。
 <summary><b>全部设置，按 <code>mhguxx-relink.ini</code> 的分节列出</b></summary>
 
 
-- `[Display]`：`Mode`（Borderless / Fullscreen / Windowed），`Resolution`，`RenderResolution`（3D 渲染分辨率），`AspectRatio`（Auto 跟随窗口：16:10 及更宽的比例会填满窗口，更窄的则显示为带黑边的 16:10），`FOV`（1.0 = 游戏原始值），`UIAnchor`（Center 在超宽屏上把 HUD 保持在中间的 16:9 区域内，Edges 则把它铺到两侧），`StreamerMode`（`Off` / `Auto` / `Controller` / `Keyboard`：左下角实时输入显示，默认 `Off`；见 [docs/STREAMER-MODE.md](docs/STREAMER-MODE.md)）。窗口会以上次关闭游戏时的位置和大小（直到更改 `Resolution`）在同一台显示器上打开（全屏也是如此），并保持用 F11 / Alt+Enter 切换后的窗口或全屏状态（直到更改 `Mode`），位置保存在 `mhguxx-relink.ini` 旁边的 `window.txt` 中（Wayland 除外，那里程序无法自行放置窗口）
+- `[Display]`：`Mode`（Borderless / Fullscreen / Windowed），`Resolution`，`RenderResolution`（3D 渲染分辨率），`AspectRatio`（Auto 跟随窗口：16:10 及更宽的比例会填满窗口，更窄的则显示为带黑边的 16:10），`FOV`（1.0 = 游戏原始值），`UIAnchor`（Center 在超宽屏上把 HUD 保持在中间的 16:9 区域内，Edges 则把它铺到两侧），`StreamerMode`（`Off` / `Auto` / `Controller` / `Keyboard`：实时输入显示，默认 `Off`）、`StreamerPosition`（`BottomLeft` / `BottomRight` / `TopLeft` / `TopRight`）、`StreamerSize`（`Small` / `Medium` / `Large`）、`StreamerCompactKeyboard`、`StreamerHistory`（最近输入 + APM；见 [docs/STREAMER-MODE.md](docs/STREAMER-MODE.md)）。窗口会以上次关闭游戏时的位置和大小（直到更改 `Resolution`）在同一台显示器上打开（全屏也是如此），并保持用 F11 / Alt+Enter 切换后的窗口或全屏状态（直到更改 `Mode`），位置保存在 `mhguxx-relink.ini` 旁边的 `window.txt` 中（Wayland 除外，那里程序无法自行放置窗口）
 - `[Anti-aliasing]`：`MSAA`（Off / 2x / 4x / 8x），`FXAA`（On / Off），`FXAAMode`（Original / 3_11：用 FXAA 3.11 代替 GU 自带的 FXAA，纹理更锐利；默认 Original）
 - `[Upscaler]`：`FSR`（Off / On，默认 Off），`Method`（FSR3 / SGSR2，默认 FSR3），`FSRQuality`（NativeAA / Quality / Balanced / Performance / UltraPerformance），`Sharpness`，`FrameGeneration`（Off / Light / FSR，默认 Off：在每两帧游戏帧之间生成一帧；需要 FSR 开启且 HDR 关闭。`Light` 是极轻量的自研补帧；`FSR` 为 AMD FSR 3.1 帧生成，需要 Vulkan 1.2 及相应 GPU 特性）。FSR 开启时会取代 MSAA 和 FXAA。SGSR 2 是高通（Qualcomm）面向 Adreno GPU 的移动端超分辨率方案。详情：`docs/FSR-PORT.md`、`docs/SGSR2-PORT.md`
 - `[Graphics]`：`DrawDistance`（村庄和集会所中的人物在多远距离内仍会被绘制：1 = 游戏原始值，2 = 两倍距离，0.5 = 一半，0 = 无限制；最大 10）

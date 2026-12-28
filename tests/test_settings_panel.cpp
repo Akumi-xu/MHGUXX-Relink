@@ -649,6 +649,37 @@ int main() {
         press(ImGuiKey_GamepadFaceUp);
         assert(!settings_panel_dirty());
         assert(config_editable().streamer_mode == STREAMER_KEYBOARD && config_live_streamer_mode() == STREAMER_KEYBOARD);
+        // Position, size, compact keyboard and input history
+        press(ImGuiKey_Home);
+        down_to("streamer.position");
+        confirm();  // (current: Bottom left, choice 0; move to Top right: choice 3)
+        selected("choice.0");
+        down(3);
+        selected("choice.3");
+        confirm();
+        selected("streamer.position");
+        press(ImGuiKey_GamepadFaceUp);
+        assert(config_editable().streamer_position == STREAMER_POS_TR && config_live_streamer_position() == STREAMER_POS_TR);
+        press(ImGuiKey_Home);
+        down_to("streamer.size");
+        confirm();  // (current: Medium, choice 1; move to Large: choice 2)
+        selected("choice.1");
+        down();
+        selected("choice.2");
+        confirm();
+        selected("streamer.size");
+        press(ImGuiKey_GamepadFaceUp);
+        assert(config_editable().streamer_size == STREAMER_SIZE_LARGE && config_live_streamer_size() == STREAMER_SIZE_LARGE);
+        press(ImGuiKey_Home);
+        down_to("streamer.compact");
+        confirm();  // On (it is off by default)
+        press(ImGuiKey_GamepadFaceUp);
+        assert(config_editable().streamer_compact_keyboard && config_live_streamer_compact_keyboard());
+        press(ImGuiKey_Home);
+        down_to("streamer.history");
+        confirm();  // Off (it is on by default)
+        press(ImGuiKey_GamepadFaceUp);
+        assert(!config_editable().streamer_history && !config_live_streamer_history());
         opened = false;
         frame();
         config_store_loaded(&baseline);

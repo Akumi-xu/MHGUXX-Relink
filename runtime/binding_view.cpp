@@ -412,7 +412,7 @@ const char *DIGITS[10] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
 const char *FKEYS[12] = {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"};
 const float KBW = 22.9f, KBH = 6.5f;  // the keyboard's units (the numpad included)
 
-void keyboard_keys(std::vector<KeyDef> &o) {
+void keyboard_keys(std::vector<KeyDef> &o, bool compact) {
     auto add = [&](int sc, float x, float y, float w, const char *l, float h = 1) { o.push_back({sc, x, y, w, h, l}); };
     add(SDL_SCANCODE_ESCAPE, 0, 0, 1, "Esc");
     for (int i = 0; i < 12; i++) add(SDL_SCANCODE_F1 + i, 2 + i + (i / 4) * .5f, 0, 1, FKEYS[i]);
@@ -489,6 +489,8 @@ void keyboard_keys(std::vector<KeyDef> &o) {
     add(SDL_SCANCODE_KP_ENTER, nx + 3, 4.5f, 1, "Ent", 2);
     add(SDL_SCANCODE_KP_0, nx, 5.5f, 2, "0");
     add(SDL_SCANCODE_KP_PERIOD, nx + 2, 5.5f, 1, ".");
+    if (compact)  // (the main block, Esc and F1-F12: no Prt/Scr/Pau, navigation or numpad)
+        o.erase(std::remove_if(o.begin(), o.end(), [](const KeyDef &k) { return k.x >= 15.0f; }), o.end());
 }
 
 // ---------------------------------------------------------------------------------------------- text
@@ -515,6 +517,7 @@ uint64_t layout_key(const BVParams &p, float W) {
     h = fnv(h, &p.scheme, sizeof p.scheme), h = fnv(h, &w, sizeof w), h = fnv(h, &f, sizeof f), h = fnv(h, &mh, sizeof mh);
     for (int i = 0; i < 4; i++)
         if (p.face_labels[i]) h = fnv(h, p.face_labels[i], strlen(p.face_labels[i]) + 1);
+    h = fnv(h, &p.compact_keyboard, sizeof p.compact_keyboard);
     for (int i = 0; i < p.n_inputs; i++) {
         const BVInput &in = p.inputs[i];
         h = fnv(h, &in.code, sizeof in.code), h = fnv(h, &in.n, sizeof in.n), h = fnv(h, &in.conflict, sizeof in.conflict);
@@ -785,10 +788,10 @@ void build_layout(Layout &L, const BVParams &p, float W, int mode) {
     } else {
         // keyboard and mouse
         std::vector<KeyDef> keys;
-        keyboard_keys(keys);
-        float mouse_w = 3.6f, kbw = KBW, total = kbw + 1.4f + mouse_w;
+        keyboard_keys(keys, p.compact_keyboard);
+        float mouse_w = 3.6f, kbw = p.compact_keyboard ? 15.0f : KBW, total = kbw + 1.4f + mouse_w;
         float u = std::min((W - 2 * pad) / total, fs * 3.6f);
-        if (u < fs * 2.5f) {  // (too narrow for the numpad: without it the keys are a fifth bigger)
+        if (!p.compact_keyboard && u < fs * 2.5f) {  // (too narrow for the numpad: without it the keys are a fifth bigger)
             kbw = 18.6f, total = kbw + 1.4f + mouse_w;
             u = std::min((W - 2 * pad) / total, fs * 3.6f);
             keys.erase(std::remove_if(keys.begin(), keys.end(), [](const KeyDef &k) { return k.x >= 19.f; }), keys.end());
@@ -1244,6 +1247,24 @@ BVResult bv_draw(const char *id, float width, float height, const BVParams &p) {
         }
         if (s0.icon) draw_icon(dl, s, tc, lw);
         if (s0.reserved && s0.label[0] == 0) {}
+    }
+    // the streamer input display's analog sticks: a dot where each stick is pushed (centred or at rest: none)
+    if (p.scheme == BV_CONTROLLER) {
+        const int codes[2] = {PAD_BTN(SDL_GAMEPAD_BUTTON_LEFT_STICK), PAD_BTN(SDL_GAMEPAD_BUTTON_RIGHT_STICK)};
+        for (int side = 0; side < 2; side++) {
+            const float *st = side ? p.stick_r : p.stick_l;
+            if (std::max(fabsf(st[0]), fabsf(st[1])) <= .08f) continue;
+            for (const Shape &s0 : L.shapes) {
+                if (s0.code != codes[side] || !s0.circle) continue;
+                Shape s = shifted(s0);
+                float sx = std::clamp(st[0], -1.f, 1.f), sy = std::clamp(st[1], -1.f, 1.f);
+                ImVec2 c = s.c + ImVec2(sx * s.r * .82f, -sy * s.r * .82f);
+                float rad = std::max(2.5f, s.r * .27f);
+                dl->AddCircleFilled(c, rad + lw * 1.6f, with_alpha(C.panel | 0xFF000000u, .9f), 16);
+                dl->AddCircleFilled(c, rad, with_alpha(C.live, .96f), 16);
+                break;
+            }
+        }
     }
     // the dots where the arrows leave the inputs
     for (const Chip &c : L.chips) {

@@ -1379,31 +1379,86 @@ static void draw_fps(uint64_t now) {
     }
 }
 
-// Streamer mode ([Display] StreamerMode): the inputs held now in a box at the bottom-left corner, for streams and
-// recordings. Auto follows the device last used (host_input_last_device); Controller / Keyboard force one. The
-// controller or keyboard and mouse is binding_view's drawing (the Game actions screen's), passive and with only the
-// held inputs lit; the face buttons carry the Switch positions' letters or, with [Controls] FaceButtons = Label, the
-// controller's own physical letters. Extra buttons that have no place on the drawing (back paddles, misc) are named in
-// a line under it. Hidden while a menu is open or the on-screen touch controls are shown.
+// Streamer mode ([Display] StreamerMode): the inputs held now, drawn in a box at the chosen corner. Auto follows the
+// device last used (host_input_last_device); Controller / Keyboard force one. The controller or keyboard and mouse is
+// binding_view's drawing (the Game actions screen's), passive and with only the held inputs lit; face buttons carry
+// the Switch positions' letters or, with [Controls] FaceButtons = Label, the controller's own physical letters. Extra
+// buttons that have no place on the drawing (back paddles, misc) are named in a line under it. With [Display]
+// StreamerHistory on, a strip of the inputs pressed most recently (last 8) and an APM counter (presses a minute over
+// the last 5 seconds) sit at the bottom. Hidden while a menu is open or the on-screen touch controls are shown.
+#define STREAMER_HISTORY 8
+#define STREAMER_PRESS_RING 64
+static int streamer_prev[128], streamer_prev_n;
+static bool streamer_prev_pad;
+static int streamer_hist[STREAMER_HISTORY], streamer_hist_n;  // oldest .. newest
+static uint64_t streamer_press_ns[STREAMER_PRESS_RING];
+static int streamer_press_n, streamer_press_head;
+static void streamer_reset_state(void) {
+    streamer_prev_n = 0;
+    streamer_hist_n = 0;
+    streamer_press_n = 0;
+    streamer_press_head = 0;
+}
+static bool streamer_is_stick(int code) { return code >= BV_STICK_L_UP && code <= BV_STICK_R_RIGHT; }
+static bool streamer_has_code(const int *a, int n, int code) {
+    for (int i = 0; i < n; i++)
+        if (a[i] == code) return true;
+    return false;
+}
+// What the history strip prints for an input: short and readable (W, Space, L2, D-pad Up, X/Y/A/B, Left paddle 1)
+static void streamer_token(int code, bool pad, const char face[4][8], char *out, size_t size) {
+    if (pad) {
+        switch (code) {
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_NORTH: snprintf(out, size, "%s", face[0]); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_WEST: snprintf(out, size, "%s", face[1]); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_EAST: snprintf(out, size, "%s", face[2]); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_SOUTH: snprintf(out, size, "%s", face[3]); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: snprintf(out, size, "L1"); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: snprintf(out, size, "R1"); return;
+        case ACT_PAD_LT: snprintf(out, size, "L2"); return;
+        case ACT_PAD_RT: snprintf(out, size, "R2"); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_LEFT_STICK: snprintf(out, size, "L3"); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_RIGHT_STICK: snprintf(out, size, "R3"); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_DPAD_UP: snprintf(out, size, "D-pad Up"); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_DPAD_DOWN: snprintf(out, size, "D-pad Down"); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_DPAD_LEFT: snprintf(out, size, "D-pad Left"); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_DPAD_RIGHT: snprintf(out, size, "D-pad Right"); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_START: snprintf(out, size, "Start"); return;
+        case ACT_PAD + SDL_GAMEPAD_BUTTON_BACK: snprintf(out, size, "Back"); return;
+        default: break;
+        }
+    } else {
+        switch (code) {
+        case SDL_SCANCODE_LSHIFT: snprintf(out, size, "LShift"); return;
+        case SDL_SCANCODE_RSHIFT: snprintf(out, size, "RShift"); return;
+        case SDL_SCANCODE_LCTRL: snprintf(out, size, "LCtrl"); return;
+        case SDL_SCANCODE_RCTRL: snprintf(out, size, "RCtrl"); return;
+        case SDL_SCANCODE_LALT: snprintf(out, size, "LAlt"); return;
+        case SDL_SCANCODE_RALT: snprintf(out, size, "RAlt"); return;
+        case SDL_SCANCODE_RETURN: snprintf(out, size, "Enter"); return;
+        default: break;
+        }
+    }
+    bv_input_name(code, out, (int)size);
+}
 static void draw_streamer(uint64_t now, float scale) {
     int mode = config_live_streamer_mode();
     if (mode == STREAMER_OFF) return;
     bool pad = mode == STREAMER_CONTROLLER ? true : mode == STREAMER_KEYBOARD ? false : host_input_last_device() == 0;
     int raw[96];
     int nraw = host_input_held(raw, 96);
-    int held[112];
-    int nh = 0;
+    int held[112], nh = 0;
     auto add = [&](int code) {
         for (int i = 0; i < nh; i++)
             if (held[i] == code) return;
         if (nh < (int)(sizeof held / sizeof *held)) held[nh++] = code;
     };
+    int ax[4] = {0, 0, 0, 0};
     if (pad) {
         for (int i = 0; i < nraw; i++) {
             int c = raw[i];
             if (c >= ACT_PAD && (c < ACT_PAD + 0x40 || c == ACT_PAD_LT || c == ACT_PAD_RT)) add(c);
         }
-        int ax[4];
         host_input_pad_axes(ax);
         const int dz = 12000;  // (about 37% of full tilt)
         if (ax[1] > dz) add(BV_STICK_L_UP);
@@ -1420,27 +1475,69 @@ static void draw_streamer(uint64_t now, float scale) {
             if (c > 0 && c < ACT_PAD) add(c);
         }
     }
+    char fn[4][8];
+    if (config_live_face_buttons() == FACE_LABEL) {
+        host_input_pad_face_labels(fn);
+    } else {  // (Switch positions: north X, west Y, east A, south B)
+        snprintf(fn[0], sizeof fn[0], "X"), snprintf(fn[1], sizeof fn[1], "Y");
+        snprintf(fn[2], sizeof fn[2], "A"), snprintf(fn[3], sizeof fn[3], "B");
+    }
+    // recent inputs + APM: edges of the inputs that are not stick directions (those are shown by the drawing)
+    int ev[112], nev = 0;
+    for (int i = 0; i < nh; i++)
+        if (!streamer_is_stick(held[i])) ev[nev++] = held[i];
+    bool history_on = config_live_streamer_history();
+    int apm = 0;
+    if (!history_on) {
+        streamer_reset_state();
+    } else {
+        if (pad != streamer_prev_pad) streamer_prev_n = 0;
+        streamer_prev_pad = pad;
+        for (int i = 0; i < nev; i++) {
+            if (streamer_has_code(streamer_prev, streamer_prev_n, ev[i])) continue;
+            if (streamer_hist_n == STREAMER_HISTORY) {
+                memmove(streamer_hist, streamer_hist + 1, sizeof(int) * (STREAMER_HISTORY - 1));
+                streamer_hist_n--;
+            }
+            streamer_hist[streamer_hist_n++] = ev[i];
+            streamer_press_ns[streamer_press_head] = now;
+            streamer_press_head = (streamer_press_head + 1) % STREAMER_PRESS_RING;
+            if (streamer_press_n < STREAMER_PRESS_RING) streamer_press_n++;
+        }
+        for (int i = 0; i < nev; i++) streamer_prev[i] = ev[i];
+        streamer_prev_n = nev;
+        uint64_t cutoff = now > 5000000000ull ? now - 5000000000ull : 0;
+        int recent = 0;
+        for (int i = 0; i < streamer_press_n; i++) {
+            int slot = (streamer_press_head - 1 - i + 2 * STREAMER_PRESS_RING) % STREAMER_PRESS_RING;
+            if (streamer_press_ns[slot] >= cutoff) recent++;
+        }
+        apm = recent * 12;  // (over 5 s: presses * 60 / 5)
+    }
     const ImGuiViewport *vp = ImGui::GetMainViewport();
-    float margin = std::max(8.f, 12.f * scale), padpx = std::max(6.f, 9.f * scale);
-    float title_h = 14.f * scale, gap = 5.f * scale;
-    float view_w = std::min(pad ? 320.f * scale : 560.f * scale, vp->WorkSize.x * (pad ? .34f : .56f));
+    float k = config_live_streamer_size() == STREAMER_SIZE_SMALL ? .78f
+              : config_live_streamer_size() == STREAMER_SIZE_LARGE ? 1.28f : 1.f;
+    float ui = scale * k;
+    float margin = std::max(8.f, 12.f * scale);
+    float padpx = std::max(5.f, 9.f * ui);
+    float title_h = 14.f * ui, gap = 5.f * ui;
+    float view_w = std::min((pad ? 320.f : 560.f) * ui, vp->WorkSize.x * (pad ? .34f : .56f));
     if (view_w < 160.f || vp->WorkSize.y < 120.f) return;
     BVParams p;
     p.scheme = pad ? BV_CONTROLLER : BV_KEYBOARD;
     p.held = held;
     p.n_held = nh;
     p.time_s = (float)(now / 1e9);
-    p.font_px = (pad ? 13.f : 12.f) * scale;
+    p.font_px = (pad ? 13.f : 12.f) * ui;
     p.passive = true;
     p.click_hint = nullptr;
-    char fn[4][8];
+    p.compact_keyboard = !pad && config_live_streamer_compact_keyboard();
     if (pad) {
-        if (config_live_face_buttons() == FACE_LABEL) {
-            host_input_pad_face_labels(fn);
-            for (int i = 0; i < 4; i++) p.face_labels[i] = fn[i];
-        } else {  // (Switch positions: north X, west Y, east A, south B)
-            p.face_labels[0] = "X", p.face_labels[1] = "Y", p.face_labels[2] = "A", p.face_labels[3] = "B";
-        }
+        for (int i = 0; i < 4; i++) p.face_labels[i] = fn[i];
+        p.stick_l[0] = std::clamp(ax[0] / 32767.f, -1.f, 1.f);
+        p.stick_l[1] = std::clamp(ax[1] / 32767.f, -1.f, 1.f);
+        p.stick_r[0] = std::clamp(ax[2] / 32767.f, -1.f, 1.f);
+        p.stick_r[1] = std::clamp(ax[3] / 32767.f, -1.f, 1.f);
     }
     p.colors = bv_colors_from(IM_COL32(10, 14, 20, 255), IM_COL32(210, 220, 232, 160), IM_COL32(245, 248, 255, 255),
                               IM_COL32(180, 192, 208, 220), IM_COL32(111, 216, 255, 255), IM_COL32(160, 235, 255, 255),
@@ -1454,10 +1551,17 @@ static void draw_streamer(uint64_t now, float scale) {
         if (!extra.empty()) extra += "  ";
         extra += nb;
     }
-    float extra_h = extra.empty() ? 0.f : 14.f * scale + 3.f * scale;
-    float panel_w = view_w + 2 * padpx, panel_h = padpx + title_h + gap + view_h + extra_h + padpx;
-    if (panel_h > vp->WorkSize.y - 2 * margin) return;
-    ImVec2 pos(vp->WorkPos.x + margin, vp->WorkPos.y + vp->WorkSize.y - panel_h - margin);
+    float extra_h = extra.empty() ? 0.f : 15.f * ui + 2.f * ui;
+    float hist_h = history_on ? 19.f * ui : 0.f;
+    float panel_w = view_w + 2 * padpx, panel_h = padpx + title_h + gap + view_h + extra_h + hist_h + padpx;
+    if (panel_h > vp->WorkSize.y - 2 * margin || panel_w > vp->WorkSize.x - 2 * margin) return;
+    int place = config_live_streamer_position();
+    ImVec2 pos((place == STREAMER_POS_BL || place == STREAMER_POS_TL) ? vp->WorkPos.x + margin
+                                                                    : vp->WorkPos.x + vp->WorkSize.x - panel_w - margin,
+               (place == STREAMER_POS_BL || place == STREAMER_POS_BR) ? vp->WorkPos.y + vp->WorkSize.y - panel_h - margin
+                                                                      : vp->WorkPos.y + margin);
+    pos.x = std::clamp(pos.x, vp->WorkPos.x, vp->WorkPos.x + std::max(0.f, vp->WorkSize.x - panel_w));
+    pos.y = std::clamp(pos.y, vp->WorkPos.y, vp->WorkPos.y + std::max(0.f, vp->WorkSize.y - panel_h));
     ImGui::SetNextWindowPos(pos);
     ImGui::SetNextWindowSize(ImVec2(panel_w, panel_h));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -1472,19 +1576,56 @@ static void draw_streamer(uint64_t now, float scale) {
                      ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImVec2 p1(pos.x + panel_w, pos.y + panel_h);
-    float round = 8.f * scale;
+    float round = 8.f * ui;
     dl->AddRectFilled(pos, p1, IM_COL32(7, 11, 17, 208), round);
     dl->AddRect(pos, p1, IM_COL32(111, 216, 255, 100), round, 0, std::max(1.f, 1.4f * scale));
     const char *title = settings_text(config_language(), pad ? "Controller" : "Keyboard");
-    dl->AddText(ImGui::GetFont(), 12.5f * scale, ImVec2(pos.x + padpx, pos.y + padpx - scale), IM_COL32(160, 235, 255, 235),
+    dl->AddText(ImGui::GetFont(), 12.5f * ui, ImVec2(pos.x + padpx, pos.y + padpx - scale), IM_COL32(160, 235, 255, 235),
                 title);
+    if (history_on) {
+        char apm_text[32];
+        snprintf(apm_text, sizeof apm_text, "APM %d", apm);
+        float ts = 10.5f * ui;
+        ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(ts, FLT_MAX, 0.f, apm_text);
+        dl->AddText(ImGui::GetFont(), ts, ImVec2(pos.x + panel_w - padpx - sz.x, pos.y + padpx + (title_h - ts * 1.25f) * .5f - scale),
+                    IM_COL32(190, 225, 242, 225), apm_text);
+    }
     ImGui::SetCursorPos(ImVec2(padpx, padpx + title_h + gap));
     bv_draw("##streamer_view", view_w, view_h, p);
     ImGui::Dummy(ImVec2(view_w, view_h));  // (the passive drawing submits no item: keep the cursor inside the window)
+    float y = pos.y + padpx + title_h + gap + view_h + 3.f * ui;
     if (!extra.empty()) {
-        float ey = pos.y + padpx + title_h + gap + view_h + 2 * scale;
-        dl->AddText(ImGui::GetFont(), 11.5f * scale, ImVec2(pos.x + padpx, ey), IM_COL32(200, 230, 245, 235),
-                    extra.c_str());
+        dl->AddText(ImGui::GetFont(), 11.5f * ui, ImVec2(pos.x + padpx, y), IM_COL32(200, 230, 245, 235), extra.c_str());
+        y += 13.f * ui + 2.f * ui;
+    }
+    if (history_on && streamer_hist_n > 0) {
+        float ts = 10.5f * ui, cp = 5.f * ui, ch = ts + 4.5f * ui, cg = 4.f * ui;
+        struct HChip { char text[48]; bool newest; };
+        std::vector<HChip> chips;
+        float used = 0;
+        for (int i = streamer_hist_n - 1; i >= 0; i--) {
+            char tok[48];
+            streamer_token(streamer_hist[i], pad, fn, tok, sizeof tok);
+            float tw = ImGui::GetFont()->CalcTextSizeA(ts, FLT_MAX, 0.f, tok).x + 2 * cp;
+            float addw = tw + (chips.empty() ? 0.f : cg);
+            if (used + addw > view_w) break;
+            HChip c;
+            snprintf(c.text, sizeof c.text, "%s", tok);
+            c.newest = i == streamer_hist_n - 1;
+            chips.push_back(c);
+            used += addw;
+        }
+        float x = pos.x + padpx + view_w - used;
+        for (int i = (int)chips.size() - 1; i >= 0; i--) {
+            float tw = ImGui::GetFont()->CalcTextSizeA(ts, FLT_MAX, 0.f, chips[i].text).x + 2 * cp;
+            ImU32 bg = chips[i].newest ? IM_COL32(28, 78, 102, 225) : IM_COL32(21, 28, 37, 195);
+            ImU32 bd = chips[i].newest ? IM_COL32(111, 216, 255, 190) : IM_COL32(120, 140, 160, 110);
+            ImU32 tc = chips[i].newest ? IM_COL32(246, 252, 255, 255) : IM_COL32(190, 205, 220, 215);
+            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + tw, y + ch), bg, ch * .35f);
+            dl->AddRect(ImVec2(x, y), ImVec2(x + tw, y + ch), bd, ch * .35f, 0, std::max(1.f, 1.2f * scale));
+            dl->AddText(ImGui::GetFont(), ts, ImVec2(x + cp, y + (ch - ts * 1.25f) * .5f), tc, chips[i].text);
+            x += tw + cg;
+        }
     }
     ImGui::End();
     ImGui::PopStyleColor();
@@ -2242,7 +2383,10 @@ void overlay_frame(void *cpu) {
     if (!g_open && config_live_touch_enable() && !touch_edit_active()) touch_hud_draw();
     if (!g_open && !touch_edit_active() && touch_buttons_count() > 0) touch_buttons_draw();
     if (paused) draw_paused();
-    if (streamer && !g_open && !editing && !config_live_touch_enable()) draw_streamer(now, scale);
+    if (streamer && !g_open && !editing && !config_live_touch_enable())
+        draw_streamer(now, scale);
+    else
+        streamer_reset_state();
     if (notice) draw_notice(now, scale);
     if (chat) draw_chat(line, now, scale);
     if (fps && !(editing && TouchDisplays::phone())) draw_fps(now);

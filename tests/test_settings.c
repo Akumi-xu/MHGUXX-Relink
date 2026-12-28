@@ -496,11 +496,25 @@ int main(int argc, char **argv) {
     }
     {   // [Display] StreamerMode: off by default; a hot choice (Off, Auto, Controller, Keyboard); saved/live
         assert(config_defaults().streamer_mode == STREAMER_OFF && config_live_streamer_mode() == STREAMER_OFF);
+        assert(config_defaults().streamer_position == STREAMER_POS_BL && config_defaults().streamer_size == STREAMER_SIZE_MEDIUM);
+        assert(!config_defaults().streamer_compact_keyboard && config_defaults().streamer_history);
         const ConfigSetting *s = config_setting("StreamerMode");
         assert(s && s->section && !strcmp(s->section, "Display") && s->kind == SET_CHOICE && !s->restart &&
                s->choices && !strcmp(s->choices, "Off,Auto,Controller,Keyboard"));
+        s = config_setting("StreamerPosition");
+        assert(s && s->kind == SET_CHOICE && !s->restart && !strcmp(s->choices, "BottomLeft,BottomRight,TopLeft,TopRight"));
+        s = config_setting("StreamerSize");
+        assert(s && s->kind == SET_CHOICE && !s->restart && !strcmp(s->choices, "Small,Medium,Large"));
+        s = config_setting("StreamerCompactKeyboard");
+        assert(s && s->kind == SET_BOOL && !s->restart);
+        s = config_setting("StreamerHistory");
+        assert(s && s->kind == SET_BOOL && !s->restart);
         char h[2048];
-        assert(config_help("StreamerMode", h, sizeof h) && strstr(h, "bottom-left") && strstr(h, "Auto"));
+        assert(config_help("StreamerMode", h, sizeof h) && strstr(h, "input display") && strstr(h, "Auto"));
+        assert(config_help("StreamerPosition", h, sizeof h) && strstr(h, "corner") && strstr(h, "BottomLeft"));
+        assert(config_help("StreamerSize", h, sizeof h) && strstr(h, "Small, Medium, Large"));
+        assert(config_help("StreamerCompactKeyboard", h, sizeof h) && strstr(h, "numpad"));
+        assert(config_help("StreamerHistory", h, sizeof h) && strstr(h, "APM"));
         char streamer_path[1200];
         snprintf(streamer_path, sizeof streamer_path, "%s.streamer", path);
         remove(streamer_path);
@@ -508,15 +522,30 @@ int main(int argc, char **argv) {
         g_config = initial; config_load();
         char *st = read_file(streamer_path);
         assert(st && strstr(st, "StreamerMode = Off") && strstr(st, "Streamer mode"));
+        assert(strstr(st, "StreamerPosition = BottomLeft") && strstr(st, "StreamerSize = Medium"));
+        assert(strstr(st, "StreamerCompactKeyboard = Off") && strstr(st, "StreamerHistory = On"));
         free(st);
         Config sc = config_editable();
         sc.streamer_mode = STREAMER_AUTO;
+        sc.streamer_position = STREAMER_POS_TR;
+        sc.streamer_size = STREAMER_SIZE_LARGE;
+        sc.streamer_compact_keyboard = 1;
+        sc.streamer_history = 0;
         assert(config_save(&sc, error, sizeof error) && config_live_streamer_mode() == STREAMER_AUTO &&
-               !config_restart_key("StreamerMode"));
+               config_live_streamer_position() == STREAMER_POS_TR && config_live_streamer_size() == STREAMER_SIZE_LARGE &&
+               config_live_streamer_compact_keyboard() && !config_live_streamer_history() && !config_restart_key("StreamerMode"));
         sc.streamer_mode = STREAMER_CONTROLLER;
+        sc.streamer_position = STREAMER_POS_BR;
+        sc.streamer_size = STREAMER_SIZE_SMALL;
+        sc.streamer_compact_keyboard = 0;
+        sc.streamer_history = 1;
         assert(config_save(&sc, error, sizeof error) && config_live_streamer_mode() == STREAMER_CONTROLLER);
+        assert(config_live_streamer_position() == STREAMER_POS_BR && config_live_streamer_size() == STREAMER_SIZE_SMALL &&
+               !config_live_streamer_compact_keyboard() && config_live_streamer_history());
         g_config = initial; config_load();
         assert(config_editable().streamer_mode == STREAMER_CONTROLLER && config_live_streamer_mode() == STREAMER_CONTROLLER);
+        assert(config_editable().streamer_position == STREAMER_POS_BR && config_editable().streamer_size == STREAMER_SIZE_SMALL);
+        assert(!config_editable().streamer_compact_keyboard && config_editable().streamer_history);
         remove(streamer_path);
         set_env("MHGU_CONFIG", path);
         g_config = initial; config_load();

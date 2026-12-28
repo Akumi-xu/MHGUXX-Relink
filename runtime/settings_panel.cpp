@@ -581,6 +581,10 @@ bool equal(const Config &a, const Config &b) {
     SAME(confirm_exit);
     SAME(show_fps);
     SAME(streamer_mode);
+    SAME(streamer_position);
+    SAME(streamer_size);
+    SAME(streamer_compact_keyboard);
+    SAME(streamer_history);
     SAME(menu_chord);
     SAME(title_back_exit);
     SAME(show_battery);
@@ -2571,6 +2575,10 @@ void reset_section() {
         c.fov = f.fov;
         c.ui_anchor = f.ui_anchor;
         c.streamer_mode = f.streamer_mode;
+        c.streamer_position = f.streamer_position;
+        c.streamer_size = f.streamer_size;
+        c.streamer_compact_keyboard = f.streamer_compact_keyboard;
+        c.streamer_history = f.streamer_history;
 #if defined(MHGU_DUAL_SCREEN) && !defined(__ANDROID__) && !defined(MHGU_OHOS)  // (Android/OHOS: on its own tab)
         c.second_display = f.second_display;
         SDL_strlcpy(c.bottom_panels, f.bottom_panels, sizeof c.bottom_panels);
@@ -3258,7 +3266,18 @@ std::vector<Row> main_rows() {
         add_choice(r, "streamer.mode", "Streamer mode", c.streamer_mode,
                    {tr("Off"), tr("Auto"), tr("Controller"), tr("Keyboard")},
                    [](int v) { c.streamer_mode = v; }, ini("StreamerMode"));
-        r.back().help = tr("Shows the inputs held now in a box at the bottom-left corner: the keyboard and mouse or the controller, following the device last used (or always the one picked). For streams and recordings. Hidden while a menu is open or the on-screen touch controls are shown. Takes effect when Save is pressed.");
+        r.back().help = tr("Shows the inputs held now in a box: the keyboard and mouse or the controller, following the device last used (or always the one picked). Use the rows below for its corner, size, compact keyboard and input history. For streams and recordings. Hidden while a menu is open or the on-screen touch controls are shown. Takes effect when Save is pressed.");
+        add_choice(r, "streamer.position", "Streamer position", c.streamer_position,
+                   {tr("Bottom left"), tr("Bottom right"), tr("Top left"), tr("Top right")},
+                   [](int v) { c.streamer_position = v; }, ini("StreamerPosition"));
+        r.back().help = tr("Where the input box sits: bottom left, bottom right, top left or top right of the window. Takes effect when Save is pressed.");
+        add_choice(r, "streamer.size", "Streamer size", c.streamer_size, {tr("Small"), tr("Medium"), tr("Large")},
+                   [](int v) { c.streamer_size = v; }, ini("StreamerSize"));
+        r.back().help = tr("How big the input box is: small, medium or large. Takes effect when Save is pressed.");
+        add_bool(r, "streamer.compact", "Compact keyboard", &c.streamer_compact_keyboard, ini("StreamerCompactKeyboard"));
+        r.back().help = tr("On: the keyboard drawing leaves out the navigation keys and numpad, so the keys are bigger. Off: the full keyboard. Takes effect when Save is pressed.");
+        add_bool(r, "streamer.history", "Input history", &c.streamer_history, ini("StreamerHistory"));
+        r.back().help = tr("On: a strip of the inputs pressed most recently (last 8) and an APM counter (inputs a minute over the last 5 seconds) are shown under the drawing. Off: only the inputs held now. Takes effect when Save is pressed.");
 #if defined(MHGU_DUAL_SCREEN) && !defined(__ANDROID__) && !defined(MHGU_OHOS)  // (Android/OHOS: on its own tab)
         dual_screen_rows(r);
 #endif

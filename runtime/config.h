@@ -94,7 +94,11 @@ typedef struct {
     float aspect_ratio;       // the picture's shape (width / height), 0: the window's (Auto); clamped to 1:1..10 (config.c)
     float fov;                // 3D camera field of view factor (1: the game's)
     int ui_anchor;            // where the HUD goes on a picture wider than 16:9: UI_*
-    int streamer_mode;        // [Display] StreamerMode: STREAMER_*: the input display in the bottom-left corner, if any
+    int streamer_mode;        // [Display] StreamerMode: STREAMER_*: the input display, if any
+    int streamer_position;    // [Display] StreamerPosition: STREAMER_POS_*: which corner the input box sits in
+    int streamer_size;        // [Display] StreamerSize: STREAMER_SIZE_*: small, medium or large
+    int streamer_compact_keyboard;  // [Display] StreamerCompactKeyboard: leave the navigation keys and numpad out
+    int streamer_history;     // [Display] StreamerHistory: recent inputs strip + APM counter under the drawing
     int background_input;     // the controller keeps working while the window is in the background (runtime/ui.c)
     int lock_on;              // [Controls] LockOn: the target icon/R3 keep the camera on a large monster (runtime/lock_on.c)
     int persistent_lock_on;   // [Controls] PersistentLockOn: keep the lock until cancelled, track while aiming too
@@ -243,6 +247,8 @@ enum { POWER_OFF, POWER_WITH_FPS, POWER_ALONE };  // [Performance] ShowPower (An
 enum { TEMP_OFF, TEMP_CELSIUS, TEMP_FAHRENHEIT };  // [Performance] ShowTemperature
 enum { THEME_GOLD, THEME_BLUE, THEME_HUNTER };  // [Application] Theme
 enum { STREAMER_OFF, STREAMER_AUTO, STREAMER_CONTROLLER, STREAMER_KEYBOARD };  // [Display] StreamerMode
+enum { STREAMER_POS_BL, STREAMER_POS_BR, STREAMER_POS_TL, STREAMER_POS_TR };  // [Display] StreamerPosition
+enum { STREAMER_SIZE_SMALL, STREAMER_SIZE_MEDIUM, STREAMER_SIZE_LARGE };      // [Display] StreamerSize
 enum { UI_CENTER = 1, UI_21_9, UI_32_9, UI_EDGES };  // the middle 16:9, 21:9, 32:9, the picture's sides
 enum { FSR_NATIVE, FSR_QUALITY, FSR_BALANCED, FSR_PERFORMANCE, FSR_ULTRA_PERFORMANCE };  // output / render: 1, 1.5, 1.7, 2, 3
 enum { FG_OFF, FG_LIGHT, FG_FSR };
@@ -427,6 +433,10 @@ int config_show_battery(void);  // [Performance] ShowBattery as saved, atomic
 int config_show_power(void);    // [Performance] ShowPower as saved (POWER_*), atomic
 int config_show_temperature(void);  // [Performance] ShowTemperature as saved (TEMP_*), atomic
 int config_live_streamer_mode(void);  // [Display] StreamerMode as saved/live (STREAMER_*), atomic
+int config_live_streamer_position(void);  // [Display] StreamerPosition as saved/live (STREAMER_POS_*), atomic
+int config_live_streamer_size(void);      // [Display] StreamerSize as saved/live (STREAMER_SIZE_*), atomic
+int config_live_streamer_compact_keyboard(void);  // [Display] StreamerCompactKeyboard as saved/live, atomic
+int config_live_streamer_history(void);   // [Display] StreamerHistory as saved/live, atomic
 bool config_show_fps(void);     // [Performance] ShowFPS as saved, atomic (the game's thread draws it)
 
 #ifdef __cplusplus

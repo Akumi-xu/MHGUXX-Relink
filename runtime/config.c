@@ -70,6 +70,10 @@
     .fov = 1.0f,                                                                                    \
     .ui_anchor = UI_CENTER,                                                                         \
     .streamer_mode = STREAMER_OFF,                                                                   \
+    .streamer_position = STREAMER_POS_BL,                                                            \
+    .streamer_size = STREAMER_SIZE_MEDIUM,                                                           \
+    .streamer_compact_keyboard = 0,                                                                  \
+    .streamer_history = 1,                                                                           \
     /* [Anti-aliasing] */                                                                           \
     .msaa = 1,                                                                                      \
     .fxaa = FXAA_DEFAULT,                                                                           \
@@ -249,11 +253,29 @@ static const char DEFAULT_INI[] =
     "; Default: Center\n"
     "UIAnchor = Center\n"
     "\n"
-    "; Streamer mode: a live input display in the bottom-left corner, for streams and recordings.\n"
+    "; Streamer mode: a live input display for streams and recordings.\n"
     "; Off: hidden. Auto: the keyboard and mouse or the controller, following the device last used.\n"
     "; Controller / Keyboard: always that one. Off, Auto, Controller, Keyboard\n"
     "; Default: Off\n"
     "StreamerMode = Off\n"
+    "\n"
+    "; Streamer position: which corner of the window the input box sits in.\n"
+    "; BottomLeft, BottomRight, TopLeft, TopRight\n"
+    "; Default: BottomLeft\n"
+    "StreamerPosition = BottomLeft\n"
+    "\n"
+    "; Streamer size: how big the input box is.\n"
+    "; Small, Medium, Large\n"
+    "; Default: Medium\n"
+    "StreamerSize = Medium\n"
+    "\n"
+    "; On: the keyboard drawing leaves out the navigation keys and numpad, so the keys are bigger.\n"
+    "; Off: the full keyboard. Default: Off\n"
+    "StreamerCompactKeyboard = Off\n"
+    "\n"
+    "; On: the inputs pressed most recently (last 8) and an APM counter (inputs a minute over the last 5 seconds)\n"
+    "; show under the drawing. Off: only the inputs held now. Default: On\n"
+    "StreamerHistory = On\n"
     "\n"
     "[Anti-aliasing]\n"
     "; Multi-Sample Anti Aliasing, cycle modes with F7 key\n"
@@ -1126,6 +1148,11 @@ const ConfigSetting g_settings[] = {
      ERR_MISC},
     {"Display", "StreamerMode", SET_CHOICE, F(streamer_mode), 0, 0, 0, "Off,Auto,Controller,Keyboard", NULL, false,
      ERR_MISC},
+    {"Display", "StreamerPosition", SET_CHOICE, F(streamer_position), 0, 0, 0, "BottomLeft,BottomRight,TopLeft,TopRight",
+     NULL, false, ERR_MISC},
+    {"Display", "StreamerSize", SET_CHOICE, F(streamer_size), 0, 0, 0, "Small,Medium,Large", NULL, false, ERR_MISC},
+    ON_OFF("Display", "StreamerCompactKeyboard", streamer_compact_keyboard, false),
+    ON_OFF("Display", "StreamerHistory", streamer_history, false),
     {"Anti-aliasing", "MSAA", SET_CHOICE, F(msaa), 0, 0, 0, "Off|none|0|1|1x,2x|2,4x|4,8x|8", msaa_values, false, ERR_MISC},
     ON_OFF("Anti-aliasing", "FXAA", fxaa, false),
     {"Anti-aliasing", "FXAAMode", SET_CHOICE, F(fxaa_mode), 0, 0, 0, "Original,3_11", NULL, false, ERR_MISC},
