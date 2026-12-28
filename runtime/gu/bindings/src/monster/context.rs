@@ -486,6 +486,100 @@ impl<'a> MonsterContext<'a> {
         self.status.get(Field::at(64))
     }
 
+    /// Resolve again in the live roster before a delayed collision pass.
+    pub fn live_owner(address: u32, spawn: MonsterSpawn) -> bool {
+        use crate::entity::roster;
+        if roster::slot_of(address).is_none() {
+            return false;
+        }
+        let Some(ctx) = (unsafe { Self::from_raw(address) }) else {
+            return false;
+        };
+        roster::initialized(ctx.actor)
+            && roster::living(ctx.status)
+            && ctx.locally_owned()
+            && ctx.in_active_area()
+            && ctx.spawn() == spawn
+            && ctx.character().has_model()
+    }
+
+    /// Sample a parent's pose without retaining an actor pointer across callbacks.
+    pub fn parent_pose(
+        &self,
+        slot: u8,
+        spawn: MonsterSpawn,
+        joint: u16,
+    ) -> Option<([f32; 3], Self)> {
+        use crate::entity::roster;
+        let table = unsafe { crate::memory::singleton(roster::ROSTER) }?;
+        if table.get::<u8>(Field::at(9492)) & 1 == 0 {
+            return None;
+        }
+        let actor = roster::roster_actor(table, slot)?;
+        if self.actor.addr() == actor.addr() || !roster::initialized(actor) {
+            return None;
+        }
+        let parent = unsafe { Self::from_raw(actor.addr()) }?;
+        if !parent.locally_owned()
+            || parent.spawn() != spawn
+            || !roster::living(parent.status)
+            || parent.character().area() != self.character().area()
+            || !parent.character().has_model()
+        {
+            return None;
+        }
+        let p = if joint == 255 {
+            parent.simulation_position()
+        } else {
+            parent.character().joint_position(joint)?
+        };
+        (parent.health().1 != 0 && p.iter().all(|v| v.abs() <= 1_000_000.)).then_some((p, parent))
+    }
+
+    /// GU BE5EC picks the first eligible actor by species. Refuse ambiguous or recycled slots.
+    pub fn request_area(&self, slot: u8, spawn: MonsterSpawn, area: u8) -> bool {
+        use crate::entity::roster;
+        let Some(table) = (unsafe { crate::memory::singleton(roster::ROSTER) }) else {
+            return false;
+        };
+        let Some(actor) = roster::roster_actor(table, slot) else {
+            return false;
+        };
+        if !(1..crate::stage::MAX_STAGE_AREAS).contains(&area)
+            || !MonsterKind(spawn.kind).is_valid_large()
+            || spawn.set_id == u16::MAX
+            || !roster::initialized(actor)
+            || (0..roster::ROSTER_SLOTS).any(|i| {
+                i != slot
+                    && roster::roster_actor(table, i)
+                        .is_some_and(|a| a.get(MONSTER_ID) == spawn.kind)
+            })
+        {
+            return false;
+        }
+        let Some(target) = (unsafe { Self::from_raw(actor.addr()) }) else {
+            return false;
+        };
+        if !target.locally_owned()
+            || !roster::living(target.status)
+            || target.spawn() != spawn
+            || target.character().area() == area
+            || matches!(target.current_action().group, 10..=12 | 14)
+            || target.current_action() == ActionId::new(1, 16)
+            || actor.get::<u8>(Field::at(29683)) != 0
+            || target.status.get::<u8>(Field::at(24004)) & 1 != 0
+        {
+            return false;
+        }
+        let request: unsafe extern "C" fn(u32, u32, u32) -> u32 =
+            unsafe { core::mem::transmute(entry(0xbe5ec)) };
+        unsafe { request(self.actor_address(), spawn.kind.into(), area.into()) == 1 }
+    }
+
+    pub fn is_flying(&self) -> bool {
+        self.status.get(MOVE_MODE) == 1
+    }
+
     /// GU terrain collision mode: 0 grounded, 1 flying, others owned by special actions.
     pub fn movement_mode(&self) -> u8 {
         self.status.get(MOVE_MODE)
@@ -673,8 +767,48 @@ impl<'a> MonsterContext<'a> {
 
     /// Assign a known hunter to primary target slot zero and let GU update its coordinates.
     pub fn track_hunter(&mut self, slot: u8) {
+        self.track_target(1, slot);
+    }
+
+    /// Like C2F88, use the current quest roster. B70A4 also excludes a downed or absent cat.
+    pub fn palico_position(&self, slot: u8) -> Option<[f32; 3]> {
+        if slot >= 4 {
+            return None;
+        }
+        unsafe {
+            crate::memory::singleton(0x1885468)?;
+            crate::memory::singleton(0x188ca48)?;
+            let find: unsafe extern "C" fn(u32, u32, u32) -> u32 =
+                core::mem::transmute(entry(0xc2f88));
+            let valid: unsafe extern "C" fn(u32, u32) -> u32 = core::mem::transmute(entry(0xb70a4));
+            let cat = Object::at(find(self.actor.addr(), 0, slot.into()))?;
+            (cat.get::<u32>(Field::at(13096)) != 0 && valid(self.actor.addr(), cat.addr()) == 1)
+                .then(|| Character::from_object(cat).position())
+        }
+    }
+
+    pub fn track_palico(&mut self, slot: u8) -> Option<[f32; 3]> {
+        let p = self.palico_position(slot)?;
+        self.track_target(2, slot);
+        Some(p)
+    }
+
+    pub fn primary_palico(&self) -> Option<u8> {
+        let index = self.status.get::<u8>(Field::at(TARGET_SLOTS_BASE));
+        if self.status.get(TARGET_KIND) != 2 || index == 255 {
+            return None;
+        }
+        let slot = if self.status.get(TARGET_MODE) == 10 {
+            index.trailing_zeros() as u8
+        } else {
+            index
+        };
+        (slot < 4).then_some(slot)
+    }
+
+    fn track_target(&mut self, kind: u8, slot: u8) {
         if slot < 4 && self.locally_owned() {
-            self.status.set(TARGET_KIND, 1);
+            self.status.set(TARGET_KIND, kind);
             self.status.set(TARGET_MODE, 0);
             self.status.set(Field::at(TARGET_SLOTS_BASE), slot);
             let refresh: unsafe extern "C" fn(u32, u32, u32) -> u32 =

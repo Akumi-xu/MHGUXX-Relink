@@ -17,10 +17,11 @@ typedef struct RmGameplay {
     int track_enabled;
     uint32_t track_hit_addr, track_damage_addr, track_apply_addr, track_update_addr;
     uint32_t hit_settle_point_id, hit_damage_point_id;
-    struct { uint32_t attack, owner, target, attack_number, motion_value, attack_kind, attack_type, shooter;
+    RmHitDetailV1 dmg_detail, apply_detail;
+    struct { RmHitDetailV1 detail; uint32_t attack, owner, target, attack_number, motion_value, attack_kind, attack_type, shooter;
              uint32_t seq, instance, contact_tick; int used; } hit_tracks[8];  // used: 0 free, 1 pending, 2 consumed
     int nhit_tracks, hit_track_next, hit_track_seq;
-    struct { uint32_t enemy, part, damage, kind; uint32_t attack, owner, attack_number, motion_value, attack_kind;
+    struct { RmHitDetailV1 detail; uint32_t enemy, part, damage, kind; uint32_t attack, owner, attack_number, motion_value, attack_kind;
              uint32_t attack_type, shooter, instance, contact_tick, pending_id; int attr, used; } pending_hits[16];
     int npending, pending_next, pending_seq;
     uint32_t logic_tick, settle_seq, attack_seq, inst_hit_count, inst_hit_last, last_attack_ptr, last_attack_num;
@@ -68,9 +69,49 @@ static void hit_player_match(uint32_t owner, int *slot, int *is_local) {
 }
 
 
+// 170968 argument seven is the live hurt descriptor. Capture here, never
+// dereference the attack or its owner later at the HP settlement point.
+static RmHitDetailV1 contact_detail(uint32_t at, uint32_t enemy, uint32_t sp) {
+    RmHitDetailV1 d = {.size = sizeof d, .version = 1};
+    memcpy(d.world_pos, G2H(at + 32), sizeof d.world_pos);
+    d.flags = RM_HIT_POSITION;
+    for (int i = 0; i < 3; i++)
+        if (!(d.world_pos[i] >= -1000000 && d.world_pos[i] <= 1000000)) d.flags = 0;
+    uint32_t owner = LD32(at + 12);
+    int slot, local;
+    hit_player_match(owner, &slot, &local);
+    if (slot < 0 || !kernel_mapped(owner + 1204, 80) || LD8(at + 109) != 1) return d;
+    d.motion_id = LD16(owner + 1204);
+    memcpy(&d.motion_frame, G2H(owner + 1280), sizeof(float));
+    if (d.motion_frame >= 0 && d.motion_frame <= 65535) d.flags |= RM_HIT_MOTION;
+    if (!enemy || !kernel_mapped(enemy + 46576, 2) || !kernel_mapped(enemy + 5160, 4)) return d;
+    d.target_kind = LD16(enemy + 46576);
+    if (d.target_kind) d.flags |= RM_HIT_TARGET;
+    if (!sp || !kernel_mapped(sp, 12)) return d;
+    uint32_t part = LD32(sp + 8), status = LD32(enemy + 5160), flags = LD32(at + 48);
+    if (!part || !kernel_mapped(part, 9) || !status || !kernel_mapped(status + 1048, 32) || !(flags & 0x21)) return d;
+    uint32_t zone = LD8(part + 6);
+    if (zone >= 8) return d; // GU BAB60 uses a species-specific virtual call for other slots.
+    uint32_t row = LD32(status + 1048 + 4 * zone);
+    if (!row || !kernel_mapped(row, 3)) return d;
+    if (flags & 1) d.hitzone = LD8(row + 2);
+    else {
+        if (!kernel_mapped(owner + 11120, 2)) return d;
+        uint32_t cut = LD8(row), blunt = LD8(row + 1);
+        d.hitzone = cut * LD8(owner + 11120) > blunt * LD8(owner + 11121) ? cut : blunt;
+    }
+    d.flags |= RM_HIT_ZONE;
+    return d;
+}
+
 // Structured hit context for the active call (pending damage stage or confirmed apply stage).
-int rm_gameplay_hit_context(uint32_t addr, int after, const uint32_t args[4], RmHitInfo *out) {
-    if (!out) return -1;
+int rm_gameplay_hit_context(uint32_t addr, int after, const uint32_t args[4], RmHitInfo *out, RmHitDetailV1 *detail) {
+    if (!out || !addr) return -1;
+    if (addr == G.track_damage_addr && args[0] == G.dmg_enemy) {
+        if (detail) *detail = G.dmg_detail;
+    } else if (addr == G.track_apply_addr && args[0] == G.apply_enemy) {
+        if (detail) *detail = G.apply_detail;
+    } else return -1;
     memset(out, 0, sizeof *out);
     if (G.track_damage_addr && addr == G.track_damage_addr) {
         // pending per-hit context (damage accumulated; HP not applied yet)
@@ -169,7 +210,7 @@ static uint32_t inst_cnt_next(uint32_t inst) {
 }
 
 
-void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr) {
+void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr, uint32_t sp) {
     // P5: track context before any early return (works even when no mod hooks the point itself)
     if (addr) {
         if (addr == G.track_update_addr) {
@@ -179,6 +220,7 @@ void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr) {
             if (at && kernel_mapped(at, 0x78)) {
                 int i = G.hit_track_next & 7;
                 uint32_t num = LD16(at + 0x34);
+                G.hit_tracks[i].detail = contact_detail(at, tgt, sp);
                 G.hit_tracks[i].used = 1;
                 G.hit_tracks[i].attack = at;
                 G.hit_tracks[i].owner = LD32(at + 0x0c);
@@ -217,7 +259,9 @@ void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr) {
             G.dmg_contact_tick = G.dmg_attack = G.dmg_owner = G.dmg_num = G.dmg_motion = 0;
             G.dmg_ackind = G.dmg_atype = G.dmg_shooter = G.dmg_instance = G.dmg_attr = 0;
             G.dmg_attacker_slot = -1; G.dmg_is_local = 0;
+            G.dmg_detail = (RmHitDetailV1){.size = sizeof G.dmg_detail, .version = 1};
             if (match >= 0) {
+                if (!extra) G.dmg_detail = G.hit_tracks[match].detail;
                 G.hit_tracks[match].used = 2;
                 G.dmg_attr = extra ? 2 : 1;
                 G.dmg_contact_tick = G.hit_tracks[match].contact_tick;
@@ -233,6 +277,7 @@ void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr) {
             }
             int pi = G.pending_next & 15;
             memset(&G.pending_hits[pi], 0, sizeof G.pending_hits[pi]);
+            G.pending_hits[pi].detail = G.dmg_detail;
             G.pending_hits[pi].used = 1;
             G.pending_hits[pi].enemy = en; G.pending_hits[pi].part = part;
             G.pending_hits[pi].damage = dmg; G.pending_hits[pi].kind = kind;
@@ -253,6 +298,7 @@ void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr) {
             G.apply_hp_before = G.apply_hp_valid ? LD32(st + 0x370u) : 0;
             G.apply_now_tick = G.logic_tick;
             G.apply_now_id = 0; G.apply_pending_count = 0; G.apply_aggregate = 0; G.apply_hit_index = 0;
+            G.apply_detail = (RmHitDetailV1){.size = sizeof G.apply_detail, .version = 1};
             G.apply_contact_tick = 0; G.apply_part = 0; G.apply_damage = 0; G.apply_kind = 0; G.apply_attr = 0;
             G.apply_attack = G.apply_owner = G.apply_num = G.apply_motion = 0;
             G.apply_ackind = G.apply_atype = G.apply_shooter = G.apply_instance = 0;
@@ -279,6 +325,7 @@ void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr) {
                 G.apply_contact_tick = earliest == 0xffffffffu ? 0 : earliest;
                 if (cnt == 1) {
                     typeof(G.pending_hits[0]) *ph = &G.pending_hits[first];
+                    G.apply_detail = ph->detail;
                     G.apply_attr = (uint32_t)ph->attr;
                     G.apply_part = ph->part; G.apply_damage = ph->damage; G.apply_kind = ph->kind;
                     G.apply_attack = ph->attack; G.apply_owner = ph->owner; G.apply_num = ph->attack_number;
@@ -305,6 +352,7 @@ void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr) {
 // ---- event helpers / L1 initialization ----
 
 // WASM event callback kinds for MHGU points (host.frame=1 / host.settings_save=2 are handled by L0).
+const char rm_gameplay_magnet_event[] = "game.magnet_spike";
 int rm_gameplay_event_kind(const char *name) {
     if (!name) return 9;
     if (!strcmp(name, "game.update")) return 3;
@@ -319,6 +367,7 @@ int rm_gameplay_event_kind(const char *name) {
     if (!strcmp(name, "game.equip.icon_set")) return 12;
     if (!strcmp(name, "game.hit.settle")) return 13;
     if (!strcmp(name, "game.model.draw")) return 14;
+    if (!strcmp(name, rm_gameplay_magnet_event)) return 15;
     return 9;
 }
 

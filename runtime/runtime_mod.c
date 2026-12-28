@@ -219,6 +219,7 @@ typedef struct {
     int has_size;   // optional explicit size (HUD: content is raw draw list, so auto-resize cannot see it)
     float w, h;
     RmHudFn hud;
+    int wasm_hud;   // non-interactive foreground, wfn instead of a native pointer
     uint64_t focus_seq;  // opt-in, suspend the settings page while editing
     int page;       // 1 = full-page view (rm.ui_page): fills the overlay, title bar with close, captures input
     RmMod *mod;
@@ -1317,7 +1318,8 @@ static const char *event_perm_name(const char *name) {
 
 static int event_add_core(RmMod *mod, const char *name, int priority, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!name || strlen(name) > 39 || !event_perm_name(name)) { set_error("invalid event name"); return -1; }
-    if (strcmp(name, "host.frame") && strcmp(name, "host.settings_save") && !point_by_name(name)) {
+    if (strcmp(name, "host.frame") && strcmp(name, "host.settings_save") &&
+        strcmp(name, rm_gameplay_magnet_event) && !point_by_name(name)) {
         set_error("unknown or unavailable event '%s' (host.frame, host.settings_save, and the named game.* points are)", name);
         return -1;
     }
@@ -1352,13 +1354,107 @@ int rm_host_event_remove(RmMod *mod, int handle) {
 }
 
 void runtime_mods_events_emit(const char *name, double dt) {
-    if (!H->active || !name || strlen(name) > 39) return;
+    if (!H->active || !name || strlen(name) > 39 || !strcmp(name, rm_gameplay_magnet_event)) return;
     if (H->q_count >= (int)(sizeof H->event_q / sizeof H->event_q[0])) return;
     int t = H->q_tail;
     snprintf(H->event_q[t], sizeof H->event_q[t], "%s", name);
     H->event_dt[t] = dt;
     H->q_tail = (t + 1) % (int)(sizeof H->event_q / sizeof H->event_q[0]);
     H->q_count++;
+}
+
+// Only the active synchronous subscriber can read the value and submit an input.
+typedef struct {
+    const RmMagnetSpikeV1 *frame;
+    const RmMod *mod;
+    uint32_t request;
+} RmMagnetScope;
+static __thread RmMagnetScope magnet_scope;
+
+int rm_host_magnet_spike(const RmMod *mod, RmMagnetSpikeV1 *out) {
+    if (!mod || mod != magnet_scope.mod || !out || out->size != sizeof *out || out->version != 1) return -1;
+    *out = *magnet_scope.frame;
+    return 0;
+}
+
+int rm_host_magnet_command(const RmMod *mod, uint32_t id) {
+    const RmMagnetSpikeV1 *v = magnet_scope.frame;
+    if (!mod || mod != magnet_scope.mod || magnet_scope.request || id >= 32 ||
+        !(v->flags & RM_MS_SOLO) || v->commands || !(v->allowed & (1u << id))) return -1;
+    magnet_scope.request = 1u << id;
+    return 0;
+}
+
+static uint32_t dispatch_event(const char *name, double dt, const RmMagnetSpikeV1 *frame) {
+    RmMagnetScope saved = magnet_scope;
+    magnet_scope = (RmMagnetScope){.frame = frame};
+    RmEvent **list = __builtin_alloca((size_t)(H->nevents ? H->nevents : 1) * sizeof *list);
+    int n = 0;
+    for (int i = 0; i < H->nevents; i++) {
+        RmEvent *ev = H->events[i];
+        if (ev->active && ev->mod->active && !ev->mod->hooks_disabled && !strcmp(ev->name, name)) list[n++] = ev;
+    }
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++) {
+            RmEvent *a = list[i], *b = list[j];
+            if (b->priority > a->priority || (b->priority == a->priority && b->seq < a->seq)) {
+                list[i] = b;
+                list[j] = a;
+            }
+        }
+    RmCall *saved_call = t_lua_call;
+    t_lua_call = NULL;
+    for (int i = 0; i < n; i++) {
+        RmEvent *ev = list[i];
+        if (ev->mod->hooks_disabled) continue;
+        magnet_scope.mod = frame ? ev->mod : NULL;
+        uint32_t previous = magnet_scope.request;
+        if (ev->is_wasm) {
+            int kind = !strcmp(name, "host.frame") ? 1 : !strcmp(name, "host.settings_save") ? 2
+                     : rm_gameplay_event_kind(name);
+            char err[300] = "";
+            if (rm_wasm_call_event(ev->mod, ev->wfn, kind, err, sizeof err) != 0) {
+                H->last_error[0] = 0;
+                snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm event %s error: %.220s", ev->mod->id, name, err);
+                LOG("[rm] %s\n", H->last_error);
+                magnet_scope.request = previous;
+                callback_error(ev->mod);
+            }
+            continue;
+        }
+        if (ev->is_native) {
+            RmMod *prev_run = (RmMod *)g_native_running;
+            g_native_running = ev->mod;
+            ((RmEventFn)ev->nfn)((const RmHostApi *)ev->mod->native_api, ev->nuser, name, dt);
+            g_native_running = prev_run;
+            continue;
+        }
+        char err[300] = "";
+        if (rm_lua_call_event(ev->mod, ev->fn_ref, name, dt, err, sizeof err) != 0) {
+            H->last_error[0] = 0;
+            snprintf(H->last_error, sizeof H->last_error, "[rm:%s] event %s error: %.240s", ev->mod->id, name, err);
+            LOG("[rm] %s\n", H->last_error);
+            magnet_scope.request = previous;
+            callback_error(ev->mod);
+        }
+    }
+    t_lua_call = saved_call;
+    uint32_t request = magnet_scope.request;
+    magnet_scope = saved;
+    return request;
+}
+
+uint32_t rm_magnet_spike_frame(const RmMagnetSpikeV1 *frame) {
+    if (!H->active || magnet_scope.frame) return 0;
+    if (!frame) {
+        for (int i = 0; i < H->nevents; ++i) {
+            RmEvent *e = H->events[i];
+            if (e->active && e->mod->active && !e->mod->hooks_disabled && !strcmp(e->name, rm_gameplay_magnet_event)) return 1;
+        }
+        return 0;
+    }
+    if (frame->size != sizeof *frame || frame->version != 1) return 0;
+    return dispatch_event(rm_gameplay_magnet_event, 0, frame);
 }
 
 int runtime_mods_events_drain(void) {
@@ -1371,53 +1467,7 @@ int runtime_mods_events_drain(void) {
         H->q_head = (H->q_head + 1) % (int)(sizeof H->event_q / sizeof H->event_q[0]);
         H->q_count--;
         drained++;
-        RmEvent **list = __builtin_alloca((size_t)(H->nevents ? H->nevents : 1) * sizeof *list);
-        int n = 0;
-        for (int i = 0; i < H->nevents; i++) {
-            RmEvent *ev = H->events[i];
-            if (ev->active && ev->mod->active && !ev->mod->hooks_disabled && !strcmp(ev->name, name)) list[n++] = ev;
-        }
-        for (int i = 0; i < n; i++)
-            for (int j = i + 1; j < n; j++) {
-                RmEvent *a = list[i], *b = list[j];
-                if (b->priority > a->priority || (b->priority == a->priority && b->seq < a->seq)) {
-                    list[i] = b;
-                    list[j] = a;
-                }
-            }
-        RmCall *saved_call = t_lua_call;
-        t_lua_call = NULL;
-        for (int i = 0; i < n; i++) {
-            RmEvent *ev = list[i];
-            if (ev->mod->hooks_disabled) continue;
-            if (ev->is_wasm) {
-                int kind = !strcmp(name, "host.frame") ? 1 : !strcmp(name, "host.settings_save") ? 2
-                         : rm_gameplay_event_kind(name);
-                char err[300] = "";
-                if (rm_wasm_call_event(ev->mod, ev->wfn, kind, err, sizeof err) != 0) {
-                    H->last_error[0] = 0;
-                    snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm event %s error: %.220s", ev->mod->id, name, err);
-                    LOG("[rm] %s\n", H->last_error);
-                    callback_error(ev->mod);
-                }
-                continue;
-            }
-            if (ev->is_native) {
-                RmMod *prev_run = (RmMod *)g_native_running;
-                g_native_running = ev->mod;
-                ((RmEventFn)ev->nfn)((const RmHostApi *)ev->mod->native_api, ev->nuser, name, dt);
-                g_native_running = prev_run;
-                continue;
-            }
-            char err[300] = "";
-            if (rm_lua_call_event(ev->mod, ev->fn_ref, name, dt, err, sizeof err) != 0) {
-                H->last_error[0] = 0;
-                snprintf(H->last_error, sizeof H->last_error, "[rm:%s] event %s error: %.240s", ev->mod->id, name, err);
-                LOG("[rm] %s\n", H->last_error);
-                callback_error(ev->mod);
-            }
-        }
-        t_lua_call = saved_call;
+        dispatch_event(name, dt, NULL);
     }
     return drained;
 }
@@ -2501,10 +2551,31 @@ int runtime_mods_ui_panel_font(int index) {
     RmUiPanel *p = ui_panel_at(index);
     return p && p->mod ? p->mod->ui_font : 0;
 }
+int rm_host_wasm_hud_add(RmMod *mod, void *wfn) {
+    int h;
+    if (!mod || !wfn || rm_host_ui_panel_add_ex(mod, mod->id, 0, 0, NULL, NULL, 1, wfn,
+                                                  0, 0, 0, 0, 0, 0, 0, &h)) return -1;
+    H->panels[h - 1]->wasm_hud = 1;
+    return h;
+}
+
 int runtime_mods_ui_draw_hud(int index, const RmHudFrame *frame) {
     RmUiPanel *p = ui_panel_at(index);
-    if (!p || !p->hud) return 0;
+    if (!p || (!p->hud && !p->wasm_hud)) return 0;
     if (frame && frame->version == RM_HUD_VERSION && frame->size >= sizeof *frame) {
+        if (p->wasm_hud) {
+            char err[300] = "";
+            RmCall *saved = t_lua_call;
+            t_lua_call = NULL;
+            int rc = rm_wasm_call_hud(p->mod, p->wfn, frame, err, sizeof err);
+            t_lua_call = saved;
+            if (rc) {
+                set_error("[rm:%s] HUD error: %.200s", p->mod->id, err);
+                LOG("[rm] %s\n", H->last_error);
+                callback_error(p->mod);
+            }
+            return 1;
+        }
         RmMod *prev = (RmMod *)g_native_running;
         g_native_running = p->mod;
         p->hud((const RmHostApi *)p->mod->native_api, p->nuser, frame);
@@ -2515,7 +2586,7 @@ int runtime_mods_ui_draw_hud(int index, const RmHudFrame *frame) {
 
 int runtime_mods_ui_panel_draw(int index) {
     RmUiPanel *p = ui_panel_at(index);
-    if (!p || p->hud) return -1;
+    if (!p || p->hud || p->wasm_hud) return -1;
     RmMod *m = p->mod;
     char err[300] = "";
     int rc = 0;
@@ -2864,18 +2935,18 @@ static int hook_eligible(RmHook *hk, uint32_t addr, int is_apply, int apply_pend
 }
 
 // Host wrapper for the gameplay layer's structured hit context; finds the active call and forwards its fields.
-int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out) {
-    (void)mod;
+int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out, RmHitDetailV1 *detail) {
     RmCall *c = NULL;
     for (int i = t_call_depth - 1; i >= 0; i--)
         if (t_call_stack[i] && t_call_stack[i]->active && t_call_stack[i]->id == (uint64_t)call_id) { c = t_call_stack[i]; break; }
-    if (!c || !out) { set_error("hit_context: invalid call handle"); return -1; }
-    return rm_gameplay_hit_context(c->addr, c->cur_phase == RM_HOOK_AFTER, c->args, out);
+    if (!mod || !c || c->cur_mod != mod || !out) { set_error("hit_context: invalid call handle"); return -1; }
+    if (detail && (detail->size != sizeof *detail || detail->version != 1)) return -1;
+    return rm_gameplay_hit_context(c->addr, c->cur_phase == RM_HOOK_AFTER, c->args, out, detail);
 }
 
 void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     uint32_t rargs[4] = {c->r[0], c->r[1], c->r[2], c->r[3]};
-    if (H->active && addr) rm_gameplay_hook_enter(rargs, addr);
+    if (H->active && addr) rm_gameplay_hook_enter(rargs, addr, c->r[13]);
     int is_apply = rm_gameplay_is_apply_addr(addr);
     int apply_pending = is_apply && rm_gameplay_apply_pending();
     int any = 0;
@@ -4641,7 +4712,7 @@ static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterA
         return slot < 8 && cmd->data.part.value < 8;
     if (kind == RM_ACTION_BREAK_HP)
         return slot < 8 && cmd->data.part.value > 0 && cmd->data.part.value <= INT16_MAX;
-    if (kind == RM_ACTION_BONE)
+    if (kind == RM_ACTION_BONE || (kind == RM_ACTION_HURT_BONE && batch->world.size))
         return slot < 255 && monster_vector(cmd->data.bone.offset, 3, -4096, 4096) &&
                monster_vector(cmd->data.bone.rotation, 3, -64, 64) &&
                monster_vector(cmd->data.bone.scale, 3, 0.01f, 8);
@@ -4654,6 +4725,83 @@ static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterA
             (!(mask & RM_MATERIAL_COLOR) || (monster_vector(rgba, 3, 0, 8) && rgba[3] >= 0 && rgba[3] <= 1)) &&
             (!(mask & RM_MATERIAL_LIGHT) || monster_vector(cmd->data.material.light, 3, 0, 8));
     }
+    if (kind >= RM_ACTION_THREAT) {
+        const RmMonsterWorldV1 *w = &batch->world;
+        if (!w->size) return false;
+        switch (kind) {
+        case RM_ACTION_FLIGHT: {
+            const float *v = cmd->data.flight.velocity;
+            uint32_t mode = cmd->data.flight.mode;
+            return !slot && mode >= RM_FLIGHT_TAKEOFF && mode <= RM_FLIGHT_LAND &&
+                   cmd->data.flight.relative <= 1 && monster_vector(&cmd->data.flight.radius, 1, 0, 2048) &&
+                   v[0]*v[0] + v[1]*v[1] + v[2]*v[2] <= 96*96 &&
+                   (mode != RM_FLIGHT_TAKEOFF || v[1] > 0) && (mode != RM_FLIGHT_LAND || v[1] < 0) &&
+                   (mode != RM_FLIGHT_HOVER || (!v[0] && !v[1] && !v[2]));
+        }
+        case RM_ACTION_SYNC:
+            return (w->flags & RM_WORLD_SYNC) && (slot < RM_ACTION_SLOTS || slot == 255) &&
+                   cmd->data.sync.phase <= 255 && cmd->data.sync.state <= 255;
+        case RM_ACTION_CAMERA:
+            return !slot && cmd->data.camera.weight > 0 && cmd->data.camera.weight <= 1 &&
+                   monster_vector(&cmd->data.camera.height, 1, -2048, 2048) &&
+                   (!cmd->data.camera.fov || monster_vector(&cmd->data.camera.fov, 1, 15, 110)) &&
+                   (!cmd->data.camera.radius || monster_vector(&cmd->data.camera.radius, 1, 10, 4000));
+        case RM_ACTION_PROBE:
+            return !slot && monster_vector(cmd->data.probe.start, 3, -1000000, 1000000) &&
+                   monster_vector(cmd->data.probe.end, 3, -1000000, 1000000);
+        case RM_ACTION_TARGET:
+            if (slot || cmd->data.target.mode > RM_TARGET_PALICO) return false;
+            if (cmd->data.target.mode == RM_TARGET_AUTO || cmd->data.target.mode == RM_TARGET_CLEAR) return true;
+            return cmd->data.target.hunter < 4 && ((cmd->data.target.mode == RM_TARGET_LOCK ? w->hunters : w->palicos)
+                    & (1u << cmd->data.target.hunter));
+        case RM_ACTION_THREAT:
+            return slot < 4 && (w->hunters & (1u << slot)) && cmd->data.threat.delta >= -32767 &&
+                   cmd->data.threat.delta <= 32767;
+        case RM_ACTION_VITALS:
+            return !slot && cmd->data.vitals.hp <= 1000000 && cmd->data.vitals.min_hp <= 1000000 &&
+                   ((!cmd->data.vitals.attack && !cmd->data.vitals.defense) ||
+                    (monster_vector(&cmd->data.vitals.attack, 1, 0.01f, 30) &&
+                     monster_vector(&cmd->data.vitals.defense, 1, 0.01f, 8)));
+        case RM_ACTION_PART:
+            return slot < 8 && cmd->data.part.stagger <= INT16_MAX && cmd->data.part.durability <= INT16_MAX;
+        case RM_ACTION_ZONE: return slot < 8 && cmd->data.zone.row < 64;
+        case RM_ACTION_AILMENT:
+            if (!slot) return cmd->data.ailment.frames <= 108000;
+            if (slot <= RM_AILMENT_EXHAUST)
+                return cmd->data.ailment.buildup <= INT16_MAX && cmd->data.ailment.threshold <= INT16_MAX;
+            if (slot == RM_AILMENT_CURE_POISON) return true;
+            return (slot == RM_AILMENT_FLASH || slot == RM_AILMENT_TRAP) &&
+                   cmd->data.ailment.frames >= 1 && cmd->data.ailment.frames <= 7200;
+        case RM_ACTION_STAGE_BREAK:
+            return slot >= 1 && slot < 50 && cmd->data.stage.map <= 99;
+        case RM_ACTION_REINFORCE:
+            return !slot && cmd->data.reinforce.species >= 0x1001 && cmd->data.reinforce.species < 0x2000 &&
+                   (cmd->data.reinforce.species & 255) && cmd->data.reinforce.set_type <= 255 &&
+                   cmd->data.reinforce.limit >= 1 && cmd->data.reinforce.limit <= 3;
+        case RM_ACTION_RELOCATE:
+        case RM_ACTION_WITHDRAW:
+        case RM_ACTION_FOLLOW:
+            if (slot >= RM_WORLD_ROSTER) return false;
+            if (kind == RM_ACTION_RELOCATE) {
+                if (!cmd->data.relocate.area || cmd->data.relocate.area > 12 || cmd->data.relocate.set_id >= 65535 ||
+                    !(cmd->data.relocate.species & 255) || cmd->data.relocate.species >= 0x1000) return false;
+            } else if (kind == RM_ACTION_WITHDRAW) {
+                if (cmd->data.withdraw.set_id >= 65535 || !(cmd->data.withdraw.species & 255) ||
+                    cmd->data.withdraw.species < 0x1001 || cmd->data.withdraw.species >= 0x2000) return false;
+            } else if (cmd->data.follow.joint > 255 || cmd->data.follow.mirror_hp > 2) return false;
+            // All three union members start with the same three spawn identity fields.
+            for (uint32_t i = 0; i < w->count; ++i) {
+                const RmMonsterMemberV1 *m = &w->roster[i];
+                if (m->slot == slot && m->local && m->species == cmd->data.follow.species &&
+                    m->set_id == cmd->data.follow.set_id && m->revision == cmd->data.follow.revision) return true;
+            }
+            return false;
+        case RM_ACTION_IMPACT:
+            return !slot && cmd->data.impact.stun <= INT16_MAX && cmd->data.impact.thunder <= INT16_MAX &&
+                   cmd->data.impact.reaction <= 256;
+        default: return false;
+        }
+    }
     if (slot >= RM_ACTION_SLOTS || kind < RM_ACTION_LAUNCH || kind > RM_ACTION_CANCEL) return false;
     const RmMonsterActionStateV1 *s = &batch->slots[slot];
     bool active = s->status == RM_ACTION_ACTIVE;
@@ -4662,6 +4810,7 @@ static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterA
     uint32_t flags = cmd->data.attack.flags;
     uint32_t allowed = RM_ACTION_OVERRIDE;
     if (kind == RM_ACTION_LAUNCH) allowed |= RM_ACTION_PIERCE | RM_ACTION_IGNORE_TERRAIN;
+    else if ((flags & RM_ACTION_JOINT) && batch->world.size && cmd->data.attack.joint < 255) allowed |= RM_ACTION_JOINT;
     if (kind == RM_ACTION_ATTACK) allowed |= RM_ACTION_CLIP_TERRAIN;
     if (kind != RM_ACTION_RESHAPE) allowed |= RM_ACTION_GROUP_MASK | RM_ACTION_PRIORITY_MASK;
     float frames = cmd->data.attack.frames, radius = cmd->data.attack.radius;
@@ -4677,11 +4826,18 @@ static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterA
 }
 
 static int queue_monster_action(RmMonsterActions *batch, const RmMonsterActionV1 *cmd) {
-    if (!batch || !cmd || cmd->size != sizeof *cmd || cmd->version != 1 ||
+    if (!batch || !cmd || (monster_scope.view->base.flags & (RM_MONSTER_SLAIN | RM_MONSTER_REPLICA)) ||
+        cmd->size != sizeof *cmd || cmd->version != 1 ||
         batch->count >= RM_ACTION_LIMIT || !valid_monster_action(batch, cmd)) return -1;
     for (uint32_t i = 0; i < batch->count; ++i) {
         const RmMonsterActionV1 *old = &batch->commands[i];
+        if ((cmd->kind == RM_ACTION_SYNC || cmd->kind == RM_ACTION_RELOCATE || cmd->kind == RM_ACTION_WITHDRAW) &&
+            old->kind == cmd->kind) return -1;
+        if ((cmd->kind == RM_ACTION_FOLLOW || cmd->kind == RM_ACTION_FLIGHT || cmd->kind == RM_ACTION_AIR_STEP) &&
+            (old->kind == RM_ACTION_FOLLOW || old->kind == RM_ACTION_FLIGHT || old->kind == RM_ACTION_AIR_STEP)) return -1;
         if (cmd->slot == old->slot && (old->kind == cmd->kind ||
+            ((cmd->kind == RM_ACTION_BONE || cmd->kind == RM_ACTION_HURT_BONE) &&
+             (old->kind == RM_ACTION_BONE || old->kind == RM_ACTION_HURT_BONE)) ||
             (old->kind <= RM_ACTION_CANCEL && cmd->kind <= RM_ACTION_CANCEL))) return -1;
     }
     batch->commands[batch->count++] = *cmd;
@@ -4712,6 +4868,19 @@ RM_NATIVE_EXPORT int rm_native_monster_action_state_v1(const RmHostApi *api, con
 
 static RmMonsterActions *script_actions(const RmMod *mod) {
     return mod && mod == monster_scope.owner && mod->script_think && mod->monster_busy ? monster_scope.actions : NULL;
+}
+
+const RmMonsterWorldV1 *rm_script_monster_world(const RmMod *mod) {
+    const RmMonsterActions *a = script_actions(mod);
+    return a && a->world.size ? &a->world : NULL;
+}
+
+RM_NATIVE_EXPORT int rm_native_monster_world_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
+                                                RmMonsterWorldV1 *out) {
+    const RmMonsterActions *a = native_actions(api, view);
+    if (!a || !a->world.size || !out || out->size != sizeof *out || out->version != 1) return -1;
+    *out = a->world;
+    return 0;
 }
 
 int rm_script_monster_action(const RmMod *mod, const RmMonsterActionV1 *cmd) {
@@ -4779,7 +4948,12 @@ uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonst
                  obs->instance != view->base.instance)) ||
         (view->base.flags & (RM_MONSTER_RETIRED | RM_MONSTER_SUSPEND)))
         return RM_MONSTER_DEFAULT;
-    if (actions) actions->count = 0;
+    if (actions) {
+        const RmMonsterWorldV1 *w = &actions->world;
+        if (w->size && (w->size != sizeof *w || w->version != 1 || w->instance != view->base.instance ||
+                        w->count > RM_WORLD_ROSTER || w->event_count > RM_WORLD_EVENTS)) return RM_MONSTER_DEFAULT;
+        actions->count = 0;
+    }
     RmMonsterScope previous = monster_scope;
     monster_scope = (RmMonsterScope){.owner = H->mods[owner - 1], .view = view, .data = obs, .actions = actions,
                                      .terrain = terrain, .trace_budget = RM_TRACE_BUDGET};
@@ -5100,6 +5274,15 @@ static RmMod *native_scene_mod(const RmHostApi *api) {
     for (int i = 0; i < H->nmods; ++i)
         if (H->mods[i]->native_api == api && H->mods[i]->is_native) return H->mods[i];
     return NULL;
+}
+
+RM_NATIVE_EXPORT int rm_native_magnet_spike_v1(const RmHostApi *api, RmMagnetSpikeV1 *out) {
+    RmMod *m = g_native_running;
+    return m && api && m->native_api == api ? rm_host_magnet_spike(m, out) : -1;
+}
+RM_NATIVE_EXPORT int rm_native_magnet_spike_command_v1(const RmHostApi *api, uint32_t id) {
+    RmMod *m = g_native_running;
+    return m && api && m->native_api == api ? rm_host_magnet_command(m, id) : -1;
 }
 
 RM_NATIVE_EXPORT int rm_native_pcm_v1(const RmHostApi *api, const RmPcmV1 *cmd) {
@@ -5584,7 +5767,12 @@ static int n_hit_context(const RmHostApi *api, RmCallHandle *h, RmHitInfo *out) 
     RmCall *c = native_call_ctx(api, h);
     RmMod *m = native_api_mod(api);
     if (!c || !out) { set_error("invalid call handle"); return -1; }
-    return rm_host_hit_context(m, c->id, out);
+    return rm_host_hit_context(m, c->id, out, NULL);
+}
+RM_NATIVE_EXPORT int rm_native_hit_detail_v1(const RmHostApi *api, RmCallHandle *h, RmHitDetailV1 *out) {
+    RmCall *c = native_call_ctx(api, h);
+    RmHitInfo info;
+    return c && out && c->cur_mod->native_api == api ? rm_host_hit_context(c->cur_mod, c->id, &info, out) : -1;
 }
 static int n_call_next(const RmHostApi *api, RmCallHandle *h) {
     RmCall *c = native_call_ctx(api, h);

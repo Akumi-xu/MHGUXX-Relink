@@ -41,6 +41,7 @@ enum {
     RM_MONSTER_SUSPEND = 1024,
     RM_MONSTER_SEEK = 2048, // timed reaction loop or recovery, no new action
     RM_MONSTER_CAPTURED = 4096, // terminal capture, accompanies SLAIN for V1 compatibility
+    RM_MONSTER_REPLICA = 16384, // sync_effects only; no controls or actions are accepted
     RM_MONSTER_RIDING = 8192 // GU rider confirmed, issue REACTION at ENTRY/END for visual-only struggles
 };
 // A move ID selects the next declared move at an interruptible frame or motion end.

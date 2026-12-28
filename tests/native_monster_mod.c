@@ -13,6 +13,20 @@
 static const RmHostApi *host;
 static RmNativePcmV1 pcm;
 
+#if MONSTER_ABI == 2
+static RmNativeMagnetSpikeV1 get_ms;
+static RmNativeMagnetSpikeCommandV1 send_ms;
+static void on_ms(const RmHostApi *api, void *user, const char *name, double dt) {
+    RmHostApi copy = *api;
+    RmMagnetSpikeV1 s = {.size = sizeof s, .version = 2};
+    if (get_ms(api, &s) != -1) return;
+    s.version = 1;
+    if (get_ms(&copy, &s) != -1 || get_ms(api, &s) || s.units != 301 || s.mark_pos[2] != 7.f ||
+        send_ms(&copy, RM_MS_CHANGE_MODE) != -1 || send_ms(api, 32) != -1) return;
+    if (s.state == 90 || s.state == 99 || s.state == 100) send_ms(api, RM_MS_CHANGE_MODE);
+}
+#endif
+
 static uint32_t think(const RmMonsterFrameV1 *frame) {
     RmPcmV1 play = {.size = sizeof play, .op = RM_PCM_PLAY, .actor = frame->instance,
                     .count = 2, .rate = 48000, .left = 1, .right = .5f};
@@ -25,6 +39,78 @@ static uint32_t think(const RmMonsterFrameV1 *frame) {
 static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
     if (view->version != 2 || view->size != sizeof *view || view->joint_mask != 1)
         return RM_MONSTER_DEFAULT;
+    if (view->base.move == 225) {
+        RmNativeMonsterActionV1 send = (RmNativeMonsterActionV1)SYM("rm_native_monster_action_v1");
+        if (!send) return 0;
+        RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .kind = RM_ACTION_TARGET,
+                               .data.target = {RM_TARGET_PALICO, 1}};
+        if (view->base.flags == RM_MONSTER_REPLICA) {
+            RmNativeMonsterWorldV1 get = (RmNativeMonsterWorldV1)SYM("rm_native_monster_world_v1");
+            RmMonsterWorldV1 world = {.size = sizeof world, .version = 1};
+            if (!get || get(host, view, &world)) return 0;
+            RmMonsterContactV1 e = world.events[0];
+            return e.kind == RM_EVENT_REPLICA && e.slot == 5 && e.phase == 3 && e.state == 81 &&
+                send(host, view, &a) == -1 ? 124 : 0;
+        }
+        if (send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_FOLLOW, .slot = 3,
+                                 .data.follow = {57, 8, 9, 255, 2}};
+        if (send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_ATTACK, .slot = 2,
+                                 .data.attack = {.flags = RM_ACTION_JOINT, .radius = 10, .frames = 8, .joint = 17}};
+        if (send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_AILMENT,
+                                 .slot = RM_AILMENT_PARALYSIS, .data.ailment = {0, 50, 130}};
+        if (send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_STAGE_BREAK, .slot = 3,
+                                 .data.stage = {100}};
+        if (!send(host, view, &a)) return 0;
+        a.data.stage.map = 71;
+        if (send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_HURT_BONE, .slot = 17,
+                                 .data.bone = {.scale = {2, 1, 1}}};
+        if (send(host, view, &a)) return 0;
+        a.kind = RM_ACTION_BONE;
+        if (!send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_SYNC, .slot = 255,
+                                 .data.sync = {3, 81}};
+        if (send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_REINFORCE,
+                                 .data.reinforce = {4119, 2, 4}};
+        if (!send(host, view, &a)) return 0;
+        a.data.reinforce.limit = 2;
+        if (send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_RELOCATE, .slot = 3,
+                                 .data.relocate = {57, 8, 9, 13}};
+        if (!send(host, view, &a)) return 0;
+        a.data.relocate.area = 4;
+        if (send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_WITHDRAW, .slot = 1,
+                                 .data.withdraw = {4119, 42, 3}};
+        return send(host, view, &a) ? 0 : 125;
+    }
+    if (view->base.move == 224) {
+        RmNativeMonsterWorldV1 get = (RmNativeMonsterWorldV1)SYM("rm_native_monster_world_v1");
+        RmNativeMonsterActionV1 send = (RmNativeMonsterActionV1)SYM("rm_native_monster_action_v1");
+        RmMonsterWorldV1 world = {.size = sizeof world, .version = 1};
+        RmMonsterViewV2 copy = *view;
+        if (!get || !send || !get(host, &copy, &world) || get(host, view, &world) || world.events[0].amount != 75 ||
+            world.roster[0].revision != 9) return 0;
+        RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .kind = RM_ACTION_FLIGHT,
+                               .data.flight = {RM_FLIGHT_MOVE, {0, NAN, 0}, 7, 1}};
+        if (!send(host, view, &a)) return 0;
+        a.data.flight.velocity[1] = -24;
+        if (send(host, view, &a) || !send(host, view, &a)) return 0;
+        a.kind = RM_ACTION_TARGET;
+        a.data.target.mode = RM_TARGET_LOCK;
+        a.data.target.hunter = 2;
+        if (send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_CAMERA,
+                                 .data.camera = {NAN, 32, 60, 150}};
+        if (!send(host, view, &a)) return 0;
+        a.data.camera.weight = .5f;
+        return send(host, view, &a) ? 0 : 127;
+    }
     if (view->base.move == 223) {
         RmNativeMonsterActionV1 send = (RmNativeMonsterActionV1)SYM("rm_native_monster_action_v1");
         RmNativeMonsterActionStateV1 get = (RmNativeMonsterActionStateV1)SYM("rm_native_monster_action_state_v1");
@@ -124,6 +210,13 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     host = api;
+#if MONSTER_ABI == 2
+    get_ms = (RmNativeMagnetSpikeV1)SYM("rm_native_magnet_spike_v1");
+    send_ms = (RmNativeMagnetSpikeCommandV1)SYM("rm_native_magnet_spike_command_v1");
+    RmMagnetSpikeV1 ms = {.size = sizeof ms, .version = 1};
+    if (!get_ms || !send_ms || get_ms(api, &ms) != -1 || send_ms(api, RM_MS_X) != -1 ||
+        api->event_add(api, "game.magnet_spike", 10, on_ms, NULL, NULL)) return -1;
+#endif
     const char *needs[] = {"rm_native_pcm_v1", "rm_native_register_monsters_v2", "rm_native_absent"};
     if (rm_native_missing_export(api, needs, 2) || rm_native_missing_export(api, needs, 3) != needs[2] ||
         SYM("rmod_init") || SYM("") || rm_native_lookup(NULL, needs[0])) return -1;

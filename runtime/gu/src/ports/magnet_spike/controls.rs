@@ -253,6 +253,20 @@ pub(super) unsafe extern "C" fn poll(actor: u32, buttons: &mut Buttons) {
     });
 }
 
+// The filtered buttons may already have been consumed by GU's chord resolver.
+pub(super) unsafe fn unclaimed(actor: u32) -> bool {
+    unsafe {
+        let held = ((actor + 5116) as *const u32).read();
+        let pressed = ((actor + 5124) as *const u32).read();
+        let mask = FACES | R | ZL | ZR | SPECIAL | input::special_attack_mask();
+        (held | pressed) as u16 & mask == 0
+            && ((actor + 9493) as *const u8).read() & 4 == 0
+            && input::commands_enabled(actor)
+            && !input::item_selector_active(actor)
+            && pending(actor).is_none()
+    }
+}
+
 pub(super) fn pending(actor: u32) -> Option<Stroke> {
     CONTROLS.with(actor, |s| {
         s.pending

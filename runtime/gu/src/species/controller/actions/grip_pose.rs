@@ -12,7 +12,7 @@ use gu_bindings::{
     sync::Shared,
 };
 
-const GRIP_JOINT: u32 = 13;
+const GRIP_JOINT: u32 = 30;
 type Quat = [f32; 4];
 #[derive(Clone, Copy)]
 #[repr(C)]

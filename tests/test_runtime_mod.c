@@ -784,6 +784,8 @@ static const char *LUA_HIT_SETTLE =
     "end)\n"
     "rm.hook('game.hit.settle', rm.AFTER, 0, function(call)\n"
     "  local h = rm.hit_context(call)\n"
+    "  assert(before.hitzone == 49 and h.hitzone == 49 and h.world_pos[2] == 4 and h.target_kind == 57)\n"
+    "  assert(h.motion_id == 123 and h.motion_frame == 16.5)\n"
     "  local p = prep\n"
     "  local v = 0\n"
     "  if before and before.pending and not before.hp_known and before.hp_before == nil and before.hp_after == nil and before.hp_loss == nil and before.damage == 30 and before.attack == 0x12008000 and before.attack_number == 77 and before.motion_value == 45 and before.attack_kind == 1 and before.attack_type == 0x12 and before.attribution == 'matched' and before.hit_index == 0 and before.pending_count == 1 then v = v + 1 end\n"
@@ -2705,6 +2707,29 @@ static void test_memory_patches(void) {
 #endif
 
 #if defined(__linux__) || defined(_WIN32)
+static int screen_ops;
+static void screen_measure(float size, const char *s, float *w, float *h) {
+    CHECK(size == 18 && !strcmp(s, "A中"));
+    *w = 24;
+    *h = size;
+    screen_ops++;
+}
+static void screen_text(float x, float y, float size, uint32_t color, const char *s) {
+    CHECK(x == 1 && y == 2 && size == 18 && color == 0x11223344 && !strcmp(s, "A中"));
+    screen_ops++;
+}
+static void screen_rect(float x, float y, float r, float b, uint32_t color, float rounding) {
+    CHECK(x == 1 && y == 2 && r == 3 && b == 4 && color == 0x55667788 && rounding == 2);
+    screen_ops++;
+}
+static void screen_circle(float x, float y, float radius, uint32_t color) {
+    CHECK(x == 5 && y == 6 && radius == 7 && color == 0x12345678);
+    screen_ops++;
+}
+static void screen_triangle(float x, float y, float x2, float y2, float x3, float y3, uint32_t color) {
+    CHECK(x == 10 && y == 11 && x2 == 12 && y2 == 13 && x3 == 14 && y3 == 15 && color == 0xabcdef01);
+    screen_ops++;
+}
 static void test_wasm_p4(void) {
     printf("\n== P4.3 WASM parity: keybinds, TCP/UDP loopback, HUD panel, input snapshot ==\n");
     const char *ids[] = {"wasm-p4"};
@@ -2716,6 +2741,21 @@ static void test_wasm_p4(void) {
     printf("wasm-p4: loaded=%d failed=%d err=%s panels=%d\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
            runtime_mods_last_init_error(), runtime_mods_ui_panel_count());
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_ui_panel_count() == 3 && !runtime_mods_ui_panel_input(2) && !runtime_mods_ui_panel_page(2));
+    CHECK(runtime_mods_ui_panel_draw(2) == -1);
+    RmHudFrame hud = {sizeof hud, RM_HUD_VERSION, 960, 540, 1, test_hud_image, screen_rect, screen_circle,
+                      screen_triangle, screen_text, screen_measure};
+    screen_ops = hud_seen = 0;
+    CHECK(runtime_mods_ui_draw_hud(0, &hud) == 0);
+    hud.size--;
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) == 1 && !screen_ops && !hud_seen);
+    hud.size++;
+    hud.menu_open = 0;
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) == 1 && !screen_ops && !hud_seen);
+    hud.menu_open = 1;
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) == 1 && screen_ops == 5 && hud_seen);
+    CHECK(!runtime_mods_ui_draw_hud(2, &hud));
+    hud_seen = 0;
     CHECK(runtime_mods_ui_panel_count() == 2 && runtime_mods_ui_panel_input(0) == 0 && runtime_mods_ui_panel_page(0) == 0);
     CHECK(runtime_mods_ui_panel_input(1) == 1 && runtime_mods_ui_panel_page(1) == 1);
     float px = 0, py = 0, pw = 0, ph = 0;
@@ -2747,6 +2787,17 @@ static void test_wasm_p4(void) {
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm-p4") && !strcmp(g_notice_text, "input-ok"));
     CHECK(g_in_mouse_free == 0);
     CHECK(runtime_mods_error_count("wasm-p4") == 0);
+    stop();
+
+    // A trap must leave the instance usable and eventually disable all the mod's callbacks.
+    start(ids, 1);
+    hud.width = 640;
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) && runtime_mods_error_count("wasm-p4") == 1);
+    CHECK(strstr(runtime_mods_last_error(), "HUD error") != NULL);
+    CHECK(runtime_mods_ui_panel_count() == 3);
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) && runtime_mods_error_count("wasm-p4") == 2);
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) && runtime_mods_error_count("wasm-p4") == 3);
+    CHECK(!runtime_mods_ui_panel_count() && !runtime_mods_ui_draw_hud(2, &hud));
     stop();
 }
 
@@ -3697,8 +3748,50 @@ static int test_terrain(void *ctx, uint32_t area, const RmMonsterTraceV1 *q, RmM
     return 0;
 }
 
+static void test_monster_world(uint32_t owner, RmMonsterViewV2 view) {
+    view.base.move = 224;
+    RmMonsterControlV2 out = {0};
+    RmMonsterActions batch = {0};
+    batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = view.base.instance,
+        .flags = RM_WORLD_FLYING, .hunters = 4, .palicos = 2, .threshold = {1, 2, 130}, .count = 1,
+        .roster = {{.species = 57, .revision = 9, .set_id = 8, .slot = 3, .local = 1}},
+        .event_count = 1, .events = {{.kind = RM_EVENT_DAMAGE, .amount = 75}}};
+    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 127 && batch.count == 3);
+    CHECK(batch.commands[0].data.flight.relative == 1 && batch.commands[0].data.flight.radius == 7);
+    CHECK(batch.commands[2].kind == RM_ACTION_CAMERA && batch.commands[2].data.camera.weight == .5f &&
+          batch.commands[2].data.camera.height == 32 && batch.commands[2].data.camera.fov == 60 &&
+          batch.commands[2].data.camera.radius == 150);
+    CHECK(batch.commands[0].kind == RM_ACTION_FLIGHT && batch.commands[0].data.flight.velocity[1] == -24);
+    CHECK(batch.commands[1].kind == RM_ACTION_TARGET && batch.commands[1].data.target.hunter == 2);
+    view.base.move = 225;
+    batch.world.flags |= RM_WORLD_SYNC;
+    batch.world.count = 2;
+    batch.world.roster[1] = (RmMonsterMemberV1){.species = 4119, .revision = 3, .set_id = 42, .slot = 1, .local = 1};
+    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 125 && batch.count == 10);
+    CHECK(batch.commands[9].kind == RM_ACTION_WITHDRAW && batch.commands[9].slot == 1 &&
+          batch.commands[9].data.withdraw.set_id == 42 && batch.commands[9].data.withdraw.revision == 3);
+    CHECK(batch.commands[7].kind == RM_ACTION_REINFORCE && batch.commands[7].data.reinforce.species == 4119 &&
+          batch.commands[7].data.reinforce.set_type == 2 && batch.commands[7].data.reinforce.limit == 2);
+    CHECK(batch.commands[8].kind == RM_ACTION_RELOCATE && batch.commands[8].slot == 3 &&
+          batch.commands[8].data.relocate.revision == 9 && batch.commands[8].data.relocate.area == 4);
+    CHECK(batch.commands[6].kind == RM_ACTION_SYNC && batch.commands[6].slot == 255 &&
+          batch.commands[6].data.sync.phase == 3 && batch.commands[6].data.sync.state == 81);
+    CHECK(batch.commands[4].data.stage.map == 71 && batch.commands[5].data.bone.scale[0] == 2);
+    CHECK(batch.commands[0].data.target.mode == RM_TARGET_PALICO && batch.commands[1].data.follow.joint == 255 &&
+          batch.commands[1].data.follow.mirror_hp == 2);
+    CHECK(batch.commands[2].data.attack.joint == 17 && batch.commands[3].data.ailment.threshold == 130);
+    view.base.flags = RM_MONSTER_REPLICA;
+    batch.world.events[0] = (RmMonsterContactV1){.kind=RM_EVENT_REPLICA, .phase=3, .state=81, .slot=5};
+    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 124 && !batch.count);
+    ++batch.world.instance;
+    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == RM_MONSTER_DEFAULT && batch.count == UINT32_MAX);
+    --batch.world.instance;
+    batch.world.event_count = 17;
+    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == RM_MONSTER_DEFAULT && batch.count == UINT32_MAX);
+}
 static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     RmMonsterFrameV1 *f = &view.base;
+    test_monster_world(owner, view);
     f->move = 223;
     RmMonsterActions batch = {0};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = f->instance,
@@ -3844,6 +3937,7 @@ static uint32_t accept_monster_batch(Cpu *cpu, const char *json, uint32_t len) {
 static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     v.base.flags = RM_MONSTER_END;
     v.base.hp = 20;
+    test_monster_world(owner, v);
     v.base.sample = 178.875f;
     RmMonsterObservationV1 obs = {
         .size = sizeof obs, .version = 1, .instance = v.base.instance,
@@ -3861,6 +3955,8 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     out = (RmMonsterControlV2){0};
     CHECK(rm_monster_observed(owner, &v, &out, &obs) == 125 && out.speed == 2);
     RmMonsterActions batch = {0};
+    batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = v.base.instance,
+        .event_count = 1, .events = {{.kind = RM_EVENT_DAMAGE, .part = 4, .amount = 91}}};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = 7,
         .flags = RM_COMBAT_REACTION | RM_COMBAT_GUARDED, .reaction = 3, .part = 4, .secondary = 255,
         .bearing = -127.5f, .accepted = {[4] = 256, [7] = 12}, .last_part = 7, .hits = 3};
@@ -3887,6 +3983,35 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
           batch.commands[10].data.grip.rotation[3] == 1 && batch.commands[10].data.grip.weight == .75f);
 }
 
+static void test_magnet_event(void) {
+    RmMagnetSpikeV1 v = {.size = sizeof v, .version = 1, .flags = RM_MS_SOLO, .units = 301,
+        .allowed = (1u << RM_MS_SHOT) | (1u << RM_MS_ATTRACT) | (1u << RM_MS_CHANGE_MODE),
+        .mark_pos = {1,2,7}, .bind_goal = 99};
+    CHECK(rm_magnet_spike_frame(NULL) == 1);
+    v.state = 58;
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_ATTRACT); // WASM
+    v.state = 90;
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_CHANGE_MODE); // Native ahead of WASM
+    v.state = 99;
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_SHOT); // Lua ahead of Native
+    v.allowed &= ~(1u << RM_MS_SHOT);
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_CHANGE_MODE);
+    v.allowed |= 1u << RM_MS_SHOT;
+    v.state = 100;
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_CHANGE_MODE); // failed Lua callback rolled back
+    CHECK(runtime_mods_error_count("lua-monster") == 1);
+    v.state = 82;
+    v.commands = 1u << RM_MS_X;
+    CHECK(!rm_magnet_spike_frame(&v));
+    v.commands = v.flags = 0;
+    CHECK(!rm_magnet_spike_frame(&v));
+    v.flags = RM_MS_SOLO;
+    v.version = 2;
+    CHECK(!rm_magnet_spike_frame(&v));
+    v.version = 1;
+    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_SHOT);
+}
+
 static void test_script_monsters(void) {
     const char *ids[] = {"native-monster2", "lua-monster", "wasm-monster"};
     mod(ids[1], "", "");
@@ -3901,6 +4026,7 @@ static void test_script_monsters(void) {
         start(ids, 3);
         CHECK(runtime_mods_loaded_count() == 3);
         runtime_mods_content_drain(NULL, accept_monster_batch);
+        if (monster_result) test_magnet_event();
         CHECK(monster_count == 3);
         RmMonsterViewV2 v = {.base = {.size = sizeof v.base, .version = 1, .instance = 7, .hp = 20,
             .target = {0,16}, .move = 5, .flags = RM_MONSTER_SPAWN}, .size = sizeof v, .version = 2,
@@ -4296,7 +4422,19 @@ static void test_hit_settle(void) {
     runtime_mod_hook_enter(&uc, 0x5DA8FCu);
     g_cur_cpu = NULL;
     CHECK(uc.r[0] == 105u);
+    ST16(0x12002000 + 1204, 123);
+    ST32(0x12002000 + 1280, 0x41840000); // 16.5
+    ST32(0x12008000 + 36, 0x40800000); // world Y=4
+    ST16(0x12006000 + 46576, 57);
+    ST32(0x12008000 + 48, 1);
+    ST32(0x10000008, 0x1200e000);
+    ST8(0x1200e006, 2);
+    ST32(0x12007000 + 1048 + 8, 0x1200e020);
+    ST8(0x1200e022, 49);
     uint32_t hr = hit_call(0, 0x12008000, 0x12006000);  // game.hit original = 2*attack + target
+    ST32(0x10000008, 0);
+    ST16(0x12002000 + 1204, 0); // capture, not a late read after the pose changes
+    ST8(0x1200e022, 0);
     CHECK(hr == (uint32_t)(2u * 0x12008000u + 0x12006000u));
     CHECK(g_original_calls == 2);
     Cpu sc;
@@ -4342,6 +4480,7 @@ static void hit_fake_setup(uint32_t attack, uint16_t num) {
     ST16(0x12007000 + 0x1b6, 1234);
     ST32(0x12007000 + 0x370, 100);
     ST32(0x12007000 + 0x374, 100);
+    ST16(0x12002000 + 1204, 123);
     ST32(attack + 0x0c, 0x12002000);
     ST16(attack + 0x34, num);
     ST16(attack + 0x38, 45);

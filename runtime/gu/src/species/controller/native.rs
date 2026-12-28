@@ -199,7 +199,11 @@ impl Exchange {
         if c.flags & CONTROL_SPEED != 0 && (0.01..=8.).contains(&c.speed) {
             ctx.set_motion_speed(c.speed);
         }
-        if c.flags & CONTROL_TURN != 0 && (-180.0..=180.0).contains(&c.turn_degrees) {
+        if c.flags & CONTROL_TURN != 0
+            && self.view.base.delta > 0.
+            && self.view.base.flags & REACTION == 0
+            && (-180.0..=180.0).contains(&c.turn_degrees)
+        {
             let turn = (c.turn_degrees * (65536.0 / 360.0)) as i32;
             ctx.set_yaw(Angle::from_units(ctx.yaw().wrapping_add(turn as u16)));
         }
@@ -268,7 +272,7 @@ pub(super) fn notify_state(s: &State, flags: u32) {
 
 impl Controller {
     pub(super) fn decide(
-        &self,
+        &'static self,
         ctx: &mut MonsterContext<'_>,
         s: &mut State,
         prev: Frame,
@@ -320,11 +324,18 @@ impl Controller {
             exchange.view.signals |= 1 << 18;
         }
         exchange.view.signals |= s.field.signals() | s.jump.signals();
-        let next = if self.actions && !dead {
+        let next = if self.actions && (!dead || s.actions.is_some()) {
             self.dispatch_actions(ctx, s, &mut exchange)
         } else {
             crate::host::monster(s.owner, &mut exchange)
         };
+        let flight = s.actions.as_ref().and_then(|a| a.flight()).is_some()
+            || self
+                .node(f.movement as u16)
+                .is_some_and(|m| m.flight.is_some());
+        if flight {
+            exchange.control.flags &= !CONTROL_TRAVEL;
+        }
         let c = &exchange.control;
         let v = &exchange.view;
         let anchor = |watch: Option<u8>| match watch {
@@ -369,8 +380,14 @@ impl Controller {
             s.frame.max_hp = c.spawn_hp;
         }
         exchange.apply(ctx, self.detachable_tail);
-        s.jump
-            .update(ctx, f, s.actions.as_deref(), self.air_slain.as_ref());
+        // A full flight replaces travel. A jump adds only vertical movement
+        // to an ordinary trajectory. Never run both on the same actor.
+        if flight || s.flying || s.actions.as_ref().is_some_and(|a| a.following) {
+            s.jump.reset(ctx);
+        } else {
+            s.jump
+                .update(ctx, f, s.actions.as_deref(), self.jump_slain.as_ref());
+        }
         if !dead && let Some(active) = s.actions.as_ref().filter(|a| a.updated) {
             active.apply_adjustments(ctx, s.trap_entry);
         }
@@ -380,6 +397,9 @@ impl Controller {
             p.apply_rates(ctx);
         }
 
+        if let Some(active) = &mut s.actions {
+            active.apply_world(ctx, f, &self.zones, s.status, s.owner);
+        }
         (next, continued)
     }
 }

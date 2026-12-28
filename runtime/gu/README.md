@@ -23,6 +23,8 @@ Lua, Native and WASM enqueue one JSON batch per mod during initialization. The h
 
 The `ports` array enables [compiled controllers](src/ports/mod.rs) during normal registration, not external plugins. `frontier-maps`, `mh4u-maps`, `frontier-equipment` and `mhgu-utilities` need no generated Rust. `tonfa` and `magnet-spike` validate local FTFA v3/FMSA v8 and companion tables (1 MiB per file) under `nativeNX/relink/<port>/`. The two maps and the equipment still need matching RomFS assets. The damage-number menu is under **Plugin UI → MHGU Utilities**.
 
+The built-in Magnet Spike controller publishes [game.magnet_spike](../../docs/RUNTIME-MODS-API.md#磁斩锤战斗接口) synchronously before branching. Lua, Native and WASM can inspect a value snapshot. Only an idle input slot in an offline solo hunt accepts a command, never a forced state change. The [direct importer](../../sdk/runtime-mod/README.md#直接导入磁斩锤) accepts a complete local battle converter output plus the icon without the original plugin.
+
 See the [offline importer](../../sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据) for the 14 opt-in Cargo features, trusted compile-time inputs and non-weapon conversion data. The six monster controllers require actual generated `bindings.rs` files. `GU_REPLAY_PORTS` optionally takes comma-separated feature names to test enabled ports on the replay image. The default replay tests synthetic action banks and real registration manifests; test species stand in for generated monster controllers. It does not verify their animations or battles.
 
 ## Build and test from the repository root

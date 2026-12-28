@@ -6,7 +6,7 @@
 //                                     5 = game.monster.apply, 6 = game.monster.aggro, 7 = game.reaction.rank,
 //                                     8 = game.net.action, 9 = game.equip.lookup, 10 = game.hit.damage,
 //                                     11 = game.equip.icon_rect, 12 = game.equip.icon_set,
-//                                     13 = game.hit.settle)
+//                                     13 = game.hit.settle, 14 = game.model.draw, 15 = game.magnet_spike)
 // Strings are (ptr, len) pairs into the module's linear memory (read-only, copied by the host).
 #ifndef RMOD_WASM_H
 #define RMOD_WASM_H
@@ -74,6 +74,7 @@ RM_IMPORT("rm_forge_content") extern int rm_forge_content(const char *json, int 
 // mod_native_pcm.h (audio) and mod_native.h (scene). No native library or SDK service required.
 struct RmMonsterExchangeV2;
 struct RmMonsterObservationV1;
+struct RmMonsterWorldV1;
 struct RmMonsterActionV1;
 struct RmMonsterActionStateV1;
 struct RmMonsterCombatV1;
@@ -91,6 +92,8 @@ RM_IMPORT("rm_register_monsters_v2") extern int rm_register_monsters_v2(const ch
 // writing on failure. The helpers use the original frame, even if the module edits its own copy.
 RM_IMPORT("rm_monster_observation_v1") extern int rm_monster_observation_v1(struct RmMonsterObservationV1 *out);
 // Optional during V2 think with controller.actions. See mod_native_monster.h.
+// World output is a separate size/version=1 buffer, not an extension of the exchange.
+RM_IMPORT("rm_monster_world_v1") extern int rm_monster_world_v1(struct RmMonsterWorldV1 *out);
 RM_IMPORT("rm_monster_action_v1") extern int rm_monster_action_v1(const struct RmMonsterActionV1 *cmd);
 RM_IMPORT("rm_monster_action_state_v1") extern int rm_monster_action_state_v1(unsigned slot, struct RmMonsterActionStateV1 *out);
 RM_IMPORT("rm_monster_combat_v1") extern int rm_monster_combat_v1(struct RmMonsterCombatV1 *out);
@@ -190,6 +193,19 @@ RM_IMPORT("rm_touch_button_state2") extern int rm_touch_button_state2(int handle
 RM_IMPORT("rm_touch_points") extern int rm_touch_points(double *out, int max);
 RM_IMPORT("rm_touch_events") extern int rm_touch_events(double *out, int max);
 RM_IMPORT("rm_ui_panel_remove") extern int rm_ui_panel_remove(int handle);
+// Transparent, non-interactive foreground. Export void draw(float width, float height, int menu_open).
+// rm_hud_add returns a positive panel handle (remove with rm_ui_panel_remove) or -1.
+// Within draw only: screen pixels, corner coordinates, normalized atlas UVs, 0xRRGGBBAA.
+// Draw/measure return 0 on submission or -1 on invalid input / unavailable operation.
+// Text is 1..400 UTF-8 bytes without NUL. Font size is in pixels, > 0 and <= 512.
+RM_IMPORT("rm_hud_add") extern int rm_hud_add(const char *fn, int fl);
+RM_IMPORT("rm_hud_image") extern int rm_hud_image(int texture, float x, float y, float x2, float y2,
+                                                   float u, float v, float u2, float v2, unsigned int color);
+RM_IMPORT("rm_hud_rect") extern int rm_hud_rect(float x, float y, float x2, float y2, unsigned int color, float rounding);
+RM_IMPORT("rm_hud_circle") extern int rm_hud_circle(float x, float y, float radius, unsigned int color);
+RM_IMPORT("rm_hud_triangle") extern int rm_hud_triangle(float x, float y, float x2, float y2, float x3, float y3, unsigned int color);
+RM_IMPORT("rm_hud_text") extern int rm_hud_text(float x, float y, float pixels, unsigned int color, const char *text, int tl);
+RM_IMPORT("rm_hud_measure") extern int rm_hud_measure(float pixels, const char *text, int tl, float *width, float *height);
 RM_IMPORT("rm_ui_text") extern void rm_ui_text(const char *text, int tl);
 RM_IMPORT("rm_ui_button") extern int rm_ui_button(const char *label, int ll);
 RM_IMPORT("rm_ui_checkbox") extern int rm_ui_checkbox(const char *label, int ll, int value);
@@ -261,6 +277,14 @@ RM_IMPORT("rm_guest_call8") extern int rm_guest_call8(int addr, int a0, int a1, 
 // game.hit.settle (0x297ddc, alias of game.monster.apply; hooks only run when pending hits exist): confirmed HP.
 // Returns 1 on success, -1 on error.
 RM_IMPORT("rm_hit_context") extern int rm_hit_context(int call_id, unsigned int *out);
+// Optional contact fields: include mod_native_gameplay.h, set size and version=1.
+// Returns 0 on success (inspect flags for individual fields), -1 on error.
+struct RmHitDetailV1;
+RM_IMPORT("rm_hit_detail_v1") extern int rm_hit_detail_v1(int call_id, struct RmHitDetailV1 *out);
+// Event 15 only; include mod_native_gameplay.h, set size and version=1.
+struct RmMagnetSpikeV1;
+RM_IMPORT("rm_magnet_spike_v1") extern int rm_magnet_spike_v1(struct RmMagnetSpikeV1 *out);
+RM_IMPORT("rm_magnet_spike_command_v1") extern int rm_magnet_spike_command_v1(unsigned int command);
 RM_IMPORT("rm_guest_call_fp") extern int rm_guest_call_fp(int addr, const unsigned int *ints, int nints,
                                                            const float *floats, int nfloats,
                                                            const double *doubles, int ndoubles,

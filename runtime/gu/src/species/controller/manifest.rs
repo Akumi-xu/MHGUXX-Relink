@@ -86,13 +86,16 @@ impl Controller {
             return Err("invalid controller size or initial move".into());
         }
         let mut terminal = BTreeSet::from([self.slain]);
+        if let Some(id) = self.air_slain {
+            terminal.insert(id);
+        }
         if let Some(captures) = self.captured {
-            if captures.contains(&self.slain) {
+            if captures.iter().any(|&id| terminal.contains(&id)) {
                 return Err("capture must use a separate terminal pose".into());
             }
             terminal.extend(captures);
         }
-        if let Some(p) = &self.air_slain {
+        if let Some(p) = &self.jump_slain {
             if !self.actions
                 || !terminal.insert(p.movement)
                 || !(0.001..=8.).contains(&p.gravity)
@@ -115,7 +118,7 @@ impl Controller {
                 return Err("empty, excessive or overlapping terminal windows".into());
             }
             for &[_, _, id] in windows {
-                if self.air_slain.as_ref().is_some_and(|p| p.movement == id) {
+                if self.jump_slain.as_ref().is_some_and(|p| p.movement == id) {
                     return Err("airborne terminal pose requires an active jump".into());
                 }
                 terminal.insert(id);
@@ -127,7 +130,7 @@ impl Controller {
         for m in &mut self.moves {
             m.terminal = terminal.contains(&m.id);
             if self
-                .air_slain
+                .jump_slain
                 .as_ref()
                 .is_some_and(|p| p.movement == m.id && p.impact <= m.first)
             {
@@ -136,6 +139,21 @@ impl Controller {
         }
         if !self.selectable(self.initial) || self.reaction.is_some_and(|id| !self.selectable(id)) {
             return Err("invalid controller entry or reaction".into());
+        }
+        if self.air_reaction.is_some_and(|id| !self.selectable(id))
+            || [self.air_reaction, self.air_slain]
+                .into_iter()
+                .flatten()
+                .any(|id| {
+                    self.node(id).is_none_or(|m| {
+                        !m.hits.is_empty()
+                            || !m.flight.is_some_and(actions::Flight::vertical_landing)
+                    })
+                })
+        {
+            return Err(
+                "air reactions and deaths require a vertical landing without attacks".into(),
+            );
         }
         if self.encounter.as_ref().is_some_and(|p| !p.valid()) {
             return Err("invalid fixed contact rates or status durations".into());
@@ -148,6 +166,15 @@ impl Controller {
         }
         if self.grip_pose && (!self.actions || self.grip_frames.is_none()) {
             return Err("grip poses require actions and a continuous grip".into());
+        }
+        if self.directions.len() > usize::from(self.attack_rows) {
+            return Err("more directions than declared HDE rows".into());
+        }
+        if self.zones.len() > 64 || !self.actions && !self.zones.is_empty() {
+            return Err("zones require actions and at most 64 rows".into());
+        }
+        if self.sync_effects && (self.sync == 0 || !self.actions) {
+            return Err("sync_effects requires sync and actions".into());
         }
         if let Some(frames) = self.grip_frames
             && (!self.native || self.watch_joints.is_empty() || !(1..=600).contains(&frames))
@@ -215,7 +242,7 @@ impl Controller {
                 })
                 || m.impact_from.is_some_and(|lo| {
                     let impact = m.impact.or_else(|| {
-                        self.air_slain
+                        self.jump_slain
                             .as_ref()
                             .filter(|p| p.movement == m.id)
                             .map(|p| p.impact)
@@ -247,6 +274,15 @@ impl Controller {
                 || !(0.0..=180.).contains(&m.turn)
                 || !(-1000.0..=1000.).contains(&m.forward)
                 || (m.track && m.forward != 0.)
+                || m.camera.is_some_and(|shot| !shot.valid())
+                || m.flight.is_some_and(|flight| {
+                    !flight.valid()
+                        || (m.terminal && self.air_slain != Some(m.id))
+                        || m.pose_track
+                        || m.impact.is_some()
+                        || m.track
+                        || m.forward != 0.
+                })
                 || m.links.len() > 64
                 || m.hits.len() > 64
                 || m.markers.len() > 64
@@ -347,7 +383,7 @@ impl Controller {
             if last == 0
                 || last > 65535
                 || self
-                    .air_slain
+                    .jump_slain
                     .as_ref()
                     .is_some_and(|p| p.movement == m.id && u32::from(p.impact) >= last)
                 || u32::from(m.first) >= last

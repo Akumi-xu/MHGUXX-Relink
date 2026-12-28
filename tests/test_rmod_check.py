@@ -121,8 +121,20 @@ class RmodCheckTest(unittest.TestCase):
         e, w = self.errors(self.make(lua=GOOD_LUA + "rm.magic_api(1, 2)\n"))
         self.assertTrue(any("rm.magic_api" in x for x in w), w)
 
+    def test_magnet_spike_api(self):
+        lua = GOOD_LUA + """
+rm.event('game.magnet_spike', function()
+    local v = rm.magnet_spike_v1()
+    if v.allowed > 0 then rm.magnet_spike_command_v1(rm.MS_SHOT) end
+end)
+"""
+        self.assertEqual(self.errors(self.make(lua=lua)), ([], []))
+
     def test_monster_action_api(self):
         lua = GOOD_LUA + """
+local w = rm.monster_world_v1()
+rm.monster_action_v1{kind=rm.ACTION_CAMERA,slot=0,weight=1,fov=60}
+rm.monster_action_v1{kind=rm.ACTION_FLIGHT,slot=0,mode=rm.FLIGHT_TAKEOFF,velocity={0,6,1},radius=4,relative=1}
 local s = rm.monster_action_state_v1(0)
 local h = rm.monster_trace_v1{start={1,2,3}, radius=10, layers=rm.TRACE_DEFAULT_LAYERS}
 if h and h.hit and h.flags == rm.TRACE_HIT + rm.TRACE_INITIAL + rm.TRACE_NORMAL + rm.TRACE_SURFACE then

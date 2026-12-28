@@ -8,7 +8,7 @@ use gu_bindings::{
     monster::{context::MonsterContext, hit::Reaction},
 };
 
-const GUARD: u32 = 12;
+const GUARD: u32 = 29;
 const REACTED: u32 = 1;
 const GUARDED: u32 = 2;
 const FLINCH: u32 = 1;
@@ -31,16 +31,29 @@ pub(super) struct Report {
 }
 
 impl Report {
-    pub(super) fn prepare(&mut self, instance: u32) {
-        self.size = size_of::<Self>() as u32;
-        self.version = 1;
-        self.instance = instance;
-        if self.hits == 0 {
-            self.last_part = 255;
+    pub(super) fn new(instance: u32, enabled: bool) -> Self {
+        if !enabled {
+            return Self::default();
         }
-        if self.flags & REACTED == 0 {
-            self.part = 255;
-            self.secondary = 255;
+        Self {
+            size: size_of::<Self>() as u32,
+            version: 1,
+            instance,
+            last_part: 255,
+            part: 255,
+            secondary: 255,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn credit(&mut self, part: u32, amount: u32) {
+        if self.size != 0
+            && amount > 0
+            && let Some(value) = self.accepted.get_mut(part as usize)
+        {
+            *value = value.saturating_add(amount);
+            self.last_part = part;
+            self.hits = self.hits.saturating_add(1);
         }
     }
 }
@@ -72,23 +85,6 @@ fn record(ctx: &MonsterContext<'_>, apply: impl FnOnce(&mut Active, bool)) {
                 && state.frame.flags & (REACTION | SLAIN | RIDING) == 0;
             apply(active, can_guard);
         }
-    });
-}
-
-pub(in crate::species::controller) extern "C" fn damage(
-    ctx: &MonsterContext<'_>,
-    part: u8,
-    amount: i32,
-) {
-    if amount <= 0 || part >= 8 {
-        return;
-    }
-    record(ctx, |a, _| {
-        let r = &mut a.packet.combat;
-        let total = &mut r.accepted[part as usize];
-        *total = total.saturating_add(amount as u32);
-        r.last_part = u32::from(part);
-        r.hits = r.hits.saturating_add(1);
     });
 }
 

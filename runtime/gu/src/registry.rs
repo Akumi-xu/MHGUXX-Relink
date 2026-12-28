@@ -18,6 +18,7 @@ use gu_bindings::{
         species::{
             MonsterBase, Resource, ResourceSlot, ResourceSource, SpeciesDefinition, SpeciesIcon,
             SpeciesManager, SpeciesName,
+            notes::{MonsterNote, NoteText, NoteUnlock},
         },
     },
     stage::{LANGUAGE_SLOTS, MapId, StageManager},
@@ -43,6 +44,7 @@ struct Batch {
     quests: Vec<quest::manifest::JsonQuest>,
     maps: Vec<Map>,
     monsters: Vec<Variant>,
+    monster_overrides: Vec<crate::species::controller::Override>,
     rewards: Vec<monster_rewards::manifest::JsonRewardRow>,
     icons: Vec<Icon>,
     resources: Vec<Preload>,
@@ -62,6 +64,7 @@ struct Map {
 struct Variant {
     actor: Option<Actor>,
     resource_template: Option<u16>,
+    note: Option<Note>,
     controller: Option<crate::species::controller::Controller>,
     ailments: Option<crate::monster_ailments::Manifest>,
     #[serde(default)]
@@ -83,6 +86,53 @@ struct Variant {
     behavior: bool,
     name: CString,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Note {
+    description: Vec<Option<CString>>,
+    #[serde(default)]
+    tips: Vec<Option<CString>>,
+    #[serde(default)]
+    after_hunt: bool,
+    family: Option<u8>,
+    danger: u8,
+    capturable: bool,
+}
+
+impl Note {
+    fn valid(&self) -> bool {
+        self.danger <= 8
+            && self.family.is_none_or(|v| v < 14)
+            && self.description.iter().any(Option::is_some)
+            && [&self.description, &self.tips].into_iter().all(|text| {
+                text.len() <= LANGUAGE_SLOTS && text.iter().flatten().all(|s| !s.is_empty())
+            })
+    }
+    fn entry(self) -> MonsterNote {
+        let text = |values: Vec<Option<CString>>| -> NoteText {
+            let mut slots = [None; LANGUAGE_SLOTS];
+            for (dst, src) in slots.iter_mut().zip(values) {
+                if let Some(value) = src {
+                    *dst = Some(&*Box::leak(value.into_boxed_c_str()));
+                }
+            }
+            slots
+        };
+        MonsterNote {
+            description: text(self.description),
+            tips: text(self.tips),
+            unlock: if self.after_hunt {
+                NoteUnlock::AfterHunt
+            } else {
+                NoteUnlock::Always
+            },
+            family: self.family,
+            danger: self.danger,
+            capturable: self.capturable,
+        }
+    }
+}
+
 #[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "snake_case")]
 enum Actor {
@@ -357,6 +407,7 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
         && b.styles.is_empty()
         && b.maps.is_empty()
         && b.monsters.is_empty()
+        && b.monster_overrides.is_empty()
     {
         return Err("empty content batch".into());
     }
@@ -626,7 +677,21 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     if !crate::species::has_room(b.monsters.len() + seen.len()) {
         return Err("monster resource table full".into());
     }
+    let mut overrides = BTreeSet::new();
+    for entry in &b.monster_overrides {
+        let template = b
+            .monsters
+            .iter()
+            .any(|m| m.id == entry.id && m.template.is_some() && !m.behavior);
+        if owner == 0 || !overrides.insert(entry.id) || !entry.valid(template) {
+            return Err(format!(
+                "invalid or duplicate monster override {}",
+                entry.id
+            ));
+        }
+    }
     if owner != 0
+        && b.monster_overrides.is_empty()
         && !b
             .monsters
             .iter()
@@ -642,6 +707,7 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
             || m.ailments
                 .as_ref()
                 .is_some_and(|r| !r.valid(MonsterKind(m.id)))
+            || m.note.as_ref().is_some_and(|n| !n.valid())
             || m.names.len() > LANGUAGE_SLOTS
             || m.names.iter().flatten().any(|n| n.is_empty())
             || [m.template, m.resource_template]
@@ -793,6 +859,12 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
                 .register(&variant)
                 .map_err(|e| format!("variant {}: {e:?}", m.id))?;
         }
+        if let Some(note) = m.note {
+            SpeciesManager::current()
+                .ok_or("no species manager")?
+                .register_note(id, &note.entry())
+                .map_err(|e| format!("monster note {}: {e:?}", m.id))?;
+        }
         if let Some(rules) = m.ailments
             && !rules.install(id)
         {
@@ -806,6 +878,9 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
         if m.behavior {
             BEHAVIOR.with(|set| set.insert(MonsterKind(m.id)));
         }
+    }
+    for entry in b.monster_overrides {
+        entry.install(owner)?;
     }
     for it in items {
         if !item::commit_parsed(it) {

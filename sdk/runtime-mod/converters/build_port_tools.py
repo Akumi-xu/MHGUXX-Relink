@@ -18,7 +18,8 @@ BINS = ("mh4u-stage-port", "dalamadur-assets", "frontier-motions", "frontier-mon
 
 def motion_crate(root):
     # Only MOT/rig data, no equipment models, HTS or action tables.
-    crate = root / "tools/mhfz-resource"
+    crate = root / "tools/frontier-motions"
+    shutil.copytree(root / "tools/mhfz-resource", crate)
     src = crate / "src"
     (crate / "Cargo.toml").write_text('''[package]
 name = "frontier-motions"
@@ -101,7 +102,7 @@ def effect_crate(src, weapons):
 
 
 def media_crate(root):
-    src = root / "tools/mhfz-resource/src"
+    src = root / "tools/frontier-motions/src"
     weapons = root / "tools/mhfz-weapon-port/src"
     with (src.parent / "Cargo.toml").open("a", encoding="utf-8") as cargo:
         cargo.write('lewton = "0.10"\npng = "0.17"\n[[bin]]\nname = "frontier-media"\npath = "src/media.rs"\n')
@@ -145,7 +146,26 @@ def media_crate(root):
     (dest / "mod.rs").write_text(text.replace("std::fs::read(", "crate::read("), encoding="utf-8")
 
 
-def build(repo, output, media=False):
+def binding_crates(root, generators):
+    # Keep the series converter separate from our reduced, hunter-only mhfz-resource.
+    src = root / "tools/mhfz-resource/src"
+    lib = src / "lib.rs"
+    lib.write_text(lib.read_text(encoding="utf-8").replace("pub mod crypto;", ""), encoding="utf-8")
+    pac = src / "pac.rs"
+    text = pac.read_text(encoding="utf-8")
+    readers = text[text.index("pub fn member("):text.index("#[cfg(test)]")]
+    decoder = (Path(__file__).parent / "tools/frontier_plain.rs").read_text(encoding="utf-8")
+    pac.write_text(decoder + readers, encoding="utf-8")
+    target = root / "tools/monster-port/src/bin/frontier-resources.rs"
+    target.parent.mkdir()
+    shutil.copyfile(Path(__file__).parent / "tools/frontier_resources.rs", target)
+    for name in generators:
+        manifest = root / "plugins" / name / "assets/Cargo.toml"
+        text = manifest.read_text(encoding="utf-8").split("[dev-dependencies]")[0]
+        manifest.write_text(text, encoding="utf-8")
+
+
+def build(repo, output, media=False, bindings=False):
     if output.exists() or output.is_symlink():
         raise ValueError(f"output already exists: {output}")
     paths = ["crates/mhgu-sdk", "crates/mhgu-resource", "tools/mh4u-resource", "tools/mh4u-stage-port",
@@ -157,6 +177,13 @@ def build(repo, output, media=False):
         sources = ('combat.rs', 'combat/swings.rs', 'sound.rs') if source=='em146_b' else ('combat.rs', 'actions.rs')
         paths.extend(f"plugins/{name}/src/{f}" for f in sources)
     bins = BINS
+    generators = {}
+    if bindings:
+        from tools.frontier_monsters import GENERATORS
+        generators = {**GENERATORS, "em057_01-stygian-zinogre": "stygian-zinogre-assets"}
+        bins += (*generators.values(), "frontier-resources")
+        paths.extend(["tools/mhfz-monster-port", "tools/mhfz-resource"])
+        paths.extend(f"plugins/{name}/assets" for name in generators)
     if media:
         bins += ("frontier-media", "frontier-effects")
         paths.extend(NATIVE_CUES)
@@ -174,16 +201,20 @@ def build(repo, output, media=False):
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         root = Path(tmp).resolve()
         with zipfile.ZipFile(io.BytesIO(archive)) as files:
-            files.extractall(root, [n for n in files.namelist() if n.endswith((".rs", "/Cargo.toml")) or n == "LICENSE" or n in NATIVE_CUES])
+            files.extractall(root, [n for n in files.namelist() if not n.endswith("/crypto.rs") and (
+                n.endswith((".rs", "/Cargo.toml")) or n in ("LICENSE", "tools/mhfz-monster-port/trace_actions.py", *NATIVE_CUES))])
         monsters = {source: controller(source, root/'plugins'/name/'src') for name, source in CONTROLLERS.items()}
         motion_crate(root)
         if media:
             media_crate(root)
-        (root / "Cargo.toml").write_text('''[workspace]
-resolver = "3"
-exclude = ["crates/mhgu-sdk", "crates/mhgu-resource"]
-members = ["tools/mh4u-stage-port", "plugins/em090-dalamadur/assets", "tools/mhfz-resource"]
-''', encoding="utf-8")
+        members = ["tools/mh4u-stage-port", "plugins/em090-dalamadur/assets", "tools/frontier-motions"]
+        if bindings:
+            binding_crates(root, generators)
+            members.append("tools/monster-port")
+            members.extend(f"plugins/{name}/assets" for name in generators)
+        (root / "Cargo.toml").write_text('[workspace]\nresolver = "3"\n'
+            'exclude = ["crates/mhgu-sdk", "crates/mhgu-resource"]\nmembers = ' + json.dumps(members) + '\n',
+            encoding="utf-8")
         targets = [flag for name in bins for flag in ("--bin", name)]
         subprocess.run(["cargo", "build", "--offline", "--release", "--target-dir", "target", *targets],
                        cwd=root, check=True)
@@ -202,8 +233,9 @@ if __name__ == "__main__":
     parser.add_argument("repo", type=Path, help="trusted local mhgu-mods checkout containing " + REV)
     parser.add_argument("--out", type=Path, required=True, help="new tools directory; never overwrite")
     parser.add_argument("--frontier-media", action="store_true", help="also build the PC sound/HUD and weapon effects converters")
+    parser.add_argument("--monster-bindings", action="store_true", help="build 4 Frontier and Stygian binding tools and the ARC resource reader")
     args = parser.parse_args()
     try:
-        build(args.repo, args.out, args.frontier_media)
+        build(args.repo, args.out, args.frontier_media, args.monster_bindings)
     except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         parser.error(str(error))

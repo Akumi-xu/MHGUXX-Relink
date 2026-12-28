@@ -4,14 +4,26 @@ mod combat;
 mod grip_pose;
 pub(super) use grip_pose::install as install_grip_pose;
 mod render;
-use super::{Controller, ENTRY, Exchange, Frame, REACTION, State};
+pub(crate) use render::body_pass;
+mod simulation;
+use super::{Controller, ENTRY, Exchange, Frame, REACTION, SLAIN, State};
 use alloc::boxed::Box;
-pub(super) use combat::{damage, reaction};
+pub(super) use combat::reaction;
 use gu_bindings::monster::{
     context::MonsterContext,
     world::{self, WorldShape},
 };
-pub(super) use render::install;
+pub(crate) use simulation::incoming;
+pub(super) use simulation::{Flight, outgoing};
+use simulation::{Follow, Vitals, World};
+pub(super) fn install() {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    static INSTALLED: AtomicBool = AtomicBool::new(false);
+    if !INSTALLED.swap(true, Ordering::AcqRel) {
+        render::install();
+        simulation::install();
+    }
+}
 
 const SLOTS: usize = 16;
 const LIMIT: usize = 32;
@@ -20,18 +32,22 @@ const ATTACK: u32 = 2;
 const RESHAPE: u32 = 3;
 const CANCEL: u32 = 4;
 const BONE: u32 = 5;
+const HURT_BONE: u32 = 18;
+const CAMERA: u32 = 19;
+const SYNC: u32 = 20;
 const MATERIAL: u32 = 6;
 const HIT_ZONE: u32 = 7;
 const BREAK_HP: u32 = 8;
 const TRAP_BONUS: u32 = 9;
-const POSE_PAIR: u32 = 10;
-const AIR_STEP: u32 = 11;
+const POSE_PAIR: u32 = 27;
+const AIR_STEP: u32 = 28;
 const OVERRIDE: u32 = 1;
 const PIERCE: u32 = 2;
 const IGNORE_TERRAIN: u32 = 4;
 const CLIP_TERRAIN: u32 = 8;
 const GROUP_SHIFT: u32 = 8;
 const PRIORITY_SHIFT: u32 = 16;
+const JOINT: u32 = 16;
 
 const ACTIVE: u32 = 1;
 const HIT: u32 = 2;
@@ -78,6 +94,13 @@ struct PosePair {
 #[repr(C)]
 #[derive(Clone, Copy)]
 union Data {
+    flight: Flight,
+    camera: super::Camera,
+    probe: [[f32; 3]; 2],
+    vitals: Vitals,
+    follow: Follow,
+    relocate: [u32; 4],
+    words: [u32; 3],
     attack: Attack,
     bone: Bone,
     material: Material,
@@ -117,6 +140,7 @@ pub(crate) struct Packet {
     slots: [Snapshot; SLOTS],
     count: u32,
     commands: [Command; LIMIT],
+    world: World,
     combat: combat::Report,
 }
 const _: () = {
@@ -124,8 +148,9 @@ const _: () = {
     assert!(size_of::<Command>() == 80);
     assert!(core::mem::offset_of!(Material, source) == 32);
     assert!(core::mem::offset_of!(Packet, slots) == 1188);
-    assert!(core::mem::offset_of!(Packet, combat) == 4648);
-    assert!(size_of::<Packet>() == 4720);
+    assert!(core::mem::offset_of!(Packet, world) == 4648);
+    assert!(core::mem::offset_of!(Packet, combat) == 6004);
+    assert!(size_of::<Packet>() == 6076);
 };
 
 #[derive(Default, Clone, Copy)]
@@ -141,6 +166,11 @@ pub(super) struct Active {
     actor: u32,
     packet: Packet,
     live: [Live; SLOTS],
+    target: Option<usize>,
+    min_hp: u32,
+    relay: Option<(u8, gu_bindings::entity::MonsterSpawn, u32)>, // roster slot, spawn, controller instance
+    pub(super) following: bool,
+    impact: Option<[u32; 3]>,
     pub(super) updated: bool,
 }
 
@@ -174,7 +204,7 @@ impl Jump {
         ctx: &mut MonsterContext<'_>,
         f: Frame,
         active: Option<&Active>,
-        terminal: Option<&super::AirSlain>,
+        terminal: Option<&super::JumpSlain>,
     ) {
         // No callback commands are accepted after death. Only an existing
         // controller-owned flight can descend through a terminal motion.
@@ -239,6 +269,52 @@ impl Jump {
     }
 }
 
+impl Packet {
+    fn new(frame: Frame, reports: bool) -> Self {
+        Self {
+            exchange: Exchange::new(frame),
+            slots: core::array::from_fn(|slot| Snapshot {
+                size: size_of::<Snapshot>() as u32,
+                version: 1,
+                instance: frame.instance,
+                slot: slot as u32,
+                contact: 255,
+                ..Snapshot::default()
+            }),
+            count: 0,
+            world: World::default(),
+            combat: combat::Report::new(frame.instance, reports),
+            commands: [Command {
+                size: 0,
+                version: 0,
+                kind: 0,
+                slot: 0,
+                data: Data {
+                    attack: Attack::default(),
+                },
+            }; LIMIT],
+        }
+    }
+
+    pub(super) fn present(
+        ctx: &MonsterContext<'_>,
+        owner: u32,
+        frame: Frame,
+        slot: u32,
+        phase: u32,
+        state: u32,
+        position: [f32; 3],
+    ) {
+        // Never feed the replica's return value, control or command buffer to GU.
+        let mut packet = Box::new(Self::new(frame, false));
+        packet.world.observe(ctx, frame, unsafe {
+            crate::gu::read(ctx.actor_address(), 5160)
+        });
+        packet.world.replica(slot, phase, state, position);
+        crate::host::monster_actions(owner, &mut packet);
+    }
+}
+
 impl Active {
     // Apply after the ordinary control masks so one callback can reset the
     // whole table and then remap a subset. Never replay a stale reply.
@@ -273,58 +349,107 @@ impl Active {
         }
     }
 
-    fn new(actor: u32, frame: Frame) -> Box<Self> {
+    fn new(actor: u32, frame: Frame, reports: bool) -> Box<Self> {
         Box::new(Self {
             actor,
-            packet: Packet {
-                exchange: Exchange::new(frame),
-                slots: core::array::from_fn(|slot| Snapshot {
-                    size: size_of::<Snapshot>() as u32,
-                    version: 1,
-                    instance: frame.instance,
-                    slot: slot as u32,
-                    contact: 255,
-                    ..Snapshot::default()
-                }),
-                count: 0,
-                commands: [Command {
-                    size: 0,
-                    version: 0,
-                    kind: 0,
-                    slot: 0,
-                    data: Data {
-                        attack: Attack::default(),
-                    },
-                }; LIMIT],
-                combat: combat::Report::default(),
-            },
+            packet: Packet::new(frame, reports),
             live: [Live::default(); SLOTS],
+            target: None,
+            min_hp: 0,
+            relay: None,
+            following: false,
+            impact: None,
             updated: false,
         })
     }
 }
 
-impl Drop for Active {
-    fn drop(&mut self) {
-        for live in &self.live {
+impl Active {
+    pub(super) fn effect(&self, origin: [f32; 3]) -> Option<[u32; 3]> {
+        if !self.updated {
+            return None;
+        }
+        let cmd = self
+            .packet
+            .commands
+            .get(..self.packet.count as usize)?
+            .iter()
+            .find(|cmd| cmd.kind == SYNC)?;
+        let [phase, state, _] = unsafe { cmd.data.words };
+        let mut flags = phase << 8 | state;
+        if cmd.slot == 255 {
+            return Some([flags | 0xb0000000, 0, 0]);
+        }
+        let slot = self.packet.slots.get(cmd.slot as usize)?;
+        if slot.status != ACTIVE || slot.kind != LAUNCH {
+            return None;
+        }
+        // Signed GU units relative to the synchronized actor, never network floats.
+        let mut delta = [0; 3];
+        for i in 0..3 {
+            let d = slot.end[i] - origin[i];
+            if !(-32768.0..=32767.).contains(&d) {
+                return None;
+            }
+            delta[i] = u32::from(d as i16 as u16);
+        }
+        flags |= (0xa0 | cmd.slot) << 24;
+        Some([flags, delta[0] | delta[2] << 16, delta[1]])
+    }
+
+    pub(super) fn stop(&mut self) {
+        for (live, slot) in self.live.iter_mut().zip(&mut self.packet.slots) {
             if live.handle != 0 {
-                world::end_shape(self.actor, live.handle);
+                live.finish(self.actor, slot, CANCELLED);
             }
         }
+        self.min_hp = 0;
+        self.relay = None;
+        self.impact = None;
         render::clear(self.actor);
         grip_pose::clear(self.actor);
     }
 }
 
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 impl Attack {
-    fn endpoint(&self, area: u8) -> [f32; 3] {
-        if self.flags & CLIP_TERRAIN != 0
-            && let Some(hit) =
-                gu_bindings::stage::trace_segment(area, self.start, self.end, 2 | 16 | 32, 0)
-        {
-            return hit.position;
+    fn pose(&self, ctx: &MonsterContext<'_>, slot: &mut Snapshot, commands: &[Command]) -> bool {
+        if self.flags & JOINT != 0 {
+            let joint = self.gravity.to_bits(); // trailing union word: joint instead of launch gravity
+            if joint >= 255 {
+                return false;
+            }
+            let Some(matrix) = ctx.character().joint_transform(joint as u16) else {
+                return false;
+            };
+            slot.start = render::posed(matrix, joint, commands, self.start);
+            slot.end = render::posed(matrix, joint, commands, self.end);
+            if !slot
+                .start
+                .iter()
+                .chain(&slot.end)
+                .all(|p| p.abs() <= 1_000_000.)
+            {
+                return false;
+            }
         }
-        self.end
+        if self.flags & CLIP_TERRAIN != 0
+            && let Some(hit) = gu_bindings::stage::trace_segment(
+                ctx.character().area(),
+                slot.start,
+                slot.end,
+                2 | 16 | 32,
+                0,
+            )
+        {
+            slot.end = hit.position;
+        }
+        true
     }
 
     fn shape(&self, slot: &Snapshot) -> WorldShape {
@@ -394,7 +519,9 @@ impl Live {
         if s.kind == LAUNCH {
             self.fly(s, f);
         }
-        if !world::update_shape(ctx, self.handle, self.attack.shape(s)) {
+        if self.attack.flags & JOINT == 0
+            && !world::update_shape(ctx, self.handle, self.attack.shape(s))
+        {
             self.finish(actor, s, REJECTED);
         }
     }
@@ -407,6 +534,7 @@ impl Live {
         c: &Controller,
         cmd: Command,
         groups: &mut [Option<u16>; 256],
+        commands: &[Command],
     ) {
         let actor = ctx.actor_address();
         if cmd.kind == CANCEL {
@@ -420,12 +548,12 @@ impl Live {
             }
             a.flags |= self.attack.flags & CLIP_TERRAIN;
             s.start = a.start;
-            s.end = a.endpoint(f.area as u8);
+            s.end = a.end;
             if a.frames > 0. {
                 s.remaining = a.frames;
             }
             self.attack = a;
-            if !world::update_shape(ctx, self.handle, a.shape(s)) {
+            if !a.pose(ctx, s, commands) || !world::update_shape(ctx, self.handle, a.shape(s)) {
                 self.finish(actor, s, REJECTED);
             }
             return;
@@ -436,17 +564,14 @@ impl Live {
         s.kind = cmd.kind;
         s.contact = 255;
         s.start = a.start;
-        s.end = if cmd.kind == LAUNCH {
-            a.start
-        } else {
-            a.endpoint(f.area as u8)
-        };
+        s.end = if cmd.kind == LAUNCH { a.start } else { a.end };
         s.status = REJECTED;
         s.remaining = 0.;
         let Ok(row) = u16::try_from(a.row) else {
             return;
         };
-        if f.flags & REACTION != 0 || c.check_row(actor, row).is_err() {
+        if f.flags & REACTION != 0 || c.check_row(actor, row).is_err() || !a.pose(ctx, s, commands)
+        {
             return;
         }
         self.attack = a;
@@ -481,7 +606,12 @@ impl Controller {
     ) -> u32 {
         let f = s.frame;
         let actor = ctx.actor_address();
-        let active = s.actions.get_or_insert_with(|| Active::new(actor, f));
+        let active = s
+            .actions
+            .get_or_insert_with(|| Active::new(actor, f, self.combat));
+        if f.flags & SLAIN != 0 {
+            active.stop();
+        }
         let packet = &mut active.packet;
         // Carry the serial across a same-tick handoff, including expiry or
         // cancellation of the last member. An empty tick or a move boundary
@@ -497,19 +627,44 @@ impl Controller {
         }
         // Only opted-in spawns allocate the larger exchange. A failed call
         // leaves the sentinel in place and drops all pending and live work.
-        packet.count = u32::MAX;
-        if self.combat {
-            packet.combat.prepare(f.instance);
+        packet.world.observe(ctx, f, s.status);
+        if self.sync_effects && f.flags & (SLAIN | REACTION) == 0 {
+            packet.world.allow_sync();
         }
+        packet.count = u32::MAX;
         core::mem::swap(&mut packet.exchange, exchange);
         let next = crate::host::monster_actions(s.owner, packet);
         // Callback reads are idempotent. Clear only after dispatch, independent
         // of how many times the callback inspected this batch.
-        packet.combat = combat::Report::default();
+        if self.combat {
+            packet.combat = combat::Report::new(f.instance, true);
+        }
         core::mem::swap(&mut packet.exchange, exchange);
+        if f.flags & SLAIN != 0 {
+            s.actions = None;
+            return next;
+        }
+        packet.world = World::default();
+        active.impact = None;
+        active.min_hp = 0;
+        active.relay = None;
+        active.following = false;
         let Some(commands) = packet.commands.get(..packet.count as usize) else {
             return next;
         };
+        // Refresh surviving attachments against the same one-tick bone edits as the draw pass.
+        for (live, slot) in active.live.iter_mut().zip(&mut packet.slots) {
+            if live.handle != 0
+                && live.attack.flags & JOINT != 0
+                && !commands
+                    .iter()
+                    .any(|c| c.kind <= CANCEL && c.slot == slot.slot)
+                && (!live.attack.pose(ctx, slot, commands)
+                    || !world::update_shape(ctx, live.handle, live.attack.shape(slot)))
+            {
+                live.finish(actor, slot, REJECTED);
+            }
+        }
         for cmd in commands {
             // Only the primary node owns the timeline, channels and events.
             // Resolve a logical ID against this controller; never accept an
@@ -541,10 +696,21 @@ impl Controller {
             if cmd.kind <= CANCEL
                 && let Some(slot) = packet.slots.get_mut(cmd.slot as usize)
             {
-                active.live[cmd.slot as usize].apply(ctx, slot, f, self, *cmd, &mut groups);
+                active.live[cmd.slot as usize].apply(
+                    ctx,
+                    slot,
+                    f,
+                    self,
+                    *cmd,
+                    &mut groups,
+                    commands,
+                );
             }
         }
-        render::publish(actor, commands);
+        if let Some(cmd) = commands.iter().find(|cmd| cmd.kind == CAMERA) {
+            s.camera = Some(unsafe { cmd.data.camera });
+        }
+        render::publish(ctx, commands);
         active.updated = true;
         next
     }

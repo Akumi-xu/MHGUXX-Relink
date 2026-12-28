@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <math.h>
 
 #include "runtime_mod_internal.h"
 #include "touch_track.h"
@@ -28,6 +29,7 @@ typedef struct {
 } RmWasm;
 
 static __thread RmWasm *g_wasm;  // the wasm module whose import/callback is running (game thread)
+static __thread const RmHudFrame *g_hud;
 static uint64_t g_wasm_gen;
 // Per-thread exec env cache keyed by module generation: callbacks from several WASM mods can interleave on the game
 // thread; a single cached env thrashed between modules and created a fresh env per callback (RSS grew ~8 MB/s).
@@ -1075,7 +1077,7 @@ static void n_hit_context(wasm_exec_env_t env, uint64_t *args) {
     native_raw_get_arg(uint32_t, call_id, args);
     native_raw_get_arg(uint32_t, outp, args);
     RmHitInfo h;
-    if (rm_host_hit_context(g_wasm->owner, (long long)call_id, &h) != 0) { native_raw_set_return((uint32_t)-1); return; }
+    if (rm_host_hit_context(g_wasm->owner, (long long)call_id, &h, NULL) != 0) { native_raw_set_return((uint32_t)-1); return; }
     uint32_t *o = wasm_out(outp, (uint32_t)sizeof h);
     if (!o) { native_raw_set_return((uint32_t)-1); return; }
     o[0] = h.attacker; o[1] = h.attacker_is_player; o[2] = h.is_local; o[3] = h.target;
@@ -1307,6 +1309,39 @@ static void n_monster_trace_v1(wasm_exec_env_t env, uint64_t *args) {
     RmMonsterTraceResultV1 *out = !w || (dest & 3) ? NULL : wasm_buffer(w, dest, sizeof *out);
     native_raw_set_return(q && out ? rm_script_monster_trace(w->owner, q, out) : -1);
 }
+static void n_hit_detail_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, id, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    RmWasm *w = wasm_caller(env);
+    RmHitDetailV1 *out = !w || (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *out);
+    RmHitInfo info;
+    native_raw_set_return(out ? rm_host_hit_context(w->owner, id, &info, out) : -1);
+}
+static void n_magnet_spike_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    RmWasm *w = wasm_caller(env);
+    RmMagnetSpikeV1 *out = !w || !ptr || (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *out);
+    native_raw_set_return(out ? rm_host_magnet_spike(w->owner, out) : -1);
+}
+static void n_magnet_spike_command_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, id, args);
+    RmWasm *w = wasm_caller(env);
+    native_raw_set_return(w ? rm_host_magnet_command(w->owner, id) : -1);
+}
+static void n_monster_world_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    RmWasm *w = wasm_caller(env);
+    const RmMonsterWorldV1 *world = w ? rm_script_monster_world(w->owner) : NULL;
+    RmMonsterWorldV1 *out = !world || (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *out);
+    native_raw_set_return(-1);
+    if (!out || out->size != sizeof *out || out->version != 1) return;
+    *out = *world;
+    native_raw_set_return(0);
+}
 static void n_monster_observation_v1(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args);
@@ -1406,6 +1441,122 @@ static void n_scene_submit_v1(wasm_exec_env_t env, uint64_t *args) {
     RmSceneDepthFadeV1 b = {{sizeof b, 1, flags, count, v}, span};
     native_raw_set_return(v ? rm_host_scene_submit(w->owner, &b.batch) : -1);
 }
+// The callback borrows the same foreground draw list as a native HUD. Keep
+// host pointers on the host, including for nested hook and event dispatch.
+static const RmHudFrame *hud_frame(wasm_exec_env_t env) {
+    return wasm_caller(env) ? g_hud : NULL;
+}
+
+static int hud_string(RmWasm *w, uint32_t p, uint32_t n, char out[401]) {
+    const char *s = n <= 400 ? wasm_buffer(w, p, n) : NULL;
+    if (!s || memchr(s, 0, n)) return 0;
+    memcpy(out, s, n);
+    out[n] = 0;
+    return 1;
+}
+
+static void n_hud_add(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    native_raw_get_arg(uint32_t, len, args);
+    native_raw_set_return(-1);
+    RmWasm *w = wasm_caller(env);
+    char name[401];
+    if (!hud_string(w, ptr, len, name)) return;
+    wasm_function_inst_t fn = wasm_runtime_lookup_function(w->inst, name);
+    if (!fn || wasm_func_get_param_count(fn, w->inst) != 3 || wasm_func_get_result_count(fn, w->inst)) return;
+    wasm_valkind_t params[3];
+    wasm_func_get_param_types(fn, w->inst, params);
+    if (params[0] != WASM_F32 || params[1] != WASM_F32 || params[2] != WASM_I32) return;
+    native_raw_set_return(rm_host_wasm_hud_add(w->owner, fn));
+}
+
+static void n_hud_image(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(int32_t, tex, args);
+    native_raw_get_arg(float, x, args); native_raw_get_arg(float, y, args);
+    native_raw_get_arg(float, x2, args); native_raw_get_arg(float, y2, args);
+    native_raw_get_arg(float, u, args); native_raw_get_arg(float, v, args);
+    native_raw_get_arg(float, u2, args); native_raw_get_arg(float, v2, args);
+    native_raw_get_arg(uint32_t, color, args);
+    const RmHudFrame *f = hud_frame(env);
+    native_raw_set_return(-1);
+    if (!f || !f->image || tex <= 0 || !isfinite(x) || !isfinite(y) || !isfinite(x2) || !isfinite(y2) ||
+        !(u >= 0 && u <= 1 && v >= 0 && v <= 1 && u2 >= 0 && u2 <= 1 && v2 >= 0 && v2 <= 1)) return;
+    f->image(tex, x, y, x2, y2, u, v, u2, v2, color);
+    native_raw_set_return(0);
+}
+
+static void n_hud_rect(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(float, x, args); native_raw_get_arg(float, y, args);
+    native_raw_get_arg(float, x2, args); native_raw_get_arg(float, y2, args);
+    native_raw_get_arg(uint32_t, color, args); native_raw_get_arg(float, rounding, args);
+    const RmHudFrame *f = hud_frame(env);
+    native_raw_set_return(-1);
+    if (!f || !f->rect || !isfinite(x) || !isfinite(y) || !isfinite(x2) || !isfinite(y2) ||
+        !isfinite(rounding) || rounding < 0) return;
+    f->rect(x, y, x2, y2, color, rounding);
+    native_raw_set_return(0);
+}
+
+static void n_hud_circle(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(float, x, args); native_raw_get_arg(float, y, args);
+    native_raw_get_arg(float, r, args); native_raw_get_arg(uint32_t, color, args);
+    const RmHudFrame *f = hud_frame(env);
+    native_raw_set_return(-1);
+    if (!f || !f->circle || !isfinite(x) || !isfinite(y) || !isfinite(r) || r <= 0) return;
+    f->circle(x, y, r, color);
+    native_raw_set_return(0);
+}
+
+static void n_hud_triangle(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(float, x, args); native_raw_get_arg(float, y, args);
+    native_raw_get_arg(float, x2, args); native_raw_get_arg(float, y2, args);
+    native_raw_get_arg(float, x3, args); native_raw_get_arg(float, y3, args);
+    native_raw_get_arg(uint32_t, color, args);
+    const RmHudFrame *f = hud_frame(env);
+    native_raw_set_return(-1);
+    if (!f || !f->triangle || !isfinite(x) || !isfinite(y) || !isfinite(x2) || !isfinite(y2) ||
+        !isfinite(x3) || !isfinite(y3)) return;
+    f->triangle(x, y, x2, y2, x3, y3, color);
+    native_raw_set_return(0);
+}
+
+static void n_hud_text(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(float, x, args); native_raw_get_arg(float, y, args);
+    native_raw_get_arg(float, px, args); native_raw_get_arg(uint32_t, color, args);
+    native_raw_get_arg(uint32_t, ptr, args); native_raw_get_arg(uint32_t, len, args);
+    const RmHudFrame *f = hud_frame(env);
+    char s[401];
+    native_raw_set_return(-1);
+    if (!f || !f->text || !isfinite(x) || !isfinite(y) || !(px > 0 && px <= 512) ||
+        !hud_string(g_wasm, ptr, len, s)) return;
+    f->text(x, y, px, color, s);
+    native_raw_set_return(0);
+}
+
+static void n_hud_measure(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(float, px, args);
+    native_raw_get_arg(uint32_t, ptr, args); native_raw_get_arg(uint32_t, len, args);
+    native_raw_get_arg(uint32_t, pw, args); native_raw_get_arg(uint32_t, ph, args);
+    const RmHudFrame *f = hud_frame(env);
+    char s[401];
+    native_raw_set_return(-1);
+    if (!f || !f->measure || !(px > 0 && px <= 512) || !hud_string(g_wasm, ptr, len, s)) return;
+    float w = 0, h = 0;
+    void *width = wasm_buffer(g_wasm, pw, sizeof w), *height = wasm_buffer(g_wasm, ph, sizeof h);
+    if (!width || !height) return;
+    f->measure(px, s, &w, &h);
+    memcpy(width, &w, sizeof w);
+    memcpy(height, &h, sizeof h);
+    native_raw_set_return(0);
+}
+
 static void n_ui_panel_focus(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(int32_t, handle, args); native_raw_get_arg(int32_t, focus, args);
@@ -1802,6 +1953,9 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_data_write", (void *)n_data_write, NULL, NULL},
     {"rm_data_delete", (void *)n_data_delete, NULL, NULL},
     {"rm_register_monsters_v2", (void *)n_register_monsters_v2, "(iii)i", NULL},
+    {"rm_magnet_spike_v1", (void *)n_magnet_spike_v1, "(i)i", NULL},
+    {"rm_magnet_spike_command_v1", (void *)n_magnet_spike_command_v1, "(i)i", NULL},
+    {"rm_monster_world_v1", (void *)n_monster_world_v1, "(i)i", NULL},
     {"rm_monster_observation_v1", (void *)n_monster_observation_v1, "(i)i", NULL},
     {"rm_monster_action_v1", (void *)n_monster_action_v1, "(i)i", NULL},
     {"rm_monster_action_state_v1", (void *)n_monster_action_state_v1, "(ii)i", NULL},
@@ -1815,6 +1969,13 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_scene_atlas_v1", (void *)n_scene_atlas_v1, "(iiii)i", NULL},
     {"rm_scene_submit_v1", (void *)n_scene_submit_v1, "(iiif)i", NULL},
     {"rm_ui_panel_focus", (void *)n_ui_panel_focus, "(ii)i", NULL},
+    {"rm_hud_add", (void *)n_hud_add, "(ii)i", NULL},
+    {"rm_hud_image", (void *)n_hud_image, "(iffffffffi)i", NULL},
+    {"rm_hud_rect", (void *)n_hud_rect, "(ffffif)i", NULL},
+    {"rm_hud_circle", (void *)n_hud_circle, "(fffi)i", NULL},
+    {"rm_hud_triangle", (void *)n_hud_triangle, "(ffffffi)i", NULL},
+    {"rm_hud_text", (void *)n_hud_text, "(fffiii)i", NULL},
+    {"rm_hud_measure", (void *)n_hud_measure, "(fiiii)i", NULL},
     {"rm_config_get_choice", (void *)n_config_get_choice, "(iiii)i", NULL},
     {"rm_api_version", (void *)n_api_version, "()i", NULL},
     {"rm_shared_list_count", (void *)n_shared_list_count, "()i", NULL},
@@ -1871,6 +2032,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_guest_call", (void *)n_guest_call, NULL, NULL},
     {"rm_guest_call8", (void *)n_guest_call8, NULL, NULL},
     {"rm_guest_call_fp", (void *)n_guest_call_fp, NULL, NULL},
+    {"rm_hit_detail_v1", (void *)n_hit_detail_v1, "(ii)i", NULL},
     {"rm_hit_context", (void *)n_hit_context, NULL, NULL},
     {"rm_guest_alloc", (void *)n_guest_alloc, NULL, NULL},
     {"rm_guest_free", (void *)n_guest_free, NULL, NULL},
@@ -1935,8 +2097,11 @@ int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
     if (!init) { snprintf(err, errsz, "missing export rmod_init"); rm_wasm_close(mod); return -1; }
     uint32_t argv[4] = {0, 0, 0, 0};
     RmWasm *prev = g_wasm;
+    const RmHudFrame *saved_hud = g_hud;
     g_wasm = w;
+    g_hud = NULL;
     int ok = wasm_runtime_call_wasm(w->env, init, 0, argv);
+    g_hud = saved_hud;
     g_wasm = prev;
     if (!ok) {
         const char *ex = wasm_runtime_get_exception(w->inst);
@@ -1988,13 +2153,17 @@ static wasm_exec_env_t wasm_env_for(RmWasm *w, char *err, size_t errsz) {
     return env;
 }
 
-static int wasm_call(RmWasm *w, void *fn, uint32_t arg, uint32_t *ret, char *err, size_t errsz) {
+static int wasm_invoke(RmWasm *w, void *fn, uint32_t argc, uint32_t argv[4], const RmHudFrame *hud,
+                       char *err, size_t errsz) {
+    if (!w || !fn) return wasm_err(err, errsz, "wasm function missing");
     wasm_exec_env_t env = wasm_env_for(w, err, errsz);
     if (!env) return -1;
     RmWasm *prev = g_wasm;
+    const RmHudFrame *saved_hud = g_hud;
     g_wasm = w;
-    uint32_t argv[4] = {arg, 0, 0, 0};
-    int ok = wasm_runtime_call_wasm(env, (wasm_function_inst_t)fn, 1, argv);
+    g_hud = hud;
+    int ok = wasm_runtime_call_wasm(env, (wasm_function_inst_t)fn, argc, argv);
+    g_hud = saved_hud;
     g_wasm = prev;
     if (!ok) {
         const char *ex = wasm_runtime_get_exception(w->inst);
@@ -2002,6 +2171,12 @@ static int wasm_call(RmWasm *w, void *fn, uint32_t arg, uint32_t *ret, char *err
         wasm_runtime_clear_exception(w->inst);
         return -1;
     }
+    return 0;
+}
+
+static int wasm_call(RmWasm *w, void *fn, uint32_t arg, uint32_t *ret, char *err, size_t errsz) {
+    uint32_t argv[4] = {arg};
+    if (wasm_invoke(w, fn, 1, argv, NULL, err, errsz)) return -1;
     if (ret) *ret = argv[0];
     return 0;
 }
@@ -2028,21 +2203,15 @@ int rm_wasm_call_hook(RmMod *mod, void *fn, uint32_t call_id, int point_id, char
 }
 
 int rm_wasm_call_action(RmMod *mod, void *fn, char *err, size_t errsz) {
-    RmWasm *w = (RmWasm *)mod->wasm_priv;
-    if (!w || !fn) { snprintf(err, errsz, "wasm function missing"); return -1; }
-    wasm_exec_env_t env = wasm_env_for(w, err, errsz);
-    if (!env) return -1;
-    RmWasm *prev = g_wasm;
-    g_wasm = w;
-    uint32_t argv[4] = {0, 0, 0, 0};
-    int ok = wasm_runtime_call_wasm(env, (wasm_function_inst_t)fn, 0, argv);
-    g_wasm = prev;
-    if (!ok) {
-        const char *ex = wasm_runtime_get_exception(w->inst);
-        snprintf(err, errsz, "%.240s", ex ? ex : "trap");
-        wasm_runtime_clear_exception(w->inst);
-    }
-    return ok ? 0 : -1;
+    uint32_t argv[4] = {0};
+    return wasm_invoke(mod->wasm_priv, fn, 0, argv, NULL, err, errsz);
+}
+
+int rm_wasm_call_hud(RmMod *mod, void *fn, const RmHudFrame *frame, char *err, size_t errsz) {
+    uint32_t argv[4] = {0, 0, frame->menu_open != 0, 0};
+    memcpy(&argv[0], &frame->width, sizeof(float));
+    memcpy(&argv[1], &frame->height, sizeof(float));
+    return wasm_invoke(mod->wasm_priv, fn, 3, argv, frame, err, errsz);
 }
 
 int rm_wasm_call_event(RmMod *mod, void *fn, int kind, char *err, size_t errsz) {
@@ -2060,5 +2229,9 @@ void *rm_wasm_lookup(RmMod *mod, const char *n) { (void)mod; (void)n; return NUL
 int rm_wasm_call_hook(RmMod *mod, void *fn, uint32_t c, int p, char *err, size_t n) { (void)mod; (void)fn; (void)c; (void)p; snprintf(err, n, "WASM backend not built"); return -1; }
 int rm_wasm_call_event(RmMod *mod, void *fn, int k, char *err, size_t n) { (void)mod; (void)fn; (void)k; snprintf(err, n, "WASM backend not built"); return -1; }
 int rm_wasm_call_action(RmMod *mod, void *fn, char *err, size_t n) { (void)mod; (void)fn; snprintf(err, n, "WASM backend not built"); return -1; }
+int rm_wasm_call_hud(RmMod *mod, void *fn, const struct RmHudFrame *frame, char *err, size_t n) {
+    (void)frame;
+    return rm_wasm_call_action(mod, fn, err, n);
+}
 
 #endif
