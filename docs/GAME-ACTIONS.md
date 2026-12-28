@@ -467,6 +467,15 @@ other settings: Save writes the `[Actions*]` sections (every other line of the i
 next frame; turning Enable on hooks the game then, with no restart, and turning it off makes the hooks pass the pad
 through.
 
+**Combined buttons (`[Touch] Combo1..6`) are the other direction.** A Game actions *chord* is several physical inputs
+held together for one action; a **combined button** is one trigger input (a keyboard key or a controller button, back
+paddles included) pressing several game buttons at once (`A+B`, `A+X`, …). Define the buttons in Touch > Combined
+buttons and their keyboard/controller trigger in Touch > Combined button triggers (`docs/TOUCH-CONTROLS.md`). Trigger
+inputs are claimed (they do not also press a Game actions binding or `[Keybinds]` mapping), and the combo output is
+scripted like the on-screen touch combo buttons, so it delivers the game's buttons directly regardless of remappings;
+it works with Game actions on or off. `ChordXA` / `ChordRXA` remain the way to ask the game for its own X+A / R+X+A
+result from one input; a combined button just presses the raw buttons.
+
 **The drawing and the context tabs (phase 2, `runtime/binding_view.*`, `draw_bind_*` in settings_panel.cpp).** A controller
 outline (Controller scheme) or a keyboard with the mouse (Keyboard scheme) is drawn from the same bindings as the rows. The
 focused row (controller / keyboard focus) or the one just chosen glows its input(s) with a leader arrow to a chip naming the
@@ -645,7 +654,8 @@ smithy, equipment box, item box, shop, map, options: hover there is unknown (the
 * The game's own button prompts still show the Switch button of an action, not what it is bound to. Keyboard glyphs in
   prompts, M3 (mouse aim audit) and the "stick-equivalent" actions were not started. The screen's capture now takes
   chords (hold together, release to set; up to 3 inputs) for both schemes; its new texts are translated in all menu
-  languages but have not been read by native speakers.
+  languages but have not been read by native speakers. One-key/multi-button combined buttons live in the Touch tab
+  (`[Touch] Combo1..6` + `Combo1Pad`/`Combo1Key`), not in this screen.
 
 ## How to try
 

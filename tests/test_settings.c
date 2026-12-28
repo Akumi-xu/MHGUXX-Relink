@@ -362,10 +362,14 @@ int main(int argc, char **argv) {
         assert(config_defaults().touch_combo[0][0] == 0 && config_defaults().touch_combo[TOUCH_COMBOS - 1][0] == 0);
         assert(config_defaults().touch_combo_name[0][0] == 0 &&
                config_defaults().touch_combo_name[TOUCH_COMBOS - 1][0] == 0);
+        assert(config_defaults().touch_combo_pad[0][0] == 0 && config_defaults().touch_combo_pad[TOUCH_COMBOS - 1][0] == 0);
+        assert(config_defaults().touch_combo_key[0][0] == 0 && config_defaults().touch_combo_key[TOUCH_COMBOS - 1][0] == 0);
         assert(config_help("Combo1", help, sizeof help) && strstr(help, "A+X") && strstr(help, "Empty"));
         assert(config_help("Combo6", help, sizeof help) && strstr(help, "A+X") && strstr(help, "Empty"));
         assert(config_help("Combo1Name", help, sizeof help) && strstr(help, "label") && strstr(help, "A+X"));
         assert(config_help("Combo6Name", help, sizeof help) && strstr(help, "One line"));
+        assert(config_help("Combo1Pad", help, sizeof help) && strstr(help, "pad:") && strstr(help, "back paddle"));
+        assert(config_help("Combo6Key", help, sizeof help) && strstr(help, "key:") && strstr(help, "key:c"));
         for (int k = 0; k < TOUCH_COMBOS; k++) {  // every row in the settings table, under its ini key, live
             char key[32];
             snprintf(key, sizeof key, "Combo%d", k + 1);
@@ -374,6 +378,12 @@ int main(int argc, char **argv) {
             snprintf(key, sizeof key, "Combo%dName", k + 1);
             s = config_setting(key);
             assert(s && s->kind == SET_TEXT && !s->restart && s->field2 == TOUCH_COMBO_NAME);
+            snprintf(key, sizeof key, "Combo%dPad", k + 1);
+            s = config_setting(key);
+            assert(s && s->kind == SET_TEXT && !s->restart && s->field2 == TOUCH_COMBO_TRIGGER);
+            snprintf(key, sizeof key, "Combo%dKey", k + 1);
+            s = config_setting(key);
+            assert(s && s->kind == SET_TEXT && !s->restart && s->field2 == TOUCH_COMBO_TRIGGER);
         }
         char combo_path[1200];
         snprintf(combo_path, sizeof combo_path, "%s.combos", path);
@@ -387,6 +397,11 @@ int main(int argc, char **argv) {
         assert(strstr(text, "Combo6 =\n") || strstr(text, "Combo6 =\r\n"));
         assert(strstr(text, "Combo1Name =\n") || strstr(text, "Combo1Name =\r\n"));
         assert(strstr(text, "Combo6Name =\n") || strstr(text, "Combo6Name =\r\n"));
+        assert(strstr(text, "Combo1Pad =\n") || strstr(text, "Combo1Pad =\r\n"));
+        assert(strstr(text, "Combo6Pad =\n") || strstr(text, "Combo6Pad =\r\n"));
+        assert(strstr(text, "Combo1Key =\n") || strstr(text, "Combo1Key =\r\n"));
+        assert(strstr(text, "Combo6Key =\n") || strstr(text, "Combo6Key =\r\n"));
+        assert(strstr(text, "Combo1Pad") && strstr(text, "pad:lpaddle1"));
         free(text);
         Config combos = config_editable();
         combos.touch_floating_left = 1;
@@ -400,13 +415,31 @@ int main(int argc, char **argv) {
         snprintf(combos.touch_combo_name[3], sizeof combos.touch_combo_name[3], "  Bad  ");
         snprintf(combos.touch_combo[4], sizeof combos.touch_combo[4], "A+A");  // (duplicates: one bit)
         snprintf(combos.touch_combo_name[5], sizeof combos.touch_combo_name[5], "   ");  // (blank: "")
+        snprintf(combos.touch_combo_pad[0], sizeof combos.touch_combo_pad[0], "  pad:lpaddle1  ");
+        snprintf(combos.touch_combo_key[0], sizeof combos.touch_combo_key[0], "key:c");
+        snprintf(combos.touch_combo_pad[2], sizeof combos.touch_combo_pad[2], "pad:south");
+        snprintf(combos.touch_combo_key[2], sizeof combos.touch_combo_key[2], "  key:space  ");
         assert(config_save(&combos, error, sizeof error));
         text = read_file(combo_path);
         assert(strstr(text, "FloatingLeftStick = On") && config_live_touch_floating_left());
         assert(strstr(text, "Combo1 = A+X") && strstr(text, "Combo2 = zl + r") && strstr(text, "Combo3 = L+Up"));
         assert(strstr(text, "Combo1Name =   Heal  ") && strstr(text, "Combo3Name = Jump"));
+        assert(strstr(text, "Combo1Pad =   pad:lpaddle1  ") && strstr(text, "Combo1Key = key:c"));
+        assert(strstr(text, "Combo3Pad = pad:south") && strstr(text, "Combo3Key =   key:space  "));
         free(text);
         uint32_t mask;
+        char trig_pad[TOUCH_COMBO_TRIGGER], trig_key[TOUCH_COMBO_TRIGGER];
+        config_live_touch_combo_triggers(0, trig_pad, sizeof trig_pad, trig_key, sizeof trig_key);
+        assert(!strcmp(trig_pad, "pad:lpaddle1") && !strcmp(trig_key, "key:c"));
+        config_live_touch_combo_triggers(2, trig_pad, sizeof trig_pad, trig_key, sizeof trig_key);
+        assert(!strcmp(trig_pad, "pad:south") && !strcmp(trig_key, "key:space"));
+        config_live_touch_combo_triggers(5, trig_pad, sizeof trig_pad, trig_key, sizeof trig_key);
+        assert(!trig_pad[0] && !trig_key[0]);
+        config_live_touch_combo_triggers(-1, trig_pad, sizeof trig_pad, trig_key, sizeof trig_key);
+        assert(!trig_pad[0] && !trig_key[0]);
+        config_live_touch_combo_triggers(TOUCH_COMBOS, trig_pad, sizeof trig_pad, trig_key, sizeof trig_key);
+        assert(!trig_pad[0] && !trig_key[0]);
+        config_live_touch_combo_triggers(0, NULL, 0, NULL, 0);
         char name[TOUCH_COMBO_NAME];
         config_live_touch_combo(0, &mask, name, sizeof name);
         assert(mask == ((1u << BTN_A) | (1u << BTN_X)) && !strcmp(name, "Heal"));
@@ -438,6 +471,11 @@ int main(int argc, char **argv) {
         assert(!strcmp(reloaded.touch_combo[3], "Bad+Button") && !strcmp(reloaded.touch_combo_name[3], "Bad"));
         assert(!strcmp(reloaded.touch_combo[4], "A+A") && !reloaded.touch_combo_name[4][0]);
         assert(!reloaded.touch_combo[5][0] && !reloaded.touch_combo_name[5][0]);
+        assert(!strcmp(reloaded.touch_combo_pad[0], "pad:lpaddle1") && !strcmp(reloaded.touch_combo_key[0], "key:c"));
+        assert(!strcmp(reloaded.touch_combo_pad[2], "pad:south") && !strcmp(reloaded.touch_combo_key[2], "key:space"));
+        assert(!reloaded.touch_combo_pad[1][0] && !reloaded.touch_combo_key[1][0]);
+        config_live_touch_combo_triggers(0, trig_pad, sizeof trig_pad, trig_key, sizeof trig_key);
+        assert(!strcmp(trig_pad, "pad:lpaddle1") && !strcmp(trig_key, "key:c"));
         config_live_touch_combo(0, &mask, name, sizeof name);
         assert(mask == ((1u << BTN_A) | (1u << BTN_X)) && !strcmp(name, "Heal"));
         config_live_touch_combo(3, &mask, name, sizeof name);

@@ -27,6 +27,7 @@ tab, after **Menu Options** (and before **Android**), has:
 | **Opacity (%)** | `[Touch] Opacity`, 30 to 100 (default 100): how opaque the controls are. |
 | **Floating left stick** | `[Touch] FloatingLeftStick` (default `Off`): **On** places the movement stick under your thumb until you lift it. **Off** uses the fixed position from the layout. Applies on **Save**. |
 | **Combined buttons** | Six custom buttons (`Combo 1` … `Combo 6`): each presses several game buttons together (e.g. `A+X`, `ZL+R`, `L+Up`), with an optional display name (`Combo 1 name` … `Combo 6 name`; empty shows the button names). Empty combination: that button is hidden. Stored as `[Touch] Combo1`…`Combo6` and `Combo1Name`…`Combo6Name` in `mhguxx-relink.ini`; saved by **Save**. |
+| **Combined button triggers** | For each combo: a controller input (`Combo 1 controller` … `Combo 6 controller`, e.g. a back paddle or any button/trigger) and a keyboard key (`Combo 1 keyboard` … `Combo 6 keyboard`, e.g. `C`). Hold the trigger to press the same game buttons as the combo; works with Touch controls off. Stored as `[Touch] Combo1Pad`…`Combo6Pad` and `Combo1Key`…`Combo6Key`; saved by **Save**; Set captures, Clear empties. |
 | **Customize layout** | Opens the layout editor over the game (see below). Enabled while Touch controls is on. |
 | **Reset layout** | Deletes `touch.txt` and puts every control back at its default place and size, showing the hidden ones, and the HUD parts back at their native / default places. |
 
@@ -34,6 +35,38 @@ Icon set and look choose one of the 32 folders in `extras/touch-icons`:
 `white-official-01-bronze` … `white-official-08-flat-color-nofire`, `white-hand-drawn-…`, `official-…`,
 `hand-drawn-…`. The white sets are semi-transparent for sitting over the picture; `Official` uses CAPCOM's official
 weapon icons, `HandDrawn` drawn silhouettes. Each set has 112 icons: the pack's 110 plus `lock` / `lock-on` generated in the pack's own style (see **Icon sets** below).
+
+### Combined button triggers (controller / keyboard)
+
+The same six combined buttons can also be pressed from a controller and/or a keyboard, without touching the screen and
+with **Touch controls off** (PC, or Android with a controller). The **Combined button triggers** section of the Touch tab
+(or the `Combo1Pad`…`Combo6Pad` / `Combo1Key`…`Combo6Key` keys in `[Touch]`) has two rows per combo:
+
+| Trigger | Value (example) | Capture |
+| --- | --- | --- |
+| Controller (`Combo1Pad`…`Combo6Pad`) | `pad:lpaddle1` (a back paddle), `pad:south`, `pad:ltrigger`, `pad:misc1`, … | **Set** captures the next controller button or trigger (extra buttons such as paddles are included; sticks' directions are not); **Clear** removes it. |
+| Keyboard (`Combo1Key`…`Combo6Key`) | `key:C`, `key:Space`, `key:F` | **Set** captures the next keyboard key; **Clear** removes it. Mouse buttons, the wheel, reserved keys and the chat/pause/Forge keys are refused. |
+
+- Holding a trigger presses the combo's configured game buttons (the same OR mask as its on-screen button, e.g. `A+B` or
+  `A+X`): press `C` once and the game receives `A+B`; hold a back paddle and the game receives `A+X`. This is a
+  **one trigger → several game buttons** mapping, unlike a Game actions chord (several physical inputs held together for
+  one action; see `docs/GAME-ACTIONS.md`).
+- A trigger input is **claimed**: it does not also press its normal `[Keybinds]` mapping or `[Actions]` game-action
+  binding (a standard controller button is removed from the raw button word for as long as it triggers the combo; extra
+  buttons such as back paddles have no normal game button anyway). Assigning an input to another combo moves it off the
+  earlier combo. Triggers are ignored while the host settings menu, Forge's menu, a text entry or the touch layout
+  editor has the input.
+- The combo output enters the game's button word as **scripted game buttons** (the same path as the on-screen combined
+  buttons): it presses the game's buttons directly (default actions) regardless of `[Actions]` remappings, and works
+  whether Game actions is on or off. A combo with no buttons set (`ComboN` empty) ignores its trigger and claims nothing.
+- Format: `act_parse_input`'s tokens — `pad:<name>` (`south`, `east`, `west`, `north`, `lshoulder`, `rshoulder`,
+  `ltrigger`, `rtrigger`, `lstick`, `rstick`, `dpup`/`dpdown`/`dpleft`/`dpright`, `start`, `back`, `guide`,
+  `lpaddle1`/`rpaddle1`/`lpaddle2`/`rpaddle2`, `touchpad`, `misc1`…`misc6`; set writes `pad:#<n>` for an unnamed button)
+  and `key:<SDL key name>` (`key:C` is what **Set** writes; parsing is case-insensitive). Whitespace around the value is
+  trimmed. Invalid or unknown text is ignored (the row shows `None`, the trigger does nothing); the settings rows only
+  write valid values.
+- The old project's controller-button binding (`ComboNPad`) is now covered by `Combo1Pad`…`Combo6Pad` (with the canonical
+  `pad:` format above; an old-project INI value is not migrated). Per-button template storage remains unported.
 
 ## Controls
 
@@ -54,7 +87,7 @@ Each control is a circle of diameter `size` × the window's height, centred at `
 | `home` | Tap: open the host settings menu (the gear button). | `home` |
 | `capture` | Tap: save a screenshot (`shots/shot_<time>_<n>.png`, as F12 does). | `capture` |
 | `anvil` | Tap: open **Forge's menu** (the plugins' settings, the same menu as the Forge menu key / Insert; the anvil is the smithy icon). | `anvil` |
-| `combo1` … `combo6` | Custom combined buttons: held, each presses the OR of its configured game buttons (`[Touch] Combo1`…`Combo6`). Hidden until a combination is set; labels from `ComboNName`, else the canonical button names (`A+X`). Placed in the editor like any other control. | A themed `stick-base` disc with the label; the icon chooser maps them to `stick-base` |
+| `combo1` … `combo6` | Custom combined buttons: held, each presses the OR of its configured game buttons (`[Touch] Combo1`…`Combo6`). Hidden until a combination is set; labels from `ComboNName`, else the canonical button names (`A+X`). Placed in the editor like any other control. The same mask can also be pressed by a controller input or keyboard key set as its trigger (`ComboNPAD` / `ComboNKey`, below), without Touch controls being on. | A themed `stick-base` disc with the label; the icon chooser maps them to `stick-base` |
 | `right_stick_toggle` | Tap: show/hide the on-screen right stick (`stick_r`); starts hidden. Off releases any finger on the right stick. Icon shows a gold ring when shown and a slash when hidden. | `stick-base` + `stick-knob` |
 | `dpad_toggle` | Tap: show/hide the D-pad (`dpad`); starts hidden. Off releases any finger on the D-pad. | `dpad` on a `stick-base` disc |
 
@@ -388,7 +421,7 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 | `runtime/touch_combo.h`, `runtime/touch_combo.c` | Pure combined-button text: `A+X` / `ZL+R` / `L+Up` → button mask, canonical `+` text, trimmed custom label. |
 | `runtime/touch_icons.h`, `runtime/touch_icons.c` | 32 style names, dynamic icon names per control/hunter state (complete drawn/sheathed, style X/B/Y, weapon, Prowler), SVG loading, NanoSVG rasterization. |
 | `runtime/touch_hud.h`, `runtime/touch_hud.cpp` | The HUD and layout editor drawing, icon texture cache, style re-upload, combined-button labels, visibility toggle icons, Hunter Art flash outline. |
-| `runtime/host_input.c` | Android finger routing (`SDL_EVENT_FINGER_*` → controls, game menus directly (press selects, release confirms, page arrows, Skin Tone slider), item bar, Hunter Arts rows, camera taps or host-menu mouse), merges `touch_input` and combos into the pad state, `HOME`/`CAPTURE`/`ANVIL` taps, Hunter Art input pulses, controller prompts for touch. |
+| `runtime/host_input.c` | Android finger routing (`SDL_EVENT_FINGER_*` → controls, game menus directly (press selects, release confirms, page arrows, Skin Tone slider), item bar, Hunter Arts rows, camera taps or host-menu mouse), merges `touch_input` and combos into the pad state, evaluates `Combo1Pad..6Pad` / `Combo1Key..6Key` triggers (claims the trigger input against Keybinds/Game actions, adds the combo mask as scripted buttons), `HOME`/`CAPTURE`/`ANVIL` taps, Hunter Art input pulses, controller prompts for touch. |
 | `runtime/host_item.c/.h` | Touch gestures on the native hunt item bar: tap → Y pulse, horizontal swipe → `itembar_touch_scroll` (70 ms steps) and L held so the bar opens/turns with its animation, hold → L. No drawn arrows. |
 | `runtime/hud_touch.c/.h` | Thread-safe HUD tracking: MoveHUD flag, per-zone offsets (canvas units) for the item bar, Arts, target camera, map, status and roster, per-frame piece reporting from the renderer, window-pixel rects/rows / editor handles / default handles for all six parts, art row hit + flash; staleness like old `TZ_ITEM` / `TZ_ARTS`. |
 | `runtime/touch_arts.h`, `runtime/touch_arts.c` | Hunter Art tap masks from the game's Hunter Art control-type options (old `weapon_art_buttons`), plus right-stick axis conversion for stick-direction arts. |
@@ -400,8 +433,8 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 | `runtime/nvn/vulkan/hud_layout.h` | The hunt HUD's touch zones (item bar, Arts, target camera, map, status/clock+HP, roster) and the map's upper-right anchor (old `hud_layout.h`, adapted). |
 | `runtime/nvn/vulkan/exec.c`, `device.c` | Places the hunt item group, the three Hunter Arts panels, the target camera icon, the map and the status/roster pieces: classifies each piece's zone, reports pieces and applied offsets (`hud_touch_piece`), moves them for MoveHUD and each zone's saved offset while the touch HUD is active, commits per presented frame (`hud_touch_frame`). |
 | `runtime/overlay.cpp` | Draws the HUD in every overlay frame while the controls are enabled; draws the editor instead of the settings panel while editing; buffers settings-menu touches into taps / drag scroll. |
-| `runtime/settings_panel.cpp/.h` | Touch tab, touch-mode rows/tabs, number `-`/`+` steppers, touch footer (Back/Save), `settings_panel_touch_scroll`. |
-| `runtime/config.c/.h`, `config_store.c` | `[Touch] Enable`, `IconSet`, `Look`, `Opacity`, `FloatingLeftStick`, `Combo1`…`Combo6`, `Combo1Name`…`Combo6Name` and their live getters (thread-safe combo masks/names). |
+| `runtime/settings_panel.cpp/.h` | Touch tab, touch-mode rows/tabs, number `-`/`+` steppers, touch footer (Back/Save), `settings_panel_touch_scroll`; combined-button trigger rows and their capture view. |
+| `runtime/config.c/.h`, `config_store.c` | `[Touch] Enable`, `IconSet`, `Look`, `Opacity`, `FloatingLeftStick`, `Combo1`…`Combo6`, `Combo1Name`…`Combo6Name`, `Combo1Pad`…`Combo6Pad`, `Combo1Key`…`Combo6Key` and their live getters (thread-safe combo masks/names/trigger texts). |
 | `runtime/hle/input_view.c/.h` | Exposes the local hunter's weapon class, hunting style, Prowler state and complete weapon-out state to the icon chooser and auto-run. |
 | `runtime/hle/weapon.c/.h` | The game's complete weapon drawn/sheathed detection: hunter vtable slot 94 (`FN_DRAWN`), `PL_FLAGS` bit 0, `PL_SHEATH_1` / `PL_SHEATH_2` (ported from MHGU-Relink's `runtime/hle/weapon.c`). |
 | `runtime/ui.c` | Turns SDL's touch mouse synthesis off on Android. |
@@ -421,7 +454,7 @@ make test-touch-combo           # runtime/touch_combo.c: A+X / ZL+R / L+Up parsi
 make test-touch-arts            # runtime/touch_arts.c: Hunter Art control-type option -> Npad mask / right-stick axes
 make test-lock                  # runtime/lock_on.c: toggle, follow pause, idle drop, PersistentLockOn, LockOn off
 python3 tests/test_settings_locale.py
-make SDL3=system SHADERC=system ZSTD=system test-settings-panel   # host ImGui panel: Touch tab, steppers, footer, scroll, combos
+make SDL3=system SHADERC=system ZSTD=system test-settings-panel   # host ImGui panel: Touch tab, steppers, footer, scroll, combos and their controller/keyboard triggers
 make SDL3=system SHADERC=system ZSTD=system test-settings
 ```
 
@@ -459,10 +492,11 @@ on a PC does not ship the icon sets (touch controls default off there); from a s
   airborne, Adept's just-evade window, Valor's sheathe stance) is not detected, so those styles show their own X
   icon whenever the weapon is drawn. Sheathed A/X/Y/B/R use the new `a-gather` / `x-draw` / `y-item` / `b` / `r`
   icons whenever the weapon is fully away, including in town.
-- Combined buttons are on-screen only: the old project's controller-button binding (`ComboNPad`) and per-button
-  template storage are not ported; combos live in `[Touch] Combo1..6` / `Combo1Name..6Name` of the global config,
-  and the layout saves their positions with all other controls. Invalid combo text saved directly to the ini is
-  treated as unset (hidden); the settings rows reject it.
+- Combined buttons are defined in `[Touch]` (`Combo1..6`, `Combo1Name..6Name`) and can be pressed both by their on-screen
+  button and by one controller (`Combo1Pad..6Pad`, back paddles included) and/or one keyboard key (`Combo1Key..6Key`).
+  They work with Touch controls off. Per-button template storage and old-project INI migration remain unported; the
+  layout saves the on-screen button positions with all other controls. Invalid combo text saved directly to the ini is
+  treated as unset (hidden); invalid trigger text is ignored; the settings rows reject invalid combo text.
 - The right-stick / D-pad visibility toggles are runtime state: both start hidden on every launch (the old project
   persisted the D-pad setting); the layout editor's hidden flag for `stick_r` / `dpad` is independent and should
   normally stay off.

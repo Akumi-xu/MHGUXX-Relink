@@ -35,6 +35,7 @@ enum {
 #define TOUCH_COMBOS 6
 #define TOUCH_COMBO_TEXT 64  // all 16 button names, including separators
 #define TOUCH_COMBO_NAME 40
+#define TOUCH_COMBO_TRIGGER 40  // "[Touch] ComboNPAD / ComboNKey": act_parse_input text (pad:..., key:...), NUL included
 
 // [Monster HP]: factors on the HP multiplier of Hub-type quests' large monsters
 #define HP_QUESTS_MAX 256
@@ -210,6 +211,10 @@ typedef struct {
     char touch_combo[TOUCH_COMBOS][TOUCH_COMBO_TEXT];       // [Touch] Combo1..6: the game's buttons one on-screen
                                                             // button presses together ("A+X", runtime/touch_combo.c); "" none
     char touch_combo_name[TOUCH_COMBOS][TOUCH_COMBO_NAME];  // [Touch] Combo1Name..6Name: its label; "" the button names
+    char touch_combo_pad[TOUCH_COMBOS][TOUCH_COMBO_TRIGGER]; // [Touch] Combo1Pad..6Pad: the controller input that
+                                                            // presses the combo (pad:left_paddle1, pad:south); "" none
+    char touch_combo_key[TOUCH_COMBOS][TOUCH_COMBO_TRIGGER]; // [Touch] Combo1Key..6Key: the keyboard key that presses
+                                                            // the combo (key:c, key:space); "" none
 } Config;
 // The dual-screen bottom screen: in every build with the Vulkan renderer. The second display is Android's (a
 // Presentation: android/java/.../DualScreen.java, second_display_android.c), or on PC another monitor (an SDL window:
@@ -404,6 +409,8 @@ int config_live_touch_floating_left(void);  // [Touch] FloatingLeftStick
 // [Touch] Combo1..6 (any thread): the parsed BTN_* mask and the trimmed custom display name ("" none). i outside 0..5,
 // an empty or invalid combination: mask 0 and name "".
 void config_live_touch_combo(int i, uint32_t *mask, char *name, size_t name_size);
+// [Touch] Combo1Pad..6Pad / Combo1Key..6Key (any thread): the trimmed trigger texts ("" none). out buffers may be NULL/0.
+void config_live_touch_combo_triggers(int i, char *pad, size_t pad_size, char *key, size_t key_size);
 void config_live_ldn(char *server, size_t server_size, char *key, size_t key_size);  // [Multiplayer] Server, Key
 bool config_restart_required(const Config *draft); // Raw cold fields vs this process's startup INI values.
 float config_audio_gain(void);  // atomic, safe on audio threads; 0 while muted in the background

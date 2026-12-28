@@ -723,6 +723,11 @@
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
 
+## 触摸组合按键的手柄/键盘触发键（run212，2026-12-28）
+
+- Touch 页 `Combo 1..6` 新增控制器触发键（`ComboNPAD`，含背键/额外按键）和键盘触发键（`ComboNKey`）：一个输入按出多个游戏按键（`C`→`A+B`、背键→`A+X`），Touch 关闭也有效；触发输入被 claim，不再触发原 `[Keybinds]`/`[Actions]` 绑定；菜单/文本输入/布局编辑期间忽略；掩码经 `script_b` 注入（与屏幕组合按键同路径），Game actions 开关都有效。配置 `[Touch] ComboNPad/ComboNKey` + 7 语言文案；无新导出/ABI（57）。
+- 验证：`make -j12`；`test-settings`；`test-settings-panel`（键盘 C/左背键捕获 + Clear + 保存 + 回归）；`test-settings-locale`；`test-actions`/`test-touch`/`test-touch-combo`/`test-host-item`；实机 town `keyev c`：`C`→`Plus` 打开游戏暂停菜单、`C=Plus` keybind + `Minus` combo 只按出 Minus（claim）；`make ci` 见 README。未验证：实体手柄/背键实机、Android/Windows 真机、译文母语审校。证据 `docs/evidence/p2/run212-combo-triggers.txt`。
+
 ## Game actions 手柄/键盘映射组合键录入（run211，2026-12-28）
 
 - `F1 → 控制 → 游戏按键动作` 的 Controller / Keyboard scheme 在 Set / Add another 支持组合键（最多 3 个输入）：同时按住、全部松开提交；Esc 取消、Controller 8 秒无输入取消、第 4 个输入提示上限；Simple 行 claim chord 每个输入并标记输入相交 clash；Advanced 保留 ini `a+b`。

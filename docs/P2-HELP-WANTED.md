@@ -42,6 +42,12 @@
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
 
+## 触摸组合按键的手柄/键盘触发键（run212，2026-12-28）
+
+- Touch 页「Combined buttons」下新增「Combined button triggers」：每个 Combo 1..6 可设控制器触发（`ComboNPad`，含背键/额外按键）和键盘触发（`ComboNKey`）；按住触发即按出组合的多个游戏按键（如 `C`→`A+B`、背键→`A+X`），不开启触控也有效；触发输入被 claim，不再触发原 `[Keybinds]`/`[Actions]` 绑定（标准手柄按钮从原始按键字清掉）；菜单/文本输入/布局编辑期间忽略。配置 `[Touch] ComboNPad/ComboNKey`（`pad:...`/`key:...`，7 语言文案）。与上一轮 Game actions 的「多个物理输入同时 hold → 一个动作」chord 互补，两者并存。
+- 实现：`runtime/host_input.c`（`combo_refresh` 读实时组合/触发、claim 表、`act_phys_raw`/`pad_press_held` 拆分、`combo_unclaim_pad`、掩码注入 `b`/`script_b`）、`runtime/settings_panel.cpp`（触发键行/Set/Clear/None/捕获页/标题）、`runtime/config.c/.h` + `config_store.c`（字段/模板/help/live getter）、7 语言 locale、README/TOUCH-CONTROLS/GAME-ACTIONS。
+- 验证：`make -j12`；`test-settings`；`test-settings-panel`（Combo1=`A+X`，键盘 `C`→`key:C`、背键→`pad:lpaddle1`、Clear、保存；既有回归）；`test-settings-locale`；`test-actions`/`test-touch`/`test-touch-combo`/`test-host-item`；实机 Linux town `keyev c`：`C`→`Plus` 打开游戏暂停菜单、`Combo1=Minus`+`[Keybinds] Plus=C` 按 C 只按出 Minus（不是 Plus+Minus 设置菜单）验证 claim；`make ci` 见 README。未验证：实体手柄/背键实机、Android/Windows 真机、译文母语审校。证据 `docs/evidence/p2/run212-combo-triggers.txt` 及截图/日志。
+
 ## Game actions 组合键录入（run211，2026-12-28）
 
 - `F1 → 控制 → 游戏按键动作` 的手柄 / 键盘 scheme 支持在 Set / Add another 里录入组合键（最多 3 个输入）：同时按住输入，全部松开提交；按住期间等待；Esc 取消（Controller 另外 8 秒无输入取消）；第 4 个输入提示上限；Add another 同样可用；Simple 行对 chord 每个输入 claim 其他行的单输入/默认并标记输入相交 clash；Advanced 保留 ini `a+b` 兼容。
