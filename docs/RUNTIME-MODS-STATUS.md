@@ -723,6 +723,12 @@
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
 
+## Game actions 手柄/键盘映射组合键录入（run211，2026-12-28）
+
+- `F1 → 控制 → 游戏按键动作` 的 Controller / Keyboard scheme 在 Set / Add another 支持组合键（最多 3 个输入）：同时按住、全部松开提交；Esc 取消、Controller 8 秒无输入取消、第 4 个输入提示上限；Simple 行 claim chord 每个输入并标记输入相交 clash；Advanced 保留 ini `a+b`。
+- 改动：`runtime/host_input.c`（pad 捕获同帧多键排队）、`runtime/settings_panel.cpp`（chord 队列/`action_take_chord`/松开提交/标题）、`runtime/actions.c`（Simple clash 任一输入相交）、7 语言 locale、README/GAME-ACTIONS 文档；无新导出/ABI（57）。
+- 验证：`make -j12`；`make test-actions`、`make test-settings-panel`（Controller/Keyboard/Simple 三路径 + 单输入回归）、`make test-settings-locale`；`make ci` **1577** 双后端 + docs 92/0。未验证：真实实体手柄/键盘手动捕获、Android/Windows 真机、译文母语审校。证据 `evidence/p2/run211-action-chords.txt`。
+
 ## PR #58 合入（run210，2026-12-28）
 
 - **#58（Akumi-xu，merge `a149ffcb`）**：贴图场景特效可选中心深度采样 `RM_SCENE_CENTER_DEPTH_V1`（128）；center/soft/rim 共享 sampled pass，未 opt-in/MSAA/不支持视图保持硬件深度；图集上传改 staging ring、prewarm 预编译 sprite 管线；零 alpha/零覆盖 discard、非加色写目标 alpha；无结构/ABI/导出变化（导出仍 57）。

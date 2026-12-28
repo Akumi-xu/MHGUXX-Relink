@@ -1130,9 +1130,13 @@ void act_row_set(ActProfile *p, int dev, int row, const ActBinding *b) {
 }
 
 static bool shares_input(const ActBinding *a, const ActBinding *b) {
+    // Simple keeps rows apart: any physical input used by both alternatives shares, including part of a chord
+    // (pressing the union would fire both rows). Chords themselves are compared as a set elsewhere.
     for (int x = 0; x < a->n; x++)
         for (int y = 0; y < b->n; y++)
-            if (a->alt[x].n == 1 && b->alt[y].n == 1 && a->alt[x].code[0] == b->alt[y].code[0]) return true;
+            for (int i = 0; i < a->alt[x].n; i++)
+                for (int k = 0; k < b->alt[y].n; k++)
+                    if (a->alt[x].code[i] == b->alt[y].code[k]) return true;
     return false;
 }
 // Rows a and b are read in a common context, and Simple should keep them apart

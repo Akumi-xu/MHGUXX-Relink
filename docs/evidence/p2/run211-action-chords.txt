@@ -1,0 +1,26 @@
+run211：Game actions 手柄/键盘映射支持组合键录入（2026-12-28）
+
+== 功能 ==
+- `F1 → 控制 → 游戏按键动作`（Controller / Keyboard 两个 scheme）的 Set / Add another 现在可在设置界面录入**组合键**（最多 `ACT_CHORD` = 3 个输入）：
+  - 同时按住 1–3 个该 scheme 的输入（手柄按钮/扳机/摇杆按下；键盘键/鼠标键/滚轮；不支持摇杆方向，沿用拒绝原因），全部松开后提交为一条 `AltChord`（单输入即普通按键）。
+  - 按住期间不提交；`host_input_held` 判定当前仍按住的输入；先按的键/按钮保持按住再按其它即可累积；全部松开即设置。
+  - Esc 取消（键盘与手柄 scheme 均捕获 Esc）；Controller scheme 无输入 8 秒自动取消（沿用，新增输入会重置计时）。新增第 4 个输入时提示 `A combination can have up to three inputs.` 并忽略。
+  - Add another 同样支持 chord；重复的相同 chord 集合按已有规则忽略；已有 3 个 alternative 时不追加。
+  - Advanced / Simple 均支持；Simple 行（capture_row）给 chord 时，对 chord 的每个输入调用 `act_row_claim`：从其他 row 的单输入 alternative 中移除并（有默认按钮时）标记默认 row 不设置，`Taken from:` 提示合并；`shares_input`/`act_rows_clash` 改为**任一输入相交**即 clash（两个部分重叠 chord 也显示 `also:`），Simple 保持行互不重叠。
+  - 旧 `[Actions*]` ini 中的 `a+b` chord 继续正常加载/显示/保存（原本仅 ini 可写；现在 UI 也可录入）。
+- 标题提示改为按住组合键再松开；新增 3 条 UI 文案（Controller title / Keyboard title / A combination...），补齐 7 种菜单语言（zh/ko/es/de/fr/ja/ru），字体覆盖检查通过。
+- 代码：
+  - `runtime/host_input.c`：`pad_capture_poll` 改为把同帧多个新按下的手柄按钮排队逐个返回；`host_input_update` 循环消费（此前每帧只返回第一个，无法组合手柄键）。
+  - `runtime/settings_panel.cpp`：新增 chord 捕获队列（SDL_SpinLock，回调线程 push / UI 线程 drain）、`capture_chord` 原子标记、`capture_chord_reset/push/drain`；`settings_panel_key/mouse/pad/wheel`、`bv_click` 在 action capture 时入队（单键/聊天/暂停/Forge 捕获保持原 `captured_key` 路径）；`action_take` 重构为 `action_take_chord(codes,n)` + 单输入包装；`action_capture_rows` 改为 drain → 校验/去重/上限 → 按住检测 → 松开提交/取消；标题更新；`action_capture` 重置队列。
+  - `runtime/actions.c`：`shares_input` 改为任一物理输入相交（Simple clash）。
+  - 无新导出/ABI/结构变化；`runtime_mod` API 不变；`[Actions]` ini 语法不变。
+- 文档/翻译：`docs/GAME-ACTIONS.md`（UI chords、Simple claim/clash、限制更新）、`README.md`/`README.en.md`/`README.zh-CN.md`/`README.fr.md` 操作说明、7 语言 locale。
+
+== 验证 ==
+- `make -j12` OK。
+- `make test-actions` 通过（新增 5 项 chord clash/claim CHECK；0 failures）。
+- `make test-settings-panel` 通过：真实 ImGui 帧循环下 3 条捕获路径——Controller Advanced（East+West 按住→松开成 chord；按住时不提交）、Keyboard Advanced（Q+E）、Keyboard Simple（`act.row.MenuConfirm` Q+E，并验证 `MenuCancel` 的 Q/E 被 claim 清空）；保存/读回 ini 核对；单输入原有用例保持通过。
+- `make test-settings-locale` 通过（2+6 tests；新文案 7 语言齐全、CJK/西里尔/日文字体覆盖通过）。
+- `make ci`：`ci_rc=0`；`test-runtime-mod` 1577 双后端；docs 92/0；audio 57；hit-settle 7；rmod_check 22；settings-locale 6；mod-shaders；touch-buttons；native-abi；layering（均未受本次影响）。
+- 未验证：真实游戏窗口里用实体手柄/键盘手动操作 chord 捕获（本次以真实 ImGui 帧循环 + 受控 `host_input_held`/回调驱动验证；`pad_capture_poll` 多键路径仅编译+逻辑检查）；Android/Windows 真机；7 语言译文母语审校；鼠标/滚轮参与的 chord 实机操作体验。
+- 实机 F1 冒烟（Linux，town，现有存档，空 mods；`MHGU_CONTROL` `keyev F1`）：`[overlay] forge closed, settings open`，截图 `run211-f1-smoke.png`（设置菜单正常显示；`[actions] on (menus on, pointer off)`/`translators hooked`、`Runtime Mods: 0/0`）；未在实机窗口内手动完成 chord 捕获（需实体手柄/键盘交互；由 `test-settings-panel` 真实 ImGui 帧循环 + 受控 held/回调覆盖）。

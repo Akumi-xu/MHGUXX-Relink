@@ -42,6 +42,12 @@
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
 
+## Game actions 组合键录入（run211，2026-12-28）
+
+- `F1 → 控制 → 游戏按键动作` 的手柄 / 键盘 scheme 支持在 Set / Add another 里录入组合键（最多 3 个输入）：同时按住输入，全部松开提交；按住期间等待；Esc 取消（Controller 另外 8 秒无输入取消）；第 4 个输入提示上限；Add another 同样可用；Simple 行对 chord 每个输入 claim 其他行的单输入/默认并标记输入相交 clash；Advanced 保留 ini `a+b` 兼容。
+- 实现：`runtime/host_input.c` 的 pad 捕获同帧多键排队；`runtime/settings_panel.cpp` chord 队列、`action_take_chord`、松开提交流程、标题/提示；`runtime/actions.c` Simple clash 任一输入相交；7 语言文案；无新导出/ABI（导出仍 57）。
+- 验证：`make test-actions`（新增 clash/claim 检查）、`make test-settings-panel`（Controller/Keyboard/Simple 三路径 + 单输入回归）、`make test-settings-locale`、`make ci` **1577** 双后端、docs 92/0；证据 `evidence/p2/run211-action-chords.txt`。未验证：真实手柄/键盘手动实机捕获、Android/Windows 真机、译文母语审校；`pad_capture_poll` 多键路径未做实体手柄测试。
+
 ## PR #58 合入（run210，2026-12-28）
 
 - **#58（Akumi-xu）**：贴图场景特效可选**中心深度采样** `RM_SCENE_CENTER_DEPTH_V1`（128；plain/indexed/depth-fade 贴图批次；普通贴图 opaque center depth LESS_OR_EQUAL，带淡出用连续中心覆盖；不做邻域 gather；与 SOFT_EDGE/RADIAL/RIM 互斥；旧宿主可拒绝并只清该位重试）；center/soft/rim 共享 sampled pass，未 opt-in/MSAA/不支持视图仍整队硬件深度；图集上传改 transfer staging ring；prewarm 可后台预编译 sprite 管线；shader 丢弃精确零 alpha/零覆盖，非加色写目标 alpha。无结构/ABI/导出变化（导出仍 57）。
