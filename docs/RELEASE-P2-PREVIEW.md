@@ -1,7 +1,7 @@
 # MHGUXX-Relink 0.30.0-preview — Runtime Mods P2 预览版（第六版）
 
 > 发布日期：2026-12-28 · Tag：`0.30.0-preview` · 性质：**预览版（pre-release）**。
-> 上一版：`0.29.0-preview`（第五版，仍可下载；虚拟按键/触摸通用化）。更早：`0.27.0-preview`、`0.26.0-preview`、`0.25.0-preview`；`0.28.0-preview`（第四版）已撤回、release 与 tag 已删除。
+> 历史预览版：`0.29.0-preview`、`0.27.0-preview`、`0.26.0-preview`、`0.25.0-preview` 的 release 与 tag 已于 **run209** 清理，不再提供（清理前名单见 `evidence/p2/run209-removed-tags.txt`）；`0.28.0-preview`（第四版）更早已撤回/删除。**当前仅保留本版 `0.30.0-preview` 一个 release/tag。**
 > 本预览版通过 GitHub Releases 发布（源码 tag + Linux / Windows / Android 产物），无需网盘；**没有内置游戏文件**。
 > 未完成项与招募见 [P2-HELP-WANTED.md](P2-HELP-WANTED.md)；API 规范 [RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；状态/证据 [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md)；通用 API 审查/清理记录 [PR-AUDIT-GENERAL-API.md](PR-AUDIT-GENERAL-API.md)。
 > ABI：Host ABI v17 冻结（992 B）+ **56 项独立导出**（0.29 为 52；本轮新增 `rm_native_hit_detail_v1`、`rm_native_monster_world_v1`、`rm_native_monster_combat_v1`、`rm_native_monster_pose_v1`；#48 曾加的两个 magnet-spike 专用导出已在 run205 随清理移除）。
@@ -27,7 +27,7 @@
 - **磁斩锤专用 API**：`game.magnet_spike`、`rm.magnet_spike_v1`/`command_v1`、WASM 同名、native 两个导出在 0.29 中本来不存在（#48 在 0.29 后引入、又在 0.30 前移除）；仅 0.29 之后 master 快照使用过。
 - **AcceptModdedDamage**：新增、默认 Off；F1 可见（Misc → Hub），INI/环境变量保留；`AutokickCheaters` 仍独立。
 - **Forge**：上限提高，无需配置变更；旧的 Forge 插件/Forge 菜单/窄桥行为不变。
-- 更早的 0.29 说明（虚拟按键/触摸通用化、PR #37–#46、画幅自适应、shader/render 等）仍在 `docs/release` 历史与 GitHub 0.29.0-preview release 中；4:3 模组 `aspect-43` 仍按用户要求不随仓库/发布包。
+- 更早的 0.29 说明（虚拟按键/触摸通用化、PR #37–#46、画幅自适应、shader/render 等）仅在本仓库历史文档/git 历史中留档（0.29 release/tag 已清理）；4:3 模组 `aspect-43` 仍按用户要求不随仓库/发布包。
 
 ## 验证与基线
 

@@ -10,7 +10,7 @@
 
 [三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。
 
-## 当前状态快照（2026-12-28，run208 后；PR #56/#57 已合入；0.30.0-preview 已发布但早于 #56/#57；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
+## 当前状态快照（2026-12-28，run209 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**92 文件 0 断链**）+ SDK/rmod_check（22 tests）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**1564 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1311/0**（正常 1564/0）；
@@ -723,6 +723,12 @@
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
 
+## 历史发行版本/标签清理（run209，2026-12-28）
+
+- 按用户要求清理堆积的发行版本：删除 4 个旧 preview release（`0.25.0-preview`、`0.26.0-preview`、`0.27.0-preview`、`0.29.0-preview`）及其 tag/资产；删除其余 **95** 个远端旧 tag（上游 `0.9`–`0.23.2` 等），合计删远端 tag **99** 个；删除本地旧 tag **105** 个。
+- 清理后：`git ls-remote --tags origin` 仅 `0.30.0-preview`（annotated tag → `ee1682c0`）；`gh release list` 仅 `0.30.0-preview`（pre-release，第六版）；`git ls-remote --heads origin` 仅 `master`。备份名单见 `evidence/p2/run209-removed-tags.txt`；旧版本记录仅历史留档、不再提供下载。
+- 后续约定：发布新预览版时顺手清理旧 preview release/tag，只保留当前最新一个发行版；`git describe` 之后按 `0.30.0-preview` + 距离计算。
+
 ## PR #56/#57 合入（run208，2026-12-28）
 
 - **#56（Akumi-xu，merge `48c3e100`）**：Android Vulkan 帧时间/场景 FX 预编译/有序退出；4 文件 +131/−37；无 mod ABI/桌面调度变化；作者 Retroid Pocket 5 实测首分钟 44.37→59.69 FPS、显示 P99 33.47→16.92 ms；本机 Android 交叉编译通过（`android_rc=0`）。
@@ -732,7 +738,7 @@
 
 ## 0.30.0-preview 第六预览版发布（run207，2026-12-28）
 
-- **范围**：0.29.0-preview 之后 master 全部：PR #47–#55、run204 Forge 上限 1024/1022、run205 #41/#48 清理、run206 #54/#55（**发布后 master 又合入 PR #56/#57，下一次预览版需重建**）；导出 52→**56**；ABI 17/992 B 不变；`ports`/内置 port/转换器/磁斩锤专用 API 移除（0.29→0.30 不兼容项见 `RELEASE-P2-PREVIEW.md`）。
+- **范围**：0.29.0-preview 之后 master 全部：PR #47–#55、run204 Forge 上限 1024/1022、run205 #41/#48 清理、run206 #54/#55（**发布后 master 又合入 PR #56/#57，下一次预览版需重建；旧 preview 0.25–0.29 的 release/tag 已于 run209 清理**）；导出 52→**56**；ABI 17/992 B 不变；`ports`/内置 port/转换器/磁斩锤专用 API 移除（0.29→0.30 不兼容项见 `RELEASE-P2-PREVIEW.md`）。
 - **资产**（`dist/`；见 `RELEASE-P2-PREVIEW.md` 与 `evidence/p2/run207-*`）：
   - `Linux-MHGUXX-Relink.0.30.0-preview.tar.gz`：65,956,279 B；sha256 `074ac26f2a2b7aa961ec078183e50470d53177a558d5796e5788e8e3a1945407`；`tar -tzf` 通过；解包实机 town 冒烟（`MHGUXX-Relink 0.30.0-preview`、`Runtime Mods: 0 loaded, 0 failed`、`run207-linux-smoke.png`）。
   - `Windows-MHGUXX-Relink.0.30.0-preview.zip`：66,814,521 B；sha256 `c67faf5b7731c3a2fa1319a8c6e2e66538e4d79817122d4228a3ea6cc7c7938a`；CI `52247620286` success（tag `0.30.0-preview`，commit `3732fa1b`）+ 本地交叉 `mhgugame.dll`（98 MB；gamelib.id `a40a39ccca237293`；PE 导入 `mhguxx-relink.exe`、导出 `mhgugame_tables`/`mhgugame_cpu_needs`）；`unzip -t` 通过；未实机。
@@ -776,7 +782,7 @@
 ## 0.28.0-preview 撤回；0.29.0-preview 第五预览版发布（2026-12-28）
 
 - **0.28.0-preview**：曾发布后按“虚拟按键 API 需更通用”撤回——GitHub release 与 tag `0.28.0-preview` 已删除，不再提供资产。
-- **0.29.0-preview**（上一版预览版，tag 指向发布说明/资产提交；代码=`edc9bfd1` + 发布文档提交）：内容 = 0.28 的 PR #37–#46 / run185–199 + **run201 虚拟按键/触摸通用化 + 原始触摸流**（导出 52；基线 1474/1474·1283）。**0.29 之后 master 已合入 #47/#48/#49（run203，导出 57，基线 1559/1559·1299）；下一次预览版待重新构建。**
+- **0.29.0-preview**（上一版预览版；release/tag 已于 run209 清理，仅历史留档；代码=`edc9bfd1` + 发布文档提交）：内容 = 0.28 的 PR #37–#46 / run185–199 + **run201 虚拟按键/触摸通用化 + 原始触摸流**（导出 52；基线 1474/1474·1283）。**0.29 之后 master 已合入 #47/#48/#49（run203，导出 57，基线 1559/1559·1299）；下一次预览版待重新构建。**
 - 资产（见 `RELEASE-P2-PREVIEW.md`）：
   - `Linux-MHGUXX-Relink.0.29.0-preview.tar.gz`：66,055,815 B；sha256 `d24d9d694464164c9a0cffa302cd6a1bd3faa7cecff0d09660217fe31516f160`；`tar -tzf` 通过。
   - `Android-MHGUXX-Relink.0.29.0-preview-arm64.apk`：169,180,101 B；sha256 `85525d9c57eab890595b89d03fb7a8255f5216dc54dd466687b4d83d86b050b5`；`package io.github.morerokk.mhguxxrelink.preview`、`versionName 0.29.0-preview`、`versionCode 1467`、`arm64-v8a`、debug 签名；`aapt2`/`apksigner` 通过；未真机。

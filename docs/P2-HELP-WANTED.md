@@ -1,6 +1,6 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
-> 对应预览版：`0.30.0-preview`（2026-12-28，第六版；上一版 0.29.0-preview；0.28.0-preview 已撤回；更早 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
+> 对应预览版：`0.30.0-preview`（2026-12-28，第六版；**当前唯一保留的 release/tag**；旧 preview 0.25–0.29 已于 run209 清理，0.28 已撤回）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前 master 已合入 PR #56/#57（run208），下一次预览版需重建；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
 > 当前 master 基线（run208 后；0.30.0-preview 已发布但早于 #56/#57、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理；PR #56/#57 已合入）：`make ci` **1564 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **371/371/383/0** hooks；`make leak-runtime-mod` **1311/0**（正常 **1564/0**）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.29 的 52 + #48/#49 的 hit_detail/monster_world/monster_combat + #54 的 monster_pose + #57 的 register_style_module_v1；#48 的 magnet_spike×2 已在 run205 移除）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
@@ -92,7 +92,7 @@
   - Native 虚拟按键 `rm_native_touch_button_v2`（40B abi=2；spec 56B；state 40B；0.28 的 v1 移除）；导出 50→**52**。
 - **验证**：`test_touch_buttons.c`（轨迹/沿/多指/鼠标/隐身/仅展示/原始流 64 环）+ `make test-touch-buttons` 纳入 CI；无头 **1474**（+3；`touch-button-test` 隐身轮盘按钮 + `touch-stream-test` + native/WASM fixture + ABI）；`make ci` 1474、leak **1474/0** 正常 / **1283/0** skip-WASM、gu、`test-settings-panel` 通过；导出 52。真实游戏 run201（Linux town，本地轮盘探针不提交）：隐身触控区 `visible=false,hit=true,size=0.8` + HUD 自绘轮盘；鼠标按下→`OPEN raw_points=1 raw_events=1`→右上 `dx=0.12 sector=right`→上 `dy=-0.13 sector=up`→F12 截图（`run201-wheel.png`，无宿主按钮、扇区高亮）→松开 `CLOSE sector=up`；证据 `evidence/p2/run201-*`。
 - **未验证/边界**：Android/OHOS 真机多指/触屏（本机无头 finger 捕获 + 桌面鼠标实机）；WASM/native 实机；与内置触控/菜单手势重叠；64 事件溢出丢最旧；按钮坐标按窗口比例不随 4:3 黑边对齐；`touch_events` 需每帧读（否则丢最旧）。
-- **下一步**：已在 0.30.0-preview 包含（#47/#48/#49 通用部分 + #50/#52–#55 + Forge 1024 + #41/#48 清理）；0.29.0-preview 是合并前历史版。
+- **下一步**：已在 0.30.0-preview 包含（#47/#48/#49 通用部分 + #50/#52–#55 + Forge 1024 + #41/#48 清理）；0.29.0-preview 是合并前历史版（release/tag 已于 run209 清理）。
 
 ## 虚拟按键 API（run199，2026-12-28）
 
@@ -109,7 +109,7 @@
 - **4:3 模组 `aspect-43`**：**按用户要求不提交到仓库/发布包**，单独交付到用户下载目录（`~/Downloads/aspect-43/`、`aspect-43.zip`；供转交他人）；仓库只含宿主能力、测试、文档与证据。
 - **验证**：无头 `test-runtime-mod` **1454**（+4；`test_startup_aspect`）；`test-settings-panel`（F1 Display 行）与 `test-settings-locale` 通过；`make ci` 1454 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1454/0** 正常 / **1263/0** skip-WASM；gu-content 376/376/381/0；导出 50。Linux 实机 run198：4:3 模组/配置/窗口（960x720 居中 1.332；quest 内容框 1.335 HUD 完整；1024x768 铺满）；**Auto 奇怪比例**：5:4 → shape 1.250、1:1 → shape 1.000（HUD 可用）、16:10 → shape 1.600；截图/日志 `evidence/p2/run198-*`。
 - **未验证**：Windows/Android/OHOS 真机；触控布局在 5:4/1:1/4:3 下的位置；装备/商店/过场/FMV；FSR/HDR+窄比例；F1 预设的实机鼠标/手柄点击（headless `test-settings-panel` 通过）。
-- **后续**：虚拟按键 API（移动端触屏）已完成 run201；0.28 撤回，0.29.0-preview 重新发布；0.30.0-preview 已包含 #47–#55、Forge 1024 与 #41/#48 清理（run207）。
+- **后续**：虚拟按键 API（移动端触屏）已完成 run201；0.28 撤回，0.29.0-preview 重新发布（旧 preview 已于 run209 清理）；0.30.0-preview 已包含 #47–#55、Forge 1024 与 #41/#48 清理（run207），当前唯一保留的 release/tag。
 
 ## PR #46 合入：native scene 逐片元边缘光（run197，2026-12-28）
 
