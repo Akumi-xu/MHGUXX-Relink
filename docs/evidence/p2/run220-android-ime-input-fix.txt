@@ -5,12 +5,12 @@ run220：Android IME/手柄输入修复 + OSX-KVM 部署 + Mac 版评估（2026-
 2) 安卓：设置启动器点击“重置游戏动作”后实体手柄右摇杆无法使用；开启触屏模式后右摇杆恢复、关闭又失效；重装无效。不确定是否全平台。
 
 == 定位（rstick-bug 子代理 + 复核）==
-A. 集会所输入失效（高置信）：游戏内联键盘（swkbd，联机 Hub 的聊天/文本输入）打开 → textinput_begin → Android SDL 弹出系统 IME。用户用 Back/下滑/点空白收起 IME 时 SDL 发 SDL_EVENT_SCREEN_KEYBOARD_HIDDEN；此前只有 overlay.cpp 的宿主设置菜单消费它，游戏文本输入无人取消 → textinput_active() 永远为 true、swkbd 停在 ik_state=3（无宿主 UI 可见）。host_input_update 中 typing=true → act_update(..., suppress=true) → act_sample 输出全 0；input_view 的 act_view 把 gameplay/menu/town 引擎字里所有 action-managed 按钮位清零。原始字读取（标题 ZL+ZR、选项 L+R、R3/地图）绕过 act_view，所以地图可用而其余按钮/移动失效；游戏内联键盘状态本身忽略摇杆。退出联机/重连不清理宿主文本状态，只能重启。
+A. 集会所输入失效（高置信）：游戏内联键盘（swkbd，联机 Hub 的聊天/文本输入）打开 → textinput_begin → Android SDL 弹出系统 IME。用户用 Back/下滑/点空白收起 IME 时 SDL 发 SDL_EVENT_SCREEN_KEYBOARD_HIDDEN；此前只有 overlay.cpp 的宿主设置菜单消费它，游戏文本输入无人取消 → textinput_active() 永远为 true、swkbd 停在 ik_state=3（无宿主 UI 可见）。host_input_update 中 typing=true → act_update(..., suppress=true) → act_sample 输出全 0；input_view 的 act_view 把 gameplay/menu/town 引擎字里所有 action-managed 按钮位清零。原始字读取（标题 ZL+ZR、选项 L+R、R3 等绕过 act_view 的读取）仍可能响应，所以地图等少量原始读取可用而其余 managed 按钮/移动失效；游戏内联键盘状态本身忽略摇杆。退出联机/重连不清理宿主文本状态，只能重启。
 B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径——act.reset 只 memset p.dev/设 layout；act_save 只替换 [Actions*]；act_view 只改按钮位 0xFFFF，不碰 lx/ly/rx/ry；Linux 用 reset 等价配置（[Actions] Enable=1/ManageMenus=1/Scheme=Controller/Layout=Advanced）实测：camstat 偏航变化、暂停菜单右摇杆可移动选择；触屏开/关也不影响物理轴。最匹配的 Android 机制：bundled SDL 3.4.18 的 SDLDummyEdit 只有 setOnKeyListener——IME 文本编辑器取得焦点时，Android 把摇杆轴 MotionEvent 交给焦点 view 而非 SDLSurface，轴全部丢失、按钮经 onKey 仍可用；IME 收起时若未走 SDL_StopTextInput，DummyEdit 可能保留焦点，需切后台/重启恢复。成熟 Relink fork（.work/old-relink）正好带 `setOnGenericMotionListener(SDLActivity.getMotionListener());` 与“编辑文本后方向输入丢失，需切后台恢复”的 CHANGELOG。Reset 点击 ↔ 触屏开关 A/B 在 Linux 未复现，可能为焦点/IME 时序或触摸右摇杆/拖拽混淆；设备上可通过“切后台恢复/按 Enter 而非 Back 收起键盘是否恢复右摇杆”确认；若仍复现，看新日志 [input] text entry / screen keyboard hidden。
 
 == 修复 ==
 - runtime/host_input.c（仅 Android）：
-  * SCREEN_KEYBOARD_HIDDEN 且 textinput_active() 时记录 textinput_hidden_ns；host_input_update 中 150ms 宽限后若仍 active → textinput_key(TI_CANCEL) + 日志；若游戏已 end（Enter/确认）则清除不取消（避免 TI_CANCEL 覆盖 TI_ENTER）。
+  * SCREEN_KEYBOARD_HIDDEN 且 textinput_active() 时记录 textinput_hidden_ns；host_input_update 中 150ms 宽限后若仍 active → textinput_key(TI_CANCEL) + 日志；若游戏已 end（Enter/确认）则清除不取消（避免 TI_CANCEL 覆盖 TI_ENTER）。HIDDEN 时间戳在 overlay_event 之前记录（设置菜单打开且游戏文本输入仍在时 overlay 会消费事件，仍能启动取消）；API29 无 SCREEN_KEYBOARD_HIDDEN，见文档 caveat。
   * 文本输入打开/关闭日志 `[input] text entry open (Plus confirms, B cancels)` / `closed`，便于后续诊断。
 - android/sdl_java_patch.py（新增）：从 SDL 源码目录复制到 obj-android/apk/sdl-java 并做 3 处断言式替换（不改 tarball 解压目录；锚点缺失即构建失败）：
   1) SDLDummyEdit 构造：setOnGenericMotionListener(SDLActivity.getMotionListener())；

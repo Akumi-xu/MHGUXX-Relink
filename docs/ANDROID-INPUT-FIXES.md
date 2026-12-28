@@ -21,10 +21,10 @@ restarting the game helps. Happens 2–3 times a day with no fixed trigger.
 3. In `host_input_update`, `typing = textinput_active()`; `act_update(..., suppress = typing && !chat_active())`
    made `act_sample` return an all-zero action set. `input_view.c`'s `act_view()` then cleared every
    action-managed button bit in the gameplay/menu/town words (`(ew & ~managed) | 0`).
-4. Raw-word readers bypass `act_view` (documented in `docs/GAME-ACTIONS.md`: title ZL+ZR, options L+R, R3 = the
-   map's R3), so a raw map button could still work while every managed button and stick-driven action was dead.
-   The game's inline-keyboard state ignores sticks. Leaving online/reconnecting does not touch the host text
-   state; only a restart clears it.
+4. Raw-word readers bypass `act_view` (documented in `docs/GAME-ACTIONS.md`: title ZL+ZR, options L+R, R3), so a
+   button read outside the action view could still work while every managed button and stick-driven action was
+   dead (the report's surviving map button is such a raw/outside-act_view read). The game's inline-keyboard state
+   ignores sticks. Leaving online/reconnecting does not touch the host text state; only a restart clears it.
 
 **Fix**:
 - `runtime/host_input.c`: on Android, a `SDL_EVENT_SCREEN_KEYBOARD_HIDDEN` while `textinput_active()` records a
@@ -96,3 +96,8 @@ in-place; the script fails loudly if an SDL bump moves an anchor):
   DummyEdit axis routing were not exercised on-device. The full APK was not repackaged here (only Java/dex and
   the arm64 `host_input.o` compile were rebuilt); build with `make PLATFORM=android ABI=arm64-v8a` before
   installing. `run220` evidence: `docs/evidence/p2/run220-android-ime-input-fix.txt`.
+- **Android 10 (API 29) caveat**: `SDLSurface.onApplyWindowInsets`'s IME branch is API 30+; on API 29 a keyboard
+  hide-button / tap-outside may not emit `SDL_EVENT_SCREEN_KEYBOARD_HIDDEN`, so the 150 ms cancel will not run.
+  The `SDLDummyEdit` generic-motion fix and DummyEdit state still stop the axis loss, and B / Plus (or Back, which
+  calls `onNativeKeyboardFocusLost` → `SDL_StopTextInput` → hidden) still end an entry; a path that only hides the
+  IME without that callback on API 29 relies on B/Plus.

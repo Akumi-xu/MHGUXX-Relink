@@ -1662,18 +1662,17 @@ void host_input_event(const SDL_Event *e) {
     }
     mods_mouse_event(e);  // (the mouse for mods: every event, whoever takes it)
     mods_key_event(e);
+#if defined(__ANDROID__)
+    // The game's inline keyboard has no visible host UI (swkbd.c keeps only the game's own entry box), and SDL no longer
+    // calls onNativeKeyboardFocusLost for a swipe/tap outside. Without a cancel, textinput_active() stays true, the game
+    // waits in ik_state=3 and the action layer suppresses every managed button until a restart. Note this before
+    // overlay_event: with the settings menu open, the overlay can consume the event as its own IME_HIDDEN while a game
+    // text entry is still open underneath (F1 during typing); the timestamp still starts the cancel.
+    if (e->type == SDL_EVENT_SCREEN_KEYBOARD_HIDDEN && textinput_active()) textinput_hidden_ns = plat_now_ns();
+#endif
     if (overlay_event(e)) return;  // (Forge's menu open: keyboard and mouse are its)
     if (chat_mouse(e)) return;  // (typing a line of chat: the mouse drags its box)
     if (textinput_event(e)) return;  // (typing into a text entry: not controller buttons)
-#if defined(__ANDROID__)
-    if (e->type == SDL_EVENT_SCREEN_KEYBOARD_HIDDEN) {
-        // The game's inline keyboard has no visible host UI (swkbd.c keeps only the game's own entry box), and SDL no
-        // longer calls onNativeKeyboardFocusLost for a swipe/tap outside. Without a cancel, textinput_active() stays
-        // true, the game waits in ik_state=3 and the action layer suppresses every managed button until a restart.
-        if (textinput_active()) textinput_hidden_ns = plat_now_ns();
-        return;
-    }
-#endif
     if (!overlay_menu_open() && !textinput_active() && !chat_active() && !touch_edit_active()) {  // Runtime Mod touch capture
         SDL_Window *win = ui_window();
         int ww = 0, wh = 0;
