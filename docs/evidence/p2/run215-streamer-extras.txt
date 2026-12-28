@@ -28,6 +28,7 @@ run215：主播模式增强二（鼠标移动指示、主题/透明度、总按�
   * 会话/房间码 `Session code` 与 `Join by code` 行显示的代码同样按位打码（如 `****-****`）；Confirm 复制/加入仍使用真实代码。
   * 存档路径：`Save folder` / `Backup folder`（PC `SaveLocation`/`BackupLocation`）以及 Android/OHOS 的 `Files folder` / `Save folder` /
     `Game files folder` 的实际路径值显示为 `****`（默认/未设置时的说明文字保持原样，不泄露路径）。
+  * 编辑 Save/Backup folder 时：遮罩开启下键盘编辑器初始为空（不显示当前真实路径）；OS 文件选择器（Choose folder）及 Android/OHOS 文件夹选择器不在菜单遮罩内。
   * 不遮罩：游戏本体的好友/房间界面（游戏自己绘制）、云存档面板、通知提示、settings 之外的调试/日志；本环境无 hub，故会话码行显示 No hub 未做真机对比。
 - 鼠标移动方向指示：`binding_view` 键盘图鼠标掌托处新增方向/速度盘（`BVParams.mouse_dx/mouse_dy`；-1..1，x 右、y 下）：
   细圆环 + 中心点 + 指向当前位置的绿色箭头/圆点；静止时隐藏（不占绘制、不影响 Game actions 屏幕）。

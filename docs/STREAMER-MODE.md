@@ -91,8 +91,11 @@ While Streamer mode is on and Privacy mask is on, the settings menu hides:
   (default/none labels stay as they are).
 
 It applies immediately to the menu being edited (it follows the draft's Streamer mode / Privacy mask), not only after
-Save. Not masked: the game's own screens (the game draws its own friend code / hub UI), the cloud-save panel, overlay
-notices, logs, and the files themselves. The real values are still used for Confirm (copy, join, folder picker, editing).
+Save. While masked, opening `Save folder` or `Backup folder` to edit starts the keyboard with an empty field, so the
+current real path is not shown either; the OS folder picker (`Choose folder`) and the Android/OHOS folder pickers are
+outside the menu and are not masked. Not masked: the game's own screens (the game draws its own friend code / hub UI),
+the cloud-save panel, overlay notices, logs, and the files themselves. The real values are still used for Confirm
+(copy, join, folder picker, editing).
 
 ## Implementation
 

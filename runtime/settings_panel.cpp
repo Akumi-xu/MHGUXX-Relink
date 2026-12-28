@@ -1085,9 +1085,12 @@ void text(std::vector<Row> &rows, const char *id, const char *name, char *field,
     r.title = tr(name);
     r.value = shown;
     keyed(r, key);
-    const std::string title = r.title;
-    r.activate = [title, at, size, editor, check]() {
-        keyboard(title, (char *)&s.draft + at, size - 1,
+    const std::string title = r.title, rid = r.id;
+    r.activate = [title, rid, at, size, editor, check]() {
+        // While the streamer privacy mask is on, editing a save/backup folder starts blank: the real path is not shown.
+        const bool hide_path = (rid == "save.location" || rid == "backup.location") && privacy_masked();
+        const std::string initial = hide_path ? std::string() : std::string((char *)&s.draft + at);
+        keyboard(title, initial, size - 1,
                  [at, size, check](const std::string &typed, std::string &error) {
                      Config temp = s.draft;
                      SDL_strlcpy((char *)&temp + at, typed.c_str(), size);
