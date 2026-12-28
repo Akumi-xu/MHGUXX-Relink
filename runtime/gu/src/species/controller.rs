@@ -119,7 +119,7 @@ struct Encounter {
     riding: Option<[u16; 3]>,
 }
 
-// Optional per-species capture and break rewards for fixed-rank ports. Let
+// Optional per-species capture and break rewards for fixed-rank content. Let
 // the game roll its bonus slots and present them in the native results tab.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

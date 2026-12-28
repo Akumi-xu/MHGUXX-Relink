@@ -6,11 +6,11 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run204 后；PR #45/#44/#46/#47/#48/#49 已合入；0.29.0-preview 为合并前发布；Forge 上限 1024/1022）
+## 当前状态快照（2026-12-28，run205 后；PR #41/#48 内置 port 与磁斩锤专用接口已清理；0.29.0-preview 为清理前发布；Forge 上限 1024/1022）
 
-- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**92 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **25**（1 skipped）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1559 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1299/0**（正常 1559/0）；
-  `tools/check_host_symbols.py` **57 项导出**；`rmod_check` 23；`test-gu-content` 379/379/384/0 hooks；近期 master CI 运行 success（`git log` / GitHub Actions）。
+- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**92 文件 0 断链**）+ SDK/rmod_check（22 tests）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
+  （LuaJIT + Lua54，**1545 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1297/0**（正常 1545/0）；
+  `tools/check_host_symbols.py` **55 项导出**；`rmod_check` 0/0；`test-gu-content` **371/371/383/0** hooks；`test_mhgu_ports`/`gu_ports`/`gu_content_replay`/`test-gu-replay` 已删除；近期 master CI success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -718,6 +718,12 @@
 - `runtime/rt.h`：`MAX_MODULES` 128→**1024**（`MAX_PLUGINS=1022`）；`runtime/kernel.c`：新增 `MAX_REGIONS 4096` + `_Static_assert(MAX_REGIONS >= 3*MAX_MODULES + 128)`，regions 数组/两处硬编码改用 `MAX_REGIONS`；`runtime/forge.c` 修正过期 hook 文案。未改 hooks 2048 / interp 1024 / kept 2048 / 插件 guest 内存 140 MiB / scoped gates 256。
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
+
+## 清理 PR #41/#48 遗留（run205，2026-12-28）
+
+- 按 `PR-AUDIT-GENERAL-API.md` 的审查，删除 PR #41 全部内置 GU 内容 ports（`runtime/gu/src/ports/` 254 文件 + `Cargo.toml` 14 features + `ports` content 字段 + `gu_hud`/伤害数字/overlay 通道 + `sdk/runtime-mod/converters/` 离线 port 管线 + `tests/test_mhgu_ports.py`/`gu_ports.py`/`gu_content_replay.py` + `test-gu-replay`），以及 PR #48 磁斩锤专用公开接口（`game.magnet_spike`、Lua/WASM `magnet_spike_v1`/`magnet_spike_command_v1`、native `rm_native_magnet_spike_v1`/`rm_native_magnet_spike_command_v1`、`RmMagnetSpikeV1`/`RM_MS_*`、`gu:magnet_spike`；导出 57→**55**，WASM 事件号 15 移除）。
+- 保留：#48 通用 monster world/hit_detail/flight/probe/target/controller 等 API、#49 通用 combat/pose/action 扩展、#25/#27/#30/#34 通用内容/自定义招式/狩技/工房/怪物回调、#45/#46/#47 通用着色器/场景/HUD；#42 离线导出随 `converters/` 移除。
+- 验证：`make -j12`；`test-gu-content` 通过（371/371/383/0 hooks）；`test-runtime-mod` **1545/0** 双后端；`test-rmod-sdk`（`test_rmod_check.py` 22）；`test-native-abi`、`test-layering`、`test-settings`/`panel`/`locale`、`test-cheats`、`make ci`；docs 92/0；`make leak-runtime-mod` 正常 1545/0 / skip-WASM 1297/0；清理后 Linux 实机城镇启动冒烟（`evidence/p2/run205-cleanup-*`）。
 
 ## PR #47/#48/#49 合入（run203，2026-12-28；0.29 发布后）
 

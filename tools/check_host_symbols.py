@@ -57,7 +57,6 @@ EXPORTS = ["runtime_mods_init", "runtime_mods_frame", "runtime_mods_shutdown", "
            "rm_native_forge_content_v1", "rm_native_register_content_v1"]
 
 EXPORTS.append("rm_native_hit_detail_v1")
-EXPORTS.extend(["rm_native_magnet_spike_v1", "rm_native_magnet_spike_command_v1"])
 EXPORTS.append("rm_native_monster_observation_v1")
 EXPORTS.append("rm_native_ui_font_v1")
 EXPORTS.append("rm_native_render_v1")

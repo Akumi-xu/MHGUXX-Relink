@@ -1,15 +1,3 @@
-assert(not rm.magnet_spike_v1() and not rm.magnet_spike_command_v1(rm.MS_SHOT))
-assert(rm.event('game.magnet_spike', 20, function()
-    local v = assert(rm.magnet_spike_v1())
-    assert(v.units == 301 and v.mark_pos[3] == 7 and v.bind_goal == 99)
-    assert(not rm.magnet_spike_command_v1(-1) and not rm.magnet_spike_command_v1(32))
-    if v.state == 82 or v.state == 99 or v.state == 100 then
-        if rm.magnet_spike_command_v1(rm.MS_SHOT) then
-            assert(not rm.magnet_spike_command_v1(rm.MS_SHOT))
-            if v.state == 100 then error('discard magnetic input') end
-        end
-    end
-end))
 local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()
 assert(rm.content_meta_get('monster', 6002) == 'native')
 assert(rm.content_claim('monster', 6003) and rm.content_meta('monster', 6003, 'lua'))

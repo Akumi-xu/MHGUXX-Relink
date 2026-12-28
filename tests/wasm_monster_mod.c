@@ -33,17 +33,7 @@ static RmCatalogV1 row = {.size = sizeof row, .kind = "monster", .id = 6002};
 static int catalog(int op) { row.op = op; return rm_catalog_v1(&row); }
 #define REQUIRE(x) do { if (!(x)) return __LINE__; } while (0)
 
-static RmMagnetSpikeV1 ms = {.size = sizeof ms, .version = 1};
-RM_EXPORT("magnet") void magnet(int kind) {
-    if (kind != 15 || rm_magnet_spike_v1((void *)0xfffffffc) != -1 ||
-        rm_magnet_spike_v1((void *)((char *)&ms + 1)) != -1 || rm_magnet_spike_v1(&ms) ||
-        ms.units != 301 || ms.mark_pos[2] != 7.f || ms.bind_goal != 99) return;
-    if (ms.state == 58 || ms.state == 90) rm_magnet_spike_command_v1(RM_MS_ATTRACT);
-}
-
 int rmod_init(void) {
-    REQUIRE(rm_magnet_spike_v1(&ms) == -1 && rm_magnet_spike_command_v1(RM_MS_X) == -1);
-    REQUIRE(rm_event_add(RM_STR("game.magnet_spike"), 0, RM_STR("magnet")) > 0);
     REQUIRE(rm_monster_trace_v1(&ray, &result) == -1 && !result.flags);
     REQUIRE(rm_monster_world_v1(&world) == -1);
     REQUIRE(rm_monster_action_v1(&shot) == -1 && rm_monster_action_state_v1(0, &state) == -1);

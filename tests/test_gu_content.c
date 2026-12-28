@@ -21,13 +21,13 @@ Module g_modules[MAX_MODULES];
 const char *g_save_dir;
 uint8_t g_fnhook[HLE_BASE >> 5];
 static uint32_t outer, heap = HEAP_BASE;
-static HostFn callbacks[16], monster_service, magnet_service;
+static HostFn callbacks[16], monster_service;
 static uint32_t reward_lookup;
 static uint32_t queue_hit, capture_health, hit_original, capture_original;
 static unsigned gather_hooks, ground_hooks;
 static unsigned enemy_updates, enemy_destroys, reward_hooks;
 static int count, hooks, prev, continued, weapons, levels;
-static bool full, mixed, collision, shared, invalid;
+static bool full, mixed, shared, invalid;
 static int descriptors, scans;
 static uint32_t stage;
 bool forge_has_legacy_sdk(void) { return mixed; }
@@ -139,7 +139,6 @@ uint32_t hle_register(const char *name, HostFn fn) {
     if (!strcmp(name, "gu:load")) load_slot = fn;
     if (!strcmp(name, "gu:store")) store_slot = fn;
     if (!strcmp(name, "gu:monster")) monster_service = fn;
-    if (!strcmp(name, "gu:magnet_spike")) magnet_service = fn;
     callbacks[count] = fn;
     return HLE_BASE + 16 * count++;
 }
@@ -196,11 +195,9 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == MAIN_BASE + 0xc31ca8) sweep_floor(c);
     else if (c->pc == MAIN_BASE + 0x183240) memcpy(G2H(c->r[0]), (float[4]){0,1,0,0}, 16);
     else if (c->pc == MAIN_BASE + 0x7cbdb4) {
-        // Only an optional port conflicts. Detect it before staging any batch.
-        if (collision && !strcmp(G2H(c->r[0]), "mhgu::DamageNumbersV1")) c->r[0] = 1;
-        else c->r[0] &= 0x7fffffff; // stand-in ID: address of the static name
+        c->r[0] &= 0x7fffffff; // stand-in ID: address of the static name
     }
-    else if (c->pc == MAIN_BASE + 0x7aef68) c->r[0] = collision && c->r[0] == 1 ? 4 : 0;
+    else if (c->pc == MAIN_BASE + 0x7aef68) c->r[0] = 0;
     else if (c->pc == MAIN_BASE + 0x13f0478) { ++scans; c->r[0] = 0x202; }
     else if (c->pc == MAIN_BASE + 0x7aedcc) {
         uint32_t storage = c->r[0], name = c->r[1];
@@ -209,7 +206,7 @@ void rt_dispatch(Cpu *c) {
             ST32(storage+4, name);
             return;
         }
-        assert(mixed && !full && !collision && hooks && !shared);
+        assert(mixed && !full && hooks && !shared);
         ST32(storage+4, name);
         assert(LD32(storage+36) != 0);
         if (!strcmp(G2H(name), "mhgu::Stage")) {
@@ -234,29 +231,6 @@ void guest_call(Cpu *c, uint32_t pc) {
 // Exercise the real guest serde, species preflight and factory setup without
 // requiring retail data. No actor construction or motion playback is simulated.
 static uint32_t test_owner;
-uint32_t rm_magnet_spike_frame(const RmMagnetSpikeV1 *v) {
-    if (!v) return 1;
-    assert(v->units == 301 && v->bind_goal == 99);
-    return 1u << RM_MS_SHOT;
-}
-static void test_magnet_service(void) {
-    Cpu c = {0};
-    magnet_service(&c);
-    assert(c.r[0] == 1);
-    RmMagnetSpikeV1 v = {.size = sizeof v, .version = 1, .units = 301, .bind_goal = 99};
-    uint32_t addr = STACK_BASE + 128;
-    memcpy(G2H(addr), &v, sizeof v);
-    c.r[0] = addr; c.r[1] = sizeof v - 1;
-    magnet_service(&c);
-    assert(!c.r[0]);
-    c.r[0] = addr; c.r[1] = sizeof v;
-    magnet_service(&c);
-    assert(c.r[0] == 1u << RM_MS_SHOT && !memcmp(G2H(addr), &v, sizeof v));
-    ST32(addr+4, 2);
-    c.r[0] = addr;
-    magnet_service(&c);
-    assert(!c.r[0]);
-}
 uint32_t rm_monster_batch_owner(void) { return test_owner; }
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
     assert(owner == 7 && view->base.instance == 9 && view->base.species == 180);
@@ -626,7 +600,6 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     size_t n = fread(batch, 1, sizeof batch, f);
     assert(n && n <= RM_CONTENT_BATCH_MAX && feof(f));
     fclose(f);
-    if (collision) { assert(c && !send && !outer); return; }
     assert(c && send && !outer);
     assert(send(c, "{", 1) == 2);
     assert(strstr(rejection, "batch:"));
@@ -649,20 +622,10 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     assert(LD32(RANGE) == 0xe51ff004u && interp_owns(LD32(RANGE+4)));
     assert(send(c, batch, (uint32_t)n) == 2);
     monster_batches(c, send);
-    static const char hud[] = "{\"ports\":[\"mhgu-utilities\",\"mh4u-maps\"]}";
-    assert(send(c, hud, sizeof hud - 1) == 0);
-    assert(send(c, hud, sizeof hud - 1) == 2);
-}
-static int hud_controls;
-static uint32_t hud_draw(unsigned op, const void *data, unsigned n, uint32_t value, float width) {
-    assert((op == 1 || op == 2) && strlen(data) == n && !width);
-    ++hud_controls;
-    return value;
 }
 int main(int argc, char **argv) {
     mixed = argc > 1;
     full = mixed && !strcmp(argv[1], "full");
-    collision = mixed && !strcmp(argv[1], "collision");
     invalid = mixed && !strcmp(argv[1], "invalid");
     g_modules[0] = (Module){.base=MAIN_BASE, .text_size=0x1400000};
     plat_commit(GUEST_BASE + MAIN_BASE, 0x2200000);
@@ -670,7 +633,6 @@ int main(int argc, char **argv) {
     plat_commit(GUEST_BASE + STACK_BASE, 0x100000);
     ST32(MAIN_BASE + 0x18a6190 + 56, 42);
     gu_content_init();
-    test_magnet_service();
     assert(outer && !hooks);
     args.r[0] = 123;
     args.r[13] = STACK_BASE + 0x100000;
@@ -678,16 +640,10 @@ int main(int argc, char **argv) {
     args.pc = outer;
     Cpu cpu = args;
     rt_dispatch(&cpu);
-    assert(continued == 1 && shared == (mixed && !collision && !invalid && !full));
+    assert(continued == 1 && shared == (mixed && !invalid && !full));
     assert(shared ? descriptors >= 30 : descriptors == 0);
-    assert((scans > 0) == (mixed && !collision));
-    assert(gu_hud_enabled() == (!collision && !invalid && !full));
-    Cpu saved = cpu;
-    gu_hud_frame(&cpu, hud_draw, 1, 0, 0, 0);
-    gu_hud_frame(&cpu, hud_draw, 0, 1280, 720, 0.016f);
-    assert(!memcmp(&cpu, &saved, sizeof cpu));
-    assert(gu_hud_enabled() ? hud_controls >= 3 : hud_controls == 0);
-    if (collision || invalid) { assert(!hooks && !prev); return 0; }
+    assert((scans > 0) == mixed);
+    if (invalid) { assert(!hooks && !prev); return 0; }
     if (shared) {
         if (argc == 3) test_slots(argv[2]);
         // An old SDK client calls the versioned Stage service directly after RM has registered.

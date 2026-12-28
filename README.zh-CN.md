@@ -392,7 +392,7 @@ assert(rm.register_content([[
 ]]))
 ```
 
-**验证范围**：GU 1.4.0 离线回放覆盖三端注册、旧插件共存、装备交易与图标槽、存档读写、招式、弹道和 SP 狩技。联机只测试了本地数据包回放。完整客户端的菜单显示、实际战斗、存档往返与多人联机仍需实测。run171/172 验证的是 BGM 覆盖，不代表自定义语音已验证。参见[离线回放测试](tests/gu_content_replay.py)。
+**验证范围**：GU 1.4.0 离线回放覆盖三端注册、旧插件共存、装备交易与图标槽、存档读写、招式、弹道和 SP 狩技。联机只测试了本地数据包回放。完整客户端的菜单显示、实际战斗、存档往返与多人联机仍需实测。run171/172 验证的是 BGM 覆盖，不代表自定义语音已验证。旧 `tests/gu_content_replay.py` 回放夹具已随内置 port 清理移除（run205）。
 
 文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · [分层架构](docs/RUNTIME-MODS-ARCHITECTURE.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 

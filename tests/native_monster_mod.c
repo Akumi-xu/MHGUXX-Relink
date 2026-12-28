@@ -13,19 +13,6 @@
 static const RmHostApi *host;
 static RmNativePcmV1 pcm;
 
-#if MONSTER_ABI == 2
-static RmNativeMagnetSpikeV1 get_ms;
-static RmNativeMagnetSpikeCommandV1 send_ms;
-static void on_ms(const RmHostApi *api, void *user, const char *name, double dt) {
-    RmHostApi copy = *api;
-    RmMagnetSpikeV1 s = {.size = sizeof s, .version = 2};
-    if (get_ms(api, &s) != -1) return;
-    s.version = 1;
-    if (get_ms(&copy, &s) != -1 || get_ms(api, &s) || s.units != 301 || s.mark_pos[2] != 7.f ||
-        send_ms(&copy, RM_MS_CHANGE_MODE) != -1 || send_ms(api, 32) != -1) return;
-    if (s.state == 90 || s.state == 99 || s.state == 100) send_ms(api, RM_MS_CHANGE_MODE);
-}
-#endif
 
 static uint32_t think(const RmMonsterFrameV1 *frame) {
     RmPcmV1 play = {.size = sizeof play, .op = RM_PCM_PLAY, .actor = frame->instance,
@@ -210,13 +197,6 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     host = api;
-#if MONSTER_ABI == 2
-    get_ms = (RmNativeMagnetSpikeV1)SYM("rm_native_magnet_spike_v1");
-    send_ms = (RmNativeMagnetSpikeCommandV1)SYM("rm_native_magnet_spike_command_v1");
-    RmMagnetSpikeV1 ms = {.size = sizeof ms, .version = 1};
-    if (!get_ms || !send_ms || get_ms(api, &ms) != -1 || send_ms(api, RM_MS_X) != -1 ||
-        api->event_add(api, "game.magnet_spike", 10, on_ms, NULL, NULL)) return -1;
-#endif
     const char *needs[] = {"rm_native_pcm_v1", "rm_native_register_monsters_v2", "rm_native_absent"};
     if (rm_native_missing_export(api, needs, 2) || rm_native_missing_export(api, needs, 3) != needs[2] ||
         SYM("rmod_init") || SYM("") || rm_native_lookup(NULL, needs[0])) return -1;

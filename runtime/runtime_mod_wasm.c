@@ -1318,19 +1318,6 @@ static void n_hit_detail_v1(wasm_exec_env_t env, uint64_t *args) {
     RmHitInfo info;
     native_raw_set_return(out ? rm_host_hit_context(w->owner, id, &info, out) : -1);
 }
-static void n_magnet_spike_v1(wasm_exec_env_t env, uint64_t *args) {
-    native_raw_return_type(int32_t, args);
-    native_raw_get_arg(uint32_t, ptr, args);
-    RmWasm *w = wasm_caller(env);
-    RmMagnetSpikeV1 *out = !w || !ptr || (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *out);
-    native_raw_set_return(out ? rm_host_magnet_spike(w->owner, out) : -1);
-}
-static void n_magnet_spike_command_v1(wasm_exec_env_t env, uint64_t *args) {
-    native_raw_return_type(int32_t, args);
-    native_raw_get_arg(uint32_t, id, args);
-    RmWasm *w = wasm_caller(env);
-    native_raw_set_return(w ? rm_host_magnet_command(w->owner, id) : -1);
-}
 static void n_monster_world_v1(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args);
@@ -1953,8 +1940,6 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_data_write", (void *)n_data_write, NULL, NULL},
     {"rm_data_delete", (void *)n_data_delete, NULL, NULL},
     {"rm_register_monsters_v2", (void *)n_register_monsters_v2, "(iii)i", NULL},
-    {"rm_magnet_spike_v1", (void *)n_magnet_spike_v1, "(i)i", NULL},
-    {"rm_magnet_spike_command_v1", (void *)n_magnet_spike_command_v1, "(i)i", NULL},
     {"rm_monster_world_v1", (void *)n_monster_world_v1, "(i)i", NULL},
     {"rm_monster_observation_v1", (void *)n_monster_observation_v1, "(i)i", NULL},
     {"rm_monster_action_v1", (void *)n_monster_action_v1, "(i)i", NULL},
