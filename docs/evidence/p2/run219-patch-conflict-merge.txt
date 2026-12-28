@@ -40,3 +40,10 @@ run219：数据补丁三方合并（diff3）+ 冲突语义完善（2026-12-29）
 - `make leak-runtime-mod`：正常 **2183/0** / skip-WASM **1769/0**（valgrind 0 errors / 0 leaks）。
 - `python3 -B tests/test_rmod_check.py`：24 tests OK；`make test-gu-content` 仍 **461/461/473/0**（本次未改 GU；上一轮验证）。
 - 提交后最终 CI/Windows/Android 见文末。
+
+== 提交后最终验证（master `6c024bea`，run219）==
+- 本地 `make ci`：`runtime-mod-test` **2183 checks** 双后端 0 failures、docs **93/0**、rmod_check **24**、audio 57、hit-settle 7、native-abi v17、settings-locale 6；`python3 -B tests/test_rmod_check.py` 24 OK；`make test-gu-content` **461/461/473/0**（originals 434/434/446/1）；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0 errors / 0 leaks）。
+- Android arm64 交叉编译：`android_rc=0`（仅编译未真机）。
+- GitHub `runtime-mods` CI（`6c024bea`）：success。
+- GitHub Windows runtime CI（run `52347365025`，`6c024bea`）：success，`host-symbols: 23/23 COFF symbols + 59/59 exports OK`；Windows runtime-mod 测试 **2169 checks** 双后端 0 failures。
+- 提交：`6c024bea`（数据补丁 diff3 合并 + 冲突语义文档/测试 + 证据）；随后 docs 提交记录本段最终验证（docs-only CI 入队）。
