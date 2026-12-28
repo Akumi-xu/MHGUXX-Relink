@@ -24,3 +24,7 @@ run213：主播模式 / Streamer mode（左下角实时输入显示）（2026-12
   3) `StreamerMode = Auto`：按 `w`+`Space` 显示键盘（`run213-streamer-auto.png`）。
   4) 菜单开关：F1 打开时左下角输入框隐藏（`run213-streamer-menu-hidden.png`），F1 关闭后恢复（`run213-streamer-menu-closed.png`），无断言/崩溃。
 - 未验证：实体手柄按钮/扳机/摇杆在实时 overlay 中高亮与 Auto 从键盘切到手柄（键盘路径与绘制由真机/预览覆盖，手柄 held 高亮由 `binding_view` 预览 `pad_held` 覆盖）；Android/Windows 实机；译文母语审校；触控开启时按设计隐藏；带黑边窗口（本测试环境的 942×1014 / 1896×1014 窗口）中按窗口左下角而非游戏画面左下角定位；完整键盘无紧凑布局；鼠标移动不显示。
+
+== 提交后最终验证（master `a2f1aae2`）==
+- Android arm64 交叉编译通过（`android_rc=0`，仅编译未真机）；`runtime-mods` CI success；Windows runtime CI（run `52290621973`）success（`host-symbols: 23/23 COFF symbols + 58/58 exports OK`）。
+- 本地 `make ci` **1689 checks** 双后端、`test-gu-content` 455/455/467/0、`make leak-runtime-mod` 正常 **1689/0** / skip-WASM **1410/0**（valgrind 0/0）、docs **93/0**；`test-settings`/`test-settings-panel`/`test-settings-locale` 通过。

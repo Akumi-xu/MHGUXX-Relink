@@ -36,3 +36,8 @@ run213：PR #60、PR #61 审查与合入（2026-12-28）
 
 == 后续（非本次范围）==
 - PR #61 的非阻塞小修可在后续单独提交：控制器错误重复 LOG；`test_runtime_mod.c:4269` owner 映射；`controller.combat` 与 RM hooks 12..17 互斥/部分安装无回滚文档；GU fixture 扩展；Windows `check_host_symbols.py` 在 Windows CI 的最终输出确认。
+
+== 提交后最终验证（master `a2f1aae2`，含 PR #60/#61 + 主播模式 + docs）==
+- Android 交叉编译：`make -j8 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview` → `apk: build-android/MHGUXX-Relink.apk`（`android_rc=0`；仅编译未真机）。
+- GitHub `runtime-mods` CI（`a2f1aae2`）：**success**。
+- GitHub Windows runtime CI（run `52290621973`，`a2f1aae2`）：**success**；`Host symbol ABI guard`：`host-symbols: 23/23 COFF symbols + 58/58 exports OK`，确认 PR #61 新导出 `rm_native_register_controller_v1` 已导出（PR61 工作树无法本地跑 `check_host_symbols.py` 的缺口已由 Windows 构建补上）。
