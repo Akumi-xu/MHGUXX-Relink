@@ -4,7 +4,7 @@ import re
 import struct
 import subprocess
 
-from .frontier_quest import emit, members, read_archive
+from .frontier_quest import emit, enemy_commands, read_archive
 from .port_textures import icon_entry
 
 
@@ -133,15 +133,8 @@ def _outputs(profile, native, files):
     for actor in profile["actors"].values():
         tag = actor["tag"]
         arc, emc = f"arc/enemy/{tag}.arc", f"enemy/{tag}/main.emc"
-        cmd = read_archive(native / emc)
-        expected = {(rf"enemy\cmd_tbl\{tag}_cmdtbl", 0x3AABBA02): cmd}
-        for i in range(5):
-            key = f"hagi_s{i}_{tag}"
-            expected[rf"enemy\hagi\{key}", 0x33A84E14] = files[f"enemy/hagi/{key}.psb"]
-        actual = [((n, k), unpack()) for n, k, _, _, unpack in members(read_archive(native / arc))
-                  if (n, k) in expected]
-        if not cmd.startswith(b"EMC\0") or len(actual) != len(expected) or dict(actual) != expected:
-            raise ValueError(f"mismatched commands or carving tables: {tag}")
+        if enemy_commands(read_archive(native / arc), tag, files) != read_archive(native / emc):
+            raise ValueError(f"mismatched commands: {tag}")
         yield arc
         yield emc
         yield f"GUI/mh4u/species/{tag}.tex"

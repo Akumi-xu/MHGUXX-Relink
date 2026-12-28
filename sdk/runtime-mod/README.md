@@ -254,6 +254,31 @@ python sdk/runtime-mod/converters/import_ports.py tonfa magnet-spike --plugins p
 
 **只转换数据**：`--data-only` 在 `converter/<包名>/` 写出 `content.json` 和 `profile.json`。前者是 §8 的三端共用批次（每批上限 65536 字节）；后者是源参数与资源索引，含物种图标代码和路径、出生点、镜像任务、难度、文本及多实体分组，不传给注册接口。`--tables` 改为把指定目录的表合并到 `converter/tables/content.json`，支持旧版 `item/`、`monster_reward/`、`quest/` 内的数组或对象、`equipment/` 及 Relink 的内容行；不接受 `ports` 或原始 `quest.json` 资产配置，按包名导入这些内容。ID、字段和依赖的最终检查由 GU 注册层完成。
 
+#### 边境整合包与 Rust 绑定
+
+[整合包读取器](converters/tools/frontier_pack.py) 仅接受自备的 `mhgu边境-202612260750.7z`（SHA-256 `789adcd3212ccf84ce1c0ef2a7c6611d943c8929c7c5d7d4561415fedc3734ec`）。需支持 7z 的 Windows `tar.exe` 或 `bsdtar`。先核对摘要，再从临时目录按清单读取；不执行或安装 NRO，不复制旧 `table/`，注册仍使用 Relink 的 `content.json`。以下命令各自写入新目录：
+
+```sh
+python sdk/runtime-mod/converters/import_ports.py all --frontier-pack "path/to/mhgu边境-202612260750.7z" --data-only --out fz-data
+python sdk/runtime-mod/converters/import_ports.py magnet-spike tonfa great-sword-extreme long-sword-extreme dual-blades-extreme sword-shield-extreme gunlance-extreme switch-axe-extreme frontier-maps frontier-equipment mhgu-utilities --frontier-pack "path/to/mhgu边境-202612260750.7z" --out fz-mods
+```
+
+- 第一行的 `all` 只选此包覆盖的 16 项，不安装模组。8 个武器包在 `converter/<包名>/target/assets/` 输出可复用表，`native-only/actions.json` 和 `motion-audit.json` 分别记录动作程序和校验统计。逐步检查猎人、女性覆盖、磁斩锤武器部件的起播帧，排除跳状态指令和共用动作。另有 4 个怪物的 ARC、图标、EMC、12 个任务及 84 份多语言文本；逐一核对 ARC 内命令表和 20 份剥取表。
+- 第二行生成 11 个 `runtime_mods/` 子目录，6 个极之型用输出的 `plugins/` 和 `--features extreme` 重新编译。铳枪的炮击几何、参数和装填铰链表已包含在该版本中。用真实表在 GU 1.4.0 ARM 回放中验证了这 11 个包的注册和重复注册拒绝，不代表实机战斗通过。
+- **有现成绑定**：`--frontier-pack` 配 `--plugins path/to/plugins` 可安装选中的怪物或褪色者。前者需要各自的 `<包名>/target/assets/bindings.rs`；后者需要 `tarnished/target/assets/` 下生成的 `starscourge.rs`、`ruins.rs`、`rivers.rs`，不是 `src/` 中的同名控制器。整合包中的三份 `*_routes.bin` 已按上游路由和 ARC 粒子层数交叉核对，外部同名表若存在必须一致。不用整合包时仍需自行提供全部六份文件。
+
+**没有现成绑定**：[上游固定版本](https://github.com/a3905579045-alt/mhgu-mods/tree/0f76432b9c780df37a0de1ccea74eff04a1abcae) 提供生成器，不含 `target/assets` 成品。按下节准备 Cargo 离线缓存（含 `lewton`、`png`），构建时加 `--monster-bindings`：
+
+```sh
+python sdk/runtime-mod/converters/build_port_tools.py path/to/mhgu-mods --monster-bindings --out binding-tools
+python sdk/runtime-mod/converters/import_ports.py all --frontier-pack "path/to/mhgu边境-202612260750.7z" --monster-bindings binding-tools --data-only --out fz-resources
+python sdk/runtime-mod/converters/import_ports.py em111-voljang --monster-bindings binding-tools --frontier-dat path/to/dat --gu-native path/to/romfs/nativeNX --vita-elf path/to/eboot.bin.elf --out voljang
+```
+
+- **第二行不需要 Vita**。`frontier-resources` 调用上游 `monster_port::resources`，从四只怪物的 ARC 和 `port.toml` 生成 `converter/<包名>/native-only/resources.rs`（`SPECIES`、`RESOURCES` 和实际音库路径）。本地四份共 86 个资源槽、6 个音库引用，已用 Relink `gu-bindings` 通过 ARM32 编译检查。没有原生选招、攻击判定或逐帧音效，不能改名当成 `bindings.rs`。
+- **第三行走完整生成器**，可选 `em007_11-varusaburosu`、`em057_11-howling-zinogre`、`em110-supremacy-doragyurosu`、`em111-voljang`。输入是可信的明文 Vita ELF、匹配的可读 PC 参数表、模型、音效及 GU 模板，部分行为需要当前 Python 环境中的 Unicorn 2。生成器同时产生怪物 ARC 和 Rust 源码；检查命令表、剥取表及物种后，才输出配对的模组和 `plugins/<包名>/target/assets/bindings.rs`。极吼雷狼龙另需古迹地图资源。不能与整合包或 `--plugins` 混用。缺少匹配 Vita 数据时只使用第二行；完整行为尚未用真实源数据验证。
+- **狱狼龙**：同一工具目录另含 `stygian-zinogre-assets`。用它的 `--profile sdk/runtime-mod/converters/plugins/em057_01-stygian-zinogre/port.toml`、`--dat`（4U RomFS）、`--elf`（4U `main.elf`）、`--romfs`（GU RomFS）、`--output-native`（新目录）和 `--bindings local-plugins/em057_01-stygian-zinogre/target/assets/bindings.rs` 生成配套资源，再用 `--plugins local-plugins` 导入。不要用 4G 或 GU 的程序替代 4U 选招数据。
+
 #### 直接导入磁斩锤
 
 已有上游 `mhfz-weapon-port` 的完整输出时，只运行最后一行。否则，用本地工具和自备的可读资源准备同一目录：
@@ -310,7 +335,7 @@ python sdk/runtime-mod/converters/import_ports.py em007_11-varusaburosu em057_11
 
 - **磁斩锤跨片段**：状态 61、71 从 1069、1079 的第 28 帧结束，分别接 1472、1460 的第 34 帧；两个第 30 帧的手腕事件在接续片段首个未混合姿势补发。状态 62、72 从 1414、1415 的第 10 帧结束，接同样两个目标的第 10 帧，再检查第 24、30、30 帧。共 10 条 `continuation`，不是延长原片段。`cursor` 是动作内共享的事件序号；`controller_index` 从 0 起，指向目标行，使用目标行的偏移和选择器。每条只消费一次，不能把源行和目标行重复派发。混合未结束时继续等待。
 - **斩斧 1498**：实测 33 帧、无循环，只能跨过第 24 帧。第 54 帧的模板条件原样保存在 `unreachable`，不截到第 32 帧，也不移给下一招。1065、1490 各自保留第 24、54 帧。未提供猎人 LMT 时仍导出未校验的 384 条条件。
-- **磁斩锤 1441**：`motion.rs::socket` 在混合结束且帧数 ≥ 22 时将关节 2 切到 8。两套 PC 及 HY5 的 `motion.rar` 中，`w13.mot` 第 4、5 组和 `w13w.mot` 第 4 组的槽 41 都是空槽，分别标为 `missing_clip` 和 `missing_weapon_clip`。不要借用斩斧 1441 或磁斩锤 1440。新版 `frontier-motions` 将独立的武器曲线写到 `native-only/w13w.json`，共 163 个片段、27,361 个键；每个键依次为帧、值、入切线、出切线。未绑定武器模型，不把轨道序号当作关节 ID。后续有同武器、同版本的完整动作文件时重新导出，即可复核对应槽位。
+- **磁斩锤 1441**：`motion.rs::socket` 在混合结束且帧数 ≥ 22 时将关节 2 切到 8。两套 PC 及 HY5 的 `motion.rar` 中，`w13.mot` 第 4、5 组和 `w13w.mot` 第 4 组的槽 41 都是空槽，分别标为 `missing_clip` 和 `missing_weapon_clip`。整合包的 5 份 FMSA v8 一致：165 个状态，244 步中有 240 个私有播放步骤，引用 136 个不同片段，**没有引用 1441**。用 `--plugins fz-data/converter` 配合 PC 动作及特效工具复核时，仅在有动作表且猎人、女性覆盖和武器均无该片段时，保留缺槽标记并加 `unreferenced`，不计入待补的 `missing_clips`。这不证明其他版本也不使用该槽，不借用斩斧 1441 或磁斩锤 1440。新版 `frontier-motions` 将独立的武器曲线写到 `native-only/w13w.json`，共 163 个片段、27,361 个键；每个键依次为帧、值、入切线、出切线。未绑定武器模型，不把轨道序号当作关节 ID。后续有同武器、同版本的完整动作文件时重新导出，即可复核对应槽位。
 
 - 若有匹配的**明文** `dat/mhfdat.bin`，另读 `0x614` 的动作步骤、分支和事件（`actions`，含接收、关闭、执行、过期条件），`0x618` 的原始粒子行（`source_fx`）和 `0x61c` 的声音通道、条件和权重（`sound`）。`motion_fx.bin` 是经过上游筛选的 18 字节行，和原始行不同。三目录读取目前只用合成表验证，不代表已恢复 `mhfsdt.bin` 的攻击判定或实机效果。
 - 主表缺失或为 ECD 封装时 `effects.motion_table=false`，不写空 `motion_fx.bin`，也不虚构双剑最高档颜色、片手真空波或穿龙棍、磁斩锤依赖主表的动态路由。有可信成品时可在第三行附加 `--plugins path/to/mhgu-mods/plugins`，从每个所选武器的 `target/assets` 动作程序（如 `.ftfa`、`.fmsa`）读取 `actions`，不会反推原始粒子和声音行。`media.motion_table` 单独描述 `cues.bin`，不受这里的 `sound` 影响。
@@ -323,9 +348,9 @@ python sdk/runtime-mod/converters/import_ports.py em007_11-varusaburosu em057_11
 
 **边境 PC 数据**：`--frontier-dat` 可以指向客户端根目录（如 `D:/Monster Hunter Fz`）或其中的 `dat`。按选包读取 `mhf.bin` 第 54 项中的穿龙棍、磁斩锤图标，`map.txb` 第 58 项中的古迹营地、战斗区边界（`profile.json` 的 `source_bounds_px`，右下界不含），以及 `mhfdat.bin` 的物种映射和 `micon128.bin` 的图标。图标输出至各包的 `romfs/nativeNX/GUI/`，不在批次里嵌入二进制文件。
 
-优先使用明文 `dat/mhfdat.bin` 的物种映射。主表缺失或为 ECD 封装时仅对 SHA-256 完全匹配的本地 PC 图标包使用上游记录的极吼雷狼龙（120）、红莲狮子（131）以及人工比对图集的炎角龙（115）、霸种冥雷龙（82）。`icon_texture.source` 分别标明 `mhfdat.bin`、`upstream` 或 `pc-atlas`。无法确定映射时，`--data-only` 保留注册行并在 `icon_texture.missing` 和控制台标明缺件；带 `--frontier-dat` 生成安装包时缺图则报错。不要用汉化文本片段替代表头。工具不处理加密资源，不会从 PC 客户端生成 Vita 行为绑定；计算小地图边界不等于生成完整地图。
+优先使用明文 `dat/mhfdat.bin` 的物种映射。主表缺失或为 ECD 封装时仅对 SHA-256 完全匹配的本地 PC 图标包使用上游记录的极吼雷狼龙（120）、红莲狮子（131）以及人工比对图集的炎角龙（115）、霸种冥雷龙（82）。`icon_texture.source` 分别标明 `mhfdat.bin`、`upstream` 或 `pc-atlas`。无法确定映射时，`--data-only` 保留注册行并在 `icon_texture.missing` 和控制台标明缺件；带 `--frontier-dat` 生成安装包时缺图则报错。不要用汉化文本片段替代表头。工具不处理加密资源，仅有 PC 客户端无法生成 Vita 行为绑定；计算小地图边界不等于生成完整地图。
 
-**仍缺哪些源文件**：完整边境武器和怪物需要相应的可读 PC 数据（例如 `mhfdat.bin`、`mhfsdt.bin`、`mhfemd.bin` 及对应模型或场景）。上游边境怪物原生行为提取还用到 Vita `research/mhfz/eboot.bin.elf`，铳枪另需由它生成的 `shell_geometry.bin`、`reload_hinges.bin`。狱狼龙的原生选招另用匹配的 4U `main.elf`。如已有可信转换结果，可直接用 `--plugins` 读 `target/assets`，另配相应 `romfs/nativeNX`；不要拿 GU 文件代替缺失的源表。
+**从原始资源重新生成时**：完整边境武器和怪物需要相应的可读 PC 数据（例如 `mhfdat.bin`、`mhfsdt.bin`、`mhfemd.bin` 及对应模型或场景）。上游边境怪物原生行为提取还用到 Vita `research/mhfz/eboot.bin.elf`，铳枪另需由它生成的 `shell_geometry.bin`、`reload_hinges.bin`。狱狼龙的原生选招另用匹配的 4U `main.elf`。如已有可信转换结果，可直接用 `--plugins` 读 `target/assets`，另配相应 `romfs/nativeNX`；不要拿 GU 文件代替缺失的源表。
 
 **启用模组**：省略 `--data-only` 生成 `runtime_mods/gu-<包名>/`（含最小 Lua 入口、`content.json`，以及选定的 RomFS 输出）。Native/WASM 可改用 [C 入口](examples/forge-content-c/main.c) 提交相同 JSON，不要再同时开 Lua 入口。`--plugins` 指向**可信的本地转换结果**，按清单只读 `<包名>/target/assets/`；导入 `bindings.rs` 时按 `port.toml` 核对每个实体的 `SPECIES` 常量；缺件或物种不符会停止，不覆盖旧目录。穿龙棍和磁斩锤的 12 份运行时表随模组写入 `romfs/nativeNX/relink/`。未由上述步骤生成的模型、贴图、动作、声音和场景归档需自行配齐，仓库不分发游戏资产。
 

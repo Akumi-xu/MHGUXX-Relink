@@ -370,6 +370,8 @@ RoomPassword =       ; optional: a password for the room
 
 **没有 Vita 也能转换的内容**：用自备的 4G 明文 CCI 或 RomFS、GU 1.4.0 `romfs/nativeNX` 和[离线工具](sdk/runtime-mod/converters/build_port_tools.py)，可生成千剑山、蛇王龙和蛇帝龙的两个关联包，含场景、头尾实体、任务和声音。蛇王龙包需用生成的绑定启用 `em090-dalamadur` 重新编译；ARM 回放不等于实机战斗。
 
+**导入自备边境整合包**：[202612260750 版导入步骤](sdk/runtime-mod/README.md#边境整合包与-rust-绑定)支持 16 个包的数据导出。其中穿龙棍、磁斩锤、6 个极之型、古迹、遗物装备和伤害数字可生成 11 个 Relink 模组，极之型仍需重新编译。四只边境怪物可从成品 ARC 导出 Rust 资源声明（86 个资源槽、6 个音库引用），褪色者可提取三份特效路由。**资源声明不是完整战斗绑定**，还需生成怪物行为和褪色者招式数据。仓库只提供导入代码，不附带游戏资产或旧插件。
+
 **边境 PC 动作与时序**：`--frontier-motions` 导出 8 类武器的猎人动作、装备挂点和磁斩锤独立部件曲线。配合 `--frontier-effects` 可查输入窗口、换手时点和磁吸跨片段事件。`--frontier-media` 转换武器、怪物音库及部分 HUD、震动和音效事件。另支持部分图标和古迹小地图边界。磁斩锤可用 [`--magnet-spike-assets`](sdk/runtime-mod/README.md#直接导入磁斩锤) 直接导入本地完整转换结果，不需先打包 Forge 插件。
 
 **边境怪物动作**：`--frontier-monsters` 从本地明文 PAC 导出骨架、LMT 和粒子触发时序。普通 PC 客户端实测 25 组、854 个片段，HY5 覆盖前者，共 35 组、1,709 个片段。四个已注册怪物另有 639 条控制器标记和 99 组动作序列；它们的源 PAC 均为 ECD，未用其他怪物的动作替代。**这是离线转换，不是可直接安装的完整怪物包。** 见 [SDK 的导入步骤及缺件说明](sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据)。

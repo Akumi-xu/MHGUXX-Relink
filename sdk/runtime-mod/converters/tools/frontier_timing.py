@@ -453,6 +453,22 @@ def part_clocks(parts):
     return lengths
 
 
+def private_steps(actions):
+    # Opcode 2 names a state, not a motion; clips below 1000 are shared hunter motions.
+    return [s for a in actions for s in a['steps'] if s['op'] != 2 and s['clip'] >= 1000]
+
+
+def unused_handoffs(bank, actions, hunter_clips, parts):
+    # Only 1441 has been cross-checked against socket(), both hunter banks and the part bank.
+    if (bank != 'frontier_ms' or not parts or not any(g == 4 for g, _ in parts)
+            or not any(1400 <= c < 1500 for c in hunter_clips) or 1441 in hunter_clips or (4,41) in parts):
+        return []
+    played = {s['clip'] for s in private_steps(actions)}
+    if not played or 1441 in played:
+        return []
+    return [cut for cut in _handoffs(bank) if cut['clip'] == 1441]
+
+
 def resolve_clocks(timing, bank, body, parts=None):
     events = timing['controller']
     if bank == 'frontier_sa' and 1498 in body:
@@ -536,6 +552,35 @@ WEAPONS = {  # mhfz-weapon-port::hunter::actions, not GU weapon IDs
 STATE_COUNTS = {magic: n for _, n, magic in WEAPONS.values()}
 
 
+def program_header(magic):
+    return struct.pack('<4sHH', magic, {b'FSAA': 5, b'FMSA': 8}.get(magic, 3), STATE_COUNTS[magic])
+
+
+def magnet_parameters(data, at, states):
+    # The end of the step/branch/event directory must meet MSFX exactly, not a tag within a row.
+    if not data.startswith(b'MSFX', at) or at+8 > len(data):
+        raise ValueError('missing MSFX contact table')
+    count, = struct.unpack_from('<I', data, at+4)
+    at += 8+40*count
+    if count < 13 or not data.startswith(b'MSHT', at):
+        raise ValueError('invalid MSFX or MSHT directory')
+    at += 4
+    for family, selectors in ((120,9), (121,14)):
+        if not data.startswith(struct.pack('<HH', family, selectors), at):
+            raise ValueError('invalid Magnet Spike shape bank')
+        at += 4
+        for _ in range(selectors):
+            if at+2 > len(data):
+                raise ValueError('truncated Magnet Spike shape')
+            at += 2 + 40*struct.unpack_from('<H', data, at)[0]
+    for tag, size in ((b'MSTR',2*states), (b'MSCT',states), (b'MSPR',83*2+states)):
+        if not data.startswith(tag, at):
+            raise ValueError('missing Magnet Spike action parameters')
+        at += 4+size
+    if at != len(data):
+        raise ValueError('invalid Magnet Spike action length')
+
+
 def table_clocks(data, bank, *, program=False):
     """Read FZ action gates and raw source tracks, independently of the SDT hit volumes.
 
@@ -558,8 +603,10 @@ def table_clocks(data, bank, *, program=False):
 
     remaining = 65536
     def rows(at, fmt):
-        nonlocal remaining
+        nonlocal remaining, minimum
         n = word(at)
+        if program and word(at+4) != (minimum if n else 0):
+            raise ValueError('non-contiguous Frontier program directory')
         remaining -= n
         if not n:
             return ()
@@ -567,14 +614,19 @@ def table_clocks(data, bank, *, program=False):
         end = start + struct.calcsize(fmt)*n
         if remaining < 0 or end > len(data):
             raise ValueError('invalid Frontier timing rows')
+        if program:
+            minimum = end
         return struct.iter_unpack(fmt, data[start:end])
 
     if program:
         base = 16
         minimum = base + 24*states + 4
-        if data[:4] != magic or word(12) != minimum:
+        if (not data.startswith(program_header(magic)) or word(12) != minimum
+                or data[minimum-4:minimum-2] != b'HZ' or word(8) > 65535):
             raise ValueError('wrong Frontier program directory')
         minimum += word(8)*40
+        if minimum > len(data) or magic == b'FMSA' and not word(8):
+            raise ValueError('short Frontier contact table')
     else:
         minimum = 0x664
         entry = pointer(0x614) + 8*weapon
@@ -595,6 +647,8 @@ def table_clocks(data, bank, *, program=False):
         raise ValueError('empty Frontier action clock')
     result = dict(actions=actions, gate_fields=['step','mode','blend','frame','cycle'])
     if program:
+        if magic == b'FMSA':
+            magnet_parameters(data, minimum, states)
         return result
     for descriptor, key, fmt in [(0x618,'source_fx','<4H2B3h'), (0x61c,'sound','<11H')]:
         track = result[key] = []

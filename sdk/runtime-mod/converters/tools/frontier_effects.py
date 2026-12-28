@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 from .frontier_quest import has_parameters, members, read_archive
-from .frontier_timing import resolve_clocks, table_clocks, triggers
+from .frontier_timing import resolve_clocks, table_clocks, triggers, unused_handoffs
 
 TEX, MRL, MOD, EFL, PEL = 0x241F5DEB, 0x2749C8A8, 0x58A15856, 0x6D5AE854, 0x5A525C16
 
@@ -141,6 +141,11 @@ def build_effects(exe, dat, gu, bank, files, clips, staging, program=None, weapo
     missing_clips = set()
     body = {c['clip']: c for c in clips if 'clip' in c and not c['female_override']}
     resolve_clocks(timing, bank, body, weapon_frames)
+    unused = {cut['clip'] for cut in unused_handoffs(bank, clocks.get('actions', []),
+              {c['clip'] for c in clips if 'clip' in c}, weapon_frames)}
+    for cut in timing['handoffs']:
+        if cut['clip'] in unused:
+            cut['unreferenced'] = True
     for event in timing['controller'] + timing['observations'] + timing['gates'] + timing['scene'] + timing['handoffs']:
         indices = [event.get(k) for k in ('route', 'delayed_route', 'flash_route')]
         if any(not 0 <= i < len(routes) for i in indices + event.get('routes', []) if i is not None):
@@ -149,7 +154,8 @@ def build_effects(exe, dat, gu, bank, files, clips, staging, program=None, weapo
             continue
         if event['clip'] not in body:
             event['missing_clip'] = True
-            missing_clips.add(event['clip'])
+            if not event.get('unreferenced'):
+                missing_clips.add(event['clip'])
         elif event['frame'] >= body[event['clip']]['frames'] and 'continuation' not in event:
             event['outside_clip'] = True
             outside += 1
@@ -166,4 +172,4 @@ def build_effects(exe, dat, gu, bank, files, clips, staging, program=None, weapo
                 controller=len(timing['controller']), gates=len(timing['gates']), scene=len(timing['scene']),
                 observations=len(timing['observations']), handoffs=len(timing['handoffs']),
                 continued=sum('continuation' in e for e in timing['controller']), unreachable=len(timing.get('unreachable', [])),
-                missing_clips=sorted(missing_clips) if clips else None, outside_clip=outside if clips else None)
+                unused_handoffs=sorted(unused), missing_clips=sorted(missing_clips) if clips else None, outside_clip=outside if clips else None)
