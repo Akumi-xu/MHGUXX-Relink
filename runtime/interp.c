@@ -1210,6 +1210,12 @@ static void own_mark(uint32_t lo, uint32_t hi) {
 void interp_add_range(uint32_t lo, uint32_t hi) {
     pthread_mutex_lock(&range_lock);
     for (int i = 0; i < nranges; i++) {  // (one touching or overlapping it grows: ranges only ever grow)
+        // guest_exec may re-submit its entire allocation on each callback.
+        // Ranges never shrink. Already covered bytes need no additional marks.
+        if (lo >= ranges[i].lo && hi <= ranges[i].hi) {
+            pthread_mutex_unlock(&range_lock);
+            return;
+        }
         if (lo <= ranges[i].hi && hi >= ranges[i].lo) {
             if (lo < ranges[i].lo) __atomic_store_n(&ranges[i].lo, lo, __ATOMIC_RELEASE);
             if (hi > ranges[i].hi) __atomic_store_n(&ranges[i].hi, hi, __ATOMIC_RELEASE);

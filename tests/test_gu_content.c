@@ -1159,6 +1159,20 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     memcpy(batch + size, "]}", 2);
     assert(send(c, batch, size + 2) == 2);
 }
+// Synthetic guest addresses below the game. Include partial chunks and a gap within one chunk.
+static void test_interp_ranges(void) {
+    const uint32_t b = MAIN_BASE / 2;
+    interp_add_range(b + 4, b + 0x208);
+    interp_add_range(b + 4, b + 0x208);  // same range
+    interp_add_range(b + 8, b + 0x204);  // strictly contained
+    assert(!interp_owns(b + 3) && interp_owns(b + 4) && interp_owns(b + 0x207));
+    interp_add_range(b + 0x20c, b + 0x210);
+    assert(!interp_owns(b + 0x208) && interp_owns(b + 0x20c));
+    interp_add_range(b + 0x208, b + 0x20c);  // touching
+    interp_add_range(b, b + 8);              // overlapping
+    for (uint32_t p = b; p < b + 0x210; p++) assert(interp_owns(p));
+    assert(!interp_owns(b - 1) && !interp_owns(b + 0x210));
+}
 int main(int argc, char **argv) {
     mixed = argc > 1;
     full = mixed && !strcmp(argv[1], "full");
@@ -1209,5 +1223,6 @@ int main(int argc, char **argv) {
     // Two Edge levels; Branch builds its single level for all 14 infusion states.
     assert(weapons == 2 && levels == 2 + 14);
     assert(continued == 1 && prev && (full ? !hooks : hooks >= prev));
+    test_interp_ranges();
     printf("Embedded GU adapter OK (%d hooks, %d originals)\n", hooks, prev);
 }
