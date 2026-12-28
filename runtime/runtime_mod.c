@@ -106,10 +106,16 @@ typedef struct {
     void *wfn;
 } RmEvent;
 
-typedef struct {
+typedef struct RmConflict {
     int active;
     int kind;
     char detail[240];
+    // Only for HOOK_WRITE. Keep the first sample even when values change every frame.
+    uint32_t addr;
+    int slot;
+    const RmMod *earlier, *later;
+    uint64_t occurrences;
+    struct RmConflict *next_write;
 } RmConflict;
 
 struct RmCall {
@@ -260,6 +266,7 @@ struct RmHost {
     RmPatch **patches; int npatches, cap_patches;
     RmPatchOrig *patch_orig; int npatch_orig, cap_patch_orig;
     RmConflict **conflicts; int nconflicts, cap_conflicts;
+    RmConflict *write_conflicts[64];  // non-owning buckets into conflicts, reset with the host
     RmGuestBlock *guest_blocks; int nguest_blocks, cap_guest_blocks;  // guest_alloc arena (HLE heap + reuse)
     RmClaim *claims; int nclaims, cap_claims;
     RmInstance *instances; int ninstances, cap_instances; uint32_t next_instance_id;                       // content ID claims (see rm_host_content_claim)
@@ -288,6 +295,7 @@ struct RmHost {
 
 static RmHost g_host;
 static RmHost *H = &g_host;
+static pthread_mutex_t conflict_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static void set_error(const char *fmt, ...);
 void rm_host_set_error(const char *fmt, ...);
@@ -1150,14 +1158,25 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     }
 
     emit_manage_row(emit, ctx, "rm.manage.conflicts", settings_text(language, "Mod conflicts"), "");
-    if (H->nconflicts == 0) {
+    // Writers may grow the vector while the menu is open. Never call emit under the lock.
+    pthread_mutex_lock(&conflict_mu);
+    int nconflicts = H->nconflicts;
+    pthread_mutex_unlock(&conflict_mu);
+    if (!nconflicts)
         emit_manage_row(emit, ctx, "rm.manage.no_conflicts", settings_text(language, "No conflicts found"), "");
-    } else {
-        for (int i = 0; i < H->nconflicts; i++) {
-            if (!H->conflicts[i]->active) continue;
-            snprintf(id, sizeof id, "rm.manage.conflict.%d", i);
-            emit_manage_row(emit, ctx, id, H->conflicts[i]->detail, H->conflicts[i]->detail);
+    for (int i = 0; i < nconflicts; i++) {
+        pthread_mutex_lock(&conflict_mu);
+        RmConflict *c = H->conflicts[i];
+        uint64_t count = c->occurrences;
+        pthread_mutex_unlock(&conflict_mu);
+        if (!c->active) continue;
+        snprintf(id, sizeof id, "rm.manage.conflict.%d", i);
+        const char *detail = c->detail;
+        if (count > 1) {
+            snprintf(help, sizeof help, "x%llu | first: %s", (unsigned long long)count, detail);
+            detail = help;
         }
+        emit_manage_row(emit, ctx, id, detail, detail);
     }
     if (H->nfailed > 0 || runtime_mods_last_init_error()[0]) {
         snprintf(title, sizeof title, "%s: %s", settings_text(language, "Failed"), runtime_mods_last_init_error());
@@ -1456,23 +1475,63 @@ int runtime_mod_hook_has(uint32_t addr) {
     return 0;
 }
 
-static void record_conflict(int kind, const char *detail) {
+static RmConflict *append_conflict_locked(int kind, const char *detail) {
     RmConflict *c = vec_new((void ***)&H->conflicts, &H->nconflicts, &H->cap_conflicts, sizeof *c);
-    if (!c) return;
+    if (!c) return NULL;
     c->active = 1;
     c->kind = kind;
     snprintf(c->detail, sizeof c->detail, "%.239s", detail ? detail : "");
-    LOG("[rm] conflict: %s\n", c->detail);
+    return c;
+}
+
+static void record_conflict(int kind, const char *detail) {
+    pthread_mutex_lock(&conflict_mu);
+    RmConflict *c = append_conflict_locked(kind, detail);
+    pthread_mutex_unlock(&conflict_mu);
+    if (c) LOG("[rm] conflict: %s\n", c->detail);
 }
 
 // Hook write tracking: read-modify-write composes automatically (A +10, B sees +10 then +100 => +110); identical writes
 // merge; an absolute write over an earlier different writer without reading it is recorded as a conflict (last write
 // wins, like an override; fix by using call_arg/call_result or priority/load order).
 static const char *call_slot_name(int slot) {
-    static __thread char nm[8];
-    if (slot >= 0 && slot < 8) { snprintf(nm, sizeof nm, "r%d", slot); return nm; }
-    return "result";
+    static const char *const names[] = {
+        "r0", "r1", "r2", "r3", "entry_sp+0", "entry_sp+4", "entry_sp+8", "entry_sp+12", "result"
+    };
+    return names[slot];
 }
+
+// Only the conflict path pays for grouping. A changing pointer/value must not allocate
+// and log a fresh row on every call. Mod objects have stable addresses until shutdown.
+static void record_hook_write(uint32_t addr, int slot, RmMod *earlier, uint32_t old, RmMod *later, uint32_t value) {
+    size_t buckets = sizeof H->write_conflicts / sizeof H->write_conflicts[0];
+    size_t bucket = ((addr >> 2) ^ (unsigned)slot) % buckets;
+    pthread_mutex_lock(&conflict_mu);
+    for (RmConflict *c = H->write_conflicts[bucket]; c; c = c->next_write) {
+        if (c->addr == addr && c->slot == slot && c->earlier == earlier && c->later == later) {
+            c->occurrences++;
+            pthread_mutex_unlock(&conflict_mu);
+            return;
+        }
+    }
+    char d[240];
+    snprintf(d, sizeof d, "hook %s conflict at %s: %s set %u, %s writes %u without reading it [%s] "
+             "(last write wins; read-modify-write to merge)",
+             slot == 8 ? "result" : "arg", hook_name(addr), earlier->id, old, later->id, value, call_slot_name(slot));
+    RmConflict *c = append_conflict_locked(RM_CONFLICT_HOOK_WRITE, d);
+    if (c) {
+        c->addr = addr;
+        c->slot = slot;
+        c->earlier = earlier;
+        c->later = later;
+        c->occurrences = 1;
+        c->next_write = H->write_conflicts[bucket];
+        H->write_conflicts[bucket] = c;
+    }
+    pthread_mutex_unlock(&conflict_mu);
+    if (c) LOG("[rm] conflict: %s\n", c->detail);
+}
+
 static void call_note_read(RmCall *c, RmMod *mod, int slot) {
     if (!c || slot < 0 || slot > 8) return;
     c->track[slot].reader = mod;
@@ -1481,10 +1540,7 @@ static void call_note_write(RmCall *c, RmMod *mod, int slot, uint32_t value) {
     if (!c || !mod || slot < 0 || slot > 8) return;
     typeof(c->track[0]) *t = &c->track[slot];
     if (t->writer && t->writer != mod && t->value != value && t->reader != mod) {
-        char d[220];
-        snprintf(d, sizeof d, "hook %s conflict at %s: %s set %u, %s writes %u without reading it (last write wins; read-modify-write to merge)",
-                 slot == 8 ? "result" : "arg", hook_name(c->addr), t->writer->id, t->value, mod->id, value);
-        record_conflict(RM_CONFLICT_HOOK_WRITE, d);
+        record_hook_write(c->addr, slot, t->writer, t->value, mod, value);
     }
     t->writer = mod;
     t->value = value;
@@ -7328,7 +7384,13 @@ void runtime_mods_shutdown(void) {
     for (int i = 0; i < H->npatches; i++) free(H->patches[i]);
     free(H->patches); H->patches = NULL; H->npatches = H->cap_patches = 0;
     free(H->patch_orig); H->patch_orig = NULL; H->npatch_orig = H->cap_patch_orig = 0;
-    for (int i = 0; i < H->nconflicts; i++) free(H->conflicts[i]);
+    memset(H->write_conflicts, 0, sizeof H->write_conflicts);
+    for (int i = 0; i < H->nconflicts; i++) {
+        RmConflict *c = H->conflicts[i];
+        if (c->occurrences > 1)
+            LOG("[rm] conflict total: %llu | first: %s\n", (unsigned long long)c->occurrences, c->detail);
+        free(c);
+    }
     free(H->conflicts); H->conflicts = NULL; H->nconflicts = H->cap_conflicts = 0;
     pthread_mutex_lock(&g_guest_arena_lock);
     free(H->guest_blocks); H->guest_blocks = NULL; H->nguest_blocks = H->cap_guest_blocks = 0;
@@ -7548,8 +7610,10 @@ int runtime_mods_event_count(void) {
 }
 int runtime_mods_conflicts_count(int kind) {
     int n = 0;
+    pthread_mutex_lock(&conflict_mu);
     for (int i = 0; i < H->nconflicts; i++)
         if (H->conflicts[i]->active && (kind == 0 || H->conflicts[i]->kind == kind)) n++;
+    pthread_mutex_unlock(&conflict_mu);
     return n;
 }
 int runtime_mods_error_count(const char *mod_id) {

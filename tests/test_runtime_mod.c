@@ -2583,6 +2583,7 @@ static void test_hook_write_merge(void) {
         rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
         const RmUiRow *cf = row_find(&b, "rm.manage.conflict.0");
         CHECK(cf && strstr(cf->title, "hook arg conflict at game.hit") && strstr(cf->title, "over-b writes 9"));
+        CHECK(cf && strstr(cf->title, "[r0]"));
         stop();
     }
     {
@@ -2602,8 +2603,53 @@ static void test_hook_write_merge(void) {
                runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE));
         CHECK(r == 100);
         CHECK(runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE) == 1);
+        CHECK(hit_call(5, 3, 2) == 100);
+        Rows b = {0};
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *cf = row_find(&b, "rm.manage.conflict.0");
+        CHECK(cf && strstr(cf->title, "x2 | first: hook result conflict") && strstr(cf->title, "[result]"));
         stop();
     }
+}
+
+// One busy hook, two slots and opposite writer orders. Vary values on every
+// call to catch grouping by formatted text. A fresh host must start empty.
+static void test_hook_write_groups(void) {
+    mod("slots-a", "",
+        "local n=0\n"
+        "rm.hook('game.hit', rm.BEFORE, 10, function(c)\n"
+        "  n=n+1; rm.call_set_arg(c, 1, n)\n"
+        "  if n%2==1 then rm.call_set_arg(c, 7, n) end\n"
+        "end)\n"
+        "rm.hook('game.hit', rm.BEFORE, -10, function(c) rm.call_set_arg(c, 1, 4) end)\n");
+    mod("slots-b", "",
+        "rm.hook('game.hit', rm.BEFORE, 0, function(c)\n"
+        "  rm.call_set_arg(c, 1, 0); rm.call_set_arg(c, 7, 0)\n"
+        "end)\n");
+    uint32_t saved = LD32(0x1000000cu);
+    const char *ids[] = {"slots-a", "slots-b"};
+    for (int pass = 0; pass < 2; pass++) {
+        start(ids, 2);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE) == 0);
+        int mismatches = 0;
+        for (int i = 0; i < 512; i++)
+            if (hit_call(5, 3, 2) != 25) mismatches++;
+        CHECK(mismatches == 0);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_HOOK_WRITE) == 3);
+        Rows b = {0};
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *reg = row_find(&b, "rm.manage.conflict.0");
+        const RmUiRow *stack = row_find(&b, "rm.manage.conflict.1");
+        const RmUiRow *reverse = row_find(&b, "rm.manage.conflict.2");
+        CHECK(reg && strstr(reg->title, "x512 |") && strstr(reg->title, "[r1]") &&
+              strstr(reg->title, "slots-a set 1, slots-b writes 0"));
+        CHECK(stack && strstr(stack->title, "x256 |") && strstr(stack->title, "[entry_sp+12]"));
+        CHECK(reverse && strstr(reverse->title, "x512 |") && strstr(reverse->title, "[r1]") &&
+              strstr(reverse->title, "slots-b set 0, slots-a writes 4"));
+        CHECK(!row_find(&b, "rm.manage.conflict.3"));
+        stop();
+    }
+    ST32(0x1000000cu, saved);
 }
 
 static void test_ui_panel(void) {
@@ -5902,6 +5948,7 @@ int main(int argc, char **argv) {
     test_f1_events();
     test_hook_chain();
     test_hook_write_merge();
+    test_hook_write_groups();
     test_guest_alloc_exec();
     test_guest_arena_stats();
     test_short_replace_errors();
