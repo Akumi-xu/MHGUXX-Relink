@@ -139,7 +139,7 @@ int runtime_mods_hook_count(void);
 int runtime_mods_setting_count(void);
 int runtime_mods_event_count(void);
 int runtime_mods_patch_count(void);
-int runtime_mods_conflicts_count(int kind);
+int runtime_mods_conflicts_count(int kind);  // retained rows (HOOK_WRITE groups), kind 0 counts all kinds
 int runtime_mods_error_count(const char *mod_id);
 const char *runtime_mods_last_init_error(void);
 const char *runtime_mods_last_error(void);

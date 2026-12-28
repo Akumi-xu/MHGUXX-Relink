@@ -1973,6 +1973,18 @@ focus index after drawing the page (no guest-memory pointer exposure). Linux: `m
 - **事件**：所有订阅者都执行（各自独立，无共享写）；缓存/顺序审查即可。
 - **指令钩子**：同 PC 多处理器按 priority 全部执行；参数写入遵循同一 RMW/覆盖规则与 `RM_CONFLICT_HOOK_WRITE`。
 
+#### 如何读同一入口的多条写入记录
+
+一次运行中，`RM_CONFLICT_HOOK_WRITE` 按 **入口地址、槽位、前一个写入方、后一个写入方** 分组。首次记录保留两边的值，后续值即使变化也只累计次数。
+F1 管理页的 `xN` 包含首次。正常关闭时，重复组会输出一条 `[rm] conflict total:` 汇总。`runtime_mods_conflicts_count` 统计保留的行数。
+例如 A→B 改写 `r1`、A→B 改写 `entry_sp+12` 和 B→A 改写 `r1` 分为三行。计数单位是触发写入告警的次数，单次调用就可能涉及多行。
+
+- 参数 0–3 对应 `r0`–`r3`，4–7 对应入口栈 `entry_sp+0/+4/+8/+12`，整数返回值单列为 `result`。此检查只跟踪经过调用接口的这些槽位。VFP 参数和直接内存写入不在统计内。
+- 先按签名核实哪些槽位有意义。例如硬浮点调用用 `r0` 传角色、`s0` 传消耗量时，`r1` 告警本身无法证明消耗量发生了变化。
+  AROUND 只转发时直接调用 `call_next`。需要修改时只读写目标槽位，避免将回调的临时寄存器整组写回。
+- 排查时先分别单装，再对照两种加载顺序。核对实际执行优先级、原函数调用次数和最终结果。切换武器或退出任务后，确认旧处理器已停止修改新状态。
+  无游戏资源的回归示例见 [test_hook_write_merge 和 test_hook_write_groups](../tests/test_runtime_mod.c)。
+
 ### 4. 自动化/CI 建议
 
 ```sh
