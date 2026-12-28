@@ -4,7 +4,7 @@ Deployed from https://github.com/kholia/OSX-KVM (already cloned in this director
 commit `4c378a4` "Support for macOS Tahoe"). Only this `.work/OSX-KVM` directory,
 `/tmp` and `evidence/` were modified. Other `.work` dirs and the main repo were not touched.
 
-Last updated: 2026-12-29 03:20 (Asia/Shanghai). **Install is still running** — see
+Last updated: 2026-12-29 03:40 (Asia/Shanghai). **Install is still running** — see
 "Current state" below for the latest verified stage.
 
 ---
@@ -259,6 +259,20 @@ image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
     ~20–40 min more for stage 1 at current rate, then automatic reboot. Treat the
     on-screen ETA (1h46m) as pessimistic/unreliable; either way full install + stage 2
     + Setup Assistant was **not** going to finish inside the deployment session.
+  - **03:40 update — download/prep DONE, final install phase in progress**: at ~03:31
+    the installer switched to high-speed writes (~280–295 MB/s: MacHDD `wr_bytes`
+    19.7 -> 27.8 GB, `wr_ops` 23k, qcow2 13 -> 28 GB), expanding/copying the downloaded
+    payload. At **03:35:49** the "Install macOS Sonoma" window was replaced by the
+    full-screen **Apple-logo install progress bar: "About 29 minutes remaining..."**
+    (`evidence/apple-progress-start.png`, `evidence/stage2-apple-progress-start.png`;
+    frames `evidence/install-monitor2/025-033542.png` onward, ~8 KB PNGs). Guest no
+    longer has Apple CDN connections (only APNs 5223); MacHDD `rd_bytes` 36.5 GB /
+    `wr_bytes` 32.5 GB / 985k read ops / 255 flushes -> actual install I/O in progress.
+    **The earlier "1h44m" ETA was the download/prep phase and is superseded by this
+    ~29 min countdown** (estimated finish ~04:05), after which the VM should reboot into
+    Setup Assistant (possibly via OpenCore picker — watch the monitor frames). At
+    03:36:50: pid 249576 alive, RSS 4.23 GB, CPU ~169%, host avail RAM ~3.4 GB, qcow2
+    28 GB; progress bar x≈586/758 (~27%) and moving.
 - **VM**: RUNNING, pid **249576** (`cat qemu.pid`), 4 vCPUs, 4096 MiB RAM, QEMU RSS
   ~4.13 GB, CPU ~155%. VNC `127.0.0.1:5901`; QMP `qmp.sock`; original
   `OpenCore/OpenCore.qcow2`. Host available RAM at 03:14: **3.5–3.8 GB** (used 12.1 GB).

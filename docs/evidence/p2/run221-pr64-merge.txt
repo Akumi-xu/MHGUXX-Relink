@@ -1,0 +1,22 @@
+run221：PR #64 审查/合并（OHOS Graphics Accelerate 超帧 + XEngine 超分/VRS + HMOS 开关）+ 审查修复（2026-12-29）
+
+== PR #64 ==
+- 作者 fengs2021，分支 pr-ohos-ga，base bcd99be9，head 0234ff95（24 文件 +1422/−474，含 2 个新 ohos-accel 文档）；CI runtime-mods pass；mergeable CLEAN。
+- 内容：`ohos_framegen.c/h` 重写（官方内插模式 + FG_PRESENT_BY_GAME，一次配置→Activate→CreateImage×3；颜色直接用送显纹理，深度 blit 重采样，CvvZ ZERO_TO_ONE_FORWARD_Z，NVN z=(z+w)*0.5 折入矩阵，预测帧先送显/真实帧后送显，连续 3 帧历史，输入缺失降级；与通用 `framegen.c/h` 分离，全部挂点在 `#ifdef MHGU_OHOS`）；XEngine 空域超分/自适应 VRS + `camera_jitter` capture-only（仅超帧也可用）；`device.c`/`exec.c`/`fsr.c`/`vi.c`/`overlay.cpp` 挂点（OHOS 守卫）；`config.c/h` 新增 `[Graphics] FrameGen`/`Upscale`（OHOS-only g_settings，旧 AccelPreset 保留兼容，MHGU_FRAMEGEN/MHGU_UPSCALE env）；HMOS 页两个中文开关；`services/misc.c` `settings_language` 跟随 `[Application] Language`；HAP 语言 env；`docs/ohos-accel` 移植/审计文档。
+- 审查：无 TODO/FIXME/panic/assert/system/popen 新增；无新增导出/ABI（仍 59/v17）；通用 framegen.c/h 未改；OHOS 守卫核对 device/exec/fsr/vi/camera_jitter/overlay/settings；CI pass。approve + merge **`d014cebf`**。
+- 审查发现并在合并后立即修复（commit `c685d241`）：
+  1. `AppScope string.json` 的 `app_name` 仍是开发名 `MHGUXX-FG` → 恢复 `MHGUXX-Relink`。
+  2. `ohos_framegen.c` 的 `MHGU_FRAMEGEN_DUMP` 调试转储默认开启：`if (getenv("MHGU_FRAMEGEN_DUMP") || true)` 无条件分配 prev_image，且 `fgp_dump_target/frame` 在 env 未设时仍对 30/60/90 帧做回读并写 `shots/fg_*.png`（每局默认写 9 张 + 3 次 200ms 回读等待）。改为 opt-in：未设/0 关闭（不分配、不回读、不写）；`=1` 转储 30/60/90；`=<n>`（n>1）只转储第 n 帧；prev_image 仅请求转储时分配。
+  3. `ohos_framegen.c` 在定义前调用 `vk_framegen_wants_fg`/`vk_framegen_wants_present`，无原型（C99+ clang 报 implicit-function-declaration error；用 `clang -std=c11 -fsyntax-only -DMHGU_OHOS` 复现）→ 增加 `#include "ohos_framegen.h"`，语法检查 rc=0。
+  4. `config.c` 的 DEFAULT_INI 无条件加入 `FrameGen`/`Upscale`，但 g_settings 行仅在 MHGU_OHOS 编译，Linux/Windows/Android 新配置会报两条 unknown setting → 改为 `OHOS_GFX_DEFAULT_INI` 宏（非 OHOS 为空）。
+  5. `settings_locale.h` 的西班牙语表 5 条新 OHOS 文案误粘成法语 → 改为西班牙语。
+  6. `overlay.cpp`/`ohos_framegen.h` 中指向通用 `framegen.c` 的过时注释改为 `ohos_framegen.c`。
+- 保留的作者设计/已知项：HAP 启动器硬编码 `MHGU_LANGUAGE=8`/`MHGU_LOCALE=zh`（设置菜单已保存语言仍优先；`MHGU_LANGUAGE` 会把游戏语言强制为简体中文，若要支持 OHOS 多语言需后续做启动器语言选择）；`settings_language` 跟随 `[Application] Language` 为跨平台行为变化（原恒 en-US；`MHGU_LANG` env 仍优先）；旧 `AccelPreset` 仅 ini 兼容。
+
+== 验证（master `c685d241`）==
+- Linux `make -j2`：通过（relink/updater）。
+- `make ci`：runtime-mod **2183 checks** 双后端 0 failures、docs **96/0**（PR 新增 2 个 ohos-accel .md）、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6。
+- `make test-settings`、`make test-settings-panel`、`make test-settings-locale`、`make test-actions`（2,983,473 checks）全通过（覆盖默认 ini/unknown keys、面板主题/触摸/设置项、全部语言文案、actions 层）。
+- `clang -std=c11 -fsyntax-only -DMHGU_OHOS` 编译 `runtime/nvn/vulkan/ohos_framegen.c`：rc=0（修复头文件原型后）。
+- 未验证/限制：本机无 OHOS SDK/设备，未做 `PLATFORM=ohos` 编译、HAP 打包、真机超帧/超分/VRS 复验（作者在 SGT-AL10/Maleoon 935 上实测：仅超帧 58.6 渲染 + 58.6 预测 = 117.2 送显/120Hz，无闪烁；pacing 观感/双送显在作者交付报告中列为未验证项）；无 OHOS 设备，Dummy/语言/`MHGU_FRAMEGEN_DUMP` 改动未真机验证；`MHGU_LANGUAGE=8` 强制中文未改。
+- 提交：`d014cebf`（merge PR #64）、`c685d241`（审查清理）；CI 见下方追加。
