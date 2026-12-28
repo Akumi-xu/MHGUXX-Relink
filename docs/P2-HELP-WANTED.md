@@ -46,7 +46,7 @@
 
 - `rm.patch_add` 重叠字节改为相对原始字节的 diff3 合并：A 改 byte0、B 改 byte1（完整缓冲里对方字节=原始值）→ 自动合并；写当前值合并；后补丁写原始值保留前层；第三值才冲突（整段拒绝、前层保留、`RM_CONFLICT_PATCH_BYTES` 详情 original/owner/current/wanted、F1/日志）；成功重叠记 `[rm] patch merge:`；成功加层后 `patch_recompute()`，移除按原始+剩余改动字节重算。
 - 不自动按位合并 hook 参数/返回值（枚举/标志/指针语义不可推断；RMW/相同值合并保留，绝对写 last-wins + `RM_CONFLICT_HOOK_WRITE`）；REPLACE 整函数独占不合并，可组合用 BEFORE/AROUND/AFTER；怪物多订阅者维持“首个合法决定”。
-- 验证：`make test-runtime-mod` 2183（+17）、`make ci` 2183、leak 2183/0 与 1769/0（valgrind 0/0）、rmod_check 24、docs 93/0；`test-gu-content` 461/461/473/0；Android/Windows 见证据。未验证：真实模组组合实机；字节级不推断多字节字段；后补丁不能强制改回原值。证据 `evidence/p2/run219-patch-conflict-merge.txt`。
+- 验证：`make test-runtime-mod` 2183（+17）、`make ci` 2183、leak 2183/0 与 1769/0（valgrind 0/0）、rmod_check 24、docs 93/0；`test-gu-content` 461/461/473/0；Android `android_rc=0`；Windows CI run `52347365025` success（`23/23 COFF + 59/59 exports`、Windows runtime-mod **2169 checks**）。未验证：真实模组组合实机；字节级不推断多字节字段；后补丁不能强制改回原值。证据 `evidence/p2/run219-patch-conflict-merge.txt`。
 
 ## PR #66/#65 合入 + RM API 架构/防冲突 + 触控 X+A 独立图标（run218，2026-12-29）
 
