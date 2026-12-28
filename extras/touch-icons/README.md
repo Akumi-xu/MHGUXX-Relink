@@ -1,11 +1,12 @@
 # MHGU touch button icons
 
 Monster Hunter GU-style virtual gamepad button icons in SVG form, from the 32-set
-community icon pack by MEKCCK and MHRelink (the 110-icon edition), plus two lock-on
-icons per style (`lock`, `lock-on`) generated with the pack's own `gen.py` drawing
-primitives to match each look. This directory holds the 112 icon SVGs of each set
-(`<style>/<icon>.svg`), plus this README and the license; the pack's previews,
-`preview.png`, `assets/` and `gen.py` are not vendored here.
+community icon pack by MEKCCK and MHRelink (the 110-icon edition), plus three icons
+per style generated with the pack's own `gen.py` drawing primitives to match each
+look: `rxa-draw` (sheathed X+A special draw, with the R+X+A prompt badge built into
+the icon) and the two lock-on icons (`lock`, `lock-on`). This directory holds the
+113 icon SVGs of each set (`<style>/<icon>.svg`), plus this README and the license;
+the pack's previews, `preview.png`, `assets/` and `gen.py` are not vendored here.
 
 `runtime/touch_icons.c` resolves a control and the hunter's weapon/style/drawn
 state to an icon name and rasterizes `<style>/<icon>.svg` on demand for the
@@ -39,16 +40,16 @@ Full folder names, in style-id order: `white-official-01-bronze` ... `white-offi
 `official-01-bronze` ... `official-08-flat-color-nofire`,
 `hand-drawn-01-bronze` ... `hand-drawn-08-flat-color-nofire`.
 
-## Icons in each style folder (112)
+## Icons in each style folder (113)
 
 The pack groups them in `svg/basic/` (34), `svg/weapons/` (54) and
-`svg/prowler/` (22), plus the two added lock-on icons; here all 112 sit flat in the
-style folder. 108 icons
+`svg/prowler/` (22), plus the three added generated icons (`rxa-draw`, `lock`,
+`lock-on`); here all 113 sit flat in the style folder. 109 icons
 have a `128x128` viewBox; `l`, `r`, `zl` and `zr` are shoulder-button icons
 with a `128x96` (4:3) viewBox.
 
 - Basic: `b`, `b-striker`, `b-aerial`, `b-adept`, `b-valor`, `y`, `y-valor`,
-  `y-item`, `x-draw`, `x-aerial`, `x-adept`, `x-valor`, `a-gather`, `l`, `r`,
+  `y-item`, `x-draw`, `rxa-draw`, `x-aerial`, `x-adept`, `x-valor`, `a-gather`, `l`, `r`,
   `lock`, `lock-on`,
   `zl`, `zr`, `plus`, `minus`, `l3`, `r3`, `dpad`, `dpad-up`, `dpad-down`,
   `dpad-left`, `dpad-right`, `home`, `capture`, `anvil`, `autorun`, `stick-base`,
@@ -71,7 +72,9 @@ the pack is complete.
 ## Notes (from the pack)
 
 - Sheathed state: A `a-gather` (interact / gather), X `x-draw` (draw attack),
-  X+A `x-draw`, Y `y-item` (use item), B `b` (plain roll), R `r` (running).
+  X+A `rxa-draw` (the R+X+A special draw attack: its own generated icon with the
+  R+X+A prompt badge and special-draw art built into the SVG), Y `y-item` (use item),
+  B `b` (plain roll), R `r` (running).
 - Lock-on: `lock` is the open/silver padlock button (unlocked), `lock-on` the
   closed/gold one (locked); both use the same ring, base, studs and fire pattern as
   every other button of their style.
@@ -94,8 +97,10 @@ the pack is complete.
 ## Provenance and license
 
 The 110 icons per set are from the 32-set "怪物猎人 GU 虚拟按键图标" pack (including
-the sheathed / draw / style additions); `lock.svg` and `lock-on.svg` were generated
-with the pack's own `gen.py` action primitives in the same 32 looks. Created by:
+the sheathed / draw / style additions); `rxa-draw.svg`, `lock.svg` and `lock-on.svg`
+were generated with the pack's own `gen.py` action primitives in the same 32 looks
+(`rxa-draw` adds a longer R+X+A capsule badge and special-draw art; the prompt is
+part of the icon, never overlaid by the HUD). Created by:
 
 - Copyright (C) 2026 MEKCCK <asd8761425@gmail.com>
 - Copyright (C) 2026 MHRelink <asd8761425@gmail.com>

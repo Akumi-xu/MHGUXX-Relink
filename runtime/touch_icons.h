@@ -1,5 +1,5 @@
-// Touch control icons: the 32 icon sets in extras/touch-icons (4 sets x 8 looks, 112 SVGs each: the 110-icon pack
-// plus generated lock/lock-on) and the icon each
+// Touch control icons: the 32 icon sets in extras/touch-icons (4 sets x 8 looks, 113 SVGs each: the 110-icon pack
+// plus generated rxa-draw and lock/lock-on) and the icon each
 // control shows for the hunter's weapon, hunting style and drawn state. Rasterized from the SVGs with NanoSVG
 // (third_party/nanosvg) at the size the HUD asks for, on demand.
 //
@@ -41,7 +41,7 @@ const char *touch_icon_root(void);
 // The asset name (without ".svg") a control shows: static ones ("l", "zl", "dpad", "stick-base", ...) and the dynamic
 // ones the state decides:
 //   Hunter, sheathed (drawn=false; the complete weapon-out state): the pack's sheathed icons
-//       A: a-gather (interact / gather), X: x-draw (drawing attack), X+A: x-draw, Y: y-item (use item), B: b (roll),
+//       A: a-gather (interact / gather), X: x-draw (drawing attack), X+A: rxa-draw (R+X+A special draw, prompt in the icon), Y: y-item (use item), B: b (roll),
 //       R: r (running).
 //   Hunter, drawn (drawn=true):
 //       A: a-<weapon>;  X: style variant for Aerial/Adept/Valor (x-aerial / x-adept / x-valor), else x-<weapon>;

@@ -1,0 +1,32 @@
+run218：收刀状态 X+A 独立图标（R+X+A，图标自带按键提示；移除 R+A 悬浮补丁）（2026-12-28）
+
+== 问题 ==
+- 收刀状态下，X 与 X+A 两个触控按钮都显示 `x-draw`（同一个 X 图标）——「X 键还是两个」；
+  之前用 `touch_hud.cpp` 在 `x-draw` 右下角额外画一个 `R+A` 胶囊来暗示 R+X+A，属于叠加补丁，不是图标本身的按键提示。
+- 用户要求：使用按键图标生成脚本（`gen.py`）生成独立图标，按键提示（R+X+A）是图标自身的一部分，不在 HUD 叠加。
+
+== 实现 ==
+- 在图标生成脚本（`.work/new-icons/mhgu-buttons/<set>/<look>/gen.py`，32 套共享同一脚本；仓库只 vendored 生成的 SVG）中新增：
+  * `badge_rxa()`：加长胶囊键位标，含 R、+、X、+、A 五个字形（与既有 `badge_xa` 同一套圆盘/描边/字重风格）。
+  * `art_rxa_draw(acc)`：收刀特殊拔刀攻击图形：双重斩击弧光 + 拔刀剑 + 起手星芒（与 `x-draw` 的单弧光区分）。
+  * 新图标 `rxa-draw` = `action("R+X+A", GOLD, art_rxa_draw)`，标题「收刀状态 R+X+A：特殊拔刀攻击」；`action()` 对 `R+X+A` 选用 `badge_rxa()`。
+  * 生成器对 32 套样式（official / white-official / hand-drawn / white-hand-drawn × 01..08 外观）逐一重新生成，并用生成的 `x-draw.svg` 与仓库原文件逐字节比对确认样式/参数正确。
+- 仓库 `extras/touch-icons/<style>/rxa-draw.svg`：32 套各新增 1 个（共 32 个新 SVG）；每套 112 → **113** 个（110 原包 + 生成的 `rxa-draw` + `lock`/`lock-on`）。
+- `runtime/touch_icons.c`：`TOUCH_CTL_XA` 收刀状态 → `rxa-draw`（原 `x-draw`）；绘制状态仍 `xa-<weapon>`（锤/操虫棍仍 X 图标；猎猫 `nyan-xa`）；未知武器回退保持原样。
+- `runtime/touch_hud.cpp`：删除 `R+A` 胶囊叠加绘制代码；HUD 只负责绘制图标自身。
+- `runtime/touch_icons.h`、`docs/TOUCH-CONTROLS.md`、`extras/touch-icons/README.md`、9 个 README 的图标数（112→113）同步；说明图标数为 113（37 basic + 54 weapon + 22 prowler；`touch_icon_for_control` 解析 104/113）。
+- 图标提示由 SVG 自带：`rxa-draw.svg` 内含 R+X+A 胶囊与特殊拔刀图形；HUD 不再叠加任何文字/胶囊。
+
+== 验证 ==
+- `rsvg-convert` 渲染对照：`run218-rxa-draw-icons.png`（official-01-bronze / official-02-color / hand-drawn-01-bronze / white-official-04-color-nofire / hand-drawn-08-flat-color-nofire 的 `rxa-draw`）；可见 R+X+A 胶囊清晰、与 X 图标（红色 X）明显不同；此前 `/tmp` 对照：`x-draw` vs `rxa-draw` 并排。
+- `make test-touch-icons`：`all 166735 checks passed (root: extras/touch-icons; 104 resolved icons; 113 icons in 32 styles)`（32 套全部 113 个 SVGraster 检查、控制→图标规则、SVG 语法、R+X+A 收刀规则）。
+- `make test-touch-hud`：PASS（HUD 图标纹理注册/切换、编辑器拖动/Escape、Android 显示组与保存；不再有 R+A 叠加路径）。
+- `make test-touch`：通过（未改 touch 逻辑；仅图标映射）。
+- 全部 32 套的 `rxa-draw.svg` 生成后 `x-draw.svg` 与 vendored 原文件逐字节一致（确认生成样式参数正确）；原有 `x-draw` 等 SVG 未改动。
+- Android 交叉编译 / `make ci` / Windows 见 run218 最终验证（或后续提交记录）。
+
+== 限制/未验证 ==
+- 本 Linux 无头环境的触控 HUD 图标纹理未光栅化（`[touch] icon ... not rasterized`，既有环境问题），所以无法用真机截图展示 HUD 里的新图标；已用 `rsvg-convert` 渲染 + `test-touch-icons` 全量光栅化测试 + HUD 测试验证。
+- 图标生成器 `gen.py` 属于图标包工程，未 vendored 进本仓库（`extras/touch-icons/README.md` 既有说明）；本次修改了 `.work/new-icons/mhgu-buttons` 下 32 份生成脚本并重新生成，只提交生成的 SVG 与文档。若上游图标包需要同步 `gen.py` 改动，应把 `badge_rxa`/`art_rxa_draw`/`rxa-draw` 注册同步过去。
+- 新图标视觉风格沿用现有 32 套的配色/边框/字重；R+X+A 胶囊比 X+A 胶囊更长（宽 72 vs 50，在 128 viewBox 内右缘对齐）。
+- 未在真实 Android 设备上看 HUD 显示（同前，无设备）。

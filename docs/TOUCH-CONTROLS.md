@@ -39,7 +39,7 @@ tab, after **Menu Options** (and before **Android**), has:
 Icon set and look choose one of the 32 folders in `extras/touch-icons`:
 `white-official-01-bronze` … `white-official-08-flat-color-nofire`, `white-hand-drawn-…`, `official-…`,
 `hand-drawn-…`. The white sets are semi-transparent for sitting over the picture; `Official` uses CAPCOM's official
-weapon icons, `HandDrawn` drawn silhouettes. Each set has 112 icons: the pack's 110 plus `lock` / `lock-on` generated in the pack's own style (see **Icon sets** below).
+weapon icons, `HandDrawn` drawn silhouettes. Each set has 113 icons: the pack's 110 plus `rxa-draw` and `lock` / `lock-on` generated in the pack's own style and `gen.py` (see **Icon sets** below).
 
 ### Combined button triggers (controller / keyboard)
 
@@ -82,7 +82,7 @@ Each control is a circle of diameter `size` × the window's height, centred at `
 | `stick_l` | Movement, the left stick's axes (`lx`, `ly`); full tilt at 42% of its diameter from the centre, dead zone 10%. | `stick-base` + `stick-knob` (the knob follows the finger) |
 | `stick_r` | Camera, the right stick's axes. **Hidden at start**; the `right_stick_toggle` button shows/hides it. Dragging in unclaimed space also turns the camera (a floating drag: full tilt 10% of the height from where the finger went down, dead zone 1.2%); a finger on `stick_r` takes precedence. | `stick-base` + `stick-knob` |
 | `a`, `b`, `x`, `y` | A / B / X / Y. With the weapon completely sheathed A interacts/gathers, X draws and attacks, Y uses the item and B is a plain roll; while drawn (or still drawing / sheathing) they follow the weapon and style. | `a-<weapon>` / `a-gather`; `x-<weapon>` or the style's `x-aerial` / `x-adept` / `x-valor` / `x-draw`; `y` / `y-valor` / `y-item`; `b` / `b-<style>` per the state (below) |
-| `xa` | The X+A button, which is the **special draw attack** button while sheathed: every weapon and hunting style has an R+X+A unsheathe action (the Valor Long Sword's draw Guard Point, a shield weapon's guard draw, the Great Sword's special draw, and so on), so a sheathed press sends **R+X+A** (kept for as long as the finger holds it, even after the draw starts); it shows `x-draw` with a small **`R+A`** badge. While the weapon is drawn it presses X and A together (the weapon's X+A action); Hammer and Insect Glaive have no drawn X+A action: they show their X icon (style variant included) and send only X. A Prowler shows `nyan-xa` and sends X+A in both states. | `xa-<weapon>` / `x-draw` / `x-<weapon>` (Prowler `nyan-xa`) |
+| `xa` | The X+A button, which is the **special draw attack** button while sheathed: every weapon and hunting style has an R+X+A unsheathe action (the Valor Long Sword's draw Guard Point, a shield weapon's guard draw, the Great Sword's special draw, and so on), so a sheathed press sends **R+X+A** (kept for as long as the finger holds it, even after the draw starts). It has its own generated sheathed icon, `rxa-draw`, with the **R+X+A** prompt built into the artwork (not an overlay on the X icon). While the weapon is drawn it presses X and A together (the weapon's X+A action) and shows `xa-<weapon>`; Hammer and Insect Glaive have no drawn X+A action: they show their X icon (style variant included) and send only X. A Prowler shows `nyan-xa` and sends X+A in both states. | `xa-<weapon>` / `rxa-draw` / `x-<weapon>` (Prowler `nyan-xa`) |
 | `l`, `r`, `zl`, `zr` | L / R / ZL / ZR. `r` shows the weapon's R-action while the weapon is out or being drawn, or still in the sheathe animation; once it is fully away it shows the running R. | `l`, `r` / `r-<weapon>` / `zl`, `zr` |
 | `plus`, `minus` | Plus (Start) / Minus (Select): the game's pause/menu and item bar buttons. | `plus`, `minus` |
 | `dpad` | One D-pad: up / down / left / right around its centre (the dominant direction; dead zone 18% of its radius). **Hidden at start**; the `dpad_toggle` button shows/hides it. | `dpad` |
@@ -116,9 +116,9 @@ The icon a control shows follows the local hunter, read from the game (`runtime/
 - **Complete drawn/sheathed state** (`runtime/hle/weapon.c`, `weapon_sheathed`; `input_view_weapon_drawn()`): while
   the weapon is out or being drawn, or still in the sheathe animation, the hunter is **drawn**; only once the weapon
   is fully away (a hunt just sheathed, or town/menus) the hunter is **sheathed**. The icons change with that state,
-  matching the 112-icon set:
-  - **Sheathed**: A `a-gather` (interact/gather), X `x-draw` (normal draw attack), X+A `x-draw` with an `R+A` badge
-    (the special draw attack: sends R+X+A, e.g. the Valor Long Sword's draw Guard Point), Y `y-item` (use item),
+  matching the 113-icon set:
+  - **Sheathed**: A `a-gather` (interact/gather), X `x-draw` (normal draw attack), X+A `rxa-draw` (its own
+    generated special-draw icon with the R+X+A prompt in the artwork; sends R+X+A, e.g. the Valor Long Sword's draw Guard Point), Y `y-item` (use item),
     B `b` (plain roll, whatever the style), R `r` (running).
   - **Drawn**: A `a-<weapon>`, X+A `xa-<weapon>` (sends X+A; Hammer and Insect Glaive have no X+A: their X icon and
     X-only instead),
@@ -381,10 +381,12 @@ Each line is independent: a bad `hud_map` line leaves the map at its native plac
 ## Icon sets: files and licenses
 
 `extras/touch-icons/` holds the 32 sets built by MEKCCK and MHRelink (the archive `mhgu-buttons-all（总计 32 套）`,
-110-icon edition), plus two lock-on icons per style (`lock.svg` open/silver, `lock-on.svg` closed/gold) generated with
-the pack's own `gen.py` in its drawing primitives so each of the 32 looks matches the rest of the buttons (those two
-are not in the original zip; they carry the same GPL-3.0-only header): 32 folders × 112 SVGs = 3584 icons (~20 MB
-source), plus the pack's `LICENSE` and `README.md`:
+110-icon edition), plus three icons per style generated with the pack's own `gen.py` in its drawing primitives so each
+of the 32 looks matches the rest of the buttons: `rxa-draw.svg` (sheathed X+A special draw, an R+X+A pill badge and
+special-draw art built into the SVG — the prompt is part of the icon, replacing the old `x-draw` + overlaid badge)
+and `lock.svg` / `lock-on.svg` (open/silver and closed/gold locked padlocks). Those three are not in the original zip;
+they carry the same GPL-3.0-only header: 32 folders × 113 SVGs = 3616 icons (~20 MB source), plus the pack's `LICENSE`
+and `README.md`:
 
 - sets: `white-official`, `white-hand-drawn`, `official`, `hand-drawn`; looks: `01-bronze`, `02-color`,
   `03-bronze-nofire`, `04-color-nofire`, `05-flat-bronze`, `06-flat-color`, `07-flat-bronze-nofire`,
@@ -409,10 +411,11 @@ source), plus the pack's `LICENSE` and `README.md`:
   `SDL_IOFromFile("touch-icons/<style>/<name>.svg")` (which maps to APK assets on Android, and to the source tree /
   `MHGU_TOUCH_ICON_DIR` on a host).
 
-The 112 icons per set are 36 basic, 54 weapon (14 × X / A / X+A / R) and 22 Prowler icons. The basic icons are the
+The 113 icons per set are 37 basic, 54 weapon (14 × X / A / X+A / R) and 22 Prowler icons. The basic icons are the
 pack's 34 (including the 7 newer ones: `a-gather`, `x-draw`, `y-item` for sheathed A/X/Y, `x-aerial` / `x-adept` /
-`x-valor` for style X, `y-valor` for Valor Y, alongside `y`) and the two generated lock-on icons (`lock` open/silver
-unlocked, `lock-on` closed/gold locked). `touch_icon_for_control()` resolves 103 of the 112 (including `lock`; the
+`x-valor` for style X, `y-valor` for Valor Y, alongside `y`) and the three generated icons: `rxa-draw` (sheathed X+A
+special draw with the R+X+A prompt in the icon) and the two lock-on icons (`lock` open/silver unlocked, `lock-on`
+closed/gold locked). `touch_icon_for_control()` resolves 104 of the 113 (including `lock`; the
 HUD picks `lock-on` for the locked state itself); the rest (`nyan-a-gather`, generic `nyan-y`, the separate `dpad-*`
 / `stick-left` / `stick-right` art) remain available for future states. The draw/sheathe icons follow the same
 complete weapon-out state as the `r-<weapon>` / `r` icon.
@@ -444,7 +447,7 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 | `runtime/hle/weapon.c/.h` | The game's complete weapon drawn/sheathed detection: hunter vtable slot 94 (`FN_DRAWN`), `PL_FLAGS` bit 0, `PL_SHEATH_1` / `PL_SHEATH_2` (ported from MHGU-Relink's `runtime/hle/weapon.c`). |
 | `runtime/ui.c` | Turns SDL's touch mouse synthesis off on Android. |
 | `runtime/settings_locale.h` | Translations (Spanish, Chinese, Korean) of the combo rows/labels/help and other visible strings. |
-| `extras/touch-icons/` | The 32 icon sets (112 SVGs each: the 110-icon pack + generated `lock` / `lock-on`, GPL-3.0-only) and their README/LICENSE. |
+| `extras/touch-icons/` | The 32 icon sets (113 SVGs each: the 110-icon pack + generated `rxa-draw` and `lock` / `lock-on`, GPL-3.0-only) and their README/LICENSE. |
 | `third_party/nanosvg/` | NanoSVG headers (zlib). |
 
 ## Building and testing
@@ -469,9 +472,9 @@ Makefile fetches and builds the pinned sources otherwise.) The Android APK build
 (the touch sources are picked up by the wildcard in `RT_SRC`/`RT_OBJ`, and `RTFLAGS` includes
 `third_party/nanosvg`). The icon rendering was compared against `rsvg-convert`, the pure logic and ImGui panel are
 covered by the host tests, and a real `arm64-v8a` APK was built here (without game code, which needs the game dump):
-`build-android/MHGUXX-Relink.apk` held all 3584 SVGs + LICENSE/README under `assets/touch-icons/`, and `libmain.so`
+`build-android/MHGUXX-Relink.apk` held all 3616 SVGs + LICENSE/README under `assets/touch-icons/`, and `libmain.so`
 defined the touch symbols (`nm` checked). An earlier APK was installed on a OnePlus phone (PLR110, Android 17) and
-the on-screen controls, host settings and save directory were exercised there; the newest batch (112-icon mapping,
+the on-screen controls, host settings and save directory were exercised there; the newest batch (113-icon mapping,
 combined buttons, hidden-by-default right stick/D-pad with toggles, Hunter Art taps, release-latched auto-run/rim
 run, controller prompts, item-bar turn animation without arrows) is host-tested and needs a device pass. `make dist`
 on a PC does not ship the icon sets (touch controls default off there); from a source checkout the HUD finds

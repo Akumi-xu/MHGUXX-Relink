@@ -258,7 +258,7 @@ bool touch_icon_for_control(int ctl, const TouchIconState *state, char *out, siz
     case TOUCH_CTL_XA:
         if (weapon < 0) return set_icon_name(out, size, "x-gs");  // (the pack has no xa-gs fallback rule; see header)
         if (prowler) return set_icon_name(out, size, ptype == 7 && beast ? "nyan-xa-beast" : "nyan-xa");
-        if (hunter && !drawn) return set_icon_name(out, size, "x-draw");  // sheathed: X draws; no sheathed X+A icon
+        if (hunter && !drawn) return set_icon_name(out, size, "rxa-draw");  // sheathed: R+X+A special draw (prompt in the icon)
         if (weapon == 2 || weapon == 12) {  // Hammer and Insect Glaive have no X+A while drawn: their X icon
             if (STYLE_X()) return set_icon_name(out, size, STYLE_X());
             snprintf(buf, sizeof buf, "x-%s", k_weapon_abbrev[weapon]);

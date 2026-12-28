@@ -1,4 +1,4 @@
-// Host test for runtime/touch_icons.c: style names, the control -> icon rules, the bundled SVGs (32 styles x 112
+// Host test for runtime/touch_icons.c: style names, the control -> icon rules, the bundled SVGs (32 styles x 113
 // icons) and NanoSVG rasterization (non-empty pixels, transparent corners, straight alpha). Plain C, no SDL, no game
 // files. Run from the repo root (extras/touch-icons is found there; MHGU_TOUCH_ICON_DIR overrides):
 //   gcc -std=c11 -O2 -Iruntime -Ithird_party/nanosvg tests/test_touch_icons.c runtime/touch_icons.c -lm -o /tmp/test_touch_icons
@@ -33,7 +33,7 @@ static int g_checks;
         }                                                                                           \
     } while (0)
 
-// The 112 icons every style folder must hold: 36 basic, 54 weapons, 22 prowler.
+// The 113 icons every style folder must hold: 37 basic, 54 weapons, 22 prowler.
 static const char *const k_all_icons[] = {
     "anvil", "autorun", "b", "b-adept", "b-aerial", "b-striker",
     "b-valor", "capture", "dpad", "dpad-down", "dpad-left", "dpad-right",
@@ -44,7 +44,7 @@ static const char *const k_all_icons[] = {
     "a-lance", "a-lbg", "a-ls", "a-sa", "a-sns", "r-bow",
     "r-cb", "r-db", "r-gl", "r-gs", "r-hammer", "r-hbg",
     "r-horn", "r-ig", "r-lance", "r-lbg", "r-ls", "r-sa",
-    "r-sns", "x-adept", "x-aerial", "x-bow", "x-cb", "x-db", "x-draw", "x-gl", "x-gs",
+    "r-sns", "rxa-draw", "x-adept", "x-aerial", "x-bow", "x-cb", "x-db", "x-draw", "x-gl", "x-gs",
     "x-hammer", "x-hbg", "x-horn", "x-ig", "x-lance", "x-lbg",
     "x-ls", "x-sa", "x-sns", "x-valor", "xa-bow", "xa-cb", "xa-db",
     "xa-gl", "xa-gs", "xa-hbg", "xa-horn", "xa-lance", "xa-lbg",
@@ -150,7 +150,7 @@ static void test_control_rules(void) {
             // sheathed: the pack's draw/sheathe-state icons, a plain roll and running
             expect_icon(TOUCH_CTL_A, w, style, false, "a-gather");
             expect_icon(TOUCH_CTL_X, w, style, false, "x-draw");
-            expect_icon(TOUCH_CTL_XA, w, style, false, "x-draw");
+            expect_icon(TOUCH_CTL_XA, w, style, false, "rxa-draw");
             expect_icon(TOUCH_CTL_Y, w, style, false, "y-item");
             expect_icon(TOUCH_CTL_B, w, style, false, "b");
             expect_icon(TOUCH_CTL_R, w, style, false, "r");
@@ -301,7 +301,7 @@ static void test_control_rules(void) {
 }
 
 // Every control in every weapon/style/drawn state resolves to a name, and every resolved icon (deduplicated) is one
-// of the 112 bundled icons. Expects every icon the HUD can ask for.
+// of the 113 bundled icons. Expects every icon the HUD can ask for.
 static char g_resolved[128][64];
 static int g_nresolved;
 
@@ -337,7 +337,7 @@ static void test_all_controls_resolve(void) {
             }
         }
     }
-    CHECK(g_nresolved == 103);
+    CHECK(g_nresolved == 104);
     for (int r = 0; r < g_nresolved; r++) {
         bool known = false;
         for (size_t i = 0; i < sizeof k_all_icons / sizeof k_all_icons[0]; i++) {
@@ -348,7 +348,7 @@ static void test_all_controls_resolve(void) {
         }
         g_checks++;
         if (!known) {
-            fprintf(stderr, "FAIL: resolved icon \"%s\" is not one of the 112 bundled icons\n", g_resolved[r]);
+            fprintf(stderr, "FAIL: resolved icon \"%s\" is not one of the 113 bundled icons\n", g_resolved[r]);
             exit(1);
         }
     }
@@ -384,7 +384,7 @@ static char *read_whole_file(const char *path, size_t *size) {
 }
 
 static void test_svg_assets(const char *root) {
-    CHECK(sizeof k_all_icons / sizeof k_all_icons[0] == 112);
+    CHECK(sizeof k_all_icons / sizeof k_all_icons[0] == 113);
     for (int s = 0; s < TOUCH_ICON_STYLES; s++) {
         for (size_t i = 0; i < sizeof k_all_icons / sizeof k_all_icons[0]; i++) {
             size_t size = 0;
@@ -596,7 +596,7 @@ static void test_raster(void) {
         free(w_only);
     }
 
-    // l, r, zl and zr have a 128x96 viewBox (4:3), unlike the other 99 icons (128x128). "viewBox fitted into the
+    // l, r, zl and zr have a 128x96 viewBox (4:3), unlike the other 100 icons (128x128). "viewBox fitted into the
     // square, aspect kept": at 64 px the 4:3 drawing is 64x48 and centered, rows 8..55, with transparent bands above
     // and below (not stretched to 64x64).
     {
@@ -642,7 +642,7 @@ static void test_raster_all_icons(void) {
             rendered++;
         }
     }
-    CHECK(rendered == 560);
+    CHECK(rendered == 565);
 }
 
 // MHGU_TOUCH_ICON_DIR: honored as given (even a bad path -> no icons), default root is extras/touch-icons from the
