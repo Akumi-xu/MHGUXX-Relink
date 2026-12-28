@@ -513,7 +513,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` 1454 checks（含 `test-mod-shaders`）、leak 1263/0（正常 1454/0）。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` **1689 checks**（含 `test-runtime-pcm`/`test-mod-shaders`）、leak 正常 **1689/0** / skip-WASM 1410/0（valgrind 0/0；run213）。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -908,7 +908,7 @@ mhgu.finalize()
 5. **图标**：详情/大预览/右侧列表/队伍/通用 `0x76ea38` 列表行已覆盖（run90/95/96/97/98/105）；**公会卡装备行**由 `0x7A41A0` AFTER hook 覆盖（run139/140，run141 回归）；装备箱/商店/工房/管理行的 Relink 私有槽已做 ARM 回放，仍需逐屏实测。
 6. **多模组全局注册**：命名空间/类型注册项（`registry.lua`）仍是模组内；**数字 ID** 已由宿主 `RmClaim` 表
    （`rm.content_claim`/`rm.content_alloc`）跨模组占号/分配（weapon_piece 0x100..0xffff、icon_slot 128..255、
-   style_id 10..65535、model_id）。**全局装备/内容实例**已落地：`rm.instance_*`/`mhgu.give` + native `rm_native_instance_v1`，
+   style_id 10..65535、model_id；以及 §5.3.1 的 weapon_type 16..65535、custom 1..65535）。**全局装备/内容实例**已落地：`rm.instance_*`/`mhgu.give` + native `rm_native_instance_v1`，
    `obtain.box` 自动创建默认实例并写入 `obtain.json`。这与 Relink 角色扩展记录是两条路径。
 7. **游戏语言表**：`locale` 表用于自有 UI/日志/手册；游戏内文本表替换待 native。
 8. **内容表**：§5.3.8 之外默认只保留元数据；注册 `effect_presets/trait_presets` 还需要对应的模板实现。

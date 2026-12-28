@@ -1,0 +1,38 @@
+run213：PR #60、PR #61 审查与合入（2026-12-28）
+
+== 当前 master ==
+- `23f701e1` Merge PR #60: skip redundant interpreter ownership marks
+- `c0746825` Merge PR #61: unify Runtime Mod controllers, HUD callbacks and monster events
+- 两 PR 均在 GitHub 上以 merge commit 合入；base master 含 run211/run212（`a0325f53`）。
+
+== PR #60（slamacraft）==
+- 标题：`Skip redundant ownership marks for covered interpreter ranges`；2 files +21/-0（`runtime/interp.c`、`tests/test_gu_content.c`）；单提交 `057b4c77`；分支 `perf/skip-covered-interpreter-ranges`。
+- 复核（独立 agent + 白盒压力）：`interp_add_range` 在 `range_lock` 内对 `lo >= ranges[i].lo && hi <= ranges[i].hi` 直接返回；因区间只增且加入/扩展时 `own_mark` 已覆盖请求字节，`own_all`/`own_some` 不变量保持；`own_all ⇒ 整块覆盖`；部分块/嵌套/touching/overlap/重入/realloc 64→128→512/并发读者与旧算法逐字节对比一致；`lo > hi` 非法调用（无调用者）为无害边角。锁定/释放与原有路径一致；新 range 发布 `nranges` 在 `own_mark` 之前的旧有顺序未变（非本 PR 引入）。
+- 测试：`make test-gu-content`（JIT=0/1、mixed、invalid、full）通过（PR 工作树：JIT0/1 371 hooks/344 originals、mixed 383/356、full 0/1；本地合并后含 PR61：455/455/467/0、originals 428/428/440/1）；PR 工作树 `test-runtime-mod` 双后端 1563 checks 通过；本地合并后 `make ci` 1689 checks 通过；Android aarch64 交叉编译两文件通过；PR CI `runtime-mods` SUCCESS（run 52281743439，8m13s）；`mergeable=CLEAN`。
+- 非阻塞：`test_interp_ranges` 可补“扩展范围后再次注册被覆盖子区间”和 range 表 realloc 用例；该测试只验证 ownership 结果（性能分支本身不可观测）；`test_runtime_mod.c` stub 掉 `interp_add_range`，仅作回归上下文。
+- 合入：merge commit `23f701e1`（`Merge PR #60: skip redundant interpreter ownership marks`）。
+
+== PR #61（a3905579045-alt）==
+- 标题：`Unify Runtime Mod controllers, HUD callbacks and monster events across Lua, WASM and Native`；44 files +1827/-194；分支含 5 提交（净补丁 `6f3497f5`；其余为与 master 的合并）；PR base `a0325f53`。
+- 两路独立复核：
+  * runtime/core + GU 适配器（agent `pr61-runtime`）：
+    - 控制器只在 init 注册、每模组一个；HUD 面板先建为 inactive，仅在无批次或全部批次成功时激活；失败/回滚保持 inactive。
+    - 批次：最多 8 批、共享 1 MiB 预算（含 style manifest/think 批），溢出安全；think/style 批次索引 1-based；无控制器时保持旧单批契约；drain 部分失败语义与文档/测试一致；adapter 不可用时控制器保持 inactive 并释放批次。
+    - owner 高位（`0x80000000` hook channel、`0x40000000` no-V2-owner）与 `registry.rs` 掩码（`owner & 0x3fffffff`）一致，每次 send 后清除；Lua/WASM/Native 回调签名/结果约定/HUD 校验（有限坐标、UV 0..1、文本 1..400、px≤512、颜色 u32）/WASM 导出名/参数个数/64B exchange 缓冲在 `memory.grow` 后重取/Lua ref 拒绝注册时清理；`RmHostApi` v13/v17 不变；`RmMonsterViewV2`(436)/`ControlV2`(64)/`ObservationV1`(684)/`RmMonsterActionV1`(80) 不变；`gu_content.c` 内部偏移静态断言对齐 Rust；hook wire 64B 不与旧尺寸冲突。
+    - GU 适配器 hook 路径校验 size/映射、结果按 offset 48 拷回；scratch 随 `RM_CONTENT_BATCH_MAX`；扩展 `POSE_PAIR` 范围受 `RM_WORLD_EXTENDED_MOVES` 门控；static asserts 一致。
+    - 命令/结果（工作树）：`make test-native-abi` OK；`make test-layering` OK；`make test-rmod-sdk` OK（全部 rmod_*.py + examples 0 error/warning）；`make test-runtime-mod`（LuaJIT+WAMR）**1675 checks**（该工作树无 wamrc AOT；本地合并树含 AOT 为 **1689**）/0 failures；`RM_LUA=lua54 test-runtime-mod` 1675/0；`make test-gu-content` 通过；`make ci` EXIT 0；`make test-settings-panel` OK。
+    - 无阻塞问题；非阻塞：`runtime_mod.c:5348-5349` 控制器错误重复 LOG（`set_error` 已记录）；`tests/test_runtime_mod.c:4269` pass=1 时 `drawing_controller = i + 1 + (pass && i)` 把 i=1 映到 owner 2（inactive Lua）而非 owner 3（wasm），嵌套 reentrancy 断言空过，应改为 `1 + i + (pass == 2 ? 1 : 0)`；新物种 `controller.callback + combat:true` 与 RM hooks 12..17 因共享响应槽位报 `incompatible response slots`（fail-safe；需文档说明）；`monster_ready` 按 think 批而非控制器（后批失败时 V2 think 仍活，测试 `:4256` 已固化）；旧 native 非控制器 HUD 面板不受 `controller_busy` 保护（无直接跨调用路径）。
+  * SDK/docs/checker/tests + Rust GU（agent `pr61-sdk`）：
+    - `test_rmod_check.py` 22 tests OK；`make test-rmod-sdk` OK（所有 SDK examples 0 errors）；`test-native-abi` OK（v17 992B/hit_context 168/...）；`test-runtime-mod` 双后端 1675/0（工作树，无 AOT）；`test-gu-content` 通过；docs-links 92/0；layering OK。`check_host_symbols.py` 需 Windows exe，PR 工作树无法本地跑；检查 `tools/check_host_symbols.py:57` 已列 `rm_native_register_controller_v1`，`runtime/runtime_mod.c:5376` 带 `RM_NATIVE_EXPORT`（Win `__declspec(dllexport)`）；由合入后 Windows CI 复核。
+    - 向后兼容：`RM_ACTION_SLOTS` 16→32 / `RM_ACTION_LIMIT` 32→64 仅内部 `RmMonsterActions`，公开结构不变；旧 1 批 mod 仍按 1 批；`RmHostApi` v17/992B、v13 不变；`rmod_wasm.h` 新 import 与 `runtime_mod_wasm.c` 表匹配（`test_bindings_match_sdk` 通过）。
+    - 无阻塞问题；非阻塞：GU fixture 覆盖面远薄于 hook 面（仅 Spawn/Tick/Area/Authority/Request/Predicate/Destroy + Buildup/Death/Query 真正触发/断言；Part/Effect/Reaction/Flinch/Secondary/Paint/Complete/MapJoint/Bgm/Pack/Unpack/Publish/Receive/Damage、AI program/emc_overlay/部分 then、intro map/area/player_slot/voices/romfs、V2 takeover/RELOCATE、collision/platform 生命周期等只验证/安装未执行）；`registry.rs:826-843` hooks/AI 先安装、后续步骤失败时批次拒绝但不回滚（文档允许部分无回滚；`SUBS`/AI 残留可影响其他 mod 的 `!registered` 与 AI；host `rm_monster_hook` 受 `controller_ready` 门控不会回调）；校验边角（`ai` + `behavior:true` 同批允许；同批 `monster_overrides` takeover + `ai` 未拒；新物种 hooks + override takeover 无 hooks 的互斥仅部分检查；`quest/intro.rs` 未复验 voices/map）；文档漂移（`RUNTIME-MODS-API.md` §8 claim kind 漏 `weapon_type`/`custom`、旧计数 1454；`MONSTERS.md` Lua `result` 说明；`hook_slots` 规则隐式）；`rm_host_register_style_module` 重复样式批错误信息误导。
+- 合入后本地验证（master `c0746825` + run213 未提交主播模式；`make build`/ci 在提交前）：
+  - `make ci` **1689 checks** 双后端（LuaJIT + Lua54）0 failures；`test-runtime-pcm` OK；`test-rmod-sdk`（rmod_check 22，0/0）；`test-native-abi` v17/992B；`test-layering`；docs-links **93/0**；audio 57；hit-settle 7；settings-locale 6；mod-shaders；touch-buttons。
+  - `make test-gu-content`：JIT0/JIT1 455 hooks/428 originals；mixed 467/440；full 0/1；`Mixed SDK: 75 services, 4 directory reads`。
+  - 导出 **58**（`rm_native_register_controller_v1` 新增）。
+  - `make leak-runtime-mod`：正常 **1689/0**；skip-WASM **1410/0**；valgrind 0 errors/0 leaks。
+- 合入：merge commit `c0746825`（`Merge PR #61: unify Runtime Mod controllers, HUD callbacks and monster events`）。
+- 合入后文档同步：`docs/RUNTIME-MODS-API.md` 更新计数与 claim kind 列表；`docs/RUNTIME-MODS-MONSTERS.md` 补 Lua 返回结果与 `hook_slots` 规则；其余非阻塞项保留为后续。
+
+== 后续（非本次范围）==
+- PR #61 的非阻塞小修可在后续单独提交：控制器错误重复 LOG；`test_runtime_mod.c:4269` owner 映射；`controller.combat` 与 RM hooks 12..17 互斥/部分安装无回滚文档；GU fixture 扩展；Windows `check_host_symbols.py` 在 Windows CI 的最终输出确认。

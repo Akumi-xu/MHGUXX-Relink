@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
-> 对应预览版：`0.30.0-preview`（2026-12-28，第六版；**当前唯一保留的 release/tag**；旧 preview 0.25–0.29 已于 run209 清理，0.28 已撤回）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前 master 已合入 PR #56/#57（run208），下一次预览版需重建；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run210 后；0.30.0-preview 已发布但早于 #56/#57/#58、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理；PR #56/#57/#58 已合入）：`make ci` **1577 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **371/371/383/0** hooks；`make leak-runtime-mod` **1324/0**（正常 **1577/0**）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.29 的 52 + #48/#49 的 hit_detail/monster_world/monster_combat + #54 的 monster_pose + #57 的 register_style_module_v1；#48 的 magnet_spike×2 已在 run205 移除）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
+> 对应预览版：`0.30.0-preview`（2026-12-28，第六版；**当前唯一保留的 release/tag**；旧 preview 0.25–0.29 已于 run209 清理，0.28 已撤回）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前 master 已合入 PR #56/#57/#58/#60/#61（run213），下一次预览版需重建；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
+> 当前 master 基线（run213 后；0.30.0-preview 已发布但早于 #56/#57/#58/#60/#61、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **1689 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **93/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **455/455/467/0** hooks；`make leak-runtime-mod` 正常 **1689/0** / skip-WASM **1410/0**（valgrind 0/0）；`make test-settings-panel` 通过；宿主导出 **58 项**（新增 #60 无导出；#61 新增 `rm_native_register_controller_v1`）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 内置内容 ports / 转换器清理（run205，2026-12-28）
@@ -41,6 +41,12 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## PR #60 / PR #61 合入 + 主播模式（run213，2026-12-28）
+
+- **PR #60**（slamacraft，`perf(interp): skip ownership marks for already covered ranges`，2 files +21/-0，`057b4c77`，merge `23f701e1`）：区间完全覆盖时跳过重复 `interp_add_range` 标记，仅性能优化；独立复核不变量/并发/压力/Android 编译通过，新增 `test_interp_ranges`；CI SUCCESS。非阻塞：可再补扩展后重注册被覆盖区间与 realloc 用例。
+- **PR #61**（a3905579045-alt，44 files +1827/-194，`6f3497f5` 等，merge `c0746825`）：统一 Runtime Mod 控制器（独立 update/HUD/monster 回调，Lua/WASM/Native，Native 独立导出 `rm_native_register_controller_v1`，导出 57→58，不改 RmHostApi v17）、事件订阅归属、启动批次 8×/1 MiB 成功后才激活、GU 怪物 AI/响应/intro/复制/扩展 move ID、SDK/校验器/文档/fixture。两路独立复核无阻塞问题；`test-runtime-mod` **1689 checks** 双后端、`test-gu-content` 455/455/467/0、`make ci` 通过；PR CI SUCCESS。**非阻塞跟进项**：控制器错误重复 LOG；`test_runtime_mod.c` pass=1 重入测试 owner 映射（一处断言空过）；`RUNTIME-MODS-API.md` §8 claim kind 列表/旧计数、`MONSTERS.md` Lua `result` 说明等文档漂移；新物种 `controller.combat:true` 与 RM hooks 12..17 互斥未文档化；部分安装无回滚（文档允许）；GU fixture 覆盖面（Part/Effect/Reaction/Flinch/Secondary/Paint/Complete/MapJoint/Bgm/复制/Damage、AI program/overlay、intro 更多路径、V2 takeover/RELOCATE）；Windows `check_host_symbols.py` 需产物复核。
+- **主播模式**：`[Display] StreamerMode`（Off/Auto/Controller/Keyboard）在窗口左下角实时显示键盘+鼠标或手柄（按最后设备自动切换或固定；按住键/按钮/扳机/摇杆方向高亮；背键等额外输入列名；F1 菜单/触控布局/屏幕触控时隐藏）。实现 `overlay.cpp` `draw_streamer` + `binding_view` passive/face_labels + `host_input_pad_axes`/`pad_face_labels` + Display 设置行 + 7 语言 + `docs/STREAMER-MODE.md`；无新导出/ABI。验证：`test-settings`/`test-settings-panel`/`test-settings-locale`；真机 Linux town 键盘 W+Space 高亮、Controller 线稿、Auto、F1 隐藏/恢复。未验证：实体手柄实时高亮/Auto 切手柄、Android/Windows 实机、译文母语审校；异常黑边窗口按窗口左下角定位；鼠标移动不显示。证据 `evidence/p2/run213-pr60-pr61-merge.txt`、`run213-streamer-mode.txt`。
 
 ## 触摸组合按键的手柄/键盘触发键（run212，2026-12-28）
 

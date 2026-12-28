@@ -10,11 +10,9 @@
 
 [三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。
 
-## 当前状态快照（2026-12-28，run210 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57/#58 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
+## 当前状态快照（2026-12-28，run213 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57/#58/#60/#61 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
 
-- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**92 文件 0 断链**）+ SDK/rmod_check（22 tests）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1577 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1324/0**（正常 1577/0）；
-  `tools/check_host_symbols.py` **57 项导出**；`rmod_check` 0/0；`test-gu-content` **371/371/383/0** hooks；`test_mhgu_ports`/`gu_ports`/`gu_content_replay`/`test-gu-replay` 已删除；近期 master CI success（`git log` / GitHub Actions）。
+- **当前 master 测试/CI**：`make ci` = native-abi 守卫（v17/992B）+ `test-layering` + `test-docs-links`（**93 文件 0 断链**）+ SDK/rmod_check（22 tests；`rmod_check` 0/0）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端（LuaJIT + Lua54，**1689 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` 正常 **1689/0** / skip-WASM **1410/0**（valgrind 0/0）；`tools/check_host_symbols.py` **58 项导出**（+`rm_native_register_controller_v1`）；`test-gu-content` **455/455/467/0** hooks（originals 428/428/440/1）；`test_mhgu_ports`/`gu_ports`/`gu_content_replay`/`test-gu-replay` 已删除；近期 master CI success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -722,6 +720,12 @@
 - `runtime/rt.h`：`MAX_MODULES` 128→**1024**（`MAX_PLUGINS=1022`）；`runtime/kernel.c`：新增 `MAX_REGIONS 4096` + `_Static_assert(MAX_REGIONS >= 3*MAX_MODULES + 128)`，regions 数组/两处硬编码改用 `MAX_REGIONS`；`runtime/forge.c` 修正过期 hook 文案。未改 hooks 2048 / interp 1024 / kept 2048 / 插件 guest 内存 140 MiB / scoped gates 256。
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
+
+## PR #60 / PR #61 合入 + 主播模式（run213，2026-12-28）
+
+- **PR #60**（slamacraft，2 files +21/-0，`057b4c77`，merge `23f701e1`）：`interp_add_range` 对被完全覆盖的区间跳过重复 ownership 标记；独立复核不变量/并发/压力/realloc/Android 编译通过；新增 `test_interp_ranges`；`test-gu-content` 与 PR CI 通过。非阻塞：可再补扩展后重注册被覆盖区间与 realloc 用例。
+- **PR #61**（a3905579045-alt，44 files +1827/-194，`6f3497f5` 等，merge `c0746825`）：统一 Runtime Mod 控制器/HUD/怪物事件（Lua/WASM/Native）；Native 独立导出 `rm_native_register_controller_v1`（导出 57→**58**，`RmHostApi` v17/992B 不变）；事件订阅归属、8 批次/1 MiB 启动批次全部成功才激活、GU 响应/AI/intro/复制/扩展 move ID；`test-runtime-mod` **1689 checks**、`test-gu-content` 455/455/467/0、`make ci` 通过；两路独立复核无阻塞问题。非阻塞跟进：重复错误 LOG、重入测试一处 owner 映射空过、文档漂移（claim kind 列表/旧计数/Lua result/hook_slots）、`controller.combat` 与 RM hooks 12..17 互斥说明、部分安装无回滚说明、GU fixture 覆盖与 Windows `check_host_symbols.py` 复核。
+- **主播模式**：`[Display] StreamerMode`（Off/Auto/Controller/Keyboard）左下角实时输入显示（键盘+鼠标或手柄；Auto 按最后设备；按住键/按钮/扳机/摇杆方向高亮；背键等列名；F1/触控编辑/屏幕触控时隐藏）；`overlay.cpp` `draw_streamer`、`binding_view` passive/face_labels、`host_input_pad_axes`/`pad_face_labels`、Display 行、7 语言、`docs/STREAMER-MODE.md`；无新导出/ABI。验证 `test-settings`/`test-settings-panel`/`test-settings-locale` + 真机 town 键盘/手柄/Auto/菜单隐藏恢复；未验证实体手柄实时高亮/Auto 切手柄、Android/Windows 实机、译文母语审校。证据 `evidence/p2/run213-pr60-pr61-merge.txt`、`run213-streamer-mode.txt`。
 
 ## 触摸组合按键的手柄/键盘触发键（run212，2026-12-28）
 

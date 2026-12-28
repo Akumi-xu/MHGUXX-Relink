@@ -60,7 +60,7 @@ assert(rm.register_content([[{"monster_overrides":[{"id":43,"slots":[],"hooks":[
 Native 通过 `rm_native_lookup(api,"rm_native_register_controller_v1")` 取 `RmNativeRegisterControllerV1`，把 `int hook(const RmHostApi*,void*,RmMonsterHookV1*)` 赋给 `spec.monster`。WASM 在 `rmod_init` 中调用 `rm_register_controller_v1(4,&exchange)`，导出 `int rmod_monster_hook_v1(RmMonsterHookV1*)`。两端均包含 [`mod_native_content.h`](../runtime/mod_native_content.h)，参见[同源 C 示例](../tests/controller_mod.c)。
 
 - 新物种用 `monsters[].hooks`，已有物种用 `monster_overrides[].hooks`。填写不重复的数字 ID；同一物种只能绑定一个来源，不能用 JSON 指定其他模组。普通批次的已有物种只填 `id,slots,hooks`，不启用 V2 接管。要求 `takeover`、观察关节、肉质表或攻击行时改用 V2 批次。已有物种覆盖不提供私有类查询、异常、响应、BGM 或网络扩展（9..22）。
-- `RmMonsterHookV1` 为 64 字节：`size,event,species,set_id,revision,area,action,hp,args[4],result[4]`，全为 `uint32_t`。`action` 是 `组号*256+槽号`。按物种、任务集合号和修订号区分实例，不传游戏地址。BGM 选择时仅提供物种、集合号和曲目。Lua 使用同名字段，`args` 从 1 计数。
+- `RmMonsterHookV1` 为 64 字节：`size,event,species,set_id,revision,area,action,hp,args[4],result[4]`，全为 `uint32_t`。`action` 是 `组号*256+槽号`。按物种、任务集合号和修订号区分实例，不传游戏地址。BGM 选择时仅提供物种、集合号和曲目。Lua 使用同名字段，`args` 从 1 计数；但 Lua 不写 `result` 字段，而是直接返回 1..4 个无符号 32 位数作为结果（省略的尾项补零，首项 `nil` 委托；返回数字 0 不是委托）。
 - Native/WASM 写 `result` 后返回 1，返回 0 委托原逻辑；Lua 直接返回 1..4 个无符号 32 位数，省略的尾项补零，首项 `nil` 委托。**返回数字 0 不是委托**。宿主只复制结果，不回写上下文字段。下表省略 Lua `rm.HOOK_`、C `RM_HOOK_` 前缀，`—` 表示通知。
 
 | ID / 名称 | `args`（按顺序） | 结果 / 前提 |
@@ -92,7 +92,7 @@ Native 通过 `rm_native_lookup(api,"rm_native_register_controller_v1")` 取 `Rm
   "ai":{"profile":[{"slot":1,"when":{"predicate":[3,5]},"then":{"replace":2}}]}}]}
 ```
 
-- `profile` 最多 256 条。`slot` 省略则匹配所有普通组 3 槽，`priority` 默认 0。`when` 可省略或为 `"always"`，亦可传单键对象 `hp_below`（比例）、`distance`（最小和最大距离）、`enraged`、`part_broken`、`area` 或 `predicate:[id,arg]`。`then` 为 `"block"`、`{"replace":slot}` 或 `{"effect":[id,arg]}`，最后一种需要事件 8。
+- `hook_slots` 最多 128 个不重复的 0..127 槽号；声明 `hooks` 或 `ai` 时才能使用（省略时由 hooks 推导）。`profile` 最多 256 条。`slot` 省略则匹配所有普通组 3 槽，`priority` 默认 0。`when` 可省略或为 `"always"`，亦可传单键对象 `hp_below`（比例）、`distance`（最小和最大距离）、`enraged`、`part_broken`、`area` 或 `predicate:[id,arg]`。`then` 为 `"block"`、`{"replace":slot}` 或 `{"effect":[id,arg]}`，最后一种需要事件 8。
 - `program` 使用[行为虚拟机](../runtime/gu/bindings/src/monster/program.rs)的 `code`、`consts`（可省略）和 1..256 个 `entries`。入口为 `{kind,trigger:[组,槽],priority?,start_pc,len}`，`kind=0/1/2` 分别为动作请求、前动作、思考（表号和状态号）。先验证指令、常量、跳转和入口边界，再检查替换白名单和回调。不是 ARM 代码。
 - `emc_overlay` 最多 256 个不重复的 `{table,index,bytes}`（表 0..20，槽 0..255）。仅允许顺序片段：`[0,3,slot]` 白名单动作、`0x39` 空操作、`0x3c/0x60/0x64` 加一个参数字节，最后以 `0xff` 结束。完整行为文件仍走 `behavior:true` 的既有资源路径。
 
