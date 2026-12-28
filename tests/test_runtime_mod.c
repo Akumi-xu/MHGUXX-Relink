@@ -3749,13 +3749,15 @@ static int test_terrain(void *ctx, uint32_t area, const RmMonsterTraceV1 *q, RmM
 
 static void test_monster_world(uint32_t owner, RmMonsterViewV2 view) {
     view.base.move = 224;
+    view.base.flags = RM_MONSTER_ENTRY;
     RmMonsterControlV2 out = {0};
     RmMonsterActions batch = {0};
     batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = view.base.instance,
-        .flags = RM_WORLD_FLYING, .hunters = 4, .palicos = 2, .threshold = {1, 2, 130}, .count = 1,
+        .flags = RM_WORLD_FLYING | RM_WORLD_EXTENDED_MOVES, .hunters = 4, .palicos = 2, .threshold = {1, 2, 130}, .count = 1,
         .roster = {{.species = 57, .revision = 9, .set_id = 8, .slot = 3, .local = 1}},
         .event_count = 1, .events = {{.kind = RM_EVENT_DAMAGE, .amount = 75}}};
-    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 127 && batch.count == 3);
+    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 127 && batch.count == 4);
+    CHECK(batch.commands[3].kind == RM_ACTION_POSE_PAIR && batch.commands[3].data.pose.move == 4095);
     CHECK(batch.commands[0].data.flight.relative == 1 && batch.commands[0].data.flight.radius == 7);
     CHECK(batch.commands[2].kind == RM_ACTION_CAMERA && batch.commands[2].data.camera.weight == .5f &&
           batch.commands[2].data.camera.height == 32 && batch.commands[2].data.camera.fov == 60 &&
@@ -3763,7 +3765,7 @@ static void test_monster_world(uint32_t owner, RmMonsterViewV2 view) {
     CHECK(batch.commands[0].kind == RM_ACTION_FLIGHT && batch.commands[0].data.flight.velocity[1] == -24);
     CHECK(batch.commands[1].kind == RM_ACTION_TARGET && batch.commands[1].data.target.hunter == 2);
     view.base.move = 225;
-    batch.world.flags |= RM_WORLD_SYNC;
+    batch.world.flags = RM_WORLD_FLYING | RM_WORLD_SYNC;
     batch.world.count = 2;
     batch.world.roster[1] = (RmMonsterMemberV1){.species = 4119, .revision = 3, .set_id = 42, .slot = 1, .local = 1};
     CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 125 && batch.count == 10);
@@ -3778,7 +3780,8 @@ static void test_monster_world(uint32_t owner, RmMonsterViewV2 view) {
     CHECK(batch.commands[4].data.stage.map == 71 && batch.commands[5].data.bone.scale[0] == 2);
     CHECK(batch.commands[0].data.target.mode == RM_TARGET_PALICO && batch.commands[1].data.follow.joint == 255 &&
           batch.commands[1].data.follow.mirror_hp == 2);
-    CHECK(batch.commands[2].data.attack.joint == 17 && batch.commands[3].data.ailment.threshold == 130);
+    CHECK(batch.commands[2].slot == 31 && batch.commands[2].data.attack.joint == 17 &&
+          batch.commands[3].data.ailment.threshold == 130);
     view.base.flags = RM_MONSTER_REPLICA;
     batch.world.events[0] = (RmMonsterContactV1){.kind=RM_EVENT_REPLICA, .phase=3, .state=81, .slot=5};
     CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 124 && !batch.count);
@@ -4159,6 +4162,115 @@ static void test_style_module(const char *ini, const char *lua, int expected) {
     stop();
 }
 
+#if defined(__linux__) || defined(_WIN32)
+static int drawing_controller;
+static void controller_rect(float x, float y, float x2, float y2, uint32_t color, float rounding) {
+    RmMonsterHookV1 nested = {.size = sizeof nested, .event = RM_HOOK_REQUEST, .args = {0,0,42}};
+    CHECK(!rm_monster_hook(drawing_controller, &nested));
+    screen_rect(x, y, x2, y2, color, rounding);
+}
+#endif
+static int wasm_tests_enabled(void) {
+    const char *skip = getenv("RM_TEST_SKIP_WASM");
+    return rm_wasm_available() && (!skip || *skip != '1');
+}
+static unsigned controller_index, controller_reject;
+static uint32_t controller_send(Cpu *cpu, const char *json, uint32_t len) {
+    uint32_t owner = rm_monster_batch_owner(), bytes;
+    const void *image = rm_style_batch(&bytes);
+    ++controller_index;
+    if (image) {
+        CHECK(!owner && bytes == sizeof style_code && !memcmp(image, style_code, bytes));
+    } else {
+        CHECK(len && !bytes && (owner & 0x80000000));
+        if (len == 2 && *json == '[') CHECK(owner == 0x80000002u);
+        else CHECK((owner & 0xc0000000) == 0xc0000000);
+        if (len > 2 && *json == 'x') CHECK(len == RM_CONTENT_BATCH_MAX - strlen(style_json) - 12);
+    }
+    return controller_index == controller_reject;
+}
+static void test_controllers(void) {
+    puts("== independent update/HUD, RM ownership, batches, callback errors and rollback ==");
+    const char *ids[] = {"rm-native", "rm-lua", "rm-wasm"};
+    int n = wasm_tests_enabled() ? 3 : 2;
+#ifdef _WIN32
+    mod(ids[0], "kind=native\nnative=controller.dll\nnative_abi_min=17\n", "");
+#else
+    mod(ids[0], "kind=native\nnative=controller.so\nnative_abi_min=17\n", "");
+#endif
+    mod(ids[2], "kind=wasm\nwasm=controller.wasm\n", "");
+    mod(ids[1], "", "local t,d = 0,0\n"
+        "assert(rm.content_claim('custom',23) and rm.content_meta('custom',23,'hello'))\n"
+        "assert(rm.content_meta_get('custom',23)=='hello' and rm.instance_create('custom',23,0))\n"
+        "assert(not rm.hud_rect(1,2,3,4,0) and not rm.register_controller_v1())\n"
+        "assert(rm.register_controller_v1(function(dt) assert(dt==0.25); t=t+1 end, function(w,h,m)\n"
+        "assert(w==960 and h==540 and m and rm.hud_rect(1,2,3,4,0x55667788,2)); d=d+1\n"
+        "assert(rm.hud_circle(5,6,7,0x12345678) and rm.hud_triangle(10,11,12,13,14,15,0xabcdef01))\n"
+        "assert(rm.hud_text(1,2,18,0x11223344,'A中') and rm.hud_measure(18,'A中')==24)\n"
+        "assert(rm.hud_image(3,0,0,20,40,0.25,0,0.75,1,0x01020304)) end, function(e)\n"
+        "assert(e.size==64); if e.event==rm.HOOK_REQUEST and e.args[3]==42 then return t,d,e.species,2 end end))\n"
+        "assert(not rm.register_controller_v1(function() end))\n"
+        "local j=rm.asset_read('style.json'); assert(rm.register_content('{}'))\n"
+        "assert(rm.register_monsters_v2('[]',function() return 5 end))\n"
+        "assert(not rm.register_monsters_v2('[]',function() end))\n"
+        "assert(rm.register_style_module_v1(j,rm.asset_read('test.rms')))\n"
+        "for i=1,4 do assert(rm.register_content('{}')) end\n"
+        "assert(not rm.register_content(string.rep('x',1048576-#j-11)))\n"
+        "assert(rm.register_content(string.rep('x',1048576-#j-12)) and not rm.register_content('{}'))\n");
+    put_bytes("rm-lua/test.rms", (const unsigned char *)style_code, sizeof style_code);
+    put("rm-lua/style.json", style_json);
+    RmMonsterHookV1 msg = {.size = sizeof msg, .event = RM_HOOK_REQUEST, .species = 223, .args = {0,0,42}};
+    for (int pass = 0; pass <= 2; ++pass) {
+        controller_index = 0;
+        // First Lua batch rejected, or RMS1 rejected after V2 was committed.
+        controller_reject = pass * 2;
+        int panels = n - (pass != 0);
+        start(ids, n);
+        CHECK(runtime_mods_loaded_count() == n && !runtime_mods_ui_panel_count());
+        runtime_mods_frame(.25f);
+        CHECK(!rm_monster_hook(1, &msg));
+        runtime_mods_content_drain(NULL, controller_send);
+        CHECK(controller_index == (unsigned)n + (pass ? controller_reject - 2 : 7));
+        CHECK(runtime_mods_ui_panel_count() == panels && runtime_mods_monster_ready(ids[1]) == (pass != 1));
+        CHECK(!rm_monster_hook(0, &msg) && !rm_monster_hook(42, &msg));
+        runtime_mods_frame(.25f);
+        for (int i=1; i<=n; ++i) {
+            if (pass && i == 2) { CHECK(!rm_monster_hook(i, &msg)); continue; }
+            CHECK(rm_monster_hook(i, &msg) && msg.species == 223 && msg.result[0] == 1 && !msg.result[1] &&
+                  msg.result[2] == 223 && msg.result[3] == (unsigned)i);
+        }
+#if defined(__linux__) || defined(_WIN32)
+        RmHudFrame hud = {sizeof hud, RM_HUD_VERSION, 960, 540, 1, test_hud_image, controller_rect, screen_circle,
+                          screen_triangle, screen_text, screen_measure};
+        screen_ops = hud_seen = 0;
+        for (int i=0; i<panels; ++i) {
+            drawing_controller = i + 1 + (pass && i);
+            CHECK(runtime_mods_ui_draw_hud(i, &hud));
+        }
+        CHECK(screen_ops == n + (pass ? -1 : 4) && hud_seen == !pass);
+        runtime_mods_frame(.25f);
+        for (int i=1; i<=n; ++i) {
+            if (pass && i == 2) continue;
+            CHECK(rm_monster_hook(i, &msg) && msg.result[0] == 2 && msg.result[1] == 1);
+        }
+#endif
+        msg.event = RM_HOOK_TICK;
+        for (int i=1; i<=n; ++i) CHECK(!rm_monster_hook(i, &msg));
+        msg.event = RM_HOOK_REQUEST;
+        stop();
+        CHECK(!rm_monster_hook(1, &msg));
+    }
+    const char *alone[] = {"rm-alone", "rm-error", "rm-rollback"};
+    mod(alone[0], "", "local t=0; assert(rm.register_controller_v1(function() t=t+1 end,nil,function() return t end))");
+    mod(alone[1], "", "assert(rm.register_controller_v1(function() error('controlled') end,function() end))");
+    mod(alone[2], "", "assert(rm.register_controller_v1(nil,function() end)); error('rollback')");
+    start(alone,3);
+    CHECK(runtime_mods_loaded_count()==2 && runtime_mods_failed_count()==1 && runtime_mods_ui_panel_count()==1);
+    for (int i=0;i<4;++i) runtime_mods_frame(.25f);
+    CHECK(runtime_mods_ui_panel_count()==0 && rm_monster_hook(1,&msg) && msg.result[0]==4);
+    stop();
+}
+
 static void test_style_modules(void) {
     puts("== RMS1 style module: Lua, Native, WASM and init rollback ==");
     put_bytes("forge-content-c/test.rms", (const unsigned char *)style_code, sizeof style_code);
@@ -4175,7 +4287,7 @@ static void test_style_modules(void) {
     test_style_module("kind = native\nnative = style.so\nnative_abi_min = 17\n", "", 1);
 #endif
 #ifdef RM_USE_WAMR
-    if (!(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1'))
+    if (wasm_tests_enabled())
         test_style_module("kind = wasm\nwasm = style.wasm\n", "", 1);
 #endif
 }
@@ -4204,7 +4316,7 @@ static void test_content_batch(void) {
     test_content_c("native", "kind = native\nnative = bridge.so\nnative_abi_min = 17\n");
 #endif
 #ifdef RM_USE_WAMR
-    if (!(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1'))
+    if (wasm_tests_enabled())
         test_content_c("wasm", "kind = wasm\nwasm = bridge.wasm\n");
 #endif
 }
@@ -4563,9 +4675,8 @@ static void test_hit_context_backends(void) {
     CHECK(runtime_mods_error_count("native-hit") == 0);
     CHECK(LD32(0x12007000 + 0x370) == 70u);
     stop();
-    const char *skip_wasm = getenv("RM_TEST_SKIP_WASM");
-    if (skip_wasm && *skip_wasm == '1') {  // valgrind cannot decode WAMR's interpreter/JIT code
-        printf("wasm-hit: skipped (RM_TEST_SKIP_WASM)\n");
+    if (!wasm_tests_enabled()) {
+        printf("wasm-hit: skipped (WASM disabled)\n");
         return;
     }
     mod("wasm-hit", "kind = wasm\nwasm = mod.wasm\n", "");
@@ -5592,7 +5703,7 @@ int main(int argc, char **argv) {
     mod("forge-bridge", "", "");
     mod("forge-rows", "", "");
     mod("forge-rollback", "", "assert(rm.forge_content('{}')); assert(not rm.register_content('{}')); error('rollback')");
-    mod("forge-invalid", "", "assert(not rm.forge_content('x\\0y')); assert(not rm.forge_content(string.rep('x',65537))); assert(not rm.forge_content(''))");
+    mod("forge-invalid", "", "assert(not rm.forge_content('x\\0y')); assert(not rm.forge_content(string.rep('x',1048577))); assert(not rm.forge_content(''))");
     put_file("forge-bridge/main.lua", "sdk/runtime-mod/examples/forge-bridge/main.lua");
     put_file("forge-rows/main.lua", "tests/forge_rows.lua");
     const char *bridge_mods[] = {"forge-bridge", "forge-rows"};
@@ -5782,8 +5893,14 @@ int main(int argc, char **argv) {
     test_mhgu_on_damage_settle();
     test_content_batch();
     test_style_modules();
+#ifdef RM_USE_WAMR
+    CHECK(rm_wasm_available());
+#else
+    CHECK(!rm_wasm_available());
+#endif
+    test_controllers();
     test_monster_dispatch();
-    if (rm_wasm_available() && !(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1'))
+    if (wasm_tests_enabled())
         test_script_monsters();
     test_mhgu_art_capacity();
     test_mhgu_arts_list();
@@ -5804,7 +5921,7 @@ int main(int argc, char **argv) {
     test_limits();
 #if defined(__linux__) || defined(_WIN32)
     test_memory_patches();
-    if (!(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1')) {
+    if (wasm_tests_enabled()) {
         test_wasm();
         test_wasm_aot();
     test_wasm_p4();
@@ -5830,7 +5947,7 @@ int main(int argc, char **argv) {
         CHECK(LD16(0x12003018 + 6) == 1u && LD16(0x12003018 + 8) == 1u);
     }
     } else {
-        printf("\n(skipping WASM tests: RM_TEST_SKIP_WASM=1; WAMR interp uses instructions valgrind cannot decode)\n");
+        printf("\n(skipping WASM tests: RM_WASM=0 or RM_TEST_SKIP_WASM=1)\n");
     }
 #endif
     test_content_api();

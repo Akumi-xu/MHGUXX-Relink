@@ -223,6 +223,16 @@ _Static_assert(sizeof(RmMonsterFrameV1) == 104, "monster frame ABI");
 static void gu_monster(Cpu *c) {
     uint32_t owner = c->r[0], src = c->r[1];
     c->r[0] = RM_MONSTER_DEFAULT;
+    _Static_assert(sizeof(RmMonsterHookV1) == 64 && offsetof(RmMonsterHookV1, result) == 48, "hook ABI");
+    if (c->r[2] == sizeof(RmMonsterHookV1)) {
+        RmMonsterHookV1 event;
+        if (!owner || !kernel_mapped(src, sizeof event)) return;
+        memcpy(&event, G2H(src), sizeof event);
+        if (event.size != sizeof event || rm_monster_hook(owner, &event) != 1) return;
+        memcpy(G2H(src + offsetof(RmMonsterHookV1, result)), event.result, sizeof event.result);
+        c->r[0] = 1;
+        return;
+    }
     RmMonsterViewV2 view;
     RmMonsterControlV2 out = {0};
     _Static_assert(sizeof view == 436 && sizeof out == 64, "monster exchange ABI");
@@ -234,11 +244,11 @@ static void gu_monster(Cpu *c) {
                    offsetof(RmMonsterActionV1, data.air.probe) == 20 &&
                    offsetof(RmMonsterActionV1, data.grip.offset) == 32 &&
                    offsetof(RmMonsterActionV1, data.grip.weight) == 44 &&
-                   offsetof(RmMonsterActions, world) == 3460 && sizeof(RmMonsterWorldV1) == 1356 &&
-                   offsetof(RmMonsterActions, combat) == 4816 && sizeof(RmMonsterCombatV1) == 72 &&
+                   offsetof(RmMonsterActions, world) == 6916 && sizeof(RmMonsterWorldV1) == 1356 &&
+                   offsetof(RmMonsterActions, combat) == 8272 && sizeof(RmMonsterCombatV1) == 72 &&
                    offsetof(RmMonsterCombatV1, accepted) == 16 && offsetof(RmMonsterCombatV1, bearing) == 68 &&
-                   offsetof(RmMonsterActions, pose) == 4888 && sizeof(RmMonsterPoseV1) == 3152 &&
-                   offsetof(RmMonsterPoseV1, joint) == 80 && sizeof(RmMonsterActions) == 8040, "monster actions ABI");
+                   offsetof(RmMonsterActions, pose) == 8344 && sizeof(RmMonsterPoseV1) == 3152 &&
+                   offsetof(RmMonsterPoseV1, joint) == 80 && sizeof(RmMonsterActions) == 11496, "monster actions ABI");
     const uint32_t header = prefix + sizeof(RmMonsterObservationV1) + 4;
     bool pose = c->r[2] == header + sizeof(RmMonsterActions);
     bool combat = c->r[2] == header + offsetof(RmMonsterActions, pose);

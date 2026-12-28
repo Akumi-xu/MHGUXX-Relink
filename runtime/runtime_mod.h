@@ -85,8 +85,8 @@ void runtime_mods_scan(int auto_enable);
 float runtime_mods_startup_aspect(void);  // [mod] startup_aspect of enabled mods, before config_load (0: none)
 int runtime_mods_romfs_layers(const char **out, int max);
 void runtime_mods_init(const char *port_version);
-// Opt-in, process-lifetime content: one borrowed JSON batch per successfully initialized mod.
-#define RM_CONTENT_BATCH_MAX 65536u
+// Per-mod JSON budget across all startup batches. Each send borrows one batch.
+#define RM_CONTENT_BATCH_MAX (1u << 20)
 int runtime_mods_content_pending(void);
 // A launcher can require an accepted monster batch before auto-departure.
 int runtime_mods_monster_ready(const char *id);

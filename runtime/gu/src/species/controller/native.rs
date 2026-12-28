@@ -346,7 +346,7 @@ impl Controller {
             _ => None,
         };
         s.field
-            .update(self, f.area as u8, if dead { 0 } else { c.flags }, anchor);
+            .update(self, ctx, if dead { 0 } else { c.flags }, anchor);
         s.grip.update(self, ctx, prev, &exchange, confirmed);
         if self.grip_pose
             && let Some(active) = s.actions.as_ref()

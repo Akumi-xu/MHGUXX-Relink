@@ -67,7 +67,12 @@ RM_IMPORT("rm_insn_remove") extern int rm_insn_remove(int handle);
 RM_IMPORT("rm_insn_skip") extern int rm_insn_skip(int call, int next_pc);
 RM_IMPORT("rm_ui_panel") extern int rm_ui_panel(const char *title, int tl, const char *fn, int fl);
 RM_IMPORT("rm_ui_page") extern int rm_ui_page(const char *title, int tl, const char *fn, int fl);
-// Startup only, copied UTF-8 JSON (1..65536 bytes, no NUL). 0 = queued, -1 = rejected.
+// One optional init-time controller per mod. 0 = queued, -1 = rejected.
+// Flags 1: void rmod_update_v1(float), 2: void rmod_hud_v1(float,float,int),
+// 4: int rmod_monster_hook_v1(RmMonsterHookV1 *). Supply a static exchange for flag 4 only.
+struct RmMonsterHookV1;
+RM_IMPORT("rm_register_controller_v1") extern int rm_register_controller_v1(unsigned flags, struct RmMonsterHookV1 *exchange);
+// Startup only, copied UTF-8 JSON (1..1048576 bytes total, no NUL). One batch, eight with a controller.
 RM_IMPORT("rm_register_content") extern int rm_register_content(const char *json, int len);
 // Trusted RMS1 controller, supplied as bytes alongside a style manifest during init only.
 RM_IMPORT("rm_register_style_module_v1") extern int rm_register_style_module_v1(const char *json, int len, const void *image, int bytes);

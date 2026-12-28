@@ -3,6 +3,7 @@
 mod actions;
 pub(crate) mod element;
 mod field;
+pub(crate) use field::preload;
 mod manifest;
 mod native;
 mod observation;
@@ -39,12 +40,14 @@ pub(crate) struct Controller {
     // Opt in explicitly so the original manifest rejects IDs >= 255 as before.
     #[serde(default)]
     wide_moves: bool,
+    #[serde(default)]
+    extended_moves: bool,
     #[serde(default, alias = "callback")]
     pub(crate) native: bool,
     #[serde(default)]
     trace: bool,
     #[serde(default)]
-    sync: u16,
+    pub(crate) sync: u16,
     #[serde(default)]
     sync_effects: bool,
     #[serde(default)]
@@ -74,6 +77,10 @@ pub(crate) struct Controller {
     grip_pose: bool,
     gather: Option<field::Gather>,
     platform: Option<field::Zone>,
+    #[serde(default)]
+    platforms: Vec<field::Zone>,
+    #[serde(default)]
+    collisions: Vec<field::Surface>,
     carry: Option<field::Zone>,
     #[serde(default)]
     detachable_tail: bool,

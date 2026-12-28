@@ -26,8 +26,8 @@ pub(super) fn install() {
     }
 }
 
-const SLOTS: usize = 16;
-const LIMIT: usize = 32;
+const SLOTS: usize = 32;
+const LIMIT: usize = 64;
 const LAUNCH: u32 = 1;
 const ATTACK: u32 = 2;
 const RESHAPE: u32 = 3;
@@ -150,10 +150,10 @@ const _: () = {
     assert!(size_of::<Command>() == 80);
     assert!(core::mem::offset_of!(Material, source) == 32);
     assert!(core::mem::offset_of!(Packet, slots) == 1188);
-    assert!(core::mem::offset_of!(Packet, world) == 4648);
-    assert!(core::mem::offset_of!(Packet, combat) == 6004);
-    assert!(core::mem::offset_of!(Packet, pose) == 6076);
-    assert!(size_of::<Packet>() == 9228);
+    assert!(core::mem::offset_of!(Packet, world) == 8104);
+    assert!(core::mem::offset_of!(Packet, combat) == 9460);
+    assert!(core::mem::offset_of!(Packet, pose) == 9532);
+    assert!(size_of::<Packet>() == 12684);
 };
 
 #[derive(Default, Clone, Copy)]
@@ -384,6 +384,7 @@ impl Active {
         if cmd.slot == 255 {
             return Some([flags | 0xb0000000, 0, 0]);
         }
+        if cmd.slot >= 16 { return None; } // The replica tag has four slot bits.
         let slot = self.packet.slots.get(cmd.slot as usize)?;
         if slot.status != ACTIVE || slot.kind != LAUNCH {
             return None;
@@ -652,6 +653,9 @@ impl Controller {
         // Only opted-in spawns allocate the larger exchange. A failed call
         // leaves the sentinel in place and drops all pending and live work.
         packet.world.observe(ctx, f, s.status);
+        if self.extended_moves {
+            packet.world.flags |= 2048;
+        }
         packet.pose.observe(ctx, f.instance, &self.pose_joints);
         if self.sync_effects && f.flags & (SLAIN | REACTION) == 0 {
             packet.world.allow_sync();

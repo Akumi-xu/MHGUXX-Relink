@@ -24,6 +24,10 @@ static DEPARTURE: AtomicU32 = AtomicU32::new(0);
 static ENTERING: AtomicBool = AtomicBool::new(false);
 static CURRENT: Shared<Option<Playback>> = Shared::new(None);
 
+pub(super) fn taken(quest_id: u32) -> bool {
+    INTROS.with(|s| s.contains_key(&quest_id))
+}
+
 pub(super) extern "C" fn register(scene: &'static Intro) -> bool {
     if !on_game_thread()
         || !is_valid_custom_quest_id(scene.quest_id)

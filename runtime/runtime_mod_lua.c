@@ -52,7 +52,9 @@ typedef struct {
     RmBudget budgets[8];
     int bdepth;
     int jit_on;
-    int monster_ref;
+    int monster_ref, update_ref, hud_ref, hook_ref;
+    const RmHudFrame *hud;
+    RmMonsterHookV1 *hook;
     const RmMonsterViewV2 *view;
     RmMonsterControlV2 *control;
 } RmModLua;
@@ -1930,6 +1932,19 @@ static int lua_monster_frame(lua_State *L) {
     lua_pushnumber(L, move);
     return 1;
 }
+// Keep table creation and reply parsing under the same protected call as the script.
+static int lua_hook_frame(lua_State *L) {
+    RmMonsterHookV1 *v = ((RmModLua *)lua_mod(L)->lua_priv)->hook;
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_createtable(L, 0, 9);
+    FIELD(v, size); FIELD(v, event); FIELD(v, species); FIELD(v, set_id); FIELD(v, revision);
+    FIELD(v, area); FIELD(v, action); FIELD(v, hp); VECTOR(args);
+    lua_call(L, 1, 4);
+    if (lua_isnil(L, 1)) return 0;
+    for (int i = 0; i < 4; ++i) if (!lua_isnil(L, i+1)) v->result[i] = value_u32(L, i+1);
+    lua_pushboolean(L, 1);
+    return 1;
+}
 #undef VECTOR
 #undef MATRIX
 #undef PUSH_VECTOR
@@ -1961,7 +1976,7 @@ static int l_register_monsters_v2(lua_State *L) {
     lua_pushvalue(L, 2);
     lua_pushcclosure(L, lua_monster_frame, 1);
     int ref = luaL_ref(L, LUA_REGISTRYINDEX);
-    if (rm_host_register_content(m, json, len)) {
+    if (rm_host_register_think(m, json, len)) {
         luaL_unref(L, LUA_REGISTRYINDEX, ref);
         return api_err(L, "%s", rm_host_last_error());
     }
@@ -2195,6 +2210,128 @@ static int l_panel_focus(lua_State *L) {
     lua_pushboolean(L, rm_host_panel_focus(lua_mod(L), luaL_checkinteger(L, 1), lua_toboolean(L, 2)));
     return 1;
 }
+
+static int controller_call(RmMod *m, int args, int results) {
+    RmModLua *p = m->lua_priv;
+    budget_push(m);
+    int status = lua_pcall(p->L, args, results, 0);
+    budget_pop(m);
+    if (status == LUA_OK) return 1;
+    rm_controller_error(m, lua_type(p->L, -1) == LUA_TSTRING ? lua_tostring(p->L,-1) : "Lua error");
+    lua_pop(p->L, 1);
+    return 0;
+}
+static void lua_update(const RmHostApi *api, void *user, float dt) {
+    (void)api;
+    RmModLua *p = ((RmMod *)user)->lua_priv;
+    lua_rawgeti(p->L, LUA_REGISTRYINDEX, p->update_ref);
+    lua_pushnumber(p->L, dt);
+    controller_call(user, 1, 0);
+}
+static void lua_hud(const RmHostApi *api, void *user, const RmHudFrame *frame) {
+    (void)api;
+    RmModLua *p = ((RmMod *)user)->lua_priv;
+    lua_rawgeti(p->L, LUA_REGISTRYINDEX, p->hud_ref);
+    lua_pushnumber(p->L, frame->width);
+    lua_pushnumber(p->L, frame->height);
+    lua_pushboolean(p->L, frame->menu_open);
+    p->hud = frame;
+    controller_call(user, 3, 0);
+    p->hud = NULL;
+}
+static int lua_monster_hook(const RmHostApi *api, void *user, RmMonsterHookV1 *event) {
+    (void)api;
+    RmModLua *p = ((RmMod *)user)->lua_priv;
+    lua_rawgeti(p->L, LUA_REGISTRYINDEX, p->hook_ref);
+    p->hook = event;
+    int ok = controller_call(user, 0, 1);
+    p->hook = NULL;
+    if (!ok) return 0;
+    int reply = lua_toboolean(p->L, -1);
+    lua_pop(p->L, 1);
+    return reply;
+}
+static int l_register_controller(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    RmModLua *p = m->lua_priv;
+    if (lua_gettop(L) > 3) return api_err(L, "expected update, hud, monster_hook");
+    for (int i = 1; i <= 3; ++i)
+        if (!lua_isnoneornil(L,i) && !lua_isfunction(L,i)) return api_err(L, "expected function or nil");
+    RmControllerV1 spec = {sizeof spec, 1, m, lua_isfunction(L,1) ? lua_update : NULL,
+                           lua_isfunction(L,2) ? lua_hud : NULL, lua_isfunction(L,3) ? lua_monster_hook : NULL};
+    int refs[3] = {LUA_NOREF, LUA_NOREF, LUA_NOREF};
+    for (int i = 0; i < 3; ++i) {
+        if (!lua_isfunction(L, i + 1)) continue;
+        lua_pushvalue(L, i + 1);
+        if (i == 2) lua_pushcclosure(L, lua_hook_frame, 1);
+        refs[i] = luaL_ref(L, LUA_REGISTRYINDEX);
+    }
+    if (rm_host_register_controller(m, &spec)) {
+        for (int i = 0; i < 3; ++i) luaL_unref(L, LUA_REGISTRYINDEX, refs[i]);
+        return api_err(L, "%s", rm_host_last_error());
+    }
+    p->update_ref = refs[0];
+    p->hud_ref = refs[1];
+    p->hook_ref = refs[2];
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static const RmHudFrame *lua_hud_frame(lua_State *L) {
+    RmModLua *p = lua_mod(L)->lua_priv;
+    return p->bdepth == 1 ? p->hud : NULL;
+}
+static int l_hud_rect(lua_State *L) {
+    const RmHudFrame *f = lua_hud_frame(L);
+    float rounding = lua_isnoneornil(L,6) ? 0 : value_number(L,6);
+    if (!f || !f->rect || rounding < 0) return api_err(L, "HUD rectangle unavailable or invalid");
+    f->rect(value_number(L,1), value_number(L,2), value_number(L,3), value_number(L,4), value_u32(L,5), rounding);
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_hud_circle(lua_State *L) {
+    const RmHudFrame *f = lua_hud_frame(L);
+    float radius = value_number(L,3);
+    if (!f || !f->circle || radius <= 0) return api_err(L, "HUD circle unavailable or invalid");
+    f->circle(value_number(L,1), value_number(L,2), radius, value_u32(L,4));
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_hud_triangle(lua_State *L) {
+    const RmHudFrame *f = lua_hud_frame(L);
+    if (!f || !f->triangle) return api_err(L, "HUD triangle unavailable");
+    f->triangle(value_number(L,1), value_number(L,2), value_number(L,3), value_number(L,4),
+                value_number(L,5), value_number(L,6), value_u32(L,7));
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_hud_image(lua_State *L) {
+    const RmHudFrame *f = lua_hud_frame(L);
+    uint32_t tex = value_u32(L,1);
+    if (!f || !f->image || !tex || tex > INT_MAX) return api_err(L, "HUD image unavailable or invalid");
+    float uv[4];
+    for (int i=0; i<4; ++i) {
+        uv[i] = value_number(L,6+i);
+        if (uv[i] < 0 || uv[i] > 1) return api_err(L, "invalid HUD coordinates");
+    }
+    f->image(tex, value_number(L,2), value_number(L,3), value_number(L,4), value_number(L,5),
+             uv[0], uv[1], uv[2], uv[3], value_u32(L,10));
+    lua_pushboolean(L, 1); return 1;
+}
+static int hud_text(lua_State *L, int measure) {
+    const RmHudFrame *f = lua_hud_frame(L);
+    if (!f || (measure ? !f->measure : !f->text)) return api_err(L, "HUD text unavailable");
+    size_t n;
+    const char *text = luaL_checklstring(L, measure ? 2 : 5, &n);
+    float px = value_number(L, measure ? 1 : 3);
+    if (!n || n > 400 || memchr(text, 0, n) || px <= 0 || px > 512) return api_err(L, "invalid HUD text");
+    if (measure) {
+        float width = 0, height = 0;
+        f->measure(px, text, &width, &height);
+        lua_pushnumber(L,width); lua_pushnumber(L,height); return 2;
+    }
+    f->text(value_number(L,1), value_number(L,2), px, value_u32(L,4), text);
+    lua_pushboolean(L, 1); return 1;
+}
+static int l_hud_text(lua_State *L) { return hud_text(L, 0); }
+static int l_hud_measure(lua_State *L) { return hud_text(L, 1); }
 
 static int l_register_style_module(lua_State *L) {
     size_t len, bytes;
@@ -2512,6 +2649,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"scene_atlas_v1", l_scene_atlas_v1},
         {"scene_submit_v1", l_scene_submit_v1},
         {"ui_panel_focus", l_panel_focus},
+        {"register_controller_v1", l_register_controller},
+        {"hud_text", l_hud_text}, {"hud_measure", l_hud_measure}, {"hud_rect", l_hud_rect},
+        {"hud_circle", l_hud_circle}, {"hud_triangle", l_hud_triangle}, {"hud_image", l_hud_image},
         {"register_content", l_register_content},
         {"register_style_module_v1", l_register_style_module},
         {"forge_content", l_register_content},  // old name, same queue
@@ -2657,6 +2797,12 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     lua_pushinteger(L, RM_HOOK_OVERRIDE);
     lua_setfield(L, -2, "OVERRIDE");
 #define CONSTANT(k) do { lua_pushnumber(L, RM_##k); lua_setfield(L, -2, #k); } while (0)
+    CONSTANT(HOOK_SPAWN); CONSTANT(HOOK_AREA); CONSTANT(HOOK_PART); CONSTANT(HOOK_REQUEST);
+    CONSTANT(HOOK_TICK); CONSTANT(HOOK_DESTROY); CONSTANT(HOOK_PREDICATE); CONSTANT(HOOK_EFFECT);
+    CONSTANT(HOOK_QUERY); CONSTANT(HOOK_BUILDUP); CONSTANT(HOOK_REACTION); CONSTANT(HOOK_DEATH);
+    CONSTANT(HOOK_FLINCH); CONSTANT(HOOK_SECONDARY); CONSTANT(HOOK_PAINT); CONSTANT(HOOK_COMPLETE);
+    CONSTANT(HOOK_MAP_JOINT); CONSTANT(HOOK_BGM); CONSTANT(HOOK_PACK); CONSTANT(HOOK_UNPACK);
+    CONSTANT(HOOK_PUBLISH); CONSTANT(HOOK_RECEIVE); CONSTANT(HOOK_DAMAGE); CONSTANT(HOOK_AUTHORITY);
     CONSTANT(MONSTER_ENTRY); CONSTANT(MONSTER_END); CONSTANT(MONSTER_TARGET);
     CONSTANT(MONSTER_DAMAGE); CONSTANT(MONSTER_ENRAGED); CONSTANT(MONSTER_REACTION);
     CONSTANT(MONSTER_SLAIN); CONSTANT(MONSTER_RETIRED); CONSTANT(MONSTER_AREA_CHANGED);
@@ -2666,6 +2812,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(OBS_LOOP); CONSTANT(OBS_RELEASE); CONSTANT(OBS_REWIND); CONSTANT(OBS_POSE_ENTRY);
     CONSTANT(OBS_LISTENER); CONSTANT(OBS_CAMERA); CONSTANT(OBS_LOCAL_HIT); CONSTANT(OBS_EXTRA_JOINTS);
     CONSTANT(CUE_NONE); CONSTANT(CUE_CROSSED); CONSTANT(CUE_TAIL);
+    CONSTANT(WORLD_EXTENDED_MOVES);
     CONSTANT(ACTION_LAUNCH); CONSTANT(ACTION_ATTACK); CONSTANT(ACTION_RESHAPE);
     CONSTANT(ACTION_FLIGHT); CONSTANT(ACTION_PROBE); CONSTANT(ACTION_TARGET); CONSTANT(ACTION_THREAT);
     CONSTANT(ACTION_VITALS); CONSTANT(ACTION_PART); CONSTANT(ACTION_ZONE); CONSTANT(ACTION_AILMENT);

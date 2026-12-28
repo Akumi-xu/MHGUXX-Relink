@@ -103,6 +103,11 @@ unsafe fn queue_hit(
             _ => dose,
         }
     });
+    let dose = if (1..=32767).contains(&dose) && on_game_thread() && crate::monster::rm::enabled()
+        && let Some(ctx) = unsafe { MonsterContext::from_raw(actor) } && ctx.locally_owned()
+        && let Some([n @ 0..=32767, ..]) = crate::monster::rm::fire(&ctx, crate::monster::rm::Hook::Buildup,
+            [channel, dose as u32, part, power as u32])
+    { n as i32 } else { dose };
     original!(actor, part, channel, power, dose, source)
 }}
 
@@ -208,10 +213,13 @@ gu_hook! { 0x755b4,
 unsafe fn enter_reaction(actor: u32, group: u32, slot: u32) -> u32 {
     let result = original!(actor, group, slot);
     if group == 10
-        && let Some(enter) = rules(actor).and_then(|r| r.on_reaction_enter)
+        && let Some(tuning) = rules(actor)
         && let Some(mut ctx) = unsafe { MonsterContext::from_raw(actor) }
     {
-        enter(&mut ctx, ActionId::new(10, slot as u8));
+        crate::monster::rm::fire(&ctx, crate::monster::rm::Hook::Reaction, [slot, 0, 0, 0]);
+        if let Some(enter) = tuning.on_reaction_enter {
+            enter(&mut ctx, ActionId::new(10, slot as u8));
+        }
     }
     result
 }}

@@ -37,6 +37,7 @@ pub enum QuestUnlock {
 /// Validated quest entry parsed from a JSON manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedQuest {
+    pub(super) intro: Option<JsonIntro>,
     pub quest_id: u32,
     pub category: QuestCategory,
     pub star: u8,
@@ -87,6 +88,7 @@ enum JsonRequiredSpecies {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct JsonQuest {
+    intro: Option<JsonIntro>,
     quest_id: u32,
     category: QuestCategory,
     star: u8,
@@ -103,6 +105,56 @@ pub(crate) struct JsonQuest {
     player_start_area: Option<u8>,
     #[serde(default)]
     icons: Option<Vec<Option<u32>>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct JsonIntro {
+    map: u8,
+    area: u8,
+    player_slot: u8,
+    archive: alloc::ffi::CString,
+    scheduler: alloc::ffi::CString,
+    player_motions: [alloc::ffi::CString; 4],
+    player_sounds: Option<[alloc::ffi::CString; 4]>,
+    player_effects: Option<alloc::ffi::CString>,
+    #[serde(default)]
+    voices: Vec<[alloc::ffi::CString; 2]>,
+    #[serde(default)]
+    multiplayer: bool,
+    stream: alloc::ffi::CString,
+    cue: u16,
+}
+impl JsonIntro {
+    fn valid(&self, q: &JsonQuest) -> bool {
+        self.map <= 99 && q.required_map.is_none_or(|map| map == self.map)
+            && self.area < gu_bindings::stage::MAX_STAGE_AREAS && self.cue <= 996
+            && self.player_slot < 16 && (self.player_sounds.is_none() || self.player_slot == 15)
+            && self.voices.len() <= 64 && !super::intro::taken(q.quest_id)
+            && self.voices.iter().enumerate().all(|(i, pair)| !self.voices[..i].iter().any(|p| p[0] == pair[0]))
+            && [&self.archive, &self.scheduler, &self.stream].into_iter()
+                .chain(&self.player_motions).chain(self.player_sounds.iter().flatten())
+                .chain(&self.player_effects).chain(self.voices.iter().flatten())
+                .all(|s| crate::registry::valid_path(s))
+    }
+    pub(super) fn install(self, quest_id: u32) -> bool {
+        use alloc::boxed::Box;
+        use gu_bindings::quest::intro::{Intro, VoiceBank};
+        fn keep(path: alloc::ffi::CString) -> &'static core::ffi::CStr {
+            Box::leak(path.into_boxed_c_str())
+        }
+        let voices: Vec<_> = self.voices.into_iter().map(|[original, scene]| VoiceBank {
+            original: keep(original), scene: keep(scene),
+        }).collect();
+        super::intro::register(Box::leak(Box::new(Intro {
+            quest_id, map: self.map, area: self.area, player_slot: self.player_slot,
+            archive: keep(self.archive), scheduler: keep(self.scheduler), stream: keep(self.stream),
+            player_motions: self.player_motions.map(keep),
+            player_sounds: self.player_sounds.map(|paths| &*Box::leak(Box::new(paths.map(keep)))),
+            player_effects: self.player_effects.map(keep), voices: Box::leak(voices.into_boxed_slice()),
+            multiplayer: self.multiplayer, cue: self.cue,
+        })))
+    }
 }
 
 fn valid_star(category: QuestCategory, star: u8) -> bool {
@@ -135,6 +187,9 @@ pub(crate) fn prepare(raw_list: Vec<JsonQuest>) -> Result<Vec<ParsedQuest>, Stri
                 "quests[{idx}]: duplicate quest_id {}",
                 q.quest_id
             ));
+        }
+        if q.intro.as_ref().is_some_and(|intro| !intro.valid(&q)) {
+            return Err(format!("quests[{idx}]: invalid or duplicate intro"));
         }
         if !valid_star(q.category, q.star) {
             return Err(format!(
@@ -194,6 +249,7 @@ pub(crate) fn prepare(raw_list: Vec<JsonQuest>) -> Result<Vec<ParsedQuest>, Stri
             }
         }
         out.push(ParsedQuest {
+            intro: q.intro,
             quest_id: q.quest_id,
             category: q.category,
             star: q.star,

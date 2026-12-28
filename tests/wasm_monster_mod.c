@@ -94,8 +94,10 @@ uint32_t think(RmMonsterExchangeV2 *x) {
         a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_FOLLOW, .slot = 3,
                                  .data.follow = {57, 8, 9, 255, 2}};
         if (rm_monster_action_v1(&a)) return 0;
-        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_ATTACK, .slot = 2,
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_ATTACK, .slot = 32,
                                  .data.attack = {.flags = RM_ACTION_JOINT, .radius = 10, .frames = 8, .joint = 17}};
+        if (!rm_monster_action_v1(&a)) return 0;
+        a.slot = 31;
         if (rm_monster_action_v1(&a)) return 0;
         a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_AILMENT,
                                  .slot = RM_AILMENT_PARALYSIS, .data.ailment = {0, 50, 130}};
@@ -141,8 +143,12 @@ uint32_t think(RmMonsterExchangeV2 *x) {
                                  .data.camera = {.5f, 32, 60, 4001}};
         REQUIRE(rm_monster_action_v1(&a) == -1);
         a.data.camera.radius = 150;
-        REQUIRE(!rm_monster_action_v1(&a));
-        return 127;
+        if (rm_monster_action_v1(&a) || !(world.flags & RM_WORLD_EXTENDED_MOVES)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_POSE_PAIR,
+                                 .data.pose = {.move = 4096, .weight = .5f}};
+        if (!rm_monster_action_v1(&a)) return 0;
+        a.data.pose.move = 4095;
+        return rm_monster_action_v1(&a) ? 0 : 127;
     }
     if (!v->base.hp) {
         rm_monster_action_v1(&shot);
