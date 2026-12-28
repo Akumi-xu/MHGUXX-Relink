@@ -98,5 +98,39 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     // custom UI font imports must be registered (headless host has no overlay: builtin load returns 0, use(0) succeeds)
     if (rm_ui_font_use(0) != 0) return 44;
     if (rm_ui_font_builtin(S("jetbrains"), 20.0) != 0) return 45;
+    // LDN virtual-network UDP imports resolve (headless host has no ops: open returns -1, close fails)
+    if (rm_net_ldn_open(47350) != -1) return 46;
+    if (rm_net_ldn_close(1) == 0) return 47;
+    int px = rm_proxy_create("x", 1, 0, 0, 0);
+    if (px < 1) return 48;
+    if (rm_proxy_ready(px) != 0) return 49;  // headless: no game globals mapped -> pending
+    if (rm_proxy_model(px) == 0) return 50;
+    if (rm_proxy_destroy(px) != 0) return 51;
+    if (rm_call_point("nope", 4, 0, 0, 1, 0) != -1) return 52;
+    int sh = rm_shader_override(0, 0x12345678u, "void main(){}", 13);
+    if (sh < 1) return 53;
+    if (rm_shader_clear(sh) != 0) return 54;
+    if (rm_shader_override(9, 0, "x", 1) != -1) return 55;
+    int sp = rm_shader_patch(1, 0, "a", 1, "b", 1, 1);
+    if (sp < 1) return 56;
+    if (rm_shader_patch(1, 0, "a", 0, "b", 1, 1) != -1) return 57;
+    if (rm_shader_clear(sp) != 0) return 58;
+    int tb = rm_touch_button_add("W", 1, "B", 1, 0.25, 0.5, 0.12, 1.0, 1, 1);
+    if (tb < 1) return 59;
+    int fl = rm_touch_button_state(tb);
+    if (fl < 0 || (fl & (16 | 32)) != (16 | 32) || (fl & 1)) return 60;  // visible + hit, not down
+    double geo[6] = {0}; unsigned ptrs = 99;
+    int f2 = rm_touch_button_state2(tb, geo, &ptrs);
+    if (f2 < 0 || ptrs != 0 || geo[0] != 0.25 || geo[2] != 0.25 || geo[4] != 0.0) return 61;
+    if (rm_touch_button_set(tb, "W2", 2, "X+A", 3, 0.3, 0.5, 0.12, 1.0, 0, 1) != 0) return 62;
+    fl = rm_touch_button_state(tb);
+    if (fl < 0 || (fl & 16) || !(fl & 32)) return 63;  // hidden but hittable
+    if (rm_touch_button_remove(tb) != 0) return 64;
+    if (rm_touch_button_add("bad", 3, "NOPE", 4, 0.5, 0.5, 0.1, 1.0, 1, 1) != -1) return 65;
+    if (rm_touch_button_state(999) != -1) return 66;
+    double tbuf[18];
+    if (rm_touch_points(tbuf, 2) != 0) return 67;
+    if (rm_touch_events(tbuf, 2) != 0) return 68;
+    if (rm_touch_points(tbuf, 999) != -1 || rm_touch_events(tbuf, 999) != -1) return 69;
     return 0;
 }

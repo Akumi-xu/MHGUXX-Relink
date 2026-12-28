@@ -15,9 +15,9 @@ enum {
     RM_ACTION_CANCEL = 4,
     RM_ACTION_BONE = 5,     // slot = logical joint, draw and JOINT attacks, one tick
     RM_ACTION_MATERIAL = 6, // slot = model material index, one tick
-    RM_ACTION_FLIGHT = 7,  // slot 0; velocity in world units per scene frame
-    RM_ACTION_PROBE = 8,   // slot 0; read the result at the next tick
-    RM_ACTION_TARGET = 9,  // slot 0; persistent until cleared or target leaves
+    RM_ACTION_HIT_ZONE = 7, // slot = hitzone, part.value = alternate DTT row (0..7)
+    RM_ACTION_BREAK_HP = 8, // slot = part, part.value = remaining independent break HP (1..32767)
+    RM_ACTION_TRAP_BONUS = 9, // slot 0, part.value = extra frames (1..7200) on new encounter pitfall/shock curve use
     RM_ACTION_THREAT = 10, // slot = hunter
     RM_ACTION_VITALS = 11, // slot 0; zero hp/rates leave them unchanged
     RM_ACTION_PART = 12,   // slot = part; positive remaining counters
@@ -32,6 +32,9 @@ enum {
     RM_ACTION_REINFORCE = 21, // slot 0; one dormant small monster in the current area, offline solo
     RM_ACTION_RELOCATE = 22, // roster slot; request a native route, offline solo
     RM_ACTION_WITHDRAW = 23, // roster slot; own summoned small monster only, offline solo
+    RM_ACTION_FLIGHT = 24, // slot 0; velocity in world units per scene frame
+    RM_ACTION_PROBE = 25,  // slot 0; read the result at the next tick
+    RM_ACTION_TARGET = 26, // slot 0; persistent until cleared or target leaves
     RM_ACTION_SLOTS = 16,
     RM_ACTION_LIMIT = 32
 };
@@ -110,7 +113,10 @@ typedef struct RmMonsterActionV1 {
         struct { uint32_t mode, hunter; } target;
         struct { int32_t delta; } threat;
         struct { uint32_t hp; float attack, defense; uint32_t min_hp; } vitals; // renew only min_hp each tick
-        struct { uint32_t stagger, durability; } part;
+        struct {
+            union { uint32_t value, stagger; };
+            uint32_t durability;
+        } part;
         struct { uint32_t row; } zone;
         struct { uint32_t frames, buildup, threshold; } ailment;
         struct { uint32_t stun, thunder, reaction; } impact; // reaction 256 = preserve

@@ -69,6 +69,37 @@ void hle_override(uint32_t addr, HostFn fn, const char *name) {
     override_count++;
 }
 
+int hle_route_replace(const char *name, HostFn fn, HostFn *previous) {
+    if (!name || !*name || !fn || !previous) return -1;
+    pthread_mutex_lock(&hle_lock);
+    for (int i = 0; i < hle_count; i++) {
+        if (strcmp(hle_slots[i].name, name)) continue;
+        HostFn old = __atomic_load_n(&hle_slots[i].fn, __ATOMIC_ACQUIRE);
+        if (!old) { pthread_mutex_unlock(&hle_lock); return -1; }
+        __atomic_store_n(&hle_slots[i].fn, fn, __ATOMIC_RELEASE);
+        *previous = old;
+        pthread_mutex_unlock(&hle_lock);
+        return 0;
+    }
+    pthread_mutex_unlock(&hle_lock);
+    return -1;
+}
+
+int hle_route_restore(const char *name, HostFn fn, HostFn restore) {
+    if (!name || !*name || !fn || !restore) return -1;
+    pthread_mutex_lock(&hle_lock);
+    for (int i = 0; i < hle_count; i++) {
+        if (strcmp(hle_slots[i].name, name)) continue;
+        HostFn cur = __atomic_load_n(&hle_slots[i].fn, __ATOMIC_ACQUIRE);
+        if (cur != fn) { pthread_mutex_unlock(&hle_lock); return -1; }  // (another hook is above this one)
+        __atomic_store_n(&hle_slots[i].fn, restore, __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&hle_lock);
+        return 0;
+    }
+    pthread_mutex_unlock(&hle_lock);
+    return -1;
+}
+
 static __thread uint32_t unimpl_pc;
 static int unimpl_counts[MAX_HLE];
 static void hle_unimplemented(Cpu *c) {
@@ -481,7 +512,8 @@ static GuestFn dispatch_slow(Cpu *c) {
         if (pc >= RM_CALLBACK_BASE && !(pc & 15u)) return runtime_mod_guest_callback;
         int i = (int)((pc - HLE_BASE) / 16);
         if (i < hle_count) {
-            if (hle_slots[i].fn) return hle_slots[i].fn;
+            HostFn hf = __atomic_load_n(&hle_slots[i].fn, __ATOMIC_ACQUIRE);
+            if (hf) return hf;
             unimpl_pc = pc;
             return hle_unimplemented;
         }

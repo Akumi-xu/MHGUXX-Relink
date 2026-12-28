@@ -29,11 +29,14 @@ pub(crate) use stock::Override;
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Controller {
-    initial: u8,
-    slain: u8,
-    reaction: Option<u8>,
-    air_reaction: Option<u8>,
-    air_slain: Option<u8>,
+    initial: u16,
+    slain: u16,
+    reaction: Option<u16>,
+    air_reaction: Option<u16>,
+    air_slain: Option<u16>,
+    // Opt in explicitly so the original manifest rejects IDs >= 255 as before.
+    #[serde(default)]
+    wide_moves: bool,
     #[serde(default, alias = "callback")]
     pub(crate) native: bool,
     #[serde(default)]
@@ -55,6 +58,8 @@ pub(crate) struct Controller {
     observations: Option<observation::Request>,
     #[serde(default)]
     watch_joints: Vec<u8>,
+    // Opt into continuous, contact-bound grip guidance with a hard time limit.
+    grip_frames: Option<u16>,
     gather: Option<field::Gather>,
     platform: Option<field::Zone>,
     carry: Option<field::Zone>,
@@ -69,14 +74,13 @@ pub(crate) struct Controller {
     boarding_frame: Option<u16>,
     // GU's ordinary capture result has two terminal animations. The order
     // here is pitfall, then shock; absence preserves the V1 terminal pose.
-    captured: Option<[u8; 2]>,
+    captured: Option<[u16; 2]>,
     #[serde(default)]
     rewards: Vec<Bonus>,
     moves: Vec<Move>,
-    // Built once on the guest, not part of the wire format. FF is never a
-    // valid move or index. Resolve sparse logical IDs without per-tick scans.
+    // Built once on the guest. Resolve sparse logical IDs without per-tick scans.
     #[serde(skip)]
-    indices: Vec<u8>,
+    indices: Vec<u16>,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +97,8 @@ struct Encounter {
     attack: f32,
     defense: f32,
     #[serde(default)]
+    enraged_attack: Option<f32>,
+    #[serde(default)]
     flash: Vec<u16>,
     #[serde(default)]
     pitfall: Vec<u16>,
@@ -108,14 +114,21 @@ struct Encounter {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Bonus {
-    slot: u8,             // 0 capture, 1..=5 break slots
-    parts: u8,            // all selected DTT part stages must have advanced
+    slot: u8,  // 0 capture, 1..=5 break slots
+    parts: u8, // mask of DTT parts
+    #[serde(default)]
+    min_stage: Option<u8>,
+    #[serde(default)]
+    any_part: bool,
     items: Vec<[u16; 3]>, // chance, count, item
 }
 
 impl Encounter {
     fn valid(&self) -> bool {
         (0.01..=30.).contains(&self.attack)
+            && self
+                .enraged_attack
+                .is_none_or(|v| (0.01..=30.).contains(&v))
             && (0.01..=8.).contains(&self.defense)
             && self.riding.is_none_or(|[first, step, cap]| {
                 first != 0 && first <= cap && cap <= i16::MAX as u16 && step <= i16::MAX as u16
@@ -125,8 +138,16 @@ impl Encounter {
                 .all(|v| v.len() <= 20 && v.iter().all(|n| (1..=7200).contains(n)))
     }
 
+    fn apply_rates(&self, ctx: &mut MonsterContext<'_>) {
+        let attack = self
+            .enraged_attack
+            .filter(|_| ctx.is_enraged())
+            .unwrap_or(self.attack);
+        ctx.set_contact_rates(attack, self.defense);
+    }
+
     fn apply(&self, ctx: &mut MonsterContext<'_>, s: &mut State) {
-        ctx.set_contact_rates(self.attack, self.defense);
+        self.apply_rates(ctx);
         if let Some(curve) = self.riding {
             ctx.set_riding_curve(curve);
         }
@@ -159,6 +180,7 @@ impl Encounter {
             } else {
                 ctx.set_trap_frames(duration);
                 s.shock = i == 2;
+                s.trap_entry = true;
             }
         }
         s.counts = counts;
@@ -172,11 +194,11 @@ impl Encounter {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Move {
-    id: u8,
+    id: u16,
     #[serde(skip)]
     terminal: bool,
     clip: u16,
-    next: u8,
+    next: u16,
     #[serde(default)]
     first: u16,
     end: Option<u16>,
@@ -204,14 +226,27 @@ struct Move {
     links: Vec<Link>,
     #[serde(default)]
     hits: Vec<Hit>,
+    // [sample, fixed loss] while the local hunter is still held by this actor.
+    #[serde(default)]
+    grip_hits: Vec<[u16; 2]>,
+    grip_slam: Option<Slam>,
     #[serde(default)]
     markers: Vec<Marker>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Slam {
+    at: u16,
+    distance: u16,
+    frames: u8,
+    loss: u8,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Link {
-    to: u8,
+    to: u16,
     min: Option<f32>,
     max: Option<f32>,
     angle: Option<f32>,
@@ -302,6 +337,7 @@ struct State {
     uses: [u8; 3],
     flash_left: f32,
     shock: bool,
+    trap_entry: bool,
     status: u32,
     spawn: gu_bindings::entity::MonsterSpawn,
     frame: Frame,
@@ -311,8 +347,8 @@ struct State {
     before_seek: f32,
     // One-based window indices, zero for a closed channel.
     live: [u8; 2],
-    pose: Option<u8>,
-    extended_move: Option<u8>,
+    pose: Option<u16>,
+    extended_move: Option<u16>,
     released: bool,
     held_frames: f32,
     riding_frames: f32,
@@ -320,8 +356,7 @@ struct State {
     // Damage in a group-64 reaction only qualifies if GU reported this
     // actor's own hit against the primary hunter in the same window.
     hit_hunter: u32,
-    last_hunter_hp: u32,
-    grip: f32,
+    grip: native::Grip,
     field: field::Active,
     actions: Option<Box<actions::Active>>,
     flying: bool,
@@ -389,29 +424,33 @@ impl Controller {
         Ok(())
     }
 
-    fn node(&self, id: u8) -> Option<&Move> {
+    fn node(&self, id: u16) -> Option<&Move> {
         self.moves
             .get(usize::from(*self.indices.get(usize::from(id))?))
     }
 
-    fn selectable(&self, id: u8) -> bool {
+    fn selectable(&self, id: u16) -> bool {
         self.node(id).is_some_and(|m| !m.terminal)
     }
 
-    fn transition(&self, ctx: &mut MonsterContext<'_>, s: &mut State, id: u8) {
+    fn transition(&self, ctx: &mut MonsterContext<'_>, s: &mut State, id: u16) {
         // Slot FF belongs to GU. Reuse FE as the physical action for
         // extended IDs; keep the actual logical clip on this actor. A
         // chain between two such clips restarts the current GU action.
         if id >= 126 {
             s.extended_move = Some(id);
         }
-        let next = ActionId::new(3, 128 + id.min(126));
+        let next = move_action(id);
         if ctx.current_action() == next {
             ctx.restart_motion_sequence();
         } else {
             ctx.request_action(next, TransitionMode::Force);
         }
     }
+}
+
+fn move_action(id: u16) -> ActionId {
+    ActionId::new(3, 128 + id.min(126) as u8)
 }
 
 impl Link {
@@ -591,9 +630,8 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
             if let Some(previous) = s.riding_table.take() {
                 ctx.leave_riding_table(previous);
             }
-            s.grip = 0.;
+            s.grip = native::Grip::default();
             s.hit_hunter = 0;
-            s.last_hunter_hp = 0;
             s.field.clear();
             s.actions = None;
             s.suspended = true;
@@ -668,15 +706,23 @@ impl Controller {
         if max_hp == 0 {
             return;
         }
+        s.trap_entry = false;
         if let Some(profile) = &self.encounter {
             profile.apply(ctx, s);
         }
         for group in &self.rewards {
             if group.slot != 0
                 && !ctx.part_break_reward_reported(group.slot)
-                && (0..8).all(|i| {
-                    group.parts & (1 << i) == 0 || ctx.part_break_stage(i).unwrap_or(0) > 0
-                })
+                && {
+                    let mut parts = (0..8).filter(|i| group.parts & (1 << i) != 0);
+                    let met =
+                        |i| ctx.part_break_stage(i).unwrap_or(0) >= group.min_stage.unwrap_or(1);
+                    if group.any_part {
+                        parts.any(met)
+                    } else {
+                        parts.all(met)
+                    }
+                }
                 && ctx.report_part_break_reward(group.slot)
                 && self.trace
             {
@@ -749,16 +795,16 @@ impl Controller {
                 .map_or(self.slain, |poses| poses[usize::from(action.slot != 18)])
         } else if dead {
             if prev.flags & (SLAIN | CAPTURED) == SLAIN {
-                prev.movement as u8
+                prev.movement as u16
             } else if let Some(id) = self.air_slain.filter(|_| s.flying && ctx.is_flying()) {
                 id
             } else {
-                self.node(prev.movement as u8)
+                self.node(prev.movement as u16)
                     .and_then(|m| m.on_slain)
                     .filter(|&[lo, hi, _]| {
                         !spawn && (f32::from(lo)..f32::from(hi)).contains(&prev.sample)
                     })
-                    .map_or(self.slain, |[_, _, id]| id as u8)
+                    .map_or(self.slain, |[_, _, id]| id)
             }
         } else if reaction {
             s.pose.or(self.reaction).unwrap_or(self.initial)
@@ -771,14 +817,14 @@ impl Controller {
                     if v == 126 {
                         s.extended_move.unwrap_or(126)
                     } else {
-                        v
+                        u16::from(v)
                     }
                 })
                 .filter(|&v| self.selectable(v));
             if spawn || moved || active.is_none() {
                 self.transition(ctx, s, self.initial);
                 action = ctx.current_action();
-                if action != ActionId::new(3, 128 + self.initial) {
+                if action != move_action(self.initial) {
                     return;
                 }
                 self.initial
@@ -1104,7 +1150,7 @@ impl Controller {
             return;
         }
         let can_interrupt = m.interrupt.is_some_and(|i| f.sample >= f32::from(i));
-        let selected = u8::try_from(choice).ok().filter(|&v| self.selectable(v));
+        let selected = u16::try_from(choice).ok().filter(|&v| self.selectable(v));
         if end || (can_interrupt && selected.is_some()) {
             let next = selected.unwrap_or_else(|| {
                 m.links

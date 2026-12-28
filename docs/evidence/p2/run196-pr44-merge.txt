@@ -1,0 +1,36 @@
+run196：合并 PR #44（怪物控制器接口扩展：动态关节点偏移、部位/遭遇/拘束控制）与审查结论（2026-12-28）
+
+== PR #44 ==
+- 作者 Akumi-xu；分支 `Akumi-xu:feat/monster-part-events`；共 4 个提交：
+  `64d89f5c`（observations offsets / break / encounter / grip 基础）、`ef0a4249`（SDK checker）、`cf1415cc`（bounded follow-up hits + terrain-checked slam）、
+  `b28db47e`（wide move graphs / hunter stun / reverse knockdown follow-ups，PR 更新后新增）。
+- 合并前统计：+605/−91、18 文件；基于 `aad49bdc`（当时 master 落后 6 提交）；mergeable=CLEAN；PR CI `runtime-mods` success（10m42）；无 review/comment。
+- 合并：`a00dc9dc Merge pull request #44 from Akumi-xu/feat/monster-part-events`（--merge）；与 PR #45 / run190-194 无冲突。
+
+== 审查结论（接口通用性）==
+- **这是给所有控制器模组用的通用接口扩展，不是某个私有控制器的专用补丁**；作者的私有 Lunagaron 控制器只是验证载体（不随 PR 提交合理，避免附带私有内容）。
+  任何第三方控制器都可以用这些字段/动作/标志实现自己的怪物行为：
+  - 观测 `observations.offsets`：为每个 `joints` 条目给出关节局部 3D 偏移（-4096..4096；允许重复关节）；用本帧动画矩阵计算世界点（不含绘制阶段 `ACTION_BONE` 修饰）；
+    `joints`/`offsets` 长度必须匹配；空/省略偏移=关节原点。旧宿主不支持时拒绝。
+  - 动作（V2 回调，`actions: true`，不占攻击槽）：`ACTION_HIT_ZONE=7`（slot 0..7 肉质槽，value 0..7 备用 DTT 行；在 `RM_CONTROL_ZONES` 重置/切换后执行）、
+    `ACTION_BREAK_HP=8`（slot 0..7 部位，value 1..32767 独立破坏耐久，仅模拟所有者）、`ACTION_TRAP_BONUS=9`（slot 0，value 1..7200；仅在 GU 已接受陷阱且对应
+    pitfall/shock 曲线首次应用时加时，总上限 7200 帧；不能凭空触发或逐帧续期）。
+  - 标志：`CONTROL_GRIP_TUMBLE=16384`（配合 GRIP 引导本地单人倒地 64/25、64/26、64/36 及后续 64/33/64/34）；`HUNTER_GUIDED=16384`（上一模拟帧是否发生有效引导，不能作为新的命中凭据）；
+    `HUNTER_STUNNED=32768`（GU 气绝判定，`HUNTER_RESTRAINED` 的子集；仅追击气绝目标时可单独检查）。
+  - 清单：`encounter.enraged_attack`（0.01–30，怒态绝对攻击倍率）；`rewards.min_stage`（1–255，默认 1）/`any_part`（捕获槽不可用）；`wide_moves`（可选，2–1024 节点、ID 0–1023；
+    起始仍 0–126、每库槽位仍 0–254）；`grip_frames`（1..600，配合回调与 `watch_joints`）、`grip_hits`（≤16 个严格升序 `[采样帧,1..255 损失]`）、
+    `grip_slam`（`at`、`frames` 1..30、`distance` 1..1200、`loss`；需到达落点才结算并结束引导）、`drop_watch`。
+  - 安全/边界：仅本地单人任务、已确认本体命中并扣血后生效；连续引导需逐帧请求；不强制玩家动作、不改受击无敌、不向其他玩家写入；
+    伤害走 GU 环境扣血函数，不重复计算攻击倍率/防御/属性；中断/回退/恢复/力尽/离区/地形失败时未发生事件失效；旧宿主拒绝未知字段/动作。
+  - ABI：`RmHostApi` v17/992B 不变；`RmMonsterActionV1` union 新增 `part.value`（大小仍 80，`test_native_abi` 未改）、新枚举值/标志；observation/command 布局不变（文档/README 说明）。
+  - 测试/文档：`docs/RUNTIME-MODS-MONSTERS.md` 增补 offsets/引导/连续引导/部位与陷阱/wide_moves/hunter stun 说明；Lua/WASM 命令测试、manifest 拒绝用例（grip 参数、offset 范围/长度、wide_moves 等）、
+    GU content 测试（含 `batch.count 4→7` 与新动作断言）；`rmod_check.py` KNOWN_API 更新。
+- 审查未发现阻塞问题：新字段/动作均为 opt-in；ABI 不变；默认既有行为应保持（无新标志/清单时）；测试覆盖了拒绝路径与命令编码。风险点：`controller/native/grip.rs`（+219）与 wide_moves 改动涉及
+  GU 控制器运行时行为，作者在 Windows 离线用私有控制器实测（100→90→85→80→75→70→20、丢失附着取消、低血结束等），但私有控制器未提交，我方无法复现其全部实机场景；
+  Android 仅 ARM64 host 库构建，无设备/多人验证。
+
+== 合并后验证 ==
+- 与 PR #45 一起合入后：本地 `make ci` **1426 checks** 双后端（较 run194 的 1420 +6，来自 PR44 新断言；含 docs 91/0、test-mod-shaders、audio 57、hit-settle 7、rmod_check 22、
+  test_mhgu_ports 20、settings-locale 2+6、native-abi/layering）；`make leak-runtime-mod` **1426/0** 正常 / **1235/0** skip-WASM（valgrind 0/0）；
+  `make test-gu-content` 通过（376/376/381/0 hooks）；`make test-mod-shaders` 通过；导出仍 **50** 项。
+- 待办/未验证：Android 设备与多人联机；私有控制器实机不可复现；`wide_moves`/连续拘束引导在非作者控制器上的兼容性；后续控制器作者按文档接入即可使用这些接口。

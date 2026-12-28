@@ -5,6 +5,7 @@
 #include <math.h>
 #include <float.h>
 #include "mod_native.h"
+#include "mod_native_proxy.h"
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@
 
 #include "platform.h"
 #include "runtime_mod_internal.h"
+#include "touch_track.h"
 #include "runtime_mod_lua.h"
 
 #ifdef RM_USE_LUAJIT
@@ -627,6 +629,206 @@ static int l_call_skip(lua_State *L) {
     return 1;
 }
 
+typedef struct {
+    int has_label, has_buttons, has_x, has_y, has_size, has_opacity, has_visible, has_hit;
+    char id[64], label[64], buttons[64];
+    float x, y, size, opacity;
+    int visible, hit;
+} TbFields;
+static void tb_fields(lua_State *L, int table, TbFields *f) {
+    memset(f, 0, sizeof *f);
+    f->x = 0.5f, f->y = 0.5f, f->size = 0.10f, f->opacity = 1.0f, f->visible = 1, f->hit = 1;
+    lua_getfield(L, table, "id");
+    if (lua_isstring(L, -1)) snprintf(f->id, sizeof f->id, "%.63s", lua_tostring(L, -1));
+    lua_pop(L, 1);
+    lua_getfield(L, table, "label");
+    if (lua_isstring(L, -1)) { f->has_label = 1; snprintf(f->label, sizeof f->label, "%.63s", lua_tostring(L, -1)); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "buttons");
+    if (lua_isstring(L, -1)) { f->has_buttons = 1; snprintf(f->buttons, sizeof f->buttons, "%.63s", lua_tostring(L, -1)); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "x");
+    if (lua_isnumber(L, -1)) { f->has_x = 1; f->x = (float)lua_tonumber(L, -1); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "y");
+    if (lua_isnumber(L, -1)) { f->has_y = 1; f->y = (float)lua_tonumber(L, -1); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "size");
+    if (lua_isnumber(L, -1)) { f->has_size = 1; f->size = (float)lua_tonumber(L, -1); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "opacity");
+    if (lua_isnumber(L, -1)) { f->has_opacity = 1; f->opacity = (float)lua_tonumber(L, -1); }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "visible");
+    if (!lua_isnil(L, -1)) { f->has_visible = 1; f->visible = lua_toboolean(L, -1) ? 1 : 0; }
+    lua_pop(L, 1);
+    lua_getfield(L, table, "hit");
+    if (!lua_isnil(L, -1)) { f->has_hit = 1; f->hit = lua_toboolean(L, -1) ? 1 : 0; }
+    lua_pop(L, 1);
+}
+static int l_touch_button_add(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    if (!lua_istable(L, 1)) return api_err(L, "touch_button_add: spec table required");
+    TbFields f;
+    tb_fields(L, 1, &f);
+    const char *label = f.has_label ? f.label : (f.id[0] ? f.id : "Button");
+    int h = rm_host_touch_button_add(m, label, f.buttons, f.x, f.y, f.size, f.opacity, f.visible, f.hit);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_touch_button_set(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    if (!lua_istable(L, 2)) return api_err(L, "touch_button_set: spec table required");
+    TbFields f;
+    tb_fields(L, 2, &f);
+    if (rm_host_touch_button_set(m, (int)handle, f.has_label, f.label, f.has_buttons, f.buttons, f.has_x, f.x, f.has_y, f.y,
+                                 f.has_size, f.size, f.has_opacity, f.opacity, f.has_visible, f.visible, f.has_hit, f.hit) != 0)
+        return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_touch_button_remove(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    if (rm_host_touch_button_remove(m, (int)handle) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_touch_button_state(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer handle = luaL_checkinteger(L, 1);
+    RmTouchButtonView v;
+    if (rm_host_touch_button_state(m, (int)handle, &v) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_newtable(L);
+    lua_pushboolean(L, v.down); lua_setfield(L, -2, "down");
+    lua_pushboolean(L, v.pressed); lua_setfield(L, -2, "pressed");
+    lua_pushboolean(L, v.released); lua_setfield(L, -2, "released");
+    lua_pushboolean(L, v.canceled); lua_setfield(L, -2, "canceled");
+    lua_pushboolean(L, v.visible); lua_setfield(L, -2, "visible");
+    lua_pushboolean(L, v.hit); lua_setfield(L, -2, "hit");
+    lua_pushboolean(L, v.inside); lua_setfield(L, -2, "inside");
+    lua_pushinteger(L, v.pointers); lua_setfield(L, -2, "pointers");
+    lua_pushnumber(L, v.cur_x); lua_setfield(L, -2, "x");
+    lua_pushnumber(L, v.cur_y); lua_setfield(L, -2, "y");
+    lua_pushnumber(L, v.start_x); lua_setfield(L, -2, "start_x");
+    lua_pushnumber(L, v.start_y); lua_setfield(L, -2, "start_y");
+    lua_pushnumber(L, v.dx); lua_setfield(L, -2, "dx");
+    lua_pushnumber(L, v.dy); lua_setfield(L, -2, "dy");
+    return 1;
+}
+static int l_touch_points(lua_State *L) {
+    RmTouchPoint pts[TOUCH_TRACK_MAX];
+    int n = touch_track_points(pts, (int)TOUCH_TRACK_MAX);
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        lua_createtable(L, 0, 8);
+        lua_pushinteger(L, pts[i].id); lua_setfield(L, -2, "id");
+        lua_pushstring(L, pts[i].source == TOUCH_SRC_MOUSE ? "mouse" : "touch"); lua_setfield(L, -2, "source");
+        lua_pushnumber(L, pts[i].x); lua_setfield(L, -2, "x");
+        lua_pushnumber(L, pts[i].y); lua_setfield(L, -2, "y");
+        lua_pushnumber(L, pts[i].start_x); lua_setfield(L, -2, "start_x");
+        lua_pushnumber(L, pts[i].start_y); lua_setfield(L, -2, "start_y");
+        lua_pushnumber(L, pts[i].dx); lua_setfield(L, -2, "dx");
+        lua_pushnumber(L, pts[i].dy); lua_setfield(L, -2, "dy");
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+static int l_touch_events(lua_State *L) {
+    lua_Integer max = lua_isnoneornil(L, 1) ? 32 : luaL_checkinteger(L, 1);
+    if (max < 1 || max > (lua_Integer)TOUCH_TRACK_EVENT_MAX) return api_err(L, "touch_events: max must be 1..%d", (int)TOUCH_TRACK_EVENT_MAX);
+    RmTouchEvent ev[TOUCH_TRACK_EVENT_MAX];
+    int n = touch_track_events(ev, (int)max);
+    static const char *const phases[] = {"down", "move", "up", "cancel"};
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        lua_createtable(L, 0, 9);
+        lua_pushinteger(L, ev[i].id); lua_setfield(L, -2, "id");
+        lua_pushstring(L, ev[i].source == TOUCH_SRC_MOUSE ? "mouse" : "touch"); lua_setfield(L, -2, "source");
+        lua_pushstring(L, phases[ev[i].phase >= 0 && ev[i].phase < 4 ? ev[i].phase : 3]); lua_setfield(L, -2, "phase");
+        lua_pushnumber(L, ev[i].x); lua_setfield(L, -2, "x");
+        lua_pushnumber(L, ev[i].y); lua_setfield(L, -2, "y");
+        lua_pushnumber(L, ev[i].start_x); lua_setfield(L, -2, "start_x");
+        lua_pushnumber(L, ev[i].start_y); lua_setfield(L, -2, "start_y");
+        lua_pushnumber(L, ev[i].dx); lua_setfield(L, -2, "dx");
+        lua_pushnumber(L, ev[i].dy); lua_setfield(L, -2, "dy");
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+static int l_shader_override(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer stage = luaL_checkinteger(L, 1);
+    lua_Integer code = luaL_checkinteger(L, 2);
+    size_t len = 0;
+    const char *src = luaL_checklstring(L, 3, &len);
+    if (stage < 0 || stage > 5 || code < 0 || code > 0xffffffffLL || len < 1 || len >= 1048576) {
+        return api_err(L, "shader_override: stage 0/1/5, code u32, source 1..%d bytes", 1048575);
+    }
+    int h = rm_host_shader_override(m, (int)stage, (uint32_t)code, src, (int)len);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_shader_patch(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer stage = luaL_checkinteger(L, 1);
+    lua_Integer code = luaL_checkinteger(L, 2);
+    size_t old_len = 0, new_len = 0;
+    const char *old_text = luaL_checklstring(L, 3, &old_len);
+    const char *new_text = luaL_checklstring(L, 4, &new_len);
+    int all = 0;
+    if (!lua_isnoneornil(L, 5)) {
+        if (!lua_istable(L, 5)) return api_err(L, "shader_patch: opts must be a table");
+        lua_getfield(L, 5, "all");
+        if (!lua_isnil(L, -1)) all = lua_toboolean(L, -1) ? 1 : 0;
+        lua_pop(L, 1);
+    }
+    if (stage < 0 || stage > 5 || code < 0 || code > 0xffffffffLL) {
+        return api_err(L, "shader_patch: stage 0/1/5 and code u32 required");
+    }
+    int h = rm_host_shader_patch(m, (int)stage, (uint32_t)code, old_text, (int)old_len, new_text, (int)new_len, all);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_shader_clear(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_checkinteger(L, 1);
+    if (rm_host_shader_clear(m, (int)h) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_call_point(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *name = luaL_checkstring(L, 1);
+    uint32_t args[8];
+    int nargs = 0;
+    if (!lua_isnoneornil(L, 2)) {
+        if (!lua_istable(L, 2)) return api_err(L, "call_point: args must be a table of 0..8 integers");
+        lua_Integer n = (lua_Integer)lua_rawlen(L, 2);
+        if (n < 0 || n > 8) return api_err(L, "call_point: at most 8 arguments");
+        for (lua_Integer i = 1; i <= n; i++) {
+            lua_rawgeti(L, 2, i);
+            args[i - 1] = (uint32_t)luaL_checkinteger(L, -1);
+            lua_pop(L, 1);
+        }
+        nargs = (int)n;
+    }
+    int original = 1;
+    if (!lua_isnoneornil(L, 3)) {
+        if (!lua_istable(L, 3)) return api_err(L, "call_point: opts must be a table");
+        lua_getfield(L, 3, "original");
+        if (!lua_isnil(L, -1)) original = lua_toboolean(L, -1) ? 1 : 0;
+        lua_pop(L, 1);
+    }
+    uint32_t out = 0;
+    if (rm_host_call_point(m, name, args, nargs, original, &out) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)out);
+    return 1;
+}
 static int l_guest_read_u32(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer addr;
@@ -1313,6 +1515,148 @@ static int l_net_close(lua_State *L) {
     lua_pushboolean(L, 1);
     return 1;
 }
+static int l_net_ldn_open(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer port = luaL_optinteger(L, 1, 0);
+    if (port < 0 || port > 65535) return api_err(L, "net_ldn_open: port 0..65535 required");
+    int bound = 0;
+    int h = rm_host_net_ldn_open(m, (int)port, &bound);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    lua_pushinteger(L, (lua_Integer)bound);
+    return 2;
+}
+static int l_net_ldn_send(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_checkinteger(L, 1);
+    size_t len = 0;
+    const char *data = luaL_checklstring(L, 2, &len);
+    if (len > 65504) return api_err(L, "net_ldn_send: up to 65504 bytes");
+    int n = rm_host_net_ldn_send(m, (int)h, data, (int)len);
+    if (n < 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)n);
+    return 1;
+}
+static int l_net_ldn_sendto(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_checkinteger(L, 1);
+    const char *ip = luaL_checkstring(L, 2);
+    lua_Integer port = luaL_checkinteger(L, 3);
+    size_t len = 0;
+    const char *data = luaL_checklstring(L, 4, &len);
+    if (len > 65504 || port < 1 || port > 65535) return api_err(L, "net_ldn_sendto: up to 65504 bytes and port 1..65535");
+    int n = rm_host_net_ldn_sendto(m, (int)h, ip, (int)port, data, (int)len);
+    if (n < 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)n);
+    return 1;
+}
+static int l_net_ldn_recv(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_checkinteger(L, 1);
+    lua_Integer max = luaL_optinteger(L, 2, 8192);
+    if (max < 1 || max > 65535) return api_err(L, "net_ldn_recv: max 1..65535 bytes");
+    char *buf = malloc((size_t)max);
+    if (!buf) return api_err(L, "net_ldn_recv: out of memory");
+    char ip[64] = "";
+    int port = 0;
+    int n = rm_host_net_ldn_recv(m, (int)h, buf, (int)max, ip, (int)sizeof ip, &port);
+    if (n >= 0) {
+        lua_pushlstring(L, buf, (size_t)n);
+        lua_pushstring(L, ip);
+        lua_pushinteger(L, (lua_Integer)port);
+        free(buf);
+        return 3;
+    }
+    free(buf);
+    if (n == -1) { lua_pushnil(L); return 1; }  // no datagram queued
+    lua_pushnil(L);
+    lua_pushstring(L, rm_host_last_error());
+    return 2;
+}
+static int l_net_ldn_close(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer h = luaL_checkinteger(L, 1);
+    if (rm_host_net_ldn_close(m, (int)h) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_proxy_create(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *name = luaL_checkstring(L, 1);
+    RmProxyDepSpec deps[RM_PROXY_MAX_DEPS];
+    int ndeps = 0;
+    uint32_t type = 0;
+    if (!lua_isnoneornil(L, 2)) {
+        if (!lua_istable(L, 2)) return api_err(L, "proxy_create: opts must be a table");
+        lua_getfield(L, 2, "type");
+        if (!lua_isnil(L, -1)) type = (uint32_t)luaL_checkinteger(L, -1);
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "deps");
+        if (!lua_isnil(L, -1)) {
+            if (!lua_istable(L, -1)) { lua_pop(L, 1); return api_err(L, "proxy_create: opts.deps must be a list"); }
+            lua_Integer n = (lua_Integer)lua_rawlen(L, -1);
+            if (n < 0 || n > RM_PROXY_MAX_DEPS) { lua_pop(L, 1); return api_err(L, "proxy_create: 0..%d dependencies", RM_PROXY_MAX_DEPS); }
+            for (lua_Integer i = 1; i <= n; i++) {
+                lua_rawgeti(L, -1, i);
+                if (!lua_istable(L, -1)) { lua_pop(L, 2); return api_err(L, "proxy_create: dep %d must be {type=,name=}", (int)i); }
+                lua_getfield(L, -1, "type");
+                deps[i - 1].type = (uint32_t)luaL_optinteger(L, -1, 0);
+                lua_pop(L, 1);
+                lua_getfield(L, -1, "name");
+                deps[i - 1].name = luaL_checkstring(L, -1);
+                lua_pop(L, 3);
+            }
+            ndeps = (int)n;
+        }
+        lua_pop(L, 1);
+    }
+    int h = rm_host_proxy_create(m, name, type, deps, ndeps);
+    if (h <= 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushinteger(L, (lua_Integer)h);
+    return 1;
+}
+static int l_proxy_ready(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    int h = (int)luaL_checkinteger(L, 1);
+    int r = rm_host_proxy_ready(m, h);
+    if (r < 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, r == 1);
+    return 1;
+}
+static int l_proxy_model(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    int h = (int)luaL_checkinteger(L, 1);
+    uint32_t a = rm_host_proxy_model(m, h);
+    if (!a) { lua_pushnil(L); return 1; }
+    lua_pushinteger(L, (lua_Integer)a);
+    return 1;
+}
+static int l_proxy_draw(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    int h = (int)luaL_checkinteger(L, 1);
+    uint32_t ctx = (uint32_t)luaL_checkinteger(L, 2);
+    uint32_t masks[3];
+    const uint32_t *mp = NULL;
+    if (!lua_isnoneornil(L, 3)) {
+        if (!lua_istable(L, 3)) return api_err(L, "proxy_draw: masks must be {m0,m1,m2}");
+        for (int i = 0; i < 3; i++) {
+            lua_rawgeti(L, 3, i + 1);
+            masks[i] = (uint32_t)luaL_optinteger(L, -1, 0);
+            lua_pop(L, 1);
+        }
+        mp = masks;
+    }
+    if (rm_host_proxy_draw(m, h, ctx, mp) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int l_proxy_destroy(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    int h = (int)luaL_checkinteger(L, 1);
+    if (rm_host_proxy_destroy(m, h) != 0) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
 static int l_net_resolve(lua_State *L) {
     const char *host = luaL_checkstring(L, 1);
     char ip[64] = "";
@@ -1630,7 +1974,11 @@ static int l_monster_action_v1(lua_State *L) {
     RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .slot = value_u32(L, -1)};
     lua_pop(L, 1);
     a.kind = UINT_FIELD(1, kind);
-    if (a.kind == RM_ACTION_BONE || a.kind == RM_ACTION_HURT_BONE) {
+    if (a.kind == RM_ACTION_HIT_ZONE || a.kind == RM_ACTION_BREAK_HP || a.kind == RM_ACTION_TRAP_BONUS) {
+        lua_getfield(L, 1, "value");
+        a.data.part.value = value_u32(L, -1);
+        lua_pop(L, 1);
+    } else if (a.kind == RM_ACTION_BONE || a.kind == RM_ACTION_HURT_BONE) {
         for (int i = 0; i < 3; i++) a.data.bone.scale[i] = 1;
         float_array(L, 1, "offset", a.data.bone.offset, 3);
         float_array(L, 1, "rotation", a.data.bone.rotation, 3);
@@ -2201,6 +2549,16 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"net_recvfrom", l_net_recvfrom},
         {"net_close", l_net_close},
         {"net_resolve", l_net_resolve},
+        {"net_ldn_open", l_net_ldn_open},
+        {"net_ldn_send", l_net_ldn_send},
+        {"net_ldn_sendto", l_net_ldn_sendto},
+        {"net_ldn_recv", l_net_ldn_recv},
+        {"net_ldn_close", l_net_ldn_close},
+        {"proxy_create", l_proxy_create},
+        {"proxy_ready", l_proxy_ready},
+        {"proxy_model", l_proxy_model},
+        {"proxy_draw", l_proxy_draw},
+        {"proxy_destroy", l_proxy_destroy},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
         {"event_remove", l_event_remove},
@@ -2219,6 +2577,16 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"patch_add", l_patch_add},
         {"patch_remove", l_patch_remove},
         {"guest_call", l_guest_call},
+        {"call_point", l_call_point},
+        {"shader_override", l_shader_override},
+        {"touch_button_add", l_touch_button_add},
+        {"touch_button_set", l_touch_button_set},
+        {"touch_button_remove", l_touch_button_remove},
+        {"touch_button_state", l_touch_button_state},
+        {"touch_points", l_touch_points},
+        {"touch_events", l_touch_events},
+        {"shader_patch", l_shader_patch},
+        {"shader_clear", l_shader_clear},
         {"guest_alloc", l_guest_alloc},
         {"guest_arena_stats", l_guest_arena_stats},
         {"guest_free", l_guest_free},
@@ -2285,6 +2653,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(WORLD_HIT); CONSTANT(WORLD_PROBE_FLOOR); CONSTANT(EVENT_DAMAGE); CONSTANT(EVENT_HUNTER_HIT);
     CONSTANT(EVENT_PROJECTILE_HIT);
     CONSTANT(ACTION_CANCEL); CONSTANT(ACTION_BONE); CONSTANT(ACTION_MATERIAL);
+    CONSTANT(ACTION_HIT_ZONE); CONSTANT(ACTION_BREAK_HP); CONSTANT(ACTION_TRAP_BONUS);
     CONSTANT(ACTION_SLOTS); CONSTANT(ACTION_LIMIT); CONSTANT(ACTION_OVERRIDE);
     CONSTANT(ACTION_PIERCE); CONSTANT(ACTION_IGNORE_TERRAIN);
     CONSTANT(ACTION_CLIP_TERRAIN);
@@ -2297,13 +2666,14 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(CONTROL_SPEED); CONSTANT(CONTROL_TURN); CONSTANT(CONTROL_RAGE);
     CONSTANT(CONTROL_ZONES); CONSTANT(CONTROL_DETACH); CONSTANT(CONTROL_REACTION);
     CONSTANT(CONTROL_SPAWN_HP); CONSTANT(CONTROL_TRAVEL); CONSTANT(CONTROL_DROP);
-    CONSTANT(CONTROL_SHAKE); CONSTANT(CONTROL_GRIP); CONSTANT(HUNTER_ACTIVE);
+    CONSTANT(CONTROL_SHAKE); CONSTANT(CONTROL_GRIP); CONSTANT(CONTROL_GRIP_TUMBLE);
+    CONSTANT(HUNTER_ACTIVE);
     CONSTANT(HUNTER_AIRBORNE); CONSTANT(MONSTER_BLIND); CONSTANT(MONSTER_ASLEEP);
     CONSTANT(MONSTER_PARALYZED); CONSTANT(MONSTER_STUNNED); CONSTANT(HUNTER_RESTRAINED);
     CONSTANT(MONSTER_SHOCK_TRAP);
     CONSTANT(CONTROL_GATHER); CONSTANT(CONTROL_PLATFORM); CONSTANT(CONTROL_CARRY);
     CONSTANT(CARRY_ACTIVE); CONSTANT(CARRY_RELEASING); CONSTANT(CARRY_RELEASED);
-    CONSTANT(HUNTER_HIT); CONSTANT(GATHER_ACTIVE); CONSTANT(GATHER_SPENT);
+    CONSTANT(HUNTER_HIT); CONSTANT(HUNTER_GUIDED); CONSTANT(HUNTER_STUNNED); CONSTANT(GATHER_ACTIVE); CONSTANT(GATHER_SPENT);
     CONSTANT(PCM_STORE); CONSTANT(PCM_PLAY); CONSTANT(PCM_STOP);
     CONSTANT(PCM_QUERY_SPATIAL); CONSTANT(PCM_PLAY_SPATIAL); CONSTANT(PCM_UPDATE_SPATIAL);
     CONSTANT(PCM_QUERY_MIX); CONSTANT(PCM_SET_MIX); CONSTANT(PCM_PLAY_MIX);

@@ -3019,11 +3019,26 @@ std::vector<Row> main_rows() {
             number(r, "render.width", "Width", &c.render_w, 320, 16384, 80, ini("RenderResolution"));
             number(r, "render.height", "Height", &c.render_h, 180, 16384, 45, ini("RenderResolution"));
         }
-        add_choice(
-            r, "aspect.auto", "Automatic aspect ratio", c.aspect_ratio == 0 ? 0 : 1,
-            {tr("Auto"), tr("Custom")}, [](int v) { s.draft.aspect_ratio = v ? 16.f / 9 : 0; }, ini("AspectRatio"));
-        if (c.aspect_ratio)
-            number(r, "aspect", tr("Aspect ratio"), &c.aspect_ratio, lo("AspectRatio"), hi("AspectRatio"), .05f, ini("AspectRatio"));
+        {   // Auto (the window's shape) or a common preset, with Custom for any other ratio (0.5..10; picture floor 1:1)
+            static const float preset[] = {4.f / 3.f, 16.f / 10.f, 16.f / 9.f, 21.f / 9.f};
+            const int asp = c.aspect_ratio == 0 ? 0
+                          : fabsf(c.aspect_ratio - preset[0]) < 0.01f ? 1
+                          : fabsf(c.aspect_ratio - preset[1]) < 0.01f ? 2
+                          : fabsf(c.aspect_ratio - preset[2]) < 0.01f ? 3
+                          : fabsf(c.aspect_ratio - preset[3]) < 0.01f ? 4 : 5;
+            add_choice(
+                r, "aspect.auto", tr("Aspect ratio"), asp,
+                {tr("Auto"), "4:3", "16:10", "16:9", "21:9", tr("Custom")},
+                [](int v) {
+                    if (v == 0) s.draft.aspect_ratio = 0.f;
+                    else if (v >= 1 && v <= 4) s.draft.aspect_ratio = preset[v - 1];
+                    else if (s.draft.aspect_ratio <= 0) s.draft.aspect_ratio = 16.f / 9.f;
+                },
+                ini("AspectRatio"));
+            if (asp == 5)
+                number(r, "aspect", tr("Aspect ratio"), &c.aspect_ratio, lo("AspectRatio"), hi("AspectRatio"), .05f,
+                       ini("AspectRatio"));
+        }
         number(r, "fov", tr("Field of view"), &c.fov, lo("FOV"), hi("FOV"), .05f, ini("FOV"));
         add_choice(
             r, "anchor", "HUD anchor", c.ui_anchor - 1, {"16:9", "21:9", "32:9", tr("Edges")},

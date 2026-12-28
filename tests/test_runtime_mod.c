@@ -26,6 +26,9 @@ static void *guest_map(uintptr_t a, size_t n) {
 static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #endif
 
+#include "touch_buttons.h"
+#include "touch_track.h"
+#include "hle/input.h"
 #include "rt.h"
 #include "mod_native.h"
 #include "runtime_mod_scene.h"
@@ -37,6 +40,9 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #include "runtime_mod_pcm.h"
 #include "runtime_mod_ui.h"
 #include "mod_native_scoped.h"
+#include "mod_native_render.h"
+#include "runtime_render_hooks.h"
+#include "net/ldn_mod.h"
 extern int rm_native_panel_focus_v1(const struct RmHostApi *, int, int);
 extern int rm_native_guest_arena_stats(RmGuestArenaStats *);
 extern const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery *);
@@ -915,6 +921,53 @@ static const char *LUA_UI_FONT =
     "rm.ui_panel('Font Panel', function() rm.ui_text('font') end)\n"
     "rm.notify('ui-font', tostring(h) .. '/' .. tostring(h2) .. '/' .. tostring(e3 ~= nil))\n";
 
+static const char *LUA_NET_LDN =
+    "local h, e = rm.net_ldn_open(47350)\n"
+    "if not h then error('net_ldn_open: ' .. tostring(e)) end\n"
+    "local n = rm.net_ldn_send(h, 'hello')\n"
+    "local data, ip, port = rm.net_ldn_recv(h, 64)\n"
+    "local n2 = rm.net_ldn_sendto(h, '127.0.0.1', 1234, 'xy')\n"
+    "local bad = rm.net_ldn_close(999)\n"
+    "local ok = rm.net_ldn_close(h)\n"
+    "rm.notify('net-ldn', table.concat({tostring(h), tostring(n), tostring(data), tostring(ip), tostring(port), tostring(n2), tostring(ok), tostring(bad)}, '/'))\n";
+
+static const char *LUA_PROXY_API =
+    "local h, e = rm.proxy_create('dummy-model')\n"
+    "if not h then error('proxy_create: ' .. tostring(e)) end\n"
+    "local m = rm.proxy_model(h)\n"
+    "local r = rm.proxy_ready(h)\n"
+    "local d = rm.proxy_draw(h, 0x1234)\n"
+    "local bad = rm.proxy_create('')\n"
+    "local ok = rm.proxy_destroy(h)\n"
+    "local h2 = rm.proxy_create('x', {type=0x2325210, deps={{type=0x2324df0, name='dep'}}})\n"
+    "local ok2 = h2 and rm.proxy_destroy(h2)\n"
+    "rm.notify('proxy-api', table.concat({tostring(h), tostring(m ~= nil and m ~= 0), tostring(r), tostring(d), tostring(bad), tostring(ok), tostring(h2), tostring(ok2)}, '/'))\n";
+
+static const char *LUA_CALL_POINT =
+    "rm.event('host.frame', function()\n"
+    "  local r, e = rm.call_point('game.model.draw', {1, 2, 3}, {original=true})\n"
+    "  local r2, e2 = rm.call_point('game.model.draw', {7}, {original=false})\n"
+    "  local bad, berr = rm.call_point('no.such.point', {})\n"
+    "  local many, merr = rm.call_point('game.model.draw', {1,2,3,4,5,6,7,8,9})\n"
+    "  rm.notify('call-point', table.concat({tostring(r), tostring(e), tostring(r2), tostring(e2), tostring(bad), tostring(many)}, '/'))\n"
+    "end)\n";
+
+static const char *LUA_SHADER_SCRIPT =
+    "local h1 = rm.shader_patch(1, 0x11111111, 'color = vec4(1.0)', 'color = vec4(0.0)')\n"
+    "local h2 = rm.shader_override(0, 0x22222222, 'void main(){return;}')\n"
+    "local h3 = rm.shader_patch(1, 0, 'TAG', 'OK', {all=true})\n"
+    "local bad1 = rm.shader_patch(9, 0x11111111, 'x', 'y')\n"
+    "local bad2 = rm.shader_patch(1, 0x11111111, '', 'y')\n"
+    "local bad3 = rm.shader_override(1, 0x11111111, '')\n"
+    "rm.event('host.frame', function()\n"
+    "  local c1 = rm.shader_clear(h1)\n"
+    "  rm.shader_clear(h2)\n"
+    "  rm.shader_clear(h3)\n"
+    "  local c2 = rm.shader_clear(h1)\n"
+    "  local c3 = rm.shader_clear(999)\n"
+    "  rm.notify('shader-script', table.concat({tostring(h1), tostring(h2), tostring(h3), tostring(bad1), tostring(bad2), tostring(bad3), tostring(c1), tostring(c2), tostring(c3)}, '/'))\n"
+    "end)\n";
+
 static const char *LUA_REG_ID_A =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.weapon('id-a:blade', {name='A', kind=7, data_id=0x7f40, icon='icon'})\n"
@@ -1221,7 +1274,20 @@ static const char *LUA_MODEL_POINT =
     "  rm.guest_write_u32(0x10000614, n)\n"
     "  local x2 = model.joint_translation(m, 0)\n"
     "  rm.guest_write_u32(0x10000618, model.u32_from_float(x2 or 0))\n"
-    "end)\n";
+    "end)\n"
+    "-- run192 helpers: plain joint skeleton + float bits + shift_words + apply_plain_skeleton\n"
+    "local plain = model.plain_skeleton(0x10000500)\n"
+    "model.shift_words(plain.root, 1.0, 0, 0)\n"
+    "model.shift_words(plain.joints[2].words, 1.5, 0, 0)\n"
+    "rm.guest_write_u32(0x10000640, #plain.joints)\n"
+    "rm.guest_write_u32(0x10000644, model.u32_from_float(model.float_from_bits(plain.root[13])))\n"
+    "rm.guest_write_u32(0x10000648, model.u32_from_float(model.float_from_bits(plain.joints[2].words[13])))\n"
+    "rm.guest_write_u32(0x10000b00 + 0x490, 2)\n"
+    "rm.guest_write_u32(0x10000b00 + 0x494, 0x10000d00)\n"
+    "local wrote = model.apply_plain_skeleton(0x10000b00, plain)\n"
+    "rm.guest_write_u32(0x1000064c, wrote)\n"
+    "rm.guest_write_u32(0x10000650, rm.guest_read_u32(0x10000b00 + 0xb0 + 0x30))\n"
+    "rm.guest_write_u32(0x10000654, rm.guest_read_u32(0x10000d00 + 0xa0 + 0x10 + 0x30))\n";
 
 static const char *LUA_MEMTEST =
     "local b = rm.guest_read_bytes(0x10000800, 4)\n"
@@ -1849,6 +1915,48 @@ static void test_native_views(void) {
 }
 
 
+static void test_native_scene_rim(RmSceneFrame *f) {
+    RmSceneVertexV1 v[3] = {0};
+    uint16_t indices[] = {0, 1, 2};
+    const uint32_t flags = RM_SCENE_ADDITIVE_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_RIM_V1;
+    RmSceneRimV1 r = {{{sizeof r, RM_SCENE_VERSION_V1, flags, 3, v}, 0, 3, indices}, 2, .75f, {.8f, .45f}};
+    RmSceneBatchV1 *b = &r.mesh.batch;
+    b->size--;
+    CHECK(rm_scene_append(f, 0, b) < 0);
+    b->size++;
+    const uint32_t bad[] = {RM_SCENE_ADDITIVE_V1, RM_SCENE_INDEXED_V1, RM_SCENE_TEXTURED_V1,
+                            RM_SCENE_RADIAL_V1, RM_SCENE_DEPTH_FADE_V1, RM_SCENE_SOFT_EDGE_V1};
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+        b->flags = flags ^ bad[i];
+        CHECK(rm_scene_append(f, 0, b) < 0);
+    }
+    b->flags = flags;
+    r.power = NAN; CHECK(rm_scene_append(f, 0, b) < 0);
+    r.power = 129; CHECK(rm_scene_append(f, 0, b) < 0);
+    r.power = 2;
+    r.gain = INFINITY; CHECK(rm_scene_append(f, 0, b) < 0);
+    r.gain = 0; CHECK(rm_scene_append(f, 0, b) < 0);
+    r.gain = .75f;
+    r.inv_projection[1] = -.1f; CHECK(rm_scene_append(f, 0, b) < 0);
+    r.inv_projection[1] = .45f;
+    v[1].uv[0] = -1.01f; CHECK(rm_scene_append(f, 0, b) < 0);
+    v[1].uv[0] = -1;
+    indices[2] = 3; CHECK(rm_scene_append(f, 0, b) < 0);
+    CHECK(!f->count && !f->used && !f->images);
+    indices[2] = 2;
+    CHECK(!rm_scene_append(f, 0, b));
+    v[1].uv[0] = 0;
+    r.gain = r.power = r.inv_projection[1] = 0;
+    CHECK(f->count == 1 && f->used == 3 && !f->draws[0].atlas && f->vertices[1].uv[0] == -1);
+    CHECK(f->draws[0].power == 2 && f->draws[0].gain == .75f && f->draws[0].inv_projection[1] == .45f);
+    CHECK(rm_scene_can_filter(f) && rm_scene_can_continue(f));
+    b->flags = RM_SCENE_ADDITIVE_V1;
+    CHECK(!rm_scene_append(f, 1, b));
+    CHECK(!rm_scene_can_filter(f) && !rm_scene_can_continue(f));
+    CHECK(!f->draws[1].power && !f->draws[1].gain);
+    f->count = f->used = 0;
+}
+
 static void test_native_scene(void) {
     ScenePass pass = {0};
     scene_pass_begin(&pass, 1, 10, 20, true);
@@ -1874,11 +1982,12 @@ static void test_native_scene(void) {
     CHECK(!pass.color && !scene_pass_ready(&pass));
 
     static RmSceneFrame scratch;
+    test_native_scene_rim(&scratch);
     static RmSceneVertexV1 v[RM_SCENE_MAX_VERTICES_V1];
     RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, RM_SCENE_RADIAL_V1, 3, v};
     b.version++; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.version--;
     b.size--; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.size++;
-    b.flags |= 64; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~64u;
+    b.flags |= 128; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~128u;
     static uint16_t idx[RM_SCENE_MAX_INDICES_V1] = {0, 1, 2, 2, 3, 0};
     RmSceneIndexedV1 mesh = {b, .002f, 6, idx};
     mesh.batch.flags |= RM_SCENE_INDEXED_V1;
@@ -1989,6 +2098,11 @@ static void test_native_scene(void) {
     mesh.index_count = 6;
     CHECK(!rm_scene_append(&scratch, 1, &mesh.batch));
     CHECK(scratch.draws[2].atlas == 2 && rm_scene_can_filter(&scratch));
+    RmSceneRimV1 surface = {mesh, 4, 1, {0, 0}};
+    surface.mesh.batch.size = sizeof surface;
+    surface.mesh.batch.flags = RM_SCENE_RIM_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_ADDITIVE_V1;
+    CHECK(!rm_scene_append(&scratch, 0, &surface.mesh.batch));
+    CHECK(!scratch.draws[3].atlas && rm_scene_can_filter(&scratch) && rm_scene_can_continue(&scratch));
     rm_scene_free_images(&scratch);
     CHECK(!scratch.images && !scratch.pixels);
     scratch.count = scratch.used = 0;
@@ -2888,6 +3002,321 @@ static int fake_font_push(int handle) { return handle == 3 || handle == 4; }
 static void fake_font_pop(void) {}
 static const char *fake_font_error(void) { return "fake font error"; }
 
+struct TestRenderArgs { uint64_t x[16]; float f[8]; };
+static void fake_nvn_args_bridge(void *cpu, const char *sig, void *out) {
+    struct TestRenderArgs *a = out;
+    memset(a, 0, sizeof *a);
+    if (cpu && sig && !strcmp(sig, "iiifl")) { a->x[0] = 11; a->x[1] = 22; a->x[2] = 0x1234; a->x[3] = 0x1122334455667788ull; a->f[0] = 1.5f; }
+}
+
+#define FAKE_LDN_Q 4
+static struct { uint8_t data[256]; int len; } fake_ldn_q[FAKE_LDN_Q];
+static int fake_ldn_qn, fake_ldn_on, fake_ldn_closed, fake_ldn_fds;
+static uint32_t fake_ldn_dst_ip[2];
+static uint16_t fake_ldn_dst_port[2];
+static int fake_ldn_sends;
+static int fake_ldn_open(uint16_t port, uint16_t *out_port) {
+    fake_ldn_on++;
+    if (out_port) *out_port = port ? port : (uint16_t)(50000 + fake_ldn_on);
+    return 100 + fake_ldn_on;
+}
+static int fake_ldn_sendto(int fd, const void *data, uint32_t len, uint32_t ip, uint16_t port) {
+    (void)fd;
+    if (len > 256) return -1;
+    if (fake_ldn_sends < 2) { fake_ldn_dst_ip[fake_ldn_sends] = ip; fake_ldn_dst_port[fake_ldn_sends] = port; }
+    fake_ldn_sends++;
+    if (fake_ldn_qn < FAKE_LDN_Q) {
+        memcpy(fake_ldn_q[fake_ldn_qn].data, data, len);
+        fake_ldn_q[fake_ldn_qn].len = (int)len;
+        fake_ldn_qn++;
+    }
+    return (int)len;
+}
+static int fake_ldn_recvfrom(int fd, void *buf, uint32_t max, uint32_t *from_ip, uint16_t *from_port) {
+    (void)fd;
+    if (!fake_ldn_qn) return -1;
+    int n = fake_ldn_q[0].len;
+    if ((uint32_t)n > max) n = (int)max;
+    memcpy(buf, fake_ldn_q[0].data, (size_t)n);
+    if (from_ip) *from_ip = 0xA9FE0102u;
+    if (from_port) *from_port = 47350;
+    memmove(&fake_ldn_q[0], &fake_ldn_q[1], (size_t)(fake_ldn_qn - 1) * sizeof fake_ldn_q[0]);
+    fake_ldn_qn--;
+    return n;
+}
+static void fake_ldn_close(int fd) { (void)fd; fake_ldn_closed++; }
+static uint32_t fake_ldn_own_ip(void) { return 0xA9FE0101u; }
+static uint32_t fake_ldn_broadcast_ip(void) { return 0xFFFFFFFFu; }
+
+static void test_net_ldn_api(void) {
+    printf("\n== net_ldn_*: virtual-network UDP API (fake ops headless, Lua path) ==\n");
+    fake_ldn_qn = fake_ldn_on = fake_ldn_closed = fake_ldn_sends = fake_ldn_fds = 0;
+    memset(fake_ldn_dst_ip, 0, sizeof fake_ldn_dst_ip);
+    memset(fake_ldn_dst_port, 0, sizeof fake_ldn_dst_port);
+    const RmNetLdnOps ops = {fake_ldn_open, fake_ldn_sendto, fake_ldn_recvfrom, fake_ldn_close, fake_ldn_own_ip, fake_ldn_broadcast_ip};
+    rm_net_ldn_bind(&ops);
+    int port = 0;
+    CHECK(rm_host_net_ldn_open(NULL, 47350, &port) == 0);  // no owner
+    const char *ids[] = {"net-ldn-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("net-ldn: loaded=%d failed=%d err=%s notify=%d '%s/%s' opened=%d sends=%d closed=%d dst=%08x:%u,%08x:%u errors=%d\n",
+           runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count,
+           g_notice_title, g_notice_text, fake_ldn_on, fake_ldn_sends, fake_ldn_closed, fake_ldn_dst_ip[0],
+           fake_ldn_dst_port[0], fake_ldn_dst_ip[1], fake_ldn_dst_port[1], runtime_mods_error_count("net-ldn-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "net-ldn") &&
+          !strcmp(g_notice_text, "1/5/hello/169.254.1.2/47350/2/true/nil"));
+    CHECK(fake_ldn_on == 1 && fake_ldn_sends == 2 && fake_ldn_closed == 1);
+    CHECK(fake_ldn_dst_ip[0] == 0xFFFFFFFFu && fake_ldn_dst_port[0] == 47350);
+    CHECK(fake_ldn_dst_ip[1] == 0x7F000001u && fake_ldn_dst_port[1] == 1234);
+    CHECK(runtime_mods_error_count("net-ldn-test") == 0);
+    stop();
+    rm_net_ldn_bind(NULL);
+}
+
+static void test_proxy_api(void) {
+    printf("\n== proxy_*: proxy model API (headless: create/model/destroy + pending ready) ==\n");
+    const char *ids[] = {"proxy-api-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("proxy-api: loaded=%d failed=%d err=%s notify=%d '%s/%s' errors=%d\n", runtime_mods_loaded_count(),
+           runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count, g_notice_title, g_notice_text,
+           runtime_mods_error_count("proxy-api-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "proxy-api") &&
+          !strcmp(g_notice_text, "1/true/false/nil/nil/true/1/true"));
+    CHECK(runtime_mods_error_count("proxy-api-test") == 0);
+    stop();
+}
+
+static void test_call_point_api(void) {
+    printf("\n== call_point: call a named game point (original bypass hook path / hooked path) ==\n");
+    g_original_calls = 0;
+    const char *ids[] = {"call-point-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[13] = 0x10000000u;
+    g_cur_cpu = &c;
+    runtime_mods_frame(0.016f);
+    g_cur_cpu = NULL;
+    printf("call-point: loaded=%d failed=%d err=%s notify=%d '%s/%s' originals=%d errors=%d\n", runtime_mods_loaded_count(),
+           runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count, g_notice_title, g_notice_text,
+           g_original_calls, runtime_mods_error_count("call-point-test"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "call-point") &&
+          !strcmp(g_notice_text, "43981/nil/7/nil/nil/nil"));
+    CHECK(g_original_calls == 1);
+    CHECK(runtime_mods_error_count("call-point-test") == 0);
+    stop();
+}
+
+static const char *LUA_TOUCH_BUTTONS =
+    "local h,e = rm.touch_button_add{ id='tb1', label='Test A', x=0.25, y=0.5, size=0.12, opacity=0.8, buttons='A' }\n"
+    "if not h then error(tostring(e)) end\n"
+    "local hw,we = rm.touch_button_add{ label='Wheel hit', x=0.5, y=0.5, size=0.2, visible=false, hit=true, buttons='' }\n"
+    "if not hw then error(tostring(we)) end\n"
+    "local hd,de = rm.touch_button_add{ label='Display', x=0.9, y=0.9, size=0.1, hit=false, buttons='' }\n"
+    "if not hd then error(tostring(de)) end\n"
+    "local bad = rm.touch_button_add{ label='bad', buttons='NOPE' }\n"
+    "local setok = rm.touch_button_set(h, { x = 0.30, buttons = 'X+A' })\n"
+    "local frames, lx, ly = 0, -1, -1\n"
+    "rm.event('host.frame', function()\n"
+    "  frames = frames + 1\n"
+    "  local s = rm.touch_button_state(hw)\n"
+    "  local sh = rm.touch_button_state(h)\n"
+    "  if s and s.down then\n"
+    "    if s.pressed or s.x ~= lx or s.y ~= ly then\n"
+    "      lx, ly = s.x, s.y\n"
+    "      rm.notify('touch-button', table.concat({tostring(s.pressed), tostring(s.pointers), string.format('%.2f', s.x), string.format('%.2f', s.y), string.format('%.2f', s.dx), string.format('%.2f', s.dy), tostring(s.inside), tostring(s.hit), tostring(s.visible)}, '/'))\n"
+    "    end\n"
+    "  elseif s and (s.released or s.canceled) then\n"
+    "    rm.notify('touch-button-up', (s.released and 'released' or 'canceled') .. '/' .. tostring(s.pointers) .. '/' .. tostring(s.down))\n"
+    "  end\n"
+    "  if sh and sh.pressed then rm.notify('touch-button-h', table.concat({tostring(sh.down), tostring(sh.pointers), tostring(sh.hit), tostring(sh.visible), tostring(bad == nil), tostring(setok == true)}, '/')) end\n"
+    "  if frames == 5 then\n"
+    "    local rmok = rm.touch_button_remove(hd)\n"
+    "    local gone = rm.touch_button_state(hd) == nil\n"
+    "    local after = rm.touch_button_remove(hd)\n"
+    "    rm.notify('touch-button-rm', tostring(rmok) .. '/' .. tostring(gone) .. '/' .. tostring(after == nil))\n"
+    "  end\n"
+    "end)\n"
+    "rm.log('info', 'touch-button fixture loaded h='..tostring(h)..' hw='..tostring(hw)..' hd='..tostring(hd))\n";
+
+static const char *LUA_TOUCH_STREAM =
+    "rm.event('host.frame', function()\n"
+    "  local pts = rm.touch_points()\n"
+    "  local evs = rm.touch_events(32)\n"
+    "  if #evs > 0 or #pts > 0 then\n"
+    "    local p = pts[1]\n"
+    "    local e = evs[1]\n"
+    "    local ps = p and (p.source .. ':' .. string.format('%.2f', p.x) .. ':' .. string.format('%.2f', p.dx)) or '-'\n"
+    "    local es = e and (e.phase .. ':' .. e.source .. ':' .. string.format('%.2f', e.dy)) or '-'\n"
+    "    rm.notify('touch-stream', tostring(#pts) .. '/' .. tostring(#evs) .. '/' .. ps .. '/' .. es)\n"
+    "  end\n"
+    "end)\n"
+    "rm.log('info', 'touch-stream fixture loaded')\n";
+
+static const char *LUA_ASPECT43 =
+    "rm.log('info', 'aspect43 fixture loaded')\n";
+
+static void test_startup_aspect(void) {
+    printf("\n== manifest startup_aspect: 4:3 picture request before config/renderer ==\n");
+    mod("aspect43-test", "startup_aspect = 4:3", LUA_ASPECT43);
+    mod("touch-button-test", "", LUA_TOUCH_BUTTONS);
+    mod("touch-stream-test", "", LUA_TOUCH_STREAM);
+    put("enabled.txt", "aspect43-test\n");
+    float a = runtime_mods_startup_aspect();
+    printf("startup_aspect: %.4f (expected 1.3333)\n", a);
+    CHECK(fabsf(a - 4.0f / 3.0f) < 0.001f);
+    const char *ids[] = {"aspect43-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    stop();
+    mod("aspect-bad", "startup_aspect = 16:0", "rm.log('info', 'bad')\n");
+    put("enabled.txt", "aspect-bad\n# off: aspect43-test\n");
+    a = runtime_mods_startup_aspect();
+    CHECK(a == 0.0f);
+    const char *bad[] = {"aspect-bad"};
+    start(bad, 1);
+    printf("aspect-bad: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error());
+    CHECK(runtime_mods_failed_count() == 1 && strstr(runtime_mods_last_init_error(), "startup_aspect"));
+    stop();
+}
+
+static void test_touch_button_api(void) {
+    printf("\n== touch_button_* + touch stream: trajectory, edges, hit/visible, raw stream, owner cleanup ==\n");
+    touch_buttons_reset_all();
+    touch_track_reset();
+    const char *ids[] = {"touch-button-test", "touch-stream-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 2);
+    printf("touch-button: loaded=%d failed=%d count=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           touch_buttons_count(), runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(touch_buttons_count() == 3);  // h, hw (invisible hit), hd (display-only)
+    // Wheel-style drag: press on invisible hit area, move out, release.
+    CHECK(touch_buttons_finger_down(7, 0.5f, 0.5f, 16.f / 9.f));
+    runtime_mods_frame(0.016f);  // frame 1
+    printf("touch-button: f1 notify=%d '%s/%s'\n", g_notify_count, g_notice_title, g_notice_text);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "touch-button") &&
+          !strcmp(g_notice_text, "true/1/0.50/0.50/0.00/0.00/true/true/false"));
+    CHECK(touch_buttons_finger_motion(7, 0.6f, 0.4f, 16.f / 9.f));
+    runtime_mods_frame(0.016f);  // frame 2
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_text, "false/1/0.60/0.40/0.18/-0.10/false/true/false"));
+    CHECK(touch_buttons_finger_up(7, 0.6f, 0.4f, 16.f / 9.f, false));
+    runtime_mods_frame(0.016f);  // frame 3
+    CHECK(g_notify_count == 3 && !strcmp(g_notice_title, "touch-button-up") && !strcmp(g_notice_text, "released/0/false"));
+    // h: moved to x=.30 + X+A; display-only hd is not hittable.
+    CHECK(touch_buttons_finger_down(8, 0.30f, 0.5f, 16.f / 9.f));
+    runtime_mods_frame(0.016f);  // frame 4
+    CHECK(g_notify_count == 4 && !strcmp(g_notice_title, "touch-button-h") && !strcmp(g_notice_text, "true/1/true/true/true/true"));
+    CHECK((touch_buttons_bits() & ((1ull << BTN_X) | (1ull << BTN_A))) == ((1ull << BTN_X) | (1ull << BTN_A)));
+    CHECK(!touch_buttons_finger_down(9, 0.9f, 0.9f, 16.f / 9.f));  // hit=false
+    touch_buttons_reset_input();  // cancel held h
+    runtime_mods_frame(0.016f);  // frame 5: hd removed (touch-button-rm)
+    printf("touch-button: f5 notify=%d '%s/%s' count=%d\n", g_notify_count, g_notice_title, g_notice_text,
+           touch_buttons_count());
+    CHECK(!strcmp(g_notice_title, "touch-button-rm") && !strcmp(g_notice_text, "true/true/true"));
+    CHECK(touch_buttons_count() == 2);
+    CHECK(touch_buttons_bits() == 0);
+    // Raw stream (fixture polls rm.touch_points / rm.touch_events every frame).
+    touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_DOWN, 0.2f, 0.3f, 16.f / 9.f);
+    runtime_mods_frame(0.016f);  // frame 6
+    printf("touch-stream: f6 notify=%d '%s/%s'\n", g_notify_count, g_notice_title, g_notice_text);
+    CHECK(!strcmp(g_notice_title, "touch-stream") && !strcmp(g_notice_text, "1/1/mouse:0.20:0.00/down:mouse:0.00"));
+    touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_MOVE, 0.4f, 0.5f, 16.f / 9.f);
+    runtime_mods_frame(0.016f);  // frame 7
+    CHECK(!strcmp(g_notice_title, "touch-stream") && !strcmp(g_notice_text, "1/1/mouse:0.40:0.36/move:mouse:0.20"));
+    touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_UP, 0.4f, 0.5f, 16.f / 9.f);
+    runtime_mods_frame(0.016f);  // frame 8
+    CHECK(!strcmp(g_notice_text, "0/1/-/up:mouse:0.20"));
+    CHECK(runtime_mods_error_count("touch-button-test") == 0 && runtime_mods_error_count("touch-stream-test") == 0);
+    stop();
+    CHECK(touch_buttons_count() == 0);  // owner drop on unload
+    touch_track_reset();
+}
+
+static void test_shader_script_api(void) {
+    printf("\n== shader_override/patch/clear: script shader transforms (override, patch, wildcard, chained, clear) ==\n");
+    const char *ids[] = {"shader-script-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    char *out = NULL;
+    uint32_t n = 0;
+    const char *src = "color = vec4(1.0); // TAG TAG";
+    int r = rm_render_transform_glsl(1, 0x11111111u, 0x55, src, (uint32_t)strlen(src), &out, &n);
+    const char *want = "color = vec4(0.0); // OK OK";
+    printf("shader-script: patch+wildcard r=%d n=%u out='%s' want='%s'\n", r, n, out ? out : "(null)", want);
+    CHECK(r == 1 && out && n == strlen(want) && !memcmp(out, want, n));
+    free(out); out = NULL;
+    r = rm_render_transform_glsl(1, 0x33333333u, 0x66, "TAG", 3, &out, &n);
+    CHECK(r == 1 && out && n == 2 && !memcmp(out, "OK", 2));
+    free(out); out = NULL;
+    r = rm_render_transform_glsl(0, 0x22222222u, 0x77, "old", 3, &out, &n);
+    const char *ov = "void main(){return;}";
+    printf("shader-script: override r=%d n=%u out='%s'\n", r, n, out ? out : "(null)");
+    CHECK(r == 1 && out && n == strlen(ov) && !memcmp(out, ov, n));
+    free(out); out = NULL;
+    CHECK(rm_render_transform_glsl(0, 0x11111111u, 0x88, "x", 1, &out, &n) == 0);
+    CHECK(rm_render_transform_glsl(1, 0x44444444u, 0x99, "nothing", 7, &out, &n) == 0);
+    CHECK(rm_render_transform_glsl(1, 0x11111111u, 0xaa, "nomatch", 7, &out, &n) == 0);
+    runtime_mods_frame(0.016f);
+    printf("shader-script: notify=%d '%s/%s' errors=%d\n", g_notify_count, g_notice_title, g_notice_text,
+           runtime_mods_error_count("shader-script-test"));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "shader-script") &&
+          !strcmp(g_notice_text, "1/2/3/nil/nil/nil/true/nil/nil"));
+    CHECK(rm_render_transform_glsl(1, 0x11111111u, 0xbb, "color = vec4(1.0); // TAG", 26, &out, &n) == 0);
+    CHECK(rm_render_transform_glsl(0, 0x22222222u, 0xcc, "old", 3, &out, &n) == 0);
+    CHECK(runtime_mods_error_count("shader-script-test") == 0);
+    stop();
+}
+
+static void test_render_api(void) {
+    printf("\n== native render/shader interface: rm_native_render_v1 helpers and error paths ==\n");
+    const RmNativeRenderV1 *r = rm_native_render_v1();
+    CHECK(r && r->size == sizeof *r && r->abi == RM_RENDER_API_VERSION);
+    CHECK(r->shader_transform_add && r->shader_transform_remove && r->route_hook && r->route_unhook && r->nvn_args);
+    CHECK(r->shader_transform_add(NULL, NULL, NULL) == -1);
+    CHECK(r->shader_transform_remove(NULL, 1) == -1);
+    CHECK(r->route_hook(NULL, "nvnCommandBufferDrawElements", NULL, NULL) == -1);
+    CHECK(r->route_unhook(NULL, "nvnCommandBufferDrawElements") == -1);
+    CHECK(r->nvn_args(NULL, "i", NULL, NULL) == -1);
+    uint64_t x[16];
+    float f[8];
+    struct Cpu cpu;
+    memset(&cpu, 0, sizeof cpu);
+    cpu.r[3] = 0x12345678u;
+    cpu.v.f[2] = 2.5f;
+    CHECK(r->arg_u32(&cpu, 3) == 0x12345678u && r->arg_u32(NULL, 3) == 0 && r->arg_u32(&cpu, 99) == 0);
+    CHECK(r->arg_f32(&cpu, 2) == 2.5f && r->arg_f32(NULL, 0) == 0.0f);
+    r->ret_u32(&cpu, 0xabcdef01u);
+    CHECK(cpu.r[0] == 0xabcdef01u);
+    r->ret_u64(&cpu, 0x1122334455667788ull);
+    CHECK(cpu.r[0] == 0x55667788u && cpu.r[1] == 0x11223344u);
+    r->ret_f32(&cpu, 1.25f);
+    CHECK(cpu.v.f[0] == 1.25f);
+    r->ret_u32(NULL, 1); r->ret_u64(NULL, 1); r->ret_f32(NULL, 1.0f);  // must be safe no-ops
+    char *out = NULL;
+    uint32_t olen = 0;
+    CHECK(rm_render_transform_glsl(RM_SHADER_FRAGMENT, 0x1234, 0x55, "void main(){}", 13, &out, &olen) == 0 && !out);
+    rm_render_bind_nvn_args(fake_nvn_args_bridge);
+    memset(x, 0, sizeof x);
+    memset(f, 0, sizeof f);
+    CHECK(r->nvn_args(&cpu, "iiifl", x, f) == 0 && x[0] == 11 && x[1] == 22 && x[2] == 0x1234 &&
+          x[3] == 0x1122334455667788ull && f[0] == 1.5f);
+    rm_render_bind_nvn_args(NULL);
+}
+
 static void test_ui_font_api(void) {
     printf("\n== custom UI fonts: rm.ui_font / ui_font_raw / ui_font_use, native export, panel font binding ==\n");
     const RmNativeUiFontV1 *nf = rm_native_ui_font_v1();
@@ -3478,7 +3907,7 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     batch.slots[3] = (RmMonsterActionStateV1){.instance = 7, .status = RM_ACTION_ACTIVE, .remaining = 29};
     v.base.flags = RM_MONSTER_TARGET;
     RmMonsterTerrain terrain = {test_terrain, &v.base.area};
-    CHECK(rm_monster_actions(owner, &v, &out, &obs, &batch, &terrain) == 126 && batch.count == 4);
+    CHECK(rm_monster_actions(owner, &v, &out, &obs, &batch, &terrain) == 126 && batch.count == 7);
     CHECK(batch.commands[0].kind == RM_ACTION_LAUNCH && batch.commands[0].data.attack.velocity[2] == 40);
     CHECK(batch.commands[0].data.attack.flags == ((5u << 8) | (9u << 16)));
     CHECK(batch.commands[1].kind == RM_ACTION_CANCEL && batch.commands[1].slot == 3);
@@ -3486,6 +3915,9 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     CHECK(batch.commands[3].kind == RM_ACTION_MATERIAL && batch.commands[3].data.material.color[1] == .5f);
     CHECK(batch.commands[3].data.material.flags == (RM_MATERIAL_COLOR | RM_MATERIAL_BASE_MAP) &&
           batch.commands[3].data.material.source == 5);
+    CHECK(batch.commands[4].kind == RM_ACTION_HIT_ZONE && batch.commands[4].data.part.value == 7);
+    CHECK(batch.commands[5].kind == RM_ACTION_BREAK_HP && batch.commands[5].data.part.value == 32767);
+    CHECK(batch.commands[6].kind == RM_ACTION_TRAP_BONUS && batch.commands[6].data.part.value == 300);
 }
 
 static void test_magnet_event(void) {
@@ -4259,6 +4691,8 @@ static void test_model_points(void) {
     CHECK(LD32(0x10000614) == 2 && LD32(0x10000618) == wrestored && LD32(0x10000840) == wrestored && LD32(0x100008e0) == 0x40000000u);
     CHECK(LD32(0x10000620) == 0xA94FF0u && LD32(0x10000624) == 0xA94FF0u && LD32(0x10000628) == 0xA94FF0u && LD32(0x1000062c) == 0x71BED0u);
     CHECK(LD32(0x10000630) == 0x8A5u && LD32(0x10000634) == 0xDD0u && LD32(0x10000638) == 2u && LD32(0x1000063c) == 0x14C68u);
+    CHECK(LD32(0x10000640) == 2 && LD32(0x10000644) == 0x40200000u && LD32(0x10000648) == 0x40600000u);
+    CHECK(LD32(0x1000064c) == 2 && LD32(0x10000650) == 0x40200000u && LD32(0x10000654) == 0x40600000u);
     CHECK(runtime_mods_error_count("model-point-test") == 0);
     stop();
 }
@@ -5054,6 +5488,10 @@ int main(int argc, char **argv) {
     mod("registry-test", "", LUA_MHGU_REGISTRY);
     mod("registry-type", "", LUA_MHGU_WEAPON_TYPE);
     mod("ui-font-test", "", LUA_UI_FONT);
+    mod("net-ldn-test", "", LUA_NET_LDN);
+    mod("proxy-api-test", "", LUA_PROXY_API);
+    mod("call-point-test", "", LUA_CALL_POINT);
+    mod("shader-script-test", "", LUA_SHADER_SCRIPT);
     mod("registry-bad", "", LUA_MHGU_BAD);
     mod("registry-id-a", "", LUA_REG_ID_A);
     mod("registry-id-b", "", LUA_REG_ID_B);
@@ -5242,6 +5680,13 @@ int main(int argc, char **argv) {
     test_mhgu_registry();
     test_mhgu_weapon_type();
     test_ui_font_api();
+    test_render_api();
+    test_net_ldn_api();
+    test_proxy_api();
+    test_call_point_api();
+    test_startup_aspect();
+    test_touch_button_api();
+    test_shader_script_api();
     test_mhgu_content_ids();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();

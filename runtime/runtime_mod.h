@@ -81,6 +81,7 @@ void runtime_mods_make_dir(void);
 const char *runtime_mods_dir(void);
 // Take one startup snapshot for Forge, the runtime loader and RomFS, before any mod runs.
 void runtime_mods_scan(int auto_enable);
+float runtime_mods_startup_aspect(void);  // [mod] startup_aspect of enabled mods, before config_load (0: none)
 int runtime_mods_romfs_layers(const char **out, int max);
 void runtime_mods_init(const char *port_version);
 // Opt-in, process-lifetime content: one borrowed JSON batch per successfully initialized mod.
@@ -142,6 +143,7 @@ int runtime_mods_error_count(const char *mod_id);
 const char *runtime_mods_last_init_error(void);
 const char *runtime_mods_last_error(void);
 void runtime_mods_report(void);
+void runtime_mods_visit_loaded(void (*visit)(const char *id, const char *directory));
 // Native (B layer) crash attribution: id of the mod whose callback is running, or NULL.
 const char *runtime_mods_native_crash(void);
 int runtime_mods_insn_count(void);

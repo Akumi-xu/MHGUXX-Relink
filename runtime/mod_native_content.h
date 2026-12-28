@@ -72,7 +72,8 @@ enum {
     RM_CONTROL_SPAWN_HP = 64, RM_CONTROL_TRAVEL = 128,
     RM_CONTROL_DROP = 256, RM_CONTROL_SHAKE = 512, RM_CONTROL_GRIP = 1024,
     // Keep enabled each tick. CARRY only offers offline, player-initiated pickup.
-    RM_CONTROL_GATHER = 2048, RM_CONTROL_PLATFORM = 4096, RM_CONTROL_CARRY = 8192
+    RM_CONTROL_GATHER = 2048, RM_CONTROL_PLATFORM = 4096, RM_CONTROL_CARRY = 8192,
+    RM_CONTROL_GRIP_TUMBLE = 16384 // with GRIP, also guide solo knockdowns 64/25, 64/26 and 64/36
 };
 typedef struct RmMonsterControlV2 {
     uint32_t flags, draw_mask, draw_visible, gate_mask, gate_set;
@@ -90,7 +91,9 @@ enum {
     RM_MONSTER_PARALYZED = 16, RM_MONSTER_STUNNED = 32,
     RM_HUNTER_RESTRAINED = 64, RM_MONSTER_SHOCK_TRAP = 128,
     RM_HUNTER_HIT = 256, RM_GATHER_ACTIVE = 512, RM_GATHER_SPENT = 1024,
-    RM_CARRY_ACTIVE = 2048, RM_CARRY_RELEASING = 4096, RM_CARRY_RELEASED = 8192
+    RM_CARRY_ACTIVE = 2048, RM_CARRY_RELEASING = 4096, RM_CARRY_RELEASED = 8192,
+    RM_HUNTER_GUIDED = 16384, // this actor guided the local hunter on the preceding simulation tick
+    RM_HUNTER_STUNNED = 32768 // GU stun predicate, a subset of HUNTER_RESTRAINED
 };
 // Only writes under draw_mask and gate_mask are applied. alt_zones bit i
 // selects slot i in the second DTT table. A zero rage_frames requests exit.

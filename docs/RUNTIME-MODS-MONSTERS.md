@@ -54,11 +54,13 @@ stay unchanged. The layouts and flag definitions are in
 ```json
 {
   "callback": true,
-  "observations": { "joints": [2, 18, 54] }
+  "observations": { "joints": [2, 18, 18], "offsets": [[0, 0, 0], [0, 0, 0], [0, 0, 100]] }
 }
 ```
 
 ### Lua 5.4 / LuaJIT 快照
+
+可选的 `offsets` 为空或省略时取关节原点。非空时每个 `joints` 条目对应一组三个局部坐标，各分量范围为 -4096 至 4096。允许重复关节。上例第二点是关节 18 的原点，第三点沿同一关节局部 Z 轴偏移 100。检查两个有效位后，用两点差求方向。快照采用本帧动画矩阵，不含绘制阶段的 `ACTION_BONE` 修饰。使用偏移的内容需要支持该注册字段的宿主。
 
 构造注册数据前检查 `rm.monster_observation_v1` 是否存在。兼容旧宿主时省略整个 `observations`，并在回调中跳过这些函数。数组从 1 开始。缺失的关节在 `obs.joint` 内为 `nil`，遍历请使用 `obs.joint_count`。只有查询快照时才构造额外的 Lua 表。
 
@@ -118,6 +120,47 @@ if (observe && observe(api, view, &obs) == 0) {
 - `first` 和 `last` 包含首尾样本，`end_exclusive` 受动作图的 `end` 限制。`MOTION_END` 表示动画终止，`LIMIT` 表示到达声明的截止位置，两者可以同时成立。异常状态的 `LOOP`、`RELEASE` 分别表示回到保持段和跳到恢复段，`before_seek` 保留跳转前样本，`REWIND` 表示其他倒退。
 - `rm_monster_cue_v1` 通常检查上次样本之后到当前样本的区间。入场时包含首样本，跳转和倒退时只匹配落点。一次性声音可以指定大于 0 且不超过 8 个样本的容差，动画自然提前结束时返回 `RM_CUE_TAIL`。声明的截断、受伤中断、重复 END 和跨区不补尾。持续声起点使用 0 容差。调用方仍按实例、动作及事件去重和停声，不能用补尾驱动攻击或状态转换。
 - `LISTENER` 取同区本地猎人，与 AI 目标无关。`CAMERA` 提供镜头位置和朝向。空间辅助函数用猎人加耳高计算距离，用镜头计算左右声像和角度。只有镜头时用镜头作听点，只有猎人时居中，两者都没有时返回失败。`obs.flags` 中的 `RM_OBS_LOCAL_HIT` 检查本地猎人，`view.signals` 中的 `RM_HUNTER_HIT` 检查主目标猎人。两者均不能单独证明扣血。
+
+## 倒地期间的引导
+
+`RM_CONTROL_GRIP` 在本地单人任务中要求本体攻击窗口内已确认猎人受击和扣血。使用 `drop_watch` 选择每帧引导的挂点。默认仅处理 64/4、5、119、120。同时设置 `RM_CONTROL_GRIP_TUMBLE` 可处理由本次命中引起的 64/25、64/26 接 64/33，以及反方向的 64/36 接 64/34。下摔途中可由 64/34 转入 64/33。单独的 64/33 或 64/34 不能发起引导。状态结束、目标离区、怪物受击中断或引导超时后停止。动作和恢复时间仍由 GU 决定。该标志不能独立发起抓取。
+
+猎人气绝时，GU 在 `RM_HUNTER_RESTRAINED` 的基础上同时返回 `RM_HUNTER_STUNNED`。仅希望追击气绝目标的控制器应单独检查后者。 / `RM_HUNTER_STUNNED` identifies GU stun within the broader `RM_HUNTER_RESTRAINED` signal. Other restraints alone do not set it.
+
+### 连续引导和拘束追加伤害
+
+控制器可以设置 `grip_frames`（1..600 个模拟帧），同时指定回调和至少一个 `watch_joints` 挂点。回调必须从本体命中确认时起连续请求 `RM_CONTROL_GRIP`，并在需要短倒地时同时设置 `RM_CONTROL_GRIP_TUMBLE`。`RM_HUNTER_GUIDED` 表示上个模拟帧发生了有效引导，不能用作新的命中凭据。未设置 `grip_frames` 的旧控制器仍使用原有 260 帧上限。
+
+下列片段放在后续动作的 move 对象中。命中起手使用单独的普通 `hits` 动作。
+
+```json
+{
+  "id": 7, "clip": 12, "next": 0,
+  "grip_hits": [[24, 3], [49, 4]],
+  "grip_slam": {"at": 80, "distance": 320, "frames": 10, "loss": 12}
+}
+```
+
+- `grip_hits` 最多 16 个严格升序的 `[采样帧, 固定体力损失]`，单次 1..255。跨过采样点只结算一次。可选的 `grip_slam` 从 `at` 开始，在 1..30 个模拟帧内向怪物前方 1..1200 单位处的地面引导，只有到达落点才结算 `loss` 并立即结束引导。最后一个追加伤害点必须早于下摔。
+- 事件需在动作起点及终点之间，须留足飞行时间。同一动作不能带普通 `hits`、`sustain` 或终结姿态。每次有效抓取仅允许一个后续伤害动作。伤害走 GU 的环境扣血函数，无新击飞，不重复计算攻击倍率、防御或属性。回调可在下一帧读取实际 `hunter_hp`。
+- 仅支持已确认本人命中并扣血的本地单人任务。中断引导、动作回退、角色恢复、力尽、离区或地形检查失败时，未发生的事件失效。不强制玩家动作，不修改受击无敌，不向其他玩家写入。较早宿主拒绝不认识的字段。
+
+## 部位与陷阱调整
+
+启用 `callback` 和 `actions` 后，在当前活体的 V2 回调中提交下列命令。Native 和 WASM 使用 `RmMonsterActionV1.data.part.value`。Lua 传 `value`。以下命令不占用攻击槽。同一回调中每个种类的每个槽只接收一次。返回成功表示通过了请求检查，实际写入仍须满足下表条件。未支持这些命令的旧宿主会拒绝请求，V2 和 ABI 表大小不变。
+
+| 种类 | slot | value | 生效条件 |
+|---|---|---|---|
+| `RM_ACTION_HIT_ZONE` | 肉质槽 0–7 | 备用 DTT 行 0–7 | 备用表已加载。在普通 `RM_CONTROL_ZONES` 整表重置和同号行切换后执行，持续到下次改写或重置。 |
+| `RM_ACTION_BREAK_HP` | 部位 0–7 | 1–32767 | 仅模拟所有者可修改当前仍为正的独立破坏耐久。不会创建耐久槽、增加破坏次数或改写怯硬值。 |
+| `RM_ACTION_TRAP_BONUS` | 0 | 1–7200 帧 | 仅模拟所有者，在 GU 已接受陷阱且对应 `encounter.pitfall` 或 `encounter.shock` 曲线首次应用于本次陷阱的回调中加时，总时长上限 7200 帧。不能凭空触发陷阱或逐帧续期。 |
+
+```lua
+if v.breaks[1] == 1 and previous_stage == 0 and v.break_remaining[1] > 0 then
+    rm.monster_action_v1{kind=rm.ACTION_BREAK_HP, slot=0, value=900}
+end
+previous_stage = v.breaks[1] -- keep this per instance
+```
 
 ## 独立弹体、动态判定与外观控制
 
@@ -290,6 +333,8 @@ end
 
 下面省略 `RM_ACTION_` 前缀。Lua 写 `rm.ACTION_…`，C/WASM 填 `cmd.data` 对应成员。`slot` 必填，未另注明时为 0。命令共用每次回调 32 条上限，同种同槽不能重复。除独立攻击外不占用 16 个攻击槽。宿主检查参数，GU 在执行时再次核对当前实例和资源。
 
+`FLIGHT`、`PROBE`、`TARGET` 的命令号分别为 24、25、26。7、8、9 已用于 `HIT_ZONE`、`BREAK_HP`、`TRAP_BONUS`。使用旧试验编号的 Native/WASM 模组须按新头文件重新编译；Lua 请使用命名常量。
+
 | 命令 | 字段与作用 |
 |---|---|
 | `FLIGHT` | `mode, velocity, radius, relative`，见上节。 |
@@ -328,7 +373,7 @@ end
 
 ### 可选联机表现
 
-通用大型控制器设置 `sync:73`（1 至 65535，双方约定同一布局版本，默认 0 关闭）。所有者在动作进入、跳帧或累计 12 场景帧时发送逻辑节点、采样、朝向和飞行状态。接收端核对成员、物种实例、区域、版本、序号、动作和已挂载动作资源。远端不运行该实例的战斗决策。
+通用大型控制器设置 `sync:73`（1 至 65535，双方约定同一布局版本，默认 0 关闭）。所有者在动作进入、跳帧或累计 12 场景帧时发送逻辑节点、采样、朝向和飞行状态。接收端核对成员、物种实例、区域、版本、序号、动作和已挂载动作资源。远端不运行该实例的战斗决策。启用 `wide_moves` 时，姿态和特效均传递完整的 0 至 1023 号动作；更改动作图时请同步更新双方的 `sync` 版本。
 
 另设 `callback:true, actions:true, sync_effects:true` 后，可发 `rm.monster_action_v1{kind=rm.ACTION_SYNC,slot=255,phase=3,state=81}`。`phase` 与 `state` 各为 0 至 255。`slot=255` 只传状态，0 至 15 取活动 `LAUNCH` 端点，用相对怪物位置的有符号 16 位整数传输。远端在对应动作生效后收到 `MONSTER_REPLICA` 回调，从 `EVENT_REPLICA` 读 `slot, phase, state, position`，由模组绘制表现。动作队列只读，返回值和控制输出被丢弃，不产生第二次伤害。不是可靠事件通道或完整战斗状态同步。
 
@@ -336,7 +381,8 @@ end
 
 | 字段 | 含义 |
 |---|---|
-| `moves` | 2 至 255 个节点。`id` 唯一且在 0 至 254。`initial` 为 0 至 126 的普通节点，`reaction` 是可选的受击节点。普通动作使用 GU 组 3，物理槽为 `128 + min(id,126)`。读取 `base.move` 区分共用物理槽的逻辑动作。 |
+| `moves` | 默认 2 至 255 个节点。`id` 唯一且在 0 至 254。`initial` 为 0 至 126 的普通节点，`reaction` 是可选的受击节点。普通动作使用 GU 组 3，物理槽为 `128 + min(id,126)`。读取 `base.move` 区分共用物理槽的逻辑动作。 |
+| `wide_moves` | 可选，默认关闭。启用后最多 1024 个逻辑动作，编号 0 至 1023，可跨动作库。起始动作仍限 0 至 126，每个库的槽位上限不变。回调选择、派生、受击与终结动作均使用完整编号。 / Opt in to 2–1024 moves with IDs 0–1023. Keep the initial ID at 0–126 and each bank slot at 0–254. Callbacks, links, reactions and terminal poses use full logical IDs. |
 | `clip` | `bank * 256 + slot`，库号为 0 至 5 或 9，库内槽为 0 至 254。`first`、`end`、`interrupt` 使用动作采样帧。`speed` 为 0.01 至 8，默认 1。`blend` 为 0 至 120，默认 3。 |
 | `turn`、`track`、`forward` | 每场景帧的最大转角以度为单位，优先朝向 `TARGET` 锁定的对象，自动模式选同区最近猎人。`track: true` 使用导入动作的位移轨，不能同时指定非零前进速度。 |
 | `next`、`links` | 正常结束时，按顺序使用首个满足条件的 `to`，否则使用必填的 `next`。可按 `target`、距离 `min/max`、角度 `angle`、血量比例 `hp_gt/hp_le`、`enraged`、`flying`、`blocked` 与百分比 `chance` 选择。 |
@@ -344,9 +390,9 @@ end
 | `markers` | 在穿过 `at` 时设置 `bit`，范围为 0 至 31。每个动作的分支、判定和标记各限 64 条。 |
 | `sustain`、`hold_frames` | 受控反应可指定 `[循环起点,释放起点]`。可选停留时间以模拟帧计。循环段禁用攻击，释放段可单独配置判定。 |
 | `slain`、`captured`、`on_slain` | GU 负责终局。默认死亡动作为 `slain`，`captured` 按落穴、麻痹陷阱给出两个动作。动作上的 `on_slain` 为 `[起点,终点,死亡动作]`，终点不含在内。终局动作必须播到原生结束，不允许普通派生或 AI 主动进入。 |
-| `encounter` | 可选的固定难度设定。`attack`、`defense` 是倍率。`flash`、`pitfall`、`shock` 按使用次数给出持续帧，最后一档复用。`riding` 为 `[初值,每次增量,上限]`，只调节原本已开放的骑乘。`boarding_frame` 需与 `reaction` 配合。 |
+| `encounter` | 可选的固定难度设定。`attack`、`defense` 是倍率。可选的 `enraged_attack` 为怒态生效的绝对攻击倍率，与 `attack` 的范围相同，均为 0.01–30。`flash`、`pitfall`、`shock` 按使用次数给出持续帧，最后一档复用。`riding` 为 `[初值,每次增量,上限]`，只调节原本已开放的骑乘。`boarding_frame` 需与 `reaction` 配合。 |
 
-可用现有顶层 `rewards` 按物种和任务等级逐行定义捕获、破坏报酬。对于各等级共用一张表的物种，也可以在 `controller.rewards` 中写 `[{"slot":1,"parts":3,"items":[[60,1,17],[40,2,9]]}]`。两种写法不能覆盖同一物种的同一等级。简写通过同一套 GU 编译器生成 0 至 4 级报酬行。槽 0 为捕获，`parts` 为零。槽 1 至 5 在 `parts` 掩码选中的部位都破坏后上报一次。每个道具条目是 `[权重,数量,道具号]`，同组权重和为 100。
+可用现有顶层 `rewards` 按物种和任务等级逐行定义捕获、破坏报酬。对于各等级共用一张表的物种，也可以在 `controller.rewards` 中写 `[{"slot":1,"parts":3,"items":[[60,1,17],[40,2,9]]}]`。两种写法不能覆盖同一物种的同一等级。简写通过同一套 GU 编译器生成 0 至 4 级报酬行。槽 0 为捕获，`parts` 为零。槽 1 至 5 在 `parts` 掩码选中的部位都破坏后上报一次。部位槽可指定 `min_stage`（1–255，默认 1）和 `any_part`（默认 false）。开启后任一选中部位达到该阶段即可。两项都不能用于捕获槽。每个道具条目是 `[权重,数量,道具号]`，同组权重和为 100。
 
 ## 异常状态与场景交互
 

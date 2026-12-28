@@ -1712,6 +1712,14 @@ static void config_migrate_old(const char *path) {
     else remove(path);
 }
 
+// A Runtime Mod's manifest startup_aspect (runtime_mod.c runtime_mods_startup_aspect): applied before the window and
+// the renderer are made, so every size derived from the picture shape (render targets, UI canvas, GPU pool, FSR/HDR)
+// is consistent on all platforms. An explicit MHGU_ASPECT environment override still wins (A/B and debugging).
+static float g_startup_aspect;
+void config_set_startup_aspect(float ratio) {
+    g_startup_aspect = (isfinite(ratio) && ratio >= 0.5f && ratio <= 10.0f) ? ratio : 0.0f;
+}
+
 void config_load(void) {
     char path[1100];
     config_path(path, sizeof path);
@@ -1803,6 +1811,10 @@ void config_load(void) {
     if ((e = getenv("MHGU_LDN_RYU_HOST"))) snprintf(g_config.ldn_ryu_host, sizeof g_config.ldn_ryu_host, "%s", e);
     if ((e = getenv("MHGU_LDN_ROOM"))) snprintf(g_config.ldn_room_server, sizeof g_config.ldn_room_server, "%s", e);
     if ((e = getenv("MHGU_ASPECT"))) parse_aspect(e, &g_config.aspect_ratio);
+    if (g_startup_aspect > 0 && !getenv("MHGU_ASPECT")) {
+        LOG("[config] Runtime Mod startup_aspect %.3f overrides [Display] AspectRatio\n", g_startup_aspect);
+        g_config.aspect_ratio = g_startup_aspect;
+    }
     if ((e = getenv("MHGU_FOV")) && strtof(e, NULL) >= 0.5f && strtof(e, NULL) <= 2.0f) g_config.fov = strtof(e, NULL);
     if ((e = getenv("MHGU_UI_ANCHOR"))) config_parse(config_setting("UIAnchor"), e, &g_config);
     e = getenv("MHGU_RENDER");
@@ -1836,15 +1848,16 @@ void config_load(void) {
 
     int tw = g_config.width, th = g_config.height;  // (Borderless shows the image at the desktop size)
     if (g_config.display_mode == DISPLAY_BORDERLESS) tw = tw < desktop_w ? tw : desktop_w, th = th < desktop_h ? th : desktop_h;
-    // The picture's shape: the window's or AspectRatio's, at least 16:10. The game lays its HUD out for 16:9, which
-    // still fits down to 16:10 (a little flatter, nvn/vulkan/exec.c), so a narrower window (4:3) shows 16:10 with bars.
-    // Wider than 16:9 shows more to the sides, 16:9 to 16:10 more above and below (camera_fovy, gen.py PATCHES).
+    // The picture's shape: the window's, AspectRatio's or a mod's startup_aspect, allowed from 1:1 (square) to ultrawide.
+    // Narrower than 16:9 keeps 16:9's width and shows more above/below (camera_fovy, gen.py PATCHES); the HUD is
+    // flattened (nvn/vulkan/exec.c). Wider than 16:9 shows more to the sides. Below 1:1 the HUD no longer fits.
     float aspect = g_config.aspect_ratio > 0 ? g_config.aspect_ratio : (float)tw / (float)th;
-    if (aspect < 1.6f - 0.005f) {
+    if (aspect < 1.0f - 0.005f) {
         if (g_config.aspect_ratio > 0)
-            LOG("[config] AspectRatio %.3f is narrower than 16:10, which the HUD needs: using 16:10\n", aspect);
-        aspect = 1.6f;
+            LOG("[config] AspectRatio %.3f is narrower than 1:1, which the HUD needs: using 1:1\n", aspect);
+        aspect = 1.0f;
     }
+    if (aspect > 10.0f) aspect = 10.0f;  // (the AspectRatio range; no real window is wider)
     if (fabsf(aspect - 16.0f / 9.0f) < 0.01f) aspect = 16.0f / 9.0f;  // (1366x768 and the like)
     if (render_auto && g_config.fsr && g_config.display_mode == DISPLAY_BORDERLESS && (tw < desktop_w || th < desktop_h)) {
         // FSR, Borderless: it upscales straight to the size the picture is shown at (the screen, in the picture's shape)

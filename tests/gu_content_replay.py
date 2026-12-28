@@ -413,7 +413,8 @@ def controlled_species(g, send):
     wing = dict(id=0xa39, name='Wing', resource_template=57,
                 note=dict(description=[None, 'Wings'], tips=['Tip'], danger=6, capturable=True),
                 controller=dict(callback=True, actions=True, initial=0, slain=1, sync=73, sync_effects=True, attack_rows=1, zones=[[44]*10],
-                                moves=[dict(id=0, clip=1, next=0), dict(id=1, clip=2, next=1)]))
+                                wide_moves=True, moves=[dict(id=0, clip=1, next=0, interrupt=0), dict(id=1, clip=2, next=1),
+                                                        dict(id=1023, clip=1, next=0)]))
     def register(expect):
         send(json.dumps(dict(monsters=[wing])).encode(), expect, owner=1)
     wing['controller']['sync'] = 0
@@ -465,6 +466,7 @@ def controlled_species(g, send):
         w = buf + 4648
         assert g.get(w) == 1356 and g.get(w+8) == g.get(buf+12)
         if g.get(buf+16) == 16384:
+            assert g.get(buf+24) == replica_move
             effects.append(struct.unpack('<7I3f',g.cpu.mem_read(w+620,40)))
             g.put(buf+436, 128)
             g.put(buf+484, 0x41200000)  # no remote travel or AI even with a hostile reply
@@ -477,20 +479,21 @@ def controlled_species(g, send):
             g.cpu.mem_write(buf+2088+i*80, struct.pack('<4I'+fmt, 80, 1, kind, slot, *data).ljust(80, b'\0'))
         if commit:
             g.put(buf+2084, len(commands))
-        return 0xffffffff
+        return choice
+    choice = 0xffffffff
     def fly(op, velocity, *extra):
-        commands[:] = [(7, 0, 'I3f', (op, *velocity)), *extra]
+        commands[:] = [(24, 0, 'I3f', (op, *velocity)), *extra]
         tick(wing['id'])
         return struct.unpack_from('<I', snapshots[-1], 12)[0]
     replace(g, g.monster_callback, world)
     commands, snapshots, shapes = [], [], []
     wall, known_floor, commit = 0, True, True
     g.put(0x21270e0,0)
-    fly(1,(0,10,0), (8,0,'6f',(0,10,0,0,20,0)))
+    fly(1,(0,10,0), (25,0,'6f',(0,10,0,0,20,0)))
     assert pos() == (0,0,0) and not g.half(status+442)
     g.put(0x21270e0,dtb)
     fly(1, (0, 30, 0), (11, 0, 'I2f', (70, 1.5, 2.0)), (12, 2, '2I', (32, 44)),
-        (13, 2, 'I', (0,)), (14, 1, '3I', (0, 28, 120)), (8, 0, '6f', (0,10,0,0,20,0)))
+        (13, 2, 'I', (0,)), (14, 1, '3I', (0, 28, 120)), (25, 0, '6f', (0,10,0,0,20,0)))
     assert snapshots[-1][12] == 128 | 2 | 4
     assert pos() == (0,30,0) and g.get(status+880) == 70, (pos(),g.logs[-5:])
     assert g.half(status+982) == 32 and g.half(status+984) == 44 and g.half(status+23712) == 120
@@ -516,7 +519,7 @@ def controlled_species(g, send):
         return int(obstacle == int(moving))
     replace(g, 0xc31ca8, sweep)
     g.put(status+84, 16384)  # +Z in model space becomes world +X
-    commands[:] = [(7,0,'I4fI',(2,0,0,8,7,1))]
+    commands[:] = [(24,0,'I4fI',(2,0,0,8,7,1))]
     for obstacle in (0,1,2):
         tick(wing['id'])
         assert abs(pos()[0] - (28 if obstacle == 2 else 20)) < .001
@@ -595,7 +598,7 @@ def controlled_species(g, send):
     replace(g, 0xb70a4, lambda *_: int(cat_available))
     replace(g, 0xc46c8, lambda *_: g.cpu.mem_write(status+464, struct.pack('<fff',1,2,3)))
     cat_available = True
-    commands[:] = [(9,0,'II',(3,1))]
+    commands[:] = [(26,0,'II',(3,1))]
     tick(wing['id'])
     commands.clear()
     tick(wing['id'])
@@ -855,6 +858,7 @@ def controlled_species(g, send):
     g.put(status+84,420)
     # The live shot endpoint is compressed relative to the owner after takeoff.
     effects = []
+    replica_move = 0
     x,y,z = pos()
     shot = (1,5,'4I12f',(0,0,0,0, x,y,z, 0,0,0, -4,3,20, 5,8,0))
     fly(1,(0,5,0),shot,(20,5,'2I',(3,81)))
@@ -906,9 +910,33 @@ def controlled_species(g, send):
     assert g.run(g.hooks[0xcc154],actor,data,2) == 1
     deliver(bytes(waiting))
     assert g.get(status+84) == 1
+    print('Replica: owner snapshot, remote flight/yaw, wrong member/version/clip, NaN, revision and duplicate rejected')
+
+    # Logical 1023 uses physical FE. Neither its high bits nor flight may corrupt the effect tag.
+    g.put(actor+29728,1)
+    choice = 1023
+    commands.clear()
+    tick(wing['id'])
+    choice = 0xffffffff
+    assert g.half(actor+29664) == 3 | 254 << 8
+    sent.clear()
+    g.put(0x18843f0,network)
+    g.put(status+84,421)
+    fly(1,(0,5,0),(20,255,'2I',(4,82)))
+    state_only, pose = sent
+    assert state_only[22:24] == b'\xff\xd0' and pose[22:24] == b'\xff\x61'
+    g.put(0x18843f0,0)
+    g.put(actor+29728,0)
+    g.put(status+84,0)
+    mode(0)
+    callbacks, replica_move = len(snapshots), 1023
+    deliver(pose)
+    deliver(state_only)
+    assert g.get(status+84) == 421 and g.half(status+442)&1
+    assert effects[-1][2:7] == (255,0,255,4,82)
+    print('Replica: wide move 1023 preserved in pose and state-only snapshot')
     g.put(actor+29728,1)
     g.put(0x1851fe0,0)
-    print('Replica: owner snapshot, remote flight/yaw, wrong member/version/clip, NaN, revision and duplicate rejected')
 
     # Preserve the lethal settlement even if GU defers the death group for a tick.
     g.put(status+896,0)

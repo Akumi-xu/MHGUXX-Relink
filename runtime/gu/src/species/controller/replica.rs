@@ -104,7 +104,7 @@ extern "C" fn unpack(ctx: &MonsterContext<'_>, id: ActionId, words: &Words) -> b
         && !c
             .moves
             .iter()
-            .any(|m| !m.terminal && 128 + m.id.min(126) == id.slot)
+            .any(|m| !m.terminal && move_action(m.id) == id)
     {
         return false;
     }
@@ -122,6 +122,20 @@ extern "C" fn unpack(ctx: &MonsterContext<'_>, id: ActionId, words: &Words) -> b
         }
         true
     })
+}
+
+// XOR the two high move bits into tag bits 5..6, preserving all narrow packets.
+// Bit 7 still distinguishes effect tags (0xa0..=0xb0) from poses (0 or 1).
+fn with_move(flags: u32, id: u32) -> u32 {
+    (flags ^ ((id >> 8) << 29)) | ((id & 255) << 16)
+}
+
+fn move_and_tag(flags: u32) -> (u16, u32) {
+    let tag = flags >> 24;
+    let base = if tag & 0x80 != 0 { 0xa0 } else { 0 };
+    let high = ((tag ^ base) >> 5) & 3;
+    let id = (high << 8) | ((flags >> 16) & 255);
+    (id as u16, tag ^ (high << 5))
 }
 
 // Snapshot and action counters are separate: a new phase may overtake its own GU entry.
@@ -145,7 +159,7 @@ pub(super) fn publish(ctx: &MonsterContext<'_>, c: &Controller, state: &State) {
             let s = stream(all, ctx);
             [
                 u32::from(version) << 16 | u32::from(s.effects.issue()),
-                flags | f.movement << 16,
+                with_move(flags, f.movement),
                 xz,
                 u32::from(s.entry.unwrap_or(0)) << 16 | y,
             ]
@@ -161,7 +175,7 @@ pub(super) fn publish(ctx: &MonsterContext<'_>, c: &Controller, state: &State) {
         s.elapsed = 0.;
         Some([
             u32::from(version) << 16 | u32::from(s.snapshots.issue()),
-            f.action | f.movement << 16 | u32::from(ctx.is_flying()) << 24,
+            with_move(f.action | u32::from(ctx.is_flying()) << 24, f.movement),
             f.sample.to_bits(),
             u32::from(ctx.yaw()) | u32::from(s.entry.unwrap_or(0)) << 16,
         ])
@@ -177,10 +191,10 @@ fn pose(
     words: &Words,
 ) -> Option<(&'static Move, u32)> {
     let [header, flags, bits, _] = *words;
-    let id = (flags >> 16) as u8;
+    let (id, tag) = move_and_tag(flags);
     if header >> 16 != u32::from(c.sync)
-        || flags >> 25 != 0
-        || flags & 65535 != action_id(ActionId::new(3, 128 + id.min(126)))
+        || tag > 1
+        || flags & 65535 != action_id(move_action(id))
     {
         return None;
     }
@@ -205,9 +219,9 @@ extern "C" fn receive(ctx: &MonsterContext<'_>, words: &Words) {
     {
         return;
     }
-    let tag = words[1] >> 24;
+    let (id, tag) = move_and_tag(words[1]);
     if c.sync_effects && (0xa0..=0xb0).contains(&tag) {
-        if !c.selectable((words[1] >> 16) as u8)
+        if !c.selectable(id)
             || (tag == 0xb0 && (words[2] != 0 || words[3] as u16 != 0))
         {
             return;
@@ -265,24 +279,21 @@ pub(super) fn playback(c: &'static Controller, ctx: &mut MonsterContext<'_>) {
 // Deliver only after GU accepts the corresponding action, outside the network handler.
 pub(super) fn present(c: &Controller, ctx: &MonsterContext<'_>, owner: u32) {
     let action = ctx.current_action();
-    let Some((instance, [_, flags, xz, y])) = STREAMS.with(|all| {
+    let Some((instance, id, tag, [_, flags, xz, y])) = STREAMS.with(|all| {
         let s = all.get_mut(&ctx.actor_address())?;
         let (_, words) = s.effect?;
-        let id = (words[1] >> 16) as u8;
-        if u32::from(s.entry.unwrap_or(0)) != words[3] >> 16
-            || action != ActionId::new(3, 128 + id.min(126))
-        {
+        let (id, tag) = move_and_tag(words[1]);
+        if u32::from(s.entry.unwrap_or(0)) != words[3] >> 16 || action != move_action(id) {
             return None;
         }
         s.effect = None;
         if s.instance == 0 {
             s.instance = SERIAL.fetch_add(1, Ordering::Relaxed);
         }
-        Some((s.instance, words))
+        Some((s.instance, id, tag, words))
     }) else {
         return;
     };
-    let id = (flags >> 16) as u8;
     let Some(node) = c.node(id) else {
         return;
     };
@@ -291,11 +302,7 @@ pub(super) fn present(c: &Controller, ctx: &MonsterContext<'_>, owner: u32) {
     }
     let (hp, max_hp) = ctx.health();
     let position = ctx.simulation_position();
-    let slot = if flags >> 24 == 0xb0 {
-        255
-    } else {
-        (flags >> 24) & 15
-    };
+    let slot = if tag == 0xb0 { 255 } else { tag & 15 };
     let offset = [xz, y, xz >> 16].map(|v| f32::from(v as i16));
     let point: [f32; 3] = core::array::from_fn(|i| position[i] + offset[i]);
     if !position.iter().chain(&point).all(|v| v.abs() <= 1_000_000.) {

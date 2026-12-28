@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,15 @@
 #include "runtime_mod_ui.h"
 #include "mod_native.h"
 #include "mod_native_content.h"
+#include "mod_native_render.h"
+#include "mod_native_net.h"
+#include "mod_native_proxy.h"
+#include "mod_native_call.h"
+#include "mod_native_touch.h"
+#include "mod_native_touch_stream.h"
+#include "touch_track.h"
+#include "touch_buttons.h"
+#include "runtime_render_hooks.h"
 #include "runtime_mod_scene.h"
 #include "runtime_mod_gameplay.h"
 #include "settings_locale.h"
@@ -3068,6 +3078,32 @@ int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int narg
     return 0;
 }
 
+// ---- rm.call_point / rm_native_call_v1: call a game function / named point; `original` bypasses every hook ----
+static void guest_run_original(Cpu *cpu, uint32_t addr) {
+    Cpu *prev = t_guest_cpu;
+    t_guest_cpu = cpu;
+    fnhook_call_original(cpu, addr);
+    t_guest_cpu = prev;
+}
+int rm_host_guest_call_original(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
+    (void)mod;
+    if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("call_point: %08x is not a recompiled function entry", addr); return -1; }
+    Cpu *cur = guest_current();
+    if (!cur) { set_error("call_point: only callable from a hook/event on the game thread"); return -1; }
+    Cpu tmp = *cur;
+    if (guest_prepare_call(cur, &tmp, args, nargs) != 0) return -1;
+    tmp.pc = addr;
+    guest_run_original(&tmp, addr);
+    if (out) *out = tmp.r[0];
+    return 0;
+}
+int rm_host_call_point(RmMod *mod, const char *name, const uint32_t *args, int nargs, int original, uint32_t *out) {
+    if (!name || !*name) { set_error("call_point: named point required"); return -1; }
+    uint32_t addr = rm_host_point_addr(name);
+    if (!addr) { set_error("call_point: unknown named point '%s'", name); return -1; }
+    return original ? rm_host_guest_call_original(mod, addr, args, nargs, out)
+                    : rm_host_guest_call(mod, addr, args, nargs, out);
+}
 // P5: hard-float guest calls (AAPCS VFP): integer args r0-r3 (+stack, same as guest_call), then float args in
 // s0-s15 (floats array) OR double args in d0-d7 (doubles array); returns (r0, s0/f0, d0). Mixed float+double args in
 // one call are rejected (s/d share the register bank; separate calls or a typed wrapper would be needed).
@@ -3652,6 +3688,678 @@ static RmHostApi g_native_api;
 
 static RmMod *native_api_mod(const RmHostApi *api) { return api && api->ctx ? (RmMod *)api->ctx : NULL; }
 
+// ---- Native render/shader interface (rm_native_render_v1; runtime/mod_native_render.h) --------------------------
+// GLSL transforms (renderer calls rm_render_transform_glsl from runtime/nvn/vulkan/exec.c) and NVN HLE route wrappers
+// (dispatch.c hle_route_replace/restore). Handles/ownership are per mod; rollback/shutdown restores hooks and drops
+// transforms in remove_mod_bits() -> rm_render_drop_owner().
+typedef struct {
+    RmMod *owner;
+    void *user;
+    RmShaderTransformFn fn;
+    int handle;
+    int active;
+} RmRenderTransform;
+typedef struct {
+    RmMod *owner;
+    char name[128];
+    HostFn wrapper, original;
+    int active;
+} RmRenderRoute;
+// Script shader actions (Lua/WASM): override the whole translated GLSL for a stage+code (or any code when code==0), or
+// replace a byte substring (first / all). Applied in registration order before native rm_native_render_v1 callbacks.
+#define RM_SHADER_MAX_SCRIPTS 16
+#define RM_SHADER_PATCH_MAX (64u * 1024u)
+typedef struct {
+    RmMod *owner;
+    int active, handle;
+    uint32_t stage, code;  // code 0 = every shader of the stage
+    int mode;              // 0 = override, 1 = patch
+    int all;               // patch: replace every occurrence
+    char *src;             // override source (NUL-terminated, src_len bytes)
+    size_t src_len;
+    char *old_text, *new_text;  // patch
+    size_t old_len, new_len;
+} RmShaderScript;
+static pthread_mutex_t g_render_mu = PTHREAD_MUTEX_INITIALIZER;
+static RmRenderTransform g_render_transforms[RM_RENDER_MAX_TRANSFORMS];
+static RmRenderRoute g_render_routes[RM_RENDER_MAX_ROUTES];
+static RmShaderScript g_shader_scripts[RM_SHADER_MAX_SCRIPTS];
+static int g_render_next_handle = 1;
+static int g_shader_next_handle = 1;
+static RmRenderNvnArgsFn g_render_nvn_args_fn;
+static RmRenderRouteHookFn g_render_route_hook_fn;
+static RmRenderRouteRestoreFn g_render_route_restore_fn;
+static RmRenderRouteLookupFn g_render_route_lookup_fn;
+static RmRenderRouteRegisterFn g_render_route_register_fn;
+
+void rm_render_bind_nvn_args(RmRenderNvnArgsFn fn) { __atomic_store_n(&g_render_nvn_args_fn, fn, __ATOMIC_RELEASE); }
+void rm_render_bind_hooks(RmRenderRouteHookFn hook, RmRenderRouteRestoreFn restore, RmRenderRouteLookupFn lookup,
+                          RmRenderRouteRegisterFn reg) {
+    __atomic_store_n(&g_render_route_hook_fn, hook, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_render_route_restore_fn, restore, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_render_route_lookup_fn, lookup, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_render_route_register_fn, reg, __ATOMIC_RELEASE);
+}
+
+static void shader_script_free(RmShaderScript *s) {
+    free(s->src); free(s->old_text); free(s->new_text);
+    memset(s, 0, sizeof *s);
+}
+
+int rm_render_transform_glsl(uint32_t stage, uint32_t code_addr, uint64_t code_hash, const char *source, uint32_t len,
+                             char **out, uint32_t *out_len) {
+    if (!source || !out || !out_len) return -1;
+    RmRenderTransform snap[RM_RENDER_MAX_TRANSFORMS];
+    RmShaderScript scripts[RM_SHADER_MAX_SCRIPTS];
+    int ns = 0, nn = 0;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++)
+        if (g_shader_scripts[i].active) scripts[ns++] = g_shader_scripts[i];
+    for (int i = 0; i < RM_RENDER_MAX_TRANSFORMS; i++)
+        if (g_render_transforms[i].active) snap[nn++] = g_render_transforms[i];
+    pthread_mutex_unlock(&g_render_mu);
+    if (!ns && !nn) return 0;
+    uint32_t cap = RM_SHADER_TRANSFORM_CAP;
+    if ((uint64_t)len + 1 > cap) return -1;
+    char *a = malloc(cap), *b = malloc(cap);
+    if (!a || !b) { free(a); free(b); return -1; }
+    memcpy(a, source, len);
+    a[len] = 0;
+    char *cur = a, *next = b;
+    uint32_t cur_len = len;
+    int changed = 0;
+    // 1) Script actions (registration order): whole-source overrides and substring patches.
+    for (int i = 0; i < ns; i++) {
+        RmShaderScript *s = &scripts[i];
+        if (s->stage != stage) continue;
+        if (s->code && s->code != code_addr) continue;
+        if (s->mode == 0) {  // override
+            if (s->src_len + 1 > cap) {
+                LOG("[shader] script override #%d (mod %s): stage %u code %08x too large (%zu bytes)\n", s->handle,
+                    s->owner ? s->owner->id : "?", stage, code_addr, s->src_len);
+                continue;
+            }
+            memcpy(next, s->src, s->src_len);
+            next[s->src_len] = 0;
+            char *swap = cur; cur = next; next = swap;
+            cur_len = (uint32_t)s->src_len;
+            changed = 1;
+            LOG("[shader] mod script override: stage %u code %08x -> %u bytes\n", stage, code_addr, cur_len);
+        } else {  // patch(es)
+            uint32_t o = 0;
+            int count = 0;
+            int truncated = 0;
+            for (uint32_t p = 0; p < cur_len;) {
+                if (!truncated && p + s->old_len <= cur_len && !memcmp(cur + p, s->old_text, s->old_len)) {
+                    if ((uint64_t)o + s->new_len + 1 > cap) { truncated = 1; }
+                    else {
+                        if (s->new_len) memcpy(next + o, s->new_text, s->new_len);
+                        o += (uint32_t)s->new_len;
+                        p += (uint32_t)s->old_len;
+                        count++;
+                        if (!s->all) {
+                            uint32_t rest = cur_len - p;
+                            if ((uint64_t)o + rest >= cap) { truncated = 1; break; }
+                            memcpy(next + o, cur + p, rest);
+                            o += rest;
+                            p = cur_len;
+                            break;
+                        }
+                        continue;
+                    }
+                }
+                if ((uint64_t)o + 1 >= cap) { truncated = 1; break; }
+                next[o++] = cur[p++];
+            }
+            if (truncated) {
+                LOG("[shader] script patch #%d (mod %s): stage %u code %08x exceeds %u bytes, ignored\n", s->handle,
+                    s->owner ? s->owner->id : "?", stage, code_addr, cap);
+                continue;
+            }
+            if (!count) continue;
+            next[o] = 0;
+            char *swap = cur; cur = next; next = swap;
+            cur_len = o;
+            changed = 1;
+            LOG("[shader] mod script patch: stage %u code %08x (%d occurrence%s, %u bytes)\n", stage, code_addr, count,
+                count == 1 ? "" : "s", cur_len);
+        }
+    }
+    // 2) Native callbacks (rm_native_render_v1 shader_transform_add), in registration order.
+    for (int i = 0; i < nn; i++) {
+        memcpy(next, cur, (size_t)cur_len + 1);
+        uint32_t r = snap[i].fn(snap[i].user, stage, code_addr, code_hash, next, cur_len, cap);
+        if (r == 0) continue;
+        if (r >= cap) {
+            LOG("[render] shader transform #%d (mod %s) failed: stage %u code %08x returned %u (cap %u), kept previous source\n",
+                snap[i].handle, snap[i].owner ? snap[i].owner->id : "?", stage, code_addr, r, cap);
+            continue;
+        }
+        next[r] = 0;
+        char *swap = cur; cur = next; next = swap;
+        cur_len = r;
+        changed = 1;
+    }
+    if (!changed) { free(a); free(b); return 0; }
+    if (nn) LOG("[shader] mod GLSL transform: stage %u code %08x hash %016llx -> %u bytes\n", stage, code_addr,
+                (unsigned long long)code_hash, cur_len);
+    char *other = (cur == a) ? b : a;
+    free(other);
+    *out = cur;
+    *out_len = cur_len;
+    return 1;
+}
+
+static int shader_script_add(const RmHostApi *api, int stage, uint32_t code, int mode, const void *src, int src_len,
+                             const void *old_text, int old_len, const void *new_text, int new_len, int all) {
+    RmMod *m = native_api_mod(api);
+    if (!m) { set_error("shader: script override/patch needs a mod"); return -1; }
+    if (stage != RM_SHADER_VERTEX && stage != RM_SHADER_FRAGMENT && stage != RM_SHADER_COMPUTE) {
+        set_error("shader: stage must be 0 (vertex), 1 (fragment) or 5 (compute)");
+        return -1;
+    }
+    if (mode == 0) {
+        if (!src || src_len < 1 || src_len >= RM_SHADER_TRANSFORM_CAP) { set_error("shader_override: source 1..%u bytes required", RM_SHADER_TRANSFORM_CAP - 1); return -1; }
+    } else {
+        if (!old_text || old_len < 1 || old_len > (int)RM_SHADER_PATCH_MAX) { set_error("shader_patch: old text 1..%u bytes required", RM_SHADER_PATCH_MAX); return -1; }
+        if (new_len < 0 || new_len > (int)RM_SHADER_PATCH_MAX) { set_error("shader_patch: new text 0..%u bytes", RM_SHADER_PATCH_MAX); return -1; }
+    }
+    char *csrc = NULL, *cold = NULL, *cnew = NULL;
+    if (mode == 0) { csrc = malloc((size_t)src_len + 1); if (!csrc) goto oom; memcpy(csrc, src, (size_t)src_len); csrc[src_len] = 0; }
+    else {
+        cold = malloc((size_t)old_len + 1); cnew = malloc((size_t)new_len + 1);
+        if (!cold || !cnew) goto oom;
+        memcpy(cold, old_text, (size_t)old_len); cold[old_len] = 0;
+        if (new_len) memcpy(cnew, new_text, (size_t)new_len);
+        cnew[new_len] = 0;
+    }
+    int handle = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++) {
+        if (g_shader_scripts[i].active) continue;
+        RmShaderScript *s = &g_shader_scripts[i];
+        handle = g_shader_next_handle++;
+        if (g_shader_next_handle <= 0) g_shader_next_handle = 1;
+        memset(s, 0, sizeof *s);
+        s->owner = m; s->active = 1; s->handle = handle; s->stage = (uint32_t)stage; s->code = code;
+        s->mode = mode; s->all = all ? 1 : 0;
+        s->src = csrc; s->src_len = (size_t)src_len;
+        s->old_text = cold; s->old_len = (size_t)old_len;
+        s->new_text = cnew; s->new_len = (size_t)new_len;
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (handle < 0) { free(csrc); free(cold); free(cnew); set_error("shader: too many script shader actions (max %d)", RM_SHADER_MAX_SCRIPTS); return -1; }
+    return handle;
+oom:
+    free(csrc); free(cold); free(cnew);
+    set_error("shader: out of memory");
+    return -1;
+}
+
+int rm_host_shader_override(RmMod *mod, int stage, uint32_t code_addr, const void *source, int source_len) {
+    (void)mod;
+    // Calls through the same registry as the Lua/WASM wrappers need an api context for ownership; expose a direct path:
+    // (mod passed explicitly instead of api; shader_script_add_owner below is the common implementation).
+    RmMod *m = mod;
+    if (!m) { set_error("shader_override: mod required"); return -1; }
+    if (stage != RM_SHADER_VERTEX && stage != RM_SHADER_FRAGMENT && stage != RM_SHADER_COMPUTE) { set_error("shader: invalid stage"); return -1; }
+    if (!source || source_len < 1 || source_len >= (int)RM_SHADER_TRANSFORM_CAP) { set_error("shader_override: source 1..%u bytes required", RM_SHADER_TRANSFORM_CAP - 1); return -1; }
+    char *csrc = malloc((size_t)source_len + 1);
+    if (!csrc) { set_error("shader_override: out of memory"); return -1; }
+    memcpy(csrc, source, (size_t)source_len); csrc[source_len] = 0;
+    int handle = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++) {
+        if (g_shader_scripts[i].active) continue;
+        handle = g_shader_next_handle++;
+        if (g_shader_next_handle <= 0) g_shader_next_handle = 1;
+        memset(&g_shader_scripts[i], 0, sizeof g_shader_scripts[i]);
+        RmShaderScript *s = &g_shader_scripts[i];
+        s->owner = m; s->active = 1; s->handle = handle; s->stage = (uint32_t)stage; s->code = code_addr; s->mode = 0;
+        s->src = csrc; s->src_len = (size_t)source_len;
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (handle < 0) { free(csrc); set_error("shader: too many script shader actions (max %d)", RM_SHADER_MAX_SCRIPTS); return -1; }
+    return handle;
+}
+
+int rm_host_shader_patch(RmMod *mod, int stage, uint32_t code_addr, const void *old_text, int old_len,
+                         const void *new_text, int new_len, int all) {
+    RmMod *m = mod;
+    if (!m) { set_error("shader_patch: mod required"); return -1; }
+    if (stage != RM_SHADER_VERTEX && stage != RM_SHADER_FRAGMENT && stage != RM_SHADER_COMPUTE) { set_error("shader: invalid stage"); return -1; }
+    if (!old_text || old_len < 1 || old_len > (int)RM_SHADER_PATCH_MAX) { set_error("shader_patch: old text 1..%u bytes required", RM_SHADER_PATCH_MAX); return -1; }
+    if (!new_text || new_len < 0 || new_len > (int)RM_SHADER_PATCH_MAX) { set_error("shader_patch: new text 0..%u bytes", RM_SHADER_PATCH_MAX); return -1; }
+    char *cold = malloc((size_t)old_len + 1), *cnew = malloc((size_t)new_len + 1);
+    if (!cold || !cnew) { free(cold); free(cnew); set_error("shader_patch: out of memory"); return -1; }
+    memcpy(cold, old_text, (size_t)old_len); cold[old_len] = 0;
+    memcpy(cnew, new_text, (size_t)new_len); cnew[new_len] = 0;
+    int handle = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++) {
+        if (g_shader_scripts[i].active) continue;
+        handle = g_shader_next_handle++;
+        if (g_shader_next_handle <= 0) g_shader_next_handle = 1;
+        memset(&g_shader_scripts[i], 0, sizeof g_shader_scripts[i]);
+        RmShaderScript *s = &g_shader_scripts[i];
+        s->owner = m; s->active = 1; s->handle = handle; s->stage = (uint32_t)stage; s->code = code_addr; s->mode = 1;
+        s->all = all ? 1 : 0;
+        s->old_text = cold; s->old_len = (size_t)old_len;
+        s->new_text = cnew; s->new_len = (size_t)new_len;
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (handle < 0) { free(cold); free(cnew); set_error("shader: too many script shader actions (max %d)", RM_SHADER_MAX_SCRIPTS); return -1; }
+    return handle;
+}
+
+int rm_host_shader_clear(RmMod *mod, int handle) {
+    RmMod *m = mod;
+    if (!m || handle <= 0) return -1;
+    int r = -1;
+    RmShaderScript removed;
+    memset(&removed, 0, sizeof removed);
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++) {
+        RmShaderScript *s = &g_shader_scripts[i];
+        if (!s->active || s->handle != handle) continue;
+        if (s->owner != m) { set_error("shader_clear: action %d belongs to another mod", handle); break; }
+        removed = *s;
+        memset(s, 0, sizeof *s);
+        r = 0;
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (r == 0) shader_script_free(&removed);
+    else if (!strstr(rm_host_last_error(), "belongs")) set_error("shader_clear: unknown shader action %d", handle);
+    return r;
+}
+
+void rm_shader_script_drop_owner(RmMod *m) {
+    if (!m) return;
+    RmShaderScript removed[RM_SHADER_MAX_SCRIPTS];
+    int nr = 0;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++) {
+        if (g_shader_scripts[i].active && g_shader_scripts[i].owner == m) {
+            removed[nr++] = g_shader_scripts[i];
+            memset(&g_shader_scripts[i], 0, sizeof g_shader_scripts[i]);
+        }
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    for (int i = 0; i < nr; i++) shader_script_free(&removed[i]);
+}
+
+static int render_transform_add(const RmHostApi *api, void *user, RmShaderTransformFn fn) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !fn) { set_error("render: shader transform needs a native mod and callback"); return -1; }
+    int handle = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_RENDER_MAX_TRANSFORMS; i++) {
+        if (g_render_transforms[i].active) continue;
+        handle = g_render_next_handle++;
+        if (g_render_next_handle <= 0) g_render_next_handle = 1;
+        g_render_transforms[i] = (RmRenderTransform){m, user, fn, handle, 1};
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (handle < 0) set_error("render: too many shader transforms (max %d)", RM_RENDER_MAX_TRANSFORMS);
+    return handle;
+}
+
+static int render_transform_remove(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    if (!m || handle <= 0) return -1;
+    int r = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_RENDER_MAX_TRANSFORMS; i++) {
+        if (g_render_transforms[i].active && g_render_transforms[i].handle == handle) {
+            if (g_render_transforms[i].owner != m) { set_error("render: shader transform %d belongs to another mod", handle); break; }
+            g_render_transforms[i].active = 0;
+            r = 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (r < 0 && !strstr(rm_host_last_error(), "belongs")) set_error("render: unknown shader transform %d", handle);
+    return r;
+}
+
+static int render_route_hook(const RmHostApi *api, const char *route, RmNvnWrapperFn wrapper, RmNvnWrapperFn *original) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !route || !wrapper || !original) { set_error("render: route_hook needs a native mod, route, wrapper and original"); return -1; }
+    if (strncmp(route, "nvn", 3) || strlen(route) >= sizeof g_render_routes[0].name) {
+        set_error("render: route_hook only wraps existing NVN HLE routes (nvn...)");
+        return -1;
+    }
+    pthread_mutex_lock(&g_render_mu);
+    int slot = -1;
+    for (int i = 0; i < RM_RENDER_MAX_ROUTES; i++) {
+        if (g_render_routes[i].active && g_render_routes[i].owner == m && !strcmp(g_render_routes[i].name, route)) {
+            pthread_mutex_unlock(&g_render_mu);
+            set_error("render: route %s is already hooked by this mod", route);
+            return -1;
+        }
+        if (!g_render_routes[i].active && slot < 0) slot = i;
+    }
+    if (slot < 0) {
+        pthread_mutex_unlock(&g_render_mu);
+        set_error("render: too many NVN route hooks (max %d)", RM_RENDER_MAX_ROUTES);
+        return -1;
+    }
+    RmRenderRouteHookFn hook_fn = __atomic_load_n(&g_render_route_hook_fn, __ATOMIC_ACQUIRE);
+    RmRenderRouteLookupFn lookup_fn = __atomic_load_n(&g_render_route_lookup_fn, __ATOMIC_ACQUIRE);
+    RmRenderRouteRegisterFn reg_fn = __atomic_load_n(&g_render_route_register_fn, __ATOMIC_ACQUIRE);
+    RmRenderFn prev = NULL;
+    int hooked = hook_fn ? hook_fn(route, wrapper, &prev) : -1;
+    if (hooked != 0 || !prev) {
+        // NVN routes are resolved lazily by the game's nvnDeviceGetProcAddress()/nvnBootstrapLoader(), after mods
+        // init. Register the route now with our wrapper; when the game resolves it, hle_register() returns this slot
+        // and the wrapper receives the original host implementation directly. Otherwise reject unknown routes.
+        RmRenderFn impl = lookup_fn ? lookup_fn(route) : NULL;
+        if (!impl || !reg_fn || !reg_fn(route, wrapper)) {
+            pthread_mutex_unlock(&g_render_mu);
+            set_error("render: NVN route %s is not available on this host", route);
+            return -1;
+        }
+        prev = impl;
+    }
+    g_render_routes[slot].owner = m;
+    snprintf(g_render_routes[slot].name, sizeof g_render_routes[slot].name, "%s", route);
+    g_render_routes[slot].wrapper = (HostFn)wrapper;
+    g_render_routes[slot].original = (HostFn)prev;
+    g_render_routes[slot].active = 1;
+    *original = (RmNvnWrapperFn)prev;
+    pthread_mutex_unlock(&g_render_mu);
+    LOG("[render] mod %s hooked NVN route %s\n", m->id, route);
+    return 0;
+}
+
+static int render_route_unhook(const RmHostApi *api, const char *route) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !route) return -1;
+    int r = -1;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_RENDER_MAX_ROUTES; i++) {
+        RmRenderRoute *h = &g_render_routes[i];
+        if (!h->active || h->owner != m || strcmp(h->name, route)) continue;
+        RmRenderRouteRestoreFn restore_fn = __atomic_load_n(&g_render_route_restore_fn, __ATOMIC_ACQUIRE);
+        if (!restore_fn || restore_fn(route, (RmRenderFn)h->wrapper, (RmRenderFn)h->original) != 0) {
+            set_error("render: route %s has another hook above this mod's (unhook in reverse order)", route);
+        } else {
+            h->active = 0;
+            r = 0;
+        }
+        break;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    if (r < 0 && !rm_host_last_error()[0]) set_error("render: route %s is not hooked by this mod", route);
+    return r;
+}
+
+void rm_render_drop_owner(RmMod *m) {
+    if (!m) return;
+    pthread_mutex_lock(&g_render_mu);
+    for (int i = 0; i < RM_RENDER_MAX_TRANSFORMS; i++)
+        if (g_render_transforms[i].active && g_render_transforms[i].owner == m) g_render_transforms[i].active = 0;
+    RmShaderScript drop[RM_SHADER_MAX_SCRIPTS];
+    int ndrop = 0;
+    for (int i = 0; i < RM_SHADER_MAX_SCRIPTS; i++)
+        if (g_shader_scripts[i].active && g_shader_scripts[i].owner == m) { drop[ndrop++] = g_shader_scripts[i]; memset(&g_shader_scripts[i], 0, sizeof g_shader_scripts[i]); }
+    for (int i = RM_RENDER_MAX_ROUTES - 1; i >= 0; i--) {
+        RmRenderRoute *h = &g_render_routes[i];
+        if (!h->active || h->owner != m) continue;
+        RmRenderRouteRestoreFn restore_fn = __atomic_load_n(&g_render_route_restore_fn, __ATOMIC_ACQUIRE);
+        if (!restore_fn || restore_fn(h->name, (RmRenderFn)h->wrapper, (RmRenderFn)h->original) != 0)
+            LOG("[render] mod %s: could not restore NVN route %s (another hook is above it)\n", m->id, h->name);
+        h->active = 0;
+    }
+    pthread_mutex_unlock(&g_render_mu);
+    for (int i = 0; i < ndrop; i++) shader_script_free(&drop[i]);
+}
+
+static int render_nvn_args(void *cpu, const char *sig, uint64_t *x, float *f) {
+    RmRenderNvnArgsFn fn = __atomic_load_n(&g_render_nvn_args_fn, __ATOMIC_ACQUIRE);
+    if (!fn || !cpu || !sig || !x || !f) return -1;
+    struct { uint64_t x[16]; float f[8]; } a;
+    memset(&a, 0, sizeof a);
+    fn(cpu, sig, &a);
+    memcpy(x, a.x, sizeof a.x);
+    memcpy(f, a.f, sizeof a.f);
+    return 0;
+}
+static uint32_t render_arg_u32(void *cpu, unsigned index) {
+    return cpu && index < 16 ? ((Cpu *)cpu)->r[index] : 0;
+}
+static float render_arg_f32(void *cpu, unsigned index) {
+    return cpu && index < 64 ? ((Cpu *)cpu)->v.f[index] : 0.0f;
+}
+static void render_ret_u32(void *cpu, uint32_t value) { if (cpu) ((Cpu *)cpu)->r[0] = value; }
+static void render_ret_u64(void *cpu, uint64_t value) {
+    if (!cpu) return;
+    ((Cpu *)cpu)->r[0] = (uint32_t)value;
+    ((Cpu *)cpu)->r[1] = (uint32_t)(value >> 32);
+}
+static void render_ret_f32(void *cpu, float value) { if (cpu) ((Cpu *)cpu)->v.f[0] = value; }
+
+static const RmNativeRenderV1 g_render_api = {
+    sizeof g_render_api,
+    RM_RENDER_API_VERSION,
+    render_transform_add,
+    render_transform_remove,
+    render_route_hook,
+    render_route_unhook,
+    render_nvn_args,
+    render_arg_u32,
+    render_arg_f32,
+    render_ret_u32,
+    render_ret_u64,
+    render_ret_f32,
+};
+RM_NATIVE_EXPORT const RmNativeRenderV1 *rm_native_render_v1(void) { return &g_render_api; }
+
+// ---- Native LDN/virtual-network UDP interface (rm_native_net_ldn_v1; mod_native_net.h) -------------------------
+static int nldn_open(const RmHostApi *api, int port, int *out_port) {
+    RmMod *m = native_api_mod(api);
+    if (!m) return -1;
+    int h = rm_host_net_ldn_open(m, port, out_port);
+    return h > 0 ? h : -1;
+}
+static int nldn_send(const RmHostApi *api, int handle, const void *data, int len) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_net_ldn_send(m, handle, data, len) : -1;
+}
+static int nldn_sendto(const RmHostApi *api, int handle, const char *ip, int port, const void *data, int len) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_net_ldn_sendto(m, handle, ip, port, data, len) : -1;
+}
+static int nldn_recv(const RmHostApi *api, int handle, void *buf, int max, char *from_ip, int ipsz, int *from_port) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_net_ldn_recv(m, handle, buf, max, from_ip, ipsz, from_port) : -2;
+}
+static int nldn_close(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_net_ldn_close(m, handle) : -1;
+}
+static const RmNativeNetLdnV1 g_net_ldn_api = {sizeof g_net_ldn_api, RM_NET_LDN_API_VERSION,
+                                               nldn_open, nldn_send, nldn_sendto, nldn_recv, nldn_close};
+RM_NATIVE_EXPORT const RmNativeNetLdnV1 *rm_native_net_ldn_v1(void) { return &g_net_ldn_api; }
+
+// ---- Native proxy model/resource interface (rm_native_proxy_v1; mod_native_proxy.h) ---------------------------
+static int nproxy_create(const RmHostApi *api, const char *name, uint32_t type, const RmProxyDepV1 *deps, int ndeps) {
+    RmMod *m = native_api_mod(api);
+    if (!m || ndeps < 0 || ndeps > RM_PROXY_MAX_DEPS || (ndeps && !deps)) return -1;
+    RmProxyDepSpec spec[RM_PROXY_MAX_DEPS];
+    for (int i = 0; i < ndeps; i++) {
+        spec[i].type = deps[i].type;
+        spec[i].name = deps[i].name;
+    }
+    int h = rm_host_proxy_create(m, name, type, spec, ndeps);
+    return h > 0 ? h : -1;
+}
+static int nproxy_ready(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_proxy_ready(m, handle) : -1;
+}
+static uint32_t nproxy_model(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_proxy_model(m, handle) : 0;
+}
+static int nproxy_draw(const RmHostApi *api, int handle, uint32_t ctx, const uint32_t *masks) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_proxy_draw(m, handle, ctx, masks) : -1;
+}
+static int nproxy_destroy(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_proxy_destroy(m, handle) : -1;
+}
+static const RmNativeProxyV1 g_proxy_api = {sizeof g_proxy_api, RM_PROXY_API_VERSION, nproxy_create, nproxy_ready,
+                                            nproxy_model, nproxy_draw, nproxy_destroy};
+RM_NATIVE_EXPORT const RmNativeProxyV1 *rm_native_proxy_v1(void) { return &g_proxy_api; }
+
+// ---- Virtual on-screen buttons + raw touch stream (touch_buttons.c/touch_track.c; Lua/WASM + native exports) --------
+static int tb_copy_spec(RmTouchButtonSpec *s, const char *label, const char *buttons, float x, float y, float size,
+                        float opacity, int visible, int hit) {
+    memset(s, 0, sizeof *s);
+    s->x = x, s->y = y, s->size = size, s->opacity = opacity, s->visible = visible ? 1 : 0, s->hit = hit ? 1 : 0;
+    if (!label || !*label) label = "Button";
+    if (strlen(label) >= sizeof s->label || strlen(buttons ? buttons : "") >= sizeof s->buttons) {
+        set_error("touch_button: label/buttons too long (max 63 bytes)");
+        return -1;
+    }
+    snprintf(s->label, sizeof s->label, "%s", label);
+    snprintf(s->buttons, sizeof s->buttons, "%s", buttons ? buttons : "");
+    return 0;
+}
+int rm_host_touch_button_add(RmMod *mod, const char *label, const char *buttons, float x, float y, float size, float opacity,
+                             int visible, int hit) {
+    RmTouchButtonSpec s;
+    if (!mod) { set_error("touch_button_add: no mod"); return -1; }
+    if (tb_copy_spec(&s, label, buttons, x, y, size, opacity, visible, hit) != 0) return -1;
+    int h = touch_buttons_add(mod, &s);
+    if (h <= 0) { set_error("touch_button_add: invalid button (label 1..63, buttons A/B/X/Y/L/R/ZL/ZR/Plus/Minus/Up/Down/Left/Right/L3/R3, x/y 0..1, size 0.02..0.90, opacity 0..1) or too many buttons"); return -1; }
+    return h;
+}
+int rm_host_touch_button_set(RmMod *mod, int handle, int have_label, const char *label, int have_buttons, const char *buttons,
+                             int have_x, float x, int have_y, float y, int have_size, float size,
+                             int have_opacity, float opacity, int have_visible, int visible, int have_hit, int hit) {
+    if (!mod) { set_error("touch_button_set: no mod"); return -1; }
+    RmTouchButtonView v;
+    if (touch_buttons_get(mod, handle, &v) != 0) { set_error("touch_button_set: unknown button handle %d", handle); return -1; }
+    RmTouchButtonSpec s;
+    if (tb_copy_spec(&s, have_label ? label : v.label, have_buttons ? buttons : v.buttons,
+                     have_x ? x : v.x, have_y ? y : v.y, have_size ? size : v.size, have_opacity ? opacity : v.opacity,
+                     have_visible ? visible : v.visible, have_hit ? hit : v.hit) != 0) return -1;
+    if (touch_buttons_set(mod, handle, &s) != 0) { set_error("touch_button_set: invalid values or unknown handle %d", handle); return -1; }
+    return 0;
+}
+int rm_host_touch_button_remove(RmMod *mod, int handle) {
+    if (!mod || touch_buttons_remove(mod, handle) != 0) { set_error("touch_button_remove: unknown button handle %d", handle); return -1; }
+    return 0;
+}
+int rm_host_touch_button_state(RmMod *mod, int handle, RmTouchButtonView *out) {
+    if (!mod || touch_buttons_state(mod, handle, out) != 0) { set_error("touch_button_state: unknown button handle %d", handle); return -1; }
+    return 0;
+}
+static uint32_t tb_flags_from_view(const RmTouchButtonView *v) {
+    uint32_t f = 0;
+    if (v->down) f |= RM_TOUCH_BUTTON_DOWN;
+    if (v->pressed) f |= RM_TOUCH_BUTTON_PRESSED;
+    if (v->released) f |= RM_TOUCH_BUTTON_RELEASED;
+    if (v->canceled) f |= RM_TOUCH_BUTTON_CANCELED;
+    if (v->visible) f |= RM_TOUCH_BUTTON_VISIBLE;
+    if (v->hit) f |= RM_TOUCH_BUTTON_HIT;
+    if (v->inside) f |= RM_TOUCH_BUTTON_INSIDE;
+    return f;
+}
+static int ntb_add(const RmHostApi *api, const RmTouchButtonSpecV2 *spec, int *out_handle) {
+    RmMod *m = native_api_mod(api);
+    if (out_handle) *out_handle = -1;
+    if (!m) { set_error("touch_button_add: no mod"); return -1; }
+    if (!spec) { set_error("touch_button_add: null spec"); return -1; }
+    if (spec->size < sizeof *spec || spec->version != 2) {
+        set_error("touch_button_add: bad spec size %u (host %u) version %u", spec->size, (unsigned)sizeof *spec, spec->version);
+        return -1;
+    }
+    if (spec->id && strlen(spec->id) > 63) { set_error("touch_button_add: id too long"); return -1; }
+    int h = rm_host_touch_button_add(m, spec->label, spec->buttons, spec->x, spec->y, spec->size_frac, spec->opacity,
+                                     (spec->flags & 1u) != 0, (spec->flags & 2u) != 0);
+    if (h <= 0) return -1;
+    if (out_handle) *out_handle = h;
+    return 0;
+}
+static int ntb_set(const RmHostApi *api, int handle, const RmTouchButtonSpecV2 *spec) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !spec || spec->size < sizeof *spec || spec->version != 2) return -1;
+    return rm_host_touch_button_set(m, handle, 1, spec->label, 1, spec->buttons, 1, spec->x, 1, spec->y, 1, spec->size_frac,
+                                    1, spec->opacity, 1, (spec->flags & 1u) != 0, 1, (spec->flags & 2u) != 0);
+}
+static int ntb_remove(const RmHostApi *api, int handle) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_touch_button_remove(m, handle) : -1;
+}
+static int ntb_state(const RmHostApi *api, int handle, RmTouchButtonStateV2 *out) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !out) return -1;
+    RmTouchButtonView v;
+    if (rm_host_touch_button_state(m, handle, &v) != 0) return -1;
+    out->size = sizeof *out;
+    out->flags = tb_flags_from_view(&v);
+    out->pointers = (uint32_t)v.pointers;
+    out->reserved = 0;
+    out->x = v.cur_x, out->y = v.cur_y, out->start_x = v.start_x, out->start_y = v.start_y, out->dx = v.dx, out->dy = v.dy;
+    return 0;
+}
+static const RmNativeTouchButtonV2 g_touch_button_api = {sizeof g_touch_button_api, RM_TOUCH_BUTTON_API_VERSION, ntb_add,
+                                                         ntb_set, ntb_remove, ntb_state};
+RM_NATIVE_EXPORT const RmNativeTouchButtonV2 *rm_native_touch_button_v2(void) { return &g_touch_button_api; }
+static int nts_points(const RmHostApi *api, RmTouchPointV1 *out, int max) {
+    (void)api;
+    if (max < 0 || max > (int)TOUCH_TRACK_MAX) return -1;
+    RmTouchPoint pts[TOUCH_TRACK_MAX];
+    int n = touch_track_points(max ? pts : NULL, max);
+    if (out && max) {
+        for (int i = 0; i < n; i++) {
+            out[i].id = pts[i].id, out[i].source = pts[i].source;
+            out[i].x = pts[i].x, out[i].y = pts[i].y, out[i].start_x = pts[i].start_x, out[i].start_y = pts[i].start_y;
+            out[i].dx = pts[i].dx, out[i].dy = pts[i].dy;
+        }
+    }
+    return n;
+}
+static int nts_events(const RmHostApi *api, RmTouchEventV1 *out, int max) {
+    (void)api;
+    if (max < 0 || max > (int)TOUCH_TRACK_EVENT_MAX) return -1;
+    RmTouchEvent ev[TOUCH_TRACK_EVENT_MAX];
+    int n = touch_track_events(max ? ev : NULL, max);
+    if (out && max) {
+        for (int i = 0; i < n; i++) {
+            out[i].id = ev[i].id, out[i].source = ev[i].source, out[i].phase = ev[i].phase;
+            out[i].x = ev[i].x, out[i].y = ev[i].y, out[i].start_x = ev[i].start_x, out[i].start_y = ev[i].start_y;
+            out[i].dx = ev[i].dx, out[i].dy = ev[i].dy;
+        }
+    }
+    return n;
+}
+static const RmNativeTouchStreamV1 g_touch_stream_api = {sizeof g_touch_stream_api, RM_TOUCH_STREAM_API_VERSION, nts_points,
+                                                         nts_events};
+RM_NATIVE_EXPORT const RmNativeTouchStreamV1 *rm_native_touch_stream_v1(void) { return &g_touch_stream_api; }
+
+// ---- Native call/replay interface (rm_native_call_v1; mod_native_call.h) ---------------------------------------
+static int ncall_point(const RmHostApi *api, const char *name, const uint32_t *args, int nargs, int original, uint32_t *out) {
+    RmMod *m = native_api_mod(api);
+    return m ? rm_host_call_point(m, name, args, nargs, original, out) : -1;
+}
+static int ncall_addr(const RmHostApi *api, uint32_t addr, const uint32_t *args, int nargs, int original, uint32_t *out) {
+    RmMod *m = native_api_mod(api);
+    if (!m) return -1;
+    return original ? rm_host_guest_call_original(m, addr, args, nargs, out) : rm_host_guest_call(m, addr, args, nargs, out);
+}
+static const RmNativeCallV1 g_call_api = {sizeof g_call_api, RM_CALL_API_VERSION, ncall_point, ncall_addr};
+RM_NATIVE_EXPORT const RmNativeCallV1 *rm_native_call_v1(void) { return &g_call_api; }
+
 // Append-only so an old guest pointer cannot call a different mod after a reload.
 // As with hooks, register on the game thread and unload only after it quiesces.
 typedef struct { RmMod *owner; RmGuestCallback cb; } GuestSlot;
@@ -3959,6 +4667,12 @@ static bool monster_vector(const float *values, int n, float min, float max) {
 
 static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterActionV1 *cmd) {
     const uint32_t kind = cmd->kind, slot = cmd->slot;
+    if (kind == RM_ACTION_TRAP_BONUS)
+        return slot == 0 && cmd->data.part.value > 0 && cmd->data.part.value <= 7200;
+    if (kind == RM_ACTION_HIT_ZONE)
+        return slot < 8 && cmd->data.part.value < 8;
+    if (kind == RM_ACTION_BREAK_HP)
+        return slot < 8 && cmd->data.part.value > 0 && cmd->data.part.value <= INT16_MAX;
     if (kind == RM_ACTION_BONE || (kind == RM_ACTION_HURT_BONE && batch->world.size))
         return slot < 255 && monster_vector(cmd->data.bone.offset, 3, -4096, 4096) &&
                monster_vector(cmd->data.bone.rotation, 3, -64, 64) &&
@@ -3972,7 +4686,7 @@ static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterA
             (!(mask & RM_MATERIAL_COLOR) || (monster_vector(rgba, 3, 0, 8) && rgba[3] >= 0 && rgba[3] <= 1)) &&
             (!(mask & RM_MATERIAL_LIGHT) || monster_vector(cmd->data.material.light, 3, 0, 8));
     }
-    if (kind >= RM_ACTION_FLIGHT) {
+    if (kind >= RM_ACTION_THREAT) {
         const RmMonsterWorldV1 *w = &batch->world;
         if (!w->size) return false;
         switch (kind) {
@@ -5197,6 +5911,7 @@ typedef struct RmManifest {
     uint64_t memory_max, instruction_limit;
     int timeout_ms;
     int jit;  // 2 auto, 1 on, 0 off
+    float startup_aspect;  // [mod] startup_aspect (0: none): the picture shape a mod asks for at launch (config.c)
     RmDep deps[RM_MAX_DEPS];
     int ndeps;
     char after[RM_MAX_ORDER][48];
@@ -5466,6 +6181,23 @@ static const char *native_host_key(void) {
 #undef RM_NATIVE_OS
 }
 
+// A picture shape for [mod] startup_aspect: "Auto" (0), "4:3"/"4/3", or a ratio 0.5..10.
+static int rm_parse_aspect(const char *v, float *out) {
+    float n, d, a;
+    char sep, *end;
+    if (!v || !*v) return 0;
+    if (!strcasecmp(v, "auto")) { *out = 0; return 1; }
+    if (sscanf(v, "%f %c %f", &n, &sep, &d) == 3 && (sep == ':' || sep == '/') && n > 0 && d > 0) {
+        a = n / d;
+    } else {
+        a = strtof(v, &end);
+        if (end == v || *end) return 0;
+    }
+    if (!(a > 0.0f && a <= 10.0f) || a < 0.5f) return 0;
+    *out = a;
+    return 1;
+}
+
 static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t errsz) {
     memset(mf, 0, sizeof *mf);
     mf->api = 1;
@@ -5575,6 +6307,13 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
             else if (!rm_strcasecmp(v, "on") || !strcmp(v, "1")) mf->jit = 1;
             else if (!rm_strcasecmp(v, "auto")) mf->jit = 2;
             else { snprintf(err, errsz, "bad jit '%s' (auto/on/off)", v); free(buf); return -1; }
+        }
+        else if (!strcmp(k, "startup_aspect")) {
+            if (!rm_parse_aspect(v, &mf->startup_aspect)) {
+                snprintf(err, errsz, "bad startup_aspect '%s' (4:3, 16:9 or 0.5..10)", v);
+                free(buf);
+                return -1;
+            }
         }
         // permissions and unknown [mod] keys: accepted/ignored (trust model: no permission gating; forward-compatible metadata)
     }
@@ -5887,6 +6626,10 @@ RM_NATIVE_EXPORT const RmInterfaceHeader *rm_native_query_interface(const RmInte
 static void remove_mod_bits(RmMod *m) {
     remove_mod_insns(m);
     remove_mod_ui(m);
+    rm_render_drop_owner(m);
+    rm_net_ldn_drop_owner(m);
+    rm_proxy_drop_owner(m);
+    touch_buttons_drop_owner(m);
     for (int i = 0; i < H->nhooks; i++) {
         RmHook *hk = H->hooks[i];
         if (hk->active && hk->mod == m) {
@@ -6211,6 +6954,18 @@ void runtime_mods_scan(int auto_enable) {
     for (int i = 0; i < H->nknown; i++) known_manifest(H->known[i], &H->plans[H->nplans]);
 }
 
+// The picture shape the enabled mods ask for at launch ([mod] startup_aspect). Called before the window and the
+// renderer exist; the last enabled mod (load order) with a value wins. config.c applies it before sizing anything.
+float runtime_mods_startup_aspect(void) {
+    runtime_mods_scan(RM_AUTO_ENABLE);
+    float aspect = 0.0f;
+    const char *from = NULL;
+    for (int i = 0; i < H->nplans; i++)
+        if (H->plans[i].startup_aspect > 0.0f) aspect = H->plans[i].startup_aspect, from = H->plans[i].id;
+    if (aspect > 0.0f) LOG("[rm] startup_aspect %.3f requested by mod %s\n", aspect, from ? from : "?");
+    return aspect;
+}
+
 int runtime_mods_romfs_layers(const char **out, int max) {
     runtime_mods_scan(RM_AUTO_ENABLE);
     if (!H->initialized && !H->plans) return 0;
@@ -6334,6 +7089,13 @@ void runtime_mods_init(const char *port_version) {
     }
     LOG("[rm] Runtime Mods: %d loaded, %d failed (Lua %s%s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
         rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");
+}
+
+void runtime_mods_visit_loaded(void (*visit)(const char *, const char *)) {
+    for (int i = 0; i < H->nmods; ++i) {
+        const RmMod *m = H->mods[i];
+        if (m->active && !m->failed && !m->rollback_done) visit(m->id, m->dir);
+    }
 }
 
 void runtime_mods_shutdown(void) {

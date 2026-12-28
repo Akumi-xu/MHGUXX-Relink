@@ -252,6 +252,35 @@ int rc = submit(api, &quad.batch);
 - Older hosts reject the flag. On failure, expand a smaller list yourself, remove the flag,
   and retry with the ordinary batch or depth-fade layout. A failed call consumes no budget.
 
+For view-dependent rim lighting, submit an indexed copy of the visible opaque surface with the
+same clip coordinates. Supply unit normals in view space (+X right, +Y up, +Z forward).
+Encode each normal as a signed octahedral pair in `uv` before submission.
+
+```c
+float s = 1.f / (fabsf(nx) + fabsf(ny) + fabsf(nz));
+float x = nx * s, y = ny * s;
+v->uv[0] = nz >= 0 ? x : copysignf(1.f - fabsf(y), x);
+v->uv[1] = nz >= 0 ? y : copysignf(1.f - fabsf(x), y);
+// Once all vertices are encoded, reuse the indexed layout shown above.
+RmSceneRimV1 rim = {quad, 2.f, 0.75f, {1.f / scale_x, 1.f / scale_y}};
+rim.mesh.batch.size = sizeof rim;
+rim.mesh.batch.flags = RM_SCENE_ADDITIVE_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_RIM_V1;
+int rc = submit(api, &rim.mesh.batch);
+```
+
+- These three flags are required and exclusive. Use unpremultiplied vertex colors. The shader
+  decodes normals before interpolation, normalizes per pixel and adds
+  `rgb * alpha * gain * pow(1 - abs(dot(N,V)), power)`. UV components must be in [-1,1],
+  power in (0,128], gain in (0,64] and both reciprocal projection scales in [0,64].
+  For an orthographic view set both to zero. No atlas is needed.
+- When all batches allow sampled depth and it is available, the shader restricts the surface to
+  a small depth tolerance at the visible geometry. Otherwise it uses the regular attachment
+  depth test. Neither path writes depth or destination alpha. Geometry, pose and projection
+  are caller-owned. Submit only the intended visible parts each frame.
+- Older hosts reject the flag. Callers can shade the same vertices on the CPU and retry with
+  a supported triangle layout, or omit the layer. As with all batches, a rejection may also
+  indicate an exhausted budget or a closed frame.
+
 Additive effects can opt in to an approximate fade at opaque surfaces.
 Start with an ordinary additive batch, with or without a texture or radial
 falloff. The extension uses the existing submission function and v1 version.
@@ -490,3 +519,69 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
   2.0.0-preview.2 在 quest 101 观察 interface/arena；本机无 Windows/外部模组二进制，未复现）；Windows host symbol guard 32 项由
   Windows CI 验证；Android/OHOS native 未验证（可选导出仅桌面 native 层）。文档按仓库合并政策并入
   `RUNTIME-MODS-API.md §9`，不保留单独 `NATIVE-MOD-RESOURCES.md`。
+
+## 独立导出 `rm_native_render_v1`（shader/render 接口，run190，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT const RmNativeRenderV1 *rm_native_render_v1(void);`（getter，需调用；`size`/`abi=1` 校验），定义在
+  `runtime/mod_native_render.h`，实现 `runtime/runtime_mod.c` + `dispatch.c`（`hle_route_replace/restore`）+ `nvn/vulkan/exec.c`（GLSL 变换）。
+  可选导出，不进 `RmHostApi` v17；`test_native_abi` 锁 88B 布局/字段偏移；`tools/check_host_symbols.py` 导出清单 46→**47**。
+- 能力与边界：
+  1. **GLSL shader transform**（`shader_transform_add/remove`）：在 `compile_program`/`build_compute` 编译前改写宿主翻译的
+     VS/FS/CS GLSL；回调按注册顺序链式、1 MiB 缓冲、返回 0 不变/新长度/>cap 失败保原；沿用原 `ShaderInfo` 反射/管线/缓存；
+     必须保持原 uniform/纹理/attribute/varying 接口（不支持增删绑定）；`rmod_init` 中注册（首次编译前，已编译不回改）；
+     回调在编译线程运行，须快、线程安全、不可回调宿主；`MHGU_GLSL_OVERRIDE` 仍可覆盖。
+  2. **NVN route hook**（`route_hook/unhook`）：按 `nvn*` 名称包装现存/延迟解析的 NVN HLE 路由；`rmod_init` 中提前注册由宿主预建
+     slot（游戏 `nvnDeviceGetProcAddress`/`nvnBootstrapLoader` 返回 wrapper，`original` 为宿主原实现）；已解析路由可替换（`original` 为当前外层）；
+     每 mod 每路由 1 个、最多 64 条；`route_unhook` 仅最外层（LIFO）；rollback/shutdown 自动恢复；`RmHostApi`/V2/80B 不变。
+     参数/返回值助手：`nvn_args(cpu,sig,x[16],f[8])`、`arg_u32/arg_f32`、`ret_u32/ret_u64/ret_f32`；`nvn_args` 依赖
+     `runtime/nvn/nvn_args.c`，headless 测试不绑定（返回 -1），真实宿主由 `main.c` 绑定；HLE 路由替换也经 `main.c` 绑定，
+     headless 测试不链接 `dispatch.c`。
+  3. 仅 native；Lua/WASM 不提供 shader/route 回调。验收：`tests/test_native_abi.c`、`tests/test_runtime_mod.c::test_render_api`、
+     `tests/native_p4_mod.c`（导出/错误路径）、实机 run190（VS/FS 变换、BaseVertex wrapper 50 万+转发、正常画面）。
+
+## 独立导出 `rm_native_net_ldn_v1`（LDN/vsock 虚拟网络 UDP，run191，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT const RmNativeNetLdnV1 *rm_native_net_ldn_v1(void);`（getter；`runtime/mod_native_net.h`；48B/字段偏移由 `test_native_abi` 锁定；
+  `abi=1`）；可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 47→**48** 项。
+- 语义：`open(api,port,&bound)->handle 1..16/-1`、`send(api,h,data,len)`（广播到绑定端口）、`sendto(api,h,ip,port,data,len)`、
+  `recv(api,h,buf,max,from_ip,ipsz,&from_port)`（>=0 字节/0 空包/-1 无包/-2 错误，非阻塞）、`close(api,h)`；每 mod ≤16 句柄，rollback/shutdown 自动关闭。
+- 与 `rm.net_ldn_*`（Lua）/`rm_net_ldn_*`（WASM）共用 `runtime_mod_net.c` 实现与 `runtime/net/vsock.c` 的 `vsock_host_*`（经 `RmNetLdnOps` 由 `main.c` 绑定；
+  headless 测试未绑定→open 返回 -1；测试用假 ops 验证 Lua 路径）。仅虚拟 LDN 网络（非宿主 OS socket，那仍是 `rm.net_*`/`api->net_*`）；无认证/加密；离线 send 丢弃但返回长度；
+  广播会回送本机需自过滤；payload ≤65504；双实例/真实联机交付未实测；Windows/Android 实机未测。
+
+## 独立导出 `rm_native_proxy_v1`（代理模型/资源，run192，版本 1；帕利科副本可见验证）
+
+- 形态：`RM_NATIVE_EXPORT const RmNativeProxyV1 *rm_native_proxy_v1(void);`（getter；`runtime/mod_native_proxy.h`；48B/字段偏移由 `test_native_abi` 锁定；`abi=1`）；
+  可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 48→**49** 项。
+- 字段：`create(api,name,type,deps,ndeps)->handle 1..8/-1`、`ready(api,h)`（1 就绪/0 等待/-1 失败；游戏线程）、`model(api,h)->guest 0xfd0 模型地址`、
+  `draw(api,h,ctx,masks)`（0x93b124；游戏线程；ctx 来自 actor.draw/draw_model arg1）、`destroy(api,h)`（0x93992c + 0x887660 释放；best-effort）。
+  资源管理器 `[0x2326a64]` vtable+0x30 `get_resource(mgr,type,name,2)`（+0x50&1 就绪）；每 mod 8 句柄、最多 4 依赖；`remove_mod_bits` 自动清理；
+  仅游戏线程的 `ready/draw/destroy` 走 `rm_host_guest_call`；create 可在 rmod_init。headless 无游戏全局→ready pending；Lua/WASM 共用 `runtime_mod_proxy.c`。
+- 验证/状态：无头 1405 checks（+5）、native/WASM fixture、48B 断言；真实游戏 run192：帕利科代理（14 joints、普通 joint 骨架、+1.5 x、真实 Palico draw_model ctx）**画面可见**（截图两个帕利科，900 次绘制无错误、unmapped=0）；
+  玩家 body 代理（19 joints）绘制调用 900 次成功但截图中未单独辨认。早先不可见为测试 helper 误用（`float_from_u32` 是读地址；非 kind-map 模型用 `plain_skeleton`）。详见 `docs/evidence/p2/run192-proxy.txt`。
+
+## 独立导出 `rm_native_call_v1`（游戏函数/命名点调用与重放，run193，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT const RmNativeCallV1 *rm_native_call_v1(void);`（getter；`runtime/mod_native_call.h`；24B/字段偏移由 `test_native_abi` 锁定；`abi=1`）；
+  可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 49→**52** 项。
+- 字段：`call_point(api,name,args,nargs,original,out)`、`call_addr(api,addr,args,nargs,original,out)`；0 成功并写 `*out`（可空），-1 错误。
+  `original != 0` 绕过该入口所有 hook（`fnhook_call_original` + `t_guest_cpu` 上下文；重放不重入自己的 AROUND/Forge/端口 hook）；`original == 0` 走正常 hook 链。
+  仅游戏线程 hook/`host.frame`（无当前 CPU 报错）；参数 0..8 个 u32；浮点/双精度未支持；地址必须是 recompiled 函数入口。Lua `rm.call_point` / WASM `rm_call_point` 共用
+  `rm_host_guest_call_original` / `rm_host_call_point`（`runtime_mod.c`）。
+- 验证：无头 1409 checks（+4；`call-point-test`：original=true 返回 0xABCD 且 `g_original_calls==1`，original=false 走 `rt_dispatch`，未知点名/9 参数报错；native/WASM fixture 错误路径；24B 断言）；
+  真实游戏 run193（quest 101，`wheel` 选道具 + `act ItemUse`）：`game.item.effect` 捕获 `(actor,b,c,d)`；`call_next` result=0；hook 内与 `host.frame` 延迟 `call_point(..., original=true)` 均 result=0 且 `events_after=1`；
+  `original=false` 调用后 `events_after=3`、`itemfx #3 in_replay=true`；无错误/崩溃，任务内用药正常。证据 `docs/evidence/p2/run193-itemfx-replay.txt`。
+  未验证：真实双玩家 ITEMFX 同步；WASM/native 实机；浮点/>8 参数函数；Windows/Android。
+
+## 独立导出 `rm_native_touch_button_v2`（虚拟按键通用指针轨迹，run201，版本 2）与 `rm_native_touch_stream_v1`（原始触摸流，版本 1）
+
+- 0.28.0-preview 的 `rm_native_touch_button_v1`（40B，仅 down/pressed/visible）随该预览版撤回，不再保留；`0.29.0-preview` 起使用 v2 + 原始流（导出 50→**52** 项）。
+- `rm_native_touch_button_v2`：`RM_NATIVE_EXPORT const RmNativeTouchButtonV2 *rm_native_touch_button_v2(void);`（`runtime/mod_native_touch.h`；40B：`size,abi` + `add/set/remove/state`；`abi=2`）。
+  - `RmTouchButtonSpecV2` 56B：`size,version(2),flags,reserved,x,y,size_frac,opacity,id,label,buttons`；`flags` bit0=visible（宿主绘制默认圆钮）、bit1=hit（可命中/捕获）；`visible=0,hit=1` 为隐身触控区（模组自绘轮盘等），`visible=1,hit=0` 仅展示。
+  - `RmTouchButtonStateV2` 40B：`size,flags,pointers,reserved,x,y,start_x,start_y,dx,dy`；`flags`：bit0 down、bit1 pressed、bit2 released、bit3 canceled、bit4 visible、bit5 hit、bit6 inside；三个沿在 `state` 读取后清零；`dx=(x-start_x)*aspect`、`dy=y-start_y`（高度单位）；`pointers` 为捕获指针数（同一按钮可多指；主指针=最早仍按住者）。
+  - 行为：捕获后指针可移动任意位置，移动由按钮消费、不转给游戏/镜头；松开任意处释放；菜单/输入/聊天/布局编辑/FocusLost → 释放并置 canceled；每模组句柄、卸载/回滚自动清理；`buttons` 仍可选作为 scripted 手柄输入。线程安全。
+- `rm_native_touch_stream_v1`：`RM_NATIVE_EXPORT const RmNativeTouchStreamV1 *rm_native_touch_stream_v1(void);`（`runtime/mod_native_touch_stream.h`；24B：`size,abi` + `points/events`；`abi=1`）。
+  - `RmTouchPointV1` 32B（`id,source,x,y,start_x,start_y,dx,dy`）；`RmTouchEventV1` 36B（`id,source,phase,x,y,start_x,start_y,dx,dy`；phase 0 down/1 move/2 up/3 cancel）；`source` 0=触屏手指、1=桌面左键鼠标；坐标窗口比例，`dx/dy` 高度单位。
+  - `points(api,out,max)` 返回当前指针数（≤10）；`events(api,out,max)` 从 64 条环形队列取最多 max 条并移除（未取走保留）；`max` 越界返回 -1；仅非菜单/输入/聊天/布局编辑时投递，状态切换/FocusLost 清空；Android/OHOS 真实手指 + 桌面左键；与 `rm.input_touch`（旧鼠标模拟触控）独立。
+- 验证：`tests/test_touch_buttons.c` + `test-touch-buttons`（轨迹/沿/多指/隐身/仅展示/鼠标/原始流/64 环/reset）；无头 1474 checks（`test-runtime-mod` + native/WASM fixture + `test_native_abi` 断言 40/56/40/24/32/36B）；真实游戏 run201 轮盘探针（`visible=0,hit=1` 隐身区，鼠标按下→拖到右/上→松开：`dx=0.12 sector=right`、`dy=-0.13 sector=up`、`CLOSE sector=up`；`raw_points=1 raw_events=1`）；`make ci` 1474、leak 1474/0 正常 / 1283/0 skip-WASM、gu、settings-panel；导出 52。
+  未验证：Android/OHOS 真机多指/触屏、WASM/native 实机、与内置触控/菜单手势重叠；`buttons` 不含键盘/鼠标/自定义动作名；按钮坐标按窗口比例，不随 4:3 黑边对齐。

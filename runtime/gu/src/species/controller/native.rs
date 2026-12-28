@@ -1,6 +1,8 @@
 //! Value-only exchange with runtime/mod_native_content.h. Only a validated
 //! request reaches the local simulation owner; the host never sees GU pointers.
 use super::*;
+mod grip;
+pub(super) use grip::Grip;
 
 const CONTROL_SPEED: u32 = 1 << 0;
 const CONTROL_TURN: u32 = 1 << 1;
@@ -13,6 +15,7 @@ const CONTROL_TRAVEL: u32 = 1 << 7;
 const CONTROL_DROP: u32 = 1 << 8;
 const CONTROL_SHAKE: u32 = 1 << 9;
 const CONTROL_GRIP: u32 = 1 << 10;
+const CONTROL_GRIP_TUMBLE: u32 = 1 << 14;
 
 const HUNTER_ACTIVE: u32 = 1 << 0;
 const HUNTER_AIRBORNE: u32 = 1 << 1;
@@ -23,6 +26,8 @@ const STUNNED: u32 = 1 << 5;
 const HUNTER_RESTRAINED: u32 = 1 << 6;
 const SHOCK_TRAP: u32 = 1 << 7;
 const HUNTER_HIT: u32 = 1 << 8;
+const HUNTER_GUIDED: u32 = 1 << 14;
+const HUNTER_STUNNED: u32 = 1 << 15;
 
 // V2 is an opt-in callback. The host still offers the exact 104-byte
 // v1 prefix to existing callbacks. No live guest address is exposed.
@@ -126,6 +131,9 @@ impl Exchange {
                 };
             if unsafe { hunter.is_restrained() } {
                 v.signals |= HUNTER_RESTRAINED;
+                if unsafe { hunter.is_stunned() } {
+                    v.signals |= HUNTER_STUNNED;
+                }
             }
         }
         // The backing status is borrowed from the same live context for this tick.
@@ -284,7 +292,7 @@ impl Controller {
         let mut exchange = Exchange::new(f);
         exchange.observe(ctx, &self.watch_joints);
         if let Some(request) = &self.observations {
-            if let Some(node) = self.node(f.movement as u8)
+            if let Some(node) = self.node(f.movement as u16)
                 && s.clip_last != 0
             {
                 exchange.extra.write(request.snapshot(ctx, s, node));
@@ -304,6 +312,14 @@ impl Controller {
         if confirmed {
             exchange.view.signals |= HUNTER_HIT;
         }
+        if s.grip.guided()
+            && !moved
+            && !reaction
+            && !dead
+            && exchange.view.hunter_action >> 16 == 64
+        {
+            exchange.view.signals |= HUNTER_GUIDED;
+        }
         exchange.view.signals |= s.field.signals();
         let next = if self.actions && (!dead || s.actions.is_some()) {
             self.dispatch_actions(ctx, s, &mut exchange)
@@ -312,7 +328,7 @@ impl Controller {
         };
         if s.actions.as_ref().and_then(|a| a.flight()).is_some()
             || self
-                .node(f.movement as u8)
+                .node(f.movement as u16)
                 .is_some_and(|m| m.flight.is_some())
         {
             exchange.control.flags &= !CONTROL_TRAVEL;
@@ -326,39 +342,11 @@ impl Controller {
         };
         s.field
             .update(self, f.area as u8, if dead { 0 } else { c.flags }, anchor);
-        // Only a real local hit in one of this actor's open windows can
-        // start a grip. Never keep a pointer or force a damage action.
-        if confirmed
-            && s.last_hunter_hp > v.hunter_hp
-            && v.hunter_hp != 0
-            && (f.open_channels | prev.open_channels) != 0
-            && v.hunter_action >> 16 == 64
-        {
-            s.grip = 260.;
-        }
-        s.last_hunter_hp = v.hunter_hp;
-        if s.grip > 0. {
-            s.grip -= f.delta;
-            if moved || reaction || dead || v.hunter_hp == 0 || v.hunter_action >> 16 != 64 {
-                s.grip = 0.;
-            } else if c.flags & CONTROL_GRIP != 0
-                && c.drop_watch < v.joint.len() as u32
-                && v.joint_mask & (1 << c.drop_watch) != 0
-            {
-                let point = v.joint[c.drop_watch as usize];
-                let guided = ctx.guide_prone_hunter(point, f.delta);
-                if self.trace && (entry || s.grip >= 258.) {
-                    info!(
-                        "monster grip={} remaining={} hand={}",
-                        guided, s.grip, c.drop_watch
-                    );
-                }
-            }
-        }
+        s.grip.update(self, ctx, prev, &exchange, confirmed);
         if reaction
             && (entry || riding && end && s.riding_frames < 1800.)
             && c.flags & CONTROL_REACTION != 0
-            && let Ok(key) = u8::try_from(c.reaction_move)
+            && let Ok(key) = u16::try_from(c.reaction_move)
             && let Some(pose) = self.node(key)
             && !pose.terminal
             && (pose.hits.is_empty() || pose.sustain.is_some() || riding)
@@ -380,10 +368,13 @@ impl Controller {
             s.frame.max_hp = c.spawn_hp;
         }
         exchange.apply(ctx, self.detachable_tail);
+        if !dead && let Some(active) = s.actions.as_ref().filter(|a| a.updated) {
+            active.apply_adjustments(ctx, s.trap_entry);
+        }
         if c.flags & CONTROL_RAGE != 0
             && let Some(p) = &self.encounter
         {
-            ctx.set_contact_rates(p.attack, p.defense);
+            p.apply_rates(ctx);
         }
 
         if let Some(active) = &mut s.actions {

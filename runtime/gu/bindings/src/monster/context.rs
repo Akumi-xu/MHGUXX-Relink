@@ -302,6 +302,17 @@ impl<'a> MonsterContext<'a> {
         (part < 8).then(|| self.status.get(Field::at(957 + 12 * usize::from(part))))
     }
 
+    /// Set a positive remaining threshold for an existing independent break counter.
+    /// Do not create a break lane, grant a break, or touch stagger progress.
+    pub fn set_part_break_remaining(&mut self, part: u8, value: i16) {
+        if part < 8 && value > 0 && self.locally_owned() {
+            let hp = Field::<i16>::at(960 + 12 * usize::from(part));
+            if self.status.get(hp) > 0 {
+                self.status.set(hp, value);
+            }
+        }
+    }
+
     /// Part selected by GU for its current group-10 break reaction (9A828).
     pub fn break_reaction_part(&self) -> u8 {
         (self.status.get::<u8>(Field::at(23755)) >> 3) & 7
@@ -869,7 +880,13 @@ impl<'a> MonsterContext<'a> {
     /// knocked down. The caller also requires a recent registered contact.
     /// Each step is bounded, respects level geometry and ends on recovery.
     /// No input locks, action overrides, teleport after release, or peer writes.
-    pub fn guide_prone_hunter(&self, mut point: [f32; 3], delta: f32) -> bool {
+    pub fn guide_prone_hunter(&self, point: [f32; 3], delta: f32) -> bool {
+        self.guide_knocked_down_hunter(point, delta, false)
+    }
+
+    /// A controller can also opt into the 64/25, 64/26 and reverse 64/36 tumbles and their fall.
+    /// Never synthesize a damage action or prolong its recovery.
+    pub fn guide_knocked_down_hunter(&self, mut point: [f32; 3], delta: f32, tumble: bool) -> bool {
         if !self.locally_owned()
             || !(0.0..=8.).contains(&delta)
             || delta == 0.
@@ -887,7 +904,11 @@ impl<'a> MonsterContext<'a> {
             || roster.iter().count() != 1
             || !target.is_quest()
             || !unsafe { target.is_alive() }
-            || !matches!(target.current_action(), (64, 4 | 5 | 119 | 120))
+            || !match target.current_action() {
+                (64, 4 | 5 | 119 | 120) => true,
+                (64, 25 | 26 | 33 | 34 | 36) => tumble,
+                _ => false,
+            }
         {
             return false;
         }

@@ -1,0 +1,302 @@
+[23:10:29.846] MHGUXX-Relink 0.27.0-preview-32-gaad49bdc
+[23:10:29.850] [ui] SDL 3.4.22, the system's (/usr/lib/libSDL3.so.0; built in: 3.4.18); video wayland
+[23:10:29.852] [config] mhguxx-relink.ini: windowed 1280x720, 3D 1280x720 (shape 1.778, FOV x1.00, HUD 1.778 wide), 60 fps, vsync low latency, MSAA 1x, FXAA on, AF 1x, face buttons by position, controller on in the background
+[23:10:29.852] [config] monster HP in Hub quests: x1.00 / 1.00 / 1.00 / 1.00 for 1-4 hunters, 0 quest(s) set apart
+[23:10:29.852] [config] Village quests at the Hub counter: on (their HP x1.50 first)
+[23:10:30.119] [vk] Steam Deck fixes: off (Auto, not a Steam Deck)
+[23:10:30.143] [vk] gpu 0: NVIDIA GeForce RTX 2060 (api 1.4.357)
+[23:10:30.144] [vk] using NVIDIA GeForce RTX 2060, driver 0x9b154080
+[23:10:30.144] [vk] depth24 stencil8: D24_UNORM_S8_UINT
+[23:10:30.274] [vk] polygon offsets on the D32S8 made for D24S8: not needed (D24S8)
+[23:10:30.274] [vk] features: divisor 1, custom border 1, BC 1, ASTC 0, exclusive full screen off 0
+[23:10:30.274] [vk] memory: 15.5 GB RAM, 9.8 GB of it free
+[23:10:30.300] [vk] swapchain 942x1014, 3 images (asked for 3), format 44, mailbox
+[23:10:30.301] [cpu] Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz, 12 threads
+[23:10:30.301] [cpu] kernel 7.3.9-1-cachyos (x86_64)
+[23:10:30.301] [gamelib] /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/mhgugame.so (72695 + 28089 functions)
+[23:10:30.337] loaded main  at 00200000 size 02147000 syms 780
+[23:10:30.339] [vk] swapchain 942x1014, 3 images (asked for 3), format 44, mailbox
+[23:10:30.346] loaded sdk   at 02400000 size 00941000 syms 20490
+[23:10:30.960] relocated main  (232 imports bound to host functions)
+[23:10:30.964] relocated sdk   (0 imports bound to host functions)
+[23:10:30.965] [forge] [DEBUG] Initializing Forge...
+[23:10:30.965] [forge] [DEBUG] Version 2.0.0
+[23:10:30.965] [forge] [DEBUG] Failed to load config, using defaults
+[23:10:30.972] [forge] ImGui 1.92.8 overlay: Insert opens the menu (font bundled JetBrains Maple Mono, 12 px; mod's Chinese glyphs none; CJK glyphs bundled mhguxx-relink-cjk.otf; emoji bundled NotoEmoji-Regular.ttf)
+[23:10:30.972] [limiter] the frame limiter sleeps until its frame's time, less a margin
+[23:10:30.972] [quickhunt] pressing A to the town
+[23:10:30.972] [live268-ui] native participant order hook=1; map uses original renderer
+[23:10:30.972] [livejoin] runtime ready boot=1; diagnostic collectors removed
+[23:10:30.973] [menuptr] 212 shipped menu line(s), 1 learned from menus_learned.txt
+[23:10:30.973] [actions] on (menus on, pointer off)
+[23:10:30.973] [actions] translators hooked
+[23:10:30.973] [ldn] friends: we show as online
+[23:10:30.974] [rm:model-probe] probe hooks installed
+[23:10:30.974] [rm] loaded model-probe (Model Probe 1.0.0) kind=lua backend=luajit jit=on
+[23:10:30.974] [render] mod render-hook hooked NVN route nvnCommandBufferDrawElements
+[23:10:30.974] [render] mod render-hook hooked NVN route nvnCommandBufferDrawElementsBaseVertex
+[23:10:30.974] [rm:render-hook] [render-hook] init ok: transform=1 routes=DrawElements+BaseVertex orig=0x55c832643e30/0x55c832643f00
+[23:10:30.974] [rm] render-hook: native ABI v17 (size=992)
+[23:10:30.974] [rm] loaded render-hook (Render Hook Test 1.0.0) kind=native
+[23:10:30.974] [rm] Runtime Mods: 2 loaded, 0 failed (Lua luajit + native)
+[23:10:30.974] main thread: prio 44, stack 0x100000
+[23:10:30.975] init sdk (DT_INIT 2400024, 105 init_array entries)
+[23:10:30.975] [input] controller: any (Auto)
+[23:10:30.975] [input] gamepad in use: BEITONG D2Z BFM GAMEPAD (20bc:5053), SDL mapping known, rumble NO (SDL can't rumble it)
+[23:10:30.975] [input] gamepad open too (a button pressed on it makes it the one in use): BEITONG D2Z BFM GAMEPAD (20bc:5053), SDL mapping known, rumble NO (SDL can't rumble it)
+[23:10:30.975] [second-display] a second monitor is there
+[23:10:30.975] [sm] GetService lm
+[23:10:30.975] [ipc] close session lm (handle 103)
+[23:10:30.975] [sm] GetService apm
+[23:10:30.975] [sm] GetService appletOE
+[23:10:30.976] [am] IWindowController cmd 10 (unhandled, ok)
+[23:10:30.976] [am] ISelfController cmd 13 (unhandled, ok)
+[23:10:30.976] [am] ISelfController cmd 16 (unhandled, ok)
+[23:10:30.976] [sm] GetService aoc:u
+[23:10:30.976] [sm] GetService pctl
+[23:10:30.976] [sm] GetService pctl:s
+[23:10:30.976] [ipc] close session pctl:s (handle 10a)
+[23:10:30.976] [sm] GetService pctl:a
+[23:10:30.976] [ipc] close session pctl:a (handle 10a)
+[23:10:30.976] [sm] GetService pctl:r
+[23:10:30.976] [ipc] close session pctl:r (handle 10a)
+[23:10:30.976] [pctl] IParentalControlService cmd 1 (ok; logged once)
+[23:10:30.976] [kernel] SetHeapSize 0xa0000000
+[23:10:30.976] init main (DT_INIT 200024, 2334 init_array entries)
+[23:10:30.979] [sm] GetService time:u
+[23:10:30.979] [time] IStaticService cmd 300 (ok)
+[23:10:30.979] [time] IStaticService cmd 300 (ok)
+[23:10:30.979] [sm] GetService fsp-srv
+[23:10:30.979] [romfs] the game's files read in 0.01 s (8 threads, at the start's check)
+[23:10:30.997] [romfs] 35531 files, 2321 folders, image 12.3 GB
+[23:10:31.059] [sm] GetService set
+[23:10:31.059] [ipc] close session set (handle 10d)
+[23:10:31.059] [kernel] CreateThread entry=24a1f3c arg=15c000b0 stack=dd2b8ff0 prio=44 core=-2 -> 10d
+[23:10:31.059] [am] ISelfController cmd 1 (unhandled, ok)
+[23:10:31.059] [am] ISelfController cmd 11 (unhandled, ok)
+[23:10:31.059] [am] ISelfController cmd 12 (unhandled, ok)
+[23:10:31.059] [am] ISelfController cmd 14 (unhandled, ok)
+[23:10:31.059] [am] ISelfController cmd 13 (unhandled, ok)
+[23:10:31.059] [am] ISelfController cmd 16 (unhandled, ok)
+[23:10:31.059] [time] ITimeZoneService cmd 4 (ok; logged once)
+[23:10:31.062] [kernel] CreateThread entry=24a1f3c arg=8060f40 stack=dd450ff0 prio=47 core=-2 -> 10e
+[23:10:31.063] [kernel] CreateThread entry=24a1f3c arg=15d930a8 stack=e2ca4ff0 prio=40 core=-2 -> 10f
+[23:10:31.064] [kernel] CreateThread entry=24a1f3c arg=15d94300 stack=e5857ff0 prio=39 core=-2 -> 110
+[23:10:31.071] [nvn] device initialized
+[23:10:31.071] [nvn] window origin mode 1
+[23:10:31.071] [nvn] depth mode 1
+[23:10:31.078] [ldn] friends: the hub server answers
+[23:10:31.096] [texslots] thread 101 uses the game's descriptor slots (first: texture slot taken, lr 00d08bac)
+[23:10:31.096] [nvn] window with 3 textures
+[23:10:31.098] [kernel] CreateThread entry=24a1f3c arg=163f0120 stack=eb5e7ff0 prio=34 core=-2 -> 111
+[23:10:31.099] [kernel] CreateThread entry=24a1f3c arg=15d7880c stack=e3f30ff0 prio=44 core=-2 -> 112
+[23:10:31.100] [kernel] CreateThread entry=24a1f3c arg=15d726d4 stack=d560fff0 prio=44 core=-2 -> 115
+[23:10:31.100] [kernel] CreateThread entry=24a1f3c arg=15d78154 stack=e58aaff0 prio=44 core=-2 -> 118
+[23:10:31.100] [sm] GetService acc:u0
+[23:10:31.507] [kernel] CreateThread entry=24a1f3c arg=174300a4 stack=ddd12ff0 prio=44 core=-2 -> 11a
+[23:10:31.507] [offline] friends: none
+[23:10:31.507] [kernel] CreateThread entry=24a1f3c arg=17ac207c stack=d33deff0 prio=44 core=-2 -> 11b
+[23:10:31.508] [kernel] CreateThread entry=24a1f3c arg=17ac21fc stack=d0420ff0 prio=44 core=-2 -> 11c
+[23:10:31.508] [kernel] CreateThread entry=24a1f3c arg=17b2ee4c stack=ef87bff0 prio=44 core=-2 -> 11d
+[23:10:31.511] [sm] GetService audren:u
+[23:10:31.511] [ipc] close session audren:u (handle 11e)
+[23:10:31.511] [sm] GetService audren:u
+[23:10:31.526] [audren] playback device 1: HECATE G1 PRO GAMING HEADSET 模拟立体声
+[23:10:31.526] [audren] playback device 2: 400 Series Chipset Family HD Audio Speaker
+[23:10:31.536] [audren] device default: HECATE G1 PRO GAMING HEADSET 模拟立体声
+[23:10:31.537] [audren] renderer 48000 Hz, 240 samples/frame, 182 voices, 8 mixes, 140 mix buffers, 182 splitters, 70 effects, revision REV4
+[23:10:31.537] [audren] output stereo; device 48000 Hz, 2 channels, 1024 frames/period; queue target 2288 samples
+[23:10:31.537] [ipc] close session audren:u (handle 11e)
+[23:10:31.540] [sm] GetService audren:u
+[23:10:31.540] [ipc] close session audren:u (handle 11e)
+[23:10:31.540] [ipc] close session IAudioDevice (handle 11f)
+[23:10:31.540] [sm] GetService audren:u
+[23:10:31.540] [ipc] close session audren:u (handle 11f)
+[23:10:31.540] [ipc] close session IAudioDevice (handle 124)
+[23:10:31.540] [sm] GetService audren:u
+[23:10:31.540] [ipc] close session audren:u (handle 11f)
+[23:10:31.540] [ipc] close session IAudioDevice (handle 124)
+[23:10:31.540] [sm] GetService audren:u
+[23:10:31.540] [ipc] close session audren:u (handle 11f)
+[23:10:31.540] [ipc] close session IAudioDevice (handle 124)
+[23:10:31.540] [sm] GetService audren:u
+[23:10:31.540] [ipc] close session audren:u (handle 11f)
+[23:10:31.540] [ipc] close session IAudioDevice (handle 124)
+[23:10:31.540] [sm] GetService audren:u
+[23:10:31.540] [ipc] close session audren:u (handle 11f)
+[23:10:31.540] [ipc] close session IAudioDevice (handle 124)
+[23:10:31.540] [audren] effect type 2 used: slot 0 mix 0 enabled 1
+[23:10:31.540] [audren] effect type 1 used: slot 1 mix 0 enabled 1
+[23:10:31.540] [audren] effect type 5 used: slot 2 mix 1 enabled 1
+[23:10:31.540] [kernel] CreateThread entry=24a1f3c arg=19a12de0 stack=da8a8ff0 prio=44 core=-2 -> 11f
+[23:10:31.540] [offline] bcat: no delivery cache
+[23:10:31.542] [kernel] CreateThread entry=24a1f3c arg=19b79194 stack=e82c9ff0 prio=44 core=-2 -> 124
+[23:10:31.576] [nvn] ReportCounter type 0
+[23:10:31.576] [record] pl=00000000 info=199b266c rec=199b266c class=0 style=0 weapon=0
+[23:10:31.577] [kernel] CreateThread entry=24a1f3c arg=8060dd0 stack=d0fb5ff0 prio=44 core=-2 -> 126
+[23:10:31.578] [vk] loading screen: 38 frames, 1.3 s until the game's first
+[23:10:31.580] [sm] GetService hid
+[23:10:31.582] [sm] GetService audren:u
+[23:10:31.582] [ipc] close session audren:u (handle 128)
+[23:10:31.582] [ipc] close session IAudioDevice (handle 129)
+[23:10:31.582] [sm] GetService audren:u
+[23:10:31.582] [ipc] close session audren:u (handle 128)
+[23:10:31.582] [ipc] close session IAudioDevice (handle 129)
+[23:10:31.608] [vk] pipeline cache: 224 pipelines to build
+[23:10:31.609] [vk] pipeline list /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/pipelines.list: 1004 pipelines, 940 new to build now, 28 when the prewarm meets their programs
+[23:10:31.610] [rm:render-hook] [render-hook] transform #0 stage=0 code=78d3e100 hash=c5b2e248f7a449c0 len=10828
+[23:10:31.610] [shader] mod GLSL transform: stage 0 code 78d3e100 hash c5b2e248f7a449c0 -> 10869 bytes
+[23:10:31.610] [rm:render-hook] [render-hook] transform #1 stage=0 code=78e9ee00 hash=0d328f68467a55b4 len=10497
+[23:10:31.610] [shader] mod GLSL transform: stage 0 code 78e9ee00 hash 0d328f68467a55b4 -> 10538 bytes
+[23:10:31.610] [shader] program cache: 5894 programs (728 used before: building on the workers), read in 17 ms
+[23:10:31.612] [vk] page write tracking on (userfaultfd, asynchronous): textures and buffers are checked by the pages written
+[23:10:31.872] [texslots] thread 10f uses the game's descriptor slots (first: texture slot taken, lr 00d08bac)
+[23:10:32.172] [pctl] IParentalControlService cmd 1001 (ok; logged once)
+[23:10:32.224] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/render-hook/save/save_0
+[23:10:32.239] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/render-hook/save/save_0
+[23:10:32.323] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/render-hook/save/save_0
+[23:10:32.406] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/render-hook/save/save_0
+[23:10:32.456] [tex] a texture finalized while in 1 texture pool slot(s): emptied (logged once)
+[23:10:32.910] [text] GUI\02_common\font\font_festa: 272 Latin glyphs measured, 14926 kerning pairs (19 ms)
+[23:10:33.582] [vk] 58.9 fps (frame 118)
+[23:10:33.615] [rm:model-probe] probe frame=120 draws=0 actor.draw=0 pose=0 start_clip=0 item=0 local_slot=0 local_actor=nil slots=nil/nil/nil/nil sp=199b2090 word11=0
+[23:10:34.216] [prompts] 14 button glyph pictures read (sheets' versions: languages, arcs), 160 letters of the festa font for keys' names (24 px, RGBA8)
+[23:10:35.584] [vk] 59.4 fps (frame 237)
+[23:10:35.700] [kernel] CreateThread entry=24a1f3c arg=c1d9e38 stack=e4b9aff0 prio=44 core=-2 -> 128
+[23:10:35.701] [kernel] CreateThread entry=24a1f3c arg=1a966d54 stack=e58ffff0 prio=34 core=-2 -> 129
+[23:10:35.701] [kernel] CreateThread entry=24a1f3c arg=1a966904 stack=d328dff0 prio=34 core=-2 -> 12a
+[23:10:35.701] [kernel] CreateThread entry=24a1f3c arg=1a96769c stack=e4362ff0 prio=34 core=-2 -> 12b
+[23:10:35.702] [kernel] CreateThread entry=24a1f3c arg=1a96779c stack=d6210ff0 prio=34 core=-2 -> 12c
+[23:10:35.702] [movie] Extractor(container 1, cache 2)
+[23:10:35.703] [movie] open app:/nativeNX/movie/movie06.mp4 -> data/romfs/nativeNX/movie/movie06.mp4
+[23:10:35.712] [movie] track 0: video
+[23:10:35.712] [movie] Decoder(type 1, output format 4, mode 1)
+[23:10:35.714] [movie] decoder h264 configured: 960x540 0 Hz 0 ch
+[23:10:35.714] [movie] MediaData: no number 'stride'
+[23:10:35.715] [movie] track 1: audio
+[23:10:35.715] [movie] Decoder(type 4, output format 1, mode 1)
+[23:10:35.715] [movie] decoder aac configured: 0x0 48000 Hz 2 ch
+[23:10:35.729] [movie] MediaData: no number 'durationUs'
+[23:10:35.729] [movie] MediaData: no number 'frame-rate'
+[23:10:36.750] [movie] decoder video stopped
+[23:10:36.754] [movie] decoder audio stopped
+[23:10:37.280] [walkcycle] the village walk's root motion evened out (lco_3 motion 2, keys 103-109)
+[23:10:37.585] [vk] 59.9 fps (frame 357)
+[23:10:37.635] [rm:model-probe] probe frame=360 draws=0 actor.draw=0 pose=33 start_clip=8 item=0 local_slot=0 local_actor=nil slots=nil/nil/nil/nil sp=199b2090 word11=203570656
+[23:10:38.185] [rm:render-hook] [render-hook] DrawElementsBaseVertex #1 mode=5 type=1 count=118 ib=000000006fea0060
+[23:10:38.185] [prompts] GUI/99_texture/HD_window_BM_MQ_NOMIP.tex (resident_eng.arc): a copy at 3dd00200 (1 known)
+[23:10:39.589] [vk] 59.9 fps (frame 477)
+[23:10:39.722] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/render-hook/save/save_0
+[23:10:39.889] [rm:model-probe] probe actor.draw #1 actor=203331872 parts=9
+[23:10:39.889] [rm:model-probe] probe draw_model #1 path=player\mod\f\pl734\f_body734 joints=19
+[23:10:39.889] [rm:model-probe] probe local_slot=0 actor=nil draw_actor=203331872 sp=199b2090 gc=19a7fc80 s0=0/nil s1=0/nil actor_at_word=11 slot0=nil parts=0 skeleton_kinds=19 root_words=16 words=0:01948090,1:00000101,2:00000000,3:00000000,4:00000000,5:00000000,6:00000000,7:00000000,8:00000000,9:00000000,10:00000000,11:0c1e9920,12:00000000,13:00000000,14:00000000,15:00000000
+[23:10:39.889] [rm:model-probe] probe actor.draw #2 actor=203590464 parts=4
+[23:10:39.889] [rm:model-probe] probe draw_model #2 path=player\mod\f\pl734\f_arm734 joints=9
+[23:10:39.889] [rm:model-probe] probe draw_model #3 path=player\mod\f\pl734\f_wst734 joints=8
+[23:10:39.907] [vk] FXAA for 3D models drawn over a finished 1280x720 picture (menus)
+[23:10:40.755] [rm:render-hook] [render-hook] DrawElementsBaseVertex #5000 mode=5 type=1 count=4 ib=000000006fd20230
+[23:10:41.589] [vk] 60.0 fps (frame 597)
+[23:10:41.788] [rm:render-hook] [render-hook] DrawElementsBaseVertex #10000 mode=5 type=1 count=15 ib=000000006fd115c8
+[23:10:42.755] [rm:render-hook] [render-hook] DrawElementsBaseVertex #15000 mode=5 type=1 count=4 ib=000000006fd208e4
+[23:10:43.590] [vk] 60.0 fps (frame 717)
+[23:10:43.855] [rm:render-hook] [render-hook] DrawElementsBaseVertex #20000 mode=5 type=1 count=4 ib=000000006fd20718
+[23:10:44.955] [rm:render-hook] [render-hook] DrawElementsBaseVertex #25000 mode=5 type=1 count=285 ib=000000006cb84406
+[23:10:45.590] [vk] 60.0 fps (frame 837)
+[23:10:46.055] [rm:render-hook] [render-hook] DrawElementsBaseVertex #30000 mode=5 type=1 count=1742 ib=000000006fd102d6
+[23:10:46.639] [rm:model-probe] probe frame=900 draws=3654 actor.draw=3654 pose=1224 start_clip=15 item=0 local_slot=0 local_actor=nil slots=nil/nil/nil/nil sp=199b2090 word11=203331872
+[23:10:47.139] [rm:render-hook] [render-hook] DrawElementsBaseVertex #35000 mode=5 type=1 count=28 ib=000000006fea014c
+[23:10:47.606] [vk] 60.0 fps (frame 958)
+[23:10:48.239] [rm:render-hook] [render-hook] DrawElementsBaseVertex #40000 mode=5 type=1 count=4 ib=000000006fea08a4
+[23:10:49.174] [hubak] Create Hub layout: Autokick Cheaters row added (instances 185, 186)
+[23:10:49.622] [vk] 60.0 fps (frame 1079)
+[23:10:50.839] [kernel] CreateThread entry=24a1f3c arg=1b6c6dd4 stack=d379bff0 prio=44 core=-2 -> 128
+[23:10:51.148] [record] pl=0c1b0180 info=199b210c rec=199b266c class=7 style=0 weapon=6
+[23:10:51.160] [walkcycle] the village walk's root motion evened out (lco_3 motion 2, keys 103-109)
+[23:10:51.292] [rm:model-probe] probe TOWN actor=203096448 path=player\mod\f\pl734\f_body734 parts=9 kinds=19 root_words=16 apply=19
+[23:10:51.402] [rm:render-hook] [render-hook] DrawElementsBaseVertex #45000 mode=5 type=1 count=20 ib=000000006fecc4a6
+[23:10:51.468] [quickhunt] in town
+[23:10:51.472] [prompts] GUI/02_common/font/button_festa_00_ID.tex (eng): a copy at 3d770200 (1 known)
+[23:10:51.535] [rm:render-hook] [render-hook] DrawElementsBaseVertex #50000 mode=5 type=1 count=162 ib=000000006fecc360
+[23:10:51.634] [discord] town 6
+[23:10:51.639] [vk] 59.0 fps (frame 1198)
+[23:10:51.669] [rm:render-hook] [render-hook] DrawElementsBaseVertex #55000 mode=5 type=1 count=4 ib=000000006fea03d8
+[23:10:51.818] [rm:render-hook] [render-hook] DrawElementsBaseVertex #60000 mode=5 type=1 count=20 ib=000000006fecc4a6
+[23:10:51.951] [rm:render-hook] [render-hook] DrawElementsBaseVertex #65000 mode=5 type=1 count=22 ib=000000006f6ec34a
+[23:10:52.085] [rm:render-hook] [render-hook] DrawElementsBaseVertex #70000 mode=5 type=1 count=39 ib=000000006fecbc10
+[23:10:52.218] [rm:render-hook] [render-hook] DrawElementsBaseVertex #75000 mode=5 type=1 count=4 ib=000000006fea03f8
+[23:10:52.368] [rm:render-hook] [render-hook] DrawElementsBaseVertex #80000 mode=5 type=1 count=653 ib=000000007033da28
+[23:10:52.501] [rm:render-hook] [render-hook] DrawElementsBaseVertex #85000 mode=5 type=1 count=31 ib=00000000706f4d12
+[23:10:52.635] [rm:render-hook] [render-hook] DrawElementsBaseVertex #90000 mode=5 type=1 count=245 ib=000000007031b192
+[23:10:52.769] [rm:render-hook] [render-hook] DrawElementsBaseVertex #95000 mode=5 type=1 count=5 ib=000000006f990060
+[23:10:52.918] [rm:render-hook] [render-hook] DrawElementsBaseVertex #100000 mode=5 type=1 count=20 ib=000000006fecc4a6
+[23:10:53.051] [rm:render-hook] [render-hook] DrawElementsBaseVertex #105000 mode=5 type=1 count=1945 ib=000000007057baee
+[23:10:53.185] [rm:render-hook] [render-hook] DrawElementsBaseVertex #110000 mode=5 type=1 count=802 ib=00000000706bacd2
+[23:10:53.320] [rm:render-hook] [render-hook] DrawElementsBaseVertex #115000 mode=5 type=1 count=4 ib=000000006fea0268
+[23:10:53.468] [rm:render-hook] [render-hook] DrawElementsBaseVertex #120000 mode=5 type=1 count=11 ib=000000007039f90a
+[23:10:53.601] [rm:render-hook] [render-hook] DrawElementsBaseVertex #125000 mode=5 type=1 count=124 ib=000000007057d70c
+[23:10:53.654] [vk] 60.1 fps (frame 1319)
+[23:10:53.736] [rm:render-hook] [render-hook] DrawElementsBaseVertex #130000 mode=5 type=1 count=524 ib=00000000706bb83a
+[23:10:53.868] [rm:render-hook] [render-hook] DrawElementsBaseVertex #135000 mode=5 type=1 count=4 ib=000000006fea0348
+[23:10:54.018] [rm:render-hook] [render-hook] DrawElementsBaseVertex #140000 mode=5 type=1 count=1742 ib=0000000070674e76
+[23:10:54.151] [rm:render-hook] [render-hook] DrawElementsBaseVertex #145000 mode=5 type=1 count=89 ib=000000007033e62e
+[23:10:54.285] [rm:render-hook] [render-hook] DrawElementsBaseVertex #150000 mode=5 type=1 count=299 ib=0000000070573672
+[23:10:54.434] [rm:render-hook] [render-hook] DrawElementsBaseVertex #155000 mode=5 type=1 count=618 ib=00000000706f4758
+[23:10:54.568] [rm:render-hook] [render-hook] DrawElementsBaseVertex #160000 mode=5 type=1 count=82 ib=0000000070675e48
+[23:10:54.702] [rm:render-hook] [render-hook] DrawElementsBaseVertex #165000 mode=5 type=1 count=2533 ib=000000006fc50640
+[23:10:54.835] [rm:render-hook] [render-hook] DrawElementsBaseVertex #170000 mode=5 type=1 count=299 ib=0000000070573672
+[23:10:54.985] [rm:render-hook] [render-hook] DrawElementsBaseVertex #175000 mode=5 type=1 count=292 ib=00000000706bb43e
+[23:10:55.118] [rm:render-hook] [render-hook] DrawElementsBaseVertex #180000 mode=5 type=1 count=196 ib=000000007033f018
+[23:10:55.252] [rm:render-hook] [render-hook] DrawElementsBaseVertex #185000 mode=5 type=1 count=49 ib=000000007039f840
+[23:10:55.385] [rm:render-hook] [render-hook] DrawElementsBaseVertex #190000 mode=5 type=1 count=9 ib=000000007033ee46
+[23:10:55.535] [rm:render-hook] [render-hook] DrawElementsBaseVertex #195000 mode=5 type=1 count=11 ib=000000007039f90a
+[23:10:55.654] [vk] 60.0 fps (frame 1439)
+[23:10:55.668] [rm:render-hook] [render-hook] DrawElementsBaseVertex #200000 mode=5 type=1 count=466 ib=000000007057b748
+[23:10:55.802] [rm:render-hook] [render-hook] DrawElementsBaseVertex #205000 mode=5 type=1 count=54 ib=00000000706f4c2e
+[23:10:55.935] [rm:render-hook] [render-hook] DrawElementsBaseVertex #210000 mode=5 type=1 count=23 ib=00000000706f46bc
+[23:10:56.085] [rm:render-hook] [render-hook] DrawElementsBaseVertex #215000 mode=5 type=1 count=467 ib=000000007070d8f8
+[23:10:56.218] [rm:render-hook] [render-hook] DrawElementsBaseVertex #220000 mode=5 type=1 count=45 ib=000000007057ac7a
+[23:10:56.352] [rm:render-hook] [render-hook] DrawElementsBaseVertex #225000 mode=5 type=1 count=337 ib=000000007070e434
+[23:10:56.501] [rm:render-hook] [render-hook] DrawElementsBaseVertex #230000 mode=5 type=1 count=360 ib=000000007070e162
+[23:10:56.635] [rm:render-hook] [render-hook] DrawElementsBaseVertex #235000 mode=5 type=1 count=20 ib=000000006fecc4a6
+[23:10:56.671] [rm:model-probe] probe frame=1500 draws=52288 actor.draw=51633 pose=6911 start_clip=55 item=0 local_slot=0 local_actor=203096448 slots=203096448/nil/nil/nil sp=199b2090 word11=0
+[23:10:56.769] [rm:render-hook] [render-hook] DrawElementsBaseVertex #240000 mode=5 type=1 count=63 ib=000000006f6e7480
+[23:10:56.918] [rm:render-hook] [render-hook] DrawElementsBaseVertex #245000 mode=5 type=1 count=1350 ib=000000006fc896d6
+[23:10:57.052] [rm:render-hook] [render-hook] DrawElementsBaseVertex #250000 mode=5 type=1 count=51 ib=00000000706f4608
+[23:10:57.185] [rm:render-hook] [render-hook] DrawElementsBaseVertex #255000 mode=5 type=1 count=236 ib=000000007057006a
+[23:10:57.335] [rm:render-hook] [render-hook] DrawElementsBaseVertex #260000 mode=5 type=1 count=220 ib=000000006fc8a27c
+[23:10:57.468] [rm:render-hook] [render-hook] DrawElementsBaseVertex #265000 mode=5 type=1 count=24 ib=000000006fbc0130
+[23:10:57.602] [rm:render-hook] [render-hook] DrawElementsBaseVertex #270000 mode=5 type=1 count=99 ib=000000007077a9b2
+[23:10:57.655] [vk] 60.0 fps (frame 1559)
+[23:10:57.735] [rm:render-hook] [render-hook] DrawElementsBaseVertex #275000 mode=5 type=1 count=4 ib=000000006fd202b8
+[23:10:57.885] [rm:render-hook] [render-hook] DrawElementsBaseVertex #280000 mode=5 type=1 count=47 ib=00000000706f59be
+[23:10:58.018] [rm:render-hook] [render-hook] DrawElementsBaseVertex #285000 mode=5 type=1 count=143 ib=00000000703cc5b6
+[23:10:58.152] [rm:render-hook] [render-hook] DrawElementsBaseVertex #290000 mode=5 type=1 count=22 ib=000000006f6ec34a
+[23:10:58.301] [rm:render-hook] [render-hook] DrawElementsBaseVertex #295000 mode=5 type=1 count=285 ib=000000007060d356
+[23:10:58.435] [rm:render-hook] [render-hook] DrawElementsBaseVertex #300000 mode=5 type=1 count=521 ib=0000000070585dfc
+[23:10:58.568] [rm:render-hook] [render-hook] DrawElementsBaseVertex #305000 mode=5 type=1 count=245 ib=000000007031b192
+[23:10:58.702] [rm:render-hook] [render-hook] DrawElementsBaseVertex #310000 mode=5 type=1 count=4 ib=000000006fde02b8
+[23:10:58.851] [rm:render-hook] [render-hook] DrawElementsBaseVertex #315000 mode=5 type=1 count=162 ib=000000006fecc360
+[23:10:58.985] [rm:render-hook] [render-hook] DrawElementsBaseVertex #320000 mode=5 type=1 count=1318 ib=000000006b727be4
+[23:10:59.119] [rm:render-hook] [render-hook] DrawElementsBaseVertex #325000 mode=5 type=1 count=1185 ib=00000000703ccd70
+[23:10:59.268] [rm:render-hook] [render-hook] DrawElementsBaseVertex #330000 mode=5 type=1 count=99 ib=000000007077a9b2
+[23:10:59.402] [rm:render-hook] [render-hook] DrawElementsBaseVertex #335000 mode=5 type=1 count=1248 ib=000000007072f0ee
+[23:10:59.537] [rm:render-hook] [render-hook] DrawElementsBaseVertex #340000 mode=5 type=1 count=1318 ib=000000006b727be4
+[23:10:59.657] [vk] 59.9 fps (frame 1679)
+[23:10:59.670] [rm:render-hook] [render-hook] DrawElementsBaseVertex #345000 mode=5 type=1 count=24 ib=000000006fbc0130
+[23:10:59.804] [rm:render-hook] [render-hook] DrawElementsBaseVertex #350000 mode=5 type=1 count=4 ib=000000006fde0288
+[23:10:59.953] [rm:render-hook] [render-hook] DrawElementsBaseVertex #355000 mode=5 type=1 count=1248 ib=000000007072f0ee
+[23:10:59.970] [vk] saved shots/run190_render_shader.png (942x1014)
+[23:11:00.087] [rm:render-hook] [render-hook] DrawElementsBaseVertex #360000 mode=5 type=1 count=508 ib=0000000070571b32
+[23:11:00.220] [rm:render-hook] [render-hook] DrawElementsBaseVertex #365000 mode=5 type=1 count=1693 ib=00000000705773ea
+[23:11:00.354] [rm:render-hook] [render-hook] DrawElementsBaseVertex #370000 mode=5 type=1 count=63 ib=0000000070573f74
+[23:11:00.487] [rm:render-hook] [render-hook] DrawElementsBaseVertex #375000 mode=5 type=1 count=4 ib=000000006fd203f8
+[23:11:00.637] [rm:render-hook] [render-hook] DrawElementsBaseVertex #380000 mode=5 type=1 count=20 ib=000000007033d9fe
+[23:11:00.770] [rm:render-hook] [render-hook] DrawElementsBaseVertex #385000 mode=5 type=1 count=1022 ib=000000006b72957c
+[23:11:00.903] [rm:render-hook] [render-hook] DrawElementsBaseVertex #390000 mode=5 type=1 count=653 ib=000000007033da28
+[23:11:01.037] [rm:render-hook] [render-hook] DrawElementsBaseVertex #395000 mode=5 type=1 count=2978 ib=000000007031c48c
+[23:11:01.170] [rm:render-hook] [render-hook] DrawElementsBaseVertex #400000 mode=5 type=1 count=11 ib=000000007039f90a
+[23:11:01.320] [rm:render-hook] [render-hook] DrawElementsBaseVertex #405000 mode=5 type=1 count=67 ib=000000007077b586
+[23:11:01.453] [rm:render-hook] [render-hook] DrawElementsBaseVertex #410000 mode=5 type=1 count=20 ib=000000006fecc4a6
+[23:11:01.587] [rm:render-hook] [render-hook] DrawElementsBaseVertex #415000 mode=5 type=1 count=846 ib=000000007033df90
+[23:11:01.673] [vk] 60.0 fps (frame 1800)
+[23:11:01.720] [rm:render-hook] [render-hook] DrawElementsBaseVertex #420000 mode=5 type=1 count=256 ib=000000007070d8f8

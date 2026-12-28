@@ -1,74 +1,76 @@
-# MHGUXX-Relink 0.27.0-preview — Runtime Mods P2 预览版（第三版）
+# MHGUXX-Relink 0.29.0-preview — Runtime Mods P2 预览版（第五版）
 
-> 发布日期：2026-12-27 · Tag：`0.27.0-preview` · 性质：**预览版（pre-release）**；上一版为 `0.26.0-preview`（第二版）、`0.25.0-preview`（第一版）。
-> 本预览版直接通过 GitHub Releases 发布（源码 tag + Linux / Windows / Android 产物），无需网盘；**没有内置游戏文件**。
-> **未完成项与招募见 [P2-HELP-WANTED.md](P2-HELP-WANTED.md)**；原生注册/怪物/风格等新文档见 [API §5.3.8](RUNTIME-MODS-API.md)、[RUNTIME-MODS-MONSTERS.md](RUNTIME-MODS-MONSTERS.md)、[runtime/gu/README.md](../runtime/gu/README.md)。
-> 架构/API 边界：Host ABI v17 冻结 + **41 项独立导出**；分层见 [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md)。
+> 发布日期：2026-12-28 · Tag：`0.29.0-preview` · 性质：**预览版（pre-release）**。
+> **0.28.0-preview（第四版）已撤回**：release 与 tag 已删除、不再提供。该版虚拟按键只有 `down/pressed/visible`，做不了轮盘/滑块/摇杆，且 `visible=false` 同时禁用命中；按“模组 API 必须通用、不能局限”的原则升级为 run201 的轨迹/原始流 API 后，以 **0.29.0-preview（第五版）** 重新发布。更早版本：`0.27.0-preview`、`0.26.0-preview`、`0.25.0-preview`。
+> 本预览版通过 GitHub Releases 发布（源码 tag + Linux / Windows / Android 产物），无需网盘；**没有内置游戏文件**。
+> 未完成项与招募见 [P2-HELP-WANTED.md](P2-HELP-WANTED.md)；API 规范 [RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；状态/证据 [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md)。
+> ABI：Host ABI v17 冻结 + **52 项独立导出**（0.27 为 41 项；本轮新增 `rm_native_render_v1`、`rm_native_net_ldn_v1`、`rm_native_proxy_v1`、`rm_native_call_v1`、`rm_native_touch_button_v2`、`rm_native_touch_stream_v1`）。
 
 ## 这一版是什么
 
-第三个 Runtime Mods P2 预览版：**同步上游 MHGURecomp 0.24.2 → `682d7dba`**（帧生成、Forge 菜单缩放、双屏/地图/管线修复等），并合入 fork 侧 PR #31–#36（拖拽排序、内置原生内容注册、怪物控制器/观察接口、PCM 语音混音、Android 诊断、OHOS 预设）以及 0.26 之后的 run182/run183（图标详情/替换弹窗修复、`mhgu.weapon_type` 武器类型层 + 测试/测试/测试）。**原生商店/工房/风格菜单现在通过 §5.3.8 内置注册后端接入**（Lua/Native/WASM 三端），0.26 的“克隆底装+临时覆盖”路径仍保留。
+自 0.27.0-preview 以来的第五个预览版：合并 PR #37–#46（Forge/Runtime 分列、怪物观察/时间轴、索引场景批次、投射物/动态判定/骨骼/材质、GU ports/转换器、Frontier 动作图、命中历史/伤害优先级/地形查询、怪物控制器扩展、文件式 shader stage、native scene 逐片元边缘光），并加入 fork 的 run185–run201：
+- **视觉同步参考接口**（run190–193）：`rm_native_render_v1`（GLSL transform + NVN route hook）、`rm.net_ldn_*`/`rm_native_net_ldn_v1`、`rm.proxy_*`/`rm_native_proxy_v1`、`rm.call_point`/`rm_native_call_v1`。
+- **Shader/Render 扩到 Lua/WASM**（run194 + PR #45/#46）：`rm.shader_override/patch/clear`、文件式 `shaders/<id>.<vert|frag|comp>.<after|replace>.glsl`、`MHGU_SAVE_GLSL=1` 双命名 dump、native scene 逐片元边缘光 `RmSceneRimV1`。
+- **画面比例自适应 + F1 预设 + `startup_aspect`**（run198）：比例下限 16:10→**1:1**、上限 10；`Auto` 跟随窗口/屏幕（5:4/3:2/16:10/16:9/21:9/32:9/1:1 均可）；F1 → Display → `Auto / 4:3 / 16:10 / 16:9 / 21:9 / Custom`；manifest `[mod] startup_aspect` 启动前生效（`MHGU_ASPECT` 优先、后加载 mod 优先）。
+- **虚拟按键/触摸 API 通用化 + 原始触摸流**（run201）：详见下节；0.28 撤回原因即在此。
+- 4:3 模组 `aspect-43` 按用户要求**不随仓库/发布包**，单独交付到下载目录（`~/Downloads/aspect-43/`）。
 
-## 相对 0.26.0-preview 的新增内容
+## 主要新增
 
-### 1. 同步上游 MHGURecomp 0.24.2 → 682d7dba（含 0.24.2）
-- **帧生成 `[Upscaler] FrameGeneration`**（默认 Off）：`Light` 自研单计算 pass 补帧，或 `FSR`（AMD FSR 3.1 帧生成，需 FSR 开启 + HDR 关闭 + Vulkan 1.2/相应 GPU 特性），2x；修复 Alt+Tab 后冻结、截图等待布局；`MHGU_FG_DUMP`/`MHGU_FPS` 诊断。运行时代码 `runtime/nvn/vulkan/framegen.c`（另：fork 的 OHOS Graphics Accelerate Kit 超帧探针保留为 `ohos_framegen.c/h`，与通用帧生成并存）。
-- **Forge 菜单缩放**：`[Application] ForgeMenuScale`（50–300%，默认 100；Mods 标签页可调；插件绘制内容尺寸不变）、Forge overlay 长时间运行消失修复、Forge 菜单键/关闭逻辑沿用。
-- **双屏/显示修复**：双屏面板在 960×540、FSR Performance 1080p 显示；地图面板取图前不再放大（#616）；已知 8192 管线后场景/模型缺失修复（#617）；显存写入慢时的周期性卡顿修复（#608）。
-- **Village quests in Hub 修复**：L/R 不再冻结并释放旧任务列表（#573/#611）、任务加载失败不锁死柜台、区域加载后 mod 任务不丢。
-- **其它**：`AllowLiveJoin` 说明、FSR-PORT/SETTINGS_UI 文档更新、issue 恶意评论隐藏工作流。
-- 冲突处理：`framegen.c/h` 同名冲突（fork OHOS GA vs 上游通用 FG）按上述拆分；`vk.h`/`fsr.c`/`config.c`/`settings_panel.*`/`settings_locale.h`/测试合并双方改动；README 中文/fork STATUS 保留为底并补上游说明；`exec.c` 保留 fork `scene_pass_draw` + 上游 `game_depth_write`。
+### 1. 虚拟按键/触摸 API 通用化（run201）
 
-### 2. PR #25 / #27 / #30 / #32 / #34 / #35 / #36（内置原生内容注册 + 怪物/声音/诊断）
-- **Relink 内置原生内容注册（§5.3.8）**：Lua / Native / WASM 共用宿主机内置 GU 注册表（`runtime/gu` ARM32 Rust 镜像 + `runtime/gu_content.c`）；支持**独立武器类别**、风格/招式/狩技（自定义动作图、Hunters Arts、SP/动作库/联机回放）、工房质变与战灰、刀光、道具/防具/护石/词条预设、大型怪物与报酬、任务、地图、资源预载；高编号武器交易/私有图标/装备箱/工房/强化/派生/名片；旧版 `mhgu-sdk.nro`/`frontier_maps.nro` 插件可共存（共享 GU 表、ID 冲突拒绝、旧档只读回退、新版扩展档 `relink-content-<slot>.json`）。参数与示例见 API §5.3.8、`runtime/gu/README.md`、`sdk/runtime-mod/examples/`。
-- **怪物运行时控制器（PR #32/#36）**：按校验过的动作图驱动常见大型怪物；逐帧 V2 决策回调（Lua/WASM/Native）、异常规则、动态采集/站立平台/按 A 搬运（离线单人）；可选怪物时间轴、关节与听者观察接口。文档 [`RUNTIME-MODS-MONSTERS.md`](RUNTIME-MODS-MONSTERS.md)。
-- **PCM 语音混音（PR #34）**：mod 自有 PCM 语音按游戏音频时钟混音（`tests/test_runtime_pcm.c` / `test_native_audio.py`）；MCa/DSP/Opus 音频工具（`tools/mhgu_adpcm.py`、`tools/mhgu_opus.py`、`tests/replay_voice.c`）与回放测试。
-- **Android / 诊断（PR #35）**：Android 本地宿主导出解析、按 mod 报告注册错误；`runtime/gu` 等测试。
-- **三端统一**：Lua/WASM/Native 怪物回调、内容目录与实例、PCM/场景提交共用宿主队列；宿主导出检查清单 **41 项**（v17/v13 表布局不变）。
+**设计原则**：模组 API 是制作模组的工具，必须通用、不局限；按钮 = **被捕获的命中区域**，不是“开关/固定功能键”，模组自己在 `host.frame` 里决定语义（开关、轮盘、滑块、摇杆…）。
 
-### 3. PR #31（Akumi-xu）：Mods 与 Runtime Mods 面板拖拽排序
-- 正常模组与运行时模组面板支持**拖动调整加载顺序**（保存后写 `mods/load_order.txt` / runtime mods 顺序），现有上下移动/冲突提示/保存行为保留；`tests/test_settings_panel.cpp` 覆盖。
+- **`spec` 绘制与命中分离**：新增 `hit`（默认 true）；`visible` 只控制宿主是否画默认圆钮。`visible=false,hit=true`=**隐身触控区**（模组用 `rm.ui_panel(...,{hud=true})` 自绘轮盘/摇杆）；`visible=true,hit=false`=仅展示。
+- **状态 = 指针轨迹**（Lua `rm.touch_button_state` 表 / WASM flags+`state2` / native `RmTouchButtonStateV2`）：
+  `down`、`pressed`（按下沿）、`released`（最后指针松开沿）、`canceled`（菜单/焦点丢失/卸载/reset 取消沿）——沿读取后清零；
+  `x,y`（主指针当前，窗口比例）、`start_x,start_y`（按下点）、`dx=(x-start_x)*aspect`、`dy=y-start_y`（高度单位，可直接 `atan2`/算半径）；
+  `inside`（主指针是否仍在按钮圆内）、`pointers`（捕获指针数；多指可同按；主指针=最早仍按住者）、`visible`、`hit`。
+- **捕获行为**：按下后手指/鼠标可移到任意位置；移动被按钮消费（不转给游戏/镜头），松开任意处释放；菜单/输入/聊天/布局编辑/FocusLost → 释放并置 `canceled`；`buttons` 仍可选喂游戏手柄键（`A/X/Y/ZL/...`，经 scripted 输入进动作层/`rm.input_*`）。
+- **原始触摸/指针流**（不依赖按钮，屏幕任意位置手势）：`rm.touch_points()`（当前按住指针：id/source/x/y/start_x/start_y/dx/dy）与 `rm.touch_events(max)`（`down/move/up/cancel` 事件队列，64 环）；Android/OHOS 真实手指（source=touch）+ 桌面左键（source=mouse）；WASM `rm_touch_points/events`；native `rm_native_touch_stream_v1`（24B；point 32B/event 36B）。虚拟按键捕获时原始流仍收到同一指针。
+- **WASM/native**：`rm_touch_button_add/set` 增加 `hit`；`state` flags 扩为 bit0 down/1 pressed/2 released/3 canceled/4 visible/5 hit/6 inside；`rm_touch_button_state2(handle, geo, pointers)` 取坐标/指针数；native `rm_native_touch_button_v2`（40B abi=2；spec 56B；state 40B；0.28 的 v1 移除）。
+- **验证**：`test_touch_buttons.c`（轨迹/沿/多指/主指针切换/鼠标捕获/隐身与仅展示/`set`/owner/原始流 64 环/reset）+ `make test-touch-buttons`；无头 **1474 checks**（+3；`touch-button-test` 隐身轮盘按钮 + `touch-stream-test` + native/WASM fixture + ABI 40/56/40/24/32/36）；`make ci` 1474、leak **1474/0** 正常 / **1283/0** skip-WASM、gu、`test-settings-panel` 通过；导出 **52**。
+- **真实游戏 run201**（Linux town，本地 `.work/wheel` 探针不提交）：模组注册 `visible=false,hit=true,size=0.8` 隐身触控区 + HUD 自绘轮盘；鼠标按下 `wheel OPEN hit=true vis=false raw_points=1 raw_events=1` → 右上 `TRACK x=0.63 y=0.50 dx=0.12 dy=0.00 inside=true pointers=1 sector=right` → 上 `TRACK x=0.50 y=0.37 dx=0.00 dy=-0.13 dist=0.13 inside=true pointers=1 sector=up` → F12 截图 `run201-wheel.png`（无宿主默认按钮，轮盘上扇区高亮）→ 松开 `wheel CLOSE sector=up`。证据 `evidence/p2/run201-*`。
+- **未验证/边界**：Android/OHOS 真机多指/真实触屏（本机：无头 finger 捕获 + 桌面鼠标实机）；WASM/native 实机；与内置触控/菜单手势重叠；`touch_events` 64 条溢出丢最旧；最多 10 原始指针/每按钮 16 指针；按钮坐标按窗口比例、不随 4:3 黑边对齐。
 
-### 4. PR #33（fengs2021）：OHOS XEngine 加速预设 + AI 超分 + 手柄修复链 + 云存档修复 + SDL 收编
-- 仅 OHOS 平台；与上游帧生成并存（见上）。OHOS HAP 需 OHOS 工具链/签名，不在本版资产内。
+### 2. 视觉同步参考接口（run190–193）与 Shader/Render（run194 + PR #45/#46）
+- `rm_native_render_v1`（88B）：GLSL transform + NVN route hook；`rm.net_ldn_*`/`rm_native_net_ldn_v1`（48B）；`rm.proxy_*`/`rm_native_proxy_v1`（48B，帕利科副本实机可见）；`rm.call_point`/`rm_native_call_v1`（24B，`original=true/false`，quest 101 道具使用实测）。
+- `rm.shader_override/patch/clear` + 文件式 shader stage（`.after`/`.replace` 实机整屏红/绿可见）；PR #45 `test-mod-shaders` 纳入 CI；PR #46 `RmSceneRimV1`（56B）实机混合队列可见加法边缘光、纯 RIM 悬空四边形被 sampled-depth 保护丢弃。
+- 未验证：真实双人/双实例 LDN/ITEMFX 同步、Windows/Android 真机、玩家 body 类代理、`rm.shader_*` 可见改色、compute、浮点/>8 参数 call_point、route hook 仅 native。
 
-### 5. 0.26 之后的 fork 修复与注册层（run182 / run183）
-- **装备图标详情/替换弹窗修复（run182）**：`0x77f468` 改为按当前显示记录的装备 id 绑定（防具“王座亮铠”不再被自定义武器图标覆盖）；支持替换弹窗候选的**栈上记录副本**（`0xefffxxxx`），原版候选（id=0x6f）/防具（0x42a）保持原图标，自定义候选（0x7f31）绑定；新增无头 `test_content_icon_record`；`ui-hook-probe` 诊断探针。
-- **武器类型注册层（run183）**：`mhgu.weapon_type(id, def)`（`type_id` 16..65535 经宿主 `content_claim("weapon_type")` 全局占号；载体 kind/base/共享 icon/icon_slot/默认 style/stats；`mhgu.weapon{type=...}` 继承；同类型多武器共享图标 descriptor；风格 `kinds` 可按类型 ID 绑定）；WASM `content_c.h` 对等 `RmWeaponType`/`rm_content_register_weapon_type`/`rm_content_register_weapon_under_type`；`scripts/real/mods/register-test` 注册风格/类型/武器全叫 **测试**（实机加载 type_id=16、0x7f71 克隆、style 0→5）。**原生菜单显示请用 §5.3.8 内置注册**：旧克隆路径仍只做运行时身份/图标/风格字节，不会出现在 14 类工坊/6 风格列表；run182/run183 边界与日志见 `evidence/p2/run182-*`、`run183-*`。
+### 3. 画面比例自适应 + F1 预设 + 4:3 模组（run198）
+- 比例 **1:1..10**（`<1:1` 钳 1:1、`>10` 钳 10）；`Auto` 跟随窗口/屏幕；窄于 16:9 保持 16:9 宽度并上下扩展、HUD 压扁/贴边；`present` 居中黑边。
+- F1 → Display → `Auto / 4:3 / 16:10 / 16:9 / 21:9 / Custom`（Custom 0.05 步进）；`test-settings-panel` 通过。
+- manifest `[mod] startup_aspect` 启动前扫描生效；`MHGU_ASPECT` 优先、后加载 mod 优先、非法值 `bad startup_aspect`。
+- 实机：4:3 模组 town 960x720（内容比 1.332）、quest 101 1.335 HUD 完整、1024x768 铺满；Auto 5:4→1.250、1:1→1.000（HUD 可用）、16:10→1.600。证据 `run198-*`；4:3 模组本体单独交付不随包。
+- 未验证：Windows/Android/OHOS 真机、触控布局随窄比例、装备/过场、FSR/HDR+窄比例、F1 实机点击。
 
-### 6. 文档/测试
-- 新增 `RUNTIME-MODS-MONSTERS.md`、`runtime/gu/README.md`；API §5.3.8（内置原生内容注册）、SDK 示例、多语言 README 对齐；`docs/README` 索引/快照更新（docs-links **89/0**）。
-- 测试基线：`make ci` **1291 checks** 双后端（LuaJIT+Lua54）+ audio-pack **57** + docs **89/0** + `hit-settle-csv` **7** + rmod_check 0/0 + layering/native-abi；`make leak-runtime-mod` **1136/0**（valgrind 0 errors/0 leaks）；`make test-gu-content` 通过；`make test-settings-panel` 通过。
-- 实机：Linux run184（0.27 构建启动/任务冒烟，见 `evidence/p2/run184-0.27-preview-smoke.txt`）；此前 run174–run183 见证据索引。
+### 4. PR #37–#46 合并
+- #37（F1 Forge/Runtime 分列）；#38/#43（怪物观察/时间轴/共享命中历史/伤害优先级/实时地形）；#39 有界索引场景批次；#40 弹体/动态判定/骨骼/材质；#41 GU ports + 4G/Frontier 转换器；#42 Frontier 动作图/磁斩锤曲线；#44 怪物控制器扩展（`offsets`、`ACTION_HIT_ZONE/BREAK_HP/TRAP_BONUS`、`GRIP_TUMBLE/GUIDED/STUNNED`、`wide_moves`、`grip_frames/hits/slam/drop_watch`；ABI 17/992 不变）；#45 文件式 shader stage；#46 native scene 逐片元边缘光。证据 `run186`–`run197`。
+
+### 5. 其他
+- 音频/UI 字体（`rm.ui_font*`/`rm_native_ui_font_v1`）、统一 Runtime Mods 面板/依赖/`rmod_list`、drop-in 自动加载/`# off:`/残留行忽略、全平台。
+- 基线：`make ci` **1474 checks** 双后端 + `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs **91/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6 + native-abi/layering；`make leak-runtime-mod` **1474/0**（正常）/ **1283/0**（skip-WASM；valgrind 0/0）；`make test-gu-content` 376/376/381/0；`make test-settings-panel` 通过；导出 **52**。
+- 实机：run190–run201；run202 = 0.29.0-preview Linux 构建冒烟（`MHGUXX-Relink 0.29.0-preview`、town 60fps、`Runtime Mods 0/0`）。
 
 ## 发布资产（GitHub Releases；无需网盘）
-- `Linux-MHGUXX-Relink.0.27.0-preview.tar.gz`（55,497,825 bytes；SHA-256 `642bdc50f40a7ac1414a58f410f57ada5916685368ed8709b6e9a604062cff91`）— Linux x86_64 归档（`mhguxx-relink`/`mhgugame.so`/updater/`libmhgu_cloud.so`/pipelines/licenses/CJK 字体/空 data/mods/cheats/bonus；**不含游戏文件**；自备 `data/exefs`+`data/romfs`）。
-- `Windows-MHGUXX-Relink.0.27.0-preview.zip`（56,360,314 bytes；SHA-256 `8bf6870d663ba3486ebd088e1188d421ebe64d7bcc051ae2dbc55fc5c0396fe7`）— Windows x86_64 包（`mhguxx-relink.exe`/`mhgugame.dll`（CI `windows-runtime-no-gamedll` + 本地交叉链接同一 `gamelib.id`）/updater/`mhgu_cloud.dll`/SDL3/libshaderc/libusb/CJK/pipelines/licenses；**不含游戏文件与 `vulkan-1.dll`**）。
-- `Android-MHGUXX-Relink.0.27.0-preview-arm64.apk`（158,431,873 bytes；SHA-256 `2ffd3cfd52e4bee09913352e60542792b2e00b6122dc049971a0e7f26861d40c`）— Android arm64-v8a APK：versionName `0.27.0-preview`、package `io.github.morerokk.mhguxxrelink.preview`（可与正式包并存）、**debug 签名**（不能覆盖正式版）；含 libmain/libmhgugame/libSDL3+assets（不含游戏文件）。
-- `SHA256SUMS-0.27.0-preview.txt` — 三个资产的 SHA-256（以该文件为准）。
-- 源码：GitHub 自动生成的 tag 源码归档（`0.27.0-preview`）。
-- **未附**：OHOS HAP（需 OHOS 工具链/签名 + 真机验证）；Windows/Android 真机运行验证；`generated/` 重生成（`GEN_ID` 与当前 tools 不一致的遗留仍在：预览包沿用现有 `generated/` 构建，`make dist` 守卫不通过时用 `tools/dist.py` 直接打包；正式版前需 `make gen` + 全量回归，见 HELP-WANTED §6）。
-
-## 验证基线（2026-12-27）
-- `make -j8 VERSION=0.27.0-preview` 通过（新增 `runtime/gu` ARM32 Rust 镜像，需 `rustup target add armv7a-none-eabi`）。
-- `make ci`：**1291 checks** 双后端 + audio-pack 57 + docs-links **89 文件 0 断链** + `hit-settle-csv` 7 + rmod_check 0/0 + test-layering OK + native-abi v17。
-- `make leak-runtime-mod`：**1136 checks / 0 failures**；valgrind **0 errors / 0 leaks**。
-- `make test-gu-content` 通过（Relink 解释器/JIT 内置 GU 适配器）；`make test-settings-panel` 通过。
-- 实机 Linux run184：0.27 构建启动/任务 404 冒烟（见证据）；旧 run122–run183 证据保留。
-- Windows CI：tag `0.27.0-preview` 的 `windows-runtime`（run 52062340925）**success**（含新的 `runtime/gu` Rust 构建）；`mhgugame.dll` 本地交叉编译（gamelib.id a40a39ccca237293），`unzip -t` 通过；tag/master `runtime-mods-ci` 运行结果见 GitHub Actions。
-- 无 open PR（PR #31–#36 已合并；上一版 #24 等已合并）。
+- `Linux-MHGUXX-Relink.0.29.0-preview.tar.gz`（**66,055,815 bytes**；SHA-256 `d24d9d694464164c9a0cffa302cd6a1bd3faa7cecff0d09660217fe31516f160`）— Linux x86_64：`mhguxx-relink`/`mhgugame.so`/updater/`libmhgu_cloud.so`/pipelines/licenses/CJK 字体/空 data/mods/cheats/bonus；**不含游戏文件**；`tar -tzf` 通过；updater 0.29.0-preview。
+- `Windows-MHGUXX-Relink.0.29.0-preview.zip`（**66,999,418 bytes**；SHA-256 `7d4238a41c0823da9aade41549f8de48e4cf9471fe7e2783dc4b50b76d94169f`）— Windows x86_64：`mhguxx-relink.exe`（含 `0.29.0-preview`）/`mhgugame.dll`（CI `windows-runtime-no-gamedll` run `52167887956` + 本地交叉链接同 `gamelib.id` a40a39ccca237293）/updater/`mhgu_cloud.dll`/SDL3/libshaderc/libusb/CJK/pipelines/licenses；**不含游戏文件与 `vulkan-1.dll`**；`unzip -t`/PE 导入导出校验；未在 Windows 实机运行。
+- `Android-MHGUXX-Relink.0.29.0-preview-arm64.apk`（**169,180,101 bytes**；SHA-256 `85525d9c57eab890595b89d03fb7a8255f5216dc54dd466687b4d83d86b050b5`）— Android arm64-v8a：`versionName 0.29.0-preview`、`versionCode 1467`、`package io.github.morerokk.mhguxxrelink.preview`（可与正式包并存）、**debug 签名**（不能覆盖正式版）；含 libmain/libmhgugame/libSDL3+assets（不含游戏文件）；`aapt2`/`apksigner` 通过；未真机。
+- `SHA256SUMS-0.29.0-preview.txt` — 三个资产的 SHA-256（以该文件为准）；源码：tag 自动归档。
+- **未附**：OHOS HAP（需 OHOS 工具链/签名+真机）；4:3 模组（单独交付，不随仓库/包）；Windows/Android 真机验证；`generated/` 重生成（沿用现有 `generated/`，0.25–0.28 做法）。
 
 ## 升级注意
-- **新设置**：`[Upscaler] FrameGeneration` 默认 Off（需要 FSR 且 HDR 关；不想要补帧无需改）；`[Application] ForgeMenuScale` 默认 100；`AllowLiveJoin` 说明见 README。
-- **内置原生内容注册（§5.3.8）**：新模组走 `rm_native_register_content_v1` / Lua `mhgu.native_rows` 等；与旧 `mhgu-sdk.nro`/`frontier_maps.nro` 插件可共存，但**混用前备份整个存档目录**，同表 ID 不得重复；混用仅读取旧 `mhgu-sdk-<slot>.json`，保存写新版 `relink-content-<slot>.json`。
-- **旧克隆注册（0.26）**：`mhgu.weapon`/`mhgu.style` 的图标/命中/风格字节行为保留；`mhgu.weapon_type` 是类型层，不会自动出现在原生工坊/风格菜单；要菜单显示请用 §5.3.8。
-- **drop-in 默认**：`runtime_mods/<id>/` 自动加载（0.26 起）；旧 `enabled.txt` 兼容；删除文件夹即卸载。
-- **Android 预览包**：`.preview` 包名 + debug 签名，可与正式版并存，不能覆盖正式版。
-- 预览版为 pre-release tag，建议手动覆盖安装，自动更新器只跟随正式 latest；外部模组（Eden Browser、Anime Toon 等）不打包/不内置/不自动启用。
+- **0.28 用户**：0.28 已撤回；请改用 0.29.0-preview。旧虚拟按键 API（`rm_native_touch_button_v1`/`state` 仅 down/pressed/visible）已替换为 v2 + 原始流；`rm.touch_button_*` 旧字段仍在（`down/pressed/visible`），新增字段向后兼容；`visible=false` 现在只隐藏宿主绘制、仍可命中——老代码若想“隐藏且不可点”请同时设 `hit=false`。
+- **画面比例**：F1 Display 预设 + Custom；`Auto` 跟随窗口/屏幕；1:1..10；优先级 `MHGU_ASPECT` > mod `startup_aspect`（后加载者）> F1/配置 > Auto。
+- **虚拟按键**：独立于 `[Touch] Enable`（PC 上也显示/可点）；不需要时禁用模组；按钮坐标按窗口比例，不随 4:3 黑边自动对齐；`touch_events` 每帧读取。
+- **Shader**：`shaders/` 与 `rm.shader_*` 共存顺序见文档；`MHGU_SAVE_GLSL=1` 双命名；`test-mod-shaders` 纳入 CI。
+- **Android 预览包**：`.preview` 包名 + debug 签名，可与正式版并存、不能覆盖正式版；预览版为 pre-release，自动更新器只跟随正式 latest；外部模组不打包/不内置/不自动启用。
+- **旧 mod 兼容**：ABI 17/992 不变；PR #44 新动作/字段 opt-in；未知字段旧宿主会拒绝（文档已列）。
 
-## 已知边界 / 待补全（详见 P2-HELP-WANTED）
-- 原生商店/工房/强化/派生/装备箱 UI 与真实内容表注入：§5.3.8 已提供内置原生注册后端；**真实游戏逐屏验证**（交易/工房/风格菜单/怪物行为/狩技/换装/存档往返/联机回放）仍需项目方或贡献者完成，`test-gu-replay` 需要外部 Unicorn/上游夹具/`main.elf`，本机未跑。
-- Windows/Android/OHOS 真机运行验证；Windows 包仅 CI 构建 + 交叉链接/解包检查；Android 仅 apksigner/静态检查；OHOS HAP 未附。
-- `generated/` 重生成 + 全量回归（正式版前必做）。
-- 旧 run183 克隆注册路径的菜单注入（风格列表 0x748b7c/0x7490fc、工坊类别/目录 0x592fe0/0x593514/0x6f9438…）仍未做；新注册请优先 §5.3.8。
-- 其它：真实 Opus 编码/MCA 语音播放隔离验证、联机收发仅本地包回放等，见 HELP-WANTED。
+## 已知边界 / 待补全（详见 P2-HELP-WANTED 与各 run 证据）
+- Windows/Android/OHOS 真机运行未验证（Windows 仅 CI+交叉链接/解包；Android 仅 badging/apksigner；OHOS HAP 未附）；真实双人/双实例 LDN/ITEMFX 同步未实测。
+- 触摸/虚拟按键：Android/OHOS 真机多指与真实触屏、与内置触控/菜单手势重叠、WASM/native 实机未验证；`touch_events` 64 条溢出丢最旧；按钮坐标不随 4:3 黑边对齐；无图标/摇杆（模组可用轨迹+自绘实现）。
+- 画面比例：触控布局随 5:4/1:1/4:3 的位置、装备/商店/过场/FMV、FSR/HDR+窄比例未实机；F1 预设仅 headless 测试；`rm.ui_panel` HUD 固定 1280x720 逻辑坐标。
+- 视觉同步/代理模型：玩家 body 等 actor 类代理未单独确认；`rm.shader_*` 可见改色/描边未单独验证；compute/route hook（native-only）边界；float/>8 参数 call_point。
+- 旧 run183 克隆注册路径的原生菜单注入仍未做（优先 §5.3.8 内置注册）；`test-gu-replay` 需外部夹具/`main.elf`；真实 Opus/MCA 隔离验证、联机收发完整测试等见 HELP-WANTED。

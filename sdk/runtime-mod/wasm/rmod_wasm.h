@@ -148,6 +148,48 @@ RM_IMPORT("rm_net_sendto") extern int rm_net_sendto(int handle, const char *host
 RM_IMPORT("rm_net_recvfrom") extern int rm_net_recvfrom(int handle, void *buf, int max, int timeout_ms, char *host, int hostsz, int *port);
 RM_IMPORT("rm_net_close") extern void rm_net_close(int handle);
 RM_IMPORT("rm_net_resolve") extern int rm_net_resolve(const char *host, int hl, char *out, int outsz);
+// LDN virtual-network UDP sockets (rm.net_ldn_*; vsock/LDN, not host OS sockets). open returns handle 1..16 or -1;
+// send/sendto return bytes or negative; recv returns bytes (0 = empty datagram), -1 = none queued, -2 = error.
+RM_IMPORT("rm_net_ldn_open") extern int rm_net_ldn_open(int port);
+RM_IMPORT("rm_net_ldn_send") extern int rm_net_ldn_send(int handle, const void *data, int len);
+RM_IMPORT("rm_net_ldn_sendto") extern int rm_net_ldn_sendto(int handle, const char *ip, int iplen, int port, const void *data, int len);
+RM_IMPORT("rm_net_ldn_recv") extern int rm_net_ldn_recv(int handle, void *buf, int max);
+RM_IMPORT("rm_net_ldn_close") extern int rm_net_ldn_close(int handle);
+// Proxy model/resource API (rm.proxy_* in Lua / rm_native_proxy_v1 in native). create takes a resource name and an
+// optional packed dependency blob: repeated <u32 LE type><u8 name_len><name bytes> (up to 4 entries). Returns handle
+// 1..8 or -1; ready: 1 ready / 0 pending / -1 failed; model: guest model address (0 if bad); draw uses the ctx from a
+// game.actor.draw / game.model.draw_model hook and optional 3-word masks; destroy: 0 or -1 (best effort).
+RM_IMPORT("rm_proxy_create") extern int rm_proxy_create(const char *name, int name_len, unsigned type, const unsigned char *deps, int deps_len);
+RM_IMPORT("rm_proxy_ready") extern int rm_proxy_ready(int handle);
+RM_IMPORT("rm_proxy_model") extern unsigned rm_proxy_model(int handle);
+RM_IMPORT("rm_proxy_draw") extern int rm_proxy_draw(int handle, unsigned ctx, const unsigned *masks);
+RM_IMPORT("rm_proxy_destroy") extern int rm_proxy_destroy(int handle);
+// Call a game function/named point from a hook/host.frame (game thread). `original` != 0 bypasses hooks at the entry
+// (replay path; no re-entry into the mod's own AROUND hook). args: up to 8 u32 (NULL if none); out: optional r0.
+// Returns 0 on success, -1 on error (unknown point, no game-thread CPU, >8 args).
+RM_IMPORT("rm_call_point") extern int rm_call_point(const char *name, int name_len, const unsigned *args, int argc, int original, unsigned *out);
+// Script shader overrides/patches (see Lua rm.shader_override / rm.shader_patch / rm.shader_clear). stage 0/1/5
+// (vertex/fragment/compute); code = guest shader code address (from MHGU_SAVE_GLSL dumps: build/glsl/<code>_fs.glsl etc);
+// code 0 = every shader of that stage. override: full Vulkan GLSL replacement (must keep bindings/varyings). patch:
+// replace old_text (1..65536 bytes) with new_text (0..65536; all != 0 replaces every occurrence). Returns handle >= 1 or -1.
+RM_IMPORT("rm_shader_override") extern int rm_shader_override(int stage, unsigned code, const char *source, int source_len);
+RM_IMPORT("rm_shader_patch") extern int rm_shader_patch(int stage, unsigned code, const char *old_text, int old_len, const char *new_text, int new_len, int all);
+RM_IMPORT("rm_shader_clear") extern int rm_shader_clear(int handle);
+// Virtual on-screen buttons (touch/mouse; see Lua rm.touch_button_* and native v2). x,y window fractions; size is
+// diameter/height; visible = host draws; hit = takes touches (independent: visible=0,hit=1 = invisible hit area);
+// buttons = "A", "X+A", ... ("" = none). add returns handle >=1 or -1; set replaces all fields (label required).
+// state returns -1 or flags: bit0 down, bit1 pressed, bit2 released, bit3 canceled, bit4 visible, bit5 hit, bit6 inside
+// (edges cleared by the call). state2(handle, geo, pointers): geo[0..5]=x,y,start_x,start_y,dx,dy (double, window fractions
+// / height units); pointers = unsigned captured-pointer count; returns flags or -1 (clears edges; use state or state2).
+// Raw touch stream: rm_touch_points(out,max) rows of 8 doubles (id,source,x,y,start_x,start_y,dx,dy; source 0 touch /
+// 1 mouse); rm_touch_events(out,max) rows of 9 doubles (id,source,phase,x,y,start_x,start_y,dx,dy; phase 0..3). Return count/-1.
+RM_IMPORT("rm_touch_button_add") extern int rm_touch_button_add(const char *label, int label_len, const char *buttons, int buttons_len, double x, double y, double size, double opacity, int visible, int hit);
+RM_IMPORT("rm_touch_button_set") extern int rm_touch_button_set(int handle, const char *label, int label_len, const char *buttons, int buttons_len, double x, double y, double size, double opacity, int visible, int hit);
+RM_IMPORT("rm_touch_button_remove") extern int rm_touch_button_remove(int handle);
+RM_IMPORT("rm_touch_button_state") extern int rm_touch_button_state(int handle);
+RM_IMPORT("rm_touch_button_state2") extern int rm_touch_button_state2(int handle, double *geo, unsigned *pointers);
+RM_IMPORT("rm_touch_points") extern int rm_touch_points(double *out, int max);
+RM_IMPORT("rm_touch_events") extern int rm_touch_events(double *out, int max);
 RM_IMPORT("rm_ui_panel_remove") extern int rm_ui_panel_remove(int handle);
 RM_IMPORT("rm_ui_text") extern void rm_ui_text(const char *text, int tl);
 RM_IMPORT("rm_ui_button") extern int rm_ui_button(const char *label, int ll);

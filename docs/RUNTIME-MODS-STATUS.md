@@ -6,11 +6,11 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-27，run189 后）
+## 当前状态快照（2026-12-28，run201 后；PR #45/#44/#46 已合入；0.28 已撤回，0.29.0-preview 发布）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1379 checks**）+ `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1194/0**（正常 1379/0）；
-  `tools/check_host_symbols.py` **46 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**1474 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1283/0**（正常 1474/0）；
+  `tools/check_host_symbols.py` **52 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -713,6 +713,29 @@
 - **用户实机反馈的边界（如实记录）**：加工店→生产武器只有原版 14 类、道具箱→更改风格·狩技只有原版 6 风格，看不到“测试”。原因：本轮完成的是**注册/运行时身份**层（lookup 克隆、名称/数值/图标绑定、类型/style 元数据与占号、装备时 base 风格应用），未注入 GU 原生菜单：① 更改风格列表是 GU 6 条原生记录+8 行控件（需按 super-wzk `weapon/style/menu.rs`：0x548b7c open/0x5490fc update/0x557d78/0x54edec/0x54ee34/0x557d90/0x5c5500/0x5c55b0/0x637958/0x561270 注入自定义风格行、选择/应用/保存 style_id）；② 生产武器是 GU 14 类类别行 + 原生生产目录（需按 `weapon/trade/menu.rs`+`native.rs`：0x592fe0/0x593514 类别、0x6f2b30 open_smith、0x6f9438/0x6f53e4/0x6f8648/0x6f9b18 目录/行/详情、提交/素材等）；③ 自定义 style_id/type_id 的存档/联机同步（super-wzk profile/multiplayer）亦未接入。文档 HELP-WANTED §1/§2 与 evidence run183 已把“注册层可用 ≠ 原生菜单已显示”和下一步写清。
 - 测试计数更新：1021→1025 checks、941→945 leak（新增 `test_mhgu_weapon_type` +4 checks；`test_content_icon_record` 已在 run182）。
 
+## 虚拟按键/触摸 API 通用化（run201，2026-12-28；0.28 撤回，0.29 重新发布）
+
+- **0.28.0-preview 撤回**：release 与 tag 已删除（该版虚拟按键仅 `down/pressed/visible`，无法做轮盘/滑块，且 `visible=false` 同时禁用命中）；0.29.0-preview 重新发布。
+- **虚拟按键 v2**：`spec` 新增 `hit`（与 `visible` 分离：`visible=false,hit=true` 隐身触控区、`visible=true,hit=false` 仅展示）；`state` → `down/pressed/released/canceled/visible/hit/inside/pointers/x/y/start_x/start_y/dx/dy`（沿读取后清零；每按钮≤16 捕获指针、主指针=最早仍按住；`dx=(x-start_x)*aspect, dy=y-start_y`）；捕获后移动任意位置、松开任意处释放；菜单/输入/聊天/布局编辑/FocusLost → canceled；`buttons` 仍可选喂游戏键。捕获鼠标移动被按钮消费、不转镜头/游戏。
+- **原始触摸/指针流**：`runtime/touch_track.c/.h`（≤10 指针 + 64 事件环；真实手指 source=0 + 桌面左键 source=1；`down/move/up/cancel`；窗口比例 + dx/dy 高度单位；非活动状态清空）；Lua `rm.touch_points()`/`rm.touch_events(max)`；WASM `rm_touch_points/events`（8/9 doubles 每行）；native `rm_native_touch_stream_v1`（24B；point 32B/event 36B；`runtime/mod_native_touch_stream.h`）。
+- **Native/WASM**：`rm_native_touch_button_v2`（40B abi=2；spec 56B flags visible/hit；state 40B 轨迹/沿/inside/pointers；0.28 的 v1 移除）；WASM `add/set` 加 `hit`、`state` flags 扩到 bit6、`state2(geo,pointers)`；导出 50→**52**（v2 + stream）。
+- **测试**：`tests/test_touch_buttons.c` 重写（轨迹/沿/多指/主指针切换/鼠标捕获/隐身与仅展示/`set`/owner/原始流 64 环/reset）；无头 **1474**（+3）：`touch-button-test` 隐身 `hit=true` 轮盘按钮（press/move/release/cancel/remove）+ `touch-stream-test`（`rm.touch_points/events` 鼠标 down/move/up）+ native/WASM fixture + `test_native_abi` 40/56/40 + 24/32/36；`make ci` 1474、leak **1474/0** 正常 / **1283/0** skip-WASM（valgrind 0/0）、gu 376/376/381/0、settings-panel 通过；导出 52。
+- **真实游戏 run201**（Linux town，`.work/wheel` 本地探针，不提交）：`visible=false,hit=true,size=0.8` 隐身触控区 + `rm.ui_panel(hud)` 自绘轮盘；鼠标按下 `wheel OPEN hit=true vis=false raw_points=1 raw_events=1` → 右上 `TRACK x=0.63 y=0.50 dx=0.12 dy=0.00 inside=true pointers=1 sector=right` → 上 `TRACK ... dx=0.00 dy=-0.13 ... sector=up` → F12 截图（`run201-wheel.png`，无宿主默认按钮、轮盘上扇区高亮）→ 松开 `wheel CLOSE sector=up dx=0.00 dy=-0.13`；无 error。
+- **未验证/边界**：Android/OHOS 真机多指/触屏；WASM/native 实机；与内置触控/菜单手势重叠；64 事件溢出丢最旧；按钮坐标窗口比例不随 4:3 黑边对齐。
+- 证据：`evidence/p2/run201-touch-general.txt`、`run201-wheel.png`、`run201-wheel.log.txt`；`run199` 为撤回的 0.28 旧版记录（已被本项取代）。
+
+## 0.28.0-preview 撤回；0.29.0-preview 第五预览版发布（2026-12-28）
+
+- **0.28.0-preview**：曾发布后按“虚拟按键 API 需更通用”撤回——GitHub release 与 tag `0.28.0-preview` 已删除，不再提供资产。
+- **0.29.0-preview**（当前预览版，tag 最终指向发布说明/资产提交；代码=`edc9bfd1` + 发布文档提交）：内容 = 0.28 的 PR #37–#46 / run185–199 + **run201 虚拟按键/触摸通用化 + 原始触摸流**（导出 52；基线 1474/1474·1283；见上节）。
+- 资产（见 `RELEASE-P2-PREVIEW.md`）：
+  - `Linux-MHGUXX-Relink.0.29.0-preview.tar.gz`：66,055,815 B；sha256 `d24d9d694464164c9a0cffa302cd6a1bd3faa7cecff0d09660217fe31516f160`；`tar -tzf` 通过。
+  - `Android-MHGUXX-Relink.0.29.0-preview-arm64.apk`：169,180,101 B；sha256 `85525d9c57eab890595b89d03fb7a8255f5216dc54dd466687b4d83d86b050b5`；`package io.github.morerokk.mhguxxrelink.preview`、`versionName 0.29.0-preview`、`versionCode 1467`、`arm64-v8a`、debug 签名；`aapt2`/`apksigner` 通过；未真机。
+  - `Windows-MHGUXX-Relink.0.29.0-preview.zip`：66,999,418 B；sha256 `7d4238a41c0823da9aade41549f8de48e4cf9471fe7e2783dc4b50b76d94169f`；CI `52167887956` success + 本地交叉 `mhgugame.dll`（同 gamelib.id `a40a39ccca237293`）；`unzip -t`/PE 导入导出/版本串通过；未 Windows 实机（CI run `52167887956` + 本地交叉 `mhgugame.dll`；未 Windows 实机）。
+  - `SHA256SUMS-0.29.0-preview.txt`；GitHub pre-release tag `0.29.0-preview`。
+- 验证：`make ci` **1474 checks** 双后端 + `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6 + native-abi/layering；`make leak-runtime-mod` **1474/0** 正常 / **1283/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 376/376/381/0；`make test-settings-panel` 通过；导出 **52**；Linux 冒烟 run202（`MHGUXX-Relink 0.29.0-preview`、town、`Runtime Mods 0/0`）；Android badging/apksigner；Windows `unzip -t`/PE 导入导出/版本串；`runtime-mods` CI（tag/master）见 Actions。
+- 说明/边界：4:3 模组 `aspect-43` 仍不随仓库/发布包（单独交付下载目录）；Windows/Android/OHOS 真机未运行；OHOS HAP 未附；`generated/` 沿用现有版本；外部模组不打包；完整未验证项见 `RELEASE-P2-PREVIEW.md`、P2-HELP 与 `run201-touch-general.txt`。
+
 ## 0.27.0-preview 第三预览版发布（2026-12-27）
 
 - 同步：`master` fast-forward 到 `60a98e05`（origin PR #31–#36）→ 合并 `upstream/master` `682d7dba`（0.24.2→18 commits），merge commit `e7c3e448`；备份分支 `backup/pre-upstream-0.24.2`。冲突解决见 `docs/STATUS.md` 的 upstream sync 条目（`framegen.c/h` 拆分 `ohos_framegen.c/h`；vk/fsr/config/settings/locale/tests/exec 合并）。
@@ -741,7 +764,7 @@
   - 证据：`evidence/p2/run185-forge-narrow-bridge.txt`、`run185-forge-*.log.txt`、`run185-forge-companion.png`。
 - 边界：仅 Linux + 本地测试 NRO；Windows/Android/OHOS companion 未实测；本地 ForgeBench/hookbench/预设/NRO 不提交（`poc/forge-bench` 仅源码；预设来自外部项目）；仍是窄桥，无全量 Forge 兼容、无热卸载/回滚。
 - 附带修复：上游同步合并后 `ja/fr/de/ru` 缺 `Forge menu scale (%)`/`Frame generation`/`Light`/帮助/`Between 50 and 300` 6 个键（`make test-settings-locale` 失败）——补齐四语条目并保持与 es 同序；`tests/test_settings_locale.py` 通过（字体覆盖 OK）。PR #37–#39 后 `make ci` 测试计数为 **1318 checks**（0.27.0-preview 发布时为 1291），leak 为 **1157/0**（发布时 1136）。
-- 基线：`make ci` **1318 checks** 双后端 + audio 57 + docs-links **90/0** + hit-settle-csv 7 + rmod_check 0/0 + layering + native-abi v17；`make leak-runtime-mod` **1157/0**；`make test-gu-content`/`test-settings-panel` 通过（本轮重新验证见下）。
+- 基线：`make ci` **1318 checks** 双后端 + audio 57 + docs-links **91/0** + hit-settle-csv 7 + rmod_check 0/0 + layering + native-abi v17；`make leak-runtime-mod` **1157/0**；`make test-gu-content`/`test-settings-panel` 通过（本轮重新验证见下）。
 
 ## PR #40/#41 合并与验证（run186，2026-12-27）
 
@@ -786,3 +809,128 @@
 - **审查要点**：已核对 GU 前插排序方向（低优先级先入队→高优先级最终先检测）、同值保序、非显式槽 `enqueue_index` 不变、`RESHAPE` 提前返回保留组/序号与 CLIP、`groups[]` 预填处理同 tick 取消/到期交接、`monster_trace` 失败保留输出/预算/重入保护、`gu_trace` Cpu 恢复与交换区边界、`rm_monster_hit_group` 仅 ATTACK/LAUNCH 且 ≤255、ABI 尺寸断言、导出清单 46。
 - **边界（未验证）**：新 group/priority/CLIP_TERRAIN/地形查询的**实机行为**未在本机复验（需自定义控制器；作者 Windows Recomp 离线实测与 Android 交叉编译；本机仅构建 + synthetic GU + API 测试 + 无 mod 启动）；GU 固定地址/结构在 Linux 未触发；Android 真机/多人/跨版本镜像未测。证据：`evidence/p2/run189-pr43-merge.txt`、`run189-pr43-smoke.png`/`.log.txt`、`run189-pr43-ci-summary.txt`。
 - 上游 PR 观察不变：`morerokk/MHGURecomp#613`（Forge 128→512/regions 2048）open、maintainer 暂缓；`#59` macOS open/冲突。
+
+## Shader/Render 接口与视觉同步参考（run190，2026-12-27）
+
+- **需求**：用户指出没有正式通用 shader API，要求补全；并给出 `XDfield/MHGURecomp-Multiplayer-Visual-Sync`（Forge 2.0 AArch32 NRO，MIT，v0.1.0）作为参考，按既有做法用外部模组补接口。
+- **参考模组分析**：该插件**不使用 shader/NVN/材质 API**；它 hook `draw_model`（+0x93b124）、`pose_a/b`（+0x955c84/0x956aa0）、`actor_draw`（+0x539da4）、道具效果（+0x2fafc4）、资源管理器 vtable+0x30；读/写 actor 部件、model kind→record 骨架、root 矩阵；用 `_ZN2nn6socket*` 走 vsock/LDN UDP 广播（47350，mod 8）做纯 CPU 表现同步。其 hook 地址在当前 `generated/main` 全部存在；在本 fork 作为**全局 Forge 插件**实测可加载/初始化（`mirror init base=00200000 start_clip=00b54640 draw=1 eval=1/1 fx=1 actor=1`；`channel open port=47350 mod=8`；单机，双端同步未测）。
+- **新接口 `rm_native_render_v1`**（可选 native 导出，46→**47**；`runtime/mod_native_render.h`）：
+  - `shader_transform_add/remove`：在宿主编译游戏 NVN shader 的 Vulkan GLSL（VS/FS/CS）前，按 stage + code 地址/FNV 哈希回调改写；链式、1 MiB、失败保原、复用原 `ShaderInfo`/管线/缓存；`rmod_init` 注册；保持原绑定接口；native-only。
+  - `route_hook/unhook`：按 `nvn*` 名称包装 NVN HLE 路由（含游戏尚未 `nvnDeviceGetProcAddress` 解析时的提前注册：host 预建 slot，游戏拿到 wrapper；`original` 宿主原实现；LIFO/失败/卸载恢复）；辅助 `nvn_args("iiiil")`/`arg_*`/`ret_*` 解码/写返回；不依赖裸 `hle_*`/guest call-site 补丁。
+  - 实现：`runtime_mod.c` 注册表/所有权 + `dispatch.c` `hle_route_replace/restore`（原子 slot）+ `nvn/vulkan/exec.c` 编译前变换 + `nvn/nvn_args.c`/`main.c` 绑定（headless 不链接）；`test_native_abi` 88B 布局断言；`test_render_api`（+14 checks）；`native_p4_mod` 真实 fixture 导出/错误路径。
+- **视觉同步参考补全**：命名点 `game.model.draw_model`/`game.model.pose_a`/`game.model.pose_b`/`game.actor.draw`/`game.item.effect`/`game.model.start_clip`；`model.lua` 增 `skeleton/apply_skeleton/kind_* /root_words/set_*` 与 `actor_for_slot/local_slot/actor_for_local/actor_parts`（kind map +0x498、record +0x10、root +0xb0；sPlayer +0x1c+4*slot、actor+0x2384 parts；town/quest 有效，存档选择/预览为 0）。
+- **本地验证**（Linux x86_64，master 工作树；本地夹具 `.work/render-hook` 不提交）：`make -j8` OK；`make ci` **1393 checks** 双后端 + audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale(2+6) + layering/native-abi；`make leak-runtime-mod` **1393/0**（正常）/ **1208/0**（skip-WASM；valgrind 0/0）；`test-gu-content` OK。真实游戏 run190（native `render-hook` + Lua `model-probe`，town 60fps）：`[shader] mod GLSL transform` VS/FS 生效并编译；`nvnCommandBufferDrawElementsBaseVertex` wrapper 转发 50 万+次画面正常；frame1500 `draws=52288/actor.draw=51633/pose=6911/start_clip=55/item=0`；`probe TOWN actor=203096448 path=player\mod\f\pl734\f_body734 parts=9 kinds=19 root_words=16 apply=19`；截图 `evidence/p2/run190-render-shader.png`（Bherna 正常）。外部视觉同步插件证据 `run190-visual-sync-forge-load.*`（单机加载/初始化；双端未测）。
+- **边界/未补**：shader/route 仅 native；GLSL 变换须保持原绑定/varying（不能增删绑定），已编译 shader 不回改；仅注释追加验证了编译/缓存路径，未验证着色效果，未与 Anime Toon 同场；compute 未实机；route 仅 `nvn*`、每 mod 每路由 1 个、最多 64；视觉同步还缺**代理模型/资源创建绘制**、**LDN/vsock 广播 API**（`rm.net_*` 是 OS socket，不走 vsock/LDN）、**道具效果调用重放 helper**；自定义新几何 GLSL pipeline 未做。文档：API M5-5/§9、NATIVE-ABI-POLICY、GUIDE §7.4.2、ANIME-TOON-COMPAT、FORGE-COEXISTENCE。
+
+## 视觉同步接口第 1 步：LDN/vsock 虚拟局域网广播网络（run191，2026-12-27）
+
+- **需求/参考**：外部视觉同步插件用游戏 `_ZN2nn6socket*`（vsock/LDN）UDP 广播做 MSYNC（47350、mod 8）；RM 原有 `rm.net_*` 是宿主 OS socket，无法跨 LDN。用户在确认 Lua/WASM 也需要 shader 接口后，要求先做完视觉同步、一步步来（本 Goal 第 1 步）。
+- **新增**：
+  - `runtime/net/ldn_mod.h`：`RmNetLdnOps`（open_udp/sendto/recvfrom/close/own_ip/broadcast_ip）+ `vsock_host_*`；`runtime/net/vsock.c` 在 `VSock` 表中直接创建/绑定 UDP socket、经 `ldn_send` 广播/单播、非阻塞读队列、关闭；`main.c` 启动时绑定。
+  - `runtime/runtime_mod_net.c`：`rm_host_net_ldn_open/send/sendto/recv/close` + 每 mod 16 句柄 owner 表 + `rm_net_ldn_drop_owner`（`remove_mod_bits` 调用）；广播用 `ldn_broadcast_ip()`/0xFFFFFFFF；`sendto` 点分 IPv4；错误走 `rm_host_set_error`。
+  - Lua：`rm.net_ldn_open/send/sendto/recv/close`（`runtime_mod_lua.c`）；WASM：`rm_net_ldn_open/send/sendto/recv/close`（`runtime_mod_wasm.c` + `rmod_wasm.h`）；native：`rm_native_net_ldn_v1`（`runtime/mod_native_net.h`，getter、48B、导出 47→**48**）；`rmod_check.py` KNOWN_API；`tools/check_host_symbols.py`。
+- **验证**：`make test-runtime-mod` **1400/0**（+7；`test_net_ldn_api`：假 ops 绑定后真实 Lua fixture `net-ldn-test` 得到 `1/5/hello/169.254.1.2/47350/2/true/nil`，广播 dst `ffffffff:47350`、单播 `7f000001:1234`、close 1 次；错句柄 close 报错）；`native_p4_mod`（导出/ABI/headless 错误路径）、`wasm_p4_mod`（import 解析）、`test_native_abi`（48B/偏移）；`make leak-runtime-mod` **1400/0** 正常 / **1215/0** skip-WASM（valgrind 0/0）；`test-gu-content` 通过；真实游戏 run191（town）：`open(47350)=1`、`send=4`、`sendto=6`、`recv=nil`（单机离线无大厅）、`close=true`、重复 close 报错，城镇渲染正常（`evidence/p2/run191-ldn-net.*`）。
+- **未验证/边界**：双实例或真实联机的跨进程 LDN 交付未实测（底层就是游戏的 `ldn_send`/`vsock_deliver`；离线 send 返回长度但被丢弃、广播会回送本机需自过滤）；WASM recv 未暴露发送方 IP/port；Windows/Android 实机未测；`rm.net_ldn_*` 与 `rm.net_*` 并存但用途不同。
+- **下一步（Goal）**：代理模型/资源创建与绘制 API → 道具效果调用/重放 → shader/render 扩到 Lua/WASM（静态 shader override 等）。
+
+## 视觉同步接口第 2 步：代理模型/资源 API（run192，2026-12-28；帕利科副本已可见）
+
+- **需求/参考**：视觉同步需要额外模型代理（随从/坐骑/远端玩家等）；参考插件的 `get_resource` + 模型初始化/绘制/销毁序列。用户要求先做视觉同步接口、再扩 Lua/WASM shader/render（Goal 第 2 步）。
+- **新增**：
+  - `runtime/mod_native_proxy.h` + `runtime/runtime_mod_proxy.c`：`rm.proxy_create(name[, {type, deps}])`、`ready`、`model`、`draw(h, ctx[, masks])`、`destroy`；资源管理器 `mgr=[0x2326a64]` vtable+0x30 `get_resource(mgr,type,name,2)`（资源 `+0x50 & 1` 就绪）；0xfd0 guest 模型存储 `0x9396a8`→`0x939da4`（校验 `+0xf0==res && +0x490!=0`）；`0x93b124(obj,ctx)` 绘制；`0x93992c` 销毁 + `0x887660` 释放；依赖 0..4；每 mod 8 句柄；`remove_mod_bits`→`rm_proxy_drop_owner`；ready/draw 仅游戏线程（`rm_host_guest_call`），create/destroy 可在 rmod_init。
+  - Lua/WASM 包装（`rm_proxy_*`；WASM deps blob `<u32 LE type><u8 len><name>`）；native 可选导出 `rm_native_proxy_v1`（48B，导出 48→**49**）；`lib/model.lua` `masks/set_masks`；`rmod_check` KNOWN_API；`test_native_abi` 48B/偏移。
+- **验证**：无头 **1405/0**（+5；`proxy-api-test` 3 项：create/model/ready pending/未 ready draw 错误/错参数/destroy/type+deps；model.lua `plain_skeleton/apply_plain_skeleton/shift_words/float_from_bits` 2 项）；native_p4/wasm_p4 fixture；`make ci` 通过、leak **1405/0** 正常 / **1220/0** skip-WASM（valgrind 0/0）、`test-gu-content` 通过。
+  - 真实游戏 run192（town，最终日志无 unmapped/error）：帕利科 `otomo\mod\ot147\o_body147` 代理（14 joints、同资源指针、基类 vtable、普通 joint 骨架、+1.5 x、真实 Palico draw_model ctx）→ **画面出现第二个帕利科**（`run192-proxy.png`/`-crop.png`：左代理副本、右原帕利科；`P drawn=900`）；玩家 body 代理（19 joints、kind 骨架、-1.5 x）`B drawn=900` 但截图中未单独辨认；`proxy_destroy` best-effort。
+- **根因修正**：早先“不可见”是测试 helper 误用——`model.float_from_u32` 是**读地址**接口（矩阵词值被当地址传入，把平移改成绝对值 1.5/原点的偏移并刷 unmapped 日志）；应用 `float_from_bits`/`shift_words`；且帕利科无 hunter kind map，应用 `plain_skeleton/apply_plain_skeleton` 而非 `skeleton/apply_skeleton`。
+- **剩余/下一步**：玩家 body 等 actor 类模型代理可见性单独确认（可选）/真实多玩家；**道具效果重放 helper**；双实例 LDN 交付验证；之后 Lua/WASM shader/render。详情 `evidence/p2/run192-proxy.*`。
+
+## 视觉同步接口第 3 步：道具效果调用/重放（run193，2026-12-28）
+
+- **需求/参考**：视觉同步 ITEMFX：hook `game.item.effect` 保存 `(actor,b,c,d)`，本地槽位正常调用，远端槽位扣住原生调用，事件到达后用**原始函数**重放一次（绕过自己的 AROUND hook）。
+- **新增**：
+  - `runtime_mod.c`：`rm_host_guest_call_original`（`fnhook_call_original` + `t_guest_cpu` 上下文；绕过入口所有 hook）与 `rm_host_call_point`；`rm.call_point(name,args[,{original=true}])`（Lua，返回 r0）；WASM `rm_call_point(name,nl,args*,argc,original,out*)`；native 可选导出 `rm_native_call_v1`（`runtime/mod_native_call.h`；24B；`call_point`/`call_addr`；导出 49→**50**）。
+  - `rmod_check.py` KNOWN_API 加 `call_point`；`test_native_abi` 24B/偏移；native_p4/wasm_p4 fixture 错误路径；`test_runtime_mod.c` `call-point-test` fixture。
+- **验证**：无头 **1409/0**（+4；fixture 在 `host.frame` 中：`original=true`→0xABCD 且 `g_original_calls==1`；`original=false`→走 `rt_dispatch`；未知点名/9 参数报错）；`make ci` 通过、leak **1409/0** 正常 / **1224/0** skip-WASM（valgrind 0/0）、`test-gu-content` 通过。
+  - 真实游戏 run193（quest 101；`wheel -1`×2 选道具 + `act ItemUse 4`，`game.item.effect` 实际触发）：`itemfx #1 actor=0c0f3220 slot=0 local=true args=00200001/00200001/00000000`，`original result=0`；
+    hook 内 inline `call_point(..., original=true)` → result=0、`events_after=1`；`host.frame` 延迟一帧 replay → result=0、`events_after=1`（不重入）；第 2 次使用后 `call_point(..., original=false)` → `events_after=3`、`itemfx #3 in_replay=true`；无 error/崩溃，任务内用药正常（截图 `run193-itemfx-replay.png`）。
+- **剩余/下一步**：真实双玩家 ITEMFX 同步/双实例 LDN 交付（尚未自动化联机）；WASM/native `call_point` 实机；浮点/超过 8 参数函数未支持；Windows/Android。之后把 shader/render 扩到 Lua/WASM（静态 shader override 等）。
+
+## Shader/Render 扩到 Lua/WASM：脚本 shader override/patch（run194，2026-12-28）
+
+- **需求**：用户确认 Lua/WASM 也需要 shader 接口，可在视觉同步接口之后做；视觉同步三接口（run191/192/193）完成后本轮落地。
+- **新增**（无新宿主导出，仍 50 项）：
+  - Lua：`rm.shader_override(stage, code_addr, glsl)`（1..1MiB；code=0 该 stage 全部）、`rm.shader_patch(stage, code_addr, old, new[, {all=true}])`（old 1..64KiB→new 0..64KiB）、`rm.shader_clear(handle)`。
+  - WASM：`rm_shader_override` / `rm_shader_patch` / `rm_shader_clear`（`rmod_wasm.h`）。
+  - 宿主：`runtime_mod.c` 脚本 action 表（≤16，每 mod 归属，`rm_render_drop_owner` 清理）+ 重写 `rm_render_transform_glsl`：脚本 action 按注册顺序应用（override/patch 可叠加）→ native 回调链 → 原有 HDR/FSR/`MHGU_GLSL_OVERRIDE`/编译；日志 `[shader] mod script override/patch ...`。
+  - 发现 shader：`MHGU_SAVE_GLSL=1` → `<cwd>/build/glsl/<code>_<vs|fs|cs>.glsl`。
+- **验证**：无头 **1420/0**（+11；`shader-script-test`：patch+wildcard+override+不匹配+clear 后失效；错误路径；WASM fixture；`rmod_check` KNOWN_API）；`make ci` 通过、leak **1420/0** 正常 / **1235/0** skip-WASM（valgrind 0/0）、`test-gu-content` 通过；真实游戏 run194（town，纯 Lua `shader-probe`）：
+  - `shader_probe registered patch=1 override=2 src_len=5113`；`[shader] mod script override: stage 1 code 7af72800 -> 5145 bytes`；`[shader] mod script patch: stage 1 code 7af34100 (1 occurrence, 4564 bytes)`；`frame=1200 clear=true/true`；无 shader/render/hook error，城镇截图正常。
+  - **未验证**：所选 shader 在当前镜头无明显可见变化（脚本改色的可见效果未单独验证）；compute 路径；脚本与 native 回调叠加实机；route hook 仍仅 native；Windows/Android。
+- **Goal 现状**：LDN 广播（单实例实机，双实例未测）、代理模型（帕利科副本可见；body 副本调用成功但未单独辨认）、道具效果重放（quest 101 实测 original=true/false）三接口已三端开放；Lua/WASM shader 静态 override/patch 已做；native 回调/route hook 保持。剩余未验证项：真实双人/双实例 LDN/ITEMFX 同步、Windows/Android 实机、玩家 body 类代理可见性、脚本可见着色效果、浮点/>8 参数调用；objective 是否收尾见下轮评估（或继续双实例 LDN 验证）。
+
+## PR #45 合入与 shader 接口整合（run195，2026-12-28）
+
+- **合并**：PR #45（Daozaa，`73e7500a`）→ `9d0acd4a`，与当前 master 无冲突；+348/−12、15 文件；PR CI success；无 review/comment。
+- **功能**：文件式 shader stage（`shaders/<16hex shader-id>.<vert|frag|comp>.<after|replace>.glsl`；内容寻址 ID；`relink_shader()`/`relink_stock_main()`；保留 stock 声明；binding/编译失败回退 stock；后加载 mod 优先、同 mod replace 优先；vertex 文件替换跳过 FSR capture；Lua/WASM/native 通用；`MHGU_SAVE_GLSL=1` 额外 dump `<id>.<stage>.<variant>.glsl`、`dump` 打印 `shader-id`）。
+- **整合**：
+  - 将 `test-mod-shaders` 接入 `make ci`、`.github/workflows/ci.yml`、`scripts/ci.sh`（此前只在 `test-runtime-mods` 聚合目标，CI 不跑）。
+  - 核对合并后 `compile_program` 顺序：run190 native 回调 + run194 脚本 patch 先改 stock → PR45 文件 stage 包装改后 stock（`relink_stock_main()`=改后 stock）→ `MHGU_GLSL_OVERRIDE`/HDR/FSR/编译；文档 `RUNTIME-MOD-SHADERS.md` + API M5-5/M5-9 已说明共享/优先级/双命名 dump。
+  - 推荐：Lua/WASM 需要保留 stock 声明+回退的 stage 入口改造用文件 stage；按 code 地址运行期快速 patch/override 用 `rm.shader_*`；任意 GLSL 逻辑用 native 回调；route hook 仍仅 native。
+- **验证**：
+  - `make test-mod-shaders` 通过（first/second 注册、after/replace/vert/frag/comp、覆盖优先级）；合并后 `make ci` **1426 checks** 双后端（含 PR44 +6）、audio 57、docs **91/0**、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；`make leak-runtime-mod` **1426/0** 正常 / **1235/0** skip-WASM；`make test-gu-content` 通过（376/376/381/0）。
+  - 真实游戏 run195（town）：`39bb9565677735a6.frag`（pass 012 最终合成，`7b8df200_fs.glsl`）：
+    - `.after` 红色乘色 → `[shader-mod] after-test 39bb...frag applied`，`run195-pr45-after.png` 整屏红色（中心平均 RGB `(101,105,79)`→`(100,26,19)`）；
+    - `.replace` 绿色乘色（`relink_stock_main(); c0.rgb *= vec3(0.4,1.0,0.4)`）→ `applied`，`run195-pr45-replace.png` 整屏绿色（约 `(42,109,31)`）；
+    - 组合 `stage-test`（文件 `.after` 39bb + `.replace` 0b91 + `rm.shader_patch(1,0x7af34100,...)`）→ 三条日志同时 applied、无 shader error（组合截图未保留）。
+  - 说明：pass 012 是最终合成 shader，故 HUD/菜单也随 tint 变色（作用域正常）；其他 pass 按 `dump` 的 `shader-id` 选择。
+- **未验证**：compute 文件 stage 实机；Android/Windows 实机；`rm.shader_*` 的可见改色（其 patch 在该镜头不单独可见）；同 stage 同时用脚本 override 与文件 stage 的优先级实机；PR45 文件 hash 的跨版本稳定性（按字节码内容）。
+- 证据：`docs/evidence/p2/run195-pr45-merge.txt`、`run195-pr45-after.png`、`run195-pr45-replace.png`、`run195-pr45-merge.log.txt`、`run195-pr45-after.log.txt`、`run195-pr45-replace.log.txt`、`run195-pr45-test-mod-shaders.txt`。
+
+## PR #44 合入（run196，2026-12-28）
+
+- **合并**：PR #44（Akumi-xu，4 提交：`64d89f5c`/`ef0a4249`/`cf1415cc`/`b28db47e`）→ `a00dc9dc`，与 PR #45/run190-194 无冲突；+605/−91、18 文件；PR CI success；无 review/comment。
+- **定位**：**通用怪物控制器接口扩展**（不是私有控制器补丁）。任何第三方控制器可按文档使用：`observations.offsets`（关节局部点 -4096..4096、允许重复关节、本帧动画矩阵）、`ACTION_HIT_ZONE`（备用肉质行）、`ACTION_BREAK_HP`（独立破坏耐久 1..32767）、`ACTION_TRAP_BONUS`（新陷阱曲线首次加时 1..7200）、`CONTROL_GRIP_TUMBLE=16384`、`HUNTER_GUIDED=16384`、`HUNTER_STUNNED=32768`（气绝子集）、`encounter.enraged_attack`、`rewards.min_stage`/`any_part`、`wide_moves`（opt-in 2–1024 节点、ID 0–1023）、`grip_frames`（1..600）、`grip_hits`（≤16 严格升序）、`grip_slam`（地形检查、落点结算）、`drop_watch`；仅本地单人已确认命中+扣血、逐帧请求、不强制玩家动作/不改无敌/不写他人；伤害走 GU 环境扣血。私有 Lunagaron 控制器只是作者验证载体，不随 PR 合理。
+- **ABI/兼容**：`RmHostApi` v17/992 不变；`RmMonsterActionV1` union 加 `part.value`（大小仍 80，`test_native_abi` 未改）；observation/command 布局不变；新枚举/标志；旧宿主拒绝未知字段/动作。
+- **审查/验证**：新增字段/动作均 opt-in；默认行为不变；Lua/WASM 命令测试、manifest 拒绝（grip 参数、offsets 范围/长度、wide_moves）、GU content（`batch.count 4→7` 等）覆盖；合并后 `make ci` 1426 双后端、leak 1426/0 正常 / 1235/0 skip-WASM、gu-content 通过。**未验证**：Android 设备/多人；作者私有控制器实机无法在我方复现；wide_moves/连续拘束在非作者控制器上的兼容性。
+- 证据：`docs/evidence/p2/run196-pr44-merge.txt`。
+
+## PR #46 合入（run197，2026-12-28）
+
+- **合并**：PR #46（Akumi-xu，`b2a83a47`）→ `5e5e4b50`；+188/−17、7 文件；PR CI success；无 review/comment；与 cbfcbf6a 无冲突。
+- **功能**：native scene 逐片元边缘光：可选 `RmSceneRimV1`（56B；`RmSceneIndexedV1` + `power,gain,inv_projection[2]`）经既有 `rm_native_scene_submit_v1`；flags 必须恰为 `ADDITIVE|INDEXED|RIM`（RIM=64u）；uv 存有符号八面体视角法线（[-1,1]）；VS 解码、FS 归一化后 `rgb*alpha*gain*(1-|N·V|)^power` 加法混合；不写深度/目标 alpha；ABI 17/992 与 `RmSceneVertexV1` 28B 不变；无新宿主导出（仍 50）。
+- **校验/路径**：size/flags/power(0,128]/gain(0,64]/inv_projection[0,64]/uv[-1,1]/有限值/索引/预算；旧宿主或非法输入拒绝整批；`RmSceneDraw` 内部加字段；`rm_scene_can_filter/continue` 允许 RIM；`scene_fx` pipeline cache 键加 `rim`，`rim_vert/rim_frag`（含 `SAMPLED_DEPTH` 版）；push constants 28B（布局 range 32B，已核对）；纯 RIM 队列走 sampled-depth 过滤 pass（`abs(z-depth)>tol` 丢弃），混合/旧队列走普通附件深度测试；preflight 分开处理 atlas/rim 以保留回退。
+- **验证**：合并后 `make ci` **1450 checks** 双后端（+24，PR46 新断言；含 `test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering）；`make leak-runtime-mod` **1450/0** 正常 / **1259/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 通过；导出 50。
+  - Linux 实机 run197（town；本地 native 探针 `.work/pr46/rim_glow.c`，不提交）：`rim-test: native ABI v17 (size=992)`、`rim submit rc=0 (sizeof RmSceneRimV1=56)`；每帧另提交非法 flags 请求，无 “unexpectedly accepted” 日志。
+    - 纯 RIM 队列：`[vk] Runtime Mod scene: filtered depth edges (1280x720)`、`6 vertices in 1 batches`；四边形 z=0 与场景深度差超 tol → 被丢弃，截图 `run197-pr46-sampled-discard.png` 无叠加（sampled-depth 保护生效，不是渲染失败）。
+    - 混合队列（RIM + 普通 additive 小三角，使 `rm_scene_can_filter` 为 false）：`9 vertices in 2 batches (1280x720, 1x)`；截图 `run197-pr46-rim.png` 可见中左明亮白色加法边缘光四边形（左亮右渐隐）与左侧小三角，城镇/HUD 正常、无 shader/render 错误（主 pass 普通深度测试路径可见生效）。
+- **未验证**：Linux 上 sampled-depth 路径贴合已有表面的可见边缘光；4× MSAA（作者 Windows 已测 1×/4×）；Android 设备/多人；`RmSceneRimV1` 与其他 flags 混用（按校验应拒绝）；其他 GPU 驱动。
+- 证据：`evidence/p2/run197-pr46-merge.txt`、`run197-pr46-rim.png`、`run197-pr46-sampled-discard.png`、`run197-pr46-rim.log.txt`、`run197-pr46-sampled-discard.log.txt`。
+
+## 画面比例自适应（1:1..10）+ 4:3 模组交付（run198，2026-12-28）
+
+- **宿主/启动器改动**：
+  - `runtime/config.c`/`config.h`：画面比例下限 16:10 → **1:1**（`AspectRatio`/`MHGU_ASPECT` 输入 0.5..10，实际 1:1..10；`Auto` 跟随窗口/屏幕比例；>10 钳到 10；窄于 16:9 时 3D 保持 16:9 宽度并上下扩展、HUD 压扁/贴边，1:1 仍可用）；新增 `config_set_startup_aspect()`；`config_load()` 在环境覆盖后、尺寸解析前应用 mod 启动比例；无运行期改比例（渲染目标/UI 画布/GPU 池/FSR 需启动前确定）。
+  - `runtime/settings_panel.cpp`：**F1 → Display → Aspect ratio** 改为 `Auto / 4:3 / 16:10 / 16:9 / 21:9 / Custom` 预设（Custom 显示 0.05 步进数值行，可设 5:4/3:2/32:9 等）；启动器自带比例设置更完整。
+  - `runtime/runtime_mod.c`/`runtime_mod.h`/`main.c`：manifest `[mod] startup_aspect`（`Auto`/`N:M`/`N/M`/0.5..10；非法值报 `bad startup_aspect`）；`runtime_mods_startup_aspect()` 在配置/窗口前复用 `runtime_mods_scan()` 读取已启用 mod，后加载者生效并打 `[rm] startup_aspect ...`；`main.c` 在 `ui_init()` 前应用；全平台同一路径；无新导出/ABI/rmod_check 变更（仍 50 项、v17/992）。
+- **4:3 模组**：按用户要求**不放到仓库/发布包**；单独交付 `~/Downloads/aspect-43/` 与 `aspect-43.zip`（`startup_aspect = 4:3` + 仅日志的 `main.lua` + README）。仓库文档只给通用 manifest/预设用法。
+- **验证**：无头 `test-runtime-mod` **1454/0**（+4；`test_startup_aspect`：4:3 → 1.3333；`aspect-bad=16:0` → 报 `bad startup_aspect`）；`make test-settings-panel` 通过（覆盖 F1 Display 行变化）、`make test-settings-locale` 通过；`make ci` 1454 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1454/0** 正常 / **1263/0** skip-WASM（valgrind 0/0）；gu-content 376/376/381/0；导出 50。
+  - Linux 实机 run198（`.work` 临时夹具不提交）：4:3 模组/town 1280x720 → `startup_aspect 1.333 requested by mod aspect-43`、`3D 960x720 shape 1.333`，截图内容框比 1.332（居中左右黑边）；quest 101 内容框 1.335、HUD/HP/迷你地图/狩技/道具栏/名单全在 4:3 内；`MHGU_WINDOW=1024x768` → `3D 1024x768` 内容框 1.335 铺满；无 error。
+  - **Auto 自动适配奇怪比例**（无 mod、`AspectRatio = Auto`、`MHGU_WINDOW=...`）：`1280x1024`（5:4）→ `3D 1280x1024 shape 1.250`、内容框 1.256；`1024x1024`（1:1）→ `3D 1024x1024 shape 1.000`、内容框 1.000，HUD 仍可用；`1280x800`（16:10）→ `shape 1.600`、内容框 1.609。截图/日志 `evidence/p2/run198-auto-*`。
+- **未验证/边界**：Windows/Android/OHOS 真机；触控布局随 5:4/1:1/4:3 的位置；装备/商店/过场/FMV/预览窗；FSR/HDR+窄比例；F1 预设仅 headless 测试通过（未实机点击）；`rm.ui_panel` HUD 固定 1280x720 逻辑坐标；1:1 以下钳到 1:1。
+- 证据：`evidence/p2/run198-aspect43-mod.txt`、`run198-aspect43-*.png/.log.txt`、`run198-auto-*.png/.log.txt`。
+
+## 虚拟按键 API（run199，2026-12-28；0.28 已撤回，已被 run201 通用化取代）
+
+- **新增**：Lua `rm.touch_button_add/set/remove/state`；WASM `rm_touch_button_*`；native 可选导出 `rm_native_touch_button_v1`（`RmNativeTouchButtonV1` 40B、abi=1；`RmTouchButtonSpecV1` 56B、`RmTouchButtonStateV1` 16B；`runtime/mod_native_touch.h`；导出 50→**51**）。
+  - 规格：窗口比例中心 `x,y`、`size` 直径/窗口高（0.02..0.90）、`opacity`、`visible`、`label`（1..63B）、`buttons`（`A/B/X/Y/L/R/ZL/ZR/Plus/Minus/Up/Down/Left/Right/L3/R3`，`+`/`,` 连接；空=仅轮询）、`id` 可选；Lua `set` 部分更新、WASM/native `set` 全量。
+  - 语义：按住 `buttons` 即持续喂对应游戏手柄键（作为 scripted 输入进 `b/script_b`、`host_input_scripted_held`，所以动作层/style.commands/`rm.input_*` 都可见）；`pressed` 为按下沿（state 读取后清零）；多指可同时按多按钮；重叠时新按钮在上；不可见不命中/不绘制；每模组句柄，卸载/回滚自动删除并释放捕获；菜单/输入/聊天/布局编辑/FocusLost 时 reset。
+- **实现**：`runtime/touch_buttons.c/.h`；`host_input.c`；`touch_hud.cpp` `touch_buttons_draw()`；`overlay.cpp`；`runtime_mod.c`（`rm_host_touch_button_*`、native 导出、`remove_mod_bits` drop）；Lua/WASM 包装；`rmod_check` KNOWN_API；`tools/check_host_symbols.py` 51。
+- **验证**：`make test-touch-buttons`（C 单测）通过并纳入 `make ci`/workflow/`scripts/ci.sh`；无头 `test-runtime-mod` **1471**（+17；`touch-button-test` Lua fixture + `native_p4` + `wasm_p4` + `test_native_abi` 40/56/16B）；`make ci` 1471 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1471/0** 正常 / **1280/0** skip-WASM（valgrind 0/0）；gu-content 376/376/381/0；`test-settings-panel` 通过；导出 51。
+  - Linux 实机 run199（town，本地探针 `.work/vbtn` 不提交）：`VBTN ZL`（x=.15,y=.5,size=.14,buttons=ZL）与 `R`（x=.85,y=.5,size=.12,buttons=R）；鼠标点按→`vbtn state down=true pressed=true h2down=false gameZL=true gameR=false`；松开→`down=false`；第二按钮→`h2down=true ... gameR=true`；F12 截图 `run199-vbtn-buttons.png` 可见两按钮；按 R 触发游戏连接菜单；`shot` 不含 ImGui overlay，F12 才含。
+- **未验证/边界**：Android/OHOS 真机多指/触屏；WASM/native 实机；与内置触控/菜单手势重叠实机；无图标/摇杆/连发/长按/回调；`buttons` 仅游戏手柄键；坐标窗口比例不随 4:3 黑边对齐。
+- 证据：`evidence/p2/run199-vbtn.txt`、`run199-vbtn-buttons.png`、`run199-vbtn.log.txt`。
+
+## Goal 收尾
+
+- Goal（视觉同步参考接口 → Lua/WASM shader/render）已完成并标记 complete；剩余仅是文档中列明的未验证边界（真实双人/双实例 LDN/ITEMFX 同步、Windows/Android 实机、玩家 body 代理单独可见、`rm.shader_*` 可见效果、compute、浮点/>8 参数 call_point、自定义新几何 pipeline、route hook native-only）。
+- 本轮之后 master 新增 PR #45/#44/#46 合并与 run195/196/197 整合/验证提交；后续 PR 请继续保持"接口通用性/文档/拒绝用例/CI 必跑测试"（`test-mod-shaders` 已纳入 CI）。

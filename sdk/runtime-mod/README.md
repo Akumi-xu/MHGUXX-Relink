@@ -4,6 +4,8 @@
 
 > 设计：[`docs/archive/RUNTIME-MOD-API.md`](../../docs/archive/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/archive/RUNTIME-MODS-PHASE1.md`](../../docs/archive/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/archive/RUNTIME-MODS-PHASE1.5.md`](../../docs/archive/RUNTIME-MODS-PHASE1.5.md)。
 
+Runtime Mods can extend and replace Vulkan shader stages by content ID. [Shader authoring guide](../../docs/RUNTIME-MOD-SHADERS.md)
+
 ## 0. 信任模型（用户决定，2026-12-23）
 
 **运行/启用一个 mod = 你信任它**，和 Minecraft Java 模组社区一致：
@@ -79,6 +81,7 @@ nice-lib = >=1.0.0
 [conflicts]                 # 若存在且版本匹配 => 本 mod 不加载
 bad-mod = >=1.0.0
 
+# startup_aspect = 4:3      # 可选：启动画面比例（1:1..10；Auto=跟随窗口；见 docs/RUNTIME-MODS-API.md §1；普通使用优先 F1 Display 预设）
 [load_order]                # 仅影响启用 mod 的顺序；目标未启用则忽略
 after = dep-lib
 before = some-other-mod
@@ -133,6 +136,7 @@ before = some-other-mod
 | `rm.hook_insn(addr, phase, priority, fn)` / `rm.insn_remove(handle)` | **Phase 2 指令级钩子**：在已解释执行的函数内某个 PC 上装 BEFORE（1）或 AFTER（3）处理器；函数自动切解释器（`dispatch_interpret`）；`fn(call)` 用 `rm.call_arg/set_arg` 读写 r0..r3（写回 CPU）；`rm.insn_skip(call, new_pc)`：BEFORE 跳过当前指令跳到 new_pc，AFTER 覆盖下一 PC；有任一指令钩子时整体禁用 JIT 路径（性能注意）。Lua/native/WASM 同语义 |
 | `rm.ui_page(title, draw_fn)` / `rm.ui_remove(handle)` | **整页视图**：铺满 overlay、标题栏关闭、捕获输入；F1 动作行 `setting_action` 打开（示例 `f1-page`）。 |
 `rm.ui_panel(title, draw_fn [, opts])` / `rm.ui_remove(handle)` | **自定义 UI**：`opts={hud=true,x=,y=,w=,h=}` 为只读 HUD（不抢输入/无标题栏/固定坐标）；注册一个标题面板；`draw_fn()` 每帧在 overlay 的 ImGui 帧内调用（游戏线程）；控件：`rm.ui_text(s)`、`rm.ui_button(label) -> bool`、`rm.ui_checkbox(label, value) -> bool`、`rm.ui_slider(label, value, min, max, step) -> number`、`rm.ui_input(label, value, maxlen) -> string`、`rm.ui_select(label, options, index) -> number`、`rm.ui_table(label, headers, rows) -> clicked_row`、`rm.ui_tree(label) -> bool` + `rm.ui_tree_end()`；面板存在时自动开启 overlay 输入捕获（不打开 Forge 窗口）；位置/大小由 ImGui ini 持久化；native/WASM 同名接口（`ui_table` 数据格式 `H1|H2\nC1|C2`） |
+| `rm.touch_button_add/set/remove/state` | 屏幕虚拟按键（触屏/桌面鼠标）：`{label,x,y,size,buttons='ZL',...}` → handle；`state` → `{down,pressed,visible}`；按住时喂游戏手柄键；见 API M5-10 |
 | `rm.guest_call(addr [, a0..a3])` | 从钩子/事件（游戏线程）调用重编译函数；返回 r0；仅 4 个寄存器参数；栈用当前 SP 下移 32KiB（若已映射）；无头桩验证；**真实游戏内未验证** |
 | `rm.guest_scan(pattern [, start [, size]])` | 精确字节模式扫描已映射页（≤256MiB，最多 128 命中）；真实游戏扫描 `game.hit` 首字节命中已验证 |
 | `rm.point_addr(name)` | 命名点地址（`game.hit` 等）；未知名返回 nil |
@@ -164,6 +168,8 @@ const char *missing = rm_native_missing_export(api, required, 2);
 原生 MOD 可按需动态查找 [`rm_native_scene_submit_v1`](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md#optional-depth-tested-scene-geometry-v1)。在游戏线程把三维位置投影到齐次裁剪空间，按帧提交带逐顶点颜色和透明度的三角形，可用于粒子或动态轨迹。宿主在场景内做深度测试，保留原深度和目标透明度。未提供导出或返回负值时沿用旧效果或跳过增强。返回 0 只表示数据已复制，未命中场景时本帧数据自动丢弃。此接口不改变 v17 函数表。
 
 原生 MOD 可选用 `RmSceneIndexedV1` 和 `RM_SCENE_INDEXED_V1` 复用顶点。用从零开始的 16 位索引按三角形提交，`batch.count` 填输入顶点数。每个 MOD 每帧最多输入 6,144 个顶点，展开后与普通批次合计最多 18,432 个，所有 MOD 共用 24,576 个展开顶点。旧版拒绝后可用简化的普通三角形列表重试。Lua 和 WASM 继续使用普通批次。
+
+原生 MOD 还可用 `RmSceneRimV1` 给可见的不透明模型表面添加边缘光。每帧提交当前姿态的裁剪空间顶点，用 UV 传递有符号八面体编码的视图空间法线。同时设置 `RM_SCENE_ADDITIVE_V1`、`RM_SCENE_INDEXED_V1` 和 `RM_SCENE_RIM_V1`，不要加其他标志。宿主逐像素计算边缘亮度，保留深度和目标透明度，无需注册图集。旧宿主拒收后可逐顶点计算亮度并以普通三角形重试，也可跳过该层。[原生 ABI 说明](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md#optional-depth-tested-scene-geometry-v1)列出了参数范围、编码示例和深度限制。
 
 带贴图的批次需要同时查找 `rm_native_scene_atlas_v1`。在首次绘制前，用 `RmSceneAtlasV1` 注册本 MOD 独享的一张 RGBA8 图集。每行连续排列，使用直通透明度，单边不超过 2048 像素。成功后宿主已复制像素，后续帧直接提交 `RM_SCENE_TEXTURED_V1` 和归一化 UV。采用线性过滤并乘以顶点颜色，可以叠加加法混合，不能同时启用径向衰减。运行期间图集不可替换，不能访问其他 MOD 的贴图。所有 MOD 合计最多 16 张、16,777,216 像素。
 

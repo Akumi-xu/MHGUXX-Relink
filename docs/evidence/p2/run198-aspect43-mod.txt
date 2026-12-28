@@ -1,0 +1,53 @@
+run198：4:3 画面 RM 模组（`aspect-43`）+ manifest `startup_aspect`（全平台启动前解析）
+
+== 交付 ==
+- 4:3 模组 `aspect-43`（`mod.ini` 写 `[mod] startup_aspect = 4:3` + 仅打日志的 `main.lua` + README）：**不随仓库提交/发布**；
+  按用户要求单独交付到其下载目录（`~/Downloads/aspect-43/` 及 `~/Downloads/aspect-43.zip`），供转交他人使用。
+  仓库只包含宿主端的 `startup_aspect` 支持、测试、文档与本证据（不含该模组文件/目录）。
+- 宿主（最小、启动前生效）：
+  - `runtime/config.c`：画面比例下限由 16:10 放宽到 **4:3**（`AspectRatio` 解析本已支持 `4:3`/`4/3`/数值 0.5..10；窄于 4:3 钳到 4:3）；
+    新增 `config_set_startup_aspect()`；`config_load()` 在环境覆盖后、尺寸解析前应用（无 `MHGU_ASPECT` 时）。
+  - `runtime/runtime_mod.c`：manifest 解析 `[mod] startup_aspect`（`Auto`/`N:M`/`N/M`/0.5..10；非法值使该 mod 校验失败并报
+    `bad startup_aspect`）；`runtime_mods_startup_aspect()` 在配置/窗口前复用 `runtime_mods_scan()` 读取已启用 mod 的清单，最后一个启用的
+    有值 mod 生效并打 `[rm] startup_aspect ... requested by mod ...`。
+  - `runtime/main.c`：`ui_init()`（内部 `config_load`）之前调用 `runtime_mods_startup_aspect()` → `config_set_startup_aspect()`；
+    因此窗口、渲染尺寸、UI 画布、GPU 池、FSR/HDR 初始化全部基于 4:3（不是运行期改尺寸），Android/OHOS/Windows/Linux 共用同一路径。
+  - 优先级：显式 `MHGU_ASPECT` 调试覆盖 > 已启用 mod 的 `startup_aspect`（按启用/目录顺序，后者生效）> `[Display] AspectRatio` > 窗口比例。
+- 行为：4:3 窗口（如 1024x768）铺满；16:9/超宽窗口/手机全屏按 4:3 居中、左右黑边（pillarbox；present 按图片比例 fit，既有逻辑）；
+  3D 相机保持 16:9 宽度并上下扩展（`camera_fovy` Vert+）；HUD 继续按 16:9 设计压扁/贴边（与 16:10 同一套 `exec.c` 逻辑）。
+- 未新增 `rm_native_*` 导出、未改 ABI（仍 50 项导出、v17/992）；`rmod_check`/native/WASM 无变化；属于 manifest/宿主启动能力。
+
+== 验证 ==
+- 无头 `test-runtime-mod`：**1454 checks** 双后端（较 run197 +4）：
+  - `test_startup_aspect`：`mod("aspect43-test","startup_aspect = 4:3")` → `runtime_mods_startup_aspect()` 返回 1.3333；随后正常加载；
+  - `aspect-bad`（`startup_aspect = 16:0`）→ `runtime_mods_startup_aspect()` 返回 0，加载失败且 `last_init_error` 含 `bad startup_aspect`；
+  - 其余既有测试（hook/UI/模型/代理/道具重放/shader/rim 等）全部通过；`test-mod-shaders` 通过。
+- 真实游戏 run198（Linux x86_64，存档副本；`.work/aspect43` 为本机临时夹具，不提交；模组本体也不进仓库）：
+  - 模组路径 town 1280x720：日志 `[rm] startup_aspect 1.333 requested by mod aspect-43` →
+    `[config] Runtime Mod startup_aspect 1.333 overrides [Display] AspectRatio` →
+    `[config] ... windowed 1280x720, 3D 960x720 (shape 1.333, FOV x1.00, HUD 1.333 wide)`；
+    `[rm:aspect-43] aspect-43: startup_aspect=4:3 requested by manifest ...`。
+    截图 `run198-aspect43-mod.png`：画面居中 4:3，左右黑边；像素内容框 `(272,0)-(1620,1012)`，宽高比 **1.332**（1896x1014 截图中）；城镇/菜单/帮助/聊天条正常。
+  - 任务内（`MHGU_QUICKHUNT=101`，4:3）：截图 `run198-aspect43-quest.png`；内容框 `(0,156)-(940,860)`，宽高比 **1.335**；
+    任务 HUD（HP/耐力/斩味、队伍名单、迷你地图/目标、狩技条、道具栏）全部在 4:3 画面内，无裁切/错位；相机上下视野更宽、水平保持。
+  - 4:3 窗口（`MHGU_WINDOW=1024x768` + 模组）：日志 `windowed 1024x768, 3D 1024x768 (shape 1.333...)`；截图
+    `run198-aspect43-1024x768.png` 内容框宽高比 **1.335**（4:3 铺满窗口，无左右黑边）。
+  - 配置/环境路径：同一 `config.c` 解析；`MHGU_ASPECT=4:3` 可绕过 mod 直接测试（02:44 实验：`3D 960x720 shape 1.333` + 4:3 居中黑边）。
+- `make ci`：**1454 checks** 双后端 + `test-mod-shaders` + audio 57 + docs **91/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + settings-locale 2+6 + native-abi/layering；
+  `make leak-runtime-mod`：**1454/0** 正常 / **1263/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 376/376/381/0；导出仍 **50**。
+- 未验证/边界：Windows/Android/OHOS 真机；4:3 下的任务中 HUD 位置在 **手机全屏+触控布局**（触控用窗口比例，16:9 窗口时内置触控按钮可能落在左右黑边上；
+  4:3 窗口走窄布局）；装备/商店/过场/FMV/预览窗；FSR/HDR 同时开启的 4:3；`AspectRatio=4:3` 与 mod 同时设置（mod 优先）；>10 或 <4:3 被钳制/拒绝；
+  4:3 下 `rm.ui_panel` HUD 仍按 1280x720 逻辑坐标（非 picture-aware）。这些留待设备/后续验证。
+
+== 补充：自动适配任意比例 + F1 预设（同一 run198，回应“4:3 只是其中一种/启动器功能”）==
+- 宿主不再把 4:3 当特例：画面比例支持 **1:1..10**（输入 0.5..10，>10 钳到 10，<1:1 钳到 1:1）；`[Display] AspectRatio = Auto` 直接跟随窗口/屏幕比例；
+  F1 → Display → Aspect ratio 改为预设 `Auto / 4:3 / 16:10 / 16:9 / 21:9 / Custom`（Custom 显示 0.05 步进数值行；可设 5:4=1.25、3:2=1.50、32:9=3.55）；
+  manifest `startup_aspect` 仍可用（通用比例；4:3 模组只是设 4:3）。
+- 无头：`test-settings-panel` 通过（F1 Display 行/布局/焦点/触摸等既有断言；本机 headless ImGui，未实机点击 F1 预设）；`test-settings-locale` 通过；
+  `test-runtime-mod` 1454/0、leak 1454/0 正常 / 1263/0 skip、export 50。
+- 真实游戏 Auto 自动适配（无 mod，`MHGU_CONFIG=.work/autoweird/config.ini` 仅 `[Display] AspectRatio = Auto`，town）：
+  - `MHGU_WINDOW=1280x1024`（5:4）→ 日志 `3D 1280x1024 (shape 1.250, HUD 1.250 wide)`；截图 `run198-auto-5x4.png` 内容框比 **1.256**；
+  - `MHGU_WINDOW=1024x1024`（1:1）→ 日志 `3D 1024x1024 (shape 1.000, HUD 1.000 wide)`；截图 `run198-auto-1x1.png` 内容框比 **1.000**；
+    1:1 下 HUD/菜单/帮助仍在画面内（HUD 压到 16:9 的 56% 高度，可读但更扁；3D 上下视野更大），证明最窄 1:1 可用；
+  - `MHGU_WINDOW=1280x800`（16:10）→ `shape 1.600`，内容框比 **1.609**。
+  - 结论：奇怪比例用 Auto 即可自动得到对应画面；4:3 等固定比例用 F1 预设/配置/manifest（模组）。1:1 以下会钳到 1:1 并留黑边（未验证触控布局在 5:4/1:1/4:3 下的位置）。

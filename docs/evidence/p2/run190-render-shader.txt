@@ -1,0 +1,45 @@
+run190：正式 Shader/Render 接口 + 视觉同步参考补全（2026-12-27）
+
+== 背景 ==
+- 用户问“shader 接口开放支持了吗”，并给出参考模组 `XDfield/MHGURecomp-Multiplayer-Visual-Sync`（Forge 2.0 AArch32 NRO，v0.1.0，MIT）：
+  该模组本身不使用 shader/NVN/材质 API（纯 CPU hook：draw_model/pose/actor draw/道具效果 + 资源管理器 vtable + vsock UDP 广播）；
+  但它展示了外部模组需要的 **游戏渲染/模型/骨架/actor 钩子与数据布局**（本仓库此前只有 `game.model.draw` 与部分 joint 辅助）。
+- 本次补全：
+  1. 正式原生 shader/render 接口 `rm_native_render_v1`（可选宿主导出，native 专用）：
+     - **GLSL shader transform**：在宿主编译游戏 NVN shader 的 GLSL（VS/FS/CS）前，按 stage + shader code 地址/FNV 哈希交给模组回调改写；
+       支持多回调链式修改、1 MiB 缓冲、失败保留原 GLSL；复用宿主既有 `ShaderInfo` 反射/管线/程序缓存路径，模组无需 patch 游戏代码或接管 22 个 NVN 路由即可做卡通/描边/调色等 shader 修改。
+     - **NVN HLE route hook**：按名字包装 `nvn*` 路由（如 `nvnCommandBufferDrawElements`/`...BaseVertex`/`BindProgram`/`ProgramSetShaders`/`QueuePresentTexture`），
+       返回原实现；支持在 `rmod_init` 中先注册（游戏稍后经 `nvnDeviceGetProcAddress`/`nvnBootstrapLoader` 解析时拿到 wrapper）、链式顺序、`unhook` LIFO、失败/卸载自动恢复；
+       包装函数用 `nvn_args(cpu, sig, x[16], f[8])` 解码 NVN 参数（`i`/`l`/`f`，如 DrawElements=`iiiil`、`BaseVertex`=`iiiili`），
+       `arg_u32/arg_f32` 读原始寄存器、`ret_u32/ret_u64/ret_f32` 写返回值；不需要 Anime Toon 式 guest call-site 补丁/裸 `hle_register` stub 技巧。
+     - 实现：`runtime/mod_native_render.h`（公开头）、`runtime/runtime_render_hooks.h`（内部桥）、`runtime/runtime_mod.c`（注册表/所有权/GLSL 变换/route hook 导出，`rm_native_render_v1`）、
+       `runtime/dispatch.c`+`rt.h`（`hle_route_replace/restore` + 原子 slot 读取）、`runtime/nvn/vulkan/exec.c`（VS/FS/CS 编译前调用变换，FNV 哈希，HDR/FSR 顺序保持）、`runtime/nvn/nvn_args.c`+`runtime/main.c`（nvn_args 桥与 HLE hook 绑定，headless 不链接）、
+       `tools/check_host_symbols.py`（导出 46→**47**）、`tests/test_native_abi.c`（`RmNativeRenderV1` 88B/字段偏移断言）、`tests/native_p4_mod.c`（真实 native fixture 解析导出/错误路径）、`tests/test_runtime_mod.c::test_render_api`（+14 checks）。
+     - 专用 native 用法：解析 `rm_native_render_v1`（**调用**返回 `const RmNativeRenderV1*` 的 getter），校验 `abi==1 && size>=sizeof`。
+  2. 视觉同步参考补全（渲染/模型/骨架层）：
+     - 新增命名点（`runtime/runtime_mod_gameplay.c`）：`game.model.draw_model`（0xb3b124）、`game.model.pose_a`（0xb55c84）、`game.model.pose_b`（0xb56aa0）、
+       `game.actor.draw`（0x739da4）、`game.item.effect`（0x4fafc4）、`game.model.start_clip`（0xb54640），与外部视觉同步插件 hook 的游戏函数一一对应。
+     - `sdk/runtime-mod/lib/model.lua` 新增 kind→skeleton record 访问：`kind_index/kind_words/set_kind_words/set_joint_words/root_words/set_root_words/skeleton/apply_skeleton`
+       （kind map +0x498、record 160B stride/posed matrix +0x10、root +0xb0）；以及 actor 查询：`actor_for_slot/local_slot/actor_for_local/actor_parts`
+       （sPlayer +0x1c + 4*slot；actor+0x2384[0..8] 部件模型，id 0=actor 自身；实机验证 town 中 local actor/slots 才有效，存档选择/预览阶段为 0）。
+     - 文档：API/NATIVE-ABI-POLICY/GUIDE/ANIME-TOON-COMPAT/FORGE-COEXISTENCE 更新；证据登记。
+- **未补（明确遗留，下一步）**：视觉同步插件还依赖的“从资源名创建代理模型（坐骑/额外模型）并绘制/释放”、“属性/资源管理器 formal API”、“经 LDN/vsock 虚拟局域网的 UDP 广播 API（`rm.net_*` 目前是宿主 OS socket，不经游戏 vsock/LDN）”、“道具效果原函数调用/重放 helper”；以及面向新几何的通用自定义 GLSL pipeline（当前 shader transform 是修改游戏既有 shader；自定义三角形仍用固定 scene shader 或走 route hook 接管 NVN）。
+
+== 本地验证（Linux x86_64，master 工作树；`.work/render-hook` 本地夹具不提交）==
+- `make -j8`：通过；`make ci`：**1393 checks** 双后端（LuaJIT+Lua54；+14 为 `test_render_api`）+ audio 57 + docs **90/0** + hit-settle 7 + rmod_check 22 + test_mhgu_ports 20 + `test-settings-locale`(2+6) + layering/native-abi（含 `RmNativeRenderV1` 断言）全绿；
+  `make leak-runtime-mod`：**1393/0**（正常）/ **1208/0**（RM_TEST_SKIP_WASM；valgrind 0 errors/0 leaks）；`make test-gu-content` 通过（376/376/381/0 hooks）。
+- 真实游戏 run190（存档副本；`.work/render-hook/mods`：native `render-hook` + Lua `model-probe`；`MHGU_QUICKHUNT=town`，60fps，截图 `run190-render-shader.png`）：
+  - 日志 `[render] mod render-hook hooked NVN route nvnCommandBufferDrawElements` / `...BaseVertex`；`[render-hook] init ok: transform=1 routes=DrawElements+BaseVertex orig=...`。
+  - Shader transform：`[render-hook] transform #0 stage=0 code=78d3e100 hash=c5b2e248f7a449c0 len=10828` → `[shader] mod GLSL transform: stage 0 code 78d3e100 hash c5b2e248f7a449c0 -> 10869 bytes`；随后 FS（stage 1）同样被改写并编译成功；整局渲染正常（改写为追加注释的最小验证；未验证改逻辑后的画面效果）。
+  - NVN route hook：`DrawElementsBaseVertex` wrapper 每帧计数并转发原实现；到截图时 `#500000`+ 次调用（日志节选 `...#500000 mode=5 type=1 count=162 ...`），城镇画面正常；`nvn_args("iiiil")` 解出 mode/type/count/index buffer。
+  - 命名点与 model 辅助：`game.actor.draw`/`game.model.draw_model`/`pose_a`/`pose_b`/`game.model.start_clip` 钩子在城镇触发（frame 1500：draws=52288、actor.draw=51633、pose=6911、start_clip=55；`game.item.effect` 已挂钩但本次未使用道具，计数 0）；
+    `probe TOWN actor=203096448 path=player\mod\f\pl734\f_body734 parts=9 kinds=19 root_words=16 apply=19`：`actor_for_local`、`actor_parts`、`skeleton()` 读 19 个 kind/root、`apply_skeleton()` 写回 19 个矩阵成功，画面正常。
+  - 日志 `run190-render-shader.log.txt`；截图 `run190-render-shader.png`（Bherna 城镇正常渲染）。
+- 外部视觉同步插件（`run190-visual-sync-forge-load.*`，早前在 master `aad49bdc` 构建上单独实测）：`[forge] plugin mhgu_multiplayer_visual_sync.nro`；`[mhgu-visual-sync] mirror init base=00200000 start_clip=00b54640 draw=1 eval=1/1 fx=1 actor=1`；`channel open port=47350 mod=8`；
+  全部 hook 安装、vsock 通道打开、城镇启动正常；其 hook/调用地址均在当前 `generated/main` 存在；**双端真实同步未测**（单实例）。本次新接口不改变 Forge 全局插件加载。
+
+== 边界（如实）==
+- `rm_native_render_v1` 仅 **native** 模组可用（Lua/WASM 不能注册 host C 回调）；route hook 仅 `nvn*` 路由、每模组每路由一个 hook、最多 64 条；`rmod_init` 中提前注册由 host 预建 slot，游戏后续 `nvnDeviceGetProcAddress` 拿到 wrapper；若路由从未被解析则 wrapper 不执行。
+- Shader transform：需要保持原 shader 的 uniform/texture/attribute/varying 接口（宿主用原 `ShaderInfo` 元数据）；新增/删除绑定不受支持；回调在编译线程运行，必须快且线程安全；在 shader 首次编译前注册（`rmod_init`），已编译的 program 不会回改；compute 路径已接入但本机未实机验证；仅 Vulkan GLSL 路径（Linux/Windows/Android/OHOS 共用 `exec.c`；未在其他平台实机）。
+- 本次 shader transform 仅追加注释验证回调/编译/缓存路径；未测试实际着色效果（卡通/描边）或与 Anime Toon 同时启用（Anime Toon 10.x 仍走其自己的 native hle/guest-patch 路线，未在本机编译/运行）。
+- 视觉同步相关：仅补了钩子命名点 + 模型/骨架/actor 只读/矩阵工具；**代理模型/资源创建、LDN/vsock 广播、道具效果调用重放未补**；多玩家/联机同步未验证。

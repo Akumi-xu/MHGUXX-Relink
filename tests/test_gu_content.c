@@ -422,9 +422,20 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD("\"resources\":[{\"slot\":4,\"path\":\"a\"},{\"slot\":4,\"path\":\"b\"}]," GRAPH),
         BAD(CONTROL "\"native\":true," MOVES FINISH),
         BAD(CONTROL MOVES "},{\"id\":255,\"clip\":3,\"next\":0" FINISH),
+        BAD(CONTROL MOVES "},{\"id\":256,\"clip\":3,\"next\":0" FINISH),
+#define WIDE CONTROL "\"wide_moves\":true," MOVES
+        BAD(WIDE "},{\"id\":1024,\"clip\":3,\"next\":0" FINISH),
+        BAD(WIDE "},{\"id\":320,\"clip\":3,\"next\":256" FINISH),
+        BAD(WIDE "},{\"id\":256,\"clip\":3,\"next\":0},{\"id\":256,\"clip\":4,\"next\":0" FINISH),
+        BAD(WIDE "},{\"id\":256,\"clip\":511,\"next\":0" FINISH),
+        BAD(WIDE ",\"links\":[{\"to\":256}]" FINISH),
+        BAD(WIDE ",\"on_slain\":[0,20,257]" FINISH),
+#undef WIDE
         BAD(CONTROL "\"watch_joints\":[255]," MOVES FINISH),
         BAD(CONTROL "\"observations\":{}," MOVES FINISH),
         BAD(CONTROL "\"actions\":true," MOVES FINISH),
+        BAD(CONTROL "\"grip_frames\":180,\"watch_joints\":[1]," MOVES FINISH),
+        BAD(CONTROL MOVES ",\"grip_hits\":[[10,1]]" FINISH),
         BAD(CONTROL "\"watch_joints\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]," MOVES FINISH),
         BAD(CONTROL "\"encounter\":{\"attack\":0,\"defense\":1}," MOVES FINISH),
         BAD(CONTROL "\"encounter\":{\"attack\":1,\"defense\":9}," MOVES FINISH),
@@ -471,6 +482,18 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     test_owner=7;
     static const char *bad_callback[] = {
         BAD(CONTROL "\"native\":true,\"callback\":true," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"grip_frames\":180," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"watch_joints\":[1],\"grip_frames\":601," MOVES FINISH),
+#define HELD CONTROL "\"callback\":true,\"watch_joints\":[1],\"grip_frames\":180," MOVES
+        BAD(HELD ",\"grip_hits\":[[10,3],[10,1]]" FINISH),
+        BAD(HELD ",\"grip_hits\":[[10,0]]" FINISH),
+        BAD(HELD ",\"grip_hits\":[[10,256]]" FINISH),
+        BAD(HELD ",\"grip_hits\":[[10,1]],\"end\":10" FINISH),
+        BAD(HELD ",\"grip_hits\":[[10,1]],\"sustain\":[3,9]" FINISH),
+        BAD(HELD ",\"grip_slam\":{\"at\":9,\"frames\":0,\"distance\":320,\"loss\":1}" FINISH),
+        BAD(HELD ",\"grip_slam\":{\"at\":9,\"frames\":4,\"distance\":1201,\"loss\":1}" FINISH),
+        BAD(HELD ",\"grip_hits\":[[9,5]],\"grip_slam\":{\"at\":9,\"frames\":5,\"distance\":310,\"loss\":1}" FINISH),
+#undef HELD
         BAD(CONTROL "\"callback\":true,\"platform\":{\"radius\":0}," MOVES FINISH),
         BAD(CONTROL "\"callback\":true,\"platform\":{\"radius\":50,\"watch\":0}," MOVES FINISH),
         BAD(CONTROL "\"callback\":true," GATHER "\"items\":[[99,1,43]]}," MOVES FINISH),
@@ -483,22 +506,35 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     }
     const char good[] = CONTENT(COMMON "\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
                 "\"ailments\":{\"buildup_percent\":[50,0,100,100,200],\"allow_capture\":false},"
-                CONTROL "\"callback\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,"
+                CONTROL "\"callback\":true,\"wide_moves\":true,\"grip_frames\":180,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,"
                 GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"
                 "\"watch_joints\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"
-                "\"observations\":{\"joints\":[16,17,254]},"
-                "\"captured\":[254,254],\"rewards\":[{\"slot\":1,\"parts\":1,\"items\":[[60,1,17],[40,2,9]]}],"
-                "\"encounter\":{\"attack\":7,\"defense\":1,\"riding\":[50,100,550],\"flash\":[1200,960,720,480],"
+                "\"observations\":{\"joints\":[16,17,254],\"offsets\":[[0,0,0],[1,-2,3],[4096,0,0]]},"
+                "\"captured\":[254,254],\"rewards\":[{\"slot\":1,\"parts\":3,\"any_part\":true,\"min_stage\":2,\"items\":[[60,1,17],[40,2,9]]}],"
+                "\"encounter\":{\"attack\":7,\"enraged_attack\":8,\"defense\":1,\"riding\":[50,100,550],\"flash\":[1200,960,720,480],"
                 "\"pitfall\":[600,480,360,240,120],\"shock\":[480,360,240,120]}," MOVES
                 ",\"hits\":[{\"row\":1,\"start\":2,\"stop\":8,\"exclude_mask\":1},"
                 "{\"row\":0,\"start\":2,\"stop\":8,\"require_mask\":1},"
                 "{\"row\":0,\"channel\":1,\"start\":7,\"stop\":9}]},"
                 "{\"id\":127,\"clip\":3,\"next\":0,\"sustain\":[4,10],\"hits\":[{\"row\":1,\"start\":12,\"stop\":15}]},"
+                "{\"id\":126,\"clip\":5,\"next\":0,\"grip_hits\":[[2,3],[9,1]],"
+                "\"grip_slam\":{\"at\":12,\"frames\":6,\"distance\":320,\"loss\":8}},"
+                "{\"id\":255,\"clip\":5,\"next\":256,\"links\":[{\"to\":1023}]},"
+                "{\"id\":256,\"clip\":6,\"next\":1023,\"on_slain\":[4,8,254]},"
+                "{\"id\":1023,\"clip\":7,\"next\":255},"
                 "{\"id\":254,\"clip\":4,\"next\":0" FINISH);
     const char declarative[] = CONTENT(COMMON GRAPH);
     assert(send(c,declarative,sizeof declarative-1)==2 && hooks==before);
     static const char invalid_extra[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":[255]}," MOVES FINISH);
     assert(send(c, invalid_extra, sizeof invalid_extra-1) == 2 && hooks == before);
+    static const char rage[] = BAD(CONTROL "\"callback\":true,\"encounter\":{\"attack\":7,\"defense\":1,\"enraged_attack\":31}," MOVES FINISH);
+    static const char stage[] = BAD(CONTROL "\"callback\":true,\"rewards\":[{\"slot\":1,\"parts\":1,\"min_stage\":0,\"items\":[[100,1,17]]}]," MOVES FINISH);
+    assert(send(c, rage, sizeof rage-1) == 2 && hooks == before);
+    assert(send(c, stage, sizeof stage-1) == 2 && hooks == before);
+    static const char mismatch[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":[1,1],\"offsets\":[[0,1,0]]}," MOVES FINISH);
+    static const char outside[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":[1],\"offsets\":[[0,-4097,0]]}," MOVES FINISH);
+    assert(send(c, mismatch, sizeof mismatch-1) == 2 && hooks == before);
+    assert(send(c, outside, sizeof outside-1) == 2 && hooks == before);
     static const char too_many[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":["
         "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,"
         "32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48]}," MOVES FINISH);

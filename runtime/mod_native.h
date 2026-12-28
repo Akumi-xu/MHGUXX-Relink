@@ -196,6 +196,20 @@ typedef struct RmSceneIndexedV1 {
     uint32_t index_count;
     const uint16_t *indices;
 } RmSceneIndexedV1;
+// Optional additive rim on an indexed, opaque scene surface. Use exactly
+// ADDITIVE | INDEXED | RIM, mesh.batch.size = sizeof(RmSceneRimV1), and
+// signed octahedral view normals in uv ([-1,1], +X right, +Y up, +Z forward).
+// After interpolation and normalization, RGB *= alpha * gain * (1-|N.V|)^power.
+// inv_projection holds the reciprocal X/Y perspective scales, or both zero
+// for a constant view direction. Supply the same clip positions as the
+// opaque surface. No texture, guest pointers, shader hooks or depth writes.
+// Hosts without this flag reject the entire batch before copying it.
+#define RM_SCENE_RIM_V1 64u
+typedef struct RmSceneRimV1 {
+    RmSceneIndexedV1 mesh;
+    float power, gain;         // (0,128], (0,64]
+    float inv_projection[2];   // [0,64] per axis
+} RmSceneRimV1;
 // 0: copied for this frame (no guarantee of visibility). Negative: unavailable,
 // too late, invalid input or exhausted frame budget. Never retains mod pointers.
 typedef int (*RmSceneSubmitFnV1)(const RmHostApi *api, const RmSceneBatchV1 *batch);

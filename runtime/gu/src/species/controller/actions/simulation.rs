@@ -17,7 +17,9 @@ const FLOOR: u32 = 4;
 const PROBED: u32 = 8;
 const HIT: u32 = 16;
 const PROBE_FLOOR: u32 = 32;
-const FLIGHT: u32 = 7;
+const FLIGHT: u32 = 24;
+const PROBE: u32 = 25;
+const TARGET: u32 = 26;
 const TAKEOFF: u32 = 1;
 const HOVER: u32 = 3;
 const LAND: u32 = 4;
@@ -603,7 +605,7 @@ impl Active {
         }
         let w = &mut self.packet.world;
         for c in &self.packet.commands[..self.packet.count as usize] {
-            if c.kind == 8 {
+            if c.kind == PROBE {
                 if terrain(f.area).is_none() {
                     w.flags |= BLOCKED;
                     continue;
@@ -622,7 +624,7 @@ impl Active {
                 }
                 continue;
             }
-            if c.kind < 9 || !(f.delta > 0.) {
+            if c.kind <= super::TRAP_BONUS || !(f.delta > 0.) {
                 continue;
             }
             // Host validated the command kind, slot and payload. The counters
@@ -659,7 +661,7 @@ impl Active {
                         w.flags |= RELOCATE_REQUESTED;
                     }
                 }
-                9 if f.flags & REACTION == 0 => {
+                TARGET if f.flags & REACTION == 0 => {
                     self.target = match a {
                         1 => {
                             ctx.track_hunter(b as u8);

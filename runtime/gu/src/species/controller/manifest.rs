@@ -40,6 +40,9 @@ impl Controller {
         }
         let mut groups = Vec::with_capacity(self.rewards.len());
         for g in &self.rewards {
+            if g.min_stage == Some(0) || (g.slot == 0 && (g.any_part || g.min_stage.is_some())) {
+                return Err("invalid break stage or capture condition".into());
+            }
             let condition = match (g.slot, g.parts) {
                 (0, 0) => rewards::CONDITION_CAPTURE,
                 (_, 0) | (0, _) => return Err("invalid break or capture mask".into()),
@@ -78,7 +81,8 @@ impl Controller {
         {
             return Err("missing common actor resource".into());
         }
-        if !(2..=255).contains(&self.moves.len()) || self.initial > 126 {
+        let limit = if self.wide_moves { 1024 } else { 255 };
+        if !(2..=limit).contains(&self.moves.len()) || self.initial > 126 {
             return Err("invalid controller size or initial move".into());
         }
         let mut terminal = BTreeSet::from([self.slain]);
@@ -91,14 +95,15 @@ impl Controller {
             }
             terminal.extend(captures);
         }
-        self.indices = alloc::vec![u8::MAX; 255];
+        self.indices = alloc::vec![u16::MAX; limit];
         for (i, m) in self.moves.iter().enumerate() {
-            if m.id == u8::MAX || self.indices[usize::from(m.id)] != u8::MAX {
+            let key = usize::from(m.id);
+            if key >= limit || self.indices[key] != u16::MAX {
                 return Err("invalid or duplicate controller move".into());
             }
-            self.indices[usize::from(m.id)] = i as u8;
+            self.indices[key] = i as u16;
             if let Some([_, _, id]) = m.on_slain {
-                terminal.insert(u8::try_from(id).map_err(|_| "invalid terminal move")?);
+                terminal.insert(id);
             }
         }
         if terminal.iter().any(|&id| self.node(id).is_none()) {
@@ -142,6 +147,11 @@ impl Controller {
         }
         if self.sync_effects && (self.sync == 0 || !self.actions) {
             return Err("sync_effects requires sync and actions".into());
+        }
+        if let Some(frames) = self.grip_frames
+            && (!self.native || self.watch_joints.is_empty() || !(1..=600).contains(&frames))
+        {
+            return Err("invalid continuous grip duration or missing callback/joint".into());
         }
         if self.actions && !self.native {
             return Err("controller callback required for actions".into());
@@ -233,6 +243,27 @@ impl Controller {
                     return Err("invalid transition condition or destination".into());
                 }
             }
+            if (!m.grip_hits.is_empty() || m.grip_slam.is_some())
+                && (self.grip_frames.is_none()
+                    || m.terminal
+                    || m.sustain.is_some()
+                    || !m.hits.is_empty()
+                    || m.grip_slam.as_ref().is_some_and(|slam| {
+                        slam.at <= start
+                            || slam.at >= end
+                            || !(1..=30).contains(&slam.frames)
+                            || !(1..=1200).contains(&slam.distance)
+                            || slam.loss == 0
+                            || m.grip_hits.iter().any(|hit| hit[0] >= slam.at)
+                    })
+                    || m.grip_hits.len() > 16
+                    || m.grip_hits.windows(2).any(|w| w[0][0] >= w[1][0])
+                    || m.grip_hits
+                        .iter()
+                        .any(|&[at, loss]| at <= start || at >= end || !(1..=255).contains(&loss)))
+            {
+                return Err("invalid grip follow-up timeline".into());
+            }
             for (i, h) in m.hits.iter().enumerate() {
                 let required = if h.row < 1000 { [26, 28] } else { [27, 29] };
                 if (!inherited && required.iter().any(|k| present & (1u64 << *k) == 0))
@@ -270,7 +301,7 @@ impl Controller {
     pub(super) fn check_bindings(
         &self,
         ctx: &MonsterContext<'_>,
-    ) -> Result<(), (u8, &'static str)> {
+    ) -> Result<(), (u16, &'static str)> {
         let actor = ctx.actor_address();
         for m in &self.moves {
             let last = m.last_sample(actor).map_err(|reason| (m.id, reason))?;
@@ -281,6 +312,10 @@ impl Controller {
                 || m.interrupt.is_some_and(|v| u32::from(v) >= last)
                 || m.sustain.is_some_and(|[_, hi]| u32::from(hi) >= last)
                 || m.hits.iter().any(|h| u32::from(h.stop) > last + 1)
+                || m.grip_hits.iter().any(|e| u32::from(e[0]) >= last)
+                || m.grip_slam
+                    .as_ref()
+                    .is_some_and(|e| u32::from(e.at) >= last)
                 || m.markers.iter().any(|e| u32::from(e.at) > last)
             {
                 return Err((m.id, "timeline exceeds loaded motion"));

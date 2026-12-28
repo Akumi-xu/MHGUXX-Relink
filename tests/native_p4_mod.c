@@ -2,6 +2,12 @@
 #include "mod_native.h"
 #include "mod_native_resources.h"
 #include "mod_native_scoped.h"
+#include "mod_native_render.h"
+#include "mod_native_net.h"
+#include "mod_native_proxy.h"
+#include "mod_native_call.h"
+#include "mod_native_touch.h"
+#include "mod_native_touch_stream.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -150,6 +156,7 @@ static void on_frame(const RmHostApi *api, void *user, const char *name, double 
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (!api || api->size < sizeof(RmHostApi) || api->version != RM_NATIVE_API_VERSION) return 1;
+    const RmNativeRenderV1 *rr;
     // keybind rows
     const char *rows[32];
     int nrows = api->keybind_rows(api, rows, 32);
@@ -237,6 +244,81 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (api->shared_delete(api, "native-p4.kv") != 0 || api->shared_exists(api, "native-p4.kv")) return 42;
     int h = 0;
     if (api->event_add(api, "host.frame", 0, on_frame, NULL, &h) != 0) return 20;
+#ifdef _WIN32
+    const RmNativeRenderV1 *(*get_render)(void) = (const RmNativeRenderV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_RENDER_V1_NAME);
+#else
+    const RmNativeRenderV1 *(*get_render)(void) = (const RmNativeRenderV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_RENDER_V1_NAME);
+#endif
+    if (!get_render || !(rr = get_render()) || rr->abi != RM_RENDER_API_VERSION || rr->size != sizeof *rr) return 50;
+    int th = rr->shader_transform_add(api, NULL, NULL);
+    if (th != -1) return 51;
+    RmNvnWrapperFn o = NULL;
+    if (rr->route_hook(api, "nvnNoSuchRoute", (RmNvnWrapperFn)api->log, &o) != -1) return 52;
+    if (rr->route_hook(api, "notNvnRoute", (RmNvnWrapperFn)api->log, &o) != -1) return 53;
+    if (rr->nvn_args(NULL, "i", NULL, NULL) != -1) return 54;
+#ifdef _WIN32
+    const RmNativeNetLdnV1 *(*get_ldn)(void) = (const RmNativeNetLdnV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_NET_LDN_V1_NAME);
+#else
+    const RmNativeNetLdnV1 *(*get_ldn)(void) = (const RmNativeNetLdnV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_NET_LDN_V1_NAME);
+#endif
+    const RmNativeNetLdnV1 *netapi = get_ldn ? get_ldn() : NULL;
+    if (!netapi || netapi->abi != RM_NET_LDN_API_VERSION || netapi->size != sizeof *netapi) return 55;
+    int lp = 0;
+    if (netapi->open(api, 47350, &lp) != -1) return 56;            // headless: no virtual-network ops
+    if (netapi->send(api, 1, "x", 1) != -1) return 57;
+    if (netapi->recv(api, 1, (char[8]){0}, 8, NULL, 0, NULL) != -2) return 58;
+    if (netapi->close(api, 1) != -1) return 59;
+#ifdef _WIN32
+    const RmNativeProxyV1 *(*get_proxy)(void) = (const RmNativeProxyV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_PROXY_V1_NAME);
+#else
+    const RmNativeProxyV1 *(*get_proxy)(void) = (const RmNativeProxyV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_PROXY_V1_NAME);
+#endif
+    const RmNativeProxyV1 *px = get_proxy ? get_proxy() : NULL;
+    if (!px || px->abi != RM_PROXY_API_VERSION || px->size != sizeof *px) return 60;
+    if (px->create(api, "", 0, NULL, 0) != -1) return 61;
+    if (px->create(api, "x", 0, NULL, 1) != -1) return 62;
+    if (px->ready(api, 999) != -1 || px->model(api, 999) != 0 || px->destroy(api, 999) != -1) return 63;
+#ifdef _WIN32
+    const RmNativeCallV1 *(*get_call)(void) = (const RmNativeCallV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_CALL_V1_NAME);
+#else
+    const RmNativeCallV1 *(*get_call)(void) = (const RmNativeCallV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_CALL_V1_NAME);
+#endif
+    const RmNativeCallV1 *ca = get_call ? get_call() : NULL;
+    if (!ca || ca->abi != RM_CALL_API_VERSION || ca->size != sizeof *ca) return 64;
+    uint32_t cout = 0xdeadbeefu;
+    if (ca->call_point(api, "no.such.point", NULL, 0, 1, &cout) != -1 || cout != 0xdeadbeefu) return 65;
+    if (ca->call_point(api, NULL, NULL, 0, 1, &cout) != -1) return 66;
+    if (ca->call_addr(api, 0x12345678u, NULL, 0, 1, &cout) != -1) return 67;
+#ifdef _WIN32
+    const RmNativeTouchButtonV2 *(*get_tb)(void) = (const RmNativeTouchButtonV2 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_TOUCH_BUTTON_V2_NAME);
+#else
+    const RmNativeTouchButtonV2 *(*get_tb)(void) = (const RmNativeTouchButtonV2 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_TOUCH_BUTTON_V2_NAME);
+#endif
+    const RmNativeTouchButtonV2 *tb = get_tb ? get_tb() : NULL;
+    if (!tb || tb->abi != RM_TOUCH_BUTTON_API_VERSION || tb->size != sizeof *tb) return 68;
+    RmTouchButtonSpecV2 btn = {sizeof btn, 2, 3u, 0, 0.5f, 0.5f, 0.1f, 1.0f, NULL, "Native", "B"};
+    int tbh = 0;
+    if (tb->add(api, &btn, &tbh) != 0 || tbh < 1) return 69;
+    RmTouchButtonStateV2 tstate = {0};
+    if (tb->state(api, tbh, &tstate) != 0 || tstate.size != sizeof tstate ||
+        (tstate.flags & (RM_TOUCH_BUTTON_VISIBLE | RM_TOUCH_BUTTON_HIT)) != (RM_TOUCH_BUTTON_VISIBLE | RM_TOUCH_BUTTON_HIT) ||
+        (tstate.flags & RM_TOUCH_BUTTON_DOWN) || tstate.pointers != 0) return 70;
+    btn.x = 0.25f;
+    if (tb->set(api, tbh, &btn) != 0) return 71;
+    if (tb->remove(api, tbh) != 0 || tb->state(api, tbh, &tstate) != -1) return 72;
+    if (tb->add(api, NULL, &tbh) != -1 || tb->remove(api, 999) != -1) return 73;
+    if (tb->state(api, 999, &tstate) != -1) return 74;
+#ifdef _WIN32
+    const RmNativeTouchStreamV1 *(*get_ts)(void) = (const RmNativeTouchStreamV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_TOUCH_STREAM_V1_NAME);
+#else
+    const RmNativeTouchStreamV1 *(*get_ts)(void) = (const RmNativeTouchStreamV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_TOUCH_STREAM_V1_NAME);
+#endif
+    const RmNativeTouchStreamV1 *tsp = get_ts ? get_ts() : NULL;
+    if (!tsp || tsp->abi != RM_TOUCH_STREAM_API_VERSION || tsp->size != sizeof *tsp) return 75;
+    RmTouchPointV1 tpts[4]; RmTouchEventV1 tevs[4];
+    if (tsp->points(api, tpts, 4) != 0) return 76;
+    if (tsp->events(api, tevs, 4) != 0) return 77;
+    if (tsp->points(api, tpts, 999) != -1 || tsp->events(api, tevs, 999) != -1) return 78;
     api->log(api, 0, "native-p4 init ok");
     return 0;
 }

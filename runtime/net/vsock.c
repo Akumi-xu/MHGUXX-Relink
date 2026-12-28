@@ -7,6 +7,7 @@
 
 #include "../hle.h"
 #include "net.h"
+#include "ldn_mod.h"
 
 void netrate_udp(uint32_t len);  // (debug, MHGU_NETRATE: runtime/hle/netrate.c)
 
@@ -627,3 +628,60 @@ HLE_FUNC("_ZN2nn6socket13GetHostByNameEPKc", sock_gethostbyname) { NTRACE(); RET
 HLE_FUNC("nnsocketGetHostByNameWithOptions", sock_gethostbyname_opt) { NTRACE(); RET(0); }
 HLE_FUNC("nnsocketRequestCancelHandle", sock_cancel_handle) { NTRACE(); RET(1); }
 HLE_FUNC("nnsocketCancel", sock_cancel) { NTRACE(); RET(0); }
+
+// ---- host C API for Runtime Mods' rm.net_ldn_* (bound through RmNetLdnOps from main.c) ----
+int vsock_host_open_udp(uint16_t port, uint16_t *out_port) {
+    pthread_mutex_lock(&mu);
+    VSock *s = alloc_sock(S_SOCK_DGRAM);
+    if (!s) { pthread_mutex_unlock(&mu); return -1; }
+    if (!port) port = ephemeral(S_SOCK_DGRAM);
+    s->ip = 0;
+    s->port = port;
+    s->nonblock = true;
+    int fd = fd_of(s);
+    pthread_mutex_unlock(&mu);
+    if (out_port) *out_port = port;
+    NETLOG("[net] host udp open -> %d port %u\n", fd, (unsigned)port);
+    return fd;
+}
+
+int vsock_host_sendto(int fd, const void *data, uint32_t len, uint32_t ip, uint16_t port) {
+    if ((!data && len) || len > 0xFFE0 || !port) return -1;
+    pthread_mutex_lock(&mu);
+    VSock *s = get(fd);
+    if (!s || s->type != S_SOCK_DGRAM) { pthread_mutex_unlock(&mu); return -1; }
+    if (!s->port) s->port = ephemeral(S_SOCK_DGRAM);
+    VPacket p = {s->ip ? s->ip : ldn_own_ip(), ip ? ip : 0xFFFFFFFFu, s->port, port, VPROTO_UDP, 0, 0};
+    pthread_mutex_unlock(&mu);
+    ldn_send(&p, data, len);
+    netrate_udp(len);
+    return (int)len;
+}
+
+int vsock_host_recvfrom(int fd, void *buf, uint32_t max, uint32_t *from_ip, uint16_t *from_port) {
+    if (!buf && max) return -1;
+    pthread_mutex_lock(&mu);
+    VSock *s = get(fd);
+    if (!s || s->type != S_SOCK_DGRAM) { pthread_mutex_unlock(&mu); return -1; }
+    Dgram *d = s->head;
+    if (!d) { pthread_mutex_unlock(&mu); return -1; }
+    uint32_t n = d->len < max ? d->len : max;
+    if (n) memcpy(buf, d->data, n);
+    if (from_ip) *from_ip = d->ip;
+    if (from_port) *from_port = d->port;
+    s->head = d->next;
+    if (!s->head) s->tail = NULL;
+    s->nq--;
+    free(d);
+    pthread_mutex_unlock(&mu);
+    return (int)n;
+}
+
+void vsock_host_close(int fd) {
+    pthread_mutex_lock(&mu);
+    VSock *s = get(fd);
+    VPacket fin;
+    int tell = s ? sock_close_locked(s, &fin) : 0;
+    pthread_mutex_unlock(&mu);
+    if (tell) ldn_send(&fin, NULL, 0);
+}

@@ -1,0 +1,215 @@
+[00:42:43.804] MHGUXX-Relink 0.27.0-preview-34-g48f1a8d3
+[00:42:43.807] [ui] SDL 3.4.22, the system's (/usr/lib/libSDL3.so.0; built in: 3.4.18); video wayland
+[00:42:43.808] [config] mhguxx-relink.ini: windowed 1280x720, 3D 1280x720 (shape 1.778, FOV x1.00, HUD 1.778 wide), 60 fps, vsync low latency, MSAA 1x, FXAA on, AF 1x, face buttons by position, controller on in the background
+[00:42:43.808] [config] monster HP in Hub quests: x1.00 / 1.00 / 1.00 / 1.00 for 1-4 hunters, 0 quest(s) set apart
+[00:42:43.808] [config] Village quests at the Hub counter: on (their HP x1.50 first)
+[00:42:44.091] [vk] Steam Deck fixes: off (Auto, not a Steam Deck)
+[00:42:44.117] [vk] gpu 0: NVIDIA GeForce RTX 2060 (api 1.4.357)
+[00:42:44.117] [vk] using NVIDIA GeForce RTX 2060, driver 0x9b154080
+[00:42:44.117] [vk] depth24 stencil8: D24_UNORM_S8_UINT
+[00:42:44.222] [vk] polygon offsets on the D32S8 made for D24S8: not needed (D24S8)
+[00:42:44.222] [vk] features: divisor 1, custom border 1, BC 1, ASTC 0, exclusive full screen off 0
+[00:42:44.222] [vk] memory: 15.5 GB RAM, 9.2 GB of it free
+[00:42:44.248] [vk] swapchain 942x1014, 3 images (asked for 3), format 44, mailbox
+[00:42:44.250] [cpu] Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz, 12 threads
+[00:42:44.250] [cpu] kernel 7.3.9-1-cachyos (x86_64)
+[00:42:44.250] [gamelib] /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/mhgugame.so (72695 + 28089 functions)
+[00:42:44.285] loaded main  at 00200000 size 02147000 syms 780
+[00:42:44.287] [vk] swapchain 942x1014, 3 images (asked for 3), format 44, mailbox
+[00:42:44.296] loaded sdk   at 02400000 size 00941000 syms 20490
+[00:42:44.862] relocated main  (232 imports bound to host functions)
+[00:42:44.866] relocated sdk   (0 imports bound to host functions)
+[00:42:44.867] [forge] [DEBUG] Initializing Forge...
+[00:42:44.867] [forge] [DEBUG] Version 2.0.0
+[00:42:44.868] [forge] [DEBUG] Failed to load config, using defaults
+[00:42:44.875] [forge] ImGui 1.92.8 overlay: Insert opens the menu (font bundled JetBrains Maple Mono, 12 px; mod's Chinese glyphs none; CJK glyphs bundled mhguxx-relink-cjk.otf; emoji bundled NotoEmoji-Regular.ttf)
+[00:42:44.875] [limiter] the frame limiter sleeps until its frame's time, less a margin
+[00:42:44.875] [quickhunt] pressing A to the town
+[00:42:44.875] [live268-ui] native participant order hook=1; map uses original renderer
+[00:42:44.875] [livejoin] runtime ready boot=1; diagnostic collectors removed
+[00:42:44.876] [menuptr] 212 shipped menu line(s), 1 learned from menus_learned.txt
+[00:42:44.876] [actions] on (menus on, pointer off)
+[00:42:44.876] [actions] translators hooked
+[00:42:44.876] [ldn] friends: we show as online
+[00:42:44.885] [rm:proxy-probe] proxy-probe final installed
+[00:42:44.885] [rm] loaded proxy-probe (Proxy Probe 1.0.0) kind=lua backend=luajit jit=on
+[00:42:44.885] [rm] Runtime Mods: 1 loaded, 0 failed (Lua luajit + native)
+[00:42:44.885] main thread: prio 44, stack 0x100000
+[00:42:44.886] init sdk (DT_INIT 2400024, 105 init_array entries)
+[00:42:44.886] [input] controller: any (Auto)
+[00:42:44.886] [input] gamepad in use: BEITONG D2Z BFM GAMEPAD (20bc:5053), SDL mapping known, rumble NO (SDL can't rumble it)
+[00:42:44.886] [input] gamepad open too (a button pressed on it makes it the one in use): BEITONG D2Z BFM GAMEPAD (20bc:5053), SDL mapping known, rumble NO (SDL can't rumble it)
+[00:42:44.886] [second-display] a second monitor is there
+[00:42:44.886] [sm] GetService lm
+[00:42:44.886] [ipc] close session lm (handle 103)
+[00:42:44.886] [sm] GetService apm
+[00:42:44.886] [sm] GetService appletOE
+[00:42:44.886] [am] IWindowController cmd 10 (unhandled, ok)
+[00:42:44.886] [am] ISelfController cmd 13 (unhandled, ok)
+[00:42:44.886] [am] ISelfController cmd 16 (unhandled, ok)
+[00:42:44.886] [sm] GetService aoc:u
+[00:42:44.886] [sm] GetService pctl
+[00:42:44.886] [sm] GetService pctl:s
+[00:42:44.886] [ipc] close session pctl:s (handle 10a)
+[00:42:44.886] [sm] GetService pctl:a
+[00:42:44.886] [ipc] close session pctl:a (handle 10a)
+[00:42:44.886] [sm] GetService pctl:r
+[00:42:44.886] [ipc] close session pctl:r (handle 10a)
+[00:42:44.886] [pctl] IParentalControlService cmd 1 (ok; logged once)
+[00:42:44.886] [kernel] SetHeapSize 0xa0000000
+[00:42:44.886] init main (DT_INIT 200024, 2334 init_array entries)
+[00:42:44.890] [sm] GetService time:u
+[00:42:44.890] [time] IStaticService cmd 300 (ok)
+[00:42:44.890] [time] IStaticService cmd 300 (ok)
+[00:42:44.890] [sm] GetService fsp-srv
+[00:42:44.890] [romfs] the game's files read in 0.01 s (8 threads, at the start's check)
+[00:42:44.910] [romfs] 35531 files, 2321 folders, image 12.3 GB
+[00:42:44.959] [ldn] friends: the hub server answers
+[00:42:44.959] [sm] GetService set
+[00:42:44.959] [ipc] close session set (handle 10d)
+[00:42:44.959] [kernel] CreateThread entry=24a1f3c arg=15c000b0 stack=d421dff0 prio=44 core=-2 -> 10d
+[00:42:44.959] [am] ISelfController cmd 1 (unhandled, ok)
+[00:42:44.959] [am] ISelfController cmd 11 (unhandled, ok)
+[00:42:44.959] [am] ISelfController cmd 12 (unhandled, ok)
+[00:42:44.959] [am] ISelfController cmd 14 (unhandled, ok)
+[00:42:44.959] [am] ISelfController cmd 13 (unhandled, ok)
+[00:42:44.959] [am] ISelfController cmd 16 (unhandled, ok)
+[00:42:44.959] [time] ITimeZoneService cmd 4 (ok; logged once)
+[00:42:44.962] [kernel] CreateThread entry=24a1f3c arg=8060f40 stack=e06a2ff0 prio=47 core=-2 -> 10e
+[00:42:44.964] [kernel] CreateThread entry=24a1f3c arg=15d930a8 stack=d3c40ff0 prio=40 core=-2 -> 10f
+[00:42:44.965] [kernel] CreateThread entry=24a1f3c arg=15d94300 stack=d08c2ff0 prio=39 core=-2 -> 110
+[00:42:44.972] [nvn] device initialized
+[00:42:44.972] [nvn] window origin mode 1
+[00:42:44.972] [nvn] depth mode 1
+[00:42:44.999] [texslots] thread 101 uses the game's descriptor slots (first: texture slot taken, lr 00d08bac)
+[00:42:45.000] [nvn] window with 3 textures
+[00:42:45.002] [kernel] CreateThread entry=24a1f3c arg=163f0120 stack=e7c79ff0 prio=34 core=-2 -> 111
+[00:42:45.003] [kernel] CreateThread entry=24a1f3c arg=15d7880c stack=ef571ff0 prio=44 core=-2 -> 112
+[00:42:45.004] [kernel] CreateThread entry=24a1f3c arg=15d726d4 stack=d9dceff0 prio=44 core=-2 -> 115
+[00:42:45.004] [kernel] CreateThread entry=24a1f3c arg=15d78154 stack=e839aff0 prio=44 core=-2 -> 118
+[00:42:45.004] [sm] GetService acc:u0
+[00:42:45.403] [kernel] CreateThread entry=24a1f3c arg=174300a4 stack=ea4f9ff0 prio=44 core=-2 -> 11a
+[00:42:45.404] [offline] friends: none
+[00:42:45.404] [kernel] CreateThread entry=24a1f3c arg=17ac207c stack=d6d76ff0 prio=44 core=-2 -> 11b
+[00:42:45.404] [kernel] CreateThread entry=24a1f3c arg=17ac21fc stack=ddd85ff0 prio=44 core=-2 -> 11c
+[00:42:45.405] [kernel] CreateThread entry=24a1f3c arg=17b2ee4c stack=e3f0bff0 prio=44 core=-2 -> 11d
+[00:42:45.407] [sm] GetService audren:u
+[00:42:45.407] [ipc] close session audren:u (handle 11e)
+[00:42:45.407] [sm] GetService audren:u
+[00:42:45.418] [audren] playback device 1: HECATE G1 PRO GAMING HEADSET 模拟立体声
+[00:42:45.418] [audren] playback device 2: 400 Series Chipset Family HD Audio Speaker
+[00:42:45.427] [audren] device default: HECATE G1 PRO GAMING HEADSET 模拟立体声
+[00:42:45.428] [audren] renderer 48000 Hz, 240 samples/frame, 182 voices, 8 mixes, 140 mix buffers, 182 splitters, 70 effects, revision REV4
+[00:42:45.428] [audren] output stereo; device 48000 Hz, 2 channels, 1024 frames/period; queue target 2288 samples
+[00:42:45.428] [ipc] close session audren:u (handle 11e)
+[00:42:45.430] [sm] GetService audren:u
+[00:42:45.430] [ipc] close session audren:u (handle 11e)
+[00:42:45.430] [ipc] close session IAudioDevice (handle 11f)
+[00:42:45.430] [sm] GetService audren:u
+[00:42:45.430] [ipc] close session audren:u (handle 11f)
+[00:42:45.430] [ipc] close session IAudioDevice (handle 124)
+[00:42:45.430] [sm] GetService audren:u
+[00:42:45.430] [ipc] close session audren:u (handle 11f)
+[00:42:45.430] [ipc] close session IAudioDevice (handle 124)
+[00:42:45.430] [sm] GetService audren:u
+[00:42:45.430] [ipc] close session audren:u (handle 11f)
+[00:42:45.430] [ipc] close session IAudioDevice (handle 124)
+[00:42:45.430] [sm] GetService audren:u
+[00:42:45.430] [ipc] close session audren:u (handle 11f)
+[00:42:45.430] [ipc] close session IAudioDevice (handle 124)
+[00:42:45.430] [sm] GetService audren:u
+[00:42:45.430] [ipc] close session audren:u (handle 11f)
+[00:42:45.430] [ipc] close session IAudioDevice (handle 124)
+[00:42:45.430] [audren] effect type 2 used: slot 0 mix 0 enabled 1
+[00:42:45.430] [audren] effect type 1 used: slot 1 mix 0 enabled 1
+[00:42:45.430] [audren] effect type 5 used: slot 2 mix 1 enabled 1
+[00:42:45.430] [kernel] CreateThread entry=24a1f3c arg=19a12de0 stack=d51c5ff0 prio=44 core=-2 -> 11f
+[00:42:45.431] [offline] bcat: no delivery cache
+[00:42:45.432] [kernel] CreateThread entry=24a1f3c arg=19b79194 stack=e9073ff0 prio=44 core=-2 -> 124
+[00:42:45.466] [nvn] ReportCounter type 0
+[00:42:45.466] [record] pl=00000000 info=199b266c rec=199b266c class=0 style=0 weapon=0
+[00:42:45.467] [kernel] CreateThread entry=24a1f3c arg=8060dd0 stack=e5192ff0 prio=44 core=-2 -> 126
+[00:42:45.468] [sm] GetService hid
+[00:42:45.473] [sm] GetService audren:u
+[00:42:45.473] [ipc] close session audren:u (handle 128)
+[00:42:45.473] [ipc] close session IAudioDevice (handle 129)
+[00:42:45.473] [sm] GetService audren:u
+[00:42:45.473] [ipc] close session audren:u (handle 128)
+[00:42:45.473] [ipc] close session IAudioDevice (handle 129)
+[00:42:45.498] [vk] pipeline cache: 227 pipelines to build
+[00:42:45.499] [vk] pipeline list /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/pipelines.list: 1004 pipelines, 940 new to build now, 28 when the prewarm meets their programs
+[00:42:45.500] [shader] program cache: 5895 programs (730 used before: building on the workers), read in 16 ms
+[00:42:45.502] [vk] page write tracking on (userfaultfd, asynchronous): textures and buffers are checked by the pages written
+[00:42:45.514] [vk] loading screen: 37 frames, 1.3 s until the game's first
+[00:42:45.747] [texslots] thread 10f uses the game's descriptor slots (first: texture slot taken, lr 00d08bac)
+[00:42:46.029] [pctl] IParentalControlService cmd 1001 (ok; logged once)
+[00:42:46.081] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/proxy-test/save/save_0
+[00:42:46.096] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/proxy-test/save/save_0
+[00:42:46.179] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/proxy-test/save/save_0
+[00:42:46.263] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/proxy-test/save/save_0
+[00:42:46.313] [tex] a texture finalized while in 1 texture pool slot(s): emptied (logged once)
+[00:42:46.770] [text] GUI\02_common\font\font_festa: 272 Latin glyphs measured, 14926 kerning pairs (22 ms)
+[00:42:47.476] [vk] 58.8 fps (frame 118)
+[00:42:48.113] [prompts] 14 button glyph pictures read (sheets' versions: languages, arcs), 160 letters of the festa font for keys' names (24 px, RGBA8)
+[00:42:49.480] [vk] 59.4 fps (frame 237)
+[00:42:49.597] [kernel] CreateThread entry=24a1f3c arg=c1d9e38 stack=ed93fff0 prio=44 core=-2 -> 128
+[00:42:49.598] [kernel] CreateThread entry=24a1f3c arg=1a966d54 stack=ec899ff0 prio=34 core=-2 -> 129
+[00:42:49.598] [kernel] CreateThread entry=24a1f3c arg=1a966904 stack=dd2cfff0 prio=34 core=-2 -> 12a
+[00:42:49.598] [kernel] CreateThread entry=24a1f3c arg=1a96769c stack=d5bacff0 prio=34 core=-2 -> 12b
+[00:42:49.598] [kernel] CreateThread entry=24a1f3c arg=1a96779c stack=daccaff0 prio=34 core=-2 -> 12c
+[00:42:49.598] [movie] Extractor(container 1, cache 2)
+[00:42:49.599] [movie] open app:/nativeNX/movie/movie06.mp4 -> data/romfs/nativeNX/movie/movie06.mp4
+[00:42:49.609] [movie] track 0: video
+[00:42:49.609] [movie] Decoder(type 1, output format 4, mode 1)
+[00:42:49.611] [movie] decoder h264 configured: 960x540 0 Hz 0 ch
+[00:42:49.611] [movie] MediaData: no number 'stride'
+[00:42:49.611] [movie] track 1: audio
+[00:42:49.611] [movie] Decoder(type 4, output format 1, mode 1)
+[00:42:49.612] [movie] decoder aac configured: 0x0 48000 Hz 2 ch
+[00:42:49.622] [movie] MediaData: no number 'durationUs'
+[00:42:49.622] [movie] MediaData: no number 'frame-rate'
+[00:42:50.647] [movie] decoder video stopped
+[00:42:50.654] [movie] decoder audio stopped
+[00:42:51.181] [walkcycle] the village walk's root motion evened out (lco_3 motion 2, keys 103-109)
+[00:42:51.487] [vk] 59.8 fps (frame 357)
+[00:42:52.087] [prompts] GUI/99_texture/HD_window_BM_MQ_NOMIP.tex (resident_eng.arc): a copy at 3dd00200 (1 known)
+[00:42:53.489] [vk] 59.9 fps (frame 477)
+[00:42:53.622] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/../../.work/proxy-test/save/save_0
+[00:42:53.808] [vk] FXAA for 3D models drawn over a finished 1280x720 picture (menus)
+[00:42:55.490] [vk] 60.0 fps (frame 597)
+[00:42:57.490] [vk] 60.0 fps (frame 717)
+[00:42:59.490] [vk] 60.0 fps (frame 837)
+[00:43:01.490] [vk] 60.0 fps (frame 957)
+[00:43:03.060] [hubak] Create Hub layout: Autokick Cheaters row added (instances 185, 186)
+[00:43:03.506] [vk] 60.0 fps (frame 1078)
+[00:43:04.723] [kernel] CreateThread entry=24a1f3c arg=1b6c6dd4 stack=d04f2ff0 prio=44 core=-2 -> 128
+[00:43:05.049] [record] pl=0c1b0180 info=199b210c rec=199b266c class=7 style=0 weapon=6
+[00:43:05.061] [walkcycle] the village walk's root motion evened out (lco_3 motion 2, keys 103-109)
+[00:43:05.192] [rm:proxy-probe] proxy create B h=1 path=player\mod\f\pl734\f_body734
+[00:43:05.192] [rm:proxy-probe] proxy READY B obj=05771e00 joints=19
+[00:43:05.193] [rm:proxy-probe] B prep kinds=19 wrote=19
+[00:43:05.193] [rm:proxy-probe] B drawn=1
+[00:43:05.209] [rm:proxy-probe] proxy create P h=2 path=otomo\mod\ot147\o_body147
+[00:43:05.209] [rm:proxy-probe] proxy READY P obj=05772e80 joints=14
+[00:43:05.209] [rm:proxy-probe] P prep joints=14 wrote=14
+[00:43:05.210] [rm:proxy-probe] P drawn=1
+[00:43:05.371] [quickhunt] in town
+[00:43:05.376] [prompts] GUI/02_common/font/button_festa_00_ID.tex (eng): a copy at 3d770200 (1 known)
+[00:43:05.509] [vk] 58.9 fps (frame 1196)
+[00:43:05.554] [discord] town 6
+[00:43:07.525] [vk] 60.0 fps (frame 1317)
+[00:43:09.542] [vk] 60.0 fps (frame 1438)
+[00:43:10.189] [rm:proxy-probe] B drawn=300
+[00:43:10.207] [rm:proxy-probe] P drawn=300
+[00:43:10.575] [rm:proxy-probe] state frame=1500 P=true/322 B=true/323
+[00:43:11.542] [vk] 60.0 fps (frame 1558)
+[00:43:13.544] [vk] 59.9 fps (frame 1678)
+[00:43:15.192] [rm:proxy-probe] B drawn=600
+[00:43:15.208] [rm:proxy-probe] P drawn=600
+[00:43:15.558] [vk] 59.6 fps (frame 1798)
+[00:43:17.562] [vk] 60.4 fps (frame 1919)
+[00:43:18.940] [vk] saved shots/run192_proxy_final.png (942x1014)
+[00:43:19.562] [vk] 60.0 fps (frame 2039)
+[00:43:20.192] [rm:proxy-probe] B drawn=900
+[00:43:20.209] [rm:proxy-probe] P drawn=900
+[00:43:21.578] [vk] 60.0 fps (frame 2160)

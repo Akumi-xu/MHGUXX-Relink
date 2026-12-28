@@ -32,6 +32,9 @@ const HURT_BONE: u32 = 18;
 const CAMERA: u32 = 19;
 const SYNC: u32 = 20;
 const MATERIAL: u32 = 6;
+const HIT_ZONE: u32 = 7;
+const BREAK_HP: u32 = 8;
+const TRAP_BONUS: u32 = 9;
 const OVERRIDE: u32 = 1;
 const PIERCE: u32 = 2;
 const IGNORE_TERRAIN: u32 = 4;
@@ -89,6 +92,7 @@ union Data {
     attack: Attack,
     bone: Bone,
     material: Material,
+    part_value: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -199,6 +203,39 @@ impl Packet {
 }
 
 impl Active {
+    // Apply after the ordinary control masks so one callback can reset the
+    // whole table and then remap a subset. Never replay a stale reply.
+    pub(super) fn apply_adjustments(&self, ctx: &mut MonsterContext<'_>, trap_entry: bool) {
+        use crate::gu::read;
+        let Some(commands) = self.packet.commands.get(..self.packet.count as usize) else {
+            return;
+        };
+        for cmd in commands {
+            if cmd.kind == TRAP_BONUS && cmd.slot == 0 && trap_entry && ctx.locally_owned() {
+                let bonus = unsafe { cmd.data.part_value };
+                let left = ctx.trap_frames();
+                if (1..=7200).contains(&bonus) && left > 0. {
+                    ctx.set_trap_frames((left + bonus as f32).min(7200.));
+                }
+            }
+            if cmd.slot >= 8 || !matches!(cmd.kind, HIT_ZONE | BREAK_HP) {
+                continue;
+            }
+            let slot = cmd.slot as u8;
+            let value = unsafe { cmd.data.part_value };
+            if cmd.kind == HIT_ZONE && value < 8 {
+                let tune = unsafe { read::<u32>(ctx.actor_address(), 30188) };
+                if tune != 0 && unsafe { read::<u32>(tune, 116) } != 0 {
+                    ctx.set_hit_zone(slot, value as u8);
+                }
+            } else if cmd.kind == BREAK_HP
+                && let Ok(hp) = i16::try_from(value)
+            {
+                ctx.set_part_break_remaining(slot, hp);
+            }
+        }
+    }
+
     fn new(actor: u32, frame: Frame) -> Box<Self> {
         Box::new(Self {
             actor,

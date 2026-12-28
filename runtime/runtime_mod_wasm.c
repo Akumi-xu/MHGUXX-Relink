@@ -7,11 +7,13 @@
 #include <pthread.h>
 
 #include "runtime_mod_internal.h"
+#include "touch_track.h"
 #include "runtime_mod_wasm.h"
 
 #ifdef RM_USE_WAMR
 #include "wasm_export.h"
 #include "mod_native.h"
+#include "mod_native_proxy.h"
 
 typedef struct {
     wasm_module_t mod;
@@ -597,6 +599,250 @@ static void n_net_recvfrom(wasm_exec_env_t env, uint64_t *args) {
 static void n_net_close(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args); native_raw_get_arg(uint32_t, h, args);
     rm_host_net_close((int)h); native_raw_set_return(0);
+}
+static char *wasm_tb_text(uint32_t ptr, uint32_t len) {
+    if (len == 0) { char *s = malloc(1); if (s) s[0] = 0; return s; }
+    return wasm_str(g_wasm, ptr, len);
+}
+static void n_touch_button_add(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
+    native_raw_get_arg(double, sz, args); native_raw_get_arg(double, op, args);
+    native_raw_get_arg(uint32_t, vis, args); native_raw_get_arg(uint32_t, hit, args);
+    char *label = wasm_tb_text(lp, ll), *buttons = wasm_tb_text(bp, bl);
+    int h = -1;
+    if (label && buttons) h = rm_host_touch_button_add(g_wasm->owner, label, buttons, (float)x, (float)y, (float)sz, (float)op, vis ? 1 : 0, hit ? 1 : 0);
+    free(label); free(buttons);
+    native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
+}
+static void n_touch_button_set(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, handle, args);
+    native_raw_get_arg(uint32_t, lp, args); native_raw_get_arg(uint32_t, ll, args);
+    native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    native_raw_get_arg(double, x, args); native_raw_get_arg(double, y, args);
+    native_raw_get_arg(double, sz, args); native_raw_get_arg(double, op, args);
+    native_raw_get_arg(uint32_t, vis, args); native_raw_get_arg(uint32_t, hit, args);
+    char *label = wasm_tb_text(lp, ll), *buttons = wasm_tb_text(bp, bl);
+    int r = -1;
+    if (label && buttons)
+        r = rm_host_touch_button_set(g_wasm->owner, (int)handle, 1, label, 1, buttons, 1, (float)x, 1, (float)y, 1, (float)sz, 1,
+                                     (float)op, 1, vis ? 1 : 0, 1, hit ? 1 : 0);
+    free(label); free(buttons);
+    native_raw_set_return(r == 0 ? 0u : (uint32_t)-1);
+}
+static void n_touch_button_remove(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, handle, args);
+    native_raw_set_return(rm_host_touch_button_remove(g_wasm->owner, (int)handle) == 0 ? 0u : (uint32_t)-1);
+}
+static uint32_t tb_state_bits(const RmTouchButtonView *v) {
+    uint32_t f = 0;
+    if (v->down) f |= 1u;
+    if (v->pressed) f |= 2u;
+    if (v->released) f |= 4u;
+    if (v->canceled) f |= 8u;
+    if (v->visible) f |= 16u;
+    if (v->hit) f |= 32u;
+    if (v->inside) f |= 64u;
+    return f;
+}
+static void n_touch_button_state(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, handle, args);
+    RmTouchButtonView v;
+    if (rm_host_touch_button_state(g_wasm->owner, (int)handle, &v) != 0) { native_raw_set_return((uint32_t)-1); return; }
+    native_raw_set_return(tb_state_bits(&v));
+}
+static void n_touch_button_state2(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, handle, args);
+    native_raw_get_arg(uint32_t, gp, args); native_raw_get_arg(uint32_t, pp, args);
+    RmTouchButtonView v;
+    if (rm_host_touch_button_state(g_wasm->owner, (int)handle, &v) != 0) { native_raw_set_return((uint32_t)-1); return; }
+    double *g = gp ? wasm_out(gp, 6 * sizeof(double)) : NULL;
+    uint32_t *pc = pp ? wasm_out(pp, sizeof(uint32_t)) : NULL;
+    if ((gp && !g) || (pp && !pc)) { native_raw_set_return((uint32_t)-1); return; }
+    if (g) { g[0] = v.cur_x; g[1] = v.cur_y; g[2] = v.start_x; g[3] = v.start_y; g[4] = v.dx; g[5] = v.dy; }
+    if (pc) *pc = (uint32_t)v.pointers;
+    native_raw_set_return(tb_state_bits(&v));
+}
+static void n_touch_points(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, mx, args);
+    if (mx > TOUCH_TRACK_MAX) { native_raw_set_return((uint32_t)-1); return; }
+    double *o = mx ? wasm_out(op, mx * 8 * sizeof(double)) : NULL;
+    if (mx && !o) { native_raw_set_return((uint32_t)-1); return; }
+    RmTouchPoint pts[TOUCH_TRACK_MAX];
+    int n = touch_track_points(pts, (int)mx);
+    for (int i = 0; i < n; i++) {
+        double *r = o + i * 8;
+        r[0] = (double)pts[i].id; r[1] = (double)pts[i].source;
+        r[2] = pts[i].x; r[3] = pts[i].y; r[4] = pts[i].start_x; r[5] = pts[i].start_y;
+        r[6] = pts[i].dx; r[7] = pts[i].dy;
+    }
+    native_raw_set_return((uint32_t)n);
+}
+static void n_touch_events(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, mx, args);
+    if (mx > TOUCH_TRACK_EVENT_MAX) { native_raw_set_return((uint32_t)-1); return; }
+    double *o = mx ? wasm_out(op, mx * 9 * sizeof(double)) : NULL;
+    if (mx && !o) { native_raw_set_return((uint32_t)-1); return; }
+    RmTouchEvent ev[TOUCH_TRACK_EVENT_MAX];
+    int n = touch_track_events(ev, (int)mx);
+    for (int i = 0; i < n; i++) {
+        double *r = o + i * 9;
+        r[0] = (double)ev[i].id; r[1] = (double)ev[i].source; r[2] = (double)ev[i].phase;
+        r[3] = ev[i].x; r[4] = ev[i].y; r[5] = ev[i].start_x; r[6] = ev[i].start_y;
+        r[7] = ev[i].dx; r[8] = ev[i].dy;
+    }
+    native_raw_set_return((uint32_t)n);
+}
+static void n_shader_override(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, stage, args); native_raw_get_arg(uint32_t, code, args);
+    native_raw_get_arg(uint32_t, sp, args); native_raw_get_arg(uint32_t, sl, args);
+    if (sl < 1 || sl >= 1048576 || !wasm_runtime_validate_app_addr(g_wasm->inst, sp, sl)) { native_raw_set_return((uint32_t)-1); return; }
+    const void *src = wasm_runtime_addr_app_to_native(g_wasm->inst, sp);
+    int h = rm_host_shader_override(g_wasm->owner, (int)stage, (uint32_t)code, src, (int)sl);
+    native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
+}
+static void n_shader_patch(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, stage, args); native_raw_get_arg(uint32_t, code, args);
+    native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, ol, args);
+    native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
+    native_raw_get_arg(uint32_t, all, args);
+    if (ol < 1 || ol > 65536 || nl > 65536) { native_raw_set_return((uint32_t)-1); return; }
+    if (!wasm_runtime_validate_app_addr(g_wasm->inst, op, ol)) { native_raw_set_return((uint32_t)-1); return; }
+    if (nl && !wasm_runtime_validate_app_addr(g_wasm->inst, np, nl)) { native_raw_set_return((uint32_t)-1); return; }
+    const void *old_text = wasm_runtime_addr_app_to_native(g_wasm->inst, op);
+    const void *new_text = nl ? wasm_runtime_addr_app_to_native(g_wasm->inst, np) : NULL;
+    int h = rm_host_shader_patch(g_wasm->owner, (int)stage, (uint32_t)code, old_text, (int)ol, new_text, (int)nl, all ? 1 : 0);
+    native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
+}
+static void n_shader_clear(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_shader_clear(g_wasm->owner, (int)h) == 0 ? 0u : (uint32_t)-1);
+}
+static void n_call_point(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
+    native_raw_get_arg(uint32_t, ap, args); native_raw_get_arg(uint32_t, ac, args);
+    native_raw_get_arg(uint32_t, orig, args); native_raw_get_arg(uint32_t, op, args);
+    if (ac > 8) { native_raw_set_return((uint32_t)-1); return; }
+    uint32_t av[8] = {0};
+    if (ac) {
+        if (!ap || !wasm_runtime_validate_app_addr(g_wasm->inst, ap, ac * sizeof(uint32_t))) { native_raw_set_return((uint32_t)-1); return; }
+        memcpy(av, wasm_runtime_addr_app_to_native(g_wasm->inst, ap), ac * sizeof(uint32_t));
+    }
+    char *name = wasm_str(g_wasm, np, nl);
+    if (!name) { native_raw_set_return((uint32_t)-1); return; }
+    uint32_t out = 0;
+    int r = rm_host_call_point(g_wasm->owner, name, av, (int)ac, (int)orig, &out);
+    free(name);
+    if (r == 0 && op) {
+        if (!wasm_runtime_validate_app_addr(g_wasm->inst, op, sizeof(uint32_t))) { native_raw_set_return((uint32_t)-1); return; }
+        *(uint32_t *)wasm_runtime_addr_app_to_native(g_wasm->inst, op) = out;
+    }
+    native_raw_set_return(r == 0 ? 0u : (uint32_t)-1);
+}
+static void n_proxy_create(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
+    native_raw_get_arg(uint32_t, type, args); native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *name = wasm_str(g_wasm, np, nl);
+    RmProxyDepSpec deps[RM_PROXY_MAX_DEPS];
+    char names[RM_PROXY_MAX_DEPS][RM_PROXY_NAME_MAX + 1];
+    int ndeps = 0, bad = 0;
+    memset(deps, 0, sizeof deps);
+    if (name && dp && dl > 0) {
+        const uint8_t *blob = dp ? wasm_runtime_addr_app_to_native(g_wasm->inst, dp) : NULL;
+        int off = 0;
+        while (off < (int)dl && ndeps < RM_PROXY_MAX_DEPS) {
+            if (off + 5 > (int)dl) { bad = 1; break; }
+            uint32_t t = (uint32_t)blob[off] | ((uint32_t)blob[off + 1] << 8) | ((uint32_t)blob[off + 2] << 16) | ((uint32_t)blob[off + 3] << 24);
+            uint8_t ln = blob[off + 4];
+            off += 5;
+            if (ln > RM_PROXY_NAME_MAX || off + ln > (int)dl) { bad = 1; break; }
+            memcpy(names[ndeps], blob + off, ln);
+            names[ndeps][ln] = 0;
+            deps[ndeps].type = t;
+            deps[ndeps].name = names[ndeps];
+            ndeps++;
+            off += ln;
+        }
+        if (off != (int)dl) bad = 1;
+    } else if (dl > 0) bad = 1;
+    int h = (name && !bad) ? rm_host_proxy_create(g_wasm->owner, name, (uint32_t)type, deps, ndeps) : -1;
+    free(name);
+    native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
+}
+static void n_proxy_ready(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return((uint32_t)rm_host_proxy_ready(g_wasm->owner, (int)h));
+}
+static void n_proxy_model(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_proxy_model(g_wasm->owner, (int)h));
+}
+static void n_proxy_draw(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, ctx, args); native_raw_get_arg(uint32_t, mp, args);
+    uint32_t masks[3];
+    const uint32_t *m = NULL;
+    if (mp) {
+        if (!wasm_runtime_validate_app_addr(g_wasm->inst, mp, sizeof masks)) { native_raw_set_return((uint32_t)-1); return; }
+        memcpy(masks, wasm_runtime_addr_app_to_native(g_wasm->inst, mp), sizeof masks);
+        m = masks;
+    }
+    native_raw_set_return((uint32_t)rm_host_proxy_draw(g_wasm->owner, (int)h, (uint32_t)ctx, m));
+}
+static void n_proxy_destroy(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return((uint32_t)rm_host_proxy_destroy(g_wasm->owner, (int)h));
+}
+static void n_net_ldn_open(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, port, args);
+    int bound = 0;
+    int h = rm_host_net_ldn_open(g_wasm->owner, (int)port, &bound);
+    native_raw_set_return(h > 0 ? (uint32_t)h : (uint32_t)-1);
+}
+static void n_net_ldn_send(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    void *d = wasm_out(dp, dl);
+    int n = d ? rm_host_net_ldn_send(g_wasm->owner, (int)h, d, (int)dl) : -1;
+    native_raw_set_return((uint32_t)n);
+}
+static void n_net_ldn_sendto(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, hp, args); native_raw_get_arg(uint32_t, hl, args);
+    native_raw_get_arg(uint32_t, port, args); native_raw_get_arg(uint32_t, dp, args); native_raw_get_arg(uint32_t, dl, args);
+    char *ip = wasm_str(g_wasm, hp, hl); void *d = wasm_out(dp, dl);
+    int n = (ip && d) ? rm_host_net_ldn_sendto(g_wasm->owner, (int)h, ip, (int)port, d, (int)dl) : -1;
+    free(ip);
+    native_raw_set_return((uint32_t)n);
+}
+static void n_net_ldn_recv(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    void *b = wasm_out(bp, bl);
+    int n = b ? rm_host_net_ldn_recv(g_wasm->owner, (int)h, b, (int)bl, NULL, 0, NULL) : -2;
+    native_raw_set_return((uint32_t)n);
+}
+static void n_net_ldn_close(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_set_return(rm_host_net_ldn_close(g_wasm->owner, (int)h) == 0 ? 0u : (uint32_t)-1);
 }
 static void n_net_resolve(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
@@ -1538,6 +1784,27 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_net_recvfrom", (void *)n_net_recvfrom, NULL, NULL},
     {"rm_net_close", (void *)n_net_close, NULL, NULL},
     {"rm_net_resolve", (void *)n_net_resolve, NULL, NULL},
+    {"rm_net_ldn_open", (void *)n_net_ldn_open, NULL, NULL},
+    {"rm_net_ldn_send", (void *)n_net_ldn_send, NULL, NULL},
+    {"rm_net_ldn_sendto", (void *)n_net_ldn_sendto, NULL, NULL},
+    {"rm_net_ldn_recv", (void *)n_net_ldn_recv, NULL, NULL},
+    {"rm_net_ldn_close", (void *)n_net_ldn_close, NULL, NULL},
+    {"rm_proxy_create", (void *)n_proxy_create, NULL, NULL},
+    {"rm_proxy_ready", (void *)n_proxy_ready, NULL, NULL},
+    {"rm_proxy_model", (void *)n_proxy_model, NULL, NULL},
+    {"rm_proxy_draw", (void *)n_proxy_draw, NULL, NULL},
+    {"rm_proxy_destroy", (void *)n_proxy_destroy, NULL, NULL},
+    {"rm_call_point", (void *)n_call_point, NULL, NULL},
+    {"rm_shader_override", (void *)n_shader_override, NULL, NULL},
+    {"rm_shader_patch", (void *)n_shader_patch, NULL, NULL},
+    {"rm_shader_clear", (void *)n_shader_clear, NULL, NULL},
+    {"rm_touch_button_add", (void *)n_touch_button_add, NULL, NULL},
+    {"rm_touch_button_set", (void *)n_touch_button_set, NULL, NULL},
+    {"rm_touch_button_remove", (void *)n_touch_button_remove, NULL, NULL},
+    {"rm_touch_button_state", (void *)n_touch_button_state, NULL, NULL},
+    {"rm_touch_button_state2", (void *)n_touch_button_state2, NULL, NULL},
+    {"rm_touch_points", (void *)n_touch_points, NULL, NULL},
+    {"rm_touch_events", (void *)n_touch_events, NULL, NULL},
     {"rm_ui_panel_remove", (void *)n_ui_panel_remove, NULL, NULL},
     {"rm_ui_text", (void *)n_ui_text, NULL, NULL},
     {"rm_ui_button", (void *)n_ui_button, NULL, NULL},

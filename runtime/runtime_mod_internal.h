@@ -15,6 +15,7 @@
 #include "mod_native_monster.h"
 #include "runtime_mod.h"
 #include "runtime_mod_ui.h"
+#include "touch_buttons.h"
 
 typedef struct RmHost RmHost;
 typedef struct RmCall RmCall;
@@ -78,6 +79,37 @@ struct RmSceneBatchV1;
 int rm_host_scene_atlas(RmMod *mod, const struct RmSceneAtlasV1 *atlas);
 int rm_host_scene_submit(RmMod *mod, const struct RmSceneBatchV1 *batch);
 int rm_host_panel_focus(RmMod *mod, int handle, int focus);
+/* Native render/shader interface cleanup (runtime_mod.c, mod_native_render.h): unhook this mod's NVN routes and remove
+   its GLSL transforms. Called from remove_mod_bits (rollback/shutdown). */
+void rm_render_drop_owner(RmMod *mod);
+
+// Proxy model/resource API (runtime_mod_proxy.c; mod_native_proxy.h). Host wrappers for Lua/WASM/native.
+typedef struct RmProxyDepSpec {
+    uint32_t type;
+    const char *name;
+} RmProxyDepSpec;
+int rm_host_proxy_create(RmMod *mod, const char *name, uint32_t type, const RmProxyDepSpec *deps, int ndeps);
+int rm_host_proxy_ready(RmMod *mod, int handle);
+uint32_t rm_host_proxy_model(RmMod *mod, int handle);
+int rm_host_proxy_draw(RmMod *mod, int handle, uint32_t ctx, const uint32_t *masks);
+int rm_host_proxy_destroy(RmMod *mod, int handle);
+void rm_proxy_drop_owner(RmMod *mod);
+
+// Script shader overrides/patches (rm.shader_override / rm.shader_patch / rm.shader_clear; WASM rm_shader_*).
+int rm_host_shader_override(RmMod *mod, int stage, uint32_t code_addr, const void *source, int source_len);
+int rm_host_shader_patch(RmMod *mod, int stage, uint32_t code_addr, const void *old_text, int old_len,
+                         const void *new_text, int new_len, int all);
+int rm_host_shader_clear(RmMod *mod, int handle);
+
+// Virtual on-screen buttons (rm.touch_button_* / rm_native_touch_button_v1; runtime/touch_buttons.c).
+int rm_host_touch_button_add(RmMod *mod, const char *label, const char *buttons, float x, float y, float size, float opacity,
+                             int visible, int hit);
+int rm_host_touch_button_set(RmMod *mod, int handle, int have_label, const char *label, int have_buttons, const char *buttons,
+                             int have_x, float x, int have_y, float y, int have_size, float size,
+                             int have_opacity, float opacity, int have_visible, int visible, int have_hit, int hit);
+int rm_host_touch_button_remove(RmMod *mod, int handle);
+int rm_host_touch_button_state(RmMod *mod, int handle, RmTouchButtonView *out);
+void rm_shader_script_drop_owner(RmMod *mod);
 int rm_host_ui_font_load_file(RmMod *mod, const char *asset_path, float size_px);
 int rm_host_ui_font_load_mem(RmMod *mod, const void *data, uint32_t len, float size_px);
 int rm_host_ui_font_load_builtin(RmMod *mod, const char *name, float size_px);
@@ -202,6 +234,16 @@ int rm_host_net_sendto(int handle, const char *host, int port, const void *data,
 int rm_host_net_recvfrom(int handle, void *buf, int max, int timeout_ms, char *host, int hostsz, int *port);
 void rm_host_net_close(int handle);
 int rm_host_net_resolve(const char *host, char *out, int outsz);
+// LDN virtual-network UDP sockets (rm.net_ldn_*; runtime_mod_net.c; ops bound from main.c). Returns handle 1..16 or 0;
+// send/sendto return bytes or -1; recv returns bytes (0 = empty datagram), -1 = no data, -2 = error.
+struct RmNetLdnOps;
+void rm_net_ldn_bind(const struct RmNetLdnOps *ops);
+int rm_host_net_ldn_open(RmMod *mod, int port, int *out_port);
+int rm_host_net_ldn_send(RmMod *mod, int handle, const void *data, int len);
+int rm_host_net_ldn_sendto(RmMod *mod, int handle, const char *ip, int port, const void *data, int len);
+int rm_host_net_ldn_recv(RmMod *mod, int handle, void *buf, int max, char *ip_out, int ipsz, int *port_out);
+int rm_host_net_ldn_close(RmMod *mod, int handle);
+void rm_net_ldn_drop_owner(RmMod *mod);
 int rm_host_save_exists(const char *rel);
 int rm_host_save_tx_begin(void);
 int rm_host_save_tx_write(const char *rel, const void *data, int len);
@@ -252,6 +294,9 @@ int rm_host_hook_remove(RmMod *mod, int handle);
 uint32_t rm_host_game_base(void);
 uint32_t rm_host_point_addr(const char *name);
 int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
+// Call a game function from a game-thread hook/event. original != 0 bypasses all hooks at the entry (replay path).
+int rm_host_guest_call_original(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
+int rm_host_call_point(RmMod *mod, const char *name, const uint32_t *args, int nargs, int original, uint32_t *out);
 int rm_host_guest_call_fp(RmMod *mod, uint32_t addr, const uint32_t *ints, int nints,
                           const float *floats, int nfloats, const double *doubles, int ndoubles,
                           uint32_t *out_r0, float *out_f0, double *out_d0);

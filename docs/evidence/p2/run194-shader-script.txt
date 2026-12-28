@@ -1,0 +1,48 @@
+run194：Shader/Render 接口扩展到 Lua/WASM —— 脚本静态 shader override / patch（`rm.shader_override` / `rm.shader_patch` / `rm.shader_clear` / WASM `rm_shader_*`）
+
+== 背景与目标 ==
+- run190 的 `rm_native_render_v1`（GLSL transform 回调 + NVN route hook）仅 native 可注册回调；用户要求 Lua/WASM 也需要 shader 接口，并说明可在视觉同步接口之后做。
+- 视觉同步参考的三项接口（LDN 广播 run191、代理模型 run192、道具效果调用/重放 run193）已落地后，本轮为 Lua/WASM 增加**静态 shader 编辑**：
+  - Lua：
+    - `rm.shader_override(stage, code_addr, glsl) -> handle`：用给定 Vulkan GLSL 整体替换该 shader（`stage` 0=VS/1=FS/5=CS；`code_addr` 为 guest shader code 地址；0=该 stage 的所有 shader；glsl 1..1048575 字节）。
+    - `rm.shader_patch(stage, code_addr, old, new[, {all=true}]) -> handle`：在翻译后的 GLSL 中把 `old`（1..65536 字节）替换为 `new`（0..65536；空串=删除）；默认只替换第一处；`all=true` 替换全部；`code_addr=0` 表示该 stage 全部 shader。
+    - `rm.shader_clear(handle) -> true`：移除本 mod 的一个 action（已编译的 program 不受影响；之后新编译的 shader 不再应用）。
+  - WASM：`rm_shader_override(stage, code, source, source_len)`、`rm_shader_patch(stage, code, old, old_len, new, new_len, all)`、`rm_shader_clear(handle)`（返回 handle >=1 或 -1 / 0 / -1）。
+  - Native：不需要新导出；native 继续用 `rm_native_render_v1` 的 `shader_transform_add` 回调（可改逻辑/任意计算）。
+- 发现 shader code 地址：启动时设 `MHGU_SAVE_GLSL=1`，宿主把翻译后的 GLSL 写到 **`<cwd>/build/glsl/<code>_<vs|fs|cs>.glsl`**（例如从 `build/` 启动则在 `build/build/glsl/`）；文件名前缀即 `code_addr`。`/tmp`/本地 dump 供参考，不提交游戏 shader 内容。
+- 实现（`runtime/runtime_mod.c`）：
+  - 新脚本 action 表（最多 16 条；每 mod 归属；`remove_mod_bits` → `rm_render_drop_owner` 自动释放；字符串 malloc 副本；线程安全快照）；
+  - `rm_render_transform_glsl` 重写：先按注册顺序应用匹配的脚本 action（override / patch；同一 shader 可叠加多个 patch；overrides 后仍可被后续 patch/回调处理），再链式调用 native transform 回调；记录 `[shader] mod script override/patch ...` 日志；无 action/回调匹配时返回 0（不干预原流程）；
+  - `exec.c` 的 `compile_program`/`compute_program` 仍调用同一入口（run190 接入）；HDR/FSR/`MHGU_GLSL_OVERRIDE` 顺序保持不变（脚本/native 变换在编译前，HDR wrap 与 debug 覆盖在其后）。
+  - Lua 包装 `runtime_mod_lua.c`；WASM 包装 `runtime_mod_wasm.c` + `rmod_wasm.h`；`rmod_check.py` KNOWN_API 加 `shader_override/shader_patch/shader_clear`；无新宿主导出（仍 50 项）。
+
+== 无头验证 ==
+- `make test-runtime-mod`：**1420 checks / 0 failures**（较 run193 +11）：
+  - `shader-script-test` fixture 在 init 注册：patch(stage1, 0x11111111, `"color = vec4(1.0)"`→`"color = vec4(0.0)"`)、override(stage0, 0x22222222, `"void main(){return;}"`)、wildcard patch(stage1, code 0, `"TAG"`→`"OK"`, all=true)；错误路径：stage 9 / 空 old / 空 override 均返回 nil；C 测试验证：
+    - `stage1 code 0x11111111`: `"color = vec4(1.0); // TAG TAG"` → `"color = vec4(0.0); // OK OK"`（patch 1 次 + wildcard patch 2 次；日志两条 `[shader] mod script patch`）；
+    - `stage1 code 0x33333333`: `"TAG"` → `"OK"`（wildcard）；
+    - `stage0 code 0x22222222`: 输出 `"void main(){return;}"`（override）；
+    - 不匹配的 stage/code/pattern 返回 0；`host.frame` 中 `shader_clear` 全部 action 后，再次变换返回 0；
+    - notify `shader-script/1/2/3/nil/nil/nil/true/nil/nil`、errors=0。
+  - `wasm_p4_mod`: `rm_shader_override`/`clear`/invalid stage/`rm_shader_patch` 有效+空 old 错误 + clear，imports 全解析；
+  - `rmod_check` KNOWN_API；`test_native_abi` 不变（无新 native 导出）；native 回归（`rm_native_render_v1`）不变。
+- `make ci` / `make leak-runtime-mod` / `make test-gu-content`：见末尾结果回填。
+
+== 真实游戏（Linux x86_64，town 60fps；`.work/shader-script` 本地夹具，不提交）==
+- 先用 `MHGU_SAVE_GLSL=1` 运行一次取翻译后 GLSL：`build/build/glsl/7af34100_fs.glsl`（64 行，简单全屏/合成 FS，含 `c0[3] = as_f(r3);` 与 Tint UBO）、`7af72800_fs.glsl`（81 行）。
+- 探针 mod `shader-probe`（纯 Lua，`rmod_init` 中注册，早于首次 shader 编译）：
+  - `rm.shader_patch(1, 0x7af34100, 'c0[3] = as_f(r3);', 'c0[3] = as_f(r3); c0.rgb = c0.rgb * vec3(1.0, 0.25, 0.25);')`（尝试给该 FS 输出加红色乘色）；
+  - `rm.shader_override(1, 0x7af72800, <dump 的 7af72800_fs.glsl 原文> .. '\n// rm-script-override (run194)\n')`（整体替换 + 注释）。
+- 日志（`run194-shader-script.log.txt`）：
+  - `[rm:shader-probe] shader-probe registered patch=1 override=2 src_len=5113`；
+  - `[shader] mod script override: stage 1 code 7af72800 -> 5145 bytes`；
+  - `[shader] mod script patch: stage 1 code 7af34100 (1 occurrence, 4564 bytes)`；
+  - `shader-probe frame=1200 clear=true/true`（`shader_clear` 两个 action 成功）；`state frame=1500`；
+  - 无 shader 编译错误、无 render error、无 hook error；`[shader] program cache ...` 正常；截图 `run194-shader-script.png` 城镇画面正常。
+- **说明/未验证**：patch/override 均被宿主匹配、应用到编译并成功编译运行（这是本轮目标）；所选 `7af34100` 可能在当前镜头未使用（或颜色变化不明显），截图未见明显红色着色差异；override 源为原文+注释（无视觉改动），故**脚本 shader 的可见画面改变未单独验证**（native 回调的 GLSL 改写也仅注释验证）。未验证：compute shader 脚本编辑、脚本与 native 回调叠加、与 HDR/FSR 同时、Windows/Android、真实着色效果（卡通/描边/调色）。route hook 仍仅 native（`rm_native_render_v1`）。
+
+== 结果回填 ==
+- `make ci`：通过（`test-runtime-mod` 双后端 **1420 checks**、audio 57、docs 90/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi、layering）。
+- `make leak-runtime-mod`：**1420/0**（正常）/ **1235/0**（skip-WASM）；valgrind `definitely lost: 0`、`ERROR SUMMARY: 0 errors`。
+- `make test-gu-content`：通过（嵌入 GU adapter 376/376/381/0 hooks）。
+- 导出：`tools/check_host_symbols.py` 仍 **50 项**（无新宿主导出）；`rmod_check` KNOWN_API 含 `shader_override/shader_patch/shader_clear`。

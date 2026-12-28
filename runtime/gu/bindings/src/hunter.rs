@@ -252,6 +252,17 @@ impl<'a> Hunter<'a> {
         unsafe { query(self.actor_address()) }
     }
 
+    /// GU's stun predicate, separate from binds, paralysis and sleep.
+    ///
+    /// # Safety
+    /// Requires a live `uPlayerQuest`.
+    pub unsafe fn is_stunned(self) -> bool {
+        unsafe {
+            let stunned: unsafe extern "C" fn(u32) -> u32 = core::mem::transmute(entry(0x2f1900));
+            stunned(self.actor_address()) != 0
+        }
+    }
+
     /// Whether GU currently restrains a quest hunter from weapon actions and Hunter Arts
     /// (snowman, mud, web, bone/mucus, heavy bubble, stun, paralysis, or sleep;
     /// matches GU `2A98AC`, `2F1900`, and `11E3F44`).
@@ -262,9 +273,8 @@ impl<'a> Hunter<'a> {
         unsafe {
             let actor = self.actor_address();
             let bound: unsafe extern "C" fn(u32) -> u32 = core::mem::transmute(entry(0x2a98ac));
-            let stunned: unsafe extern "C" fn(u32) -> u32 = core::mem::transmute(entry(0x2f1900));
             bound(actor) != 0
-                || stunned(actor) != 0
+                || self.is_stunned()
                 || self.0.object().get(RESTRAIN_TIMER_A) > 0
                 || self.0.object().get(RESTRAIN_TIMER_B) > 0
         }

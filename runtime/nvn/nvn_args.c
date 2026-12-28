@@ -2,6 +2,7 @@
 // Core arguments take r0-r3 then the stack (a 64-bit one an even/odd pair, else an 8-byte aligned stack slot, and once
 // one argument went to the stack every later core argument does too); float arguments take s0-s15 in order.
 #include "nvn.h"
+#include "../runtime_render_hooks.h"
 
 void nvn_args(Cpu *c, const char *sig, NvnArgs *a) {
     uint32_t ncrn = 0, nsaa = c->r[13], ns = 0;
@@ -36,4 +37,10 @@ void nvn_args(Cpu *c, const char *sig, NvnArgs *a) {
         if (nf >= 8) nf = 7;
     }
     for (int i = nx; i < 16; i++) a->x[i] = 0;
+}
+
+// Native render interface bridge: runtime_mod.c's nvn_args helper calls this through the function pointer bound in
+// runtime/main.c (the headless runtime-mod tests do not link this file, so the helper reports unavailable there).
+void rm_render_nvn_args_bridge(void *cpu, const char *sig, void *out) {
+    nvn_args((Cpu *)cpu, sig, (NvnArgs *)out);
 }

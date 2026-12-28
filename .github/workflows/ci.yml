@@ -21,6 +21,10 @@ jobs:
           make test-gu-content
       - name: Runtime Mods SDK tests (checker / pack / new / audit / examples)
         run: make test-native-abi test-docs-links test-audio-pack test-rmod-sdk
+      - name: Runtime Mod shader-stage tests (PR #45)
+        run: make test-mod-shaders
+      - name: Runtime Mod virtual-button tests
+        run: make test-touch-buttons
       - name: Settings locale and bundled-font checks
         run: make test-settings-locale
       - name: Headless runtime-mod tests (LuaJIT)

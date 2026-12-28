@@ -55,6 +55,8 @@
 #include "textinput.h"
 #include "touch_arts.h"
 #include "touch.h"
+#include "touch_buttons.h"
+#include "touch_track.h"
 #include "touch_combo.h"
 
 #define B(x) (1ull << (x))
@@ -1386,6 +1388,21 @@ static bool android_touch_event(const SDL_Event *e) {
     const float aspect = (float)ww / (float)wh;
     const int finger = (int)e->tfinger.fingerID;
     g_last_dev = 0;  // (a finger on the controls is the gamepad: the game's prompts show controller glyphs)
+    // Runtime Mod virtual buttons: active on touch screens even when the built-in touch controls are off; a finger that
+    // lands on one is captured by it (held; released anywhere) before menus/gestures/camera get it.
+    if (!overlay_menu_open() && !textinput_active() && !chat_active() && !touch_edit_active()) {
+        const int tp = e->type == SDL_EVENT_FINGER_DOWN ? TOUCH_PHASE_DOWN
+                     : e->type == SDL_EVENT_FINGER_MOTION ? TOUCH_PHASE_MOVE
+                     : e->type == SDL_EVENT_FINGER_UP ? TOUCH_PHASE_UP : TOUCH_PHASE_CANCEL;
+        touch_track_event(TOUCH_SRC_TOUCH, finger, tp, fx, fy, aspect);  // raw stream (all fingers, before capture)
+        if (e->type == SDL_EVENT_FINGER_DOWN) {
+            if (touch_buttons_finger_down(finger, fx, fy, aspect)) return true;
+        } else if (e->type == SDL_EVENT_FINGER_MOTION) {
+            if (touch_buttons_finger_motion(finger, fx, fy, aspect)) return true;
+        } else if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED) {
+            if (touch_buttons_finger_up(finger, fx, fy, aspect, e->type == SDL_EVENT_FINGER_CANCELED)) return true;
+        }
+    }
     const bool controls =
         config_live_touch_enable() && !overlay_menu_open() && !textinput_active() && !chat_active();
     if (controls != touch_was_controls) {
@@ -1584,7 +1601,7 @@ void host_input_event(const SDL_Event *e) {
     } else if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) ui_mouse |= 1u << e->button.button;
     else if (e->type == SDL_EVENT_MOUSE_BUTTON_UP) ui_mouse &= ~(1u << e->button.button);
     else if (e->type == SDL_EVENT_MOUSE_WHEEL && e->wheel.integer_y) ui_wheel_until[e->wheel.integer_y > 0 ? 0 : 1] = plat_now_ns() + 150000000ull;
-    else if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST) memset(ui_keys, 0, sizeof ui_keys), ui_mouse = 0;
+    else if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST) memset(ui_keys, 0, sizeof ui_keys), ui_mouse = 0, touch_buttons_reset_input();
     // (a release lets go whoever takes the event below: one lost there held that button - Mouse Left's X - until Forge's
     // menu opened)
     if (e->type == SDL_EVENT_MOUSE_BUTTON_UP && e->button.button >= 1 && e->button.button <= SDL_BUTTON_X2)
@@ -1605,6 +1622,28 @@ void host_input_event(const SDL_Event *e) {
     if (overlay_event(e)) return;  // (Forge's menu open: keyboard and mouse are its)
     if (chat_mouse(e)) return;  // (typing a line of chat: the mouse drags its box)
     if (textinput_event(e)) return;  // (typing into a text entry: not controller buttons)
+    if (!overlay_menu_open() && !textinput_active() && !chat_active() && !touch_edit_active()) {  // Runtime Mod touch capture
+        SDL_Window *win = ui_window();
+        int ww = 0, wh = 0;
+        if (win && SDL_GetWindowSize(win, &ww, &wh) && ww > 0 && wh > 0) {
+            const bool motion = e->type == SDL_EVENT_MOUSE_MOTION;
+            const bool down = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_LEFT && !touch;
+            const bool up = e->type == SDL_EVENT_MOUSE_BUTTON_UP && e->button.button == SDL_BUTTON_LEFT && !touch;
+            if (motion || down || up) {
+                const float fx = (motion ? e->motion.x : e->button.x) / (float)ww;
+                const float fy = (motion ? e->motion.y : e->button.y) / (float)wh;
+                const float asp = (float)ww / (float)wh;
+                // Raw pointer stream (mouse = source 1, id 0), even when a virtual button captures it.
+                if (down) touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_DOWN, fx, fy, asp);
+                else if (up) touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_UP, fx, fy, asp);
+                else if (motion && (ui_mouse & (1u << SDL_BUTTON_LEFT))) touch_track_event(TOUCH_SRC_MOUSE, 0, TOUCH_PHASE_MOVE, fx, fy, asp);
+                // Virtual buttons: capture on press, follow motion anywhere, release on mouse up (not delivered to the game).
+                if (down && touch_buttons_pointer_down(fx, fy, asp)) return;
+                if (motion && touch_buttons_pointer_active()) { touch_buttons_pointer_motion(fx, fy, asp); return; }
+                if (up && touch_buttons_pointer_up()) return;
+            }
+        }
+    }
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
         if (e->key.scancode < SDL_SCANCODE_COUNT) keys[e->key.scancode] = e->type == SDL_EVENT_KEY_DOWN;
@@ -2061,6 +2100,7 @@ int host_input_scripted_held(int *out, int max) {
         if (frame >= st->start && frame < st->start + st->len) sb |= st->buttons;
     }
     if (menu_a_hold) sb |= B(BTN_A);
+    sb |= touch_buttons_bits();  // Runtime Mod virtual buttons are scripted pad input (rm.input_*/style.commands see them)
     if (!sb) return 0;
     static const struct { int btn; int code; } fixed[] = {
         {BTN_A, ACT_PAD + SDL_GAMEPAD_BUTTON_SOUTH}, {BTN_B, ACT_PAD + SDL_GAMEPAD_BUTTON_EAST},
@@ -2396,6 +2436,19 @@ void host_input_update(void) {
         script_b |= b & ~untouched;  // (its presses have no key behind them: the actions take them as scripted input)
     }
 #endif
+    {   // Runtime Mod virtual buttons (touch and desktop mouse): their held gamepad buttons are scripted game input.
+        static bool vb_active_prev;
+        const bool vb_active = !typing && !chat_active() && !overlay_menu_open() && !touch_edit_active();
+        if (vb_active != vb_active_prev) {
+            vb_active_prev = vb_active;
+            if (!vb_active) touch_buttons_reset_input(), touch_track_reset();
+        }
+        if (vb_active) {
+            const uint64_t vbb = touch_buttons_bits();
+            b |= vbb;
+            script_b |= vbb;
+        }
+    }
     act_update(b, script_b, menu || (typing && !chat_active()));
     input_set(b, clamp_axis(lx), clamp_axis(ly), clamp_axis(rx), clamp_axis(ry));
 }
