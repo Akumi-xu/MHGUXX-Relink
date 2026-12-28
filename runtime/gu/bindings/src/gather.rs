@@ -300,6 +300,15 @@ impl GatherNodeHandle {
         true
     }
 
+    /// Remaining native uses and whether interaction is enabled, for this generation only.
+    pub fn state(self) -> Option<(u16, bool)> {
+        let node = self.resolve()?;
+        Some((
+            node.get(Field::at(78)),
+            node.get::<u32>(Field::at(112)) & 4 == 0,
+        ))
+    }
+
     /// Check whether this gather node is still registered and has remaining gathers.
     pub fn is_active(self) -> bool {
         let Some(node) = self.resolve() else {

@@ -342,7 +342,9 @@ unsafe fn receive(packet: u32, source: u32) -> Option<()> {
         return None;
     }
     match data.magic {
-        network::SNAPSHOT => return unsafe { network::receive(packet + 8, source as u8) },
+        network::SNAPSHOT | network::EXCHANGE => {
+            return unsafe { network::receive(packet + 8, source as u8) };
+        }
         STATE_MAGIC | EXCHANGE_MAGIC => return unsafe { receive_state(packet, source) },
         CONTACT_MAGIC => {}
         _ => return None,

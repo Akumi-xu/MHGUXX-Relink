@@ -945,6 +945,28 @@ pub unsafe fn expand(raw: u32) -> Option<u32> {
     })
 }
 
+/// Reposition the retained hit without adding a sweep segment.
+#[doc(hidden)]
+pub fn move_hde(ctx: &MonsterContext<'_>, id: u32, position: [f32; 3]) -> bool {
+    position.iter().all(|x| x.is_finite()) && move_world(ctx.actor_address(), id, &position, false)
+}
+
+/// Check the generation and owning spawn even before GU has produced a contact byte.
+#[doc(hidden)]
+pub fn hde_active(ctx: &MonsterContext<'_>, id: u32) -> bool {
+    SLOTS.with(|slots| {
+        slots.iter().any(|s| {
+            s.id == id
+                && s.spawn == ctx.spawn()
+                && s.area == ctx.character().area()
+                && s.storage
+                    .iter()
+                    .next()
+                    .is_some_and(|hit| hit.enabled() && hit.owner_address() == ctx.actor_address())
+        })
+    })
+}
+
 // HDS shells and HDE attacks share next_id(). Only the retained world
 // owner is queryable, never an attached strike or an individual sweep leg.
 fn hde_contact(owner: u32, id: u32) -> Option<u8> {

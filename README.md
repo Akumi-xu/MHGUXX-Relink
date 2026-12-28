@@ -361,7 +361,7 @@ RoomPassword =       ; optional: a password for the room
 | 功能 | GU 1.4.0 支持的内容 |
 | --- | --- |
 | 武器、风格与狩技 | 注册武器及独立武器类别、风格、道具、防具和狩技。自定义狩技可选装，各槽独立蓄力和消耗。 |
-| 怪物与奖励 | 注册变种、独立物种、图鉴和捕获／破坏奖励。可用行为文件、[动作图与逐帧决策](docs/RUNTIME-MODS-MONSTERS.md)，或接管指定原版物种的普通选招。三端共用[飞行与地形检测](docs/RUNTIME-MODS-MONSTERS.md#飞行与落地)、目标、肉质和[怪物事件](docs/RUNTIME-MODS-MONSTERS.md#rm-事件与决策)。可以按任务或变种监听，主动选招、按实例切换 AI，或在[怪物回调](docs/RUNTIME-MODS-MONSTERS.md#回调内怪物操作-v1)中驱动动作序列、双通道判定、关节挂接、动态碰撞和剥取范围。支持动态注册、替换和注销自己的行为规则、程序与 EMC 片段。离线单人支持[召唤预留小怪、撤回召唤物和请求换区](docs/RUNTIME-MODS-MONSTERS.md#单人增援撤退与换区)。可选联机回放动作与弹体表现，也可自定义动作包、快照及收包校验，不复制完整战斗状态。 |
+| 怪物与奖励 | 注册变种、独立物种、图鉴和捕获／破坏奖励。可用行为文件、[动作图与逐帧决策](docs/RUNTIME-MODS-MONSTERS.md)，或接管指定原版物种的普通选招。三端共用[飞行与地形检测](docs/RUNTIME-MODS-MONSTERS.md#飞行与落地)、目标、肉质和[怪物事件](docs/RUNTIME-MODS-MONSTERS.md#rm-事件与决策)。可以按任务或变种监听，主动选招、按实例切换 AI，或在[怪物回调](docs/RUNTIME-MODS-MONSTERS.md#回调内怪物操作-v1)中查询实例与地形，控制动作中断、动画、绘制组、材质、双通道和世界攻击。支持小型模板独立 ID、逐击回执、骑乘和捕获检查、自定义异常、多采集点及[多实体和增援](docs/RUNTIME-MODS-MONSTERS.md#多实体和增援)。支持动态注册、替换和注销自己的行为规则、程序与 EMC 片段。离线单人支持[召唤预留小怪、撤回召唤物和请求换区](docs/RUNTIME-MODS-MONSTERS.md#单人增援撤退与换区)。可选联机回放动作与弹体表现，也可自定义动作包、快照及收包校验，或使用[带确认的联机消息和搬运](docs/RUNTIME-MODS-MONSTERS.md#联机消息和搬运)，不复制完整战斗状态。 |
 | 交易、任务与地图 | 商店购买、工房生产、装备强化与派生；注册任务、多语言地图和私有图标。 |
 | 装备定制 | 设置护石等级、技能池、孔位概率和装备效果/特性预设。预设需要对应模板。部分高编号近战武器支持 14 种质变和 ZR 战灰。 |
 | 存档、资源与场景交互 | 按角色管理扩展存档，任务开始时预加载 ARC、MOD、TEX、LMT，按物种指定战斗 BGM。怪物回调可开关随身体或关节移动的采集点和站立平台。 |
@@ -375,7 +375,7 @@ RoomPassword =       ; optional: a password for the room
 Lua 作者也可用 [SDK](sdk/runtime-mod/README.md) 的 `mhgu.*` 声明内容。F1 → 模组 → 运行时模组可查看依赖、加载顺序、设置与冲突。
 在「重启后加载顺序」中拖动模组或选择「上移」「下移」，按「保存」将顺序写入 `runtime_mods/enabled.txt`。重启时仍会遵守依赖和模组清单中的排序规则。「当前加载顺序」显示本次启动的实际结果。`rmod_list.py` 可离线检查。项目不附带 Eden Browser、Anime Toon 等外部模组。
 
-**RM 通用控制器**：Lua、WASM、Native 都能在初始化时登记独立的 `update`、前景 HUD 和[按物种订阅的事件](docs/RUNTIME-MODS-MONSTERS.md#rm-事件与决策)。只做 HUD 或模组自己的 `custom` 内容目录时，不需要怪物、武器或 ARM 模块。使用[控制器 V1](docs/RUNTIME-MODS-API.md#rm-通用控制器-v1)后，每个模组最多可按序提交 8 批内容，JSON 合计不超过 1 MiB。旧模组仍按原方式提交一批。
+**RM 通用控制器**：Lua、WASM、Native 都能在初始化时登记独立的 `update`、前景 HUD 和[按物种订阅的事件](docs/RUNTIME-MODS-MONSTERS.md#rm-事件与决策)。只做 HUD 或模组自己的 `custom` 内容目录时，不需要怪物、武器或 ARM 模块。使用[控制器 V1](docs/RUNTIME-MODS-API.md#rm-通用控制器-v1)后，每个模组最多可按序提交 8 批内容，JSON 合计不超过 1 MiB。旧模组仍按原方式提交一批。怪物接口现有 63 个事件和 63 项操作，保留原编号和 Native ABI v17；可用事件 60 在提交阶段预检并接收批次结果。
 
 **外部武器风格**：Lua、Native、WASM 都能注册模组自带的 [RMS1 控制器](sdk/runtime-mod/README.md#外部武器风格模块-rms1)。在支持此接口的客户端上，安装或更新风格只需放入独立模组目录并重启，不用重编客户端。控制器会执行客机代码，只安装可信来源的包。
 

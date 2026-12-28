@@ -16,14 +16,20 @@ struct Descriptor {
 type Create = unsafe extern "C" fn(*const u32) -> *mut c_void;
 
 pub(super) struct SpeciesActor {
-    descriptor: &'static Descriptor,
+    descriptor: Option<&'static Descriptor>,
+    native_dti: u32,
     pub on_create: Option<OnCreate>,
 }
 
 impl SpeciesActor {
+    fn dti(&self) -> u32 {
+        self.descriptor
+            .map_or(self.native_dti, |d| d.mt.as_ptr() as u32)
+    }
+
     /// The cloned table belongs to this DTI for its entire lifetime.
-    pub(super) fn actor_table(&self) -> *mut u32 {
-        self.descriptor.actor_table as *mut u32
+    pub(super) fn actor_table(&self) -> Option<*mut u32> {
+        Some(self.descriptor?.actor_table as *mut u32)
     }
 
     /// Register a DTI and vtable wrapper for `kind`.
@@ -39,7 +45,20 @@ impl SpeciesActor {
         let (parent, table, slots) = match native_actor_row {
             None => (base + 0x18533f8, 0x1734d44, 286),
             Some(row) => {
+                if row >= 137 {
+                    return Err(2);
+                }
                 let parent = unsafe { *((base + 0x1731e2c + 4 * row) as *const u32) };
+                if kind.is_small() {
+                    if parent == 0 || ignore_terrain {
+                        return Err(2);
+                    }
+                    return Ok(Self {
+                        descriptor: None,
+                        native_dti: parent,
+                        on_create,
+                    });
+                }
                 let relative = parent.checked_sub(base).ok_or(2)?;
                 let &(_, table, slots) =
                     TEMPLATES.iter().find(|entry| entry.0 == relative).ok_or(2)?;
@@ -119,7 +138,8 @@ impl SpeciesActor {
         }
         descriptor.mt[0] = mt_methods[2..].as_ptr() as u32;
         Ok(Self {
-            descriptor: Box::leak(descriptor),
+            descriptor: Some(Box::leak(descriptor)),
+            native_dti: 0,
             on_create,
         })
     }
@@ -194,10 +214,9 @@ unsafe extern "C" fn spawn() {
 
 unsafe extern "C" fn select(row: u32, raw: u32) -> u64 {
     let base = gu_bindings::memory::text();
-    let registered = u16::try_from(raw).ok().and_then(|id| {
-        DEFINITIONS
-            .with(|defs| Some(defs.get(&MonsterKind(id))?.actor.descriptor.mt.as_ptr() as u32))
-    });
+    let registered = u16::try_from(raw)
+        .ok()
+        .and_then(|id| DEFINITIONS.with(|defs| Some(defs.get(&MonsterKind(id))?.actor.dti())));
     let dti =
         registered.unwrap_or_else(|| unsafe { *((base + 0x1731e2c + 4 * row) as *const u32) });
     (u64::from(base + 0x4ec04) << 32) | u64::from(dti)

@@ -14,7 +14,7 @@ use gu_bindings::monster::{
     context::MonsterContext,
     world::{self, WorldShape},
 };
-pub(crate) use simulation::{COUNTERS, incoming};
+pub(crate) use simulation::{COUNTERS, incoming, install as enable_settlements, reinforce_at, solo_quest, withdraw};
 pub(super) use simulation::{Flight, outgoing};
 use simulation::{Follow, Vitals, World};
 pub(super) fn install() {

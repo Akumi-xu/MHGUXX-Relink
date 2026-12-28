@@ -49,7 +49,9 @@ fn bind<T: 'static>(
         if let Some(previous) = *target {
             return core::ptr::eq(previous, callbacks);
         }
-        let table = def.actor.actor_table();
+        let Some(table) = def.actor.actor_table() else {
+            return false;
+        };
         if slots.iter().any(|&(slot, original, enabled, _)| {
             enabled && unsafe { *table.add(slot) } != base + original
         }) {

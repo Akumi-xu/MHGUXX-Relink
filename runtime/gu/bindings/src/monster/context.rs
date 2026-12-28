@@ -1278,6 +1278,15 @@ impl<'a> MonsterContext<'a> {
         }
     }
 
+    // GU B0870 stores the requested multiplier in status + 920. Keep the existing
+    // positive-only SDK setter unchanged; an explicit zero is a pause, not a reset.
+    pub fn motion_rate(&self) -> f32 {
+        self.status.get(Field::at(920))
+    }
+    pub fn pause_motion(&mut self) {
+        unsafe { set_motion_float(self.actor.addr(), 0, entry(0xb0870)) };
+    }
+
     /// Open a primary HDE row on this console, including when following remote AI.
     pub fn open_attack(&mut self, row: u16) {
         self.open_attack_with_flags(row, 0);
@@ -1772,6 +1781,11 @@ impl<'a> MonsterContext<'a> {
         let threshold = self.status.get::<i16>(Field::at(23952)).max(0);
         self.status
             .set(Field::at(23950), amount.min(threshold as u16) as i16);
+    }
+
+    /// The active ride's resistance is distinct from the airborne hit threshold.
+    pub fn riding_threshold(&self) -> u16 {
+        self.status.get::<i16>(Field::at(0x5d9c)).max(0) as u16
     }
 
     /// Optional fixed-rank profile. GU uses separate half-step

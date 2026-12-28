@@ -33,6 +33,7 @@ impl Registered {
 static CODECS: Shared<BTreeMap<MonsterKind, Registered>> = Shared::new(BTreeMap::new());
 const ACTION_TAG: u16 = u16::from_le_bytes(*b"R1");
 pub(crate) const SNAPSHOT: u32 = u32::from_le_bytes(*b"MRS1");
+pub(crate) const EXCHANGE: u32 = u32::from_le_bytes(*b"MRX1");
 
 pub(super) fn install() {
     unsafe {
@@ -75,12 +76,11 @@ fn codec(ctx: &MonsterContext<'_>) -> Option<Registered> {
 }
 
 // The header's enemy index is local to the sender. Resolve by set and revision.
-unsafe fn find<'a>(data: u32, owned: bool) -> Option<MonsterContext<'a>> {
+unsafe fn find<'a>(data: u32, owned: bool, member: u8) -> Option<MonsterContext<'a>> {
     let roster = unsafe { read::<u32>(gu_bindings::memory::text(), 0x1851fe0) };
     if roster == 0 {
         return None;
     }
-    let member = unsafe { read::<u8>(data, 1) };
     let set_id = unsafe { read::<u16>(data, 4) };
     let revision = unsafe { read::<u8>(data, 6) };
     (0..MONSTER_CAPACITY as u32).find_map(|slot| {
@@ -105,7 +105,7 @@ pub(crate) unsafe fn pack_action(packet: u32, data: u32) {
     if CODECS.with(|codecs| codecs.is_empty()) || unsafe { read::<u8>(data, 3) } != 1 {
         return;
     }
-    let Some(ctx) = (unsafe { find(data, true) }) else {
+    let Some(ctx) = (unsafe { find(data, true, read(data, 1)) }) else {
         return;
     };
     let Some(codec) = codec(&ctx) else { return };
@@ -180,7 +180,10 @@ struct Snapshot {
     area: u8,
     reserved: u8,
     words: Words,
-    padding: [u8; 8],
+    protocol: u32,
+    serial: u16,
+    target: u8,
+    controller: u8,
 }
 
 const _: () = assert!(size_of::<Snapshot>() == 40);
@@ -219,21 +222,73 @@ extern "C" fn send(ctx: &MonsterContext<'_>, words: &Words) -> bool {
         area: ctx.character().area(),
         reserved: 0,
         words: *words,
-        padding: [0; 8],
+        protocol: 0,
+        serial: 0,
+        target: 0,
+        controller: 0,
     };
     unsafe { gu!(0x1f00f8, process, (&raw const packet) as u32) != 0 }
 }
 
-// Called only for accepted type-9 packets with the MRS1 tag on the game thread.
+pub(crate) fn transmit(
+    ctx: &MonsterContext<'_>,
+    target: u8,
+    channel: u8,
+    protocol: u32,
+    serial: u16,
+    words: Words,
+) -> Option<()> {
+    let (process, master) = unsafe { send_context() }?;
+    let controller = ctx.network_controller()?;
+    if master >= 4 || master == target || (master != controller && target != controller) {
+        return None;
+    }
+    let spawn = ctx.spawn();
+    let packet = Snapshot {
+        priority: 0,
+        master,
+        uid: 0,
+        kind: 9,
+        set_id: spawn.set_id,
+        revision: spawn.revision,
+        enemy: ctx.roster_slot()? as u8,
+        magic: EXCHANGE,
+        species: ctx.kind(),
+        area: ctx.character().area(),
+        reserved: channel,
+        words,
+        protocol,
+        serial,
+        target,
+        controller,
+    };
+    (unsafe { gu!(0x1f00f8, process, (&raw const packet) as u32) } != 0).then_some(())
+}
+
+// Called only for accepted type-9 packets on the game thread.
 pub(crate) unsafe fn receive(data: u32, source: u8) -> Option<()> {
     let packet: Snapshot = unsafe { read(data, 0) };
     if packet.master != source {
         return None;
     }
-    let ctx = unsafe { find(data, false) }?;
+    let exchange = packet.magic == EXCHANGE;
+    let controller = if exchange { packet.controller } else { source };
+    let local = exchange && controller == unsafe { local_member() };
+    let ctx = unsafe { find(data, local, controller) }?;
     if ctx.kind() != packet.species || ctx.character().area() != packet.area || ctx.health().0 == 0
     {
         return None;
+    }
+    if exchange {
+        return super::rm::ops::peer::receive(
+            &ctx,
+            source,
+            packet.target,
+            packet.reserved,
+            packet.protocol,
+            packet.serial,
+            packet.words,
+        );
     }
     codec(&ctx)?.snapshot()?(&ctx, &packet.words);
     Some(())

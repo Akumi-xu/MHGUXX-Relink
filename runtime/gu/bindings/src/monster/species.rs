@@ -195,10 +195,10 @@ impl SpeciesManager {
         (self.0.is_registered)(kind)
     }
 
-    /// Return whether `kind` is an unoccupied custom large-monster species or variant ID
+    /// Return whether `kind` is an unoccupied custom species or variant ID
     /// (`base_id` in `1..=255`, `sub_id` in `0..=15`).
     pub fn is_available(&self, kind: MonsterKind) -> bool {
-        kind.is_valid_large() && !self.is_native(kind) && !self.is_registered(kind)
+        kind.is_species() && !self.is_native(kind) && !self.is_registered(kind)
     }
 
     /// Read the active character's hunting record for a registered species or variant.
@@ -207,7 +207,7 @@ impl SpeciesManager {
         unsafe { (self.0.hunting_record)(kind, &mut record) }.then_some(record)
     }
 
-    /// Register a custom large-monster species or variant.
+    /// Register a custom species or variant.
     /// Re-registering the exact same definition is idempotent.
     pub fn register(&self, def: &SpeciesDefinition) -> Result<(), Error> {
         let (base_kind, base_template) = match def.base {

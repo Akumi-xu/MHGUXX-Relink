@@ -14,7 +14,7 @@ extern "C" {
 
 struct RmHostApi;
 // Optional rm_native_register_controller_v1: one mod-owned controller at init.
-// Callbacks are independent. A queued controller starts only after its content is accepted.
+// Only event 60 can run during registration, before normal controller activation.
 // Monster events carry values, never actor addresses. Return 1 to publish result[], 0 to delegate.
 struct RmHudFrame;
 enum {
@@ -31,14 +31,21 @@ enum {
     RM_HOOK_PAINT_APPLY, RM_HOOK_AILMENT_METER,
     RM_HOOK_CREATE, RM_HOOK_THINK, RM_HOOK_DRIVE,
     RM_HOOK_CODEC_PACK, RM_HOOK_CODEC_CHECK, RM_HOOK_CODEC_UNPACK,
-    RM_HOOK_CODEC_PUBLISH, RM_HOOK_CODEC_VALIDATE, RM_HOOK_CODEC_RECEIVE
+    RM_HOOK_CODEC_PUBLISH, RM_HOOK_CODEC_VALIDATE, RM_HOOK_CODEC_RECEIVE,
+    RM_HOOK_MODEL_READY, RM_HOOK_BEFORE_DAMAGE, RM_HOOK_DAMAGE_RESULT,
+    RM_HOOK_CAPTURE_CHECK, RM_HOOK_HUNT_RESULT, RM_HOOK_RIDE,
+    RM_HOOK_METER_CHANGE, RM_HOOK_GROUP_CHANGE, RM_HOOK_WAVE_RESULT,
+    RM_HOOK_BATCH_RESULT,
+    RM_HOOK_EXCHANGE, RM_HOOK_EXCHANGE_RESULT, RM_HOOK_HIT_ACCEPTED
 };
 typedef struct RmMonsterHookV1 {
     uint32_t size, event, species, set_id, revision, area, action, hp;
     uint32_t args[4], result[4];
 } RmMonsterHookV1;
 // Optional rm_native_monster_op_v1. Only within the calling mod's monster hook.
-// Inputs: op, slot, args, values. Outputs: result, data. See RUNTIME-MODS-MONSTERS.
+// No operations during registration. Pass JSON only to 30..32 and 55;
+// 42 takes a raw material clip name instead. See RUNTIME-MODS-MONSTERS.
+// Inputs: op, slot, args, values. Outputs: result, data.
 enum {
     RM_MOP_ACTION = 1, RM_MOP_TARGET, RM_MOP_SIGHT,
     RM_MOP_RECOGNITION, RM_MOP_PITFALL, RM_MOP_HIT,
@@ -50,7 +57,18 @@ enum {
     RM_MOP_COLLISION_ENABLE, RM_MOP_COLLISION_MATRIX, RM_MOP_COLLISION_REMOVE,
     RM_MOP_MOTION_POSE, RM_MOP_MOTION_SEQUENCE, RM_MOP_RESTART_SEQUENCE,
     RM_MOP_FINISH_SLAIN, RM_MOP_CARVE_VOLUME, RM_MOP_PROFILE,
-    RM_MOP_PROGRAM, RM_MOP_OVERLAY
+    RM_MOP_PROGRAM, RM_MOP_OVERLAY,
+    RM_MOP_CONTEXT, RM_MOP_MOTION, RM_MOP_JOINT,
+    RM_MOP_FOCUS, RM_MOP_MEMBER, RM_MOP_ROSTER,
+    RM_MOP_TRACE, RM_MOP_GROUND, RM_MOP_DRAW,
+    RM_MOP_MATERIAL, RM_MOP_TRANSITION, RM_MOP_PLAY,
+    RM_MOP_SPEED, RM_MOP_WORLD_CREATE, RM_MOP_WORLD_UPDATE,
+    RM_MOP_WORLD_STATE, RM_MOP_WORLD_CANCEL, RM_MOP_INITIALIZE,
+    RM_MOP_HOOK_GATE, RM_MOP_CONTROL, RM_MOP_METER,
+    RM_MOP_RIDING, RM_MOP_NODE, RM_MOP_NODE_STATE,
+    RM_MOP_NODE_CLOSE, RM_MOP_GROUP, RM_MOP_GROUP_STATE,
+    RM_MOP_WAVE, RM_MOP_RESOURCE,
+    RM_MOP_EXCHANGE, RM_MOP_CARRY
 };
 typedef struct RmMonsterOpV1 {
     uint32_t size, version, op, slot, args[4];

@@ -4251,6 +4251,9 @@ static uint32_t controller_send(Cpu *cpu, const char *json, uint32_t len) {
         CHECK(!owner && bytes == sizeof style_code && !memcmp(image, style_code, bytes));
     } else {
         CHECK(len && !bytes && (owner & 0x80000000));
+        RmMonsterHookV1 preflight = {.size=sizeof preflight, .event=RM_HOOK_BATCH_RESULT, .species=77};
+        CHECK(rm_monster_hook(owner & 0x3fffffff, &preflight));
+        CHECK(!rm_monster_hook((owner & 0x3fffffff)==1 ? 2 : 1, &preflight));
         if (len == 2 && *json == '[') CHECK(owner == 0x80000002u);
         else CHECK((owner & 0xc0000000) == 0xc0000000);
         if (len > 2 && *json == 'x') CHECK(len == RM_CONTENT_BATCH_MAX - strlen(style_json) - 12);
@@ -4259,6 +4262,11 @@ static uint32_t controller_send(Cpu *cpu, const char *json, uint32_t len) {
 }
 static int controller_op(void *user, RmMonsterOpV1 *op, const char *json, uint32_t len) {
     ++*(int *)user;
+    if (op->op == RM_MOP_MATERIAL) {
+        CHECK(op->slot == 3 && len == 4 && !memcmp(json, "glow", len));
+        op->result[0] = 77;
+        return 0;
+    }
     CHECK(op->op == RM_MOP_PROGRAM && op->slot == 2 && op->values[0] == -1.25f && op->args[0] == UINT32_MAX);
     CHECK(len == 2 && !memcmp(json, "{}", len) && !op->result[0] && !op->data[1]);
     op->result[0] = 0x87654321;
@@ -4275,7 +4283,7 @@ static void test_controllers(void) {
     mod(ids[0], "kind=native\nnative=controller.so\nnative_abi_min=17\n", "");
 #endif
     mod(ids[2], "kind=wasm\nwasm=controller.wasm\n", "");
-    mod(ids[1], "", "local t,d = 0,0\n"
+    mod(ids[1], "", "local t,d,receipts = 0,0,0\n"
         "assert(rm.content_claim('custom',23) and rm.content_meta('custom',23,'hello'))\n"
         "assert(rm.content_meta_get('custom',23)=='hello' and rm.instance_create('custom',23,0))\n"
         "assert(not rm.hud_rect(1,2,3,4,0) and not rm.register_controller_v1())\n"
@@ -4285,13 +4293,17 @@ static void test_controllers(void) {
         "assert(rm.hud_text(1,2,18,0x11223344,'A中') and rm.hud_measure(18,'A中')==24)\n"
         "assert(rm.hud_image(3,0,0,20,40,0.25,0,0.75,1,0x01020304)) end, function(e)\n"
         "assert(e.size==64 and rm.HOOK_HUNTER_HIT==25 and rm.HOOK_AI_SET==39 and rm.HOOK_AILMENT_METER==41)\n"
+        "if e.event==rm.HOOK_BATCH_RESULT then assert(not rm.monster_op_v1{op=rm.MOP_RESOURCE,slot=77})\n"
+        "if e.args[1]==3 then receipts=receipts+1; assert(e.species==0 and e.args[4]==8)\n"
+        "assert(e.args[2]==receipts+(receipts>2 and 1 or 0)) end; return 0 end\n"
         "if e.event==rm.HOOK_DRIVE then local p=rm.monster_op_v1{op=rm.MOP_PROGRAM,slot=2,args={4294967295},values={-1.25},json='{}'}\n"
         "assert(p.result[1]==0x87654321 and p.data[2]==0.125 and not rm.monster_op_v1{op=rm.MOP_ACTION,json='x'})\n"
         "assert(not rm.monster_op_v1{op=rm.MOP_PROFILE,json=string.rep('x',8193)})\n"
         "local q={op=rm.MOP_PROGRAM,slot=2,args={4294967295},values={-1.25},json='{}'}\n"
-        "for i=2,64 do assert(rm.monster_op_v1(q)) end; assert(not rm.monster_op_v1(q)) end\n"
+        "assert(rm.HOOK_HIT_ACCEPTED==63 and rm.MOP_CARRY==63 and rm.monster_op_v1{op=rm.MOP_MATERIAL,slot=3,json='glow'}.result[1]==77)\n"
+        "for i=3,64 do assert(rm.monster_op_v1(q)) end; assert(not rm.monster_op_v1(q)) end\n"
         "if e.event>=rm.HOOK_HUNTER_HIT then return e.event,e.args[1],e.args[4],2 end\n"
-        "if e.event==rm.HOOK_REQUEST and e.args[3]==42 then return t,d,e.species,2 end end))\n"
+        "if e.event==rm.HOOK_REQUEST and e.args[3]==42 then assert(receipts==7); return t,d,e.species,2 end end))\n"
         "assert(not rm.register_controller_v1(function() end))\n"
         "local j=rm.asset_read('style.json'); assert(rm.register_content('{}'))\n"
         "assert(rm.register_monsters_v2('[]',function() return 5 end))\n"
@@ -4340,12 +4352,16 @@ static void test_controllers(void) {
         RmMonsterHookV1 ext = {.size = sizeof ext, .args = {0x80000001,0,0,UINT32_MAX}};
         for (int i=1; i<=n; ++i) {
             if (pass && i == 2) continue;
-            for (ext.event=RM_HOOK_HUNTER_HIT; ext.event<=RM_HOOK_CODEC_RECEIVE; ++ext.event) {
+            for (ext.event=RM_HOOK_HUNTER_HIT; ext.event<=RM_HOOK_HIT_ACCEPTED; ++ext.event) {
+                if (ext.event==RM_HOOK_BATCH_RESULT) continue;
                 int calls = 0;
-                CHECK(rm_monster_hook_scoped(i, &ext, controller_op, &calls) && calls == (ext.event == RM_HOOK_DRIVE ? (i==2 ? 64 : 1) : 0) &&
+                CHECK(rm_monster_hook_scoped(i, &ext, controller_op, &calls) && calls == (ext.event == RM_HOOK_DRIVE ? (i==2 ? 64 : 2) : 0) &&
                       ext.result[0] == ext.event && ext.result[1] == ext.args[0] &&
                       ext.result[2] == UINT32_MAX && ext.result[3] == (unsigned)i);
             }
+            ext.event=RM_HOOK_BATCH_RESULT;
+            CHECK(!rm_monster_hook(i, &ext)); // Registration events only run during the submitting batch.
+            ext.event=RM_HOOK_HIT_ACCEPTED+1;
             CHECK(!rm_monster_hook(i, &ext)); // All fixtures would accept an unknown event.
         }
         msg.event = RM_HOOK_TICK;

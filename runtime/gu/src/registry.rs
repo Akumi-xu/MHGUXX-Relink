@@ -384,7 +384,39 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     let key = owner & 0x3fff_ffff;
     let hook_owner = if owner & 0x8000_0000 != 0 { key } else { 0 };
     let owner = if owner & 0x4000_0000 != 0 { 0 } else { key };
-    let mut b: Batch = serde_json::from_slice(bytes).map_err(|err| format!("batch: {err}"))?;
+    let b: Batch = serde_json::from_slice(bytes).map_err(|err| format!("batch: {err}"))?;
+    use crate::monster::rm::{Hook, batch};
+    let watch: Vec<_> = b
+        .monsters
+        .iter()
+        .filter(|m| m.hooks.has(Hook::BatchResult))
+        .map(|m| m.id)
+        .chain(
+            b.monster_overrides
+                .iter()
+                .filter(|m| m.hooks.has(Hook::BatchResult))
+                .map(|m| m.id),
+        )
+        .collect();
+    if !watch.is_empty() && (hook_owner == 0 || watch.len() > 256) {
+        return Err("invalid registration observer".into());
+    }
+    let mut veto = false;
+    for &id in &watch {
+        veto |= batch(hook_owner, id, 0);
+    }
+    let result = if veto {
+        Err("monster preflight veto".into())
+    } else {
+        apply_batch(b, owner, hook_owner)
+    };
+    for id in watch {
+        batch(hook_owner, id, if result.is_ok() { 1 } else { 2 });
+    }
+    result
+}
+
+fn apply_batch(mut b: Batch, owner: u32, hook_owner: u32) -> Result<(), String> {
     // Validate the complete batch before touching any append-only game tables.
     let items = item::manifest::prepare(b.items)?;
     let quests = quest::manifest::prepare(b.quests)?;
@@ -667,6 +699,7 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
             || m.hook_options.all_variants
             || !m.hooks.is_empty() && subscriptions.contains(&m.id)
             || m.hooks.has(crate::monster::rm::Hook::AiSet) && m.ai.is_none()
+            || m.hook_options.handoff && m.controller.is_none()
             || m.controller.is_some() && m.hooks.conflicts_with_graph(&m.hook_options)
             || m.hook_slots.len() > 128
             || m.hook_slots.iter().enumerate().any(|(i, slot)| *slot >= 128 || m.hook_slots[..i].contains(slot))
@@ -691,7 +724,20 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
             || [m.template, m.resource_template]
                 .into_iter()
                 .flatten()
-                .any(|t| !MonsterKind(t).is_valid_large() || !api.is_native(MonsterKind(t)))
+                .any(|t| {
+                    !MonsterKind(t).is_species()
+                        || MonsterKind(t).is_small() != MonsterKind(m.id).is_small()
+                        || !api.is_native(MonsterKind(t))
+                })
+            || MonsterKind(m.id).is_small()
+                && (!m.inherit_row
+                    || m.template.is_none()
+                    || m.resource_template.is_some() && m.resource_template != m.template
+                    || m.behavior
+                    || m.ailments.is_some()
+                    || m.note.is_some()
+                    || m.shared_hit.is_some()
+                    || m.bgm.is_some())
             || m.actor
                 .is_some_and(|actor| (actor == Actor::Native) != m.template.is_some())
             || m.no_terrain && (m.template.is_some() || m.actor == Some(Actor::Common))
