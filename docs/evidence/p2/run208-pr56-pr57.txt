@@ -1,0 +1,27 @@
+run208：PR #56（Android Vulkan 帧时间/场景 FX 预编译/有序退出）与 PR #57（模组自有 RMS1 风格模块）合入（2026-12-28）
+
+== PR ==
+- #56 Akumi-xu「Vulkan: prioritize Android hunt draws and prewarm optional scene FX」：4 文件 +131/−37；提交 cc0e0d89、b8413d14；本地 merge 提交 `48c3e100`。
+  - Android 编译队列：投机预编译走既有 low 队列；任务中仅当编译池空闲才启动一条；绘制升高优先级并唤醒 worker；桌面调度与等待预算不变。
+  - 场景 FX：混合帧已走主 pass 时，用 worker 从不可变输入预编译可选 scene depth 管线（atlas/rim filter），`_Atomic done` 发布；任一所需变体 pending/失败则整帧留在原硬件深度路径；失败缓存、render pass intern；无新深度拷贝、游戏逻辑或 mod ABI 变化。
+  - Android 有序退出/重启：`rt_exit` 在 `exit()` 前调用 `vk_android_quit()` 进入既有 Vulkan 收尾（停提交、落缓存），`exiting` 改 `_Atomic` 且先记退出线程再置位；不声称通用驱动修复。
+  - 作者实测 Retroid Pocket 5（Android 13/Adreno 650，1600x900 60Hz）：部分缓存首 60s 44.37→59.69 FPS、显示 P99 33.47→16.92 ms；复用缓存 59.97 FPS；未实测其他 Android 设备/驱动；桌面路径保持原行为。
+- #57 a3905579045-alt「Support mod-owned RMS1 style modules through Lua, Native and WASM」：33 文件 +766/−25；**squash merge** `0a015cba`（PR 分支历史含已撤回的 #51 及其移除；squash 后 master 历史不引入 #51 内容；本地测试树 `4edc9761…` 与 GitHub squash 树一致）。
+  - 通用外部武器风格模块：模组自带 RMS1 清单 + 可信 ARM guest image（Lua `rm.register_style_module_v1(json,image)`、Native `rm_native_register_style_module_v1(api,json,len,image,bytes)`、WASM `rm_register_style_module_v1(...)`）；普通 `register_content` 仍纯数据、不加载代码。
+  - 新导出 **`rm_native_register_style_module_v1`**：导出 56→**57**；不改 v17/v13 表、不动 ABI 17。宿主复制两段字节；`gu_content.c` 校验 RMS1 头部/相对重定位/回调范围（≤1 MiB/模块、64 模块、8 MiB 已映射上限）、清单/类别/ID 一致；`init` 预检阶段只允许在模块 text 内请求 external hooks，提交失败回滚；通过后才发布风格注册与独立 `frame(dt)`/`draw(w,h)` 通道（`forge.c` 帧更新、`overlay.cpp` 前景 rect/label）；`guard`/`remote` 可选。
+  - RMS1 是**通用机制**（无内置武器/风格/feature/转换器/游戏资产；web/脚本模组可带可信 ARM 控制器；文档明确"执行客机代码，不是沙箱，只装可信模块"）；支持同类别多风格，清单 ID/weapon 必须匹配模块；不支持热卸载。
+  - SDK：`sdk/runtime-mod/style/{build.py,example.c,rm_style.h,style.ld}`；示例 `python3 sdk/runtime-mod/style/build.py controller.rms sdk/runtime-mod/style/example.c` 构建出 428 B 的 RMS1 镜像；三端入口测试 fixture、`test_gu_content` 覆盖无效镜像/清单/ID/重定位/init 回滚/帧与 HUD 调度、`test_runtime_mod` 覆盖三端注册/复制/回滚。
+  - 冲突/清理保持：相对 master `bc01750b` 净 diff 无内置武器、单武器 API、转换器或游戏资产；run205 清理结果保留。
+
+== 本地验证 ==
+- `make -j12` OK（Rust GU 重编含 `weapon/style/module.rs`；C 宿主、`gu_content.c`、`overlay.cpp`、`forge.c`）。
+- `make ci`：`test-runtime-mod` **1564 checks** 双后端（LuaJIT + Lua54；1546 +18，RMS1 三端用例）；`test_rmod_check.py` 22；`test-gu-content` **371/371/383/0** hooks；`test-native-abi` v17；`test-layering`；`docs-links` 92/0；audio 57；hit-settle 7；settings-locale 6；mod-shaders；touch-buttons；`ci_rc=0`。
+- `make leak-runtime-mod`：正常 **1564/0**；skip-WASM **1311/0**（valgrind 0 errors/0 leaks）；`leak_rc=0`。
+- `make test-rmod-sdk`（含 `rmod_check` 0/0、示例 0 error）、`make test-native-abi`、`make test-layering`、`python3 tools/check_docs_links.py` 通过。
+- Android 编译验证（PR #56 的 `__ANDROID__` 分支 + PR #57 GU 镜像）：`ANDROID_HOME=/opt/android-sdk JAVA_HOME=/usr/lib/jvm/java-21-openjdk make -j8 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview` → `apk: build-android/MHGUXX-Relink.apk`（`android_rc=0`）；仅编译验证，未真机。
+- CI：`runtime-mods` success（`0a015cba`）；Windows runtime CI run `52256361301`（`0a015cba`）见最终结果。
+
+== 状态 ==
+- master `0a015cba`（#57 squash）← `48c3e100`（#56 merge）← `bc01750b`；无 open PR。
+- 0.30.0-preview（run207）发布早于 #56/#57；下一次预览版需从当前 master 重新构建。
+- 未验证：RMS1 实机菜单/输入/渲染/联机（作者本机只做无头/编译；未做真实游戏）；Android 真机（#56 作者 Retroid Pocket 5 数据为 PR 提供，本机仅编译）；Windows 实机；RMS1 第三方模组兼容性。
