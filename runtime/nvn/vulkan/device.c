@@ -67,7 +67,7 @@ static PFN_vkSetHdrMetadataEXT set_hdr_metadata;
 
 static pthread_mutex_t g_vk_mutex = PTHREAD_MUTEX_INITIALIZER;
 static __thread bool vk_held;     // this thread holds it: exit() may run inside a submission, from the guest's own code
-static volatile bool exiting;     // exit() has begun: the driver's own teardown may be one step away
+static _Atomic bool exiting;      // exit() has begun: the driver's own teardown may be one step away
 static pthread_t vk_exit_thread;  // the thread running exit(): it may still enter here (the atexit handler drains)
 
 bool vk_exiting(void) { return exiting; }
@@ -1508,8 +1508,8 @@ static SDL_AtomicInt vk_up;  // backend_init has finished (the loading screen wa
 // SIGSEGV in libnvidia-glcore). So: park the guest threads (vk_lock), drain what is in flight, let the GPU
 // finish, keep the pipeline cache - and leave with _exit, running no further teardown.
 static void exit_handler(void) {
-    exiting = true;
     vk_exit_thread = pthread_self();
+    exiting = true;
     if (g_vk.dev && !vk_held) {  // (inside a submission already: the holder is us, don't self-lock)
         pthread_mutex_lock(&g_vk_mutex);
         pthread_mutex_unlock(&g_vk_mutex);
@@ -1525,6 +1525,15 @@ static void exit_handler(void) {
     fflush(stderr);
     _exit(rt_exit_status());  // (rt_exit's code: exit()'s own status never reaches here)
 }
+
+#ifdef __ANDROID__
+// Android can load the driver compiler on its first build, after our
+// atexit registration. On an orderly quit park submissions and persist
+// the cache before exit() can run that library's destructors.
+void vk_android_quit(void) {
+    if (SDL_GetAtomicInt(&vk_up)) exit_handler();
+}
+#endif
 
 // The window's state for a stall's log line (SDL_GetWindowFlags only reads the window's flags: fine off its thread)
 static void window_state(char *out, size_t n) {
