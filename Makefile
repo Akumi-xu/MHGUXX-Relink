@@ -716,8 +716,13 @@ $(GU_IMAGE): $(GU_SOURCES) Makefile gu-check-inputs
 $(O)/rt/gu_content.o: $(GU_IMAGE)
 $(O)/rt/gu_content.o: RTFLAGS += -DGU_IMAGE='"$(GU_IMAGE)"'
 
+# Keep the range write counter out of the interpreter linked into the game.
+$(O)/test-interp.o: runtime/interp.c $(RT_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(RTFLAGS) -DMHGU_TEST_INTERP_RANGES -c $< -o $@
+
 .PHONY: test-gu-content
-test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/rt/interp.o runtime/jit_mem.c runtime/log.c runtime/neon.c runtime/simd_int.c
+test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/test-interp.o runtime/jit_mem.c runtime/log.c runtime/neon.c runtime/simd_int.c
 	$(CC) $(RTFLAGS) $^ -lm -pthread -o $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
 	MHGU_JIT=0 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
 	MHGU_JIT=1 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
