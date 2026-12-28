@@ -77,8 +77,13 @@
     .streamer_compact_keyboard = 0,                                                                  \
     .streamer_history = 1,                                                                           \
     .streamer_theme = STREAMER_THEME_DARK,                                                           \
-    .streamer_opacity = 100,                                                                         \
+    .streamer_pad_opacity = 100,                                                                     \
+    .streamer_key_opacity = 100,                                                                     \
+    .streamer_mouse_trail = 1,                                                                       \
     .streamer_privacy = 1,                                                                           \
+    .streamer_custom_bg = "070B11",                                                                 \
+    .streamer_custom_accent = "6FD8FF",                                                             \
+    .streamer_custom_live = "78F0AA",                                                               \
     /* [Anti-aliasing] */                                                                           \
     .msaa = 1,                                                                                      \
     .fxaa = FXAA_DEFAULT,                                                                           \
@@ -280,14 +285,24 @@ static const char DEFAULT_INI[] =
     "; Default: On\n"
     "StreamerHistory = On\n"
     "\n"
-    "; Streamer box colours: Dark, Blue, Gold, Hunter, Bright. Default: Dark\n"
+    "; Streamer box colours: Dark, Blue, Gold, Hunter, Bright or Custom (use the three StreamerCustom* colours).\n"
+    "; Default: Dark\n"
     "StreamerTheme = Dark\n"
     "\n"
-    "; Opacity of the whole streamer box, 30 to 100 percent. Default: 100\n"
-    "StreamerOpacity = 100\n"
+    "; Streamer custom colours (used when StreamerTheme = Custom): background, accent and held-input, RRGGBB.\n"
+    "StreamerCustomBackground = 070B11\n"
+    "StreamerCustomAccent = 6FD8FF\n"
+    "StreamerCustomLive = 78F0AA\n"
     "\n"
-    "; On: while Streamer mode is on (not Off), friend codes, session codes and save/game folder paths are masked\n"
-    "; in the settings menu. Off: shown as usual. Default: On\n"
+    "; Opacity of the controller and keyboard streamer boxes separately, 30 to 100 percent. Default: 100\n"
+    "StreamerControllerOpacity = 100\n"
+    "StreamerKeyboardOpacity = 100\n"
+    "\n"
+    "; On: a short trail of the recent mouse movement is drawn in the mouse's palm. Default: On\n"
+    "StreamerMouseTrail = On\n"
+    "\n"
+    "; On: while Streamer mode is on (not Off), friend codes, session codes, save/game folder paths and the cloud\n"
+    "; panel's account, password and status paths are masked. Off: shown as usual. Default: On\n"
     "StreamerPrivacy = On\n"
     "\n"
     "[Anti-aliasing]\n"
@@ -1171,9 +1186,17 @@ const ConfigSetting g_settings[] = {
      ERR_MISC},
     ON_OFF("Display", "StreamerCompactKeyboard", streamer_compact_keyboard, false),
     ON_OFF("Display", "StreamerHistory", streamer_history, false),
-    {"Display", "StreamerTheme", SET_CHOICE, F(streamer_theme), 0, 0, 0, "Dark,Blue,Gold,Hunter,Bright", NULL, false,
-     ERR_MISC},
-    {"Display", "StreamerOpacity", SET_INT, F(streamer_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
+    {"Display", "StreamerTheme", SET_CHOICE, F(streamer_theme), 0, 0, 0,
+     "Dark,Blue,Gold,Hunter,Bright,Custom", NULL, false, ERR_MISC},
+    {"Display", "StreamerCustomBackground", SET_TEXT, F(streamer_custom_bg), sizeof g_config.streamer_custom_bg, 0, 0, NULL,
+     NULL, false, ERR_MISC},
+    {"Display", "StreamerCustomAccent", SET_TEXT, F(streamer_custom_accent), sizeof g_config.streamer_custom_accent, 0, 0,
+     NULL, NULL, false, ERR_MISC},
+    {"Display", "StreamerCustomLive", SET_TEXT, F(streamer_custom_live), sizeof g_config.streamer_custom_live, 0, 0, NULL,
+     NULL, false, ERR_MISC},
+    {"Display", "StreamerControllerOpacity", SET_INT, F(streamer_pad_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
+    {"Display", "StreamerKeyboardOpacity", SET_INT, F(streamer_key_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
+    ON_OFF("Display", "StreamerMouseTrail", streamer_mouse_trail, false),
     ON_OFF("Display", "StreamerPrivacy", streamer_privacy, false),
     {"Anti-aliasing", "MSAA", SET_CHOICE, F(msaa), 0, 0, 0, "Off|none|0|1|1x,2x|2,4x|4,8x|8", msaa_values, false, ERR_MISC},
     ON_OFF("Anti-aliasing", "FXAA", fxaa, false),
@@ -1605,6 +1628,20 @@ bool config_equal(const ConfigSetting *s, const Config *a, const Config *b) {
     }
 }
 
+bool config_parse_color(const char *text, uint32_t *rgb) {
+    if (!text || !rgb || !*text) return false;
+    if (*text == '#') text++;
+    if (strlen(text) != 6) return false;
+    uint32_t v = 0;
+    for (int i = 0; i < 6; i++) {
+        char c = text[i];
+        int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (d < 0) return false;
+        v = (v << 4) | (uint32_t)d;
+    }
+    *rgb = v;
+    return true;
+}
 void config_privacy_mask_code(const char *code, char *out, size_t size) {
     if (!out || !size) return;
     size_t n = 0;

@@ -1,0 +1,67 @@
+run216：主播模式增强三（自定义主题颜色、每设备不透明度、鼠标轨迹、统计持久化、云存档面板隐私遮罩）（2026-12-28）
+
+== 背景 ==
+- 用户对 run215「继续加」；按上一轮列出的后续方向落地 5 项：
+  主题逐色自定义、按设备独立透明度、鼠标轨迹显示、KEYS/COMBO 统计持久化（+ 重置入口）、云存档面板隐私遮罩。
+- 仍保持「不打扰」默认：StreamerMode Off；隐私遮罩只在 StreamerMode 开启时生效；统计文件只在有按键时写。
+- run215 的全局 `[Display] StreamerOpacity` 改为每设备 `StreamerControllerOpacity` / `StreamerKeyboardOpacity`（仅 master 存在过、无 release；
+  run215 证据保留为历史记录，当前键名以本文件和 STREAMER-MODE.md 为准）。
+
+== 新增/变更 ==
+- 自定义主题颜色（`StreamerTheme = Custom`）：
+  * 新设置 `[Display] StreamerCustomBackground` / `StreamerCustomAccent` / `StreamerCustomLive`：`RRGGBB`（6 位十六进制，INI 不带 `#`；
+    `config_parse_color` 也接受 `#RRGGBB`）。默认 `070B11` / `6FD8FF` / `78F0AA`（与 Dark 主题一致）。
+  * 选择 Custom 时设置菜单才显示三行自定义颜色（键盘输入，非法值拒绝并提示 `RRGGBB` 格式）；帮助说明随主题显示。
+  * 调色板由背景亮度推导：深色背景用浅色文字/线条，浅色背景用深色文字/线条；accent 用于边框/标题/芯片/新芯片高亮；live 用于按住输入、鼠标点、摇杆点。
+    其他主题（Dark/Blue/Gold/Hunter/Bright）不受影响。
+- 每设备不透明度：
+  * `StreamerControllerOpacity` / `StreamerKeyboardOpacity`，范围 30..100（默认 100）；Display 页在各自大小下方；Save 即时生效；Display Reset 一并恢复。
+  * 键盘框用 KeyboardOpacity，手柄框用 ControllerOpacity；整体透明仍通过渲染后对输入框窗口 draw list 顶点 alpha 缩放实现（背景游戏可透出）。
+- 鼠标轨迹（`StreamerMouseTrail`，默认 On）：
+  * 鼠标掌托内的方向盘现在除方向点/箭头外，还会画出最近鼠标移动的短轨迹（最多 24 个采样点，旧→新渐亮）；`Off` 时只显示方向点。
+  * 轨迹按原始鼠标计数积分（`mouse_dx/dy` 每帧，0.006 缩放），限制在 0.92 半径内，静止时向中心衰减并清空；隐藏/关时清空。
+  * 不进入历史/APM/KEYS/COMBO；合成 `mousemove` 也会画出轨迹。
+- 统计持久化：
+  * `KEYS`（总按下次数）与 `COMBO`（历史最佳连续按下次数，相邻按下 ≤1.5 秒）现在跨运行保留：保存在设置文件旁的
+    `<配置文件>.streamer-stats`（`keys=N` / `combo=N`，如 `cfg.ini.streamer-stats`）；首次进入历史/统计时读取，变更时最多每秒写一次，
+    隐藏/关闭主播模式时立即落盘；APM 与当前连击仍是会话内状态（隐藏时清空当前连击）。
+  * 新 Display 行「Reset input statistics」（即时）：把 KEYS/COMBO 归零并清空/重写 stats 文件；面板测试验证动作接线，真机验证跨运行累加。
+  * `StreamerHistory = Off` 不显示也不恢复历史/APM，但保留已保存的 KEYS/COMBO（再次开启仍显示累计值）。
+- 云存档面板隐私遮罩：
+  * `StreamerPrivacy = On` 且 `StreamerMode != Off` 时，MHGU CLOUD 面板（`runtime/cloud_panel.cpp`）的连接设置页不显示真实账号/密码：
+    `坚果云邮箱 ****` / `应用密码（可见） ****`，并显示「隐私遮罩已开启：账号、密码和状态中的路径已隐藏。关闭主播模式的隐私遮罩后可在此编辑。」；
+    状态栏里的邮箱、密码、保存路径、游戏目录、书库路径等替换为 `****`；按钮（保存并测试连接/清除已存凭据）仍操作真实值。
+  * 关闭遮罩后恢复原输入框与真实状态；游戏本体绘制的界面仍不遮罩（限制同前）。
+- 设置/文案：新增 14 条 7 语言文案 + 更新 Streamer mode/History/Theme/Privacy 四条帮助；`Custom` 复用既有翻译；浅色主题仍为 `Bright`；字体检查通过。
+  README*、docs/STREAMER-MODE.md 同步；无新导出/ABI（仍 58），无键位/`[Actions]`/`[Touch]` 语法变化。
+
+== 验证 ==
+- `make -j12` 通过；`make test-settings-locale` 2+6 tests OK（含 14 新键/4 更新键、无重复键、字体）。
+- `make test-settings`：默认值（每设备 opacity 100、MouseTrail On、Custom 颜色默认、Theme 含 Custom）、SET_INT/SET_TEXT/ON_OFF、模板与注释、
+  保存/重载/live getter（pad 60 / key 80、Custom 颜色 101820/FF8C42/5CE1E6、非法颜色 live 回落默认）、`config_parse_color`（#/无#/大小写/非法/NULL）。
+- `make test-settings-panel`：真实 ImGui 帧循环依次设置/保存 Controller position Top right、size Large、opacity 90；Keyboard position Top left、
+  size Small、opacity 75；Compact On；History Off；Theme Custom → 三个自定义颜色行出现并可选；Mouse trail Off；Privacy Off；Reset input statistics
+  动作触发（stub 计数 1）；每步核对 config_editable/live；既有 Display/Touch/Game actions 回归全过。
+- `make preview-bindings`、`make test-actions` 通过（BVParams 新字段默认不变）。
+- 真机 Linux（town，942×1014 带黑边窗口，`MHGU_CONTROL`）：
+  1) Custom 主题 + Keyboard TopRight/Large/Compact + `101820/FF8C42/5CE1E6` + KeyboardOpacity 75 + MouseTrail On + `mousemove 900 300 3200`：
+     `run216-streamer-custom-trail.png` 显示深蓝底橙色标题/边框/芯片、青色高亮、半透明（75%）大号紧凑键盘、`APM 60 KEYS 5 COMBO 5`、
+     历史 `W Space A W D`、鼠标掌托内由中心向右下的渐亮轨迹点与方向点；`cfg.ini.streamer-stats` 写入 `keys=5 combo=5`。
+  2) 同一配置目录二次启动（新进程），按 `W`、`A`（2 次）并移动鼠标 `-700 400`：`run216-streamer-persist.png` 显示 `APM 24 KEYS 7 COMBO 5`
+     （KEYS 5→7、COMBO 保持 5），历史 `W A`，鼠标轨迹指向左下；stats 文件为 `keys=7 combo=5` → 跨运行持久化成立。
+  3) Controller BottomRight/Small/Blue + ControllerOpacity 55：`run216-streamer-controller-opacity.png` 显示右下小号蓝色手柄框、整体 55% 半透明
+     （标题/统计随之变淡）；与键盘 75% 独立。
+  4) 云存档面板隐私：`MHGU_CLOUD_CONFIG_DIR` 预置 `user=streamer@example.com` / `password=super-secret-app-pass`；F1 → 第一行 MHGU CLOUD（A 打开）→
+     鼠标点「连接设置」：
+     - `StreamerMode=Keyboard`（Privacy 默认 On）：`run216-cloud-privacy-on.png` 显示 `坚果云邮箱 ****`、`应用密码（可见） ****` 与隐私说明；
+     - `StreamerPrivacy=Off`：`run216-cloud-privacy-off.png` 显示真实邮箱 `streamer@example.com` 与真实应用密码 `super-secret-app-pass`。
+     状态栏该场景为「请在游戏标题界面覆盖存档」（无路径），状态中的路径打码走代码/单元测试路径，未在真机出现含路径状态。
+- `make ci`：见提交后最终验证段（1689 双后端 / docs 93/0 等）。
+
+== 未验证/限制 ==
+- 真机未覆盖：Theme Custom 的浅色背景推导（当前真机仅深色自定义；浅色分支代码检查）、MouseTrail Off 的真机对比（面板测试覆盖开关；轨迹旧→新渐亮在
+  两张截图中可见）、Reset input statistics 真机点击（面板测试 stub 验证动作接线；真机验证了 stats 文件与跨运行）、云面板状态栏含路径时的打码、
+  Hunter 主题截图、摇杆位置点真机、Auto 键盘↔手柄实机切换、FaceButtons=Label 真机、Android/Windows 实机、译文母语审校。
+- 云面板遮罩只对「连接设置」页与状态栏文本生效；列表中的远程存档名（`ui.names`）与选择/确认页显示的远程文件名不打码；游戏本体绘制的界面不遮罩。
+- KEYS/COMBO 持久化文件为明文 `keys=N/combo=N`，随配置目录存放；重置只清该计数，不删其他文件；APM/当前连击/历史条不持久化。
+- 鼠标轨迹为相对位移的近似可视化（24 帧、0.92 半径截断），不是屏幕坐标轨迹；合成 `mousemove` 与真实鼠标共用同一路径。

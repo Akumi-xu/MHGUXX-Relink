@@ -1270,16 +1270,27 @@ BVResult bv_draw(const char *id, float width, float height, const BVParams &p) {
             }
         }
     }
-    // the streamer input display's mouse movement gauge: an arrow and dot in the mouse's palm (zero: none)
-    if (p.scheme == BV_KEYBOARD && L.mouse_r > 0 && (p.mouse_dx != 0 || p.mouse_dy != 0)) {
+    // the streamer input display's mouse movement gauge: a trail, arrow and dot in the mouse's palm (all zero: none)
+    if (p.scheme == BV_KEYBOARD && L.mouse_r > 0 &&
+        (p.mouse_dx != 0 || p.mouse_dy != 0 || p.mouse_trail_n > 0)) {
         ImVec2 c = L.mouse_c + off;
         float r = L.mouse_r;
         float mdx = std::clamp(p.mouse_dx, -1.f, 1.f), mdy = std::clamp(p.mouse_dy, -1.f, 1.f);
         dl->AddCircle(c, r, with_alpha(C.line, .8f), 24, lw * 1.2f);
         dl->AddCircleFilled(c, r * .2f, with_alpha(C.text_dim, .65f), 12);
-        ImVec2 tip(c.x + mdx * r * .8f, c.y + mdy * r * .8f);
-        dl->AddLine(c, tip, with_alpha(C.live, .9f), lw * 1.8f);
-        dl->AddCircleFilled(tip, std::max(2.f, r * .28f), with_alpha(C.live, .96f), 14);
+        int tn = std::clamp(p.mouse_trail_n, 0, 24);
+        for (int i = 0; i < tn; i++) {  // oldest -> newest, fading in
+            ImVec2 tp(c.x + std::clamp(p.mouse_trail[i][0], -1.f, 1.f) * r * .82f,
+                      c.y + std::clamp(p.mouse_trail[i][1], -1.f, 1.f) * r * .82f);
+            float a = .16f + .58f * (tn > 1 ? (float)i / (float)(tn - 1) : 1.f);
+            dl->AddCircleFilled(tp, std::max(1.4f, r * (.12f + .1f * (tn > 1 ? (float)i / (float)(tn - 1) : 1.f))),
+                                with_alpha(C.live, a), 10);
+        }
+        if (mdx != 0 || mdy != 0) {
+            ImVec2 tip(c.x + mdx * r * .8f, c.y + mdy * r * .8f);
+            dl->AddLine(c, tip, with_alpha(C.live, .9f), lw * 1.8f);
+            dl->AddCircleFilled(tip, std::max(2.f, r * .28f), with_alpha(C.live, .96f), 14);
+        }
     }
     // the dots where the arrows leave the inputs
     for (const Chip &c : L.chips) {

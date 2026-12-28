@@ -102,8 +102,13 @@ typedef struct {
     int streamer_compact_keyboard;  // [Display] StreamerCompactKeyboard: leave the navigation keys and numpad out
     int streamer_history;     // [Display] StreamerHistory: recent inputs strip + APM/stats under the drawing
     int streamer_theme;       // [Display] StreamerTheme: STREAMER_THEME_*: the box's colours
-    int streamer_opacity;     // [Display] StreamerOpacity: 30..100 percent, the whole box's opacity
-    int streamer_privacy;     // [Display] StreamerPrivacy: mask friend/session codes and save paths in the menu
+    int streamer_pad_opacity;  // [Display] StreamerControllerOpacity: 30..100 percent for the controller box
+    int streamer_key_opacity;  // [Display] StreamerKeyboardOpacity: 30..100 percent for the keyboard box
+    int streamer_mouse_trail;  // [Display] StreamerMouseTrail: draw a short trail of the mouse movement in its palm
+    int streamer_privacy;     // [Display] StreamerPrivacy: mask friend/session codes and save/cloud paths in menus
+    char streamer_custom_bg[8];      // [Display] StreamerCustomBackground: #RRGGBB for StreamerTheme = Custom
+    char streamer_custom_accent[8];  // [Display] StreamerCustomAccent: #RRGGBB
+    char streamer_custom_live[8];    // [Display] StreamerCustomLive: #RRGGBB
     int background_input;     // the controller keeps working while the window is in the background (runtime/ui.c)
     int lock_on;              // [Controls] LockOn: the target icon/R3 keep the camera on a large monster (runtime/lock_on.c)
     int persistent_lock_on;   // [Controls] PersistentLockOn: keep the lock until cancelled, track while aiming too
@@ -255,7 +260,10 @@ enum { STREAMER_OFF, STREAMER_AUTO, STREAMER_CONTROLLER, STREAMER_KEYBOARD };  /
 enum { STREAMER_POS_BL, STREAMER_POS_BR, STREAMER_POS_TL, STREAMER_POS_TR };  // Streamer*Position
 enum { STREAMER_SIZE_SMALL, STREAMER_SIZE_MEDIUM, STREAMER_SIZE_LARGE };      // Streamer*Size
 enum { STREAMER_THEME_DARK, STREAMER_THEME_BLUE, STREAMER_THEME_GOLD, STREAMER_THEME_HUNTER,
-       STREAMER_THEME_LIGHT };                                               // [Display] StreamerTheme
+       STREAMER_THEME_LIGHT, STREAMER_THEME_CUSTOM };                        // [Display] StreamerTheme (Bright = LIGHT)
+#define STREAMER_CUSTOM_BG_DEFAULT 0x070B11u
+#define STREAMER_CUSTOM_ACCENT_DEFAULT 0x6FD8FFu
+#define STREAMER_CUSTOM_LIVE_DEFAULT 0x78F0AAu
 enum { UI_CENTER = 1, UI_21_9, UI_32_9, UI_EDGES };  // the middle 16:9, 21:9, 32:9, the picture's sides
 enum { FSR_NATIVE, FSR_QUALITY, FSR_BALANCED, FSR_PERFORMANCE, FSR_ULTRA_PERFORMANCE };  // output / render: 1, 1.5, 1.7, 2, 3
 enum { FG_OFF, FG_LIGHT, FG_FSR };
@@ -447,8 +455,15 @@ int config_live_streamer_key_size(void);      // [Display] StreamerKeyboardSize 
 int config_live_streamer_compact_keyboard(void);  // [Display] StreamerCompactKeyboard as saved/live, atomic
 int config_live_streamer_history(void);   // [Display] StreamerHistory as saved/live, atomic
 int config_live_streamer_theme(void);     // [Display] StreamerTheme as saved/live (STREAMER_THEME_*), atomic
-int config_live_streamer_opacity(void);   // [Display] StreamerOpacity as saved/live (30..100), atomic
+int config_live_streamer_pad_opacity(void);  // [Display] StreamerControllerOpacity (30..100), atomic
+int config_live_streamer_key_opacity(void);  // [Display] StreamerKeyboardOpacity (30..100), atomic
+int config_live_streamer_mouse_trail(void);  // [Display] StreamerMouseTrail as saved/live, atomic
 int config_live_streamer_privacy(void);   // [Display] StreamerPrivacy as saved/live, atomic
+uint32_t config_live_streamer_custom_bg(void);      // [Display] StreamerCustomBackground as 0xRRGGBB (default on invalid)
+uint32_t config_live_streamer_custom_accent(void);  // [Display] StreamerCustomAccent as 0xRRGGBB
+uint32_t config_live_streamer_custom_live(void);    // [Display] StreamerCustomLive as 0xRRGGBB
+// "#RRGGBB" or "RRGGBB" -> 0xRRGGBB; false when not six hex digits.
+bool config_parse_color(const char *text, uint32_t *rgb);
 // Privacy masking for the streamer mode: a friend/session code with every letter or digit as '*', keeping dashes and
 // spaces (ABCD-EFGH-JKMN-PQRS -> ****-****-****-****), and a folder path as "****" ("" for empty).
 void config_privacy_mask_code(const char *code, char *out, size_t size);

@@ -266,6 +266,13 @@ std::string privacy_path(const char *path) {
     config_privacy_mask_path(path, out, sizeof out);
     return out;
 }
+// A custom streamer colour: #RRGGBB or RRGGBB (the keyboard editor refuses anything else).
+bool color_ok(const char *typed, std::string &error) {
+    uint32_t rgb;
+    if (config_parse_color(typed, &rgb)) return true;
+    error = tr("Enter a colour as RRGGBB (for example 6FD8FF).");
+    return false;
+}
 // The menu's colours ([Application] Theme, applied as it is picked): Blue, the original look; Gold, a warm panel
 // where rows light up with a gold bar at their left instead of a frame, and tabs that are only their names,
 // underlined; and Hunter, after the game's own windows (the item pouch) - a maroon panel with a red and green rule at
@@ -604,8 +611,13 @@ bool equal(const Config &a, const Config &b) {
     SAME(streamer_compact_keyboard);
     SAME(streamer_history);
     SAME(streamer_theme);
-    SAME(streamer_opacity);
+    SAME(streamer_pad_opacity);
+    SAME(streamer_key_opacity);
+    SAME(streamer_mouse_trail);
     SAME(streamer_privacy);
+    if (strcmp(a.streamer_custom_bg, b.streamer_custom_bg) || strcmp(a.streamer_custom_accent, b.streamer_custom_accent) ||
+        strcmp(a.streamer_custom_live, b.streamer_custom_live))
+        return true;
     SAME(menu_chord);
     SAME(title_back_exit);
     SAME(show_battery);
@@ -2606,8 +2618,13 @@ void reset_section() {
         c.streamer_compact_keyboard = f.streamer_compact_keyboard;
         c.streamer_history = f.streamer_history;
         c.streamer_theme = f.streamer_theme;
-        c.streamer_opacity = f.streamer_opacity;
+        c.streamer_pad_opacity = f.streamer_pad_opacity;
+        c.streamer_key_opacity = f.streamer_key_opacity;
+        c.streamer_mouse_trail = f.streamer_mouse_trail;
         c.streamer_privacy = f.streamer_privacy;
+        SDL_strlcpy(c.streamer_custom_bg, f.streamer_custom_bg, sizeof c.streamer_custom_bg);
+        SDL_strlcpy(c.streamer_custom_accent, f.streamer_custom_accent, sizeof c.streamer_custom_accent);
+        SDL_strlcpy(c.streamer_custom_live, f.streamer_custom_live, sizeof c.streamer_custom_live);
 #if defined(MHGU_DUAL_SCREEN) && !defined(__ANDROID__) && !defined(MHGU_OHOS)  // (Android/OHOS: on its own tab)
         c.second_display = f.second_display;
         SDL_strlcpy(c.bottom_panels, f.bottom_panels, sizeof c.bottom_panels);
@@ -3295,7 +3312,7 @@ std::vector<Row> main_rows() {
         add_choice(r, "streamer.mode", "Streamer mode", c.streamer_mode,
                    {tr("Off"), tr("Auto"), tr("Controller"), tr("Keyboard")},
                    [](int v) { c.streamer_mode = v; }, ini("StreamerMode"));
-        r.back().help = tr("Shows the inputs held now in a box: the keyboard and mouse or the controller, following the device last used (or always the one picked). Use the rows below for the controller and keyboard corners and sizes, compact keyboard, input history and stats, theme, opacity and privacy mask. For streams and recordings. Hidden while a menu is open or the on-screen touch controls are shown. Takes effect when Save is pressed.");
+        r.back().help = tr("Shows the inputs held now in a box: the keyboard and mouse or the controller, following the device last used (or always the one picked). Use the rows below for the controller and keyboard corners, sizes and opacity, compact keyboard, input history and stats, theme and custom colours, mouse trail and privacy mask. For streams and recordings. Hidden while a menu is open or the on-screen touch controls are shown. Takes effect when Save is pressed.");
         add_choice(r, "streamer.pad.position", "Controller position", c.streamer_pad_position,
                    {tr("Bottom left"), tr("Bottom right"), tr("Top left"), tr("Top right")},
                    [](int v) { c.streamer_pad_position = v; }, ini("StreamerControllerPosition"));
@@ -3303,6 +3320,9 @@ std::vector<Row> main_rows() {
         add_choice(r, "streamer.pad.size", "Controller size", c.streamer_pad_size, {tr("Small"), tr("Medium"), tr("Large")},
                    [](int v) { c.streamer_pad_size = v; }, ini("StreamerControllerSize"));
         r.back().help = tr("How big the controller input box is: small, medium or large. Takes effect when Save is pressed.");
+        number(r, "streamer.pad.opacity", "Controller opacity (%)", &c.streamer_pad_opacity, 30, 100, 5,
+               ini("StreamerControllerOpacity"));
+        r.back().help = tr("How opaque the whole input box is: 30% (faint) to 100% (solid). Takes effect when Save is pressed.");
         add_choice(r, "streamer.key.position", "Keyboard position", c.streamer_key_position,
                    {tr("Bottom left"), tr("Bottom right"), tr("Top left"), tr("Top right")},
                    [](int v) { c.streamer_key_position = v; }, ini("StreamerKeyboardPosition"));
@@ -3310,18 +3330,34 @@ std::vector<Row> main_rows() {
         add_choice(r, "streamer.key.size", "Keyboard size", c.streamer_key_size, {tr("Small"), tr("Medium"), tr("Large")},
                    [](int v) { c.streamer_key_size = v; }, ini("StreamerKeyboardSize"));
         r.back().help = tr("How big the keyboard input box is: small, medium or large. Takes effect when Save is pressed.");
+        number(r, "streamer.key.opacity", "Keyboard opacity (%)", &c.streamer_key_opacity, 30, 100, 5,
+               ini("StreamerKeyboardOpacity"));
+        r.back().help = tr("How opaque the whole input box is: 30% (faint) to 100% (solid). Takes effect when Save is pressed.");
         add_bool(r, "streamer.compact", "Compact keyboard", &c.streamer_compact_keyboard, ini("StreamerCompactKeyboard"));
         r.back().help = tr("On: the keyboard drawing leaves out the navigation keys and numpad, so the keys are bigger. Off: the full keyboard. Takes effect when Save is pressed.");
         add_bool(r, "streamer.history", "Input history & stats", &c.streamer_history, ini("StreamerHistory"));
-        r.back().help = tr("On: a strip of the inputs pressed most recently (last 8), an APM counter (inputs a minute over the last 5 seconds), the total number of inputs pressed (KEYS) and the best press streak (COMBO) are shown with the drawing. Off: only the inputs held now. Takes effect when Save is pressed.");
+        r.back().help = tr("On: a strip of the inputs pressed most recently (last 8), an APM counter (inputs a minute over the last 5 seconds), the total number of inputs pressed (KEYS, kept across runs) and the best press streak (COMBO, kept across runs) are shown with the drawing. Off: only the inputs held now. Takes effect when Save is pressed.");
         add_choice(r, "streamer.theme", "Streamer theme", c.streamer_theme,
-                   {tr("Dark"), tr("Blue"), tr("Gold"), tr("Hunter"), tr("Bright")},
+                   {tr("Dark"), tr("Blue"), tr("Gold"), tr("Hunter"), tr("Bright"), tr("Custom")},
                    [](int v) { c.streamer_theme = v; }, ini("StreamerTheme"));
-        r.back().help = tr("The colours of the input box: Dark, Blue, Gold, Hunter (the game's own window) or Bright (dark text on a pale box). Takes effect when Save is pressed.");
-        number(r, "streamer.opacity", "Streamer opacity (%)", &c.streamer_opacity, 30, 100, 5, ini("StreamerOpacity"));
-        r.back().help = tr("How opaque the whole input box is: 30% (faint) to 100% (solid). Takes effect when Save is pressed.");
+        r.back().help = tr("The colours of the input box: Dark, Blue, Gold, Hunter (the game's own window), Bright (dark text on a pale box) or Custom (the three colours below). Takes effect when Save is pressed.");
+        if (c.streamer_theme == STREAMER_THEME_CUSTOM) {
+            text(r, "streamer.color.bg", "Custom background", c.streamer_custom_bg, sizeof c.streamer_custom_bg,
+                 c.streamer_custom_bg, ini("StreamerCustomBackground"), Editor::Keys, color_ok);
+            r.back().help = tr("Background colour of the input box when Streamer theme is Custom: RRGGBB (for example 070B11). Takes effect when Save is pressed.");
+            text(r, "streamer.color.accent", "Custom accent", c.streamer_custom_accent, sizeof c.streamer_custom_accent,
+                 c.streamer_custom_accent, ini("StreamerCustomAccent"), Editor::Keys, color_ok);
+            r.back().help = tr("Border, title and chip colour when Streamer theme is Custom: RRGGBB (for example 6FD8FF). Takes effect when Save is pressed.");
+            text(r, "streamer.color.live", "Custom live colour", c.streamer_custom_live, sizeof c.streamer_custom_live,
+                 c.streamer_custom_live, ini("StreamerCustomLive"), Editor::Keys, color_ok);
+            r.back().help = tr("Colour of held inputs and the mouse and stick dots when Streamer theme is Custom: RRGGBB (for example 78F0AA). Takes effect when Save is pressed.");
+        }
+        add_bool(r, "streamer.mouse.trail", "Mouse trail", &c.streamer_mouse_trail, ini("StreamerMouseTrail"));
+        r.back().help = tr("On: a short trail of the recent mouse movement is drawn in the mouse's palm, behind the movement dot. Off: only the direction dot. Takes effect when Save is pressed.");
         add_bool(r, "streamer.privacy", "Privacy mask", &c.streamer_privacy, ini("StreamerPrivacy"));
-        r.back().help = tr("On: while Streamer mode is on, friend codes, session codes and save/game folder paths are masked in this menu (stars instead of the value). Off: shown as usual. The game's own screens and the cloud panel are not masked. Applies at once; saved with Save.");
+        r.back().help = tr("On: while Streamer mode is on, friend codes, session codes and save/game folder paths are masked in this menu (stars instead of the value), and the cloud panel hides its account, password and paths. Off: shown as usual. The game's own screens are not masked. Applies at once; saved with Save.");
+        action(r, "streamer.resetstats", tr("Reset input statistics"), []() { streamer_stats_reset(); });
+        r.back().help = tr("Sets KEYS and COMBO back to 0 and clears the saved count (streamer-stats file beside the settings file). Takes effect at once.");
 #if defined(MHGU_DUAL_SCREEN) && !defined(__ANDROID__) && !defined(MHGU_OHOS)  // (Android/OHOS: on its own tab)
         dual_screen_rows(r);
 #endif
