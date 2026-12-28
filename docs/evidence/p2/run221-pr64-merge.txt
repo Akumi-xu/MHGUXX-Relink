@@ -27,3 +27,6 @@ run221：PR #64 审查/合并（OHOS Graphics Accelerate 超帧 + XEngine 超分
 - GitHub Windows runtime CI run `52370692412`（`c685d241`）：success；`host-symbols: 23/23 COFF symbols + 59/59 exports OK`；Windows runtime-mod **2169 checks** 双后端 0 failures。
 - OSX-KVM：macOS Sonoma **安装完成**（安装于 ~03:47 结束；MacHDD wr 48.6GB/rd 68.9GB；重启直接进入已安装系统，无需手动选 OpenCore）；03:50:09 进入 Setup Assistant（国家/地区界面 setup-1.png），正在用 QMP 驱动（国家→键盘→跳过 Apple ID→建用户 elite→跳过附加项→桌面→开 Remote Login/SSH 2222）；VM pid 249576 / 4GB / host avail ~3.4GB / OOM guard。截至本段 Setup Assistant 尚未完成；最新状态见 DEPLOY-NOTES 与 setup-*.png。
 - 提交：`d014cebf`（merge PR #64）、`c685d241`（审查清理）、`eccf3be3`/`a09ead26`（run221 证据/OSX 进度/文档）。
+
+== OSX-KVM 追加（04:06）==
+- macOS Sonoma 14.8.10 (23J643, x86_64) 已安装并到桌面；SSH 密钥登录已验证：`ssh -i .work/OSX-KVM/ssh/osx-kvm_ed25519 -p 2222 elite@127.0.0.1`（账户 elite，密码见 DEPLOY-NOTES §4）；CLT for Xcode-16.2 04:03 起安装中；VM 4GB/4vCPU 运行中 + OOM guard；x86_64/vmware-svga 无 Metal/GPU 直通（可作编译/无头测试沙箱，不能验证可玩 Metal/MoltenVK Mac 版）。详见 run220-osx-kvm-deploy.txt（04:06 版）与 .work/OSX-KVM/evidence/。

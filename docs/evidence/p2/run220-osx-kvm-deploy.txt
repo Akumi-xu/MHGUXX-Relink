@@ -4,8 +4,7 @@ Deployed from https://github.com/kholia/OSX-KVM (already cloned in this director
 commit `4c378a4` "Support for macOS Tahoe"). Only this `.work/OSX-KVM` directory,
 `/tmp` and `evidence/` were modified. Other `.work` dirs and the main repo were not touched.
 
-Last updated: 2026-12-29 03:40 (Asia/Shanghai). **Install is still running** — see
-"Current state" below for the latest verified stage.
+Last updated: 2026-12-29 04:06 (Asia/Shanghai). **DEPLOYED — macOS Sonoma 14.8.10 installed, Finder desktop reached, SSH login verified (password + key).** See §4 for final state/credentials and §5 for usage/resume.
 
 ---
 
@@ -232,6 +231,95 @@ image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
 
 ## 4. Current state (as of 03:16, 2026-12-29)
 
+### FINAL STATE (04:06, 2026-12-29) — deployment COMPLETE
+
+- **Installed macOS**: **macOS Sonoma 14.8.10 (build 23J643)**, Darwin 23.6.0 x86_64
+  (`sw_vers`/`uname -a` via SSH). Installed system is newer than the 14.6.1 recovery
+  environment; installer downloaded/installed 14.8.10. Hostname `elites-iMac.local`.
+- **Guest hardware**: 4 GiB RAM (`hw.memsize=4294967296`), 4 vCPUs reported as
+  `Intel Core Processor (Skylake)` (QEMU `Skylake-Client,-hle,-rtm`), 128 GiB disk
+  (APFS: `/` 9.6 GiB used, Data volume 3.7 GiB used, 111 GiB free on Data), en0
+  10.0.2.15/24 MAC 52:54:00:c9:18:27 (virtio-net user NAT), vmware-svga 1280x800.
+- **Local account (created in Setup Assistant)**: username **`elite`**, password
+  **`elite123`**, full name `elite`. Admin user (groups: admin, staff,
+  com.apple.access_ssh, _developer, ...). Home `/Users/elite`. Sudo works with password.
+- **Setup Assistant**: completed 03:50–03:58 (US, English (US), Accessibility "Not Now",
+  Data & Privacy Continue, Migration Assistant "Not Now", Apple ID "Set Up Later" ->
+  Skip, Terms Agree, account `elite`, Location Services off ("Don't Use"), time zone
+  default Pacific/Cupertino, Share Mac Analytics unchecked, Screen Time "Set Up Later",
+  appearance Light, Keyboard Setup Assistant quit) -> **Finder desktop** at 03:58
+  (evidence `setup-21.png`, `desktop-sonoma.png`, `desktop-first.png`).
+- **SSH / Remote Login (VERIFIED)**:
+  - `systemsetup -getremotelogin` -> `Remote Login: On`; `com.openssh.sshd` enabled &
+    loaded (`sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist`; note
+    `systemsetup -setremotelogin on` in Terminal fails with "requires Full Disk Access
+    privileges" (TCC), so sshd was enabled via launchctl; persisted in launchd
+    disabled overrides).
+  - Password login verified from host: `sshpass -p elite123 ssh -p 2222 elite@127.0.0.1`
+    -> `PASSWORD_LOGIN_OK`, `whoami=elite`, `hostname=elites-iMac.local`, 14.8.10.
+  - Key login verified (passwordless): host key `ssh/osx-kvm_ed25519` (pubkey installed
+    in `/Users/elite/.ssh/authorized_keys`, 0600). Test:
+    `ssh -i ssh/osx-kvm_ed25519 -p 2222 -o IdentitiesOnly=yes elite@127.0.0.1 'sw_vers'`
+    -> `KEY_LOGIN_OK`. Use `-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null`
+    or accept the host key once (host key changed from earlier? it is the guest's).
+  - Host forward: `-netdev user,hostfwd=tcp:127.0.0.1:2222-:22` in `run-headless.sh`.
+  - Quick commands:
+    ```bash
+    cd .work/OSX-KVM
+    ssh -i ssh/osx-kvm_ed25519 -p 2222 elite@127.0.0.1              # key (no password)
+    sshpass -p elite123 ssh -p 2222 elite@127.0.0.1                 # password
+    scp -i ssh/osx-kvm_ed25519 -P 2222 file elite@127.0.0.1:~/      # copy files
+    ```
+- **Build tooling**: NOT installed yet at 04:05 (`xcode-select -p` fails;
+  git/clang/make/python3 are stubs). Attempted **Command Line Tools for Xcode-16.2**
+  (~734 MB) via SSH at 04:03:
+  `echo elite123 | sudo -S softwareupdate -i "Command Line Tools for Xcode-16.2" --verbose`
+  -> output in `clt-install.log`: "Downloading ... Downloaded ... Done. **Error
+  installing updates.**" (download succeeded, install step failed; `softwareupdate
+  --history` empty, `/Library/Developer/CommandLineTools` absent, `/Library/Updates`
+  only has metadata). Root cause not diagnosed (likely softwareupdate-from-SSH/
+  authorization/GUI-session limitation; install.log tail was only daemon noise).
+  Next steps to finish CLT (any one):
+  1. In the **GUI Terminal** (QMP: `./qmp.py key "meta+spc"; ./qmp.py type "terminal";
+     ./qmp.py key ret`), run `sudo softwareupdate -i "Command Line Tools for
+     Xcode-16.2" --verbose` (enter password `elite123`) and watch it; or
+  2. Run `xcode-select --install` in the GUI Terminal (or via SSH: it pops the
+     "Install Command Line Developer Tools" dialog on the desktop; click `Install` at
+     `(819, 325)` with `./qmp.py click 819 325`) and wait for download+install; or
+  3. Download the CLT dmg from Apple (`https://developer.apple.com/download/all/`
+     needs Apple ID) and install; or install full Xcode (App Store/Apple ID, ~10+ GB).
+  Verify: `ssh -i ssh/osx-kvm_ed25519 -p 2222 elite@127.0.0.1 'xcode-select -p; clang --version; make --version; git --version'`
+  -> `/Library/Developer/CommandLineTools` and working clang/make/git. Python 3
+  (system stub may prompt CLT; with CLT installed `python3` works) — alternatively
+  install Homebrew (needs CLT first) or python.org pkg.
+- **VM status at 04:03:51**: RUNNING pid **249576**, 4 GiB guest, 4 vCPU, QEMU RSS
+  ~4.27 GB, CPU ~175%, qcow2 `mac_hdd_ng.img` 30,188 MiB (~29.5 GiB; data volume 3.7
+  GiB used), host available RAM **~3.43 GB**. VNC 127.0.0.1:5901 / QMP `qmp.sock`.
+  `monitor-install.sh` still running with OOM guard (<1500 MB -> graceful stop).
+- **Known small caveats**: Keyboard Setup Assistant popped at first desktop login
+  ("QEMU device cannot be identified") — quit it; keyboard works fine via QEMU
+  usb-kbd. Clock/timezone inside guest is Pacific (PST, Dec 28 11:5x) while host is
+  Asia/Shanghai — cosmetic; enable NTP/choose timezone later if needed. No GPU
+  acceleration / audio / USB passthrough.
+- **Key final evidence** (`evidence/`): `setup-assistant-first-frame.png` (03:50:09),
+  `setup-1.png` (country), `setup-7.png` (Apple ID skip confirm), `setup-10.png`
+  (account form), `acct-filled.png` (elite / 8-dot password), `setup-13-035610.png`
+  (Location Services), `setup-19.png` (Choose Your Look), `setup-21.png` &
+  `desktop-sonoma.png` (Finder desktop; screenshot `setup-21.png` also shows Desktop
+  with dock; `desktop-first.png` clean desktop), `spotlight-terminal.png`,
+  `terminal-open.png` (`elite@elites-iMac ~ %`), `ssh-enable-2.png` (TCC error from
+  systemsetup), `ssh-launchctl.png` (launchctl load), `desktop-terminal-version-sshd.png`
+  (Terminal showing macOS 14.8.10 / 23J643, en0 10.0.2.15, 3 sshd processes).
+- **How install was reached (timeline)**: recovery GUI 02:47 → Disk Utility erase
+  02:50 → Install app 02:53 → install start 02:54 (OOM 03:00:39) → restart 4 GiB
+  03:03:36 → re-run installer 03:06:30 → payload download/prep until ~03:31 (~9 MB/s
+  then ~280 MB/s expand) → Apple-logo install progress 03:35:49 ("About 29 minutes
+  remaining...", ETA dropped 1 min/min) → reboot ~03:47:23 → boot installed macOS →
+  Setup Assistant 03:50:09 → desktop 03:58 → SSH enabled + verified 04:00–04:02.
+
+### Earlier stage snapshots (kept for history)
+
+
 - **Download**: DONE + verified (chunklist: all 76 chunks SHA-256 match). `BaseSystem.dmg`
   789,568,598 B; `BaseSystem.img` 3.0 GiB raw. Product `696-08090`, macOS **14.6.1 (23G93)**.
 - **Disk**: `mac_hdd_ng.img` 128 GiB qcow2; erased in Disk Utility as APFS/GUID
@@ -301,6 +389,25 @@ image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
   `screen3.png` (+ `.ppm`).
 
 ## 5. How to continue / restart (exact steps)
+
+**The VM is up at the desktop and SSH works.** Typical use:
+
+```bash
+cd /home/elite/Documents/deepseek-harness/default-workspace/.work/OSX-KVM
+./run-headless.sh status                       # pid + QMP state
+ssh -i ssh/osx-kvm_ed25519 -p 2222 elite@127.0.0.1   # passwordless shell (user elite)
+# or: sshpass -p elite123 ssh -p 2222 elite@127.0.0.1
+# desktop screenshots: ./run-headless.sh shot check-$(date +%H%M%S)
+# VNC (optional): vncviewer 127.0.0.1:5901 (no password, localhost only)
+```
+
+The steps below (A–F) are for recovery/restart if the VM is ever stopped or if the
+install has to be redone. Note: the installed system now lives on `mac_hdd_ng.img`;
+booting from it normally does NOT need the picker (it booted straight into Setup
+Assistant after install). If the picker does appear after a cold start, choose the
+`Macintosh HD` entry (`./qmp.py key right`/`left`, then `ret`) — not `macOS Base System`
+(which is the recovery environment) unless you need recovery.
+
 
 ```bash
 cd /home/elite/Documents/deepseek-harness/default-workspace/.work/OSX-KVM
@@ -411,6 +518,9 @@ user session scope) is torn down, QEMU may be terminated with it; disk state per
 |---|---|
 | `run-headless.sh` | launcher: start/stop/status/shot/reset/hmp, VNC + QMP + log |
 | `qmp.py` | stdlib QMP client: PNG screendump, key/type, absolute click/move, hmp, reset/quit |
+| `ssh/osx-kvm_ed25519` (+`.pub`) | host SSH key installed in guest `~/.ssh/authorized_keys` for passwordless `ssh -i ... -p 2222 elite@127.0.0.1` |
+| `clt-install.log` | output of background `softwareupdate -i "Command Line Tools for Xcode-16.2"` (download OK, install step failed — see §4 Build tooling) |
+| `evidence/setup-*.png`, `desktop-*.png`, `acct-filled.png`, `ssh-*.png`, `terminal-open.png` | Setup Assistant + desktop + SSH evidence screenshots |
 | `OpenCore/OpenCore-debug.qcow2` | copy of OpenCore.qcow2 with verbose boot-args (diagnostics) |
 | `evidence/` | install/boot screenshots (PNG), `evidence/install-monitor/` periodic frames |
 | `monitor-install.sh` | OOM-guarded watcher: logs disk/avail/RSS/CPU, captures frame every 60 s, graceful stop if avail < 1500 MB |

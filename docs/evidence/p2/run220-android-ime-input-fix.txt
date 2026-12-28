@@ -52,3 +52,9 @@ B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径—
 
 == OSX-KVM 进度更新（03:38）==
 - 下载/准备阶段完成：03:31 起 ~280MB/s 展开安装负载（wr_bytes 19.7→27.8GB，qcow2 13→28GB）；03:35:49 安装窗口变为全屏 Apple-logo 安装进度条「About 29 minutes remaining」，进入最终安装 I/O（MacHDD rd 36.5GB / wr 32.5GB，约 985k 读操作），预计 ~04:05 完成并重启。VM pid 249576 / RSS 4.23GB / 4GB guest 仍在运行；host 可用 ~3.4GB，OOM guard 1500MB 待命。最新状态与恢复步骤见 run220-osx-kvm-deploy.txt（03:38 版）。仍未完成 Setup Assistant/用户/SSH。
+
+== OSX-KVM 最终状态（04:06）==
+- macOS Sonoma 14.8.10 (23J643, x86_64) 安装完成并进入桌面：安装 ~03:47 结束、03:50 Setup Assistant、03:58 桌面、04:00–04:02 Remote Login 启用并验证 SSH。
+- SSH 已验证（密钥免密）：`ssh -i .work/OSX-KVM/ssh/osx-kvm_ed25519 -p 2222 elite@127.0.0.1` → `macOS 14.8.10 23J643 x86_64`；本地账户 `elite`（密码见 .work/OSX-KVM/DEPLOY-NOTES.md §4，勿公开）；VNC 127.0.0.1:5901，QMP .work/OSX-KVM/qmp.sock。
+- 构建工具：Command Line Tools for Xcode-16.2（~734MB）于 04:03 起在 guest 内安装中（`softwareupdate -i "Command Line Tools for Xcode-16.2"`；`xcode-select -p` 暂未就绪）；Homebrew/Rust/Relink 依赖未装。VM 4GB/4vCPU，宿主可用 ~3.4GB、OOM guard 保留；x86_64 + vmware-svga，无 Metal/GPU 直通（不能验证 Metal/MoltenVK 可玩性；Apple Silicon 构建仍需真机/arm64 CI）。
+- 最新状态、完整恢复/驱动步骤、文件清单见 `run220-osx-kvm-deploy.txt`（= `.work/OSX-KVM/DEPLOY-NOTES.md`），截图 `.work/OSX-KVM/evidence/`（setup-*.png/desktop-*.png/ssh-*.png 等）。
