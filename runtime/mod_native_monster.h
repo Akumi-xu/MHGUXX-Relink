@@ -35,7 +35,6 @@ enum {
     RM_ACTION_FLIGHT = 24, // slot 0; velocity in world units per scene frame
     RM_ACTION_PROBE = 25,  // slot 0; read the result at the next tick
     RM_ACTION_TARGET = 26, // slot 0; persistent until cleared or target leaves
-    // PR #49 (run203): 10..13 were taken by the merged #48 controller; these four are 27..30 (LIMIT=32).
     RM_ACTION_POSE_PAIR = 27, // slot 0, add a synchronized secondary pose on movement entry
     RM_ACTION_AIR_STEP = 28, // slot 0, renew each tick of a terrain-aware jump
     RM_ACTION_REACTION_GUARD = 29, // slot 0, one tick of part reaction protection

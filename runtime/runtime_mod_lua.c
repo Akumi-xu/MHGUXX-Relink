@@ -1776,6 +1776,26 @@ static int l_monster_spatial_v1(lua_State *L) {
     return 1;
 }
 
+static int l_monster_combat_v1(lua_State *L) {
+    RmMonsterCombatV1 state = {.size = sizeof state, .version = 1};
+    const RmMonsterCombatV1 *v = &state;
+    if (rm_script_monster_combat(lua_mod(L), &state)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 11);
+    FIELD(v, size); FIELD(v, version); FIELD(v, instance); FIELD(v, flags);
+    FIELD(v, hits); FIELD(v, last_part); FIELD(v, reaction);
+    FIELD(v, part); FIELD(v, secondary); FIELD(v, bearing);
+    lua_createtable(L, 8, 0);
+    for (int i = 0; i < 8; ++i) {
+        lua_pushinteger(L, v->accepted[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "accepted");
+    return 1;
+}
+
 static int l_magnet_spike_v1(lua_State *L) {
     RmMagnetSpikeV1 s = {.size = sizeof s, .version = 1};
     if (rm_host_magnet_spike(lua_mod(L), &s)) { lua_pushnil(L); return 1; }
@@ -1834,26 +1854,6 @@ static int l_monster_world_v1(lua_State *L) {
         PUSH_VECTOR(e->position); lua_setfield(L, -2, "position"); lua_rawseti(L, -2, i+1);
     }
     lua_setfield(L, -2, "events");
-    return 1;
-}
-
-static int l_monster_combat_v1(lua_State *L) {
-    RmMonsterCombatV1 state = {.size = sizeof state, .version = 1};
-    const RmMonsterCombatV1 *v = &state;
-    if (rm_script_monster_combat(lua_mod(L), &state)) {
-        lua_pushnil(L);
-        return 1;
-    }
-    lua_createtable(L, 0, 11);
-    FIELD(v, size); FIELD(v, version); FIELD(v, instance); FIELD(v, flags);
-    FIELD(v, hits); FIELD(v, last_part); FIELD(v, reaction);
-    FIELD(v, part); FIELD(v, secondary); FIELD(v, bearing);
-    lua_createtable(L, 8, 0);
-    for (int i = 0; i < 8; ++i) {
-        lua_pushinteger(L, v->accepted[i]);
-        lua_rawseti(L, -2, i + 1);
-    }
-    lua_setfield(L, -2, "accepted");
     return 1;
 }
 

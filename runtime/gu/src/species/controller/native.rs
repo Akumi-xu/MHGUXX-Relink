@@ -329,11 +329,11 @@ impl Controller {
         } else {
             crate::host::monster(s.owner, &mut exchange)
         };
-        if s.actions.as_ref().and_then(|a| a.flight()).is_some()
+        let flight = s.actions.as_ref().and_then(|a| a.flight()).is_some()
             || self
                 .node(f.movement as u16)
-                .is_some_and(|m| m.flight.is_some())
-        {
+                .is_some_and(|m| m.flight.is_some());
+        if flight {
             exchange.control.flags &= !CONTROL_TRAVEL;
         }
         let c = &exchange.control;
@@ -380,12 +380,14 @@ impl Controller {
             s.frame.max_hp = c.spawn_hp;
         }
         exchange.apply(ctx, self.detachable_tail);
-        s.jump.update(
-            ctx,
-            f,
-            s.actions.as_deref(),
-            self.air_slain.as_ref().and_then(super::AirSlainSpec::full),
-        );
+        // A full flight replaces travel. A jump adds only vertical movement
+        // to an ordinary trajectory. Never run both on the same actor.
+        if flight || s.flying || s.actions.as_ref().is_some_and(|a| a.following) {
+            s.jump.reset(ctx);
+        } else {
+            s.jump
+                .update(ctx, f, s.actions.as_deref(), self.jump_slain.as_ref());
+        }
         if !dead && let Some(active) = s.actions.as_ref().filter(|a| a.updated) {
             active.apply_adjustments(ctx, s.trap_entry);
         }

@@ -716,7 +716,7 @@
 ## PR #47/#48/#49 合入（run203，2026-12-28；0.29 发布后）
 
 - #47 WASM 前景 HUD；#48 怪物控制器 10–26/磁斩锤/world/Frontier 工具（导出 52→56）；#49 Akumi-xu 战斗回执 + 姿态/命中链扩展（导出 →**57**）。
-- #49 与 #48 冲突 13 文件；语义合并：动作 **27–30**（原 10–13 重映射）、`air_slain` 双形态、`on_slain` 多段、`combat`/`elemental_damage`/`pose_pair`/`air_step`/`reaction_guard`/`grip_joint`/`strike`/`carry`/`impact_from`/`pose_track`/`grip_slam.gravity` 与 #48 flight/world/impact/target 共存；`RmMonsterActions`/`Packet` 内部布局 world@3460/4648、combat@4816/6004（总 4888/6076），`gu_monster` 兼容 actions-only/world-only/full。
+- #49 与 #48 冲突 13 文件；语义合并（作者随后推送 rebase 合并提交 `8c18cf3c`，master 再按作者最终语义合入）：动作 **27–30**（原 10–13 重映射）、`jump_slain` 新键与 #48 数字 `air_slain` 并存、`on_slain` 多段、`AIR_STEP`/`FLIGHT`/`FOLLOW` 每帧互斥、`combat` 合计复用世界事件伤害入口、`elemental_damage`/`pose_pair`/`air_step`/`reaction_guard`/`grip_joint`/`strike`/`carry`/`impact_from`/`pose_track`/`grip_slam.gravity` 与 #48 flight/world/impact/target 共存；`RmMonsterActions`/`Packet` 内部布局 world@3460/4648、combat@4816/6004（总 4888/6076），`gu_monster` 兼容 actions-only/world-only/full。
 - 测试：`make ci` **1559 checks** 双后端（+85）；`make leak-runtime-mod` **1559/0** 正常 / **1299/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 通过（379/379/384/0 hooks，+3）；`test_rmod_check.py` **23**；`test_mhgu_ports.py` **25**（1 skipped）；settings-locale 6；test-settings-panel；native-abi v17；docs 91/0；导出 57。
 - 未完成：合并后实机狩猎（PR 作者 Windows x64 单机 Lunagaron 验证；本机 Linux 只做构建/无头/嵌入 GU 测试）；`air_slain` 双形态/combat/element/pose/air/grip 实机复验；Android/联机；`test-gu-replay` 缺 `verify_equipment_registry` 跑不了（既有，CI 不含）；下一次预览版（含 #47/#48/#49）尚未构建。
 - 证据：`evidence/p2/run203-pr49-merge.txt`。

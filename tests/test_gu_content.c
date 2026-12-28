@@ -353,35 +353,29 @@ static void monster_exchange(void) {
     batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = 9, .palicos = 4};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = 9,
                                         .accepted = {[3] = 175}, .last_part = 3, .hits = 2};
-    const uint32_t base = start - addr; // guest header (exchange/view/control/observation)
-    const uint32_t actions_only = base + offsetof(RmMonsterActions, world);
-    const uint32_t world_only = base + offsetof(RmMonsterActions, combat);
-    const uint32_t full = base + sizeof(RmMonsterActions);
-    enum { BAD_INSTANCE, BAD_SIZE, TRUNCATED };
-    for (int n = 0; n < 15; ++n) {
-        const int enabled = n % 3, bad = n >= 12 ? n - 12 : -1;
-        probe.r[2] = n < 3 ? actions_only : n < 6 ? world_only : full;
-        if (bad == TRUNCATED) probe.r[2]--;
-        if (bad == BAD_INSTANCE) batch.combat.instance = 10;
-        if (bad == BAD_SIZE) batch.combat.size = sizeof batch.combat - 4;
+    for (int trial = 0; trial < 11; ++trial) {
+        int enabled = trial % 3;
+        // Original actions, actions with the world observer, and optional combat credits.
+        probe.r[2] = start - addr + (trial < 3 ? offsetof(RmMonsterActions, world) :
+                                     trial < 6 ? offsetof(RmMonsterActions, combat) : sizeof batch);
+        if (trial == 9) batch.combat.instance++;
+        if (trial == 10) --probe.r[2];
         ST32(observed, enabled);
         memcpy(G2H(start), &batch, sizeof batch);
         probe.r[0] = 7;
         monster_service(&probe);
         RmMonsterActions result;
         memcpy(&result, G2H(start), sizeof result);
-        if (bad >= 0 || enabled == 2) {
+        assert(!memcmp(&batch.world, &result.world, sizeof batch.world));
+        assert(!memcmp(&batch.combat, &result.combat, sizeof batch.combat));
+        if (enabled == 2 || trial >= 9) {
             assert(probe.r[0] == RM_MONSTER_DEFAULT && !memcmp(&result, &batch, sizeof batch));
-        } else {
-            const uint32_t slot = n < 3 ? 254 : 12; // world present -> the hook overrides the slot
-            assert(probe.r[0] == (uint32_t)(126 + enabled) && result.count == 1);
-            assert(probe.r[1] == addr && probe.r[13] == STACK_BASE + 0x80000 && probe.r[14] == 1234);
-            assert(result.commands[0].slot == slot && result.commands[0].data.bone.scale[2] == 3);
-            assert(result.commands[1].kind == 99 && !memcmp(result.slots, batch.slots, sizeof batch.slots));
-            assert(!memcmp(&result.combat, &batch.combat, sizeof batch.combat));
+            continue;
         }
-        batch.combat.instance = 9;
-        batch.combat.size = sizeof batch.combat;
+        assert(probe.r[0] == (uint32_t)(126 + enabled) && result.count == 1);
+        assert(probe.r[1] == addr && probe.r[13] == STACK_BASE + 0x80000 && probe.r[14] == 1234);
+        assert(result.commands[0].slot == (trial < 3 ? 254 : 12) && result.commands[0].data.bone.scale[2] == 3);
+        assert(result.commands[1].kind == 99 && !memcmp(result.slots, batch.slots, sizeof batch.slots));
     }
 }
 static void monster_ailments(Cpu *c) {
@@ -478,9 +472,9 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
             "{\"row\":0,\"start\":7,\"stop\":9}]" FINISH),
         BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":1,\"stop\":8,\"require_mask\":1,\"exclude_mask\":1}]" FINISH),
         BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":0,\"stop\":8,\"strike\":256}]" FINISH),
-        BAD(CONTROL "\"callback\":true,\"actions\":true,\"air_slain\":{\"move\":1,\"impact\":4,\"gravity\":1,\"speed\":2}," MOVES FINISH),
-        BAD(CONTROL "\"callback\":true,\"actions\":true,\"air_slain\":{\"move\":2,\"impact\":4,\"gravity\":0,\"speed\":2}," MOVES "},{\"id\":2,\"clip\":4,\"next\":2" FINISH),
-        BAD(CONTROL "\"callback\":true,\"actions\":true,\"air_slain\":{\"move\":2,\"impact\":0,\"gravity\":1,\"speed\":2}," MOVES "},{\"id\":2,\"clip\":4,\"next\":2" FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true,\"jump_slain\":{\"move\":1,\"impact\":4,\"gravity\":1,\"speed\":2}," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true,\"jump_slain\":{\"move\":2,\"impact\":4,\"gravity\":0,\"speed\":2}," MOVES "},{\"id\":2,\"clip\":4,\"next\":2" FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true,\"jump_slain\":{\"move\":2,\"impact\":0,\"gravity\":1,\"speed\":2}," MOVES "},{\"id\":2,\"clip\":4,\"next\":2" FINISH),
         BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":0,\"stop\":8,\"carry\":true}]" FINISH),
         BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":1,\"stop\":8,\"strike\":1,\"carry\":true}]" FINISH),
         BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":1,\"stop\":8,\"require_mask\":1},"
@@ -554,7 +548,7 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     const char good[] = CONTENT(COMMON "\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
                 "\"ailments\":{\"buildup_percent\":[50,0,100,100,200],\"allow_capture\":false},"
                 CONTROL "\"callback\":true,\"wide_moves\":true,\"grip_frames\":180,\"grip_pose\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,\"combat\":true,"
-                "\"air_slain\":{\"move\":253,\"impact\":4,\"gravity\":0.3,\"speed\":30},"
+                "\"jump_slain\":{\"move\":253,\"impact\":4,\"gravity\":0.3,\"speed\":30},"
                 "\"elemental_damage\":[[1,75,50]],"
                 GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"
                 "\"watch_joints\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"

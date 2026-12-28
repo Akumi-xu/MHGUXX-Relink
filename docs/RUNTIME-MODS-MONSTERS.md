@@ -159,9 +159,9 @@ All options below are opt-in. Per-frame commands require `callback` and `actions
 | WASM | `rm_monster_combat_v1(&report)` |
 | Native | `rm_native_monster_combat_v1(api, view, &report)` via `RmNativeMonsterCombatV1` |
 
-启用 `"combat":true` 后，在当前活体 V2 回调内读取。C 端以 `RmMonsterCombatV1 report = {.size = sizeof report, .version = 1};` 初始化，返回 0 表示成功，-1 表示不可用。`accepted[8]` 统计上次回调以来各部位获受理的正伤害，`hits` 为次数，`last_part` 无记录时为 255。入队和扣血时机可能不同。`RM_COMBAT_REACTION` 表示有非零反应，`reaction`、`part`、`secondary`、`bearing` 对应该次请求，角度为相对朝向的度数。`RM_COMBAT_GUARDED` 表示该反应受到抑制。
+启用 `"combat":true` 后，在当前活体 V2 回调内读取。C 端以 `RmMonsterCombatV1 report = {.size = sizeof report, .version = 1};` 初始化，返回 0 表示成功，-1 表示不可用。`accepted[8]` 统计上次回调以来各部位已受理的正伤害，`hits` 为次数，`last_part` 无记录时为 255。这些合计值复用世界事件的伤害入口，不受世界事件队列 16 条上限的影响。伤害入队和实际扣血的时间可能不同。`RM_COMBAT_REACTION` 表示有非零反应，`reaction`、`part`、`secondary`、`bearing` 对应该次请求，角度为相对朝向的度数。`RM_COMBAT_GUARDED` 表示该反应受到抑制。
 
-With `combat: true`, initialize the C result as above and query it inside the live V2 callback. Zero means success, -1 means unavailable. Repeated reads agree. `accepted` holds saturating per-part totals of positive queued damage since the previous callback. `hits` counts credits and `last_part` is 255 when empty. HP changes may settle later. `RM_COMBAT_REACTION` identifies the last nonzero reaction, including the part indices and relative yaw in degrees. `RM_COMBAT_GUARDED` marks suppression of that request.
+With `combat: true`, initialize the C result as above and query it inside the live V2 callback. Zero means success, -1 means unavailable. Repeated reads agree. `accepted` holds saturating per-part totals of positive queued damage since the previous callback. `hits` counts credits and `last_part` is 255 when empty. The same accepted contact feeds the world observer and these totals. Filling the 16-event world queue does not truncate the totals. HP changes may settle later. `RM_COMBAT_REACTION` identifies the last nonzero reaction, including the part indices and relative yaw in degrees. `RM_COMBAT_GUARDED` marks suppression of that request.
 
 | 指令 / Command | 规则 / Contract |
 | --- | --- |
@@ -170,15 +170,19 @@ With `combat: true`, initialize the C result as above and query it inside the li
 | `RM_ACTION_AIR_STEP` | `slot=0`，`data.air.dy` 为该帧世界垂直位移，输入 ±1536，每模拟帧上限 ±192。`probe` 为 -1 或 0..512。 / Submit each tick. Use -1 to defer ground contact and a nonnegative probe to check landing. Omitting the step ends owned flight. A reaction may only descend from an existing flight with ground checks enabled. |
 | `RM_ACTION_GRIP_JOINT` | 需 `grip_frames` 和 `"grip_pose":true`。`slot` 为 0..19，`data.grip.rotation` 为 XYZW 单位四元数，`weight` 大于 0 且不超过 1。0 号使用世界旋转与相对猎人原点的世界偏移 `offset`（各轴 ±240），其他关节只用局部旋转。 / Applies during a confirmed solo grip or its matching landing reaction. Only joint 0 takes a nonzero offset. Temporary hierarchy inputs are restored after evaluation. GU owns the action and recovery. |
 
-Lua 的指令名省去 `RM_`，参数直接放在命令表中。`RM_MONSTER_IN_FLIGHT` 和 `RM_MONSTER_LANDED` 分别报告控制器飞行和刚着地。受击动作可用 `impact` 指定着地帧，有 `sustain` 时须在循环前。`air_slain` 在飞行中被击杀时选用独立终局动作：完整形式 `{"move":5,"impact":40,"gravity":0.3,"speed":24}`（由 `ACTION_AIR_STEP` 控制器跳跃使用；重力为每模拟帧的下落加速度 0.001..8，末速度上限 0.01..192），也兼容 #48 的简写 `"air_slain": 5`（纯 move ID，要求该动作只有无攻击的垂直 `flight` 落地并配合 `air_reaction`）。捕获不走此分支。`grip_slam.gravity` 可取 -4..0，默认 0。成功落地后同一猎人持续同一倒地动作时，`RM_HUNTER_SLAMMED` 最长保留 180 帧。
+跳跃步进保留水平根运动。完整飞行会接管水平与垂直位移。在 AIR_STEP、FLIGHT、FOLLOW 中，每帧最多选择一种。已声明的飞行轨道优先。跳跃死亡使用 jump_slain，普通飞行死亡继续使用数字 air_slain。
 
-> **合并后的动作编号（PR #49）**：`RM_ACTION_POSE_PAIR=27`、`RM_ACTION_AIR_STEP=28`、`RM_ACTION_REACTION_GUARD=29`、`RM_ACTION_GRIP_JOINT=30`（#48 已占用 10–26：THREAT/VITALS/PART/ZONE/AILMENT/IMPACT/FOLLOW/STAGE_BREAK/HURT_BONE/CAMERA/SYNC/REINFORCE/RELOCATE/WITHDRAW/FLIGHT/PROBE/TARGET；`RM_ACTION_LIMIT=32`）。Lua/WASM/Native 用符号常量；`RM_ACTION_*` 的数值以 `runtime/mod_native_monster.h` 为准。`air_reaction`/`air_slain` 简写仍按 #48 的垂直 `LAND` 规则；完整 `air_slain` 对象按上面的跳跃重力规则校验。
+AIR_STEP preserves horizontal travel. FLIGHT owns the entire trajectory. Submit only one of AIR_STEP, FLIGHT and FOLLOW per tick. A declared flight track takes precedence over a jump. Use jump_slain for a stepped jump and the existing numeric air_slain for ordinary flight.
 
-Lua omits the `RM_` prefix and flattens command payloads. Check `RM_MONSTER_IN_FLIGHT` and `RM_MONSTER_LANDED` on the next callback. For an airborne reaction, `impact` skips the remaining lead-in on landing. Place it before the sustain loop, if any. A one-shot impact cannot have hits, track or interrupts. Optional `air_slain` selects a separate terminal pose only for death in an owned flight. The host integrates downward acceleration and caps speed until landing without accepting post-death commands. `grip_slam.gravity` defaults to zero. `RM_HUNTER_SLAMMED` remains valid for at most 180 frames of the same landing reaction.
+> **合并后的动作编号与键（PR #49）**：`RM_ACTION_POSE_PAIR=27`、`RM_ACTION_AIR_STEP=28`、`RM_ACTION_REACTION_GUARD=29`、`RM_ACTION_GRIP_JOINT=30`（#48 已占用 10–26：THREAT/VITALS/PART/ZONE/AILMENT/IMPACT/FOLLOW/STAGE_BREAK/HURT_BONE/CAMERA/SYNC/REINFORCE/RELOCATE/WITHDRAW/FLIGHT/PROBE/TARGET；`RM_ACTION_LIMIT=32`）。Lua/WASM/Native 用符号常量；数值以 `runtime/mod_native_monster.h` 为准。`jump_slain` 是 #49 新键（`{move,impact,gravity,speed}`，配合 `AIR_STEP` 控制器跳跃）；`air_slain` 保持 #48 的数字 move ID（垂直 `flight` 落地）。`combat` 的 `accepted`/`hits` 合计复用世界事件受理伤害入口，不受 16 条事件队列上限影响。`AIR_STEP`、`FLIGHT`、`FOLLOW` 每帧最多一种（已声明飞行轨道优先）。
+
+Lua 的指令名省去 `RM_`，参数直接放在命令表中。`RM_MONSTER_IN_FLIGHT` 和 `RM_MONSTER_LANDED` 分别报告控制器飞行和刚着地。受击动作可用 `impact` 指定着地帧，有 `sustain` 时须在循环前。`jump_slain` 在飞行中被击杀时选用独立终局动作，例如 `{"move":5,"impact":40,"gravity":0.3,"speed":24}`。重力为每模拟帧的下落加速度（0.001..8），末速度上限 0.01..192。捕获不走此分支。`grip_slam.gravity` 可取 -4..0，默认 0。成功落地后同一猎人持续同一倒地动作时，`RM_HUNTER_SLAMMED` 最长保留 180 帧。
+
+Lua omits the `RM_` prefix and flattens command payloads. Check `RM_MONSTER_IN_FLIGHT` and `RM_MONSTER_LANDED` on the next callback. For an airborne reaction, `impact` skips the remaining lead-in on landing. Place it before the sustain loop, if any. A one-shot impact cannot have hits, track or interrupts. Optional `jump_slain` selects a separate terminal pose only for death in an owned flight. The host integrates downward acceleration and caps speed until landing without accepting post-death commands. `grip_slam.gravity` defaults to zero. `RM_HUNTER_SLAMMED` remains valid for at most 180 frames of the same landing reaction.
 
 受击和空中死亡动作可选用 `impact_from` 指定必须播完的开场时段。提早触地时先完成开场，再跳至 `impact`。可用 `pose_track: true` 从当前受击或死亡动作的 LMT 读取水平位移。捕获、陷阱生效期间、骑乘或跳帧时不移动。不得同时设 `track`、非零 `forward` 或 `interrupt`。
 
-An optional `moves[].impact_from` must precede the impact sample, including for the move selected by `air_slain`. Early contact waits for that sample before seeking to impact. Set `pose_track: true` on a reaction or terminal move to consume only its bound LMT's XZ displacement, up to 96 units per scene frame. This skips entry, seeks, active traps, riding and captures. It never enables callback travel during a reaction. Do not combine it with `track`, nonzero `forward`, `interrupt` or a capture pose.
+An optional `moves[].impact_from` must precede the impact sample, including for the move selected by `jump_slain`. Early contact waits for that sample before seeking to impact. Set `pose_track: true` on a reaction or terminal move to consume only its bound LMT's XZ displacement, up to 96 units per scene frame. This skips entry, seeks, active traps, riding and captures. It never enables callback travel during a reaction. Do not combine it with `track`, nonzero `forward`, `interrupt` or a capture pose.
 
 ### 动作命中与属性 / Contact windows and elemental damage
 
@@ -332,7 +336,7 @@ end
 
 - `flight.mode`：1 `FLIGHT_TAKEOFF` 起飞（Y 正），2 `FLIGHT_MOVE` 三维移动或俯冲，3 `FLIGHT_HOVER` 悬停（速度全零），4 `FLIGHT_LAND` 着陆（Y 负）。`velocity` 是每场景帧的 `[X,Y,Z]`，向量长度最多 96。`relative:1` 按转向后的朝向旋转，+Z 向前；默认 0 使用世界坐标。暂停不推进。
 - 飞行与同节点的 `track` 或非零 `forward` 互斥。`radius` 默认 0，只检查中心线；大于 0 且不超过 2048 时，另检查初始重叠和球扫，球心在根部上方 `radius + 0.5`。按模型尺寸选择半径，这不是逐翼碰撞。没有可用地形、撞墙或下降时地面未知则不前进。普通俯冲不能穿过地面，只有 `LAND` 经 GU 确认接地才切回地面模式。
-- 可选 `air_reaction` 和 `air_slain` 分别指定空中硬直与死亡的坠落节点。`air_reaction` 是普通节点；`air_slain` 可以是 move ID（简单形式）或 `{"move":..,"impact":..,"gravity":..,"speed":..}` 对象（完整形式，配合 `ACTION_AIR_STEP` 控制器跳跃）。简单形式只允许无攻击的垂直 `LAND`；完整形式要求 `callback`+`actions`、终局节点、`impact` 晚于首帧且早于末帧，`gravity` 0.001..8、`speed` 0.01..192。GU 决定死亡时机，捕获另走 `captured`。坠落片段先播完时，等待接地再结束硬直或完成死亡动作，暂停不计时。为防地形缺失卡住任务，最多额外等待 300 场景帧。未配置坠落节点、等待超时、换区或回调失败时会清理本控制器启动的飞行，不强制取消原版 AI 自行启动的飞行。
+- 可选 `air_reaction` 和 `air_slain` 分别指定空中硬直与死亡的坠落节点。前者是普通节点，后者是终局节点；都只允许无攻击的垂直 `LAND`。GU 决定死亡时机，捕获另走 `captured`。坠落片段先播完时，等待接地再结束硬直或完成死亡动作，暂停不计时。为防地形缺失卡住任务，最多额外等待 300 场景帧。未配置坠落节点、等待超时、换区或回调失败时会清理本控制器启动的飞行，不强制取消原版 AI 自行启动的飞行。
 
 逐帧控制需启用 `callback` 和 `actions`。例如，给飞行中的普通动作加一段沿朝向俯冲的指令（Lua 5.4 / LuaJIT）：
 

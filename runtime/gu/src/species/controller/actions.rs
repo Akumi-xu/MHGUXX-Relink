@@ -6,9 +6,9 @@ pub(super) use grip_pose::install as install_grip_pose;
 mod render;
 pub(crate) use render::body_pass;
 mod simulation;
-pub(super) use combat::{damage, reaction};
 use super::{Controller, ENTRY, Exchange, Frame, REACTION, SLAIN, State};
 use alloc::boxed::Box;
+pub(super) use combat::reaction;
 use gu_bindings::monster::{
     context::MonsterContext,
     world::{self, WorldShape},
@@ -39,7 +39,6 @@ const MATERIAL: u32 = 6;
 const HIT_ZONE: u32 = 7;
 const BREAK_HP: u32 = 8;
 const TRAP_BONUS: u32 = 9;
-// PR #49: 10..13 collide with the merged #48 controller actions; use 27..30 (LIMIT=32).
 const POSE_PAIR: u32 = 27;
 const AIR_STEP: u32 = 28;
 const OVERRIDE: u32 = 1;
@@ -175,52 +174,6 @@ pub(super) struct Active {
     pub(super) updated: bool,
 }
 
-impl Packet {
-    fn new(frame: Frame) -> Self {
-        Self {
-            exchange: Exchange::new(frame),
-            slots: core::array::from_fn(|slot| Snapshot {
-                size: size_of::<Snapshot>() as u32,
-                version: 1,
-                instance: frame.instance,
-                slot: slot as u32,
-                contact: 255,
-                ..Snapshot::default()
-            }),
-            count: 0,
-            world: World::default(),
-            combat: combat::Report::default(),
-            commands: [Command {
-                size: 0,
-                version: 0,
-                kind: 0,
-                slot: 0,
-                data: Data {
-                    attack: Attack::default(),
-                },
-            }; LIMIT],
-        }
-    }
-
-    pub(super) fn present(
-        ctx: &MonsterContext<'_>,
-        owner: u32,
-        frame: Frame,
-        slot: u32,
-        phase: u32,
-        state: u32,
-        position: [f32; 3],
-    ) {
-        // Never feed the replica's return value, control or command buffer to GU.
-        let mut packet = Box::new(Self::new(frame));
-        packet.world.observe(ctx, frame, unsafe {
-            crate::gu::read(ctx.actor_address(), 5160)
-        });
-        packet.world.replica(slot, phase, state, position);
-        crate::host::monster_actions(owner, &mut packet);
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Jump {
     pub(super) owned: bool,
@@ -251,7 +204,7 @@ impl Jump {
         ctx: &mut MonsterContext<'_>,
         f: Frame,
         active: Option<&Active>,
-        terminal: Option<&super::AirSlain>,
+        terminal: Option<&super::JumpSlain>,
     ) {
         // No callback commands are accepted after death. Only an existing
         // controller-owned flight can descend through a terminal motion.
@@ -316,6 +269,52 @@ impl Jump {
     }
 }
 
+impl Packet {
+    fn new(frame: Frame, reports: bool) -> Self {
+        Self {
+            exchange: Exchange::new(frame),
+            slots: core::array::from_fn(|slot| Snapshot {
+                size: size_of::<Snapshot>() as u32,
+                version: 1,
+                instance: frame.instance,
+                slot: slot as u32,
+                contact: 255,
+                ..Snapshot::default()
+            }),
+            count: 0,
+            world: World::default(),
+            combat: combat::Report::new(frame.instance, reports),
+            commands: [Command {
+                size: 0,
+                version: 0,
+                kind: 0,
+                slot: 0,
+                data: Data {
+                    attack: Attack::default(),
+                },
+            }; LIMIT],
+        }
+    }
+
+    pub(super) fn present(
+        ctx: &MonsterContext<'_>,
+        owner: u32,
+        frame: Frame,
+        slot: u32,
+        phase: u32,
+        state: u32,
+        position: [f32; 3],
+    ) {
+        // Never feed the replica's return value, control or command buffer to GU.
+        let mut packet = Box::new(Self::new(frame, false));
+        packet.world.observe(ctx, frame, unsafe {
+            crate::gu::read(ctx.actor_address(), 5160)
+        });
+        packet.world.replica(slot, phase, state, position);
+        crate::host::monster_actions(owner, &mut packet);
+    }
+}
+
 impl Active {
     // Apply after the ordinary control masks so one callback can reset the
     // whole table and then remap a subset. Never replay a stale reply.
@@ -350,10 +349,10 @@ impl Active {
         }
     }
 
-    fn new(actor: u32, frame: Frame) -> Box<Self> {
+    fn new(actor: u32, frame: Frame, reports: bool) -> Box<Self> {
         Box::new(Self {
             actor,
-            packet: Packet::new(frame),
+            packet: Packet::new(frame, reports),
             live: [Live::default(); SLOTS],
             target: None,
             min_hp: 0,
@@ -408,6 +407,7 @@ impl Active {
         self.relay = None;
         self.impact = None;
         render::clear(self.actor);
+        grip_pose::clear(self.actor);
     }
 }
 
@@ -606,7 +606,9 @@ impl Controller {
     ) -> u32 {
         let f = s.frame;
         let actor = ctx.actor_address();
-        let active = s.actions.get_or_insert_with(|| Active::new(actor, f));
+        let active = s
+            .actions
+            .get_or_insert_with(|| Active::new(actor, f, self.combat));
         if f.flags & SLAIN != 0 {
             active.stop();
         }
@@ -630,14 +632,13 @@ impl Controller {
             packet.world.allow_sync();
         }
         packet.count = u32::MAX;
-        if self.combat {
-            packet.combat.prepare(f.instance);
-        }
         core::mem::swap(&mut packet.exchange, exchange);
         let next = crate::host::monster_actions(s.owner, packet);
         // Callback reads are idempotent. Clear only after dispatch, independent
         // of how many times the callback inspected this batch.
-        packet.combat = combat::Report::default();
+        if self.combat {
+            packet.combat = combat::Report::new(f.instance, true);
+        }
         core::mem::swap(&mut packet.exchange, exchange);
         if f.flags & SLAIN != 0 {
             s.actions = None;

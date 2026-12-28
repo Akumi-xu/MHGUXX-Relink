@@ -32,9 +32,10 @@ pub(crate) use stock::Override;
 pub(crate) struct Controller {
     initial: u16,
     slain: u16,
+    jump_slain: Option<JumpSlain>,
     reaction: Option<u16>,
     air_reaction: Option<u16>,
-    air_slain: Option<AirSlainSpec>,
+    air_slain: Option<u16>,
     // Opt in explicitly so the original manifest rejects IDs >= 255 as before.
     #[serde(default)]
     wide_moves: bool,
@@ -200,38 +201,14 @@ impl Encounter {
     }
 }
 
-// #48 accepts `air_slain: <move id>` (vertical landing move); PR #49 accepts
-// `air_slain: {move, impact, gravity, speed}` for a controller-owned jump.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum AirSlainSpec {
-    Simple(u16),
-    Full(AirSlain),
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AirSlain {
+struct JumpSlain {
     #[serde(rename = "move")]
     movement: u16,
     impact: u16,
     gravity: f32,
     speed: f32,
-}
-
-impl AirSlainSpec {
-    fn movement(&self) -> u16 {
-        match self {
-            Self::Simple(id) => *id,
-            Self::Full(p) => p.movement,
-        }
-    }
-    fn full(&self) -> Option<&AirSlain> {
-        match self {
-            Self::Simple(_) => None,
-            Self::Full(p) => Some(p),
-        }
-    }
 }
 
 // Accept the original triplet, or an ordered list when a recovery
@@ -281,8 +258,7 @@ struct Move {
     // precedence when the stagger has no authored minimum.
     hold_frames: Option<u16>,
     // A terminal fall for a particular pose, e.g. on the ground or in a pit.
-    // [first sample (inclusive), end (exclusive), terminal motion ID]; a list
-    // of ordered, non-overlapping triplets is also accepted.
+    // [first sample (inclusive), end (exclusive), terminal motion ID]
     on_slain: Option<SlainWindows>,
     #[serde(default)]
     turn: f32,
@@ -475,17 +451,14 @@ impl Controller {
         self.install_field()?;
         if self.actions {
             actions::install();
+            crate::monster::damage::enable();
             if self.grip_pose {
                 actions::install_grip_pose();
             }
-            crate::monster::damage::enable();
         }
         let mut entity = MonsterEntity::new(Box::leak(Box::new(species)));
         entity.hooks = Some(&TICKS);
         entity.combat = Some(if self.combat { &REPORTS } else { &CONTACTS });
-        if self.combat {
-            entity.on_damage_queued = Some(actions::damage);
-        }
         if self.sync != 0 {
             entity.replication = Some(monster::Replication::Checked(&replica::CODEC));
         }
@@ -743,10 +716,8 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
             }
         }
         if s.frame.instance != 0 || s.invalid {
-            if ctx.locally_owned() {
-                s.jump.reset(ctx);
-            }
             if ctx.locally_owned() && c.stock_slots.is_none() {
+                s.jump.reset(ctx);
                 ctx.close_attacks();
                 if let Some(previous) = s.riding_table.take() {
                     ctx.leave_riding_table(previous);
@@ -895,17 +866,13 @@ impl Controller {
         } else if dead {
             if prev.flags & (SLAIN | CAPTURED) == SLAIN {
                 prev.movement as u16
-            } else if let Some(id) = self
-                .air_slain
+            } else if let Some(fall) = self
+                .jump_slain
                 .as_ref()
-                .filter(|p| match p {
-                    AirSlainSpec::Simple(_) => s.flying && ctx.is_flying(),
-                    AirSlainSpec::Full(_) => {
-                        !spawn && !moved && s.jump.owned && ctx.movement_mode() == 1
-                    }
-                })
-                .map(AirSlainSpec::movement)
+                .filter(|_| !spawn && !moved && s.jump.owned && ctx.movement_mode() == 1)
             {
+                fall.movement
+            } else if let Some(id) = self.air_slain.filter(|_| s.flying && ctx.is_flying()) {
                 id
             } else {
                 self.node(prev.movement as u16)
@@ -1018,9 +985,8 @@ impl Controller {
         } else if s.jump.landed || s.impact_pending {
             s.impact_pending = false;
             let impact = if dead {
-                self.air_slain
+                self.jump_slain
                     .as_ref()
-                    .and_then(AirSlainSpec::full)
                     .filter(|p| p.movement == id)
                     .map(|p| p.impact)
             } else if reaction && !s.released {
@@ -1091,15 +1057,13 @@ impl Controller {
         if ctx.is_enraged() {
             f.flags |= ENRAGED;
         }
-        let falling = (dead
-            && !captured
-            && self.air_slain.as_ref().is_some_and(|p| p.movement() == id))
+        let falling = (dead && !captured && self.air_slain == Some(id))
             || (reaction && self.air_reaction == Some(id) && s.pose == Some(id));
         let mut end = !entry
             && f.flags & SEEK == 0
             && (ctx.character().motion_ended() || m.end.is_some_and(|e| f.sample >= f32::from(e)));
         // Hold the last pose through descent, but don't strand a quest on missing terrain.
-        if end && falling && (s.flying || s.jump.owned) {
+        if end && falling && s.flying {
             s.fall_overrun += delta;
             end = s.fall_overrun > 300.;
         }

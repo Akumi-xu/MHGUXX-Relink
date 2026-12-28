@@ -86,8 +86,8 @@ impl Controller {
             return Err("invalid controller size or initial move".into());
         }
         let mut terminal = BTreeSet::from([self.slain]);
-        if let Some(p) = &self.air_slain {
-            terminal.insert(p.movement());
+        if let Some(id) = self.air_slain {
+            terminal.insert(id);
         }
         if let Some(captures) = self.captured {
             if captures.iter().any(|&id| terminal.contains(&id)) {
@@ -95,12 +95,11 @@ impl Controller {
             }
             terminal.extend(captures);
         }
-        if let Some(f) = self.air_slain.as_ref().and_then(AirSlainSpec::full) {
+        if let Some(p) = &self.jump_slain {
             if !self.actions
-                || !(0.001..=8.).contains(&f.gravity)
-                || !(0.01..=192.).contains(&f.speed)
-                || f.movement == self.slain
-                || self.captured.is_some_and(|c| c.contains(&f.movement))
+                || !terminal.insert(p.movement)
+                || !(0.001..=8.).contains(&p.gravity)
+                || !(0.01..=192.).contains(&p.speed)
             {
                 return Err("invalid airborne terminal pose or descent".into());
             }
@@ -119,7 +118,7 @@ impl Controller {
                 return Err("empty, excessive or overlapping terminal windows".into());
             }
             for &[_, _, id] in windows {
-                if self.air_slain.as_ref().is_some_and(|p| p.movement() == id) {
+                if self.jump_slain.as_ref().is_some_and(|p| p.movement == id) {
                     return Err("airborne terminal pose requires an active jump".into());
                 }
                 terminal.insert(id);
@@ -131,9 +130,8 @@ impl Controller {
         for m in &mut self.moves {
             m.terminal = terminal.contains(&m.id);
             if self
-                .air_slain
+                .jump_slain
                 .as_ref()
-                .and_then(AirSlainSpec::full)
                 .is_some_and(|p| p.movement == m.id && p.impact <= m.first)
             {
                 return Err("missing airborne terminal lead-in".into());
@@ -142,13 +140,8 @@ impl Controller {
         if !self.selectable(self.initial) || self.reaction.is_some_and(|id| !self.selectable(id)) {
             return Err("invalid controller entry or reaction".into());
         }
-        let simple_air_slain = self
-            .air_slain
-            .as_ref()
-            .filter(|p| p.full().is_none())
-            .map(AirSlainSpec::movement);
         if self.air_reaction.is_some_and(|id| !self.selectable(id))
-            || [self.air_reaction, simple_air_slain]
+            || [self.air_reaction, self.air_slain]
                 .into_iter()
                 .flatten()
                 .any(|id| {
@@ -171,6 +164,9 @@ impl Controller {
         {
             return Err("invalid boarding frame or no reaction".into());
         }
+        if self.grip_pose && (!self.actions || self.grip_frames.is_none()) {
+            return Err("grip poses require actions and a continuous grip".into());
+        }
         if self.directions.len() > usize::from(self.attack_rows) {
             return Err("more directions than declared HDE rows".into());
         }
@@ -184,9 +180,6 @@ impl Controller {
             && (!self.native || self.watch_joints.is_empty() || !(1..=600).contains(&frames))
         {
             return Err("invalid continuous grip duration or missing callback/joint".into());
-        }
-        if self.grip_pose && (!self.actions || self.grip_frames.is_none()) {
-            return Err("grip poses require actions and a continuous grip".into());
         }
         if !self.elemental_damage.is_empty() {
             let mut rows = BTreeSet::new();
@@ -247,13 +240,10 @@ impl Controller {
                         || m.interrupt.is_some()
                         || m.track
                 })
-                || m.hold_frames
-                    .is_some_and(|n| !(1..=3600).contains(&n) || m.sustain.is_none())
                 || m.impact_from.is_some_and(|lo| {
                     let impact = m.impact.or_else(|| {
-                        self.air_slain
+                        self.jump_slain
                             .as_ref()
-                            .and_then(AirSlainSpec::full)
                             .filter(|p| p.movement == m.id)
                             .map(|p| p.impact)
                     });
@@ -274,6 +264,8 @@ impl Controller {
                             |[lo, _]| to >= lo,
                         )
                 })
+                || m.hold_frames
+                    .is_some_and(|n| !(1..=3600).contains(&n) || m.sustain.is_none())
                 || m.slain_windows()
                     .iter()
                     .any(|&[lo, hi, _]| lo < start || hi <= lo || hi > end)
@@ -285,8 +277,9 @@ impl Controller {
                 || m.camera.is_some_and(|shot| !shot.valid())
                 || m.flight.is_some_and(|flight| {
                     !flight.valid()
-                        || (m.terminal
-                            && !self.air_slain.as_ref().is_some_and(|p| p.movement() == m.id))
+                        || (m.terminal && self.air_slain != Some(m.id))
+                        || m.pose_track
+                        || m.impact.is_some()
                         || m.track
                         || m.forward != 0.
                 })
@@ -390,9 +383,8 @@ impl Controller {
             if last == 0
                 || last > 65535
                 || self
-                    .air_slain
+                    .jump_slain
                     .as_ref()
-                    .and_then(AirSlainSpec::full)
                     .is_some_and(|p| p.movement == m.id && u32::from(p.impact) >= last)
                 || u32::from(m.first) >= last
                 || m.end.is_some_and(|v| u32::from(v) > last)

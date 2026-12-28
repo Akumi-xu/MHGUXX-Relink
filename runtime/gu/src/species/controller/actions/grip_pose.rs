@@ -12,7 +12,7 @@ use gu_bindings::{
     sync::Shared,
 };
 
-const GRIP_JOINT: u32 = 30; // RM_ACTION_GRIP_JOINT (PR #49; remapped from 13 after #48)
+const GRIP_JOINT: u32 = 30;
 type Quat = [f32; 4];
 #[derive(Clone, Copy)]
 #[repr(C)]

@@ -4833,8 +4833,8 @@ static int queue_monster_action(RmMonsterActions *batch, const RmMonsterActionV1
         const RmMonsterActionV1 *old = &batch->commands[i];
         if ((cmd->kind == RM_ACTION_SYNC || cmd->kind == RM_ACTION_RELOCATE || cmd->kind == RM_ACTION_WITHDRAW) &&
             old->kind == cmd->kind) return -1;
-        if ((cmd->kind == RM_ACTION_FOLLOW && (old->kind == RM_ACTION_FOLLOW || old->kind == RM_ACTION_FLIGHT)) ||
-            (cmd->kind == RM_ACTION_FLIGHT && old->kind == RM_ACTION_FOLLOW)) return -1;
+        if ((cmd->kind == RM_ACTION_FOLLOW || cmd->kind == RM_ACTION_FLIGHT || cmd->kind == RM_ACTION_AIR_STEP) &&
+            (old->kind == RM_ACTION_FOLLOW || old->kind == RM_ACTION_FLIGHT || old->kind == RM_ACTION_AIR_STEP)) return -1;
         if (cmd->slot == old->slot && (old->kind == cmd->kind ||
             ((cmd->kind == RM_ACTION_BONE || cmd->kind == RM_ACTION_HURT_BONE) &&
              (old->kind == RM_ACTION_BONE || old->kind == RM_ACTION_HURT_BONE)) ||

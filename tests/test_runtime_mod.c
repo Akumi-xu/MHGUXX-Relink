@@ -3955,6 +3955,8 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     out = (RmMonsterControlV2){0};
     CHECK(rm_monster_observed(owner, &v, &out, &obs) == 125 && out.speed == 2);
     RmMonsterActions batch = {0};
+    batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = v.base.instance,
+        .event_count = 1, .events = {{.kind = RM_EVENT_DAMAGE, .part = 4, .amount = 91}}};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = 7,
         .flags = RM_COMBAT_REACTION | RM_COMBAT_GUARDED, .reaction = 3, .part = 4, .secondary = 255,
         .bearing = -127.5f, .accepted = {[4] = 256, [7] = 12}, .last_part = 7, .hits = 3};

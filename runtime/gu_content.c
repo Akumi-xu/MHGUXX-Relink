@@ -199,11 +199,8 @@ static void gu_monster(Cpu *c) {
                    offsetof(RmMonsterCombatV1, accepted) == 16 && offsetof(RmMonsterCombatV1, bearing) == 68 &&
                    sizeof(RmMonsterActions) == 4888, "monster actions ABI");
     const uint32_t header = prefix + sizeof(RmMonsterObservationV1) + 4;
-    // Wire sizes (guest-relative, header included): actions only 3460+header; actions+world
-    // 4816+header (also the pre-merge #48 layout and the merged no-combat packet); full
-    // actions+world+combat 4888+header. PR #49's old 3532 packet never shipped.
-    bool full = c->r[2] == header + sizeof(RmMonsterActions);
-    bool world = full || c->r[2] == header + offsetof(RmMonsterActions, combat);
+    bool combat = c->r[2] == header + sizeof(RmMonsterActions);
+    bool world = combat || c->r[2] == header + offsetof(RmMonsterActions, combat);
     bool actions = world || c->r[2] == header + offsetof(RmMonsterActions, world);
     if (!owner || (!extended && !actions && c->r[2] != prefix) || !kernel_mapped(src, c->r[2])) return;
     memcpy(&view, G2H(src), sizeof view);
@@ -215,7 +212,7 @@ static void gu_monster(Cpu *c) {
         if (observed) memcpy(&obs, G2H(src + prefix), sizeof obs);
         RmMonsterActions batch;
         batch.combat = (RmMonsterCombatV1){0};
-        if (full) {
+        if (combat) {
             memcpy(&batch.combat, G2H(src + header + offsetof(RmMonsterActions, combat)), sizeof batch.combat);
             if (batch.combat.size != sizeof batch.combat || batch.combat.version != 1 ||
                 batch.combat.instance != view.base.instance) return;
