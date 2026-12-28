@@ -602,6 +602,26 @@ impl Live {
 }
 
 impl Controller {
+    // Live attacks and their callbacks are gone after the first slain tick.
+    // Keep sampling the last motion for late attachments without reviving
+    // Active, replaying combat receipts or consuming any action commands.
+    pub(super) fn dispatch_terminal_pose(
+        &self,
+        ctx: &MonsterContext<'_>,
+        s: &mut State,
+        exchange: &mut Exchange,
+    ) -> u32 {
+        let f = s.frame;
+        let packet = s
+            .terminal_pose
+            .get_or_insert_with(|| Box::new(Packet::new(f, false)));
+        packet.pose.observe(ctx, f.instance, &self.pose_joints);
+        core::mem::swap(&mut packet.exchange, exchange);
+        let next = crate::host::monster_actions(s.owner, packet);
+        core::mem::swap(&mut packet.exchange, exchange);
+        next
+    }
+
     pub(super) fn dispatch_actions(
         &self,
         ctx: &mut MonsterContext<'_>,

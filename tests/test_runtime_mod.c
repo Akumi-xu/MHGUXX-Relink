@@ -3808,6 +3808,12 @@ static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     CHECK(batch.commands[1].slot == 1 && batch.commands[1].kind == RM_ACTION_RESHAPE);
     CHECK(batch.commands[RM_ACTION_LIMIT - 1].data.bone.scale[2] == 1);
     CHECK(rm_monster_think(owner, &view, &plain) == 12);
+    // A later terminal tick has a fresh pose but no receipts or permission to attack.
+    f->flags = RM_MONSTER_SLAIN;
+    batch.combat = (RmMonsterCombatV1){0};
+    batch.slots[1] = (RmMonsterActionStateV1){0};
+    batch.pose.joint[63][3][2] = -56;
+    CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch, &terrain) == 14 && !batch.count);
     f->flags = RM_MONSTER_SUSPEND;
     CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch, &terrain) == RM_MONSTER_DEFAULT && batch.count == UINT32_MAX);
     f->move = 222;

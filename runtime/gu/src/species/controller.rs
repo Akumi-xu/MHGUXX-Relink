@@ -418,6 +418,7 @@ struct State {
     jump: actions::Jump,
     field: field::Active,
     actions: Option<Box<actions::Active>>,
+    terminal_pose: Option<Box<actions::Packet>>,
     flying: bool,
     fall_overrun: f32,
     stock_choice: Option<u8>,

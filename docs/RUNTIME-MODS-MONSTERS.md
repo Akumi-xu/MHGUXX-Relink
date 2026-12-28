@@ -342,9 +342,9 @@ if pose and pose.joint[1] then
 end
 ```
 
-仅在 `flags` 包含 `RM_POSE_CAMERA_V1`（Lua 为 `rm.POSE_CAMERA`）时读取 `eye`、`up`、`target`、`near_z`、`far_z`、`aspect` 和 `fov`。垂直视角以度为单位，已应用宿主的视角调整。缺少相机时仍可读取关节。若要绘制场景特效，可在控制器回调中保存数值，再由 `host.frame` 一次提交本次更新的图元。不要保留回调中的视图指针。旧宿主上，Native 和 Lua 模组应在注册前探测查询入口，缺少时省略 `pose_joints`。直接导入新函数的 WASM 需要支持此接口的宿主。
+仅在 `flags` 包含 `RM_POSE_CAMERA_V1`（Lua 为 `rm.POSE_CAMERA`）时读取 `eye`、`up`、`target`、`near_z`、`far_z`、`aspect` 和 `fov`。垂直视角以度为单位，已应用宿主的视角调整。缺少相机时仍可读取关节。终结动作中的后续回调仍会更新姿态，战斗回执和动态攻击不会重启。若要绘制场景特效，可在控制器回调中保存数值，再由 `host.frame` 一次提交本次更新的图元。不要保留回调中的视图指针。旧宿主上，Native 和 Lua 模组应在注册前探测查询入口，缺少时省略 `pose_joints`。直接导入新函数的 WASM 需要支持此接口的宿主。
 
-Read the camera fields only when `flags` contains `RM_POSE_CAMERA_V1` (Lua `rm.POSE_CAMERA`). The vertical FOV is in degrees and includes the host projection adjustment. Missing camera data leaves joints usable. For scene effects, copy values in the controller callback and submit that update's batches together from `host.frame`. Never retain the callback's view pointer. Native and Lua mods can probe for the query before registration and omit `pose_joints` on older hosts. A WASM module importing the function requires a compatible host.
+Read the camera fields only when `flags` contains `RM_POSE_CAMERA_V1` (Lua `rm.POSE_CAMERA`). The vertical FOV is in degrees and includes the host projection adjustment. Missing camera data leaves joints usable. Later callbacks in a terminal motion still receive fresh transforms after combat reports and live attacks have ended. For scene effects, copy values in the controller callback and submit that update's batches together from `host.frame`. Never retain the callback's view pointer. Native and Lua mods can probe for the query before registration and omit `pose_joints` on older hosts. A WASM module importing the function requires a compatible host.
 
 ## 飞行与落地
 

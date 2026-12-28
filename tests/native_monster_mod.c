@@ -131,6 +131,10 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
         RmNativeMonsterCombatV1 combat = (RmNativeMonsterCombatV1)SYM("rm_native_monster_combat_v1");
         RmMonsterCombatV1 r = {.size = sizeof r, .version = 1, .last_part = 99};
         if (!combat || !combat(&copy, view, &r) || !combat(host, &other, &r)) return 0;
+        if (view->base.flags & RM_MONSTER_SLAIN) {
+            return !pose(host, view, &p) && rm_monster_pose_joint(&p, 63) &&
+                   p.joint[63][3][2] == -56 && combat(host, view, &r) && send(host, view, &a) ? 14 : 0;
+        }
         if (get(host, view, 1, &s))
             return send(host, view, &a) && trace(host, view, &q, &result) && combat(host, view, &r) &&
                    pose(host, view, &p) ? 12 : 0;
