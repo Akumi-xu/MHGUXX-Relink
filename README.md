@@ -84,7 +84,7 @@
 
 ## 安装
 
-**本仓库只提供源代码。** 正式发行版（Windows、Linux、Android、鸿蒙手机）仍通过我们的**网盘**发布——网盘转存用于维持开发开支；下载地址见社区公告或向维护者获取。**预览版（pre-release，如 `0.29.0-preview`）可直接在 GitHub Releases 发布**源码与可构建产物（如 Linux 归档、Windows 包、Android APK；以 release 资产为准）。本仓库本身不存放游戏文件或编译产物。也可以[从源码构建](#从源码构建)。
+**本仓库只提供源代码。** 正式发行版（Windows、Linux、Android、鸿蒙手机）仍通过我们的**网盘**发布——网盘转存用于维持开发开支；下载地址见社区公告或向维护者获取。**预览版（pre-release，如 `0.30.0-preview`）可直接在 GitHub Releases 发布**源码与可构建产物（如 Linux 归档、Windows 包、Android APK；以 release 资产为准）。本仓库本身不存放游戏文件或编译产物。也可以[从源码构建](#从源码构建)。
 
 你需要怪物猎人 XX 超究极版 1.4.0 的 `exefs` 和 `romfs` 文件夹。如果你用的是 Ryujinx，可以右键点击游戏（确保已安装 1.4.0 更新），然后选择提取游戏文件并预先打好补丁。Yuzu 也有类似功能，你也可以用其他工具提取游戏文件。
 
@@ -365,7 +365,7 @@ RoomPassword =       ; optional: a password for the room
 
 三端都能用同一份 JSON 声明内容，也能用各自的回调按实例选招、播放独立 PCM 音效、提交场景特效和私有图集。本地单人可用 `carry` 让猎人按 A 搬运场景物件，物件由模组绘制，不加入道具袋。混用时，仅在该角色的新版扩展档不存在时读取旧档；后续只写新版，不合并、不回写旧档。资源文件由模组作者提供。
 
-**内置内容 port 已移除（run205）**：按通用模组 API 原则，PR #41 的内置内容 port（穿龙棍、磁斩锤、爆速斧、褪色者、6 个极之型、6 个怪物包、古迹/千剑山地图、遗物装备、伤害数字）与离线 port 转换器、PR #48 的磁斩锤专用接口/事件/导出均已移除；不再通过 `Cargo.toml` feature 重编客户端来加入具体武器/怪物。新内容用通用注册接口（武器/风格/道具/护具/任务/地图/怪物/控制器）与自定义 `moves`/`hunter_arts`/脚本怪物回调；`ports` 不再是 content 字段，导出 57 → 55。审计与处理记录见 [docs/PR-AUDIT-GENERAL-API.md](docs/PR-AUDIT-GENERAL-API.md)。0.29.0-preview 是移除前的历史版本。
+**内置内容 port 已移除（run205；0.30.0-preview 起不再包含；0.29.0-preview 仍为历史版）**：按通用模组 API 原则，PR #41 的内置内容 port（穿龙棍、磁斩锤、爆速斧、褪色者、6 个极之型、6 个怪物包、古迹/千剑山地图、遗物装备、伤害数字）与离线 port 转换器、PR #48 的磁斩锤专用接口/事件/导出均已移除；不再通过 `Cargo.toml` feature 重编客户端来加入具体武器/怪物。新内容用通用注册接口（武器/风格/道具/护具/任务/地图/怪物/控制器）与自定义 `moves`/`hunter_arts`/脚本怪物回调；`ports` 不再是 content 字段，导出 57 → 55。审计与处理记录见 [docs/PR-AUDIT-GENERAL-API.md](docs/PR-AUDIT-GENERAL-API.md)。0.29.0-preview 是移除前的历史版本。
 
 Lua 作者也可用 [SDK](sdk/runtime-mod/README.md) 的 `mhgu.*` 声明内容。F1 → 模组 → 运行时模组可查看依赖、加载顺序、设置与冲突。
 在「重启后加载顺序」中拖动模组或选择「上移」「下移」，按「保存」将顺序写入 `runtime_mods/enabled.txt`。重启时仍会遵守依赖和模组清单中的排序规则。「当前加载顺序」显示本次启动的实际结果。`rmod_list.py` 可离线检查。项目不附带 Eden Browser、Anime Toon 等外部模组。
