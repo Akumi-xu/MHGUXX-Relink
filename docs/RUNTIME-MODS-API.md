@@ -1701,7 +1701,9 @@ means queued. No callbacks/shaders/GPU handles cross into the renderer. Details/
 
 Additive batches may request `RM_SCENE_DEPTH_FADE_V1`. Textured fades can additionally request
 `RM_SCENE_SOFT_EDGE_V1` to soften abrupt occlusion at opaque silhouettes. Both use `RmSceneDepthFadeV1`.
-Older hosts can reject either flag. See the native ABI policy for the retry sequence and rendering limits.
+A textured batch can choose `RM_SCENE_CENTER_DEPTH_V1` to share the sampled pass without the neighboring
+silhouette taps. It retains its original blend mode and any depth fade. Do not combine it with `RM_SCENE_SOFT_EDGE_V1`.
+Older hosts can reject these flags. See the native ABI policy for the retry sequence and rendering limits.
 
 Native callers can also submit a uint16 triangle list via `RM_SCENE_INDEXED_V1` and
 `RmSceneIndexedV1`. Per mod, the 6144 limit counts input vertices. The expanded list shares a limit of

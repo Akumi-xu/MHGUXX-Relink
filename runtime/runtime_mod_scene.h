@@ -31,11 +31,12 @@ typedef struct {
     RmSceneVertexV1 vertices[RM_SCENE_VERTICES];
 } RmSceneFrame;
 
-// A feedback copy can split a single scene. Soft additive and surface
-// batches can follow that split. Never reorder or postpone a legacy batch.
+// An opted-in textured batch may follow the same scene across a feedback
+// split, as can depth fades and rims. Never postpone a legacy plain batch.
 static inline bool rm_scene_can_continue(const RmSceneFrame *f) {
     for (uint32_t i = 0; i < f->count; i++)
-        if (!(f->draws[i].flags & (RM_SCENE_DEPTH_FADE_V1 | RM_SCENE_RIM_V1))) return false;
+        if (!(f->draws[i].flags & (RM_SCENE_DEPTH_FADE_V1 | RM_SCENE_CENTER_DEPTH_V1 |
+                                   RM_SCENE_RIM_V1))) return false;
     return f->count != 0;
 }
 
@@ -43,7 +44,8 @@ static inline bool rm_scene_can_continue(const RmSceneFrame *f) {
 // color-only pass. A mixed frame retains depth testing and draw order.
 static inline bool rm_scene_can_filter(const RmSceneFrame *f) {
     for (uint32_t i = 0; i < f->count; i++)
-        if (!(f->draws[i].flags & (RM_SCENE_SOFT_EDGE_V1 | RM_SCENE_RIM_V1))) return false;
+        if (!(f->draws[i].flags & (RM_SCENE_SOFT_EDGE_V1 | RM_SCENE_CENTER_DEPTH_V1 |
+                                   RM_SCENE_RIM_V1))) return false;
     return f->count != 0;
 }
 
@@ -75,7 +77,8 @@ static inline void rm_scene_free_images(RmSceneFrame *f) {
 static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmSceneBatchV1 *b) {
     if (!b || b->size < sizeof *b || b->version != RM_SCENE_VERSION_V1 ||
         (b->flags & ~(RM_SCENE_ADDITIVE_V1 | RM_SCENE_RADIAL_V1 | RM_SCENE_TEXTURED_V1 |
-                      RM_SCENE_DEPTH_FADE_V1 | RM_SCENE_SOFT_EDGE_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_RIM_V1)) ||
+                      RM_SCENE_DEPTH_FADE_V1 | RM_SCENE_SOFT_EDGE_V1 | RM_SCENE_CENTER_DEPTH_V1 |
+                      RM_SCENE_INDEXED_V1 | RM_SCENE_RIM_V1)) ||
         !b->vertices || !b->count || b->count > RM_SCENE_MAX_VERTICES_V1) return -1;
     const RmSceneRimV1 *rim = NULL;
     if (b->flags & RM_SCENE_RIM_V1) {
@@ -95,6 +98,8 @@ static inline int rm_scene_append(RmSceneFrame *f, uint32_t owner, const RmScene
         if (!indexed->indices || !count || count > RM_SCENE_MAX_INDICES_V1) return -1;
     }
     if (count % 3 || f->count >= RM_SCENE_BATCHES || count > RM_SCENE_VERTICES - f->used) return -1;
+    if ((b->flags & RM_SCENE_CENTER_DEPTH_V1) &&
+        (!(b->flags & RM_SCENE_TEXTURED_V1) || (b->flags & RM_SCENE_SOFT_EDGE_V1))) return -1;
     if ((b->flags & RM_SCENE_SOFT_EDGE_V1) &&
         (!(b->flags & RM_SCENE_TEXTURED_V1) || !(b->flags & RM_SCENE_DEPTH_FADE_V1))) return -1;
     float span = 0;
