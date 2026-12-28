@@ -188,6 +188,19 @@ RM_IMPORT("rm_touch_button_state2") extern int rm_touch_button_state2(int handle
 RM_IMPORT("rm_touch_points") extern int rm_touch_points(double *out, int max);
 RM_IMPORT("rm_touch_events") extern int rm_touch_events(double *out, int max);
 RM_IMPORT("rm_ui_panel_remove") extern int rm_ui_panel_remove(int handle);
+// Transparent, non-interactive foreground. Export void draw(float width, float height, int menu_open).
+// rm_hud_add returns a positive panel handle (remove with rm_ui_panel_remove) or -1.
+// Within draw only: screen pixels, corner coordinates, normalized atlas UVs, 0xRRGGBBAA.
+// Draw/measure return 0 on submission or -1 on invalid input / unavailable operation.
+// Text is 1..400 UTF-8 bytes without NUL. Font size is in pixels, > 0 and <= 512.
+RM_IMPORT("rm_hud_add") extern int rm_hud_add(const char *fn, int fl);
+RM_IMPORT("rm_hud_image") extern int rm_hud_image(int texture, float x, float y, float x2, float y2,
+                                                   float u, float v, float u2, float v2, unsigned int color);
+RM_IMPORT("rm_hud_rect") extern int rm_hud_rect(float x, float y, float x2, float y2, unsigned int color, float rounding);
+RM_IMPORT("rm_hud_circle") extern int rm_hud_circle(float x, float y, float radius, unsigned int color);
+RM_IMPORT("rm_hud_triangle") extern int rm_hud_triangle(float x, float y, float x2, float y2, float x3, float y3, unsigned int color);
+RM_IMPORT("rm_hud_text") extern int rm_hud_text(float x, float y, float pixels, unsigned int color, const char *text, int tl);
+RM_IMPORT("rm_hud_measure") extern int rm_hud_measure(float pixels, const char *text, int tl, float *width, float *height);
 RM_IMPORT("rm_ui_text") extern void rm_ui_text(const char *text, int tl);
 RM_IMPORT("rm_ui_button") extern int rm_ui_button(const char *label, int ll);
 RM_IMPORT("rm_ui_checkbox") extern int rm_ui_checkbox(const char *label, int ll, int value);

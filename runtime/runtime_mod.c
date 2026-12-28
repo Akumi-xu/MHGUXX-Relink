@@ -219,6 +219,7 @@ typedef struct {
     int has_size;   // optional explicit size (HUD: content is raw draw list, so auto-resize cannot see it)
     float w, h;
     RmHudFn hud;
+    int wasm_hud;   // non-interactive foreground, wfn instead of a native pointer
     uint64_t focus_seq;  // opt-in, suspend the settings page while editing
     int page;       // 1 = full-page view (rm.ui_page): fills the overlay, title bar with close, captures input
     RmMod *mod;
@@ -2501,10 +2502,31 @@ int runtime_mods_ui_panel_font(int index) {
     RmUiPanel *p = ui_panel_at(index);
     return p && p->mod ? p->mod->ui_font : 0;
 }
+int rm_host_wasm_hud_add(RmMod *mod, void *wfn) {
+    int h;
+    if (!mod || !wfn || rm_host_ui_panel_add_ex(mod, mod->id, 0, 0, NULL, NULL, 1, wfn,
+                                                  0, 0, 0, 0, 0, 0, 0, &h)) return -1;
+    H->panels[h - 1]->wasm_hud = 1;
+    return h;
+}
+
 int runtime_mods_ui_draw_hud(int index, const RmHudFrame *frame) {
     RmUiPanel *p = ui_panel_at(index);
-    if (!p || !p->hud) return 0;
+    if (!p || (!p->hud && !p->wasm_hud)) return 0;
     if (frame && frame->version == RM_HUD_VERSION && frame->size >= sizeof *frame) {
+        if (p->wasm_hud) {
+            char err[300] = "";
+            RmCall *saved = t_lua_call;
+            t_lua_call = NULL;
+            int rc = rm_wasm_call_hud(p->mod, p->wfn, frame, err, sizeof err);
+            t_lua_call = saved;
+            if (rc) {
+                set_error("[rm:%s] HUD error: %.200s", p->mod->id, err);
+                LOG("[rm] %s\n", H->last_error);
+                callback_error(p->mod);
+            }
+            return 1;
+        }
         RmMod *prev = (RmMod *)g_native_running;
         g_native_running = p->mod;
         p->hud((const RmHostApi *)p->mod->native_api, p->nuser, frame);
@@ -2515,7 +2537,7 @@ int runtime_mods_ui_draw_hud(int index, const RmHudFrame *frame) {
 
 int runtime_mods_ui_panel_draw(int index) {
     RmUiPanel *p = ui_panel_at(index);
-    if (!p || p->hud) return -1;
+    if (!p || p->hud || p->wasm_hud) return -1;
     RmMod *m = p->mod;
     char err[300] = "";
     int rc = 0;

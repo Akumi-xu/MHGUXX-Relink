@@ -4,12 +4,39 @@
 
 typedef struct { double x, y, dx, dy; unsigned int buttons; int inside; } MouseOut;
 static int g_done;
+static int screen;
+
+RM_EXPORT("bad_hud") void bad_hud(int w, int h, int menu) { (void)w; (void)h; (void)menu; }
+
+RM_EXPORT("wasm_screen") void wasm_screen(float width, float height, int menu_open) {
+    if (width == 640) __builtin_trap();
+    if (width != 960 || height != 540 || !menu_open) return;
+    float w = -1, h = -1;
+    if (rm_hud_measure(18, S("A中"), &w, &h) || w != 24 || h != 18) return;
+    if (rm_hud_text(1, 2, 18, 0x11223344, S("A中")) ||
+        rm_hud_rect(1, 2, 3, 4, 0x55667788, 2) ||
+        rm_hud_circle(5, 6, 7, 0x12345678) ||
+        rm_hud_triangle(10, 11, 12, 13, 14, 15, 0xabcdef01)) return;
+    // Rejection must leave the module usable, with neither partial writes nor draw calls.
+    w = 8;
+    if (rm_hud_measure(18, S("A中"), &w, (float *)-1) != -1 || w != 8 ||
+        rm_hud_text(0, 0, 12, 0, (const char *)-1, 2) != -1 ||
+        rm_hud_text(0, 0, 12, 0, "x", 401) != -1 ||
+        rm_hud_text(0, 0, 12, 0, S("a\0b")) != -1 ||
+        rm_hud_text(0, 0, 513, 0, S("x")) != -1 ||
+        rm_hud_measure(__builtin_nanf(""), S("x"), &w, &h) != -1 ||
+        rm_hud_circle(0, 0, -1, 0) != -1 ||
+        rm_hud_rect(__builtin_nanf(""), 0, 1, 1, 0, 0) != -1 ||
+        rm_hud_image(3, 0, 0, 1, 1, -1, 0, 1, 1, 0) != -1) return;
+    if (!rm_hud_image(3, 0, 0, 20, 40, .25f, 0, .75f, 1, 0x01020304)) rm_ui_panel_remove(screen);
+}
 
 RM_EXPORT("wasm_hud") void wasm_hud(void) { rm_ui_text(S("wasm hud")); }
 RM_EXPORT("wasm_page") void wasm_page(void) { rm_ui_text(S("wasm page")); }
 
 RM_EXPORT("on_frame") void on_frame(int kind) {
     if (kind != 1 || g_done) return;
+    if (rm_hud_circle(5, 6, 7, 0x12345678) != -1) return;
     g_done = 1;
     MouseOut m = {0, 0, 0, 0, 0, 0};
     rm_input_mouse(&m.x, &m.y, &m.buttons, &m.inside, &m.dx, &m.dy);
@@ -132,5 +159,9 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (rm_touch_points(tbuf, 2) != 0) return 67;
     if (rm_touch_events(tbuf, 2) != 0) return 68;
     if (rm_touch_points(tbuf, 999) != -1 || rm_touch_events(tbuf, 999) != -1) return 69;
+    if (rm_hud_add(S("missing")) != -1 || rm_hud_add(S("on_frame")) != -1 || rm_hud_add(S("bad_hud")) != -1 ||
+        rm_hud_add(S("wasm_page")) != -1 || rm_hud_text(0, 0, 16, 0, S("no frame")) != -1) return 70;
+    screen = rm_hud_add(S("wasm_screen"));
+    if (screen < 1 || rm_ui_panel_focus(screen, 1)) return 71;
     return 0;
 }
