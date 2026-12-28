@@ -187,6 +187,8 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
         assert(rm.ui_panel_focus(panel, true) and not rm.ui_panel_focus(panel + 1, true))
         assert(rm.content_meta_get('monster', 6004) == 'w')
         assert(rm.pcm_v1{op=rm.PCM_QUERY_SPATIAL} == 0)
+        assert(rm.pcm_v1{op=rm.PCM_SET_MIX_GUARDED, actor=9, ratio=2, release_s=.05} == 0)
+        assert(rm.pcm_v1{op=rm.PCM_STOP, actor=9} == 0)
         assert(rm.pcm_v1{op=rm.PCM_PLAY_SPATIAL, actor=7, tag=1, count=2, rate=48000, left=1, right=.5} == 0)
         assert(rm.scene_atlas_v1(1,1,'rgba') == 0)
         local a = {0,0,0,1,0,0,0xFFFFFFFF}

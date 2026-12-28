@@ -2124,7 +2124,7 @@ static int l_pcm_v1(lua_State *L) {
             lua_pushinteger(L, -1); return 1;
         }
         base.count = (uint32_t)(n / 2);
-    } else if (base.op == RM_PCM_SET_MIX) {
+    } else if (base.op == RM_PCM_SET_MIX || base.op == RM_PCM_SET_MIX_GUARDED) {
         bus.base = base;
         cmd = &bus.base;
         cmd->size = sizeof bus;
@@ -2713,7 +2713,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(PCM_STORE); CONSTANT(PCM_PLAY); CONSTANT(PCM_STOP);
     CONSTANT(PCM_QUERY_SPATIAL); CONSTANT(PCM_PLAY_SPATIAL); CONSTANT(PCM_UPDATE_SPATIAL);
     CONSTANT(PCM_QUERY_MIX); CONSTANT(PCM_SET_MIX); CONSTANT(PCM_PLAY_MIX);
-    CONSTANT(PCM_UPDATE_MIX); CONSTANT(PCM_MIX_V1);
+    CONSTANT(PCM_UPDATE_MIX); CONSTANT(PCM_SET_MIX_GUARDED);
+    CONSTANT(PCM_MIX_V1); CONSTANT(PCM_MIX_GUARDED_V1);
     CONSTANT(SCENE_VERSION_V1); CONSTANT(SCENE_ADDITIVE_V1); CONSTANT(SCENE_RADIAL_V1);
     CONSTANT(SCENE_TEXTURED_V1); CONSTANT(SCENE_MAX_SIDE_V1); CONSTANT(SCENE_MAX_VERTICES_V1);
     CONSTANT(SCENE_DEPTH_FADE_V1); CONSTANT(SCENE_SOFT_EDGE_V1);

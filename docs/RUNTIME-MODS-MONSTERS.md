@@ -551,9 +551,20 @@ static uint32_t decide(const RmMonsterViewV2 *v, RmMonsterControlV2 *out) {
 | `QUERY_SPATIAL`、`QUERY_MIX` | 用清零的基础结构分别查询。返回非零时退回已支持的操作。 |
 | `PLAY_SPATIAL`、`UPDATE_SPATIAL` | 每个活动音源使用唯一的非零 `tag`。用短渐变更新左右声级和高低通频率，频率为零时旁路。更新返回 0 表示成功，1 表示已结束，负值表示无效。 |
 | `SET_MIX`、`PLAY_MIX`、`UPDATE_MIX` | 可为单个实例配置双声道压限、前瞻与两路混响发送。`SET_MIX` 需零 `tag`。未分配到总线时可回退至移动声源。 |
+| `SET_MIX_GUARDED` | 使用与 `SET_MIX` 相同的参数。叠加时根据剩余余量临时衰减当前总线。失败时可尝试 `SET_MIX`。 |
 | `STOP` | 按 `actor,tag` 停止。`tag` 为零时释放该实例所有声部及总线。模组退出或初始化回退时回收采样页与播放状态。 |
 
 宿主总上限为 96 页、96 个同时播放的声部、6 条实例总线。混响和压限仅处理该实例显式送入的声部。模组负责计算声源距离、方向和遮挡。
+
+#### 叠加峰值保护 / Optional mix headroom
+
+单独压限的音源与 GU 的打击声相加时仍可能超过满幅。可在激活后使用命令 11 `RM_PCM_SET_MIX_GUARDED`，结构仍为 `RmPcmMixConfigV1`。成功后照常使用 `PLAY_MIX` 和 `UPDATE_MIX`。旧宿主会拒绝新命令，可以用原参数重试 `RM_PCM_SET_MIX`。Lua 先检查 `rm.PCM_SET_MIX_GUARDED` 是否存在，WASM 与 Native 通过返回码判断。`QUERY_MIX` 只确认基础总线能力。
+
+宿主先按原顺序混合 GU 和普通音源，再按槽位顺序加入开启保护的总线。每条受保护总线按样本同时检查 5.1 前置左右和立体声下混，左右联动降低增益，约 5 毫秒内恢复。已经混入的信号保持不变。这个功能不能修复原有失真，也不限制设备端的额外增益。
+
+An isolated actor limiter can still overload the output when combined with game hits. After activation, pass `RM_PCM_SET_MIX_GUARDED` (11) in the existing `RmPcmMixConfigV1`. Continue with `PLAY_MIX` and `UPDATE_MIX` on success. On an older host, retry with `RM_PCM_SET_MIX`. Check for `rm.PCM_SET_MIX_GUARDED` in Lua. WASM and Native can use the return code. `QUERY_MIX` checks basic mixing only.
+
+GU and ordinary sources retain their existing mix order. Guarded buses follow in slot order. Each protected bus checks both the front pair and stereo fold for every sample. Its channels share the reduction and recover in about 5 ms. This leaves previously mixed signals intact. It cannot repair existing clipping or protect against additional device gain.
 
 场景图集与绘制同样适用于三端。Lua 用 `rm.scene_atlas_v1(w,h,rgba)` 注册 RGBA8 字符串，再用 `rm.scene_submit_v1(flags, vertices, depth_span)` 提交三角形，顶点依次为 `{x,y,z,w,u,v,rgba}`，前四项是齐次裁剪坐标。WASM 用 `rm_scene_atlas_v1`、`rm_scene_submit_v1`，Native 用 `rm_native_scene_atlas_v1`、`rm_native_scene_submit_v1`。图集每模组一张，返回 0 表示已复制，不保证当前帧存在可绘制场景。见 [SDK 限制](../sdk/runtime-mod/README.md)。
 
