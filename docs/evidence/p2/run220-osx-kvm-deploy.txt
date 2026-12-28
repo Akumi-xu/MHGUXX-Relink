@@ -209,6 +209,27 @@ diagnostics; normal runs use the original `OpenCore/OpenCore.qcow2`.
 - `screen.png`, `screen2.png`, `screen3.png` (+ `.ppm`) in repo root were captured by
   the lead during the first verbose boot attempt; preserved as evidence.
 
+### 3.4 First install attempt OOM-killed at 6 GiB RAM (use 4096 MiB)
+
+With `ALLOCATED_RAM=6144` the first install attempt progressed for ~6 min (disk
+273 MB -> 3.8 GB, progress bar ~89%, ETA 1h46m) and then the **host OOM killer killed
+QEMU** at 03:00:39 (`journalctl --since "2026-12-29 03:00:00"`:
+
+```
+kswapd0 invoked oom-killer ...
+oom-kill: ... task=qemu-system-x86,pid=238927 ... oom_score_adj=200
+Out of memory: Killed process 238927 (qemu-system-x86) total-vm:7875812kB, anon-rss:6300892kB
+```
+
+Host only has ~15 GiB total; baseline desktop/agents use ~7-8 GiB and QEMU at 6 GiB guest
+had ~6.3 GB RSS. QEMU is launched from a DSH subprocess, so it inherits
+`oom_score_adj=200` and is the first OOM victim (`cat /proc/self/oom_score_adj` from a
+tool shell = 200). Mitigation: default `ALLOCATED_RAM=4096` (QEMU RSS ~4.3 GB; host
+available ~3.6 GB during install), keep other host memory use low while installing, and
+watch `free -m` / `install-monitor*.log`. `qemu-img check mac_hdd_ng.img` after the
+SIGKILL reported **no errors**, and the install restarted cleanly from the recovery
+image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
+
 ## 4. Current state (as of last update)
 
 - **Download**: DONE + verified (chunklist all 76 chunks match). `BaseSystem.dmg`

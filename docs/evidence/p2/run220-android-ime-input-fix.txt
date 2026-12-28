@@ -35,3 +35,9 @@ B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径—
 - 上游 PR #59（mhvuze/MHGURecomp:macos，6bd7958）：完整 Apple Silicon 端口（darwin.c、app bundle/原生设置窗、MoltenVK/MetalFX、打包签名），但 OPEN/CONFLICTING，仅 Apple Silicon 验证；x86_64 未验证。
 - 试合到本 fork：20 个冲突文件/61 hunks（含 3 个整文件 CRLF 冲突：host_input.c/vk.h/rt.h；忽略行尾后 18/59）；语义冲突集中在 Makefile/device/exec/fsr/config/settings/overlay/tests。另有 fork 新阻塞：gu_content.c 与 ffx_fg_glsl.c 内联汇编为 ELF/COFF（需 Mach-O __DATA,__const + _relink_gu 等）；品牌/路径约 101 处；Mac 原生设置表缺 ~54 个 fork 键；cloud 仅 win/linux；WAMR 默认关、LuaJIT 不支持 darwin（需 lua54/ci-macos）。
 - 评估：合并+首编译 M（约 1–2 人日）；Apple Silicon 可发布 L（1.5–2.5 周）；全对齐 XL（3–5 周）。本机 OSX-KVM 为 x86_64、无 Metal/GPU 直通，只能作编译/无头测试沙箱（还需先修 x86_64 假设/汇编），不能验证可玩 Mac 版；可玩发布必须 Apple Silicon 真机/CI runner。建议单独 macos 分支合入 PR 6bd7958、修 Mach-O 汇编/品牌/设置表，MVP 用 Apple Silicon + lua54 + 原生设置；暂不直接合 master；当前 Mac 用户可用 mhvuze 的 macos-0.23.5 发布。
+
+== 复核与补充（rstick-bug / hub-input-bug）==
+- 复核确认：`act_view` 每个 view 管理全部 16 个按钮位（`test_actions.c: act_view_managed(view,...) == 0xFFFF`），suppress 时 hold=0 确实清空所有 managed 按钮；原始字读取（标题 ZL+ZR、选项 L+R、R3 等）绕过 act_view；Hub 联机代码（ldn/autojoin/hubak/chat 等）没有额外输入锁：hubak 只在 Autokick 行选中时临时清 A；无其他 Hub 专属原因。
+- 复核修正：`SCREEN_KEYBOARD_HIDDEN` 时间戳改到 `overlay_event` 之前记录——设置菜单打开且游戏文本输入仍在时，overlay 可能把事件消费为 ImGui IME_HIDDEN，仍须启动取消；API 29 无 `onApplyWindowInsets` IME 分支的 caveat 已写入 `docs/ANDROID-INPUT-FIXES.md`；raw-word 表述改为“绕过 act_view 的原始读取”，不再绑定具体 R3 按钮。
+- `make test-actions`（本机无游戏资源）：**2,983,473 checks, 0 failures**（actions 层 suppression/managed 位/默认映射回归）。
+- 构建复查：review 修正后 `make -j4` relink 通过；`make PLATFORM=android ABI=arm64-v8a obj-android/arm64-v8a/rt/host_input.o` rc=0；`make ci` **2183** 双后端、docs **94/0**、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6。
