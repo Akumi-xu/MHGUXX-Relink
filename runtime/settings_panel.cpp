@@ -250,6 +250,22 @@ std::string fmt(const char *text, ...) {
     va_end(args);
     return buffer;
 }
+// Streamer privacy mask: while Streamer mode is on (in the draft being edited) and Privacy mask is on, friend and
+// session codes and save/game folder paths are shown as stars in this menu. What Confirm copies is the real value.
+bool privacy_masked() { return s.draft.streamer_mode != STREAMER_OFF && s.draft.streamer_privacy; }
+std::string privacy_code(const std::string &code) {
+    if (!privacy_masked() || code.empty()) return code;
+    char out[128];
+    config_privacy_mask_code(code.c_str(), out, sizeof out);
+    return out;
+}
+std::string privacy_path(const char *path) {
+    if (!path || !*path) return path ? path : "";
+    if (!privacy_masked()) return path;
+    char out[256];
+    config_privacy_mask_path(path, out, sizeof out);
+    return out;
+}
 // The menu's colours ([Application] Theme, applied as it is picked): Blue, the original look; Gold, a warm panel
 // where rows light up with a gold bar at their left instead of a frame, and tabs that are only their names,
 // underlined; and Hunter, after the game's own windows (the item pouch) - a maroon panel with a red and green rule at
@@ -581,10 +597,15 @@ bool equal(const Config &a, const Config &b) {
     SAME(confirm_exit);
     SAME(show_fps);
     SAME(streamer_mode);
-    SAME(streamer_position);
-    SAME(streamer_size);
+    SAME(streamer_pad_position);
+    SAME(streamer_pad_size);
+    SAME(streamer_key_position);
+    SAME(streamer_key_size);
     SAME(streamer_compact_keyboard);
     SAME(streamer_history);
+    SAME(streamer_theme);
+    SAME(streamer_opacity);
+    SAME(streamer_privacy);
     SAME(menu_chord);
     SAME(title_back_exit);
     SAME(show_battery);
@@ -1064,9 +1085,12 @@ void text(std::vector<Row> &rows, const char *id, const char *name, char *field,
     r.title = tr(name);
     r.value = shown;
     keyed(r, key);
-    const std::string title = r.title;
-    r.activate = [title, at, size, editor, check]() {
-        keyboard(title, (char *)&s.draft + at, size - 1,
+    const std::string title = r.title, rid = r.id;
+    r.activate = [title, rid, at, size, editor, check]() {
+        // While the streamer privacy mask is on, editing a save/backup folder starts blank: the real path is not shown.
+        const bool hide_path = (rid == "save.location" || rid == "backup.location") && privacy_masked();
+        const std::string initial = hide_path ? std::string() : std::string((char *)&s.draft + at);
+        keyboard(title, initial, size - 1,
                  [at, size, check](const std::string &typed, std::string &error) {
                      Config temp = s.draft;
                      SDL_strlcpy((char *)&temp + at, typed.c_str(), size);
@@ -1151,7 +1175,7 @@ void friend_row(std::vector<Row> &rows, const LdnFriend &f, const char *remove_r
     if (here) r.value = tr("In your hub");
     if (invite && f.invited) r.value = tr("Invited to your hub");
     if (removing) r.value = tr("Confirm removes");
-    r.help = f.code;
+    r.help = privacy_code(f.code);
     std::string fc = f.code, hc = f.hub, after = remove_row;
     r.enabled = removing || hub || invite;
     r.activate = [fc, hc, after, invite]() {
@@ -1185,7 +1209,7 @@ void friends_rows(std::vector<Row> &rows) {
         r.id = id;
         r.title = tr(title);
         bool shown = !copied.empty() && copied == code && SDL_GetTicks() - copied_at < 2000;
-        r.value = code.empty() ? std::string(tr(none)) : shown ? std::string(tr("Copied")) : code;
+        r.value = code.empty() ? std::string(tr(none)) : shown ? std::string(tr("Copied")) : privacy_code(code);
         r.help = tr(help);
         r.enabled = !code.empty();
         r.activate = [code]() {
@@ -1204,8 +1228,8 @@ void friends_rows(std::vector<Row> &rows) {
     j.title = tr("Join by code");
     switch (ldn_invite_state(code, sizeof code)) {
     case LDN_INVITE_SEARCHING: j.value = tr("Searching..."); break;
-    case LDN_INVITE_READY: j.value = fmt("%s: in Join Hub", code); break;
-    case LDN_INVITE_NOT_FOUND: j.value = fmt("%s: no such hub", code); break;
+    case LDN_INVITE_READY: j.value = fmt("%s: in Join Hub", privacy_code(code).c_str()); break;
+    case LDN_INVITE_NOT_FOUND: j.value = fmt("%s: no such hub", privacy_code(code).c_str()); break;
     case LDN_INVITE_OLD_SERVER: j.value = tr("The hub server is too old"); break;
     case LDN_INVITE_FAILED: j.value = tr("No answer"); break;
     default: j.value = tr("Enter a code"); break;
@@ -2575,10 +2599,15 @@ void reset_section() {
         c.fov = f.fov;
         c.ui_anchor = f.ui_anchor;
         c.streamer_mode = f.streamer_mode;
-        c.streamer_position = f.streamer_position;
-        c.streamer_size = f.streamer_size;
+        c.streamer_pad_position = f.streamer_pad_position;
+        c.streamer_pad_size = f.streamer_pad_size;
+        c.streamer_key_position = f.streamer_key_position;
+        c.streamer_key_size = f.streamer_key_size;
         c.streamer_compact_keyboard = f.streamer_compact_keyboard;
         c.streamer_history = f.streamer_history;
+        c.streamer_theme = f.streamer_theme;
+        c.streamer_opacity = f.streamer_opacity;
+        c.streamer_privacy = f.streamer_privacy;
 #if defined(MHGU_DUAL_SCREEN) && !defined(__ANDROID__) && !defined(MHGU_OHOS)  // (Android/OHOS: on its own tab)
         c.second_display = f.second_display;
         SDL_strlcpy(c.bottom_panels, f.bottom_panels, sizeof c.bottom_panels);
@@ -3266,18 +3295,33 @@ std::vector<Row> main_rows() {
         add_choice(r, "streamer.mode", "Streamer mode", c.streamer_mode,
                    {tr("Off"), tr("Auto"), tr("Controller"), tr("Keyboard")},
                    [](int v) { c.streamer_mode = v; }, ini("StreamerMode"));
-        r.back().help = tr("Shows the inputs held now in a box: the keyboard and mouse or the controller, following the device last used (or always the one picked). Use the rows below for its corner, size, compact keyboard and input history. For streams and recordings. Hidden while a menu is open or the on-screen touch controls are shown. Takes effect when Save is pressed.");
-        add_choice(r, "streamer.position", "Streamer position", c.streamer_position,
+        r.back().help = tr("Shows the inputs held now in a box: the keyboard and mouse or the controller, following the device last used (or always the one picked). Use the rows below for the controller and keyboard corners and sizes, compact keyboard, input history and stats, theme, opacity and privacy mask. For streams and recordings. Hidden while a menu is open or the on-screen touch controls are shown. Takes effect when Save is pressed.");
+        add_choice(r, "streamer.pad.position", "Controller position", c.streamer_pad_position,
                    {tr("Bottom left"), tr("Bottom right"), tr("Top left"), tr("Top right")},
-                   [](int v) { c.streamer_position = v; }, ini("StreamerPosition"));
-        r.back().help = tr("Where the input box sits: bottom left, bottom right, top left or top right of the window. Takes effect when Save is pressed.");
-        add_choice(r, "streamer.size", "Streamer size", c.streamer_size, {tr("Small"), tr("Medium"), tr("Large")},
-                   [](int v) { c.streamer_size = v; }, ini("StreamerSize"));
-        r.back().help = tr("How big the input box is: small, medium or large. Takes effect when Save is pressed.");
+                   [](int v) { c.streamer_pad_position = v; }, ini("StreamerControllerPosition"));
+        r.back().help = tr("Where the controller input box sits: bottom left, bottom right, top left or top right of the window. Takes effect when Save is pressed.");
+        add_choice(r, "streamer.pad.size", "Controller size", c.streamer_pad_size, {tr("Small"), tr("Medium"), tr("Large")},
+                   [](int v) { c.streamer_pad_size = v; }, ini("StreamerControllerSize"));
+        r.back().help = tr("How big the controller input box is: small, medium or large. Takes effect when Save is pressed.");
+        add_choice(r, "streamer.key.position", "Keyboard position", c.streamer_key_position,
+                   {tr("Bottom left"), tr("Bottom right"), tr("Top left"), tr("Top right")},
+                   [](int v) { c.streamer_key_position = v; }, ini("StreamerKeyboardPosition"));
+        r.back().help = tr("Where the keyboard input box sits: bottom left, bottom right, top left or top right of the window. Takes effect when Save is pressed.");
+        add_choice(r, "streamer.key.size", "Keyboard size", c.streamer_key_size, {tr("Small"), tr("Medium"), tr("Large")},
+                   [](int v) { c.streamer_key_size = v; }, ini("StreamerKeyboardSize"));
+        r.back().help = tr("How big the keyboard input box is: small, medium or large. Takes effect when Save is pressed.");
         add_bool(r, "streamer.compact", "Compact keyboard", &c.streamer_compact_keyboard, ini("StreamerCompactKeyboard"));
         r.back().help = tr("On: the keyboard drawing leaves out the navigation keys and numpad, so the keys are bigger. Off: the full keyboard. Takes effect when Save is pressed.");
-        add_bool(r, "streamer.history", "Input history", &c.streamer_history, ini("StreamerHistory"));
-        r.back().help = tr("On: a strip of the inputs pressed most recently (last 8) and an APM counter (inputs a minute over the last 5 seconds) are shown under the drawing. Off: only the inputs held now. Takes effect when Save is pressed.");
+        add_bool(r, "streamer.history", "Input history & stats", &c.streamer_history, ini("StreamerHistory"));
+        r.back().help = tr("On: a strip of the inputs pressed most recently (last 8), an APM counter (inputs a minute over the last 5 seconds), the total number of inputs pressed (KEYS) and the best press streak (COMBO) are shown with the drawing. Off: only the inputs held now. Takes effect when Save is pressed.");
+        add_choice(r, "streamer.theme", "Streamer theme", c.streamer_theme,
+                   {tr("Dark"), tr("Blue"), tr("Gold"), tr("Hunter"), tr("Bright")},
+                   [](int v) { c.streamer_theme = v; }, ini("StreamerTheme"));
+        r.back().help = tr("The colours of the input box: Dark, Blue, Gold, Hunter (the game's own window) or Bright (dark text on a pale box). Takes effect when Save is pressed.");
+        number(r, "streamer.opacity", "Streamer opacity (%)", &c.streamer_opacity, 30, 100, 5, ini("StreamerOpacity"));
+        r.back().help = tr("How opaque the whole input box is: 30% (faint) to 100% (solid). Takes effect when Save is pressed.");
+        add_bool(r, "streamer.privacy", "Privacy mask", &c.streamer_privacy, ini("StreamerPrivacy"));
+        r.back().help = tr("On: while Streamer mode is on, friend codes, session codes and save/game folder paths are masked in this menu (stars instead of the value). Off: shown as usual. The game's own screens and the cloud panel are not masked. Applies at once; saved with Save.");
 #if defined(MHGU_DUAL_SCREEN) && !defined(__ANDROID__) && !defined(MHGU_OHOS)  // (Android/OHOS: on its own tab)
         dual_screen_rows(r);
 #endif
@@ -3687,7 +3731,7 @@ std::vector<Row> main_rows() {
 #if !defined(__ANDROID__) && !defined(MHGU_OHOS)  // (Android/OHOS: its own tab's Save folder)
         header(r, "save.header", tr("Save data"));
         text(r, "save.location", "Save folder", c.save_location, sizeof c.save_location,
-             *c.save_location ? c.save_location : tr("Default folder"), ini("SaveLocation"));
+             *c.save_location ? privacy_path(c.save_location) : tr("Default folder"), ini("SaveLocation"));
         r.back().help = tr("Where the save is kept (the folder that holds save_0), for example on another drive or in a folder you sync. Type a path, or use Choose folder. Press Save, then restart the game. Your current save is not moved: copy the save_0 folder there first.");
         action(r, "save.location.pick", tr("Choose folder"), []() { ui_request_import(4); });
         r.back().help = tr("Opens your system's folder picker to choose the save folder.");
@@ -3699,7 +3743,7 @@ std::vector<Row> main_rows() {
         number(r, "backups.kept", "Backups to keep", &c.save_backups, (int)lo("BackupsKept"), (int)hi("BackupsKept"), 1, ini("BackupsKept"));
         r.back().help = tr("How many save backups are kept: past this many, the oldest is deleted.");
         text(r, "backup.location", "Backup folder", c.backup_location, sizeof c.backup_location,
-             *c.backup_location ? c.backup_location : tr("In the save folder"), ini("BackupLocation"));
+             *c.backup_location ? privacy_path(c.backup_location) : tr("In the save folder"), ini("BackupLocation"));
         r.back().help = tr("Where the save backups go, for example on another drive or in a folder you sync. Empty: a backups folder in the save folder, beside save_0. Type a path, or use Choose folder. Press Save, then restart the game. Backups already made stay where they are.");
         action(r, "backup.location.pick", tr("Choose folder"), []() { ui_request_import(11); });
         r.back().help = tr("Opens your system's folder picker to choose the backup folder.");
@@ -3794,10 +3838,10 @@ std::vector<Row> main_rows() {
 #endif
         action(r, "files.folder", tr("Files folder"), []() { ui_request_import(8); });
 #ifdef MHGU_OHOS
-        r.back().value = *files ? files : tr("App folder (default)");
+        r.back().value = *files ? privacy_path(files) : tr("App folder (default)");
         r.back().help = std::string(tr("Keeps the app's files (settings, save, mods, cheats, screenshots, log.txt) in the folder the launcher chose. Open the folder picker again from here."));
 #else
-        r.back().value = *files ? files : *problem ? tr("App folder (chosen folder not usable)") : tr("App folder (default)");
+        r.back().value = *files ? privacy_path(files) : *problem ? tr("App folder (chosen folder not usable)") : tr("App folder (default)");
         r.back().help = std::string(tr("Keeps the app's files (settings, save, mods, cheats, screenshots, log.txt) in a folder you choose, so you can open them with this device's file managers: the app's own folder, in Android/data, can't be opened by them. The app copies its files there (it asks before replacing older files already there) and closes; start it again. The game files are used where they are. Android asks for \"All files access\".")) +
                         (*problem ? std::string("\n\n") + problem : std::string());
 #endif
@@ -3807,11 +3851,11 @@ std::vector<Row> main_rows() {
 #ifdef MHGU_OHOS
         action(r, "save.folder", "Save folder", []() { ui_request_import(4); });
         const char *save_folder = std::getenv("MHGU_SAVE_DIR");
-        r.back().value = (save_folder && *save_folder) ? save_folder : tr("Save folder follows the config folder");
+        r.back().value = (save_folder && *save_folder) ? privacy_path(save_folder) : tr("Save folder follows the config folder");
         r.back().help = tr("Save folder follows the config folder chosen by the launcher.");
 #else
-        text(r, "save.folder", "Save folder", c.save_dir, sizeof c.save_dir, *c.save_dir ? c.save_dir : tr("App folder (default)"),
-             ini("SaveFolder"));
+        text(r, "save.folder", "Save folder", c.save_dir, sizeof c.save_dir,
+             *c.save_dir ? privacy_path(c.save_dir) : tr("App folder (default)"), ini("SaveFolder"));
         r.back().activate = []() { ui_request_import(4); };
         r.back().help = tr("Where the save is kept, so syncing software can keep it the same on your devices: pick the same folder on each. The folder holds save_0, like the PC version's save folder. Android asks for \"All files access\" so the app can use a folder outside its own. Press Save, then restart the app. Your current save is not moved: use Export save first to put it there.");
         action(r, "save.folder.reset", tr("Use the app's folder"), []() { s.draft.save_dir[0] = 0; }, *c.save_dir != 0);
@@ -3826,8 +3870,8 @@ std::vector<Row> main_rows() {
         action(r, "export.save", tr("Export save"), []() { ui_request_import(3); });
         r.back().help = tr("Copies the save's system and system_backup files out to any folder on this device, as a backup or to move it to another device.");
         header(r, "game.header", tr("Game files and mods"));
-        text(r, "game.folder", "Game files folder", c.game_dir, sizeof c.game_dir, *c.game_dir ? c.game_dir : tr("App folder (default)"),
-             ini("GameFolder"));
+        text(r, "game.folder", "Game files folder", c.game_dir, sizeof c.game_dir,
+             *c.game_dir ? privacy_path(c.game_dir) : tr("App folder (default)"), ini("GameFolder"));
         r.back().activate = []() { ui_request_import(7); };
         r.back().help = tr("Uses the game files where they are, for example on a USB drive or SD card, so they don't have to fit in the app's own folder. Pick the folder that holds exefs and romfs. Android asks for \"All files access\" so the app can read it. Press Save, then restart the app. Nothing is copied; the drive has to stay connected while you play.");
         action(r, "game.folder.reset", tr("Use the app's folder"), []() { s.draft.game_dir[0] = 0; }, *c.game_dir != 0);

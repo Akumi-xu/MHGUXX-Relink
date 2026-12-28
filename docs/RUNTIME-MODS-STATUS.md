@@ -10,7 +10,7 @@
 
 [三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。
 
-## 当前状态快照（2026-12-28，run214 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57/#58/#60/#61 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
+## 当前状态快照（2026-12-28，run215 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57/#58/#60/#61 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫（v17/992B）+ `test-layering` + `test-docs-links`（**93 文件 0 断链**）+ SDK/rmod_check（22 tests；`rmod_check` 0/0）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端（LuaJIT + Lua54，**1689 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` 正常 **1689/0** / skip-WASM **1410/0**（valgrind 0/0）；`tools/check_host_symbols.py` **58 项导出**（+`rm_native_register_controller_v1`）；`test-gu-content` **455/455/467/0** hooks（originals 428/428/440/1）；`test_mhgu_ports`/`gu_ports`/`gu_content_replay`/`test-gu-replay` 已删除；近期 master CI success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
@@ -720,6 +720,11 @@
 - `runtime/rt.h`：`MAX_MODULES` 128→**1024**（`MAX_PLUGINS=1022`）；`runtime/kernel.c`：新增 `MAX_REGIONS 4096` + `_Static_assert(MAX_REGIONS >= 3*MAX_MODULES + 128)`，regions 数组/两处硬编码改用 `MAX_REGIONS`；`runtime/forge.c` 修正过期 hook 文案。未改 hooks 2048 / interp 1024 / kept 2048 / 插件 guest 内存 140 MiB / scoped gates 256。
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
+
+## 主播模式增强二（run215，2026-12-28）
+
+- 鼠标移动方向盘；`StreamerTheme`（Dark/Blue/Gold/Hunter/Bright）+ `StreamerOpacity`（30–100）；`KEYS`/`COMBO` 统计（`APM x KEYS y COMBO z`）；每设备 `StreamerControllerPosition/Size` 与 `StreamerKeyboardPosition/Size`（替代 run214 全局 Position/Size）；`StreamerPrivacy` 隐私遮罩（好友码/会话码/存档等路径，设置菜单即时生效；仅本菜单）；无新导出/ABI（58）。
+- 验证：`make ci` 1689 双后端、docs 93/0；`test-settings`/`test-settings-panel`/`test-settings-locale`；真机 town 5 组截图（Dark 历史/统计/鼠标盘、Gold 70% TopRight Large Compact、Controller Blue BottomRight Small、Bright 浅色、Privacy On/Off 好友码对比）。未验证：Hunter 截图、路径/会话码真机菜单、摇杆点真机、Auto/Label 实机、Android/Windows 实机、译文母语审校。证据 `evidence/p2/run215-streamer-extras.txt`。
 
 ## 主播模式增强（run214，2026-12-28）
 

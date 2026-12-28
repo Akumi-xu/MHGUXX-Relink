@@ -168,6 +168,8 @@ struct Layout {
     uint64_t key = 0;
     float W = 0, fs = 0, need_h = 0, diag_w = 0;
     int scheme = 0;
+    ImVec2 mouse_c = {0, 0};  // the mouse's palm centre and gauge radius (keyboard scheme)
+    float mouse_r = 0;
     std::vector<Shape> shapes;
     std::vector<Decor> decor;
     std::vector<Chip> chips;
@@ -824,6 +826,8 @@ void build_layout(Layout &L, const BVParams &p, float W, int mode) {
         }
         // the mouse
         float mx = ox + (kbw + 1.4f) * u, my = oy + .4f * u, mw = mouse_w * u, mh = 5.6f * u;
+        L.mouse_c = ImVec2(mx + mw * .5f, my + mh * .68f);
+        L.mouse_r = mw * .32f;
         {
             Decor body;
             body.pts = rrect_poly(ImVec2(mx, my), ImVec2(mx + mw, my + mh), mw * .42f);
@@ -1265,6 +1269,17 @@ BVResult bv_draw(const char *id, float width, float height, const BVParams &p) {
                 break;
             }
         }
+    }
+    // the streamer input display's mouse movement gauge: an arrow and dot in the mouse's palm (zero: none)
+    if (p.scheme == BV_KEYBOARD && L.mouse_r > 0 && (p.mouse_dx != 0 || p.mouse_dy != 0)) {
+        ImVec2 c = L.mouse_c + off;
+        float r = L.mouse_r;
+        float mdx = std::clamp(p.mouse_dx, -1.f, 1.f), mdy = std::clamp(p.mouse_dy, -1.f, 1.f);
+        dl->AddCircle(c, r, with_alpha(C.line, .8f), 24, lw * 1.2f);
+        dl->AddCircleFilled(c, r * .2f, with_alpha(C.text_dim, .65f), 12);
+        ImVec2 tip(c.x + mdx * r * .8f, c.y + mdy * r * .8f);
+        dl->AddLine(c, tip, with_alpha(C.live, .9f), lw * 1.8f);
+        dl->AddCircleFilled(tip, std::max(2.f, r * .28f), with_alpha(C.live, .96f), 14);
     }
     // the dots where the arrows leave the inputs
     for (const Chip &c : L.chips) {

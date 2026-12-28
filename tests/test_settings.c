@@ -494,27 +494,61 @@ int main(int argc, char **argv) {
         set_env("MHGU_CONFIG", path);
         g_config = initial; config_load();
     }
-    {   // [Display] StreamerMode: off by default; a hot choice (Off, Auto, Controller, Keyboard); saved/live
+    {   // [Display] StreamerMode: off by default; a hot choice, per-device position/size, theme, opacity and privacy mask
+        const ConfigSetting *s;
         assert(config_defaults().streamer_mode == STREAMER_OFF && config_live_streamer_mode() == STREAMER_OFF);
-        assert(config_defaults().streamer_position == STREAMER_POS_BL && config_defaults().streamer_size == STREAMER_SIZE_MEDIUM);
+        assert(config_defaults().streamer_pad_position == STREAMER_POS_BL && config_defaults().streamer_pad_size == STREAMER_SIZE_MEDIUM);
+        assert(config_defaults().streamer_key_position == STREAMER_POS_BL && config_defaults().streamer_key_size == STREAMER_SIZE_MEDIUM);
         assert(!config_defaults().streamer_compact_keyboard && config_defaults().streamer_history);
-        const ConfigSetting *s = config_setting("StreamerMode");
+        assert(config_defaults().streamer_theme == STREAMER_THEME_DARK && config_defaults().streamer_opacity == 100 &&
+               config_defaults().streamer_privacy);
+        s = config_setting("StreamerMode");
         assert(s && s->section && !strcmp(s->section, "Display") && s->kind == SET_CHOICE && !s->restart &&
                s->choices && !strcmp(s->choices, "Off,Auto,Controller,Keyboard"));
-        s = config_setting("StreamerPosition");
+        s = config_setting("StreamerControllerPosition");
         assert(s && s->kind == SET_CHOICE && !s->restart && !strcmp(s->choices, "BottomLeft,BottomRight,TopLeft,TopRight"));
-        s = config_setting("StreamerSize");
+        s = config_setting("StreamerControllerSize");
+        assert(s && s->kind == SET_CHOICE && !s->restart && !strcmp(s->choices, "Small,Medium,Large"));
+        s = config_setting("StreamerKeyboardPosition");
+        assert(s && s->kind == SET_CHOICE && !s->restart && !strcmp(s->choices, "BottomLeft,BottomRight,TopLeft,TopRight"));
+        s = config_setting("StreamerKeyboardSize");
         assert(s && s->kind == SET_CHOICE && !s->restart && !strcmp(s->choices, "Small,Medium,Large"));
         s = config_setting("StreamerCompactKeyboard");
         assert(s && s->kind == SET_BOOL && !s->restart);
         s = config_setting("StreamerHistory");
         assert(s && s->kind == SET_BOOL && !s->restart);
+        s = config_setting("StreamerTheme");
+        assert(s && s->kind == SET_CHOICE && !s->restart && !strcmp(s->choices, "Dark,Blue,Gold,Hunter,Bright"));
+        s = config_setting("StreamerOpacity");
+        assert(s && s->kind == SET_INT && !s->restart && s->min == 30 && s->max == 100);
+        s = config_setting("StreamerPrivacy");
+        assert(s && s->kind == SET_BOOL && !s->restart);
         char h[2048];
         assert(config_help("StreamerMode", h, sizeof h) && strstr(h, "input display") && strstr(h, "Auto"));
-        assert(config_help("StreamerPosition", h, sizeof h) && strstr(h, "corner") && strstr(h, "BottomLeft"));
-        assert(config_help("StreamerSize", h, sizeof h) && strstr(h, "Small, Medium, Large"));
+        assert(config_help("StreamerControllerPosition", h, sizeof h) && strstr(h, "BottomLeft") && strstr(h, "Sizes"));
+        assert(config_help("StreamerControllerSize", h, sizeof h) && strstr(h, "Small, Medium, Large"));
+        assert(config_help("StreamerKeyboardPosition", h, sizeof h) && strstr(h, "BottomLeft"));
+        assert(config_help("StreamerKeyboardSize", h, sizeof h) && strstr(h, "Small, Medium, Large"));
         assert(config_help("StreamerCompactKeyboard", h, sizeof h) && strstr(h, "numpad"));
-        assert(config_help("StreamerHistory", h, sizeof h) && strstr(h, "APM"));
+        assert(config_help("StreamerHistory", h, sizeof h) && strstr(h, "APM") && strstr(h, "COMBO"));
+        assert(config_help("StreamerTheme", h, sizeof h) && strstr(h, "Dark, Blue, Gold, Hunter, Bright"));
+        assert(config_help("StreamerOpacity", h, sizeof h) && strstr(h, "30 to 100"));
+        assert(config_help("StreamerPrivacy", h, sizeof h) && strstr(h, "friend codes"));
+        char masked[64];
+        config_privacy_mask_code("ABCD-EFGH-JKMN-PQRS", masked, sizeof masked);
+        assert(!strcmp(masked, "****-****-****-****"));
+        config_privacy_mask_code("ab 12-x", masked, sizeof masked);
+        assert(!strcmp(masked, "** **-*"));
+        config_privacy_mask_code(NULL, masked, sizeof masked);
+        assert(!masked[0]);
+        config_privacy_mask_path("/home/user/save", masked, sizeof masked);
+        assert(!strcmp(masked, "****"));
+        config_privacy_mask_path("C:\\Users\\Me\\AppData\\save", masked, sizeof masked);
+        assert(!strcmp(masked, "****"));
+        config_privacy_mask_path("", masked, sizeof masked);
+        assert(!masked[0]);
+        config_privacy_mask_path(NULL, masked, sizeof masked);
+        assert(!masked[0]);
         char streamer_path[1200];
         snprintf(streamer_path, sizeof streamer_path, "%s.streamer", path);
         remove(streamer_path);
@@ -522,30 +556,51 @@ int main(int argc, char **argv) {
         g_config = initial; config_load();
         char *st = read_file(streamer_path);
         assert(st && strstr(st, "StreamerMode = Off") && strstr(st, "Streamer mode"));
-        assert(strstr(st, "StreamerPosition = BottomLeft") && strstr(st, "StreamerSize = Medium"));
+        assert(strstr(st, "StreamerControllerPosition = BottomLeft") && strstr(st, "StreamerControllerSize = Medium"));
+        assert(strstr(st, "StreamerKeyboardPosition = BottomLeft") && strstr(st, "StreamerKeyboardSize = Medium"));
         assert(strstr(st, "StreamerCompactKeyboard = Off") && strstr(st, "StreamerHistory = On"));
+        assert(strstr(st, "StreamerTheme = Dark") && strstr(st, "StreamerOpacity = 100") && strstr(st, "StreamerPrivacy = On"));
         free(st);
         Config sc = config_editable();
         sc.streamer_mode = STREAMER_AUTO;
-        sc.streamer_position = STREAMER_POS_TR;
-        sc.streamer_size = STREAMER_SIZE_LARGE;
+        sc.streamer_pad_position = STREAMER_POS_TR;
+        sc.streamer_pad_size = STREAMER_SIZE_LARGE;
+        sc.streamer_key_position = STREAMER_POS_TL;
+        sc.streamer_key_size = STREAMER_SIZE_SMALL;
         sc.streamer_compact_keyboard = 1;
         sc.streamer_history = 0;
+        sc.streamer_theme = STREAMER_THEME_HUNTER;
+        sc.streamer_opacity = 55;
+        sc.streamer_privacy = 0;
         assert(config_save(&sc, error, sizeof error) && config_live_streamer_mode() == STREAMER_AUTO &&
-               config_live_streamer_position() == STREAMER_POS_TR && config_live_streamer_size() == STREAMER_SIZE_LARGE &&
-               config_live_streamer_compact_keyboard() && !config_live_streamer_history() && !config_restart_key("StreamerMode"));
+               config_live_streamer_pad_position() == STREAMER_POS_TR && config_live_streamer_pad_size() == STREAMER_SIZE_LARGE &&
+               config_live_streamer_key_position() == STREAMER_POS_TL && config_live_streamer_key_size() == STREAMER_SIZE_SMALL &&
+               config_live_streamer_compact_keyboard() && !config_live_streamer_history() &&
+               config_live_streamer_theme() == STREAMER_THEME_HUNTER && config_live_streamer_opacity() == 55 &&
+               !config_live_streamer_privacy() && !config_restart_key("StreamerMode"));
         sc.streamer_mode = STREAMER_CONTROLLER;
-        sc.streamer_position = STREAMER_POS_BR;
-        sc.streamer_size = STREAMER_SIZE_SMALL;
+        sc.streamer_pad_position = STREAMER_POS_BR;
+        sc.streamer_pad_size = STREAMER_SIZE_SMALL;
+        sc.streamer_key_position = STREAMER_POS_BR;
+        sc.streamer_key_size = STREAMER_SIZE_LARGE;
         sc.streamer_compact_keyboard = 0;
         sc.streamer_history = 1;
+        sc.streamer_theme = STREAMER_THEME_LIGHT;
+        sc.streamer_opacity = 100;
+        sc.streamer_privacy = 1;
         assert(config_save(&sc, error, sizeof error) && config_live_streamer_mode() == STREAMER_CONTROLLER);
-        assert(config_live_streamer_position() == STREAMER_POS_BR && config_live_streamer_size() == STREAMER_SIZE_SMALL &&
-               !config_live_streamer_compact_keyboard() && config_live_streamer_history());
+        assert(config_live_streamer_pad_position() == STREAMER_POS_BR && config_live_streamer_pad_size() == STREAMER_SIZE_SMALL &&
+               config_live_streamer_key_position() == STREAMER_POS_BR && config_live_streamer_key_size() == STREAMER_SIZE_LARGE &&
+               !config_live_streamer_compact_keyboard() && config_live_streamer_history() &&
+               config_live_streamer_theme() == STREAMER_THEME_LIGHT && config_live_streamer_opacity() == 100 &&
+               config_live_streamer_privacy());
         g_config = initial; config_load();
         assert(config_editable().streamer_mode == STREAMER_CONTROLLER && config_live_streamer_mode() == STREAMER_CONTROLLER);
-        assert(config_editable().streamer_position == STREAMER_POS_BR && config_editable().streamer_size == STREAMER_SIZE_SMALL);
+        assert(config_editable().streamer_pad_position == STREAMER_POS_BR && config_editable().streamer_pad_size == STREAMER_SIZE_SMALL);
+        assert(config_editable().streamer_key_position == STREAMER_POS_BR && config_editable().streamer_key_size == STREAMER_SIZE_LARGE);
         assert(!config_editable().streamer_compact_keyboard && config_editable().streamer_history);
+        assert(config_editable().streamer_theme == STREAMER_THEME_LIGHT && config_editable().streamer_opacity == 100 &&
+               config_editable().streamer_privacy);
         remove(streamer_path);
         set_env("MHGU_CONFIG", path);
         g_config = initial; config_load();

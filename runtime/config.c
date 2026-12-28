@@ -70,10 +70,15 @@
     .fov = 1.0f,                                                                                    \
     .ui_anchor = UI_CENTER,                                                                         \
     .streamer_mode = STREAMER_OFF,                                                                   \
-    .streamer_position = STREAMER_POS_BL,                                                            \
-    .streamer_size = STREAMER_SIZE_MEDIUM,                                                           \
+    .streamer_pad_position = STREAMER_POS_BL,                                                        \
+    .streamer_pad_size = STREAMER_SIZE_MEDIUM,                                                       \
+    .streamer_key_position = STREAMER_POS_BL,                                                        \
+    .streamer_key_size = STREAMER_SIZE_MEDIUM,                                                       \
     .streamer_compact_keyboard = 0,                                                                  \
     .streamer_history = 1,                                                                           \
+    .streamer_theme = STREAMER_THEME_DARK,                                                           \
+    .streamer_opacity = 100,                                                                         \
+    .streamer_privacy = 1,                                                                           \
     /* [Anti-aliasing] */                                                                           \
     .msaa = 1,                                                                                      \
     .fxaa = FXAA_DEFAULT,                                                                           \
@@ -259,23 +264,31 @@ static const char DEFAULT_INI[] =
     "; Default: Off\n"
     "StreamerMode = Off\n"
     "\n"
-    "; Streamer position: which corner of the window the input box sits in.\n"
-    "; BottomLeft, BottomRight, TopLeft, TopRight\n"
-    "; Default: BottomLeft\n"
-    "StreamerPosition = BottomLeft\n"
-    "\n"
-    "; Streamer size: how big the input box is.\n"
-    "; Small, Medium, Large\n"
-    "; Default: Medium\n"
-    "StreamerSize = Medium\n"
+    "; Streamer box position and size, separately for the controller and the keyboard/mouse drawing.\n"
+    "; Positions: BottomLeft, BottomRight, TopLeft, TopRight. Sizes: Small, Medium, Large.\n"
+    "StreamerControllerPosition = BottomLeft\n"
+    "StreamerControllerSize = Medium\n"
+    "StreamerKeyboardPosition = BottomLeft\n"
+    "StreamerKeyboardSize = Medium\n"
     "\n"
     "; On: the keyboard drawing leaves out the navigation keys and numpad, so the keys are bigger.\n"
     "; Off: the full keyboard. Default: Off\n"
     "StreamerCompactKeyboard = Off\n"
     "\n"
-    "; On: the inputs pressed most recently (last 8) and an APM counter (inputs a minute over the last 5 seconds)\n"
-    "; show under the drawing. Off: only the inputs held now. Default: On\n"
+    "; On: the inputs pressed most recently (last 8), APM (inputs a minute over the last 5 seconds), the total number\n"
+    "; of inputs pressed (KEYS) and the best press streak (COMBO) show with the drawing. Off: only the inputs held now.\n"
+    "; Default: On\n"
     "StreamerHistory = On\n"
+    "\n"
+    "; Streamer box colours: Dark, Blue, Gold, Hunter, Bright. Default: Dark\n"
+    "StreamerTheme = Dark\n"
+    "\n"
+    "; Opacity of the whole streamer box, 30 to 100 percent. Default: 100\n"
+    "StreamerOpacity = 100\n"
+    "\n"
+    "; On: while Streamer mode is on (not Off), friend codes, session codes and save/game folder paths are masked\n"
+    "; in the settings menu. Off: shown as usual. Default: On\n"
+    "StreamerPrivacy = On\n"
     "\n"
     "[Anti-aliasing]\n"
     "; Multi-Sample Anti Aliasing, cycle modes with F7 key\n"
@@ -1148,11 +1161,20 @@ const ConfigSetting g_settings[] = {
      ERR_MISC},
     {"Display", "StreamerMode", SET_CHOICE, F(streamer_mode), 0, 0, 0, "Off,Auto,Controller,Keyboard", NULL, false,
      ERR_MISC},
-    {"Display", "StreamerPosition", SET_CHOICE, F(streamer_position), 0, 0, 0, "BottomLeft,BottomRight,TopLeft,TopRight",
-     NULL, false, ERR_MISC},
-    {"Display", "StreamerSize", SET_CHOICE, F(streamer_size), 0, 0, 0, "Small,Medium,Large", NULL, false, ERR_MISC},
+    {"Display", "StreamerControllerPosition", SET_CHOICE, F(streamer_pad_position), 0, 0, 0,
+     "BottomLeft,BottomRight,TopLeft,TopRight", NULL, false, ERR_MISC},
+    {"Display", "StreamerControllerSize", SET_CHOICE, F(streamer_pad_size), 0, 0, 0, "Small,Medium,Large", NULL, false,
+     ERR_MISC},
+    {"Display", "StreamerKeyboardPosition", SET_CHOICE, F(streamer_key_position), 0, 0, 0,
+     "BottomLeft,BottomRight,TopLeft,TopRight", NULL, false, ERR_MISC},
+    {"Display", "StreamerKeyboardSize", SET_CHOICE, F(streamer_key_size), 0, 0, 0, "Small,Medium,Large", NULL, false,
+     ERR_MISC},
     ON_OFF("Display", "StreamerCompactKeyboard", streamer_compact_keyboard, false),
     ON_OFF("Display", "StreamerHistory", streamer_history, false),
+    {"Display", "StreamerTheme", SET_CHOICE, F(streamer_theme), 0, 0, 0, "Dark,Blue,Gold,Hunter,Bright", NULL, false,
+     ERR_MISC},
+    {"Display", "StreamerOpacity", SET_INT, F(streamer_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
+    ON_OFF("Display", "StreamerPrivacy", streamer_privacy, false),
     {"Anti-aliasing", "MSAA", SET_CHOICE, F(msaa), 0, 0, 0, "Off|none|0|1|1x,2x|2,4x|4,8x|8", msaa_values, false, ERR_MISC},
     ON_OFF("Anti-aliasing", "FXAA", fxaa, false),
     {"Anti-aliasing", "FXAAMode", SET_CHOICE, F(fxaa_mode), 0, 0, 0, "Original,3_11", NULL, false, ERR_MISC},
@@ -1581,6 +1603,19 @@ bool config_equal(const ConfigSetting *s, const Config *a, const Config *b) {
     case SET_KEYS: return !memcmp(field_int(a, s->field), field_int(b, s->field), sizeof(int) * BIND_KEYS);
     default: return *field_int(a, s->field) == *field_int(b, s->field);
     }
+}
+
+void config_privacy_mask_code(const char *code, char *out, size_t size) {
+    if (!out || !size) return;
+    size_t n = 0;
+    if (code)
+        for (; *code && n + 1 < size; code++)
+            out[n++] = (unsigned char)*code < 128 && isalnum((unsigned char)*code) ? '*' : *code;
+    out[n] = 0;
+}
+void config_privacy_mask_path(const char *path, char *out, size_t size) {
+    if (!out || !size) return;
+    snprintf(out, size, "%s", path && *path ? "****" : "");
 }
 
 bool config_restart_key(const char *key) {

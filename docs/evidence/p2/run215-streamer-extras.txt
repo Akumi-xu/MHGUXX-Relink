@@ -1,0 +1,77 @@
+run215：主播模式增强二（鼠标移动指示、主题/透明度、总按键/连击、每设备位置/大小、隐私遮罩）（2026-12-28）
+
+== 背景 ==
+- run214 的主播模式是固定左下/统一大小 + 历史/APM + 摇杆点；本次按用户追加的 5 项继续加：
+  鼠标移动方向指示、直播隐私遮罩（好友码/房间码/存档路径）、自定义主题/透明度、总按键次数/连击统计、每个设备独立位置/大小。
+- 默认值仍保持「不打扰」：StreamerMode Off 时不显示输入框、不遮罩；本批新设置默认值见下。
+- run214 的 `[Display] StreamerPosition` / `StreamerSize` 为全局设置；本次改为每设备独立，旧键移除（仅 master 上存在过、无 release；
+  run214 证据文件与截图保留为历史记录，当前键名以本文件和 STREAMER-MODE.md 为准）。
+
+== 新设置（[Display]，Save 即时生效；Display Reset 全部恢复默认） ==
+- `StreamerControllerPosition` / `StreamerControllerSize`：手柄输入框位置（BottomLeft 默认 / BottomRight / TopLeft / TopRight）与大小（Small / Medium 默认 / Large）。
+- `StreamerKeyboardPosition` / `StreamerKeyboardSize`：键盘+鼠标输入框的位置与大小，默认同上。Auto 时按当前显示的设备取各自设置。
+- `StreamerHistory`（默认 On）：沿用历史条 + APM，并新增 `KEYS`（本次主播模式开启以来按下的总输入数）与 `COMBO`（最佳连续按下次数的连击记录；
+  两次按下间隔 ≤1.5 秒算连续）；标题行右侧显示 `APM x  KEYS y  COMBO z`。只统计按下边沿，摇杆方向不计；关时隐藏历史/APM/统计并清零。
+  隐藏（菜单/触控覆盖）时清空历史、APM 与当前连击但保留 KEYS/COMBO；StreamerMode 关闭或 History 关闭后重新计数。
+- `StreamerTheme`（默认 Dark）：Dark / Blue / Gold / Hunter / Bright。
+  * Dark：原深蓝黑 + 青色标题 + 绿色高亮（默认）。
+  * Blue：深蓝底、亮蓝边框/标题、绿高亮。
+  * Gold：深棕黑底、金色边框/标题/芯片、绿高亮。
+  * Hunter：游戏窗口风格：暗红底、红/绿顶底细线、金色边框/标题。
+  * Bright：浅灰白底、深色文字/线条、深绿高亮（浅色画面用）。
+  主题同时作用于输入框背景/边框/标题/APM/历史芯片和 binding_view 的线稿/文字/按住高亮；Game actions 屏幕的绘制不受影响（默认色未变）。
+- `StreamerOpacity`（30..100，默认 100）：整个输入框（背景、线稿、文字、APM、历史芯片）按百分比整体透明；实现为 ImGui 渲染后对该窗口 draw list
+  的每个顶点 alpha 乘以比例，背景游戏画面可透出。默认 100% 与旧行为一致。
+- `StreamerPrivacy`（On 默认 / Off）：隐私遮罩。仅当 StreamerMode != Off 且 Privacy On 时生效；按当前编辑中的草稿立即生效（无需先 Save 本行），
+  随 Save 持久化。
+  * 好友码 `Your friend code`：`7VSC-Y3XW-R56K-QY2Q` → `****-****-****-****`；好友列表 help 中的好友码同样打码（字母数字→`*`，保留 `-`/空格）。
+  * 会话/房间码 `Session code` 与 `Join by code` 行显示的代码同样按位打码（如 `****-****`）；Confirm 复制/加入仍使用真实代码。
+  * 存档路径：`Save folder` / `Backup folder`（PC `SaveLocation`/`BackupLocation`）以及 Android/OHOS 的 `Files folder` / `Save folder` /
+    `Game files folder` 的实际路径值显示为 `****`（默认/未设置时的说明文字保持原样，不泄露路径）。
+  * 编辑 Save/Backup folder 时：遮罩开启下键盘编辑器初始为空（不显示当前真实路径）；OS 文件选择器（Choose folder）及 Android/OHOS 文件夹选择器不在菜单遮罩内。
+  * 不遮罩：游戏本体的好友/房间界面（游戏自己绘制）、云存档面板、通知提示、settings 之外的调试/日志；本环境无 hub，故会话码行显示 No hub 未做真机对比。
+- 鼠标移动方向指示：`binding_view` 键盘图鼠标掌托处新增方向/速度盘（`BVParams.mouse_dx/mouse_dy`；-1..1，x 右、y 下）：
+  细圆环 + 中心点 + 指向当前位置的绿色箭头/圆点；静止时隐藏（不占绘制、不影响 Game actions 屏幕）。
+  原始计数来自 `host_input_mouse_motion()`（`mods_mouse_event` 累计所有物理鼠标移动，含捕获/菜单/自由指针；`MHGU_CONTROL` 的 `mousemove` 也计入），
+  overlay 以 ~60ms 平滑并按 1800 counts/s 归一化到满偏；隐藏时丢弃；不进入历史/APM/KEYS/COMBO。
+- 隐私打码纯函数：`config_privacy_mask_code()`（ASCII 字母数字→`*`，保留 `-`/空格/其他字符）、`config_privacy_mask_path()`（非空→`****`，空→空），
+  由 settings_panel 根据隐私开关调用；无新导出/ABI（仍 58），仅新增 `[Display]` 设置和内部 API。
+- 7 语言新增/更新文案：每设备位置/大小标题与说明、主题标题/说明、Theme 选项（复用已有 Dark/Blue/Gold，新增 Bright）、不透明度标题/说明、
+  隐私遮罩标题/说明、历史标题改为 Input history & stats 及说明、Streamer mode 说明更新；字体覆盖通过。
+- README*、docs/STREAMER-MODE.md 同步；默认行为（Off、BottomLeft/Medium、Dark、100%、History+Privacy On）与旧版一致。
+
+== 验证 ==
+- `make -j12` 通过。
+- `make ci`：`ci_rc=0`（见提交后最终验证）；`runtime-mod-test` 1689 双后端、docs 93/0、audio 57、rmod_check 22、native-abi v17、settings-locale 6、hit-settle 7。
+- `make test-settings`：新默认值、SET_CHOICE/SET_INT/ON_OFF、choices/ranges、INI 注释/help、默认模板含 4 个 Per-device 键 + Theme/Opacity/Privacy、
+  保存/重载、live getter（pad/key 不同位置大小、Hunter、55、privacy off/on）；隐私打码纯函数（好友码、含空格、NULL、路径/NULL/空、Windows 路径）。
+- `make test-settings-panel`：真实 ImGui 帧循环依次设置并保存：Controller position=Top right、Controller size=Large、Keyboard position=Top left、
+  Keyboard size=Small、Compact=On、History=Off、Theme=Bright（choice.4）、Opacity 100→85（D-pad 左 ×3）、Privacy=Off；每步核对 config_editable 与
+  config_live_*；既有 Display/Touch/Game actions 回归全部通过。
+- `make test-settings-locale`：2+6 tests OK（新文案 7 语言 + 字体；修复了 Dark/Blue/Gold/Light 重复键，Light 主题改名 Bright 避免与既有 Light 文案冲突）。
+- `make preview-bindings`、`make test-actions` 通过（binding_view 新字段默认不变）。
+- 真机 Linux（town，942×1014 带黑边窗口，`MHGU_CONTROL`；环境有 BEITONG D2Z 手柄 `20bc:5053`）：
+  1) 默认 Dark：依次 `W`、`Space`、`A`，再按住 `W`+`D`，`mousemove 900 0 3000`：`run215-streamer-history-stats.png` 显示
+     `APM 60  KEYS 5  COMBO 5`、历史 `W Space A W D`（最新 D 高亮）、W/D 高亮、鼠标掌托内方向盘箭头/圆点指向右；日志 `run215-streamer-history-stats.log.txt`。
+  2) 自定义：Keyboard TopRight + Large + Compact On + Theme Gold + Opacity 70，`mousemove -900 600 3000`：`run215-streamer-gold-opacity.png`
+     显示右上角大号紧凑键盘、金色主题、整体 70% 半透明（背景游戏/HUD 可透出）、`APM 60 KEYS 5 COMBO 5`、历史同样 5 项、鼠标盘指向左下。
+  3) Controller BottomRight + Small + Theme Blue：`run215-streamer-controller-blue.png` 显示右下小号蓝主题手柄框（本 run 手柄无按下事件，统计 0）。
+  4) Theme Bright：默认位置/大小：`run215-streamer-bright.png` 浅色底深色文字，`APM 48 KEYS 4 COMBO 4`、历史 `W Space W D`、W/D 高亮可读。
+  5) 隐私遮罩（F1 打开菜单 → 控制文件 `R`×4 切到 Friends 页）：
+     - `StreamerMode=Keyboard`（Privacy 默认 On）：`run215-streamer-privacy-on.png` 中 `Your friend code` 显示 `****-****-****-****`；
+     - 同配置 `StreamerPrivacy=Off`：`run215-streamer-privacy-off.png` 显示真实 `7VSC-Y3XW-R56K-QY2Q`；Session code 因无 hub 为 `No hub`。
+     对应日志 `run215-streamer-privacy-*.log.txt`。
+- 实机确认：`mousemove` 触发的鼠标方向盘（右、左下）；per-device 键盘 TopRight/Large、手柄 BottomRight/Small；Gold 70% 透明度；Blue/Bright 主题；
+  隐私遮罩对好友码生效且 Off 时恢复真实值；标题行统计 APM/KEYS/COMBO 与历史条。
+- 未验证/限制：Hunter 主题仅代码与配色检查（未截图）；存档路径打码走配置/面板单测与代码检查（未在真机菜单截图，PC 需配置非默认 SaveLocation；
+  好友码已真机对比）；会话/房间码打码在无 hub 环境下未真机展示（单测已覆盖打码规则）；隐私遮罩只作用于本菜单，游戏本体好友/房间界面、
+  云存档面板与通知不遮罩；鼠标方向盘是对原始计数的近似（1800 counts/s 满偏、60ms 平滑，非精确速度计）；`mousemove` 为合成输入；
+  摇杆位置点真机仍未验证；Auto 键盘↔手柄实机切换未验证；FaceButtons=Label 真机未验证；Android/Windows 实机、译文母语审校未做；
+  带黑边窗口按窗口角落定位；历史/APM/KEYS/COMBO 不持久化；无鼠标移动历史；主题/透明度只作用于输入框。
+
+== 提交后最终验证（master `337f8973`，run215）==
+- 本地 `make ci`：**1689 checks** 双后端 0 failures、docs **93/0**、audio 57、rmod_check 22、native-abi v17、settings-locale 6、hit-settle 7；`test-settings`、`test-settings-panel`（含隐私编辑修复后重跑）、`test-settings-locale`、`preview-bindings`、`test-actions` 通过；`make leak-runtime-mod` 未改运行时模块代码（run213 基线 1689/0、skip-WASM 1410/0）。
+- Android arm64 交叉编译：`make -j8 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview` → `android_rc=0`（仅编译未真机）。
+- GitHub `runtime-mods` CI（`337f8973`）：success。
+- GitHub Windows runtime CI（run `52304099951`，`337f8973`）：**success**（Windows 构建 + runtime-mod 测试 + `host-symbols: 23/23 COFF symbols + 58/58 exports OK`）。
+- 后续小修 `337f8973`：隐私遮罩开启时编辑 Save/Backup folder 的键盘初始为空、不显示真实路径；`test-settings-panel` 重跑通过；其余行为不变。

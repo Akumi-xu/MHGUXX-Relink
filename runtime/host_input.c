@@ -192,6 +192,8 @@ static struct { int x, y; bool down, valid; } test_ptr;
 static SDL_SpinLock mods_lock;
 static struct { float x, y, dx, dy; bool inside; uint32_t held, pressed; uint32_t rm_pressed; float rm_dx, rm_dy; } mods_mouse;  // (rm_*: Runtime Mods' own accumulate, independent of Forge's take)
 static SDL_AtomicInt mods_free;
+// (streamer input display: all physical mouse movement since the overlay last took it; under mods_lock)
+static float streamer_mouse_dx, streamer_mouse_dy;
 
 static int wheel_notches(const SDL_Event *e) {  // (> 0: up)
     return e->wheel.integer_y * (e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1);
@@ -204,6 +206,7 @@ static void mods_mouse_event(const SDL_Event *e) {
         mods_mouse.x = e->motion.x, mods_mouse.y = e->motion.y, mods_mouse.inside = true;
         mods_mouse.dx += e->motion.xrel, mods_mouse.dy += e->motion.yrel;
         mods_mouse.rm_dx += e->motion.xrel, mods_mouse.rm_dy += e->motion.yrel;
+        streamer_mouse_dx += e->motion.xrel, streamer_mouse_dy += e->motion.yrel;
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
         if (e->button.button >= 1 && e->button.button <= SDL_BUTTON_X2) {
@@ -217,11 +220,21 @@ static void mods_mouse_event(const SDL_Event *e) {
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         mods_mouse.held = 0;
+        streamer_mouse_dx = streamer_mouse_dy = 0;
         break;
     }
     SDL_UnlockSpinlock(&mods_lock);
 }
 
+// The physical mouse movement since the last call (counts; x right, y down), for the streamer input display. All
+// mouse motion counts, captured or not, wherever the pointer is; does not consume Forge's or Runtime Mods' state.
+void host_input_mouse_motion(float *dx, float *dy) {
+    SDL_LockSpinlock(&mods_lock);
+    if (dx) *dx = streamer_mouse_dx;
+    if (dy) *dy = streamer_mouse_dy;
+    streamer_mouse_dx = streamer_mouse_dy = 0;
+    SDL_UnlockSpinlock(&mods_lock);
+}
 // Runtime Mods' own view of the mouse (P4.3 input): held+pressed since the last take, movement since the last take;
 // does not consume Forge's mods_mouse state.
 void host_input_rm_mouse(HostMouse *out) {
@@ -1850,6 +1863,7 @@ static void mouse_update(int *rx, int *ry) {
         mouse_dx += test_vx * dt, mouse_dy += test_vy * dt;
         SDL_LockSpinlock(&mods_lock);  // (mods see it too)
         mods_mouse.dx += test_vx * dt, mods_mouse.dy += test_vy * dt;
+        streamer_mouse_dx += test_vx * dt, streamer_mouse_dy += test_vy * dt;
         SDL_UnlockSpinlock(&mods_lock);
     }
     if (mousecam_active()) {  // (the hunt camera turns by the counts themselves)
