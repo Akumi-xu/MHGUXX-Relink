@@ -68,3 +68,10 @@ run215：主播模式增强二（鼠标移动指示、主题/透明度、总按�
   云存档面板与通知不遮罩；鼠标方向盘是对原始计数的近似（1800 counts/s 满偏、60ms 平滑，非精确速度计）；`mousemove` 为合成输入；
   摇杆位置点真机仍未验证；Auto 键盘↔手柄实机切换未验证；FaceButtons=Label 真机未验证；Android/Windows 实机、译文母语审校未做；
   带黑边窗口按窗口角落定位；历史/APM/KEYS/COMBO 不持久化；无鼠标移动历史；主题/透明度只作用于输入框。
+
+== 提交后最终验证（master `337f8973`，run215）==
+- 本地 `make ci`：**1689 checks** 双后端 0 failures、docs **93/0**、audio 57、rmod_check 22、native-abi v17、settings-locale 6、hit-settle 7；`test-settings`、`test-settings-panel`（含隐私编辑修复后重跑）、`test-settings-locale`、`preview-bindings`、`test-actions` 通过；`make leak-runtime-mod` 未改运行时模块代码（run213 基线 1689/0、skip-WASM 1410/0）。
+- Android arm64 交叉编译：`make -j8 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview` → `android_rc=0`（仅编译未真机）。
+- GitHub `runtime-mods` CI（`337f8973`）：success。
+- GitHub Windows runtime CI（run `52304099951`，`337f8973`）：**success**（Windows 构建 + runtime-mod 测试 + `host-symbols: 23/23 COFF symbols + 58/58 exports OK`）。
+- 后续小修 `337f8973`：隐私遮罩开启时编辑 Save/Backup folder 的键盘初始为空、不显示真实路径；`test-settings-panel` 重跑通过；其余行为不变。
