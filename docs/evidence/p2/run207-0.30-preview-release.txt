@@ -30,3 +30,8 @@ run207：0.30.0-preview 第六版预览版发布（2026-12-28）
 - `SHA256SUMS-0.30.0-preview.txt`（Linux/Windows/Android；sha256 自身 `ca2f6f23066dd755a02cf7836203b1e03d3c9f7397fede1d419727a5e4da1e56`）。
 - GitHub pre-release `0.30.0-preview`（第六版；tag 指向最终发布文档提交）；`docs/RELEASE-P2-PREVIEW.md` 已重写为本版说明。
 - 未附：OHOS HAP、4:3 模组（单独交付下载目录）、Windows/Android 真机验证、联机双客户端验证、清理后通用内容逐项实机回归（run205 只做启动/城镇冒烟；#54/#55 实机依据为作者 Windows 60fps 离线任务）。
+
+== 发布结果（发布后补记）==
+- GitHub pre-release：https://github.com/MHRelink/MHGUXX-Relink/releases/tag/0.30.0-preview （title `0.30.0-preview — Runtime Mods P2 预览版（第六版）`，`isPrerelease=true`）。
+- tag `0.30.0-preview` → `ee1682c0`（最终发布文档提交；代码与 `3732fa1b` 相同，Windows artifact 从该 tag 构建）；release 4 资产 digest 与 `SHA256SUMS-0.30.0-preview.txt` 一致：Linux `074ac26f…` / Windows `c67faf5b…` / Android `5cba20ef…` / SHA256SUMS `ca2f6f23…`；从仓库根 `sha256sum -c dist/SHA256SUMS-0.30.0-preview.txt` 通过。
+- master CI（`ee1682c0`，docs-only）：runtime-mods success。
