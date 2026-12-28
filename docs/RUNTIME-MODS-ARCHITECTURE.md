@@ -147,8 +147,9 @@ game (GU)               ── hooked native points / actions / damage / AI / st
 | `RM_HOOK_DRIVE` / direct control | One subscriber per species; `all_variants` not allowed; drive requires action graph / controller and matching flags | Registration validation; non-owner writes rejected |
 | Scoped monster ops | 1..10, 33..40 (36 slot 0/1), 61, read-only 41/42 are queries; writes need local `DRIVE` ownership (exceptions: 50 INITIALIZE only in 42 CREATE, appearance 41/42 also in 51 MODEL_READY); registration event 60 forbids all ops; JSON payload only for 30..32, 42 (raw clip name), 55; 64-op budget per callback | Op returns failure / no effect; ownership and ranges checked in GU (`rm/ops*.rs`) |
 | World / group / node / exchange | World, group, node, riding and peer state are per-instance/owner; one exchange submission per instance/update; channels keep latest state and overwrite rules; sequences dedup and validate | Documented in MONSTERS.md; rejected/mismatched messages ignored or return failure |
-| Calls / instruction hooks (PC hooks) | Priority order; `AROUND` read-modify-write composes (A +10, B sees +10 then +100 → +110); identical writes merge; short-circuit/replace/patch conflicts recorded | `RM_CONFLICT_REPLACE_MULTIPLE`, `REPLACE_DETOUR`, `SHORT_CIRCUIT`, `PATCH_BYTES` rows; last writer wins where applicable |
-| Hook argument / result writes | Two mods writing the same slot without reading the earlier value: last write wins, recorded (`RM_CONFLICT_HOOK_WRITE`) | Grouped by `(entry address, slot, earlier mod, later mod)`; first values kept; slot named `r0..r3`, `entry_sp+0..12`, `result`; repeated occurrences counted (`xN`) and summarised at shutdown |
+| Calls / instruction hooks (PC hooks) | Priority order; `AROUND` read-modify-write composes (A +10, B sees +10 then +100 → +110); identical writes merge; `REPLACE` is exclusive whole-function takeover and is not auto-merged (use BEFORE/AROUND/AFTER to compose); short-circuit/replace conflicts recorded | `RM_CONFLICT_REPLACE_MULTIPLE`, `REPLACE_DETOUR`, `SHORT_CIRCUIT` rows; last writer wins where applicable |
+| Data patches (`patch_add`) | **Layered three-way (diff3) merge relative to the original bytes**: non-overlap applies; overlapping bytes equal to the effective value merge; a later patch writing the *original* byte on an unchanged byte leaves the earlier change there (so full-struct patches editing different fields compose); only a third value on a byte changed by an earlier layer is a real conflict | Conflict: whole later patch rejected atomically, first writer kept, `RM_CONFLICT_PATCH_BYTES` row with `original/current/wanted`; successful partial overlap logs `[rm] patch merge: … leaves N byte(s) to it`; remove recomputes from original + remaining layers. Caveat: a later patch cannot force an earlier-changed byte back to the original value (first-writer wins); use load order/mod switches |
+| Hook argument / result writes | Two mods writing the same slot: RMW composes; identical values merge; different absolute writes without reading are **not** bitwise-merged (flag vs enum/pointer ambiguity) → last writer wins, recorded (`RM_CONFLICT_HOOK_WRITE`) | Grouped by `(entry address, slot, earlier mod, later mod)`; first values kept; slot named `r0..r3`, `entry_sp+0..12`, `result`; repeated occurrences counted (`xN`) and summarised at shutdown; use `call_arg`/`call_result` RMW to compose |
 | `[Runtime]` load order / dependencies | Order and dependency checks happen before activation; required/optional/conflict declarations validated | Init error / failed mod row; F1 shows load order, diagnostics and dependencies |
 
 #### 6.3.1 冲突诊断参考
@@ -169,7 +170,10 @@ game (GU)               ── hooked native points / actions / damage / AI / st
 1. Register only what you own; use `content_claim_auto`/`content_alloc` for new IDs and check the
    error/owner on failure instead of assuming an ID.
 2. For monster hooks, subscribe to the narrowest species/event set; do not write a slot another mod
-   already wrote unless you read it first (`rm.call_arg`/`call_result` read-modify-write).
+   already wrote unless you read it first (`rm.call_arg`/`call_result` read-modify-write). For data
+   patches, build the buffer from the original bytes with only your own changes (the host diff3-merges
+   disjoint byte changes); a patch that also writes another mod's changed byte with the original value
+   is treated as "untouched here", and a third value is a real conflict.
 3. Use `hook_options` priorities only for a documented need; two mods legitimately sharing an entry
    should forward to `call_next` without writing unrelated registers.
 4. For DRIVE/direct control, assume one owner per species; negotiate through content/claims, not by
@@ -177,6 +181,10 @@ game (GU)               ── hooked native points / actions / damage / AI / st
 5. Test each mod alone, then A+B and B+A; check original call counts and final results; test weapon
    swap, leaving a quest and restart so stale handlers do not write a new state
    (`tests/test_runtime_mod.c` examples `test_hook_write_merge` / `test_hook_write_groups`).
+   For overlapping data patches, build the buffer from the original bytes with only your own changes:
+   disjoint changes diff3-merge (log `[rm] patch merge:`), a byte left at its original value is
+   "untouched here", and a third value on an earlier-changed byte is a conflict (whole patch
+   rejected). Use BEFORE/AROUND/AFTER for composable call hooks; keep REPLACE exclusive.
 6. Read `RUNTIME-MODS-MONSTERS.md` event/op ownership tables before adding a new hook or op; keep
    the 64-byte event / 128-byte op layouts and v17 ABI unchanged.
 
@@ -186,6 +194,11 @@ game (GU)               ── hooked native points / actions / damage / AI / st
   (GPR args/entry stack words/result); VFP registers and raw guest-memory writes are not tracked.
 - Conflict rows are per host session (in memory); they are not persisted across restarts.
 - The GU layer decides gameplay ownership; the host reports claims/errors but does not rewrite a
-  mod's chosen values except by the documented last-writer/priority rules.
+  mod's chosen values except by the documented last-writer/priority rules (and diff3 byte merging for
+  overlapping data patches relative to original bytes).
+- Data-patch merging is byte-granular and diff3-based; it cannot infer semantics of multi-byte fields,
+  so two patches changing different bytes of the same integer field still merge byte-wise and may
+  produce a value neither author intended as a whole field. Keep each field in one patch/mod or use
+  separate non-overlapping ranges; check the merge log/F1 conflicts.
 - No live-game/mixed-pack/multiplayer validation is claimed for the monster op/AI/codec/peer code
   added in #62/#65; the headless fixtures and host tests cover the protocol and ownership paths.

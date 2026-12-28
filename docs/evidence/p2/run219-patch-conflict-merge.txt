@@ -1,0 +1,42 @@
+run219：数据补丁三方合并（diff3）+ 冲突语义完善（2026-12-29）
+
+== 需求 ==
+- 用户：「完善我们的冲突合并，比如说，两个模组都要修改同一个地址，如果它们可以合在一起去修改……如果有误，请你自行思考处理」。
+- 目标：两个模组修改同一段数据地址时，能安全合并的自动合并；确实冲突的保持明确、原子、可诊断，不引入不安全的“按位猜测”。
+
+== 设计结论（为什么不是所有写都自动合并）==
+1. **数据补丁（`rm.patch_add`，字节层）可以做三方合并（diff3）**：
+   - 补丁层天然是“原始字节 + 作者改动”；后补丁在某个重叠字节写了**原始字节**，等同于“该字节我不管”，应保留前一层在那里的改动；写相同生效值则合并；只有写成既非原始值也非当前生效值的**第三个值**才是真冲突。
+   - 两个模组各自用完整结构体/字节段打补丁、但改的是不同字段/字节时（旧实现会因双方缓冲区里对方的字段都等于原始值而误报冲突并整段拒绝后补丁），现在可合并。
+   - 例：原始 `[00 00]`；A 打 `[11 00]`（改 byte0）；B 打 `[00 33]`（改 byte1）→ 合并结果 `[11 33]`，无冲突；移除 A 后剩余 `[00 33]`（B 改的 byte1 保留，A 的 byte0 回原始值）；移除 B 后回 `[00 00]`。
+   - 真冲突：A/前层把 byte2 改成 `0x33`、B 想改成 `0x99`（第三个值）→ **整个 B 原子拒绝**（B 的其他“新字节”也不部分应用），保留前层；记录 `RM_CONFLICT_PATCH_BYTES`，详情 `patch conflict at <addr>: original <o>, <owner> has <e>, <mod> wants <w>; first writer kept`；F1 → 模组 → 冲突与日志均可见；错误消息保留 `patch conflict at ... original .., another mod has .. (wanted ..); first writer kept`。
+   - 有重叠但成功保留前层字节时记日志 `[rm] patch merge: <mod> overlaps an earlier patch at <lo>..<hi> and leaves N byte(s) to it`。
+   - 移除层时 `patch_recompute()` 按原始字节 + 剩余层实际改动字节重算（不再简单最早层覆盖未改字节）。
+   - 明确限制：后补丁不能把前层改过的字节“强行改回原值”（永远被视为未改动；首写者优先；用加载顺序/开关模组决定）；字节级合并不知道多字节字段语义（两个模组改同一 int 的不同字节仍会逐字节合并，可能得到双方都未预期的整数值），应在同一字段/补丁内处理或使用不重叠范围并查看合并/冲突日志。
+2. **调用参数/返回值写（hook call args/result）保持“RMW 合并 + 相同值合并 + 不同绝对写冲突”**，不自动按位合并：
+   - 同一 32 位参数可能是标志位，也可能是枚举/计数/指针；例如 1 与 2 若为互斥枚举，OR 成 3 会静默产生非法值。宿主无法从数值判断语义，所以只做作者明确表达的 RMW（`call_arg`→`call_set_arg`/`call_result`，`+`/`|`/`&` 由作者决定）与相同值合并；不同绝对写仍 last-wins + `RM_CONFLICT_HOOK_WRITE`（#66 按入口/槽位/写入者对分组，槽位 `r0..r3`/`entry_sp+*`/`result`）。
+   - 已在 API/架构文档明确写出理由与作者做法。
+3. **REPLACE 不自动合并**：REPLACE 是整函数接管，两个 REPLACE 无法在不定义“谁调用谁”的前提下合并；第二个仍拒绝并记录 `RM_CONFLICT_REPLACE_MULTIPLE`。需要可组合修改请用 BEFORE/AROUND/AFTER（同一入口按优先级执行、共享调用帧，写入按上面的 RMW/冲突规则）。文档补充指引。
+4. **怪物事件多订阅者**：维持既有约定——所有匹配订阅者按优先级收到原始事件，首个合法决定生效；不把多个“决定”相加（#62/#65 文档已述，属于明确的“取首个而非合并”语义）。
+
+== 实现 ==
+- `runtime/runtime_mod.c`：
+  * 新增 `patch_effective_layer()`：按原始字节判断“实际改动层”；与原始字节相同的层字节被跳过，最早改动的层生效；`patch_effective()` 包装它。
+  * `rm_host_patch_add()`：逐字节三方判断（agree 当前生效值 / 无前层改动 / 后补丁保留原始字节→`kept++` / 第三值→记录冲突并整体拒绝）；成功后 `patch_recompute()`（不再直接 `ST8(nb)`，避免覆盖前层合并结果）；代码补丁解释器切换失败时回滚为 `p->active=0; patch_recompute()`（比原先逐字节恢复 orig 更正确，保留其他层改动）。
+  * `patch_recompute()` 沿用按地址重算，但使用新的有效字节语义。
+- `runtime/runtime_mod.h`：`RM_CONFLICT_PATCH_BYTES` 注释更新为三方合并/第三值冲突。
+- 文档：`docs/RUNTIME-MODS-API.md`（补丁三方合并规则/日志/限制 + hook 写不按位合并的理由 + REPLACE 指引 + 审核要点）、`docs/RUNTIME-MODS-ARCHITECTURE.md` §6.3/6.4/6.5（冲突矩阵更新、作者清单加入 diff3、边界说明）。
+- 测试：`tests/test_runtime_mod.c` 新增 Lua 模组 `patch-merge-a`/`patch-merge-b`（A `{11,00}`+frame 移除、B `{00,33}`）与 `patch-overlap`（`{99,44}` 撞 patch-b 的 byte2=0x33）；断言：
+  * 合并：loaded=2/failed=0/patches=2/conflicts=0、bytes `11 33`；A 移除后 `00 33`、patches=1；stop 后 `00 00`。
+  * 真冲突：loaded=1/failed=1/patches=1/conflicts=1、错误含 `patch conflict`、`original 00`、`has 33`、`wanted 99`；F1 行 `rm.manage.conflict.0` 含 `patch conflict at 10000002`、`original 00`、`patch-b has 33`、`patch-overlap wants 99`；bytes `33 00`（B 的 byte2 保留，冲突补丁的 byte3 未应用）。
+  * 原有 patch-a/b/same/conflict/code 回归全部保持。
+
+== 验证（Linux master 工作树，最终提交前）==
+- `make test-runtime-mod`：**2183 checks** 双后端 0 failures（原 2166，+17 条新断言/日志/状态检查）；日志示例：
+  `[rm] patch merge: patch-merge-b overlaps an earlier patch at 10000000..10000001 and leaves 1 byte(s) to it`
+  `patch merge: loaded=2 failed=0 patches=2 bytes=11 33 conflicts=0`
+  `patch overlap conflict: loaded=1 failed=1 patches=1 conflicts=1 bytes=33 00 err=patch-overlap: init error: main.lua:2: patch conflict at 10000002: original 00, another mod has 33 (wanted 99); first writer kept`
+- `make ci`：runtime-mod **2183** 双后端 0 failures、docs 93/0、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6。
+- `make leak-runtime-mod`：正常 **2183/0** / skip-WASM **1769/0**（valgrind 0 errors / 0 leaks）。
+- `python3 -B tests/test_rmod_check.py`：24 tests OK；`make test-gu-content` 仍 **461/461/473/0**（本次未改 GU；上一轮验证）。
+- 提交后最终 CI/Windows/Android 见文末。

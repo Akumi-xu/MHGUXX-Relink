@@ -1321,6 +1321,22 @@ static const char *LUA_PATCH_CONFLICT =
     "local h,e = rm.patch_add(0x10000002, {0x99}, 'c')\n"
     "if not h then error(e) end\n";
 
+// P? three-way patch merge: two mods patch the same range, each changing a different byte relative to the original
+// bytes (the other byte is left at its original value); overlapping untouched bytes are not conflicts.
+static const char *LUA_PATCH_MERGE_A =
+    "local h,e = rm.patch_add(0x10000000, {0x11, 0x00}, 'ma')\n"
+    "if not h then error(e) end\n"
+    "local done = false\n"
+    "local ev,ee = rm.event('host.frame', function() if not done then done = true; rm.patch_remove(h) end end)\n"
+    "if not ev then error(ee) end\n";
+static const char *LUA_PATCH_MERGE_B =
+    "local h,e = rm.patch_add(0x10000000, {0x00, 0x33}, 'mb')\n"
+    "if not h then error(e) end\n";
+// Real overlap conflict with an extra non-conflicting byte: patch-b has byte2=0x33, this patch wants byte2=0x99 (a
+// third value, conflict) and byte3=0x44; the whole patch must be rejected atomically (byte3 stays original 0x00).
+static const char *LUA_PATCH_OVERLAP =
+    "local h,e = rm.patch_add(0x10000002, {0x99, 0x44}, 'oc')\n"
+    "if not h then error(e) end\n";
 static const char *LUA_PATCH_CODE =
     "local h,e = rm.patch_add(0x370968, {0xAA, 0xBB}, 'code')\n"
     "if not h then error(e) end\n"
@@ -2753,6 +2769,52 @@ static void test_memory_patches(void) {
         CHECK(LD8(0x10000002) == 0x33);
         stop();
         CHECK(LD8(0x10000002) == 0x00);
+    }
+    memset(G2H(0x10000000), 0, 0x1000);
+    {
+        // diff3 merge: A changes byte 0, B changes byte 1, both pass the whole 2-byte range with the other byte at its
+        // original value (0x00) -> both layers merge; removing A leaves B's change only.
+        const char *ids[] = {"patch-merge-a", "patch-merge-b"};
+        start(ids, 2);
+        printf("patch merge: loaded=%d failed=%d patches=%d bytes=%02x %02x conflicts=%d\n", runtime_mods_loaded_count(),
+               runtime_mods_failed_count(), runtime_mods_patch_count(), LD8(0x10000000), LD8(0x10000001),
+               runtime_mods_conflicts_count(RM_CONFLICT_PATCH_BYTES));
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_patch_count() == 2);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_PATCH_BYTES) == 0);
+        CHECK(LD8(0x10000000) == 0x11 && LD8(0x10000001) == 0x33);
+        runtime_mods_frame(0.016f);  // merge-a's host.frame removes its layer
+        printf("after merge-a remove: patches=%d bytes=%02x %02x\n", runtime_mods_patch_count(), LD8(0x10000000), LD8(0x10000001));
+        CHECK(runtime_mods_patch_count() == 1);
+        CHECK(LD8(0x10000000) == 0x00 && LD8(0x10000001) == 0x33);
+        stop();
+        CHECK(LD8(0x10000000) == 0x00 && LD8(0x10000001) == 0x00);
+    }
+    memset(G2H(0x10000000), 0, 0x1000);
+    {
+        // true overlap: patch-b changed byte 2; overlap changes byte 2 to a third value and byte 3 to a new value ->
+        // whole patch rejected atomically, byte 2 keeps 0x33, byte 3 stays 0x00, one conflict row with original/current/wanted.
+        const char *ids[] = {"patch-b", "patch-overlap"};
+        start(ids, 2);
+        printf("patch overlap conflict: loaded=%d failed=%d patches=%d conflicts=%d bytes=%02x %02x err=%s\n",
+               runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_patch_count(),
+               runtime_mods_conflicts_count(RM_CONFLICT_PATCH_BYTES), LD8(0x10000002), LD8(0x10000003),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
+        CHECK(runtime_mods_patch_count() == 1);
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_PATCH_BYTES) == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "patch conflict") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "original 00") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "has 33") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "wanted 99") != NULL);
+        CHECK(LD8(0x10000002) == 0x33 && LD8(0x10000003) == 0x00);
+        Rows cb = {0};
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &cb);
+        const RmUiRow *cf = row_find(&cb, "rm.manage.conflict.0");
+        CHECK(cf && strstr(cf->title, "patch conflict at 10000002") && strstr(cf->title, "original 00") &&
+              strstr(cf->title, "patch-b has 33") && strstr(cf->title, "patch-overlap wants 99"));
+        stop();
+        CHECK(LD8(0x10000002) == 0x00 && LD8(0x10000003) == 0x00);
     }
     {
         const char *ids[] = {"patch-code"};
@@ -5965,6 +6027,9 @@ int main(int argc, char **argv) {
     mod("patch-b", "", LUA_PATCH_B);
     mod("patch-same", "", LUA_PATCH_SAME);
     mod("patch-conflict", "", LUA_PATCH_CONFLICT);
+    mod("patch-merge-a", "", LUA_PATCH_MERGE_A);
+    mod("patch-merge-b", "", LUA_PATCH_MERGE_B);
+    mod("patch-overlap", "", LUA_PATCH_OVERLAP);
     mod("patch-code", "", LUA_PATCH_CODE);
 
     test_android_drop_in();

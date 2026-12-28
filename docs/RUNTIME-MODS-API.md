@@ -1950,7 +1950,7 @@ focus index after drawing the page (no guest-memory pointer exposure). Linux: `m
 1. **静态检查**：`rmod_check.py MOD_DIR`（manifest/api/game/版本/依赖/locale/未知 API/事件/WASM/AOT magic）。
 2. **风险审计**：`rmod_audit.py MOD_DIR [--json]`；high 项逐条确认：
    - `guest_*`：地址是否来自 `point_addr/game_base` 或受控扫描？是否有边界检查/回退？
-   - 补丁：是否落在数据区？代码补丁是否同一函数内、是否自测？与别的 mod 重叠字节是否相同（相同合并/不同冲突）？
+   - 补丁：是否落在数据区？代码补丁是否同一函数内、是否自测？与别的 mod 重叠：相对原始字节改的是不同字节可三方合并（原值字节视为未改）、相同值合并、改到第三值才冲突（first-writer 保留）；避免用补丁把别人改过的字节改回原值（应视为冲突/不生效）。
    - 指令钩子：是否必须？优先入口/命名点；钩子函数整函数解释，性能是否可接受？
    - native：崩溃归因；是否有 `rmod_last_error`；是否只在必要时用 native（低延迟回调/宿主能力）？
 3. **打包/签名**：`rmod_pack.py keygen --out keys` → `pack MOD -o repo/id-ver.rmod --ed25519-key keys/ed25519.key` → `verify --ed25519-pub` → `index repo/ --ed25519-pub`。
@@ -1966,9 +1966,16 @@ focus index after drawing the page (no guest-memory pointer exposure). Linux: `m
   - **读-改-写（RMW）自动合并**：A `set_arg(0, arg(0)+10)`，B `set_arg(0, arg(0)+100)` → `+110`（按顺序复合）。
   - **相同绝对写自动合并**：都写 7 → 7，无冲突。
   - **不同绝对写（覆盖）不会算术合并**：后写生效（last-wins），记录 `RM_CONFLICT_HOOK_WRITE`（`rm.manage.conflict.N`，详情含点/槽/双方值）——审核时要求作者改为 RMW 或约定优先级。
+    - 为什么不自动做“按位合并”：同一个 32 位参数既可能是标志位，也可能是枚举/计数/指针（例如 1 与 2 可能表示互斥选项，OR 成 3 非法）；宿主无法从数值判断语义，自动按位合并会制造隐蔽错误。可合并的写请用 `call_arg`/`call_result` 读取后再写（RMW），让 `+`/`|`/`&` 的语义由作者明确表达；相同值自动合并。
   - BEFORE/AROUND：priority 大者先、同 priority 先注册先；AFTER：priority 小者先、同 priority 后注册先（LIFO）；所以“最后写”由该顺序决定。
-- **补丁**：不重叠都生效；重叠且字节相同合并；不同字节冲突（first-writer 保留，`RM_CONFLICT_PATCH_BYTES`）；移除按原始字节+剩余层重算。
-- **REPLACE**：第二个 REPLACE 冲突拒绝（`RM_CONFLICT_REPLACE_MULTIPLE`）；覆盖 Forge/端口既有 detour 默认拒绝（`RM_CONFLICT_REPLACE_DETOUR`），`rm.OVERRIDE` 才允许并记录。
+- **补丁（三方/diff3 合并）**：每个补丁层按“相对原始字节的改动”生效，而不是整段覆盖：
+  - 不重叠的字节都生效；重叠且写入相同字节（或与当前生效值相同）合并。
+  - 后一个补丁若在某个重叠字节上写的是**原始字节**，视为“这一字节不归我改”，保留前一个补丁的改动（整段结构体补丁各自只改自己字段即可共存）。
+  - 因此两个模组只要相对原始字节改的是**不同字节**（例如 A 改 byte0、B 改 byte1，两者都传入完整 2 字节），会自动合并；`[rm] patch merge: ... leaves N byte(s) to it` 记入日志。
+  - 只有“后一个补丁把某字节改成既非原始值、也非当前生效值的第三个值”才是真冲突：**整个后补丁原子拒绝**（前一个补丁保留，不部分应用），记录 `RM_CONFLICT_PATCH_BYTES`（`F1 → 模组 → 冲突`/日志，详情含 `original xx, <owner> has xx, <mod> wants xx`）。
+  - 移除一层后按原始字节 + 剩余层的改动字节重算：A 改的字节若 B 没改，A 移除后回到原始值；B 自己改的字节保留。
+  - 注意：后补丁在某字节写原始值会被当作“未改动”，因此不能用补丁把前一个模组改过的字节强行改回原值（首写者优先；用加载顺序/开关模组决定）；代码区补丁遵循同一合并/冲突规则。
+- **REPLACE**：第二个 REPLACE 冲突拒绝（`RM_CONFLICT_REPLACE_MULTIPLE`）；覆盖 Forge/端口既有 detour 默认拒绝（`RM_CONFLICT_REPLACE_DETOUR`），`rm.OVERRIDE` 才允许并记录。REPLACE 是整函数接管，两个 REPLACE 无法自动合并（未定义谁调用谁）；需要多模组共同修改同一入口时用 BEFORE/AROUND/AFTER——它们都会收到同一调用帧，按优先级执行，参数/返回值写入遵循上面的 RMW/冲突规则（例：两个 AROUND 各自 `set_arg(call,0,arg(call,0)+Δ)` 自动累加；绝对覆盖仍记录冲突）。`call_skip` 短路由 AROUND 负责，多个 AROUND 是否调用 `call_next` 属作者语义，不自动合并。
 - **AROUND 短路**：未 `call_next` → `RM_CONFLICT_SHORT_CIRCUIT`（仍生效，审核需确认意图）。
 - **事件**：所有订阅者都执行（各自独立，无共享写）；缓存/顺序审查即可。
 - **指令钩子**：同 PC 多处理器按 priority 全部执行；参数写入遵循同一 RMW/覆盖规则与 `RM_CONFLICT_HOOK_WRITE`。

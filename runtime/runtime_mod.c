@@ -3578,8 +3578,12 @@ int rm_host_guest_scan(RmMod *mod, const void *pat, int plen, uint32_t start, ui
     return n;
 }
 
-// ---- managed data patches (overlay: non-overlap applies, identical bytes merge, differing bytes conflict and the
-// first writer is kept; removing a layer recomputes the effective bytes from the original bytes + remaining layers).
+// ---- managed data patches: layered three-way merge relative to the original bytes.
+// A later patch may overlap an earlier one when its changes do not collide: bytes equal to the original byte in a
+// later patch are "left alone" (the earlier change is kept), bytes equal to the current effective value agree, and
+// only a byte changed to a third value is a real conflict (first writer kept, patch rejected as a whole, recorded as
+// RM_CONFLICT_PATCH_BYTES). Non-overlap and identical bytes already merged before. Removing a layer recomputes the
+// effective bytes from the original bytes + the remaining layers' changed bytes.
 // Code patches are refused in Phase 2a (hooking the function entry via rm.hook(addr, ...) is the supported path).
 static int patch_addr_in_code(uint32_t addr) {
     for (int i = 0; i < 2; i++) {
@@ -3591,21 +3595,6 @@ static int patch_addr_in_code(uint32_t addr) {
     return 0;
 }
 
-static int patch_effective(uint32_t addr, uint8_t *val) {
-    uint64_t best = UINT64_MAX;
-    int found = 0;
-    for (int i = 0; i < H->npatches; i++) {
-        RmPatch *p = H->patches[i];
-        if (!p->active || addr < p->addr || addr >= p->addr + (uint32_t)p->len) continue;
-        if (p->seq < best) {
-            best = p->seq;
-            *val = p->bytes[addr - p->addr];
-            found = 1;
-        }
-    }
-    return found;
-}
-
 static int patch_orig_find(uint32_t addr, uint8_t *orig) {
     for (int i = 0; i < H->npatch_orig; i++)
         if (H->patch_orig[i].addr == addr) {
@@ -3613,6 +3602,31 @@ static int patch_orig_find(uint32_t addr, uint8_t *orig) {
             return 1;
         }
     return 0;
+}
+
+// The earliest active layer whose byte actually changes the original byte; a byte equal to the original is an
+// untouched byte (diff3), so an earlier layer's change on it stays visible.
+static const RmPatch *patch_effective_layer(uint32_t addr, uint8_t *val) {
+    const RmPatch *best = NULL;
+    uint64_t best_seq = UINT64_MAX;
+    uint8_t orig = 0;
+    int have_orig = patch_orig_find(addr, &orig);
+    for (int i = 0; i < H->npatches; i++) {
+        RmPatch *p = H->patches[i];
+        if (!p->active || addr < p->addr || addr >= p->addr + (uint32_t)p->len) continue;
+        uint8_t b = p->bytes[addr - p->addr];
+        if (have_orig && b == orig) continue;  // (layer leaves the original byte alone)
+        if (p->seq < best_seq) {
+            best_seq = p->seq;
+            best = p;
+            if (val) *val = b;
+        }
+    }
+    return best;
+}
+
+static int patch_effective(uint32_t addr, uint8_t *val) {
+    return patch_effective_layer(addr, val) != NULL;
 }
 
 static void patch_recompute(void) {
@@ -3638,17 +3652,34 @@ int rm_host_patch_add(RmMod *mod, uint32_t addr, const void *bytes, int len, con
         if ((uint64_t)addr + (uint64_t)len > code_end) { set_error("patch_add: code patch spans more than one function (%08x..%08x)", addr, code_end); return -1; }
     }
     const uint8_t *nb = (const uint8_t *)bytes;
+    int kept = 0;  // bytes left to an earlier layer because this patch keeps the original byte there
     for (int i = 0; i < len; i++) {
-        uint8_t cur;
-        if (patch_effective(addr + (uint32_t)i, &cur) && cur != nb[i]) {
-            char d[220];
-            snprintf(d, sizeof d, "patch conflict at %08x: %s writes %02x, %s wants %02x; first writer kept", addr + (uint32_t)i,
-                     mod->id, cur, mod->id, nb[i]);
-            record_conflict(RM_CONFLICT_PATCH_BYTES, d);
-            set_error("patch conflict at %08x: another mod already wrote %02x (wanted %02x); first writer kept", addr + (uint32_t)i, cur, nb[i]);
-            return -1;
+        uint32_t a = addr + (uint32_t)i;
+        uint8_t eff = 0, orig = 0;
+        const RmPatch *layer = patch_effective_layer(a, &eff);
+        if (layer) {
+            if (!patch_orig_find(a, &orig)) orig = eff;  // (every accepted layer records its original bytes)
+        } else {
+            orig = eff = LD8(a);  // (no earlier change here)
         }
+        if (nb[i] == eff) continue;  // agrees with what is already there (or a new change where eff == orig)
+        if (eff == orig) continue;   // no earlier change on this byte: this patch changes it
+        if (nb[i] == orig) {         // diff3: this patch leaves the original byte here; keep the earlier change
+            kept++;
+            continue;
+        }
+        // A real conflict: this patch changes a byte that an earlier layer already changed to a third value.
+        char d[240];
+        const char *owner = layer && layer->mod ? layer->mod->id : "?";
+        snprintf(d, sizeof d, "patch conflict at %08x: original %02x, %s has %02x, %s wants %02x; first writer kept",
+                 a, orig, owner, eff, mod->id, nb[i]);
+        record_conflict(RM_CONFLICT_PATCH_BYTES, d);
+        set_error("patch conflict at %08x: original %02x, another mod has %02x (wanted %02x); first writer kept", a, orig, eff,
+                  nb[i]);
+        return -1;
     }
+    if (kept) LOG("[rm] patch merge: %s overlaps an earlier patch at %08x..%08x and leaves %d byte(s) to it\n", mod->id, addr,
+                  addr + (uint32_t)len - 1, kept);
     int slot = H->npatches;
     for (int i = 0; i < len; i++) {
         uint32_t a = addr + (uint32_t)i;
@@ -3671,12 +3702,12 @@ int rm_host_patch_add(RmMod *mod, uint32_t addr, const void *bytes, int len, con
     memcpy(p->bytes, nb, (size_t)len);
     snprintf(p->label, sizeof p->label, "%.47s", label ? label : "");
     p->seq = ++H->next_seq;
-    for (int i = 0; i < len; i++) ST8(addr + (uint32_t)i, nb[i]);
+    patch_recompute();  // (layered three-way merge: the new layer must not overwrite bytes another layer changed)
     if (is_code) {
         int r = dispatch_interpret(code_entry, code_end);
         if (r < 0) {
-            for (int i = 0; i < len; i++) { uint8_t o; if (patch_orig_find(addr + (uint32_t)i, &o)) ST8(addr + (uint32_t)i, o); }
             p->active = 0;
+            patch_recompute();
             set_error("patch_add: cannot switch %08x to the interpreter for this code patch", code_entry);
             return -1;
         }
