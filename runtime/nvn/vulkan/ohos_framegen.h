@@ -1,5 +1,5 @@
-// Graphics Accelerate Kit frame generation (超帧, Vulkan interpolation mode): runtime/nvn/vulkan/framegen.c.
-// HarmonyOS only, off by default (MHGU_FRAMEGEN=1). See framegen.c for what is and is not wired.
+// Graphics Accelerate Kit frame generation (超帧, Vulkan interpolation mode): runtime/nvn/vulkan/ohos_framegen.c.
+// HarmonyOS only, off by default ([Graphics] FrameGen / MHGU_FRAMEGEN=1). See ohos_framegen.c for details.
 #pragma once
 
 #ifdef MHGU_OHOS

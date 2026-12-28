@@ -48,6 +48,7 @@
 #include "../../overlay.h"
 #include "../../config.h"
 #include "framegen.h"
+#include "ohos_framegen.h"  // (declares this file's vk_framegen_* entry points before their definitions)
 
 // ============================================================ frame_generation_base.h / _vk.h, restated
 // The header is not in the OHOS native sysroot, so every type is declared here from the published API
@@ -359,13 +360,16 @@ static bool fgp_create(TexBackend *b, int dfmt) {
                                 .subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 1}};
     if (vkCreateImageView(g_vk.dev, &dv, NULL, &g_fgp.din_view) != VK_SUCCESS) { LOG("[framegen] depth view failed\n"); goto fail; }
 
-    // the previous real frame, kept only around a dump (MHGU_FRAMEGEN_DUMP)
-    if (getenv("MHGU_FRAMEGEN_DUMP") || true) {
+    // the previous real frame, kept only around a dump (MHGU_FRAMEGEN_DUMP=1 or =<n>; off unset/0)
+    {
+        const char *dump = getenv("MHGU_FRAMEGEN_DUMP");
+        if (dump && *dump && atoi(dump) != 0) {
         VkImageCreateInfo pc = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = cf,
                                 .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
                                 .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                                 .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
         vmaCreateImage(g_vk.vma, &pc, &ai, &g_fgp.prev_image, &g_fgp.prev_mem, NULL);
+        }
     }
 
     // 9. the kit's handles (CreateImage is after Activate in the official order)
@@ -416,18 +420,24 @@ fail:
     return false;
 }
 
-// MHGU_FRAMEGEN_DUMP=<n>: dump the n-th predicted frame and its neighbours (default: the 30th, 60th and 90th,
-// i.e. steady state, not the entry transition). -1: no dump.
+// MHGU_FRAMEGEN_DUMP=1: dump the 30th, 60th and 90th predicted frames and their neighbours (steady state, not the
+// entry transition); =<n> (n > 1): dump just the n-th; unset or =0: no dump, no extra image and no readback.
 static int fgp_dump_target(void) {
     static const int targets[] = {30, 60, 90};
     const char *e = getenv("MHGU_FRAMEGEN_DUMP");
-    if (e && atoi(e) == 0) return -1;
+    if (!e || !*e || atoi(e) == 0) return -1;
+    int n = atoi(e);
+    if (n > 1) return g_fgp.predicted_count == n - 1 ? n : -1;  // the frame before: keep ITS colour as "previous"
     for (size_t i = 0; i < sizeof targets / sizeof *targets; i++)
-        if (g_fgp.predicted_count == targets[i] - 1) return targets[i];  // the frame before: keep ITS colour as "previous"
+        if (g_fgp.predicted_count == targets[i] - 1) return targets[i];
     return -1;
 }
 static bool fgp_dump_frame(void) {
     static const int targets[] = {30, 60, 90};
+    const char *e = getenv("MHGU_FRAMEGEN_DUMP");
+    if (!e || !*e || atoi(e) == 0) return false;
+    int n = atoi(e);
+    if (n > 1) return g_fgp.predicted_count == n;
     for (size_t i = 0; i < sizeof targets / sizeof *targets; i++)
         if (g_fgp.predicted_count == targets[i]) return true;
     return false;
@@ -666,7 +676,7 @@ void vk_framegen_predicted_present(void) {
     VK_CHECK(vkResetCommandBuffer(cb, 0));
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     VK_CHECK(vkBeginCommandBuffer(cb, &bi));
-    // MHGU_FRAMEGEN_DUMP=<n>: copy the predicted image and the real frame it was predicted from to the CPU
+    // MHGU_FRAMEGEN_DUMP=1/<n>: copy the predicted image and the real frame it was predicted from to the CPU
     bool dump = g_fgp.prev_image && fgp_dump_frame();
     VkSpan rb = {0};
     if (dump) {

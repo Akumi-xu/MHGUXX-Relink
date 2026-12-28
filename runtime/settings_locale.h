@@ -3186,11 +3186,11 @@ static inline const char *settings_text(int language, const char *english) {
         {"MHGU CLOUD", "MHGU CLOUD"},
         {"Accept modded damage", "Aceptar daño de mods"},
         {"Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.", "Aplica los informes de golpe de otros cazadores aunque tu juego no tenga su arma, estilo, movimientos o daño. Para salas donde los jugadores usan mods distintos; esto confía en sus cifras de daño, así que úsalo solo con personas de confianza. La expulsión automática de tramposos sigue activa."},
-        {"Upscale / Frame generation", "Super-résolution / Génération d’images"},
-        {"Upscaler (XEngine)", "Super-résolution (XEngine)"},
-        {"XEngine spatial upscale (Vulkan). Enlarges the 3D picture to the screen size and turns on adaptive VRS.", "Super-résolution spatiale XEngine (Vulkan). Agrandit l’image 3D à la taille de l’écran et active le VRS adaptatif."},
-        {"Frame generation (interpolation)", "Génération d’images (interpolation)"},
-        {"Graphics Accelerate Kit interpolation (Vulkan). On-screen rate = render rate x 2; independent of the upscaler.", "Interpolation Graphics Accelerate Kit (Vulkan). Fréquence affichée = fréquence de rendu x 2 ; indépendante de la super-résolution."}
+        {"Upscale / Frame generation", "Superresolución / Generación de fotogramas"},
+        {"Upscaler (XEngine)", "Superresolución (XEngine)"},
+        {"XEngine spatial upscale (Vulkan). Enlarges the 3D picture to the screen size and turns on adaptive VRS.", "Superresolución espacial XEngine (Vulkan). Amplía la imagen 3D al tamaño de la pantalla y activa VRS adaptativo."},
+        {"Frame generation (interpolation)", "Generación de fotogramas (interpolación)"},
+        {"Graphics Accelerate Kit interpolation (Vulkan). On-screen rate = render rate x 2; independent of the upscaler.", "Interpolación de Graphics Accelerate Kit (Vulkan). Frecuencia en pantalla = frecuencia de renderizado × 2; independiente de la superresolución."}
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

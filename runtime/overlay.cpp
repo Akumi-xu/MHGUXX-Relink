@@ -88,7 +88,7 @@ extern "C" {
 
 extern "C" volatile uint64_t g_present_count;  // (runtime/rt.h: frames the game presented)
 #if defined(__OHOS__)
-extern "C" uint64_t vk_framegen_shown(void);  // (runtime/nvn/vulkan/framegen.c: real + predicted presents)
+extern "C" uint64_t vk_framegen_shown(void);  // (runtime/nvn/vulkan/ohos_framegen.c: real + predicted presents)
 #endif
 
 #define LOG(...) rt_log(__VA_ARGS__)  // (log.c: each line stamped with the local time)

@@ -68,6 +68,18 @@
 #define TOUCH_HIDE_WITH_CONTROLLER_DEFAULT 0
 #define TOUCH_HIDE_WITH_CONTROLLER_DEFAULT_INI "Off"
 #endif
+
+// [Graphics] FrameGen / Upscale exist only on OHOS (g_settings rows are under MHGU_OHOS): keep them out of the
+// default ini on other platforms, where config_load would log them as unknown settings.
+#if defined(MHGU_OHOS)
+#define OHOS_GFX_DEFAULT_INI \
+    "; Frame generation (Graphics Accelerate Kit, Vulkan interpolation, HarmonyOS): On / Off.\n" \
+    "FrameGen = Off\n" \
+    "; XEngine upscaler (HarmonyOS): On / Off.\n" \
+    "Upscale = On\n"
+#else
+#define OHOS_GFX_DEFAULT_INI ""
+#endif
 #define CONFIG_DEFAULT_VALUES                                                                       \
     /* [Display] */                                                                                 \
     .display_mode = DISPLAY_BORDERLESS,                                                             \
@@ -365,10 +377,7 @@ static const char DEFAULT_INI[] =
     "; Default: On\n"
     "AnimSurf = On\n"
     "\n"
-    "; Frame generation (Graphics Accelerate Kit, Vulkan interpolation, HarmonyOS): On / Off.\n"
-    "FrameGen = Off\n"
-    "; XEngine upscaler (HarmonyOS): On / Off.\n"
-    "Upscale = On\n"
+    OHOS_GFX_DEFAULT_INI
     "; Frame generation: a frame made between each two of the game's, twice as smooth. Needs FSR and SDR (HDR off).\n"
     "; Off, Light (very cheap, for slower graphics cards) or FSR (AMD FSR 3.1: costs much more)\n"
     "; Default: Off\n"
