@@ -1400,6 +1400,11 @@ static int streamer_total, streamer_streak, streamer_best;  // presses since str
 static uint64_t streamer_last_press_ns;
 static float streamer_mvx, streamer_mvy;  // smoothed mouse movement (-1..1; x right, y down)
 static uint64_t streamer_mv_ns;
+static float streamer_trail[24][2];  // recent mouse movement path (-1..1), oldest first
+static int streamer_trail_n;
+static float streamer_trail_x, streamer_trail_y;
+static bool streamer_stats_loaded, streamer_stats_dirty;  // KEYS/COMBO persisted in <config>.streamer-stats
+static uint64_t streamer_stats_saved_ns;
 static ImDrawList *streamer_dl;  // the box's window draw list, for the opacity pass after ImGui::Render
 static float streamer_dl_alpha = 1.f;
 // The box's palette per [Display] StreamerTheme (panel/line/text/dim/accent/accent_bright/live for binding_view, plus
@@ -1408,6 +1413,46 @@ struct StreamerPalette {
     ImU32 bg, border, title, apm, panel, line, text, dim, accent, accent_bright, live;
     ImU32 chip_bg, chip_bd, chip_text, new_bg, new_bd, new_text;
 };
+static ImU32 rgb_pack(uint32_t rgb, unsigned alpha) { return (rgb & 0xFFFFFFu) | ((ImU32)alpha << 24); }
+static uint32_t rgb_mix(uint32_t a, uint32_t b, float t) {
+    float u = 1.f - t;
+    auto ch = [&](int s) { return (unsigned)(((a >> s) & 255) * u + ((b >> s) & 255) * t + .5f); };
+    return ch(0) | ch(8) << 8 | ch(16) << 16;
+}
+static float rgb_lum(uint32_t c) {
+    return .2126f * (c & 255) / 255.f + .7152f * ((c >> 8) & 255) / 255.f + .0722f * ((c >> 16) & 255) / 255.f;
+}
+// StreamerTheme = Custom: background, accent and held-input colours chosen by the user; text/line/chips derive from
+// the background's brightness (dark text and lines on a light background).
+static StreamerPalette streamer_custom_palette(uint32_t bg, uint32_t acc, uint32_t live) {
+    bool light = rgb_lum(bg) > .55f;
+    uint32_t text = light ? 0x14181Fu : 0xF5F8FFu, dim = light ? 0x4E5866u : 0xB4C0CEu;
+    uint32_t line = rgb_mix(acc, bg, light ? .15f : .35f);
+    uint32_t title = light ? rgb_mix(acc, 0x000000u, .25f) : rgb_mix(acc, 0xFFFFFFu, .35f);
+    uint32_t chip_bg = light ? rgb_mix(bg, 0x000000u, .08f) : rgb_mix(bg, 0xFFFFFFu, .08f);
+    uint32_t new_bg = light ? rgb_mix(acc, 0xFFFFFFu, .55f) : rgb_mix(acc, 0x000000u, .45f);
+    uint32_t new_text = rgb_lum(acc) > .6f ? 0x0A0E14u : 0xF6FBFFu;
+    if (light && rgb_lum(acc) < .45f) new_text = 0xF6FBFFu;
+    StreamerPalette p;
+    p.bg = rgb_pack(bg, 215);
+    p.panel = rgb_pack(bg, 255);
+    p.border = rgb_pack(acc, 150);
+    p.title = rgb_pack(title, 240);
+    p.apm = rgb_pack(dim, 235);
+    p.line = rgb_pack(line, 175);
+    p.text = rgb_pack(text, 255);
+    p.dim = rgb_pack(dim, 230);
+    p.accent = rgb_pack(acc, 255);
+    p.accent_bright = rgb_pack(title, 255);
+    p.live = rgb_pack(live, 255);
+    p.chip_bg = rgb_pack(chip_bg, 205);
+    p.chip_bd = rgb_pack(rgb_mix(acc, bg, .35f), 130);
+    p.chip_text = rgb_pack(dim, 225);
+    p.new_bg = rgb_pack(new_bg, 240);
+    p.new_bd = rgb_pack(acc, 220);
+    p.new_text = rgb_pack(new_text, 255);
+    return p;
+}
 static StreamerPalette streamer_palette(int theme) {
     switch (theme) {
     case STREAMER_THEME_BLUE:
@@ -1434,6 +1479,9 @@ static StreamerPalette streamer_palette(int theme) {
                 IM_COL32(15, 105, 175, 255), IM_COL32(0, 80, 150, 255), IM_COL32(0, 150, 85, 255),
                 IM_COL32(220, 225, 232, 230), IM_COL32(130, 145, 165, 150), IM_COL32(55, 65, 80, 220),
                 IM_COL32(185, 215, 245, 240), IM_COL32(15, 105, 175, 210), IM_COL32(12, 35, 60, 255)};
+    case STREAMER_THEME_CUSTOM:
+        return streamer_custom_palette(config_live_streamer_custom_bg(), config_live_streamer_custom_accent(),
+                                       config_live_streamer_custom_live());
     default:  // Dark
         return {IM_COL32(7, 11, 17, 208), IM_COL32(111, 216, 255, 100), IM_COL32(160, 235, 255, 235), IM_COL32(190, 225, 242, 225),
                 IM_COL32(10, 14, 20, 255), IM_COL32(210, 220, 232, 160), IM_COL32(245, 248, 255, 255), IM_COL32(180, 192, 208, 220),
@@ -1451,13 +1499,55 @@ static void streamer_clear_presses(void) {
     streamer_last_press_ns = 0;
     streamer_mvx = streamer_mvy = 0;
     streamer_mv_ns = 0;
+    streamer_trail_n = 0;
+    streamer_trail_x = streamer_trail_y = 0;
 }
-// Hidden with the mode still on: the recent history/APM/streak start fresh, the session's KEYS/COMBO totals stay.
+// Hidden with the mode still on: the recent history/APM/streak start fresh, the saved KEYS/COMBO totals stay.
 static void streamer_clear_hidden(void) { streamer_clear_presses(); }
 static void streamer_reset_state(void) {
     streamer_clear_presses();
-    streamer_total = streamer_best = 0;
     streamer_prev_pad = false;
+}
+// KEYS (total presses) and COMBO (best streak) outlive a run: a small text file beside the settings file
+// ("<config>.streamer-stats": keys=N / combo=N). Written at most once a second while they change, and when the box
+// hides or is turned off; Reset input statistics in the menu clears it at once.
+static void streamer_stats_path(char *out, size_t size) {
+    char cfg[1024];
+    config_path(cfg, sizeof cfg);
+    snprintf(out, size, "%s.streamer-stats", cfg);
+}
+static void streamer_stats_load(void) {
+    if (streamer_stats_loaded) return;
+    streamer_stats_loaded = true;
+    char path[1100];
+    streamer_stats_path(path, sizeof path);
+    if (FILE *f = fopen(path, "rb")) {
+        char line[128];
+        while (fgets(line, sizeof line, f)) {
+            int v = 0;
+            if (sscanf(line, "keys=%d", &v) == 1 && v > 0) streamer_total = v;
+            else if (sscanf(line, "combo=%d", &v) == 1 && v > 0) streamer_best = v;
+        }
+        fclose(f);
+    }
+    streamer_stats_dirty = false;
+    streamer_stats_saved_ns = SDL_GetTicksNS();
+}
+static void streamer_stats_save(void) {
+    char path[1100];
+    streamer_stats_path(path, sizeof path);
+    if (FILE *f = fopen(path, "wb")) {
+        fprintf(f, "keys=%d\ncombo=%d\n", streamer_total, streamer_best);
+        fclose(f);
+    }
+    streamer_stats_dirty = false;
+    streamer_stats_saved_ns = SDL_GetTicksNS();
+}
+void streamer_stats_reset(void) {  // (the Display tab's Reset input statistics; settings_panel.h)
+    streamer_total = streamer_best = 0;
+    streamer_stats_loaded = true;
+    streamer_stats_dirty = false;
+    streamer_stats_save();
 }
 static bool streamer_is_stick(int code) { return code >= BV_STICK_L_UP && code <= BV_STICK_R_RIGHT; }
 static bool streamer_has_code(const int *a, int n, int code) {
@@ -1551,6 +1641,7 @@ static void draw_streamer(uint64_t now, float scale, float mouse_dx, float mouse
     if (!history_on) {
         streamer_reset_state();
     } else {
+        streamer_stats_load();
         if (pad != streamer_prev_pad) streamer_prev_n = 0;
         streamer_prev_pad = pad;
         for (int i = 0; i < nev; i++) {
@@ -1568,6 +1659,7 @@ static void draw_streamer(uint64_t now, float scale, float mouse_dx, float mouse
             else streamer_streak = 1;
             streamer_last_press_ns = now;
             if (streamer_streak > streamer_best) streamer_best = streamer_streak;
+            streamer_stats_dirty = true;
         }
         for (int i = 0; i < nev; i++) streamer_prev[i] = ev[i];
         streamer_prev_n = nev;
@@ -1578,6 +1670,7 @@ static void draw_streamer(uint64_t now, float scale, float mouse_dx, float mouse
             if (streamer_press_ns[slot] >= cutoff) recent++;
         }
         apm = recent * 12;  // (over 5 s: presses * 60 / 5)
+        if (streamer_stats_dirty && now - streamer_stats_saved_ns >= 1000000000ull) streamer_stats_save();
     }
     // mouse movement gauge: counts/s smoothed over ~60 ms, clamped to -1..1 (x right, y down)
     float mdt = streamer_mv_ns && now > streamer_mv_ns ? (float)(now - streamer_mv_ns) * 1e-9f : 1.f / 60.f;
@@ -1591,6 +1684,29 @@ static void draw_streamer(uint64_t now, float scale, float mouse_dx, float mouse
         if (fabsf(streamer_mvy) < .015f) streamer_mvy = 0.f;
     } else {
         streamer_mvx = streamer_mvy = 0.f;
+    }
+    bool trail_on = config_live_streamer_mouse_trail() && !pad;
+    if (trail_on) {
+        streamer_trail_x += mouse_dx * .006f;
+        streamer_trail_y += mouse_dy * .006f;
+        float tm = sqrtf(streamer_trail_x * streamer_trail_x + streamer_trail_y * streamer_trail_y);
+        if (tm > .92f) streamer_trail_x *= .92f / tm, streamer_trail_y *= .92f / tm;
+        if (mouse_dx == 0 && mouse_dy == 0) streamer_trail_x *= .85f, streamer_trail_y *= .85f;
+        if (fabsf(streamer_trail_x) < .025f && fabsf(streamer_trail_y) < .025f && mouse_dx == 0 && mouse_dy == 0) {
+            streamer_trail_x = streamer_trail_y = 0.f;
+            streamer_trail_n = 0;
+        } else {
+            if (streamer_trail_n == 24) {
+                memmove(streamer_trail, streamer_trail + 1, sizeof(float) * 2 * 23);
+                streamer_trail_n = 23;
+            }
+            streamer_trail[streamer_trail_n][0] = streamer_trail_x;
+            streamer_trail[streamer_trail_n][1] = streamer_trail_y;
+            streamer_trail_n++;
+        }
+    } else {
+        streamer_trail_n = 0;
+        streamer_trail_x = streamer_trail_y = 0.f;
     }
     const ImGuiViewport *vp = ImGui::GetMainViewport();
     int size_choice = pad ? config_live_streamer_pad_size() : config_live_streamer_key_size();
@@ -1621,6 +1737,9 @@ static void draw_streamer(uint64_t now, float scale, float mouse_dx, float mouse
     } else {
         p.mouse_dx = streamer_mvx;
         p.mouse_dy = streamer_mvy;
+        if (trail_on)
+            for (int i = 0; i < streamer_trail_n && i < 24; i++)
+                p.mouse_trail[i][0] = streamer_trail[i][0], p.mouse_trail[i][1] = streamer_trail[i][1], p.mouse_trail_n = i + 1;
     }
     p.colors = bv_colors_from(pal.panel, pal.line, pal.text, pal.dim, pal.accent, pal.accent_bright, IM_COL32(255, 140, 90, 255),
                               pal.live);
@@ -1656,7 +1775,7 @@ static void draw_streamer(uint64_t now, float scale, float mouse_dx, float mouse
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
                      ImGuiWindowFlags_NoScrollWithMouse);
     streamer_dl = ImGui::GetWindowDrawList();
-    streamer_dl_alpha = std::clamp(config_live_streamer_opacity() / 100.f, 0.f, 1.f);
+    streamer_dl_alpha = std::clamp((pad ? config_live_streamer_pad_opacity() : config_live_streamer_key_opacity()) / 100.f, 0.f, 1.f);
     ImDrawList *dl = streamer_dl;
     ImVec2 p1(pos.x + panel_w, pos.y + panel_h);
     float round = 8.f * ui;
@@ -2475,10 +2594,11 @@ void overlay_frame(void *cpu) {
     streamer_dl_alpha = 1.f;
     if (streamer && !g_open && !editing && !config_live_touch_enable())
         draw_streamer(now, scale, streamer_mdx, streamer_mdy);
-    else if (streamer)
-        streamer_clear_hidden();
-    else
-        streamer_reset_state();
+    else {
+        if (streamer) streamer_clear_hidden();
+        else streamer_reset_state();
+        if (streamer_stats_dirty) streamer_stats_save();
+    }
     if (notice) draw_notice(now, scale);
     if (chat) draw_chat(line, now, scale);
     if (fps && !(editing && TouchDisplays::phone())) draw_fps(now);

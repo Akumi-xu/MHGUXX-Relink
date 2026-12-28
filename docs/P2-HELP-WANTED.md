@@ -42,6 +42,11 @@
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
 
+## 主播模式增强三（run216，2026-12-28）
+
+- 追加 5 项：Custom 主题三色（`StreamerCustomBackground/Accent/Live`，RRGGBB）、每设备 opacity（`StreamerControllerOpacity`/`StreamerKeyboardOpacity`，替代全局 `StreamerOpacity`）、鼠标轨迹（`StreamerMouseTrail`，默认 On，掌托内短轨迹）、KEYS/COMBO 跨运行持久化（`<config>.streamer-stats` + 「Reset input statistics」）、云存档面板隐私遮罩（连接设置账号/密码 `****`+说明、状态栏账号/密码/路径打码，按钮用真值）。
+- 验证：`make ci` 1689 双后端、docs 93/0；`test-settings`（含 parse_color/非法颜色回落）、`test-settings-panel`（opacity 90/75、Custom 颜色行、Mouse trail Off、Reset 动作、回归）、`test-settings-locale`；真机 town：Custom+75%+TopRight/Large/Compact+轨迹+`APM 60 KEYS 5 COMBO 5`（stats `keys=5 combo=5`）→ 二次启动 `APM 24 KEYS 7 COMBO 5`（`keys=7 combo=5`）；Controller 55%；云面板 Privacy On `****` vs Off 真实账号/密码。未验证：Custom 浅色背景真机、MouseTrail Off 真机、Reset 真机点击、云状态含路径真机、Hunter 截图、摇杆点、Auto/Label、Android/Windows 实机、译文；游戏本体/云远程存档名/OS 选择器不遮。证据 `evidence/p2/run216-streamer-extras2.txt`。
+
 ## 主播模式增强二（run215，2026-12-28）
 
 - 追加 5 项：鼠标移动方向指示（鼠标掌托内方向盘，原始计数/60ms 平滑/1800 counts/s 满偏）；直播隐私遮罩 `StreamerPrivacy`（默认 On，仅 StreamerMode 开启时：好友码/会话码按位→`*`、好友 help 码、存档/备份/文件/游戏目录实际路径→`****`；设置菜单即时生效；游戏本体/云面板/通知不遮）；`StreamerTheme`（Dark/Blue/Gold/Hunter/Bright）+ `StreamerOpacity`（30–100，整体顶点 alpha）；`KEYS` 总数 + `COMBO` 最佳连击（≤1.5s 间隔）显示于标题行 `APM KEYS COMBO`；每设备独立位置/大小（替代 run214 全局 `StreamerPosition/Size`，仅 master 存在、无 release）。

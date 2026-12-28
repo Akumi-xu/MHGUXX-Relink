@@ -2,6 +2,7 @@
 // Copyright (c) 2026 MEKCCK and NovemLaurant
 #include "cloud_panel.h"
 #include "cloud.h"
+#include "config.h"
 #include "imgui.h"
 #include <SDL3/SDL.h>
 #ifdef _WIN32
@@ -328,6 +329,27 @@ bool button(const char *text) {
     if (ui.focus) { ImGui::SetItemDefaultFocus(); ImGui::SetKeyboardFocusHere(-1); ui.focus = false; }
     return hit;
 }
+// Streamer privacy mask: while Streamer mode is on and its Privacy mask is on, the account fields are hidden and the
+// account, password and paths are replaced by **** in the status line. Edits and connection tests still use the real
+// values (the fields are only read-only while masked).
+bool privacy_masked() { return config_live_streamer_mode() != STREAMER_OFF && config_live_streamer_privacy() != 0; }
+std::string privacy_text(std::string s) {
+    if (!privacy_masked()) return s;
+    auto redact = [&](const std::string &v) {
+        if (v.empty()) return;
+        size_t p;
+        while ((p = s.find(v)) != std::string::npos) s.replace(p, v.size(), "****");
+    };
+    redact(ui.user);
+    redact(ui.password);
+    redact(ui.folder);
+    redact(ui.system);
+    redact(ui.library.string());
+    std::error_code ec;
+    fs::path parent = fs::path(ui.system).parent_path();
+    if (!parent.empty()) redact(parent.string());
+    return s;
+}
 void draw_page() {
     switch (ui.page) {
     case Page::Home:
@@ -353,8 +375,18 @@ void draw_page() {
         ImGui::TextWrapped("4   先在本机建立存档。覆盖前请回到标题界面，三个角色槽会一起替换。");
         break;
     case Page::Settings:
-        ImGui::InputText("坚果云邮箱",ui.user,sizeof ui.user);
-        ImGui::InputText("应用密码（可见）",ui.password,sizeof ui.password);
+        if (privacy_masked()) {
+            ImGui::TextUnformatted("坚果云邮箱");
+            ImGui::SameLine();
+            ImGui::TextUnformatted("****");
+            ImGui::TextUnformatted("应用密码（可见）");
+            ImGui::SameLine();
+            ImGui::TextUnformatted("****");
+            ImGui::TextWrapped("隐私遮罩已开启：账号、密码和状态中的路径已隐藏。关闭主播模式的隐私遮罩后可在此编辑。");
+        } else {
+            ImGui::InputText("坚果云邮箱",ui.user,sizeof ui.user);
+            ImGui::InputText("应用密码（可见）",ui.password,sizeof ui.password);
+        }
         if (ImGui::Checkbox("覆盖前备份原档",&ui.backup)) {
             if (!save_backup_setting(ui.backup)) ui.status = "备份设置仅本次有效";
         }
@@ -451,7 +483,7 @@ void cloud_draw(bool back) {
     EndChild();
     PopID();
     Separator();
-    TextWrapped("%s",ui.status.c_str());
+    TextWrapped("%s",privacy_text(ui.status).c_str());
     if (button("返回    B / Esc") && !ui.worker.valid()) ui.previous();
     EndDisabled();
     End();

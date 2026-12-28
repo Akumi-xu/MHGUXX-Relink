@@ -39,6 +39,8 @@ extern "C" int host_input_held(int *out, int max) {
 extern "C" int host_input_controllers(HostPad *, int) { return 0; }
 extern "C" bool input_view_dash_zr(void) { return false; }
 extern "C" void input_view_apply(void) {}  // (the game side of the action layer: nothing to hook here)
+static int stats_resets;
+void streamer_stats_reset(void) { stats_resets++; }
 static int import_requested;
 static const char *picked_folder;  // (what the folder picker "chose": ui_take_picked_folder hands it out once)
 extern "C" void ui_request_import(int what) { import_requested = what; }
@@ -649,7 +651,8 @@ int main() {
         press(ImGuiKey_GamepadFaceUp);
         assert(!settings_panel_dirty());
         assert(config_editable().streamer_mode == STREAMER_KEYBOARD && config_live_streamer_mode() == STREAMER_KEYBOARD);
-        // Per-device position and size, compact keyboard, history/stats, theme, opacity, privacy mask
+        // Per-device position/size/opacity, compact keyboard, history/stats, theme/custom colours, mouse trail,
+        // privacy mask and the reset-statistics action
         press(ImGuiKey_Home);
         down_to("streamer.pad.position");
         confirm();  // (current: Bottom left, choice 0; move to Top right: choice 3)
@@ -671,6 +674,13 @@ int main() {
         press(ImGuiKey_GamepadFaceUp);
         assert(config_editable().streamer_pad_size == STREAMER_SIZE_LARGE && config_live_streamer_pad_size() == STREAMER_SIZE_LARGE);
         press(ImGuiKey_Home);
+        down_to("streamer.pad.opacity");
+        selected("streamer.pad.opacity");
+        press(ImGuiKey_GamepadDpadLeft);  // 100 -> 95
+        press(ImGuiKey_GamepadDpadLeft);  // 90
+        press(ImGuiKey_GamepadFaceUp);
+        assert(config_editable().streamer_pad_opacity == 90 && config_live_streamer_pad_opacity() == 90);
+        press(ImGuiKey_Home);
         down_to("streamer.key.position");
         confirm();  // (current: Bottom left, choice 0; Top left: choice 2)
         selected("choice.0");
@@ -691,6 +701,12 @@ int main() {
         press(ImGuiKey_GamepadFaceUp);
         assert(config_editable().streamer_key_size == STREAMER_SIZE_SMALL && config_live_streamer_key_size() == STREAMER_SIZE_SMALL);
         press(ImGuiKey_Home);
+        down_to("streamer.key.opacity");
+        selected("streamer.key.opacity");
+        for (int i = 0; i < 5; i++) press(ImGuiKey_GamepadDpadLeft);  // 100 -> 75
+        press(ImGuiKey_GamepadFaceUp);
+        assert(config_editable().streamer_key_opacity == 75 && config_live_streamer_key_opacity() == 75);
+        press(ImGuiKey_Home);
         down_to("streamer.compact");
         confirm();  // On (it is off by default)
         press(ImGuiKey_GamepadFaceUp);
@@ -702,26 +718,37 @@ int main() {
         assert(!config_editable().streamer_history && !config_live_streamer_history());
         press(ImGuiKey_Home);
         down_to("streamer.theme");
-        confirm();  // (current: Dark, choice 0; Bright: choice 4)
+        confirm();  // (current: Dark, choice 0; Custom: choice 5)
         selected("choice.0");
-        down(4);
-        selected("choice.4");
+        down(5);
+        selected("choice.5");
         confirm();
         selected("streamer.theme");
         press(ImGuiKey_GamepadFaceUp);
-        assert(config_editable().streamer_theme == STREAMER_THEME_LIGHT && config_live_streamer_theme() == STREAMER_THEME_LIGHT);
+        assert(config_editable().streamer_theme == STREAMER_THEME_CUSTOM && config_live_streamer_theme() == STREAMER_THEME_CUSTOM);
+        // The three custom colour rows appear below the theme row when Custom is selected
         press(ImGuiKey_Home);
-        down_to("streamer.opacity");
-        press(ImGuiKey_GamepadDpadLeft);  // 100 -> 95
-        press(ImGuiKey_GamepadDpadLeft);  // 90
-        press(ImGuiKey_GamepadDpadLeft);  // 85
+        down_to("streamer.color.bg");
+        selected("streamer.color.bg");
+        down_to("streamer.color.accent");
+        selected("streamer.color.accent");
+        down_to("streamer.color.live");
+        selected("streamer.color.live");
+        press(ImGuiKey_Home);
+        down_to("streamer.mouse.trail");
+        confirm();  // Off (it is on by default)
         press(ImGuiKey_GamepadFaceUp);
-        assert(config_editable().streamer_opacity == 85 && config_live_streamer_opacity() == 85);
+        assert(!config_editable().streamer_mouse_trail && !config_live_streamer_mouse_trail());
         press(ImGuiKey_Home);
         down_to("streamer.privacy");
         confirm();  // Off (it is on by default)
         press(ImGuiKey_GamepadFaceUp);
         assert(!config_editable().streamer_privacy && !config_live_streamer_privacy());
+        press(ImGuiKey_Home);
+        down_to("streamer.resetstats");
+        selected("streamer.resetstats");
+        confirm();  // A: resets the saved KEYS/COMBO counts
+        assert(stats_resets == 1);
         opened = false;
         frame();
         config_store_loaded(&baseline);

@@ -51,7 +51,10 @@ static SDL_AtomicInt live_hdr_saturation = {0x42480000}, live_hdr_highlight_satu
 // [Performance]
 static SDL_AtomicInt show_fps;
 static SDL_AtomicInt streamer_mode, streamer_pad_position, streamer_pad_size, streamer_key_position, streamer_key_size,
-    streamer_compact_keyboard, streamer_history = {1}, streamer_theme, streamer_opacity = {100}, streamer_privacy = {1};
+    streamer_compact_keyboard, streamer_history = {1}, streamer_theme, streamer_pad_opacity = {100}, streamer_key_opacity = {100},
+    streamer_mouse_trail = {1}, streamer_privacy = {1};
+static SDL_AtomicInt streamer_custom_bg = {(int)STREAMER_CUSTOM_BG_DEFAULT},
+    streamer_custom_accent = {(int)STREAMER_CUSTOM_ACCENT_DEFAULT}, streamer_custom_live = {(int)STREAMER_CUSTOM_LIVE_DEFAULT};
 static SDL_AtomicInt show_battery;
 static SDL_AtomicInt show_power;
 static SDL_AtomicInt show_temperature;
@@ -164,10 +167,28 @@ static void publish_live(const Config *c, bool all) {
         SDL_SetAtomicInt(&streamer_history, c->streamer_history);
     if (all || c->streamer_theme != saved.streamer_theme)
         SDL_SetAtomicInt(&streamer_theme, c->streamer_theme);
-    if (all || c->streamer_opacity != saved.streamer_opacity)
-        SDL_SetAtomicInt(&streamer_opacity, c->streamer_opacity);
+    if (all || c->streamer_pad_opacity != saved.streamer_pad_opacity)
+        SDL_SetAtomicInt(&streamer_pad_opacity, c->streamer_pad_opacity);
+    if (all || c->streamer_key_opacity != saved.streamer_key_opacity)
+        SDL_SetAtomicInt(&streamer_key_opacity, c->streamer_key_opacity);
+    if (all || c->streamer_mouse_trail != saved.streamer_mouse_trail)
+        SDL_SetAtomicInt(&streamer_mouse_trail, c->streamer_mouse_trail);
     if (all || c->streamer_privacy != saved.streamer_privacy)
         SDL_SetAtomicInt(&streamer_privacy, c->streamer_privacy);
+    if (all || strcmp(c->streamer_custom_bg, saved.streamer_custom_bg)) {
+        uint32_t rgb;
+        SDL_SetAtomicInt(&streamer_custom_bg, config_parse_color(c->streamer_custom_bg, &rgb) ? (int)rgb : (int)STREAMER_CUSTOM_BG_DEFAULT);
+    }
+    if (all || strcmp(c->streamer_custom_accent, saved.streamer_custom_accent)) {
+        uint32_t rgb;
+        SDL_SetAtomicInt(&streamer_custom_accent,
+                         config_parse_color(c->streamer_custom_accent, &rgb) ? (int)rgb : (int)STREAMER_CUSTOM_ACCENT_DEFAULT);
+    }
+    if (all || strcmp(c->streamer_custom_live, saved.streamer_custom_live)) {
+        uint32_t rgb;
+        SDL_SetAtomicInt(&streamer_custom_live,
+                         config_parse_color(c->streamer_custom_live, &rgb) ? (int)rgb : (int)STREAMER_CUSTOM_LIVE_DEFAULT);
+    }
     if (all || c->fov != saved.fov) set_float(&live_fov, c->fov);
     if (all || c->mouse_sensitivity != saved.mouse_sensitivity) set_float(&live_mouse, c->mouse_sensitivity);
     if (all || c->mouse_sensitivity_y != saved.mouse_sensitivity_y) set_float(&live_mouse_y, c->mouse_sensitivity_y);
@@ -498,8 +519,13 @@ int config_live_streamer_key_size(void) { return SDL_GetAtomicInt(&streamer_key_
 int config_live_streamer_compact_keyboard(void) { return SDL_GetAtomicInt(&streamer_compact_keyboard) != 0; }
 int config_live_streamer_history(void) { return SDL_GetAtomicInt(&streamer_history) != 0; }
 int config_live_streamer_theme(void) { return SDL_GetAtomicInt(&streamer_theme); }
-int config_live_streamer_opacity(void) { return SDL_GetAtomicInt(&streamer_opacity); }
+int config_live_streamer_pad_opacity(void) { return SDL_GetAtomicInt(&streamer_pad_opacity); }
+int config_live_streamer_key_opacity(void) { return SDL_GetAtomicInt(&streamer_key_opacity); }
+int config_live_streamer_mouse_trail(void) { return SDL_GetAtomicInt(&streamer_mouse_trail) != 0; }
 int config_live_streamer_privacy(void) { return SDL_GetAtomicInt(&streamer_privacy) != 0; }
+uint32_t config_live_streamer_custom_bg(void) { return (uint32_t)SDL_GetAtomicInt(&streamer_custom_bg); }
+uint32_t config_live_streamer_custom_accent(void) { return (uint32_t)SDL_GetAtomicInt(&streamer_custom_accent); }
+uint32_t config_live_streamer_custom_live(void) { return (uint32_t)SDL_GetAtomicInt(&streamer_custom_live); }
 bool config_restart_required(const Config *c) {
     if (!runtime_ready) return false;
     for (int i = 0; i < g_nsettings; i++) {
