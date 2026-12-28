@@ -35,12 +35,16 @@ def program(tonfa):
         shock = i in (5, 6, 7, 10, 12)
         joint = 126 if i == 1 else 127 if i == 3 or shock else 0
         data += struct.pack('<HHH8xf24x', 1, joint, int(shock), 20.)
-    data += b'MSTR' + bytes(n*2) + b'MSCT' + bytes(n) + b'MSPR'
+    costs = bytearray(n)
+    costs[12] = 3  # one segment more than the starting gauge
+    costs[90] = 1
+    data += b'MSTR' + bytes(n*2) + b'MSCT' + costs + b'MSPR'
     params = [1] * 83
     params[17:20] = (400, 200, 100)
     data += struct.pack('<83H', *params)
     modes = bytearray([255]*n)
     modes[12], modes[38] = 1, 0
+    modes[90], modes[91] = 1, 0
     return bytes(data + modes)
 
 

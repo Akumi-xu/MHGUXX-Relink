@@ -199,7 +199,11 @@ impl Exchange {
         if c.flags & CONTROL_SPEED != 0 && (0.01..=8.).contains(&c.speed) {
             ctx.set_motion_speed(c.speed);
         }
-        if c.flags & CONTROL_TURN != 0 && (-180.0..=180.0).contains(&c.turn_degrees) {
+        if c.flags & CONTROL_TURN != 0
+            && self.view.base.delta > 0.
+            && self.view.base.flags & REACTION == 0
+            && (-180.0..=180.0).contains(&c.turn_degrees)
+        {
             let turn = (c.turn_degrees * (65536.0 / 360.0)) as i32;
             ctx.set_yaw(Angle::from_units(ctx.yaw().wrapping_add(turn as u16)));
         }
@@ -268,7 +272,7 @@ pub(super) fn notify_state(s: &State, flags: u32) {
 
 impl Controller {
     pub(super) fn decide(
-        &self,
+        &'static self,
         ctx: &mut MonsterContext<'_>,
         s: &mut State,
         prev: Frame,
@@ -317,11 +321,18 @@ impl Controller {
             exchange.view.signals |= HUNTER_GUIDED;
         }
         exchange.view.signals |= s.field.signals();
-        let next = if self.actions && !dead {
+        let next = if self.actions && (!dead || s.actions.is_some()) {
             self.dispatch_actions(ctx, s, &mut exchange)
         } else {
             crate::host::monster(s.owner, &mut exchange)
         };
+        if s.actions.as_ref().and_then(|a| a.flight()).is_some()
+            || self
+                .node(f.movement as u16)
+                .is_some_and(|m| m.flight.is_some())
+        {
+            exchange.control.flags &= !CONTROL_TRAVEL;
+        }
         let c = &exchange.control;
         let v = &exchange.view;
         let anchor = |watch: Option<u8>| match watch {
@@ -366,6 +377,9 @@ impl Controller {
             p.apply_rates(ctx);
         }
 
+        if let Some(active) = &mut s.actions {
+            active.apply_world(ctx, f, &self.zones, s.status, s.owner);
+        }
         (next, continued)
     }
 }

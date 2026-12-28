@@ -1,6 +1,6 @@
 # Runtime Mods 大型怪物控制器 / Large monster controllers
 
-For GU 1.4.0, a mod can add a motion graph to an independent large species. Lua, WASM and Native share the same startup JSON. For per-instance decisions, use the V2 callback instead of a plain batch submission. All three support status rules, temporary gather nodes, walkable surfaces, offline solo field carries, independent PCM voices and scene effects. The game consumes converted GU resources. Source-game formats, assets, conversion tools and network replication are outside this API.
+For GU 1.4.0, a mod can add a motion graph to an independent large species. Lua, WASM and Native share the same startup JSON. For per-instance decisions, use the V2 callback instead of a plain batch submission. All three support status rules, temporary gather nodes, walkable surfaces, offline solo field carries, independent PCM voices and scene effects. The game consumes converted GU resources. Controllers can also fly, follow other actors and opt into network playback of poses and effects. Playback does not replicate combat state. Source-game formats, assets and conversion tools are outside this API.
 
 这是[启动批次](RUNTIME-MODS-API.md)中 `monsters[]` 的一个可选扩展。原有 `template` 变种、独立资源行和 `behavior: true` 继续走原有路径。模型、骨骼、动作、受击和攻击数据需在离线工具中转换并相互匹配。这里不解析其他游戏的资源格式，也没有提供游戏素材。
 
@@ -164,7 +164,7 @@ previous_stage = v.breaks[1] -- keep this per instance
 
 ## 独立弹体、动态判定与外观控制
 
-Set `"callback": true, "actions": true` on the controller for per-spawn projectile and hit volumes, draw-time joint transforms and material overrides. Call only from that controller's live V2 think callback. This extension does not change V2 or the host API table. It does not load source-game assets or replicate actions over the network.
+Set `"callback": true, "actions": true` on the controller for per-spawn projectile and hit volumes, draw-time joint transforms and material overrides. Call only from that controller's live V2 think callback. This extension does not change V2 or the host API table. It includes the world snapshot below. Network playback requires separate opt-in.
 
 `actions` 和 `observations` 可分别启用。使用旧宿主时，Lua 和 Native 在注册前检查两个新入口，缺少时省略整个 `actions` 字段及相关调用。使用新 import 的 WASM 模块需要支持该 import 的宿主。所有命令和状态都是值副本。不要保留宿主指针。
 
@@ -174,7 +174,7 @@ Set `"callback": true, "actions": true` on the controller for per-spawn projecti
 | WASM | `rm_monster_action_v1(&cmd)` | `rm_monster_action_state_v1(slot, &state)` |
 | Native 独立导出 | `rm_native_monster_action_v1(api, view, &cmd)` | `rm_native_monster_action_state_v1(api, view, slot, &state)` |
 
-C 端使用 [mod_native_monster.h](../runtime/mod_native_monster.h) 中的 `RmMonsterActionV1` 和 `RmMonsterActionStateV1`，结构体清零后填写 `size = sizeof 结构体` 和 `version = 1`。Native 传入本模组的原始 API 和当前视图。成功返回 0，失败返回 -1 且不写输出。WASM 另需 [rmod_wasm.h](../sdk/runtime-mod/wasm/rmod_wasm.h)。Lua 将 `data.attack`、`data.bone` 或 `data.material` 的字段直接写在命令表中，常量用 `rm.` 替换 `RM_`。
+C 端使用 [mod_native_monster.h](../runtime/mod_native_monster.h) 中的 `RmMonsterActionV1` 和 `RmMonsterActionStateV1`，结构体清零后填写 `size = sizeof 结构体` 和 `version = 1`。Native 传入本模组的原始 API 和当前视图。成功返回 0，失败返回 -1 且不写输出。WASM 另需 [rmod_wasm.h](../sdk/runtime-mod/wasm/rmod_wasm.h)。Lua 将 `data.attack`、`data.flight` 等联合体成员的字段直接写在命令表中，常量用 `rm.` 替换 `RM_`。
 
 ### 从嘴部发射
 
@@ -266,9 +266,116 @@ if v.rage_left > 0 then
 end
 ```
 
-- `BONE` 的 `slot` 为逻辑关节号（0 至 254）。在动画采样后的该关节局部空间依次缩放、绕 X/Y/Z 旋转、平移。`scale` 每轴 0.01 至 8，Lua 默认全 1，C 端须填写。`rotation` 用弧度，每轴 ±64 以内。`offset` 每轴 ±4096 以内。只影响该关节的绘制矩阵，不改变动画、关节观察值或命中判定。
+- `BONE` 的 `slot` 为逻辑关节号（0 至 254）。在动画采样后的该关节局部空间依次缩放、绕 X/Y/Z 旋转、平移。`scale` 每轴 0.01 至 8，Lua 默认全 1，C 端须填写。`rotation` 用弧度，每轴 ±64 以内。`offset` 每轴 ±4096 以内。不改变动画、关节观察值或原生受击判定；显式绑定 `ACTION_JOINT` 的独立攻击会跟随变换。
 - `MATERIAL` 的 `slot` 为模型材质号（0 至 255）。`MATERIAL_COLOR` 设置 `color` RGBA，`MATERIAL_LIGHT` 设置 `light` 漫反射光 RGB。RGB 分量范围 0 至 8，透明度范围 0 至 1，实际显示取决于着色器。`MATERIAL_BASE_MAP`、`MATERIAL_NORMAL_MAP`、`MATERIAL_SPECULAR_MAP` 可组合，从同一模型的 `source` 材质号借用对应底色、法线、高光贴图。所有来源均按本次绘制前的绑定读取，允许两个材质互换贴图。
 - 只在对应绘制阶段应用并随即恢复。持续效果需每次回调重发。不支持的着色器输入、缺少的贴图、无效模型槽和已移除的关节会被跳过。
+
+## 飞行与落地
+
+仅用动作图就能飞。以下是 `controller` 示例，替换为自己的动作槽和速度。`links` 在片段结束时检查本次移动后的飞行状态与是否受阻。起飞失败重新尝试；落地尚未完成时重复下降段。
+
+```json
+{
+  "initial": 0, "slain": 3, "air_reaction": 4, "air_slain": 5,
+  "moves": [
+    {"id":0,"clip":1,"next":0,"flight":{"mode":1,"velocity":[0,10,0]},
+     "links":[{"to":1,"flying":true,"blocked":false}]},
+    {"id":1,"clip":2,"next":2,"turn":3,"flight":{"mode":3}},
+    {"id":2,"clip":1,"next":2,"flight":{"mode":4,"velocity":[0,-30,0]},
+     "links":[{"to":0,"flying":false}]},
+    {"id":3,"clip":2,"next":3},
+    {"id":4,"clip":1,"next":0,"flight":{"mode":4,"velocity":[0,-4,0]}},
+    {"id":5,"clip":2,"next":5,"flight":{"mode":4,"velocity":[0,-7,0]}}
+  ]
+}
+```
+
+- `flight.mode`：1 `FLIGHT_TAKEOFF` 起飞（Y 正），2 `FLIGHT_MOVE` 三维移动或俯冲，3 `FLIGHT_HOVER` 悬停（速度全零），4 `FLIGHT_LAND` 着陆（Y 负）。`velocity` 是每场景帧的 `[X,Y,Z]`，向量长度最多 96。`relative:1` 按转向后的朝向旋转，+Z 向前；默认 0 使用世界坐标。暂停不推进。
+- 飞行与同节点的 `track` 或非零 `forward` 互斥。`radius` 默认 0，只检查中心线；大于 0 且不超过 2048 时，另检查初始重叠和球扫，球心在根部上方 `radius + 0.5`。按模型尺寸选择半径，这不是逐翼碰撞。没有可用地形、撞墙或下降时地面未知则不前进。普通俯冲不能穿过地面，只有 `LAND` 经 GU 确认接地才切回地面模式。
+- 可选 `air_reaction` 和 `air_slain` 分别指定空中硬直与死亡的坠落节点。前者是普通节点，后者是终局节点；都只允许无攻击的垂直 `LAND`。GU 决定死亡时机，捕获另走 `captured`。坠落片段先播完时，等待接地再结束硬直或完成死亡动作，暂停不计时。为防地形缺失卡住任务，最多额外等待 300 场景帧。未配置坠落节点、等待超时、换区或回调失败时会清理本控制器启动的飞行，不强制取消原版 AI 自行启动的飞行。
+
+逐帧控制需启用 `callback` 和 `actions`。例如，给飞行中的普通动作加一段沿朝向俯冲的指令（Lua 5.4 / LuaJIT）：
+
+```lua
+local function has(flags, bit) return math.floor(flags / bit) % 2 == 1 end
+local function think(view, out)
+    local w = rm.monster_world_v1()
+    local f = view.base
+    if not w or has(f.flags, rm.MONSTER_REPLICA) or has(f.flags, rm.MONSTER_SLAIN)
+       or has(f.flags, rm.MONSTER_REACTION) then return end
+    if f.move == 1 and has(w.flags, rm.WORLD_FLYING) and has(w.flags, rm.WORLD_FLOOR)
+       and f.position[2] > w.floor + 40 and not has(w.flags, rm.WORLD_BLOCKED) then
+        rm.monster_action_v1{kind=rm.ACTION_FLIGHT, slot=0, mode=rm.FLIGHT_MOVE,
+            velocity={0,-4,12}, relative=1, radius=20}
+    end
+end
+```
+
+`ACTION_FLIGHT` 只替换该帧的动作图飞行，也覆盖 `CONTROL_TRAVEL`。命令入队不是移动成功，下一次回调查看 `WORLD_BLOCKED` 和 `WORLD_FLYING`。普通动作结束不会自动落地，须安排下降段。
+
+## 世界快照与战斗事件
+
+`actions` 不依赖 `observations`。以下接口只在本模组的对应 V2 回调内可用，提供按值复制的 `RmMonsterWorldV1`。使用新命令前检查世界接口是否存在；旧 WASM 交换区仍是 500 字节，输出另备 4 字节对齐的 1356 字节缓冲区。C 端将输出清零并填 `size = sizeof out, version = 1`。
+
+| 后端 | 读取本次快照 | 成功 / 不可用 |
+|---|---|---|
+| Lua | `rm.monster_world_v1()` | 表 / `nil` |
+| WASM | `rm_monster_world_v1(&out)` | 0 / -1 |
+| Native | 按名解析 `rm_native_monster_world_v1(api, view, &out)` | 0 / -1 |
+
+- `instance` 对应 `view.base.instance`。`roster` 前 `count` 项是当前任务名册（最多 10 项），每项含 `slot, species, set_id, revision, area, hp, max_hp, action, local, position`。`action` 为组号 × 256 加槽号。Lua 读 `m["local"]`，数值 1 表示本地所有。不要把列表序号当槽号，也不要单独缓存可复用的槽号。
+- `hunters, palicos, airborne, detected` 是掩码。`hunter` 和 `palico` 各有四个位置，先看对应槽位是否有效。`target_kind` 为 0 无、1 猎人、2 随从；`target` 是 0 至 3 的槽号或 255。Lua 数组从 1 开始，协议槽号从 0 开始。`ground` 是原生地面缓存，`WORLD_FLOOR` 为真才使用当前位置查询的 `floor`。
+- `events` 只读前 `event_count` 项，最多 16 项，超出的数量在 `dropped`。`EVENT_DAMAGE` 是 GU 接受的伤害，提供 `part, amount`，可归因时还有 `hunter, hitzone, position`。`EVENT_SETTLEMENT` 才是一次结算的实际 HP 减少，可能合并多击；**不能与前者相加，也不能拆成每击扣血**。终局回调可读最后一次结算，不能再提交动作。`base.damage` 仍只是帧间 HP 差。
+- `EVENT_HUNTER_HIT` 和 `EVENT_PROJECTILE_HIT` 是怪物向猎人命中的反馈，后者指独立判定。`amount` 是攻击威力，不是猎人的实际 HP 损失；另有 `serial, reaction, position`（猎人根位置）。不可用的猎人、部位或肉质编号用 255。
+- `ailments` 是原生状态位，`ailment_frames` 为共用拘束时间，`poison_elapsed` 为中毒经过时间。`buildup`、`threshold` 的五项按毒、眠、麻、晕、疲劳排列。
+
+### 命令字段
+
+下面省略 `RM_ACTION_` 前缀。Lua 写 `rm.ACTION_…`，C/WASM 填 `cmd.data` 对应成员。`slot` 必填，未另注明时为 0。命令共用每次回调 32 条上限，同种同槽不能重复。除独立攻击外不占用 16 个攻击槽。宿主检查参数，GU 在执行时再次核对当前实例和资源。
+
+`FLIGHT`、`PROBE`、`TARGET` 的命令号分别为 24、25、26。7、8、9 已用于 `HIT_ZONE`、`BREAK_HP`、`TRAP_BONUS`。使用旧试验编号的 Native/WASM 模组须按新头文件重新编译；Lua 请使用命名常量。
+
+| 命令 | 字段与作用 |
+|---|---|
+| `FLIGHT` | `mode, velocity, radius, relative`，见上节。 |
+| `PROBE` | 从 `start` 到 `end` 的线段（Lua 用 `["end"]`）。下帧 `WORLD_PROBED` 表示执行过，`WORLD_HIT` 时读 `point, terrain`，`WORLD_PROBE_FLOOR` 时读终点的 `probe_floor`。同帧查询用 `monster_trace_v1`。 |
+| `TARGET` | `mode` 为 `TARGET_AUTO` 恢复自动、`TARGET_CLEAR` 清空、`TARGET_LOCK` 锁定猎人、`TARGET_PALICO` 锁定随从。后两者都用 `hunter` 填有效槽号。锁定持续到改选或目标离场。 |
+| `THREAT` | `slot` 为有效猎人，`delta` 为 −32767 至 32767 的仇恨增量。 |
+| `VITALS` | `hp` 只修改活体当前生命，按上限截断；`min_hp` 每帧续期，仅在结算时提高原生下限，二者最大 1,000,000。`attack` 与 `defense` 同时给出，分别为 0.01 至 30 和 0.01 至 8。零值不改当前生命和倍率。 |
+| `PART`、`ZONE` | `slot` 为 0 至 7 的部位。`PART` 写 `stagger, durability` 剩余量，1 至 32767，零值不改。`ZONE.row` 从 0 索引本控制器 `zones` 中最多 64 行、每行 10 字节的肉质表。 |
+| `AILMENT` | `slot=0` 改当前睡眠、麻痹、眩晕的 `frames`（0 解除，最大 108000）。1 至 5 写 `buildup, threshold`（0 至 32767，阈值 0 保留）。6 原生解毒，7、8 分别调整正在生效的闪光、陷阱时间（1 至 7200 帧）。不凭空创建陷阱。 |
+| `IMPACT` | 本轮命中追加 `stun, thunder`（0 至 32767），`reaction` 为 0 至 255，256 保留原反应（Lua 默认）。动作图还可按攻击行填 `controller.directions`，如 `["native",{"owner":0},{"hunter":8192}]`，有符号 16 位 GU 角度偏移，行数不超过 `attack_rows`。 |
+| `FOLLOW` | `slot, species, set_id, revision` 指定同区、本地、存活的另一实例。`joint=255` 跟随根，否则跟随关节。`mirror_hp=1` 单向按父体比例更新子体 HP；`2` 还把子体的实际结算损失回传给同模组、相同 HP 上限且未跟随其他实例的父体。回传遵守父体原生下限及 `min_hp`，至少留 1 HP，最后一击由 GU 在父体上处理。每帧重发，不能与 `FLIGHT` 命令并用，目标失效报告 `WORLD_BLOCKED`。 |
+| `HURT_BONE` | 字段同 `BONE`，还在 GU 身体判定期间临时应用再恢复。同一关节同帧不能同时提交两种命令。`ATTACK` / `RESHAPE` 加 `ACTION_JOINT` 后，`joint` 指定关节，`start,end` 是局部端点，半径仍用世界单位；变换后再按需截断地形。 |
+| `CAMERA` | 也可填 `moves[].camera`。`weight` 大于 0 且不超过 1，`height` 在 ±2048 内，`fov` 为 15 至 110，`radius` 为 10 至 4000，后二者填 0 沿用原值。同区最早实例优先，逐帧请求覆盖节点参数。仅影响本地普通任务镜头，让位给特殊镜头和武器镜头。 |
+| `STAGE_BREAK` | 指定当前任务 `map`（0 至 99）和区域破坏物 `slot`（1 至 49）。仅触发尚未启动或破坏的对象；下帧 `WORLD_STAGE_TRIGGERED` 表示已触发。 |
+| `SYNC` | 仅在 `WORLD_SYNC` 下可提交一条，见下文。 |
+
+### 单人增援、撤退与换区
+
+以下命令只在离线单人任务的当前区域（1 至 12）生效。发令者必须是有任务 `set_id` 的本地存活实例，视图暂停、硬直、死亡或处于远端回放时不执行。每种命令每次回调限一条。**命令入队不等于怪物已经出现、退场或抵达**。在下一次回调检查下表中的 `world.flags` 位，再读名册确认结果。
+
+| 命令 | 字段和限制 | GU 接受请求后的标记 |
+| --- | --- | --- |
+| `REINFORCE` | `slot=0`，`species` 为带小型标记的物种号，`set_type` 为任务行类型（0 至 255），`limit` 为本区同一召唤者的原生同组数量上限（1 至 3）。一次申请一个。首个匹配的待机行必须是本区的召唤预留行，不挪用普通波次；同一召唤者已有待处理请求时拒绝。 | `WORLD_REINFORCE_QUEUED` |
+| `WITHDRAW` | 从名册复制 `slot, species, set_id, revision`。目标必须是发令者召唤的同区、地面、小型实例，处在普通动作组 1 或 3。请求原生 12:255 退场，不直接扣血或销毁对象。 | `WORLD_WITHDRAW_REQUESTED` |
+| `RELOCATE` | 同样复制目标身份，另填 `area`（1 至 12）。只向原生 AI 管理的大型怪物请求换区。GU 按物种寻址，因此重名实例、旧身份、同区目的地、已有请求或目的地不在可达掩码时拒绝。不移动通用动作图实例。 | `WORLD_RELOCATE_REQUESTED` |
+
+例如在增援节点进入时调用一次 `rm.monster_action_v1{kind=rm.ACTION_REINFORCE,slot=0,species=4119,set_type=2,limit=2}`，具体物种和类型以任务资源为准。C/WASM 分别填 `data.reinforce`、`data.withdraw`、`data.relocate`。更换随从怪物应先请求退场，确认旧身份从名册消失后再申请另一预留行。两步不保证同时成功，不能凭空创建或强制替换任务目标。
+
+### 接管已有物种与图鉴
+
+在 V2 注册批次顶层使用 `{"monster_overrides":[{"id":57,"slots":[1],"takeover":true}]}`。精确匹配原版物种、同批未启用 `behavior` 的 `template` 变种或带小型标记的物种号。可声明 `watch_joints, attack_rows, zones`；自动提供世界快照和命令。冲突注册会拒绝。回调返回值只允许选择 `slots` 内真实存在的原生组 3 动作（槽号 0 至 127，须按物种核对）。空列表可只观察或提交命令。`takeover` 默认关闭，开启时要求非空列表，并可用本次选择改写后续普通 AI 请求；强制动作、事件、受击、死亡仍交给 GU。
+
+接管只对任务已生成的实例生效，不替代任务的初始出场数据。可用的[增援、撤退与换区](#单人增援撤退与换区)仍受任务预留行和原生路线约束。
+
+新增物种的 `monsters[].note` 可填 `{"description":[null,"Description"],"tips":[null,"Tip"],"danger":5,"family":2,"capturable":true,"after_hunt":true}`。描述至少一项非空，提示可省略，沿用 `names` 的九语言顺序。危险度 0 至 8，可选分类 0 至 13；`after_hunt` 默认关闭，`capturable` 是图鉴信息，不改变实际捕获规则。
+
+### 可选联机表现
+
+通用大型控制器设置 `sync:73`（1 至 65535，双方约定同一布局版本，默认 0 关闭）。所有者在动作进入、跳帧或累计 12 场景帧时发送逻辑节点、采样、朝向和飞行状态。接收端核对成员、物种实例、区域、版本、序号、动作和已挂载动作资源。远端不运行该实例的战斗决策。启用 `wide_moves` 时，姿态和特效均传递完整的 0 至 1023 号动作；更改动作图时请同步更新双方的 `sync` 版本。
+
+另设 `callback:true, actions:true, sync_effects:true` 后，可发 `rm.monster_action_v1{kind=rm.ACTION_SYNC,slot=255,phase=3,state=81}`。`phase` 与 `state` 各为 0 至 255。`slot=255` 只传状态，0 至 15 取活动 `LAUNCH` 端点，用相对怪物位置的有符号 16 位整数传输。远端在对应动作生效后收到 `MONSTER_REPLICA` 回调，从 `EVENT_REPLICA` 读 `slot, phase, state, position`，由模组绘制表现。动作队列只读，返回值和控制输出被丢弃，不产生第二次伤害。不是可靠事件通道或完整战斗状态同步。
 
 ## 动作、判定与奖励
 
@@ -277,8 +384,8 @@ end
 | `moves` | 默认 2 至 255 个节点。`id` 唯一且在 0 至 254。`initial` 为 0 至 126 的普通节点，`reaction` 是可选的受击节点。普通动作使用 GU 组 3，物理槽为 `128 + min(id,126)`。读取 `base.move` 区分共用物理槽的逻辑动作。 |
 | `wide_moves` | 可选，默认关闭。启用后最多 1024 个逻辑动作，编号 0 至 1023，可跨动作库。起始动作仍限 0 至 126，每个库的槽位上限不变。回调选择、派生、受击与终结动作均使用完整编号。 / Opt in to 2–1024 moves with IDs 0–1023. Keep the initial ID at 0–126 and each bank slot at 0–254. Callbacks, links, reactions and terminal poses use full logical IDs. |
 | `clip` | `bank * 256 + slot`，库号为 0 至 5 或 9，库内槽为 0 至 254。`first`、`end`、`interrupt` 使用动作采样帧。`speed` 为 0.01 至 8，默认 1。`blend` 为 0 至 120，默认 3。 |
-| `turn`、`track`、`forward` | 每场景帧的最大转角以度为单位，朝向同区最近猎人。`track: true` 使用导入动作的位移轨，不能同时指定非零前进速度。 |
-| `next`、`links` | 正常结束时，按顺序使用首个满足条件的 `to`，否则使用必填的 `next`。可按 `target`、距离 `min/max`、角度 `angle`、血量比例 `hp_gt/hp_le`、`enraged` 与百分比 `chance` 选择。 |
+| `turn`、`track`、`forward` | 每场景帧的最大转角以度为单位，优先朝向 `TARGET` 锁定的对象，自动模式选同区最近猎人。`track: true` 使用导入动作的位移轨，不能同时指定非零前进速度。 |
+| `next`、`links` | 正常结束时，按顺序使用首个满足条件的 `to`，否则使用必填的 `next`。可按 `target`、距离 `min/max`、角度 `angle`、血量比例 `hp_gt/hp_le`、`enraged`、`flying`、`blocked` 与百分比 `chance` 选择。 |
 | `hits` | `start` 包含起点，`stop` 排除终点。`row` 必须小于 `attack_rows`，从 1000 起使用副表并减去 1000。`channel` 为 0 或 1。同通道重叠窗口必须通过 `require_mask` 与 `exclude_mask` 互斥。`power` 与 `reaction` 只能成对覆盖。 |
 | `markers` | 在穿过 `at` 时设置 `bit`，范围为 0 至 31。每个动作的分支、判定和标记各限 64 条。 |
 | `sustain`、`hold_frames` | 受控反应可指定 `[循环起点,释放起点]`。可选停留时间以模拟帧计。循环段禁用攻击，释放段可单独配置判定。 |
@@ -322,7 +429,7 @@ end
 
 ## 三端逐帧回调
 
-每个模组至多提交一批，至少一个 `controller` 要声明 `callback: true`，多个物种可在同一回调内按 `view.base.species` 区分。回调入口**替代**普通的 `register_content`，可同时提交其他内容。Lua 返回 `true`、C/WASM 返回 0 仅表示入队，最终结果看 `register_content` 日志。
+每个模组至多提交一批，要有至少一个 `controller.callback: true` 或非空的 `monster_overrides`，多个物种可在同一回调内按 `view.base.species` 区分。回调入口**替代**普通的 `register_content`，可同时提交其他内容。Lua 返回 `true`、C/WASM 返回 0 仅表示入队，最终结果看 `register_content` 日志。
 
 ### Lua 5.4 / LuaJIT
 
@@ -410,4 +517,4 @@ static uint32_t decide(const RmMonsterViewV2 *v, RmMonsterControlV2 *out) {
 
 `make test-gu-content` 验证注册、失败路径、交换结构、资源槽和报酬。`make test-runtime-pcm` 使用合成样本。`make test-runtime-mod RM_WASM=1` 还会同时加载 [Native](../tests/native_monster_mod.c)、[Lua](../tests/lua_monster_mod.lua) 和 [WASM](../tests/wasm_monster_mod.c) 测试模组，检查回调路由、异常恢复、混音、场景提交与关停。`make test-native-abi` 检查结构布局。均无需游戏文件。
 
-游戏中还需检查资源装载、受击和结算。首次绑定时遇到空动作槽、越界时间线、无效攻击表或形状组，会关闭该实例判定并记录 `monster id=... disabled`。只使用可信的本地模组。自动测试启动器可设置 `MHGU_QUICKHUNT_MONSTER_MOD` 为带回调的模组 ID，登记失败就留在城镇。控制器只驱动本地拥有的活动实例，网络同步需要独立实现和测试。
+游戏中还需检查资源装载、受击和结算。首次绑定时遇到空动作槽、越界时间线、无效攻击表或形状组，会关闭该实例判定并记录 `monster id=... disabled`。只使用可信的本地模组。自动测试启动器可设置 `MHGU_QUICKHUNT_MONSTER_MOD` 为带回调的模组 ID，登记失败就留在城镇。控制器只驱动本地拥有的活动实例。离线 ARM 回放用合成实例和替代的游戏函数验证分支；不能替代真实地图的碰撞、动作资源、任务结算及双机联机测试。

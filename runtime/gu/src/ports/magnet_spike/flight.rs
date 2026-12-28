@@ -70,9 +70,10 @@ impl AxisMotion {
     }
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
 enum Phase {
-    Windup,
+    Windup = 1,
     Guided,
     Coast,
     DropWindup,
@@ -142,6 +143,10 @@ impl Flight {
             landing_delay: 0.,
             evade_until_landing: false,
         }
+    }
+
+    pub fn phase(&self) -> u32 {
+        self.phase as u32
     }
 
     pub fn launched(&self) -> bool {

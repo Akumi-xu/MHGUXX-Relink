@@ -1010,7 +1010,8 @@ local extra_rows, monster_think = {}, nil
 function M.native_rows(rows, think)
     assert(not finalized and is_table(rows), "expected native rows before finalize")
     if think ~= nil then
-        assert(is_table(rows.monsters) and #rows.monsters > 0, "expected monster rows with callback")
+        assert((is_table(rows.monsters) and #rows.monsters > 0) or
+               (is_table(rows.monster_overrides) and #rows.monster_overrides > 0), "expected monster rows with callback")
         assert(is_fn(think) and not monster_think, "expected one monster callback per batch")
         monster_think = think
     end

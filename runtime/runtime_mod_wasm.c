@@ -1077,7 +1077,7 @@ static void n_hit_context(wasm_exec_env_t env, uint64_t *args) {
     native_raw_get_arg(uint32_t, call_id, args);
     native_raw_get_arg(uint32_t, outp, args);
     RmHitInfo h;
-    if (rm_host_hit_context(g_wasm->owner, (long long)call_id, &h) != 0) { native_raw_set_return((uint32_t)-1); return; }
+    if (rm_host_hit_context(g_wasm->owner, (long long)call_id, &h, NULL) != 0) { native_raw_set_return((uint32_t)-1); return; }
     uint32_t *o = wasm_out(outp, (uint32_t)sizeof h);
     if (!o) { native_raw_set_return((uint32_t)-1); return; }
     o[0] = h.attacker; o[1] = h.attacker_is_player; o[2] = h.is_local; o[3] = h.target;
@@ -1301,6 +1301,39 @@ static void n_monster_trace_v1(wasm_exec_env_t env, uint64_t *args) {
     const RmMonsterTraceV1 *q = !w || (query & 3) ? NULL : wasm_buffer(w, query, sizeof *q);
     RmMonsterTraceResultV1 *out = !w || (dest & 3) ? NULL : wasm_buffer(w, dest, sizeof *out);
     native_raw_set_return(q && out ? rm_script_monster_trace(w->owner, q, out) : -1);
+}
+static void n_hit_detail_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, id, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    RmWasm *w = wasm_caller(env);
+    RmHitDetailV1 *out = !w || (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *out);
+    RmHitInfo info;
+    native_raw_set_return(out ? rm_host_hit_context(w->owner, id, &info, out) : -1);
+}
+static void n_magnet_spike_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    RmWasm *w = wasm_caller(env);
+    RmMagnetSpikeV1 *out = !w || !ptr || (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *out);
+    native_raw_set_return(out ? rm_host_magnet_spike(w->owner, out) : -1);
+}
+static void n_magnet_spike_command_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, id, args);
+    RmWasm *w = wasm_caller(env);
+    native_raw_set_return(w ? rm_host_magnet_command(w->owner, id) : -1);
+}
+static void n_monster_world_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    RmWasm *w = wasm_caller(env);
+    const RmMonsterWorldV1 *world = w ? rm_script_monster_world(w->owner) : NULL;
+    RmMonsterWorldV1 *out = !world || (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *out);
+    native_raw_set_return(-1);
+    if (!out || out->size != sizeof *out || out->version != 1) return;
+    *out = *world;
+    native_raw_set_return(0);
 }
 static void n_monster_observation_v1(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
@@ -1913,6 +1946,9 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_data_write", (void *)n_data_write, NULL, NULL},
     {"rm_data_delete", (void *)n_data_delete, NULL, NULL},
     {"rm_register_monsters_v2", (void *)n_register_monsters_v2, "(iii)i", NULL},
+    {"rm_magnet_spike_v1", (void *)n_magnet_spike_v1, "(i)i", NULL},
+    {"rm_magnet_spike_command_v1", (void *)n_magnet_spike_command_v1, "(i)i", NULL},
+    {"rm_monster_world_v1", (void *)n_monster_world_v1, "(i)i", NULL},
     {"rm_monster_observation_v1", (void *)n_monster_observation_v1, "(i)i", NULL},
     {"rm_monster_action_v1", (void *)n_monster_action_v1, "(i)i", NULL},
     {"rm_monster_action_state_v1", (void *)n_monster_action_state_v1, "(ii)i", NULL},
@@ -1988,6 +2024,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_guest_call", (void *)n_guest_call, NULL, NULL},
     {"rm_guest_call8", (void *)n_guest_call8, NULL, NULL},
     {"rm_guest_call_fp", (void *)n_guest_call_fp, NULL, NULL},
+    {"rm_hit_detail_v1", (void *)n_hit_detail_v1, "(ii)i", NULL},
     {"rm_hit_context", (void *)n_hit_context, NULL, NULL},
     {"rm_guest_alloc", (void *)n_guest_alloc, NULL, NULL},
     {"rm_guest_free", (void *)n_guest_free, NULL, NULL},

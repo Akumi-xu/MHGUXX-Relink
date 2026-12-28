@@ -24,7 +24,7 @@ mod great_sword_extreme;
 mod gunlance_extreme;
 #[cfg(feature = "long-sword-extreme")]
 mod long_sword_extreme;
-mod magnet_spike;
+pub(crate) mod magnet_spike;
 mod maps;
 #[cfg(feature = "accel-axe")]
 mod mhxr_sdk;

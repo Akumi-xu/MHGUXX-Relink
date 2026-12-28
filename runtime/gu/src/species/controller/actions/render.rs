@@ -1,6 +1,6 @@
 //! Apply visual overrides while GU builds the palette and material commands.
-//! No simulation, collision, shared MRL resource or animation track edits.
-use super::{BONE, Bone, Command, MATERIAL, Material};
+//! Only explicitly opted-in bones also participate in the native hurt pass.
+use super::{BONE, Bone, Command, HURT_BONE, MATERIAL, Material, MonsterContext};
 use crate::gu::{gu, read, set};
 use alloc::{collections::BTreeMap, sync::Arc, vec::Vec};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -19,37 +19,40 @@ const MAPS: [(u32, u32); 3] = [
 ];
 
 enum Edit {
-    Joint(u32, Matrix),
+    Joint(u32, Matrix, bool),
     Surface(u32, Material),
 }
 struct Batch {
     edits: Vec<Edit>,
+    hurt: Option<gu_bindings::entity::MonsterSpawn>,
     capacity: [usize; 2],
     drawing: [AtomicBool; 2],
 }
 static MODELS: Shared<BTreeMap<u32, Arc<Batch>>> = Shared::new(BTreeMap::new());
 
 pub(in crate::species::controller) fn install() {
-    static INSTALLED: AtomicBool = AtomicBool::new(false);
-    if !INSTALLED.swap(true, Ordering::AcqRel) {
-        install!(gu_bindings::memory::text(), draw);
-        install!(gu_bindings::memory::text(), materials);
-    }
+    install!(gu_bindings::memory::text(), draw);
+    install!(gu_bindings::memory::text(), materials);
 }
 
 pub(super) fn clear(actor: u32) {
     MODELS.with(|m| m.remove(&actor));
 }
 
-pub(super) fn publish(actor: u32, commands: &[Command]) {
+pub(super) fn publish(ctx: &MonsterContext<'_>, commands: &[Command]) {
+    let actor = ctx.actor_address();
+    let mut hurt = None;
     let mut edits = Vec::new();
     let mut capacity = [0; 2];
     for cmd in commands {
         match cmd.kind {
-            BONE if cmd.slot < 255 => {
+            BONE | HURT_BONE if cmd.slot < 255 => {
+                if cmd.kind == HURT_BONE {
+                    hurt = Some(ctx.spawn());
+                }
                 capacity[0] += 1;
                 let b = unsafe { cmd.data.bone };
-                edits.push(Edit::Joint(cmd.slot, transform(b)));
+                edits.push(Edit::Joint(cmd.slot, transform(b), cmd.kind == HURT_BONE));
             }
             MATERIAL if cmd.slot < 256 => {
                 let mat = unsafe { cmd.data.material };
@@ -64,6 +67,7 @@ pub(super) fn publish(actor: u32, commands: &[Command]) {
     } else {
         let batch = Arc::new(Batch {
             edits,
+            hurt,
             capacity,
             drawing: [const { AtomicBool::new(false) }; 2],
         });
@@ -104,6 +108,18 @@ fn compose(a: Matrix, b: &Matrix) -> Matrix {
             + a[row + 4] * b[col + 1]
             + a[row + 8] * b[col + 2]
             + a[row + 12] * b[col + 3]
+    })
+}
+
+pub(super) fn posed(mut matrix: Matrix, joint: u32, commands: &[Command], p: [f32; 3]) -> [f32; 3] {
+    if let Some(cmd) = commands
+        .iter()
+        .find(|c| matches!(c.kind, BONE | HURT_BONE) && c.slot == joint)
+    {
+        matrix = compose(matrix, &transform(unsafe { cmd.data.bone }));
+    }
+    core::array::from_fn(|i| {
+        matrix[12 + i] + matrix[i] * p[0] + matrix[4 + i] * p[1] + matrix[8 + i] * p[2]
     })
 }
 
@@ -180,7 +196,7 @@ unsafe fn map_binding(mat: u32, semantic: u32) -> Option<u32> {
 unsafe fn prepare(actor: u32, edit: &Edit, pending: &mut Vec<Patch>) {
     unsafe {
         match edit {
-            Edit::Joint(id, offset) => {
+            Edit::Joint(id, offset, _) => {
                 let map = read::<u32>(actor, 0x498);
                 let joints = read::<u32>(actor, 0x494);
                 if map == 0 || joints == 0 {
@@ -264,14 +280,50 @@ fn scoped(actor: u32, surface: bool, submit: impl FnOnce() -> u32) -> u32 {
             unsafe { prepare(actor, edit, &mut patches) };
         }
     }
-    for p in &mut patches {
+    let result = patched(&mut patches, submit);
+    busy.store(false, Ordering::Release);
+    result
+}
+
+fn patched(patches: &mut [Patch], submit: impl FnOnce() -> u32) -> u32 {
+    for p in patches.iter_mut() {
         unsafe { p.swap() };
     }
     let result = submit();
     for p in patches.iter_mut().rev() {
         unsafe { p.swap() };
     }
-    busy.store(false, Ordering::Release);
+    result
+}
+
+// 16ABAC expands the enabled body rows through 16DE70 using joint matrices.
+// Do not patch the separate attack pass or leave offsets on the animation pose.
+pub(crate) fn body_pass(submit: impl FnOnce() -> u32) -> u32 {
+    let mut active: Vec<_> = MODELS.with(|all| {
+        all.iter()
+            .filter_map(|(&actor, b)| Some((actor, b.hurt?, b.clone())))
+            .collect()
+    });
+    if active.is_empty() || !gu_bindings::service::on_game_thread() {
+        return submit();
+    }
+    let mut patches = Vec::new();
+    active.retain(|(actor, spawn, b)| {
+        if !MonsterContext::live_owner(*actor, *spawn) || b.drawing[0].swap(true, Ordering::AcqRel)
+        {
+            return false;
+        }
+        for edit in &b.edits {
+            if matches!(edit, Edit::Joint(_, _, true)) {
+                unsafe { prepare(*actor, edit, &mut patches) };
+            }
+        }
+        true
+    });
+    let result = patched(&mut patches, submit);
+    for (_, _, b) in active {
+        b.drawing[0].store(false, Ordering::Release);
+    }
     result
 }
 

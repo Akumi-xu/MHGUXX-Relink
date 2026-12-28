@@ -119,7 +119,7 @@ after = dep-lib
 - **F1 行**：`rm.setting_bool/int/choice/text/float/action{ id, page='mods', key, label, help, label_key, help_key, default, choices, min, max, step, fn }`；`rm.config_get_bool/int/choice/text/float(key)`。
 - **入口钩子**：`rm.hook(point_or_addr, phase, priority, fn [, flags]) -> handle`，`rm.hook_remove(handle)`；phase：`rm.BEFORE`/`rm.AROUND`/`rm.AFTER`/`rm.REPLACE`；命名点：`game.update`、`game.hit`、`game.monster.apply`、`game.monster.aggro`、`game.reaction.rank`、`game.net.action`、`game.equip.lookup`；任意函数入口用 `rm.hook(addr, ...)`。
 - **调用控制**（hook 回调收到整数 `call`）：`rm.call_arg(call, idx)` / `rm.call_set_arg(call, idx, v)`（0..7；4..7 为栈参数）、`rm.call_result(call)` / `rm.call_set_result(call, v)`、`rm.call_next(call)`（AROUND）、`rm.call_skip(call, value)`。
-- **事件**：`rm.event(name, fn) -> handle`，`rm.event_remove(handle)`；`host.frame`、`host.settings_save`、`game.update/hit/monster.apply/monster.aggro/reaction.rank/net.action/equip.lookup`；回调收到 `{name, dt}`；`game.*` 在点执行后发出（`dt=0`）。
+- **事件**：`rm.event(name, fn) -> handle`，`rm.event_remove(handle)`；`host.frame`、`host.settings_save`、`game.update/hit/monster.apply/monster.aggro/reaction.rank/net.action/equip.lookup`；回调收到 `{name, dt}`；普通 `game.*` 在点执行后发出（`dt=0`）。[磁斩锤战斗接口](#磁斩锤战斗接口) 是同步事件，不是可挂钩的地址。
 - **补丁**：`rm.patch_add(addr, bytes, label) -> handle`、`rm.patch_remove(handle)`；数据区叠加/冲突保留先到者/恢复；代码区（同一函数内）自动 `dispatch_interpret` 解释执行（移除后函数保持解释）。
 - **客机访问**：`rm.point_addr(name)`、`rm.game_base()`、`rm.guest_read_u32/write_u32`、`rm.guest_read_bytes/write_bytes`、`rm.guest_call(addr, a0..a7)`（8 参：r0-r3+栈；仅钩子/事件/动作的游戏线程回调）、`rm.guest_scan(pattern [, start [, size]])`；**P4**：`rm.guest_alloc(size)`/`rm.guest_free(addr)`（HLE 堆 arena 复用）、`rm.guest_exec(addr, a0..a7)`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）。
 - **指令级钩子**：`rm.hook_insn(addr, rm.BEFORE|rm.AFTER, priority, fn)` / `rm.insn_remove(h)` / `rm.insn_skip(call, new_pc)`；含 PC 的函数切解释器；有指令钩子时解释器 JIT 关闭（性能注意）；优先用入口/命名点。
@@ -139,7 +139,7 @@ api = 1
 game = 1.4.0
 ```
 - 头文件 [`sdk/runtime-mod/wasm/rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h)；`clang --target=wasm32 -O2 -nostdlib -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=<cb> ...`。
-- import 模块 `rm`；导出 `rmod_init() -> i32`、hook `fn(i32 call_id)`、event `fn(i32 kind)`（1 host.frame、2 host.settings_save、3 game.update、4 game.hit、5 monster.apply、6 monster.aggro、7 reaction.rank、8 net.action、9 equip.lookup）、ui panel 无参 `fn()`、action 无参 `fn()`。
+- import 模块 `rm`；导出 `rmod_init() -> i32`、hook `fn(i32 call_id)`、event `fn(i32 kind)`（1 host.frame、2 host.settings_save、3 game.update、4 game.hit、5 monster.apply、6 monster.aggro、7 reaction.rank、8 net.action、9 equip.lookup、10 hit.damage、11 equip.icon_rect、12 equip.icon_set、13 hit.settle、14 model.draw、15 magnet_spike）、ui panel 无参 `fn()`、action 无参 `fn()`。
 - 示例：[`examples/wasm-hello`](../sdk/runtime-mod/examples/wasm-hello)；当前限制：无 WASI libc、Windows/OHOS stub。
 - **AOT（可选，推荐移动端/启动性能）**：`sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0；`wamrc -o mod.aot mod.wasm`（Android：`wamrc --target=aarch64 -o mod.aarch64.aot mod.wasm`）；manifest 同时给 `wasm = mod.wasm` 和 `aot_x86_64 = mod.x86_64.aot` / `aot_aarch64 = mod.aarch64.aot`（或通用 `aot`）；运行时按主机架构选 AOT，缺省回退 wasm。`rmod_check` 校验 `\0asm`/`\0aot` magic；`rmod_pack` 会把 `.aot` 一起打包。
 
@@ -661,13 +661,16 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
 | Native C/C++ | 用 `runtime/mod_native_content.h` 的 `RmNativeRegisterContentFn` 按名解析 `rm_native_register_content_v1(api, json, len)`，传本次 `rmod_init` 的 api | `0` / `-1` |
 | WASM | 导入模块 `rm` 的 `rm_register_content(ptr,len) -> i32`，签名 `(ii)i`，见 `sdk/runtime-mod/wasm/rmod_wasm.h` | `0` / `-1` |
 
-需要[怪物逐帧决策](RUNTIME-MODS-MONSTERS.md)时，下表第一行替代上述普通提交。`controller.observations` 开启观察快照，`controller.actions` 开启弹体、动态攻击和外观指令。两者可以独立启用，均限本模组的 V2 回调。
+需要[怪物逐帧决策](RUNTIME-MODS-MONSTERS.md)时，下表的“怪物 V2”一行替代上述普通提交。`controller.observations` 开启观察快照，`controller.actions` 开启世界快照、三维飞行、动态战斗与外观指令。两者可以独立启用，均限本模组的 V2 回调。
 
 | 功能 | Lua | WASM（`rm` 导入） | Native（独立导出） |
 | --- | --- | --- | --- |
+| [磁斩锤状态与输入](#磁斩锤战斗接口) | `rm.magnet_spike_v1()`、`rm.magnet_spike_command_v1(id)` | `rm_magnet_spike_v1(out)`、`rm_magnet_spike_command_v1(id)` | `rm_native_magnet_spike_v1(api,out)`、`rm_native_magnet_spike_command_v1(api,id)` |
 | 怪物 V2 | `rm.register_monsters_v2(json, think)` 或 `mhgu.native_rows(rows, think)` 后 `mhgu.finalize()` | `rm_register_monsters_v2(ptr,len,exchange)`，导出 `rmod_monster_think_v2` | `rm_native_register_monsters_v2`，保留只读 V1 |
 | 时间轴、额外关节与听者 | `rm.monster_observation_v1()`、`rm.monster_cue_v1`、`rm.monster_spatial_v1` | `rm_monster_observation_v1(out)`、`rm_monster_cue_v1`、`rm_monster_spatial_v1` | `rm_native_monster_observation_v1` 和 `mod_native_monster.h` 内联函数 |
 | 独立弹体、动态攻击、骨骼与材质 | `rm.monster_action_v1`、`rm.monster_action_state_v1` | `rm_monster_action_v1`、`rm_monster_action_state_v1` | `rm_native_monster_action_v1`、`rm_native_monster_action_state_v1` |
+| [世界快照与战斗事件](RUNTIME-MODS-MONSTERS.md#世界快照与战斗事件) | `rm.monster_world_v1()` | `rm_monster_world_v1(out)` | `rm_native_monster_world_v1(api,view,out)` |
+| [命中上下文的可选细节](RUNTIME-MODS-GUIDE.md)（仅命中钩子） | `rm.hit_context(call)` | `rm_hit_detail_v1(call,out)` | `rm_native_hit_detail_v1(api,call,out)` |
 | [共享命中、优先级与地形查询](RUNTIME-MODS-MONSTERS.md#实时查询当前区域的地形) | `group`、`priority`、`rm.monster_trace_v1` | `rm_monster_hit_group`、`rm_monster_trace_v1` | `rm_monster_hit_group` 内联函数、`rm_native_monster_trace_v1` |
 | 独立 PCM、空间声源与总线 | `rm.pcm_v1{...}` | `rm_pcm_v1` | `rm_native_pcm_v1` |
 | 私有图集、场景三角形 | `rm.scene_atlas_v1`、`rm.scene_submit_v1` | `rm_scene_atlas_v1`、`rm_scene_submit_v1` | `rm_native_scene_atlas_v1`、`rm_native_scene_submit_v1` |
@@ -685,7 +688,7 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 - 角色扩展档为 `save_0/relink-content-<slot>.json`（槽 0..2，最大 2 MiB；迁移备份 `.v1.bak` / `.v2.bak`）。**仅混用且此槽的新版文件不存在时**，尝试只读加载 `save_0/mhgu-sdk-<slot>.json`。已有、损坏、空、过大或不可读的新版文件都不会触发旧档回退。两个文件不合并，后续保存只写新版扩展档；改回仅旧 SDK 不会看到这些更新。游戏自身仍会保存装备等变化，回退前请还原配套的整套备份。
 
 **JSON**：参见 [C/WASM 完整示例](../sdk/runtime-mod/examples/forge-content-c/content.json)、[等价 Lua 声明](../sdk/runtime-mod/examples/forge-bridge/main.lua)
-和 [仅回放用额外行](../tests/forge_rows.lua)。根对象只接受 15 个字段：`ports`、`items`、`armor`、`weapons`、`amulets`、`effect_presets`、`trait_presets`、`quests`、`maps`、`monsters`、`rewards`、`icons`、`resources`、`styles`、`controllers`，至少一项有效内容。交易、招式及狩技随对应装备或风格提交，不是额外的顶层表。Lua 也可在 `mhgu.finalize()` 前用 `mhgu.native_rows({...})` 提交与 Native/WASM 一样的行：数组追加到声明式内容，`amulets`、`effect_presets` 和 `trait_presets` 各只传一个对象。`items/armor/quests` 和 `weapons` 的行沿用 mhgu-mods 的清单字段，由内置代码解析。
+和 [仅回放用额外行](../tests/forge_rows.lua)。根对象只接受 16 个字段：`ports`、`items`、`armor`、`weapons`、`amulets`、`effect_presets`、`trait_presets`、`quests`、`maps`、`monsters`、`monster_overrides`、`rewards`、`icons`、`resources`、`styles`、`controllers`，至少一项有效内容。交易、招式及狩技随对应装备或风格提交，不是额外的顶层表。Lua 也可在 `mhgu.finalize()` 前用 `mhgu.native_rows({...})` 提交与 Native/WASM 一样的行：数组追加到声明式内容，`amulets`、`effect_presets` 和 `trait_presets` 各只传一个对象。`items/armor/quests` 和 `weapons` 的行沿用 mhgu-mods 的清单字段，由内置代码解析。
 裸 JSON 不会自动申请 RM `content_id`，游戏 ID 需自行避让原版、其他模组和已发布存档，不能把目录 ID 当表索引。
 
 - `ports` 是内置控制器名称数组，例如 `{"ports":["mh4u-maps"]}`。按 [mhgu-mods 0f76432 的导入步骤](../sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据) 生成批次。默认镜像支持 `frontier-maps`（70）、`mh4u-maps`（60）、`frontier-equipment`、`mhgu-utilities`、`tonfa`（类型/风格 17，图标 254）和 `magnet-spike`（16，255）。后两者先校验本地动作、特效与音效表，再登记副手模板、收放/活塞、腾空反弹，或斩打变形、标记、吸附离脱和磁缚等控制逻辑。
@@ -715,6 +718,8 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 - `maps`：`{id:28..99, areas:1..13, name, names?}`。`names` 按日、英、法、西、德、意、韩、繁中、简中给出 9 项，JSON 的 `null` 项回落到 `name`。
 - `monsters` 的 `id,name` 必填。`template` 指原版大型怪物模板，省略则为独立物种。独立物种通常提供 `resources:[{slot:0,path:...}]` 主模型和图标，可选 `no_terrain`。每种[资源槽](../runtime/gu/bindings/src/monster/species/resources.rs)最多一条。图标二选一：`atlas=0..195` 或 `texture={code,path}`（唯一编号 ≥197）。可设 `hunter_rank_points`、`alerts_hunters`、`bgm={path,track}`。`behavior=true` 允许按游戏类名读取 `nativeNX/enemy/<stem>/main.em` 或 `main.emc`；混用时沿用旧运行时的资源查找规则。
 - 独立物种还可通过 [`controller` 动作图](RUNTIME-MODS-MONSTERS.md)驱动通用大型怪物，设置 `resource_template` 继承资源。动作图和 `behavior: true` 互斥。三端都能用 `monsters[].ailments` 设置异常规则；`controller.callback=true` 选择本批 V2 回调，可按帧控制 `gather`、`platform` 和本地单人 `carry`。这里的 `controller` 与顶层风格表 `controllers` 无关。
+- `monsters[].note` 定义图鉴。`controller.moves[].flight`、`air_reaction`、`air_slain` 和 `moves[].camera` 可直接写入动作图。`actions:true` 需配合 `callback:true`，可逐帧调整目标、仇恨、肉质、部位、异常、攻防和关节判定。离线单人任务可请求[预留行增援、召唤物撤退及原生换区](RUNTIME-MODS-MONSTERS.md#单人增援撤退与换区)。`sync` 和 `sync_effects` 是可选的动作与表现同步，不同步完整战斗状态。
+- [`monster_overrides`](RUNTIME-MODS-MONSTERS.md#接管已有物种与图鉴)：用 V2 回调批次提交 `[{id,slots,takeover?,watch_joints?,zones?,attack_rows?}]`，只接管指定物种的原生动作，不另注册物种或替换资源。它和 `monsters[].controller` 均可单独启用。
 - `rewards`：`{species,rank,groups:[{condition,entries:[{item,quantity,weight}]}]}`。物种和自定义道具必须已注册或在同批定义。`rank=0..4`，同一物种/等级不能重复。条件可用 `capture`、`part_break_1` 至 `part_break_5`。每项数量 1..99，权重 1..100，每组合计 100，整行须能装入 GU 的 468 字节奖励表。
 - `icons`：`{slot:128..255,path}` 私有图标。顶层 `resources`：每批至多 128 个不重复的 `{kind,path}`，`kind` 限 `arc/mod/tex/lmt`，任务初始化时异步请求。这里的 `path` 是无扩展名的游戏资源名，1..63 字节，反斜杠分段，只用字母、数字、下划线和连字符。**成功注册不代表资源存在**，模型、场景、任务文件、动画、音频与贴图等由作者提供。
 
@@ -791,6 +796,66 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 示例 **Cross Grip**：大剑拔刀待机按 X+A 起手，第 15..28 帧按逻辑 X（此风格交换 X/A，实际按 A）接第二招；**Twin Arc**（1001）消耗 100，在第 12、32 帧分别提交 55、120 动作值。也可在起手第 20 帧起用满槽狩技取消。见[三端安装和操作](../sdk/runtime-mod/examples/README.md)。
 
 验证：`make test-gu-content` 使用实际内嵌镜像和 Relink 解释器/JIT，不需要游戏或插件。`make test-gu-replay RM_WASM=1 MHGU_MODS=../mhgu-mods`（不设置 `RM_TEST_SKIP_WASM`）需要 Python Unicorn、参考仓 `0f76432` 的离线测试夹具和自备的 GU 1.4.0 `research/mhgu/main.elf`，默认不加载 NRO；设 `GU_LEGACY_MAP_NRO` 可额外回放旧地图插件。回放覆盖三端批次、表查询、风格/狩技菜单、动作切换、命中构造、蓄力/消耗、HUD、交易扣款和材料、工房分组和退珠、质变数值、战灰、详情翻页、图标槽与跨页整理后的存档往返。动作和攻击数据用合成 LMT/HDP/HTS，部分场景、资源和绘制调用为模拟，不等于实机验收或实际怪物扣血。
+
+##### 磁斩锤战斗接口
+
+需要 Relink 的 `magnet-spike` 控制器和[本地资源](../sdk/runtime-mod/README.md#直接导入磁斩锤)。武器包只注册一次，其他模组可直接订阅 `game.magnet_spike`，不需要注册怪物或重复提交装备。事件在本机猎人每次进入该控制器的输入判定时**同步**执行（`dt=0`，不按渲染帧计数），在原始按键解析之后、动作派生之前。回调中不要做文件读写或阻塞等待。
+
+下面三个例子都只尝试一次近距磁斥，提交成功后停止。实际执行仍需满足动作窗口、磁力、耐力、标记和距离等条件。
+
+```lua
+local sent = false
+assert(rm.event('game.magnet_spike', 0, function()
+    local v = rm.magnet_spike_v1()
+    if not sent and v and v.range == 1 and v.allowed > 0 then
+        sent = rm.magnet_spike_command_v1(rm.MS_REPEL)
+    end
+end))
+```
+
+```c
+// Native：包含 mod_native_lookup.h；在 rmod_init 中调用 subscribe(api)。
+static RmNativeMagnetSpikeV1 read_ms;
+static RmNativeMagnetSpikeCommandV1 send_ms;
+static void on_ms(const RmHostApi *api, void *user, const char *name, double dt) {
+    static int sent;
+    RmMagnetSpikeV1 v = {.size = sizeof v, .version = 1};
+    if (!sent && !read_ms(api, &v) && v.range == 1 && (v.allowed & (1u << RM_MS_REPEL)))
+        sent = send_ms(api, RM_MS_REPEL) == 0;
+}
+static int subscribe(const RmHostApi *api) {
+    read_ms = (RmNativeMagnetSpikeV1)rm_native_lookup(api, "rm_native_magnet_spike_v1");
+    send_ms = (RmNativeMagnetSpikeCommandV1)rm_native_lookup(api, "rm_native_magnet_spike_command_v1");
+    if (!read_ms || !send_ms) return 0;  // 旧宿主跳过这个可选功能
+    return api->event_add(api, "game.magnet_spike", 0, on_ms, NULL, NULL);
+}
+```
+
+```c
+// WASM：包含 rmod_wasm.h 和 mod_native_gameplay.h；需要支持这两个导入的宿主。
+RM_EXPORT("on_ms") void on_ms(int kind) {
+    static int sent;
+    RmMagnetSpikeV1 v = {.size = sizeof v, .version = 1};
+    if (kind == 15 && !sent && !rm_magnet_spike_v1(&v) && v.range == 1 && (v.allowed & (1u << RM_MS_REPEL)))
+        sent = rm_magnet_spike_command_v1(RM_MS_REPEL) == 0;
+}
+RM_EXPORT("rmod_init") int rmod_init(void) {
+    return rm_event_add(RM_STR("game.magnet_spike"), 0, RM_STR("on_ms")) > 0 ? 0 : -1;
+}
+```
+
+- Lua 读取返回表或 `nil`，提交返回布尔值。Native/WASM 用 [RmMagnetSpikeV1](../runtime/mod_native_gameplay.h)（200 字节，`size=sizeof`、`version=1`），两个调用都返回 `0` 成功、`-1` 失败。只能在本模组的当前事件回调中调用。读到的是副本，改表或结构体不改游戏状态。
+- 只在离线、队伍只有本机猎人且输入可用时接受命令。暂停、道具选择、玩家按键或已有缓冲输入优先。按订阅优先级从高到低，同级按注册顺序，每次分发最多接受一个命令。Lua/WASM 回调报错会撤销该回调提交的命令。联机和非独自狩猎时 `allowed=0`。
+- `commands` 是控制器解析的原输入，`allowed` 是可提交的命令位掩码。查询位用 `1u << id`，**提交传 ID，不传掩码或动作号**。提交成功不保证派生成功，以下次快照为准。命令前缀 Lua 为 `rm.MS_`，C 为 `RM_MS_`：`EVADE=0`（动作中回避）、`X=2`、`A=3`、`CHORD=4`（X+A）、`CHANGE_MODE=5`、`STEP_FORWARD=7`、`STEP_RIGHT=8`、`MAGNET_ATTACK=9`、`STEP_BACK=10`、`BOOST=11`、`GUARD=13`、`STEP_LEFT=17`、`SHOT=19`、`REPEL=23`、`ATTRACT=24`。磁缚状态 99 仅挣扎期可提交 X/A，终结窗口可提交 GUARD。
+
+| 快照 | 含义 |
+| --- | --- |
+| `flags` | `DRAWN=1` 已拔刀、`SOLO=2` 离线单人、`EVADED=4` 已确认回避、`CHARGED=8` 已蓄力、`MARKED=16` 标记有效。与命令使用相同前缀。 |
+| `mode`、`active_mode` | 保持形态与当前动作实际形态，0 斩、1 打。`group/slot` 是 GU 动作，`state/step/cycles` 是自定义状态、步骤和循环。`clip` 为源片段号（未解析为 0），`frame/blend` 为当前帧与混合量，`guard_hits/charge_frames` 为防御次数与蓄力帧。 |
+| `units/capacity/segment` | 当前磁力、上限与每格消耗单位。`boost_capacity`、`slash_charge/impact_charge` 为强化上限和两形态积蓄；`boosts/cooling` 按位表示生效或冷却（斩 1、打 2），`slash_frames/impact_frames` 为剩余帧。 |
+| `shots`、`mark_*` | 在途磁界弹数。标记有效时读取 `mark_slot/species/set_id/revision/row/part` 对应的 `mark_` 字段、`mark_pos` 三维坐标及 `mark_frames`。`range=1` 可判定磁斥（0 < 距离 < 1400），`2` 磁吸（1400 < 距离 < 4000），否则 0。 |
+| `flight`、`landing` | 0 无、1 起飞准备、2 追踪、3 滑行、4 下坠准备、5 下坠、6 着地。`landing` 为落地接续状态。无对应状态时 `state`、`landing` 为 `4294967295`。 |
+| `bind_*` | 磁缚中优先取被束缚实例，否则取标记实例；`bind_species/set_id/revision` 标识目标。`bind_value/threshold` 为积累与阈值，`bind_phase` 为 0 无、1 挣扎、2 终结窗口、3 终结中；`bind_ticks` 用 30 Hz 计时，`bind_progress/goal` 是挣扎进度和目标。 |
 
 #### 5.4 生命周期/其它
 
@@ -1737,8 +1802,7 @@ Resolve with `rm_native_lookup(api, "rm_native_ui_font_v1")` or `dlsym`/`GetProc
 Loads a font for this mod's Runtime Mods custom UI (`rm.ui_*` panels/pages/HUD); handles 1..16 are owned by the calling mod, `use(api, 0)` resets to
 the host font. `load_asset` reads a path relative to the mod directory (usually `assets/...`, like `ui_texture_file`), `load_builtin` accepts `"jetbrains"`, `"cjk"` or `"emoji"`,
 `load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK subset, monochrome emoji and ImGui's Latin default.
-Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. Export count: **52**
-(`rm_native_ui_font_v1` + `rm_native_monster_trace_v1` + `rm_native_render_v1` + `rm_native_net_ldn_v1` + `rm_native_proxy_v1` + `rm_native_call_v1` added on top of the 44 after PR #40). Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. The font interface was tested headlessly (`test_ui_font_api`) and in the real game (run187). See [the export checker](../tools/check_host_symbols.py) for the current list of host symbols.
 
 ### `rm_native_touch_button_v2` (virtual on-screen buttons with pointer trajectory, run201)
 

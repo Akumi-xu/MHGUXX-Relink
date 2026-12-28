@@ -1,11 +1,33 @@
 """Stage independent PC monster motion banks; never remap a PAC by its GU target ID."""
 import json
 import math
+import os
 import re
 import struct
 import subprocess
+import sys
 
-from .frontier_quest import emit, read_archive
+from .frontier_quest import emit, enemy_commands, read_archive
+
+GENERATORS = {
+    'em007_11-varusaburosu': 'varusaburosu-assets',
+    'em057_11-howling-zinogre': 'howling-zinogre-assets',
+    'em110-supremacy-doragyurosu': 'doragyurosu-assets',
+    'em111-voljang': 'voljang-assets',
+}
+
+
+def build_bindings(exe, dat, gu, vita, profile, work, dest, files):
+    """Keep each generated Rust file paired with the very same ARC and command table."""
+    tag = json.loads(files['profile.json'])['actors']['body']['tag']
+    work.mkdir(parents=True)
+    arc = work/f'{tag}.arc'
+    subprocess.run([exe, '--profile', profile, '--dat', dat, '--romfs', gu.parent, '--vita', vita, '--output', arc],
+                   cwd=work, check=True, env={**os.environ, 'MHFZ_PYTHON': sys.executable})
+    raw = read_archive(arc, 32)
+    emit(dest, f'enemy/{tag}/main.emc', enemy_commands(raw, tag, files))
+    emit(dest, f'arc/enemy/{tag}.arc', raw)
+    emit(work, 'target/assets/bindings.rs', read_archive(arc.with_suffix('.bindings.rs'), 32))
 
 
 def validate_lmt(lmt, clips, joints):

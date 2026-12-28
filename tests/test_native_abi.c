@@ -18,6 +18,18 @@
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
 _Static_assert(sizeof(RmMonsterFrameV1) == 104 && offsetof(RmMonsterViewV2, base) == 0, "monster v1 prefix");
 _Static_assert(sizeof(RmMonsterViewV2) == 436 && sizeof(RmMonsterControlV2) == 64, "monster v2");
+_Static_assert(sizeof(RmMagnetSpikeV1) == 200 && offsetof(RmMagnetSpikeV1, units) == 76 &&
+               offsetof(RmMagnetSpikeV1, mark_pos) == 152 && offsetof(RmMagnetSpikeV1, bind_phase) == 184,
+               "magnet spike v1 ABI");
+_Static_assert(sizeof(RmHitDetailV1) == 40, "hit detail v1 ABI");
+_Static_assert(sizeof(RmMonsterWorldV1) == 1356 && offsetof(RmMonsterWorldV1, roster) == 140 &&
+               offsetof(RmMonsterWorldV1, events) == 620, "monster world v1");
+_Static_assert(RM_ACTION_CLIP_TERRAIN == 8 && RM_ACTION_JOINT == 16, "monster attack flags");
+_Static_assert(RM_ACTION_HIT_ZONE == 7 && RM_ACTION_BREAK_HP == 8 && RM_ACTION_TRAP_BONUS == 9 &&
+               RM_ACTION_FLIGHT == 24 && RM_ACTION_PROBE == 25 && RM_ACTION_TARGET == 26, "monster action IDs");
+_Static_assert(offsetof(RmMonsterActionV1, data.part.value) == 16 &&
+               offsetof(RmMonsterActionV1, data.part.stagger) == 16 &&
+               offsetof(RmMonsterActionV1, data.part.durability) == 20, "monster part actions");
 _Static_assert(sizeof(RmMonsterActionV1) == 80 && offsetof(RmMonsterActionV1, data.attack.start) == 32 &&
                offsetof(RmMonsterActionV1, data.bone.scale) == 40 &&
                offsetof(RmMonsterActionV1, data.material.light) == 36 &&

@@ -21,7 +21,7 @@ Module g_modules[MAX_MODULES];
 const char *g_save_dir;
 uint8_t g_fnhook[HLE_BASE >> 5];
 static uint32_t outer, heap = HEAP_BASE;
-static HostFn callbacks[16], monster_service;
+static HostFn callbacks[16], monster_service, magnet_service;
 static uint32_t reward_lookup;
 static uint32_t queue_hit, capture_health, hit_original, capture_original;
 static unsigned gather_hooks, ground_hooks;
@@ -139,6 +139,7 @@ uint32_t hle_register(const char *name, HostFn fn) {
     if (!strcmp(name, "gu:load")) load_slot = fn;
     if (!strcmp(name, "gu:store")) store_slot = fn;
     if (!strcmp(name, "gu:monster")) monster_service = fn;
+    if (!strcmp(name, "gu:magnet_spike")) magnet_service = fn;
     callbacks[count] = fn;
     return HLE_BASE + 16 * count++;
 }
@@ -233,6 +234,29 @@ void guest_call(Cpu *c, uint32_t pc) {
 // Exercise the real guest serde, species preflight and factory setup without
 // requiring retail data. No actor construction or motion playback is simulated.
 static uint32_t test_owner;
+uint32_t rm_magnet_spike_frame(const RmMagnetSpikeV1 *v) {
+    if (!v) return 1;
+    assert(v->units == 301 && v->bind_goal == 99);
+    return 1u << RM_MS_SHOT;
+}
+static void test_magnet_service(void) {
+    Cpu c = {0};
+    magnet_service(&c);
+    assert(c.r[0] == 1);
+    RmMagnetSpikeV1 v = {.size = sizeof v, .version = 1, .units = 301, .bind_goal = 99};
+    uint32_t addr = STACK_BASE + 128;
+    memcpy(G2H(addr), &v, sizeof v);
+    c.r[0] = addr; c.r[1] = sizeof v - 1;
+    magnet_service(&c);
+    assert(!c.r[0]);
+    c.r[0] = addr; c.r[1] = sizeof v;
+    magnet_service(&c);
+    assert(c.r[0] == 1u << RM_MS_SHOT && !memcmp(G2H(addr), &v, sizeof v));
+    ST32(addr+4, 2);
+    c.r[0] = addr;
+    magnet_service(&c);
+    assert(!c.r[0]);
+}
 uint32_t rm_monster_batch_owner(void) { return test_owner; }
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
     assert(owner == 7 && view->base.instance == 9 && view->base.species == 180);
@@ -274,6 +298,10 @@ uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonst
     batch->commands[0] = (RmMonsterActionV1){.size = sizeof(RmMonsterActionV1), .version = 1,
         .kind = RM_ACTION_BONE, .slot = 254, .data.bone.scale = {1, 2, 3}};
     batch->count = 1;
+    if (batch->world.size) {
+        assert(batch->world.size == sizeof batch->world && batch->world.instance == 9 && batch->world.palicos == 4);
+        batch->commands[0].slot = 12;
+    }
     return obs ? rm_monster_observed(owner, view, out, obs) : rm_monster_think(owner, view, out) - 1;
 }
 static void monster_exchange(void) {
@@ -314,10 +342,12 @@ static void monster_exchange(void) {
     RmMonsterActions batch = {0};
     batch.slots[15].remaining = 123.5f;
     batch.commands[1].kind = 99;
-    probe.r[2] += 4 + sizeof batch;
     probe.r[13] = STACK_BASE + 0x80000;
     probe.r[14] = 1234;
-    for (int enabled = 0; enabled < 3; ++enabled) {
+    batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = 9, .palicos = 4};
+    for (int n = 0; n < 6; ++n) {
+        int enabled = n % 3;
+        probe.r[2] = start - addr + (n < 3 ? offsetof(RmMonsterActions, world) : sizeof batch);
         ST32(observed, enabled);
         memcpy(G2H(start), &batch, sizeof batch);
         probe.r[0] = 7;
@@ -330,7 +360,7 @@ static void monster_exchange(void) {
         }
         assert(probe.r[0] == (uint32_t)(126 + enabled) && result.count == 1);
         assert(probe.r[1] == addr && probe.r[13] == STACK_BASE + 0x80000 && probe.r[14] == 1234);
-        assert(result.commands[0].slot == 254 && result.commands[0].data.bone.scale[2] == 3);
+        assert(result.commands[0].slot == (n < 3 ? 254 : 12) && result.commands[0].data.bone.scale[2] == 3);
         assert(result.commands[1].kind == 99 && !memcmp(result.slots, batch.slots, sizeof batch.slots));
     }
 }
@@ -594,6 +624,7 @@ int main(int argc, char **argv) {
     plat_commit(GUEST_BASE + STACK_BASE, 0x100000);
     ST32(MAIN_BASE + 0x18a6190 + 56, 42);
     gu_content_init();
+    test_magnet_service();
     assert(outer && !hooks);
     args.r[0] = 123;
     args.r[13] = STACK_BASE + 0x100000;

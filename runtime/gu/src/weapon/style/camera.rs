@@ -57,10 +57,15 @@ unsafe fn orbit_collision(camera: u32, flags: u32) -> u32 {
 unsafe fn adjust_lens(camera: u32) {
     unsafe {
         let actor = ((camera + 2140) as *const u32).read();
-        let Some(request) = controller::camera_owner(actor).and_then(|owner| owner.camera_lens)
-        else {
-            return;
+        let request = controller::camera_owner(actor).and_then(|owner| owner.camera_lens);
+        let shot = if request.is_none() {
+            crate::species::controller::camera(actor)
+        } else {
+            None
         };
+        if request.is_none() && shot.is_none() {
+            return;
+        }
         let elapsed = ((camera + 28) as *const f32).read();
         let fov = (camera + 60) as *mut f32;
         let eye = (camera + 64) as *mut [f32; 3];
@@ -75,14 +80,30 @@ unsafe fn adjust_lens(camera: u32) {
             target_height: ty - hunter_y,
         };
         let mut lens = stock;
-        request(actor, elapsed, &mut lens);
-        if lens.radius != stock.radius
+        if let Some(request) = request {
+            request(actor, elapsed, &mut lens);
+        } else if let Some((shot, point)) = shot {
+            let blend = |v: f32, to: f32| v + (to - v) * shot.weight;
+            if shot.fov != 0. {
+                lens.fov = blend(stock.fov, shot.fov);
+            }
+            if shot.radius != 0. {
+                lens.radius = blend(stock.radius, shot.radius);
+            }
+            target.write([
+                blend(tx, point[0]),
+                blend(ty, point[1]),
+                blend(tz, point[2]),
+            ]);
+        }
+        if (lens.radius != stock.radius || shot.is_some())
             && stock.radius > 0.
             && stock.radius.is_finite()
             && lens.radius.is_finite()
         {
             let scale = lens.radius.max(1.) / stock.radius;
-            eye.write([tx + (ex - tx) * scale, ey, tz + (ez - tz) * scale]);
+            let [cx, _, cz] = target.read();
+            eye.write([cx + (ex - tx) * scale, ey, cz + (ez - tz) * scale]);
         }
         if lens.eye_height != stock.eye_height && lens.eye_height.is_finite() {
             ((camera + 68) as *mut f32).write(hunter_y + lens.eye_height);

@@ -46,6 +46,8 @@ const SHOT: u16 = 19;
 const GUARD_FOLLOW_UP: u16 = 20;
 const REPEL: u16 = 23;
 const ATTRACT: u16 = 24;
+pub(super) const BIND_MASH: u32 = (1 << X) | (1 << A);
+pub(super) const BIND_FINISH: u32 = 1 << GUARD;
 const RESERVED: u32 = (1 << REPEL)
     | (1 << ATTRACT)
     | (1 << SHOT)
@@ -718,6 +720,7 @@ impl Battle {
         state: u8,
         commands: u32,
         input: &Input,
+        requested: u32,
         stroke: Option<crate::ports::magnet_spike::controls::Stroke>,
     ) -> bool {
         let press_time = stroke.and_then(|s| s.time);
@@ -879,7 +882,8 @@ impl Battle {
         if state == 99 {
             // 81224332 holds the pose while the joined monster is restrained.
             // 812243D4 exits at frame 154 if the contact missed.
-            if let Some(command) = magnet::bind_input(actor, input, &unsafe { Pad::sample(actor) })
+            if let Some(command) =
+                magnet::bind_input(actor, input, &unsafe { Pad::sample(actor) }, requested)
             {
                 if matches!(command, BindInput::Pending) {
                     return true;
@@ -935,13 +939,95 @@ impl Battle {
                 next
             };
             let roll_yaw = stroke
-                .filter(|_| commands & (1 << EVADE) != 0)
+                .filter(|_| requested == 0 && commands & (1 << EVADE) != 0)
                 .map(|stroke| stroke.roll_yaw);
             unsafe { self.transition(actor, next, true, roll_yaw) };
         } else if finish_after_input {
             unsafe { self.finish(actor) };
         }
         true
+    }
+
+    // Offer command edges, never a forced action. Existing branch windows and costs still apply.
+    unsafe fn mod_input(
+        &self,
+        actor: u32,
+        current: (u16, u16),
+        drawn: bool,
+        commands: u32,
+        free: bool,
+    ) -> u32 {
+        use gu_bindings::hunter::party::{Role, Roster};
+        if crate::host::magnet_spike(None) == 0 {
+            return 0;
+        }
+        let Some(party) = (unsafe { Roster::current() }) else {
+            return 0;
+        };
+        if party.local() != actor || party.find(actor).is_none_or(|m| m.role != Role::Player) {
+            return 0;
+        }
+        let solo = party.iter().count() == 1
+            && unsafe {
+                crate::gu::read::<u32>(gu_bindings::memory::text(), 0x18843f0) != 0
+                    && !crate::gu::online()
+            };
+        let state = action::custom_id(current.0, current.1);
+        let cursor = self.cursor.as_ref().filter(|c| Some(c.state) == state);
+        let sample = unsafe { MotionFrame::sample(actor) };
+        let mut v = super::Frame {
+            size: size_of::<super::Frame>() as u32,
+            version: 1,
+            flags: u32::from(drawn)
+                | (u32::from(solo) << 1)
+                | (u32::from(matches!(self.evade, Evade::Confirmed)) << 2)
+                | (u32::from(self.timers.charge.charged) << 3),
+            commands,
+            mode: self.mode as u32,
+            active_mode: unsafe { motion::active_mode(actor, self.mode) } as u32,
+            group: current.0.into(),
+            slot: current.1.into(),
+            state: state.map_or(u32::MAX, u32::from),
+            step: cursor.map_or(0, |c| c.time.step.into()),
+            cycles: cursor.map_or(0, |c| c.time.cycles.into()),
+            clip: unsafe { motion::current_source(actor) }.unwrap_or(0).into(),
+            frame: sample.frame,
+            blend: sample.blend,
+            flight: self
+                .flight
+                .as_ref()
+                .filter(|_| cursor.is_some())
+                .map_or(0, Flight::phase),
+            landing: state
+                .and_then(program::flight_landing)
+                .map_or(u32::MAX, u32::from),
+            guard_hits: self.guard_hits.into(),
+            charge_frames: self.timers.charge.frames.unwrap_or(0.),
+            ..Default::default()
+        };
+        magnet::snapshot(actor, &mut v);
+        if solo && free && commands == 0 && unsafe { super::controls::unclaimed(actor) } {
+            v.allowed = if state == Some(99) {
+                match v.bind_phase {
+                    1 => BIND_MASH,
+                    2 => BIND_FINISH,
+                    _ => 0,
+                }
+            } else if drawn {
+                let evade = u32::from(state.is_some()) << EVADE;
+                RESERVED | evade | (1 << X) | (1 << A) | (1 << CHORD) | (1 << CHANGE_MODE)
+            } else {
+                (1 << X) | (1 << CHORD) | (1 << MAGNET_ATTACK)
+            };
+        }
+        let request = crate::host::magnet_spike(Some(&v));
+        if !request.is_power_of_two() || request & v.allowed == 0 {
+            return 0;
+        }
+        if request == 1 << EVADE && !unsafe { movement::has_evade_stamina(actor, 150.) } {
+            return 0;
+        }
+        request
     }
 
     unsafe fn tick(&mut self, actor: u32, input: &Input) -> bool {
@@ -971,6 +1057,12 @@ impl Battle {
         } else {
             0
         };
+        let free = elapsed > 0.
+            && (!roll || self.roll_pending == 0)
+            && (state.is_some() || roll || ground)
+            && stroke.is_none_or(|s| s.pressed == 0 && s.time.is_none());
+        let request = unsafe { self.mod_input(actor, current, drawn, commands, free) };
+        let commands = commands | request;
         if state.is_none() {
             if let Some(clip) = unsafe { motion::public_source(actor) } {
                 let sample = unsafe { MotionFrame::sample(actor) };
@@ -1025,7 +1117,8 @@ impl Battle {
                 self.cursor = None;
                 return true;
             }
-            let handled = unsafe { self.advance(actor, state, commands, input, stroke) };
+            let handled =
+                unsafe { self.advance(actor, state, commands, input, request, stroke) };
             // 8121EB02 runs after 8121F57C. A live brake uses the table's
             // 42/46 -> 41/45 branch instead of these ground openers.
             if matches!(state, 42 | 46)

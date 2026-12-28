@@ -1,3 +1,15 @@
+assert(not rm.magnet_spike_v1() and not rm.magnet_spike_command_v1(rm.MS_SHOT))
+assert(rm.event('game.magnet_spike', 20, function()
+    local v = assert(rm.magnet_spike_v1())
+    assert(v.units == 301 and v.mark_pos[3] == 7 and v.bind_goal == 99)
+    assert(not rm.magnet_spike_command_v1(-1) and not rm.magnet_spike_command_v1(32))
+    if v.state == 82 or v.state == 99 or v.state == 100 then
+        if rm.magnet_spike_command_v1(rm.MS_SHOT) then
+            assert(not rm.magnet_spike_command_v1(rm.MS_SHOT))
+            if v.state == 100 then error('discard magnetic input') end
+        end
+    end
+end))
 local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()
 assert(rm.content_meta_get('monster', 6002) == 'native')
 assert(rm.content_claim('monster', 6003) and rm.content_meta('monster', 6003, 'lua'))
@@ -15,6 +27,7 @@ assert(rm.monster_spatial_v1({1, 2, 3}) == nil)
 local shot = {kind=rm.ACTION_LAUNCH, slot=0, radius=6, frames=9, velocity={0,0,40}, group=5, priority=9}
 local ray = {start={0,10,0}, ["end"]={0,-10,0}}
 assert(rm.monster_trace_v1(ray) == nil)
+assert(rm.monster_world_v1() == nil)
 assert(rm.monster_action_state_v1(3) == nil and not rm.monster_action_v1(shot))
 local monster = {id=3385, name='Lua', resource_template=57, ailments={allow_capture=false},
     controller={callback=true, initial=0, slain=1, platform={radius=55},
@@ -24,6 +37,57 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
     local f = v.base
     assert(v.size == 436 and f.size == 104 and f.instance == 7 and not out.flags)
     assert(v.lanes[3][8] == -3 and f.target[2] == 16 and v.break_remaining[8] == -1)
+    if f.move == 225 then
+        local w = assert(rm.monster_world_v1())
+        local send = rm.monster_action_v1
+        if f.flags == rm.MONSTER_REPLICA then
+            local event = w.events[1]
+            assert(event.kind == rm.EVENT_REPLICA and event.phase == 3 and event.state == 81 and event.slot == 5)
+            assert(not send{kind=rm.ACTION_VITALS,slot=0,hp=99})
+            return 124
+        end
+        assert(w.palicos == 2 and w.threshold[rm.AILMENT_PARALYSIS] == 130)
+        assert(not send{kind=rm.ACTION_TARGET,slot=0,mode=rm.TARGET_PALICO,hunter=0})
+        assert(send{kind=rm.ACTION_TARGET,slot=0,mode=rm.TARGET_PALICO,hunter=1})
+        local parent = {kind=rm.ACTION_FOLLOW,slot=3,species=57,revision=8,set_id=8,joint=255}
+        assert(not send(parent)); parent.revision=9; parent.mirror_hp=3
+        assert(not send(parent)); parent.mirror_hp=2; assert(send(parent))
+        assert(not send{kind=rm.ACTION_FLIGHT,slot=0,mode=rm.FLIGHT_HOVER})
+        local hit = {kind=rm.ACTION_ATTACK,slot=2,flags=rm.ACTION_JOINT,joint=255,radius=10,frames=8}
+        assert(not send(hit)); hit.joint=17; assert(send(hit))
+        assert(send{kind=rm.ACTION_AILMENT,slot=rm.AILMENT_PARALYSIS,buildup=50,threshold=130})
+        assert(not send{kind=rm.ACTION_STAGE_BREAK,slot=3,map=100})
+        assert(send{kind=rm.ACTION_STAGE_BREAK,slot=3,map=71})
+        assert(send{kind=rm.ACTION_HURT_BONE,slot=17,scale={2,1,1}})
+        assert(not send{kind=rm.ACTION_BONE,slot=17})
+        assert(not send{kind=rm.ACTION_SYNC,slot=255,phase=256})
+        assert(send{kind=rm.ACTION_SYNC,slot=255,phase=3,state=81})
+        assert(not send{kind=rm.ACTION_SYNC,slot=5,phase=3,state=81})
+        local summon = {kind=rm.ACTION_REINFORCE,slot=0,species=57,set_type=2,limit=2}
+        assert(not send(summon)); summon.species=4119; assert(send(summon))
+        local route = {kind=rm.ACTION_RELOCATE,slot=3,species=57,set_id=8,revision=10,area=4}
+        assert(not send(route)); route.revision=9; assert(send(route))
+        assert(rm.WORLD_REINFORCE_QUEUED==256 and rm.WORLD_RELOCATE_REQUESTED==512)
+        local exit = {kind=rm.ACTION_WITHDRAW,slot=1,species=4119,set_id=42,revision=2}
+        assert(not send(exit)); exit.revision=3; assert(send(exit))
+        assert(rm.WORLD_WITHDRAW_REQUESTED==1024)
+        return 125
+    end
+    if f.move == 224 then
+        local w = assert(rm.monster_world_v1())
+        assert(w.flags == rm.WORLD_FLYING and w.events[1].amount == 75 and w.roster[1].revision == 9)
+        local send = rm.monster_action_v1
+        assert(not send{kind=rm.ACTION_FLIGHT,slot=0,mode=rm.FLIGHT_LAND,velocity={0,1,0}})
+        assert(not send{kind=rm.ACTION_FLIGHT,slot=0,mode=rm.FLIGHT_MOVE,velocity={96,1,0}})
+        assert(not send{kind=rm.ACTION_FLIGHT,slot=0,mode=rm.FLIGHT_MOVE,relative=2})
+        assert(not send{kind=rm.ACTION_FLIGHT,slot=0,mode=rm.FLIGHT_MOVE,radius=2049})
+        assert(send{kind=rm.ACTION_FLIGHT,slot=0,mode=rm.FLIGHT_MOVE,velocity={0,-24,0},radius=7,relative=1})
+        assert(not send{kind=rm.ACTION_TARGET,slot=0,mode=rm.TARGET_LOCK,hunter=1})
+        assert(send{kind=rm.ACTION_TARGET,slot=0,mode=rm.TARGET_LOCK,hunter=2})
+        assert(not send{kind=rm.ACTION_CAMERA,slot=0,weight=1,fov=111})
+        assert(send{kind=rm.ACTION_CAMERA,slot=0,weight=0.5,height=32,fov=60,radius=150})
+        return 127
+    end
     if f.hp == 0 then
         rm.monster_action_v1(shot)
         out.flags = rm.CONTROL_DROP; out.drop_watch = -1; return

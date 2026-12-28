@@ -1,5 +1,6 @@
 """Offline registration converter checks. The ARC, action and cue fixtures are synthetic."""
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -29,6 +30,41 @@ def arc(version, entries):
         struct.pack_into('<64s4I', data, 12 + 80*i, name.encode(), kind, len(packed), len(blob), len(data))
         data.extend(packed)
     return data
+
+
+def sound_banks(base, banks):
+    rows = []
+    for bank in banks:
+        path = base+'\\'+bank
+        wave = path+r'\w00'
+        sb = struct.pack('<4s7I', b'SBKR',4,1,1,0,0x08020001,0,0) + wave.encode()+b'\0'
+        sb += struct.pack('<I72xBB2x', 0x79c47b59,1,1)
+        sr = bytearray(188)
+        struct.pack_into('<4sII20xI', sr,0,b'SRQR',5,1,184)
+        struct.pack_into('<HB5xB',sr,52,4096,1,1)
+        struct.pack_into('<HH',sr,52+28,65535,1)
+        struct.pack_into('<I',sr,184,188)
+        sr.extend(path.encode()+b'\0')
+        dsp = bytearray(376)
+        struct.pack_into('<3I84xII',dsp,0,2,0x01000001,8,14,44100)
+        rows.extend([(path,0x15d782fb,sb), (path,0x1bcc4966,sr), (wave,0x79c47b59,dsp)])
+    return rows
+
+
+def particles(bank, layers):
+    prefix = 'effect\\'+bank+'\\'
+    mrl = struct.pack('<4s5I12x64s', b'MRL\0', 34,1,1,0xb2d34c60,24, (prefix+'t').encode())
+    efl = bytearray(192)
+    struct.pack_into('<4s12xHH', efl, 0, b'EFL\0',1,1)
+    struct.pack_into('<64s', efl, 128, (prefix+'m').encode())
+    rows = [(prefix+'t',fx.TEX,b'TEX\0'), (prefix+'m',fx.MRL,mrl), (prefix+'m',fx.MOD,b'MOD\0')]
+    pel = struct.pack('<4s3I', b'PEL\0',15,0,layers)
+    for i in range(layers):
+        name = prefix+f'e{i}'
+        rows.append((name,fx.EFL,efl))
+        pel += bytes([len(name)]) + name.encode() + struct.pack('<49xH110x', i)
+    pel += bytes(4)
+    return rows + [(prefix+'particles',fx.PEL,pel)], pel
 
 
 def mission(number, kinds, star):
@@ -158,6 +194,12 @@ class TestPorts(unittest.TestCase):
                         f'mhgu_sdk::monster::MonsterKind::large({actor.species & 255}, {actor.species >> 8}).unwrap();\n')
             with self.assertRaisesRegex(ValueError, 'species mismatch'):
                 ports.check_species(src.replace('large(', 'large(88, ', 1), name)
+            if name in monsters.GENERATORS:
+                src += 'pub const RESOURCES: &[Resource] = &[];\n'
+                (folder/'bindings.rs').write_text(src)
+                with self.assertRaisesRegex(ValueError, 'incomplete Frontier'):
+                    ports.convert_input(folder/'bindings.rs', False)
+                src += 'pub fn motion_sounds(clip: u16) {}\n'
             (folder/'bindings.rs').write_text(src)
             (folder/'ignored.nro').write_bytes(b'test')
         self.assertEqual(ports.export(names, self.out, self.root), names[2:])
@@ -169,6 +211,7 @@ class TestPorts(unittest.TestCase):
             self.assertIn(f'gu-{dep} = >=1.0.0', (mods/('gu-'+name)/'mod.ini').read_text())
             binding = self.out/'plugins'/name/'target/assets/bindings.rs'
             self.assertIn('use gu_bindings::', binding.read_text())
+            self.assertEqual(ports.convert_input(binding, False), binding.read_bytes())
         self.assertFalse(list(self.out.rglob('*.nro')))
         self.assertEqual(len(list(mods.glob('*/romfs/nativeNX/relink/*/*'))), 12)
         with self.assertRaisesRegex(ValueError, 'already exists'):
@@ -178,6 +221,202 @@ class TestPorts(unittest.TestCase):
             p.write_bytes(data)
             with self.assertRaises(ValueError):
                 ports.convert_input(p, True)
+
+    def test_frontier_pack_limits(self):
+        bad = self.root/'bad.7z'
+        bad.write_bytes(b'not the fixed package')
+        with patch.object(ports.subprocess, 'run') as run:
+            for name, opts, message in [('tonfa', {}, 'SHA-256'), ('mh4u-maps', {}, 'packaged ports'),
+                    ('tonfa', dict(frontier_dat=self.root), 'other source'), ('tonfa', dict(plugins=self.root), '--plugins'),
+                    ('em111-voljang', {}, 'missing --plugins'), ('tarnished', {}, 'missing --plugins'),
+                    ('em111-voljang', dict(monster_bindings=self.root), '--data-only')]:
+                with self.assertRaisesRegex(ValueError, message):
+                    ports.export([name], self.out, frontier_pack=bad, **opts)
+            run.assert_not_called()
+        self.assertEqual(os.listdir(self.root), [bad.name])
+
+    def test_frontier_binding_tools(self):
+        name, tag = 'em111-voljang', 'em111_00'
+        self.assertEqual(monsters.GENERATORS.keys(), {n for n, p in ports.PORTS.items()
+                                                      if p.get('converter') == 'mhfz-monster-port'})
+        gu = self.root/'nativeNX'
+        gu.mkdir()
+        vita = self.root/'test.elf'
+        opts = dict(monster_bindings=self.root, vita_elf=vita, frontier_dat=self.root, gu_native=gu)
+        for key in opts:
+            with self.assertRaisesRegex(ValueError, '--monster-bindings'):
+                ports.export([name], self.out, **dict(opts, **{key:None}))
+        vita.write_bytes(b'no')
+        with self.assertRaisesRegex(ValueError, 'Vita ELF'):
+            ports.export([name], self.out, **opts)
+        vita.write_bytes(b'\x7fELF')
+        (self.root/'mhfdat.bin').write_bytes(b'ecd\x1a')
+        with self.assertRaisesRegex(ValueError,'plain mhfdat'):
+            ports.export([name], self.out, **opts)
+        for table in ['mhfdat.bin','mhfsdt.bin','mhfemd.bin']:
+            (self.root/table).write_bytes(b'mhf\x1a')
+        _, files = ports.registration(name)
+        psbs = [(k[:-4].replace('/', '\\'), 0x33a84e14, data) for k, data in files.items() if k.endswith('.psb')]
+        cmd = b'EMC\0commands'
+        enemy = arc(17, psbs+[(rf'enemy\cmd_tbl\{tag}_cmdtbl', 0x3aabba02, cmd)])
+        def generate(args, cwd, check, env):
+            self.assertEqual(args[0], 'voljang-assets')
+            self.assertEqual(args[args.index('--vita')+1], vita)
+            self.assertEqual(args[args.index('--romfs')+1], gu.parent)
+            self.assertEqual(env['MHFZ_PYTHON'], sys.executable)
+            self.assertEqual(args[-1], cwd/f'{tag}.arc')
+            args[-1].write_bytes(enemy)
+            args[-1].with_suffix('.bindings.rs').write_text(
+                'pub const SPECIES: mhgu_sdk::monster::MonsterKind = mhgu_sdk::monster::MonsterKind::large(111, 0).unwrap();\n'
+                'pub const RESOURCES: &[Resource] = &[];\npub fn motion_sounds() {}\n')
+        with patch.object(ports,'tool',side_effect=lambda path,exe: exe), patch.object(ports,'convert_art'), \
+                patch.object(ports,'build_arena_quests'), patch.object(ports.subprocess,'run',side_effect=generate):
+            self.assertEqual(ports.export([name], self.out, **opts), [name])
+        nx = self.out/'runtime_mods'/('gu-'+name)/'romfs/nativeNX'
+        self.assertEqual((nx/f'arc/enemy/{tag}.arc').read_bytes(), enemy)
+        self.assertEqual((nx/f'enemy/{tag}/main.emc').read_bytes(), cmd)
+        self.assertIn('gu_bindings::', (self.out/'plugins'/name/'target/assets/bindings.rs').read_text())
+
+    def test_tarnished_inputs(self):
+        folder = self.root/'tarnished/target/assets'
+        folder.mkdir(parents=True)
+        for name, attack in [('starscourge','CRY'), ('ruins','WAVE'), ('rivers','CORPSE_1')]:
+            path = folder/f'{name}.rs'
+            path.write_text('include!("../target/assets/rivers.rs");')
+            with self.assertRaisesRegex(ValueError, 'generated timeline'):
+                ports.convert_input(path,False)
+            path.write_text(f'pub const {attack}_TIME: Timeline = Timeline {{}};')
+            self.assertEqual(ports.convert_input(path,False),path.read_bytes())
+        with self.assertRaisesRegex(ValueError, 'routes.bin'):
+            ports.export(['tarnished'],self.out,plugins=self.root)
+        self.assertFalse(self.out.exists())
+
+    @unittest.skipUnless(os.environ.get('RELINK_FRONTIER_PACK'), 'requires a local 202612260750 Frontier pack')
+    def test_frontier_pack(self):
+        pack = Path(os.environ['RELINK_FRONTIER_PACK'])
+        tools = os.environ.get('RELINK_MONSTER_TOOLS')
+        ports.export(['all'], self.out, data_only=True, frontier_pack=pack, monster_bindings=Path(tools) if tools else None)
+        dest = self.out/'converter'
+        self.assertEqual(len(list(dest.iterdir())), 16)
+        self.assertEqual(len(list(dest.rglob('*.gmd'))), 84)
+        self.assertEqual(len(list(dest.rglob('*.emc'))), 4)
+        self.assertFalse(list(dest.rglob('bindings.rs')))
+        self.assertFalse((self.out/'runtime_mods').exists())
+        if tools:
+            rust = [p.read_text() for p in dest.glob('em*/native-only/resources.rs')]
+            self.assertEqual(len(rust),4)
+            self.assertEqual(sum(s.count('ResourceSlot::') for s in rust),86)
+            self.assertEqual(sum(s.count('pub const SOUND_') for s in rust),6)
+            self.assertTrue(all('gu_bindings::' in s and 'mhgu_sdk::' not in s for s in rust))
+        self.assertEqual(sorted(p.stat().st_size for p in (dest/'tarnished/target/assets').glob('*_routes.bin')), [12,16,36])
+        if tools:
+            name = 'em111-voljang'
+            partial = dest/name/'native-only/resources.rs'
+            renamed = self.root/name/'target/assets/bindings.rs'
+            renamed.parent.mkdir(parents=True)
+            renamed.write_bytes(partial.read_bytes())
+            with self.assertRaisesRegex(ValueError, 'incomplete Frontier'):
+                ports.convert_input(renamed,False)
+        self.assertEqual(len(list(dest.glob('*/native-only/motion-audit.json'))), 8)
+        ms = ports.load(dest/'magnet-spike/native-only/motion-audit.json')
+        self.assertEqual([ms[k] for k in ('states','steps','private_steps','private_clips','routes','motion_fx','sound_events')],
+                         [165,244,240,136,130,947,1325])
+        self.assertEqual([c['clip'] for c in ms['unused_handoffs']], [1441])
+        gl = dest/'gunlance-extreme/target/assets'
+        self.assertEqual([(gl/n).stat().st_size for n in ('shell_geometry.bin','shell_parameters.bin','reload_hinges.bin')],
+                         [684,886,216])
+        supported = [p.name for p in dest.iterdir() if p.name not in monsters.GENERATORS and p.name != 'tarnished']
+        installed = self.root/'compiled'
+        self.assertEqual(len(ports.export(supported, installed, frontier_pack=pack)), 6)
+        mods = list((installed/'runtime_mods').iterdir())
+        self.assertEqual(len(mods),11)
+        for mod in mods:
+            self.assertEqual(rmod_check.check_mod(mod)[0], [])
+        self.assertFalse(list(self.root.rglob('*.nro')) or list(self.root.rglob('table')))
+
+    def test_magnet_spike_assets(self):
+        src = self.root/'battle'
+        src.mkdir()
+        name = 'magnet-spike'
+        opts = dict(magnet_spike_assets=src)
+        for names, extra in [(['tonfa'], {}), ([name], dict(plugins=self.root)), ([name], dict(data_only=True))]:
+            with self.assertRaisesRegex(ValueError, '--magnet-spike-assets'):
+                ports.export(names, self.out, **opts, **extra)
+        data = SimpleNamespace(files={})
+        populate(data)
+        for file in ('magnet_spike.fmsa', 'frontier_ms_sound.flse'):
+            (src/file).write_bytes(data.files[f'app:/nativeNX/relink/{name}/{file}'])
+        program = bytearray((src/'magnet_spike.fmsa').read_bytes())
+        for state in range(165):
+            at, = struct.unpack_from('<I', program, 20+24*state)
+            op, clip = {0: (2,2), 1: (3,413)}.get(state, (3,1000))
+            struct.pack_into('<HH', program, at, op, clip)
+        (src/'magnet_spike.fmsa').write_bytes(program)
+        (src/'ignored.nro').write_bytes(b'not loaded')
+        (src/'effects').mkdir()
+        routes = b''.join(struct.pack('<HH',i,1) for i in range(47))
+        (src/'effects/routes.bin').write_bytes(routes)
+        (src/'effects/selectors.bin').write_bytes(bytes(6))
+        (src/'effects/motion_fx.bin').write_bytes(struct.pack('<H16x', 1000))
+        icon = art.sprite(64, bytes(64*64*4))
+        (src/'icon.tex').write_bytes(icon)
+        rows = []
+        for model in ('wk400','wk451'):
+            path = rf'weapon\frontier\magnet_spike\{model}'
+            mrl = struct.pack('<4s5I12x64s', b'MRL\0',34,1,1,0,24, (path+'_spec').encode())
+            rows.extend([(path+'_spec',fx.TEX,icon), (path,fx.MRL,mrl), (path,fx.MOD,b'MOD\0')])
+        for group, count in [(0,85),(1,70),(2,25),(4,100)]:
+            for root, size in [(r'weapon\frontier\magnet_spike\mot',count), (r'player\mot\frontier_ms',count+128)]:
+                if group == 1 and size != count:
+                    continue
+                lmt = struct.pack('<4sHHI', b'LMT\0',67,size,8+4*size) + bytes(4*(size-1)) + struct.pack('<8xIi48x',64,-1)
+                rows.append((rf'{root}\{group}',0x76820d81,lmt))
+        rows.extend((rf'player\hit\frontier_ms\{row}',0x5653c1b0,b'HTS\0')
+                    for row in ['shock', 'bind_finisher']+[f'melee_{i}' for i in range(1,9)])
+        base = r'sound\se\pl\frontier_ms'
+        rows += sound_banks(base, ('blade','common','weapon','trial','voice_m','voice_f'))
+        rows.append((base+r'\feedback',0x358012e8,struct.pack('<4sIIHH',b'VIB\0',538313479,48,60000,3)+bytes(48)))
+        for path, width in frontier_media.HUD['frontier_ms'].items():
+            size = ((width+15)//16)*16*1024*4
+            tex = struct.pack('<4s5I', b'TEX\0',0x200080a0,1024<<19|width<<6|1,0x10701,size,0) + bytes(size)
+            rows.append(('GUI\\'+path.replace('/','\\'),fx.TEX,tex))
+        rows += particles('frontier_ms',47)[0]
+        full = arc(17, rows)
+        (src/'magnet_spike.arc').write_bytes(full)
+        for file, invalid in [('magnet_spike.arc',arc(17, rows[3:])), ('magnet_spike.arc',arc(17, rows[:-1])),
+                              ('icon.tex',icon[:-1]), ('magnet_spike.fmsa',b'FMSA'), ('frontier_ms_sound.flse',bytes(2000)),
+                              ('effects/selectors.bin',struct.pack('<HHH',0,0,47))]:
+            saved = (src/file).read_bytes()
+            (src/file).write_bytes(invalid)
+            with self.assertRaises(ValueError):
+                ports.export([name], self.out, **opts)
+            self.assertFalse(self.out.exists())
+            (src/file).write_bytes(saved)
+        for offset, value, error in [(at+2,1441,'hunter motion'), (at+4,64,'hunter motion'),
+                                     (20, 0,'non-contiguous'), (program.index(b'MSFX'),0,'MSFX'),
+                                     (program.index(b'MSHT')+4,119,'shape bank'), (program.index(b'MSPR'),0,'parameters')]:
+            bad = program.copy()
+            struct.pack_into('<H', bad, offset, value)
+            (src/'magnet_spike.fmsa').write_bytes(bad)
+            with self.assertRaisesRegex(ValueError, error):
+                ports.export([name], self.out, **opts)
+            self.assertFalse(self.out.exists())
+        (src/'magnet_spike.fmsa').write_bytes(program)
+        no_parts = arc(17, [row for row in rows if row[0] != r'weapon\frontier\magnet_spike\mot\0'])
+        with self.assertRaisesRegex(ValueError, 'weapon motion'):
+            ports.motion_audit(no_parts, 'frontier_ms', timing.table_clocks(program, 'frontier_ms', program=True))
+        self.assertEqual(ports.export([name], self.out, **opts), [])
+        mod = self.out/'runtime_mods/gu-magnet-spike'
+        audit = ports.load(self.out/'converter/magnet-spike/native-only/motion-audit.json')
+        self.assertEqual((audit['steps'], audit['private_steps'], audit['private_clips']), (165,163,1))
+        self.assertEqual([(cut['clip'],cut['frame']) for cut in audit['unused_handoffs']], [(1441,22)])
+        nx = mod/'romfs/nativeNX'
+        self.assertEqual(rmod_check.check_mod(mod)[0], [])
+        self.assertEqual((nx/'arc/frontier/magnet_spike.arc').read_bytes(), full)
+        self.assertEqual((nx/'GUI/frontier_magnet_spike/icon.tex').read_bytes(), icon)
+        self.assertEqual((nx/'relink/magnet-spike/frontier_ms_routes.bin').read_bytes(), routes)
+        self.assertEqual(len([f for f in nx.rglob('*') if f.is_file()]), 7)
+        self.assertFalse((nx/'plugins').exists() or (nx/'table').exists())
 
     def test_loot(self):
         drop = dict(item=10, quantity=1, weight=100)
@@ -406,6 +645,14 @@ class TestPorts(unittest.TestCase):
 
     def test_frontier_handoffs_and_observations(self):
         cuts = list(timing._handoffs('frontier_ms'))
+        ms = 'frontier_ms'
+        actions = [dict(steps=[dict(op=3, clip=1440)])]
+        for bank, program, clips, parts in [(ms, [], {1440}, {(4,40)}), (ms, actions, {1440}, None),
+                (ms, actions, {1440,1441}, {(4,40)}), (ms, actions, {1440}, {(4,41)}),
+                ('frontier_sa', actions, {1440}, {(4,40)}), (ms, actions, {1000}, {(4,40)})]:
+            self.assertFalse(timing.unused_handoffs(bank, program, clips, parts))
+        actions[0]['steps'].append(dict(op=3, clip=1441))
+        self.assertFalse(timing.unused_handoffs(ms, actions, {1440}, {(4,40)}))
         sampled = [e for e in cuts if 'hold_sample' in e]
         self.assertEqual((len(sampled), len({e['clip'] for e in sampled})), (24,22))
         self.assertEqual([(e['frame'],e['from_joint'],e['to_joint'],e['hold_sample'])
@@ -464,15 +711,8 @@ class TestPorts(unittest.TestCase):
         for wrong in (dict(data_only=False), dict(gu_native=None), dict(frontier_dat=None)):
             with self.assertRaisesRegex(ValueError, '--frontier-effects'):
                 ports.export([name], self.out, **dict(opts, **wrong))
+        entries, pel = particles(bank, 1)
         prefix = 'effect\\'+bank+'\\'
-        mrl = struct.pack('<4s5I12x64s', b'MRL\0', 34,1,1,0xb2d34c60,24, (prefix+'t').encode())
-        efl = bytearray(192)
-        struct.pack_into('<4s12xHH', efl, 0, b'EFL\0',1,1)
-        struct.pack_into('<64s', efl, 128, (prefix+'m').encode())
-        ref = (prefix+'e0').encode()
-        pel = struct.pack('<4s3IB', b'PEL\0',15,0,1,len(ref)) + ref + bytes(165)
-        entries = [(prefix+'t',fx.TEX,b'TEX\0'), (prefix+'m',fx.MRL,mrl), (prefix+'m',fx.MOD,b'MOD\0'),
-                   (prefix+'e0',fx.EFL,efl), (prefix+'particles',fx.PEL,pel)]
         for invalid in [entries[1:], entries[:2]+entries[3:], [('../t',fx.TEX,b'TEX\0')]+entries[1:],
                         entries[:-1]+[(prefix+'particles',fx.PEL,pel+b'x')]+entries[-1:]]:
             with self.assertRaises(ValueError):
@@ -622,21 +862,7 @@ class TestPorts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '--frontier-media'):
                 ports.export(names, self.out, **options)
         base = r'sound\se\pl\frontier_sa'
-        rows = []
-        for bank in ('blade','common','weapon'):
-            path = base+'\\'+bank
-            wave = path+r'\w00'
-            sb = struct.pack('<4s7I', b'SBKR',4,1,1,0,0x08020001,0,0) + wave.encode()+b'\0'
-            sb += struct.pack('<I72xBB2x', 0x79c47b59,1,1)
-            sr = bytearray(188)
-            struct.pack_into('<4sII20xI', sr,0,b'SRQR',5,1,184)
-            struct.pack_into('<HB5xB',sr,52,4096,1,1)
-            struct.pack_into('<HH',sr,52+28,65535,1)
-            struct.pack_into('<I',sr,184,188)
-            sr.extend(path.encode()+b'\0')
-            dsp = bytearray(376)
-            struct.pack_into('<3I84xII',dsp,0,2,0x01000001,8,14,44100)
-            rows.extend([(path,0x15d782fb,sb), (path,0x1bcc4966,sr), (wave,0x79c47b59,dsp)])
+        rows = sound_banks(base, ('blade','common','weapon'))
         size = 3072*1024*4
         tex = struct.pack('<4s5I', b'TEX\0',0x200080a0,1024<<19|3072<<6|1,0x10701,size,0) + b'\xff'*size
         hud = (r'GUI\frontier_sa\gauge',0x241f5deb,tex)
@@ -644,7 +870,7 @@ class TestPorts(unittest.TestCase):
         with patch.object(ports, 'tool', return_value=self.root/'converter'), patch.object(ports.subprocess, 'check_output') as convert:
             wrong_note = bytearray(rows[1][2])
             wrong_note[52+2] = 2
-            for invalid in (rows[:1]+[(*rows[1][:2],wrong_note)]+rows[2:], rows[:-1], rows+rows[:1], [(*rows[0][:2],sb)]+rows[1:],
+            for invalid in (rows[:1]+[(*rows[1][:2],wrong_note)]+rows[2:], rows[:-1], rows+rows[:1], [(*rows[0][:2],rows[-3][2])]+rows[1:],
                             [(base+r'\..\w00',*rows[2][1:])]+rows,
                             rows+[(r'GUI\frontier_sa\other',0x241f5deb,b'TEX\0')]):
                 convert.return_value = arc(17, invalid+[pad,hud])

@@ -168,6 +168,17 @@ static int gu_trace(void *opaque, uint32_t area, const RmMonsterTraceV1 *q, RmMo
     return rc;
 }
 
+static void gu_magnet_spike(Cpu *c) {
+    uint32_t ptr = c->r[0], len = c->r[1];
+    RmMagnetSpikeV1 v;
+    _Static_assert(sizeof v == 200, "magnet spike ABI");
+    c->r[0] = 0;
+    if (!ptr && !len) c->r[0] = rm_magnet_spike_frame(NULL);
+    if (!ptr || len != sizeof v || !kernel_mapped(ptr, len)) return;
+    memcpy(&v, G2H(ptr), sizeof v);
+    if (v.size == sizeof v && v.version == 1) c->r[0] = rm_magnet_spike_frame(&v);
+}
+
 _Static_assert(sizeof(RmMonsterFrameV1) == 104, "monster frame ABI");
 static void gu_monster(Cpu *c) {
     uint32_t owner = c->r[0], src = c->r[1];
@@ -179,9 +190,10 @@ static void gu_monster(Cpu *c) {
     const uint32_t prefix = sizeof view + sizeof out;
     bool extended = c->r[2] == prefix + sizeof(RmMonsterObservationV1);
     _Static_assert(sizeof(RmMonsterActionV1) == 80 && sizeof(RmMonsterActionStateV1) == 56 &&
-                   sizeof(RmMonsterActions) == 3460, "monster actions ABI");
+                   offsetof(RmMonsterActions, world) == 3460 && sizeof(RmMonsterWorldV1) == 1356, "monster actions ABI");
     const uint32_t header = prefix + sizeof(RmMonsterObservationV1) + 4;
-    bool actions = c->r[2] == header + sizeof(RmMonsterActions);
+    bool world = c->r[2] == header + sizeof(RmMonsterActions);
+    bool actions = world || c->r[2] == header + offsetof(RmMonsterActions, world);
     if (!owner || (!extended && !actions && c->r[2] != prefix) || !kernel_mapped(src, c->r[2])) return;
     memcpy(&view, G2H(src), sizeof view);
     if (actions) {
@@ -192,6 +204,8 @@ static void gu_monster(Cpu *c) {
         if (observed) memcpy(&obs, G2H(src + prefix), sizeof obs);
         RmMonsterActions batch;
         memcpy(batch.slots, G2H(src + header), sizeof batch.slots);
+        batch.world.size = 0;
+        if (world) memcpy(&batch.world, G2H(src + header + offsetof(RmMonsterActions, world)), sizeof batch.world);
         batch.count = UINT32_MAX;
         uint32_t dest = src + header + sizeof batch.slots;
         MonsterTraceContext ctx = {c, dest + 4};
@@ -322,9 +336,11 @@ void gu_content_init(void) {
     uint32_t services[] = {loader_find_symbol("memalign"), loader_find_symbol("free"),
         hle_register("gu:attach", gu_attach), hle_register("gu:log", gu_log),
         hle_register("gu:load", gu_load), hle_register("gu:store", gu_store),
-        hle_register("gu:monster", gu_monster), hle_register("gu:hud", gu_hud)};
+        hle_register("gu:monster", gu_monster), hle_register("gu:hud", gu_hud),
+        hle_register("gu:magnet_spike", gu_magnet_spike)};
     scratch = hle_try_alloc(RM_CONTENT_BATCH_MAX + sizeof services);
-    if (!services[0] || !services[1] || !scratch || !fnhook_set_outer(APP_RUN, hle_register("gu:run", app_run))) {
+    if (!services[0] || !services[1] || !services[8] || !scratch ||
+        !fnhook_set_outer(APP_RUN, hle_register("gu:run", app_run))) {
         LOG("[gu] startup unavailable: check GU 1.4.0 and runtime limits\n");
         runtime_mods_content_drain(NULL, NULL);
         return;

@@ -1290,6 +1290,26 @@ static QUERY_SERVICE: QueryService = QueryService {
     register: register_emc_query_entry,
 };
 
+pub(crate) fn override_available(kind: MonsterKind) -> bool {
+    if !on_game_thread() {
+        return false;
+    }
+    let state = unsafe { state_mut() };
+    !state
+        .hooks
+        .iter()
+        .any(|h| h.selector.matches(kind, kind.sub_id(), None, None))
+        && !HUNTER_HIT_HANDLERS.with(|list| list.iter().any(|(k, _)| *k == kind))
+}
+
+pub(crate) fn observe_override(
+    kind: MonsterKind,
+    destroy: MonsterDestroyFn,
+    hit: HunterHitFn,
+) -> bool {
+    unsafe { register_destroy_observer(destroy) && register_hunter_hit(kind, hit) }
+}
+
 static DESTROY_OBSERVERS: Shared<Vec<MonsterDestroyFn>> = Shared::new(Vec::new());
 
 unsafe extern "C" fn register_destroy_observer(callback: MonsterDestroyFn) -> bool {

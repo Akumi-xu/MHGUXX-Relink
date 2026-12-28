@@ -55,6 +55,19 @@ def members(raw, *, expected_version=17):
         yield name, kind, flags, memoryview(raw)[start : start + length], unpack
 
 
+def enemy_commands(raw, tag, files):
+    """Check the five local PSBs against the ARC and return its one EMC."""
+    key = (rf"enemy\cmd_tbl\{tag}_cmdtbl", 0x3AABBA02)
+    expected = {(rf"enemy\hagi\hagi_s{i}_{tag}", 0x33A84E14): files[f"enemy/hagi/hagi_s{i}_{tag}.psb"]
+                for i in range(5)}
+    rows = [((n, k), unpack()) for n, k, _, _, unpack in members(raw) if (n, k) == key or (n, k) in expected]
+    actual = dict(rows)
+    cmd = actual.pop(key, b'')
+    if not cmd.startswith(b"EMC\0") or len(rows) != 6 or actual != expected:
+        raise ValueError(f"mismatched commands or carving tables: {tag}")
+    return cmd
+
+
 def archive(source, transform, *, omit=()):
     """Keep untouched ARC records and compressed payloads byte-for-byte."""
     raw = read_archive(source)

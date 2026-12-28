@@ -273,8 +273,9 @@ impl BoundMonster {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum Phase {
-    Mashing,
+    Mashing = 1,
     FinishWindow,
     Finishing,
 }
@@ -367,7 +368,7 @@ impl Contest {
         Some(((travel * 122.) as i32, first + frame))
     }
 
-    fn record(&mut self, input: &Input, pad: &Pad) -> BindInput {
+    fn record(&mut self, input: &Input, pad: &Pad, requested: u32) -> BindInput {
         match self.phase {
             Phase::Mashing => {
                 // GU 27E608 treats strengths above 49 as directional input.
@@ -375,7 +376,8 @@ impl Contest {
                 // left-stick direction edge during a circle.
                 let sector = (input.stick_strength > 49)
                     .then(|| input.stick_angle.wrapping_add(0x2000) >> 14);
-                self.pending |= sector.is_some() && sector != self.stick_sector
+                self.pending |= requested & super::battle::BIND_MASH != 0
+                    || sector.is_some() && sector != self.stick_sector
                     || pad.pressed(PadButton::X)
                     || pad.pressed(PadButton::A);
                 self.stick_sector = sector;
@@ -383,7 +385,7 @@ impl Contest {
             }
             Phase::FinishWindow => {
                 // Keep an accepted edge if GU defers the action transition.
-                self.pending |= pad.pressed(PadButton::Zr);
+                self.pending |= requested & super::battle::BIND_FINISH != 0 || pad.pressed(PadButton::Zr);
                 if self.pending {
                     BindInput::Finish
                 } else {
@@ -492,6 +494,27 @@ impl Meters {
         self.casters[self.caster_index(actor)?].binding.as_ref()
     }
 
+    pub(super) fn snapshot(&self, actor: u32, mark: Option<MonsterSpawn>, out: &mut super::Frame) {
+        let binding = self.binding(actor).filter(|b| b.target.active());
+        let Some(spawn) = binding.map(|b| b.target.spawn()).or(mark) else {
+            return;
+        };
+        out.bind_species = spawn.kind.into();
+        out.bind_set_id = spawn.set_id.into();
+        out.bind_revision = spawn.revision.into();
+        out.bind_threshold = BIND_THRESHOLDS[0].into();
+        if let Some(meter) = self.meters.iter().find(|m| m.spawn == spawn) {
+            out.bind_value = meter.accumulated.into();
+            out.bind_threshold = BIND_THRESHOLDS[usize::from(meter.completed_binds)].into();
+        }
+        if let Some(binding) = binding {
+            let contest = &binding.contest;
+            out.bind_phase = contest.phase as u32;
+            out.bind_ticks = contest.remaining.into();
+            (out.bind_progress, out.bind_goal) = contest.extension_progress();
+        }
+    }
+
     pub fn end_local(&mut self, actor: u32) {
         if let Some(index) = self
             .casters
@@ -550,6 +573,7 @@ impl Meters {
         actor: u32,
         input: &Input,
         pad: &Pad,
+        requested: u32,
         frames: f32,
     ) -> Option<BindInput> {
         let i = self.caster_index(actor)?;
@@ -562,7 +586,7 @@ impl Meters {
             .filter(|binding| binding.target.active())
             .map(|binding| {
                 if frames > 0. {
-                    binding.contest.record(input, pad)
+                    binding.contest.record(input, pad, requested)
                 } else {
                     BindInput::Wait
                 }

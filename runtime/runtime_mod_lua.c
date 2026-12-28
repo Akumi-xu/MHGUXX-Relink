@@ -1264,7 +1264,8 @@ static int l_hit_context(lua_State *L) {
     lua_Integer id;
     if (!arg_int(L, 1, &id)) return api_err(L, "hit_context: invalid call handle");
     RmHitInfo h;
-    if (rm_host_hit_context(m, (long long)id, &h) != 0) return api_err(L, "%s", rm_host_last_error());
+    RmHitDetailV1 d = {.size = sizeof d, .version = 1};
+    if (rm_host_hit_context(m, (long long)id, &h, &d) != 0) return api_err(L, "%s", rm_host_last_error());
     lua_newtable(L);
 #define RM_HF(name, val) do { lua_pushinteger(L, (lua_Integer)(val)); lua_setfield(L, -2, name); } while (0)
     RM_HF("settle_id", h.settle_id);
@@ -1298,12 +1299,17 @@ static int l_hit_context(lua_State *L) {
     RM_HF("motion_value", (lua_Integer)h.motion_value);
     lua_pushstring(L, h.attribution == 1 ? "matched" : h.attribution == 2 ? "ambiguous" : "unknown");
     lua_setfield(L, -2, "attribution");
-    // optional fields this first version cannot fill reliably: explicit nil (motion_id, motion_frame, hitzone, target_kind, world_pos)
-    lua_pushnil(L); lua_setfield(L, -2, "motion_id");
-    lua_pushnil(L); lua_setfield(L, -2, "motion_frame");
-    lua_pushnil(L); lua_setfield(L, -2, "hitzone");
-    lua_pushnil(L); lua_setfield(L, -2, "target_kind");
-    lua_pushnil(L); lua_setfield(L, -2, "world_pos");
+    if (d.flags & RM_HIT_MOTION) {
+        RM_HF("motion_id", d.motion_id);
+        lua_pushnumber(L, d.motion_frame); lua_setfield(L, -2, "motion_frame");
+    }
+    if (d.flags & RM_HIT_ZONE) RM_HF("hitzone", d.hitzone);
+    if (d.flags & RM_HIT_TARGET) RM_HF("target_kind", d.target_kind);
+    if (d.flags & RM_HIT_POSITION) {
+        lua_createtable(L, 3, 0);
+        for (int i = 0; i < 3; i++) { lua_pushnumber(L, d.world_pos[i]); lua_rawseti(L, -2, i+1); }
+        lua_setfield(L, -2, "world_pos");
+    }
 #undef RM_HF
     return 1;
 }
@@ -1770,6 +1776,67 @@ static int l_monster_spatial_v1(lua_State *L) {
     return 1;
 }
 
+static int l_magnet_spike_v1(lua_State *L) {
+    RmMagnetSpikeV1 s = {.size = sizeof s, .version = 1};
+    if (rm_host_magnet_spike(lua_mod(L), &s)) { lua_pushnil(L); return 1; }
+    const RmMagnetSpikeV1 *v = &s;
+    lua_createtable(L, 0, 48);
+    FIELD(v, size); FIELD(v, version); FIELD(v, flags); FIELD(v, commands); FIELD(v, allowed); FIELD(v, mode);
+    FIELD(v, active_mode); FIELD(v, group); FIELD(v, slot); FIELD(v, state); FIELD(v, step); FIELD(v, cycles);
+    FIELD(v, clip);
+    FIELD(v, frame); FIELD(v, blend);
+    FIELD(v, flight); FIELD(v, landing); FIELD(v, guard_hits);
+    FIELD(v, charge_frames);
+    FIELD(v, units); FIELD(v, capacity); FIELD(v, segment); FIELD(v, boost_capacity); FIELD(v, boosts); FIELD(v, cooling);
+    FIELD(v, slash_charge); FIELD(v, impact_charge);
+    FIELD(v, slash_frames); FIELD(v, impact_frames);
+    FIELD(v, shots); FIELD(v, range); FIELD(v, mark_slot); FIELD(v, mark_species); FIELD(v, mark_set_id); FIELD(v, mark_revision);
+    FIELD(v, mark_row); FIELD(v, mark_part);
+    FIELD(v, mark_frames); VECTOR(mark_pos);
+    FIELD(v, bind_species); FIELD(v, bind_set_id); FIELD(v, bind_revision); FIELD(v, bind_value); FIELD(v, bind_threshold); FIELD(v, bind_phase);
+    FIELD(v, bind_ticks); FIELD(v, bind_progress); FIELD(v, bind_goal);
+    return 1;
+}
+static int l_magnet_spike_command_v1(lua_State *L) {
+    lua_Integer id;
+    lua_pushboolean(L, arg_int(L, 1, &id) && id >= 0 && id < 32 &&
+                    !rm_host_magnet_command(lua_mod(L), (uint32_t)id));
+    return 1;
+}
+
+static int l_monster_world_v1(lua_State *L) {
+    const RmMonsterWorldV1 *v = rm_script_monster_world(lua_mod(L));
+    if (!v) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 24);
+    FIELD(v, size); FIELD(v, version); FIELD(v, instance); FIELD(v, flags);
+    FIELD(v, set_id); FIELD(v, revision); FIELD(v, target); FIELD(v, hunters);
+    FIELD(v, airborne); FIELD(v, detected); FIELD(v, terrain); FIELD(v, count);
+    FIELD(v, event_count); FIELD(v, dropped); FIELD(v, ailments); FIELD(v, palicos);
+    FIELD(v, target_kind); FIELD(v, ground); FIELD(v, floor); FIELD(v, probe_floor);
+    FIELD(v, poison_elapsed); FIELD(v, ailment_frames);
+    VECTOR(point); MATRIX(hunter); MATRIX(palico); VECTOR(buildup); VECTOR(threshold);
+    lua_createtable(L, (int)v->count, 0);
+    for (uint32_t i = 0; i < v->count; i++) {
+        const RmMonsterMemberV1 *m = &v->roster[i];
+        lua_createtable(L, 0, 10);
+        FIELD(m, species); FIELD(m, set_id); FIELD(m, revision); FIELD(m, slot); FIELD(m, area);
+        FIELD(m, hp); FIELD(m, max_hp); FIELD(m, action); FIELD(m, local);
+        PUSH_VECTOR(m->position); lua_setfield(L, -2, "position"); lua_rawseti(L, -2, i+1);
+    }
+    lua_setfield(L, -2, "roster");
+    lua_createtable(L, (int)v->event_count, 0);
+    for (uint32_t i = 0; i < v->event_count; i++) {
+        const RmMonsterContactV1 *e = &v->events[i];
+        lua_createtable(L, 0, 8);
+        FIELD(e, kind); FIELD(e, hunter); FIELD(e, part); FIELD(e, amount);
+        FIELD(e, hitzone); FIELD(e, serial); FIELD(e, reaction);
+        if (e->kind == RM_EVENT_REPLICA) { FIELD(e, slot); FIELD(e, phase); FIELD(e, state); }
+        PUSH_VECTOR(e->position); lua_setfield(L, -2, "position"); lua_rawseti(L, -2, i+1);
+    }
+    lua_setfield(L, -2, "events");
+    return 1;
+}
+
 static int l_monster_action_state_v1(lua_State *L) {
     RmMonsterActionStateV1 state = {.size = sizeof state, .version = 1};
     const RmMonsterActionStateV1 *v = &state;
@@ -1911,7 +1978,7 @@ static int l_monster_action_v1(lua_State *L) {
         lua_getfield(L, 1, "value");
         a.data.part.value = value_u32(L, -1);
         lua_pop(L, 1);
-    } else if (a.kind == RM_ACTION_BONE) {
+    } else if (a.kind == RM_ACTION_BONE || a.kind == RM_ACTION_HURT_BONE) {
         for (int i = 0; i < 3; i++) a.data.bone.scale[i] = 1;
         float_array(L, 1, "offset", a.data.bone.offset, 3);
         float_array(L, 1, "rotation", a.data.bone.rotation, 3);
@@ -1921,6 +1988,70 @@ static int l_monster_action_v1(lua_State *L) {
         a.data.material.source = UINT_FIELD(1, source);
         float_array(L, 1, "color", a.data.material.color, 4);
         float_array(L, 1, "light", a.data.material.light, 3);
+    } else if (a.kind == RM_ACTION_FLIGHT) {
+        a.data.flight.mode = UINT_FIELD(1, mode);
+        a.data.flight.relative = UINT_FIELD(1, relative);
+        a.data.flight.radius = FLOAT_FIELD(1, radius);
+        float_array(L, 1, "velocity", a.data.flight.velocity, 3);
+    } else if (a.kind == RM_ACTION_REINFORCE) {
+        a.data.reinforce.species = UINT_FIELD(1, species);
+        a.data.reinforce.set_type = UINT_FIELD(1, set_type);
+        a.data.reinforce.limit = UINT_FIELD(1, limit);
+    } else if (a.kind == RM_ACTION_WITHDRAW) {
+        a.data.withdraw.species = UINT_FIELD(1, species);
+        a.data.withdraw.set_id = UINT_FIELD(1, set_id);
+        a.data.withdraw.revision = UINT_FIELD(1, revision);
+    } else if (a.kind == RM_ACTION_RELOCATE) {
+        a.data.relocate.species = UINT_FIELD(1, species);
+        a.data.relocate.set_id = UINT_FIELD(1, set_id);
+        a.data.relocate.revision = UINT_FIELD(1, revision);
+        a.data.relocate.area = UINT_FIELD(1, area);
+    } else if (a.kind == RM_ACTION_SYNC) {
+        a.data.sync.phase = UINT_FIELD(1, phase);
+        a.data.sync.state = UINT_FIELD(1, state);
+    } else if (a.kind == RM_ACTION_CAMERA) {
+        a.data.camera.weight = FLOAT_FIELD(1, weight);
+        a.data.camera.height = FLOAT_FIELD(1, height);
+        a.data.camera.fov = FLOAT_FIELD(1, fov);
+        a.data.camera.radius = FLOAT_FIELD(1, radius);
+    } else if (a.kind == RM_ACTION_PROBE) {
+        float_array(L, 1, "start", a.data.probe.start, 3);
+        float_array(L, 1, "end", a.data.probe.end, 3);
+    } else if (a.kind == RM_ACTION_TARGET) {
+        a.data.target.mode = UINT_FIELD(1, mode);
+        a.data.target.hunter = UINT_FIELD(1, hunter);
+    } else if (a.kind == RM_ACTION_THREAT) {
+        double d = number_field(L, 1, "delta", 0);
+        if (!(d >= -32767 && d <= 32767) || (int32_t)d != d) return luaL_error(L, "invalid threat delta");
+        a.data.threat.delta = (int32_t)d;
+    } else if (a.kind == RM_ACTION_VITALS) {
+        a.data.vitals.hp = UINT_FIELD(1, hp);
+        a.data.vitals.min_hp = UINT_FIELD(1, min_hp);
+        a.data.vitals.attack = FLOAT_FIELD(1, attack);
+        a.data.vitals.defense = FLOAT_FIELD(1, defense);
+    } else if (a.kind == RM_ACTION_PART) {
+        a.data.part.stagger = UINT_FIELD(1, stagger);
+        a.data.part.durability = UINT_FIELD(1, durability);
+    } else if (a.kind == RM_ACTION_ZONE) {
+        a.data.zone.row = UINT_FIELD(1, row);
+    } else if (a.kind == RM_ACTION_AILMENT) {
+        a.data.ailment.frames = UINT_FIELD(1, frames);
+        a.data.ailment.buildup = UINT_FIELD(1, buildup);
+        a.data.ailment.threshold = UINT_FIELD(1, threshold);
+    } else if (a.kind == RM_ACTION_STAGE_BREAK) {
+        a.data.stage.map = UINT_FIELD(1, map);
+    } else if (a.kind == RM_ACTION_FOLLOW) {
+        a.data.follow.species = UINT_FIELD(1, species);
+        a.data.follow.set_id = UINT_FIELD(1, set_id);
+        a.data.follow.revision = UINT_FIELD(1, revision);
+        a.data.follow.joint = UINT_FIELD(1, joint);
+        a.data.follow.mirror_hp = UINT_FIELD(1, mirror_hp);
+    } else if (a.kind == RM_ACTION_IMPACT) {
+        a.data.impact.stun = UINT_FIELD(1, stun);
+        a.data.impact.thunder = UINT_FIELD(1, thunder);
+        lua_getfield(L, 1, "reaction");
+        a.data.impact.reaction = lua_isnil(L, -1) ? 256 : value_u32(L, -1);
+        lua_pop(L, 1);
     } else if (a.kind != RM_ACTION_CANCEL) {
         a.data.attack.flags = UINT_FIELD(1, flags);
         uint32_t group = UINT_FIELD(1, group), priority = UINT_FIELD(1, priority);
@@ -1933,7 +2064,8 @@ static int l_monster_action_v1(lua_State *L) {
         a.data.attack.reaction = UINT_FIELD(1, reaction);
         a.data.attack.radius = FLOAT_FIELD(1, radius);
         a.data.attack.frames = FLOAT_FIELD(1, frames);
-        a.data.attack.gravity = FLOAT_FIELD(1, gravity);
+        if (a.data.attack.flags & RM_ACTION_JOINT) a.data.attack.joint = UINT_FIELD(1, joint);
+        else a.data.attack.gravity = FLOAT_FIELD(1, gravity);
         float_array(L, 1, "start", a.data.attack.start, 3);
         memcpy(a.data.attack.end, a.data.attack.start, sizeof a.data.attack.end);
         float_array(L, 1, "end", a.data.attack.end, 3);
@@ -2333,6 +2465,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"register_monsters_v2", l_register_monsters_v2},
         {"monster_observation_v1", l_monster_observation_v1},
         {"monster_action_v1", l_monster_action_v1},
+        {"magnet_spike_v1", l_magnet_spike_v1},
+        {"magnet_spike_command_v1", l_magnet_spike_command_v1},
+        {"monster_world_v1", l_monster_world_v1},
         {"monster_action_state_v1", l_monster_action_state_v1},
         {"monster_trace_v1", l_monster_trace_v1},
         {"monster_cue_v1", l_monster_cue_v1},
@@ -2493,8 +2628,30 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(OBS_PREVIOUS); CONSTANT(OBS_MOTION_END); CONSTANT(OBS_LIMIT); CONSTANT(OBS_REPLACED);
     CONSTANT(OBS_LOOP); CONSTANT(OBS_RELEASE); CONSTANT(OBS_REWIND); CONSTANT(OBS_POSE_ENTRY);
     CONSTANT(OBS_LISTENER); CONSTANT(OBS_CAMERA); CONSTANT(OBS_LOCAL_HIT); CONSTANT(OBS_EXTRA_JOINTS);
+    CONSTANT(MS_DRAWN); CONSTANT(MS_SOLO); CONSTANT(MS_EVADED); CONSTANT(MS_CHARGED);
+    CONSTANT(MS_MARKED); CONSTANT(MS_EVADE); CONSTANT(MS_X); CONSTANT(MS_A); CONSTANT(MS_CHORD);
+    CONSTANT(MS_CHANGE_MODE); CONSTANT(MS_STEP_FORWARD); CONSTANT(MS_STEP_RIGHT); CONSTANT(MS_MAGNET_ATTACK);
+    CONSTANT(MS_STEP_BACK); CONSTANT(MS_BOOST); CONSTANT(MS_GUARD); CONSTANT(MS_STEP_LEFT);
+    CONSTANT(MS_SHOT); CONSTANT(MS_REPEL); CONSTANT(MS_ATTRACT);
     CONSTANT(CUE_NONE); CONSTANT(CUE_CROSSED); CONSTANT(CUE_TAIL);
     CONSTANT(ACTION_LAUNCH); CONSTANT(ACTION_ATTACK); CONSTANT(ACTION_RESHAPE);
+    CONSTANT(ACTION_FLIGHT); CONSTANT(ACTION_PROBE); CONSTANT(ACTION_TARGET); CONSTANT(ACTION_THREAT);
+    CONSTANT(ACTION_VITALS); CONSTANT(ACTION_PART); CONSTANT(ACTION_ZONE); CONSTANT(ACTION_AILMENT);
+    CONSTANT(TARGET_PALICO); CONSTANT(ACTION_JOINT); CONSTANT(ACTION_FOLLOW);
+    CONSTANT(EVENT_SETTLEMENT); CONSTANT(WORLD_ROSTER); CONSTANT(WORLD_EVENTS);
+    CONSTANT(AILMENT_TIMER); CONSTANT(AILMENT_POISON); CONSTANT(AILMENT_SLEEP);
+    CONSTANT(AILMENT_PARALYSIS); CONSTANT(AILMENT_STUN); CONSTANT(AILMENT_EXHAUST);
+    CONSTANT(AILMENT_CURE_POISON); CONSTANT(AILMENT_FLASH); CONSTANT(AILMENT_TRAP);
+    CONSTANT(ACTION_REINFORCE); CONSTANT(WORLD_REINFORCE_QUEUED);
+    CONSTANT(ACTION_RELOCATE); CONSTANT(WORLD_RELOCATE_REQUESTED);
+    CONSTANT(ACTION_WITHDRAW); CONSTANT(WORLD_WITHDRAW_REQUESTED);
+    CONSTANT(ACTION_SYNC); CONSTANT(WORLD_SYNC); CONSTANT(EVENT_REPLICA); CONSTANT(MONSTER_REPLICA);
+    CONSTANT(ACTION_CAMERA); CONSTANT(ACTION_STAGE_BREAK); CONSTANT(ACTION_HURT_BONE); CONSTANT(WORLD_STAGE_TRIGGERED);
+    CONSTANT(ACTION_IMPACT); CONSTANT(FLIGHT_TAKEOFF); CONSTANT(FLIGHT_MOVE); CONSTANT(FLIGHT_HOVER);
+    CONSTANT(FLIGHT_LAND); CONSTANT(TARGET_AUTO); CONSTANT(TARGET_LOCK); CONSTANT(TARGET_CLEAR);
+    CONSTANT(WORLD_FLYING); CONSTANT(WORLD_BLOCKED); CONSTANT(WORLD_FLOOR); CONSTANT(WORLD_PROBED);
+    CONSTANT(WORLD_HIT); CONSTANT(WORLD_PROBE_FLOOR); CONSTANT(EVENT_DAMAGE); CONSTANT(EVENT_HUNTER_HIT);
+    CONSTANT(EVENT_PROJECTILE_HIT);
     CONSTANT(ACTION_CANCEL); CONSTANT(ACTION_BONE); CONSTANT(ACTION_MATERIAL);
     CONSTANT(ACTION_HIT_ZONE); CONSTANT(ACTION_BREAK_HP); CONSTANT(ACTION_TRAP_BONUS);
     CONSTANT(ACTION_SLOTS); CONSTANT(ACTION_LIMIT); CONSTANT(ACTION_OVERRIDE);
