@@ -42,6 +42,11 @@
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
 
+## 主播模式增强（run214，2026-12-28）
+
+- 在 run213 输入框基础上新增 `[Display] StreamerPosition`（四角，默认 BottomLeft）、`StreamerSize`（Small/Medium/Large）、`StreamerCompactKeyboard`（紧凑键盘：无导航/小键盘，Esc/F1–F12+主键区+鼠标）、`StreamerHistory`（默认开：最近 8 次按下历史条 + `APM`=最近 5 秒按下次数×12；关时隐藏并清空）；手柄图新增模拟摇杆位置绿点（L3/R3 圆帽内按原始轴偏移），面键标签/额外按键列名/隐藏时机沿用 run213；隐藏/关闭时清空历史与边沿状态；`binding_view` 新增 `compact_keyboard`/`stick_l`/`stick_r`；7 语言 15 条新文案；无新导出/ABI（仍 58）。
+- 验证：`test-settings`（5 设置默认/模板/help/live/保存重载）、`test-settings-panel`（Off→Auto→Keyboard、Top right、Large、Compact On、History Off 保存+live+回归）、`test-settings-locale`；真机 Linux town：默认键盘历史/APM 60、TopRight+Large+Compact 截图、强制 Controller 下环境实体手柄 B 高亮 + 历史 `R1 R1 L1 R1 R1 L2 R2 B` + APM 24；`make ci` 1689 双后端、docs 93/0。未验证：摇杆位置点真机、Auto 开关切换实机、`FaceButtons=Label` 真机、Android/Windows 实机、译文母语审校。证据 `evidence/p2/run214-streamer-overlay.txt`。
+
 ## PR #60 / PR #61 合入 + 主播模式（run213，2026-12-28）
 
 - **PR #60**（slamacraft，`perf(interp): skip ownership marks for already covered ranges`，2 files +21/-0，`057b4c77`，merge `23f701e1`）：区间完全覆盖时跳过重复 `interp_add_range` 标记，仅性能优化；独立复核不变量/并发/压力/Android 编译通过，新增 `test_interp_ranges`；CI SUCCESS。非阻塞：可再补扩展后重注册被覆盖区间与 realloc 用例。
