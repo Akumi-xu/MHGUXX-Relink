@@ -1388,11 +1388,11 @@ static int wasm_pcm(RmWasm *w, uint32_t ptr) {
     memcpy(&samples, src + prefix, sizeof samples);
     switch (cmd.base.op) {
     case RM_PCM_PLAY_SPATIAL: case RM_PCM_UPDATE_SPATIAL: size = sizeof cmd.spatial; break;
-    case RM_PCM_SET_MIX: size = sizeof cmd.bus; break;
+    case RM_PCM_SET_MIX: case RM_PCM_SET_MIX_GUARDED: size = sizeof cmd.bus; break;
     case RM_PCM_PLAY_MIX: case RM_PCM_UPDATE_MIX: size = sizeof cmd.mix; break;
     }
     // The native bus ends in four bytes of tail padding on 64-bit hosts.
-    uint32_t extra = cmd.base.op == RM_PCM_SET_MIX
+    uint32_t extra = size == sizeof cmd.bus
         ? offsetof(RmPcmMixConfigV1, room) + sizeof cmd.bus.room - sizeof cmd.base
         : size - sizeof cmd.base;
     if (cmd.base.size != base32 + extra || !wasm_buffer(w, ptr, base32 + extra)) return -1;

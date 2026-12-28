@@ -232,6 +232,12 @@ uint32_t think(RmMonsterExchangeV2 *x) {
         RmPcmMixConfigV1 cfg = {.base = {.size = sizeof cfg, .op = RM_PCM_SET_MIX, .actor = 7},
                                .ratio = 2, .release_s = .1f};
         REQUIRE(!rm_pcm_v1(&cfg.base));
+        cfg.base.op = RM_PCM_SET_MIX_GUARDED;
+        cfg.base.actor = 8;
+        cfg.base.size--;
+        REQUIRE(rm_pcm_v1(&cfg.base) == -1);
+        cfg.base.size++;
+        REQUIRE(!rm_pcm_v1(&cfg.base));
         RmPcmMixedV1 sound = {.sp = {.base = {.size = sizeof sound, .op = RM_PCM_PLAY_MIX, .actor = 7,
             .tag = 1, .count = 2, .rate = 48000, .left = 1, .right = .5f}}};
         REQUIRE(!rm_pcm_v1(&sound.sp.base));
