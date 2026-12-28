@@ -4,7 +4,7 @@ Deployed from https://github.com/kholia/OSX-KVM (already cloned in this director
 commit `4c378a4` "Support for macOS Tahoe"). Only this `.work/OSX-KVM` directory,
 `/tmp` and `evidence/` were modified. Other `.work` dirs and the main repo were not touched.
 
-Last updated: 2026-12-29 ~03:00 (Asia/Shanghai). **Install is still running** — see
+Last updated: 2026-12-29 03:16 (Asia/Shanghai). **Install is still running** — see
 "Current state" below for the latest verified stage.
 
 ---
@@ -230,55 +230,139 @@ watch `free -m` / `install-monitor*.log`. `qemu-img check mac_hdd_ng.img` after 
 SIGKILL reported **no errors**, and the install restarted cleanly from the recovery
 image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
 
-## 4. Current state (as of last update)
+## 4. Current state (as of 03:16, 2026-12-29)
 
-- **Download**: DONE + verified (chunklist all 76 chunks match). `BaseSystem.dmg`
-  789,568,598 B; `BaseSystem.img` 3.0 GiB raw.
+- **Download**: DONE + verified (chunklist: all 76 chunks SHA-256 match). `BaseSystem.dmg`
+  789,568,598 B; `BaseSystem.img` 3.0 GiB raw. Product `696-08090`, macOS **14.6.1 (23G93)**.
 - **Disk**: `mac_hdd_ng.img` 128 GiB qcow2; erased in Disk Utility as APFS/GUID
-  "Macintosh HD" (137.44 GB visible) — erase completed successfully.
-- **Boot**: DONE — OpenCore picker -> macOS Base System (Sonoma 14.6.1 recovery) boots
-  with `Skylake-Client,-hle,-rtm`; installer GUI reached.
-- **Install**: IN PROGRESS — "Install macOS Sonoma" running against `Macintosh HD`
-  since 02:54; at 03:00 guest had written ~2.8 GB (steady ~9 MB/s) and was downloading
-  from Apple CDN over the user-mode network. Initial estimate "About 2h32m", dropping
-  (1h49m at 02:57). Expected to be tens of minutes; see `install-monitor.log` and
-  `evidence/install-monitor/` for the latest auto-captured frames.
-- **Post-install** (Setup Assistant: language/country/keyboard/Apple ID skip/user
-  account/SSH) NOT yet done; no SSH credentials or Remote Login configured yet.
-- **Screenshots / evidence**: `evidence/` (`opencore-picker.png`,
-  `opencore-picker-selected.png`, `verbose/01-024330.png`, `installer-gui.png`,
-  `du-target-disk0.png`, `du-erase-dialog-ready.png`, `du-erase-complete.png`,
-  `installer-intro.png`, `installer-license.png`, `installer-license-confirm.png`,
-  `installer-disk-select.png`, `installer-disk-selected.png`, `install-start.png`,
-  `install-progress.png`, `install-monitor/NNN-HHMMSS.png`, ...).
+  `Macintosh HD` (137.44 GB) — erase completed ("Erase process is complete").
+- **Boot**: DONE — OpenCore picker -> `macOS Base System` boots with
+  `Skylake-Client,-hle,-rtm` (Haswell-noTSX resets, see 3.1); Recovery GUI reached.
+- **Installer flow**: DONE — drove `Install macOS Sonoma` through intro, license (2x
+  Agree), disk selection (`Macintosh HD`). First install attempt ran 02:54–03:00 and was
+  OOM-killed (see 3.4). Second attempt started ~03:06:30 and is **IN PROGRESS**.
+- **Install stage 1 progress (03:14:33 snapshot, `evidence/status-031433.png`)**:
+  - Screen: "macOS Sonoma will be installed on the disk 'Macintosh HD'", progress bar
+    ~89% (blue ends x≈760 of 490..790 track; 270/300 px), UI text
+    **"About 1 hour and 46 minutes remaining"** (started at 2h32m; drops ~1 min/min).
+  - Guest is downloading the installer payload from Apple CDN over the slirp NAT
+    (many parallel short-lived HTTPS connections to `198.18.0.251:443`, measured
+    ~7.5–8 MB/s) and writing to MacHDD at **~8–9 MB/s**.
+  - QMP `query-blockstats` for MacHDD at 03:14:33: `wr_bytes` **4.68 GB** since VM
+    start (growing +8.2 MB/s), `wr_highest_offset` 23.3 GB, flushes 33.
+  - Host `mac_hdd_ng.img` = 6,115,557,376 bytes (5.83 GiB allocated, `du -m` = 5833).
+    **NB:** `du` stalled at 5.83 GiB from ~03:10 while QEMU keeps writing at ~8–9 MB/s —
+    the guest is writing into already-allocated clusters, so **`du` is no longer a
+    progress metric**; use `query-blockstats` `wr_bytes` or the on-screen bar.
+  - Independent ETA estimate: payload is ~13–14 GB; ~4.7 GB written since restart;
+    ~20–40 min more for stage 1 at current rate, then automatic reboot. Treat the
+    on-screen ETA (1h46m) as pessimistic/unreliable; either way full install + stage 2
+    + Setup Assistant was **not** going to finish inside the deployment session.
+- **VM**: RUNNING, pid **249576** (`cat qemu.pid`), 4 vCPUs, 4096 MiB RAM, QEMU RSS
+  ~4.13 GB, CPU ~155%. VNC `127.0.0.1:5901`; QMP `qmp.sock`; original
+  `OpenCore/OpenCore.qcow2`. Host available RAM at 03:14: **3.5–3.8 GB** (used 12.1 GB).
+  `monitor-install.sh` is running in the background: logs disk/avail/RSS/CPU to
+  `install-monitor2.log`, captures a PNG every 60 s into `evidence/install-monitor2/`,
+  and has an **OOM guard**: if host `available < 1500 MB` it saves
+  `evidence/oom-guard-HHMMSS.png` and calls `./run-headless.sh stop` (graceful QMP quit)
+  instead of letting the kernel OOM-kill it. If `install-monitor2.log` ends with
+  `OOM_GUARD_STOPPED`, the VM was stopped safely; `QEMU_EXITED` means QEMU exited on its
+  own (e.g. installer powered off instead of rebooting, or it was killed externally).
+- **Post-install** (stage-2 "macOS Installer", Setup Assistant: language/country/
+  keyboard, Apple ID skip, user account, desktop, SSH/Remote Login): **NOT reached yet**.
+  No SSH credentials, no Remote Login, no build tooling in guest.
+- **Evidence** (`evidence/`): `opencore-picker.png`, `opencore-picker-selected.png`,
+  `verbose/01-024330.png` (boot.efi verbose before reset with Haswell),
+  `verbose-boot-progress.png` (kernel/launchd verbose, Skylake),
+  `installer-gui.png` (Recovery GUI), `du-target-disk0.png`, `du-erase-dialog-ready.png`,
+  `du-erase-complete.png`, `installer-intro.png`, `installer-license.png`,
+  `installer-license-confirm.png`, `installer-disk-select.png`,
+  `installer-disk-selected.png`, `install-start.png`, `install-progress.png`,
+  `progress-bar-compare.png`, `install-monitor/007-030018.png` (last frame before OOM),
+  `resume-picker.png`, `resume-recovery-gui.png`, `resume-license-confirm.png`,
+  `resume-disk-select.png`, `resume-after-continue.png`, `install-resume-progress.png`,
+  `status-031433.png`, `install-monitor2/NNN-HHMMSS.png` (live install frames).
+  Lead-captured early screenshots remain in repo root: `screen.png`, `screen2.png`,
+  `screen3.png` (+ `.ppm`).
 
-## 5. How to continue / restart
+## 5. How to continue / restart (exact steps)
 
 ```bash
 cd /home/elite/Documents/deepseek-harness/default-workspace/.work/OSX-KVM
-./run-headless.sh status                 # is the VM alive? QMP state
-./run-headless.sh stop                   # if restarting
-./run-headless.sh                         # start (VNC 127.0.0.1:5901, QMP qmp.sock)
-./run-headless.sh shot check-$(date +%H%M%S)   # look at screen
+./run-headless.sh status               # pid + QMP state
+./run-headless.sh shot check-$(date +%H%M%S)   # PNG -> evidence/check-*.png
+free -m | awk '/^内存|^Mem/{print "avail="$7"M"}'
+tail -5 install-monitor2.log; ls -t evidence/install-monitor2/*.png | head -1
 ```
 
-- If the VM was stopped mid-install: restart and boot `macOS Base System` at the
-  OpenCore picker (right + ret); the installer may allow resuming the target disk, or
-  redo erase+install (installer downloads again).
-- After stage 1 reboot: at OpenCore picker select the new `macOS Installer` entry
-  (right/left + ret) — or whatever entry is on `Macintosh HD` rather than BaseSystem —
-  and let it finish; then Setup Assistant appears.
-- Setup Assistant basics: choose language -> country -> keyboard -> skip Apple ID
-  (or "Set Up Later") -> create user (e.g. `elite`) -> skip iCloud/Pay/Siri/etc. ->
-  desktop. Use `./qmp.py click`/`type`/`key` with screenshots at each screen.
-- Enable SSH once at the desktop: System Settings -> General -> Sharing -> Remote Login
-  (or Terminal: `sudo systemsetup -setremotelogin on`; user needs password/admin).
-  Then from host: `ssh -p 2222 <user>@127.0.0.1` (hostfwd configured in launcher).
-  For software builds: install Xcode Command Line Tools (`xcode-select --install`) or
-  Xcode; macOS will prompt over network — needs Apple ID only for Xcode, not CLT.
-- To VNC from host: `vncviewer 127.0.0.1:5901` (or any VNC client); no password, bound
-  to localhost only. QMP alternative: `./qmp.py screendump out.png`; a small helper
-  `qmp.py` can also drive keys/clicks.
+**A. VM alive, installer still on progress screen** — just wait; optionally inspect
+`wr_bytes` progress:
+
+```bash
+python3 - <<'EOF'
+import sys, time; sys.path.insert(0,'.'); import qmp
+q = qmp.QMP()
+def mh():
+    for d in q.cmd('query-blockstats', {}):
+        if d.get('device') == 'MacHDD':
+            s = d['stats']; return s['wr_bytes'], s['wr_operations'], s['wr_highest_offset']
+a = mh(); time.sleep(15); b = mh()
+print(f"wr_bytes {a[0]/1e9:.2f} -> {b[0]/1e9:.2f} GB (+{(b[0]-a[0])/15/1e6:.1f} MB/s), highest_off={b[2]/1e9:.1f}GB")
+q.close()
+EOF
+```
+
+**B. OpenCore picker is on screen after stage-1 reboot** (screenshot ~36 KB, icons
+`EFI` / `macOS Base System` / maybe new `macOS Installer` or `Macintosh HD`):
+look at the PNG, then select the new disk/installer entry with `./qmp.py key right`
+(repeat as needed; `left` to go back), verify by screenshot, then `./qmp.py key ret`.
+At the initial picker (no macOS on disk yet) `EFI` is selected; one `right` selects
+`macOS Base System`; `ret` boots it.
+
+**C. VM dead or stopped mid-install** — restart and redo the installer flow (the
+existing APFS `Macintosh HD` is reused; the payload download restarts from scratch):
+
+```bash
+./run-headless.sh                       # starts VM; waits for qmp.sock
+sleep 7; ./run-headless.sh shot p       # should show OpenCore picker (~36 KB PNG)
+./qmp.py key right; sleep 0.5; ./qmp.py key ret     # boot macOS Base System
+# wait ~45-70 s for Recovery GUI (png ~170 KB), then:
+./qmp.py click 560 268; sleep 1.5; ./qmp.py click 824 521   # Reinstall macOS Sonoma -> Continue
+sleep 12; ./qmp.py click 640 643        # Install app: Continue
+# wait ~30-60 s for license screen (~155 KB), then:
+./qmp.py click 682 644; sleep 3; ./qmp.py click 700 454      # Agree -> confirm Agree
+sleep 6; ./qmp.py click 543 500; sleep 2; ./qmp.py click 683 643  # select Macintosh HD -> Continue
+# now progress screen; check screenshot after ~10 s
+```
+
+If the installer refuses `Macintosh HD` (e.g. dirty state), erase again first via
+Disk Utility: Recovery GUI -> click `Disk Utility` `(528,450)` -> `Continue` `(824,521)`
+-> select first `QEMU HARDDISK Media` (137.44 GB, disk0) `(190,207)` -> `Erase`
+`(966,158)` (long hold; `qmp.py click` now holds 180 ms + 0.4 s settle) -> dialog:
+name field already selected, `./qmp.py type "Macintosh HD"` -> `Erase` `(825,513)` ->
+wait for "Erase process is complete" -> `Done` `(821,470)` -> `./qmp.py key "meta+q"`.
+
+**D. After stage-2 install finishes -> Setup Assistant** (not yet exercised; use
+screenshots + clicks): choose language (`English`), country/region, keyboard layout;
+skip Apple ID / "Set Up Later"; create a local account (suggest username `elite`,
+password of your choice; note it down); skip iCloud/Pay/Siri/Analytics; reach desktop.
+
+**E. Enable SSH / remote access** once at the desktop:
+- GUI: System Settings -> General -> Sharing -> Remote Login (add user `elite`).
+  Or Terminal: `sudo systemsetup -setremotelogin on` (needs the user's password).
+- From host: `ssh -p 2222 elite@127.0.0.1` — the launcher already includes
+  `-netdev user,hostfwd=tcp:127.0.0.1:2222-:22`. Confirm guest has the `virtio-net-pci`
+  NIC (`en0`) with DHCP 10.0.2.15.
+- VNC alternative: `vncviewer 127.0.0.1:5901` (no password, localhost only), or
+  `./qmp.py screendump out.png`.
+- Build tooling: `xcode-select --install` (Command Line Tools) or install Xcode; needs
+  network and ~10+ GB. Xcode itself needs an Apple ID; CLT does not.
+
+**F. Leaving the VM running while wrapping up**: QEMU was launched via `nohup ... &`
+inside `run-headless.sh`, so it survives shell exit, and `monitor-install.sh` guards
+OOM (stops cleanly below 1.5 GB available). However if the DSH session/harness (or its
+user session scope) is torn down, QEMU may be terminated with it; disk state persists
+(`mac_hdd_ng.img` was `qemu-img check` clean after the earlier SIGKILL). Restart per A/C.
 
 ## 6. Limitations / caveats
 
@@ -314,7 +398,8 @@ cd /home/elite/Documents/deepseek-harness/default-workspace/.work/OSX-KVM
 | `qmp.py` | stdlib QMP client: PNG screendump, key/type, absolute click/move, hmp, reset/quit |
 | `OpenCore/OpenCore-debug.qcow2` | copy of OpenCore.qcow2 with verbose boot-args (diagnostics) |
 | `evidence/` | install/boot screenshots (PNG), `evidence/install-monitor/` periodic frames |
-| `install-monitor.log` | timestamped disk/CPU/screenshot-size log during install |
+| `monitor-install.sh` | OOM-guarded watcher: logs disk/avail/RSS/CPU, captures frame every 60 s, graceful stop if avail < 1500 MB |
+| `install-monitor.log`, `install-monitor2.log` | watcher logs (attempt 1: `install-monitor.log` + `evidence/install-monitor/`; current: `install-monitor2.log` + `evidence/install-monitor2/`) |
 | `fetch-sonoma.log` | fetch-macOS-v2.py output (shows false verify error from non-TTY) |
 | `qemu.log` | QEMU stdout/stderr + start command history |
 | `DEPLOY-NOTES.md` | this file |

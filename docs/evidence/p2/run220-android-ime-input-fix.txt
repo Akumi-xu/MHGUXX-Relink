@@ -27,7 +27,7 @@ B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径—
 == OSX-KVM 部署（详见 run220-osx-kvm-deploy.txt）==
 - 已克隆 kholia/OSX-KVM（commit 4c378a4）；下载校验 Sonoma BaseSystem（789,568,598 B，76 chunks 匹配）→ BaseSystem.img；创建 mac_hdd_ng.img（128G qcow2）；OpenCore/OVMF 启动。
 - 根因/调整：Haswell-noTSX 在 Sonoma 启动后复位；改用 Skylake-Client,-hle,-rtm 正常。下载脚本非 TTY 时 verify_image 调 os.get_terminal_size 报错（伪失败），可 --action verify 另验。
-- 已到 macOS 恢复/安装器 GUI：Disk Utility 擦除 Macintosh HD（APFS/GUID），启动 Install macOS Sonoma；安装期间 QEMU 6GB 被宿主 OOM-kill（mac_hdd_ng.img qemu-img check 无错，约 3.8GB 写入），已用 4GB 重启并恢复安装流程（见 DEPLOY-NOTES 最新状态/evidence 截图）。完整 macOS 安装尚未完成；VM 为 x86_64/无 GPU 直通（vmware-svga），无法验证 Metal/MoltenVK 游戏运行。
+- 已到 macOS 恢复/安装器 GUI：Disk Utility 擦除 Macintosh HD（APFS/GUID），启动 Install macOS Sonoma；安装期间 QEMU 6GB 被宿主 OOM-kill（mac_hdd_ng.img qemu-img check 无错，约 3.8GB 写入），已用 4GB 重启并恢复安装；截至 03:17 安装器阶段 1 约 90%（MacHDD wr_bytes ~4.7GB，UI ETA ~1h45m），VM（pid 249576，4GB，OOM guard <1.5GB 自动停）仍在运行；完整安装/用户/SSH 未完成，恢复命令见 run220-osx-kvm-deploy.txt §5。VM 为 x86_64/无 GPU 直通（vmware-svga），无法验证 Metal/MoltenVK 游戏运行。
 - 启动脚本/QMP/VNC 端点与恢复步骤见 run220-osx-kvm-deploy.txt；VM 证据 .work/OSX-KVM/evidence/。
 
 == Mac 版评估（完整报告见 run220-mac-port-assessment.txt）==
