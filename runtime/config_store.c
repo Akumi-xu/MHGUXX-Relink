@@ -84,6 +84,7 @@ static SDL_AtomicInt live_menu_mouse = {1}, live_mouse_input = {1};
 static SDL_AtomicInt live_lock_on = {1}, live_persistent_lock_on;
 // [Touch]
 static SDL_AtomicInt live_touch_enable, live_touch_icon_set, live_touch_look, live_touch_opacity = {100};
+static SDL_AtomicInt live_touch_hide_with_controller;
 static SDL_AtomicInt live_touch_floating_left;
 // [Touch] Combo1..6: the parsed BTN_* masks and trimmed display names (runtime/touch_combo.c), read on any thread
 static SDL_SpinLock live_touch_combo_lock;
@@ -198,6 +199,8 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->menu_mouse != saved.menu_mouse) SDL_SetAtomicInt(&live_menu_mouse, c->menu_mouse);
     if (all || c->mouse_input != saved.mouse_input) SDL_SetAtomicInt(&live_mouse_input, c->mouse_input);
     if (all || c->touch_enable != saved.touch_enable) SDL_SetAtomicInt(&live_touch_enable, c->touch_enable);
+    if (all || c->touch_hide_with_controller != saved.touch_hide_with_controller)
+        SDL_SetAtomicInt(&live_touch_hide_with_controller, c->touch_hide_with_controller);
     if (all || c->touch_icon_set != saved.touch_icon_set) SDL_SetAtomicInt(&live_touch_icon_set, c->touch_icon_set);
     if (all || c->touch_look != saved.touch_look) SDL_SetAtomicInt(&live_touch_look, c->touch_look);
     if (all || c->touch_opacity != saved.touch_opacity) SDL_SetAtomicInt(&live_touch_opacity, c->touch_opacity);
@@ -417,6 +420,7 @@ int config_live_allow_live_join(void) { return SDL_GetAtomicInt(&live_allow_live
 int config_live_lag_compensation(void) { return SDL_GetAtomicInt(&live_lagcomp); }
 int config_live_accept_modded_damage(void) { return SDL_GetAtomicInt(&live_accept_modded_damage); }
 int config_live_touch_enable(void) { return SDL_GetAtomicInt(&live_touch_enable); }
+int config_live_touch_hide_with_controller(void) { return SDL_GetAtomicInt(&live_touch_hide_with_controller) != 0; }
 int config_live_touch_icon_set(void) { return SDL_GetAtomicInt(&live_touch_icon_set); }
 int config_live_touch_look(void) { return SDL_GetAtomicInt(&live_touch_look); }
 int config_live_touch_opacity(void) { return SDL_GetAtomicInt(&live_touch_opacity); }

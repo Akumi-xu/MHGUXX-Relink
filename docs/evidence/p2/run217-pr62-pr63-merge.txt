@@ -1,0 +1,31 @@
+run217：审查并合并 PR #63、#62（2026-12-28）
+
+== PR #63（Akumi-xu，test/interp-range-remark）==
+- 标题：Test that covered interpreter ranges skip repeated ownership marking。
+- 变更（+17/−1，3 文件）：`runtime/interp.c` 在 `-DMHGU_TEST_INTERP_RANGES` 下给 `own_mark` 增加测试计数器（生产构建不编入）；`Makefile` 为 `test-gu-content` 单独编译 `obj/test-interp.o`（带宏），避免把计数器链入游戏运行时；`tests/test_gu_content.c` 增加断言：首次 `interp_add_range` 触发标记，完全覆盖/包含的重复 range 不再调用标记，`interp_owns` 结果不变。
+- 审查：纯测试/可观测性改动，不改变解释器所有权语义/ABI/导出；`test-interp.o` 仅测试目标使用。CI `runtime-mods` SUCCESS。
+- 处理：approve + `gh pr merge 63 --merge` → merge commit **`5a6c2af6`**。
+
+== PR #62（a3905579045-alt，master 分支）==
+- 标题：Extend Runtime Mod monster hooks, scoped controls, managed AI and replication。
+- 变更（+2820/−262，40 文件）：怪物事件协议扩到 50 个 hook（新增 HunterHit/Credit/AttackBonus/BeforeAilments/ResolveReaction/BeforeLook/EMC/AI before-after/PartState/Collision/CheckAction/Snapshot/CheckSnapshot/AiSet/PaintApply/AilmentMeter/Create/Think/Drive/Codec* 等；原 1..41 与 64 字节 `RmMonsterHookV1` 布局不变）；新增 32 项回调内怪物操作（`RmMonsterOpV1` 128B：10 项查询 + 写入限 `DRIVE` 回调；每次回调预算 64；重入/所有者检查；JSON 上限 8192）；新增 Lua `rm.monster_op_v1`、WASM `rm_monster_op_v1`、Native 导出 `rm_native_monster_op_v1`；通用控制器增加事件优先级/任务/变种过滤；按实例 AI 选择、托管行为更新、可选动作/快照编解码与收包校验；GU Rust 侧新增 `ops.rs`/`controls.rs`、`rm/codec.rs`、AI/manifest/replica/response 扩展；`layout.ld` 头新增 `gu_monster_op`，`gu_content.c` 适配器（`MonsterCall` 96B 区分旧 64B hook；scratch + 完整 Cpu 保存恢复；不把 guest 地址带入模组 ABI）；SDK 声明/`rmod_check` 常量；测试 `controller_mod.c`（Native/WASM）、`test_runtime_mod.c`（Lua/WASM/native ops/预算/越界）、`test_gu_content.c` fixtures、`test_rmod_check.py`（24 tests）；文档 `RUNTIME-MODS-MONSTERS/API`、SDK/README；`tools/check_host_symbols.py` 导出 58→**59**（+`rm_native_monster_op_v1`；`RmHostApi` v17/992B 不变；旧 64B hook 与旧事件兼容）。
+- 审查要点：
+  * 协议/ABI：`RmMonsterHookV1` 仍 64B、`RmMonsterOpV1` 128B（`_Static_assert`）；旧 hook 路径 `rm_monster_hook_scoped(...,NULL)` 拒绝 op；`op_scope` 线程局部、仅 hook 期间有效、`call=NULL` 防重入、预算 64；`rm_script_monster_op` 校验 size/version/op/长度/JSON；`gu_op` 检查 busy、长度、对齐；Lua/WASM 参数上限（args 4/values 16）。
+  * Rust op 调度：`Op::execute` 校验 size/version/值范围/JSON 仅 PROFILE..OVERLAY；SPECIES/RECORD 仅按 slot；actor/species/owner 绑定；`retire` 清理 parent/child/collision/body；`valid_sequences` 限制序列/标记；`resolve_reaction` 只处理 kind 3|14 且校验返回值；`before_look` 检查 bank/索引；`controls.rs` 值域限制；新增 `unsafe` 用于既有 GU 读写模式，无 TODO/panic/unwrap。
+  * 测试：PR CI `runtime-mods` SUCCESS；作者 Windows UCRT64 本地 2004 checks、rmod_check 24、gu 测试通过（注：作者注明未做实机/混合包/多人验证）。
+- 合并后本地验证（Linux master `d57bad31`）：
+  * `make ci`：**2018 checks** 双后端 0 failures、docs **93/0**、rmod_check **24** tests（0 errors/0 warnings）、audio 57、hit-settle 7、native-abi v17、settings-locale 6、test-runtime-pcm/test-mod-shaders/test-touch-buttons。
+  * `make test-gu-content`：**460/460/472/0** hooks（JIT0/JIT1/mixed/full；originals 433/433/445/1）；`test_rmod_check.py` 24 OK；`test-touch` 等通过。
+  * `make leak-runtime-mod`：正常 **2018/0**；skip-WASM **1652/0**（valgrind definitely/indirectly/possibly lost 0，0 errors）。
+  * GitHub Windows runtime CI（run `52319664322`，`d57bad31`）：**success**；`host-symbols: 23/23 COFF symbols + 59/59 exports OK`；Windows runtime-mod 测试 **2004 checks** 双后端 0 failures。
+- 处理：approve（记录审查要点与非阻塞说明）+ `gh pr merge 62 --merge` → merge commit **`d57bad31`**。
+- 非阻塞跟进/说明：作者未做真实游戏/混合包/多人联机验证（本机仅构建、合成 GU 测试、runtime-mod 测试、无 mod 启动属于 run217 另测）；Rust 新代码量大，后续如发现行为问题按普通 bug 跟进；文档计数/基线已在 run217 更新；导出 59、Windows 守卫已核对。
+
+== 结论 ==
+- 两个 PR 均已审查并合入 master；合并后完整本地/Windows/Android 验证通过（Android 构建见 run217 文档/证据）。
+
+== 合并提交后最终验证（master `292a1291`，run217）==
+- 本地 `make ci`：2018 checks 双后端、docs 93/0、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6；`test-gu-content` 460/460/472/0；`leak-runtime-mod` 2018/0 正常 / 1652/0 skip-WASM（valgrind 0 errors/0 leaks）；`test-touch` 7011、`test-settings`/`test-settings-panel`/`test-touch-hud`/`test-actions` 通过。
+- Android arm64 交叉编译成功（`android_rc=0`）。
+- GitHub `runtime-mods` CI（`292a1291`）：success；Windows runtime CI run `52325586018`（容错合并提交）：success，`host-symbols: 23/23 COFF symbols + 59/59 exports OK`，Windows runtime-mod 2004 checks 双后端 0 failures。
+- 合并提交：PR #63 `5a6c2af6`，PR #62 `d57bad31`；功能/文档提交 `292a1291`；最终证据/文档提交随后推送。

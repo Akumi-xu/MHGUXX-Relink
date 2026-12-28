@@ -650,6 +650,9 @@ static bool inside_control(float x, float y, float aspect, const TouchLayoutEntr
 static int s_pad_active;
 void touch_set_pad_active(int on) { s_pad_active = on != 0; }
 int touch_pad_active(void) { return s_pad_active; }
+int touch_controls_effective(int enabled, int hide_with_controller, int controller_connected) {
+    return enabled && !(hide_with_controller && controller_connected);
+}
 
 int touch_control_at(float x, float y, float aspect) {
     float a = effective_aspect(aspect);

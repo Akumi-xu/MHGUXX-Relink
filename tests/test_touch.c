@@ -1856,6 +1856,15 @@ static void test_autorun(void) {
     fresh();
 }
 
+static void test_controls_effective(void) {
+    // [Touch] HideWithController: a connected controller hides enabled controls; disconnecting brings them back
+    CHECK(touch_controls_effective(1, 1, 1) == 0, "enabled + hide + controller connected is hidden");
+    CHECK(touch_controls_effective(1, 1, 0) == 1, "enabled + hide + no controller is shown");
+    CHECK(touch_controls_effective(1, 0, 1) == 1, "hide off keeps the controls beside a controller");
+    CHECK(touch_controls_effective(0, 0, 0) == 0, "disabled stays off without a controller");
+    CHECK(touch_controls_effective(0, 1, 0) == 0, "disabled stays off with hide on");
+    CHECK(touch_controls_effective(0, 1, 1) == 0, "disabled stays off with a controller");
+}
 static void test_inactive_reset_wants(void) {
     fresh();
     State s;
@@ -2265,6 +2274,7 @@ int main(void) {
     RUN(test_sticks);
     RUN(test_camera_drag);
     RUN(test_autorun);
+    RUN(test_controls_effective);
     RUN(test_inactive_reset_wants);
     RUN(test_toggles_and_combos);
     RUN(test_editor);

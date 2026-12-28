@@ -2483,7 +2483,7 @@ void overlay_frame(void *cpu) {
     const bool streamer = config_live_streamer_mode() != STREAMER_OFF;  // (the input display; drawn when no menu is open)
     float streamer_mdx = 0, streamer_mdy = 0;
     host_input_mouse_motion(&streamer_mdx, &streamer_mdy);  // (drained every frame, also while off/hidden: no stale moves)
-    const bool touch_game = config_live_touch_enable() && !open && !touch_edit_active();  // (the on-screen controls)
+    const bool touch_game = touch_controls_active() && !open && !touch_edit_active();  // (the on-screen controls)
     const bool rm_buttons = !open && !touch_edit_active() && touch_buttons_count() > 0;  // (Runtime Mod virtual buttons)
     if (!open && !free_render && !notice && !chat && !fps && !loading && !hdr_stats && !paused && !touch_game && !rm_buttons &&
         !streamer && rm_ui_panels == 0) {  // (nothing to draw)
@@ -2587,12 +2587,12 @@ void overlay_frame(void *cpu) {
 #endif
     // Hide the on-screen controls while a hardware controller is being used (ohos_gamepad.c's 8 s idle window):
     // both drive the same virtual gamepad, and dead icons over the picture are only in the way.
-    if (!g_open && config_live_touch_enable() && !touch_edit_active()) touch_hud_draw();
+    if (!g_open && touch_controls_active() && !touch_edit_active()) touch_hud_draw();
     if (!g_open && !touch_edit_active() && touch_buttons_count() > 0) touch_buttons_draw();
     if (paused) draw_paused();
     streamer_dl = nullptr;
     streamer_dl_alpha = 1.f;
-    if (streamer && !g_open && !editing && !config_live_touch_enable())
+    if (streamer && !g_open && !editing && !touch_controls_active())
         draw_streamer(now, scale, streamer_mdx, streamer_mdy);
     else {
         if (streamer) streamer_clear_hidden();

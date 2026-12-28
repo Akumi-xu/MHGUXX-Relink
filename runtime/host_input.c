@@ -83,6 +83,7 @@ static SDL_Gamepad *pad;  // the controller read: of those open, the one a butto
 #define MAX_PADS 8
 static struct { SDL_Gamepad *pad; uint64_t opened_ns; } pads[MAX_PADS];
 static int npads;
+static SDL_AtomicInt pads_connected;  // (any controller open: read by touch_controls_active on the game thread)
 
 // [Keybinds] (config.h BIND_*): the Switch button each presses (-1: the left stick's directions, walking; -2: the item
 // bar, turned directly)
@@ -668,7 +669,17 @@ static void control_poll(void) {
             if (!strcmp(cmd, "vpad")) {  // vpad: attach an SDL virtual controller (tests: picking the controller)
                 static SDL_Joystick *vpads[4];
                 static int nv;
-                if ((!strcmp(arg, "") || !strcmp(arg, "same")) && nv < 4) {  // ("vpad same": one just like the first)
+                if (!strcmp(arg, "off")) {  // (tests: hot-unplug the virtual controllers)
+                    for (int i = 0; i < nv; i++)
+                        if (vpads[i]) {
+                            SDL_JoystickID id = SDL_GetJoystickID(vpads[i]);
+                            if (id) SDL_DetachVirtualJoystick(id);
+                            SDL_CloseJoystick(vpads[i]);
+                            vpads[i] = NULL;
+                        }
+                    nv = 0;
+                    LOG("[control] vpad: detached\n");
+                } else if ((!strcmp(arg, "") || !strcmp(arg, "same")) && nv < 4) {  // ("vpad same": one just like the first)
                     bool same = !strcmp(arg, "same");
                     SDL_VirtualJoystickDesc d;
                     SDL_INIT_INTERFACE(&d);
@@ -955,6 +966,7 @@ static void pads_publish(void) {
     memcpy(pads_listed, list, sizeof list);
     npads_listed = n;
     SDL_UnlockSpinlock(&pads_lock);
+    SDL_SetAtomicInt(&pads_connected, npads);
 }
 int host_input_controllers(HostPad *out, int max) {
     SDL_LockSpinlock(&pads_lock);
@@ -1429,7 +1441,7 @@ static bool android_touch_event(const SDL_Event *e) {
         }
     }
     const bool controls =
-        config_live_touch_enable() && !overlay_menu_open() && !textinput_active() && !chat_active();
+        touch_controls_active() && !overlay_menu_open() && !textinput_active() && !chat_active();
     if (controls != touch_was_controls) {
         touch_was_controls = controls;
         touch_route_reset();
@@ -1740,7 +1752,7 @@ void host_input_event(const SDL_Event *e) {
             break;  // ([Mouse] MouseInput = Off; a mod's free pointer: the click is the mod's only)
         } else if (menu_ptr && !mouse_captured) {
             menu_ptr_click(btn, e->button.x, e->button.y, e->button.clicks);  // (the menu's: not a capture, not a button)
-        } else if (touch && config_live_touch_enable()) {
+        } else if (touch && touch_controls_active()) {
             break;  // (on-screen controls: a tap is no mouse capture; the right stick turns the camera instead)
         } else if (!mouse_captured && !mouse_no_capture) {  // (the click that captures the mouse is not a button press)
             if (!mouse_grab) LOG("[input] capturing the mouse\n");
@@ -2146,7 +2158,13 @@ static int pad_capture_poll(bool capturing) {
 // For the settings menu's Game actions screen: which scheme to show first, and what Tier 0 reads for a Switch button.
 // The on-screen controls are the controller: until a real keyboard/mouse or pad is used, a touch device defaults to
 // the controller prompts (old Android behaviour: virtual buttons look like gamepad buttons, not keyboard keys).
-int host_input_last_device(void) { return g_last_dev >= 0 ? g_last_dev : (pad || config_live_touch_enable()) ? 0 : 1; }
+int host_input_pad_connected(void) { return SDL_GetAtomicInt(&pads_connected) > 0; }
+// The on-screen controls as the game sees them now: [Touch] Enable, unless [Touch] HideWithController is on and a
+// controller is connected (Android default on). A connected controller hides them; disconnecting brings them back.
+int touch_controls_active(void) {
+    return touch_controls_effective(config_live_touch_enable(), config_live_touch_hide_with_controller(), host_input_pad_connected());
+}
+int host_input_last_device(void) { return g_last_dev >= 0 ? g_last_dev : (pad || touch_controls_active()) ? 0 : 1; }
 // The physical controller's sticks (left x, y then right x, y; y up, -32767..32767) for the streamer input display; zeros
 // when no controller is in use.
 void host_input_pad_axes(int axes[4]) {
@@ -2401,11 +2419,22 @@ void host_input_update(void) {
 
     // The on-screen touch controls (runtime/touch.c, Android): the buttons and sticks they hold, and the taps that open
     // the host settings menu, take a screenshot, or open Forge's menu. Whenever the controls start or stop being active
-    // (a host menu opens or closes, typing starts, they are turned off) every finger is let go, so no button is left
-    // held after a menu opened while a finger was on it.
+    // (a host menu opens or closes, typing starts, they are turned off, or a controller is connected/disconnected with
+    // [Touch] HideWithController on) every finger is let go, so no button is left held after a menu opened while a
+    // finger was on it.
     static bool touch_active_prev;
+    {
+        static int touch_logged = -1;  // (log shown/hidden transitions: the controller auto-hide is visible in log.txt)
+        const bool shown_now = touch_controls_active();
+        if ((int)shown_now != touch_logged) {
+            if (touch_logged != -1 || shown_now)
+                LOG("[touch] on-screen controls %s%s\n", shown_now ? "shown" : "hidden",
+                    shown_now ? "" : config_live_touch_hide_with_controller() && host_input_pad_connected() ? " (controller connected)" : " (off)");
+            touch_logged = shown_now;
+        }
+    }
     touch_set_floating_left(config_live_touch_floating_left());
-    const bool touch_active = config_live_touch_enable() && !typing && !chat_active() && !overlay_menu_open();
+    const bool touch_active = touch_controls_active() && !typing && !chat_active() && !overlay_menu_open();
     if (touch_active != touch_active_prev) {
         touch_active_prev = touch_active;
         touch_fingers_reset();
@@ -2439,7 +2468,7 @@ void host_input_update(void) {
         }
         touch_set_combos(masks, labels);
     }
-    if (config_live_touch_enable()) {
+    if (touch_controls_active()) {
 #if defined(MHGU_OHOS)
         extern int core_pad_active(void);  // runtime/platform/ohos_gamepad.c
         touch_set_pad_active(core_pad_active());  // the pad hides the touch controls (Home stays)
@@ -2483,7 +2512,7 @@ void host_input_update(void) {
         const bool cam_input = mouse_moved || look_x * look_x + look_y * look_y > 12000LL * 12000;
         const bool lock_ok = config_live_lock_on() && presence_in_quest() && !overlay_menu_open() &&
                              !input_view_hunt_menu_open() && !touch_edit_active() && !typing && !chat_active();
-        touch_set_lock_available(lock_ok && config_live_touch_enable());
+        touch_set_lock_available(lock_ok && touch_controls_active());
         lock_on_update(cam_input, lock_ok);
     }
 

@@ -12,7 +12,11 @@ directly (press selects, release confirms). On a phone the game's button prompts
 virtual buttons are laid out like the controller's), not keyboard keys.
 
 A controller or a keyboard still works beside the touch controls: a physical button is merged with what the fingers
-hold (a touch stick and a controller's stick add up, and are clamped).
+hold (a touch stick and a controller's stick add up, and are clamped). On Android, a connected controller also
+**hides the on-screen controls automatically** (`[Touch] HideWithController`, on by default there) and disconnecting it
+brings them back; see **Hide with controller** below. With the controls hidden, touch does nothing to the game (the
+touch screen still works in the settings menu as before), and a controller can open the host settings menu with
+**Start + Back** (`[Controls] MenuChord`), or a keyboard with `F1`.
 
 ## The Touch tab
 
@@ -22,6 +26,7 @@ tab, after **Menu Options** (and before **Android**), has:
 | Row | What it does |
 | --- | --- |
 | **Touch controls** | `[Touch] Enable`: draws the on-screen controls and lets them take touches. On by default on Android, off on PC. Off hides them, and touches do what they did before. Applies on **Save**. |
+| **Hide with controller** | `[Touch] HideWithController`: **On** (Android default) hides the on-screen controls and ignores touch while any controller is connected; they come back as soon as it disconnects. **Off** (PC/OHOS default) keeps them beside a controller. `[Touch] Enable` itself is not changed, so disconnecting restores whatever it was; applies on **Save** (and immediately for the next controller event). |
 | **Icon set** | `[Touch] IconSet`: `WhiteOfficial` (default), `WhiteHandDrawn`, `Official` or `HandDrawn`. |
 | **Icon look** | `[Touch] Look`: `01-bronze` (default), `02-color`, `03-bronze-nofire`, `04-color-nofire`, `05-flat-bronze`, `06-flat-color`, `07-flat-bronze-nofire`, `08-flat-color-nofire`. |
 | **Opacity (%)** | `[Touch] Opacity`, 30 to 100 (default 100): how opaque the controls are. |

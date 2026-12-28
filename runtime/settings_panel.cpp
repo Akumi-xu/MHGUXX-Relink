@@ -623,6 +623,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(show_battery);
     SAME(show_temperature);
     SAME(touch_enable);
+    SAME(touch_hide_with_controller);
     SAME(touch_icon_set);
     SAME(touch_look);
     SAME(touch_opacity);
@@ -2758,6 +2759,7 @@ void reset_section() {
         break;
     case TOUCH_PAGE:
         c.touch_enable = f.touch_enable;
+        c.touch_hide_with_controller = f.touch_hide_with_controller;
         c.touch_icon_set = f.touch_icon_set;
         c.touch_look = f.touch_look;
         c.touch_opacity = f.touch_opacity;
@@ -3790,7 +3792,7 @@ std::vector<Row> main_rows() {
         break;
     case TOUCH_PAGE:
         add_bool(r, "touch.enable", "Touch controls", &c.touch_enable, ini("Enable"));
-        r.back().help = tr("Draws the on-screen touch controls over the game: sticks, buttons, D-pad and shortcuts. On by default on Android. A controller or keyboard still works beside them. Off hides the controls and they ignore touches. Takes effect when Save is pressed.");
+        r.back().help = tr("Draws the on-screen touch controls over the game: sticks, buttons, D-pad and shortcuts. On by default on Android. A controller or keyboard still works beside them; with Hide with controller on, a connected controller hides the controls instead. Off hides the controls and they ignore touches. Takes effect when Save is pressed.");
         add_choice(r, "touch.iconset", "Icon set", c.touch_icon_set,
                    {tr("White official"), tr("White hand-drawn"), tr("Official"), tr("Hand-drawn")},
                    [](int v) { c.touch_icon_set = v; }, ini("IconSet"));
@@ -3805,6 +3807,9 @@ std::vector<Row> main_rows() {
         r.back().help = tr("How opaque the on-screen controls are: 30% (faint) to 100% (solid).");
         add_bool(r, "touch.floating_left", "Floating left stick", &c.touch_floating_left, ini("FloatingLeftStick"));
         r.back().help = tr("On: touch empty space on the left half of the screen to place the stick. Lift to hide it. Off: use its saved position.");
+        add_bool(r, "touch.hidewithcontroller", "Hide with controller", &c.touch_hide_with_controller,
+                 ini("HideWithController"));
+        r.back().help = tr("On: while a controller is connected, the on-screen controls are hidden and touch does nothing; they come back as soon as it disconnects. Off: the controls stay beside a controller. On by default on Android; Off on PC. Takes effect when Save is pressed.");
         header(r, "touch.combos.header", tr("Combined buttons"));
         {
             static const char *const combo_keys[TOUCH_COMBOS] = {
