@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.30.0-preview`（2026-12-28，第六版；**当前唯一保留的 release/tag**；旧 preview 0.25–0.29 已于 run209 清理，0.28 已撤回）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前 master 已合入 PR #56/#57（run208），下一次预览版需重建；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run208 后；0.30.0-preview 已发布但早于 #56/#57、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理；PR #56/#57 已合入）：`make ci` **1564 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **371/371/383/0** hooks；`make leak-runtime-mod` **1311/0**（正常 **1564/0**）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.29 的 52 + #48/#49 的 hit_detail/monster_world/monster_combat + #54 的 monster_pose + #57 的 register_style_module_v1；#48 的 magnet_spike×2 已在 run205 移除）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
+> 当前 master 基线（run210 后；0.30.0-preview 已发布但早于 #56/#57/#58、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理；PR #56/#57/#58 已合入）：`make ci` **1577 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **371/371/383/0** hooks；`make leak-runtime-mod` **1324/0**（正常 **1577/0**）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.29 的 52 + #48/#49 的 hit_detail/monster_world/monster_combat + #54 的 monster_pose + #57 的 register_style_module_v1；#48 的 magnet_spike×2 已在 run205 移除）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 内置内容 ports / 转换器清理（run205，2026-12-28）
@@ -41,6 +41,12 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## PR #58 合入（run210，2026-12-28）
+
+- **#58（Akumi-xu）**：贴图场景特效可选**中心深度采样** `RM_SCENE_CENTER_DEPTH_V1`（128；plain/indexed/depth-fade 贴图批次；普通贴图 opaque center depth LESS_OR_EQUAL，带淡出用连续中心覆盖；不做邻域 gather；与 SOFT_EDGE/RADIAL/RIM 互斥；旧宿主可拒绝并只清该位重试）；center/soft/rim 共享 sampled pass，未 opt-in/MSAA/不支持视图仍整队硬件深度；图集上传改 transfer staging ring；prewarm 可后台预编译 sprite 管线；shader 丢弃精确零 alpha/零覆盖，非加色写目标 alpha。无结构/ABI/导出变化（导出仍 57）。
+- 验证：`make ci` **1577 checks** 双后端（+13）、`test-gu-content` 371/371/383/0、`test_rmod_check` 22、native-abi/layering/docs 92/0；`make leak-runtime-mod` 正常 **1577/0** / skip-WASM **1324/0**；Android 交叉编译通过；作者 Retroid Pocket 5/Adreno 650 设备数据；本机未实机/未 MSAA；证据 `evidence/p2/run210-pr58.txt`。
+- 0.30.0-preview 早于 #56/#57/#58；下一次预览版需重建。
 
 ## PR #56/#57 合入（run208，2026-12-28）
 

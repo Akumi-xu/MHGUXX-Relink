@@ -10,10 +10,10 @@
 
 [三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。
 
-## 当前状态快照（2026-12-28，run209 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
+## 当前状态快照（2026-12-28，run210 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57/#58 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**92 文件 0 断链**）+ SDK/rmod_check（22 tests）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1564 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1311/0**（正常 1564/0）；
+  （LuaJIT + Lua54，**1577 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1324/0**（正常 1577/0）；
   `tools/check_host_symbols.py` **57 项导出**；`rmod_check` 0/0；`test-gu-content` **371/371/383/0** hooks；`test_mhgu_ports`/`gu_ports`/`gu_content_replay`/`test-gu-replay` 已删除；近期 master CI success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
@@ -722,6 +722,12 @@
 - `runtime/rt.h`：`MAX_MODULES` 128→**1024**（`MAX_PLUGINS=1022`）；`runtime/kernel.c`：新增 `MAX_REGIONS 4096` + `_Static_assert(MAX_REGIONS >= 3*MAX_MODULES + 128)`，regions 数组/两处硬编码改用 `MAX_REGIONS`；`runtime/forge.c` 修正过期 hook 文案。未改 hooks 2048 / interp 1024 / kept 2048 / 插件 guest 内存 140 MiB / scoped gates 256。
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
+
+## PR #58 合入（run210，2026-12-28）
+
+- **#58（Akumi-xu，merge `a149ffcb`）**：贴图场景特效可选中心深度采样 `RM_SCENE_CENTER_DEPTH_V1`（128）；center/soft/rim 共享 sampled pass，未 opt-in/MSAA/不支持视图保持硬件深度；图集上传改 staging ring、prewarm 预编译 sprite 管线；零 alpha/零覆盖 discard、非加色写目标 alpha；无结构/ABI/导出变化（导出仍 57）。
+- 验证：`make ci` **1577 checks** 双后端（+13）、`test-gu-content` 371/371/383/0、`test_rmod_check` 22、native-abi/layering/docs 92/0；`make leak-runtime-mod` 正常 **1577/0** / skip-WASM **1324/0**；Android 交叉编译通过；作者 Retroid Pocket 5 设备数据（高 overdraw 47.35→57.25/56.70 fps 等）；本机未实机/未 MSAA。证据 `evidence/p2/run210-pr58.txt`。
+- 0.30.0-preview 发布早于 #56/#57/#58；下一次预览版需重建。
 
 ## 历史发行版本/标签清理（run209，2026-12-28）
 
