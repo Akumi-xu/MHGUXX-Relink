@@ -1,5 +1,6 @@
 //! Data-only adapter to the existing per-species behavior services.
 use super::*;
+use gu_bindings::entity::MonsterSpawn;
 use gu_bindings::monster::{
     behavior::BehaviorRegistry,
     emc::EmcScriptEntry,
@@ -14,6 +15,12 @@ enum When {
     #[default]
     Always,
     HpBelow(f32),
+    HpAtLeast(f32),
+    PreviousAction([u8; 2]),
+    SubKind(u8),
+    QuestRankAtLeast(u8),
+    Fatigued(bool),
+    Ferocious(bool),
     Distance([f32; 2]),
     Enraged(bool),
     PartBroken(u8),
@@ -70,6 +77,9 @@ pub(crate) struct Ai {
     profile: Vec<Rule>,
     program: Option<Program>,
     emc_overlay: Vec<Overlay>,
+    alternatives: Vec<Ai>,
+    #[serde(skip)]
+    dynamic: bool,
     #[serde(skip)]
     rules: Vec<ActionRule>,
     #[serde(skip)]
@@ -83,6 +93,19 @@ impl Ai {
         hooks: &rm::Hooks,
         slots: &[u8],
     ) -> Result<(), String> {
+        self.dynamic = hooks.has(Hook::AiSet);
+        if !self.alternatives.is_empty() && !self.dynamic
+            || self.alternatives.len() > 15
+            || self.dynamic && self.profile.is_empty() && self.program.is_none()
+        {
+            return Err("AI sets require hook 39 and a primary profile or program".into());
+        }
+        for alt in &mut self.alternatives {
+            if !alt.alternatives.is_empty() || !alt.emc_overlay.is_empty() {
+                return Err("nested AI sets and dynamic EMC overlays are not supported".into());
+            }
+            alt.validate(kind, hooks, slots)?;
+        }
         let selector = MonsterSelector::for_species(kind);
         let state = unsafe { &*STATE.0.get() };
         if (self.profile.is_empty() && self.program.is_none() && self.emc_overlay.is_empty())
@@ -105,6 +128,14 @@ impl Ai {
             let condition = match rule.when {
                 When::Always => Condition::Always,
                 When::HpBelow(hp) => Condition::HealthBelowRatio(hp),
+                When::HpAtLeast(hp) => Condition::HealthAtLeastRatio(hp),
+                When::PreviousAction([group, slot]) => {
+                    Condition::PreviousAction(ActionId::new(group, slot))
+                }
+                When::SubKind(v @ 0..=15) => Condition::SubKind(v),
+                When::QuestRankAtLeast(v @ 0..=3) => Condition::QuestRankAtLeast(v),
+                When::Fatigued(v) => Condition::Fatigued(v),
+                When::Ferocious(v) => Condition::Ferocious(v),
                 When::Distance([min, max]) => Condition::DistanceRange { min, max },
                 When::Enraged(v) => Condition::Enraged(v),
                 When::PartBroken(i @ 0..=7) => Condition::PartBroken(i),
@@ -194,30 +225,38 @@ impl Ai {
         Ok(())
     }
 
-    pub(crate) fn install(self, kind: MonsterKind) -> Result<(), String> {
-        let api = BehaviorRegistry::current().ok_or("no monster behavior service")?;
-        if !self.rules.is_empty() {
+    fn compile(
+        self,
+        kind: MonsterKind,
+    ) -> (
+        Option<&'static BehaviorProfile>,
+        Option<&'static BehaviorProgram>,
+    ) {
+        let profile = (!self.rules.is_empty()).then(|| {
             let profile = BehaviorProfile::new(
                 MonsterSelector::for_species(kind),
                 Box::leak(self.rules.into_boxed_slice()),
             );
-            api.register_profile(Box::leak(Box::new(profile)))
-                .map_err(|e| format!("profile: {e:?}"))?;
-        }
-        if let Some(p) = self.program {
+            &*Box::leak(Box::new(profile))
+        });
+        let program = self.program.map(|p| {
             let program = BehaviorProgram::new(
                 kind,
                 Box::leak(self.entries.into_boxed_slice()),
                 Box::leak(p.code.into_boxed_slice()),
                 Box::leak(p.consts.into_boxed_slice()),
             );
-            api.register_program(Box::leak(Box::new(program)))
-                .map_err(|e| format!("program: {e:?}"))?;
-        }
+            &*Box::leak(Box::new(program))
+        });
+        (profile, program)
+    }
+
+    pub(crate) fn install(mut self, kind: MonsterKind) -> Result<(), String> {
+        let api = BehaviorRegistry::current().ok_or("no monster behavior service")?;
         if !self.emc_overlay.is_empty() {
             let rows: Vec<_> = self
                 .emc_overlay
-                .into_iter()
+                .drain(..)
                 .map(|e| EmcScriptEntry {
                     table: e.table,
                     index: e.index,
@@ -229,7 +268,67 @@ impl Ai {
             api.register_emc_overlay(Box::leak(Box::new(overlay)))
                 .map_err(|e| format!("overlay: {e:?}"))?;
         }
+        if self.dynamic {
+            let alternatives = core::mem::take(&mut self.alternatives);
+            // Retain immutable, already validated indices. A switch never replaces an
+            // SDK registration or frees code while the interpreter is executing it.
+            let sets = core::iter::once(self)
+                .chain(alternatives)
+                .map(|ai| {
+                    let (profile, program) = ai.compile(kind);
+                    Set {
+                        profile: profile.map(ProfileRecord::build),
+                        program: program.map(ProgramRecord::build),
+                    }
+                })
+                .collect();
+            unsafe { state_mut() }.rm_sets.insert(kind, sets);
+        } else {
+            let (profile, program) = self.compile(kind);
+            if let Some(p) = profile {
+                api.register_profile(p)
+                    .map_err(|e| format!("profile: {e:?}"))?;
+            }
+            if let Some(p) = program {
+                api.register_program(p)
+                    .map_err(|e| format!("program: {e:?}"))?;
+            }
+        }
         unsafe { state_mut() }.rm_ai.insert(kind);
         Ok(())
     }
+}
+
+pub(super) struct Set {
+    pub(super) profile: Option<ProfileRecord>,
+    pub(super) program: Option<ProgramRecord>,
+}
+
+static PICKS: Shared<BTreeMap<u32, (MonsterSpawn, u32)>> = Shared::new(BTreeMap::new());
+
+fn current(ctx: &MonsterContext<'_>) -> u32 {
+    let spawn = ctx.spawn();
+    PICKS.with(|map| {
+        map.get(&ctx.actor_address())
+            .filter(|v| v.0 == spawn)
+            .map_or(1, |v| v.1)
+    })
+}
+
+pub(super) fn active<'a>(state: &'a RegistryState, ctx: &MonsterContext<'_>) -> Option<&'a Set> {
+    let sets = state.rm_sets.get(&ctx.kind())?;
+    sets.get(current(ctx).checked_sub(1)? as usize)
+}
+
+pub(super) fn select(ctx: &MonsterContext<'_>, count: u32) {
+    if !ctx.locally_owned() || !ctx.in_active_area() || ctx.health().0 == 0 {
+        return;
+    }
+    if let Some([id, ..]) = rm::fire(ctx, Hook::AiSet, [current(ctx), count, 0, 0]) {
+        PICKS.with(|m| m.insert(ctx.actor_address(), (ctx.spawn(), id)));
+    }
+}
+
+pub(super) fn retire(actor: u32) {
+    PICKS.with(|m| m.remove(&actor));
 }

@@ -1689,6 +1689,12 @@ impl<'a> MonsterContext<'a> {
         }
     }
 
+    /// Snapshot for a pending decision. Reading must not consume the native queue.
+    pub fn pending_ailments(&self) -> [u16; 4] {
+        let counter = |at| self.status.get::<i16>(Field::at(at)).max(0) as u16;
+        [counter(1242), self.mount_buildup(), counter(1296), counter(23952)]
+    }
+
     /// Airborne-hit buildup queued by GU 9DBF8, before the A3300 pass.
     pub fn take_mount_buildup(&mut self) -> u16 {
         let queued = Field::<i16>::at(1242);

@@ -24,7 +24,7 @@ const TAKEOFF: u32 = 1;
 const HOVER: u32 = 3;
 const LAND: u32 = 4;
 // GU A23xx, A27C8, A2B10, A2E18, A30E4: buildup and current threshold, signed words.
-const COUNTERS: [(u32, u32); 5] = [
+pub(crate) const COUNTERS: [(u32, u32); 5] = [
     (23700, 23712),
     (23704, 23702),
     (23726, 23724),

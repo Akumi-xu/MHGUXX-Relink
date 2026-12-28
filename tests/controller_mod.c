@@ -4,7 +4,14 @@ static unsigned frames, draws;
 static const char batch[] = "{\"resources\":[{\"kind\":\"arc\",\"path\":\"fixture\"}]}";
 static RmCatalogV1 row = {.size = sizeof row, .op = RM_CONTENT_CLAIM, .id = 22, .kind = "custom"};
 static int reply(RmMonsterHookV1 *e) {
-    if (e->size != sizeof *e || e->event != RM_HOOK_REQUEST || e->args[2] != 42) return 0;
+    if (e->size != sizeof *e) return 0;
+    if (e->event >= RM_HOOK_HUNTER_HIT) {
+        e->result[0] = e->event;
+        e->result[1] = e->args[0];
+        e->result[2] = e->args[3];
+        return 1;
+    }
+    if (e->event != RM_HOOK_REQUEST || e->args[2] != 42) return 0;
     e->result[0] = frames;
     e->result[1] = draws;
     e->result[2] = e->species;

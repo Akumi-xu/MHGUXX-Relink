@@ -4230,7 +4230,9 @@ static void test_controllers(void) {
         "assert(rm.hud_circle(5,6,7,0x12345678) and rm.hud_triangle(10,11,12,13,14,15,0xabcdef01))\n"
         "assert(rm.hud_text(1,2,18,0x11223344,'A中') and rm.hud_measure(18,'A中')==24)\n"
         "assert(rm.hud_image(3,0,0,20,40,0.25,0,0.75,1,0x01020304)) end, function(e)\n"
-        "assert(e.size==64); if e.event==rm.HOOK_REQUEST and e.args[3]==42 then return t,d,e.species,2 end end))\n"
+        "assert(e.size==64 and rm.HOOK_HUNTER_HIT==25 and rm.HOOK_AI_SET==39 and rm.HOOK_AILMENT_METER==41)\n"
+        "if e.event>=rm.HOOK_HUNTER_HIT then return e.event,e.args[1],e.args[4],2 end\n"
+        "if e.event==rm.HOOK_REQUEST and e.args[3]==42 then return t,d,e.species,2 end end))\n"
         "assert(not rm.register_controller_v1(function() end))\n"
         "local j=rm.asset_read('style.json'); assert(rm.register_content('{}'))\n"
         "assert(rm.register_monsters_v2('[]',function() return 5 end))\n"
@@ -4276,6 +4278,15 @@ static void test_controllers(void) {
             CHECK(rm_monster_hook(i, &msg) && msg.result[0] == 2 && msg.result[1] == 1);
         }
 #endif
+        RmMonsterHookV1 ext = {.size = sizeof ext, .args = {0x80000001,0,0,UINT32_MAX}};
+        for (int i=1; i<=n; ++i) {
+            if (pass && i == 2) continue;
+            for (ext.event=RM_HOOK_HUNTER_HIT; ext.event<=RM_HOOK_AILMENT_METER; ++ext.event) {
+                CHECK(rm_monster_hook(i, &ext) && ext.result[0] == ext.event && ext.result[1] == ext.args[0] &&
+                      ext.result[2] == UINT32_MAX && ext.result[3] == (unsigned)i);
+            }
+            CHECK(!rm_monster_hook(i, &ext)); // All fixtures would accept an unknown event.
+        }
         msg.event = RM_HOOK_TICK;
         for (int i=1; i<=n; ++i) CHECK(!rm_monster_hook(i, &msg));
         msg.event = RM_HOOK_REQUEST;

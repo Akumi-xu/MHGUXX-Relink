@@ -9,7 +9,7 @@ mod native;
 mod observation;
 mod replica;
 mod stock;
-pub(crate) use actions::Packet;
+pub(crate) use actions::{COUNTERS, Packet};
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::sync::atomic::{AtomicU32, Ordering};
 use gu_bindings::{
@@ -436,22 +436,27 @@ static CONTROLLERS: Shared<BTreeMap<MonsterKind, (&'static Controller, u32)>> =
 static ACTORS: Shared<BTreeMap<u32, State>> = Shared::new(BTreeMap::new());
 static SERIAL: AtomicU32 = AtomicU32::new(1);
 
+pub(crate) const CONTACTS: CombatHooks = CombatHooks {
+    shared_hit: true,
+    allow_secondary: None,
+    break_flinch: None,
+    allow_death: None,
+    painted: None,
+    before_ailments: None,
+    reaction: None,
+};
+
+pub(crate) fn has_graph(kind: MonsterKind) -> bool {
+    CONTROLLERS.with(|all| all.get(&kind).is_some_and(|(c, _)| c.stock_slots.is_none()))
+}
+
 impl Controller {
-    pub(crate) fn install(mut self, species: SpeciesDefinition, owner: u32) -> Result<(), String> {
+    pub(crate) fn install(mut self, species: SpeciesDefinition, owner: u32, shared_hit: bool) -> Result<(), String> {
         static TICKS: BehaviorHooks = BehaviorHooks {
             on_action_tick: Some(update_controller),
             ..BehaviorHooks::EMPTY
         };
-        const CONTACTS: CombatHooks = CombatHooks {
-            shared_hit: true,
-            allow_secondary: None,
-            break_flinch: None,
-            allow_death: None,
-            painted: None,
-            before_ailments: None,
-            reaction: None,
-        };
-        static REPORTS: CombatHooks = CombatHooks {
+        const REPORTS: CombatHooks = CombatHooks {
             reaction: Some(actions::reaction),
             ..CONTACTS
         };
@@ -468,7 +473,12 @@ impl Controller {
         }
         let mut entity = MonsterEntity::new(Box::leak(Box::new(species)));
         entity.hooks = Some(&TICKS);
-        entity.combat = Some(if self.combat { &REPORTS } else { &CONTACTS });
+        entity.combat = match (shared_hit, self.combat) {
+            (true, true) => Some(&REPORTS),
+            (true, false) => Some(&CONTACTS),
+            (false, true) => Some(&CombatHooks { shared_hit: false, ..REPORTS }),
+            (false, false) => None,
+        };
         if self.sync != 0 {
             entity.replication = Some(monster::Replication::Checked(&replica::CODEC));
         }

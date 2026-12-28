@@ -173,6 +173,7 @@ struct RegistryState {
     effects: Vec<EffectEntry>,
     middlewares: Vec<MiddlewareEntry>,
     rm_ai: alloc::collections::BTreeSet<MonsterKind>,
+    rm_sets: BTreeMap<MonsterKind, Vec<ai::Set>>,
     seen_actors: Vec<(u32, u8)>,
     rng_state: u32,
 }
@@ -191,6 +192,7 @@ impl RegistryState {
             effects: Vec::new(),
             middlewares: Vec::new(),
             rm_ai: alloc::collections::BTreeSet::new(),
+            rm_sets: BTreeMap::new(),
             seen_actors: Vec::new(),
             rng_state: 0x1357_9bdf,
         }
@@ -207,6 +209,7 @@ impl RegistryState {
         self.hooks.is_empty()
             && self.profiles.is_empty()
             && self.programs.is_empty()
+            && self.rm_sets.is_empty()
             && self.emc_overlays.is_empty()
             && self.middlewares.is_empty()
     }
@@ -222,6 +225,7 @@ impl RegistryState {
 
     fn match_profile(&self, ctx: &MonsterContext<'_>) -> Option<&ProfileRecord> {
         let kind = ctx.kind();
+        if let Some(p) = ai::active(self, ctx).and_then(|s| s.profile.as_ref()) { return Some(p); }
         let sub_kind = ctx.sub_kind();
         self.profiles
             .iter()
@@ -230,6 +234,7 @@ impl RegistryState {
 
     fn match_program(&self, ctx: &MonsterContext<'_>) -> Option<&ProgramRecord> {
         let kind = ctx.kind();
+        if let Some(p) = ai::active(self, ctx).and_then(|s| s.program.as_ref()) { return Some(p); }
         self.programs.iter().find(|r| r.program.kind == kind)
     }
 
@@ -589,6 +594,11 @@ unsafe fn action_dispatch(actor: u32, group: u32, slot: i32, mode: i32, extra: i
         }
     }
 
+    let ordinary = mode == 0 && rm::ordinary(group, slot);
+    if ordinary && decision == ActionDecision::Native
+        && let Some(result) = rm::decision(&ctx, Hook::AiBefore, [group, slot as u32, 0, 0]) {
+        decision = result;
+    }
     if decision == ActionDecision::Native {
         let normal = !state.rm_ai.contains(&ctx.kind()) ||
             (group == 3 && (0..128).contains(&slot) && mode == 0 && rm::can_choose(&ctx));
@@ -655,7 +665,7 @@ unsafe fn action_dispatch(actor: u32, group: u32, slot: i32, mode: i32, extra: i
         }
     }
 
-    if decision == ActionDecision::Native && group == 3 && (0..128).contains(&slot) && mode == 0
+    if ordinary && decision == ActionDecision::Native
         && let Some(choice) = rm::decision(&ctx, Hook::Request, [group, slot as u32, mode as u32, 0])
     {
         decision = choice;
@@ -666,6 +676,19 @@ unsafe fn action_dispatch(actor: u32, group: u32, slot: i32, mode: i32, extra: i
         }
     }
 
+    if ordinary && rm::listens(ctx.kind(), Hook::AiAfter) {
+        let current = match decision {
+            ActionDecision::Native => Some((0, 0)),
+            ActionDecision::Block => Some((1, 0)),
+            ActionDecision::Replace { action, mode: TransitionMode::Normal }
+                if rm::ordinary(action.group.into(), action.slot.into()) => Some((2, rm::action_word(action))),
+            _ => None,
+        };
+        if let Some((op, next)) = current
+            && let Some(result) = rm::decision(&ctx, Hook::AiAfter, [group, slot as u32, op, next]) {
+            decision = result;
+        }
+    }
     match decision {
         ActionDecision::Native => original!(actor, group, slot, mode, extra),
         ActionDecision::Replace { action, mode } => original!(
@@ -709,7 +732,9 @@ unsafe fn enemy_update(actor: u32) {
     }
 
     let hooks = state.match_hooks(&ctx);
-    rm::update(&ctx, is_new_actor, area_changed_from);
+    let sets = state.rm_sets.get(&ctx.kind()).map(Vec::len);
+    rm::update(&mut ctx, is_new_actor, area_changed_from);
+    if let Some(n) = sets { ai::select(&ctx, n as u32); }
     if let Some(hooks) = hooks {
         if let Some(from) = area_changed_from {
             if let Some(on_event) = hooks.on_event {
@@ -1047,6 +1072,7 @@ gu_hook! { 0xc9d98,
 unsafe fn enemy_dtor(actor: u32) -> i32 {
     if on_game_thread() {
         unsafe { rm::destroy(actor) };
+        ai::retire(actor);
         let observers = DESTROY_OBSERVERS.with(|list| list.clone());
         for cb in observers {
             cb(actor);
@@ -1107,7 +1133,7 @@ unsafe fn hunter_hit(manager: u32, hit_raw: u32, hunter: u32, point: u32, from: 
             original!(manager, hit_raw, hunter, point, from, to)
         })
     };
-    if let Some(ctx) = owner {
+    if hunter != 0 && let Some(ctx) = owner {
         let kind = ctx.kind();
         let callback = HUNTER_HIT_HANDLERS.with(|handlers| {
             handlers
@@ -1115,10 +1141,10 @@ unsafe fn hunter_hit(manager: u32, hit_raw: u32, hunter: u32, point: u32, from: 
                 .find(|&&(k, _)| k == kind)
                 .map(|&(_, cb)| cb)
         });
-        if let Some(cb) = callback {
-            let mut hit = unsafe { HunterHit::new(hunter, hit_raw) };
-            cb(&ctx, &mut hit);
-        }
+        let mut hit = unsafe { HunterHit::new(hunter, hit_raw) };
+        if let Some(cb) = callback { cb(&ctx, &mut hit); }
+        // Existing contact bookkeeping and IMPACT run first, then the per-hunter decision.
+        if on_game_thread() { rm::contact(&ctx, &mut hit); }
     }
     result
 }}
@@ -1135,10 +1161,14 @@ unsafe extern "C" fn register_hunter_hit(kind: MonsterKind, callback: HunterHitF
             handlers.push((kind, callback));
         }
     });
+    install_hunter_hit();
+    true
+}
+
+fn install_hunter_hit() {
     if !HUNTER_HIT_INSTALLED.swap(true, Ordering::AcqRel) {
         install!(gu_bindings::memory::text(), hunter_hit);
     }
-    true
 }
 
 static SERVICE: Service = Service {
@@ -1181,9 +1211,12 @@ unsafe fn credit_damage(actor: u32, kind: u32, slot: u32, amount: i32, mode: i32
         && on_game_thread()
         && let Some(ctx) = unsafe { MonsterContext::from_raw(actor) }
         && ctx.locally_owned()
-        && let Some(callback) = DAMAGE_CREDITS.with(|handlers| handlers.get(&ctx.kind()).copied())
     {
-        callback(&ctx, if kind == 0 && slot < 4 { slot as u8 } else { u8::MAX });
+        let source = if kind == 0 && slot < 4 { slot as u8 } else { u8::MAX };
+        rm::fire(&ctx, Hook::Credit, [source.into(), amount as u32, kind, mode as u32]);
+        if let Some(callback) = DAMAGE_CREDITS.with(|handlers| handlers.get(&ctx.kind()).copied()) {
+            callback(&ctx, source);
+        }
     }
     result
 }}
@@ -1201,10 +1234,14 @@ unsafe extern "C" fn register_damage_credit(kind: MonsterKind, callback: DamageC
             true
         }
     });
-    if registered && !DAMAGE_CREDIT_INSTALLED.swap(true, Ordering::AcqRel) {
+    if registered { install_credit(); }
+    registered
+}
+
+fn install_credit() {
+    if !DAMAGE_CREDIT_INSTALLED.swap(true, Ordering::AcqRel) {
         install!(gu_bindings::memory::text(), credit_damage);
     }
-    registered
 }
 
 // GU queues each contact independently here, before actor update combines part damage.
@@ -1257,9 +1294,14 @@ unsafe fn refresh_attack_rate(actor: u32) -> u32 {
     let result = original!(actor);
     if on_game_thread()
         && let Some(ctx) = unsafe { MonsterContext::from_raw(actor) }
-        && let Some(callback) = ATTACK_BONUSES.with(|handlers| handlers.get(&ctx.kind()).copied())
     {
-        let bonus = callback(&ctx);
+        let mut bonus = ATTACK_BONUSES.with(|handlers| handlers.get(&ctx.kind()).copied())
+            .map_or(0., |callback| callback(&ctx));
+        if ctx.locally_owned() && rm::listens(ctx.kind(), Hook::AttackBonus)
+            && let Some([delta, ..]) = rm::fire(&ctx, Hook::AttackBonus,
+                [(ctx.attack_rate() * 1000.) as u32, ctx.is_enraged() as u32, ctx.is_fatigued() as u32, 0]) {
+            bonus += (delta as i32) as f32 / 1000.;
+        }
         if bonus.is_finite() && bonus != 0. {
             unsafe {
                 let status = (actor.wrapping_add(5160) as *const u32).read();
@@ -1282,10 +1324,14 @@ unsafe extern "C" fn register_attack_bonus(kind: MonsterKind, callback: AttackRa
             true
         }
     });
-    if registered && !ATTACK_BONUS_INSTALLED.swap(true, Ordering::AcqRel) {
+    if registered { install_bonus(); }
+    registered
+}
+
+fn install_bonus() {
+    if !ATTACK_BONUS_INSTALLED.swap(true, Ordering::AcqRel) {
         install!(gu_bindings::memory::text(), refresh_attack_rate);
     }
-    registered
 }
 
 static DAMAGE_SERVICE: hit::DamageService = hit::DamageService {

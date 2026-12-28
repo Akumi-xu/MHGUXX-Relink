@@ -10,6 +10,8 @@ pub(crate) struct Override {
     #[serde(default)]
     pub(crate) hooks: crate::monster::rm::Hooks,
     #[serde(default)]
+    pub(crate) hook_options: crate::monster::rm::Options,
+    #[serde(default)]
     takeover: bool,
     #[serde(default)]
     zones: Vec<[u8; 10]>,
@@ -25,11 +27,13 @@ impl Override {
         let small = kind.is_small() && self.id < 0x2000 && kind.base_id() != 0;
         (small
             || template
+            || (owner == 0 && crate::species::registered(kind))
             || (kind.is_valid_large()
                 && SpeciesManager::current().is_some_and(|s| s.is_native(kind))))
-            && self.hooks.valid(hook_owner, kind, false, false, false, false)
+            && self.hooks.valid(hook_owner, kind, &self.hook_options, false, false, false, false)
             && !self.hooks.has(crate::monster::rm::Hook::Query)
-            && !crate::monster::rm::registered(kind)
+            && !self.hooks.has(crate::monster::rm::Hook::AiSet)
+            && (!self.hook_options.all_variants || (owner == 0 && !template))
             && (owner != 0 || (!self.hooks.is_empty() && self.zones.is_empty()
                 && self.watch_joints.is_empty() && self.attack_rows == 0 && !self.takeover))
             && self.zones.len() <= 256
@@ -38,13 +42,13 @@ impl Override {
             && self.slots.iter().all(|&i| i < 128)
             && self.watch_joints.len() <= 16
             && !self.watch_joints.contains(&255)
-            && crate::monster::override_available(kind)
+            && (owner == 0 || crate::monster::override_available(kind))
     }
 
     pub(crate) fn install(self, owner: u32, hook_owner: u32) -> Result<(), String> {
         // A hook-only subscription does not take over the V2 controller or Rust hooks.
         if owner == 0 {
-            return self.hooks.install(hook_owner, MonsterKind(self.id), &self.slots);
+            return self.hooks.install(hook_owner, MonsterKind(self.id), &self.slots, self.hook_options);
         }
         static TAKEOVER: BehaviorHooks = BehaviorHooks {
             on_action_tick: Some(update_controller),
@@ -64,7 +68,7 @@ impl Override {
         if !crate::monster::observe_override(kind, retire, confirmed_hit) {
             return Err("monster observers unavailable".into());
         }
-        self.hooks.install(hook_owner, kind, &self.slots)?;
+        self.hooks.install(hook_owner, kind, &self.slots, self.hook_options)?;
         actions::install();
         crate::monster::damage::enable();
         let c = Controller {

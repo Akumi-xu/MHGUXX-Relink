@@ -63,6 +63,9 @@ struct Map {
 struct Variant {
     #[serde(default)]
     hooks: crate::monster::rm::Hooks,
+    #[serde(default)]
+    hook_options: crate::monster::rm::Options,
+    shared_hit: Option<bool>,
     ai: Option<crate::monster::ai::Ai>,
     #[serde(default)]
     hook_slots: Vec<u8>,
@@ -632,10 +635,12 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
         return Err("monster resource table full".into());
     }
     let mut overrides = BTreeSet::new();
+    let mut subscriptions = BTreeSet::new();
     for entry in &b.monster_overrides {
         let template = b.monsters.iter().find(|m| m.id == entry.id);
         if !overrides.insert(entry.id)
-            || template.is_some_and(|m| !m.hooks.is_empty() && !entry.hooks.is_empty())
+            || !entry.hooks.is_empty() && entry.hook_options.kinds(MonsterKind(entry.id))
+                .any(|kind| !subscriptions.insert(kind.0))
             || !entry.valid(template.is_some_and(|m| m.template.is_some() && !m.behavior), owner, hook_owner)
         {
             return Err(format!(
@@ -655,8 +660,13 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     }
     for m in &mut b.monsters {
         let api = SpeciesManager::current().ok_or("no species manager")?;
-        if !m.hooks.valid(hook_owner, MonsterKind(m.id), m.template.is_none(),
+        if !m.hooks.valid(hook_owner, MonsterKind(m.id), &m.hook_options, m.template.is_none(),
             m.controller.as_ref().is_some_and(|c| c.sync != 0), m.ailments.is_some(), m.bgm.is_some())
+            || m.shared_hit.is_some() && m.template.is_some()
+            || m.hook_options.all_variants
+            || !m.hooks.is_empty() && subscriptions.contains(&m.id)
+            || m.hooks.has(crate::monster::rm::Hook::AiSet) && m.ai.is_none()
+            || m.hooks.has(crate::monster::rm::Hook::Emc) && m.controller.is_some()
             || m.hook_slots.len() > 128
             || m.hook_slots.iter().enumerate().any(|(i, slot)| *slot >= 128 || m.hook_slots[..i].contains(slot))
             || !m.hook_slots.is_empty() && m.hooks.is_empty() && m.ai.is_none()
@@ -816,14 +826,17 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
         variant.hunter_rank_points = m.hunter_rank_points;
         variant.alerts_hunters = m.alerts_hunters;
         if let Some(controller) = m.controller {
-            controller.install(variant, owner)?;
+            controller.install(variant, owner, m.shared_hit.unwrap_or(true))?;
         } else {
             SpeciesManager::current()
                 .ok_or("no species manager")?
                 .register(&variant)
                 .map_err(|e| format!("variant {}: {e:?}", m.id))?;
+            if m.shared_hit == Some(true) && !crate::species::response::register_combat(id, &crate::species::controller::CONTACTS) {
+                return Err(format!("species {}: shared hit slots unavailable", m.id));
+            }
         }
-        m.hooks.install(hook_owner, id, &m.hook_slots)?;
+        m.hooks.install(hook_owner, id, &m.hook_slots, m.hook_options)?;
         if let Some(ai) = m.ai { ai.install(id)?; }
         if let Some(note) = m.note {
             SpeciesManager::current()

@@ -5380,7 +5380,7 @@ RM_NATIVE_EXPORT int rm_native_register_controller_v1(const RmHostApi *api, cons
 
 int rm_monster_hook(uint32_t owner, RmMonsterHookV1 *event) {
     if (!owner || owner > (uint32_t)H->nmods || !H->initialized || H->shutting_down || !event ||
-        event->size != sizeof *event || !event->event || event->event > RM_HOOK_AUTHORITY) return 0;
+        event->size != sizeof *event || !event->event || event->event > RM_HOOK_AILMENT_METER) return 0;
     RmMod *m = H->mods[owner - 1];
     if (mod_skip(m) || !m->controller_ready || !m->controller.monster || m->controller_busy) return 0;
     RmMonsterHookV1 copy = *event;

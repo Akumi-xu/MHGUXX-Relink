@@ -225,7 +225,7 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 | WASM | 从 `rm` 导入 [`rm_register_content`](wasm/rmod_wasm.h)，传入 JSON 地址和字节数。 |
 
 - 武器、风格、道具、防具、狩技、怪物、奖励、任务、地图、图标、装备交易、护石及效果预设见[注册协议](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)。同一示例的三种实现使用相同 ID，只启用其中一个。
-- 通用控制器：Lua `rm.register_controller_v1(update,hud,monster_hook)`，WASM `rm_register_controller_v1(flags,exchange)`，Native 查找 `rm_native_register_controller_v1`。只需一种回调即可，不要求提交 GU 内容。[同源 C 测试](../../tests/controller_mod.c)分别编译为 Native 和 WASM；[Lua 示例和事件表](../../docs/RUNTIME-MODS-MONSTERS.md#rm-事件与决策)展示如何声明订阅和返回决策。
+- 通用控制器：Lua `rm.register_controller_v1(update,hud,monster_hook)`，WASM `rm_register_controller_v1(flags,exchange)`，Native 查找 `rm_native_register_controller_v1`。只需一种回调即可，不要求提交 GU 内容。[同源 C 测试](../../tests/controller_mod.c)分别编译为 Native 和 WASM；[Lua 示例和事件表](../../docs/RUNTIME-MODS-MONSTERS.md#rm-事件与决策)展示如何声明订阅和返回决策。事件 25..41 增加猎人受击、异常与视线、AI 切换、部位和碰撞控制、附加快照与收包校验；旧事件和 64 字节结构不变。使用新事件需要支持它们的宿主。
 - `kind="custom"` 为模组自定义内容留出 1..65535 的共享目录号，可用三端已有的占号、元数据与实例 API。它不是 GU 物种号，也不修改存档。
 - `resources` 每批最多预加载 512 个资源，`monsters[].behavior` 和 `bgm` 指定怪物行为与战斗音乐。资源须由作者提供。`monsters[].ailments` 可直接配置异常规则。
 - Lua、WASM 与原生 V2 回调均可选用 [`controller.observations`](../../docs/RUNTIME-MODS-MONSTERS.md#可选的-v2-时间轴关节与听者) 读取时间轴、额外关节、本地听者和镜头，并按需计算触发时机和声音方位。原有回调和交换区大小保持不变。
