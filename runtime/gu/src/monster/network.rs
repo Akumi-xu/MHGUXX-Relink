@@ -1,5 +1,6 @@
 //! Extra data for explicitly registered GU CommonLarge monsters.
 use crate::gu::{gu, read, set};
+use super::rm::codec as rm;
 use alloc::collections::BTreeMap;
 use gu_bindings::{
     monster::{
@@ -16,6 +17,7 @@ use gu_bindings::{
 enum Registered {
     Native(&'static Codec),
     Checked(&'static CheckedCodec),
+    Rm { snapshots: bool },
 }
 
 impl Registered {
@@ -23,6 +25,7 @@ impl Registered {
         match self {
             Self::Native(c) => c.snapshot,
             Self::Checked(c) => c.snapshot,
+            Self::Rm { snapshots } => snapshots.then_some(rm::receive),
         }
     }
 }
@@ -50,6 +53,10 @@ extern "C" fn register_checked(kind: MonsterKind, codec: &'static CheckedCodec) 
     register_codec(kind, Registered::Checked(codec))
 }
 
+pub(super) fn register_rm(kind: MonsterKind, snapshots: bool) -> bool {
+    register_codec(kind, Registered::Rm { snapshots })
+}
+
 fn register_codec(kind: MonsterKind, codec: Registered) -> bool {
     on_game_thread()
         && crate::species::common_large(kind)
@@ -57,6 +64,7 @@ fn register_codec(kind: MonsterKind, codec: Registered) -> bool {
             |codecs| match (*codecs.entry(kind).or_insert(codec), codec) {
                 (Registered::Native(a), Registered::Native(b)) => core::ptr::eq(a, b),
                 (Registered::Checked(a), Registered::Checked(b)) => core::ptr::eq(a, b),
+                (Registered::Rm { snapshots: a }, Registered::Rm { snapshots: b }) => a == b,
                 _ => false,
             },
         )
@@ -102,11 +110,16 @@ pub(crate) unsafe fn pack_action(packet: u32, data: u32) {
     };
     let Some(codec) = codec(&ctx) else { return };
     let mut words = Words::default();
-    let pack = match codec {
-        Registered::Native(c) => c.pack,
-        Registered::Checked(c) => c.pack,
-    };
-    pack(&ctx, unsafe { action(data) }, &mut words);
+    let action = unsafe { action(data) };
+    match codec {
+        Registered::Native(c) => (c.pack)(&ctx, action, &mut words),
+        Registered::Checked(c) => (c.pack)(&ctx, action, &mut words),
+        Registered::Rm { .. } => {
+            // A delegated or failed callback leaves the native action untagged.
+            let Some(payload) = rm::pack(&ctx, action) else { return };
+            words = payload;
+        }
+    }
     unsafe {
         set(packet, 152, ACTION_TAG);
         set(packet, 154, words);
@@ -124,6 +137,7 @@ pub(crate) unsafe fn unpack_action(actor: u32, data: u32) -> bool {
         match codec {
             Registered::Native(c) => (c.unpack)(&ctx, action, &words),
             Registered::Checked(c) => return (c.unpack)(&ctx, action, &words),
+            Registered::Rm { .. } => return rm::decode(&ctx, Some(action), &words),
         }
     }
     true

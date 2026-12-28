@@ -1945,6 +1945,40 @@ static int lua_hook_frame(lua_State *L) {
     lua_pushboolean(L, 1);
     return 1;
 }
+static int l_monster_op_v1(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    RmMonsterOpV1 op = {.size = sizeof op, .version = 1};
+    lua_getfield(L, 1, "op"); op.op = value_u32(L, -1); lua_pop(L, 1);
+    lua_getfield(L, 1, "slot");
+    if (!lua_isnil(L, -1)) op.slot = value_u32(L, -1);
+    lua_pop(L, 1);
+    for (int f = 0; f < 2; f++) {
+        lua_getfield(L, 1, f ? "values" : "args");
+        if (!lua_isnil(L, -1)) {
+            luaL_checktype(L, -1, LUA_TTABLE);
+            size_t n = lua_rawlen(L, -1);
+            if (n > (f ? 16u : 4u)) return api_err(L, "monster op: too many values");
+            for (size_t i = 0; i < n; ++i) {
+                lua_rawgeti(L, -1, (int)i + 1);
+                if (f) op.values[i] = (float)value_number(L, -1);
+                else op.args[i] = value_u32(L, -1);
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+    }
+    lua_getfield(L, 1, "json");
+    size_t len = 0;
+    const char *json = lua_isnil(L, -1) ? NULL : luaL_checklstring(L, -1, &len);
+    if (len > RM_MONSTER_OP_JSON_MAX || rm_script_monster_op(lua_mod(L), &op, json, (uint32_t)len)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    const RmMonsterOpV1 *v = &op;
+    lua_createtable(L, 0, 2);
+    VECTOR(result); VECTOR(data);
+    return 1;
+}
 #undef VECTOR
 #undef MATRIX
 #undef PUSH_VECTOR
@@ -2637,6 +2671,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"shared_set", l_shared_set},
         {"register_monsters_v2", l_register_monsters_v2},
         {"monster_observation_v1", l_monster_observation_v1},
+        {"monster_op_v1", l_monster_op_v1},
         {"monster_action_v1", l_monster_action_v1},
         {"monster_world_v1", l_monster_world_v1},
         {"monster_combat_v1", l_monster_combat_v1},
@@ -2809,6 +2844,20 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(HOOK_PART_STATE); CONSTANT(HOOK_COLLISION); CONSTANT(HOOK_CHECK_ACTION);
     CONSTANT(HOOK_SNAPSHOT); CONSTANT(HOOK_CHECK_SNAPSHOT); CONSTANT(HOOK_AI_SET);
     CONSTANT(HOOK_PAINT_APPLY); CONSTANT(HOOK_AILMENT_METER);
+    CONSTANT(HOOK_CREATE); CONSTANT(HOOK_THINK); CONSTANT(HOOK_DRIVE);
+    CONSTANT(HOOK_CODEC_PACK); CONSTANT(HOOK_CODEC_CHECK); CONSTANT(HOOK_CODEC_UNPACK);
+    CONSTANT(HOOK_CODEC_PUBLISH); CONSTANT(HOOK_CODEC_VALIDATE); CONSTANT(HOOK_CODEC_RECEIVE);
+    CONSTANT(MOP_ACTION); CONSTANT(MOP_TARGET); CONSTANT(MOP_SIGHT);
+    CONSTANT(MOP_RECOGNITION); CONSTANT(MOP_PITFALL); CONSTANT(MOP_HIT);
+    CONSTANT(MOP_EMC); CONSTANT(MOP_SPECIES); CONSTANT(MOP_RECORD);
+    CONSTANT(MOP_RAGE); CONSTANT(MOP_RESTART_AILMENT); CONSTANT(MOP_SET_RAGE);
+    CONSTANT(MOP_EXTEND_RAGE); CONSTANT(MOP_RESTORE_DETECTION); CONSTANT(MOP_OPEN_CHANNEL);
+    CONSTANT(MOP_EXTEND_CHANNEL); CONSTANT(MOP_CLOSE_CHANNEL); CONSTANT(MOP_CHANNEL_HIT);
+    CONSTANT(MOP_FOLLOW_JOINT); CONSTANT(MOP_RELEASE_PARENT); CONSTANT(MOP_COLLISION_ADD);
+    CONSTANT(MOP_COLLISION_ENABLE); CONSTANT(MOP_COLLISION_MATRIX); CONSTANT(MOP_COLLISION_REMOVE);
+    CONSTANT(MOP_MOTION_POSE); CONSTANT(MOP_MOTION_SEQUENCE); CONSTANT(MOP_RESTART_SEQUENCE);
+    CONSTANT(MOP_FINISH_SLAIN); CONSTANT(MOP_CARVE_VOLUME); CONSTANT(MOP_PROFILE);
+    CONSTANT(MOP_PROGRAM); CONSTANT(MOP_OVERLAY);
     CONSTANT(MONSTER_ENTRY); CONSTANT(MONSTER_END); CONSTANT(MONSTER_TARGET);
     CONSTANT(MONSTER_DAMAGE); CONSTANT(MONSTER_ENRAGED); CONSTANT(MONSTER_REACTION);
     CONSTANT(MONSTER_SLAIN); CONSTANT(MONSTER_RETIRED); CONSTANT(MONSTER_AREA_CHANGED);

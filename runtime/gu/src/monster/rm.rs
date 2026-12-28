@@ -1,7 +1,9 @@
 //! Ordered RM subscriptions. Never hold a registry lock across a host call.
 use super::*;
 use gu_bindings::scene::Scene;
+pub(super) mod codec;
 mod controls;
+pub(super) mod ops;
 pub(crate) use controls::{before_ailments, before_look, contact, resolve_reaction};
 use gu_bindings::entity::MonsterSpawn;
 
@@ -49,6 +51,15 @@ pub(crate) enum Hook {
     AiSet,
     PaintApply,
     AilmentMeter,
+    Create,
+    Think,
+    Drive,
+    CodecPack,
+    CodecCheck,
+    CodecUnpack,
+    CodecPublish,
+    CodecValidate,
+    CodecReceive,
 }
 use Hook::*;
 
@@ -66,7 +77,14 @@ pub(crate) struct Event {
     args: [u32; 4],
     result: [u32; 4],
 }
-const _: () = assert!(size_of::<Event>() == 64);
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Call {
+    event: Event,
+    actor: u32,
+    hit: [u32; 7],
+}
+const _: () = assert!(size_of::<Event>() == 64 && size_of::<Call>() == 96);
 
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -79,6 +97,12 @@ pub(crate) struct Options {
     emc_states: Vec<u8>,
     look: Vec<Look>,
     collision_mask: u16,
+    attack_rows: u16,
+    surfaces: Vec<alloc::ffi::CString>,
+    pub(crate) manage: bool,
+    sequences: Vec<Vec<ops::Segment>>,
+    #[serde(skip)]
+    resources: Vec<gu_bindings::monster::world::CollisionResource>,
 }
 
 #[derive(serde::Deserialize)]
@@ -131,20 +155,40 @@ pub(crate) fn enabled() -> bool {
 }
 
 fn subscriptions(kind: MonsterKind, event: Hook) -> impl Iterator<Item = &'static Subscription> {
-    let mut index = 0;
+    let mut index = [0, 0];
     core::iter::from_fn(move || {
         SUBS.with(|map| {
-            let list = map.get(&kind)?;
-            while let Some(&sub) = list.get(index) {
-                index += 1;
+            // Merge global middleware with exact subscriptions, keeping stable priority order.
+            let local = map.get(&kind).map(Vec::as_slice).unwrap_or_default();
+            let global = if matches!(event, AiBefore | AiAfter) && kind.0 != 0 {
+                map.get(&MonsterKind(0))
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+            } else {
+                &[]
+            };
+            loop {
+                let (i, sub) = match (local.get(index[0]), global.get(index[1])) {
+                    (Some(a), Some(b)) if b.options.priority > a.options.priority => (1, *b),
+                    (Some(a), _) => (0, *a),
+                    (None, Some(b)) => (1, *b),
+                    _ => return None,
+                };
+                index[i] += 1;
                 if sub.mask & (1u64 << event as u8) != 0 {
                     return Some(sub);
                 }
             }
-            None
         })
     })
     .filter(|s| s.options.matches())
+}
+
+fn listens_unfiltered(kind: MonsterKind, event: Hook) -> bool {
+    SUBS.with(|all| {
+        all.get(&kind)
+            .is_some_and(|subs| subs.iter().any(|s| s.mask & (1 << event as u8) != 0))
+    })
 }
 
 pub(crate) fn listens(kind: MonsterKind, event: Hook) -> bool {
@@ -161,6 +205,13 @@ impl Hooks {
     pub(crate) fn has(&self, event: Hook) -> bool {
         self.0.contains(&(event as u8))
     }
+    pub(crate) fn conflicts_with_graph(&self, o: &Options) -> bool {
+        self.has(Emc)
+            || self.has(Think)
+            || o.manage
+            || o.attack_rows != 0
+            || !o.sequences.is_empty()
+    }
     pub(crate) fn valid(
         &self,
         owner: u32,
@@ -171,7 +222,25 @@ impl Hooks {
         ailments: bool,
         bgm: bool,
     ) -> bool {
-        if self.0.len() > AilmentMeter as usize
+        if self.0.len() > CodecReceive as usize
+            || (kind.0 == 0
+                && (self.0.is_empty()
+                    || self.0.iter().any(|id| !matches!(id, 32 | 33))
+                    || !o.actions.is_empty()))
+            || !ops::valid_sequences(&o.sequences)
+            || (o.manage || o.attack_rows != 0 || !o.surfaces.is_empty() || !o.sequences.is_empty())
+                && !self.has(Drive)
+            || self.has(Drive)
+                && (o.all_variants || kind.is_small() || listens_unfiltered(kind, Drive))
+            || o.manage && (self.has(AiSet) || o.rank.is_some() || o.map.is_some())
+            || o.surfaces.len() > 16
+            || o.surfaces.iter().any(|s| !crate::registry::valid_path(s))
+            || self.has(CodecPack) != self.has(CodecCheck)
+            || self.has(CodecCheck) != self.has(CodecUnpack)
+            || self.has(CodecPublish) != self.has(CodecValidate)
+            || self.has(CodecValidate) != self.has(CodecReceive)
+            || self.has(CodecPublish) && !self.has(CodecPack)
+            || self.has(CodecPack) && (!common || sync || o.rank.is_some() || o.map.is_some())
             || o.rank.is_some_and(|v| v > 3)
             || o.map.is_some_and(|v| v >= 100)
             || o.all_variants && (!kind.is_valid_large() || kind.sub_id() != 0)
@@ -181,7 +250,10 @@ impl Hooks {
                     || self.has(Complete)
                     || self.has(Effect)
                     || self.has(AiBefore)
-                    || self.has(AiAfter))
+                    || self.has(AiAfter)
+                    || self.has(Think)
+                    || self.has(Emc)
+                    || self.has(Drive))
             || o.actions.iter().enumerate().any(|(i, a)| {
                 !matches!(a, [1, 0..=15] | [7, 0..=254]) || o.actions[..i].contains(a)
             })
@@ -216,7 +288,7 @@ impl Hooks {
         let mut mask = 0u64;
         owner != 0
             && self.0.iter().all(|&id| {
-                if !(1..=AilmentMeter as u8).contains(&id) || mask & (1u64 << id) != 0 {
+                if !(1..=CodecReceive as u8).contains(&id) || mask & (1u64 << id) != 0 {
                     return false;
                 }
                 mask |= 1u64 << id;
@@ -225,7 +297,7 @@ impl Hooks {
                     12..=17 | 28..=30 | 40..=41 => common,
                     18 => bgm,
                     19..=22 | 36..=38 => sync,
-                    31 | 34 | 35 => !kind.is_small(),
+                    31 | 34 | 35 | 43 => !kind.is_small(),
                     _ => true,
                 }
             })
@@ -235,10 +307,26 @@ impl Hooks {
         owner: u32,
         kind: MonsterKind,
         slots: &[u8],
-        options: Options,
+        mut options: Options,
     ) -> Result<(), String> {
         if self.0.is_empty() {
             return Ok(());
+        }
+        if self.has(Create) {
+            crate::species::spawn::install_init();
+        }
+        if self.has(CodecPack) && !super::network::register_rm(kind, self.has(CodecPublish)) {
+            return Err("conflicting monster codec".into());
+        }
+        if self.has(Drive) && !crate::gather::enable() {
+            return Err("body carve tracking unavailable".into());
+        }
+        for path in options.surfaces.drain(..) {
+            options
+                .resources
+                .push(gu_bindings::monster::world::CollisionResource::new(
+                    Box::leak(path.into_boxed_c_str()),
+                ));
         }
         if self.has(Damage) {
             super::install_damage_queue();
@@ -280,11 +368,32 @@ impl Hooks {
     }
 }
 
+impl Subscription {
+    fn accepts(&self, action: ActionId) -> bool {
+        (action.group == 3 && action.slot < 128 && self.slots & (1 << action.slot) != 0)
+            || self.options.actions.contains(&[action.group, action.slot])
+    }
+}
+
+pub(crate) fn preload() {
+    let resources: Vec<_> = SUBS.with(|m| {
+        m.values()
+            .flatten()
+            .flat_map(|s| s.options.resources.iter())
+            .collect()
+    });
+    for resource in resources {
+        unsafe { resource.preload() };
+    }
+}
+
 type Words = [u32; 4];
 // Every subscriber sees the original event. Only the first valid decision wins.
 fn dispatch<T>(
     kind: MonsterKind,
     event: Hook,
+    actor: u32,
+    hit: [u32; 7],
     build: impl FnOnce() -> Event,
     check: impl Fn(&'static Subscription, Words) -> Option<T>,
 ) -> Option<T> {
@@ -308,9 +417,13 @@ fn dispatch<T>(
         {
             continue;
         }
-        let mut copy = msg;
+        let mut copy = Call {
+            event: msg,
+            actor,
+            hit,
+        };
         if crate::host::monster_hook(sub.owner, &mut copy) && answer.is_none() {
-            answer = check(sub, copy.result);
+            answer = check(sub, copy.event.result);
         }
     }
     answer
@@ -320,6 +433,8 @@ pub(crate) fn bgm(kind: MonsterKind, set_id: u16, track: u32) -> Option<u32> {
     dispatch(
         kind,
         Bgm,
+        0,
+        [0; 7],
         || Event {
             set_id: set_id.into(),
             args: [track, 0, 0, 0],
@@ -335,16 +450,29 @@ fn ask<T>(
     args: Words,
     check: impl Fn(&'static Subscription, Words) -> Option<T>,
 ) -> Option<T> {
+    ask_detail(ctx, event, args, [0; 7], None, check)
+}
+
+fn ask_detail<T>(
+    ctx: &MonsterContext<'_>,
+    event: Hook,
+    args: Words,
+    hit: [u32; 7],
+    action: Option<ActionId>,
+    check: impl Fn(&'static Subscription, Words) -> Option<T>,
+) -> Option<T> {
     dispatch(
         ctx.kind(),
         event,
+        ctx.actor_address(),
+        hit,
         || {
             let spawn = ctx.spawn();
             Event {
                 set_id: spawn.set_id.into(),
                 revision: spawn.revision.into(),
                 area: ctx.character().area().into(),
-                action: action_word(ctx.current_action()),
+                action: action_word(action.unwrap_or_else(|| ctx.current_action())),
                 hp: ctx.health().0,
                 args,
                 ..Event::default()
@@ -371,10 +499,20 @@ pub(super) fn action_word(a: ActionId) -> u32 {
 }
 
 pub(crate) fn update(ctx: &mut MonsterContext<'_>, new: bool, from: Option<u8>) {
-    if !enabled() || !registered(ctx.kind()) {
+    if !enabled() {
+        return;
+    }
+    // An unregistered parent can still have registered children attached to it.
+    if from.is_some() {
+        ops::retire(ctx.actor_address());
+    }
+    if !registered(ctx.kind()) {
         return;
     }
     let local = ctx.locally_owned();
+    if from.is_none() && !ctx.in_active_area() {
+        ops::retire(ctx.actor_address());
+    }
     if new {
         fire(ctx, Spawn, [local as u32, 0, 0, 0]);
     }
@@ -402,7 +540,18 @@ pub(crate) fn update(ctx: &mut MonsterContext<'_>, new: bool, from: Option<u8>) 
         }
     }
     fire(ctx, Tick, [local as u32, 0, 0, 0]);
+    if ctx.in_active_area() {
+        fire(
+            ctx,
+            Drive,
+            [local as u32, ctx.entering_action() as u32, 0, 0],
+        );
+    }
+    if local && listens(ctx.kind(), CodecPack) {
+        codec::retire(ctx.actor_address());
+    }
     if local && ctx.health().0 != 0 && ctx.in_active_area() {
+        codec::publish(ctx);
         controls::update(ctx);
     }
 }
@@ -411,6 +560,8 @@ pub(crate) unsafe fn destroy(actor: u32) {
     if !enabled() {
         return;
     }
+    ops::retire(actor);
+    codec::retire(actor);
     OWNERS.with(|m| m.remove(&actor));
     if let Some(ctx) = unsafe { MonsterContext::from_raw(actor) } {
         fire(&ctx, Destroy, [0; 4]);
@@ -439,7 +590,7 @@ pub(crate) fn decision(
         return None;
     }
     ask(ctx, event, args, |sub, [op, slot, group, _]| match op {
-        1 if !matches!(event, Complete) => Some(ActionDecision::Block),
+        1 if !matches!(event, Complete | Think) => Some(ActionDecision::Block),
         2 if slot < 128 && sub.slots & (1 << slot) != 0 => Some(ActionDecision::Replace {
             action: ActionId::new(3, slot as u8),
             mode: TransitionMode::Normal,

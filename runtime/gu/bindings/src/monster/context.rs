@@ -510,6 +510,12 @@ impl<'a> MonsterContext<'a> {
         spawn: MonsterSpawn,
         joint: u16,
     ) -> Option<([f32; 3], Self)> {
+        self.resolve_parent(slot, spawn, joint, true)
+    }
+
+    /// Local pose playback may bind a replica; HP relays still require a local owner.
+    #[doc(hidden)]
+    pub fn resolve_parent(&self, slot: u8, spawn: MonsterSpawn, joint: u16, require_owner: bool) -> Option<([f32; 3], Self)> {
         use crate::entity::roster;
         let table = unsafe { crate::memory::singleton(roster::ROSTER) }?;
         if table.get::<u8>(Field::at(9492)) & 1 == 0 {
@@ -520,7 +526,7 @@ impl<'a> MonsterContext<'a> {
             return None;
         }
         let parent = unsafe { Self::from_raw(actor.addr()) }?;
-        if !parent.locally_owned()
+        if require_owner && !parent.locally_owned()
             || parent.spawn() != spawn
             || !roster::living(parent.status)
             || parent.character().area() != self.character().area()
@@ -1065,11 +1071,18 @@ impl<'a> MonsterContext<'a> {
     /// Move the previous sample with it so this change of origin creates no velocity.
     /// Ordinary grounded motions use `set_motion_position` and `set_yaw`.
     pub fn set_motion_pose(&mut self, position: [f32; 3], heading: Angle) {
-        if self.status.get(SKIP_TERRAIN_PROBE) != 0 && position.iter().all(|n| n.is_finite()) {
-            self.status.set(Field::at(0), position);
-            self.status.set(Field::at(64), position);
-            self.set_yaw(heading);
+        self.try_motion_pose(position, heading);
+    }
+
+    #[doc(hidden)]
+    pub fn try_motion_pose(&mut self, position: [f32; 3], heading: Angle) -> bool {
+        if self.status.get(SKIP_TERRAIN_PROBE) == 0 || !position.iter().all(|n| n.is_finite()) {
+            return false;
         }
+        self.status.set(Field::at(0), position);
+        self.status.set(Field::at(64), position);
+        self.set_yaw(heading);
+        true
     }
 
     /// Apply the local heading used by GU 77124 and root motion. Run an
@@ -1139,11 +1152,16 @@ impl<'a> MonsterContext<'a> {
     /// tune row as A28BC/A2C04/A2F0C without applying the ailment twice.
     /// A synthetic restraint has no active ailment bit and keeps its own timer.
     pub fn restart_ailment_timer(&mut self) {
+        self.try_restart_ailment_timer();
+    }
+
+    #[doc(hidden)]
+    pub fn try_restart_ailment_timer(&mut self) -> bool {
         let offset = match self.status.get::<u8>(Field::at(24072)) & (1 | 4 | 16) {
             1 => 156,
             4 => 160,
             16 => 164,
-            _ => return,
+            _ => return false,
         };
         // 71078 returns the DT tune object +100. Duration is row +6.
         if let Some(tune) = unsafe { Object::at(self.actor.get(Field::at(30188))) }
@@ -1152,8 +1170,10 @@ impl<'a> MonsterContext<'a> {
             let frames = row.get::<i16>(Field::at(6));
             if frames > 0 {
                 self.set_ailment_frames(f32::from(frames));
+                return true;
             }
         }
+        false
     }
 
     /// Finish a custom action's timed control via the same cleanup as GU 76154.
@@ -1269,7 +1289,7 @@ impl<'a> MonsterContext<'a> {
 
     /// Open a fresh serial on the selected GU channel, with its own HDE/HTS row.
     pub fn open_attack_channel(&mut self, channel: AttackChannel, row: u16, flags: u32) {
-        self.open_attack_channel_with(channel, row, flags, 1, 0.0, None);
+        self.try_open_attack_channel(channel, row, flags, None);
     }
 
     /// Start a contact immediately and keep its hit serial until the caller
@@ -1299,7 +1319,20 @@ impl<'a> MonsterContext<'a> {
         flags: u32,
         elapsed: f32,
     ) {
-        self.open_attack_channel_with(channel, row, flags, 5, elapsed, None);
+        self.try_open_attack_channel(channel, row, flags, Some(elapsed));
+    }
+
+    // A rejected open can leave the old channel live. Return the new serial only on success.
+    #[doc(hidden)]
+    pub fn try_open_attack_channel(
+        &mut self,
+        channel: AttackChannel,
+        row: u16,
+        flags: u32,
+        scene_elapsed: Option<f32>,
+    ) -> Option<u16> {
+        let (clock, elapsed) = scene_elapsed.map_or((1, 0.), |t| (5, t));
+        self.open_attack_channel_with(channel, row, flags, clock, elapsed, None)
     }
 
     fn open_attack_channel_with(
@@ -1343,6 +1376,11 @@ impl<'a> MonsterContext<'a> {
             }
         }
         None
+    }
+
+    #[doc(hidden)]
+    pub fn attack_channel_serial(&self, channel: AttackChannel) -> Option<u16> {
+        Some(self.live_attack_channel(channel)?.get(Field::at(52)))
     }
 
     fn live_attack_channel(&self, channel: AttackChannel) -> Option<Object<'_>> {
@@ -1437,8 +1475,22 @@ impl<'a> MonsterContext<'a> {
         &mut self,
         first: u32,
         segments: &[MotionSegment<'_>],
-        mut blend: impl FnMut(&Self, u16) -> f32,
+        blend: impl FnMut(&Self, u16) -> f32,
         mut on_marker: impl FnMut(&mut Self, u16, u32, f32),
+    ) -> bool {
+        self.tick_motion_sequence_indexed(first, segments, blend, |ctx, _, clip, stamp, frame| {
+            on_marker(ctx, clip, stamp, frame)
+        })
+    }
+
+    // Use the cursor, not (clip, frame): a sequence can repeat a clip and its markers.
+    #[doc(hidden)]
+    pub fn tick_motion_sequence_indexed(
+        &mut self,
+        first: u32,
+        segments: &[MotionSegment<'_>],
+        mut blend: impl FnMut(&Self, u16) -> f32,
+        mut on_marker: impl FnMut(&mut Self, usize, u16, u32, f32),
     ) -> bool {
         const PHASE: Field<u8> = Field::at(417);
         let phase = self.status.get(PHASE);
@@ -1474,7 +1526,7 @@ impl<'a> MonsterContext<'a> {
                 }
                 cursor += 1;
                 self.status.set(PHASE, 1 + cursor as u8);
-                on_marker(self, segment.clip, stamp, frame);
+                on_marker(self, cursor - i - 1, segment.clip, stamp, frame);
                 if self.current_action() != action || self.status.get(PHASE) != 1 + cursor as u8 {
                     return false;
                 }

@@ -204,6 +204,7 @@ pub(crate) fn valid_path(path: &core::ffi::CStr) -> bool {
 static PRELOAD: Shared<Vec<(u32, &'static core::ffi::CStr)>> = Shared::new(Vec::new());
 pub(crate) fn preload() {
     crate::species::controller::preload();
+    crate::monster::rm::preload();
     let rows = PRELOAD.with(|rows| rows.clone());
     for (kind, path) in rows {
         let _ = weapon::resource::request_async(kind, path);
@@ -666,7 +667,7 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
             || m.hook_options.all_variants
             || !m.hooks.is_empty() && subscriptions.contains(&m.id)
             || m.hooks.has(crate::monster::rm::Hook::AiSet) && m.ai.is_none()
-            || m.hooks.has(crate::monster::rm::Hook::Emc) && m.controller.is_some()
+            || m.controller.is_some() && m.hooks.conflicts_with_graph(&m.hook_options)
             || m.hook_slots.len() > 128
             || m.hook_slots.iter().enumerate().any(|(i, slot)| *slot >= 128 || m.hook_slots[..i].contains(slot))
             || !m.hook_slots.is_empty() && m.hooks.is_empty() && m.ai.is_none()
@@ -836,8 +837,9 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
                 return Err(format!("species {}: shared hit slots unavailable", m.id));
             }
         }
+        let manager = m.hook_options.manage.then_some(hook_owner);
         m.hooks.install(hook_owner, id, &m.hook_slots, m.hook_options)?;
-        if let Some(ai) = m.ai { ai.install(id)?; }
+        if let Some(ai) = m.ai { ai.install(id, manager)?; }
         if let Some(note) = m.note {
             SpeciesManager::current()
                 .ok_or("no species manager")?

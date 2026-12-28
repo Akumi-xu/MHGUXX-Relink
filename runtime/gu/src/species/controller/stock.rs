@@ -25,12 +25,14 @@ impl Override {
     pub(crate) fn valid(&self, template: bool, owner: u32, hook_owner: u32) -> bool {
         let kind = MonsterKind(self.id);
         let small = kind.is_small() && self.id < 0x2000 && kind.base_id() != 0;
-        (small
+        ((self.id == 0 && owner == 0 && self.slots.is_empty())
+            || small
             || template
             || (owner == 0 && crate::species::registered(kind))
             || (kind.is_valid_large()
                 && SpeciesManager::current().is_some_and(|s| s.is_native(kind))))
             && self.hooks.valid(hook_owner, kind, &self.hook_options, false, false, false, false)
+            && !(self.hooks.conflicts_with_graph(&self.hook_options) && has_graph(kind))
             && !self.hooks.has(crate::monster::rm::Hook::Query)
             && !self.hooks.has(crate::monster::rm::Hook::AiSet)
             && (!self.hook_options.all_variants || (owner == 0 && !template))

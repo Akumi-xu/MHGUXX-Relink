@@ -4,7 +4,7 @@ mod actions;
 pub(crate) mod element;
 mod field;
 pub(crate) use field::preload;
-mod manifest;
+pub(crate) mod manifest;
 mod native;
 mod observation;
 mod replica;

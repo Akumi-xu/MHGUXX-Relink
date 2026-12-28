@@ -9,18 +9,25 @@ impl Move {
     // uModel's 16-bank array and GU's own slot resolver. Keep the sample
     // number only. Motion resources can be replaced as actors change areas.
     pub(super) fn last_sample(&self, actor: u32) -> Result<u32, &'static str> {
-        use crate::gu::{gu, read};
-        let bank = u32::from(self.clip >> 8);
-        let resource = unsafe { read::<u32>(actor, 0xf04 + 4 * bank) };
-        if resource == 0 {
-            return Err("unbound motion bank");
-        }
-        let ptr = unsafe { gu!(0xb49e54, resource, u32::from(self.clip & 255)) };
-        if ptr == 0 {
-            return Err("empty motion slot");
-        }
-        Ok(unsafe { read::<u32>(ptr, 8) })
+        last_sample(actor, self.clip)
     }
+}
+
+pub(crate) fn last_sample(actor: u32, clip: u16) -> Result<u32, &'static str> {
+    use crate::gu::{gu, read};
+    let bank = u32::from(clip >> 8);
+    if bank >= 16 {
+        return Err("invalid motion bank");
+    }
+    let resource = unsafe { read::<u32>(actor, 0xf04 + 4 * bank) };
+    if resource == 0 {
+        return Err("unbound motion bank");
+    }
+    let ptr = unsafe { gu!(0xb49e54, resource, u32::from(clip & 255)) };
+    if ptr == 0 {
+        return Err("empty motion slot");
+    }
+    Ok(unsafe { read::<u32>(ptr, 8) })
 }
 
 impl Controller {
@@ -422,27 +429,31 @@ impl Controller {
     // GU 70FFC and 7105C use row numbers >= 1000 for the secondary
     // HDE and HTS resources. Channel 0/1 is independent of this.
     pub(super) fn check_row(&self, actor: u32, id: u16) -> Result<(), &'static str> {
-        use crate::gu::read;
-        if id >= self.attack_rows {
-            return Err("undeclared attack row");
-        }
-        let extra = u32::from(id >= 1000);
-        let row = u32::from(id) - 1000 * extra;
-        let attack = unsafe { read::<u32>(actor, 0x75d4 + 4 * extra) };
-        let shapes = unsafe { read::<u32>(actor, 0x75dc + 4 * extra) };
-        if attack == 0 || shapes == 0 {
-            return Err("unbound HDE or HTS");
-        }
-        let hde = unsafe { read::<u32>(attack, 100) };
-        let rows = unsafe { read::<u32>(attack, 104) };
-        let hts = unsafe { read::<u32>(shapes, 100) };
-        if hde == 0 || rows == 0 || hts == 0 || row >= unsafe { read::<u32>(hde, 8) } {
-            return Err("missing attack row");
-        }
-        let group = u32::from(unsafe { read::<u8>(rows, row * 32 + 25) });
-        if group >= unsafe { read::<u32>(hts, 8) } {
-            return Err("missing hit shape group");
-        }
-        Ok(())
+        check_row(actor, id, self.attack_rows)
     }
+}
+
+pub(crate) fn check_row(actor: u32, id: u16, limit: u16) -> Result<(), &'static str> {
+    use crate::gu::read;
+    if id >= limit {
+        return Err("undeclared attack row");
+    }
+    let extra = u32::from(id >= 1000);
+    let row = u32::from(id) - 1000 * extra;
+    let attack = unsafe { read::<u32>(actor, 0x75d4 + 4 * extra) };
+    let shapes = unsafe { read::<u32>(actor, 0x75dc + 4 * extra) };
+    if attack == 0 || shapes == 0 {
+        return Err("unbound HDE or HTS");
+    }
+    let hde = unsafe { read::<u32>(attack, 100) };
+    let rows = unsafe { read::<u32>(attack, 104) };
+    let hts = unsafe { read::<u32>(shapes, 100) };
+    if hde == 0 || rows == 0 || hts == 0 || row >= unsafe { read::<u32>(hde, 8) } {
+        return Err("missing attack row");
+    }
+    let group = u32::from(unsafe { read::<u8>(rows, row * 32 + 25) });
+    if group >= unsafe { read::<u32>(hts, 8) } {
+        return Err("missing hit shape group");
+    }
+    Ok(())
 }

@@ -139,6 +139,11 @@ impl BodyCarve {
         }))
     }
 
+    #[doc(hidden)]
+    pub fn is_live(self) -> bool {
+        self.0.resolve().is_some()
+    }
+
     /// Set the centre and full vertical extent of GU's 319278 cylinder.
     pub fn set_volume(self, position: [f32; 3], height: f32) -> bool {
         if !height.is_finite() || height <= 0. || !position.iter().all(|v| v.is_finite()) {

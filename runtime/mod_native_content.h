@@ -28,12 +28,39 @@ enum {
     RM_HOOK_EMC, RM_HOOK_AI_BEFORE, RM_HOOK_AI_AFTER,
     RM_HOOK_PART_STATE, RM_HOOK_COLLISION, RM_HOOK_CHECK_ACTION,
     RM_HOOK_SNAPSHOT, RM_HOOK_CHECK_SNAPSHOT, RM_HOOK_AI_SET,
-    RM_HOOK_PAINT_APPLY, RM_HOOK_AILMENT_METER
+    RM_HOOK_PAINT_APPLY, RM_HOOK_AILMENT_METER,
+    RM_HOOK_CREATE, RM_HOOK_THINK, RM_HOOK_DRIVE,
+    RM_HOOK_CODEC_PACK, RM_HOOK_CODEC_CHECK, RM_HOOK_CODEC_UNPACK,
+    RM_HOOK_CODEC_PUBLISH, RM_HOOK_CODEC_VALIDATE, RM_HOOK_CODEC_RECEIVE
 };
 typedef struct RmMonsterHookV1 {
     uint32_t size, event, species, set_id, revision, area, action, hp;
     uint32_t args[4], result[4];
 } RmMonsterHookV1;
+// Optional rm_native_monster_op_v1. Only within the calling mod's monster hook.
+// Inputs: op, slot, args, values. Outputs: result, data. See RUNTIME-MODS-MONSTERS.
+enum {
+    RM_MOP_ACTION = 1, RM_MOP_TARGET, RM_MOP_SIGHT,
+    RM_MOP_RECOGNITION, RM_MOP_PITFALL, RM_MOP_HIT,
+    RM_MOP_EMC, RM_MOP_SPECIES, RM_MOP_RECORD,
+    RM_MOP_RAGE, RM_MOP_RESTART_AILMENT, RM_MOP_SET_RAGE,
+    RM_MOP_EXTEND_RAGE, RM_MOP_RESTORE_DETECTION, RM_MOP_OPEN_CHANNEL,
+    RM_MOP_EXTEND_CHANNEL, RM_MOP_CLOSE_CHANNEL, RM_MOP_CHANNEL_HIT,
+    RM_MOP_FOLLOW_JOINT, RM_MOP_RELEASE_PARENT, RM_MOP_COLLISION_ADD,
+    RM_MOP_COLLISION_ENABLE, RM_MOP_COLLISION_MATRIX, RM_MOP_COLLISION_REMOVE,
+    RM_MOP_MOTION_POSE, RM_MOP_MOTION_SEQUENCE, RM_MOP_RESTART_SEQUENCE,
+    RM_MOP_FINISH_SLAIN, RM_MOP_CARVE_VOLUME, RM_MOP_PROFILE,
+    RM_MOP_PROGRAM, RM_MOP_OVERLAY
+};
+typedef struct RmMonsterOpV1 {
+    uint32_t size, version, op, slot, args[4];
+    float values[16];
+    uint32_t result[4];
+    float data[4];
+} RmMonsterOpV1;
+typedef int (*RmNativeMonsterOpV1)(const struct RmHostApi *, RmMonsterOpV1 *, const char *json, uint32_t len);
+
+#define RM_MONSTER_OP_JSON_MAX 8192u
 typedef struct RmControllerV1 {
     uint32_t size, version;
     void *user;

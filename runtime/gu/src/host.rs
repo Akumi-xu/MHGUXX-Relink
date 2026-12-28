@@ -29,7 +29,7 @@ pub(crate) fn monster(owner: u32, frame: &mut crate::species::controller::Exchan
     (host().monster)(owner, core::ptr::from_mut(frame).cast(), frame.wire_size())
 }
 
-pub(crate) fn monster_hook(owner: u32, event: &mut crate::monster::rm::Event) -> bool {
+pub(crate) fn monster_hook(owner: u32, event: &mut crate::monster::rm::Call) -> bool {
     (host().monster)(owner, core::ptr::from_mut(event).cast(), core::mem::size_of_val(event)) == 1
 }
 

@@ -31,16 +31,19 @@ static uint32_t queue_hit, capture_health, hit_original, capture_original;
 static unsigned gather_hooks, ground_hooks;
 static unsigned enemy_updates, enemy_destroys, reward_hooks;
 static uint32_t update_enemy, destroy_enemy, request_action, update_original, destroy_original, request_original;
-static unsigned observed[RM_HOOK_AILMENT_METER + 1];
-enum { CREDIT, RATE, ACCUMULATE, REACT, LOOK, CONTACT, RECV_ACTION, RECV_SNAPSHOT, PHASES };
-static const uint32_t phases[PHASES] = {0x9dd40, 0xc0528, 0x9a34c, 0x9a828, 0xa79f8, 0x178b00, 0xcc154, 0x1f51f4};
+static unsigned observed[RM_HOOK_CODEC_RECEIVE + 1];
+enum { CREDIT, RATE, ACCUMULATE, REACT, LOOK, CONTACT, RECV_ACTION, RECV_SNAPSHOT, INIT_ACTOR, SEND_ACTION, ALLOC_NODE, RESET_NODE, EMC_EXEC, PHASES };
+static const uint32_t phases[PHASES] = {0x9dd40, 0xc0528, 0x9a34c, 0x9a828, 0xa79f8, 0x178b00, 0xcc154, 0x1f51f4, 0x6fb14, 0x1eb1e8, 0x31b6e0, 0x3186d4, 0x82f80};
 static uint32_t handler[PHASES], phase_original[PHASES], chosen_group, selected_ai, ai_before, ai_after;
 static unsigned requests, paints, schedules, scoped_requests, direct_packets, pose_packets;
 static bool bad_reply;
+static unsigned drove, middleware, thinking, opened, closed, removed, published, linked, released;
+static uint32_t aux, node;
+static const uint32_t payload[4] = {0x87654321, 0xfedcba98, 0x88, 0x70007};
 static int count, hooks, prev, continued, weapons, levels;
 static bool full, mixed, shared, invalid;
 static int descriptors, scans;
-static uint32_t stage;
+static uint32_t stage, behavior;
 bool forge_has_legacy_sdk(void) { return mixed; }
 void forge_use_builtin_sdk(void) { assert(mixed && !shared && stage && hooks); shared = true; }
 static Cpu args;
@@ -203,6 +206,43 @@ static void sweep_floor(Cpu *c) {
 }
 void rt_dispatch(Cpu *c) {
     if (interp_owns(c->pc)) interp_run(c);
+    else if (c->pc == phase_original[INIT_ACTOR]) { ST16(c->r[0]+29672, 123); c->r[0]=1; }
+    else if (c->pc == phase_original[ALLOC_NODE]) c->r[0] = node;
+    else if (c->pc == phase_original[EMC_EXEC]) c->r[0] = 0;
+    else if (c->pc == MAIN_BASE + 0x76154) { assert(c->r[1]==3 && c->r[2]==2); ++thinking; }
+    else if (c->pc == MAIN_BASE + 0xbd184) ST8(LD32(c->r[0]+5160)+1285,c->r[1]);
+    else if (c->pc == MAIN_BASE + 0x71304) c->r[0] = aux+32;
+    else if (c->pc == MAIN_BASE + 0x87520 || c->pc == MAIN_BASE + 0x81640 || c->pc == MAIN_BASE + 0x2a67f4) c->r[0] = 0;
+    else if (c->pc == MAIN_BASE + 0x979cc) c->r[0] = 7;
+    else if (c->pc == MAIN_BASE + 0xc2f88) c->r[0] = aux+2048;
+    else if (c->pc == MAIN_BASE + 0x1129214 || c->pc == MAIN_BASE + 0x1068) c->r[0] = 1;
+    else if (c->pc == MAIN_BASE + 0x276748) c->r[0] = c->r[1]==1 ? aux+2048 : 0;
+    else if (c->pc == MAIN_BASE + 0x31b16c) c->r[0] = node;
+    else if (c->pc == MAIN_BASE + 0x1000) ST32(LD32(c->r[0]+5160)+23864, 4);
+    else if (c->pc == MAIN_BASE + 0x1004) c->r[0] = aux+1600;
+    else if (c->pc == MAIN_BASE + 0x1008) c->r[0] = aux+1700;
+    else if (c->pc == MAIN_BASE + 0x7dc2c) {
+        if (c->r[3] == 1) { c->r[0] = 0; return; } // GU refuses a replacement without closing the old hit.
+        assert(c->r[1] == 1 && c->r[2] == 0 && c->r[3] == (opened ? 0x802 : 5));
+        uint32_t hit = LD32(c->r[0]+5160)+2456+184;
+        ST8(hit+5,1); ST16(hit+52,42+opened); ST32(hit+96,0x41200000); ++opened; c->r[0]=1;
+    }
+    else if (c->pc == MAIN_BASE + 0x7e048) {
+        uint32_t hit = LD32(c->r[0]+5160)+2456+184;
+        assert(c->r[1]==1 && LD32(hit+96)==0x41a00000 && LD16(hit+56)==55 && LD8(hit+58)==9);
+        ST8(hit+5,0); ++closed;
+    }
+    else if (c->pc == MAIN_BASE + 0xc2100) {
+        uint32_t st = LD32(c->r[0]+5160);
+        assert(c->r[2]==4 && LD32(c->r[13])==4);
+        ST8(st+23599,4); ST32(st+23600,c->r[1]); ST32(c->r[0]+48,c->r[1]); ++linked;
+    }
+    else if (c->pc == MAIN_BASE + 0xc21b0) { ST8(LD32(c->r[0]+5160)+23599,0); ++released; }
+    else if (c->pc == MAIN_BASE + 0xc47f68) { assert(c->r[1]==aux+1700 && c->r[2]==2); c->r[0]=0; }
+    else if (c->pc == MAIN_BASE + 0xc47dc8) ST32(aux+1828,c->r[1]);
+    else if (c->pc == MAIN_BASE + 0xc47dec) ST32(aux+1800,c->r[1]);
+    else if (c->pc == MAIN_BASE + 0xc473c0) { assert(LD32(aux+1800)==1 && LD32(c->r[2]+60)==0x3f800000); c->r[0]=1; }
+    else if (c->pc == MAIN_BASE + 0xc482a0) ++removed;
     else if (c->pc == hit_original) {
         assert(c->r[3] == 81 && LD32(c->r[13]+4) == 42);
         c->r[0] = LD32(c->r[13]);
@@ -216,6 +256,9 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == MAIN_BASE + 0x49694) c->r[0] = 2;
     else if (c->pc == MAIN_BASE + 0x1f00f8) {
         uint32_t pkt = c->r[1];
+        if (LD16(pkt+12)==184) {
+            assert(!memcmp(G2H(pkt+16), payload, sizeof payload)); ++published; c->r[0]=1; return;
+        }
         assert(LD8(pkt+1) == 2 && LD8(pkt+3) == 9 && LD16(pkt+12) == 182);
         if (LD32(pkt+20) == 0x9e000000u) {
             ++direct_packets;
@@ -257,7 +300,7 @@ void rt_dispatch(Cpu *c) {
         uint32_t storage = c->r[0], name = c->r[1];
         if (c->r[2] == MAIN_BASE + 0x18533f8) {  // common large actor, not an SDK service
             assert((!strcmp(G2H(name), "uEm180_00") || !strcmp(G2H(name), "uEm181_00") ||
-                    !strcmp(G2H(name), "uEm182_00") || !strcmp(G2H(name), "uEm183_00")) && c->r[3] == 0x10000);
+                    !strcmp(G2H(name), "uEm182_00") || !strcmp(G2H(name), "uEm183_00") || !strcmp(G2H(name), "uEm184_00")) && c->r[3] == 0x10000);
             if (!strcmp(G2H(name), "uEm181_00")) plain_methods = LD32(storage + 32);
             if (!strcmp(G2H(name), "uEm182_00")) private_methods = LD32(storage + 32);
             if (!strcmp(G2H(name), "uEm183_00")) ai_methods = LD32(storage + 32);
@@ -270,6 +313,10 @@ void rt_dispatch(Cpu *c) {
         if (!strcmp(G2H(name), "mhgu::Stage")) {
             assert(!stage && LD32(storage+32) == 0x32475453); // STG2
             stage = LD32(storage+36);
+        }
+        if (!strcmp(G2H(name), "mhgu::MonsterBehaviorV3")) {
+            assert(!behavior && LD32(storage+32)==0x3342484d);
+            behavior = LD32(LD32(storage+36));
         }
         ++descriptors;
     }
@@ -357,9 +404,113 @@ uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonst
     }
     return obs ? rm_monster_observed(owner, view, out, obs) : rm_monster_think(owner, view, out) - 1;
 }
-int rm_monster_hook(uint32_t owner, RmMonsterHookV1 *event) {
-    assert(event->size == sizeof *event && event->event && event->event <= RM_HOOK_AILMENT_METER);
+static void drive_ops(RmMonsterOpFn call, void *ctx, bool local, bool alive) {
+    RmMonsterOpV1 q;
+#define OP(k,s,...) (q=(RmMonsterOpV1){.size=sizeof q,.version=1,.op=RM_MOP_##k,.slot=(s),__VA_ARGS__},call(ctx,&q,NULL,0))
+#define PLAN(k,s,text) (q=(RmMonsterOpV1){.size=sizeof q,.version=1,.op=RM_MOP_##k,.slot=(s)},call(ctx,&q,text,sizeof(text)-1))
+    if (!local) { assert(OP(SET_RAGE,0,.args={1}) && PLAN(PROFILE,2,"")); return; }
+    if (!alive) {
+        assert(!OP(FINISH_SLAIN,0,) && q.result[0]==!bad_reply);
+        assert((OP(CARVE_VOLUME,0,.values={1,2,3,4}) != 0) == bad_reply);
+        return;
+    }
+    ++drove;
+    if (drove==1) {
+        assert(!OP(SPECIES,43,) && q.result[0] && !q.result[2]);
+        assert(!OP(SPECIES,184,) && q.result[1] && !q.result[2]);
+        assert(!OP(SPECIES,185,) && q.result[2]);
+        assert(!OP(RECORD,184,) && !q.result[2] && OP(RECORD,185,));
+        assert(!OP(SIGHT,0,) && q.result[0]==33 && q.data[0]==20);
+        assert(!OP(RECOGNITION,0,) && q.data[0]==50);
+        assert(!OP(PITFALL,0,) && q.result[0]==2 && q.data[0]==80);
+        assert(!OP(RESTORE_DETECTION,1,) && OP(RESTORE_DETECTION,2,));
+        assert(!OP(TARGET,0,) && q.result[0]==7 && q.result[1] && q.result[2]==2);
+        assert(!OP(RESTART_AILMENT,0,) && q.data[0]==60);
+        assert(!OP(SET_RAGE,0,.args={1}) && !OP(EXTEND_RAGE,0,.values={40}));
+        assert(!OP(RAGE,0,) && q.result[0]==1 && q.data[0]==40);
+        assert(OP(SET_RAGE,0,.args={2}) && OP(EXTEND_RAGE,0,.values={7201}));
+        assert(!OP(SET_RAGE,0,) && !OP(SET_RAGE,1,) && OP(EXTEND_RAGE,0,.values={10}));
+        assert(!OP(SET_RAGE,1,.args={1},.values={80}) && !OP(RAGE,0,) && q.result[1] && q.data[0]==80);
+        assert(OP(MOTION_POSE,0,.values={1000001}) && OP(MOTION_SEQUENCE,0,.args={90}));
+        assert(OP(OPEN_CHANNEL,2,) && OP(OPEN_CHANNEL,1,.args={1}));
+        assert(OP(OPEN_CHANNEL,1,.args={0,3}) && OP(EXTEND_CHANNEL,1,.values={5}));
+        assert(!OP(OPEN_CHANNEL,1,.args={0,1},.values={3}) && q.result[0]==42);
+        assert(OP(OPEN_CHANNEL,1,.args={0,0}));
+        assert(!OP(OPEN_CHANNEL,1,.args={0,3}) && q.result[0]==42);
+        assert(!OP(EXTEND_CHANNEL,1,.values={20}) && !OP(CHANNEL_HIT,1,.args={55,9}) && !OP(CLOSE_CHANNEL,1,));
+        assert(OP(FOLLOW_JOINT,1,.args={43,0,99,4}) && !OP(FOLLOW_JOINT,1,.args={43,0,0,4}));
+        assert(!OP(RELEASE_PARENT,0,) && OP(RELEASE_PARENT,0,));
+        assert(!OP(COLLISION_ADD,3,.args={0,1}) && OP(COLLISION_ADD,3,.args={0,1}));
+        assert(!OP(COLLISION_ENABLE,3,.args={1}) && !OP(COLLISION_MATRIX,3,.values={[0]=1,[5]=1,[10]=1,[15]=1}));
+        assert(!OP(COLLISION_ENABLE,3,) && !OP(COLLISION_REMOVE,3,) && OP(COLLISION_REMOVE,3,));
+        assert(!OP(COLLISION_ADD,3,.args={0,1}));
+        assert(!OP(MOTION_POSE,1,.args={123},.values={20,30,40}));
+        assert(!OP(RESTART_SEQUENCE,0,) && !OP(MOTION_SEQUENCE,0,) && q.result[1]==3);
+        assert(PLAN(PROFILE,0,"[{\"then\":{\"replace\":99}}]"));
+        assert(!PLAN(PROFILE,0,"[{\"slot\":1,\"then\":\"block\"}]"));
+        assert(!PLAN(PROFILE,1,"[{\"slot\":1,\"then\":\"block\"}]"));
+        assert(PLAN(PROFILE,0,"[{\"then\":\"block\"}]"));
+        assert(!PLAN(PROGRAM,0,"{\"entries\":[{\"kind\":0,\"trigger\":[3,4],\"start_pc\":0,\"len\":1}],\"code\":[18]}"));
+        assert(PLAN(OVERLAY,0,"[{\"table\":0,\"index\":1,\"bytes\":[0,3,6,255]}]"));
+        assert(!PLAN(OVERLAY,0,"[{\"table\":0,\"index\":1,\"bytes\":[0,3,2,255]}]"));
+    } else if (drove==2) {
+        assert(OP(RESTART_AILMENT,0,) && OP(MOTION_POSE,1,));
+        assert(!PLAN(PROFILE,1,"[{\"slot\":1,\"then\":{\"replace\":2}}]"));
+        assert(!PLAN(PROGRAM,1,"{\"entries\":[{\"kind\":0,\"trigger\":[3,5],\"start_pc\":0,\"len\":1}],\"code\":[18]}"));
+        assert(!PLAN(OVERLAY,1,"[{\"table\":0,\"index\":1,\"bytes\":[255]}]"));
+        assert(!OP(FOLLOW_JOINT,1,.args={43,0,0,4}));
+    } else if (drove==3) {
+        assert(!OP(PROFILE,2,) && OP(PROFILE,2,) && !OP(PROGRAM,2,) && !OP(OVERLAY,2,));
+        // Six versions are already retained. A cached version still works at the limit.
+        for (int i=0; i<=26; ++i) {
+            char text[64];
+            int n = snprintf(text,sizeof text,"[{\"priority\":%d,\"then\":\"block\"}]",i);
+            q=(RmMonsterOpV1){.size=sizeof q,.version=1,.op=RM_MOP_PROFILE,.slot=1};
+            assert((call(ctx,&q,text,n)!=0)==(i==26));
+        }
+        assert(!PLAN(PROFILE,1,"[{\"slot\":1,\"then\":\"block\"}]") && !OP(PROFILE,2,));
+    } else if (drove==4 && behavior) {
+        assert(OP(PROGRAM,2,));
+        assert(PLAN(PROGRAM,1,"{\"entries\":[{\"kind\":0,\"trigger\":[3,5],\"start_pc\":0,\"len\":1}],\"code\":[16]}"));
+    }
+#undef OP
+#undef PLAN
+}
+int rm_monster_hook_scoped(uint32_t owner, RmMonsterHookV1 *event, RmMonsterOpFn call, void *ctx) {
+    assert(event->size == sizeof *event && event->event && event->event <= RM_HOOK_CODEC_RECEIVE);
     uint32_t *a = event->args, *r = event->result;
+    if (owner == 10) {
+        assert(event->event == RM_HOOK_AI_BEFORE || event->event == RM_HOOK_AI_AFTER);
+        ++middleware;
+        if (a[1] == 12) { r[0] = 1; return 1; }
+        return 0;
+    }
+    if (event->species == 184) {
+        assert(owner==7 && call);
+        ++observed[event->event];
+        RmMonsterOpV1 q = {.size=sizeof q,.version=1,.op=RM_MOP_ACTION,.slot=9};
+        switch (event->event) {
+        case RM_HOOK_CREATE:
+            assert(!drove && !call(ctx,&q,NULL,0) && q.result[0]==123 && q.result[1]==0x4b4cca19u && q.result[2]==0x701 && q.result[3]==20);
+            q.op = RM_MOP_SET_RAGE; assert(call(ctx,&q,NULL,0)); break;
+        case RM_HOOK_DRIVE: drive_ops(call,ctx,a[0],event->hp!=0); break;
+        case RM_HOOK_THINK: r[0]=2; r[1]=drove==1 ? 2 : 99; break;
+        case RM_HOOK_EMC:
+            q.op=RM_MOP_EMC; assert(!call(ctx,&q,NULL,0) && q.result[1]==1 && q.result[2]==0x302);
+            r[0]=5; break;
+        case RM_HOOK_CODEC_PACK: case RM_HOOK_CODEC_PUBLISH:
+            if (bad_reply) return 0;
+            if (event->event==RM_HOOK_CODEC_PACK) assert(event->action==0x302 && a[1]==0x303);
+            memcpy(r,payload,sizeof payload); break;
+        case RM_HOOK_CODEC_CHECK: case RM_HOOK_CODEC_VALIDATE:
+            assert(!memcmp(a,payload,sizeof payload));
+            r[0]=!bad_reply; r[1]=a[3]&65535; break;
+        case RM_HOOK_CODEC_RECEIVE: case RM_HOOK_CODEC_UNPACK:
+            assert(!bad_reply && !memcmp(a,payload,sizeof payload)); break;
+        default: assert(0);
+        }
+        return 1;
+    }
     if (owner == 9) {
         assert(event->event == RM_HOOK_REQUEST && event->species == 43);
         ++scoped_requests;
@@ -392,7 +543,10 @@ int rm_monster_hook(uint32_t owner, RmMonsterHookV1 *event) {
         case RM_HOOK_PAINT_APPLY: r[0] = bad_reply ? 2 : 1; break;
         case RM_HOOK_CREDIT: assert(a[0] == (a[2] ? 255 : 2) && a[1] == 31 && a[3] == 19); break;
         case RM_HOOK_ATTACK_BONUS: assert(a[0] == 1500); r[0] = bad_reply ? 30001 : (uint32_t)-250; break;
-        case RM_HOOK_HUNTER_HIT:
+        case RM_HOOK_HUNTER_HIT: {
+            RmMonsterOpV1 q={.size=sizeof q,.version=1,.op=RM_MOP_HIT};
+            assert(!call(ctx,&q,NULL,0) && q.result[0]==4 && q.result[1]==5 && q.result[2]==600 && q.data[0]==2.5f && q.data[3]==40);
+            }
             assert(a[0] == 0xfffd0502u && a[1] == 0x280010 && a[2] == 0x40003 && a[3] == 0x12340902);
             r[0] = 7; r[1] = bad_reply ? 32768 : 23; r[2] = 24; r[3] = 5; break;
         case RM_HOOK_BEFORE_AILMENTS:
@@ -612,6 +766,7 @@ static void monster_controls(Cpu *c, uint32_t actor) {
     assert(invoke(c, LD32(ai_methods+209*4), actor, hit, 0, 0, 0) == 1);
     ST32(hit+12, actor); ST8(hit+16, 1); ST8(hit+109, 2);
     ST16(hit+52, 16); ST16(hit+56, 40); ST8(hit+58, 9);
+    ST32(hunter+72,0x42200000); ST16(hunter+9478,4); ST16(hunter+9482,5); ST16(hunter+5280,600); ST32(hunter+11072,0x40200000);
     ST8(hunter+4177, 2); ST8(hunter+9477, 2); ST32(hunter+10320, 32);
     ST32(hunter+5060, equip); ST16(equip+848, -3);
     ST16(hunter+12838, 3); ST16(hunter+12860, 4); ST8(hunter+12822, 2); ST16(hunter+12824, 0x1234);
@@ -704,6 +859,128 @@ static void monster_network(Cpu *c, uint32_t actor) {
     invoke(c, destroy_enemy, actor, 0, 0, 0, 0);
     ST32(MAIN_BASE+0x18843f0, 0); ST32(MAIN_BASE+0x1851fe0, 0);
     ST32(actor+240, 0); ST8(status+424, 0); ST32(actor+0xf04, 0);
+}
+static void monster_codec(Cpu *c, uint32_t actor, uint32_t status) {
+    const uint32_t data = aux+0x5000, packet = data+256, process = packet+256;
+    ST8(status+424,8); ST8(actor+29732,2);
+    ST32(MAIN_BASE+0x18843f0,process); ST8(process+16,1); ST32(process+36,1);
+    invoke(c, update_enemy, actor, 0, 0, 0, 0);
+    assert(published==1);
+    ST8(data+1,2); ST8(data+3,1); ST8(data+107,3); ST8(data+69,2);
+    bad_reply = true;
+    invoke(c, handler[SEND_ACTION], packet, data, 0, 0, 0);
+    assert(!LD16(packet+152));
+    bad_reply = false;
+    invoke(c, handler[SEND_ACTION], packet, data, 0, 0, 0);
+    assert(LD16(packet+152)==0x3152 && !memcmp(G2H(packet+154),payload,sizeof payload));
+    memcpy(G2H(data+134),G2H(packet+152),18);
+    ST8(actor+29728,0);
+    ST32(packet,MAIN_BASE+0x1741604); ST8(packet+9,2); ST8(packet+11,9);
+    memcpy(G2H(packet+16),"MRS1",4); ST16(packet+20,184); ST8(packet+22,1);
+    memcpy(G2H(packet+24),payload,sizeof payload);
+    // Reject, retry with the same serial, then reject the duplicate on both streams.
+    for (int i=0; i<3; ++i) {
+        bad_reply = !i;
+        assert(invoke(c, handler[RECV_ACTION], actor, data, 2, 0, 0)==(i==1));
+        invoke(c, handler[RECV_SNAPSHOT], 0, packet, 1, 2, 0);
+    }
+    assert(observed[RM_HOOK_CODEC_UNPACK]==1 && observed[RM_HOOK_CODEC_RECEIVE]==1);
+    invoke(c, update_enemy, actor, 0, 0, 0, 0);
+    assert(published==1 && thinking==1);
+    ST8(actor+29728,1);
+    invoke(c, update_enemy, actor, 0, 0, 0, 0);
+    ST8(actor+29728,0);
+    assert(invoke(c, handler[RECV_ACTION], actor, data, 2, 0, 0)==1);
+    assert(observed[RM_HOOK_CODEC_UNPACK]==2);
+    ST8(actor+29728,1); ST8(status+424,0); ST32(MAIN_BASE+0x18843f0,0);
+}
+static void monster_drive(Cpu *c) {
+    const uint32_t actor = HEAP_BASE+0xe00000, st = actor+0x10000;
+    const uint32_t parent = actor+0x20000, pst = actor+0x30000;
+    aux = actor+0x40000;
+    const uint32_t bank = aux+64, tune = aux+128, sight = aux+384, items = aux+432;
+    const uint32_t pit = aux+448, paralysis = aux+464, hunter = aux+2048, vt = aux+0x4000;
+    ST32(actor,vt); ST32(actor+5160,st); ST32(actor+46576,184); ST8(actor+29728,1); ST8(actor+4180,1);
+    ST32(st+880,382); ST32(st+884,500); ST8(st+416,1); ST8(st+424,1); ST32(st+80,20); ST8(st+23765,1);
+    ST16(actor+29666,0x0107); ST16(actor+29664,0x0303);
+    ST32(actor+240,bank); ST32(actor+0xf04,bank); ST32(bank+8,90);
+    ST32(actor+30184,tune); ST32(actor+30188,tune); ST32(tune+120,sight);
+    ST32(sight+12,0x41a00000); ST16(sight+24,33); ST16(aux+32,50);
+    ST32(tune+188,items); ST32(items,pit); ST16(pit+4,80);
+    ST8(st+23908,3); ST8(st+1285,2); ST8(st+24072,4); ST32(tune+160,paralysis); ST16(paralysis+6,60);
+    ST8(st+560,2); ST32(MAIN_BASE+0x1885468,aux); ST32(hunter+13096,aux);
+    ST32(MAIN_BASE+0x1885b58,aux); ST32(hunter,vt); ST32(vt+136,MAIN_BASE+0x1068);
+    ST8(hunter+4180,1); ST8(st+704,1); ST32(st+716,0x3f800000);
+    const uint32_t attack = aux+512, shape = aux+640, hde = aux+768, rows = aux+800, hts = aux+928;
+    ST32(actor+0x75d4,attack); ST32(actor+0x75dc,shape); ST32(attack+100,hde); ST32(attack+104,rows);
+    ST32(shape+100,hts); ST32(hde+8,1); ST32(hts+8,1);
+    const uint32_t roster = aux+0x6000, joints = aux+0x4500;
+    ST32(MAIN_BASE+0x1851fe0,roster); ST8(roster+9492,1); ST32(roster+28,actor); ST32(roster+32,parent);
+    ST32(parent+5160,pst); ST32(parent+46576,43); ST8(parent+46585,1); ST8(parent+30290,1);
+    ST8(parent+4180,1); ST32(parent+240,bank); ST8(pst+416,1); ST32(pst+880,382); ST32(pst+884,500);
+    ST32(parent,vt); ST32(vt+208,MAIN_BASE+0x1004); ST32(parent+1172,joints); ST32(parent+1176,joints);
+    const uint32_t resources = aux+1024, manager = aux+1100, slots = aux+1400;
+    ST32(MAIN_BASE+0x2126a64,resources); ST32(resources,vt); ST32(vt+48,MAIN_BASE+0x1008); ST32(aux+1780,1);
+    ST32(STAGE_MANAGER,manager); ST32(manager+188,1); ST32(manager+200,slots);
+    ST32(slots,aux+1800); ST32(aux+1884,aux+1700);
+    const uint32_t tables = aux+0x4600, scripts = tables+128, code = scripts+32;
+    ST32(actor+29428,tables); ST32(tables,scripts); ST32(scripts,code); ST32(code,0xff020300); ST32(actor+29432,code);
+    unsigned before = schedules;
+    invoke(c, handler[INIT_ACTOR], actor, 184, 0, 0, 0);
+    assert(observed[RM_HOOK_CREATE]==1 && !drove);
+    invoke(c, update_enemy, actor, 0, 0, 0, 0);
+    assert(drove==1 && thinking==1 && schedules==before+1 && opened==2 && closed==1);
+    assert(linked==1 && released==1 && removed==1 && LD32(st)==0x41a00000);
+    ST32(actor+29432,0); ST8(st+23765,0); ST8(st+24072,0);
+    invoke(c, handler[EMC_EXEC], actor, 0, 0, 0, 0);
+    assert(LD32(actor+29428)!=tables && LD32(LD32(LD32(LD32(actor+29428))+4))==0xff020300);
+    before = middleware;
+    assert(!invoke(c, request_action, actor, 3, 12, 0, 0) && middleware>before);
+    assert(!invoke(c, request_action, actor, 3, 1, 0, 0));
+    assert(!invoke(c, request_action, actor, 3, 4, 0, 0));
+    invoke(c, update_enemy, actor, 0, 0, 0, 0);
+    assert(LD32(actor+29428)==tables);
+    invoke(c, handler[EMC_EXEC], actor, 0, 0, 0, 0);
+    assert(LD32(actor+29428)!=tables && LD8(LD32(LD32(LD32(actor+29428))+4))==255);
+    assert(invoke(c, request_action, actor, 3, 1, 0, 0)==2);
+    assert(invoke(c, request_action, actor, 3, 4, 0, 0)==4);
+    assert(!invoke(c, request_action, actor, 3, 5, 0, 0));
+    assert(LD32(actor+48)==parent && LD32(st+23600)==parent);
+    invoke(c, destroy_enemy, parent, 0, 0, 0, 0);
+    ST32(roster+32,0);
+    assert(released==2 && !LD32(actor+48) && !LD32(st+23600));
+    invoke(c, update_enemy, actor, 0, 0, 0, 0);
+    assert(invoke(c, request_action, actor, 3, 1, 0, 0)==1);
+    assert(invoke(c, request_action, actor, 3, 5, 0, 0)==5);
+    assert(LD32(actor+29428)==tables);
+    if (mixed) {
+        // A legacy program installed after RM unregister must retain its forced-action semantics.
+        const uint32_t program = aux+0x4900, entry = program+32, block = entry+16;
+        ST16(program,184); ST32(program+4,entry); ST32(program+8,1); ST32(program+12,block); ST32(program+16,1);
+        ST8(entry+1,3); ST8(entry+2,5); ST16(entry+8,1); ST32(block,18);
+        assert(behavior && !invoke(c, LD32(behavior+2*4), program, 0, 0, 0, 0));
+    }
+    monster_codec(c,actor,st);
+    if (mixed) {
+        assert(!invoke(c, request_action, actor, 3, 5, 1, 0));
+        assert(invoke(c, LD32(behavior+13*4), 184, 0, 0, 0, 0));
+    }
+    node = aux+0x9000;
+    const uint32_t gather = aux+0x4800;
+    ST32(st+880,0); ST16(actor+29664,11); ST8(st+417,1); ST8(actor+1206,4); ST32(st+23864,UINT32_MAX);
+    ST32(vt+1056,MAIN_BASE+0x1000); ST32(MAIN_BASE+0x1889ec0,gather); ST32(gather+36,node);
+    ST8(node+112,1); ST32(node+100,1); ST8(node+85,1); ST16(node+76,4);
+    invoke(c, handler[ALLOC_NODE], gather, 1, 0, 0, 0);
+    invoke(c, update_enemy, actor, 0, 0, 0, 0);
+    assert(LD32(node+72)==0x40800000 && LD32(node+4)==0x3f800000);
+    invoke(c, handler[RESET_NODE], node, 0, 0, 0, 0);
+    bad_reply = true;
+    invoke(c, update_enemy, actor, 0, 0, 0, 0);
+    bad_reply = false;
+    invoke(c, destroy_enemy, actor, 0, 0, 0, 0);
+    assert(removed==2);
+    ST32(STAGE_MANAGER,0); ST32(MAIN_BASE+0x1889ec0,0); ST32(MAIN_BASE+0x1851fe0,0);
+    ST32(MAIN_BASE+0x2126a64,0); ST32(MAIN_BASE+0x1885468,0); ST32(MAIN_BASE+0x1885b58,0);
 }
 static void monster_ailments(Cpu *c) {
     assert(queue_hit && capture_health && hit_original && capture_original);
@@ -898,7 +1175,17 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         "{\"monster_overrides\":[{\"id\":43,\"slots\":[],\"hooks\":[28]}]}",
         "{\"monster_overrides\":[{\"id\":43,\"slots\":[],\"hooks\":[5],\"hook_options\":{\"all_variants\":true}},"
         "{\"id\":299,\"slots\":[],\"hooks\":[5]}]}",
-        BAD("\"hooks\":[1,1]," GRAPH), BAD("\"hooks\":[0]," GRAPH), BAD("\"hooks\":[42]," GRAPH),
+        BAD("\"hooks\":[1,1]," GRAPH), BAD("\"hooks\":[0]," GRAPH), BAD("\"hooks\":[51]," GRAPH),
+        BAD("\"hooks\":[43]," GRAPH), BAD("\"hooks\":[45,46]," GRAPH), BAD("\"hooks\":[48,49,50]," GRAPH),
+        BAD("\"hooks\":[44],\"hook_options\":{\"manage\":true}," GRAPH),
+        BAD("\"hooks\":[44],\"hook_options\":{\"attack_rows\":1}," GRAPH),
+        BAD("\"hooks\":[44],\"hook_options\":{\"sequences\":[[{\"clip\":1}]]}," GRAPH),
+        BAD("\"hooks\":[45,46,47]," CONTROL "\"sync\":3," MOVES FINISH),
+        BAD("\"hooks\":[44],\"hook_options\":{\"sequences\":[[{\"clip\":1,\"markers\":[1,1]}]]}}"),
+        BAD("\"hooks\":[5],\"hook_options\":{\"attack_rows\":2}}"),
+        BAD("\"hooks\":[44],\"hook_options\":{\"surfaces\":[\"../x\"]}}"),
+        BAD("\"hooks\":[44],\"hook_options\":{\"sequences\":[[{\"clip\":4096}]]}}"),
+        "{\"monster_overrides\":[{\"id\":0,\"slots\":[],\"hooks\":[44]}]}",
         BAD("\"hooks\":[10]," GRAPH), BAD("\"hooks\":[18]," GRAPH), BAD("\"hooks\":[19]," GRAPH),
         BAD("\"hooks\":[4],\"hook_slots\":[128]," GRAPH),
         BAD("\"hooks\":[4],\"hook_slots\":[3,3]," GRAPH),
@@ -1016,6 +1303,17 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
             "\"alternatives\":[{\"profile\":[{\"slot\":1,\"when\":{\"fatigued\":false},\"then\":\"block\"}]}],"
             "\"emc_overlay\":[{\"table\":3,\"index\":0,\"bytes\":[0,3,2,255]}]}}");
     assert(send(c, ai, sizeof ai - 1) == 0);
+    const char driven[] = CONTENT("{\"id\":184,\"resource_template\":43,\"inherit_row\":true,\"hook_slots\":[2,3],"
+        "\"hooks\":[31,42,43,44,45,46,47,48,49,50],\"hook_options\":{\"manage\":true,\"attack_rows\":1,"
+        "\"sequences\":[[{\"clip\":1,\"markers\":[0],\"transition\":0},{\"clip\":1,\"markers\":[0]}]],\"surfaces\":[\"enemy\\\\platform\"]}}");
+    assert(send(c, driven, sizeof driven - 1) == 0);
+    test_owner = 0xc000000au;
+    const char global[] = "{\"monster_overrides\":[{\"id\":0,\"slots\":[],\"hooks\":[32,33]}]}";
+    assert(send(c, global, sizeof global - 1) == 0);
+    const char graph_conflict[] = "{\"monster_overrides\":[{\"id\":181,\"slots\":[2],\"hooks\":[43]}]}";
+    assert(send(c, graph_conflict, sizeof graph_conflict - 1) == 2);
+    const char conflict[] = "{\"monster_overrides\":[{\"id\":184,\"slots\":[],\"hooks\":[44]}]}";
+    assert(send(c, conflict, sizeof conflict - 1) == 2);
     test_owner = 0xc0000008u;
     const char second[] = "{\"monster_overrides\":[{\"id\":43,\"slots\":[7],\"hooks\":[4],"
         "\"hook_options\":{\"priority\":10,\"all_variants\":true,\"actions\":[[1,2],[7,7]]}}]}";
@@ -1205,6 +1503,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 2; ++i) if (loaded[i]) assert(LD32(loaded[i]+136) == 0x44a00000);
     assert(!memcmp(&cpu, &saved, sizeof cpu));
     if (invalid) { assert(!hooks && !prev); return 0; }
+    if (!full) monster_drive(&cpu);
     if (shared) {
         if (argc == 3) test_slots(argv[2]);
         // An old SDK client calls the versioned Stage service directly after RM has registered.

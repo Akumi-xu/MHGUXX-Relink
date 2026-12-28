@@ -7,6 +7,7 @@ use gu_bindings::monster::{
     policy::{ActionRule, Condition},
     program::Opcode,
 };
+use rm::ops::{OVERLAY, PROFILE, PROGRAM};
 use serde::Deserialize;
 
 #[derive(Deserialize, Default)]
@@ -121,6 +122,14 @@ impl Ai {
         {
             return Err("empty, excessive or conflicting RM behavior".into());
         }
+        self.prepare(|h| hooks.has(h), |s| slots.contains(&s))
+    }
+
+    fn prepare(
+        &mut self,
+        has: impl Fn(Hook) -> bool,
+        allows: impl Fn(u8) -> bool,
+    ) -> Result<(), String> {
         for rule in self.profile.drain(..) {
             if rule.slot.is_some_and(|s| s >= 128) {
                 return Err("invalid AI trigger".into());
@@ -140,7 +149,7 @@ impl Ai {
                 When::Enraged(v) => Condition::Enraged(v),
                 When::PartBroken(i @ 0..=7) => Condition::PartBroken(i),
                 When::Area(i) if i < gu_bindings::stage::MAX_STAGE_AREAS => Condition::Area(i),
-                When::Predicate([id, arg]) if hooks.has(Hook::Predicate) => Condition::Custom {
+                When::Predicate([id, arg]) if has(Hook::Predicate) => Condition::Custom {
                     id: PredicateId(id),
                     arg,
                 },
@@ -148,11 +157,11 @@ impl Ai {
             };
             let outcome = match rule.then {
                 Then::Block => RuleOutcome::Block,
-                Then::Replace(slot) if slots.contains(&slot) => RuleOutcome::Replace {
+                Then::Replace(slot) if allows(slot) => RuleOutcome::Replace {
                     action: ActionId::new(3, slot),
                     mode: TransitionMode::Normal,
                 },
-                Then::Effect([id, arg]) if hooks.has(Hook::Effect) => RuleOutcome::Custom {
+                Then::Effect([id, arg]) if has(Hook::Effect) => RuleOutcome::Custom {
                     id: EffectId(id),
                     arg,
                 },
@@ -194,10 +203,9 @@ impl Ai {
                 .map_err(|e| format!("behavior program: {e:?}"))?;
             for word in &p.code {
                 let [op, group, slot, mode] = word.to_le_bytes();
-                if op == Opcode::RetReplace as u8
-                    && (group != 3 || mode != 0 || !slots.contains(&slot))
-                    || op == Opcode::CallPred as u8 && !hooks.has(Hook::Predicate)
-                    || op == Opcode::RetEffect as u8 && !hooks.has(Hook::Effect)
+                if op == Opcode::RetReplace as u8 && (group != 3 || mode != 0 || !allows(slot))
+                    || op == Opcode::CallPred as u8 && !has(Hook::Predicate)
+                    || op == Opcode::RetEffect as u8 && !has(Hook::Effect)
                 {
                     return Err("invalid behavior target or missing callback".into());
                 }
@@ -215,7 +223,7 @@ impl Ai {
             let mut bytes = e.bytes.as_slice();
             while bytes != [0xff] {
                 bytes = match bytes {
-                    [0, 3, slot, tail @ ..] if slots.contains(slot) => tail,
+                    [0, 3, slot, tail @ ..] if allows(*slot) => tail,
                     [0x39, tail @ ..] => tail,
                     [0x3c | 0x60 | 0x64, _, tail @ ..] => tail,
                     _ => return Err("unsupported or incomplete RM EMC instruction".into()),
@@ -251,22 +259,37 @@ impl Ai {
         (profile, program)
     }
 
-    pub(crate) fn install(mut self, kind: MonsterKind) -> Result<(), String> {
-        let api = BehaviorRegistry::current().ok_or("no monster behavior service")?;
+    fn overlay(&mut self, kind: MonsterKind) -> &'static EmcOverlay {
+        let rows: Vec<_> = self
+            .emc_overlay
+            .drain(..)
+            .map(|e| EmcScriptEntry {
+                table: e.table,
+                index: e.index,
+                len: e.bytes.len() as u16,
+                bytes: Box::leak(e.bytes.into_boxed_slice()).as_ptr(),
+            })
+            .collect();
+        let overlay = EmcOverlay::new(kind, Box::leak(rows.into_boxed_slice()));
+        Box::leak(Box::new(overlay))
+    }
+
+    pub(crate) fn install(mut self, kind: MonsterKind, owner: Option<u32>) -> Result<(), String> {
+        let register = |plan: Plan| -> Result<(), String> {
+            plan.install(false)
+                .ok_or_else(|| format!("behavior registration failed: {}", plan.op()))?;
+            if let Some(owner) = owner {
+                unsafe { state_mut() }
+                    .managed
+                    .entry(kind)
+                    .or_insert_with(|| Managed::new(owner))
+                    .plans
+                    .push((Vec::new(), plan));
+            }
+            Ok(())
+        };
         if !self.emc_overlay.is_empty() {
-            let rows: Vec<_> = self
-                .emc_overlay
-                .drain(..)
-                .map(|e| EmcScriptEntry {
-                    table: e.table,
-                    index: e.index,
-                    len: e.bytes.len() as u16,
-                    bytes: Box::leak(e.bytes.into_boxed_slice()).as_ptr(),
-                })
-                .collect();
-            let overlay = EmcOverlay::new(kind, Box::leak(rows.into_boxed_slice()));
-            api.register_emc_overlay(Box::leak(Box::new(overlay)))
-                .map_err(|e| format!("overlay: {e:?}"))?;
+            register(Plan::Overlay(self.overlay(kind)))?;
         }
         if self.dynamic {
             let alternatives = core::mem::take(&mut self.alternatives);
@@ -277,8 +300,8 @@ impl Ai {
                 .map(|ai| {
                     let (profile, program) = ai.compile(kind);
                     Set {
-                        profile: profile.map(ProfileRecord::build),
-                        program: program.map(ProgramRecord::build),
+                        profile: profile.map(|p| ProfileRecord::build(p, true)),
+                        program: program.map(|p| ProgramRecord::build(p, true)),
                     }
                 })
                 .collect();
@@ -286,15 +309,12 @@ impl Ai {
         } else {
             let (profile, program) = self.compile(kind);
             if let Some(p) = profile {
-                api.register_profile(p)
-                    .map_err(|e| format!("profile: {e:?}"))?;
+                register(Plan::Profile(p))?;
             }
             if let Some(p) = program {
-                api.register_program(p)
-                    .map_err(|e| format!("program: {e:?}"))?;
+                register(Plan::Program(p))?;
             }
         }
-        unsafe { state_mut() }.rm_ai.insert(kind);
         Ok(())
     }
 }
@@ -331,4 +351,145 @@ pub(super) fn select(ctx: &MonsterContext<'_>, count: u32) {
 
 pub(super) fn retire(actor: u32) {
     PICKS.with(|m| m.remove(&actor));
+}
+
+// GU may still be executing the previous script. Cache immutable validated revisions
+// (including the manifest) instead of invalidating live PCs or leaking per frame.
+#[derive(Clone, Copy)]
+enum Plan {
+    Profile(&'static BehaviorProfile),
+    Program(&'static BehaviorProgram),
+    Overlay(&'static EmcOverlay),
+}
+impl Plan {
+    fn install(self, replace: bool) -> Option<()> {
+        // Same registry and validators as the SDK, with a per-record RM action guard.
+        let status = unsafe {
+            match self {
+                Self::Profile(p) => set_profile(p, replace, true),
+                Self::Program(p) => set_program(p, replace, true),
+                Self::Overlay(p) => set_emc_overlay(p, replace),
+            }
+        };
+        (status == 0).then_some(())
+    }
+    fn op(self) -> u32 {
+        match self {
+            Self::Profile(_) => PROFILE,
+            Self::Program(_) => PROGRAM,
+            Self::Overlay(_) => OVERLAY,
+        }
+    }
+    fn same(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Profile(a), Self::Profile(b)) => core::ptr::eq(a, b),
+            (Self::Program(a), Self::Program(b)) => core::ptr::eq(a, b),
+            (Self::Overlay(a), Self::Overlay(b)) => core::ptr::eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+pub(super) struct Managed {
+    owner: u32,
+    plans: Vec<(Vec<u8>, Plan)>,
+}
+impl Managed {
+    fn new(owner: u32) -> Self {
+        Self {
+            owner,
+            plans: Vec::new(),
+        }
+    }
+}
+
+pub(super) fn manage(
+    kind: MonsterKind,
+    owner: u32,
+    op: u32,
+    mode: u32,
+    json: &[u8],
+    mask: u64,
+    slots: u128,
+) -> Option<()> {
+    let api = BehaviorRegistry::current()?;
+    let selector = MonsterSelector::for_species(kind);
+    let state = unsafe { state_mut() };
+    if state.rm_sets.contains_key(&kind) || mode > 2 || (mode == 2) != json.is_empty() {
+        return None;
+    }
+    let current = match op {
+        PROFILE => state
+            .profiles
+            .iter()
+            .find(|r| r.profile.selector == selector)
+            .map(|r| Plan::Profile(r.profile)),
+        PROGRAM => state
+            .programs
+            .iter()
+            .find(|r| r.program.kind == kind)
+            .map(|r| Plan::Program(r.program)),
+        OVERLAY => state.match_emc_overlay(kind).map(Plan::Overlay),
+        _ => return None,
+    };
+    let bank = state.managed.get(&kind);
+    if bank.is_some_and(|b| b.owner != owner)
+        || current.is_some_and(|p| {
+            mode == 0 || !bank.is_some_and(|b| b.plans.iter().any(|(_, q)| q.same(p)))
+        })
+    {
+        return None;
+    }
+    if mode == 2 {
+        return match current? {
+            Plan::Profile(_) => api.unregister_profile(&selector),
+            Plan::Program(_) => api.unregister_program(kind),
+            Plan::Overlay(_) => api.unregister_emc_overlay(kind),
+        }
+        .then_some(());
+    }
+    let bank = state
+        .managed
+        .entry(kind)
+        .or_insert_with(|| Managed::new(owner));
+    let plan = if let Some((_, p)) = bank
+        .plans
+        .iter()
+        .find(|(key, p)| p.op() == op && key == json)
+    {
+        *p
+    } else {
+        if bank.plans.len() >= 32 {
+            return None;
+        }
+        let mut ai = Ai::default();
+        match op {
+            PROFILE => ai.profile = serde_json::from_slice(json).ok()?,
+            PROGRAM => ai.program = Some(serde_json::from_slice(json).ok()?),
+            OVERLAY => ai.emc_overlay = serde_json::from_slice(json).ok()?,
+            _ => return None,
+        }
+        if ai.profile.len() > 256
+            || ai.emc_overlay.len() > 256
+            || op == OVERLAY && ai.emc_overlay.is_empty()
+        {
+            return None;
+        }
+        ai.prepare(
+            |h| mask & (1u64 << h as u8) != 0,
+            |s| s < 128 && slots & (1u128 << s) != 0,
+        )
+        .ok()?;
+        let plan = match op {
+            PROFILE => Plan::Profile(ai.compile(kind).0?),
+            PROGRAM => Plan::Program(ai.compile(kind).1?),
+            _ => Plan::Overlay(ai.overlay(kind)),
+        };
+        bank.plans.push((json.to_vec(), plan));
+        plan
+    };
+    if current.is_some_and(|old| old.same(plan)) {
+        return Some(());
+    }
+    plan.install(true)
 }

@@ -27,7 +27,7 @@ extern const unsigned char relink_gu[], relink_gu_end[];
 
 // layout.ld; code, data, bss and original-call slots are outside the heap and module ranges.
 _Static_assert(GU_CONTENT_BASE >= PLUGIN2_END && GU_CONTENT_END < GUEST_SPACE, "GU content region");
-static struct { uint32_t magic, start, apply, end, text_end, test, compat, trace; } image;
+static struct { uint32_t magic, start, apply, end, text_end, test, compat, trace, op; } image;
 static bool shared_sdk, committed;
 static uint32_t text, scratch;
 #define APP_RUN (text + 0xb8692cu)
@@ -219,16 +219,44 @@ static int gu_trace(void *opaque, uint32_t area, const RmMonsterTraceV1 *q, RmMo
     return rc;
 }
 
+// Private tail stays on the adapter side; no guest addresses enter the mod ABI.
+typedef struct { RmMonsterHookV1 event; uint32_t actor, hit[7]; } MonsterCall;
+typedef struct { Cpu *cpu; uint32_t owner, packet; } MonsterContext;
+static int gu_op(void *opaque, RmMonsterOpV1 *op, const char *json, uint32_t len) {
+    MonsterContext *ctx = opaque;
+    static _Thread_local bool busy;
+    _Static_assert(sizeof *op == 128 && sizeof *op + RM_MONSTER_OP_JSON_MAX <= RM_CONTENT_BATCH_MAX, "op ABI");
+    if (busy || len > RM_MONSTER_OP_JSON_MAX || (len && !json)) return -1;
+    busy = true;
+    Cpu *c = ctx->cpu, saved = *c;
+    // Startup batches have been drained before the first live monster callback.
+    memcpy(G2H(scratch), op, sizeof *op);
+    if (len) memcpy(G2H(scratch + sizeof *op), json, len);
+    c->r[0] = ctx->owner;
+    c->r[1] = ctx->packet;
+    c->r[2] = scratch;
+    c->r[3] = len;
+    guest_call(c, image.op);
+    int rc = c->r[0] ? -1 : 0;
+    *c = saved;
+    if (!rc) memcpy(op, G2H(scratch), sizeof *op);
+    busy = false;
+    return rc;
+}
+
 _Static_assert(sizeof(RmMonsterFrameV1) == 104, "monster frame ABI");
 static void gu_monster(Cpu *c) {
     uint32_t owner = c->r[0], src = c->r[1];
     c->r[0] = RM_MONSTER_DEFAULT;
     _Static_assert(sizeof(RmMonsterHookV1) == 64 && offsetof(RmMonsterHookV1, result) == 48, "hook ABI");
-    if (c->r[2] == sizeof(RmMonsterHookV1)) {
+    _Static_assert(sizeof(MonsterCall) == 96, "adapter hook context");
+    bool scoped = c->r[2] == sizeof(MonsterCall);
+    if (scoped || c->r[2] == sizeof(RmMonsterHookV1)) {
         RmMonsterHookV1 event;
-        if (!owner || !kernel_mapped(src, sizeof event)) return;
+        if (!owner || !kernel_mapped(src, c->r[2])) return;
+        MonsterContext ctx = {c, owner, src};
         memcpy(&event, G2H(src), sizeof event);
-        if (event.size != sizeof event || rm_monster_hook(owner, &event) != 1) return;
+        if (event.size != sizeof event || rm_monster_hook_scoped(owner, &event, scoped ? gu_op : NULL, &ctx) != 1) return;
         memcpy(G2H(src + offsetof(RmMonsterHookV1, result)), event.result, sizeof event.result);
         c->r[0] = 1;
         return;
@@ -442,7 +470,7 @@ void gu_content_init(void) {
     memcpy(&image, relink_gu, sizeof image);
     if (image.magic != 0x31475552 || image.end > GU_CONTENT_TRAMP || image.end <= GU_CONTENT_BASE ||
         size > image.end - GU_CONTENT_BASE || image.text_end > GU_CONTENT_BASE + size || image.test ||
-        !in_text(image.start) || !in_text(image.apply) || !in_text(image.compat) || !in_text(image.trace))
+        !in_text(image.start) || !in_text(image.apply) || !in_text(image.compat) || !in_text(image.trace) || !in_text(image.op))
         FATAL("invalid GU content adapter\n");
     uint32_t services[] = {loader_find_symbol("memalign"), loader_find_symbol("free"),
         hle_register("gu:attach", gu_attach), hle_register("gu:log", gu_log),

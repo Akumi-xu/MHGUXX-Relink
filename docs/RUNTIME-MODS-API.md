@@ -665,6 +665,7 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
 | 功能 | Lua | WASM（`rm` 导入） | Native（独立导出） |
 | --- | --- | --- | --- |
 | [通用控制器 V1](#rm-通用控制器-v1) | `rm.register_controller_v1(update,hud,monster_hook)` | `rm_register_controller_v1(flags,exchange)` | `rm_native_register_controller_v1(api,&spec)` |
+| [怪物回调操作 V1](RUNTIME-MODS-MONSTERS.md#回调内怪物操作-v1) | `rm.monster_op_v1{op=rm.MOP_ACTION,slot=9}` | `rm_monster_op_v1(&op,json,len)` | `rm_native_monster_op_v1(api,&op,json,len)` |
 | 怪物 V2 | `rm.register_monsters_v2(json, think)` 或 `mhgu.native_rows(rows, think)` 后 `mhgu.finalize()` | `rm_register_monsters_v2(ptr,len,exchange)`，导出 `rmod_monster_think_v2` | `rm_native_register_monsters_v2`，保留只读 V1 |
 | 时间轴、额外关节与听者 | `rm.monster_observation_v1()`、`rm.monster_cue_v1`、`rm.monster_spatial_v1` | `rm_monster_observation_v1(out)`、`rm_monster_cue_v1`、`rm_monster_spatial_v1` | `rm_native_monster_observation_v1` 和 `mod_native_monster.h` 内联函数 |
 | 独立弹体、动态攻击、骨骼与材质 | `rm.monster_action_v1`、`rm.monster_action_state_v1` | `rm_monster_action_v1`、`rm_monster_action_state_v1` | `rm_native_monster_action_v1`、`rm_native_monster_action_state_v1` |
@@ -723,8 +724,8 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 - `monsters` 的 `id` 必填；默认需要 `name`，只有[继承原生行](RUNTIME-MODS-MONSTERS.md#最小动作图)时省略。`template` 指原版大型怪物模板，省略则为独立物种。独立物种通常提供 `resources:[{slot:0,path:...}]` 主模型和图标，可选 `no_terrain`。每种[资源槽](../runtime/gu/bindings/src/monster/species/resources.rs)最多一条。图标二选一：`atlas=0..195` 或 `texture={code,path}`（唯一编号 ≥197）。可设 `hunter_rank_points`、`alerts_hunters`、`bgm={path,track}`。`behavior=true` 允许按游戏类名读取 `nativeNX/enemy/<stem>/main.em` 或 `main.emc`；混用时沿用旧运行时的资源查找规则。
 - 独立物种还可通过 [`controller` 动作图](RUNTIME-MODS-MONSTERS.md)驱动通用大型怪物，设置 `resource_template` 继承资源。动作图和 `behavior: true` 互斥。三端都能用 `monsters[].ailments` 设置异常规则；`controller.callback=true` 选择本批 V2 回调，可按帧控制 `gather`、`platform` 和本地单人 `carry`。这里的 `controller` 与顶层风格表 `controllers` 无关。
 - `monsters[].note` 定义图鉴。`controller.moves[].flight`、`air_reaction`、`air_slain` 和 `moves[].camera` 可直接写入动作图。`actions:true` 需配合 `callback:true`，可逐帧调整目标、仇恨、肉质、部位、异常、攻防和关节判定。离线单人任务可请求[预留行增援、召唤物撤退及原生换区](RUNTIME-MODS-MONSTERS.md#单人增援撤退与换区)。`sync` 和 `sync_effects` 是可选的动作与表现同步，不同步完整战斗状态。
-- `monsters[].hooks` 和 `monster_overrides[].hooks` 可向本模组的通用控制器订阅[生命周期、AI、战斗和同步事件](RUNTIME-MODS-MONSTERS.md#rm-事件与决策)。三端共用 64 字节 `RmMonsterHookV1`（1..41）。可通过 `hook_options` 按变种、任务等级、地图筛选，多个模组按优先级监听，V2 接管仍独占。`monsters[].ai` 接受行为规则、受校验的决策程序和受限 EMC 片段；事件 39 可按实例选择已注册的 `alternatives`。AI 不与动作图同时声明。
-- [`monster_overrides`](RUNTIME-MODS-MONSTERS.md#接管已有物种与图鉴)：仅订阅事件可用普通批次提交 `[{id,slots,hooks}]`；V2 回调批次可提交 `[{id,slots,hooks?,takeover?,watch_joints?,zones?,attack_rows?}]`，只接管指定物种的原生动作，不另注册物种或替换资源。它和 `monsters[].controller` 均可单独启用。
+- `monsters[].hooks` 和 `monster_overrides[].hooks` 可向本模组的通用控制器订阅[生命周期、AI、战斗和同步事件](RUNTIME-MODS-MONSTERS.md#rm-事件与决策)。三端共用 64 字节 `RmMonsterHookV1`（1..50）。42 是初始化后通知，43 可主动选招，44 是每物种独占的 `DRIVE`，45..50 允许通用大型物种自定义动作包和快照。可通过 `hook_options` 按变种、任务等级、地图筛选，多个模组按优先级监听，V2 接管仍独占。`monsters[].ai` 接受行为规则、受校验的决策程序和受限 EMC 片段；事件 39 可按实例选择已注册的 `alternatives`。AI 不与动作图同时声明。
+- [`monster_overrides`](RUNTIME-MODS-MONSTERS.md#接管已有物种与图鉴)：仅订阅事件可用普通批次提交 `[{id,slots,hooks}]`；V2 回调批次可提交 `[{id,slots,hooks?,takeover?,watch_joints?,zones?,attack_rows?}]`，只接管指定物种的原生动作，不另注册物种或替换资源。普通批次的 `id:0,slots:[]` 只可订阅 32、33 作为全局 AI 中间件。它和 `monsters[].controller` 均可单独启用。
 - `rewards`：`{species,rank,groups:[{condition,entries:[{item,quantity,weight}]}]}`。物种和自定义道具必须已注册或在同批定义。`rank=0..4`，同一物种/等级不能重复。条件可用 `capture`、`part_break_1` 至 `part_break_5`。每项数量 1..99，权重 1..100，每组合计 100，整行须能装入 GU 的 468 字节奖励表。
 - `icons`：`{slot:128..255,path}` 私有图标。顶层 `resources`：每批至多 512 个不重复的 `{kind,path}`，`kind` 限 `arc/mod/tex/lmt`，任务初始化时异步请求。这里的 `path` 是无扩展名的游戏资源名，1..63 字节，反斜杠分段，只用字母、数字、下划线和连字符。**成功注册不代表资源存在**，模型、场景、任务文件、动画、音频与贴图等由作者提供。
 
@@ -821,6 +822,7 @@ assert(rm.register_controller_v1(
 - Lua HUD 仅在此绘制回调内可用：`rm.hud_rect(x,y,x2,y2,color,rounding?)`、`hud_circle(x,y,r,color)`、`hud_triangle(x,y,x2,y2,x3,y3,color)`、`hud_image(tex,x,y,x2,y2,u,v,u2,v2,color)`、`hud_text(x,y,px,color,text)` 和 `hud_measure(px,text)`（返回宽、高），均以 `rm.` 为前缀。使用像素坐标、0..1 UV、`0xRRGGBBAA` 颜色，文本 1..400 字节。与 RMS1 的颜色顺序不同。
 - Native 用 `rm_native_lookup` 查找独立导出，按 [`RmControllerV1`](../runtime/mod_native_content.h) 填 `size=sizeof spec, version=1, user, update, hud, monster`，未用函数填 `NULL`。回调前两个参数为自己的 `api,user`；绘制使用借用的 [`RmHudFrame`](../runtime/mod_native.h)。`RmHostApi` v13/v17 表布局不变。
 - WASM 通过 [`rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h) 注册，按位或选择导出：`1` → `void rmod_update_v1(float)`，`2` → `void rmod_hud_v1(float,float,int)`，`4` → `int rmod_monster_hook_v1(RmMonsterHookV1 *)`。仅开位 4 时需要一个常驻、4 字节对齐的 64 字节交换区，否则传 0。使用 `rm_hud_*` 绘制。Native/WASM 登记成功返回 0，失败 -1；Lua 成功返回 `true`，失败 `nil, err`。旧宿主请探测 Lua/Native 入口；导入新函数的 WASM 需要新宿主。
+- 仅本模组的 `monster_hook` 内可调用[怪物操作 V1](RUNTIME-MODS-MONSTERS.md#回调内怪物操作-v1)。操作结构为独立的 128 字节，不要与事件交换区混用。每次回调最多 64 次操作；写入仅限当前实例的 `DRIVE`，不是 `update`、HUD 或 V2 回调。
 - [三端事件字段及返回值](RUNTIME-MODS-MONSTERS.md#rm-事件与决策)；[Native/WASM 同源示例](../tests/controller_mod.c)。
 
 ##### 外部武器风格模块 RMS1

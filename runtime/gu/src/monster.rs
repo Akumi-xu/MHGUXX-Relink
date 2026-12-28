@@ -41,19 +41,20 @@ struct HookEntry {
 }
 
 struct ProfileRecord {
+    rm: bool,
     profile: &'static BehaviorProfile,
     /// Rule indices bucketed by `trigger.group` for fast dispatch.
     by_group: BTreeMap<u8, Vec<usize>>,
 }
 
 impl ProfileRecord {
-    fn build(profile: &'static BehaviorProfile) -> Self {
+    fn build(profile: &'static BehaviorProfile, rm: bool) -> Self {
         let rules = unsafe { profile.rules() };
         let mut by_group: BTreeMap<u8, Vec<usize>> = BTreeMap::new();
         for (idx, rule) in rules.iter().enumerate() {
             by_group.entry(rule.trigger.group).or_default().push(idx);
         }
-        Self { profile, by_group }
+        Self { rm, profile, by_group }
     }
 }
 
@@ -74,6 +75,7 @@ fn action_index(entries: impl IntoIterator<Item = ProgramEntry>) -> ActionIndex 
 }
 
 struct ProgramRecord {
+    rm: bool,
     program: &'static BehaviorProgram,
     on_action: ActionIndex,
     after_action: ActionIndex,
@@ -81,7 +83,7 @@ struct ProgramRecord {
 }
 
 impl ProgramRecord {
-    fn build(program: &'static BehaviorProgram) -> Self {
+    fn build(program: &'static BehaviorProgram, rm: bool) -> Self {
         let (entries, _, _) = unsafe { program.slices() };
         let matching = |kind| {
             entries
@@ -92,6 +94,7 @@ impl ProgramRecord {
         let mut think_entries: Vec<_> = matching(TriggerKind::Think).collect();
         think_entries.sort_by_key(|entry| core::cmp::Reverse(entry.priority));
         Self {
+            rm,
             program,
             on_action: action_index(matching(TriggerKind::ActionRequest)),
             after_action: action_index(matching(TriggerKind::AfterAction)),
@@ -172,8 +175,8 @@ struct RegistryState {
     predicates: Vec<PredicateEntry>,
     effects: Vec<EffectEntry>,
     middlewares: Vec<MiddlewareEntry>,
-    rm_ai: alloc::collections::BTreeSet<MonsterKind>,
     rm_sets: BTreeMap<MonsterKind, Vec<ai::Set>>,
+    managed: BTreeMap<MonsterKind, ai::Managed>,
     seen_actors: Vec<(u32, u8)>,
     rng_state: u32,
 }
@@ -191,8 +194,8 @@ impl RegistryState {
             predicates: Vec::new(),
             effects: Vec::new(),
             middlewares: Vec::new(),
-            rm_ai: alloc::collections::BTreeSet::new(),
             rm_sets: BTreeMap::new(),
+            managed: BTreeMap::new(),
             seen_actors: Vec::new(),
             rng_state: 0x1357_9bdf,
         }
@@ -301,7 +304,7 @@ unsafe fn set_hooks(
     0
 }
 
-unsafe fn set_profile(profile: *const BehaviorProfile, allow_replace: bool) -> u32 {
+unsafe fn set_profile(profile: *const BehaviorProfile, allow_replace: bool, rm: bool) -> u32 {
     if !on_game_thread() || profile.is_null() {
         return 1;
     }
@@ -322,10 +325,10 @@ unsafe fn set_profile(profile: *const BehaviorProfile, allow_replace: bool) -> u
         if !allow_replace {
             return 2;
         }
-        *existing = ProfileRecord::build(profile);
+        *existing = ProfileRecord::build(profile, rm);
         return 0;
     }
-    state.profiles.push(ProfileRecord::build(profile));
+    state.profiles.push(ProfileRecord::build(profile, rm));
     state.profiles.sort_by(|a, b| {
         b.profile
             .selector
@@ -335,7 +338,7 @@ unsafe fn set_profile(profile: *const BehaviorProfile, allow_replace: bool) -> u
     0
 }
 
-unsafe fn set_program(program: *const BehaviorProgram, allow_replace: bool) -> u32 {
+unsafe fn set_program(program: *const BehaviorProgram, allow_replace: bool, rm: bool) -> u32 {
     if !on_game_thread() || program.is_null() {
         return 1;
     }
@@ -353,10 +356,10 @@ unsafe fn set_program(program: *const BehaviorProgram, allow_replace: bool) -> u
         if !allow_replace {
             return 2;
         }
-        *existing = ProgramRecord::build(program);
+        *existing = ProgramRecord::build(program, rm);
         return 0;
     }
-    state.programs.push(ProgramRecord::build(program));
+    state.programs.push(ProgramRecord::build(program, rm));
     0
 }
 
@@ -409,16 +412,16 @@ unsafe extern "C" fn upsert_hooks(s: *const MonsterSelector, h: *const BehaviorH
     unsafe { set_hooks(s, h, true) }
 }
 unsafe extern "C" fn register_profile(p: *const BehaviorProfile) -> u32 {
-    unsafe { set_profile(p, false) }
+    unsafe { set_profile(p, false, false) }
 }
 unsafe extern "C" fn upsert_profile(p: *const BehaviorProfile) -> u32 {
-    unsafe { set_profile(p, true) }
+    unsafe { set_profile(p, true, false) }
 }
 unsafe extern "C" fn register_program(p: *const BehaviorProgram) -> u32 {
-    unsafe { set_program(p, false) }
+    unsafe { set_program(p, false, false) }
 }
 unsafe extern "C" fn upsert_program(p: *const BehaviorProgram) -> u32 {
-    unsafe { set_program(p, true) }
+    unsafe { set_program(p, true, false) }
 }
 unsafe extern "C" fn register_predicate(
     id: PredicateId,
@@ -600,9 +603,10 @@ unsafe fn action_dispatch(actor: u32, group: u32, slot: i32, mode: i32, extra: i
         decision = result;
     }
     if decision == ActionDecision::Native {
-        let normal = !state.rm_ai.contains(&ctx.kind()) ||
-            (group == 3 && (0..128).contains(&slot) && mode == 0 && rm::can_choose(&ctx));
-        if normal && let Some(record) = state.match_profile(&ctx)
+        // Scope RM restrictions to the matched record, not other SDK registrations on this kind.
+        let normal = |ctx: &MonsterContext<'_>| group == 3 && (0..128).contains(&slot) && mode == 0 && rm::can_choose(ctx);
+        if let Some(record) = state.match_profile(&ctx)
+            && (!record.rm || normal(&ctx))
             && let Some(indices) = record.by_group.get(&requested.group)
         {
             let rules = unsafe { record.profile.rules() };
@@ -619,7 +623,9 @@ unsafe fn action_dispatch(actor: u32, group: u32, slot: i32, mode: i32, extra: i
             };
         }
 
-        if normal && decision == ActionDecision::Native && state.match_program(&ctx).is_some() {
+        if decision == ActionDecision::Native
+            && state.match_program(&ctx).is_some_and(|p| !p.rm || normal(&ctx))
+        {
             let roll = state.next_roll();
             let record = state.match_program(&ctx).unwrap();
             let (_, code, consts) = unsafe { record.program.slices() };
@@ -735,6 +741,12 @@ unsafe fn enemy_update(actor: u32) {
     let sets = state.rm_sets.get(&ctx.kind()).map(Vec::len);
     rm::update(&mut ctx, is_new_actor, area_changed_from);
     if let Some(n) = sets { ai::select(&ctx, n as u32); }
+    let choice = if rm::listens(ctx.kind(), Hook::Think) && !crate::species::controller::has_graph(ctx.kind()) {
+        rm::decision(&ctx, Hook::Think, [rm::action_word(ctx.previous_action()), ctx.action_seed().into(), 0, 0])
+    } else { None };
+    if let Some(ActionDecision::Replace { action, mode }) = choice {
+        ctx.request_action(action, mode);
+    }
     if let Some(hooks) = hooks {
         if let Some(from) = area_changed_from {
             if let Some(on_event) = hooks.on_event {
@@ -749,7 +761,7 @@ unsafe fn enemy_update(actor: u32) {
             }
         }
 
-        if ctx.locally_owned()
+        if choice.is_none() && ctx.locally_owned()
             && let Some(on_think) = hooks.on_think
             && let ActionDecision::Replace { action, mode } = unsafe { on_think(&mut ctx) }
         {
@@ -765,8 +777,9 @@ unsafe fn enemy_update(actor: u32) {
     // An action-tick callback may request a transition through action_dispatch.
     // End the previous mutable borrow before calling it, then look up the current program.
     let state = unsafe { state_mut() };
-    if ctx.locally_owned() && state.match_program(&ctx).is_some()
-        && (!state.rm_ai.contains(&ctx.kind()) || rm::can_choose(&ctx)) {
+    if choice.is_none() && ctx.locally_owned()
+        && state.match_program(&ctx).is_some_and(|p| !p.rm || rm::can_choose(&ctx))
+    {
         let roll = state.next_roll();
         let record = state.match_program(&ctx).unwrap();
         if !record.think_entries.is_empty() {

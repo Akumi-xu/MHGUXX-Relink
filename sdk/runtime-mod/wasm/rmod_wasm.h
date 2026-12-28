@@ -71,6 +71,8 @@ RM_IMPORT("rm_ui_page") extern int rm_ui_page(const char *title, int tl, const c
 // Flags 1: void rmod_update_v1(float), 2: void rmod_hud_v1(float,float,int),
 // 4: int rmod_monster_hook_v1(RmMonsterHookV1 *). Supply a static exchange for flag 4 only.
 struct RmMonsterHookV1;
+struct RmMonsterOpV1;
+RM_IMPORT("rm_monster_op_v1") extern int rm_monster_op_v1(struct RmMonsterOpV1 *op, const char *json, unsigned len);
 RM_IMPORT("rm_register_controller_v1") extern int rm_register_controller_v1(unsigned flags, struct RmMonsterHookV1 *exchange);
 // Startup only, copied UTF-8 JSON (1..1048576 bytes total, no NUL). One batch, eight with a controller.
 RM_IMPORT("rm_register_content") extern int rm_register_content(const char *json, int len);

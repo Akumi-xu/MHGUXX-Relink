@@ -21,9 +21,22 @@ pub(crate) fn contact(ctx: &MonsterContext<'_>, hit: &mut Contact<'_>) {
             | u32::from(hit.hit_reaction()) << 8
             | u32::from(hit.incoming_yaw()) << 16,
     ];
-    if let Some([mask, stun, thunder, reaction]) = ask(ctx, HunterHit, args, |_, r| {
-        ((1..=7).contains(&r[0]) && r[1] <= 32767 && r[2] <= 32767 && r[3] < 256).then_some(r)
-    }) {
+    let (group, slot) = hit.hunter_action();
+    let [x, y, z] = hit.hunter_position().map(f32::to_bits);
+    let detail = [
+        group.into(),
+        slot.into(),
+        hit.hunter_yaw().into(),
+        hit.evade_invulnerability_remaining().to_bits(),
+        x,
+        y,
+        z,
+    ];
+    if let Some([mask, stun, thunder, reaction]) =
+        ask_detail(ctx, HunterHit, args, detail, None, |_, r| {
+            ((1..=7).contains(&r[0]) && r[1] <= 32767 && r[2] <= 32767 && r[3] < 256).then_some(r)
+        })
+    {
         if mask & 1 != 0 {
             hit.set_stun(stun as i16);
         }
@@ -160,15 +173,17 @@ fn emc(ctx: &mut MonsterContext<'_>) {
         ctx.next_emc_action().map_or(u32::MAX, action_word),
     ];
     let choice = ask(ctx, Emc, args, |s, [op, n, ..]| match op {
-        1..=3 => Some((op, 0)),
-        4 if n < 255 && s.options.emc_states.contains(&(n as u8)) => Some((op, n as u8)),
+        1..=3 => Some((op, 0, s)),
+        4 if n < 255 && s.options.emc_states.contains(&(n as u8)) => Some((op, n as u8, s)),
+        5 => Some((op, 0, s)),
         _ => None,
     });
     match choice {
-        Some((1, _)) => ctx.schedule_emc(),
-        Some((2, _)) => ctx.resume_emc(),
-        Some((3, _)) => ctx.interrupt_emc_for_reaction(),
-        Some((4, n)) => ctx.resume_emc_at_state(n),
+        Some((1, _, _)) => ctx.schedule_emc(),
+        Some((2, _, _)) => ctx.resume_emc(),
+        Some((3, _, _)) => ctx.interrupt_emc_for_reaction(),
+        Some((4, n, _)) => ctx.resume_emc_at_state(n),
+        Some((5, _, sub)) => ctx.resume_into_next_action(|a| sub.accepts(a)),
         _ => (),
     }
 }
