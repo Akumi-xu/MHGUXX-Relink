@@ -65,3 +65,10 @@ run216：主播模式增强三（自定义主题颜色、每设备不透明度�
 - 云面板遮罩只对「连接设置」页与状态栏文本生效；列表中的远程存档名（`ui.names`）与选择/确认页显示的远程文件名不打码；游戏本体绘制的界面不遮罩。
 - KEYS/COMBO 持久化文件为明文 `keys=N/combo=N`，随配置目录存放；重置只清该计数，不删其他文件；APM/当前连击/历史条不持久化。
 - 鼠标轨迹为相对位移的近似可视化（24 帧、0.92 半径截断），不是屏幕坐标轨迹；合成 `mousemove` 与真实鼠标共用同一路径。
+
+== 提交后最终验证（master `baddd60e`，run216）==
+- 本地 `make ci`：`ci_rc=0`，`runtime-mod-test` **1689 checks** 双后端 0 failures、docs **93/0**、audio 57、rmod_check 22、native-abi v17、settings-locale 6、hit-settle 7；`test-settings`、`test-settings-panel`、`test-settings-locale`、`preview-bindings`、`test-actions` 全部通过；`make leak-runtime-mod` 未改运行时模块（run213 基线 1689/0、skip-WASM 1410/0）。
+- Android arm64 交叉编译：`make -j8 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview` → `android_rc=0`（仅编译未真机）。
+- GitHub `runtime-mods` CI（`baddd60e`）：**success**。
+- GitHub Windows runtime CI（run `52312135698`，`baddd60e`）：**success**，`host-symbols: 23/23 COFF symbols + 58/58 exports OK`（Windows 构建 + runtime-mod 测试 + 宿主导出守卫）。
+- 提交：`baddd60e` 功能+文档；随后 docs 提交记录本段最终验证（docs-only CI 入队）。
