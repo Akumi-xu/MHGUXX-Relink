@@ -203,6 +203,33 @@ ActionTab &acts() {
 }
 // (the key pressed while a key is being chosen, or KEY_MOUSE + a mouse button; -1: none yet)
 std::atomic<int> captured_key{-1};
+// Game actions chord capture: while an action is being chosen, the inputs pressed go into a queue (host/event thread)
+// and the capture view adds them to the chord (a+b, up to ACT_CHORD). The chord is committed once all are released.
+static SDL_SpinLock capture_lock;
+static int capture_queue[8], capture_queue_n;
+static int capture_chord_codes[ACT_CHORD], capture_chord_n;  // (UI thread)
+std::atomic<bool> capture_chord{false};
+static void capture_chord_reset(void) {
+    SDL_LockSpinlock(&capture_lock);
+    capture_queue_n = 0;
+    SDL_UnlockSpinlock(&capture_lock);
+    capture_chord_n = 0;
+}
+static void capture_chord_push(int code) {
+    if (code <= 0) return;
+    SDL_LockSpinlock(&capture_lock);
+    if (capture_queue_n < (int)(sizeof capture_queue / sizeof *capture_queue)) capture_queue[capture_queue_n++] = code;
+    SDL_UnlockSpinlock(&capture_lock);
+}
+static int capture_chord_drain(int *out, int max) {
+    SDL_LockSpinlock(&capture_lock);
+    int n = capture_queue_n < max ? capture_queue_n : max;
+    if (n) memcpy(out, capture_queue, (size_t)n * sizeof *out);
+    if (n < capture_queue_n) memmove(capture_queue, capture_queue + n, (size_t)(capture_queue_n - n) * sizeof *capture_queue);
+    capture_queue_n -= n;
+    SDL_UnlockSpinlock(&capture_lock);
+    return n;
+}
 bool forge_requested;  // the Mods tab's "Open the Forge menu" (game thread, as the rest of the panel)
 const char *tr(const char *text) { return settings_text(s.draft.language, text); }
 // A language's own name in the Language list, or its English one while the menus' font has no glyph for it (no
@@ -1543,26 +1570,34 @@ void action_capture(int id, bool add) {
     acts().capture_add = add;
     acts().capture_start = SDL_GetTicks();
     captured_key = -1;
+    capture_chord_reset();
     push(View::KeyCapture, "capture.cancel");
 }
 int panel_sources(void *, int btn, int dev, int *out, int max);
 const char *scheme_name(int dev);
 void row_chosen(int row, int code, uint64_t changed);
 bool bind_take(int key);
-// Takes an input for the action or merged row being set (acts().capture, capture_row, capture_add). false: refused
-// (s.error says why when it is worth saying)
-bool action_take(int code) {
+// Takes a chord (one or more inputs, a+b) for the action or merged row being set (acts().capture, capture_row,
+// capture_add). false: refused (s.error says why when it is worth saying)
+bool action_take_chord(const int *codes, int n) {
     ActionTab &a = acts();
-    if (code <= 0 || act_input_device(code) != a.dev)
+    if (!codes || n < 1 || n > ACT_CHORD)
         return false;
-    if (code >= BV_STICK_L_UP && code <= BV_STICK_R_RIGHT) {
-        s.error = tr("The sticks' directions can't be bound yet: the game reads each stick as a whole.");
-        return false;
-    }
-    const char *reserved = code < SDL_SCANCODE_COUNT ? key_reserved(code) : nullptr;
-    if (reserved) {
-        s.error = fmt("That key is the recomp's own (%s).", tr(reserved));
-        return false;
+    for (int i = 0; i < n; i++) {
+        int code = codes[i];
+        if (code <= 0 || act_input_device(code) != a.dev)
+            return false;
+        if (code >= BV_STICK_L_UP && code <= BV_STICK_R_RIGHT) {
+            s.error = tr("The sticks' directions can't be bound yet: the game reads each stick as a whole.");
+            return false;
+        }
+        const char *reserved = code < SDL_SCANCODE_COUNT ? key_reserved(code) : nullptr;
+        if (reserved) {
+            s.error = fmt("That key is the recomp's own (%s).", tr(reserved));
+            return false;
+        }
+        for (int j = 0; j < i; j++)
+            if (codes[j] == code) return false;
     }
     ActBinding row_binding, &b = a.capture_row >= 0 ? row_binding : action_slot(a.capture);
     if (a.capture_row >= 0) {
@@ -1575,11 +1610,19 @@ bool action_take(int code) {
         b.set = true;
     }
     bool have = false;
-    for (int i = 0; i < b.n; i++)
-        have |= b.alt[i].n == 1 && b.alt[i].code[0] == code;
+    for (int i = 0; i < b.n && !have; i++) {
+        if (b.alt[i].n != n) continue;
+        bool same = true;
+        for (int k = 0; k < n && same; k++) {
+            bool in = false;
+            for (int m = 0; m < b.alt[i].n; m++) in |= b.alt[i].code[m] == codes[k];
+            same = in;
+        }
+        have = same;
+    }
     if (!have && b.n < ACT_ALTS) {
-        b.alt[b.n].n = 1;
-        b.alt[b.n].code[0] = code;
+        b.alt[b.n].n = n;
+        for (int k = 0; k < n; k++) b.alt[b.n].code[k] = codes[k];
         b.n++;
     }
     if (!a.draft.enable) {  // (a binding chosen with the layer off would do nothing: the player means it on)
@@ -1596,35 +1639,81 @@ bool action_take(int code) {
         if (s.error.empty()) s.error = note;
         else s.error += " " + note;
     }
-    if (a.capture_row >= 0) {  // Simple: the row's actions, then the other rows lose the input
+    if (a.capture_row >= 0) {  // Simple: the row's actions, then the other rows lose the inputs
         int row = a.capture_row;
         act_row_set(&a.draft, a.dev, row, &row_binding);
-        uint64_t took = act_row_claim(&a.draft, a.dev, row, code, panel_sources, nullptr, input_view_dash_zr());
-        row_chosen(row, code, took);
+        uint64_t took = 0;
+        for (int k = 0; k < n; k++)
+            took |= act_row_claim(&a.draft, a.dev, row, codes[k], panel_sources, nullptr, input_view_dash_zr());
+        row_chosen(row, codes[0], took);
         return true;
     }
     action_touch();
     return true;
 }
+bool action_take(int code) { return action_take_chord(&code, 1); }
+// Capture view for a Game actions input: hold one input (single) or several together (a chord, up to ACT_CHORD) and
+// release them all to set it. Esc / the Cancel row cancels; the controller gives up after 8 s without an input.
 void action_capture_rows(std::vector<Row> &r) {
     ActionTab &a = acts();
-    int code = captured_key.exchange(-1);
     bool pad = a.dev == 0;
-    bool done = false;
-    if (code == SDL_SCANCODE_ESCAPE || (pad && SDL_GetTicks() - a.capture_start > 8000))
-        done = true;
-    else if (code > 0 && action_take(code))
-        done = true;
-    if (done) {
-        std::string note = s.error;  // (what the choice did to the other rows: pop() clears it)
+    int incoming[8];
+    int nq = capture_chord_drain(incoming, 8);
+    bool cancel = false;
+    for (int i = 0; i < nq && !cancel; i++) {
+        int code = incoming[i];
+        if (code == SDL_SCANCODE_ESCAPE) { cancel = true; break; }
+        if (code <= 0 || act_input_device(code) != a.dev) continue;
+        bool have = false;
+        for (int k = 0; k < capture_chord_n; k++) have |= capture_chord_codes[k] == code;
+        if (have) continue;
+        if (code >= BV_STICK_L_UP && code <= BV_STICK_R_RIGHT) {
+            s.error = tr("The sticks' directions can't be bound yet: the game reads each stick as a whole.");
+            continue;
+        }
+        const char *reserved = code < SDL_SCANCODE_COUNT ? key_reserved(code) : nullptr;
+        if (reserved) {
+            s.error = fmt("That key is the recomp's own (%s).", tr(reserved));
+            continue;
+        }
+        if (capture_chord_n == ACT_CHORD) {
+            s.error = tr("A combination can have up to three inputs.");
+            continue;
+        }
+        capture_chord_codes[capture_chord_n++] = code;
+        a.capture_start = SDL_GetTicks();
+    }
+    bool held = false;
+    if (capture_chord_n) {
+        int now[64];
+        int nn = host_input_held(now, 64);
+        for (int k = 0; k < capture_chord_n && !held; k++)
+            for (int i = 0; i < nn; i++)
+                if (now[i] == capture_chord_codes[k]) { held = true; break; }
+    }
+    if (!cancel && capture_chord_n && !held) {
+        if (action_take_chord(capture_chord_codes, capture_chord_n)) {
+            std::string note = s.error;  // (what the choice did to the other rows: pop() clears it)
+            capture_chord_n = 0;
+            a.capture = -1;
+            a.capture_row = -1;
+            pop();
+            s.error = note;
+            return;
+        }
+        capture_chord_n = 0;  // (refused: let the player try again)
+    }
+    if (cancel || (pad && !capture_chord_n && SDL_GetTicks() - a.capture_start > 8000)) {
+        std::string note = s.error;
+        capture_chord_n = 0;
         a.capture = -1;
         a.capture_row = -1;
         pop();
-        if (code != SDL_SCANCODE_ESCAPE)
-            s.error = note;
+        if (!cancel) s.error = note;
         return;
     }
     action(r, "capture.cancel", tr("Cancel"), []() {
+        capture_chord_n = 0;
         acts().capture = -1;
         acts().capture_row = -1;
         pop();
@@ -2226,7 +2315,8 @@ BVColors bv_colors(const Theme &look) {
 // An input clicked on the drawing: while one is being chosen it is that press; else the focused row takes it
 void bv_click(int code) {
     if (s.view == View::KeyCapture) {
-        captured_key = code;
+        if (capture_chord.load()) capture_chord_push(code);
+        else captured_key = code;
         return;
     }
     if (s.view != View::Actions)
@@ -4582,14 +4672,16 @@ bool settings_panel_confirming() { return is_confirming.load() || request_exit.l
 bool settings_panel_key(int scancode) {
     if (!is_capturing.load())
         return false;
-    captured_key = scancode;
+    if (capture_chord.load()) capture_chord_push(scancode);
+    else captured_key = scancode;
     return true;
 }
 bool settings_panel_mouse(int button) {
     if (!capture_mouse.load() || button < 1 || button > SDL_BUTTON_X2 ||
         (button == SDL_BUTTON_LEFT && capture_pointing.load()))
         return false;
-    captured_key = KEY_MOUSE + button;
+    if (capture_chord.load()) capture_chord_push(KEY_MOUSE + button);
+    else captured_key = KEY_MOUSE + button;
     return true;
 }
 bool settings_panel_pad_capture() { return capture_pad.load(); }
@@ -4603,13 +4695,15 @@ void settings_panel_controller(const char *value) {
     picked = true;
 }
 void settings_panel_pad(int code) {
-    if (capture_pad.load())
-        captured_key = code;
+    if (!capture_pad.load()) return;
+    if (capture_chord.load()) capture_chord_push(code);
+    else captured_key = code;
 }
 bool settings_panel_wheel(int notches) {
     if (!capture_wheel.load() || !notches)
         return false;
-    captured_key = notches > 0 ? KEY_WHEEL_UP : KEY_WHEEL_DOWN;
+    if (capture_chord.load()) capture_chord_push(notches > 0 ? KEY_WHEEL_UP : KEY_WHEEL_DOWN);
+    else captured_key = notches > 0 ? KEY_WHEEL_UP : KEY_WHEEL_DOWN;
     return true;
 }
 // Ownership has to precede NewFrame: native cancel/windowing runs there.
@@ -4976,8 +5070,9 @@ void settings_panel(bool *open) {
                             : s.view == View::RmSettings ? s.rm_title
                             : s.view == View::Keyboard ? s.keyboard.title
                             : s.view == View::KeyCapture && acts().capture >= 0
-                                ? fmt(acts().dev == 0 ? "Press a controller button for: %s (Esc or wait: cancel)"
-                                                      : "Press a key or mouse button for: %s (Esc: cancel)",
+                                ? fmt(acts().dev == 0
+                                          ? "Press the controller buttons for: %s (hold them together, release to set; Esc or wait: cancel)"
+                                          : "Press the keys or mouse buttons for: %s (hold them together, release to set; Esc: cancel)",
                                       tr(acts().capture_row >= 0 ? act_row(acts().capture_row)->label : act_label(acts().capture)))
                             : s.view == View::Actions ? fmt("Game actions: %s", scheme_name(acts().dev))
                             : s.view == View::Changelog ? fmt("What's new in %s", MHGU_VERSION)
@@ -5214,6 +5309,7 @@ void settings_panel(bool *open) {
     capture_pointing = s.pointing || g_bv_pointing;
     capture_wheel = capture_mouse.load();  // (the capture view doesn't scroll)
     capture_pad = for_action && acts().dev == 0;
+    capture_chord = for_action;
     capture_controller = *open && s.view == View::PadPick;
     if (!*open) {
         publish_mod_grips({});

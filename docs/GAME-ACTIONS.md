@@ -19,7 +19,7 @@ delivers R or ZR (the game's own dash role) accordingly.
 |---|---|
 | `runtime/actions.h`, `actions.c` | registry (50 actions), input names, `[Actions*]` parse / format / save / validate, sampling of the bindings into the active set, `act_view`. Pure C (needs only `config.c`'s key names), host-testable |
 | `runtime/hle/input_view.c`, `.h` | the game side: hooks `f_5de064`, `f_5de4b0`, `f_5de4f8`, the player update `f_4a79cc`, the town update `f_48d1f0` and the 15 weapon mappers; context (hunt with the weapon out / away, town), weapon class, current action, the optional pointer feed. `input_view_apply` hooks the first time the layer is on |
-| `runtime/settings_panel.cpp` | Controls > Game actions: the bindings as a draft, press-to-bind for the controller and for keyboard / mouse / wheel, saved with the other settings (`act_save`) and in use at once |
+| `runtime/settings_panel.cpp` | Controls > Game actions: the bindings as a draft, press-to-bind for the controller and for keyboard / mouse / wheel (single inputs or chords: hold the inputs together, release to set), saved with the other settings (`act_save`) and in use at once |
 | `runtime/hle/input.c`, `.h` | the mailbox: the host stages the action set, `input_set` publishes it with the buttons, `GetNpadState` copies it into the set the game latches (so the buttons the engine saw and the actions come from the same host update) |
 | `runtime/host_input.c` | sampler glue: physical state callbacks, the Tier 0 sources of each Switch button, wheel queue, the controller press for the settings menu's capture, control commands `act`, `ptr`, `actstat` |
 | `runtime/config.c`, `config_store.c` | skip the `[Actions*]` sections (they are read and written by `actions.c`): no "unknown setting", and saving the settings keeps their lines as they are |
@@ -444,19 +444,28 @@ Advanced).
 
 **Taking an input away (Simple only).** After a row is given an input, every other row that is read in a common context
 (hunt, town or menus; a row's contexts are its members') and holds that exact input as a single-input alternative loses it;
-a row left with no input is **not set** (`None` in the ini; the engine then gets nothing for it). The input is also taken
-from a row that reads it **by default** (what Tier 0 gives that Switch button for the scheme: `host_input_sw_sources`, so
-Confirm on the bottom button takes Cancel's default). Left alone: rows that follow another (the owner is the one that
-changes), and the hunt's `Interact`, which may share an input with other hunt actions by design (the Interact-first gate).
+for a chord each of its inputs is taken the same way (so a chord `south+east` clears `south` / `east` from other rows'
+single-input alternatives). A row left with no input is **not set** (`None` in the ini; the engine then gets nothing for
+it). The input is also taken from a row that reads it **by default** (what Tier 0 gives that Switch button for the scheme:
+`host_input_sw_sources`, so Confirm on the bottom button takes Cancel's default). Left alone: rows that follow another (the
+owner is the one that changes), and the hunt's `Interact`, which may share an input with other hunt actions by design (the
+Interact-first gate). A row that shares any input with a chord (or another chord) still shows `also:` as a clash in Simple;
+press the union and both would fire. Chords themselves are still allowed in Advanced and can overlap there (the engine
+handles chords as more specific inputs).
 Not set rows are red ("Not set: choose a button"), counted in a red "Actions not set" row at the top, and the choice itself
 says which rows lost the button. Save works but warns, in red, when Confirm or Cancel is not set (the menus could not be used
 or left with that scheme). Advanced and the engine never see any of this: both layouts write the same per-action keys.
 
 Rows' editing: Set (press the input: any controller button or trigger; a key, mouse button or wheel notch; Esc cancels, the
-controller's choice also after 8 s; the button chosen is not also a press in the menu), Add another (up to 3), Not set
-(`None` in Advanced), Default. Chords (`a+b`) are ini-only. The bindings are a draft like the other settings: Save writes
-the `[Actions*]` sections (every other line of the ini is kept) and they are in use from the next frame; turning Enable on
-hooks the game then, with no restart, and turning it off makes the hooks pass the pad through.
+controller's choice also after 8 s without an input; the button chosen is not also a press in the menu), Add another (up
+to 3), Not set (`None` in Advanced), Default. **Chords in the screen**: hold one or more inputs of the scheme together
+and release them all to set the chord (a single tap is a one-input binding; up to 3 inputs; a chord can be added as
+another alternative or replace the binding; Esc cancels, the controller also after 8 s without an input). Chords entered
+in the ini (`a+b`) load and display as before; the screen now sets them too. In Advanced the per-input live drawing lights
+what is held while capturing; the title says to hold the inputs together and release. The bindings are a draft like the
+other settings: Save writes the `[Actions*]` sections (every other line of the ini is kept) and they are in use from the
+next frame; turning Enable on hooks the game then, with no restart, and turning it off makes the hooks pass the pad
+through.
 
 **The drawing and the context tabs (phase 2, `runtime/binding_view.*`, `draw_bind_*` in settings_panel.cpp).** A controller
 outline (Controller scheme) or a keyboard with the mouse (Keyboard scheme) is drawn from the same bindings as the rows. The
@@ -634,8 +643,9 @@ smithy, equipment box, item box, shop, map, options: hover there is unknown (the
 * Performance was not measured: the added cost is three extra hooked entries and ~20 ns of table work per frame, plus the
   15 mapper hooks and the player/town update hooks (one `f_47bcd0` guest call each per frame).
 * The game's own button prompts still show the Switch button of an action, not what it is bound to. Keyboard glyphs in
-  prompts, M3 (mouse aim audit) and the "stick-equivalent" actions were not started. The screen's capture takes one input:
-  chords are ini-only. Its new texts have Spanish translations that no native speaker has read.
+  prompts, M3 (mouse aim audit) and the "stick-equivalent" actions were not started. The screen's capture now takes
+  chords (hold together, release to set; up to 3 inputs) for both schemes; its new texts are translated in all menu
+  languages but have not been read by native speakers.
 
 ## How to try
 

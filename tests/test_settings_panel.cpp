@@ -30,7 +30,12 @@ extern "C" void ui_request_action(bool restart) { requested = restart ? 2 : 1; }
 extern "C" bool ui_action_failed(void) { return false; }
 extern "C" int host_input_last_device(void) { return 0; }
 extern "C" int host_input_sw_sources(int, int, int *, int) { return 0; }
-extern "C" int host_input_held(int *, int) { return 0; }
+static int held_test[16], held_test_n;
+extern "C" int host_input_held(int *out, int max) {
+    int n = held_test_n < max ? held_test_n : max;
+    for (int i = 0; i < n; i++) out[i] = held_test[i];
+    return n;
+}
 extern "C" int host_input_controllers(HostPad *, int) { return 0; }
 extern "C" bool input_view_dash_zr(void) { return false; }
 extern "C" void input_view_apply(void) {}  // (the game side of the action layer: nothing to hook here)
@@ -431,6 +436,116 @@ int main() {
         opened = true;
         idle();
         tab_to("display.mode", ImGuiKey_GamepadL1);  // the page the tests below start from
+    }
+
+    // Game actions chords: hold the inputs together, release them to set the chord (controller and keyboard/mouse).
+    // A single input still commits when no input is held; the release check only waits while a captured input is down.
+    {
+        const char *ini = "obj/settings-test/panel-chord.ini";
+        const char *saved = "obj/settings-test/panel-settings.ini";
+        auto reopen = [&](const char *scheme, const char *layout, const char *extra, const char *row, int menus_tabs) {
+            opened = false;
+            frame();
+            config_store_loaded(&baseline);
+            config_runtime_init(&baseline);
+            {
+                std::ofstream f(ini, std::ios::binary);
+                f << "[Actions]\nEnable=1\nManageMenus=1\nScheme=" << scheme << "\nLayout=" << layout << "\n" << extra;
+            }
+            remove(saved);
+            act_init(ini);
+            remove(ini);
+            held_test_n = 0;
+            opened = true;
+            idle();
+            tab_to("display.mode", ImGuiKey_GamepadL1);  // (reopening may keep the last main tab)
+            tab(); tab();  // Display -> Graphics & Audio -> Controls
+            down_to("actions");
+            confirm();
+            for (int i = 0; i < menus_tabs; i++) press(ImGuiKey_GamepadR1);  // Hunt -> Town -> Menus ...
+            down_to(row);
+            confirm();
+            selected("choice.0");  // Set
+            confirm();
+        };
+        const int pad_east = ACT_PAD + SDL_GAMEPAD_BUTTON_EAST, pad_west = ACT_PAD + SDL_GAMEPAD_BUTTON_WEST;
+        // Controller: East + West held together, then released: one chord
+        reopen("Controller", "Advanced", "", "act.MenuConfirm", 2);
+        assert(settings_panel_pad_capture());
+        held_test[0] = pad_east;
+        held_test_n = 1;
+        settings_panel_pad(pad_east);
+        idle();
+        assert(settings_panel_pad_capture());  // still held: not committed yet
+        held_test[1] = pad_west;
+        held_test_n = 2;
+        settings_panel_pad(pad_west);
+        idle();
+        assert(settings_panel_pad_capture());
+        held_test_n = 0;
+        idle();  // all released: commit and pop back to Game actions
+        assert(!settings_panel_pad_capture());
+        back();
+        selected("actions");
+        press(ImGuiKey_GamepadFaceUp);  // Y saves
+        ActProfile p;
+        assert(act_load(saved, &p));
+        const ActBinding &cb = p.dev[0].base[ACT_MENU_CONFIRM];
+        assert(cb.set && cb.n == 1 && cb.alt[0].n == 2 &&
+               ((cb.alt[0].code[0] == pad_east && cb.alt[0].code[1] == pad_west) ||
+                (cb.alt[0].code[0] == pad_west && cb.alt[0].code[1] == pad_east)));
+        // Keyboard and mouse: Q + E held together, then released
+        reopen("Keyboard", "Advanced", "", "act.MenuConfirm", 2);
+        assert(!settings_panel_pad_capture());
+        held_test[0] = SDL_SCANCODE_Q;
+        held_test_n = 1;
+        assert(settings_panel_key(SDL_SCANCODE_Q));
+        idle();
+        held_test[1] = SDL_SCANCODE_E;
+        held_test_n = 2;
+        assert(settings_panel_key(SDL_SCANCODE_E));
+        idle();
+        held_test_n = 0;
+        idle();
+        back();
+        selected("actions");
+        press(ImGuiKey_GamepadFaceUp);  // Y saves
+        assert(act_load(saved, &p));
+        const ActBinding &kb = p.dev[1].base[ACT_MENU_CONFIRM];
+        assert(kb.set && kb.n == 1 && kb.alt[0].n == 2 &&
+               ((kb.alt[0].code[0] == SDL_SCANCODE_Q && kb.alt[0].code[1] == SDL_SCANCODE_E) ||
+                (kb.alt[0].code[0] == SDL_SCANCODE_E && kb.alt[0].code[1] == SDL_SCANCODE_Q)));
+        // Simple layout: the merged row captures a chord too, and claims both inputs from another row
+        reopen("Keyboard", "Simple", "[Actions.Kbm]\nMenuCancel = key:q | key:e\n", "act.row.MenuConfirm", 1);
+        held_test[0] = SDL_SCANCODE_Q;
+        held_test_n = 1;
+        assert(settings_panel_key(SDL_SCANCODE_Q));
+        idle();
+        held_test[1] = SDL_SCANCODE_E;
+        held_test_n = 2;
+        assert(settings_panel_key(SDL_SCANCODE_E));
+        idle();
+        held_test_n = 0;
+        idle();
+        back();
+        selected("actions");
+        press(ImGuiKey_GamepadFaceUp);  // Y saves
+        assert(act_load(saved, &p));
+        const ActBinding &sb = p.dev[1].base[ACT_MENU_CONFIRM], &sc = p.dev[1].base[ACT_MENU_CANCEL];
+        assert(sb.set && sb.n == 1 && sb.alt[0].n == 2 &&
+               ((sb.alt[0].code[0] == SDL_SCANCODE_Q && sb.alt[0].code[1] == SDL_SCANCODE_E) ||
+                (sb.alt[0].code[0] == SDL_SCANCODE_E && sb.alt[0].code[1] == SDL_SCANCODE_Q)));
+        assert(sc.set && sc.n == 0);  // (both its inputs were taken by the chord)
+        // Clean up for the tests below
+        opened = false;
+        frame();
+        held_test_n = 0;
+        config_store_loaded(&baseline);
+        config_runtime_init(&baseline);
+        act_init(nullptr);
+        opened = true;
+        idle();
+        tab_to("display.mode", ImGuiKey_GamepadL1);
     }
 
     idle();

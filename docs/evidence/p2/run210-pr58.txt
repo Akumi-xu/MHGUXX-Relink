@@ -1,0 +1,20 @@
+run210：PR #58（贴图场景特效可选中心深度采样）合入（2026-12-28）
+
+== PR #58（Akumi-xu）==
+「Vulkan: let textured scene effects opt into center depth sampling」：6 文件 +85/−21；提交 72aecf4e、d0b1b541；本地 merge 提交 `a149ffcb`。
+- 新可选 flag `RM_SCENE_CENTER_DEPTH_V1`（128，`mod_native.h`/`runtime_mod_scene.h`）：贴图批次（plain/indexed/depth-fade）可 opt-in；普通贴图用 opaque center depth 的 LESS_OR_EQUAL，带 depth fade 的用连续中心覆盖；都不做邻域深度 gather。保留混合模式、depth span、indices、顺序与目标 alpha；与 `SOFT_EDGE`/`RADIAL`/`RIM` 互斥（`rm_scene_append` 拒绝）。旧宿主可拒绝该位；模组只清此位后重试原批次。
+- `scene_fx.h`：center/soft-edge/rim 可共享 sampled pass 并跨 feedback split；任何未 opt-in 的 draw、MSAA 或不支持视图仍令整队走原硬件深度路径；`rm_scene_can_filter`/`rm_scene_can_continue` 接受 center；shader 在采样深度前丢弃精确零 alpha、在过滤/混合前丢弃零中心覆盖；非加色片元把 opacity 写入目标 alpha（加色仍写 0）。
+- 图集上传改用 transfer staging ring（`vk_staging_copy`，避免大的一次性图集占 mapped vertex/uniform ring）；开启 shader prewarm 时，rim-first 帧可在 worker 预编译 sprite 管线（不传图集像素/mod 指针，也不延迟/改变 rim-only 帧）；`scene_fx_filter_pass` 的 warm mask 把 center 纳入 sampled 判定。
+- 无结构/ABI 槽/版本变化；文档与 native scene 测试更新（新增 13 项 CHECK）。
+- 作者验证：Android ARM64 构建；Retroid Pocket 5（Adreno 650，1600x900）设备 harness 跑 `test_runtime_mod.c` 的 scene/rim 部分 275 checks；高 overdraw 序列旧路径 47.35 fps → center sampling 57.25/56.70 fps；首次贴图管线按需 43.3 ms → 提前后台 51.6 ms 且在首次提交前 ~285 ms 完成，开头 6 秒最大显示间隔 66.7→33.5 ms；零覆盖修正后 38 s 遭遇 >25 ms 间隔 11→5、moving finisher 57.23→58.89 fps。未做桌面实机、MSAA 设备测试或持续 60 fps 承诺；实验室计时 hook 不在 PR 中。
+
+== 本地验证 ==
+- `make -j12` OK；`make test-runtime-mod` **1577 checks** 双后端（LuaJIT + Lua54；1564 +13）；`make test-gu-content` **371/371/383/0** hooks；`make test-rmod-sdk`（`rmod_check` 0/0）、`test-native-abi` v17、`test-layering`、`docs-links` 92/0。
+- `make ci`：`ci_rc=0`（1577 双后端 + audio 57 + hit-settle 7 + rmod_check 22 + settings-locale 6 + mod-shaders + touch-buttons + PCM + native-abi/layering/docs）。
+- `make leak-runtime-mod`：正常 **1577/0**；skip-WASM **1324/0**（valgrind 0 errors/0 leaks）；`leak_rc=0`。
+- Android 编译验证：`make -j8 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview` 通过（`android_rc=0`；仅编译，未真机）。
+- 导出仍 **57**（无新导出）；0.30.0-preview 发布早于 #56/#57/#58，下一次预览版需重建。
+
+== 状态 ==
+- master `a149ffcb`（#58 merge）← `edc06f70`（run209 文档）← `a7a95f1c`；PR #58 MERGED；无 open PR；仅保留 `0.30.0-preview` release/tag（run209）。
+- 未验证：本机实机渲染/桌面/MSAA/Android 真机/联机；author 的 Android 设备结果为 PR 提供。

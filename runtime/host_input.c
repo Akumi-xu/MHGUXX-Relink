@@ -2051,14 +2051,18 @@ static bool pad_any_held(void) {
 }
 static int pad_capture_poll(bool capturing) {
     static bool was[PAD_CAPTURE_N], started;
-    if (!capturing) return started = false, 0;
-    int pressed = 0;
+    static int queued[PAD_CAPTURE_N], nqueued;
+    if (!capturing) return started = false, nqueued = 0, 0;
     for (int i = 0; i < PAD_CAPTURE_N; i++) {
         bool held = pad_press_held(pad_capture_codes[i]);
-        if (started && held && !was[i] && !pressed) pressed = pad_capture_codes[i];
+        if (started && held && !was[i] && nqueued < PAD_CAPTURE_N) queued[nqueued++] = pad_capture_codes[i];
         was[i] = held;
     }
     started = true;
+    if (!nqueued) return 0;
+    int pressed = queued[0];
+    for (int i = 1; i < nqueued; i++) queued[i - 1] = queued[i];
+    nqueued--;
     return pressed;
 }
 
@@ -2397,8 +2401,8 @@ void host_input_update(void) {
                         b & B(BTN_MINUS), clamp_axis(lx) / 32767.0f, clamp_axis(ly) / 32767.0f};
         static bool swallow;  // the button chosen stays down for a while: it is not a press in the menu either
         bool choosing = settings_panel_pad_capture() || settings_panel_controller_capture();
-        int chosen = pad_capture_poll(settings_panel_pad_capture());
-        if (chosen) settings_panel_pad(chosen), swallow = true;
+        for (int chosen; (chosen = pad_capture_poll(settings_panel_pad_capture())) != 0;)
+            settings_panel_pad(chosen), swallow = true;
         if (pick_swallow) pick_swallow = false, swallow = true;
         else if (swallow && !pad_any_held()) swallow = false;
         if (choosing || swallow) memset(&p, 0, sizeof p);

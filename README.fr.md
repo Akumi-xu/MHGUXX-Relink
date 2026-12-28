@@ -220,6 +220,8 @@ La prise en charge du clavier et de la souris est également implémentée, et s
 
 Vous pouvez les modifier dans le menu des paramètres (F1), **Controls**, **Keybinds** (Contrôles, raccourcis clavier). Vous pouvez associer jusqu'à 2 touches à une même action.
 
+F1 > Controls > Game actions permet aussi de réassocier les actions du jeu aux boutons de la manette ou au clavier / à la souris (jusqu'à 3 entrées par action). Une combinaison se saisit en maintenant ses entrées ensemble puis en les relâchant (jusqu'à 3 entrées) ; en disposition Simple, chaque entrée d'une combinaison est retirée des autres lignes.
+
 Échap (Escape), Inser (Insert), F1 et F7 à F12 ne peuvent pas être associées, car elles sont réservées par le recomp.
 
 Parfois, le jeu peut demander une saisie au clavier, par exemple pour nommer votre chasseur ou renommer des ensembles d'objets. Utilisez le clavier pour saisir du texte, `ENTER` pour valider ou `ESC` pour annuler. Vous pouvez utiliser la touche `/` pour discuter librement dans les salons multijoueur. Dans un Hub en ligne ou une Taverne des chasseurs, les invites de boutons en bas à droite affichent cette touche comme **Chat** (une touche du clavier, même en jouant à la manette), et l'invite ZR du jeu pour les messages rapides et l'historique du chat s'appelle **Chat Log**.

@@ -1,0 +1,21 @@
+run209：清理历史发行版本/标签（2026-12-28）
+
+== 清理前 ==
+- GitHub Releases：`0.30.0-preview`、`0.29.0-preview`、`0.27.0-preview`、`0.26.0-preview`、`0.25.0-preview`（5 个；`0.28.0-preview` 更早已撤回/删除）。
+- 远端 tags：**100** 个（`0.9`–`0.23.2` 上游历史 + `0.25.0-preview`–`0.30.0-preview`）。
+- 本地 tags：**106** 个（多出 `0.23.3`–`0.24.2` 等仅本地 tag）。
+- 分支：仅 `master`。
+
+== 清理动作 ==
+- 删除 4 个旧 preview release（`0.25.0-preview`、`0.26.0-preview`、`0.27.0-preview`、`0.29.0-preview`）及其 tag/资产（`gh release delete --cleanup-tag`）。
+- 删除其余旧远端 tags **95** 个（`0.9`–`0.23.2` 等），共删除远端 tag **99** 个。
+- 删除本地旧 tags **105** 个。
+- **保留**：`0.30.0-preview`（当前唯一 release/tag，annotated tag → `ee1682c0`）与 `master` 分支。
+- 备份：清理前远端 tag→commit 名单见 `evidence/p2/run209-removed-tags.txt`（可从 git 历史/上游/该名单恢复 tag）；旧 release 标题/资产清单/哈希见历史文档（`RELEASE-P2-PREVIEW.md` 旧版本 / `RUNTIME-MODS-STATUS.md` run202/run200 等）。
+
+== 清理后 ==
+- `git ls-remote --tags origin`：仅 `0.30.0-preview`（+ peel）。
+- `git tag`：仅 `0.30.0-preview`。
+- `gh release list`：仅 `0.30.0-preview`（pre-release，第六版）。
+- `git ls-remote --heads origin`：仅 `master`。
+- 后续约定：下一次预览版发布新 tag 时顺手清理旧 preview release/tag，仓库只保留当前最新一个发行版；更早版本仅历史文档/git 历史留档。`git describe --tags` 之后按最近 tag `0.30.0-preview` + 距离计算。

@@ -811,6 +811,23 @@ static void test_claim(void) {
     p = parse("[Actions]\nEnable=1\n");
     act_row_set(&p, 0, row_named("FieldZR"), &on_south);
     CHECK(act_row_claim(&p, 0, row_named("FieldZR"), S, map_sources, NULL, true) == (1ull << dodge | 1ull << row_named("MenuCancel")), "ZR on south takes the default B of the hunt's Dodge and the town's Cancel");
+    // Simple clashes: a chord and another row using any of its inputs overlap
+    int E = ACT_PAD + SDL_GAMEPAD_BUTTON_EAST;
+    p = parse("[Actions]\nEnable=1\nLayout=Simple\n[Actions.Pad]\nMenuConfirm = pad:south+pad:east\nMenuCancel = pad:south\n");
+    CHECK(act_rows_clash(&p, 0, confirm, cancel), "a chord clashes with a row on one of its inputs");
+    p = parse("[Actions]\nEnable=1\nLayout=Simple\n[Actions.Pad]\nMenuConfirm = pad:south+pad:east\nMenuCancel = pad:south+pad:north\n");
+    CHECK(act_rows_clash(&p, 0, confirm, cancel), "two overlapping chords clash");
+    // Setting a chord claims each of its inputs from the other rows (one call per member, as the screen does)
+    p = parse("[Actions]\nEnable=1\nLayout=Simple\n[Actions.Pad]\nMenuCancel = pad:south | pad:north\n");
+    ActBinding chord;
+    memset(&chord, 0, sizeof chord);
+    chord.set = true, chord.n = 1, chord.alt[0].n = 2, chord.alt[0].code[0] = S, chord.alt[0].code[1] = E;
+    act_row_set(&p, 0, confirm, &chord);
+    uint64_t took_chord = act_row_claim(&p, 0, confirm, S, map_sources, NULL, false);
+    took_chord |= act_row_claim(&p, 0, confirm, E, map_sources, NULL, false);
+    CHECK(took_chord & (1ull << cancel), "the chord's inputs are claimed from single alternatives");
+    act_row_state(&p, 0, cancel, &shown);
+    CHECK(shown.n == 1 && shown.alt[0].code[0] == N, "Cancel keeps only its other input: %d", shown.n);
 }
 
 static void test_scheme_layout(void) {

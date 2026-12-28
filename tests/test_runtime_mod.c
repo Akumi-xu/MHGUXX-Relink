@@ -1925,7 +1925,8 @@ static void test_native_scene_rim(RmSceneFrame *f) {
     CHECK(rm_scene_append(f, 0, b) < 0);
     b->size++;
     const uint32_t bad[] = {RM_SCENE_ADDITIVE_V1, RM_SCENE_INDEXED_V1, RM_SCENE_TEXTURED_V1,
-                            RM_SCENE_RADIAL_V1, RM_SCENE_DEPTH_FADE_V1, RM_SCENE_SOFT_EDGE_V1};
+                            RM_SCENE_RADIAL_V1, RM_SCENE_DEPTH_FADE_V1, RM_SCENE_SOFT_EDGE_V1,
+                            RM_SCENE_CENTER_DEPTH_V1};
     for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
         b->flags = flags ^ bad[i];
         CHECK(rm_scene_append(f, 0, b) < 0);
@@ -1987,7 +1988,7 @@ static void test_native_scene(void) {
     RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, RM_SCENE_RADIAL_V1, 3, v};
     b.version++; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.version--;
     b.size--; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.size++;
-    b.flags |= 128; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~128u;
+    b.flags |= 256; CHECK(rm_scene_append(&scratch, 0, &b) < 0); b.flags &= ~256u;
     static uint16_t idx[RM_SCENE_MAX_INDICES_V1] = {0, 1, 2, 2, 3, 0};
     RmSceneIndexedV1 mesh = {b, .002f, 6, idx};
     mesh.batch.flags |= RM_SCENE_INDEXED_V1;
@@ -2103,6 +2104,27 @@ static void test_native_scene(void) {
     surface.mesh.batch.flags = RM_SCENE_RIM_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_ADDITIVE_V1;
     CHECK(!rm_scene_append(&scratch, 0, &surface.mesh.batch));
     CHECK(!scratch.draws[3].atlas && rm_scene_can_filter(&scratch) && rm_scene_can_continue(&scratch));
+    // A plain texture and a fade may opt in to center sampling. Keep
+    // the atlas, blend flags and depth span of each draw, in order.
+    fade.batch.flags |= RM_SCENE_CENTER_DEPTH_V1;
+    CHECK(rm_scene_append(&scratch, 0, &fade.batch) < 0); // conflicting filters
+    fade.batch.flags &= ~RM_SCENE_SOFT_EDGE_V1;
+    RmSceneBatchV1 plain = b;
+    plain.flags = RM_SCENE_CENTER_DEPTH_V1;
+    CHECK(rm_scene_append(&scratch, 0, &plain) < 0); // needs an atlas
+    plain.flags |= RM_SCENE_TEXTURED_V1;
+    CHECK(scratch.count == 4);
+    CHECK(!rm_scene_append(&scratch, 0, &plain));
+    CHECK(!rm_scene_append(&scratch, 0, &fade.batch));
+    mesh.batch.flags = fade.batch.flags | RM_SCENE_INDEXED_V1;
+    CHECK(!rm_scene_append(&scratch, 1, &mesh.batch));
+    CHECK(rm_scene_can_filter(&scratch) && rm_scene_can_continue(&scratch));
+    CHECK(scratch.draws[4].flags == plain.flags && !scratch.draws[4].depth_span);
+    CHECK(scratch.draws[5].flags == fade.batch.flags && scratch.draws[5].depth_span == fade.depth_span);
+    CHECK(scratch.draws[6].flags == fade.batch.flags && scratch.draws[6].depth_span == mesh.depth_span);
+    plain.flags &= ~RM_SCENE_CENTER_DEPTH_V1;
+    CHECK(!rm_scene_append(&scratch, 1, &plain));
+    CHECK(!rm_scene_can_filter(&scratch) && !rm_scene_can_continue(&scratch));
     rm_scene_free_images(&scratch);
     CHECK(!scratch.images && !scratch.pixels);
     scratch.count = scratch.used = 0;

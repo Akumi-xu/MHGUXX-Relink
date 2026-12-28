@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
-> 对应预览版：`0.30.0-preview`（2026-12-28，第六版；上一版 0.29.0-preview；0.28.0-preview 已撤回；更早 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run208 后；0.30.0-preview 已发布但早于 #56/#57、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理；PR #56/#57 已合入）：`make ci` **1564 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **371/371/383/0** hooks；`make leak-runtime-mod` **1311/0**（正常 **1564/0**）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.29 的 52 + #48/#49 的 hit_detail/monster_world/monster_combat + #54 的 monster_pose + #57 的 register_style_module_v1；#48 的 magnet_spike×2 已在 run205 移除）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
+> 对应预览版：`0.30.0-preview`（2026-12-28，第六版；**当前唯一保留的 release/tag**；旧 preview 0.25–0.29 已于 run209 清理，0.28 已撤回）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前 master 已合入 PR #56/#57（run208），下一次预览版需重建；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
+> 当前 master 基线（run210 后；0.30.0-preview 已发布但早于 #56/#57/#58、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理；PR #56/#57/#58 已合入）：`make ci` **1577 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **371/371/383/0** hooks；`make leak-runtime-mod` **1324/0**（正常 **1577/0**）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.29 的 52 + #48/#49 的 hit_detail/monster_world/monster_combat + #54 的 monster_pose + #57 的 register_style_module_v1；#48 的 magnet_spike×2 已在 run205 移除）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 内置内容 ports / 转换器清理（run205，2026-12-28）
@@ -41,6 +41,18 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## Game actions 组合键录入（run211，2026-12-28）
+
+- `F1 → 控制 → 游戏按键动作` 的手柄 / 键盘 scheme 支持在 Set / Add another 里录入组合键（最多 3 个输入）：同时按住输入，全部松开提交；按住期间等待；Esc 取消（Controller 另外 8 秒无输入取消）；第 4 个输入提示上限；Add another 同样可用；Simple 行对 chord 每个输入 claim 其他行的单输入/默认并标记输入相交 clash；Advanced 保留 ini `a+b` 兼容。
+- 实现：`runtime/host_input.c` 的 pad 捕获同帧多键排队；`runtime/settings_panel.cpp` chord 队列、`action_take_chord`、松开提交流程、标题/提示；`runtime/actions.c` Simple clash 任一输入相交；7 语言文案；无新导出/ABI（导出仍 57）。
+- 验证：`make test-actions`（新增 clash/claim 检查）、`make test-settings-panel`（Controller/Keyboard/Simple 三路径 + 单输入回归）、`make test-settings-locale`、`make ci` **1577** 双后端、docs 92/0；证据 `evidence/p2/run211-action-chords.txt`。未验证：真实手柄/键盘手动实机捕获、Android/Windows 真机、译文母语审校；`pad_capture_poll` 多键路径未做实体手柄测试。
+
+## PR #58 合入（run210，2026-12-28）
+
+- **#58（Akumi-xu）**：贴图场景特效可选**中心深度采样** `RM_SCENE_CENTER_DEPTH_V1`（128；plain/indexed/depth-fade 贴图批次；普通贴图 opaque center depth LESS_OR_EQUAL，带淡出用连续中心覆盖；不做邻域 gather；与 SOFT_EDGE/RADIAL/RIM 互斥；旧宿主可拒绝并只清该位重试）；center/soft/rim 共享 sampled pass，未 opt-in/MSAA/不支持视图仍整队硬件深度；图集上传改 transfer staging ring；prewarm 可后台预编译 sprite 管线；shader 丢弃精确零 alpha/零覆盖，非加色写目标 alpha。无结构/ABI/导出变化（导出仍 57）。
+- 验证：`make ci` **1577 checks** 双后端（+13）、`test-gu-content` 371/371/383/0、`test_rmod_check` 22、native-abi/layering/docs 92/0；`make leak-runtime-mod` 正常 **1577/0** / skip-WASM **1324/0**；Android 交叉编译通过；作者 Retroid Pocket 5/Adreno 650 设备数据；本机未实机/未 MSAA；证据 `evidence/p2/run210-pr58.txt`。
+- 0.30.0-preview 早于 #56/#57/#58；下一次预览版需重建。
 
 ## PR #56/#57 合入（run208，2026-12-28）
 
@@ -92,7 +104,7 @@
   - Native 虚拟按键 `rm_native_touch_button_v2`（40B abi=2；spec 56B；state 40B；0.28 的 v1 移除）；导出 50→**52**。
 - **验证**：`test_touch_buttons.c`（轨迹/沿/多指/鼠标/隐身/仅展示/原始流 64 环）+ `make test-touch-buttons` 纳入 CI；无头 **1474**（+3；`touch-button-test` 隐身轮盘按钮 + `touch-stream-test` + native/WASM fixture + ABI）；`make ci` 1474、leak **1474/0** 正常 / **1283/0** skip-WASM、gu、`test-settings-panel` 通过；导出 52。真实游戏 run201（Linux town，本地轮盘探针不提交）：隐身触控区 `visible=false,hit=true,size=0.8` + HUD 自绘轮盘；鼠标按下→`OPEN raw_points=1 raw_events=1`→右上 `dx=0.12 sector=right`→上 `dy=-0.13 sector=up`→F12 截图（`run201-wheel.png`，无宿主按钮、扇区高亮）→松开 `CLOSE sector=up`；证据 `evidence/p2/run201-*`。
 - **未验证/边界**：Android/OHOS 真机多指/触屏（本机无头 finger 捕获 + 桌面鼠标实机）；WASM/native 实机；与内置触控/菜单手势重叠；64 事件溢出丢最旧；按钮坐标按窗口比例不随 4:3 黑边对齐；`touch_events` 需每帧读（否则丢最旧）。
-- **下一步**：已在 0.30.0-preview 包含（#47/#48/#49 通用部分 + #50/#52–#55 + Forge 1024 + #41/#48 清理）；0.29.0-preview 是合并前历史版。
+- **下一步**：已在 0.30.0-preview 包含（#47/#48/#49 通用部分 + #50/#52–#55 + Forge 1024 + #41/#48 清理）；0.29.0-preview 是合并前历史版（release/tag 已于 run209 清理）。
 
 ## 虚拟按键 API（run199，2026-12-28）
 
@@ -109,7 +121,7 @@
 - **4:3 模组 `aspect-43`**：**按用户要求不提交到仓库/发布包**，单独交付到用户下载目录（`~/Downloads/aspect-43/`、`aspect-43.zip`；供转交他人）；仓库只含宿主能力、测试、文档与证据。
 - **验证**：无头 `test-runtime-mod` **1454**（+4；`test_startup_aspect`）；`test-settings-panel`（F1 Display 行）与 `test-settings-locale` 通过；`make ci` 1454 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1454/0** 正常 / **1263/0** skip-WASM；gu-content 376/376/381/0；导出 50。Linux 实机 run198：4:3 模组/配置/窗口（960x720 居中 1.332；quest 内容框 1.335 HUD 完整；1024x768 铺满）；**Auto 奇怪比例**：5:4 → shape 1.250、1:1 → shape 1.000（HUD 可用）、16:10 → shape 1.600；截图/日志 `evidence/p2/run198-*`。
 - **未验证**：Windows/Android/OHOS 真机；触控布局在 5:4/1:1/4:3 下的位置；装备/商店/过场/FMV；FSR/HDR+窄比例；F1 预设的实机鼠标/手柄点击（headless `test-settings-panel` 通过）。
-- **后续**：虚拟按键 API（移动端触屏）已完成 run201；0.28 撤回，0.29.0-preview 重新发布；0.30.0-preview 已包含 #47–#55、Forge 1024 与 #41/#48 清理（run207）。
+- **后续**：虚拟按键 API（移动端触屏）已完成 run201；0.28 撤回，0.29.0-preview 重新发布（旧 preview 已于 run209 清理）；0.30.0-preview 已包含 #47–#55、Forge 1024 与 #41/#48 清理（run207），当前唯一保留的 release/tag。
 
 ## PR #46 合入：native scene 逐片元边缘光（run197，2026-12-28）
 
