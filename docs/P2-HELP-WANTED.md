@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.30.0-preview`（2026-12-28，第六版；**当前唯一保留的 release/tag**；旧 preview 0.25–0.29 已于 run209 清理，0.28 已撤回）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前 master 已合入 PR #56/#57/#58/#60/#61（run213），下一次预览版需重建；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run217 后；0.30.0-preview 已发布但早于 #56/#57/#58/#60/#61/#62/#63、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **2018 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **93/0** + hit-settle-csv 7 + rmod_check **24**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **460/460/472/0** hooks；`make leak-runtime-mod` 正常 **2018/0** / skip-WASM **1652/0**（valgrind 0/0）；`make test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud` 通过；宿主导出 **59 项**（#61 `rm_native_register_controller_v1`；#62 `rm_native_monster_op_v1`）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
+> 当前 master 基线（run218 后；0.30.0-preview 已发布但早于 #56/#57/#58/#60/#61/#62/#63/#65/#66、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **2166 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **93/0** + hit-settle-csv 7 + rmod_check **24**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **461/461/473/0** hooks；`make leak-runtime-mod` 正常 **2166/0** / skip-WASM **1752/0**（valgrind 0/0）；`make test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；宿主导出 **59 项**（#61 `rm_native_register_controller_v1`；#62 `rm_native_monster_op_v1`）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)；RM 架构/冲突规则见 [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) §6。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 内置内容 ports / 转换器清理（run205，2026-12-28）
@@ -41,6 +41,14 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## PR #66/#65 合入 + RM API 架构/防冲突 + 触控 X+A 独立图标（run218，2026-12-29）
+
+- **PR #66**（Akumi-xu，+142/−19）：`RM_CONFLICT_HOOK_WRITE` 按 `(入口, 槽位, 前写入者, 后写入者)` 分组，`r0..r3`/`entry_sp+0..12`/`result`，首次值保留+`xN`、F1/关闭汇总；merge `7e5ae649`。
+- **PR #65**（a3905579045-alt，+2652/−114）：怪物事件/操作 50→63、32→63；小怪模板注册/批次预检（事件 60）；实例 AI/托管行为/节点组波次/对等交换；64B/128B/v17/导出 59 不变；merge `0c11ae2f`。
+- **防冲突/架构**：`RM_CONFLICT_CONTENT_CLAIM=6`（重复内容占用记录冲突，F1 可见）+ `RUNTIME-MODS-ARCHITECTURE.md` §6 所有权/冲突矩阵/诊断/作者清单。
+- **触控 X+A 独立图标**：`rxa-draw`（R+X+A 提示内置于生成的 SVG；32 套×113；去掉 `R+A` 叠加）；`test-touch-icons` 166735 checks/104 resolved；`test-touch-hud` PASS。
+- 验证：`make test-runtime-mod` 2166 双后端、`make ci` 2166、rmod_check 24、`test-gu-content` 461/461/473/0、`leak-runtime-mod` 2166/0 与 1752/0（valgrind 0/0）、docs 93/0；Android/Windows 见证据。未验证：PR #65 实机/混合包/联机；新图标在无头 Linux HUD 显示（纹理未光栅化，已 rsvg+全量光栅测试）；PR #64 OHOS 暂未合并。证据 `evidence/p2/run218-*.txt`。
 
 ## PR #62/#63 合入 + Android 手柄自动隐藏触屏（run217，2026-12-28）
 

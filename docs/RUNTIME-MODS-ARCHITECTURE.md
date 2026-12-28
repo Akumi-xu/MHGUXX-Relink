@@ -80,3 +80,112 @@ L0  底层 Hook / 宿主框架（rm.* / host）
 - **可维护性**：MHGU 地址/表/命中语义集中到 gameplay 层，换游戏/换版本时只替换 L1；L0 可复用到其他游戏（README 已有多游戏 port 方向）。
 - **作者体验**：只写玩法的作者只学 `mhgu.*`；写底层工具/移植的作者只看 `rm.*`/ABI；依赖/清单/面板仍由 L0 统一提供。
 - **测试**：L0 用无头 host 测试 + 真实游戏 smoke；L1 用内容/结算/表测试 + 实机证据；边界清晰后回归范围更小。
+
+## 6. 多 MOD 共存：所有权、排序与冲突处理（run218）
+
+本节补充 #62/#65/#66 之后的跨 MOD 共存规则：分层实现归属、生命周期、所有权矩阵、冲突诊断与作者清单；协议细节仍以 [RUNTIME-MODS-API.md](RUNTIME-MODS-API.md) 和 [RUNTIME-MODS-MONSTERS.md](RUNTIME-MODS-MONSTERS.md) 为准。
+
+### 6.1 分层与归属（在既有 L0/L1 分层之上）
+
+```
+mod (Lua / WASM / Native)
+   │  registration batches (content, monsters, controllers, hooks, settings, UI)
+   ▼
+runtime/runtime_mod*.c  ── host runtime: mod list/order, capabilities, claims, hooks, events,
+   │                        conflicts, HUD/UI rows, native exports (59, v17/992B)
+   ├── runtime_mod_lua.c   Lua bridge (register_controller_v1, monster_op_v1, constants)
+   ├── runtime_mod_wasm.c  WAMR bridge (rm_monster_op_v1, rm_register_monsters_v2, ...)
+   └── runtime/gu/src/...  embedded GU adapter (Rust): content registry, monster controller,
+                           hook filtering/dispatch by priority/quest/variant, op execution,
+                           AI/managed behavior, codecs, peer exchanges, native ownership
+                             │  fixed wire layouts: RmMonsterHookV1 (64B), RmMonsterOpV1 (128B),
+                             │  RmMonsterFrameV1 (104B), exchanges, GU scratch
+                             ▼
+game (GU)               ── hooked native points / actions / damage / AI / status / packets
+```
+
+- **Host runtime** (`runtime/runtime_mod.c`): owns the mod lifecycle (load order, dependency and
+  conflict declarations, batch queue, failure rollback, error skipping), the content claim table
+  (`RmClaim`: kind + id + owner + optional JSON), settings/UI rows, instruction/call hooks, event
+  subscriptions (for mod lifecycle events), **conflict recording** (`rm.manage.conflicts`), and the
+  `rm_native_*` exports. It does not decide gameplay semantics; it validates, routes and reports.
+- **GU adapter** (`runtime/gu/`): owns the game-side registries and controllers. A mod's monster
+  hooks are executed here, filtered by species/qeust/variant/priority and called with a
+  **mod-owned callback**: GU applies the callback's `result[]`/return value, never exposes actor
+  addresses, and enforces the hook-specific return conventions documented in
+  `RUNTIME-MODS-MONSTERS.md`.
+- **Bridges** (Lua/WASM/native): thin, same protocol on all three. Op/event numbers and layouts are
+  checked by `sdk/runtime-mod/rmod_check.py` against `runtime/mod_native_content.h` and the GU
+  enums (`tests/test_rmod_check.py`).
+- **SDK** (`sdk/runtime-mod/`): declarations, checker and examples; no gameplay logic.
+- **ABI**: `RmHostApi` v17 / 992 bytes; 59 exported host symbols (`tools/check_host_symbols.py`).
+  Monster events 1..63 and ops 1..63 keep their respective 64-byte / 128-byte records.
+
+### 6.2 生命周期与所有权
+
+1. **Load/registration** (game startup or settings reload): mods load in `load_order.txt` order;
+   earlier mods own claims first. Each mod may submit up to 8 batches (1 MiB total JSON). Batches
+   are preflighted by GU (event 60 `BATCH_RESULT`, phases 0..3): a subscription/preflight veto
+   rejects the batch before it writes anything; success activates the monster controller
+   (`controller_ready`) and later batches see it. After the batch send, the host reports the final
+   phase-3 result once when a registration event was observed.
+2. **Runtime**: controller `update(dt)` / `hud(frame)` / `monster(hook)` run on the game thread.
+   Hooks are delivered to subscribed mods in GU's deterministic order; **only** the mod's own
+   callback may execute ops for its bound action/instance. Ops are synchronous, budgeted (64 per
+   hook callback), and rejected outside the owning callback.
+3. **Unload/shutdown**: mods are torn down in reverse order; their claims, instances, hooks,
+   settings, UI and per-mod state are released; `rm_monster_hook`/ops reject a shut-down host.
+4. **Errors**: an exception/error in a mod disables that mod's hooks/events after the threshold
+   (3 errors) without taking down other mods; failed batches roll back their own registrations.
+
+### 6.3 所有权与冲突规则
+
+| Area | Rule | Conflict handling |
+| --- | --- | --- |
+| Content IDs (`weapon_piece`, `icon_slot`, `style_id`, `model_id`, `item`, `equipment`, `trait`, `monster`, `quest`, `map`, `recipe`, `weapon_type`, `custom`) | First successful claim owns the ID; ranges are validated (`kind` ranges in `content_kind`); metadata (`content_meta`) only by the owner; unload releases claims | Duplicate claim fails with `already claimed by mod <id>`; recorded as `RM_CONFLICT_CONTENT_CLAIM` (first claim wins) and listed in F1 → Mod conflicts |
+| Monster definitions / overrides | Multiple mods may listen to the same existing species; a mod may subscribe once per species/event. `takeover`, joint watch, hitzones and top-level `attack_rows` remain exclusive V2 batches; existing-species override subscriptions are limited to safe event ranges (documented in MONSTERS.md) | Rejected at registration/preflight (`registry.rs`), reported as mod init error |
+| `RM_HOOK_DRIVE` / direct control | One subscriber per species; `all_variants` not allowed; drive requires action graph / controller and matching flags | Registration validation; non-owner writes rejected |
+| Scoped monster ops | 1..10, 33..40 (36 slot 0/1), 61, read-only 41/42 are queries; writes need local `DRIVE` ownership (exceptions: 50 INITIALIZE only in 42 CREATE, appearance 41/42 also in 51 MODEL_READY); registration event 60 forbids all ops; JSON payload only for 30..32, 42 (raw clip name), 55; 64-op budget per callback | Op returns failure / no effect; ownership and ranges checked in GU (`rm/ops*.rs`) |
+| World / group / node / exchange | World, group, node, riding and peer state are per-instance/owner; one exchange submission per instance/update; channels keep latest state and overwrite rules; sequences dedup and validate | Documented in MONSTERS.md; rejected/mismatched messages ignored or return failure |
+| Calls / instruction hooks (PC hooks) | Priority order; `AROUND` read-modify-write composes (A +10, B sees +10 then +100 → +110); identical writes merge; short-circuit/replace/patch conflicts recorded | `RM_CONFLICT_REPLACE_MULTIPLE`, `REPLACE_DETOUR`, `SHORT_CIRCUIT`, `PATCH_BYTES` rows; last writer wins where applicable |
+| Hook argument / result writes | Two mods writing the same slot without reading the earlier value: last write wins, recorded (`RM_CONFLICT_HOOK_WRITE`) | Grouped by `(entry address, slot, earlier mod, later mod)`; first values kept; slot named `r0..r3`, `entry_sp+0..12`, `result`; repeated occurrences counted (`xN`) and summarised at shutdown |
+| `[Runtime]` load order / dependencies | Order and dependency checks happen before activation; required/optional/conflict declarations validated | Init error / failed mod row; F1 shows load order, diagnostics and dependencies |
+
+#### 6.3.1 冲突诊断参考
+
+- `runtime_mods_conflicts_count(kind)` counts retained conflict rows; `kind = 0` counts all.
+- Kinds: `REPLACE_MULTIPLE=1`, `REPLACE_DETOUR=2`, `SHORT_CIRCUIT=3`, `PATCH_BYTES=4`,
+  `HOOK_WRITE=5`, `CONTENT_CLAIM=6` (`runtime/runtime_mod.h`).
+- F1 → Mods → Mod conflicts lists each row; a repeated hook-write group shows `xN | first: …`.
+- Logs: `[rm] conflict: …` on first occurrence; `[rm] conflict total: N | first: …` at normal shutdown
+  for repeated groups.
+- Hook-write rows say **which register/word** and **which mod pair**, but a register warning is not
+  by itself proof of a semantic conflict (an AROUND adapter may copy back scratch registers; e.g.
+  `r0` actor / `s0` float calls). Check the signature, prefer `call_arg`/`call_result` and only write
+  the slots you mean to change; forward untouched slots by calling `call_next`.
+
+### 6.4 MOD 作者共存检查清单
+
+1. Register only what you own; use `content_claim_auto`/`content_alloc` for new IDs and check the
+   error/owner on failure instead of assuming an ID.
+2. For monster hooks, subscribe to the narrowest species/event set; do not write a slot another mod
+   already wrote unless you read it first (`rm.call_arg`/`call_result` read-modify-write).
+3. Use `hook_options` priorities only for a documented need; two mods legitimately sharing an entry
+   should forward to `call_next` without writing unrelated registers.
+4. For DRIVE/direct control, assume one owner per species; negotiate through content/claims, not by
+   both subscribing and racing writes.
+5. Test each mod alone, then A+B and B+A; check original call counts and final results; test weapon
+   swap, leaving a quest and restart so stale handlers do not write a new state
+   (`tests/test_runtime_mod.c` examples `test_hook_write_merge` / `test_hook_write_groups`).
+6. Read `RUNTIME-MODS-MONSTERS.md` event/op ownership tables before adding a new hook or op; keep
+   the 64-byte event / 128-byte op layouts and v17 ABI unchanged.
+
+### 6.5 已知边界
+
+- Hook-write diagnostics track only the argument/result slots routed through the call interface
+  (GPR args/entry stack words/result); VFP registers and raw guest-memory writes are not tracked.
+- Conflict rows are per host session (in memory); they are not persisted across restarts.
+- The GU layer decides gameplay ownership; the host reports claims/errors but does not rewrite a
+  mod's chosen values except by the documented last-writer/priority rules.
+- No live-game/mixed-pack/multiplayer validation is claimed for the monster op/AI/codec/peer code
+  added in #62/#65; the headless fixtures and host tests cover the protocol and ownership paths.

@@ -3483,6 +3483,14 @@ static void test_mhgu_content_ids(void) {
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
     CHECK(strstr(runtime_mods_last_init_error(), "0x7f40") != NULL);
     CHECK(strstr(runtime_mods_last_init_error(), "already claimed") != NULL);
+    CHECK(runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM) == 1);
+    {
+        Rows cb = {0};
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &cb);
+        const RmUiRow *cf = row_find(&cb, "rm.manage.conflict.0");
+        CHECK(cf && strstr(cf->title, "content claim conflict") && strstr(cf->title, "already claimed by") &&
+              strstr(cf->title, "registry-id-a") && strstr(cf->title, "registry-id-b"));
+    }
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "regid"));
     CHECK(strstr(g_notice_text, "a id=0x7f40 icon=128") != NULL);
     stop();
@@ -3695,6 +3703,7 @@ static void test_mhgu_metadata_content_ids(void) {
     CHECK(strstr(runtime_mods_last_init_error(), "item") != NULL);
     CHECK(strstr(runtime_mods_last_init_error(), "0x7010") != NULL);
     CHECK(strstr(runtime_mods_last_init_error(), "already claimed") != NULL);
+    CHECK(runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM) == 1);
     stop();
     const char *alone[] = {"registry-extras-dup"};
     start(alone, 1);

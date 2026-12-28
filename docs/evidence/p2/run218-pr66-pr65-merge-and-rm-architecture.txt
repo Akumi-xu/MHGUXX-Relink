@@ -1,0 +1,32 @@
+run218：PR #66 / #65 审查合并 + 内容占用冲突诊断 + RM API 架构/防冲突梳理（2026-12-29）
+
+== PR #66（Akumi-xu，proposal/hook-write-diagnostics）==
+- 标题：Runtime Mods: identify hook write slots and group repeated conflicts（+142/−19，4 文件）。
+- 审查：保留原冲突判定/最后写入者/钩子优先级/v17 ABI；HOOK_WRITE 冲突按 `(入口地址, 槽位, 前写入者, 后写入者)` 分组，保留首次样本值并累计次数；槽位命名 `r0..r3`、`entry_sp+0/+4/+8/+12`、`result`；F1 显示 `xN | first: …`，正常关闭时打印 `[rm] conflict total:`；`runtime_mods_conflicts_count` 按保留行计数；`conflict_mu` 只保护冲突路径，`emit_manage_rows` 不在锁内 emit；关闭前清空写桶；写桶 64 路拉链、无固定组上限（每组一行）；保留重复计数不分配/不格式化。
+- CI runtime-mods SUCCESS；approve + merge **`7e5ae649`**。
+- 与后续 #65：auto-merge 无冲突；#66 的分组诊断同样覆盖新事件/操作的写入槽位。
+
+== PR #65（a3905579045-alt，master）==
+- 标题：Extend shared Runtime Mod monster controls, field mechanics and peer exchanges（+2652/−114，36 文件）。
+- 内容：怪物事件 50→63（新增 MODEL_READY/BEFORE_DAMAGE/DAMAGE_RESULT/CAPTURE_CHECK/HUNT_RESULT/RIDE/METER_CHANGE/GROUP_CHANGE/WAVE_RESULT/BATCH_RESULT/EXCHANGE/EXCHANGE_RESULT/HIT_ACCEPTED；旧 1..50 与 64B 事件布局不变）；操作 32→63（新增上下文/运动/关节/目标集合/轨迹/地面/绘制/材料/转换/播放/速度/世界创建更新状态取消/初始化/钩子门/控制/仪表/骑乘/节点/组/波次/资源/交换/搬运；128B `RmMonsterOpV1` 与 v17/992B HostApi 不变、导出仍 59）；小型怪物模板注册与批次预检/结果通知（事件 60 阶段 0..3、每批 ≤256 订阅声明、阶段 0 可否决整批、阶段 3 由宿主在批提交后报告一次）；按实例 AI/托管行为/节点/组/波次/搬运与可选对等交换（窗口、序号去重、确认/超时）；新增所有权/冲突规则：既有物种订阅事件范围限制、每个物种单个 DRIVE、操作预算 64、世界/组/节点/交换每实例/每更新约束、频道覆盖规则；SDK 常量/checker/docs/fixtures；`rm_script_monster_op` 仅允许 30..32/42（原始材料名）/55 携带 JSON，注册事件 60 禁止全部操作。
+- 审查：扫描新增代码无 TODO/FIXME/panic/unwrap/dbg；新事件/操作号与 `rmod_check`/Lua/WASM/Native/GU 枚举一致；注册期特例 `registration_events`/`monster_batch_owner` 仅允许当前批所有者且不绕过 controller.monster 检查；所有权与写入门控沿用并扩展原 `RM_MOP_*` 规则；测试覆盖 batch 预检/结果阶段、节点/材料/交换、跨后端 op 作用域与预算。PR CI pass；本地 trial merge 与 `make ci`/`test-gu-content`/`rmod_check` 通过。approve + merge **`0c11ae2f`**。
+- 合并后基线（Linux）：`make ci` **2163**（新增内容占用冲突测试后 **2166**）双后端、docs 93/0、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6；`test-gu-content` **461/461/473/0** hooks（originals 434/434/446/1）；`make leak-runtime-mod` 正常 **2163/0**（加测试后复跑，见最终段）、skip-WASM **1749/0**（valgrind 0 errors/0 leaks）；导出 59。
+- 未验证：作者声明未做真实游戏/混合包/多人联机试玩；Rust 新代码量大，后续行为问题按普通 bug 跟进。
+
+== 防冲突/架构补强（本次代码+文档）==
+- `runtime/runtime_mod.h`：新增 `RM_CONFLICT_CONTENT_CLAIM = 6`。
+- `runtime/runtime_mod.c`：`rm_host_content_claim` 遇到已被其他 MOD 占用的内容 ID 时，除原有错误（`already claimed by mod …`）外记录 `RM_CONFLICT_CONTENT_CLAIM` 冲突行（首个占用者获胜；详情含 kind、id、拥有者、申请者），通过 #66 的冲突表/F1「Mod conflicts」/`runtime_mods_conflicts_count` 可见。
+- `tests/test_runtime_mod.c`：在两组重复 claim 测试中检查冲突计数=1，并在 F1 管理页行中检查 `content claim conflict … already claimed by … registry-id-a/registry-id-b`；其余既有 claim/error 断言保持。
+- `docs/RUNTIME-MODS-ARCHITECTURE.md`：保留原有 L0/L1 分层内容，追加 **§6 多 MOD 共存：所有权、排序与冲突处理（run218）**：6.1 分层与归属（Host/GU/bridges/SDK/ABI）；6.2 生命周期与所有权；6.3 冲突规则表（内容 ID/怪物定义/DRIVE/ops/世界组节点交换/PC hooks/参数写入/加载顺序）；6.3.1 诊断参考（`RM_CONFLICT_*` 1..6、F1 行 `xN`、日志、槽位含义与误报说明）；6.4 作者共存检查清单；6.5 已知边界。
+- 本次未新增导出/ABI（仍 59/v17），旧事件/操作布局不变。
+
+== 本地验证（master `0c11ae2f` + 本次改动）==
+- `make -j12`：OK。
+- `make test-runtime-mod`（含新增内容占用冲突检查）：**2166 checks** 双后端 0 failures。
+- `make test-gu-content`：**461/461/473/0** hooks（JIT0/JIT1/mixed/full；originals 434/434/446/1）。
+- `python3 -B tests/test_rmod_check.py`：24 tests OK；`rmod_check` 0 error/0 warning。
+- `make test-touch-icons`：166735 checks、104 resolved、113 icons in 32 styles；`make test-touch-hud` PASS。
+- `make leak-runtime-mod`、`make ci`、Android/Windows/CI：见最终验证段。
+
+== 未合并 PR 状态 ==
+- **PR #64**（fengs2021，OHOS Graphics Accelerate 超帧 + XEngine 超分/VRS + HMOS 开关；19 文件 +1387/−474，base bcd99be9，CI SUCCESS，mergeable CLEAN）：已做高层审查（改动集中在 `#ifdef MHGU_OHOS`/`__OHOS__`、`ohos_framegen.c/h` 重写、config/settings/overlay/device/exec/fsr/vi/misc + OHOS HAP 与文档；非 OHOS 路径声明四端编译；风险点：双 present pacing 观感作者标注未验证、依赖 OHOS 设备/工具链）。本机无 OHOS 构建/真机验证，**暂不合并**，保留给 OHOS 维护者/设备验证后合入；合并时需以最新 `master` 为基线重新构建并复核 `MHGU_OHOS` 守卫与 `[Graphics] FrameGen`/`Upscale` 配置。

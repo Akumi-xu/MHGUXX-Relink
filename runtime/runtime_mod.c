@@ -3502,6 +3502,10 @@ int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id) {
     }
     RmMod *owner = NULL;
     if (content_claim_used((uint8_t)k, (uint16_t)id, &owner)) {
+        char d[240];
+        snprintf(d, sizeof d, "content claim conflict: %s 0x%x already claimed by %s; %s cannot claim it (first claim wins)",
+                 kind, id, owner ? owner->id : "?", mod->id);
+        record_conflict(RM_CONFLICT_CONTENT_CLAIM, d);
         set_error("content id %s 0x%x already claimed by mod %s", kind, id, owner ? owner->id : "?");
         return 0;
     }

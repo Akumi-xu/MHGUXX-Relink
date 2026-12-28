@@ -10,9 +10,9 @@
 
 [三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。
 
-## 当前状态快照（2026-12-28，run217 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57/#58/#60/#61/#62/#63 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
+## 当前状态快照（2026-12-29，run218 后；仅保留 `0.30.0-preview` release/tag；PR #56/#57/#58/#60/#61/#62/#63/#65/#66 已合入、当前 master 早于下一次预览版；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
 
-- **当前 master 测试/CI**：`make ci` = native-abi 守卫（v17/992B）+ `test-layering` + `test-docs-links`（**93 文件 0 断链**）+ SDK/rmod_check（**24 tests**；`rmod_check` 0/0）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端（LuaJIT + Lua54，**2018 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` 正常 **2018/0** / skip-WASM **1652/0**（valgrind 0/0）；`tools/check_host_symbols.py` **59 项导出**（+`rm_native_register_controller_v1`、`rm_native_monster_op_v1`）；`test-gu-content` **460/460/472/0** hooks（originals 433/433/445/1）；`make test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud` 通过；Windows runtime CI `23/23 COFF + 59/59 exports`、Linux 2018 / Windows 2004 checks；近期 master CI success（`git log` / GitHub Actions）。
+- **当前 master 测试/CI**：`make ci` = native-abi 守卫（v17/992B）+ `test-layering` + `test-docs-links`（**93 文件 0 断链**）+ SDK/rmod_check（**24 tests**；`rmod_check` 0/0）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端（LuaJIT + Lua54，**2166 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` 正常 **2166/0** / skip-WASM **1752/0**（valgrind 0/0）；`tools/check_host_symbols.py` **59 项导出**（`rm_native_register_controller_v1`、`rm_native_monster_op_v1`）；`test-gu-content` **461/461/473/0** hooks（originals 434/434/446/1）；`test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；Windows runtime CI `23/23 COFF + 59/59 exports`；近期 master CI success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -720,6 +720,13 @@
 - `runtime/rt.h`：`MAX_MODULES` 128→**1024**（`MAX_PLUGINS=1022`）；`runtime/kernel.c`：新增 `MAX_REGIONS 4096` + `_Static_assert(MAX_REGIONS >= 3*MAX_MODULES + 128)`，regions 数组/两处硬编码改用 `MAX_REGIONS`；`runtime/forge.c` 修正过期 hook 文案。未改 hooks 2048 / interp 1024 / kept 2048 / 插件 guest 内存 140 MiB / scoped gates 256。
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
+
+## PR #66/#65 合入 + RM API 架构/防冲突 + 触控 X+A 独立图标（run218，2026-12-29）
+
+- PR #66（hook write slots/分组冲突，merge `7e5ae649`）+ PR #65（怪物事件/操作 50→63、32→63，小怪模板/批次预检/实例 AI/组波次/对等交换，merge `0c11ae2f`）；导出仍 59、v17/992B、64B/128B 布局不变。
+- 防冲突/架构：`RM_CONFLICT_CONTENT_CLAIM=6`（重复内容占用记录冲突行并在 F1 可见）；`docs/RUNTIME-MODS-ARCHITECTURE.md` §6（所有权/冲突矩阵/诊断参考/作者共存清单/边界）。
+- 触控 X+A：收刀独立图标 `rxa-draw`（`gen.py` 生成 R+X+A 胶囊+特殊拔刀图形；32 套×113；移除 HUD `R+A` 叠加）；`test-touch-icons` 166735 checks/104 resolved、`test-touch-hud` PASS；`docs/TOUCH-CONTROLS.md`/`extras/touch-icons/README.md`/9 README 113 同步。
+- 验证：`make test-runtime-mod` 2166 双后端、`make ci` 2166、rmod_check 24、`test-gu-content` 461/461/473/0、`leak-runtime-mod` 2166/0 与 1752/0（valgrind 0/0）、docs 93/0；Android/Windows 见最终证据。未验证：PR #65 实机/混合包/联机；无头 Linux HUD 新图标（纹理未光栅化，已 rsvg+全量光栅测试）；PR #64 OHOS 暂未合并。证据 `evidence/p2/run218-*.txt`。
 
 ## PR #62/#63 合入 + Android 手柄自动隐藏触屏（run217，2026-12-28）
 
