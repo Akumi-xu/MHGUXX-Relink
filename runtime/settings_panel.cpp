@@ -162,6 +162,9 @@ struct State {
     int capture_bind = -1;     // the keybind (BIND_*) a key is being chosen for; -1: the chat key, -2 the pause key
     bool capture_add = false;  // the key chosen is that keybind's second, else its only one
     bool capture_from_actions = false;  // the keybind or chat key is being chosen from the Game actions screen (Keys)
+    int capture_combo = -1;  // [Touch] Combo1..6 trigger being chosen (index 0..5), -1: none
+    int capture_combo_dev = 0;  // 0 the controller button (ComboNPAD), 1 the keyboard key (ComboNKey)
+    Uint64 capture_combo_start = 0;  // (the controller's choice gives up after 8 s, as an action's)
     // [Dual Screen] SwapScreens saved and applied at once (Android): KeepScreens asks to keep it, and goes back to
     // screens_prev at screens_until (SDL_GetTicks) or on Revert, Back or the menu closing (the screen the menu is on
     // may be one the player can't see or touch). screens_prev -1: nothing asked.
@@ -593,7 +596,9 @@ bool equal(const Config &a, const Config &b) {
     if (memcmp(a.binds, b.binds, sizeof a.binds))
         return false;
     if (memcmp(a.touch_combo, b.touch_combo, sizeof a.touch_combo) ||
-        memcmp(a.touch_combo_name, b.touch_combo_name, sizeof a.touch_combo_name))
+        memcmp(a.touch_combo_name, b.touch_combo_name, sizeof a.touch_combo_name) ||
+        memcmp(a.touch_combo_pad, b.touch_combo_pad, sizeof a.touch_combo_pad) ||
+        memcmp(a.touch_combo_key, b.touch_combo_key, sizeof a.touch_combo_key))
         return false;
     if (strcmp(a.ldn_join, b.ldn_join) || strcmp(a.ldn_server, b.ldn_server) || strcmp(a.ldn_key, b.ldn_key) ||
         strcmp(a.chat_key, b.chat_key) || strcmp(a.pause_key, b.pause_key) || strcmp(a.forge_key, b.forge_key) || strcmp(a.controller, b.controller) || strcmp(a.save_dir, b.save_dir) || strcmp(a.save_location, b.save_location) || strcmp(a.backup_location, b.backup_location) || strcmp(a.game_dir, b.game_dir))
@@ -1343,6 +1348,7 @@ const char *key_use(int code, int skip) {
 // (CAPTURE_*)
 void capture(int bind, bool add) {
     acts().capture = -1;
+    s.capture_combo = -1;
     s.capture_bind = bind;
     s.capture_add = add;
     s.capture_from_actions = s.view == View::Actions;
@@ -1565,6 +1571,7 @@ bool bindings_share(const ActBinding &x, const ActBinding &y) {
 }
 // Choosing an input for an action (add: one more way to press it, else its only one)
 void action_capture(int id, bool add) {
+    s.capture_combo = -1;
     acts().capture = id;
     acts().capture_row = -1;
     acts().capture_add = add;
@@ -1718,6 +1725,115 @@ void action_capture_rows(std::vector<Row> &r) {
         acts().capture_row = -1;
         pop();
     });
+}
+// [Touch] Combo1..6 triggers (Combo1Pad..6Pad / Combo1Key..6Key): the controller button or keyboard key that presses
+// the combined button's game buttons. They work with Touch controls off too; the trigger input is claimed (its normal
+// keybind / game action does not fire). Values are act_format_input's: "pad:left_paddle1", "key:c"; "" none.
+void combo_trigger_clear(int k, int dev) {
+    if (k < 0 || k >= TOUCH_COMBOS) return;
+    char *dst = dev == 0 ? s.draft.touch_combo_pad[k] : s.draft.touch_combo_key[k];
+    dst[0] = 0;
+}
+void combo_trigger_set(int k, int dev, int code) {
+    if (k < 0 || k >= TOUCH_COMBOS) return;
+    for (int i = 0; i < TOUCH_COMBOS; i++) {  // (one input: move it off another combo that had it)
+        if (i == k) continue;
+        char *other = dev == 0 ? s.draft.touch_combo_pad[i] : s.draft.touch_combo_key[i];
+        int other_code = 0;
+        if (other[0] && act_parse_input(other, &other_code) && other_code == code) other[0] = 0;
+    }
+    char text[TOUCH_COMBO_TRIGGER];
+    act_format_input(code, text, sizeof text);
+    SDL_strlcpy(dev == 0 ? s.draft.touch_combo_pad[k] : s.draft.touch_combo_key[k], text, TOUCH_COMBO_TRIGGER);
+}
+void combo_capture_begin(int k, int dev) {
+    acts().capture = -1;
+    s.capture_bind = -1;
+    s.capture_combo = k;
+    s.capture_combo_dev = dev;
+    s.capture_combo_start = SDL_GetTicks();
+    captured_key = -1;
+    push(View::KeyCapture, "capture.cancel");
+}
+// Capture view for a combo trigger: one controller button (ComboNPAD) or one keyboard key (ComboNKey). Esc, the
+// controller after 8 s without a button, or the Cancel row leaves it; None clears the trigger.
+void combo_capture_rows(std::vector<Row> &r) {
+    int k = s.capture_combo, dev = s.capture_combo_dev;
+    if (k < 0 || k >= TOUCH_COMBOS) {
+        s.capture_combo = -1;
+        pop();
+        return;
+    }
+    int key = captured_key.exchange(-1);
+    bool pad = dev == 0;
+    bool done = false, cancel = false;
+    if (key == SDL_SCANCODE_ESCAPE)
+        cancel = true;
+    else if (pad && SDL_GetTicks() - s.capture_combo_start > 8000)
+        cancel = true;
+    else if (key > 0 && act_input_device(key) == dev) {
+        if (key >= BV_STICK_L_UP && key <= BV_STICK_R_RIGHT) {
+            s.error = tr("The sticks' directions can't be bound yet: the game reads each stick as a whole.");
+        } else if (key < SDL_SCANCODE_COUNT && key_reserved(key)) {
+            s.error = fmt("That key is the recomp's own (%s).", tr(key_reserved(key)));
+        } else if (dev == 1 && (key >= SDL_SCANCODE_COUNT ||
+                               key == (int)SDL_GetScancodeFromName(s.draft.chat_key) ||
+                               key == (int)SDL_GetScancodeFromName(s.draft.pause_key) ||
+                               key == (int)SDL_GetScancodeFromName(s.draft.forge_key))) {
+            s.error = tr("That key can't be used.");
+        } else {
+            combo_trigger_set(k, dev, key);
+            s.error.clear();
+            done = true;
+        }
+    }
+    if (done || cancel) {
+        s.capture_combo = -1;
+        pop();
+        return;
+    }
+    action(r, "combo.capture.none", tr("None"), [k, dev]() {
+        combo_trigger_clear(k, dev);
+        s.capture_combo = -1;
+        pop();
+    });
+    action(r, "capture.cancel", tr("Cancel"), []() {
+        s.capture_combo = -1;
+        pop();
+    });
+}
+// One combo-1..6 trigger row: Set opens the capture view, Clear (when set) empties it
+void combo_trigger_row(std::vector<Row> &rows, const std::string &id, const std::string &title, int k, int dev,
+                       const char *key, const std::string &help) {
+    Row row;
+    row.id = id;
+    row.title = title;
+    keyed(row, key);
+    const char *text = dev == 0 ? s.draft.touch_combo_pad[k] : s.draft.touch_combo_key[k];
+    int code = 0;
+    bool set = text[0] && act_parse_input(text, &code) && act_input_device(code) == dev;
+    if (set) {
+        char label[64];
+        act_input_label(code, label, sizeof label);
+        row.value = label;
+    } else {
+        row.value = tr("None");
+    }
+    row.help = help;
+    Row copy = row;
+    row.menu = true;
+    row.activate = [copy, k, dev, set]() {
+        std::vector<std::string> names;
+        names.push_back(tr("Set"));
+        if (set) names.push_back(tr("Clear"));
+        choices(copy, std::move(names), 0, [k, dev](int v) {
+            if (v == 0)
+                combo_capture_begin(k, dev);
+            else
+                combo_trigger_clear(k, dev);
+        });
+    };
+    rows.push_back(std::move(row));
 }
 int panel_sources(void *, int btn, int dev, int *out, int max) { return host_input_sw_sources(btn, dev, out, max); }
 const char *scheme_name(int dev) { return tr(dev == 0 ? "Controller" : "Keyboard"); }
@@ -2592,6 +2708,8 @@ void reset_section() {
         c.touch_floating_left = f.touch_floating_left;
         memcpy(c.touch_combo, f.touch_combo, sizeof c.touch_combo);
         memcpy(c.touch_combo_name, f.touch_combo_name, sizeof c.touch_combo_name);
+        memcpy(c.touch_combo_pad, f.touch_combo_pad, sizeof c.touch_combo_pad);
+        memcpy(c.touch_combo_key, f.touch_combo_key, sizeof c.touch_combo_key);
         break;
 #if defined(__ANDROID__) || defined(MHGU_OHOS)
     case ANDROID_PAGE:  // (OHOS: the same page; without this, Save silently dropped its rows' edits)
@@ -3615,6 +3733,22 @@ std::vector<Row> main_rows() {
                 r.back().help = tr("The name shown on this combined button, for example Heal or A+X. Empty: the button names are shown (A+X).");
             }
         }
+        header(r, "touch.combo.triggers", tr("Combined button triggers"));
+        {
+            static const char *const combo_pad_keys[TOUCH_COMBOS] = {
+                ini("Combo1Pad"), ini("Combo2Pad"), ini("Combo3Pad"), ini("Combo4Pad"), ini("Combo5Pad"), ini("Combo6Pad")};
+            static const char *const combo_key_keys[TOUCH_COMBOS] = {
+                ini("Combo1Key"), ini("Combo2Key"), ini("Combo3Key"), ini("Combo4Key"), ini("Combo5Key"), ini("Combo6Key")};
+            for (int k = 0; k < TOUCH_COMBOS; ++k) {
+                std::string base = fmt("Combo %d", k + 1);
+                combo_trigger_row(r, "combo.pad." + std::to_string(k), base + " · " + tr("Controller"), k, 0,
+                                  combo_pad_keys[k],
+                              tr("The controller button that presses this combined button, for example a back paddle (L Paddle 1). Set: press it; Clear: none. It works even with Touch controls off and does not also press its normal game action."));
+                combo_trigger_row(r, "combo.key." + std::to_string(k), base + " · " + tr("Keyboard"), k, 1,
+                                  combo_key_keys[k],
+                                  tr("The keyboard key that presses this combined button, for example C. Set: press it; Clear: none. It works even with Touch controls off and does not also press its normal keybind or game action."));
+            }
+        }
         action(r, "touch.edit", tr("Customize layout"), []() { touch_edit_begin(0.0f); },
                c.touch_enable || (phone_ui() && (c.show_fps || c.show_battery == BATTERY_ALONE || c.show_temperature != TEMP_OFF)));
         r.back().help = tr("Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, reset, done or cancel.");
@@ -3931,6 +4065,8 @@ std::vector<Row> rows_for_view(bool *open) {
         pad_pick_rows(r);
     } else if (s.view == View::KeyCapture && acts().capture >= 0) {
         action_capture_rows(r);
+    } else if (s.view == View::KeyCapture && s.capture_combo >= 0) {
+        combo_capture_rows(r);
     } else if (s.view == View::KeyCapture) {
         int key = captured_key.exchange(-1);
         if (key == SDL_SCANCODE_ESCAPE)
@@ -4772,6 +4908,7 @@ void settings_panel(bool *open) {
         acts().draft = acts().saved;
         acts().capture = -1;
         acts().capture_row = -1;
+        s.capture_combo = -1;
         acts().tab = 0;
         acts().dev = acts().saved.scheme == ACT_SCHEME_KBM ? 1 : acts().saved.scheme == ACT_SCHEME_PAD ? 0 : host_input_last_device();
         acts().weapon = 0;
@@ -5069,6 +5206,10 @@ void settings_panel(bool *open) {
                             : s.view == View::RmList ? "Runtime-Mod"
                             : s.view == View::RmSettings ? s.rm_title
                             : s.view == View::Keyboard ? s.keyboard.title
+                            : s.view == View::KeyCapture && s.capture_combo >= 0
+                                ? (s.capture_combo_dev == 0
+                                       ? fmt("Press a controller button for Combo %d (Esc or wait: cancel)", s.capture_combo + 1)
+                                       : fmt("Press a key for Combo %d (Esc: cancel)", s.capture_combo + 1))
                             : s.view == View::KeyCapture && acts().capture >= 0
                                 ? fmt(acts().dev == 0
                                           ? "Press the controller buttons for: %s (hold them together, release to set; Esc or wait: cancel)"
@@ -5305,10 +5446,11 @@ void settings_panel(bool *open) {
     // (a left click on the capture view's buttons is theirs; any other button, or a left click anywhere else, is the
     // mouse button chosen)
     bool for_action = is_capturing && acts().capture >= 0;
-    capture_mouse = is_capturing && (for_action ? acts().dev == 1 : s.capture_bind >= 0);
+    bool for_combo = is_capturing && s.capture_combo >= 0;
+    capture_mouse = is_capturing && (for_action ? acts().dev == 1 : for_combo ? false : s.capture_bind >= 0);
     capture_pointing = s.pointing || g_bv_pointing;
     capture_wheel = capture_mouse.load();  // (the capture view doesn't scroll)
-    capture_pad = for_action && acts().dev == 0;
+    capture_pad = (for_action && acts().dev == 0) || (for_combo && s.capture_combo_dev == 0);
     capture_chord = for_action;
     capture_controller = *open && s.view == View::PadPick;
     if (!*open) {

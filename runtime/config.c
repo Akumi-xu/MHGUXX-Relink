@@ -198,6 +198,8 @@
     .touch_floating_left = 0,                                                                       \
     .touch_combo = {"", "", "", "", "", ""},                                                        \
     .touch_combo_name = {"", "", "", "", "", ""},                                                   \
+    .touch_combo_pad = {"", "", "", "", "", ""},                                                    \
+    .touch_combo_key = {"", "", "", "", "", ""},                                                    \
     .second_display = 0,                                                                            \
     .bottom_panels = BOTTOM_PANELS_DEFAULT,                                                         \
     .bottom_background = BOTTOM_BG_DARK,                                                            \
@@ -902,6 +904,24 @@ static const char DEFAULT_INI[] =
     "Combo5Name =\n"
     "Combo6Name =\n"
     "\n"
+    "; Combined button triggers: optional controller and keyboard inputs that press a combined button (Combo1..6),\n"
+    "; so one key or a controller's back paddle can press several game buttons at once (for example A+X).\n"
+    "; Controller: pad:<button> (pad:south, pad:ltrigger, pad:lpaddle1, pad:rpaddle1, pad:misc1 ...).\n"
+    "; Keyboard: key:<key> (key:c, key:space, key:f). The trigger does not also press its normal keybind/action.\n"
+    "; They work even with Touch controls off. Empty: none.\n"
+    "Combo1Pad =\n"
+    "Combo2Pad =\n"
+    "Combo3Pad =\n"
+    "Combo4Pad =\n"
+    "Combo5Pad =\n"
+    "Combo6Pad =\n"
+    "Combo1Key =\n"
+    "Combo2Key =\n"
+    "Combo3Key =\n"
+    "Combo4Key =\n"
+    "Combo5Key =\n"
+    "Combo6Key =\n"
+    "\n"
     "[Android]\n"
     "; Android only. The folder the save is kept in, so syncing software can keep it in step: the one that holds save_0. Empty: the app's own\n"
     "; folder. Set it with Save folder in the settings menu (Android tab): the app needs Android's \"All files access\"\n"
@@ -1193,8 +1213,18 @@ const ConfigSetting g_settings[] = {
 #define COMBO_NAME(n)                                                                                           \
     {"Touch", "Combo" #n "Name", SET_TEXT, F(touch_combo_name[n - 1]), sizeof g_config.touch_combo_name[0], 0, 0, \
      NULL, NULL, false, ERR_MISC}
+#define COMBO_PAD(n)                                                                                            \
+    {"Touch", "Combo" #n "Pad", SET_TEXT, F(touch_combo_pad[n - 1]), sizeof g_config.touch_combo_pad[0], 0, 0,    \
+     NULL, NULL, false, ERR_MISC}
+#define COMBO_KEY(n)                                                                                            \
+    {"Touch", "Combo" #n "Key", SET_TEXT, F(touch_combo_key[n - 1]), sizeof g_config.touch_combo_key[0], 0, 0,    \
+     NULL, NULL, false, ERR_MISC}
     COMBO(1), COMBO(2), COMBO(3), COMBO(4), COMBO(5), COMBO(6),
     COMBO_NAME(1), COMBO_NAME(2), COMBO_NAME(3), COMBO_NAME(4), COMBO_NAME(5), COMBO_NAME(6),
+    COMBO_PAD(1), COMBO_PAD(2), COMBO_PAD(3), COMBO_PAD(4), COMBO_PAD(5), COMBO_PAD(6),
+    COMBO_KEY(1), COMBO_KEY(2), COMBO_KEY(3), COMBO_KEY(4), COMBO_KEY(5), COMBO_KEY(6),
+#undef COMBO_KEY
+#undef COMBO_PAD
 #undef COMBO_NAME
 #undef COMBO
     KEYS("MoveUp", BIND_MOVE_UP), KEYS("MoveDown", BIND_MOVE_DOWN), KEYS("MoveLeft", BIND_MOVE_LEFT),

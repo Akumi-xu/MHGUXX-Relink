@@ -1,0 +1,54 @@
+run212：触摸组合按键支持手柄/键盘触发键（单输入 → 多个游戏按键）（2026-12-28）
+
+== 背景 ==
+- 触摸页已有六个组合按键（`[Touch] Combo1..6`，如 `A+B`、`A+X`，`runtime/touch_combo.c`），此前只能在屏幕上按。
+  旧项目的控制器绑定 `ComboNPad` 未移植，也没有键盘触发；用户要的是「C 键按下 → 游戏收到 A+B」「手手柄背键按下 → 游戏收到 A+X」。
+- 这是**单触发输入 → 多个游戏按键**的组合（组合按键），与上一轮 Game actions 的「多个物理输入同时按住 → 一个动作」chord 录入互补；
+  两者都保留。
+
+== 功能 ==
+- Touch 页「Combined buttons」下方新增「Combined button triggers」区：每个 Combo 1..6 两行——
+  `Combo N · Controller`（`Combo1Pad..Combo6Pad`，`pad:<name>`）与 `Combo N · Keyboard`（`Combo1Key..Combo6Key`，`key:<name>`）。
+  Set 捕获一个输入（Controller：手柄按钮/扳机，含背键 `lpaddle1/rpaddle1/lpaddle2/rpaddle2`、`misc1..6` 等；Keyboard：键盘按键），
+  Clear（已设置时）或捕获页的 None 清空；同一输入分配给另一个 Combo 时会从原 Combo 移走。
+  捕获页：Controller 8 秒无输入取消；Esc 取消；保留键/F1 等、摇杆方向、聊天/暂停/Forge 键、鼠标/滚轮（Keyboard 触发只收键盘键）拒绝并提示。
+- 运行：`host_input_update` 开头 `combo_refresh()` 读取实时 `ComboN` 掩码与 `ComboNPAD`/`ComboNKey` 触发字符串（`act_parse_input`）：
+  - 对已定义（掩码非空）的组合，触发输入 held 时把组合掩码 OR 进游戏按键字 `b` 与 `script_b`（与屏幕组合按键相同路径：
+    scripted 游戏按键，走默认动作；Game actions 开/关都有效；不依赖 Touch Enable）。
+  - 触发输入被 **claim**：`bind_held`（`[Keybinds]`/移动/道具栏）、`act_phys_held`（`[Actions]`）、`wheel_turn` 跳过它；
+    标准手柄按键触发时 `combo_unclaim_pad` 从原始 `b` 清掉它对应的 Switch 按键（背键等额外按键本就不在原始字中）。
+    因此 C 被设为触发键后不再触发它原本的绑定/动作；`C=Plus` keybind + combo `Minus` 的实机测试验证了未同时按出 Plus。
+  - 设置菜单/Forge 菜单打开、文本输入、触摸布局编辑期间 `combo_refresh(false)`：不 claim、不触发。
+  - 掩码为空的 Combo 忽略触发且不 claim 输入；无效/未知触发文本忽略（行显示 None）。
+- 配置：`[Touch] Combo1Pad..Combo6Pad` / `Combo1Key..Combo6Key`（`TOUCH_COMBO_TRIGGER`=40），默认模板/注释/`config_help`；
+  `config_live_touch_combo_triggers(i, pad, pad_size, key, key_size)`（线程安全，trim）；保存/加载/Reset tab/dirty 都包含。
+- UI/文案：Touch 页触发键行、Set/Clear/None 行、捕获标题 `Press a controller button for Combo %d (Esc or wait: cancel)` /
+  `Press a key for Combo %d (Esc: cancel)`、说明；5 条新文案补齐 7 语言（zh/ko/es/de/fr/ja/ru），字体覆盖通过。
+- 文档：`docs/TOUCH-CONTROLS.md`（新「Combined button triggers」节、配置格式/claim/限制/代码表/测试）、`docs/GAME-ACTIONS.md`
+  （与 chord 的区别及与 Game actions 的关系）、README 中/英/法/zh-CN（控制说明 + 触控特性行）。
+- 无新导出/ABI/结构或 `[Actions]` 语法变化；纯配置/主机输入/设置 UI 改动。
+
+== 验证 ==
+- `make -j12` OK。
+- `make test-settings` 通过：默认值、`ComboNPAD`/`ComboNKey` 的 config setting（SET_TEXT、长度）、`config_help`、默认 INI 模板、保存/重载、
+  live getter（trim、空、越界/NULL 安全）。
+- `make test-settings-panel` 通过：新增 UI 用例——Combo 1=`A+X`，`Combo 1 · Keyboard` Set 捕获 `C`（保存为 `key:C`），
+  `Combo 1 · Controller` Set 捕获左背键（`pad:lpaddle1`），Clear 下拉清除键盘触发；保存/实时 getter 核对。
+  既有 Touch 页/触控友好布局/Game actions chord（Controller Advanced、Keyboard Advanced、Keyboard Simple）用例全部回归通过。
+- `make test-settings-locale` 通过（2+6 tests）。
+- `make test-actions`（2,983,473 checks, 0 failures）、`make test-touch`（7005）、`make test-touch-combo`、`make test-host-item` 通过。
+- 实机 Linux（town，`MHGU_CONTROL` `keyev c`）：
+  1) `[Touch] Combo1 = Plus, Combo1Key = key:C`：按 C 后游戏内暂停菜单打开（组合 Plus 生效）；截图 `run212-combo-before.png` /
+     `run212-combo-keyboard-plus.png`，日志 `run212-combo-plus.log.txt`；日志显示 `[actions] on` + `translators hooked`，
+     说明组合掩码经 `script_b` 在 Game actions 开启时也正常送达（默认动作）。
+  2) Claim：`[Touch] Combo1 = Minus, Combo1Key = key:C` + `[Keybinds] Plus = C`：按 C 后打开的是游戏内村庄菜单（Minus/Map），
+     不是主机设置菜单（若 Plus 未被 claim，Plus+Minus 会触发设置菜单 chord）；截图 `run212-combo-claim-minus.png`，
+     日志 `run212-combo-claim.log.txt`。
+- `make ci`（见下）。
+
+== 未验证 / 说明 ==
+- 物理手柄/背键实时触发未在实体设备上手动验证：Controller 触发走与键盘相同的 `combo_refresh`/claim 路径；UI 捕获/保存由
+  `test-settings-panel` 覆盖，`combo_raw_held` 用 `pad_press_held`（SDL 手柄按钮/扳机）。Android/Windows 未真机运行。
+- 新译文未经母语者审校；旧项目 `ComboNPad` 的 ini 值格式不迁移（现为 `pad:<name>`）。
+- 鼠标/滚轮不作为组合触发键（Keyboard 触发只接受键盘按键）；Game actions chord 的物理手柄多键测试仍未实机。
+- `make ci`：`ci_rc=0`；`test-runtime-mod` **1577** 双后端；docs 92/0；audio 57；hit-settle 7；rmod_check 22；settings-locale 6；mod-shaders；touch-buttons；native-abi；layering 通过。

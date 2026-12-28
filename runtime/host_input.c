@@ -63,6 +63,16 @@
 
 int presence_in_quest(void);  // (runtime/hle/presence.c: a quest is being played)
 
+// [Touch] Combo1..6 triggers (Combo1Pad..6Pad / Combo1Key..6Key): the physical inputs held now that press a combined
+// button. A trigger input belongs to the combo only: its normal keybind / game action does not fire. combo_refresh
+// (in host_input_update) fills this every frame; empty while a menu, text entry or the layout editor has the input.
+static int combo_claims[TOUCH_COMBOS * 2], combo_claim_n;
+static bool combo_claimed(int code) {
+    for (int i = 0; i < combo_claim_n; i++)
+        if (combo_claims[i] == code) return true;
+    return false;
+}
+
 static bool keys[SDL_SCANCODE_COUNT];
 // What is held on the keyboard and the mouse as the window got it, also while Forge's menu or the settings menu has the input
 // (keys[] and mouse_held are the game's: they stop then): the settings menu's drawing lights these
@@ -98,6 +108,7 @@ static bool bind_held(int bind, bool wheel) {
     uint64_t now = wheel ? plat_now_ns() : 0;
     for (int k = 0; k < BIND_KEYS; k++) {
         int code = config_live_bind(bind, k);
+        if (combo_claimed(code)) continue;
         if (code > 0 && code < SDL_SCANCODE_COUNT && keys[code]) return true;
         if (code > KEY_MOUSE && code <= KEY_MOUSE + SDL_BUTTON_X2 && (mouse_held >> (code - KEY_MOUSE) & 1)) return true;
         if (wheel && (code == KEY_WHEEL_UP || code == KEY_WHEEL_DOWN) && now < wheel_until[code - KEY_WHEEL_UP])
@@ -108,6 +119,7 @@ static bool bind_held(int bind, bool wheel) {
 // The wheel turned n notches (> 0 up): the item bar's keybinds turn it a notch each, others are pressed briefly
 static void wheel_turn(int n) {
     int code = n > 0 ? KEY_WHEEL_UP : KEY_WHEEL_DOWN;
+    if (combo_claimed(code)) return;
     for (int i = 0; i < BINDS; i++)
         for (int k = 0; k < BIND_KEYS; k++) {
             if (config_live_bind(i, k) != code) continue;
@@ -1977,20 +1989,28 @@ static int face_switch_button(int i) {
     }
     return switch_at[i];
 }
-static bool act_phys_held(void *user, int code) {
-    (void)user;
+static bool act_pad_raw(int code) {
+    if (code < ACT_PAD || code >= ACT_PAD + 0x80 || !pad) return false;
+    if (code == ACT_PAD_LT) return SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000;
+    if (code == ACT_PAD_RT) return SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000;
+    return SDL_GetGamepadButton(pad, (SDL_GamepadButton)(code - ACT_PAD));
+}
+// The physical input, before combo triggers claim it: the triggers themselves read this.
+static bool act_phys_raw(int code) {
     if (code > 0 && code < SDL_SCANCODE_COUNT) return keys[code];
     if (code > KEY_MOUSE && code <= KEY_MOUSE + SDL_BUTTON_X2) return (mouse_held | mouse_clicked) >> (code - KEY_MOUSE) & 1;
     if (code == KEY_WHEEL_UP || code == KEY_WHEEL_DOWN) {
         uint64_t now = plat_now_ns();
         return now < wheel_until[code - KEY_WHEEL_UP] || now < act_wheel_until[code - KEY_WHEEL_UP];
     }
-    if (code >= ACT_PAD && code < ACT_PAD + 0x80 && pad) {
-        if (code == ACT_PAD_LT) return SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000;
-        if (code == ACT_PAD_RT) return SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000;
-        return SDL_GetGamepadButton(pad, (SDL_GamepadButton)(code - ACT_PAD));
-    }
+    if (code >= ACT_PAD && code < ACT_PAD + 0x80) return act_pad_raw(code);
     return false;
+}
+// What the actions layer and [Keybinds] read: an input claimed by a combo trigger only presses that combo.
+static bool act_phys_held(void *user, int code) {
+    (void)user;
+    if (combo_claimed(code)) return false;
+    return act_phys_raw(code);
 }
 // What Tier 0 reads for a Switch button: the controller's buttons (dev 0), the [Keybinds] keys and buttons (dev 1)
 static int act_sw_sources(void *user, int btn, int dev, int *out, int max) {
@@ -2041,13 +2061,56 @@ static const int pad_capture_codes[] = {ACT_PAD + SDL_GAMEPAD_BUTTON_SOUTH, ACT_
 // controller is in the hands, so the settings menu would wait for their release forever, and a touch would be taken for
 // the button chosen. (A binding written in the ini, pad:misc5, still reads them.)
 static bool pad_press_held(int code) {
-    return act_phys_held(NULL, code) &&
+    return act_pad_raw(code) &&
            !(pad && act_pad_touch_sensor(code, SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad)));
 }
 static bool pad_any_held(void) {
     for (int i = 0; i < PAD_CAPTURE_N; i++)
         if (pad_press_held(pad_capture_codes[i])) return true;
     return false;
+}
+static uint64_t combo_added_mask;  // the combined buttons the held triggers press this frame
+static bool combo_raw_held(int code) {
+    if (code >= ACT_PAD && code < ACT_PAD + 0x80) return pad_press_held(code);
+    return act_phys_raw(code);
+}
+// Reads [Touch] Combo1..6 and their ComboNPAD / ComboNKey triggers: each defined combo whose trigger is down adds its
+// button mask; its trigger is claimed (the normal keybind / action for that input does not fire). allow false while
+// the settings/Forge menu, a text entry or the touch layout editor has the input.
+static void combo_refresh(bool allow) {
+    combo_claim_n = 0;
+    combo_added_mask = 0;
+    if (!allow) return;
+    for (int i = 0; i < TOUCH_COMBOS; i++) {
+        uint32_t mask = 0;
+        char name[TOUCH_COMBO_NAME];
+        config_live_touch_combo(i, &mask, name, sizeof name);
+        if (!mask) continue;
+        char pad_text[TOUCH_COMBO_TRIGGER], key_text[TOUCH_COMBO_TRIGGER];
+        config_live_touch_combo_triggers(i, pad_text, sizeof pad_text, key_text, sizeof key_text);
+        int code;
+        bool fired = false;
+        if (pad_text[0] && act_parse_input(pad_text, &code) && act_input_device(code) == 0) {
+            if (combo_claim_n < (int)(sizeof combo_claims / sizeof *combo_claims)) combo_claims[combo_claim_n++] = code;
+            if (combo_raw_held(code)) fired = true;
+        }
+        if (key_text[0] && act_parse_input(key_text, &code) && code > 0 && code < SDL_SCANCODE_COUNT) {
+            if (combo_claim_n < (int)(sizeof combo_claims / sizeof *combo_claims)) combo_claims[combo_claim_n++] = code;
+            if (combo_raw_held(code)) fired = true;
+        }
+        if (fired) combo_added_mask |= mask;
+    }
+}
+// A standard controller button that triggers a combo must not also press its old button. (Extra buttons such as back
+// paddles are not in the raw Switch word at all: for those the claim in act_phys_held is enough.)
+static uint64_t combo_unclaim_pad(uint64_t b) {
+    for (int btn = 0; btn < 16; btn++) {
+        int src[4];
+        int n = act_sw_sources(NULL, btn, 0, src, 4);
+        for (int i = 0; i < n; i++)
+            if (combo_claimed(src[i])) { b &= ~B(btn); break; }
+    }
+    return b;
 }
 static int pad_capture_poll(bool capturing) {
     static bool was[PAD_CAPTURE_N], started;
@@ -2184,6 +2247,7 @@ void host_input_update(void) {
         typing = !typing;
         memset(keys, 0, sizeof keys);  // (keys held when the entry opened are typing now, or released)
     }
+    combo_refresh(!overlay_menu_open() && !typing && !touch_edit_active());
 
     for (int i = 0; i < BINDS; i++)
         if (bind_buttons[i] >= 0 && bind_held(i, true)) b |= B(bind_buttons[i]);
@@ -2275,6 +2339,7 @@ void host_input_update(void) {
         if (!scanned) scanned = true, pick_pad();
     }
 
+    if (combo_claim_n) b = combo_unclaim_pad(b);
     uint64_t frame = g_present_count, script_b = 0;
     int64_t art_rx = 0, art_ry = 0;
     for (int i = 0; i < nscript; i++) {
@@ -2452,6 +2517,10 @@ void host_input_update(void) {
             b |= vbb;
             script_b |= vbb;
         }
+    }
+    if (combo_added_mask) {  // combined-button triggers press the game's buttons like the on-screen combo buttons
+        b |= combo_added_mask;
+        script_b |= combo_added_mask;
     }
     act_update(b, script_b, menu || (typing && !chat_active()));
     input_set(b, clamp_axis(lx), clamp_axis(ly), clamp_axis(rx), clamp_axis(ry));

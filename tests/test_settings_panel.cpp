@@ -548,6 +548,73 @@ int main() {
         tab_to("display.mode", ImGuiKey_GamepadL1);
     }
 
+    // [Touch] Combined button triggers: Combo 1 = A+X, with keyboard C and a controller back paddle pressing it.
+    // The trigger rows are in the Touch tab (they work with Touch controls off); Set captures, Clear empties; the
+    // two inputs are different (keyboard key / controller button) and are saved as Combo1Key / Combo1Pad.
+    {
+        remove("obj/settings-test/panel-settings.ini");
+        remove("obj/settings-test/touch.txt");
+        Config fresh = config_defaults();
+        snprintf(fresh.touch_combo[0], sizeof fresh.touch_combo[0], "A+X");
+        config_store_loaded(&fresh);
+        config_runtime_init(&fresh);
+        opened = false;
+        frame();
+        act_init(nullptr);
+        opened = true;
+        idle();
+        tab_to("touch.enable", ImGuiKey_GamepadR1);
+        down_to("combo.key.0");
+        selected("combo.key.0");
+        confirm();  // Set / (no Clear yet)
+        selected("choice.0");
+        confirm();
+        assert(settings_panel_key(SDL_SCANCODE_C));  // keyboard trigger capture
+        idle();
+        assert(settings_panel_dirty());
+        press(ImGuiKey_GamepadFaceUp);  // Y saves
+        assert(!settings_panel_dirty());
+        assert(!strcmp(config_editable().touch_combo_key[0], "key:C"));
+        assert(!config_editable().touch_combo_pad[0][0]);
+        // Controller back paddle
+        press(ImGuiKey_Home);
+        down_to("combo.pad.0");
+        confirm();
+        selected("choice.0");
+        confirm();
+        idle();
+        assert(settings_panel_pad_capture());
+        settings_panel_pad(ACT_PAD + SDL_GAMEPAD_BUTTON_LEFT_PADDLE1);
+        idle();
+        assert(!settings_panel_pad_capture());
+        press(ImGuiKey_GamepadFaceUp);  // Y saves
+        assert(!strcmp(config_editable().touch_combo_pad[0], "pad:lpaddle1"));
+        assert(!strcmp(config_editable().touch_combo_key[0], "key:C"));
+        char pad_text[TOUCH_COMBO_TRIGGER], key_text[TOUCH_COMBO_TRIGGER];
+        config_live_touch_combo_triggers(0, pad_text, sizeof pad_text, key_text, sizeof key_text);
+        assert(!strcmp(pad_text, "pad:lpaddle1") && !strcmp(key_text, "key:C"));
+        // Clear the keyboard trigger through the row's dropdown (Set is current; move to Clear)
+        press(ImGuiKey_Home);
+        down_to("combo.key.0");
+        confirm();
+        selected("choice.0");
+        down();
+        selected("choice.1");
+        confirm();
+        press(ImGuiKey_GamepadFaceUp);  // Y saves
+        assert(!config_editable().touch_combo_key[0][0]);
+        assert(!strcmp(config_editable().touch_combo_pad[0], "pad:lpaddle1"));
+        // Clean up for the tests below
+        opened = false;
+        frame();
+        config_store_loaded(&baseline);
+        config_runtime_init(&baseline);
+        act_init(nullptr);
+        opened = true;
+        idle();
+        tab_to("display.mode", ImGuiKey_GamepadL1);
+    }
+
     idle();
     selected("display.mode");
     // A click outside the menu unfocuses every window; the menu takes its focus back (it used to assert in SetNavID)
@@ -1285,7 +1352,8 @@ int main() {
         selected("touch.enable");
         // Touch controls off: Customize layout and Reset layout are disabled and navigation skips them
         down_to("combo.name.5");
-        down();  // past disabled actions and Save
+        down_to("combo.key.5");  // (the trigger rows)
+        down();  // past the disabled actions and Save
         selected("reset");
         assert(!touch_edit_active());
         // Turning Touch controls on in the draft switches the menu to its touch-friendly layout at once

@@ -84,6 +84,8 @@ static SDL_AtomicInt live_touch_floating_left;
 static SDL_SpinLock live_touch_combo_lock;
 static uint32_t live_touch_combo_mask[TOUCH_COMBOS];
 static char live_touch_combo_name[TOUCH_COMBOS][TOUCH_COMBO_NAME];
+static char live_touch_combo_pad[TOUCH_COMBOS][TOUCH_COMBO_TRIGGER];
+static char live_touch_combo_key[TOUCH_COMBOS][TOUCH_COMBO_TRIGGER];
 // [Keybinds]
 static SDL_AtomicInt live_binds[BINDS][BIND_KEYS];
 // [Multiplayer]
@@ -161,10 +163,14 @@ static void publish_live(const Config *c, bool all) {
     for (int i = 0; i < TOUCH_COMBOS; i++) {
         bool text = all || strcmp(c->touch_combo[i], saved.touch_combo[i]);
         bool name = all || strcmp(c->touch_combo_name[i], saved.touch_combo_name[i]);
-        if (!text && !name) continue;
+        bool pad = all || strcmp(c->touch_combo_pad[i], saved.touch_combo_pad[i]);
+        bool key = all || strcmp(c->touch_combo_key[i], saved.touch_combo_key[i]);
+        if (!text && !name && !pad && !key) continue;
         SDL_LockSpinlock(&live_touch_combo_lock);
         if (text) live_touch_combo_mask[i] = touch_combo_mask(c->touch_combo[i]);
         if (name) trim_copy(live_touch_combo_name[i], sizeof live_touch_combo_name[i], c->touch_combo_name[i]);
+        if (pad) trim_copy(live_touch_combo_pad[i], sizeof live_touch_combo_pad[i], c->touch_combo_pad[i]);
+        if (key) trim_copy(live_touch_combo_key[i], sizeof live_touch_combo_key[i], c->touch_combo_key[i]);
         SDL_UnlockSpinlock(&live_touch_combo_lock);
     }
     if (all || c->draw_distance != saved.draw_distance) set_float(&live_draw, c->draw_distance);
@@ -372,6 +378,15 @@ int config_live_touch_icon_set(void) { return SDL_GetAtomicInt(&live_touch_icon_
 int config_live_touch_look(void) { return SDL_GetAtomicInt(&live_touch_look); }
 int config_live_touch_opacity(void) { return SDL_GetAtomicInt(&live_touch_opacity); }
 int config_live_touch_floating_left(void) { return SDL_GetAtomicInt(&live_touch_floating_left); }
+void config_live_touch_combo_triggers(int i, char *pad, size_t pad_size, char *key, size_t key_size) {
+    if (pad && pad_size) pad[0] = 0;
+    if (key && key_size) key[0] = 0;
+    if (i < 0 || i >= TOUCH_COMBOS) return;
+    SDL_LockSpinlock(&live_touch_combo_lock);
+    if (pad && pad_size) SDL_strlcpy(pad, live_touch_combo_pad[i], pad_size);
+    if (key && key_size) SDL_strlcpy(key, live_touch_combo_key[i], key_size);
+    SDL_UnlockSpinlock(&live_touch_combo_lock);
+}
 void config_live_touch_combo(int i, uint32_t *mask, char *name, size_t name_size) {
     if (mask) *mask = 0;
     if (name && name_size) name[0] = 0;
