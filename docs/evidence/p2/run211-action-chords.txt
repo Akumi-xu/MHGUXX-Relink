@@ -24,3 +24,7 @@ run211：Game actions 手柄/键盘映射支持组合键录入（2026-12-28）
 - `make ci`：`ci_rc=0`；`test-runtime-mod` 1577 双后端；docs 92/0；audio 57；hit-settle 7；rmod_check 22；settings-locale 6；mod-shaders；touch-buttons；native-abi；layering（均未受本次影响）。
 - 未验证：真实游戏窗口里用实体手柄/键盘手动操作 chord 捕获（本次以真实 ImGui 帧循环 + 受控 `host_input_held`/回调驱动验证；`pad_capture_poll` 多键路径仅编译+逻辑检查）；Android/Windows 真机；7 语言译文母语审校；鼠标/滚轮参与的 chord 实机操作体验。
 - 实机 F1 冒烟（Linux，town，现有存档，空 mods；`MHGU_CONTROL` `keyev F1`）：`[overlay] forge closed, settings open`，截图 `run211-f1-smoke.png`（设置菜单正常显示；`[actions] on (menus on, pointer off)`/`translators hooked`、`Runtime Mods: 0/0`）；未在实机窗口内手动完成 chord 捕获（需实体手柄/键盘交互；由 `test-settings-panel` 真实 ImGui 帧循环 + 受控 held/回调覆盖）。
+
+== 补充验证（提交后）==
+- Android 交叉编译：`make -j8 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview` → `apk: build-android/MHGUXX-Relink.apk`（`android_rc=0`；仅编译未真机）。
+- CI：`runtime-mods`（`9da318f4`）success；Windows runtime CI run `52275879735`（`9da318f4`）success；`make ci` 本地 1577 双后端、docs 92/0。
