@@ -82,6 +82,7 @@ mod runtime {
         pub fn thunder_resist(&self) -> i16 {
             unsafe {
                 let equipment = *((self.hunter + 5060) as *const u32);
+                if equipment == 0 { return 0; }
                 *((equipment + 848) as *const i16)
             }
         }

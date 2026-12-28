@@ -4,6 +4,7 @@ use crate::monster::rm::{self, Hook};
 
 // Reserved outside the pose/effect tag ranges, including wide-move XOR tags.
 const CUSTOM: u32 = 0x9f00_0000;
+const DIRECT: u32 = 0x9e00_0000;
 use gu_bindings::{
     entity::MonsterSpawn,
     monster::network::{self, ActionSequence, CheckedCodec, Words},
@@ -22,6 +23,7 @@ struct Stream {
     snapshots: ActionSequence,
     effects: ActionSequence,
     custom: ActionSequence,
+    direct: ActionSequence,
     effect: Option<(u8, Words)>,
     instance: u32,
     entry: Option<u16>,
@@ -116,6 +118,12 @@ extern "C" fn unpack(ctx: &MonsterContext<'_>, id: ActionId, words: &Words) -> b
     {
         return false;
     }
+    // Do not advance the action sequence or invalidate pending poses on veto.
+    if rm::listens(ctx.kind(), Hook::CheckAction)
+        && (!STREAMS.with(|all| stream(all, ctx).actions.would_accept(ctx, words[0] as u16))
+            || !matches!(rm::fire(ctx, Hook::CheckAction, *words), Some([1, ..]))) {
+        return false;
+    }
     let accepted = STREAMS.with(|all| {
         let s = stream(all, ctx);
         let serial = words[0] as u16;
@@ -158,6 +166,15 @@ pub(super) fn publish(ctx: &MonsterContext<'_>, c: &Controller, state: &State) {
         || ctx.network_controller().is_none()
     {
         return;
+    }
+    // Independent of the pose cadence. No callback while holding STREAMS.
+    if rm::listens(ctx.kind(), Hook::Snapshot) {
+        let entry = STREAMS.with(|all| stream(all, ctx).entry.unwrap_or(0));
+        if let Some([a, b, ..]) = rm::fire(ctx, Hook::Snapshot,
+            [version.into(), entry.into(), f.movement, f.sample.to_bits()]) {
+            let serial = STREAMS.with(|all| stream(all, ctx).direct.issue());
+            network::send(ctx, &[u32::from(version) << 16 | u32::from(serial), DIRECT | u32::from(entry), a, b]);
+        }
     }
     if c.sync_effects
         && let Some([flags, xz, y]) = state
@@ -235,11 +252,20 @@ extern "C" fn receive(ctx: &MonsterContext<'_>, words: &Words) {
     {
         return;
     }
-    if words[1] & 0xffff_0000 == CUSTOM {
-        if rm::listens(ctx.kind(), Hook::Receive) && STREAMS.with(|all| {
+    let tag = words[1] & 0xffff_0000;
+    if matches!(tag, CUSTOM | DIRECT) {
+        if !rm::listens(ctx.kind(), Hook::Receive) { return; }
+        let sequence = |commit: bool| STREAMS.with(|all| {
             let s = stream(all, ctx);
-            s.entry.unwrap_or(0) == words[1] as u16 && s.custom.accept(ctx, words[0] as u16)
-        }) {
+            if s.entry.unwrap_or(0) != words[1] as u16 { return false; }
+            let seq = if tag == DIRECT { &mut s.direct } else { &mut s.custom };
+            if commit { seq.accept(ctx, words[0] as u16) }
+            else { seq.would_accept(ctx, words[0] as u16) }
+        });
+        if sequence(false)
+            && (!rm::listens(ctx.kind(), Hook::CheckSnapshot)
+                || matches!(rm::fire(ctx, Hook::CheckSnapshot, *words), Some([1, ..])))
+            && sequence(true) {
             rm::fire(ctx, Hook::Receive, *words);
         }
         return;

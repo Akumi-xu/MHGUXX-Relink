@@ -14,7 +14,7 @@ use gu_bindings::monster::{
     context::MonsterContext,
     world::{self, WorldShape},
 };
-pub(crate) use simulation::incoming;
+pub(crate) use simulation::{COUNTERS, incoming};
 pub(super) use simulation::{Flight, outgoing};
 use simulation::{Follow, Vitals, World};
 pub(super) fn install() {

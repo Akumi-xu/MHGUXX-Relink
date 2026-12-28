@@ -1279,6 +1279,16 @@ static void n_register_monsters_v2(wasm_exec_env_t env, uint64_t *args) {
 
 // Never cache a pointer into module memory: the controller may have grown
 // memory since registration or even since its last observation this tick.
+static void n_monster_op_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    native_raw_get_arg(uint32_t, text, args);
+    native_raw_get_arg(uint32_t, len, args);
+    RmWasm *w = wasm_caller(env);
+    RmMonsterOpV1 *op = !w || (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof *op);
+    const char *json = !op || !len || len > RM_MONSTER_OP_JSON_MAX ? NULL : wasm_buffer(w, text, len);
+    native_raw_set_return(op ? rm_script_monster_op(w->owner, op, json, len) : -1);
+}
 static void n_monster_action_v1(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args);
@@ -1996,6 +2006,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_register_monsters_v2", (void *)n_register_monsters_v2, "(iii)i", NULL},
     {"rm_monster_world_v1", (void *)n_monster_world_v1, "(i)i", NULL},
     {"rm_monster_observation_v1", (void *)n_monster_observation_v1, "(i)i", NULL},
+    {"rm_monster_op_v1", (void *)n_monster_op_v1, "(iii)i", NULL},
     {"rm_monster_action_v1", (void *)n_monster_action_v1, "(i)i", NULL},
     {"rm_monster_action_state_v1", (void *)n_monster_action_state_v1, "(ii)i", NULL},
     {"rm_monster_pose_v1", (void *)n_monster_pose_v1, "(i)i", NULL},

@@ -74,6 +74,14 @@ pub(crate) fn bind_rm(kind: MonsterKind, events: &rm::Hooks) -> bool {
         (247, 0x75224, events.has(Hook::Complete), complete as *const ()),
     ];
     if !bind(kind, &(), |c| &mut c.rm, &slots) { return false; }
+    let base = gu_bindings::memory::text();
+    if events.has(Hook::ResolveReaction) { HAS_REACTIONS.store(true, Ordering::Release); }
+    if (events.has(Hook::BeforeAilments) || events.has(Hook::AilmentMeter)) && !AILMENTS.swap(true, Ordering::AcqRel) {
+        install!(base, accumulate);
+    }
+    if events.has(Hook::BeforeLook) && !LOOK.swap(true, Ordering::AcqRel) {
+        install!(base, look);
+    }
     if events.has(Hook::MapJoint) && !MAP.swap(true, Ordering::AcqRel) {
         install!(gu_bindings::memory::text(), map_position);
     }
@@ -270,6 +278,9 @@ unsafe fn accumulate(actor: u32) -> u32 {
     {
         f(&mut ctx);
     }
+    if let Some((mut ctx, _)) = unsafe { lookup(actor, |c| c.rm) } && ctx.locally_owned() {
+        rm::before_ailments(&mut ctx);
+    }
     original!(actor)
 }}
 
@@ -277,10 +288,10 @@ pub(crate) unsafe fn prepare_reaction(actor: u32) {
     if !HAS_REACTIONS.load(Ordering::Acquire) {
         return;
     }
-    if let Some((mut ctx, h)) = unsafe { lookup(actor, |c| c.combat) }
-        && let Some(f) = h.reaction
-        && ctx.locally_owned()
-    {
+    if on_game_thread() && let Some(mut ctx) = unsafe { MonsterContext::from_raw(actor) }
+        && ctx.locally_owned() {
+        let callback = DEFINITIONS.with(|defs| defs.get(&ctx.kind())?.callbacks.combat?.reaction);
+        if callback.is_none() && !rm::listens(ctx.kind(), Hook::ResolveReaction) { return; }
         let s = unsafe { read::<u32>(actor, 5160) };
         let current = unsafe {
             Reaction {
@@ -289,7 +300,8 @@ pub(crate) unsafe fn prepare_reaction(actor: u32) {
                 secondary: read(s, 947),
             }
         };
-        let next = f(&mut ctx, current);
+        let next = callback.map_or(current, |f| f(&mut ctx, current));
+        let next = rm::resolve_reaction(&ctx, next);
         if next != current {
             unsafe {
                 set(s, 942, next.kind);
@@ -308,6 +320,9 @@ unsafe fn look(actor: u32) -> u32 {
         && let Some(f) = h.before_look
     {
         f(&mut ctx);
+    }
+    if let Some((mut ctx, _)) = unsafe { lookup(actor, |c| c.rm) } && ctx.locally_owned() {
+        rm::before_look(&mut ctx);
     }
     original!(actor)
 }}

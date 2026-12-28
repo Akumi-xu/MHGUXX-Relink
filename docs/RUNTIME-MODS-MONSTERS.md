@@ -59,15 +59,18 @@ assert(rm.register_content([[{"monster_overrides":[{"id":43,"slots":[],"hooks":[
 
 Native 通过 `rm_native_lookup(api,"rm_native_register_controller_v1")` 取 `RmNativeRegisterControllerV1`，把 `int hook(const RmHostApi*,void*,RmMonsterHookV1*)` 赋给 `spec.monster`。WASM 在 `rmod_init` 中调用 `rm_register_controller_v1(4,&exchange)`，导出 `int rmod_monster_hook_v1(RmMonsterHookV1*)`。两端均包含 [`mod_native_content.h`](../runtime/mod_native_content.h)，参见[同源 C 示例](../tests/controller_mod.c)。
 
-- 新物种用 `monsters[].hooks`，已有物种用 `monster_overrides[].hooks`。填写不重复的数字 ID；同一物种只能绑定一个来源，不能用 JSON 指定其他模组。普通批次的已有物种只填 `id,slots,hooks`，不启用 V2 接管。要求 `takeover`、观察关节、肉质表或攻击行时改用 V2 批次。已有物种覆盖不提供私有类查询、异常、响应、BGM 或网络扩展（9..22）。
-- `RmMonsterHookV1` 为 64 字节：`size,event,species,set_id,revision,area,action,hp,args[4],result[4]`，全为 `uint32_t`。`action` 是 `组号*256+槽号`。按物种、任务集合号和修订号区分实例，不传游戏地址。BGM 选择时仅提供物种、集合号和曲目。Lua 使用同名字段，`args` 从 1 计数；但 Lua 不写 `result` 字段，而是直接返回 1..4 个无符号 32 位数作为结果（省略的尾项补零，首项 `nil` 委托；返回数字 0 不是委托）。
+- 新物种用 `monsters[].hooks`，已有物种用 `monster_overrides[].hooks`。同一物种允许多个模组监听，但每模组只能订阅一次，不能通过 JSON 指定其他模组。普通批次的已有物种填 `id,slots,hooks`，可加 `hook_options`；不获得 V2 接管权。`takeover`、关节观察、肉质表和顶层 `attack_rows` 仍用独占的 V2 批次。已有物种覆盖不能订阅 9..22、28..30、36..41、45..50。
+- 普通批次可用 `{"monster_overrides":[{"id":0,"slots":[],"hooks":[32,33]}]}` 全局监听组 3 的普通 AI 请求。只允许 32、33 中的一项或两项，不声明 `actions`，不能指定替换槽。实际物种号见 `e.species`；全局与物种监听按优先级合并，同级物种监听优先。
+- `hook_options.priority` 为有符号 16 位整数，默认 0。所有匹配者均收到原始事件，优先级高的先调用，同级按注册顺序。只采用首个合法决定，不把多个结果相加。订阅 ID 不可重复，非法声明拒绝整批；运行时越界决定不生效。校验事件 36、38、46、49 需明确放行。
+- `hook_options.all_variants:true` 仅限普通批次的已有大型基础物种，覆盖该基础号的 16 个变种，不能再重复订阅其中一个。`rank`（0 下位、1 上位、2 斗技、3 G 级）和 `map`（0..99，不分昼夜）只过滤该订阅的事件，不改变物种注册、动作图或 AI 规则；任务信息不可用或任一条件不符时不触发。
+- `RmMonsterHookV1` 为 64 字节：`size,event,species,set_id,revision,area,action,hp,args[4],result[4]`，全为 `uint32_t`。`action` 是 `组号*256+槽号`。按物种、任务集合号和修订号区分实例，不传游戏地址。BGM 选择时仅提供物种、集合号和曲目。Lua 使用同名字段，`args` 从 1 计数；Lua 不写 `result` 字段。
 - Native/WASM 写 `result` 后返回 1，返回 0 委托原逻辑；Lua 直接返回 1..4 个无符号 32 位数，省略的尾项补零，首项 `nil` 委托。**返回数字 0 不是委托**。宿主只复制结果，不回写上下文字段。下表省略 Lua `rm.HOOK_`、C `RM_HOOK_` 前缀，`—` 表示通知。
 
 | ID / 名称 | `args`（按顺序） | 结果 / 前提 |
 |---|---|---|
 | 1 SPAWN、5 TICK | 是否本地控制 | 首次观察、每次模拟更新；— |
 | 2 AREA、3 PART、6 DESTROY | 旧区和新区 / 部位号 / 无 | 换区、部位阶段重置、销毁；— |
-| 4 REQUEST | 组、槽、模式 | 未处理的本地普通组 3 请求：`1` 阻止，`2,slot` 替换 |
+| 4 REQUEST | 组、槽、模式 | 未处理的本地普通请求：`1` 阻止，`2,slot` 替换到组 3，`3,slot,group` 替换到显式声明的其他组 |
 | 7 PREDICATE、8 EFFECT | 自定义 ID、参数 | 条件返回 0/1；效果同 REQUEST |
 | 9 QUERY | 选择号 | 以有符号 32 位解释返回值，仅注册物种的私有查询 |
 | 10 BUILDUP | 异常通道、缩放后剂量、部位、威力 | 需 `ailments`；本地正剂量可改为 0..32767 |
@@ -79,8 +82,50 @@ Native 通过 `rm_native_lookup(api,"rm_native_register_controller_v1")` 取 `Rm
 | 21 PUBLISH、22 RECEIVE | 姿态快照 / 附加快照的 4 个字 | 发送可返回两个数据字；接收从 `args` 最后两项读，校验动作入口及独立序号 |
 | 23 DAMAGE | 部位、接受量、模式、是否本地 | 进入队列，不是最终扣血；— |
 | 24 AUTHORITY | 新控制者、是否本地、旧控制者、此前是否本地 | 首次观察及控制权变化；未知控制者为 255；— |
+| 25 HUNTER_HIT | 猎人标志、攻击、积累、反应（位布局见下） | GU 确认命中后返回 `mask,气绝,雷,反应`。掩码位值 1/2/4 分别写三项，前两项 0..32767，反应 0..255 |
+| 26 CREDIT | 猎人槽、归属量、来源类别、模式 | GU 登记正仇恨量后通知；猎人槽 0..3，其他来源 255，不是最终伤害 |
+| 27 ATTACK_BONUS | 原生攻击倍率 × 1000、愤怒、疲劳 | 每次 GU 重算后加有符号千分增量 −30000..30000，最低倍率为 0；Lua 负数用 `(-250) % 4294967296` 表示减 0.25 |
+| 28 BEFORE_AILMENTS | 骑乘队列、骑乘积累、待结算怒值、骑乘阈值 | 结算前返回 `mask,队列,积累,怒值`。掩码位值 1/2/4，数值 0..32767；积累最高为当前阈值。不返回不消耗队列 |
+| 29 RESOLVE_REACTION | 种类、部位、次部位、入射角 | 仅 3、14 两类部位反应；`0` 取消或返回 `种类,部位,次部位`。部位 0..7，种类 3 的次部位可为 255；不替换死亡、拘束或骑乘 |
+| 30 BEFORE_LOOK | 朝向、猎人槽、随从槽（未知 255） | 原生视线计算前返回 `模式,配置索引,角度偏移`；1 捕获目标，2 从配置追踪，3 两者。索引从 0 开始，偏移 0..65535 按一圈回绕 |
+| 31 EMC | 表、状态、字节偏移、下一动作（没有为 `0xffffffff`） | 仅大型、无动作图且有有效解释器位置。`1` 调度、`2` 继续、`3` 请求原生反应中断、`4,state` 恢复到主表白名单状态、`5` 在下一个动作不同且命中本订阅白名单时保留末姿调度，否则正常继续 |
+| 32 AI_BEFORE | 组、槽 | 普通请求进入规则前，结果同 REQUEST；有效决定跳过本次规则求值 |
+| 33 AI_AFTER | 组、槽、决定（0 原生、1 阻止、2 替换）、替换动作 | 普通请求求值后，结果同 REQUEST，委托保留当前决定 |
+| 34 PART_STATE | 部位 0..3、4..7 各打包 4 个阶段字节（低位在前）、破坏掩码、报酬掩码 | 大型；`部位,阶段,置位掩码,报酬槽`。部位 0..7 或 255 不改，阶段 0..255，掩码 16 位只置位，槽 0 不报、1..5 走 GU 去重 |
+| 35 COLLISION | 当前 16 位状态掩码 | 大型；`禁止推挤,mask,enabled`。禁止推挤 0/1；只改 `hook_options.collision_mask` 预授权的位，`enabled` 必须是 `mask` 子集 |
+| 36 CHECK_ACTION | 动作包 4 个字 | 接收 20 前校验；仅 `1` 放行 |
+| 37 SNAPSHOT | 同步版本、动作入口序号、逻辑动作、采样值的 float32 位 | 不等待姿态包，返回两个数据字才发送；接收用 22 |
+| 38 CHECK_SNAPSHOT | 附加快照 4 个字 | 接收 22 前校验 21 和 37 的附加包；仅 `1` 放行 |
+| 39 AI_SET | 当前组号、组数 | 返回 `0` 停用本实例的 RM 规则和程序，`1` 主组，`2..16` 备选，越界或委托保持原选择 |
+| 40 PAINT_APPLY | 无 | 本地活体更新时返回 `1` 调用原生染色，不递归触发 15 |
+| 41 AILMENT_METER | 通道、积累、阈值 | 结算前逐通道返回新积累 0..32767。1..5 为毒、眠、麻、晕、疲劳；跳过无正阈值或负积累的通道 |
+| 42 CREATE | 初始化模式、标志 | GU 初始化函数返回后的通知；与首次模拟更新的 1 SPAWN 不同 |
+| 43 THINK | 前一动作、当前动作种子 | 本地、存活、活动区、可选招的大型怪物；`2,slot` 或 `3,slot,group` 主动请求白名单动作，不接受阻止。有效选择跳过同帧其他 think，仍走正常请求流程 |
+| 44 DRIVE | 是否本地控制、是否进入动作 | 每个大型物种仅一个订阅者，不能 `all_variants`。当前区模拟更新时在 5 后调用，包括副本和死亡阶段；通过下方操作接口驱动，事件本身不取返回值 |
+| 45 CODEC_PACK | 动作种子、当前动作 | `action` 为待发送动作；返回 4 个数据字，委托或出错时保留未加标记的原生动作 |
+| 46 CODEC_CHECK、47 CODEC_UNPACK | 动作包的 4 个数据字 | `action` 为收到的动作；46 返回 `1,serial` 才检查序号，通过后在 GU 应用前通知 47 |
+| 48 CODEC_PUBLISH | 无 | 当前区本地活体有联机控制者时可返回 4 个数据字发送独立快照；委托则不发送 |
+| 49 CODEC_VALIDATE、50 CODEC_RECEIVE | 快照的 4 个数据字 | 49 返回 `1,serial` 且序号有效后通知 50；拒绝不改变动作流 |
 
-12..17 只绑定通用大型怪物的私有响应，不改原版类表。替换仅限活体、本地、当前区域和允许的动作状态，目标必须在 `hook_slots`（新物种）或 `slots`（覆盖）内，均为组 3 的 0..127 号原生槽，不是逻辑动作号。模组需核实模板确有该动作。19..22 要求通用动作图 `sync` 非零；19 必须同报 20，21 必须同报 22。双方应使用相同配置并更换版本号。未订阅时不额外发包；这不是完整战斗状态同步。
+**战斗和多实体**：12..17、28..30、40..41 仅适用于注册的通用大型怪物，不改原版类表。25..30、41 在本地控制端的对应原生阶段执行；31、34、35、39、40 在本地存活实例的活动区域更新时执行。`monsters[].shared_hit` 控制 GU 的共享命中记录，仅限通用大型怪物，有动作图默认开启，其他默认关闭。同一模组可用 `(species,set_id,revision)` 记录各实例的部位、伤害和目标状态，再在对应实例回调时写回；销毁时清理。共享命中不等于共享血量，跟随与血量联动仍用 V2 的 `FOLLOW`。
+
+25 的四个字从低位到高位分别为：① 猎人槽 8 位、空中 1 位、雷异常 2 位、独立判定 1 位、保留 4 位、有符号雷耐性 16 位；② 命中序号和威力各 16 位；③ 气绝和雷各 16 位；④ 猎人反应和攻击反应各 8 位、入射角 16 位。返回的 `mask` 取 1..7，未选择的项填 0。V2 的 `IMPACT` 先处理，再应用本次猎人命中的决定。
+
+**动作与视线**：替换仅限本地活体、当前区域和允许状态，强制请求不改写。组 3 的替换目标必须在 `hook_slots`（新物种）或 `slots`（覆盖）内，均为 0..127 的原生槽，不是逻辑动作号。`hook_options.actions` 可额外声明最多 256 个不重复的 `[组,槽]`，仅允许组 1 的 0..15 和组 7 的 0..254。额外组的输入和替换目标均须在该监听者的白名单内。`COMPLETE` 只接受替换，不接受阻止。模组需核实模板确有这些动作。
+
+- `hook_options.emc_states` 只用于 31，填不重复的 0..254 号主表状态，最多 255 项；不接收地址或任意跳转。
+- `hook_options.look` 只用于 30，最多 32 项。例如 `[{"joint":255,"rate":0.015,"positive":[1,2,3,4,5,6],"negative":[0,0,0,0,0,0]}]`。255 从根位置观察，其他值为关节号；`0 < rate <= 64`，两组各为 6 个无符号 16 位 DTP 份额。
+- 19..22、36..38 需要非零 `controller.sync`。19、36 要同报 20；21、37、38 要同报 22。详见[可选联机表现](#可选联机表现)。
+
+例如，只在指定任务等级与地图上调整已有物种的攻击倍率。此例与前面的 HUD 例子是两个独立入口；同一模组应合并到一个控制器中：
+
+```lua
+assert(rm.register_controller_v1(nil, nil, function(e)
+  if e.event == rm.HOOK_ATTACK_BONUS and e.args[2] == 1 then return 100 end
+end))
+assert(rm.register_content([[{"monster_overrides":[{"id":43,"slots":[],"hooks":[27],
+  "hook_options":{"rank":3,"map":31,"priority":10}}]}]]))
+```
 
 ### 不使用动作图的 AI
 
@@ -92,9 +137,106 @@ Native 通过 `rm_native_lookup(api,"rm_native_register_controller_v1")` 取 `Rm
   "ai":{"profile":[{"slot":1,"when":{"predicate":[3,5]},"then":{"replace":2}}]}}]}
 ```
 
-- `hook_slots` 最多 128 个不重复的 0..127 槽号；声明 `hooks` 或 `ai` 时才能使用（省略时由 hooks 推导）。`profile` 最多 256 条。`slot` 省略则匹配所有普通组 3 槽，`priority` 默认 0。`when` 可省略或为 `"always"`，亦可传单键对象 `hp_below`（比例）、`distance`（最小和最大距离）、`enraged`、`part_broken`、`area` 或 `predicate:[id,arg]`。`then` 为 `"block"`、`{"replace":slot}` 或 `{"effect":[id,arg]}`，最后一种需要事件 8。
+- `hook_slots` 是组 3 的替换目标白名单，最多 128 个不重复的 0..127 槽号。非空时须声明 `hooks` 或 `ai`；省略时白名单为空。
+- `profile` 最多 256 条。`slot` 省略则匹配所有普通组 3 槽，`priority` 默认 0。`when` 可省略或为 `"always"`，亦可传单键对象 `hp_below`、`hp_at_least`（比例 0..1）、`previous_action:[组,槽]`、`sub_kind`（0..15）、`quest_rank_at_least`（0..3）、`distance`（最小和最大距离）、`enraged`、`fatigued`、`ferocious`（布尔）、`part_broken`、`area` 或 `predicate:[id,arg]`。`then` 为 `"block"`、`{"replace":slot}` 或 `{"effect":[id,arg]}`，最后一种需要事件 8。
+- 订阅 39 后，可在 `ai.alternatives` 放至多 15 个备选组。例如主组之外加入 `"alternatives":[{"profile":[{"slot":1,"when":{"fatigued":true},"then":"block"}]}]`，回调返回 2 即切到该组。主组和各备选组都需非空 `profile` 或 `program`；备选不能嵌套或携带 `emc_overlay`。启动时统一验证，按实例切换，销毁后重置为 1。切换不卸载主表的 EMC 片段，不热加载新代码，也不注销 Rust SDK 的注册。
 - `program` 使用[行为虚拟机](../runtime/gu/bindings/src/monster/program.rs)的 `code`、`consts`（可省略）和 1..256 个 `entries`。入口为 `{kind,trigger:[组,槽],priority?,start_pc,len}`，`kind=0/1/2` 分别为动作请求、前动作、思考（表号和状态号）。先验证指令、常量、跳转和入口边界，再检查替换白名单和回调。不是 ARM 代码。
 - `emc_overlay` 最多 256 个不重复的 `{table,index,bytes}`（表 0..20，槽 0..255）。仅允许顺序片段：`[0,3,slot]` 白名单动作、`0x39` 空操作、`0x3c/0x60/0x64` 加一个参数字节，最后以 `0xff` 结束。完整行为文件仍走 `behavior:true` 的既有资源路径。
+
+## 回调内怪物操作 V1
+
+`monster_op_v1` 只在本模组的 `monster_hook` 内同步执行。宿主绑定本次事件的实例，不接受模组传入的地址。1..10 是查询，11..32 只能在 44 `DRIVE` 内执行；`update`、HUD、V2、其他模组或同步重入均不可用。每次回调最多向适配器提交 64 次操作，失败也可能占用次数。不要在 HUD 里再次查询，应在事件中缓存需要的值。
+
+下例仅展示声明结构。按实际模板确认物种、动作槽、攻击行、碰撞资源和动作片段；不使用的字段可删。`monsters[]` 新物种把 `slots` 换成 `hook_slots`，并按前文声明物种资源。先注册通用控制器，再提交 JSON。
+
+```json
+{
+  "monster_overrides": [{
+    "id": 43, "slots": [2, 3], "hooks": [42, 43, 44],
+    "hook_options": {
+      "manage": true, "attack_rows": 1, "surfaces": ["enemy\\platform"],
+      "sequences": [[
+        {"clip": 1, "markers": [0, 12], "transition": 20},
+        {"clip": 2, "markers": [0]}
+      ]]
+    }
+  }]
+}
+```
+
+**Lua 5.4 / LuaJIT**：`slot`、`args`、`values` 默认补零，`json` 是可选的原始 JSON 字符串。成功返回含 `result`、`data` 两个数组的表，索引从 1 开始；操作被拒绝返回 `nil`。以下函数作为 `rm.register_controller_v1` 第三个参数，示例在动作进入时按抽样尝试恢复识别，另在 THINK 中按目标区域选招：
+
+```lua
+local function monster_hook(e)
+  if e.event == rm.HOOK_DRIVE and e.args[1] == 1 and e.args[2] == 1 and e.hp > 0 then
+    local a = rm.monster_op_v1{op=rm.MOP_ACTION, slot=9}
+    if a and a.result[2] % 4 == 0 then
+      rm.monster_op_v1{op=rm.MOP_RESTORE_DETECTION, slot=0}
+    end
+  elseif e.event == rm.HOOK_THINK and e.action == 3*256+2 then
+    local t = rm.monster_op_v1{op=rm.MOP_TARGET}
+    if t and t.result[1] == e.area then return 2, 3 end
+  end
+end
+```
+
+**Native / WASM**：在回调内使用独立的 `RmMonsterOpV1`（128 字节，4 字节对齐），不是 `RmMonsterHookV1` 的扩展。包含 `mod_native_content.h`，WASM 另含 `rmod_wasm.h`，Native 用 `mod_native_lookup.h`。操作函数成功返回 0，拒绝返回 -1；这与事件回调的 1/0 约定不同。只在成功时读取输出。旧 Native ABI v17 函数表不变；旧宿主可能查不到独立导出，WASM 导入需要新宿主。
+
+```c
+RmMonsterOpV1 q = {.size=sizeof q, .version=1, .op=RM_MOP_ACTION, .slot=9};
+#ifdef __wasm__
+int rc = rm_monster_op_v1(&q, 0, 0);
+#else
+RmNativeMonsterOpV1 op = (RmNativeMonsterOpV1)rm_native_lookup(api, "rm_native_monster_op_v1");
+int rc = op ? op(api, &q, NULL, 0) : -1;
+#endif
+if (rc == 0) { /* q.result[0] 是种子，q.result[1] 是第 9 号抽样 */ }
+```
+
+下表省略 Lua `rm.MOP_`、C `RM_MOP_`。`A` = `args[4]`，`V` = `values[16]`，`R` = `result[4]`，`D` = `data[4]`，按顺序列出有效项。`A/R` 是无符号 32 位整数，`V/D` 是 float32，输入须有限且绝对值不超过 1,000,000。`slot` 和资源索引从 0 开始。需要实例或资源却不可用时拒绝，BGM 事件只能查物种和记录。
+
+| ID / 名称 | 输入 | 结果或条件 |
+|---|---|---|
+| 1 ACTION | `slot` 抽样索引 | R：动作种子、可复现抽样、前动作、俯仰角；不推进场景随机数 |
+| 2 TARGET | — | R：目标区域、主目标随从是否在空中、已识别猎人掩码、主目标猎人槽；未知的区域或槽为 255 |
+| 3 SIGHT | — | R：视野半角；D：基础距离、上限、下限 |
+| 4 RECOGNITION | — | D：猎人识别帧数 |
+| 5 PITFALL | — | R：此前使用次数；D：落穴基础帧数，未套用连续使用衰减 |
+| 6 HIT | 仅事件 25 | R：猎人动作组、动作槽、朝向；D：剩余回避无敌帧、猎人位置 x/y/z |
+| 7 EMC | 需有效解释器位置 | R：模式、目标方向是否为正、下一动作（无为 `0xffffffff`） |
+| 8 SPECIES | `slot` 物种号 | R：原生、已注册、可用作新物种，分别为 0/1 |
+| 9 RECORD | `slot` 已注册物种号 | R：最大、最小、讨伐数、捕获数 |
+| 10 RAGE | — | R：原生标志判断、怒状态判断；D：剩余怒时间、剩余异常时间 |
+| 11 RESTART_AILMENT | — | 按有效眠、麻、晕调参重启计时，D：帧数；无有效异常或资源拒绝 |
+| 12 SET_RAGE | A：0 关、1 开 | `slot=0` 写原生标志；`slot=1` 走原生状态机，开启时 V：持续帧数 |
+| 13 EXTEND_RAGE | V：所需剩余帧数 | 延长活动怒计时，不缩短；D：实际剩余帧数 |
+| 14 RESTORE_DETECTION | `slot` 同区猎人 0..3 | 按原生战斗和识别状态恢复，未识别则拒绝 |
+| 15 OPEN_CHANNEL | A：攻击行、时钟模式 | 0 普通，1 场景时间（V：已过 0..7200 帧），2 持续，3 继承当前活动通道的命中序号；R：命中序号 |
+| 16 EXTEND_CHANNEL | V：所需剩余帧数 | 延长活动判定，不重置延迟或序号 |
+| 17 CLOSE_CHANNEL | — | 关闭活动通道 |
+| 18 CHANNEL_HIT | A：威力 0..65535、反应 0..255 | 改本通道的命中参数，不改共享资源 |
+| 19 FOLLOW_JOINT | `slot` 名单槽，A：父物种、集合号、修订号、关节 0..254 | 按同区存活实例挂接，每帧刷新；拒绝自身、环或多层挂接 |
+| 20 RELEASE_PARENT | — | 只释放本实例记录的挂接 |
+| 21 COLLISION_ADD | A：`surfaces` 下标、地面 0 / 墙 1 | 占用空槽；资源尚未加载时拒绝 |
+| 22 COLLISION_ENABLE | A：0 关、1 开 | 启停动态碰撞 |
+| 23 COLLISION_MATRIX | V：列主序 4×4 矩阵 | 仅当活动碰撞接受变换时成功 |
+| 24 COLLISION_REMOVE | — | 移除指定碰撞 |
+| 25 MOTION_POSE | A：朝向 0..65535、附加轨迹 clip | `slot=0` 按 V 的 x/y/z 定位并转向；1 仅无地形通用大型，连同上一采样一起重置；2 按 V 的局部速度和加速度各三项推进一步（每项绝对值 ≤1024）；3 叠加已加载轨迹 |
+| 26 MOTION_SEQUENCE | `slot` 序列号，A：首段起始帧，V：混合值 0..60 | R：完成标志、本次跨过的标记掩码、当前 clip；D：当前采样 |
+| 27 RESTART_SEQUENCE | — | 重置当前动作的序列游标 |
+| 28 FINISH_SLAIN | 仅死亡组 11、HP 为 0 | 尝试原生死亡收尾；R：本次或此前创建的尸体剥取点是否仍有效 |
+| 29 CARVE_VOLUME | V：x/y/z、圆柱总高度（大于 0，至多 4096） | 只操作 28 追踪的有效剥取点，槽被重用后拒绝，不修改掉落表 |
+| 30 PROFILE | JSON：`ai.profile` 数组 | 管理本物种的行为规则 |
+| 31 PROGRAM | JSON：`ai.program` 对象 | 管理本物种的行为程序 |
+| 32 OVERLAY | JSON：`ai.emc_overlay` 数组 | 管理本物种的受限 EMC 片段 |
+
+**权限与容量**：
+
+- 11..14、30..32 需要本地控制且存活。开启或延长计时要求 `0 < 帧数 ≤ 7200`。副本也会运行 `DRIVE`，可按同步结果驱动本地表现与判定，不要在副本上重复决定动作。
+- `hook_options.attack_rows`、`surfaces`、`sequences` 和 `manage` 均要求 44。动作图已管理动作、挂接和攻击通道，不允许再声明 `attack_rows`、`sequences`、`manage` 或 31、43，15..20、25..32 也不会写入图控制的实例。
+- 15..18 的 `slot` 是通道 0/1。开通时检查 `row < hook_options.attack_rows` 以及实际加载的 HDE、HTS；从 1000 起对应副表，与通道选择无关。除关闭外要求活体且不在组 10..12、14。21..24 的 `slot` 是实例自己的碰撞槽 0..15，`surfaces` 至多预加载 16 个 `rCollision` 键。换区、离开活动区或销毁时清理碰撞、挂接和剥取点引用。
+- `sequences` 最多 32 条，每条 1..16 段，`clip` 为 0..4095，`transition` 省略则播到片段结束。每段标记严格递增且不晚于转场；每条合计至多 32 个，按段和段内次序分配位 0..31，即使重复片段也各占一位。实际执行前检查已加载动作和帧界限。26、27 仅限白名单动作或死亡组。
+- `manage:true` 以物种为单位，不能与事件 39、`rank` 或 `map` 合用。30..32 的 `slot` 为 0 新增、1 新增或替换、2 注销。前两者传至多 8192 字节 UTF-8 JSON，注销不传 JSON。沿用[启动 AI 校验](#不使用动作图的-ai)，不能覆盖或移除其他模组或旧 SDK 的注册。每物种的三类计划合计最多 32 个不可变版本，含纳入管理的启动项；相同操作及相同字节的动态 JSON 复用版本。注销不释放仍可能被 GU 引用的版本。不要逐帧生成不同的 JSON。
 
 ## 可选的 V2 时间轴、关节与听者
 
@@ -503,7 +645,13 @@ end
 
 ### 可选联机表现
 
-通用大型控制器设置 `sync:73`（1 至 65535，双方约定同一布局版本，默认 0 关闭）。所有者在动作进入、跳帧或累计 12 场景帧时发送逻辑节点、采样、朝向和飞行状态。接收端核对成员、物种实例、区域、版本、序号、动作和已挂载动作资源。远端不运行该实例的战斗决策。启用 `wide_moves` 时，姿态和特效均传递完整的 0 至 1023 号动作；更改动作图时请同步更新双方的 `sync` 版本。
+**自定义格式**：只有 `monsters[]` 新增的通用大型物种可订阅 45..47（三项必选），可另加 48..50（三项必选）。不能与非零 `controller.sync`、订阅的 `rank` 或 `map` 混用。动作包和快照各有 4 个小端 `uint32_t`，由模组约定版本、内容和 16 位序号放在哪些位。模组要自行检查字段和版本；例如将序号放在第四字的低 16 位，校验通过后 Lua 返回 `1, e.args[4] % 65536`，否则返回 `nil`。
+
+接收端先匹配发送者和实例，再由 46/49 校验。无回复、回调错误、非 `1,serial` 或序号超出 0..65535 均拒绝，不消耗序号；通过后才按 16 位回绕顺序去重，再通知 47/50。两路序号互相独立，控制者交接或实例重建后重新跟踪。47/50 是通知，不是第二次校验。双方须安装协议相同的模组；这不是完整战斗状态同步。
+
+**内置动作图格式**：通用大型控制器设置 `sync:73`（1 至 65535，双方约定同一布局版本，默认 0 关闭）。所有者在动作进入、跳帧或累计 12 场景帧时发送逻辑节点、采样、朝向和飞行状态。接收端核对成员、物种实例、区域、版本、序号、动作和已挂载动作资源。远端不运行该实例的战斗决策。启用 `wide_moves` 时，姿态和特效均传递完整的 0 至 1023 号动作；更改动作图时请同步更新双方的 `sync` 版本。
+
+[事件 21、37](#rm-事件与决策) 的附加快照各自有独立序号。21 随姿态包发，37 在有联机控制者且模拟推进、非受击或死亡阶段时可以每次更新发送；只在状态变化时返回两个字可减少流量。22 和 38 收到 `[版本×65536+序号,标签+入口序号,数据字一,数据字二]`，标签 `0x9f000000` 对应 21、`0x9e000000` 对应 37。错版本、错入口和重复包不会进入校验回调。订阅 36、38 后，不回复、异常或返回非 1 均丢弃该包且不消耗序号。双方按同一格式配置，改布局时要更新 `sync`。不启用附加快照就不为它发包。
 
 另设 `callback:true, actions:true, sync_effects:true` 后，可发 `rm.monster_action_v1{kind=rm.ACTION_SYNC,slot=255,phase=3,state=81}`。`phase` 与 `state` 各为 0 至 255。`slot=255` 只传状态，0 至 15 取活动 `LAUNCH` 端点，用相对怪物位置的有符号 16 位整数传输。远端在对应动作生效后收到 `MONSTER_REPLICA` 回调，从 `EVENT_REPLICA` 读 `slot, phase, state, position`，由模组绘制表现。动作队列只读，返回值和控制输出被丢弃，不产生第二次伤害。不是可靠事件通道或完整战斗状态同步。
 
@@ -658,6 +806,6 @@ GU and ordinary sources retain their existing mix order. Guarded buses follow in
 
 ## 验证与限制
 
-`make test-gu-content` 在合成环境验证注册、失败路径、交换结构、资源槽和报酬，包括 1 MiB / 512 行边界、私有死亡与查询回调、异常剂量调整和开场声明。`make test-runtime-pcm` 使用合成样本。`make test-runtime-mod RM_WASM=1` 还会同时加载 [Native](../tests/native_monster_mod.c)、[Lua](../tests/lua_monster_mod.lua) 和 [WASM](../tests/wasm_monster_mod.c) 测试模组，检查回调路由、异常恢复、混音、场景提交与关停。`make test-native-abi` 检查结构布局。均无需游戏文件。
+`make test-gu-content` 在合成环境验证注册、失败路径、交换结构、资源槽和报酬，包括 1 MiB / 512 行边界、私有死亡与查询回调、异常剂量调整和开场声明。还回放创建、主动选招、通道开关、重复片段标记、挂接清理、剥取点失效、动态 AI 版本上限与旧 SDK 接管、两路自定义包拒绝及重试。`make test-runtime-pcm` 使用合成样本。`make test-runtime-mod RM_WASM=1` 还会同时加载 [Native](../tests/native_monster_mod.c)、[Lua](../tests/lua_monster_mod.lua) 和 [WASM](../tests/wasm_monster_mod.c) 测试模组，检查回调路由、异常恢复、混音、场景提交与关停。`make test-native-abi` 检查结构布局。均无需游戏文件。
 
-游戏中还需检查资源装载、受击和结算。首次绑定时遇到空动作槽、越界时间线、无效攻击表或形状组，会关闭该实例判定并记录 `monster id=... disabled`。只使用可信的本地模组。自动测试启动器可设置 `MHGU_QUICKHUNT_MONSTER_MOD` 为带回调的模组 ID，登记失败就留在城镇。控制器只驱动本地拥有的活动实例。离线 ARM 回放用合成实例和替代的游戏函数验证分支；不能替代真实地图的碰撞、动作资源、任务结算及双机联机测试。
+游戏中还需检查资源装载、受击和结算。首次绑定时遇到空动作槽、越界时间线、无效攻击表或形状组，会关闭该实例判定并记录 `monster id=... disabled`。只使用可信的本地模组。自动测试启动器可设置 `MHGU_QUICKHUNT_MONSTER_MOD` 为带回调的模组 ID，登记失败就留在城镇。选招只驱动本地拥有的活动实例，`DRIVE` 还会收到同区副本的更新。离线 ARM 回放用合成实例和替代的游戏函数验证分支；不能替代真实地图的碰撞、动作资源、任务结算及双机联机测试。

@@ -5378,9 +5378,44 @@ RM_NATIVE_EXPORT int rm_native_register_controller_v1(const RmHostApi *api, cons
     return m && api && m->native_api == api && native_api_mod(api) == m ? rm_host_register_controller(m, s) : -1;
 }
 
+typedef struct {
+    const RmMod *mod;
+    RmMonsterOpFn call;
+    void *ctx;
+    unsigned budget;
+} MonsterOpScope;
+static __thread MonsterOpScope op_scope;
+
+int rm_script_monster_op(const RmMod *m, RmMonsterOpV1 *op, const char *json, uint32_t len) {
+    if (!m || op_scope.mod != m || !op_scope.call || !op_scope.budget || !op || op->size != sizeof *op ||
+        op->version != 1 || !op->op || op->op > RM_MOP_OVERLAY || len > RM_MONSTER_OP_JSON_MAX ||
+        (len && (!json || op->op < RM_MOP_PROFILE))) return -1;
+    RmMonsterOpV1 copy = *op;
+    memset(copy.result, 0, sizeof copy.result);
+    memset(copy.data, 0, sizeof copy.data);
+    RmMonsterOpFn call = op_scope.call;
+    --op_scope.budget;
+    op_scope.call = NULL;
+    int rc = call(op_scope.ctx, &copy, json, len);
+    op_scope.call = call;
+    if (rc) return -1;
+    memcpy(op->result, copy.result, sizeof copy.result);
+    memcpy(op->data, copy.data, sizeof copy.data);
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_monster_op_v1(const RmHostApi *api, RmMonsterOpV1 *op, const char *json, uint32_t len) {
+    RmMod *m = g_native_running;
+    return m && api && api == m->native_api ? rm_script_monster_op(m, op, json, len) : -1;
+}
+
 int rm_monster_hook(uint32_t owner, RmMonsterHookV1 *event) {
+    return rm_monster_hook_scoped(owner, event, NULL, NULL);
+}
+
+int rm_monster_hook_scoped(uint32_t owner, RmMonsterHookV1 *event, RmMonsterOpFn call, void *ctx) {
     if (!owner || owner > (uint32_t)H->nmods || !H->initialized || H->shutting_down || !event ||
-        event->size != sizeof *event || !event->event || event->event > RM_HOOK_AUTHORITY) return 0;
+        event->size != sizeof *event || !event->event || event->event > RM_HOOK_CODEC_RECEIVE) return 0;
     RmMod *m = H->mods[owner - 1];
     if (mod_skip(m) || !m->controller_ready || !m->controller.monster || m->controller_busy) return 0;
     RmMonsterHookV1 copy = *event;
@@ -5390,7 +5425,10 @@ int rm_monster_hook(uint32_t owner, RmMonsterHookV1 *event) {
     t_lua_call = NULL;
     g_native_running = m->is_native ? m : NULL;
     m->controller_busy = true;
+    MonsterOpScope outer = op_scope;
+    op_scope = (MonsterOpScope){m, call, ctx, 64};
     int ok = m->controller.monster(m->native_api, m->controller.user, &copy);
+    op_scope = outer;
     m->controller_busy = false;
     g_native_running = prev;
     t_lua_call = saved;

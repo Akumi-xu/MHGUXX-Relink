@@ -21,6 +21,12 @@ impl ActionSequence {
         self.serial
     }
 
+    /// Non-consuming check before an optional content validator. Confirm with accept afterwards.
+    pub fn would_accept(&self, ctx: &MonsterContext<'_>, serial: u16) -> bool {
+        let mut copy = Self { sender: self.sender, serial: self.serial };
+        copy.accept(ctx, serial)
+    }
+
     /// Call only after validating the payload. GU has already matched the
     /// controller and spawn. A handoff or new spawn starts a fresh stream.
     pub fn accept(&mut self, ctx: &MonsterContext<'_>, serial: u16) -> bool {
