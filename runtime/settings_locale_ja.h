@@ -1018,6 +1018,11 @@ static inline const char *settings_text_ja(const char *english) {
         {"MHGU CLOUD", "MHGU CLOUD"},
         {"Accept modded damage", "MOD ダメージを受け入れる"},
         {"Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.", "自分のゲームにない武器・スタイル・モーション・ダメージ値でも、他のハンターの命中報告を適用します。異なる MOD を使う部屋向けです。相手のダメージ数値を信用するため、使うのは信用できる相手だけにしてください。チーター自動キックは引き続き有効です。"},
+        {"Upscale / Frame generation", "超分 / 超フレーム"},
+        {"Upscaler (XEngine)", "超分 (XEngine)"},
+        {"XEngine spatial upscale (Vulkan). Enlarges the 3D picture to the screen size and turns on adaptive VRS.", "XEngine 空間超解像(Vulkan)。3D 画像を画面サイズに拡大し、適応 VRS を有効にします。"},
+        {"Frame generation (interpolation)", "超フレーム (フレーム生成)"},
+        {"Graphics Accelerate Kit interpolation (Vulkan). On-screen rate = render rate x 2; independent of the upscaler.", "Graphics Accelerate Kit 補間超フレーム(Vulkan)。画面フレームレート = 描画フレームレート × 2; 超分とは独立して有効にできます。"}
     };
     for (unsigned i = 0; i < sizeof ja / sizeof *ja; i++)
         if (!strcmp(ja[i].en, english)) return ja[i].ja;

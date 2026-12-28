@@ -7,6 +7,9 @@
     "deviceTypes": ["default", "tablet", "2in1"],
     "deliveryWithInstall": true,
     "installationFree": false,
+    // 超帧走的是「游戏送显」（FG_PRESENT_BY_GAME，官方内插模式流程）：预测帧由游戏自己送显，
+    // 系统侧不参与。GraphicsAccelerateKit_FusionAware 是「系统送显」模式才需要的 meta-data，
+    // 留在这里会让系统同时对我们送显的两帧再做一次插帧 —— 去掉。
     "pages": "$profile:main_pages",
     // 文件夹选择：picker 的 URI 授权本身是临时的，persistPermission 需要这条（normal 级，装完即授予）。
     // 直读游戏文件夹还要 READ_WRITE_DOWNLOAD_DIRECTORY（user_grant：首次选择文件夹时系统弹窗）。

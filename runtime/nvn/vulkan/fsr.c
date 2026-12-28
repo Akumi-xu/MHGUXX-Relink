@@ -1311,7 +1311,14 @@ static uint32_t scene_depth_draws(NvnTexture *t) {
 // The camera capture of this frame (see the top).
 static bool frame_camera(CamRecord *c) {
     if (matched_seq && camjit_get(matched_seq, c)) return true;
+#ifdef MHGU_OHOS
+    // OHOS Graphics Accelerate (ohos_framegen.c): the official flow feeds the kit EVERY real frame, and the game
+    // does not recompute its projection every frame (a still camera: none at all) - a starved kit blends across
+    // the gap. 16 frames (~0.5 s) still keeps an event camera out. Other platforms keep the upstream rule.
+    return camjit_latest(c) && c->present + 16 >= g_present_count;
+#else
     return camjit_latest(c) && c->present + 1 >= g_present_count;  // (the camera was computed this frame or the last)
+#endif
 }
 
 // framegen.c's per-frame inputs (see fsr.h). The matrices: CamRecord stores the guest's row-major view and
@@ -1327,15 +1334,24 @@ bool vk_fsr_framegen_depth(void **image, uint32_t *w, uint32_t *h, int *fmt) {
     return true;
 }
 
+uint32_t nvn_depth_mode(void);
+
 bool vk_fsr_framegen_camera(float *vp, float *ivp) {
     CamRecord c;
     if (!frame_camera(&c)) return false;
     double v[16], p[16], vpd[16], inv[16];
     for (int i = 0; i < 16; i++) v[i] = c.view[i], p[i] = c.proj[i];
     mat_mul(v, p, vpd);
+    // NVN depth mode 0 writes clip z remapped as z = (z + w) * 0.5; the kit is told ZERO_TO_ONE_FORWARD_Z,
+    // so the matrix handed to it must describe that remapped clip space. Guest matrices are row-vector
+    // (clip = world * M), so clip.z is column 2: col2 = 0.5*col2 + 0.5*col3, before inverting.
+    if (nvn_depth_mode() == 0)
+        for (int k = 0; k < 4; k++) vpd[k * 4 + 2] = 0.5 * vpd[k * 4 + 2] + 0.5 * vpd[k * 4 + 3];
     if (!mat_inv(vpd, inv)) return false;
-    for (int r = 0; r < 4; r++)
-        for (int k = 0; k < 4; k++) vp[r * 4 + k] = (float)vpd[k * 4 + r], ivp[r * 4 + k] = (float)inv[k * 4 + r];
+    // FG_Mat4x4 wants column-major for column vectors (data[4*col+row]). A row-vector matrix M is equivalent to
+    // column-vector M^T, and M^T stored column-major is exactly M's row-major memory: copy, do not transpose.
+    // (Transposing made the predicted frame a stable scaled/shifted warp whenever the camera moved.)
+    for (int i = 0; i < 16; i++) vp[i] = (float)vpd[i], ivp[i] = (float)inv[i];
     return true;
 }
 
@@ -1985,6 +2001,19 @@ NvnTexture *vk_fsr_present(NvnTexture *t) {
 }
 
 void vk_fsr_init(void) {
+#ifdef MHGU_OHOS
+    extern int vk_framegen_wants_fg(void);
+    if (!g_config.fsr && vk_framegen_wants_fg()) {
+        // Frame generation alone (upscaler Off): no FSR machinery, no jitter, but the camera and depth
+        // trackers still need render/output dimensions and a capture-only camera hook so draws can be matched.
+        rw = g_render_size[0], rh = g_render_size[1];
+        ow = g_fsr_output[0] ? g_fsr_output[0] : rw, oh = g_fsr_output[1] ? g_fsr_output[1] : rh;
+        camjit_capture_only(true);
+        camjit_set(true, rw, rh, 8);
+        LOG("[fsr] camera/depth tracking for frame generation only: %ux%u -> %ux%u\n", rw, rh, ow, oh);
+        return;
+    }
+#endif
     if (!g_config.fsr || !g_fsr_output[0]) return;
     rw = g_render_size[0], rh = g_render_size[1], ow = g_fsr_output[0], oh = g_fsr_output[1];
     logging = getenv("MHGU_FSR_LOG") != NULL;

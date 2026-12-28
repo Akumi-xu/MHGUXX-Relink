@@ -87,6 +87,9 @@ extern "C" {
 
 
 extern "C" volatile uint64_t g_present_count;  // (runtime/rt.h: frames the game presented)
+#if defined(__OHOS__)
+extern "C" uint64_t vk_framegen_shown(void);  // (runtime/nvn/vulkan/framegen.c: real + predicted presents)
+#endif
 
 #define LOG(...) rt_log(__VA_ARGS__)  // (log.c: each line stamped with the local time)
 
@@ -1322,7 +1325,13 @@ static bool temperature_text(int unit, char *out, size_t size) {
 static void draw_fps(uint64_t now) {
     static uint64_t t0, f0;
     static float fps, ms;
+    // Frame generation (framegen.c) presents a predicted frame in front of every real one: the readout is the
+    // frames that actually reached the screen (real + predicted), counted by the renderer itself.
+#if defined(__OHOS__)
+    uint64_t frames = vk_framegen_shown();
+#else
     uint64_t frames = g_present_count;
+#endif
     if (!t0 || frames < f0) t0 = now, f0 = frames;
     if (now - t0 >= 500000000ull) {
         uint64_t n = frames - f0;
@@ -1357,10 +1366,15 @@ static void draw_fps(uint64_t now) {
     }
     const bool show_fps = config_show_fps();
     if (show_fps) {
+        // (frame generation running: the number above is the on-screen rate; "FG" says it is real + predicted)
+        const char *fg = "";
+#if defined(__OHOS__)
+        if (vk_framegen_shown() > (uint64_t)g_present_count) fg = "  FG";
+#endif
         if (TouchDisplays::begin(TOUCH_DISPLAY_FPS)) {
-            if (have_pwr && power == POWER_WITH_FPS) ImGui::Text("%.0f FPS  %.1f ms  %s", fps, ms, pwr);
-            else if (have_charge && battery == BATTERY_WITH_FPS) ImGui::Text("%.0f FPS  %.1f ms  %s", fps, ms, charge);
-            else ImGui::Text("%.0f FPS  %.1f ms", fps, ms);
+            if (have_pwr && power == POWER_WITH_FPS) ImGui::Text("%.0f FPS  %.1f ms  %s%s", fps, ms, pwr, fg);
+            else if (have_charge && battery == BATTERY_WITH_FPS) ImGui::Text("%.0f FPS  %.1f ms  %s%s", fps, ms, charge, fg);
+            else ImGui::Text("%.0f FPS  %.1f ms%s", fps, ms, fg);
             if (have_temps) ImGui::TextUnformatted(temps);
         }
         ImGui::End();

@@ -17,7 +17,7 @@
 - 真机证据：`[xeg-vrs] enabled: tile=16 sensitivity=0.50` → `rate attachment: texel 32x32 (min 8x8)` → `rate image 74x42 for pass 2346x1320`。全程无 SIGSEGV。
 
 ### C. Graphics Accelerate 超帧（Vulkan 内插 + 双 present）
-- `runtime/nvn/vulkan/ohos_framegen.c/.h`（新增）：dlopen `libframegeneration.so`，持久 context（INTERPOLATION + BASIC ME + 按 `nvn_depth_mode()` 选 CvvZ）。
+- `runtime/nvn/vulkan/framegen.c/.h`（新增）：dlopen `libframegeneration.so`，持久 context（INTERPOLATION + BASIC ME + 按 `nvn_depth_mode()` 选 CvvZ）。
 - 每帧流程：`vk_framegen_present` 捕获 timeline 值 → 游戏主提交显示真实帧 → `vk_framegen_second_present` 用第二张 swapchain 图：等 acquire+timeline → kit Dispatch（真彩+场景深度+相机矩阵，输出自建 image）→ blit 到窗口图 → present。
 - 输入：`fsr.c` 新导出 `vk_fsr_framegen_depth / vk_fsr_framegen_camera`（场景深度图 + view*proj 及逆，列主序）；交给 kit 的 view 全部为本文件自有创建（不共享缓存）。
 - **闪烁修复（vi.c pacing）**：`vk_framegen_pacing()==1` 时引擎限帧写入 ½ 目标（30 渲染）而 DisplaySoloist hint 保持全速（60 显示）——30 渲染 + 30 生成 = 60，两 present 恰好一个 vsync 一个。这是第一版（未减速直接双 present 打满 mailbox）闪烁的根因修复。
@@ -146,3 +146,65 @@
 - 移除全部探针：[cloud-probe]（settings_panel.cpp）、CLOUDBP 面包屑（Cloud.ets / CloudArchive.ets）。
 - 保留 drainCloud 的 hilog（path / pushUrl 成败）作为以后排障的常驻诊断点。
 - 本阶段全部收口：加速预设（含 AI 超分真机验证）、手柄（含扳机）、触屏隐藏保留 Home、云存档、SDL 归档与重建脚本（216bd85d / e943492d / 本提交）。
+
+## 十四、超帧（framegen）续推进：双 present 强制 FIFO（2026-12-26 深夜）
+final5 留下的未解：超帧双 present（真帧 + 生成帧各一次）在 **MAILBOX** 交换链下闪烁——
+mailbox 只保留最新的图（同一次 33ms 里两张图先后入队，显示端丢掉先到的那张，真/生成帧交替丢 → 闪）。
+本轮改动（`device.c` `present_mode()` + `framegen.c/h` `vk_framegen_wants_fifo()`）：
+- 当 `MHGU_FRAMEGEN=1` 且 `MHGU_FRAMEGEN_PRESENT=1`（即超帧第二 present 请求）时，present mode 强制
+  **VK_PRESENT_MODE_FIFO_KHR**（严格按队列顺序、逐个 vsync 显示 → 正好匹配 vi.c 已实现的
+  30 渲染 + 30 生成 = 60 显示节拍）。显式 `MHGU_VK_PRESENT` 仍然最优先（调试用可覆盖）。
+- 其它任何情况行为不变（默认仍是 mailbox 等原逻辑）。
+状态：编译通过（ohos arm64）。**真机未验**——本轮 hdc 设备离线（ping 不通），待设备上线后再
+`hdc install` + 开 MHGU_FRAMEGEN=1/MHGU_FRAMEGEN_PRESENT=1 看是否不再闪、帧感提升。
+
+## 十七、超帧集成终局（final47-54，2026-12-27）
+本日连续 21 个构建把 Maleoon 上 kit 集成的**六层独立 bug**全部挖出并修复：
+1. 提交结构: binary+timeline 混合等待被驱动拒（-1）→ 只等 acquire（同队列顺序保证）
+2. cb 复位竞态: pending cb 被复位后提交失败 → 每 slot 提交 fence
+3. pending pool 分配: cb_fb 在 pool 创建前分配 → 驱动状态污染 → 后续所有提交恒 -1
+4. 描述符池跨帧: vk_alloc_set 在帧周期外的第二 submit 分配 → 持久专属池
+5. 深度元数据: 分辨率/格式必须与真实深度图一致（D32S8 1564x880）
+6. 相机捕获: XEG 模式下新增 capture-only（记录矩阵不施 jitter）；camera_match 每 capture 重试
+达到的状态: setup 全通、dispatch 每帧 accepted、提交 0 失败——但 kit 预测输出仍为黑帧
+（真/黑交替闪），无法确认 kit 内部 ME 是否真正产出。
+**决定**: 超帧默认关（启动器 env = 0），实验改 1 即开；全部修复与基础设施保留。
+主推维持 XEG 超分 + 自适应 VRS。后续方向: 拿官方 frame-generation-vulkan sample
+（gitcode）在真机上跑通对照，找出我们集成与官方的残余差异。
+
+## 十八、官方 sample 对照结论（framegen-sample/，2026-12-27 深夜）
+官方 frame-generation-vulkan sample（gitcode harmonyos_samples）已克隆到工作区
+`framegen-sample/`，kit 用法集中在 `entry/src/main/cpp/Begin/hellovk.cpp`。
+逐条对照后已采纳/确认的差异：
+1. framesInFlight = 2（已采纳，final55）
+2. dispatch 录进游戏主 cb 随游戏提交执行（已采纳，final55——独立提交 kit cb 是
+   Maleoon 恒 -1 的结构性原因）
+3. 相机矩阵传当前帧（sample 系统模式同款，已一致）
+4. BY_SYSTEM 模式全流程已对齐: IntegrationInfo(PRESENT_BY_SYSTEM) + SetTargetFps +
+   dispatch 录主 cb + 游戏只送真帧（final57/59）
+**剩余不可控点**: BY_SYSTEM 的预测帧由系统侧插入，sample 的 sceneColor 直接是游戏
+的渲染目标（kit 通过附件写入感知帧边界并拦截送显）；我们的移植里游戏渲染目标
+无法直接替换为 kit 注册图（NVN 渲染器结构限制），且系统侧插帧大概率需要应用在
+图形加速服务侧的合法性（sample 是华为官方签名的示例应用）。侧载移植 App 的
+dispatch 全部 accepted 但系统永不插帧与此假设一致。
+**结论**: 超帧在侧载移植形态下无法达到可见效果，默认关（MHGU_FRAMEGEN env 实验开关
+保留，当前安装的 final59b 即 BY_SYSTEM 模式=透明安全）。主推 XEG 超分 + VRS。
+若未来拿到: ①华为签名的合作开发者身份 ②官方 sample 在同一台真机的实测录屏，
+可再战。
+
+## 十九、对照第三方成功项目 + 官方系统送显文档的修正（final60-66，2026-12-28 凌晨）
+社区答案（GitHub）: yifengling0/VintagePomeloPro（普通调试签名真机 BY_SYSTEM 插帧跑通：
+26→57 FPS），MinamiJogen/HarmonyOS-GTA-V（FusionAware metadata 脚本）。关键差异逐条补齐：
+1. **module.json5 缺 meta-data**（官方系统送显第一步）：`GraphicsAccelerateKit_FusionAware=Vulkan`
+   → final60 加入。不声明时 dispatch 全 accepted 但系统侧永不接管送显。
+2. **BY_SYSTEM 下 dispatch 不填 outputColorInfo、不创建预测帧输出图**（官方文档代码块 5/6：
+   只 CreateImage 颜色 + 深度两张）→ final64 删除 cout 句柄与 outputColorInfo。
+3. **配置顺序**：官方是建 context → 一次性配置全属性（色/深度真实分辨率+格式、CvvZ、集成模式）→
+   Activate → CreateImage。我们原先 probe 用占位尺寸建+Activate，首帧再 Deactivate/重配/Activate，
+   导致每次 dispatch 报 1009500002 FG_CONTEXT_NOT_ACTIVE → final66 改为在第一帧相机+深度齐备时
+   一次性配置+Activate（configure-once-before-activate），probe 只 dlopen 解析。
+4. CvvZ / SetUiPredictionEnabled(false) / SetTargetFps(60) 按官方系统送显代码块对齐；
+   framesInFlight=1，frameIdx=0（官方 doc），sync 用 VPP 的真实 layout 契约（不手插屏障）。
+状态: final66 (md5 f910f265...) 已装机；验证被手机锁屏阻挡（开发者模式无法自动解锁，
+aa start 报 10106102）。解锁屏幕后跑一局即可验证；若仍 NOT_ACTIVE，下一刀检查 CvvZ
+（日志里 CvvZ semantic 0 与 `[nvn] depth mode 1` 的矛盾）与 SetImageFormat 的深度格式。

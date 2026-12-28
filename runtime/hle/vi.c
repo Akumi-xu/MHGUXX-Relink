@@ -33,16 +33,15 @@ void vi_apply_framerate(void) {  // (also called per presented frame: runtime/nv
     float want = framerate();
     float display = want;
 #ifdef MHGU_OHOS
-    // Frame generation (ohos_framegen.c): while the generated frame is shown, the game renders at half the
-    // display rate and the second present fills the other vsync - 30 rendered + 30 generated = 60 shown.
-    // The display rate is capped at 60 here: a 240 fps ini would otherwise mean 120 renders + 120
-    // generated per second (measured: power up, fps down), and frame generation's whole point is reach
-    // the display rate from half the renders, not to drive a 60 Hz panel at 240 presents. The engine's
-    // own limiter takes the halved number; its frame delta scales, so game speed is unchanged (vi.c's
-    // own comment: walking speed is the same at 30 and 60).
+    // Frame generation (framegen.c): while the generated frame is shown, the game renders at half the
+    // display rate and the predicted present fills the other vsync - 60 rendered + 60 generated = 120 shown
+    // on a 120 Hz panel, 30 + 30 = 60 on a 60 Hz one. The display rate follows the configured target, capped
+    // at the panel's 120 (a 240 fps ini would otherwise mean 120 renders + 120 generated per second:
+    // measured power up, fps down). The engine's own limiter takes the halved number; its frame delta
+    // scales, so game speed is unchanged (vi.c's own comment: walking speed is the same at 30 and 60).
     extern int vk_framegen_pacing(void);
     if (vk_framegen_pacing()) {
-        if (want > 60.0f) want = want > 60.0f ? 60.0f : want;
+        if (want > 120.0f) want = 120.0f;
         display = want;
         want = want * 0.5f;
     }

@@ -51,6 +51,7 @@ static uint64_t g_seq;
 static struct { uint32_t cam; float m[16]; } g_views[8];  // last view per camera
 static int g_nviews;
 static bool g_on;                   // jitter (renderer: FSR active on scene frames)
+static bool g_capture_only;         // record the camera without applying jitter (XEG + framegen)
 static uint32_t g_rw = 1920, g_rh = 1080, g_phases = 8;
 static bool g_test;                 // MHGU_JITTER_TEST
 static float g_test_xy[2];
@@ -71,6 +72,7 @@ static bool readable(uint32_t a, uint32_t n) { return a >= 0x1000u && a < 0xFFFF
 // This frame's jitter in render pixels (0, 0: off). g_lock held.
 static void frame_jitter(float *jx, float *jy) {
     *jx = *jy = 0;
+    if (g_capture_only) return;  // (XEG: the picture must not shake, but the kit still needs the camera)
     if (g_test) {
         *jx = g_test_xy[0], *jy = g_test_xy[1];
     } else if (g_on) {  // AMD's sequence: Halton(2, 3) - 0.5, phases = 8 (output / render)^2, one phase per frame
@@ -183,12 +185,25 @@ static void projection(Cpu *c) { projection_at(c, FN_PROJECTION); }
 static void event_lookat(Cpu *c) { lookat_at(c, FN_EVENT_LOOKAT); }
 static void event_projection(Cpu *c) { projection_at(c, FN_EVENT_PROJECTION); }
 
+void camjit_capture_only(bool on) {
+    pthread_mutex_lock(&g_lock);
+    g_capture_only = on;
+    pthread_mutex_unlock(&g_lock);
+}
+
 void camjit_set(bool on, uint32_t render_w, uint32_t render_h, uint32_t phases) {
     pthread_mutex_lock(&g_lock);
     g_on = on;
     if (render_w && render_h) g_rw = render_w, g_rh = render_h;
     if (phases) g_phases = phases;
     pthread_mutex_unlock(&g_lock);
+}
+
+uint64_t camjit_seq(void) {
+    pthread_mutex_lock(&g_lock);
+    uint64_t v = g_seq;
+    pthread_mutex_unlock(&g_lock);
+    return v;
 }
 
 bool camjit_latest(CamRecord *out) {
@@ -211,7 +226,14 @@ void camjit_init(void) {
     const char *e = getenv("MHGU_JITTER_TEST");
     g_test = e && sscanf(e, "%f,%f", &g_test_xy[0], &g_test_xy[1]) == 2;
     g_log = getenv("MHGU_JITTER_LOG") != NULL;
+#ifdef MHGU_OHOS
+    // Frame generation needs the camera captures even with the upscaler / Acceleration preset Off:
+    // fsr.c still exports vk_fsr_framegen_camera()/depth() when frame generation is on.
+    extern int vk_framegen_wants_fg(void);
+    if (!g_config.fsr && !g_test && !vk_framegen_wants_fg()) return;
+#else
     if (!g_config.fsr && !g_test) return;
+#endif
     g_rw = g_render_size[0], g_rh = g_render_size[1];
     fnhook_set(FN_LOOKAT, hle_register("camjit:lookat", lookat));
     fnhook_set(FN_PROJECTION, hle_register("camjit:projection", projection));

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../config.h"
 #include "../hle.h"
 #include "../hle/input.h"
 #include "../ipc.h"
@@ -120,9 +121,14 @@ static const char *const languages[] = {"ja", "en-US", "fr", "de", "it", "es", "
                                          "zh-Hant", "pt-BR"};
 #define NLANG 18
 
+// 跟随 [Application] Language（插件/游戏读的"系统语言"就是这里；NS 语言码表见 languages[]）。
+// MHGU_LANG 仍是显式覆盖（测试/临时换语言用），不设就跟随游戏语言设置。
 const char *settings_language(void) {
+    static const char *const follow[] = {"en-US", "es", "zh-CN", "ko", "ja", "fr", "de", "ru"};
     const char *l = getenv("MHGU_LANG");
-    return l && *l ? l : "en-US";
+    if (l && *l) return l;
+    int lang = config_language();
+    return lang >= 0 && lang < 8 ? follow[lang] : "en-US";
 }
 
 static uint64_t lang_code(const char *s) {
