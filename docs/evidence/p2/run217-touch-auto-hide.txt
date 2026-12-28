@@ -41,3 +41,10 @@ run217：Android 手柄连接自动隐藏触屏、断开自动恢复（2026-12-2
 - 任意已打开手柄都算「连接」（包括系统虚拟手柄/内置手柄）；若用户希望触控与手柄并用，把 Hide with controller 设为 Off。
 - Android 默认 On、PC/OHOS 默认 Off；OHOS 原有「手柄在用时只保留 Home」逻辑保留，未改为整组隐藏（除非用户开启本选项）。
 - `vpad off` 仅测试控制命令。
+
+== 提交后最终验证（master `292a1291`，run217）==
+- 本地 `make ci`：`ci_rc=0`，`runtime-mod-test` **2018 checks** 双后端 0 failures、docs **93/0**、rmod_check **24**、audio 57、hit-settle 7、native-abi v17、settings-locale 6；`test-touch` **7011**、`test-touch-hud`、`test-settings`、`test-settings-panel`、`test-settings-locale`、`test-actions`、`preview-bindings` 全部通过；`test-gu-content` **460/460/472/0**（originals 433/433/445/1）；`make leak-runtime-mod` 正常 **2018/0** / skip-WASM **1652/0**（valgrind 0 errors/0 leaks）。
+- Android arm64 交叉编译（含本次隐藏触控与合并后的怪物代码）：`make -j8 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview` → `android_rc=0`（仅编译未真机）。
+- GitHub `runtime-mods` CI（`292a1291`）：**success**。
+- GitHub Windows runtime CI（run `52325586018`，`292a1291`）：**success**，`host-symbols: 23/23 COFF symbols + 59/59 exports OK`；Windows runtime-mod 测试 **2004 checks** 双后端 0 failures。
+- 提交：`292a1291`（功能+文档+PR 合并记录）；随后 docs 提交记录本段最终验证（docs-only CI 入队）。

@@ -23,3 +23,9 @@ run217：审查并合并 PR #63、#62（2026-12-28）
 
 == 结论 ==
 - 两个 PR 均已审查并合入 master；合并后完整本地/Windows/Android 验证通过（Android 构建见 run217 文档/证据）。
+
+== 合并提交后最终验证（master `292a1291`，run217）==
+- 本地 `make ci`：2018 checks 双后端、docs 93/0、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6；`test-gu-content` 460/460/472/0；`leak-runtime-mod` 2018/0 正常 / 1652/0 skip-WASM（valgrind 0 errors/0 leaks）；`test-touch` 7011、`test-settings`/`test-settings-panel`/`test-touch-hud`/`test-actions` 通过。
+- Android arm64 交叉编译成功（`android_rc=0`）。
+- GitHub `runtime-mods` CI（`292a1291`）：success；Windows runtime CI run `52325586018`（容错合并提交）：success，`host-symbols: 23/23 COFF symbols + 59/59 exports OK`，Windows runtime-mod 2004 checks 双后端 0 failures。
+- 合并提交：PR #63 `5a6c2af6`，PR #62 `d57bad31`；功能/文档提交 `292a1291`；最终证据/文档提交随后推送。
