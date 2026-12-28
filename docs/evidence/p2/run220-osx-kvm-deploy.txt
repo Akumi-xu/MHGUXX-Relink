@@ -4,7 +4,7 @@ Deployed from https://github.com/kholia/OSX-KVM (already cloned in this director
 commit `4c378a4` "Support for macOS Tahoe"). Only this `.work/OSX-KVM` directory,
 `/tmp` and `evidence/` were modified. Other `.work` dirs and the main repo were not touched.
 
-Last updated: 2026-12-29 03:16 (Asia/Shanghai). **Install is still running** — see
+Last updated: 2026-12-29 03:20 (Asia/Shanghai). **Install is still running** — see
 "Current state" below for the latest verified stage.
 
 ---
@@ -241,7 +241,7 @@ image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
 - **Installer flow**: DONE — drove `Install macOS Sonoma` through intro, license (2x
   Agree), disk selection (`Macintosh HD`). First install attempt ran 02:54–03:00 and was
   OOM-killed (see 3.4). Second attempt started ~03:06:30 and is **IN PROGRESS**.
-- **Install stage 1 progress (03:14:33 snapshot, `evidence/status-031433.png`)**:
+- **Install stage 1 progress (03:14:33 snapshot, `evidence/status-031433.png`; live frames in `evidence/install-monitor2/`)**:
   - Screen: "macOS Sonoma will be installed on the disk 'Macintosh HD'", progress bar
     ~89% (blue ends x≈760 of 490..790 track; 270/300 px), UI text
     **"About 1 hour and 46 minutes remaining"** (started at 2h32m; drops ~1 min/min).
@@ -254,7 +254,8 @@ image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
     **NB:** `du` stalled at 5.83 GiB from ~03:10 while QEMU keeps writing at ~8–9 MB/s —
     the guest is writing into already-allocated clusters, so **`du` is no longer a
     progress metric**; use `query-blockstats` `wr_bytes` or the on-screen bar.
-  - Independent ETA estimate: payload is ~13–14 GB; ~4.7 GB written since restart;
+  - **03:20 update**: install still running; qcow2 `du` resumed growing (5833 MiB flat 03:10–03:17, then 6609 MiB at 03:18:17 -> 7309 MiB at 03:19:37, ~8.75 MB/s; QMP MacHDD `wr_bytes` 6.70 GB at 03:18:18, `wr_highest_offset` 24.1 GB). UI ETA "About 1h44m" at 03:17:37 (bar ~90%); host available RAM 3.5 GB; QEMU RSS 4.12 GB; still alive pid 249576.
+  - Independent ETA estimate: payload is ~13–14 GB; ~6.7 GB written since restart (~9 MB/s);
     ~20–40 min more for stage 1 at current rate, then automatic reboot. Treat the
     on-screen ETA (1h46m) as pessimistic/unreliable; either way full install + stage 2
     + Setup Assistant was **not** going to finish inside the deployment session.

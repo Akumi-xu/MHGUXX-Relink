@@ -41,3 +41,11 @@ B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径—
 - 复核修正：`SCREEN_KEYBOARD_HIDDEN` 时间戳改到 `overlay_event` 之前记录——设置菜单打开且游戏文本输入仍在时，overlay 可能把事件消费为 ImGui IME_HIDDEN，仍须启动取消；API 29 无 `onApplyWindowInsets` IME 分支的 caveat 已写入 `docs/ANDROID-INPUT-FIXES.md`；raw-word 表述改为“绕过 act_view 的原始读取”，不再绑定具体 R3 按钮。
 - `make test-actions`（本机无游戏资源）：**2,983,473 checks, 0 failures**（actions 层 suppression/managed 位/默认映射回归）。
 - 构建复查：review 修正后 `make -j4` relink 通过；`make PLATFORM=android ABI=arm64-v8a obj-android/arm64-v8a/rt/host_input.o` rc=0；`make ci` **2183** 双后端、docs **94/0**、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6。
+
+== 提交后最终验证（master `53f57e93` 代码 + `a440b654` 文档）==
+- Linux `make ci`: runtime-mod **2183 checks** 双后端 0 failures、docs **94/0**、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6；`make -j4` relink 通过。
+- Android: NDK arm64 `obj-android/arm64-v8a/rt/host_input.o` rc=0；`android/sdl_java_patch.py` 3 处补丁、12 个 SDL Java 文件；JDK21+android-36 全量 javac rc=0；`obj-android/apk/classes.dex` 重建 rc=0（3,175,148 B）。未重新打包完整 APK（发布前 `make PLATFORM=android ABI=arm64-v8a`）。
+- GitHub `runtime-mods` CI（`53f57e93`）：success。
+- GitHub Windows runtime CI run `52366123014`（`53f57e93`）：success；`host-symbols: 23/23 COFF symbols + 59/59 exports OK`；Windows runtime-mod **2169 checks** 双后端 0 failures；上一提交 `f5273b13`（run `52365777457`）同样 success。
+- 提交：`f5273b13`（Android 输入修复 + OSX-KVM/Mac 评估）、`53f57e93`（HIDDEN 记录移到 overlay_event 前 + API29 caveat）、`5ebafc92`/`a440b654`（run220 证据/OSX 状态/文档）。
+- OSX-KVM：截至 03:20 安装器阶段 1 仍在运行（MacHDD wr_bytes ~6.7GB，qcow2 7.3GB，约 8.7MB/s；UI ETA ~1h44m；VM pid 249576 4GB 运行中，OOM guard 可用<1.5GB 自动优雅停机）；完整安装/Setup Assistant/SSH 未完成，最新状态与恢复命令见 `run220-osx-kvm-deploy.txt` §4/§5。

@@ -47,7 +47,7 @@
 - **联机 Hub“仅地图可用”**：内联键盘收起未取消 → `textinput_active` 卡住 → 动作层 suppress 清空全部 managed 按钮；修复 `host_input.c` Android `SCREEN_KEYBOARD_HIDDEN` 150ms 后 `TI_CANCEL`（不抢 Enter）+ 日志；SDLActivity 始终上报 shown。**“重置动作后右摇杆失效”**：无 reset→轴代码路径（Linux 实测正常）；最匹配 SDL Android `SDLDummyEdit` 缺 `setOnGenericMotionListener`（IME 焦点吞轴）；`android/sdl_java_patch.py` 修 DummyEdit/SDLSurface/SDLActivity，`apk.mk` 编译补丁副本。验证：Linux 构建、NDK host_input.o、javac 全量、classes.dex 重建 rc=0；**未验证**：无 Android 真机完整游戏/IME/联机 Hub，未重新打包完整 APK。详见 [ANDROID-INPUT-FIXES.md](ANDROID-INPUT-FIXES.md)。
 - **OSX-KVM**：kholia/OSX-KVM + Sonoma BaseSystem（789,568,598 B/76 chunks）+ mac_hdd_ng.img；`Skylake-Client,-hle,-rtm` 启动；Disk Utility 擦除 MacHDD 后安装 Sonoma；6GB OOM-kill 后 4GB 恢复安装；03:17 阶段 1 约 90%（已写 ~4.7GB，UI 估计 ~1h45m），VM 运行中 + OOM guard，未完成安装/用户/SSH。脚本/QMP/VNC/证据见 `evidence/p2/run220-osx-kvm-deploy.txt`。**未完成**：macOS 完整安装/用户/SSH。
 - **Mac 版**：本 fork 无 Darwin/Metal/MoltenVK；上游 PR #59（Apple Silicon，OPEN/CONFLICTING）试合 20 文件/61 hunks 冲突 + fork 特有问题（Mach-O 内联汇编、品牌、~54 设置键、cloud/WAMR/LuaJIT）；评估 M 合并 / L Apple Silicon 发布 / XL 全对齐；本机 x86_64 OSX-KVM 无 Metal 直通，无法验证可玩 Mac 版；完整报告 `evidence/p2/run220-mac-port-assessment.txt`。建议单独 `macos` 分支合入，当前 Mac 用户用 mhvuze `macos-0.23.5`。
-- 证据：`evidence/p2/run220-android-ime-input-fix.txt`、`run220-osx-kvm-deploy.txt`、`run220-mac-port-assessment.txt`。
+- 验证：Linux `make ci` 2183 双后端/docs 94/0；Android NDK `host_input.o` + javac + `classes.dex` 重建通过；Windows CI run `52366123014` success（`23/23 COFF + 59/59 exports`、2169 checks 双后端）；runtime-mods CI success；未重新打包完整 APK。证据：`evidence/p2/run220-android-ime-input-fix.txt`、`run220-osx-kvm-deploy.txt`、`run220-mac-port-assessment.txt`。
 
 ## 数据补丁三方合并 + 冲突合并语义完善（run219，2026-12-29）
 
