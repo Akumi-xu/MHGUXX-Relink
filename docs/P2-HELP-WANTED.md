@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.29.0-preview`（2026-12-28，第五版；0.28.0-preview 已撤回；更早 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。**0.29 之后 master 已合入 PR #47/#48/#49（run203），当前基线见下；下一次预览版尚未构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run205 后；0.29.0-preview 之后；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **1545 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` 379/379/384/0 hooks；`make leak-runtime-mod` **1299/0**（正常 1559/0）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`；0.29 后 #47/#48/#49 新增 hit_detail、magnet_spike×2、monster_world、monster_combat）。
+> 当前 master 基线（run206 后；0.29.0-preview 之后；Forge 上限 1024/1022；内置内容 port 已清理；PR #54/#55 已合入）：`make ci` **1546 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` 379/379/384/0 hooks；`make leak-runtime-mod` **1299/0**（正常 1559/0）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`；0.29 后 #47/#48/#49 新增 hit_detail、magnet_spike×2、monster_world、monster_combat）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 内置内容 ports / 转换器清理（run205，2026-12-28）
@@ -41,6 +41,13 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## PR #54/#55 合入（run206，2026-12-28）
+
+- **#54（Akumi-xu）**：V2 怪物控制器可选**关节变换与相机快照**：`controller.pose_joints`（≤64 个 0..254，需 `actions`）→ `rm.monster_pose_v1()`/`rm.POSE_CAMERA`、`rm_monster_pose_v1`、`rm_native_monster_pose_v1`（动态查询；导出 55→**56**）。每 tick 只读仿真姿态（世界轴+原点+mask）与可选相机（eye/up/target/near/far/aspect/宿主调整后的垂直 FOV），终结动作期间继续采样，不重启攻击/回执/命令；ABI 17/RmHostApi 不变，声明时 GU packet 6076→9228（未声明旧长度不变）。
+- **#55（Akumi-xu）**：PCM 可选叠加峰值保护 `RM_PCM_SET_MIX_GUARDED`（11；沿用 `RmPcmMixConfigV1`/`rm_pcm_command`/Lua/WASM，无新导出/ABI）；先混 GU/普通/旧总线，再按槽位处理保护总线；按 5.1 前置左右与立体声下混逐样本联动衰减（约 5 ms 恢复、考虑正负相消），不重写已混信号、不修复既有过载；旧宿主可回退 `SET_MIX`。
+- 冲突处理：`sdk/runtime-mod/rmod_check.py` 保留 run205 清理后的 KNOWN_API（无 magnet）并加入 `monster_pose_v1`；`POSE_CAMERA` 自动合并。
+- 验证：`make -j12`；`make ci` **1546 checks** 双后端（+1）；`test-runtime-pcm`（Guarded PCM）通过；`test-gu-content` 371/371/383/0；`test_rmod_check.py` 22；`test-native-abi`、layering、docs 92/0；导出 56；`make leak-runtime-mod` 1546/0 正常 / 1298/0 skip-WASM。实机依据来自作者 Windows 60fps 离线任务（pose 52 关节/相机/终结姿态；PCM 全程峰值 −0.34 dBFS、压力测试 3→0 越界）与 Android ARM64 编译；本机未跑 Windows/Android 真机或联机。证据 `evidence/p2/run206-pr54-pr55.txt`。
 
 ## 清理 PR #41/#48 遗留（run205，2026-12-28）
 

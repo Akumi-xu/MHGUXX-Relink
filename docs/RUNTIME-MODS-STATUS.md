@@ -6,11 +6,11 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run205 后；PR #41/#48 内置 port 与磁斩锤专用接口已清理；0.29.0-preview 为清理前发布；Forge 上限 1024/1022）
+## 当前状态快照（2026-12-28，run206 后；PR #54/#55 已合入；PR #41/#48 内置 port 与磁斩锤专用接口已清理；0.29.0-preview 为清理前发布；Forge 上限 1024/1022）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**92 文件 0 断链**）+ SDK/rmod_check（22 tests）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1545 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1297/0**（正常 1545/0）；
-  `tools/check_host_symbols.py` **55 项导出**；`rmod_check` 0/0；`test-gu-content` **371/371/383/0** hooks；`test_mhgu_ports`/`gu_ports`/`gu_content_replay`/`test-gu-replay` 已删除；近期 master CI success（`git log` / GitHub Actions）。
+  （LuaJIT + Lua54，**1546 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1298/0**（正常 1546/0）；
+  `tools/check_host_symbols.py` **56 项导出**；`rmod_check` 0/0；`test-gu-content` **371/371/383/0** hooks；`test_mhgu_ports`/`gu_ports`/`gu_content_replay`/`test-gu-replay` 已删除；近期 master CI success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -718,6 +718,13 @@
 - `runtime/rt.h`：`MAX_MODULES` 128→**1024**（`MAX_PLUGINS=1022`）；`runtime/kernel.c`：新增 `MAX_REGIONS 4096` + `_Static_assert(MAX_REGIONS >= 3*MAX_MODULES + 128)`，regions 数组/两处硬编码改用 `MAX_REGIONS`；`runtime/forge.c` 修正过期 hook 文案。未改 hooks 2048 / interp 1024 / kept 2048 / 插件 guest 内存 140 MiB / scoped gates 256。
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
+
+## PR #54/#55 合入（run206，2026-12-28）
+
+- **#54（Akumi-xu）**：V2 怪物控制器可选姿态/相机快照（`pose_joints` ≤64，`rm.monster_pose_v1`/`rm_monster_pose_v1`/`rm_native_monster_pose_v1`；导出 55→**56**；ABI 17 不变；终结动作期间继续采样；packet 6076→9228 仅声明时）。
+- **#55（Akumi-xu）**：PCM 可选叠加峰值保护 `RM_PCM_SET_MIX_GUARDED`（11；沿用现有配置/命令/三端入口；无新导出/ABI；约 5ms 联动衰减、考虑相消、不重写已混信号）。
+- 冲突：`sdk/runtime-mod/rmod_check.py` 保留 run205 清理结果并加 `monster_pose_v1`。
+- 验证：`make -j12`；`make ci` **1546 checks** 双后端（+1）；`test-runtime-pcm` 通过；`test-gu-content` 371/371/383/0；`test_rmod_check` 22；`test-native-abi`、layering、docs 92/0；导出 56；`make leak-runtime-mod` 正常 **1546/0** / skip-WASM **1298/0**。作者 Windows 60fps 离线任务与 ARM64 编译验证；本机未跑 Windows/Android 真机、未联机；详见 `evidence/p2/run206-pr54-pr55.txt`。
 
 ## 清理 PR #41/#48 遗留（run205，2026-12-28）
 
