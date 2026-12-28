@@ -1581,6 +1581,10 @@ int main() {
         selected("touch.floating_left");
         confirm();
         assert(!config_live_touch_floating_left());  // waits for Save
+        // Hide with controller (PC default off): toggled on here; a connected controller hides the controls at runtime
+        down();
+        selected("touch.hidewithcontroller");
+        confirm();
         // Combined buttons: Combo 1 presses A+X and shows the custom name Heal
         down();
         selected("combo.buttons.0");
@@ -1617,6 +1621,7 @@ int main() {
         assert(config_editable().touch_look == 7 && config_live_touch_look() == 7);
         assert(config_editable().touch_opacity == 80 && config_live_touch_opacity() == 80);
         assert(config_editable().touch_floating_left && config_live_touch_floating_left());
+        assert(config_editable().touch_hide_with_controller && config_live_touch_hide_with_controller());
         assert(!strcmp(config_editable().touch_combo[0], "a+x") && !strcmp(config_editable().touch_combo_name[0], "Heal"));
         assert(!config_editable().touch_combo[1][0] && !config_editable().touch_combo_name[1][0]);
         {

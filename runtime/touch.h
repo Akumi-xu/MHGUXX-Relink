@@ -126,6 +126,11 @@ void touch_finger_cancel(int finger);           // release without a tap or auto
 // tap on the lock, a drawn weapon, the Prowler or an inactive frame.
 void touch_set_pad_active(int on);  // OHOS: hardware pad in use - only Home stays tappable
 int touch_pad_active(void);
+// Whether the on-screen controls are usable now: enabled, and not auto-hidden while a controller is connected
+// ([Touch] HideWithController, on by default on Android; host_input.c owns the connected-controller count).
+int touch_controls_effective(int enabled, int hide_with_controller, int controller_connected);
+int touch_controls_active(void);
+int host_input_pad_connected(void);
 unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active, bool menu_stick);
 
 // Drawing (runtime/touch_hud.cpp, overlay frame on the game thread). A control's circle on a display of this size in

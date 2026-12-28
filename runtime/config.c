@@ -59,6 +59,15 @@
 #define TOUCH_ENABLE_DEFAULT 0
 #define TOUCH_ENABLE_DEFAULT_INI "Off"
 #endif
+// [Touch] HideWithController: a connected controller hides the on-screen controls on Android; off on PC (and OHOS keeps its
+// own pad handling).
+#if defined(__ANDROID__)
+#define TOUCH_HIDE_WITH_CONTROLLER_DEFAULT 1
+#define TOUCH_HIDE_WITH_CONTROLLER_DEFAULT_INI "On"
+#else
+#define TOUCH_HIDE_WITH_CONTROLLER_DEFAULT 0
+#define TOUCH_HIDE_WITH_CONTROLLER_DEFAULT_INI "Off"
+#endif
 #define CONFIG_DEFAULT_VALUES                                                                       \
     /* [Display] */                                                                                 \
     .display_mode = DISPLAY_BORDERLESS,                                                             \
@@ -207,6 +216,7 @@
     .backup_location = "",                                                                          \
     /* [Touch] */                                                                                   \
     .touch_enable = TOUCH_ENABLE_DEFAULT,                                                           \
+    .touch_hide_with_controller = TOUCH_HIDE_WITH_CONTROLLER_DEFAULT,                               \
     .touch_icon_set = 0,                                                                            \
     .touch_look = 0,                                                                                \
     .touch_opacity = 100,                                                                           \
@@ -923,6 +933,11 @@ static const char DEFAULT_INI[] =
     "; Default: On (Off on PC)\n"
     "Enable = " TOUCH_ENABLE_DEFAULT_INI "\n"
     "\n"
+    "; Hide with controller: On: while a controller is connected, the on-screen controls are hidden and touch does nothing;\n"
+    "; they come back as soon as it disconnects. Off: the controls stay beside a controller\n"
+    "; Default: On on Android, Off on PC\n"
+    "HideWithController = " TOUCH_HIDE_WITH_CONTROLLER_DEFAULT_INI "\n"
+    "\n"
     "; The icon set: WhiteOfficial, WhiteHandDrawn, Official or HandDrawn (8 looks each: Look below). The white sets are\n"
     "; semi-transparent for overlaying on the picture; Official uses CAPCOM's official weapon item icons (not covered by\n"
     "; the icon pack's GPL license); HandDrawn uses drawn silhouettes\n"
@@ -1278,6 +1293,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Mouse", "MenuMouse", menu_mouse, false),
     ON_OFF("Mouse", "MouseInput", mouse_input, false),
     ON_OFF("Touch", "Enable", touch_enable, false),
+    ON_OFF("Touch", "HideWithController", touch_hide_with_controller, false),
     {"Touch", "IconSet", SET_CHOICE, F(touch_icon_set), 0, 0, 0,
      "WhiteOfficial|white-official,WhiteHandDrawn|white-hand-drawn,Official|official,HandDrawn|hand-drawn", NULL, false,
      ERR_MISC},

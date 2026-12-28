@@ -26,6 +26,7 @@ static const char *s_context = "FIELD";
 extern "C" float g_render_aspect = 16.f / 9.f;
 extern "C" float g_ui_anchor_aspect = 16.f / 9.f;
 extern "C" int config_live_touch_enable(void) { return s_enable; }
+extern "C" int touch_controls_active(void) { return s_enable; }  // (host_input.c's effective state: no controller in this test)
 extern "C" int config_live_touch_icon_set(void) { return s_set; }
 extern "C" int config_live_touch_look(void) { return s_look; }
 extern "C" int config_live_touch_opacity(void) { return s_opacity; }

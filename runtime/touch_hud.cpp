@@ -357,7 +357,7 @@ void dashed_rect(ImDrawList *dl, float x0, float y0, float x1, float y1, ImU32 c
 }  // namespace
 
 extern "C" void touch_hud_draw(void) {
-    if (!config_live_touch_enable())
+    if (!touch_controls_active())
         return;
     if (touch_edit_active())
         return;

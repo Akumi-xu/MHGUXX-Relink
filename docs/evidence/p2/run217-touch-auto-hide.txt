@@ -1,0 +1,43 @@
+run217：Android 手柄连接自动隐藏触屏、断开自动恢复（2026-12-28）
+
+== 需求 ==
+- 用户：「安卓版能不能添加连接手柄自动关闭触屏，然后断开手柄又自动打开触屏」。
+- 行为：Android 上连接手柄时自动隐藏/停用屏幕触控；手柄断开后自动恢复；可关闭。
+
+== 实现 ==
+- 新设置 `[Touch] HideWithController`（`touch_hide_with_controller`；显示名 Hide with controller）：
+  * 默认：Android = On；PC / OHOS = Off（`config.c` 的 `TOUCH_HIDE_WITH_CONTROLLER_DEFAULT*`；Android 专属默认）。
+  * 语义：`启用 = [Touch] Enable && !(HideWithController && 有手柄连接)`；`[Touch] Enable` 本身不被改写，断开手柄/关闭该选项即恢复。
+  * 不新增/修改 ABI、导出（仍 59）；不改 `[Touch]` 其他键/组合键/布局文件。
+- 运行状态：
+  * `host_input.c` 维护 `pads_connected` 原子量（`pads_publish` 时按已打开手柄数 `npads` 更新；`open_pad`/`close_pad`/`pick_pad` 均经过它；任意已打开手柄即算连接，含启动时已连接、蓝牙/USB 热插拔）。
+  * `host_input_pad_connected()`、`touch_controls_active()`（`host_input.c`）与纯函数 `touch_controls_effective(enabled, hide, connected)`（`touch.c`）。
+  * `touch_controls_active()` 替换游戏侧所有 `config_live_touch_enable()`：overlay 的触控 HUD/流式输入框隐藏判断、`touch_hud_draw`、`host_input` 的触摸路由/触控输入/道具栏 HUD/锁定按钮、`host_input_last_device`。
+  * 设置菜单/Touch 页/布局编辑器仍按配置的 `[Touch] Enable` 显示与工作；手柄连接时可用手柄 Start+Back（`MenuChord`）或键盘 F1 打开设置；触控在菜单中仍可作鼠标点击（与 Touch 关闭时一致）。
+  * OHOS 原有 `core_pad_active` 部分隐藏（保留 Home）不受影响（OHOS 默认 HideWithController=Off）；若用户在 OHOS 打开该项则同样整组隐藏。
+  * 状态切换时沿用既有 `touch_active`/`touch_was_controls` 清理：手指全部松开、触摸路由复位，不会留下按住的触控按键。
+  * 日志：`[touch] on-screen controls shown` / `hidden (controller connected)` / `hidden (off)`，方便确认。
+- 测试辅助：`MHGU_CONTROL` 的 `vpad` 增加 `vpad off`：断开并关闭已附加的虚拟手柄（原有 `vpad` 附加 / `vpad <n> <btn> <0|1>` 保留）；用于在 Linux 上做热插拔验证，不改变正常路径。
+- 设置/文案：Touch 页在 Floating left stick 后新增 Hide with controller 行及说明；Touch controls 说明更新；7 语言新增 2 键 + 更新 1 键；字体/重复键检查通过。`docs/TOUCH-CONTROLS.md`、README* 同步。
+
+== 验证 ==
+- 单元测试：
+  * `make test-touch`：**7011 checks**（含新增 `touch_controls_effective` 6 组：启用+隐藏+连接=隐藏；启用+隐藏+未连=显示；隐藏关+连接=显示；禁用任意组合=隐藏）。
+  * `make test-settings`：`HideWithController` 默认 PC Off、SET_BOOL/无重启、help 含 controller/disconnects、模板 `HideWithController = Off`、保存 On 后 live 为真、重载；`test-settings-locale`（7 语言）通过。
+  * `make test-settings-panel`：真实 ImGui 流程在 Touch 页把 Hide with controller 从 Off 切到 On 并保存，`config_live_touch_hide_with_controller()` 为真；既有 Touch/设置回归通过。
+  * `make test-touch-hud` 通过（`touch_hud.cpp` 改用 `touch_controls_active`，测试桩提供该函数）。
+- 真机 Linux（town，`MHGU_CONTROL`；用 `MHGU_PAD=Virtual` 跳过实体 BEITONG 手柄，`vpad` 附加虚拟手柄模拟连接/断开；配置 `[Touch] Enable=On, HideWithController=On, [Display] StreamerMode=Keyboard`）：
+  1) 启动无手柄：`[touch] on-screen controls shown`；截图 `run217-touch-shown.png`（触控 HUD 激活；本 Linux 无头环境的图标纹理未光栅化 `[touch] icon ... not rasterized`，仅 R+A 标记与右摇杆/十字键切换斜线等矢量部分可见；同时流式输入框因触控显示而隐藏）。
+  2) `vpad` 附加虚拟手柄：日志 `gamepad in use: Virtual pad 1` → `[touch] on-screen controls hidden (controller connected)`；截图 `run217-touch-hidden.png`（触控矢量化标记全部消失；流式输入框出现，证明触控被判定关闭）。
+  3) `vpad off` 断开局：日志 `gamepad removed` → `[touch] on-screen controls shown`；截图 `run217-touch-restored.png`（触控标记恢复、流式输入框再次隐藏）。
+  4) 可选：`HideWithController=Off`、物理 BEITONG 手柄在用时日志 `[touch] on-screen controls shown`（`run217-touch-optout.png/.log.txt`），证明关闭选项后手柄与触控可共存。
+  * 对应日志：`run217-touch-hotplug.log.txt`、`run217-touch-optout.log.txt`。
+- Android 构建：交叉编译通过；Android 默认值 On 由 `#if defined(__ANDROID__)` 宏决定（本机无 Android 设备/模拟器，未在真机验证连接/断开；真机行为由 Linux 的 `pads_connected`/`touch_controls_active` 同一代码路径 + 虚拟手柄热插拔日志覆盖）。
+- 合并 PR 后的完整基线（见 `run217-pr62-pr63-merge.txt`）：`make ci` **2018 checks** 双后端、docs 93/0、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6；`test-gu-content` **460/460/472/0** hooks；`make leak-runtime-mod` 正常 **2018/0** / skip-WASM **1652/0**（valgrind 0/0）；Windows CI `23/23 COFF + 59/59 exports`。
+
+== 限制/未验证 ==
+- 未在真实 Android 手机/平板上插拔蓝牙/USB 手柄验证（无设备）；Linux 用 SDL 虚拟手柄走同一 `open_pad`/`close_pad`→`pads_connected`→`touch_controls_active` 路径验证。
+- Linux 截图里触控图标纹理未光栅化（既有环境限制），仅矢量标记/流式输入框可作可见证据；日志明确记录 shown/hidden 转换。
+- 任意已打开手柄都算「连接」（包括系统虚拟手柄/内置手柄）；若用户希望触控与手柄并用，把 Hide with controller 设为 Off。
+- Android 默认 On、PC/OHOS 默认 Off；OHOS 原有「手柄在用时只保留 Home」逻辑保留，未改为整组隐藏（除非用户开启本选项）。
+- `vpad off` 仅测试控制命令。

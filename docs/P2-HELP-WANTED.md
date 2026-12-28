@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.30.0-preview`（2026-12-28，第六版；**当前唯一保留的 release/tag**；旧 preview 0.25–0.29 已于 run209 清理，0.28 已撤回）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前 master 已合入 PR #56/#57/#58/#60/#61（run213），下一次预览版需重建；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run213 后；0.30.0-preview 已发布但早于 #56/#57/#58/#60/#61、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **1689 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **93/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **455/455/467/0** hooks；`make leak-runtime-mod` 正常 **1689/0** / skip-WASM **1410/0**（valgrind 0/0）；`make test-settings-panel` 通过；宿主导出 **58 项**（新增 #60 无导出；#61 新增 `rm_native_register_controller_v1`）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
+> 当前 master 基线（run217 后；0.30.0-preview 已发布但早于 #56/#57/#58/#60/#61/#62/#63、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **2018 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **93/0** + hit-settle-csv 7 + rmod_check **24**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **460/460/472/0** hooks；`make leak-runtime-mod` 正常 **2018/0** / skip-WASM **1652/0**（valgrind 0/0）；`make test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud` 通过；宿主导出 **59 项**（#61 `rm_native_register_controller_v1`；#62 `rm_native_monster_op_v1`）；RMS1 入口见 [API](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 内置内容 ports / 转换器清理（run205，2026-12-28）
@@ -41,6 +41,12 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## PR #62/#63 合入 + Android 手柄自动隐藏触屏（run217，2026-12-28）
+
+- **PR #63**（Akumi-xu，+17/−1，test-only）：`test-gu-content` 的解释器范围重复标记计数断言；approve + merge `5a6c2af6`。
+- **PR #62**（a3905579045-alt，40 files +2820/−262）：怪物事件 50 hooks + 32 项回调内操作（128B `RmMonsterOpV1`、DRIVE 写限制、预算 64/重入检查、Lua/WASM/Native；导出 58→**59** `rm_native_monster_op_v1`；`RmHostApi` v17/992B 不变）、按实例 AI/托管行为/编解码；审查协议/所有权/边界/校验与新增 Rust/C 代码，approve + merge `d57bad31`。合并后本地：`make ci` 2018 双后端、`rmod_check` 24、`test-gu-content` 460/460/472/0（originals 433/433/445/1）、`leak-runtime-mod` 2018/0 与 skip-WASM 1652/0（valgrind 0/0）；Windows CI run `52319664322` success（`23/23 COFF + 59/59 exports`、2004 checks）。证据 `evidence/p2/run217-pr62-pr63-merge.txt`。
+- **Android 手柄自动隐藏触屏**：`[Touch] HideWithController`（Android 默认 On，PC/OHOS 默认 Off）：有手柄打开时 `touch_controls_active()` 为假（触控 HUD/输入/道具栏/锁定按钮全部停用，触摸不操作游戏），断开即恢复且不改写 `[Touch] Enable`；`pads_connected` 原子计数、`touch_controls_active/effective`、`vpad off` 测试命令、`[touch]` 状态日志；Touch 页新增行 + 7 语言文案 + `TOUCH-CONTROLS.md`/README 更新；无新导出/ABI。验证：`test-touch` 7011 checks、`test-settings`/`test-settings-panel`（Touch 页切 On+保存+回归）/`test-touch-hud`/`test-settings-locale`；真机 Linux 用 `MHGU_PAD=Virtual` + `vpad` 热插拔：shown → hidden（controller connected）→ shown 截图+日志；`HideWithController=Off` + 实体手柄仍 shown。未验证：真实 Android 插拔（无设备）、Android 默认 On 实机、OHOS 真机；Linux 触控图标纹理未光栅化（仅矢量标记可作截图证据，日志确认状态）。证据 `evidence/p2/run217-touch-auto-hide.txt`。
 
 ## 主播模式增强三（run216，2026-12-28）
 

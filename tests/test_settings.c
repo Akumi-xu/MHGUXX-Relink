@@ -359,6 +359,12 @@ int main(int argc, char **argv) {
 #endif
     {  // [Touch] Floating stick and combos: default template, save/load, live masks, trimmed names
         assert(!config_defaults().touch_floating_left);
+        assert(config_defaults().touch_hide_with_controller == 0);  // (Android default On; PC/OHOS Off)
+        {
+            const ConfigSetting *hs = config_setting("HideWithController");
+            assert(hs && hs->section && !strcmp(hs->section, "Touch") && hs->kind == SET_BOOL && !hs->restart);
+            assert(config_help("HideWithController", help, sizeof help) && strstr(help, "controller") && strstr(help, "disconnects"));
+        }
         assert(config_defaults().touch_combo[0][0] == 0 && config_defaults().touch_combo[TOUCH_COMBOS - 1][0] == 0);
         assert(config_defaults().touch_combo_name[0][0] == 0 &&
                config_defaults().touch_combo_name[TOUCH_COMBOS - 1][0] == 0);
@@ -392,6 +398,7 @@ int main(int argc, char **argv) {
         g_config = initial; config_load();  // (missing: writes the default template)
         text = read_file(combo_path);
         assert(strstr(text, "FloatingLeftStick = Off") && !config_live_touch_floating_left());
+        assert(strstr(text, "HideWithController = Off") && !config_live_touch_hide_with_controller());
         assert(strstr(text, "Combined buttons: six extra on-screen buttons"));
         assert(strstr(text, "Combo1 =\n") || strstr(text, "Combo1 =\r\n"));
         assert(strstr(text, "Combo6 =\n") || strstr(text, "Combo6 =\r\n"));
@@ -405,6 +412,7 @@ int main(int argc, char **argv) {
         free(text);
         Config combos = config_editable();
         combos.touch_floating_left = 1;
+        combos.touch_hide_with_controller = 1;
         assert(!combos.touch_combo[0][0] && !combos.touch_combo_name[0][0]);
         snprintf(combos.touch_combo[0], sizeof combos.touch_combo[0], "A+X");
         snprintf(combos.touch_combo_name[0], sizeof combos.touch_combo_name[0], "  Heal  ");
@@ -422,6 +430,7 @@ int main(int argc, char **argv) {
         assert(config_save(&combos, error, sizeof error));
         text = read_file(combo_path);
         assert(strstr(text, "FloatingLeftStick = On") && config_live_touch_floating_left());
+        assert(strstr(text, "HideWithController = On") && config_live_touch_hide_with_controller());
         assert(strstr(text, "Combo1 = A+X") && strstr(text, "Combo2 = zl + r") && strstr(text, "Combo3 = L+Up"));
         assert(strstr(text, "Combo1Name =   Heal  ") && strstr(text, "Combo3Name = Jump"));
         assert(strstr(text, "Combo1Pad =   pad:lpaddle1  ") && strstr(text, "Combo1Key = key:c"));
