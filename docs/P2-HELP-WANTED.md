@@ -42,6 +42,11 @@
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
 
+## 主播模式增强二（run215，2026-12-28）
+
+- 追加 5 项：鼠标移动方向指示（鼠标掌托内方向盘，原始计数/60ms 平滑/1800 counts/s 满偏）；直播隐私遮罩 `StreamerPrivacy`（默认 On，仅 StreamerMode 开启时：好友码/会话码按位→`*`、好友 help 码、存档/备份/文件/游戏目录实际路径→`****`；设置菜单即时生效；游戏本体/云面板/通知不遮）；`StreamerTheme`（Dark/Blue/Gold/Hunter/Bright）+ `StreamerOpacity`（30–100，整体顶点 alpha）；`KEYS` 总数 + `COMBO` 最佳连击（≤1.5s 间隔）显示于标题行 `APM KEYS COMBO`；每设备独立位置/大小（替代 run214 全局 `StreamerPosition/Size`，仅 master 存在、无 release）。
+- 验证：`make ci` 1689 双后端、docs 93/0；`test-settings`（含打码纯函数）、`test-settings-panel`（per-device/theme/opacity/privacy 逐项保存+live+回归）、`test-settings-locale`；真机 town：Dark `APM 60 KEYS 5 COMBO 5`+鼠标盘；TopRight+Large+Compact+Gold+70% 半透明+鼠标盘；Controller BottomRight+Small+Blue；Bright 浅色；F1→Friends Privacy On `****-****-****-****` vs Off 真实码。未验证：Hunter 截图、存档路径/会话码真机菜单（单测覆盖打码规则）、摇杆点真机、Auto 实机切换、Label 真机、Android/Windows 实机、译文母语审校。证据 `evidence/p2/run215-streamer-extras.txt`。
+
 ## 主播模式增强（run214，2026-12-28）
 
 - 在 run213 输入框基础上新增 `[Display] StreamerPosition`（四角，默认 BottomLeft）、`StreamerSize`（Small/Medium/Large）、`StreamerCompactKeyboard`（紧凑键盘：无导航/小键盘，Esc/F1–F12+主键区+鼠标）、`StreamerHistory`（默认开：最近 8 次按下历史条 + `APM`=最近 5 秒按下次数×12；关时隐藏并清空）；手柄图新增模拟摇杆位置绿点（L3/R3 圆帽内按原始轴偏移），面键标签/额外按键列名/隐藏时机沿用 run213；隐藏/关闭时清空历史与边沿状态；`binding_view` 新增 `compact_keyboard`/`stick_l`/`stick_r`；7 语言 15 条新文案；无新导出/ABI（仍 58）。

@@ -35,6 +35,7 @@ void settings_panel_controller(const char *value); // That controller's value (h
 int host_input_last_device(void); // (runtime/host_input.c) 0 the controller, 1 keyboard and mouse: the last one a button was pressed on.
 void host_input_pad_axes(int axes[4]); // (runtime/host_input.c) the physical controller's sticks (L x,y R x,y; y up)
 void host_input_pad_face_labels(char out[4][8]); // (runtime/host_input.c) the physical face-button labels (N, W, E, S)
+void host_input_mouse_motion(float *dx, float *dy); // (runtime/host_input.c) physical mouse movement since the last call (counts; x right, y down)
 int host_input_sw_sources(int btn, int dev, int *out, int max); // What Tier 0 reads for a Switch button (dev 0 controller, 1 keyboard).
 int host_input_held(int *out, int max); // (runtime/host_input.c) The inputs down now (scancodes, KEY_MOUSE + button, ACT_PAD + button): the drawing lights them.
 bool input_view_dash_zr(void); // (runtime/hle/input_view.c) The Control Type makes ZR the dash role.

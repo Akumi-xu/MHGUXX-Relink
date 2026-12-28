@@ -95,10 +95,15 @@ typedef struct {
     float fov;                // 3D camera field of view factor (1: the game's)
     int ui_anchor;            // where the HUD goes on a picture wider than 16:9: UI_*
     int streamer_mode;        // [Display] StreamerMode: STREAMER_*: the input display, if any
-    int streamer_position;    // [Display] StreamerPosition: STREAMER_POS_*: which corner the input box sits in
-    int streamer_size;        // [Display] StreamerSize: STREAMER_SIZE_*: small, medium or large
+    int streamer_pad_position;  // [Display] StreamerControllerPosition: the controller box's corner (STREAMER_POS_*)
+    int streamer_pad_size;    // [Display] StreamerControllerSize: the controller box's size (STREAMER_SIZE_*)
+    int streamer_key_position;  // [Display] StreamerKeyboardPosition: the keyboard box's corner (STREAMER_POS_*)
+    int streamer_key_size;    // [Display] StreamerKeyboardSize: the keyboard box's size (STREAMER_SIZE_*)
     int streamer_compact_keyboard;  // [Display] StreamerCompactKeyboard: leave the navigation keys and numpad out
-    int streamer_history;     // [Display] StreamerHistory: recent inputs strip + APM counter under the drawing
+    int streamer_history;     // [Display] StreamerHistory: recent inputs strip + APM/stats under the drawing
+    int streamer_theme;       // [Display] StreamerTheme: STREAMER_THEME_*: the box's colours
+    int streamer_opacity;     // [Display] StreamerOpacity: 30..100 percent, the whole box's opacity
+    int streamer_privacy;     // [Display] StreamerPrivacy: mask friend/session codes and save paths in the menu
     int background_input;     // the controller keeps working while the window is in the background (runtime/ui.c)
     int lock_on;              // [Controls] LockOn: the target icon/R3 keep the camera on a large monster (runtime/lock_on.c)
     int persistent_lock_on;   // [Controls] PersistentLockOn: keep the lock until cancelled, track while aiming too
@@ -247,8 +252,10 @@ enum { POWER_OFF, POWER_WITH_FPS, POWER_ALONE };  // [Performance] ShowPower (An
 enum { TEMP_OFF, TEMP_CELSIUS, TEMP_FAHRENHEIT };  // [Performance] ShowTemperature
 enum { THEME_GOLD, THEME_BLUE, THEME_HUNTER };  // [Application] Theme
 enum { STREAMER_OFF, STREAMER_AUTO, STREAMER_CONTROLLER, STREAMER_KEYBOARD };  // [Display] StreamerMode
-enum { STREAMER_POS_BL, STREAMER_POS_BR, STREAMER_POS_TL, STREAMER_POS_TR };  // [Display] StreamerPosition
-enum { STREAMER_SIZE_SMALL, STREAMER_SIZE_MEDIUM, STREAMER_SIZE_LARGE };      // [Display] StreamerSize
+enum { STREAMER_POS_BL, STREAMER_POS_BR, STREAMER_POS_TL, STREAMER_POS_TR };  // Streamer*Position
+enum { STREAMER_SIZE_SMALL, STREAMER_SIZE_MEDIUM, STREAMER_SIZE_LARGE };      // Streamer*Size
+enum { STREAMER_THEME_DARK, STREAMER_THEME_BLUE, STREAMER_THEME_GOLD, STREAMER_THEME_HUNTER,
+       STREAMER_THEME_LIGHT };                                               // [Display] StreamerTheme
 enum { UI_CENTER = 1, UI_21_9, UI_32_9, UI_EDGES };  // the middle 16:9, 21:9, 32:9, the picture's sides
 enum { FSR_NATIVE, FSR_QUALITY, FSR_BALANCED, FSR_PERFORMANCE, FSR_ULTRA_PERFORMANCE };  // output / render: 1, 1.5, 1.7, 2, 3
 enum { FG_OFF, FG_LIGHT, FG_FSR };
@@ -433,10 +440,19 @@ int config_show_battery(void);  // [Performance] ShowBattery as saved, atomic
 int config_show_power(void);    // [Performance] ShowPower as saved (POWER_*), atomic
 int config_show_temperature(void);  // [Performance] ShowTemperature as saved (TEMP_*), atomic
 int config_live_streamer_mode(void);  // [Display] StreamerMode as saved/live (STREAMER_*), atomic
-int config_live_streamer_position(void);  // [Display] StreamerPosition as saved/live (STREAMER_POS_*), atomic
-int config_live_streamer_size(void);      // [Display] StreamerSize as saved/live (STREAMER_SIZE_*), atomic
+int config_live_streamer_pad_position(void);  // [Display] StreamerControllerPosition (STREAMER_POS_*), atomic
+int config_live_streamer_pad_size(void);      // [Display] StreamerControllerSize (STREAMER_SIZE_*), atomic
+int config_live_streamer_key_position(void);  // [Display] StreamerKeyboardPosition (STREAMER_POS_*), atomic
+int config_live_streamer_key_size(void);      // [Display] StreamerKeyboardSize (STREAMER_SIZE_*), atomic
 int config_live_streamer_compact_keyboard(void);  // [Display] StreamerCompactKeyboard as saved/live, atomic
 int config_live_streamer_history(void);   // [Display] StreamerHistory as saved/live, atomic
+int config_live_streamer_theme(void);     // [Display] StreamerTheme as saved/live (STREAMER_THEME_*), atomic
+int config_live_streamer_opacity(void);   // [Display] StreamerOpacity as saved/live (30..100), atomic
+int config_live_streamer_privacy(void);   // [Display] StreamerPrivacy as saved/live, atomic
+// Privacy masking for the streamer mode: a friend/session code with every letter or digit as '*', keeping dashes and
+// spaces (ABCD-EFGH-JKMN-PQRS -> ****-****-****-****), and a folder path as "****" ("" for empty).
+void config_privacy_mask_code(const char *code, char *out, size_t size);
+void config_privacy_mask_path(const char *path, char *out, size_t size);
 bool config_show_fps(void);     // [Performance] ShowFPS as saved, atomic (the game's thread draws it)
 
 #ifdef __cplusplus

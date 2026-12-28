@@ -649,27 +649,47 @@ int main() {
         press(ImGuiKey_GamepadFaceUp);
         assert(!settings_panel_dirty());
         assert(config_editable().streamer_mode == STREAMER_KEYBOARD && config_live_streamer_mode() == STREAMER_KEYBOARD);
-        // Position, size, compact keyboard and input history
+        // Per-device position and size, compact keyboard, history/stats, theme, opacity, privacy mask
         press(ImGuiKey_Home);
-        down_to("streamer.position");
+        down_to("streamer.pad.position");
         confirm();  // (current: Bottom left, choice 0; move to Top right: choice 3)
         selected("choice.0");
         down(3);
         selected("choice.3");
         confirm();
-        selected("streamer.position");
+        selected("streamer.pad.position");
         press(ImGuiKey_GamepadFaceUp);
-        assert(config_editable().streamer_position == STREAMER_POS_TR && config_live_streamer_position() == STREAMER_POS_TR);
+        assert(config_editable().streamer_pad_position == STREAMER_POS_TR && config_live_streamer_pad_position() == STREAMER_POS_TR);
         press(ImGuiKey_Home);
-        down_to("streamer.size");
-        confirm();  // (current: Medium, choice 1; move to Large: choice 2)
+        down_to("streamer.pad.size");
+        confirm();  // (current: Medium, choice 1; Large: choice 2)
         selected("choice.1");
         down();
         selected("choice.2");
         confirm();
-        selected("streamer.size");
+        selected("streamer.pad.size");
         press(ImGuiKey_GamepadFaceUp);
-        assert(config_editable().streamer_size == STREAMER_SIZE_LARGE && config_live_streamer_size() == STREAMER_SIZE_LARGE);
+        assert(config_editable().streamer_pad_size == STREAMER_SIZE_LARGE && config_live_streamer_pad_size() == STREAMER_SIZE_LARGE);
+        press(ImGuiKey_Home);
+        down_to("streamer.key.position");
+        confirm();  // (current: Bottom left, choice 0; Top left: choice 2)
+        selected("choice.0");
+        down(2);
+        selected("choice.2");
+        confirm();
+        selected("streamer.key.position");
+        press(ImGuiKey_GamepadFaceUp);
+        assert(config_editable().streamer_key_position == STREAMER_POS_TL && config_live_streamer_key_position() == STREAMER_POS_TL);
+        press(ImGuiKey_Home);
+        down_to("streamer.key.size");
+        confirm();  // (current: Medium, choice 1; Small: choice 0, up)
+        selected("choice.1");
+        press(ImGuiKey_GamepadDpadUp);
+        selected("choice.0");
+        confirm();
+        selected("streamer.key.size");
+        press(ImGuiKey_GamepadFaceUp);
+        assert(config_editable().streamer_key_size == STREAMER_SIZE_SMALL && config_live_streamer_key_size() == STREAMER_SIZE_SMALL);
         press(ImGuiKey_Home);
         down_to("streamer.compact");
         confirm();  // On (it is off by default)
@@ -680,6 +700,28 @@ int main() {
         confirm();  // Off (it is on by default)
         press(ImGuiKey_GamepadFaceUp);
         assert(!config_editable().streamer_history && !config_live_streamer_history());
+        press(ImGuiKey_Home);
+        down_to("streamer.theme");
+        confirm();  // (current: Dark, choice 0; Bright: choice 4)
+        selected("choice.0");
+        down(4);
+        selected("choice.4");
+        confirm();
+        selected("streamer.theme");
+        press(ImGuiKey_GamepadFaceUp);
+        assert(config_editable().streamer_theme == STREAMER_THEME_LIGHT && config_live_streamer_theme() == STREAMER_THEME_LIGHT);
+        press(ImGuiKey_Home);
+        down_to("streamer.opacity");
+        press(ImGuiKey_GamepadDpadLeft);  // 100 -> 95
+        press(ImGuiKey_GamepadDpadLeft);  // 90
+        press(ImGuiKey_GamepadDpadLeft);  // 85
+        press(ImGuiKey_GamepadFaceUp);
+        assert(config_editable().streamer_opacity == 85 && config_live_streamer_opacity() == 85);
+        press(ImGuiKey_Home);
+        down_to("streamer.privacy");
+        confirm();  // Off (it is on by default)
+        press(ImGuiKey_GamepadFaceUp);
+        assert(!config_editable().streamer_privacy && !config_live_streamer_privacy());
         opened = false;
         frame();
         config_store_loaded(&baseline);

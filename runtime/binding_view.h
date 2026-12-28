@@ -119,6 +119,7 @@ struct BVParams {
     bool passive = false;
     bool compact_keyboard = false;  // leave the navigation keys and numpad out of the keyboard drawing
     float stick_l[2] = {0, 0}, stick_r[2] = {0, 0};  // controller stick positions (-1..1, x right, y up) shown as dots
+    float mouse_dx = 0, mouse_dy = 0;  // mouse movement (-1..1; x right, y down) shown as a gauge in the mouse's palm
 };
 struct BVResult {
     int clicked = 0;   // the input the player clicked (0 none)
