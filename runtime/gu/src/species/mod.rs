@@ -54,7 +54,7 @@ pub(crate) fn common_large(id: MonsterKind) -> bool {
     })
 }
 
-// A named manifest species always consumes a private resource row. Check the
+// A species with a private name, points or resources consumes a dense row. Check the
 // whole batch before publishing the first definition to the append-only table.
 pub(crate) fn has_room(additional: usize) -> bool {
     additional == 0

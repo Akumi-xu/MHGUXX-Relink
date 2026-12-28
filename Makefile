@@ -460,13 +460,15 @@ test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_hit_mod.c -o $(O)/runtime-mod-test/mods/native-hit/native-hit-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
-	@mkdir -p $(O)/runtime-mod-test/mods/forge-content-c
+	@mkdir -p $(O)/runtime-mod-test/mods/forge-content-c $(O)/runtime-mod-test/mods/rm-native $(O)/runtime-mod-test/mods/rm-wasm
 	$(CC) -O2 -fPIC -shared -Iruntime sdk/runtime-mod/examples/forge-content-c/main.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/forge-content-c/bridge.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -fPIC -shared -Iruntime tests/style_module_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/forge-content-c/style.$(if $(filter windows,$(PLATFORM)),dll,so)
+	$(CC) -O2 -fPIC -shared -Iruntime tests/controller_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/rm-native/controller.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_content_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-content/native-content-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init sdk/runtime-mod/examples/forge-content-c/main.c -o $(O)/runtime-mod-test/mods/forge-content-c/bridge.wasm
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/style_module_mod.c -o $(O)/runtime-mod-test/mods/forge-content-c/style.wasm
+	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/controller_mod.c -o $(O)/runtime-mod-test/mods/rm-wasm/controller.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-monster
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_monster_mod.c -o $(O)/runtime-mod-test/mods/wasm-monster/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test

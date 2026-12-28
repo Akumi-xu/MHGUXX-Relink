@@ -507,7 +507,7 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
 ```
 
 - `kind`：`weapon_piece`/`weapon`（0x100..0xffff）、`icon_slot`/`icon`（128..255）、`style_id`/`style`（10..65535）、
-  `model_id`/`model`（0..65535）；P2.3 内容目录：`item`、`equipment`、`trait`/`effect`、`monster`、`quest`、`map`、`recipe`
+  `model_id`/`model`（0..65535）、`weapon_type`（16..65535）、`custom`（1..65535）；P2.3 内容目录：`item`、`equipment`、`trait`/`effect`、`monster`、`quest`、`map`、`recipe`
   （各自 0x100..0xffff，按 kind 独立命名空间；`mhgu` 自动段 0x7000..0x7fff）。
 - 占号表由宿主 `RmHost` 维护（`runtime_mod.c`：`RmClaim`），同一 ID 对任何模组（包括同一模组）只允许一次；模组
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
@@ -664,6 +664,7 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
 
 | 功能 | Lua | WASM（`rm` 导入） | Native（独立导出） |
 | --- | --- | --- | --- |
+| [通用控制器 V1](#rm-通用控制器-v1) | `rm.register_controller_v1(update,hud,monster_hook)` | `rm_register_controller_v1(flags,exchange)` | `rm_native_register_controller_v1(api,&spec)` |
 | 怪物 V2 | `rm.register_monsters_v2(json, think)` 或 `mhgu.native_rows(rows, think)` 后 `mhgu.finalize()` | `rm_register_monsters_v2(ptr,len,exchange)`，导出 `rmod_monster_think_v2` | `rm_native_register_monsters_v2`，保留只读 V1 |
 | 时间轴、额外关节与听者 | `rm.monster_observation_v1()`、`rm.monster_cue_v1`、`rm.monster_spatial_v1` | `rm_monster_observation_v1(out)`、`rm_monster_cue_v1`、`rm_monster_spatial_v1` | `rm_native_monster_observation_v1` 和 `mod_native_monster.h` 内联函数 |
 | 独立弹体、动态攻击、骨骼与材质 | `rm.monster_action_v1`、`rm.monster_action_state_v1` | `rm_monster_action_v1`、`rm_monster_action_state_v1` | `rm_native_monster_action_v1`、`rm_native_monster_action_state_v1` |
@@ -681,9 +682,10 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
 设置本地化可用 Lua `rm.setting_locale(id,label_key,help_key)`、WASM `rm_setting_locale`、Native `api->setting_locale`。WASM `rm_config_get_choice(key,len,out,cap)` 读当前选项，`rm_api_version()` 返回 RM 脚本 API 版本，不是 Native ABI 号。
 
 Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_content_v1`、`rm_forge_content` 是同一队列的兼容别名，不会调用 Forge。
-每模组只收一批 UTF-8 JSON（1..65536 字节，不含 NUL），宿主复制数据。**入队不等于注册**：仅将初始化成功且未回滚的模组交给 `sApp::run`，在 GU 游戏线程上按加载顺序处理一次；无批次不启动适配器。
+每模组默认一批，注册通用控制器 V1 后最多 8 批，所有批次的 UTF-8 JSON **合计最多 1 MiB（1,048,576 字节）**，每批非空且不含 NUL，宿主复制数据。**入队不等于注册**：仅将初始化成功且未回滚的模组交给 `sApp::run`，在 GU 游戏线程上按加载顺序处理一次；无批次不启动适配器。
 
 - 成功看 `[rm] register_content <id>: registered (rc=0)`。`rejected` 时查 `[gu]`：`rc=1` 为参数、线程或钩子安装错误，`2` 为解析或登记失败，`4294967295` 为未交付。
+- 每个模组最多一个 V1 或 V2 怪物决策批次、一个 RMS1 批次，其余为普通批次。引用要求同批的记录不能拆开。按提交顺序处理，失败后跳过本模组剩余批次，不影响下一模组。先前已登记的 GU 行、V2 或 RMS1 不回滚；该模组的通用控制器不激活。`mhgu.finalize()` 仍只调用一次，不会自动拆批。
 - 先预检再追加；跨表提交中途出错不保证全批撤销。遇错不要保存，修正后重启，不支持热卸载。
 - 角色扩展档为 `save_0/relink-content-<slot>.json`（槽 0..2，最大 2 MiB；迁移备份 `.v1.bak` / `.v2.bak`）。**仅混用且此槽的新版文件不存在时**，尝试只读加载 `save_0/mhgu-sdk-<slot>.json`。已有、损坏、空、过大或不可读的新版文件都不会触发旧档回退。两个文件不合并，后续保存只写新版扩展档；改回仅旧 SDK 不会看到这些更新。游戏自身仍会保存装备等变化，回退前请还原配套的整套备份。
 
@@ -696,6 +698,7 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 
 **RM 目录与实例**：WASM `rm_catalog_v1(&row)`、Native `rm_native_catalog_v1(api,&row)` 和 Lua §5.3.1/§5.3.3 共用目录。用 [RmCatalogV1](../runtime/mod_native_content.h) 清零后设 `size=sizeof row`、`op`、`kind`，字符串须以 NUL 结束。成功返回 0，失败或未找到返回 -1。
 
+- `kind="custom"`（1..65535）供模组定义自己的数据，三端共享占号规则，跨模组重号会拒绝。Lua 示例：`assert(rm.content_claim("custom", 23)); assert(rm.content_meta("custom", 23, '{}'))`。它不是新的 GU 表或 `register_content` 顶层字段。
 - `RM_CONTENT_CLAIM` 占指定 `id`，`RM_CONTENT_ALLOC` 取闭区间 `first..last` 最低空号，结果写回 `id`。`RM_CONTENT_META` 只允许占号方写 `json`（≤8192 字节）。`GET` 按 ID 读取，`COUNT/AT` 仅枚举带元数据的项。
 - `RM_INSTANCE_CREATE` 对已占号的 `content_id` 新建实例，返回实例 `id`。`UPDATE/DELETE` 只允许实例所有者调用；`level` 为 0..32，`json` ≤4096 字节。`GET/COUNT/AT` 可跨模组读取，实例 `COUNT/AT` 的 `kind` 留空表示全部种类。
 - `COUNT` 写回 `count`；`AT` 按从 0 开始的 `index` 读，返回的 `kind` 可能改变。目录和实例是运行时数据，不等同于游戏装备箱或扩展存档。
@@ -716,12 +719,14 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 - `items`：`id=2991..65534`；`armor`：`id=1287..65535, part=0..4`；`quests`：`quest_id>=10000000`，含分类、分组和解锁信息。Lua 可用 `mhgu.item/equipment/quest/map/monster` 的 `native={...}`。
 - `amulets`：`tiers`（`id,name,details,price,rarity` 等）、`skill_pools`（`pool,skill_type,min_value,max_value`）、`slot_pools`（`pool,probs`，四个概率合计不超过 100）。`effect_presets`、`trait_presets` 用名字映射到 `{template,params?}`。预设不是模板实现；效果/特性仍需匹配的模板提供者，不能在 JSON 中传函数指针。完整示例见 [forge_rows.lua](../tests/forge_rows.lua)。
 - `maps`：`{id:28..99, areas:1..13, name, names?}`。`names` 按日、英、法、西、德、意、韩、繁中、简中给出 9 项，JSON 的 `null` 项回落到 `name`。
-- `monsters` 的 `id,name` 必填。`template` 指原版大型怪物模板，省略则为独立物种。独立物种通常提供 `resources:[{slot:0,path:...}]` 主模型和图标，可选 `no_terrain`。每种[资源槽](../runtime/gu/bindings/src/monster/species/resources.rs)最多一条。图标二选一：`atlas=0..195` 或 `texture={code,path}`（唯一编号 ≥197）。可设 `hunter_rank_points`、`alerts_hunters`、`bgm={path,track}`。`behavior=true` 允许按游戏类名读取 `nativeNX/enemy/<stem>/main.em` 或 `main.emc`；混用时沿用旧运行时的资源查找规则。
+- `quests[].intro` 可为自定义任务登记开场。必填 `map`（0..99，与 `required_map` 一致）、`area`（0..12）、`player_slot`（0..15）、`archive`、`scheduler`、`player_motions`（4 个路径）、`stream` 和 `cue`（0..996）。可选 `player_sounds`（4 个路径，仅槽 15）、`player_effects`、`voices`（最多 64 组 `[原声库,场景声库]`，原声库不重复）、`multiplayer`（默认 false）。路径与 `resources` 同规则。登记不提供演出资产。
+- `monsters` 的 `id` 必填；默认需要 `name`，只有[继承原生行](RUNTIME-MODS-MONSTERS.md#最小动作图)时省略。`template` 指原版大型怪物模板，省略则为独立物种。独立物种通常提供 `resources:[{slot:0,path:...}]` 主模型和图标，可选 `no_terrain`。每种[资源槽](../runtime/gu/bindings/src/monster/species/resources.rs)最多一条。图标二选一：`atlas=0..195` 或 `texture={code,path}`（唯一编号 ≥197）。可设 `hunter_rank_points`、`alerts_hunters`、`bgm={path,track}`。`behavior=true` 允许按游戏类名读取 `nativeNX/enemy/<stem>/main.em` 或 `main.emc`；混用时沿用旧运行时的资源查找规则。
 - 独立物种还可通过 [`controller` 动作图](RUNTIME-MODS-MONSTERS.md)驱动通用大型怪物，设置 `resource_template` 继承资源。动作图和 `behavior: true` 互斥。三端都能用 `monsters[].ailments` 设置异常规则；`controller.callback=true` 选择本批 V2 回调，可按帧控制 `gather`、`platform` 和本地单人 `carry`。这里的 `controller` 与顶层风格表 `controllers` 无关。
 - `monsters[].note` 定义图鉴。`controller.moves[].flight`、`air_reaction`、`air_slain` 和 `moves[].camera` 可直接写入动作图。`actions:true` 需配合 `callback:true`，可逐帧调整目标、仇恨、肉质、部位、异常、攻防和关节判定。离线单人任务可请求[预留行增援、召唤物撤退及原生换区](RUNTIME-MODS-MONSTERS.md#单人增援撤退与换区)。`sync` 和 `sync_effects` 是可选的动作与表现同步，不同步完整战斗状态。
-- [`monster_overrides`](RUNTIME-MODS-MONSTERS.md#接管已有物种与图鉴)：用 V2 回调批次提交 `[{id,slots,takeover?,watch_joints?,zones?,attack_rows?}]`，只接管指定物种的原生动作，不另注册物种或替换资源。它和 `monsters[].controller` 均可单独启用。
+- `monsters[].hooks` 和 `monster_overrides[].hooks` 可向本模组的通用控制器订阅[生命周期、AI、战斗和同步事件](RUNTIME-MODS-MONSTERS.md#rm-事件与决策)。`monsters[].ai` 接受行为规则、受校验的决策程序和受限 EMC 片段，不能同时声明动作图。
+- [`monster_overrides`](RUNTIME-MODS-MONSTERS.md#接管已有物种与图鉴)：仅订阅事件可用普通批次提交 `[{id,slots,hooks}]`；V2 回调批次可提交 `[{id,slots,hooks?,takeover?,watch_joints?,zones?,attack_rows?}]`，只接管指定物种的原生动作，不另注册物种或替换资源。它和 `monsters[].controller` 均可单独启用。
 - `rewards`：`{species,rank,groups:[{condition,entries:[{item,quantity,weight}]}]}`。物种和自定义道具必须已注册或在同批定义。`rank=0..4`，同一物种/等级不能重复。条件可用 `capture`、`part_break_1` 至 `part_break_5`。每项数量 1..99，权重 1..100，每组合计 100，整行须能装入 GU 的 468 字节奖励表。
-- `icons`：`{slot:128..255,path}` 私有图标。顶层 `resources`：每批至多 128 个不重复的 `{kind,path}`，`kind` 限 `arc/mod/tex/lmt`，任务初始化时异步请求。这里的 `path` 是无扩展名的游戏资源名，1..63 字节，反斜杠分段，只用字母、数字、下划线和连字符。**成功注册不代表资源存在**，模型、场景、任务文件、动画、音频与贴图等由作者提供。
+- `icons`：`{slot:128..255,path}` 私有图标。顶层 `resources`：每批至多 512 个不重复的 `{kind,path}`，`kind` 限 `arc/mod/tex/lmt`，任务初始化时异步请求。这里的 `path` 是无扩展名的游戏资源名，1..63 字节，反斜杠分段，只用字母、数字、下划线和连字符。**成功注册不代表资源存在**，模型、场景、任务文件、动画、音频与贴图等由作者提供。
 
 **工房质变和战灰（`weapons[].equipments[].smithy`）**
 
@@ -797,6 +802,27 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 
 验证：`make test-gu-content` 使用实际内嵌镜像和 Relink 解释器/JIT，不需要游戏或插件；旧 `test-gu-replay` 与 port 回放夹具已随内置 port 一并移除。
 
+##### RM 通用控制器 V1
+
+`update`、`hud`、`monster_hook` 可任选一项或组合，每个模组只能在初始化期间登记一次。无内容批次时，初始化成功即激活；有批次时，全部通过才激活。它不替代 `styles[].controller`、RMS1 的武器输入路由或怪物 V2 的控制输出。普通 JSON 不能指定函数地址或别的模组作为接收方。
+
+```lua
+local elapsed = 0
+assert(rm.register_controller_v1(
+  function(dt) elapsed = elapsed + dt end,
+  function(w, h, menu_open)
+    if not menu_open then
+      rm.hud_text(16, h - 36, 18, 0xffffffff, string.format("%.1f s", elapsed))
+    end
+  end, nil))
+```
+
+- `update(dt)` 在宿主每帧的 `host.frame` 之前运行，`dt` 单位为秒，不依赖 HUD 是否显示。`hud(width,height,menu_open)` 在无输入的前景绘制期运行，不是 GU 的动作帧。回调不得阻塞或重入。Lua/WASM 出错计入现有模组错误预算，Native 仍是受信任的本机代码。
+- Lua HUD 仅在此绘制回调内可用：`rm.hud_rect(x,y,x2,y2,color,rounding?)`、`hud_circle(x,y,r,color)`、`hud_triangle(x,y,x2,y2,x3,y3,color)`、`hud_image(tex,x,y,x2,y2,u,v,u2,v2,color)`、`hud_text(x,y,px,color,text)` 和 `hud_measure(px,text)`（返回宽、高），均以 `rm.` 为前缀。使用像素坐标、0..1 UV、`0xRRGGBBAA` 颜色，文本 1..400 字节。与 RMS1 的颜色顺序不同。
+- Native 用 `rm_native_lookup` 查找独立导出，按 [`RmControllerV1`](../runtime/mod_native_content.h) 填 `size=sizeof spec, version=1, user, update, hud, monster`，未用函数填 `NULL`。回调前两个参数为自己的 `api,user`；绘制使用借用的 [`RmHudFrame`](../runtime/mod_native.h)。`RmHostApi` v13/v17 表布局不变。
+- WASM 通过 [`rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h) 注册，按位或选择导出：`1` → `void rmod_update_v1(float)`，`2` → `void rmod_hud_v1(float,float,int)`，`4` → `int rmod_monster_hook_v1(RmMonsterHookV1 *)`。仅开位 4 时需要一个常驻、4 字节对齐的 64 字节交换区，否则传 0。使用 `rm_hud_*` 绘制。Native/WASM 登记成功返回 0，失败 -1；Lua 成功返回 `true`，失败 `nil, err`。旧宿主请探测 Lua/Native 入口；导入新函数的 WASM 需要新宿主。
+- [三端事件字段及返回值](RUNTIME-MODS-MONSTERS.md#rm-事件与决策)；[Native/WASM 同源示例](../tests/controller_mod.c)。
+
 ##### 外部武器风格模块 RMS1
 
 | 在模组初始化时调用一次 | 入口 | 入队成功 / 失败 |
@@ -805,8 +831,8 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 | Native | 按 [`RmNativeRegisterStyleModuleV1`](../runtime/mod_native_content.h) 解析 `rm_native_register_style_module_v1(api, json, len, image, bytes)` | `0` / `-1` |
 | WASM | `rm` 导入 [`rm_register_style_module_v1(ptr, len, addr, bytes)`](../sdk/runtime-mod/wasm/rmod_wasm.h)，地址和长度均为 i32 | `0` / `-1` |
 
-- 与普通内容和怪物回调共用每模组一次的启动队列，宿主复制两段字节。普通 `register_content` 不加载代码。失败的初始化不交付；最终注册结果仍查 `[rm] register_content <id>`。不支持热卸载。
-- UTF-8 清单不含 NUL，最多 65536 字节。五个必填字段：`id`（全局唯一 10..65535）、`weapon`（GU 类别 0..14，排除 5）、`name`（1..128 字节）、`details`（最多 4096 字节）、`art_slots`（0..3）。ID 和类别必须与模块一致。可同类别多风格，不得复用已有风格 ID。
+- 与普通内容和怪物回调共用每模组启动队列，RMS1 限一批，宿主复制两段字节。普通 `register_content` 不加载代码。失败的初始化不交付；最终注册结果仍查 `[rm] register_content <id>`。不支持热卸载。
+- UTF-8 清单不含 NUL，计入 1 MiB 的 JSON 总额。五个必填字段：`id`（全局唯一 10..65535）、`weapon`（GU 类别 0..14，排除 5）、`name`（1..128 字节）、`details`（最多 4096 字节）、`art_slots`（0..3）。ID 和类别必须与模块一致。可同类别多风格，不得复用已有风格 ID。
 - [模块 ABI 和构建示例](../sdk/runtime-mod/README.md#外部武器风格模块-rms1)：可信 ARMv7-A 小端 softfp 代码，不是宿主 DLL 或 WASM。每个镜像连同 BSS 最大 1 MiB，最多 64 个已注册模块，已映射镜像合计最多 8 MiB（含映射后被拒的模块）。启动时检查内部重定位、ARM 函数范围、清单和重复，再调用 `init(api, game_base)`。`attach` 只允许在 init 中申请，失败时不发布该模块的通道；`init` 应先核对游戏版本，不要自行修改游戏状态。
 - `update(actor,input)` 是装备生效后的猎人输入，`RM_STYLE_PASS` 放行，0 消费；`request` 返回私有动作号（`slots` 掩码的位 0..31，对应组 16 的 0x8000..0x801f）、`RM_STYLE_NATIVE` 接受原生槽或 `RM_STYLE_PASS` 不接管。`exit` 清理状态；`RM_STYLE_RETIRED` 时禁止解引用角色。`guard`、`remote` 可选，后者是远端动作表现，不同步完整战斗状态。
 - 每个模块还可独立设置 `frame(dt)` 和 `draw(width,height)`，按注册顺序执行。前者每次游戏更新执行，单位秒，不依赖 HUD 开关；后者在前景绘制时执行。两者不按装备过滤，由模组使用 `selected` 或自己的状态控制。`rect` 和 `label` 仅绘制期有效，像素坐标，颜色为 `0xAABBGGRR`，文本为 1..120 字节 UTF-8。所有回调在游戏线程同步执行，不能阻塞；模块错误可能导致客户端崩溃。
@@ -1645,7 +1671,7 @@ On glibc define `_GNU_SOURCE` before system headers for the same owner check. Th
 your mod and works with existing v17 hosts. Rebuild old mods that relied on process-wide lookup.
 Store any needed pointers for this mod's lifetime. Skip an unavailable optional capability. When a capability
 is required, return a specific `rmod_last_error()` string and declare the native ABI range to avoid a v13 retry.
-Nothing in `RmHostApi` v13/v17 changes. For `rm_native_register_content_v1` see §5.3.8 (one startup batch, not `rm_native_forge_v1`).
+Nothing in `RmHostApi` v13/v17 changes. For `rm_native_register_content_v1` see §5.3.8 (one startup batch by default, up to eight with `rm_native_register_controller_v1`; not `rm_native_forge_v1`).
 
 The Runtime Mods management page keeps each load failure with its own mod. Focus the mod's toggle for details,
 including the selected native filename. A successful content submission queues a batch. Its separate

@@ -81,7 +81,12 @@ impl Controller {
         {
             return Err("missing common actor resource".into());
         }
-        let limit = if self.wide_moves { 1024 } else { 255 };
+        let limit = if self.extended_moves {
+            if !self.wide_moves || self.sync != 0 {
+                return Err("extended_moves requires wide_moves and no sync".into());
+            }
+            4096
+        } else if self.wide_moves { 1024 } else { 255 };
         if !(2..=limit).contains(&self.moves.len()) || self.initial > 126 {
             return Err("invalid controller size or initial move".into());
         }
@@ -112,7 +117,7 @@ impl Controller {
             }
             self.indices[key] = i as u16;
             let windows = m.slain_windows();
-            if m.on_slain.is_some() && !(1..=16).contains(&windows.len())
+            if m.on_slain.is_some() && !(1..=64).contains(&windows.len())
                 || windows.windows(2).any(|w| w[1][0] < w[0][1])
             {
                 return Err("empty, excessive or overlapping terminal windows".into());
@@ -170,8 +175,8 @@ impl Controller {
         if self.directions.len() > usize::from(self.attack_rows) {
             return Err("more directions than declared HDE rows".into());
         }
-        if self.zones.len() > 64 || !self.actions && !self.zones.is_empty() {
-            return Err("zones require actions and at most 64 rows".into());
+        if self.zones.len() > 256 || !self.actions && !self.zones.is_empty() {
+            return Err("zones require actions and at most 256 rows".into());
         }
         if self.sync_effects && (self.sync == 0 || !self.actions) {
             return Err("sync_effects requires sync and actions".into());
@@ -184,7 +189,7 @@ impl Controller {
         if !self.elemental_damage.is_empty() {
             let mut rows = BTreeSet::new();
             if !self.native
-                || self.elemental_damage.len() > 256
+                || self.elemental_damage.len() > 1024
                 || self.elemental_damage.iter().any(|&[row, total, element]| {
                     row >= self.attack_rows
                         || total > i16::MAX as u16
@@ -289,9 +294,9 @@ impl Controller {
                         || m.track
                         || m.forward != 0.
                 })
-                || m.links.len() > 64
-                || m.hits.len() > 64
-                || m.markers.len() > 64
+                || m.links.len() > 255
+                || m.hits.len() > 255
+                || m.markers.len() > 255
             {
                 return Err(alloc::format!(
                     "invalid motion, timing or movement in move {}",

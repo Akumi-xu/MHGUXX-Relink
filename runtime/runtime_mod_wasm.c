@@ -20,7 +20,8 @@ typedef struct {
     wasm_module_t mod;
     wasm_module_inst_t inst;
     wasm_function_inst_t think;
-    uint32_t exchange;
+    uint32_t exchange, hook_exchange;
+    wasm_function_inst_t update, hud, monster_hook;
     wasm_exec_env_t env;
     uint8_t *raw;  // WASM loader keeps pointers into the input buffer (export names): keep until unload
     RmMod *owner;
@@ -1269,7 +1270,7 @@ static void n_register_monsters_v2(wasm_exec_env_t env, uint64_t *args) {
     wasm_valkind_t param, result;
     wasm_func_get_param_types(fn, w->inst, &param);
     wasm_func_get_result_types(fn, w->inst, &result);
-    if (param != WASM_I32 || result != WASM_I32 || rm_host_register_content(w->owner, json, len)) return;
+    if (param != WASM_I32 || result != WASM_I32 || rm_host_register_think(w->owner, json, len)) return;
     w->exchange = buf;
     w->think = fn;
     w->owner->script_think = wasm_think;
@@ -1449,6 +1450,44 @@ static int hud_string(RmWasm *w, uint32_t p, uint32_t n, char out[401]) {
     return 1;
 }
 
+static void wasm_update(const RmHostApi *api, void *user, float dt);
+static void wasm_hud(const RmHostApi *api, void *user, const RmHudFrame *frame);
+static int wasm_monster_hook(const RmHostApi *api, void *user, RmMonsterHookV1 *event);
+
+static wasm_function_inst_t controller_fn(RmWasm *w, const char *name, int flag) {
+    wasm_function_inst_t fn = wasm_runtime_lookup_function(w->inst, name);
+    if (!fn || wasm_func_get_param_count(fn, w->inst) != (flag == 2 ? 3 : 1) ||
+        wasm_func_get_result_count(fn, w->inst) != (flag == 4)) return NULL;
+    wasm_valkind_t params[3], ret;
+    wasm_func_get_param_types(fn, w->inst, params);
+    if (flag == 4) {
+        wasm_func_get_result_types(fn, w->inst, &ret);
+        return params[0] == WASM_I32 && ret == WASM_I32 ? fn : NULL;
+    }
+    return params[0] == WASM_F32 && (flag == 1 || (params[1] == WASM_F32 && params[2] == WASM_I32)) ? fn : NULL;
+}
+
+static void n_register_controller(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, flags, args);
+    native_raw_get_arg(uint32_t, buf, args);
+    native_raw_set_return(-1);
+    RmWasm *w = wasm_caller(env);
+    if (!w || !flags || flags > 7 || (flags & 4 ? (buf & 3) || !wasm_buffer(w, buf, sizeof(RmMonsterHookV1)) : buf)) return;
+    wasm_function_inst_t update = NULL, hud = NULL, hook = NULL;
+    if ((flags & 1) && !(update = controller_fn(w, "rmod_update_v1", 1))) return;
+    if ((flags & 2) && !(hud = controller_fn(w, "rmod_hud_v1", 2))) return;
+    if ((flags & 4) && !(hook = controller_fn(w, "rmod_monster_hook_v1", 4))) return;
+    RmControllerV1 spec = {sizeof spec, 1, w, update ? wasm_update : NULL, hud ? wasm_hud : NULL,
+                           hook ? wasm_monster_hook : NULL};
+    if (rm_host_register_controller(w->owner, &spec)) return;
+    w->update = update;
+    w->hud = hud;
+    w->monster_hook = hook;
+    w->hook_exchange = buf;
+    native_raw_set_return(0);
+}
+
 static void n_hud_add(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args);
@@ -1457,11 +1496,8 @@ static void n_hud_add(wasm_exec_env_t env, uint64_t *args) {
     RmWasm *w = wasm_caller(env);
     char name[401];
     if (!hud_string(w, ptr, len, name)) return;
-    wasm_function_inst_t fn = wasm_runtime_lookup_function(w->inst, name);
-    if (!fn || wasm_func_get_param_count(fn, w->inst) != 3 || wasm_func_get_result_count(fn, w->inst)) return;
-    wasm_valkind_t params[3];
-    wasm_func_get_param_types(fn, w->inst, params);
-    if (params[0] != WASM_F32 || params[1] != WASM_F32 || params[2] != WASM_I32) return;
+    wasm_function_inst_t fn = controller_fn(w, name, 2);
+    if (!fn) return;
     native_raw_set_return(rm_host_wasm_hud_add(w->owner, fn));
 }
 
@@ -1973,6 +2009,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_scene_atlas_v1", (void *)n_scene_atlas_v1, "(iiii)i", NULL},
     {"rm_scene_submit_v1", (void *)n_scene_submit_v1, "(iiif)i", NULL},
     {"rm_ui_panel_focus", (void *)n_ui_panel_focus, "(ii)i", NULL},
+    {"rm_register_controller_v1", (void *)n_register_controller, "(ii)i", NULL},
     {"rm_hud_add", (void *)n_hud_add, "(ii)i", NULL},
     {"rm_hud_image", (void *)n_hud_image, "(iffffffffi)i", NULL},
     {"rm_hud_rect", (void *)n_hud_rect, "(ffffif)i", NULL},
@@ -2184,6 +2221,38 @@ static int wasm_call(RmWasm *w, void *fn, uint32_t arg, uint32_t *ret, char *err
     if (wasm_invoke(w, fn, 1, argv, NULL, err, errsz)) return -1;
     if (ret) *ret = argv[0];
     return 0;
+}
+
+static void wasm_update(const RmHostApi *api, void *user, float dt) {
+    (void)api;
+    RmWasm *w = user;
+    char err[300];
+    uint32_t arg;
+    memcpy(&arg, &dt, sizeof arg);
+    if (wasm_call(w, w->update, arg, NULL, err, sizeof err)) rm_controller_error(w->owner, err);
+}
+static void wasm_hud(const RmHostApi *api, void *user, const RmHudFrame *frame) {
+    (void)api;
+    RmWasm *w = user;
+    char err[300];
+    if (rm_wasm_call_hud(w->owner, w->hud, frame, err, sizeof err)) rm_controller_error(w->owner, err);
+}
+static int wasm_monster_hook(const RmHostApi *api, void *user, RmMonsterHookV1 *event) {
+    (void)api;
+    RmWasm *w = user;
+    char err[300];
+    RmMonsterHookV1 *x = wasm_buffer(w, w->hook_exchange, sizeof *x);
+    if (!x) return 0;
+    *x = *event;
+    uint32_t reply;
+    if (wasm_call(w, w->monster_hook, w->hook_exchange, &reply, err, sizeof err)) {
+        rm_controller_error(w->owner, err);
+        return 0;
+    }
+    x = wasm_buffer(w, w->hook_exchange, sizeof *x);
+    if (!x || reply != 1) return 0;
+    memcpy(event->result, x->result, sizeof x->result);
+    return 1;
 }
 
 static int wasm_think(RmMod *m, const RmMonsterViewV2 *v, RmMonsterControlV2 *out,

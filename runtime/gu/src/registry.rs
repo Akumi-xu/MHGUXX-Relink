@@ -61,6 +61,13 @@ struct Map {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Variant {
+    #[serde(default)]
+    hooks: crate::monster::rm::Hooks,
+    ai: Option<crate::monster::ai::Ai>,
+    #[serde(default)]
+    hook_slots: Vec<u8>,
+    #[serde(default)]
+    inherit_row: bool,
     actor: Option<Actor>,
     resource_template: Option<u16>,
     note: Option<Note>,
@@ -83,7 +90,7 @@ struct Variant {
     bgm: Option<Music>,
     #[serde(default)]
     behavior: bool,
-    name: CString,
+    name: Option<CString>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -180,7 +187,7 @@ enum ResourceKind {
     Lmt = 0x2125210,
 }
 
-fn valid_path(path: &core::ffi::CStr) -> bool {
+pub(crate) fn valid_path(path: &core::ffi::CStr) -> bool {
     let bytes = path.to_bytes();
     bytes.len() < 64
         && bytes.split(|&b| b == b'\\').all(|part| {
@@ -193,6 +200,7 @@ fn valid_path(path: &core::ffi::CStr) -> bool {
 
 static PRELOAD: Shared<Vec<(u32, &'static core::ffi::CStr)>> = Shared::new(Vec::new());
 pub(crate) fn preload() {
+    crate::species::controller::preload();
     let rows = PRELOAD.with(|rows| rows.clone());
     for (kind, path) in rows {
         let _ = weapon::resource::request_async(kind, path);
@@ -368,6 +376,10 @@ pub(crate) fn behavior(kind: MonsterKind) -> bool {
 }
 
 pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
+    // The host binds callbacks to the submitting mod, never to a JSON-supplied id.
+    let key = owner & 0x3fff_ffff;
+    let hook_owner = if owner & 0x8000_0000 != 0 { key } else { 0 };
+    let owner = if owner & 0x4000_0000 != 0 { 0 } else { key };
     let mut b: Batch = serde_json::from_slice(bytes).map_err(|err| format!("batch: {err}"))?;
     // Validate the complete batch before touching any append-only game tables.
     let items = item::manifest::prepare(b.items)?;
@@ -426,7 +438,7 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
         }
     }
     let mut paths = BTreeSet::new();
-    if b.resources.len() > 128
+    if b.resources.len() > 512
         || b.resources
             .iter()
             .any(|r| !valid_path(&r.path) || !paths.insert((r.kind as u32, &r.path)))
@@ -616,16 +628,16 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     }
     seen.clear();
     let mut codes = BTreeSet::new();
-    if !crate::species::has_room(b.monsters.len()) {
+    if !crate::species::has_room(b.monsters.iter().filter(|m| !m.inherit_row).count()) {
         return Err("monster resource table full".into());
     }
     let mut overrides = BTreeSet::new();
     for entry in &b.monster_overrides {
-        let template = b
-            .monsters
-            .iter()
-            .any(|m| m.id == entry.id && m.template.is_some() && !m.behavior);
-        if owner == 0 || !overrides.insert(entry.id) || !entry.valid(template) {
+        let template = b.monsters.iter().find(|m| m.id == entry.id);
+        if !overrides.insert(entry.id)
+            || template.is_some_and(|m| !m.hooks.is_empty() && !entry.hooks.is_empty())
+            || !entry.valid(template.is_some_and(|m| m.template.is_some() && !m.behavior), owner, hook_owner)
+        {
             return Err(format!(
                 "invalid or duplicate monster override {}",
                 entry.id
@@ -643,8 +655,21 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     }
     for m in &mut b.monsters {
         let api = SpeciesManager::current().ok_or("no species manager")?;
+        if !m.hooks.valid(hook_owner, MonsterKind(m.id), m.template.is_none(),
+            m.controller.as_ref().is_some_and(|c| c.sync != 0), m.ailments.is_some(), m.bgm.is_some())
+            || m.hook_slots.len() > 128
+            || m.hook_slots.iter().enumerate().any(|(i, slot)| *slot >= 128 || m.hook_slots[..i].contains(slot))
+            || !m.hook_slots.is_empty() && m.hooks.is_empty() && m.ai.is_none()
+        {
+            return Err(format!("species {}: invalid RM hooks or missing capability", m.id));
+        }
         if !seen.insert(m.id)
-            || m.name.as_bytes().is_empty()
+            || if m.inherit_row {
+                m.name.is_some() || !m.names.is_empty() || m.hunter_rank_points.is_some()
+                    || m.template.or(m.resource_template).is_none() || !m.resources.is_empty()
+            } else {
+                m.name.as_ref().is_none_or(|n| n.is_empty())
+            }
             || !api.is_available(MonsterKind(m.id))
             || m.ailments
                 .as_ref()
@@ -681,6 +706,10 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
             })
         {
             return Err(format!("invalid variant or template {}", m.id));
+        }
+        if let Some(ai) = &mut m.ai {
+            if m.controller.is_some() { return Err("choose an AI profile or a motion graph".into()); }
+            ai.validate(MonsterKind(m.id), &m.hooks, &m.hook_slots)?;
         }
         if let Some(controller) = &mut m.controller {
             let present = m
@@ -746,17 +775,19 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
             })
             .collect();
         let paths = Box::leak(paths.into_boxed_slice());
-        let fallback: &'static core::ffi::CStr = Box::leak(m.name.into_boxed_c_str());
-        let name = if m.names.is_empty() {
-            SpeciesName::Single(fallback)
-        } else {
-            let mut names = [Some(fallback); LANGUAGE_SLOTS];
-            for (dst, src) in names.iter_mut().zip(m.names) {
-                if let Some(name) = src {
-                    *dst = Some(Box::leak(name.into_boxed_c_str()));
+        let name = match m.name {
+            None => SpeciesName::Inherit,
+            Some(n) if m.names.is_empty() => SpeciesName::Single(Box::leak(n.into_boxed_c_str())),
+            Some(n) => {
+                let fallback: &'static core::ffi::CStr = Box::leak(n.into_boxed_c_str());
+                let mut names = [Some(fallback); LANGUAGE_SLOTS];
+                for (dst, src) in names.iter_mut().zip(m.names) {
+                    if let Some(name) = src {
+                        *dst = Some(Box::leak(name.into_boxed_c_str()));
+                    }
                 }
+                SpeciesName::Localized(names)
             }
-            SpeciesName::Localized(names)
         };
         let icon = match m.texture {
             Some(t) => SpeciesIcon::Texture {
@@ -792,6 +823,8 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
                 .register(&variant)
                 .map_err(|e| format!("variant {}: {e:?}", m.id))?;
         }
+        m.hooks.install(hook_owner, id, &m.hook_slots)?;
+        if let Some(ai) = m.ai { ai.install(id)?; }
         if let Some(note) = m.note {
             SpeciesManager::current()
                 .ok_or("no species manager")?
@@ -813,7 +846,7 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
         }
     }
     for entry in b.monster_overrides {
-        entry.install(owner)?;
+        entry.install(owner, hook_owner)?;
     }
     for it in items {
         if !item::commit_parsed(it) {

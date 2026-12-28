@@ -914,7 +914,8 @@ mod runtime {
         }
     }
 
-    pub(crate) fn commit_parsed(entry: ParsedQuest) -> bool {
+    pub(crate) fn commit_parsed(mut entry: ParsedQuest) -> bool {
+        let intro = entry.intro.take();
         let quest_id = entry.quest_id;
         let group = entry.group;
         let has_icons = entry.icons.iter().any(Option::is_some);
@@ -953,7 +954,7 @@ mod runtime {
         if has_icons {
             crate::species::icon::ensure_quest_icon_hooks();
         }
-        true
+        intro.is_none_or(|scene| scene.install(quest_id))
     }
 
     /// Scan `app:/nativeNX/table/quest/**/*.json` once per file and register valid custom quests.

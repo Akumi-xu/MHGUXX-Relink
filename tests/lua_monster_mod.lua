@@ -42,8 +42,8 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
         assert(not send(parent)); parent.mirror_hp=2; assert(send(parent))
         assert(not send{kind=rm.ACTION_FLIGHT,slot=0,mode=rm.FLIGHT_HOVER})
         assert(not send{kind=rm.ACTION_AIR_STEP,slot=0,dy=5,probe=-1})
-        local hit = {kind=rm.ACTION_ATTACK,slot=2,flags=rm.ACTION_JOINT,joint=255,radius=10,frames=8}
-        assert(not send(hit)); hit.joint=17; assert(send(hit))
+        local hit = {kind=rm.ACTION_ATTACK,slot=32,flags=rm.ACTION_JOINT,joint=255,radius=10,frames=8}
+        assert(not send(hit)); hit.joint=17; assert(not send(hit)); hit.slot=31; assert(send(hit))
         assert(send{kind=rm.ACTION_AILMENT,slot=rm.AILMENT_PARALYSIS,buildup=50,threshold=130})
         assert(not send{kind=rm.ACTION_STAGE_BREAK,slot=3,map=100})
         assert(send{kind=rm.ACTION_STAGE_BREAK,slot=3,map=71})
@@ -59,12 +59,13 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
         assert(rm.WORLD_REINFORCE_QUEUED==256 and rm.WORLD_RELOCATE_REQUESTED==512)
         local exit = {kind=rm.ACTION_WITHDRAW,slot=1,species=4119,set_id=42,revision=2}
         assert(not send(exit)); exit.revision=3; assert(send(exit))
-        assert(rm.WORLD_WITHDRAW_REQUESTED==1024)
+        assert(rm.WORLD_WITHDRAW_REQUESTED==1024 and rm.WORLD_EXTENDED_MOVES==2048)
+        assert(rm.ACTION_LIMIT==64 and rm.ACTION_SLOTS==32)
         return 125
     end
     if f.move == 224 then
         local w = assert(rm.monster_world_v1())
-        assert(w.flags == rm.WORLD_FLYING and w.events[1].amount == 75 and w.roster[1].revision == 9)
+        assert(w.flags == rm.WORLD_FLYING + rm.WORLD_EXTENDED_MOVES and w.events[1].amount == 75 and w.roster[1].revision == 9)
         local send = rm.monster_action_v1
         assert(not send{kind=rm.ACTION_FLIGHT,slot=0,mode=rm.FLIGHT_LAND,velocity={0,1,0}})
         assert(not send{kind=rm.ACTION_FLIGHT,slot=0,mode=rm.FLIGHT_MOVE,velocity={96,1,0}})
@@ -77,6 +78,8 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
         assert(send{kind=rm.ACTION_TARGET,slot=0,mode=rm.TARGET_LOCK,hunter=2})
         assert(not send{kind=rm.ACTION_CAMERA,slot=0,weight=1,fov=111})
         assert(send{kind=rm.ACTION_CAMERA,slot=0,weight=0.5,height=32,fov=60,radius=150})
+        assert(not send{kind=rm.ACTION_POSE_PAIR,slot=0,move=4096,weight=.5})
+        assert(send{kind=rm.ACTION_POSE_PAIR,slot=0,move=4095,weight=.5})
         return 127
     end
     if f.hp == 0 then
