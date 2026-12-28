@@ -26,10 +26,12 @@ float camera_fovy(float fovy, float aspect) {
 uint8_t g_fnhook[HLE_BASE >> 5];
 static uint32_t outer, heap = HEAP_BASE;
 static HostFn callbacks[16], monster_service;
-static uint32_t reward_lookup;
+static uint32_t reward_lookup, private_methods;
 static uint32_t queue_hit, capture_health, hit_original, capture_original;
 static unsigned gather_hooks, ground_hooks;
 static unsigned enemy_updates, enemy_destroys, reward_hooks;
+static uint32_t update_enemy, destroy_enemy, request_action, update_original, destroy_original, request_original;
+static unsigned observed[RM_HOOK_AUTHORITY + 1];
 static int count, hooks, prev, continued, weapons, levels;
 static bool full, mixed, shared, invalid;
 static int descriptors, scans;
@@ -74,8 +76,9 @@ uint32_t fnhook_get(uint32_t a) { return 0; }
 static int probe_attached, probe_removed;
 bool fnhook_set(uint32_t a, uint32_t to) {
     assert(!to || interp_owns(to));
-    if (to && a == MAIN_BASE + 0xadb3c) ++enemy_updates;
-    if (to && a == MAIN_BASE + 0xc9d98) ++enemy_destroys;
+    if (to && a == MAIN_BASE + 0xadb3c) { ++enemy_updates; update_enemy = to; }
+    if (to && a == MAIN_BASE + 0xc9d98) { ++enemy_destroys; destroy_enemy = to; }
+    if (a == MAIN_BASE + 0x76154) request_action = to;
     if (to && a == MAIN_BASE + 0x3a3874) { ++reward_hooks; reward_lookup = to; }
     if (a == MAIN_BASE + 0x9d8b4) queue_hit = to;
     if (a == MAIN_BASE + 0x81b2c) capture_health = to;
@@ -88,6 +91,9 @@ bool fnhook_set(uint32_t a, uint32_t to) {
 bool fnhook_set_outer(uint32_t a, uint32_t to) { assert(a == RUN); outer = to; return true; }
 bool fnhook_add_trampoline(uint32_t slot, uint32_t target, bool original) {
     assert(original && slot >= GU_CONTENT_TRAMP && slot < GU_CONTENT_END && !interp_owns(slot));
+    if (target == MAIN_BASE + 0xadb3c) update_original = slot;
+    if (target == MAIN_BASE + 0xc9d98) destroy_original = slot;
+    if (target == MAIN_BASE + 0x76154) request_original = slot;
     if (target == MAIN_BASE + 0x9d8b4) hit_original = slot;
     if (target == MAIN_BASE + 0x81b2c) capture_original = slot;
     ++prev;
@@ -194,6 +200,8 @@ void rt_dispatch(Cpu *c) {
         assert(c->r[3] == 81 && LD32(c->r[13]+4) == 42);
         c->r[0] = LD32(c->r[13]);
     }
+    else if (c->pc == update_original || c->pc == destroy_original) c->r[0] = 0;
+    else if (c->pc == request_original) c->r[0] = c->r[2]; // report the actual slot passed to GU
     else if (c->pc == capture_original) c->r[0] = 1;
     else if (c->pc == THREAD) c->r[0] = 42;
     else if (c->pc == MAIN_BASE + 0x1838fc) trace_floor(c);
@@ -214,7 +222,9 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == MAIN_BASE + 0x7aedcc) {
         uint32_t storage = c->r[0], name = c->r[1];
         if (c->r[2] == MAIN_BASE + 0x18533f8) {  // common large actor, not an SDK service
-            assert((!strcmp(G2H(name), "uEm180_00") || !strcmp(G2H(name), "uEm181_00")) && c->r[3] == 0x10000);
+            assert((!strcmp(G2H(name), "uEm180_00") || !strcmp(G2H(name), "uEm181_00") ||
+                    !strcmp(G2H(name), "uEm182_00") || !strcmp(G2H(name), "uEm183_00")) && c->r[3] == 0x10000);
+            if (!strcmp(G2H(name), "uEm182_00")) private_methods = LD32(storage + 32);
             ST32(storage+4, name);
             return;
         }
@@ -305,8 +315,59 @@ uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonst
     }
     return obs ? rm_monster_observed(owner, view, out, obs) : rm_monster_think(owner, view, out) - 1;
 }
+int rm_monster_hook(uint32_t owner, RmMonsterHookV1 *event) {
+    assert(event->size == sizeof *event && event->event && event->event <= RM_HOOK_AUTHORITY);
+    if (event->species == 43) {
+        assert(owner == 7 && event->hp == 382);
+        ++observed[event->event];
+        if (event->event == RM_HOOK_AREA) assert(event->args[0] == 1 && event->args[1] == 255);
+        if (event->event != RM_HOOK_REQUEST) return 0;
+        event->result[0] = 2;
+        event->result[1] = event->args[1] + 1;
+        return 1;
+    }
+    if (event->event == RM_HOOK_PREDICATE) {
+        assert(owner == 7 && event->species == 183 && event->args[0] == 3 && event->args[1] == 5);
+        ++observed[event->event];
+        event->result[0] = 1;
+        return 1;
+    }
+    if (owner == 7 && event->event == RM_HOOK_BUILDUP) {
+        assert(event->species == 180 && event->hp == 382 && event->args[3] == 81);
+        if (event->args[0] == 15) {
+            event->result[0] = event->args[1] == 10 ? 17 : UINT32_MAX;
+            return 1;
+        }
+        return 0;
+    }
+    if (owner == 7 && event->event == RM_HOOK_DEATH) {
+        assert(event->species == 182 && event->hp == 382);
+        event->result[0] = 1;
+        return 1;
+    }
+    if (owner == 7 && event->event == RM_HOOK_QUERY) {
+        assert(event->species == 182 && event->args[0] == 5);
+        event->result[0] = 42;
+        return 1;
+    }
+    if (owner != 7 || event->event != RM_HOOK_REQUEST) return 0;
+    event->species = 0;
+    event->result[3] = event->args[1] + 1;
+    return 1;
+}
 static void monster_exchange(void) {
     const uint32_t addr = HEAP_BASE + 0xef0000;
+    RmMonsterHookV1 event = {.size = sizeof event, .event = RM_HOOK_REQUEST, .species = 180, .args = {0, 41}};
+    Cpu msg = {0};
+    msg.r[1] = addr;
+    msg.r[2] = sizeof event;
+    memcpy(G2H(addr), &event, sizeof event);
+    msg.r[0] = 8;
+    monster_service(&msg);
+    assert(msg.r[0] == RM_MONSTER_DEFAULT && !LD32(addr + 60));
+    msg.r[0] = 7;
+    monster_service(&msg);
+    assert(msg.r[0] == 1 && LD32(addr + 60) == 42 && LD32(addr + 8) == 180);
     RmMonsterViewV2 view = {.base = {.size = sizeof view.base, .version = 1, .species = 180, .instance = 9},
                             .size = sizeof view, .version = 2};
     view.joint[15][2] = 42.f;
@@ -393,13 +454,56 @@ static void monster_exchange(void) {
         assert(result.commands[1].kind == 99 && !memcmp(result.slots, batch.slots, sizeof batch.slots));
     }
 }
+static void monster_events(Cpu *c, uint32_t actor) {
+    assert(update_enemy && destroy_enemy && request_action && update_original && destroy_original && request_original);
+    ST32(actor + 46576, 43);
+    for (int i = 0; i < 3; ++i) {
+        ST32(actor + 29728, i != 0);
+        ST32(actor + 4180, i ? 255 : 1);
+        Cpu p = *c;
+        p.r[0] = actor;
+        guest_call(&p, update_enemy);
+    }
+    assert(observed[RM_HOOK_SPAWN] == 1 && observed[RM_HOOK_TICK] == 3 && observed[RM_HOOK_AREA] == 1);
+    assert(observed[RM_HOOK_AUTHORITY] == 2);
+    // Allowed, undeclared and forced choices; finally a profile with an RM predicate.
+    const unsigned cases[][4] = {{43,1,0,2}, {43,3,0,3}, {43,1,1,1}, {183,1,0,2}};
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        ST32(actor + 46576, cases[i][0]);
+        Cpu p = *c;
+        p.r[0] = actor; p.r[1] = 3; p.r[2] = cases[i][1]; p.r[3] = cases[i][2];
+        p.r[13] -= 16;
+        ST32(p.r[13], 0);
+        guest_call(&p, request_action);
+        assert(p.r[0] == cases[i][3]);
+    }
+    assert(observed[RM_HOOK_REQUEST] == 2 && observed[RM_HOOK_PREDICATE] == 1);
+    ST32(actor + 46576, 43);
+    Cpu p = *c;
+    p.r[0] = actor;
+    guest_call(&p, destroy_enemy);
+    assert(observed[RM_HOOK_DESTROY] == 1);
+}
 static void monster_ailments(Cpu *c) {
     assert(queue_hit && capture_health && hit_original && capture_original);
     assert(gather_hooks == 1 && ground_hooks == 1);
     const uint32_t actor = HEAP_BASE + 0xec0000;
+    ST32(actor + 5160, actor + 0x10000);
+    ST32(actor + 0x10000 + 880, 382);
+    monster_events(c, actor);
+    ST32(actor + 29728, 1);
+    ST32(actor + 46576, 182);
+    assert(private_methods && interp_owns(LD32(private_methods+4*175)));
+    for (int i=0; i<2; ++i) {
+        Cpu probe = *c;
+        probe.r[0] = actor;
+        probe.r[1] = 5;
+        guest_call(&probe, LD32(private_methods+4*(i ? 133 : 175)));
+        assert(probe.r[0] == (i ? 42 : 1));
+    }
     static const int cases[][3] = {
         {11, 9, 4}, {11, 1, 1}, {12, 3, 0}, {13, 8, 8}, {14, 5, 5},
-        {15, 5, 10}, {15, 20000, 32767}, {12, -3, -3}, {10, 8, 8}
+        {15, 5, 17}, {15, 20000, 32767}, {12, -3, -3}, {10, 8, 8}
     };
     for (int id = 180; id <= 181; ++id) {
         ST32(actor+46576, id);
@@ -441,7 +545,19 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD("\"ailments\":{\"first_poison_tick\":32768}," GRAPH),
         BAD(CONTROL "\"platform\":{\"radius\":40}," MOVES FINISH),
         BAD(CONTROL "\"carry\":{\"radius\":40}," MOVES FINISH),
+        BAD("\"inherit_row\":true," GRAPH),
+        BAD("\"ai\":{\"profile\":[{\"when\":{\"hp_below\":2},\"then\":\"block\"}]}}"),
+        BAD("\"ai\":{\"profile\":[{\"then\":{\"replace\":12}}]}}"),
+        BAD("\"ai\":{\"program\":{\"entries\":[{\"kind\":0,\"trigger\":[3,1],\"start_pc\":0,\"len\":2}],\"code\":[16]}}}"),
+        BAD("\"ai\":{\"emc_overlay\":[{\"table\":0,\"index\":0,\"bytes\":[20,1,255]}]}}"),
+        BAD("\"ai\":{\"emc_overlay\":[{\"table\":21,\"index\":0,\"bytes\":[255]}]}}"),
+        BAD(CONTROL "\"platforms\":[{\"radius\":40}]," MOVES FINISH),
+        BAD(CONTROL "\"collisions\":[{\"path\":\"enemy\",\"joint\":1}]," MOVES FINISH),
         BAD("\"behavior\":true," GRAPH),
+        BAD("\"hooks\":[1]," GRAPH),
+        BAD(CONTROL "\"extended_moves\":true," MOVES FINISH),
+        BAD(CONTROL "\"wide_moves\":true,\"extended_moves\":true,\"sync\":1," MOVES FINISH),
+        BAD(CONTROL "\"wide_moves\":true,\"extended_moves\":true," MOVES "},{\"id\":4096,\"clip\":2,\"next\":0" FINISH),
         BAD("\"template\":43," GRAPH),
         BAD("\"no_terrain\":true," GRAPH),
         BAD("\"atlas\":1,\"icon_tile\":2," GRAPH),
@@ -532,9 +648,31 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     ST32(parent,methods);
     ST32(parent+24,0x4000);
     ST32(methods+4*38,base+0xafbbc);
+    ST32(methods+4*140,base+0x6bf54);
+    ST32(methods+4*143,base+0x6bf6c);
+    ST32(methods+4*175,base+0x6c034);
+    ST32(methods+4*240,base+0xc0908);
+    ST32(methods+4*247,base+0x75224);
     ST32(methods+4*209,base+0x6c18c);
     ST32(base+0x1839618,base+0x1800000);
 #define GATHER "\"gather\":{\"kind\":\"bug_net\",\"radius\":55,\"height\":30,\"count\":3,"
+    test_owner=0xc0000007u;
+    static const char *bad_hooks[] = {
+        BAD("\"hooks\":[1,1]," GRAPH), BAD("\"hooks\":[0]," GRAPH), BAD("\"hooks\":[25]," GRAPH),
+        BAD("\"hooks\":[10]," GRAPH), BAD("\"hooks\":[18]," GRAPH), BAD("\"hooks\":[19]," GRAPH),
+        BAD("\"hooks\":[4],\"hook_slots\":[128]," GRAPH),
+        BAD("\"hooks\":[4],\"hook_slots\":[3,3]," GRAPH),
+        BAD("\"hooks\":[19]," CONTROL "\"sync\":3," MOVES FINISH),
+        BAD("\"hooks\":[21]," CONTROL "\"sync\":3," MOVES FINISH),
+        BAD("\"ai\":{\"emc_overlay\":[{\"table\":3,\"index\":0,\"bytes\":[0,3,4,255]}]}}"),
+        BAD("\"ai\":{\"emc_overlay\":[{\"table\":3,\"index\":0,\"bytes\":[0,3,4]}]}}"),
+        "{\"monster_overrides\":[{\"id\":43,\"slots\":[],\"hooks\":[5],\"watch_joints\":[1]}]}",
+        "{\"monsters\":[{\"id\":182,\"name\":\"A\",\"template\":43,\"hooks\":[1]}],"
+        "\"monster_overrides\":[{\"id\":182,\"slots\":[],\"hooks\":[5]}]}",
+    };
+    for (size_t i=0; i<sizeof bad_hooks/sizeof *bad_hooks; i++) {
+        assert(send(c, bad_hooks[i], (uint32_t)strlen(bad_hooks[i])) == 2 && hooks == before);
+    }
     test_owner=7;
     static const char *bad_callback[] = {
         BAD(CONTROL "\"native\":true,\"callback\":true," MOVES FINISH),
@@ -553,6 +691,8 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD(HELD ",\"grip_hits\":[[9,5]],\"grip_slam\":{\"at\":9,\"frames\":5,\"distance\":310,\"loss\":1}" FINISH),
 #undef HELD
         BAD(CONTROL "\"callback\":true,\"platform\":{\"radius\":0}," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"collisions\":[{\"path\":\"../bad\",\"joint\":1}]," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"collisions\":[{\"path\":\"enemy\",\"joint\":255}]," MOVES FINISH),
         BAD(CONTROL "\"callback\":true,\"platform\":{\"radius\":50,\"watch\":0}," MOVES FINISH),
         BAD(CONTROL "\"callback\":true," GATHER "\"items\":[[99,1,43]]}," MOVES FINISH),
         BAD(CONTROL "\"callback\":true," GATHER "\"items\":[[100,1,32000]]}," MOVES FINISH),
@@ -562,11 +702,13 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         assert(send(c,bad_callback[i],(uint32_t)strlen(bad_callback[i]))==2);
         assert(hooks==before && prev==originals);
     }
-    const char good[] = CONTENT(COMMON "\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
+    test_owner=0x80000007u;
+    const char good[] = CONTENT(COMMON "\"hooks\":[1,2,3,4,5,6,9,10,11,23,24],\"hook_slots\":[1,3],\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
                 "\"ailments\":{\"buildup_percent\":[50,0,100,100,200],\"allow_capture\":false},"
-                CONTROL "\"callback\":true,\"wide_moves\":true,\"grip_frames\":180,\"grip_pose\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,\"combat\":true,\"pose_joints\":[0,254],"
+                CONTROL "\"callback\":true,\"wide_moves\":true,\"extended_moves\":true,\"grip_frames\":180,\"grip_pose\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,\"combat\":true,\"pose_joints\":[0,254],"
                 "\"jump_slain\":{\"move\":253,\"impact\":4,\"gravity\":0.3,\"speed\":30},"
                 "\"elemental_damage\":[[1,75,50]],"
+                "\"platforms\":[{\"watch\":2,\"radius\":28}],\"collisions\":[{\"path\":\"enemy\\\\wall\",\"joint\":3,\"wall\":true}],"
                 GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"
                 "\"watch_joints\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"
                 "\"observations\":{\"joints\":[16,17,254],\"offsets\":[[0,0,0],[1,-2,3],[4096,0,0]]},"
@@ -583,6 +725,7 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
                 "\"grip_slam\":{\"at\":12,\"frames\":6,\"distance\":320,\"loss\":8,\"gravity\":-0.25}},"
                 "{\"id\":255,\"clip\":5,\"next\":256,\"links\":[{\"to\":1023}]},"
                 "{\"id\":256,\"clip\":6,\"next\":1023,\"on_slain\":[4,8,254]},"
+                "{\"id\":4095,\"clip\":7,\"next\":1023},"
                 "{\"id\":1023,\"clip\":7,\"next\":255,\"impact\":2,\"on_slain\":[[2,4,254],[6,8,254]]},"
                 "{\"id\":253,\"clip\":8,\"next\":253,\"impact_from\":2,\"pose_track\":true},"
                 "{\"id\":254,\"clip\":4,\"next\":0" FINISH);
@@ -614,6 +757,20 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
             "{\"slot\":30,\"path\":\"example\\\\body\"},{\"slot\":32,\"path\":\"example\\\\base\"},"
             "{\"slot\":33,\"path\":\"example\\\\tune\"},{\"slot\":34,\"path\":\"example\\\\parts\"}]," GRAPH);
     assert(send(c, plain, sizeof plain - 1) == 0);
+    test_owner = 0xc0000007u;
+    const char observe[] = "{\"monster_overrides\":[{\"id\":43,\"slots\":[2],\"hooks\":[1,2,4,5,6,24]}]}";
+    assert(send(c, observe, sizeof observe - 1) == 0);
+    assert(send(c, observe, sizeof observe - 1) == 2);
+    const char inherited[] = CONTENT("{\"id\":182,\"resource_template\":43,\"inherit_row\":true,"
+            "\"hooks\":[1,5,6,9,12,13,14,15,16,17,19,20,21,22]," CONTROL "\"sync\":3," MOVES FINISH);
+    assert(send(c, inherited, sizeof inherited - 1) == 0);
+    assert(LD32(methods+4*175)==base+0x6c034); // only patch the private actor table
+    const char ai[] = CONTENT("{\"id\":183,\"resource_template\":43,\"inherit_row\":true,\"hooks\":[7,8,9],\"hook_slots\":[2],"
+            "\"ai\":{\"profile\":[{\"slot\":1,\"when\":{\"predicate\":[3,5]},\"then\":{\"replace\":2}}],"
+            "\"program\":{\"entries\":[{\"kind\":0,\"trigger\":[3,2],\"start_pc\":0,\"len\":1}],\"code\":[16]},"
+            "\"emc_overlay\":[{\"table\":3,\"index\":0,\"bytes\":[0,3,2,255]}]}}");
+    assert(send(c, ai, sizeof ai - 1) == 0);
+    test_owner = 0;
     assert(enemy_updates == 1 && enemy_destroys == 1 && reward_hooks == 1);
     monster_exchange();
     monster_ailments(c);
@@ -724,6 +881,28 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     assert(LD32(RANGE) == 0xe51ff004u && interp_owns(LD32(RANGE+4)));
     assert(send(c, batch, (uint32_t)n) == 2);
     monster_batches(c, send);
+#define INTRO "{\"quests\":[{\"quest_id\":10000123,\"category\":\"village\",\"star\":1,\"group\":[1,0,0]," \
+        "\"intro\":{\"map\":5,\"area\":2,\"archive\":\"event\\\\demo\",\"scheduler\":\"demo\",\"player_slot\":15," \
+        "\"player_motions\":[\"a\",\"b\",\"c\",\"d\"],\"stream\":\"intro\",\"cue\":"
+    const char invalid_intro[] = INTRO "997}}]}";
+    assert(send(c, invalid_intro, sizeof invalid_intro - 1) == 2 && strstr(rejection, "intro"));
+    const char intro[] = INTRO "996}}]}";
+    assert(send(c, intro, sizeof intro - 1) == 0);
+    assert(send(c, intro, sizeof intro - 1) == 2);
+#undef INTRO
+    // An actual GU batch crossing both the previous count and byte limits.
+    int size = sprintf(batch, "{\"resources\":[");
+    for (unsigned i=0; i<513; ++i) {
+        if (i == 512) {
+            memcpy(batch + size, "]}", 2);
+            memset(batch + size + 2, ' ', sizeof batch - size - 2);
+            assert(send(c, batch, sizeof batch) == 1);
+            assert(send(c, batch, RM_CONTENT_BATCH_MAX) == 0);
+        }
+        size += sprintf(batch + size, "%s{\"kind\":\"arc\",\"path\":\"demo%u\"}", i ? "," : "", i);
+    }
+    memcpy(batch + size, "]}", 2);
+    assert(send(c, batch, size + 2) == 2);
 }
 int main(int argc, char **argv) {
     mixed = argc > 1;

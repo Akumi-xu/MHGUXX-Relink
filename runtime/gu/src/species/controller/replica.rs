@@ -1,5 +1,9 @@
 //! Opt-in CommonLarge playback. GU owns position and combat; only the owner runs AI.
 use super::*;
+use crate::monster::rm::{self, Hook};
+
+// Reserved outside the pose/effect tag ranges, including wide-move XOR tags.
+const CUSTOM: u32 = 0x9f00_0000;
 use gu_bindings::{
     entity::MonsterSpawn,
     monster::network::{self, ActionSequence, CheckedCodec, Words},
@@ -17,6 +21,7 @@ struct Stream {
     actions: ActionSequence,
     snapshots: ActionSequence,
     effects: ActionSequence,
+    custom: ActionSequence,
     effect: Option<(u8, Words)>,
     instance: u32,
     entry: Option<u16>,
@@ -86,6 +91,9 @@ extern "C" fn pack(ctx: &MonsterContext<'_>, id: ActionId, out: &mut Words) {
             0,
         ];
     });
+    if let Some(reply) = rm::fire(ctx, Hook::Pack, *out) {
+        out[3] = reply[0];
+    }
 }
 
 extern "C" fn unpack(ctx: &MonsterContext<'_>, id: ActionId, words: &Words) -> bool {
@@ -95,7 +103,7 @@ extern "C" fn unpack(ctx: &MonsterContext<'_>, id: ActionId, words: &Words) -> b
     if words[0] >> 16 != u32::from(c.sync)
         || words[1] != action_id(id)
         || words[2] != u32::from(ctx.kind().0)
-        || words[3] != 0
+        || words[3] != 0 && !rm::listens(ctx.kind(), Hook::Unpack)
     {
         return false;
     }
@@ -108,7 +116,7 @@ extern "C" fn unpack(ctx: &MonsterContext<'_>, id: ActionId, words: &Words) -> b
     {
         return false;
     }
-    STREAMS.with(|all| {
+    let accepted = STREAMS.with(|all| {
         let s = stream(all, ctx);
         let serial = words[0] as u16;
         if !s.actions.accept(ctx, serial) {
@@ -121,7 +129,9 @@ extern "C" fn unpack(ctx: &MonsterContext<'_>, id: ActionId, words: &Words) -> b
             }
         }
         true
-    })
+    });
+    if accepted { rm::fire(ctx, Hook::Unpack, *words); }
+    accepted
 }
 
 // XOR the two high move bits into tag bits 5..6, preserving all narrow packets.
@@ -182,6 +192,12 @@ pub(super) fn publish(ctx: &MonsterContext<'_>, c: &Controller, state: &State) {
     });
     if let Some(words) = packet {
         network::send(ctx, &words);
+        if let Some([a, b, ..]) = rm::fire(ctx, Hook::Publish, words) {
+            let serial = STREAMS.with(|all| stream(all, ctx).custom.issue());
+            network::send(ctx, &[
+                u32::from(version) << 16 | u32::from(serial), CUSTOM | (words[3] >> 16), a, b,
+            ]);
+        }
     }
 }
 
@@ -217,6 +233,15 @@ extern "C" fn receive(ctx: &MonsterContext<'_>, words: &Words) {
     };
     if !ctx.in_active_area() || !ctx.character().has_model() || words[0] >> 16 != u32::from(c.sync)
     {
+        return;
+    }
+    if words[1] & 0xffff_0000 == CUSTOM {
+        if rm::listens(ctx.kind(), Hook::Receive) && STREAMS.with(|all| {
+            let s = stream(all, ctx);
+            s.entry.unwrap_or(0) == words[1] as u16 && s.custom.accept(ctx, words[0] as u16)
+        }) {
+            rm::fire(ctx, Hook::Receive, *words);
+        }
         return;
     }
     let (id, tag) = move_and_tag(words[1]);

@@ -63,13 +63,17 @@ struct RmMod {
     int error_count;
     int hooks_disabled;
     int rollback_done;
-    char *content_batch;
+    RmControllerV1 controller;
+    int controller_panel;
+    bool controller_ready;
+    char *batches[8];
+    unsigned batch_count, batch_bytes, style_batch, think_batch;
     void *style_module;
     uint32_t style_size;
     RmMonsterThinkV1 monster_think;
     RmMonsterThinkV2 monster_think2;
     int (*script_think)(RmMod *, const RmMonsterViewV2 *, RmMonsterControlV2 *, uint32_t *, char *, size_t);
-    bool monster_ready, monster_busy;
+    bool monster_ready, controller_busy;
     int ui_font;  // selected custom font handle for this mod's rm.ui_* panels/pages/HUD (0 = host default)
 };
 
@@ -308,6 +312,10 @@ uint32_t rm_host_guest_alloc(RmMod *mod, uint32_t size);
 int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id);
 int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t last, uint32_t *out);
 void rm_host_claims_release(RmMod *mod);
+int rm_host_register_controller(RmMod *mod, const RmControllerV1 *spec);
+void rm_controller_error(RmMod *mod, const char *reason);
+int rm_monster_hook(uint32_t owner, RmMonsterHookV1 *event);
+int rm_host_register_think(RmMod *mod, const char *json, size_t len);
 int rm_host_register_content(RmMod *mod, const char *json, size_t len);
 #define RM_STYLE_MAX (1u << 20)
 int rm_host_register_style_module(RmMod *mod, const char *json, size_t len, const void *image, size_t bytes);

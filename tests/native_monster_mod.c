@@ -43,8 +43,10 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
         a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_FOLLOW, .slot = 3,
                                  .data.follow = {57, 8, 9, 255, 2}};
         if (send(host, view, &a)) return 0;
-        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_ATTACK, .slot = 2,
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_ATTACK, .slot = 32,
                                  .data.attack = {.flags = RM_ACTION_JOINT, .radius = 10, .frames = 8, .joint = 17}};
+        if (!send(host, view, &a)) return 0;
+        a.slot = 31;
         if (send(host, view, &a)) return 0;
         a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_AILMENT,
                                  .slot = RM_AILMENT_PARALYSIS, .data.ailment = {0, 50, 130}};
@@ -96,6 +98,11 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
                                  .data.camera = {NAN, 32, 60, 150}};
         if (!send(host, view, &a)) return 0;
         a.data.camera.weight = .5f;
+        if (send(host, view, &a) || !(world.flags & RM_WORLD_EXTENDED_MOVES)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_POSE_PAIR,
+                                 .data.pose = {.move = 4096, .weight = .5f}};
+        if (!send(host, view, &a)) return 0;
+        a.data.pose.move = 4095;
         return send(host, view, &a) ? 0 : 127;
     }
     if (view->base.move == 223) {
@@ -110,7 +117,8 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
         RmHostApi copy = *host;
         RmMonsterViewV2 other = *view;
         if (!send || !get || !send(&copy, view, &a) || !send(host, &other, &a) ||
-            !get(host, &other, 1, &s) || !get(&copy, view, 1, &s) || !get(host, view, 16, &s)) return 0;
+            !get(host, &other, 1, &s) || !get(&copy, view, 1, &s) ||
+            !get(host, view, RM_ACTION_SLOTS, &s)) return 0;
         if (!trace || !trace(&copy, view, &q, &result) || !trace(host, &other, &q, &result)) return 0;
         RmNativeMonsterPoseV1 pose = (RmNativeMonsterPoseV1)SYM("rm_native_monster_pose_v1");
         RmMonsterPoseV1 p = {.size = sizeof p, .version = 1, .instance = 0};
@@ -164,6 +172,8 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
         q.end[1] = q.start[1];
         if (trace(host, view, &q, &result) || !trace(host, view, &q, &result)) return 0;
         if (s.status != RM_ACTION_ACTIVE || s.remaining != 8) return 0;
+        s = (RmMonsterActionStateV1){.size = sizeof s, .version = 1};
+        if (get(host, view, RM_ACTION_SLOTS - 1, &s)) return 0;
         a.version++;
         if (!send(host, view, &a)) return 0;
         a.version--;

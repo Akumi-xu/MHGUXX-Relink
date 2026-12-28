@@ -205,7 +205,7 @@ pub(super) struct World {
     size: u32,
     version: u32,
     instance: u32,
-    flags: u32,
+    pub(super) flags: u32,
     set_id: u32,
     revision: u32,
     target: u32,
@@ -659,11 +659,12 @@ impl Active {
                         continue;
                     }
                     let area = unsafe { c.data.relocate[3] };
-                    let scripted = super::super::CONTROLLERS.with(|list| {
-                        list.get(&gu_bindings::monster::MonsterKind(spawn.kind))
-                            .is_some_and(|(c, _)| c.stock_slots.is_none())
+                    let allowed = super::super::CONTROLLERS.with(|list| {
+                        list.get(&gu_bindings::monster::MonsterKind(spawn.kind)).is_none_or(|(target, _)| {
+                            target.stock_slots.is_some() || target.preserve_area && spawn == ctx.spawn()
+                        })
                     });
-                    if !scripted && ctx.request_area(c.slot as u8, spawn, area as u8) {
+                    if allowed && ctx.request_area(c.slot as u8, spawn, area as u8) {
                         w.flags |= RELOCATE_REQUESTED;
                     }
                 }

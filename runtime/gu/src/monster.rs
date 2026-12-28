@@ -30,6 +30,9 @@ use gu_bindings::{
 };
 
 pub(crate) mod damage;
+pub(crate) mod rm;
+pub(crate) mod ai;
+use rm::Hook;
 pub(crate) mod network;
 
 struct HookEntry {
@@ -169,6 +172,7 @@ struct RegistryState {
     predicates: Vec<PredicateEntry>,
     effects: Vec<EffectEntry>,
     middlewares: Vec<MiddlewareEntry>,
+    rm_ai: alloc::collections::BTreeSet<MonsterKind>,
     seen_actors: Vec<(u32, u8)>,
     rng_state: u32,
 }
@@ -186,6 +190,7 @@ impl RegistryState {
             predicates: Vec::new(),
             effects: Vec::new(),
             middlewares: Vec::new(),
+            rm_ai: alloc::collections::BTreeSet::new(),
             seen_actors: Vec::new(),
             rng_state: 0x1357_9bdf,
         }
@@ -233,6 +238,9 @@ impl RegistryState {
     }
 
     fn eval_predicate(&self, ctx: &MonsterContext<'_>, id: PredicateId, arg: u32) -> bool {
+        if let Some([v @ 0..=1, ..]) = rm::fire(ctx, Hook::Predicate, [id.0, arg, 0, 0]) {
+            return v == 1;
+        }
         self.predicates
             .iter()
             .find(|entry| entry.id == id)
@@ -240,6 +248,9 @@ impl RegistryState {
     }
 
     fn apply_effect(&self, ctx: &mut MonsterContext<'_>, id: EffectId, arg: u32) -> ActionDecision {
+        if let Some(result) = rm::decision(ctx, Hook::Effect, [id.0, arg, 0, 0]) {
+            return result;
+        }
         self.effects
             .iter()
             .find(|entry| entry.id == id)
@@ -552,7 +563,7 @@ unsafe fn action_dispatch(actor: u32, group: u32, slot: i32, mode: i32, extra: i
         return original!(actor, group, slot, mode, extra);
     }
     let state = unsafe { state_mut() };
-    if state.is_empty() {
+    if state.is_empty() && !rm::enabled() {
         return original!(actor, group, slot, mode, extra);
     }
     let Some(mut ctx) = (unsafe { MonsterContext::from_raw(actor) }) else {
@@ -579,7 +590,9 @@ unsafe fn action_dispatch(actor: u32, group: u32, slot: i32, mode: i32, extra: i
     }
 
     if decision == ActionDecision::Native {
-        if let Some(record) = state.match_profile(&ctx)
+        let normal = !state.rm_ai.contains(&ctx.kind()) ||
+            (group == 3 && (0..128).contains(&slot) && mode == 0 && rm::can_choose(&ctx));
+        if normal && let Some(record) = state.match_profile(&ctx)
             && let Some(indices) = record.by_group.get(&requested.group)
         {
             let rules = unsafe { record.profile.rules() };
@@ -596,7 +609,7 @@ unsafe fn action_dispatch(actor: u32, group: u32, slot: i32, mode: i32, extra: i
             };
         }
 
-        if decision == ActionDecision::Native && state.match_program(&ctx).is_some() {
+        if normal && decision == ActionDecision::Native && state.match_program(&ctx).is_some() {
             let roll = state.next_roll();
             let record = state.match_program(&ctx).unwrap();
             let (_, code, consts) = unsafe { record.program.slices() };
@@ -642,6 +655,11 @@ unsafe fn action_dispatch(actor: u32, group: u32, slot: i32, mode: i32, extra: i
         }
     }
 
+    if decision == ActionDecision::Native && group == 3 && (0..128).contains(&slot) && mode == 0
+        && let Some(choice) = rm::decision(&ctx, Hook::Request, [group, slot as u32, mode as u32, 0])
+    {
+        decision = choice;
+    }
     for mw in &state.middlewares {
         if let Some(after) = mw.middleware.after_evaluate {
             decision = unsafe { after(&mut ctx, requested, decision) };
@@ -690,7 +708,9 @@ unsafe fn enemy_update(actor: u32) {
         is_new_actor = true;
     }
 
-    if let Some(hooks) = state.match_hooks(&ctx) {
+    let hooks = state.match_hooks(&ctx);
+    rm::update(&ctx, is_new_actor, area_changed_from);
+    if let Some(hooks) = hooks {
         if let Some(from) = area_changed_from {
             if let Some(on_event) = hooks.on_event {
                 unsafe { on_event(&mut ctx, BehaviorEvent::AreaChanged { from, to: area }) };
@@ -720,7 +740,8 @@ unsafe fn enemy_update(actor: u32) {
     // An action-tick callback may request a transition through action_dispatch.
     // End the previous mutable borrow before calling it, then look up the current program.
     let state = unsafe { state_mut() };
-    if ctx.locally_owned() && state.match_program(&ctx).is_some() {
+    if ctx.locally_owned() && state.match_program(&ctx).is_some()
+        && (!state.rm_ai.contains(&ctx.kind()) || rm::can_choose(&ctx)) {
         let roll = state.next_roll();
         let record = state.match_program(&ctx).unwrap();
         if !record.think_entries.is_empty() {
@@ -945,12 +966,16 @@ unsafe fn emc_interpret(actor: u32, mode: u32, out_status: *mut u32) -> u32 {
         return original!(actor, mode, out_status);
     }
     let state = unsafe { state_mut() };
-    if state.emc_overlays.is_empty() && state.predicates.is_empty() && state.effects.is_empty() {
+    let rm_only = state.emc_overlays.is_empty() && state.predicates.is_empty() && state.effects.is_empty();
+    if rm_only && !rm::enabled() {
         return original!(actor, mode, out_status);
     }
     let Some(mut ctx) = (unsafe { MonsterContext::from_raw(actor) }) else {
         return original!(actor, mode, out_status);
     };
+    if rm_only && !rm::listens(ctx.kind(), Hook::Predicate) && !rm::listens(ctx.kind(), Hook::Effect) {
+        return original!(actor, mode, out_status);
+    }
     if ctx.locally_owned() {
         unsafe { ensure_actor_emc_bound(state, actor, ctx.kind()) };
     }
@@ -1021,6 +1046,7 @@ unsafe fn emc_interpret(actor: u32, mode: u32, out_status: *mut u32) -> u32 {
 gu_hook! { 0xc9d98,
 unsafe fn enemy_dtor(actor: u32) -> i32 {
     if on_game_thread() {
+        unsafe { rm::destroy(actor) };
         let observers = DESTROY_OBSERVERS.with(|list| list.clone());
         for cb in observers {
             cb(actor);
@@ -1048,6 +1074,7 @@ unsafe fn reset_part(actor: u32, part: u32, reset: u32) -> u32 {
         && part < 8
         && let Some(mut ctx) = unsafe { MonsterContext::from_raw(actor) }
     {
+        if on_game_thread() { rm::fire(&ctx, Hook::Part, [part, 0, 0, 0]); }
         let state = unsafe { &*STATE.0.get() };
         if let Some(hooks) = state.match_hooks(&ctx)
             && let Some(on_event) = hooks.on_event
@@ -1191,6 +1218,7 @@ unsafe fn queue_damage(actor: u32, part: u32, amount: i32, mode: i32) -> i32 {
         return accepted;
     };
     damage::accepted(&ctx, part as u8, accepted as u32);
+    rm::fire(&ctx, Hook::Damage, [part, accepted as u32, mode as u32, ctx.locally_owned() as u32]);
     if ctx.locally_owned()
         && let Some(callback) = DAMAGE_HANDLERS.with(|handlers| handlers.get(&ctx.kind()).copied())
     {
@@ -1286,6 +1314,9 @@ pub(crate) fn dispatch_emc_query(actor: u32, selector: u32) -> Option<i32> {
         return None;
     }
     let ctx = unsafe { MonsterContext::from_raw(actor) }?;
+    if let Some([value, ..]) = rm::fire(&ctx, Hook::Query, [selector, 0, 0, 0]) {
+        return Some(value as i32);
+    }
     let handler = EMC_QUERIES.with(|map| map.get(&ctx.kind()).copied())?;
     Some(handler(&ctx, selector as u8))
 }

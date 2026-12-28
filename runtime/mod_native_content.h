@@ -13,7 +13,32 @@ extern "C" {
 #endif
 
 struct RmHostApi;
-// Startup only. The host copies 1..65536 UTF-8 JSON bytes, excluding NUL. 0 = queued, -1 = rejected.
+// Optional rm_native_register_controller_v1: one mod-owned controller at init.
+// Callbacks are independent. A queued controller starts only after its content is accepted.
+// Monster events carry values, never actor addresses. Return 1 to publish result[], 0 to delegate.
+struct RmHudFrame;
+enum {
+    RM_HOOK_SPAWN = 1, RM_HOOK_AREA, RM_HOOK_PART, RM_HOOK_REQUEST, RM_HOOK_TICK,
+    RM_HOOK_DESTROY, RM_HOOK_PREDICATE, RM_HOOK_EFFECT, RM_HOOK_QUERY, RM_HOOK_BUILDUP,
+    RM_HOOK_REACTION, RM_HOOK_DEATH, RM_HOOK_FLINCH, RM_HOOK_SECONDARY, RM_HOOK_PAINT,
+    RM_HOOK_COMPLETE, RM_HOOK_MAP_JOINT, RM_HOOK_BGM, RM_HOOK_PACK, RM_HOOK_UNPACK,
+    RM_HOOK_PUBLISH, RM_HOOK_RECEIVE, RM_HOOK_DAMAGE, RM_HOOK_AUTHORITY
+};
+typedef struct RmMonsterHookV1 {
+    uint32_t size, event, species, set_id, revision, area, action, hp;
+    uint32_t args[4], result[4];
+} RmMonsterHookV1;
+typedef struct RmControllerV1 {
+    uint32_t size, version;
+    void *user;
+    void (*update)(const struct RmHostApi *, void *, float dt);
+    void (*hud)(const struct RmHostApi *, void *, const struct RmHudFrame *);
+    int (*monster)(const struct RmHostApi *, void *, RmMonsterHookV1 *);
+} RmControllerV1;
+typedef int (*RmNativeRegisterControllerV1)(const struct RmHostApi *, const RmControllerV1 *);
+
+// Startup only. One JSON batch, or up to eight after registering a controller.
+// The host copies 1..1048576 UTF-8 bytes total, excluding NUL. 0 = queued, -1 = rejected.
 // Look up "rm_native_register_content_v1" dynamically; final GU registration is reported in the host log.
 typedef int (*RmNativeRegisterContentFn)(const struct RmHostApi *api, const char *json, uint32_t len);
 typedef RmNativeRegisterContentFn RmNativeForgeContentFn;  // old symbol remains an alias
@@ -23,8 +48,8 @@ typedef RmNativeRegisterContentFn RmNativeForgeContentFn;  // old symbol remains
 typedef int (*RmNativeRegisterStyleModuleV1)(const struct RmHostApi *api, const char *json, uint32_t len,
                                               const void *image, uint32_t bytes);
 
-// Optional, independent "rm_native_register_monsters_v1" export. Same once-at-init
-// batch as register_content. Requires controller.callback=true (legacy: native=true).
+// Optional, independent "rm_native_register_monsters_v1" export. One V1 or V2 batch per mod.
+// Requires controller.callback=true (legacy: native=true) or monster_overrides.
 // Only this mod's controlled species reach its handler.
 // Called synchronously on the GU simulation thread. Copy values, do not retain the
 // frame or reenter GU. All fields are 32-bit, positions and distances are GU units.

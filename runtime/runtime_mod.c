@@ -2532,8 +2532,15 @@ int runtime_mods_ui_draw_hud(int index, const RmHudFrame *frame) {
             return 1;
         }
         RmMod *prev = (RmMod *)g_native_running;
-        g_native_running = p->mod;
+        bool controller = p->mod->controller_panel && H->panels[p->mod->controller_panel - 1] == p;
+        if (controller && p->mod->controller_busy) return 1;
+        if (controller) p->mod->controller_busy = true;
+        g_native_running = p->mod->is_native ? p->mod : NULL;
+        RmCall *saved = t_lua_call;
+        t_lua_call = NULL;
         p->hud((const RmHostApi *)p->mod->native_api, p->nuser, frame);
+        if (controller) p->mod->controller_busy = false;
+        t_lua_call = saved;
         g_native_running = prev;
     }
     return 1;
@@ -3225,6 +3232,7 @@ static int content_kind(const char *kind, uint32_t *lo, uint32_t *hi) {
     if (!strcmp(kind, "quest") || !strcmp(kind, "quest_id")) { *lo = 0x100; *hi = 0xffff; return 9; }
     if (!strcmp(kind, "map") || !strcmp(kind, "map_id")) { *lo = 0x100; *hi = 0xffff; return 10; }
     if (!strcmp(kind, "recipe") || !strcmp(kind, "recipe_id")) { *lo = 0x100; *hi = 0xffff; return 11; }
+    if (!strcmp(kind, "custom")) { *lo = 1; *hi = 0xffff; return 13; }
     // Custom weapon-type IDs: 0..15 reserved for GU's native weapon types, 16..65535 for independent types
     // (same reservation as super-wzk WeaponId::FIRST_CUSTOM); cross-mod unique via the host claim table.
     if (!strcmp(kind, "weapon_type") || !strcmp(kind, "weapon_type_id")) { *lo = 16; *hi = 0xffff; return 12; }
@@ -3327,6 +3335,7 @@ static const char *kind_name_of_claim(int k) {
     case 10: return "map";
     case 11: return "recipe";
     case 12: return "weapon_type";
+    case 13: return "custom";
     default: return "?";
     }
 }
@@ -4597,14 +4606,18 @@ RM_NATIVE_EXPORT int rm_native_register_style_module_v1(const RmHostApi *api, co
 }
 RM_NATIVE_EXPORT int rm_native_register_monsters_v1(const RmHostApi *api, const char *json,
                                                          uint32_t len, RmMonsterThinkV1 think) {
-    if (!think || rm_native_register_content_v1(api, json, len)) return -1;
+    if (!think || !api || !g_native_running || api != g_native_running->native_api ||
+        native_api_mod(api) != g_native_running ||
+        rm_host_register_think(g_native_running, json, len)) return -1;
     g_native_running->monster_think = think;
     return 0;
 }
 
 RM_NATIVE_EXPORT int rm_native_register_monsters_v2(const RmHostApi *api, const char *json,
                                                          uint32_t len, RmMonsterThinkV2 think) {
-    if (!think || rm_native_register_content_v1(api, json, len)) return -1;
+    if (!think || !api || !g_native_running || api != g_native_running->native_api ||
+        native_api_mod(api) != g_native_running ||
+        rm_host_register_think(g_native_running, json, len)) return -1;
     g_native_running->monster_think2 = think;
     return 0;
 }
@@ -4627,7 +4640,7 @@ static __thread RmMonsterScope monster_scope;
 
 const RmMonsterObservationV1 *rm_script_monster_observation(const RmMod *mod, const RmMonsterFrameV1 **frame) {
     const RmMonsterScope *s = &monster_scope;
-    if (!mod || !s->data || s->owner != mod || !mod->script_think || !mod->monster_busy) return NULL;
+    if (!mod || !s->data || s->owner != mod || !mod->script_think || !mod->controller_busy) return NULL;
     if (frame) *frame = &s->view->base;
     return s->data;
 }
@@ -4636,7 +4649,7 @@ RM_NATIVE_EXPORT int rm_native_monster_observation_v1(const RmHostApi *api, cons
                                                      RmMonsterObservationV1 *out) {
     const RmMonsterScope *s = &monster_scope;
     if (!s->data || !api || !out || s->view != view || g_native_running != s->owner ||
-        !s->owner->monster_busy || !s->owner->monster_think2 || s->owner->native_api != api ||
+        !s->owner->controller_busy || !s->owner->monster_think2 || s->owner->native_api != api ||
         out->size != sizeof *out || out->version != 1) return -1;
     *out = *s->data;
     return 0;
@@ -4665,7 +4678,7 @@ static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterA
         return slot == 0 && cmd->data.air.dy >= -1536 && cmd->data.air.dy <= 1536 &&
                (cmd->data.air.probe == -1 || (cmd->data.air.probe >= 0 && cmd->data.air.probe <= 512));
     if (kind == RM_ACTION_POSE_PAIR)
-        return slot == 0 && cmd->data.pose.move < 1024 &&
+        return slot == 0 && cmd->data.pose.move < ((batch->world.flags & RM_WORLD_EXTENDED_MOVES) ? 4096u : 1024u) &&
                cmd->data.pose.weight >= 0 && cmd->data.pose.weight <= 1;
     if (kind == RM_ACTION_TRAP_BONUS)
         return slot == 0 && cmd->data.part.value > 0 && cmd->data.part.value <= 7200;
@@ -4700,7 +4713,7 @@ static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterA
                    (mode != RM_FLIGHT_HOVER || (!v[0] && !v[1] && !v[2]));
         }
         case RM_ACTION_SYNC:
-            return (w->flags & RM_WORLD_SYNC) && (slot < RM_ACTION_SLOTS || slot == 255) &&
+            return (w->flags & RM_WORLD_SYNC) && (slot < 16 || slot == 255) &&
                    cmd->data.sync.phase <= 255 && cmd->data.sync.state <= 255;
         case RM_ACTION_CAMERA:
             return !slot && cmd->data.camera.weight > 0 && cmd->data.camera.weight <= 1 &&
@@ -4725,7 +4738,7 @@ static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterA
                      monster_vector(&cmd->data.vitals.defense, 1, 0.01f, 8)));
         case RM_ACTION_PART:
             return slot < 8 && cmd->data.part.stagger <= INT16_MAX && cmd->data.part.durability <= INT16_MAX;
-        case RM_ACTION_ZONE: return slot < 8 && cmd->data.zone.row < 64;
+        case RM_ACTION_ZONE: return slot < 8 && cmd->data.zone.row < 256;
         case RM_ACTION_AILMENT:
             if (!slot) return cmd->data.ailment.frames <= 108000;
             if (slot <= RM_AILMENT_EXHAUST)
@@ -4814,7 +4827,7 @@ static int monster_action_state(const RmMonsterActions *batch, uint32_t slot, Rm
 static RmMonsterActions *native_actions(const RmHostApi *api, const RmMonsterViewV2 *view) {
     const RmMonsterScope *s = &monster_scope;
     return api && s->owner && s->view == view && g_native_running == s->owner &&
-           s->owner->monster_busy && s->owner->monster_think2 && s->owner->native_api == api ? s->actions : NULL;
+           s->owner->controller_busy && s->owner->monster_think2 && s->owner->native_api == api ? s->actions : NULL;
 }
 
 RM_NATIVE_EXPORT int rm_native_monster_action_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
@@ -4828,7 +4841,7 @@ RM_NATIVE_EXPORT int rm_native_monster_action_state_v1(const RmHostApi *api, con
 }
 
 static RmMonsterActions *script_actions(const RmMod *mod) {
-    return mod && mod == monster_scope.owner && mod->script_think && mod->monster_busy ? monster_scope.actions : NULL;
+    return mod && mod == monster_scope.owner && mod->script_think && mod->controller_busy ? monster_scope.actions : NULL;
 }
 
 const RmMonsterWorldV1 *rm_script_monster_world(const RmMod *mod) {
@@ -4953,9 +4966,9 @@ uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonster
     if (!owner || owner > (uint32_t)H->nmods || !H->initialized || H->shutting_down ||
         frame->size != sizeof *frame || frame->version != 1) return RM_MONSTER_DEFAULT;
     RmMod *m = H->mods[owner - 1];
-    if (!m || !m->monster_ready || (!m->monster_think && !m->monster_think2 && !m->script_think) || m->monster_busy ||
+    if (!m || !m->monster_ready || (!m->monster_think && !m->monster_think2 && !m->script_think) || m->controller_busy ||
         !m->active || m->failed || m->rollback_done || m->hooks_disabled) return RM_MONSTER_DEFAULT;
-    m->monster_busy = true;
+    m->controller_busy = true;
     uint32_t next = RM_MONSTER_DEFAULT;
     if (m->script_think) {
         // Never expose an enclosing hook's call handle or commit partial output after a trap.
@@ -4980,7 +4993,7 @@ uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonster
         g_native_running = prev;
         if (m->monster_think2 && monster_scope.view == view && monster_scope.owner == m) monster_scope.committed = true;
     }
-    m->monster_busy = false;
+    m->controller_busy = false;
     return next;
 }
 RM_NATIVE_EXPORT int rm_native_forge_content_v1(const RmHostApi *api, const char *json, uint32_t len) {
@@ -5329,6 +5342,61 @@ int rm_scene_present(void) {
     scene_reset = scene_closed = false;
     pthread_mutex_unlock(&scene_lock);
     return reset;
+}
+
+void rm_controller_error(RmMod *m, const char *reason) {
+    set_error("[rm:%s] controller: %.220s", m->id, reason);
+    LOG("[rm] %s\n", H->last_error);
+    callback_error(m);
+}
+
+int rm_host_register_controller(RmMod *m, const RmControllerV1 *s) {
+    if (!m || m->active || m->failed || m->rollback_done || H->shutting_down || m->controller.version ||
+        !s || s->size < sizeof *s || s->version != 1 || (!s->update && !s->hud && !s->monster)) {
+        set_error("register_controller_v1: one nonempty controller per mod during init only"); return -1;
+    }
+    if (s->hud) {
+        int h;
+        if (rm_host_ui_panel_add_ex(m, m->id, 0, 1, (void *)s->hud, s->user, 0, NULL,
+                                     0, 0, 0, 0, 0, 0, 0, &h)) return -1;
+        H->panels[h - 1]->hud = s->hud;
+        H->panels[h - 1]->active = 0;
+        m->controller_panel = h;
+    }
+    m->controller = *s;
+    return 0;
+}
+
+static void activate_controller(RmMod *m) {
+    if (!m->controller.version || mod_skip(m) || m->rollback_done) return;
+    m->controller_ready = true;
+    if (m->controller_panel) H->panels[m->controller_panel - 1]->active = 1;
+}
+
+RM_NATIVE_EXPORT int rm_native_register_controller_v1(const RmHostApi *api, const RmControllerV1 *s) {
+    RmMod *m = g_native_running;
+    return m && api && m->native_api == api && native_api_mod(api) == m ? rm_host_register_controller(m, s) : -1;
+}
+
+int rm_monster_hook(uint32_t owner, RmMonsterHookV1 *event) {
+    if (!owner || owner > (uint32_t)H->nmods || !H->initialized || H->shutting_down || !event ||
+        event->size != sizeof *event || !event->event || event->event > RM_HOOK_AUTHORITY) return 0;
+    RmMod *m = H->mods[owner - 1];
+    if (mod_skip(m) || !m->controller_ready || !m->controller.monster || m->controller_busy) return 0;
+    RmMonsterHookV1 copy = *event;
+    memset(copy.result, 0, sizeof copy.result);
+    RmMod *prev = g_native_running;
+    RmCall *saved = t_lua_call;
+    t_lua_call = NULL;
+    g_native_running = m->is_native ? m : NULL;
+    m->controller_busy = true;
+    int ok = m->controller.monster(m->native_api, m->controller.user, &copy);
+    m->controller_busy = false;
+    g_native_running = prev;
+    t_lua_call = saved;
+    if (ok != 1) return 0;
+    memcpy(event->result, copy.result, sizeof copy.result);
+    return 1;
 }
 
 RM_NATIVE_EXPORT int rm_native_hud_add(const RmHostApi *api, const RmHudSpec *spec, int *handle) {
@@ -6589,7 +6657,7 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
         free(api);
         m->native_lib = NULL;
         m->native_api = NULL;
-        if (i + 1 < ncand && (effects_after != effects_before || m->content_batch)) {
+        if (i + 1 < ncand && (effects_after != effects_before || m->batch_count || m->controller.version)) {
             snprintf(err, errsz, "init failed after registering host state; not retrying older ABI "
                                  "(declare native_abi_min/max or make failed rmod_init side-effect-free): %s",
                      (last && *last) ? last : "rmod_init returned an error");
@@ -7013,34 +7081,46 @@ int runtime_mods_romfs_layers(const char **out, int max) {
 int runtime_mods_content_pending(void) {
     for (int i = 0; i < H->nmods; ++i) {
         RmMod *m = H->mods[i];
-        if (m->content_batch && m->active && !m->failed && !m->rollback_done) return 1;
+        if (m->batch_count && m->active && !m->failed && !m->rollback_done) return 1;
     }
     return 0;
 }
 
 int rm_host_register_content(RmMod *m, const char *json, size_t len) {
-    if (!m || m->active || m->failed || m->content_batch || H->shutting_down) {
-        set_error("register_content: one batch during mod init only"); return -1;
+    // Retain the single-submit contract for existing mods; controllers explicitly opt into ordered batches.
+    if (!m || m->active || m->failed || m->rollback_done || H->shutting_down ||
+        (m->batch_count && !m->controller.version) || m->batch_count >= sizeof m->batches / sizeof m->batches[0]) {
+        set_error("register_content: init only, one batch (eight with controller_v1)"); return -1;
     }
-    if (!json || !len || len > RM_CONTENT_BATCH_MAX || memchr(json, 0, len)) {
-        set_error("register_content: expected 1..65536 bytes without NUL"); return -1;
+    if (!json || !len || len > RM_CONTENT_BATCH_MAX - m->batch_bytes || memchr(json, 0, len)) {
+        set_error("register_content: non-empty, no NUL, at most 1 MiB total per mod"); return -1;
     }
-    m->content_batch = malloc(len + 1);
-    if (!m->content_batch) { set_error("register_content: out of memory"); return -1; }
-    memcpy(m->content_batch, json, len);
-    m->content_batch[len] = 0;
+    char *copy = malloc(len + 1);
+    if (!copy) { set_error("register_content: out of memory"); return -1; }
+    memcpy(copy, json, len);
+    copy[len] = 0;
+    m->batches[m->batch_count++] = copy;
+    m->batch_bytes += (unsigned)len;
+    return 0;
+}
+
+int rm_host_register_think(RmMod *m, const char *json, size_t len) {
+    if (m && m->think_batch) { set_error("only one monster think batch"); return -1; }
+    if (rm_host_register_content(m, json, len)) return -1;
+    m->think_batch = m->batch_count;
     return 0;
 }
 
 // Code requires an explicit opt-in, never a filename or address in register_content JSON.
 int rm_host_register_style_module(RmMod *m, const char *json, size_t len, const void *image, size_t bytes) {
-    if (!image || bytes < 60 || bytes > RM_STYLE_MAX || memcmp(image, "RMS1", 4)) {
+    if (!m || m->style_module || !image || bytes < 60 || bytes > RM_STYLE_MAX || memcmp(image, "RMS1", 4)) {
         set_error("register_style_module_v1: expected RMS1 image (max 1MiB)"); return -1;
     }
     void *copy = malloc(bytes);
     if (!copy) { set_error("register_style_module_v1: out of memory"); return -1; }
     if (rm_host_register_content(m, json, len)) { free(copy); return -1; }
     memcpy(copy, image, bytes);
+    m->style_batch = m->batch_count;
     m->style_module = copy;
     m->style_size = (uint32_t)bytes;
     return 0;
@@ -7079,16 +7159,25 @@ void rm_host_content_error(const char *reason, size_t len) {
 void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, const char *, uint32_t)) {
     for (int i = 0; i < H->nmods; ++i) {
         RmMod *m = H->mods[i];
-        if (!m->content_batch) continue;
+        if (!m->batch_count) continue;
         RmKnown *k = known_find(m->id);
         registering = k;
         if (m->active && !m->failed && !m->rollback_done) {
-            monster_batch_owner = (m->monster_think || m->monster_think2 || m->script_think) ? (uint32_t)i + 1 : 0;
-            style_batch = m;
-            uint32_t rc = send ? send(cpu, m->content_batch, (uint32_t)strlen(m->content_batch)) : UINT32_MAX;
-            style_batch = NULL;
-            m->monster_ready = !rc && monster_batch_owner;
-            monster_batch_owner = 0;
+            uint32_t rc = send ? 0 : UINT32_MAX;
+            for (unsigned j = 0; !rc && j < m->batch_count; ++j) {
+                style_batch = j + 1 == m->style_batch ? m : NULL;
+                bool think = j + 1 == m->think_batch;
+                bool hooks = !style_batch && m->controller.monster;
+                monster_batch_owner = think || hooks ? (uint32_t)i + 1 : 0;
+                // Private adapter bits: 31 = hook channel, 30 = no V2 decision function for this batch.
+                if (hooks) monster_batch_owner |= think ? 0x80000000u : 0xc0000000u;
+                rc = send(cpu, m->batches[j], (uint32_t)strlen(m->batches[j]));
+                style_batch = NULL;
+                monster_batch_owner = 0;
+                if (!rc && think) m->monster_ready = true;
+                if (rc && j) LOG("[rm] %s: batch %u rejected; %u earlier batches remain registered\n", m->id, j+1, j);
+            }
+            if (!rc) activate_controller(m);
             if (k) {
                 k->batch_rc = rc;
                 atomic_store(&k->batch, !send ? BATCH_UNAVAILABLE : rc ? BATCH_REJECTED : BATCH_REGISTERED);
@@ -7097,11 +7186,11 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
                 !send ? " adapter unavailable" : rc && k && *k->diagnostic ? " " : "", rc && k ? k->diagnostic : "");
         }
         registering = NULL;
-        free(m->content_batch);
+        for (unsigned j = 0; j < m->batch_count; ++j) free(m->batches[j]);
         free(m->style_module);
         m->style_module = NULL;
         m->style_size = 0;
-        m->content_batch = NULL;
+        m->batch_count = 0;
     }
 }
 
@@ -7132,7 +7221,8 @@ void runtime_mods_init(const char *port_version) {
     }
     for (int i = 0; i < H->nmods; ++i) {
         RmMod *m = H->mods[i];
-        if (m->active && m->content_batch) {
+        if (m->active && !m->batch_count) activate_controller(m);
+        if (m->active && m->batch_count) {
             RmKnown *k = known_find(m->id);
             if (k) atomic_store(&k->batch, BATCH_PENDING);
         }
@@ -7179,7 +7269,7 @@ void runtime_mods_shutdown(void) {
         if (m->is_wasm && m->wasm_priv) rm_wasm_close(m);
         if (!m->is_native && !m->is_wasm && m->lua_priv) rm_lua_close(m);
         free_locales(m);
-        free(m->content_batch);
+        for (unsigned j = 0; j < m->batch_count; ++j) free(m->batches[j]);
         free(m->style_module);
         free(m);
     }
@@ -7319,6 +7409,19 @@ static void input_snapshot(void) {
 void runtime_mods_frame(float dt) {
     input_snapshot();
     if (!H->initialized || !H->active) return;
+    for (int i = 0; i < H->nmods && !H->shutting_down; ++i) {
+        RmMod *m = H->mods[i];
+        if (mod_skip(m) || !m->controller_ready || !m->controller.update || m->controller_busy) continue;
+        RmMod *prev = g_native_running;
+        RmCall *saved = t_lua_call;
+        t_lua_call = NULL;
+        g_native_running = m->is_native ? m : NULL;
+        m->controller_busy = true;
+        m->controller.update(m->native_api, m->controller.user, dt);
+        m->controller_busy = false;
+        g_native_running = prev;
+        t_lua_call = saved;
+    }
     int have_frame = 0;
     for (int i = 0; i < H->nevents; i++)
         if (H->events[i]->active && H->events[i]->mod->active && !H->events[i]->mod->hooks_disabled && !strcmp(H->events[i]->name, "host.frame")) {

@@ -1,6 +1,7 @@
 //! CommonLarge opt-ins. Patch only the registered species' private table.
 //! The retail vtable and the MonsterRegistryV1 layout remain untouched.
 use super::{DEFINITIONS, MonsterKind};
+use crate::monster::rm::{self, Hook};
 use crate::gu::{gu, read, set};
 use core::sync::atomic::{AtomicBool, Ordering};
 use gu_bindings::{
@@ -14,6 +15,7 @@ use gu_bindings::{
 
 #[derive(Default)]
 pub(super) struct Callbacks {
+    rm: Option<&'static ()>,
     combat: Option<&'static CombatHooks>,
     behavior: Option<&'static BehaviorExt>,
 }
@@ -61,6 +63,28 @@ fn bind<T: 'static>(
         }
         true
     })
+}
+
+pub(crate) fn bind_rm(kind: MonsterKind, events: &rm::Hooks) -> bool {
+    let slots = [
+        (140, 0x6bf54, events.has(Hook::Secondary), secondary as *const ()),
+        (143, 0x6bf6c, events.has(Hook::Flinch), flinch as *const ()),
+        (175, 0x6c034, events.has(Hook::Death), allow_death as *const ()),
+        (240, 0xc0908, events.has(Hook::Paint), painted as *const ()),
+        (247, 0x75224, events.has(Hook::Complete), complete as *const ()),
+    ];
+    if !bind(kind, &(), |c| &mut c.rm, &slots) { return false; }
+    if events.has(Hook::MapJoint) && !MAP.swap(true, Ordering::AcqRel) {
+        install!(gu_bindings::memory::text(), map_position);
+    }
+    true
+}
+
+unsafe fn rm_test(actor: u32, event: Hook, part: u32) -> Option<u32> {
+    let (ctx, _) = unsafe { lookup(actor, |c| c.rm) }?;
+    if !ctx.locally_owned() { return None; }
+    let [v @ 0..=1, ..] = rm::fire(&ctx, event, [part, 0, 0, 0])? else { return None; };
+    Some(v)
 }
 
 pub(crate) extern "C" fn register_combat(
@@ -158,6 +182,7 @@ unsafe extern "C" fn candidate(actor: u32, hit: u32) -> u32 {
     }
 }
 unsafe extern "C" fn secondary(actor: u32, part: u32) -> u32 {
+    if let Some(v) = unsafe { rm_test(actor, Hook::Secondary, part) } { return v; }
     if let Some((ctx, h)) = unsafe { lookup(actor, |c| c.combat) }
         && let Some(f) = h.allow_secondary
     {
@@ -166,6 +191,7 @@ unsafe extern "C" fn secondary(actor: u32, part: u32) -> u32 {
     unsafe { gu!(0x6bf54, actor, part) }
 }
 unsafe extern "C" fn flinch(actor: u32, part: u32) -> u32 {
+    if let Some(v) = unsafe { rm_test(actor, Hook::Flinch, part) } { return v; }
     if let Some((ctx, h)) = unsafe { lookup(actor, |c| c.combat) }
         && let Some(f) = h.break_flinch
     {
@@ -174,6 +200,7 @@ unsafe extern "C" fn flinch(actor: u32, part: u32) -> u32 {
     unsafe { gu!(0x6bf6c, actor, part) }
 }
 unsafe extern "C" fn allow_death(actor: u32) -> u32 {
+    if let Some(v) = unsafe { rm_test(actor, Hook::Death, 0) } { return v; }
     if let Some((ctx, h)) = unsafe { lookup(actor, |c| c.combat) }
         && let Some(f) = h.allow_death
     {
@@ -183,6 +210,11 @@ unsafe extern "C" fn allow_death(actor: u32) -> u32 {
 }
 unsafe extern "C" fn painted(actor: u32) -> u32 {
     let result = unsafe { gu!(0xc0908, actor) };
+    if let Some((ctx, _)) = unsafe { lookup(actor, |c| c.rm) }
+        && unsafe { read::<u8>(actor, 5609) } & 4 == 0
+    {
+        rm::fire(&ctx, Hook::Paint, [0; 4]);
+    }
     if let Some((mut ctx, h)) = unsafe { lookup(actor, |c| c.combat) }
         && let Some(f) = h.painted
         && unsafe { read::<u8>(actor, 5609) } & 4 == 0
@@ -191,12 +223,22 @@ unsafe extern "C" fn painted(actor: u32) -> u32 {
     }
     result
 }
+fn completion(ctx: &MonsterContext<'_>) -> Completion {
+    if let Some(gu_bindings::monster::ActionDecision::Replace { action, .. }) =
+        rm::decision(ctx, Hook::Complete, [0; 4])
+    {
+        return Completion::Resume(action);
+    }
+    let callback = DEFINITIONS.with(|m| m.get(&ctx.kind())?.callbacks.behavior?.complete);
+    callback.map_or(Completion::Native, |f| f(ctx))
+}
+
 unsafe extern "C" fn complete(actor: u32) -> u32 {
-    if let Some((ctx, h)) = unsafe { lookup(actor, |c| c.behavior) }
-        && let Some(f) = h.complete
+    if on_game_thread()
+        && let Some(ctx) = unsafe { MonsterContext::from_raw(actor) }
         && ctx.locally_owned()
         && ctx.current_action().group != 11
-        && let Completion::Resume(action) = f(&ctx)
+        && let Completion::Resume(action) = completion(&ctx)
     {
         unsafe {
             gu!(0xbc8b0, actor, 0);
@@ -274,7 +316,12 @@ unsafe fn look(actor: u32) -> u32 {
 gu_hook! { 0xc09c8,
 unsafe fn map_position(out: u32, actor: u32) -> u32 {
     let result = original!(out, actor);
-    if let Some((ctx, h)) = unsafe { lookup(actor, |c| c.behavior) }
+    if let Some((ctx, _)) = unsafe { lookup(actor, |c| c.rm) }
+        && let Some([joint @ 0..=254, ..]) = rm::fire(&ctx, Hook::MapJoint, [0; 4])
+        && let Some(pos) = ctx.character().joint_position(joint as u16)
+    {
+        unsafe { set(out, 0, pos) };
+    } else if let Some((ctx, h)) = unsafe { lookup(actor, |c| c.behavior) }
         && let Some(joint) = h.map_joint
         && let Some(pos) = ctx.character().joint_position(joint(&ctx))
     {

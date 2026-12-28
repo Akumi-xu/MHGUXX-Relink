@@ -216,7 +216,7 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 
 ## 8. 注册 GU 1.4.0 原生内容
 
-每个模组在初始化时提交一批 JSON。三种入口使用同一份协议，Native 和 WASM 不需要加载 Lua。
+三端在初始化时使用同一份 JSON 协议，Native 和 WASM 不需要加载 Lua。默认每模组一批；先注册[通用控制器 V1](../../docs/RUNTIME-MODS-API.md#rm-通用控制器-v1)可提交最多 8 批，JSON 合计 1 MiB。每个模组的怪物 V1/V2 决策批次和 RMS1 风格批次各最多一批。按序处理，失败即停，先前成功的批次不回滚。
 
 | 入口 | 调用方式 |
 | --- | --- |
@@ -225,7 +225,9 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 | WASM | 从 `rm` 导入 [`rm_register_content`](wasm/rmod_wasm.h)，传入 JSON 地址和字节数。 |
 
 - 武器、风格、道具、防具、狩技、怪物、奖励、任务、地图、图标、装备交易、护石及效果预设见[注册协议](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)。同一示例的三种实现使用相同 ID，只启用其中一个。
-- `resources` 预加载资源，`monsters[].behavior` 和 `bgm` 指定怪物行为与战斗音乐。资源须由作者提供。`monsters[].ailments` 可直接配置异常规则。
+- 通用控制器：Lua `rm.register_controller_v1(update,hud,monster_hook)`，WASM `rm_register_controller_v1(flags,exchange)`，Native 查找 `rm_native_register_controller_v1`。只需一种回调即可，不要求提交 GU 内容。[同源 C 测试](../../tests/controller_mod.c)分别编译为 Native 和 WASM；[Lua 示例和事件表](../../docs/RUNTIME-MODS-MONSTERS.md#rm-事件与决策)展示如何声明订阅和返回决策。
+- `kind="custom"` 为模组自定义内容留出 1..65535 的共享目录号，可用三端已有的占号、元数据与实例 API。它不是 GU 物种号，也不修改存档。
+- `resources` 每批最多预加载 512 个资源，`monsters[].behavior` 和 `bgm` 指定怪物行为与战斗音乐。资源须由作者提供。`monsters[].ailments` 可直接配置异常规则。
 - Lua、WASM 与原生 V2 回调均可选用 [`controller.observations`](../../docs/RUNTIME-MODS-MONSTERS.md#可选的-v2-时间轴关节与听者) 读取时间轴、额外关节、本地听者和镜头，并按需计算触发时机和声音方位。原有回调和交换区大小保持不变。
 - [逐帧决策、动态采集、站立平台与搬运](../../docs/RUNTIME-MODS-MONSTERS.md)：为对应的怪物设 `controller.callback=true`，用 `mhgu.native_rows(rows, think)` 或 `rm.register_monsters_v2`、`rm_register_monsters_v2`、`rm_native_register_monsters_v2` 替代普通入口。WASM 需导出 `rmod_monster_think_v2` 并保留一个静态交换区。`carry` 让单人猎人按 A 拾取或放下模组绘制的场景物件，不是平台搬运猎人。
 - [飞行与落地](../../docs/RUNTIME-MODS-MONSTERS.md#飞行与落地)可只写 `moves[].flight`。逐帧调度用 `controller.actions=true` 或顶层 `monster_overrides`；Lua `rm.monster_world_v1()`、WASM `rm_monster_world_v1`、Native `rm_native_monster_world_v1` 共用世界快照和命中队列。现有动作命令可控制目标、仇恨、攻防、异常、肉质、跟随、关节判定、镜头和场景破坏；离线单人支持[增援、撤退与换区](../../docs/RUNTIME-MODS-MONSTERS.md#单人增援撤退与换区)。`sync` / `sync_effects` 只回放动作和表现。
@@ -258,7 +260,7 @@ assert(rm.register_style_module_v1([[{"id":59271,"weapon":7,"name":"Probe","deta
 
 ### 8.1 内置内容 port 已移除（run205）
 
-PR #41 引入的内置内容 port（`tonfa`、`magnet-spike`、`accel-axe`、`tarnished`、6 个极之型、6 个怪物包、`frontier-maps`/`mh4u-maps`、`frontier-equipment`、`mhgu-utilities`）与 PR #48 的磁斩锤专用 API/事件/导出已按通用模组 API 原则移除；`ports` 不再是 content 批次字段，`sdk/runtime-mod/converters/` 离线 port 转换器也一并删除。武器的自定义风格/招式走[§8 的通用内容注册](#8-注册-gu-140-原生内容)（`styles`/`controllers`/`moves`/`hunter_arts` 等）；怪物走通用控制器与[怪物文档](../../docs/RUNTIME-MODS-MONSTERS.md)；不再有内置具体武器/怪物 port 或按 `Cargo.toml` feature 重编的方式。`magnet-spike` 专用接口已从导出中移除（导出 55 项）。
+PR #41 引入的内置内容 port（`tonfa`、`magnet-spike`、`accel-axe`、`tarnished`、6 个极之型、6 个怪物包、`frontier-maps`/`mh4u-maps`、`frontier-equipment`、`mhgu-utilities`）与 PR #48 的磁斩锤专用 API/事件/导出已按通用模组 API 原则移除；`ports` 不再是 content 批次字段，`sdk/runtime-mod/converters/` 离线 port 转换器也一并删除。武器的自定义风格/招式走[§8 的通用内容注册](#8-注册-gu-140-原生内容)（`styles`/`controllers`/`moves`/`hunter_arts` 等）；怪物走通用控制器与[怪物文档](../../docs/RUNTIME-MODS-MONSTERS.md)；不再有内置具体武器/怪物 port 或按 `Cargo.toml` feature 重编的方式。`magnet-spike` 专用接口已从导出中移除（run205 当时保留 55 项）。
 
 ## 9. WASM
 

@@ -99,10 +99,14 @@ unsafe fn resolve_battle_bgm(
     let kind = MonsterKind(unsafe { (candidate as *const u16).read_unaligned() });
     let set_id = unsafe { (candidate.add(6) as *const u16).read_unaligned() };
 
+    let selection = ENTRIES.with(|map| match map.get(&kind)?.select {
+        Track::Fixed(id) => Some(id),
+        _ => None,
+    }).and_then(|track| crate::monster::rm::bgm(kind, set_id, track));
     let resolved = ENTRIES.with(|map| {
         let entry = map.get_mut(&kind)?;
         let track = match entry.select {
-            Track::Fixed(id) => id,
+            Track::Fixed(id) => selection.unwrap_or(id),
             Track::Callback(f) => f(set_id),
         };
         if track == NO_OVERRIDE {
