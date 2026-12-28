@@ -179,9 +179,16 @@ static void gu_monster(Cpu *c) {
     const uint32_t prefix = sizeof view + sizeof out;
     bool extended = c->r[2] == prefix + sizeof(RmMonsterObservationV1);
     _Static_assert(sizeof(RmMonsterActionV1) == 80 && sizeof(RmMonsterActionStateV1) == 56 &&
-                   sizeof(RmMonsterActions) == 3460, "monster actions ABI");
+                   offsetof(RmMonsterActionV1, data.pose.weight) == 20 &&
+                   offsetof(RmMonsterActionV1, data.air.probe) == 20 &&
+                   offsetof(RmMonsterActionV1, data.grip.offset) == 32 &&
+                   offsetof(RmMonsterActionV1, data.grip.weight) == 44 &&
+                   offsetof(RmMonsterActions, combat) == 3460 && sizeof(RmMonsterCombatV1) == 72 &&
+                   offsetof(RmMonsterCombatV1, accepted) == 16 && offsetof(RmMonsterCombatV1, bearing) == 68 &&
+                   sizeof(RmMonsterActions) == 3532, "monster actions ABI");
     const uint32_t header = prefix + sizeof(RmMonsterObservationV1) + 4;
-    bool actions = c->r[2] == header + sizeof(RmMonsterActions);
+    bool combat = c->r[2] == header + sizeof(RmMonsterActions);
+    bool actions = combat || c->r[2] == header + offsetof(RmMonsterActions, combat);
     if (!owner || (!extended && !actions && c->r[2] != prefix) || !kernel_mapped(src, c->r[2])) return;
     memcpy(&view, G2H(src), sizeof view);
     if (actions) {
@@ -191,6 +198,12 @@ static void gu_monster(Cpu *c) {
         RmMonsterObservationV1 obs;
         if (observed) memcpy(&obs, G2H(src + prefix), sizeof obs);
         RmMonsterActions batch;
+        batch.combat = (RmMonsterCombatV1){0};
+        if (combat) {
+            memcpy(&batch.combat, G2H(src + header + offsetof(RmMonsterActions, combat)), sizeof batch.combat);
+            if (batch.combat.size != sizeof batch.combat || batch.combat.version != 1 ||
+                batch.combat.instance != view.base.instance) return;
+        }
         memcpy(batch.slots, G2H(src + header), sizeof batch.slots);
         batch.count = UINT32_MAX;
         uint32_t dest = src + header + sizeof batch.slots;

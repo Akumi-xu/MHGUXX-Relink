@@ -1,8 +1,12 @@
 //! Opt-in V2 command buffer. Only value types cross the host boundary.
 //! One controller owns its slots, independent of the two motion channels.
+mod combat;
+mod grip_pose;
+pub(super) use grip_pose::install as install_grip_pose;
 mod render;
 use super::{Controller, ENTRY, Exchange, Frame, REACTION, State};
 use alloc::boxed::Box;
+pub(super) use combat::{damage, reaction};
 use gu_bindings::monster::{
     context::MonsterContext,
     world::{self, WorldShape},
@@ -20,6 +24,8 @@ const MATERIAL: u32 = 6;
 const HIT_ZONE: u32 = 7;
 const BREAK_HP: u32 = 8;
 const TRAP_BONUS: u32 = 9;
+const POSE_PAIR: u32 = 10;
+const AIR_STEP: u32 = 11;
 const OVERRIDE: u32 = 1;
 const PIERCE: u32 = 2;
 const IGNORE_TERRAIN: u32 = 4;
@@ -65,11 +71,20 @@ struct Material {
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
+struct PosePair {
+    movement: u32,
+    weight: f32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
 union Data {
     attack: Attack,
     bone: Bone,
     material: Material,
     part_value: u32,
+    pose: PosePair,
+    air: [f32; 2],
+    grip: grip_pose::Joint,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -102,13 +117,15 @@ pub(crate) struct Packet {
     slots: [Snapshot; SLOTS],
     count: u32,
     commands: [Command; LIMIT],
+    combat: combat::Report,
 }
 const _: () = {
     assert!(size_of::<Snapshot>() == 56);
     assert!(size_of::<Command>() == 80);
     assert!(core::mem::offset_of!(Material, source) == 32);
     assert!(core::mem::offset_of!(Packet, slots) == 1188);
-    assert!(size_of::<Packet>() == 4648);
+    assert!(core::mem::offset_of!(Packet, combat) == 4648);
+    assert!(size_of::<Packet>() == 4720);
 };
 
 #[derive(Default, Clone, Copy)]
@@ -125,6 +142,101 @@ pub(super) struct Active {
     packet: Packet,
     live: [Live; SLOTS],
     pub(super) updated: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Jump {
+    pub(super) owned: bool,
+    fall_rate: f32,
+    pub(super) landed: bool,
+}
+
+impl Jump {
+    pub(super) fn signals(&self) -> u32 {
+        if self.owned {
+            1 << 16
+        } else if self.landed {
+            1 << 17
+        } else {
+            0
+        }
+    }
+
+    pub(super) fn reset(&mut self, ctx: &mut MonsterContext<'_>) {
+        if self.owned && ctx.movement_mode() == 1 {
+            ctx.set_flying(false);
+        }
+        *self = Self::default();
+    }
+
+    pub(super) fn update(
+        &mut self,
+        ctx: &mut MonsterContext<'_>,
+        f: Frame,
+        active: Option<&Active>,
+        terminal: Option<&super::AirSlain>,
+    ) {
+        // No callback commands are accepted after death. Only an existing
+        // controller-owned flight can descend through a terminal motion.
+        let fall = terminal.filter(|p| {
+            f.flags & (super::SLAIN | super::CAPTURED) == super::SLAIN
+                && u32::from(p.movement) == f.movement
+        });
+        let step = if let Some(p) = fall {
+            let before = self.fall_rate;
+            self.fall_rate = (before + p.gravity * f.delta).min(p.speed);
+            Some([-(before + self.fall_rate) * 0.5 * f.delta, 0.])
+        } else {
+            active
+                .filter(|a| a.updated)
+                .and_then(|a| a.packet.commands.get(..a.packet.count as usize))
+                .and_then(|cs| cs.iter().find(|c| c.kind == AIR_STEP && c.slot == 0))
+                .map(|cmd| unsafe { cmd.data.air })
+        };
+        // An air reaction may finish an existing controller-owned jump.
+        // It cannot initiate a jump, gain height or turn terrain checks off.
+        let reacting = f.flags & REACTION != 0 || fall.is_some();
+        if f.flags & super::AREA_CHANGED != 0 || (!reacting && f.flags & ENTRY != 0) {
+            self.reset(ctx);
+        }
+        let Some([dy, probe]) = step else {
+            self.reset(ctx);
+            return;
+        };
+        if f.flags & (super::RIDING | super::SEEK) != 0
+            || (f.flags & super::SLAIN != 0 && fall.is_none())
+            || reacting && (!self.owned || dy > 0. || probe < 0.)
+            || !ctx.locally_owned()
+            || !dy.is_finite()
+            || !(probe == -1. || (0.0..=512.).contains(&probe))
+            || self.owned && ctx.movement_mode() != 1
+        {
+            self.reset(ctx);
+            return;
+        }
+        // Never adopt a flight started by GU or by another controller. A
+        // sustained descent must release its request before taking off again.
+        if self.landed || f.delta <= 0. {
+            return;
+        }
+        if !self.owned {
+            if ctx.movement_mode() != 0 || !ctx.set_flying(true) {
+                return;
+            }
+            self.owned = true;
+        }
+        let mut p = ctx.simulation_position();
+        let limit = 192. * f.delta.min(8.);
+        p[1] += dy.clamp(-limit, limit);
+        ctx.set_motion_position(p);
+        if probe >= 0.
+            && (ctx.check_landing(probe)
+                || p[1] <= ctx.ground_height() && ctx.character().floor_at(p).is_none())
+        {
+            self.reset(ctx);
+            self.landed = true;
+        }
+    }
 }
 
 impl Active {
@@ -184,6 +296,7 @@ impl Active {
                         attack: Attack::default(),
                     },
                 }; LIMIT],
+                combat: combat::Report::default(),
             },
             live: [Live::default(); SLOTS],
             updated: false,
@@ -199,6 +312,7 @@ impl Drop for Active {
             }
         }
         render::clear(self.actor);
+        grip_pose::clear(self.actor);
     }
 }
 
@@ -361,7 +475,7 @@ impl Live {
 impl Controller {
     pub(super) fn dispatch_actions(
         &self,
-        ctx: &MonsterContext<'_>,
+        ctx: &mut MonsterContext<'_>,
         s: &mut State,
         exchange: &mut Exchange,
     ) -> u32 {
@@ -384,13 +498,46 @@ impl Controller {
         // Only opted-in spawns allocate the larger exchange. A failed call
         // leaves the sentinel in place and drops all pending and live work.
         packet.count = u32::MAX;
+        if self.combat {
+            packet.combat.prepare(f.instance);
+        }
         core::mem::swap(&mut packet.exchange, exchange);
         let next = crate::host::monster_actions(s.owner, packet);
+        // Callback reads are idempotent. Clear only after dispatch, independent
+        // of how many times the callback inspected this batch.
+        packet.combat = combat::Report::default();
         core::mem::swap(&mut packet.exchange, exchange);
         let Some(commands) = packet.commands.get(..packet.count as usize) else {
             return next;
         };
         for cmd in commands {
+            // Only the primary node owns the timeline, channels and events.
+            // Resolve a logical ID against this controller; never accept an
+            // arbitrary motion bank, sample or layer flag from a callback.
+            if cmd.kind == POSE_PAIR && cmd.slot == 0 && f.flags & (ENTRY | REACTION) == ENTRY {
+                let pose = unsafe { cmd.data.pose };
+                if let Ok(id) = u16::try_from(pose.movement)
+                    && let Some(other) = self.node(id)
+                    && let Some(base) = self.node(f.movement as u16)
+                    && !other.terminal
+                    && other.sustain.is_none()
+                    && !base.terminal
+                    && base.sustain.is_none()
+                    && base.first == other.first
+                    && base.clip != other.clip
+                    && pose.weight > 0.
+                    && pose.weight <= 1.
+                {
+                    ctx.play_clip_pair(
+                        [base.clip, other.clip],
+                        base.first.into(),
+                        base.blend.unwrap_or(3.),
+                        17,
+                        pose.weight,
+                    );
+                    ctx.set_motion_speed(base.speed.unwrap_or(1.));
+                }
+            }
             if cmd.kind <= CANCEL
                 && let Some(slot) = packet.slots.get_mut(cmd.slot as usize)
             {
