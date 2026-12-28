@@ -27,3 +27,9 @@ run214：主播模式增强（输入历史 + APM + 摇杆位置 + 位置/大小/
   2) `StreamerPosition=TopRight`、`StreamerSize=Large`、`StreamerCompactKeyboard=On`：`run214-streamer-custom.png` 显示右上角更大的紧凑键盘（Esc/F1–F12 + 主键区 + 鼠标，无导航/小键盘）、历史与 APM 60。
   3) `StreamerMode=Controller`：`run214-streamer-controller-history.png` 显示手柄图实际按下 B 高亮、历史 `R1 R1 L1 R1 R1 L2 R2 B`、`APM 24`（环境手柄在运行中有按键事件；日志确认 gamepad in use）→ 手柄 held/历史 token/APM 真机路径得到验证。
 - 未验证：摇杆位置点真机高亮（环境手柄未产生过阈值/非零轴移动；仅编译 + 轴 API + 楔形逻辑检查）、Auto 在键盘↔手柄间实机切换（run213 键盘路径 + 本次 Controller 强制显示）、`FaceButtons=Label` 物理标签真机、Android/Windows 实机、译文母语审校；黑边窗口按窗口角落定位（截图环境为 942×1014 带黑边，输入框落在窗口角落/黑边）；无鼠标移动显示；历史/APM 不持久化。
+
+== 提交后最终验证（master `931ee848`，run214）==
+- Android arm64 交叉编译：`make -j8 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview` → `android_rc=0`（仅编译未真机）。
+- GitHub `runtime-mods` CI（`931ee848`）：**success**。
+- GitHub Windows runtime CI（run `52296317482`，`931ee848`）：**success**（含 Windows 构建、`test-runtime-mod` 双后端、host-symbol 守卫；`58/58 exports OK`）。
+- 本地 `make ci` **1689 checks** 双后端、docs **93/0**、audio 57、rmod_check 22、native-abi v17、settings-locale 6；`test-settings`/`test-settings-panel`/`test-settings-locale`/`test-actions`/`preview-bindings` 通过；`make leak-runtime-mod` 未改运行时模块代码（run213 基线 1689/0、skip-WASM 1410/0）。
