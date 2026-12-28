@@ -104,21 +104,20 @@ static VkDescriptorSet scene_fx_set(VkImageView view, bool linear) {
     return set;
 }
 
-static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelineLayout layout, bool textured, bool rim) {
-    // Render passes are interned by the executor. Cache failures too, so an
-    // unsupported configuration cannot trigger a shader build every frame.
-    bool filter = layout == scene_edge_layout && layout != VK_NULL_HANDLE;
-    static struct { VkRenderPass rp; bool textured, filter, rim; VkPipeline pipe; } cache[48];
-    static size_t used;
-    for (size_t i = 0; i < used; i++)
-        if (cache[i].rp == rp && cache[i].textured == textured && cache[i].filter == filter && cache[i].rim == rim)
-            return cache[i].pipe;
-    if (used == sizeof cache / sizeof *cache) return VK_NULL_HANDLE;
-    size_t slot = used++;
-    cache[slot].rp = rp;
-    cache[slot].textured = textured;
-    cache[slot].filter = filter;
-    cache[slot].rim = rim;
+typedef struct {
+    VkRenderPass rp;
+    VkPipelineLayout layout;
+    uint32_t samples;
+    bool textured, filter, rim;
+    VkPipeline pipe;
+    _Atomic bool done;
+} ScenePipeline;
+
+// Only immutable pipeline inputs go to a worker. Never retain a frame,
+// a mod pointer, an attachment view or a command buffer across present.
+static void scene_fx_build(void *arg) {
+    ScenePipeline *p = arg;
+    bool textured = p->textured, filter = p->filter, rim = p->rim;
     // Integrate additive opacity over a short depth interval. Instancing
     // keeps the existing depth/stencil attachment, sample count and draw
     // order. No depth copy, feedback loop or extra render pass is needed.
@@ -296,7 +295,7 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
     VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
         .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1.f};
     VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-        .rasterizationSamples = (VkSampleCountFlagBits)samples};
+        .rasterizationSamples = (VkSampleCountFlagBits)p->samples};
     VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
         .depthTestEnable = !filter, .depthWriteEnable = VK_FALSE, .depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL};
     // Premultiply in the shader. Output alpha zero for additive RGB. Preserve
@@ -312,20 +311,65 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
     VkGraphicsPipelineCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .stageCount = 2, .pStages = stages, .pVertexInputState = &vi, .pInputAssemblyState = &ia,
         .pViewportState = &vp, .pRasterizationState = &rs, .pMultisampleState = &ms, .pDepthStencilState = &ds,
-        .pColorBlendState = &blend, .pDynamicState = &dy, .layout = layout, .renderPass = rp};
+        .pColorBlendState = &blend, .pDynamicState = &dy, .layout = p->layout, .renderPass = p->rp};
     if (!stages[0].module || !stages[1].module ||
-        vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &pi, NULL, &cache[slot].pipe) != VK_SUCCESS)
+        vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &pi, NULL, &p->pipe) != VK_SUCCESS) {
+        p->pipe = VK_NULL_HANDLE;
         LOG("[vk] Runtime Mod scene pipeline unavailable\n");
+    }
     for (size_t i = 0; i < 2; i++)
         if (stages[i].module) vkDestroyShaderModule(g_vk.dev, stages[i].module, NULL);
-    return cache[slot].pipe;
+    atomic_store_explicit(&p->done, true, memory_order_release);
 }
 
-// All draws opted in. Preflight each requested color-only pipeline
+// Render thread only. Render passes are interned. Keep failures in the
+// cache too. Speculative filters never displace an in-pass pipeline.
+static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelineLayout layout,
+                                    bool textured, bool rim, bool ahead) {
+    bool filter = layout == scene_edge_layout && layout != VK_NULL_HANDLE;
+    static ScenePipeline in_pass[48], edge[8];  // four scene colors x atlas/rim
+    ScenePipeline *cache = filter ? edge : in_pass;
+    size_t count = filter ? sizeof edge / sizeof *edge : sizeof in_pass / sizeof *in_pass;
+    for (size_t i = 0; i < count; i++) {
+        ScenePipeline *p = &cache[i];
+        if (!p->rp) {
+            p->rp = rp;
+            p->samples = samples;
+            p->layout = layout;
+            p->textured = textured;
+            p->filter = filter;
+            p->rim = rim;
+            if (ahead) run_job(scene_fx_build, p);
+            else scene_fx_build(p);
+        }
+        if (p->rp == rp && p->textured == textured && p->rim == rim)
+            return atomic_load_explicit(&p->done, memory_order_acquire) ? p->pipe : VK_NULL_HANDLE;
+    }
+    return VK_NULL_HANDLE;
+}
+
+// Preflight each requested color-only pipeline
 // before ending the main pass, so the original depth test remains available
 // if this device cannot use the optional path.
 static VkRenderPass scene_fx_filter_pass(const RmSceneFrame *frame, VkFormat color) {
-    if (!rm_scene_can_filter(frame) || !scene_fx_layout()) return VK_NULL_HANDLE;
+    bool mixed = !rm_scene_can_filter(frame);
+    bool atlas = false, rim = false, soft = false;
+    for (uint32_t i = 0; i < frame->count; i++) {
+        const RmSceneDraw *d = &frame->draws[i];
+        atlas |= d->atlas != 0;
+        rim |= (d->flags & RM_SCENE_RIM_V1) != 0;
+        soft |= (d->flags & RM_SCENE_SOFT_EDGE_V1) != 0;
+    }
+    // A mixed frame has to stay in the main pass. It is also a chance to
+    // prepare the same materials for a later, all-opted-in frame.
+    if (mixed) {
+        static uint8_t warmed[VK_FORMAT_R16G16B16A16_SFLOAT + 1];
+        unsigned mask = (atlas ? 1 : 0) | (rim ? 2 : 0);
+        if ((!soft && !rim) || (unsigned)color >= sizeof warmed || !(mask & ~warmed[color]) ||
+            !shader_prewarm_enabled()) return VK_NULL_HANDLE;
+        warmed[color] |= mask;
+    }
+    if (!scene_fx_layout()) return VK_NULL_HANDLE;
     if (!scene_edge_layout) {
         static bool tried;
         if (tried) return VK_NULL_HANDLE;
@@ -340,14 +384,12 @@ static VkRenderPass scene_fx_filter_pass(const RmSceneFrame *frame, VkFormat col
         }
     }
     VkRenderPass rp = vk_render_pass(&color, 1, VK_FORMAT_UNDEFINED, 1);
-    bool atlas = false, rim = false;
-    for (uint32_t i = 0; i < frame->count; i++) {
-        atlas |= frame->draws[i].atlas != 0;
-        rim |= (frame->draws[i].flags & RM_SCENE_RIM_V1) != 0;
-    }
-    if (!rp || (atlas && !scene_fx_pipeline(rp, 1, scene_edge_layout, true, false)) ||
-        (rim && !scene_fx_pipeline(rp, 1, scene_edge_layout, false, true))) return VK_NULL_HANDLE;
-    return rp;
+    if (!rp) return VK_NULL_HANDLE;
+    bool ready = true;
+    if (atlas && !scene_fx_pipeline(rp, 1, scene_edge_layout, true, false, mixed)) ready = false;
+    if (rim && !scene_fx_pipeline(rp, 1, scene_edge_layout, false, true, mixed)) ready = false;
+    // Pending or failed: keep the whole frame in the hardware depth path.
+    return !mixed && ready ? rp : VK_NULL_HANDLE;
 }
 
 static void scene_fx_draw(const RmSceneFrame *frame, VkRenderPass rp, uint32_t samples,
@@ -386,7 +428,7 @@ static void scene_fx_draw(const RmSceneFrame *frame, VkRenderPass rp, uint32_t s
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, l, 0, 1, &sets[index], 0, NULL);
         }
         bool rim = (d->flags & RM_SCENE_RIM_V1) != 0;
-        VkPipeline pipe = scene_fx_pipeline(rp, samples, l, d->atlas != 0, rim);
+        VkPipeline pipe = scene_fx_pipeline(rp, samples, l, d->atlas != 0, rim, false);
         if (!pipe) continue;
         if (pipe != current) {
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);

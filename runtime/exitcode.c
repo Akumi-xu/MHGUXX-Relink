@@ -30,6 +30,12 @@ const char *rt_exit_meaning(int code) {
 void rt_exit(int code) {
     g_status = code;
     LOG("[exit] code %d (%s)\n", code, rt_exit_meaning(code));
+#if defined(__ANDROID__) && !defined(MHGU_NULL_BACKEND)
+    if (code == EXIT_NORMAL || code == EXIT_RESTART) {
+        void vk_android_quit(void);
+        vk_android_quit();
+    }
+#endif
     exit(code);
 }
 

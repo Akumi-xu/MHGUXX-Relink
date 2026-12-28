@@ -33,7 +33,6 @@
 #include "hdr.h"
 #include "shaders.h"
 #include "../scene_pass.h"
-#include "scene_fx.h"
 #include "../../runtime_render_hooks.h"
 #include "../../mod_native_render.h"
 #include "vk.h"
@@ -711,9 +710,30 @@ static JobQueue translate_q = {NULL, NULL, NULL, NULL, PTHREAD_MUTEX_INITIALIZER
 
 static void *worker(void *a) {
     JobQueue *q = a;
+#ifdef __ANDROID__
+    // Driver builds for the cached and shipped lists can occupy three big
+    // cores well into a hunt. While playing, start a speculative build
+    // only if the pool is idle. A draw can still use every worker.
+    static unsigned busy;  // under compile_q.lock
+    bool worked = false;
+#endif
     for (;;) {
         pthread_mutex_lock(&q->lock);
+#ifdef __ANDROID__
+        if (worked) --busy;
+        while (!q->head && (!q->lhead || (q == &compile_q && busy && presence_in_quest())))
+            pthread_cond_wait(&q->cond, &q->lock);
+        if (vk_exiting()) {
+            pthread_mutex_unlock(&q->lock);
+            return NULL;
+        }
+        if (q == &compile_q) {
+            ++busy;
+            worked = true;
+        }
+#else
         while (!q->head && !q->lhead) pthread_cond_wait(&q->cond, &q->lock);
+#endif
         Job *j;
         if (q->head) {
             j = q->head;
@@ -723,6 +743,9 @@ static void *worker(void *a) {
             j = q->lhead;
             q->lhead = j->next;
             if (!q->lhead) q->ltail = NULL;
+#ifdef __ANDROID__
+            else if (q == &compile_q && !presence_in_quest()) pthread_cond_signal(&q->cond);
+#endif
         }
         pthread_mutex_unlock(&q->lock);
         j->fn(j->arg);
@@ -735,6 +758,10 @@ static bool sync_shaders(void) {
     static int v = -1;
     if (v < 0) v = getenv("MHGU_SYNC_SHADERS") != NULL;
     return v;
+}
+
+static bool shader_prewarm_enabled(void) {
+    return g_config.shader_prewarm && !getenv("MHGU_NO_PREWARM") && !sync_shaders();
 }
 
 static void enqueue(JobQueue *q, int nthreads, bool low, void (*fn)(void *), void *arg) {
@@ -757,6 +784,13 @@ static void enqueue(JobQueue *q, int nthreads, bool low, void (*fn)(void *), voi
 static pthread_mutex_t translate_lock = PTHREAD_MUTEX_INITIALIZER;
 static void run_translate(void (*fn)(void *), void *arg) { enqueue(&translate_q, 1, false, fn, arg); }
 static void run_job(void (*fn)(void *), void *arg) { enqueue(&compile_q, 3, false, fn, arg); }
+static void run_ahead(void (*fn)(void *), void *arg) {
+#ifdef __ANDROID__
+    enqueue(&compile_q, 3, true, fn, arg);
+#else
+    run_job(fn, arg);
+#endif
+}
 void vk_run_job(void (*fn)(void *), void *arg) { run_job(fn, arg); }  // (fsr.c: its capture shaders / pipelines)
 
 // A queued job a draw is waiting for goes to the front of its queue (the queues are FIFO, and an area load queues a
@@ -773,6 +807,7 @@ static void promote(JobQueue *q, void *arg) {
             j->next = q->head;
             q->head = j;
             if (!q->tail) q->tail = j;
+            if (low) pthread_cond_signal(&q->cond);
             goto done;
         }
     }
@@ -858,6 +893,8 @@ static bool await_build(_Atomic int *state, void *job, int64_t at_least_ns) {
     if (s == 1) stat_rescued++;
     return s == 1;
 }
+
+#include "scene_fx.h"
 
 // ================================================================== state
 typedef struct {
@@ -3341,7 +3378,7 @@ static void progcache_open(void) {
         Prog *p = progcache_tab[i].prog;
         if (!p || !p->prewarm) continue;
         atomic_store(&p->state, 0);
-        run_job(load_program, p);
+        run_ahead(load_program, p);
         used++;
     }
     LOG("[shader] program cache: %d programs (%d used before: building on the workers), read in %.0f ms\n", n, used,
@@ -3495,7 +3532,7 @@ static void prewarm_translate(void *arg) {
 // (game thread) nvnProgramSetShaders
 void backend_program_created(const NvnProgram *np) {
     static int on = -1;
-    if (on < 0) on = g_config.shader_prewarm && !getenv("MHGU_NO_PREWARM") && !sync_shaders();
+    if (on < 0) on = shader_prewarm_enabled();
     if (!on || !(np->stage_mask & 1) || !(np->stage_mask & 2)) return;
     PrewarmReq *r = malloc(sizeof *r);
     for (int i = 0; i < 2; i++) {
@@ -3685,7 +3722,7 @@ static void prewarm_pipelines(Prog *p) {
     pthread_mutex_unlock(&ready_lock);
     for (Pipe *next; q; q = next) {
         next = q->next;
-        if (atomic_load(&p->state) == 1) run_job(build_pipeline, q);
+        if (atomic_load(&p->state) == 1) run_ahead(build_pipeline, q);
         else set_state(&q->state, 2, 0);
     }
 }
@@ -3822,7 +3859,7 @@ static int plist_attach_one(Prog *p, const ListRec *r, const VkFormat color[8], 
     int s = atomic_load(&p->state);
     if (s != 1 && s != 2) pp->next = p->prewarm, p->prewarm = pp;
     pthread_mutex_unlock(&ready_lock);
-    if (s == 1) run_job(build_pipeline, pp);
+    if (s == 1) run_ahead(build_pipeline, pp);
     else if (s == 2) set_state(&pp->state, 2, 0);
     return 1;
 }
