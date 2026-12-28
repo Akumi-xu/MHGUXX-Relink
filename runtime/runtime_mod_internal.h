@@ -196,6 +196,7 @@ int rm_host_ui_panel_add_ex(RmMod *mod, const char *title, int fn_ref, int is_na
                             void *wfn, int input, int has_pos, float px, float py, int has_size, float pw, float ph, int *out_handle);
 int rm_host_ui_page_add(RmMod *mod, const char *title, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle);
 int rm_host_ui_panel_remove(RmMod *mod, int handle);
+int rm_host_wasm_hud_add(RmMod *mod, void *wfn);
 void rm_host_ui_text(const char *text);
 int rm_host_ui_button(const char *label);
 int rm_host_ui_checkbox(const char *label, int value);

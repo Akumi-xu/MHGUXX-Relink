@@ -2705,6 +2705,29 @@ static void test_memory_patches(void) {
 #endif
 
 #if defined(__linux__) || defined(_WIN32)
+static int screen_ops;
+static void screen_measure(float size, const char *s, float *w, float *h) {
+    CHECK(size == 18 && !strcmp(s, "A中"));
+    *w = 24;
+    *h = size;
+    screen_ops++;
+}
+static void screen_text(float x, float y, float size, uint32_t color, const char *s) {
+    CHECK(x == 1 && y == 2 && size == 18 && color == 0x11223344 && !strcmp(s, "A中"));
+    screen_ops++;
+}
+static void screen_rect(float x, float y, float r, float b, uint32_t color, float rounding) {
+    CHECK(x == 1 && y == 2 && r == 3 && b == 4 && color == 0x55667788 && rounding == 2);
+    screen_ops++;
+}
+static void screen_circle(float x, float y, float radius, uint32_t color) {
+    CHECK(x == 5 && y == 6 && radius == 7 && color == 0x12345678);
+    screen_ops++;
+}
+static void screen_triangle(float x, float y, float x2, float y2, float x3, float y3, uint32_t color) {
+    CHECK(x == 10 && y == 11 && x2 == 12 && y2 == 13 && x3 == 14 && y3 == 15 && color == 0xabcdef01);
+    screen_ops++;
+}
 static void test_wasm_p4(void) {
     printf("\n== P4.3 WASM parity: keybinds, TCP/UDP loopback, HUD panel, input snapshot ==\n");
     const char *ids[] = {"wasm-p4"};
@@ -2716,6 +2739,21 @@ static void test_wasm_p4(void) {
     printf("wasm-p4: loaded=%d failed=%d err=%s panels=%d\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
            runtime_mods_last_init_error(), runtime_mods_ui_panel_count());
     CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_ui_panel_count() == 3 && !runtime_mods_ui_panel_input(2) && !runtime_mods_ui_panel_page(2));
+    CHECK(runtime_mods_ui_panel_draw(2) == -1);
+    RmHudFrame hud = {sizeof hud, RM_HUD_VERSION, 960, 540, 1, test_hud_image, screen_rect, screen_circle,
+                      screen_triangle, screen_text, screen_measure};
+    screen_ops = hud_seen = 0;
+    CHECK(runtime_mods_ui_draw_hud(0, &hud) == 0);
+    hud.size--;
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) == 1 && !screen_ops && !hud_seen);
+    hud.size++;
+    hud.menu_open = 0;
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) == 1 && !screen_ops && !hud_seen);
+    hud.menu_open = 1;
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) == 1 && screen_ops == 5 && hud_seen);
+    CHECK(!runtime_mods_ui_draw_hud(2, &hud));
+    hud_seen = 0;
     CHECK(runtime_mods_ui_panel_count() == 2 && runtime_mods_ui_panel_input(0) == 0 && runtime_mods_ui_panel_page(0) == 0);
     CHECK(runtime_mods_ui_panel_input(1) == 1 && runtime_mods_ui_panel_page(1) == 1);
     float px = 0, py = 0, pw = 0, ph = 0;
@@ -2747,6 +2785,17 @@ static void test_wasm_p4(void) {
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm-p4") && !strcmp(g_notice_text, "input-ok"));
     CHECK(g_in_mouse_free == 0);
     CHECK(runtime_mods_error_count("wasm-p4") == 0);
+    stop();
+
+    // A trap must leave the instance usable and eventually disable all the mod's callbacks.
+    start(ids, 1);
+    hud.width = 640;
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) && runtime_mods_error_count("wasm-p4") == 1);
+    CHECK(strstr(runtime_mods_last_error(), "HUD error") != NULL);
+    CHECK(runtime_mods_ui_panel_count() == 3);
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) && runtime_mods_error_count("wasm-p4") == 2);
+    CHECK(runtime_mods_ui_draw_hud(2, &hud) && runtime_mods_error_count("wasm-p4") == 3);
+    CHECK(!runtime_mods_ui_panel_count() && !runtime_mods_ui_draw_hud(2, &hud));
     stop();
 }
 

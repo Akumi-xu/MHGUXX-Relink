@@ -982,6 +982,32 @@ mhgu.finalize()
 - 示例：`sdk/runtime-mod/examples/ui-font/`（加载 `@jetbrains` 22px / 14px + `@emoji` 26px，面板内切换并绘制中文/日文/韩文/俄文/emoji）。无头：`test_ui_font_api`（fake ops 验证 `ui_font`/`ui_font_raw`/`ui_font_use`、归属与面板字体绑定、native 导出）+ `wasm_p4_mod` 字体 import 探针。实机：run187 截图见 `evidence/p2/run187-mod-ui-font.png`。
 - 边界：ImGui 保持 16 位 `ImWchar`（Forge 插件 ABI 的 `ImFont`/`ImFontConfig` 布局依赖它）；`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射到 BMP PUA U+E000..U+EAFF，内置 `NotoEmoji-Regular.ttf` 提供对应 PUA 字形（`tools/remap_emoji_font.py`），因此 emoji 在宿主/RM/Forge 文本里都能显示且不破坏 Forge ABI；颜色 emoji（CBDT/CBLC）不支持；字体只支持 stb_truetype 能读的 TTF/CFF；Forge 插件继续用其 ImGui 字体 API（`AddFontFromFileTTF`/`AddFontFromMemoryTTF`）且 16 位 `ImWchar` ABI 不变（静态 GlyphRanges 数组保持兼容）；单个补充平面 emoji 可显示，ZWJ 组合序列按独立字形呈现（ImGui 不做字形整形）。
 
+#### 6.2 WASM 透明前景 HUD
+
+需要按屏幕像素绘制图标、冷却进度或文字时，使用 `rm_hud_add(RM_STR("draw"))`。回调与 native 的 `rm_native_hud_add` 共用前景绘制层。HUD 没有窗口背景，不接收输入，也不能获取焦点。需要按钮或编辑控件时仍可另建普通面板。
+
+```c
+#include "rmod_wasm.h"
+
+RM_EXPORT("draw") void draw(float width, float height, int menu_open) {
+    if (menu_open) return;
+    float w, h;
+    if (rm_hud_measure(20, RM_STR("就绪"), &w, &h)) return;
+    float x = (width - w) * 0.5f, y = height - h - 36;
+    rm_hud_rect(x - 8, y - 4, x + w + 8, y + h + 4, 0x202020b0, 4);
+    rm_hud_text(x, y, 20, 0xffffffff, RM_STR("就绪"));
+}
+
+RM_EXPORT("rmod_init") int rmod_init(void) {
+    return rm_hud_add(RM_STR("draw")) > 0 ? 0 : 1;
+}
+```
+
+- 回调签名为 `(f32, f32, i32) -> void`，参数依次为显示宽度、高度与宿主菜单状态。注册成功返回正整数句柄，可用 `rm_ui_panel_remove(handle)` 移除。找不到导出函数、签名不符或面板已满时返回 `-1`。
+- `rm_hud_image`、`rm_hud_rect` 取两个对角点。图像使用本模组的 `rm_ui_texture_file` 或 `rm_ui_texture_raw` 句柄，UV 在 0 到 1 之间，可裁切图集。`rm_hud_circle`、`rm_hud_triangle` 和矩形均为填充图形。屏幕原点在左上，颜色为 `0xRRGGBBAA`。
+- `rm_hud_measure` 和 `rm_hud_text` 使用同一字体，字号大于 0 且不超过 512 像素。文字长度为 1 到 400 个 UTF-8 字节，不含 NUL。两项测量结果写入模组内存中的两个 `float`。
+- 以上六个绘制与测量函数仅在 HUD 回调内可用。提交返回 0，参数无效或当前绘制操作不可用时返回 `-1`。宿主绘制指针始终留在宿主侧。使用这些新导入的模组需要支持它们的启动器版本。完整签名见 [WASM 头文件](../sdk/runtime-mod/wasm/rmod_wasm.h)。
+
 ### 7. 兼容、安全与边界
 
 - 不修改 `RmHostApi` v17 / `RmHookFn` / `RmUiOps`；新能力走独立导出或 Lua 内部（见 native ABI 政策）。
