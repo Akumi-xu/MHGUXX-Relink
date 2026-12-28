@@ -153,9 +153,19 @@ impl<'a> Character<'a> {
     /// A missing model, animation set, or clip is a no-op. Selecting an
     /// already playing clip leaves its frame alone. No model pointers escape.
     pub fn select_material_animation(self, group: u8, name: &core::ffi::CStr) -> bool {
+        self.material_clip(group, name, true).is_some()
+    }
+
+    /// Return the requested clip index and whether it is selected on every matching material.
+    pub fn material_clip(
+        self,
+        group: u8,
+        name: &core::ffi::CStr,
+        select: bool,
+    ) -> Option<(u16, bool)> {
         let count = self.0.get::<u32>(Field::at(252));
         if count == 0 || self.0.get::<u32>(Field::at(248)) == 0 {
-            return false;
+            return None;
         }
         unsafe {
             let get: unsafe extern "C" fn(u32, u32) -> u32 = core::mem::transmute(entry(0x890adc));
@@ -163,7 +173,8 @@ impl<'a> Character<'a> {
                 core::mem::transmute(entry(0xb0bb0c));
             let play: unsafe extern "C" fn(u32, u32, u16) -> u32 =
                 core::mem::transmute(entry(0xb0cab0));
-            let mut found = false;
+            let mut found = None;
+            let mut active = true;
             for i in 0..count {
                 let Some(mat) = Object::at(get(self.0.addr(), i)) else {
                     continue;
@@ -183,10 +194,11 @@ impl<'a> Character<'a> {
                 if index == u16::MAX {
                     continue;
                 }
-                if mat.get::<u16>(Field::at(80)) != index {
+                if select && mat.get::<u16>(Field::at(80)) != index {
                     play(mat.addr(), 0, index);
                 }
-                found = true;
+                active &= mat.get::<u16>(Field::at(80)) == index;
+                found = Some((index, active));
             }
             found
         }

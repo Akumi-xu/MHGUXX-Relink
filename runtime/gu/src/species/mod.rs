@@ -54,8 +54,27 @@ pub(crate) fn common_large(id: MonsterKind) -> bool {
     })
 }
 
-// A species with a private name, points or resources consumes a dense row. Check the
-// whole batch before publishing the first definition to the append-only table.
+pub(crate) fn resource_info(kind: MonsterKind) -> [u32; 4] {
+    let native = retail(kind.get().into());
+    DEFINITIONS.with(|defs| {
+        let used = defs
+            .values()
+            .filter(|d| d.layout >= custom::FIRST as u32)
+            .count();
+        let next = custom::next_row(used).unwrap_or(255);
+        [
+            native.is_some() as u32,
+            defs.contains_key(&kind) as u32,
+            defs.get(&kind)
+                .map(|d| d.layout)
+                .or(native)
+                .unwrap_or(u32::MAX),
+            255 - next,
+        ]
+    })
+}
+
+// Preflight the whole batch before publishing any private rows to the append-only table.
 pub(crate) fn has_room(additional: usize) -> bool {
     additional == 0
         || DEFINITIONS.with(|defs| {
@@ -71,6 +90,13 @@ pub(crate) fn texture_taken(code: u32) -> bool {
     DEFINITIONS.with(|defs| defs.values().any(|d| d.data.texture.is_some() && d.data.icon == Some(code - 1)))
 }
 
+pub(crate) fn can_summon(kind: MonsterKind) -> bool {
+    // The native queue indexes a retail-only table; never pass a private row.
+    is_retail(kind) || DEFINITIONS.with(|defs| {
+        defs.get(&kind).is_some_and(|d| d.layout < custom::FIRST as u32)
+    })
+}
+
 pub(crate) fn is_retail(id: MonsterKind) -> bool {
     retail(id.get().into()).is_some()
 }
@@ -84,7 +110,13 @@ unsafe extern "C" fn register_species(raw: *const SpeciesRegistration) -> i32 {
         return 2;
     }
     let reg = unsafe { &*raw };
-    if reg.keys.is_null() || !reg.id.is_valid_large() {
+    if reg.keys.is_null()
+        || !reg.id.is_species()
+        || reg.id.is_small()
+            && (reg.base_kind != BASE_KIND_NATIVE
+                || reg.resource_template != reg.base_template
+                || reg.resource_kind != RESOURCE_KIND_NATIVE)
+    {
         return 2;
     }
     if retail(reg.id.get().into()).is_some() {
@@ -94,7 +126,8 @@ unsafe extern "C" fn register_species(raw: *const SpeciesRegistration) -> i32 {
     let base_template = match reg.base_kind {
         BASE_KIND_COMMON_LARGE | BASE_KIND_COMMON_LARGE_NO_TERRAIN => None,
         BASE_KIND_NATIVE => {
-            if !reg.base_template.is_valid_large() {
+            if !reg.base_template.is_species() || reg.base_template.is_small() != reg.id.is_small()
+            {
                 return 2;
             }
             let Some(row) = retail(reg.base_template.get().into()) else {
@@ -117,7 +150,9 @@ unsafe extern "C" fn register_species(raw: *const SpeciesRegistration) -> i32 {
             None
         }
         RESOURCE_KIND_NATIVE => {
-            if !reg.resource_template.is_valid_large() {
+            if !reg.resource_template.is_species()
+                || reg.resource_template.is_small() != reg.id.is_small()
+            {
                 return 2;
             }
             let Some(row) = retail(reg.resource_template.get().into()) else {
@@ -215,6 +250,9 @@ unsafe extern "C" fn register_species(raw: *const SpeciesRegistration) -> i32 {
         || !data.keys.is_empty()
         || data.names.is_some()
         || data.points.is_some();
+    if reg.id.is_small() && needs_custom_row {
+        return 2;
+    }
     let needs_custom_hooks = needs_custom_row
         || data.base_template.is_none()
         || data.base_template != data.resource_template

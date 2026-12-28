@@ -647,6 +647,7 @@ impl State {
 }
 
 pub(crate) use actions::{body_pass, incoming};
+pub(crate) use actions::{enable_settlements, reinforce_at, solo_quest, withdraw};
 
 fn retire_state(mut s: State) {
     s.actions = None;
@@ -683,7 +684,34 @@ extern "C" fn confirmed_hit(ctx: &MonsterContext<'_>, hit: &mut HunterHit<'_>) {
     });
 }
 
+// A handoff retires the old cursor, contacts and field nodes before the direct
+// driver can write. Resuming creates a fresh graph instance, never a stale pose.
+pub(crate) fn yield_graph(ctx: &mut MonsterContext<'_>, owner: u32) -> bool {
+    if !CONTROLLERS.with(|all| {
+        all.get(&ctx.kind()).is_some_and(|(c, o)| {
+            (*o == owner || !c.native) && c.stock_slots.is_none() && c.sync == 0
+        })
+    }) {
+        return false;
+    }
+    let actor = ctx.actor_address();
+    if let Some(mut s) = ACTORS.with(|all| all.remove(&actor)) {
+        s.land(ctx);
+        if let Some(previous) = s.riding_table.take() {
+            ctx.leave_riding_table(previous);
+        }
+        s.jump.reset(ctx);
+        retire_state(s);
+    }
+    ctx.close_attacks();
+    ctx.restart_motion_sequence();
+    true
+}
+
 unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId) {
+    if crate::monster::rm::ops::direct_mode(ctx) {
+        return;
+    }
     let actor = ctx.actor_address();
     let kind = ctx.kind();
     let Some((c, owner)) = CONTROLLERS.with(|list| list.get(&kind).copied()) else {

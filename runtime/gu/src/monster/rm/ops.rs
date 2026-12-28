@@ -1,6 +1,11 @@
 //! Operations are synchronous and scoped to the actor selected by the adapter, never by a mod.
 use super::*;
+mod direct;
+mod field;
+pub(crate) mod peer;
 use crate::species::controller::{has_graph, manifest};
+pub(crate) use direct::{direct_mode, requested};
+pub(crate) use field::{group_floor, queued, settled, step};
 use gu_bindings::{
     gather::BodyCarve,
     geometry::Angle,
@@ -44,6 +49,37 @@ const CARVE_VOLUME: u32 = 29;
 pub(crate) const PROFILE: u32 = 30;
 pub(crate) const PROGRAM: u32 = 31;
 pub(crate) const OVERLAY: u32 = 32;
+const CONTEXT: u32 = 33;
+const MOTION: u32 = 34;
+const JOINT: u32 = 35;
+const FOCUS: u32 = 36;
+const MEMBER: u32 = 37;
+const ROSTER: u32 = 38;
+const TRACE: u32 = 39;
+const GROUND: u32 = 40;
+const DRAW: u32 = 41;
+const MATERIAL: u32 = 42;
+const TRANSITION: u32 = 43;
+const PLAY: u32 = 44;
+const SPEED: u32 = 45;
+const WORLD_CREATE: u32 = 46;
+const WORLD_UPDATE: u32 = 47;
+const WORLD_STATE: u32 = 48;
+const WORLD_CANCEL: u32 = 49;
+const INITIALIZE: u32 = 50;
+const HOOK_GATE: u32 = 51;
+const CONTROL: u32 = 52;
+const METER: u32 = 53;
+const RIDING: u32 = 54;
+const NODE: u32 = 55;
+const NODE_STATE: u32 = 56;
+const NODE_CLOSE: u32 = 57;
+const GROUP: u32 = 58;
+const GROUP_STATE: u32 = 59;
+const WAVE: u32 = 60;
+const RESOURCE: u32 = 61;
+const EXCHANGE: u32 = 62;
+const CARRY: u32 = 63;
 
 #[repr(C)]
 struct Op {
@@ -89,6 +125,14 @@ static SURFACES: Shared<BTreeMap<(u32, u32), DynamicCollisionHandle>> =
 static BODIES: Shared<BTreeMap<u32, BodyCarve>> = Shared::new(BTreeMap::new());
 
 pub(super) fn retire(actor: u32) {
+    direct::requested(actor);
+    field::clear(actor);
+    peer::clear(actor);
+    clear_controls(actor);
+}
+
+fn clear_controls(actor: u32) {
+    direct::clear(actor);
     BODIES.with(|all| all.remove(&actor));
     while let Some(handle) = SURFACES.with(|all| {
         let (&key, _) = all.range((actor, 0)..=(actor, 15)).next()?;
@@ -118,9 +162,13 @@ impl Op {
         if self.size != 128
             || self.version != 1
             || !v.iter().all(|x| x.abs() <= 1_000_000.)
-            || !json.is_empty() && !(PROFILE..=OVERLAY).contains(&self.op)
+            || !json.is_empty() && !matches!(self.op, PROFILE..=OVERLAY | MATERIAL | NODE)
         {
             return None;
+        }
+        if self.op == RESOURCE {
+            self.result = crate::species::resource_info(MonsterKind(slot.try_into().ok()?));
+            return Some(());
         }
         if matches!(self.op, SPECIES | RECORD) {
             let api = SpeciesManager::current()?;
@@ -151,6 +199,7 @@ impl Op {
             return None;
         }
         match self.op {
+            CONTEXT..=CARRY => self.extended(owner, event, &mut ctx, json)?,
             ACTION => {
                 self.result = [
                     ctx.action_seed().into(),
@@ -207,6 +256,12 @@ impl Op {
                 // An action graph already owns the two contacts, attachment and motion cursor.
                 if matches!(self.op, OPEN_CHANNEL..=RELEASE_PARENT | MOTION_POSE..=OVERLAY)
                     && has_graph(kind)
+                    && !direct_mode(&ctx)
+                {
+                    return None;
+                }
+                if kind.is_small()
+                    && !matches!(self.op, OPEN_CHANNEL..=CHANNEL_HIT | MOTION_SEQUENCE..=RESTART_SEQUENCE | PROFILE | PROGRAM)
                 {
                     return None;
                 }
@@ -254,10 +309,13 @@ impl Op {
                             OPEN_CHANNEL => {
                                 let row = a.try_into().ok()?;
                                 manifest::check_row(actor, row, sub.options.attack_rows).ok()?;
+                                if c & !0x1407 != 0 || b >= 2 && c != 0 {
+                                    return None;
+                                }
                                 let serial = match b {
-                                    0 => ctx.try_open_attack_channel(ch, row, 0, None),
+                                    0 => ctx.try_open_attack_channel(ch, row, c, None),
                                     1 if (0.0..=7200.).contains(&v[0]) => {
-                                        ctx.try_open_attack_channel(ch, row, 0, Some(v[0]))
+                                        ctx.try_open_attack_channel(ch, row, c, Some(v[0]))
                                     }
                                     2 => ctx.open_linked_attack_channel(ch, row, None),
                                     3 => ctx.open_linked_attack_channel(ch, row, Some(live?)),

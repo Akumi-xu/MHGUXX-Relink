@@ -78,6 +78,11 @@ impl MonsterKind {
         (self.0 & 0x1000) != 0
     }
 
+    /// GU species ID including small species, but excluding reserved upper flags.
+    pub const fn is_species(self) -> bool {
+        self.base_id() != 0 && self.0 < 0x2000
+    }
+
     /// Whether this ID is a valid large-monster species/variant (`base_id` in `1..=255`, `sub_id` in `0..=15`, no upper flags).
     pub const fn is_valid_large(self) -> bool {
         self.base_id() != 0 && (self.0 & 0xF000) == 0

@@ -307,6 +307,16 @@ pub(crate) unsafe fn resolved(
     });
 }
 
+pub(super) fn hunter_slot(actor: u32, part: u8) -> u32 {
+    CURRENT.with(|s| {
+        s.as_ref()
+            .filter(|c| c.target == actor)
+            .and_then(|c| c.roll.as_ref())
+            .filter(|r| r.part == part)
+            .map_or(255, |r| r.hunter_slot.into())
+    })
+}
+
 pub(super) fn accepted(ctx: &MonsterContext<'_>, part: u8, amount: u32) {
     if ENABLED.load(Ordering::Acquire) {
         let event = CURRENT.with(|slot| {

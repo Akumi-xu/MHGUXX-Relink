@@ -327,8 +327,12 @@ impl World {
     }
 }
 
-pub(super) fn install() {
-    install!(gu_bindings::memory::text(), settle);
+pub(crate) fn install() {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    static INSTALLED: AtomicBool = AtomicBool::new(false);
+    if !INSTALLED.swap(true, Ordering::AcqRel) {
+        install!(gu_bindings::memory::text(), settle);
+    }
 }
 
 // Only a live independent parent of this mod may receive a child's HP loss.
@@ -366,12 +370,14 @@ unsafe fn settle(actor: u32) -> u32 {
     let Some(ctx) = (unsafe { MonsterContext::from_raw(actor) }) else { return original!(actor) };
     let spawn = ctx.spawn();
     let status = unsafe { read::<u32>(actor, 5160) };
+    let extra = crate::monster::rm::ops::group_floor(&ctx);
     let Some((mut min_hp, relay, owner)) = ACTORS.with(|all| {
         let s = all.get(&actor)?;
         if s.status != status || s.spawn != spawn || !ctx.locally_owned() { return None; }
         let active = s.actions.as_ref()?;
         Some((active.min_hp, active.relay, s.owner))
-    }) else { return original!(actor) };
+    }).or_else(|| extra.map(|floor| (floor, None, 0))) else { return original!(actor) };
+    min_hp = min_hp.max(extra.unwrap_or(0));
     let (before, max) = ctx.health();
     let parent = || {
         let (slot, spawn, instance) = relay?;
@@ -396,6 +402,7 @@ unsafe fn settle(actor: u32) -> u32 {
             unsafe { set(status, 896, old) };
         }
         let amount = before.saturating_sub(ctx.health().0);
+        crate::monster::rm::ops::settled(&ctx, amount);
         if amount > 0 {
             if let Some((mut peer, floor)) = parent() {
                 let hp = peer.health().0;
@@ -468,7 +475,7 @@ pub(crate) fn outgoing(ctx: &MonsterContext<'_>, hit: &mut HunterHit<'_>) {
     }
 }
 
-fn solo_quest(ctx: &MonsterContext<'_>, area: u32) -> bool {
+pub(crate) fn solo_quest(ctx: &MonsterContext<'_>, area: u32) -> bool {
     use gu_bindings::hunter::party::Roster;
     // The native reinforcement queue also calls the network manager, even offline.
     if unsafe { read::<u32>(gu_bindings::memory::text(), 0x18843f0) == 0 || crate::gu::online() } {
@@ -486,20 +493,25 @@ fn solo_quest(ctx: &MonsterContext<'_>, area: u32) -> bool {
 }
 
 // GU 6A4D8 reserves a dormant quest row. Match the native current-area and set-type filters.
-fn reinforce(ctx: &MonsterContext<'_>, [species, set_type, limit]: [u32; 3]) -> bool {
+pub(crate) fn reinforce_at(
+    ctx: &MonsterContext<'_>,
+    [species, set_type, limit]: [u32; 3],
+    at: Option<[f32; 3]>,
+) -> Option<u16> {
     let parent = u32::from(ctx.spawn().set_id);
     let area = u32::from(ctx.character().area());
-    if !(0x1001..0x2000).contains(&species)
+    if !(0x0001..0x2000).contains(&species)
+        || species < 0x1000 && limit != 1
         || species & 255 == 0
         || set_type > 255
         || !(1..=3).contains(&limit)
     {
-        return false;
+        return None;
     }
     unsafe {
         let mgr: u32 = read(gu_bindings::memory::text(), 0x1851fe0);
         if mgr == 0 || read::<u8>(mgr, 9620) != 0 {
-            return false;
+            return None;
         }
         let mut vacancy = None;
         for i in 0..10 {
@@ -507,10 +519,10 @@ fn reinforce(ctx: &MonsterContext<'_>, [species, set_type, limit]: [u32; 3]) -> 
             if read::<u8>(slot, 10) == 0 {
                 vacancy.get_or_insert(slot);
             } else if u32::from(read::<u16>(slot, 0)) == parent {
-                return false;
+                return None;
             }
         }
-        let Some(slot) = vacancy else { return false };
+        let slot = vacancy?;
         // Only use a summon row (+15 = 3). Never consume the first match if it belongs to a quest wave.
         let row = (0..64).map(|i| mgr + 4624 + 76 * i).find(|&r| {
             read::<u8>(r, 8) != 0
@@ -520,22 +532,34 @@ fn reinforce(ctx: &MonsterContext<'_>, [species, set_type, limit]: [u32; 3]) -> 
                 && u32::from(read::<u8>(r, 13)) == area
         });
         if row.is_none_or(|r| read::<u8>(r, 15) != 3 || read::<u16>(r, 6) == u16::MAX) {
-            return false;
+            return None;
         }
         // Guard before subtracting: GU only tests for zero, not a negative remaining quota.
+        let kind = gu_bindings::monster::MonsterKind(species as u16);
+        if !crate::species::can_summon(kind) {
+            return None;
+        }
+        // Match GU's own 6B3FC call, including the registered species' alert override.
         let group = gu!(0x6b3fc, mgr, species) & 1;
-        if gu!(0x6a960, mgr, parent, area, 9, group) >= limit {
-            return false;
+        let flags = if at.is_some() { 11 } else { 9 };
+        let point = at.as_ref().map_or(0, |p| p.as_ptr() as u32);
+        if gu!(0x6a960, mgr, parent, area, flags, group) >= limit {
+            return None;
         }
         gu!(
-            0x6a4d8, mgr, parent, species, set_type, area, 255, 1, limit, 9, 255, 0, 0
+            0x6a4d8, mgr, parent, species, set_type, area, 255, 1, limit, flags, 255, point, 0
         );
-        read::<u8>(slot, 10) == 1 && u32::from(read::<u16>(slot, 4)) == species
+        (read::<u8>(slot, 10) == 1 && u32::from(read::<u16>(slot, 4)) == species)
+            .then(|| read(slot, 2))
     }
 }
 
 // Group 12:255 lets GU A6BB8 retire an owned summon without a lethal hit or kill credit.
-fn withdraw(ctx: &MonsterContext<'_>, slot: u8, spawn: gu_bindings::entity::MonsterSpawn) -> bool {
+pub(crate) fn withdraw(
+    ctx: &MonsterContext<'_>,
+    slot: u8,
+    spawn: gu_bindings::entity::MonsterSpawn,
+) -> bool {
     if spawn.kind & 0xf000 != 0x1000 || spawn.set_id == u16::MAX {
         return false;
     }
@@ -641,7 +665,9 @@ impl Active {
                     if f.flags & REACTION == 0 && solo_quest(ctx, f.area) =>
                 {
                     if c.kind == REINFORCE {
-                        if reinforce(ctx, unsafe { c.data.words }) {
+                        if unsafe { c.data.words[0] } >= 0x1001
+                            && reinforce_at(ctx, unsafe { c.data.words }, None).is_some()
+                        {
                             w.flags |= REINFORCE_QUEUED;
                         }
                         continue;

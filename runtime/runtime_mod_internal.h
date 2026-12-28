@@ -65,7 +65,7 @@ struct RmMod {
     int rollback_done;
     RmControllerV1 controller;
     int controller_panel;
-    bool controller_ready;
+    bool controller_ready, registration_events;
     char *batches[8];
     unsigned batch_count, batch_bytes, style_batch, think_batch;
     void *style_module;

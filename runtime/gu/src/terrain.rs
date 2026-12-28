@@ -144,6 +144,38 @@ impl Query {
     }
 }
 
+pub(crate) fn sample(
+    area: u8,
+    page: u32,
+    layers: u32,
+    mask: u32,
+    v: [f32; 16],
+) -> Option<([u32; 4], [f32; 4])> {
+    if area >= stage::MAX_STAGE_AREAS {
+        return None;
+    }
+    let r = Query {
+        size: size_of::<Query>() as u32,
+        version: 1,
+        layers,
+        mask,
+        start: [v[0], v[1], v[2]],
+        end: [v[3], v[4], v[5]],
+        radius: v[6],
+    }
+    .execute(area)?;
+    let [x, y, z] = match page {
+        0 => r.position,
+        1 => r.point,
+        2 => r.normal,
+        _ => return None,
+    };
+    Some((
+        [r.flags, r.kind, r.object, 0],
+        [x, y, z, if page == 0 { r.fraction } else { r.distance }],
+    ))
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn gu_monster_trace(
     area: u32,

@@ -741,7 +741,8 @@ unsafe fn enemy_update(actor: u32) {
     let sets = state.rm_sets.get(&ctx.kind()).map(Vec::len);
     rm::update(&mut ctx, is_new_actor, area_changed_from);
     if let Some(n) = sets { ai::select(&ctx, n as u32); }
-    let choice = if rm::listens(ctx.kind(), Hook::Think) && !crate::species::controller::has_graph(ctx.kind()) {
+    let driven = rm::ops::requested(actor);
+    let choice = if !driven && rm::listens(ctx.kind(), Hook::Think) && !crate::species::controller::has_graph(ctx.kind()) {
         rm::decision(&ctx, Hook::Think, [rm::action_word(ctx.previous_action()), ctx.action_seed().into(), 0, 0])
     } else { None };
     if let Some(ActionDecision::Replace { action, mode }) = choice {
@@ -761,7 +762,7 @@ unsafe fn enemy_update(actor: u32) {
             }
         }
 
-        if choice.is_none() && ctx.locally_owned()
+        if !driven && choice.is_none() && ctx.locally_owned()
             && let Some(on_think) = hooks.on_think
             && let ActionDecision::Replace { action, mode } = unsafe { on_think(&mut ctx) }
         {
@@ -777,7 +778,7 @@ unsafe fn enemy_update(actor: u32) {
     // An action-tick callback may request a transition through action_dispatch.
     // End the previous mutable borrow before calling it, then look up the current program.
     let state = unsafe { state_mut() };
-    if choice.is_none() && ctx.locally_owned()
+    if !driven && choice.is_none() && ctx.locally_owned()
         && state.match_program(&ctx).is_some_and(|p| !p.rm || rm::can_choose(&ctx))
     {
         let roll = state.next_roll();
@@ -1260,6 +1261,27 @@ fn install_credit() {
 // GU queues each contact independently here, before actor update combines part damage.
 gu_hook! { 0x9d6f8,
 unsafe fn queue_damage(actor: u32, part: u32, amount: i32, mode: i32) -> i32 {
+    let mut amount = amount;
+    let mut source = 255;
+    if on_game_thread() && rm::enabled() && part < 8 && amount > 0
+        && let Some(ctx) = unsafe { MonsterContext::from_raw(actor) }
+        && ctx.locally_owned()
+    {
+        source = damage::hunter_slot(actor, part as u8);
+        let args = [part, amount as u32, mode as u32, source];
+        if let Some([n, ..]) = rm::fire(&ctx, Hook::BeforeDamage, args) {
+            if n == 0 { return 0; }
+            let status = unsafe { crate::gu::read::<u32>(actor, 5160) };
+            let rate = unsafe { crate::gu::read::<f32>(status, 904) };
+            let pending = unsafe { crate::gu::read::<i16>(status, 1160 + part * 2) };
+            // GU applies the rate and up to a triple multiplier before adding to an i16.
+            if mode != 2 && rate.is_finite() && rate >= 0.
+                && (n as f32 * rate * 3.).max(1.) <= f32::from(i16::MAX - pending.max(0))
+            {
+                amount = n as i32;
+            }
+        }
+    }
     let accepted = original!(actor, part, amount, mode);
     if accepted <= 0 || part >= 8 || !on_game_thread() {
         return accepted;
@@ -1268,6 +1290,10 @@ unsafe fn queue_damage(actor: u32, part: u32, amount: i32, mode: i32) -> i32 {
         return accepted;
     };
     damage::accepted(&ctx, part as u8, accepted as u32);
+    rm::ops::queued(&ctx, part, source, accepted as u32);
+    if ctx.locally_owned() {
+        rm::fire(&ctx, Hook::HitAccepted, [part, source, accepted as u32, mode as u32]);
+    }
     rm::fire(&ctx, Hook::Damage, [part, accepted as u32, mode as u32, ctx.locally_owned() as u32]);
     if ctx.locally_owned()
         && let Some(callback) = DAMAGE_HANDLERS.with(|handlers| handlers.get(&ctx.kind()).copied())

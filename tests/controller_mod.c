@@ -1,20 +1,23 @@
 // Build the same RM client twice, with independent state and host identity.
 #include "mod_native_content.h"
-static unsigned frames, draws;
+static unsigned frames, draws, registered;
 static const char batch[] = "{\"resources\":[{\"kind\":\"arc\",\"path\":\"fixture\"}]}";
 static RmCatalogV1 row = {.size = sizeof row, .op = RM_CONTENT_CLAIM, .id = 22, .kind = "custom"};
 static RmMonsterOpV1 probe = {.size=sizeof probe, .version=1, .op=RM_MOP_PROGRAM, .slot=2,
                                .args={0xffffffffu}, .values={-1.25f}};
+static RmMonsterOpV1 material = {.size=sizeof material, .version=1, .op=RM_MOP_MATERIAL, .slot=3};
 static int reply(RmMonsterHookV1 *e) {
     if (e->size != sizeof *e) return 0;
-    if (e->event == RM_HOOK_DRIVE && (probe.result[0] != 0x87654321 || probe.data[1] != 0.125f)) return 0;
+    if (e->event == RM_HOOK_BATCH_RESULT && e->args[0] == 3)
+        registered = !e->species && e->args[1] == 1 && !e->args[2] && e->args[3] == 1;
+    if (e->event == RM_HOOK_DRIVE && (material.result[0] != 77 || probe.result[0] != 0x87654321 || probe.data[1] != 0.125f)) return 0;
     if (e->event >= RM_HOOK_HUNTER_HIT) {
         e->result[0] = e->event;
         e->result[1] = e->args[0];
         e->result[2] = e->args[3];
         return 1;
     }
-    if (e->event != RM_HOOK_REQUEST || e->args[2] != 42) return 0;
+    if (!registered || e->event != RM_HOOK_REQUEST || e->args[2] != 42) return 0;
     e->result[0] = frames;
     e->result[1] = draws;
     e->result[2] = e->species;
@@ -30,6 +33,7 @@ RM_EXPORT("rmod_hud_v1") void draw(float w, float h, int menu) {
 }
 RM_EXPORT("rmod_monster_hook_v1") int handle(RmMonsterHookV1 *e) {
     if (e->event == RM_HOOK_DRIVE && (rm_monster_op_v1(&probe, "{}", 2) ||
+        rm_monster_op_v1(&material, "glow", 4) ||
         rm_monster_op_v1((void *)1, 0, 0) != -1 || rm_monster_op_v1(&probe, (void *)-1, 2) != -1)) return 0;
     e->result[3] = 3;
     return e == &msg && reply(e);
@@ -60,6 +64,7 @@ static int handle(const RmHostApi *api, void *user, RmMonsterHookV1 *e) {
         RmNativeMonsterOpV1 op = (RmNativeMonsterOpV1)rm_native_lookup(api, "rm_native_monster_op_v1");
         RmHostApi copy = *api;
         if (!op || !op(&copy, &probe, "{}", 2) || op(api, &probe, "{}", 2)) return 0;
+        if (op(api, &material, "glow", 4)) return 0;
         probe.version = 2;
         if (!op(api, &probe, NULL, 0)) return 0;
         probe.version = 1;

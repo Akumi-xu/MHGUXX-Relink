@@ -224,12 +224,32 @@ unsafe fn enter_reaction(actor: u32, group: u32, slot: u32) -> u32 {
     result
 }}
 
+fn capture_filter(actor: u32, trap: bool, accepted: u32) -> u32 {
+    use crate::monster::rm::{self, Hook};
+    if accepted != 0
+        && on_game_thread()
+        && let Some(ctx) = unsafe { MonsterContext::from_raw(actor) }
+        && ctx.locally_owned()
+    {
+        let (hp, max) = ctx.health();
+        if let Some([percent, ..]) =
+            rm::fire(&ctx, Hook::CaptureCheck, [trap as u32, hp, max, accepted])
+        {
+            return (percent > 0
+                && max != 0
+                && u64::from(hp) * 100 <= u64::from(percent) * u64::from(max))
+                as u32;
+        }
+    }
+    accepted
+}
+
 gu_hook! { 0x81b2c,
 unsafe fn capture_health(actor: u32) -> u32 {
     if rules(actor).is_some_and(|r| !r.allow_capture) {
         0
     } else {
-        original!(actor)
+        capture_filter(actor, false, original!(actor))
     }
 }}
 
@@ -238,7 +258,7 @@ unsafe fn capture_in_trap(actor: u32) -> u32 {
     if rules(actor).is_some_and(|r| !r.allow_capture) {
         0
     } else {
-        original!(actor)
+        capture_filter(actor, true, original!(actor))
     }
 }}
 

@@ -5388,8 +5388,8 @@ static __thread MonsterOpScope op_scope;
 
 int rm_script_monster_op(const RmMod *m, RmMonsterOpV1 *op, const char *json, uint32_t len) {
     if (!m || op_scope.mod != m || !op_scope.call || !op_scope.budget || !op || op->size != sizeof *op ||
-        op->version != 1 || !op->op || op->op > RM_MOP_OVERLAY || len > RM_MONSTER_OP_JSON_MAX ||
-        (len && (!json || op->op < RM_MOP_PROFILE))) return -1;
+        op->version != 1 || !op->op || op->op > RM_MOP_CARRY || len > RM_MONSTER_OP_JSON_MAX ||
+        (len && (!json || !((op->op >= RM_MOP_PROFILE && op->op <= RM_MOP_OVERLAY) || op->op == RM_MOP_MATERIAL || op->op == RM_MOP_NODE)))) return -1;
     RmMonsterOpV1 copy = *op;
     memset(copy.result, 0, sizeof copy.result);
     memset(copy.data, 0, sizeof copy.data);
@@ -5415,9 +5415,16 @@ int rm_monster_hook(uint32_t owner, RmMonsterHookV1 *event) {
 
 int rm_monster_hook_scoped(uint32_t owner, RmMonsterHookV1 *event, RmMonsterOpFn call, void *ctx) {
     if (!owner || owner > (uint32_t)H->nmods || !H->initialized || H->shutting_down || !event ||
-        event->size != sizeof *event || !event->event || event->event > RM_HOOK_CODEC_RECEIVE) return 0;
+        event->size != sizeof *event || !event->event || event->event > RM_HOOK_HIT_ACCEPTED) return 0;
     RmMod *m = H->mods[owner - 1];
-    if (mod_skip(m) || !m->controller_ready || !m->controller.monster || m->controller_busy) return 0;
+    bool registration = event->event == RM_HOOK_BATCH_RESULT;
+    if (registration && ((monster_batch_owner & 0x3fffffffu) != owner || !(monster_batch_owner & 0x80000000u))) return 0;
+    if (mod_skip(m) || (!registration && !m->controller_ready) || !m->controller.monster || m->controller_busy) return 0;
+    if (registration) {
+        // GU's startup scratch still contains the submitting batch, not an operation buffer.
+        call = NULL;
+        m->registration_events = true;
+    }
     RmMonsterHookV1 copy = *event;
     memset(copy.result, 0, sizeof copy.result);
     RmMod *prev = g_native_running;
@@ -7210,6 +7217,12 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
                 // Private adapter bits: 31 = hook channel, 30 = no V2 decision function for this batch.
                 if (hooks) monster_batch_owner |= think ? 0x80000000u : 0xc0000000u;
                 rc = send(cpu, m->batches[j], (uint32_t)strlen(m->batches[j]));
+                if (hooks && m->registration_events) {
+                    RmMonsterHookV1 result = {.size=sizeof result, .event=RM_HOOK_BATCH_RESULT,
+                        .args={3,j+1,rc,m->batch_count}};
+                    rm_monster_hook((uint32_t)i+1, &result);
+                    m->registration_events = false;
+                }
                 style_batch = NULL;
                 monster_batch_owner = 0;
                 if (!rc && think) m->monster_ready = true;

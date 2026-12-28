@@ -3,7 +3,7 @@ use super::*;
 use gu_bindings::scene::Scene;
 pub(super) mod codec;
 mod controls;
-pub(super) mod ops;
+pub(crate) mod ops;
 pub(crate) use controls::{before_ailments, before_look, contact, resolve_reaction};
 use gu_bindings::entity::MonsterSpawn;
 
@@ -60,6 +60,19 @@ pub(crate) enum Hook {
     CodecPublish,
     CodecValidate,
     CodecReceive,
+    ModelReady,
+    BeforeDamage,
+    DamageResult,
+    CaptureCheck,
+    HuntResult,
+    Ride,
+    MeterChange,
+    GroupChange,
+    WaveResult,
+    BatchResult,
+    Exchange,
+    ExchangeResult,
+    HitAccepted,
 }
 use Hook::*;
 
@@ -100,6 +113,8 @@ pub(crate) struct Options {
     attack_rows: u16,
     surfaces: Vec<alloc::ffi::CString>,
     pub(crate) manage: bool,
+    pub(crate) handoff: bool,
+    protocol: u32,
     sequences: Vec<Vec<ops::Segment>>,
     #[serde(skip)]
     resources: Vec<gu_bindings::monster::world::CollisionResource>,
@@ -136,6 +151,7 @@ impl Options {
 struct Subscription {
     owner: u32,
     mask: u64,
+    muted: Shared<u64>,
     slots: u128,
     options: Options,
 }
@@ -181,7 +197,7 @@ fn subscriptions(kind: MonsterKind, event: Hook) -> impl Iterator<Item = &'stati
             }
         })
     })
-    .filter(|s| s.options.matches())
+    .filter(move |s| s.options.matches() && !s.muted.with(|m| *m & (1u64 << event as u8) != 0))
 }
 
 fn listens_unfiltered(kind: MonsterKind, event: Hook) -> bool {
@@ -209,8 +225,7 @@ impl Hooks {
         self.has(Emc)
             || self.has(Think)
             || o.manage
-            || o.attack_rows != 0
-            || !o.sequences.is_empty()
+            || (!o.handoff && (o.attack_rows != 0 || !o.sequences.is_empty()))
     }
     pub(crate) fn valid(
         &self,
@@ -222,17 +237,26 @@ impl Hooks {
         ailments: bool,
         bgm: bool,
     ) -> bool {
-        if self.0.len() > CodecReceive as usize
+        if self.0.len() > HitAccepted as usize
             || (kind.0 == 0
                 && (self.0.is_empty()
                     || self.0.iter().any(|id| !matches!(id, 32 | 33))
                     || !o.actions.is_empty()))
             || !ops::valid_sequences(&o.sequences)
-            || (o.manage || o.attack_rows != 0 || !o.surfaces.is_empty() || !o.sequences.is_empty())
+            || (o.handoff
+                || o.manage
+                || o.attack_rows != 0
+                || !o.surfaces.is_empty()
+                || !o.sequences.is_empty())
                 && !self.has(Drive)
-            || self.has(Drive)
-                && (o.all_variants || kind.is_small() || listens_unfiltered(kind, Drive))
+            || self.has(Drive) && (o.all_variants || listens_unfiltered(kind, Drive))
+            || kind.is_small() && !o.surfaces.is_empty()
             || o.manage && (self.has(AiSet) || o.rank.is_some() || o.map.is_some())
+            || o.handoff && (!common || sync || o.rank.is_some() || o.map.is_some())
+            || self.has(Exchange) != (o.protocol != 0)
+            || self.has(ExchangeResult) && !self.has(Exchange)
+            || o.protocol != 0
+                && (!self.has(Drive) || !common || o.rank.is_some() || o.map.is_some())
             || o.surfaces.len() > 16
             || o.surfaces.iter().any(|s| !crate::registry::valid_path(s))
             || self.has(CodecPack) != self.has(CodecCheck)
@@ -288,7 +312,7 @@ impl Hooks {
         let mut mask = 0u64;
         owner != 0
             && self.0.iter().all(|&id| {
-                if !(1..=CodecReceive as u8).contains(&id) || mask & (1u64 << id) != 0 {
+                if !(1..=HitAccepted as u8).contains(&id) || mask & (1u64 << id) != 0 {
                     return false;
                 }
                 mask |= 1u64 << id;
@@ -297,7 +321,8 @@ impl Hooks {
                     12..=17 | 28..=30 | 40..=41 => common,
                     18 => bgm,
                     19..=22 | 36..=38 => sync,
-                    31 | 34 | 35 | 43 => !kind.is_small(),
+                    31 | 34 | 35 | 56 => !kind.is_small(),
+                    54 => ailments,
                     _ => true,
                 }
             })
@@ -318,6 +343,9 @@ impl Hooks {
         if self.has(CodecPack) && !super::network::register_rm(kind, self.has(CodecPublish)) {
             return Err("conflicting monster codec".into());
         }
+        if options.protocol != 0 && !ops::peer::install() {
+            return Err("peer carry service unavailable".into());
+        }
         if self.has(Drive) && !crate::gather::enable() {
             return Err("body carve tracking unavailable".into());
         }
@@ -328,7 +356,12 @@ impl Hooks {
                     Box::leak(path.into_boxed_c_str()),
                 ));
         }
-        if self.has(Damage) {
+        if self.has(DamageResult) || self.has(Drive) {
+            crate::species::controller::enable_settlements();
+        }
+        if self.has(BeforeDamage) || self.has(DamageResult) || self.has(HitAccepted) {
+            super::damage::enable();
+        } else if self.has(Damage) {
             super::install_damage_queue();
         }
         if self.has(HunterHit) {
@@ -354,6 +387,7 @@ impl Hooks {
             owner,
             mask,
             slots,
+            muted: Shared::new(0),
             options,
         }));
         SUBS.with(|map| {
@@ -444,6 +478,22 @@ pub(crate) fn bgm(kind: MonsterKind, set_id: u16, track: u32) -> Option<u32> {
     )
 }
 
+// Preflight runs before activation: no actor or operation scope exists yet.
+pub(crate) fn batch(owner: u32, id: u16, phase: u32) -> bool {
+    let [native, registered, row, free] = crate::species::resource_info(MonsterKind(id));
+    let mut call = Call {
+        event: Event {
+            size: size_of::<Event>() as u32,
+            event: BatchResult as u32,
+            species: id.into(),
+            args: [phase, native | registered << 1, row, free],
+            ..Event::default()
+        },
+        ..Call::default()
+    };
+    crate::host::monster_hook(owner, &mut call) && call.event.result[0] == 1
+}
+
 fn ask<T>(
     ctx: &MonsterContext<'_>,
     event: Hook,
@@ -484,6 +534,8 @@ fn ask_detail<T>(
 
 pub(crate) fn fire(ctx: &MonsterContext<'_>, event: Hook, args: Words) -> Option<Words> {
     ask(ctx, event, args, |_, r| match event {
+        CaptureCheck if r[0] > 100 => None,
+        BeforeDamage if r[0] > 32767 => None,
         Predicate | Death | Flinch | Secondary if r[0] > 1 => None,
         MapJoint if r[0] >= 255 => None,
         Buildup | AilmentMeter if r[0] > 32767 => None,
@@ -540,6 +592,10 @@ pub(crate) fn update(ctx: &mut MonsterContext<'_>, new: bool, from: Option<u8>) 
         }
     }
     fire(ctx, Tick, [local as u32, 0, 0, 0]);
+    ops::step(ctx);
+    if listens(ctx.kind(), Exchange) {
+        ops::peer::tick(ctx);
+    }
     if ctx.in_active_area() {
         fire(
             ctx,
