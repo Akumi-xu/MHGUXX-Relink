@@ -2771,6 +2771,10 @@ void reset_section() {
         break;
 #if defined(__ANDROID__) || defined(MHGU_OHOS)
     case ANDROID_PAGE:  // (OHOS: the same page; without this, Save silently dropped its rows' edits)
+#if defined(MHGU_OHOS)
+        c.upscale = f.upscale;
+        c.ohos_framegen = f.ohos_framegen;
+#endif
         SDL_strlcpy(c.save_dir, f.save_dir, sizeof c.save_dir);
         c.backups_on = f.backups_on;
         c.save_backups = f.save_backups;
@@ -3478,11 +3482,7 @@ std::vector<Row> main_rows() {
         add_choice(r, "deckfixes", "Steam Deck fixes (Experimental)", c.deck_fixes, {tr("Off"), tr("On"), tr("Auto")},
                    [](int v) { c.deck_fixes = v; }, ini("SteamDeckFixes"));
 #endif
-#if defined(MHGU_OHOS)
-        header(r, "accel.header", "Graphics acceleration");
-        add_choice(r, "accel.preset", "Acceleration preset", c.accel_preset,
-                   {tr("Off"), tr("Balanced"), tr("Quality")}, [](int v) { c.accel_preset = v; }, ini("AccelPreset"));
-#endif
+
 #if !defined(MHGU_OHOS)
         // OHOS: the acceleration preset above drives all of this ([Upscaler] FSR stays On so the XEngine path
         // exists, FSRQuality is set for the Quality preset); the technical switches stay for other platforms
@@ -3869,6 +3869,15 @@ std::vector<Row> main_rows() {
     case ANDROID_PAGE: {  // (Android/data can't be written by the player's file managers: the app copies files in and out)
         // (OHOS: the same page. Its body already had MHGU_OHOS branches, but this outer guard kept the whole case
         // out of OHOS builds, so page 10 drew an empty tab.)
+#if defined(MHGU_OHOS)
+        // HarmonyOS GPU acceleration, top of the HMOS page: XEngine upscaler and frame generation as two separate
+        // switches (no "preset" any more). Adaptive VRS is part of the upscaler (on while the upscaler is on).
+        header(r, "accel.header", tr("Upscale / Frame generation"));
+        add_bool(r, "xeg.upscale", tr("Upscaler (XEngine)"), &c.upscale, ini("Upscale"));
+        r.back().help = tr("XEngine spatial upscale (Vulkan). Enlarges the 3D picture to the screen size and turns on adaptive VRS.");
+        add_bool(r, "framegen", tr("Frame generation (interpolation)"), &c.ohos_framegen, ini("FrameGen"));
+        r.back().help = tr("Graphics Accelerate Kit interpolation (Vulkan). On-screen rate = render rate x 2; independent of the upscaler.");
+#endif
         header(r, "files.header", tr("App files"));
 #ifdef MHGU_OHOS
         const char *files = std::getenv("MHGU_HOME");

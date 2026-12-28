@@ -128,7 +128,9 @@ typedef struct {
     int fsr_animsurf;         // FSR: surfaces animated through their texture (banners, water): 1 detected, 0 off
     int framegen;             // [Upscaler] FrameGeneration: FG_OFF / FG_LIGHT / FG_FSR, 2x (runtime/nvn/vulkan/framegen.c)
     int upscaler_method;      // [Upscaler] Method: UPSCALER_FSR3 / UPSCALER_SGSR2 (with [Upscaler] FSR = On)
-    int accel_preset;         // [Graphics] AccelPreset: ACCEL_*, the user-facing graphics acceleration preset (OHOS)
+    int accel_preset;         // [Graphics] AccelPreset: ACCEL_*, kept for old inis (OHOS UI uses upscale now)
+    int upscale;              // [Graphics] Upscale: XEngine upscaler switch (OHOS), 1 on (default) / 0 off
+    int ohos_framegen;        // [Graphics] FrameGen: OHOS Graphics Accelerate Kit interpolation switch, 0 off / 1 on
     int updates;              // [Application] Updates: UPDATES_*, read by the updater (updater/updater.c), not the game
     int shader_prewarm;       // [Performance] ShaderPrewarm: translate the game's shaders at start-up (nvn/vulkan/exec.c)
     int loading_indicator;    // [Performance] LoadingIndicator: the start-up's "Loading" corner (overlay.cpp); ini only

@@ -820,6 +820,10 @@ private startThermalPoll(): void {
       mhgu.setEnv('MHGU_GAME_DIR', this.gameDir);
       this.errTimer = setInterval(() => this.pollError(), 1500);
       mhgu.setEnv('MHGU_SAVE_DIR', this.saveDir);   // 存档目录先落地：后面任何一步抛错都不许丢它
+      // 系统语言环境固定简体中文：MHGU_LANGUAGE=8 是游戏内文本（sGameControl+0xa5，8=简体中文），
+      // MHGU_LOCALE=zh 是本移植设置菜单/默认 ini 的语言（config.c system_language 的 env 覆盖）。
+      mhgu.setEnv('MHGU_LANGUAGE', '8');
+      mhgu.setEnv('MHGU_LOCALE', 'zh');
       this.startThermalPoll();
       try {
         this.reportFrameRate();   // LTPO 期望帧率（手册 P2）：ini 已加载，之后改设置重进游戏会重新上报

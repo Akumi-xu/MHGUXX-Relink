@@ -5230,7 +5230,14 @@ static void draw(CmdRec *r, bool indexed) {
     if (!pr) { stat_skipped++; return; }
     if (!await_build(&pr->state, pr, 0)) { skip_draw(&stat_skip_prog); return; }
     FsrDraw fd = {0};
-    if (g_fsr_on || vk_hdr_tracking()) {  // FSR / HDR: the frame's structure (fsr.c, hdr.c)
+#ifdef MHGU_OHOS
+    extern int vk_framegen_wants_fg(void);
+    const int want_ga = vk_framegen_wants_fg();
+#else
+    const int want_ga = 0;
+#endif
+    if (g_fsr_on || vk_hdr_tracking() || want_ga) {  // FSR / HDR / frame generation: frame structure
+                                                                    // (fsr.c, hdr.c)
         fd = (FsrDraw){.color0 = st.rt.ncolor ? st.rt.color[0] : NULL, .depth = st.rt.depth, .count = (uint32_t)r->x[2],
                        .depth_write = st.ds[0] && st.ds[1], .depth_test = st.ds[0] && st.rt.depth, .vubuf = &st.ubuf[0][0].addr, .nvubuf = 18,
                        .vp_w = st.viewport[0][2], .vp_h = st.viewport[0][3]};
@@ -5253,7 +5260,7 @@ static void draw(CmdRec *r, bool indexed) {
     VkPrimitiveTopology topo;
     bool native = topology(mode, &topo);
     if (!native && mode != 6 && mode != 7 && mode != 9) { stat_skipped++; return; }
-    if (g_fsr_on) vk_fsr_draw(&fd);  // FSR: at the start of the HUD it runs before this draw (fsr.c)
+    if (g_fsr_on || want_ga) vk_fsr_draw(&fd);  // FSR / frame generation: frame structure (fsr.c)
 
     ms_want_depth = st.ds[0] && st.rt.depth;  // (MSAA, a picture 3D models are drawn into: pass_models)
     if (in_pass && pass_models && !pass_msaa && ms_want_depth && !pass_want_depth) st.rt_dirty = true;
@@ -6024,6 +6031,75 @@ void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, floa
 
 // (HDR, a frame nothing is drawn over: device.c) The game image into (vx, vy, vw, vh) of the HDR10 / scRGB window
 // image, encoded on the way (hdr.c vk_hdr_out_params), inside the window image's render pass rp (cleared to black).
+// framegen's second present: the generated-frame image (a plain VkImageView, GENERAL) drawn with the same
+// present pipeline, inside the window image's own sc_pass (cleared: the bars go black, TRANSFER usage the
+// swapchain does not have is never touched - blitting/clearing window images was device lost on device).
+void vk_present_draw_view(VkCommandBuffer cb, VkImageView view, float vx, float vy, float vw, float vh) {
+    VkPipeline p = present_pipeline(PRESENT_SDR, vk_window_pass());
+    VkDescriptorSet ds = vk_alloc_set(present_set_layout);
+    VkDescriptorImageInfo ii = {vk_default_sampler(true), view, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = ds, .dstBinding = 0, .descriptorCount = 1,
+                              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
+    vkUpdateDescriptorSets(g_vk.dev, 1, &w, 0, NULL);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, present_layout, 0, 1, &ds, 0, NULL);
+    VkViewport vp = {vx, vy, vw, vh, 0, 1};
+    vkCmdSetViewport(cb, 0, 1, &vp);
+    float pv[12] = {nvn_window_origin() == 0 ? 1.0f : 0.0f, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0};
+    vkCmdPushConstants(cb, present_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 48, pv);
+    vkCmdDraw(cb, 3, 1, 0, 0);
+}
+
+// framegen's second present: a PERSISTENT descriptor set from framegen's own pool (never vk_alloc_set -
+// that pool is reset per frame on the render thread, and the second submit runs outside that cycle, which
+// was the device lost of 26/27/28/29), keyed by the image view it samples.
+
+// framegen's second present: a PERSISTENT descriptor set from a dedicated pool (never vk_alloc_set - that
+// pool is reset per frame on the render thread, and the second submit runs outside that cycle, which was
+// the device lost of 26-29), keyed by the image view it samples. final30 proved this path stable on device.
+enum { FG_SETS = 4 };  // the kit's copy, the real frame's texture, the generated frame, one spare
+static VkDescriptorPool fg_desc_pool;
+static VkDescriptorSet fg_desc_set[FG_SETS];
+static VkImageView fg_desc_view[FG_SETS];
+static int fg_desc_n;
+VkDescriptorSet vk_present_persistent_set(VkImageView view) {
+    for (int i = 0; i < fg_desc_n; i++)
+        if (fg_desc_view[i] == view) return fg_desc_set[i];
+    if (!fg_desc_pool) {
+        VkDescriptorPoolSize ps = {.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = FG_SETS};
+        VkDescriptorPoolCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+                                         .maxSets = FG_SETS, .poolSizeCount = 1, .pPoolSizes = &ps};
+        VK_CHECK(vkCreateDescriptorPool(g_vk.dev, &pi, NULL, &fg_desc_pool));
+    }
+    VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                      .descriptorPool = fg_desc_pool, .descriptorSetCount = 1, .pSetLayouts = &present_set_layout};
+    VkDescriptorSet set;
+    VK_CHECK(vkAllocateDescriptorSets(g_vk.dev, &ai, &set));
+    VkDescriptorImageInfo ii = {vk_default_sampler(true), view, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 0,
+                              .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
+    vkUpdateDescriptorSets(g_vk.dev, 1, &w, 0, NULL);
+    if (fg_desc_n < FG_SETS) {
+        fg_desc_view[fg_desc_n] = view, fg_desc_set[fg_desc_n] = set, fg_desc_n++;
+    } else {  // cache full: replace the oldest entry
+        fg_desc_view[0] = view, fg_desc_set[0] = set;
+    }
+    return set;
+}
+
+void vk_present_draw_set(VkCommandBuffer cb, VkDescriptorSet set, uint32_t ww, uint32_t wh, float vx, float vy, float vw, float vh) {
+    VkPipeline p = present_pipeline(PRESENT_SDR, vk_window_pass());
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, present_layout, 0, 1, &set, 0, NULL);
+    VkViewport vp = {vx, vy, vw, vh, 0, 1};
+    VkRect2D sr = {{0, 0}, {ww, wh}};
+    vkCmdSetViewport(cb, 0, 1, &vp);
+    vkCmdSetScissor(cb, 0, 1, &sr);
+    float pv[12] = {nvn_window_origin() == 0 ? 1.0f : 0.0f, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0};
+    vkCmdPushConstants(cb, present_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 48, pv);
+    vkCmdDraw(cb, 3, 1, 0, 0);
+}
+
 void vk_present_draw_hdr(VkCommandBuffer cb, VkRenderPass rp, TexBackend *b, float vx, float vy, float vw, float vh) {
     if (!b || !b->image || (b->aspect & ~VK_IMAGE_ASPECT_COLOR_BIT)) return;
     VkPipeline p = present_pipeline(PRESENT_OUT, rp);

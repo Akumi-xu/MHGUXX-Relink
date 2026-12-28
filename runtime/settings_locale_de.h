@@ -1048,6 +1048,11 @@ static inline const char *settings_text_de(const char *english) {
         {"MHGU CLOUD", "MHGU CLOUD"},
         {"Accept modded damage", "Mod-Schaden akzeptieren"},
         {"Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.", "Übernimmt die Trefferberichte anderer Jäger, auch wenn dein Spiel ihre Waffe, ihren Stil, ihre Bewegungen oder Schadenswerte nicht kennt. Für Runden, in denen Spieler verschiedene Mods verwenden; das vertraut den Schadenszahlen der anderen, nutze es nur mit vertrauenswürdigen Personen. Automatisches Kicken von Cheatern gilt weiterhin."},
+        {"Upscale / Frame generation", "Superauflösung / Bildgenerierung"},
+        {"Upscaler (XEngine)", "Superauflösung (XEngine)"},
+        {"XEngine spatial upscale (Vulkan). Enlarges the 3D picture to the screen size and turns on adaptive VRS.", "XEngine-Raumauflösung (Vulkan). Vergrößert das 3D-Bild auf Bildschirmgröße und aktiviert adaptives VRS."},
+        {"Frame generation (interpolation)", "Bildgenerierung (Interpolation)"},
+        {"Graphics Accelerate Kit interpolation (Vulkan). On-screen rate = render rate x 2; independent of the upscaler.", "Graphics Accelerate Kit Interpolation (Vulkan). Bildschirmrate = Renderrate x 2; unabhängig von der Superauflösung."}
     };
     for (unsigned i = 0; i < sizeof de / sizeof *de; i++)
         if (!strcmp(de[i].en, english)) return de[i].de;

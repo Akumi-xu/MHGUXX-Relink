@@ -30,6 +30,9 @@ void vk_scene_present(void);  // exec.c
 #include "../../overlay.h"
 #include "../../settings_locale.h"
 #include "framegen.h"
+#ifdef MHGU_OHOS
+#include "ohos_framegen.h"
+#endif
 #include "fsr.h"
 #include "hdr.h"
 #include "vk.h"
@@ -605,6 +608,12 @@ static VkPresentModeKHR present_mode(void) {
     const char *e = getenv("MHGU_VK_PRESENT"), *v = getenv("MHGU_VSYNC");
     if (!e && v) e = atoi(v) ? "fifo" : "immediate";
     if (!e) e = swapchain_vsync == VSYNC_SMOOTH ? "fifo" : swapchain_vsync ? "mailbox" : "immediate";  // (mhguxx-relink.ini VSync)
+#ifdef MHGU_OHOS
+    // Graphics Accelerate frame generation (ohos_framegen.c): it presents a predicted frame and the real frame
+    // one after the other; MAILBOX keeps only the newest, so the two alternate being dropped (flicker). FIFO
+    // shows them in queue order, one per vsync.
+    if (!e && vk_framegen_wants_fifo()) e = "fifo";
+#endif
     VkPresentModeKHR want = !strcmp(e, "fifo") ? VK_PRESENT_MODE_FIFO_KHR
                           : !strcmp(e, "immediate") ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_MAILBOX_KHR;
     uint32_t n = 0;
@@ -943,6 +952,9 @@ static void recreate_swapchain(void) {
 }
 
 VkRenderPass vk_window_pass(void) { return sc_pass; }
+#ifdef MHGU_OHOS
+VkFramebuffer vk_window_fb(uint32_t img) { return sc_fb[img]; }  // (ohos_framegen's predicted-frame present)
+#endif
 bool vk_present_is_fifo(void) { return !strcmp(present_name, "fifo"); }
 
 // ================================================================== frames
@@ -1289,6 +1301,10 @@ static bool frame_end(const char *shot_path, bool shot_notify, bool generated) {
     if (paced) {
         vk_fg_pace_present(drawn, generated ? seq : 0, generated);
     } else {
+#ifdef MHGU_OHOS
+        // Graphics Accelerate: predicted frame FIRST, real frame second (the official interpolation order).
+        vk_framegen_predicted_present();
+#endif
         step_begin(STEP_PRESENT);
         vk_queue_lock();
         r = vkQueuePresentKHR(g_vk.queue, &pi);
@@ -1378,10 +1394,18 @@ void backend_present(NvnTexture *t) {
     vk_lock();
     if (vk_hdr_tracking()) vk_hdr_present(t);  // (HDR: learns the frame's full-screen image, hdr.c)
     if (g_fsr_on) t = vk_fsr_present(t);  // FSR: its output-size picture with the HUD (fsr.c)
+#ifdef MHGU_OHOS
+    // Graphics Accelerate frame generation (ohos_framegen.c): returns t itself; real frame stays this present.
+    t = vk_framegen_present(t);
+#endif
     TexBackend *b = vk_tex(t, true);
     b->presented = true;
     vk_end_pass();
     vk_ms_resolve(b);
+#ifdef MHGU_OHOS
+    // Graphics Accelerate dispatch rides the game's own submit (after resolve: the colour buffer is final).
+    vk_framegen_record(vk_cmd(), b);
+#endif
     overlay_user_textures_prepare(user_tex_view);  // (Forge plugins' textures for ImGui, drawn by overlay_draw)
     if (g_hdr_out) vk_hdr_analyze(vk_cmd(), b);  // ([HDR] Analysis: measured before it is drawn, hdr.c)
     extern char g_shot_request[256];  // (runtime/host_input.c: MHGU_CONTROL "shot <name>")
@@ -1605,6 +1629,9 @@ void backend_init(void) {
     vk_exec_init();
     vk_shaders_init();
     vk_fsr_init();  // ([Upscaler] FSR: fsr.c)
+#ifdef MHGU_OHOS
+    vk_framegen_probe();  // (ohos_framegen.c: resolves libframegeneration.so; no-op unless FrameGen is on)
+#endif
     create_swapchain();
 #ifdef MHGU_DUAL_SCREEN
     // ([Dual Screen] SecondDisplay: the bottom screen on Android's second display, second_display_android.c; or, test,

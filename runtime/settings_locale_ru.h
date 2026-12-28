@@ -1048,6 +1048,11 @@ static inline const char *settings_text_ru(const char *english) {
         {"MHGU CLOUD", "MHGU CLOUD"},
         {"Accept modded damage", "Принимать урон модов"},
         {"Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.", "Применять отчёты о попаданиях других охотников, даже если в вашей игре нет их оружия, стиля, приёмов или значений урона. Для комнат, где игроки используют разные моды; это доверяет их значениям урона, поэтому используйте только с доверенными людьми. Автоисключение читеров всё ещё действует."},
+        {"Upscale / Frame generation", "Суперразрешение / Генерация кадров"},
+        {"Upscaler (XEngine)", "Суперразрешение (XEngine)"},
+        {"XEngine spatial upscale (Vulkan). Enlarges the 3D picture to the screen size and turns on adaptive VRS.", "Пространственное суперразрешение XEngine (Vulkan). Увеличение 3D-изображения до размера экрана и адаптивный VRS."},
+        {"Frame generation (interpolation)", "Генерация кадров (интерполяция)"},
+        {"Graphics Accelerate Kit interpolation (Vulkan). On-screen rate = render rate x 2; independent of the upscaler.", "Интерполяция Graphics Accelerate Kit (Vulkan). Частота на экране = частота рендера × 2; не зависит от суперразрешения."}
     };
     for (unsigned i = 0; i < sizeof ru / sizeof *ru; i++)
         if (!strcmp(ru[i].en, english)) return ru[i].ru;

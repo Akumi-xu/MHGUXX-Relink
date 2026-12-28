@@ -18,6 +18,8 @@ typedef struct {
 void camjit_init(void);  // hooks (only with [Upscaler] FSR = On)
 // Renderer: jitter on or off from the next capture on, the 3D render size and the Halton sequence's length.
 void camjit_set(bool on, uint32_t render_w, uint32_t render_h, uint32_t phases);
+void camjit_capture_only(bool on);   // record camera captures without applying the jitter (XEG + framegen)
+uint64_t camjit_seq(void);                 // captures recorded so far (0: none)
 bool camjit_latest(CamRecord *out);              // the newest capture (false: none yet)
 bool camjit_get(uint64_t seq, CamRecord *out);   // capture seq, while it is in the ring (the last 64)
 // Menu cameras (other aspects: the smithy's equipment preview): the ones computed this frame or the last, as their
