@@ -52,3 +52,7 @@ run212：触摸组合按键支持手柄/键盘触发键（单输入 → 多个�
 - 新译文未经母语者审校；旧项目 `ComboNPad` 的 ini 值格式不迁移（现为 `pad:<name>`）。
 - 鼠标/滚轮不作为组合触发键（Keyboard 触发只接受键盘按键）；Game actions chord 的物理手柄多键测试仍未实机。
 - `make ci`：`ci_rc=0`；`test-runtime-mod` **1577** 双后端；docs 92/0；audio 57；hit-settle 7；rmod_check 22；settings-locale 6；mod-shaders；touch-buttons；native-abi；layering 通过。
+
+== 提交后验证 ==
+- Android 交叉编译：`make -j8 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview` → `apk: build-android/MHGUXX-Relink.apk`（`android_rc=0`；仅编译未真机）。
+- CI：`runtime-mods`（`be433520`）success；Windows runtime CI run `52283157094`（`be433520`）success；本地 `make ci` **1577** 双后端、docs 92/0。
