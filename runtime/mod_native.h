@@ -178,6 +178,11 @@ typedef struct RmSceneBatchV1 {
 // softening at opaque silhouettes. May render as an ordinary depth fade.
 // Older hosts reject the flag. Retry the same fade with this bit cleared.
 #define RM_SCENE_SOFT_EDGE_V1 16u
+// Optional on textured batches (including indexed and additive fades).
+// Allow sampling center depth in the soft-edge pass without filtering
+// neighboring pixels. Mutually exclusive with SOFT_EDGE. On rejection,
+// clear this bit and retry the original batch.
+#define RM_SCENE_CENTER_DEPTH_V1 128u
 typedef struct RmSceneDepthFadeV1 {
     RmSceneBatchV1 batch;
     float depth_span;

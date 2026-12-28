@@ -316,16 +316,34 @@ retry without the edge bit, then try the plain batch if necessary. Cache
 a downgrade only after the smaller request succeeds. Queue pressure can
 also cause a negative result.
 
+Use `RM_SCENE_CENTER_DEPTH_V1` for textured layers such as smoke and wide
+glows that need occlusion without the neighboring silhouette samples.
+Set the bit on the existing plain, indexed or depth-fade batch. The host
+requires `RM_SCENE_TEXTURED_V1` and rejects combinations with
+`RM_SCENE_SOFT_EDGE_V1`, `RM_SCENE_RADIAL_V1` or `RM_SCENE_RIM_V1`.
+On rejection clear only the center bit before retrying. Keep the original
+blend mode, depth span, indices and batch size. The other fallback rules
+still apply. No ABI slot, structure or version change is required.
+
+Center, soft-edge and rim draws may share a sampled pass and follow
+the same scene across a feedback split. A plain textured center draw
+compares fragment depth with the opaque center depth using less-or-equal.
+A center draw with a depth fade uses the same continuous center coverage
+as a soft edge. Neither case gathers neighboring depth values. A legacy
+batch without an opt-in still prevents filtering of the entire queue.
+
 For a queue consisting entirely of opted-in draws, Vulkan can finish a
 single-sample scene and load its color in a color-only pass. A fixed host
-shader samples the existing depth image. It computes continuous depth fade
-and attenuates the visible side of a discontinuity. Twelve depth gathers
-supply 36 neighboring samples. A distance-dependent limit on the visible
-side also covers diagonal steps and narrow occluders. The inner taps stay
-close to the center at high resolutions while the outer taps spread out.
+shader samples the existing depth image. For soft edges it computes a
+continuous depth fade and attenuates the visible side of a discontinuity.
+Twelve depth gathers supply 36 neighboring samples. A distance-dependent
+limit on the visible side also covers diagonal steps and narrow occluders.
+The inner taps stay close to the center at high resolutions while the
+outer taps spread out.
 A hidden center stays hidden. The extra pass and depth reads have a cost,
-so limit the area covered. MSAA, mixed queues and unsupported views use
-the existing instanced fade. Acceptance does not promise a
+so limit the area covered. MSAA, queues containing a non-opted-in draw
+and unsupported views retain hardware depth testing and the existing
+instanced path for fades. Acceptance does not promise a
 particular rendering path. Neither the mod nor a user shader sees scene
 depth.
 

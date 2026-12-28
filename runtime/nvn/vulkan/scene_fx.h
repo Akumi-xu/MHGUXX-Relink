@@ -85,7 +85,9 @@ static bool scene_fx_upload(SceneAtlas *t, const RmSceneImage *a) {
         t->view = VK_NULL_HANDLE;
         return false;
     }
-    VkSpan data = vk_transient_copy(a->pixels, a->width * a->height * 4, 16);
+    // Only the transfer reads this copy. Keep large one-shot atlases
+    // out of the mapped vertex and uniform ring.
+    VkSpan data = vk_staging_copy(a->pixels, a->width * a->height * 4, 16);
     VkCommandBuffer upload = vk_upload_cmd();
     vk_image_init_layout(upload, t->image, VK_IMAGE_ASPECT_COLOR_BIT);
     VkBufferImageCopy copy = {.bufferOffset = data.off, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
@@ -160,6 +162,8 @@ static void scene_fx_build(void *arg) {
         "    vec4 t=texture(atlas,tex)*tint;\n"
         "    color=vec4(t.rgb*t.a,(opt.flags&1u)!=0u ? 0.0 : t.a);\n"
         "}\n";
+    // CENTER_DEPTH uses just the center test (LESS_OR_EQUAL for a plain
+    // texture, the same continuous fade for a positive depth span).
     // A disk of 36 neighbours at 540p. Keep the two inner gathers
     // contiguous at higher resolutions, where spreading all the taps can
     // skip thin occluders. As the last gather moves out, use it to
@@ -197,11 +201,13 @@ static void scene_fx_build(void *arg) {
         "}\n"
         "void main() {\n"
         "    vec4 t=texture(atlas,tex)*tint;\n"
+        "    if (t.a==0.0) discard;\n"
         "    ivec2 p=ivec2(gl_FragCoord.xy);\n"
         "    float z=gl_FragCoord.z;\n"
         "    float width=min(opt.span,min(z,1.0-z));\n"
         "    float a=coverage(p,z,width);\n"
-        "    if (a>0.0 && t.a>0.0) {\n"
+        "    if (a==0.0) discard;\n"
+        "    if ((opt.flags&16u)!=0u) {\n"
         "        float r=clamp(round(float(textureSize(depthImage,0).y)/180.0),3.0,9.0);\n"
         "        float weight=min(r/3.0,2.0);\n"
         "        float sum=0.0;\n"
@@ -230,7 +236,8 @@ static void scene_fx_build(void *arg) {
         "        visible=visible*visible*mix(1.0,visible,0.2*(weight-1.0));\n"
         "        a=min(a*visible,min(b.x,b.y));\n"
         "    }\n"
-        "    color=vec4(t.rgb*(t.a*a),0.0);\n"
+        "    float opacity=t.a*a;\n"
+        "    color=vec4(t.rgb*opacity,(opt.flags&1u)!=0u ? 0.0 : opacity);\n"
         "}\n";
     // Decode before interpolation so a triangle can cross the octahedral seam.
     // A surface uses the existing scene vertex stride and never needs an atlas.
@@ -353,19 +360,19 @@ static VkPipeline scene_fx_pipeline(VkRenderPass rp, uint32_t samples, VkPipelin
 // if this device cannot use the optional path.
 static VkRenderPass scene_fx_filter_pass(const RmSceneFrame *frame, VkFormat color) {
     bool mixed = !rm_scene_can_filter(frame);
-    bool atlas = false, rim = false, soft = false;
+    bool atlas = false, rim = false, sampled = false;
     for (uint32_t i = 0; i < frame->count; i++) {
         const RmSceneDraw *d = &frame->draws[i];
         atlas |= d->atlas != 0;
         rim |= (d->flags & RM_SCENE_RIM_V1) != 0;
-        soft |= (d->flags & RM_SCENE_SOFT_EDGE_V1) != 0;
+        sampled |= (d->flags & (RM_SCENE_SOFT_EDGE_V1 | RM_SCENE_CENTER_DEPTH_V1)) != 0;
     }
     // A mixed frame has to stay in the main pass. It is also a chance to
     // prepare the same materials for a later, all-opted-in frame.
     if (mixed) {
         static uint8_t warmed[VK_FORMAT_R16G16B16A16_SFLOAT + 1];
         unsigned mask = (atlas ? 1 : 0) | (rim ? 2 : 0);
-        if ((!soft && !rim) || (unsigned)color >= sizeof warmed || !(mask & ~warmed[color]) ||
+        if ((!sampled && !rim) || (unsigned)color >= sizeof warmed || !(mask & ~warmed[color]) ||
             !shader_prewarm_enabled()) return VK_NULL_HANDLE;
         warmed[color] |= mask;
     }
@@ -388,6 +395,11 @@ static VkRenderPass scene_fx_filter_pass(const RmSceneFrame *frame, VkFormat col
     bool ready = true;
     if (atlas && !scene_fx_pipeline(rp, 1, scene_edge_layout, true, false, mixed)) ready = false;
     if (rim && !scene_fx_pipeline(rp, 1, scene_edge_layout, false, true, mixed)) ready = false;
+    // A mod may draw a rim several frames before registering its atlas.
+    // The sprite pipeline only needs the pass and layout. Warm it once
+    // per cache entry without delaying or changing a rim-only frame.
+    if (!atlas && rim && shader_prewarm_enabled())
+        scene_fx_pipeline(rp, 1, scene_edge_layout, true, false, true);
     // Pending or failed: keep the whole frame in the hardware depth path.
     return !mixed && ready ? rp : VK_NULL_HANDLE;
 }
