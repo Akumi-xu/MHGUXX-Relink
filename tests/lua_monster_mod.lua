@@ -124,9 +124,39 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
         assert(not rm.monster_action_v1{kind=rm.ACTION_TRAP_BONUS,slot=0,value=7201})
         assert(rm.monster_action_v1{kind=rm.ACTION_TRAP_BONUS,slot=0,value=300})
         assert(not rm.monster_action_v1{kind=rm.ACTION_TRAP_BONUS,slot=0,value=300})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_POSE_PAIR,slot=1,move=270,weight=.25})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_POSE_PAIR,slot=0,move=1024,weight=.25})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_POSE_PAIR,slot=0,move=270,weight=-.25})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_POSE_PAIR,slot=0,move=270,weight=1.1})
+        assert(rm.monster_action_v1{kind=rm.ACTION_POSE_PAIR,slot=0,move=270,weight=.25})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_POSE_PAIR,slot=0,move=44,weight=.5})
+        assert(rm.MONSTER_IN_FLIGHT==65536 and rm.MONSTER_LANDED==131072)
+        assert(not rm.monster_action_v1{kind=rm.ACTION_AIR_STEP,slot=2,dy=5,probe=-1})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_AIR_STEP,slot=0,dy=1537,probe=1})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_AIR_STEP,slot=0,dy=0,probe=-.1})
+        assert(rm.monster_action_v1{kind=rm.ACTION_AIR_STEP,slot=0,dy=-42,probe=64})
+        local r = assert(rm.monster_combat_v1())
+        assert(r.instance == 7 and r.size == 72 and r.version == 1 and #r.accepted == 8)
+        assert(r.hits == 3 and r.accepted[5] == 256 and r.accepted[8] == 12 and r.last_part == 7)
+        assert(r.flags == rm.COMBAT_REACTION + rm.COMBAT_GUARDED and r.reaction == 3)
+        assert(r.part == 4 and r.secondary == 255 and r.bearing == -127.5)
+        assert(not rm.monster_action_v1{kind=rm.ACTION_REACTION_GUARD,slot=0,value=0})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_REACTION_GUARD,slot=1,value=1})
+        assert(not rm.monster_action_v1{kind=rm.ACTION_REACTION_GUARD,slot=0,value=4})
+        assert(rm.monster_action_v1{kind=rm.ACTION_REACTION_GUARD,slot=0,value=rm.GUARD_FLINCH+rm.GUARD_SECONDARY})
+        local q = {kind=rm.ACTION_GRIP_JOINT,slot=0,rotation={0,0,0,1},offset={0,50,0},weight=.75}
+        assert(rm.monster_action_v1(q))
+        q.slot = 1
+        assert(not rm.monster_action_v1(q))
+        q.offset = nil
+        q.slot = 20
+        assert(not rm.monster_action_v1(q))
+        q.slot = 0
+        q.rotation[4] = 0
+        assert(not rm.monster_action_v1(q))
         return 126
     end
-    assert(rm.monster_action_state_v1(3) == nil)
+    assert(rm.monster_action_state_v1(3) == nil and rm.monster_combat_v1() == nil)
     if f.flags == rm.MONSTER_END then
         assert(obs.size == 684 and obs.version == 1 and obs.instance == f.instance)
         assert(obs.previous_move == f.move and obs.previous_sample == 177.5 and obs.before_seek == f.sample)
