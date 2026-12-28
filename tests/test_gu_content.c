@@ -45,7 +45,13 @@ void plat_commit(uint64_t addr, uint64_t size) {
     assert(mmap((void *)addr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == (void *)addr);
 #endif
 }
-uint32_t hle_try_alloc(uint32_t n) { plat_commit(GUEST_BASE + HLE_HEAP, n); return HLE_HEAP; }
+static uint32_t next_hle = HLE_HEAP, last_hle;
+uint32_t hle_try_alloc(uint32_t n) {
+    last_hle = next_hle;
+    next_hle += (n + 63) & ~63u;
+    assert(next_hle <= HLE_HEAP + 0x400000);
+    return last_hle;
+}
 void kernel_map_region(uint32_t a, uint32_t n, uint32_t t, uint32_t p) {
     assert(a >= GU_CONTENT_BASE && a+n <= GU_CONTENT_END);
     plat_commit(GUEST_BASE + a, n);
@@ -65,6 +71,7 @@ bool fnhook_entry_word(uint32_t a, uint32_t *w) { return false; }
 bool fnhook_diverts(uint32_t a, uint32_t b) { return false; }
 bool fnhook_room(uint32_t a, bool t) { return !full || !hooks; }
 uint32_t fnhook_get(uint32_t a) { return 0; }
+static int probe_attached, probe_removed;
 bool fnhook_set(uint32_t a, uint32_t to) {
     assert(!to || interp_owns(to));
     if (to && a == MAIN_BASE + 0xadb3c) ++enemy_updates;
@@ -74,6 +81,7 @@ bool fnhook_set(uint32_t a, uint32_t to) {
     if (a == MAIN_BASE + 0x81b2c) capture_health = to;
     if (to && a == MAIN_BASE + 0x31b6e0) ++gather_hooks;
     if (to && a == MAIN_BASE + 0x2e846c) ++ground_hooks;
+    if (a == MAIN_BASE) { if (to) ++probe_attached; else ++probe_removed; }
     hooks += to ? 1 : -1;
     return true;
 }
@@ -624,6 +632,64 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     }
     puts("Common monster declaration, native ownership, slot 35, contacts and rejection paths OK");
 }
+#include "style_module_fixture.h"
+static uint32_t style_draw(unsigned op, const void *data, unsigned n, uint32_t value, float width) {
+    assert(0 && "fixture stores draw arguments without drawing primitives");
+    return 0;
+}
+static const void *style_source;
+static uint32_t style_len, loaded[2];
+const void *rm_style_batch(uint32_t *bytes) { *bytes = style_len; return style_source; }
+static void style_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32_t)) {
+    uint32_t code[sizeof style_code / sizeof *style_code];
+    memcpy(code, style_code, sizeof code);
+    static const char other[] = "{\"id\":59272,\"weapon\":7,\"name\":\"Other\",\"details\":\"\",\"art_slots\":2}";
+    assert(send(c, style_json, sizeof style_json - 1) == 2); // no code via plain register_content
+    style_source = code;
+    style_len = sizeof code;
+    for (unsigned i = 0; i < sizeof code / sizeof *code; ++i) {
+        if (i > 3 && i != 13 && i < 21) continue;
+        uint32_t saved = code[i];
+        code[i] = 0xffffffffu;
+        assert(send(c, style_json, sizeof style_json - 1) == 1);
+        code[i] = saved;
+    }
+    assert(send(c, other, sizeof other - 1) == 2);
+    static const char invalid_slots[] = "{\"id\":59271,\"weapon\":7,\"name\":\"Guest\",\"details\":\"\",\"art_slots\":4}";
+    assert(send(c, invalid_slots, sizeof invalid_slots - 1) == 2);
+    code[11] = 3; // manifest weapon must match the code
+    assert(send(c, style_json, sizeof style_json - 1) == 2);
+    code[11] = 7;
+    code[4] = 0xe3a00000; // init rejects, ID and callbacks must remain free
+    assert(send(c, style_json, sizeof style_json - 1) == 2);
+    code[4] = 0xe3a00001;
+    assert(!gu_styles_have_hud());
+    assert(!send(c, style_json, sizeof style_json - 1));
+    loaded[0] = last_hle;
+    assert(gu_styles_have_hud());
+    assert(send(c, style_json, sizeof style_json - 1) == 2);
+    // init: api->attach(game_base, init, NULL); api->attach(NULL, init, NULL); return true.
+    // The second target fails at commit. Undo the first hook and leave the same ID available.
+    static const uint32_t bad_hooks[] = {
+        0x31534d52, 64, 108, 144,
+        0xe92d4070, 0xe5904004, 0xe1a00001, 0xe24f1014, 0xe3a02000, 0xe12fff34,
+        0xe3a00000, 0xe24f1024, 0xe3a02000, 0xe12fff34, 0xe3a00001, 0xe8bd8070,
+        59272, 7, 0, 16, 16, 16, 16, 0, 0, 0, 0,
+        76, 23, 80, 23, 84, 23, 88, 23,
+    };
+    int prior = hooks;
+    style_source = bad_hooks;
+    style_len = sizeof bad_hooks;
+    assert(send(c, other, sizeof other - 1) == 1 && hooks == prior);
+    assert(probe_attached == 1 && probe_removed == 1);
+    style_source = code;
+    style_len = sizeof code;
+    code[10] = 59272;
+    assert(!send(c, other, sizeof other - 1));
+    loaded[1] = last_hle;
+    style_source = NULL;
+    style_len = 0;
+}
 static char rejection[256];
 void rm_host_content_error(const char *reason, size_t len) {
     snprintf(rejection, sizeof rejection, "%.*s", (int)len, reason);
@@ -653,6 +719,7 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
         assert(send(c, "{", 1) == 1 && !hooks);
         return;
     }
+    style_batches(c, send);  // no ordinary batch required to bootstrap styles
     assert(send(c, batch, (uint32_t)n) == 0);
     assert(LD32(RANGE) == 0xe51ff004u && interp_owns(LD32(RANGE+4)));
     assert(send(c, batch, (uint32_t)n) == 2);
@@ -665,6 +732,7 @@ int main(int argc, char **argv) {
     g_modules[0] = (Module){.base=MAIN_BASE, .text_size=0x1400000};
     plat_commit(GUEST_BASE + MAIN_BASE, 0x2200000);
     plat_commit(GUEST_BASE + HEAP_BASE, 0x1000000);
+    plat_commit(GUEST_BASE + HLE_HEAP, 0x400000);
     plat_commit(GUEST_BASE + STACK_BASE, 0x100000);
     ST32(MAIN_BASE + 0x18a6190 + 56, 42);
     gu_content_init();
@@ -678,6 +746,16 @@ int main(int argc, char **argv) {
     assert(continued == 1 && shared == (mixed && !invalid && !full));
     assert(shared ? descriptors >= 30 : descriptors == 0);
     assert((scans > 0) == mixed);
+    assert(gu_styles_have_hud() == (!invalid && !full));
+    Cpu saved = cpu;
+    gu_styles_update(&cpu, 0.5f);
+    gu_styles_draw(&cpu, style_draw, 0, 720);  // minimized: frame callbacks still run, draws do not
+    for (int i = 0; i < 2; ++i) if (loaded[i]) {
+        assert(LD32(loaded[i]+132) == 0x3f000000 && !LD32(loaded[i]+136));
+    }
+    gu_styles_draw(&cpu, style_draw, 1280, 720);
+    for (int i = 0; i < 2; ++i) if (loaded[i]) assert(LD32(loaded[i]+136) == 0x44a00000);
+    assert(!memcmp(&cpu, &saved, sizeof cpu));
     if (invalid) { assert(!hooks && !prev); return 0; }
     if (shared) {
         if (argc == 3) test_slots(argv[2]);

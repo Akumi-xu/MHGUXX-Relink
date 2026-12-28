@@ -658,6 +658,8 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
 | Native C/C++ | 用 `runtime/mod_native_content.h` 的 `RmNativeRegisterContentFn` 按名解析 `rm_native_register_content_v1(api, json, len)`，传本次 `rmod_init` 的 api | `0` / `-1` |
 | WASM | 导入模块 `rm` 的 `rm_register_content(ptr,len) -> i32`，签名 `(ii)i`，见 `sdk/runtime-mod/wasm/rmod_wasm.h` | `0` / `-1` |
 
+独立武器控制器使用[外部武器风格模块 RMS1](#外部武器风格模块-rms1)入口，代替普通提交，不是 `register_content` 里的文件名或指针。
+
 需要[怪物逐帧决策](RUNTIME-MODS-MONSTERS.md)时，下表的“怪物 V2”一行替代上述普通提交。`controller.observations` 开启观察快照，`controller.actions` 开启世界快照、三维飞行、动态战斗与外观指令。两者可以独立启用，均限本模组的 V2 回调。
 
 | 功能 | Lua | WASM（`rm` 导入） | Native（独立导出） |
@@ -794,6 +796,20 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 示例 **Cross Grip**：大剑拔刀待机按 X+A 起手，第 15..28 帧按逻辑 X（此风格交换 X/A，实际按 A）接第二招；**Twin Arc**（1001）消耗 100，在第 12、32 帧分别提交 55、120 动作值。也可在起手第 20 帧起用满槽狩技取消。见[三端安装和操作](../sdk/runtime-mod/examples/README.md)。
 
 验证：`make test-gu-content` 使用实际内嵌镜像和 Relink 解释器/JIT，不需要游戏或插件；旧 `test-gu-replay` 与 port 回放夹具已随内置 port 一并移除。
+
+##### 外部武器风格模块 RMS1
+
+| 在模组初始化时调用一次 | 入口 | 入队成功 / 失败 |
+| --- | --- | --- |
+| Lua | `rm.register_style_module_v1(json, image)`，两个字符串，后者为二进制 | `true` / `nil, err` |
+| Native | 按 [`RmNativeRegisterStyleModuleV1`](../runtime/mod_native_content.h) 解析 `rm_native_register_style_module_v1(api, json, len, image, bytes)` | `0` / `-1` |
+| WASM | `rm` 导入 [`rm_register_style_module_v1(ptr, len, addr, bytes)`](../sdk/runtime-mod/wasm/rmod_wasm.h)，地址和长度均为 i32 | `0` / `-1` |
+
+- 与普通内容和怪物回调共用每模组一次的启动队列，宿主复制两段字节。普通 `register_content` 不加载代码。失败的初始化不交付；最终注册结果仍查 `[rm] register_content <id>`。不支持热卸载。
+- UTF-8 清单不含 NUL，最多 65536 字节。五个必填字段：`id`（全局唯一 10..65535）、`weapon`（GU 类别 0..14，排除 5）、`name`（1..128 字节）、`details`（最多 4096 字节）、`art_slots`（0..3）。ID 和类别必须与模块一致。可同类别多风格，不得复用已有风格 ID。
+- [模块 ABI 和构建示例](../sdk/runtime-mod/README.md#外部武器风格模块-rms1)：可信 ARMv7-A 小端 softfp 代码，不是宿主 DLL 或 WASM。每个镜像连同 BSS 最大 1 MiB，最多 64 个已注册模块，已映射镜像合计最多 8 MiB（含映射后被拒的模块）。启动时检查内部重定位、ARM 函数范围、清单和重复，再调用 `init(api, game_base)`。`attach` 只允许在 init 中申请，失败时不发布该模块的通道；`init` 应先核对游戏版本，不要自行修改游戏状态。
+- `update(actor,input)` 是装备生效后的猎人输入，`RM_STYLE_PASS` 放行，0 消费；`request` 返回私有动作号（`slots` 掩码的位 0..31，对应组 16 的 0x8000..0x801f）、`RM_STYLE_NATIVE` 接受原生槽或 `RM_STYLE_PASS` 不接管。`exit` 清理状态；`RM_STYLE_RETIRED` 时禁止解引用角色。`guard`、`remote` 可选，后者是远端动作表现，不同步完整战斗状态。
+- 每个模块还可独立设置 `frame(dt)` 和 `draw(width,height)`，按注册顺序执行。前者每次游戏更新执行，单位秒，不依赖 HUD 开关；后者在前景绘制时执行。两者不按装备过滤，由模组使用 `selected` 或自己的状态控制。`rect` 和 `label` 仅绘制期有效，像素坐标，颜色为 `0xAABBGGRR`，文本为 1..120 字节 UTF-8。所有回调在游戏线程同步执行，不能阻塞；模块错误可能导致客户端崩溃。
 
 #### 5.4 生命周期/其它
 

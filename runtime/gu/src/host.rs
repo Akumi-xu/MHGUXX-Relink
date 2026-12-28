@@ -10,11 +10,12 @@ use core::{
 pub(crate) struct Services {
     memalign: unsafe extern "C" fn(usize, usize) -> *mut u8,
     free: unsafe extern "C" fn(*mut u8),
-    attach: unsafe extern "C" fn(*const c_void, *const c_void, *mut *const c_void) -> u32,
+    attach: unsafe extern "C" fn(*const c_void, *const c_void, *mut *const c_void, u32) -> u32,
     log: extern "C" fn(*const u8, usize, u32),
     load: unsafe extern "C" fn(u32, *mut u8, usize) -> i32,
     store: unsafe extern "C" fn(u32, *const u8, usize, u32) -> i32,
     monster: extern "C" fn(u32, *mut c_void, usize) -> u32,
+    hud: extern "C" fn(u32, *const (), u32, u32) -> u32,
 }
 static HOST: AtomicPtr<Services> = AtomicPtr::new(core::ptr::null_mut());
 pub(crate) unsafe fn init(ptr: *const Services) {
@@ -31,6 +32,10 @@ pub(crate) fn monster(owner: u32, frame: &mut crate::species::controller::Exchan
 pub(crate) fn monster_actions(owner: u32, packet: &mut crate::species::controller::Packet) -> u32 {
     let size = packet.wire_size();
     (host().monster)(owner, core::ptr::from_mut(packet).cast(), size)
+}
+
+pub(crate) fn hud(op: u32, data: *const (), value: u32, width: u32) -> u32 {
+    (host().hud)(op, data, value, width)
 }
 
 struct Heap;
@@ -85,12 +90,20 @@ pub(crate) fn store(slot: u8, data: &[u8], backup: u32) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) unsafe extern "C" fn stage_style_hook(
+    target: *const c_void,
+    handler: *const c_void,
+    previous: *mut *const c_void,
+) {
+    unsafe { (host().attach)(target, handler, previous, 1) };
+}
+
 pub(crate) unsafe fn attach(
     target: *const c_void,
     handler: *const c_void,
     previous: *mut *const c_void,
 ) {
-    if unsafe { (host().attach)(target, handler, previous) } == 0 {
+    if unsafe { (host().attach)(target, handler, previous, 0) } == 0 {
         panic!("GU table hook failed");
     }
 }

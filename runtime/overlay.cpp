@@ -1957,6 +1957,24 @@ static int rm_ui_select_draw(const char *l, const char *opts, int idx) {
     return idx;
 }
 
+static uint32_t gu_style_draw(unsigned op, const void *data, unsigned count, uint32_t value, float width) {
+    if (op == 7) {
+        ImVec2 origin;
+        memcpy(&origin, data, sizeof origin);
+        if (!std::isfinite(origin.x) || !std::isfinite(origin.y) || !(width > 0 && width < 512)) return 0;
+        const char *s = static_cast<const char *>(data) + sizeof origin;
+        ImGui::GetForegroundDrawList()->AddText(nullptr, width, origin, value, s, s + count);
+        return 1;
+    }
+    if (op != 6 || count != 2 || !(width >= 0 && width < 128)) return 0;
+    ImVec2 points[2];
+    memcpy(points, data, sizeof points);
+    for (const auto &p : points)
+        if (!std::isfinite(p.x) || !std::isfinite(p.y)) return 0;
+    ImGui::GetForegroundDrawList()->AddRectFilled(points[0], points[1], value, width);
+    return 1;
+}
+
 void overlay_frame(void *cpu) {
     if (!g_ready) return;
     std::lock_guard<std::mutex> frame(g_frame_lock);
@@ -1982,7 +2000,8 @@ void overlay_frame(void *cpu) {
         e.kind = Ev::CLEAR;
         queue(e);
     }
-    bool open = g_open, free_render = forge_plugins_have(FORGE_IMGUI_FREE_RENDER);
+    const bool style_hud = gu_styles_have_hud();
+    bool open = g_open, free_render = forge_plugins_have(FORGE_IMGUI_FREE_RENDER) || style_hud;
     uint64_t now = SDL_GetTicksNS();
     bool notice = notice_due(now) && !g_notice_hold;
     char line[256];
@@ -2099,6 +2118,7 @@ void overlay_frame(void *cpu) {
         if (!keep) set_open(false);
     }
     forge_imgui_run(cpu, FORGE_IMGUI_FREE_RENDER);
+    if (style_hud) gu_styles_draw(cpu, gu_style_draw, io.DisplaySize.x, io.DisplaySize.y);
 #ifdef MHGU_OHOS
 #endif
     // Hide the on-screen controls while a hardware controller is being used (ohos_gamepad.c's 8 s idle window):
