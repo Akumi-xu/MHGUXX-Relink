@@ -521,6 +521,7 @@ test-rmod-sdk:
 ci:
 	$(MAKE) test-native-abi
 	$(MAKE) test-layering
+	$(MAKE) test-license-bundle
 	$(MAKE) test-docs-links
 	$(MAKE) test-audio-pack
 	$(MAKE) test-rmod-sdk
@@ -535,6 +536,13 @@ test-layering:
 	python3 tools/check_layering.py
 
 .PHONY: test-docs-links
+# The OHOS HAP bundles the license texts as rawfile/licenses/ (assembled into the HAP by hvigor).
+# Keep those tracked copies identical to the source-side LICENSE and THIRD_PARTY_NOTICES.
+test-license-bundle:
+	cmp LICENSE ohos/mhgu-hap/entry/src/main/resources/rawfile/licenses/LICENSE
+	cmp THIRD_PARTY_NOTICES ohos/mhgu-hap/entry/src/main/resources/rawfile/licenses/THIRD_PARTY_NOTICES
+	@echo "license-bundle: HAP rawfile copies match LICENSE and THIRD_PARTY_NOTICES"
+
 test-docs-links:
 	python3 tools/check_docs_links.py
 

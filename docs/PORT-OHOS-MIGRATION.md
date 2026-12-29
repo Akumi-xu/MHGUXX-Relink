@@ -150,3 +150,7 @@ GENFLAGS 绑定，master 的 tools 变过则拒载——重跑 `make gen` 最稳
 | 开场动画（movie06.mp4） | ~40 s | 游戏固有；触屏点击可跳过 |
 
 结论：暖启动可优化空间已用尽；冷启动的大头是 shader 首次翻译（GPU 厂商缓存，无法预分发）。
+
+## 分发与许可 / Distribution & licence texts
+
+HAP 会把 `ohos/mhgu-hap/entry/src/main/resources/rawfile/licenses/` 打进安装包：`LICENSE`（MulanPSL-2.0）与 `THIRD_PARTY_NOTICES`（含第三方 MIT/上游归属，包括 mhgu-mods 的 MIT 声明）。这两个文件是根目录文件的跟踪副本，`make test-license-bundle`（已加入 `make ci`）保证一致；修改 `LICENSE`/`THIRD_PARTY_NOTICES` 时请同步更新 `rawfile/licenses/` 下副本，再出 HAP。PC 的 `build/licenses/`、Android APK 的 `assets/licenses/` 由构建自动填充。

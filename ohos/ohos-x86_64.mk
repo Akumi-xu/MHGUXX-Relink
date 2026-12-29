@@ -105,8 +105,9 @@ LDFLAGS  := -shared -fPIC -fuse-ld=lld -Wl,--no-undefined -Wl,-soname,libmhgucor
 GAMELIB_LDFLAGS := -shared -fPIC -fuse-ld=lld -Wl,-soname,libmhgugame.so -Wl,--no-undefined $(PAGE16) -L$(B)/lib -lmhgucore
 UPD_LDFLAGS     :=
 
-# (the PC `licenses` bundle wants FFmpeg.txt, which depends on the bundled FFmpeg's build stamp; the HAP ships no
-                    #  license texts, so the target is empty here. THIRD_PARTY_NOTICES covers the source side.)
+# (the PC `licenses` bundle wants FFmpeg.txt, which depends on the bundled FFmpeg's build stamp; the HAP's license
+                    #  texts are tracked in ohos/mhgu-hap/entry/src/main/resources/rawfile/licenses/ and checked by
+                    #  `make test-license-bundle`, so the target is empty here.)
 licenses: ;
 
 # (master's movie.o gets its FFmpeg include only when the bundled FFmpeg builds: OHOS's prebuilt tree needs the same)
