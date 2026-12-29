@@ -152,6 +152,7 @@ void vsock_deliver(const VPacket *p, const void *data, uint32_t len) {
     if (quest_join_trial_receive(p, data, len)) return;
     if (quest_B_entry_blocks_native()) return;
     if (p->proto == VPROTO_UDP && p->dst_port == HITSYNC_UDP_PORT) hitsync_udp_received(p->src_ip, data, len);  // (crossplay: hitsync.c)
+    if (p->proto == VPROTO_UDP && p->dst_port == LATEJOIN_UDP_PORT) latejoin_udp_received(p->src_ip, data, len);  // (crossplay: hle/latejoin.c)
     VPacket reply = {0};
     bool send_reply = false;
     pthread_mutex_lock(&mu);

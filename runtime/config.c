@@ -198,6 +198,7 @@
     .ldn_room_serve_port = 24872,                                                                   \
     .sync_small_monsters = 1,                                                                       \
     .allow_live_join = 1,                                                                           \
+    .late_join = 1,                                                                                 \
     .lag_compensation = 1,                                                                          \
     .accept_modded_damage = 0,                                                                      \
     .share_urgent = 1,                                                                              \
@@ -761,6 +762,13 @@ static const char DEFAULT_INI[] =
     "; otherwise. Emulator players in a crossplay hub need the Lag Compensation Forge plugin for it.\n"
     "; Default: On\n"
     "LagCompensation = On\n"
+    "\n"
+    "; Experimental. A quest of the hub can still be joined after its host has departed: it stays on the Quest Board until\n"
+    "; the hunt is over, and the newcomer goes to the gate as usual. Every hunter in that quest needs this On (and a\n"
+    "; version of the port that has it): otherwise the quest closes when it departs, as in the original game.\n"
+    "; Emulator players in a crossplay hub need the Late Join Forge plugin for it.\n"
+    "; Default: On\n"
+    "LateJoin = On\n"
     "\n"
     "; Apply the hit reports other hunters send even when this game doesn't have their weapon, style, moves or\n"
     "; damage values. Needed in rooms where players use different mods. This trusts the hunter's own game: a modified\n"
@@ -1373,6 +1381,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Multiplayer", "SyncSmallMonsters", sync_small_monsters, false),
     ON_OFF("Multiplayer", "AllowLiveJoin", allow_live_join, false),
     ON_OFF("Multiplayer", "LagCompensation", lag_compensation, false),
+    ON_OFF("Multiplayer", "LateJoin", late_join, false),
     ON_OFF("Multiplayer", "AcceptModdedDamage", accept_modded_damage, false),
     ON_OFF("Multiplayer", "ShareUrgentCredit", share_urgent, false),
     ON_OFF("Multiplayer", "ShareDeviantCredit", share_deviant, false),

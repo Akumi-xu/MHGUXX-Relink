@@ -59,6 +59,7 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 | **Federated hub servers** | The hub server comes as the original Go implementation and as Go, Python and Rust **MHGF v3** federated implementations for linking hubs across servers over TLS with signed advertisements and direct/relayed peers: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **Multiplayer options** | Small monsters are synced between players, monster HP optionally scaled by player count, Village quests playable in Multiplayer Hubs, Urgent and Deviant Quest credit for everyone. **Mid-join** (adapted from XTH): players already together in a room can join a quest that is already in progress from the Network settings page (see [docs/MIDJOIN.md](docs/MIDJOIN.md)) |
 | **Quality of life** | Fast-forward unskippable cutscenes with A, an in-game PC settings menu (F1 or `Plus`+`Minus`), Discord Rich Presence |
+| **Late join** | Experimental: quests in a hub can be joined after they have departed, if every hunter in them has the option on (emulator players in a crossplay hub: the [Late Join plugin](https://github.com/Huss3A/MHGU-LateJoin)). The Quest Board shows which can. |
 | **Lag compensation** | Networking fixes and improved netcode, similar to newer-gen Monster Hunter games. |
 | **Custom drivers (Android)** | The settings' Android tab runs the game on a Vulkan driver you supply (a Mesa Turnip build, say): `drivers/` folder, `.zip` import, system driver when none is chosen. Details: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
 | **Mods** | [Forge plugins](#mods) and [Runtime Mods](#runtime-mods-rm-api-lua--wasm--native) (Lua, Native and WASM) can coexist. Register weapons, styles, Hunter Arts, monsters, quests and maps with Relink’s built-in registry. |
@@ -294,7 +295,10 @@ Every setting is also in `mhguxx-relink.ini`, with a comment above each one that
   each other's hubs; empty = public), `SyncSmallMonsters`,
   `ShareUrgentCredit` (default On: an Urgent quest someone else posted counts for you too when you clear it, if you
   have unlocked it yourself), `ShareDeviantCredit` (default On: the same for Deviant / Special Permit quests, so the
-  next level unlocks for you too), `AcceptModdedDamage` (default Off: use the hit reports of hunters whose weapon,
+  next level unlocks for you too), `AllowLiveJoin` (default On: allow joining and being joined to quests in progress),
+  `LateJoin` (default On: experimental; a quest in a hub can still be joined after its host has departed, if every
+  hunter in it has the option on; emulator players in a crossplay hub need the Late Join plugin), `AcceptModdedDamage`
+  (default Off: use the hit reports of hunters whose weapon,
   style, moves or damage your game doesn't have, for rooms where players use different mods; this trusts their damage
   numbers, so use it only with people you trust, and turn `AutokickCheaters` off too)
 - `[Monster HP]`: factors on monster HP and part HP (flinches, breaks, severs) for 1 to 4 hunters in Hub quests, and per-quest exceptions (default: all 1, the

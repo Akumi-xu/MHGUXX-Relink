@@ -60,6 +60,7 @@ Windows, Linux, Android, HarmonyOS 휴대폰에서 다시 구현했으며 렌더
 | **연합 허브 서버** | 집회소 서버에는 원본 Go 구현과 Go·Python·Rust **MHGF v3** 연합 구현이 함께 있습니다. TLS 제어 평면, 서명된 서버 광고, 직접/릴레이 피어 연결로 서로 다른 서버의 집회소를 연결합니다: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **멀티플레이 옵션** | 플레이어 간 소형 몬스터 동기화, 플레이어 수에 따른 몬스터 체력 배율(선택), 멀티플레이 집회소에서 마을 퀘스트 플레이, 긴급 및 이명 퀘스트 클리어를 모두에게 인정. **중간 합류**(Mid-join, XTH에서 가져옴): 이미 같은 방에 있는 플레이어가 진행 중인 퀘스트에 네트워크 설정 페이지에서 합류할 수 있습니다([docs/MIDJOIN.md](docs/MIDJOIN.md) 참고) |
 | **편의 기능** | 건너뛸 수 없는 컷신을 A로 빨리 감기, 게임 내 PC 설정 메뉴(F1 또는 `Plus`+`Minus`), Discord Rich Presence |
+| **늦은 합류(Late join)** | 실험적: 집회소의 퀘스트는 그 퀘스트에 있는 모든 헌터가 이 옵션을 켜 두면 호스트가 출발한 뒤에도 합류할 수 있습니다(크로스플레이 집회소의 에뮬레이터 플레이어는 [Late Join 플러그인](https://github.com/Huss3A/MHGU-LateJoin) 필요). 퀘스트 보드에 합류 가능 여부가 표시됩니다. |
 | **랙 보정** | 최신 세대 몬스터 헌터 게임과 비슷한 네트워크 수정 및 개선된 넷코드 |
 | **커스텀 드라이버(Android)** | 설정의 Android 탭에서 직접 준비한 Vulkan 드라이버(예: Mesa Turnip 빌드)로 게임을 실행합니다: `drivers/` 폴더, `.zip` 가져오기, 선택하지 않으면 시스템 드라이버. 자세한 내용: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
 | **모드** | 에뮬레이터에서 작동하는 거의 모든 모드가 여기서도 작동합니다. Forge 플러그인도 네이티브로 지원합니다([모드](#모드))! |

@@ -98,6 +98,7 @@ static SDL_AtomicInt live_binds[BINDS][BIND_KEYS];
 static SDL_AtomicInt live_ldn_port;
 static SDL_AtomicInt live_sync_zako;
 static SDL_AtomicInt live_allow_live_join = {1};
+static SDL_AtomicInt live_late_join;
 static SDL_AtomicInt live_lagcomp;
 static SDL_AtomicInt live_accept_modded_damage;
 static SDL_AtomicInt live_ldn_direct;
@@ -298,6 +299,7 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->sync_small_monsters != saved.sync_small_monsters) SDL_SetAtomicInt(&live_sync_zako, c->sync_small_monsters);
     if (all || c->allow_live_join != saved.allow_live_join) SDL_SetAtomicInt(&live_allow_live_join, c->allow_live_join);
     if (all || c->lag_compensation != saved.lag_compensation) SDL_SetAtomicInt(&live_lagcomp, c->lag_compensation);
+    if (all || c->late_join != saved.late_join) SDL_SetAtomicInt(&live_late_join, c->late_join);
     if (all || c->accept_modded_damage != saved.accept_modded_damage)
         SDL_SetAtomicInt(&live_accept_modded_damage, c->accept_modded_damage);
     if (all || c->ldn_direct != saved.ldn_direct) SDL_SetAtomicInt(&live_ldn_direct, c->ldn_direct);
@@ -417,6 +419,7 @@ int config_live_quest_hold_send(void) { return SDL_GetAtomicInt(&live_hold_send)
 int config_live_ldn_port(void) { return SDL_GetAtomicInt(&live_ldn_port); }
 int config_live_sync_small_monsters(void) { return SDL_GetAtomicInt(&live_sync_zako); }
 int config_live_allow_live_join(void) { return SDL_GetAtomicInt(&live_allow_live_join); }
+int config_live_late_join(void) { return SDL_GetAtomicInt(&live_late_join); }
 int config_live_lag_compensation(void) { return SDL_GetAtomicInt(&live_lagcomp); }
 int config_live_accept_modded_damage(void) { return SDL_GetAtomicInt(&live_accept_modded_damage); }
 int config_live_touch_enable(void) { return SDL_GetAtomicInt(&live_touch_enable); }

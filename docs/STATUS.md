@@ -3081,3 +3081,72 @@ quest 11401 and back): before, 15360 in use, a black Pub and broken hunters (wit
 16791 in use, everything there, the same with eight of the functions interpreted. Without mods and without files kept: the same
 counts as before.
 ```
+
+## 上游同步 2026-12-29：Late join（#622）、crossplay 模拟器与 Autokick 修复（upstream c98e6d55 → b1663a78）
+
+- 合并 `upstream/master`（`morerokk/MHGURecomp`）提交 `f45dd1b3`（房主出发后可加入任务）、`0bb04241`（跨平台模拟器玩家）、`6f232515`（合并 PR #622）、`30245baa`（加载中新人不失败、HP 与猫车数同步）、`c98e6d55`（Autokick 修复）、`b1663a78`（hunt-a-thon 后续怪物与任务进度修正；任务开始时上游为 c98e6d55，fetch 时已前进到 b1663a78，一并合入）。备份分支 `backup/pre-upstream-2026-12-29`。
+- 新增 `runtime/hle/latejoin.c`，并接入 `main.c`、`input.c`、`net/ldn.c`、`net/vsock.c`、`net/net.h`、`hle/hpscale.c`、`hle/hubak.c`（`game_text_language`）、`mods.h`；`[Multiplayer] LateJoin` 默认 On，Quest Board 显示 "Late Join: Open / Closed"，跨平台大厅通过 UDP 47319 与模拟器 Late Join Forge 插件互通（F_AUX 0xED 在普通大厅；`aux_slot` 加入 0xED）。
+- 冲突处理：
+  - `runtime/net/hitsync.c`：合入上游 Autokick 修复（Hub 中同一未知武器/风格需持续 10 s 才踢，2 s 加载间隔重新计时；任务未进入 hunt（sQuest +0x50 = 2）不踢，进任务前不因读到的单次异常踢人；新任务前丢弃上次任务挂起的 action），保留 fork 的 `AcceptModdedDamage`（`reports()` 跳过 distrust 过滤、`distrust` 日志说明保留，仍对 class/style/moves 触发 autokick）。
+  - `runtime/config.c/.h`、`runtime/config_store.c`：在 fork 扩展的设置结构/defaults/DEFAULT_INI/`g_settings`/live publish/`config_live_*` 中加入 `late_join` / `LateJoin`；保留 fork 的 `allow_live_join`、`accept_modded_damage` 字段与逻辑。
+  - `runtime/settings_panel.cpp`：`equal()`、`reset_section()` 加入 `late_join`，Hub 页新增 "Join departed quests (experimental)" 行（帮助由 DEFAULT_INI 注释提供），保留 "Accept modded damage" 行与 `AllowLiveJoin` 行。
+  - `runtime/settings_locale.h` 与 `settings_locale_{ja,fr,de,ru}.h`：保留 fork 既有文案与 `AllowLiveJoin` 等翻译，加入上游 4 条 Late join 文案（含 "Late Join: Open/Closed"）；上游仅补了 zh/ko/es 部分，fork 侧补齐 es 的长帮助与 ja/fr/de/ru 全部 4 条，保持各表 key 顺序与 es 完全一致（`tests/test_settings_locale.py` 要求）。
+  - `README.md` / `README.en.md` / 各语言 README：保留 fork 重写后的结构与全部既有内容，新增 Late join 功能行（含跨平台模拟器 Late Join 插件说明）；中文/英文的 `[Multiplayer]` 设置列表补 `LateJoin`（英文同时补回 `AllowLiveJoin`）。
+- 上游新增 STATUS 段落（原文如下）：
+
+```
+## Late join: a quest joined after its host departed (2026-12-28)
+
+runtime/hle/latejoin.c (its header has the design), `[Multiplayer] LateJoin` (default On), the settings' Hub page. Every
+game says once a second which slot it plays and that it can do this (F_AUX 0xED: slot, version, and from the quest's host:
+open, quest, places, seconds since the departure). The host's quest is open while the hunt is on (sQuest +0x50 = 2) and
+every hunter in it has said so; only then do the hub's games put its record back to "recruiting". Otherwise it stays closed
+as in the original game, also for a hunter whose own game has the setting off. The Quest Board's ribbon says "Late Join:
+Open" or "Late Join: Closed" instead of "In Progress" (0x81171c draws the rows, texts 1/0x23 and 1/0x24).
+
+Checked with three instances on one PC: the host alone, then two latecomers at once and one after the other; an early and a
+late joiner; leaving and coming back; a player who enters the hub only after the departure; two quests in a row; the quest's
+end and rewards; the same monster HP, rows, positions and list colours in all games; a hit of the latecomer counts
+everywhere; Palicos (with two hunters each brings one, with a third they leave); an early joiner without it (closed, opens
+when that one leaves); a hub member without it (sees "In Progress", is refused); everybody departing together (unchanged).
+
+Two traps in the game's own code. Somebody signed up but not at the gate yet lost the place when another latecomer was let
+in: the start goes out again and event 11 drops the sign-up. The board builds its rows from the first record of a quest, so
+an early joiner in a lower slot than the host hid the open quest (0x3e1c04).
+
+The same file also runs as a Forge plugin for emulators (github.com/Huss3A/MHGU-LateJoin); that one was played with four
+players and with Prowlers (host, early joiner, latecomer). After joining, a monster can stand in the wrong place until its
+next action. Untested: four players with this build itself, real internet latency.
+
+Crossplay hubs (2026-12-29): F_AUX doesn't reach the emulators, so there the same 16 bytes go out as UDP broadcasts on port
+47319 inside the hub's network, which is what the plugin sends and hears. A slot belongs to the first address that speaks for
+it. An emulator without the plugin says nothing, so a quest with it in stays closed. Checked with two instances and a Ryujinx
+1.4.0 with plugin 1.0.0 in one hub, over this port's own Ryujinx server: the Ryujinx hunter late into our quest, then one of
+ours into that same quest; one of ours into the Ryujinx hunter's quest; Ryujinx without the plugin as early joiner (closed).
+HP, hunters and rows agreed in all games. Untested: suyu-style rooms, several emulators, crossplay over the internet.
+
+Fixed after the merge (2026-12-29), all found with 2-3 instances:
+- "Quest Failed" for everybody with 49 minutes left. Every 61 s the games tell each other their quest clock (0x5a57e0, asked
+  from 0x5a56b4) and go on from the lowest of all present. A newcomer still loading counts as present and said 0: about 5 s of
+  every 61 here, more with slower loads. Now it answers once its hunt is on (sQuest +0x50 = 2), and the games in the quest
+  take a 0 from a newcomer (one without this, the plugin 1.0.0) as their own clock.
+- [Monster HP] by the number of hunters: the newcomer's game counted itself too (host 1634, newcomer 6536 max HP with x0.5 /
+  x2). Once somebody came late every game goes by the hunters the quest started with, part HP and later monsters included.
+- The faints before the join were not told: reward sQuest +0xc0 (0: failed), +0x166a their number, +0x166b per slot, +0x5d the
+  free one (food skill) used up; counted in 0x5a9934.
+- A hunt-a-thon's second monster never came to a newcomer who joined during it: nothing to see or hit there for the rest of
+  the quest. The next monster comes by waves (sQuest +0x1560 wave, +0x1561 how many of it came, +0x1562 who is to come; its
+  network id is 10 x wave + place) once all of the last one are gone, and then through a handshake of all games (+0x155e;
+  5 waits for its place, which the leader tells once: +0x15e4, cleared when the monster is loaded). Now the newcomer's game
+  gets the host's wave (3 s after its own quest began) and asks for the place again (Ask, 4 bytes) when it waits for it.
+- Objective progress ("slay 20" with 8 slain showed 20 left): sQuest +0xec, three of 12 bytes. Only for show: a game takes
+  another's count only when it is lower (0x5a823c), and the quest's end comes from the host for everybody.
+- With SyncSmallMonsters the small monsters pushed the large ones' last actions out of the 8 that a newcomer is told.
+The faints, hunters, waves and objectives come from the quest's host, once a second: a second 0xED message (QuestInfo; games
+and plugins that only know the 16-byte Hello drop both new ones by their size). An emulator newcomer needs a plugin made from this file to get them.
+Rig: C:\MHGURecompile\scratch-pr622-rig (lj.py; s7.py times a join on the clock, v1.py all three).
+```
+
+```
+Autokick: honest hunters sent away after a hunt (2026-12-29, a player's report without a log: "very rarely", back in the Hub, reason unknown). The Hub's look at a copy's weapon class and style acted on a single reading. Back from a quest the game makes the Hub's copies from the records it kept (sPlayer +0x1b5c + slot * 0x560; at 0x474ae0, for every slot with a player in the Hub and a record marked valid), and data from the hunters' own games can replace a record and make the copy again a moment later. Measured with class 5 written into the host's kept record: a copy with class 5, 1 ms later another with the right class 7, and the first one was enough for a kick. How a wrong value gets into a kept record on its own wasn't found: normally a player leaving clears it (0x4776d4), and a returning joiner's data also arrives while the host is still at the rewards. A two-game return without the poke read right throughout (sampled about every 50 us), and no weapon's original code was found to start an action its switch has no case for (constants only, not table-driven ones). Now the same unknown class or style on the same copy must hold for 10 s in the Hub (TOWN_NS; a gap of 2 s, i.e. a loading screen, starts anew), and in a quest nobody is sent away unless the hunt is on (sQuest +0x50 = 2: not in the countdown after it, at the rewards or while loading). A pending action from the last quest is also dropped before it can count in the next. The lag compensation's own distrust is unchanged. Tested with two instances (scratch-akfix: t.py, ret.py): class 5 in the host's Hub record for 5 s, then put right: the build before kicked at once, this one doesn't; for good: sent away after 10.4 s, with its notice; two unknown actions (0010:300) in the hunt: still kicked on the second; the same two after "Quest Complete": not kicked.
+```

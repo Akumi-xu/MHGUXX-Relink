@@ -143,6 +143,7 @@ void hpscale_tick(void);            // each frame, from the game's input polling
 void hpscale_aux_received(const void *data, uint32_t len);
 
 // Mid-quest join (XTH live-join; runtime/hle/quest_flow_trace.c, runtime/net/quest_join_trial.c):
+struct Cpu;
 bool quest_join_trial_enabled(void);
 bool quest_join_trial_receive(const VPacket *p, const void *data, uint32_t len);
 // Game-thread, read-only two-peer native slot consistency check.
@@ -156,10 +157,16 @@ const char *quest_live_join_status(void);
 bool quest_live_join_block_monster_action(uint32_t enemy);
 int quest_live_join_world_role(void);
 bool quest_live_join_receive(const VPacket *p, const void *data, uint32_t len);
-struct Cpu;
 void quest_B_entry_poll(struct Cpu *c);     // game thread, each frame (runtime/hle/input.c)
 void quest_live_join_poll(struct Cpu *c);   // game thread, each frame
 void quest_join_actor_poll(struct Cpu *c);  // game thread, each frame
+
+// hle/latejoin.c: a quest joined after its host departed; who can do it is told to the others
+void latejoin_tick(struct Cpu *c);  // game thread, each frame
+void latejoin_aux_received(const void *data, uint32_t len);
+int latejoin_started_with(void);     // the hunters the quest started with, once somebody came late to it; 0: nobody did
+void latejoin_udp_received(uint32_t src_ip, const void *data, uint32_t len);  // in crossplay, a datagram to this port:
+#define LATEJOIN_UDP_PORT 47319     // the emulators' Late Join plugin's port (crossplay)
 
 #ifdef __cplusplus
 }

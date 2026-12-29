@@ -45,6 +45,7 @@ int main(int argc, char **argv) {
     config_load();
     Config c = config_editable();
     assert(config_live_allow_live_join() == 1);  // [Multiplayer] AllowLiveJoin default
+    assert(config_live_late_join() == 1);  // [Multiplayer] LateJoin default
     assert(!config_live_accept_modded_damage());  // [Multiplayer] AcceptModdedDamage default
     assert(c.width == 0 && c.height == 0 && c.render_w == 0 && c.render_h == 0);
     assert(fabsf(c.fov - 1.1f) < 0.001f);
@@ -202,6 +203,7 @@ int main(int argc, char **argv) {
     Config fsr_config=config_editable();
     assert(config_defaults().sync_small_monsters==1);
     assert(config_defaults().allow_live_join==1);
+    assert(config_defaults().late_join==1);
     assert(config_defaults().accept_modded_damage==0);
     assert(config_defaults().share_urgent==1);
     assert(config_defaults().share_deviant==1);
@@ -679,6 +681,28 @@ int main(int argc, char **argv) {
         set_env("MHGU_CONFIG", path);
         g_config = initial; config_load();
     }
-    puts("PASS: INI round trip, Auto/Desktop, environment overrides, comments/unknown keys, duplicate aliases, quest removal, invalid input, atomic write failure, live volume and English/Spanish, icons, hot settings, keybinds and restart classification, a new player's menu language, AcceptModdedDamage.");
+    {   // [Multiplayer] LateJoin: on by default, hot, and its help is the default ini's comment (late join + plugin)
+        char late_path[1200];
+        snprintf(late_path, sizeof late_path, "%s.late", path);
+        remove(late_path);
+        FILE *lf = fopen(late_path, "wb"); assert(lf);
+        fputs("[Multiplayer]\r\nLateJoin = On\r\n", lf); fclose(lf);
+        set_env("MHGU_CONFIG", late_path);
+        g_config = initial; config_load();
+        assert(config_live_late_join() && config_editable().late_join == 1);
+        Config lc = config_editable();
+        lc.late_join = 0;
+        assert(config_save(&lc, error, sizeof error) && !config_live_late_join() &&
+               !config_restart_key("LateJoin"));
+        char late_help[2048];
+        assert(config_help("LateJoin", late_help, sizeof late_help) &&
+               strstr(late_help, "Late Join Forge plugin") && strstr(late_help, "Default: On"));
+        g_config = initial; config_load();
+        assert(!config_live_late_join() && config_editable().late_join == 0);
+        remove(late_path);
+        set_env("MHGU_CONFIG", path);
+        g_config = initial; config_load();
+    }
+    puts("PASS: INI round trip, Auto/Desktop, environment overrides, comments/unknown keys, duplicate aliases, quest removal, invalid input, atomic write failure, live volume and English/Spanish, icons, hot settings, keybinds and restart classification, a new player's menu language, AcceptModdedDamage, LateJoin.");
     return 0;
 }

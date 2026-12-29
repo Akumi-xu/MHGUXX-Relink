@@ -57,6 +57,7 @@
 | **联邦服务器** | 大厅服务器包含原版 Go 实现，以及 Go、Python、Rust 三种 **MHGF v3** 联邦实现：通过 TLS 控制面、签名服务器广告、对等发现和直连/打洞/中继，把不同服务器上的集会所连接起来。见 [server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md) |
 | **多人游戏选项** | 小型怪物在玩家之间同步，怪物体力可按玩家人数缩放，村任务可在多人集会所中进行，紧急任务与二名（Deviant）任务的完成记录对所有人计入。**中途加入（Mid-join）**（移植自 XTH）：已经同处一个房间的玩家可以在「网络」设置页面加入正在进行中的任务（见 [docs/MIDJOIN.md](docs/MIDJOIN.md)） |
 | **便利性改进** | 可按 A 快进无法跳过的过场动画，游戏内的 PC 设置菜单（F1 或 `Plus`+`Minus`），Discord 状态显示（Rich Presence） |
+| **晚加入（Late join）** | 实验性功能：集会所中的任务在发布者出发后仍可加入，前提是任务中的每位猎人都开启了此选项（跨平台联机大厅中的模拟器玩家需要安装 [Late Join 插件](https://github.com/Huss3A/MHGU-LateJoin)）。任务板会标示哪些任务可以加入。 |
 | **延迟补偿** | 网络修复和改进的联机代码，与新世代的怪物猎人作品类似。 |
 | **自定义驱动（Android）** | 设置菜单的 Android 标签页可以用你提供的 Vulkan 驱动运行游戏（例如 Mesa Turnip 构建）：`drivers/` 文件夹、导入 `.zip`、未选择时使用系统驱动。详情见 [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
 | **模组** | [Forge 插件](#模组)与 [Runtime Mods](#runtime-modsrm-apilua--wasm--原生模组)（Lua、Native、WASM）可以共存。Relink 内置注册后端支持自定义武器、风格、狩技、怪物、任务和地图。 |
@@ -230,7 +231,7 @@ Escape、Insert、F1 以及 F7 到 F12 被重编译层保留，无法绑定。
 - `[Performance]`：`FPS`（30 到 240），`VSync`（Off / On / Smooth。On 即设置菜单中的“低延迟”：没有撕裂，延迟也低，但帧率等于显示器刷新率时有时会卡顿。Smooth 即“流畅”：每一帧都按顺序显示，在该帧率下画面最稳定，但延迟多一帧。帧率高于显示器刷新率时请关闭 VSync），`ShaderPrewarm`（On / Off：启动时在后台转换游戏的全部着色器，这样首次出现时显示为黑色的东西会更少；首次启动时这需要约 20 秒，在 Logo 画面期间进行，缓存文件夹需要约 340 MB）。exe 旁边的 `pipelines.list` 列出了常见区域所用的着色器组合；开启预热后，它们也会在后台准备好，因此首次进入这些区域时不会再短暂出现黑色表面。该列表只在 MSAA 为 Off 时录制；其余部分仍会在首次需要时准备。录制更多组合：[docs/PIPELINE_LIST.md](docs/PIPELINE_LIST.md)。`LoadingIndicator`（On / Off：游戏启动并准备着色器期间，右下角显示的“Loading”框；仅限 ini，设置菜单中没有）
 - `[Controls]`：`FaceButtons`（Position / Label），`MenuConfirm`（设置菜单的确认键），`BackgroundInput`（On / Off：游戏窗口位于后台时手柄仍然有效，例如前面开着 wiki 的时候；默认 On），`ComboInputWindow`（Lenient / Strict：对于像狩猎笛 X+A 这样的输入，游戏等待第二个按键的时长；默认的 Lenient 在任何帧率下都与 30 fps 时一样长，Strict 为固定帧数，帧率越高越短）
 - `[Mouse]`：`MouseSensitivity`（1 = 默认，0.1 到 10）
-- `[Multiplayer]`：`Port`，`Join`（局域网之外的主机地址），`Server`（用于互联网集会所的大厅服务器：留空 = 默认服务器 `hub.mekcck.online`，`Off` = 不使用，或 `host[:port]`），`Key`（匹配密钥：只有密钥相同的玩家才能看到彼此的集会所；留空 = 公开），`SyncSmallMonsters`，`ShareUrgentCredit`（默认 On：别人发布的紧急任务，只要你自己也已解锁，完成后对你同样计入），`ShareDeviantCredit`（默认 On：二名特殊许可任务同样如此，下一等级也会为你解锁），`AllowLiveJoin`（默认 On：允许任务中途加入/被加入），`AcceptModdedDamage`（默认 Off：即使本地没有对方的武器、风格、招式或伤害数据，也采用对方的命中报告，用于不同 mod 玩家同房；这会信任对方客户端，只建议在可信朋友间使用，并且请关闭 `AutokickCheaters`）
+- `[Multiplayer]`：`Port`，`Join`（局域网之外的主机地址），`Server`（用于互联网集会所的大厅服务器：留空 = 默认服务器 `hub.mekcck.online`，`Off` = 不使用，或 `host[:port]`），`Key`（匹配密钥：只有密钥相同的玩家才能看到彼此的集会所；留空 = 公开），`SyncSmallMonsters`，`ShareUrgentCredit`（默认 On：别人发布的紧急任务，只要你自己也已解锁，完成后对你同样计入），`ShareDeviantCredit`（默认 On：二名特殊许可任务同样如此，下一等级也会为你解锁），`AllowLiveJoin`（默认 On：允许任务中途加入/被加入），`LateJoin`（默认 On：实验性；集会所中的任务在发布者出发后仍可加入，任务中的每位猎人都需开启，跨平台联机中的模拟器玩家需安装 Late Join 插件），`AcceptModdedDamage`（默认 Off：即使本地没有对方的武器、风格、招式或伤害数据，也采用对方的命中报告，用于不同 mod 玩家同房；这会信任对方客户端，只建议在可信朋友间使用，并且请关闭 `AutokickCheaters`）
 - `[Monster HP]`：集会所任务中 1 到 4 名猎人时怪物体力和部位耐久（硬直、破坏、切断）的倍率，以及针对单个任务的例外设置（默认：全部为 1，即原版游戏）。F1 菜单的「重新平衡」（Rebalanced）按钮会将其设为 0.74、1、1.26、1.48：即《怪物猎人 崛起》中 1、1.35、1.7、2 的倍率，并以游戏自身的体力作为 2 名猎人时的数值。在大厅中，使用创建该大厅的玩家所设的值
 - `[Village Quests]`：`VillageQuestsInHub`（默认 On），`HubHP`（默认 1.5：在集会所发布的村任务会先把怪物体力和部位耐久乘以这个值，再乘以 `[Monster HP]` 的倍率）
 - `[Quest Rewards]`：`HoldASend`（默认 On：任务结束时，在奖励箱的“送入道具箱”画面长按 A，可把道具一个接一个地送入道具箱；猫商人和猫猎人队的箱子也一样）

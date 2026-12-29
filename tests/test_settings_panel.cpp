@@ -969,6 +969,10 @@ int main() {
     selected("code.join");  // (the Friends tab: Session code is disabled without a hub)
     tab();
     selected("sync");  // (the Hub heading first)
+    down_to("latejoin");
+    selected("latejoin");
+    down_to("acceptmodded");
+    selected("acceptmodded");
     down_to("rewards.hold");
     // The HP presets: two buttons on one line; left / right go between them, up / down treat the line as one row
     down();

@@ -59,6 +59,7 @@ Windows、Linux、Android、HarmonyOS スマートフォン向けに再実装さ
 | **フェデレーション型ハブサーバー** | ハブサーバーには、オリジナルの Go 実装に加え、Go、Python、Rust による **MHGF v3** フェデレーション実装が用意されています。署名付きアドバタイズを伴う TLS によりサーバー間のハブを連携し、ピア間は直接接続またはリレーで接続します：[server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md) |
 | **マルチプレイオプション** | 小型モンスターの同期、プレイヤー数に応じたモンスター体力の任意スケーリング、集会所でプレイ可能な村クエスト、緊急クエストや二名（Deviant）クエストのクリア実績を全員に付与。**途中参加（Mid-join）**（XTH から改変）：すでに同じ部屋にいるプレイヤーは、**Network** 設定ページ（F1 メニュー）から進行中のクエストに参加できます（[docs/MIDJOIN.md](docs/MIDJOIN.md) を参照） |
 | **QoL（快適性）** | A ボタンでスキップできないカットシーンを早送り、ゲーム内 PC 設定メニュー（F1 または `Plus`+`Minus`）、Discord Rich Presence |
+| **途中参加（Late join）** | 実験的：集会所のクエストは、そのクエストにいる全ハンターがこのオプションをオンにしていれば、ホストが出発した後も参加できます（クロスプレイのハブにいるエミュレータープレイヤーは [Late Join プラグイン](https://github.com/Huss3A/MHGU-LateJoin) が必要）。クエストボードに参加可能かどうかが表示されます。 |
 | **ラグ補償** | ネットワークの修正と改善されたネットコード。新世代の Monster Hunter 作品に近いものです。 |
 | **カスタムドライバー（Android）** | 設定メニューの **Android** タブから、自分で用意した Vulkan ドライバー（Mesa の Turnip ビルドなど）でゲームを実行できます：`drivers/` フォルダー、`.zip` のインポート、未選択時はシステムドライバーを使用。詳細：[docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
 | **MOD** | エミュレーターで動作する MOD はほぼすべてここでも動作します。Forge プラグインにもネイティブ対応しています（[MOD](#mod)）！ |
