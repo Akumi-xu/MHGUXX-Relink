@@ -39,6 +39,9 @@ _Static_assert(sizeof(RmMonsterTraceV1) == 44 && offsetof(RmMonsterTraceV1, radi
 _Static_assert(sizeof(RmNativeRenderV1) == 88 && offsetof(RmNativeRenderV1, shader_transform_add) == 8 &&
                offsetof(RmNativeRenderV1, route_hook) == 24 && offsetof(RmNativeRenderV1, nvn_args) == 40 &&
                offsetof(RmNativeRenderV1, ret_f32) == 80, "native render API v1");
+_Static_assert(sizeof(RmNativeNetLdnV1) == 48 && RM_NET_LDN_API_VERSION == 1, "LDN socket v1");
+_Static_assert(sizeof(RmNetLdnStatusV1) == 28 && offsetof(RmNetLdnStatusV1, connected) == 4 &&
+               offsetof(RmNetLdnStatusV1, lag_compensation) == 8 && offsetof(RmNetLdnStatusV1, local_ip) == 12, "LDN status v1");
 _Static_assert(sizeof(RmNativeNetLdnV1) == 48 && offsetof(RmNativeNetLdnV1, open) == 8 &&
                offsetof(RmNativeNetLdnV1, sendto) == 24 && offsetof(RmNativeNetLdnV1, close) == 40, "native net LDN v1");
 _Static_assert(sizeof(RmNativeProxyV1) == 48 && offsetof(RmNativeProxyV1, create) == 8 &&

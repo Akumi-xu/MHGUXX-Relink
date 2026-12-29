@@ -50,6 +50,18 @@ extern const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery
 static int checks, fails;
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
+// Exercise the snapshot without allocating a socket. The address provider deliberately
+// retains the last IP when offline so a disconnect cannot leak the old address.
+static bool ldn_connected;
+static int ldn_compensation;
+static bool ldn_leave_on_read;
+static uint32_t fake_ldn_own_ip(void);
+static bool test_ldn_connected(void) { return ldn_connected; }
+static int test_ldn_compensation(void) { return ldn_compensation; }
+static const RmNetLdnOps status_ops = {
+    .own_ip = fake_ldn_own_ip, .net_up = test_ldn_connected, .lag_compensation = test_ldn_compensation,
+};
+
 // ---- test stubs for the real runtime (dispatch/hooks/overlay/game) ----
 Module g_modules[MAX_MODULES];
 int g_nmodules, g_nexefs;
@@ -929,6 +941,13 @@ static const char *LUA_UI_FONT =
     "rm.notify('ui-font', tostring(h) .. '/' .. tostring(h2) .. '/' .. tostring(e3 ~= nil))\n";
 
 static const char *LUA_NET_LDN =
+    "local s = assert(rm.net_ldn_status())\n"
+    "assert(s.connected and s.local_ip == '169.254.1.1' and s.lag_compensation)\n"
+    "rm.event('host.frame', function()\n"
+    "  local status, err = rm.net_ldn_status()\n"
+    "  if not status then assert(err) rm.notify('ldn', 'unbound') return end\n"
+    "  rm.notify('ldn', tostring(status.connected)..'/'..tostring(status.lag_compensation)..'/'..status.local_ip)\n"
+    "end)\n"
     "local h, e = rm.net_ldn_open(47350)\n"
     "if not h then error('net_ldn_open: ' .. tostring(e)) end\n"
     "local n = rm.net_ldn_send(h, 'hello')\n"
@@ -2917,7 +2936,11 @@ static void test_wasm_p4(void) {
     g_in_sticks[0] = -32767; g_in_sticks[1] = 0; g_in_sticks[2] = 32767; g_in_sticks[3] = 0;
     g_in_touch = 1; g_in_touch_x = 320.0f; g_in_touch_y = 240.0f;
     Cpu wcpu; memset(&wcpu, 0, sizeof wcpu); wcpu.r[13] = 0x10000000u; g_cur_cpu = &wcpu;
+    ldn_connected = true;
+    ldn_compensation = 0;
+    rm_net_ldn_bind(&status_ops);
     runtime_mods_frame(0.016f);
+    rm_net_ldn_bind(NULL);
     g_cur_cpu = NULL;
     printf("wasm-p4 notify=%d '%s/%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_title, g_notice_text, g_in_mouse_free,
            runtime_mods_error_count("wasm-p4"));
@@ -3234,7 +3257,10 @@ static int fake_ldn_recvfrom(int fd, void *buf, uint32_t max, uint32_t *from_ip,
     return n;
 }
 static void fake_ldn_close(int fd) { (void)fd; fake_ldn_closed++; }
-static uint32_t fake_ldn_own_ip(void) { return 0xA9FE0101u; }
+static uint32_t fake_ldn_own_ip(void) {
+    if (ldn_leave_on_read) ldn_connected = false;
+    return 0xA9FE0101u;
+}
 static uint32_t fake_ldn_broadcast_ip(void) { return 0xFFFFFFFFu; }
 
 static void test_net_ldn_api(void) {
@@ -3242,7 +3268,10 @@ static void test_net_ldn_api(void) {
     fake_ldn_qn = fake_ldn_on = fake_ldn_closed = fake_ldn_sends = fake_ldn_fds = 0;
     memset(fake_ldn_dst_ip, 0, sizeof fake_ldn_dst_ip);
     memset(fake_ldn_dst_port, 0, sizeof fake_ldn_dst_port);
-    const RmNetLdnOps ops = {fake_ldn_open, fake_ldn_sendto, fake_ldn_recvfrom, fake_ldn_close, fake_ldn_own_ip, fake_ldn_broadcast_ip};
+    ldn_connected = true;
+    ldn_compensation = 1;
+    const RmNetLdnOps ops = {fake_ldn_open, fake_ldn_sendto, fake_ldn_recvfrom, fake_ldn_close, fake_ldn_own_ip,
+                             fake_ldn_broadcast_ip, test_ldn_connected, test_ldn_compensation};
     rm_net_ldn_bind(&ops);
     int port = 0;
     CHECK(rm_host_net_ldn_open(NULL, 47350, &port) == 0);  // no owner
@@ -3260,6 +3289,18 @@ static void test_net_ldn_api(void) {
     CHECK(fake_ldn_on == 1 && fake_ldn_sends == 2 && fake_ldn_closed == 1);
     CHECK(fake_ldn_dst_ip[0] == 0xFFFFFFFFu && fake_ldn_dst_port[0] == 47350);
     CHECK(fake_ldn_dst_ip[1] == 0x7F000001u && fake_ldn_dst_port[1] == 1234);
+    ldn_leave_on_read = true;
+    runtime_mods_frame(0.016f);
+    CHECK(!ldn_connected && !strcmp(g_notice_text, "false/true/"));
+    ldn_leave_on_read = false;
+    ldn_compensation = 0;
+    ldn_connected = true;
+    runtime_mods_frame(0.016f);
+    CHECK(!strcmp(g_notice_text, "true/false/169.254.1.1"));
+    rm_net_ldn_bind(NULL);
+    runtime_mods_frame(0.016f);
+    CHECK(!strcmp(g_notice_text, "unbound"));
+    CHECK(fake_ldn_on == 1 && fake_ldn_sends == 2 && fake_ldn_closed == 1);
     CHECK(runtime_mods_error_count("net-ldn-test") == 0);
     stop();
     rm_net_ldn_bind(NULL);
@@ -5298,7 +5339,11 @@ static void test_native_p4(void) {
     g_in_mouse_free = 0;
     g_notify_count = 0;
     g_notice_text[0] = 0;
+    ldn_connected = false;
+    ldn_compensation = 1;
+    rm_net_ldn_bind(&status_ops);
     start(ids, 1);
+    rm_net_ldn_bind(NULL);
     const RmInterfaceHeader *table = rm_native_query_interface(&query);
     CHECK(table && table->abi == 1 && table->size == sizeof(RmInterfaceHeader));
     RmInterfaceQuery invalid = query;

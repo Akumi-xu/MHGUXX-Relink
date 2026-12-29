@@ -1,5 +1,6 @@
 // P4.3 WASM parity probe: input / keybind / TCP+UDP / HUD panel via rm_* imports.
 #include "rmod_wasm.h"
+#include "mod_ldn_status.h"
 #define S(x) (x), (int)(sizeof(x) - 1)
 
 typedef struct { double x, y, dx, dy; unsigned int buttons; int inside; } MouseOut;
@@ -38,6 +39,16 @@ RM_EXPORT("on_frame") void on_frame(int kind) {
     if (kind != 1 || g_done) return;
     if (rm_hud_circle(5, 6, 7, 0x12345678) != -1) return;
     g_done = 1;
+    RmNetLdnStatusV1 status = {.size = sizeof status - 1, .connected = 9};
+    if (rm_net_ldn_status_v1(0) != -1 ||
+        rm_net_ldn_status_v1((void *)0xfffffffcu) != -1 ||
+        rm_net_ldn_status_v1((void *)((char *)&status + 1)) != -1 ||
+        rm_net_ldn_status_v1(&status) != -1 || status.connected != 9) return;
+    status.size = sizeof status;
+    if (rm_net_ldn_status_v1(&status) || status.size != sizeof status ||
+        status.connected != 1 || status.lag_compensation != 0) return;
+    static const char ip[] = "169.254.1.1";
+    for (unsigned i = 0; i < sizeof ip; i++) if (status.local_ip[i] != ip[i]) return;
     MouseOut m = {0, 0, 0, 0, 0, 0};
     rm_input_mouse(&m.x, &m.y, &m.buttons, &m.inside, &m.dx, &m.dy);
     char key[32];
@@ -126,6 +137,8 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (rm_ui_font_use(0) != 0) return 44;
     if (rm_ui_font_builtin(S("jetbrains"), 20.0) != 0) return 45;
     // LDN virtual-network UDP imports resolve (headless host has no ops: open returns -1, close fails)
+    RmNetLdnStatusV1 status = {.size = sizeof status, .connected = 9};
+    if (rm_net_ldn_status_v1(&status) != -1 || status.connected != 9) return 72; // no LDN ops yet
     if (rm_net_ldn_open(47350) != -1) return 46;
     if (rm_net_ldn_close(1) == 0) return 47;
     int px = rm_proxy_create("x", 1, 0, 0, 0);

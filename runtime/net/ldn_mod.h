@@ -2,6 +2,7 @@
 // Bound once from runtime/main.c (runtime_mod_net.c); headless runtime-mod tests bind a fake ops table.
 // Addresses are host-order 32-bit integers as ldn_own_ip()/ldn_broadcast_ip() return (a.b.c.d = a<<24 | ...).
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -18,6 +19,8 @@ typedef struct RmNetLdnOps {
     void (*close)(int fd);
     uint32_t (*own_ip)(void);
     uint32_t (*broadcast_ip)(void);
+    bool (*net_up)(void);
+    int (*lag_compensation)(void);
 } RmNetLdnOps;
 
 // runtime_mod_net.c: bind/unbind the ops table (main.c binds the real vsock/LDN implementation at startup).

@@ -1517,6 +1517,15 @@ static int l_net_close(lua_State *L) {
     lua_pushboolean(L, 1);
     return 1;
 }
+static int l_net_ldn_status(lua_State *L) {
+    RmNetLdnStatusV1 s = {.size = sizeof s};
+    if (rm_host_net_ldn_status(lua_mod(L), &s)) return api_err(L, "%s", rm_host_last_error());
+    lua_createtable(L, 0, 3);
+    lua_pushboolean(L, s.connected); lua_setfield(L, -2, "connected");
+    lua_pushboolean(L, s.lag_compensation); lua_setfield(L, -2, "lag_compensation");
+    lua_pushstring(L, s.local_ip); lua_setfield(L, -2, "local_ip");
+    return 1;
+}
 static int l_net_ldn_open(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer port = luaL_optinteger(L, 1, 0);
@@ -2761,6 +2770,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"net_recvfrom", l_net_recvfrom},
         {"net_close", l_net_close},
         {"net_resolve", l_net_resolve},
+        {"net_ldn_status", l_net_ldn_status},
         {"net_ldn_open", l_net_ldn_open},
         {"net_ldn_send", l_net_ldn_send},
         {"net_ldn_sendto", l_net_ldn_sendto},

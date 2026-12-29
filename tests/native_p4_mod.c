@@ -261,6 +261,17 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
 #else
     const RmNativeNetLdnV1 *(*get_ldn)(void) = (const RmNativeNetLdnV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_NET_LDN_V1_NAME);
 #endif
+    typedef int (*StatusFn)(const RmHostApi *, RmNetLdnStatusV1 *);
+#ifdef _WIN32
+    StatusFn status = (StatusFn)GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_NET_LDN_STATUS_V1_NAME);
+#else
+    StatusFn status = (StatusFn)dlsym(RTLD_DEFAULT, RM_NATIVE_NET_LDN_STATUS_V1_NAME);
+#endif
+    RmNetLdnStatusV1 info = {.connected = 7, .local_ip = "unchanged"};
+    if (!status || status(api, &info) != -1 || info.connected != 7 || strcmp(info.local_ip, "unchanged")) return __LINE__;
+    info.size = sizeof info;
+    if (status(NULL, &info) != -1 || status(api, NULL) != -1 || info.connected != 7) return __LINE__;
+    if (status(api, &info) || info.size != sizeof info || info.connected || info.local_ip[0] || info.lag_compensation != 1) return __LINE__;
     const RmNativeNetLdnV1 *netapi = get_ldn ? get_ldn() : NULL;
     if (!netapi || netapi->abi != RM_NET_LDN_API_VERSION || netapi->size != sizeof *netapi) return 55;
     int lp = 0;

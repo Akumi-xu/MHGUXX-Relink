@@ -175,6 +175,10 @@ RM_IMPORT("rm_net_ldn_send") extern int rm_net_ldn_send(int handle, const void *
 RM_IMPORT("rm_net_ldn_sendto") extern int rm_net_ldn_sendto(int handle, const char *ip, int iplen, int port, const void *data, int len);
 RM_IMPORT("rm_net_ldn_recv") extern int rm_net_ldn_recv(int handle, void *buf, int max);
 RM_IMPORT("rm_net_ldn_close") extern int rm_net_ldn_close(int handle);
+// Include mod_ldn_status.h. Set out->size = sizeof *out. No socket required.
+// 0 on success (including offline), -1 on error (unchanged output).
+struct RmNetLdnStatusV1;
+RM_IMPORT("rm_net_ldn_status_v1") extern int rm_net_ldn_status_v1(struct RmNetLdnStatusV1 *out);
 // Proxy model/resource API (rm.proxy_* in Lua / rm_native_proxy_v1 in native). create takes a resource name and an
 // optional packed dependency blob: repeated <u32 LE type><u8 name_len><name bytes> (up to 4 entries). Returns handle
 // 1..8 or -1; ready: 1 ready / 0 pending / -1 failed; model: guest model address (0 if bad); draw uses the ctx from a

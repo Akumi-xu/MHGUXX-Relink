@@ -1484,6 +1484,23 @@ local reg = content.register_weapon{
 > 用于跨玩家/跨实例的模组同步（参考 `MHGURecomp-Multiplayer-Visual-Sync` 的 MSYNC：UDP 47350、255.255.255.255、mod_id/slot 自过滤）。
 > 与 `rm.net_*`（宿主 OS socket）不同，这一族走**游戏自己的 vsock/LDN 虚拟局域网**（`nn::socket` 同一链路），因此能与 LDN 大厅里的其它玩家互通。
 
+#### 查询本机 LDN 状态
+
+在游戏线程查询即可，无需分配 socket、占用 UDP 端口或发包。断开、重新入房或修改设置后重新读取。
+
+- Lua 调用 `local s, err = rm.net_ldn_status()`。成功时 `s` 是下表所列的 table，接口不可用时返回 `nil, err`。兼容旧版可先判断 `if rm.net_ldn_status then ... end`。
+- WASM 导入 `rm_net_ldn_status_v1(&s)`。包含 `rmod_wasm.h` 和 `runtime/mod_ldn_status.h`，使用 4 字节对齐的可写缓冲区。引用新导入的模块需要支持该导入的宿主。
+- Native 按需解析独立导出 `rm_native_net_ldn_status_v1(api, &s)`，声明见 `runtime/mod_native_net.h`。原有 `RmNativeNetLdnV1` 表和 `RmHostApi` 布局不变。
+- 两个 C 入口均先初始化 `RmNetLdnStatusV1 s = {.size = sizeof s};`，结构体共 28 字节。读取成功返回 0，离线也能读取。宿主未绑定 LDN 或参数无效时返回 -1，输出保持原值。检查返回值后再使用结果。
+
+| 字段 | Lua / C | 含义 |
+|---|---|---|
+| `connected` | boolean / uint32_t | 已创建 LDN 网络或加入网络。独自建房也为真，无法据此判断其他猎人是否在场。 |
+| `lag_compensation` | boolean / uint32_t | 本机当前的 `[Multiplayer] LagCompensation` 开关。不能推断对端设置、协商状态或伤害是否结算。 |
+| `local_ip` | string / char[16] | 本机在游戏虚拟网络的 IPv4 点分地址，离线或暂不可用时为空串。可辅助过滤本机广播回送。地址可能复用，不能用于身份认证或推断猎人槽位。 |
+
+#### LDN 数据报
+
 - Lua（`sdk/runtime-mod`，`rmod_check` 已收录）：
   ```lua
   local h, port = rm.net_ldn_open(47350)                 -- 绑定 UDP 端口（0=临时）；handle 1..16；失败 nil,err
