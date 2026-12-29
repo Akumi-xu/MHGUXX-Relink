@@ -1,0 +1,12 @@
+run222：裸机黑苹果清理与恢复原样（2026-12-29 13:55）
+
+用户决定放弃裸机黑苹果、继续使用 macOS KVM；按“清理裸机所有 macOS 相关的东西并恢复原样”执行：
+
+- ESP：删除 `/boot/efi/EFI/OC`、`/boot/efi/EFI/OpenCore`、`/boot/efi/opencore-*.txt`；ESP 剩余文件与 OpenCore 安装前 `esp-backup.tar` 清单一致（12 个文件：EFI/boot、EFI/endeavouros、EFI/cachyos-eac、loader、cee846...）。
+- UEFI：删除 `Boot0002 OpenCore`；`BootOrder=0000,0001,0003`（EndeavourOS 默认第一，BootCurrent 0000）；无 OpenCore 启动项。
+- NVRAM：删除 OpenCore/测试写入的 Apple 变量：`boot-args`、`csr-active-config`、`ForceDisplayRotationInEFI`、`prev-lang:kbd`、`run-efi-updater`、`SystemAudioVolume`；`/sys/firmware/efi/efivars` 无 7c436110/4d1ede05/4d1fda02 残留。
+- 磁盘：`/dev/sda` 恢复原始 GPT（`sda1` 512M ESP、`sda2` 16G swap、`sda3` 95.3G Linux filesystem，PARTUUID 196a31bb-ef21-4ea3-8910-5437e4f7b684；sda4 SHARED/sda5 APFS 已删除）；`mkfs.ext4 -U 20daef8d-e216-4f16-bea1-e7aa684d46fc /dev/sda3`（与原 fstab UUID 一致）；`/etc/fstab` 已恢复 `fstab.original`（含 `/home/elite/Projects` 行）。
+- 数据：`/home/elite/Projects`（156,299 项、73,592,018,780 B）从 nvme 用 `rsync -aHAX --numeric-ids` 拷回 sda3（dry-run 空；源/目标字节一致；目标多出 `lost+found` 1 项目录）；已挂载 `/dev/sda3` 到 `/home/elite/Projects`（93.2G 总/69G 用/19.5G 可用），nvme 副本删除（nvme 可用 91G）。
+- 清理裸机临时文件：`.work/OSX-KVM/hackintosh`（安装包/恢复镜像/OpenCore staging/备份/日志）、`nvidia-nullmoth`、`1401-repo`、`cl26-review`、`.work/github-scan`、`/home/elite/Downloads` 黑苹果文档/脚本（macOS黑苹果-*、apply-oc-config.sh、collect-oc-logs.sh、setup_var.efi 等）、`/tmp/projects-rsync.log`；**保留 KVM**（`.work/OSX-KVM/mac_hdd_ng.img`、OpenCore.qcow2、脚本、证据、DEPLOY-NOTES）。
+- **KVM 恢复使用**：启动 `mac_hdd_ng.img`（QEMU pid 8692，4GB/4vCPU）；OpenCore picker 选 **Macintosh HD**（`qmp.py key right` ×2 + `ret`），冷启动约 80s 到桌面；SSH 验证 `SSH_OK`、macOS 14.8.10 x86_64、`xcode-select -p`=/Library/Developer/CommandLineTools、Apple clang 16.0.0、GNU Make 3.81；remote-viewer 窗口已重新打开（VNC 127.0.0.1:5901）。
+- 未恢复/保留：BIOS 未改过；repo `docs/evidence/p2/run222-*` 作为历史记录保留；KVM 仍为 x86_64、无 Metal/GPU 直通（仅编译/无头测试）。
