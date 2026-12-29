@@ -140,14 +140,17 @@ struct RmCall {
     int replace_run;
     int short_recorded;
     RmMod *short_by;
+    int nframes;
+    // Keep last. Each AROUND frame is initialized on push, including error recovery.
     struct {
         int idx;
         int next_called;
         uint32_t cached;
         uint64_t cached_d0;
     } frames[RM_MAX_AROUND];
-    int nframes;
 };
+_Static_assert(offsetof(RmCall, frames) + sizeof(((RmCall *)0)->frames) == sizeof(RmCall),
+               "RmCall fields must precede the lazily initialized frames");
 
 typedef struct {
     char name[48];  // owned copy of the name passed to rm_host_point_register (static strings from L1 are fine)
@@ -2880,10 +2883,7 @@ static void invoke_around(RmCall *call, int idx) {
         run_terminal(call);
         return;
     }
-    call->frames[call->nframes].idx = idx;
-    call->frames[call->nframes].next_called = 0;
-    call->frames[call->nframes].cached = 0;
-    call->nframes++;
+    call->frames[call->nframes++] = (typeof(call->frames[0])){ .idx = idx };
     int err = run_hook(call, hk, RM_HOOK_AROUND);
     int next_called = call->frames[call->nframes - 1].next_called;
     call->nframes--;
@@ -2980,9 +2980,17 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     if (H->active && addr) rm_gameplay_hook_enter(rargs, addr, c->r[13]);
     int is_apply = rm_gameplay_is_apply_addr(addr);
     int apply_pending = is_apply && rm_gameplay_apply_pending();
+    // Count eligible handlers during the presence check, including a lone REPLACE.
     int any = 0;
-    for (int i = 0; i < H->nhooks; i++)
-        if (hook_eligible(H->hooks[i], addr, is_apply, apply_pending)) { any = 1; break; }
+    int counts[3] = {0, 0, 0};
+    for (int i = 0; i < H->nhooks; i++) {
+        RmHook *hk = H->hooks[i];
+        if (!hook_eligible(hk, addr, is_apply, apply_pending)) continue;
+        any = 1;
+        if (hk->phase == RM_HOOK_BEFORE) counts[0]++;
+        else if (hk->phase == RM_HOOK_AROUND) counts[1]++;
+        else if (hk->phase == RM_HOOK_AFTER) counts[2]++;
+    }
     RmPoint *p = point_by_addr(addr);
     const char *ev_names[2];
     int ev_count = rm_gameplay_event_names(addr, apply_pending, ev_names, 2);
@@ -3007,7 +3015,9 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
         return;
     }
     RmCall call;
-    memset(&call, 0, sizeof call);
+    // Don't clear 128 unused frames on the hot path. invoke_around initializes
+    // exactly the frames it uses, whether diagnostics are enabled or not.
+    memset(&call, 0, offsetof(RmCall, frames));
     call.active = 1;
     call.id = __atomic_add_fetch(&H->next_call_id, 1, __ATOMIC_RELAXED);
     call.point_id = p ? p->id : 0;
@@ -3018,14 +3028,6 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     call.origin_flags = t_next_depth ? RM_ORIGIN_IN_CALL_NEXT : 0;
     for (int i = 0; i < 4; i++) call.args[i] = c->r[i];
     call.result = c->r[0];
-    int counts[3] = {0, 0, 0};
-    for (int i = 0; i < H->nhooks; i++) {
-        RmHook *hk = H->hooks[i];
-        if (!hook_eligible(hk, addr, is_apply, apply_pending)) continue;
-        if (hk->phase == RM_HOOK_BEFORE) counts[0]++;
-        else if (hk->phase == RM_HOOK_AROUND) counts[1]++;
-        else if (hk->phase == RM_HOOK_AFTER) counts[2]++;
-    }
     size_t total = (size_t)(counts[0] + counts[1] + counts[2]);
     RmHook **all = __builtin_alloca((total ? total : 1) * sizeof *all);
     RmHook **lists[3] = {all, all + counts[0], all + counts[0] + counts[1]};
