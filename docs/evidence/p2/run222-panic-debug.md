@@ -118,3 +118,16 @@ sudo bash /home/elite/Downloads/apply-oc-config.sh debug4-nvmefix
 ```
 
 回原 config：`apply-oc-config.sh restore`；回 Linux：开机 F7 → EndeavourOS。装好 macOS 后如果要用 PM981a，再试 NVMeFix（或保持 Block，仅 macOS 看不到 NVMe）。
+
+---
+
+## 12:41 修复 apply 脚本的 FAT32 所有权报错
+
+`debug4-nvmefix` 已经切换了 config，但脚本里 `cp -a NVMeFix.kext` 对 FAT32 ESP 尝试保留属主/权限，报
+`cp: 无法保留 ... 的所有权: 不允许的操作` 并因 `set -e` 提前退出（NVMeFix 文件可能已拷入、可能不完整）。
+已修：备份/拷 kext 改用 `cp -f` / `cp -r`（不保留属主），并在最后 `ls` 校验 `NVMeFix.kext` 的 `NVMeFix` 与 `Info.plist`。
+**请重新执行一次（幂等，会再备份当前 config）：**
+```bash
+sudo bash /home/elite/Downloads/apply-oc-config.sh debug4-nvmefix
+```
+看到 `kext: NVMeFix.kext -> /boot/efi/EFI/OC/Kexts/NVMeFix.kext` 和两行 `ls`（`NVMeFix` ~51KB、`Info.plist` ~1.6KB）后再重启。

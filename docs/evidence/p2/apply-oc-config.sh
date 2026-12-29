@@ -16,15 +16,17 @@ else
 fi
 TS=$(date +%Y%m%d-%H%M%S)
 if [[ -f "$ESP/config.plist" ]]; then
-    cp -a "$ESP/config.plist" "$BASE/backup/config.before-${VARIANT}-${TS}.plist"
+    cp -f "$ESP/config.plist" "$BASE/backup/config.before-${VARIANT}-${TS}.plist"
     echo "backup: $BASE/backup/config.before-${VARIANT}-${TS}.plist"
 fi
 cp -f "$SRC" "$ESP/config.plist"
 # NVMeFix is the only extra kext not present in the original ESP; keep it staged in the ESP for debug4 variants.
 if [[ -d "$BASE/efi-baremetal/EFI/OC/Kexts/NVMeFix.kext" && -d "$ESP/Kexts" ]]; then
     rm -rf "$ESP/Kexts/NVMeFix.kext"
-    cp -a "$BASE/efi-baremetal/EFI/OC/Kexts/NVMeFix.kext" "$ESP/Kexts/"
-    echo "kext: NVMeFix.kext -> $ESP/Kexts/"
+    # ESP is FAT32: never use cp -a/-p here (ownership/permissions cannot be preserved; cp exits nonzero under set -e).
+    cp -r "$BASE/efi-baremetal/EFI/OC/Kexts/NVMeFix.kext" "$ESP/Kexts/NVMeFix.kext"
+    echo "kext: NVMeFix.kext -> $ESP/Kexts/NVMeFix.kext"
+    ls -l "$ESP/Kexts/NVMeFix.kext/Contents/MacOS/NVMeFix" "$ESP/Kexts/NVMeFix.kext/Contents/Info.plist"
 fi
 sync
 chown "${SUDO_UID:-0}:${SUDO_GID:-0}" "$BASE/backup/config.before-${VARIANT}-${TS}.plist" 2>/dev/null || true

@@ -70,3 +70,7 @@ run222：裸机黑苹果（路线 A）准备状态（2026-12-29 10:10，尚未�
 - 新增（ocvalidate 0 错）：`config-debug4-nvmefix.plist`（debug2b + NVMeFix 1.1.3，位于 VirtualSMC 后）；`config-debug4b-nvmefix-nvme32.plist`（+ boot-arg nvme=32）；`config-debug5-block-nvme.plist`（不启用 NVMeFix，Kernel/Block {Identifier: com.apple.iokit.IONVMeFamily, Strategy: Exclude}，让 macOS 忽略 NVMe；安装目标在 SATA）。`apply-oc-config.sh` 扩展为同时同步 NVMeFix.kext 到 ESP/Kexts；脚本/指南已更新 Downloads。
 - 顺序：debug4-nvmefix → 若仍 assert，debug4b-nvmefix-nvme32 → 仍不行则 debug5-block-nvme；回滚 restore。装好 macOS 后若需用 PM981a 可再试 NVMeFix 或保持 Block。
 - 另：CL26 项目（fuxiaohui0502-jpg/Canglong-16ulra-CL26）核查：仓库当前仅 1 个 README（0 star/无 R25 模板、SSDT、离线工具、AI/Start.html 实体文件），且面向 AMD Ryzen 9 9955HX3D + RTX 5070 Ti Laptop + MT7922 + macOS 26 Tahoe；与本机 Intel i7-10750H + RTX 2060 Mobile + macOS 15.8.5 不兼容，不采用；如后续仓库更新可再审计（不要在本机运行未知离线工具/填真实硬件信息）。
+
+== 12:39 debug4 应用时 FAT32 cp 错误与脚本修复（12:41）==
+- 用户执行 `apply-oc-config.sh debug4-nvmefix`：config 已复制并备份（`config.before-debug4-nvmefix-20261229-123937.plist`），但 `cp -a NVMeFix.kext` 到 FAT32 ESP 报 “无法保留所有权: 不允许的操作”，set -e 使脚本在 sync/校验前退出；NVMeFix 文件可能未完整/未验证。
+- 已修脚本：`cp -a`→`cp -r`（ESP/FAT32 不保留属主/权限；备份 config 改 `cp -f`），并在拷贝后 `ls -l` 校验 `NVMeFix.kext/Contents/MacOS/NVMeFix` 与 `Info.plist`；`apply-oc-config.sh` 已更新到 Downloads 与证据目录。请用户重新执行 `sudo bash /home/elite/Downloads/apply-oc-config.sh debug4-nvmefix`（幂等）后重启；确认输出含 `kext: NVMeFix.kext -> ...` 与两行 `ls`。
