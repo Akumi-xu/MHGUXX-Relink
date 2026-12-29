@@ -189,3 +189,19 @@ sudo bash /home/elite/Downloads/apply-oc-config.sh debug5-block-nvme
 ```
 - 每次重启后：等 **2–3 分钟**（上电/PCI 可能慢），看 Caps Lock 是否响应；**拍整屏最后 30–60 行**；回 Linux 后 `collect-oc-logs.sh`。
 - 需要的补充信息：BIOS 里 **CSM / Secure Boot / Resizable BAR** 各是什么状态/有没有；以及最关键的**整屏 verbose 照片**（确认是否真停在 IGPU1，是否后面还有别的行）。
+
+---
+
+## 13:08：减少重启——只做一次“最可能”的尝试，或先停
+
+用户反馈不想反复重启测试。调整方案：
+
+- **1401 `guide.py` 明确写：没有 Above 4G 的板子，EFI 应带 `npci=` 作为 workaround**（“Lets the GPU map its full memory. Your EFI already carries the workaround if it's missing.”）；`diagnose.py` 对 PCI 卡住也建议 `npci=0x3000`。当前 config **没有 `npci=`**，这可能正是缺 Above 4G 的 workaround 缺失。
+- 所以**只做一次尝试**就用 **`debug6b-npci3000`**（= MAT=0 + Lilu/VirtualSMC/NVMeFix + ps2rst=0 + **npci=0x3000**；其余不变、不屏蔽 RTX 2060/不加 PNLF/DeviceProperties）：
+  ```bash
+  sudo bash /home/elite/Downloads/apply-oc-config.sh debug6b-npci3000
+  ```
+  重启 → F7 → OpenCore → macOS Base System。
+  - 能进恢复界面：直接 `diskutil eraseVolume APFS "macOS" disk0s5` → `/Volumes/SHARED/run_offline.sh`。
+  - 仍卡住：**就停在这里**，不再反复重启；拍一张整屏照片留作以后分析（可选）。
+- 不想再试也完全合理：Linux 正常、项目数据在 nvme；现有 macOS 14.8.10 VM（CLT/SSH 可用）可继续用于编译；OpenCore/分区保留不影响默认启动 Linux（开机 F7 才进 OpenCore）。需要回滚 OpenCore/默认项或清掉 macOS 分区时再说。

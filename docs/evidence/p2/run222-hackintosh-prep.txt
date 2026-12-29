@@ -89,3 +89,6 @@ run222：裸机黑苹果（路线 A）准备状态（2026-12-29 10:10，尚未�
 - 1401 `guide.py`：NVIDIA 构建要求 Above 4G Decoding On（驱动把显存映射到 4G 以上）、ReBAR On；但“Most laptops don't show this setting. If yours doesn't, skip it.”；诊断 `diagnose.py` 也只在 PCI configuration 卡住时要求开；说明**无 Above 4G 仍可能完成 macOS 安装**，但**装好驱动后可能屏幕停在启动文本**（guide 原话，10-07 RTX 5060 实测）；`bootfix.py` 现场统计：256MB 窗口 + 无 ReBAR → 首次驱动启动慢（≤~2 分钟）然后可能能工作。RTX 2060 6GB/256MB 属待实测。
 - 安装阶段保持 `ResizeAppleGpuBars=0`（小 BAR），不要开 ReBAR；装完再实测 NullMoth；若驱动无法点亮，再评估：隐藏 BIOS 选项（setup_var/IFR，高风险）、厂商 BIOS 更新（S07 2020）、小 BAR 慢启动、换硬件。
 - 当前 `[IGPU1] setPowerState::2937: inNewPowerState: 2` 仍无照片/日志（044638 全 0）；下一步按 `debug6-npci2000` → `debug6b-npci3000` → `debug5-block-nvme` 小步测试；等 2–3min、看 Caps Lock、拍整屏；不屏蔽 RTX 2060、不加 PNLF/DeviceProperties。另需 BIOS CSM/Secure Boot/ReBAR 状态。
+
+== 13:08：降低重启次数：直接单次试 npci=0x3000，或暂停 ==
+- 用户表示不想反复重启测试。检查 1401 guide：`elif "npci=" in boot_args: Above 4G "On if you have it ... Your EFI already carries the workaround if it's missing."`；diagnose 对 PCI 卡住也建议 `npci=0x3000`。当前 debug4 未带 npci → 单次最值得试的是 `debug6b-npci3000`（MAT=0 + Lilu/VirtualSMC/NVMeFix + ps2rst=0 + npci=0x3000；不屏蔽 RTX2060/不加 PNLF/DeviceProperties）。若仍卡就暂停 bare-metal（不再多轮重启），保留 Linux/macOS VM；回滚/清理以后再说。
