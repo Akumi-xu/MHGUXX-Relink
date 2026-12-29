@@ -83,3 +83,8 @@ B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径—
 - 三条路线：A 裸机黑苹果 macOS 15.5+ + OpenCore + NullMoth 驱动（保留 Linux 双启动，最可能点亮；需空闲分区/外接盘、sudo/重启/BIOS Above4G/CSM，Turing 仍待验证）；B 单卡 VFIO 直通（需 BIOS VT-d/IOMMU、绑定 vfio-pci、宿主无头、风险大，不建议生产机贸然试）；C 换机器（iGPU/AMD 给宿主 + RTX 2060 直通，或真 Mac/云 Mac）；D 维持现状（仅 CPU 编译）。
 - 已准备：`.work/OSX-KVM/nvidia-nullmoth/repo/` 与 `releases/`（1401-Mac-3.4.1.dmg 3.2MB、nullmoth-nvidia-3.4.1.tar.gz 182MB、legacy-14 23MB、SHA256SUMS 已核验）；分析写入 DEPLOY-NOTES.md（09:57 版，含支持数据/宿主 GPU/IOMMU/路线）。
 - 未执行任何系统级改动（未改 BIOS/分区/IOMMU/直通）；当前 VM、CLT、SSH 保持原样。
+
+== 裸机黑苹果路线 A 准备（10:10，未改系统）==
+- 用户选定路线 A：本机装 macOS 15 Sequoia + NullMoth 驱动、保留 Linux 双启动（默认 Linux，F7 选 OpenCore）。已查清磁盘（sda 95G ext4 项目区可腾出 / nvme PM981a 不宜做 macOS 盘）、硬件（无 iGPU、2060M 10de:1f15 在支持列表、Turing Pending；AX201/QCA8171 无 macOS 15 驱动，需 USB 共享/USB 网卡；触摸板不确定）、BIOS 要求（Above4G On/CSM Off/Secure Boot Off）。
+- 已准备（`.work/OSX-KVM/hackintosh/`，不改系统）：Sequoia 恢复镜像 696-28424 校验通过；InstallAssistant.pkg（15.65GB）后台续传中；OpenCore 1.0.8/Lilu 1.7.3/AMFIPass/VirtualSMC/VoodooPS2/AppleALC/RestrictEvents/USBToolBox 校验通过；1401-Mac 与 nullmoth 包已备。
+- 待用户给：sudo 密码（或本人执行）、分区方案（推荐搬 69G 项目到 nvme 后 sda3=4G 恢复+17G exFAT+72G APFS；备选只搬 57G/外接盘）、网络方式、重启时间窗、BIOS 确认。**未做任何分区/ESP/GRUB/重启/BIOS 改动**；OSX-KVM VM 与 CLT/SSH 保持运行。详见 `run222-hackintosh-prep.txt`。
