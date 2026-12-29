@@ -1497,6 +1497,7 @@ local reg = content.register_weapon{
   `send(api,h,data,len)`（广播）、`sendto(api,h,ip,port,data,len)`、`recv(api,h,buf,max,from_ip,ipsz,&from_port)`（>=0 字节/0 空包/-1 无包/-2 错误）、`close(api,h)`。
 - 语义/边界：实际交付需要双方处于同一 LDN 网络/大厅（离线时 `send` 仍返回长度但 `ldn_send` 丢弃、`recv` 无包；`open`/本地绑定始终可用）；
   广播会回送本机 socket（需自过滤）；无认证/加密（同 LDN 信任域）；payload ≤65504；每 mod ≤16 句柄；`recv` 非阻塞，在 `host.frame`/hook 中轮询；
+  多个 Runtime Mod 套接字绑定相同的实际端口时，模组诊断页列出端口、模组 ID 和各自的句柄。广播可送达多个匹配的套接字，单播最多送达其中一个。需要各自接收单播时请分配不同的端口。此提示允许有意共享广播端口，关闭或卸载后按当前绑定刷新，仅覆盖上述虚拟网络接口。
   模组卸载/回滚/关停自动关闭 socket。`rm.net_ldn_*` 与宿主 OS socket 的 `rm.net_*` 并存。
 - 验证：run191 无头 **1400 checks**（+7；假 ops 验证广播/单播/接收/关闭/错误与 Lua fixture）；真实游戏 open(47350)=1/send=4/sendto=6/recv=nil/close=true、城镇正常；
   **双实例/真实联机交付未实测**。证据 `evidence/p2/run191-ldn-net.*`。
@@ -1855,6 +1856,9 @@ not the host OS stack of `api->net_*`. `open(api,port,&bound)` → handle 1..16;
 IP/port; `close`. Sockets are per mod and closed on rollback/shutdown. Delivery requires both peers on the same LDN network
 (offline send returns the length but is dropped by `ldn_send`; broadcasts loop back to the sender's own socket and must be
 self-filtered); payload ≤65504; no auth/encryption. Lua `rm.net_ldn_*` / WASM `rm_net_ldn_*` share the implementation.
+Runtime Mods diagnostics lists each live handle sharing an effective LDN UDP port with another Runtime Mod handle,
+including handles owned by the same mod. Broadcast may reach multiple matching sockets. Unicast reaches at most one.
+Use distinct ports for independent unicast receivers. This advisory does not change binding or delivery.
 Verified headless (fake ops + Lua fixture; 1400 checks total) and a single-player real-game open/send/sendto/recv/close smoke;
 two-peer LDN delivery not yet tested.
 

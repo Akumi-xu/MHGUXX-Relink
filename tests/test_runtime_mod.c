@@ -3261,6 +3261,34 @@ static void test_net_ldn_api(void) {
     CHECK(fake_ldn_dst_ip[0] == 0xFFFFFFFFu && fake_ldn_dst_port[0] == 47350);
     CHECK(fake_ldn_dst_ip[1] == 0x7F000001u && fake_ldn_dst_port[1] == 1234);
     CHECK(runtime_mods_error_count("net-ldn-test") == 0);
+
+    // A live advisory, including same-owner duplicates and the port returned by open(0).
+    static RmMod a = {.id = "test-a"}, b = {.id = "test-b"};
+    int h1 = rm_host_net_ldn_open(&a, 0, &port);
+    CHECK(h1 == 1 && port == 50002);
+    CHECK(rm_host_net_ldn_open(&b, 47350, NULL) == 2);
+    CHECK(row_find(diagnostic_rows(0), "rm.manage.no_conflicts"));
+    CHECK(rm_host_net_ldn_open(&b, port, NULL) == 3);
+    Rows *rows = diagnostic_rows(0);
+    const RmUiRow *one = row_find(rows, "rm.manage.ldn.50002.1");
+    const RmUiRow *three = row_find(rows, "rm.manage.ldn.50002.3");
+    CHECK(one && strstr(one->title, "test-a") && strstr(one->help, "Unicast"));
+    CHECK(three && strstr(three->title, "test-b") && strstr(three->title, "50002"));
+    CHECK(!row_find(rows, "rm.manage.no_conflicts") && !row_find(rows, "rm.manage.ldn.47350.2"));
+    one = row_find(diagnostic_rows(2), "rm.manage.ldn.50002.1");
+    CHECK(one && strstr(one->title, "共享 LDN 端口") && strstr(one->help, "单播"));
+    CHECK(rm_host_net_ldn_close(&b, 3) == 0);
+    CHECK(row_find(diagnostic_rows(0), "rm.manage.no_conflicts"));
+    CHECK(rm_host_net_ldn_open(&a, port, NULL) == 3);
+    three = row_find(diagnostic_rows(0), "rm.manage.ldn.50002.3");
+    CHECK(three && strstr(three->title, "test-a"));
+    CHECK(rm_host_net_ldn_open(&b, port, NULL) == 4);
+    CHECK(row_find(diagnostic_rows(0), "rm.manage.ldn.50002.4"));
+    rm_net_ldn_drop_owner(&a);
+    rows = diagnostic_rows(0);
+    CHECK(row_find(rows, "rm.manage.no_conflicts") && !row_find(rows, "rm.manage.ldn.50002.4"));
+    rm_net_ldn_drop_owner(&b);
+    CHECK(fake_ldn_closed == 6);
     stop();
     rm_net_ldn_bind(NULL);
 }

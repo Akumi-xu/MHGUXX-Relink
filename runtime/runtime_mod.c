@@ -1175,7 +1175,9 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     pthread_mutex_lock(&conflict_mu);
     int nconflicts = H->nconflicts;
     pthread_mutex_unlock(&conflict_mu);
-    if (!nconflicts)
+    RmLdnBinding shared[RM_LDN_MAX];
+    int nshared = rm_net_ldn_shared(shared);
+    if (!nconflicts && !nshared)
         emit_manage_row(emit, ctx, "rm.manage.no_conflicts", settings_text(language, "No conflicts found"), "");
     for (int i = 0; i < nconflicts; i++) {
         pthread_mutex_lock(&conflict_mu);
@@ -1190,6 +1192,14 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
             detail = help;
         }
         emit_manage_row(emit, ctx, id, detail, detail);
+    }
+    for (int i = 0; i < nshared; i++) {
+        const RmLdnBinding *s = &shared[i];
+        snprintf(id, sizeof id, "rm.manage.ldn.%u.%d", (unsigned)s->port, s->handle);
+        snprintf(title, sizeof title, "%s %u | %s #%d", settings_text(language, "Shared LDN port"),
+                 (unsigned)s->port, s->owner, s->handle);
+        emit_manage_row(emit, ctx, id, title, settings_text(language,
+                        "Broadcast can reach multiple sockets. Unicast reaches at most one. Use separate ports for independent receivers."));
     }
     if (H->nfailed > 0 || runtime_mods_last_init_error()[0]) {
         snprintf(title, sizeof title, "%s: %s", settings_text(language, "Failed"), runtime_mods_last_init_error());

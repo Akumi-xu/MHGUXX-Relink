@@ -248,6 +248,13 @@ int rm_host_net_resolve(const char *host, char *out, int outsz);
 // send/sendto return bytes or -1; recv returns bytes (0 = empty datagram), -1 = no data, -2 = error.
 struct RmNetLdnOps;
 void rm_net_ldn_bind(const struct RmNetLdnOps *ops);
+#define RM_LDN_MAX 16
+typedef struct {
+    char owner[sizeof(((RmMod *)0)->id)];
+    int handle;
+    uint16_t port;
+} RmLdnBinding;
+int rm_net_ldn_shared(RmLdnBinding out[RM_LDN_MAX]);
 int rm_host_net_ldn_open(RmMod *mod, int port, int *out_port);
 int rm_host_net_ldn_send(RmMod *mod, int handle, const void *data, int len);
 int rm_host_net_ldn_sendto(RmMod *mod, int handle, const char *ip, int port, const void *data, int len);

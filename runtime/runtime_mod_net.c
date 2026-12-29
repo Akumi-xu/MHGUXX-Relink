@@ -329,7 +329,6 @@ int rm_host_net_resolve(const char *host, char *out, int outsz) {
 // rm.net_* above uses the host OS socket stack; this family uses the same virtual network as the game's own
 // nn::socket traffic (LDN/hub/Ryujinx), which is what Forge mods like MHGURecomp-Multiplayer-Visual-Sync use for
 // MSYNC-style broadcast (port 47350, 255.255.255.255). Ops are bound from main.c; headless tests bind a fake table.
-#define RM_LDN_MAX 16
 typedef struct {
     RmMod *owner;
     int fd;
@@ -344,6 +343,27 @@ void rm_net_ldn_bind(const RmNetLdnOps *ops) {
     pthread_mutex_lock(&g_ldn_mu);
     g_ldn_ops = ops;
     pthread_mutex_unlock(&g_ldn_mu);
+}
+
+// Diagnostics only. Keep live owners under the socket lock, never the UI callback.
+// Compare effective ports, including those assigned for open(0).
+int rm_net_ldn_shared(RmLdnBinding out[RM_LDN_MAX]) {
+    int n = 0;
+    pthread_mutex_lock(&g_ldn_mu);
+    for (int i = 0; i < RM_LDN_MAX; i++) {
+        const RmLdnSock *s = &g_ldn[i];
+        if (!s->active || !s->port) continue;
+        for (int j = 0; j < RM_LDN_MAX; j++) {
+            if (j == i || !g_ldn[j].active || g_ldn[j].port != s->port) continue;
+            out[n].handle = i + 1;
+            out[n].port = s->port;
+            snprintf(out[n].owner, sizeof out[n].owner, "%s", s->owner->id);
+            n++;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_ldn_mu);
+    return n;
 }
 
 static int ldn_ip_parse(const char *s, uint32_t *out) {
