@@ -20,6 +20,12 @@
 | `RUNTIME-MODS-ROADMAP.md`、`RUNTIME-MODS-ROADMAP.md`、`RUNTIME-MODS-ROADMAP.md` | [`../RUNTIME-MODS-ROADMAP.md`](../RUNTIME-MODS-ROADMAP.md) |
 | 旧状态表/验收清单/P1–P4 逐轮记录（`RUNTIME-MODS-STATUS-HISTORY.md`） | [`../RUNTIME-MODS-STATUS.md`](../RUNTIME-MODS-STATUS.md)（当前快照与 P2 记录） |
 
+## 2026-12-30 路线图历史归档
+
+- [`RUNTIME-MODS-ROADMAP-HISTORY.md`](RUNTIME-MODS-ROADMAP-HISTORY.md)：旧版路线图的研究/计划正文（原两篇分阶段路线图与调研记录），**历史计划，不再维护**；
+  当前未完成项/剩余里程碑/已落地速查见 [`../RUNTIME-MODS-ROADMAP.md`](../RUNTIME-MODS-ROADMAP.md)，当前状态见
+  [`../RUNTIME-MODS-STATUS.md`](../RUNTIME-MODS-STATUS.md)。
+
 ## 更早的归档
 
 - 阶段报告：`RUNTIME-MODS-PHASE1.md`、`PHASE1.5.md`、`PHASE2.md`、`PHASE3.md`、`PHASE4.md`

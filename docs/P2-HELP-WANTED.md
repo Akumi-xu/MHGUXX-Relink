@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
-> 对应预览版：`0.30.0-preview`（2026-12-28，第六版；**当前唯一保留的 release/tag**；旧 preview 0.25–0.29 已于 run209 清理，0.28 已撤回）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前 master 已合入 PR #56/#57/#58/#60/#61（run213），下一次预览版需重建；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run224 后；**1.0-preview** 已发布，其后合并 PR #68/#69/#70 尚未发布下一版；独立版本号；旧 0.30.0-preview 已清理；PR #56–#67 + 上游 #573 已合入；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **2191 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **97/0** + hit-settle-csv 7 + rmod_check **24**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **461/461/473/0** hooks；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0/0）；`make test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；宿主导出 **59 项**；RM 架构/冲突规则见 [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) §6；Android IME/轴输入修复见 [ANDROID-INPUT-FIXES.md](ANDROID-INPUT-FIXES.md)；OHOS 超帧/超分见 [PORTING-framegen-upscale-vrs.md](ohos-accel/PORTING-framegen-upscale-vrs.md)。
+> 对应预览版：`1.0-preview`（run223 已发布；旧 `0.30.0-preview` 及更早预览版已清理；当前 master 在 `1.0-preview` 之后又合入 PR #68–#75、上游同步与文档刷新，下一版待本页未完成项推进后构建）。**状态/计数以 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 顶部快照为准；本页只列待补全/缺实机验证事项，口径见 [RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md) 的三档与卡点类型。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
+> 当前 master 基线（2026-12-30 校对；**1.0-preview** 已发布，其后合并 PR #68–#75 + 上游同步 + 文档刷新尚未发布下一版；独立版本号；旧 0.30.0-preview 已清理；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **2244 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **98/0** + hit-settle-csv 7 + rmod_check **25**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **461/461/473/0** hooks；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0/0）；`make test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；宿主导出 **59 项**；RM 架构/冲突规则见 [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) §6；Android IME/轴输入修复见 [ANDROID-INPUT-FIXES.md](ANDROID-INPUT-FIXES.md)；OHOS 超帧/超分见 [PORTING-framegen-upscale-vrs.md](ohos-accel/PORTING-framegen-upscale-vrs.md)。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 内置内容 ports / 转换器清理（run205，2026-12-28）
@@ -44,7 +44,8 @@
 
 ## PR #68/#69/#70 审查/合并（run224，2026-12-29）
 
-- slamacraft：**#70**（`0165468b`）Windows hit-settle CSV `
+- slamacraft：**#70**（`0165468b`）Windows hit-settle CSV `
+
 ` 空行修复 + 原始输出测试；**#68**（`ff930853`）WASM 索引场景三角形 `rm_scene_submit_indexed_v1`（复用 `RmSceneIndexedV1`/scene queue，4B/2B 对齐、线性内存/上限/索引校验，无 ABI 变更）；**#69**（`c23967e1`）WASM `rm_registration_error_v1`（9 个同步注册入口按 callback/嵌套隔离捕获 `set_error`，成功清空，无堆分配/ABI 变更）。
 - 三个分支均无 CI checks（org Actions 禁用，未重跑 Windows CI）；本地 `make ci` **2191** 双后端、docs 97/0、`RM_WASM=0` **1769**、`test-rmod-sdk`、`test-native-abi` v17、`test-hit_settle_csv.py` **12**、`test-gu-content`、`test-actions` 2,983,473 全部通过后合并。未验证 Windows/Android/真机/游戏内渲染；证据 `evidence/p2/run224-pr68-pr69-pr70.txt`。
 
@@ -371,13 +372,13 @@
 - 预览版通过 GitHub pre-release 发布，正式版自动更新器只跟随正式 latest；预览包（尤其 Android debug 包/Windows 包）的升级/覆盖安装流程需要真机验证。
 **需要帮忙**：在对应平台真机验证 Windows/Android 预览包并记录到 `docs/PORT-OHOS-MIGRATION.md`、`docs/evidence/`；补 OHOS HAP 构建/签名；若正式 Android 包需要同一签名升级，请用维护者的 release keystore 重新签名。
 
-## 6. 重新生成 `generated/` 并全量回归（发布质量项）
+## 6. `generated/` 重生成与全量回归（已完成，run223）
 
-**现状**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`、`2668dbe` 等），因此 `make dist` 的 `GEN_ID` 守卫生效（当前 `generated/gen.id=db4b154441ed87b3`，当前工具期望 `6eff9791d1cb95fd`）。本次 `0.30.0-preview`（以及 0.29/0.28/0.27/0.26/0.25）的 **Linux/Android/Windows 构建沿用现有 `generated/`***（运行时/测试/实机均基于它通过）；为快速发预览未在发布前跑完整 `make gen`。
-**需要帮忙 / 正式版前必做**：
-1. 在持有游戏文件的机器上 `make gen GAME=<含 exefs/romfs 的目录>` 重新生成 `generated/`（会更新 `generated/gen.id`）；
-2. `make -j8`、`make ci`、`make leak-runtime-mod`，并重跑真实 save 副本任务（run105/107/108/137/148/153 等）确认 NEON 修正无回归；
-3. 用新 `generated/` 重新打包并更新证据/校验和；在正式版之前完成，预览版用户请知悉此限制。
+**已更新（run223，`1.0-preview`）**：`make gen` 已重跑，`generated/gen.id = 561a9ec084367a09` 与当前工具一致；PR #56–#67 + 上游 #573 后的 `generated/` 已用于 `1.0-preview` 打包，本项不再是发布阻塞。
+
+**后续**：NEON/生成器再变更时仍按原流程重跑 `make gen`、`make -j8`、`make ci`、`make leak-runtime-mod` 与真实 save 副本任务（run105/107/108/137/148/153 等），并更新证据/校验和。
+
+**原始记录（历史）**：`tools/neon.py` 曾在 2026-12-20 生成的 `generated/` 之后有 NEON 修正（`ff9c689`、`2668dbe` 等），`make dist` 的 `GEN_ID` 守卫曾在旧预览版触发；run223 已解决。
 
 ## 7. 其它待验证/小项
 

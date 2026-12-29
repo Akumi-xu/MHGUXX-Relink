@@ -76,7 +76,7 @@ rm.setting_action{ id='ping',  label='Ping', help='Run callback', fn=function() 
 local h, e = rm.hook('game.hit', rm.AROUND, 100, function(call) ... end [, flags])
 ```
 - 第一个参数：命名点或**任意函数入口地址**（`rm.game_base() + offset`，需为 main/sdk 代码里的重编译函数入口）。
-- 命名点：`game.update`、`game.hit`、`game.monster.apply`、`game.monster.aggro`、`game.reaction.rank`、`game.net.action`、`game.equip.lookup`（`rm.point_addr(name)` 取地址）。
+- 命名点：共 21 个（`game.update`、`game.hit`、`game.hit.damage`、`game.hit.settle`、`game.monster.apply`、`game.monster.aggro`、`game.reaction.rank`、`game.net.action`、`game.equip.lookup`、`game.equip.icon_rect`、`game.equip.icon_set`、`game.model.draw`/`stage_draw`、`game.actor.draw`、`game.item.effect`、`game.model.start_clip` 等；完整清单见 `RUNTIME-MODS-API.md` §1/§3 与 `rm.point_addr(name)`）。
 - 阶段：`rm.BEFORE=1`（按 priority 降序/注册顺序；可改参数）、`rm.AROUND=2`（按 priority/注册顺序嵌套；必须 `rm.call_next(call)` 调后继/原函数）、`rm.AFTER=3`（反向；可改结果）、`rm.REPLACE=4`（独占替换；若已有 Forge/端口 detour 默认拒绝，需 `rm.OVERRIDE` 并记录告警）。
 - `call` 是整数 call id；`rm.call_arg(call, 0..3)` 读 r0..r3（`4..7` 读调用者栈上参数），`rm.call_set_arg(call, i, v)` 写回；`rm.call_result(call)` / `rm.call_set_result(call, v)` 读写返回值；`rm.call_skip(call, value)` 跳过原函数（非 AROUND）。
 - AROUND 短路：未调 `call_next` 就返回会记录 `SHORT_CIRCUIT` 冲突（仍生效；慎用）。
@@ -98,7 +98,7 @@ local h, e = rm.hook('game.hit', rm.AROUND, 100, function(call) ... end [, flags
 local ev, err = rm.event('host.frame', function(ev) rm.log('info', 'frame dt=' .. ev.dt) end)
 local evh, e2 = rm.event('game.hit', function(ev) rm.log('info', ev.name) end)
 ```
-- 名称：`host.frame`（每帧）、`host.settings_save`（保存设置），以及 7 个 `game.*` 命名点（`game.update/hit/monster.apply/monster.aggro/reaction.rank/net.action/equip.lookup`）。
+- 名称：`host.frame`（每帧）、`host.settings_save`（保存设置），以及全部已注册的 `game.*` 命名点（共 21 个；清单与事件号见 `RUNTIME-MODS-API.md` §1/§3）。
 - Lua 回调收到 `{name, dt}`（`game.*` 的 `dt=0`；在点执行后发出）；native `RmEventFn` 收到 `(api,user,name,dt)`；WASM 回调 `fn(kind)`：1 host.frame、2 host.settings_save、3..9 对应上表顺序。
 - 只订阅事件（不写钩子）也会自动让该点走 RM 调度（原函数/Forge 照常执行），不额外占用 Forge 槽。
 - 移除：`rm.event_remove(handle)`。示例：[`examples/game-events`](../sdk/runtime-mod/examples/game-events)。
@@ -210,7 +210,7 @@ rr->route_hook(api, "nvnCommandBufferDrawElementsBaseVertex", my_wrap, &orig);
 - `lib/model.lua` 新辅助：`model.skeleton(m)` / `model.apply_skeleton(m, sk)`、`kind_words/set_kind_words/set_joint_words/root_words/set_root_words`（kind map +0x498、record +0x10、root +0xb0）、
   `model.local_slot()/actor_for_slot()/actor_for_local()/actor_parts(actor, with_context)`（town/quest 有效；存档选择/预览为 0）。
 - 实机 run190：VS/FS 变换、BaseVertex wrapper 50 万+转发、`probe TOWN ... parts=9 kinds=19 root_words=16 apply=19`；证据 `evidence/p2/run190-render-shader.*`。
-- 尚未补：代理模型/资源创建、LDN/vsock 广播、道具效果重放、自定义 GLSL 新几何 pipeline（见 `P2-HELP-WANTED.md`）。
+- 当前边界（2026-12-30 校对）：代理模型/资源创建（`rm.proxy_*`，run192）、LDN 收发/广播（含本机 LDN 状态/端口诊断，PR #71–#75）、道具效果重放（`rm.call_point`，run193）已落地并有离线/实机证据；仍未实现的是自定义 GLSL 新几何 pipeline（仅改写既有 shader / 固定 scene shader）与自定义网格、LDN 双实例多人实机、Windows/Android/OHOS 对应实机验收；逐项见 `P2-HELP-WANTED.md`。
 
 ### 7.4.4 道具效果调用/重放（`rm.call_point`，run193）
 

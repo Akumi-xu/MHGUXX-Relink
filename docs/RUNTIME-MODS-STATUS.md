@@ -15,9 +15,10 @@ Windows 的 `test-runtime-mod` 在 Lua 5.4 和 WAMR 下从 2177 项增至 2183 �
 
 [三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。
 
-## 当前状态快照（2026-12-29，run224 后；`1.0-preview` 已发布，其后合并 PR #68/#69/#70 尚未发布下一版；PR #56–#67 + 上游 #573 已合入；旧 `0.30.0-preview` 已清理；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
+## 当前状态快照（2026-12-30 校对；run224 后 + PR #71–#75 已合入；`1.0-preview` 已发布，其后合并 PR #68–#75 与上游同步尚未发布下一版；PR #56–#67 + 上游 #573 已合入；旧 `0.30.0-preview` 已清理；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
 
-- **当前 master 测试/CI**：`make ci` = native-abi 守卫（v17/992B）+ `test-layering` + `test-docs-links`（**97 文件 0 断链**）+ SDK/rmod_check（**24 tests**；`rmod_check` 0/0）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端（LuaJIT + Lua54，**2191 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0/0）；`tools/check_host_symbols.py` **59 项导出**（`rm_native_register_controller_v1`、`rm_native_monster_op_v1`）；`test-gu-content` **461/461/473/0** hooks（originals 434/434/446/1）；`test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；Windows runtime CI `23/23 COFF + 59/59 exports`、Windows runtime-mod **2169 checks**（run `52347365025`）；近期 master CI success（`git log` / GitHub Actions）。
+- **当前 master 测试/CI（2026-12-30 校对，PR #71–#75 + 上游同步 + 文档刷新后）**：`make ci` = native-abi 守卫（v17/992B）+ `test-layering` + `test-license-bundle` + `test-docs-links`（**98 文件 0 断链**；新增路线图历史归档 1 篇）+ SDK/rmod_check（**25 tests**；`rmod_check` 0/0）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端（LuaJIT + Lua54，**2244 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（2+6）；`tools/check_host_symbols.py` **60 项导出**（新增 `rm_native_net_ldn_status_v1`）；`test-gu-content` **462/462/474/0** hooks（originals 435/435/447/1）；`make test-settings-panel` 通过；`make leak-runtime-mod` 在 PR #71–#75 后未重跑（上次 2183/0，skip-WASM 1769/0；下次基线核对补跑）；Windows 实机/CI 以既有记录（run `52347365025`）为准，PR #71–#75 的 Windows 仅按代码/测试审查，未重跑真实 Windows 实机。
+- **2026-12-30 增量**：PR #71–#75 已合入（WASM LDN 端点、GU 零狩技槽提醒、hook 流量统计、LDN UDP 端口重叠诊断、LDN 状态/虚拟地址/延迟补偿开关；`rm_native_net_ldn_status_v1` 使导出 59→60）；上游再同步 3 提交（`834b001e`/`1839fbc6`/`f60c7d69`，道具栏滚轮/旧合并归档清理）+ `2b59a10b`（装备箱指针/道具箱网格），当前 `master` 含 `827ed104`/`5e455a82` 合并与 `a4184f54`/`a9330ee5`（mhgu-mods 署名/HAP 许可）；`RUNTIME-MODS-ROADMAP.md` 与 `RUNTIME-MODS-API.md` 已按本快照重写/校对（旧 P2/P5 计划正文归档到 `archive/RUNTIME-MODS-ROADMAP-HISTORY.md`）；详见 `docs/evidence/2026-12-30-m4-batch-style-coexist-prs.md`、`2026-12-30-sdk-attribution-sync.md`。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -728,7 +729,8 @@ Windows 的 `test-runtime-mod` 在 Lua 5.4 和 WAMR 下从 2177 项增至 2183 �
 
 ## PR #68/#69/#70 审查/合并（run224，2026-12-29）
 
-- 合并 slamacraft 三个 PR：#70 `0165468b`（hit-settle CSV Windows `
+- 合并 slamacraft 三个 PR：#70 `0165468b`（hit-settle CSV Windows `
+
 ` 修复）、#68 `ff930853`（WASM `rm_scene_submit_indexed_v1` 索引场景三角形，复用既有队列/校验，无 ABI 变更）、#69 `c23967e1`（WASM `rm_registration_error_v1` 按 callback/嵌套独立捕获 9 个同步注册错误，无堆/ABI 变更）。
 - 分支无 CI checks（org Actions 禁用）；本地 `make ci` **2191** 双后端、docs 97/0、`RM_WASM=0` **1769**、`test-rmod-sdk`、`test-native-abi` v17、`test-hit-settle_csv.py` 12、`test-gu-content`、`test-actions` 2,983,473 全部通过。未验证 Windows/Android/真机/游戏内渲染；证据 `evidence/p2/run224-pr68-pr69-pr70.txt`。
 
