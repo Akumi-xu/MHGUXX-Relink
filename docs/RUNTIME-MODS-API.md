@@ -658,6 +658,8 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
 | Native C/C++ | 用 `runtime/mod_native_content.h` 的 `RmNativeRegisterContentFn` 按名解析 `rm_native_register_content_v1(api, json, len)`，传本次 `rmod_init` 的 api | `0` / `-1` |
 | WASM | 导入模块 `rm` 的 `rm_register_content(ptr,len) -> i32`，签名 `(ii)i`，见 `sdk/runtime-mod/wasm/rmod_wasm.h` | `0` / `-1` |
 
+WASM 的注册入口同步返回失败时，可以在同一次初始化或回调中调用 [`rm_registration_error_v1(out, capacity)`](../sdk/runtime-mod/README.md) 读取原因。传 `(0, 0)` 可查消息字节数，另留一字节给 NUL。下一次受支持的注册会覆盖或清空消息。此接口不预测入队后才会产生的错误。
+
 独立武器控制器使用[外部武器风格模块 RMS1](#外部武器风格模块-rms1)入口，代替普通提交，不是 `register_content` 里的文件名或指针。
 
 需要[怪物逐帧决策](RUNTIME-MODS-MONSTERS.md)时，下表的“怪物 V2”一行替代上述普通提交。`controller.observations` 开启观察快照，`controller.actions` 开启世界快照、三维飞行、动态战斗与外观指令。两者可以独立启用，均限本模组的 V2 回调。

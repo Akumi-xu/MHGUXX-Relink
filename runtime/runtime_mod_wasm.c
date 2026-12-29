@@ -31,6 +31,7 @@ typedef struct {
 
 static __thread RmWasm *g_wasm;  // the wasm module whose import/callback is running (game thread)
 static __thread const RmHudFrame *g_hud;
+static __thread RmErrorCapture *g_registration_error;
 static uint64_t g_wasm_gen;
 // Per-thread exec env cache keyed by module generation: callbacks from several WASM mods can interleave on the game
 // thread; a single cached env thrashed between modules and created a fresh env per callback (RSS grew ~8 MB/s).
@@ -138,7 +139,7 @@ static void n_config_get_int(wasm_exec_env_t env, uint64_t *args) {
     free(k);
     native_raw_set_return(rc);
 }
-static void n_hook_add(wasm_exec_env_t env, uint64_t *args) {
+static void raw_hook_add(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, pp, args); native_raw_get_arg(uint32_t, pl, args);
     native_raw_get_arg(uint32_t, phase, args); native_raw_get_arg(uint32_t, prio, args);
@@ -154,7 +155,7 @@ static void n_hook_add(wasm_exec_env_t env, uint64_t *args) {
     free(point); free(fn);
     native_raw_set_return(rc);
 }
-static void n_hook_add_addr(wasm_exec_env_t env, uint64_t *args) {
+static void raw_hook_add_addr(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, addr, args);
     native_raw_get_arg(uint32_t, phase, args); native_raw_get_arg(uint32_t, prio, args);
@@ -175,7 +176,7 @@ static void n_hook_remove(wasm_exec_env_t env, uint64_t *args) {
     native_raw_get_arg(uint32_t, h, args);
     native_raw_set_return(rm_host_hook_remove(g_wasm->owner, (int)h) == 0 ? 0 : (uint32_t)-1);
 }
-static void n_event_add(wasm_exec_env_t env, uint64_t *args) {
+static void raw_event_add(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
     native_raw_get_arg(uint32_t, prio, args);
@@ -1026,7 +1027,7 @@ static void n_ui_button(wasm_exec_env_t env, uint64_t *args) {
     free(s);
     native_raw_set_return(rc);
 }
-static void n_insn_add(wasm_exec_env_t env, uint64_t *args) {
+static void raw_insn_add(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, addr, args); native_raw_get_arg(uint32_t, phase, args);
     native_raw_get_arg(uint32_t, prio, args);
@@ -1255,8 +1256,25 @@ static void *wasm_buffer(RmWasm *w, uint32_t p, size_t n) {
     return wasm_runtime_addr_app_to_native(w->inst, p);
 }
 
+static void n_registration_error_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    native_raw_get_arg(uint32_t, cap, args);
+    native_raw_set_return(-1);
+    RmWasm *w = wasm_caller(env);
+    if (!w || !g_registration_error) return;
+    const char *s = g_registration_error->text;
+    size_t len = strlen(s);
+    if (ptr || cap) {
+        char *out = wasm_buffer(w, ptr, cap);
+        if (!out || cap <= len) return;
+        memcpy(out, s, len + 1);
+    }
+    native_raw_set_return((int32_t)len);
+}
+
 static int wasm_think(RmMod *, const RmMonsterViewV2 *, RmMonsterControlV2 *, uint32_t *, char *, size_t);
-static void n_register_monsters_v2(wasm_exec_env_t env, uint64_t *args) {
+static void raw_register_monsters_v2(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args);
     native_raw_get_arg(uint32_t, len, args);
@@ -1493,7 +1511,7 @@ static wasm_function_inst_t controller_fn(RmWasm *w, const char *name, int flag)
     return params[0] == WASM_F32 && (flag == 1 || (params[1] == WASM_F32 && params[2] == WASM_I32)) ? fn : NULL;
 }
 
-static void n_register_controller(wasm_exec_env_t env, uint64_t *args) {
+static void raw_register_controller(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, flags, args);
     native_raw_get_arg(uint32_t, buf, args);
@@ -1514,7 +1532,7 @@ static void n_register_controller(wasm_exec_env_t env, uint64_t *args) {
     native_raw_set_return(0);
 }
 
-static void n_hud_add(wasm_exec_env_t env, uint64_t *args) {
+static void raw_hud_add(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args);
     native_raw_get_arg(uint32_t, len, args);
@@ -1640,7 +1658,7 @@ static void n_shared_list_at(wasm_exec_env_t env, uint64_t *args) {
     else n = -1;
     native_raw_set_return(n);
 }
-static void n_register_style_module(wasm_exec_env_t env, uint64_t *args) {
+static void raw_register_style_module(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args); native_raw_get_arg(uint32_t, len, args);
     native_raw_get_arg(uint32_t, addr, args); native_raw_get_arg(uint32_t, bytes, args);
@@ -1651,7 +1669,7 @@ static void n_register_style_module(wasm_exec_env_t env, uint64_t *args) {
     const void *image = wasm_out(addr, bytes);
     if (json && image) native_raw_set_return(rm_host_register_style_module(g_wasm->owner, json, len, image, bytes));
 }
-static void n_register_content(wasm_exec_env_t env, uint64_t *args) {
+static void raw_register_content(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args); native_raw_get_arg(uint32_t, len, args);
     const char *json = g_wasm && wasm_runtime_get_module_inst(env) == g_wasm->inst && len <= RM_CONTENT_BATCH_MAX
@@ -1931,8 +1949,44 @@ static void n_mod_version(wasm_exec_env_t env, uint64_t *args) {
     free(id);
     native_raw_set_return(rc);
 }
+// Only wrap synchronous registration imports returning an i32 handle/status. Never
+// sample the shared last_error, which may describe another mod or an earlier call.
+static void registration_import(wasm_exec_env_t env, uint64_t *args,
+                                void (*fn)(wasm_exec_env_t, uint64_t *), const char *fallback) {
+    RmErrorCapture *err = g_registration_error;
+    if (!err || !wasm_caller(env)) {
+        native_raw_return_type(int32_t, args);
+        native_raw_set_return(-1);
+        return;
+    }
+    err->text[0] = 0;
+    RmErrorCapture *prev = rm_host_capture_error(err);
+    fn(env, args);
+    rm_host_capture_error(prev);
+    int32_t result;
+    memcpy(&result, args, sizeof result);
+    if (result >= 0) err->text[0] = 0;
+    else if (!err->text[0]) snprintf(err->text, sizeof err->text, "%s", fallback);
+}
+
+#define REGISTRATION(name, message) \
+    static void n_##name(wasm_exec_env_t env, uint64_t *args) { \
+        registration_import(env, args, raw_##name, #name ": " message); \
+    }
+REGISTRATION(hook_add, "invalid name or missing callback export")
+REGISTRATION(hook_add_addr, "invalid name or missing callback export")
+REGISTRATION(insn_add, "invalid name or missing callback export")
+REGISTRATION(event_add, "invalid name or missing callback export")
+REGISTRATION(hud_add, "expected HUD callback export (f32, f32, i32) -> void")
+REGISTRATION(register_content, "invalid content buffer or length")
+REGISTRATION(register_style_module, "invalid content or image buffer")
+REGISTRATION(register_controller, "invalid flags, exchange buffer or callback signature")
+REGISTRATION(register_monsters_v2, "check buffers and rmod_monster_think_v2(i32) -> i32")
+#undef REGISTRATION
+
 static NativeSymbol g_rm_natives[] = {
     {"rm_log", (void *)n_log, NULL, NULL},
+    {"rm_registration_error_v1", (void *)n_registration_error_v1, "(ii)i", NULL},
     {"rm_notify", (void *)n_notify, NULL, NULL},
     {"rm_setting_bool", (void *)n_setting_bool, NULL, NULL},
     {"rm_setting_int", (void *)n_setting_int, NULL, NULL},
@@ -2138,6 +2192,23 @@ static int wamr_ensure(char *err, size_t errsz) {
     return 0;
 }
 
+// A nested export (including a callback into the same module) has its own diagnostic.
+static int wasm_enter(RmWasm *w, wasm_exec_env_t env, wasm_function_inst_t fn,
+                      uint32_t argc, uint32_t *argv, const RmHudFrame *hud) {
+    RmWasm *prev = g_wasm;
+    const RmHudFrame *saved_hud = g_hud;
+    RmErrorCapture error, *saved_error = g_registration_error;
+    error.text[0] = 0;
+    g_wasm = w;
+    g_hud = hud;
+    g_registration_error = &error;
+    int ok = wasm_runtime_call_wasm(env, fn, argc, argv);
+    g_registration_error = saved_error;
+    g_hud = saved_hud;
+    g_wasm = prev;
+    return ok;
+}
+
 int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
     if (wamr_ensure(err, errsz) != 0) return -1;
     FILE *f = fopen(mod->wasm_path, "rb");
@@ -2166,13 +2237,7 @@ int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
     wasm_function_inst_t init = wasm_runtime_lookup_function(w->inst, "rmod_init");
     if (!init) { snprintf(err, errsz, "missing export rmod_init"); rm_wasm_close(mod); return -1; }
     uint32_t argv[4] = {0, 0, 0, 0};
-    RmWasm *prev = g_wasm;
-    const RmHudFrame *saved_hud = g_hud;
-    g_wasm = w;
-    g_hud = NULL;
-    int ok = wasm_runtime_call_wasm(w->env, init, 0, argv);
-    g_hud = saved_hud;
-    g_wasm = prev;
+    int ok = wasm_enter(w, w->env, init, 0, argv, NULL);
     if (!ok) {
         const char *ex = wasm_runtime_get_exception(w->inst);
         snprintf(err, errsz, "rmod_init trap: %.200s", ex ? ex : "?");
@@ -2228,13 +2293,7 @@ static int wasm_invoke(RmWasm *w, void *fn, uint32_t argc, uint32_t argv[4], con
     if (!w || !fn) return wasm_err(err, errsz, "wasm function missing");
     wasm_exec_env_t env = wasm_env_for(w, err, errsz);
     if (!env) return -1;
-    RmWasm *prev = g_wasm;
-    const RmHudFrame *saved_hud = g_hud;
-    g_wasm = w;
-    g_hud = hud;
-    int ok = wasm_runtime_call_wasm(env, (wasm_function_inst_t)fn, argc, argv);
-    g_hud = saved_hud;
-    g_wasm = prev;
+    int ok = wasm_enter(w, env, (wasm_function_inst_t)fn, argc, argv, hud);
     if (!ok) {
         const char *ex = wasm_runtime_get_exception(w->inst);
         snprintf(err, errsz, "%.240s", ex ? ex : "trap");
