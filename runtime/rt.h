@@ -6,6 +6,7 @@
 
 #include "cpu.h"
 #include "exitcode.h"
+#include "forge.h"
 #include "log.h"
 #include "platform.h"
 
@@ -57,9 +58,16 @@ typedef struct Module {
     const char *mod;  // the mod it comes from (a subsdk), else NULL
 } Module;
 
-// main + sdk + mods' subsdks + Forge plugins/scoped companions. Raised from 128 to 1024
-// (1022 Forge plugins alongside main/sdk; >512 covers the deferred upstream PR #613).
+// main + sdk + mods' subsdks + Forge plugins/scoped companions. Fork keeps 1024 modules (run204: 1022 Forge plugins
+// alongside main/sdk), above upstream PR #613's 256 plugins. Upstream sizes its table as 12 + 2 * MAX_PLUGINS + 1 so
+// that every reloaded plugin can keep its older image and still load the replacement into a free slot; at the fork's
+// 1022 plugins that formula would need 2057 modules. With 1024, live reload (forge.c reload_plugin_code) works while
+// free slots remain: up to ~510 plugins can hold both generations at once (plus main/sdk and any subsdks/companions);
+// past that a changed plugin fails to reload cleanly and log.txt reports it (restart needed). MAX_PLUGINS is forge.h's.
 #define MAX_MODULES 1024
+#if MAX_PLUGINS + 2 != MAX_MODULES
+#error "MAX_PLUGINS must leave room for main and sdk in g_modules"
+#endif
 extern Module g_modules[MAX_MODULES];
 extern int g_nmodules;
 extern int g_nexefs;  // the code modules of exefs/: main, sdk, then the mods' subsdks (g_modules[0..g_nexefs)); then Forge's
@@ -70,6 +78,9 @@ bool loader_moved(uint32_t addr, uint32_t slack, int32_t *shift);
 uint32_t loader_find_symbol(const char *name);
 // An NRO (a module loaded at run time: Forge plugins) at base, relocated against the loaded modules. NULL if invalid.
 Module *loader_load_nro(const char *name, const uint8_t *data, size_t len, uint32_t base);
+void loader_discard_nro(Module *m);
+bool loader_module_exports_suffix(const Module *m, const char *suffix);
+bool loader_module_imports_from(const Module *consumer, const Module *provider);
 uint32_t loader_module_symbol(const Module *m, const char *name);  // a symbol this module defines, or 0
 // Thread-local data of plugins (-mtp=soft, -ftls-model=initial-exec: R_ARM_TLS_TPOFF32): a thread's block is the 8-byte
 // TCB, then each such module's tls_size bytes at its tls_off. The size is 0 when no plugin uses it.

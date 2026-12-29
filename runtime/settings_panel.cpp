@@ -86,6 +86,7 @@ static void open_cloud() {
 #endif
 
 namespace {
+struct { const char *(*blocked)(void); bool (*request)(void); int (*status)(int *, int *, int *); } reload_api;
 enum class View { Main, Keyboard, CloseChanges, Exit, Restart, Reset, Move, Conflicts, ForgeMods, RmList, RmSettings, RmMods, KeyCapture, Keybinds, Actions, Changelog, OfflineFriends, PadPick, KeepScreens };
 enum class Command { None, Save };
 struct Row {
@@ -345,13 +346,35 @@ bool mods_dirty() { return !same_mods(mods.draft, mods.saved); }
 // The Cheats tab: each cheat on or off (cheats.h), applied while the game runs when the settings are saved
 struct Cheats {
     std::vector<char> draft, saved;
+    std::vector<std::string> ids;  // file and name: what an index means after the list was read again
+    unsigned version = 0;
 } cheat_tab;
 bool cheats_dirty() { return cheat_tab.draft != cheat_tab.saved; }
+std::string cheat_id(int i) { return std::string(cheats_file(i)) + '\t' + cheats_name(i); }
 void load_cheats() {
     cheat_tab.draft.assign(cheats_count(), 0);
     for (int i = 0; i < cheats_count(); ++i)
         cheat_tab.draft[i] = cheats_on(i);
     cheat_tab.saved = cheat_tab.draft;
+    cheat_tab.ids.clear();
+    for (int i = 0; i < cheats_count(); ++i)
+        cheat_tab.ids.push_back(cheat_id(i));
+    cheat_tab.version = cheats_version();
+}
+// The list was read again with the menu open (Reload mods): the tab follows, with its unsaved changes
+void follow_cheats() {
+    if (cheat_tab.version == cheats_version())
+        return;
+    Cheats old = cheat_tab;
+    load_cheats();
+    for (size_t i = 0; i < cheat_tab.ids.size(); ++i)
+        for (size_t j = 0; j < old.ids.size(); ++j)
+            if (old.ids[j] == cheat_tab.ids[i]) {
+                if (old.draft[j] != old.saved[j])
+                    cheat_tab.draft[i] = old.draft[j];
+                old.ids[j].clear();  // (two of one name: in order, as cheats_rescan pairs them)
+                break;
+            }
 }
 bool mods_restart() { return !same_mods(mods.saved, mods.boot); }
 void load_mods() {
@@ -584,6 +607,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(mouse_capture);
     SAME(menu_mouse);
     SAME(mouse_input);
+    SAME(hybrid_input);
     SAME(lock_on);
     SAME(persistent_lock_on);
     SAME(aspect_ratio);
@@ -1889,6 +1913,8 @@ const char *action_note(int id) {
         return "With Crouch bound, or Dodge and Interact on one input, Dodge works only while moving when the weapon is away (the roll); weapon B-actions with the weapon out are as before.";
     case ACT_INTERACT:
         return "May share an input with Dodge: standing still it only interacts, moving it rolls. Never share it with Crouch.";
+    case ACT_SHEATHE_RUN:
+        return "With the weapon out it puts it away, with the weapon away it runs, as in the later games. In Valor Style the sheathe's stance is held for as long as the button is: let go to put the weapon away. If it takes the button of the weapon action (guard, charge, aim), give that one another.";
     case ACT_ITEMBAR_RIGHT:
     case ACT_ITEMBAR_LEFT:
         return "While L is held and the item bar is open, A (next) and Y (previous) scroll the bar and do nothing else: only these two count then, whatever the other actions are bound to.";
@@ -2703,6 +2729,7 @@ void reset_section() {
         c.mouse_capture = f.mouse_capture;
         c.menu_mouse = f.menu_mouse;
         c.mouse_input = f.mouse_input;
+        c.hybrid_input = f.hybrid_input;
         c.lock_on = f.lock_on;
         c.persistent_lock_on = f.persistent_lock_on;
         SDL_strlcpy(c.chat_key, f.chat_key, sizeof c.chat_key);
@@ -2896,6 +2923,7 @@ void add_cheat() {
                  for (int i = before; i < cheats_count(); ++i) {  // (on, and running from the next frame)
                      cheat_tab.draft.push_back(1);
                      cheat_tab.saved.push_back(1);
+                     cheat_tab.ids.push_back(cheat_id(i));
                  }
                  return true;
              }, Editor::Paste);
@@ -3038,6 +3066,24 @@ void forge_mods_rows(std::vector<Row> &r) {
             }
         mods.scan.reset();
     });
+    if (reload_api.status) {
+        int reloaded = 0, failed = 0, restart_only = 0;
+        int reload = reload_api.status(&reloaded, &failed, &restart_only);
+        const char *blocked = reload_api.blocked();
+        action(r, "mods.reload", tr("Reload mods"), []() {
+            s.error.clear();
+            if (reload_api.request())
+                return;
+            const char *why = reload_api.blocked();
+            s.error = tr(why ? why : "Could not start the reload. Try again.");
+        }, !blocked && reload != FORGE_RELOAD_PENDING);
+        r.back().help = blocked ? tr(blocked) : tr("For mod makers: reads the running mods' files, code patches and Forge plugins again without a restart. A changed file shows once its screen or area loads again. Some patches and plugins still need a restart (log.txt says which and why). If the game is paused, resume it.");
+        if (reload == FORGE_RELOAD_PENDING)
+            action(r, "mods.reload.status", tr("Reloading mods..."), []() {}, false);
+        else if (reload == FORGE_RELOAD_COMPLETE)
+            action(r, "mods.reload.status", fmt("%d reloaded, %d failed, %d need a restart", reloaded, failed, restart_only),
+                   []() {}, false);
+    }
     // Forge's menu (its plugins' settings) opens with a key ([Controls] ForgeMenuKey): with a controller alone (an
     // Android TV box) this row is the way in. It opens over this menu, which waits under it; closing it comes back here (runtime/overlay.cpp).
     header(r, "mods.forge.header", tr("Forge plugins"));
@@ -3558,6 +3604,7 @@ std::vector<Row> main_rows() {
                    [](int v) { c.mouse_capture = v; }, ini("MouseCapture"));
         add_bool(r, "mouse.menus", "Mouse in menus", &c.menu_mouse, ini("MenuMouse"));
         add_bool(r, "mouse.input", "Mouse input", &c.mouse_input, ini("MouseInput"));
+        add_bool(r, "mouse.hybrid", "Allow mouse when using controller", &c.hybrid_input, ini("HybridInput"));
         add_bool(r, "lock.on", "Lock-on", &c.lock_on, ini("LockOn"));
         r.back().help = tr("Tap the target icon to lock on, then tap again to switch monsters. Hold it for half a second, or click a controller's right stick, to toggle the lock. Off: the icon turns the camera to the monster once, as in the original game.");
         add_bool(r, "lock.persistent", "Persistent lock-on", &c.persistent_lock_on, ini("PersistentLockOn"));
@@ -5054,6 +5101,7 @@ void settings_panel(bool *open) {
         touch_scroll_delta.store(0.f, std::memory_order_relaxed);
         s.touch_scroll_end = 0;
     }
+    follow_cheats();  // (Reload mods read the cheats folder again: the tab follows by file and name)
 #ifdef MHGU_CLOUD_PC
     if (cloud_visible()) {
         cloud_draw(request_back.exchange(false) || pressed(ImGuiKey_GamepadFaceRight) || pressed(ImGuiKey_Escape));
@@ -5579,4 +5627,8 @@ void settings_panel(bool *open) {
         publish_mod_grips({});
         s.editing = false;
     }
+}
+
+void settings_panel_mod_reload(const char *(*blocked)(void), bool (*request)(void), int (*status)(int *, int *, int *)) {
+    reload_api = {blocked, request, status};
 }

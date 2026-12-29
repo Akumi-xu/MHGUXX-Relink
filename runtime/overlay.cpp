@@ -2583,8 +2583,8 @@ void overlay_frame(void *cpu) {
                 ImGui::BulletText("Dear ImGui");
             }
             if (ImGui::CollapsingHeader("Loaded Plugins")) {
-                const char *names[16];
-                int n = forge_plugin_titles(names, 16);
+                const char *names[MAX_PLUGINS];
+                int n = forge_plugin_titles(names, MAX_PLUGINS);
                 for (int i = 0; i < n; i++) ImGui::BulletText("%s", names[i]);
             }
             if (ImGui::CollapsingHeader("Plugin UI")) {

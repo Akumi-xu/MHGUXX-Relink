@@ -3198,3 +3198,80 @@ a second as the lag compensation's. An emulator newcomer needs a plugin made fro
 - `runtime/hle/itembar.c` 有冲突：本 fork 的触控/0.6 s 等待改动与上游 HUD 道具栏 peek/音效（`PEEK_NS` 500 ms、`TURN_NS`、`MHGU_ITEMBAR_LOG`、`bar_open`/`ui_sound`/`hud_hunter`/`hud_prowler` hooks）合并；`turn()` 在提交后记录 `g_peek_bar`/`g_peek_ns`/`g_turn_ns` 并在锁内解锁，保留本 fork 的 touch/steps 逻辑与上游全部 HUD 行为。
 - `tests/test_settings_panel.cpp` 有冲突：保留本 fork 的触控/运行模组测试改动，并加入上游为 `arcmerge.c` 增加的 `plat_list_dir`/`plat_use_begin`/`plat_use_share` 桩（include `platform.h`）。
 - 其余自动合并：`runtime/arcmerge.c/.h`、`runtime/platform.h`、`runtime/platform/linux.c`、`runtime/platform/windows.c`、`runtime/romfs.c`（旧合并归档清理、游戏自身文件时间戳不计入变更）与道具栏滚轮。
+
+## 上游同步 2026-12-30（第四批：Forge 上限/live reload/HybridInput/Sheathe+run 等）
+
+- 合并 `upstream/master`（`morerokk/MHGURecomp`）自 merge-base `2b59a10b` 起的 13 个提交（8 个直接提交 + 5 个 PR 合并；upstream tip `3fbab58f`，合并前本 fork master `55635296`；备份分支 `backup/pre-upstream-2026-12-30e`）：`bfd029a1`/`8ded602d`（PR #613：Forge 模块/插件上限 128→512，region 1024→2048）、`8c6f5ead`（PR #613 收尾：上限最终定为 256 插件；`ABlock.mod` 从 `uint8_t` 改为 `uint16_t`，修正第 256 号以后插件 malloc 统计记到别人头上的问题；重载复用模块槽时不再重复添加 region）、`e946c84c`/`98a03a82`（PR #623：离线开发用 live mod reload）、`f39387e6`（PR #623 后续：`forge_patch_create` 从第 257 个补丁起失效的修复，hooks/patches/sockets/ImGui context hooks 列表满只让该插件需重启、不再拒绝调用；Cheats 页跟随重读；中文/韩文/西班牙文文案；去掉从未调用的 `forge_onReload`）、`fd62ebcd`/`1b6152a3`（PR #624：不按硬编码模组名，改为按导出符号后缀 `*_on_register` 检测注册回调）、`da038476`（STATUS：导出 `*_on_register` 的插件变更需重启）、`3fbab58f`（Forge 菜单 Loaded Plugins 经 `MAX_PLUGINS` 列出全部插件，不再只列前 16 个；`MAX_PLUGINS` 从 `forge.c` 移到 `forge.h`）、`6f9f52a6`（#606：`SheatheRun` 收刀并奔跑；勇气风格按住期间维持收刀架势，不按任何按钮，靠逻辑键 `0x56` 等实现；动作表 64→128 位 `ActMask`/`ACT_BIT`）、`968e5ba4`/`4f60faa7`（#609：`[Mouse] HybridInput` 鼠标与手柄同时使用；设置项文案定为 "Allow mouse when using controller"）。
+- 上限对账：**保留本 fork 的 1024 模块 / 1022 插件 / 4096 region，不采用上游的 256 / 525 / 2048**。
+  - `runtime/forge.h`：`MAX_PLUGINS` 按上游移到此处（overlay 的 Loaded Plugins 列表与 scoped companion 数组使用），取值保留 fork 的 **1022**（不是 256）。`runtime/rt.h` 保留 `#define MAX_MODULES 1024`，按上游新增 `#include "forge.h"`，并加 `#if MAX_PLUGINS + 2 != MAX_MODULES` / `#error` 编译期校验。
+  - `runtime/kernel.c`：保留 `MAX_REGIONS 4096` 与既有 `_Static_assert(MAX_REGIONS >= 3 * MAX_MODULES + 128)`，另加 `_Static_assert(MAX_REGIONS >= 4096)`。上游 2048 是按 256 插件算的（城镇/任务中约 800 region，全部重载后 1308）；对 fork 不够。4096 足够：1022 插件全加载初始约 3120 region；live reload 时每个被重载插件同时占 2 个模块槽（当前 + 旧镜像），N + R ≤ 1022 → 最多约 511 个插件同时持有两代镜像，region 约 2600。
+  - 上游 `MAX_MODULES = 12 + 2 * MAX_PLUGINS + 1` 为每个重载插件预留旧镜像 + 新镜像 + 1 个空槽；fork 的 1022 插件套该式需 2057 个模块，与 1024 冲突。保留 1024 后 live reload 仍可工作，但必须要有空闲模块槽：模块表占满（例如 1022 插件全部加载）时，变更的插件无法载入替换镜像。为此在 `reload_plugin_code` 加入 fork 限额处理：`g_nmodules >= MAX_MODULES` 时返回 `restart_reason`（`"module table full (1024 modules; a reloaded plugin keeps its old image)"`）；32 MiB 重载区（`RELOAD_BASE = PLUGIN2_END - 0x2000000`）用尽时返回 `"reload memory region full (32 MiB kept below PLUGIN2_END)"`。两种情况都计入 `restart_only` 并写入 log.txt，不会误报为加载失败或触发 FATAL。`at_high` 初始加载与 scoped companion staging 都以 `RELOAD_BASE` 为上界，不再占用重载区（`forge_scoped.inc` 的 `scope_stage` 高区检查改为 `RELOAD_BASE`；`RELOAD_BASE` 定义提前到 `forge.c` 顶部）。
+  - 上游 PR #613 的 `ABlock.mod` `uint16_t` + `_Static_assert(MAX_MODULES <= UINT16_MAX + 1)`、可复用 trampoline（`reusable_trampolines[1024]`）、按模块号索引的 `alloc_live[]`/`untracked[]`、`reload_hooks[4096]` 等均按 1024 规模编译通过。`plugins[]`/`scopes[]`/`found[]` 仍为 1022；`overlay.cpp` 的 `names[MAX_PLUGINS]` 足够（scoped + global 合计 ≤ 1022，受 `g_modules` 上限约束）。
+  - 32 MiB 重载区是上游按 256 插件定的；fork 1022 插件下每个插件首次重载都从该区分配新镜像，会更早用尽，用尽后按上述规则降级为“需要重启”。
+- 冲突处理：
+  - `docs/STATUS.md`：上游为 CRLF、本 fork 为 LF，整文件冲突；保留本 fork 完整中文 STATUS 与既有同步段落（不改写旧引用），在末尾追加本节；上游新增两段原文记录于后。
+  - `runtime/rt.h`、`runtime/kernel.c`、`runtime/forge.h`：见上；fork 其余内容（`GU_CONTENT_*` 区域、OHOS 调度、`MAX_MODULES` 相关声明等）保留。
+  - `runtime/forge.c`（整文件冲突，6 处）：合并上游 live reload 全套（`reload_plugins`/`reload_plugin_code`/`forge_request_reload`/`forge_reload_status`/`forge_reload_blocked`、hooks/patches/sockets/ImGui context hook 日志与 `forge_imgui_unload`、`plugin_supported` 拆分、`settings_panel_mod_reload`、`RELOAD_BASE`、`source_hash`/`path`/`capacity`/`plugin_bind`）与本 fork 的 scoped companions/narrow bridge（`forge_scoped.inc`、`forge_plugins_off`/`MHGU_DISABLE_FORGE`、legacy SDK 去重与 `skip_sdk`、`forge_plugins_imgui` 的 `scope_imgui`、`forge_rm_input_sticks/touch`、scoped fs 钩子、`at_plugin`/`at_high` 静态游标、`plugin_initializers` 跳过 duplicate SDK、`gu_styles_update`/`runtime_mods_frame`）。`hook_install` 仍作为 `hook_install_owned` 的包装（按 `plugin_code(detour)` 认领 owner）；scoped gate 的 detour 在 `FORGE_END`，日志 owner 为 NULL，undo 时不碰 `fnhook_set`；reload 只遍历全局 `plugins[]`，scoped companion 本身不热重载。另加：若某 scoped companion 导入了某全局插件的符号，该插件重载返回 restart needed；scoped companion 导入检查与全局插件导入检查（`loader_module_imports_from`）并存。
+  - `runtime/loader.c`：fork 的 `scoped_start`/`loader_load_scoped_nro`/`scoped_symbols` 与上游 `loader_discard_nro`、`loader_module_exports_suffix`、`loader_module_imports_from` 合并；`loader_find_symbol` 仍在 `scoped_start` 前停止。`loader_discard_nro` 只丢弃表尾候选模块（scoped companion 在它之下），并同步回退 TLS 游标。
+  - `runtime/forge_imgui.c`、`runtime/overlay.cpp`、`runtime/mods.h`、`runtime/cheats.c/.h`、`runtime/settings_panel.h`：自动合并；fork 的 `mhguxx-relink.ini`/legacy 名、scoped asset、overlay 触控/直播/云面板等保留，上游的 `forge_imgui_unload` + context hook 表、`names[MAX_PLUGINS]`、`cheats_version`/`follow_cheats`、`mods_reload_*` 均生效。
+  - `runtime/mod_reload.c`（新文件）：上游文件重载钩子（`nn::fs::OpenFile/CloseFile/GetFileSize/ReadFile*/GetEntryType`，`app:/` 经 `romfs_host_path`/`romfs_host_type` 走实时树）原样并入；`mods_reload_files()` 复用 fork 的 `mods_romfs_layers`（已含 `runtime_mods_romfs_layers`），因此 reload 也会重扫 Runtime Mods 的 romfs 层。
+  - `runtime/romfs.c/.h`：fork 的 `romfs_list_count/at` 与上游 `romfs_reload`/`romfs_host_type`/`host_file`/live tree 并存；`romfs_host_path` 改为上游的线程本地副本 + live tree 查找。**注意**：Runtime Mods 的 `rm.romfs_read`/`romfs_list_*` 仍基于启动时挂载镜像索引（固定 offset 表）；live reload 只刷新游戏 `nn::fs` 新打开的 `app:/` 文件与 Forge/RM 的主机路径查找，新增/删除文件对 `romfs_list` 不可见，已挂载镜像的 offset 不变（上游设计如此）。
+  - `runtime/mods.c`：自动合并上游代码补丁 undo 日志与 `mods_reload_patches`（仅代码补丁可重放；数据补丁/替换 subsdk 需重启）及 fork 的 `runtime_mod.h`、`mods_romfs_layers`；`mods_patch_module`/`ips` 采用上游新行为（EOF 校验、`patch_ids`/`patch_known` 按 `MAX_MODULES`）。
+  - `runtime/actions.h/.c`、`runtime/hle/input_view.c`、`runtime/host_input.c`、`runtime/config.c/.h`、`runtime/config_store.c`、`runtime/settings_panel.cpp`、`tests/test_actions.c`：合入上游 128 位 `ActMask`/`ACT_BIT`（`act_interact_share` 以低/高 64 位原子存储）、`ACT_SHEATHE_RUN`/`act_sheathe_run_key`、Valor 架势保持（`g_stance_hold`、`KEY_Y_UP` 0x56、`KEY_Y_HELD*`、SnS `0x27`）、`HybridInput`（`config_live_hybrid_input`、`host_input_event`/`mouse_update` 指针与按键提示切换、`[Mouse] HybridInput` 默认与发布、保存/等值/重置、设置行 "Allow mouse when using controller" 与帮助）。保留 fork 的触控设置（`[Touch]` 表在 `[Mouse]` 之后；`live_touch_*`/combo 发布）、`LockOn`/`PersistentLockOn` 行（排在 hybrid 行之后）、`input_view.c` 的 weapon/style/prowler 发布（`ActMask` 适配）、`host_input.c` 触控/OHOS/流媒体逻辑、`settings_panel.cpp` 的 Rm/Forge/KeepScreens 视图、触控与云面板早退（`follow_cheats()` 放在云面板早退之前，保证 Cheats 页也跟随重载）。`config.h` 保留 fork 的 `aspect_ratio` 注释（`Auto`、1:1..10）。
+  - `runtime/loader.c`、`runtime/hle/input_view.c`：这两个文件此前沿用上游 CRLF，本次冲突解决后转为 LF（与 fork 早先对 `actions.c` 等的处理一致）；`git diff -w HEAD` 的实质改动为 loader.c +31 行、input_view.c +77/-21 行，`git diff --check` 通过。
+  - `docs/GAME-ACTIONS.md`：自动合并上游 SheatheRun/HybridInput 文档段与 fork 文档。
+  - 测试与字体：`tests/test_settings_locale.py` 自动合并上游 `forge_reload_blocked` 拒绝文案检查与 fork 八语言/字体检查；上游只为 zh/ko/es 补了新文案，fork 侧为 `runtime/settings_locale_{ja,fr,de,ru}.h` 补齐 10 条（Reload mods 6 条、SheatheRun 2 条、HybridInput 2 条），键顺序与 es 完全一致。日文沿用表内既有“武器をしまう”等措辞（避免新增字形），因此 `extras/mhguxx-relink-cjk.otf`、`tests/test_bundled_fonts.py`、`extras/fonts/README.md` 均未改动（字体/哈希与合并前一致）。
+- 上游 STATUS 新增两段原文（其上限数字为上游 256 插件 / `MAX_MODULES = 12 + 2 * 256 + 1` / 2048 region；本 fork 以 1024 / 1022 / 4096 为准，见上；原文写 `MAX_PLUGINS` 在 `rt.h`，上游实际已移到 `forge.h`）：
+
+```
+## Reload mods (PR 623, 2026-12-29)
+
+For mod makers: the Mods tab's "Reload mods" reads the running mods again without a restart (forge.c reload_plugins, on the
+game's thread after an update; mod_reload.c, mods.c mods_reload_patches, romfs.c romfs_reload). Refused in any network
+and with Hunter Search (ldn_offline, as Pause/Suspend) and while the game saves; asked again right before it runs.
+- Files: after the first reload the game's nn::fs opens of app:/ read the host files of a new tree. What is loaded stays
+  until its screen or area loads again. Only the mods the game started with; a mod turned on waits for a restart.
+- Code patches: put back and applied again, at the sites patched at the start only. Data patches need a restart.
+- Forge plugins: one whose file changed gets its hooks, patches, sockets and files undone and the new file loaded and
+  started. forge_onUnload (the port's own, optional; not 0: refused) runs first; without it a plugin holding memory needs
+  a restart. log.txt says "restart needed" and why.
+- A plugin that exports a function ending in _on_register, before or after the change, needs a restart (PR 624): library mods
+  (Purple-lib's purplelib_on_register, WishFinder's wishfinder_on_register) find it by name, call it once and may keep
+  pointers into the plugin. A new library's callback should be named <library>_on_register: under another name it is missed.
+- The lists of what a plugin made (reload_hooks, patch_notes, reload_sockets) never refuse the plugin anything: with one
+  full, that plugin needs a restart to change. As merged, the 257th forge_patch_create of a normal game did nothing.
+- The open menu's Cheats tab follows the cheats folder read again (cheats_version), by file and name.
+
+Checked in game: a plugin swapped four times with 300 to 400 patches and a hook, files added / changed / deleted, refused in a
+hub and with Hunter Search. Not checked: during a quest, changed exefs patches, Linux, Android.
+
+## Forge plugin limit: 256 (PR 613, 2026-12-29)
+
+At most 256 plugins (rt.h MAX_PLUGINS; was 126, and 510 as PR 613 was merged): what Eden loads. Ryujinx and the console
+stop at 64 loaded modules, so a bigger set of plugins does not fully load there. The ones past the limit are skipped, and
+log.txt names them.
+- MAX_MODULES is larger than the plugins need: a reloaded plugin keeps its older copy, and the new file loads into a free slot.
+- The kernel's region table (kernel.c MAX_REGIONS) has to be 2048: 256 plugins take about 800 regions in town and in a quest,
+  1308 once all of them were reloaded. A reload used to add a region every time; a slot used again no longer does.
+- Fixed with it: the plugins' malloc count kept the module's number in a byte, so from number 256 on (the 255th plugin) what
+  a plugin freed was taken off another one, and log.txt warned of 10 MB held by a plugin that held 4 KB.
+- The Forge menu's Loaded Plugins list named only the first 16 (the overlay's own array; the others loaded and ran). It now
+  holds MAX_PLUGINS, which moved to forge.h for it.
+
+Checked on Windows with 258 small test plugins: 256 loaded and 2 skipped, in town and in quest 101, all 256 reloaded eight
+times in a row in town. Not checked: that many real plugins with their hooks, Linux, Android.
+```
+
+- 验证（Linux 主机，12 线程；无游戏文件、无真实 Forge 插件夹具）：
+  - `make -j12` 通过；仅 `runtime/settings_panel.cpp` 有 2 个既有 `-Wunused-*` 警告（`swapped_before`、`screens_ask`）。
+  - `make test-settings-panel` 通过；`make test-actions` 2,983,536 checks / 0 failures；`make test-settings-locale`（含 `test_bundled_fonts.py`、`test_settings_locale.py`）通过；`make test-touch-buttons`、`make test-touch` 7,011 checks、`make test-midjoin` 75 checks、`make test-gu-content`、`make test-cheats`、`make test-settings` 全部通过。
+  - `make ci` 通过：native-abi v17 OK、layering OK、docs-links 100 files / 0 broken、audio-pack 57 checks、rmod_check 0 error / 0 warning、runtime-mod 2,419 checks ×2（LuaJIT 与 Lua 5.4）、mod-shaders、touch-buttons、settings-locale。
+  - `make leak-runtime-mod` 通过：valgrind 0 bytes definitely lost、ERROR SUMMARY 0 errors；正常 2,419 checks、valgrind 跳过 WASM 的 1,991 checks 均 0 failures。
+  - `git diff --check` 通过。
+- 未验证 / 风险：
+  - 未在真实游戏、Windows、Android、OHOS 上运行；本次只做了编译与主机测试。上游 live reload 是在 Windows 用真实/测试插件验证的；fork 的 1022 插件 run204 为此前手动验证，本次没有重跑 1022 插件 + live reload 的实机组合。
+  - fork 的 1022 插件上限与 live reload 没有同时留足余量：1022 插件全加载时模块表已满（1024 槽），任何插件变更都会报 “restart needed: module table full”；32 MiB 重载区用尽时同样报 “restart needed: reload memory region full”，不会崩溃或误报。需要同时热重载大量插件时应重启（或调整上限）。
+  - scoped Forge companions（`rm_native_forge_v1`）不参与 live reload，仍由 RM 侧管理生命周期；只对全局 `plugins[]` 热替换。scoped companion 导入某全局插件符号、或全局插件导入其他全局插件符号时，相关插件重载报 restart needed。`forge_onUnload` 仍是宿主可选的卸载回调。
+  - `mods_reload_patches()` 在末尾把 `nundo` 清零后返回 0（上游实现），`reload_plugins` 不会因代码补丁刷新单独增加 “reloaded” 计数（文件刷新 `mods_reload_files()` 通常已使 `ok >= 1`）；保留上游行为未改。
+  - Runtime Mods 的 `rm.romfs_read`/`romfs_list_*` 仍读启动挂载索引（见 romfs 节），live reload 不改变 RM 内容注册表/资源表；新增/删除文件在重开画面后对游戏 `nn::fs` 生效，但 `romfs_list` 仍是启动时的列表。
+  - 上游测试文案与数字（256 / 2048 / 525）与本 fork（1022 / 4096 / 1024）不同；本 fork 保留自己的上限与 run204 记录，仅在合并段注明。

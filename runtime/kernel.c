@@ -117,10 +117,14 @@ static bool kwait(int64_t timeout_ns, const struct timespec *ts) {
 }
 
 // ------------------------------------------------------------------ memory map
-// Each module image maps 3 regions (text, rodata, data+bss); 1024 modules need 3072, plus the
-// base regions (TLS, HLE heap, heap, stacks, GU, Forge tramps/stubs, mappings). 4096 leaves headroom.
+// Each module image maps 3 regions (text, rodata, data+bss); 1024 modules need 3072, plus the base regions (TLS, HLE
+// heap, heap, stacks, GU, Forge tramps/stubs, mappings). 4096 leaves headroom. Upstream PR #613 sizes its table at 2048
+// for 256 plugins (about 800 regions in town/a quest, 1308 after all were reloaded; each reloaded plugin also maps its
+// new image in forge.c). At the fork's limits: 1022 plugins loaded with no reload ≈ 3120 regions; with reloads, every
+// reloaded plugin keeps two module slots (N + R <= 1022) so at most ~511 can be reloaded at once, ~2600 regions.
 #define MAX_REGIONS 4096
 _Static_assert(MAX_REGIONS >= 3 * MAX_MODULES + 128, "region table must cover every module image");
+_Static_assert(MAX_REGIONS >= 4096, "fork keeps the run204 region table (upstream PR #613: 2048)");
 typedef struct { uint32_t addr, size, type, perm; } Region;
 static Region regions[MAX_REGIONS];
 static int nregions;

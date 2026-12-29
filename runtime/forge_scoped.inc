@@ -108,8 +108,10 @@ static int scope_stage(const RmHostApi *owner, const char *name, const void *byt
     memcpy(&bss, (const uint8_t *)bytes + 0x38, 4);
     uint64_t need = (uint64_t)len + bss + 0x10000;
     uint32_t *at = at_plugin + need <= PLUGIN_END ? &at_plugin : &at_high;
+    // (RELOAD_BASE is forge.c's reserved reload area: the top 32 MiB of the second plugin region; scoped companions
+    // stay below it so a reload's new image cannot overlap them. Upstream PR #623 reserves it for the same reason.)
     if (nscopes >= MAX_PLUGINS || g_nmodules >= MAX_MODULES ||
-        (at == &at_high && at_high + need > PLUGIN2_END)) {
+        (at == &at_high && at_high + need > RELOAD_BASE)) {
         LOG("[forge:scope] %s: module/plugin memory is full\n", name);
         return RM_SCOPE_FULL;
     }
