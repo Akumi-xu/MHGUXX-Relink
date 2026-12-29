@@ -70,3 +70,8 @@ B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径—
 - VM 状态：pid 249576，已连续运行 6h23m；macOS 14.8.10 (23J643)，4GB/4vCPU/128GB；用户名 elite/密码 elite123（锁屏同）；SSH 密钥/密码、VNC 5901、QMP qmp.sock 照旧；宿主可用内存 ~2.9–3.2GB，OOM guard（<1.5GB 先截图再优雅停）已重挂；建议不要同时跑吃内存大任务。
 - 未装 Xcode IDE、Homebrew、Rust、Relink 依赖；x86_64 + vmware-svga 无 Metal/GPU 直通：可编译/无头测试，不能验证可玩 Metal/MoltenVK Mac 版。
 - 证据：`.work/OSX-KVM/evidence/clt-success-092437.png`、`clt-done-desktop-092516.png`、`desktop-final.png`；完整步骤/续跑见 `run220-osx-kvm-deploy.txt`（09:25 版）§4/§5。
+
+== OSX-KVM 有头窗口 + GPU 结论（09:31 更新）==
+- 有头窗口：host 桌面已通过 `remote-viewer` 打开 `macOS Sonoma 14.8.10 (OSX-KVM)` 窗口（niri 聚焦，PID 338001；host 截图 `.work/OSX-KVM/evidence/host-desktop-with-macos-window.png`）；VM 仍以 headless VNC 5901 + QMP 运行，关窗不停 VM；重开 `cd .work/OSX-KVM && ./open-macos-window.sh`（新脚本）或 `gvncviewer 127.0.0.1:5901`；以后重启要 QEMU GTK 窗口用 `HEADED=1 ./run-headless.sh`。
+- GPU：宿主唯一 GPU 为 NVIDIA RTX 2060 Mobile (TU106M, 6GB, 01:00.0, nvidia 620.85.02, 无 Intel 核显)；macOS Sonoma 无 NVIDIA 驱动（Web Driver 止于 High Sierra 10.13.6/Pascal；Turing/RTX 20 从未支持），且 IOMMU 组=0、唯一显卡直通会宿主黑屏 → 无法驱动/直通。VM 用 `vmware-svga`（Vendor 0x15ad/Device 0x0405，3MB VRAM，无 kext，1280×800，CPU 软件渲染）。
+- 影响：CPU 编译（C/C++/ObjC/Swift）、make、git、Python、SSH 自动化可用（已实测）；Metal 图形加速/游戏/Final Cut/CUDA 不可用，Finder/设置/终端软件渲染够用但不流畅。要 GPU 加速 macOS 需额外 AMD 卡 VFIO 直通 + IOMMU/双显卡，或真 Mac/云 Mac；N 卡留给 Linux/Windows CUDA。已写入 DEPLOY-NOTES 新节 “Headed desktop window”/“GPU / NVIDIA”。

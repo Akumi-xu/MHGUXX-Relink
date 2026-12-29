@@ -4,7 +4,7 @@ Deployed from https://github.com/kholia/OSX-KVM (already cloned in this director
 commit `4c378a4` "Support for macOS Tahoe"). Only this `.work/OSX-KVM` directory,
 `/tmp` and `evidence/` were modified. Other `.work` dirs and the main repo were not touched.
 
-Last updated: 2026-12-29 09:27 (Asia/Shanghai). **DEPLOYED & BUILD-READY — macOS Sonoma 14.8.10 desktop, SSH (password + key) and Xcode Command Line Tools verified; C/make/Swift/git builds pass.** See §4 for final state/credentials and §5 for usage/resume.
+Last updated: 2026-12-29 09:31 (Asia/Shanghai). **DEPLOYED & BUILD-READY — macOS Sonoma 14.8.10 desktop, SSH (password + key) and Xcode Command Line Tools verified; C/make/Swift/git builds pass.** See §4 for final state/credentials and §5 for usage/resume.
 
 ---
 
@@ -340,6 +340,61 @@ image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
   remaining...", ETA dropped 1 min/min) → reboot ~03:47:23 → boot installed macOS →
   Setup Assistant 03:50:09 → desktop 03:58 → SSH enabled + verified 04:00–04:02.
 
+### Headed desktop window (see/use the macOS GUI on the host desktop)
+
+- The VM runs headless (`-display none`) with VNC on `127.0.0.1:5901`; a **desktop
+  window** is attached via `remote-viewer` (virt-viewer) on the host's niri/Wayland
+  session: title **"macOS Sonoma 14.8.10 (OSX-KVM)"**, tiled 1896×1014, focused
+  (niri: `App ID: remote-viewer`, PID 338001; `./qmp.py hmp "info vnc"` shows a
+  connected client). Host screenshot proof: `evidence/host-desktop-with-macos-window.png`
+  (1920×1080, taken 09:28 with `niri msg action screenshot-screen`; guest state at
+  09:28: `evidence/guest-state-092851.png` — System Settings open, i.e. it is in use).
+- Reopen/close the window while the VM keeps running: **`./open-macos-window.sh`**
+  (runs `remote-viewer --title ... vnc://127.0.0.1:5901`; falls back to `gvncviewer
+  127.0.0.1:5901`; `--force` opens another window; checks VM pid + existing viewer).
+  `gvncviewer 127.0.0.1:5901` or any VNC client also works (no password, localhost
+  only). If the guest screen is locked, log in as `elite` / `elite123`.
+- Native QEMU window option (start/restart only): `HEADED=1 ./run-headless.sh` adds
+  `-display gtk,gl=off` (QEMU GTK window on the host desktop; VNC + QMP still active).
+  The currently running VM was started headless; use `./open-macos-window.sh` to get a
+  window without restarting it.
+- `caffeinate -d -t 7200` was run in the guest at 09:17 to keep the display awake;
+  guest auto-lock is on by default (System Settings > Lock Screen) — unlock with
+  `elite123`.
+- Guest display: `vmware-svga` (Vendor 0x15ad, Device 0x0405, 3 MB VRAM, "No Kext
+  Loaded"), 1280×800, software-rendered.
+
+### GPU / NVIDIA — RTX 2060 cannot be driven by macOS (no driver; passthrough not feasible here)
+
+- Host GPU inventory: **only** `01:00.0 NVIDIA Corporation TU106M [GeForce RTX 2060
+  Mobile] [10de:1f15]` (+ its audio / USB-C functions); **no Intel iGPU exposed** in
+  `lspci` (i7-10750H UHD is disabled/hidden on this laptop). Host runs NVIDIA
+  proprietary driver 620.85.02 (`nvidia-smi`: RTX 2060, 6144 MiB, ~2537 MiB used,
+  display attached); `/dev/dri/card1` + `renderD128`; IOMMU groups: **0** (IOMMU not
+  enabled in kernel cmdline).
+- macOS support: Apple's own GPU drivers cover **AMD** (Polaris/Vega/Navi, e.g.
+  RX 580 / RX 6600) and some **Intel iGPUs** (UHD 630 etc.). **NVIDIA GPUs have no
+  driver in macOS Sonoma.** NVIDIA's last macOS Web Driver was for **High Sierra
+  10.13.6** and supported up to Pascal (GTX 10xx); **Turing / RTX 20 series (RTX
+  2060) was never supported by any macOS driver**. OpenCore/kext config cannot change
+  that (no RTX driver exists; OCLP only helps old Macs/AMD/Intel).
+- Guest check: `ioreg | grep -ci nvidia` = 0; no NVIDIA kext; `system_profiler
+  SPDisplaysDataType` shows virtual `vmware-svga` (3 MB VRAM, 1280×800, no kext
+  loaded). GUI is CPU-rendered — fine for Finder/Settings/terminal, slow for
+  graphics-heavy apps.
+- Passthrough is not feasible here anyway: (a) the single NVIDIA GPU drives the host
+  display and this laptop has no iGPU/second GPU — passing it through would
+  black-screen the host; (b) IOMMU is not enabled (0 groups, would need kernel
+  cmdline + reboot); (c) even if passed through, macOS has no RTX 2060 driver.
+  **Conclusion: the N card cannot be used by the macOS guest.**
+- What still works great without a GPU: C/C++/ObjC/Swift/Make/git/Python command-line
+  builds (verified, §4 Build tooling) and SSH automation. The `-device vmware-svga`
+  VGA is the only graphics device in the guest.
+- If GPU-accelerated macOS is needed later: add a macOS-supported **AMD** card and do
+  VFIO passthrough (see `notes.md` GPU passthrough notes; needs IOMMU + second GPU);
+  or use real Apple hardware / cloud Mac (AWS EC2 Mac, MacStadium); keep the RTX 2060
+  for Linux/Windows CUDA workloads instead.
+
 ### Earlier stage snapshots (kept for history)
 
 
@@ -539,12 +594,14 @@ user session scope) is torn down, QEMU may be terminated with it; disk state per
 
 | Path | Purpose |
 |---|---|
-| `run-headless.sh` | launcher: start/stop/status/shot/reset/hmp, VNC + QMP + log |
+| `run-headless.sh` | launcher: start/stop/status/shot/reset/hmp, VNC + QMP + log; `HEADED=1` adds native GTK window |
+| `open-macos-window.sh` | attach/reopen a desktop window (remote-viewer/gvncviewer -> VNC 127.0.0.1:5901) to the running VM |
 | `qmp.py` | stdlib QMP client: PNG screendump, key/type, absolute click/move, hmp, reset/quit |
 | `ssh/osx-kvm_ed25519` (+`.pub`) | host SSH key installed in guest `~/.ssh/authorized_keys` for passwordless `ssh -i ... -p 2222 elite@127.0.0.1` |
 | `clt-install.log` | output of the 04:03 `softwareupdate -i` attempt (download OK, install step failed; CLT finally installed via GUI Installer at 09:23 — see §4 Build tooling) |
 | `monitor-0918.log`, `evidence/monitor-0918/` | re-armed OOM-guard monitor from 09:20 (after the 04:06 session-end) |
 | `evidence/setup-*.png`, `desktop-*.png`, `acct-filled.png`, `ssh-*.png`, `terminal-open.png` | Setup Assistant + desktop + SSH evidence screenshots |
+| `evidence/host-desktop-with-macos-window.png`, `guest-state-092851.png`, `clt-*.png` | headed window proof (host screenshot 09:28), guest state, CLT install evidence |
 | `OpenCore/OpenCore-debug.qcow2` | copy of OpenCore.qcow2 with verbose boot-args (diagnostics) |
 | `evidence/` | install/boot screenshots (PNG), `evidence/install-monitor/` periodic frames |
 | `monitor-install.sh` | OOM-guarded watcher: logs disk/avail/RSS/CPU, captures frame every 60 s, graceful stop if avail < 1500 MB |
