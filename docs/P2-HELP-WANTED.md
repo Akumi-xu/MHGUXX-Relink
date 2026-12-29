@@ -249,7 +249,7 @@
 **已做**：
 - 三端 `rm.net_ldn_*`（Lua/WASM）与 native 可选导出 `rm_native_net_ldn_v1`（getter、48B、导出 47→**48**）：在游戏 vsock/LDN 虚拟网络上开 UDP socket（外部视觉同步插件用 `_ZN2nn6socket*` 的同一链路；`rm.net_*` 仍是宿主 OS socket）。
   - Lua：`rm.net_ldn_open([port]) -> handle, bound_port`；`rm.net_ldn_send(h, data)`（广播到绑定端口）；`rm.net_ldn_sendto(h, "a.b.c.d", port, data)`；`rm.net_ldn_recv(h, max) -> data, from_ip, from_port`（非阻塞；无包返回 nil）；`rm.net_ldn_close(h)`。
-  - WASM：`rm_net_ldn_open/send/sendto/recv/close`（`rmod_wasm.h`；recv 暂只返回数据长度）。
+  - WASM 见 `rmod_wasm.h`。原有 `rm_net_ldn_open/send/sendto/recv/close` 保持兼容，`rm_net_ldn_open_bound` 可读实际绑定端口，`rm_net_ldn_recvfrom` 可取发送方虚拟 IPv4 地址和端口。
   - Native：`RmNativeNetLdnV1{open,send,sendto,recv,close}`，recv 返回发送方 IP/port（`>=0` 字节/0 空包/-1 无包/-2 错误）。
   - 实现：`runtime/net/ldn_mod.h` + `vsock.c`（`vsock_host_*`）+ `runtime_mod_net.c` 句柄表（每 mod 16 个；`remove_mod_bits` 自动关）+ `main.c` 绑定；headless 不链接 vsock（假 ops 测试）。
 - 验证：`test-runtime-mod` **1400**（+7；`test_net_ldn_api` + `net-ldn-test` fixture 走真实 Lua 路径、假 ops 断言广播 dst `ffffffff:47350`/单播 `7f000001:1234`/recv 来源 `169.254.1.2:47350`）；native/WASM fixture 错误路径；`test_native_abi` 48B 断言；真实游戏 run191：`open(47350)=1`、`send=4`、`sendto=6`、`recv=nil`（单机离线无大厅）、`close=true`，town 画面正常（`evidence/p2/run191-ldn-net.*`）。

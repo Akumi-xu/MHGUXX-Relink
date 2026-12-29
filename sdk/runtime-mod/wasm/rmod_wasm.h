@@ -171,9 +171,14 @@ RM_IMPORT("rm_net_resolve") extern int rm_net_resolve(const char *host, int hl, 
 // LDN virtual-network UDP sockets (rm.net_ldn_*; vsock/LDN, not host OS sockets). open returns handle 1..16 or -1;
 // send/sendto return bytes or negative; recv returns bytes (0 = empty datagram), -1 = none queued, -2 = error.
 RM_IMPORT("rm_net_ldn_open") extern int rm_net_ldn_open(int port);
+// As above, writing the bound port on success. Pass port 0 for an ephemeral port.
+RM_IMPORT("rm_net_ldn_open_bound") extern int rm_net_ldn_open_bound(int port, int *out_port);
 RM_IMPORT("rm_net_ldn_send") extern int rm_net_ldn_send(int handle, const void *data, int len);
 RM_IMPORT("rm_net_ldn_sendto") extern int rm_net_ldn_sendto(int handle, const char *ip, int iplen, int port, const void *data, int len);
 RM_IMPORT("rm_net_ldn_recv") extern int rm_net_ldn_recv(int handle, void *buf, int max);
+// Same results as recv. For n >= 0 also writes the virtual IPv4 string (including NUL) and source port.
+// Pass three separate writable buffers: max = 1..65535, ipsz >= 16, and an int. Bad outputs do not consume a packet.
+RM_IMPORT("rm_net_ldn_recvfrom") extern int rm_net_ldn_recvfrom(int handle, void *buf, int max, char *from_ip, int ipsz, int *from_port);
 RM_IMPORT("rm_net_ldn_close") extern int rm_net_ldn_close(int handle);
 // Proxy model/resource API (rm.proxy_* in Lua / rm_native_proxy_v1 in native). create takes a resource name and an
 // optional packed dependency blob: repeated <u32 LE type><u8 name_len><name bytes> (up to 4 entries). Returns handle
