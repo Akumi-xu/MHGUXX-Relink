@@ -83,3 +83,38 @@ sudo bash /home/elite/Downloads/collect-oc-logs.sh
    - 若 bare 能进恢复界面：再逐项加回（先 ACPI SSDT，再 Lilu/VirtualSMC）找出原因。
 
 恢复原 config：`sudo bash /home/elite/Downloads/apply-oc-config.sh restore`；回 Linux：开机 F7 → EndeavourOS。
+
+---
+
+## 12:40 更新：debug2b 越过早期 panic；新问题 = PM981a 的 IONVMeController assert
+
+- 屏幕（verbose）现在跑过了 PCI 配置阶段，卡在 **`IONVMeController.cpp` line 5006 / 5935 `assert failed`** —— 说明 **debug2b 的 MAT=0 Booter 组合已经解决了 `panic occurred prior to initialization`**（早期栈/内存问题），现在进入真正的 NVMe 驱动阶段。
+- 对象是 **Samsung PM981a**（`nvme0n1`，477G，Linux 系统盘）：PM981/PM981a 是 macOS 已知不兼容盘；`IONVMeFamily` 初始化时 assert。
+- 安装目标在 **SATA SSD `sda`**（sda3 恢复/sda4 SHARED/sda5 macOS），**macOS 安装阶段不需要 NVMe**。
+- 新日志 `opencore-2026-12-29-043125.txt` 仍是空的（262144 全 0；`AppleDebug=false` 后 OpenCore 自己也没写 `OC:` 行；UEFI 变量 `/sys/firmware/efi/efivars/4d1fda02-*` 也没有）；所以这次继续以屏幕信息为准。无 `panic-*.txt`（assert 发生在早期/系统尚未保存）。
+
+### 已准备（都经 ocvalidate 1.0.8 0 错）
+
+- `config-debug4-nvmefix.plist`（**先试**）：debug2b（MAT=0 + 最小 Lilu/VirtualSMC + ps2rst=0）基础上加 **NVMeFix.kext 1.1.3**（Acidanthera，已放入 `EFI/OC/Kexts/`，放在 VirtualSMC 之后）。NVMeFix README 明确写有 **“Workaround for timeout panics on certain controllers (VMware, Samsung PM981)”**，支持到 macOS 26；需要 Lilu（已有）。
+- `config-debug4b-nvmefix-nvme32.plist`：debug4 + boot-arg **`nvme=32`**（IONVMeFamily 调试位：Ignore initialisation errors；不是 `nvme-fix=1`）。
+- `config-debug5-block-nvme.plist`：不加载 NVMeFix，改用 **`Kernel > Block`**：`Identifier = com.apple.iokit.IONVMeFamily`、`Strategy = Exclude`（安装目标在 SATA，没有 NVMe 也能装）；Linux 不受影响。
+- `apply-oc-config.sh` 现在会把 `NVMeFix.kext` 同步进 ESP 的 `EFI/OC/Kexts/`；`config-debug5` 里虽然也放 NVMeFix 文件但配置没启用，不影响。
+- 关于 `nvme-fix=1`：**没有这个 boot-arg**（不要加）；NVMeFix 相关的只有 `-nvmefdbg` / `-nvmefoff` / `-nvmefaspm`；IONVMeFamily 自身调试位是 `nvme=<bitfield>`（1/2/4/8/16/32/128/512，32=忽略初始化错误）。
+- 当前 config 里 **Kernel > Patch / Block 都是空的**（没有 NVMe 补丁；NVMeFix 是 kext + Lilu 插件，不需要额外 Kernel Patch）。
+
+### 操作
+
+```bash
+# 先试 NVMeFix（最标准）
+sudo bash /home/elite/Downloads/apply-oc-config.sh debug4-nvmefix
+# 重启 F7 → OpenCore → macOS Base System
+#  - 能进恢复界面：直接继续
+#      diskutil eraseVolume APFS "macOS" disk0s5
+#      /Volumes/SHARED/run_offline.sh
+#  - 还是同一个 IONVMeController assert：重启回 Linux 后
+#      sudo bash /home/elite/Downloads/apply-oc-config.sh debug4b-nvmefix-nvme32   # 再加 nvme=32
+#    仍不行：
+#      sudo bash /home/elite/Downloads/apply-oc-config.sh debug5-block-nvme       # 直接屏蔽 IONVMeFamily
+```
+
+回原 config：`apply-oc-config.sh restore`；回 Linux：开机 F7 → EndeavourOS。装好 macOS 后如果要用 PM981a，再试 NVMeFix（或保持 Block，仅 macOS 看不到 NVMe）。

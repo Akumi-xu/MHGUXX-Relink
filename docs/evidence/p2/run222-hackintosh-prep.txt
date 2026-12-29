@@ -60,3 +60,13 @@ run222：裸机黑苹果（路线 A）准备状态（2026-12-29 10:10，尚未�
 - debug1 若仍 panic，则已排除 VoodooPS2/RestrictEvents/AMFIPass/AppleALC/USBToolBox（已关）；剩余：MAT=0 Booter 组合、Lilu/VirtualSMC、ACPI SSDT、BIOS/内存布局/Above4G、BaseSystem/CPU。
 - 新增 config（ocvalidate 0 错）：`config-debug2b-nomat.plist`（=debug2-nomat + AppleDebug=false、Target=0x51 文件+UEFI 变量日志、PanicNoKextDump=false、ApplePanic=true、ps2rst=0）；`config-debug3b-bare.plist`（无 kext、无 ACPI SSDT + MAT=0 + 同日志）。`collect-oc-logs.sh` 增加收集 `/sys/firmware/efi/efivars/4d1fda02-*`（UEFI 变量日志）。
 - 下一步：用户确认 debug1 结果/BIOS Above 4G；运行 `apply-oc-config.sh debug2b-nomat` 重启；若进恢复界面则继续安装；若仍 panic 拍屏（keepyms+kext dump）并回 Linux collect；再试 debug3b-bare。详见 `run222-panic-debug.md`（12:30 更新）。
+
+== debug2b 越过早期 panic；新问题 PM981a IONVMeController assert（12:40 更新）==
+- 用户反馈：debug2b（MAT=0 Booter 组合）verbose 跑过 PCI 配置阶段，卡在 `IONVMeController.cpp` line 5006 / 5935 `assert failed`；说明早期 `panic occurred prior to initialization` 已由 MAT=0 组合解决，新问题是 Samsung PM981a（nvme0n1，Linux 系统盘）与 Apple IONVMeFamily 不兼容。
+- 12:31 启动的 `opencore-2026-12-29-043125.txt` 262144B 全 0（AppleDebug=false + Target=0x51 下 OpenCore 无 OC 行；efivars 无 4d1fda02 boot-log）；无 panic-*.txt；以屏幕 assert 信息为准（用户/helper 报告行号 5006/5935，尚未有照片/完整 backtrace）。
+- 安装目标在 SATA sda（sda3 恢复/sda4 SHARED/sda5 macOS），安装阶段不需要 NVMe。
+- 已下载/校验 NVMeFix 1.1.3（acidanthera/NVMeFix release 2025-07；kext 51KB，CFBundleIdentifier org.acidanthera.NVMeFix，依赖 Lilu>=1.4.1）；README 明确：支持到 macOS 26，含 “Workaround for timeout panics on certain controllers (VMware, Samsung PM981)”。NVMeFix 参数：-nvmefdbg/-nvmefoff/-nvmefaspm（无 `nvme-fix=1`）；IONVMeFamily 调试位 `nvme=<bitfield>`（1/2/4/8/16/32/128/512；32=Ignore initialisation errors）。
+- 当前 config（debug2b）Kernel/Patch、Kernel/Block 均为空；无 NVMe 专用 Kernel Patch；NVMeFix 为 kext+Lilu 插件，不需额外补丁。
+- 新增（ocvalidate 0 错）：`config-debug4-nvmefix.plist`（debug2b + NVMeFix 1.1.3，位于 VirtualSMC 后）；`config-debug4b-nvmefix-nvme32.plist`（+ boot-arg nvme=32）；`config-debug5-block-nvme.plist`（不启用 NVMeFix，Kernel/Block {Identifier: com.apple.iokit.IONVMeFamily, Strategy: Exclude}，让 macOS 忽略 NVMe；安装目标在 SATA）。`apply-oc-config.sh` 扩展为同时同步 NVMeFix.kext 到 ESP/Kexts；脚本/指南已更新 Downloads。
+- 顺序：debug4-nvmefix → 若仍 assert，debug4b-nvmefix-nvme32 → 仍不行则 debug5-block-nvme；回滚 restore。装好 macOS 后若需用 PM981a 可再试 NVMeFix 或保持 Block。
+- 另：CL26 项目（fuxiaohui0502-jpg/Canglong-16ulra-CL26）核查：仓库当前仅 1 个 README（0 star/无 R25 模板、SSDT、离线工具、AI/Start.html 实体文件），且面向 AMD Ryzen 9 9955HX3D + RTX 5070 Ti Laptop + MT7922 + macOS 26 Tahoe；与本机 Intel i7-10750H + RTX 2060 Mobile + macOS 15.8.5 不兼容，不采用；如后续仓库更新可再审计（不要在本机运行未知离线工具/填真实硬件信息）。
