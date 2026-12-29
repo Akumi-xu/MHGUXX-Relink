@@ -1,0 +1,107 @@
+# Bare-metal Hackintosh preparation (Plan A) — 2026-12-29 10:40
+
+User chose **Plan A**: bare-metal macOS 15 Sequoia + NullMoth NVIDIA driver (RTX 2060 Mobile)
+on the MACHENIKE F117-V laptop, keeping Linux (EndeavourOS) dual-boot as the default.
+
+User supplied host `sudo` password (not stored in this repo) and chose partition plan **①**
+(move all of `/home/elite/Projects` to nvme, give sda3's 95G to macOS).
+
+**Status: everything on the Linux side is prepared; NOT YET BOOTED. Next step is a reboot
+by the user and following `shared/README-操作步骤.txt` (also on the SHARED partition).**
+
+## What was changed on the host (all backed up)
+
+Backups in `backup/`:
+- `sda-gpt-original.sfdisk` — original GPT of sda
+- `esp-backup.tar` — full `/boot/efi` before OpenCore was added (137 MB)
+- `fstab.original`, `fstab.before-switch`
+- `InstallAssistant.pkg.sha256`
+
+### 1. Projects moved from sda3 (ext4) to nvme (same path)
+- `/home/elite/Projects` (69G, 156,299 entries, 73,592,018,780 bytes) was rsync'd
+  (`rsync -aHAX --numeric-ids`) from sda3 to `/home/elite/.Projects.nvme` on nvme.
+- Verified: entry count 156,299 == 156,299; bytes 73,592,018,780 == 73,592,018,780;
+  `rsync --dry-run --itemize-changes` empty.
+- sda3 unmounted; fstab line for sda3 commented out; `.Projects.nvme` renamed to
+  `/home/elite/Projects`; `mount -a` OK. Linux paths unchanged; nvme now has ~85G free.
+
+### 2. sda repartitioned (GPT; sda1 ESP + sda2 swap kept with same start/size/UUID)
+
+| Part | Size | Type | Label | Content |
+|---|---|---|---|---|
+| sda1 | 512M | EFI System | EFI | unchanged Linux ESP + new `EFI/OC` (OpenCore 1.0.8) + `EFI/OpenCore/BOOTx64.efi` |
+| sda2 | 16G | Linux swap | swap | unchanged, re-enabled with `swapon` |
+| sda3 | 5G | Apple HFS+ | SequoiaInstaller | HFS+ volume **"macOS Base System"** = inner partition (sectors 409640..6029047) of Sequoia recovery `BaseSystem.img` |
+| sda4 | 17G | Microsoft basic data | SHARED | exFAT, holds offline installer + 1401 + driver + scripts + guide |
+| sda5 | 73.3G | Apple APFS | macOS | empty; to be erased as APFS "macOS" in recovery |
+
+### 3. Boot entry
+- `efibootmgr`: **Boot0002 "OpenCore"** -> `\EFI\OpenCore\BOOTx64.efi`
+  (OpenCore's BOOTx64.efi loads `\EFI\OC\OpenCore.efi` from the same ESP).
+- BootOrder kept Linux-first: `0000,0001,0003,0002` (default -> EndeavourOS GRUB).
+  Opening OpenCore: press **F7** at boot (Tongfang) and pick "OpenCore".
+- OpenCore version 1.0.8; `ocvalidate` reports **0 issues**.
+- Config: SMBIOS `iMacPro1,1` (serial `C02YM0CQHX87`, MLB `C02917104GUJG36AD`,
+  UUID `CB508E29-A342-4124-A0D9-938261E557B0`, ROM 54:b2:03:9c:90:62);
+  ACPI `SSDT-PLUG.aml` + `SSDT-RTCAWAC.aml` (sets STAS=1 under Darwin: enables RTC,
+  disables AWAC — based on DSDT which has AWAC ACPI000E + RTC PNP0B00 + STAS in GNVS);
+  Booter quirks RebuildAppleMemoryMap/SetupVirtualMap/SyncRuntimePermissions/ProvideCustomSlide/
+  EnableSafeModeSlide/FixupAppleEfiImages, EnableWriteUnprotector=false, ResizeAppleGpuBars=0,
+  ResizeGpuBars=-1; Kernel quirks AppleXcpmCfgLock, **DisableIoMapper=true** (NVIDIA #770),
+  DisableLinkeditJettison, PanicNoKextDump, PowerTimeoutKernelPanic; DummyPowerManagement=false;
+  Cpuid1Data/Mask = 16 zero bytes; boot-args `-v keepsyms=1 debug=0x100`;
+  csr-active-config `00000000`; SecureBootModel `Disabled`; ScanPolicy 0; prev-lang:kbd en-US:0.
+  Kexts: Lilu 1.7.3, VirtualSMC 1.3.8, AMFIPass 1.4.1, RestrictEvents 1.1.7, AppleALC 1.9.8,
+  MCEReporterDisabler (repo), VoodooPS2Controller 2.3.7 (+Keyboard/Mouse/VoodooInput/Trackpad
+  plugins), USBToolBox 1.2.0. Drivers: OpenRuntime, OpenHfsPlus, ResetNvramEntry.
+  Picker Builtin, **Timeout=0 (wait for user choice)**, HideAuxiliary=false.
+  (AMFIPass/RestrictEvents/USBToolBox/Lilu are the exact builds 1401 expects, so 1401 should
+  not need to download kexts on first run.)
+
+### 4. macOS 15.8.5 offline installer assets
+- Recovery: `fetch-macOS-v2.py -s sequoia` -> product `696-28424`, BaseSystem.dmg 844 MB
+  (chunklist verified under PTY, 100% match); raw 3.0 GiB; skeleton "Install macOS
+  Sequoia.app" 20.4.03 (15.4); inner HFS+ partition written to sda3.
+- Full installer: Apple catalog `index-15-1.sucatalog.gz` product **142-82567** ->
+  `InstallAssistant.pkg` 15,653,327,810 bytes (14.58 GiB), "macOS Sequoia **15.8.5**",
+  post 2026-12-21. Verified against Apple's `.integrityDataV1` chunklist (1493 chunks,
+  SHA-256 each + header digest, 0 bad, exact size; sha256
+  `545eaf52ee93ba09f5a6be082736d8f92ee6cd65062fd7a471e1e4434125e4ad`).
+  (Catalog `Digest` is not the file's SHA-1; the signed chunklist is authoritative.)
+  Copies: SHARED/InstallAssistant.pkg; local nvme copy removed after hash check.
+- On SHARED: `README-操作步骤.txt`, `run_offline.sh` (adapts OSX-KVM run_offline for Sequoia:
+  copy `/Install macOS Sequoia.app` skeleton -> `/Volumes/macOS/private/tmp`, place pkg as
+  `Contents/SharedSupport/SharedSupport.dmg`, run `InstallAssistant_springboard`),
+  `after-driver-check.sh`, `enable-ssh.sh`, `1401-Mac-3.4.1.dmg`,
+  `nullmoth-nvidia-3.4.1.tar.gz`, `SHA256SUMS.txt`, `kexts/` (7 zips),
+  `OpenCore-EFI-backup/`.
+
+### 5. Other
+- The Linux-hosted macOS VM (pid 249576, `mac_hdd_ng.img` + `run-headless.sh`) was **stopped
+  cleanly** (`./run-headless.sh stop`) and the remote-viewer window closed before the
+  reboot; it can be restarted later from Linux if needed (fallback build VM).
+- Host memory now ~10 GiB available, nvme 85G free; SHARED unmounted cleanly.
+
+## User steps after reboot (full text: `shared/README-操作步骤.txt`)
+
+1. BIOS: Above 4G Decoding = Enabled, CSM = Disabled, Secure Boot = Disabled.
+2. Reboot -> **F7** -> **OpenCore** -> pick **macOS Base System** (use Apple USB keyboard).
+3. Recovery -> Utilities -> Terminal:
+   `diskutil list` -> `diskutil eraseVolume APFS "macOS" disk0s5` -> check `/Volumes/SHARED`
+   -> `/Volumes/SHARED/run_offline.sh` -> follow "Install macOS Sequoia" (target `macOS`).
+4. Reboots: pick "macOS Installer" / "macOS" in OpenCore picker when needed -> Setup
+   Assistant (skip Apple ID; create user e.g. `elite`) -> desktop.
+5. From SHARED run `1401.app` -> install NVIDIA driver -> reboot (first boot may wait ~1 min
+   at "PCI configuration end") -> verify `kmutil showloaded --list-only | grep -i nullmoth`
+   and `system_profiler SPDisplaysDataType` (expect RTX 2060 + Metal).
+6. Back to Linux: reboot -> F7 -> EndeavourOS. Report screen/photo of any failure; we adjust.
+
+## Rollback / recovery
+- Linux boot unaffected (default). If anything breaks: F7 -> EndeavourOS; or boot a Linux USB.
+- Remove OpenCore: delete `/boot/efi/EFI/OC`, `/boot/efi/EFI/OpenCore`, and
+  `efibootmgr -b 0002 -B` (or restore `backup/esp-backup.tar` to ESP and re-add Boot0000/0001/0003).
+- Old sda3 ext4 data: now at `/home/elite/Projects` (nvme); old partition table in
+  `backup/sda-gpt-original.sfdisk`.
+- Fallback installer: if offline `run_offline.sh` fails, boot recovery and use "Reinstall
+  macOS Sequoia" with phone USB tethering (needs network), or retry with a matching 15.8.5
+  recovery skeleton.

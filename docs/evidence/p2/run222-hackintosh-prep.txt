@@ -24,3 +24,14 @@ run222：裸机黑苹果（路线 A）准备状态（2026-12-29 10:10，尚未�
 == 需要用户确认/提供 ==
 1) 宿主机 sudo 密码（或用户本人执行终端命令）；2) 分区方案（搬全部 69G 推荐 / 只搬 57G / 外接盘及容量）；3) macOS 装完后的联网方式（手机 USB 共享/USB 网卡/换网卡；离线装驱动可不用网）；4) 重启时间窗（允许重启进 OpenCore/BIOS 设置）；5) 确认 BIOS：Above 4G Enabled、CSM Disabled、Secure Boot Disabled。
 - 当前未执行任何系统级改动（未分区/未改 ESP/未动 GRUB/未重启/未改 BIOS）；当前 OSX-KVM macOS 14.8.10 VM + CLT + SSH 继续运行；后台仅下载安装包（只占磁盘/网络）。
+
+== 执行完成、等待重启（10:39 更新）==
+- 用户已提供宿主机 sudo 密码并选择方案 ①；Linux 侧准备全部完成，**尚未重启/尚未进 OpenCore/macOS 尚未安装**。
+- 数据迁移：`/home/elite/Projects`（69G、156,299 项、73,592,018,780 B）已 rsync 到 nvme 同路径，条目/字节数一致、dry-run 空；fstab 已更新；sda3 卸载；nvme 剩 ~85G；当前 `/home/elite/Projects` 在 nvme 上正常可读。
+- sda 重分区：sda1 ESP 512M、sda2 swap 16G 原样；sda3 5G `macOS Base System`（Sequoia 恢复 HFS+ 内分区，sectors 409640..6029047）；sda4 17G exFAT `SHARED`（InstallAssistant.pkg 15,653,327,810 B + 1401 + NullMoth + kexts + run_offline.sh + README-操作步骤.txt；SHA-256 校验 1493 块通过）；sda5 73.3G APFS 目标（空，安装时抹成 "macOS"）。SHARED 已安全卸载（当前未挂载，恢复环境里会看到）。
+- OpenCore 1.0.8 已写 ESP：`EFI/OC` + `EFI/OpenCore/BOOTx64.efi`，新增 UEFI 启动项 `Boot0002 OpenCore`；`ocvalidate` 0 问题；BootOrder 仍 Linux 优先（Boot0000 EndeavourOS；Boot0001 UEFI OS；Boot0002 OpenCore；Boot0003 EAC）。配置：iMacPro1,1 SMBIOS、SSDT-PLUG/RTCAWAC、DisableIoMapper=true、Lilu 1.7.3/VirtualSMC/AMFIPass/RestrictEvents/AppleALC/MCEReporterDisabler/VoodooPS2/USBToolBox、Timeout=0。
+- 备份：`.work/OSX-KVM/hackintosh/backup/`（sda 原 GPT、ESP tar 137MB、fstab.original、InstallAssistant.pkg.sha256）。
+- OSX-KVM VM 已正常关机（qemu 停止、窗口关闭、磁盘保留后备）；宿主可用内存 ~9.5GB。
+- 未做：BIOS 修改、重启、实际引导 OpenCore/安装 macOS/NVIDIA 驱动验证。
+- 下一步（需用户挑时间重启）：BIOS F2：Above 4G Decoding=Enabled、CSM=Disabled、Secure Boot=Disabled → F10；开机 F7 选 OpenCore → 选 macOS Base System → Utilities/Terminal：`diskutil list`、`diskutil eraseVolume APFS "macOS" disk0s5`、确认 `/Volumes/SHARED`（否则 `diskutil mount disk0s4`）、`/Volumes/SHARED/run_offline.sh` → 装 macOS Sequoia（离线，无需网）→ Setup Assistant（跳过 Apple ID、本地用户建议 elite）→ 桌面运行 SHARED 的 1401 装 NullMoth 驱动 → 重启验证 `kmutil showloaded | grep -i nullmoth`、`system_profiler SPDisplaysDataType`。回 Linux：重启 F7 选 EndeavourOS（默认也是 Linux）；若卡住拍最后屏幕回 Linux 报。
+- 完整配置理由/回滚见 `run222-hackintosh-baremetal.txt` 与 `.work/OSX-KVM/hackintosh/README-BAREMETAL.md`；SHARED 上 `README-操作步骤.txt`。

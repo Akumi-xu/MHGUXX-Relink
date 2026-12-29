@@ -4,7 +4,7 @@ Deployed from https://github.com/kholia/OSX-KVM (already cloned in this director
 commit `4c378a4` "Support for macOS Tahoe"). Only this `.work/OSX-KVM` directory,
 `/tmp` and `evidence/` were modified. Other `.work` dirs and the main repo were not touched.
 
-Last updated: 2026-12-29 10:03 (Asia/Shanghai). **DEPLOYED, BUILD-READY & LOCALIZED TO SIMPLIFIED CHINESE — macOS Sonoma 14.8.10 desktop, SSH, Xcode CLT, 中文界面 + 简体拼音输入法 + Asia/Shanghai 时区 all verified.** See §4 for final state/credentials and §5 for usage/resume.
+Last updated: 2026-12-29 10:44 (Asia/Shanghai). **DEPLOYED, BUILD-READY & LOCALIZED TO SIMPLIFIED CHINESE — macOS Sonoma 14.8.10 desktop, SSH, Xcode CLT, 中文界面 + 简体拼音输入法 + Asia/Shanghai 时区 all verified.** See §4 for final state/credentials and §5 for usage/resume.
 
 ---
 
@@ -500,6 +500,36 @@ downloaded the artifacts:
   passthrough path appears later. Pending user decision; needs host root/reboot + disk
   space/external SSD and BIOS access.
 
+### Bare-metal Hackintosh (Plan A) — PREPARED on host, awaiting user reboot (2026-12-29 10:40)
+
+After user chose Plan A (bare-metal macOS 15 + NullMoth RTX 2060 driver, Linux dual-boot kept),
+the Linux side was fully prepared; **nothing has been booted on bare metal yet**. Full detail:
+`hackintosh/README-BAREMETAL.md`; user-facing steps: `hackintosh/shared/README-操作步骤.txt`
+(also on the SHARED partition). Summary:
+- `/home/elite/Projects` moved from sda3 to nvme at the same path (156,299 entries / 73.59 GB,
+  byte-identical verified); fstab sda3 line commented; nvme ~85G free.
+- sda repartitioned keeping sda1 ESP + sda2 swap (same UUIDs): **sda3** 5G Apple HFS+
+  "macOS Base System" (Sequoia recovery inner HFS+), **sda4** 17G exFAT **SHARED** (offline
+  installer + 1401 + driver + scripts + guide), **sda5** 73.3G Apple APFS "macOS" (empty).
+- OpenCore 1.0.8 EFI built at `hackintosh/efi-baremetal/` (ocvalidate: 0 issues), deployed to
+  ESP `EFI/OC` + `EFI/OpenCore/BOOTx64.efi`; new UEFI entry **Boot0002 "OpenCore"**; BootOrder
+  Linux-first (`0000,0001,0003,0002`); F7 boot menu -> OpenCore. SMBIOS iMacPro1,1, ACPI
+  SSDT-PLUG + SSDT-RTCAWAC (STAS=1), DisableIoMapper=true, kexts Lilu 1.7.3/VirtualSMC/
+  AMFIPass/RestrictEvents/AppleALC/MCEReporterDisabler/VoodooPS2Controller/USBToolBox,
+  picker Builtin Timeout=0. Rationale for each setting is in README-BAREMETAL.md.
+- Offline installer: Sequoia recovery `696-28424` (verified) + InstallAssistant.pkg from
+  Apple catalog product 142-82567 = **macOS Sequoia 15.8.5**, 15,653,327,810 B, verified
+  against Apple's integrity chunklist (1493 chunks SHA-256, all OK); resident on SHARED.
+- Backups: `hackintosh/backup/{sda-gpt-original.sfdisk, esp-backup.tar, fstab.*,
+  InstallAssistant.pkg.sha256}`. The earlier Linux-hosted macOS VM (`mac_hdd_ng.img`,
+  `run-headless.sh`) was stopped cleanly before reboot and remains as fallback.
+- Next: **user reboots** (BIOS: Above 4G on, CSM off, Secure Boot off), F7 -> OpenCore ->
+  macOS Base System -> `diskutil eraseVolume APFS "macOS" disk0s5` ->
+  `/Volumes/SHARED/run_offline.sh` -> install -> Setup Assistant -> run 1401 from SHARED ->
+  reboot -> verify Metal (RTX 2060). If it fails: F7 -> EndeavourOS and report the screen;
+  iterate on config. Rollback: delete ESP `EFI/OC` + `EFI/OpenCore` + Boot0002; restore
+  `backup/sda-gpt-original.sfdisk`/ESP tar if needed.
+
 ### Earlier stage snapshots (kept for history)
 
 
@@ -708,6 +738,7 @@ user session scope) is torn down, QEMU may be terminated with it; disk state per
 | `monitor-0945.log`, `evidence/monitor-0945/` | OOM-guard monitor re-armed at 09:45 for the localization turn |
 | `backup-prefs/` | pre-localization backups of guest `GlobalPreferences`/`HIToolbox` plists |
 | `nvidia-nullmoth/` | cloned NullMoth driver repo + v3.4.1 release artifacts (1401 app, driver tar.gz, legacy-14 kit, SHA256SUMS; all hashes verified) |
+| `hackintosh/` | bare-metal Plan A: `README-BAREMETAL.md`, `efi-baremetal/`, `shared/` (copy on SHARED), `sequoia-recovery/`, `backup/`, `downloads/`, `sda-new.sfdisk` |
 | `evidence/zh-*.png`, `pinyin-typing-test.png`, `input-menu-with-pinyin.png`, `keyboard-pane.png` | Chinese localization + Pinyin input evidence |
 | `evidence/setup-*.png`, `desktop-*.png`, `acct-filled.png`, `ssh-*.png`, `terminal-open.png` | Setup Assistant + desktop + SSH evidence screenshots |
 | `evidence/host-desktop-with-macos-window.png`, `guest-state-092851.png`, `clt-*.png` | headed window proof (host screenshot 09:28), guest state, CLT install evidence |
