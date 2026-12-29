@@ -74,3 +74,8 @@ run222：裸机黑苹果（路线 A）准备状态（2026-12-29 10:10，尚未�
 == 12:39 debug4 应用时 FAT32 cp 错误与脚本修复（12:41）==
 - 用户执行 `apply-oc-config.sh debug4-nvmefix`：config 已复制并备份（`config.before-debug4-nvmefix-20261229-123937.plist`），但 `cp -a NVMeFix.kext` 到 FAT32 ESP 报 “无法保留所有权: 不允许的操作”，set -e 使脚本在 sync/校验前退出；NVMeFix 文件可能未完整/未验证。
 - 已修脚本：`cp -a`→`cp -r`（ESP/FAT32 不保留属主/权限；备份 config 改 `cp -f`），并在拷贝后 `ls -l` 校验 `NVMeFix.kext/Contents/MacOS/NVMeFix` 与 `Info.plist`；`apply-oc-config.sh` 已更新到 Downloads 与证据目录。请用户重新执行 `sudo bash /home/elite/Downloads/apply-oc-config.sh debug4-nvmefix`（幂等）后重启；确认输出含 `kext: NVMeFix.kext -> ...` 与两行 `ls`。
+
+== 12:53：NVMeFix 解决 NVMe panic；新卡点 [IGPU1] setPowerState（待照片/BIOS 确认）==
+- 最新 backup `config.before-debug4-nvmefix-20261229-124556.plist` → 12:45:56 重新应用 debug4-nvmefix；12:46:38 启动（日志 044638，仍 262144 全 0；无 panic 文件）。用户/helper：NVMe panic 已解决，系统停在 `[IGPU1] setPowerState::2937: inNewPowerState: 2`。
+- 硬件核验：`lspci` 仅 `01:00.0 NVIDIA TU106M RTX 2060 Mobile` + 01:00.1/2/3（audio/USB/UCSI）；**无 00:02.0 Intel iGPU**；DSDT 仅残留空 `GFX0@00:02.0`（无 PCI function）。1401 `hardware_customizer.py` 仅在多 GPU 时 disable GPU；`acpi_guru.py` 仅在“笔记本+最后 GPU=Integrated”时加 ALS/PNLF；本机为 Discrete NVIDIA → **不加 disable-gpu / ig-platform-id / PNLF/ALS**；NullMoth README：No DeviceProperties needed for NVIDIA card；禁止 `nv_disable=1`/`-wegnoegpu`（会隐藏唯一显卡，驱动无法起）。`setPowerState::2937:inNewPowerState: 2` 在参考日志里也见于 `[AHCI][PRT]` 设备（PCI/AGDC 通用电源日志），`[IGPU1]` 不能直接当作 Intel 核显。
+- 结论：拒绝“给 i7-10750H 核显注入 + 屏蔽 RTX 2060 + SSDT-PNLF”的方向（会破坏 NullMoth）；下一步需：① BIOS Above 4G Decoding 是否存在/已开 + CSM/Secure Boot 状态；② 整屏最后 30–60 行照片（确认是否真停在 IGPU1、是否只是慢/其它挂点）；③ 等 2–3 分钟/Caps Lock 活性；再据现场决定 `npci=` 等 PCI 小步测试或其它。

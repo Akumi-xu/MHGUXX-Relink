@@ -131,3 +131,19 @@ sudo bash /home/elite/Downloads/apply-oc-config.sh debug4-nvmefix
 sudo bash /home/elite/Downloads/apply-oc-config.sh debug4-nvmefix
 ```
 看到 `kext: NVMeFix.kext -> /boot/efi/EFI/OC/Kexts/NVMeFix.kext` 和两行 `ls`（`NVMeFix` ~51KB、`Info.plist` ~1.6KB）后再重启。
+
+---
+
+## 12:53 更新：NVMeFix 已解决 NVMe panic；现在停在 `[IGPU1] setPowerState`
+
+- 12:45 重新应用 `debug4-nvmefix`（NVMeFix 1.1.3 已进 ESP），12:46 启动：**NVMe/IONVMeController panic 已解决**（说明 NVMeFix 的 PM981 workaround 生效）。
+- 现在 verbose 最后停在：`[IGPU1] setPowerState::2937: inNewPowerState: 2`（用户/helper 描述为 PCIe 电源状态切换阶段卡死）。
+- 12:46 的 `opencore-2026-12-29-044638.txt` 仍是 262144 全 0（无 OC 日志）；无 panic 文件；无新照片。**需要整屏最后 30–60 行照片**才能判断是不是真卡在这里、以及后面有没有别的行。
+- **硬件事实（重要）**：本机 `lspci` 只有 `01:00.0 NVIDIA TU106M RTX 2060 Mobile`（+音频/USB/UCSI），**根本没有 Intel 核显 PCI 设备（00:02.0 不存在）**；DSDT 里的 `GFX0@00:02.0` 只是 BIOS 留下的空 ACPI 节点，没有对应 PCI function。**不要**按 helps 的建议去“屏蔽 RTX 2060 并给 i7-10750H 核显注入 ig-platform-id / 加 SSDT-PNLF”：
+  - **屏蔽 RTX 2060 = 把唯一显卡藏掉**，NullMoth 驱动就永远起不来；NullMoth README 明确禁止 `nv_disable=1`/`-wegnoegpu`，并写明 “No DeviceProperties are needed for the NVIDIA card”。
+  - 1401 的 `hardware_customizer.py` 只在 **多块 GPU** 时才关 GPU；单 NVIDIA 的机器不会加 `disable-gpu`。`acpi_guru.py` 只在“笔记本 + 最后一块 GPU 是 Integrated 核显”时才加 ALS/PNLF；本机最后一块 GPU 是 Discrete NVIDIA → **不需要 SSDT-PNLF/ALS**。
+  - `[IGPU1]` 不一定是 Intel 核显：`setPowerState::2937:inNewPowerState: 2` 在别的日志里也出现在 `[AHCI][PRT]` 设备上（这是 PCI/AGDC 电源切换的通用日志）；需要照片确认它是不是真正卡住点。
+- 建议先做：
+  1. **BIOS**：Above 4G Decoding = Enabled、CSM = Disabled、Secure Boot = Disabled（仍没确认！NullMoth 明确要求 Above 4G ON；请告诉我 BIOS 里是否**存在**这个选项）。
+  2. 拍下整屏 verbose 最后 30–60 行；等 2–3 分钟看是否只是慢（有些机器 PCI/GPU 上电会停 ~1 分钟）；Caps Lock/键盘是否还有反应。
+  3. 若 Above 4G 已开、且照片确认就停在 IGPU1：再考虑 PCI 相关 boot-arg（如 `npci=0x2000`/`0x3000` 小步测试），以及确认是否用 debug5 的 Block NVMe 也相同；**不会**做屏蔽 RTX 2060 的 DeviceProperties。
