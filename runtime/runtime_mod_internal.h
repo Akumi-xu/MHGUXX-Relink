@@ -9,6 +9,7 @@
 
 #include "mod_api.h"
 #include "mod_native_resources.h"
+#include "mod_ldn_status.h"
 #include "mod_native_content.h"
 #include "mod_native_pcm.h"
 #include "mod_native_gameplay.h"
@@ -260,6 +261,7 @@ int rm_host_net_ldn_send(RmMod *mod, int handle, const void *data, int len);
 int rm_host_net_ldn_sendto(RmMod *mod, int handle, const char *ip, int port, const void *data, int len);
 int rm_host_net_ldn_recv(RmMod *mod, int handle, void *buf, int max, char *ip_out, int ipsz, int *port_out);
 int rm_host_net_ldn_close(RmMod *mod, int handle);
+int rm_host_net_ldn_status(RmMod *mod, RmNetLdnStatusV1 *out);
 void rm_net_ldn_drop_owner(RmMod *mod);
 int rm_host_save_exists(const char *rel);
 int rm_host_save_tx_begin(void);

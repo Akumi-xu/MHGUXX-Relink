@@ -180,6 +180,10 @@ RM_IMPORT("rm_net_ldn_recv") extern int rm_net_ldn_recv(int handle, void *buf, i
 // Pass three separate writable buffers: max = 1..65535, ipsz >= 16, and an int. Bad outputs do not consume a packet.
 RM_IMPORT("rm_net_ldn_recvfrom") extern int rm_net_ldn_recvfrom(int handle, void *buf, int max, char *from_ip, int ipsz, int *from_port);
 RM_IMPORT("rm_net_ldn_close") extern int rm_net_ldn_close(int handle);
+// Include mod_ldn_status.h. Set out->size = sizeof *out. No socket required.
+// 0 on success (including offline), -1 on error (unchanged output).
+struct RmNetLdnStatusV1;
+RM_IMPORT("rm_net_ldn_status_v1") extern int rm_net_ldn_status_v1(struct RmNetLdnStatusV1 *out);
 // Proxy model/resource API (rm.proxy_* in Lua / rm_native_proxy_v1 in native). create takes a resource name and an
 // optional packed dependency blob: repeated <u32 LE type><u8 name_len><name bytes> (up to 4 entries). Returns handle
 // 1..8 or -1; ready: 1 ready / 0 pending / -1 failed; model: guest model address (0 if bad); draw uses the ctx from a

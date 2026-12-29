@@ -379,6 +379,30 @@ static void ldn_ip_format(uint32_t ip, char *out, int outsz) {
     if (!out || outsz <= 0) return;
     snprintf(out, (size_t)outsz, "%u.%u.%u.%u", (ip >> 24) & 255, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
 }
+
+int rm_host_net_ldn_status(RmMod *m, RmNetLdnStatusV1 *out) {
+    if (!m || !out || out->size != sizeof *out) {
+        rm_host_set_error("net_ldn_status: expected RmNetLdnStatusV1");
+        return -1;
+    }
+    pthread_mutex_lock(&g_ldn_mu);
+    RmNetLdnOps ops = g_ldn_ops ? *g_ldn_ops : (RmNetLdnOps){0};
+    pthread_mutex_unlock(&g_ldn_mu);
+    if (!ops.net_up || !ops.own_ip || !ops.lag_compensation) {
+        rm_host_set_error("net_ldn_status: virtual network status unavailable");
+        return -1;
+    }
+    RmNetLdnStatusV1 status = {.size = sizeof status, .lag_compensation = !!ops.lag_compensation()};
+    // A station may already have an address before joining. Recheck after sampling in case it left.
+    if (ops.net_up()) {
+        uint32_t ip = ops.own_ip();
+        status.connected = ops.net_up();
+        if (status.connected && ip) ldn_ip_format(ip, status.local_ip, sizeof status.local_ip);
+    }
+    *out = status;
+    return 0;
+}
+
 static RmLdnSock *ldn_slot(RmMod *m, int handle) {
     if (!m || handle < 1 || handle > RM_LDN_MAX) return NULL;
     RmLdnSock *s = &g_ldn[handle - 1];

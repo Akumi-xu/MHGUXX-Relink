@@ -7,6 +7,7 @@
 #pragma once
 #include <stdint.h>
 #include "mod_native.h"
+#include "mod_ldn_status.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,6 +27,10 @@ typedef struct RmNativeNetLdnV1 {
 } RmNativeNetLdnV1;
 
 RM_NATIVE_EXPORT const RmNativeNetLdnV1 *rm_native_net_ldn_v1(void);
+
+// Optional, separate export. No socket required. 0 on success, -1 on error (output untouched).
+#define RM_NATIVE_NET_LDN_STATUS_V1_NAME "rm_native_net_ldn_status_v1"
+RM_NATIVE_EXPORT int rm_native_net_ldn_status_v1(const struct RmHostApi *api, RmNetLdnStatusV1 *out);
 
 #ifdef __cplusplus
 }

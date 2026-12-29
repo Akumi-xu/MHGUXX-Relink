@@ -1290,6 +1290,20 @@ static void *wasm_buffer(RmWasm *w, uint32_t p, size_t n) {
     return wasm_runtime_addr_app_to_native(w->inst, p);
 }
 
+static void n_net_ldn_status_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    native_raw_set_return(-1);
+    RmWasm *w = wasm_caller(env);
+    RmNetLdnStatusV1 s;
+    void *out = (ptr & 3) ? NULL : wasm_buffer(w, ptr, sizeof s);
+    if (!out) return;
+    memcpy(&s.size, out, sizeof s.size);
+    if (rm_host_net_ldn_status(w->owner, &s)) return;
+    memcpy(out, &s, sizeof s);
+    native_raw_set_return(0);
+}
+
 static void n_registration_error_v1(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args);
@@ -2071,6 +2085,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_net_ldn_recv", (void *)n_net_ldn_recv, NULL, NULL},
     {"rm_net_ldn_recvfrom", (void *)n_net_ldn_recvfrom, "(iiiiii)i", NULL},
     {"rm_net_ldn_close", (void *)n_net_ldn_close, NULL, NULL},
+    {"rm_net_ldn_status_v1", (void *)n_net_ldn_status_v1, "(i)i", NULL},
     {"rm_proxy_create", (void *)n_proxy_create, NULL, NULL},
     {"rm_proxy_ready", (void *)n_proxy_ready, NULL, NULL},
     {"rm_proxy_model", (void *)n_proxy_model, NULL, NULL},

@@ -4337,6 +4337,9 @@ static const RmNativeRenderV1 g_render_api = {
 RM_NATIVE_EXPORT const RmNativeRenderV1 *rm_native_render_v1(void) { return &g_render_api; }
 
 // ---- Native LDN/virtual-network UDP interface (rm_native_net_ldn_v1; mod_native_net.h) -------------------------
+RM_NATIVE_EXPORT int rm_native_net_ldn_status_v1(const RmHostApi *api, RmNetLdnStatusV1 *out) {
+    return rm_host_net_ldn_status(native_api_mod(api), out);
+}
 static int nldn_open(const RmHostApi *api, int port, int *out_port) {
     RmMod *m = native_api_mod(api);
     if (!m) return -1;
