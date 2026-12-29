@@ -3056,3 +3056,28 @@ checks against the port's internals, which are not an API. The fault report name
   - `README.md` / `docs/STATUS.md`: kept fork Chinese README/STATUS as base and added upstream FrameGeneration /
     ForgeMenuScale / AllowLiveJoin notes + this sync entry; upstream translated READMEs auto-merged.
 - Remaining: build/tests/full CI, Windows/Android/Linux artifacts and 0.27.0-preview pre-release.
+
+## 上游同步 2026-12-29：07c95fd0 "Room for four times as many loaded files (#573)"
+
+合并 `upstream/master`（`morerokk/MHGURecomp`）提交 `07c95fd0`：
+
+- 新增 `runtime/hle/restable.c/.h/.inc`：游戏资源表从 15360 扩到 61440 文件（12288 buckets × 5）；`tools/gen.py` 读取 `restable.inc`，`Makefile` 的 `GAMELIB_SRCS`/`GEN_SRCS` 纳入 `restable.inc`，**需 `make gen GAME=../.work/mhgu-src/MHGU` 重新生成游戏代码**；`runtime/main.c` 启动时初始化。
+- `runtime/hle/partmodel.c`：缺模型/重复请求给 5 s 静默（`QUIET_NS`，不再无限重载），并在资源超限/模型缺失时由 `restable_report` 输出 `[load]` 文件种类日志。
+- 冲突仅 `docs/STATUS.md`：本 fork 的中文 STATUS 与上游英文 STATUS 结构不同，保留本 fork 版本并在此记录上游段落（原文如下）：
+
+```
+The table four times as large (2026-12-28, runtime/hle/restable.c): a log of 0.24.2 with 18 mods (Definitive Edition with 1106 Hub
+quests, HD packs, Skin Loader, Frontier weapons) had the same failure with the switch above off: every return to the Pub after the first quest,
+hunters and Palicos without a body. An insert tries 33 buckets, so it only fails when nearly all 15360 slots are taken; Definitive
+Edition's Hub list is 8848 files, a town 2400, and something in that set of mods keeps some 3000 to 4000 more from the first quest on. What
+doesn't known: Definitive Edition 6.0.0 alone, with or without HD packs, has 10359 before and after the same quest (11401).
+The table now has 12288 buckets of 5 (61440 files), at +0x2d000 behind the manager's own data (the manager 0x69000 bytes instead of
+0x2c458). All the code that uses it is in 0xdc6b44 - 0xdcbbf0; its 68 words are in restable.inc, read by gen.py (make gen) and
+put into memory at startup, for functions that a mod has run in the interpreter. The log lists the kinds of files loaded ("[load]")
+when there are more than the game has room for, and when an armour's model isn't found: that names what is kept.
+partmodel.c also reloaded a part for ever when something kept asking for it (244 times each in that log, 14 s a visit): once given
+up, it is left alone until it hasn't been looked up for 5 s. Tested (scratch-de2, Definitive Edition 6.0.0, 7600 files never let go of,
+quest 11401 and back): before, 15360 in use, a black Pub and broken hunters (with more kept, a crash as the quest loads); after,
+16791 in use, everything there, the same with eight of the functions interpreted. Without mods and without files kept: the same
+counts as before.
+```
