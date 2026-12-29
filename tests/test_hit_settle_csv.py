@@ -51,11 +51,12 @@ def run(log_text):
         f.write(log_text)
         path = f.name
     try:
-        p = subprocess.run([sys.executable, SCRIPT, path], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, SCRIPT, path], capture_output=True)
     finally:
         os.unlink(path)
-    rows = list(csv.reader(io.StringIO(p.stdout)))
-    return p.returncode, rows, p.stderr
+    check(b"\r\r\n" not in p.stdout, "stdout translated the CSV writer's CRLF twice")
+    rows = list(csv.reader(io.StringIO(p.stdout.decode("utf-8"), newline="")))
+    return p.returncode, rows, p.stderr.decode("utf-8")
 
 checks = 0
 def check(cond, msg):
