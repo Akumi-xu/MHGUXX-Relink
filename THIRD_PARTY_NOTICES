@@ -52,14 +52,17 @@ below.
   (runtime/kernel.c, ipc.c, loader.c, dispatch.c, runtime/nvn/objects.c, cmdbuf.c, maxwell/translate.c and others)
   were ported from it and adapted to 32-bit ARM. MIT License.
 - Forge (the MHGU plugin loader): the ImGui overlay's style (runtime/overlay.cpp) follows Forge's own. MIT License.
-- mhgu-mods (github.com/a3905579045-alt/mhgu-mods, base 2a3a72b175ca188f8f9a3ef362d293c6ef518c76,
+- mhgu-mods (github.com/super-wzk/mhgu-mods; the PR #41/#42 follow-up work and the accel-axe attribution came
+  via the fork github.com/a3905579045-alt/mhgu-mods; base 2a3a72b175ca188f8f9a3ef362d293c6ef518c76,
   updates through 0f76432b9c780df37a0de1ccea74eff04a1abcae): adapted GU bindings, service ABI, equipment, menus,
   content scanners, monster, combat and save runtime, a subset of crates/mhgu-monster-dsl, registration manifests,
   examples, validation, quest and texture conversion code.
   MIT License, Copyright (c) 2026 super-wzk and mhgu-mods contributors. See runtime/gu/LICENSE-MIT and below.
   Game assets are not covered. Built-in content controller ports and the offline port converter/replay tools
   adapted from the same upstream (PR #41/#42/#48) were removed in run205; their upstream MIT attribution remains
-  here for the general GU/monster/content adaptations.
+  here for the general GU/monster/content adaptations. The adapted revision is 0f76432; upstream commits after it
+  (for example the Newtype equipment system and UI) are not part of this adaptation -- record the new revision
+  here and in runtime/gu/README.md when porting newer mhgu-mods code.
 - Relink GU Rust dependencies (runtime/gu/Cargo.lock): MIT and Unicode-3.0 notices below.
 - cimgui (third_party/cimgui): MIT License.
 - Dear ImGui (third_party/cimgui/imgui): MIT License.
@@ -205,7 +208,7 @@ SOFTWARE.
 
 
 ================================================================================
-mhgu-mods (GU adapters, plugin controllers, DSL subset, registration converters, replay fixtures)
+mhgu-mods (GU adapters, monster/equipment/menu/combat/save adaptations, DSL subset; attribution retained for removed content ports and converters)
 ================================================================================
 
 MIT License
