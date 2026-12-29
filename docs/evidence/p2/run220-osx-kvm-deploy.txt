@@ -4,7 +4,7 @@ Deployed from https://github.com/kholia/OSX-KVM (already cloned in this director
 commit `4c378a4` "Support for macOS Tahoe"). Only this `.work/OSX-KVM` directory,
 `/tmp` and `evidence/` were modified. Other `.work` dirs and the main repo were not touched.
 
-Last updated: 2026-12-29 04:06 (Asia/Shanghai). **DEPLOYED — macOS Sonoma 14.8.10 installed, Finder desktop reached, SSH login verified (password + key).** See §4 for final state/credentials and §5 for usage/resume.
+Last updated: 2026-12-29 09:27 (Asia/Shanghai). **DEPLOYED & BUILD-READY — macOS Sonoma 14.8.10 desktop, SSH (password + key) and Xcode Command Line Tools verified; C/make/Swift/git builds pass.** See §4 for final state/credentials and §5 for usage/resume.
 
 ---
 
@@ -231,7 +231,7 @@ image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
 
 ## 4. Current state (as of 03:16, 2026-12-29)
 
-### FINAL STATE (04:06, 2026-12-29) — deployment COMPLETE
+### FINAL STATE (09:27, 2026-12-29) — deployment COMPLETE & build-ready
 
 - **Installed macOS**: **macOS Sonoma 14.8.10 (build 23J643)**, Darwin 23.6.0 x86_64
   (`sw_vers`/`uname -a` via SSH). Installed system is newer than the 14.6.1 recovery
@@ -270,38 +270,61 @@ image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
     sshpass -p elite123 ssh -p 2222 elite@127.0.0.1                 # password
     scp -i ssh/osx-kvm_ed25519 -P 2222 file elite@127.0.0.1:~/      # copy files
     ```
-- **Build tooling**: NOT installed yet at 04:05 (`xcode-select -p` fails;
-  git/clang/make/python3 are stubs). Attempted **Command Line Tools for Xcode-16.2**
-  (~734 MB) via SSH at 04:03:
-  `echo elite123 | sudo -S softwareupdate -i "Command Line Tools for Xcode-16.2" --verbose`
-  -> output in `clt-install.log`: "Downloading ... Downloaded ... Done. **Error
-  installing updates.**" (download succeeded, install step failed; `softwareupdate
-  --history` empty, `/Library/Developer/CommandLineTools` absent, `/Library/Updates`
-  only has metadata). Root cause not diagnosed (likely softwareupdate-from-SSH/
-  authorization/GUI-session limitation; install.log tail was only daemon noise).
-  Next steps to finish CLT (any one):
-  1. In the **GUI Terminal** (QMP: `./qmp.py key "meta+spc"; ./qmp.py type "terminal";
-     ./qmp.py key ret`), run `sudo softwareupdate -i "Command Line Tools for
-     Xcode-16.2" --verbose` (enter password `elite123`) and watch it; or
-  2. Run `xcode-select --install` in the GUI Terminal (or via SSH: it pops the
-     "Install Command Line Developer Tools" dialog on the desktop; click `Install` at
-     `(819, 325)` with `./qmp.py click 819 325`) and wait for download+install; or
-  3. Download the CLT dmg from Apple (`https://developer.apple.com/download/all/`
-     needs Apple ID) and install; or install full Xcode (App Store/Apple ID, ~10+ GB).
-  Verify: `ssh -i ssh/osx-kvm_ed25519 -p 2222 elite@127.0.0.1 'xcode-select -p; clang --version; make --version; git --version'`
-  -> `/Library/Developer/CommandLineTools` and working clang/make/git. Python 3
-  (system stub may prompt CLT; with CLT installed `python3` works) — alternatively
-  install Homebrew (needs CLT first) or python.org pkg.
-- **VM status at 04:03:51**: RUNNING pid **249576**, 4 GiB guest, 4 vCPU, QEMU RSS
-  ~4.27 GB, CPU ~175%, qcow2 `mac_hdd_ng.img` 30,188 MiB (~29.5 GiB; data volume 3.7
-  GiB used), host available RAM **~3.43 GB**. VNC 127.0.0.1:5901 / QMP `qmp.sock`.
-  `monitor-install.sh` still running with OOM guard (<1500 MB -> graceful stop).
+- **Build tooling**: **INSTALLED & VERIFIED at 09:23** (2026-12-29).
+  `xcode-select -p` -> `/Library/Developer/CommandLineTools`.
+  Versions: Apple clang 16.0.0 (`clang-1600.0.26.6`, target
+  x86_64-apple-darwin23.6.0), GNU Make 3.81, git 2.39.5 (Apple Git-154),
+  Python 3.9.6, Swift 6.0.3 (`swiftc`, target x86_64-apple-macosx14.0).
+  - How it was installed: the SSH `softwareupdate -i "Command Line Tools for
+    Xcode-16.2"` attempt at 04:03 downloaded the payload but failed at install
+    ("Error installing updates."). At 09:17–09:23, running `xcode-select -p` /
+    `git --version` over SSH popped the GUI **"Install Command Line Developer
+    Tools"** dialog on the desktop; clicked `Install` `(819,325)` -> `Agree`
+    license `(896,553)` -> "Installing software" (~2.5 min, ETA 8m28s at 75%) ->
+    **"The software was installed."** -> `Done` `(842,261)`.
+    Evidence: `evidence/clt-install-clicked.png` (license),
+    `evidence/clt-after-agree.png` (installing), `evidence/clt-state-092036.png`
+    (progress/ETA), `evidence/clt-success-092437.png` ("The software was
+    installed."), `evidence/clt-done-desktop-092516.png` (desktop).
+    (The 04:03 SSH `softwareupdate` attempt is logged in `clt-install.log`; the GUI
+    Installer path is the one that completed.)
+  - Build smoke tests (in guest `~/buildtest/`, run via SSH):
+    - C: `clang -O2 -Wall -o hello hello.c` -> `Mach-O 64-bit executable x86_64`;
+      `./hello` -> `HELLO_FROM_MACOS_BUILD`
+    - make: `make` -> builds/runs `hello2` -> `HELLO_FROM_MACOS_BUILD`
+    - Swift: `swiftc -O -o helloswift hello.swift` (11.4 s first run) ->
+      `./helloswift` -> `HELLO_FROM_SWIFT_ON_MACOS`
+    - git: `git init` + `commit` -> `5c70781 test` OK
+  - Data volume now 7.3 GiB used (was 3.7 GiB), 107 GiB free. Homebrew not installed
+    (CLT now satisfies its prerequisite if wanted). Full Xcode IDE not installed
+    (~10+ GB, Apple ID needed); CLT covers clang/C/C++/ObjC, make, git, Python 3.9,
+    Swift 6, and command-line builds of Xcode projects' non-IDE workflows.
+- **Quick build recipe** (from host):
+  ```bash
+  cd .work/OSX-KVM
+  ssh -i ssh/osx-kvm_ed25519 -p 2222 elite@127.0.0.1
+  # on guest:
+  mkdir -p ~/src && cd ~/src
+  # copy sources from host: scp -i ssh/osx-kvm_ed25519 -P 2222 -r localdir elite@127.0.0.1:~/src/
+  # build: clang ... / make / swiftc ... / git clone ...
+  ```
+  (scp from host uses same key and port 2222; guest homedir `/Users/elite`.)
+- **VM status at 09:25 (2026-12-29)**: RUNNING pid **249576**, 4 GiB guest, 4 vCPUs,
+  QEMU RSS ~4.27 GB, CPU ~45% idle, uptime 6h21m; qcow2 `mac_hdd_ng.img` 33,218 MiB
+  (~32.4 GiB), host available RAM **~3.2 GB**. VNC `127.0.0.1:5901` / QMP `qmp.sock`.
+  The VM survived 6h+ idle after the 04:06 session ended (the original monitor job
+  stopped with that session; re-armed at 09:20 as `monitor-0918.log` +
+  `evidence/monitor-0918/`, OOM guard <1500 MB -> graceful stop). The display locks
+  after idle: unlock on VNC with user `elite` / password `elite123` (see
+  `evidence/after-unlock.png`; the lock screen was captured in
+  `evidence/clt-dialog-after-install-click.png`). `caffeinate -d -t 7200` was started
+  in the guest at 09:17 to keep the display awake while working.
 - **Known small caveats**: Keyboard Setup Assistant popped at first desktop login
   ("QEMU device cannot be identified") — quit it; keyboard works fine via QEMU
   usb-kbd. Clock/timezone inside guest is Pacific (PST, Dec 28 11:5x) while host is
   Asia/Shanghai — cosmetic; enable NTP/choose timezone later if needed. No GPU
   acceleration / audio / USB passthrough.
-- **Key final evidence** (`evidence/`): `setup-assistant-first-frame.png` (03:50:09),
+- **Key final evidence** (`evidence/`): `clt-success-092437.png` ("The software was installed."), `clt-after-agree.png`, `clt-state-092036.png`, `clt-done-desktop-092516.png`, `after-unlock.png`, `monitor-0918/` (09:18+ monitor frames), `setup-assistant-first-frame.png` (03:50:09),
   `setup-1.png` (country), `setup-7.png` (Apple ID skip confirm), `setup-10.png`
   (account form), `acct-filled.png` (elite / 8-dot password), `setup-13-035610.png`
   (Location Services), `setup-19.png` (Choose Your Look), `setup-21.png` &
@@ -519,7 +542,8 @@ user session scope) is torn down, QEMU may be terminated with it; disk state per
 | `run-headless.sh` | launcher: start/stop/status/shot/reset/hmp, VNC + QMP + log |
 | `qmp.py` | stdlib QMP client: PNG screendump, key/type, absolute click/move, hmp, reset/quit |
 | `ssh/osx-kvm_ed25519` (+`.pub`) | host SSH key installed in guest `~/.ssh/authorized_keys` for passwordless `ssh -i ... -p 2222 elite@127.0.0.1` |
-| `clt-install.log` | output of background `softwareupdate -i "Command Line Tools for Xcode-16.2"` (download OK, install step failed — see §4 Build tooling) |
+| `clt-install.log` | output of the 04:03 `softwareupdate -i` attempt (download OK, install step failed; CLT finally installed via GUI Installer at 09:23 — see §4 Build tooling) |
+| `monitor-0918.log`, `evidence/monitor-0918/` | re-armed OOM-guard monitor from 09:20 (after the 04:06 session-end) |
 | `evidence/setup-*.png`, `desktop-*.png`, `acct-filled.png`, `ssh-*.png`, `terminal-open.png` | Setup Assistant + desktop + SSH evidence screenshots |
 | `OpenCore/OpenCore-debug.qcow2` | copy of OpenCore.qcow2 with verbose boot-args (diagnostics) |
 | `evidence/` | install/boot screenshots (PNG), `evidence/install-monitor/` periodic frames |

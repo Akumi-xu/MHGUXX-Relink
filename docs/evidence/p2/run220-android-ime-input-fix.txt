@@ -64,3 +64,9 @@ B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径—
 - 账户：`elite` / `elite123`（管理员，sudo 可用；见 DEPLOY-NOTES §4）。SSH：Remote Login On（`launchctl load -w .../ssh.plist`，`systemsetup` 遇 TCC 错；持久化）；密码与密钥均验证：`sshpass -p elite123 ssh -p 2222 elite@127.0.0.1` → PASSWORD_LOGIN_OK；`ssh -i .work/OSX-KVM/ssh/osx-kvm_ed25519 -p 2222 -o IdentitiesOnly=yes elite@127.0.0.1` → KEY_LOGIN_OK；scp 可用。
 - VM：pid 249576，QEMU RSS 4.26GB，宿主可用 ~3.34GB，qcow2 30,188MiB；VNC 127.0.0.1:5901；QMP `.work/OSX-KVM/qmp.sock`；monitor-install.sh + OOM guard (<1500MB 自动停) 仍运行。
 - 构建工具：CLT for Xcode-16.2 下载完成（~734MB）但 `softwareupdate -i` 报 "Error installing updates."；`xcode-select -p` 未就绪（待 GUI/Terminal 重试或 `xcode-select --install`）；Homebrew/Rust/Relink 依赖未装。恢复/使用/驱动步骤见 run220-osx-kvm-deploy.txt §4/§5。
+
+== OSX-KVM CLT 安装完成（09:25 更新）==
+- Xcode Command Line Tools 已通过桌面安装器于 09:17–09:23 补装完成：`xcode-select -p` → `/Library/Developer/CommandLineTools`；Apple clang 16.0.0、GNU Make 3.81、git 2.39.5、Python 3.9.6、Swift 6.0.3；guest `~/buildtest/` 实测 clang 编译运行 Mach-O 64-bit x86_64、make、swiftc、git commit 均通过。
+- VM 状态：pid 249576，已连续运行 6h23m；macOS 14.8.10 (23J643)，4GB/4vCPU/128GB；用户名 elite/密码 elite123（锁屏同）；SSH 密钥/密码、VNC 5901、QMP qmp.sock 照旧；宿主可用内存 ~2.9–3.2GB，OOM guard（<1.5GB 先截图再优雅停）已重挂；建议不要同时跑吃内存大任务。
+- 未装 Xcode IDE、Homebrew、Rust、Relink 依赖；x86_64 + vmware-svga 无 Metal/GPU 直通：可编译/无头测试，不能验证可玩 Metal/MoltenVK Mac 版。
+- 证据：`.work/OSX-KVM/evidence/clt-success-092437.png`、`clt-done-desktop-092516.png`、`desktop-final.png`；完整步骤/续跑见 `run220-osx-kvm-deploy.txt`（09:25 版）§4/§5。
