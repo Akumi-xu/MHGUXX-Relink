@@ -83,3 +83,9 @@ run222：裸机黑苹果（路线 A）准备状态（2026-12-29 10:10，尚未�
 == 12:55：准备 npci 小步测试变体；明确不屏蔽 RTX 2060 ==
 - 新增 ocvalidate 0 错：`config-debug6-npci2000.plist`（debug4-nvmefix + npci=0x2000）、`config-debug6b-npci3000.plist`（+ npci=0x3000）；只在确认 BIOS Above 4G 状态+整屏照片后按需测试；备选 `debug5-block-nvme`（无 NVMeFix，Block IONVMeFamily）。
 - 明确不加：`-wegnoegpu`、`nv_disable=1`、RTX 2060 的 `disable-gpu`、i7-10750H 不存在的 iGPU `AAPL,ig-platform-id`、SSDT-PNLF/ALS（无 Intel iGPU；面板接 NVIDIA；1401 单 Discrete 不 disable GPU、非 Integrated 不加 PNLF；NullMoth 禁止隐藏 NVIDIA）。
+
+== 13:00：BIOS 无 Above 4G Decoding 选项（用户确认）==
+- 用户确认 BIOS S07 1.0 没有 Above 4G Decoding 选项。Linux 侧：RTX 2060 `resource1_resize` 支持到 64GB，但当前 BAR1=256M、根端口 00:01.0 仅 32-bit 窗口（Memory a0000000-b20fffff 289M；IO 4K），无 64-bit 窗口；An AMI setup variables present (`SaSetup-72c5e28c...` 540B, `Setup-ec87d643...`, `PchSetup`, `CpuSetup`) but no IFR/BIOS image to locate hidden offset; 改 Setup 变量风险高，暂不碰。
+- 1401 `guide.py`：NVIDIA 构建要求 Above 4G Decoding On（驱动把显存映射到 4G 以上）、ReBAR On；但“Most laptops don't show this setting. If yours doesn't, skip it.”；诊断 `diagnose.py` 也只在 PCI configuration 卡住时要求开；说明**无 Above 4G 仍可能完成 macOS 安装**，但**装好驱动后可能屏幕停在启动文本**（guide 原话，10-07 RTX 5060 实测）；`bootfix.py` 现场统计：256MB 窗口 + 无 ReBAR → 首次驱动启动慢（≤~2 分钟）然后可能能工作。RTX 2060 6GB/256MB 属待实测。
+- 安装阶段保持 `ResizeAppleGpuBars=0`（小 BAR），不要开 ReBAR；装完再实测 NullMoth；若驱动无法点亮，再评估：隐藏 BIOS 选项（setup_var/IFR，高风险）、厂商 BIOS 更新（S07 2020）、小 BAR 慢启动、换硬件。
+- 当前 `[IGPU1] setPowerState::2937: inNewPowerState: 2` 仍无照片/日志（044638 全 0）；下一步按 `debug6-npci2000` → `debug6b-npci3000` → `debug5-block-nvme` 小步测试；等 2–3min、看 Caps Lock、拍整屏；不屏蔽 RTX 2060、不加 PNLF/DeviceProperties。另需 BIOS CSM/Secure Boot/ReBAR 状态。

@@ -160,3 +160,32 @@ sudo bash /home/elite/Downloads/apply-oc-config.sh debug6-npci2000     # 无效�
 ```
 另外若怀疑 NVMeFix 本身参与，可试 `debug5-block-nvme`（不加载 NVMeFix，直接 Block IONVMeFamily；NVMe 被忽略，安装目标在 SATA）。
 **不要加**：`-wegnoegpu`、`nv_disable=1`、给 RTX 2060 的 `disable-gpu`、给不存在的 Intel 核显的 `AAPL,ig-platform-id`、SSDT-PNLF/ALS。
+
+---
+
+## 13:00 更新：BIOS 没有 Above 4G Decoding 选项
+
+已确认：BIOS S07 1.0 菜单里**没有 Above 4G Decoding**（也没有 Re-Size BAR 的 BIOS 开关；Linux 下 RTX 2060 的 `resource1_resize` 支持到 64GB，但当前 BAR1=256M、根端口 00:01.0 只有 32-bit 窗口 `a0000000-b20fffff`，说明固件当前没给 Above 4G/64-bit 窗口）。
+
+### 这对安装和驱动分别意味着什么（1401/NullMoth 文档原话）
+
+- **安装 macOS 阶段**：1401 `guide.py` 明确说 “Most laptops don't show this setting. If yours doesn't, skip it.”；`diagnose.py` 也只在 PCI configuration 卡住时建议开；**没有 Above 4G 通常仍能完成安装**（我们已走到安装器/早期启动）。安装阶段保持 `ResizeAppleGpuBars=0`（小 BAR）即可，**不要**去开 ReBAR（诊断建议安装时 ReBAR Off）。
+- **装好后的 NullMoth 驱动**：`guide.py` 对 NVIDIA 构建说 Above 4G/ReBAR 是 “Required by the NVIDIA driver: it maps the card's full memory above 4 GB”，并警告“With Above 4G or Resizable BAR off, macOS installs fine but, once the driver is in, the screen stays on the startup text”；`bootfix.py` 的现场统计又说 256MB 小窗口 + 无 ReBAR 时首次驱动启动可能慢（最多 ~2 分钟）然后能工作。RTX 2060 Mobile 6GB + 256MB BAR 属于后者可能性，需要实际装完试。
+- 结论：**先想办法把系统装进 sda5，再面对驱动阶段**；如果装完后驱动不亮/卡 startup text，再考虑：
+  1. BIOS 隐藏选项（本机有 `SaSetup`/`Setup` 等 AMI UEFI 变量，理论上可用 `setup_var`/改 Setup 变量打开隐藏的 Above 4G/Above 4GB MMIO，但需要先从固件 IFR 找到偏移，**风险高**，暂不碰）；
+  2. 厂商更新 BIOS（S07 1.0 是 2020 年的；若有新版可能加 ReBAR/Above4G）；
+  3. 接受小 BAR 慢启动（若实测可用）；
+  4. 换机/换方案。
+
+### 当前 `[IGPU1] setPowerState::2937: inNewPowerState: 2` 卡点（仍缺照片）
+
+- 先按顺序试（都**不屏蔽 RTX 2060**、不加 PNLF/DeviceProperties）：
+```bash
+sudo bash /home/elite/Downloads/apply-oc-config.sh debug6-npci2000     # PCI 相关 boot-arg
+# 不行：
+sudo bash /home/elite/Downloads/apply-oc-config.sh debug6b-npci3000
+# 再不行（排除 NVMeFix/IONVMeFamily 参与）：
+sudo bash /home/elite/Downloads/apply-oc-config.sh debug5-block-nvme
+```
+- 每次重启后：等 **2–3 分钟**（上电/PCI 可能慢），看 Caps Lock 是否响应；**拍整屏最后 30–60 行**；回 Linux 后 `collect-oc-logs.sh`。
+- 需要的补充信息：BIOS 里 **CSM / Secure Boot / Resizable BAR** 各是什么状态/有没有；以及最关键的**整屏 verbose 照片**（确认是否真停在 IGPU1，是否后面还有别的行）。
