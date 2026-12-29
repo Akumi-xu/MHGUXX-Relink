@@ -24,3 +24,11 @@ run223：1.0-preview 独立编号预览版发布（2026-12-29）
 - 资产：Linux / Windows / Android / SHA256SUMS-1.0-preview.txt；GitHub pre-release `1.0-preview`（title `1.0-preview — Runtime Mods P2 预览版（独立编号第一版）`，`isPrerelease=true`）；tag `1.0-preview` 指向最终发布文档提交。
 - 清理：旧 release/tag `0.30.0-preview` 删除（run209 约定）；临时 repo `MEKCCK/relink-win-build` 删除；`/tmp/relink-win-ci`、`/tmp` 编译日志等临时文件清理；`generated.before-restable` 删除。
 - 未验证：Windows/Android 真机、OHOS 构建/HAP/真机（无 SDK/设备）、联机双客户端/多人、#573 Definitive Edition 实际大文件集、Mac 版（后续计划）。
+
+== 发布结果（发布后补记）==
+- GitHub pre-release: https://github.com/MHRelink/MHGUXX-Relink/releases/tag/1.0-preview （title `1.0-preview — Runtime Mods P2 预览版（独立编号第一版）`，`isPrerelease=true`；tag `1.0-preview` → `715f4fa4`（annotated tag）→ commit `e7d6c73f`（发布文档提交；代码为 `cc834cac` + PR #67 `87336f3d`））。
+- 远端 4 资产 digest 与本地 `dist/SHA256SUMS-1.0-preview.txt` 一致：Linux `29daca7b…` / Windows `eca7b868…` / Android `e2249f2f…` / SHA256SUMS `d00168f9…`。
+- 按 run209 约定清理：旧 release/tag `0.30.0-preview` 已删除（远端 tag 删除；本地 tag 删除）；当前仅保留 `1.0-preview` release/tag。
+- 临时个人镜像 `MEKCCK/relink-win-build` 已删除（其 run `52464988090` 成功，artifact 已下载并用于 Windows 包）；`/tmp/relink-win-ci`、`/tmp/relink-linux-1.0`、`.work/run223` 临时构建目录已清理。
+- 说明：org `MHRelink` 的 Actions 当前被禁用（`workflow_dispatch` 返回 HTTP 422 "Actions has been disabled for this repository"；repo `actions/permissions` 显示 enabled=true，org API 需 admin:org 权限无法检查/修改）。后续要让 `windows-runtime.yml` 回到 org 内运行，需要组织管理员在 GitHub 组织设置/Billing 中恢复 Actions；本次 Windows 包由同源码快照在个人镜像构建后在本机合入 `mhgugame.dll`。
+- 未做：Linux 新包游戏内 smoke（仅自动测试+构建）；Windows/Android 真机；OHOS 构建/HAP；联机/多人；#573 Definitive Edition 实际大文件集；Mac 版（后续计划）。
