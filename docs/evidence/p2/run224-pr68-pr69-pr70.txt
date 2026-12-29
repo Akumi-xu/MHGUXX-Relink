@@ -1,0 +1,23 @@
+run224：审查并合并 PR #68 / #69 / #70（slamacraft，2026-12-29）
+
+== 合并结果 ==
+- #70 `fix(sdk): avoid blank rows in hit-settle CSV output on Windows`（`30f13e14`）→ merge `0165468b`；2 文件 +6/−3。
+- #68 `feat(wasm): support indexed scene triangle submissions`（`f601c431`）→ merge `ff930853`；7 文件 +70/−8。
+- #69 `feat(wasm): expose callback-scoped registration errors`（`bff606fa`）→ merge `c23967e1`；8 文件 +170/−24。
+- 三个分支单独均 MERGEABLE/CLEAN；按 #70 → #68 → #69 顺序合并无冲突；master 最新 `c23967e1`。PR 分支无 CI checks（org MHRelink Actions 仍被禁用，未重跑 Windows CI）；审查 + 本地测试后 approve/merge。
+
+== 审查要点 ==
+- #68：`rm_scene_submit_indexed_v1(flags, vertices, count, indices, index_count, depth_span)` → WAMR import `(iiiiif)i`；`wasm_scene_vertices()` 校验 `count<=RM_SCENE_MAX_VERTICES_V1`、4 字节对齐、`wasm_buffer` 线性内存范围；索引校验 `n<=RM_SCENE_MAX_INDICES_V1`、2 字节对齐、`wasm_buffer`；复用 `RmSceneIndexedV1` + 既有 scene queue（索引范围/图集/深度淡出/复制/预算），宿主补 `RM_SCENE_INDEXED_V1`；失败返回 −1 不发布；旧 `rm_scene_submit_v1`/Native ABI/渲染器不变；SDK/API 文档更新；wasm fixture 覆盖越界索引、空/错位指针、超限 count/index_count、非法深度、恢复后重试与缓冲区复用。
+- #69：9 个同步注册入口（`hook_add`/`hook_add_addr`/`insn_add`/`event_add`/`hud_add`/`register_content`/`register_style_module`/`register_controller`/`register_monsters_v2`）统一包装：仅在本模组 `wasm_enter`（`rmod_init` 与回调）内捕获 `set_error`，不读全局 `last_error`；`RmErrorCapture` 为 `__thread` + 每次进入独立栈缓冲（嵌套回调各自独立，返回恢复）；成功清空，失败用 host 诊断或 fallback；`rm_registration_error_v1(out,cap)`：`(0,0)` 查长度、`cap` 不足/无效/越界/`cap<=len` 返回 −1 且不部分写入、不写越界；无堆分配、无 Native ABI 变更；测试覆盖 host/missing-export 错误、精确大小/非法输出范围、成功清空、新回调清空、同模组指令 hook 重入嵌套错误隔离；无 WASM 构建 1769 通过。
+- #70：`scripts/hit_settle_csv.py` CLI 入口 `sys.stdout.reconfigure(newline="")`，让 csv writer 独占 CRLF，避免 Windows 文本模式二次翻译成 `\r\r\n`；`tests/test_hit_settle_csv.py` 以字节捕获校验 `b"\r\r\n" not in stdout`，再用 `newline=""` 解码解析；不改日志生成/29 列格式。
+
+== 验证（本地 Linux，TMPDIR=.work/tmp；日志 .work/run224/）==
+- `make -j8`：rc=0。
+- `make ci`：rc=0；`[runtime-mod-test] 2191 checks, 0 failures`（双后端；基线 2183 + #68/#69 新增 8）；docs-links 97/0；rmod_check 0/0（24）；audio-pack 57；hit-settle/actions/native-abi v17 等 OK。
+- `make RM_WASM=0 test-runtime-mod`：**1769 checks, 0 failures**。
+- `python3 tests/test_hit_settle_csv.py`：**12 checks, 0 failures**（Linux 通过；Windows 由作者验证原始修复）。
+- `make test-rmod-sdk`：全部示例 `rmod_check: 0 error(s), 0 warning(s)`；`make test-native-abi`：v17/992B 等 OK；`make test-gu-content`：461/461/473/0 + originals；`make test-actions`：2,983,473 checks 0 failures。
+- 未做：Windows CI/Android 构建/真机/游戏内渲染（org Actions 被禁用；WASM 场景索引仅自动测试与 fixture 验证，作者未声明 GPU/真机性能收益）。
+
+== 其他 ==
+- 按用户要求不再使用 `/tmp` 作为工作临时目录：测试日志/对象/临时文件均放工作区 `.work/`；`TMPDIR` 指向 `.work/tmp`；此前 `/tmp` 遗留的本次任务文件已清理（`/tmp` 当前无我方构建文件）。

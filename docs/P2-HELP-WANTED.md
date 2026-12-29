@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.30.0-preview`（2026-12-28，第六版；**当前唯一保留的 release/tag**；旧 preview 0.25–0.29 已于 run209 清理，0.28 已撤回）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前 master 已合入 PR #56/#57/#58/#60/#61（run213），下一次预览版需重建；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run223 后；**1.0-preview** 已发布（独立版本号第一版；旧 0.30.0-preview 已按惯例清理）；PR #56–#67 + 上游 #573 已合入；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **2183 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **97/0** + hit-settle-csv 7 + rmod_check **24**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **461/461/473/0** hooks；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0/0）；`make test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；宿主导出 **59 项**；RM 架构/冲突规则见 [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) §6；Android IME/轴输入修复见 [ANDROID-INPUT-FIXES.md](ANDROID-INPUT-FIXES.md)；OHOS 超帧/超分见 [PORTING-framegen-upscale-vrs.md](ohos-accel/PORTING-framegen-upscale-vrs.md)。
+> 当前 master 基线（run224 后；**1.0-preview** 已发布，其后合并 PR #68/#69/#70 尚未发布下一版；独立版本号；旧 0.30.0-preview 已清理；PR #56–#67 + 上游 #573 已合入；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **2191 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **97/0** + hit-settle-csv 7 + rmod_check **24**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **461/461/473/0** hooks；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0/0）；`make test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；宿主导出 **59 项**；RM 架构/冲突规则见 [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) §6；Android IME/轴输入修复见 [ANDROID-INPUT-FIXES.md](ANDROID-INPUT-FIXES.md)；OHOS 超帧/超分见 [PORTING-framegen-upscale-vrs.md](ohos-accel/PORTING-framegen-upscale-vrs.md)。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 内置内容 ports / 转换器清理（run205，2026-12-28）
@@ -41,6 +41,12 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## PR #68/#69/#70 审查/合并（run224，2026-12-29）
+
+- slamacraft：**#70**（`0165468b`）Windows hit-settle CSV `
+` 空行修复 + 原始输出测试；**#68**（`ff930853`）WASM 索引场景三角形 `rm_scene_submit_indexed_v1`（复用 `RmSceneIndexedV1`/scene queue，4B/2B 对齐、线性内存/上限/索引校验，无 ABI 变更）；**#69**（`c23967e1`）WASM `rm_registration_error_v1`（9 个同步注册入口按 callback/嵌套隔离捕获 `set_error`，成功清空，无堆分配/ABI 变更）。
+- 三个分支均无 CI checks（org Actions 禁用，未重跑 Windows CI）；本地 `make ci` **2191** 双后端、docs 97/0、`RM_WASM=0` **1769**、`test-rmod-sdk`、`test-native-abi` v17、`test-hit_settle_csv.py` **12**、`test-gu-content`、`test-actions` 2,983,473 全部通过后合并。未验证 Windows/Android/真机/游戏内渲染；证据 `evidence/p2/run224-pr68-pr69-pr70.txt`。
 
 ## 1.0-preview 独立编号预览版发布（run223，2026-12-29）
 
