@@ -147,3 +147,16 @@ sudo bash /home/elite/Downloads/apply-oc-config.sh debug4-nvmefix
   1. **BIOS**：Above 4G Decoding = Enabled、CSM = Disabled、Secure Boot = Disabled（仍没确认！NullMoth 明确要求 Above 4G ON；请告诉我 BIOS 里是否**存在**这个选项）。
   2. 拍下整屏 verbose 最后 30–60 行；等 2–3 分钟看是否只是慢（有些机器 PCI/GPU 上电会停 ~1 分钟）；Caps Lock/键盘是否还有反应。
   3. 若 Above 4G 已开、且照片确认就停在 IGPU1：再考虑 PCI 相关 boot-arg（如 `npci=0x2000`/`0x3000` 小步测试），以及确认是否用 debug5 的 Block NVMe 也相同；**不会**做屏蔽 RTX 2060 的 DeviceProperties。
+
+### 补充：安全的小步测试变体（只改 PCI 相关 boot-arg，不屏蔽 RTX 2060）
+
+已生成并 ocvalidate 校验：
+- `config-debug6-npci2000.plist`：debug4-nvmefix + `npci=0x2000`
+- `config-debug6b-npci3000.plist`：debug4-nvmefix + `npci=0x3000`
+
+仅在以下情况再试（先给整屏照片/确认 BIOS Above 4G 状态）：
+```bash
+sudo bash /home/elite/Downloads/apply-oc-config.sh debug6-npci2000     # 无效再 debug6b-npci3000
+```
+另外若怀疑 NVMeFix 本身参与，可试 `debug5-block-nvme`（不加载 NVMeFix，直接 Block IONVMeFamily；NVMe 被忽略，安装目标在 SATA）。
+**不要加**：`-wegnoegpu`、`nv_disable=1`、给 RTX 2060 的 `disable-gpu`、给不存在的 Intel 核显的 `AAPL,ig-platform-id`、SSDT-PNLF/ALS。

@@ -79,3 +79,7 @@ run222：裸机黑苹果（路线 A）准备状态（2026-12-29 10:10，尚未�
 - 最新 backup `config.before-debug4-nvmefix-20261229-124556.plist` → 12:45:56 重新应用 debug4-nvmefix；12:46:38 启动（日志 044638，仍 262144 全 0；无 panic 文件）。用户/helper：NVMe panic 已解决，系统停在 `[IGPU1] setPowerState::2937: inNewPowerState: 2`。
 - 硬件核验：`lspci` 仅 `01:00.0 NVIDIA TU106M RTX 2060 Mobile` + 01:00.1/2/3（audio/USB/UCSI）；**无 00:02.0 Intel iGPU**；DSDT 仅残留空 `GFX0@00:02.0`（无 PCI function）。1401 `hardware_customizer.py` 仅在多 GPU 时 disable GPU；`acpi_guru.py` 仅在“笔记本+最后 GPU=Integrated”时加 ALS/PNLF；本机为 Discrete NVIDIA → **不加 disable-gpu / ig-platform-id / PNLF/ALS**；NullMoth README：No DeviceProperties needed for NVIDIA card；禁止 `nv_disable=1`/`-wegnoegpu`（会隐藏唯一显卡，驱动无法起）。`setPowerState::2937:inNewPowerState: 2` 在参考日志里也见于 `[AHCI][PRT]` 设备（PCI/AGDC 通用电源日志），`[IGPU1]` 不能直接当作 Intel 核显。
 - 结论：拒绝“给 i7-10750H 核显注入 + 屏蔽 RTX 2060 + SSDT-PNLF”的方向（会破坏 NullMoth）；下一步需：① BIOS Above 4G Decoding 是否存在/已开 + CSM/Secure Boot 状态；② 整屏最后 30–60 行照片（确认是否真停在 IGPU1、是否只是慢/其它挂点）；③ 等 2–3 分钟/Caps Lock 活性；再据现场决定 `npci=` 等 PCI 小步测试或其它。
+
+== 12:55：准备 npci 小步测试变体；明确不屏蔽 RTX 2060 ==
+- 新增 ocvalidate 0 错：`config-debug6-npci2000.plist`（debug4-nvmefix + npci=0x2000）、`config-debug6b-npci3000.plist`（+ npci=0x3000）；只在确认 BIOS Above 4G 状态+整屏照片后按需测试；备选 `debug5-block-nvme`（无 NVMeFix，Block IONVMeFamily）。
+- 明确不加：`-wegnoegpu`、`nv_disable=1`、RTX 2060 的 `disable-gpu`、i7-10750H 不存在的 iGPU `AAPL,ig-platform-id`、SSDT-PNLF/ALS（无 Intel iGPU；面板接 NVIDIA；1401 单 Discrete 不 disable GPU、非 Integrated 不加 PNLF；NullMoth 禁止隐藏 NVIDIA）。
