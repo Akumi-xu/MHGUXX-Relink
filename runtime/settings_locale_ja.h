@@ -50,6 +50,8 @@ static inline const char *settings_text_ja(const char *english) {
         {"Move down", "下へ移動"},
         {"Checking for conflicts...", "競合を確認中…"},
         {"No conflicts found", "競合は見つかりませんでした"},
+        {"Shared LDN port", "共有 LDN ポート"},
+        {"Broadcast can reach multiple sockets. Unicast reaches at most one. Use separate ports for independent receivers.", "ブロードキャストは複数のソケットで受信できます。ユニキャストを個別に受信するには別々のポートを使ってください。"},
         {"%s and %s both change %d file(s); %s is used", "%s と %s はどちらも %d 個のファイルを変更します。%s を使用します"},
         {"Mods change the same files (%d): select to review", "同じファイルを変更する MOD が %d 件あります：選択して確認"},
         {"Mod conflicts", "MOD の競合"},

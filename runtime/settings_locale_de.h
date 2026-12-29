@@ -50,6 +50,8 @@ static inline const char *settings_text_de(const char *english) {
         {"Move down", "Nach unten"},
         {"Checking for conflicts...", "Prüfe auf Konflikte..."},
         {"No conflicts found", "Keine Konflikte gefunden"},
+        {"Shared LDN port", "Geteilter LDN-Port"},
+        {"Broadcast can reach multiple sockets. Unicast reaches at most one. Use separate ports for independent receivers.", "Broadcasts können mehrere Sockets erreichen. Für getrennten Unicast-Empfang eigene Ports verwenden."},
         {"%s and %s both change %d file(s); %s is used", "%s und %s ändern beide %d Datei(en); %s wird verwendet"},
         {"Mods change the same files (%d): select to review", "Mods ändern dieselben Dateien (%d): auswählen zum Prüfen"},
         {"Mod conflicts", "Mod-Konflikte"},
