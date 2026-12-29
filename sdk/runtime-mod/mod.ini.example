@@ -10,6 +10,7 @@ author = Your Name
 description = One line about what the mod does
 homepage = https://example.com/my-mod
 license = MIT
+# provides = my-alias, shared-lib   # optional aliases for dependency/conflict/advisory/load_order entries: comma/space separated [A-Za-z0-9._-]{1,48}, max 16, unique, not this mod's id
 kind = lua                  # lua | native (wasm comes in Phase 2)
 api = 1                     # rm.api_version() / native API version
 game = 1.4.0                # required game version for this build
@@ -27,15 +28,23 @@ jit = auto                  # LuaJIT only: auto/on (fast, default) | off (interp
 # startup_aspect = 4:3
 # Legacy "permissions = ..." fields are accepted and ignored.
 
-# Optional MC-style dependencies (mod IDs + semver ranges):
+# Optional MC-style dependencies (mod IDs or provides aliases + semver ranges). A target name may appear in only
+# one of the six dependency/conflict/advisory sections below; aliases resolve exact mod id first, then any provider.
 # [dependencies]            # required: missing/wrong version/failed load => this mod does not load
 # some-lib = >=1.0.0, <2.0.0
 # [optional_dependencies]   # absent => fine; present => version must match; loads before this mod if present
 # nice-lib = >=1.0.0
 # [conflicts]               # if present and version matches => this mod does not load
 # bad-mod = >=1.0.0
+# [recommends]              # advisory only: absent/disabled/version mismatch => warning/advisory, load continues
+# nice-mod = >=1.0.0
+# [suggests]                # hint-level advisory only; never fails a load
+# optional-tool = *
+# [soft_conflicts]          # if present and version matches => warning/advisory only, load continues
+# known-buggy = >=1.0.0
 # [load_order]              # ordering against mods that are enabled (missing targets are ignored)
 # after = some-lib
 # before = other-mod
+# Aliases work in every section above and [load_order] after/before; dependency/load-order/alias cycles are errors.
 # Version ranges: 1.2.3 (exact), 1.2.x, >=1.0.0, >1.0.0, <=2.0.0, <2.0.0, =1.0.0, ^1.2.0, ~1.2.0,
 #   [1.0.0,2.0.0), (1.0.0,2.0.0], comma/space = AND, "||" = OR, "*" = any.

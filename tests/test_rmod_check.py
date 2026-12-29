@@ -237,6 +237,178 @@ end
         self.make("b", extra="[dependencies]\na = >=1.0.0")
         e, _ = self.errors(self.tmp / "a")
         self.assertTrue(any("dependency cycle" in x for x in e), e)
+        self.assertTrue(any("a requires b" in x and "b requires a" in x and "a -> b -> a" in x for x in e), e)
+
+    def test_provides_manifest_validation(self):
+        self.assertEqual(self.errors(self.make(fields={"provides": "alias-a, alias-b"})), ([], []))
+        e, _ = self.errors(self.make(fields={"provides": ""}))
+        self.assertTrue(any("provides" in x and "empty" in x for x in e), e)
+        e, _ = self.errors(self.make(fields={"provides": "ok, bad/alias"}))
+        self.assertTrue(any("provides" in x and "bad alias 'bad/alias'" in x for x in e), e)
+        e, _ = self.errors(self.make(fields={"provides": "dup, dup"}))
+        self.assertTrue(any("provides" in x and "duplicate alias 'dup'" in x for x in e), e)
+        e, _ = self.errors(self.make(fields={"provides": "testmod, ok"}))
+        self.assertTrue(any("provides" in x and "duplicates mod id" in x for x in e), e)
+        e, _ = self.errors(self.make(fields={"provides": ", ".join(f"a{i}" for i in range(17))}))
+        self.assertTrue(any("too many [mod] provides aliases" in x for x in e), e)
+
+    def test_provides_required_optional_alias_resolution(self):
+        self.make("core-impl", fields={"version": "2.1.0", "provides": "core, core-api"}, lua="rm.log('info', 'x')\n")
+        self.assertEqual(self.errors(self.make(extra="[dependencies]\ncore = >=2.0.0")), ([], []))
+        self.assertEqual(self.errors(self.make(extra="[dependencies]\ncore-api = >=2.0.0, <3.0.0")), ([], []))
+        self.assertEqual(self.errors(self.make(extra="[optional_dependencies]\ncore = >=2.0.0")), ([], []))
+        e, _ = self.errors(self.make(extra="[dependencies]\ncore = >=3.0.0"))
+        self.assertTrue(any("required dependency alias 'core' needs >=3.0.0" in x and "core-impl 2.1.0" in x for x in e), e)
+        e, _ = self.errors(self.make(extra="[optional_dependencies]\ncore = >=3.0.0"))
+        self.assertTrue(any("optional dependency alias 'core' needs >=3.0.0" in x and "core-impl 2.1.0" in x for x in e), e)
+        e, _ = self.errors(self.make(extra="[optional_dependencies]\nnope = >=1.0.0"))
+        self.assertEqual(e, [])
+
+    def test_provides_multi_provider_and_conflicts(self):
+        self.make("impl-a", fields={"version": "1.5.0", "provides": "core"}, lua="rm.log('info', 'x')\n")
+        self.make("impl-b", fields={"version": "2.1.0", "provides": "core"}, lua="rm.log('info', 'x')\n")
+        # required: any matching provider satisfies; mismatch lists all providers.
+        self.assertEqual(self.errors(self.make(extra="[dependencies]\ncore = >=2.0.0")), ([], []))
+        e, _ = self.errors(self.make(extra="[dependencies]\ncore = >=3.0.0"))
+        self.assertTrue(any("providers: impl-a 1.5.0, impl-b 2.1.0" in x for x in e), e)
+        # hard conflict: any matching provider is an error; non-matching ranges are clear.
+        e, _ = self.errors(self.make(extra="[conflicts]\ncore = >=2.0.0"))
+        self.assertTrue(any("conflicts with alias 'core'" in x and "provider impl-b 2.1.0" in x for x in e), e)
+        e, _ = self.errors(self.make(extra="[conflicts]\ncore = >=1.0.0"))
+        self.assertTrue(any("provider impl-a 1.5.0, impl-b 2.1.0" in x for x in e), e)
+        self.assertEqual(self.errors(self.make(extra="[conflicts]\ncore = >=3.0.0")), ([], []))
+
+    def test_exact_id_wins_over_alias_and_self_aliases(self):
+        self.make("core", fields={"version": "1.0.0"}, lua="rm.log('info', 'x')\n")
+        self.make("impl-b", fields={"version": "2.1.0", "provides": "core"}, lua="rm.log('info', 'x')\n")
+        # Exact sibling id wins over alias providers even when only the alias provider matches the range.
+        e, _ = self.errors(self.make(extra="[dependencies]\ncore = >=2.0.0"))
+        self.assertTrue(any("required dependency 'core' needs >=2.0.0, sibling is 1.0.0" in x for x in e), e)
+        # A self-provided alias is a self-reference (error in hard tiers, warning in advisory tiers).
+        e, _ = self.errors(self.make(mod="selfdep", fields={"provides": "alias-dep"}, extra="[dependencies]\nalias-dep = *"))
+        self.assertTrue(any("itself (alias)" in x for x in e), e)
+        e, _ = self.errors(self.make(mod="selfopt", fields={"provides": "alias-opt"}, extra="[optional_dependencies]\nalias-opt = *"))
+        self.assertTrue(any("itself (alias)" in x for x in e), e)
+        e, _ = self.errors(self.make(mod="selfcon", fields={"provides": "alias-con"}, extra="[conflicts]\nalias-con = *"))
+        self.assertTrue(any("itself (alias)" in x for x in e), e)
+        e, w = self.errors(self.make(mod="selfrec", fields={"provides": "alias-rec"}, extra="[recommends]\nalias-rec = *"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("itself (alias; advisory only)" in x for x in w), w)
+        e, w = self.errors(self.make(mod="selfrec-exact", extra="[recommends]\nselfrec-exact = *"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("[recommends] 'selfrec-exact' refers to this mod itself" in x for x in w), w)
+        e, w = self.errors(self.make(mod="selfsug-exact", extra="[suggests]\nselfsug-exact = *"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("[suggests] 'selfsug-exact' refers to this mod itself" in x for x in w), w)
+        e, w = self.errors(self.make(mod="selfsoft-exact", extra="[soft_conflicts]\nselfsoft-exact = *"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("[soft_conflicts] 'selfsoft-exact' refers to this mod itself" in x for x in w), w)
+
+    def test_advisory_tiers_are_warnings(self):
+        self.make("lib", fields={"version": "2.1.0"}, lua="rm.log('info', 'x')\n")
+        # recommends: missing / mismatch -> warning; matching sibling -> clean.
+        e, w = self.errors(self.make(extra="[recommends]\nghost = >=1.0.0"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("[recommends] 'ghost'" in x and "not in a sibling" in x and "advisory only" in x for x in w), w)
+        e, w = self.errors(self.make(extra="[recommends]\nlib = >=3.0.0"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("[recommends] 'lib' needs >=3.0.0" in x and "sibling is 2.1.0" in x for x in w), w)
+        self.assertEqual(self.errors(self.make(extra="[recommends]\nlib = >=2.0.0")), ([], []))
+        # suggests: missing / mismatch -> hint warning; matching -> clean.
+        e, w = self.errors(self.make(extra="[suggests]\nhint-mod = *"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("[suggests] 'hint-mod'" in x and "hint; advisory only" in x for x in w), w)
+        e, w = self.errors(self.make(extra="[suggests]\nlib = >=3.0.0"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("[suggests] 'lib' needs >=3.0.0" in x for x in w), w)
+        self.assertEqual(self.errors(self.make(extra="[suggests]\nlib = >=2.0.0")), ([], []))
+        # soft conflicts: matching sibling -> warning; non-matching / absent -> clean.
+        e, w = self.errors(self.make(extra="[soft_conflicts]\nlib = >=2.0.0"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("[soft_conflicts] conflicts with sibling 'lib' version 2.1.0" in x and "advisory only" in x for x in w), w)
+        self.assertEqual(self.errors(self.make(extra="[soft_conflicts]\nlib = >=3.0.0")), ([], []))
+        self.assertEqual(self.errors(self.make(extra="[soft_conflicts]\nghost = *")), ([], []))
+        # Multi-provider advisory resolution: any matching provider satisfies recommends/suggests; any match is soft.
+        self.make("impl-a", fields={"version": "1.5.0", "provides": "core"}, lua="rm.log('info', 'x')\n")
+        self.make("impl-b", fields={"version": "2.1.0", "provides": "core"}, lua="rm.log('info', 'x')\n")
+        self.assertEqual(self.errors(self.make(extra="[recommends]\ncore = >=2.0.0\n[suggests]\nimpl-b = *")), ([], []))
+        e, w = self.errors(self.make(extra="[recommends]\ncore = >=3.0.0"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("providers: impl-a 1.5.0, impl-b 2.1.0" in x for x in w), w)
+        e, w = self.errors(self.make(extra="[soft_conflicts]\ncore = >=1.0.0"))
+        self.assertEqual(e, [])
+        self.assertTrue(any("conflicts with alias 'core'" in x and "provider impl-a 1.5.0, impl-b 2.1.0" in x for x in w), w)
+
+    def test_duplicate_target_across_sections(self):
+        self.make("lib", fields={"version": "2.1.0"}, lua="rm.log('info', 'x')\n")
+        cases = [
+            ("[dependencies]\nlib = >=1.0.0\n[recommends]\nlib = >=1.0.0\n", "[dependencies] and [recommends]"),
+            ("[optional_dependencies]\nlib = *\n[suggests]\nlib = *\n", "[optional_dependencies] and [suggests]"),
+            ("[conflicts]\nlib = >=9.0.0\n[soft_conflicts]\nlib = >=9.0.0\n", "[conflicts] and [soft_conflicts]"),
+        ]
+        for extra, where in cases:
+            e, _ = self.errors(self.make(extra=extra))
+            self.assertTrue(any("duplicate dependency entry 'lib'" in x and where in x for x in e), f"{where}: {e}")
+        # Duplicate entries inside the same section are rejected by the parser too (the loader fails the manifest).
+        e, _ = self.errors(self.make(extra="[dependencies]\nlib = >=1.0.0\nlib = >=2.0.0\n"))
+        self.assertTrue(any("duplicate dependency entry 'lib'" in x and "[dependencies]" in x for x in e), e)
+        # The same name is allowed as a plain dependency when no advisory entry repeats it; alias names are per-name.
+        e, w = self.errors(self.make(extra="[dependencies]\nlib = >=2.0.0\n[soft_conflicts]\nother = *\n"))
+        self.assertEqual((e, w), ([], []))
+
+    def test_optional_after_before_and_alias_cycles(self):
+        # Optional dependency cycle.
+        self.make("oa", extra="[optional_dependencies]\nob = *\n")
+        self.make("ob", extra="[optional_dependencies]\noa = *\n")
+        e, _ = self.errors(self.tmp / "oa")
+        self.assertTrue(any("dependency cycle" in x and "oa optional ob" in x and "ob optional oa" in x for x in e), e)
+        # [load_order] after cycle through provides aliases.
+        self.make("aa", fields={"provides": "x-alias"}, extra="[load_order]\nafter = y-alias\n")
+        self.make("ab", fields={"provides": "y-alias"}, extra="[load_order]\nafter = x-alias\n")
+        e, _ = self.errors(self.tmp / "aa")
+        self.assertTrue(any("dependency cycle" in x and "aa after alias 'y-alias' -> ab" in x
+                            and "ab after alias 'x-alias' -> aa" in x for x in e), e)
+        # Required dependency cycle through provides aliases.
+        self.make("ra", fields={"provides": "r-alias"}, extra="[dependencies]\nr-other = *\n")
+        self.make("rb", fields={"provides": "r-other"}, extra="[dependencies]\nr-alias = *\n")
+        e, _ = self.errors(self.tmp / "ra")
+        self.assertTrue(any("dependency cycle" in x and "ra requires alias 'r-other' -> rb" in x
+                            and "rb requires alias 'r-alias' -> ra" in x for x in e), e)
+        # [load_order] before cycle.
+        self.make("ba", extra="[load_order]\nbefore = bb\n")
+        self.make("bb", extra="[load_order]\nbefore = ba\n")
+        e, _ = self.errors(self.tmp / "ba")
+        self.assertTrue(any("dependency cycle" in x and "before" in x and "ba" in x and "bb" in x for x in e), e)
+        # A mod blocked by a cycle (after a cycle participant) is reported with the cycle and its blocking edge.
+        self.make("ca", extra="[dependencies]\ncb = *\n")
+        self.make("cb", extra="[dependencies]\nca = *\n")
+        self.make("ctail", extra="[load_order]\nafter = ca\n")
+        e, _ = self.errors(self.tmp / "ctail")
+        self.assertTrue(any("dependency cycle" in x and "ctail after ca" in x and "ca requires cb" in x for x in e), e)
+        # Alias ordering without a cycle is clean (exact id and unknown targets are accepted by [load_order]).
+        self.make("impl", fields={"provides": "core"}, lua="rm.log('info', 'x')\n")
+        self.assertEqual(self.errors(self.make(extra="[load_order]\nafter = core\nbefore = ghost-alias")), ([], []))
+        e, _ = self.errors(self.make(extra="[load_order]\nafter = bad/name"))
+        self.assertTrue(any("[load_order] after has bad mod id" in x for x in e), e)
+
+    def test_dependency_and_order_limits(self):
+        self.make("lib", fields={"version": "2.1.0"}, lua="rm.log('info', 'x')\n")
+        deps = "\n".join(f"d{i} = *" for i in range(33))
+        e, _ = self.errors(self.make(extra="[recommends]\n" + deps))
+        self.assertTrue(any("too many dependency entries (33; max 32)" in x for x in e), e)
+        order = ", ".join(f"m{i}" for i in range(17))
+        e, _ = self.errors(self.make(extra="[load_order]\nafter = " + order))
+        self.assertTrue(any("too many [load_order] after entries (17; max 16)" in x for x in e), e)
+
+    def test_multi_provider_transitive_dep_does_not_create_false_cycle(self):
+        # App requires alias `core`; both providers match, but one provider loads after App while the other is
+        # independent. The loader can satisfy App from the independent provider first, so this is not a cycle.
+        self.make("prov-b", fields={"version": "2.1.0", "provides": "core"},
+                  extra="[load_order]\nafter = app\n")
+        self.make("prov-c", fields={"version": "2.0.0", "provides": "core"})
+        d = self.make("app", extra="[dependencies]\ncore = >=2.0.0\n")
+        self.assertEqual(self.errors(d), ([], []))
+        self.assertEqual(self.errors(self.tmp / "prov-b"), ([], []))
 
     def test_wasm_mod(self):
         d = self.make(fields={"kind": "wasm", "lua": None, "wasm": "mod.wasm"}, lua=None)

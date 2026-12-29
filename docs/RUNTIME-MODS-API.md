@@ -108,9 +108,17 @@ dep-lib = >=2.0.0, <3.0.0
 extra = >=1.0.0
 [conflicts]
 bad-mod = >=0.1.0
+[recommends]
+recommended-mod = >=1.0.0
+[suggests]
+hint-mod = *
+[soft_conflicts]
+maybe-bad = >=0.1.0
 [load_order]
 after = dep-lib
 ```
+`[mod]` 可写 `provides = alias1, alias2`；所有段与 `[load_order]` 可用别名。**依赖分级（2026-12-30，已实现/离线验证）**：`[dependencies]` 硬依赖（缺失/禁用/失败/版本不符→失败）；`[optional_dependencies]` 可选（缺席 OK，存在须满足 range，否则失败）；`[conflicts]` 硬冲突（启用且匹配→失败）；`[recommends]` 可选建议（缺席/禁用/不符→advisory/F1+日志，不失败）；`[suggests]` 提示级（仅 advisory）；`[soft_conflicts]` 软冲突（匹配→advisory，加载继续）。同一目标名跨段唯一；`provides` 别名解析见下；排序环报错 `dependency/load-order cycle among: <ids> (<edges>)`，别名同样参与。启动诊断为 `[rm] Runtime Mods summary: loaded/failed/skipped/advisory` + 每失败 `failed mod <id>: <reason> (fix: <hint>)` + skipped/advisory 行；F1 运行时模组页新增 `rm.manage.diag.summary` / `rm.manage.diag.fail.<id>` / `rm.manage.diag.warn.<id>.<n>` 行（旧行/help 前缀保留）。详见 [`evidence/2026-12-30-loader-deps-diagnostics.md`](evidence/2026-12-30-loader-deps-diagnostics.md)。未实施：环境/入口拆分、联机 mod 握手、生命周期阶段钩子、离线生成/热重载等（阻塞点见证据 §4）。
+
 **统一 Runtime Mods 面板（F1 → 模组 → 运行时模组）**：一个入口同时承担 Forge 面板式的**模组清单 + 配置中心**，不再把 mod 设置散落在各 F1 页里：
 - **已安装模组清单**：每个已安装 mod（含未启用/加载失败的）显示 `name`、`version`、`kind`、`author`、`description`、`homepage`、`license`，以及每个依赖的**实时状态**（`requires dep = range: ok 2.1.0` / `missing` / `disabled` / `needs >=3.0.0, found 2.1.0`；`optional` 缺失显示 `not installed`；`conflicts` 命中显示 `CONFLICT ACTIVE with ...`）；`rm.manage.toggle.<id>` 开关写 `enabled.txt`/`# off: <id>`（全平台一致；重启生效；删除模组后残留行自动忽略/清理）。
 - **实际加载顺序**：按依赖/可选依赖/`[load_order]` 拓扑排序后的真实 `H->mods` 顺序列出（`1. dep-lib 2.1.0`…），独立 mod 保持 `enabled.txt`/目录顺序。
@@ -967,7 +975,7 @@ mhgu.finalize()
   romfs/nativeNX/...      # romfs overlay：图标 TEX、模型/ARC 等（GUI/<namespace>/icon.tex）
 ```
 
-- `mod.ini` 的 `id` 必须等于目录名，也是命名空间；`version` 用 semver；依赖写 `[dependencies]` / `[optional_dependencies]`。
+- `mod.ini` 的 `id` 必须等于目录名，也是命名空间；`version` 用 semver；依赖/建议/冲突写 `[dependencies]` / `[optional_dependencies]` / `[recommends]` / `[suggests]` / `[conflicts]` / `[soft_conflicts]`，别名写 `[mod] provides = ...`（2026-12-30 分级语义见 §1 入门/证据；`rmod_check.py`/`rmod_list.py` 已同步支持新段/provides/别名/环/分级 advisory：`test_rmod_check` 34、`test_rmod_list` 18；`rmod_check` 对硬错误报 error、对 recommends/suggests/soft_conflicts 及缺 sibling 的 required 报 warning；`rmod_list --check` 仅在硬 problem 时退出 1，advisory 计入 `warnings`）。
 - 不要内置/打包 Eden Browser、Anime Toon 等外部模组；需要时由作者单独安装（外部 Runtime Mod / Forge），宿主只保留兼容能力。
 - 不修改真实存档；实机验证一律用副本（`.work/p5-real/save` 等）并设置 `MHGU_SAVE_DIR`。
 
@@ -1022,6 +1030,7 @@ mhgu.finalize()
   元数据，供其他模组/原生/交易 UI 解析（见 REGISTRY §5.3.3）。
 - **元数据保留项**：`recipe/item/equipment/effect/trait/monster/quest/map/locale/asset/command`；当前 `mhgu.get/entries`
   可查、可校验引用，原生登记需显式启用（§5.3.8）。
+- **依赖分级/别名/启动诊断（2026-12-30）**：`[dependencies]`/`[optional_dependencies]`/`[conflicts]` 保持；新增 `[recommends]`/`[suggests]`/`[soft_conflicts]` 与 `[mod] provides` 别名、环诊断与启动/F1 汇总；未实施方向（环境/入口、联机握手、生命周期阶段、离线生成/热重载）见 `evidence/2026-12-30-loader-deps-diagnostics.md` §4。
 - **低层 API**：`content.register_weapon`、`model.lua`、`rm.hook`、`rm.patch_add`、`rm.ui_*`、`rm.setting_*`、`rm.guest_*` 仍可用；
   需要超出注册层的能力时可混用，但请保持托管 patch/钩子与清理。
 

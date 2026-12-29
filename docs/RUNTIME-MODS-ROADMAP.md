@@ -13,7 +13,7 @@
 ### 1.1 当前基线（取自 STATUS 2026-12-29 run224 后快照）
 
 - **发布线**：`1.0-preview` 独立编号预览版已发布（run223，2026-12-29；包含 PR #56–#67 与上游 #573 重新 `make gen`，`gen.id 561a9ec084367a09`）；其后 master 合入 PR #68/#69/#70（run224），下一版尚未打包；旧 0.25–0.29 预览版及旧 tag 已于 run209 清理，旧 0.30.0-preview 已在 1.0-preview 发布后清理。
-- **本机测试基线（run224 后）**：`make ci` **2191 checks** 双后端（LuaJIT + Lua54；含 native-abi 守卫 v17/992B、`test-layering`、docs-links、`rmod_check` 24、hit-settle-csv、`test-audio-pack` 57、`test-settings-locale` 6、`test-mod-shaders`、`test-touch-buttons`、`test-runtime-pcm` 等）；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0/0）；`test-gu-content` **461/461/473/0** hooks（originals 434/434/446/1）；宿主导出 **59**；Forge `MAX_MODULES`/`MAX_PLUGINS` 1024/1022、`MAX_REGIONS` 4096。
+- **本机测试基线（run224 后；2026-12-30 更新到 `9706933b`）**：`make ci` **2419 checks** 双后端（LuaJIT + Lua54；含 native-abi 守卫 v17/992B、`test-layering`、`test-license-bundle`、docs-links 100/0、`rmod_check` 25、hit-settle-csv、`test-audio-pack` 57、`test-settings-locale` 2+6、`test-mod-shaders`、`test-touch-buttons`、`test-runtime-pcm`、依赖分级/诊断与自动号段测试）；`make leak-runtime-mod` 正常 **2419/0** / skip-WASM **1991/0**（valgrind 0/0）；`test-gu-content` 通过（JIT=0/1、invalid/full）；`test-actions` 2,983,536 checks/0；宿主导出 **60**；Forge `MAX_MODULES`/`MAX_PLUGINS`/`MAX_REGIONS` 保留 **1024/1022/4096**（上游 13 提交已合入，live reload 在满表/满区时降级 restart needed）。
 - **实机证据线**：本页引用的 run 均可按 [`evidence/README.md`](evidence/README.md) 或 STATUS 定位；`docs/evidence/p2/` + `docs/evidence/registry/` + `docs/evidence/m4-3/` 为现有实机证据。本次新增历史归档 1 篇后，`docs-links` 为 **98 文件 0 断链**（run224 快照为 97/0；见 §6 验证）。
 - **边界声明（STATUS 快照「仍需实机」）**：怪物行为/交互/音画、狩技/换装/工房菜单、战灰操作、贴身挥击、狩技条与实际怪物扣血、交易与图标逐屏显示/恢复、存档往返、真实任务和场景、新编码 Opus 与游戏内 15.arc 语音仍未实机；run171/172 只验证已有格式 BGM 覆盖；动作/模型/AI 等资源由作者提供；联机收发仅本地包回放；Windows/Android/OHOS 由项目方或贡献者验收。
 
@@ -106,12 +106,22 @@
 | U28 | 32-bit 内容/实例 ID（catalog-only 与 guest ID 类） | 未实现 | 当前 `RmClaim.id`/`RmInstance.content_id` 为 u16；catalog-only 类可在 host 侧扩 u32（`RmCatalogV1` 字段已是 u32），但 guest 武器/防具/道具/风格/怪物/地图/图标字段与存档、WID2/TAG 网络均为 u16/u8；按 ABI policy 不改 v17，需独立导出或 v18 协商 + guest 表/存档/协议改动。阻塞/前置条件见 [evidence/2026-12-30-registry-limits.md](evidence/2026-12-30-registry-limits.md)。 | [evidence/2026-12-30-registry-limits.md](evidence/2026-12-30-registry-limits.md)、API §5.3.1/§5.3.3/§8 |
 | U29 | >255 私有图标槽 | 未实现 | guest `register_icon(u8)`/`icons[].slot u8`/`Weapon.icon u8`/`draw` u8 转换与 WPN9 旧服务均 u8；128..255 共 128 槽为硬上限（0..127 原生图集）。若要 >255 需全链路 u16 + WPN9 v2/新服务 + 实机；当前保留 128..255 并文档化 | [evidence/2026-12-30-registry-limits.md](evidence/2026-12-30-registry-limits.md)、API §5.3.1/§8 |
 
+### 2.7 加载器实践改进（2026-12-30 切片）
+
+| 编号 | 未完成项 | 状态（卡点类型） | 现状、缺口与验收要点 | 依据 |
+| --- | --- | --- | --- | --- |
+| U30 | 环境与入口分离：`mod.ini` 声明 client/server/both；入口点拆通用/客户端/服务端；服务端不拉起渲染、HUD、触控逻辑 | 未实现 | Relink 无 dedicated/headless 服务端运行时，`runtime_mods_init` 在客户端主进程（渲染/HUD/触控已初始化）；需先有服务端模式与独立入口/筛选，再按环境禁用 render/HUD/touch API 并做无头/服务端验证。 | [evidence/2026-12-30-loader-deps-diagnostics.md](evidence/2026-12-30-loader-deps-diagnostics.md) §4 |
+| U31 | 联机协议核对：进任务/联机前核对两端 mod 清单、api/native_abi、关键内容 ID、mod 协议版本；不符按硬不兼容或功能降级 | 未实现 | 当前无会话级 mod 握手（LDN 包/转发由模组自带，`sync` 仅本地回放）；需扩展握手/新增协议字段、定义拒绝/降级策略、双实例网络验证；涉及联机协议/存档兼容。 | 同上 §4 |
+| U32 | 生命周期阶段：pre-register/register/setup/ready 阶段钩子与各阶段允许/禁止动作 | 未实现（现有 `mhgu.define→finalize` 冻结、native/WASM `rmod_init`、注册器 ready 内部调用，无独立阶段 API） | 需设计三端统一阶段 API、宿主队列/回滚顺序、能力矩阵与向后兼容；涉及新导出/ABI 与实机验证；也是热重载/卸载安全的前置。 | 同上 §4 |
+| U33 | 离线数据生成与发布约定 / 配置导入导出与可选热重载 / 内建 API 全量审计 | 部分已落地，缺口未实现 | 已有：RM-Tools 离线批量/发布/索引/安装、`rmod_check`/`rmod_list`/`rmod_pack`、F1 分组设置/重置、固定 `runtime_mods/<id>/` 布局/模板/示例；缺：统一离线清单/图标槽位/派生树生成入口、配置导入导出、可选热重载（需安全热卸载/生命周期阶段）、特效/音效/怪物行为/UI provider 全量审计补齐。 | 同上 §4 |
+
 ## 4. 已落地速查
 
 > 状态口径见 §1.2；`已实机` 默认指本机 Linux 真实游戏。run 证据可在 `docs/evidence/` 或 STATUS 定位；`[STATUS]` 指 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)（含对应轮记录）。每行只标一个主状态，例外在备注写明。
 
 | 主题 | 状态 | run / 证据 / STATUS | API / 文档 |
 | --- | --- | --- | --- |
+| 加载器依赖分级/provides/排序环/启动诊断（2026-12-30） | 仅离线验证 | `[recommends]`/`[suggests]`/`[soft_conflicts]`/`[mod] provides` 别名、`[load_order]` 环详情；启动 summary/failed/skipped/advisory 日志 + F1 `rm.manage.diag.*` 行；`test-runtime-mod` 2419/0 双后端；`rmod_check` 34 / `rmod_list` 18 测试；无实机 | [evidence/2026-12-30-loader-deps-diagnostics.md](evidence/2026-12-30-loader-deps-diagnostics.md)、[API §1](RUNTIME-MODS-API.md)、[STATUS](RUNTIME-MODS-STATUS.md) |
 | 注册表自动号段扩容（2026-12-30） | 仅离线验证 | `mhgu` 武器自动段 `0x7f00..0xfffe`、metadata 自动段 `0x7000..0xffff`；`content_kind` 不变；新增 `test_mhgu_range_limits`（`test-runtime-mod` 2253/0）；无实机 | [evidence/2026-12-30-registry-limits.md](evidence/2026-12-30-registry-limits.md)、[API §5.3.1](RUNTIME-MODS-API.md)、[STATUS](RUNTIME-MODS-STATUS.md) |
 | 武器注册层：名称/数值（含 kind7 多级）/等级/已有模型替换/`obtain.box` 存档获取 | 已实机 | run105（名称/数值/图标/风格 0→5→0）、run107/108（manifest→save 工具→读档 `0x7f31`）、run183；[run105 证据](evidence/registry/run105-log.txt)、[run108 证据](evidence/registry/run108-log.txt) | API §4–§6、§7；[STATUS](RUNTIME-MODS-STATUS.md) |
 | 可见图标覆盖与回归：详情/大预览/右侧列表/队伍/通用 `0x76ea38` 行/公会卡 `0x7A41A0`；防具不误覆盖与替换弹窗栈记录 | 已实机 | run90/96/98/105、run139/140/141、run182；[run140 证据](evidence/p2/run140-guild-card-custom-icon.png)、[run141 证据](evidence/p2/run141-equipment-detail-regression.png)、[run182 证据](evidence/p2/run182-ui-icon-detail-replace-fix.txt) | API §5「公会卡」、§8 第 5 条 |

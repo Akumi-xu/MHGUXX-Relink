@@ -594,13 +594,21 @@ dep-lib = >=2.0.0, <3.0.0
 extra = >=1.0.0
 [conflicts]
 bad-mod = >=0.1.0
+[recommends]
+nice-mod = >=1.0.0
+[suggests]
+hint-mod = *
+[soft_conflicts]
+maybe-bad = >=0.1.0
 [load_order]
 after = dep-lib
 before = other
 ```
 - 版本范围：比较符 `>= <= > < =`、`^`、`~`、`*`/`x`、逗号（AND）、`||`（OR）；`dep-lib` 语义版本。
-- 加载顺序：依赖先于使用者；`load_order` 约束；循环/缺失/冲突会失败并在管理页 `Failed` 显示原因（含 `requires ...` 等）。
-- 跨 kind（Lua/native/WASM）依赖与顺序统一；可选依赖缺失不阻塞，存在则按范围校验。
+- **分级（2026-12-30）**：`[dependencies]` 硬依赖（缺失/禁用/失败/版本不符→加载失败）；`[optional_dependencies]` 可选依赖（缺席 OK，存在须满足 range，否则失败）；`[conflicts]` 硬冲突（启用且匹配→失败）；`[recommends]` 可选建议（不失败，记 advisory）；`[suggests]` 提示级（仅 advisory）；`[soft_conflicts]` 软冲突（匹配时 warning/advisory，加载继续）。`[mod] provides = alias1, alias2` 定义别名，所有依赖/冲突/`[load_order]` 段可用别名（精确 id 优先于别名；多 provider 语义见 API §1 / evidence）。
+- 加载顺序：依赖先于使用者；`load_order` after/before；循环/缺失/硬冲突会失败并在管理页 `Failed` 显示原因（含 `requires ...`）；排序环报错列出参与者与边（`dependency/load-order cycle among: ... (...)`）；别名参与等待与环检测。
+- 跨 kind（Lua/native/WASM）依赖与顺序统一；可选依赖缺失不阻塞，存在则按范围校验；recommends/suggests/soft_conflicts 只产生 advisory，不阻塞加载。
+- 启动日志：旧 `[rm] Runtime Mods: N loaded, M failed (...)` 之后追加 `Runtime Mods summary`（loaded/failed/skipped/advisory）、`failed mod <id>: <reason> (fix: <hint>)`、`skipped mods`、`advisory ...`；F1 运行时模组页新增 `Startup diagnostics` 汇总/失败/告警行（旧行保留）。未实施：环境/入口拆分、联机握手、生命周期阶段、离线生成/热重载等（阻塞点见 `evidence/2026-12-30-loader-deps-diagnostics.md` §4）。
 - 管理页/统一面板：`* Restart required`（`# off:`/启用变化）、每 mod 名称/版本/kind/author/description/homepage/license、逐条依赖实时状态（ok/missing/disabled/needs/not installed/CONFLICT ACTIVE/clear）、实际加载顺序、按 mod 分组的全部设置、启停动作、`Mod conflicts`（REPLACE 多写/绕过 detour、AROUND 短路、补丁字节冲突、**hook arg/result 覆盖写冲突 `RM_CONFLICT_HOOK_WRITE`**）、最近加载错误。
 
 ### 9. WASM（C 与 Rust；Fast-JIT / AOT）
