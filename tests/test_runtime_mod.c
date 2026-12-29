@@ -3265,6 +3265,30 @@ static void test_net_ldn_api(void) {
     rm_net_ldn_bind(NULL);
 }
 
+static void test_wasm_net_ldn(void) {
+    printf("\n== WASM virtual UDP: bound port, sender and unicast reply ==\n");
+    const RmNetLdnOps ops = {fake_ldn_open, fake_ldn_sendto, fake_ldn_recvfrom, fake_ldn_close, fake_ldn_own_ip, fake_ldn_broadcast_ip};
+    fake_ldn_on = fake_ldn_closed = fake_ldn_sends = 0;
+    fake_ldn_q[0].len = 0; // a zero-byte datagram still has a sender
+    fake_ldn_qn = 1;
+    rm_net_ldn_bind(&ops);
+    mod("wasm-ldn", "kind = wasm\nwasm = mod.wasm\n", "");
+    const char *ids[] = {"wasm-ldn"};
+    g_notify_count = 0;
+    start(ids, 1);
+    printf("wasm-ldn: loaded=%d failed=%d opened=%d sends=%d closed=%d err=%s\n",
+           runtime_mods_loaded_count(), runtime_mods_failed_count(), fake_ldn_on, fake_ldn_sends,
+           fake_ldn_closed, runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm-ldn") && !strcmp(g_notice_text, "ok"));
+    CHECK(runtime_mods_error_count("wasm-ldn") == 0);
+    CHECK(fake_ldn_on == 2 && fake_ldn_sends == 2 && fake_ldn_closed == 2 && !fake_ldn_qn);
+    CHECK(fake_ldn_dst_ip[0] == 0xFFFFFFFFu && fake_ldn_dst_port[0] == 50001);
+    CHECK(fake_ldn_dst_ip[1] == 0xA9FE0102u && fake_ldn_dst_port[1] == 47350);
+    stop();
+    rm_net_ldn_bind(NULL);
+}
+
 static void test_proxy_api(void) {
     printf("\n== proxy_*: proxy model API (headless: create/model/destroy + pending ready) ==\n");
     const char *ids[] = {"proxy-api-test"};
@@ -6087,6 +6111,7 @@ int main(int argc, char **argv) {
     test_ui_font_api();
     test_render_api();
     test_net_ldn_api();
+    if (wasm_tests_enabled()) test_wasm_net_ldn();
     test_proxy_api();
     test_call_point_api();
     test_startup_aspect();

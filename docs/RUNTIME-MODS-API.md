@@ -1492,7 +1492,10 @@ local reg = content.register_weapon{
   local data, from_ip, from_port = rm.net_ldn_recv(h, 8000) -- 非阻塞；无包返回 nil（错误 nil,err）
   rm.net_ldn_close(h)
   ```
-- WASM：`rm_net_ldn_open(port)`、`rm_net_ldn_send(h,data,len)`、`rm_net_ldn_sendto(h,ip,iplen,port,data,len)`、`rm_net_ldn_recv(h,buf,max)`（返回字节数，0 空包，-1 无包，-2 错误；暂不返回发送方）、`rm_net_ldn_close(h)`。
+- WASM 继续支持 `rm_net_ldn_open(port)`、`rm_net_ldn_send(h,data,len)`、`rm_net_ldn_sendto(h,ip,iplen,port,data,len)`、`rm_net_ldn_recv(h,buf,max)` 和 `rm_net_ldn_close(h)`。
+  - `rm_net_ldn_open_bound(port, &bound)` 返回正句柄，成功时写入实际绑定的虚拟端口（`int`）。传 0 自动分配。失败返回 -1，保留原输出值。
+  - `rm_net_ldn_recvfrom(h, buf, max, ip, ipsz, &port)` 与 `rm_net_ldn_recv` 一样返回收到的字节数，0 表示空数据报，-1 表示队列为空，-2 表示错误。仅在返回值 ≥ 0 时写入来源虚拟 IPv4 字符串（含末尾 NUL）和端口（`int`）。可用 `rm_net_ldn_sendto` 定向回复，传入的 IP 长度不含 NUL。
+  - 提供互不重叠的可写输出区，`max` 为 1 到 65535，`ipsz` 至少 16。无效输出区不会打开套接字或取走数据报。地址和端口不保证玩家身份。要兼容缺少这两个新导入的旧宿主，请继续用原有接口。
 - Native：可选导出 `rm_native_net_ldn_v1`（getter；`RmNativeNetLdnV1` 48B，`abi==1`；`runtime/mod_native_net.h`）：`open(api,port,&bound)`→handle/-1、
   `send(api,h,data,len)`（广播）、`sendto(api,h,ip,port,data,len)`、`recv(api,h,buf,max,from_ip,ipsz,&from_port)`（>=0 字节/0 空包/-1 无包/-2 错误）、`close(api,h)`。
 - 语义/边界：实际交付需要双方处于同一 LDN 网络/大厅（离线时 `send` 仍返回长度但 `ldn_send` 丢弃、`recv` 无包；`open`/本地绑定始终可用）；
