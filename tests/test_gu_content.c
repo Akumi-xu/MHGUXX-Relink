@@ -1735,6 +1735,17 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     assert(send(c, intro, sizeof intro - 1) == 0);
     assert(send(c, intro, sizeof intro - 1) == 2);
 #undef INTRO
+    // Arbitrary IDs with misleading rank digits. Register out of order and
+    // reject a batch that would otherwise change an existing classification.
+    const char quests[] = "{\"quests\":["
+        "{\"quest_id\":12110409,\"category\":\"village\",\"star\":2,\"prowler\":true,\"group\":[1,0,0]},"
+        "{\"quest_id\":12000408,\"category\":\"hub\",\"star\":3,\"group\":[1,0,0]}]}";
+    assert(send(c, quests, sizeof quests - 1) == 0);
+    assert(gu_quest_class(12000408) == 12000408);  // no partial table during startup
+    const char duplicate[] = "{\"quests\":["
+        "{\"quest_id\":12000407,\"category\":\"hub\",\"star\":3,\"group\":[1,0,0]},"
+        "{\"quest_id\":12000408,\"category\":\"village\",\"star\":1,\"group\":[1,0,0]}]}";
+    assert(send(c, duplicate, sizeof duplicate - 1) == 2);
     // An actual GU batch crossing both the previous count and byte limits.
     int size = sprintf(batch, "{\"resources\":[");
     for (unsigned i=0; i<513; ++i) {
@@ -1790,6 +1801,10 @@ int main(int argc, char **argv) {
     rt_dispatch(&cpu);
     assert(continued == 1 && shared == (mixed && !invalid && !full));
     assert(shared ? descriptors >= 30 : descriptors == 0);
+    assert(gu_quest_class(10301) == 10301 && gu_quest_class(12000407) == 12000407);
+    assert(gu_quest_class(12000408) == (invalid || full ? 12000408 : 10301));
+    assert(gu_quest_class(12110409) == (invalid || full ? 12110409 : 100201));
+    assert(gu_quest_class(10000123) == (invalid || full ? 10000123 : 101));
     assert((scans > 0) == mixed);
     assert(gu_styles_have_hud() == (!invalid && !full));
     Cpu saved = cpu;

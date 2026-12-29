@@ -16,6 +16,7 @@ pub(crate) struct Services {
     store: unsafe extern "C" fn(u32, *const u8, usize, u32) -> i32,
     monster: extern "C" fn(u32, *mut c_void, usize) -> u32,
     hud: extern "C" fn(u32, *const (), u32, u32) -> u32,
+    quest_class: extern "C" fn(u32, u32) -> u32,
 }
 static HOST: AtomicPtr<Services> = AtomicPtr::new(core::ptr::null_mut());
 pub(crate) unsafe fn init(ptr: *const Services) {
@@ -40,6 +41,10 @@ pub(crate) fn monster_actions(owner: u32, packet: &mut crate::species::controlle
 
 pub(crate) fn hud(op: u32, data: *const (), value: u32, width: u32) -> u32 {
     (host().hud)(op, data, value, width)
+}
+
+pub(crate) fn quest_class(id: u32, class: u32) -> bool {
+    (host().quest_class)(id, class) != 0
 }
 
 struct Heap;
