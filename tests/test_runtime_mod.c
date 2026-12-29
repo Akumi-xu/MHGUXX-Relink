@@ -13,6 +13,7 @@
 #include <windows.h>
 #include <direct.h>
 #include <process.h>
+#include <io.h>
 #define unlink _unlink
 static void *guest_map(uintptr_t a, size_t n) { return VirtualAlloc((void *)a, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
 static int set_env(const char *k, const char *v) { return _putenv_s(k, v); }
@@ -409,6 +410,41 @@ static Rows *diagnostic_rows(int language) {
     rows.n = 0;
     rm_ui_rows(RM_UI_PAGE_MANAGE, language, collect, &rows);
     return &rows;
+}
+
+// Capture stderr (Runtime Mods logs through rt_log/stderr) to a file under obj/runtime-mod-test, then restore it.
+static int g_cap_log_saved = -1;
+static int capture_log_begin(const char *path) {
+    fflush(stderr);
+#if defined(_WIN32)
+    g_cap_log_saved = _dup(_fileno(stderr));
+    FILE *f = freopen(path, "wb", stderr);
+#else
+    g_cap_log_saved = dup(fileno(stderr));
+    FILE *f = freopen(path, "wb", stderr);
+#endif
+    return g_cap_log_saved >= 0 && f != NULL;
+}
+static void capture_log_end(void) {
+    fflush(stderr);
+    if (g_cap_log_saved < 0) return;
+#if defined(_WIN32)
+    _dup2(g_cap_log_saved, _fileno(stderr));
+    _close(g_cap_log_saved);
+#else
+    dup2(g_cap_log_saved, fileno(stderr));
+    close(g_cap_log_saved);
+#endif
+    g_cap_log_saved = -1;
+}
+static int read_log_file(const char *path, char *out, size_t cap) {
+    if (cap) out[0] = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    size_t n = fread(out, 1, cap - 1, f);
+    out[n] = 0;
+    fclose(f);
+    return (int)n;
 }
 
 // ---- fixture Lua ----
@@ -1906,6 +1942,549 @@ static void test_dependencies(void) {
         CHECK(runtime_mods_failed_count() == 1);
         CHECK(strstr(runtime_mods_last_init_error(), "requires dep-lib ^3.0.0, found 2.1.0") != NULL);
         stop();
+    }
+}
+
+// task-59: dependency/conflict tiers (recommends/suggests/soft_conflicts), [mod] provides aliases, alias-aware
+// validation/ordering/cycle edges, startup diagnostics log lines and F1 summary/failure/advisory rows.
+static void test_dependency_tiers(void) {
+    printf("\n== dependency tiers: provides aliases, recommends/suggests/soft_conflicts, cycle edges, diagnostics ==\n");
+    Rows b;
+    // ---- provides aliases: required / optional / conflict / after / before, exact-id precedence ----
+    {
+        const char *ids[] = {"alias-prov-a", "alias-req"};
+        const char *want[] = {"alias-prov-a", "alias-req"};
+        start(ids, 2);
+        printf("alias required: loaded=%d failed=%d order=[%s,%s] err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_loaded_id(0) ? runtime_mods_loaded_id(0) : "-", runtime_mods_loaded_id(1) ? runtime_mods_loaded_id(1) : "-",
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        CHECK(order_is(want, 2));
+        CHECK(runtime_mods_last_init_error()[0] == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *prov = row_find(&b, "rm.manage.hdr.alias-prov-a");
+        CHECK(prov && strstr(prov->help, "provides=core, corelib") != NULL);
+        const RmUiRow *req = row_find(&b, "rm.manage.hdr.alias-req");
+        CHECK(req && strstr(req->help, "requires core >=2.0.0: ok 2.1.0 (provider alias-prov-a)") != NULL);
+        const RmUiRow *dr = row_find(&b, "rm.manage.dep.alias-req.0");
+        CHECK(dr && strstr(dr->title, "requires core >=2.0.0 -> ok 2.1.0 (provider alias-prov-a)") != NULL);
+        stop();
+    }
+    {
+        const char *ids[] = {"alias-prov-a", "alias-req2"};
+        const char *want[] = {"alias-prov-a", "alias-req2"};
+        start(ids, 2);
+        CHECK(order_is(want, 2) && runtime_mods_failed_count() == 0);
+        stop();
+    }
+    {
+        // Multiple providers: required is satisfied by any matching provider and waits for all providers.
+        const char *ids[] = {"alias-prov-a", "alias-prov-b", "alias-req"};
+        const char *want[] = {"alias-prov-a", "alias-prov-b", "alias-req"};
+        start(ids, 3);
+        CHECK(order_is(want, 3) && runtime_mods_failed_count() == 0);
+        stop();
+    }
+    {
+        // A matching provider already loaded satisfies the dependency: alias-req must not wait for alias-prov-dep
+        // (a second provider that itself depends on alias-req) — that would be a false cycle.
+        const char *ids[] = {"alias-prov-a", "alias-req", "alias-prov-dep"};
+        const char *want[] = {"alias-prov-a", "alias-req", "alias-prov-dep"};
+        start(ids, 3);
+        printf("alias loaded provider: order=[%s,%s,%s] failed=%d err=%s\n", runtime_mods_loaded_id(0) ? runtime_mods_loaded_id(0) : "-",
+               runtime_mods_loaded_id(1) ? runtime_mods_loaded_id(1) : "-", runtime_mods_loaded_id(2) ? runtime_mods_loaded_id(2) : "-",
+               runtime_mods_failed_count(), runtime_mods_last_init_error());
+        CHECK(order_is(want, 3) && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_last_init_error()[0] == 0);
+        stop();
+    }
+    {
+        const char *ids[] = {"alias-prov-a", "alias-req-old"};
+        start(ids, 2);
+        printf("alias required mismatch: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(),
+                     "requires alias 'core' >=3.0.0, no provider matches (alias-prov-a 2.1.0)") != NULL);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *dr = row_find(&b, "rm.manage.dep.alias-req-old.0");
+        CHECK(dr && strstr(dr->title, "requires core >=3.0.0 -> needs >=3.0.0, no provider matches (alias-prov-a 2.1.0)") != NULL);
+        const RmUiRow *fail = row_find(&b, "rm.manage.diag.fail.alias-req-old");
+        CHECK(fail && strstr(fail->title, "requires alias 'core' >=3.0.0") != NULL && strstr(fail->help, "fix:") != NULL);
+        stop();
+    }
+    {
+        // Disabled alias provider: the error names the alias and the disabled provider(s).
+        const char *ids[] = {"alias-req2"};
+        start(ids, 1);
+        printf("alias disabled provider: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(),
+                     "required dependency alias 'corelib' is not enabled (no enabled provider; disabled provider: alias-prov-a 2.1.0") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "alias 'corelib'") != NULL);
+        stop();
+        // No provider at all: names the dependency and says no provider (keeps the historical prefix).
+        const char *ghost[] = {"alias-req-ghost"};
+        start(ghost, 1);
+        printf("alias missing: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(),
+                     "required dependency 'ghostlib' is not enabled (no provider: not installed as a mod id or alias)") != NULL);
+        stop();
+    }
+    {
+        // Exact mod id wins over alias providers for required dependencies.
+        const char *ids[] = {"core", "alias-prov-a", "alias-req"};
+        start(ids, 3);
+        printf("exact id precedence required: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "requires core >=2.0.0, found 1.0.0") != NULL);
+        stop();
+    }
+    {
+        // Exact mod id wins over alias providers for hard conflicts as well.
+        const char *ids[] = {"core", "alias-prov-a", "alias-conflict"};
+        start(ids, 3);
+        CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_last_init_error()[0] == 0);
+        stop();
+    }
+    {
+        // Optional alias: absent/disabled OK; any matching provider OK; present but no match fails.
+        const char *one[] = {"alias-opt"};
+        start(one, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_last_init_error()[0] == 0);
+        stop();
+        const char *ids[] = {"alias-prov-a", "alias-opt"};
+        const char *want[] = {"alias-prov-a", "alias-opt"};
+        start(ids, 2);
+        CHECK(order_is(want, 2) && runtime_mods_failed_count() == 0);
+        stop();
+        const char *bad[] = {"alias-prov-old", "alias-opt"};
+        start(bad, 2);
+        printf("alias optional mismatch: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(),
+                     "optional dependency alias 'core' >=2.0.0, no provider matches (alias-prov-old 1.0.0)") != NULL);
+        stop();
+        const char *both[] = {"alias-prov-a", "alias-prov-old", "alias-opt"};
+        const char *want3[] = {"alias-prov-a", "alias-prov-old", "alias-opt"};
+        start(both, 3);
+        CHECK(order_is(want3, 3) && runtime_mods_failed_count() == 0);
+        stop();
+    }
+    {
+        // Hard conflict through an alias; mismatch/absent stay clear.
+        const char *ids[] = {"alias-prov-a", "alias-conflict"};
+        start(ids, 2);
+        printf("alias conflict: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "conflicts with alias 'core' (provider alias-prov-a 2.1.0)") != NULL);
+        stop();
+        const char *one[] = {"alias-conflict"};
+        start(one, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        stop();
+        const char *old[] = {"alias-prov-old", "alias-conflict"};
+        start(old, 2);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        stop();
+    }
+    {
+        // after alias waits for all providers; before alias makes all providers wait for the declarer.
+        const char *ids[] = {"alias-prov-a", "alias-prov-b", "alias-after"};
+        const char *want[] = {"alias-prov-a", "alias-prov-b", "alias-after"};
+        start(ids, 3);
+        printf("alias after: order=[%s,%s,%s] failed=%d\n", runtime_mods_loaded_id(0) ? runtime_mods_loaded_id(0) : "-",
+               runtime_mods_loaded_id(1) ? runtime_mods_loaded_id(1) : "-", runtime_mods_loaded_id(2) ? runtime_mods_loaded_id(2) : "-",
+               runtime_mods_failed_count());
+        CHECK(order_is(want, 3) && runtime_mods_failed_count() == 0);
+        stop();
+        const char *bids[] = {"alias-prov-a", "alias-before", "alias-prov-b"};
+        const char *bwant[] = {"alias-before", "alias-prov-a", "alias-prov-b"};
+        start(bids, 3);
+        printf("alias before: order=[%s,%s,%s] failed=%d\n", runtime_mods_loaded_id(0) ? runtime_mods_loaded_id(0) : "-",
+               runtime_mods_loaded_id(1) ? runtime_mods_loaded_id(1) : "-", runtime_mods_loaded_id(2) ? runtime_mods_loaded_id(2) : "-",
+               runtime_mods_failed_count());
+        CHECK(order_is(bwant, 3) && runtime_mods_failed_count() == 0);
+        stop();
+        // Exact mod id wins for [load_order] after too: alias-prov-b (provides core) is not waited for.
+        const char *eids[] = {"core", "alias-after", "alias-prov-b"};
+        const char *ewant[] = {"core", "alias-after", "alias-prov-b"};
+        start(eids, 3);
+        CHECK(order_is(ewant, 3) && runtime_mods_failed_count() == 0);
+        stop();
+    }
+    {
+        // Required alias whose only matching provider fails init propagates to the dependent.
+        const char *ids[] = {"alias-prov-fail", "alias-req-fail"};
+        start(ids, 2);
+        printf("alias provider failed: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 2);
+        CHECK(strstr(runtime_mods_last_init_error(),
+                     "required dependency alias 'faillib' failed to load (no matching provider loaded; failed: alias-prov-fail 1.0.0)") !=
+              NULL);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(row_find(&b, "rm.manage.diag.fail.alias-prov-fail") && row_find(&b, "rm.manage.diag.fail.alias-req-fail"));
+        CHECK(row_find(&b, "rm.manage.diag.fail.alias-req-fail") &&
+              strstr(row_find(&b, "rm.manage.diag.fail.alias-req-fail")->title, "failed to load") != NULL);
+        stop();
+    }
+
+    // ---- load-order/dependency cycle diagnostics: participants + one edge per participant ----
+    {
+        const char *ids[] = {"dep-cycle-a", "dep-cycle-b", "dep-lib"};
+        start(ids, 3);
+        printf("required cycle: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 2);
+        CHECK(strstr(runtime_mods_last_init_error(), "dependency/load-order cycle among: dep-cycle-a, dep-cycle-b") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "dep-cycle-a requires dep-cycle-b") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "dep-cycle-b requires dep-cycle-a") != NULL);
+        stop();
+    }
+    {
+        const char *ids[] = {"alias-cycle-a", "alias-cycle-b"};
+        start(ids, 2);
+        printf("alias-after cycle: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 2);
+        CHECK(strstr(runtime_mods_last_init_error(), "dependency/load-order cycle among: alias-cycle-a, alias-cycle-b") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "alias-cycle-a after alias 'cyc-b' -> alias-cycle-b") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "alias-cycle-b after alias 'cyc-a' -> alias-cycle-a") != NULL);
+        stop();
+    }
+    {
+        const char *ids[] = {"before-cycle-a", "before-cycle-b"};
+        start(ids, 2);
+        printf("before cycle: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 2);
+        CHECK(strstr(runtime_mods_last_init_error(), "before-cycle-a before before-cycle-b") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "before-cycle-b before before-cycle-a") != NULL);
+        stop();
+    }
+    {
+        const char *ids[] = {"opt-cycle-a", "opt-cycle-b"};
+        start(ids, 2);
+        printf("optional cycle: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 2);
+        CHECK(strstr(runtime_mods_last_init_error(), "opt-cycle-a optional opt-cycle-b") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "opt-cycle-b optional opt-cycle-a") != NULL);
+        stop();
+    }
+    {
+        // A pending mod with no outgoing edge (held only by another mod's before) still appears in the edge list.
+        const char *ids[] = {"before-tail", "before-cycle-a", "before-cycle-b"};
+        start(ids, 3);
+        printf("before cycle tail: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 3);
+        CHECK(strstr(runtime_mods_last_init_error(),
+                     "dependency/load-order cycle among: before-tail, before-cycle-a, before-cycle-b") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "before-cycle-a before before-tail") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "before-cycle-a before before-cycle-b") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "before-cycle-b before before-cycle-a") != NULL);
+        // The edge is listed once, not duplicated by the incoming-edge fallback.
+        const char *e = runtime_mods_last_init_error();
+        const char *first = strstr(e, "before-cycle-a before before-tail");
+        CHECK(first && strstr(first + 1, "before-cycle-a before before-tail") == NULL);
+        stop();
+    }
+    {
+        // An unrelated mod blocked by the cycle fails with the same list (historical behavior).
+        const char *ids[] = {"dep-cycle-a", "dep-cycle-b", "cyc-tail", "dep-lib"};
+        start(ids, 4);
+        printf("cycle tail: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 3);
+        CHECK(strstr(runtime_mods_last_init_error(), "dependency/load-order cycle among: dep-cycle-a, dep-cycle-b, cyc-tail") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "dep-cycle-a requires dep-cycle-b") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "cyc-tail after dep-cycle-a") != NULL);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *tail = row_find(&b, "rm.manage.diag.fail.cyc-tail");
+        CHECK(tail && strstr(tail->title, "cycle") != NULL);
+        CHECK(tail && strstr(tail->help, "fix: break the dependency/load-order cycle") != NULL);
+        stop();
+    }
+
+    // ---- recommends / suggests / soft_conflicts: never fail, advisory rows + startup logs ----
+    {
+        const char *ids[] = {"rec-missing"};
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_last_init_error()[0] == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *w = row_find(&b, "rm.manage.diag.warn.rec-missing.0");
+        CHECK(w && strstr(w->title, "recommends not-installed >=1.0.0") != NULL);
+        CHECK(w && strstr(w->title, "not installed (no provider)") != NULL && strstr(w->help, "fix:") != NULL);
+        const RmUiRow *hdr = row_find(&b, "rm.manage.hdr.rec-missing");
+        CHECK(hdr && strstr(hdr->help, "recommends not-installed >=1.0.0") != NULL && strstr(hdr->help, "advisory:") != NULL);
+        const RmUiRow *dr = row_find(&b, "rm.manage.dep.rec-missing.0");
+        CHECK(dr && strstr(dr->title, "recommends not-installed >=1.0.0 -> not installed (advisory)") != NULL);
+        CHECK(!row_find(&b, "rm.manage.diag.fail.rec-missing") && !row_find(&b, "rm.manage.last_error"));
+        stop();
+    }
+    {
+        // recommends a disabled mod: advisory only, no failure.
+        const char *ids[] = {"rec-disabled"};
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *w = row_find(&b, "rm.manage.diag.warn.rec-disabled.0");
+        CHECK(w && strstr(w->title, "recommends dep-lib >=2.0.0") != NULL && strstr(w->title, "not enabled (disabled in enabled.txt)") != NULL);
+        const RmUiRow *dr = row_find(&b, "rm.manage.dep.rec-disabled.0");
+        CHECK(dr && strstr(dr->title, "recommends dep-lib >=2.0.0 -> not enabled (advisory)") != NULL);
+        stop();
+    }
+    {
+        // recommends present but version-mismatched: advisory only.
+        const char *ids[] = {"rec-mismatch", "dep-lib"};
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_last_init_error()[0] == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *w = row_find(&b, "rm.manage.diag.warn.rec-mismatch.0");
+        CHECK(w && strstr(w->title, "recommends dep-lib >=9.0.0") != NULL);
+        CHECK(w && strstr(w->title, "version mismatch: needs >=9.0.0, found dep-lib 2.1.0") != NULL && strstr(w->help, "fix:") != NULL);
+        const RmUiRow *dr = row_find(&b, "rm.manage.dep.rec-mismatch.0");
+        CHECK(dr && strstr(dr->title, "recommends dep-lib >=9.0.0 -> version mismatch (advisory): needs >=9.0.0, found 2.1.0") != NULL);
+        stop();
+    }
+    {
+        // recommends satisfied: no advisory row; dep row shows ok.
+        const char *ids[] = {"rec-ok", "dep-lib"};
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(!row_find(&b, "rm.manage.diag.warn.rec-ok.0"));
+        const RmUiRow *dr = row_find(&b, "rm.manage.dep.rec-ok.0");
+        CHECK(dr && strstr(dr->title, "recommends dep-lib >=2.0.0 -> ok 2.1.0") != NULL);
+        const RmUiRow *hdr = row_find(&b, "rm.manage.hdr.rec-ok");
+        CHECK(hdr && strstr(hdr->help, "advisory:") == NULL);
+        stop();
+    }
+    {
+        // suggests: missing and mismatched are hints only; satisfied produces no advisory.
+        const char *one[] = {"sug-missing"};
+        start(one, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *w = row_find(&b, "rm.manage.diag.warn.sug-missing.0");
+        CHECK(w && strstr(w->title, "suggests not-installed *") != NULL && strstr(w->title, "not installed (no provider) (hint)") != NULL);
+        CHECK(w && strstr(w->help, "fix:") != NULL);
+        const RmUiRow *dr = row_find(&b, "rm.manage.dep.sug-missing.0");
+        CHECK(dr && strstr(dr->title, "suggests not-installed * -> not installed (hint)") != NULL);
+        stop();
+        const char *bad[] = {"sug-mismatch", "dep-lib"};
+        start(bad, 2);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *mw = row_find(&b, "rm.manage.diag.warn.sug-mismatch.0");
+        CHECK(mw && strstr(mw->title, "suggests dep-lib >=9.0.0") != NULL && strstr(mw->title, "(hint)") != NULL);
+        const RmUiRow *mdr = row_find(&b, "rm.manage.dep.sug-mismatch.0");
+        CHECK(mdr && strstr(mdr->title, "suggests dep-lib >=9.0.0 -> version mismatch (hint): needs >=9.0.0, found 2.1.0") != NULL);
+        stop();
+        const char *ok[] = {"sug-ok", "dep-lib"};
+        start(ok, 2);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(!row_find(&b, "rm.manage.diag.warn.sug-ok.0"));
+        const RmUiRow *odr = row_find(&b, "rm.manage.dep.sug-ok.0");
+        CHECK(odr && strstr(odr->title, "suggests dep-lib >=2.0.0 -> ok 2.1.0") != NULL);
+        stop();
+    }
+    {
+        // soft conflict: warning only, load continues; absent/disabled/mismatch produce no advisory.
+        const char *ids[] = {"soft-conflict", "dep-lib"};
+        start(ids, 2);
+        printf("soft conflict: loaded=%d failed=%d err=\"%s\"\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_last_init_error()[0] == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *w = row_find(&b, "rm.manage.diag.warn.soft-conflict.0");
+        CHECK(w && strstr(w->title, "soft-conflicts dep-lib >=2.0.0") != NULL);
+        CHECK(w && strstr(w->title, "soft conflict with dep-lib 2.1.0") != NULL && strstr(w->help, "fix:") != NULL);
+        const RmUiRow *hdr = row_find(&b, "rm.manage.hdr.soft-conflict");
+        CHECK(hdr && strstr(hdr->help, "soft-conflicts dep-lib >=2.0.0: SOFT CONFLICT with dep-lib 2.1.0 (warning)") != NULL);
+        const RmUiRow *dr = row_find(&b, "rm.manage.dep.soft-conflict.0");
+        CHECK(dr && strstr(dr->title, "soft-conflicts dep-lib >=2.0.0 -> SOFT CONFLICT with dep-lib 2.1.0 (warning)") != NULL);
+        CHECK(!row_find(&b, "rm.manage.diag.fail.soft-conflict") && !row_find(&b, "rm.manage.last_error"));
+        stop();
+        const char *one[] = {"soft-conflict"};
+        start(one, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(!row_find(&b, "rm.manage.diag.warn.soft-conflict.0"));
+        const RmUiRow *cdr = row_find(&b, "rm.manage.dep.soft-conflict.0");
+        CHECK(cdr && strstr(cdr->title, "soft-conflicts dep-lib >=2.0.0 -> clear (dep-lib 2.1.0 is disabled)") != NULL);
+        stop();
+    }
+    {
+        // One mod with all three advisory tiers: deterministic .0/.1/.2 rows in manifest order.
+        const char *ids[] = {"advisory-multi", "dep-lib", "soft-other"};
+        start(ids, 3);
+        CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_last_init_error()[0] == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *w0 = row_find(&b, "rm.manage.diag.warn.advisory-multi.0");
+        const RmUiRow *w1 = row_find(&b, "rm.manage.diag.warn.advisory-multi.1");
+        const RmUiRow *w2 = row_find(&b, "rm.manage.diag.warn.advisory-multi.2");
+        CHECK(w0 && strstr(w0->title, "recommends not-installed *") != NULL);
+        CHECK(w1 && strstr(w1->title, "suggests dep-lib >=9.0.0") != NULL);
+        CHECK(w2 && strstr(w2->title, "soft-conflicts soft-other >=1.0.0") != NULL);
+        CHECK(!row_find(&b, "rm.manage.diag.warn.advisory-multi.3"));
+        const RmUiRow *sum = row_find(&b, "rm.manage.diag.summary");
+        CHECK(sum && strstr(sum->help, "loaded=3 failed=0 skipped=") != NULL && strstr(sum->help, "advisories=3") != NULL);
+        const RmUiRow *hdr = row_find(&b, "rm.manage.hdr.advisory-multi");
+        CHECK(hdr && strstr(hdr->help, "advisory: recommends not-installed *: not installed (no provider); suggests dep-lib >=9.0.0: version mismatch") != NULL);
+        stop();
+    }
+    {
+        // Alias advisory: recommends a disabled alias provider -> advisory; enabled matching provider -> satisfied.
+        const char *one[] = {"alias-rec"};
+        start(one, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *w = row_find(&b, "rm.manage.diag.warn.alias-rec.0");
+        CHECK(w && strstr(w->title, "recommends corelib >=2.0.0") != NULL);
+        CHECK(w && strstr(w->title, "not enabled (alias 'corelib'; provider disabled: alias-prov-a 2.1.0)") != NULL);
+        const RmUiRow *dr = row_find(&b, "rm.manage.dep.alias-rec.0");
+        CHECK(dr && strstr(dr->title, "recommends corelib >=2.0.0 -> not enabled (advisory; alias 'corelib' provider disabled: alias-prov-a 2.1.0)") !=
+                       NULL);
+        stop();
+        const char *ids[] = {"alias-prov-a", "alias-rec"};
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(!row_find(&b, "rm.manage.diag.warn.alias-rec.0"));
+        const RmUiRow *odr = row_find(&b, "rm.manage.dep.alias-rec.0");
+        CHECK(odr && strstr(odr->title, "recommends corelib >=2.0.0 -> ok 2.1.0 (provider alias-prov-a)") != NULL);
+        stop();
+    }
+    {
+        // Alias soft conflict: warning only.
+        const char *ids[] = {"alias-soft", "alias-prov-a"};
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_last_init_error()[0] == 0);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *w = row_find(&b, "rm.manage.diag.warn.alias-soft.0");
+        CHECK(w && strstr(w->title, "soft-conflicts core >=2.0.0") != NULL);
+        CHECK(w && strstr(w->title, "soft conflict with alias 'core' (provider alias-prov-a 2.1.0)") != NULL);
+        const RmUiRow *dr = row_find(&b, "rm.manage.dep.alias-soft.0");
+        CHECK(dr && strstr(dr->title, "soft-conflicts core >=2.0.0 -> SOFT CONFLICT with alias 'core' (provider alias-prov-a 2.1.0) (warning)") !=
+                       NULL);
+        stop();
+    }
+
+    // ---- manifest validation: duplicate/bad provides, cross-tier duplicates, unknown load_order key, bad ranges ----
+    {
+        const char *bad[] = {"bad-provides-name", "bad-provides-dup", "bad-provides-own", "bad-provides-empty",
+                             "bad-cross-dup", "bad-order-key", "bad-rec-range", "bad-rec-id"};
+        start(bad, 8);
+        printf("bad tier manifests: loaded=%d failed=%d last=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 8);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        static const char *const expect[][2] = {
+            {"bad-provides-name", "bad provides alias 'bad/alias' in [mod] provides"},
+            {"bad-provides-dup", "duplicate provides alias 'dup'"},
+            {"bad-provides-own", "provides alias 'bad-provides-own' duplicates mod id"},
+            {"bad-provides-empty", "empty [mod] provides"},
+            {"bad-cross-dup", "duplicate dependency entry 'dep-lib'"},
+            {"bad-order-key", "unknown [load_order] key 'sideways'"},
+            {"bad-rec-range", "bad version range for 'dep-lib' ('>=oops')"},
+            {"bad-rec-id", "[recommends] bad mod id 'bad/id'"},
+        };
+        for (size_t i = 0; i < sizeof expect / sizeof expect[0]; i++) {
+            char rid[96];
+            snprintf(rid, sizeof rid, "rm.manage.diag.fail.%s", expect[i][0]);
+            const RmUiRow *r = row_find(&b, rid);
+            printf("  %s -> %s\n", rid, r ? r->title : "(missing)");
+            CHECK(r && strstr(r->title, expect[i][1]) != NULL);
+            CHECK(r && strstr(r->help, "fix:") != NULL);
+        }
+        stop();
+    }
+
+    // ---- F1 diagnostics summary + startup log capture ----
+    {
+        const char *log_path = "obj/runtime-mod-test/init-diag.log";
+        remove(log_path);
+        int captured = capture_log_begin(log_path);
+        const char *ids[] = {"rec-missing", "dep-lib", "soft-conflict", "dep-missing"};
+        start(ids, 4);
+        capture_log_end();
+        printf("diag scenario: loaded=%d failed=%d last=%s captured=%d\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error(), captured);
+        CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "required dependency 'not-there' is not enabled") != NULL);
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *sum = row_find(&b, "rm.manage.diag.summary");
+        CHECK(sum && strstr(sum->help, "loaded=3 failed=1 skipped=") != NULL && strstr(sum->help, "advisories=2") != NULL);
+        const RmUiRow *fail = row_find(&b, "rm.manage.diag.fail.dep-missing");
+        CHECK(fail && strstr(fail->title, "dep-missing: required dependency 'not-there' is not enabled") != NULL);
+        CHECK(fail && strstr(fail->help, "fix: enable the missing dependency") != NULL);
+        CHECK(fail && strstr(fail->help, "reason:") != NULL);
+        const RmUiRow *w0 = row_find(&b, "rm.manage.diag.warn.rec-missing.0");
+        const RmUiRow *w1 = row_find(&b, "rm.manage.diag.warn.soft-conflict.0");
+        CHECK(w0 && strstr(w0->title, "recommends not-installed >=1.0.0 - not installed (no provider)") != NULL);
+        CHECK(w0 && strstr(w0->help, "fix:") != NULL);
+        CHECK(w1 && strstr(w1->title, "soft-conflicts dep-lib >=2.0.0 - soft conflict with dep-lib 2.1.0") != NULL);
+        CHECK(!row_find(&b, "rm.manage.diag.warn.dep-lib.0"));
+        // Existing row IDs/help prefixes remain present alongside the new diagnostics rows.
+        CHECK(row_find(&b, "rm.manage.header") && strstr(row_find(&b, "rm.manage.header")->help, "3 loaded, 1 failed") != NULL);
+        CHECK(row_find(&b, "rm.manage.section.mods") && row_find(&b, "rm.manage.section.order") && row_find(&b, "rm.manage.conflicts"));
+        CHECK(row_find(&b, "rm.manage.hdr.dep-missing") && row_find(&b, "rm.manage.diagnostic.dep-missing"));
+        CHECK(row_find(&b, "rm.manage.dep.dep-missing.0") && row_find(&b, "rm.manage.last_error"));
+        CHECK(!row_find(&b, "rm.manage.dep.rec-missing.1"));  // one dep row per declared entry
+        if (captured) {
+            static char log[65536];
+            int n = read_log_file(log_path, log, sizeof log);
+            printf("captured log: %d bytes\n", n);
+            CHECK(n > 0);
+            CHECK(strstr(log, "[rm] Runtime Mods: 3 loaded, 1 failed (Lua ") != NULL);
+            CHECK(strstr(log, "[rm] Runtime Mods summary: 3 loaded, 1 failed, ") != NULL);
+            CHECK(strstr(log, "skipped (disabled)") != NULL && strstr(log, "2 advisory") != NULL);
+            CHECK(strstr(log, "[rm] failed mod dep-missing: required dependency 'not-there' is not enabled") != NULL);
+            CHECK(strstr(log, "(fix: enable the missing dependency") != NULL);
+            CHECK(strstr(log, "[rm] skipped mods (disabled, ") != NULL);
+            CHECK(strstr(log, "[rm] advisory rec-missing: recommends not-installed >=1.0.0: not installed (no provider)") != NULL);
+            CHECK(strstr(log, "[rm] advisory soft-conflict: soft-conflicts dep-lib >=2.0.0: soft conflict with dep-lib 2.1.0") != NULL);
+        } else {
+            printf("stderr log capture unavailable; skipped log-line checks\n");
+        }
+        stop();
+        remove(log_path);
     }
 }
 
@@ -6081,6 +6660,52 @@ int main(int argc, char **argv) {
     mod("dep-cascade", "[dependencies]\ndep-old = >=1.0.0\n", LUA_DEP_LOG);
     mod("dep-after", "[load_order]\nafter = dep-lib\n", LUA_DEP_LOG);
     mod("dep-before", "[load_order]\nbefore = dep-lib\n", LUA_DEP_LOG);
+    // dependency tiers + [mod] provides aliases + advisory/cycle diagnostics (task-59)
+    mod("core", "version = 1.0.0\n", LUA_DEP_LOG);
+    mod("alias-prov-a", "version = 2.1.0\nprovides = core, corelib\n", LUA_DEP_LOG);
+    mod("alias-prov-b", "version = 2.1.5\nprovides = core\n", LUA_DEP_LOG);
+    mod("alias-prov-old", "version = 1.0.0\nprovides = core\n", LUA_DEP_LOG);
+    mod("alias-prov-dep", "provides = core\n[dependencies]\nalias-req = >=1.0.0\n", LUA_DEP_LOG);
+    mod("alias-prov-fail", "provides = faillib\n", "error('alias provider boom')\n");
+    mod("alias-req", "[dependencies]\ncore = >=2.0.0\n", LUA_DEP_LOG);
+    mod("alias-req2", "[dependencies]\ncorelib = >=2.0.0\n", LUA_DEP_LOG);
+    mod("alias-req-old", "[dependencies]\ncore = >=3.0.0\n", LUA_DEP_LOG);
+    mod("alias-req-fail", "[dependencies]\nfaillib = >=1.0.0\n", LUA_DEP_LOG);
+    mod("alias-req-ghost", "[dependencies]\nghostlib = >=1.0.0\n", LUA_DEP_LOG);
+    mod("alias-opt", "[optional_dependencies]\ncore = >=2.0.0\n", LUA_DEP_LOG);
+    mod("alias-conflict", "[conflicts]\ncore = >=2.0.0\n", LUA_DEP_LOG);
+    mod("alias-soft", "[soft_conflicts]\ncore = >=2.0.0\n", LUA_DEP_LOG);
+    mod("alias-rec", "[recommends]\ncorelib = >=2.0.0\n", LUA_DEP_LOG);
+    mod("alias-after", "[load_order]\nafter = core\n", LUA_DEP_LOG);
+    mod("alias-before", "[load_order]\nbefore = core\n", LUA_DEP_LOG);
+    mod("alias-cycle-a", "provides = cyc-a\n[load_order]\nafter = cyc-b\n", LUA_DEP_LOG);
+    mod("alias-cycle-b", "provides = cyc-b\n[load_order]\nafter = cyc-a\n", LUA_DEP_LOG);
+    mod("before-cycle-a", "[load_order]\nbefore = before-cycle-b, before-tail\n", LUA_DEP_LOG);
+    mod("before-cycle-b", "[load_order]\nbefore = before-cycle-a\n", LUA_DEP_LOG);
+    mod("before-tail", "", LUA_DEP_LOG);
+    mod("opt-cycle-a", "[optional_dependencies]\nopt-cycle-b = *\n", LUA_DEP_LOG);
+    mod("opt-cycle-b", "[optional_dependencies]\nopt-cycle-a = *\n", LUA_DEP_LOG);
+    mod("cyc-tail", "[load_order]\nafter = dep-cycle-a\n", LUA_DEP_LOG);
+    mod("rec-missing", "[recommends]\nnot-installed = >=1.0.0\n", LUA_DEP_LOG);
+    mod("rec-disabled", "[recommends]\ndep-lib = >=2.0.0\n", LUA_DEP_LOG);
+    mod("rec-mismatch", "[recommends]\ndep-lib = >=9.0.0\n", LUA_DEP_LOG);
+    mod("rec-ok", "[recommends]\ndep-lib = >=2.0.0\n", LUA_DEP_LOG);
+    mod("sug-missing", "[suggests]\nnot-installed = *\n", LUA_DEP_LOG);
+    mod("sug-mismatch", "[suggests]\ndep-lib = >=9.0.0\n", LUA_DEP_LOG);
+    mod("sug-ok", "[suggests]\ndep-lib = >=2.0.0\n", LUA_DEP_LOG);
+    mod("soft-conflict", "[soft_conflicts]\ndep-lib = >=2.0.0\n", LUA_DEP_LOG);
+    mod("soft-other", "version = 1.0.0\n", LUA_DEP_LOG);
+    mod("advisory-multi", "[recommends]\nnot-installed = *\n[suggests]\ndep-lib = >=9.0.0\n[soft_conflicts]\nsoft-other = >=1.0.0\n",
+        LUA_DEP_LOG);
+    // malformed tier/provides manifests (selected only by the tier test; disabled elsewhere)
+    mod("bad-provides-name", "provides = bad/alias\n", LUA_DEP_LOG);
+    mod("bad-provides-dup", "provides = dup, dup\n", LUA_DEP_LOG);
+    mod("bad-provides-own", "provides = bad-provides-own\n", LUA_DEP_LOG);
+    mod("bad-provides-empty", "provides =\n", LUA_DEP_LOG);
+    mod("bad-cross-dup", "[dependencies]\ndep-lib = *\n[recommends]\ndep-lib = *\n", LUA_DEP_LOG);
+    mod("bad-order-key", "[load_order]\nsideways = dep-lib\n", LUA_DEP_LOG);
+    mod("bad-rec-range", "[recommends]\ndep-lib = >=oops\n", LUA_DEP_LOG);
+    mod("bad-rec-id", "[recommends]\nbad/id = *\n", LUA_DEP_LOG);
     mod("meta-panel", "author = Alice\ndescription = Panel demo mod\nhomepage = https://example.invalid/meta\nlicense = MIT\n",
         "rm.setting_bool{ id='flag', label='Flag', default=true }\n"
         "rm.setting_choice{ id='mode', label='Mode', choices={'A','B'}, default='B' }\n"
@@ -6294,6 +6919,7 @@ int main(int argc, char **argv) {
     test_hook_stats();
     test_init_failures();
     test_dependencies();
+    test_dependency_tiers();
     test_mod_panel();
     test_native_views();
     test_native_scene();

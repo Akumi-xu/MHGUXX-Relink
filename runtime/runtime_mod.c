@@ -172,8 +172,19 @@ typedef struct {
 
 #define RM_MAX_DEPS 32
 #define RM_MAX_ORDER 16
+#define RM_MAX_PROVIDES 16
+#define RM_MAX_ADVISORIES 8
+#define RM_MAX_F1_ADVISORY_ROWS 64
+#define RM_MAX_LOGGED_SKIPPED 8
 
-enum { RM_DEP_REQUIRED = 1, RM_DEP_OPTIONAL = 2, RM_DEP_CONFLICT = 3 };
+enum {
+    RM_DEP_REQUIRED = 1,
+    RM_DEP_OPTIONAL = 2,
+    RM_DEP_CONFLICT = 3,
+    RM_DEP_RECOMMENDS = 4,    // advisory only: never fails a load
+    RM_DEP_SUGGESTS = 5,      // hint only: never fails a load
+    RM_DEP_SOFT_CONFLICT = 6, // warning only: never fails a load
+};
 enum { BATCH_NONE, BATCH_PENDING, BATCH_REGISTERED, BATCH_REJECTED, BATCH_UNAVAILABLE };
 typedef struct {
     char id[48];
@@ -181,12 +192,22 @@ typedef struct {
     int kind;
 } RmDep;
 
+// One non-failing advisory recorded for a loaded mod (recommends / suggests / soft conflict).
+typedef struct {
+    char kind[16];      // recommends | suggests | soft-conflicts
+    char target[48];    // dependency/conflict name as written (mod id or provides alias)
+    char range[128];
+    char reason[192];
+    char fix[112];      // suggested fix shown in logs and F1 rows
+} RmAdvisory;
+
 typedef struct {
     char id[64];
     char name[64];
     char version[16];      // manifest version (management/list view; not the loaded mod's copy)
     int enabled;           // requested for next startup
     int boot_enabled;      // selection at this startup
+    int boot_planned;      // enabled and manifest parsed OK: this mod entered the loader plan
     int failed;
     char diagnostic[352];  // init failure OR final content rejection, never another mod's last error
     char native_file[128];
@@ -200,6 +221,11 @@ typedef struct {
     char license[48];
     RmDep dep_list[RM_MAX_DEPS];  // structured dependencies for status reporting
     int ndeps;
+    char provides[RM_MAX_PROVIDES][48];  // [mod] provides aliases (validated manifest names)
+    int nprovides;
+    RmAdvisory advisories[RM_MAX_ADVISORIES];  // non-failing advisories (recommends/suggests/soft conflicts)
+    int nadvisories;
+    char advisory[512];    // joined advisory summary for the management panel help
 } RmKnown;
 
 #define RM_MAX_PATCH_LEN 64
@@ -407,7 +433,7 @@ void rm_host_set_error(const char *fmt, ...) {
 static RmKnown *known_find(const char *id);
 
 static void set_init_error(const char *id, const char *fmt, ...) {
-    char reason[400];
+    char reason[512];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(reason, sizeof reason, fmt, ap);
@@ -447,6 +473,17 @@ static char *trim(char *s) {
     char *e = s + strlen(s);
     while (e > s && isspace((unsigned char)e[-1])) *--e = 0;
     return s;
+}
+
+// Append formatted text to a bounded string builder, truncating on overflow.
+static void str_appendf(char *buf, size_t cap, const char *fmt, ...) {
+    if (!buf || !cap) return;
+    size_t len = strlen(buf);
+    if (len + 1 >= cap) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf + len, cap - len, fmt, ap);
+    va_end(ap);
 }
 
 static int name_ok(const char *s) {
@@ -867,6 +904,40 @@ static RmKnown *known_find(const char *id) {
     return i < 0 ? NULL : H->known[i];
 }
 
+static int known_has_provide(const RmKnown *k, const char *alias) {
+    if (!k || !alias) return 0;
+    for (int i = 0; i < k->nprovides; i++)
+        if (!strcmp(k->provides[i], alias)) return 1;
+    return 0;
+}
+
+// Post-init alias resolution mirrors the loader: an exact mod id among enabled+parsed mods wins; otherwise
+// every enabled+parsed mod whose [mod] provides lists the name is a target. Disabled/broken exact-id mods do not
+// shadow enabled providers, but are reported by missing-target diagnostics when no provider exists.
+static int known_exact_planned_index(const char *name) {
+    for (int i = 0; i < H->nknown; i++)
+        if (H->known[i]->boot_planned && !strcmp(H->known[i]->id, name)) return i;
+    return -1;
+}
+
+// Disabled installed mods whose valid manifest provides `name`, formatted "id version, ...".
+static void disabled_known_providers(const char *name, char *out, size_t cap) {
+    if (!out || !cap) return;
+    out[0] = 0;
+    for (int i = 0; i < H->nknown; i++) {
+        RmKnown *k = H->known[i];
+        if (k->boot_enabled || !known_has_provide(k, name)) continue;
+        str_appendf(out, cap, "%s%s %s", out[0] ? ", " : "", k->id, k->version[0] ? k->version : "?");
+    }
+}
+
+static int known_skipped_count(void) {
+    int n = 0;
+    for (int i = 0; i < H->nknown; i++)
+        if (!H->known[i]->boot_enabled) n++;
+    return n;
+}
+
 // Defined below with the manifest/range code; the management panel reports dependency status before that point.
 static int range_satisfies(const char *version, const char *range, char *err, size_t errsz);
 
@@ -1014,26 +1085,229 @@ static void report_hooks(RmUiEmit emit, void *ctx) {
     }
 }
 
-// Dependency status shown in the unified Runtime Mods panel/list. Mirrors the loader's semantics: required must be
-// installed, not disabled, not failed and version-matching; optional absent is fine; conflict matching+enabled is bad.
+// Manifest section/label for a dependency tier. Existing required/optional/conflicts labels stay unchanged.
+static const char *dep_kind_word(int kind) {
+    switch (kind) {
+    case RM_DEP_REQUIRED: return "requires";
+    case RM_DEP_OPTIONAL: return "optional";
+    case RM_DEP_CONFLICT: return "conflicts";
+    case RM_DEP_RECOMMENDS: return "recommends";
+    case RM_DEP_SUGGESTS: return "suggests";
+    default: return "soft-conflicts";
+    }
+}
+
+// Post-init (F1) dependency status collection. Mirrors the loader's alias resolution and tier semantics:
+//  - exact mod id first among enabled+parsed mods, else every enabled+parsed mod providing the alias;
+//  - required: all targets missing/disabled/failed/mismatch -> failure; any loaded match -> ok;
+//  - optional: absent/disabled OK; present must have a matching provider;
+//  - conflicts: any matching target (loaded or planned) is active;
+//  - recommends/suggests: advisory only; soft-conflicts: warning only.
+typedef struct {
+    int exact;                  // 1: exact boot-planned mod id; 0: alias resolution
+    int ntargets, nloaded;
+    int nmatch_loaded, nmatch_planned;
+    char first_id[64], first_ver[16];
+    char match_id[64], match_ver[16];    // first planned target matching the range (loaded or failed)
+    char lmatch_id[64], lmatch_ver[16];  // first loaded target matching the range
+    char target_list[220];               // planned targets: "id ver, ..."
+    char loaded_list[220];
+    char failed_list[160];
+    int exact_known_state;               // exact mod id exists but was not planned: 1 disabled, 2 manifest failed
+    char exact_known_id[64], exact_known_ver[16];
+    char disabled_list[160];             // disabled alias providers: "id ver, ..."
+} RmDepStatus;
+
+static void dep_status_collect(const RmDep *d, RmDepStatus *s) {
+    memset(s, 0, sizeof *s);
+    int ei = known_exact_planned_index(d->id);
+    s->exact = ei >= 0;
+    for (int ki = 0; ki < H->nknown; ki++) {
+        RmKnown *k = H->known[ki];
+        if (!k->boot_planned) continue;
+        int target = s->exact ? ki == ei : known_has_provide(k, d->id);
+        if (!target) continue;
+        const char *ver = k->version[0] ? k->version : "?";
+        char rerr[160];
+        int match = range_satisfies(ver, d->range, rerr, sizeof rerr) == 1;
+        s->ntargets++;
+        if (!s->first_id[0]) {
+            snprintf(s->first_id, sizeof s->first_id, "%s", k->id);
+            snprintf(s->first_ver, sizeof s->first_ver, "%s", ver);
+        }
+        str_appendf(s->target_list, sizeof s->target_list, "%s%s %s", s->target_list[0] ? ", " : "", k->id, ver);
+                if (k->failed) {
+                    str_appendf(s->failed_list, sizeof s->failed_list, "%s%s %s", s->failed_list[0] ? ", " : "", k->id, ver);
+                } else {
+                    s->nloaded++;
+                    str_appendf(s->loaded_list, sizeof s->loaded_list, "%s%s %s", s->loaded_list[0] ? ", " : "", k->id, ver);
+                    if (match) {
+                        s->nmatch_loaded++;
+                        if (!s->lmatch_id[0]) {
+                            snprintf(s->lmatch_id, sizeof s->lmatch_id, "%s", k->id);
+                            snprintf(s->lmatch_ver, sizeof s->lmatch_ver, "%s", ver);
+                        }
+                    }
+                }
+                if (match) {
+                    s->nmatch_planned++;
+                    if (!s->match_id[0]) {
+                        snprintf(s->match_id, sizeof s->match_id, "%s", k->id);
+                        snprintf(s->match_ver, sizeof s->match_ver, "%s", ver);
+                    }
+                }
+    }
+    RmKnown *ek = known_find(d->id);
+    if (ek && !ek->boot_planned) {
+        s->exact_known_state = ek->boot_enabled ? 2 : 1;
+        snprintf(s->exact_known_id, sizeof s->exact_known_id, "%s", ek->id);
+        snprintf(s->exact_known_ver, sizeof s->exact_known_ver, "%s", ek->version[0] ? ek->version : "?");
+    }
+    if (s->ntargets == 0) disabled_known_providers(d->id, s->disabled_list, sizeof s->disabled_list);
+}
+
+// Dependency status shown in the unified Runtime Mods panel/list.
 static void dep_status_text(const RmDep *d, char *out, size_t cap) {
-    RmKnown *found = known_find(d->id);
-    if (!found) {
-        snprintf(out, cap, "%s", d->kind == RM_DEP_REQUIRED ? "missing" : d->kind == RM_DEP_OPTIONAL ? "not installed" : "clear");
+    RmDepStatus s;
+    dep_status_collect(d, &s);
+    const char *name = d->id;
+    const char *exact_ver = s.exact_known_ver[0] ? s.exact_known_ver : "?";
+    if (s.exact) {
+        switch (d->kind) {
+        case RM_DEP_REQUIRED:
+            if (s.nloaded && s.nmatch_loaded) snprintf(out, cap, "ok %s", s.lmatch_ver);
+            else if (s.nloaded) snprintf(out, cap, "needs %s, found %s", d->range, s.first_ver);
+            else snprintf(out, cap, "dependency failed to load");
+            return;
+        case RM_DEP_OPTIONAL:
+            if (s.nloaded && s.nmatch_loaded) snprintf(out, cap, "ok %s", s.lmatch_ver);
+            else if (s.nloaded) snprintf(out, cap, "needs %s, found %s", d->range, s.first_ver);
+            else snprintf(out, cap, "dependency failed to load");
+            return;
+        case RM_DEP_CONFLICT:
+            if (s.nmatch_planned) snprintf(out, cap, "CONFLICT ACTIVE with %s %s", s.match_id, s.match_ver);
+            else if (s.nloaded) snprintf(out, cap, "clear (%s %s does not match)", s.first_id, s.first_ver);
+            else snprintf(out, cap, "clear (%s failed to load)", s.first_id);
+            return;
+        case RM_DEP_RECOMMENDS:
+            if (s.nmatch_loaded) snprintf(out, cap, "ok %s", s.lmatch_ver);
+            else if (s.nloaded) snprintf(out, cap, "version mismatch (advisory): needs %s, found %s", d->range, s.first_ver);
+            else snprintf(out, cap, "failed to load (advisory)");
+            return;
+        case RM_DEP_SUGGESTS:
+            if (s.nmatch_loaded) snprintf(out, cap, "ok %s", s.lmatch_ver);
+            else if (s.nloaded) snprintf(out, cap, "version mismatch (hint): needs %s, found %s", d->range, s.first_ver);
+            else snprintf(out, cap, "failed to load (hint)");
+            return;
+        default:  // soft conflict
+            if (s.nmatch_loaded) snprintf(out, cap, "SOFT CONFLICT with %s %s (warning)", s.lmatch_id, s.lmatch_ver);
+            else if (s.nloaded) snprintf(out, cap, "clear (%s %s does not match)", s.first_id, s.first_ver);
+            else snprintf(out, cap, "clear (%s failed to load)", s.first_id);
+            return;
+        }
+    }
+    // Alias resolution (no enabled+parsed exact mod id with that name).
+    if (s.ntargets == 0) {
+        int disabled_exact = s.exact_known_state == 1, failed_exact = s.exact_known_state == 2;
+        switch (d->kind) {
+        case RM_DEP_REQUIRED:
+            if (disabled_exact) snprintf(out, cap, "disabled");
+            else if (failed_exact) snprintf(out, cap, "dependency failed to load");
+            else if (s.disabled_list[0]) snprintf(out, cap, "disabled (alias '%s'; provider disabled: %s)", name, s.disabled_list);
+            else snprintf(out, cap, "missing (alias '%s': no provider)", name);
+            return;
+        case RM_DEP_OPTIONAL:
+            if (disabled_exact) snprintf(out, cap, "not enabled");
+            else if (failed_exact) snprintf(out, cap, "dependency failed to load");
+            else if (s.disabled_list[0]) snprintf(out, cap, "not enabled (alias '%s'; provider disabled: %s)", name, s.disabled_list);
+            else snprintf(out, cap, "not installed (no provider)");
+            return;
+        case RM_DEP_CONFLICT:
+            if (disabled_exact) snprintf(out, cap, "clear (%s %s is disabled)", s.exact_known_id, exact_ver);
+            else if (failed_exact) snprintf(out, cap, "clear (%s failed to load)", s.exact_known_id);
+            else if (s.disabled_list[0]) snprintf(out, cap, "clear (alias '%s'; provider disabled: %s)", name, s.disabled_list);
+            else snprintf(out, cap, "clear (alias '%s': no provider)", name);
+            return;
+        case RM_DEP_RECOMMENDS:
+            if (disabled_exact) snprintf(out, cap, "not enabled (advisory)");
+            else if (failed_exact) snprintf(out, cap, "failed to load (advisory)");
+            else if (s.disabled_list[0]) snprintf(out, cap, "not enabled (advisory; alias '%s' provider disabled: %s)", name, s.disabled_list);
+            else snprintf(out, cap, "not installed (advisory)");
+            return;
+        case RM_DEP_SUGGESTS:
+            if (disabled_exact) snprintf(out, cap, "not enabled (hint)");
+            else if (failed_exact) snprintf(out, cap, "failed to load (hint)");
+            else if (s.disabled_list[0]) snprintf(out, cap, "not enabled (hint; alias '%s' provider disabled: %s)", name, s.disabled_list);
+            else snprintf(out, cap, "not installed (hint)");
+            return;
+        default:  // soft conflict
+            if (disabled_exact) snprintf(out, cap, "clear (%s %s is disabled)", s.exact_known_id, exact_ver);
+            else if (failed_exact) snprintf(out, cap, "clear (%s failed to load)", s.exact_known_id);
+            else if (s.disabled_list[0]) snprintf(out, cap, "clear (alias '%s'; provider disabled: %s)", name, s.disabled_list);
+            else snprintf(out, cap, "clear (alias '%s': no provider)", name);
+            return;
+        }
+    }
+    switch (d->kind) {
+    case RM_DEP_REQUIRED:
+        if (s.nmatch_loaded) snprintf(out, cap, "ok %s (provider %s)", s.lmatch_ver, s.lmatch_id);
+        else if (s.nloaded > 0) snprintf(out, cap, "needs %s, no provider matches (%s)", d->range, s.target_list);
+        else snprintf(out, cap, "dependency failed to load (provider failed: %s)", s.failed_list[0] ? s.failed_list : s.target_list);
+        return;
+    case RM_DEP_OPTIONAL:
+        if (s.nmatch_loaded) snprintf(out, cap, "ok %s (provider %s)", s.lmatch_ver, s.lmatch_id);
+        else if (s.nloaded > 0) snprintf(out, cap, "needs %s, no provider matches (%s)", d->range, s.target_list);
+        else snprintf(out, cap, "dependency failed to load (provider failed: %s)", s.failed_list[0] ? s.failed_list : s.target_list);
+        return;
+    case RM_DEP_CONFLICT:
+        if (s.nmatch_planned) snprintf(out, cap, "CONFLICT ACTIVE with alias '%s' (provider %s %s)", name, s.match_id, s.match_ver);
+        else if (s.nloaded > 0) snprintf(out, cap, "clear (alias '%s' providers do not match: %s)", name, s.target_list);
+        else snprintf(out, cap, "clear (alias '%s' provider failed to load: %s)", name, s.failed_list[0] ? s.failed_list : s.target_list);
+        return;
+    case RM_DEP_RECOMMENDS:
+        if (s.nmatch_loaded) snprintf(out, cap, "ok %s (provider %s)", s.lmatch_ver, s.lmatch_id);
+        else if (s.nloaded > 0) snprintf(out, cap, "version mismatch (advisory): needs %s, found %s", d->range, s.loaded_list);
+        else snprintf(out, cap, "failed to load (advisory; provider: %s)", s.failed_list[0] ? s.failed_list : s.target_list);
+        return;
+    case RM_DEP_SUGGESTS:
+        if (s.nmatch_loaded) snprintf(out, cap, "ok %s (provider %s)", s.lmatch_ver, s.lmatch_id);
+        else if (s.nloaded > 0) snprintf(out, cap, "version mismatch (hint): needs %s, found %s", d->range, s.loaded_list);
+        else snprintf(out, cap, "failed to load (hint; provider: %s)", s.failed_list[0] ? s.failed_list : s.target_list);
+        return;
+    default:  // soft conflict
+        if (s.nmatch_loaded) snprintf(out, cap, "SOFT CONFLICT with alias '%s' (provider %s %s) (warning)", name, s.lmatch_id, s.lmatch_ver);
+        else if (s.nloaded > 0) snprintf(out, cap, "clear (alias '%s' providers do not match: %s)", name, s.target_list);
+        else snprintf(out, cap, "clear (alias '%s' provider failed to load: %s)", name, s.failed_list[0] ? s.failed_list : s.target_list);
         return;
     }
-    char rerr[160];
-    int ok = range_satisfies(found->version, d->range, rerr, sizeof rerr);
-    if (d->kind == RM_DEP_CONFLICT) {
-        if (ok == 1 && found->boot_enabled) snprintf(out, cap, "CONFLICT ACTIVE with %s %s", found->id, found->version);
-        else if (ok == 1) snprintf(out, cap, "clear (%s %s is disabled)", found->id, found->version);
-        else snprintf(out, cap, "clear (%s %s does not match)", found->id, found->version);
-        return;
-    }
-    if (!found->boot_enabled) { snprintf(out, cap, "%s", d->kind == RM_DEP_REQUIRED ? "disabled" : "not enabled"); return; }
-    if (found->failed) { snprintf(out, cap, "dependency failed to load"); return; }
-    if (ok != 1) { snprintf(out, cap, "needs %s, found %s", d->range, found->version); return; }
-    snprintf(out, cap, "ok %s", found->version);
+}
+
+static int advisory_count(void) {
+    int n = 0;
+    for (int i = 0; i < H->nknown; i++) n += H->known[i]->nadvisories;
+    return n;
+}
+
+// Suggested fix for a failed mod, derived from its loader diagnostic. Shown in F1 rows and startup log lines.
+static const char *failure_fix_hint(const char *diag) {
+    if (!diag || !*diag) return "check the Runtime Mods log";
+    if (strstr(diag, "cycle")) return "break the dependency/load-order cycle (remove or adjust [load_order] after/before or dependency entries)";
+    if (strstr(diag, "init error")) return "check the mod's init/Lua error in the log, fix it and restart";
+    if (strstr(diag, "conflicts with")) return "disable or remove the conflicting mod, or narrow the [conflicts] range";
+    if (strstr(diag, "depends on itself") || strstr(diag, "conflicts with itself")) return "remove the self-reference from mod.ini";
+    if (strstr(diag, "failed to load")) return "fix the dependency/provider mod named in the reason, then restart";
+    if (strstr(diag, "is not enabled") || strstr(diag, "no provider") || strstr(diag, "disabled"))
+        return "enable the missing dependency/provider in enabled.txt or the F1 Runtime Mods page, or remove the dependency entry";
+    if (strstr(diag, "requires ") || strstr(diag, "optional dependency") || strstr(diag, "needs "))
+        return "install a version matching the range, or adjust the version range in mod.ini";
+    if (strstr(diag, "provides") || strstr(diag, "duplicate dependency") || strstr(diag, "bad version range") ||
+        strstr(diag, "unknown [load_order]") || strstr(diag, "bad mod id") || strstr(diag, "unknown section"))
+        return "fix the manifest entry named in the reason in mod.ini, then restart";
+    if (strstr(diag, "missing") || strstr(diag, "bad ") || strstr(diag, "unknown ") || strstr(diag, "invalid") ||
+        strstr(diag, "does not match") || strstr(diag, "api ") || strstr(diag, "game version") || strstr(diag, "manifest") ||
+        strstr(diag, "wasm or aot"))
+        return "fix mod.ini (see the reason above), then restart";
+    return "fix the cause shown in the reason, then restart";
 }
 
 // One F1 row for a mod setting; shared by the per-page rows and the unified Runtime Mods panel so the row id,
@@ -1142,6 +1416,34 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     emit_manage_row(emit, ctx, "rm.manage.header", settings_text(language, "Runtime Mods"), help);
     if (known_any_pending()) emit_manage_row(emit, ctx, "rm.manage.pending", settings_text(language, "* Restart required"), "");
 
+    // Startup diagnostics summary + per-failure and per-advisory rows. Existing header/mod/diagnostic rows stay
+    // unchanged; these rows add fix hints and the non-failing advisory tiers (recommends/suggests/soft conflicts).
+    {
+        int skipped = known_skipped_count(), advisories = advisory_count();
+        snprintf(help, sizeof help, "loaded=%d failed=%d skipped=%d advisories=%d", loaded, failed, skipped, advisories);
+        emit_manage_row(emit, ctx, "rm.manage.diag.summary", settings_text(language, "Startup diagnostics"), help);
+        for (int i = 0; i < H->nknown; i++) {
+            RmKnown *k = H->known[i];
+            if (!k->failed) continue;
+            const char *reason = k->diagnostic[0] ? k->diagnostic : "failed to load";
+            snprintf(title, sizeof title, "%s: %s", k->id, reason);
+            snprintf(help, sizeof help, "fix: %s; reason: %s", failure_fix_hint(k->diagnostic), reason);
+            snprintf(id, sizeof id, "rm.manage.diag.fail.%s", k->id);
+            emit_manage_row(emit, ctx, id, title, help);
+        }
+        int warn_rows = 0;
+        for (int i = 0; i < H->nknown && warn_rows < RM_MAX_F1_ADVISORY_ROWS; i++) {
+            RmKnown *k = H->known[i];
+            for (int a = 0; a < k->nadvisories && warn_rows < RM_MAX_F1_ADVISORY_ROWS; a++, warn_rows++) {
+                RmAdvisory *ad = &k->advisories[a];
+                snprintf(title, sizeof title, "%s: %s %s %s - %s", k->id, ad->kind, ad->target, ad->range, ad->reason);
+                snprintf(help, sizeof help, "fix: %s; advisory: %s", ad->fix, ad->reason);
+                snprintf(id, sizeof id, "rm.manage.diag.warn.%s.%d", k->id, a);
+                emit_manage_row(emit, ctx, id, title, help);
+            }
+        }
+    }
+
     emit_manage_row(emit, ctx, "rm.manage.section.mods", settings_text(language, "Installed mods"), "");
     for (int i = 0; i < H->nknown; i++) {
         RmKnown *k = H->known[i];
@@ -1167,13 +1469,19 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
             n += snprintf(help + n, sizeof help - (size_t)n, "; license=%s", k->license);
         if (!k->boot_enabled && n > 0 && (size_t)n < sizeof help)
             n += snprintf(help + n, sizeof help - (size_t)n, "; disabled");
+        if (k->nprovides && n > 0 && (size_t)n < sizeof help) {
+            n += snprintf(help + n, sizeof help - (size_t)n, "; provides=");
+            for (int p = 0; p < k->nprovides && n > 0 && (size_t)n < sizeof help; p++)
+                n += snprintf(help + n, sizeof help - (size_t)n, "%s%s", p ? ", " : "", k->provides[p]);
+        }
         for (int d = 0; d < k->ndeps && n > 0 && (size_t)n < sizeof help; d++) {
             char st[160];
             dep_status_text(&k->dep_list[d], st, sizeof st);
             n += snprintf(help + n, sizeof help - (size_t)n, "; %s %s %s: %s",
-                          k->dep_list[d].kind == RM_DEP_REQUIRED ? "requires" : k->dep_list[d].kind == RM_DEP_OPTIONAL ? "optional" : "conflicts",
-                          k->dep_list[d].id, k->dep_list[d].range, st);
+                          dep_kind_word(k->dep_list[d].kind), k->dep_list[d].id, k->dep_list[d].range, st);
         }
+        if (k->advisory[0] && n > 0 && (size_t)n < sizeof help)
+            n += snprintf(help + n, sizeof help - (size_t)n, "; advisory: %s", k->advisory);
         snprintf(id, sizeof id, "rm.manage.hdr.%s", k->id);
         emit_manage_row(emit, ctx, id, title, help);
         char detail[512] = "";
@@ -1193,8 +1501,7 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
             char st[160];
             dep_status_text(&k->dep_list[d], st, sizeof st);
             snprintf(title, sizeof title, "  %s %s %s -> %s",
-                     k->dep_list[d].kind == RM_DEP_REQUIRED ? "requires" : k->dep_list[d].kind == RM_DEP_OPTIONAL ? "optional" : "conflicts",
-                     k->dep_list[d].id, k->dep_list[d].range, st);
+                     dep_kind_word(k->dep_list[d].kind), k->dep_list[d].id, k->dep_list[d].range, st);
             snprintf(id, sizeof id, "rm.manage.dep.%s.%d", k->id, d);
             emit_manage_row(emit, ctx, id, title, st);
         }
@@ -6245,6 +6552,8 @@ typedef struct RmManifest {
     float startup_aspect;  // [mod] startup_aspect (0: none): the picture shape a mod asks for at launch (config.c)
     RmDep deps[RM_MAX_DEPS];
     int ndeps;
+    char provides[RM_MAX_PROVIDES][48];  // [mod] provides aliases; usable in deps/conflicts/load_order
+    int nprovides;
     char after[RM_MAX_ORDER][48];
     int nafter;
     char before[RM_MAX_ORDER][48];
@@ -6529,6 +6838,17 @@ static int rm_parse_aspect(const char *v, float *out) {
     return 1;
 }
 
+// Manifest section -> dependency tier kind; 0 for non-dependency sections.
+static int dep_section_kind(const char *section) {
+    if (!strcmp(section, "dependencies")) return RM_DEP_REQUIRED;
+    if (!strcmp(section, "optional_dependencies")) return RM_DEP_OPTIONAL;
+    if (!strcmp(section, "conflicts")) return RM_DEP_CONFLICT;
+    if (!strcmp(section, "recommends")) return RM_DEP_RECOMMENDS;
+    if (!strcmp(section, "suggests")) return RM_DEP_SUGGESTS;
+    if (!strcmp(section, "soft_conflicts")) return RM_DEP_SOFT_CONFLICT;
+    return 0;
+}
+
 static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t errsz) {
     memset(mf, 0, sizeof *mf);
     mf->api = 1;
@@ -6552,8 +6872,7 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
             if (!close) { snprintf(err, errsz, "bad section header: %s", t); free(buf); return -1; }
             *close = 0;
             snprintf(section, sizeof section, "%s", trim(t + 1));
-            if (strcmp(section, "mod") && strcmp(section, "dependencies") && strcmp(section, "optional_dependencies") &&
-                strcmp(section, "conflicts") && strcmp(section, "load_order")) {
+            if (strcmp(section, "mod") && !dep_section_kind(section) && strcmp(section, "load_order")) {
                 snprintf(err, errsz, "unknown section [%s]", section);
                 free(buf);
                 return -1;
@@ -6567,16 +6886,19 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
         for (char *c = v; *c; c++)
             if ((*c == '#' || *c == ';') && (c == v || isspace((unsigned char)c[-1]))) { *c = 0; break; }
         v = trim(v);
-        if (!strcmp(section, "dependencies") || !strcmp(section, "optional_dependencies") || !strcmp(section, "conflicts")) {
+        int dep_kind = dep_section_kind(section);
+        if (dep_kind) {
             if (!name_ok(k)) { snprintf(err, errsz, "[%s] bad mod id '%s'", section, k); free(buf); return -1; }
             if (mf->ndeps >= RM_MAX_DEPS) { snprintf(err, errsz, "too many dependency entries"); free(buf); return -1; }
+            // One entry per target name across all dependency/conflict tiers (required/optional/conflicts/
+            // recommends/suggests/soft_conflicts); declare at most one tier for a given id or alias.
             for (int i = 0; i < mf->ndeps; i++)
                 if (!strcmp(mf->deps[i].id, k)) { snprintf(err, errsz, "duplicate dependency entry '%s'", k); free(buf); return -1; }
             RmDep *d = &mf->deps[mf->ndeps++];
             memset(d, 0, sizeof *d);
             snprintf(d->id, sizeof d->id, "%s", k);
             snprintf(d->range, sizeof d->range, "%s", *v ? v : "*");
-            d->kind = !strcmp(section, "dependencies") ? RM_DEP_REQUIRED : !strcmp(section, "optional_dependencies") ? RM_DEP_OPTIONAL : RM_DEP_CONFLICT;
+            d->kind = dep_kind;
             char rerr[160];
             if (range_valid(d->range, rerr, sizeof rerr) != 0) {
                 snprintf(err, errsz, "bad version range for '%s' ('%s'): %s", k, d->range, rerr);
@@ -6646,10 +6968,25 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
                 return -1;
             }
         }
+        else if (!strcmp(k, "provides")) {
+            if (!*v) { snprintf(err, errsz, "empty [mod] provides"); free(buf); return -1; }
+            char copy[256];
+            snprintf(copy, sizeof copy, "%s", v);
+            for (char *s2 = NULL, *tok = strtok_r(copy, ", \t", &s2); tok; tok = strtok_r(NULL, ", \t", &s2)) {
+                if (!name_ok(tok)) { snprintf(err, errsz, "bad provides alias '%s' in [mod] provides", tok); free(buf); return -1; }
+                for (int i = 0; i < mf->nprovides; i++)
+                    if (!strcmp(mf->provides[i], tok)) { snprintf(err, errsz, "duplicate provides alias '%s'", tok); free(buf); return -1; }
+                if (mf->nprovides >= RM_MAX_PROVIDES) { snprintf(err, errsz, "too many [mod] provides aliases"); free(buf); return -1; }
+                snprintf(mf->provides[mf->nprovides++], 48, "%s", tok);
+            }
+            if (!mf->nprovides) { snprintf(err, errsz, "empty [mod] provides"); free(buf); return -1; }
+        }
         // permissions and unknown [mod] keys: accepted/ignored (trust model: no permission gating; forward-compatible metadata)
     }
     free(buf);
     if (!mf->id[0]) { snprintf(err, errsz, "missing id"); return -1; }
+    for (int i = 0; i < mf->nprovides; i++)
+        if (!strcmp(mf->provides[i], mf->id)) { snprintf(err, errsz, "provides alias '%s' duplicates mod id", mf->provides[i]); return -1; }
     if (!game_seen) { snprintf(err, errsz, "missing required field 'game'"); return -1; }
     if (!version_seen || !mf->version[0]) { snprintf(err, errsz, "missing required field 'version'"); return -1; }
     if (ver_parse(mf->version, &(RmVer){0}) != 0) { snprintf(err, errsz, "invalid version '%s' (use MAJOR.MINOR.PATCH[-pre])", mf->version); return -1; }
@@ -7031,10 +7368,35 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     return 0;
 }
 
-static int find_plan(RmManifest *plans, int n, const char *id) {
+static int plan_exact_index(RmManifest *plans, int n, const char *name) {
     for (int i = 0; i < n; i++)
-        if (!strcmp(plans[i].id, id)) return i;
+        if (!strcmp(plans[i].id, name)) return i;
     return -1;
+}
+
+static int plan_provides_alias(const RmManifest *p, const char *alias) {
+    for (int i = 0; i < p->nprovides; i++)
+        if (!strcmp(p->provides[i], alias)) return 1;
+    return 0;
+}
+
+// Alias resolution: a name resolves to the exact mod id if an enabled+parsed plan has that id; only when no such
+// exact plan exists does it resolve to every enabled+parsed plan whose [mod] provides lists the name.
+static int plan_is_target(RmManifest *plans, int n, int idx, const char *name) {
+    if (idx < 0 || idx >= n) return 0;
+    int e = plan_exact_index(plans, n, name);
+    if (e >= 0) return idx == e;
+    return plan_provides_alias(&plans[idx], name);
+}
+
+// All target plans of `name` as "id version, ..." (skip_self excludes the depending plan).
+static void plan_target_list(RmManifest *plans, int n, const char *name, int skip_self, char *out, size_t cap) {
+    if (!out || !cap) return;
+    out[0] = 0;
+    for (int t = 0; t < n; t++) {
+        if (t == skip_self || !plan_is_target(plans, n, t, name)) continue;
+        str_appendf(out, cap, "%s%s %s", out[0] ? ", " : "", plans[t].id, plans[t].version);
+    }
 }
 
 enum { PLAN_PENDING = 0, PLAN_LOADED = 1, PLAN_FAILED = 2 };
@@ -7042,7 +7404,7 @@ enum { PLAN_PENDING = 0, PLAN_LOADED = 1, PLAN_FAILED = 2 };
 static void fail_plan(RmManifest *plans, int i, int *state, const char *fmt, ...) {
     if (state[i] == PLAN_FAILED) return;
     state[i] = PLAN_FAILED;
-    char msg[300];
+    char msg[512];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(msg, sizeof msg, fmt, ap);
@@ -7050,57 +7412,126 @@ static void fail_plan(RmManifest *plans, int i, int *state, const char *fmt, ...
     set_init_error(plans[i].id, "%s", msg);
 }
 
+static int edge_present(const char *edg, const char *edge) {
+    size_t elen = strlen(edge);
+    for (const char *p = edg; (p = strstr(p, edge)); p += elen) {
+        int start_ok = p == edg || (p >= edg + 2 && p[-2] == ';' && p[-1] == ' ');
+        int end_ok = p[elen] == 0 || p[elen] == ';';
+        if (start_ok && end_ok) return 1;
+    }
+    return 0;
+}
+
+// Append one cycle edge: "a requires b" or "a requires alias 'core' -> b" (resolved target plan id).
+static void cycle_edge(char *edg, size_t cap, const char *who, const char *verb, int is_alias, const char *name, const char *target) {
+    char edge[220];
+    if (is_alias) snprintf(edge, sizeof edge, "%s %s alias '%s' -> %s", who, verb, name, target);
+    else snprintf(edge, sizeof edge, "%s %s %s", who, verb, target);
+    if (edge_present(edg, edge)) return;
+    str_appendf(edg, cap, "%s%s", edg[0] ? "; " : "", edge);
+}
+
 static void load_plans(RmManifest *plans, int n) {
     int *state = calloc((size_t)(n ? n : 1), sizeof *state);
     if (!state) { set_init_error(NULL, "out of memory"); return; }
     for (int i = 0; i < n; i++) state[i] = PLAN_PENDING;
 
-    // 1. validate declared dependencies: presence, version ranges, conflicts (optional present must match too)
+    // 1. validate hard tiers: required presence/version, optional present version, hard conflicts.
+    //    recommends / suggests / soft_conflicts never fail a load; they are evaluated after init (compute_advisories).
     for (int i = 0; i < n; i++) {
         if (state[i] == PLAN_FAILED) continue;
         for (int d = 0; d < plans[i].ndeps; d++) {
             RmDep *dep = &plans[i].deps[d];
-            int di = find_plan(plans, n, dep->id);
-            if (di == i) {
-                fail_plan(plans, i, state, dep->kind == RM_DEP_CONFLICT ? "conflicts with itself" : "depends on itself");
+            int kind = dep->kind;
+            if (kind == RM_DEP_RECOMMENDS || kind == RM_DEP_SUGGESTS || kind == RM_DEP_SOFT_CONFLICT) continue;
+            int exact_idx = plan_exact_index(plans, n, dep->id);
+            int self_exact = exact_idx == i;
+            int self_alias = exact_idx < 0 && plan_provides_alias(&plans[i], dep->id);
+            int conflict = kind == RM_DEP_CONFLICT;
+            if (conflict && (self_exact || self_alias)) {
+                if (self_exact) fail_plan(plans, i, state, "conflicts with itself");
+                else fail_plan(plans, i, state, "conflicts with itself (alias '%s')", dep->id);
                 break;
             }
-            if (dep->kind == RM_DEP_REQUIRED) {
-                if (di < 0) {
-                    RmKnown *k = known_find(dep->id);
-                    fail_plan(plans, i, state, "required dependency '%s' %s", dep->id,
-                              k && k->boot_enabled ? "failed to load (manifest error)" : "is not enabled");
-                    break;
-                }
+            if (!conflict && self_exact) {
+                fail_plan(plans, i, state, "depends on itself");
+                break;
+            }
+            int ntargets = 0, nmatch = 0;
+            for (int t = 0; t < n; t++) {
+                if (t == i || !plan_is_target(plans, n, t, dep->id)) continue;
+                ntargets++;
                 char rerr[160];
-                int ok = range_satisfies(plans[di].version, dep->range, rerr, sizeof rerr);
-                if (ok != 1) {
-                    fail_plan(plans, i, state, "requires %s %s, found %s", dep->id, dep->range, plans[di].version);
+                if (range_satisfies(plans[t].version, dep->range, rerr, sizeof rerr) == 1) nmatch++;
+            }
+            if (!conflict) {
+                if (self_alias && ntargets == 0) {
+                    fail_plan(plans, i, state, "depends on itself (alias '%s')", dep->id);
                     break;
                 }
-            } else if (dep->kind == RM_DEP_OPTIONAL) {
-                if (di >= 0) {
-                    char rerr[160];
-                    int ok = range_satisfies(plans[di].version, dep->range, rerr, sizeof rerr);
-                    if (ok != 1) {
-                        fail_plan(plans, i, state, "optional dependency %s %s, found %s", dep->id, dep->range, plans[di].version);
-                        break;
+                if (kind == RM_DEP_REQUIRED && ntargets == 0) {
+                    RmKnown *k = known_find(dep->id);
+                    if (k && k->boot_enabled && !k->boot_planned)
+                        fail_plan(plans, i, state, "required dependency '%s' failed to load (manifest error)", dep->id);
+                    else if (k && !k->boot_enabled && !k->boot_planned)
+                        fail_plan(plans, i, state, "required dependency '%s' is not enabled (disabled in enabled.txt)", dep->id);
+                    else {
+                        char prov[160] = "";
+                        disabled_known_providers(dep->id, prov, sizeof prov);
+                        if (prov[0])
+                            fail_plan(plans, i, state,
+                                      "required dependency alias '%s' is not enabled (no enabled provider; disabled provider: %s)",
+                                      dep->id, prov);
+                        else
+                            fail_plan(plans, i, state,
+                                      "required dependency '%s' is not enabled (no provider: not installed as a mod id or alias)",
+                                      dep->id);
                     }
+                    break;
                 }
-            } else {  // conflict
-                if (di >= 0) {
+                if (kind == RM_DEP_OPTIONAL && ntargets == 0) continue;  // absent/disabled optional provider is fine
+                if (nmatch > 0) continue;
+                if (exact_idx >= 0) {
+                    if (kind == RM_DEP_REQUIRED)
+                        fail_plan(plans, i, state, "requires %s %s, found %s", dep->id, dep->range, plans[exact_idx].version);
+                    else
+                        fail_plan(plans, i, state, "optional dependency %s %s, found %s", dep->id, dep->range,
+                                  plans[exact_idx].version);
+                } else {
+                    char list[220] = "";
+                    plan_target_list(plans, n, dep->id, i, list, sizeof list);
+                    if (kind == RM_DEP_REQUIRED)
+                        fail_plan(plans, i, state, "requires alias '%s' %s, no provider matches (%s)", dep->id, dep->range, list);
+                    else
+                        fail_plan(plans, i, state, "optional dependency alias '%s' %s, no provider matches (%s)", dep->id, dep->range,
+                                  list);
+                }
+                break;
+            }
+            // Hard conflict: any enabled+parsed matching provider active -> fail. Exact id wins over alias providers.
+            if (exact_idx >= 0) {
+                if (nmatch > 0) {
+                    fail_plan(plans, i, state, "conflicts with %s %s", dep->id, plans[exact_idx].version);
+                    break;
+                }
+            } else if (nmatch > 0) {
+                int mt = -1;
+                for (int t = 0; t < n && mt < 0; t++) {
+                    if (t == i || !plan_is_target(plans, n, t, dep->id)) continue;
                     char rerr[160];
-                    int ok = range_satisfies(plans[di].version, dep->range, rerr, sizeof rerr);
-                    if (ok == 1) {
-                        fail_plan(plans, i, state, "conflicts with %s %s", dep->id, plans[di].version);
-                        break;
-                    }
+                    if (range_satisfies(plans[t].version, dep->range, rerr, sizeof rerr) == 1) mt = t;
                 }
+                fail_plan(plans, i, state, "conflicts with alias '%s' (provider %s %s)", dep->id, plans[mt].id, plans[mt].version);
+                break;
             }
         }
     }
 
-    // 2. dependency/load-order resolution: required deps first, optional deps and [load_order] when present
+    // 2. dependency/load-order resolution:
+    //    - propagate required failures (all matching providers must have failed before the dependent fails);
+    //    - load a pending mod when a matching required/optional target is loaded (wait for a pending matching target
+    //      only while none is loaded), every `after` target is loaded, and every mod whose `before` resolves to it is
+    //      loaded; recommends/suggests/soft_conflicts never block or fail.
     for (;;) {
         int progress = 0;
         for (int i = 0; i < n; i++) {
@@ -7108,12 +7539,31 @@ static void load_plans(RmManifest *plans, int n) {
             for (int d = 0; d < plans[i].ndeps; d++) {
                 RmDep *dep = &plans[i].deps[d];
                 if (dep->kind != RM_DEP_REQUIRED) continue;
-                int di = find_plan(plans, n, dep->id);
-                if (di < 0 || state[di] == PLAN_FAILED) {
-                    fail_plan(plans, i, state, "required dependency '%s' failed to load", dep->id);
-                    progress = 1;
-                    break;
+                int any_loaded_match = 0, any_pending_match = 0;
+                for (int t = 0; t < n; t++) {
+                    if (t == i || !plan_is_target(plans, n, t, dep->id)) continue;
+                    char rerr[160];
+                    if (range_satisfies(plans[t].version, dep->range, rerr, sizeof rerr) != 1) continue;
+                    if (state[t] == PLAN_LOADED) any_loaded_match = 1;
+                    else if (state[t] == PLAN_PENDING) any_pending_match = 1;
                 }
+                if (any_loaded_match || any_pending_match) continue;
+                if (plan_exact_index(plans, n, dep->id) >= 0) {
+                    fail_plan(plans, i, state, "required dependency '%s' failed to load", dep->id);
+                } else {
+                    char flist[160] = "";
+                    for (int t = 0; t < n; t++) {
+                        if (t == i || state[t] != PLAN_FAILED || !plan_is_target(plans, n, t, dep->id)) continue;
+                        char rerr[160];
+                        if (range_satisfies(plans[t].version, dep->range, rerr, sizeof rerr) != 1) continue;
+                        str_appendf(flist, sizeof flist, "%s%s %s", flist[0] ? ", " : "", plans[t].id, plans[t].version);
+                    }
+                    fail_plan(plans, i, state,
+                              "required dependency alias '%s' failed to load (no matching provider loaded%s%s)", dep->id,
+                              flist[0] ? "; failed: " : "", flist);
+                }
+                progress = 1;
+                break;
             }
         }
         if (progress) continue;
@@ -7123,32 +7573,114 @@ static void load_plans(RmManifest *plans, int n) {
             int wait = 0;
             for (int d = 0; d < plans[i].ndeps && !wait; d++) {
                 RmDep *dep = &plans[i].deps[d];
-                if (dep->kind == RM_DEP_CONFLICT) continue;
-                int di = find_plan(plans, n, dep->id);
-                if (di >= 0 && di != i && state[di] == PLAN_PENDING) wait = 1;
+                if (dep->kind != RM_DEP_REQUIRED && dep->kind != RM_DEP_OPTIONAL) continue;
+                // Required/optional: waiting is only needed until one matching target is loaded. If a matching
+                // provider is already loaded the dependency is satisfied; other providers (mismatching, or not yet
+                // loaded) must not create a false ordering cycle.
+                int any_loaded_match = 0, any_pending_match = 0;
+                for (int t = 0; t < n && !wait; t++) {
+                    if (t == i || !plan_is_target(plans, n, t, dep->id)) continue;
+                    char rerr[160];
+                    if (range_satisfies(plans[t].version, dep->range, rerr, sizeof rerr) != 1) continue;
+                    if (state[t] == PLAN_LOADED) any_loaded_match = 1;
+                    else if (state[t] == PLAN_PENDING) any_pending_match = 1;
+                }
+                if (!any_loaded_match && any_pending_match) wait = 1;
             }
             for (int k = 0; k < plans[i].nafter && !wait; k++) {
-                int di = find_plan(plans, n, plans[i].after[k]);
-                if (di >= 0 && di != i && state[di] == PLAN_PENDING) wait = 1;
+                for (int t = 0; t < n && !wait; t++) {
+                    if (t == i || state[t] != PLAN_PENDING) continue;
+                    if (plan_is_target(plans, n, t, plans[i].after[k])) wait = 1;
+                }
             }
+            // `before = X` on another pending mod j means j must load before every target of X, so i waits for j.
             for (int j = 0; j < n && !wait; j++) {
                 if (j == i || state[j] != PLAN_PENDING) continue;
                 for (int k = 0; k < plans[j].nbefore; k++)
-                    if (!strcmp(plans[j].before[k], plans[i].id)) { wait = 1; break; }
+                    if (plan_is_target(plans, n, i, plans[j].before[k])) { wait = 1; break; }
             }
             if (!wait) { pick = i; break; }
         }
         if (pick < 0) {
-            char cyc[400] = "";
+            // No pending mod can start: report every pending participant and the blocking edges between them
+            // (required/optional/after/before, with alias names and the resolved target id). Unrelated pending mods
+            // blocked by the cycle fail with the same list, matching the historical behavior.
+            char cyc[320] = "";
             for (int i = 0; i < n; i++)
-                if (state[i] == PLAN_PENDING) {
-                    if (strlen(cyc) + strlen(plans[i].id) + 3 < sizeof cyc) {
-                        if (cyc[0]) strcat(cyc, ", ");
-                        strcat(cyc, plans[i].id);
+                if (state[i] == PLAN_PENDING) str_appendf(cyc, sizeof cyc, "%s%s", cyc[0] ? ", " : "", plans[i].id);
+            char edg[420] = "";
+            for (int p = 0; p < n; p++) {
+                if (state[p] != PLAN_PENDING) continue;
+                size_t before_len = strlen(edg);
+                for (int d = 0; d < plans[p].ndeps; d++) {
+                    RmDep *dep = &plans[p].deps[d];
+                    if (dep->kind != RM_DEP_REQUIRED && dep->kind != RM_DEP_OPTIONAL) continue;
+                    int exact = plan_exact_index(plans, n, dep->id) >= 0;
+                    for (int t = 0; t < n; t++) {
+                        if (t == p || state[t] != PLAN_PENDING || !plan_is_target(plans, n, t, dep->id)) continue;
+                        cycle_edge(edg, sizeof edg, plans[p].id, dep->kind == RM_DEP_REQUIRED ? "requires" : "optional", !exact,
+                                   dep->id, plans[t].id);
                     }
                 }
+                for (int k = 0; k < plans[p].nafter; k++) {
+                    const char *name = plans[p].after[k];
+                    int exact = plan_exact_index(plans, n, name) >= 0;
+                    for (int t = 0; t < n; t++) {
+                        if (t == p || state[t] != PLAN_PENDING || !plan_is_target(plans, n, t, name)) continue;
+                        cycle_edge(edg, sizeof edg, plans[p].id, "after", !exact, name, plans[t].id);
+                    }
+                }
+                for (int k = 0; k < plans[p].nbefore; k++) {
+                    const char *name = plans[p].before[k];
+                    int exact = plan_exact_index(plans, n, name) >= 0;
+                    for (int t = 0; t < n; t++) {
+                        if (t == p || state[t] != PLAN_PENDING || !plan_is_target(plans, n, t, name)) continue;
+                        cycle_edge(edg, sizeof edg, plans[p].id, "before", !exact, name, plans[t].id);
+                    }
+                }
+                if (strlen(edg) == before_len) {
+                    // p has no outgoing blocking edge: it is held only by another pending mod's edge into it
+                    // (e.g. "j before p"). Show the first such incoming edge unless already listed.
+                    int done = 0;
+                    for (int j = 0; j < n && !done; j++) {
+                        if (j == p || state[j] != PLAN_PENDING) continue;
+                        for (int d = 0; d < plans[j].ndeps && !done; d++) {
+                            RmDep *dep = &plans[j].deps[d];
+                            if (dep->kind != RM_DEP_REQUIRED && dep->kind != RM_DEP_OPTIONAL) continue;
+                            if (!plan_is_target(plans, n, p, dep->id)) continue;
+                            int exact = plan_exact_index(plans, n, dep->id) >= 0;
+                            char edge[200];
+                            const char *verb = dep->kind == RM_DEP_REQUIRED ? "requires" : "optional";
+                            if (exact) snprintf(edge, sizeof edge, "%s %s %s", plans[j].id, verb, plans[p].id);
+                            else snprintf(edge, sizeof edge, "%s %s alias '%s' -> %s", plans[j].id, verb, dep->id, plans[p].id);
+                            if (!edge_present(edg, edge)) { str_appendf(edg, sizeof edg, "%s%s", edg[0] ? "; " : "", edge); done = 1; }
+                        }
+                        for (int k = 0; k < plans[j].nafter && !done; k++) {
+                            const char *name = plans[j].after[k];
+                            if (!plan_is_target(plans, n, p, name)) continue;
+                            int exact = plan_exact_index(plans, n, name) >= 0;
+                            char edge[200];
+                            if (exact) snprintf(edge, sizeof edge, "%s after %s", plans[j].id, plans[p].id);
+                            else snprintf(edge, sizeof edge, "%s after alias '%s' -> %s", plans[j].id, name, plans[p].id);
+                            if (!edge_present(edg, edge)) { str_appendf(edg, sizeof edg, "%s%s", edg[0] ? "; " : "", edge); done = 1; }
+                        }
+                        for (int k = 0; k < plans[j].nbefore && !done; k++) {
+                            const char *name = plans[j].before[k];
+                            if (!plan_is_target(plans, n, p, name)) continue;
+                            int exact = plan_exact_index(plans, n, name) >= 0;
+                            char edge[200];
+                            if (exact) snprintf(edge, sizeof edge, "%s before %s", plans[j].id, plans[p].id);
+                            else snprintf(edge, sizeof edge, "%s before alias '%s' -> %s", plans[j].id, name, plans[p].id);
+                            if (!edge_present(edg, edge)) { str_appendf(edg, sizeof edg, "%s%s", edg[0] ? "; " : "", edge); done = 1; }
+                        }
+                    }
+                }
+            }
+            char cmsg[480];
+            if (edg[0]) snprintf(cmsg, sizeof cmsg, "dependency/load-order cycle among: %s (%s)", cyc, edg);
+            else snprintf(cmsg, sizeof cmsg, "dependency/load-order cycle among: %s", cyc);
             for (int i = 0; i < n; i++)
-                if (state[i] == PLAN_PENDING) fail_plan(plans, i, state, "dependency/load-order cycle among: %s", cyc);
+                if (state[i] == PLAN_PENDING) fail_plan(plans, i, state, "%s", cmsg);
             break;
         }
         char ierr[400] = "";
@@ -7179,10 +7711,14 @@ static int known_cmp(const void *a, const void *b) {
 
 static void known_manifest(RmKnown *k, RmManifest *mf) {
     char err[360] = "";
+    k->boot_planned = 0;
+    k->nadvisories = 0;
+    k->advisory[0] = 0;
+    k->nprovides = 0;
     if (k->boot_enabled) {
         k->failed = parse_mod(k->id, mf, err, sizeof err) != 0;
         if (k->failed) set_init_error(k->id, "%.300s", err);
-        else H->nplans++;
+        else { k->boot_planned = 1; H->nplans++; }
     } else {
         char path[PATH_MAX];
         snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, k->id);
@@ -7196,13 +7732,167 @@ static void known_manifest(RmKnown *k, RmManifest *mf) {
     snprintf(k->description, sizeof k->description, "%s", mf->description);
     snprintf(k->homepage, sizeof k->homepage, "%s", mf->homepage);
     snprintf(k->license, sizeof k->license, "%s", mf->license);
+    // Only a fully valid manifest contributes alias targets; disabled mods keep their aliases for diagnostics.
+    if (!err[0])
+        for (int i = 0; i < mf->nprovides && k->nprovides < RM_MAX_PROVIDES; i++)
+            snprintf(k->provides[k->nprovides++], 48, "%s", mf->provides[i]);
     k->ndeps = 0;
     for (int i = 0; i < mf->ndeps; i++) {
-        const char *kind = mf->deps[i].kind == RM_DEP_REQUIRED ? "requires " : mf->deps[i].kind == RM_DEP_OPTIONAL ? "optional " : "conflicts ";
         size_t n = strlen(k->deps);
         if (n + 1 < sizeof k->deps)
-            snprintf(k->deps + n, sizeof k->deps - n, "%s%s%s %s", n ? "; " : "", kind, mf->deps[i].id, mf->deps[i].range);
+            snprintf(k->deps + n, sizeof k->deps - n, "%s%s %s %s", n ? "; " : "", dep_kind_word(mf->deps[i].kind),
+                     mf->deps[i].id, mf->deps[i].range);
         if (k->ndeps < RM_MAX_DEPS) k->dep_list[k->ndeps++] = mf->deps[i];
+    }
+}
+
+static void advisory_add(RmKnown *owner, const char *kind, const RmDep *dep, const char *reason, const char *fix) {
+    if (!owner || owner->nadvisories >= RM_MAX_ADVISORIES) return;
+    RmAdvisory *a = &owner->advisories[owner->nadvisories++];
+    snprintf(a->kind, sizeof a->kind, "%s", kind);
+    snprintf(a->target, sizeof a->target, "%s", dep->id);
+    snprintf(a->range, sizeof a->range, "%s", dep->range);
+    snprintf(a->reason, sizeof a->reason, "%s", reason);
+    snprintf(a->fix, sizeof a->fix, "%s", fix);
+    str_appendf(owner->advisory, sizeof owner->advisory, "%s%s %s %s: %s", owner->advisory[0] ? "; " : "", kind, dep->id,
+                dep->range, reason);
+}
+
+// Advisory for an absent/disabled/broken recommends or suggests target. Never fails a load.
+static void missing_advisory(RmKnown *owner, const char *kind, const RmDep *dep, int is_hint) {
+    char reason[192], fix[112];
+    RmKnown *ek = known_find(dep->id);
+    const char *hint = is_hint ? " (hint)" : "";
+    if (ek && ek->boot_enabled && !ek->boot_planned) {
+        snprintf(reason, sizeof reason, "provider failed to load (manifest error)%s", hint);
+        snprintf(fix, sizeof fix, "%s", is_hint ? "optional: fix or remove the hinted mod"
+                                                : "fix or remove the recommended mod, or remove its [recommends] entry");
+    } else if (ek && !ek->boot_enabled) {
+        snprintf(reason, sizeof reason, "not enabled (disabled in enabled.txt)%s", hint);
+        snprintf(fix, sizeof fix, "%s", is_hint ? "optional: enable the hinted mod in enabled.txt or the F1 Runtime Mods page"
+                                                : "enable the recommended mod in enabled.txt or the F1 Runtime Mods page");
+    } else {
+        char prov[160] = "";
+        disabled_known_providers(dep->id, prov, sizeof prov);
+        if (prov[0]) {
+            snprintf(reason, sizeof reason, "not enabled (alias '%s'; provider disabled: %s)%s", dep->id, prov, hint);
+            snprintf(fix, sizeof fix, "%s", is_hint ? "optional: enable the hinted provider in enabled.txt or the F1 Runtime Mods page"
+                                                    : "enable the recommended provider in enabled.txt or the F1 Runtime Mods page");
+        } else {
+            snprintf(reason, sizeof reason, "not installed (no provider)%s", hint);
+            snprintf(fix, sizeof fix, "%s", is_hint ? "optional: install or enable the hinted mod (or remove the [suggests] entry)"
+                                                    : "install or enable the recommended mod (or remove the [recommends] entry)");
+        }
+    }
+    advisory_add(owner, kind, dep, reason, fix);
+}
+
+// Evaluate recommends/suggests/soft_conflicts for loaded mods after init. Never fails a load; records advisories on
+// the declaring mod for the startup log and F1 diagnostics. Resolution mirrors load_plans (exact id first, then every
+// enabled+parsed provider of the alias).
+static void compute_advisories(RmManifest *plans, int n) {
+    for (int p = 0; p < n; p++) {
+        RmKnown *owner = known_find(plans[p].id);
+        if (!owner || !owner->boot_planned || owner->failed) continue;
+        for (int d = 0; d < plans[p].ndeps; d++) {
+            RmDep *dep = &plans[p].deps[d];
+            const char *kind;
+            int is_hint = 0;
+            if (dep->kind == RM_DEP_RECOMMENDS) kind = "recommends";
+            else if (dep->kind == RM_DEP_SUGGESTS) { kind = "suggests"; is_hint = 1; }
+            else if (dep->kind == RM_DEP_SOFT_CONFLICT) kind = "soft-conflicts";
+            else continue;
+            int exact = known_exact_planned_index(dep->id) >= 0;
+            int ntargets = 0, nloaded = 0, nmatch_loaded = 0;
+            char lmatch_id[64] = "", lmatch_ver[16] = "";
+            char tlist[220] = "", llist[220] = "", flist[160] = "";
+            for (int ki = 0; ki < H->nknown; ki++) {
+                RmKnown *k = H->known[ki];
+                if (!k->boot_planned) continue;
+                if (exact ? strcmp(k->id, dep->id) != 0 : !known_has_provide(k, dep->id)) continue;
+                const char *ver = k->version[0] ? k->version : "?";
+                ntargets++;
+                str_appendf(tlist, sizeof tlist, "%s%s %s", tlist[0] ? ", " : "", k->id, ver);
+                char rerr[160];
+                int match = range_satisfies(ver, dep->range, rerr, sizeof rerr) == 1;
+                if (k->failed) {
+                    str_appendf(flist, sizeof flist, "%s%s %s", flist[0] ? ", " : "", k->id, ver);
+                } else {
+                    nloaded++;
+                    str_appendf(llist, sizeof llist, "%s%s %s", llist[0] ? ", " : "", k->id, ver);
+                    if (match) {
+                        nmatch_loaded++;
+                        if (!lmatch_id[0]) {
+                            snprintf(lmatch_id, sizeof lmatch_id, "%s", k->id);
+                            snprintf(lmatch_ver, sizeof lmatch_ver, "%s", ver);
+                        }
+                    }
+                }
+            }
+            if (dep->kind == RM_DEP_SOFT_CONFLICT) {
+                if (!nmatch_loaded) continue;
+                char reason[192], fix[112];
+                if (exact) snprintf(reason, sizeof reason, "soft conflict with %s %s", lmatch_id, lmatch_ver);
+                else snprintf(reason, sizeof reason, "soft conflict with alias '%s' (provider %s %s)", dep->id, lmatch_id, lmatch_ver);
+                snprintf(fix, sizeof fix, "disable or remove one of the conflicting mods if issues occur");
+                advisory_add(owner, kind, dep, reason, fix);
+                continue;
+            }
+            if (nmatch_loaded) continue;  // satisfied: no advisory
+            if (ntargets == 0) {
+                missing_advisory(owner, kind, dep, is_hint);
+                continue;
+            }
+            char reason[192], fix[112];
+            if (nloaded > 0) {
+                snprintf(reason, sizeof reason, "version mismatch: needs %s, found %s%s", dep->range, llist,
+                         is_hint ? " (hint)" : "");
+                snprintf(fix, sizeof fix, "%s", is_hint ? "optional: adjust the version range or install a matching version"
+                                                        : "adjust the version range or install a matching version of the recommended mod");
+            } else {
+                snprintf(reason, sizeof reason, "provider failed to load (%s)%s", flist[0] ? flist : tlist,
+                         is_hint ? " (hint)" : "");
+                snprintf(fix, sizeof fix, "%s", is_hint ? "optional: fix or remove the hinted provider"
+                                                        : "fix or remove the recommended provider");
+            }
+            advisory_add(owner, kind, dep, reason, fix);
+        }
+    }
+}
+
+// Startup diagnostics after the load: one summary line, one line per failed mod with its fix hint, a compact disabled
+// (skipped) list, and one line per advisory. The historical "[rm] Runtime Mods: N loaded, M failed (Lua ...)" line is
+// emitted separately and stays unchanged.
+static void log_startup_diagnostics(void) {
+    int loaded = runtime_mods_loaded_count(), failed = runtime_mods_failed_count();
+    int skipped = known_skipped_count(), advisories = advisory_count();
+    LOG("[rm] Runtime Mods summary: %d loaded, %d failed, %d skipped (disabled), %d advisory\n", loaded, failed, skipped, advisories);
+    for (int i = 0; i < H->nknown; i++) {
+        RmKnown *k = H->known[i];
+        if (!k->failed) continue;
+        const char *reason = k->diagnostic[0] ? k->diagnostic : "failed to load";
+        LOG("[rm] failed mod %s: %s (fix: %s)\n", k->id, reason, failure_fix_hint(k->diagnostic));
+    }
+    if (skipped > 0) {
+        char ids[240] = "";
+        int listed = 0;
+        for (int i = 0; i < H->nknown; i++) {
+            RmKnown *k = H->known[i];
+            if (k->boot_enabled) continue;
+            if (listed < RM_MAX_LOGGED_SKIPPED) {
+                str_appendf(ids, sizeof ids, "%s%s", listed ? ", " : "", k->id);
+                listed++;
+            }
+        }
+        LOG("[rm] skipped mods (disabled, %d): %s%s (fix: enable in enabled.txt or the F1 Runtime Mods page)\n", skipped, ids,
+            skipped > listed ? ", ..." : "");
+    }
+    for (int i = 0; i < H->nknown; i++) {
+        RmKnown *k = H->known[i];
+        for (int a = 0; a < k->nadvisories; a++) {
+            RmAdvisory *ad = &k->advisories[a];
+            LOG("[rm] advisory %s: %s %s %s: %s (fix: %s)\n", k->id, ad->kind, ad->target, ad->range, ad->reason, ad->fix);
+        }
     }
 }
 
@@ -7459,12 +8149,14 @@ void runtime_mods_init(const char *port_version) {
     H->active = 1;
     rm_gameplay_enable_tracking();  // L1 installs fnhook tracking now that the host is active
     load_plans(H->plans, H->nplans);
-    free(H->plans);
-    H->plans = NULL;
     for (int i = 0; i < H->nknown; i++) {
         RmKnown *k = H->known[i];
         k->failed = k->boot_enabled && !rm_host_mod_loaded(NULL, k->id);
     }
+    // Advisories are evaluated against the final loaded set (after init/required failures), while plans are alive.
+    compute_advisories(H->plans, H->nplans);
+    free(H->plans);
+    H->plans = NULL;
     for (int i = 0; i < H->nmods; ++i) {
         RmMod *m = H->mods[i];
         if (m->active && !m->batch_count) activate_controller(m);
@@ -7475,6 +8167,7 @@ void runtime_mods_init(const char *port_version) {
     }
     LOG("[rm] Runtime Mods: %d loaded, %d failed (Lua %s%s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
         rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");
+    log_startup_diagnostics();
 }
 
 void runtime_mods_visit_loaded(void (*visit)(const char *, const char *)) {
