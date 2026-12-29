@@ -1603,6 +1603,76 @@ static void test_short_replace_errors(void) {
     }
 }
 
+// Match owner and phase, not the load-order-dependent registration number.
+static int stats_match(Rows *rows, const char *owner, const char *phase, const char *traffic, const char *detail) {
+    int n = 0;
+    for (int i = 0; i < rows->n; ++i) {
+        const RmUiRow *r = &rows->rows[i];
+        if (!strncmp(r->id, "rm.manage:hook:", 15) && !strncmp(r->title, owner, strlen(owner)) &&
+            strstr(r->title, phase) && strstr(r->title, traffic) && strstr(r->help, detail)) ++n;
+    }
+    return n;
+}
+
+static void test_hook_stats(void) {
+    printf("\n== per-registration hook diagnostics ==\n");
+    const char *chain[] = {"hit-info", "short-circuit", "bonus-round", "replace-a"};
+    set_env("MHGU_RM_HOOK_STATS", "0");
+    start(chain, 4);
+    CHECK(hit_call(5, 3, 2) == 1012);
+    CHECK(!row_find(diagnostic_rows(0), "rm.manage:hooks"));
+    stop();
+
+    set_env("MHGU_RM_HOOK_STATS", "1");
+    start(chain, 4);
+    g_original_calls = 0;
+    CHECK(hit_call(5, 3, 2) == 1012 && hit_call(5, 3, 2) == 1012);
+    CHECK(!g_original_calls && runtime_mods_conflicts_count(RM_CONFLICT_SHORT_CIRCUIT) == 1);
+    Rows *rows = diagnostic_rows(0);
+    CHECK(row_find(rows, "rm.manage:hooks"));
+    CHECK(stats_match(rows, "short-circuit#", "AROUND", "calls=2 missed=0", "next=0 skip=0 no_next=2 errors=0") == 1);
+    CHECK(stats_match(rows, "hit-info#", "AROUND", "calls=0 missed=2", "last=short-circuit#") == 1);
+    CHECK(stats_match(rows, "bonus-round#", "AROUND", "calls=0 missed=2", "last=short-circuit#") == 1);
+    CHECK(stats_match(rows, "replace-a#", "REPLACE", "calls=0 missed=2", "last=short-circuit#") == 1);
+    CHECK(stats_match(rows, "hit-info#", "BEFORE", "calls=2 missed=0", "") == 1);
+    CHECK(stats_match(rows, "hit-info#", "AFTER", "calls=2 missed=0", "") == 1);
+    stop();
+
+    const char *ids[] = {"hit-info", "stats-gate", "errors"};
+    start(ids, 3);
+    g_original_calls = 0;
+    CHECK(hit_call(5, 3, 2) == 42);   // explicit skip, then AFTER
+    CHECK(hit_call(5, 3, 2) == 26);   // call_skip then call_next twice
+    CHECK(hit_call(5, 3, 2) == 26);   // error before next, fall through
+    CHECK(hit_call(5, 3, 2) == 26);   // error after next, no second dispatch
+    CHECK(hit_call(5, 3, 2) == 42);   // the failing downstream hook is now disabled
+    CHECK(g_original_calls == 3);
+    rows = diagnostic_rows(0);
+    CHECK(stats_match(rows, "stats-gate#", "AROUND", "", "") == 1); // removed sibling never counted
+    CHECK(stats_match(rows, "stats-gate#", "AROUND", "calls=5 missed=0", "next=2 skip=2 no_next=0 errors=2") == 1);
+    CHECK(stats_match(rows, "hit-info#", "AROUND", "calls=3 missed=2", "next=3 skip=0 no_next=0 errors=0 last=stats-gate#") == 1);
+    CHECK(stats_match(rows, "errors#", "AROUND", "calls=3 missed=1", "next=0 skip=0 no_next=0 errors=3 last=stats-gate#") == 1);
+    stop();
+
+    // Fail-open reuses the same frame depth. A previous call_skip must not
+    // turn the next handler's ordinary early return into an explicit skip.
+    const char *recover[] = {"stats-gate", "short-circuit"};
+    start(recover, 2);
+    CHECK(hit_call(5, 3, 2) == 48);
+    CHECK(hit_call(5, 3, 2) == 1006);
+    CHECK(hit_call(5, 3, 2) == 1006);
+    rows = diagnostic_rows(0);
+    CHECK(stats_match(rows, "short-circuit#", "AROUND", "calls=2 missed=1", "next=0 skip=0 no_next=2 errors=0") == 1);
+    stop();
+
+    const char *only[] = {"replace-a"};
+    start(only, 1);
+    CHECK(hit_call(5, 3, 2) == 532);
+    CHECK(stats_match(diagnostic_rows(0), "replace-a#", "REPLACE", "calls=1 missed=0", "errors=0") == 1);
+    stop();
+    set_env("MHGU_RM_HOOK_STATS", "0");
+}
+
 static void test_init_failures(void) {
     printf("\n== optional limits / OOM / rollback ==\n");
     struct { const char *id, *needle; } cases[] = {
@@ -5832,6 +5902,17 @@ int main(int argc, char **argv) {
                              "label.style = 伤害样式\nhelp.style = 紧凑或完整显示。\nchoice.compact = 紧凑\nchoice.full = 完整\n");
     mod("bonus-round", "", LUA_BONUS);
     mod("short-circuit", "", LUA_SHORT);
+    mod("stats-gate", "",
+        "local sibling = rm.hook('game.hit', rm.AROUND, -10, function(c) rm.call_next(c) end)\n"
+        "local n = 0\n"
+        "assert(rm.hook('game.hit', rm.AROUND, 150, function(c)\n"
+        "  n = n + 1\n"
+        "  if n == 1 then rm.hook_remove(sibling) end\n"
+        "  rm.call_skip(c, 41)\n"
+        "  if n == 3 then error('before next') end\n"
+        "  if n == 2 or n == 4 then rm.call_next(c) rm.call_next(c) end\n"
+        "  if n == 4 then error('after next') end\n"
+        "end))\n");
     mod("replace-a", "", LUA_REPLACE_A);
     mod("replace-b", "", LUA_REPLACE_B);
     mod("errors", "", LUA_ERRORS);
@@ -6063,6 +6144,7 @@ int main(int argc, char **argv) {
     test_guest_alloc_exec();
     test_guest_arena_stats();
     test_short_replace_errors();
+    test_hook_stats();
     test_init_failures();
     test_dependencies();
     test_mod_panel();
