@@ -54,7 +54,7 @@ static float g_part_factor;
 static bool sane(uint32_t a) { return a >= 0x08000000u && a < 0xF0000000u && !(a & 3); }
 
 static bool village_quest(uint32_t q) {
-    uint32_t group = q % 1000000u / 10000u;  // (event quests are 1xxxxxx: 101xxxx Hub, 111xxxx Hub Prowler...)
+    uint32_t group = gu_quest_class(q) % 1000000u / 10000u;  // (event quests are 1xxxxxx: 101xxxx Hub, 111xxxx Hub Prowler...)
     return group == 0 || group == 10;
 }
 

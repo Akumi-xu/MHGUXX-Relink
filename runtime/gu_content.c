@@ -142,6 +142,41 @@ typedef struct { uint32_t target, detour, out, old[2]; bool entry, external; } H
 static Hook *pending;
 static int count;
 
+// Host-side scaling and supplies must use the same classification as the
+// GU hooks. Collect at startup, then keep the sorted table read-only. Never
+// call back into the guest from a damage or part-health lookup.
+typedef struct { uint32_t id, class_id; } QuestClass;
+static QuestClass *quest_classes;
+static size_t nclasses, maxclasses, published_classes;
+
+static void gu_add_quest_class(Cpu *c) {
+    uint32_t id = c->r[0], cls = c->r[1];
+    c->r[0] = 0;
+    if (!pending || id < 10000000 || !cls || cls > 199999) return;
+    if (nclasses == maxclasses) {
+        if (maxclasses > SIZE_MAX / 2 / sizeof(QuestClass)) return;
+        size_t cap = maxclasses ? 2 * maxclasses : 16;
+        QuestClass *p = realloc(quest_classes, cap * sizeof *p);
+        if (!p) return;
+        quest_classes = p;
+        maxclasses = cap;
+    }
+    quest_classes[nclasses++] = (QuestClass){id, cls};
+    c->r[0] = 1;
+}
+
+static int compare_class(const void *a, const void *b) {
+    uint32_t x = ((const QuestClass *)a)->id, y = ((const QuestClass *)b)->id;
+    return (x > y) - (x < y);
+}
+
+uint32_t gu_quest_class(uint32_t id) {
+    if (id < 10000000 || !published_classes) return id;
+    QuestClass key = {.id = id};
+    const QuestClass *p = bsearch(&key, quest_classes, published_classes, sizeof key, compare_class);
+    return p ? p->class_id : id;
+}
+
 static bool attach(Hook *h) {
     static uint32_t tramp = GU_CONTENT_TRAMP;
     uint32_t target = h->target, out = h->out;
@@ -397,12 +432,14 @@ static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
         return 1;
     }
     int before = count;
+    size_t saved_classes = nclasses;
     refused = false;
     staging = module != NULL;
     uint32_t rc = submit(c, json, size, module ? loading.desc | 1u : 0);
     staging = false;
-    if (count < 0) return 1;
-    if (rc || refused) {
+    if (count < 0 || rc || refused) {
+        nclasses = saved_classes;
+        if (count < 0) return 1;
         if (refused) LOG("[gu] invalid style hook request during initialization\n");
         if (module) count = before;
         else if (count != before) count = -1;
@@ -418,6 +455,7 @@ static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
     // No fallible hook operations after publishing an append-only style entry.
     if (!rc && module) rc = submit(c, json, size, loading.desc);
     if (rc) {
+        nclasses = saved_classes;
         while (i > 0) {
             Hook *h = &pending[--i];
             if (h->entry) fnhook_set(h->target, h->old[0]);
@@ -451,6 +489,16 @@ static void app_run(Cpu *c) {
         if (c->r[0]) LOG("[gu] SDK service collision; keeping legacy provider\n");
     }
     runtime_mods_content_drain(c, pending && !c->r[0] ? apply : NULL);
+    // Legacy preflight can also scan quests. If the built-in provider was
+    // never activated, keep the original numeric classification.
+    if (committed) {
+        if (nclasses > 1) qsort(quest_classes, nclasses, sizeof *quest_classes, compare_class);
+        published_classes = nclasses;
+    } else {
+        free(quest_classes);
+        quest_classes = NULL;
+        nclasses = maxclasses = 0;
+    }
     free(pending);
     pending = NULL;
     if (mixed && committed) {
@@ -475,7 +523,8 @@ void gu_content_init(void) {
     uint32_t services[] = {loader_find_symbol("memalign"), loader_find_symbol("free"),
         hle_register("gu:attach", gu_attach), hle_register("gu:log", gu_log),
         hle_register("gu:load", gu_load), hle_register("gu:store", gu_store),
-        hle_register("gu:monster", gu_monster), hle_register("gu:style_hud", gu_style_hud)};
+        hle_register("gu:monster", gu_monster), hle_register("gu:style_hud", gu_style_hud),
+        hle_register("gu:quest_class", gu_add_quest_class)};
     scratch = hle_try_alloc(RM_CONTENT_BATCH_MAX + sizeof services);
     if (!services[0] || !services[1] || !scratch ||
         !fnhook_set_outer(APP_RUN, hle_register("gu:run", app_run))) {

@@ -916,6 +916,7 @@ mod runtime {
 
     pub(crate) fn commit_parsed(mut entry: ParsedQuest) -> bool {
         let intro = entry.intro.take();
+        let class = entry.synthetic_class_id();
         let quest_id = entry.quest_id;
         let group = entry.group;
         let has_icons = entry.icons.iter().any(Option::is_some);
@@ -954,7 +955,7 @@ mod runtime {
         if has_icons {
             crate::species::icon::ensure_quest_icon_hooks();
         }
-        intro.is_none_or(|scene| scene.install(quest_id))
+        intro.is_none_or(|scene| scene.install(quest_id)) && crate::host::quest_class(quest_id, class)
     }
 
     /// Scan `app:/nativeNX/table/quest/**/*.json` once per file and register valid custom quests.

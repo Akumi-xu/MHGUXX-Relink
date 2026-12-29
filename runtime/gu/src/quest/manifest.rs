@@ -54,7 +54,7 @@ impl ParsedQuest {
     /// Synthesize a canonical local-RomFS 7-digit GU classification ID from this
     /// entry's manifest metadata (`category`, `star`, `prowler`).
     ///
-    /// Used exclusively inside classification hooks so arbitrary `quest_id >= 10_000_000`
+    /// Used by guest and host classification checks so arbitrary `quest_id >= 10_000_000`
     /// (including IDs whose millions digit happens to be `1`, such as `11xxxxxx`)
     /// classify accurately without depending on decimal digit ranges.
     pub const fn synthetic_class_id(&self) -> u32 {
