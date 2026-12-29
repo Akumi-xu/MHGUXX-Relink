@@ -4,7 +4,7 @@ Deployed from https://github.com/kholia/OSX-KVM (already cloned in this director
 commit `4c378a4` "Support for macOS Tahoe"). Only this `.work/OSX-KVM` directory,
 `/tmp` and `evidence/` were modified. Other `.work` dirs and the main repo were not touched.
 
-Last updated: 2026-12-29 09:31 (Asia/Shanghai). **DEPLOYED & BUILD-READY — macOS Sonoma 14.8.10 desktop, SSH (password + key) and Xcode Command Line Tools verified; C/make/Swift/git builds pass.** See §4 for final state/credentials and §5 for usage/resume.
+Last updated: 2026-12-29 10:03 (Asia/Shanghai). **DEPLOYED, BUILD-READY & LOCALIZED TO SIMPLIFIED CHINESE — macOS Sonoma 14.8.10 desktop, SSH, Xcode CLT, 中文界面 + 简体拼音输入法 + Asia/Shanghai 时区 all verified.** See §4 for final state/credentials and §5 for usage/resume.
 
 ---
 
@@ -321,9 +321,9 @@ image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
   in the guest at 09:17 to keep the display awake while working.
 - **Known small caveats**: Keyboard Setup Assistant popped at first desktop login
   ("QEMU device cannot be identified") — quit it; keyboard works fine via QEMU
-  usb-kbd. Clock/timezone inside guest is Pacific (PST, Dec 28 11:5x) while host is
-  Asia/Shanghai — cosmetic; enable NTP/choose timezone later if needed. No GPU
-  acceleration / audio / USB passthrough.
+  usb-kbd. Guest timezone was PST/Cupertino; changed to **Asia/Shanghai** at 09:42 so guest
+  time now matches host (09:5x CST, Dec 29). No GPU acceleration / audio / USB
+  passthrough. (See "Localization" below.)
 - **Key final evidence** (`evidence/`): `clt-success-092437.png` ("The software was installed."), `clt-after-agree.png`, `clt-state-092036.png`, `clt-done-desktop-092516.png`, `after-unlock.png`, `monitor-0918/` (09:18+ monitor frames), `setup-assistant-first-frame.png` (03:50:09),
   `setup-1.png` (country), `setup-7.png` (Apple ID skip confirm), `setup-10.png`
   (account form), `acct-filled.png` (elite / 8-dot password), `setup-13-035610.png`
@@ -394,6 +394,111 @@ image (existing APFS `Macintosh HD` was reused; payload re-downloaded).
   VFIO passthrough (see `notes.md` GPU passthrough notes; needs IOMMU + second GPU);
   or use real Apple hardware / cloud Mac (AWS EC2 Mac, MacStadium); keep the RTX 2060
   for Linux/Windows CUDA workloads instead.
+
+### Localization — Simplified Chinese UI, Pinyin input, Asia/Shanghai timezone (09:40–09:51, 2026-12-29)
+
+Applied at user request ("把系统给我调成中文"):
+
+- **Language/region**: `AppleLanguages = (zh-Hans-CN, zh-Hans, en-US)` and
+  `AppleLocale = zh_CN` written both user-level (`defaults write -g ...`) and
+  system-level (`sudo defaults write /Library/Preferences/.GlobalPreferences ...`),
+  so both the login window and the desktop are Chinese. Rebooted the guest at
+  09:43:00 (`sudo shutdown -r now`). After reboot OpenCore's picker appeared briefly
+  and **auto-booted the installed macOS** (no manual selection needed), then Chinese
+  login screen (`evidence/zh-login-screen.png`: "12月29日 星期二", "输入密码",
+  "你必须输入密码才能登录"), logged in as `elite` / `elite123` -> Chinese desktop
+  (`evidence/zh-desktop.png`, `zh-final-desktop.png`; System Settings > 外观,
+  menu bar 系统设置/文件/编辑/显示/窗口/帮助, Dock date 12月 29, Terminal restored).
+- **Timezone**: `sudo systemsetup -settimezone "Asia/Shanghai"`
+  (printed a benign `Error:-99 ... InternetServices.m` log line but applied:
+  `/etc/localtime -> /var/db/timezone/zoneinfo/Asia/Shanghai`; `date` now
+  `Tue Dec 29 09:5x CST 2026`, matching host). Earlier PST/Cupertino default replaced.
+- **Pinyin input (简体拼音)**: adding the input source via `defaults` alone
+  (`com.apple.inputmethod.SCIM` / `com.apple.inputmethod.SCIM.ITABC` in
+  `com.apple.HIToolbox`) did **not** show up in the input menu on Sonoma. Fixed via
+  GUI: 系统设置 -> 键盘 -> 输入法 "编辑…" -> "+" -> 简体中文 -> 简体拼音 -> 添加 -> 完成
+  (evidence `keyboard-pane.png`, `input-sources-sheet.png`, `input-add-list.png`,
+  `after-add-pinyin3.png`, `input-menu-with-pinyin.png`). Now 输入法 shows
+  "美国和简体拼音"; menu-bar input menu lists "美国" + "简体拼音" (icon shows 拼 when
+  Pinyin active); typing `nihao` in Spotlight brought up candidates
+  "1 你好 2 你 3 你好吗 4 你号 ..." (`evidence/pinyin-typing-test.png`), so Pinyin
+  input is verified working. Current input source left on 简体拼音; switch with the
+  menu-bar 拼 icon, Ctrl+Space, or Caps Lock (大写锁定键切换美国输入法 is enabled).
+- **Backups (pre-change)**: `backup-prefs/user-GlobalPreferences.plist`,
+  `backup-prefs/sys-GlobalPreferences.plist`, `backup-prefs/com.apple.HIToolbox.plist`
+  (copied from guest before edits; also `backup-prefs/` on host).
+- **Revert to English** (optional): write `AppleLanguages = (en-US)`,
+  `AppleLocale = en_US` at user + system level, `sudo systemsetup -settimezone
+  "America/Los_Angeles"`, remove 简体拼音 in 系统设置 > 键盘 > 输入法 > 编辑…,
+  then `sudo shutdown -r now`.
+- **Reboot note**: guest reboot (~50 s to login screen) keeps the QEMU process/VNC
+  session alive; remote-viewer reconnects automatically. VNC `info vnc` showed the
+  same client still attached after reboot (127.0.0.1:50170). SSH was back by 09:44.
+- Evidence for this section: `evidence/zh-login-screen.png`, `zh-desktop.png`,
+  `zh-final-desktop.png`, `pinyin-typing-test.png`, `input-menu-with-pinyin.png`,
+  `after-add-pinyin3.png`, `zh-reboot/01..08-*.png`, before-reboot shots.
+
+### NullMoth open-source NVIDIA driver (RTX 2060) — verified 2026-12-29 10:00
+
+User shared news of the open-source NVIDIA macOS driver; verified against the real repo and
+downloaded the artifacts:
+- Repo: **https://github.com/nullmoth/nvidia-macos-driver** — created 2026-10-07,
+  4,843 stars / 501 forks / 383 open issues, GPL-3.0, Rust; latest release **v3.4.1**
+  (2026-12-09) with `1401-Mac-3.4.1.dmg` (installer app), `nullmoth-nvidia-3.4.1.tar.gz`
+  (manual install: NVRM/NVAccel/NVRMFB/NVRMAGDC kexts + NVMTLDriver.bundle + NVK/Mesa
+  backend + NVIDIA r610/r620 open kernel modules + GSP firmware fetched at install),
+  legacy kits for macOS 10.7–14, checksums/signatures.
+- Local copies (SHA-256 verified against `SHA256SUMS.txt`): `nvidia-nullmoth/repo/`
+  (source+docs), `nvidia-nullmoth/releases/{1401-Mac-3.4.1.dmg, nullmoth-nvidia-3.4.1.tar.gz,
+  nullmoth-nvidia-legacy-14-3.4.1.tar.gz, SHA256SUMS.txt}` (~207 MB total).
+- Support: **Turing and newer** only (GTX 16, RTX 20/30/40/50, TITAN RTX, Quadro RTX,
+  T-series); GTX 900/10 not supported (no GSP). **RTX 2060 Mobile `10de:1f15` = `1F15` is
+  in `SUPPORTED_IDS`** (251 IDs, `package/install.sh`). `docs/CARD-SUPPORT.md` says Turing
+  physical validation "Pending" (dev/test card: RTX 5060); `docs/NVIDIA-SUPPORT.md`
+  first-login stats: **Turing RTX 20: macOS 15 = 841/995, macOS 26 = 2001/2755** reports
+  with Metal on NVIDIA. Community "Works" reports for RTX 2060 Mobile laptops: #793
+  (i7-10875H + RTX 2060 mobile, ASUS ROG G532LV), #747 (RTX 2060 Max-Q muxless, panel on
+  iGPU, dGPU as app-only Metal device), #728 (RTX 2060 SUPER desktop, iGPU disabled in
+  BIOS, Sequoia + Tahoe). Known issues: #231 (RTX 2060 on Tahoe: laggy UI / copy-engine
+  error), #33 (RTX 3070 laptop: WindowServer crash), #812 (Premiere crash on 2060 Super).
+- Requirements: **macOS 15.5+ Sequoia (tested 15.7.x / 15.8.1) or macOS 26 Tahoe**, x86_64.
+  `install.sh` rejects anything else (`case $MAJ in 15|26`); legacy-14 kit exists but its
+  README states "built offline ... NOTHING here has been installed, loaded or run on any
+  machine" (experimental). OpenCore settings needed: boot-args `nvfb=1 nvaccel=1 nvfbheads=4
+  -nvkmsnosmooth amfi_get_out_of_my_way=0x1 amfi=0x80 ipc_control_port_options=0` (optional
+  `-nvrmnoflip`, `-nvrmnobootscreen`, `-nvrmnopm`, `nvrmsettle=10000`), `csr-active-config`
+  `<430A0000>` (0x0A43), `SecureBootModel=Disabled`, `Lilu.kext` + `AMFIPass.kext` in
+  `Kernel > Add`, `Kernel > Block` `com.apple.iokit.IONDRVSupport` (when the NVIDIA card is
+  not the firmware console), BIOS Above 4G ON / CSM OFF, Resizable BAR. **macOS must see a
+  real NVIDIA PCI device** (`install.sh` checks `ioreg ... "vendor-id" = <de100000>` and
+  dies "no NVIDIA card found" otherwise) -> bare-metal Hackintosh or GPU passthrough VM.
+- **Current VM cannot use it**: guest has only `vmware-svga` (Vendor 0x15ad, 3 MB VRAM,
+  1280x800); `ioreg` NVIDIA vendor-id count = 0; `system_profiler SPPCIDataType` NVIDIA
+  count = 0; macOS is 14.8.10 (needs 15.5+/26). Installing the driver in this VM would
+  stop at "no NVIDIA card found". Need the RTX 2060 passed through or a bare-metal install.
+- **Host this run** (MACHENIKE F117-V / DMI F117-V K15C, i7-10750H, HM470): **only** GPU is
+  `01:00.0 NVIDIA TU106M [GeForce RTX 2060 Mobile] 10de:1f15` (+ `01:00.1` audio
+  10de:10f9, `01:00.2` USB 10de:1ada, `01:00.3` UCSI 10de:1adb); **no Intel iGPU** in
+  `lspci`; host niri desktop runs on the NVIDIA GPU (`nvidia 620.85.02`, eDP-1 on nvidia).
+  Host kernel supports VFIO/IOMMU (`CONFIG_INTEL_IOMMU=y`, `CONFIG_VFIO_PCI=m`), but IOMMU
+  is **not enabled** (0 iommu groups; cmdline has no `intel_iommu`), bootloader is GRUB,
+  and host `sudo` needs a password we do not have. Single GPU is the only display -> a VM
+  passthrough would require host root + reboot + BIOS VT-d + GRUB `intel_iommu=on iommu=pt`
+  + binding all 4 NVIDIA functions to `vfio-pci`; the host desktop would be gone while
+  macOS owns the panel (single-GPU passthrough). VM passthrough reports are mixed: #622
+  (RTX 3070 laptop in QEMU 11.1.3: RM init OK, hangs at display handover; nvfb=0 -> no
+  head/accelerator), #628 (RTX A1000 in Proxmox + monitor on the card's output: works),
+  #275 (RTX 5060 passed through, display on emulated VGA: Metal works, no head).
+- **Most realistic route for this laptop**: **bare-metal Hackintosh** — macOS 15.5+
+  Sequoia + OpenCore on a spare partition/external SSD, then NullMoth driver via 1401 app
+  or `install.sh`. The internal panel is NVIDIA-driven with no iGPU exposed, which avoids
+  the hybrid-laptop iGPU-panel problem (`docs/HYBRID-LAPTOPS.md`; similar to #728
+  iGPU-disabled); but laptop-specific kexts (keyboard/trackpad/Wi-Fi/audio), OpenCore EFI,
+  Turing validation "Pending", and 383 open issues remain risks; would dual-boot/replace
+  the Linux host. Alternative: a desktop/second machine with iGPU/AMD for the host + RTX
+  2060 passed through (see #628); or upgrade this VM to Sequoia 15.5+/Tahoe only if a GPU
+  passthrough path appears later. Pending user decision; needs host root/reboot + disk
+  space/external SSD and BIOS access.
 
 ### Earlier stage snapshots (kept for history)
 
@@ -600,6 +705,10 @@ user session scope) is torn down, QEMU may be terminated with it; disk state per
 | `ssh/osx-kvm_ed25519` (+`.pub`) | host SSH key installed in guest `~/.ssh/authorized_keys` for passwordless `ssh -i ... -p 2222 elite@127.0.0.1` |
 | `clt-install.log` | output of the 04:03 `softwareupdate -i` attempt (download OK, install step failed; CLT finally installed via GUI Installer at 09:23 — see §4 Build tooling) |
 | `monitor-0918.log`, `evidence/monitor-0918/` | re-armed OOM-guard monitor from 09:20 (after the 04:06 session-end) |
+| `monitor-0945.log`, `evidence/monitor-0945/` | OOM-guard monitor re-armed at 09:45 for the localization turn |
+| `backup-prefs/` | pre-localization backups of guest `GlobalPreferences`/`HIToolbox` plists |
+| `nvidia-nullmoth/` | cloned NullMoth driver repo + v3.4.1 release artifacts (1401 app, driver tar.gz, legacy-14 kit, SHA256SUMS; all hashes verified) |
+| `evidence/zh-*.png`, `pinyin-typing-test.png`, `input-menu-with-pinyin.png`, `keyboard-pane.png` | Chinese localization + Pinyin input evidence |
 | `evidence/setup-*.png`, `desktop-*.png`, `acct-filled.png`, `ssh-*.png`, `terminal-open.png` | Setup Assistant + desktop + SSH evidence screenshots |
 | `evidence/host-desktop-with-macos-window.png`, `guest-state-092851.png`, `clt-*.png` | headed window proof (host screenshot 09:28), guest state, CLT install evidence |
 | `OpenCore/OpenCore-debug.qcow2` | copy of OpenCore.qcow2 with verbose boot-args (diagnostics) |

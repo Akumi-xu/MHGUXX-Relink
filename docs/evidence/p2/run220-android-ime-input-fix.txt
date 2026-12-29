@@ -75,3 +75,11 @@ B. 重置游戏动作后右摇杆失效：代码审计无 reset→axes 路径—
 - 有头窗口：host 桌面已通过 `remote-viewer` 打开 `macOS Sonoma 14.8.10 (OSX-KVM)` 窗口（niri 聚焦，PID 338001；host 截图 `.work/OSX-KVM/evidence/host-desktop-with-macos-window.png`）；VM 仍以 headless VNC 5901 + QMP 运行，关窗不停 VM；重开 `cd .work/OSX-KVM && ./open-macos-window.sh`（新脚本）或 `gvncviewer 127.0.0.1:5901`；以后重启要 QEMU GTK 窗口用 `HEADED=1 ./run-headless.sh`。
 - GPU：宿主唯一 GPU 为 NVIDIA RTX 2060 Mobile (TU106M, 6GB, 01:00.0, nvidia 620.85.02, 无 Intel 核显)；macOS Sonoma 无 NVIDIA 驱动（Web Driver 止于 High Sierra 10.13.6/Pascal；Turing/RTX 20 从未支持），且 IOMMU 组=0、唯一显卡直通会宿主黑屏 → 无法驱动/直通。VM 用 `vmware-svga`（Vendor 0x15ad/Device 0x0405，3MB VRAM，无 kext，1280×800，CPU 软件渲染）。
 - 影响：CPU 编译（C/C++/ObjC/Swift）、make、git、Python、SSH 自动化可用（已实测）；Metal 图形加速/游戏/Final Cut/CUDA 不可用，Finder/设置/终端软件渲染够用但不流畅。要 GPU 加速 macOS 需额外 AMD 卡 VFIO 直通 + IOMMU/双显卡，或真 Mac/云 Mac；N 卡留给 Linux/Windows CUDA。已写入 DEPLOY-NOTES 新节 “Headed desktop window”/“GPU / NVIDIA”。
+
+== NVIDIA macOS 驱动调研（10:03 更新）==
+- 核实 `nullmoth/nvidia-macos-driver` 真实存在（2026-10-07 创建，GPL-3.0，Rust+NVK+NVIDIA 开源内核模块；最新 v3.4.1 2026-12-09）；支持 Turing 及更新（GTX 16/RTX 20/30/40/50 等），RTX 2060 Mobile `10de:1f15` 在 `package/install.sh` 的 `SUPPORTED_IDS` 中；社区已有 RTX 2060 Mobile 笔记本成功案例（#793/#747/#728），但 Turing 物理验证仍标 Pending、有已知问题（#231/#812/#33）。要求 macOS 15.5+ Sequoia 或 macOS 26 Tahoe（x86_64），且 **macOS 必须直接看到 NVIDIA PCI 设备**（ioreg vendor-id 10de），需 OpenCore boot-args/CSR/SecureBoot/Lilu+AMFIPass/Above4G 等配置；legacy-14 仅离线构建、从未实测。
+- 当前 VM 用不了：macOS 14.8.10 + 仅 `vmware-svga`（guest ioreg NVIDIA vendor-id=0），主驱动要求 macOS 15.5+/26 并需 PCI 可见。
+- 宿主：MACHENIKE F117-V，i7-10750H + 唯一 RTX 2060 Mobile（01:00.0；无 Intel 核显暴露，内屏 eDP-1 由 N 卡驱动，宿主 niri 在 N 卡上）；IOMMU 未启用（0 groups，cmdline 无 intel_iommu=on）、GRUB、无 sudo 密码；单卡直通会让宿主无头且已知 BAR1/显示交接/外接输出等坑。
+- 三条路线：A 裸机黑苹果 macOS 15.5+ + OpenCore + NullMoth 驱动（保留 Linux 双启动，最可能点亮；需空闲分区/外接盘、sudo/重启/BIOS Above4G/CSM，Turing 仍待验证）；B 单卡 VFIO 直通（需 BIOS VT-d/IOMMU、绑定 vfio-pci、宿主无头、风险大，不建议生产机贸然试）；C 换机器（iGPU/AMD 给宿主 + RTX 2060 直通，或真 Mac/云 Mac）；D 维持现状（仅 CPU 编译）。
+- 已准备：`.work/OSX-KVM/nvidia-nullmoth/repo/` 与 `releases/`（1401-Mac-3.4.1.dmg 3.2MB、nullmoth-nvidia-3.4.1.tar.gz 182MB、legacy-14 23MB、SHA256SUMS 已核验）；分析写入 DEPLOY-NOTES.md（09:57 版，含支持数据/宿主 GPU/IOMMU/路线）。
+- 未执行任何系统级改动（未改 BIOS/分区/IOMMU/直通）；当前 VM、CLT、SSH 保持原样。

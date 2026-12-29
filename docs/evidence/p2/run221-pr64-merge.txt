@@ -36,3 +36,6 @@ run221：PR #64 审查/合并（OHOS Graphics Accelerate 超帧 + XEngine 超分
 
 == OSX-KVM 最终追加（09:25）==
 - Xcode CLT 已装并实测通过：`xcode-select -p` → `/Library/Developer/CommandLineTools`；clang 16.0.0/Make 3.81/git 2.39.5/Python 3.9.6/Swift 6.0.3；guest 内编译运行 Mach-O x86_64、make、swiftc、git commit 通过。VM 已连续运行 6h23m；SSH 密钥/密码、VNC 5901、QMP qmp.sock 照旧；宿主可用 ~2.9–3.2GB，OOM guard 已重挂。未装 Xcode IDE/Homebrew/Rust/Relink 依赖；x86_64 无 Metal/GPU 直通，仍不能验证可玩 Metal/MoltenVK Mac 版（需 Apple Silicon + 独立 macos 分支移植 PR #59）。证据 `clt-success-092437.png`/`clt-done-desktop-092516.png`，详见 run220-osx-kvm-deploy.txt（09:25 版）。
+
+== OSX-KVM NVIDIA 调研追加（10:03）==
+- `nullmoth/nvidia-macos-driver` v3.4.1 确实支持 RTX 2060 Mobile (10de:1f15)，但要求 macOS 15.5+/26 且 guest 能看到 NVIDIA PCI；当前 VM 是 14.8.10 + vmware-svga（ioreg 无 NVIDIA），用不了。宿主唯一 RTX 2060 Mobile、IOMMU 未开、无核显/无 sudo；路线 A 裸机黑苹果（保留 Linux 双启，最可能点亮，需分区/sudo/BIOS）或 B 单卡 VFIO 直通（风险大）或 C 换机或 D 维持 CPU 编译；驱动包/SHA256 已备在 `.work/OSX-KVM/nvidia-nullmoth/`，详情 DEPLOY-NOTES.md 09:57 版与 run220 evidence。未做任何系统级改动。
