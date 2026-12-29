@@ -907,7 +907,7 @@ An isolated actor limiter can still overload the output when combined with game 
 
 GU and ordinary sources retain their existing mix order. Guarded buses follow in slot order. Each protected bus checks both the front pair and stereo fold for every sample. Its channels share the reduction and recover in about 5 ms. This leaves previously mixed signals intact. It cannot repair existing clipping or protect against additional device gain.
 
-场景图集与绘制同样适用于三端。Lua 用 `rm.scene_atlas_v1(w,h,rgba)` 注册 RGBA8 字符串，再用 `rm.scene_submit_v1(flags, vertices, depth_span)` 提交三角形，顶点依次为 `{x,y,z,w,u,v,rgba}`，前四项是齐次裁剪坐标。WASM 用 `rm_scene_atlas_v1`、`rm_scene_submit_v1`，Native 用 `rm_native_scene_atlas_v1`、`rm_native_scene_submit_v1`。图集每模组一张，返回 0 表示已复制，不保证当前帧存在可绘制场景。见 [SDK 限制](../sdk/runtime-mod/README.md)。
+场景图集与绘制同样适用于三端。Lua 用 `rm.scene_atlas_v1(w,h,rgba)` 注册 RGBA8 字符串，再用 `rm.scene_submit_v1(flags, vertices, depth_span)` 提交三角形，顶点依次为 `{x,y,z,w,u,v,rgba}`，前四项是齐次裁剪坐标。WASM 用 `rm_scene_atlas_v1`、`rm_scene_submit_v1` 或 `rm_scene_submit_indexed_v1`，Native 用 `rm_native_scene_atlas_v1`、`rm_native_scene_submit_v1`。图集每模组一张，返回 0 表示已复制，不保证当前帧存在可绘制场景。见 [SDK 限制](../sdk/runtime-mod/README.md)。
 
 ## 验证与限制
 

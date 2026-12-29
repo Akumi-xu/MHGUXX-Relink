@@ -241,6 +241,28 @@ uint32_t think(RmMonsterExchangeV2 *x) {
         RmSceneVertexV1 tri[3] = {{{0, 0, 0, 1}}, {{1, 0, 0, 1}}, {{0, 1, 0, 1}}};
         REQUIRE(!rm_scene_atlas_v1(1, 1, pixel, sizeof pixel));
         REQUIRE(!rm_scene_submit_v1(RM_SCENE_ADDITIVE_V1 | RM_SCENE_TEXTURED_V1 | RM_SCENE_DEPTH_FADE_V1, tri, 3, .25f));
+        const int flags = RM_SCENE_TEXTURED_V1 | RM_SCENE_ADDITIVE_V1 | RM_SCENE_DEPTH_FADE_V1;
+        RmSceneVertexV1 quad[4] = {{{0, 0, 0, 1}}, {{1, 0, 0, 1}}, {{0, 1, 0, 1}}, {{1, 1, 0, 1}}};
+        uint16_t idx[] = {0, 1, 2, 2, 1, 4};
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, 4, idx, 6, .5f) == -1); // last index out of range
+        idx[5] = 3;
+        REQUIRE(rm_scene_submit_indexed_v1(flags, 0, 4, idx, 6, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, 0, idx, 6, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, RM_SCENE_MAX_VERTICES_V1 + 1, idx, 6, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, 4, 0, 6, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, 4, idx, 0, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, 4, idx, RM_SCENE_MAX_INDICES_V1 + 3, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, (void *)0xfffffffc, 4, idx, 6, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, (void *)((char *)quad + 1), 4, idx, 6, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, 4, (void *)0xfffffffe, 6, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, 4, (void *)((char *)idx + 1), 6, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, 4, idx, -1, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, 4, idx, 5, .5f) == -1);
+        REQUIRE(rm_scene_submit_indexed_v1(flags, quad, 4, idx, 6, 0) == -1);
+        REQUIRE(!rm_scene_submit_indexed_v1(flags, quad, 4, idx, 6, .5f));
+        quad[3].clip[0] = 42;
+        idx[5] = 0;
+        REQUIRE(!rm_scene_submit_indexed_v1(flags, quad, 4, idx, 6, .75f));
         RmPcmMixConfigV1 cfg = {.base = {.size = sizeof cfg, .op = RM_PCM_SET_MIX, .actor = 7},
                                .ratio = 2, .release_s = .1f};
         REQUIRE(!rm_pcm_v1(&cfg.base));

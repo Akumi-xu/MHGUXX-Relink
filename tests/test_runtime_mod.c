@@ -4167,8 +4167,19 @@ static void test_script_monsters(void) {
         rm_pcm_mix(sink, 1, 48000, NULL);
         const RmSceneFrame *f = rm_scene_take();
         if (!monster_result) {
-            CHECK(f && f->count == 2 && f->images == 2 && f->draws[0].atlas != f->draws[1].atlas);
+            CHECK(f && f->count == 4 && f->images == 2 && f->draws[0].atlas != f->draws[1].atlas);
             CHECK(f && f->draws[1].depth_span == .25f);
+            if (f && f->count == 4) {
+                const RmSceneDraw *d = &f->draws[2];
+                CHECK(d->owner == f->draws[1].owner && d->atlas == f->draws[1].atlas);
+                CHECK(d->flags == f->draws[1].flags && d->depth_span == .5f);
+                CHECK(d->source_count == 4 && d->count == 6 && f->draws[3].first == d->first + 6);
+                const RmSceneVertexV1 *v = &f->vertices[d->first];
+                CHECK(v[0].clip[0] == 0 && v[1].clip[0] == 1 && v[2].clip[1] == 1);
+                CHECK(!memcmp(&v[2], &v[3], sizeof *v) && !memcmp(&v[1], &v[4], sizeof *v));
+                CHECK(v[5].clip[0] == 1 && v[5].clip[1] == 1);
+                CHECK(f->draws[3].depth_span == .75f && f->vertices[f->draws[3].first + 5].clip[0] == 0);
+            }
             // The mix bus applies a sinc filter; check the contribution of all three voices.
             CHECK(sink[0] > .58f && sink[0] < .68f && sink[1] == .5f * sink[0]);
             for (int i = 1; i <= 2; ++i) {

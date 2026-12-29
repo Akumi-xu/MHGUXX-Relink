@@ -167,11 +167,13 @@ const char *missing = rm_native_missing_export(api, required, 2);
 
 原生 MOD 可按需动态查找 [`rm_native_scene_submit_v1`](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md#optional-depth-tested-scene-geometry-v1)。在游戏线程把三维位置投影到齐次裁剪空间，按帧提交带逐顶点颜色和透明度的三角形，可用于粒子或动态轨迹。宿主在场景内做深度测试，保留原深度和目标透明度。未提供导出或返回负值时沿用旧效果或跳过增强。返回 0 只表示数据已复制，未命中场景时本帧数据自动丢弃。此接口不改变 v17 函数表。
 
-原生 MOD 可选用 `RmSceneIndexedV1` 和 `RM_SCENE_INDEXED_V1` 复用顶点。用从零开始的 16 位索引按三角形提交，`batch.count` 填输入顶点数。每个 MOD 每帧最多输入 6,144 个顶点，展开后与普通批次合计最多 18,432 个，所有 MOD 共用 24,576 个展开顶点。旧版拒绝后可用简化的普通三角形列表重试。Lua 和 WASM 继续使用普通批次。
+原生 MOD 可选用 `RmSceneIndexedV1` 和 `RM_SCENE_INDEXED_V1` 复用顶点。用从零开始的 16 位索引按三角形提交，`batch.count` 填输入顶点数。每个 MOD 每帧最多输入 6,144 个顶点，展开后与普通批次合计最多 18,432 个，所有 MOD 共用 24,576 个展开顶点。旧版拒绝后可用简化的普通三角形列表重试。Lua 继续使用普通批次。
+
+WASM 可用 `rm_scene_submit_indexed_v1(flags, vertices, count, indices, index_count, depth_span)`，共享上述额度。顶点按 4 字节对齐，索引按 2 字节对齐，每三个索引构成一个三角形。宿主自动加上 `RM_SCENE_INDEXED_V1`。两个数组都只需在调用期间有效。成功返回 0，失败返回 -1 且不提交该批次。此入口需要支持该导入的宿主。兼容旧宿主的模块请继续使用 `rm_scene_submit_v1`。
 
 原生 MOD 还可用 `RmSceneRimV1` 给可见的不透明模型表面添加边缘光。每帧提交当前姿态的裁剪空间顶点，用 UV 传递有符号八面体编码的视图空间法线。同时设置 `RM_SCENE_ADDITIVE_V1`、`RM_SCENE_INDEXED_V1` 和 `RM_SCENE_RIM_V1`，不要加其他标志。宿主逐像素计算边缘亮度，保留深度和目标透明度，无需注册图集。旧宿主拒收后可逐顶点计算亮度并以普通三角形重试，也可跳过该层。[原生 ABI 说明](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md#optional-depth-tested-scene-geometry-v1)列出了参数范围、编码示例和深度限制。
 
-带贴图的批次需要同时查找 `rm_native_scene_atlas_v1`。在首次绘制前，用 `RmSceneAtlasV1` 注册本 MOD 独享的一张 RGBA8 图集。每行连续排列，使用直通透明度，单边不超过 2048 像素。成功后宿主已复制像素，后续帧直接提交 `RM_SCENE_TEXTURED_V1` 和归一化 UV。采用线性过滤并乘以顶点颜色，可以叠加加法混合，不能同时启用径向衰减。运行期间图集不可替换，不能访问其他 MOD 的贴图。所有 MOD 合计最多 16 张、16,777,216 像素。
+原生 MOD 使用带贴图的批次时需要同时查找 `rm_native_scene_atlas_v1`。在首次绘制前，用 `RmSceneAtlasV1` 注册本 MOD 独享的一张 RGBA8 图集。每行连续排列，使用直通透明度，单边不超过 2048 像素。成功后宿主已复制像素，后续帧直接提交 `RM_SCENE_TEXTURED_V1` 和归一化 UV。采用线性过滤并乘以顶点颜色，可以叠加加法混合，不能同时启用径向衰减。运行期间图集不可替换，不能访问其他 MOD 的贴图。所有 MOD 合计最多 16 张、16,777,216 像素。
 
 - 清单：`kind = native`、`native = libfoo.so`（Linux/Android）或 `native = foo.dll`（Windows）。Android 在应用内部目录暂存后加载与设备 ABI 匹配的库；OHOS 暂不支持 Native。
 - 导出：`int rmod_init(const RmHostApi *api)`（必需，返回 0 成功）；可选 `void rmod_shutdown(void)`、`const char *rmod_last_error(void)`。
