@@ -99,12 +99,20 @@
 - **M3 怪物、联机与图形（U13、U15–U17、U18–U19）**：怪物行为/交互/音画实机；LDN 双实例/ITEMFX/多人；WID2 类资料同步；VB/IB 上传与自定义网格；Forge 共享写入适配器；多模组同场实机。出口：至少一组双实例/多人证据；自定义网格可见；Forge 快照双向打通。
 - **M4 音频、Forge 与平台收尾（U20–U25）**：15.arc 语音与自编码 Opus 游戏内播放；Forge 窄桥外部平台 + 真实负载 + F1 安全启动/迁移/parity；Windows/Android/OHOS 真机验收。**另立项评估（不阻塞主线）**：Prowler（U26）、macOS（U27）。
 
+### 2.6 编号与上限（2026-12-30 核对）
+
+| 编号 | 未完成项 | 状态（卡点类型） | 现状、缺口与验收要点 | 依据 |
+| --- | --- | --- | --- | --- |
+| U28 | 32-bit 内容/实例 ID（catalog-only 与 guest ID 类） | 未实现 | 当前 `RmClaim.id`/`RmInstance.content_id` 为 u16；catalog-only 类可在 host 侧扩 u32（`RmCatalogV1` 字段已是 u32），但 guest 武器/防具/道具/风格/怪物/地图/图标字段与存档、WID2/TAG 网络均为 u16/u8；按 ABI policy 不改 v17，需独立导出或 v18 协商 + guest 表/存档/协议改动。阻塞/前置条件见 [evidence/2026-12-30-registry-limits.md](evidence/2026-12-30-registry-limits.md)。 | [evidence/2026-12-30-registry-limits.md](evidence/2026-12-30-registry-limits.md)、API §5.3.1/§5.3.3/§8 |
+| U29 | >255 私有图标槽 | 未实现 | guest `register_icon(u8)`/`icons[].slot u8`/`Weapon.icon u8`/`draw` u8 转换与 WPN9 旧服务均 u8；128..255 共 128 槽为硬上限（0..127 原生图集）。若要 >255 需全链路 u16 + WPN9 v2/新服务 + 实机；当前保留 128..255 并文档化 | [evidence/2026-12-30-registry-limits.md](evidence/2026-12-30-registry-limits.md)、API §5.3.1/§8 |
+
 ## 4. 已落地速查
 
 > 状态口径见 §1.2；`已实机` 默认指本机 Linux 真实游戏。run 证据可在 `docs/evidence/` 或 STATUS 定位；`[STATUS]` 指 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md)（含对应轮记录）。每行只标一个主状态，例外在备注写明。
 
 | 主题 | 状态 | run / 证据 / STATUS | API / 文档 |
 | --- | --- | --- | --- |
+| 注册表自动号段扩容（2026-12-30） | 仅离线验证 | `mhgu` 武器自动段 `0x7f00..0xfffe`、metadata 自动段 `0x7000..0xffff`；`content_kind` 不变；新增 `test_mhgu_range_limits`（`test-runtime-mod` 2253/0）；无实机 | [evidence/2026-12-30-registry-limits.md](evidence/2026-12-30-registry-limits.md)、[API §5.3.1](RUNTIME-MODS-API.md)、[STATUS](RUNTIME-MODS-STATUS.md) |
 | 武器注册层：名称/数值（含 kind7 多级）/等级/已有模型替换/`obtain.box` 存档获取 | 已实机 | run105（名称/数值/图标/风格 0→5→0）、run107/108（manifest→save 工具→读档 `0x7f31`）、run183；[run105 证据](evidence/registry/run105-log.txt)、[run108 证据](evidence/registry/run108-log.txt) | API §4–§6、§7；[STATUS](RUNTIME-MODS-STATUS.md) |
 | 可见图标覆盖与回归：详情/大预览/右侧列表/队伍/通用 `0x76ea38` 行/公会卡 `0x7A41A0`；防具不误覆盖与替换弹窗栈记录 | 已实机 | run90/96/98/105、run139/140/141、run182；[run140 证据](evidence/p2/run140-guild-card-custom-icon.png)、[run141 证据](evidence/p2/run141-equipment-detail-regression.png)、[run182 证据](evidence/p2/run182-ui-icon-detail-replace-fix.txt) | API §5「公会卡」、§8 第 5 条 |
 | 命中结算：`on_damage`/`on_settle` 真实怪物与猎人自身挥砍（含 L1 抽离回归 run178） | 已实机 | run122（11→5、HP 2204→2199）、run130（6→3、HP 2204→2201 loss=3）、run137（39→19、dummy 19）、run153（95→47→loss 47；72→36→loss 36）、run178；[run122](evidence/p2/run122-ondamage-real.txt)、[run130](evidence/p2/run130-onsettle-real.txt)、[run137](evidence/p2/run137-hunter-hit-real.txt)、[run153](evidence/p2/run153-hunter-hit-keepreal.txt)、[run178](evidence/p2/run178-l1-gameplay-hit-regress.txt) | API §5.1（`on_damage`/`on_settle` 行）、§5.3.3 |

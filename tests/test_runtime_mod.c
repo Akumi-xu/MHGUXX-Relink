@@ -1024,6 +1024,25 @@ static const char *LUA_REG_AUTO_B =
     "rm.guest_write_u32(0x12010024, w.values.piece_id)\n"
     "rm.notify('regauto', string.format('auto-b id=0x%x', w.values.piece_id))\n";
 
+static const char *LUA_REG_RANGE =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "local wr, mr = mhgu.WEAPON_ID_RANGE, mhgu.METADATA_AUTO_RANGE\n"
+    "local wf, mf = 0, 0\n"
+    "for i = wr[1], 0x7fff do if rm.content_claim('weapon_piece', i) then wf = wf + 1 end end\n"
+    "for i = mr[1], 0x7fff do if rm.content_claim('item', i) then mf = mf + 1 end end\n"
+    "local wex = (rm.content_claim('weapon_piece', 0xfffe) and true or false) and (rm.content_claim('weapon_piece', 0xffff) and true or false)\n"
+    "local iex = rm.content_claim('item', 0xffff) and true or false\n"
+    "local hi_ok = pcall(rm.content_claim, 'weapon_piece', 0x10000)\n"
+    "local icon_ok, icon_err = rm.content_claim('icon_slot', 256)\n"
+    "local style_ok, style_err = rm.content_claim('style_id', 9)\n"
+    "mhgu.weapon('range:blade', {name='Range Blade', kind=7})\n"
+    "mhgu.item('range:item', {name='Range Item'})\n"
+    "mhgu.finalize()\n"
+    "local w = mhgu.get('weapon', 'range:blade')\n"
+    "local item_id = 0\n"
+    "for _, row in ipairs(rm.content_list('item')) do if row.owner == 'registry-range' then item_id = row.id end end\n"
+    "rm.notify('regrange', string.format('ranges=%x-%x/%x-%x fill=%d/%d explicit=%s/%s item=0x%x w=0x%x hi=%s icon256=%s style9=%s', wr[1], wr[2], mr[1], mr[2], wf, mf, tostring(wex), tostring(iex), item_id, w.values.piece_id, tostring(hi_ok), tostring(icon_ok ~= nil), tostring(style_ok ~= nil)))\n";
+
 static const char *LUA_REG_ON_HIT =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.style('onhit:style', {name='OnHit', base='guild', apply=false, kinds={7},\n"
@@ -3753,6 +3772,31 @@ static void test_mhgu_content_ids(void) {
     stop();
 }
 
+static void test_mhgu_range_limits(void) {
+    printf("\n== mhgu auto ranges: weapon 0x7f00..0xfffe, metadata 0x7000..0xffff; explicit 0xffff, boundary rejections, release ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *ids[] = {"registry-range"};
+    start(ids, 1);
+    printf("range: loaded=%d failed=%d err=%s notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error(), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "regrange"));
+    CHECK(strstr(g_notice_text, "ranges=7f00-fffe/7000-ffff") != NULL);
+    CHECK(strstr(g_notice_text, "fill=256/4096") != NULL);
+    CHECK(strstr(g_notice_text, "explicit=true/true") != NULL);
+    CHECK(strstr(g_notice_text, "item=0x8000") != NULL);
+    CHECK(strstr(g_notice_text, "w=0x8000") != NULL);
+    CHECK(strstr(g_notice_text, "hi=true icon256=false style9=false") != NULL);
+    stop();
+    /* claims released: existing auto tests start again at 0x7f00 / 0x7000 */
+    g_notify_count = 0; g_notice_text[0] = 0;
+    const char *a[] = {"registry-auto-a"};
+    start(a, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && LD32(0x12010020u) == 0x7f00u);
+    stop();
+}
+
 static void test_mhgu_audio_pack(void) {
     printf("\n== mhgu audio/voice pack manifest: slot/target duplicates rejected, valid pack registered ==\n");
     setup_fake_player();
@@ -6078,6 +6122,7 @@ int main(int argc, char **argv) {
     mod("registry-id-b", "", LUA_REG_ID_B);
     mod("registry-auto-a", "", LUA_REG_AUTO_A);
     mod("registry-auto-b", "", LUA_REG_AUTO_B);
+    mod("registry-range", "", LUA_REG_RANGE);
     mod("registry-audio-bad", "", LUA_REG_AUDIO_BAD);
     mod("registry-onhit", "", LUA_REG_ON_HIT);
     mod("registry-meta-reader", "", LUA_REG_META_READER);
@@ -6149,6 +6194,9 @@ int main(int argc, char **argv) {
     put_file("registry-auto-b/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-auto-b/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-auto-b/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("registry-range/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-range/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-range/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
     put_file("registry-audio-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
     put_file("registry-audio-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
     put_file("registry-audio-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
@@ -6275,6 +6323,7 @@ int main(int argc, char **argv) {
     test_touch_button_api();
     test_shader_script_api();
     test_mhgu_content_ids();
+    test_mhgu_range_limits();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();
     test_mhgu_content_meta();

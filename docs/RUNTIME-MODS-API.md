@@ -344,7 +344,7 @@ MHGU 没有引擎级通用注册表，但 Runtime Mods 已有可复用宿主原�
    - 自定义武器行 `data_id`（piece id）：`0x100..0xffff`，必须 ≠ `base_id`（`0..255` 保留给 GU 原生行；与 super-wzk
      新版全局 `EquipmentId` 256–65535 对齐）。显式 `data_id` 通过宿主 `rm.content_claim("weapon_piece", id)` 全局占号，
      与其它模组（或本模组另一注册项）冲突时 `finalize()` 报 `already claimed by mod <id>`；省略时由
-     `rm.content_alloc("weapon_piece", 0x7f00, 0x7fff)` 跨模组分配最低空闲号。模组失败/卸载/shutdown 时宿主自动释放占号。
+     `rm.content_alloc("weapon_piece", 0x7f00, 0xfffe)` 跨模组分配最低空闲号（`0xffff` 仅接受显式 `data_id`/`content_claim` 以兼容旧定义，不自动分配；旧范围 0x7f00..0x7fff）。模组失败/卸载/shutdown 时宿主自动释放占号。
    - 风格：Lua 层用命名空间字符串；GU 原生风格索引 `0..5`（guild/striker/alchemy/aerial/adept/valor）；
      自定义风格 ID `10..65535` 可用 `rm.content_claim("style_id", ...)` 占号，`custom=true` 须显式指定并选择原生控制器（§5.3.8）。
    - 图标：每模组用独立 64×64 TEX 路径 `GUI\<namespace>\<name>`（放 `romfs/nativeNX/GUI/<namespace>/<name>.tex`）；
@@ -397,7 +397,7 @@ local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/conten
 | `type` | string | 可选：所属 `mhgu.weapon_type` ID；继承载体 `kind`、`base_id`/`base_kind`、`model_id`、`icon`/`icon_slot`、默认 `style`、`stats`/`levels`、`layout/size`；显式字段优先，kind 必须等于类型载体 |
 | `kind` / `class` | 7–21 / 0–14 或别名 `gs,ls,hbg,lbg,gl,bow,cb` | 必填其一；`kind = 7 + class`（class 5 保留）；别名仅列已验证项；其余用数字 |
 | `base_id` | 1..65535（默认 1） | 克隆的底装 ID（同 kind）；高层显示/模型/图标以克隆为准 |
-| `data_id` / `piece_id` | 1..65535 | 自定义行号；省略则从 `0x7f00` 自动分配；必须 ≠ base_id |
+| `data_id` / `piece_id` | `0x100..0xffff`（旧 `content.lua` clone/raw JSON 路径仍接受 1..65535；低 1..255 按类为原生行） | 自定义行号；省略则从 `0x7f00..0xfffe` 自动分配（`0xffff` 仅显式）；必须 ≠ base_id |
 | `stats` / `levels` | 表 / 表数组 | 单 `stats` 按 base 等级数重复（GS/kind7 修复）；显式 `levels` 按给定行；可用键：`attack, defense, affinity, slots, kire_type, kire_level, element_value, element_value2, arc_shot`（范围校验） |
 | `icon` | string | `"icon"` → `GUI\<namespace>\icon`；或完整 nativeNX 无扩展名路径；64×64 TEX 放 `romfs/nativeNX/...`；自动安装详情/大预览/列表/队伍图标钩子，并自动占用一个 128–255 私有图标槽 |
 | `icon_slot` | 128..255 | 可选：显式声明私有图标槽；省略且带 `icon` 时自动分配；冲突/耗尽在 `finalize()` 报错 |
@@ -522,12 +522,17 @@ rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区�
 
 - `kind`：`weapon_piece`/`weapon`（0x100..0xffff）、`icon_slot`/`icon`（128..255）、`style_id`/`style`（10..65535）、
   `model_id`/`model`（0..65535）、`weapon_type`（16..65535）、`custom`（1..65535）；P2.3 内容目录：`item`、`equipment`、`trait`/`effect`、`monster`、`quest`、`map`、`recipe`
-  （各自 0x100..0xffff，按 kind 独立命名空间；`mhgu` 自动段 0x7000..0x7fff）。
+  （各自 0x100..0xffff，按 kind 独立命名空间；`mhgu` 自动段 **0x7000..0xffff**；`weapon_piece` 自动段 **0x7f00..0xfffe**）。
 - 占号表由宿主 `RmHost` 维护（`runtime_mod.c`：`RmClaim`），同一 ID 对任何模组（包括同一模组）只允许一次；模组
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
   registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` **1689 checks**（含 `test-runtime-pcm`/`test-mod-shaders`）、leak 正常 **1689/0** / skip-WASM 1410/0（valgrind 0/0；run213）。
+- **编号空间与上限（2026-12-30 核对；详见 `docs/evidence/2026-12-30-registry-limits.md`）**：
+  - `content_kind` 的 `lo/hi` **不变**：所有 `hi` 已到 u16（65535）或 guest 上限（`icon_slot` 255、`style_id` 65535、`weapon_type` 65535）；`weapon_piece`/`icon_slot`/`style_id`/`model_id`/`weapon_type` 是 guest 侧 ID/u16 或 u8，`item`/`equipment`/`trait`/`monster`/`quest`/`map`/`recipe`/`custom` 是 RM catalog-only 命名空间（`content_id` 只写 `content_meta`，guest 不消费；native 行使用独立 `row.id`/`quest_id`）。
+  - 自动分配段扩展：`mhgu` 武器 `0x7f00..0xfffe`（33,023 槽；`0xffff` 仅显式；自动号超过 ~0x9c3f 后可能与旧 `mhgu-mods` 项目高位号段 40000+ 重叠，guest 注册时同表冲突会拒绝，显式 `data_id` 优先）；metadata catalog `0x7000..0x7fff → 0x7000..0xffff`（每 kind 36,864 槽，既有首号 0x7000/0x7f00 不变）。`content_alloc` 线性扫描，极端大量 claim 时成本上升（后续可加位图/哈希索引）。
+  - `icon_slot` 128..255 为 **硬上限**（guest `register_icon(u8)`、`ICONS` u8、`Option<u8>`、`u8::try_from`；0..127 原生图集，128 私有槽）→ 保留 128..255 并文档化；>255 需 guest JSON/registry/icon map/`draw` 全改 u16 + WPN9 旧服务兼容，未实现。
+  - **32-bit ID 路径未实现**：内部 `RmClaim.id`/`RmInstance.content_id` 仍是 u16（ABI 结构 `RmCatalogV1`/`RmNativeInstanceV1` 字段已是 u32，但 guest 武器/防具/道具/风格/怪物/地图/图标字段与存档/WID2 网络均为 u16/u8；quest 已是 u32）；catalog-only 类可纯 host 扩 u32，guest ID 类需改 guest 表/存档/协议；按 ABI policy，未来若做能力版本化应走独立导出或 v18（默认保留 v17），不改 `RmCatalogV1`/v17 布局。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -583,7 +588,7 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
 #### 5.3.4 P2.3 内容目录 ID：`item`/`equipment`/`trait`/`monster`/`quest`/`map`/`recipe`
 
 - `mhgu.item()/equipment()/effect()/trait()/monster()/quest()/map()/recipe()` 现在除校验/保留元数据外，还会：
-  - 为每个条目分配/占号 `content_id`（显式 `content_id=0x100..0xffff` 经 `content_claim` 全局占号；省略时从 `0x7000` 起按 kind
+  - 为每个条目分配/占号 `content_id`（显式 `content_id=0x100..0xffff` 经 `content_claim` 全局占号；省略时从 `0x7000..0xffff` 按 kind
     自动分配；`trait`/`effect` 共用 trait 命名空间；每 kind 独立命名空间）；
   - 写对应 `content_meta`：`{"id":"ns:path","name":"...","kind":"item|equipment|...","content_id":N[, "recipe_kind":"shop",
     "item":"<id>","target":"<id>","materials":[...]][, catalog 字段]}`；`rm.content_list(kind)` 可跨模组枚举；卸载自动释放。
@@ -971,7 +976,7 @@ mhgu.finalize()
 | 项 | 规范 |
 | --- | --- |
 | 注册项 ID | `<mod-id>:<path>`，小写，`path` 仅 `[a-z0-9_./-]`，≤96 字节；发布后不改 |
-| 自定义武器行 `data_id` | `0x100..0xffff`，≠ `base_id`；显式值经宿主 `content_claim("weapon_piece", id)` 全局占号；省略时 `content_alloc("weapon_piece", 0x7f00, 0x7fff)` 跨模组分配；卸载自动释放；`0..255` 为 GU 原生行 |
+| 自定义武器行 `data_id` | `0x100..0xffff`，≠ `base_id`；显式值经宿主 `content_claim("weapon_piece", id)` 全局占号；省略时 `content_alloc("weapon_piece", 0x7f00, 0xfffe)` 跨模组分配（`0xffff` 仅显式）；卸载自动释放；`0..255` 为 GU 原生行 |
 | 自定义风格 | 命名空间字符串；原生 `base` 仅 0–5（guild/striker/alchemy/aerial/adept/valor）；自定义风格数字 ID 10–65535 可占号并写元数据，原生风格引擎见 §5.3.8 |
 | 图标 | 64×64 GU TEX；`GUI\<namespace>\<name>`；放 `romfs/nativeNX/GUI/<namespace>/<name>.tex`；路径独立；`icon` 自动占 `icon_slot` 128–255（或显式 `icon_slot`），跨模组冲突/耗尽 fail-fast |
 | 模型/ARC | 已有模型用 `model_id`（0–65535）；新模型/ARC 走 `romfs/nativeNX` overlay，命名带自己 namespace |
@@ -1012,7 +1017,7 @@ mhgu.finalize()
 - **HUD `hud`**：`draw(ctx)` + `x,y,w,h`；与 `style.gauge` 二选一或并存。
 - **交易/获取目录**：`weapon.obtain={box,shop={price,rank,stock},forge={materials,price},upgrade,derive}` 与 `mhgu.recipe{kind,target,item,price,materials,content_id}` 均已结构校验并写入 `weapon_piece`/`recipe` 元数据（见 REGISTRY §5.3.5）；显式原生交易见 §5.3.8。
 - **装备/内容实例**：`mhgu.give(weapon_id,{level,meta})` / `rm.instance_*` 创建/查询/更新/删除全局实例（属主校验、跨模组可读、卸载释放；实例不直接写存档）。
-- **内容目录 ID**：`item/equipment/effect/trait/monster/quest/map/recipe` 可显式 `content_id=0x100..0xffff` 或自动分配（0x7000 起，按 kind），并写 `content_meta`（见 REGISTRY §5.3.4）。
+- **内容目录 ID**：`item/equipment/effect/trait/monster/quest/map/recipe` 可显式 `content_id=0x100..0xffff` 或自动分配（0x7000..0xffff，按 kind），并写 `content_meta`（见 REGISTRY §5.3.4）；这些 `content_id` 是 catalog-only，不等于 guest 表 ID。
 - **跨模组内容元数据**：`rm.content_meta(kind,id,json)`/`rm.content_meta_get`/`rm.content_list`；`mhgu` 自动为武器写 `weapon_piece`
   元数据，供其他模组/原生/交易 UI 解析（见 REGISTRY §5.3.3）。
 - **元数据保留项**：`recipe/item/equipment/effect/trait/monster/quest/map/locale/asset/command`；当前 `mhgu.get/entries`
