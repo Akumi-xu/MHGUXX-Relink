@@ -6,6 +6,11 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+## WASM 读取 LDN 虚拟端口与来源
+
+`rm_net_ldn_open_bound` 和 `rm_net_ldn_recvfrom` 复用现有 LDN 句柄及所有权检查。旧导入保持兼容。用法见 [API M5-6](RUNTIME-MODS-API.md)。
+Windows 的 `test-runtime-mod` 在 Lua 5.4 和 WAMR 下从 2177 项增至 2183 项，全部通过。关闭 WASM 后 1769 项通过。新增测试使用真实 WASM 模块和模拟 LDN 队列，覆盖动态端口、按来源回复、空包、空队列及错误输出区。跨设备传输未验证。
+
 ## 外部武器风格模块（RMS1）
 
 [三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。

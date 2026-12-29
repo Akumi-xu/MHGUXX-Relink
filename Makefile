@@ -469,6 +469,8 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init sdk/runtime-mod/examples/forge-content-c/main.c -o $(O)/runtime-mod-test/mods/forge-content-c/bridge.wasm
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/style_module_mod.c -o $(O)/runtime-mod-test/mods/forge-content-c/style.wasm
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/controller_mod.c -o $(O)/runtime-mod-test/mods/rm-wasm/controller.wasm
+	@mkdir -p $(O)/runtime-mod-test/mods/wasm-ldn
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_ldn_mod.c -o $(O)/runtime-mod-test/mods/wasm-ldn/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-monster
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_monster_mod.c -o $(O)/runtime-mod-test/mods/wasm-monster/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test

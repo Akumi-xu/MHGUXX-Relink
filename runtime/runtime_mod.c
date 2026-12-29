@@ -90,7 +90,17 @@ typedef struct {
     void *nuser;
     void *wfn;
     int reported_short;
+    struct RmHookStats *stats;
 } RmHook;
+
+// One per traced registration, retained through removal until host shutdown.
+// F1 walks a published snapshot instead of the growing hooks vector. Dispatch
+// only updates relaxed counters, never strings or lists.
+typedef struct RmHookStats {
+    struct RmHookStats *prev;
+    RmHook *hook, *last_blocker;
+    uint64_t calls, next, skip, no_next, errors, missed;
+} RmHookStats;
 
 typedef struct {
     int active;
@@ -140,14 +150,18 @@ struct RmCall {
     int replace_run;
     int short_recorded;
     RmMod *short_by;
+    int nframes;
+    // Keep last. Each AROUND frame is initialized on push, including error recovery.
     struct {
         int idx;
         int next_called;
         uint32_t cached;
+        int skip_requested;
         uint64_t cached_d0;
     } frames[RM_MAX_AROUND];
-    int nframes;
 };
+_Static_assert(offsetof(RmCall, frames) + sizeof(((RmCall *)0)->frames) == sizeof(RmCall),
+               "RmCall fields must precede the lazily initialized frames");
 
 typedef struct {
     char name[48];  // owned copy of the name passed to rm_host_point_register (static strings from L1 are fine)
@@ -256,6 +270,8 @@ struct RmHost {
     RmMod **mods; int nmods, cap_mods;
     RmSetting **settings; int nsettings, cap_settings;
     RmHook **hooks; int nhooks, cap_hooks;
+    int trace_hooks;
+    RmHookStats *hook_stats;
     RmInsnHook **insns; int ninsns, cap_insns;
     RmUiPanel **panels; int npanels, cap_panels;
     RmEvent **events; int nevents, cap_events;
@@ -972,6 +988,32 @@ static void emit_manage_row(RmUiEmit emit, void *ctx, const char *id, const char
     emit(ctx, &row);
 }
 
+static void report_hooks(RmUiEmit emit, void *ctx) {
+    RmHookStats *s = __atomic_load_n(&H->hook_stats, __ATOMIC_ACQUIRE);
+    if (!s) return;
+    if (emit) emit_manage_row(emit, ctx, "rm.manage:hooks", "Hook statistics", "");
+    for (; s; s = s->prev) {
+        const RmHook *hk = s->hook;
+        const char *phase = hk->phase == RM_HOOK_BEFORE ? "BEFORE" : hk->phase == RM_HOOK_AFTER ? "AFTER" :
+                            hk->phase == RM_HOOK_AROUND ? "AROUND" : "REPLACE";
+        const RmHook *by = __atomic_load_n(&s->last_blocker, __ATOMIC_RELAXED);
+        char id[64], title[200], detail[512], last[96] = "";
+#define READ_COUNT(key) ((unsigned long long)__atomic_load_n(&s->key, __ATOMIC_RELAXED))
+        unsigned long long calls = READ_COUNT(calls), missed = READ_COUNT(missed);
+        if (!calls && !missed) continue;
+        if (by) snprintf(last, sizeof last, " last=%s#%d", by->mod->id, by->slot+1);
+        snprintf(title, sizeof title, "%s#%d %s %s calls=%llu missed=%llu",
+                 hk->mod->id, hk->slot+1, phase, hook_name(hk->addr), calls, missed);
+        snprintf(detail, sizeof detail, "%08x priority=%d next=%llu skip=%llu no_next=%llu errors=%llu%s",
+                 hk->addr, hk->priority, READ_COUNT(next), READ_COUNT(skip), READ_COUNT(no_next), READ_COUNT(errors), last);
+#undef READ_COUNT
+        if (emit) {
+            snprintf(id, sizeof id, "rm.manage:hook:%d", hk->slot+1);
+            emit_manage_row(emit, ctx, id, title, detail);
+        } else LOG("[rm:hook-stats] %s %s\n", title, detail);
+    }
+}
+
 // Dependency status shown in the unified Runtime Mods panel/list. Mirrors the loader's semantics: required must be
 // installed, not disabled, not failed and version-matching; optional absent is fine; conflict matching+enabled is bad.
 static void dep_status_text(const RmDep *d, char *out, size_t cap) {
@@ -1175,7 +1217,9 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     pthread_mutex_lock(&conflict_mu);
     int nconflicts = H->nconflicts;
     pthread_mutex_unlock(&conflict_mu);
-    if (!nconflicts)
+    RmLdnBinding shared[RM_LDN_MAX];
+    int nshared = rm_net_ldn_shared(shared);
+    if (!nconflicts && !nshared)
         emit_manage_row(emit, ctx, "rm.manage.no_conflicts", settings_text(language, "No conflicts found"), "");
     for (int i = 0; i < nconflicts; i++) {
         pthread_mutex_lock(&conflict_mu);
@@ -1191,10 +1235,19 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
         }
         emit_manage_row(emit, ctx, id, detail, detail);
     }
+    for (int i = 0; i < nshared; i++) {
+        const RmLdnBinding *s = &shared[i];
+        snprintf(id, sizeof id, "rm.manage.ldn.%u.%d", (unsigned)s->port, s->handle);
+        snprintf(title, sizeof title, "%s %u | %s #%d", settings_text(language, "Shared LDN port"),
+                 (unsigned)s->port, s->owner, s->handle);
+        emit_manage_row(emit, ctx, id, title, settings_text(language,
+                        "Broadcast can reach multiple sockets. Unicast reaches at most one. Use separate ports for independent receivers."));
+    }
     if (H->nfailed > 0 || runtime_mods_last_init_error()[0]) {
         snprintf(title, sizeof title, "%s: %s", settings_text(language, "Failed"), runtime_mods_last_init_error());
         emit_manage_row(emit, ctx, "rm.manage.last_error", title, runtime_mods_last_init_error());
     }
+    if (H->trace_hooks) report_hooks(emit, ctx);
 }
 
 static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
@@ -1605,6 +1658,15 @@ static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *
     hk->nfn = nfn;
     hk->nuser = nuser;
     hk->wfn = wfn;
+    if (H->trace_hooks) {
+        RmHookStats *s = calloc(1, sizeof *s);
+        if (s) {
+            hk->stats = s;
+            s->hook = hk;
+            s->prev = __atomic_load_n(&H->hook_stats, __ATOMIC_RELAXED);
+            __atomic_store_n(&H->hook_stats, s, __ATOMIC_RELEASE);
+        } else LOG("[rm] no memory for hook statistics #%d\n", slot+1);
+    }
     fnhook_rm_update(hk->addr);
     if (out_handle) *out_handle = slot + 1;
     return 0;
@@ -2730,6 +2792,18 @@ static void run_original_terminal(Cpu *c, uint32_t addr, RmCall *call) {
 
 static void invoke_around(RmCall *call, int idx);
 
+static inline void count_hook(uint64_t *value) {
+    __atomic_fetch_add(value, 1, __ATOMIC_RELAXED);
+}
+
+// Only the eligible suffix of the sorted AROUND chain and the selected
+// REPLACE lose this call. AFTER still runs. Eligibility can change mid-chain.
+static void missed_hook(RmHook *hk, RmHook *by) {
+    if (!hk || !hk->stats || !hk->active || mod_skip(hk->mod)) return;
+    __atomic_store_n(&hk->stats->last_blocker, by, __ATOMIC_RELAXED);
+    count_hook(&hk->stats->missed);
+}
+
 static void run_terminal(RmCall *call) {
     Cpu *c = call->cpu;
     RmCall *saved_call = t_lua_call;
@@ -2742,6 +2816,7 @@ static void run_terminal(RmCall *call) {
     rm_gameplay_sync_call(call->addr, call->args);
     RmHook *rep = call->replace;
     if (rep && rep->active && !mod_skip(rep->mod)) {
+        if (rep->stats) count_hook(&rep->stats->calls);
         call->replace_run = 1;
         if (rep->is_wasm) {
             RmMod *pm = call->cur_mod;
@@ -2757,6 +2832,7 @@ static void run_terminal(RmCall *call) {
                 H->last_error[0] = 0;
                 snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm REPLACE error at %s: %.220s", rep->mod->id, hook_name(call->addr), err);
                 LOG("[rm] %s\n", H->last_error);
+                if (rep->stats) count_hook(&rep->stats->errors);
                 callback_error(rep->mod);
                 call->replace_run = 0;
                 run_original_terminal(c, call->addr, call);
@@ -2794,6 +2870,7 @@ static void run_terminal(RmCall *call) {
                 snprintf(H->last_error, sizeof H->last_error, "[rm:%s] REPLACE error at %s: %.240s", rep->mod->id,
                          hook_name(call->addr), err);
                 LOG("[rm] %s\n", H->last_error);
+                if (rep->stats) count_hook(&rep->stats->errors);
                 callback_error(rep->mod);
                 call->replace_run = 0;
                 run_original_terminal(c, call->addr, call);
@@ -2813,6 +2890,7 @@ static void run_terminal(RmCall *call) {
 static int run_hook(RmCall *call, RmHook *hk, int phase) {
     RmMod *m = hk->mod;
     if (mod_skip(m) || !hk->active) return 0;
+    if (hk->stats) count_hook(&hk->stats->calls);
     RmCall *prev_lua = t_lua_call;
     RmMod *prev_mod = call->cur_mod;
     int prev_phase = call->cur_phase;
@@ -2842,6 +2920,7 @@ static int run_hook(RmCall *call, RmHook *hk, int phase) {
             H->last_error[0] = 0;
             snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm hook error at %s phase %d: %.220s", m->id, hook_name(call->addr), phase, err);
             LOG("[rm] %s\n", H->last_error);
+            if (hk->stats) count_hook(&hk->stats->errors);
             callback_error(m);
             return -1;
         }
@@ -2859,6 +2938,7 @@ static int run_hook(RmCall *call, RmHook *hk, int phase) {
         snprintf(H->last_error, sizeof H->last_error, "[rm:%s] hook error at %s phase %d: %.240s", m->id,
                  hook_name(call->addr), phase, err);
         LOG("[rm] %s\n", H->last_error);
+        if (hk->stats) count_hook(&hk->stats->errors);
         callback_error(m);
         return -1;
     }
@@ -2880,19 +2960,22 @@ static void invoke_around(RmCall *call, int idx) {
         run_terminal(call);
         return;
     }
-    call->frames[call->nframes].idx = idx;
-    call->frames[call->nframes].next_called = 0;
-    call->frames[call->nframes].cached = 0;
-    call->nframes++;
+    call->frames[call->nframes++] = (typeof(call->frames[0])){ .idx = idx };
     int err = run_hook(call, hk, RM_HOOK_AROUND);
     int next_called = call->frames[call->nframes - 1].next_called;
     call->nframes--;
+    if (hk->stats && next_called) count_hook(&hk->stats->next);
     if (err) {
         if (!next_called) invoke_around(call, idx + 1);
     } else if (!next_called && !call->terminal_done) {
         if (!call->short_recorded) {
             call->short_recorded = 1;
             call->short_by = hk->mod;
+            if (hk->stats) {
+                count_hook(call->frames[call->nframes].skip_requested ? &hk->stats->skip : &hk->stats->no_next);
+                for (int j = idx+1; j < call->naround; ++j) missed_hook(call->around[j], hk);
+                missed_hook(call->replace, hk);
+            }
             // A permanent replacement can skip the original hundreds of times per
             // frame. Keep one persistent diagnostic per registration, not per call.
             if (!__atomic_exchange_n(&hk->reported_short, 1, __ATOMIC_RELAXED)) {
@@ -2935,6 +3018,7 @@ static int call_next_impl(RmCall *c) {
 
 static int call_skip_impl(RmCall *c, uint32_t value) {
     if (c->cur_phase != RM_HOOK_AROUND) { set_error("call_skip is only valid in AROUND handlers"); return -1; }
+    if (c->nframes > 0) c->frames[c->nframes-1].skip_requested = 1;
     c->result = value;
     return 0;
 }
@@ -2980,9 +3064,17 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     if (H->active && addr) rm_gameplay_hook_enter(rargs, addr, c->r[13]);
     int is_apply = rm_gameplay_is_apply_addr(addr);
     int apply_pending = is_apply && rm_gameplay_apply_pending();
+    // Count eligible handlers during the presence check, including a lone REPLACE.
     int any = 0;
-    for (int i = 0; i < H->nhooks; i++)
-        if (hook_eligible(H->hooks[i], addr, is_apply, apply_pending)) { any = 1; break; }
+    int counts[3] = {0, 0, 0};
+    for (int i = 0; i < H->nhooks; i++) {
+        RmHook *hk = H->hooks[i];
+        if (!hook_eligible(hk, addr, is_apply, apply_pending)) continue;
+        any = 1;
+        if (hk->phase == RM_HOOK_BEFORE) counts[0]++;
+        else if (hk->phase == RM_HOOK_AROUND) counts[1]++;
+        else if (hk->phase == RM_HOOK_AFTER) counts[2]++;
+    }
     RmPoint *p = point_by_addr(addr);
     const char *ev_names[2];
     int ev_count = rm_gameplay_event_names(addr, apply_pending, ev_names, 2);
@@ -3007,7 +3099,9 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
         return;
     }
     RmCall call;
-    memset(&call, 0, sizeof call);
+    // Don't clear 128 unused frames on the hot path. invoke_around initializes
+    // exactly the frames it uses, whether diagnostics are enabled or not.
+    memset(&call, 0, offsetof(RmCall, frames));
     call.active = 1;
     call.id = __atomic_add_fetch(&H->next_call_id, 1, __ATOMIC_RELAXED);
     call.point_id = p ? p->id : 0;
@@ -3018,14 +3112,6 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     call.origin_flags = t_next_depth ? RM_ORIGIN_IN_CALL_NEXT : 0;
     for (int i = 0; i < 4; i++) call.args[i] = c->r[i];
     call.result = c->r[0];
-    int counts[3] = {0, 0, 0};
-    for (int i = 0; i < H->nhooks; i++) {
-        RmHook *hk = H->hooks[i];
-        if (!hook_eligible(hk, addr, is_apply, apply_pending)) continue;
-        if (hk->phase == RM_HOOK_BEFORE) counts[0]++;
-        else if (hk->phase == RM_HOOK_AROUND) counts[1]++;
-        else if (hk->phase == RM_HOOK_AFTER) counts[2]++;
-    }
     size_t total = (size_t)(counts[0] + counts[1] + counts[2]);
     RmHook **all = __builtin_alloca((total ? total : 1) * sizeof *all);
     RmHook **lists[3] = {all, all + counts[0], all + counts[0] + counts[1]};
@@ -7359,6 +7445,8 @@ void runtime_mods_init(const char *port_version) {
     g_interp_insn_after = NULL;
     g_interp_insn_need_interp = NULL;
     snprintf(H->port_version, sizeof H->port_version, "%s", port_version ? port_version : "");
+    const char *trace = getenv("MHGU_RM_HOOK_STATS");
+    H->trace_hooks = trace && !strcmp(trace, "1");
     rm_gameplay_init();  // L1 registers the MHGU named points through rm_host_point_register
     init_native_api();
     if (H->nknown > 1) {
@@ -7398,6 +7486,7 @@ void runtime_mods_visit_loaded(void (*visit)(const char *, const char *)) {
 
 void runtime_mods_shutdown(void) {
     if (!H->dir[0]) return;
+    if (H->trace_hooks) report_hooks(NULL, NULL);
     for (int i = 0; i < H->nmods; i++)
         if (H->mods[i]) H->mods[i]->ui_font = 0;
     memset(g_ui_font_owner, 0, sizeof g_ui_font_owner);
@@ -7434,7 +7523,11 @@ void runtime_mods_shutdown(void) {
     free(H->mods); H->mods = NULL; H->nmods = H->cap_mods = 0;
     for (int i = 0; i < H->nsettings; i++) free(H->settings[i]);
     free(H->settings); H->settings = NULL; H->nsettings = H->cap_settings = 0;
-    for (int i = 0; i < H->nhooks; i++) free(H->hooks[i]);
+    for (int i = 0; i < H->nhooks; i++) {
+        free(H->hooks[i]->stats);
+        free(H->hooks[i]);
+    }
+    H->hook_stats = NULL;
     free(H->hooks); H->hooks = NULL; H->nhooks = H->cap_hooks = 0;
     for (int i = 0; i < H->ninsns; i++) free(H->insns[i]);
     free(H->insns); H->insns = NULL; H->ninsns = H->cap_insns = 0;

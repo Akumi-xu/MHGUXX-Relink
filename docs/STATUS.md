@@ -3150,3 +3150,44 @@ Rig: C:\MHGURecompile\scratch-pr622-rig (lj.py; s7.py times a join on the clock,
 ```
 Autokick: honest hunters sent away after a hunt (2026-12-29, a player's report without a log: "very rarely", back in the Hub, reason unknown). The Hub's look at a copy's weapon class and style acted on a single reading. Back from a quest the game makes the Hub's copies from the records it kept (sPlayer +0x1b5c + slot * 0x560; at 0x474ae0, for every slot with a player in the Hub and a record marked valid), and data from the hunters' own games can replace a record and make the copy again a moment later. Measured with class 5 written into the host's kept record: a copy with class 5, 1 ms later another with the right class 7, and the first one was enough for a kick. How a wrong value gets into a kept record on its own wasn't found: normally a player leaving clears it (0x4776d4), and a returning joiner's data also arrives while the host is still at the rewards. A two-game return without the poke read right throughout (sampled about every 50 us), and no weapon's original code was found to start an action its switch has no case for (constants only, not table-driven ones). Now the same unknown class or style on the same copy must hold for 10 s in the Hub (TOWN_NS; a gap of 2 s, i.e. a loading screen, starts anew), and in a quest nobody is sent away unless the hunt is on (sQuest +0x50 = 2: not in the countdown after it, at the rewards or while loading). A pending action from the last quest is also dropped before it can count in the next. The lag compensation's own distrust is unchanged. Tested with two instances (scratch-akfix: t.py, ret.py): class 5 in the host's Hub record for 5 s, then put right: the build before kicked at once, this one doesn't; for good: sent away after 10.4 s, with its notice; two unknown actions (0010:300) in the hunt: still kicked on the second; the same two after "Quest Complete": not kicked.
 ```
+
+## 上游同步 2026-12-30：Late join 交付与补给箱（upstream c3411779 → 5ac30f67）
+
+- 合并 `upstream/master`（`morerokk/MHGURecomp`）提交 `c3411779`（Late join: deliveries carry over to a newcomer）与 `5ac30f67`（Late join: the supply box shows what is already taken），均属 PR #622；仅改 `runtime/hle/latejoin.c`、`docs/STATUS.md`。备份分支 `backup/pre-upstream-2026-12-30`。
+- `runtime/hle/latejoin.c` 自动合并，无冲突，且与上游 `upstream/master` 逐字节一致：新增 128 字节 `BoxInfo`（4 槽位 × 7 `{item, count}` 交付盒 + 补给箱已取/已到状态），由任务宿主在 `say_quest` 随 QuestInfo 每秒广播（F_AUX 0xED，跨平台走 UDP 47319）；新人加入后 `hear_box` 把交付计数经 `FN_DELIVERED`（0x5b4600）写入交付盒、把已取补给并入 `SQ_SUPPLIES` +0xb8、对已到的后续补给调用 `FN_ARRIVED`（0x5b0028）。
+- 冲突仅 `docs/STATUS.md`（上游为 CRLF、本 fork 为 LF，整文件冲突）：保留本 fork 完整 STATUS 与既有 2026-12-29 同步段落，不改写旧引用；上游将以下两条追加到其 `Fixed after the merge (2026-12-29)` 列表，原文记录于此：
+
+```
+- Deliveries ("Find the Ferns", Village 101): what is left is counted from the delivery box (sQuest +0x1778, +4 seven {item,
+  count} per slot; 0x5b40a4), and a player's delivery goes out as that player's own count so far (0x5b4600 puts it in the box).
+  A newcomer's box was empty, and in a slot somebody had left, or its own from before, its first delivery took that slot's
+  count back to 1 in every game: 6 of 8 became 4, and eight ferns no longer finished the quest. The host now sends the box
+  too (BoxInfo).
+- The supply box is one for all in the game: a player asks for a place (0x4160bc kind 0), the leading game grants it once and
+  sends everybody all places taken (sQuest +0x1a54 +0xb8, a bit each) and there (+0xc0); later supplies (the subquest's row,
+  +0xd0 / +0xda: came) are announced (0x5b0028). A newcomer saw what was already taken until somebody next took something
+  (asking for it gave nothing). BoxInfo has the taken places and what came, too.
+```
+
+## 上游同步 2026-12-30（第二批：Late join 结束 / 任务数据按需发送）
+
+- 合并 `upstream/master`（`morerokk/MHGURecomp`）提交 `5429a12f`（Late join: a quest that ends while somebody is loading in ends for them too）与 `c89ac485`（Late join: the quest's data goes out only when somebody needs it），均属 PR #622；仅改 `runtime/hle/latejoin.c`、`docs/STATUS.md`。备份分支 `backup/pre-upstream-2026-12-30b`。
+- `runtime/hle/latejoin.c` 自动合并，无冲突，且与上游 `upstream/master` 逐字节一致（`git diff --exit-code upstream/master HEAD -- runtime/hle/latejoin.c` 通过）：新增 60 字节 `EndInfo`（任务结束记录 `sQuest 0x5a9490`，52 字节：时钟、三个目标、+0x28 状态、+0x2a 最终标志），加载中的新人保存听到的结束记录，任务内其他游戏继续转发，新人进入 hunt 1.5 s 后据此结束自己的任务（胜利进奖励、失败回 Hub，即使其他人都已离开）；`QuestInfo` 48 字节与 `BoxInfo` 128 字节仅在需要时发送（新人候场/加载及之后 10 s 内每秒、有迟到者时数据变化时、收到 `Ask` 0xff 请求时；无迟到者时只发 `Hello`）；宿主离开无需处理，任务按原版继续，其他游戏数秒后接管怪物，迟到者单独也能完成，此后不再允许加入。
+- 冲突仅 `docs/STATUS.md`（上游 CRLF、本 fork LF，整文件冲突）：保留本 fork 完整 STATUS 与既有 2026-12-29 / 2026-12-30 同步段落，不改写旧引用；上游本次在其 `Fixed after the merge (2026-12-29)` 列表中新增一条（任务在加载中结束），并把旧的 `The faints, hunters, waves and objectives come from the quest's host, once a second ...` 段替换为宿主离开与按需发送的说明，原文记录于此：
+
+```
+- A quest that ended (won or lost) while a newcomer loaded left them alone in a new one: their game had heard its end, then set
+  the quest up. The end is one record (sQuest 0x5a9490: clock, objectives, +0x28 state, +0x2a 1 = final). The newcomer's
+  game keeps the one it hears while loading, and every game in the quest passes it on meanwhile (EndInfo, 60 bytes); 1.5 s
+  into its hunt it ends its own quest with it, also when everybody else has gone: rewards after a win, the Hub after a loss.
+  Which quest it is and the hunters it started with are noted when it is let in: the host can be gone before its setup.
+- With SyncSmallMonsters the small monsters pushed the large ones' last actions out of the 8 that a newcomer is told.
+The quest's host leaving (abandon, or its game closed) needs nothing: the quest goes on for the others as in the original game,
+another game runs the monsters after a few seconds, and it can be finished, by a late joiner alone too. Nobody can join late
+any more then.
+The faints, hunters, waves, objectives and boxes come from the quest's host (QuestInfo 48 bytes, BoxInfo 128; games and
+plugins that only know the 16-byte Hello drop them by their size), and only when somebody needs them: once a second while a
+newcomer stands by at the gate or loads and for 10 s after, when they change while somebody who came late is in the quest,
+and when one of those finds its quest isn't as last said and asks (Ask 0xff). Nobody joins late: nothing but the Hello, once
+a second as the lag compensation's. An emulator newcomer needs a plugin made from this file to get them.
+```

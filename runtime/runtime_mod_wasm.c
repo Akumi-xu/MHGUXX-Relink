@@ -813,6 +813,19 @@ static void n_proxy_destroy(wasm_exec_env_t env, uint64_t *args) {
     native_raw_get_arg(uint32_t, h, args);
     native_raw_set_return((uint32_t)rm_host_proxy_destroy(g_wasm->owner, (int)h));
 }
+static RmWasm *wasm_caller(wasm_exec_env_t env);
+static void *wasm_buffer(RmWasm *w, uint32_t p, size_t n);
+
+static void n_net_ldn_open_bound(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, port, args); native_raw_get_arg(uint32_t, op, args);
+    RmWasm *w = wasm_caller(env);
+    int bound = 0;
+    void *out = wasm_buffer(w, op, sizeof bound);
+    int h = out ? rm_host_net_ldn_open(w->owner, (int)port, &bound) : 0;
+    if (h > 0) memcpy(out, &bound, sizeof bound);
+    native_raw_set_return(h > 0 ? h : -1);
+}
 static void n_net_ldn_open(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, port, args);
@@ -842,6 +855,27 @@ static void n_net_ldn_recv(wasm_exec_env_t env, uint64_t *args) {
     void *b = wasm_out(bp, bl);
     int n = b ? rm_host_net_ldn_recv(g_wasm->owner, (int)h, b, (int)bl, NULL, 0, NULL) : -2;
     native_raw_set_return((uint32_t)n);
+}
+static int ldn_overlap(uint32_t a, uint32_t an, uint32_t b, uint32_t bn) {
+    return (uint64_t)a + an > b && (uint64_t)b + bn > a;
+}
+static void n_net_ldn_recvfrom(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, h, args); native_raw_get_arg(uint32_t, bp, args); native_raw_get_arg(uint32_t, bl, args);
+    native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, il, args); native_raw_get_arg(uint32_t, pp, args);
+    native_raw_set_return(-2);
+    // Validate every output before dequeuing. Leave the endpoint untouched on error or an empty queue.
+    RmWasm *w = wasm_caller(env);
+    int port = 0;
+    void *buf = wasm_buffer(w, bp, bl);
+    char *addr = wasm_buffer(w, ip, il);
+    void *out = wasm_buffer(w, pp, sizeof port);
+    if (!buf || !addr || !out || il < 16 || bl > 65535 ||
+        ldn_overlap(bp, bl, ip, il) || ldn_overlap(bp, bl, pp, sizeof port) ||
+        ldn_overlap(ip, il, pp, sizeof port)) return;
+    int n = rm_host_net_ldn_recv(w->owner, (int)h, buf, (int)bl, addr, 16, &port);
+    if (n >= 0) memcpy(out, &port, sizeof port);
+    native_raw_set_return(n);
 }
 static void n_net_ldn_close(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
@@ -2045,9 +2079,11 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_net_close", (void *)n_net_close, NULL, NULL},
     {"rm_net_resolve", (void *)n_net_resolve, NULL, NULL},
     {"rm_net_ldn_open", (void *)n_net_ldn_open, NULL, NULL},
+    {"rm_net_ldn_open_bound", (void *)n_net_ldn_open_bound, "(ii)i", NULL},
     {"rm_net_ldn_send", (void *)n_net_ldn_send, NULL, NULL},
     {"rm_net_ldn_sendto", (void *)n_net_ldn_sendto, NULL, NULL},
     {"rm_net_ldn_recv", (void *)n_net_ldn_recv, NULL, NULL},
+    {"rm_net_ldn_recvfrom", (void *)n_net_ldn_recvfrom, "(iiiiii)i", NULL},
     {"rm_net_ldn_close", (void *)n_net_ldn_close, NULL, NULL},
     {"rm_net_ldn_status_v1", (void *)n_net_ldn_status_v1, "(i)i", NULL},
     {"rm_proxy_create", (void *)n_proxy_create, NULL, NULL},

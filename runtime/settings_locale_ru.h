@@ -50,6 +50,8 @@ static inline const char *settings_text_ru(const char *english) {
         {"Move down", "Переместить вниз"},
         {"Checking for conflicts...", "Проверка конфликтов…"},
         {"No conflicts found", "Конфликтов не найдено"},
+        {"Shared LDN port", "Общий порт LDN"},
+        {"Broadcast can reach multiple sockets. Unicast reaches at most one. Use separate ports for independent receivers.", "Рассылку могут получить несколько сокетов. Для приёма отдельных адресных пакетов нужны разные порты."},
         {"%s and %s both change %d file(s); %s is used", "%s и %s изменяют одни и те же файлы (%d); используется %s"},
         {"Mods change the same files (%d): select to review", "Моды изменяют одни и те же файлы (%d): выберите, чтобы просмотреть"},
         {"Mod conflicts", "Конфликты модов"},

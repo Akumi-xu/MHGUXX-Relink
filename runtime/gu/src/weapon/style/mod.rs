@@ -826,6 +826,7 @@ pub(super) fn install(base: u32) -> bool {
     install!(base, encode);
     install!(base, decode);
     install!(base, game_style);
+    arts::install(base);
     install!(base, art_ready);
     install!(base, art_capacity);
     install!(base, art_compatible);

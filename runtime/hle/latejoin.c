@@ -43,6 +43,9 @@
 #define FN_START_MSG  0x005ad71cu  // (sQuest, message, from): a start message arrives
 #define FN_EM_ACTION  0x003f4554u  // (receiver, message, received, from): a monster's action arrives
 #define FN_CLOCK      0x005a57e0u  // (sQuest, slot, received 0: asked / 1: an answer, clock): the quest clock's correction
+#define FN_DELIVERED  0x005b4600u  // (the delivery box, slot, item, count): so many of it from that player so far
+#define FN_ARRIVED    0x005b0028u  // (the supply box, 0 or 1): that lot of later supplies is there
+#define FN_END        0x005a9490u  // (sQuest, record): the quest is over, as the game that leads it says
 #define FN_LIST       0x003e1c04u  // (net): the records -> the Quest Board's four entries
 #define FN_BOARD      0x0081171cu  // (widget, chosen row, 4 entries): the Quest Board's list is drawn
 #define FN_GAME_TEXT  0x0075bc7cu  // (texts, file, id) -> char *
@@ -83,6 +86,11 @@
 #define SQ_FLAGS      0xb8u        // u32: 8 = the monsters come one after another (a hunt-a-thon)
 #define SQ_SPAWN_STEP 0x48u        // u8: the spawn manager (0x5a08e8): 1 waits for a monster that is due, 2-6 one is coming
 #define SQ_UNITS      0x12d4u      // the five large monsters, 16 bytes each: u32 its network id: 10 x its wave + its place in it (-1: none)
+#define SQ_BOX        0x1778u      // the delivery box: +4 seven {u16 item, s16 count} per slot. What is left to deliver is counted from it.
+#define SQ_SUPPLIES   0x1a54u      // the supply box, one for all: 40 places, a bit each in u32s: +0xb8 [2] taken, +0xc0 [2] there;
+                                   // +0xd0, +0xda u8: the two lots of later supplies (the subquest's, a delivery's) came
+#define END_SIZE      52u          // that record: the clock, the three objectives, +0x28 u8 the state (3 won, 5 failed), +0x29 why,
+#define END_FINAL     0x2au        //   u8: 1 = it is so (0: a game proposes it), +0x2c the countdown
 #define SQ_SPAWNS     0x1514u      //   12 bytes each: u8 when it comes, u8 0 not yet / 1 due / 2 it came, u8 flags (4: an intruder)
 #define SQ_WAVE       0x1560u      // u8 the wave, u8 how many of it came, u8 who of the five is to come (a bit each)
 #define SQ_ARRIVAL    0x155eu      // u8: how far the next monster's arrival is, agreed on by all games: 5 waits for its place from the leader
@@ -113,7 +121,10 @@
 #define MS        1000000ull
 
 typedef struct { uint8_t magic, slot, version, open; uint32_t quest, places, seconds; } Hello;  // (seconds: since its departure)
-// From the quest's host while the hunt is on, once a second (a game that only knows Hello drops it by its size).
+// From the quest's host, when somebody needs it (say_quest): once a second while a newcomer stands by, loads, and for TELL_NS
+// after that; when it changes, while somebody who came late is in the quest; and when one of those asks (Ask). Nobody comes
+// late: none of it. (A game that only knows Hello drops it by its size.)
+#define TELL_NS  10000000000ull
 typedef struct {
     uint8_t magic, slot, version, hunters;
     uint32_t quest, reward;
@@ -121,8 +132,27 @@ typedef struct {
     uint32_t flags[3];  // the objectives'
     uint16_t left[3], pad2;
 } QuestInfo;
-// From a newcomer whose game waits for a monster that came to the others long ago: tell again (let_in).
+// ... and what the quest's two boxes hold. Each player's deliveries go out as that player's own
+// count so far, which the others put in the box: a newcomer needs the box also for its own slot (whoever left it, or left
+// and came back: its next delivery would count as the first, in every game). The supply box's state goes to everybody each
+// time somebody takes something; until then a newcomer still saw what was gone.
+typedef struct {
+    uint8_t magic, slot, version, came;  // came: the later supplies (a bit each)
+    uint32_t quest;
+    struct { uint16_t item; int16_t n; } in[4][7];
+    uint32_t taken[2];
+} BoxInfo;
+_Static_assert(sizeof(BoxInfo) == 128, "sent as it is");
+// The quest is over: its record, from every game in it while somebody let in may still be loading. That game heard it too,
+// and then set its quest up as a new one: its hunter stayed behind in a quest that was over for the others.
+typedef struct { uint8_t magic, slot, version, pad; uint32_t quest; uint8_t record[END_SIZE]; } EndInfo;
+_Static_assert(sizeof(EndInfo) == 60, "sent as it is");
+#define END_NS    1500000000ull  // our hunt goes on this long after hearing it (the game's own word comes sooner)
+// From a newcomer whose game waits for a monster that came to the others long ago: tell again (let_in). Monster ASK_QUEST: whose
+// quest isn't as the host last said, which was a while ago: QuestInfo again.
 typedef struct { uint8_t magic, slot, version, monster; } Ask;
+#define ASK_QUEST 0xffu
+#define FRESH_NS  2500000000ull  // (only what the host says now counts: it can have left)
 #define ASK_NS    3000000000ull
 #define BEHIND_NS 3000000000ull  // another count there than here for so long: theirs (what is new arrives by itself, sooner)
 typedef struct { uint32_t mgr, flags, id, n, body[48]; } Msg;  // one of our own messages, kept to be sent again
@@ -132,6 +162,11 @@ static Hello g_hello[4];           // the others' last (g_lock)
 static uint64_t g_heard[4];        // when; 0: never
 static QuestInfo g_info[4];        // the others' last (g_lock)
 static uint64_t g_info_at[4];      //   when; 0: never
+static BoxInfo g_box;              // the last one heard (g_lock)
+static bool g_box_new;
+static EndInfo g_end;              // the last one heard (g_lock); quest 0: our own game heard it, loading
+static uint64_t g_end_at;          //   when; 0: never
+static bool g_asked_quest;         // somebody asked for QuestInfo (g_lock)
 static bool g_asked[4];            // that slot asked for the monsters again (g_lock)
 
 static bool g_was_quest;
@@ -153,6 +188,10 @@ static bool g_have_their[4], g_have_block;
 static uint32_t g_msg, g_hud_block, g_ribbon[2];  // guest memory
 static int g_came_to = -1;         // we came late: the slot of the quest's host
 static uint32_t g_came_quest;      //   ... and the quest (REC_QUEST; 0: its host said nothing of it)
+static uint32_t g_came_with;       //   ... and the hunters it started with
+static uint64_t g_came_at;         //   ... when we were let in
+static uint8_t g_record[END_SIZE]; // our quest's end, as our game heard it
+static bool g_have_record;
 static uint64_t g_behind;          //   ... since when it counts something else than we do
 static uint32_t g_started_with;    // the hunters the quest started with; 0: not known
 static bool g_had_late;            // somebody came late to the quest we are in (or we did)
@@ -219,6 +258,14 @@ static bool info_of(int i, QuestInfo *out) {
     pthread_mutex_unlock(&g_lock);
     return ok;
 }
+// The last QuestInfo of that slot however old; how old.
+static bool last_info(int i, QuestInfo *out, uint64_t now, uint64_t *age) {
+    pthread_mutex_lock(&g_lock);
+    bool ok = i >= 0 && i < 4 && g_info_at[i] > g_came_at && g_info[i].version == VERSION;  // (said since we were let in)
+    if (ok) *out = g_info[i], *age = now > g_info_at[i] ? now - g_info_at[i] : 0;
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
 // hpscale.c: the hunters to go by once somebody came late (0: the game's own count, which counts the newcomers).
 int latejoin_started_with(void) { return g_had_late && g_started_with <= 4 ? (int)g_started_with : 0; }
 
@@ -229,7 +276,26 @@ void latejoin_aux_received(const void *data, uint32_t len) {
         const uint8_t *a = data;
         if (a[0] != MAGIC || a[1] > 3 || a[2] != VERSION) return;
         pthread_mutex_lock(&g_lock);
-        g_asked[a[1]] = true;
+        if (a[3] == ASK_QUEST) g_asked_quest = true;
+        else g_asked[a[1]] = true;
+        pthread_mutex_unlock(&g_lock);
+        return;
+    }
+    if (len == sizeof(EndInfo)) {
+        EndInfo e;
+        memcpy(&e, data, sizeof e);
+        if (e.magic != MAGIC || e.slot > 3 || e.version != VERSION || (e.record[0x28] != 3 && e.record[0x28] != 4 && e.record[0x28] != 5)) return;
+        pthread_mutex_lock(&g_lock);
+        g_end = e, g_end_at = plat_now_ns();  // (over what our own game heard: the same)
+        pthread_mutex_unlock(&g_lock);
+        return;
+    }
+    if (len == sizeof(BoxInfo)) {
+        BoxInfo b;
+        memcpy(&b, data, sizeof b);
+        if (b.magic != MAGIC || b.slot > 3 || b.version != VERSION) return;
+        pthread_mutex_lock(&g_lock);
+        g_box = b, g_box_new = true;
         pthread_mutex_unlock(&g_lock);
         return;
     }
@@ -262,7 +328,7 @@ static void send_all(const void *m, uint32_t len) {
 static struct { uint32_t ip; uint64_t seen; } g_udp_slot[4];  // (g_lock)
 void latejoin_udp_received(uint32_t src_ip, const void *data, uint32_t len) {
     const uint8_t *m = data;
-    if (!ldn_crossplay() || (len != sizeof(Hello) && len != sizeof(QuestInfo) && len != sizeof(Ask)) || m[0] != MAGIC || m[1] > 3) return;
+    if (!ldn_crossplay() || (len != sizeof(Hello) && len != sizeof(QuestInfo) && len != sizeof(BoxInfo) && len != sizeof(EndInfo) && len != sizeof(Ask)) || m[0] != MAGIC || m[1] > 3) return;
     if (!src_ip || src_ip == ldn_own_ip() || m[1] == own()) return;  // (a broadcast comes back to its sender)
     uint32_t slot = m[1];
     uint64_t now = plat_now_ns();
@@ -295,32 +361,120 @@ static void say_hello(uint64_t now) {
     send_all(&m, sizeof m);
 }
 
-static void say_quest(uint64_t now) {  // the host of the quest we are in
+static void say_end(uint64_t now) {
     static uint64_t last;
     uint32_t me = own(), r = record(me), q = global(G_SQUEST);
-    if (me > 3 || !r || !g_own_quest || !in_quest() || LD8(q + SQ_STATE) != 2 || now - last < HELLO_NS) return;
+    if (me > 3 || !r || !g_late || !g_have_record || !in_quest() || now - last < HELLO_NS) return;
+    uint32_t st = LD8(q + SQ_STATE), id = LD32(r + REC_QUEST);
+    if (st < 3 || st > 5 || !id) return;
     last = now;
+    EndInfo e = {MAGIC, (uint8_t)me, VERSION, 0, id, {0}};
+    memcpy(e.record, g_record, END_SIZE);
+    send_all(&e, sizeof e);
+}
+// We came late, to a quest that ended while we loaded: it ends here too, as it did for the others.
+static void hear_end(Cpu *c, uint32_t q, uint64_t now) {
+    static uint64_t since;
+    pthread_mutex_lock(&g_lock);
+    EndInfo e = g_end;
+    bool over = g_end_at > g_came_at;  // (not an earlier quest's)
+    pthread_mutex_unlock(&g_lock);
+    if (!over || (e.quest && e.quest != g_came_quest)) { since = 0; return; }
+    if (!since) since = now;
+    if (now - since < END_NS) return;
+    since = 0;
+    memcpy(G2H(g_msg), e.record, END_SIZE);
+    ST8(g_msg + END_FINAL, 1);
+    LOG("[latejoin] the quest ended while we loaded (state %u): over here too\n", e.record[0x28]);
+    CALL(FN_END, q, g_msg, 0, 0);
+}
+static void say_quest(uint64_t now) {  // the host of the quest we are in
+    static uint64_t last, until;
+    static QuestInfo was;
+    static BoxInfo was_b;
+    uint32_t me = own(), r = record(me), q = global(G_SQUEST), p = global(G_SPLAYER);
+    if (me > 3 || !r || !g_own_quest || !in_quest() || LD8(q + SQ_STATE) != 2 || (!g_start_at && !g_late)) { until = 0; return; }
     QuestInfo m = {MAGIC, (uint8_t)me, VERSION, (uint8_t)g_started_with, g_own_quest, LD32(q + SQ_REWARD), {0}, LD8(q + SQ_FREE_FAINT), {0}};
     for (uint32_t i = 0; i < 5; i++) m.faints[i] = LD8(q + SQ_FAINTS + i), m.spawns[i] = LD8(q + SQ_SPAWNS + 12 * i + 1), m.units[i] = LD8(q + SQ_UNITS + 16 * i);
     for (uint32_t i = 0; i < 3; i++) m.flags[i] = LD32(q + SQ_OBJECTIVES + 12 * i), m.left[i] = LD16(q + SQ_OBJECTIVES + 12 * i + 6);
+    uint32_t sup = q + SQ_SUPPLIES;
+    BoxInfo b = {MAGIC, (uint8_t)me, VERSION, (uint8_t)((LD8(sup + 0xd0) != 0) | (LD8(sup + 0xda) != 0) << 1), g_own_quest, {{{0}}}, {LD32(sup + 0xb8), LD32(sup + 0xbc)}};
+    for (uint32_t i = 0; i < 4; i++)
+        for (uint32_t k = 0; k < 7; k++) {
+            uint32_t at = q + SQ_BOX + 4 + 28 * i + 4 * k;
+            b.in[i][k].item = LD16(at), b.in[i][k].n = (int16_t)LD16(at + 2);
+        }
+    bool changed = memcmp(&m, &was, sizeof m) || memcmp(&b, &was_b, sizeof b), tell = changed || g_start_at;
+    for (uint32_t i = 0; i < 4; i++) tell |= (g_late >> i & 1) && sane(p) && !LD32(p + UNITS + 4 * i);  // (let in, not here yet)
+    pthread_mutex_lock(&g_lock);
+    tell |= g_asked_quest, g_asked_quest = false;
+    pthread_mutex_unlock(&g_lock);
+    if (tell) until = now + TELL_NS;
+    if (now >= until || now - last < (changed ? HELLO_NS / 5 : HELLO_NS)) return;
+    last = now, was = m, was_b = b;
     send_all(&m, sizeof m);
+    send_all(&b, sizeof b);
+}
+// We came late: the supplies taken and come before that, and the deliveries (a count only grows: the higher one is the newer).
+static void hear_box(Cpu *c, uint32_t q) {
+    pthread_mutex_lock(&g_lock);
+    BoxInfo b = g_box;
+    bool fresh = g_box_new;
+    g_box_new = false;
+    pthread_mutex_unlock(&g_lock);
+    if (!fresh || b.slot != g_came_to || b.quest != g_came_quest) return;
+    uint32_t sup = q + SQ_SUPPLIES;
+    for (uint32_t i = 0; i < 2; i++) {
+        uint32_t gone = b.taken[i] & ~LD32(sup + 0xb8 + 4 * i);
+        if (gone) {
+            ST32(sup + 0xb8 + 4 * i, LD32(sup + 0xb8 + 4 * i) | gone);
+            LOG("[latejoin] supplies already taken: %08x of row %u on\n", gone, 4 * i);
+        }
+        if ((b.came >> i & 1) && !LD8(sup + 0xd0 + 10 * i)) {
+            CALL(FN_ARRIVED, sup, i, 0, 0);
+            LOG("[latejoin] the later supplies %u had come: %u\n", i, LD8(sup + 0xd0 + 10 * i));
+        }
+    }
+    for (uint32_t i = 0; i < 4; i++)
+        for (uint32_t k = 0; k < 7; k++) {
+            uint32_t item = b.in[i][k].item;
+            int n = b.in[i][k].n, have = 0;
+            if (!item || n <= 0) continue;
+            for (uint32_t j = 0; j < 7; j++) {
+                uint32_t at = q + SQ_BOX + 4 + 28 * i + 4 * j;
+                if (LD16(at) == item) have = (int16_t)LD16(at + 2);
+            }
+            if (n <= have) continue;
+            CALL(FN_DELIVERED, q + SQ_BOX, i, item, (uint32_t)n);
+            LOG("[latejoin] slot %u had delivered %d of item %x (%d here)\n", i, n, item, have);
+        }
+}
+static void ask(uint32_t what) {
+    Ask a = {MAGIC, (uint8_t)own(), VERSION, (uint8_t)what};
+    send_all(&a, sizeof a);
 }
 // We came late: what happened before that. The game counts a faint or a kill when it hears of it, and loses the ones it hears
 // of while loading.
-static void hear_quest(uint64_t now) {
+static void hear_quest(Cpu *c, uint64_t now) {
     uint32_t q = global(G_SQUEST);
     QuestInfo m;
-    if (g_came_to < 0 || !in_quest() || LD8(q + SQ_STATE) != 2 || !info_of(g_came_to, &m) || m.quest != g_came_quest) return;
+    if (g_came_to < 0 || !in_quest() || LD8(q + SQ_STATE) != 2) return;
+    hear_end(c, q, now);
+    if (LD8(q + SQ_STATE) != 2) return;
     static uint64_t waits, asked;  // (the next monster's arrival is agreed on by all games: the others did that before we came)
     uint32_t which = LD8(q + SQ_ARRIVES);
     if (LD8(q + SQ_ARRIVAL) != 5 || which > 4 || LD8(q + SQ_PLACED + which)) waits = 0;
     else if (!waits) waits = now;
     else if (now - waits > HELLO_NS && now - asked > ASK_NS) {
-        Ask a = {MAGIC, (uint8_t)own(), VERSION, (uint8_t)which};
         asked = now;
-        send_all(&a, sizeof a);
+        ask(which);
         LOG("[latejoin] asking where the quest's monster %u is\n", which);
     }
+    uint64_t age;
+    if (!last_info(g_came_to, &m, now, &age)) return;
+    if (!g_came_quest) g_came_quest = m.quest;  // (not told yet when we were let in)
+    if (m.quest != g_came_quest) return;
+    hear_box(c, q);
     bool more = m.faints[0] > LD8(q + SQ_FAINTS), used = m.free_faint == 1 && !LD8(q + SQ_FREE_FAINT), other[3];
     uint32_t due = 0;  // monsters that came (or are due) there and not here (a bit each). Intruders come by the clock.
     for (uint32_t i = 0; i < 5; i++) {
@@ -333,6 +487,10 @@ static void hear_quest(uint64_t now) {
     }
     if (!due && !more && !used && !other[0] && !other[1] && !other[2]) { g_behind = 0; return; }
     if (!g_behind) g_behind = now;
+    if (age > FRESH_NS) {  // (as it was some time ago: how is it now?)
+        if (now - asked > ASK_NS && member((uint32_t)g_came_to) == 3) asked = now, ask(ASK_QUEST);
+        return;
+    }
     if (now - g_behind < BEHIND_NS) return;
     g_behind = 0;
     // One at a time, as if its turn had just come: the game then brings it itself (at once with one other there, dead or not).
@@ -512,6 +670,11 @@ static void event(Cpu *c) {
             ST32(LD32(G_NETWORK) + NET_MEMBER + 4 * who, 1);  // (3 is only accepted after 1)
             g_we_late = who != own();
             for (int i = 0; g_we_late && i < 4; i++) if (g_signed >> i & 1) g_came_to = i;
+            QuestInfo m;  // (now: the host can be gone before our quest is set up)
+            if (g_we_late) {
+                bool told = info_of(g_came_to, &m);
+                g_came_at = plat_now_ns(), g_came_quest = told ? m.quest : 0, g_came_with = told ? m.hunters : 0;
+            }
         }
     }
     // 11: "the others left without us", every 3 to 4; 10, 17: the quest's players anew. All of them come with the start.
@@ -532,11 +695,9 @@ static bool alone(void) { return g_we_late && (g_step == 3 || g_step == 4); }
 static void setup(Cpu *c) {
     uint32_t s = LD32(c->r[0] + SQ_STEP);
     if (s == 0) {
-        QuestInfo m;
-        if (!g_we_late) g_came_to = -1;
-        g_had_late = g_we_late, g_behind = 0;
-        bool told = info_of(g_came_to, &m);
-        g_started_with = told ? m.hunters : 0, g_came_quest = told ? m.quest : 0;
+        if (!g_we_late) g_came_to = -1, g_came_quest = 0;
+        g_had_late = g_we_late, g_behind = 0, g_have_record = false;
+        g_started_with = g_we_late ? g_came_with : 0;
         g_recolour = 0, g_start[1].n = 0, g_ems = 0;
         for (int i = 0; i < 8; i++) g_em_action[i].n = 0;
     }
@@ -632,6 +793,20 @@ static void clock_message(Cpu *c) {
         LOG("[latejoin] slot %u was asked for the quest clock while loading: left out\n", c->r[1]);
     }
     fnhook_call_original(c, FN_CLOCK);
+}
+static void quest_end(Cpu *c) {
+    uint32_t rec = c->r[1];
+    if (active() && sane(rec) && LD8(rec + END_FINAL)) {
+        memcpy(g_record, G2H(rec), END_SIZE), g_have_record = true;
+        uint32_t st = g_record[0x28];
+        if (g_we_late && st >= 3 && st <= 5) {  // (the others' game may not have EndInfo: the emulators' plugin 1.0.0)
+            pthread_mutex_lock(&g_lock);
+            g_end.quest = 0, g_end_at = plat_now_ns();
+            memcpy(g_end.record, g_record, END_SIZE);
+            pthread_mutex_unlock(&g_lock);
+        }
+    }
+    fnhook_call_original(c, FN_END);
 }
 static void clock_answer(Cpu *c) {
     uint32_t q = global(G_SQUEST);
@@ -838,7 +1013,8 @@ void latejoin_tick(Cpu *c) {
     clock_answer(c);
     say_hello(now);
     say_quest(now);
-    hear_quest(now);
+    say_end(now);
+    hear_quest(c, now);
 }
 
 void latejoin_init(void) {
@@ -851,6 +1027,7 @@ void latejoin_init(void) {
         {FN_LOADED, loaded, "latejoin:loaded"},    {FN_EM_ACTION, em_action, "latejoin:em_action"},
         {FN_HUD, hud, "latejoin:hud"},             {FN_BOARD, board, "latejoin:board"},
         {FN_LIST, list, "latejoin:list"},          {FN_CLOCK, clock_message, "latejoin:clock"},
+        {FN_END, quest_end, "latejoin:end"},
         {FN_GAME_TEXT, game_text, "latejoin:text"},
     };
     for (size_t i = 0; i < sizeof hooks / sizeof *hooks; i++) fnhook_set(hooks[i].fn, hle_register(hooks[i].name, hooks[i].to));

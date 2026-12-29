@@ -107,6 +107,10 @@ after = dep-lib
 - **实际加载顺序**：按依赖/可选依赖/`[load_order]` 拓扑排序后的真实 `H->mods` 顺序列出（`1. dep-lib 2.1.0`…），独立 mod 保持 `enabled.txt`/目录顺序。
 - **全部 mod 设置**：按 mod 分组列出所有 `rm.setting_*` 行（跨 F1 页），行 ID 与各页里的 `rm.<mod>.<setting>` 相同、控件/保存/重置行为一致；未启用/失败 mod 没有设置行。
 - **冲突与错误**：`Mod conflicts` / `No conflicts found` / `Last error` 与旧管理页一致。
+- 按需排查函数挂钩时，启动前设置环境变量 `MHGU_RM_HOOK_STATS=1`。默认关闭。F1 的运行时模组诊断页在 `Hook statistics` 下按注册项显示本次会话有活动的挂钩。选中行可看详情，正常关闭时日志输出同样的 `[rm:hook-stats]` 摘要。
+  - 模组 ID 后的编号是本次加载的挂钩句柄。按阶段和入口区分。`calls` 是实际回调次数，`errors` 是回调报错次数。统计不包含指令挂钩和事件。
+  - AROUND 的一次调用最多计一次 `next`，重复读缓存不重复计数。仅在成功短路时区分调用过 `call_skip` 的 `skip` 和直接返回的 `no_next`。报错后由宿主继续执行的情况不算主动短路。
+  - `missed` 是这一项因前面的 AROUND 短路而未执行的次数，仅统计当时仍有效的后续 AROUND 和 REPLACE。`last` 表示最近一次造成跳过的模组与挂钩编号。AFTER 仍会执行。短路也可能是有意替换，计数本身不能证明冲突。运行时读数为并发采样，不表示耗时。
 - 旧 F1 页里声明的设置行仍保留（向后兼容）；F1 模组页的 `Runtime Mods` 入口打开这个统一面板。
 - 清单元数据字段长度上限：`author` ≤ 63、`description` ≤ 255、`homepage` ≤ 127、`license` ≤ 47 字符（超出由 `rmod_check` 报错；运行时按固定缓冲区截断）。
 
@@ -708,7 +712,7 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 
 
 - `styles`：`{id,weapon,name,details,controller,art_slots,arts?,moves?,hunter_arts?,motion_banks?,weapon_type?,sync?}`。`id=10..65535`，原版 `weapon=0..14` 排除 5，独立类别见下，`art_slots=0..3`；
-  `arts` 为空或省略保留原版兼容性，非空为不重复的 `1..190`，只缩小原版可用列表，不解锁狩技。零槽禁止本地 ready。
+  `arts` 为空或省略保留原版兼容性，非空为不重复的 `1..190`，只缩小原版可用列表，不解锁狩技。零槽禁止本地 ready。本地猎人当前生效的注册风格确实没有狩技槽时，任务柜台跳过空狩技提醒。接取确认和装备计数不变。旧接口沿用原版槽数的风格仍按原版处理。
   `stock` 保留原版输入；`swap_x_a` 在拔刀、允许输入且道具选择器未接管时交换 X/A，X+A 保持。未声明接管的动作继续使用原版。Lua 使用 `custom=true, style_id=..., kinds={"gs"}`，从道具箱「更改风格·狩技」选择。
 - `controllers`：仅供 `controller="registered"` 引用。示例 `{"id":60002,"weapon":0,"art_slots":0,"input":"stock"}`。必须同一批次、同 ID、同武器、同槽数，`input` 仅接受 `stock` 或 `swap_x_a`；缺少、重复或未绑定均拒绝。Lua 用 `controller="registered", controller_input="stock"` 生成对应行。不查 NRO，不接收指针或回调。
 - `weapons`：按 `{"weapon":0,"equipments":[...]}` 分组；原版类别 = Lua `kind`（7..21，排除 12）减 7。`id=256..65535` 全局唯一。原版猎人类别另接受该类原版行数至 255 的空闲低编号，按类判重，不能覆盖原版，不支持 `smithy` 或私有图标。可直接将上游 `equipment.json` 作为数组元素，类级 `archive` 由未单设路径的行继承，`effect_presets` / `trait_presets` 在批次内合并并判重，支持类级 `derivations`。穿龙棍须同时指定 `model` 和 `offhand_model`。
@@ -1509,11 +1513,15 @@ local reg = content.register_weapon{
   local data, from_ip, from_port = rm.net_ldn_recv(h, 8000) -- 非阻塞；无包返回 nil（错误 nil,err）
   rm.net_ldn_close(h)
   ```
-- WASM：`rm_net_ldn_open(port)`、`rm_net_ldn_send(h,data,len)`、`rm_net_ldn_sendto(h,ip,iplen,port,data,len)`、`rm_net_ldn_recv(h,buf,max)`（返回字节数，0 空包，-1 无包，-2 错误；暂不返回发送方）、`rm_net_ldn_close(h)`。
+- WASM 继续支持 `rm_net_ldn_open(port)`、`rm_net_ldn_send(h,data,len)`、`rm_net_ldn_sendto(h,ip,iplen,port,data,len)`、`rm_net_ldn_recv(h,buf,max)` 和 `rm_net_ldn_close(h)`。
+  - `rm_net_ldn_open_bound(port, &bound)` 返回正句柄，成功时写入实际绑定的虚拟端口（`int`）。传 0 自动分配。失败返回 -1，保留原输出值。
+  - `rm_net_ldn_recvfrom(h, buf, max, ip, ipsz, &port)` 与 `rm_net_ldn_recv` 一样返回收到的字节数，0 表示空数据报，-1 表示队列为空，-2 表示错误。仅在返回值 ≥ 0 时写入来源虚拟 IPv4 字符串（含末尾 NUL）和端口（`int`）。可用 `rm_net_ldn_sendto` 定向回复，传入的 IP 长度不含 NUL。
+  - 提供互不重叠的可写输出区，`max` 为 1 到 65535，`ipsz` 至少 16。无效输出区不会打开套接字或取走数据报。地址和端口不保证玩家身份。要兼容缺少这两个新导入的旧宿主，请继续用原有接口。
 - Native：可选导出 `rm_native_net_ldn_v1`（getter；`RmNativeNetLdnV1` 48B，`abi==1`；`runtime/mod_native_net.h`）：`open(api,port,&bound)`→handle/-1、
   `send(api,h,data,len)`（广播）、`sendto(api,h,ip,port,data,len)`、`recv(api,h,buf,max,from_ip,ipsz,&from_port)`（>=0 字节/0 空包/-1 无包/-2 错误）、`close(api,h)`。
 - 语义/边界：实际交付需要双方处于同一 LDN 网络/大厅（离线时 `send` 仍返回长度但 `ldn_send` 丢弃、`recv` 无包；`open`/本地绑定始终可用）；
   广播会回送本机 socket（需自过滤）；无认证/加密（同 LDN 信任域）；payload ≤65504；每 mod ≤16 句柄；`recv` 非阻塞，在 `host.frame`/hook 中轮询；
+  多个 Runtime Mod 套接字绑定相同的实际端口时，模组诊断页列出端口、模组 ID 和各自的句柄。广播可送达多个匹配的套接字，单播最多送达其中一个。需要各自接收单播时请分配不同的端口。此提示允许有意共享广播端口，关闭或卸载后按当前绑定刷新，仅覆盖上述虚拟网络接口。
   模组卸载/回滚/关停自动关闭 socket。`rm.net_ldn_*` 与宿主 OS socket 的 `rm.net_*` 并存。
 - 验证：run191 无头 **1400 checks**（+7；假 ops 验证广播/单播/接收/关闭/错误与 Lua fixture）；真实游戏 open(47350)=1/send=4/sendto=6/recv=nil/close=true、城镇正常；
   **双实例/真实联机交付未实测**。证据 `evidence/p2/run191-ldn-net.*`。
@@ -1872,6 +1880,9 @@ not the host OS stack of `api->net_*`. `open(api,port,&bound)` → handle 1..16;
 IP/port; `close`. Sockets are per mod and closed on rollback/shutdown. Delivery requires both peers on the same LDN network
 (offline send returns the length but is dropped by `ldn_send`; broadcasts loop back to the sender's own socket and must be
 self-filtered); payload ≤65504; no auth/encryption. Lua `rm.net_ldn_*` / WASM `rm_net_ldn_*` share the implementation.
+Runtime Mods diagnostics lists each live handle sharing an effective LDN UDP port with another Runtime Mod handle,
+including handles owned by the same mod. Broadcast may reach multiple matching sockets. Unicast reaches at most one.
+Use distinct ports for independent unicast receivers. This advisory does not change binding or delivery.
 Verified headless (fake ops + Lua fixture; 1400 checks total) and a single-player real-game open/send/sendto/recv/close smoke;
 two-peer LDN delivery not yet tested.
 
