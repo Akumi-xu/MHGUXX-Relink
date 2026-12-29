@@ -48,3 +48,38 @@ sudo bash /home/elite/Downloads/collect-oc-logs.sh
 - **Secure Boot = Disabled**
 - VT-d 可保持 Off，或 On + 我们 config 的 `DisableIoMapper=true`
 - 把 BIOS 里与 Above 4G / Resizable BAR / Re-Size BAR Support 相关的选项截图或告诉我菜单里有没有
+
+---
+
+## 12:30 更新：已收到 12:22 启动的日志
+
+`collect-oc-logs.sh` 拿到的 `opencore-2026-12-29-042246.txt`（262144 B）实际只有 **Apple `boot.efi` 日志**（AAPL 行 7KB，其余为 0）：
+- `MBA:NV` / `MBA:OUT` = `-v keepsyms=1 debug=0x100 ps2rst=0` → **debug1 已生效**；
+- `EB.LD.LKC` 加载 `BootKernelExtensions.kc` 用了 9.3s，`CSR:IN/OUT 0x40`，`EB.LD.LKC|-? Ok(0)`；
+- `EB.RH.LRH|P! Err(0xE)`（恢复镜像里没有 `usr/standalone/OS.dmg.root_hash`，常见）、`EB.BST.FBS|! Err(0xE)`；
+- 最后 `10.053s EB|LOG:EXITBS:START` → **OpenCore/boot.efi 已成功把控制权交给内核**，之后内核在 ~0.74s panic。
+- **没有 `panic-*.txt`**：`panic occurred prior to initialization` 发生在 XNU 的 panic/NVRAM 日志初始化之前，OpenCore 的 `ApplePanic`（下次启动时从 NVRAM `AAPL,PanicInfo*` 读）拿不到内容；所以**只能靠屏幕照片/backtrace + OpenCore 自己的日志**。
+- 这次文件里没有 OpenCore 自己的 `OC:` 日志（只抓到 AppleDebug 的 AAPL 行）。下一版 config 已关 `AppleDebug`、并加 `Target=0x51`（文件 + UEFI 变量日志），正常应能拿到 `MAT support is 0`、kext 注入、ACPI/内存等 `OC:` 行。
+
+### 下一步（按顺序）
+
+1. 先确认/告诉我：**debug1 这次是不是还是同一个 panic？** 如果是，VoodooPS2/RestrictEvents/AMFIPass/AppleALC/USBToolBox 已排除。
+2. 应用 **debug2b-nomat**（最小 kexts + MAT=0 的 Booter 组合 + 关 AppleDebug + Target=0x51 日志；仍 `ps2rst=0`）：
+   ```bash
+   sudo bash /home/elite/Downloads/apply-oc-config.sh debug2b-nomat
+   ```
+   重启 → F7 → OpenCore → macOS Base System。
+   - **如果这次能进恢复界面**：说明是固件 MAT=0 的 Booter 组合问题；直接继续 `diskutil eraseVolume APFS "macOS" disk0s5` → `/Volumes/SHARED/run_offline.sh` 安装。
+   - **如果还是 panic**：拍下整屏（`keepsyms=1` + `PanicNoKextDump=false`，这次应该会有 `Kernel Extensions in backtrace` / `Backtrace (CPU 0)` 等行），重启回 Linux，再跑：
+     ```bash
+     sudo bash /home/elite/Downloads/collect-oc-logs.sh
+     ```
+     （脚本现在会额外拷贝 `/sys/firmware/efi/efivars/4d1fda02-*` 的 UEFI 变量日志。）
+3. 若 debug2b 还 panic，再试 **debug3b-bare**（全部 kext 关、两个 SSDT 关、MAT=0、同样日志）：
+   ```bash
+   sudo bash /home/elite/Downloads/apply-oc-config.sh debug3b-bare
+   ```
+   - 若 bare 也 panic：基本排除 config/kext/SSDT → 指向 **BIOS（Above 4G/内存布局）**、**恢复镜像/BaseSystem** 或 **CPU/固件**；请务必告诉我 BIOS 里 **Above 4G Decoding** 是否存在/是否开启（当前 Linux 看到 GPU BAR 全在 4G 以下：`b3000000/16M`、`a0000000/256M`、`b0000000/32M`，且 `resource1_resize` 支持到 64GB）。这与 nullmoth/1401#237（i7-9750H + RTX 2060 笔记本，完全同 panic，BIOS 无 Above 4G 选项，issue 仍 open）高度相似。
+   - 若 bare 能进恢复界面：再逐项加回（先 ACPI SSDT，再 Lilu/VirtualSMC）找出原因。
+
+恢复原 config：`sudo bash /home/elite/Downloads/apply-oc-config.sh restore`；回 Linux：开机 F7 → EndeavourOS。

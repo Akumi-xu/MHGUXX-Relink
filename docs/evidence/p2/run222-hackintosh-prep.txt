@@ -53,3 +53,10 @@ run222：裸机黑苹果（路线 A）准备状态（2026-12-29 10:10，尚未�
   * 脚本：`.work/OSX-KVM/hackintosh/apply-oc-config.sh`（apply debug1/debug2-nomat/debug3-bare/restore，自动备份 ESP 当前 config 到 backup/）、`collect-oc-logs.sh`（root 读取 ESP 上 opencore-*/panic-* 到 `.work/OSX-KVM/hackintosh/logs/<ts>/` 并打印尾部）；已复制到 `/home/elite/Downloads/`，附 `macOS黑苹果-第一次排错.md`（= `run222-panic-debug.md`）。
   * 应用后重启：收集崩溃后日志/照片；若 debug1 仍 panic，按日志/backtrace 决定 debug2/debug3/`npci`/`AppleCpuPmCfgLock`。
 - **当前 ESP 仍是原 config；尚未应用任何修改**（无 sudo 权限）；等待用户：确认/设置 BIOS（Above 4G ON、CSM OFF、Secure Boot OFF；若没有 Above 4G 选项请告知）、执行 `sudo bash /home/elite/Downloads/apply-oc-config.sh debug1` 后重启，或提供 sudo 密码由 Agent 应用；并尽量提供 panic 屏幕最后 20–40 行/照片。
+
+== 12:22 debug1 启动日志分析 + debug2b/3b（12:30 更新）==
+- 用户应用 debug1（boot-args 确认为 `-v keepsyms=1 debug=0x100 ps2rst=0`）后于 12:22 启动，collect-oc-logs 取到 `opencore-2026-12-29-042246.txt`（262144B，仅前 ~7.2KB 为 Apple boot.efi AAPL 日志，其余 0）：`EB.LD.LKC` 加载 BootKernelExtensions.kc 9.3s、`CSR:IN/OUT 0x40`、`EB.LD.LKC|-? Ok(0)`、`EB.RH.LRH|P! Err(0xE)`（恢复卷无 usr/standalone/OS.dmg.root_hash）、`EB.BST.FBS|! Err(0xE)`、10.053s `EB|LOG:EXITBS:START`；无 `panic-*.txt`。
+- 结论：boot.efi 已成功 handoff 内核；内核 ~0.74s 后 panic。无 panic 文件因 `panic occurred prior to initialization` 发生在 XNU panic/NVRAM 日志初始化之前，OpenCore `ApplePanic`（下次启动读 NVRAM AAPL,PanicInfo*）无内容 → 只能靠屏幕 backtrace/照片 + OpenCore 日志。文件里没有 OpenCore `OC:` 行（AppleDebug 的 AAPL 占了文件；推测 AppleDebug 输出与 OpenCore 文件日志交互导致）；`LogModules='*'`/Target=65 本身有效。
+- debug1 若仍 panic，则已排除 VoodooPS2/RestrictEvents/AMFIPass/AppleALC/USBToolBox（已关）；剩余：MAT=0 Booter 组合、Lilu/VirtualSMC、ACPI SSDT、BIOS/内存布局/Above4G、BaseSystem/CPU。
+- 新增 config（ocvalidate 0 错）：`config-debug2b-nomat.plist`（=debug2-nomat + AppleDebug=false、Target=0x51 文件+UEFI 变量日志、PanicNoKextDump=false、ApplePanic=true、ps2rst=0）；`config-debug3b-bare.plist`（无 kext、无 ACPI SSDT + MAT=0 + 同日志）。`collect-oc-logs.sh` 增加收集 `/sys/firmware/efi/efivars/4d1fda02-*`（UEFI 变量日志）。
+- 下一步：用户确认 debug1 结果/BIOS Above 4G；运行 `apply-oc-config.sh debug2b-nomat` 重启；若进恢复界面则继续安装；若仍 panic 拍屏（keepyms+kext dump）并回 Linux collect；再试 debug3b-bare。详见 `run222-panic-debug.md`（12:30 更新）。
