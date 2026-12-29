@@ -358,9 +358,22 @@ void runtime_mods_events_emit(const char *name, double dt);
 
 // ----------------------------------------------------------------------------- logging / messages
 
+static __thread RmErrorCapture *t_error_sink;
+RmErrorCapture *rm_host_capture_error(RmErrorCapture *dst) {
+    RmErrorCapture *prev = t_error_sink;
+    t_error_sink = dst;
+    return prev;
+}
+
 static void set_error(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
+    if (t_error_sink) {
+        va_list copy;
+        va_copy(copy, ap);
+        vsnprintf(t_error_sink->text, sizeof t_error_sink->text, fmt, copy);
+        va_end(copy);
+    }
     vsnprintf(H->last_error, sizeof H->last_error, fmt, ap);
     va_end(ap);
     LOG("[rm] %s\n", H->last_error);

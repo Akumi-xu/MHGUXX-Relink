@@ -37,6 +37,9 @@ __attribute__((weak)) void *memmove(void *d, const void *s, unsigned long n) {
 #endif
 
 RM_IMPORT("rm_log") extern void rm_log(int level, const char *msg, int len);
+// Last synchronous registration in this callback/init. Returns bytes excluding NUL
+// (0 if clear). Use (0, 0) to query. Invalid/short buffer: -1, no partial copy.
+RM_IMPORT("rm_registration_error_v1") extern int rm_registration_error_v1(char *out, int capacity);
 RM_IMPORT("rm_notify") extern void rm_notify(const char *title, int tlen, const char *text, int xlen);
 RM_IMPORT("rm_setting_bool") extern int rm_setting_bool(const char *id, int il, const char *page, int pl, const char *key, int kl,
                                                         const char *label, int ll, const char *help, int hl, int def);

@@ -218,6 +218,9 @@ int rm_host_ui_select(const char *label, const char *options, int index);
 int rm_host_ui_table(const char *label, const char *data);
 unsigned char *rm_image_decode_rgba(const unsigned char *data, int len, int *w, int *h);  // malloc'd RGBA8; free() it
 void rm_host_set_error(const char *fmt, ...);
+// Capture set_error only around a synchronous host operation. Restore the previous sink on return.
+typedef struct { char text[400]; } RmErrorCapture;
+RmErrorCapture *rm_host_capture_error(RmErrorCapture *dst);
 int rm_host_input_code(const char *name);
 int rm_host_keybind_get(const char *row, char *out, int outsz);
 int rm_host_keybind_mod(const char *row, char *out, int outsz);

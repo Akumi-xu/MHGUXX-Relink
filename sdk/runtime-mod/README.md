@@ -224,6 +224,22 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 | Native | 在 `rmod_init` 中查找并调用 [`rm_native_register_content_v1`](../../runtime/mod_native_content.h)。 |
 | WASM | 从 `rm` 导入 [`rm_register_content`](wasm/rmod_wasm.h)，传入 JSON 地址和字节数。 |
 
+WASM 可在注册失败后调用 `rm_registration_error_v1(out, capacity)` 获取原因。每次进入 `rmod_init` 或回调时从空串开始，嵌套调用各自独立。下列任一注册失败会更新原因，成功会清空。其他导入和读取本身不改变它。
+
+- `rm_hook_add`、`rm_hook_add_addr`、`rm_insn_add`、`rm_event_add`、`rm_hud_add`
+- `rm_register_content`、`rm_register_style_module_v1`、`rm_register_controller_v1`、`rm_register_monsters_v2`
+
+传 `(0, 0)` 查询字节数，不含末尾 NUL。传足够大的缓冲区时复制含 NUL 的完整消息，返回同一长度。缓冲区无效或不足返回 -1，不写入。文字只用于排障，逻辑仍以注册返回值为准。入队后的批次验证和冲突请查看启动日志。旧宿主不提供此导入。
+
+```c
+if (rm_register_content(json, bytes) < 0) {
+    char why[400];
+    int n = rm_registration_error_v1(why, sizeof why);
+    if (n > 0) rm_log(2, why, n);
+    return 1;
+}
+```
+
 - 武器、风格、道具、防具、狩技、怪物、奖励、任务、地图、图标、装备交易、护石及效果预设见[注册协议](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)。同一示例的三种实现使用相同 ID，只启用其中一个。
 - 通用控制器：Lua `rm.register_controller_v1(update,hud,monster_hook)`，WASM `rm_register_controller_v1(flags,exchange)`，Native 查找 `rm_native_register_controller_v1`。只需一种回调即可，不要求提交 GU 内容。[同源 C 测试](../../tests/controller_mod.c)分别编译为 Native 和 WASM；[Lua 示例和事件表](../../docs/RUNTIME-MODS-MONSTERS.md#rm-事件与决策)展示如何声明订阅和返回决策。事件 42..50 提供创建通知、主动选招、独占驱动和自定义动作包与快照；原 1..41 和 64 字节事件布局不变。
 - [怪物回调内的 63 项操作](../../docs/RUNTIME-MODS-MONSTERS.md#回调内怪物操作-v1)：Lua `rm.monster_op_v1{op=rm.MOP_ACTION}`，WASM `rm_monster_op_v1(&op,json,len)`，Native 按名查找 `rm_native_monster_op_v1`。同一个 128 字节 `RmMonsterOpV1` 协议，写操作要求独占 `DRIVE`，初始化与外观还需区分 `CREATE` 和 `MODEL_READY`。注册回执 `BATCH_RESULT` 没有操作权限；不扩展 Native ABI v17 的函数表。使用新事件或导入需要支持它们的宿主。

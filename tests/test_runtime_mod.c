@@ -194,12 +194,19 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
     }
     else c->r[0] = 0xABCDu;
 }
+static int test_nested_insn;
 void rt_dispatch(Cpu *c) {
     nested_sp = c->r[13];
     if (c->pc == 0x3FF308u) c->r[0] += 100u;
     else if (c->pc == 0x370968u) c->r[0] = 3u * c->r[0] + 2u * c->r[1] + c->r[2];
     else if (c->pc == 0x5DA8FCu) c->r[0] += 100u;
-    else if (c->pc == 0x267254u) c->r[0] = 7u;
+    else if (c->pc == 0x267254u) {
+        if (test_nested_insn && g_interp_insn_hook) {
+            g_interp_insn_hook(c, c->pc);
+            test_nested_insn = c->r[3] == 77 ? 2 : -1;
+        }
+        c->r[0] = 7u;
+    }
     else if (c->pc == 0x220000u) c->r[0] = c->r[0] + c->r[1] + c->r[2] + c->r[3] + LD32(c->r[13]) + LD32(c->r[13] + 4) + LD32(c->r[13] + 8) + LD32(c->r[13] + 12);
     else if (c->pc == 0x220100u) { c->r[0] += 1u; c->v.f[0] += 0.5f; }                                 // (int, float s0) -> r0, s0
     else if (c->pc == 0x220104u) { c->r[0] += 3u; c->v.df[0] *= 2.0; }                                 // (int, double d0) -> r0, d0
@@ -3024,7 +3031,10 @@ static void test_wasm(void) {
     CHECK(runtime_mods_error_count("wasm-test") == 0);
     CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm") && !strcmp(g_notice_text, "game.hit"));
     g_notify_count = 0;
+    test_nested_insn = 1;
     uint32_t ur = update_call();
+    CHECK(test_nested_insn == 2);
+    test_nested_insn = 0;
     printf("wasm guest_call game.reaction.rank(0) => %u (expected 7)\n", ur);
     CHECK(ur == 7);
     CHECK(runtime_mods_error_count("wasm-test") == 0);
