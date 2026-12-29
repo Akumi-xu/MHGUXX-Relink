@@ -118,6 +118,10 @@ RM_IMPORT("rm_catalog_v1") extern int rm_catalog_v1(struct RmCatalogV1 *row);
 RM_IMPORT("rm_pcm_v1") extern int rm_pcm_v1(const struct RmPcmV1 *cmd);
 RM_IMPORT("rm_scene_atlas_v1") extern int rm_scene_atlas_v1(int width, int height, const void *rgba, int bytes);
 RM_IMPORT("rm_scene_submit_v1") extern int rm_scene_submit_v1(int flags, const struct RmSceneVertexV1 *vertices, int count, float depth_span);
+// Triangle list, zero-based u16 indices. INDEXED is implicit. The host copies both buffers
+// on success (0). On error (-1) no draw is published. Requires a host providing this import.
+RM_IMPORT("rm_scene_submit_indexed_v1") extern int rm_scene_submit_indexed_v1(
+    int flags, const struct RmSceneVertexV1 *vertices, int count, const unsigned short *indices, int index_count, float depth_span);
 RM_IMPORT("rm_ui_panel_focus") extern int rm_ui_panel_focus(int handle, int focus);
 RM_IMPORT("rm_config_get_choice") extern int rm_config_get_choice(const char *key, int kl, char *out, int out_len);
 RM_IMPORT("rm_api_version") extern int rm_api_version(void);

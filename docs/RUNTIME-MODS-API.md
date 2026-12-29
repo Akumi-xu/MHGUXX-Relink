@@ -675,7 +675,7 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
 | [怪物战斗回执 / Combat reports](RUNTIME-MODS-MONSTERS.md#怪物战斗回执) | `rm.monster_combat_v1()` | `rm_monster_combat_v1(out)` | `rm_native_monster_combat_v1` |
 | [关节变换与相机 / Attachment transforms and camera](RUNTIME-MODS-MONSTERS.md#关节变换与相机) | `rm.monster_pose_v1()` | `rm_monster_pose_v1(out)` | `rm_native_monster_pose_v1(api,view,out)` |
 | 独立 PCM、空间声源与总线 | `rm.pcm_v1{...}` | `rm_pcm_v1` | `rm_native_pcm_v1` |
-| 私有图集、场景三角形 | `rm.scene_atlas_v1`、`rm.scene_submit_v1` | `rm_scene_atlas_v1`、`rm_scene_submit_v1` | `rm_native_scene_atlas_v1`、`rm_native_scene_submit_v1` |
+| 私有图集、场景三角形 | `rm.scene_atlas_v1`、`rm.scene_submit_v1` | `rm_scene_atlas_v1`、`rm_scene_submit_v1`、`rm_scene_submit_indexed_v1` | `rm_native_scene_atlas_v1`、`rm_native_scene_submit_v1` |
 | 内容目录、运行时实例 | `rm.content_*`、`rm.instance_*` | `rm_catalog_v1` | `rm_native_catalog_v1`，兼容原查询和写入接口 |
 | 面板焦点、客机内存统计 | `rm.ui_panel_focus`、`rm.guest_arena_stats` | `rm_ui_panel_focus`、`rm_guest_arena_stats` | `rm_native_panel_focus_v1`、`rm_native_guest_arena_stats` |
 | 枚举共享键 | `rm.shared_keys()` | `rm_shared_list_count`、`rm_shared_list_at` | `rm_native_shared_key_v1` |
@@ -1738,7 +1738,13 @@ Older hosts can reject these flags. See the native ABI policy for the retry sequ
 Native callers can also submit a uint16 triangle list via `RM_SCENE_INDEXED_V1` and
 `RmSceneIndexedV1`. Per mod, the 6144 limit counts input vertices. The expanded list shares a limit of
 18432 vertices with ordinary draws and still counts against the frame-wide 24576. See the native ABI
-policy for the layout and fallback. Lua and WASM use the original non-indexed format.
+policy for the layout and fallback. Lua uses the original non-indexed format.
+
+WASM clients can use `rm_scene_submit_indexed_v1(flags, vertices, count, indices, index_count, depth_span)`
+with the same limits. Pass 4-byte aligned vertices and 2-byte aligned zero-based uint16 indices.
+The host adds the indexed flag and copies the expanded triangles on success (0). An invalid batch
+returns -1 without publishing a draw. Modules targeting hosts without this import should keep using
+`rm_scene_submit_v1`. The optional native rim parameters are not part of this import.
 
 Native callers can submit an opaque surface's clip positions and signed octahedral view normals
 via `RmSceneRimV1` with `RM_SCENE_RIM_V1 | RM_SCENE_INDEXED_V1 | RM_SCENE_ADDITIVE_V1`.

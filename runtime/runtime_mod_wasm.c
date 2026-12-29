@@ -1436,15 +1436,31 @@ static void n_scene_atlas_v1(wasm_exec_env_t env, uint64_t *args) {
     RmSceneAtlasV1 atlas = {sizeof atlas, 1, width, height, bytes, wasm_buffer(w, ptr, bytes)};
     native_raw_set_return(atlas.rgba ? rm_host_scene_atlas(w->owner, &atlas) : -1);
 }
+static const RmSceneVertexV1 *wasm_scene_vertices(RmWasm *w, uint32_t ptr, uint32_t count) {
+    if (count > RM_SCENE_MAX_VERTICES_V1 || (ptr & 3)) return NULL;
+    return wasm_buffer(w, ptr, count * sizeof(RmSceneVertexV1));
+}
 static void n_scene_submit_v1(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, flags, args); native_raw_get_arg(uint32_t, ptr, args);
     native_raw_get_arg(uint32_t, count, args); native_raw_get_arg(float, span, args);
     RmWasm *w = wasm_caller(env);
-    const RmSceneVertexV1 *v = count <= RM_SCENE_MAX_VERTICES_V1 && !(ptr & 3)
-        ? wasm_buffer(w, ptr, count * sizeof *v) : NULL;
+    const RmSceneVertexV1 *v = wasm_scene_vertices(w, ptr, count);
     RmSceneDepthFadeV1 b = {{sizeof b, 1, flags, count, v}, span};
     native_raw_set_return(v ? rm_host_scene_submit(w->owner, &b.batch) : -1);
+}
+static void n_scene_submit_indexed_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, flags, args); native_raw_get_arg(uint32_t, ptr, args);
+    native_raw_get_arg(uint32_t, count, args); native_raw_get_arg(uint32_t, ip, args);
+    native_raw_get_arg(uint32_t, n, args); native_raw_get_arg(float, span, args);
+    RmWasm *w = wasm_caller(env);
+    const RmSceneVertexV1 *v = wasm_scene_vertices(w, ptr, count);
+    const uint16_t *indices = n <= RM_SCENE_MAX_INDICES_V1 && !(ip & 1)
+        ? wasm_buffer(w, ip, n * sizeof *indices) : NULL;
+    // The shared scene queue validates every index and copies the draw before returning.
+    RmSceneIndexedV1 b = {{sizeof b, 1, flags | RM_SCENE_INDEXED_V1, count, v}, span, n, indices};
+    native_raw_set_return(v && indices ? rm_host_scene_submit(w->owner, &b.batch) : -1);
 }
 // The callback borrows the same foreground draw list as a native HUD. Keep
 // host pointers on the host, including for nested hook and event dispatch.
@@ -2019,6 +2035,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_pcm_v1", (void *)n_pcm_v1, "(i)i", NULL},
     {"rm_scene_atlas_v1", (void *)n_scene_atlas_v1, "(iiii)i", NULL},
     {"rm_scene_submit_v1", (void *)n_scene_submit_v1, "(iiif)i", NULL},
+    {"rm_scene_submit_indexed_v1", (void *)n_scene_submit_indexed_v1, "(iiiiif)i", NULL},
     {"rm_ui_panel_focus", (void *)n_ui_panel_focus, "(ii)i", NULL},
     {"rm_register_controller_v1", (void *)n_register_controller, "(ii)i", NULL},
     {"rm_hud_add", (void *)n_hud_add, "(ii)i", NULL},
