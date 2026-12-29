@@ -3191,3 +3191,10 @@ newcomer stands by at the gate or loads and for 10 s after, when they change whi
 and when one of those finds its quest isn't as last said and asks (Ask 0xff). Nobody joins late: nothing but the Hello, once
 a second as the lag compensation's. An emulator newcomer needs a plugin made from this file to get them.
 ```
+
+## 上游同步 2026-12-30（第三批：旧合并归档清理 / 道具栏滚轮）
+
+- 合并 `upstream/master`（`morerokk/MHGURecomp`）提交 `834b001e`（Mods: old merged archives are removed, and the game's own files' stamps don't count）、`1839fbc6`（Item bar: the wheel plays the game's sound and opens the bar for a moment，#621）与 `f60c7d69`（Item bar: after a wheel notch it stays open for half a second，#621）；备份分支 `backup/pre-upstream-2026-12-30c`。
+- `runtime/hle/itembar.c` 有冲突：本 fork 的触控/0.6 s 等待改动与上游 HUD 道具栏 peek/音效（`PEEK_NS` 500 ms、`TURN_NS`、`MHGU_ITEMBAR_LOG`、`bar_open`/`ui_sound`/`hud_hunter`/`hud_prowler` hooks）合并；`turn()` 在提交后记录 `g_peek_bar`/`g_peek_ns`/`g_turn_ns` 并在锁内解锁，保留本 fork 的 touch/steps 逻辑与上游全部 HUD 行为。
+- `tests/test_settings_panel.cpp` 有冲突：保留本 fork 的触控/运行模组测试改动，并加入上游为 `arcmerge.c` 增加的 `plat_list_dir`/`plat_use_begin`/`plat_use_share` 桩（include `platform.h`）。
+- 其余自动合并：`runtime/arcmerge.c/.h`、`runtime/platform.h`、`runtime/platform/linux.c`、`runtime/platform/windows.c`、`runtime/romfs.c`（旧合并归档清理、游戏自身文件时间戳不计入变更）与道具栏滚轮。
