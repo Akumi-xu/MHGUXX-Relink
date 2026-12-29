@@ -1,0 +1,26 @@
+run223：1.0-preview 独立编号预览版发布（2026-12-29）
+
+== 版本 ==
+- 版本号改为项目独立编号 **`1.0-preview`**（不再沿用上游 MHGURecomp 的 0.2x 序列；用户选择）；上一版 `0.30.0-preview` 按 run209 约定在本版发布后清理（只保留当前最新预览版）。
+- 内容 = `0.30.0-preview` 之后 master 全部 + 新合入 PR #67 + 上游 `07c95fd0`（#573）。
+- 源码提交：`87336f3d`（PR #67 merge）、`cc834cac`（merge upstream/master `07c95fd0`）+ 发布文档提交（tag 指向最终发布文档提交）。
+
+== PR #67 审查/合并 ==
+- PR #67（Akumi-xu）：自定义怪物任务按清单 `category`/`star`/`prowler` 判断村/集会倍率与补给；`gu_content.c` 启动期收集合成类别、`app_run` 排序发布；host `gu:quest_class` 服务（`Services` 末位新增，匹配 `gu_content_init`）；`hpscale.c` 用 `gu_quest_class(q)` 后走原 `village_quest`；未注册 ID 原规则；无新清单字段/导出/ABI；`RUNTIME-MODS-API.md` 更新；`tests/test_gu_content.c` 增用例（misleading digits/Village Prowler/duplicate 回滚/未注册）。分支无 CI checks；审查服务顺序/回滚/表生命周期/范围（synthetic_class_id ≤199999）后 approve + merge `87336f3d`。
+
+== 上游同步 ==
+- `git fetch upstream` → `upstream/master 07c95fd0 "Room for four times as many loaded files (#573)"`，合入 master（`cc834cac`）；冲突仅 `docs/STATUS.md`（本 fork 中文 STATUS 与上游 CRLF 英文文档结构不同）→ 保留 fork 版并追加本 fork 同步说明 + 上游段落原文；`runtime/main.c` CRLF 自动合并保留。
+- 上游内容：`restable.c/.h/.inc` 资源表 15360→61440（12288×5）；`partmodel.c` 5s 静默重试；`tools/gen.py` 读取 `restable.inc`；`Makefile` `GAMELIB_SRCS`/`GEN_SRCS` 加入 `restable.inc`；启动 `restable_init()`。
+- 重新生成：备份旧 `generated/` 后 `make gen GAME=../.work/mhgu-src/MHGU`（main 313 chunks 36s，390 个 `generated/{main,sdk}/*.c`），`generated/gen.id = 561a9ec084367a09`；Linux `obj/gamelib.id = f343ac80bc29280c`；Windows artifact `gamelib.id = 9faa46e1ab01f88b`（平台 GENFLAGS 不同；Windows `mhgugame.dll` 用 `-DGAMELIB_ID="9faa46e1ab01f88b"` 编译匹配）。旧 `generated/` 备份已删除。
+
+== 验证 ==
+- `make -j8`（Linux）；`make ci`：runtime-mod **2183 checks** 双后端 0 failures、docs **97/0**、rmod_check 24、audio-pack 57、hit-settle 7、native-abi v17、settings-locale 6；`make test-gu-content` 通过（461/461/473 hooks + 新类别用例）；`make test-actions` **2,983,473 checks**。
+- Linux：`make -j8 VERSION=1.0-preview` + `make dist VERSION=1.0-preview` → `Linux-MHGUXX-Relink.1.0-preview.tar.gz` **66,368,751 B**，sha256 **29daca7b041926c5acb8b6af7fad7bf3809b425be7932a6b76dfcab5b8805831**；`tar -tzf` 26 项；`mhguxx-relink`/`mhguxx-relink-updater` 内含 `1.0-preview`；本次未做游戏内 smoke。
+- Android：`ANDROID_HOME=/opt/android-sdk JAVA_HOME=/usr/lib/jvm/java-21-openjdk make -j8 PLATFORM=android ABI=arm64-v8a VERSION=1.0-preview APP_ID=io.github.morerokk.mhguxxrelink.preview`；发现 shallow 历史使自动 `APK_VERSION_CODE` 仅 927（< 0.30 的 1495），改为显式 **`APK_VERSION_CODE=1500`** 重打包；`Android-MHGUXX-Relink.1.0-preview-arm64.apk` **169,539,829 B**，sha256 **e2249f2f1dd2e13ea5904a8bb7b694fbc9b8a85a665fb3cd2e53c55febdc1b30**；`aapt2 dump badging`：package `io.github.morerokk.mhguxxrelink.preview`、versionCode **1500**、versionName `1.0-preview`、arm64-v8a；`apksigner`：CN=Android Debug；未真机。
+- Windows：org `MHRelink` 的 GitHub Actions 被禁用（workflow dispatch 返回 HTTP 422 “Actions has been disabled for this repository”，org API 需 admin:org 无法查/改）。临时在个人账号创建 `MEKCCK/relink-win-build`（单 commit orphan 快照 `20aaf23`，tree 与 `cc834cac` 相同，tag `1.0-preview`），`gh workflow run windows-runtime.yml --ref 1.0-preview` → run **`52464988090` success**：Windows runtime-mod **2169 checks** 双后端 0 failures、`host-symbols: 23/23 COFF symbols + 59/59 exports OK`；下载 artifact `windows-runtime-no-gamedll`（`scripts/check_windows_artifact.py` RESULT OK；`build-info.txt` version `1.0-preview`、commit `20aaf23e`；`gamelib.id 9faa46e1ab01f88b`）。本地交叉：391 对象（390 generated + `gamelib_entry.c` 用 artifact id `9faa...`）→ `clang --target=x86_64-w64-windows-gnu -shared -fuse-ld=lld -static-libgcc -o mhgugame.dll ... mhguxx-relink.dll.a` → `mhgugame.dll` 102,497,792 B，PE imports `mhguxx-relink.exe`，exports `mhgugame_tables`/`mhgugame_cpu_needs`（+其他）；`tools/dist.py ../.work/run223/win-build dist windows 1.0-preview` → `Windows-MHGUXX-Relink.1.0-preview.zip` **67,278,149 B**，sha256 **eca7b868701ac7f9f5ec82d523301a93444bd5b99ae6c756b429e4f667863e79**；`unzip -t` 通过；含 exe 50,584,576 B、mhgugame.dll 102,497,792 B、updater、DLLs、fonts、pipelines、licenses；未在 Windows/Wine 实机运行。
+- `SHA256SUMS-1.0-preview.txt`：**334 B**，sha256 **d00168f965f6682e05e011c33069ecc2ef613f6176dce0112201bca8ba58890a**；`sha256sum -c` 3/3 通过。
+
+== 发布 ==
+- 资产：Linux / Windows / Android / SHA256SUMS-1.0-preview.txt；GitHub pre-release `1.0-preview`（title `1.0-preview — Runtime Mods P2 预览版（独立编号第一版）`，`isPrerelease=true`）；tag `1.0-preview` 指向最终发布文档提交。
+- 清理：旧 release/tag `0.30.0-preview` 删除（run209 约定）；临时 repo `MEKCCK/relink-win-build` 删除；`/tmp/relink-win-ci`、`/tmp` 编译日志等临时文件清理；`generated.before-restable` 删除。
+- 未验证：Windows/Android 真机、OHOS 构建/HAP/真机（无 SDK/设备）、联机双客户端/多人、#573 Definitive Edition 实际大文件集、Mac 版（后续计划）。

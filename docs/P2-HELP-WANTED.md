@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.30.0-preview`（2026-12-28，第六版；**当前唯一保留的 release/tag**；旧 preview 0.25–0.29 已于 run209 清理，0.28 已撤回）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前 master 已合入 PR #56/#57/#58/#60/#61（run213），下一次预览版需重建；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run221 后；0.30.0-preview 已发布但早于 #56/#57/#58/#60/#61/#62/#63/#65/#66/#64、下一次预览版待重建；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **2183 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **97/0** + hit-settle-csv 7 + rmod_check **24**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **461/461/473/0** hooks；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0/0）；`make test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；宿主导出 **59 项**；RM 架构/冲突规则见 [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) §6；Android IME/轴输入修复见 [ANDROID-INPUT-FIXES.md](ANDROID-INPUT-FIXES.md)；OHOS 超帧/超分见 [PORTING-framegen-upscale-vrs.md](ohos-accel/PORTING-framegen-upscale-vrs.md)。
+> 当前 master 基线（run223 后；**1.0-preview** 已发布（独立版本号第一版；旧 0.30.0-preview 已按惯例清理）；PR #56–#67 + 上游 #573 已合入；Forge 上限 1024/1022；内置内容 port 已清理）：`make ci` **2183 checks** 双后端（LuaJIT + Lua54）+ test-runtime-pcm + audio-pack 57 + docs-links **97/0** + hit-settle-csv 7 + rmod_check **24**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` **461/461/473/0** hooks；`make leak-runtime-mod` 正常 **2183/0** / skip-WASM **1769/0**（valgrind 0/0）；`make test-settings-panel`/`test-settings`/`test-touch`/`test-touch-hud`/`test-touch-icons` 通过；宿主导出 **59 项**；RM 架构/冲突规则见 [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) §6；Android IME/轴输入修复见 [ANDROID-INPUT-FIXES.md](ANDROID-INPUT-FIXES.md)；OHOS 超帧/超分见 [PORTING-framegen-upscale-vrs.md](ohos-accel/PORTING-framegen-upscale-vrs.md)。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 内置内容 ports / 转换器清理（run205，2026-12-28）
@@ -41,6 +41,14 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## 1.0-preview 独立编号预览版发布（run223，2026-12-29）
+
+- 版本号改项目独立编号 **`1.0-preview`**（不再继承上游 `0.2x`；旧 `0.30.0-preview` 发布后清理）。
+- 合入 **PR #67**（自定义怪物任务按清单 `category` 判断村/集会倍率与补给；无新字段/导出/ABI）与 **上游 `07c95fd0`（#573）**（加载文件表 15360→61440；`restable.c/.h/.inc` + `partmodel.c` 5s 静默；**必须重新 `make gen`**，已生成 `gen.id 561a9ec084367a09`/`gamelib.id f343ac80bc29280c`）。
+- 包含 0.30 之后全部：PR #56–#66（#64 OHOS GA + 清理、Streamer Mode、触控组合键/独立 X+A 图标/Android 自动隐藏触屏与 IME/轴修复、统一 RM 控制器/怪物事件 63/操作 63、RMS1、数据补丁 diff3 合并、hook 写诊断等）；ABI v17/59 导出不变。
+- 验证：`make ci` 2183 双后端、docs 97/0、rmod_check 24、audio 57、hit-settle 7、native-abi v17、settings-locale 6、`test-gu-content`、`test-actions` 2,983,473；Linux `66,368,751 B`/`29daca7b…`；Android `versionCode 1500`/`1.0-preview` `169,539,829 B`/`e2249f2f…`；Windows CI run `52464988090`（临时镜像）+ 本地 `mhgugame.dll` → `67,278,149`/`eca7b868701ac7f9f5ec82d523301a93444bd5b99ae6c756b429e4f667863e79`；`SHA256SUMS` `334`/`d00168f965f6682e05e011c33069ecc2ef613f6176dce0112201bca8ba58890a`。
+- **未验证**：Windows/Android 真机、OHOS 构建、联机/多人、#573 实际大文件集；Mac 版不在本版。证据 `evidence/p2/run223-1.0-preview-release.txt`、[RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md)。
 
 ## PR #64 审查/合并 + OHOS GA 审查清理（run221，2026-12-29）
 

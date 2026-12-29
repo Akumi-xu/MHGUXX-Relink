@@ -1,58 +1,77 @@
-# MHGUXX-Relink 0.30.0-preview — Runtime Mods P2 预览版（第六版）
+# MHGUXX-Relink 1.0-preview — Runtime Mods P2 预览版（独立编号第一版）
 
-> 发布日期：2026-12-28 · Tag：`0.30.0-preview` · 性质：**预览版（pre-release）**。
-> 历史预览版：`0.29.0-preview`、`0.27.0-preview`、`0.26.0-preview`、`0.25.0-preview` 的 release 与 tag 已于 **run209** 清理，不再提供（清理前名单见 `evidence/p2/run209-removed-tags.txt`）；`0.28.0-preview`（第四版）更早已撤回/删除。**当前仅保留本版 `0.30.0-preview` 一个 release/tag。**
+> 发布日期：2026-12-29 · Tag：`1.0-preview` · 性质：**预览版（pre-release）**。
+> **版本号从本版起改为项目独立编号**，不再沿用上游 MHGURecomp 的 `0.2x` 序列；上一版 `0.30.0-preview` 已按惯例随本版发布清理（以 `run209` 的约定只保留当前最新预览版）。
 > 本预览版通过 GitHub Releases 发布（源码 tag + Linux / Windows / Android 产物），无需网盘；**没有内置游戏文件**。
-> 未完成项与招募见 [P2-HELP-WANTED.md](P2-HELP-WANTED.md)；API 规范 [RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；状态/证据 [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md)；通用 API 审查/清理记录 [PR-AUDIT-GENERAL-API.md](PR-AUDIT-GENERAL-API.md)。
-> ABI：Host ABI v17 冻结（992 B）+ **56 项独立导出**（0.29 为 52；本轮新增 `rm_native_hit_detail_v1`、`rm_native_monster_world_v1`、`rm_native_monster_combat_v1`、`rm_native_monster_pose_v1`；#48 曾加的两个 magnet-spike 专用导出已在 run205 随清理移除）。
+> 未完成项与招募见 [P2-HELP-WANTED.md](P2-HELP-WANTED.md)；API 规范 [RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；状态/证据 [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md)。
+> ABI：Host ABI v17 冻结（992 B）+ **59 项独立导出**；Runtime Mod 怪物事件 **63**、回调内操作 **63**（沿用 0.30 的 v17/59 导出，本版无新增/删除导出）。
 
 ## 这一版是什么
 
-自 0.29.0-preview 以来的第六个预览版：合入 **PR #47–#55**，并完成 **Forge 上限 1024**、**#41/#48 遗留清理**：
+`1.0-preview` 包含 `0.30.0-preview` 之后的全部 master 内容：**PR #56–#67**、上游同步 **`07c95fd0`（#573）**、Streamer Mode 系列、Android 输入修复、OHOS Graphics Accelerate（PR #64）与运行期数据补丁合并等；并已完成 `make gen` 重新生成游戏代码。
 
-- **PR #47（slamacraft）**：WASM 前景 HUD 绘制（`rm_wasm_hud_*`；通用绘制 API）。
-- **PR #48（a3905579045-alt，通用部分保留）**：怪物控制器扩展（动作 10–26：THREAT/VITALS/PART/ZONE/AILMENT/IMPACT/FOLLOW/STAGE_BREAK/HURT_BONE/CAMERA/SYNC/REINFORCE/RELOCATE/WITHDRAW/FLIGHT/PROBE/TARGET）、`rm_native_monster_world_v1`、`rm_native_hit_detail_v1`；**磁斩锤内置 port 与其专用 API/事件/导出已在 run205 移除，不在本版**。
-- **PR #49（Akumi-xu）**：opt-in 怪物战斗回执/姿态/命中链：`combat:true` + `rm.monster_combat_v1` / `rm_native_monster_combat_v1`；新动作 **27–30**（`POSE_PAIR`/`AIR_STEP`/`REACTION_GUARD`/`GRIP_JOINT`）、`jump_slain`、`on_slain` 多段、`elemental_damage`、`pose_pair`/`air_step`/`reaction_guard`/`grip_joint` 等；与 #48 的 `air_slain`/flight/world/impact/target 共存。
-- **PR #50（Akumi-xu）**：修复独立 `recover_fireblight_with_step`（普通短步消火/元素/爆破并保留泡沫之舞，不触发刃鳞磨/地形；地面/空中回避顺序不变）。
-- **PR #52/#53（loki427）**：`[Multiplayer] AcceptModdedDamage`（默认 **Off**；`MHGU_ACCEPT_MODDED_DAMAGE`；F1 → Misc → Hub 开关 + 7 语言文案与警告）。混合 mod 房开启后，主机即使信任检查发现未知武器/风格/招式/伤害不一致也继续采用对方命中报告；检查仍跑/记日志，`AutokickCheaters` 仍独立生效（混 mod 房建议关闭）。无协议/ABI 变化；未做真实双客户端联机验证。
-- **Forge 上限 1024（run204）**：`MAX_MODULES` 128→**1024**（Forge 插件上限 1022）、kernel `MAX_REGIONS` 1024→**4096**（`_Static_assert` 守卫）；Linux 实机 1023 个静默插件 → 1022 loaded + 第 1023 个报 `at most 1022 plugins`，无 `too many regions`/FATAL，城镇正常。Hooks 2048 / interp 1024 / kept 2048 / 插件 guest 内存 140 MiB / scoped gates 256 不变；真实带 hook 的大插件包未测。
-- **清理 PR #41/#48 遗留（run205）**：删除 `runtime/gu/src/ports/`（254 文件：tonfa/magnet-spike/accel-axe/tarnished/6 极之型/6 怪物包/frontier-maps/mh4u-maps/frontier-equipment/mhgu-utilities/伤害数字）、`Cargo.toml` 14 个 port feature、`ports` content 字段（16→15）、伤害数字/`gu_hud` HUD 通道、`sdk/runtime-mod/converters/` 离线 port 转换器（#42 离线导出也在此目录，一并移除）、`test_mhgu_ports.py`/`gu_ports.py`/`gu_content_replay.py`/`test-gu-replay`；删除 #48 的磁斩锤专用接口（`game.magnet_spike`、Lua/WASM `*_magnet_spike_*`、native `rm_native_magnet_spike_v1`/`_command_v1`、`RmMagnetSpikeV1`/`RM_MS_*`、`gu:magnet_spike`；WASM 事件号 15 移除）。保留通用内容注册/自定义招式/狩技/工房/战灰/怪物控制器/#48 通用 API/#49/#45–#47；详见 [PR-AUDIT-GENERAL-API.md](PR-AUDIT-GENERAL-API.md) 与 `evidence/p2/run205-cleanup-*`。
-- **PR #54（Akumi-xu）**：V2 怪物控制器可选**关节变换与相机快照**：`controller.pose_joints`（≤64 个 0..254，需 `actions`）→ Lua `rm.monster_pose_v1()`/`rm.POSE_CAMERA`、WASM `rm_monster_pose_v1`、native `rm_native_monster_pose_v1`（动态查询；导出 55→**56**）；每 tick 只读仿真姿态（世界轴+原点+mask，保留缩放）与可选相机（eye/up/target/near/far/aspect/宿主调整后垂直 FOV 度）；终结动作期间继续采样、不重启攻击/回执/命令。ABI 17/RmHostApi 不变；声明时 GU packet 6076→**9228 B**（快照 3152 B，偏移 6076），未声明时旧 4648/6004/6076 B 长度不变。
-- **PR #55（Akumi-xu）**：PCM 可选叠加峰值保护 `RM_PCM_SET_MIX_GUARDED`（11；沿用 `RmPcmMixConfigV1`/`rm_pcm_command`/Lua/WASM；无新导出/ABI）。先按原顺序混 GU/普通/旧总线，再按稳定槽位顺序处理保护总线；`pcm_guard_pair` 与 `services/audio.c` `to_device` 同系数，逐样本检查 5.1 前置左右与立体声下混；允许正负相消、左右联动衰减、约 5 ms（200/rate）恢复；只衰减当前总线，不重写已混信号、不修复既有过载；旧宿主拒绝时可回退 `SET_MIX`。
+### 上游同步（#573，`07c95fd0`）
 
-## 从 0.29 升级：兼容性与迁移
+- **加载文件表扩容**：游戏资源表由 15360 扩到 **61440** 文件（12288 buckets × 5；`runtime/hle/restable.c/.h/.inc`），`runtime/main.c` 启动时初始化；大量 mod/Definitive Edition 任务不再出现“猎人无身体/黑屏/崩溃”。
+- `runtime/hle/partmodel.c`：缺失模型/重复请求不再无限重载（5 s 静默后再试），并在资源超限/模型缺失时由 `restable_report` 输出 `[load]` 文件种类日志。
+- `tools/gen.py` 读取 `restable.inc`，`Makefile` 的 `GAMELIB_SRCS`/`GEN_SRCS` 纳入 `restable.inc`：**必须 `make gen`**；本版已用现有 `generated/` 重新生成（`gen.id 561a9ec084367a09`；Linux `gamelib.id f343ac80bc29280c`、Windows artifact `9faa46e1ab01f88b`），390 个 `generated/{main,sdk}/*.c`。
+- 从源码自行构建的用户：拉取本 tag 后请重新 `make gen GAME=<游戏 dump>`，旧 `generated/` 的 `gamelib.id` 与新运行时不一致会被拒绝。
 
-- **ABI**：Host ABI v17 / 992 B、`RmHostApi`、公开控制器视图/命令布局不变；0.29 的 52 项导出全部保留。新增 4 项可选导出必须用 `rm_native_lookup` 动态解析（旧宿主缺失时回退）；`RmMonsterPoseV1` 等新结构需 `size=sizeof`、`version=1`。
-- **被移除（0.29 → 0.30 不兼容项）**：content 批次的 `ports` 字段与所有内置 GU 内容 port（tonfa、magnet-spike、accel-axe、tarnished、6 极之型、6 怪物包、古迹/千剑山地图、遗物装备、伤害数字）及其转换器/回放测试；`test-gu-replay`。0.29 使用 `ports` 或内置 port 的配置/模组在 0.30 会被拒绝；请改用通用内容注册/自定义 `moves`/`hunter_arts`/`styles`/`controllers`（或独立 mod）。
-- **磁斩锤专用 API**：`game.magnet_spike`、`rm.magnet_spike_v1`/`command_v1`、WASM 同名、native 两个导出在 0.29 中本来不存在（#48 在 0.29 后引入、又在 0.30 前移除）；仅 0.29 之后 master 快照使用过。
-- **AcceptModdedDamage**：新增、默认 Off；F1 可见（Misc → Hub），INI/环境变量保留；`AutokickCheaters` 仍独立。
-- **Forge**：上限提高，无需配置变更；旧的 Forge 插件/Forge 菜单/窄桥行为不变。
-- 更早的 0.29 说明（虚拟按键/触摸通用化、PR #37–#46、画幅自适应、shader/render 等）仅在本仓库历史文档/git 历史中留档（0.29 release/tag 已清理）；4:3 模组 `aspect-43` 仍按用户要求不随仓库/发布包。
+### Runtime Mods（PR #56–#67 与相关提交）
 
-## 验证与基线
+- **PR #67（Akumi-xu）**：自定义怪物任务按清单 `category` 判断村/集会倍率与补给（不再按任务编号的数位猜村任务）；复用 `synthetic_class` 的启动期排序查找表，未注册 ID 保持原规则；资源/进度/单任务倍率仍用原 `quest_id`；无新清单字段/导出/ABI。另有 `docs/RUNTIME-MODS-API.md` 说明与 `test-gu-content` 覆盖。
+- **PR #66（Akumi-xu）**：`RM_CONFLICT_HOOK_WRITE` 按 `(入口, 槽位, 前写入者, 后写入者)` 分组、保留首次值并累计次数（`xN | first:`）、槽位命名与 F1/关闭汇总。
+- **PR #65 / #62（a3905579045-alt）**：共享怪物控制/战场机制/对等交换扩展；怪物事件 **50→63**、回调内操作 **32→63**（13 新事件 + 31 新操作；64B/128B 布局、写操作限 DRIVE、预算 64、重入/所有者检查、按实例 AI/托管行为/节点组波次搬运/对等去重）；小型怪物模板注册/批次预检。
+- **PR #64（fengs2021）**：OHOS Graphics Accelerate 超帧（官方内插 + 游戏送显）+ XEngine 超分/自适应 VRS + HMOS 设置页开关；合并后修复开发残留（AppScope 名、`MHGU_FRAMEGEN_DUMP` 默认关闭、缺 `#include "ohos_framegen.h"`、非 OHOS default ini 行、西班牙语文案等）。全部在 `#ifdef MHGU_OHOS`/`__OHOS__` 守卫内；**本机无 OHOS SDK/设备，未做 OHOS 构建与真机复验**；HAP 启动器仍固定简体中文（`MHGU_LANGUAGE=8`/`MHGU_LOCALE=zh`）。
+- **PR #61（a3905579045-alt）**：统一 Runtime Mod 控制器 / HUD 回调 / 怪物事件（Lua、WASM、Native）；`rm_native_register_controller_v1`；事件订阅绑定注册模组。
+- **PR #60/#63（slamacraft / Akumi-xu）**：解释器区间所有权标记优化（已覆盖区间跳过多余标记）+ `test-gu-content` 专用覆盖断言。
+- **PR #58（Akumi-xu）**：贴图场景特效可选中心深度采样 flag `RM_SCENE_CENTER_DEPTH_V1`（128）；旧宿主可拒绝并只清该位重试。
+- **PR #57（a3905579045-alt）**：RMS1 外部武器风格模块（Lua/Native/WASM）与 `rm_native_register_rms1_v1`。
+- **PR #56（Akumi-xu）**：Android Vulkan 帧时间/编译调度/可选场景深度管线预编译/有序退出清理（无 ABI/桌面调度变化）。
+- **数据补丁/冲突（run218–219）**：`RM_CONFLICT_CONTENT_CLAIM`；数据补丁重叠字节改为三方合并（`rm.patch_add` 相对原始字节合并，第三值冲突整段拒绝并上报详情），hook 写入仍不按位合并。
+- **API 文档/入口**：`RUNTIME-MODS-API.md`/`RUNTIME-MODS-ARCHITECTURE.md` §6 等；导出保持 **59**。
 
-- `make ci` **1546 checks** 双后端（LuaJIT + Lua54）；`test-runtime-pcm`（Guarded PCM 用例）；`test-gu-content` **371/371/383/0** hooks；`test_rmod_check.py` **22**；`test-native-abi` v17、`test-layering`、`audio-pack` 57、`hit-settle` 7、`settings-locale` 6、`test-mod-shaders`、`test-touch-buttons`、`docs-links` 92/0。
-- `make leak-runtime-mod`：正常 **1546/0**、skip-WASM **1298/0**（valgrind 0 errors/0 leaks）；`make test-settings`/`test-settings-panel`/`test-cheats` 通过。
-- 导出 **56**；`rmod_check` 0/0。
-- 实机：run204 Forge 1024（1022 个静默插件 + 第 1023 个拒绝，town 正常）；run205 清理后清零城镇冒烟；**run207 = 0.30.0-preview Linux 解包产物冒烟**（`MHGUXX-Relink 0.30.0-preview`、`Runtime Mods: 0 loaded, 0 failed`、town 正常，`run207-linux-smoke.png`）。#54/#55 的实机依据来自作者 Windows 60fps 离线任务与 ARM64 编译；本机未跑 Windows/Android 真机或联机。
-- 沿用现有 `generated/`（2026-12-20）构建游戏代码（与 0.29 相同；`make dist` 的 `GEN_ID` 守卫按已知差异未使用，沿用 `make` + `dist.py`）。
+### Streamer Mode 与桌面体验
 
-## 发布资产（GitHub Releases；无需网盘）
+- 输入显示（键盘/鼠标/手柄实时显示、输入历史、APM、摇杆圆点、按设备布局/透明度/主题）。
+- 鼠标轨迹、鼠标准星/按键提示、KEYS/COMBO 显示、自定义主题颜色、统计保存、隐私遮罩（编辑存档/备份路径时隐藏真实路径）、云端隐私。
 
-| 资产 | 大小 | SHA-256 |
+### 触控、Game Actions、Android 输入
+
+- Game Actions 支持手柄/键鼠组合键捕获；触控组合键（手柄背键/键盘触发）与独立收刀 X+A 图标（`rxa-draw`，32 套×113 图标，R+X+A 胶囊）。
+- Android：连接手柄时自动隐藏触屏并在断开后恢复（`[Touch] HideWithController`）；**IME 文本输入修复**（游戏内联键盘异常时 150ms 宽限后 `TI_CANCEL`，避免动作层清空全部 managed 按钮）；**SDL Android DummyEdit 焦点吞摇杆轴修复**（`android/sdl_java_patch.py` 三处 Java 补丁 + `apk.mk` 打补丁副本）。
+
+### 其它
+
+- Vulkan 场景/深度相关小优化、默认配置与 7 语言文案更新、`test-layout`/`rmod_check`/文档同步。
+- **Mac 版**：不在本版；Mac 虚拟机的编译/无头测试环境保留，正式 Mac 版作为后续计划。
+
+## 从 0.30 升级：兼容性与迁移
+
+- **ABI**：Host ABI v17 / 992 B、`RmHostApi`、59 项导出保持不变；PR #67 与上游 #573 均无新增导出。
+- **数据补丁**：`rm.patch_add` 重叠字节采用三方合并；无法安全合并的第三值会整段拒绝并给出 `RM_CONFLICT_PATCH_BYTES`；旧行为为直接拒绝。
+- **游戏代码**：因上游 #573 的 `restable.inc`/`gen.py` 变化，自行从源码构建必须重新 `make gen`；发布包已带新 `mhgugame.so`/`mhgugame.dll`。
+- **Android**：包名仍 `io.github.morerokk.mhguxxrelink.preview`；**versionName `1.0-preview`、versionCode `1500`**（上一版 0.30 为 1495，可直接覆盖升级）；debug 签名。
+- **配置/存档**：`mhguxx-relink.ini` 格式/存档格式未变；0.30 的配置可沿用。
+- **历史版本**：`0.30.0-preview` 已随本版发布清理（只保留当前 `1.0-preview` release/tag）；更早版本按之前策略不再提供。
+
+## 验证
+
+- **测试**：`make ci`：runtime-mod **2183 checks** 双后端 0 failures、docs **97/0**、rmod_check 24、audio-pack 57、hit-settle 7、native-abi v17、settings-locale 6；`make test-gu-content` 通过（461/461/473 hooks + 新增任务类别用例）；`make test-actions` **2,983,473 checks**；`make gen GAME=../.work/mhgu-src/MHGU` 成功（313 main chunks / 390 文件，36 s），`gamelib.id f343ac80bc29280c`。
+- **Linux**：`make -j8 VERSION=1.0-preview` + `make dist VERSION=1.0-preview`；`Linux-MHGUXX-Relink.1.0-preview.tar.gz`（66,368,751 B；`sha256 29daca7b041926c5acb8b6af7fad7bf3809b425be7932a6b76dfcab5b8805831`）；`tar -tzf` 26 项，`mhguxx-relink`/`updater` 内含 `1.0-preview`；本次未做新的游戏内 smoke（自动测试 + 构建通过）。
+- **Android**：`make -j8 PLATFORM=android ABI=arm64-v8a VERSION=1.0-preview APP_ID=io.github.morerokk.mhguxxrelink.preview APK_VERSION_CODE=1500`；`Android-MHGUXX-Relink.1.0-preview-arm64.apk`（169,539,829 B；`sha256 e2249f2f1dd2e13ea5904a8bb7b694fbc9b8a85a665fb3cd2e53c55febdc1b30`）；`aapt2`：package `.preview`、versionCode **1500**、versionName `1.0-preview`、arm64-v8a；`apksigner`：Android Debug 签名；未真机。
+- **Windows**：`windows-runtime.yml` 在 GitHub Actions 上由同源码快照（临时镜像，因组织 MHRelink 的 Actions 当前被禁用）构建，run **`52464988090`**，artifact `windows-runtime-no-gamedll`（`build-info.txt` version `1.0-preview`、Windows artifact `gamelib.id 9faa46e1ab01f88b`；本机 `mhgugame.dll` 用 `-DGAMELIB_ID="9faa46e1ab01f88b"` 编译以匹配；Linux 侧 `obj/gamelib.id f343ac80bc29280c` 为平台 GENFLAGS 差异）；本机交叉编译新 `mhgugame.dll` 后按 `tools/dist.py` 打包；`Windows-MHGUXX-Relink.1.0-preview.zip`（67,278,149；`sha256 eca7b868701ac7f9f5ec82d523301a93444bd5b99ae6c756b429e4f667863e79`）；`unzip -t` 通过、`mhguxx-relink.exe`/updater 含 `1.0-preview`、`mhgugame.dll` 导入/导出检查通过；未在 Windows/Wine 实机运行。
+- **未验证**：Windows/Android 真机运行；OHOS 构建/HAP/真机（本机无 SDK/设备）；联机双客户端与 #65/#67 的在线/多人场景（作者未测）；上游 #573 的 Definitive Edition 实际大文件集（作者 Windows 测试在 issue/提交说明中）；Mac 版不在本版。
+
+## 资产
+
+| 文件 | 大小 | SHA-256 |
 |---|---|---|
-| `Linux-MHGUXX-Relink.0.30.0-preview.tar.gz` | 65,956,279 B | `074ac26f2a2b7aa961ec078183e50470d53177a558d5796e5788e8e3a1945407` |
-| `Windows-MHGUXX-Relink.0.30.0-preview.zip` | 66,814,521 B | `c67faf5b7731c3a2fa1319a8c6e2e66538e4d79817122d4228a3ea6cc7c7938a` |
-| `Android-MHGUXX-Relink.0.30.0-preview-arm64.apk` | 168,950,725 B | `5cba20ef7f67028933c27b4e05769129cac6e0ec1ef51d0ac7c3aa6e6b0ca505` |
-| `SHA256SUMS-0.30.0-preview.txt` | — | 以上三项（以此文件为准） |
+| `Linux-MHGUXX-Relink.1.0-preview.tar.gz` | 66,368,751 B | `29daca7b041926c5acb8b6af7fad7bf3809b425be7932a6b76dfcab5b8805831` |
+| `Android-MHGUXX-Relink.1.0-preview-arm64.apk` | 169,539,829 B | `e2249f2f1dd2e13ea5904a8bb7b694fbc9b8a85a665fb3cd2e53c55febdc1b30` |
+| `Windows-MHGUXX-Relink.1.0-preview.zip` | 67,278,149 | `eca7b868701ac7f9f5ec82d523301a93444bd5b99ae6c756b429e4f667863e79` |
+| `SHA256SUMS-1.0-preview.txt` | 334 B | `d00168f965f6682e05e011c33069ecc2ef613f6176dce0112201bca8ba58890a` |
 
-- **Linux**：`mhguxx-relink`/`mhgugame.so`/updater/`libmhgu_cloud.so`/pipelines/licenses/CJK 字体/空 data、mods、cheats、bonus；`tar -tzf` 通过（26 项）；updater `0.30.0-preview`；**不含游戏文件**。实机：解包 + 存档副本，town 正常（`run207-linux-smoke.png`/`.log.txt`）。
-- **Windows**：`mhguxx-relink.exe`（`0.30.0-preview`）/`mhgugame.dll`（本地交叉链接，gamelib.id `a40a39ccca237293`）/updater/`mhgu_cloud.dll`/SDL3/libshaderc/libusb/CJK/pipelines/licenses；CI `windows-runtime-no-gamedll` run **`52247620286`** success（commit `3732fa1b`，tag `0.30.0-preview`）+ 本地 `mhgugame.dll`（98 MB；PE 导入 `mhguxx-relink.exe`、导出 `mhgugame_tables`/`mhgugame_cpu_needs`）；`unzip -t` 通过；**不含游戏文件与 `vulkan-1.dll`**；未在 Windows/Wine 实机运行。
-- **Android**：`versionName 0.30.0-preview`、`versionCode 1495`、`package io.github.morerokk.mhguxxrelink.preview`（可与正式包并存）、**debug 签名**（不能覆盖正式版）；arm64-v8a；含 libmain/libmhgugame/libSDL3+assets（不含游戏文件）；`aapt2`/`apksigner` 通过；未真机。
-- `SHA256SUMS-0.30.0-preview.txt`：三个资产的 SHA-256（自身 sha256 `ca2f6f23066dd755a02cf7836203b1e03d3c9f7397fede1d419727a5e4da1e56`）；源码：tag 自动归档。
-
-## 已知限制
-
-- Windows/Android 未真机验证；`AcceptModdedDamage` 未做真实双客户端联机；#54/#55 仅作者 Windows 离线任务 + 本机无头/编译；run205 清理后只做启动/城镇冒烟，未逐项回归通用内容/怪物/自定义招式实机。
-- 0.30 起不再提供内置内容 port/转换器/磁斩锤专用 API；有迁移需求的模组作者请按通用 API 重写（见 API 文档与审计记录）。
-- 下一次预览版待这些限制与 P2-HELP-WANTED 中的项目推进后构建。
+- 源码：tag `1.0-preview`；提交历史：`cc834cac`（merge upstream #573）+ `87336f3d`（PR #67）+ 发布文档提交。
+- SHA256 校验：`sha256sum -c dist/SHA256SUMS-1.0-preview.txt`（从仓库根目录执行）。
+- 没有内置游戏文件；需要自备游戏 dump（`exefs/`、`romfs/`）并按 README 放置。
