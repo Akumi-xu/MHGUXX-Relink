@@ -1,0 +1,16 @@
+run222：GitHub 检索“适配 F117-V / i7-10750H + RTX 2060 Mobile”的黑苹果方案（2026-12-29 13:25）
+
+== 结论 ==
+- 没有 F117-V / MACHENIKE 专属黑苹果仓库；没有 K15C/HM470 + RTX 2060 的现成 EFI。
+- 同 CPU/GPU 最接近参考：NullMoth nvidia-macos-driver #793（i7-10875H + RTX 2060 Mobile 10de:1f15，ASUS ROG G532LV，dGPU-only 成功）；其关键是对 **Intel 核显** disable-gpu（不是屏蔽 RTX 2060），及驱动期 boot-args；但 ASUS BIOS 有 Above4G/ReBAR，不能照抄 BIOS 部分。
+- **无 Above4G 的后果有公开证据**：#75（GTX 1660，无 Above4G、BAR1 256MB）驱动能加载但 grey screen（CoreDisplay fallback pipe 失败）；#607/#520/#803（Turing 256MB BAR1）需 NvStrapsReBar 或接受慢/卡顿；#803 XPS 15 9500（Comet Lake-H + GTX 1650 Ti，AMI SaSetup）通过 **BIOS IFR 偏移 + modGRUBShell 从 OpenCore 启动** 设置隐藏项（Above 4GB MMIO 偏移 0xFA 已为 1；ReBAR 偏移 0x223 0→1），证明“BIOS 菜单不显示 ≠ 固件不支持”。
+- **GitHub 上最匹配本机根因的方案**：xCuri0/ReBarUEFI wiki《Enabling hidden 4G decoding》（UEFITool + IRFExtractor-RS 提取 IFR → `setup_var` 设置隐藏 4G）；工具 datasone/setup_var.efi（已下载 0.3.1 到 .work/github-scan/tools/setup_var.efi，x86-64 PE32+）；或 grub-mod-setup_var/modGRUBShell（#803 即从 OpenCore 启动）。NvStrapsReBar（terminatorul/NvStrapsReBar、115dkk/NvStrapsReBar-Tauri）可为 Turing 开 ReBAR，但要改 UEFI 镜像/刷 BIOS，风险高；且本机 RTX 2060 Mobile `resource1_resize=0x1c0`（与 #803 同）最大 BAR1 仅 256MB，ReBAR 收益有限，优先级低于隐藏 Above4G。
+- 本机线索：AMI 固件，存在 `SaSetup-72c5e28c-...`（540B）、`Setup`、`PchSetup`、`CpuSetup` 等变量（efivars 可读）；与 XPS 9500 同为 AMI SaSetup 家族，但变量大小不同（XPS 783B vs 本机 536B 数据），**偏移不能照抄**，需从本机 BIOS 镜像的 IFR 提取。
+- 同平台/近似仓库：7-oda/Hp-omen-15-ek0001ne-EFI-Opencore-i7-10750H（i7-10750H + RTX2060，仅 README，iGPU UHD630 工作）；Forever331/Dell_G5_5500_Hackintosh_OpenCore（i7-10750H+UHD630）；Alex-V2000/ASUS-ROG-G532LV-Hackintosh-Big-Sur（i7-10875H+RTX2060 但 RTX 被禁用、仅 iGPU、Big Sur）；kirainmoe/tongfang-macos（仅 7/8/9 代同方，且明确列 PM981/PM981a 不兼容，本项目不覆盖 F117-V）；无 F117-V/K15C 仓库。
+- MACHENIKE 官网驱动页（F117-V 10代 RTX2060，id=39）只有 Windows 驱动 15 项，无 BIOS 下载；BIOS 镜像需官方客服/售后或本机只读 SPI dump（flashrom，未安装）。
+
+== 低重启方案（待用户提供 BIOS 镜像）==
+1) 不重启：拿到 F117-V 10代 RTX2060 BIOS 镜像（官方/客服，或 `sudo pacman -S flashrom; sudo flashrom -p internal -r f117v_bios.bin` 只读 dump）→ UEFITool/IRFExtractor-RS 提取 Setup/SaSetup IFR → 找 Above 4G Decoding / Above 4GB MMIO BIOS assignment（及 PCIE Resizable BAR Support）的 VarStore/偏移。
+2) 重启 1：OpenCore 启动 UEFI Shell/工具（setup_var.efi 或 modGRUBShell）读旧值并写 `SaSetup:0x??=0x1`（写前备份 SaSetup；不改/不刷 BIOS 镜像，可逆）；重启。
+3) 重启 2：进安装器（MAT=0 + NVMeFix + 必要 boot-arg）；若 IGPU1 卡点仍在，按 1401 guide 无 Above4G workaround 单次加 `npci=0x3000`；安装后 1401 装 NullMoth，参考 #793 驱动期 args（nvrmsettle/-nvrmnoflip/gfxrst=4 等，视情况）与 256MB BAR 限制。
+- 全程 2–3 次重启，且每一步有明确依据；不采用反复换 config 的盲试。

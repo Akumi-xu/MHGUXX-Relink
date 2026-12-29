@@ -92,3 +92,9 @@ run222：裸机黑苹果（路线 A）准备状态（2026-12-29 10:10，尚未�
 
 == 13:08：降低重启次数：直接单次试 npci=0x3000，或暂停 ==
 - 用户表示不想反复重启测试。检查 1401 guide：`elif "npci=" in boot_args: Above 4G "On if you have it ... Your EFI already carries the workaround if it's missing."`；diagnose 对 PCI 卡住也建议 `npci=0x3000`。当前 debug4 未带 npci → 单次最值得试的是 `debug6b-npci3000`（MAT=0 + Lilu/VirtualSMC/NVMeFix + ps2rst=0 + npci=0x3000；不屏蔽 RTX2060/不加 PNLF/DeviceProperties）。若仍卡就暂停 bare-metal（不再多轮重启），保留 Linux/macOS VM；回滚/清理以后再说。
+
+== 13:25：GitHub 检索结果（详见 run222-github-scan.txt）==
+- 无 F117-V/MACHENIKE 专属仓库；同 GPU 参考 NullMoth #793（10875H+RTX2060 10de:1f15 dGPU-only，禁 Intel iGPU 而非 NVIDIA；ASUS BIOS 有 Above4G/ReBAR）；无 Above4G 后果 #75 grey screen；#803 XPS 9500（Comet Lake-H AMI SaSetup）用 IFR 偏移+modGRUBShell（从 OpenCore）设置隐藏 Above 4GB MMIO(0xFA)/ReBAR(0x223)；#607/#520/#803 256MB BAR 限制。
+- 最适配根因：xCuri0/ReBarUEFI wiki《Enabling hidden 4G decoding》+ datasone/setup_var.efi（0.3.1 已下载到 .work/github-scan/tools/）或 modGRUBShell；NvStrapsReBar（terminatorul/115dkk）需改刷 BIOS 风险高，且本机 resource1_resize=0x1c0 最大 BAR1 256MB，优先级低。
+- 本机 AMI efivars：SaSetup(540B)/Setup/PchSetup/CpuSetup 可读；变量大小与 XPS 不同（不能照抄偏移）；需 BIOS 镜像 IFR。MACHENIKE 官网 F117-V 10代 RTX2060 驱动页(id=39) 15 项全为 Windows 驱动，无 BIOS；需客服或 flashrom 只读 dump。
+- 低重启方案：①不重启拿 BIOS 镜像→IFR 找偏移；②重启 1 用 setup_var.efi/modGRUBShell 写 SaSetup（可逆、不改 BIOS 镜像）；③重启 2 进安装器（若 IGPU1 仍在，单次 npci=0x3000）；驱动期参考 #793 args、256MB BAR 慢启动；共 2–3 次重启。
