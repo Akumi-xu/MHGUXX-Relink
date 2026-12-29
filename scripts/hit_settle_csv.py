@@ -68,4 +68,6 @@ def main(argv):
     return 0
 
 if __name__ == "__main__":
+    # csv.writer supplies CRLF. Windows text-mode translation would make it CRCRLF.
+    sys.stdout.reconfigure(newline="")
     sys.exit(main(sys.argv))
