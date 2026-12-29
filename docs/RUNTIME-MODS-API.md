@@ -708,7 +708,7 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 
 
 - `styles`：`{id,weapon,name,details,controller,art_slots,arts?,moves?,hunter_arts?,motion_banks?,weapon_type?,sync?}`。`id=10..65535`，原版 `weapon=0..14` 排除 5，独立类别见下，`art_slots=0..3`；
-  `arts` 为空或省略保留原版兼容性，非空为不重复的 `1..190`，只缩小原版可用列表，不解锁狩技。零槽禁止本地 ready。
+  `arts` 为空或省略保留原版兼容性，非空为不重复的 `1..190`，只缩小原版可用列表，不解锁狩技。零槽禁止本地 ready。本地猎人当前生效的注册风格确实没有狩技槽时，任务柜台跳过空狩技提醒。接取确认和装备计数不变。旧接口沿用原版槽数的风格仍按原版处理。
   `stock` 保留原版输入；`swap_x_a` 在拔刀、允许输入且道具选择器未接管时交换 X/A，X+A 保持。未声明接管的动作继续使用原版。Lua 使用 `custom=true, style_id=..., kinds={"gs"}`，从道具箱「更改风格·狩技」选择。
 - `controllers`：仅供 `controller="registered"` 引用。示例 `{"id":60002,"weapon":0,"art_slots":0,"input":"stock"}`。必须同一批次、同 ID、同武器、同槽数，`input` 仅接受 `stock` 或 `swap_x_a`；缺少、重复或未绑定均拒绝。Lua 用 `controller="registered", controller_input="stock"` 生成对应行。不查 NRO，不接收指针或回调。
 - `weapons`：按 `{"weapon":0,"equipments":[...]}` 分组；原版类别 = Lua `kind`（7..21，排除 12）减 7。`id=256..65535` 全局唯一。原版猎人类别另接受该类原版行数至 255 的空闲低编号，按类判重，不能覆盖原版，不支持 `smithy` 或私有图标。可直接将上游 `equipment.json` 作为数组元素，类级 `archive` 由未单设路径的行继承，`effect_presets` / `trait_presets` 在批次内合并并判重，支持类级 `derivations`。穿龙棍须同时指定 `model` 和 `offhand_model`。

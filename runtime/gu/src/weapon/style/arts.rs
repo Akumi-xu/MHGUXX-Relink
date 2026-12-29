@@ -115,6 +115,57 @@ impl Current {
     }
 }
 
+// Only two callers of the equipped-art count use it as a yes/no gate
+// for the quest reminder. Do not alter the count for equipment or presets.
+static mut COUNT_ARTS: *const core::ffi::c_void = core::ptr::null();
+
+#[unsafe(naked)]
+unsafe extern "C" fn quest_count(_record: u32) -> u32 {
+    core::arch::naked_asm!("mov r1, lr", "b {query}", query = sym quest_count_at);
+}
+
+unsafe extern "C" fn quest_count_at(record: u32, caller: u32) -> u32 {
+    let previous: extern "C" fn(u32) -> u32 = unsafe { core::mem::transmute(COUNT_ARTS) };
+    let count = previous(record);
+    if count != 0 || !gu_bindings::service::on_game_thread() {
+        return count;
+    }
+    let base = gu_bindings::memory::text();
+    // GU 1.4.0: immediate and deferred checks. Keep a changed call site untouched.
+    let expected = match caller.wrapping_sub(base) {
+        0x77f6f0 => [0xe2870004, 0xebe5a0bd, 0xe3500000, 0x1a000013],
+        0x7824f4 => [0xe2850004, 0xebe5953c, 0xe3500000, 0x1a000023],
+        _ => return count,
+    };
+    if unsafe { read::<[u32; 4]>(caller - 8, 0) } != expected
+        || super::controller::player_mode_active()
+    {
+        return count;
+    }
+    let Some(current) = Current::get() else {
+        return count;
+    };
+    // Current resolves the loaded hunter's equipment, including the legacy
+    // zero-means-retail fallback. An empty loadout alone is not sufficient.
+    if current.capacity != 0
+        || crate::save::custom_id(current.key.style.into()).is_none()
+        || current.equipment + 4 != record
+    {
+        return count;
+    }
+    let actor = unsafe { super::local_hunter() };
+    u32::from(
+        actor != 0
+            && unsafe { inventory::actor_equipment(actor) } == current.equipment
+            && unsafe { read::<u8>(actor, 0x13cc) } & 4 == 0
+            && unsafe { read::<[u16; 3]>(current.equipment, 576) } == [0; 3],
+    )
+}
+
+pub(super) fn install(base: u32) {
+    unsafe { crate::host::attach((base + 0xe79e8) as _, quest_count as _, &raw mut COUNT_ARTS) };
+}
+
 pub(crate) struct Snapshot {
     key: Key,
     arts: Loadout,

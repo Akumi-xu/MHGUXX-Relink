@@ -48,6 +48,8 @@ static int count, hooks, prev, continued, weapons, levels;
 static bool full, mixed, shared, invalid;
 static int descriptors, scans;
 static uint32_t stage, behavior;
+static uint32_t art_count, art_previous, save_update, save_previous, style_registry;
+static unsigned count_calls, equipped_arts;
 bool forge_has_legacy_sdk(void) { return mixed; }
 void forge_use_builtin_sdk(void) { assert(mixed && !shared && stage && hooks); shared = true; }
 static Cpu args;
@@ -91,6 +93,8 @@ bool fnhook_set(uint32_t a, uint32_t to) {
     if (to && a == MAIN_BASE + 0xadb3c) { ++enemy_updates; update_enemy = to; }
     if (to && a == MAIN_BASE + 0xc9d98) { ++enemy_destroys; destroy_enemy = to; }
     for (int i=0; i<PHASES; ++i) if (a == MAIN_BASE + phases[i]) handler[i] = to;
+    if (a == MAIN_BASE + 0xe79e8) art_count = to;
+    if (a == MAIN_BASE + 0x3e6434) save_update = to;
     if (a == MAIN_BASE + 0x76154) request_action = to;
     if (to && a == MAIN_BASE + 0x3a3874) { ++reward_hooks; reward_lookup = to; }
     if (a == MAIN_BASE + 0x9d8b4) queue_hit = to;
@@ -107,6 +111,8 @@ bool fnhook_add_trampoline(uint32_t slot, uint32_t target, bool original) {
     if (target == MAIN_BASE + 0xadb3c) update_original = slot;
     if (target == MAIN_BASE + 0xc9d98) destroy_original = slot;
     for (int i=0; i<PHASES; ++i) if (target == MAIN_BASE + phases[i]) phase_original[i] = slot;
+    if (target == MAIN_BASE + 0xe79e8) art_previous = slot;
+    if (target == MAIN_BASE + 0x3e6434) save_previous = slot;
     if (target == MAIN_BASE + 0x76154) request_original = slot;
     if (target == MAIN_BASE + 0x9d8b4) hit_original = slot;
     if (target == MAIN_BASE + 0x81b2c) capture_original = slot;
@@ -210,6 +216,8 @@ static void sweep_floor(Cpu *c) {
 }
 void rt_dispatch(Cpu *c) {
     if (interp_owns(c->pc)) interp_run(c);
+    else if (c->pc && c->pc == art_previous) { ++count_calls; c->r[0] = equipped_arts; }
+    else if (c->pc && c->pc == save_previous) { ST32(c->r[0]+60, 17); c->r[0] = 1; }
     else if (c->pc == phase_original[QUEUE_DAMAGE]) { queued+=c->r[2]; c->r[0]=c->r[2]; }
     else if (c->pc == phase_original[SETTLE]) {
         const uint32_t hp=LD32(c->r[0]+5160)+880;
@@ -377,6 +385,10 @@ void rt_dispatch(Cpu *c) {
         assert(mixed && !full && hooks && !shared);
         ST32(storage+4, name);
         assert(LD32(storage+36) != 0);
+        if (!strcmp(G2H(name), "mhgu::StyleRegistryV4")) {
+            assert(!style_registry && LD32(storage+32) == 0x34475253); // SRG4
+            style_registry = LD32(storage+36);
+        }
         if (!strcmp(G2H(name), "mhgu::Stage")) {
             assert(!stage && LD32(storage+32) == 0x32475453); // STG2
             stage = LD32(storage+36);
@@ -1722,6 +1734,10 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
         return;
     }
     style_batches(c, send);  // no ordinary batch required to bootstrap styles
+    static const char no_arts[] =
+        "{\"styles\":[{\"id\":60003,\"weapon\":10,\"name\":\"No Arts\",\"details\":\"\","
+        "\"controller\":\"stock\",\"art_slots\":0}]}";
+    assert(!send(c, no_arts, sizeof no_arts - 1));
     assert(send(c, batch, (uint32_t)n) == 0);
     assert(LD32(RANGE) == 0xe51ff004u && interp_owns(LD32(RANGE+4)));
     assert(send(c, batch, (uint32_t)n) == 2);
@@ -1781,6 +1797,78 @@ static void test_interp_ranges(void) {
     for (uint32_t p = b; p < b + 0x210; p++) assert(interp_owns(p));
     assert(!interp_owns(b - 1) && !interp_owns(b + 0x210));
 }
+static unsigned counter_query(Cpu cpu, unsigned record, unsigned lr) {
+    unsigned previous = count_calls;
+    cpu.r[0] = record;
+    cpu.r[14] = MAIN_BASE + lr;
+    cpu.pc = art_count;
+    rt_dispatch(&cpu);
+    assert(count_calls == previous + 1);
+    return cpu.r[0];
+}
+
+// Run the real adapter with the same preference file used by a local hunter.
+// The game still owns both the query result and the three equipment slots.
+static void test_quest_arts(Cpu cpu) {
+    assert(art_count && art_previous && save_update && save_previous && style_registry);
+    // A legacy non-independent style uses zero to inherit the retail capacity.
+    uint32_t passive = HEAP_BASE + 0xe70000;
+    memset(G2H(passive), 0, 256);
+    ST32(passive, 60004);
+    ST32(passive+4, 3);
+    assert(!invoke(&cpu, LD32(style_registry), passive, 0, 0, 0, 0));
+    uint32_t manager = HEAP_BASE + 0xe50000, eq = manager + 124, record = eq + 4;
+    uint32_t save = manager + 0x10000, actor = aux + 2048;
+    ST32(MAIN_BASE + 0x1885b58, manager);
+    ST32(actor + 5060, eq);
+    ST8(actor + 0x13cc, 1);
+    ST8(eq + 1236, 10);
+    ST32(MAIN_BASE + 0x1628430, 2);
+    const uint32_t prompt = 0x77f6f0, pending = 0x7824f4;
+    memcpy(G2H(MAIN_BASE + prompt - 8), (uint32_t[]){0xe2870004, 0xebe5a0bd, 0xe3500000, 0x1a000013}, 16);
+    memcpy(G2H(MAIN_BASE + pending - 8), (uint32_t[]){0xe2850004, 0xebe5953c, 0xe3500000, 0x1a000023}, 16);
+    assert(!counter_query(cpu, record, prompt));  // no character yet
+    FILE *f = sidecar(current, "wb");
+    assert(fputs("{\"version\":2,\"slot\":0,\"data\":{\"weapon_styles\":{"
+                 "\"10\":{\"selected\":60003},\"0\":{\"selected\":60001},\"1\":{\"selected\":61000},"
+                 "\"3\":{\"selected\":60004}}}}", f) >= 0);
+    assert(!fclose(f));
+    ST32(save+56, 1); ST32(save+60, 14);
+    assert(invoke(&cpu, save_update, save, 0, 0, 0, 0) == 1);
+    assert(counter_query(cpu, record, prompt) == 1);
+    assert(counter_query(cpu, record, pending) == 1);
+    assert(!counter_query(cpu, record, 0x4d10b8));  // other count consumer
+    assert(!counter_query(cpu, record+4, prompt));  // not the local loadout
+    assert(!LD32(eq+576) && !LD16(eq+580));
+    equipped_arts = 2;
+    assert(counter_query(cpu, record, pending) == 2);
+    equipped_arts = 0;
+    ST16(eq+578, 1);
+    assert(!counter_query(cpu, record, pending));  // predecessor returned zero for a populated record
+    ST16(eq+578, 0);
+    ST8(manager+40028, 1);
+    assert(!counter_query(cpu, record, prompt));  // Prowler
+    ST8(manager+40028, 0);
+    for (int w = 0; w < 3; ++w) {   // two slots, unavailable style, retail
+        ST8(eq+1236, w);
+        assert(!counter_query(cpu, record, prompt));
+    }
+    ST8(eq+1236, 3);
+    assert(invoke(&cpu, LD32(style_registry+4), 3, 0, 0, 0, 0) == 60004);
+    assert(!counter_query(cpu, record, pending));
+    ST8(eq+1236, 10);
+    ST32(actor+5060, eq+4);
+    assert(!counter_query(cpu, record, prompt)); // temporary equipment
+    ST32(actor+5060, eq);
+    ST8(actor+0x13cc, 5);
+    assert(!counter_query(cpu, record, prompt)); // other hunter
+    ST8(actor+0x13cc, 1);
+    assert(counter_query(cpu, record, prompt) == 1);
+    ST32(MAIN_BASE + prompt, 0);
+    assert(!counter_query(cpu, record, prompt)); // patched caller
+    ST32(MAIN_BASE + 0x1885b58, 0);
+}
+
 int main(int argc, char **argv) {
     mixed = argc > 1;
     full = mixed && !strcmp(argv[1], "full");
@@ -1819,7 +1907,10 @@ int main(int argc, char **argv) {
     if (invalid) { assert(!hooks && !prev); return 0; }
     if (!full) monster_drive(&cpu);
     if (shared) {
-        if (argc == 3) test_slots(argv[2]);
+        if (argc == 3) {
+            test_slots(argv[2]);
+            test_quest_arts(cpu);
+        }
         // An old SDK client calls the versioned Stage service directly after RM has registered.
         uint32_t reg = HEAP_BASE + 0xeff000;
         ST32(reg, 72 | (3 << 8));
