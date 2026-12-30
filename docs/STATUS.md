@@ -164,6 +164,12 @@ alpha test / alpha-to-coverage, primitive restart, vertex buffer size, mip data,
 - Debug aids: F10 / "dump [n]" (all passes of n frames, depth-only passes as grey + raw float32), run-debug.bat,
   MHGU_DUMP_VERBOSE=1 (targets, pipeline state, sampler, 16 floats of the first fragment uniform buffers per pass),
   MHGU_CB_WATCH=<fs addr>, MHGU_SAMPLER_LOG=1, MHGU_TEX_LOD=n, MHGU_CLEAR_DRAW=1 / F9 (clears as draws).
+  F10 also logs, without any switch, how the characters should look and what was drawn (2026-12-30, issues #569 dark
+  hunters / Palicos and #619 dyes, hair and fur white, neither reproduced here): runtime/hle/chardump.c the hunters' chosen
+  colours and our hunter's three lights, exec.c dump_character each lit draw's colour and lights ("[dump] char"). Read it so:
+  the dye in "hunter" but "colour 1.000 1.000 1.000" on its draws = the game wrote white; "SENT OTHER" = the GPU got
+  something else than the game wrote (ours); "NOT LINKED" = the lights lost the area's settings and stay as they were. Plain
+  parts are 1 1 1 too, so compare with a dump from an area that looks right.
 
 ## Fixed (2026-10-20): holes in dynamic shadows (pending the user's in-game check)
 
@@ -1900,6 +1906,13 @@ quest 101 (uOtomo found with control `find ec159501`, vtable 0x19515ec; `peek` +
 way, HUD name and count following, 0 <-> 7 wraps (slot 8 empty in that save), 9 notches at once = 4 (MAX_WAITING). Hunter save (bow)
 retested the same way: the bar still turns. Not tested: a Prowler in multiplayer.
 
+The item's icon above the hunter (2026-12-30, #621): with L it floats there while the bar is open; a notch left it out. It is
+one of the balloons that also show "gather" and the like: 0x500424 picks one into +0x32b8 / +0x32b4 (7 = the item) and asks
+0x4a3018 itself (return address 0x500644), so that call is told the bar is open too, for the player who turned it. The rest
+only draws it (0x80ebc0), except 0x5011b8, which ends the ballista's camera after stepping off one, as with L. Checked in
+quest 101 at 30, 120 and 240 fps: +0x32b4 is 7 from the notch until 0.5 s after the last one, icon and count in the picture,
+none for "(No Item)" (as with L). A Prowler without moves gets the 7 as well, but has nothing to draw: not seen with moves.
+
 ## BC textures without GPU support (2026-10-31, branch feat/android-build)
 
 First step of the Android build (docs/research/android.md): Adreno and Mali drivers on Android have no
@@ -3149,6 +3162,8 @@ Rig: C:\MHGURecompile\scratch-pr622-rig (lj.py; s7.py times a join on the clock,
 
 ```
 Autokick: honest hunters sent away after a hunt (2026-12-29, a player's report without a log: "very rarely", back in the Hub, reason unknown). The Hub's look at a copy's weapon class and style acted on a single reading. Back from a quest the game makes the Hub's copies from the records it kept (sPlayer +0x1b5c + slot * 0x560; at 0x474ae0, for every slot with a player in the Hub and a record marked valid), and data from the hunters' own games can replace a record and make the copy again a moment later. Measured with class 5 written into the host's kept record: a copy with class 5, 1 ms later another with the right class 7, and the first one was enough for a kick. How a wrong value gets into a kept record on its own wasn't found: normally a player leaving clears it (0x4776d4), and a returning joiner's data also arrives while the host is still at the rewards. A two-game return without the poke read right throughout (sampled about every 50 us), and no weapon's original code was found to start an action its switch has no case for (constants only, not table-driven ones). Now the same unknown class or style on the same copy must hold for 10 s in the Hub (TOWN_NS; a gap of 2 s, i.e. a loading screen, starts anew), and in a quest nobody is sent away unless the hunt is on (sQuest +0x50 = 2: not in the countdown after it, at the rewards or while loading). A pending action from the last quest is also dropped before it can count in the next. The lag compensation's own distrust is unchanged. Tested with two instances (scratch-akfix: t.py, ret.py): class 5 in the host's Hub record for 5 s, then put right: the build before kicked at once, this one doesn't; for good: sent away after 10.4 s, with its notice; two unknown actions (0010:300) in the hunt: still kicked on the second; the same two after "Quest Complete": not kicked.
+
+Autokick: two mods that send nothing unknown (2026-12-30, hitsync.c autokick_action / pl_pos; on top of the entries above, only with AutokickCheaters on, only a kick: the hunter's hit reports stay in use). (1) Walking while drinking ("Rise" potion mod, rise_mobile_medicine.nro): no new action. It keeps the game's own 0001:085 (taking the item out, 0.6 s with the mod, 1.4 s without) and 0001:087 (drinking), moves and turns the hunter during them and lets it roll out (087 -> 0001:006), so the host gets ordinary position messages (netPlPositionQuest, apply 0x3ffff4: +0x10 position, +0x20 heading) for a copy that is drinking. In the original a drink has no command table and takes no input: over all stick directions and a mashed roll the hunter moved 0 and turned 0.0 degrees. A monster's body put onto a drinking hunter does move it (up to 63 units measured) but turns it 0.0 degrees, and another hunter running into it does nothing. So a drink counts only when the hunter both turned (25 degrees) and moved (30) from where the drink started, for 0.4 s, between 0.5 and 2.5 s after its start; two such drinks in a quest are a kick. Someone who only ever walks straight ahead while drinking isn't caught. (2) Changing the style in a hunt (Flex Style, style_swap_mid_hunt.nro): it writes the style byte of the hunter's own record (+0x13c4 -> +0x4d9) in its own game and loads that style's archives; nothing is sent, the host keeps the old style and gets the new one's moves. w<class>_m<style>.arc / com_m<style>.arc hold one file per command, named after the action it starts (plcmd_com_0x0001_166a), so the host knows which styles can start an action. Eight actions no code starts and every weapon's archives give to one style only are used: Aerial 166 169 (the hop), Adept 171-173 (its evade), Valor 276-278 (the sheathe stance); three of a style that isn't the hunter's in a quest are a kick. Alchemy has such actions too, but the code (0x4ce51c and others) starts some by itself; it is told by the barrel instead: taking it out is 0001:270 (then 272, the shake), in no style's archives, started only by using item 246, the Alchemy Barrel (the item switch at 0x4f8190). Guild and Striker have nothing of their own: a change to those two doesn't show. Checked in the game: a real Adept dodge through a monster's attack is 0001:171, then its run 0001:174; Hunter Arts are groups of their own, Absolute Evasion 4000:001, Absolute Readiness 4000:002 (arts 1 and 2; art ids at record +0x240, entry id x 4 of hunterArtsData_eng). A hunter whose class doesn't read its style from the record (vtable +0x168 other than 0x468818) isn't judged. The host has the mod too (user decision: then it's friends on the same mods): not counted when a plugin here hooks 0x4fafc4 (what the potion mod hooks), when the style menu's row map has a seventh row (u32 at 0x182c5b8 no longer 0x000e0013: Flex Style patches it as it loads, whether Flex is chosen or not), or when this game's own hunter has done it, whatever other mods the player runs; and not kicked when every mod and cheat code in that player's mod list (link version 5) is on here too (ldn.c only_our_mods).
 ```
 
 ## 上游同步 2026-12-30：Late join 交付与补给箱（upstream c3411779 → 5ac30f67）
@@ -3349,3 +3364,37 @@ game (nothing old is removed then); why is unknown, and a lock that fails for an
   - `arcmerge.c` 的 `u_lock`、旧缓存名接管与单文件合并快速路径，以及 `romfs.c` 的 `merge_ahead` 8 线程路径，本机只做了编译/链接（`test-settings-panel` 链接 `arcmerge.o`），无合并缓存/游戏归档夹具，未做行为级回归；多线程合并的正确性依赖上游验证。
   - `latejoin.c` 无单元测试覆盖（`test-midjoin` 只测 `net/quest_join_*` 与 VPacket，不链接 `latejoin.c`）；本次验证为与上游逐字节一致 + 编译通过，未运行游戏内 late-join。
   - 协议兼容：`StageInfo` 为新增 36 字节消息，旧对端按长度忽略；`VERSION` 未变，未做新旧版本混用实测。`send_stage` 依赖宿主为 `g_own_quest`；由非宿主转发/模拟器宿主场景需对应插件包含本文件逻辑（上游已注明）。
+
+## Recent players: recent-players.txt (2026-12-30)
+
+A hunter's friend code only showed while they were in the hub (and in the menu only as a name), so the code of someone
+who left, or whose game crashed yours, was gone. ldn.c recent_note_locked now appends a line (local time, code, name)
+to recent-players.txt in the save folder when a hunter's hello (F_AUX 0xE9) comes, at once and with the file closed
+again, so a crash right after doesn't lose it. One line a stay, another when the code or name in the hello changes, at
+most 4, so a game that says a new one each time can't push the others out. At 64 KB (some 1000 lines) the older half
+goes. Never in log.txt, which players post. Not in it: games with FriendRequests Off (they send no hello), crossplay
+players, games older than link version 4. The code is what the other game says: a modified one can say another's.
+
+## FSR 3.1: static on RADV fixed, faster filter, sharper textures (PR 629 + 630, 2026-12-30)
+
+Issue #529: AMD's Vulkan backend put FSR's own textures in protected (encrypted) memory on RADV with TMZ (Phoenix APUs), so
+they read back as noise. Protected types are now skipped (docs/FSR-PORT.md, "Static on RADV"). Confirmed by the PR's author
+on a Legion Go; it can't be reproduced on NVIDIA or on Windows. On an older build `RADV_DEBUG=notmz` avoids it.
+
+FFX now gets the GPU's wave sizes and so uses its Lanczos table on AMD: ~1 ms less a frame on a 9800X3D's graphics (Balanced
+to 1920x1080, `gpuprof`, run-to-run noise ~0.5 ms). `MHGU_FSR_LUT=0`: the old filter. The texture LOD bias has the - 1 of AMD's
+guide, NativeAA included (0 -> -1): `MHGU_FSR_LODBIAS=0` at NativeAA, -0.58 at Quality give the old look. Compared in town and
+quest 101: more detail on the ground and wood, the HUD the same, a little more frame-to-frame change standing still (median
+0.34-0.38 of 255, before 0.24-0.30). The validation layer reports the same as before on NVIDIA and AMD, frame generation on.
+Untested: shimmer while moving (measured), Intel, Android.
+
+`make test-fsr` (the backend's memory types, the upscaler's jobs) builds on Windows too: MinGW's header, and stand-ins for the
+functions the memory test never calls.
+
+## 上游同步 2026-12-31：Windows 7、最近玩家、FSR 3.1 修复、F10 角色转储、道具栏图标、Autokick 扩展
+
+- 合并 `upstream/master`（`morerokk/MHGURecomp`）`b6a9f794..6cc5ad67`，共 14 个提交（含合并）：F10 角色颜色/灯光转储（#619/#569）、道具栏滚轮上方显示道具图标（#621）、Windows 7 文件夹枚举恢复（#628）与各 README 的 Windows 7 要求、`make test-fsr` 的 Windows 构建与 FSR 3.1 注释（PR #629/#630）、最近玩家文件 `recent-players.txt`、FSR 3.1 RADV 受保护内存修复、AMD Lanczos 表与 LOD bias 调整、Autokick 对“边喝药边走”和任务中切换风格的处理。备份分支 `backup/pre-upstream-2026-12-31`。
+- 自动合并：`Makefile`、`docs/FSR-PORT.md`、`runtime/config.c/.h`、`runtime/hle/chardump.c`（新）、`runtime/hle/itembar.c`、`runtime/net/hitsync.c`、`runtime/net/ldn.c`、`runtime/net/net.h`、`runtime/nvn/vulkan/*`、`runtime/platform/windows.c`、`runtime/settings_locale.h`、FSR 第三方源码与新增的 `tests/test_fsr_memory.cpp` / `tests/test_fsr_schedule.cpp`。
+- 冲突：`README.md`、`README.es.md`、`README.ko.md`、`README.zh-CN.md` 与 `docs/STATUS.md`。README 保留本 fork 的中文/多语言版本与既有结构，并按上游同步 Windows 7 要求、在各语言好友章节补充最近玩家说明；README 中本 fork 已删减的 Android 设置页细节不再引入。`docs/STATUS.md` 保留本 fork 的 LF 行尾与已有同步记录，补入上游新增的 F10 角色转储、Autokick 两段、道具栏图标、最近玩家与 FSR 3.1 修复说明。
+- 同步补丁：上游只在 `settings_locale.h` 的 zh/ko/es 表加入 Autokick 两个新字符串，本 fork 的 `settings_locale_ja.h`、`settings_locale_fr.h`、`settings_locale_de.h`、`settings_locale_ru.h` 同步补上，保持 `test-settings-locale` 全语言键一致（日语用词避开字体子集没有的字形）。
+- 验证（Linux 主机，`O=obj`，无游戏文件/真机）：`make O=obj -j12` 构建通过；`make O=obj test-fsr` 通过（memory / schedule）；`make O=obj ci` 通过（含 docs-links、effects、runtime-mod 双后端 2650/0、settings-locale 全语言与 bundled fonts 6）；服务端 Go 原版与联邦 Go `go test ./...` 通过。未做 Windows/Android/OHOS/实机验证。

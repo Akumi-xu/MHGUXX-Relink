@@ -429,6 +429,8 @@ static inline const char *settings_text_ja(const char *english) {
         {"Their weapon type isn't in your game.", "相手の武器種はあなたのゲームにありません。"},
         {"Their hunting style isn't in your game.", "相手の狩猟スタイルはあなたのゲームにありません。"},
         {"They used moves your game doesn't have.", "相手はあなたのゲームにない技を使用しました。"},
+        {"They used moves of another hunting style.", "相手は別の狩猟スタイルの技を使用しました。"},
+        {"They walked around while drinking.", "相手はアイテムを使いながら歩き回りました。"},
         {"Your hub is listed online again.", "あなたのハブは再びオンライン一覧に表示されています。"},
         {"The host did not answer through the hub server.", "ホストがハブサーバーを通じて応答しませんでした。"},
         {"Sync small monsters", "小型モンスターを同期"},

@@ -429,6 +429,8 @@ static inline const char *settings_text_ru(const char *english) {
         {"Their weapon type isn't in your game.", "Их типа оружия нет в вашей игре."},
         {"Their hunting style isn't in your game.", "Их стиля охоты нет в вашей игре."},
         {"They used moves your game doesn't have.", "Они использовали приёмы, которых нет в вашей игре."},
+        {"They used moves of another hunting style.", "Они использовали приёмы другого стиля охоты."},
+        {"They walked around while drinking.", "Они ходили, пока пили."},
         {"Your hub is listed online again.", "Ваш хаб снова виден в сети."},
         {"The host did not answer through the hub server.", "Хост не ответил через сервер хабов."},
         {"Sync small monsters", "Синхронизация мелких монстров"},

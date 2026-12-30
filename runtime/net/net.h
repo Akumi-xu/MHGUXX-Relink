@@ -76,6 +76,7 @@ void ldn_join_from_secret(const char *secret);  // someone's Discord "Join": onl
 
 // Friends (link version 4): this install's friend code and the list, in the save folder (friends-id.bin,
 // friends.txt); the hub server tells each player which of the friends it lists are online and list it back.
+// recent-players.txt there notes the hunters met in hubs (time, friend code, name).
 #define LDN_FRIENDS_MAX 64
 // (BUSY: their FriendStatus is Do Not Disturb: online, without a hub to join)
 enum { LDN_FRIEND_UNKNOWN, LDN_FRIEND_OFFLINE, LDN_FRIEND_ONLINE, LDN_FRIEND_HOSTING, LDN_FRIEND_IN_HUB, LDN_FRIEND_BUSY };
@@ -115,7 +116,7 @@ int ldn_friend_account_ids(uint64_t *out, int max);
 int ldn_game_friends(uint64_t *ids, char (*names)[33], int max);  // the same, with the names in our list
 // Autokick ([Multiplayer] AutokickCheaters): the hub we host sends the hunter in that player slot away (with a notice to
 // that player, then a 5-minute ban); false: not the host, or which player has the slot can't be told. name may be NULL.
-enum { LDN_KICK_CLASS = 1, LDN_KICK_STYLE, LDN_KICK_MOVES };
+enum { LDN_KICK_CLASS = 1, LDN_KICK_STYLE, LDN_KICK_MOVES, LDN_KICK_SWAP, LDN_KICK_DRINK };  // (SWAP: moves of another style)
 bool ldn_autokick(int slot, int why, const char *name);
 void ldn_autokick_tick(int my_slot);  // each frame: our slot to the host (a station), the kicks when due (the host)
 void friends_aux_received(const void *data, uint32_t len);  // an F_AUX message from another game (0xE9: a friend hello)

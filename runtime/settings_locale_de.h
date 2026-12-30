@@ -429,6 +429,8 @@ static inline const char *settings_text_de(const char *english) {
         {"Their weapon type isn't in your game.", "Der Waffentyp des Spielers ist nicht in deinem Spiel."},
         {"Their hunting style isn't in your game.", "Der Jagdstil des Spielers ist nicht in deinem Spiel."},
         {"They used moves your game doesn't have.", "Der Spieler hat Attacken verwendet, die dein Spiel nicht hat."},
+        {"They used moves of another hunting style.", "Der Spieler hat Attacken eines anderen Jagdstils verwendet."},
+        {"They walked around while drinking.", "Der Spieler ist während des Trinkens herumgelaufen."},
         {"Your hub is listed online again.", "Dein Hub ist wieder online gelistet."},
         {"The host did not answer through the hub server.", "Der Host hat nicht über den Hub-Server geantwortet."},
         {"Sync small monsters", "Kleine Monster synchronisieren"},

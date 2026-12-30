@@ -72,7 +72,7 @@ con Vulkan para el renderizado. **HarmonyOS PC (2in1 / x86_64) es compatible**: 
 
 ## Requisitos
 
-- SO: Windows 10/11 de 64 bits, o Linux de 64 bits con glibc 2.39 o más reciente. Se sabe que estas distribuciones de Linux funcionan (se necesita Vulkan):
+- SO: Windows 7 o superior de 64 bits, o Linux de 64 bits con glibc 2.39 o más reciente. Se sabe que estas distribuciones de Linux funcionan (se necesita Vulkan):
     - Ubuntu 24.04
     - Linux Mint 22
     - Debian 13
@@ -382,6 +382,7 @@ Estos necesitan un servidor de salas que los conozca (el predeterminado lo hace)
   salas actualizado).
 - **Discord**: con Rich Presence activado, tus amigos de Discord pueden usar "Unirse" en tu perfil mientras estás en una
   sala con sitio libre.
+- **Jugadores recientes**: `recent-players.txt` en la carpeta de partidas guardadas enumera los cazadores que conociste en las salas: la hora, su código de amigo y su nombre, con los más recientes al final. Sirve para volver a encontrar a alguien que se fue (o después de un cierre inesperado). Los jugadores en emulador y los que tienen **Solicitudes de amistad** desactivadas no aparecen. No publiques el archivo: contiene los códigos de amigo de otras personas.
 - Tu código de amigo y tu lista de amigos se guardan en la carpeta de guardado (`friends-id.bin`, `friends.txt`), no en
   `mhguxx-relink.ini`, así que compartir tus ajustes nunca los comparte. Conserva `friends-id.bin` cuando muevas tus
   partidas para mantener tu código de amigo.

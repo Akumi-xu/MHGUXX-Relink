@@ -71,7 +71,7 @@ si vous en rencontrez un, merci d'[ouvrir une issue](https://github.com/MHRelink
 
 ## Prérequis
 
-- OS : Windows 10/11 64 bits, ou Linux 64 bits avec glibc 2.39 ou plus récent. Les distributions Linux suivantes sont connues pour fonctionner (Vulkan requis) :
+- OS : Windows 7 ou supérieur 64 bits, ou Linux 64 bits avec glibc 2.39 ou plus récent. Les distributions Linux suivantes sont connues pour fonctionner (Vulkan requis) :
     - Ubuntu 24.04
     - Linux Mint 22
     - Debian 13
@@ -353,6 +353,7 @@ Ces fonctionnalités nécessitent un serveur hub qui les connaît (celui par dé
 - **Friend requests** (On par défaut) : une demande que vous refusez reste refusée jusqu'au redémarrage du jeu, sauf si vous ajoutez ce joueur vous-même. Désactivez-la pour ne recevoir aucune demande ; votre friend code n'est alors pas non plus partagé dans les hubs, et vous pouvez toujours ajouter les autres par code.
 - **Remove friends** : un ami que vous supprimez est conservé dans une liste de suppressions (dans `friends.txt`), pour que ses demandes ne reviennent pas tant que vous ne l'aurez pas ajouté à nouveau vous-même, et son jeu vous retire aussi de sa liste (avec un serveur hub à jour).
 - **Discord** : avec Rich Presence activé, vos amis sur Discord peuvent utiliser « Join » sur votre profil pendant que vous êtes dans un hub avec de la place libre.
+- **Joueurs récents** : `recent-players.txt` dans le dossier de sauvegarde énumère les chasseurs rencontrés dans les hubs : l'heure, leur friend code et leur nom, les plus récents à la fin. Utile pour retrouver quelqu'un après son départ (ou un plantage). Les joueurs sur émulateur et ceux ayant désactivé les **Demandes d'ami** n'y figurent pas. Ne publiez pas ce fichier : il contient les friend codes d'autres personnes.
 - Votre friend code et votre liste d'amis sont conservés dans le dossier de sauvegarde (`friends-id.bin`, `friends.txt`), pas dans `mhguxx-relink.ini`, donc partager vos paramètres ne les partage jamais. Conservez `friends-id.bin` lorsque vous déplacez vos sauvegardes pour garder votre friend code.
 
 ### Crossplay avec les émulateurs (expérimental)

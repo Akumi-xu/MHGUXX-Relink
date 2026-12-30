@@ -71,7 +71,7 @@ Issue](https://github.com/MHRelink/MHGUXX-Relink/issues/new/choose) mit deiner `
 
 ## Voraussetzungen
 
-- Betriebssystem: Windows 10/11 64-Bit oder Linux 64-Bit mit glibc 2.39 oder neuer. Die folgenden Linux-Distributionen sind bekannt dafür, zu funktionieren (Vulkan-Unterstützung erforderlich):
+- Betriebssystem: Windows 7 oder neuer 64-Bit oder Linux 64-Bit mit glibc 2.39 oder neuer. Die folgenden Linux-Distributionen sind bekannt dafür, zu funktionieren (Vulkan-Unterstützung erforderlich):
     - Ubuntu 24.04
     - Linux Mint 22
     - Debian 13
@@ -342,6 +342,7 @@ Diese brauchen einen Hub-Server, der sie kennt (der Standard-Server tut das). Im
 - **Friend requests** (Standard: On): Eine Anfrage, die du ablehnst, bleibt abgelehnt, bis du das Spiel neu startest, es sei denn, du fügst diesen Spieler selbst hinzu. Schalte es aus, um gar keine Anfragen zu bekommen; dein friend code wird dann auch nicht in Hubs geteilt, und du kannst andere weiterhin per Code hinzufügen.
 - **Remove friends**: Ein Freund, den du entfernst, wird in einer Liste entfernter Freunde (in `friends.txt`) geführt, sodass seine Anfragen nicht wiederkommen, bis du ihn selbst wieder hinzufügst; und sein Spiel streicht dich ebenfalls aus seiner Liste (bei einem aktuellen Hub-Server).
 - **Discord**: Mit aktiviertem Rich Presence können Freunde auf Discord „Join“ in deinem Profil nutzen, während du in einem Hub mit freien Plätzen bist.
+- **Letzte Spieler**: `recent-players.txt` im Speicherordner listet die Jäger, die du in Hubs getroffen hast: Uhrzeit, Friend Code und Name, die neuesten am Ende. So findest du jemanden nach dem Verlassen (oder einem Absturz) wieder. Spieler auf Emulatoren und mit deaktivierten **Freundschaftsanfragen** stehen nicht darin. Veröffentliche die Datei nicht: Sie enthält die Friend Codes anderer Leute.
 - Dein friend code und deine Freundesliste werden im Spielstand-Ordner (`friends-id.bin`, `friends.txt`) gespeichert, nicht in `mhguxx-relink.ini`, sodass das Teilen deiner Einstellungen sie niemals mitteilt. Behalte `friends-id.bin`, wenn du deine Spielstände verschiebst, um deinen friend code zu behalten.
 
 ### Crossplay mit Emulatoren (experimentell)

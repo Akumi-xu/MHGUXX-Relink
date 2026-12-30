@@ -2294,7 +2294,8 @@ void ldn_join_from_secret(const char *secret) {
 // requests. Adding a player is the request; accepting is adding them back. A rejected request stays out until the game
 // restarts (F.rejected), unless we add that player ourselves. In a hub, the games of version 4 tell each other their
 // friend codes and hunter names (F_AUX 0xE9 hellos), so a hunter there is added with a click. ini FriendRequests Off:
-// no requests shown, no hellos sent (adding by code still works).
+// no requests shown, no hellos sent (adding by code still works). recent-players.txt, there too, notes the hunters whose
+// hello came (time, code, name): the code of someone who left, or whose game crashed ours, is found there.
 #define FRIENDS_POLL_NS 30000000000ull
 #define FRIENDS_GAP_NS 5000000000ull  // (the least between two requests: a hosted or joined hub may change fast)
 #define HELLO_EVERY_NS 60000000000ull  // a hub's hellos also again this often (and whenever its players change)
@@ -2338,7 +2339,7 @@ static struct {
     char removed_names[FRIENDS_REMOVED_MAX][33];
     // the hub's hunters that said hello: by their address in the network
     int nhunters;
-    struct { uint32_t ip; uint8_t id[FRIEND_LEN]; char name[33]; } hunters[HUNTERS_MAX];
+    struct { uint32_t ip; uint8_t id[FRIEND_LEN]; char name[33]; int noted; } hunters[HUNTERS_MAX];
     // the friend we invite to our hub (ldn_friend_invite), until inv_until; the FriendStatus the last request told
     uint8_t inv_id[FRIEND_LEN];
     uint64_t inv_until;
@@ -2448,6 +2449,46 @@ static void friends_save_locked(void) {
         fprintf(f, "removed %s %s\n", t, F.removed_names[i]);
     }
     if (fclose(f) || (remove(path), rename(tmp, path))) LOG("[ldn] can't write %s\n", path);
+}
+
+// recent-players.txt: a line for each hunter met in a hub, added the moment their hello comes (a crash right after can't
+// lose it), the newest last. At RECENT_MAX bytes (some 1000 lines) its older half goes. Not in log.txt: players post
+// that one. friends_mu held.
+#define RECENT_MAX 65536
+static void recent_note_locked(const uint8_t *id, const char *name) {
+    static const char head[] = "# MHGURecomp recent players: when a hunter was met in a hub, their friend code, their name (newest last)\n";
+    static char old[RECENT_MAX];
+    char path[512], tmp[520], t[17], code[24], when[32] = "?";
+    friends_file(path, sizeof path, "recent-players.txt");
+    size_t n = 0;
+    bool full = false;
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        n = fread(old, 1, sizeof old, f);
+        full = n == sizeof old;
+        if (full && !fseek(f, -(long)(RECENT_MAX / 2), SEEK_END)) n = fread(old, 1, RECENT_MAX / 2, f);
+        fclose(f);
+    }
+    if (full) {  // (the newer half, from its first whole line on)
+        const char *nl = memchr(old, '\n', n);
+        size_t from = nl ? (size_t)(nl + 1 - old) : n;
+        snprintf(tmp, sizeof tmp, "%s.new", path);
+        if ((f = fopen(tmp, "wb"))) {
+            fputs(head, f);
+            fwrite(old + from, 1, n - from, f);
+            if (fclose(f) || (remove(path), rename(tmp, path))) LOG("[ldn] can't write %s\n", path);
+        }
+    }
+    if (!(f = fopen(path, "ab"))) { LOG("[ldn] can't write %s\n", path); return; }
+    if (!n) fputs(head, f);
+    else if (old[n - 1] != '\n') fputc('\n', f);  // (edited by hand)
+    time_t now = time(NULL);
+    struct tm tm;
+    if (localtime_r(&now, &tm)) strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
+    friend_text(id, t);
+    friend_shown(t, code, sizeof code);
+    fprintf(f, "%s  %s  %s\n", when, code, *name ? name : "(no name)");
+    fclose(f);
 }
 
 static void friends_load_locked(void) {
@@ -2649,15 +2690,23 @@ void friends_aux_received(const void *data, uint32_t len) {
     if (memcmp(m + 8, F.id, FRIEND_LEN)) {
         int i = 0;
         while (i < F.nhunters && F.hunters[i].ip != ip) i++;
-        if (i == F.nhunters && F.nhunters < HUNTERS_MAX)
+        if (i == F.nhunters && F.nhunters < HUNTERS_MAX) {
+            memset(&F.hunters[i], 0, sizeof F.hunters[i]);
             F.nhunters++, LOG("[ldn] friends: a hunter in the hub shared their friend code (%d now)\n", F.nhunters);
+        }
         if (i < F.nhunters) {
+            char was_name[33];
+            memcpy(was_name, F.hunters[i].name, sizeof was_name);
+            bool news = !F.hunters[i].noted || memcmp(F.hunters[i].id, m + 8, FRIEND_LEN);
             F.hunters[i].ip = ip;
             memcpy(F.hunters[i].id, m + 8, FRIEND_LEN);
             size_t k = 0;
             for (size_t j = 0; j < m[2]; j++)
                 if (m[8 + FRIEND_LEN + j] >= 0x20 && m[8 + FRIEND_LEN + j] != 0x7F) F.hunters[i].name[k++] = (char)m[8 + FRIEND_LEN + j];
             F.hunters[i].name[k] = 0;
+            // (4 lines a stay: a game that says another code or name in every hello can't push the others out of the file)
+            if ((news || strcmp(was_name, F.hunters[i].name)) && F.hunters[i].noted < 4)
+                F.hunters[i].noted++, recent_note_locked(F.hunters[i].id, F.hunters[i].name);
         }
         // A friend in our list with no name of their own (added by code alone, which names them with the code; or a
         // friends.txt line without a name) takes the hunter name their game goes by (a name the player typed stays).
@@ -4307,12 +4356,39 @@ static void ak_refused(const uint8_t *buf, int n) {
     LOG("[ldn] the host autokicked us a moment ago: we can join its hub again in %u s\n", rd32(buf + 8));
 }
 
+// That player runs mods, and every mod and cheat code it says it runs (mods_aux_received) is on in this game too: then what
+// it does is nothing "this game doesn't have", even if this game's own hunter hasn't done it yet. By the mods' folder names;
+// no list (an older build), a cut one, or no mods in it: false.
+static bool only_our_mods(uint32_t ip) {
+    enum { MAX_ITEMS = 1024 };
+    uint8_t *raw = malloc(MODLIST_MAX);
+    ModListItem *them = malloc(sizeof *them * MAX_ITEMS), *us = malloc(sizeof *us * MAX_ITEMS);
+    bool all = false;
+    if (raw && them && us) {
+        ModListCounts ct = {0}, cu = {0};
+        uint32_t len = ldn_mod_list_of(ip, raw, MODLIST_MAX);
+        int nt = len ? modlist_parse(raw, len, them, MAX_ITEMS, &ct) : -1;
+        len = modlist_build(raw, MODLIST_MAX);
+        int nu = len ? modlist_parse(raw, len, us, MAX_ITEMS, &cu) : -1;
+        all = nt > 0 && nu > 0 && ct.mods > 0 && nt == ct.mods_running + ct.cheats_running;
+        for (int i = 0; all && i < nt; i++) {
+            bool have = false;
+            for (int k = 0; k < nu && !have; k++) have = us[k].cheat == them[i].cheat && !strcmp(us[k].name, them[i].name);
+            all = have;
+        }
+    }
+    free(raw), free(them), free(us);
+    return all;
+}
+
 bool ldn_autokick(int slot, int why, const char *name) {
     if (slot < 0 || slot > 3 || L.state != ST_AP_CREATED) return false;
     uint64_t now = plat_now_ns();
     if (now < ak_next[slot]) return false;
     ak_next[slot] = now + AK_RETRY_NS;
-    const char *what = why == LDN_KICK_CLASS ? "a weapon type" : why == LDN_KICK_STYLE ? "a hunting style" : "weapon actions";
+    const char *what = why == LDN_KICK_CLASS ? "a weapon type" : why == LDN_KICK_STYLE ? "a hunting style"
+                     : why == LDN_KICK_SWAP ? "moves of another hunting style, which" : why == LDN_KICK_DRINK ? "walking while drinking, which"
+                     : "weapon actions";
     int node = -1, claims = 0, unknown = 0, unknown_node = -1;
     uint32_t ip = 0;
     uint8_t account[8] = {0}, mac[6] = {0};
@@ -4338,6 +4414,10 @@ bool ldn_autokick(int slot, int why, const char *name) {
         if (claims || unknown)  // (else nobody is left: a hunter's copy the game hasn't taken out yet)
             LOG("[ldn] autokick: slot %d plays %s this game doesn't have, but which player that is can't be told (%d claim "
                 "the slot, %d say none): not kicked\n", slot, what, claims, unknown);
+        return false;
+    }
+    if ((why == LDN_KICK_SWAP || why == LDN_KICK_DRINK) && ours && only_our_mods(ip)) {
+        LOG("[ldn] autokick: slot %d plays %s the original game doesn't have, but it runs only mods this game has too: not kicked\n", slot, what);
         return false;
     }
     bool again = false;
@@ -4368,6 +4448,8 @@ bool ldn_autokick(int slot, int why, const char *name) {
     int lang = config_language();
     const char *line = why == LDN_KICK_CLASS ? UI_TEXT("Their weapon type isn't in your game.")
                      : why == LDN_KICK_STYLE ? UI_TEXT("Their hunting style isn't in your game.")
+                     : why == LDN_KICK_SWAP ? UI_TEXT("They used moves of another hunting style.")
+                     : why == LDN_KICK_DRINK ? UI_TEXT("They walked around while drinking.")
                                              : UI_TEXT("They used moves your game doesn't have.");
     char text[300];
     if (name && *name) snprintf(text, sizeof text, "%.32s: %s", name, settings_text(lang, line));

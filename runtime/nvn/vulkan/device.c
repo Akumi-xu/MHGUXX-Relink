@@ -444,7 +444,7 @@ static void create_device(void) {
     if (g_config.fsr && !g_vk.api11) {  // FSR: its shaders write images declared without a format, and have 16-bit float variants
         b->shaderStorageImageWriteWithoutFormat = g_vk.fsr_storage_wo_format = h->shaderStorageImageWriteWithoutFormat;
         b->shaderStorageImageReadWithoutFormat = h->shaderStorageImageReadWithoutFormat;
-        // (both, or neither; MHGU_FSR_FP16=0: neither, FSR's 32-bit float shaders, issue #529's RADV static)
+        // (both, or neither; MHGU_FSR_FP16=0: neither, FSR's 32-bit float shaders, for A/B tests)
         bool fp16_off = getenv("MHGU_FSR_FP16") && !atoi(getenv("MHGU_FSR_FP16"));
         f12.shaderFloat16 = b->shaderInt16 = g_vk.fsr_fp16 = f12_have.shaderFloat16 && h->shaderInt16 && !fp16_off;
         if (g_config.framegen) {  // FG (framegen.c): its shaders also use subgroup operations and more storage formats
@@ -1504,7 +1504,9 @@ void backend_present(NvnTexture *t) {
             LOG("[dump] frame %d done\n", g_dump_frame);
             if (--left > 0) { g_dump_frame++; g_dump_no = 0; }
             else g_dump_active = 0;
-        } else if (g_dump_request) { left = g_dump_request; g_dump_request = 0; g_dump_no = 0; g_dump_frame = 0; g_dump_active = 1; }
+        } else if (g_dump_request) { left = g_dump_request; g_dump_request = 0; g_dump_no = 0; g_dump_frame = 0; g_dump_active = 1;
+            { void chardump_log(void); chardump_log(); }  // (hle/chardump.c)
+        }
     }
     {   // (debug) MHGU_CONTROL "hudtrace": the next whole frame's HUD quads (exec.c cbuf_info)
         extern volatile int g_hudtrace_active, g_hudtrace_request;
