@@ -119,6 +119,10 @@ below.
 - XTH (MHGU-Xth 0.2.6): the mid-join ("加入正在进行中的任务") feature and the cloud-save improvements and automatic
   cloud-save prompt, Copyright (c) 2026 XTH; used with the author's permission and integrated into this repository
   under MulanPSL-2.0, with attribution to XTH retained here and in the source headers.
+- XTH (MHGU-Xth 0.2.9): the direct-angle touch camera (finger drag turning the hunt camera's own angles, about
+  92 degrees per screen height at speed 1) and its `[Touch] CameraSpeed` setting, Copyright (c) 2026 XTH; used with
+  the author's permission and integrated into this repository under MulanPSL-2.0, with attribution to XTH retained
+  here and in the source headers.
 
 Libraries the program uses that are not part of this repository (SDL3, shaderc, the Vulkan loader, and on Windows
 the GCC runtime linked in) keep their own licenses. The Windows build collects those of everything it ships or links
