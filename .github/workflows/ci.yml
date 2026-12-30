@@ -29,6 +29,8 @@ jobs:
         run: make test-settings-locale
       - name: Optional Effekseer backend state machine and SDK pin tests (EFFEKSEER=0)
         run: make test-effects
+      - name: Body-attached native effects example tests (PR #82, Linux core/Relink)
+        run: make test-xianjue-fx
       - name: Headless runtime-mod tests (LuaJIT)
         run: make -j"$(nproc)" test-runtime-mod
       - name: Headless runtime-mod tests (Lua 5.4)

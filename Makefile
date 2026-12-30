@@ -388,6 +388,16 @@ test-effects:
 	$(O)/effects/test-effects$(if $(filter windows,$(PLATFORM)),.exe)
 	$(PY) -B tests/test_effects_sdk.py
 
+# Host-only tests for the PR #82 body-attached effects example (no Zig, Vulkan or Windows).
+# `tests/body.c` and the optional Vulkan layer are Windows-only and are not built here.
+.PHONY: test-xianjue-fx
+test-xianjue-fx:
+	@mkdir -p $(O)/xianjue-fx
+	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Isdk/runtime-mod/examples/xianjue-fx/include sdk/runtime-mod/examples/xianjue-fx/src/xjfx.c sdk/runtime-mod/examples/xianjue-fx/tests/test.c -lm -o $(O)/xianjue-fx/test
+	$(O)/xianjue-fx/test
+	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/examples/xianjue-fx/include -Isdk/runtime-mod/examples/xianjue-fx/examples/relink sdk/runtime-mod/examples/xianjue-fx/src/xjfx.c sdk/runtime-mod/examples/xianjue-fx/tests/relink.c -lm -o $(O)/xianjue-fx/relink
+	$(O)/xianjue-fx/relink
+
 # Host-only test of the SGSR 2 uniform layout and motion conversion (no game dump or Vulkan headers).
 .PHONY: test-sgsr2
 test-sgsr2:
@@ -568,6 +578,7 @@ ci:
 	$(MAKE) test-audio-pack
 	$(MAKE) test-rmod-sdk
 	$(MAKE) test-effects
+	$(MAKE) test-xianjue-fx
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
 	$(MAKE) test-mod-shaders

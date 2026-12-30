@@ -39,3 +39,10 @@
 - `tests/body.c` 为 Windows-only（`windows.h`）；`vulkan/layer.c`/shader 编译需 Windows shaderc/Vulkan-Headers；Linux 未构建。
 - 未改 xianjue-fx 示例源码（GCC `-Werror=misleading-indentation` 仅记录，不阻塞 clang/Zig）。
 - `make leak-runtime-mod`/`test-gu-content` 本次未重跑（PR #82 仅示例/docs；并行 upstream/Android touch 改动已在 `make ci` 中验证，GU 未改）。
+
+## 6. 后续接线：`test-xianjue-fx` 纳入 `make ci` 与 Linux CI（维护者）
+
+- 之前 `xianjue-fx` 的 C 测试只能手动 `clang` 编译；现新增 `make test-xianjue-fx`：用 `$(CC)`（`clang`, `-std=c11 -O1 -Wall -Wextra -Werror -lm`）编译并运行 `tests/test.c`（core：camera/160 capsules/palettes/echoes/fallback/invalid frames）与 `tests/relink.c`（Relink API：pose/camera/atlas/colour/batching/watch slots/stale batch/missing joints），产物在 `obj/xianjue-fx/`。
+- `Makefile` `ci:` 在 `test-effects` 后追加 `$(MAKE) test-xianjue-fx`；`.github/workflows/ci.yml` 新增步骤 `make test-xianjue-fx`（Linux）。`tests/body.c`（含 `windows.h`）、Vulkan 深度层（`vulkan/layer.c`+/shaderc）、Zig 构建与构建产物 `rmod_check` 仍为 Windows-only，不在 Linux CI；Windows workflow 未加该步骤（避免未验证的 Windows 测试构建）。
+- 本地 `make test-xianjue-fx` → 两行 PASS、rc0；随后完整 `make ci` → **rc0**（`test-xianjue-fx` 两行 PASS + `test-effects`/31 tests + `test-runtime-mod` 2650×2 + native-ABI v17/992B + rmod_check 15 示例 0/0 + audio 57 + hit-settle 12 + settings-locale + mod-shaders + touch-buttons + layering + license-bundle + docs-links 109/0）。
+- 文档同步：`STATUS`/`README`/`P2-HELP`/`ROADMAP` 的 `make ci`/PR #82 说明补充 `test-xianjue-fx`；`docs-links` 109/0 不变；本次改动在 `Makefile`/`.github/workflows/ci.yml`（不新增文档文件）。
