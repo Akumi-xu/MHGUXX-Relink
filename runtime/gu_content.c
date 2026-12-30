@@ -27,7 +27,7 @@ extern const unsigned char relink_gu[], relink_gu_end[];
 
 // layout.ld; code, data, bss and original-call slots are outside the heap and module ranges.
 _Static_assert(GU_CONTENT_BASE >= PLUGIN2_END && GU_CONTENT_END < GUEST_SPACE, "GU content region");
-static struct { uint32_t magic, start, apply, end, text_end, test, compat, trace, op, actor_style; } image;
+static struct { uint32_t magic, start, apply, end, text_end, test, compat, trace, op, actor_style, town; } image;
 static bool shared_sdk, committed;
 static uint32_t text, scratch;
 #define APP_RUN (text + 0xb8692cu)
@@ -372,6 +372,39 @@ static void gu_monster(Cpu *c) {
 
 static _Thread_local GuStyleDraw hud_draw;
 static bool have_draw;
+static void gu_town_key(Cpu *c) {
+    uint32_t p = c->r[0], n = c->r[1], dst = c->r[2];
+    c->r[0] = 0;
+    if (!pending || !n || n > 31 || !kernel_mapped(p, n) || !kernel_mapped(dst, 96)) return;
+    char key[96];
+    int len = rm_host_town_key(G2H(p), n, key, c->r[3] != 0);
+    if (len > 0 && len < 96) {
+        memcpy(G2H(dst), key, len + 1);
+        c->r[0] = (uint32_t)len;
+    }
+}
+
+// Reserve the reply on the caller's guest stack, never in a live controller's scratch area.
+int gu_town_call(Cpu *cpu, uint32_t slot, uint32_t retail, RmTownV1 *out) {
+    _Static_assert(sizeof(RmTownV1) == 200, "GU town reply");
+    static _Thread_local bool querying;
+    if (!cpu || !committed || pending || count < 0 || querying || cpu->r[13] < sizeof(RmTownV1)) return -1;
+    uint32_t addr = (cpu->r[13] - (uint32_t)sizeof(RmTownV1)) & ~7u;
+    if (!kernel_mapped(addr, sizeof(RmTownV1))) return -1;
+    Cpu saved = *cpu;
+    querying = true;
+    cpu->r[13] = addr;
+    cpu->r[0] = slot;
+    cpu->r[1] = retail;
+    cpu->r[2] = out ? addr : 0;
+    guest_call(cpu, image.town);
+    int rc = cpu->r[0] ? -1 : 0;
+    *cpu = saved;
+    querying = false;
+    if (!rc && out) memcpy(out, G2H(addr), sizeof *out);
+    return rc;
+}
+
 // Query the built-in controller's decision. Do not cache actor addresses across calls:
 // a quest transition can reuse the same pointer for a different party member.
 uint32_t gu_actor_style(Cpu *cpu, uint32_t actor) {
@@ -534,13 +567,13 @@ void gu_content_init(void) {
     if (image.magic != 0x31475552 || image.end > GU_CONTENT_TRAMP || image.end <= GU_CONTENT_BASE ||
         size > image.end - GU_CONTENT_BASE || image.text_end > GU_CONTENT_BASE + size || image.test ||
         !in_text(image.start) || !in_text(image.apply) || !in_text(image.compat) || !in_text(image.trace) ||
-        !in_text(image.op) || !in_text(image.actor_style))
+        !in_text(image.op) || !in_text(image.actor_style) || !in_text(image.town))
         FATAL("invalid GU content adapter\n");
     uint32_t services[] = {loader_find_symbol("memalign"), loader_find_symbol("free"),
         hle_register("gu:attach", gu_attach), hle_register("gu:log", gu_log),
         hle_register("gu:load", gu_load), hle_register("gu:store", gu_store),
         hle_register("gu:monster", gu_monster), hle_register("gu:style_hud", gu_style_hud),
-        hle_register("gu:quest_class", gu_add_quest_class)};
+        hle_register("gu:quest_class", gu_add_quest_class), hle_register("gu:town_key", gu_town_key)};
     scratch = hle_try_alloc(RM_CONTENT_BATCH_MAX + sizeof services);
     if (!services[0] || !services[1] || !scratch ||
         !fnhook_set_outer(APP_RUN, hle_register("gu:run", app_run))) {

@@ -229,7 +229,12 @@ pub(crate) unsafe fn rewrite_arc_path(out_mt_str: u32, case_id: u32, arg4: u32, 
     let Some(path) = override_path else {
         return false;
     };
-    let rel = strip_arc_prefix(&path);
+    unsafe { write_arc_path(out_mt_str, &path) };
+    true
+}
+
+pub(crate) unsafe fn write_arc_path(out_mt_str: u32, path: &CStr) {
+    let rel = strip_arc_prefix(path);
     let fmt_mt_str: unsafe extern "C" fn(u32, *const c_char, ...) -> u32 =
         unsafe { core::mem::transmute(gu_bindings::memory::text() + 0x7C8CE0) };
     let existing = unsafe { read::<u32>(out_mt_str) };
@@ -245,7 +250,6 @@ pub(crate) unsafe fn rewrite_arc_path(out_mt_str: u32, case_id: u32, arg4: u32, 
     } else {
         unsafe { fmt_mt_str(out_mt_str, c"%s".as_ptr(), rel.as_ptr()) };
     }
-    true
 }
 
 unsafe fn read<T: Copy>(addr: u32) -> T {

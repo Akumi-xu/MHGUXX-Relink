@@ -5551,6 +5551,16 @@ RM_NATIVE_EXPORT int rm_native_register_content_v1(const RmHostApi *api, const c
     if (!m || !api || api != m->native_api || native_api_mod(api) != m) return -1;
     return rm_host_register_content(m, json, len);
 }
+RM_NATIVE_EXPORT int rm_native_town_query_v1(const RmHostApi *api, uint32_t index, RmTownV1 *out) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !m->active || m->failed || H->shutting_down || !out || out->size < sizeof *out) return -1;
+    return gu_town_call(guest_current(), index, 0, out);
+}
+RM_NATIVE_EXPORT int rm_native_town_request_v1(const RmHostApi *api, uint32_t slot, uint32_t retail) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !m->active || m->failed || H->shutting_down) return -1;
+    return gu_town_call(guest_current(), slot, retail, NULL);
+}
 RM_NATIVE_EXPORT int rm_native_register_style_module_v1(const RmHostApi *api, const char *json, uint32_t len,
                                                         const void *image, uint32_t bytes) {
     RmMod *m = g_native_running;
@@ -8627,6 +8637,26 @@ int runtime_mods_monster_ready(const char *id) {
 
 // One synchronous GU transaction. Do not infer errors from ordinary log output.
 static __thread RmKnown *registering;
+// The batch owner, never JSON or the monster controller index, supplies the namespace.
+int rm_host_town_key(const char *local, uint32_t len, char key[96], bool npc) {
+    if (!registering || !local || !len || len > 31) return 0;
+    for (uint32_t i = 0; i < len; ++i) {
+        char c = local[i];
+        if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' && c != '_') return 0;
+    }
+    int n = snprintf(key, 96, "%s/%.*s", registering->id, (int)len, local);
+    if (n <= 0 || n >= 96) return 0;
+    const char *files[] = {"v", "a00", "npc"};
+    for (int i = 0; i < (npc ? 3 : 2); ++i) {
+        char path[144];
+        snprintf(path, sizeof path, "nativeNX/arc/rtown/%s/%s.arc", key, files[i]);
+        if (!rm_host_romfs_exists(path)) {
+            LOG("[rm] town: missing %s\n", path);
+            return 0;
+        }
+    }
+    return n;
+}
 void rm_host_content_error(const char *reason, size_t len) {
     if (!registering || !reason) return;
     char *out = registering->diagnostic;

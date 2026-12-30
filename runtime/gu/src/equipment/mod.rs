@@ -20,7 +20,7 @@ pub(crate) mod effects;
 pub(crate) mod traits;
 
 mod model;
-pub(crate) use model::WeaponResources;
+pub(crate) use model::{WeaponResources, write_arc_path};
 pub(crate) mod manager;
 pub(crate) mod scanner;
 pub(crate) mod wide;

@@ -125,6 +125,9 @@ int rm_host_ui_font_load_mem(RmMod *mod, const void *data, uint32_t len, float s
 int rm_host_ui_font_load_builtin(RmMod *mod, const char *name, float size_px);
 int rm_host_ui_font_use(RmMod *mod, int handle);
 uint32_t rm_monster_batch_owner(void);
+struct Cpu;
+int gu_town_call(struct Cpu *cpu, uint32_t slot, uint32_t retail, RmTownV1 *out);
+int rm_host_town_key(const char *local, uint32_t len, char key[96], bool npc);
 typedef struct {
     RmMonsterActionStateV1 slots[RM_ACTION_SLOTS];
     uint32_t count;

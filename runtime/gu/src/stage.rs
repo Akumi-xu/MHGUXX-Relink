@@ -614,6 +614,10 @@ unsafe fn quest_spawn_table(a1: u32, desc: u32) -> u32 {
 
 gu_hook! { 0x15339c,
 unsafe fn arc_path_builder(a1: u32, a2: u32, a3: u32, a4: u32, a5: u32) -> u32 {
+    if matches!(a3, 62..=64) && let Some(path) = crate::town::archive(a3, a4, a5) {
+        unsafe { crate::equipment::write_arc_path(a2, path) };
+        return 1;
+    }
     if matches!(a3, 49 | 54 | 55 | 56 | 57 | 58 | 59)
         && let Some((custom_id, _, carrier, _)) = active_custom_map()
         && a4 == u32::from(carrier)

@@ -42,6 +42,7 @@ struct Batch {
     trait_presets: BTreeMap<String, manifest::EffectPresetJson>,
     quests: Vec<quest::manifest::JsonQuest>,
     maps: Vec<Map>,
+    towns: Vec<crate::town::Manifest>,
     monsters: Vec<Variant>,
     monster_overrides: Vec<crate::species::controller::Override>,
     rewards: Vec<monster_rewards::manifest::JsonRewardRow>,
@@ -451,6 +452,7 @@ fn apply_batch(mut b: Batch, owner: u32, hook_owner: u32) -> Result<(), String> 
         && b.resources.is_empty()
         && b.styles.is_empty()
         && b.maps.is_empty()
+        && b.towns.is_empty()
         && b.monsters.is_empty()
         && b.monster_overrides.is_empty()
     {
@@ -791,6 +793,7 @@ fn apply_batch(mut b: Batch, owner: u32, hook_owner: u32) -> Result<(), String> 
             return Err("duplicate reward or missing species/item".into());
         }
     }
+    let towns = crate::town::prepare(b.towns)?;
     if has_extras {
         equipment::scanner::validate_extras(&equipment)?;
     }
@@ -963,5 +966,6 @@ fn apply_batch(mut b: Batch, owner: u32, hook_owner: u32) -> Result<(), String> 
             return Err("quest registration failed".into());
         }
     }
+    crate::town::commit(towns);
     Ok(())
 }

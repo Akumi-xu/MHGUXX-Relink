@@ -623,6 +623,13 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
 - 当时 **56** 项独立导出（run205 清理后 55 + 本导出 1；其后 PR #75/#76/#77 增至 **63** 项）。v17 宿主表仍为 992 B。新快照 3152 B，调用方填写 `size = sizeof *out`、`version = 1`。仅限声明了非空 `pose_joints` 的当前实例回调。见[关节变换与相机](RUNTIME-MODS-MONSTERS.md#关节变换与相机)。
 - The v17 host table, public controller view and command layouts are unchanged. The internal GU packet appends 3152 bytes at offset 6076 only when pose sampling is enabled. Earlier 4648, 6004 and 6076 byte action packets remain accepted. A zero-sized combat record in the 9228 byte packet means combat reporting is disabled.
 
+## 离线村庄 / Offline towns (V1)
+
+- 从 [mod_native_content.h](../runtime/mod_native_content.h) 获取函数类型。按名解析可选独立导出 `rm_native_town_query_v1` 和 `rm_native_town_request_v1`。旧宿主缺少接口时跳过对应功能。保留 `RmHostApi` v17（992 字节）及 v13 布局。
+- `RmTownV1` 共 200 字节。前 24 字节为六个 `uint32_t`，依次为 `size, version, slot, retail, area, generation`。偏移 24 和 120 分别为以 NUL 结尾的 UTF-8 `key[96]` 和 `name[80]`。调用方填写 `size`，宿主仅在成功时写入 V1 数据。
+- 在 GU 游戏线程查询或排队。0 表示查询成功或已排队，-1 表示无效、忙碌或不可用。槽号仅限当前运行，持久身份使用 `mod_id/key`。使用方法见[离线村庄示例](../sdk/runtime-mod/examples/town/README.md)。
+- Resolve both optional exports by name. Initialize the 200-byte reply's size before querying. The game thread returns 0 for a valid reply or queued move and -1 on failure. Check the current location after a move. Only the qualified key is stable across launches. No changes to the host API table.
+
 ## 独立导出 `rm_native_quest_party_v1`（只读联机任务队员快照，PR #76，版本 1）
 
 - 形态：`RM_NATIVE_EXPORT int rm_native_quest_party_v1(const struct RmHostApi *api, RmQuestPartyV1 *out);`

@@ -23,6 +23,7 @@ mod shortcuts;
 mod species;
 mod stage;
 mod terrain;
+mod town;
 mod weapon;
 mod world_contact;
 
