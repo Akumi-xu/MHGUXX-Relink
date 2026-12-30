@@ -49,6 +49,8 @@ static bool full, mixed, shared, invalid;
 static int descriptors, scans;
 static uint32_t stage, behavior;
 static uint32_t art_count, art_previous, save_update, save_previous, style_registry;
+static uint32_t style_motion;
+static bool bind_motion;
 static unsigned count_calls, equipped_arts;
 bool forge_has_legacy_sdk(void) { return mixed; }
 void forge_use_builtin_sdk(void) { assert(mixed && !shared && stage && hooks); shared = true; }
@@ -289,6 +291,15 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == MAIN_BASE + 0x1000) ST32(LD32(c->r[0]+5160)+23864, 4);
     else if (c->pc == MAIN_BASE + 0x1004) c->r[0] = aux+1600;
     else if (c->pc == MAIN_BASE + 0x1008) c->r[0] = aux+1700;
+    else if (c->pc == MAIN_BASE + 0x100c) {
+        assert(c->r[1] == MAIN_BASE+0x2125210 && c->r[3] == 1);
+        assert(!strcmp(G2H(c->r[2]), "player\\mot\\h"));
+        c->r[0] = aux+1700;
+    }
+    else if (c->pc == MAIN_BASE + 0x957400) {
+        assert(c->r[0] == aux+2048 && c->r[1] == aux+1700 && c->r[2] == 15);
+        if (bind_motion) ST32(c->r[0]+3844+4*c->r[2], c->r[1]);
+    }
     else if (c->pc == MAIN_BASE + 0x7dc2c) {
         if (c->r[3] == 1) { c->r[0] = 0; return; } // GU refuses a replacement without closing the old hit.
         assert(c->r[1] == 1 && c->r[2] == 0 && c->r[3] == (opened ? 0x802 : 5));
@@ -318,6 +329,9 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == update_original || c->pc == destroy_original) c->r[0] = 0;
     else if (c->pc == request_original) { chosen_group = c->r[1]; c->r[0] = c->r[2]; }
     else if (c->pc == MAIN_BASE + 0xc0908) ++paints;
+    else if (c->pc == MAIN_BASE + 0xb49e54 && c->r[0] == aux+1700) {
+        if (c->r[1] != 127 && c->r[1] != 255) c->r[0] = 0;
+    }
     else if (c->pc == MAIN_BASE + 0xb49e54) assert(c->r[1] == 1 || c->r[1] == 2); // one stub motion per bank
     else if (c->pc == MAIN_BASE + 0x7e084 || c->pc == MAIN_BASE + 0xaff40 || c->pc == MAIN_BASE + 0xb0870) c->r[0] = 1;
     else if (c->pc == MAIN_BASE + 0x227b3c) assert(c->r[1] == 68);
@@ -1654,6 +1668,36 @@ static uint32_t style_draw(unsigned op, const void *data, unsigned n, uint32_t v
 static const void *style_source;
 static uint32_t style_len, loaded[2];
 const void *rm_style_batch(uint32_t *bytes) { *bytes = style_len; return style_source; }
+static void style_bank_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32_t)) {
+    // init stores the API pointer at BSS +104 and returns true. No other callbacks run.
+    static const uint32_t probe[] = {
+        0x31534d52, 28, 72, 108, 0xe58f0050, 0xe3a00001, 0xe12fff1e,
+        59273, 7, 0, 16, 24, 24, 24, 0, 0, 0, 0,
+        40, 23, 44, 23, 48, 23, 52, 23,
+    };
+    style_source = probe;
+    style_len = sizeof probe;
+#define LMT(name) "\"player\\\\mot\\\\" name "\""
+#define EIGHT_LMTS LMT("a") "," LMT("b") "," LMT("c") "," LMT("d") "," LMT("e") "," LMT("f") "," LMT("g") "," LMT("h")
+    static const char *const cases[] = {
+        "null", "[]", "[42]", "[\"other\"]", "[" LMT("../x") "]", "[" LMT("x.lmt") "]",
+        "[" LMT("a") "," LMT("a") "]", "[" EIGHT_LMTS "," LMT("i") "]", "[" EIGHT_LMTS "]",
+    };
+#undef EIGHT_LMTS
+#undef LMT
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        char json[512];
+        int len = snprintf(json, sizeof json, "{\"id\":59273,\"weapon\":7,\"name\":\"Banks\","
+                           "\"details\":\"\",\"art_slots\":1,\"motion_banks\":%s}", cases[i]);
+        assert(len > 0 && (size_t)len < sizeof json);
+        assert(send(c, json, len) == (i + 1 == sizeof cases / sizeof *cases ? 0 : 2));
+    }
+    uint32_t api = LD32(last_hle+104);
+    assert(api && interp_owns(LD32(api)));
+    style_motion = LD32(api+20);
+    assert(interp_owns(style_motion));
+    assert(invoke(c, style_motion, 0, 59273, 7, 127, 0) == UINT32_MAX);
+}
 static void style_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32_t)) {
     uint32_t code[sizeof style_code / sizeof *style_code];
     memcpy(code, style_code, sizeof code);
@@ -1701,6 +1745,7 @@ static void style_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32_t
     code[10] = 59272;
     assert(!send(c, other, sizeof other - 1));
     loaded[1] = last_hle;
+    style_bank_batches(c, send);
     style_source = NULL;
     style_len = 0;
 }
@@ -1807,6 +1852,34 @@ static unsigned counter_query(Cpu cpu, unsigned record, unsigned lr) {
     return cpu.r[0];
 }
 
+static void test_style_motion(Cpu *cpu, uint32_t manager, uint32_t actor, uint32_t eq) {
+    const uint32_t vt = aux+0x4000, resources = aux+1024, last = actor+3844+4*15;
+    ST32(manager+28, actor);
+    ST32(actor, vt); ST32(vt+20, MAIN_BASE+0x1070); // uPlayerQuest
+    ST32(actor+240, aux+64);
+    ST32(MAIN_BASE+0x2126a64, resources);
+    ST32(resources, vt); ST32(vt+48, MAIN_BASE+0x100c); ST32(aux+1780, 1);
+    assert(invoke(cpu, style_motion, actor, 59273, 7, 127, 0) == UINT32_MAX); // other style
+    ST8(eq+1236, 7);
+    Cpu saved = *cpu;
+    assert(gu_actor_style(cpu, 0) == 0 && gu_actor_style(cpu, actor+4) == 0);
+    assert(gu_actor_style(cpu, actor) == 59273);
+    ST8(eq+1236, 2);
+    assert(gu_actor_style(cpu, actor) == 0);
+    ST8(eq+1236, 7);
+    assert(!memcmp(cpu, &saved, sizeof saved));
+    assert(invoke(cpu, style_motion, actor+4, 59273, 7, 127, 0) == UINT32_MAX); // off roster
+    assert(invoke(cpu, style_motion, actor, 59273, 8, 127, 0) == UINT32_MAX);
+    assert(invoke(cpu, style_motion, actor, 59273, 7, 128, 0) == UINT32_MAX);
+    assert(invoke(cpu, style_motion, actor, 59273, 7, 127, 0) == UINT32_MAX && !LD32(last));
+    bind_motion = true;
+    assert(invoke(cpu, style_motion, actor, 59273, 7, 127, 0) == 0xf7f && LD32(last) == aux+1700);
+    ST8(eq+1240, 1);
+    assert(invoke(cpu, style_motion, actor, 59273, 7, 127, 0) == 0xfff); // female variant
+    assert(invoke(cpu, style_motion, actor, 59273, 7, 126, 0) == UINT32_MAX); // missing clip
+    ST32(MAIN_BASE+0x2126a64, 0);
+}
+
 // Run the real adapter with the same preference file used by a local hunter.
 // The game still owns both the query result and the three equipment slots.
 static void test_quest_arts(Cpu cpu) {
@@ -1831,7 +1904,7 @@ static void test_quest_arts(Cpu cpu) {
     FILE *f = sidecar(current, "wb");
     assert(fputs("{\"version\":2,\"slot\":0,\"data\":{\"weapon_styles\":{"
                  "\"10\":{\"selected\":60003},\"0\":{\"selected\":60001},\"1\":{\"selected\":61000},"
-                 "\"3\":{\"selected\":60004}}}}", f) >= 0);
+                 "\"3\":{\"selected\":60004},\"7\":{\"selected\":59273}}}}", f) >= 0);
     assert(!fclose(f));
     ST32(save+56, 1); ST32(save+60, 14);
     assert(invoke(&cpu, save_update, save, 0, 0, 0, 0) == 1);
@@ -1866,6 +1939,7 @@ static void test_quest_arts(Cpu cpu) {
     assert(counter_query(cpu, record, prompt) == 1);
     ST32(MAIN_BASE + prompt, 0);
     assert(!counter_query(cpu, record, prompt)); // patched caller
+    test_style_motion(&cpu, manager, actor, eq);
     ST32(MAIN_BASE + 0x1885b58, 0);
 }
 

@@ -64,6 +64,9 @@ RM_IMPORT("rm_config_get_text") extern int rm_config_get_text(const char *key, i
 RM_IMPORT("rm_config_get_float") extern double rm_config_get_float(const char *key, int kl);
 RM_IMPORT("rm_hook_add") extern int rm_hook_add(const char *point, int pl, int phase, int priority, const char *fn, int fl, int flags);
 RM_IMPORT("rm_hook_add_addr") extern int rm_hook_add_addr(int addr, int phase, int priority, const char *fn, int fl, int flags);
+// Guest hunter actor -> controlled custom style id, or 0. Filter once during init using entry register 0..3 (0 = success, -1 = error).
+RM_IMPORT("rm_style_query_v1") extern int rm_style_query_v1(unsigned actor);
+RM_IMPORT("rm_style_filter_v1") extern int rm_style_filter_v1(int handle, unsigned style_id, unsigned actor_arg);
 RM_IMPORT("rm_hook_remove") extern int rm_hook_remove(int handle);
 RM_IMPORT("rm_insn_add") extern int rm_insn_add(int addr, int phase, int priority, const char *fn, int fl);
 RM_IMPORT("rm_insn_remove") extern int rm_insn_remove(int handle);

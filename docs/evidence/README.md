@@ -2,6 +2,7 @@
 
 | 目录/文件 | 对应功能 | 关键结论 |
 | --- | --- | --- |
+| [style-routing.md](style-routing.md) | RMS1 风格查询、函数 Hook 分发和私有动作库 | Windows 三次独立任务中只命中所选风格，原版均跳过。验证绑定与原生拔刀，未验证自定义动画播放 |
 | `m4-3/custom-icon-checker-detail-run96.png` | M4-3 图标（详情弹窗） | `content.register_weapon{icon=...}` 后详情显示 checker 图标 + 图标测试大剑 LV3/777/+88/25%/2 孔 |
 | `m4-3/custom-icon-detail-and-overview-run98.png` | M4-3 图标（详情+大预览/右侧列表） | 右侧装备详情列表第一行同样 checker |
 | `m4-3/custom-icon-party-list-run90.png` | 队伍列表图标 | 绑定 `icon_set` atlas4 group6/part2 生效（run90 用户确认）；装备详情另由 `status_weapon_details` group17/2 控制 |

@@ -10,11 +10,11 @@
 > **状态口径（2026-12-30 校对）**：本文仍是 Runtime Mods **API/规范/ABI 契约的唯一权威**；“某能力现在到哪一步”以 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 顶部快照与 `docs/evidence/` 为准。各节标题/注记里的 `P0`/`P1`/`P2`/`P5`/`P2.1`–`P2.4`、`M4`/`M5`、`runNN`、`目标轮` 是**历史里程碑/轮次名**，不代表当前进度；正文里的旧测试计数（如 `749 checks`/`669/0`）也是当时轮次记录，当前计数见 STATUS 顶部快照。
 >
 > - **已实机**：有 `docs/evidence/` 下的真实游戏日志/截图（如 run122/130/137/153 结算、run139/140 公会卡图标、run148 commands、run187 模组字体、run190/194/195 shader、run201 触控、run192/193 代理模型/道具重放等）。
-> - **仅离线验证**：当前只有无头/回放/嵌入式 GU 测试或工具链验证，真实游戏尚未逐项验收（典型：§5.3.8 的原生注册/动作/狩技/工房/战灰/交易/原生菜单行/内容表、RMS1 外部风格模块、旧 SDK 混用、空中/弹道/SP、联机包回放；`art_capacity`/`art_compatible`/`art_ready` 钩子；§5.3.2 的 MCA/DSP 混音与新 Opus 编解码）。
+> - **仅离线验证**：当前只有无头/回放/嵌入式 GU 测试或工具链验证，真实游戏尚未逐项验收（典型：§5.3.8 的原生注册/动作/狩技/工房/战灰/交易/原生菜单行/内容表、RMS1 菜单和私有动画播放、旧 SDK 混用、空中/弹道/SP、联机包回放；`art_capacity`/`art_compatible`/`art_ready` 钩子；§5.3.2 的 MCA/DSP 混音与新 Opus 编解码）。
 > - **待实机**：已实现且离线/回放通过，但缺逐屏或实际操作验收；清单见 STATUS“仍需实机”与 [P2-HELP-WANTED.md](P2-HELP-WANTED.md) §1–§4（狩技/换装/工房菜单逐屏、战灰操作、贴身挥击、狩技条、狩猎中的实际扣血、交易与图标逐屏显示/恢复、存档往返、真实任务/场景、新编码 Opus 与 15.arc 语音；Windows/Android/OHOS 由项目方/贡献者验收）。
 > - **未实现**（边界，勿按已支持开发）：自定义武器模型网格与对 VB/IB 内容的实质修改/上传（dirty/GPU 同步；`rm.nvn_draw` 只提供读取与安全同字节写回，已实机）；Forge 侧共享状态写入适配器；Prowler/猫的装备、风格与成长 API；全局游戏语言表替换；默认（非 `native=true`）注册路径的 GU 原生菜单注入；原始整帧/全帧层（raw full-frame）。各节明列的其它接口限制（`guest_call`/`call_point` 仅 ≤8 个 u32、浮点未支持；Opus 仅接受游戏自有容器格式等）继续有效。
 >
-> 证据引用：可入库的实机证据统一在 `docs/evidence/`（索引 [evidence/README.md](evidence/README.md)）；文中早期 `.work/p5-real/...` 为当时工作区日志（未入库，仅作历史记录）。STATUS 顶部快照时点为 run224/`1.0-preview`（59 导出）；其后合并的 PR #71–#75 补充了 WASM LDN 端点/状态、hook 与 LDN 诊断、`rm_native_net_ldn_status_v1`（当前导出 60 项，见 `tools/check_host_symbols.py` 与 §M5-6），验收状态仍以 STATUS/证据为准。若本文与 STATUS/代码/测试不一致，改本文并保留上述状态用词。
+> 证据引用：可入库的实机证据统一在 `docs/evidence/`（索引 [evidence/README.md](evidence/README.md)）；文中早期 `.work/p5-real/...` 为当时工作区日志（未入库，仅作历史记录）。STATUS 顶部快照时点为 run224/`1.0-preview`（59 导出）；其后合并的 PR #71–#75 补充了 WASM LDN 端点/状态、hook 与 LDN 诊断、`rm_native_net_ldn_status_v1`（当时导出 60 项，见 §M5-6）。风格查询和筛选使当前检查增至 62 项，见 `tools/check_host_symbols.py`，验收状态仍以 STATUS/证据为准。若本文与 STATUS/代码/测试不一致，改本文并保留上述状态用词。
 
 ## 目录
 
@@ -871,7 +871,29 @@ assert(rm.register_controller_v1(
 - [模块 ABI 和构建示例](../sdk/runtime-mod/README.md#外部武器风格模块-rms1)：可信 ARMv7-A 小端 softfp 代码，不是宿主 DLL 或 WASM。每个镜像连同 BSS 最大 1 MiB，最多 64 个已注册模块，已映射镜像合计最多 8 MiB（含映射后被拒的模块）。启动时检查内部重定位、ARM 函数范围、清单和重复，再调用 `init(api, game_base)`。`attach` 只允许在 init 中申请，失败时不发布该模块的通道；`init` 应先核对游戏版本，不要自行修改游戏状态。
 - `update(actor,input)` 是装备生效后的猎人输入，`RM_STYLE_PASS` 放行，0 消费；`request` 返回私有动作号（`slots` 掩码的位 0..31，对应组 16 的 0x8000..0x801f）、`RM_STYLE_NATIVE` 接受原生槽或 `RM_STYLE_PASS` 不接管。`exit` 清理状态；`RM_STYLE_RETIRED` 时禁止解引用角色。`guard`、`remote` 可选，后者是远端动作表现，不同步完整战斗状态。
 - 每个模块还可独立设置 `frame(dt)` 和 `draw(width,height)`，按注册顺序执行。前者每次游戏更新执行，单位秒，不依赖 HUD 开关；后者在前景绘制时执行。两者不按装备过滤，由模组使用 `selected` 或自己的状态控制。`rect` 和 `label` 仅绘制期有效，像素坐标，颜色为 `0xAABBGGRR`，文本为 1..120 字节 UTF-8。所有回调在游戏线程同步执行，不能阻塞；模块错误可能导致客户端崩溃。
-- **状态**：RMS1 已由三端无头测试与 `test-gu-content` 覆盖（离线/回放）；真实游戏菜单、输入、渲染与联机尚未验收；不支持热卸载（见 `RUNTIME-MODS-STATUS.md` 的“外部武器风格模块（RMS1）”与 `P2-HELP-WANTED.md` §2）。
+- **状态**：RMS1 已由三端无头测试与 `test-gu-content` 覆盖（离线/回放）；[Windows 隔离任务](evidence/style-routing.md)验证了同武器双模块分发、私有动作库绑定与原生拔刀输入。菜单、自定义动画播放、Android 和联机待验。不支持热卸载（见 `RUNTIME-MODS-STATUS.md` 的“外部武器风格模块（RMS1）”与 `P2-HELP-WANTED.md` §2）。
+
+###### RMS1 私有动作库
+
+清单可选字段 `motion_banks` 声明 1..8 条不重复的 LMT 资源名。每条以 `player\mot\` 开头，全长最多 63 个 ASCII 字节，不带扩展名，路径各段只含字母、数字、`_`、`-`。JSON 中的反斜杠要转义。各模组应使用独立路径，例如 `"motion_banks":["player\\mot\\probe_a_0"]`。省略该字段保留旧行为，空数组、`null` 和无效路径会使注册失败。
+
+仅声明该字段的模块可以读取 `RmStyleApiV1` 原五个函数之后的 `motion(actor, id, bank, slot)`。旧宿主会拒绝未知清单字段，未声明的模块**不能探读**旧宿主的表尾。`RmStyleModuleV1` 仍为 44 字节。
+
+在游戏线程、当前风格生效且模型就绪后调用，传实际猎人、风格 ID、从零开始的清单索引和 0..127 的片段号。宿主复用已绑定的资源或占用空闲物理库 8..15，校验绑定结果，女性模型存在对应变体时优先选用。成功返回此角色的 GU 动作编号，失败返回 `UINT32_MAX`。资源缺失、库满或角色不匹配时应放行原动作。不要跨角色缓存编号。这个接口只绑定并解析片段，不能替代动作请求、播放或联机同步。
+
+##### 按猎人风格共享函数 Hook
+
+| 后端 | 查询当前自定义风格 | 为已登记的函数 Hook 设置筛选 |
+| --- | --- | --- |
+| Native 可选独立导出 | `rm_native_style_query_v1(api, actor)` | `rm_native_style_filter_v1(api, handle, id, arg)` |
+| WASM 导入模块 `rm` | `rm_style_query_v1(actor)` | `rm_style_filter_v1(handle, id, arg)` |
+| Lua | `rm.style_query(actor)` | `rm.style_filter(handle, id, arg)` |
+
+- `actor` 是当前受控任务猎人的 guest 地址。查询沿用 GU 控制器的选择逻辑，返回生效的自定义风格 ID。原版、无效地址、未就绪、非游戏线程或查询重入时返回 0。Lua 参数类型或范围错误返回 `nil, err`。
+- 在初始化期为本模组的 `BEFORE`、`AROUND` 或 `AFTER` 句柄绑定一次。`id` 为 10..65535，`arg` 为入口寄存器编号 0..3，必须直接持有猎人地址。`REPLACE`、指令 Hook、事件和其他模组的句柄不适用。筛选不注册或保留 ID。内容批次尚未全部成功的模组不会收到筛选回调。
+- Native 和 WASM 成功返回 0，失败返回 -1。Lua 成功返回 `true`，失败返回 `nil, err`。失败会保留原句柄状态，必须检查返回值并中止初始化或移除该 Hook。旧宿主缺少接口时不要静默退回全局写入。
+- 同一次调用按入参确定分发，每个指定的寄存器最多查询一次。`BEFORE` 修改参数后，`AROUND` 和 `AFTER` 仍沿用入口选择。匹配的回调照常按优先级运行，未筛选回调和原函数调用链保留。查询期间新建的 Hook 从下一次调用生效。
+- 需要模组主动接入。对只有装备指针的函数不能把它当成猎人地址。直接写虚表、同路径替换资源、同 ID 或同风格内的重复写入仍由模组协调。参见 [SDK 示例](../sdk/runtime-mod/README.md#外部武器风格模块-rms1)。
 
 #### 5.4 生命周期/其它
 
@@ -1850,7 +1872,7 @@ Resolve with `rm_native_lookup(api, "rm_native_ui_font_v1")` or `dlsym`/`GetProc
 Loads a font for this mod's Runtime Mods custom UI (`rm.ui_*` panels/pages/HUD); handles 1..16 are owned by the calling mod, `use(api, 0)` resets to
 the host font. `load_asset` reads a path relative to the mod directory (usually `assets/...`, like `ui_texture_file`), `load_builtin` accepts `"jetbrains"`, `"cjk"` or `"emoji"`,
 `load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK subset, monochrome emoji and ImGui's Latin default.
-Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. The host check now covers **60** exports (52 after run201 + `rm_native_hit_detail_v1`, `rm_native_monster_world_v1` from #47/#48 + `rm_native_monster_combat_v1` from PR #49 + `rm_native_monster_pose_v1` from PR #54 + `rm_native_register_style_module_v1` from PR #57 + `rm_native_register_controller_v1` from PR #61 + `rm_native_monster_op_v1` from PR #62 + `rm_native_net_ldn_status_v1` from PR #75; the two `rm_native_magnet_spike_*` exports from #48 were removed in run205; STATUS 顶部快照时点为 59，PR #75 后为 60); see [the export checker](../tools/check_host_symbols.py) for the current list. Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. The host check now covers **62** exports (52 after run201 + `rm_native_hit_detail_v1`, `rm_native_monster_world_v1` from #47/#48 + `rm_native_monster_combat_v1` from PR #49 + `rm_native_monster_pose_v1` from PR #54 + `rm_native_register_style_module_v1` from PR #57 + `rm_native_register_controller_v1` from PR #61 + `rm_native_monster_op_v1` from PR #62 + `rm_native_net_ldn_status_v1` from PR #75 + `rm_native_style_query_v1` and `rm_native_style_filter_v1`; the two `rm_native_magnet_spike_*` exports from #48 were removed in run205; STATUS 顶部快照时点为 59，PR #75 后为 60); see [the export checker](../tools/check_host_symbols.py) for the current list. Tested headlessly (`test_ui_font_api`) and in the real game (run187).
 
 ### `rm_native_touch_button_v2` (virtual on-screen buttons with pointer trajectory, run201)
 
@@ -1972,7 +1994,7 @@ onLoad/onInit/onUpdate / `forge_hook_create` main+0x67254 / stop; duplicate `-2`
 
 ### Review / validation notes (PR #14, 2026-12-24；历史记录)
 
-> 以下导出数/测试计数（24→26、之后 30 项导出、749 checks）是 PR #14 合并时点的历史记录；当前导出 60 项、测试计数见 STATUS 顶部快照与 [tools/check_host_symbols.py](../tools/check_host_symbols.py)。
+> 以下导出数/测试计数（24→26、之后 30 项导出、749 checks）是 PR #14 合并时点的历史记录；当前导出 62 项、测试计数见 STATUS 顶部快照与 [tools/check_host_symbols.py](../tools/check_host_symbols.py)。
 
 - Ported to master from PR #14 (`45fc1de` + `effe62a`); the PR branch also carried older superseded ABI commits
   (`rm_native_guest_arena_stats`, `rm_native_query_interface`, old `rm_native_guest_call_ex` signature). Those are **not**

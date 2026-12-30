@@ -13,6 +13,8 @@ Windows 的 `test-runtime-mod` 在 Lua 5.4 和 WAMR 下从 2177 项增至 2183 �
 
 ## 外部武器风格模块（RMS1）
 
+[Windows 隔离任务记录](evidence/style-routing.md)覆盖两个同类 RMS1 模块共用猎人更新入口、原版对照、私有 LMT 绑定和原生拔刀。菜单、私有动画的实际播放、Android 与联机待验。
+
 [三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。
 
 ## 当前状态快照（2026-12-30 校对；`master = 9706933b`：run224 后 + PR #71–#75 + 加载器依赖分级/诊断切片 + 上游 13 提交（Forge live reload/HybridInput/Sheathe+run 等）已合入；`1.0-preview` 已发布，其后合并尚未发布下一版；PR #56–#67 + 上游 #573 已合入；旧 `0.30.0-preview` 已清理；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限保留 fork **1024/1022/4096**）

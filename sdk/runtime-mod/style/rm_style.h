@@ -28,6 +28,12 @@ typedef struct {
     /* Draw only. Screen pixels, packed ImGui color (0xAABBGGRR). */
     void (*rect)(RmStylePoint a, RmStylePoint b, uint32_t color, float radius);
     void (*label)(RmStylePoint origin, uint32_t color, const char *text, float size);
+    /* Read this field ONLY if the manifest declares motion_banks (1..8 unique
+       extensionless player\mot\ paths). Older hosts reject that manifest.
+       For the currently controlled actor and style ID, bind bank (zero-based
+       manifest index), slot 0..127. Returns a packed GU motion ID for this
+       actor, or UINT32_MAX on failure. Unavailable during init. */
+    uint32_t (*motion)(const void *actor, uint32_t id, uint32_t bank, uint32_t slot);
 } RmStyleApiV1;
 typedef struct {
     uint32_t id, weapon, slots; /* bit i owns private slot i, 0..31 */
@@ -42,4 +48,5 @@ typedef struct {
     void (*remote)(void *actor, uint8_t slot);
 } RmStyleModuleV1;
 _Static_assert(sizeof(RmStyleModuleV1) == 44 && sizeof(RmStyleInput) == 40 && sizeof(RmStyleRequest) == 8, "ARM style ABI");
+_Static_assert(offsetof(RmStyleApiV1, motion) == 20, "ARM style API prefix");
 #endif

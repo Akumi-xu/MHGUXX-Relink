@@ -531,6 +531,24 @@ static int l_insn_remove(lua_State *L) {
     lua_pushboolean(L, 1);
     return 1;
 }
+static int l_style_query(lua_State *L) {
+    lua_Integer actor;
+    if (!arg_int(L, 1, &actor) || actor < 0 || actor > 0xffffffffLL)
+        return api_err(L, "style_query: expected guest hunter address");
+    lua_pushinteger(L, rm_host_style_query((uint32_t)actor));
+    return 1;
+}
+static int l_style_filter(lua_State *L) {
+    lua_Integer handle, id, arg;
+    if (!arg_int(L, 1, &handle) || handle < 1 || handle > 0x7fffffff ||
+        !arg_int(L, 2, &id) || id < 10 || id > 65535 ||
+        !arg_int(L, 3, &arg) || arg < 0 || arg > 3)
+        return api_err(L, "style_filter: expected hook handle, style 10..65535 and actor r0..r3");
+    if (rm_host_style_filter(lua_mod(L), (int)handle, (uint32_t)id, (uint32_t)arg))
+        return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
 static int l_hook_remove(lua_State *L) {
     RmMod *m = lua_mod(L);
     lua_Integer handle;
@@ -2781,6 +2799,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"proxy_model", l_proxy_model},
         {"proxy_draw", l_proxy_draw},
         {"proxy_destroy", l_proxy_destroy},
+        {"style_query", l_style_query},
+        {"style_filter", l_style_filter},
         {"hook_remove", l_hook_remove},
         {"event", l_event},
         {"event_remove", l_event_remove},

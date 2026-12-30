@@ -66,7 +66,7 @@ struct RmMod {
     int rollback_done;
     RmControllerV1 controller;
     int controller_panel;
-    bool controller_ready, registration_events;
+    bool controller_ready, registration_events, style_hooks_ready;
     char *batches[8];
     unsigned batch_count, batch_bytes, style_batch, think_batch;
     void *style_module;
@@ -309,6 +309,8 @@ float rm_host_ui_content_h(void);
 int rm_host_ui_tree(const char *label);
 void rm_host_ui_tree_end(void);
 int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, int fn_ref, int flags, int *out_handle);
+uint32_t rm_host_style_query(uint32_t actor);
+int rm_host_style_filter(RmMod *mod, int handle, uint32_t style_id, uint32_t actor_arg);
 int rm_host_hook_remove(RmMod *mod, int handle);
 uint32_t rm_host_game_base(void);
 uint32_t rm_host_point_addr(const char *name);

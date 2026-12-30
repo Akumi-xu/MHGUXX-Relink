@@ -94,6 +94,7 @@ void fnhook_rm_update(uint32_t addr) { (void)addr; }
 bool kernel_mapped(uint64_t a, uint32_t s) { (void)a; (void)s; return false; }
 void overlay_notice(const char *a, const char *b) { (void)a; (void)b; }
 void rt_fatal_trace(void) { abort(); }
+uint32_t gu_actor_style(Cpu *c, uint32_t actor) { (void)c; (void)actor; return 0; }
 Cpu *kernel_current_cpu(void) { return NULL; }
 uint64_t plat_now_ns(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec; }
 static int g_orig;
