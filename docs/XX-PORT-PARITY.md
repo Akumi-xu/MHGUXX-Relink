@@ -23,6 +23,7 @@ not a promise that every feature can be shared unchanged.
 | Configurable Forge menu key | Done | `[Controls] ForgeMenuKey`. |
 | Forge menu scale | Done | `[Application] ForgeMenuScale`. |
 | Pause / Suspend | Done | `[Controls] PauseKey`; offline only; stops the guest clock and audio, holds the render thread. |
+| Host UI languages | Done | English, Spanish, Korean, Chinese, Japanese, French, German and Russian for the F1 menu (tables ported from GU; untranslated strings stay English). |
 | Streamer mode | Done | Input display: controller/keyboard, position/size/opacity, compact keyboard, history/stats, themes (including custom colours), mouse trail, privacy mask for save/game folder paths (`[Display] StreamerMode`). |
 
 ## Still being evaluated for the MHXX side

@@ -2,6 +2,13 @@
 #pragma once
 #include <string.h>
 
+// Other host UI languages (each table is its own header so they can be updated independently).
+#include "settings_locale_zh.h"
+#include "settings_locale_ja.h"
+#include "settings_locale_fr.h"
+#include "settings_locale_de.h"
+#include "settings_locale_ru.h"
+
 // Korean (language 2): the menu, its messages and the default ini's help lines. Untranslated text stays English.
 static inline const char *settings_text_ko(const char *english) {
     static const struct { const char *en, *ko; } messages[] = {
@@ -763,15 +770,25 @@ static inline const char *settings_text_ko(const char *english) {
         {"On: while Streamer mode is on, save/game folder paths are masked in this menu. Off: shown as usual.", "켜기: 스트리머 모드가 켜져 있으면 이 메뉴의 저장/게임 폴더 경로를 가립니다. 끄기: 그대로 표시합니다."},
         {"Cloud saves", "클라우드 저장"},
         {"Opens the MHXX CLOUD panel: connect to JianguoYun WebDAV, list /MH存档/MHXXS, upload the current Switch save and download a selected archive.", "MHXX CLOUD 패널을 엽니다. JianguoYun WebDAV에 연결해 /MH存档/MHXXS를 나열하고, 현재 Switch 저장을 업로드하거나 선택한 파일을 다운로드합니다."},
+        {"English, Spanish, Korean, Chinese, Japanese, French, German, Russian", "영어, 스페인어, 한국어, 중국어, 일본어, 프랑스어, 독일어, 러시아어"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].ko;
     return english;
 }
 
-// language: 0 English, 1 Spanish, 2 Korean ([Application] Language)
+// language: 0 English, 1 Spanish, 2 Korean, 3 Chinese, 4 Japanese, 5 French, 6 German, 7 Russian
+// ([Application] Language)
 static inline const char *settings_text(int language, const char *english) {
     if (language == 2) return settings_text_ko(english);
+    if (language == 3) {
+        const char *zh = settings_text_zh(english);
+        return zh ? zh : english;
+    }
+    if (language == 4) return settings_text_ja(english);
+    if (language == 5) return settings_text_fr(english);
+    if (language == 6) return settings_text_de(english);
+    if (language == 7) return settings_text_ru(english);
     if (language != 1) return english;
     static const struct { const char *en, *es; } messages[] = {
         {"SETTINGS", "OPCIONES"},
@@ -1241,6 +1258,7 @@ static inline const char *settings_text(int language, const char *english) {
         {"On: while Streamer mode is on, save/game folder paths are masked in this menu. Off: shown as usual.", "Activado: con el modo streamer activado, las rutas de las carpetas de guardado/juego se ocultan en este menú. Desactivado: se muestran como siempre."},
         {"Cloud saves", "Guardado en la nube"},
         {"Opens the MHXX CLOUD panel: connect to JianguoYun WebDAV, list /MH存档/MHXXS, upload the current Switch save and download a selected archive.", "Abre el panel MHXX CLOUD: conecta con JianguoYun WebDAV, lista /MH存档/MHXXS, sube el guardado actual de Switch y descarga un archivo seleccionado."},
+        {"English, Spanish, Korean, Chinese, Japanese, French, German, Russian", "Inglés, español, coreano, chino, japonés, francés, alemán, ruso"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

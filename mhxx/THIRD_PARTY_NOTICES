@@ -266,3 +266,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - Cloud saves (cloud/pc): the desktop WebDAV cloud-save crate ported from MHGUXX-Relink, Copyright (c) 2026 MEKCCK
   and MHRelink, MulanPSL-2.0. Its Rust dependencies keep their own licenses; cloud/licenses/PC-dependencies.txt lists
   them and the build copies it to build/licenses/MHXXCloud-ThirdParty.txt.
+
+- Host UI language tables (runtime/settings_locale_zh.h, settings_locale_ja.h, settings_locale_fr.h,
+  settings_locale_de.h, settings_locale_ru.h): ported from MHGUXX-Relink, Copyright (c) 2026 MEKCCK and MHRelink,
+  MulanPSL-2.0.

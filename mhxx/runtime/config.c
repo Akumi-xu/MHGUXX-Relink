@@ -601,7 +601,7 @@ static const char DEFAULT_INI[] =
     "QuestClearSkipOnline = On\n"
     "\n"
     "; Language of the settings menu (F1, or Minus + Plus on a controller)\n"
-    "; English, Spanish, Korean\n"
+    "; English, Spanish, Korean, Chinese, Japanese, French, German, Russian\n"
     "; Default: Korean\n"
     "Language = Korean\n"
     "\n"
@@ -875,7 +875,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Application", "TitleBackExit", title_back_exit, false),
     ON_OFF("Application", "QuestClearSkip", quest_skip, false),
     ON_OFF("Application", "QuestClearSkipOnline", quest_skip_online, false),
-    {"Application", "Language", SET_CHOICE, F(language), 0, 0, 0, "English|en,Spanish|es,Korean|ko|한국어", NULL, false, ERR_LANGUAGE},
+    {"Application", "Language", SET_CHOICE, F(language), 0, 0, 0, "English|en,Spanish|es,Korean|ko|한국어,Chinese|zh|中文,Japanese|ja|日本語,French|fr|Français,German|de|Deutsch,Russian|ru|Русский", NULL, false, ERR_LANGUAGE},
     {"Application", "ButtonIcons", SET_CHOICE, F(button_icons), 0, 0, 0, "Xbox,Switch,PlayStation", NULL, false, ERR_ICONS},
     {"Application", "Theme", SET_CHOICE, F(menu_theme), 0, 0, 0, "Gold,Blue,Hunter,DoubleCross", NULL, false, ERR_MISC},
     {"Application", "MenuScale", SET_INT, F(menu_scale), 0, 50, 200, NULL, NULL, false, ERR_SCALE},
