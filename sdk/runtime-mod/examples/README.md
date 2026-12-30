@@ -21,6 +21,8 @@
 | [xianjue-fx](xianjue-fx/) | L1 Gameplay | 原生 V2 怪物挂点、动态身体段与场景特效，含可选深度描边 |
 | `model-shift` | L1 Gameplay | 模型/骨骼/顶点缓冲钩子 |
 | `hit-settle-log` | L1 Gameplay | `on_damage`/`on_hit`/`on_settle` 真实结算日志 |
+| [monster-attack-trace](monster-attack-trace/) | L1 Gameplay | 只读追踪大型怪物本体攻击登记与本地猎人命中处理入口（C11 单头文件 + 假宿主测试；PR #83） |
+| [precise-roll](precise-roll/) | L1 Gameplay | 普通翻滚 1:6 对怪物攻击的精确重叠观察（C11 单头文件 + 假宿主测试；PR #84） |
 
 `rmod_new.py` 生成的脚手架默认是 L0 Host 示例；需要玩法框架时把 `sdk/runtime-mod/lib/{content,registry,mhgu}.lua` 复制到 mod 的 `lib/`（见 `mod-weapon`/`regdemo`）。
 
