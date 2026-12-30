@@ -184,6 +184,10 @@ RM_IMPORT("rm_net_ldn_close") extern int rm_net_ldn_close(int handle);
 // 0 on success (including offline), -1 on error (unchanged output).
 struct RmNetLdnStatusV1;
 RM_IMPORT("rm_net_ldn_status_v1") extern int rm_net_ldn_status_v1(struct RmNetLdnStatusV1 *out);
+// Include mod_quest_party.h. On the game thread: 0 snapshot, 1 unavailable,
+// -1 invalid caller/buffer. Only success writes the aligned, size-tagged output.
+struct RmQuestPartyV1;
+RM_IMPORT("rm_quest_party_v1") extern int rm_quest_party_v1(struct RmQuestPartyV1 *out);
 // Proxy model/resource API (rm.proxy_* in Lua / rm_native_proxy_v1 in native). create takes a resource name and an
 // optional packed dependency blob: repeated <u32 LE type><u8 name_len><name bytes> (up to 4 entries). Returns handle
 // 1..8 or -1; ready: 1 ready / 0 pending / -1 failed; model: guest model address (0 if bad); draw uses the ctx from a

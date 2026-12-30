@@ -143,6 +143,10 @@ class RmodCheckTest(unittest.TestCase):
         e, w = self.errors(self.make(lua=GOOD_LUA + "rm.magic_api(1, 2)\n"))
         self.assertTrue(any("rm.magic_api" in x for x in w), w)
 
+    def test_quest_party_api(self):
+        errors, warnings = self.errors(self.make(lua=GOOD_LUA + "local party, err = rm.quest_party()\n"))
+        self.assertEqual((errors, warnings), ([], []))
+
     def test_ldn_status_api(self):
         errors, warnings = self.errors(self.make(lua=GOOD_LUA + "local s, e = rm.net_ldn_status()\n"))
         self.assertEqual((errors, warnings), ([], []))

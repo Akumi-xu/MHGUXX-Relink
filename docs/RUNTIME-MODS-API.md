@@ -14,7 +14,7 @@
 > - **待实机**：已实现且离线/回放通过，但缺逐屏或实际操作验收；清单见 STATUS“仍需实机”与 [P2-HELP-WANTED.md](P2-HELP-WANTED.md) §1–§4（狩技/换装/工房菜单逐屏、战灰操作、贴身挥击、狩技条、狩猎中的实际扣血、交易与图标逐屏显示/恢复、存档往返、真实任务/场景、新编码 Opus 与 15.arc 语音；Windows/Android/OHOS 由项目方/贡献者验收）。
 > - **未实现**（边界，勿按已支持开发）：自定义武器模型网格与对 VB/IB 内容的实质修改/上传（dirty/GPU 同步；`rm.nvn_draw` 只提供读取与安全同字节写回，已实机）；Forge 侧共享状态写入适配器；Prowler/猫的装备、风格与成长 API；全局游戏语言表替换；默认（非 `native=true`）注册路径的 GU 原生菜单注入；原始整帧/全帧层（raw full-frame）。各节明列的其它接口限制（`guest_call`/`call_point` 仅 ≤8 个 u32、浮点未支持；Opus 仅接受游戏自有容器格式等）继续有效。
 >
-> 证据引用：可入库的实机证据统一在 `docs/evidence/`（索引 [evidence/README.md](evidence/README.md)）；文中早期 `.work/p5-real/...` 为当时工作区日志（未入库，仅作历史记录）。STATUS 顶部快照时点为 run224/`1.0-preview`（59 导出）；其后合并的 PR #71–#75 补充了 WASM LDN 端点/状态、hook 与 LDN 诊断、`rm_native_net_ldn_status_v1`（当前导出 60 项，见 `tools/check_host_symbols.py` 与 §M5-6），验收状态仍以 STATUS/证据为准。若本文与 STATUS/代码/测试不一致，改本文并保留上述状态用词。
+> 证据引用：可入库的实机证据统一在 `docs/evidence/`（索引 [evidence/README.md](evidence/README.md)）；文中早期 `.work/p5-real/...` 为当时工作区日志（未入库，仅作历史记录）。STATUS 顶部快照时点为 run224/`1.0-preview`（59 导出）；其后合并的 PR #71–#75 补充了 WASM LDN 端点/状态、hook 与 LDN 诊断、`rm_native_net_ldn_status_v1`，随后新增只读任务队员查询 `rm_native_quest_party_v1`（当前导出 61 项，见 `tools/check_host_symbols.py` 与 §M5-6），验收状态仍以 STATUS/证据为准。若本文与 STATUS/代码/测试不一致，改本文并保留上述状态用词。
 
 ## 目录
 
@@ -1531,6 +1531,26 @@ local reg = content.register_weapon{
 | `lag_compensation` | boolean / uint32_t | 本机当前的 `[Multiplayer] LagCompensation` 开关。不能推断对端设置、协商状态或伤害是否结算。 |
 | `local_ip` | string / char[16] | 本机在游戏虚拟网络的 IPv4 点分地址，离线或暂不可用时为空串。可辅助过滤本机广播回送。地址可能复用，不能用于身份认证或推断猎人槽位。 |
 
+#### 查询当前联机任务的猎人
+
+在游戏线程回调中按需查询。无需创建 socket，查询不会发包、修改角色或注册钩子。接口只读 GU 1.4.0 当前联机任务的本机视图。
+
+- Lua 先判断 `if rm.quest_party then ... end`。调用 `local p, err = rm.quest_party()`，有结果时返回下表字段。任务暂不可用时返回 `nil`，调用上下文错误时返回 `nil, err`。
+- WASM 包含 `rmod_wasm.h` 和 `runtime/mod_quest_party.h`，调用 `rm_quest_party_v1(&p)`。使用 4 字节对齐的可写缓冲区。导入该函数的模块需要新版宿主。
+- Native 包含 `runtime/mod_native_net.h`，按需解析独立导出 `rm_native_quest_party_v1(api, &p)`。旧宿主可以跳过此功能。`RmHostApi` 和 `RmNativeNetLdnV1` 布局不变。
+
+C 端初始化 `RmQuestPartyV1 p = {.size = sizeof p};`，所有字段为 32 位无符号整数，结构共 100 字节。返回 0 才可使用结果。返回 1 表示未联网、非任务状态、换区中或席位与角色数据尚未稳定，返回 -1 表示参数、缓冲区或调用上下文错误。失败不改输出。断线、任务结束和成员变化时丢弃旧结果。
+
+| 字段 | 说明 |
+|---|---|
+| `quest_id` | 任务编号，可重复，不能单独标识某次出发。 |
+| `local_seat` | 0 到 3，与房主、存档位置、虚拟地址无对应关系。 |
+| `connected_mask` | 位 i 标记游戏已登记网络成员的席位。 |
+| `ready_mask` | 位 i 标记可读取角色字段的席位。包含本机。途中加入和加载中的成员可能只有连接位。 |
+| `members` | 固定 4 项。席位 i 对应 C 的 `members[i]` 和 Lua 的 `members[i+1]`。 |
+
+无连接的席位全零。有连接时 `member_id` 是该次连接的游戏成员键，只用于与本地队伍记录交叉核对，不能鉴别发包者。仅对就绪席位读取 `actor`（本次回调内的客体地址，勿缓存或发往网络）、`weapon`（武器类别）、`area`（角色所在区）和 `alive`（HP 大于零，Lua 布尔值）。需要同区显示的模组还要比较自己和对方的区域并处理死亡、中断和消息过期。
+
 #### LDN 数据报
 
 - Lua（`sdk/runtime-mod`，`rmod_check` 已收录）：
@@ -1850,7 +1870,7 @@ Resolve with `rm_native_lookup(api, "rm_native_ui_font_v1")` or `dlsym`/`GetProc
 Loads a font for this mod's Runtime Mods custom UI (`rm.ui_*` panels/pages/HUD); handles 1..16 are owned by the calling mod, `use(api, 0)` resets to
 the host font. `load_asset` reads a path relative to the mod directory (usually `assets/...`, like `ui_texture_file`), `load_builtin` accepts `"jetbrains"`, `"cjk"` or `"emoji"`,
 `load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK subset, monochrome emoji and ImGui's Latin default.
-Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. The host check now covers **60** exports (52 after run201 + `rm_native_hit_detail_v1`, `rm_native_monster_world_v1` from #47/#48 + `rm_native_monster_combat_v1` from PR #49 + `rm_native_monster_pose_v1` from PR #54 + `rm_native_register_style_module_v1` from PR #57 + `rm_native_register_controller_v1` from PR #61 + `rm_native_monster_op_v1` from PR #62 + `rm_native_net_ldn_status_v1` from PR #75; the two `rm_native_magnet_spike_*` exports from #48 were removed in run205; STATUS 顶部快照时点为 59，PR #75 后为 60); see [the export checker](../tools/check_host_symbols.py) for the current list. Tested headlessly (`test_ui_font_api`) and in the real game (run187).
+Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. The host check now covers **61** exports (52 after run201 + `rm_native_hit_detail_v1`, `rm_native_monster_world_v1` from #47/#48 + `rm_native_monster_combat_v1` from PR #49 + `rm_native_monster_pose_v1` from PR #54 + `rm_native_register_style_module_v1` from PR #57 + `rm_native_register_controller_v1` from PR #61 + `rm_native_monster_op_v1` from PR #62 + `rm_native_net_ldn_status_v1` from PR #75 + `rm_native_quest_party_v1`; the two `rm_native_magnet_spike_*` exports from #48 were removed in run205; STATUS 顶部快照时点为 59，PR #75 后为 60); see [the export checker](../tools/check_host_symbols.py) for the current list. Tested headlessly (`test_ui_font_api`) and in the real game (run187).
 
 ### `rm_native_touch_button_v2` (virtual on-screen buttons with pointer trajectory, run201)
 
@@ -1972,7 +1992,7 @@ onLoad/onInit/onUpdate / `forge_hook_create` main+0x67254 / stop; duplicate `-2`
 
 ### Review / validation notes (PR #14, 2026-12-24；历史记录)
 
-> 以下导出数/测试计数（24→26、之后 30 项导出、749 checks）是 PR #14 合并时点的历史记录；当前导出 60 项、测试计数见 STATUS 顶部快照与 [tools/check_host_symbols.py](../tools/check_host_symbols.py)。
+> 以下导出数/测试计数（24→26、之后 30 项导出、749 checks）是 PR #14 合并时点的历史记录；当前导出 61 项、测试计数见 STATUS 顶部快照与 [tools/check_host_symbols.py](../tools/check_host_symbols.py)。
 
 - Ported to master from PR #14 (`45fc1de` + `effe62a`); the PR branch also carried older superseded ABI commits
   (`rm_native_guest_arena_stats`, `rm_native_query_interface`, old `rm_native_guest_call_ex` signature). Those are **not**

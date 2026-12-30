@@ -262,6 +262,7 @@ void fnhook_rm_update(uint32_t addr) { (void)addr; }
 bool kernel_mapped(uint64_t addr, uint32_t size) {
     if (addr >= 0x10000000ull && (uint64_t)size <= 0x1000ull && addr + size <= 0x10001000ull) return true;
     if (addr >= 0x1a80000ull && addr + size <= 0x1aa0000ull) return true;  // (fake globals region: sPlayer/game control pointers)
+    if (addr >= 0x2320000ull && addr + size <= 0x2330000ull) return true; // sNetwork
     if (addr >= 0x12000000ull && addr + size <= 0x12020000ull) return true; // (fake heap: manager/player/record/GOT slot)
     if (addr >= 0xEFFF0000ull && addr + size <= 0xEFFF1000ull) return true; // (fake stack: replacement-dialog record copy)
     if (addr >= 0x460000ull && addr + size <= 0x470000ull) return true;    // (fake GOT region)
@@ -1949,7 +1950,9 @@ static void test_dependencies(void) {
 // validation/ordering/cycle edges, startup diagnostics log lines and F1 summary/failure/advisory rows.
 static void test_dependency_tiers(void) {
     printf("\n== dependency tiers: provides aliases, recommends/suggests/soft_conflicts, cycle edges, diagnostics ==\n");
-    Rows b;
+    // This 1024-row buffer alone uses ~1.8 MiB. The caller can already
+    // have an inlined Rows on MinGW's 2 MiB test stack.
+    static Rows b;
     // ---- provides aliases: required / optional / conflict / after / before, exact-id precedence ----
     {
         const char *ids[] = {"alias-prov-a", "alias-req"};
@@ -3554,6 +3557,114 @@ static void screen_triangle(float x, float y, float x2, float y2, float x3, floa
     CHECK(x == 10 && y == 11 && x2 == 12 && y2 == 13 && x3 == 14 && y3 == 15 && color == 0xabcdef01);
     screen_ops++;
 }
+// The active quest globals share a mapped heap with other tests. Keep
+// the fixture away from the P4 stack/guest-call canary above 0x12010000.
+enum {
+    QP_QUEST = 0x12000000, QP_GAME = 0x12001700, QP_SELECT = 0x12001800,
+    QP_NET = 0x12002800, QP_LINK = 0x12002c00, QP_CTX = 0x12003000, QP_PLAYERS = 0x12007400
+};
+static unsigned qp_pending, qp_reseat;
+static bool qp_actor_pending(unsigned seat) {
+    if (seat == 0 && qp_reseat && !--qp_reseat) ST32(QP_CTX + 12236, 999);
+    return !!(qp_pending & (1u << seat));
+}
+static const RmNetLdnOps party_ops = {.net_up = test_ldn_connected, .actor_pending = qp_actor_pending};
+static void quest_fixture(unsigned local) {
+    ST32(0x1a8ad90, QP_QUEST); ST32(0x1a8ca48, QP_GAME); ST32(0x1a8ae38, QP_SELECT);
+    ST32(0x1a85b58, QP_PLAYERS); ST32(0x23267d4, QP_NET);
+    ST32(QP_NET + 520, QP_LINK); ST32(QP_LINK + 8, QP_CTX);
+    ST32(QP_QUEST + 224, 12345);
+    ST8(QP_QUEST + 80, 2); ST8(QP_QUEST + 50, 0); ST8(QP_QUEST + 82, 0);
+    ST8(QP_QUEST + 85, 0); ST8(QP_QUEST + 5470, 0);
+    ST8(QP_GAME + 72, 2); ST8(QP_GAME + 73, 3); ST8(QP_GAME + 76, 255);
+    ST32(QP_GAME + 48, local); ST32(QP_SELECT + 3452, local); ST32(QP_CTX + 16844, local);
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t a = 0x12008000 + 0x2000 * i, eq = a + 0x1800;
+        ST8(QP_CTX + 12336 + 296 * i, 1); ST32(QP_CTX + 12236 + 296 * i, 100 + i);
+        ST32(QP_PLAYERS + 28 + 4 * i, a);
+        ST8(a + 4, 1); ST32(a + 240, 1);
+        ST32(a + 0x13cc, i == local); ST8(a + 0x1054, i != local && i == 0 ? 4 : 3);
+        ST16(a + 0x13d6, i == 3 ? 0 : 100);
+        ST32(a + 0x13c4, eq); ST8(eq + 1236, i + 10);
+    }
+    qp_pending = qp_reseat = 0;
+}
+static void quest_fixture_end(void) {
+    ST32(0x1a8ad90, 0); ST32(0x1a8ca48, 0); ST32(0x1a8ae38, 0);
+    ST32(0x1a85b58, 0); ST32(0x23267d4, 0);
+    rm_net_ldn_bind(NULL);
+    ldn_connected = false;
+}
+
+static void test_quest_party(void) {
+    printf("\n== quest party: four seats, partial readiness, transitions, Lua ==\n");
+    static RmMod mod = {.id = "quest-party"};
+    RmQuestPartyV1 s = {.size = sizeof s, .quest_id = 77};
+    CHECK(rm_host_quest_party(&mod, &s) == -1 && s.quest_id == 77);
+    Cpu cpu = {0};
+    g_cur_cpu = &cpu;
+    CHECK(rm_host_quest_party(NULL, &s) == -1 && rm_host_quest_party(&mod, NULL) == -1);
+    s.size--;
+    CHECK(rm_host_quest_party(&mod, &s) == -1 && s.quest_id == 77);
+    s.size++;
+    rm_net_ldn_bind(&party_ops);
+    ldn_connected = false;
+    quest_fixture(2);
+    CHECK(rm_host_quest_party(&mod, &s) == 1 && s.quest_id == 77);
+    ldn_connected = true;
+    for (unsigned i = 0; i < 4; i++) {
+        quest_fixture(i);
+        CHECK(rm_host_quest_party(&mod, &s) == 0 && s.local_seat == i);
+        CHECK(s.quest_id == 12345 && s.connected_mask == 15 && s.ready_mask == 15);
+        CHECK(s.members[i].member_id == 100 + i && s.members[i].weapon == 10 + i &&
+              s.members[i].actor == LD32(QP_PLAYERS + 28 + 4 * i) && s.members[i].area == 3);
+        CHECK(!s.members[3].alive && s.members[0].alive);
+    }
+    quest_fixture(2);
+    qp_pending = 2;
+    ST8(QP_CTX + 12336 + 3 * 296, 0);
+    CHECK(!rm_host_quest_party(&mod, &s) && s.connected_mask == 7 && s.ready_mask == 5);
+    CHECK(s.members[1].member_id == 101 && !s.members[1].actor && !s.members[1].weapon &&
+          !s.members[3].member_id && !s.members[3].actor && s.members[0].area == 4);
+    qp_pending = 0;
+    ST32(QP_PLAYERS + 32, 0xfffffffc);
+    CHECK(!rm_host_quest_party(&mod, &s) && s.ready_mask == 5 && !s.members[1].actor);
+    s.quest_id = 77;
+    RmQuestPartyV1 old = s;
+#define REJECT_PARTY(change) do { quest_fixture(2); change; \
+    CHECK(rm_host_quest_party(&mod, &s) == 1 && !memcmp(&s, &old, sizeof s)); } while (0)
+    REJECT_PARTY(ST32(0x23267d4, 0xfffffffcu));
+    REJECT_PARTY(ST32(QP_LINK + 8, 0x1201fffcu));
+    REJECT_PARTY(ST32(QP_SELECT + 3452, 1));
+    REJECT_PARTY(ST32(QP_CTX + 16844, 3));
+    REJECT_PARTY(ST32(QP_CTX + 12236, 101));
+    REJECT_PARTY(ST32(QP_CTX + 12236, 0));
+    REJECT_PARTY(ST8(QP_CTX + 12336 + 2 * 296, 0));
+    REJECT_PARTY(ST8(QP_QUEST + 80, 1));
+    REJECT_PARTY(ST8(QP_QUEST + 85, 1));
+    REJECT_PARTY(ST8(QP_GAME + 73, 4));
+    REJECT_PARTY(ST8(QP_GAME + 76, 2));
+    REJECT_PARTY(ST32(QP_PLAYERS + 32, LD32(QP_PLAYERS + 28)));
+    REJECT_PARTY(ST32(LD32(QP_PLAYERS + 28) + 0x13cc, 1));
+    REJECT_PARTY(ST32(LD32(QP_PLAYERS + 36) + 0x13c4, 0));
+    REJECT_PARTY(qp_pending = 4);
+    REJECT_PARTY(qp_reseat = 2);
+#undef REJECT_PARTY
+    quest_fixture(2);
+    const char *ids[] = {"quest-party"};
+    g_notify_count = 0;
+    start(ids, 1);
+    runtime_mods_frame(0.016f);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_text, "ok"));
+    ldn_connected = false;
+    runtime_mods_frame(0.016f);
+    CHECK(g_notify_count == 2 && !strcmp(g_notice_text, "offline"));
+    CHECK(!runtime_mods_error_count(ids[0]));
+    stop();
+    quest_fixture_end();
+    g_cur_cpu = NULL;
+}
+
 static void test_wasm_p4(void) {
     printf("\n== P4.3 WASM parity: keybinds, TCP/UDP loopback, HUD panel, input snapshot ==\n");
     const char *ids[] = {"wasm-p4"};
@@ -3607,8 +3718,9 @@ static void test_wasm_p4(void) {
     ldn_connected = true;
     ldn_compensation = 0;
     rm_net_ldn_bind(&status_ops);
+    quest_fixture(2);
     runtime_mods_frame(0.016f);
-    rm_net_ldn_bind(NULL);
+    quest_fixture_end();
     g_cur_cpu = NULL;
     printf("wasm-p4 notify=%d '%s/%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_title, g_notice_text, g_in_mouse_free,
            runtime_mods_error_count("wasm-p4"));
@@ -6142,7 +6254,11 @@ static void test_native_p4(void) {
     g_in_touch = 1; g_in_touch_x = 320.0f; g_in_touch_y = 240.0f;
     Cpu cpu; memset(&cpu, 0, sizeof cpu); cpu.r[13] = 0x12018000u; g_cur_cpu = &cpu;
     ST32(0x12010000u, 0xcafeu);
+    rm_net_ldn_bind(&party_ops);
+    quest_fixture(2);
+    ldn_connected = true;
     runtime_mods_frame(0.016f);
+    quest_fixture_end();
     CHECK(cpu.r[13] == 0x12018000u && cpu.r[0] == 0 && cpu.v.d[0] == 0 && LD32(0x12010000u) == 0xcafeu);
     g_cur_cpu = NULL;
     printf("native-p4 notify=%d '%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_text, g_in_mouse_free, runtime_mods_error_count("native-p4"));
@@ -6598,6 +6714,7 @@ int main(int argc, char **argv) {
     void *fake_content = guest_map((uintptr_t)(GUEST_BASE + 0x1a80000ull), 0x20000);
     if (!fake_content) { perror("map fake content region"); return 2; }
     memset(fake_content, 0, 0x20000);
+    if (!guest_map((uintptr_t)(GUEST_BASE + 0x2320000ull), 0x10000)) { perror("map fake network global"); return 2; }
     void *fake_heap = guest_map((uintptr_t)(GUEST_BASE + 0x12000000ull), 0x20000);
     if (!fake_heap) { perror("map fake heap region"); return 2; }
     memset(fake_heap, 0, 0x20000);
@@ -6739,6 +6856,16 @@ int main(int argc, char **argv) {
     mod("registry-type", "", LUA_MHGU_WEAPON_TYPE);
     mod("ui-font-test", "", LUA_UI_FONT);
     mod("net-ldn-test", "", LUA_NET_LDN);
+    mod("quest-party", "",
+        "rm.event('host.frame', function()\n"
+        "  local p, err = rm.quest_party()\n"
+        "  assert(not err)\n"
+        "  if not p then rm.notify('party', 'offline') return end\n"
+        "  assert(p.local_seat == 2 and p.connected_mask == 15 and p.ready_mask == 15 and p.quest_id == 12345)\n"
+        "  assert(#p.members == 4 and p.members[3].member_id == 102 and p.members[3].weapon == 12)\n"
+        "  assert(p.members[1].area == 4 and p.members[3].actor ~= 0 and not p.members[4].alive)\n"
+        "  rm.notify('party', 'ok')\n"
+        "end)\n");
     mod("proxy-api-test", "", LUA_PROXY_API);
     mod("call-point-test", "", LUA_CALL_POINT);
     mod("shader-script-test", "", LUA_SHADER_SCRIPT);
@@ -6984,6 +7111,7 @@ int main(int argc, char **argv) {
     test_limits();
 #if defined(__linux__) || defined(_WIN32)
     test_memory_patches();
+    test_quest_party();
     if (wasm_tests_enabled()) {
         test_wasm();
         test_wasm_aot();

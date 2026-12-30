@@ -6,6 +6,10 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+## 联机任务队员快照
+
+游戏线程可通过 Lua `rm.quest_party()`、WASM `rm_quest_party_v1` 和 Native 可选导出 `rm_native_quest_party_v1` 查询本机席位及四位成员。区分已连接与角色就绪，未取得稳定结果时保留原生行为。详见 [Runtime Mods API](RUNTIME-MODS-API.md) 的「查询当前联机任务的猎人」。宿主导出检查增至 61 项，v17 表和原有 LDN 表布局不变。
+
 ## WASM 读取 LDN 虚拟端口与来源
 
 `rm_net_ldn_open_bound` 和 `rm_net_ldn_recvfrom` 复用现有 LDN 句柄及所有权检查。旧导入保持兼容。用法见 [API M5-6](RUNTIME-MODS-API.md)。
