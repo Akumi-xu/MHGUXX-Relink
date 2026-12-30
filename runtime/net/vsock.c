@@ -43,6 +43,8 @@ typedef struct {
     // UDP
     Dgram *head, *tail;
     int nq;
+    bool mod_udp;
+    RmLdnTraffic traffic;
     // TCP
     int tstate;
     bool peer_fin, shut_wr, reset;
@@ -164,13 +166,18 @@ void vsock_deliver(const VPacket *p, const void *data, uint32_t len) {
             if (!s->used || s->type != S_SOCK_DGRAM || s->port != p->dst_port) continue;
             if (s->ip && s->ip != p->dst_ip && !all) continue;
             if (s->rip && (s->rip != p->src_ip || s->rport != p->src_port)) continue;
-            if (s->nq >= MAX_QUEUED) { ONCE("[net] a socket's receive queue is full: dropping datagrams\n"); continue; }
+            if (s->nq >= MAX_QUEUED) {
+                if (s->mod_udp) s->traffic.full++;
+                ONCE("[net] a socket's receive queue is full: dropping datagrams\n");
+                continue;
+            }
             Dgram *d = malloc(sizeof *d + len);
             if (!d) break;
             d->next = NULL, d->ip = p->src_ip, d->port = p->src_port, d->len = len;
             memcpy(d->data, data, len);
             if (s->tail) s->tail->next = d; else s->head = d;
             s->tail = d, s->nq++;
+            if (s->mod_udp && (uint32_t)s->nq > s->traffic.peak) s->traffic.peak = (uint32_t)s->nq;
             if (!all) break;
         }
     } else {
@@ -639,6 +646,7 @@ int vsock_host_open_udp(uint16_t port, uint16_t *out_port) {
     s->ip = 0;
     s->port = port;
     s->nonblock = true;
+    s->mod_udp = true;
     int fd = fd_of(s);
     pthread_mutex_unlock(&mu);
     if (out_port) *out_port = port;
@@ -653,6 +661,8 @@ int vsock_host_sendto(int fd, const void *data, uint32_t len, uint32_t ip, uint1
     if (!s || s->type != S_SOCK_DGRAM) { pthread_mutex_unlock(&mu); return -1; }
     if (!s->port) s->port = ephemeral(S_SOCK_DGRAM);
     VPacket p = {s->ip ? s->ip : ldn_own_ip(), ip ? ip : 0xFFFFFFFFu, s->port, port, VPROTO_UDP, 0, 0};
+    s->traffic.tx++;
+    s->traffic.tx_bytes += len;
     pthread_mutex_unlock(&mu);
     ldn_send(&p, data, len);
     netrate_udp(len);
@@ -670,6 +680,9 @@ int vsock_host_recvfrom(int fd, void *buf, uint32_t max, uint32_t *from_ip, uint
     if (n) memcpy(buf, d->data, n);
     if (from_ip) *from_ip = d->ip;
     if (from_port) *from_port = d->port;
+    s->traffic.rx++;
+    s->traffic.rx_bytes += n;
+    if (n < d->len) s->traffic.truncated++;
     s->head = d->next;
     if (!s->head) s->tail = NULL;
     s->nq--;
@@ -678,11 +691,31 @@ int vsock_host_recvfrom(int fd, void *buf, uint32_t max, uint32_t *from_ip, uint
     return (int)n;
 }
 
+bool vsock_host_traffic(int fd, RmLdnTraffic *out) {
+    if (!out) return false;
+    pthread_mutex_lock(&mu);
+    VSock *s = get(fd);
+    bool ok = s && s->mod_udp;
+    if (ok) {
+        *out = s->traffic;
+        out->queued = (uint32_t)s->nq;
+    }
+    pthread_mutex_unlock(&mu);
+    return ok;
+}
+
 void vsock_host_close(int fd) {
     pthread_mutex_lock(&mu);
     VSock *s = get(fd);
+    uint16_t port = s && s->mod_udp ? s->port : 0;
+    RmLdnTraffic t = s ? s->traffic : (RmLdnTraffic){0};
+    if (s) t.queued = (uint32_t)s->nq;
     VPacket fin;
     int tell = s ? sock_close_locked(s, &fin) : 0;
     pthread_mutex_unlock(&mu);
+    if (port) NETLOG("[net] host udp close %d port %u tx=%llu/%lluB rx=%llu/%lluB queued=%u peak=%u full=%llu truncated=%llu\n",
+                     fd, (unsigned)port, (unsigned long long)t.tx, (unsigned long long)t.tx_bytes,
+                     (unsigned long long)t.rx, (unsigned long long)t.rx_bytes, (unsigned)t.queued, (unsigned)t.peak,
+                     (unsigned long long)t.full, (unsigned long long)t.truncated);
     if (tell) ldn_send(&fin, NULL, 0);
 }
