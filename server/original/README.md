@@ -180,8 +180,10 @@ hub which mods and cheat codes they run (a link message older games pass over). 
 three together; a server with `min-proto 4` and `link-pool off` needs `link-pool = 4-5` so 4 and 5 meet. On top of 4:
 
 - **HOST** may carry the host's mod list after the code: u16 n, then n bytes (at most 1024; a bigger list, or one cut
-  short, lists the hub without a list). The server doesn't read the list (the games check it); it only keeps it with
-  the listing, in memory.
+  short, lists the hub without a list). The games check the list for themselves; the server only parses its folder
+  names to refuse hosts running `super-wzk/mhgu-mods` (or its `mhgu-sdk` dependency): such a HOST or MODS update is
+  answered with **ERROR 8 (MOD_BLOCKED)** and the hub is not listed. The server keeps the accepted list with the
+  listing, in memory. The list is the host's own statement; uninstalling the mod and hosting again is accepted.
 - **HOSTED** to a protocol 5 host ends with a flags byte; flag 1: the server keeps mod lists. Only then does the host
   send **MODS** (frame 9 on its hub's connection: u16 n, list) whenever its list changes, which replaces the one
   listed. (A server older than this would close the hub's connection on a frame it doesn't know.)

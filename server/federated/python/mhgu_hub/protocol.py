@@ -54,6 +54,7 @@ ERR_BUSY = 3
 ERR_VERSION = 4
 ERR_BAD_REQ = 5
 ERR_CODE_TAKEN = 6
+ERR_MOD_BLOCKED = 8  # the host's uploaded mod list names a blocked mod
 ERR_FED_AUTH = 7
 
 CODE_LEN = 8
@@ -275,6 +276,49 @@ def mods_of(b: bytes) -> bytes:
     if n == 0 or n > MODS_MAX or len(b) < 2 + n:
         return b""
     return bytes(b[2 : 2 + n])
+
+
+# Folder names shipped by super-wzk/mhgu-mods (the release pack's grouped folders and the standalone plugin
+# folders), plus their no-number aliases. The mhgu-sdk runtime is also matched by substring so renamed copies
+# of that dependency are refused; a dependent mod normally needs the SDK folder loaded as well, so this also
+# catches it. The uploaded list is the host's own statement (link protocol 5, runtime/net/modlist.c).
+BLOCKED_MODS = frozenset({
+    "0-mhgu-sdk", "mhgu-sdk", "mhgu-sdk-runtime", "mhgu-mods",
+    "1-frontier-weapons", "frontier-weapons",
+    "2-frontier-monsters", "frontier-monsters",
+    "3-frontier-maps", "frontier-maps",
+    "4-xr-weapons", "xr-weapons",
+    "5-mhgu-utilities", "mhgu-utilities",
+    "6-mh4u-monsters", "mh4u-monsters",
+    "7-mh4u-maps", "mh4u-maps",
+    "8-er-weapons", "er-weapons",
+    "equipment-newtype", "frontier-equipment", "magnet-spike", "tonfa",
+    "accel-axe", "tarnished",
+    "great-sword-extreme", "dual-blades-extreme", "long-sword-extreme",
+    "switch-axe-extreme", "sword-shield-extreme", "gunlance-extreme",
+    "em007_11-varusaburosu", "em057_01-stygian-zinogre", "em057_11-howling-zinogre",
+    "em090-dalamadur", "em110-supremacy-doragyurosu", "em111-voljang",
+})
+
+
+def blocked_mod(mods: bytes) -> str:
+    """First blocked folder name in a link-protocol-5 mod list, or '' when none/malformed."""
+    if len(mods) < 10 or mods[0] != 1:
+        return ""
+    n = struct.unpack_from("<H", mods, 2)[0]
+    at = 10
+    for _ in range(n):
+        if at >= len(mods):
+            return ""
+        length = mods[at]
+        at += 1
+        if length == 0 or at + length > len(mods):
+            return ""
+        name = mods[at : at + length].decode("utf-8", "replace").strip().lower()
+        at += length
+        if name in BLOCKED_MODS or "mhgu-sdk" in name:
+            return name
+    return ""
 
 
 def clean_name(raw: bytes) -> str:

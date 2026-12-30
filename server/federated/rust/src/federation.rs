@@ -293,7 +293,7 @@ impl Fed {
         self.remote.retain(|_, r| now.duration_since(r.seen) < Duration::from_secs(30));
         self.remote
             .values()
-            .filter(|r| &r.room == room)
+            .filter(|r| &r.room == room && crate::protocol::blocked_mod(&r.ad.mods).is_none())
             .cloned()
             .collect()
     }

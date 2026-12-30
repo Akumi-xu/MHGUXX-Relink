@@ -39,8 +39,10 @@
 //   - LIST and FIND answer HUBS5: HUBS4's fields and NetworkInfo, then each hub's list (u16 n, list; n 0 for a hub
 //     of an older game, or one whose list was too big).
 //
-// The server doesn't read the lists: the games make and check them (runtime/net/modlist.c). Like everything else a
-// game sends they are whatever the game chose to send, a player's word and no proof.
+// The server reads the list only to refuse hosts that say they run the super-wzk/mhgu-mods pack (or its mhgu-sdk
+// runtime, which its dependent mods need); see blockedMod. The games still make and check the lists themselves
+// (runtime/net/modlist.c). Like everything else a game sends they are whatever the game chose to send, a player's
+// word and no proof; removing the folders and hosting again is accepted.
 //
 // Requests may carry more than this server reads: bytes after the fields it knows are ignored, so a newer game can
 // add some without a new server (and loses nothing with this one but what it added).
@@ -103,12 +105,13 @@ const (
 	// and have it in their removed list), for its game to drop them too
 	tHubs5 = 23 // u32 count, count x (u64 hub id, u16 link protocol, code[8], NetworkInfo, u16 n, the host's mod list[n])
 
-	errNotFound  = 1 // no such hub (or not for this key / version)
-	errNoAnswer  = 2 // the host did not take the player
-	errBusy      = 3 // a limit was reached
-	errVersion   = 4 // server protocol mismatch, or a link protocol older than Config.MinProto or newer than Config.MaxProto
-	errBadReq    = 5
-	errCodeTaken = 6 // another hub holds that session code: pick another
+	errNotFound   = 1 // no such hub (or not for this key / version)
+	errNoAnswer   = 2 // the host did not take the player
+	errBusy       = 3 // a limit was reached
+	errVersion    = 4 // server protocol mismatch, or a link protocol older than Config.MinProto or newer than Config.MaxProto
+	errBadReq     = 5
+	errCodeTaken  = 6 // another hub holds that session code: pick another
+	errModBlocked = 8 // the host's uploaded mod list names a blocked mod (super-wzk/mhgu-mods or mhgu-sdk)
 
 	// protocol 4
 	codeLen      = 8
@@ -732,8 +735,8 @@ func entryOf(h *hub) listEntry {
 }
 
 // modsOf: a host's mod list as HOST and MODS carry it (u16 n, n bytes; anything after it ignored), nil when there is
-// none, it is cut short, or it is longer than modsMax (a newer game's bigger list is left out, not refused). Its bytes
-// aren't read: the games check what they get (runtime/net/modlist.c).
+// none, it is cut short, or it is longer than modsMax (a newer game's bigger list is left out, not refused). The
+// games check the bytes they get (runtime/net/modlist.c); blockedMod reads the folder names for the server check.
 func modsOf(b []byte) []byte {
 	if len(b) < 2 {
 		return nil
@@ -743,6 +746,55 @@ func modsOf(b []byte) []byte {
 		return nil
 	}
 	return bytes.Clone(b[2 : 2+n])
+}
+
+// Folder names shipped by super-wzk/mhgu-mods (the release pack's grouped folders and the standalone plugin
+// folders), plus their no-number aliases. The mhgu-sdk runtime is also matched by substring so renamed copies of
+// that dependency are refused; a dependent mod normally needs the SDK folder loaded as well, so this also catches
+// it. The uploaded list is the host's own statement (link protocol 5, runtime/net/modlist.c).
+var blockedModFolders = map[string]bool{
+	"0-mhgu-sdk": true, "mhgu-sdk": true, "mhgu-sdk-runtime": true, "mhgu-mods": true,
+	"1-frontier-weapons": true, "frontier-weapons": true,
+	"2-frontier-monsters": true, "frontier-monsters": true,
+	"3-frontier-maps": true, "frontier-maps": true,
+	"4-xr-weapons": true, "xr-weapons": true,
+	"5-mhgu-utilities": true, "mhgu-utilities": true,
+	"6-mh4u-monsters": true, "mh4u-monsters": true,
+	"7-mh4u-maps": true, "mh4u-maps": true,
+	"8-er-weapons": true, "er-weapons": true,
+	"equipment-newtype": true, "frontier-equipment": true, "magnet-spike": true, "tonfa": true,
+	"accel-axe": true, "tarnished": true,
+	"great-sword-extreme": true, "dual-blades-extreme": true, "long-sword-extreme": true,
+	"switch-axe-extreme": true, "sword-shield-extreme": true, "gunlance-extreme": true,
+	"em007_11-varusaburosu": true, "em057_01-stygian-zinogre": true, "em057_11-howling-zinogre": true,
+	"em090-dalamadur": true, "em110-supremacy-doragyurosu": true, "em111-voljang": true,
+}
+
+// blockedMod returns the first blocked mod folder name in a link-protocol-5 mod list (format 1: 10-byte header,
+// counted length-prefixed folder names, then cheats), or "" when none. Malformed tails are ignored like the game's
+// parser; the check is only as strong as the uploaded list itself.
+func blockedMod(mods []byte) string {
+	if len(mods) < 10 || mods[0] != 1 {
+		return ""
+	}
+	n := int(binary.LittleEndian.Uint16(mods[2:]))
+	at := 10
+	for i := 0; i < n; i++ {
+		if at >= len(mods) {
+			return ""
+		}
+		l := int(mods[at])
+		at++
+		if l == 0 || at+l > len(mods) {
+			return ""
+		}
+		name := strings.ToLower(strings.TrimSpace(string(mods[at : at+l])))
+		at += l
+		if blockedModFolders[name] || strings.Contains(name, "mhgu-sdk") {
+			return name
+		}
+	}
+	return ""
 }
 
 // The answer to a list (or find): HUBS for a game before protocol 4, HUBS4 (with each hub's link protocol and code)
@@ -867,6 +919,11 @@ func sameHub(a, b []byte) bool {
 }
 
 func (s *Server) host(c *net.TCPConn, ip, addr string, proto uint16, room [16]byte, info, code, mods []byte) {
+	if name := blockedMod(mods); name != "" {
+		s.vlog("hub refused: blocked mod %q", name)
+		sendError(c, errModBlocked)
+		return
+	}
 	h := &hub{room: room, proto: proto, conn: c, created: time.Now(), ip: ip, addr: addr, out: make(chan []byte, 16),
 		done: make(chan struct{}), mods: mods, unconfirmed: map[string]int{}}
 	copy(h.info[:], info)
@@ -982,6 +1039,11 @@ func (s *Server) host(c *net.TCPConn, ip, addr string, proto uint16, room [16]by
 			updates.put(p)
 		case tMods:
 			if proto < protoMods {
+				return
+			}
+			if name := blockedMod(modsOf(p)); name != "" {
+				s.vlog("hub %016x refused: blocked mod %q in MODS", h.id, name)
+				sendError(c, errModBlocked)
 				return
 			}
 			modsIn.put(p)

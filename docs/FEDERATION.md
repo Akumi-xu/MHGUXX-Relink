@@ -130,7 +130,8 @@ FED_CAP_MODS     0x01         // v3.5 HELLO3 尾部能力字节：接受带 mod 
 - v1 的 HELLO/CHALLENGE/AUTH 在 v3 下回 `ERROR(4 VERSION)`；v1 已完全删除。
 
 错误码沿用客户端协议：`1 NOT_FOUND`、`2 NO_ANSWER`、`3 BUSY`、`4 VERSION`、`5 BAD_REQ`、
-`6 CODE_TAKEN`、`7 FED_AUTH`。错误帧为 `ERROR`（20）+ `u32 code`。
+`6 CODE_TAKEN`、`7 FED_AUTH`、`8 MOD_BLOCKED`（HOST/MODS 的 mod 列表命中服务器屏蔽项）。
+错误帧为 `ERROR`（20）+ `u32 code`。
 
 ## 4. 身份
 
@@ -265,6 +266,10 @@ HUBS_EXT35: u32 count | count × (HubAd | u16 mods_len | mods[mods_len])  // hop
 - `mods` 是 host 的 mod/作弊码列表（最多 1024 字节；超过或为空时传长度 0），与
   `HUBS5` 中的内容一致。它**不在** `HubAd` 的 Ed25519 签名范围内，因此中间节点可以
   对旧 peer 去掉 mods 后转发同一份签名。
+- 三个联邦实现都会丢弃 `mods` 命中服务器屏蔽列表（`super-wzk/mhgu-mods` 及其 `mhgu-sdk`
+  依赖）的远程 `HubAd`，也不会在 `LIST_EXT`/`FIND_EXT` 结果中继续转发它们；本地 `HOST`/
+  `MODS` 命中时回 `ERROR(8 MOD_BLOCKED)` 且不列出该 hub。旧节点仍可能发送这类广告，因此
+  接收端过滤是必需的。
 - 列表缓存按 `(peer, room)` 3 秒。
 
 ## 7. LIST / FIND / JOIN

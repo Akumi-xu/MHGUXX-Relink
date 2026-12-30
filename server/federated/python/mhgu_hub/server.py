@@ -529,6 +529,11 @@ class Server:
     # ---- HOST -----------------------------------------------------------
 
     async def host(self, conn: ClientConn, link_proto: int, room: bytes, info: bytes, code: bytes, mods: bytes = b""):
+        blocked = P.blocked_mod(mods)
+        if blocked:
+            self.vlog("hub refused: blocked mod %s", blocked)
+            await P.send_error(conn.writer, P.ERR_MOD_BLOCKED)
+            return
         hub = None
         has_code = bool(code)
         try:
@@ -589,7 +594,13 @@ class Server:
                     elif typ == P.T_MODS:
                         if link_proto < P.PROTO_MODS:
                             break
-                        hub.mods = P.mods_of(payload)
+                        m = P.mods_of(payload)
+                        blocked = P.blocked_mod(m)
+                        if blocked:
+                            self.vlog("hub refused: blocked mod %s in MODS", blocked)
+                            await P.send_error(conn.writer, P.ERR_MOD_BLOCKED)
+                            break
+                        hub.mods = m
                     elif typ == P.T_PING:
                         continue
                     else:

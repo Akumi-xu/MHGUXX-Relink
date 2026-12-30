@@ -41,9 +41,9 @@ const (
 	tFedPeers3     = 62
 	tFedPeers3Sig  = 63
 	// MHGF v3.5: hub ads carrying the host's mod list (only when both sides signal fedCapModAds in HELLO3).
-	tFedHubs35     = 64
-	tFedHubsExt35  = 65
-	fedCapModAds   = 1
+	tFedHubs35    = 64
+	tFedHubsExt35 = 65
+	fedCapModAds  = 1
 )
 
 // ---- TLS control plane -----------------------------------------------------
@@ -595,9 +595,9 @@ func decodeHubAnswer(version int, t byte, payload []byte) ([]remoteHub, error) {
 	if version >= fedVersion3 {
 		switch t {
 		case tFedHubs35:
-			return parseHubs35(payload), nil
+			return allowedHubs(parseHubs35(payload)), nil
 		case tFedHubs3:
-			return parseHubs3(payload), nil
+			return allowedHubs(parseHubs3(payload)), nil
 		}
 		return nil, errors.New("not a signed hubs answer")
 	}
@@ -611,9 +611,9 @@ func decodeHubExtAnswer(version int, t byte, payload []byte) ([]remoteHub, error
 	if version >= fedVersion3 {
 		switch t {
 		case tFedHubsExt35:
-			return parseHubs35(payload), nil
+			return allowedHubs(parseHubs35(payload)), nil
 		case tFedHubsExt3:
-			return parseHubs3(payload), nil
+			return allowedHubs(parseHubs3(payload)), nil
 		}
 		return nil, errors.New("not a signed extended hubs answer")
 	}
@@ -621,6 +621,18 @@ func decodeHubExtAnswer(version int, t byte, payload []byte) ([]remoteHub, error
 		return nil, errors.New("not an extended hubs answer")
 	}
 	return parseHubsExt(payload), nil
+}
+
+// allowedHubs drops ads whose mod list names a blocked mod, so an outdated peer cannot make this server list or
+// forward a blocked-mod hub.
+func allowedHubs(hubs []remoteHub) []remoteHub {
+	out := hubs[:0]
+	for _, h := range hubs {
+		if blockedMod(h.mods) == "" {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 func decodeHubAd(p []byte) (remoteHub, int, bool) { return decodeHubAdMods(p, false) }

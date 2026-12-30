@@ -7,10 +7,109 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"net"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func testModList(names ...string) []byte {
+	b := []byte{1, 0}
+	for _, v := range []uint16{uint16(len(names)), uint16(len(names)), 0, 0} {
+		b = binary.LittleEndian.AppendUint16(b, v)
+	}
+	for _, name := range names {
+		b = append(b, byte(len(name)))
+		b = append(b, name...)
+	}
+	return b
+}
+
+func fedModsField(m []byte) []byte {
+	return append(binary.LittleEndian.AppendUint16(nil, uint16(len(m))), m...)
+}
+
+func hostFedModList(t *testing.T, ts *fedTestServer, info []byte, mods []byte) (*net.TCPConn, uint64) {
+	t.Helper()
+	c := dialFed(t, ts.addr)
+	body := append([]byte{}, info...)
+	body = append(body, make([]byte, codeLen)...)
+	body = append(body, fedModsField(mods)...)
+	if err := writeFrame(c, frame(tHost, fedHeader(protoMods, 0), body)); err != nil {
+		t.Fatal(err)
+	}
+	typ, p := readFedFrame(t, c)
+	if typ != tHosted || len(p) < 8 {
+		t.Fatalf("HOST with mod list answer type %d (%x)", typ, p)
+	}
+	return c, binary.LittleEndian.Uint64(p)
+}
+
+func TestFederationBlockedModHost(t *testing.T) {
+	b := startFedTest(t, func(c *Config) { c.FederationAllow = []string{"*"} })
+	for _, name := range []string{"0-mhgu-sdk", "1-frontier-weapons", "magnet-spike", "equipment-newtype",
+		"mod-depends-on-mhgu-sdk"} {
+		c := dialFed(t, b.addr)
+		body := append(append([]byte{}, fedInfo(1, 7)...), make([]byte, codeLen)...)
+		body = append(body, fedModsField(testModList(name))...)
+		if err := writeFrame(c, frame(tHost, fedHeader(protoMods, 0), body)); err != nil {
+			t.Fatal(err)
+		}
+		typ, p := readFedFrame(t, c)
+		if typ != tError || len(p) < 4 || binary.LittleEndian.Uint32(p) != errModBlocked {
+			t.Fatalf("%q: answer type %d payload %x, want errModBlocked", name, typ, p)
+		}
+		c.Close()
+	}
+	if hubs := listFedHubs(t, b, 0); len(hubs) != 0 {
+		t.Fatalf("blocked hosts are listed: %+v", hubs)
+	}
+	// Removing the mod lets the same server accept the next HOST.
+	host, id := hostFedModList(t, b, fedInfo(1, 7), testModList("HD Textures", "Another Mod"))
+	defer host.Close()
+	if hubs := listFedHubs(t, b, 0); len(hubs) != 1 || hubs[0].id != id {
+		t.Fatalf("clean host list: %+v", hubs)
+	}
+	// Enabling a blocked mod while hosting ends the listing and sends the error.
+	if err := writeFrame(host, frame(tMods, fedModsField(testModList("mhgu-sdk")))); err != nil {
+		t.Fatal(err)
+	}
+	typ, p := readFedFrame(t, host)
+	if typ != tError || len(p) < 4 || binary.LittleEndian.Uint32(p) != errModBlocked {
+		t.Fatalf("MODS answer type %d payload %x, want errModBlocked", typ, p)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if hubs := listFedHubs(t, b, 0); len(hubs) != 0 {
+		t.Fatalf("hub stays listed after blocked MODS: %+v", hubs)
+	}
+}
+
+func TestFederationDropsBlockedRemoteHub(t *testing.T) {
+	b := startFedTest(t, func(c *Config) { c.FederationAllow = []string{"*"} })
+	a := startFedTest(t, func(c *Config) { c.Federate = []Peer{fedPeer(b, "B")} })
+	put := func(id uint64, session byte, mods []byte) {
+		var info [netInfoSize]byte
+		copy(info[:], fedInfo(1, session))
+		b.s.mu.Lock()
+		b.s.hubs[id] = &hub{id: id, proto: protoMods, mods: mods, info: info, created: time.Now(),
+			out: make(chan []byte, 1), done: make(chan struct{})}
+		b.s.mu.Unlock()
+	}
+	put(0x1001, 21, testModList("0-mhgu-sdk"))
+	put(0x1002, 22, testModList("HD Textures"))
+	list := dialFed(t, a.addr)
+	defer list.Close()
+	if err := writeFrame(list, frame(tList, fedHeader(protoMods, 0))); err != nil {
+		t.Fatal(err)
+	}
+	typ, p := readFedFrame(t, list)
+	if typ != tHubs4 && typ != tHubs5 {
+		t.Fatalf("list answer type %d", typ)
+	}
+	if n := binary.LittleEndian.Uint32(p); n != 1 {
+		t.Fatalf("A listed %d remote hubs, want only the clean one", n)
+	}
+}
 
 func TestFederationV35HubMods(t *testing.T) {
 	mods := []byte{0xde, 0xad, 0xbe, 0xef}

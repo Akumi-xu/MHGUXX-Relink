@@ -1050,6 +1050,9 @@ class Federation:
         self.cache[(peer, room)] = now
         accepted = []
         for h in hubs:
+            if h.ad is not None and P.blocked_mod(h.ad.mods):
+                self.srv.vlog("federation: dropped hub ad %016x with a blocked mod list", h.id)
+                continue
             origin = h.origin
             if not origin and 0 <= peer < len(self.peers):
                 origin = self.peers[peer].cfg.key or self.peers[peer].name
@@ -1082,6 +1085,8 @@ class Federation:
         now = time.monotonic()
         out = []
         for h in hubs:
+            if h.ad is not None and P.blocked_mod(h.ad.mods):
+                continue
             origin = h.origin
             if not origin and 0 <= peer < len(self.peers):
                 origin = self.peers[peer].cfg.key or self.peers[peer].name
@@ -1106,7 +1111,10 @@ class Federation:
 
     def get(self, alias: int) -> RemoteHub | None:
         r = self.remote.get(alias)
-        return r if r and time.monotonic() - r.seen < REMOTE_TTL else None
+        if r and (time.monotonic() - r.seen >= REMOTE_TTL or
+                  (r.ad is not None and P.blocked_mod(r.ad.mods))):
+            return None
+        return r
 
     def find_by_origin(self, origin: str, hub_id: int) -> RemoteHub | None:
         for r in self.remote.values():
@@ -1209,6 +1217,8 @@ class Federation:
         seen = {e.info[P.NI_SESSION_ID : P.NI_BSSID + 6] for e in local}
         out = []
         for r in remote:
+            if r.ad is not None and P.blocked_mod(r.ad.mods):
+                continue
             if not self.srv.settings.serves(r.link_proto) or self.srv.settings.group(r.link_proto) != group:
                 continue
             key = r.info[P.NI_SESSION_ID : P.NI_BSSID + 6]
@@ -1543,6 +1553,8 @@ class Federation:
                 self.ingest(idx, room, hubs, 0, None, avoid, peer_version)
                 tag = self.peer_tag(self.peers[idx]) if idx < len(self.peers) else ""
                 for h in hubs:
+                    if h.ad is not None and P.blocked_mod(h.ad.mods):
+                        continue
                     if not h.origin:
                         h.origin = tag
                     if version >= 3 and h.ad is None:
@@ -1616,6 +1628,8 @@ class Federation:
                 self.ingest_find(idx, hubs, avoid, peer_version)
                 tag = self.peer_tag(self.peers[idx]) if idx < len(self.peers) else ""
                 for h in hubs:
+                    if h.ad is not None and P.blocked_mod(h.ad.mods):
+                        continue
                     if not h.origin:
                         h.origin = tag
                     if version >= 3 and h.ad is None:

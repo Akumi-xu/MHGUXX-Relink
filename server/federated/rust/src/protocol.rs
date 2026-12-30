@@ -65,6 +65,7 @@ pub const ERR_BUSY: u32 = 3;
 pub const ERR_VERSION: u32 = 4;
 pub const ERR_BAD_REQ: u32 = 5;
 pub const ERR_CODE_TAKEN: u32 = 6;
+pub const ERR_MOD_BLOCKED: u32 = 8; // the host's uploaded mod list names a blocked mod
 pub const ERR_FED_AUTH: u32 = 7;
 
 pub const UDP_MAGIC: &[u8; 4] = b"MHGR";
@@ -811,6 +812,55 @@ pub fn mods_of(b: &[u8]) -> Vec<u8> {
     let n = u16::from_le_bytes([b[0], b[1]]) as usize;
     if n == 0 || n > MODS_MAX || b.len() < 2 + n { return Vec::new(); }
     b[2..2 + n].to_vec()
+}
+
+// Folder names shipped by super-wzk/mhgu-mods (the release pack's grouped folders and the standalone plugin
+// folders), plus their no-number aliases. The mhgu-sdk runtime is also matched by substring so renamed copies of
+// that dependency are refused; a dependent mod normally needs the SDK folder loaded as well, so this also catches
+// it. The uploaded list is the host's own statement (link protocol 5, runtime/net/modlist.c).
+pub const BLOCKED_MODS: &[&str] = &[
+    "0-mhgu-sdk", "mhgu-sdk", "mhgu-sdk-runtime", "mhgu-mods",
+    "1-frontier-weapons", "frontier-weapons",
+    "2-frontier-monsters", "frontier-monsters",
+    "3-frontier-maps", "frontier-maps",
+    "4-xr-weapons", "xr-weapons",
+    "5-mhgu-utilities", "mhgu-utilities",
+    "6-mh4u-monsters", "mh4u-monsters",
+    "7-mh4u-maps", "mh4u-maps",
+    "8-er-weapons", "er-weapons",
+    "equipment-newtype", "frontier-equipment", "magnet-spike", "tonfa",
+    "accel-axe", "tarnished",
+    "great-sword-extreme", "dual-blades-extreme", "long-sword-extreme",
+    "switch-axe-extreme", "sword-shield-extreme", "gunlance-extreme",
+    "em007_11-varusaburosu", "em057_01-stygian-zinogre", "em057_11-howling-zinogre",
+    "em090-dalamadur", "em110-supremacy-doragyurosu", "em111-voljang",
+];
+
+// blocked_mod returns the first blocked folder name in a link-protocol-5 mod list (format 1: 10-byte header,
+// counted length-prefixed folder names, then cheats). Malformed tails are ignored like the game's parser; the
+// check is only as strong as the uploaded list itself.
+pub fn blocked_mod(mods: &[u8]) -> Option<String> {
+    if mods.len() < 10 || mods[0] != 1 {
+        return None;
+    }
+    let n = u16::from_le_bytes([mods[2], mods[3]]) as usize;
+    let mut at = 10usize;
+    for _ in 0..n {
+        if at >= mods.len() {
+            return None;
+        }
+        let len = mods[at] as usize;
+        at += 1;
+        if len == 0 || at + len > mods.len() {
+            return None;
+        }
+        let name = String::from_utf8_lossy(&mods[at..at + len]).trim().to_ascii_lowercase();
+        at += len;
+        if BLOCKED_MODS.iter().any(|x| *x == name) || name.contains("mhgu-sdk") {
+            return Some(name);
+        }
+    }
+    None
 }
 
 pub fn friend_code_ok_hex(fc: &str) -> bool {

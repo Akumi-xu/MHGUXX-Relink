@@ -104,13 +104,14 @@ const (
 	// then, only when there are any, u8 g, g x friend[10]: the players the asker lists that removed it (they are online
 	// and have it in their removed list), for its game to drop them too
 
-	errNotFound  = 1 // no such hub (or not for this key / version)
-	errNoAnswer  = 2 // the host did not take the player
-	errBusy      = 3 // a limit was reached
-	errVersion   = 4 // server protocol mismatch, or a link protocol older than Config.MinProto or newer than Config.MaxProto
-	errBadReq    = 5
-	errCodeTaken = 6 // another hub holds that session code: pick another
-	errFedAuth   = 7 // federation: the peer did not prove its identity
+	errNotFound   = 1 // no such hub (or not for this key / version)
+	errNoAnswer   = 2 // the host did not take the player
+	errBusy       = 3 // a limit was reached
+	errVersion    = 4 // server protocol mismatch, or a link protocol older than Config.MinProto or newer than Config.MaxProto
+	errBadReq     = 5
+	errCodeTaken  = 6 // another hub holds that session code: pick another
+	errFedAuth    = 7 // federation: the peer did not prove its identity
+	errModBlocked = 8 // the host's uploaded mod list names a blocked mod (super-wzk/mhgu-mods or mhgu-sdk)
 
 	// protocol 4
 	codeLen      = 8
@@ -1001,6 +1002,55 @@ func modsOf(b []byte) []byte {
 	return bytes.Clone(b[2 : 2+n])
 }
 
+// Folder names shipped by super-wzk/mhgu-mods (the release pack's grouped folders and the standalone plugin
+// folders), plus their no-number aliases. The mhgu-sdk runtime is also matched by substring so renamed copies of
+// that dependency are refused; a dependent mod normally needs the SDK folder loaded as well, so this also catches
+// it. The uploaded list is the host's own statement (link protocol 5, runtime/net/modlist.c).
+var blockedModFolders = map[string]bool{
+	"0-mhgu-sdk": true, "mhgu-sdk": true, "mhgu-sdk-runtime": true, "mhgu-mods": true,
+	"1-frontier-weapons": true, "frontier-weapons": true,
+	"2-frontier-monsters": true, "frontier-monsters": true,
+	"3-frontier-maps": true, "frontier-maps": true,
+	"4-xr-weapons": true, "xr-weapons": true,
+	"5-mhgu-utilities": true, "mhgu-utilities": true,
+	"6-mh4u-monsters": true, "mh4u-monsters": true,
+	"7-mh4u-maps": true, "mh4u-maps": true,
+	"8-er-weapons": true, "er-weapons": true,
+	"equipment-newtype": true, "frontier-equipment": true, "magnet-spike": true, "tonfa": true,
+	"accel-axe": true, "tarnished": true,
+	"great-sword-extreme": true, "dual-blades-extreme": true, "long-sword-extreme": true,
+	"switch-axe-extreme": true, "sword-shield-extreme": true, "gunlance-extreme": true,
+	"em007_11-varusaburosu": true, "em057_01-stygian-zinogre": true, "em057_11-howling-zinogre": true,
+	"em090-dalamadur": true, "em110-supremacy-doragyurosu": true, "em111-voljang": true,
+}
+
+// blockedMod returns the first blocked mod folder name in a link-protocol-5 mod list (format 1: 10-byte header,
+// counted length-prefixed folder names, then cheats), or "" when none. Malformed tails are ignored like the game's
+// parser; the check is only as strong as the uploaded list itself.
+func blockedMod(mods []byte) string {
+	if len(mods) < 10 || mods[0] != 1 {
+		return ""
+	}
+	n := int(binary.LittleEndian.Uint16(mods[2:]))
+	at := 10
+	for i := 0; i < n; i++ {
+		if at >= len(mods) {
+			return ""
+		}
+		l := int(mods[at])
+		at++
+		if l == 0 || at+l > len(mods) {
+			return ""
+		}
+		name := strings.ToLower(strings.TrimSpace(string(mods[at : at+l])))
+		at += l
+		if blockedModFolders[name] || strings.Contains(name, "mhgu-sdk") {
+			return name
+		}
+	}
+	return ""
+}
+
 // The answer to a list (or find): HUBS for a game before protocol 4, HUBS4 (with each hub's link protocol and code)
 // for one of 4, HUBS5 (and each host's mod list) for one of 5 and later.
 func writeHubs(c net.Conn, session bool, proto uint16, es []listEntry) {
@@ -1123,6 +1173,11 @@ func sameHub(a, b []byte) bool {
 }
 
 func (s *Server) host(c *net.TCPConn, ip string, proto uint16, room [16]byte, info, code, mods []byte) {
+	if name := blockedMod(mods); name != "" {
+		s.vlog("hub refused: blocked mod %q", name)
+		sendError(c, errModBlocked)
+		return
+	}
 	h := &hub{room: room, proto: proto, conn: c, created: time.Now(), ip: ip, out: make(chan []byte, 16),
 		done: make(chan struct{}), mods: mods}
 	copy(h.info[:], info)
@@ -1223,6 +1278,11 @@ func (s *Server) host(c *net.TCPConn, ip string, proto uint16, room [16]byte, in
 				return
 			}
 			m := modsOf(p)
+			if name := blockedMod(m); name != "" {
+				s.vlog("hub %016x refused: blocked mod %q in MODS", h.id, name)
+				sendError(c, errModBlocked)
+				return
+			}
 			s.mu.Lock()
 			h.mods = m
 			s.mu.Unlock()

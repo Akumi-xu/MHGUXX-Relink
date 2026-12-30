@@ -1175,6 +1175,7 @@ impl Server {
                 };
                 let Ok(ads) = res else { continue };
                 for mut ad in ads {
+                    if p::blocked_mod(&ad.mods).is_some() { continue; }
                     ad.hops = ad.hops.saturating_add(1);
                     if ad.hops > max { continue; }
                     if !ad.verify() { continue; }
@@ -1210,6 +1211,7 @@ impl Server {
                 };
                 let Ok(ads) = res else { continue };
                 for mut ad in ads {
+                    if p::blocked_mod(&ad.mods).is_some() { continue; }
                     ad.hops = ad.hops.saturating_add(1);
                     if ad.hops > max { continue; }
                     if !ad.verify() { continue; }
@@ -1224,6 +1226,11 @@ impl Server {
     }
 
     async fn ingest_ad(&self, peer: usize, room: [u8; 16], ad: HubAd) {
+        if p::blocked_mod(&ad.mods).is_some() {
+            let mut fed = self.fed_write().await;
+            fed.remote.retain(|_, r| !(r.ad.origin == ad.origin && r.ad.hub_id == ad.hub_id));
+            return;
+        }
         let avoid: Vec<u64> = self.hubs.read().await.keys().copied().collect();
         let mut fed = self.fed_write().await;
         let alias = fed.alias_for(&ad.origin, ad.hub_id, &avoid);
@@ -1298,6 +1305,10 @@ impl Server {
                 let mut ad = ad;
                 if depth > 0 && ad.hops > depth { continue; }
                 if ad.origin == self.identity.id { continue; }
+                if p::blocked_mod(&ad.mods).is_some() {
+                    f.remote.retain(|_, r| !(r.ad.origin == ad.origin && r.ad.hub_id == ad.hub_id));
+                    continue;
+                }
                 let aid = f.alias_for(&ad.origin, ad.hub_id, &avoid);
                 if let Some(old) = f.remote.get_mut(&aid) {
                     if old.ad.hops < ad.hops {
@@ -1369,6 +1380,7 @@ impl Server {
                     for mut ad in ads {
                         if !ad.verify() { continue; }
                         if depth > 0 && ad.hops > depth { continue; }
+                        if p::blocked_mod(&ad.mods).is_some() { continue; }
                         let avoid: Vec<u64> = self.hubs.read().await.keys().copied().collect();
                         let alias = { let mut fed = self.fed_write().await; fed.alias_for(&ad.origin, ad.hub_id, &avoid) };
                         let mut fed = self.fed_write().await;
@@ -1407,6 +1419,12 @@ impl Server {
         if link_proto >= p::PROTO_MODS && body.len() > p::NETINFO_SIZE + p::CODE_LEN {
             mods = p::mods_of(&body[p::NETINFO_SIZE + p::CODE_LEN..]);
         }
+        if let Some(name) = p::blocked_mod(&mods) {
+            self.note(format!("hub refused: blocked mod {name}"));
+            let mut s = stream;
+            let _ = send_error(&mut s, p::ERR_MOD_BLOCKED).await;
+            return Ok(());
+        }
         let host_ip = stream.peer_addr().ok().map(|a| a.ip().to_string()).unwrap_or_default();
         let has_code = code.iter().any(|b| *b != 0);
         let (mut reader, mut writer) = stream.into_split();
@@ -1442,7 +1460,7 @@ impl Server {
             write_frame_owned(&mut writer, &p::frame(p::T_HOSTED, &[&id.to_le_bytes()])).await?;
         }
         let ping = self.cfg.ping_every;
-        tokio::spawn(async move {
+        let writer_task = tokio::spawn(async move {
             loop {
                 let data = tokio::select! {
                     Some(d) = rx.recv() => d,
@@ -1465,6 +1483,10 @@ impl Server {
                 }
                 p::T_MODS if link_proto >= p::PROTO_MODS => {
                     let m = p::mods_of(&payload);
+                    if let Some(name) = p::blocked_mod(&m) {
+                        self.note(format!("hub {id:016x} refused: blocked mod {name} in MODS"));
+                        break;
+                    }
                     if let Some(h) = self.hubs.write().await.get_mut(&id) {
                         h.mods = m;
                     }
@@ -1473,6 +1495,7 @@ impl Server {
                 _ => break,
             }
         }
+        writer_task.abort();
         if let Some(h) = self.hubs.write().await.remove(&id) {
             if has_code { self.codes.lock().await.remove(&h.code); }
             self.note(format!("hub {id:016x} down (room {})", p::room_name(&h.room)));
@@ -1642,7 +1665,8 @@ impl Server {
     async fn join(self: Arc<Self>, mut player: TcpStream, link_proto: u16, room: [u8; 16], id: u64, code: Option<&[u8]>, fed_player: bool, src_peer: i32, friends: &[[u8; p::FRIEND_LEN]]) -> std::io::Result<()> {
         let local = self.hubs.read().await.contains_key(&id);
         if !local {
-            let remote = { self.fed.read().await.remote.get(&id).cloned() };
+            let remote = { self.fed.read().await.remote.get(&id).cloned()
+                .filter(|r| p::blocked_mod(&r.ad.mods).is_none()) };
             if let Some(remote) = remote {
                 let friends_owned = if friends.is_empty() && !fed_player {
                     player.peer_addr().ok().map(|a| self.friend_codes_for_ip(&a.ip().to_string())).unwrap_or_default()

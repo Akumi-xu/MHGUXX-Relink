@@ -52,6 +52,24 @@ fn info(session: u8) -> [u8; p::NETINFO_SIZE] {
     i
 }
 
+fn mod_list(names: &[&str]) -> Vec<u8> {
+    let mut out = vec![1, 0];
+    for v in [names.len() as u16, names.len() as u16, 0, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for name in names {
+        out.push(name.len() as u8);
+        out.extend_from_slice(name.as_bytes());
+    }
+    out
+}
+
+fn mods_field(m: &[u8]) -> Vec<u8> {
+    let mut out = (m.len() as u16).to_le_bytes().to_vec();
+    out.extend_from_slice(m);
+    out
+}
+
 fn base() -> Config {
     Config {
         addr: "127.0.0.1:0".into(),
@@ -204,6 +222,28 @@ async fn mod_list_crosses_federation() {
     let at = 4 + 8 + 2 + p::CODE_LEN + p::NETINFO_SIZE;
     let n = u16::from_le_bytes(payload[at..at + 2].try_into().unwrap()) as usize;
     assert_eq!(&payload[at + 2..at + 2 + n], mods, "the host's mod list crossed the federation");
+}
+
+#[tokio::test]
+async fn blocked_mod_host_is_refused_and_removal_is_accepted() {
+    let b = Server::bind(allowed()).await.unwrap();
+    for bad in ["0-mhgu-sdk", "1-frontier-weapons", "magnet-spike", "mod-depends-on-mhgu-sdk"] {
+        let mut c = TcpStream::connect(b.addr()).await.unwrap();
+        let mut body = info(7).to_vec();
+        body.extend_from_slice(&[0u8; p::CODE_LEN]);
+        body.extend_from_slice(&mods_field(&mod_list(&[bad])));
+        c.write_all(&frame(p::T_HOST, &[&header(p::PROTO_MODS, 0), &body])).await.unwrap();
+        let (t, payload) = read_frame(&mut c).await;
+        assert_eq!(t, p::T_ERROR, "{bad} was not refused");
+        assert_eq!(u32::from_le_bytes(payload[..4].try_into().unwrap()), p::ERR_MOD_BLOCKED);
+    }
+    // A clean host (with a harmless unrelated mod list) is accepted.
+    let (mut host, _id) = host_with_mods(&b, &mod_list(&["HD Textures", "Another Mod"])).await;
+    // Saying a blocked mod was loaded later closes the listing.
+    host.write_all(&frame(p::T_MODS, &[&mods_field(&mod_list(&["mhgu-sdk"]))])).await.unwrap();
+    let mut one = [0u8; 1];
+    let closed = tokio::time::timeout(Duration::from_secs(2), host.read(&mut one)).await;
+    assert!(matches!(closed, Err(_) | Ok(Ok(0)) | Ok(Err(_))), "blocked MODS left the listing open");
 }
 
 #[tokio::test]

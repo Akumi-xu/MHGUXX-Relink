@@ -14,6 +14,20 @@ func modsField(m []byte) []byte {
 	return append(binary.LittleEndian.AppendUint16(nil, uint16(len(m))), m...)
 }
 
+// modList builds a link-protocol-5 mod list (runtime/net/modlist.c format 1) with these mod folder names and no
+// cheats.
+func modList(names ...string) []byte {
+	b := []byte{1, 0}
+	for _, v := range []uint16{uint16(len(names)), uint16(len(names)), 0, 0} {
+		b = binary.LittleEndian.AppendUint16(b, v)
+	}
+	for _, name := range names {
+		b = append(b, byte(len(name)))
+		b = append(b, name...)
+	}
+	return b
+}
+
 // hostMods: a protocol 5 hub with this mod list (nil: none sent) and its HOSTED answer.
 func hostMods(t *testing.T, s *Server, info []byte, code string, mods []byte) (*net.TCPConn, []byte) {
 	t.Helper()
@@ -116,6 +130,46 @@ func TestHostMods(t *testing.T) {
 		if h, ok := got[ids[name]]; !ok || string(h.mods) != want {
 			t.Errorf("%s: listed %v with a mod list of %d bytes", name, ok, len(h.mods))
 		}
+	}
+}
+
+// A host whose uploaded mod list names super-wzk/mhgu-mods (or its mhgu-sdk dependency) is refused; removing it
+// lets the same player host again. A later MODS update that names a blocked mod ends the listing.
+func TestHostBlockedMods(t *testing.T) {
+	s := start(t, nil)
+	for _, bad := range []string{"0-mhgu-sdk", "1-frontier-weapons", "magnet-spike", "equipment-newtype",
+		"0-MHGU-SDK", "mod-depends-on-mhgu-sdk"} {
+		c := dial(t, s)
+		send(t, c, tHost, header4(5, [16]byte{}), infoWith(1), make([]byte, codeLen), modsField(modList(bad)))
+		p := expect(t, c, tError)
+		if len(p) < 4 || binary.LittleEndian.Uint32(p) != errModBlocked {
+			t.Fatalf("%q: error %x, want errModBlocked", bad, p)
+		}
+		if !closedByServer(c) {
+			t.Fatalf("%q: connection stayed open", bad)
+		}
+	}
+	if len(hubsBy(t, s, 5)) != 0 {
+		t.Fatal("a blocked host was listed")
+	}
+	// After the mod is removed, an ordinary list is accepted.
+	h, hosted := hostMods(t, s, infoWith(2), "KKKK5555", modList("HD Textures", "Another Mod"))
+	id := binary.LittleEndian.Uint64(hosted)
+	if _, ok := hubsBy(t, s, 5)[id]; !ok {
+		t.Fatal("the clean host is not listed")
+	}
+	// Turning on a blocked mod while hosting ends the listing at once.
+	send(t, h, tMods, modsField(modList("HD Textures", "mhgu-sdk")))
+	p := expect(t, h, tError)
+	if len(p) < 4 || binary.LittleEndian.Uint32(p) != errModBlocked {
+		t.Fatalf("MODS error %x, want errModBlocked", p)
+	}
+	if !closedByServer(h) {
+		t.Fatal("the blocked host connection stayed open")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if _, ok := hubsBy(t, s, 5)[id]; ok {
+		t.Fatal("the hub stayed listed after a blocked MODS update")
 	}
 }
 

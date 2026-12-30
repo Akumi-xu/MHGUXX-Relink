@@ -21,6 +21,23 @@ The original client protocol never changes with the federation version: `MHGS`, 
 LIST/HOST/JOIN/ATTACH, HUBS4, session codes, PRESENCE, TCP splice and UDP relay stay as in
 `original/server.go`.
 
+## Blocked mods on hosts
+
+All four servers read the host's link-protocol-5 mod list from `HOST` and `MODS`. When a listed folder is part of
+[`super-wzk/mhgu-mods`](https://github.com/super-wzk/mhgu-mods) (the release pack's grouped folders such as
+`0-mhgu-sdk`, `1-frontier-weapons`, `2-frontier-monsters` … or its standalone plugin folders such as
+`equipment-newtype`, `magnet-spike`, `tonfa`, and the `em*` monster plugins) or names the `mhgu-sdk` runtime
+(including dependent mods that load it), the server replies `ERROR 8 (MOD_BLOCKED)` and does not list the hub.
+A later blocked `MODS` update on an accepted hub ends that listing the same way. Removing or uninstalling the mod
+and hosting/listings again is accepted: there is no IP or permanent ban.
+
+Federated servers also drop signed remote hub advertisements whose `mods` list names a blocked mod, so an outdated
+peer cannot relay such a hub into a local list or JOIN. Detection uses only the uploaded folder-name list (the host's
+own statement, normally the client's `mods/` folder names); truncated/malformed lists cannot be verified, and a
+non-hosting player's list is only shared peer-to-peer (it is not sent to the hub server by the existing protocol).
+The check lives only in the hub servers: no launcher/client network code is changed, so offline/LAN play and other
+tools or servers are not affected.
+
 ## Build and run
 
 ### Original hub server (Go 1.22+, standard library only)

@@ -6,9 +6,11 @@ import hashlib
 import os
 import struct
 import tempfile
+import types
 import unittest
 
 from mhgu_hub import protocol as P
+from mhgu_hub.server import Hub
 
 from tests.helpers import connect, header, host_hub, info, list_hubs, peer_to, start
 
@@ -66,6 +68,18 @@ def presence_body(secret: int, state: int = 0, friends=(), name: bytes = b"hunte
             + b"".join(friends) + bytes([len(name)]) + name + b"\0")
 
 
+def mod_list(*names: str) -> bytes:
+    out = struct.pack("<BBHHHH", 1, 0, len(names), len(names), 0, 0)
+    for name in names:
+        raw = name.encode()
+        out += bytes([len(raw)]) + raw
+    return out
+
+
+def mods_field(raw: bytes) -> bytes:
+    return struct.pack("<H", len(raw)) + raw
+
+
 class ModListTests(unittest.IsolatedAsyncioTestCase):
     async def test_mod_list_crosses_federation(self):
         mods = b"\xde\xad\xbe\xef"
@@ -83,6 +97,56 @@ class ModListTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(remote_mods, mods)
         finally:
             await host.close()
+            await a.close()
+            await b.close()
+
+
+class BlockedModTests(unittest.IsolatedAsyncioTestCase):
+    async def test_blocked_mod_host_and_uninstall(self):
+        b = await start(lambda cfg: setattr(cfg, "federation_allow", ["*"]))
+        try:
+            for bad in ("0-mhgu-sdk", "1-frontier-weapons", "magnet-spike", "mod-depends-on-mhgu-sdk"):
+                c = await connect(b.addr[1])
+                body = info(7) + P.ZERO_CODE + mods_field(mod_list(bad))
+                await c.send(P.T_HOST, header(5, 0), body)
+                typ, payload = await c.read()
+                self.assertEqual(typ, P.T_ERROR)
+                self.assertEqual(struct.unpack("<I", payload[:4])[0], P.ERR_MOD_BLOCKED)
+                await c.close()
+            self.assertEqual(await list_hubs5(b), [])
+
+            host = await connect(b.addr[1])
+            try:
+                body = info(21) + P.ZERO_CODE + mods_field(mod_list("HD Textures", "Another Mod"))
+                await host.send(P.T_HOST, header(5, 0), body)
+                typ, payload = await host.read()
+                self.assertEqual(typ, P.T_HOSTED)
+                self.assertEqual(len(await list_hubs5(b)), 1)
+                await host.send(P.T_MODS, mods_field(mod_list("HD Textures", "mhgu-sdk")))
+                typ, payload = await host.read()
+                self.assertEqual(typ, P.T_ERROR)
+                self.assertEqual(struct.unpack("<I", payload[:4])[0], P.ERR_MOD_BLOCKED)
+            finally:
+                await host.close()
+            await asyncio.sleep(0.05)
+            self.assertEqual(await list_hubs5(b), [])
+        finally:
+            await b.close()
+
+    async def test_remote_hub_with_blocked_mod_is_dropped(self):
+        b = await start(lambda cfg: (setattr(cfg, "federation_allow", ["*"]),
+                                     setattr(cfg, "federation_name", "B")))
+        a = await start(lambda cfg: setattr(cfg, "federate", [peer_to(b, "B")]))
+        dummy = types.SimpleNamespace(close=lambda: None)
+        b.hubs[0x1001] = Hub(0x1001, b"\0" * 16, P.PROTO_MODS, P.ZERO_CODE, info(21), dummy,
+                             asyncio.Queue(), "127.0.0.1", mods=mod_list("0-mhgu-sdk"))
+        b.hubs[0x1002] = Hub(0x1002, b"\0" * 16, P.PROTO_MODS, P.ZERO_CODE, info(22), dummy,
+                             asyncio.Queue(), "127.0.0.1", mods=mod_list("HD Textures"))
+        try:
+            hubs = await list_hubs5(a)
+            self.assertEqual(len(hubs), 1)
+            self.assertEqual(hubs[0][4], mod_list("HD Textures"))
+        finally:
             await a.close()
             await b.close()
 
