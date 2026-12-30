@@ -359,18 +359,20 @@ bool rm_ldn_quest_state(unsigned *pending) {
 
 // Diagnostics only. Keep live owners under the socket lock, never the UI callback.
 // Compare effective ports, including those assigned for open(0).
-int rm_net_ldn_shared(RmLdnBinding out[RM_LDN_MAX]) {
+int rm_net_ldn_bindings(RmLdnBinding out[RM_LDN_MAX]) {
     int n = 0;
     pthread_mutex_lock(&g_ldn_mu);
     for (int i = 0; i < RM_LDN_MAX; i++) {
         const RmLdnSock *s = &g_ldn[i];
         if (!s->active || !s->port) continue;
+        RmLdnBinding *b = &out[n++];
+        *b = (RmLdnBinding){.handle = i + 1, .port = s->port};
+        snprintf(b->owner, sizeof b->owner, "%s", s->owner->id);
+        // Match drop_owner's lock order. Keep the fd from being closed and reused during the copy.
+        if (g_ldn_ops && g_ldn_ops->traffic) b->have_traffic = g_ldn_ops->traffic(s->fd, &b->traffic);
         for (int j = 0; j < RM_LDN_MAX; j++) {
             if (j == i || !g_ldn[j].active || g_ldn[j].port != s->port) continue;
-            out[n].handle = i + 1;
-            out[n].port = s->port;
-            snprintf(out[n].owner, sizeof out[n].owner, "%s", s->owner->id);
-            n++;
+            b->shared = true;
             break;
         }
     }

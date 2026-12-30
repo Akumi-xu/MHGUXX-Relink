@@ -4326,6 +4326,16 @@ static uint32_t fake_ldn_own_ip(void) {
 }
 static uint32_t fake_ldn_broadcast_ip(void) { return 0xFFFFFFFFu; }
 
+static bool fake_ldn_traffic(int fd, RmLdnTraffic *out) {
+    if (fd == 103) return false;  // unavailable for the second owner
+    *out = (RmLdnTraffic){0};
+    if (fd == 102) {
+        *out = (RmLdnTraffic){.tx = UINT64_C(5000000000), .rx = 11, .tx_bytes = 123, .rx_bytes = 456,
+                              .queued = 3, .peak = 14, .full = 8, .truncated = 2};
+    }
+    return true;
+}
+
 static void test_net_ldn_api(void) {
     printf("\n== net_ldn_*: virtual-network UDP API (fake ops headless, Lua path) ==\n");
     fake_ldn_qn = fake_ldn_on = fake_ldn_closed = fake_ldn_sends = fake_ldn_fds = 0;
@@ -4374,20 +4384,41 @@ static void test_net_ldn_api(void) {
     CHECK(h1 == 1 && port == 50002);
     CHECK(rm_host_net_ldn_open(&b, 47350, NULL) == 2);
     CHECK(row_find(diagnostic_rows(0), "rm.manage.no_conflicts"));
+    CHECK(!row_find(diagnostic_rows(0), "rm.manage.section.ldn"));  // old/partial backend
+    int pending = fake_ldn_qn;
+    CHECK(pending == 1);
+    RmNetLdnOps with_stats = ops;
+    with_stats.traffic = fake_ldn_traffic;
+    rm_net_ldn_bind(&with_stats);
+    Rows *traffic = diagnostic_rows(0);
+    const RmUiRow *tx = row_find(traffic, "rm.manage.traffic.50002.1");
+    CHECK(row_find(traffic, "rm.manage.no_conflicts") && row_find(traffic, "rm.manage.section.ldn"));
+    CHECK(tx && strstr(tx->title, "test-a #1") && strstr(tx->title, "TX 5000000000 RX 11"));
+    CHECK(tx && strstr(tx->help, "Queued 3") && strstr(tx->help, "Peak queued 14") &&
+          strstr(tx->help, "Queue full drops 8") && strstr(tx->help, "Truncated reads 2") &&
+          strstr(tx->help, "TX 123 B RX 456 B"));
+    CHECK(!row_find(traffic, "rm.manage.traffic.47350.2"));
+    tx = row_find(diagnostic_rows(2), "rm.manage.traffic.50002.1");
+    CHECK(tx && strstr(tx->help, "队列峰值 14") && strstr(tx->help, "截断读取 2"));
     CHECK(rm_host_net_ldn_open(&b, port, NULL) == 3);
     Rows *rows = diagnostic_rows(0);
     const RmUiRow *one = row_find(rows, "rm.manage.ldn.50002.1");
     const RmUiRow *three = row_find(rows, "rm.manage.ldn.50002.3");
+    tx = row_find(rows, "rm.manage.traffic.50002.3");
+    CHECK(tx && strstr(tx->title, "test-b #3") && strstr(tx->title, "TX 0 RX 0"));
     CHECK(one && strstr(one->title, "test-a") && strstr(one->help, "Unicast"));
     CHECK(three && strstr(three->title, "test-b") && strstr(three->title, "50002"));
     CHECK(!row_find(rows, "rm.manage.no_conflicts") && !row_find(rows, "rm.manage.ldn.47350.2"));
     one = row_find(diagnostic_rows(2), "rm.manage.ldn.50002.1");
     CHECK(one && strstr(one->title, "共享 LDN 端口") && strstr(one->help, "单播"));
     CHECK(rm_host_net_ldn_close(&b, 3) == 0);
+    CHECK(!row_find(diagnostic_rows(0), "rm.manage.traffic.50002.3"));
     CHECK(row_find(diagnostic_rows(0), "rm.manage.no_conflicts"));
     CHECK(rm_host_net_ldn_open(&a, port, NULL) == 3);
     three = row_find(diagnostic_rows(0), "rm.manage.ldn.50002.3");
     CHECK(three && strstr(three->title, "test-a"));
+    tx = row_find(diagnostic_rows(0), "rm.manage.traffic.50002.3");
+    CHECK(tx && strstr(tx->title, "test-a #3") && strstr(tx->title, "TX 0 RX 0"));
     CHECK(rm_host_net_ldn_open(&b, port, NULL) == 4);
     CHECK(row_find(diagnostic_rows(0), "rm.manage.ldn.50002.4"));
     rm_net_ldn_drop_owner(&a);
@@ -4395,6 +4426,8 @@ static void test_net_ldn_api(void) {
     CHECK(row_find(rows, "rm.manage.no_conflicts") && !row_find(rows, "rm.manage.ldn.50002.4"));
     rm_net_ldn_drop_owner(&b);
     CHECK(fake_ldn_closed == 6);
+    CHECK(!row_find(diagnostic_rows(0), "rm.manage.section.ldn"));
+    CHECK(fake_ldn_qn == pending && fake_ldn_sends == 2);  // diagnostics never consumed or submitted a packet
     stop();
     rm_net_ldn_bind(NULL);
 }

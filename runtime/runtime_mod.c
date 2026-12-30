@@ -1537,9 +1537,11 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     pthread_mutex_lock(&conflict_mu);
     int nconflicts = H->nconflicts;
     pthread_mutex_unlock(&conflict_mu);
-    RmLdnBinding shared[RM_LDN_MAX];
-    int nshared = rm_net_ldn_shared(shared);
-    if (!nconflicts && !nshared)
+    RmLdnBinding sockets[RM_LDN_MAX];
+    int nsockets = rm_net_ldn_bindings(sockets);
+    bool shared = false;
+    for (int i = 0; i < nsockets; i++) shared |= sockets[i].shared;
+    if (!nconflicts && !shared)
         emit_manage_row(emit, ctx, "rm.manage.no_conflicts", settings_text(language, "No conflicts found"), "");
     for (int i = 0; i < nconflicts; i++) {
         pthread_mutex_lock(&conflict_mu);
@@ -1555,8 +1557,9 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
         }
         emit_manage_row(emit, ctx, id, detail, detail);
     }
-    for (int i = 0; i < nshared; i++) {
-        const RmLdnBinding *s = &shared[i];
+    for (int i = 0; i < nsockets; i++) {
+        const RmLdnBinding *s = &sockets[i];
+        if (!s->shared) continue;
         snprintf(id, sizeof id, "rm.manage.ldn.%u.%d", (unsigned)s->port, s->handle);
         snprintf(title, sizeof title, "%s %u | %s #%d", settings_text(language, "Shared LDN port"),
                  (unsigned)s->port, s->owner, s->handle);
@@ -1566,6 +1569,26 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     if (H->nfailed > 0 || runtime_mods_last_init_error()[0]) {
         snprintf(title, sizeof title, "%s: %s", settings_text(language, "Failed"), runtime_mods_last_init_error());
         emit_manage_row(emit, ctx, "rm.manage.last_error", title, runtime_mods_last_init_error());
+    }
+    bool header = false;
+    for (int i = 0; i < nsockets; i++) {
+        const RmLdnBinding *s = &sockets[i];
+        if (!s->have_traffic) continue;
+        if (!header) {
+            emit_manage_row(emit, ctx, "rm.manage.section.ldn", settings_text(language, "LDN datagrams"),
+                            settings_text(language, "Local UDP submissions and reads per open socket. TX does not confirm delivery."));
+            header = true;
+        }
+        const RmLdnTraffic *t = &s->traffic;
+        snprintf(id, sizeof id, "rm.manage.traffic.%u.%d", (unsigned)s->port, s->handle);
+        snprintf(title, sizeof title, "LDN %u | %s #%d | TX %llu RX %llu", (unsigned)s->port, s->owner, s->handle,
+                 (unsigned long long)t->tx, (unsigned long long)t->rx);
+        snprintf(help, sizeof help, "%s %u | %s %u | %s %llu | %s %llu | TX %llu B RX %llu B",
+                 settings_text(language, "Queued"), (unsigned)t->queued, settings_text(language, "Peak queued"), (unsigned)t->peak,
+                 settings_text(language, "Queue full drops"), (unsigned long long)t->full,
+                 settings_text(language, "Truncated reads"), (unsigned long long)t->truncated,
+                 (unsigned long long)t->tx_bytes, (unsigned long long)t->rx_bytes);
+        emit_manage_row(emit, ctx, id, title, help);
     }
     if (H->trace_hooks) report_hooks(emit, ctx);
 }
