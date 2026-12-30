@@ -74,6 +74,8 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 
 **For AMD FSR 4 support, use this module: https://github.com/Huss3A/mhguxx-relink-fsr4-module**
 
+Feature parity with the vendored MHXX runtime and what is still being ported: [docs/XX-PORT-PARITY.md](docs/XX-PORT-PARITY.md).
+
 ## Requirements
 
 - OS: Windows 7 or higher 64-bit, or Linux 64-bit with glibc 2.39 or newer. The following Linux distros are known to work (Vulkan support required):

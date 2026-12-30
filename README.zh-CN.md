@@ -69,6 +69,8 @@
 
 **如需 AMD FSR 4 支持，请使用这个模块：https://github.com/Huss3A/mhguxx-relink-fsr4-module**
 
+与仓库内 MHXX 运行时的功能对齐情况以及后续移植评估：[docs/XX-PORT-PARITY.md](docs/XX-PORT-PARITY.md)。
+
 ## 系统要求
 
 - 操作系统：64 位 Windows 7 或更高版本，或 glibc 2.39 及以上的 64 位 Linux。以下 Linux 发行版已知可以运行（需要 Vulkan 支持）：
