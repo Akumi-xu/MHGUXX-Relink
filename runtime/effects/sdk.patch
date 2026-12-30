@@ -1,0 +1,194 @@
+diff --git a/src/3rdParty/LLGI/src/Vulkan/LLGI.PipelineStateVulkan.cpp b/src/3rdParty/LLGI/src/Vulkan/LLGI.PipelineStateVulkan.cpp
+--- a/src/3rdParty/LLGI/src/Vulkan/LLGI.PipelineStateVulkan.cpp
++++ b/src/3rdParty/LLGI/src/Vulkan/LLGI.PipelineStateVulkan.cpp
+@@ -286 +286,2 @@
+-	multisampleStateInfo.sampleShadingEnable = renderPassPipelineState->Key.SamplingCount > 1;
++	// Resolve textures represent pixel centers. Preserve MSAA coverage and per-sample depth testing.
++	multisampleStateInfo.sampleShadingEnable = false;
+diff --git a/src/EffekseerRendererCommon/EffekseerRendererCommon/EffekseerRenderer.GpuParticles.cpp b/src/EffekseerRendererCommon/EffekseerRendererCommon/EffekseerRenderer.GpuParticles.cpp
+--- a/src/EffekseerRendererCommon/EffekseerRendererCommon/EffekseerRenderer.GpuParticles.cpp
++++ b/src/EffekseerRendererCommon/EffekseerRendererCommon/EffekseerRenderer.GpuParticles.cpp
+@@ -1,0 +2,2 @@
++#include <algorithm>
++#include <cmath>
+@@ -191,0 +194,2 @@
++	BufferBlocks.clear();
++	if (bufferSize == 0 || blockSize == 0) return;
+@@ -198,0 +203 @@
++	if (size == 0) return result;
+@@ -213,0 +219 @@
++				block.Size -= size;
+@@ -228,26 +234,36 @@
+-	Block newBlock = releasingBlock;
+-	for (size_t i = 0; i < BufferBlocks.size(); i++)
+-	{
+-		Block& block = BufferBlocks[i];
+-		if (block.Offset + block.Size == newBlock.Offset)
+-		{
+-			block.Size += newBlock.Size;
+-
+-			if (i + 1 < BufferBlocks.size() && block.Offset + block.Size == BufferBlocks[i + 1].Offset)
+-			{
+-				block.Size += BufferBlocks[i + 1].Size;
+-				BufferBlocks.erase(BufferBlocks.begin() + i + 1);
+-			}
+-			break;
+-		}
+-		else if (newBlock.Offset + newBlock.Size == block.Offset)
+-		{
+-			block.Offset -= newBlock.Size;
+-			break;
+-		}
+-		else if (newBlock.Offset < block.Offset)
+-		{
+-			BufferBlocks.insert(BufferBlocks.begin() + i, newBlock);
+-			break;
+-		}
+-	}
++	// Keep a sorted, coalesced list, including when the last allocation consumed it.
++	auto right = std::lower_bound(BufferBlocks.begin(), BufferBlocks.end(), releasingBlock.Offset,
++		[](const Block& b, uint32_t at) { return b.Offset < at; });
++	const uint64_t end = uint64_t(releasingBlock.Offset) + releasingBlock.Size;
++	if (right != BufferBlocks.end() && end > right->Offset)
++	{
++		assert(false && "range already free");
++		return;
++	}
++	if (right != BufferBlocks.begin())
++	{
++		auto left = right - 1;
++		const uint64_t previousEnd = uint64_t(left->Offset) + left->Size;
++		if (previousEnd > releasingBlock.Offset)
++		{
++			assert(false && "range already free");
++			return;
++		}
++		if (previousEnd == releasingBlock.Offset)
++		{
++			left->Size += releasingBlock.Size;
++			if (right != BufferBlocks.end() && end == right->Offset)
++			{
++				left->Size += right->Size;
++				BufferBlocks.erase(right);
++			}
++			return;
++		}
++	}
++	if (right != BufferBlocks.end() && end == right->Offset)
++	{
++		right->Offset = releasingBlock.Offset;
++		right->Size += releasingBlock.Size;
++		return;
++	}
++	BufferBlocks.insert(right, releasingBlock);
+@@ -402 +418 @@
+-		if (emitter.IsAlive())
++		if (emitter.IsAlive() && emitter.Data.DeltaTime > 0.0f)
+@@ -405,0 +422,6 @@
++			if (emitter.IsEmitting() && emitter.InstanceGlobal && emitter.InstanceGlobal->IsSpawnDisabled)
++			{
++				StopEmit(emitterID);
++			}
++
++			const float previousTime = emitter.Data.TimeCount;
+@@ -411 +433 @@
+-			if (paramSet.Basic.EmitCount >= 0 && static_cast<int32_t>(emitter.Data.TotalEmitCount) >= paramSet.Basic.EmitCount)
++			if (emitter.IsEmitting() && paramSet.Basic.EmitCount >= 0 && static_cast<int32_t>(emitter.Data.TotalEmitCount) >= paramSet.Basic.EmitCount)
+@@ -421 +443,6 @@
+-					emitter.Data.NextEmitCount = (uint32_t)(round(paramSet.Basic.EmitPerFrame * emitter.Data.DeltaTime));
++					// Use the interval between two cumulative counts. Rounding each delta
++					// independently loses all emissions at quarter speed, or doubles them at half.
++					const double rate = paramSet.Basic.EmitPerFrame;
++					const double begin = std::floor(rate * previousTime);
++					const double end = std::floor(rate * emitter.Data.TimeCount);
++					emitter.Data.NextEmitCount = static_cast<uint32_t>(std::clamp(end - begin, 0.0, 2147483647.0));
+@@ -497 +524 @@
+-			else if (emitter.Data.TimeCount >= paramSet.Basic.EmitOffset && GetEmitterParticleCount(emitter, paramSet) == 0)
++			else if (!emitter.IsEmitting() && emitter.Data.TimeCount >= paramSet.Basic.EmitOffset && GetEmitterParticleCount(emitter, paramSet) == 0)
+@@ -508 +535 @@
+-		if (emitter.IsAlive())
++		if (emitter.IsAlive() && emitter.Data.DeltaTime > 0.0f)
+@@ -744,0 +772,18 @@
++	Block particleBlock = particleAllocator_.Allocate(particlesMaxCount);
++	if (particleBlock.Size == 0)
++	{
++		return InvalidID;
++	}
++
++	Block trailBlock{};
++	if (paramSet.RenderShape.Type == RenderShapeT::Trail)
++	{
++		trailBlock = trailAllocator_.Allocate(particlesMaxCount * paramSet.RenderShape.Data);
++		if (trailBlock.Size == 0)
++		{
++			particleAllocator_.Deallocate(particleBlock);
++			return InvalidID;
++		}
++	}
++
++	// Commit the emitter only once both contiguous ranges exist.
+@@ -756,5 +800,0 @@
+-	Block particleBlock = particleAllocator_.Allocate(particlesMaxCount);
+-	if (particleBlock.Size == 0)
+-	{
+-		return InvalidID;
+-	}
+@@ -763,12 +803,2 @@
+-
+-	if (paramSet.RenderShape.Type == RenderShapeT::Trail)
+-	{
+-		Block trailBlock = trailAllocator_.Allocate(particlesMaxCount * paramSet.RenderShape.Data);
+-		if (trailBlock.Size == 0)
+-		{
+-			particleAllocator_.Deallocate(particleBlock);
+-			return InvalidID;
+-		}
+-		emitter.Data.TrailHead = trailBlock.Offset;
+-		emitter.Data.TrailSize = trailBlock.Size;
+-	}
++	emitter.Data.TrailHead = trailBlock.Offset;
++	emitter.Data.TrailSize = trailBlock.Size;
+@@ -786,0 +817,2 @@
++	// A group may be retired between NewEmitter and its first ComputeFrame.
++	newEmitterIds_.erase(std::remove(newEmitterIds_.begin(), newEmitterIds_.end(), emitterID), newEmitterIds_.end());
+@@ -793 +825 @@
+-	emitterFreeList_.push_front(emitterID);
++	emitterFreeList_.insert(std::lower_bound(emitterFreeList_.begin(), emitterFreeList_.end(), emitterID), emitterID);
+diff --git a/src/Effekseer/Effekseer/Effekseer.Manager.cpp b/src/Effekseer/Effekseer/Effekseer.Manager.cpp
+--- a/src/Effekseer/Effekseer/Effekseer.Manager.cpp
++++ b/src/Effekseer/Effekseer/Effekseer.Manager.cpp
+@@ -2776 +2776 @@
+-			auto sound = requestedSounds_.back();
++			auto sound = requestedSounds_.front();
+diff --git a/src/EffekseerRendererLLGI/EffekseerRendererLLGI/GraphicsDevice.cpp b/src/EffekseerRendererLLGI/EffekseerRendererLLGI/GraphicsDevice.cpp
+--- a/src/EffekseerRendererLLGI/EffekseerRendererLLGI/GraphicsDevice.cpp
++++ b/src/EffekseerRendererLLGI/EffekseerRendererLLGI/GraphicsDevice.cpp
+@@ -399,0 +400 @@
++#if !defined(FX68_VK_UPLOAD_GENERATES_MIPS)
+@@ -403,0 +405,6 @@
++#else
++    // Effekseer 1.80.8 / LLGI Vulkan only. TextureVulkan::Unlock has
++    // already submitted RecordMipmapGenerationCommands and waited for it.
++    // External render passes do not drain the duplicate LLGI work queue.
++    (void)CanGenerateMipMap;
++#endif
+diff --git a/src/3rdParty/LLGI/src/Vulkan/LLGI.CommandListVulkan.cpp b/src/3rdParty/LLGI/src/Vulkan/LLGI.CommandListVulkan.cpp
+--- a/src/3rdParty/LLGI/src/Vulkan/LLGI.CommandListVulkan.cpp
++++ b/src/3rdParty/LLGI/src/Vulkan/LLGI.CommandListVulkan.cpp
+@@ -123,0 +124,16 @@
++#if defined(FX68_VK_RECYCLE_SETS)
++    // This frame's command slot is retired before its next Begin().
++    // Cached VkDescriptorSets still depend on the original descriptor
++    // layouts. Those may be owned by a previously evicted material.
++    // Keep the pools, discard sets before CommandList drops pipeline refs.
++    if (!cache.empty())
++    {
++        graphics_->GetDevice().resetDescriptorPool(descriptorPool_);
++        cache.clear();
++    }
++    if (!computeCache.empty())
++    {
++        graphics_->GetDevice().resetDescriptorPool(computeDescriptorPool_);
++        computeCache.clear();
++    }
++#endif

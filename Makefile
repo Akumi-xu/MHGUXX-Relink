@@ -16,6 +16,18 @@ ANDROID  := $(filter android,$(PLATFORM))
 OHOS     := $(filter ohos ohos-x86_64,$(PLATFORM))
 ABI      ?= arm64-v8a
 
+# Optional Windows renderer. Keep both objects and executables separate across toggles.
+EFFEKSEER ?= 0
+ifeq ($(EFFEKSEER),1)
+ifneq ($(PLATFORM),windows)
+$(error EFFEKSEER=1 currently requires Windows x64 UCRT64)
+endif
+O ?= obj-efk
+B ?= build-efk
+else ifneq ($(EFFEKSEER),0)
+$(error EFFEKSEER must be 0 or 1)
+endif
+
 GAME     ?= ../mhgu/game
 GEN      ?= generated
 B        ?= $(if $(ANDROID),build-android,$(if $(filter ohos-x86_64,$(PLATFORM)),build-ohos-x86_64,$(if $(OHOS),build-ohos,build)))
@@ -367,6 +379,13 @@ test-settings: $(LIB_STAMPS)
 	@mkdir -p $(O)/settings-test
 	$(CC) $(RTFLAGS) tests/test_settings.c runtime/config.c runtime/log.c runtime/config_store.c runtime/touch_combo.c $(SDL_LIBS) -lm -o $(O)/settings-test/test-settings$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-settings$(if $(filter windows,$(PLATFORM)),.exe) $(O)/settings-test/settings.ini
+
+# Playback and client isolation without game files, a graphics device or an SDK.
+.PHONY: test-effects
+test-effects:
+	@mkdir -p $(O)/effects
+	$(CXX) -std=c++17 -Wall -Wextra -O2 $(if $(filter windows,$(PLATFORM)),-fuse-ld=lld) -Iruntime tests/test_effects.cpp -o $(O)/effects/test-effects$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/effects/test-effects$(if $(filter windows,$(PLATFORM)),.exe)
 
 # Host-only test of the SGSR 2 uniform layout and motion conversion (no game dump or Vulkan headers).
 .PHONY: test-sgsr2
@@ -824,6 +843,10 @@ FSR_FORCED := $(addprefix $(FSR)/src/,ffx_1_1_4_portability.hpp ffx_mingw_portab
 $(O)/fsr/%.cpp.o: $(FSR)/%.cpp $(FSR_FORCED) $(FSR)/include/ffx_vk_portable.h
 	@mkdir -p $(dir $@)
 	$(CXX) -std=c++17 $(FSRFLAGS) -include $(FSR)/src/$(if $(filter windows,$(PLATFORM)),ffx_mingw_portability.hpp,ffx_1_1_4_portability.hpp) -c $< -o $@
+
+ifeq ($(EFFEKSEER),1)
+include runtime/effects/effekseer.mk
+endif
 
 $(EXE): $(RT_OBJ) $(AV_DEPS)
 	@mkdir -p $(dir $@)
