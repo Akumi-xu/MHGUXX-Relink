@@ -1,5 +1,40 @@
 # MHGF v3 release notes
 
+## v3.5.0 — mod ads, join checks, data sync and federation-wide bans
+
+**Protocol version:** MHGF v3 (HELLO3 stays version 3; these are additive v3.5 extensions)
+**Servers:** `server/federated/go`, `server/federated/python`, `server/federated/rust`
+
+- **Hub mod lists across federation:** HELLO3 may carry a trailing capability byte
+  (`FED_CAP_MODS = 0x01`). A capability-aware requester gets `HUBS35` / `HUBS_EXT35`
+  (64 / 65): the v3 signed ad followed by `u16 len + mods` (≤ 1024 bytes, outside the
+  signature). Old v3 peers get `HUBS3` / `HUBS_EXT3` and an empty mod list.
+- **Federated JOIN friend-code check:** `JOIN` / `JOIN_EXT` may append
+  `u8 n + n × friend_id[10]` (up to 8). The target node answers `ERROR(3 BUSY)` when
+  one of those friend codes is banned there; the forwarding node checks the same list
+  on receipt. Old peers ignore the trailing bytes.
+- **Data sync:** `SYNC_REQ` (66) / `SYNC_DATA` (67) pull each peer's local player
+  observations (`players` / `player_names`) about once a minute into per-origin
+  `fed_players` / `fed_player_names`; `/admin/players` merges local and imported rows.
+- **Federation-wide ban voting:** signed `BAN_PUSH` (68) proposals/votes; a proposal
+  needs `-ban-threshold` (default 2) distinct node approvals, expires after 72 h and
+  is rate-limited to 20 per node per 24 h. Activation bans the friend code and every
+  IP known for it.
+- **Kept control connections actually stay open:** the Python and Rust servers now
+  handle multiple requests on one authenticated control connection (matching Go), with
+  a 90 s server-side idle limit above the client's 60 s. Python shuts tracked connections
+  down promptly; Rust's data-sync loop is now started when `-player-db` is enabled.
+- **Rust peer credentials:** inbound handshakes record the peer public key even without
+  `-federation-auto`; signed PEERS3 introductions keep their public keys and are checked
+  against the id fingerprint and time window; `-federation-auto-max` is implemented
+  (default 64).
+- **Rust lock safety:** inbound learning and federation writers no longer queue behind
+  slow peer queries, which fixes a mutual-gossip deadlock exposed by the new ban-vote test.
+
+Tests: Go 50 (`go test -race`), Python 43 (`unittest`), Rust 29 (`cargo test`).
+
+---
+
 ## v3.2.0 — five games on one port, load guards
 
 **Protocol version:** MHGF v3  

@@ -56,11 +56,17 @@ class TLSControlTests(unittest.IsolatedAsyncioTestCase):
 
                     await P.write_frame(writer, P.frame(P.T_FED_LIST, b"\0" * 16 + struct.pack("<H", 4)))
                     typ, payload = await P.read_frame(reader, P.FED_MAX_FRAME)
+                    # The kept control connection serves more than one request.
+                    await P.write_frame(writer, P.frame(P.T_FED_LIST, b"\0" * 16 + struct.pack("<H", 4)))
+                    typ2, payload2 = await P.read_frame(reader, P.FED_MAX_FRAME)
                 finally:
                     writer.close()
                 self.assertIn(typ, (P.T_FED_HUBS3, P.T_FED_HUBS35))
+                self.assertIn(typ2, (P.T_FED_HUBS3, P.T_FED_HUBS35))
                 signed = ads.parse_hubs35(payload) if typ == P.T_FED_HUBS35 else ads.parse_hubs3(payload)
                 self.assertEqual(len(signed), 1)
+                again = ads.parse_hubs35(payload2) if typ2 == P.T_FED_HUBS35 else ads.parse_hubs3(payload2)
+                self.assertEqual(len(again), 1)
                 ad = signed[0]
                 self.assertTrue(ad.verify())
                 self.assertEqual(ad.origin, b.identity.id)

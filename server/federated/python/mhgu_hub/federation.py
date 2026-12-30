@@ -29,6 +29,7 @@ CACHE_TTL = 5.0
 FANOUT_MAX = 8   # peers one extension request fans out to (a mesh multiplies otherwise)
 OUT_MAX = 16     # federation queries in flight at once, per server
 CONTROL_IDLE = 60.0  # an unused control connection is closed, not trusted forever
+CONTROL_SERVER_IDLE = CONTROL_IDLE + 30.0  # the server waits a little longer than the client
 QUERY_TTL = 10.0     # how long a forwarded query id is remembered
 SEEN_MAX = 4096      # ids kept (a flood of queries cannot grow it)
 REFRESH_WAIT = 0.25  # a search waits at most this long for a refresh
@@ -193,6 +194,16 @@ class Federation:
         self.refreshing: set[bytes] = set()  # rooms whose peers are being asked right now
         self.out = asyncio.Semaphore(OUT_MAX)  # bounds federation queries in flight
         self.seen: dict[bytes, float] = {}  # forwarded query ids: a mesh must not fan out the same one twice
+
+    def close(self):
+        """Close the kept control connections to federation peers."""
+        for peer in self.peers:
+            if peer.conn is not None:
+                try:
+                    peer.conn[1].close()
+                except Exception:
+                    pass
+                peer.conn = None
 
     def query_seen(self, qid: bytes) -> bool:
         """Record a forwarded query id. True: another path already brought it here."""
@@ -675,12 +686,21 @@ class Federation:
 
     async def serve_requests(self, conn, peer_tag: str, version: int = 2, via_tls: bool = False,
                              mod_caps: bool = False):
+        # One authenticated connection carries any number of requests (the peer keeps a
+        # control connection open and sends LIST/FIND/PEERS3/SYNC/BAN requests on it).
+        while True:
+            if not await self._serve_request(conn, peer_tag, version, via_tls, mod_caps):
+                return
+
+    async def _serve_request(self, conn, peer_tag: str, version: int = 2, via_tls: bool = False,
+                             mod_caps: bool = False) -> bool:
+        timeout = CONTROL_SERVER_IDLE if via_tls else self.srv.cfg.handshake
         try:
             typ, payload = await asyncio.wait_for(
-                P.read_frame(conn.reader, P.FED_MAX_FRAME), self.srv.cfg.handshake
+                P.read_frame(conn.reader, P.FED_MAX_FRAME), timeout
             )
-        except (asyncio.TimeoutError, asyncio.IncompleteReadError, ValueError):
-            return
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, ValueError, ConnectionError, OSError):
+            return False
         v3 = version >= 3
         if v3 and not via_tls:
             # The v3 game port carries JOIN/JOIN_EXT only; everything else is TLS control.
@@ -690,37 +710,39 @@ class Federation:
                 await self._serve_join_ext(conn, peer_tag, payload, version)
             else:
                 await P.send_error(conn.writer, P.ERR_VERSION)
-            return
+            return False
         if v3 and typ in (P.T_FED_JOIN, P.T_FED_JOIN_EXT):
             await P.send_error(conn.writer, P.ERR_BAD_REQ)
-            return
+            return False
         if typ == P.T_FED_PRESENCE:
             if not self.srv.cfg.federation_presence or payload:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             self.presence_gen += 1
             await P.write_frame(conn.writer, P.frame(P.T_FED_OK))
             await self.presence_session(conn, self.presence_gen, False, 0, peer_tag, peer_tag)
+            return False
         elif typ == P.T_FED_PRESENCE_EXT:
             if not self.srv.cfg.federation_presence or len(payload) < 2:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             depth = payload[0]
             rl = payload[1]
             if len(payload) < 2 + rl:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             requester = payload[2 : 2 + rl].decode("utf-8", "replace")
             self.presence_gen += 1
             await P.write_frame(conn.writer, P.frame(P.T_FED_OK))
             await self.presence_session(conn, self.presence_gen, True, depth, requester, peer_tag)
+            return False
         elif typ == P.T_FED_LIST:
             if len(payload) < 16:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             if not self.srv.allow_request(conn.ip):
                 await P.send_error(conn.writer, P.ERR_BUSY)
-                return
+                return False
             if v3:
                 if mod_caps:
                     body = ads.encode_hubs35(self.local_hub_ads(payload[:16]))
@@ -734,15 +756,17 @@ class Federation:
             await self._serve_list_ext(conn, payload, version, mod_caps)
         elif typ == P.T_FED_JOIN:
             await self._serve_join(conn, peer_tag, payload)
+            return False
         elif typ == P.T_FED_JOIN_EXT:
             await self._serve_join_ext(conn, peer_tag, payload, version)
+            return False
         elif typ == P.T_FED_FIND:
             if len(payload) < P.CODE_LEN:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             if not self.srv.allow_request(conn.ip):
                 await P.send_error(conn.writer, P.ERR_BUSY)
-                return
+                return False
             if v3:
                 if mod_caps:
                     body = ads.encode_hubs35(self.local_code_ads(payload[: P.CODE_LEN]))
@@ -757,7 +781,7 @@ class Federation:
         elif typ in (T_FED_PUNCH_ASK, T_FED_PUNCH_ASK_EXT):
             if len(payload) < 12:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             pair, secret = struct.unpack("<IQ", payload[:12])
             ext = typ == T_FED_PUNCH_ASK_EXT and len(payload) >= 14
             hops, back = (payload[12], payload[13]) if ext else (0, 0)
@@ -765,7 +789,7 @@ class Federation:
         elif typ in (T_FED_PEERS, T_FED_PEERS3):
             if payload:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             if v3 or typ == T_FED_PEERS3:
                 body = ads.encode_peers3(self.peer_ads(peer_tag))
                 await P.write_frame(conn.writer, P.frame(P.T_FED_PEERS3_SIG, ads.sign_peers3(self.identity, body)))
@@ -774,7 +798,7 @@ class Federation:
         elif typ in (T_FED_PUNCH_ADDR, T_FED_PUNCH_ADDR_EXT):
             if len(payload) < 26:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             pair, secret = struct.unpack("<IQ", payload[:12])
             addr = (socket.inet_ntoa(payload[12:16]), struct.unpack(">H", payload[16:18])[0])
             dkey = struct.unpack("<Q", payload[18:26])[0]
@@ -786,22 +810,24 @@ class Federation:
         elif typ == P.T_FED_SYNC_REQ:
             if not (v3 and via_tls) or self.srv.player_db is None:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             body = json.dumps(self.srv.serve_sync_request(), ensure_ascii=False).encode("utf-8")
             await P.write_frame(conn.writer, P.frame(P.T_FED_SYNC_DATA, body))
         elif typ == P.T_FED_BAN_PUSH:
             if not (v3 and via_tls) or self.srv.player_db is None:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             try:
                 data = json.loads(payload.decode("utf-8"))
             except Exception:
                 await P.send_error(conn.writer, P.ERR_BAD_REQ)
-                return
+                return False
             self.srv.apply_ban_data(data.get("proposals") or [], data.get("votes") or [])
             await P.write_frame(conn.writer, P.frame(P.T_FED_OK))
         else:
             await P.send_error(conn.writer, P.ERR_BAD_REQ)
+            return False
+        return True
 
     async def _serve_list_ext(self, conn, payload: bytes, version: int = 2, mod_caps: bool = False):
         if len(payload) < 20:

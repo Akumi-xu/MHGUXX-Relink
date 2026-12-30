@@ -184,6 +184,7 @@ class Server:
         self.listed_by: dict[bytes, dict[bytes, float]] = {}
         self.bridges: dict[int, "Bridge"] = {}
         self.bridge_by_remote: dict[tuple[int, int], int] = {}
+        self._writers: set[asyncio.StreamWriter] = set()
         self.presence_subs: list["PresenceSub"] = []
         self.next_sub = 0
         self._settings = cfg.settings()
@@ -254,6 +255,9 @@ class Server:
             self.tcp_server.close()
         if self.control_server:
             self.control_server.close()
+        self.fed.close()
+        for writer in list(self._writers):
+            writer.close()
         if self.udp_transport:
             self.udp_transport.close()
         for task in self.tasks + self.fed._presence_tasks:
@@ -261,6 +265,11 @@ class Server:
         await asyncio.gather(*self.tasks, *self.fed._presence_tasks, return_exceptions=True)
         for hub in list(self.hubs.values()):
             hub.writer.close()
+        for writer in list(self._writers):
+            try:
+                await asyncio.wait_for(writer.wait_closed(), 0.5)
+            except (asyncio.TimeoutError, ConnectionError, OSError):
+                pass
         if self.tcp_server:
             # 3.12+ waits for active connections; they were closed above/with the tasks.
             try:
@@ -328,6 +337,7 @@ class Server:
         if not self.admit(ip):
             writer.close()
             return
+        self._writers.add(writer)
         conn = ClientConn(reader, writer, ip)
         try:
             try:
@@ -416,6 +426,7 @@ class Server:
         finally:
             if conn.owned:
                 await conn.close()
+            self._writers.discard(writer)
             self.release(ip)
 
     async def handle_control(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
@@ -425,6 +436,7 @@ class Server:
         if not self.admit(ip):
             writer.close()
             return
+        self._writers.add(writer)
         conn = ClientConn(reader, writer, ip)
         try:
             try:
@@ -445,6 +457,7 @@ class Server:
         finally:
             if conn.owned:
                 await conn.close()
+            self._writers.discard(writer)
             self.release(ip)
 
     def meet(self, room: bytes) -> bytes:
@@ -1132,7 +1145,7 @@ class Server:
                 pass
 
     async def fed_sync_loop(self):
-        await asyncio.sleep(10)
+        await asyncio.sleep(self.cfg.sync_initial)
         while True:
             try:
                 for idx, peer in enumerate(list(self.fed.peers)):

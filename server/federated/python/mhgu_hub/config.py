@@ -95,6 +95,7 @@ class Config:
     settings_file: str = ""
     player_db: str = "mhgu-hub.players.db"
     ban_threshold: int = 2
+    sync_initial: float = 10.0
 
     def settings(self) -> Settings:
         return Settings(self.min_proto, self.max_proto, self.link_pool_low, self.link_pool_high, self.separate_phones)

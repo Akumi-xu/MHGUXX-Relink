@@ -9,6 +9,8 @@
 
 设计背景与迁移清单见 [FEDERATION-V3.md](FEDERATION-V3.md)。v3.0.0 的发布说明见
 [RELEASE-V3.md](RELEASE-V3.md)；v3.1.0 补齐了 Rust 运维面、PEERS3 三端对齐与零配置种子。
+当前实现还包含向后兼容的 **MHGF v3.5** 扩展：HELLO3 能力位、mod 列表广告（64/65）、
+联邦 JOIN 好友码校验、数据同步（66/67）和全网封禁投票（68），见下文各处标注。
 
 协议版本：**v3 默认，v2 仅在 `-federation-min-version 2` 时兼容，v1 已删除。**
 客户端协议、`HUBS4`、会话代码、房间和游戏链路完全不变；玩家始终只连接自己所在服务器。
@@ -53,6 +55,8 @@ TLS 1.3
 - LIST / FIND / PEERS3 / PUNCH / PRESENCE 都走控制端口。
 - 游戏端口（`-addr`）继续接受 v3 的 `JOIN` / `JOIN_EXT`，游戏数据面保持明文。
 - 没有 `control_endpoint` 时，默认按游戏地址同一主机 + `39514` 推导控制端口。
+- 一条已认证的控制连接可以连续承载多个请求（LIST/FIND/EXT/PEERS3/PUNCH/SYNC/BAN）；
+  客户端空闲 60 秒关闭连接，服务端空闲 90 秒超时，因此一次搜索不会重复做 TLS 握手。
 
 ### 2.2 游戏数据面
 
@@ -77,6 +81,7 @@ FED_HUB_AD_SALT  "MHGU federation hub ad v3"
 FED_PEER_AD_SALT "MHGU federation peer ad v3"
 FED_AD_WINDOW    300 秒       // ±5 分钟
 FED_ID_PREFIX    "ed25519:"
+FED_CAP_MODS     0x01         // v3.5 HELLO3 尾部能力字节：接受带 mod 列表的 hub 广告
 ```
 
 ### 3.1 帧类型
@@ -111,10 +116,17 @@ FED_ID_PREFIX    "ed25519:"
 | 61 | `HUBS_EXT3` | B→A | 传递 LIST/FIND 的签名广告答案 |
 | 62 | `PEERS3` | 双向 | 请求签名 peer 介绍列表（空 payload） |
 | 63 | `PEERS3_SIG` | 双向 | 带回答方签名的 PEERS3 答案 |
+| 64 | `HUBS35` | B→A | v3.5 签名广告 + mod 列表（要求方带能力位） |
+| 65 | `HUBS_EXT35` | B→A | v3.5 传递版签名广告 + mod 列表 |
+| 66 | `SYNC_REQ` | A→B | 拉取本节点玩家观测与封禁提案/投票 |
+| 67 | `SYNC_DATA` | B→A | 数据同步的 JSON 快照 |
+| 68 | `BAN_PUSH` | A→B | 带签名的封禁提案/投票增量（JSON） |
 
 - 新实现发送 `PEERS3`（62）。Go 同时接受旧的 `PEERS`（55），并在 v3 连接上仍回
   `PEERS3_SIG`（63）。
 - `HUBS3`/`HUBS_EXT3` 是 v3 对 `LIST`/`FIND`/`LIST_EXT`/`FIND_EXT` 的回答。
+- 请求方在 HELLO3 中带 `FED_CAP_MODS` 时，回答方改用 `HUBS35`/`HUBS_EXT35`；
+  否则继续回 `HUBS3`/`HUBS_EXT3`，旧节点自动忽略尾部的能力字节。
 - v1 的 HELLO/CHALLENGE/AUTH 在 v3 下回 `ERROR(4 VERSION)`；v1 已完全删除。
 
 错误码沿用客户端协议：`1 NOT_FOUND`、`2 NO_ANSWER`、`3 BUSY`、`4 VERSION`、`5 BAD_REQ`、
@@ -139,6 +151,7 @@ A -> B  HELLO3:
         | u8 name_len | name | nonce_A[16]
         | u8 endpoint_len | endpoint_A
         | u8 control_len | control_A
+        | u8 capability (可选；v3.5 起发送，bit 0 = FED_CAP_MODS)
 
 B -> A  CHALLENGE3:
         u8 id_len | id_B | pk_B[32] | nonce_B[16] | sig_B[64]
@@ -159,6 +172,8 @@ transcript = "MHGU federation auth v3"
 - B 验 `id_A == fingerprint(pk_A)`，检查 allow/auto 信任；A 验 `id_B == fingerprint(pk_B)`。
 - `endpoint` 是发送方游戏地址，`control` 是发送方 TLS 控制地址。
 - v3.1 起两端都携带这两个字段；接收方应容忍旧 v3 实现省略它们。
+- v3.5 起在 `control_A` 后追加能力字节；旧 v3 实现忽略尾部字节，不带能力字节的
+  请求方只会收到 `HUBS3`/`HUBS_EXT3`。
 - 任一步失败回 `ERROR(7 FED_AUTH)`；版本不符回 `ERROR(4 VERSION)`。
 
 ### 5.2 游戏端口上的 JOIN 握手
@@ -240,11 +255,16 @@ HubAd:
 ```text
 HUBS3:      u32 count | count × HubAd
 HUBS_EXT3:  u32 count | count × HubAd     // hops 有意义
+HUBS35:     u32 count | count × (HubAd | u16 mods_len | mods[mods_len])
+HUBS_EXT35: u32 count | count × (HubAd | u16 mods_len | mods[mods_len])  // hops 有意义
 ```
 
 - `count` 最大 64（`FED_HUBS_MAX`）。
 - 只有 origin 签名有效的广告才能转发给 v3 peer；本服自己的 hub 在发送时现场签名。
 - 中间服务器不能改写 room/hub/proto/code/NetworkInfo/issued_at，否则签名失效。
+- `mods` 是 host 的 mod/作弊码列表（最多 1024 字节；超过或为空时传长度 0），与
+  `HUBS5` 中的内容一致。它**不在** `HubAd` 的 Ed25519 签名范围内，因此中间节点可以
+  对旧 peer 去掉 mods 后转发同一份签名。
 - 列表缓存按 `(peer, room)` 3 秒。
 
 ## 7. LIST / FIND / JOIN
@@ -273,6 +293,7 @@ HUBS3: 0 或 1 个 HubAd
 
 ```text
 JOIN:  room[16] | u16 link_proto | u64 hub_id | u8 has_code | code[8]
+       | u8 n | n × friend_id[10]      // v3.5 可选尾部；n 最多 8
 ```
 
 - 对端按普通玩家流程处理：向 hub 主机发 `INCOMING`，主机 `ATTACH` 建第二条连接，
@@ -281,6 +302,9 @@ JOIN:  room[16] | u16 link_proto | u64 hub_id | u8 has_code | code[8]
   并在两条 TCP 腿之间原样转发。
 - 远程 hub 的 UDP 使用两段独立 pair，详见第 9 节。
 - 房间、链接协议池、代码邀请校验与本地 JOIN 相同。
+- v3.5 起发起方可在 `code` 之后附带“该玩家 IP 最近 PRESENCE 的好友码”列表（`n` 最多 8）。
+  目标节点发现其中任一好友码在本节点封禁名单中时直接回 `ERROR(3 BUSY)`；转发节点在收到
+  请求时也会做同样的本地检查。旧节点忽略尾部字节，不发送该列表。
 
 ### 7.4 传递列表 / 加入
 
@@ -616,11 +640,53 @@ go run ./examples/peer-probe -peer hub-b.example:39514 -peer-id 'ed25519:<ID>' -
 | 跨服 UDP 打洞（直连与传递） | — | ✅ | ✅ | ✅ |
 | PRESENCE 同步 / 转发 | — | ✅ | ✅ | ✅ |
 | 传递广告 / 传递加入 | — | ✅ | ✅ | ✅ |
+| v3.5 mod 广告 / JOIN 好友码校验 / 数据同步 / 封禁投票 | — | ✅ | ✅ | ✅ |
 | well-known / 管理页 / API | — | ✅ | ✅ | ✅ |
 | LAN 候选发现 | — | ✅ | ✅ | ✅ |
 | 批准文件持久化 | — | ✅ | ✅ | ✅ |
 | MHGF v2 兼容 | — | `-federation-min-version 2` | 同左 | 不提供（v3-only） |
 
 互操作矩阵：Go↔Python、Go↔Rust、Python↔Rust 的 v3 LIST/JOIN、TCP/UDP 直连、
-三方传递直连、presence 和零配置种子传播均已实测。测试套件：Go 46（`go test -race`）、
-Python 40（`unittest`）、Rust 23（`cargo test`）。
+三方传递直连、presence 和零配置种子传播均已实测。测试套件：Go 50（`go test -race`）、
+Python 43（`unittest`）、Rust 29（`cargo test`）。
+
+## 15. 数据联邦与全网封禁（MHGF v3.5）
+
+### 15.1 玩家观测同步
+
+```text
+SYNC_REQ (66):  空 payload，只在已认证的 TLS 控制连接上、且对方启用 -player-db 时接受
+SYNC_DATA (67): UTF-8 JSON：
+  {
+    "server_id": "ed25519:...",
+    "players": [{"friend_code", "name", "ip", "first_seen", "last_seen", "count"}],
+    "names":   [{"friend_code", "name", "first_seen", "last_seen", "count"}],
+    "proposals": [BanProposal],
+    "votes":     [BanVote]
+  }
+```
+
+- 每个节点启动约 10 秒后、之后每 60 秒向每个已认证 peer 拉一次，把对端的本地观测
+  （不含对端从其他节点导入的行）写入按 origin 分区的 `fed_players` / `fed_player_names`。
+- 管理页 `/admin/players`、搜索和按 IP 查封禁会合并本地表与所有 origin 的导入表。
+- 单帧数据上限 8 MiB（`SYNC_DATA`）；`SYNC_REQ` 仍在 1 MiB 控制帧限制内。
+
+### 15.2 封禁提案与投票
+
+```text
+BanProposal: {"friend_code", "reason", "evidence", "proposer", "created_at", "expires_at", "sig"}
+BanVote:     {"friend_code", "voter", "approve", "voted_at", "sig"}
+
+proposal_msg = "MHGU ban proposal v1|friend_code|proposer|hex(sha256(reason))|hex(sha256(evidence))|created_at|expires_at"
+vote_msg     = "MHGU ban vote v1|friend_code|voter|0|1|voted_at"
+```
+
+- 签名是 proposer / voter 的 Ed25519 签名（64 字节小写十六进制），公钥来自已认证
+  peer，或由已认证 peer 的签名 PEERS3 介绍并核对 `id == fingerprint(pk)`。
+- 本地 `POST /admin/propose` 创建提案并自动投赞成票，`POST /admin/vote` 投出或撤回一票；
+  两者都会通过 `BAN_PUSH`（68）把增量广播给所有 peer。
+- 提案 72 小时后过期；每个节点 24 小时内最多发起 20 个提案。
+- 生效需要不同节点的赞成票达到 `-ban-threshold`（默认 2）；达到后按本地封禁流程写入
+  `banned_friends` 与该好友码已知的所有 IP，并立刻生效。不会因为单个节点的提案就全网封禁。
+- 旧节点不识别 66/67/68 时回 `ERROR(5 BAD_REQ)`；Go/Python 会暂时跳过该 peer 的同步，
+  Rust 在下一轮继续尝试。其他请求与 peer 不受影响。

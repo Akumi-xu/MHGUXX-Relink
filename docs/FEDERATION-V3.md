@@ -1,6 +1,6 @@
 # MHGF v3 协议设计（定稿）
 
-状态：**已定稿并实现；Go / Python / Rust 三端 v3.1 完成**。  
+状态：**已定稿并实现；Go / Python / Rust 三端 v3.1 完成，v3.2 负载保护与 v3.5 扩展也已落地**。
 目标：把已经落地的跨服直连、传递直连、PEERS 自动组网正式收进 v3，同时补上**控制面 TLS**、
 **带 origin 签名的广告**、**默认只允许 v3**。继续兼容 v2（显式开启），**彻底移除 v1**。
 
@@ -242,6 +242,9 @@ player's IP (up to 8, TTL = presence TTL). The target hub's node rejects the joi
 rejects on receipt. Old peers ignore the trailing bytes and send none.
 
 ### v3.5 data sync and federation-wide ban voting (Go / Python / Rust)
+
+控制连接在 v3.5 中继续复用：同一条已认证的 TLS 连接可连续发送 LIST/FIND/EXT/PEERS3/
+SYNC/BAN 请求，服务端空闲 90 秒后关闭；同步与封禁推送都走这条连接，不另开端口。
 
 - `FED_SYNC_REQ` (66) / `FED_SYNC_DATA` (67): every node pulls each peer's local player
   observations (`players` + `player_names`) once a minute over the authenticated control

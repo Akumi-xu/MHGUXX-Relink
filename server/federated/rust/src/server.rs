@@ -37,6 +37,8 @@ pub struct Config {
     pub peers: Vec<crate::federation::Peer>,
     pub allow: Vec<String>,
     pub auto: bool,
+    /// Most peers `-federation-auto` may add (default 64).
+    pub auto_max: usize,
     /// Extra hops for hub advertisements, transitive joins and punch forwarding.
     pub transitive: u8,
     pub federation_presence: bool,
@@ -58,6 +60,8 @@ pub struct Config {
     pub link_pool_low: u16,
     pub link_pool_high: u16,
     pub ban_threshold: usize,
+    /// Delay before the first federation data sync pull (tests shorten it).
+    pub sync_initial: Duration,
 }
 
 impl Default for Config {
@@ -76,6 +80,7 @@ impl Default for Config {
             peers: Vec::new(),
             allow: Vec::new(),
             auto: false,
+            auto_max: 64,
             transitive: 0,
             federation_presence: true,
             max_presence: 2000,
@@ -89,6 +94,7 @@ impl Default for Config {
             link_pool_low: 3,
             link_pool_high: 5,
             ban_threshold: 2,
+            sync_initial: Duration::from_secs(10),
         }
     }
 }
@@ -382,6 +388,10 @@ impl Server {
         tokio::spawn(async move { s.gossip_loop().await });
         let s = Arc::clone(&server);
         tokio::spawn(async move { s.presence_loop().await });
+        if server.player_db.is_some() {
+            let s = Arc::clone(&server);
+            tokio::spawn(async move { s.fed_sync_loop().await });
+        }
         if let Some(web) = web_listener {
             let s = Arc::clone(&server);
             tokio::spawn(async move { crate::web::serve(s, web).await });
@@ -399,7 +409,19 @@ impl Server {
 
     /// Add a federation peer while running (the seed-server / test path).
     pub async fn add_peer(&self, peer: crate::federation::Peer) {
-        self.fed.write().await.peers.push(peer);
+        self.fed_write().await.peers.push(peer);
+    }
+
+    /// Take the federation write lock without joining the fair writer queue. A queued
+    /// writer blocks new readers, and a reader may be waiting for a peer reply that only
+    /// one of those readers can deliver; polling avoids that cycle.
+    async fn fed_write(&self) -> tokio::sync::RwLockWriteGuard<'_, crate::federation::Fed> {
+        loop {
+            if let Ok(guard) = self.fed.try_write() {
+                return guard;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 
     pub fn identity(&self) -> &Identity {
@@ -424,7 +446,7 @@ impl Server {
         self.banned_ips.lock().map(|s| s.contains(ip)).unwrap_or(false)
     }
 
-    pub(crate) fn is_friend_banned(&self, friend_code: &str) -> bool {
+    pub fn is_friend_banned(&self, friend_code: &str) -> bool {
         self.banned_friends.lock().map(|s| s.contains(friend_code)).unwrap_or(false)
     }
 
@@ -700,7 +722,10 @@ impl Server {
         let candidate = self.candidates.lock().unwrap().get(id).cloned()
             .ok_or_else(|| "that candidate is no longer known".to_string())?;
         {
-            let mut fed = self.fed.write().await;
+            let mut fed = self.fed_write().await;
+            if candidate.public != [0u8; 32] {
+                fed.set_peer_pub(id, candidate.public);
+            }
             if !fed.allow.iter().any(|a| a == id) {
                 fed.allow.push(id.to_string());
             }
@@ -863,18 +888,53 @@ impl Server {
         }
     }
 
-    async fn auto_add_inbound(&self, id: &str, pk: [u8; 32], game: &str, control: &str) {
-        if !self.cfg.auto || id.is_empty() || game.is_empty() { return; }
-        let mut fed = self.fed.write().await;
+    /// Learn a peer from its handshake. Returns true when a new peer was added.
+    fn learn_inbound_locked(&self, fed: &mut crate::federation::Fed, id: &str, pk: [u8; 32], game: &str, control: &str) -> bool {
         fed.set_peer_pub(id, pk);
-        if fed.peers.len() >= 64 || fed.peers.iter().any(|p| p.id == id || p.addr == game) { return; }
+        // A configured peer may still have an empty endpoint; learn it from its handshake.
+        if let Some(p) = fed.peers.iter_mut().find(|p| p.id == id) {
+            if p.addr.is_empty() && !game.is_empty() { p.addr = game.to_string(); }
+            if p.control.is_empty() && !control.is_empty() { p.control = control.to_string(); }
+        }
+        if !self.cfg.auto || game.is_empty() { return false; }
+        if fed.peers.len() >= self.cfg.auto_max || fed.peers.iter().any(|p| p.id == id || p.addr == game) { return false; }
         if !fed.allow.iter().any(|a| a == id) { fed.allow.push(id.to_string()); }
         fed.peers.push(crate::federation::Peer {
             addr: game.to_string(), id: id.to_string(),
             name: id.to_string(), control: control.to_string(),
         });
-        drop(fed);
-        self.save_state().await;
+        true
+    }
+
+    async fn auto_add_inbound(self: &Arc<Self>, id: &str, pk: [u8; 32], game: &str, control: &str) {
+        if id.is_empty() { return; }
+        // Never wait for a federation write lock here: another task may hold a read lock
+        // while querying a peer whose reply is handled by this very connection.
+        let added = match self.fed.try_write() {
+            Ok(mut fed) => self.learn_inbound_locked(&mut fed, id, pk, game, control),
+            Err(_) => {
+                if let Ok(fed) = self.fed.try_read() {
+                    fed.set_peer_pub(id, pk);
+                } else {
+                    let s = Arc::clone(self);
+                    let id = id.to_string();
+                    tokio::spawn(async move { s.fed.read().await.set_peer_pub(&id, pk); });
+                }
+                if !game.is_empty() {
+                    let s = Arc::clone(self);
+                    let (id, game, control) = (id.to_string(), game.to_string(), control.to_string());
+                    tokio::spawn(async move {
+                        let added = {
+                            let mut fed = s.fed_write().await;
+                            s.learn_inbound_locked(&mut fed, &id, pk, &game, &control)
+                        };
+                        if added { s.save_state().await; }
+                    });
+                }
+                return;
+            }
+        };
+        if added { self.save_state().await; }
     }
 
     async fn gossip_loop(self: Arc<Self>) {
@@ -888,23 +948,30 @@ impl Server {
             if !introduced.is_empty() {
                 // Introductions are candidates for the admin page, whether or not -federation-auto is on.
                 for p in &introduced {
-                    self.add_candidate(&p.id, &p.name, &p.game_addr, &p.control_addr, [0u8; 32]).await;
+                    if p.id.is_empty() || p.id == self.identity.id { continue; }
+                    if crate::identity::identity_id(&p.public) != p.id { continue; }
+                    if p::now_unix().abs_diff(p.issued_at) > p::AD_WINDOW_SECS { continue; }
+                    if p.public != [0u8; 32] {
+                        self.fed.read().await.set_peer_pub(&p.id, p.public);
+                    }
+                    self.add_candidate(&p.id, &p.name, &p.game_addr, &p.control_addr, p.public).await;
                 }
                 let auto = self.fed.read().await.auto;
                 if auto {
                     let mut added = false;
                     {
-                        let mut fed = self.fed.write().await;
+                        let mut fed = self.fed_write().await;
                         for p in &introduced {
                             if p.id.is_empty() || fed.peers.iter().any(|x| x.id == p.id || x.addr == p.game_addr) {
                                 continue;
                             }
-                            if fed.peers.len() >= 64 { break; }
+                            if fed.peers.len() >= self.cfg.auto_max { break; }
                             if !fed.allow.iter().any(|a| a == &p.id) {
                                 fed.allow.push(p.id.clone());
                             }
                             let name = if p.name.is_empty() { p.game_addr.clone() } else { p.name.clone() };
                             self.note(format!("federation: auto-added peer {name} at {}", p.game_addr));
+                            fed.set_peer_pub(&p.id, p.public);
                             fed.peers.push(crate::federation::Peer {
                                 addr: p.game_addr.clone(), id: p.id.clone(), name, control: p.control_addr.clone(),
                             });
@@ -932,7 +999,13 @@ impl Server {
                 let Ok((peer_id, peer_pk, game_ep, control_ep, mod_caps)) = crate::federation::server_handshake(&mut tls, &s.identity, &allow, &s.cfg.federation_name, &s.cfg.advertise).await else { return };
                 s.auto_add_inbound(&peer_id, peer_pk, &game_ep, &control_ep).await;
                 let peer_idx = s.peer_index_by_id(&peer_id).await;
-                let (t, payload) = match read_frame_async_generic(&mut tls).await { Ok(v) => v, Err(_) => return };
+                loop {
+                // The authenticated control connection is kept open: one peer sends any number
+                // of LIST/FIND/EXT/PEERS3/SYNC/BAN requests on it until either side goes idle.
+                let (t, payload) = match tokio::time::timeout(Duration::from_secs(90), read_frame_async_generic(&mut tls)).await {
+                    Ok(Ok(v)) => v,
+                    _ => return,
+                };
                 match t {
                     p::T_FED_LIST if payload.len() >= 16 => {
                         let mut room = [0u8; 16];
@@ -1052,8 +1125,13 @@ impl Server {
                         let gen = s.presence_gen.fetch_add(1, Ordering::Relaxed) + 1;
                         if write_frame_generic(&mut tls, &p::frame(p::T_FED_OK, &[])).await.is_err() { return; }
                         s.presence_session(tls, gen, true, depth, requester, peer_id.clone(), peer_idx).await;
+                        return;
                     }
-                    _ => {}
+                    _ => {
+                        let _ = send_error_generic(&mut tls, p::ERR_BAD_REQ).await;
+                        return;
+                    }
+                }
                 }
             });
         }
@@ -1147,7 +1225,7 @@ impl Server {
 
     async fn ingest_ad(&self, peer: usize, room: [u8; 16], ad: HubAd) {
         let avoid: Vec<u64> = self.hubs.read().await.keys().copied().collect();
-        let mut fed = self.fed.write().await;
+        let mut fed = self.fed_write().await;
         let alias = fed.alias_for(&ad.origin, ad.hub_id, &avoid);
         if let Some(old) = fed.remote.get_mut(&alias) {
             if old.ad.hops < ad.hops {
@@ -1213,7 +1291,7 @@ impl Server {
             }
         }
         let avoid: Vec<u64> = self.hubs.read().await.keys().copied().collect();
-        let mut f = self.fed.write().await;
+        let mut f = self.fed_write().await;
         for (idx, ads) in all {
             for ad in ads {
                 if !ad.verify() { continue; }
@@ -1254,7 +1332,7 @@ impl Server {
             }
         }
         drop(hubs);
-        let mut remote = self.fed.write().await.in_room(&room);
+        let mut remote = self.fed_write().await.in_room(&room);
         remote.truncate(self.cfg.list_max);
         for r in remote {
             entries.push((r.alias, r.ad.info, r.ad.link_proto, r.ad.code, r.ad.mods.clone()));
@@ -1292,8 +1370,8 @@ impl Server {
                         if !ad.verify() { continue; }
                         if depth > 0 && ad.hops > depth { continue; }
                         let avoid: Vec<u64> = self.hubs.read().await.keys().copied().collect();
-                        let alias = { let mut fed = self.fed.write().await; fed.alias_for(&ad.origin, ad.hub_id, &avoid) };
-                        let mut fed = self.fed.write().await;
+                        let alias = { let mut fed = self.fed_write().await; fed.alias_for(&ad.origin, ad.hub_id, &avoid) };
+                        let mut fed = self.fed_write().await;
                         fed.remote.insert(alias, crate::federation::RemoteAd { alias, peer: idx, ad: ad.clone(), room: [0u8; 16], seen: Instant::now() });
                         entries.push((alias, ad.info, ad.link_proto, ad.code, ad.mods.clone()));
                         break;
@@ -2649,7 +2727,7 @@ impl Server {
         self.note(format!("federation: global ban activated for {fc} ({})", approvals.join(", ")));
     }
 
-    pub(crate) async fn create_proposal(self: &Arc<Self>, fc: &str, reason: &str, evidence: &str) -> Result<Value, String> {
+    pub async fn create_proposal(self: &Arc<Self>, fc: &str, reason: &str, evidence: &str) -> Result<Value, String> {
         let fc = fc.trim().to_lowercase();
         if !p::friend_code_ok_hex(&fc) { return Err("bad friend_code".into()); }
         let Some(db) = &self.player_db else { return Err("player db disabled".into()); };
@@ -2670,7 +2748,7 @@ impl Server {
         Ok(pr)
     }
 
-    pub(crate) async fn add_vote(self: &Arc<Self>, fc: &str, approve: bool) -> Result<Value, String> {
+    pub async fn add_vote(self: &Arc<Self>, fc: &str, approve: bool) -> Result<Value, String> {
         let fc = fc.trim().to_lowercase();
         if !p::friend_code_ok_hex(&fc) { return Err("bad friend_code".into()); }
         let Some(db) = &self.player_db else { return Err("player db disabled".into()); };
@@ -2691,15 +2769,16 @@ impl Server {
         tokio::spawn(async move {
             let n = s.fed.read().await.peers.len();
             for idx in 0..n {
-                if crate::federation::ban_push(&*s.fed.read().await, &s.identity, idx, &body).await.is_err() {
+                if let Err(e) = crate::federation::ban_push(&*s.fed.read().await, &s.identity, idx, &body).await {
                     // peer may be old; ignore
+                    let _ = e;
                 }
             }
         });
     }
 
     async fn fed_sync_loop(self: Arc<Self>) {
-        tokio::time::sleep(Duration::from_secs(10)).await;
+        tokio::time::sleep(self.cfg.sync_initial).await;
         loop {
             let n = self.fed.read().await.peers.len();
             for idx in 0..n {

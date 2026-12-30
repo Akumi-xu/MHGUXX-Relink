@@ -4,9 +4,13 @@ The same MHGF federation protocol implemented three times, next to the original 
 
 | Directory | Language | State |
 |---|---|---|
-| [`go/`](go/) | Go | **MHGF v3** (TLS control, signed ads, PEERS3, direct/punch, auto mesh) |
+| [`go/`](go/) | Go | **MHGF v3** (TLS control, signed ads, PEERS3, direct/punch, auto mesh, v3.5 extensions) |
 | [`python/`](python/) | Python 3.10+ / asyncio | **MHGF v3** (same feature set) |
 | [`rust/`](rust/) | Rust / tokio | **MHGF v3** (same feature set, web/admin/LAN included) |
+
+The v3.5 extensions (mod-list ads 64/65, join friend-code checks, data sync 66/67 and
+signed federation-wide ban voting 68) are implemented in all three servers. See
+[`../../docs/FEDERATION.md`](../../docs/FEDERATION.md) section 15.
 
 Shared documents:
 
