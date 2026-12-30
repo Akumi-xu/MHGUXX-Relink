@@ -1364,8 +1364,16 @@ std::vector<Row> main_rows() {
         add_bool(r, "streamer.compact", "Compact keyboard", &c.streamer_compact_keyboard, ini("StreamerCompactKeyboard"));
         add_bool(r, "streamer.history", "Input history & stats", &c.streamer_history, ini("StreamerHistory"));
         add_choice(r, "streamer.theme", "Streamer theme", c.streamer_theme,
-                   {tr("Dark"), tr("Blue"), tr("Gold"), tr("Hunter"), tr("Bright")},
+                   {tr("Dark"), tr("Blue"), tr("Gold"), tr("Hunter"), tr("Bright"), tr("Custom")},
                    [](int v) { c.streamer_theme = v; }, ini("StreamerTheme"));
+        if (c.streamer_theme == STREAMER_THEME_CUSTOM) {
+            text(r, "streamer.color.bg", "Custom background", c.streamer_custom_bg, sizeof c.streamer_custom_bg,
+                 c.streamer_custom_bg, ini("StreamerCustomBackground"));
+            text(r, "streamer.color.accent", "Custom accent", c.streamer_custom_accent, sizeof c.streamer_custom_accent,
+                 c.streamer_custom_accent, ini("StreamerCustomAccent"));
+            text(r, "streamer.color.live", "Custom live colour", c.streamer_custom_live, sizeof c.streamer_custom_live,
+                 c.streamer_custom_live, ini("StreamerCustomLive"));
+        }
         add_bool(r, "streamer.mouse.trail", "Mouse trail", &c.streamer_mouse_trail, ini("StreamerMouseTrail"));
         action(r, "streamer.resetstats", tr("Reset input statistics"), []() { streamer_stats_reset(); });
         if (c.ui_anchor != UI_CENTER)

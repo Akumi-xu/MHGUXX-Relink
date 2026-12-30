@@ -756,6 +756,9 @@ static inline const char *settings_text_ko(const char *english) {
         {"Bright", "밝게"},
         {"Shows the inputs held now in a box for streams and recordings: the keyboard and mouse or the controller. Auto follows the device last used; Controller / Keyboard always show that one.", "지금 누르고 있는 입력을 방송/녹화용 입력창에 표시합니다. 키보드와 마우스 또는 컨트롤러를 보여 주며, 자동은 마지막으로 사용한 장치를 따르고 컨트롤러/키보드는 항상 그 장치를 보여 줍니다."},
         {"Reset input statistics", "입력 통계 초기화"},
+        {"Custom background", "사용자 지정 배경"},
+        {"Custom accent", "사용자 지정 강조색"},
+        {"Custom live colour", "사용자 지정 입력 색"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].ko;
@@ -1227,6 +1230,9 @@ static inline const char *settings_text(int language, const char *english) {
         {"Bright", "Claro"},
         {"Shows the inputs held now in a box for streams and recordings: the keyboard and mouse or the controller. Auto follows the device last used; Controller / Keyboard always show that one.", "Muestra en un recuadro las entradas pulsadas ahora para directos y grabaciones: el teclado y el ratón o el mando. Automático sigue el último dispositivo usado; Mando / Teclado muestran siempre ese."},
         {"Reset input statistics", "Restablecer estadísticas de entradas"},
+        {"Custom background", "Fondo personalizado"},
+        {"Custom accent", "Color de acento personalizado"},
+        {"Custom live colour", "Color de pulsación personalizado"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

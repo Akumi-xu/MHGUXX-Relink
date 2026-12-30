@@ -46,6 +46,9 @@
     .streamer_pad_opacity = 100,                                                                     \
     .streamer_key_opacity = 100,                                                                     \
     .streamer_mouse_trail = 1,                                                                       \
+    .streamer_custom_bg = "070B11",                                                                 \
+    .streamer_custom_accent = "6FD8FF",                                                             \
+    .streamer_custom_live = "78F0AA",                                                               \
     .korean_font = KOREAN_FONT_PAPERLOGY,                                                           \
     /* [Anti-aliasing] */                                                                           \
     .msaa = 1,                                                                                      \
@@ -213,6 +216,11 @@ static const char DEFAULT_INI[] =
     "\n"
     "; On: a short trail of the recent mouse movement is drawn in the mouse's palm. Default: On\n"
     "StreamerMouseTrail = On\n"
+    "\n"
+    "; Streamer custom colours (used when StreamerTheme = Custom): background, accent and held-input, RRGGBB.\n"
+    "StreamerCustomBackground = 070B11\n"
+    "StreamerCustomAccent = 6FD8FF\n"
+    "StreamerCustomLive = 78F0AA\n"
     "\n"
     "; The Korean patch's Hangul: drawn again, sharp, from the font Paperlogy, or the patch's own (restart to change)\n"
     "; Paperlogy, Patch\n"
@@ -768,8 +776,14 @@ const ConfigSetting g_settings[] = {
      ERR_MISC},
     ON_OFF("Display", "StreamerCompactKeyboard", streamer_compact_keyboard, false),
     ON_OFF("Display", "StreamerHistory", streamer_history, false),
-    {"Display", "StreamerTheme", SET_CHOICE, F(streamer_theme), 0, 0, 0, "Dark,Blue,Gold,Hunter,Bright", NULL, false,
+    {"Display", "StreamerTheme", SET_CHOICE, F(streamer_theme), 0, 0, 0, "Dark,Blue,Gold,Hunter,Bright,Custom", NULL, false,
      ERR_MISC},
+    {"Display", "StreamerCustomBackground", SET_TEXT, F(streamer_custom_bg), sizeof g_config.streamer_custom_bg, 0, 0, NULL,
+     NULL, false, ERR_MISC},
+    {"Display", "StreamerCustomAccent", SET_TEXT, F(streamer_custom_accent), sizeof g_config.streamer_custom_accent, 0, 0,
+     NULL, NULL, false, ERR_MISC},
+    {"Display", "StreamerCustomLive", SET_TEXT, F(streamer_custom_live), sizeof g_config.streamer_custom_live, 0, 0, NULL,
+     NULL, false, ERR_MISC},
     {"Display", "StreamerControllerOpacity", SET_INT, F(streamer_pad_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
     {"Display", "StreamerKeyboardOpacity", SET_INT, F(streamer_key_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
     ON_OFF("Display", "StreamerMouseTrail", streamer_mouse_trail, false),
@@ -1402,4 +1416,19 @@ void config_load(void) {
         hp->stagger ? "scaled too" : "not scaled");
     LOG("[config] Village quests at the Hub counter: %s (their HP x%.2f first)\n", g_config.village_in_hub ? "on" : "off",
         hp->village);
+}
+
+bool config_parse_color(const char *text, uint32_t *rgb) {
+    if (!text || !rgb || !*text) return false;
+    if (*text == '#') text++;
+    if (strlen(text) != 6) return false;
+    uint32_t v = 0;
+    for (int i = 0; i < 6; i++) {
+        char c = text[i];
+        int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (d < 0) return false;
+        v = (v << 4) | (uint32_t)d;
+    }
+    *rgb = v;
+    return true;
 }

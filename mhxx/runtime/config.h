@@ -17,7 +17,11 @@ enum { FXAA_ORIGINAL, FXAA_311 };  // [Anti-aliasing] FXAAMode (runtime/nvn/vulk
 enum { STREAMER_OFF, STREAMER_AUTO, STREAMER_CONTROLLER, STREAMER_KEYBOARD };  // [Display] StreamerMode
 enum { STREAMER_POS_BL, STREAMER_POS_BR, STREAMER_POS_TL, STREAMER_POS_TR };
 enum { STREAMER_SIZE_SMALL, STREAMER_SIZE_MEDIUM, STREAMER_SIZE_LARGE };
-enum { STREAMER_THEME_DARK, STREAMER_THEME_BLUE, STREAMER_THEME_GOLD, STREAMER_THEME_HUNTER, STREAMER_THEME_LIGHT };
+enum { STREAMER_THEME_DARK, STREAMER_THEME_BLUE, STREAMER_THEME_GOLD, STREAMER_THEME_HUNTER, STREAMER_THEME_LIGHT,
+       STREAMER_THEME_CUSTOM };
+#define STREAMER_CUSTOM_BG_DEFAULT 0x070B11u
+#define STREAMER_CUSTOM_ACCENT_DEFAULT 0x6FD8FFu
+#define STREAMER_CUSTOM_LIVE_DEFAULT 0x78F0AAu
 
 // [Keybinds]: the keyboard and mouse controls (runtime/host_input.c), in the file's order. Each takes up to two keys
 // or mouse buttons: an SDL scancode, KEY_MOUSE + SDL_BUTTON_*, or the wheel's KEY_WHEEL_UP / KEY_WHEEL_DOWN (0: none).
@@ -98,6 +102,9 @@ typedef struct {
     int streamer_pad_opacity;  // [Display] StreamerControllerOpacity: 30..100 percent
     int streamer_key_opacity;  // [Display] StreamerKeyboardOpacity: 30..100 percent
     int streamer_mouse_trail;  // [Display] StreamerMouseTrail: draw a short trail of the mouse movement
+    char streamer_custom_bg[8];      // [Display] StreamerCustomBackground: RRGGBB for StreamerTheme = Custom
+    char streamer_custom_accent[8];  // [Display] StreamerCustomAccent: RRGGBB
+    char streamer_custom_live[8];    // [Display] StreamerCustomLive: RRGGBB
     int korean_font;          // the Korean patch's Hangul: KOREAN_FONT_* (runtime/nvn/vulkan/hangulfont.c)
     int background_input;     // the controller keeps working while the window is in the background (runtime/ui.c)
     int volume;               // host master volume, 0..100; independent of the game's music / SFX settings
@@ -231,6 +238,7 @@ Config config_editable(void);
 Config config_defaults(void);
 bool config_save(const Config *config, char *error, size_t error_size);
 bool config_validate(const Config *config, char *error, size_t error_size);
+bool config_parse_color(const char *text, uint32_t *rgb);
 // Immutable boot settings stay in g_config. These getters are atomic live values.
 void config_runtime_init(const Config *effective); // After environment/Auto resolution at startup.
 float config_live_fps(void);
@@ -251,6 +259,9 @@ int config_live_streamer_theme(void);
 int config_live_streamer_pad_opacity(void);
 int config_live_streamer_key_opacity(void);
 int config_live_streamer_mouse_trail(void);
+uint32_t config_live_streamer_custom_bg(void);
+uint32_t config_live_streamer_custom_accent(void);
+uint32_t config_live_streamer_custom_live(void);
 int config_live_face_buttons(void);
 int config_live_menu_confirm(void);
 int config_live_background_input(void);

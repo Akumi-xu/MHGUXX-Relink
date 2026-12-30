@@ -45,6 +45,8 @@ static SDL_AtomicInt live_chat_key;
 static SDL_AtomicInt streamer_mode, streamer_pad_position, streamer_pad_size, streamer_key_position, streamer_key_size,
     streamer_compact_keyboard, streamer_history = {1}, streamer_theme, streamer_pad_opacity = {100},
     streamer_key_opacity = {100}, streamer_mouse_trail = {1};
+static SDL_AtomicInt streamer_custom_bg = {(int)STREAMER_CUSTOM_BG_DEFAULT},
+    streamer_custom_accent = {(int)STREAMER_CUSTOM_ACCENT_DEFAULT}, streamer_custom_live = {(int)STREAMER_CUSTOM_LIVE_DEFAULT};
 static SDL_AtomicInt live_forge_key = {SDL_SCANCODE_INSERT};
 static SDL_AtomicInt live_pause_key = {SDL_SCANCODE_PAUSE};
 static SDL_AtomicInt menu_chord = {1};
@@ -114,6 +116,20 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->streamer_pad_opacity != saved.streamer_pad_opacity) SDL_SetAtomicInt(&streamer_pad_opacity, c->streamer_pad_opacity);
     if (all || c->streamer_key_opacity != saved.streamer_key_opacity) SDL_SetAtomicInt(&streamer_key_opacity, c->streamer_key_opacity);
     if (all || c->streamer_mouse_trail != saved.streamer_mouse_trail) SDL_SetAtomicInt(&streamer_mouse_trail, c->streamer_mouse_trail);
+    if (all || strcmp(c->streamer_custom_bg, saved.streamer_custom_bg)) {
+        uint32_t rgb;
+        SDL_SetAtomicInt(&streamer_custom_bg, config_parse_color(c->streamer_custom_bg, &rgb) ? (int)rgb : (int)STREAMER_CUSTOM_BG_DEFAULT);
+    }
+    if (all || strcmp(c->streamer_custom_accent, saved.streamer_custom_accent)) {
+        uint32_t rgb;
+        SDL_SetAtomicInt(&streamer_custom_accent,
+                         config_parse_color(c->streamer_custom_accent, &rgb) ? (int)rgb : (int)STREAMER_CUSTOM_ACCENT_DEFAULT);
+    }
+    if (all || strcmp(c->streamer_custom_live, saved.streamer_custom_live)) {
+        uint32_t rgb;
+        SDL_SetAtomicInt(&streamer_custom_live,
+                         config_parse_color(c->streamer_custom_live, &rgb) ? (int)rgb : (int)STREAMER_CUSTOM_LIVE_DEFAULT);
+    }
     if (all || c->menu_confirm != saved.menu_confirm) SDL_SetAtomicInt(&live_menu_confirm, c->menu_confirm);
     if (all || c->background_input != saved.background_input) SDL_SetAtomicInt(&live_background, c->background_input);
     if (all || c->combo_window != saved.combo_window) SDL_SetAtomicInt(&live_combo, c->combo_window);
@@ -212,6 +228,9 @@ int config_live_streamer_theme(void) { return SDL_GetAtomicInt(&streamer_theme);
 int config_live_streamer_pad_opacity(void) { return SDL_GetAtomicInt(&streamer_pad_opacity); }
 int config_live_streamer_key_opacity(void) { return SDL_GetAtomicInt(&streamer_key_opacity); }
 int config_live_streamer_mouse_trail(void) { return SDL_GetAtomicInt(&streamer_mouse_trail) != 0; }
+uint32_t config_live_streamer_custom_bg(void) { return (uint32_t)SDL_GetAtomicInt(&streamer_custom_bg); }
+uint32_t config_live_streamer_custom_accent(void) { return (uint32_t)SDL_GetAtomicInt(&streamer_custom_accent); }
+uint32_t config_live_streamer_custom_live(void) { return (uint32_t)SDL_GetAtomicInt(&streamer_custom_live); }
 int config_live_forge_key(void) { return SDL_GetAtomicInt(&live_forge_key); }
 int config_live_pause_key(void) { return SDL_GetAtomicInt(&live_pause_key); }
 int config_live_fxaa_mode(void) { return SDL_GetAtomicInt(&live_fxaa_mode); }
