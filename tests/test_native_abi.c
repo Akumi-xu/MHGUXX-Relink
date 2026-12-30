@@ -40,6 +40,12 @@ _Static_assert(sizeof(RmNativeRenderV1) == 88 && offsetof(RmNativeRenderV1, shad
                offsetof(RmNativeRenderV1, route_hook) == 24 && offsetof(RmNativeRenderV1, nvn_args) == 40 &&
                offsetof(RmNativeRenderV1, ret_f32) == 80, "native render API v1");
 _Static_assert(sizeof(RmNativeNetLdnV1) == 48 && RM_NET_LDN_API_VERSION == 1, "LDN socket v1");
+_Static_assert(sizeof(RmQuestPartyV1) == 100 && offsetof(RmQuestPartyV1, quest_id) == 4 &&
+               offsetof(RmQuestPartyV1, local_seat) == 8 && offsetof(RmQuestPartyV1, connected_mask) == 12 &&
+               offsetof(RmQuestPartyV1, ready_mask) == 16 && offsetof(RmQuestPartyV1, members) == 20, "quest party v1");
+_Static_assert(sizeof(RmQuestMemberV1) == 20 && offsetof(RmQuestMemberV1, actor) == 4 &&
+               offsetof(RmQuestMemberV1, weapon) == 8 && offsetof(RmQuestMemberV1, area) == 12 &&
+               offsetof(RmQuestMemberV1, alive) == 16, "quest member v1");
 _Static_assert(sizeof(RmNetLdnStatusV1) == 28 && offsetof(RmNetLdnStatusV1, connected) == 4 &&
                offsetof(RmNetLdnStatusV1, lag_compensation) == 8 && offsetof(RmNetLdnStatusV1, local_ip) == 12, "LDN status v1");
 _Static_assert(sizeof(RmNativeNetLdnV1) == 48 && offsetof(RmNativeNetLdnV1, open) == 8 &&

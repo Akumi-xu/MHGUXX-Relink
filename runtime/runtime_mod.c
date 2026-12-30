@@ -4644,6 +4644,117 @@ static const RmNativeRenderV1 g_render_api = {
 RM_NATIVE_EXPORT const RmNativeRenderV1 *rm_native_render_v1(void) { return &g_render_api; }
 
 // ---- Native LDN/virtual-network UDP interface (rm_native_net_ldn_v1; mod_native_net.h) -------------------------
+// GU 1.4.0. Match the three seat sources in hle/quest_party_identity.h
+// and the active-session checks in hle/quest_live_join.h. Neither the
+// network host nor a character save slot identifies the local hunter.
+typedef struct {
+    uint32_t quest, game, players, select, net, link, ctx;
+} RmPartyRoots;
+
+static bool party_object(uint32_t p, uint32_t bytes) {
+    return p >= 0x08000000u && !(p & 3u) && p <= 0xefffffffu - bytes && kernel_mapped(p, bytes);
+}
+
+static bool party_roots(uint32_t base, RmPartyRoots *r) {
+    if (base > UINT32_MAX - 0x21267d8u ||
+        !kernel_mapped(base + 0x1885b58u, 4) || !kernel_mapped(base + 0x188ad90u, 4) ||
+        !kernel_mapped(base + 0x188ae38u, 4) || !kernel_mapped(base + 0x188ca48u, 4) ||
+        !kernel_mapped(base + 0x21267d4u, 4)) return false;
+    r->quest = LD32(base + 0x188ad90u);
+    r->game = LD32(base + 0x188ca48u);
+    r->players = LD32(base + 0x1885b58u);
+    r->select = LD32(base + 0x188ae38u);
+    r->net = LD32(base + 0x21267d4u);
+    if (!party_object(r->quest, 5471) || !party_object(r->game, 80) ||
+        !party_object(r->players, 44) || !party_object(r->select, 3456) ||
+        !party_object(r->net, 524)) return false;
+    r->link = LD32(r->net + 520);
+    if (!party_object(r->link, 12)) return false;
+    r->ctx = LD32(r->link + 8);
+    return party_object(r->ctx, 16848);
+}
+
+static bool party_session(const RmPartyRoots *r, uint32_t quest, unsigned me) {
+    // Unlike constructing a live-join actor, this read-only observation
+    // does not require the periodic quest timer correction (+50) to be idle.
+    return me < 4 && quest && quest <= 9999999u && LD32(r->quest + 224) == quest &&
+        LD8(r->quest + 80) == 2 && !LD8(r->quest + 82) && !LD8(r->quest + 85) &&
+        !LD8(r->quest + 5470) && LD8(r->game + 76) == 255 &&
+        LD8(r->game + 72) != 255 && LD8(r->game + 73) != 255 &&
+        LD32(r->game + 48) == me && LD32(r->select + 3452) == me && LD32(r->ctx + 16844) == me;
+}
+
+int rm_host_quest_party(RmMod *mod, RmQuestPartyV1 *out) {
+    if (!mod || !out || out->size != sizeof *out) {
+        set_error("quest_party: expected RmQuestPartyV1");
+        return -1;
+    }
+    if (!guest_current()) {
+        set_error("quest_party: query from a game-thread callback");
+        return -1;
+    }
+    RmPartyRoots r;
+    unsigned pending;
+    uint32_t base = rm_host_game_base();
+    if (!rm_ldn_quest_state(&pending) || !party_roots(base, &r)) return 1;
+    unsigned me = LD32(r.game + 48);
+    uint32_t quest = LD32(r.quest + 224);
+    if (!party_session(&r, quest, me)) return 1;
+
+    RmQuestPartyV1 snap = {.size = sizeof snap, .quest_id = quest, .local_seat = me};
+    uint32_t equipment[4] = {0};
+    for (unsigned i = 0; i < 4; i++) {
+        if (!LD8(r.ctx + 12336 + 296 * i)) continue;
+        uint32_t id = LD32(r.ctx + 12236 + 296 * i);
+        if (!id) return 1;
+        for (unsigned j = 0; j < i; j++) if (id == snap.members[j].member_id) return 1;
+        RmQuestMemberV1 *m = &snap.members[i];
+        m->member_id = id;
+        snap.connected_mask |= 1u << i;
+
+        // During live join/area load there can be a network member but
+        // no usable actor. Never publish the half-constructed guest object.
+        if (pending & (1u << i)) continue;
+        uint32_t a = LD32(r.players + 28 + 4 * i);
+        if (!party_object(a, 0x13d8) || !LD8(a + 4) || !LD32(a + 240) ||
+            LD8(a + 0x1054) == 255) continue;
+        if ((LD32(a + 0x13cc) & 1) != (i == me)) return 1;
+        for (unsigned j = 0; j < i; j++) if (a == snap.members[j].actor) return 1;
+        uint32_t eq = LD32(a + 0x13c4);
+        if (!party_object(eq, 1237) || LD8(eq + 1236) > 15) continue;
+        equipment[i] = eq;
+        m->actor = a;
+        m->weapon = LD8(eq + 1236);
+        m->area = LD8(a + 0x1054);
+        m->alive = (int16_t)LD16(a + 0x13d6) > 0;
+        snap.ready_mask |= 1u << i;
+    }
+    if (!(snap.ready_mask & (1u << me)) || snap.members[me].area != LD8(r.game + 73)) return 1;
+
+    // Recheck connection and identity before copying anything to the
+    // caller. A disconnect or a seat being repurposed invalidates the read.
+    unsigned again;
+    if (!rm_ldn_quest_state(&again) || pending != again ||
+        LD32(base + 0x188ad90u) != r.quest || LD32(base + 0x188ca48u) != r.game ||
+        LD32(base + 0x1885b58u) != r.players || LD32(base + 0x188ae38u) != r.select ||
+        LD32(base + 0x21267d4u) != r.net || LD32(r.net + 520) != r.link ||
+        LD32(r.link + 8) != r.ctx || !party_session(&r, quest, me)) return 1;
+    for (unsigned i = 0; i < 4; i++) {
+        const RmQuestMemberV1 *m = &snap.members[i];
+        if (!!LD8(r.ctx + 12336 + 296 * i) != !!m->member_id ||
+            (m->member_id && LD32(r.ctx + 12236 + 296 * i) != m->member_id)) return 1;
+        if (m->actor && (LD32(r.players + 28 + 4 * i) != m->actor ||
+            LD32(m->actor + 0x13c4) != equipment[i] || LD8(equipment[i] + 1236) != m->weapon ||
+            LD8(m->actor + 0x1054) != m->area || (LD32(m->actor + 0x13cc) & 1) != (i == me))) return 1;
+    }
+    *out = snap;
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_quest_party_v1(const RmHostApi *api, RmQuestPartyV1 *out) {
+    return rm_host_quest_party(native_api_mod(api), out);
+}
+
 RM_NATIVE_EXPORT int rm_native_net_ldn_status_v1(const RmHostApi *api, RmNetLdnStatusV1 *out) {
     return rm_host_net_ldn_status(native_api_mod(api), out);
 }

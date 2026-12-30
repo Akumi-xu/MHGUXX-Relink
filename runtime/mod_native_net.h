@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include "mod_native.h"
 #include "mod_ldn_status.h"
+#include "mod_quest_party.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,6 +32,11 @@ RM_NATIVE_EXPORT const RmNativeNetLdnV1 *rm_native_net_ldn_v1(void);
 // Optional, separate export. No socket required. 0 on success, -1 on error (output untouched).
 #define RM_NATIVE_NET_LDN_STATUS_V1_NAME "rm_native_net_ldn_status_v1"
 RM_NATIVE_EXPORT int rm_native_net_ldn_status_v1(const struct RmHostApi *api, RmNetLdnStatusV1 *out);
+
+// Game-thread callback only. 0 = snapshot, 1 = no stable online quest,
+// -1 = bad argument/context. The output is untouched on either failure.
+#define RM_NATIVE_QUEST_PARTY_V1_NAME "rm_native_quest_party_v1"
+RM_NATIVE_EXPORT int rm_native_quest_party_v1(const struct RmHostApi *api, RmQuestPartyV1 *out);
 
 #ifdef __cplusplus
 }

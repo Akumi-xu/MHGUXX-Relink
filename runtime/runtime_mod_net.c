@@ -345,6 +345,18 @@ void rm_net_ldn_bind(const RmNetLdnOps *ops) {
     pthread_mutex_unlock(&g_ldn_mu);
 }
 
+bool rm_ldn_quest_state(unsigned *pending) {
+    pthread_mutex_lock(&g_ldn_mu);
+    RmNetLdnOps ops = g_ldn_ops ? *g_ldn_ops : (RmNetLdnOps){0};
+    pthread_mutex_unlock(&g_ldn_mu);
+    if (!ops.net_up || !ops.net_up()) return false;
+    unsigned mask = 0;
+    if (ops.actor_pending)
+        for (unsigned i = 0; i < 4; i++) if (ops.actor_pending(i)) mask |= 1u << i;
+    *pending = mask;
+    return true;
+}
+
 // Diagnostics only. Keep live owners under the socket lock, never the UI callback.
 // Compare effective ports, including those assigned for open(0).
 int rm_net_ldn_shared(RmLdnBinding out[RM_LDN_MAX]) {
