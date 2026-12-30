@@ -5,13 +5,13 @@
 ## 1. 状态
 
 - `git status` 干净；`origin/master` = 本地 `master` = `090755ba`（`7ba4a3ac..090755ba` 共 6 提交：`bff1890a`/`58e6476d` 两个 PR merge + `2a16e4c8` 内容注册扩容 + `090755ba` 联邦 + PR 分支提交）。
-- GitHub 上 **无 open PR**（#79/#80 已合并）；`docs-links: 104 files, 0 broken`。
+- GitHub 上 **无 open PR**（#79/#80 已合并）；`docs-links: 105 files, 0 broken`。
 
 ## 2. 独立验证（Linux x86_64，`TMPDIR=workspace/.work/tmp`，日志已清理）
 
 | 检查 | 结果 |
 |---|---|
-| `make ci` | **rc0**：`test-runtime-mod` 双后端各 **2650 checks / 0 failures**；docs-links **104/0**；`rmod_check 35 / rmod_list 18 / rmod_pack 7 / rmod_new 4 / rmod_audit 3`；native-abi v17/992B、layering、license-bundle、audio-pack 57、hit-settle 12、mod-shaders、touch-buttons、settings-locale(2+6) 通过；15 示例 0/0 |
+| `make ci` | **rc0**：`test-runtime-mod` 双后端各 **2650 checks / 0 failures**；docs-links **105/0**；`rmod_check 35 / rmod_list 18 / rmod_pack 7 / rmod_new 4 / rmod_audit 3`；native-abi v17/992B、layering、license-bundle、audio-pack 57、hit-settle 12、mod-shaders、touch-buttons、settings-locale(2+6) 通过；15 示例 0/0 |
 | `make test-gu-content` | **rc0**：Embedded GU adapter OK（JIT=0/1 各 **466 hooks / 439 originals**；mixed **478 hooks / 451 originals**；invalid/full 通过；含 towns、motion_banks、style） |
 | 宿主导出 | `tools/check_host_symbols.py` **67 项**（65 + `rm_native_town_query_v1`/`rm_native_town_request_v1`） |
 | `rmtool catalog`（RM-Tools 侧） | 21 hooks / 23 events / **67 exports** / **195 wasm_imports** / **193 lua_api** / 21 manifest / 15 content_fields |
