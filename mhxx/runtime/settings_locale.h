@@ -761,6 +761,8 @@ static inline const char *settings_text_ko(const char *english) {
         {"Custom live colour", "사용자 지정 입력 색"},
         {"Privacy mask", "개인정보 가리기"},
         {"On: while Streamer mode is on, save/game folder paths are masked in this menu. Off: shown as usual.", "켜기: 스트리머 모드가 켜져 있으면 이 메뉴의 저장/게임 폴더 경로를 가립니다. 끄기: 그대로 표시합니다."},
+        {"Cloud saves", "클라우드 저장"},
+        {"Opens the MHXX CLOUD panel: connect to JianguoYun WebDAV, list /MH存档/MHXXS, upload the current Switch save and download a selected archive.", "MHXX CLOUD 패널을 엽니다. JianguoYun WebDAV에 연결해 /MH存档/MHXXS를 나열하고, 현재 Switch 저장을 업로드하거나 선택한 파일을 다운로드합니다."},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].ko;
@@ -1237,6 +1239,8 @@ static inline const char *settings_text(int language, const char *english) {
         {"Custom live colour", "Color de pulsación personalizado"},
         {"Privacy mask", "Máscara de privacidad"},
         {"On: while Streamer mode is on, save/game folder paths are masked in this menu. Off: shown as usual.", "Activado: con el modo streamer activado, las rutas de las carpetas de guardado/juego se ocultan en este menú. Desactivado: se muestran como siempre."},
+        {"Cloud saves", "Guardado en la nube"},
+        {"Opens the MHXX CLOUD panel: connect to JianguoYun WebDAV, list /MH存档/MHXXS, upload the current Switch save and download a selected archive.", "Abre el panel MHXX CLOUD: conecta con JianguoYun WebDAV, lista /MH存档/MHXXS, sube el guardado actual de Switch y descarga un archivo seleccionado."},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

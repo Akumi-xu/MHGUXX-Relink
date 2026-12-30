@@ -142,3 +142,9 @@ make test-cloud-linux
 javac -encoding UTF-8 -cp "android/libs/*" -d build/dav-check android/java/io/github/mhsave/WebDavClient.java cloud/tests/DavListTest.java
 java -cp "build/dav-check;android/libs/*" DavListTest
 ```
+
+## MHXX Switch (`MHXXS`)
+
+The Rust crate also validates MHXX Switch saves (`MHXXS`, 4,726,188 bytes: the 3DS save with the Switch's 36-byte
+header) and the `/MH存档/MHXXS` folder. This is used by the vendored MHXX runtime's cloud panel (`mhxx/cloud`); the
+MHGU panel's own buttons still list MHGU and 3DS MHXX.

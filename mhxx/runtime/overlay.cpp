@@ -478,6 +478,42 @@ static const char *japanese_font(void) {
     return nullptr;
 }
 
+// Chinese for the MHXX CLOUD panel and the cloud library's error messages (the Hangul/Japanese fonts may not have
+// every simplified character). Optional: a missing font only shows boxes in those messages.
+static const char *chinese_font(void) {
+    static const char *const paths[] = {
+        "fonts/menu-cn.ttf", "fonts/menu-cn.otf", "fonts/cloud-cjk.otf",
+#ifdef _WIN32
+        nullptr,
+#else
+        "/system/fonts/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+#endif
+    };
+    static char windows[512];
+    for (const char *p : paths) {
+        if (!p) {
+            const char *w = getenv("WINDIR");
+            for (const char *name : {"msyh.ttc", "msyh.ttf", "simsun.ttc", "simhei.ttf"}) {
+                snprintf(windows, sizeof windows, "%s\\Fonts\\%s", w && *w ? w : "C:\\Windows", name);
+                if (FILE *f = fopen(windows, "rb")) {
+                    fclose(f);
+                    return windows;
+                }
+            }
+            continue;
+        }
+        if (FILE *f = fopen(p, "rb")) {
+            fclose(f);
+            return p;
+        }
+    }
+    return nullptr;
+}
+
 void overlay_init(const char *font_path, float font_size, int menu_key) {
 #ifdef MHGU_NULL_BACKEND
     return;
@@ -508,6 +544,15 @@ void overlay_init(const char *font_path, float font_size, int menu_key) {
         merge.SizePixels = g_font_size;
         bool ok = io.Fonts->AddFontFromFileTTF(ja, g_font_size, &merge) != nullptr;
         LOG("[overlay] Japanese font %s%s\n", ja, ok ? "" : ": could not be read");
+    }
+    if (const char *zh = chinese_font()) {
+        if (const char *ko = korean_font(); !ko || strcmp(ko, zh) != 0) {
+            ImFontConfig merge;
+            merge.MergeMode = true;
+            merge.SizePixels = g_font_size;
+            bool ok = io.Fonts->AddFontFromFileTTF(zh, g_font_size, &merge) != nullptr;
+            LOG("[overlay] Chinese font %s%s\n", zh, ok ? "" : ": could not be read");
+        }
     }
     ImGui::StyleColorsDark();
     forge_style(ImGui::GetStyle());

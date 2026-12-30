@@ -1,4 +1,14 @@
 #include "settings_panel.h"
+#ifndef __ANDROID__
+#include "cloud_panel.h"
+extern "C" const char *g_save_dir;
+static void open_cloud() {
+    const char *folder = std::getenv("MHGU_SAVE_DIR");
+    if (!folder || !*folder) folder = g_save_dir;
+    if (!folder || !*folder) return;
+    cloud_open(std::string(folder) + "/save_0/system");
+}
+#endif
 #include "config.h"
 #include "menu_confirm.h"
 #include "settings_locale.h"
@@ -1720,6 +1730,8 @@ std::vector<Row> main_rows() {
         add_bool(r, "bonus", "Bonus content", &c.bonus_content, ini("BonusContent"));
 #ifndef __ANDROID__  // (Android: its own tab's Save folder)
         header(r, "save.header", tr("Save data"));
+        action(r, "cloud.open", tr("Cloud saves"), []() { open_cloud(); });
+        r.back().help = tr("Opens the MHXX CLOUD panel: connect to JianguoYun WebDAV, list /MH存档/MHXXS, upload the current Switch save and download a selected archive.");
         text(r, "save.location", "Save folder", c.save_location, sizeof c.save_location,
              *c.save_location ? privacy_path(c.save_location) : tr("Default folder"), ini("SaveLocation"));
         r.back().help = tr("Where the save is kept (the folder that holds save_0), for example on another drive or in a folder you sync. Type a path, or use Choose folder. Press Save, then restart the game. Your current save is not moved: copy the save_0 folder there first.");
@@ -2413,6 +2425,13 @@ void settings_panel_before_frame(bool open) {
     if (!open && voice_test_on()) voice_test(false);  // (the mic test: only while the menu shows it)
     if (!open && !request_exit.load())
         return;
+#ifndef __ANDROID__
+    if (cloud_visible()) {
+        ImGui::SetKeyOwner(ImGuiKey_GamepadFaceRight, 0x6d686775, ImGuiInputFlags_LockThisFrame);
+        ImGui::SetKeyOwner(ImGuiKey_Escape, 0x6d686775, ImGuiInputFlags_LockThisFrame);
+        return;
+    }
+#endif
     const ImGuiKey keys[] = {ImGuiKey_GamepadFaceRight,
                              ImGuiKey_GamepadFaceLeft,
                              ImGuiKey_GamepadFaceUp,
@@ -2444,6 +2463,9 @@ void settings_panel_before_frame(bool open) {
 }
 void settings_panel(bool *open) {
     if (!*open) {
+#ifndef __ANDROID__
+        cloud_hide();
+#endif
         s.editing = false;
         is_dirty = false;
         is_confirming = false;
@@ -2469,6 +2491,13 @@ void settings_panel(bool *open) {
         cheats_rescan();  // (files added, edited or removed since the last time count from now)
         load_cheats();
     }
+#ifndef __ANDROID__
+    if (cloud_visible()) {
+        cloud_draw(request_back.exchange(false) || pressed(ImGuiKey_GamepadFaceRight) || pressed(ImGuiKey_Escape));
+        s.focus_request = true;
+        return;
+    }
+#endif
     if (request_exit.exchange(false) && s.view != View::Exit) {  // (the window's X: to the desktop)
         s.leave_to = 0;
         push(View::Exit, "dialog.cancel");
