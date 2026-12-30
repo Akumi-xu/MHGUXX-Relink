@@ -152,6 +152,7 @@ typedef struct {
     char audio_device[256];   // [Audio] Device: the playback device's name as SDL gives it; "" (or "Default") the system's
                               // default, followed when it changes (runtime/services/audio.c)
     int combo_window;        // [Controls] ComboInputWindow: COMBO_*, how long a press waits for a second button
+    int gyro;                 // [Controls] Gyro: the controller's motion sensors as the six-axis sensor, for mods (runtime/motion.c)
     char ldn_server[256];     // [Multiplayer] Server: hub server for internet hubs (host[:port]); "" the default, "Off" none
     char ldn_key[64];         // [Multiplayer] Key: matchmaking key, hubs seen only by players with the same; "" public
     int ldn_direct;           // [Multiplayer] Direct: in an internet hub, game packets go straight between the players when
@@ -169,6 +170,8 @@ typedef struct {
     int fxaa_mode;            // [Anti-aliasing] FXAAMode: FXAA_*, which FXAA draws while FXAA is on
     int aniso;                // [Graphics] AnisotropicFiltering: 1 (off: the game's own), 2, 4, 8, 16: at least that much on
                               // the game's mipmapped textures (nvn/vulkan/textures.c vk_sampler)
+    int texture_dump;         // [Graphics] TextureDump: the game's textures saved to textures/dump/ (nvn/vulkan/texpack.c)
+    int texture_pack;         // [Graphics] TexturePack: TEXPACK_*, which of textures/load/ is used (nvn/vulkan/texpack.c)
     int smooth_gradients;     // [Graphics] SmoothGradients: the game's RGBA8 render targets as RGBA16 (nvn/vulkan/textures.c)
     int fix_kerning;          // [Graphics] FixKerning: UI text at exact places, even margins, kerning (hle/textlayout.c)
     int fix_walk_cycle;       // [Graphics] FixWalkCycle: the village walk's root motion evened out as it loads (hle/walkcycle.c)
@@ -265,6 +268,7 @@ enum { BOTTOM_WINDOW_FULL, BOTTOM_WINDOW_WINDOWED };
 // This is to ensure gameplay remains stable on PC, while still allowing players to opt into crossplay by specifying a matchmaking key themselves.
 #define LDN_DEFAULT_SERVER "hub.mekcck.online"
 enum { UPDATES_ASK, UPDATES_AUTO, UPDATES_OFF };
+enum { TEXPACK_AUTO, TEXPACK_OFF, TEXPACK_GEAR, TEXPACK_ALL };  // [Graphics] TexturePack
 enum { HDR_GAMMA_OFF, HDR_GAMMA_22, HDR_GAMMA_24 };                   // [HDR] GammaCorrection
 enum { HDR_TONEMAP_VANILLA, HDR_TONEMAP_NONE, HDR_TONEMAP_RENODRT };  // [HDR] ToneMapper
 enum { HDR_FORMAT_AUTO, HDR_FORMAT_HDR10, HDR_FORMAT_SCRGB };  // [HDR] HDRFormat
@@ -292,6 +296,11 @@ extern uint32_t g_render_host[2];  // the 3D picture's real size: g_render_size,
 extern float g_rscale[2];          // resolution scaling: g_render_host / g_render_size (1: off). The game renders at
                                    // g_render_size, the renderer its screen-sized targets this much larger (textures.c)
 extern float g_render_aspect;      // the picture's shape, 1:1..10 (0.5..10 input; Auto = the window's): the 3D cameras' aspect (tools/gen.py PATCHES)
+extern char g_gpu_name[128];       // the Vulkan device's name (nvn/vulkan/device.c; empty before it is made)
+extern uint64_t g_gpu_vram;        // the card's largest device-local heap, bytes (TexturePack Auto); 0: not known
+extern int g_gpu_integrated;       // it shares the computer's memory (TexturePack Auto)
+int texpack_recommended(uint64_t vram, int integrated);  // TEXPACK_* for that graphics card
+int texpack_effective(void);       // TEXPACK_* in use (TexturePack Auto: texpack_recommended)
 extern float g_fov_scale;          // boot diagnostic value; camera_fovy reads config_live_fov()
 extern uint32_t g_ui_size[2];      // the game's 2D canvas size (tools/gen.py PATCHES: 0xdbcd48, 0xdbcd54)
 extern float g_ui_anchor_aspect;   // the HUD's width / height, 16:9 .. g_render_aspect (nvn/vulkan/exec.c)

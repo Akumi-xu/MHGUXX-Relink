@@ -1686,7 +1686,11 @@ static void overlay_start(const char **layers, int nl) {
     if (!file[0] || !forge_config_load(file, &cfg)) trace("Failed to load config, using defaults");
     int level = log_level_of(cfg.level);
     if (!env_level) log_level = level >= 0 ? level : 3;
-    overlay_init(font[0] ? font : NULL, cfg.font_size, cfg.key);
+    // the menu key is the port's ([Controls] ForgeMenuKey), not a mod's config.ini
+    if (cfg.key != 73 && cfg.key != config_live_forge_key())
+        LOG("[forge] config.ini [menu] key %d (%s) not used: the menu key is [Controls] ForgeMenuKey\n", cfg.key,
+            SDL_GetScancodeName((SDL_Scancode)cfg.key));
+    overlay_init(font[0] ? font : NULL, cfg.font_size, config_live_forge_key());
 }
 
 // The trampoline and stub regions of Forge's hooks (once: the test hooks come before the plugins)

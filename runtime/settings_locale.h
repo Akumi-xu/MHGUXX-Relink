@@ -1134,6 +1134,14 @@ static inline const char *settings_text_zh(const char *english) {
         {"Voice chat", "语音聊天"},
         {"Voice volume (%)", "语音音量 (%)"},
         {"You", "你"},
+        {"All", "全部"},
+        {"Dump textures", "导出纹理"},
+        {"Gear", "装备"},
+        {"High-resolution textures", "高清纹理"},
+        {"Loads upscaled pictures from textures/load/ (tools/texpack/upscale.py). Auto picks by the graphics card's memory; Gear replaces equipment, All also monsters. Takes effect after a restart.", "从 textures/load/ 加载放大后的图片（tools/texpack/upscale.py）。自动按显卡显存选择；装备只替换装备，全部还会替换怪物。重启后生效。"},
+        {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "将游戏加载的每个纹理保存为 textures/dump/ 下的 PNG，用于制作高清纹理包。重启后生效。"},
+        {"Motion sensors", "动作感应器"},
+        {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "将手柄的陀螺仪和加速度计作为游戏的六轴传感器，供模组使用。关闭：始终静止。"},
     };
     for (unsigned i = 0; i < sizeof zh / sizeof *zh; i++)
         if (!strcmp(zh[i].en, english)) return zh[i].zh;
@@ -2266,6 +2274,14 @@ static inline const char *settings_text_ko(const char *english) {
         {"Voice chat", "음성 채팅"},
         {"Voice volume (%)", "음성 볼륨 (%)"},
         {"You", "나"},
+        {"All", "모두"},
+        {"Dump textures", "텍스처 덤프"},
+        {"Gear", "장비"},
+        {"High-resolution textures", "고해상도 텍스처"},
+        {"Loads upscaled pictures from textures/load/ (tools/texpack/upscale.py). Auto picks by the graphics card's memory; Gear replaces equipment, All also monsters. Takes effect after a restart.", "textures/load/에서 확대된 이미지를 불러옵니다(tools/texpack/upscale.py). 자동은 그래픽 카드 메모리에 따라 고릅니다. 장비는 장비만, 모두는 몬스터도 바꿉니다. 재시작 후 적용됩니다."},
+        {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "게임이 불러오는 모든 텍스처를 textures/dump/에 PNG로 저장하여 고해상도 팩을 만들 수 있게 합니다. 재시작 후 적용됩니다."},
+        {"Motion sensors", "모션 센서"},
+        {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "컨트롤러의 자이로와 가속도계를 게임의 6축 센서로 사용합니다(모드용). 끄기: 항상 정지 상태."},
     };
     for (unsigned i = 0; i < sizeof ko / sizeof *ko; i++)
         if (!strcmp(ko[i].en, english)) return ko[i].ko;
@@ -3407,6 +3423,14 @@ static inline const char *settings_text(int language, const char *english) {
         {"Voice chat", "Chat de voz"},
         {"Voice volume (%)", "Volumen de voz (%)"},
         {"You", "Tú"},
+        {"All", "Todo"},
+        {"Dump textures", "Volcar texturas"},
+        {"Gear", "Equipo"},
+        {"High-resolution textures", "Texturas de alta resolución"},
+        {"Loads upscaled pictures from textures/load/ (tools/texpack/upscale.py). Auto picks by the graphics card's memory; Gear replaces equipment, All also monsters. Takes effect after a restart.", "Carga imágenes ampliadas desde textures/load/ (tools/texpack/upscale.py). Automático elige según la memoria de la tarjeta gráfica; Equipo reemplaza el equipo, Todo también los monstruos. Se aplica tras reiniciar."},
+        {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "Guarda cada textura que carga el juego en textures/dump/ como PNG, para hacer un paquete de alta resolución. Se aplica tras reiniciar."},
+        {"Motion sensors", "Sensores de movimiento"},
+        {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "El giroscopio y el acelerómetro del mando como el sensor de seis ejes del juego, para mods. Desactivado: siempre en reposo."},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

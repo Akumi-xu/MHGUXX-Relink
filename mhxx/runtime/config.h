@@ -118,6 +118,8 @@ typedef struct {
     char ldn_key[64];         // [Multiplayer] Key: matchmaking key, hubs seen only by players with the same; "" public
     char chat_key[32];        // [Controls] ChatKey: the key that opens a line of chat (runtime/hle/chat.c), by SDL's
                               // name for it ("/", "Y"...); "" none
+    char forge_key[32];       // [Controls] ForgeMenuKey: the key that opens Forge's menu (runtime/overlay.cpp), by
+                              // SDL's name; "" none
     int fxaa_mode;            // [Anti-aliasing] FXAAMode: FXAA_*, which FXAA draws while FXAA is on
     int texture_dump;         // [Graphics] TextureDump: textures saved to textures/dump/ (nvn/vulkan/texpack.c)
     int texture_pack;         // [Graphics] TexturePack: TEXPACK_*, which of textures/load/ is used (nvn/vulkan/texpack.c)
@@ -226,6 +228,7 @@ int config_live_menu_confirm(void);
 int config_live_background_input(void);
 int config_live_combo_window(void);
 int config_live_chat_key(void);  // [Controls] ChatKey as an SDL scancode (0: none)
+int config_live_forge_key(void); // [Controls] ForgeMenuKey as an SDL scancode (0: none)
 int config_live_bind(int bind, int slot);  // [Keybinds]: one of BIND_*'s keys (Config.binds)
 int config_live_pad_bind(int pad);         // [Controller]: PAD_*'s PAD_SRC_* (Config.pad_binds)
 int config_live_fxaa_mode(void);

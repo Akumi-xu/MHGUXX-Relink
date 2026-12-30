@@ -1124,6 +1124,14 @@ static inline const char *settings_text_de(const char *english) {
         {"Voice chat", "Sprachchat"},
         {"Voice volume (%)", "Sprachlautstärke (%)"},
         {"You", "Du"},
+        {"All", "Alle"},
+        {"Dump textures", "Texturen exportieren"},
+        {"Gear", "Ausrüstung"},
+        {"High-resolution textures", "Hochauflösende Texturen"},
+        {"Loads upscaled pictures from textures/load/ (tools/texpack/upscale.py). Auto picks by the graphics card's memory; Gear replaces equipment, All also monsters. Takes effect after a restart.", "Lädt hochskalierte Bilder aus textures/load/ (tools/texpack/upscale.py). Auto wählt nach dem Speicher der Grafikkarte; Ausrüstung ersetzt Ausrüstung, Alle auch Monster. Wirkt nach einem Neustart."},
+        {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "Speichert jede vom Spiel geladene Textur als PNG in textures/dump/, um ein hochauflösendes Paket zu erstellen. Wirkt nach einem Neustart."},
+        {"Motion sensors", "Bewegungssensoren"},
+        {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "Gyroskop und Beschleunigungssensor des Controllers als Sechs-Achsen-Sensor des Spiels, für Mods. Aus: immer in Ruhe."},
     };
     for (unsigned i = 0; i < sizeof de / sizeof *de; i++)
         if (!strcmp(de[i].en, english)) return de[i].de;

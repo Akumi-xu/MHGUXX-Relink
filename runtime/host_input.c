@@ -2333,6 +2333,7 @@ static void stick_deadzone(int *x, int *y, int percent) {
 void host_input_update(void) {
     if (nscript < 0) script_parse();
     rumble_update();
+    { void motion_update(SDL_Gamepad *); motion_update(pad); }  // (the gyro: runtime/motion.c)
     if (menuptr_take_confirm()) {  // (a menu's row clicked and now selected; held on: A held with it)
         host_input_press("A", 12);
         menu_a_hold = menu_lmb_down;

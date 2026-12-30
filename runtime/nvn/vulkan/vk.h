@@ -169,6 +169,7 @@ typedef struct TexBackend {
     uint64_t data_hash, sample_hash, checked_frame, full_frame;
     uint32_t wgen;       // page write tracking generation at the last upload check
     bool presented;
+    bool replaced;       // a texture pack's picture stands in for the game's (texpack.c, vk_tex_replace)
     void *pending_rgba;  // host-produced pixels waiting to be uploaded on the render thread
     uint32_t pending_w, pending_h, pending_stride;
     uint8_t astc_bw, astc_bh;  // ASTC without GPU support: decoded to RGBA8 on upload (runtime/nvn/astc.c)
@@ -226,6 +227,11 @@ void vk_defer_framebuffer(VkFramebuffer f);
 void vk_defer_buffer(VkBuffer b, VmaAllocation mem);
 void vk_collect_dead(void);
 void vk_views_forget(TexBackend *b);  // drop (deferred) the cached views of an image being replaced
+// Texture packs (texpack.c): dump the game's textures, and replace one with a pack's picture (RGBA8, own mip levels).
+void texpack_first_upload(NvnTexture *t, const uint8_t *mem, VkFormat vf, bool linear);
+uint64_t texpack_key(const uint8_t *level0, uint64_t size, uint32_t w, uint32_t h, uint32_t nvn_format);
+bool texpack_replace(NvnTexture *t, TexBackend *b, const uint8_t *mem, VkFormat vf, bool linear);
+bool vk_tex_replace(TexBackend *b, const uint8_t *rgba, uint32_t w, uint32_t h, bool srgb, uint32_t max_levels);
 uint64_t vk_frame_counter(void);
 // Guest memory [addr, addr + size) (guest addresses) changed since generation `since`? 0 no, 1 yes, -1 unknown.
 int vk_pages_changed(uint64_t addr, uint64_t size, uint32_t since, uint32_t *now);

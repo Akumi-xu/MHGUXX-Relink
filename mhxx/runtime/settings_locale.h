@@ -724,6 +724,7 @@ static inline const char *settings_text_ko(const char *english) {
         {"Original, 3_11", "Original(원래), 3_11"},
         {"NativeAA, Quality, Balanced, Performance, UltraPerformance", "NativeAA, Quality(품질), Balanced(균형), Performance(성능), UltraPerformance(최고 성능)"},
         {"NativeAA", "네이티브 AA"},
+        {"Press the key for the Forge menu (Esc: cancel)", "Forge 메뉴의 키를 누르세요 (Esc: 취소)"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].ko;
@@ -1163,6 +1164,7 @@ static inline const char *settings_text(int language, const char *english) {
         {"FSR overrides MSAA and FXAA while active.", "FSR sustituye MSAA y FXAA mientras está activo."},
         {"Invalid FSR quality, sharpness or reactive mask.", "Calidad, nitidez o máscara reactiva de FSR no válidas."},
         {"Off (FSR)", "No (FSR)"},
+        {"Press the key for the Forge menu (Esc: cancel)", "Pulsa la tecla para el menú de Forge (Esc: cancelar)"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

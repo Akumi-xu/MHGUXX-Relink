@@ -65,6 +65,7 @@
     .background_input = 1,                                                                          \
     .combo_window = COMBO_LENIENT,                                                                  \
     .chat_key = "/",                                                                                \
+    .forge_key = "Insert",                                                                          \
     .menu_chord = 1,                                                                                \
     .gyro = 1,                                                                                \
     /* [Mouse] */                                                                                   \
@@ -318,6 +319,10 @@ static const char DEFAULT_INI[] =
     "; nothing for none\n"
     "; Default: /\n"
     "ChatKey = /\n"
+    "\n"
+    "; The key that opens Forge's menu, by the name the settings menu shows it (Insert by default); none: \"\"\n"
+    "; Default: Insert\n"
+    "ForgeMenuKey = Insert\n"
     "\n"
     "[Mouse]\n"
     "; Mouse sensitivity\n"
@@ -730,6 +735,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Controls", "Gyro", gyro, false),
     {"Controls", "ComboInputWindow", SET_CHOICE, F(combo_window), 0, 0, 0, "Lenient,Strict", NULL, false, ERR_MISC},
     {"Controls", "ChatKey", SET_TEXT, F(chat_key), sizeof g_config.chat_key, 0, 0, NULL, NULL, false, ERR_MISC},
+    {"Controls", "ForgeMenuKey", SET_TEXT, F(forge_key), sizeof g_config.forge_key, 0, 0, NULL, NULL, false, ERR_MISC},
     {"Mouse", "MouseSensitivity", SET_FLOAT, F(mouse_sensitivity), 0, 0.1f, 10.0f, NULL, NULL, false, ERR_VIEW},
     KEYS("MoveUp", BIND_MOVE_UP), KEYS("MoveDown", BIND_MOVE_DOWN), KEYS("MoveLeft", BIND_MOVE_LEFT),
     KEYS("MoveRight", BIND_MOVE_RIGHT), KEYS("Walk", BIND_WALK), KEYS("A", BIND_A), KEYS("B", BIND_B), KEYS("X", BIND_X),

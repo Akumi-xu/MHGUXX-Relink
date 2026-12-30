@@ -1124,6 +1124,14 @@ static inline const char *settings_text_ru(const char *english) {
         {"Voice chat", "Голосовой чат"},
         {"Voice volume (%)", "Громкость голоса (%)"},
         {"You", "Вы"},
+        {"All", "Все"},
+        {"Dump textures", "Выгрузить текстуры"},
+        {"Gear", "Снаряжение"},
+        {"High-resolution textures", "Текстуры высокого разрешения"},
+        {"Loads upscaled pictures from textures/load/ (tools/texpack/upscale.py). Auto picks by the graphics card's memory; Gear replaces equipment, All also monsters. Takes effect after a restart.", "Загружает увеличенные изображения из textures/load/ (tools/texpack/upscale.py). Авто выбирает по памяти видеокарты; Снаряжение заменяет снаряжение, Все также монстров. Вступает в силу после перезапуска."},
+        {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "Сохраняет каждую загружаемую игрой текстуру в textures/dump/ как PNG для создания высокого разрешения пакета. Вступает в силу после перезапуска."},
+        {"Motion sensors", "Датчики движения"},
+        {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "Гироскоп и акселерометр контроллера как шестиосевой датчик игры, для модов. Выкл.: всегда в покое."},
     };
     for (unsigned i = 0; i < sizeof ru / sizeof *ru; i++)
         if (!strcmp(ru[i].en, english)) return ru[i].ru;

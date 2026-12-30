@@ -123,6 +123,8 @@
     /* [Graphics] */                                                                                \
     .draw_distance = 1.0f,                                                                          \
     .aniso = 1,                                                                                     \
+    .texture_dump = 0,                                                                              \
+    .texture_pack = TEXPACK_AUTO,                                                                    \
     .smooth_gradients = 0,                                                                         \
     .fix_walk_cycle = 1,                                                                            \
     .fix_kerning = 1,                                                                               \
@@ -169,6 +171,7 @@
     .persistent_lock_on = 0,                                                                        \
     .kbm_prompts = 1,                                                                               \
     .combo_window = COMBO_LENIENT,                                                                  \
+    .gyro = 1,                                                                                      \
     .chat_key = "/",                                                                                \
     .pause_key = "Pause",                                                                           \
     .forge_key = "Insert",                                                                          \
@@ -262,6 +265,18 @@ uint32_t g_render_size[2] = {1920, 1080};
 uint32_t g_render_host[2] = {1920, 1080};
 float g_rscale[2] = {1.0f, 1.0f};
 uint32_t g_gpu_pool_size = 0x35200000u;  // the game's GPU pool for render targets and textures (gen.py PATCHES)
+char g_gpu_name[128];
+uint64_t g_gpu_vram;
+int g_gpu_integrated;
+int texpack_recommended(uint64_t vram, int integrated) {
+    const uint64_t GB = 1024ull * 1024 * 1024;
+    if (!vram) return TEXPACK_GEAR;  // (not known: the light one)
+    if (integrated) return vram >= GB * 3 / 2 ? TEXPACK_GEAR : TEXPACK_OFF;
+    return vram < GB * 3 / 2 ? TEXPACK_OFF : vram < GB * 7 / 2 ? TEXPACK_GEAR : TEXPACK_ALL;
+}
+int texpack_effective(void) {
+    return g_config.texture_pack == TEXPACK_AUTO ? texpack_recommended(g_gpu_vram, g_gpu_integrated) : g_config.texture_pack;
+}
 float g_render_aspect = 16.0f / 9.0f;
 float g_fov_scale = 1.0f;
 uint32_t g_ui_size[2] = {1280, 720};
@@ -418,6 +433,15 @@ static const char DEFAULT_INI[] =
     "; Off, 2x, 4x, 8x, 16x\n"
     "; Default: Off\n"
     "AnisotropicFiltering = Off\n"
+    "\n"
+    "; Save every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack\n"
+    "; Default: Off\n"
+    "TextureDump = Off\n"
+    "\n"
+    "; High-resolution textures from textures/load/ (tools/texpack/upscale.py): Off none, Gear equipment, All also monsters\n"
+    "; Auto, Off, Gear, All\n"
+    "; Default: Auto\n"
+    "TexturePack = Auto\n"
     "\n"
     "; Renders the picture with 16 bits per colour instead of 8, so dark skies and soft glows show no colour bands.\n"
     "; Slightly impacts GPU performance.\n"
@@ -647,6 +671,10 @@ static const char DEFAULT_INI[] =
     "; nothing for none\n"
     "; Default: /\n"
     "ChatKey = /\n"
+    "\n"
+    "; The controller's motion sensors (gyro, accelerometer) as the game's six-axis sensor, for mods\n"
+    "; Default: On\n"
+    "Gyro = On\n"
     "\n"
     "; Pause/Suspend: the key that pauses the game and resumes it (Esc and Enter resume it too). Offline only: not in a\n"
     "; hub or with Hunter Search, and not while the game saves. A key's name as the settings menu shows it, or nothing\n"
@@ -1328,6 +1356,8 @@ const ConfigSetting g_settings[] = {
     {"Graphics", "DrawDistance", SET_FLOAT, F(draw_distance), 0, 0.0f, 10.0f, NULL, NULL, false, ERR_DRAW},
     {"Graphics", "AnisotropicFiltering|Anisotropy|AF", SET_CHOICE, F(aniso), 0, 0, 0, "Off|none|0|1|1x,2x|2,4x|4,8x|8,16x|16",
      aniso_values, false, ERR_MISC},
+    ON_OFF("Graphics", "TextureDump", texture_dump, true),
+    {"Graphics", "TexturePack", SET_CHOICE, F(texture_pack), 0, 0, 0, "Auto,Off|none,Gear|equipment,All|on", NULL, true, ERR_MISC},
     ON_OFF("Graphics", "SmoothGradients", smooth_gradients, false),
     ON_OFF("Graphics", "FixKerning", fix_kerning, false),
     ON_OFF("Graphics", "FixWalkCycle", fix_walk_cycle, true),
@@ -1380,6 +1410,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Controls", "MenuChord", menu_chord, false),
     ON_OFF("Controls", "TitleBackExit", title_back_exit, false),
     {"Controls", "ComboInputWindow", SET_CHOICE, F(combo_window), 0, 0, 0, "Lenient,Strict", NULL, false, ERR_MISC},
+    ON_OFF("Controls", "Gyro", gyro, false),
     {"Controls", "ChatKey", SET_TEXT, F(chat_key), sizeof g_config.chat_key, 0, 0, NULL, NULL, false, ERR_MISC},
     {"Controls", "PauseKey", SET_TEXT, F(pause_key), sizeof g_config.pause_key, 0, 0, NULL, NULL, false, ERR_MISC},
     {"Controls", "ForgeMenuKey", SET_TEXT, F(forge_key), sizeof g_config.forge_key, 0, 0, NULL, NULL, false, ERR_MISC},

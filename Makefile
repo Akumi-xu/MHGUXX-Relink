@@ -1047,6 +1047,18 @@ $(B)/NotoEmoji-Regular.ttf: extras/fonts/NotoEmoji-Regular.ttf
 	cp $< $@
 cjkfont: $(addprefix $(B)/,$(BUNDLED_FONTS))
 
+# mhguxx-texextract: every texture in the game files as PNG, named as [Graphics] TextureDump names them
+# (tools/texextract/texextract.c): make texextract, then
+#   build/mhguxx-texextract <romfs folder> <output folder> [<mod romfs folder> ...]
+comma := ,
+TEXEXTRACT := $(B)/mhguxx-texextract$(if $(filter windows,$(PLATFORM)),.exe)
+TEXEXTRACT_SRC := tools/texextract/texextract.c runtime/nvn/tegra.c runtime/nvn/formats.c runtime/nvn/bcn.c runtime/nvn/astc.c
+.PHONY: texextract
+texextract: $(TEXEXTRACT)
+$(TEXEXTRACT): $(TEXEXTRACT_SRC) runtime/nvn/tegra.h runtime/nvn/bcn.h runtime/nvn/astc.h
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -pthread -o $@ $(TEXEXTRACT_SRC) $(if $(filter windows,$(PLATFORM)),-fuse-ld=lld -static-libgcc -Wl$(comma)-Bstatic -lz -lwinpthread -Wl$(comma)-Bdynamic,-lz)
+
 LICENSE_TXT = $(B)/licenses/LICENSE.txt $(B)/licenses/THIRD_PARTY_NOTICES.txt $(if $(AV_DEPS),$(B)/licenses/FFmpeg.txt) \
               $(if $(SDL_DEPS),$(B)/licenses/SDL3.txt) $(if $(SHADERC_DEPS),$(B)/licenses/shaderc.txt) \
               $(if $(ZSTD_DEPS),$(B)/licenses/zstd.txt) \

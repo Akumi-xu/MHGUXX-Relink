@@ -90,6 +90,8 @@ below.
   model. BSD 3-Clause License, reproduced below (third_party/rnnoise/COPYING).
 - Opus (voice chat's audio codec; not bundled): linked from the system when present, voice chat is disabled
   otherwise. BSD 3-Clause License, Copyright (c) 2001-2011 Xiph.Org Foundation, Skype Limited, Last.fm, et al.
+- Real-ESRGAN (realesrgan-ncnn-vulkan, github.com/xinntao/Real-ESRGAN): not bundled; tools/texpack/upscale.py
+  downloads the Windows release on first use to upscale the player's own texture pack. Its own license applies.
 
 - Noto Sans CJK SC (extras/mhguxx-relink-cjk.otf, shipped beside the program): the complete Chinese, Japanese and
   Korean fallback font for the host menu and mod UI. SIL Open Font License 1.1, Copyright 2014-2021 Adobe

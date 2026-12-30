@@ -52,9 +52,10 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 | --- | --- |
 | **Graphics** | Resolution, render resolution (supersampling), MSAA, FXAA, FSR 3.1 upscaling, HDR output, VSync, longer draw distance |
 | **Screens** | Any widescreen aspect ratio (16:10, 16:9 or anything wider), with HUD adjustment options for ultrawide |
+| **High-resolution textures** | Dump the game's textures (`[Graphics] TextureDump`) and load upscaled PNG packs (`[Graphics] TexturePack`, Auto / Off / Gear / All). `make texextract` and `tools/texpack/upscale.py` make a pack; details: [docs/HIGH-RES-TEXTURES.md](docs/HIGH-RES-TEXTURES.md) |
 | **Streamer mode** | A live input display (keyboard+mouse or controller, following the device last used or fixed; lights held keys/buttons/triggers/stick directions and analog stick positions, names extra buttons such as back paddles; a mouse movement gauge with an optional trail; last-8 input history with APM, total presses (KEYS) and best combo (COMBO), with KEYS/COMBO saved across runs and resettable; separate corner, Small/Medium/Large size and opacity for the controller and the keyboard, plus a compact keyboard; Dark/Blue/Gold/Hunter/Bright/Custom themes, Custom with user background/accent/live colours; privacy mask that hides friend codes, session codes and save paths in the menu and the cloud panel's account, password and status paths) for streams and recordings; F1 > Display > Streamer mode. Details: [docs/STREAMER-MODE.md](docs/STREAMER-MODE.md) |
 | **Frame rate** | Framerates anywhere between 30-240 fps, with fixes for bugs that GU normally has on emulators at high frame rates |
-| **Controls** | Almost any controller is supported (SDL), as well as native keyboard+mouse support. |
+| **Controls** | Almost any controller is supported (SDL), as well as native keyboard+mouse support. Controllers with motion sensors expose their gyro and accelerometer as the game's six-axis sensor for mods (`[Controls] Gyro`). |
 | **Touch controls (Android / HarmonyOS phones)** | On-screen sticks (the right stick and D-pad start hidden behind toggle buttons), direct-angle camera drag with a camera speed setting (`[Touch] CameraSpeed`), face and shoulder buttons with a per-button toggle/hold mode (tap once to hold, tap again to release), six optional combined buttons (also pressable from a controller button/back paddle or keyboard key, even with Touch controls off) and shortcuts, with 32 icon sets (113 icons each), icons that follow your weapon, complete drawn/sheathed state, style and Prowler, Hunter Art taps, item-bar swipe/tap, monster lock-on (target icon tap/hold, R3, padlock button) and a localized layout editor; on Android a connected controller hides the touch controls automatically and disconnecting brings them back (`[Touch] HideWithController`, on by default, can be turned off). Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
 | **Cloud saves (Windows / Linux / Android / HarmonyOS phones)** | **MHGU CLOUD**: back up, upload, download and restore your save with JianguoYun (Nutstore) WebDAV, keep local ZIP archives, and convert between MHGU and 3DS MHXX saves in either direction. Windows and Linux open the panel inside the settings menu; Android and HarmonyOS phones use the full-screen page. On Android and HarmonyOS phones, finishing a game save offers to upload a fresh cloud copy right away, and downloaded saves are staged and applied safely at the next start (cloud-save improvements and automatic cloud-save prompt adapted from XTH). Details: [cloud/README.md](cloud/README.md) |
 | **Multiplayer** | Online play through the "Local Wireless" feature. Comes preloaded with an online server, but you can also host your own or directly connect to friends by forwarding port 39500. |
@@ -271,7 +272,9 @@ Every setting is also in `mhguxx-relink.ini`, with a comment above each one that
   Quality / Balanced / Performance / UltraPerformance), `Sharpness`. The upscaler replaces MSAA and FXAA while it
   is on. SGSR 2 is Qualcomm's mobile upscaler for Adreno GPUs. Details: `docs/FSR-PORT.md`, `docs/SGSR2-PORT.md`
 - `[Graphics]`: `DrawDistance` (how far away people in the villages and the Hubs are still drawn: 1 = the game's,
-  2 = twice as far, 0.5 = half, 0 = no limit; up to 10)
+  2 = twice as far, 0.5 = half, 0 = no limit; up to 10), `TextureDump` (save the game's textures to
+  `textures/dump/`), `TexturePack` (Auto / Off / Gear / All: load upscaled pictures from `textures/load/`; see
+  [docs/HIGH-RES-TEXTURES.md](docs/HIGH-RES-TEXTURES.md))
 - `[HDR]`: `HDR` (Off / On, default Off: native HDR10 or scRGB output on an HDR display, a port of the RenoDX HDR mod
   for this game; turn HDR on in the system's display settings first), `PeakBrightness`, `GameBrightness`,
   `UIBrightness` (nits), `ToneMapper` (Vanilla / None / RenoDRT), `GammaCorrection` (Off / 2.2 / BT.1886),
@@ -289,7 +292,8 @@ Every setting is also in `mhguxx-relink.ini`, with a comment above each one that
   right corner while the game starts up and prepares its shaders; only in the ini, not in the settings menu)
 - `[Controls]`: `FaceButtons` (Position / Label), `MenuConfirm` (the settings menu's confirm button),
   `BackgroundInput` (On / Off: the controller keeps working while the game's window is in the background, such as
-  with a wiki in front of it; default On), `ComboInputWindow` (Lenient / Strict: how long the game waits for a
+  with a wiki in front of it; default On), `Gyro` (On / Off: the controller's motion sensors as the game's six-axis
+  sensor, for mods; default On), `ComboInputWindow` (Lenient / Strict: how long the game waits for a
   second button for inputs like the Hunting Horn's X+A; Lenient, the default, as long as at 30 fps at any frame
   rate, Strict a fixed number of frames, shorter the higher the frame rate)
 - `[Mouse]`: `MouseSensitivity` (1 = default, 0.1 to 10)

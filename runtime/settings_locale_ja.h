@@ -1124,6 +1124,14 @@ static inline const char *settings_text_ja(const char *english) {
         {"Voice chat", "ボイスチャット"},
         {"Voice volume (%)", "ボイス音量 (%)"},
         {"You", "あなた"},
+        {"All", "すべて"},
+        {"Dump textures", "テクスチャをダンプ"},
+        {"Gear", "装備"},
+        {"High-resolution textures", "高解像度テクスチャ"},
+        {"Loads upscaled pictures from textures/load/ (tools/texpack/upscale.py). Auto picks by the graphics card's memory; Gear replaces equipment, All also monsters. Takes effect after a restart.", "textures/load/ から拡大した画像を読み込みます（tools/texpack/upscale.py）。自動はグラフィックカードのメモリで選びます。装備は装備のみ、すべてはモンスターも置き換えます。再起動後に有効です。"},
+        {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "ゲームが読み込むすべてのテクスチャを textures/dump/ に PNG で保存し、高解像度パック作成に使います。再起動後に有効です。"},
+        {"Motion sensors", "モーションセンサー"},
+        {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "コントローラーのジャイロと加速度計をゲームの6軸センサーとして使います（MOD向け）。オフ：常に静止状態。"},
     };
     for (unsigned i = 0; i < sizeof ja / sizeof *ja; i++)
         if (!strcmp(ja[i].en, english)) return ja[i].ja;

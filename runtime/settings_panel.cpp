@@ -546,6 +546,8 @@ bool equal(const Config &a, const Config &b) {
     SAME(jit);
     SAME(draw_distance);
     SAME(aniso);
+    SAME(texture_dump);
+    SAME(texture_pack);
     SAME(smooth_gradients);
     SAME(fix_kerning);
     SAME(fix_walk_cycle);
@@ -617,6 +619,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(ui_anchor);
     SAME(background_input);
     SAME(combo_window);
+    SAME(gyro);
     SAME(volume);
     SAME(mute_in_background);
     SAME(voice_mode);
@@ -2706,6 +2709,8 @@ void reset_section() {
         c.jit = f.jit;
         c.draw_distance = f.draw_distance;
         c.aniso = f.aniso;
+        c.texture_dump = f.texture_dump;
+        c.texture_pack = f.texture_pack;
         c.smooth_gradients = f.smooth_gradients;
         c.fix_kerning = f.fix_kerning;
         c.fix_walk_cycle = f.fix_walk_cycle;
@@ -2755,6 +2760,7 @@ void reset_section() {
         c.menu_chord = f.menu_chord;
         c.title_back_exit = f.title_back_exit;
         c.combo_window = f.combo_window;
+        c.gyro = f.gyro;
         c.mouse_sensitivity = f.mouse_sensitivity;
         c.mouse_sensitivity_y = f.mouse_sensitivity_y;
         c.mouse_invert_y = f.mouse_invert_y;
@@ -3605,6 +3611,11 @@ std::vector<Row> main_rows() {
                    : c.aniso >= 2 ? 1
                                   : 0,
                    {tr("Off"), "2x", "4x", "8x", "16x"}, [](int v) { c.aniso = 1 << v; }, ini("AnisotropicFiltering"));
+        add_bool(r, "texdump", "Dump textures", &c.texture_dump, ini("TextureDump"));
+        r.back().help = tr("Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.");
+        add_choice(r, "texpack", "High-resolution textures", c.texture_pack, {tr("Auto"), tr("Off"), tr("Gear"), tr("All")},
+                   [](int v) { c.texture_pack = v; }, ini("TexturePack"));
+        r.back().help = tr("Loads upscaled pictures from textures/load/ (tools/texpack/upscale.py). Auto picks by the graphics card's memory; Gear replaces equipment, All also monsters. Takes effect after a restart.");
         add_bool(r, "smooth", "Smooth gradients", &c.smooth_gradients, ini("SmoothGradients"));
         add_bool(r, "kerning", "Fix kerning", &c.fix_kerning, ini("FixKerning"));
         add_bool(r, "walkcycle", "Smooth walk cycle", &c.fix_walk_cycle, ini("FixWalkCycle"));
@@ -3681,6 +3692,8 @@ std::vector<Row> main_rows() {
         add_bool(r, "kbm.prompts", "Keyboard button prompts", &c.kbm_prompts, ini("KeyboardPrompts"));
         add_choice(r, "combo", "Combo input window", c.combo_window, {tr("Lenient"), tr("Strict")},
                    [](int v) { c.combo_window = v; }, ini("ComboInputWindow"));
+        add_bool(r, "gyro", "Motion sensors", &c.gyro, ini("Gyro"));
+        r.back().help = tr("The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.");
         number(r, "mouse", tr("Mouse sensitivity"), &c.mouse_sensitivity, lo("MouseSensitivity"), hi("MouseSensitivity"), .05f, ini("MouseSensitivity"));
         number(r, "mouse.y", tr("Vertical sensitivity"), &c.mouse_sensitivity_y, lo("MouseSensitivityY"), hi("MouseSensitivityY"), .05f, ini("MouseSensitivityY"));
         add_bool(r, "mouse.invert", "Invert mouse Y", &c.mouse_invert_y, ini("MouseInvertY"));

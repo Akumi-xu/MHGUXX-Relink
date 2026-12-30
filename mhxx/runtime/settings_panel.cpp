@@ -386,7 +386,7 @@ bool equal(const Config &a, const Config &b) {
     if (memcmp(a.binds, b.binds, sizeof a.binds))
         return false;
     if (strcmp(a.ldn_join, b.ldn_join) || strcmp(a.nickname, b.nickname) || strcmp(a.ldn_server, b.ldn_server) || strcmp(a.ldn_key, b.ldn_key) ||
-        strcmp(a.chat_key, b.chat_key) || strcmp(a.talk_key, b.talk_key) || strcmp(a.save_dir, b.save_dir) || strcmp(a.save_location, b.save_location) || strcmp(a.game_dir, b.game_dir))
+        strcmp(a.chat_key, b.chat_key) || strcmp(a.forge_key, b.forge_key) || strcmp(a.talk_key, b.talk_key) || strcmp(a.save_dir, b.save_dir) || strcmp(a.save_location, b.save_location) || strcmp(a.game_dir, b.game_dir))
         return false;
     for (int n = 0; n < 4; ++n)
         if (a.hp.scale[n] != b.hp.scale[n])
@@ -773,9 +773,11 @@ const char *key_use(int code, int skip) {
         return tr("Chat key");
     if (skip != -2 && s.draft.voice_mode == 2 && code == (int)SDL_GetScancodeFromName(s.draft.talk_key))
         return tr("Talk key");
+    if (skip != -3 && code == (int)SDL_GetScancodeFromName(s.draft.forge_key))
+        return tr("Forge menu");
     return nullptr;
 }
-// Choosing a key: for a keybind (BIND_*, add: its second key), the chat key (-1) or the talk key (-2)
+// Choosing a key: for a keybind (BIND_*, add: its second key), the chat key (-1), the talk key (-2) or the Forge menu key (-3)
 void capture(int bind, bool add) {
     s.capture_bind = bind;
     s.capture_add = add;
@@ -795,6 +797,21 @@ void chat_key_row(std::vector<Row> &rows) {
         r.warn = true;
     }
     r.activate = []() { capture(-1, false); };
+    rows.push_back(std::move(r));
+}
+// The key that opens Forge's menu; red when something else already uses it
+void forge_key_row(std::vector<Row> &rows) {
+    Row r;
+    r.id = "forge.key";
+    r.title = tr("Forge menu");
+    keyed(r, ini("ForgeMenuKey"));
+    SDL_Scancode key = SDL_GetScancodeFromName(s.draft.forge_key);
+    r.value = key != SDL_SCANCODE_UNKNOWN ? s.draft.forge_key : tr("None");
+    if (const char *use = key != SDL_SCANCODE_UNKNOWN ? key_use((int)key, -3) : nullptr) {
+        r.value += std::string(" (") + tr("in use:") + " " + use + ")";
+        r.warn = true;
+    }
+    r.activate = []() { capture(-3, false); };
     rows.push_back(std::move(r));
 }
 // The Keybinds submenu: a row per keybind (its keys; red where one does something else too), the chat key
@@ -840,10 +857,12 @@ void keybind_rows(std::vector<Row> &r) {
     }
     header(r, "bind.other", tr("Chat"));
     chat_key_row(r);
+    forge_key_row(r);
     action(r, "bind.reset", tr("Reset keybinds"), []() {
         Config f = config_defaults();
         memcpy(s.draft.binds, f.binds, sizeof f.binds);
         SDL_strlcpy(s.draft.chat_key, f.chat_key, sizeof s.draft.chat_key);
+        SDL_strlcpy(s.draft.forge_key, f.forge_key, sizeof s.draft.forge_key);
     });
     action(r, "bind.back", tr("Back"), []() { pop(); });
 }
@@ -966,6 +985,7 @@ void reset_section() {
         c.combo_window = f.combo_window;
         c.mouse_sensitivity = f.mouse_sensitivity;
         SDL_strlcpy(c.chat_key, f.chat_key, sizeof c.chat_key);
+        SDL_strlcpy(c.forge_key, f.forge_key, sizeof c.forge_key);
         memcpy(c.binds, f.binds, sizeof c.binds);
         memcpy(c.pad_binds, f.pad_binds, sizeof c.pad_binds);
         break;
@@ -1826,6 +1846,7 @@ std::vector<Row> rows_for_view(bool *open) {
             }
         } else if (key > 0 && *name && strlen(name) < sizeof s.draft.chat_key && !strpbrk(name, ";#")) {
             if (s.capture_bind == -2) SDL_strlcpy(s.draft.talk_key, name, sizeof s.draft.talk_key);
+            else if (s.capture_bind == -3) SDL_strlcpy(s.draft.forge_key, name, sizeof s.draft.forge_key);
             else SDL_strlcpy(s.draft.chat_key, name, sizeof s.draft.chat_key);
             pop();
         } else if (key > 0)
@@ -1836,6 +1857,8 @@ std::vector<Row> rows_for_view(bool *open) {
                     s.draft.binds[s.capture_bind][0] = s.draft.binds[s.capture_bind][1] = 0;
                 else if (s.capture_bind == -2)
                     s.draft.talk_key[0] = 0;
+                else if (s.capture_bind == -3)
+                    s.draft.forge_key[0] = 0;
                 else
                     s.draft.chat_key[0] = 0;
                 pop();
@@ -2557,6 +2580,8 @@ void settings_panel(bool *open) {
                                      : s.view == View::Conflicts  ? "Mod conflicts"
                                      : s.view == View::Keybinds   ? "Keybinds"
                                      : s.view == View::PadBinds   ? "Controller buttons"
+                                     : s.view == View::KeyCapture && s.capture_bind == -3
+                                         ? "Press the key for the Forge menu (Esc: cancel)"
                                      : s.view == View::KeyCapture ? "Press the key for chat (Esc: cancel)"
                                                                   : "Unsaved changes");
         ImGui::TextWrapped("%s", title.c_str());
