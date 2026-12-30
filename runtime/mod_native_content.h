@@ -94,6 +94,13 @@ typedef int (*RmNativeRegisterControllerV1)(const struct RmHostApi *, const RmCo
 typedef int (*RmNativeRegisterContentFn)(const struct RmHostApi *api, const char *json, uint32_t len);
 typedef RmNativeRegisterContentFn RmNativeForgeContentFn;  // old symbol remains an alias
 
+// Independent exports rm_native_style_query_v1 and rm_native_style_filter_v1.
+// Query a live guest hunter on the game thread (0 = no controlled custom style).
+// During init, restrict one owned BEFORE/AROUND/AFTER hook to an entry register r0..r3.
+// Check the return value (0 = success); a rejected filter leaves the hook unchanged.
+typedef int (*RmNativeStyleQueryV1)(const struct RmHostApi *, uint32_t actor);
+typedef int (*RmNativeStyleFilterV1)(const struct RmHostApi *, int handle, uint32_t style_id, uint32_t actor_arg);
+
 // Optional rm_native_register_style_module_v1. Trusted guest code only. One style manifest
 // and RMS1 image copied at init in place of register_content. See sdk/runtime-mod/style.
 typedef int (*RmNativeRegisterStyleModuleV1)(const struct RmHostApi *api, const char *json, uint32_t len,

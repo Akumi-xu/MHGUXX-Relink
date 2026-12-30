@@ -249,6 +249,17 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == 0x33C208u) runtime_mod_hook_enter(c, 0x33C208u);
 }
 static Cpu *g_cur_cpu;
+static uint32_t test_style_id, style_lookups;
+static int style_reenter;
+uint32_t gu_actor_style(Cpu *c, uint32_t actor) {
+    ++style_lookups;
+    if (style_reenter) {
+        style_reenter = 0;
+        runtime_mods_events_emit("host.frame", 0.016);
+        runtime_mods_events_drain();
+    }
+    return c && actor == 5 ? test_style_id : 0;
+}
 Cpu *kernel_current_cpu(void) { return g_cur_cpu; }
 static int g_interp_calls;
 int dispatch_interpret(uint32_t entry, uint32_t end) { (void)entry; (void)end; g_interp_calls++; return 1; }
@@ -1591,6 +1602,74 @@ static uint32_t hit_call(uint32_t a0, uint32_t a1, uint32_t a2) {
     runtime_mod_hook_enter(&c, 0x370968u);
     g_cur_cpu = NULL;
     return c.r[0];
+}
+
+static void test_style_routing(void) {
+    printf("\n== style-filtered function hooks ==\n");
+    mod("style-a", "",
+        "local h=assert(rm.hook('game.hit', rm.BEFORE, 0, function(c)\n"
+        "  assert(rm.style_query(rm.call_arg(c,0))==59271); rm.call_set_arg(c,0,8) end))\n"
+        "assert(not rm.style_filter(h,9,0) and not rm.style_filter(h,65536,0))\n"
+        "assert(not rm.style_filter(h,59271,4) and rm.style_filter(h,59271,0))\n"
+        "assert(not rm.style_filter(h,59272,0))\n"
+        "h=assert(rm.hook('game.hit',rm.AFTER,0,function(c) rm.call_set_result(c,rm.call_result(c)+1) end))\n"
+        "assert(rm.style_filter(h,59271,0))\n");
+    mod("style-b", "",
+        "local h=assert(rm.hook('game.hit',rm.AROUND,0,function(c) rm.call_set_result(c,77) end))\n"
+        "assert(rm.style_filter(h,59272,0))\n");
+    for (int rev = 0; rev < 2; ++rev) {
+        const char *ids[] = {rev ? "style-b" : "style-a", rev ? "style-a" : "style-b"};
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_hook_count() == 3);
+        g_original_calls = style_lookups = 0;
+        test_style_id = 0;
+        CHECK(hit_call(5,3,2) == 23 && g_original_calls == 1 && style_lookups == 1);
+        test_style_id = 59271;
+        CHECK(hit_call(5,3,2) == 33 && g_original_calls == 2); // AFTER still sees the entry route.
+        test_style_id = 59272;
+        CHECK(hit_call(5,3,2) == 77 && g_original_calls == 2);
+        CHECK(hit_call(6,3,2) == 26 && g_original_calls == 3);
+        CHECK(!runtime_mods_error_count("style-a") && !runtime_mods_error_count("style-b"));
+        stop();
+    }
+    // An event inside the guest query appends a hook for the same address.
+    // It may only take effect on the next dispatch, even if the vector grows.
+    mod("style-reenter", "",
+        "local h=assert(rm.hook('game.hit',rm.BEFORE,0,function() end))\n"
+        "assert(rm.style_filter(h,59271,0))\n"
+        "assert(rm.event('host.frame',function()\n"
+        "  local late=assert(rm.hook('game.hit',rm.BEFORE,0,function(c) rm.call_set_arg(c,0,8) end))\n"
+        "  assert(not rm.style_filter(late,59271,0)) end))\n");
+    const char *nested[] = {"style-reenter"};
+    start(nested, 1);
+    test_style_id = 59271;
+    style_reenter = 1;
+    CHECK(hit_call(5,3,2) == 23 && runtime_mods_hook_count() == 2);
+    CHECK(hit_call(5,3,2) == 32 && !runtime_mods_error_count("style-reenter"));
+    stop();
+
+    // A rejected content batch must not route to another mod's matching ID.
+    mod("style-rejected", "",
+        "assert(rm.register_content('{}'))\n"
+        "local h=assert(rm.hook('game.hit',rm.AROUND,0,function(c) rm.call_set_result(c,99) end))\n"
+        "assert(rm.style_filter(h,59271,0))\n");
+    const char *rejected[] = {"style-rejected"};
+    start(rejected, 1);
+    CHECK(runtime_mods_hook_count() == 1 && hit_call(5,3,2) == 23);
+    runtime_mods_content_drain(NULL, NULL);
+    CHECK(hit_call(5,3,2) == 23);
+    stop();
+
+    mod("style-owner", "",
+        "assert(rm.hook('game.hit',rm.BEFORE,0,function() end)==1)\n"
+        "local h=assert(rm.hook('game.hit',rm.REPLACE,0,function(c) rm.call_set_result(c,87) end))\n"
+        "assert(not rm.style_filter(h,59271,0))\n");
+    mod("style-other", "", "assert(not rm.style_filter(1,59271,0))\n");
+    const char *ownership[] = {"style-owner", "style-other"};
+    start(ownership, 2);
+    test_style_id = 0;
+    CHECK(runtime_mods_loaded_count() == 2 && hit_call(5,3,2) == 87);
+    stop();
 }
 
 static void test_hook_chain(void) {
@@ -7042,6 +7121,7 @@ int main(int argc, char **argv) {
     test_drop_in_and_stale();
     test_trust_full_lua();
     test_f1_events();
+    test_style_routing();
     test_hook_chain();
     test_hook_write_merge();
     test_hook_write_groups();

@@ -27,7 +27,7 @@ extern const unsigned char relink_gu[], relink_gu_end[];
 
 // layout.ld; code, data, bss and original-call slots are outside the heap and module ranges.
 _Static_assert(GU_CONTENT_BASE >= PLUGIN2_END && GU_CONTENT_END < GUEST_SPACE, "GU content region");
-static struct { uint32_t magic, start, apply, end, text_end, test, compat, trace, op; } image;
+static struct { uint32_t magic, start, apply, end, text_end, test, compat, trace, op, actor_style; } image;
 static bool shared_sdk, committed;
 static uint32_t text, scratch;
 #define APP_RUN (text + 0xb8692cu)
@@ -372,6 +372,21 @@ static void gu_monster(Cpu *c) {
 
 static _Thread_local GuStyleDraw hud_draw;
 static bool have_draw;
+// Query the built-in controller's decision. Do not cache actor addresses across calls:
+// a quest transition can reuse the same pointer for a different party member.
+uint32_t gu_actor_style(Cpu *cpu, uint32_t actor) {
+    static _Thread_local bool querying;
+    if (!cpu || !actor || !committed || pending || querying) return 0;
+    querying = true;
+    Cpu saved = *cpu;
+    cpu->r[0] = actor;
+    guest_call(cpu, image.actor_style);
+    uint32_t id = cpu->r[0];
+    *cpu = saved;
+    querying = false;
+    return id;
+}
+
 int gu_styles_have_hud(void) { return have_draw; }
 
 // Updates do not depend on visible UI, the menu or the renderer.
@@ -518,7 +533,8 @@ void gu_content_init(void) {
     memcpy(&image, relink_gu, sizeof image);
     if (image.magic != 0x31475552 || image.end > GU_CONTENT_TRAMP || image.end <= GU_CONTENT_BASE ||
         size > image.end - GU_CONTENT_BASE || image.text_end > GU_CONTENT_BASE + size || image.test ||
-        !in_text(image.start) || !in_text(image.apply) || !in_text(image.compat) || !in_text(image.trace) || !in_text(image.op))
+        !in_text(image.start) || !in_text(image.apply) || !in_text(image.compat) || !in_text(image.trace) ||
+        !in_text(image.op) || !in_text(image.actor_style))
         FATAL("invalid GU content adapter\n");
     uint32_t services[] = {loader_find_symbol("memalign"), loader_find_symbol("free"),
         hle_register("gu:attach", gu_attach), hle_register("gu:log", gu_log),

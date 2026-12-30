@@ -171,6 +171,18 @@ static void raw_hook_add_addr(wasm_exec_env_t env, uint64_t *args) {
     free(fn);
     native_raw_set_return(rc);
 }
+static void n_style_query(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, actor, args);
+    native_raw_set_return(rm_host_style_query(actor));
+}
+static void n_style_filter(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, h, args);
+    native_raw_get_arg(uint32_t, id, args);
+    native_raw_get_arg(uint32_t, arg, args);
+    native_raw_set_return((uint32_t)rm_host_style_filter(g_wasm->owner, (int)h, id, arg));
+}
 static void n_hook_remove(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, h, args);
@@ -2206,6 +2218,8 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_config_get_float", (void *)n_config_get_float, NULL, NULL},
     {"rm_hook_add", (void *)n_hook_add, NULL, NULL},
     {"rm_hook_add_addr", (void *)n_hook_add_addr, NULL, NULL},
+    {"rm_style_query_v1", (void *)n_style_query, "(i)i", NULL},
+    {"rm_style_filter_v1", (void *)n_style_filter, "(iii)i", NULL},
     {"rm_hook_remove", (void *)n_hook_remove, NULL, NULL},
     {"rm_event_add", (void *)n_event_add, NULL, NULL},
     {"rm_event_remove", (void *)n_event_remove, NULL, NULL},
