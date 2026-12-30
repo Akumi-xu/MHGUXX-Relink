@@ -17,6 +17,7 @@ pub(crate) struct Services {
     monster: extern "C" fn(u32, *mut c_void, usize) -> u32,
     hud: extern "C" fn(u32, *const (), u32, u32) -> u32,
     quest_class: extern "C" fn(u32, u32) -> u32,
+    registration: extern "C" fn(u32, u32, *const u8, usize),
 }
 static HOST: AtomicPtr<Services> = AtomicPtr::new(core::ptr::null_mut());
 pub(crate) unsafe fn init(ptr: *const Services) {
@@ -45,6 +46,31 @@ pub(crate) fn hud(op: u32, data: *const (), value: u32, width: u32) -> u32 {
 
 pub(crate) fn quest_class(id: u32, class: u32) -> bool {
     (host().quest_class)(id, class) != 0
+}
+
+// Private service shared only with gu_content.c. The host publishes these notes
+// after the entire submission (including any deferred attaches) succeeds.
+#[repr(u32)]
+pub(crate) enum Registration {
+    Style = 1,
+    Item,
+    Quest,
+    Map,
+    Species,
+    WeaponIcon,
+    MotionBank,
+}
+
+pub(crate) fn note(kind: Registration, id: u32) {
+    (host().registration)(kind as u32, id, core::ptr::null(), 0);
+}
+
+pub(crate) fn note_style(id: u32, banks: &[alloc::ffi::CString]) {
+    note(Registration::Style, id);
+    for bank in banks {
+        let bytes = bank.as_bytes();
+        (host().registration)(Registration::MotionBank as u32, id, bytes.as_ptr(), bytes.len());
+    }
 }
 
 struct Heap;

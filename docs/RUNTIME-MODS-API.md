@@ -123,6 +123,7 @@ after = dep-lib
 - **实际加载顺序**：按依赖/可选依赖/`[load_order]` 拓扑排序后的真实 `H->mods` 顺序列出（`1. dep-lib 2.1.0`…），独立 mod 保持 `enabled.txt`/目录顺序。
 - **全部 mod 设置**：按 mod 分组列出所有 `rm.setting_*` 行（跨 F1 页），行 ID 与各页里的 `rm.<mod>.<setting>` 相同、控件/保存/重置行为一致；未启用/失败 mod 没有设置行。
 - **冲突与错误**：`Mod conflicts` / `No conflicts found` / `Last error` 与旧管理页一致。
+- 选择 **导出模组兼容性报告** 可将本次加载顺序、注册状态、挂钩、补丁、可用计数及结构化冲突记录保存到运行时模组根目录的 `compatibility.json`。仅在手动导出时写入，覆盖上次报告。详见[字段、范围与隐私说明](RUNTIME-MODS-COMPAT.md)。
 - 按需排查函数挂钩时，启动前设置环境变量 `MHGU_RM_HOOK_STATS=1`。默认关闭。F1 的运行时模组诊断页在 `Hook statistics` 下按注册项显示本次会话有活动的挂钩。选中行可看详情，正常关闭时日志输出同样的 `[rm:hook-stats]` 摘要。
   - 模组 ID 后的编号是本次加载的挂钩句柄。按阶段和入口区分。`calls` 是实际回调次数，`errors` 是回调报错次数。统计不包含指令挂钩和事件。
   - AROUND 的一次调用最多计一次 `next`，重复读缓存不重复计数。仅在成功短路时区分调用过 `call_skip` 的 `skip` 和直接返回的 `no_next`。报错后由宿主继续执行的情况不算主动短路。

@@ -351,6 +351,7 @@ int rm_host_register_content(RmMod *mod, const char *json, size_t len);
 int rm_host_register_style_module(RmMod *mod, const char *json, size_t len, const void *image, size_t bytes);
 const void *rm_style_batch(uint32_t *bytes);
 void rm_host_content_error(const char *reason, size_t len);
+void rm_host_content_note(uint32_t kind, uint32_t id, const char *bank, size_t len);
 int rm_host_content_meta_set(RmMod *mod, const char *kind, uint32_t id, const char *json);
 const char *rm_host_content_meta_get(const char *kind, uint32_t id, const char **owner);
 int rm_host_content_meta_count(const char *kind);

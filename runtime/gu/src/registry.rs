@@ -797,16 +797,28 @@ fn apply_batch(mut b: Batch, owner: u32, hook_owner: u32) -> Result<(), String> 
     if has_extras {
         equipment::scanner::commit_extras(&mut equipment)?;
     }
+    // Use the validated, resolved IDs. No references, overrides, item metadata
+    // or player data are carried across this diagnostics-only boundary.
+    use crate::host::{Registration, note, note_style};
+    for it in &items {
+        note(Registration::Item, u32::from(it.data.id));
+    }
+    for q in &quests {
+        note(Registration::Quest, q.quest_id);
+    }
     for row in b.icons {
+        note(Registration::WeaponIcon, u32::from(row.slot));
         let path = Box::leak(row.path.into_boxed_c_str());
         if unsafe { weapon::icon::register(row.slot, path.as_ptr()) } != 0 {
             return Err("icon conflict".into());
         }
     }
     for s in b.styles {
+        note_style(u32::from(s.id), &s.motion_banks);
         s.install()?;
     }
     for m in b.maps {
+        note(Registration::Map, u32::from(m.id));
         StageManager::current()
             .ok_or("no stage manager")?
             .register(
@@ -822,6 +834,7 @@ fn apply_batch(mut b: Batch, owner: u32, hook_owner: u32) -> Result<(), String> 
             .map_err(|e| format!("map {}: {e:?}", m.id))?;
     }
     for m in b.monsters {
+        note(Registration::Species, u32::from(m.id));
         let id = MonsterKind(m.id);
         let paths: Vec<_> = m
             .resources

@@ -121,7 +121,8 @@ typedef struct RmConflict {
     int active;
     int kind;
     char detail[240];
-    // Only for HOOK_WRITE. Keep the first sample even when values change every frame.
+    // Structured attribution for the report. Never export the raw detail, byte values or pointers.
+    // For HOOK_WRITE keep the first sample even when values change every frame.
     uint32_t addr;
     int slot;
     const RmMod *earlier, *later;
@@ -226,6 +227,10 @@ typedef struct {
     char native_file[128];
     atomic_int batch;      // publish the game thread's rejection text to the management panel
     uint32_t batch_rc;
+    // Written only during GU registration. Published by the final atomic batch state.
+    struct RmContentNote *notes;
+    unsigned nnotes, cap_notes, accepted_batches;
+    bool notes_incomplete;
     char kind[16];         // lua|native|wasm (management view)
     char deps[220];        // required/optional/conflict declarations, for the management view
     char author[64];       // optional manifest metadata (unified panel / mod list)
@@ -310,6 +315,7 @@ struct RmHost {
     RmSetting **settings; int nsettings, cap_settings;
     RmHook **hooks; int nhooks, cap_hooks;
     int trace_hooks;
+    int report_result;
     RmHookStats *hook_stats;
     RmInsnHook **insns; int ninsns, cap_insns;
     RmUiPanel **panels; int npanels, cap_panels;
@@ -351,6 +357,18 @@ struct RmHost {
 static RmHost g_host;
 static RmHost *H = &g_host;
 static pthread_mutex_t conflict_mu = PTHREAD_MUTEX_INITIALIZER;
+// F1 may run while a mod registers or withdraws a handler. Only protect
+// structural publication and the on-demand copy. Dispatch never takes this lock.
+static pthread_mutex_t report_mu = PTHREAD_MUTEX_INITIALIZER;
+static void report_deactivate(int *flag) {
+    pthread_mutex_lock(&report_mu);
+    *flag = 0;
+    pthread_mutex_unlock(&report_mu);
+}
+
+#define RM_COMPAT_ACTION "rm.manage:export-compat"
+#define RM_COMPAT_FILE "compatibility.json"
+static int export_compat_report(void);
 
 static void set_error(const char *fmt, ...);
 void rm_host_set_error(const char *fmt, ...);
@@ -834,12 +852,18 @@ static void settings_adjust(const char *row_id, int delta) {
 
 static void callback_error(RmMod *m) {
     if (++m->error_count < RM_ERROR_LIMIT || m->hooks_disabled) return;
+    pthread_mutex_lock(&report_mu);
     m->hooks_disabled = 1;
+    pthread_mutex_unlock(&report_mu);
     rm_pcm_drop_owner(m);
     LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
 }
 
 static void settings_activate(const char *row_id) {
+    if (!strcmp(row_id, RM_COMPAT_ACTION)) {
+        H->report_result = export_compat_report() ? 1 : -1;
+        return;
+    }
     if (!strncmp(row_id, RM_ORDER_PREFIX, sizeof RM_ORDER_PREFIX - 1)) {
         rm_manage_toggle(row_id + sizeof RM_ORDER_PREFIX - 1);
         return;
@@ -1429,6 +1453,16 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     emit_manage_row(emit, ctx, "rm.manage.header", settings_text(language, "Runtime Mods"), help);
     if (known_any_pending()) emit_manage_row(emit, ctx, "rm.manage.pending", settings_text(language, "* Restart required"), "");
 
+    RmUiRow report = {.kind = RM_UI_ACTION, .enabled = 1, .action = 1};
+    snprintf(report.id, sizeof report.id, "%s", RM_COMPAT_ACTION);
+    snprintf(report.title, sizeof report.title, "%s", settings_text(language, "Export compatibility report"));
+    snprintf(report.help, sizeof report.help, "%s", settings_text(language,
+             "Save registration metadata to runtime_mods/compatibility.json. Replaces the last report. No upload."));
+    if (H->report_result)
+        snprintf(report.value, sizeof report.value, "%s", settings_text(language,
+                 H->report_result > 0 ? "Report saved" : "Report export failed"));
+    emit(ctx, &report);
+
     // Startup diagnostics summary + per-failure and per-advisory rows. Existing header/mod/diagnostic rows stay
     // unchanged; these rows add fix hints and the non-failing advisory tiers (recommends/suggests/soft conflicts).
     {
@@ -1893,9 +1927,15 @@ static RmConflict *append_conflict_locked(int kind, const char *detail) {
     return c;
 }
 
-static void record_conflict(int kind, const char *detail) {
+static void record_conflict(int kind, const char *detail, uint32_t addr, const RmMod *earlier, const RmMod *later, int slot) {
     pthread_mutex_lock(&conflict_mu);
     RmConflict *c = append_conflict_locked(kind, detail);
+    if (c) {
+        c->addr = addr;
+        c->earlier = earlier;
+        c->later = later;
+        c->slot = slot;
+    }
     pthread_mutex_unlock(&conflict_mu);
     if (c) LOG("[rm] conflict: %s\n", c->detail);
 }
@@ -1985,7 +2025,7 @@ static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *
             if (!o->active || o->phase != RM_HOOK_REPLACE || o->addr != addr) continue;
             char d[200];
             snprintf(d, sizeof d, "REPLACE conflict at %s: %s already replaces it; %s rejected", name, o->mod->id, mod->id);
-            record_conflict(RM_CONFLICT_REPLACE_MULTIPLE, d);
+            record_conflict(RM_CONFLICT_REPLACE_MULTIPLE, d, addr, o->mod, mod, 0);
             set_error("replace conflict: %s is already replaced by %s", name, o->mod->id);
             return -1;
         }
@@ -1997,12 +2037,13 @@ static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *
         if (existing) {
             char d[200];
             snprintf(d, sizeof d, "REPLACE at %s by %s overrides an existing Forge/port detour (RM_HOOK_OVERRIDE)", name, mod->id);
-            record_conflict(RM_CONFLICT_REPLACE_DETOUR, d);
+            record_conflict(RM_CONFLICT_REPLACE_DETOUR, d, addr, NULL, mod, 0);
         }
     }
+    pthread_mutex_lock(&report_mu);
     int slot = H->nhooks;
     RmHook *hk = vec_new((void ***)&H->hooks, &H->nhooks, &H->cap_hooks, sizeof *hk);
-    if (!hk) return -1;
+    if (!hk) { pthread_mutex_unlock(&report_mu); return -1; }
     hk->active = 1;
     hk->slot = slot;
     hk->mod = mod;
@@ -2027,6 +2068,7 @@ static int hook_add_common(RmMod *mod, uint32_t addr, int point_id, const char *
             __atomic_store_n(&H->hook_stats, s, __ATOMIC_RELEASE);
         } else LOG("[rm] no memory for hook statistics #%d\n", slot+1);
     }
+    pthread_mutex_unlock(&report_mu);
     fnhook_rm_update(hk->addr);
     if (out_handle) *out_handle = slot + 1;
     return 0;
@@ -2064,7 +2106,7 @@ int rm_host_hook_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->nhooks) { set_error("invalid hook handle"); return -1; }
     RmHook *hk = H->hooks[handle - 1];
     if (!hk->active || hk->mod != mod) { set_error("invalid hook handle"); return -1; }
-    hk->active = 0;
+    report_deactivate(&hk->active);
     fnhook_rm_update(hk->addr);
     return 0;
 }
@@ -2119,11 +2161,13 @@ int rm_host_insn_add(RmMod *mod, uint32_t addr, int phase, int priority, int fn_
     Module *m = &g_modules[addr >= SDK_BASE ? 1 : 0];
     uint32_t end = next ? next : m->base + m->text_off + m->text_size;
     interp_add_range(entry, end);  // RM's own forced-interpret range: no dispatch_interpret slots/stubs/hook slots
+    pthread_mutex_lock(&report_mu);
     int slot = H->ninsns;
     RmInsnHook *ih = vec_new((void ***)&H->insns, &H->ninsns, &H->cap_insns, sizeof *ih);
-    if (!ih) return -1;
+    if (!ih) { pthread_mutex_unlock(&report_mu); return -1; }
     ih->active = 1; ih->mod = mod; ih->addr = addr; ih->fn_lo = entry; ih->fn_hi = end; ih->phase = phase; ih->priority = priority; ih->seq = ++H->next_seq;
     ih->fn_ref = fn_ref; ih->is_native = is_native; ih->is_wasm = is_wasm; ih->nfn = nfn; ih->nuser = nuser; ih->wfn = wfn;
+    pthread_mutex_unlock(&report_mu);
     insn_update_ptr();
     fnhook_rm_update(entry);  // g_fnhook bit so calls reach fnhook_enter -> runtime_mod_force_interp -> interp_run
     if (out_handle) *out_handle = slot + 1;
@@ -2133,7 +2177,7 @@ int rm_host_insn_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->ninsns) { set_error("invalid instruction hook handle"); return -1; }
     RmInsnHook *ih = H->insns[handle - 1];
     if (!ih->active || ih->mod != mod) { set_error("invalid instruction hook handle"); return -1; }
-    ih->active = 0;
+    report_deactivate(&ih->active);
     insn_update_ptr();
     return 0;
 }
@@ -2155,7 +2199,7 @@ static void remove_mod_insns(RmMod *m) {
     int nent = 0;
     for (int i = 0; i < H->ninsns; i++)
         if (H->insns[i]->active && H->insns[i]->mod == m) {
-            H->insns[i]->active = 0;
+            report_deactivate(&H->insns[i]->active);
             any = 1;
             entries[nent++] = H->insns[i]->fn_lo;
         }
@@ -3477,7 +3521,7 @@ static void invoke_around(RmCall *call, int idx) {
             if (!__atomic_exchange_n(&hk->reported_short, 1, __ATOMIC_RELAXED)) {
                 char d[200];
                 snprintf(d, sizeof d, "AROUND short-circuit at %s by %s: remaining handlers/original skipped", hook_name(call->addr), hk->mod->id);
-                record_conflict(RM_CONFLICT_SHORT_CIRCUIT, d);
+                record_conflict(RM_CONFLICT_SHORT_CIRCUIT, d, call->addr, NULL, hk->mod, hk->slot + 1);
             }
         }
     }
@@ -4028,13 +4072,15 @@ static int content_claim_used(uint8_t k, uint16_t id, RmMod **owner) {
     return 0;
 }
 static int content_claim_add(RmMod *mod, uint8_t k, uint16_t id) {
+    pthread_mutex_lock(&report_mu);
     if (H->nclaims == H->cap_claims) {
         int nc = H->cap_claims ? H->cap_claims * 2 : 16;
         RmClaim *p = realloc(H->claims, (size_t)nc * sizeof *p);
-        if (!p) { set_error("content id: out of memory"); return -1; }
+        if (!p) { pthread_mutex_unlock(&report_mu); set_error("content id: out of memory"); return -1; }
         H->claims = p; H->cap_claims = nc;
     }
     H->claims[H->nclaims++] = (RmClaim){ mod, k, id, NULL };
+    pthread_mutex_unlock(&report_mu);
     return 0;
 }
 static RmClaim *content_claim_find(uint8_t k, uint16_t id);
@@ -4233,7 +4279,7 @@ int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id) {
         char d[240];
         snprintf(d, sizeof d, "content claim conflict: %s 0x%x already claimed by %s; %s cannot claim it (first claim wins)",
                  kind, id, owner ? owner->id : "?", mod->id);
-        record_conflict(RM_CONFLICT_CONTENT_CLAIM, d);
+        record_conflict(RM_CONFLICT_CONTENT_CLAIM, d, id, owner, mod, k);
         set_error("content id %s 0x%x already claimed by mod %s", kind, id, owner ? owner->id : "?");
         return 0;
     }
@@ -4259,12 +4305,14 @@ int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t
 }
 // Release all claims owned by a mod (rollback / unload).
 void rm_host_claims_release(RmMod *mod) {
+    pthread_mutex_lock(&report_mu);
     int w = 0;
     for (int i = 0; i < H->nclaims; i++) {
         if (H->claims[i].owner == mod) { free(H->claims[i].json); continue; }
         H->claims[w++] = H->claims[i];
     }
     H->nclaims = w;
+    pthread_mutex_unlock(&report_mu);
 }
 int rm_host_guest_exec(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out) {
     (void)mod;
@@ -4401,7 +4449,7 @@ int rm_host_patch_add(RmMod *mod, uint32_t addr, const void *bytes, int len, con
         const char *owner = layer && layer->mod ? layer->mod->id : "?";
         snprintf(d, sizeof d, "patch conflict at %08x: original %02x, %s has %02x, %s wants %02x; first writer kept",
                  a, orig, owner, eff, mod->id, nb[i]);
-        record_conflict(RM_CONFLICT_PATCH_BYTES, d);
+        record_conflict(RM_CONFLICT_PATCH_BYTES, d, a, layer ? layer->mod : NULL, mod, 0);
         set_error("patch conflict at %08x: original %02x, another mod has %02x (wanted %02x); first writer kept", a, orig, eff,
                   nb[i]);
         return -1;
@@ -4421,8 +4469,9 @@ int rm_host_patch_add(RmMod *mod, uint32_t addr, const void *bytes, int len, con
             H->npatch_orig++;
         }
     }
+    pthread_mutex_lock(&report_mu);
     RmPatch *p = vec_new((void ***)&H->patches, &H->npatches, &H->cap_patches, sizeof *p);
-    if (!p) return -1;
+    if (!p) { pthread_mutex_unlock(&report_mu); return -1; }
     p->active = 1;
     p->mod = mod;
     p->addr = addr;
@@ -4435,11 +4484,13 @@ int rm_host_patch_add(RmMod *mod, uint32_t addr, const void *bytes, int len, con
         int r = dispatch_interpret(code_entry, code_end);
         if (r < 0) {
             p->active = 0;
+            pthread_mutex_unlock(&report_mu);
             patch_recompute();
             set_error("patch_add: cannot switch %08x to the interpreter for this code patch", code_entry);
             return -1;
         }
     }
+    pthread_mutex_unlock(&report_mu);
     if (out_handle) *out_handle = slot + 1;
     return 0;
 }
@@ -4448,7 +4499,7 @@ int rm_host_patch_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->npatches) { set_error("invalid patch handle"); return -1; }
     RmPatch *p = H->patches[handle - 1];
     if (!p->active || p->mod != mod) { set_error("invalid patch handle"); return -1; }
-    p->active = 0;
+    report_deactivate(&p->active);
     patch_recompute();
     return 0;
 }
@@ -4456,7 +4507,7 @@ int rm_host_patch_remove(RmMod *mod, int handle) {
 static void remove_mod_patches(RmMod *mod) {
     int any = 0;
     for (int i = 0; i < H->npatches; i++)
-        if (H->patches[i]->active && H->patches[i]->mod == mod) { H->patches[i]->active = 0; any = 1; }
+        if (H->patches[i]->active && H->patches[i]->mod == mod) { report_deactivate(&H->patches[i]->active); any = 1; }
     if (any) patch_recompute();
 }
 
@@ -7856,7 +7907,7 @@ static void remove_mod_bits(RmMod *m) {
     for (int i = 0; i < H->nhooks; i++) {
         RmHook *hk = H->hooks[i];
         if (hk->active && hk->mod == m) {
-            hk->active = 0;
+            report_deactivate(&hk->active);
             fnhook_rm_update(hk->addr);
         }
     }
@@ -8627,6 +8678,8 @@ int runtime_mods_monster_ready(const char *id) {
 
 // One synchronous GU transaction. Do not infer errors from ordinary log output.
 static __thread RmKnown *registering;
+#include "runtime_mod_report.inc"
+
 void rm_host_content_error(const char *reason, size_t len) {
     if (!registering || !reason) return;
     char *out = registering->diagnostic;
@@ -8654,7 +8707,12 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
                 monster_batch_owner = think || hooks ? (uint32_t)i + 1 : 0;
                 // Private adapter bits: 31 = hook channel, 30 = no V2 decision function for this batch.
                 if (hooks) monster_batch_owner |= think ? 0x80000000u : 0xc0000000u;
+                unsigned before = k ? k->nnotes : 0;
                 rc = send(cpu, m->batches[j], (uint32_t)strlen(m->batches[j]));
+                if (k) {
+                    if (!rc) k->accepted_batches++;
+                    else k->nnotes = before;  // previous successful batches remain installed
+                }
                 if (hooks && m->registration_events) {
                     RmMonsterHookV1 result = {.size=sizeof result, .event=RM_HOOK_BATCH_RESULT,
                         .args={3,j+1,rc,m->batch_count}};
@@ -8691,6 +8749,7 @@ void runtime_mods_init(const char *port_version) {
     g_interp_insn_need_interp = NULL;
     snprintf(H->port_version, sizeof H->port_version, "%s", port_version ? port_version : "");
     const char *trace = getenv("MHGU_RM_HOOK_STATS");
+    H->report_result = 0;
     H->trace_hooks = trace && !strcmp(trace, "1");
     rm_gameplay_init();  // L1 registers the MHGU named points through rm_host_point_register
     init_native_api();
@@ -8784,7 +8843,10 @@ void runtime_mods_shutdown(void) {
     for (int i = 0; i < H->nevents; i++) free(H->events[i]);
     free(H->events); H->events = NULL; H->nevents = H->cap_events = 0;
     free(H->ui_order); H->ui_order = NULL;
-    for (int i = 0; i < H->nknown; i++) free(H->known[i]);
+    for (int i = 0; i < H->nknown; i++) {
+        free(H->known[i]->notes);
+        free(H->known[i]);
+    }
     free(H->known); H->known = NULL; H->nknown = H->cap_known = 0;
     for (int i = 0; i < H->npatches; i++) free(H->patches[i]);
     free(H->patches); H->patches = NULL; H->npatches = H->cap_patches = 0;

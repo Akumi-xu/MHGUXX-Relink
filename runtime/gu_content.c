@@ -33,6 +33,14 @@ static uint32_t text, scratch;
 #define APP_RUN (text + 0xb8692cu)
 #define FILE_LIMIT (2u << 20)
 
+// Only the built-in adapter records a registration, scoped to the current
+// transaction. The sole variable-length field is a logical motion bank.
+static void gu_registration(Cpu *c) {
+    uint32_t p = c->r[2], n = c->r[3];
+    const char *path = n && n < 64 && kernel_mapped(p, n) ? (const char *)G2H(p) : NULL;
+    rm_host_content_note(c->r[0], c->r[1], path, n);
+}
+
 static void gu_log(Cpu *c) {
     uint32_t p = c->r[0], n = c->r[1];
     if (n <= 4096 && kernel_mapped(p, n)) {
@@ -540,7 +548,8 @@ void gu_content_init(void) {
         hle_register("gu:attach", gu_attach), hle_register("gu:log", gu_log),
         hle_register("gu:load", gu_load), hle_register("gu:store", gu_store),
         hle_register("gu:monster", gu_monster), hle_register("gu:style_hud", gu_style_hud),
-        hle_register("gu:quest_class", gu_add_quest_class)};
+        hle_register("gu:quest_class", gu_add_quest_class),
+        hle_register("gu:registration", gu_registration)};
     scratch = hle_try_alloc(RM_CONTENT_BATCH_MAX + sizeof services);
     if (!services[0] || !services[1] || !scratch ||
         !fnhook_set_outer(APP_RUN, hle_register("gu:run", app_run))) {
