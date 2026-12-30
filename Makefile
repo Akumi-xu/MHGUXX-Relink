@@ -398,6 +398,18 @@ test-xianjue-fx:
 	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/examples/xianjue-fx/include -Isdk/runtime-mod/examples/xianjue-fx/examples/relink sdk/runtime-mod/examples/xianjue-fx/src/xjfx.c sdk/runtime-mod/examples/xianjue-fx/tests/relink.c -lm -o $(O)/xianjue-fx/relink
 	$(O)/xianjue-fx/relink
 
+# SDK helper example tests (PR #83 monster attack trace, PR #84 precise roll): fake-host C11 tests, no game files.
+# Also compile the two minimal subscribers as Linux shared objects, mirroring the README build commands.
+.PHONY: test-sdk-helpers
+test-sdk-helpers:
+	@mkdir -p $(O)/sdk-helpers
+	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/monster-attack-trace/test.c -o $(O)/sdk-helpers/monster-attack-trace-test
+	$(O)/sdk-helpers/monster-attack-trace-test
+	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/precise-roll/test.c -o $(O)/sdk-helpers/precise-roll-test
+	$(O)/sdk-helpers/precise-roll-test
+	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/monster-attack-trace/trace.c -o $(O)/sdk-helpers/trace.so
+	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/precise-roll/example.c -o $(O)/sdk-helpers/roll.so
+
 # Host-only test of the SGSR 2 uniform layout and motion conversion (no game dump or Vulkan headers).
 .PHONY: test-sgsr2
 test-sgsr2:
@@ -579,6 +591,7 @@ ci:
 	$(MAKE) test-rmod-sdk
 	$(MAKE) test-effects
 	$(MAKE) test-xianjue-fx
+	$(MAKE) test-sdk-helpers
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
 	$(MAKE) test-mod-shaders

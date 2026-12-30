@@ -31,6 +31,8 @@ jobs:
         run: make test-effects
       - name: Body-attached native effects example tests (PR #82, Linux core/Relink)
         run: make test-xianjue-fx
+      - name: SDK helper example tests (PR #83 monster attack trace, PR #84 precise roll)
+        run: make test-sdk-helpers
       - name: Headless runtime-mod tests (LuaJIT)
         run: make -j"$(nproc)" test-runtime-mod
       - name: Headless runtime-mod tests (Lua 5.4)
