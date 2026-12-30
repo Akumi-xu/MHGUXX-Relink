@@ -463,7 +463,7 @@ static const char DEFAULT_INI[] =
     "\n"
     "; Hub server for playing over the internet without port forwarding: hubs you create are listed there, and\n"
     "; Search Hubs shows its hubs next to the LAN's. host or host:port (default port 39510).\n"
-    "; Empty: the default server. Off: no internet hubs.\n"
+    "; Empty: the default server (hub.mekcck.online, MHGF federation). Off: no internet hubs.\n"
     "; Default:\n"
     "Server =\n"
     "\n"

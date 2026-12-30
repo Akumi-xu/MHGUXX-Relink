@@ -633,6 +633,12 @@ test-sgsr2:
 	$(CC) -std=c11 -O2 -Iruntime tests/test_sgsr2.c -lm -o $(O)/settings-test/test-sgsr2$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-sgsr2$(if $(filter windows,$(PLATFORM)),.exe)
 
+# Check an MHGF federation node's MHXX 1.5.1 lobby answer (default hub.mekcck.online):
+#   make federation-check [SERVER=host[:port]]
+.PHONY: federation-check
+federation-check:
+	$(PY) tools/federation_check.py $(if $(SERVER),$(SERVER),)
+
 # Translation coverage for both host-menu languages; no game files required.
 .PHONY: test-settings-locale
 test-settings-locale:

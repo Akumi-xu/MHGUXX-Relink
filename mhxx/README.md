@@ -38,7 +38,7 @@ MHXX Recomp는 [MHGU Recomp](https://github.com/morerokk/MHGURecomp)를 포크�
 | **스트리머 모드** | 방송/녹화용 입력 표시: 컨트롤러 또는 키보드/마우스, 위치/크기/불투명도, 간단 키보드, 입력 기록과 통계, 테마, 마우스 궤적 (`[Display] StreamerMode`) |
 | **설정 메뉴 (F1)** | 게임 중 언제든 열리는 설정 메뉴. 테마 4종(더블 크로스 포함). 런처로 / 바탕화면으로 나가기. Forge 메뉴 키 변경 가능(`[Controls] ForgeMenuKey`, 기본 Insert), Forge 메뉴 크기 조절 가능(`[Application] ForgeMenuScale`) |
 | **모드와 치트** | 모드 폴더(불러오는 순서, 충돌 확인), 치트 파일. **영문판(MHGU) Forge 플러그인**을 고치지 않고 그대로 사용(실험적, [확인 목록](docs/gu-plugins.md)) |
-| **멀티플레이** | 라드민·하마치 같은 가상 LAN 또는 주소로 직접 접속, 버전 확인. **음성 채팅**(누르고 말하기 / 항상 켜기, 잡음 제거, 사람별 음량, 말하는 사람의 헌터 이름 표시) |
+| **멀티플레이** | 라드민·하마치 같은 가상 LAN 또는 주소로 직접 접속, 버전 확인; 기본 허브 서버 `hub.mekcck.online`(MHGF 연합, `make federation-check`). **음성 채팅**(누르고 말하기 / 항상 켜기, 잡음 제거, 사람별 음량, 말하는 사람의 헌터 이름 표시) |
 
 ## 시작하기
 

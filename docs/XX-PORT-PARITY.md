@@ -42,3 +42,14 @@ not a promise that every feature can be shared unchanged.
   Vulkan/Android code.
 
 Suggested next GU→XX candidates, in order: desktop cloud saves; touch controls after a dedicated Android pass.
+
+## MHXX and the MHGF federation server
+
+The MHXX runtime is an ordinary MHXX 1.5.1 game client and can connect to any MHGF node. The default hub server is
+`hub.mekcck.online` (lobby protocol 2, link protocol `0x5802`); `F1 → Network → Hub server` overrides it. The
+federated server accepts MHXX on the shared game port and keeps MHXX hubs separate from MHGU/Rise/3G/4G hubs, so
+there is no cross-play between games. `make federation-check` in `mhxx/` sends the runtime's `S_LIST` request and
+reports the node's answer. The MHGF v3.5 server-to-server extensions (mod-list ads, data sync, ban voting) do not
+require client changes; XX does not send mod-list ads for its hosted hubs. The XX runtime is not itself a federation
+node; `mhxx/server/server.go` is the plain lobby/relay server, and a node must run
+`server/federated/{go,python,rust}`.

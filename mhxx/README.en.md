@@ -41,7 +41,7 @@ Korean.
 | **Streamer mode** | Live input display for streams and recordings: controller or keyboard/mouse, corner/size/opacity, compact keyboard, input history and stats, themes, mouse trail (`[Display] StreamerMode`) |
 | **Settings menu (F1)** | Opens any time in game. 4 themes (Double Cross included). Exit to the launcher or the desktop. The Forge menu key is configurable (`[Controls] ForgeMenuKey`, default Insert) and its size (`[Application] ForgeMenuScale`) |
 | **Mods and cheats** | Mod folder (load order, conflict check), cheat files. **English-version (MHGU) mods** work without changes: Forge plugins, texture / model / sound mods, code patches (`.ips`, `.pchtxt`) and cheats are translated to MHXX's addresses ([checked list](docs/gu-plugins.md)). Text and data-table mods are not supported yet |
-| **Multiplayer** | Virtual LAN (Radmin, Hamachi) or direct connection by address, version check. **Voice chat** (push-to-talk / always on, noise suppression, per-player volume, the speaker's hunter name shown) |
+| **Multiplayer** | Virtual LAN (Radmin, Hamachi) or direct connection by address, version check; default hub server `hub.mekcck.online` (MHGF federation, `make federation-check`). **Voice chat** (push-to-talk / always on, noise suppression, per-player volume, the speaker's hunter name shown) |
 
 ### Monster Hunter 4 Ultimate content
 
