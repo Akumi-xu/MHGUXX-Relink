@@ -1681,6 +1681,18 @@ static uint32_t style_draw(unsigned op, const void *data, unsigned n, uint32_t v
     return 0;
 }
 static const void *style_source;
+static unsigned noted_banks, noted_style, noted_stock;
+void rm_host_content_note(uint32_t kind, uint32_t id, const char *bank, size_t len) {
+    if (kind == 7) {
+        assert(id == 59273 && len == 12 && bank && !memcmp(bank, "player\\mot\\", 11));
+        assert(bank[11] == 'a' + noted_banks);
+        ++noted_banks;
+    } else {
+        assert(!bank && !len);
+        if (kind == 1 && id == 59273) ++noted_style;
+        if (kind == 1 && id == 60003) ++noted_stock;
+    }
+}
 static uint32_t style_len, loaded[2];
 const void *rm_style_batch(uint32_t *bytes) { *bytes = style_len; return style_source; }
 static void style_bank_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32_t)) {
@@ -1707,6 +1719,7 @@ static void style_bank_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uin
         assert(len > 0 && (size_t)len < sizeof json);
         assert(send(c, json, len) == (i + 1 == sizeof cases / sizeof *cases ? 0 : 2));
     }
+    assert(noted_style == 1 && noted_banks == 8);
     uint32_t api = LD32(last_hle+104);
     assert(api && interp_owns(LD32(api)));
     style_motion = LD32(api+20);
@@ -1798,6 +1811,7 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
         "{\"styles\":[{\"id\":60003,\"weapon\":10,\"name\":\"No Arts\",\"details\":\"\","
         "\"controller\":\"stock\",\"art_slots\":0}]}";
     assert(!send(c, no_arts, sizeof no_arts - 1));
+    assert(noted_stock == 1);
     assert(send(c, batch, (uint32_t)n) == 0);
     assert(LD32(RANGE) == 0xe51ff004u && interp_owns(LD32(RANGE+4)));
     assert(send(c, batch, (uint32_t)n) == 2);

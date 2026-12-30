@@ -1970,6 +1970,60 @@ static int stats_match(Rows *rows, const char *owner, const char *phase, const c
     return n;
 }
 
+static char report_json[256*1024];
+static void save_report(void) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/compatibility.json", g_mods);
+    rm_ui_activate("rm.manage:export-compat");
+    CHECK(row_value_is(row_find(diagnostic_rows(0), "rm.manage:export-compat"), "Report saved"));
+    int len = read_log_file(path, report_json, sizeof report_json);
+    CHECK(len > 0 && (size_t)len < sizeof report_json - 1 && strstr(report_json, "\"format\":\"mhguxx-rm-compat\",\"schema\":1"));
+}
+
+static void test_compat_report(void) {
+    puts("== explicit compatibility report, rollback and redaction ==");
+    mod("report-good", "",
+        "local h=assert(rm.hook('game.hit',rm.BEFORE,-7,function() end))\n"
+        "assert(rm.style_filter(h,59271,0))\n"
+        "assert(rm.content_claim('custom',23) and rm.content_meta('custom',23,'PRIVATE-META'))\n"
+        "local p=assert(rm.patch_add(0x10000000,{0x11,0x22},'PRIVATE-PATCH'))\n"
+        "assert(rm.event('host.frame',function() rm.patch_remove(p); rm.hook_remove(h) end))\n");
+    mod("report-fail", "", "assert(rm.hook('game.hit',rm.AFTER,0,function() end))\nerror('PRIVATE-ERROR')\n");
+    mod("report-insn", "", LUA_INSN_AFTER);
+    const char *ids[] = {"report-good", "report-fail", "report-insn"};
+    char path[1200], tmp[1200];
+    snprintf(path, sizeof path, "%s/compatibility.json", g_mods);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    remove(path);
+    remove(tmp);
+    set_env("MHGU_RM_HOOK_STATS", "0");
+    start(ids, 3);
+    const RmUiRow *r = row_find(diagnostic_rows(0), "rm.manage:export-compat");
+    CHECK(r && r->enabled && r->action && !r->value[0]);
+    CHECK(read_log_file(path, report_json, sizeof report_json) == -1);
+    rm_ui_adjust("rm.manage:priority:report-insn", -2);
+    save_report();
+    CHECK(strstr(report_json, "\"id\":\"report-insn\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"loaded\",\"batch\":\"none\",\"order\":2"));
+    CHECK(strstr(report_json, "\"id\":\"report-fail\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"failed\""));
+    CHECK(!strstr(report_json, "\"owner\":\"report-fail\"") && !strstr(report_json, "PRIVATE-") &&
+          !strstr(report_json, "10000000") && !strstr(report_json, "\"stats\":"));
+    CHECK(strstr(report_json, "\"region\":\"main\",\"offset\":\"0x170968\",\"phase\":\"before\",\"priority\":-7,\"size\":4,\"scope\":\"style:59271:r0\""));
+    CHECK(strstr(report_json, "\"owner\":\"report-insn\",\"kind\":\"insn\"") && strstr(report_json, "\"offset\":\"0x67254\""));
+    CHECK(strstr(report_json, "\"region\":\"other\",\"offset\":null,\"phase\":\"exclusive\",\"priority\":0,\"size\":2"));
+    CHECK(strstr(report_json, "\"owner\":\"report-good\",\"type\":\"custom\",\"id\":23"));
+    // An occupied staging name must not damage the previous report or that file.
+    put("compatibility.json.tmp", "busy");
+    rm_ui_activate("rm.manage:export-compat");
+    CHECK(row_value_is(row_find(diagnostic_rows(0), "rm.manage:export-compat"), "Report export failed"));
+    CHECK(read_log_file(tmp, report_json, sizeof report_json) == 4 && !strcmp(report_json, "busy"));
+    CHECK(read_log_file(path, report_json, sizeof report_json) > 0 && strstr(report_json, "style:59271:r0"));
+    remove(tmp);
+    runtime_mods_frame(.016f);
+    save_report();
+    CHECK(!strstr(report_json, "style:59271:r0") && !strstr(report_json, "\"kind\":\"patch\""));
+    stop();
+}
+
 static void test_hook_stats(void) {
     printf("\n== per-registration hook diagnostics ==\n");
     const char *chain[] = {"hit-info", "short-circuit", "bonus-round", "replace-a"};
@@ -1992,6 +2046,9 @@ static void test_hook_stats(void) {
     CHECK(stats_match(rows, "replace-a#", "REPLACE", "calls=0 missed=2", "last=short-circuit#") == 1);
     CHECK(stats_match(rows, "hit-info#", "BEFORE", "calls=2 missed=0", "") == 1);
     CHECK(stats_match(rows, "hit-info#", "AFTER", "calls=2 missed=0", "") == 1);
+    save_report();
+    CHECK(strstr(report_json, "\"missed\":2,\"last\":{\"owner\":\"short-circuit\""));
+    CHECK(strstr(report_json, "\"kind\":\"short_circuit\",\"owner\":\"short-circuit\""));
     stop();
 
     const char *ids[] = {"hit-info", "stats-gate", "errors"};
@@ -5762,6 +5819,9 @@ static uint32_t controller_send(Cpu *cpu, const char *json, uint32_t len) {
         else CHECK((owner & 0xc0000000) == 0xc0000000);
         if (len > 2 && *json == 'x') CHECK(len == RM_CONTENT_BATCH_MAX - strlen(style_json) - 12);
     }
+    rm_host_content_note(1, 61000 + controller_index, NULL, 0);
+    if (controller_index == 2)
+        rm_host_content_note(7, 61002, "player\\mot\\x", 12);
     return controller_index == controller_reject;
 }
 static int controller_op(void *user, RmMonsterOpV1 *op, const char *json, uint32_t len) {
@@ -5828,7 +5888,17 @@ static void test_controllers(void) {
         CHECK(runtime_mods_loaded_count() == n && !runtime_mods_ui_panel_count());
         runtime_mods_frame(.25f);
         CHECK(!rm_monster_hook(1, &msg));
+        if (!pass) {
+            save_report();
+            CHECK(strstr(report_json, "\"batch\":\"pending\"") && !strstr(report_json, "\"content\":["));
+        }
         runtime_mods_content_drain(NULL, controller_send);
+        save_report();
+        CHECK((strstr(report_json, "\"path\":\"player/mot/x\"") != NULL) == (pass != 1));
+        if (pass == 2) {
+            CHECK(strstr(report_json, "\"accepted_batches\":2,\"batch_rc\":1"));
+            CHECK(strstr(report_json, "\"id\":61003") && !strstr(report_json, "\"id\":61004"));
+        }
         CHECK(controller_index == (unsigned)n + (pass ? controller_reject - 2 : 7));
         CHECK(runtime_mods_ui_panel_count() == panels && runtime_mods_monster_ready(ids[1]) == (pass != 1));
         CHECK(!rm_monster_hook(0, &msg) && !rm_monster_hook(42, &msg));
@@ -7562,6 +7632,7 @@ int main(int argc, char **argv) {
     test_guest_alloc_exec();
     test_guest_arena_stats();
     test_short_replace_errors();
+    test_compat_report();
     test_hook_stats();
     test_init_failures();
     test_dependencies();

@@ -231,6 +231,7 @@ pub(crate) unsafe fn apply(bytes: &[u8], address: usize) -> Result<(), String> {
             return Err("style playback service unavailable".into());
         }
     }
+    host::note_style(id, &m.motion_banks);
     if !m.motion_banks.is_empty() {
         let count = m.motion_banks.len();
         let mut names = [c""; MAX_BANKS];
