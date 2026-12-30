@@ -5,8 +5,10 @@ package main
 
 import (
 	"encoding/binary"
+	"io"
 	"net"
 	"testing"
+	"time"
 )
 
 // header2: an MHXX request header. Lobby protocol 2 carries the port id the player
@@ -159,4 +161,85 @@ func TestMHXXAboveMaxProto(t *testing.T) {
 	if _, id := hostXX(t, s, 0, 1); id == 0 {
 		t.Fatal("MHXX hub refused")
 	}
+}
+
+// An MHXX hub hosted on B is listed and joined through A, including the spliced TCP relay.
+// This is the game-facing path the MHXX runtime uses when it connects to a federated node.
+func TestFederationMHXXListJoin(t *testing.T) {
+	b := startFedTest(t, nil)
+
+	// Host directly on B with the MHXX lobby protocol (lobby 2, link 0x5802).
+	hc := dialFed(t, b.addr)
+	if err := writeFrame(hc, frame(tHost, header2(protoMHXX, 7), testInfo(1))); err != nil {
+		t.Fatal(err)
+	}
+	typ, p := readFedFrame(t, hc)
+	if typ != tHosted || len(p) < 8 {
+		t.Fatalf("MHXX host answer type %d", typ)
+	}
+	hubID := binary.LittleEndian.Uint64(p)
+
+	a := startFedTest(t, func(c *Config) { c.Federate = []Peer{fedPeer(b, "B")} })
+	allowIdentity(t, b, a.s.identity.ID)
+	allowIdentity(t, a, b.s.identity.ID)
+	b.s.addPeer(fedPeer(a, "A"))
+
+	c := dialFed(t, a.addr)
+	if err := writeFrame(c, frame(tList, header2(protoMHXX, 7))); err != nil {
+		t.Fatal(err)
+	}
+	typ, p = readFedFrame(t, c)
+	if typ != tHubs || len(p) < 4 {
+		t.Fatalf("MHXX federated list answer type %d", typ)
+	}
+	if n := binary.LittleEndian.Uint32(p); n != 1 {
+		t.Fatalf("A lists %d MHXX hub(s), want 1", n)
+	}
+	if len(p) < 4+8+netInfoSize {
+		t.Fatalf("short MHXX HUBS answer: %d bytes", len(p))
+	}
+	alias := binary.LittleEndian.Uint64(p[4:])
+	if alias == hubID {
+		t.Fatal("remote MHXX hub was not given a local alias")
+	}
+	c.Close()
+
+	player := dialFed(t, a.addr)
+	defer player.Close()
+	if err := writeFrame(player, frame(tJoin, header2(protoMHXX, 7), u64(alias))); err != nil {
+		t.Fatal(err)
+	}
+	typ, p = readFedFrame(t, hc)
+	if typ != tIncoming || len(p) < 8 {
+		t.Fatalf("host got frame %d, want INCOMING", typ)
+	}
+	attach := dialFed(t, b.addr)
+	defer attach.Close()
+	if err := writeFrame(attach, frame(tAttach, header2(protoMHXX, 7), u64(binary.LittleEndian.Uint64(p)))); err != nil {
+		t.Fatal(err)
+	}
+	if typ, _ = readFedFrame(t, attach); typ != tSpliced {
+		t.Fatalf("host attach got %d, want SPLICED", typ)
+	}
+	if typ, _ = readFedFrame(t, player); typ != tSpliced {
+		t.Fatalf("player got %d, want SPLICED", typ)
+	}
+
+	player.SetDeadline(time.Now().Add(5 * time.Second))
+	attach.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := player.Write([]byte("xx player")); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len("xx player"))
+	if _, err := io.ReadFull(attach, got); err != nil || string(got) != "xx player" {
+		t.Fatalf("host read %q, %v", got, err)
+	}
+	if _, err := attach.Write([]byte("xx host")); err != nil {
+		t.Fatal(err)
+	}
+	got = make([]byte, len("xx host"))
+	if _, err := io.ReadFull(player, got); err != nil || string(got) != "xx host" {
+		t.Fatalf("player read %q, %v", got, err)
+	}
+	hc.Close()
 }

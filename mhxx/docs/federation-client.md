@@ -52,4 +52,4 @@ python3 tools/federation_check.py host:39510 --key friends
 ```
 
 It sends the same `S_LIST` request as the MHXX runtime and reports the hub count, latency or server error. The
-federated Go server's `TestMHXXListAndJoin` / `TestMHXXAboveMaxProto` cover the server side of the same protocol.
+federated Go server's `TestMHXXListAndJoin`, `TestFederationMHXXListJoin` and `TestMHXXAboveMaxProto` cover the server side of the same protocol, including a cross-server MHXX hub list and spliced join.
