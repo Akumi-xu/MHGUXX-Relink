@@ -4675,9 +4675,11 @@ static bool party_roots(uint32_t base, RmPartyRoots *r) {
 }
 
 static bool party_session(const RmPartyRoots *r, uint32_t quest, unsigned me) {
+    // Unlike constructing a live-join actor, this read-only observation
+    // does not require the periodic quest timer correction (+50) to be idle.
     return me < 4 && quest && quest <= 9999999u && LD32(r->quest + 224) == quest &&
         LD8(r->quest + 80) == 2 && !LD8(r->quest + 82) && !LD8(r->quest + 85) &&
-        !LD8(r->quest + 50) && !LD8(r->quest + 5470) && LD8(r->game + 76) == 255 &&
+        !LD8(r->quest + 5470) && LD8(r->game + 76) == 255 &&
         LD8(r->game + 72) != 255 && LD8(r->game + 73) != 255 &&
         LD32(r->game + 48) == me && LD32(r->select + 3452) == me && LD32(r->ctx + 16844) == me;
 }

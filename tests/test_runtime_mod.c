@@ -3621,6 +3621,9 @@ static void test_quest_party(void) {
         CHECK(!s.members[3].alive && s.members[0].alive);
     }
     quest_fixture(2);
+    ST8(QP_QUEST + 50, 1);
+    CHECK(!rm_host_quest_party(&mod, &s) && s.connected_mask == 15 && s.ready_mask == 15);
+    ST8(QP_QUEST + 50, 0);
     qp_pending = 2;
     ST8(QP_CTX + 12336 + 3 * 296, 0);
     CHECK(!rm_host_quest_party(&mod, &s) && s.connected_mask == 7 && s.ready_mask == 5);
@@ -3641,7 +3644,9 @@ static void test_quest_party(void) {
     REJECT_PARTY(ST32(QP_CTX + 12236, 0));
     REJECT_PARTY(ST8(QP_CTX + 12336 + 2 * 296, 0));
     REJECT_PARTY(ST8(QP_QUEST + 80, 1));
+    REJECT_PARTY(ST8(QP_QUEST + 82, 1));
     REJECT_PARTY(ST8(QP_QUEST + 85, 1));
+    REJECT_PARTY(ST8(QP_QUEST + 5470, 1));
     REJECT_PARTY(ST8(QP_GAME + 73, 4));
     REJECT_PARTY(ST8(QP_GAME + 76, 2));
     REJECT_PARTY(ST32(QP_PLAYERS + 32, LD32(QP_PLAYERS + 28)));
