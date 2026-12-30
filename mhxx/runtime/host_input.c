@@ -29,6 +29,7 @@
 
 #include "config.h"
 #include "menu_confirm.h"
+#include "streamer_codes.h"
 #include "pause.h"
 #include "forge.h"
 #include "hle/chat.h"
@@ -636,6 +637,59 @@ static float mod_dx, mod_dy, mod_last_dx, mod_last_dy;
 static int last_dev = -1;
 void host_input_mouse_move(float *dx, float *dy) { *dx = mod_last_dx, *dy = mod_last_dy; }
 int host_input_last_device(void) { return last_dev >= 0 ? last_dev : npads ? 0 : 1; }
+// The physical controller's sticks (left x, y then right x, y; y up, -32767..32767) for the streamer input display;
+// zeros when no controller is in use.
+void host_input_pad_axes(int axes[4]) {
+    for (int i = 0; i < 4; i++) axes[i] = 0;
+    if (!pad) return;
+    axes[0] = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+    axes[1] = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+    axes[2] = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX);
+    axes[3] = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY);
+}
+// The physical face-button labels of the controller in use (N, W, E, S): SDL's labels, or an Xbox pad's letters when
+// it gives none or there is no controller.
+void host_input_pad_face_labels(char out[4][8]) {
+    static const char *const fallback[4] = {"Y", "X", "B", "A"};
+    static const SDL_GamepadButton face[4] = {SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_WEST,
+                                              SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH};
+    for (int i = 0; i < 4; i++) {
+        const char *l = fallback[i];
+        if (pad) {
+            switch (SDL_GetGamepadButtonLabel(pad, face[i])) {
+            case SDL_GAMEPAD_BUTTON_LABEL_A: l = "A"; break;
+            case SDL_GAMEPAD_BUTTON_LABEL_B: l = "B"; break;
+            case SDL_GAMEPAD_BUTTON_LABEL_X: l = "X"; break;
+            case SDL_GAMEPAD_BUTTON_LABEL_Y: l = "Y"; break;
+            default: break;
+            }
+        }
+        snprintf(out[i], 8, "%s", l);
+    }
+}
+// The inputs that are down right now, for the streamer's drawing: SDL scancodes, KEY_MOUSE + button, and
+// ACT_PAD + the controller's buttons.
+int host_input_held(int *out, int max) {
+    int n = 0;
+    static const SDL_GamepadButton pad_buttons[] = {
+        SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
+        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_LEFT_STICK,
+        SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+        SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK,
+        SDL_GAMEPAD_BUTTON_MISC1, SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1, SDL_GAMEPAD_BUTTON_LEFT_PADDLE1,
+        SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2, SDL_GAMEPAD_BUTTON_LEFT_PADDLE2, SDL_GAMEPAD_BUTTON_TOUCHPAD};
+    if (pad) {
+        for (unsigned i = 0; i < sizeof pad_buttons / sizeof *pad_buttons && n < max; i++)
+            if (SDL_GetGamepadButton(pad, pad_buttons[i])) out[n++] = ACT_PAD + (int)pad_buttons[i];
+        if (n < max && SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000) out[n++] = ACT_PAD_LT;
+        if (n < max && SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000) out[n++] = ACT_PAD_RT;
+    }
+    for (int sc = 1; sc < SDL_SCANCODE_COUNT && n < max; sc++)
+        if (keys[sc]) out[n++] = sc;
+    for (int b = 1; b <= SDL_BUTTON_X2 && n < max; b++)
+        if (mouse_held & (1u << b)) out[n++] = KEY_MOUSE + b;
+    return n;
+}
 
 void host_input_event(const SDL_Event *e) {
     if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) pad_pressed(e->gbutton.which), last_dev = 0;

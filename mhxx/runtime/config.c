@@ -35,6 +35,17 @@
     .aspect_ratio = 0.0f,                                                                           \
     .fov = 1.0f,                                                                                    \
     .ui_anchor = UI_CENTER,                                                                         \
+    .streamer_mode = STREAMER_OFF,                                                                   \
+    .streamer_pad_position = STREAMER_POS_BL,                                                        \
+    .streamer_pad_size = STREAMER_SIZE_MEDIUM,                                                       \
+    .streamer_key_position = STREAMER_POS_BL,                                                        \
+    .streamer_key_size = STREAMER_SIZE_MEDIUM,                                                       \
+    .streamer_compact_keyboard = 0,                                                                  \
+    .streamer_history = 1,                                                                           \
+    .streamer_theme = STREAMER_THEME_DARK,                                                           \
+    .streamer_pad_opacity = 100,                                                                     \
+    .streamer_key_opacity = 100,                                                                     \
+    .streamer_mouse_trail = 1,                                                                       \
     .korean_font = KOREAN_FONT_PAPERLOGY,                                                           \
     /* [Anti-aliasing] */                                                                           \
     .msaa = 1,                                                                                      \
@@ -169,6 +180,39 @@ static const char DEFAULT_INI[] =
     "; Center, Edges\n"
     "; Default: Center\n"
     "UIAnchor = Center\n"
+    "\n"
+    "; Streamer mode: a live input display for streams and recordings.\n"
+    "; Off: hidden. Auto: the keyboard and mouse or the controller, following the device last used.\n"
+    "; Controller / Keyboard: always that one. Off, Auto, Controller, Keyboard\n"
+    "; Default: Off\n"
+    "StreamerMode = Off\n"
+    "\n"
+    "; Streamer box position and size, separately for the controller and the keyboard/mouse drawing.\n"
+    "; Positions: BottomLeft, BottomRight, TopLeft, TopRight. Sizes: Small, Medium, Large.\n"
+    "StreamerControllerPosition = BottomLeft\n"
+    "StreamerControllerSize = Medium\n"
+    "StreamerKeyboardPosition = BottomLeft\n"
+    "StreamerKeyboardSize = Medium\n"
+    "\n"
+    "; On: the keyboard drawing leaves out the navigation keys and numpad, so the keys are bigger.\n"
+    "; Default: Off\n"
+    "StreamerCompactKeyboard = Off\n"
+    "\n"
+    "; On: the inputs pressed most recently (last 8), APM (inputs a minute over the last 5 seconds), the total number\n"
+    "; of inputs pressed (KEYS) and the best press streak (COMBO) show with the drawing. Off: only the inputs held now.\n"
+    "; Default: On\n"
+    "StreamerHistory = On\n"
+    "\n"
+    "; Streamer box colours: Dark, Blue, Gold, Hunter or Bright.\n"
+    "; Default: Dark\n"
+    "StreamerTheme = Dark\n"
+    "\n"
+    "; Opacity of the controller and keyboard streamer boxes separately, 30 to 100 percent. Default: 100\n"
+    "StreamerControllerOpacity = 100\n"
+    "StreamerKeyboardOpacity = 100\n"
+    "\n"
+    "; On: a short trail of the recent mouse movement is drawn in the mouse's palm. Default: On\n"
+    "StreamerMouseTrail = On\n"
     "\n"
     "; The Korean patch's Hangul: drawn again, sharp, from the font Paperlogy, or the patch's own (restart to change)\n"
     "; Paperlogy, Patch\n"
@@ -712,6 +756,23 @@ const ConfigSetting g_settings[] = {
     {"Display", "FOV", SET_FLOAT, F(fov), 0, 0.5f, 2.0f, NULL, NULL, false, ERR_VIEW},
     {"Display", "UIAnchor", SET_CHOICE, F(ui_anchor), 0, 0, 0, "Center|1|16:9,21:9|2,32:9|3,Edges", anchor_values, true,
      ERR_MISC},
+    {"Display", "StreamerMode", SET_CHOICE, F(streamer_mode), 0, 0, 0, "Off,Auto,Controller,Keyboard", NULL, false,
+     ERR_MISC},
+    {"Display", "StreamerControllerPosition", SET_CHOICE, F(streamer_pad_position), 0, 0, 0,
+     "BottomLeft,BottomRight,TopLeft,TopRight", NULL, false, ERR_MISC},
+    {"Display", "StreamerControllerSize", SET_CHOICE, F(streamer_pad_size), 0, 0, 0, "Small,Medium,Large", NULL, false,
+     ERR_MISC},
+    {"Display", "StreamerKeyboardPosition", SET_CHOICE, F(streamer_key_position), 0, 0, 0,
+     "BottomLeft,BottomRight,TopLeft,TopRight", NULL, false, ERR_MISC},
+    {"Display", "StreamerKeyboardSize", SET_CHOICE, F(streamer_key_size), 0, 0, 0, "Small,Medium,Large", NULL, false,
+     ERR_MISC},
+    ON_OFF("Display", "StreamerCompactKeyboard", streamer_compact_keyboard, false),
+    ON_OFF("Display", "StreamerHistory", streamer_history, false),
+    {"Display", "StreamerTheme", SET_CHOICE, F(streamer_theme), 0, 0, 0, "Dark,Blue,Gold,Hunter,Bright", NULL, false,
+     ERR_MISC},
+    {"Display", "StreamerControllerOpacity", SET_INT, F(streamer_pad_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
+    {"Display", "StreamerKeyboardOpacity", SET_INT, F(streamer_key_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
+    ON_OFF("Display", "StreamerMouseTrail", streamer_mouse_trail, false),
     {"Display", "KoreanFont", SET_CHOICE, F(korean_font), 0, 0, 0, "Paperlogy|on,Patch|original|off", NULL, true, ERR_MISC},
     {"Anti-aliasing", "MSAA", SET_CHOICE, F(msaa), 0, 0, 0, "Off|none|0|1|1x,2x|2,4x|4,8x|8", msaa_values, false, ERR_MISC},
     ON_OFF("Anti-aliasing", "FXAA", fxaa, false),

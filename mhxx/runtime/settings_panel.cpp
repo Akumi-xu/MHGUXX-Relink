@@ -370,6 +370,17 @@ bool equal(const Config &a, const Config &b) {
     SAME(discord_hunter);
     SAME(language);
     SAME(menu_scale);
+    SAME(streamer_mode);
+    SAME(streamer_pad_position);
+    SAME(streamer_pad_size);
+    SAME(streamer_key_position);
+    SAME(streamer_key_size);
+    SAME(streamer_compact_keyboard);
+    SAME(streamer_history);
+    SAME(streamer_theme);
+    SAME(streamer_pad_opacity);
+    SAME(streamer_key_opacity);
+    SAME(streamer_mouse_trail);
     SAME(forge_scale);
     SAME(menu_confirm);
     SAME(confirm_exit);
@@ -1049,6 +1060,17 @@ void reset_section() {
         c.language = f.language;
         c.menu_theme = f.menu_theme;
         c.menu_scale = f.menu_scale;
+        c.streamer_mode = f.streamer_mode;
+        c.streamer_pad_position = f.streamer_pad_position;
+        c.streamer_pad_size = f.streamer_pad_size;
+        c.streamer_key_position = f.streamer_key_position;
+        c.streamer_key_size = f.streamer_key_size;
+        c.streamer_compact_keyboard = f.streamer_compact_keyboard;
+        c.streamer_history = f.streamer_history;
+        c.streamer_theme = f.streamer_theme;
+        c.streamer_pad_opacity = f.streamer_pad_opacity;
+        c.streamer_key_opacity = f.streamer_key_opacity;
+        c.streamer_mouse_trail = f.streamer_mouse_trail;
         c.forge_scale = f.forge_scale;
         c.menu_confirm = f.menu_confirm;
         SDL_strlcpy(c.save_location, f.save_location, sizeof c.save_location);
@@ -1321,6 +1343,31 @@ std::vector<Row> main_rows() {
             r, "anchor", "HUD anchor", c.ui_anchor - 1, {"16:9", "21:9", "32:9", tr("Edges")},
             [](int v) { c.ui_anchor = v + 1; }, ini("UIAnchor"));
         // (XX has too many screens to fix one by one: the wider anchors are offered as they are)
+        add_choice(r, "streamer.mode", "Streamer mode", c.streamer_mode,
+                   {tr("Off"), tr("Auto"), tr("Controller"), tr("Keyboard")},
+                   [](int v) { c.streamer_mode = v; }, ini("StreamerMode"));
+        r.back().help = tr("Shows the inputs held now in a box for streams and recordings: the keyboard and mouse or the controller. Auto follows the device last used; Controller / Keyboard always show that one.");
+        add_choice(r, "streamer.pad.position", "Controller position", c.streamer_pad_position,
+                   {tr("Bottom left"), tr("Bottom right"), tr("Top left"), tr("Top right")},
+                   [](int v) { c.streamer_pad_position = v; }, ini("StreamerControllerPosition"));
+        add_choice(r, "streamer.pad.size", "Controller size", c.streamer_pad_size, {tr("Small"), tr("Medium"), tr("Large")},
+                   [](int v) { c.streamer_pad_size = v; }, ini("StreamerControllerSize"));
+        number(r, "streamer.pad.opacity", "Controller opacity (%)", &c.streamer_pad_opacity, 30, 100, 5,
+               ini("StreamerControllerOpacity"));
+        add_choice(r, "streamer.key.position", "Keyboard position", c.streamer_key_position,
+                   {tr("Bottom left"), tr("Bottom right"), tr("Top left"), tr("Top right")},
+                   [](int v) { c.streamer_key_position = v; }, ini("StreamerKeyboardPosition"));
+        add_choice(r, "streamer.key.size", "Keyboard size", c.streamer_key_size, {tr("Small"), tr("Medium"), tr("Large")},
+                   [](int v) { c.streamer_key_size = v; }, ini("StreamerKeyboardSize"));
+        number(r, "streamer.key.opacity", "Keyboard opacity (%)", &c.streamer_key_opacity, 30, 100, 5,
+               ini("StreamerKeyboardOpacity"));
+        add_bool(r, "streamer.compact", "Compact keyboard", &c.streamer_compact_keyboard, ini("StreamerCompactKeyboard"));
+        add_bool(r, "streamer.history", "Input history & stats", &c.streamer_history, ini("StreamerHistory"));
+        add_choice(r, "streamer.theme", "Streamer theme", c.streamer_theme,
+                   {tr("Dark"), tr("Blue"), tr("Gold"), tr("Hunter"), tr("Bright")},
+                   [](int v) { c.streamer_theme = v; }, ini("StreamerTheme"));
+        add_bool(r, "streamer.mouse.trail", "Mouse trail", &c.streamer_mouse_trail, ini("StreamerMouseTrail"));
+        action(r, "streamer.resetstats", tr("Reset input statistics"), []() { streamer_stats_reset(); });
         if (c.ui_anchor != UI_CENTER)
             header(r, "anchor.note", tr("Experimental: some screens (the Palico expedition map, for one) break. Set 16:9 if a screen looks wrong."));
         add_choice(

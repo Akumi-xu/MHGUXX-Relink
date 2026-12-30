@@ -140,6 +140,11 @@ uint32_t host_input_mods_pressed(void); // mouse buttons pressed since the last 
 int host_input_mods_key(void);          // the first key / mouse button / wheel notch since the last call ([Keybinds] code, 0 none)
 bool host_talk_held(void);               // [Voice] TalkKey or TalkButton held (push to talk; any thread)
 bool host_input_press(const char *button, unsigned frames);  // scripted press from the next frame (UI thread)
+int host_input_last_device(void);           // 0 the controller, 1 keyboard and mouse
+void host_input_mouse_move(float *dx, float *dy);
+int host_input_held(int *out, int max);     // inputs down now for the streamer (ACT_PAD / scancode / KEY_MOUSE)
+void host_input_pad_axes(int axes[4]);      // left x, y, right x, y (y up)
+void host_input_pad_face_labels(char out[4][8]);  // N, W, E, S labels
 void quickhunt_poll(void);               // (debug) MHGU_QUICKHUNT's presses (runtime/hle/quickhunt.c; UI thread)
 
 // ---- helpers

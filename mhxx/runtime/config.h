@@ -14,6 +14,10 @@ enum { GAME_BUTTONS_AUTO, GAME_BUTTONS_SWITCH, GAME_BUTTONS_XBOX, GAME_BUTTONS_P
 enum { COMBO_LENIENT, COMBO_STRICT };  // [Controls] ComboInputWindow (runtime/hle/combowin.c)
 enum { MENU_CONFIRM_ORIGINAL, MENU_CONFIRM_SOUTH, MENU_CONFIRM_EAST };
 enum { FXAA_ORIGINAL, FXAA_311 };  // [Anti-aliasing] FXAAMode (runtime/nvn/vulkan/exec.c)
+enum { STREAMER_OFF, STREAMER_AUTO, STREAMER_CONTROLLER, STREAMER_KEYBOARD };  // [Display] StreamerMode
+enum { STREAMER_POS_BL, STREAMER_POS_BR, STREAMER_POS_TL, STREAMER_POS_TR };
+enum { STREAMER_SIZE_SMALL, STREAMER_SIZE_MEDIUM, STREAMER_SIZE_LARGE };
+enum { STREAMER_THEME_DARK, STREAMER_THEME_BLUE, STREAMER_THEME_GOLD, STREAMER_THEME_HUNTER, STREAMER_THEME_LIGHT };
 
 // [Keybinds]: the keyboard and mouse controls (runtime/host_input.c), in the file's order. Each takes up to two keys
 // or mouse buttons: an SDL scancode, KEY_MOUSE + SDL_BUTTON_*, or the wheel's KEY_WHEEL_UP / KEY_WHEEL_DOWN (0: none).
@@ -83,6 +87,17 @@ typedef struct {
     float aspect_ratio;       // the picture's shape (width / height), 0: the window's; never below 16:10 (config.c)
     float fov;                // 3D camera field of view factor (1: the game's)
     int ui_anchor;            // where the HUD goes on a picture wider than 16:9: UI_*
+    int streamer_mode;        // [Display] StreamerMode: STREAMER_*: the input display, if any
+    int streamer_pad_position;  // [Display] StreamerControllerPosition: the controller box's corner (STREAMER_POS_*)
+    int streamer_pad_size;    // [Display] StreamerControllerSize: the controller box's size (STREAMER_SIZE_*)
+    int streamer_key_position;  // [Display] StreamerKeyboardPosition: the keyboard box's corner (STREAMER_POS_*)
+    int streamer_key_size;    // [Display] StreamerKeyboardSize: the keyboard box's size (STREAMER_SIZE_*)
+    int streamer_compact_keyboard;  // [Display] StreamerCompactKeyboard: leave out navigation keys and numpad
+    int streamer_history;     // [Display] StreamerHistory: recent inputs strip + APM/stats
+    int streamer_theme;       // [Display] StreamerTheme: STREAMER_THEME_*
+    int streamer_pad_opacity;  // [Display] StreamerControllerOpacity: 30..100 percent
+    int streamer_key_opacity;  // [Display] StreamerKeyboardOpacity: 30..100 percent
+    int streamer_mouse_trail;  // [Display] StreamerMouseTrail: draw a short trail of the mouse movement
     int korean_font;          // the Korean patch's Hangul: KOREAN_FONT_* (runtime/nvn/vulkan/hangulfont.c)
     int background_input;     // the controller keeps working while the window is in the background (runtime/ui.c)
     int volume;               // host master volume, 0..100; independent of the game's music / SFX settings
@@ -225,6 +240,17 @@ float config_live_draw_distance(void);
 int config_live_fxaa(void);
 int config_live_msaa(void);
 int config_live_vsync(void);
+int config_live_streamer_mode(void);  // [Display] StreamerMode as saved/live (STREAMER_*), atomic
+int config_live_streamer_pad_position(void);
+int config_live_streamer_pad_size(void);
+int config_live_streamer_key_position(void);
+int config_live_streamer_key_size(void);
+int config_live_streamer_compact_keyboard(void);
+int config_live_streamer_history(void);
+int config_live_streamer_theme(void);
+int config_live_streamer_pad_opacity(void);
+int config_live_streamer_key_opacity(void);
+int config_live_streamer_mouse_trail(void);
 int config_live_face_buttons(void);
 int config_live_menu_confirm(void);
 int config_live_background_input(void);
