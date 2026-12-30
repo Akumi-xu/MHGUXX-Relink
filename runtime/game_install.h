@@ -9,6 +9,11 @@ extern "C" {
 // Returns 0 on success, 1 on failure (the reason is in install.log and on stderr).
 int game_install_cli(const char *base, const char *update, const char *keys, const char *patch, const char *game_dir,
                      const char *mods_dir);
+// Other launcher tools, in the same entry (no second program).
+int game_install_mod_cli(const char *zip, const char *mods_dir);
+int game_clean_cache_cli(const char *cache_dir);
+int game_report_cli(const char *version, const char *out);
+int game_check_pc_cli(void);
 #ifdef __cplusplus
 }
 #endif

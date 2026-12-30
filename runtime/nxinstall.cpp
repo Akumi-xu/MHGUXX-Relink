@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <fstream>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -981,5 +982,56 @@ extern "C" int game_install_cli(const char *base, const char *update, const char
     }
     std::printf("Game files installed into %s%s%s.\n", job.game_dir.c_str(), job.patch.empty() ? "" : " and mods into ",
                 job.patch.empty() ? "" : job.mods_dir.c_str());
+    return 0;
+}
+
+// The launcher's small tools (runtime/main.c: --install-mod, --clean-cache, --report, --check-pc).
+extern "C" int game_install_mod_cli(const char *zip, const char *mods_dir) {
+    if (!zip) return 2;
+    std::string name, err;
+    if (!install_mod_zip(zip, mods_dir && *mods_dir ? mods_dir : "mods", name, err)) {
+        std::fprintf(stderr, "Mod install failed: %s\n", err.c_str());
+        return 1;
+    }
+    std::printf("Installed mod %s into %s.\n", name.c_str(), mods_dir && *mods_dir ? mods_dir : "mods");
+    return 0;
+}
+extern "C" int game_clean_cache_cli(const char *cache_dir) {
+    if (!cache_dir || !*cache_dir || !strcmp(cache_dir, "/") || !strcmp(cache_dir, ".")) return 2;
+    bool had = remove_tree(cache_dir);
+    std::printf("%s %s.\n", had ? "Removed cache" : "No cache at", cache_dir);
+    return 0;
+}
+static void pc_specs(std::FILE *f) {
+    int ver = SDL_GetVersion();
+    std::fprintf(f, "MHGUXX-Relink system check\n");
+    std::fprintf(f, "Platform: %s\n", SDL_GetPlatform());
+    std::fprintf(f, "CPU cores: %d\n", SDL_GetNumLogicalCPUCores());
+    std::fprintf(f, "Memory: %d MB\n", SDL_GetSystemRAM());
+    std::fprintf(f, "SDL: %d.%d.%d (%s)\n", SDL_VERSIONNUM_MAJOR(ver), SDL_VERSIONNUM_MINOR(ver), SDL_VERSIONNUM_MICRO(ver),
+                 SDL_GetRevision());
+}
+extern "C" int game_check_pc_cli(void) {
+    pc_specs(stdout);
+    return 0;
+}
+extern "C" int game_report_cli(const char *version, const char *out) {
+    const char *path = out && *out ? out : "report.txt";
+    std::FILE *f = std::fopen(path, "w");
+    if (!f) { std::fprintf(stderr, "Cannot write %s\n", path); return 1; }
+    std::fprintf(f, "MHGUXX-Relink %s\n", version ? version : "unknown");
+    pc_specs(f);
+    for (const char *name : {"log.txt", "install.log"}) {
+        std::fprintf(f, "\n===== %s =====\n", name);
+        std::ifstream in(name, std::ios::binary);
+        if (!in) { std::fprintf(f, "(not found)\n"); continue; }
+        in.seekg(0, std::ios::end);
+        std::streamoff size = in.tellg();
+        in.seekg(size > 131072 ? size - 131072 : 0);
+        char buf[8192];
+        while (in) { in.read(buf, sizeof buf); std::fwrite(buf, 1, (size_t)in.gcount(), f); }
+    }
+    std::fclose(f);
+    std::printf("Wrote %s.\n", path);
     return 0;
 }

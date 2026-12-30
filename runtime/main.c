@@ -363,6 +363,8 @@ int main(int argc, char **argv) {
         //   mhguxx-relink --install-game game.nsp --install-update update.nsp --install-keys prod.keys
         //                 [--install-patch patch.zip] [--install-dir data] [--install-mods mods]
         const char *ig_game = NULL, *ig_update = NULL, *ig_keys = NULL, *ig_patch = NULL, *ig_dir = NULL, *ig_mods = NULL;
+        const char *ig_mod = NULL, *ig_cache = "cache", *ig_report_out = "report.txt";
+        bool ig_clean = false, ig_report = false, ig_check = false;
         for (int i = 1; i < argc; i++) {
             if (!strcmp(argv[i], "--install-game") && i + 1 < argc) ig_game = argv[++i];
             else if (!strcmp(argv[i], "--install-update") && i + 1 < argc) ig_update = argv[++i];
@@ -370,6 +372,12 @@ int main(int argc, char **argv) {
             else if (!strcmp(argv[i], "--install-patch") && i + 1 < argc) ig_patch = argv[++i];
             else if (!strcmp(argv[i], "--install-dir") && i + 1 < argc) ig_dir = argv[++i];
             else if (!strcmp(argv[i], "--install-mods") && i + 1 < argc) ig_mods = argv[++i];
+            else if (!strcmp(argv[i], "--install-mod") && i + 1 < argc) ig_mod = argv[++i];
+            else if (!strcmp(argv[i], "--clean-cache")) ig_clean = true;
+            else if (!strcmp(argv[i], "--cache-dir") && i + 1 < argc) ig_cache = argv[++i];
+            else if (!strcmp(argv[i], "--report")) ig_report = true;
+            else if (!strcmp(argv[i], "--report-out") && i + 1 < argc) ig_report_out = argv[++i];
+            else if (!strcmp(argv[i], "--check-pc")) ig_check = true;
         }
         if (ig_game) {
             if (!ig_update || !ig_keys) {
@@ -380,6 +388,10 @@ int main(int argc, char **argv) {
             }
             return game_install_cli(ig_game, ig_update, ig_keys, ig_patch, ig_dir, ig_mods);
         }
+        if (ig_mod) return game_install_mod_cli(ig_mod, ig_mods);
+        if (ig_clean) return game_clean_cache_cli(ig_cache);
+        if (ig_report) return game_report_cli(MHGU_VERSION, ig_report_out);
+        if (ig_check) return game_check_pc_cli();
     }
 #if !defined(__ANDROID__) && !defined(__OHOS__)
     {

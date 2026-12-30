@@ -25,3 +25,22 @@ in the current folder. The command returns 0 when it succeeds; on failure it ret
 
 This is the same installer code as MHXXRecomp's launcher (`tools/launcher/nxinstall.cpp`), adapted to GU's 1.4.0
 update and build ID. It only handles files you supply yourself; no game files, keys or tickets are included.
+
+## Other launcher tools in the same entry
+
+```bash
+mhguxx-relink --install-mod <mod.zip> [--install-mods mods]
+mhguxx-relink --clean-cache [--cache-dir cache]
+mhguxx-relink --report [--report-out report.txt]
+mhguxx-relink --check-pc
+```
+
+- **`--install-mod`**: unpack a mod `.zip` into `mods/` (a folder of the same name is replaced). The zip layout is
+  checked the same way as the launcher's mod install.
+- **`--clean-cache`**: remove the shader/program cache folder (default `cache`). The game rebuilds it at the next start.
+- **`--report`**: write a problem report with the version, OS/CPU/memory/SDL information and the last 128 KB of
+  `log.txt` and `install.log` (default `report.txt`).
+- **`--check-pc`**: print the same system information to the console.
+
+Save backups are made automatically by the game and can be managed from the settings menu; MHGU CLOUD is also in
+the settings menu. These flags only use the existing `mhguxx-relink` executable.
