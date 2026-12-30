@@ -3275,3 +3275,77 @@ times in a row in town. Not checked: that many real plugins with their hooks, Li
   - `mods_reload_patches()` 在末尾把 `nundo` 清零后返回 0（上游实现），`reload_plugins` 不会因代码补丁刷新单独增加 “reloaded” 计数（文件刷新 `mods_reload_files()` 通常已使 `ok >= 1`）；保留上游行为未改。
   - Runtime Mods 的 `rm.romfs_read`/`romfs_list_*` 仍读启动挂载索引（见 romfs 节），live reload 不改变 RM 内容注册表/资源表；新增/删除文件在重开画面后对游戏 `nn::fs` 生效，但 `romfs_list` 仍是启动时的列表。
   - 上游测试文案与数字（256 / 2048 / 525）与本 fork（1022 / 4096 / 1024）不同；本 fork 保留自己的上限与 run204 记录，仅在合并段注明。
+
+## 上游同步 2026-12-30（第五批：Android 大模组合并与多线程合并 + Late join 攻城/破坏物）
+
+- 合并 `upstream/master`（`morerokk/MHGURecomp`）自 merge-base `3fbab58f` 起的 2 个提交（upstream tip `b6a9f794`，合并前本 fork master `393755fb`；备份分支 `backup/pre-upstream-2026-12-30f`）：
+  - `5de5f646`（Android: no more black screen while a big mod is applied, and merges on several threads）：`runtime/arcmerge.c/.h`、`runtime/romfs.c`、`runtime/platform/linux.c`、`runtime/nvn/vulkan/device.c`、`runtime/nvn/vulkan/vk_driver.c/.h`、`runtime/services/fs.c`、`docs/CUSTOM-DRIVERS.md`、`docs/STATUS.md`。
+  - `b6a9f794`（Late join: sieges and broken objects reach the newcomer）：`runtime/hle/latejoin.c`、`docs/STATUS.md`。
+  - 上游两提交合计 11 个文件、+345/-54 行；不涉及 Forge 上限、模块表或 region 表。
+- 冲突处理：仅 `docs/STATUS.md` 整文件冲突（上游 CRLF、本 fork LF）；保留本 fork 完整中文 STATUS 与既有同步段落（不改写旧引用），在末尾追加本节；上游新增原文记录于后。其余 9 个文件均自动合并、无冲突；逐个核对 fork 本地改动与上游改动并存（见下）。
+- 代码合并核对：
+  - `runtime/arcmerge.c/.h`：本 fork 相对 merge-base 无本地改动，直接采用上游新版。`merge_used` 用 `u_lock` 保护 `u_key`/`u_n`/`u_alone`（`romfs.c` 多线程合并同一 mod 的归档时不再竞争）；`arc_merge_cached` 新增 `change` 参数并抽出 `merge_name`，0.23.1–0.24.2 以旧缓存名（version `3`）写出的合并归档由一次 `stat` + `rename` 接管成新名字，不再重做（只接管单文件合并，不接管两个 mod 之间的合并）；`arc_merge` 在 `orig == prev` 时只打开 `orig` 一次并令 `p = o`，`done` 时不再重复 `arc_free`。
+  - `runtime/hle/latejoin.c`：本 fork 相对 merge-base 无本地改动；自动合并后与 `upstream/master` **逐字节一致**（`git diff --exit-code upstream/master -- runtime/hle/latejoin.c` 通过，blob `270e14e2`）。新增：`send_stage` 由任务宿主给新人补发关卡状态——每个已有最后动作（`KOBJ_ACTION != 0xff`）的对象发消息 112，有攻城时发消息 102 的攻城阶段（`sQuest +0x1776`）与要塞 HP（`+0x1772/+0x1774`）；`StageInfo`（36 字节）随 `QuestInfo`/`BoxInfo` 发送，新人进入 hunt 约 3 s 后取一次（`hear_stage`），补上龙击枪时钟（`stage +0x36c/+0x370`）与各对象损坏次数（`KOBJ_DAMAGE +0x183`）；`send_em_action` 在重发怪物动作时对超过 5 s 的长动作（如老山龙行走）换用怪物当前位置/朝向，所有动作换用当前 HP；`Msg` 增加 `at` 时间戳（`keep` 记录）；`latejoin_udp_received` 接受 `StageInfo`；`let_in` 接入 `send_stage`/`send_em_action`；`setup` 重置 `g_stage_from`/`g_stage_done`。协议 `VERSION` 未变，`StageInfo` 按长度识别，旧对端会忽略该消息。
+  - `runtime/romfs.c`：自动合并；本 fork 的 `romfs_prefix`/`romfs_list_count`/`romfs_list_at`（P4 目录枚举，34 行）原样保留在 `romfs_file_at` 之后；上游新增 `merge_ahead`（每 mod 的归档合并最多 8 线程，`MERGE_BYTES = 256 MiB` 未完成合并预算；mod 之间仍串行）、`merge_arc`、`find_merges`、`merge_thread`、`count_file` 及 `File` 的 `counted`/`ahead`/`taken`/`merged`/`msize` 字段，`check_ahead`/`merge`/`keep_partial`/`apply_partial`/`layered_tree` 的进度计数与并发合并逻辑均生效。`git diff upstream/master -- runtime/romfs.c` 仅剩 fork 的 34 行目录枚举行。
+  - `runtime/platform/linux.c`：自动合并；fork 的 `MHGU_MOBILE`/OHOS 分支、写入监视默认 mprotect、`plat_user_dir` 的 `MHGUXX-Relink` 重命名与旧目录迁移、X11/符号名等全部保留；上游 `plat_use_begin` 的 open/lock 失败日志（`[main] ... can't be opened` / `can't be locked`）并入。
+  - `runtime/nvn/vulkan/device.c`：自动合并；fork 的 OHOS 表面/帧生成/触控/运行模组关闭等改动保留；上游 `#include "../../romfs.h"` 与 loading 线程 `if (frame_end(NULL, false, false) && romfs_mods_progress(NULL, NULL)) vk_driver_mods(true);` 生效。
+  - `runtime/nvn/vulkan/vk_driver.c/.h`、`runtime/services/fs.c`：自动合并；上游 `vk_driver_mods(bool)`（Android 应用 mods 期间撤下/恢复自定义驱动 crash marker，互斥保护）与 `fs.c` 的 Android 先 `backend_init()` 再 `romfs_open()`、之后 `vk_driver_mods(false)` 生效；fork 的 OHOS `libvulkan.so` 加载、云存档/快照（`cloud_save_mu`、`nativeCloudSaveSnapshot`、`mhgu_ohos_cloud_snapshot`）保留。
+  - `docs/CUSTOM-DRIVERS.md`：自动合并；fork 的包名 `io.github.morerokk.mhguxxrelink` / `mhguxx-relink.ini` 等改名保留；上游新增“mods 应用期间（loading 画面出一帧后）撤下 marker，游戏自身首帧前恢复”说明生效。
+- 上限对账与 FORGE 文档：本批上游 2 个提交不涉及 Forge 上限；**本 fork 维持 1024 模块 / 1022 插件 / 4096 region**（见上节第四批对账；上游 PR #613 合并后最终为 256 插件 / 525 模块 / 2048 region）。同步更新 `docs/FORGE-COEXISTENCE.md`：把 §0 “PR #613 126→510 尚未合并 / 若合并再对账”、§1.1 表格 “PR #613（512/2048）仍 open”、§5 “上游 PR #613 若合并（126→510 插件、regions 2048）” 改为“PR #613 已合并并最终定为 256 插件 / 525 模块 / 2048 region；本 fork 在第四批同步对账后保留 1024 / 1022 / 4096，上游若再调整上限再对账”；状态日期更新为 2026-12-30（第四批同步后）。
+- 上游 STATUS 新增/修改原文（其数字与判断为上游视角；本 fork 上限以 1024/1022/4096 为准）：
+  - `b6a9f794` 在 `Fixed after the merge (2026-12-29)` 列表新增两条（并把旧句 “a monster can stand in the wrong place” 改为 “a little off”，把 `QuestInfo 48 bytes, BoxInfo 128` 行改为含 `StageInfo 36`）：
+
+```
+- What broke or moved in the stage was whole again for a newcomer (walls, rocks, gates: other collision than the others'), and
+  a siege's fort had its full HP there; the newcomer's game running the monster later would have told everybody that HP with
+  the next hit. A game says both once: an object's action as it plays (message 112, 0x715328), the fort when it is hit (102,
+  0x5aec00). An object keeps its last action (+0x185, 0xff none), so the quest's host now sends the state itself, with the
+  monsters' messages: a 112 per object that has one, and the siege's phase (sQuest +0x1776) and fort (+0x1772, +0x1774) if
+  there is one (send_stage; the log says how many). The game's own messages: any newcomer understands them, an emulator host
+  needs a plugin made from this file. The newcomer sees the pieces break as it arrives. (Patch by Scrimas, 2026-12-30.)
+- Tried in the Fortress (Lao-Shan Lung, two games). Before: the newcomer in phase 1 with 600 / 600, and one hit on the fort there
+  healed it for everybody (570 / 555 became 590 / 600). With send_stage: the same phase, fort and walls. Three things were left:
+  - The Dragonator: every game runs its clock itself (stage +0x36c state, +0x370 frames left, 0x703c7c), a newcomer's from the
+    start: ready there with 11 minutes to go for the others. The host's clock now goes along with QuestInfo (StageInfo, 36 bytes),
+    taken once, 3 s into the newcomer's hunt.
+  - How often an object's HP ran out (+0x183) makes its next action (0x715d7c); message 112 has it, but the game doesn't read it.
+    A newcomer's next hit on a wall at its second stage would put it back to the first for everybody. In StageInfo too.
+  - Lao-Shan Lung walks in a few very long actions, and the last action sent again had his place, heading and HP as it began: the
+    newcomer saw him set out from there and stay that far behind (1500 units after 20 s of walking). An action older than 5 s now goes
+    out with the monster's place and heading of now, and every one with its HP of now (send_em_action): within 300 units.
+  Vanilla has three quests there (11319, 90016, 1011037); mods with their own map on that stage use the same fort and Dragonator.
+  Rig: C:\MHGURecompile\scratch-siege (mkquest.py puts 11319 under a number the test save can post; siege.py).
+```
+
+  - `5de5f646` 在 `nativeNX/partial/` 段前新增 `Merges on several threads, and the mods indicator on Android (2026-12-30)` 一段，并在 `docs/CUSTOM-DRIVERS.md` 增加一条：
+
+```
+Merges on several threads, and the mods indicator on Android (2026-12-30): 0.25.0's new cache names merged every archive
+again at its first start, one at a time. A Poco X7 Pro with an HD mod (7600 archives in nativeNX/partial/) did 20 to 35 a
+second, so minutes, behind a black screen: Android started the renderer only at the game's nvnDeviceInitialize, after the
+mods, so nothing could show them (its log had no [vk] line at all). Now: romfs.c merge_ahead makes one mod's merges on 8
+threads (mods still one after another; at most 256 MB of archives held at once); services/fs.c starts the renderer before
+the mods on Android, on the thread that did it before; the count goes up as archives are merged (those of nativeNX/partial/
+all counted before the first); a merge made by 0.23.1 to 0.24.2 takes the new name instead of being made again
+(arc_merge_cached; not those between two mods). The custom driver's marker is away while mods are applied
+(vk_driver_mods): an app closed during a long merge isn't the driver's failure. Checked: the user's mods give the same
+merges as 0.25.0, byte for byte; emulator, 7627 archives: 28.8 s -> 4.6 s with the count on screen, 0.24's merges taken over in 1.7 s, the app killed or sent to the
+background while merging, a stand-in driver. Not measured on a phone. That log also says the cache was in use by another
+game (nothing old is removed then); why is unknown, and a lock that fails for another reason is logged now (linux.c).
+```
+
+```
+- The marker is away while mods are applied (once the loading screen has shown a frame): that can take minutes, and an
+  app closed meanwhile is not the driver's failure. It is back before the game's own first frame.
+```
+
+- 验证（Linux 主机，12 线程；无游戏文件、无 Android 设备/模拟器、无真实 Forge 插件夹具；`TMPDIR` 指向 workspace `.work/tmp`，未写 `/tmp`）：
+  - `make -j12` 通过（169 条 clang 编译/链接命令，退出码 0）；仅既有警告：`runtime/kernel.c:218`（`g_main_guest_thread` set but not used）、`runtime/hle/vi.c:34`（unused `display`）、`runtime/settings_panel.cpp:4072`（`swapped_before`）/`:808`（`screens_ask`）、Rust `gu-bindings` 4 条；本次合并涉及的 `arcmerge.c`/`romfs.c`/`latejoin.c`/`services/fs.c`/`platform/linux.c`/`device.c`/`vk_driver.c` 均无新增警告。
+  - `make test-midjoin` 75 checks 通过；`make test-settings-panel` 通过（重新链接新 `arcmerge.o`）；`make test-settings` PASS；`make test-gu-content` 全部模式（`MHGU_JIT=0`、`MHGU_JIT=1`、mixed、invalid、full）OK；`make test-touch` 7,011 checks / 0 failures。
+  - `make ci` 通过：native-abi v17（size=992）OK、layering OK、docs-links 100 files / 0 broken、audio-pack 57 checks / 0 failures、rmod_check 0 error / 0 warning、runtime-mod 2,419 checks ×2（LuaJIT 与 Lua 5.4）0 failures、mod-shaders、touch-buttons、settings-locale（2 tests + bundled fonts 6 tests）全部通过。
+  - `git diff --check` 通过。
+- 未验证 / 风险：
+  - 未在真实游戏、Android 设备/模拟器、Windows、OHOS 上运行；本次仅 Linux 主机编译与测试。上游的“Android 大模组合并不黑屏 + 8 线程合并 + 旧缓存接管 + 驱动 marker 撤下”由上游在 Windows 真实 HD 模组与 Android 模拟器验证；“Late join 攻城/破坏物/龙击枪/长动作”由上游在 Fortress（老山龙，双游戏）验证；本机均无游戏文件/真机，未复跑这些实机场景。
+  - `arcmerge.c` 的 `u_lock`、旧缓存名接管与单文件合并快速路径，以及 `romfs.c` 的 `merge_ahead` 8 线程路径，本机只做了编译/链接（`test-settings-panel` 链接 `arcmerge.o`），无合并缓存/游戏归档夹具，未做行为级回归；多线程合并的正确性依赖上游验证。
+  - `latejoin.c` 无单元测试覆盖（`test-midjoin` 只测 `net/quest_join_*` 与 VPacket，不链接 `latejoin.c`）；本次验证为与上游逐字节一致 + 编译通过，未运行游戏内 late-join。
+  - 协议兼容：`StageInfo` 为新增 36 字节消息，旧对端按长度忽略；`VERSION` 未变，未做新旧版本混用实测。`send_stage` 依赖宿主为 `g_own_quest`；由非宿主转发/模拟器宿主场景需对应插件包含本文件逻辑（上游已注明）。
