@@ -129,6 +129,8 @@ int romfs_list_at(const char *dir, int index, char *out, int outsz) {
 }
 // P4.3 romfs stub (the real one is runtime/romfs.c)
 const char *romfs_host_path(const char *rpath) {
+    if (rpath && (!strcmp(rpath, "nativeNX/arc/rtown/forge-content-c/port/v.arc") ||
+                  !strcmp(rpath, "nativeNX/arc/rtown/forge-content-c/port/a00.arc"))) return "town-archive";
     if (rpath && !strcmp(rpath, "nativeNX/romfs-test.txt")) return "obj/runtime-mod-test/romfs-test.txt";
     return NULL;
 }
@@ -293,6 +295,7 @@ void rt_dispatch(Cpu *c) {
     }
 }
 static Cpu *g_cur_cpu;
+int gu_town_call(Cpu *c, uint32_t slot, uint32_t retail, RmTownV1 *out) { return -1; }
 static uint32_t test_style_id, style_lookups;
 static int style_reenter;
 uint32_t gu_actor_style(Cpu *c, uint32_t actor) {
@@ -5234,6 +5237,15 @@ static int batches;
 static const char *bridge_backend;
 static uint32_t check_content_batch(Cpu *cpu, const char *json, uint32_t len) {
     (void)cpu;
+    char key[96];
+    CHECK(!rm_host_town_key("../port", 7, key, false));
+    CHECK(!rm_host_town_key("missing", 7, key, false));
+    CHECK(!rm_host_town_key("port", 4, key, true));
+    if (strcmp(bridge_backend, "lua")) {
+        CHECK(rm_host_town_key("port", 4, key, false) > 0 && !strcmp(key, "forge-content-c/port"));
+    } else {
+        CHECK(!rm_host_town_key("port", 4, key, false));
+    }
     CHECK(len == strlen(json) && len <= RM_CONTENT_BATCH_MAX);
     int demo = strstr(json, "Workshop Edge") != NULL;
     if (demo) {

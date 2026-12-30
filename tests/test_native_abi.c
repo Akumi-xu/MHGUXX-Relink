@@ -17,6 +17,8 @@
 #include "mod_native_touch_stream.h"
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
+_Static_assert(sizeof(RmTownV1) == 200 && offsetof(RmTownV1, key) == 24 &&
+               offsetof(RmTownV1, name) == 120, "offline town v1");
 _Static_assert(sizeof(RmMonsterFrameV1) == 104 && offsetof(RmMonsterViewV2, base) == 0, "monster v1 prefix");
 _Static_assert(sizeof(RmMonsterViewV2) == 436 && sizeof(RmMonsterControlV2) == 64, "monster v2");
 _Static_assert(sizeof(RmHitDetailV1) == 40, "hit detail v1 ABI");

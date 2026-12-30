@@ -435,6 +435,11 @@ void guest_call(Cpu *c, uint32_t pc) {
 }
 // Guest serde, species preflight and factory setup run against synthetic actors and motion data.
 static uint32_t test_owner;
+static const char *town_owner = "one";
+int rm_host_town_key(const char *local, uint32_t len, char key[96], bool npc) {
+    if (npc || len != 4 || memcmp(local, "port", len)) return 0;
+    return snprintf(key, 96, "%s/port", town_owner);
+}
 uint32_t rm_monster_batch_owner(void) { return test_owner; }
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
     assert(owner == 7 && view->base.instance == 9 && view->base.species == 180);
@@ -1807,6 +1812,21 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
         "{\"quest_id\":12000407,\"category\":\"hub\",\"star\":3,\"group\":[1,0,0]},"
         "{\"quest_id\":12000408,\"category\":\"village\",\"star\":1,\"group\":[1,0,0]}]}";
     assert(send(c, duplicate, sizeof duplicate - 1) == 2);
+    // Town names are private to their submitting owner. No partial rows on rejection.
+    const char town[] = "{\"towns\":[{\"key\":\"port\",\"name\":\"Port\",\"carrier\":1}]}";
+    const char duplicate_town[] = "{\"towns\":[{\"key\":\"port\",\"name\":\"First\",\"carrier\":1},"
+                                  "{\"key\":\"port\",\"name\":\"Second\",\"carrier\":3}]}";
+    const char bad_carrier[] = "{\"towns\":[{\"key\":\"port\",\"name\":\"Bad\",\"carrier\":5}]}";
+    const char missing[] = "{\"towns\":[{\"key\":\"port\",\"name\":\"Bad\",\"carrier\":1,\"npc\":true}]}";
+    int before_towns = hooks;
+    assert(send(c, duplicate_town, sizeof duplicate_town - 1) == 2);
+    assert(send(c, bad_carrier, sizeof bad_carrier - 1) == 2);
+    assert(send(c, missing, sizeof missing - 1) == 2 && hooks == before_towns);
+    assert(!send(c, town, sizeof town - 1) && hooks > before_towns);
+    int after_towns = hooks;
+    assert(send(c, town, sizeof town - 1) == 2);
+    town_owner = "two";
+    assert(!send(c, town, sizeof town - 1) && hooks == after_towns);
     // An actual GU batch crossing both the previous count and byte limits.
     int size = sprintf(batch, "{\"resources\":[");
     for (unsigned i=0; i<513; ++i) {
@@ -1943,6 +1963,53 @@ static void test_quest_arts(Cpu cpu) {
     ST32(MAIN_BASE + 0x1885b58, 0);
 }
 
+// A walkable outdoor village is required even for the same-carrier case. These
+// probes exercise the guest API, with no direct writes to a real game or save.
+static void test_town_guards(Cpu *cpu) {
+    const uint32_t main = HEAP_BASE + 0xe80000, game = main + 0x4000, lobby = game + 0x1000;
+    const uint32_t selector = lobby + 0x1000, area = selector + 0x1000;
+    ST32(MAIN_BASE + 0x2126498, main);
+    ST32(MAIN_BASE + 0x188ca48, game);
+    ST32(MAIN_BASE + 0x18979f0, lobby);
+    ST32(MAIN_BASE + 0x188ae38, selector);
+    ST32(MAIN_BASE + 0x18843f0, area + 0x1000);
+    ST32(main + 14368, 1);
+    ST32(main + 14376, area);
+    ST32(game + 28, 2);
+    ST8(game + 76, 1);
+    ST32(area + 0xb8, 1);
+    RmTownV1 row = {0};
+    assert(gu_town_call(cpu, 0, 0, &row) == -1); // unrelated top of stack
+    ST32(area, MAIN_BASE + 0x17301fc);
+    assert(!gu_town_call(cpu, 0, 0, &row) && !row.slot && row.retail == 1 && !row.key[0]);
+    assert(gu_town_call(cpu, 0, 1, NULL) == -1); // already in retail Bherna
+    assert(gu_town_call(cpu, 0, 8, NULL) == -1);
+    assert(gu_town_call(cpu, 1, 1, NULL) == -1);
+    assert(gu_town_call(cpu, 3, 0, NULL) == -1);
+    online = 1;
+    assert(gu_town_call(cpu, 1, 0, NULL) == -1);
+    online = 0;
+    ST8(game + 77, 1);
+    assert(gu_town_call(cpu, 1, 0, NULL) == -1);
+    ST8(game + 77, 0);
+    ST32(lobby + 920, 13);
+    assert(gu_town_call(cpu, 1, 0, NULL) == -1 && LD32(lobby + 920) == 13);
+    ST32(lobby + 920, 0);
+    ST8(selector + 0xd65, 1);
+    assert(gu_town_call(cpu, 1, 0, NULL) == -1);
+    ST8(selector + 0xd65, 0);
+    ST32(selector + 0xd68, 229);
+    assert(gu_town_call(cpu, 1, 0, NULL) == -1);
+    ST32(selector + 0xd68, 0);
+    assert(!gu_town_call(cpu, 1, 0, NULL) && !LD32(lobby + 920));
+    assert(gu_town_call(cpu, 2, 0, NULL) == -1);
+    ST32(MAIN_BASE + 0x2126498, 0);
+    ST32(MAIN_BASE + 0x188ca48, 0);
+    ST32(MAIN_BASE + 0x18979f0, 0);
+    ST32(MAIN_BASE + 0x188ae38, 0);
+    ST32(MAIN_BASE + 0x18843f0, 0);
+}
+
 int main(int argc, char **argv) {
     mixed = argc > 1;
     full = mixed && !strcmp(argv[1], "full");
@@ -1979,6 +2046,17 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 2; ++i) if (loaded[i]) assert(LD32(loaded[i]+136) == 0x44a00000);
     assert(!memcmp(&cpu, &saved, sizeof cpu));
     if (invalid) { assert(!hooks && !prev); return 0; }
+    RmTownV1 town = {.size = sizeof town};
+    if (!full) {
+        assert(!gu_town_call(&cpu, 1, 0, &town) && town.version == 1 && town.slot == 1);
+        assert(town.retail == 1 && !strcmp(town.key, "one/port") && !strcmp(town.name, "Port"));
+        assert(!gu_town_call(&cpu, 2, 0, &town) && !strcmp(town.key, "two/port"));
+    }
+    assert(gu_town_call(&cpu, 3, 0, &town) == -1);
+    assert(gu_town_call(&cpu, 0, 0, &town) == -1);
+    assert(gu_town_call(&cpu, 1, 0, NULL) == -1);
+    if (!full) test_town_guards(&cpu);
+    assert(!memcmp(&cpu, &saved, sizeof cpu));
     if (!full) monster_drive(&cpu);
     if (shared) {
         if (argc == 3) {

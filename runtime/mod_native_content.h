@@ -94,6 +94,18 @@ typedef int (*RmNativeRegisterControllerV1)(const struct RmHostApi *, const RmCo
 typedef int (*RmNativeRegisterContentFn)(const struct RmHostApi *api, const char *json, uint32_t len);
 typedef RmNativeRegisterContentFn RmNativeForgeContentFn;  // old symbol remains an alias
 
+// Optional rm_native_town_query_v1 / rm_native_town_request_v1, on the GU game thread.
+// Query 0 for the current walkable location or 1..N for registered destinations.
+// Initialize size. A returned slot is session-local. Persist the owner/key string only.
+// Request (slot, 0) for a custom town or (0, retail) for a stock village / Palico Ranch.
+// 0 = success (request queued, not yet arrived), -1 = unavailable / invalid / busy.
+typedef struct RmTownV1 {
+    uint32_t size, version, slot, retail, area, generation;
+    char key[96], name[80];  // UTF-8, NUL terminated. Empty strings for a stock location.
+} RmTownV1;
+typedef int (*RmNativeTownQueryV1)(const struct RmHostApi *, uint32_t index, RmTownV1 *out);
+typedef int (*RmNativeTownRequestV1)(const struct RmHostApi *, uint32_t slot, uint32_t retail);
+
 // Independent exports rm_native_style_query_v1 and rm_native_style_filter_v1.
 // Query a live guest hunter on the game thread (0 = no controlled custom style).
 // During init, restrict one owned BEFORE/AROUND/AFTER hook to an entry register r0..r3.

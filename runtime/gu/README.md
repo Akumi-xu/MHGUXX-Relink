@@ -13,6 +13,7 @@ For executable styles, the separate [RMS1 entry point](../../sdk/runtime-mod/REA
 
 ## Runtime
 
+- [Offline towns](../../sdk/runtime-mod/examples/town/README.md) have session-local slots and private village archives. The game keeps a retail carrier ID. Village and quest archive selection share one path hook. A committed departure retires the previous route before the next load.
 - The client embeds a Rust `no_std` ARM32 image so game pointers and calls have the guest ABI on every host. [layout.ld](layout.ld) and [rt.h](../rt.h) reserve `0xf8100000..0xf9000000` for the image and 64 KiB above it for original calls.
 - The host provides game allocation, logging, dispatch hooks and fixed-name character storage (`save_0/relink-content-<slot>.json`). Preflight failures do not activate hooks. Appends spanning multiple game tables are not a transaction: on an error, restart without saving.
 - Protocol, examples and limits: [Runtime Mods API §5.3.8](../../docs/RUNTIME-MODS-API.md). [Move graphs and Hunter Arts](src/weapon/style/custom.rs) default to the local offline hunter. A style can bind a button or replace a stock weapon request, use retail or author-supplied LMT clips, schedule HDP hits and branch on motion frames. Ground and air routes share the move graph. [Projectiles](src/weapon/style/custom/projectile.rs) use a separate pool of 16 contacts. Private arts use independent gauges and can opt into a retail SP template without placing private IDs in the retail list. Older clients may reject `custom_arts` or `custom_sp`.
