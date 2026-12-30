@@ -23,6 +23,7 @@ not a promise that every feature can be shared unchanged.
 | Configurable Forge menu key | Done | `[Controls] ForgeMenuKey`. |
 | Forge menu scale | Done | `[Application] ForgeMenuScale`. |
 | Pause / Suspend | Done | `[Controls] PauseKey`; offline only; stops the guest clock and audio, holds the render thread. |
+| SGSR 2 upscaler | Done | `[Upscaler] Method = SGSR2` (with FSR = On): Qualcomm SGSR 2 as an alternative to FSR 3.1; `make test-sgsr2` checks the parameter layout. |
 | Host UI languages | Done | English, Spanish, Korean, Chinese, Japanese, French, German and Russian for the F1 menu (tables ported from GU; untranslated strings stay English). |
 | Streamer mode | Done | Input display: controller/keyboard, position/size/opacity, compact keyboard, history/stats, themes (including custom colours), mouse trail, privacy mask for save/game folder paths (`[Display] StreamerMode`). |
 
@@ -37,7 +38,7 @@ not a promise that every feature can be shared unchanged.
 - **Runtime Mods (Lua/WASM/native)**: large API and loader; separate project-sized effort.
 - **Network extras**: hitsync/partsync/latejoin/mid-join/crossplay/federated hubs. Some need MHXX game addresses;
   others are server or transport work. Port only after evaluating each feature's address and protocol needs.
-- **Graphics extras**: HDR, frame generation, second screen, SGSR2, custom Android drivers. Large and tied to the
+- **Graphics extras**: HDR, frame generation, second screen, custom Android drivers. Large and tied to the
   Vulkan/Android code.
 
 Suggested next GU→XX candidates, in order: desktop cloud saves; touch controls after a dedicated Android pass.

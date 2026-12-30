@@ -771,6 +771,9 @@ static inline const char *settings_text_ko(const char *english) {
         {"Cloud saves", "클라우드 저장"},
         {"Opens the MHXX CLOUD panel: connect to JianguoYun WebDAV, list /MH存档/MHXXS, upload the current Switch save and download a selected archive.", "MHXX CLOUD 패널을 엽니다. JianguoYun WebDAV에 연결해 /MH存档/MHXXS를 나열하고, 현재 Switch 저장을 업로드하거나 선택한 파일을 다운로드합니다."},
         {"English, Spanish, Korean, Chinese, Japanese, French, German, Russian", "영어, 스페인어, 한국어, 중국어, 일본어, 프랑스어, 독일어, 러시아어"},
+        {"Upscaler method", "업스케일러 방식"},
+        {"FSR 3.1", "FSR 3.1"},
+        {"SGSR 2", "SGSR 2"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].ko;
@@ -1259,6 +1262,9 @@ static inline const char *settings_text(int language, const char *english) {
         {"Cloud saves", "Guardado en la nube"},
         {"Opens the MHXX CLOUD panel: connect to JianguoYun WebDAV, list /MH存档/MHXXS, upload the current Switch save and download a selected archive.", "Abre el panel MHXX CLOUD: conecta con JianguoYun WebDAV, lista /MH存档/MHXXS, sube el guardado actual de Switch y descarga un archivo seleccionado."},
         {"English, Spanish, Korean, Chinese, Japanese, French, German, Russian", "Inglés, español, coreano, chino, japonés, francés, alemán, ruso"},
+        {"Upscaler method", "Método de reescalado"},
+        {"FSR 3.1", "FSR 3.1"},
+        {"SGSR 2", "SGSR 2"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

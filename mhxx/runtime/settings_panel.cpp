@@ -338,6 +338,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(render_h);
     SAME(fps);
     SAME(fsr);
+    SAME(upscaler_method);
     SAME(fsr_quality);
     SAME(fsr_sharpness);
     SAME(fsr_objmotion);
@@ -1003,6 +1004,7 @@ void reset_section() {
         break;
     case 1:
         c.fsr = f.fsr;
+        c.upscaler_method = f.upscaler_method;
         c.fsr_quality = f.fsr_quality;
         c.fsr_sharpness = f.fsr_sharpness;
         c.fsr_objmotion = f.fsr_objmotion;
@@ -1549,6 +1551,9 @@ std::vector<Row> main_rows() {
         }
         add_bool(r, "fsr", "FSR", &c.fsr, ini("FSR"));
         if (c.fsr) {
+            add_choice(r, "fsr.method", tr("Upscaler method"), c.upscaler_method, {tr("FSR 3.1"), tr("SGSR 2")},
+                       [](int v) { s.draft.upscaler_method = v; }, ini("Method"));
+            r.back().help = tr("Which upscaler runs while FSR is on: AMD FSR 3.1 or Qualcomm SGSR 2. SGSR 2 needs no FSR compute features and can run on more GPUs.");
             add_choice(
                 r, "fsr.quality", "FSR quality", c.fsr_quality,
                 {tr("Native AA"), tr("Quality"), tr("Balanced"), tr("Performance"), tr("Ultra performance")},

@@ -57,6 +57,7 @@
     .fxaa_mode = FXAA_ORIGINAL,                                                                     \
     /* [Upscaler] */                                                                                \
     .fsr = 0,                                                                                       \
+    .upscaler_method = UPSCALER_FSR3,                                                               \
     .fsr_quality = FSR_NATIVE,                                                                      \
     .fsr_sharpness = 0.8f,                                                                          \
     .fsr_objmotion = 1,                                                                             \
@@ -251,6 +252,10 @@ static const char DEFAULT_INI[] =
     "; FSR temporal upscaling\n"
     "; Default: Off\n"
     "FSR = Off\n"
+    "\n"
+    "; Upscaler method when FSR is on: FSR3 (AMD FidelityFX) or SGSR2 (Qualcomm Game Super Resolution 2)\n"
+    "; Default: FSR3\n"
+    "Method = FSR3\n"
     "\n"
     "; FSR quality\n"
     "; NativeAA, Quality, Balanced, Performance, UltraPerformance\n"
@@ -798,6 +803,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Anti-aliasing", "FXAA", fxaa, false),
     {"Anti-aliasing", "FXAAMode", SET_CHOICE, F(fxaa_mode), 0, 0, 0, "Original,3_11", NULL, false, ERR_MISC},
     ON_OFF("Upscaler", "FSR", fsr, true),
+    {"Upscaler", "Method", SET_CHOICE, F(upscaler_method), 0, 0, 0, "FSR3|fsr|fsr3,SGSR2|sgsr2", NULL, true, ERR_FSR},
     {"Upscaler", "FSRQuality", SET_CHOICE, F(fsr_quality), 0, 0, 0,
      "NativeAA|native|aa,Quality,Balanced,Performance,UltraPerformance|ultraperf", NULL, true, ERR_FSR},
     {"Upscaler", "Sharpness", SET_FLOAT, F(fsr_sharpness), 0, 0.0f, 1.0f, NULL, NULL, false, ERR_FSR},

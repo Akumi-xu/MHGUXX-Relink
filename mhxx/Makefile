@@ -192,6 +192,7 @@ IMGUIFLAGS := -O2 -g $(NOPATH) -fvisibility=hidden -DCIMGUI_NO_EXPORT -I$(IMGUI)
 # with the system vulkan-memory-allocator package are unaffected)
 RTFLAGS  := -O2 -g $(NOPATH) -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ithird_party/vk_mem_alloc -I$(IMGUI) $(OSFLAGS) $(LIB_INC)
 RTFLAGS  += -Ithird_party/rnnoise/include -DHAVE_RNNOISE
+RTFLAGS  += -Ithird_party/sgsr2/src
 # FSR 3.1 temporal upscaler (runtime/nvn/vulkan/fsr.c): third_party/fsr-vulkan = AMD FidelityFX SDK 1.1.4's FSR 3.1.4
 # upscaler (host scheduler, Vulkan backend, its GLSL) + a portable C wrapper, all MIT. No AMD binaries: the shaders are
 # compiled with shaderc from the embedded GLSL when first used (src/ffx_fsr3_shaderblobs.cpp), linked into the executable.
@@ -212,6 +213,10 @@ FFX_PASS := $(FFX)/src/backends/vk/shaders/fsr3upscaler
 $(O)/fsr/src/ffx_fsr3_glsl.c.o: FSRFLAGS += -DFFX_GPU_DIR='"$(FFX_GPU)"' -DFFX_PASS_DIR='"$(FFX_PASS)"'
 $(O)/fsr/src/ffx_fsr3_glsl.c.o: $(wildcard $(FFX_GPU)/*.h $(FFX_GPU)/*/*.h $(FFX_PASS)/*.glsl)
 RTFLAGS  += -I$(FSR)/include
+# SGSR 2 (runtime/nvn/vulkan/sgsr2.c): Qualcomm's BSD-3-Clause 2-pass fragment GLSL, embedded with .incbin and
+# compiled with shaderc at run time like the renderer's other shaders.
+SGSR2    := third_party/sgsr2
+SGSR2_GLSL := $(SGSR2)/glsl
 .DEFAULT_GOAL := all
 # NULL_GPU=1: no renderer (runtime/nvn/backend_null.c: the game runs, nothing is drawn)
 ifeq ($(NULL_GPU),1)
@@ -219,7 +224,7 @@ RTFLAGS  += -DMHGU_NULL_BACKEND
 RT_SRC   := $(filter-out runtime/nvn/vulkan/%,$(RT_SRC))
 RT_CXX   :=
 else
-RT_CXX   := $(O)/rt/nvn/vulkan/vma.o $(FSR_OBJ)
+RT_CXX   := $(O)/rt/nvn/vulkan/vma.o $(FSR_OBJ) $(O)/sgsr2/src/sgsr2_glsl.o
 endif
 
 all: $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(if $(filter windows,$(PLATFORM)),bundle) \
@@ -360,6 +365,10 @@ $(O)/imgui/%.o: $(IMGUI)/%.cpp
 $(O)/rt/nvn/vulkan/vma.o: runtime/nvn/vulkan/vma.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) -O2 -w $(NOPATH) -Ithird_party/vk_mem_alloc -c $< -o $@
+
+$(O)/sgsr2/src/sgsr2_glsl.o: $(SGSR2)/src/sgsr2_glsl.c $(wildcard $(SGSR2_GLSL)/*.fs) $(SGSR2)/src/sgsr2_glsl.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=c11 -DSGSR2_GLSL_DIR='"$(SGSR2_GLSL)"' -c $< -o $@
 
 $(O)/fsr/%.c.o: $(FSR)/%.c
 	@mkdir -p $(dir $@)
@@ -616,6 +625,13 @@ test-settings-panel: $(O)/rt/settings_panel.o $(O)/rt/modorder.o $(O)/rt/arcmerg
 	@mkdir -p $(O)/settings-test
 	$(CXX) $(IMGUIFLAGS) -Iruntime tests/test_settings_panel.cpp $(filter %.o,$^) $(SDL_LIBS) -o $(O)/settings-test/test-settings-panel$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-settings-panel$(if $(filter windows,$(PLATFORM)),.exe)
+
+# SGSR 2 parameter layout and motion-vector sign conventions; no game files required.
+.PHONY: test-sgsr2
+test-sgsr2:
+	@mkdir -p $(O)/settings-test
+	$(CC) -std=c11 -O2 -Iruntime tests/test_sgsr2.c -lm -o $(O)/settings-test/test-sgsr2$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-sgsr2$(if $(filter windows,$(PLATFORM)),.exe)
 
 # Translation coverage for both host-menu languages; no game files required.
 .PHONY: test-settings-locale

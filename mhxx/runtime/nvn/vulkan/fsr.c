@@ -50,6 +50,7 @@
 #include "../../camera_jitter.h"
 #include "../../kernel.h"
 #include "fsr.h"
+#include "sgsr2.h"
 #include "shaders.h"
 
 bool g_fsr_on;
@@ -1499,7 +1500,8 @@ static void scale_to_stand(NvnTexture *h, NvnTexture *hs) {
 
 // prep + FSR: H -> H'. false: not done (H' untouched).
 static bool run_fsr(NvnTexture *h, NvnTexture *hs, NvnTexture *depth, NvnTexture *mask, const CamRecord *cam) {
-    if (!ctx_make()) return false;
+    bool sgsr2 = g_config.upscaler_method == UPSCALER_SGSR2;
+    if (!sgsr2 && !ctx_make()) return false;
     TexBackend *hb = vk_tex(h, true), *db = vk_tex(depth, true), *ob = hs->backend;
     if (hb->width != rw || hb->height != rh || db->width != rw || db->height != rh) {
         static int nlog;
@@ -1585,7 +1587,14 @@ static bool run_fsr(NvnTexture *h, NvnTexture *hs, NvnTexture *depth, NvnTexture
     if (objv) n_objv_frames++;
     if (react) n_react_frames++;
     mv_check(cb, hb, &img_sil[sil_cur], !reset && prev_in_ok, jd);  // ((debug) MHGU_FSR_MVCHECK)
-    // 2. FSR
+    // 2. the upscaler: Qualcomm's SGSR 2 or AMD's FSR 3.1, into the same output stand-in
+    if (sgsr2) {
+        if (!vk_sgsr2_dispatch(cb, hb, db, &img_vel, ob, push, cam, objv, !reset, reset)) {
+            static int nlog;
+            if (nlog++ < 20) LOG("[sgsr2] dispatch failed: the picture is scaled this frame\n");
+            return false;
+        }
+    } else {
     uint64_t now = plat_now_ns();
     float dt = last_dispatch_ns ? (float)((now - last_dispatch_ns) / 1e6) : 16.7f;
     if (dt < 1.0f) dt = 1.0f;
@@ -1633,6 +1642,7 @@ static bool run_fsr(NvnTexture *h, NvnTexture *hs, NvnTexture *depth, NvnTexture
         static int nlog;
         if (nlog++ < 20) LOG("[fsr] dispatch failed: %d\n", r);
         return false;
+    }
     }
     vk_full_barrier(cb);
     if (anim) anim_bypass(cb, hb, ob, cam->jitter);  // (animated surfaces: the current input there)
@@ -1852,13 +1862,16 @@ void vk_fsr_init(void) {
     if (!g_config.fsr || !g_fsr_output[0]) return;
     rw = g_render_size[0], rh = g_render_size[1], ow = g_fsr_output[0], oh = g_fsr_output[1];
     logging = getenv("MHGU_FSR_LOG") != NULL;
-    if (g_vk.api11) { LOG("[fsr] FSR 3.1 needs Vulkan 1.2: FSR off, the picture is scaled from %ux%u\n", rw, rh); return; }
-    FfxVkPortableDeviceCapabilities caps = {.structSize = sizeof caps};
-    if (ffxVkPortableQueryDeviceCapabilities(g_vk.phys, &caps) != FFX_VK_PORTABLE_OK || !caps.fsr3ComputePrerequisites ||
-        !g_vk.fsr_storage_wo_format) {
-        LOG("[fsr] this GPU lacks what FSR 3.1 needs (subgroup operations, storage formats, storage writes without a "
-            "format): FSR off, the picture is scaled from %ux%u\n", rw, rh);
-        return;
+    bool sgsr2 = g_config.upscaler_method == UPSCALER_SGSR2;
+    if (!sgsr2) {
+        if (g_vk.api11) { LOG("[fsr] FSR 3.1 needs Vulkan 1.2: FSR off, the picture is scaled from %ux%u\n", rw, rh); return; }
+        FfxVkPortableDeviceCapabilities caps = {.structSize = sizeof caps};
+        if (ffxVkPortableQueryDeviceCapabilities(g_vk.phys, &caps) != FFX_VK_PORTABLE_OK || !caps.fsr3ComputePrerequisites ||
+            !g_vk.fsr_storage_wo_format) {
+            LOG("[fsr] this GPU lacks what FSR 3.1 needs (subgroup operations, storage formats, storage writes without a "
+                "format): FSR off, the picture is scaled from %ux%u\n", rw, rh);
+            return;
+        }
     }
     if (g_config.fsr_objmotion) {  // (device.c enables both where the GPU has them)
         VkPhysicalDeviceFeatures f;
@@ -1869,8 +1882,13 @@ void vk_fsr_init(void) {
                 "camera motion only (the reactive mask still covers moving objects)\n");
     }
     if (!prep_init()) { LOG("[fsr] the prep shader could not be built: FSR off\n"); g_fsr_objvel = false; return; }
+    if (sgsr2 && !vk_sgsr2_init(rw, rh, ow, oh)) {
+        LOG("[sgsr2] SGSR 2 could not be set up: the picture is scaled\n");
+        return;
+    }
     g_fsr_on = true;
     camjit_set(false, rw, rh, 8);
-    LOG("[fsr] on (FSR 3.1): %ux%u -> %ux%u, sharpness %.2f, fp16 %d, object motion %s, reactive %.2f\n",
-        rw, rh, ow, oh, g_config.fsr_sharpness, g_vk.fsr_fp16, g_fsr_objvel ? "on" : "off", g_config.fsr_reactive);
+    LOG("[fsr] on (%s): %ux%u -> %ux%u, sharpness %.2f, fp16 %d, object motion %s, reactive %.2f\n",
+        sgsr2 ? "SGSR 2" : "FSR 3.1", rw, rh, ow, oh, g_config.fsr_sharpness, g_vk.fsr_fp16,
+        g_fsr_objvel ? "on" : "off", g_config.fsr_reactive);
 }

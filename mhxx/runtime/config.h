@@ -14,6 +14,7 @@ enum { GAME_BUTTONS_AUTO, GAME_BUTTONS_SWITCH, GAME_BUTTONS_XBOX, GAME_BUTTONS_P
 enum { COMBO_LENIENT, COMBO_STRICT };  // [Controls] ComboInputWindow (runtime/hle/combowin.c)
 enum { MENU_CONFIRM_ORIGINAL, MENU_CONFIRM_SOUTH, MENU_CONFIRM_EAST };
 enum { FXAA_ORIGINAL, FXAA_311 };  // [Anti-aliasing] FXAAMode (runtime/nvn/vulkan/exec.c)
+enum { UPSCALER_FSR3, UPSCALER_SGSR2 };  // [Upscaler] Method
 enum { STREAMER_OFF, STREAMER_AUTO, STREAMER_CONTROLLER, STREAMER_KEYBOARD };  // [Display] StreamerMode
 enum { STREAMER_POS_BL, STREAMER_POS_BR, STREAMER_POS_TL, STREAMER_POS_TR };
 enum { STREAMER_SIZE_SMALL, STREAMER_SIZE_MEDIUM, STREAMER_SIZE_LARGE };
@@ -119,6 +120,7 @@ typedef struct {
     int quest_skip;           // R3 after a quest's end returns at once, alone (runtime/hle/questskip.c)
     int quest_skip_online;    // ... and with others, when all in the quest have pressed it (a vote)
     int fsr;                  // [Upscaler] FSR 3.1: 1 on (runtime/nvn/vulkan/fsr.c), 0 off
+    int upscaler_method;      // [Upscaler] Method: UPSCALER_FSR3 / UPSCALER_SGSR2 (with [Upscaler] FSR = On)
     int fsr_quality;          // FSR_*: the render scale
     float fsr_sharpness;      // FSR's RCAS sharpening, 0..1
     int fsr_objmotion;        // FSR: motion vectors of moving objects (characters, monsters): 1 on, 0 camera only

@@ -33,6 +33,7 @@ MHXX Recomp는 [MHGU Recomp](https://github.com/morerokk/MHGURecomp)를 포크�
 | **편의 기능** | 마우스로 시점 조작, 마우스 휠 아이템바, 키보드·컨트롤러 버튼 바꾸기, 로딩 가속, 마을 이벤트 빨리 넘기기, 다른 창을 볼 때 FPS 낮추기, 게임 중 업데이트 알림, 오프라인 일시 정지/절전 |
 | **게임 버튼 아이콘** | 게임 안 버튼 표시(안내 문구, HUD, 아이템 바, 로비)를 Xbox / PlayStation / 키보드로. 버튼·키 설정을 그대로 따라가고, 바꾸면 바로 반영 |
 | **클라우드 저장** | PC: F1 → App → Cloud saves; JianguoYun WebDAV, `/MH存档/MHXXS`(MHXX Switch), 업로드/다운로드. `make cloud`로 라이브러리 빌드 |
+| **SGSR 2 업스케일러** | [Upscaler] Method = SGSR2 (FSR = On일 때): FSR 3.1 대신 Qualcomm Snapdragon Game Super Resolution 2 사용 |
 | **UI 언어** | 호스트 메뉴: 영어, 스페인어, 한국어, 중국어, 일본어, 프랑스어, 독일어, 러시아어 |
 | **스트리머 모드** | 방송/녹화용 입력 표시: 컨트롤러 또는 키보드/마우스, 위치/크기/불투명도, 간단 키보드, 입력 기록과 통계, 테마, 마우스 궤적 (`[Display] StreamerMode`) |
 | **설정 메뉴 (F1)** | 게임 중 언제든 열리는 설정 메뉴. 테마 4종(더블 크로스 포함). 런처로 / 바탕화면으로 나가기. Forge 메뉴 키 변경 가능(`[Controls] ForgeMenuKey`, 기본 Insert), Forge 메뉴 크기 조절 가능(`[Application] ForgeMenuScale`) |

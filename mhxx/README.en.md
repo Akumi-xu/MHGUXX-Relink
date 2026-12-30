@@ -36,6 +36,7 @@ Korean.
 | **Quality of life** | Mouse camera, mouse-wheel item bar, keyboard and controller rebinding, faster loading, skippable village events, lower FPS while another window has focus, in-game update notice, Pause/Suspend (offline) |
 | **Button prompts** | In-game button prompts (hints, HUD, item bar, lobby) as Xbox / PlayStation / keyboard, following your bindings live |
 | **Cloud saves** | PC: F1 → App → Cloud saves; JianguoYun WebDAV, `/MH存档/MHXXS` (MHXX Switch), upload/download. Build the library with `make cloud` |
+| **SGSR 2 upscaler** | [Upscaler] Method = SGSR2 (with FSR = On): Qualcomm Snapdragon Game Super Resolution 2 as an alternative to FSR 3.1 |
 | **UI languages** | English, Spanish, Korean, Chinese, Japanese, French, German and Russian for the host menu |
 | **Streamer mode** | Live input display for streams and recordings: controller or keyboard/mouse, corner/size/opacity, compact keyboard, input history and stats, themes, mouse trail (`[Display] StreamerMode`) |
 | **Settings menu (F1)** | Opens any time in game. 4 themes (Double Cross included). Exit to the launcher or the desktop. The Forge menu key is configurable (`[Controls] ForgeMenuKey`, default Insert) and its size (`[Application] ForgeMenuScale`) |
