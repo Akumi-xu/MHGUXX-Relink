@@ -653,6 +653,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(touch_look);
     SAME(touch_opacity);
     SAME(touch_floating_left);
+    SAME(touch_camera_speed);
     SAME(updates);
     SAME(hp.village);
     SAME(hp.quests);
@@ -2793,6 +2794,7 @@ void reset_section() {
         c.touch_look = f.touch_look;
         c.touch_opacity = f.touch_opacity;
         c.touch_floating_left = f.touch_floating_left;
+        c.touch_camera_speed = f.touch_camera_speed;
         memcpy(c.touch_combo, f.touch_combo, sizeof c.touch_combo);
         memcpy(c.touch_combo_name, f.touch_combo_name, sizeof c.touch_combo_name);
         memcpy(c.touch_combo_pad, f.touch_combo_pad, sizeof c.touch_combo_pad);
@@ -3857,6 +3859,8 @@ std::vector<Row> main_rows() {
         r.back().help = tr("How opaque the on-screen controls are: 30% (faint) to 100% (solid).");
         add_bool(r, "touch.floating_left", "Floating left stick", &c.touch_floating_left, ini("FloatingLeftStick"));
         r.back().help = tr("On: touch empty space on the left half of the screen to place the stick. Lift to hide it. Off: use its saved position.");
+        number(r, "touch.camera_speed", "Camera speed", &c.touch_camera_speed, 0.2f, 5.0f, 0.05f, ini("CameraSpeed"));
+        r.back().help = tr("How fast dragging the screen turns the hunt camera. 1 is about 90 degrees for a drag of the screen's height; lower is slower, higher is faster.");
         add_bool(r, "touch.hidewithcontroller", "Hide with controller", &c.touch_hide_with_controller,
                  ini("HideWithController"));
         r.back().help = tr("On: while a controller is connected, the on-screen controls are hidden and touch does nothing; they come back as soon as it disconnects. Off: the controls stay beside a controller. On by default on Android; Off on PC. Takes effect when Save is pressed.");
@@ -3911,7 +3915,7 @@ std::vector<Row> main_rows() {
         }
         action(r, "touch.edit", tr("Customize layout"), []() { touch_edit_begin(0.0f); },
                c.touch_enable || (phone_ui() && (c.show_fps || c.show_battery == BATTERY_ALONE || c.show_temperature != TEMP_OFF)));
-        r.back().help = tr("Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, reset, done or cancel.");
+        r.back().help = tr("Opens the layout editor over the game: drag a control to move it, tap one to select it, and use the bar for size, hide, toggle mode, reset, done or cancel. A button in toggle mode holds down after one tap and releases after the next.");
         action(r, "touch.reset", tr("Reset layout"), []() { touch_layout_reset(0.0f); }, c.touch_enable);
         r.back().help = tr("Puts every touch control back at its default place and size and shows the hidden ones again. The saved layout is removed.");
         break;

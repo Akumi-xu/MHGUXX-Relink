@@ -58,6 +58,7 @@ typedef struct {
     float x, y;   // centre in window fractions; may extend past the edges
     float size;   // diameter, fraction of the window's height
     bool hidden;  // not drawn and takes no touches (the editor shows it so it can be brought back)
+    bool toggle;  // game-button controls: a tap latches the button, the next tap releases it (hold mode when false)
 } TouchLayoutEntry;
 
 // Host counters are screen windows, not game HUD zones or gamepad buttons.
@@ -115,6 +116,9 @@ void touch_finger_up(int finger);
 void touch_finger_cancel(int finger);           // release without a tap or auto-run latch
 // Per frame (host_input_update): add the controls' gamepad state into *buttons / axes (runtime/hle/input.h BTN_* bits,
 // axes -32767..32767, y up), and return the TOUCH_WANT_* taps since the last call.
+//   cam_dx / cam_dy: finger movement since the last call in window-height units (x right, y down), for the hunt
+//           camera's own angles (host_input feeds it to runtime/hle/mousecam.c). Touch never turns the camera through
+//           the right stick's axes; the caller's rx / ry are left as they were.
 //   weapon: the local hunter's class 0..14 (actions.h order; 14 the Prowler) or -1 unknown
 //   drawn:  complete weapon-out state (input_view_weapon_drawn): out or being drawn, or still in the sheathe animation;
 //           R shows the weapon icon and auto-run stays off until the weapon is completely sheathed
@@ -131,7 +135,8 @@ int touch_pad_active(void);
 int touch_controls_effective(int enabled, int hide_with_controller, int controller_connected);
 int touch_controls_active(void);
 int host_input_pad_connected(void);
-unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active, bool menu_stick);
+unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, float *cam_dx, float *cam_dy, int weapon,
+                     bool drawn, bool active, bool menu_stick);
 
 // Drawing (runtime/touch_hud.cpp, overlay frame on the game thread). A control's circle on a display of this size in
 // display pixels: centre and radius; false when hidden or the layout isn't loaded, and for autorun while it isn't
@@ -145,6 +150,11 @@ bool touch_control_pressed(int ctl);
 // control is a toggle that is currently on. `touch_set_show` is for the toggle buttons' state and tests.
 bool touch_control_toggled(int ctl);
 void touch_set_show(int ctl, bool shown);  // STICK_R / DPAD only; other controls ignored
+// Toggle/hold mode (the layout's per-control `toggle` field, edited in the layout editor): only the game-button
+// controls (A..Minus, L3, R3, the six combined buttons) can use it. In toggle mode a tap latches the button held
+// and the next tap releases it; a finger merely down on it does not hold it.
+bool touch_control_can_toggle(int ctl);
+bool touch_control_toggle_mode(int ctl);
 // The monster lock-on button shows only in a quest while [Controls] LockOn is on; host_input sets this each frame
 // (the layout editor always draws it). A tap queues TOUCH_WANT_LOCK.
 void touch_set_lock_available(bool available);

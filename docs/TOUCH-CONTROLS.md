@@ -8,8 +8,13 @@ the code behind them. In
 a hunt the game's own item bar can be tapped, swiped and moved (`runtime/host_item.c`, `runtime/hud_touch.c`), the
 Hunter Arts rows can be tapped to activate the arts (`runtime/touch_arts.c`), the target camera icon and the padlock
 button work the monster lock-on (`runtime/lock_on.c`, `runtime/hle/mousecam.c`), and the game's menus can be tapped
-directly (press selects, release confirms). On a phone the game's button prompts show controller glyphs (the
-virtual buttons are laid out like the controller's), not keyboard keys.
+directly (press selects, release confirms). Camera drags turn the hunt camera's own angles directly (not the right
+stick) at the **Camera speed** setting, and any game-button control can be switched per button to **toggle mode**
+(tap once to hold, tap again to release) in the layout editor. On a phone the game's button prompts show controller
+glyphs (the virtual buttons are laid out like the controller's), not keyboard keys.
+
+The direct-angle touch camera and the `[Touch] CameraSpeed` setting follow MHGU-Xth's touch camera (Copyright (c)
+2026 XTH, used with the author's permission, MulanPSL-2.0; see `THIRD_PARTY_NOTICES`).
 
 A controller or a keyboard still works beside the touch controls: a physical button is merged with what the fingers
 hold (a touch stick and a controller's stick add up, and are clamped). On Android, a connected controller also
@@ -31,6 +36,7 @@ tab, after **Menu Options** (and before **Android**), has:
 | **Icon look** | `[Touch] Look`: `01-bronze` (default), `02-color`, `03-bronze-nofire`, `04-color-nofire`, `05-flat-bronze`, `06-flat-color`, `07-flat-bronze-nofire`, `08-flat-color-nofire`. |
 | **Opacity (%)** | `[Touch] Opacity`, 30 to 100 (default 100): how opaque the controls are. |
 | **Floating left stick** | `[Touch] FloatingLeftStick` (default `Off`): **On** places the movement stick under your thumb until you lift it. **Off** uses the fixed position from the layout. Applies on **Save**. |
+| **Camera speed** | `[Touch] CameraSpeed`, 0.2 to 5.0 (default 1.0): how fast dragging the screen turns the hunt camera. 1 is about 90° for a drag of the screen's height. Applies on **Save**. |
 | **Combined buttons** | Six custom buttons (`Combo 1` … `Combo 6`): each presses several game buttons together (e.g. `A+X`, `ZL+R`, `L+Up`), with an optional display name (`Combo 1 name` … `Combo 6 name`; empty shows the button names). Empty combination: that button is hidden. Stored as `[Touch] Combo1`…`Combo6` and `Combo1Name`…`Combo6Name` in `mhguxx-relink.ini`; saved by **Save**. |
 | **Combined button triggers** | For each combo: a controller input (`Combo 1 controller` … `Combo 6 controller`, e.g. a back paddle or any button/trigger) and a keyboard key (`Combo 1 keyboard` … `Combo 6 keyboard`, e.g. `C`). Hold the trigger to press the same game buttons as the combo; works with Touch controls off. Stored as `[Touch] Combo1Pad`…`Combo6Pad` and `Combo1Key`…`Combo6Key`; saved by **Save**; Set captures, Clear empties. |
 | **Customize layout** | Opens the layout editor over the game (see below). Enabled while Touch controls is on. |
@@ -80,8 +86,8 @@ Each control is a circle of diameter `size` × the window's height, centred at `
 | Control (`touch.txt` name) | What it does | Icon (dynamic parts) |
 | --- | --- | --- |
 | `stick_l` | Movement, the left stick's axes (`lx`, `ly`); full tilt at 42% of its diameter from the centre, dead zone 10%. | `stick-base` + `stick-knob` (the knob follows the finger) |
-| `stick_r` | Camera, the right stick's axes. **Hidden at start**; the `right_stick_toggle` button shows/hides it. Dragging in unclaimed space also turns the camera (a floating drag: full tilt 10% of the height from where the finger went down, dead zone 1.2%); a finger on `stick_r` takes precedence. | `stick-base` + `stick-knob` |
-| `a`, `b`, `x`, `y` | A / B / X / Y. With the weapon completely sheathed A interacts/gathers, X draws and attacks, Y uses the item and B is a plain roll; while drawn (or still drawing / sheathing) they follow the weapon and style. | `a-<weapon>` / `a-gather`; `x-<weapon>` or the style's `x-aerial` / `x-adept` / `x-valor` / `x-draw`; `y` / `y-valor` / `y-item`; `b` / `b-<style>` per the state (below) |
+| `stick_r` | Camera: its finger's movement turns the hunt camera's own angles directly (the mouse-camera path, not the right stick), scaled by `[Touch] CameraSpeed`. **Hidden at start**; the `right_stick_toggle` button shows/hides it. Dragging in unclaimed space also turns the camera; a finger on `stick_r` takes precedence. | `stick-base` + `stick-knob` |
+| `a`, `b`, `x`, `y` | A / B / X / Y. With the weapon completely sheathed A interacts/gathers, X draws and attacks, Y uses the item and B is a plain roll; while drawn (or still drawing / sheathing) they follow the weapon and style. Any game-button control can be set to **toggle mode** in the layout editor: a tap latches the button held and the next tap releases it. | `a-<weapon>` / `a-gather`; `x-<weapon>` or the style's `x-aerial` / `x-adept` / `x-valor` / `x-draw`; `y` / `y-valor` / `y-item`; `b` / `b-<style>` per the state (below) |
 | `xa` | The X+A button, which is the **special draw attack** button while sheathed: every weapon and hunting style has an R+X+A unsheathe action (the Valor Long Sword's draw Guard Point, a shield weapon's guard draw, the Great Sword's special draw, and so on), so a sheathed press sends **R+X+A** (kept for as long as the finger holds it, even after the draw starts). It has its own generated sheathed icon, `rxa-draw`, with the **R+X+A** prompt built into the artwork (not an overlay on the X icon). While the weapon is drawn it presses X and A together (the weapon's X+A action) and shows `xa-<weapon>`; Hammer and Insect Glaive have no drawn X+A action: they show their X icon (style variant included) and send only X. A Prowler shows `nyan-xa` and sends X+A in both states. | `xa-<weapon>` / `rxa-draw` / `x-<weapon>` (Prowler `nyan-xa`) |
 | `l`, `r`, `zl`, `zr` | L / R / ZL / ZR. `r` shows the weapon's R-action while the weapon is out or being drawn, or still in the sheathe animation; once it is fully away it shows the running R. | `l`, `r` / `r-<weapon>` / `zl`, `zr` |
 | `plus`, `minus` | Plus (Start) / Minus (Select): the game's pause/menu and item bar buttons. | `plus`, `minus` |
@@ -157,12 +163,18 @@ hidden.
 
 - **Touching a control** presses it: fingers are tracked by id (up to 10); sliding off a button keeps it held until
   the finger lifts; a control takes one finger (a second one on the same stick/D-pad is ignored).
+- **Toggle/hold mode**: a game-button control (A/B/X/Y, X+A, L/R/ZL/ZR, Plus/Minus, L3/R3, or a combined button)
+  can be switched to toggle mode in the layout editor. A tap on a toggle-mode button latches it held; the next tap
+  releases it; a finger merely resting on it does not press it, and releasing outside the button does not flip it.
+  Toggle latches are released when the touch controls become inactive (a menu, typing, focus loss) or when the layout
+  changes. Sticks, the D-pad, the visibility toggles and tap actions stay hold-only.
 - **Floating left stick**: press empty space on the left half to set a neutral centre. Drag to steer, lift to hide,
   then press again to reposition. The auto-run lock moves with the base. The editor still shows the fixed position;
   neither that position nor the lock's is overwritten. Hiding `stick_l` in the editor disables it in both modes.
   Buttons, game menu rows and native HUD gestures take priority. A stick press never produces a click.
-- **Touching the screen elsewhere** turns the camera: the finger's movement from where it went down is the right
-  stick's tilt. Holding still and lifting produces a tap, which becomes a mouse click where it landed: on screens with
+- **Touching the screen elsewhere** turns the camera: each movement of the finger turns the hunt camera's own angles
+  directly (as the mouse does, `runtime/hle/mousecam.c`), scaled by `[Touch] CameraSpeed`; there is no stick dead zone
+  or easing (the mouse settings' smoothing, if turned on, still applies). Holding still and lifting produces a tap, which becomes a mouse click where it landed: on screens with
   no known cells a tap is Confirm, like a click was before, while a tap beside a known menu's rows does nothing
   (`runtime/hle/menuptr.c`).
 - **The game's menus**: a finger on a known menu's row is handled directly: touching it selects the row, sliding to
@@ -330,8 +342,9 @@ at the bottom:
   `touch.txt` and make live), **Cancel** (drop the changes), **Reset** (defaults for the current aspect ratio into the
   edit copy), then the info line (selected control's name, size in percent of the height and shown/hidden state, the
   selected HUD part's name and offset, or how to start), **Shrink** / **Grow** / **Hide** / **Show** (disabled while no control is
-  selected; hidden controls are ghosted in the editor and take no touches in the game), and a short hint line. `Esc`
-  still cancels.
+  selected; hidden controls are ghosted in the editor and take no touches in the game), **Mode: Hold** / **Mode:
+  Toggle** (game-button controls only: a toggle-mode button latches on one tap and releases on the next), and a short
+  hint line. `Esc` still cancels.
 - The toolbar moves with its title bar and is anchored above the bottom edge; the canvas covers the whole window
   behind it. Left/right selection, resizing and hiding use the same edit copy; Reset clears the selection.
 - **Done** writes `touch.txt` beside `mhguxx-relink.ini` (or `MHGU_TOUCH_PATH` if set) and reloads the live layout;
@@ -343,14 +356,17 @@ at the bottom:
 A plain text file, one control per line:
 
 ```
-# name x y size hidden
+# name x y size hidden [toggle]
 stick_l 0.115 0.735 0.320 0
-a 0.924 0.680 0.115 0
+a 0.924 0.680 0.115 0 1
 ...
 ```
 
 `x`, `y` are window fractions (0 left/top to 1 right/bottom); `size` is the diameter as a fraction of the window
 height (0 there means that control's default size; clamped 0.03–0.80); `hidden` is 0 or 1. `#` starts a comment.
+The optional sixth field is `1` for toggle mode (tap once to hold, tap again to release) on game-button controls; it is
+only written for toggle-mode buttons, so hold-mode controls keep the old five-field lines. A toggle field on a
+non-button control is ignored.
 Missing controls keep their defaults; unparseable lines are skipped; `x`/`y` can be outside 0–1. A missing file means the
 defaults. Since positions are window fractions, a layout saved on one aspect ratio (say 16:9) is used as-is on another
 (say 20:9); **Reset** (or deleting `touch.txt`) re-anchors the defaults to the current window (the defaults are
@@ -424,12 +440,12 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 
 | File | Role |
 | --- | --- |
-| `runtime/touch.h`, `runtime/touch.c` | Pure logic: default layout (right stick/D-pad hidden by default, toggles, combos), hit testing, multi-finger state, sticks/camera, rim run + release-latched auto-run, combined buttons, visibility toggles, tap actions, `touch.txt`, edit copy. |
+| `runtime/touch.h`, `runtime/touch.c` | Pure logic: default layout (right stick/D-pad hidden by default, toggles, combos), hit testing, multi-finger state, sticks, direct-angle camera deltas, per-button toggle/hold latches, rim run + release-latched auto-run, combined buttons, visibility toggles, tap actions, `touch.txt`, edit copy. |
 | `runtime/touch_float.h` | Floating left-stick zone and temporary stick/auto-run positions, separate from the saved layout. |
 | `runtime/touch_combo.h`, `runtime/touch_combo.c` | Pure combined-button text: `A+X` / `ZL+R` / `L+Up` → button mask, canonical `+` text, trimmed custom label. |
 | `runtime/touch_icons.h`, `runtime/touch_icons.c` | 32 style names, dynamic icon names per control/hunter state (complete drawn/sheathed, style X/B/Y, weapon, Prowler), SVG loading, NanoSVG rasterization. |
 | `runtime/touch_hud.h`, `runtime/touch_hud.cpp` | The HUD and layout editor drawing, icon texture cache, style re-upload, combined-button labels, visibility toggle icons, Hunter Art flash outline. |
-| `runtime/host_input.c` | Android finger routing (`SDL_EVENT_FINGER_*` → controls, game menus directly (press selects, release confirms, page arrows, Skin Tone slider), item bar, Hunter Arts rows, camera taps or host-menu mouse), merges `touch_input` and combos into the pad state, evaluates `Combo1Pad..6Pad` / `Combo1Key..6Key` triggers (claims the trigger input against Keybinds/Game actions, adds the combo mask as scripted buttons), `HOME`/`CAPTURE`/`ANVIL` taps, Hunter Art input pulses, controller prompts for touch. |
+| `runtime/host_input.c` | Android finger routing (`SDL_EVENT_FINGER_*` → controls, game menus directly (press selects, release confirms, page arrows, Skin Tone slider), item bar, Hunter Arts rows, camera taps or host-menu mouse), feeds the touch camera delta to `mousecam_add` at `[Touch] CameraSpeed`, merges `touch_input` and combos into the pad state, evaluates `Combo1Pad..6Pad` / `Combo1Key..6Key` triggers (claims the trigger input against Keybinds/Game actions, adds the combo mask as scripted buttons), `HOME`/`CAPTURE`/`ANVIL` taps, Hunter Art input pulses, controller prompts for touch. |
 | `runtime/host_item.c/.h` | Touch gestures on the native hunt item bar: tap → Y pulse, horizontal swipe → `itembar_touch_scroll` (70 ms steps) and L held so the bar opens/turns with its animation, hold → L. No drawn arrows. |
 | `runtime/hud_touch.c/.h` | Thread-safe HUD tracking: MoveHUD flag, per-zone offsets (canvas units) for the item bar, Arts, target camera, map, status and roster, per-frame piece reporting from the renderer, window-pixel rects/rows / editor handles / default handles for all six parts, art row hit + flash; staleness like old `TZ_ITEM` / `TZ_ARTS`. |
 | `runtime/touch_arts.h`, `runtime/touch_arts.c` | Hunter Art tap masks from the game's Hunter Art control-type options (old `weapon_art_buttons`), plus right-stick axis conversion for stick-direction arts. |
@@ -442,7 +458,7 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 | `runtime/nvn/vulkan/exec.c`, `device.c` | Places the hunt item group, the three Hunter Arts panels, the target camera icon, the map and the status/roster pieces: classifies each piece's zone, reports pieces and applied offsets (`hud_touch_piece`), moves them for MoveHUD and each zone's saved offset while the touch HUD is active, commits per presented frame (`hud_touch_frame`). |
 | `runtime/overlay.cpp` | Draws the HUD in every overlay frame while the controls are enabled; draws the editor instead of the settings panel while editing; buffers settings-menu touches into taps / drag scroll. |
 | `runtime/settings_panel.cpp/.h` | Touch tab, touch-mode rows/tabs, number `-`/`+` steppers, touch footer (Back/Save), `settings_panel_touch_scroll`; combined-button trigger rows and their capture view. |
-| `runtime/config.c/.h`, `config_store.c` | `[Touch] Enable`, `IconSet`, `Look`, `Opacity`, `FloatingLeftStick`, `Combo1`…`Combo6`, `Combo1Name`…`Combo6Name`, `Combo1Pad`…`Combo6Pad`, `Combo1Key`…`Combo6Key` and their live getters (thread-safe combo masks/names/trigger texts). |
+| `runtime/config.c/.h`, `config_store.c` | `[Touch] Enable`, `IconSet`, `Look`, `Opacity`, `FloatingLeftStick`, `CameraSpeed`, `Combo1`…`Combo6`, `Combo1Name`…`Combo6Name`, `Combo1Pad`…`Combo6Pad`, `Combo1Key`…`Combo6Key` and their live getters (thread-safe combo masks/names/trigger texts). |
 | `runtime/hle/input_view.c/.h` | Exposes the local hunter's weapon class, hunting style, Prowler state and complete weapon-out state to the icon chooser and auto-run. |
 | `runtime/hle/weapon.c/.h` | The game's complete weapon drawn/sheathed detection: hunter vtable slot 94 (`FN_DRAWN`), `PL_FLAGS` bit 0, `PL_SHEATH_1` / `PL_SHEATH_2` (ported from MHGU-Relink's `runtime/hle/weapon.c`). |
 | `runtime/ui.c` | Turns SDL's touch mouse synthesis off on Android. |
@@ -453,7 +469,7 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 ## Building and testing
 
 ```
-make test-touch                 # runtime/touch.c: defaults/save/load, fingers, sticks, camera, rim run/release-latch auto-run, combos/toggles, editor
+make test-touch                 # runtime/touch.c: defaults/save/load, fingers, sticks, direct camera deltas, per-button toggle mode, rim run/release-latch auto-run, combos/toggles, editor
 make test-host-item             # runtime/host_item.c: item-bar tap/swipe/hold gestures, L held while swiping
 make test-hud-touch             # runtime/hud_touch.c: MoveHUD/offset rects, item + Arts + map/status/roster piece rects/handles, staleness
 make test-touch-icons           # runtime/touch_icons.c: names, dynamic icons, SVG rasterization (NanoSVG)
@@ -491,7 +507,8 @@ on a PC does not ship the icon sets (touch controls default off there); from a s
 - The item-bar touch gestures (no arrows now), MoveHUD/offsets, Hunter Art taps and direct game-menu gestures are
   host-tested / unit-tested and built into the APK; PC runs verified the complete weapon-out R icon during a sheathe,
   the moved/offset item bar and the prompt switch. The newest gestures (Hunter Art row taps, combos, toggles, prompt
-  glyphs on the phone, item-bar turn animation) still need an on-device pass.
+  glyphs on the phone, item-bar turn animation, per-button toggle mode and direct-angle touch camera with
+  `[Touch] CameraSpeed`) still need an on-device pass.
 - Hunter Art rows map top-to-bottom to slots 1/2/3 (the old project's icon-metadata slot identification,
   `touch_hud_art_slot`, is not ported; when rows are missing/empty that fallback is the same one the old project
   used without complete metadata). The Arts panels move to the top right and can overlap the top-right shoulder

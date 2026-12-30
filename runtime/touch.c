@@ -25,9 +25,6 @@
 // Stick: full deflection at 0.42 * size from the centre (height units), deadzone 0.10 of the full deflection.
 #define TOUCH_STICK_FULL 0.42f
 #define TOUCH_STICK_DEAD 0.10f
-// Camera drag: full deflection at 0.10 of the window's height, deadzone 0.012 of the full deflection.
-#define TOUCH_CAM_FULL 0.10f
-#define TOUCH_CAM_DEAD 0.012f
 // Rim run: the left thumb dragged just past the stick's base radius holds the game's R (sprinting); the knob's full
 // deflection is at 0.42 * size = 0.84 of that radius. Start past the rim, hold with hysteresis; the stick must also be
 // tilted past 30% so a stray finger resting outside the rim does not press R. Only a hunter completely sheathed.
@@ -156,6 +153,18 @@ static const TouchDefault *default_table(float aspect) {
 
 static bool valid_ctl(int ctl) { return ctl >= 0 && ctl < TOUCH_CTL_COUNT; }
 
+// The controls that press game buttons and can therefore use the per-button toggle/hold mode: the face, shoulder,
+// plus/minus, stick-click buttons and the six combined buttons. Sticks, the D-pad, tap actions and visibility toggles
+// stay hold-only.
+static bool ctl_can_toggle(int ctl) {
+    if (ctl >= TOUCH_CTL_A && ctl <= TOUCH_CTL_MINUS) return true;
+    if (ctl == TOUCH_CTL_L3 || ctl == TOUCH_CTL_R3) return true;
+    if (ctl >= TOUCH_CTL_COMBO1 && ctl <= TOUCH_CTL_COMBO6) return true;
+    return false;
+}
+
+bool touch_control_can_toggle(int ctl) { return ctl_can_toggle(ctl); }
+
 const char *touch_control_name(int ctl) { return valid_ctl(ctl) ? s_ctl_names[ctl] : NULL; }
 
 int touch_control_find(const char *name) {
@@ -239,6 +248,7 @@ void touch_layout_defaults(TouchLayout *out, float aspect) {
         out->ctl[i].y = clamp01(d->yh);
         out->ctl[i].size = d->size;
         out->ctl[i].hidden = d->hidden;
+        out->ctl[i].toggle = false;
     }
     for (int k = 0; k < HUD_TOUCH_COUNT; k++) out->hud_dx[k] = 0.0f, out->hud_dy[k] = 0.0f;
     memset(out->display, 0, sizeof out->display);
@@ -295,8 +305,8 @@ static bool parse_hidden_tok(const char *s, bool *out) {
 // doesn't parse is skipped.
 static void load_entry_line(TouchLayout *out, const char *line, const TouchDefault *defs) {
     const char *p = line;
-    char name[32], sx[48], sy[48], ss[48], sh[48];
-    bool over = false, hidden = false;
+    char name[32], sx[48], sy[48], ss[48], sh[48], st[48];
+    bool over = false, hidden = false, toggle = false;
     if (!next_token(&p, name, sizeof name, &over) || over) return;  // blank or comment
     for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
         if (strcmp(name, s_zone_keys[k])) continue;
@@ -319,9 +329,15 @@ static void load_entry_line(TouchLayout *out, const char *line, const TouchDefau
     if (!next_token(&p, ss, sizeof ss, &over) || over) return;
     bool has_hidden = next_token(&p, sh, sizeof sh, &over);
     if (over) return;
+    bool has_toggle = false;
+    if (has_hidden) {
+        has_toggle = next_token(&p, st, sizeof st, &over);
+        if (over) return;
+    }
     while (*p && isspace((unsigned char)*p)) p++;
     if (*p && *p != '#') return;  // trailing junk
     if (has_hidden && !parse_hidden_tok(sh, &hidden)) return;
+    if (has_toggle && !parse_hidden_tok(st, &toggle)) return;
 
     int ctl = touch_control_find(name);
     if (ctl < 0) return;
@@ -333,6 +349,7 @@ static void load_entry_line(TouchLayout *out, const char *line, const TouchDefau
     out->ctl[ctl].y = y;
     out->ctl[ctl].size = size;
     out->ctl[ctl].hidden = hidden;
+    out->ctl[ctl].toggle = toggle && ctl_can_toggle(ctl);
 }
 
 // Load touches out of touch.txt into out (already filled with the defaults): false only when the file can't be
@@ -372,6 +389,7 @@ static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
         if (fputs("# MHGUXX-Relink touch controls: <name> <x> <y> <size> <hidden>\n"
              "# x, y: centre as fractions of the window's width and height; size: diameter as a fraction of the\n"
              "# height; hidden: 0 shown, 1 hidden (the editor still shows it)\n"
+             "# Optional sixth field on game-button controls: 1 toggle mode (tap once to hold, tap again to release)\n"
              "# hud_items / hud_arts / hud_target / hud_map / hud_status / hud_roster: hunt HUD parts' manual\n"
              "# placement in 1280x720 canvas units (dx dy 1; the old format). They apply while the touch controls show;\n"
              "# with them off the HUD stays native.\n"
@@ -380,8 +398,11 @@ static bool write_layout_entries(FILE *f, const TouchLayout *layout) {
         return false;
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
         const TouchLayoutEntry e = checked_entry(layout->ctl[i]);
-        if (fprintf(f, "%s %.6g %.6g %.6g %d\n", s_ctl_names[i], (double)e.x, (double)e.y, (double)e.size, e.hidden ? 1 : 0) < 0)
+        if (fprintf(f, "%s %.6g %.6g %.6g %d", s_ctl_names[i], (double)e.x, (double)e.y, (double)e.size,
+                    e.hidden ? 1 : 0) < 0)
             return false;
+        if (ctl_can_toggle(i) && e.toggle && fputs(" 1", f) == EOF) return false;
+        if (fputc('\n', f) == EOF) return false;
     }
     for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
         float dx = clampf(layout->hud_dx[k], -1400.0f, 1400.0f), dy = clampf(layout->hud_dy[k], -800.0f, 800.0f);
@@ -480,7 +501,10 @@ void touch_edit_begin(float aspect) {
 
 void touch_edit_commit(void) {
     if (!s_edit_active) return;
-    for (int i = 0; i < TOUCH_CTL_COUNT; i++) s_edit.ctl[i] = checked_entry(s_edit.ctl[i]);
+    for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
+        s_edit.ctl[i] = checked_entry(s_edit.ctl[i]);
+        if (!ctl_can_toggle(i)) s_edit.ctl[i].toggle = false;
+    }
     for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
         s_edit.hud_dx[k] = clampf(s_edit.hud_dx[k], -1400.0f, 1400.0f);
         s_edit.hud_dy[k] = clampf(s_edit.hud_dy[k], -800.0f, 800.0f);
@@ -513,6 +537,7 @@ typedef struct {
     float x, y;     // latest position, window fractions
     float down_x, down_y;
     float aspect;   // latest window aspect
+    float cam_dx, cam_dy;  // camera movement this finger has made since the last touch_input (window-height units)
 } TouchFinger;
 
 static TouchFinger s_fingers[TOUCH_MAX_FINGERS];
@@ -527,6 +552,7 @@ static char s_combo_labels[TOUCH_COMBO_COUNT][TOUCH_COMBO_LABEL_MAX];
 static bool s_show_dpad, s_show_rstick;  // the right stick and D-pad start hidden; their toggle buttons flip these
 static bool s_lock_available;            // the lock-on button shows in quests while LockOn is on (host_input sets it)
 static unsigned s_wants;  // TOUCH_WANT_* taps queued for the next touch_input
+static bool s_latched[TOUCH_CTL_COUNT];  // toggle-mode buttons that are currently held (tapped on, waiting for a tap off)
 
 // ---- combined buttons and visibility toggles
 void touch_set_combos(const uint32_t masks[TOUCH_COMBO_COUNT], const char *const labels[TOUCH_COMBO_COUNT]) {
@@ -566,9 +592,16 @@ bool touch_control_toggled(int ctl) {
     return false;
 }
 
+static bool toggle_mode(int ctl) {
+    return valid_ctl(ctl) && ctl_can_toggle(ctl) && live_layout()->ctl[ctl].toggle;
+}
+
+bool touch_control_toggle_mode(int ctl) { return toggle_mode(ctl); }
+
 void touch_set_lock_available(bool available) { s_lock_available = available; }
 
 static void release_ctl(int ctl) {
+    if (valid_ctl(ctl)) s_latched[ctl] = false;
     for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
         if (s_fingers[i].used && s_fingers[i].ctl == ctl) memset(&s_fingers[i], 0, sizeof s_fingers[i]);
 }
@@ -604,6 +637,7 @@ static TouchFinger *find_finger(int id) {
 // A finger captured ctl for its lifetime (it may have gone hidden since: then it counts for nothing).
 static bool ctl_held(int ctl) {
     if (!valid_ctl(ctl) || live_layout()->ctl[ctl].hidden) return false;
+    if (toggle_mode(ctl)) return s_latched[ctl];
     for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
         if (s_fingers[i].used && s_fingers[i].ctl == ctl) return true;
     return false;
@@ -624,6 +658,13 @@ static bool ctl_shown(int ctl) {
     if (ctl == TOUCH_CTL_AUTORUN) return autorun_shown();
     if (ctl >= TOUCH_CTL_COMBO1 && ctl <= TOUCH_CTL_COMBO6) return s_combo_masks[ctl - TOUCH_CTL_COMBO1] != 0;
     return true;
+}
+// A finger holds the on-screen right stick (and it is shown): it takes the camera over a blank-space drag.
+static bool stick_r_active(void) {
+    if (!ctl_shown(TOUCH_CTL_STICK_R)) return false;
+    for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
+        if (s_fingers[i].used && s_fingers[i].ctl == TOUCH_CTL_STICK_R) return true;
+    return false;
 }
 // Auto-run only suits a hunter with the weapon completely sheathed: `drawn` is the complete state (input_view_weapon_drawn),
 // true while out, drawing or still in the sheathe animation, since R is a weapon action until the sheathe has finished.
@@ -677,6 +718,8 @@ int touch_control_at(float x, float y, float aspect) {
 
 void touch_fingers_reset(void) {
     memset(s_fingers, 0, sizeof s_fingers);
+    memset(s_latched, 0, sizeof s_latched);
+    s_xa_special = false;
     if (s_float.enabled) s_autorun = false;
     s_autorun_armed = false;
     s_rim_run = false;
@@ -734,6 +777,13 @@ bool touch_finger_down(int finger, float x, float y, float aspect) {
 void touch_finger_motion(int finger, float x, float y, float aspect) {
     TouchFinger *f = find_finger(finger);
     if (!f || !isfinite(x) || !isfinite(y)) return;
+    const float a = aspect > 0.1f ? aspect : f->aspect;
+    // The camera turns by the finger's movement itself (window-height units), not through the right stick. The
+    // movement waits on the finger; touch_input takes the right stick's finger over a blank-space drag finger.
+    if (f->camera || f->ctl == TOUCH_CTL_STICK_R) {
+        f->cam_dx += (x - f->x) * a;
+        f->cam_dy += y - f->y;
+    }
     f->x = x;
     f->y = y;
     if (aspect > 0.1f) f->aspect = aspect;
@@ -765,6 +815,14 @@ void touch_finger_up(int finger) {
             case TOUCH_CTL_CAPTURE: s_wants |= TOUCH_WANT_SCREENSHOT; break;
             case TOUCH_CTL_ANVIL: s_wants |= TOUCH_WANT_FORGE; break;
             default: break;  // buttons, sticks and the D-pad are read while held
+            }
+            // A toggle-mode button flips on release, only when this was the last finger on it (two fingers on the
+            // same button are one tap, not two).
+            if (toggle_mode(f->ctl) && ctl_shown(f->ctl)) {
+                bool other = false;
+                for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
+                    if (&s_fingers[i] != f && s_fingers[i].used && s_fingers[i].ctl == f->ctl) other = true;
+                if (!other) s_latched[f->ctl] = !s_latched[f->ctl];
             }
         }
         // Releasing the left thumb while it is over the lock latches forward-only auto-run. While the finger is still
@@ -829,35 +887,6 @@ static bool stick_axis(int ctl, float *ax, float *ay) {
     return true;
 }
 
-// The camera-drag finger's vector: full at 0.10 of the window's height from where it went down, clamped to the
-// unit circle, its own deadzone. False when no camera-drag finger is down.
-static bool drag_axis(float *ax, float *ay) {
-    const TouchFinger *f = NULL;
-    for (unsigned i = 0; i < TOUCH_MAX_FINGERS && !f; i++)
-        if (s_fingers[i].used && s_fingers[i].camera) f = &s_fingers[i];
-    if (!f) {
-        if (ax) *ax = 0.0f;
-        if (ay) *ay = 0.0f;
-        return false;
-    }
-    float x = ((f->x - f->down_x) * f->aspect) / TOUCH_CAM_FULL;
-    float y = (f->y - f->down_y) / TOUCH_CAM_FULL;
-    float len = hypotf(x, y);
-    if (len > 1.0f) {
-        x /= len;
-        y /= len;
-    }
-    deadzone_map(x, y, TOUCH_CAM_DEAD, ax, ay);
-    return true;
-}
-
-// The camera's vector: the right stick while a finger holds it (it takes precedence), else the camera-drag finger's.
-// Screen coordinates, deadzone applied; false when neither is active.
-static bool camera_axis(float *ax, float *ay) {
-    if (stick_axis(TOUCH_CTL_STICK_R, ax, ay)) return true;
-    return drag_axis(ax, ay);
-}
-
 // -1..1 -> -32767..32767, rounded to the nearest step.
 static int axis_int(float v) {
     if (!isfinite(v)) return 0;
@@ -918,13 +947,37 @@ static uint64_t dpad_bits_now(void) {
     return b;
 }
 
-unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active, bool menu_stick) {
+unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, float *cam_dx, float *cam_dy, int weapon,
+                     bool drawn, bool active, bool menu_stick) {
     unsigned wants = s_wants;
     s_wants = 0;
+    if (cam_dx) *cam_dx = 0.0f;
+    if (cam_dy) *cam_dy = 0.0f;
     s_autorun_ok = !menu_stick && autorun_allowed(weapon, drawn);
     if (!active) {
         s_autorun = false, s_autorun_armed = false, s_rim_run = false, s_xa_special = false;  // (a menu or anything else taking the controls)
+        memset(s_latched, 0, sizeof s_latched);
+        for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++) s_fingers[i].cam_dx = s_fingers[i].cam_dy = 0.0f;
         return 0;
+    }
+    // A toggle latch only lives while its control is a shown toggle-mode button.
+    for (int ctl = 0; ctl < TOUCH_CTL_COUNT; ctl++)
+        if (s_latched[ctl] && (!toggle_mode(ctl) || !ctl_shown(ctl))) s_latched[ctl] = false;
+    // The camera movement this frame: the on-screen right stick's finger while it is held, else the blank-space
+    // drag finger. Every finger's pending movement is consumed (a drag ignored while the stick holds is dropped).
+    {
+        const bool stick = stick_r_active();
+        float cx = 0.0f, cy = 0.0f;
+        for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++) {
+            TouchFinger *f = &s_fingers[i];
+            if (f->used && ((stick && f->ctl == TOUCH_CTL_STICK_R) || (!stick && f->camera))) {
+                cx += f->cam_dx;
+                cy += f->cam_dy;
+            }
+            f->cam_dx = f->cam_dy = 0.0f;
+        }
+        if (cam_dx) *cam_dx = cx;
+        if (cam_dy) *cam_dy = cy;
     }
 
     uint64_t b = buttons ? *buttons : 0;
@@ -951,13 +1004,6 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int 
         ax_l += axis_int(lvx);
         ay_l += axis_int(-lvy);
     }
-    // The right stick, or the camera-drag finger when no finger holds the right stick (the stick takes precedence).
-    float vx, vy;
-    if (camera_axis(&vx, &vy)) {
-        ax_r += axis_int(vx);
-        ay_r += axis_int(-vy);
-    }
-
     // Auto-run (the padlock): the lock shows while the left stick is dragged. Sliding the left-stick finger over it
     // only arms it (the lock shows pressed); the latch takes effect when that finger is lifted there. While the finger
     // is still down nothing is forced, so the stick keeps steering and the finger can slide off the lock again. Once
@@ -1044,14 +1090,16 @@ bool touch_control_pressed(int ctl) {
 void touch_stick_offset(int ctl, float *dx, float *dy) {
     float x = 0.0f, y = 0.0f;
     if (ctl == TOUCH_CTL_STICK_L) stick_axis(TOUCH_CTL_STICK_L, &x, &y);
-    else if (ctl == TOUCH_CTL_STICK_R) camera_axis(&x, &y);
+    else if (ctl == TOUCH_CTL_STICK_R) stick_axis(TOUCH_CTL_STICK_R, &x, &y);
     if (dx) *dx = x;
     if (dy) *dy = y;
 }
 
 bool touch_camera_dragging(void) {
-    float x, y;
-    return camera_axis(&x, &y);
+    if (stick_r_active()) return true;
+    for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++)
+        if (s_fingers[i].used && s_fingers[i].camera) return true;
+    return false;
 }
 
 bool touch_autorun_on(void) { return s_autorun; }

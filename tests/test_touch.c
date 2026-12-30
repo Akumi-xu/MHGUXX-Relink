@@ -92,16 +92,17 @@ static bool file_exists(const char *path) {
 typedef struct {
     uint64_t b;
     int lx, ly, rx, ry;
+    float cdx, cdy;  // camera movement since the last frame, window-height units (x right, y down)
 } State;
 
 static State state_zero(void) {
-    State s = {0, 0, 0, 0, 0};
+    State s = {0, 0, 0, 0, 0, 0.0f, 0.0f};
     return s;
 }
 
 // touch_input with the caller's physical inputs as in *s (which it adds to).
 static unsigned frame(State *s, int weapon, bool drawn, bool active) {
-    return touch_input(&s->b, &s->lx, &s->ly, &s->rx, &s->ry, weapon, drawn, active, false);
+    return touch_input(&s->b, &s->lx, &s->ly, &s->rx, &s->ry, &s->cdx, &s->cdy, weapon, drawn, active, false);
 }
 
 // A frame with no physical inputs.
@@ -236,6 +237,8 @@ static void check_layout_close(const TouchLayout *a, const TouchLayout *b, float
               (double)a->ctl[i].size, (double)b->ctl[i].size);
         CHECK(a->ctl[i].hidden == b->ctl[i].hidden, "%s: %s hidden %d, want %d", what, defs[i].name,
               (int)a->ctl[i].hidden, (int)b->ctl[i].hidden);
+        CHECK(a->ctl[i].toggle == b->ctl[i].toggle, "%s: %s toggle %d, want %d", what, defs[i].name,
+              (int)a->ctl[i].toggle, (int)b->ctl[i].toggle);
     }
     for (int k = 0; k < HUD_TOUCH_COUNT; k++) {
         CHECK(nearf(a->hud_dx[k], b->hud_dx[k], eps), "%s: hud_dx[%d] %g, want %g", what, k, (double)a->hud_dx[k],
@@ -481,6 +484,7 @@ static void test_save_load(void) {
     custom.ctl[TOUCH_CTL_A].y = 0.5f;
     custom.ctl[TOUCH_CTL_A].size = 0.12f;
     custom.ctl[TOUCH_CTL_A].hidden = true;
+    custom.ctl[TOUCH_CTL_A].toggle = true;
     custom.ctl[TOUCH_CTL_CAPTURE].hidden = false;
     custom.ctl[TOUCH_CTL_CAPTURE].x = 0.3f;
     custom.ctl[TOUCH_CTL_CAPTURE].y = 0.4f;
@@ -497,7 +501,7 @@ static void test_save_load(void) {
     CHECK(txt != NULL, "touch.txt written");
     if (txt) {
         CHECK(strstr(txt, "stick_l 0.2 0.7 0.3 0\n") != NULL, "stick_l line: %s", txt);
-        CHECK(strstr(txt, "a 0.8 0.5 0.12 1\n") != NULL, "a line");
+        CHECK(strstr(txt, "a 0.8 0.5 0.12 1 1\n") != NULL, "a line with toggle mode");
         CHECK(strstr(txt, "capture 0.3 0.4 0.08 0\n") != NULL, "capture line");
         CHECK(strstr(txt, "anvil 0.33 0.36 0.07 0\n") != NULL, "anvil line");
         CHECK(strstr(txt, "hud_items -475 36.5 1\n") != NULL, "hud_items line: %s", txt);
@@ -517,6 +521,7 @@ static void test_save_load(void) {
     check_layout_close(&got, &custom, 2e-6f, "save/load roundtrip");
     CHECK(got.ctl[TOUCH_CTL_A].hidden && !got.ctl[TOUCH_CTL_CAPTURE].hidden && !got.ctl[TOUCH_CTL_ANVIL].hidden,
           "hidden roundtrip");
+    CHECK(got.ctl[TOUCH_CTL_A].toggle && !got.ctl[TOUCH_CTL_B].toggle, "toggle roundtrip");
 
     // overwriting an existing file (and the rename-over-existing path)
     custom.ctl[TOUCH_CTL_STICK_L].x = 0.25f;
@@ -619,12 +624,13 @@ static void test_parse(void) {
                      "stick_l 0.2 0.7 0.3 0\n"
                      "a 0.9 0.5 0.1 1\n"
                      "b 2 -1 0.5 0\n"
-                     "x 0.5 0.5 0 0\n"
-                     "y 0.5 0.5 5 2\n"
-                     "zl 0.5 0.5 0.001 -3\n"
+                     "x 0.5 0.5 0 0 1\n"
+                     "y 0.5 0.5 5 2 0\n"
+                     "zl 0.5 0.5 0.001 -3 1\n"
                      "zr 0.5 0.5 0.1 1 # inline comment\n"
                      "l 0.5 0.5 0.1\n"
                      "home 0.4 0.4 0.1 0 # comment after hidden\n"
+                     "home 0.4 0.4 0.1 0 1\n"
                      "bogus 0.1 0.2 0.3 0\n"
                      "stick_r nope 0.5 0.5 0\n"
                      "dpad 0.5 0.5\n"
@@ -651,13 +657,16 @@ static void test_parse(void) {
           "b outside the screen x=2 y=-1");
     CHECK(nearf(l.ctl[TOUCH_CTL_X].x, 0.5f, 1e-6f) && nearf(l.ctl[TOUCH_CTL_X].size, 0.115f, 1e-6f),
           "x size 0 -> default size: %g", (double)l.ctl[TOUCH_CTL_X].size);
+    CHECK(l.ctl[TOUCH_CTL_X].toggle && !l.ctl[TOUCH_CTL_Y].toggle, "optional sixth field: X toggle, Y hold");
     CHECK(nearf(l.ctl[TOUCH_CTL_Y].size, 0.8f, 1e-6f) && l.ctl[TOUCH_CTL_Y].hidden, "y size -> 0.8, hidden 2 -> 1");
     CHECK(nearf(l.ctl[TOUCH_CTL_ZL].size, 0.03f, 1e-6f) && !l.ctl[TOUCH_CTL_ZL].hidden,
           "zl size -> 0.03, hidden -3 -> 0");
+    CHECK(l.ctl[TOUCH_CTL_ZL].toggle, "zl toggle parsed");
     CHECK(nearf(l.ctl[TOUCH_CTL_ZR].size, 0.1f, 1e-6f) && l.ctl[TOUCH_CTL_ZR].hidden, "zr with inline comment");
     CHECK(nearf(l.ctl[TOUCH_CTL_L].x, 0.5f, 1e-6f) && !l.ctl[TOUCH_CTL_L].hidden, "l missing hidden -> shown");
     CHECK(nearf(l.ctl[TOUCH_CTL_HOME].x, 0.4f, 1e-6f) && !l.ctl[TOUCH_CTL_HOME].hidden,
           "home with comment after hidden");
+    CHECK(!l.ctl[TOUCH_CTL_HOME].toggle, "toggle ignored on a non-button control (home)");
     CHECK(nearf(l.ctl[TOUCH_CTL_STICK_R].x, d.ctl[TOUCH_CTL_STICK_R].x, 1e-6f) &&
               nearf(l.ctl[TOUCH_CTL_STICK_R].y, d.ctl[TOUCH_CTL_STICK_R].y, 1e-6f),
           "stick_r bad name skipped -> default");
@@ -1189,12 +1198,12 @@ static void test_menu_stick(void) {
     for (unsigned i = 0; i < sizeof moves / sizeof *moves; ++i) {
         finger_move_ctl(1, TOUCH_CTL_STICK_L, moves[i].x, moves[i].y);
         State s = state_zero();
-        touch_input(&s.b, &s.lx, &s.ly, &s.rx, &s.ry, -1, false, true, true);
+        touch_input(&s.b, &s.lx, &s.ly, &s.rx, &s.ry, &s.cdx, &s.cdy, -1, false, true, true);
         CHECK(s.b == moves[i].want && !s.lx && !s.ly, "menu stick %u: one direction, no walking or R", i);
     }
     finger_move_ctl(1, TOUCH_CTL_STICK_L, 0, -0.265f);  // The run lock would be here outside the menu.
     uint64_t b = 1ull << BTN_DOWN;
-    touch_input(&b, NULL, NULL, NULL, NULL, -1, false, true, true);
+    touch_input(&b, NULL, NULL, NULL, NULL, NULL, NULL, -1, false, true, true);
     CHECK(b == (1ull << BTN_DOWN), "an explicit D-pad direction wins");
     touch_finger_up(1);
     State s;
@@ -1232,7 +1241,8 @@ static void test_floating_left(void) {
     touch_set_floating_left(true);  // same setting is published every frame
     frame_zero(&s, 0, false);
     touch_stick_offset(stick, &dx, &dy);
-    CHECK(s.b == (1ull << BTN_A) && s.lx == 32767 && !s.ly && s.ry == 32767 && dx == 1 && dy == 0,
+    CHECK(s.b == (1ull << BTN_A) && s.lx == 32767 && !s.ly && s.rx == 0 && s.ry == 0 &&
+              nearf(s.cdy, -0.15f, 1e-5f) && s.cdx == 0.0f && dx == 1 && dy == 0,
           "independent stick, camera and button; no sprint inside the custom rim");
     touch_finger_up(2);
     touch_finger_up(3);
@@ -1257,7 +1267,7 @@ static void test_floating_left(void) {
     CHECK(touch_control_rect(stick, 1, 1, &cx, &cy, NULL) && cx == 0.41f && cy == 0.55f, "next press relocates");
     touch_finger_motion(1, cx, cy + 0.20f, a);
     s = state_zero();
-    touch_input(&s.b, &s.lx, &s.ly, &s.rx, &s.ry, 0, false, true, true);
+    touch_input(&s.b, &s.lx, &s.ly, &s.rx, &s.ry, &s.cdx, &s.cdy, 0, false, true, true);
     CHECK(s.b == (1ull << BTN_DOWN) && !s.ly, "floating stick navigates smithy without sprinting");
     touch_fingers_reset();
     CHECK(!touch_control_rect(stick, 1, 1, NULL, NULL, NULL), "focus loss hides the stick");
@@ -1390,26 +1400,33 @@ static void test_sticks(void) {
     touch_stick_offset(TOUCH_CTL_STICK_L, &ox, &oy);
     CHECK(ox == 0.0f && oy == 0.0f, "offset 0 after release");
 
-    // STICK_R uses the right stick's axes (rx/ry), not lx/ly, and turns the camera
+    // STICK_R turns the camera directly by its finger's movement (cam_dx/cam_dy), not through rx/ry or lx/ly.
     fresh();
     float fullr = 0.42f * touch_layout_current()->ctl[TOUCH_CTL_STICK_R].size;  // 0.42 * 0.28 = 0.1176 at 16:9
     finger_down_ctl(2, TOUCH_CTL_STICK_R);
     CHECK(touch_control_pressed(TOUCH_CTL_STICK_R), "stick_r pressed");
     CHECK(touch_camera_dragging(), "stick_r finger turns the camera");
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 0 && s.lx == 0 && s.ly == 0, "stick_r centre: no axes");
+    CHECK(s.rx == 0 && s.ry == 0 && s.lx == 0 && s.ly == 0 && s.cdx == 0.0f && s.cdy == 0.0f,
+          "stick_r centre: no axes or camera movement");
     finger_move_ctl(2, TOUCH_CTL_STICK_R, fullr, 0.0f);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 32767 && s.ry == 0, "stick_r full right: rx=%d ry=%d", s.rx, s.ry);
-    CHECK(s.lx == 0 && s.ly == 0, "stick_r does not touch the left axes");
+    CHECK(nearf(s.cdx, fullr, 1e-5f) && nearf(s.cdy, 0.0f, 1e-6f), "stick_r full right movement: (%g,%g)",
+          (double)s.cdx, (double)s.cdy);
+    CHECK(s.rx == 0 && s.ry == 0 && s.lx == 0 && s.ly == 0, "stick_r adds no stick axes");
+    finger_move_ctl(2, TOUCH_CTL_STICK_R, 0.0f, 0.0f);
+    frame_zero(&s, -1, false);
+    CHECK(nearf(s.cdx, -fullr, 1e-5f) && nearf(s.cdy, 0.0f, 1e-6f), "stick_r back to centre movement: (%g,%g)",
+          (double)s.cdx, (double)s.cdy);
     finger_move_ctl(2, TOUCH_CTL_STICK_R, 0.0f, -fullr);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 32767, "stick_r full up: rx=%d ry=%d", s.rx, s.ry);
+    CHECK(nearf(s.cdx, 0.0f, 1e-6f) && nearf(s.cdy, -fullr, 1e-5f), "stick_r up movement: (%g,%g)", (double)s.cdx,
+          (double)s.cdy);
     touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
     CHECK(nearf(ox, 0.0f, 1e-4f) && nearf(oy, -1.0f, 1e-4f), "stick_r up offset (%g,%g)", (double)ox, (double)oy);
     touch_finger_up(2);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 0 && !touch_camera_dragging(), "stick_r released");
+    CHECK(s.rx == 0 && s.ry == 0 && s.cdx == 0.0f && s.cdy == 0.0f && !touch_camera_dragging(), "stick_r released");
     touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
     CHECK(ox == 0.0f && oy == 0.0f, "stick_r offset 0 after release");
 
@@ -1444,7 +1461,8 @@ static void test_sticks(void) {
         finger_move_ctl(5, TOUCH_CTL_STICK_L, 0.10f, 0.0f);
         frame_zero(&s, -1, false);
         CHECK(s.lx == 0 && s.ly == 0, "hidden stick_l adds no left axes");
-        CHECK(s.rx == 32767, "hidden stick_l finger drags the camera: rx=%d", s.rx);
+        CHECK(nearf(s.cdx, 0.10f, 1e-5f) && s.cdy == 0.0f && s.rx == 0 && s.ry == 0,
+              "hidden stick_l finger drags the camera: cdx=%g", (double)s.cdx);
         touch_finger_up(5);
     }
     fresh();
@@ -1454,7 +1472,6 @@ static void test_camera_drag(void) {
     fresh();
     State s;
     const float a = asp_16_9();
-    const float dead = 0.012f;
     float ox, oy;
 
     // empty spot in the middle of the screen
@@ -1463,67 +1480,51 @@ static void test_camera_drag(void) {
     CHECK(touch_camera_dragging(), "camera drag finger active");
     CHECK(!touch_control_pressed(TOUCH_CTL_A), "camera drag presses nothing");
     frame_zero(&s, -1, false);
-    CHECK(s.b == 0 && s.lx == 0 && s.ly == 0 && s.rx == 0 && s.ry == 0, "no movement: 0");
+    CHECK(s.b == 0 && s.lx == 0 && s.ly == 0 && s.rx == 0 && s.ry == 0 && s.cdx == 0.0f && s.cdy == 0.0f,
+          "no movement: 0");
     CHECK(touch_camera_dragging(), "still dragging while finger down");
     touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
-    CHECK(ox == 0.0f && oy == 0.0f, "drag offset at down point 0");
+    CHECK(ox == 0.0f && oy == 0.0f, "drag has no stick offset");
 
-    // tiny move inside the camera deadzone: 0.001 * height = 0.01 of full
+    // A tiny move turns the camera too: direct angles have no stick deadzone. 0.001 * height right.
     touch_finger_motion(1, 0.5f + 0.001f / a, 0.5f, a);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 0, "inside camera deadzone: 0 axes");
+    CHECK(nearf(s.cdx, 0.001f, 1e-6f) && nearf(s.cdy, 0.0f, 1e-6f), "tiny right move: cdx=%g", (double)s.cdx);
+    CHECK(s.rx == 0 && s.ry == 0 && s.lx == 0 && s.ly == 0, "camera drag adds no stick axes");
     touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
-    CHECK(ox == 0.0f && oy == 0.0f, "inside camera deadzone: offset 0");
+    CHECK(ox == 0.0f && oy == 0.0f, "drag still has no stick offset");
 
-    // half deflection: 0.05 * height right -> (0.5-0.012)/0.988
-    float m_half = (0.5f - dead) / (1.0f - dead);
-    touch_finger_motion(1, 0.5f + 0.05f / a, 0.5f, a);
+    // The movement is incremental: another 0.05 * height right from the new position.
+    touch_finger_motion(1, 0.5f + 0.051f / a, 0.5f, a);
     frame_zero(&s, -1, false);
-    CHECK(iabs(s.rx - expect_axis(m_half)) <= 1, "camera half right: rx=%d, want %d", s.rx, expect_axis(m_half));
-    CHECK(s.ry == 0, "camera half right: ry=0 (%d)", s.ry);
-    CHECK(s.lx == 0 && s.ly == 0, "camera drag adds no left axes");
-    touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
-    CHECK(nearf(ox, m_half, 3e-4f) && nearf(oy, 0.0f, 3e-4f), "drag offset (%g,%g), want (%g,0)", (double)ox, (double)oy,
-          (double)m_half);
-    CHECK(fabsf(ox * 32767.0f - (float)s.rx) <= 1.01f, "drag offset = rx/32767");
-
-    // full deflection: 0.10 * height right -> rx = 32767
-    touch_finger_motion(1, 0.5f + 0.10f / a, 0.5f, a);
+    CHECK(nearf(s.cdx, 0.05f, 1e-5f) && nearf(s.cdy, 0.0f, 1e-6f), "incremental right move: cdx=%g", (double)s.cdx);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 32767 && s.ry == 0, "camera full right: rx=%d ry=%d", s.rx, s.ry);
-    touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
-    CHECK(nearf(ox, 1.0f, 1e-4f) && nearf(oy, 0.0f, 1e-4f), "drag full right offset (%g,%g)", (double)ox, (double)oy);
+    CHECK(s.cdx == 0.0f && s.cdy == 0.0f, "movement consumed once");
 
-    // beyond full: clamped circle, still 32767
-    touch_finger_motion(1, 0.5f + 0.20f / a, 0.5f, a);
+    // up: screen y down -> camera delta y negative
+    touch_finger_motion(1, 0.5f + 0.051f / a, 0.5f - 0.02f, a);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 32767 && s.ry == 0, "camera beyond full clamped: rx=%d", s.rx);
+    CHECK(nearf(s.cdx, 0.0f, 1e-6f) && nearf(s.cdy, -0.02f, 1e-6f), "up movement: cdy=%g", (double)s.cdy);
 
-    // up: screen y down -> *ry += -dy, so ry positive
-    touch_finger_motion(1, 0.5f, 0.5f - 0.10f, a);
+    // diagonal: x is converted to window-height units with the aspect ratio
+    touch_finger_motion(1, 0.5f + 0.081f / a, 0.5f + 0.02f, a);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 32767, "camera full up: rx=%d ry=%d", s.rx, s.ry);
-    touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
-    CHECK(nearf(ox, 0.0f, 1e-4f) && nearf(oy, -1.0f, 1e-4f), "drag up offset (%g,%g)", (double)ox, (double)oy);
+    CHECK(nearf(s.cdx, 0.03f, 1e-5f) && nearf(s.cdy, 0.04f, 1e-5f), "diagonal movement: (%g,%g)", (double)s.cdx,
+          (double)s.cdy);
 
-    // down: ry negative, offset dy positive (screen coordinates)
-    touch_finger_motion(1, 0.5f, 0.5f + 0.05f, a);
-    frame_zero(&s, -1, false);
-    CHECK(iabs(s.ry - expect_axis(-m_half)) <= 1 && s.rx == 0, "camera half down: ry=%d, want %d", s.ry,
-          expect_axis(-m_half));
-    touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
-    CHECK(nearf(ox, 0.0f, 3e-4f) && nearf(oy, m_half, 3e-4f), "drag down offset (%g,%g)", (double)ox, (double)oy);
-
-    // caller's axes are added to and clamped
+    // caller's axes are left alone (touch never turns the camera through the right stick)
     s = state_zero();
     s.rx = 32000;
-    touch_finger_motion(1, 0.5f + 0.10f / a, 0.5f, a);
+    s.ry = -100;
+    touch_finger_motion(1, 0.5f + 0.091f / a, 0.5f + 0.03f, a);
     frame(&s, -1, false, true);
-    CHECK(s.rx == 32767, "caller rx 32000 + camera 32767 clamped: %d", s.rx);
+    CHECK(s.rx == 32000 && s.ry == -100, "caller axes untouched by touch camera: %d %d", s.rx, s.ry);
+    CHECK(nearf(s.cdx, 0.01f, 1e-5f) && nearf(s.cdy, 0.01f, 1e-5f), "caller frame movement: (%g,%g)", (double)s.cdx,
+          (double)s.cdy);
 
     touch_finger_up(1);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 0 && !touch_camera_dragging(), "camera released");
+    CHECK(s.cdx == 0.0f && s.cdy == 0.0f && !touch_camera_dragging(), "camera released");
     touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
     CHECK(ox == 0.0f && oy == 0.0f, "offset 0 after camera release");
 
@@ -1535,13 +1536,13 @@ static void test_camera_drag(void) {
     CHECK(touch_camera_dragging(), "first non-control finger is the camera");
     touch_finger_motion(2, 0.5f + 0.10f / a, 0.5f, a);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 32767, "first drag finger drives the camera: rx=%d", s.rx);
+    CHECK(nearf(s.cdx, 0.10f, 1e-5f), "first drag finger drives the camera: cdx=%g", (double)s.cdx);
     touch_finger_motion(3, 0.55f - 0.10f / a, 0.5f, a);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 32767, "second non-control finger ignored: rx=%d", s.rx);
+    CHECK(s.cdx == 0.0f && s.cdy == 0.0f, "second non-control finger ignored: cdx=%g", (double)s.cdx);
     touch_finger_up(2);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 0, "second finger is not promoted when the first lifts: rx=%d", s.rx);
+    CHECK(s.cdx == 0.0f && s.cdy == 0.0f, "second finger is not promoted when the first lifts: cdx=%g", (double)s.cdx);
     CHECK(!touch_camera_dragging(), "no camera drag after the first finger lifts");
     touch_finger_up(3);
 
@@ -1549,35 +1550,41 @@ static void test_camera_drag(void) {
     fresh();
     const float fullr = 0.42f * touch_layout_current()->ctl[TOUCH_CTL_STICK_R].size;
     touch_finger_down(10, 0.5f, 0.5f, a);  // camera drag finger
-    touch_finger_motion(10, 0.5f + 0.10f / a, 0.5f, a);  // full right
+    touch_finger_motion(10, 0.5f + 0.10f / a, 0.5f, a);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 32767, "drag alone: rx=%d", s.rx);
+    CHECK(nearf(s.cdx, 0.10f, 1e-5f), "drag alone: cdx=%g", (double)s.cdx);
     finger_down_ctl(11, TOUCH_CTL_STICK_R);  // at the stick's centre
     CHECK(touch_camera_dragging(), "stick_r + drag: camera active");
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 0, "stick_r at centre takes precedence over the drag: rx=%d ry=%d", s.rx, s.ry);
+    CHECK(s.cdx == 0.0f && s.cdy == 0.0f, "stick_r at centre takes precedence over the drag: (%g,%g)",
+          (double)s.cdx, (double)s.cdy);
     touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
     CHECK(ox == 0.0f && oy == 0.0f, "offset reports the stick while it holds: (%g,%g)", (double)ox, (double)oy);
     finger_move_ctl(11, TOUCH_CTL_STICK_R, 0.0f, -fullr);  // stick full up
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 32767, "stick_r up: rx=%d ry=%d", s.rx, s.ry);
+    CHECK(nearf(s.cdx, 0.0f, 1e-6f) && nearf(s.cdy, -fullr, 1e-5f), "stick_r up movement: (%g,%g)", (double)s.cdx,
+          (double)s.cdy);
     touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
     CHECK(nearf(ox, 0.0f, 1e-4f) && nearf(oy, -1.0f, 1e-4f), "offset reports stick_r up: (%g,%g)", (double)ox, (double)oy);
     touch_finger_motion(10, 0.5f - 0.10f / a, 0.5f, a);  // move the drag finger full left
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 32767, "drag ignored while stick_r holds: rx=%d ry=%d", s.rx, s.ry);
+    CHECK(s.cdx == 0.0f && s.cdy == 0.0f, "drag ignored while stick_r holds: (%g,%g)", (double)s.cdx, (double)s.cdy);
     touch_finger_up(11);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == -32767 && s.ry == 0, "drag resumes after stick_r lifts: rx=%d ry=%d", s.rx, s.ry);
+    CHECK(s.cdx == 0.0f && s.cdy == 0.0f, "lifting stick_r adds no camera movement: (%g,%g)", (double)s.cdx,
+          (double)s.cdy);
+    touch_finger_motion(10, 0.5f - 0.10f / a, 0.5f - 0.02f, a);  // drag resumes from its current place
+    frame_zero(&s, -1, false);
+    CHECK(nearf(s.cdx, 0.0f, 1e-6f) && nearf(s.cdy, -0.02f, 1e-6f), "drag resumes after stick_r lifts: (%g,%g)",
+          (double)s.cdx, (double)s.cdy);
     CHECK(touch_camera_dragging(), "drag finger still active");
     touch_stick_offset(TOUCH_CTL_STICK_R, &ox, &oy);
-    CHECK(nearf(ox, -1.0f, 1e-4f) && nearf(oy, 0.0f, 1e-4f), "offset reports drag after stick_r lifts: (%g,%g)", (double)ox,
-          (double)oy);
+    CHECK(ox == 0.0f && oy == 0.0f, "drag has no stick offset after stick_r lifts: (%g,%g)", (double)ox, (double)oy);
     touch_finger_up(10);
     frame_zero(&s, -1, false);
-    CHECK(s.rx == 0 && s.ry == 0 && !touch_camera_dragging(), "all camera sources released");
+    CHECK(s.cdx == 0.0f && s.cdy == 0.0f && !touch_camera_dragging(), "all camera sources released");
 
-    // STICK_L and a camera drag finger work together: lx/ly and rx/ry independently
+    // STICK_L and a camera drag finger work together: lx/ly and the camera delta independently
     fresh();
     float full = 0.42f * touch_layout_current()->ctl[TOUCH_CTL_STICK_L].size;
     finger_down_ctl(20, TOUCH_CTL_STICK_L);
@@ -1586,8 +1593,8 @@ static void test_camera_drag(void) {
     touch_finger_motion(21, 0.5f, 0.5f - 0.10f, a);  // camera full up
     frame_zero(&s, -1, false);
     CHECK(s.lx == 32767 && s.ly == 0, "stick_l right: lx=%d ly=%d", s.lx, s.ly);
-    CHECK(s.rx == 0 && s.ry == 32767, "camera up: rx=%d ry=%d", s.rx, s.ry);
-    CHECK(s.b == 0, "no buttons from sticks/drag");
+    CHECK(nearf(s.cdx, 0.0f, 1e-6f) && nearf(s.cdy, -0.10f, 1e-5f), "camera up: cdy=%g", (double)s.cdy);
+    CHECK(s.rx == 0 && s.ry == 0 && s.b == 0, "no right-stick axes or buttons from sticks/drag");
     touch_finger_up(20);
     touch_finger_up(21);
     fresh();
@@ -1889,9 +1896,10 @@ static void test_inactive_reset_wants(void) {
     s.rx = 200;
     s.ry = -200;
     CHECK(frame(&s, 0, false, false) == 0, "inactive frame with fingers returns 0");
-    CHECK(s.b == (1ull << BTN_Y) && s.lx == 100 && s.ly == -100 && s.rx == 200 && s.ry == -200,
-          "inactive frame keeps the caller's state (b=%llx axes %d %d %d %d)", (unsigned long long)s.b, s.lx, s.ly, s.rx,
-          s.ry);
+    CHECK(s.b == (1ull << BTN_Y) && s.lx == 100 && s.ly == -100 && s.rx == 200 && s.ry == -200 && s.cdx == 0.0f &&
+              s.cdy == 0.0f,
+          "inactive frame keeps the caller's state and drops camera movement (b=%llx axes %d %d %d %d)", (unsigned long long)s.b,
+          s.lx, s.ly, s.rx, s.ry);
 
     // touch_fingers_reset lifts everything without queueing taps
     touch_fingers_reset();
@@ -1915,6 +1923,148 @@ static void test_inactive_reset_wants(void) {
     frame_zero(&s, 0, false);
     CHECK(s.b == (1ull << BTN_A), "pressed again: %llx", (unsigned long long)s.b);
     touch_fingers_reset();
+    fresh();
+}
+
+static void test_toggle_mode(void) {
+    fresh();
+    State s;
+
+    // Which controls can use toggle/hold mode
+    CHECK(touch_control_can_toggle(TOUCH_CTL_A), "A can toggle");
+    CHECK(touch_control_can_toggle(TOUCH_CTL_XA), "XA can toggle");
+    CHECK(touch_control_can_toggle(TOUCH_CTL_ZR), "ZR can toggle");
+    CHECK(touch_control_can_toggle(TOUCH_CTL_L3) && touch_control_can_toggle(TOUCH_CTL_R3), "stick clicks can toggle");
+    CHECK(touch_control_can_toggle(TOUCH_CTL_COMBO1) && touch_control_can_toggle(TOUCH_CTL_COMBO6), "combos can toggle");
+    CHECK(!touch_control_can_toggle(TOUCH_CTL_STICK_L) && !touch_control_can_toggle(TOUCH_CTL_STICK_R),
+          "sticks are hold-only");
+    CHECK(!touch_control_can_toggle(TOUCH_CTL_DPAD) && !touch_control_can_toggle(TOUCH_CTL_AUTORUN),
+          "D-pad and auto-run are hold-only");
+    CHECK(!touch_control_can_toggle(TOUCH_CTL_HOME) && !touch_control_can_toggle(TOUCH_CTL_LOCK),
+          "tap controls are hold-only");
+    CHECK(!touch_control_toggle_mode(TOUCH_CTL_A), "A is hold mode by default");
+
+    // Configure A, XA and combo 1 as toggle buttons through the editor (the layout copy commits to touch.txt).
+    touch_edit_begin(0.0f);
+    TouchLayout *e = touch_edit_layout();
+    CHECK(e != NULL, "editor open");
+    if (!e) return;
+    e->ctl[TOUCH_CTL_A].toggle = true;
+    e->ctl[TOUCH_CTL_XA].toggle = true;
+    e->ctl[TOUCH_CTL_COMBO1].toggle = true;
+    e->ctl[TOUCH_CTL_STICK_R].toggle = true;  // (not a button: sanitized away on commit)
+    touch_edit_commit();
+    CHECK(touch_control_toggle_mode(TOUCH_CTL_A) && touch_control_toggle_mode(TOUCH_CTL_XA) &&
+              touch_control_toggle_mode(TOUCH_CTL_COMBO1),
+          "toggle modes are live after commit");
+    CHECK(!touch_control_toggle_mode(TOUCH_CTL_STICK_R), "non-button toggle mode sanitized");
+    {
+        char *txt = read_text(TMP_PATH);
+        CHECK(txt && strstr(txt, "a 0.924062 0.68 0.115 0 1\n") != NULL, "touch.txt stores A toggle mode: %s",
+              txt ? txt : "(no file)");
+        CHECK(txt && strstr(txt, "b 0.870625 0.775 0.115 0\n") != NULL, "hold-mode buttons keep the old line shape");
+    }
+
+    // A toggle button: a tap latches it, the next tap releases it; a finger merely down does not press it.
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "toggle A starts off");
+    finger_down_ctl(1, TOUCH_CTL_A);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0 && !touch_control_pressed(TOUCH_CTL_A), "finger down on toggle A does not press yet");
+    touch_finger_up(1);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_A), "tap latches A: %llx", (unsigned long long)s.b);
+    CHECK(touch_control_pressed(TOUCH_CTL_A), "latched A shows pressed");
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_A), "A stays held across frames");
+    tap_ctl(2, TOUCH_CTL_A);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0 && !touch_control_pressed(TOUCH_CTL_A), "second tap releases A");
+
+    // A toggle released outside the control does not flip.
+    finger_down_ctl(3, TOUCH_CTL_A);
+    touch_finger_motion(3, 0.5f, 0.5f, asp_16_9());
+    touch_finger_up(3);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "release outside toggle A changes nothing");
+
+    // Two fingers on the same toggle button are one tap: only the last release flips it.
+    finger_down_ctl(4, TOUCH_CTL_A);
+    finger_down_ctl(5, TOUCH_CTL_A);
+    touch_finger_up(4);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "first of two fingers on toggle A does not flip it");
+    touch_finger_up(5);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_A), "last finger on toggle A flips it on");
+    tap_ctl(6, TOUCH_CTL_A);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "toggle A off again");
+
+    // Reset and an inactive frame release every latch (no button stays stuck after a menu or focus loss).
+    tap_ctl(7, TOUCH_CTL_A);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_A), "A latched before reset");
+    touch_fingers_reset();
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0 && !touch_control_pressed(TOUCH_CTL_A), "reset releases latched A");
+    tap_ctl(8, TOUCH_CTL_A);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_A), "A latched before inactive frame");
+    s = state_zero();
+    CHECK(frame(&s, -1, false, false) == 0 && s.b == 0, "inactive frame adds nothing and clears A");
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "A stays released after inactive frame");
+
+    // Hold-mode B is unchanged.
+    finger_down_ctl(9, TOUCH_CTL_B);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_B), "hold-mode B pressed while down");
+    touch_finger_up(9);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "hold-mode B released");
+
+    // A toggle-mode XA keeps the sheathed special-draw chord latched until the next tap.
+    tap_ctl(10, TOUCH_CTL_XA);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == ((1ull << BTN_R) | (1ull << BTN_X) | (1ull << BTN_A)), "toggle XA latches R+X+A: %llx",
+          (unsigned long long)s.b);
+    frame_zero(&s, 0, true);
+    CHECK(s.b == ((1ull << BTN_R) | (1ull << BTN_X) | (1ull << BTN_A)), "toggle XA chord stays latched: %llx",
+          (unsigned long long)s.b);
+    tap_ctl(11, TOUCH_CTL_XA);
+    frame_zero(&s, 0, true);
+    CHECK(s.b == 0, "second tap releases toggle XA: %llx", (unsigned long long)s.b);
+
+    // A toggle-mode combined button holds its configured mask until tapped again.
+    uint32_t masks[TOUCH_COMBO_COUNT] = {1u << BTN_X, 0, 0, 0, 0, 0};
+    const char *labels[TOUCH_COMBO_COUNT] = {"X", "", "", "", "", ""};
+    touch_set_combos(masks, labels);
+    tap_ctl(12, TOUCH_CTL_COMBO1);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == (1ull << BTN_X), "toggle combo latches X: %llx", (unsigned long long)s.b);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == (1ull << BTN_X), "toggle combo stays held");
+    tap_ctl(13, TOUCH_CTL_COMBO1);
+    frame_zero(&s, 0, false);
+    CHECK(s.b == 0, "second tap releases toggle combo");
+    touch_set_combos(NULL, NULL);
+
+    // Turning toggle mode off returns the button to hold mode.
+    touch_edit_begin(0.0f);
+    e = touch_edit_layout();
+    if (e) e->ctl[TOUCH_CTL_A].toggle = false;
+    touch_edit_commit();
+    CHECK(!touch_control_toggle_mode(TOUCH_CTL_A), "A is hold mode again");
+    tap_ctl(14, TOUCH_CTL_A);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "a quick tap in hold mode leaves nothing latched");
+    finger_down_ctl(15, TOUCH_CTL_A);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_A), "hold mode A pressed while down again");
+    touch_finger_up(15);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "hold mode A released");
     fresh();
 }
 
@@ -1965,14 +2115,15 @@ static void test_toggles_and_combos(void) {
     ctl_center(TOUCH_CTL_STICK_R, &x, &y);
     CHECK(touch_control_at(x, y, asp_16_9()) == TOUCH_CTL_STICK_R, "right stick hit after toggle");
     frame_zero(&s, 0, false);
-    CHECK(s.b == 0 && s.rx == 0 && s.ry == 0, "toggle adds nothing");
+    CHECK(s.b == 0 && s.rx == 0 && s.ry == 0 && s.cdx == 0.0f && s.cdy == 0.0f, "toggle adds nothing");
     finger_down_ctl(2, TOUCH_CTL_STICK_R);
     finger_move_ctl(2, TOUCH_CTL_STICK_R, 0.0f, -0.05f);
     tap_ctl(3, TOUCH_CTL_RSTICK_TOGGLE);  // (a second finger hides it: the held right-stick finger is dropped)
     CHECK(!touch_control_toggled(TOUCH_CTL_RSTICK_TOGGLE) && !touch_control_pressed(TOUCH_CTL_STICK_R),
           "hiding the right stick releases its finger");
     frame_zero(&s, 0, false);
-    CHECK(s.rx == 0 && s.ry == 0, "hidden right stick adds no camera axes (rx=%d ry=%d)", s.rx, s.ry);
+    CHECK(s.rx == 0 && s.ry == 0 && s.cdx == 0.0f && s.cdy == 0.0f,
+          "hidden right stick adds no camera movement (cdx=%g cdy=%g)", (double)s.cdx, (double)s.cdy);
     touch_finger_up(2);
 
     // D-pad toggle: D-pad works when shown; hiding it drops a held D-pad finger and its directions.
@@ -2276,6 +2427,7 @@ int main(void) {
     RUN(test_autorun);
     RUN(test_controls_effective);
     RUN(test_inactive_reset_wants);
+    RUN(test_toggle_mode);
     RUN(test_toggles_and_combos);
     RUN(test_editor);
 #undef RUN

@@ -229,6 +229,8 @@ typedef struct {
     int touch_look;           // [Touch] Look: 0..7: 01-bronze .. 08-flat-color-nofire (runtime/touch_icons.c)
     int touch_opacity;        // [Touch] Opacity: 30..100 percent, the on-screen icons' alpha
     int touch_floating_left;  // [Touch] FloatingLeftStick: place the movement stick at the finger's starting point
+    float touch_camera_speed; // [Touch] CameraSpeed: how fast a finger drag turns the hunt camera (1: about 90 degrees
+                              // for a drag of the screen's height)
     char touch_combo[TOUCH_COMBOS][TOUCH_COMBO_TEXT];       // [Touch] Combo1..6: the game's buttons one on-screen
                                                             // button presses together ("A+X", runtime/touch_combo.c); "" none
     char touch_combo_name[TOUCH_COMBOS][TOUCH_COMBO_NAME];  // [Touch] Combo1Name..6Name: its label; "" the button names
@@ -438,6 +440,7 @@ int config_live_touch_icon_set(void);  // [Touch] IconSet
 int config_live_touch_look(void);      // [Touch] Look
 int config_live_touch_opacity(void);   // [Touch] Opacity (%)
 int config_live_touch_floating_left(void);  // [Touch] FloatingLeftStick
+float config_live_touch_camera_speed(void);  // [Touch] CameraSpeed
 // [Touch] Combo1..6 (any thread): the parsed BTN_* mask and the trimmed custom display name ("" none). i outside 0..5,
 // an empty or invalid combination: mask 0 and name "".
 void config_live_touch_combo(int i, uint32_t *mask, char *name, size_t name_size);

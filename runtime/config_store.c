@@ -86,6 +86,7 @@ static SDL_AtomicInt live_lock_on = {1}, live_persistent_lock_on;
 static SDL_AtomicInt live_touch_enable, live_touch_icon_set, live_touch_look, live_touch_opacity = {100};
 static SDL_AtomicInt live_touch_hide_with_controller;
 static SDL_AtomicInt live_touch_floating_left;
+static SDL_AtomicInt live_touch_camera = {0x3f800000};  // [Touch] CameraSpeed: 1.0
 // [Touch] Combo1..6: the parsed BTN_* masks and trimmed display names (runtime/touch_combo.c), read on any thread
 static SDL_SpinLock live_touch_combo_lock;
 static uint32_t live_touch_combo_mask[TOUCH_COMBOS];
@@ -208,6 +209,8 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->touch_opacity != saved.touch_opacity) SDL_SetAtomicInt(&live_touch_opacity, c->touch_opacity);
     if (all || c->touch_floating_left != saved.touch_floating_left)
         SDL_SetAtomicInt(&live_touch_floating_left, c->touch_floating_left);
+    if (all || c->touch_camera_speed != saved.touch_camera_speed)
+        set_float(&live_touch_camera, c->touch_camera_speed);
     for (int i = 0; i < TOUCH_COMBOS; i++) {
         bool text = all || strcmp(c->touch_combo[i], saved.touch_combo[i]);
         bool name = all || strcmp(c->touch_combo_name[i], saved.touch_combo_name[i]);
@@ -431,6 +434,7 @@ int config_live_touch_icon_set(void) { return SDL_GetAtomicInt(&live_touch_icon_
 int config_live_touch_look(void) { return SDL_GetAtomicInt(&live_touch_look); }
 int config_live_touch_opacity(void) { return SDL_GetAtomicInt(&live_touch_opacity); }
 int config_live_touch_floating_left(void) { return SDL_GetAtomicInt(&live_touch_floating_left); }
+float config_live_touch_camera_speed(void) { return get_float(&live_touch_camera); }
 void config_live_touch_combo_triggers(int i, char *pad, size_t pad_size, char *key, size_t key_size) {
     if (pad && pad_size) pad[0] = 0;
     if (key && key_size) key[0] = 0;

@@ -236,6 +236,7 @@
     .touch_look = 0,                                                                                \
     .touch_opacity = 100,                                                                           \
     .touch_floating_left = 0,                                                                       \
+    .touch_camera_speed = 1.0f,                                                                     \
     .touch_combo = {"", "", "", "", "", ""},                                                        \
     .touch_combo_name = {"", "", "", "", "", ""},                                                   \
     .touch_combo_pad = {"", "", "", "", "", ""},                                                    \
@@ -993,6 +994,12 @@ static const char DEFAULT_INI[] =
     "; Default: Off\n"
     "FloatingLeftStick = Off\n"
     "\n"
+    "; Touch camera speed: how fast dragging the screen turns the hunt camera (1: about 90 degrees for a drag of the\n"
+    "; screen's height). Lower is slower, higher is faster. Per-button toggle/hold mode is set in the layout editor\n"
+    "; (touch.txt's optional sixth field).\n"
+    "; Default: 1.0\n"
+    "CameraSpeed = 1.0\n"
+    "\n"
     "; Combined buttons: six extra on-screen buttons, each pressing several of the game's buttons together\n"
     "; (for example A+X, ZL+R, L+Up). Button names: A, B, X, Y, L, R, ZL, ZR, Plus, Minus, Up, Down, Left, Right, L3, R3.\n"
     "; Join them with + or spaces (L3 and R3 are the stick clicks). Empty: no such button\n"
@@ -1345,6 +1352,7 @@ const ConfigSetting g_settings[] = {
      "08-flat-color-nofire|FlatColorNoFire|flat-color-nofire", NULL, false, ERR_MISC},
     {"Touch", "Opacity", SET_INT, F(touch_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
     ON_OFF("Touch", "FloatingLeftStick", touch_floating_left, false),
+    {"Touch", "CameraSpeed", SET_FLOAT, F(touch_camera_speed), 0, 0.2f, 5.0f, NULL, NULL, false, ERR_VIEW},
 #define COMBO(n)                                                                                                \
     {"Touch", "Combo" #n, SET_TEXT, F(touch_combo[n - 1]), sizeof g_config.touch_combo[0], 0, 0, NULL, NULL, false, \
      ERR_MISC}

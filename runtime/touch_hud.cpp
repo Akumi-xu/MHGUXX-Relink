@@ -745,6 +745,10 @@ extern "C" void touch_editor_draw(void) {
             const TouchLayoutEntry &e = lay->ctl[selected];
             std::snprintf(info, sizeof info, ed_tr("%s   size %d%%   %s"), control_label(selected),
                           (int)(e.size * 100.f + 0.5f), ed_tr(e.hidden ? "hidden" : "shown"));
+            if (touch_control_can_toggle(selected) && e.toggle) {
+                size_t n = std::strlen(info);
+                std::snprintf(info + n, sizeof info - n, "   %s", ed_tr("toggle"));
+            }
         } else {
             std::snprintf(info, sizeof info, "%s",
                           ed_tr("Tap a control or a HUD part to select it, drag to move it. Done saves touch.txt."));
@@ -768,6 +772,16 @@ extern "C" void touch_editor_draw(void) {
         ImGui::SameLine(0.0f, gap);
         const char *hl = ed_tr(has_ctl && lay->ctl[selected].hidden ? "Show" : "Hide");
         if (ed_button(hl, "hide", row3_bw) && has_ctl) lay->ctl[selected].hidden = !lay->ctl[selected].hidden;
+        ImGui::EndDisabled();
+    }
+    // Per-button toggle/hold mode: only game-button controls can use it.
+    {
+        const bool has_ctl = selected >= 0 && lay;
+        const bool can_toggle = has_ctl && touch_control_can_toggle(selected);
+        const bool on = can_toggle && lay->ctl[selected].toggle;
+        ImGui::BeginDisabled(!can_toggle);
+        if (ed_button(ed_tr(on ? "Mode: Toggle" : "Mode: Hold"), "togglemode", inner) && can_toggle)
+            lay->ctl[selected].toggle = !on;
         ImGui::EndDisabled();
     }
     // Short hint line (localized).

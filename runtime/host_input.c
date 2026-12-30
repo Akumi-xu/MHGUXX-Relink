@@ -156,6 +156,11 @@ static void act_wheel_step(void) {
 // The camera ignores the right stick below about 39% tilt (any direction: a round dead zone; measured 2026-10-23, 38%
 // still, 40% turning slowly, then faster up to full tilt): the mouse's tilt starts there, so slow movements turn too.
 #define MOUSE_DEADZONE 0.40f
+// Touch camera: a finger drag of the screen's height turns the hunt camera this many mouse counts at
+// [Touch] CameraSpeed = 1 (1150 * 0.08 degrees = about 92 degrees). Follows MHGU-Xth's direct-angle touch camera
+// and CameraSpeed setting (Copyright (c) 2026 XTH, used with the author's permission, MulanPSL-2.0; see
+// THIRD_PARTY_NOTICES).
+#define TOUCH_CAMERA_COUNTS 1150.0f
 static bool mouse_grab;       // the player's choice: clicked in (true) or Esc / focus lost (false)
 static bool mouse_captured;   // relative mode on now (grabbed, and no Forge menu open)
 static bool mouse_no_capture; // relative mode refused (WSLg, some Wayland compositors): clicks are buttons, no mouse look
@@ -2509,6 +2514,7 @@ void host_input_update(void) {
         }
         touch_set_combos(masks, labels);
     }
+    float touch_cam_dx = 0.0f, touch_cam_dy = 0.0f;
     if (touch_controls_active()) {
 #if defined(MHGU_OHOS)
         extern int core_pad_active(void);  // runtime/platform/ohos_gamepad.c
@@ -2516,9 +2522,15 @@ void host_input_update(void) {
 #endif
         const uint64_t before_touch = b;
         const bool item_l = touch_active && host_item_tick(plat_now_ns());  // (a held finger on the bar: the game's L)
-        const unsigned want = touch_input(&b, &lx, &ly, &rx, &ry, input_view_weapon(),
+        const unsigned want = touch_input(&b, &lx, &ly, &rx, &ry, &touch_cam_dx, &touch_cam_dy, input_view_weapon(),
                                           input_view_weapon_drawn(),  // (complete weapon-out state; false in town/menus/Prowler)
                                           touch_active, touch_active && menuptr_smithy_open());
+        // The finger's own movement turns the hunt camera's angles (runtime/hle/mousecam.c), with the touch camera
+        // speed; it never goes through the right stick. Outside a hunt the mousecam's stale check drops it.
+        if (touch_cam_dx != 0.0f || touch_cam_dy != 0.0f) {
+            const float gain = TOUCH_CAMERA_COUNTS * config_live_touch_camera_speed();
+            mousecam_add(touch_cam_dx * gain, touch_cam_dy * gain);
+        }
         if (item_l) b |= B(BTN_L);
         // Touch buttons are the game's own buttons, with no controller or keyboard behind them. actions.c/input_view.c
         // rewrite every managed button from its physical sources (act_sw_sources) and would clear these raw bits; mark
@@ -2550,7 +2562,8 @@ void host_input_update(void) {
     if (rstick_lock) b &= ~B(BTN_RSTICK);
     {
         const int64_t look_x = (int64_t)rx - art_rx, look_y = (int64_t)ry - art_ry;
-        const bool cam_input = mouse_moved || look_x * look_x + look_y * look_y > 12000LL * 12000;
+        const bool cam_input = mouse_moved || touch_cam_dx != 0.0f || touch_cam_dy != 0.0f ||
+                               look_x * look_x + look_y * look_y > 12000LL * 12000;
         const bool lock_ok = config_live_lock_on() && presence_in_quest() && !overlay_menu_open() &&
                              !input_view_hunt_menu_open() && !touch_edit_active() && !typing && !chat_active();
         touch_set_lock_available(lock_ok && touch_controls_active());
