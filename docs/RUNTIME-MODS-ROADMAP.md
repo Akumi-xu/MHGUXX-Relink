@@ -121,6 +121,7 @@
 
 | 主题 | 状态 | run / 证据 / STATUS | API / 文档 |
 | --- | --- | --- | --- |
+| Vulkan 可选 Effekseer 场景渲染 + GPU-safe bank 回收（PR #81，2026-12-30） | 作者 Windows 旧提交实机；合并后 Linux 默认构建/CI 通过 | 可选 Windows x64 后端（`EFFEKSEER=1`，默认关闭；Linux/默认构建不编译 effects）；17 个实验入口不改 v17/992B；SDK 不入库/仅临时副本打补丁；`make test-effects`（状态机）通过；**当前 head Windows `EFFEKSEER=0/1` 构建/导出/实机未重跑**，其他平台/联机/HDR 未验证，SDK 预编译库 pin 边界待明确，`test-effects` 未入 CI | [evidence/2026-12-30-pr81-effekseer-merge.md](evidence/2026-12-30-pr81-effekseer-merge.md)、[EFFEKSEER.md](EFFEKSEER.md)、PR #81 |
 | 加载器依赖分级/provides/排序环/启动诊断（2026-12-30） | 仅离线验证 | `[recommends]`/`[suggests]`/`[soft_conflicts]`/`[mod] provides` 别名、`[load_order]` 环详情；启动 summary/failed/skipped/advisory 日志 + F1 `rm.manage.diag.*` 行；`test-runtime-mod` 2419/0 双后端；`rmod_check` 34 / `rmod_list` 18 测试；无实机 | [evidence/2026-12-30-loader-deps-diagnostics.md](evidence/2026-12-30-loader-deps-diagnostics.md)、[API §1](RUNTIME-MODS-API.md)、[STATUS](RUNTIME-MODS-STATUS.md) |
 | 注册表自动号段扩容（2026-12-30） | 仅离线验证 | `mhgu` 武器自动段 `0x7f00..0xfffe`、metadata 自动段 `0x7000..0xffff`；`content_kind` 不变；新增 `test_mhgu_range_limits`（`test-runtime-mod` 2253/0）；无实机 | [evidence/2026-12-30-registry-limits.md](evidence/2026-12-30-registry-limits.md)、[API §5.3.1](RUNTIME-MODS-API.md)、[STATUS](RUNTIME-MODS-STATUS.md) |
 | 武器注册层：名称/数值（含 kind7 多级）/等级/已有模型替换/`obtain.box` 存档获取 | 已实机 | run105（名称/数值/图标/风格 0→5→0）、run107/108（manifest→save 工具→读档 `0x7f31`）、run183；[run105 证据](evidence/registry/run105-log.txt)、[run108 证据](evidence/registry/run108-log.txt) | API §4–§6、§7；[STATUS](RUNTIME-MODS-STATUS.md) |
