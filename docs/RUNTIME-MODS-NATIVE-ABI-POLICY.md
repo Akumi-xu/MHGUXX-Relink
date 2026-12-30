@@ -12,6 +12,7 @@
   `version`/`size` 并手工分段拷贝（Anime Toon 10.x 只接受 13 或 17，用 `sizeof rm`/`sizeof rm+6*ptr` 判断）。
   这种“中间插入”以后**禁止**再发生。
 - `rm_native_style_query_v1` 和 `rm_native_style_filter_v1` 使用 `RmNativeStyleQueryV1`、`RmNativeStyleFilterV1` 按名解析，保持 v17/v13 表不变。仅在清单声明 `motion_banks` 时读取 RMS1 的可选表尾，旧宿主拒绝该字段。见 [风格分发](RUNTIME-MODS-API.md#按猎人风格共享函数-hook)。
+- `rm_native_net_ldn_status_v1` 是独立可选导出（`runtime/mod_native_net.h`，28B `RmNetLdnStatusV1`，调用方填 `size`），只读本机 LDN 状态、无需 socket；不改变 `RmNativeNetLdnV1`（48B）/v17/v13 表；旧宿主缺少时 Lua `rm.net_ldn_status()` 返回 nil,err、WASM 需新导入、native 按名探测。见 API §M5-6 与本文「独立导出 `rm_native_net_ldn_status_v1`」。
 - `rm_native_quest_party_v1` 是独立可选导出（`runtime/mod_quest_party.h`，100B `RmQuestPartyV1`，调用方填 `size`），按名解析，保持 v17/v13 表与 `RmNativeNetLdnV1`（48B）布局不变；旧宿主没有该导出时模组应跳过只读查询。见[查询当前联机任务的猎人](RUNTIME-MODS-API.md#查询当前联机任务的猎人)与本文「独立导出 `rm_native_quest_party_v1`」。
 - `rm_native_guest_call_raw_v1`（`runtime/mod_native_guest_raw.h`，输入 304B/输出 288B）与 `rm_native_call_frame_v1`（`runtime/mod_native_call.h`，72B）是独立可选导出，不改变 v17/992B 表；旧宿主缺少时回退 `guest_call`/`guest_call_fp`/`RmGuestCall` 或 `api->call_arg`/`call_result`/`rm_native_call_f32/f64`。见本文对应章节与 [API M5-12](RUNTIME-MODS-API.md#guest-call-raw)。
 - `rm_native_register_style_module_v1` 是独立可选导出，不改变 v17/v13 表。用 `RmNativeRegisterStyleModuleV1` 按名解析，不存在时明确提示升级，不回退给普通 JSON 接口。见 [RMS1](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
@@ -673,3 +674,16 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
 - 语义/边界：VFP 参数与结果按阶段规则直接映射 live CPU 的 256B VFP 文件；`call_next` 重复调用沿用既有缓存（r0-r3 + d0），其余 VFP 词保留 handler 的写入（不整体快照，避免每层 AROUND 保存 256B；单次 next/AFTER/REPLACE 流程下完整 VFP 输出照常生效）；栈词与 VFP 写入不产生 `RM_CONFLICT_HOOK_WRITE` 行（原生 `rm_native_call_f32/f64` 同样不记录），r0-r3、前 64 个栈词（索引 4..71）与 result r0-r3 走正常读写合并/冲突跟踪；`RM_CALL_STACK_ARG_MAX` 以内的更深栈词和 VFP 为 last-write-wins、读-改-写自然组合。`runtime_mod.c` 的 RmCall 增 `result_r[3]` 与 xtrack[64]（内部布局，非 mod ABI）。
 - 三端入口：Lua `rm.call_arg`/`rm.call_set_arg` 扩展索引 0..4099；`rm.call_result(call[, idx])`、`rm.call_set_result(call, value[, idx])` idx 0..3；`rm.call_arg_vfp`/`rm.call_set_arg_vfp`/`rm.call_result_vfp`/`rm.call_set_result_vfp`；WASM `rm_call_arg`/`rm_call_set_arg` 扩展、`rm_call_result_r`/`rm_call_set_result_r`/`rm_call_arg_vfp`/`rm_call_set_arg_vfp`/`rm_call_result_vfp`/`rm_call_set_result_vfp`；Native 本导出（`api->call_arg`/`api->call_set_arg` 也接受 0..4099）。
 - 验证：`tests/test_native_abi.c` 锁定 72B/偏移与 `RM_CALL_STACK_ARG_MAX`；`tests/test_runtime_mod.c::test_hook_frame_ext`（Lua：栈参数 10/14/15、映射边界 1028 未映射与 5000 越界、VFP 参数读写与阶段拒绝、r1-r3 结果读写、AROUND 两次 next 恢复 r0-r3/d0、AFTER 修改 r0/VFP、repeated next 其它 VFP 保留）；`tests/native_p4_mod.c`（native：旧 `api->call_arg` 与新 frame 混合写入、hook 链结果、original 绕过）；`tests/wasm_raw_mod.c`（WASM 同名导入全链路）；`tests/test_rmod_check.py::test_bindings_match_sdk` 校验 Lua/WASM 名称同步。
+
+
+## 独立导出 `rm_native_net_ldn_status_v1`（只读本机 LDN 状态，PR #75，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT int rm_native_net_ldn_status_v1(const struct RmHostApi *api, RmNetLdnStatusV1 *out);`
+  （声明与名称宏 `RM_NATIVE_NET_LDN_STATUS_V1_NAME` 在 `runtime/mod_native_net.h`，结构在 `runtime/mod_ldn_status.h`）。
+  独立可选导出，不进 `RmHostApi` v17/v13；与 `rm_native_net_ldn_v1`（`RmNativeNetLdnV1` 48B 表）分离，不改变其布局；按名 `GetProcAddress`/`dlsym` 解析。
+  PR #75 合入时导出 59→60；#76/#77 后为 63；guest-call-raw 后当前总计 **65**（见 `tools/check_host_symbols.py`）。
+- 语义：无需创建 socket、占用端口或发包，仅游戏线程读取本机 LDN 状态（离线也可读）。调用方先 `out->size = sizeof(RmNetLdnStatusV1)`（**28B**，由 `tests/test_native_abi.c` 锁定；`RmNetLdnStatusV1` 字段见 `runtime/mod_ldn_status.h` 与 API §M5-6 表）。返回 **0** 成功并写入结果；**-1** 表示参数无效或宿主未绑定 LDN，此时输出保持原值（先查返回码再使用）。
+- 只读观察：不创建/占用网络端口、不发包、不改角色/任务/伤害、不注册 hook/事件、不修改 LDN 设置；`connected`/`lag_compensation` 等仅反映本机视图，不能推断对端设置、协商状态或伤害是否结算。
+- 三端入口：Lua `local s, err = rm.net_ldn_status()`（成功 table；不可用 nil,err；旧宿主可用 `if rm.net_ldn_status then` 探测）；WASM 导入 `rm_net_ldn_status_v1(&s)`（`rmod_wasm.h` + `runtime/mod_ldn_status.h`，4 字节对齐可写缓冲；旧宿主拒绝含新导入模块）；Native 本导出（按名探测，缺失时模组回退/跳过）。
+- 验证：`tests/test_native_abi.c` 锁定 `RmNetLdnStatusV1` 28B 与字段偏移；`tests/test_runtime_mod.c` 覆盖 Lua 状态读取/离线/不可用与字段值；`tests/native_p4_mod.c`/`tests/wasm_p4_mod.c` 覆盖 native 导出与 WASM 导入；`tools/check_host_symbols.py` 导出计数；`test_rmod_check`/API 文档同步；实机 run191 覆盖 LDN 单实例会话/状态读取（真实联机双实例/Windows/Android 未测）。
+- `rm_native_net_ldn_status_v1(api, out)` is an optional independent export (`runtime/mod_native_net.h`, 28-byte `RmNetLdnStatusV1` in `runtime/mod_ldn_status.h`): 0 = status written; -1 = bad argument or LDN not bound (output untouched). Game thread only; read-only, no socket needed; v17/v13 and the 48-byte `RmNativeNetLdnV1` table are unchanged. Lua `rm.net_ldn_status()`, WASM `rm_net_ldn_status_v1(&s)`, native direct symbol.
