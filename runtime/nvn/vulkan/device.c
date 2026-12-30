@@ -37,6 +37,9 @@ void vk_scene_present(void);  // exec.c
 #include "fsr.h"
 #include "hdr.h"
 #include "vk.h"
+#ifdef MHGU_SCENE_EFFECTS
+#include "../../effects/scene_effects.h"
+#endif
 #include "vk_driver.h"
 #ifdef __ANDROID__
 #include <android/native_window.h>
@@ -1508,6 +1511,10 @@ void backend_present(NvnTexture *t) {
         if (g_hudtrace_active) { LOG("[hud] frame done\n"); g_hudtrace_active--; }  // (2: the frame recorded next may run late)
         else if (g_hudtrace_request) { g_hudtrace_request = 0; g_hudtrace_active = 2; }
     }
+#ifdef MHGU_SCENE_EFFECTS
+    // Same render owner and vk_lock as scene recording. Menus may never open a 3D pass.
+    scene_effects_submitted(vk_completed_seq);
+#endif
     { void vk_gpuprof_frame(void); vk_gpuprof_frame(); }  // (debug) MHGU_CONTROL "gpuprof"
     { void menulearn_frame(void); menulearn_frame(); }  // (the frame's HUD pieces: runtime/menulearn.c)
     { void prompts_frame(void); prompts_frame(); }  // (keyboard and mouse button glyphs: runtime/hle/prompts.c)
@@ -1541,7 +1548,13 @@ static void exit_handler(void) {
     }
     if (g_vk.dev) {
         vk_fg_flush();
-        if (vk_fg_idle()) vkDeviceWaitIdle(g_vk.dev);  // (else the pacer is inside a present: the queue is not ours)
+        if (vk_fg_idle()) {  // (else the pacer owns the queue)
+#ifdef MHGU_SCENE_EFFECTS
+            if (vkDeviceWaitIdle(g_vk.dev) == VK_SUCCESS && !vk_held) scene_effects_idle();
+#else
+            vkDeviceWaitIdle(g_vk.dev);
+#endif
+        }
         pipeline_cache_save();
     }
     runtime_mods_shutdown();  // (close Lua states, clear RM hook bits; before the engine modules)

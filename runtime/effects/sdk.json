@@ -1,0 +1,37 @@
+{
+  "release": "EffekseerForCpp 1.80.8",
+  "units": {
+    "src/3rdParty/LLGI/src/Vulkan/LLGI.PipelineStateVulkan.cpp": {
+      "before": "2b1286333423277b10d0788c48baadb014350194bc82aa85f9524a8987b641ba",
+      "after": "26634ee2f996dcadb229002f7826fff236a3fa75e0ea0d6e51859a4e5206a3f9",
+      "output": "coverage.cpp"
+    },
+    "src/EffekseerRendererCommon/EffekseerRendererCommon/EffekseerRenderer.GpuParticles.cpp": {
+      "before": "381bd232fd0bf643ac4f12f83652f5857b40fe6b7c7a2cf717e9c62346f227cc",
+      "after": "95ec59a2caa74fe0a50e92d77d9a306d78b184c0a1e20ee7588409226c7096a4",
+      "output": "gpufix.cpp"
+    },
+    "src/Effekseer/Effekseer/Effekseer.Manager.cpp": {
+      "before": "e142972d5d9d6a16ae38c89b7c304b8b11bd638097e5bf754cf698d8ea464f05",
+      "after": "d5f49c9b4e6479ef886689ab7b986d6f9c8866519741e6e692ffa063e1818a2f",
+      "output": "soundfix.cpp"
+    },
+    "src/EffekseerRendererLLGI/EffekseerRendererLLGI/GraphicsDevice.cpp": {
+      "before": "948ee8f0ee119f3f257245edee136b36d52ed7e861957af74e63ab0580c48e42",
+      "after": "98ce3aa05cbd5fdcb3086aba0919860dd072214dfa8891e06fe404aebfe2d353",
+      "output": "mipfix.cpp"
+    },
+    "src/3rdParty/LLGI/src/Vulkan/LLGI.CommandListVulkan.cpp": {
+      "before": "63a5ed7a0ca78c2494e322d65928a146089c2adf089855120e95a572f394bc0b",
+      "after": "80dba7569ef196d665e3f8a4833e770b77fb0b6dd8d0773ef26ff6f6aef1f19a",
+      "output": "setsfix.cpp"
+    }
+  },
+  "vulkan": {
+    "src/3rdParty/LLGI/src/Vulkan/LLGI.TextureVulkan.cpp": "571331f40c62d8ea5508fa74a4b5d2320bb8c81c65d478056f7e444823d7a3ff",
+    "src/3rdParty/LLGI/src/Vulkan/LLGI.GraphicsVulkan.h": "26820eb86fae58927a3cdcd01a31133ac3faf9968a68363aa1b9cc0998539679",
+    "src/3rdParty/LLGI/src/Vulkan/LLGI.CommandListVulkan.cpp": "63a5ed7a0ca78c2494e322d65928a146089c2adf089855120e95a572f394bc0b",
+    "src/3rdParty/LLGI/src/Vulkan/LLGI.CommandListVulkan.h": "396a7759af0b9ac3789234773fa03e7414554f1860d49a0d9ef7326e1549da3e"
+  },
+  "patch": "970a3a2017947a31ac10224ef1c3ad30486add998cc14e1d6e1416872c0afc78"
+}

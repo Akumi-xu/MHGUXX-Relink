@@ -36,6 +36,9 @@
 #include "../../runtime_render_hooks.h"
 #include "../../mod_native_render.h"
 #include "vk.h"
+#ifdef MHGU_SCENE_EFFECTS
+#include "../../effects/scene_effects.h"
+#endif
 #ifdef MHGU_OHOS
 #include "../../platform/ohos_xengine.h"
 #endif
@@ -1800,6 +1803,30 @@ static uint32_t pass_natt;
 // at 1080p 4x on a Radeon iGPU) isn't needed again
 static bool pass_ds_written;
 static ScenePass scene_pass;
+#ifdef MHGU_SCENE_EFFECTS
+// Never retain image views outside this render pass and its immediate LOAD continuation.
+static VkImageView fx_views[2];
+static bool fx_same_pass;
+static VkImage fx_sources[2];
+static bool fx_resolve_ok;
+static unsigned fx_resolved[2];
+static int fx_resolve(unsigned mask) {
+    if (in_pass || !fx_same_pass || !pass_msaa || pass_samples != 4 || pass_natt != 2 || (mask & ~3u)) return 0;
+    for (unsigned i = 0; i < 2; ++i) if (mask & (1u << i)) {
+        TexBackend *b = pass_att[i];
+        if (!b || !b->ms || !b->ms_valid || b->ms->samples != 4 || b->image != fx_sources[i]) return 0;
+        // The normal end-of-pass dirty marking follows this hook. Publish the actual attachment now.
+        b->ms_dirty = true;
+        fx_resolve_ok = false;
+        vk_ms_resolve(b);
+        if (!fx_resolve_ok) { b->ms_dirty = true; return 0; }
+        if (++fx_resolved[i] == 1 || !(fx_resolved[i] % 60))
+            LOG("[scene-effects] resolve plane=%u count=%u frame=%llu samples=4 depthPolicy=sample0\n",
+                i, fx_resolved[i], (unsigned long long)g_present_count);
+    }
+    return 1;
+}
+#endif
 static VkImageView scene_color_view, scene_depth_view;
 static bool scene_resolving;
 static VkPipelineLayout pc_layout(void);
@@ -1858,6 +1885,19 @@ void vk_end_pass(void) {
     }
 #endif
     in_pass = false;
+#ifdef MHGU_SCENE_EFFECTS
+    if (fx_same_pass && scene_pass_ready(&scene_pass) && !vk_exiting()) {
+        const SceneEffectsTarget target = {
+            g_vk.phys, g_vk.dev, g_vk.queue, g_vk.qfam, vk_cmd(), pass_color[0], pass_depth,
+            {fx_views[0], fx_views[1]}, pass_w, pass_h, pass_samples, g_present_count,
+            vk_pending_seq(), vk_completed_seq(), {fx_sources[0], fx_sources[1]}, fx_resolve
+        };
+        if (scene_effects_record(&target)) ss_forget();
+    }
+    fx_same_pass = false;
+    fx_views[0] = fx_views[1] = VK_NULL_HANDLE;
+    fx_sources[0] = fx_sources[1] = VK_NULL_HANDLE;
+#endif
     if (filtered) {
         // vk_render_pass uses GENERAL and external dependencies covering
         // depth writes and fragment reads. Never sample a live attachment.
@@ -2059,6 +2099,9 @@ void vk_ms_resolve(TexBackend *b) {
         vkCmdEndRenderPass(cb);
         ss_forget();
     }
+#ifdef MHGU_SCENE_EFFECTS
+    fx_resolve_ok = !depth || r != NULL;
+#endif
     if (gp_active) {
         char l[64];
         snprintf(l, sizeof l, "  resolve %s %ux%u @%p", depth ? "depth" : "colour", b->width, b->height, (void *)b);
@@ -2460,9 +2503,40 @@ static void begin_pass(void) {
     pass_draws_at = stat_draws;
     // Use the attachment view, not the guest storage format. After the
     // game's FXAA pass, even a full-size depth target can be a menu preview.
-    bool eligible = rm_scene_pending() && aa_pass_frame != g_present_count && !fsr_standin && !pass_models &&
+    bool want_scene = rm_scene_pending();
+#ifdef MHGU_SCENE_EFFECTS
+    const bool want_effect = scene_effects_pending();
+    want_scene = want_scene || want_effect;
+#endif
+    bool eligible = want_scene && aa_pass_frame != g_present_count && !fsr_standin && !pass_models &&
                     pass_ncolor == 1 && scene_fx_color(pass_color[0]) && pass_depth != VK_FORMAT_UNDEFINED &&
                     pass_depth != VK_FORMAT_S8_UINT && pass_w == g_render_host[0] && pass_h == g_render_host[1];
+#ifdef MHGU_SCENE_EFFECTS
+    fx_same_pass = eligible && want_effect && nviews == 2 && fb_n == 2 &&
+                   ((pass_samples == 1 && !pass_msaa) ||
+                    (pass_samples == 4 && pass_msaa && pass_natt == 2 &&
+                     att[0]->ms && att[1]->ms && att[0]->ms->samples == 4 && att[1]->ms->samples == 4)) &&
+                   att[0] != att[1] && att[0]->samples == 1 && att[1]->samples == 1;
+    if (fx_same_pass) {
+        fx_views[0] = views[0]; fx_views[1] = views[1];
+        fx_sources[0] = fx_sources[1] = VK_NULL_HANDLE;
+        // Only full base images. vk_tex() creates these with TRANSFER_SRC.
+        bool base_color = !st.rt.has_cview[0] ||
+            ((!(st.rt.cview[0].setmask & 1) || !st.rt.cview[0].base_level) &&
+             (!(st.rt.cview[0].setmask & 2) || !st.rt.cview[0].min_layer));
+        if (base_color && !st.rt.has_dview &&
+            att[0]->base_type == VK_IMAGE_VIEW_TYPE_2D && att[1]->base_type == VK_IMAGE_VIEW_TYPE_2D &&
+            att[0]->width == pass_w && att[0]->height == pass_h &&
+            att[1]->width == pass_w && att[1]->height == pass_h &&
+            att[0]->aspect == VK_IMAGE_ASPECT_COLOR_BIT && (att[1]->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) &&
+            att[1]->format == pass_depth &&
+            (att[0]->format == pass_color[0] ||
+             (att[0]->format == VK_FORMAT_R8G8B8A8_SRGB && pass_color[0] == VK_FORMAT_R8G8B8A8_UNORM) ||
+             (att[0]->format == VK_FORMAT_R8G8B8A8_UNORM && pass_color[0] == VK_FORMAT_R8G8B8A8_SRGB))) {
+            fx_sources[0] = att[0]->image; fx_sources[1] = att[1]->image;
+        }
+    }
+#endif
     scene_pass_begin(&scene_pass, g_present_count, eligible ? (uintptr_t)st.rt.color[0] : 0, (uintptr_t)st.rt.depth, eligible);
     // Only full-size single-sample base views can be sampled this way.
     // In particular, MSAA depth is attachment-only. Never make it readable.

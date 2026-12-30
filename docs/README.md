@@ -31,6 +31,7 @@
 | 文档 | 用途 |
 | --- | --- |
 | [RUNTIME-MODS-API.md](RUNTIME-MODS-API.md) | **唯一 API/规范/参考权威**：`rm.*` 宿主 API、`mhgu.*` 声明式注册层、内容目录/实例/交易元数据、武器表/图标/存档获取、模型 hooks、共享状态、原生导出、审核与发布清单、限制与边界 |
+| [EFFEKSEER.md](EFFEKSEER.md) | Windows x64 实验性 Vulkan 特效接入，默认关闭。包含独立构建、播放与资源回收说明 |
 | [RUNTIME-MOD-SHADERS.md](RUNTIME-MOD-SHADERS.md) | **模组 shader stage（PR #45，run195）**：`shaders/<shader-id>.<vert/frag/comp>.<after/replace>.glsl` 文件式编辑、stock 回退、发现方式；与 run190 `rm_native_render_v1` / run194 `rm.shader_*` 的共存与优先级 |
 | [RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md) | **制作教程**：从最小 mod、F1/钩子/事件/补丁/UI、输入/网络/存档/资源，到 WASM/native、武器/风格/命中/图标/整页、调试/性能/迁移 |
 | [RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md) | **当前路线图**：未完成项（按 `未实现`/`已实现未实机`/`已实机待外部平台` 分档）、剩余里程碑与已落地速查（状态以 STATUS 为准）；旧 P2/P5 计划正文已归档到 [`archive/RUNTIME-MODS-ROADMAP-HISTORY.md`](archive/RUNTIME-MODS-ROADMAP-HISTORY.md) |
