@@ -32,9 +32,11 @@
 
 # MHGUXX-Relink
 
-A native recompilation runtime for **Monster Hunter** on Nintendo Switch. It currently runs **Monster Hunter
-Generations Ultimate** (Switch, version 1.4.0); the **XX** in the name is because the runtime is being extended to
-run **Monster Hunter XX** (Switch) as well. MHXX support is planned, not available yet.
+A native recompilation runtime for **Monster Hunter** on Nintendo Switch. The same **MHGUXX-Relink** entry runs
+**Monster Hunter Generations Ultimate** (Switch, 1.4.0) and **Monster Hunter XX** (Switch, 1.5.1): the desktop
+program and the Android app show a game selector, then start the chosen runtime. The MHXX runtime is vendored under
+`mhxx/` from [MHXXRecomp](https://github.com/SDK1175/MHXXRecomp); each game needs its own game files and generated
+game code. See [docs/SHARED-LAUNCHER.md](docs/SHARED-LAUNCHER.md). HarmonyOS currently runs MHGU only.
 
 The game's 32-bit ARM code is statically recompiled to C and run on a host runtime. Switch system services and the
 NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phones, with Vulkan for rendering. **HarmonyOS PC (2in1 / x86_64) is supported** via `PLATFORM=ohos-x86_64` (`ohos/ohos-x86_64.mk`), with keyboard/mouse and windowed 2in1 mode; see [HarmonyOS](#harmonyos).

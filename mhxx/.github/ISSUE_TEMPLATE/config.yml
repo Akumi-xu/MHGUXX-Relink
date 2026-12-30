@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 설명서 (설치, 설정, 문제 해결)
+    url: https://github.com/SDK1175/MHXXRecomp/blob/mhxx/docs/manual.md
+    about: 제보 전에 설명서의 "문제 해결"을 한 번 확인해 주세요.

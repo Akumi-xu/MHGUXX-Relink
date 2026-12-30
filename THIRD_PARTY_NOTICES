@@ -119,6 +119,10 @@ below.
 - XTH (MHGU-Xth 0.2.6): the mid-join ("加入正在进行中的任务") feature and the cloud-save improvements and automatic
   cloud-save prompt, Copyright (c) 2026 XTH; used with the author's permission and integrated into this repository
   under MulanPSL-2.0, with attribution to XTH retained here and in the source headers.
+- MHXXRecomp (mhxx/): the Monster Hunter XX (Switch 1.5.1) runtime fork maintained by SDK1175,
+  https://github.com/SDK1175/MHXXRecomp, vendored as a separate runtime under its MIT License (Copyright (c)
+  2026 Rokk; see mhxx/LICENSE and mhxx/THIRD_PARTY_NOTICES; the MIT notice is the same as the MHGURecomp MIT
+  notice reproduced below).
 - XTH (MHGU-Xth 0.2.9): the direct-angle touch camera (finger drag turning the hunt camera's own angles, about
   92 degrees per screen height at speed 1) and its `[Touch] CameraSpeed` setting, Copyright (c) 2026 XTH; used with
   the author's permission and integrated into this repository under MulanPSL-2.0, with attribution to XTH retained

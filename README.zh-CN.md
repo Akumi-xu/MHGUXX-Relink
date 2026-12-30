@@ -32,7 +32,7 @@
 
 # MHGUXX-Relink
 
-**怪物猎人**（Nintendo Switch）的原生重编译运行时。目前运行 **Monster Hunter Generations Ultimate**（Switch，1.4.0 版）；名字里的 **XX** 是因为后续计划扩展运行时，让它也能运行 Switch 的 **Monster Hunter XX**。MHXX 支持尚未加入，属于后续计划。
+**怪物猎人**（Nintendo Switch）的原生重编译运行时。同一个 **MHGUXX-Relink** 入口运行 **Monster Hunter Generations Ultimate**（Switch，1.4.0 版）和 **Monster Hunter XX**（Switch，1.5.1 版）：桌面程序和 Android 应用启动时选择游戏，再进入对应运行时。MHXX 运行时作为 `mhxx/` 引入自 [MHXXRecomp](https://github.com/SDK1175/MHXXRecomp)；两款游戏各自需要自己的游戏文件和生成代码。详见 [docs/SHARED-LAUNCHER.md](docs/SHARED-LAUNCHER.md)。鸿蒙目前仍只运行 MHGU。
 
 游戏原本的 32 位 ARM 代码被静态重编译为 C 代码并运行在宿主运行时之上。Switch 的系统服务和 NVN 图形 API 在 Windows、Linux、Android 和鸿蒙手机上重新实现，渲染使用 Vulkan。**鸿蒙 PC（2in1 / x86_64）已支持**：通过 `PLATFORM=ohos-x86_64` 构建（`ohos/ohos-x86_64.mk`），支持键盘/鼠标与窗口化 2in1；见 [HarmonyOS](#harmonyos)。
 

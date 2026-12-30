@@ -75,3 +75,36 @@ FFMPEG_CONF += --enable-cross-compile --target-os=android --arch=$(if $(filter x
 LDFLAGS   := -shared -Wl,-soname,libmain.so -Wl,--no-undefined $(PAGE16) -Wl,--exclude-libs,ALL $(SDL_LIBS) $(AV_LIBS) $(SHADERC_LIBS) $(ZSTD_LIBS) \
              -landroid -llog -lz -ldl -lm -static-libstdc++
 GAMELIB_LDFLAGS := -shared -Wl,-soname,libmhgugame.so -Wl,--no-undefined $(PAGE16) -L$(B)/lib/$(ABI) -lmain
+
+# MHXXRecomp (mhxx/) in the same APK, when its MHXX game code has been generated (make -C mhxx gen GAME=...).
+# The shared APK carries libmhxxmain.so + libmhxxgame.so beside MHGU's libmain.so + libmhgugame.so; each game runs in
+# its own Android process, so the native libraries never share a process. Without generated MHXX code the APK stays
+# MHGU-only and the selector hides MHXX.
+MHXX_DIR   := mhxx
+MHXX_GEN   := $(wildcard $(MHXX_DIR)/generated/main/*.c)
+MHXX_BUILD := $(MHXX_DIR)/build-android
+MHXX_OBJ   := $(MHXX_DIR)/obj-android/$(ABI)
+MHXX_LIBS  :=
+ifneq ($(strip $(MHXX_GEN)),)
+MHXX_LIBS  := $(B)/lib/$(ABI)/libmhxxmain.so $(B)/lib/$(ABI)/libmhxxgame.so
+$(MHXX_OBJ)/sdl3-3.4.18: $(SDL3_DIR)/.built
+	@mkdir -p $(MHXX_OBJ)
+	ln -sfn ../../../$(SDL3_DIR) $@
+$(MHXX_OBJ)/shaderc-2026.4: $(SHADERC_DIR)/.built
+	@mkdir -p $(MHXX_OBJ)
+	ln -sfn ../../../$(SHADERC_DIR) $@
+$(MHXX_OBJ)/ffmpeg-9.0.2: $(AV_DEPS)
+	@mkdir -p $(MHXX_OBJ)
+	ln -sfn ../../../$(FFMPEG_DIR) $@
+$(B)/lib/$(ABI)/libmhxxmain.so: $(MHXX_GEN) $(LIB_STAMPS) $(AV_DEPS) \
+		$(MHXX_DIR)/Makefile $(MHXX_DIR)/android/android.mk | $(MHXX_OBJ)/sdl3-3.4.18 $(MHXX_OBJ)/shaderc-2026.4 $(MHXX_OBJ)/ffmpeg-9.0.2
+	@mkdir -p $(MHXX_BUILD)/lib/$(ABI) $(B)/lib/$(ABI)
+	$(MAKE) -C $(MHXX_DIR) PLATFORM=android ABI=$(ABI) $(if $(filter 1,$(NULL_GPU)),NULL_GPU=1) \
+		build-android/lib/$(ABI)/libmhxxmain.so
+	cp $(MHXX_BUILD)/lib/$(ABI)/libmhxxmain.so $(B)/lib/$(ABI)/
+$(B)/lib/$(ABI)/libmhxxgame.so: $(B)/lib/$(ABI)/libmhxxmain.so $(MHXX_GEN) $(MHXX_DIR)/Makefile $(MHXX_DIR)/android/android.mk
+	@mkdir -p $(MHXX_BUILD)/lib/$(ABI) $(B)/lib/$(ABI)
+	$(MAKE) -C $(MHXX_DIR) PLATFORM=android ABI=$(ABI) $(if $(filter 1,$(NULL_GPU)),NULL_GPU=1) \
+		build-android/lib/$(ABI)/libmhxxgame.so
+	cp $(MHXX_BUILD)/lib/$(ABI)/libmhxxgame.so $(B)/lib/$(ABI)/
+endif

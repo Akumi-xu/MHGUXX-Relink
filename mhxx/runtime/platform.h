@@ -1,0 +1,82 @@
+// Host OS layer: everything the runtime needs that differs between Windows and Linux.
+// Implementations: runtime/platform/windows.c, runtime/platform/linux.c (the Makefile picks one).
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef _WIN32
+#include "platform/win_compat.h"
+#else
+// POSIX has no text / binary file modes, and O_BINARY does not exist: the runtime opens everything with O_BINARY
+// (on Windows it is what keeps CRLF translation away from game data).
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// ---- guest address space
+// Claim the 4 GB guest window at GUEST_BASE (pages are backed lazily, on first touch).
+bool plat_reserve_guest(uint64_t base, uint64_t size);
+// Make sure host [p, p+size) inside the window is backed before the OS itself writes there (file reads).
+void plat_commit(uint64_t host_addr, uint64_t size);
+enum { PLAT_PROT_NONE = 0, PLAT_PROT_READ = 1, PLAT_PROT_RW = 3 };
+int plat_protect(uint64_t host_addr, uint64_t size, int prot);
+#define PLAT_PAGE 0x1000ull
+// Pages of host [addr, addr+size) inside the window written since the last call for them (the tracking is reset):
+// their host addresses into pages (at most max; a full array means "maybe more": treat all as written), *page = the
+// tracking granularity. -1: no write tracking.
+// Is host addr in committed, readable memory? *end = where that region (committed or not) ends. (Debug scans.)
+bool plat_committed(uint64_t addr, uint64_t *end);int plat_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, int max, uint64_t *page);
+
+// ---- time
+uint64_t plat_now_ns(void);                // monotonic
+void plat_sleep_until_ns(uint64_t t);      // precise wait for plat_now_ns() >= t
+
+// ---- process
+void plat_init(void);
+bool plat_exe_path(char *buf, size_t size);
+unsigned long plat_process_id(void);
+bool plat_wait_process(unsigned long pid); // Restart child waits for old host to release saves and logs.
+// Takes an exclusive lock on path (the file made if missing) and keeps it until the process ends. false only when
+// another process holds it (exec.c: two games started from one folder must not both append to cache/programs.src);
+// true too when the lock can't be had for another reason (a read-only folder: the caches won't open for writing either).
+bool plat_lock_file(const char *path);
+// Leaving the game: exit(code), but if its teardown (atexit: draining the GPU, the driver's own) hasn't ended the process
+// within 5 s, plat_hard_exit. A game closed from its window or menu stayed in the background, hung in that teardown
+// (and a restart waits for it: plat_wait_process).
+_Noreturn void plat_exit(int code);
+// The process ends now: logs flushed, no atexit, no DLL detach (Windows: TerminateProcess - ExitProcess can hang there)
+_Noreturn void plat_hard_exit(int code);
+// Started without a game folder: work in the executable's folder; log to log.txt there when there is no terminal
+// (plat_fatal_notice then tells the player about a fatal error).
+void plat_standalone(void);
+// The player's own folder for this game, created if missing (save data lives there, away from the game folder so a
+// rebuilt or deleted build folder can't take it along): Windows %APPDATA%\MHGURecomp.
+// TODO(Linux): $XDG_DATA_HOME/MHGURecomp, else ~/.local/share/MHGURecomp (see docs/STATUS.md "Save data").
+bool plat_user_dir(char *buf, size_t size);
+// The files in a folder and its subfolders, 0 if it can't be read (main.c: whether the player's romfs is complete;
+// the system's own listing, not a stat per file: ~80 ms for the game's 35531 on Windows).
+int plat_count_files(const char *dir);
+// A folder the player named (UTF-8, as the settings file has it), created if missing, as a path the runtime's file
+// functions can open: Windows' narrow ones take the ANSI code page, so one it can't spell becomes its 8.3 short form.
+bool plat_use_folder(const char *utf8, char *buf, size_t size);
+void plat_error_box(const char *msg);
+void plat_fatal_notice(void);
+
+// ---- diagnostics
+const char *plat_symbol(uint64_t pc, uint64_t *offset);
+void plat_print_backtrace(void);
+void plat_crash_handler_install(void);
+// Called (when set) after a guest page nobody mapped was first touched and got backed with zeros: guest address,
+// 1 write / 0 read / -1 unknown. Runs in the fault handler: Forge uses it to name a plugin's bad pointer.
+extern void (*plat_touch_hook)(uint64_t guest_addr, int write);
+void rt_fault_report(const char *what, uint64_t fault_addr, uint64_t host_pc, uint64_t host_lr) __attribute__((noreturn));
+
+#ifdef __cplusplus
+}
+#endif

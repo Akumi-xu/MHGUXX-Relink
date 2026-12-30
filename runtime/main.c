@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <strings.h>
 
+#include "platform.h"
 #include "camera_jitter.h"
 #include "config.h"
 #include "gamelib.h"
@@ -32,6 +33,9 @@
 #include <SDL3/SDL_main.h>  // (main becomes SDL_main: SDL's Java activity calls it in libmain.so)
 // OHOS deliberately does NOT include this: its ArkTS/napi shell calls the plain main() from a pthread
 // (ohos_window.c run_main). SDL_main.h would #define main SDL_main and break that entry.
+#endif
+#if !defined(__ANDROID__) && !defined(__OHOS__)
+#include <SDL3/SDL.h>  // (the MHGU/MHXX selector before the game starts)
 #endif
 
 #ifndef MHGU_VERSION
@@ -258,6 +262,84 @@ static bool game_files_problem(const char *data, char *msg, size_t size) {
     return false;
 }
 
+#if !defined(__ANDROID__) && !defined(__OHOS__)
+// The existing MHGUXX-Relink entry is also the game selector: when the MHXX runtime is beside it, ask which game to
+// start. MHGU continues in this process (the MHGU runtime itself); MHXX is started from its own folder.
+static bool file_exists(const char *path) {
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
+}
+
+static bool find_mhxx_runtime(char *exe, size_t exe_size, char *dir, size_t dir_size) {
+    char self[4096];
+    if (!plat_exe_path(self, sizeof self)) return false;
+    char *slash = strrchr(self, '/');
+#ifdef _WIN32
+    char *back = strrchr(self, '\\');
+    if (back > slash) slash = back;
+#endif
+    if (!slash) return false;
+    *slash = 0;
+    static const char *const names[] = {
+#ifdef _WIN32
+        "MHXX Recomp.exe",
+#else
+        "mhgurecomp",
+#endif
+        NULL,
+    };
+    static const char *const folders[] = {"MHXX", "../mhxx/build", "mhxx/build", "../mhxx/build-linux", NULL};
+    for (int f = 0; folders[f]; f++)
+        for (int n = 0; names[n]; n++) {
+            char path[4096];
+            int len = snprintf(path, sizeof path, "%s/%s/%s", self, folders[f], names[n]);
+            if (len <= 0 || (size_t)len >= sizeof path || !file_exists(path)) continue;
+            snprintf(exe, exe_size, "%s", path);
+            snprintf(dir, dir_size, "%s/%s", self, folders[f]);
+            return true;
+        }
+    return false;
+}
+
+static int choose_game(void) {
+    static const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "MHGU - Generations Ultimate"},
+        {0, 2, "MHXX - Double Cross"},
+    };
+    const SDL_MessageBoxData data = {
+        SDL_MESSAGEBOX_INFORMATION, NULL, "MHGUXX-Relink",
+        "Choose a game.\n\nMHGU: Monster Hunter Generations Ultimate\nMHXX: Monster Hunter XX\n\n"
+        "Each game keeps its own files, mods, saves and settings.",
+        2, buttons, NULL,
+    };
+    int button = 0;
+    if (!SDL_ShowMessageBox(&data, &button)) {
+        LOG("[main] game selector failed: %s (starting MHGU)\n", SDL_GetError());
+        return 1;
+    }
+    return button;
+}
+
+static bool launch_mhxx(const char *exe_path, const char *folder) {
+    const char *args[] = {exe_path, NULL};
+    SDL_PropertiesID props = SDL_CreateProperties();
+    if (!props) return false;
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)args);
+    SDL_SetStringProperty(props, SDL_PROP_PROCESS_CREATE_WORKING_DIRECTORY_STRING, folder);
+    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+    SDL_Process *child = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (!child) {
+        LOG("[main] cannot start MHXX: %s\n", SDL_GetError());
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MHGUXX-Relink",
+                                 "Cannot start Monster Hunter XX. Keep the MHXX folder next to MHGUXX-Relink.", NULL);
+        return false;
+    }
+    SDL_DestroyProcess(child);
+    return true;
+}
+#endif
+
 #if defined(__ANDROID__) || defined(__OHOS__)
 bool android_offer_import(const char *msg, char *data, size_t size);  // (runtime/platform/android.c, ohos.c)
 void android_game_folder(char *out, size_t size);
@@ -273,6 +355,22 @@ int main(int argc, char **argv) {
     ui_capture_launch_args(argc, argv);
     plat_init();
     setvbuf(stderr, NULL, _IONBF, 0);
+#if !defined(__ANDROID__) && !defined(__OHOS__)
+    {
+        char mhxx[4096], mhxx_dir[4096];
+        if (find_mhxx_runtime(mhxx, sizeof mhxx, mhxx_dir, sizeof mhxx_dir)) {
+            const char *forced = getenv("MHGU_GAME_SELECT");
+            int choice = forced && !strcasecmp(forced, "mhxx") ? 2
+                         : forced && !strcasecmp(forced, "mhgu") ? 1
+                         : choose_game();
+            if (choice == 2) {
+                if (launch_mhxx(mhxx, mhxx_dir)) return 0;
+                return 1;
+            }
+            if (choice != 1) return 0;  // closed the selector
+        }
+    }
+#endif
     bool given = false;
     for (int i = 1; i < argc; i++)
         if (argv[i][0] != '-') g_game_dir = argv[i], given = true;

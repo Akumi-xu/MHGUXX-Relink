@@ -37,13 +37,10 @@
         android:enableOnBackInvokedCallback="false"
         android:hardwareAccelerated="true">
 
-        <activity android:name="io.github.morerokk.mhguxxrelink.MHGUActivity"
+        <!-- The single entry: choose MHGU or MHXX. Each game keeps its own files, mods, saves and settings. -->
+        <activity android:name="io.github.morerokk.mhguxxrelink.GameSelectActivity"
             android:label="MHGUXX-Relink"
             android:screenOrientation="sensorLandscape"
-            android:alwaysRetainTaskState="true"
-            android:launchMode="singleInstance"
-            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
-            android:preferMinimalPostProcessing="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -53,6 +50,31 @@
             <!-- a long press on the app icon: Share log (res/xml/shortcuts.xml) -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <activity android:name="io.github.morerokk.mhguxxrelink.MHGUActivity"
+            android:label="MHGUXX-Relink"
+            android:screenOrientation="sensorLandscape"
+            android:alwaysRetainTaskState="true"
+            android:launchMode="singleInstance"
+            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:preferMinimalPostProcessing="true"
+            android:exported="false" />
+        <!-- MHXXRecomp runtime in the shared APK: its own process, loading libmhxxmain.so / libmhxxgame.so. -->
+        <activity android:name="io.github.morerokk.mhguxxrelink.MHXXActivity"
+            android:label="MHXX"
+            android:process=":mhxx"
+            android:screenOrientation="sensorLandscape"
+            android:alwaysRetainTaskState="true"
+            android:launchMode="singleInstance"
+            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:preferMinimalPostProcessing="true"
+            android:exported="false" />
+        <!-- MHXXRecomp's game-file/save import, in the MHXX process so its native caller sees the same activity. -->
+        <activity android:name="io.github.morerokk.mhgurecomp.ImportActivity"
+            android:process=":mhxx"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false" />
         <!-- log.txt out to another app (android/java: LogActivity.java): after a crash, or from the Share log shortcut. A
              process of its own, so its dialog outlives the game crashing again behind it. Exported: the launcher starts
              it from the shortcut (all it can do is offer the log to share). -->

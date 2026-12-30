@@ -22,6 +22,7 @@ SDL_JAVA_SRC := $(SDL3_DIR)/src/android-project/app/src/main/java/org/libsdl/app
 PATCHED_JAVA := $(APK_O)/sdl-java
 APP_JAVA    := $(wildcard android/java/io/github/morerokk/mhguxxrelink/*.java)  # (the app's own: the import)
 APP_JAVA    += $(wildcard android/java/io/github/mhsave/*.java)  # (cloud saves: WebDAV, save conversion, ZIP)
+APP_JAVA    += $(wildcard android/java/io/github/morerokk/mhgurecomp/*.java)  # (MHXXRecomp's Android import UI)
 CLOUD_JARS  := $(wildcard android/libs/*.jar)  # (the cloud page's dependencies: okhttp, okio, kotlin-stdlib, annotations)
 APP_RES     := $(wildcard android/res/*/*)  # (the Android TV home screen's banner, the launcher icon)
 DEBUG_KEY   := $(HOME)/.android/debug.keystore
@@ -38,6 +39,7 @@ APK_VERSION_CODE := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 BAT         := $(if $(wildcard $(BUILD_TOOLS)/d8.bat),.bat)
 SDK_ENV     := JAVA_HOME="$(call win_path,$(JDK))" PATH="$(JDK)/bin:$$PATH"
 APK_DEPS     = cloud/licenses/Android-dependencies.txt $(if $(filter arm64-v8a,$(ABI)),$(B)/hooks/libmain_hook.so) android/AndroidManifest.xml $(APP_RES) $(APK_O)/classes.dex $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(SDL_DEPS) \
+               $(MHXX_LIBS) \
                android/apk.py extras/pipelines.list $(BUNDLED_FONT_SRC) $(LICENSE_TXT) $(BONUS) \
                $(wildcard extras/touch-icons/*/*) extras/touch-icons/LICENSE extras/touch-icons/README.md \
                $(wildcard extras/icon/*)
@@ -55,13 +57,15 @@ cp $(SDL_DEPS) $(B)/lib/$(ABI)/
 rm -rf $(APK_O)/assets && mkdir -p $(APK_O)/assets/bonus $(APK_O)/assets/hooks && cp extras/pipelines.list $(BUNDLED_FONT_SRC) \
     $(APK_O)/assets/ && for f in $(B)/hooks/*.so; do [ ! -e "$$f" ] || cp "$$f" $(APK_O)/assets/hooks/ || exit 1; done && cp -r $(B)/licenses $(APK_O)/assets/ && cp -r extras/touch-icons $(APK_O)/assets/ && cp -r extras/icon $(APK_O)/assets/ $(if $(BONUS),&& cp "$(BONUS)" $(APK_O)/assets/bonus/system)
 cp cloud/licenses/Android-dependencies.txt $(APK_O)/assets/licenses/MHGUCloud-ThirdParty.txt
+$(if $(MHXX_LIBS),touch $(APK_O)/assets/mhxx_present)
 "$(BUILD_TOOLS)/aapt2" compile --dir android/res -o $(APK_O)/res.zip
 @mkdir -p $(APK_O) && sed 's/__APP_ID__/$(APP_ID)/g' android/AndroidManifest.xml > $(APK_O)/AndroidManifest.xml
 "$(BUILD_TOOLS)/aapt2" link -o $(APK_O)/base.apk --manifest $(APK_O)/AndroidManifest.xml -I "$(call win_path,$(ANDROID_JAR))" \
     -A $(APK_O)/assets $(APK_O)/res.zip --min-sdk-version $(API) --target-sdk-version $(TARGET_API) \
     --version-code $(APK_VERSION_CODE) --version-name $(VERSION)
 rm -rf $(APK_O)/lib && for a in $(2); do mkdir -p $(APK_O)/lib/$$a; \
-    for f in $(B)/lib/$$a/*.so; do "$(LLVM)/llvm-strip" --strip-debug -o $(APK_O)/lib/$$a/$$(basename $$f) $$f || exit 1; done; done
+    for f in $(B)/lib/$$a/*.so; do case "$$f" in *libmhxx*) [ -n "$(MHXX_LIBS)" ] || continue;; esac; \
+    "$(LLVM)/llvm-strip" --strip-debug -o $(APK_O)/lib/$$a/$$(basename $$f) $$f || exit 1; done; done
 $(PY) android/apk.py $(APK_O)/base.apk $(APK_O)/unaligned.apk $(APK_O)/classes.dex $(APK_O)/lib
 "$(BUILD_TOOLS)/zipalign" -f -P 16 4 $(APK_O)/unaligned.apk $(APK_O)/aligned.apk
 $(SDK_ENV) "$(BUILD_TOOLS)/apksigner$(BAT)" sign $(3) --out $(1) $(APK_O)/aligned.apk
