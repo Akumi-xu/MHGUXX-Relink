@@ -13,8 +13,10 @@ make test-cloud
 ```
 
 Then open **F1 → App → Cloud saves** (PC). The panel can test the JianguoYun connection, list `/MH存档/MHXXS`,
-upload the live `save_0/system` and download a selected archive. The cloud library is loaded at run time; if it is
-missing the panel says to run `make cloud`.
+upload the live `save_0/system`, back up the current save and download a selected archive. Before a download it
+copies the current save to `<save folder>/MHXXCloud/backups/backup_<timestamp>.system`; the account and app password
+are remembered (when **Remember account** is checked) in `<settings file>.cloud` beside `mhgurecomp.ini`, mode 0600
+on Linux. The cloud library is loaded at run time; if it is missing the panel says to run `make cloud`.
 
 The panel's labels are English. The cloud library's error messages are Chinese; the overlay merges a Chinese system
 font when one is available (Windows: Microsoft YaHei/SimSun; Linux: Noto Sans CJK).

@@ -32,8 +32,8 @@ not a promise that every feature can be shared unchanged.
 - **Touch controls**: Android/OHOS only; needs `touch.c`, `touch_hud.cpp`, icon sets and the action/input-view layer.
   Large and platform-specific; port after the desktop features.
 - **Cloud saves**: done for PC. `mhxx/cloud/pc` validates MHXX Switch saves (`MHXXS`, 4,726,188 bytes);
-  `make cloud` builds the library, and F1 → App → Cloud saves opens the panel (test, list, upload, download).
-  Android/OHOS cloud UI is not ported.
+  `make cloud` builds the library, and F1 → App → Cloud saves opens the panel (test, list, upload, download, local
+  backup, remembered account). Android/OHOS cloud UI is not ported.
 - **Streamer mode**: ported (see above); the privacy mask covers save/game folder paths (XX has no friend/session-code rows or cloud panel).
 - **Runtime Mods (Lua/WASM/native)**: large API and loader; separate project-sized effort.
 - **Network extras**: hitsync/partsync/latejoin/mid-join/crossplay/federated hubs. Some need MHXX game addresses;
