@@ -1,6 +1,6 @@
 # Runtime Mods 路线图（未完成项、剩余里程碑与已落地速查）
 
-> **2026-12-30 重写。** 基线 = [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 的 **2026-12-29 / run224 后**快照：`1.0-preview` 已发布（run223）；其后 PR #68/#69/#70 已合入（run224）、尚未发布下一版；PR #56–#67 + 上游 #573 已合入；旧 `0.30.0-preview` 已清理；Forge 上限 1024/1022；ABI v17/992B、宿主导出 59。
+> **2026-12-30 重写。** 基线 = [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 的 **2026-12-29 / run224 后**快照：`1.0-preview` 已发布（run223）；其后 PR #68/#69/#70 已合入（run224）、尚未发布下一版；PR #56–#67 + 上游 #573 已合入；旧 `0.30.0-preview` 已清理；Forge 上限 1024/1022；ABI v17/992B、宿主导出 59。**2026-12-30 续**：PR #75/#76/#77 已合入（导出 63），guest-call-raw 层（raw 全帧调用 + hook 调用帧扩展）追加 2 个可选导出（当前 **65**）；`make ci` 双后端各 **2538 checks/0**、`rmod_check` 35、docs 102/0、leak 2538/0 正常 & 2120/0 skip-WASM。
 >
 > **权威顺序**：当前状态/测试计数/逐轮记录**只看 STATUS**；接口、字段、校验与验证边界**只看 API**（[`RUNTIME-MODS-API.md`](RUNTIME-MODS-API.md)）；实机证据索引见 [`evidence/README.md`](evidence/README.md)；分层与多模组冲突见 [`RUNTIME-MODS-ARCHITECTURE.md`](RUNTIME-MODS-ARCHITECTURE.md)；Native ABI 见 [`RUNTIME-MODS-NATIVE-ABI-POLICY.md`](RUNTIME-MODS-NATIVE-ABI-POLICY.md)。本页只做路线图汇总：**状态以 STATUS 为准，接口以 API 为准**；若本页与它们不一致，以它们为准并回头修本页。
 >
@@ -13,8 +13,8 @@
 ### 1.1 当前基线（取自 STATUS 2026-12-29 run224 后快照）
 
 - **发布线**：`1.0-preview` 独立编号预览版已发布（run223，2026-12-29；包含 PR #56–#67 与上游 #573 重新 `make gen`，`gen.id 561a9ec084367a09`）；其后 master 合入 PR #68/#69/#70（run224），下一版尚未打包；旧 0.25–0.29 预览版及旧 tag 已于 run209 清理，旧 0.30.0-preview 已在 1.0-preview 发布后清理。
-- **本机测试基线（run224 后；2026-12-30 更新到 `9706933b`）**：`make ci` **2419 checks** 双后端（LuaJIT + Lua54；含 native-abi 守卫 v17/992B、`test-layering`、`test-license-bundle`、docs-links 100/0、`rmod_check` 25、hit-settle-csv、`test-audio-pack` 57、`test-settings-locale` 2+6、`test-mod-shaders`、`test-touch-buttons`、`test-runtime-pcm`、依赖分级/诊断与自动号段测试）；`make leak-runtime-mod` 正常 **2419/0** / skip-WASM **1991/0**（valgrind 0/0）；`test-gu-content` 通过（JIT=0/1、invalid/full）；`test-actions` 2,983,536 checks/0；宿主导出 **60**；Forge `MAX_MODULES`/`MAX_PLUGINS`/`MAX_REGIONS` 保留 **1024/1022/4096**（上游 13 提交已合入，live reload 在满表/满区时降级 restart needed）。
-- **实机证据线**：本页引用的 run 均可按 [`evidence/README.md`](evidence/README.md) 或 STATUS 定位；`docs/evidence/p2/` + `docs/evidence/registry/` + `docs/evidence/m4-3/` 为现有实机证据。本次新增历史归档 1 篇后，`docs-links` 为 **98 文件 0 断链**（run224 快照为 97/0；见 §6 验证）。
+- **本机测试基线（2026-12-30 更新到 `f939cdde` + guest-call-raw 层；历史 run224 基线保留如下）**：`make ci` **2538 checks** 双后端（LuaJIT + Lua54；含 native-abi 守卫 v17/992B + raw/call-frame 断言、`test-layering`、`test-license-bundle`、docs-links **102/0**、`rmod_check` 35、hit-settle-csv 12、`test-audio-pack` 57、`test-settings-locale` 2+6、`test-mod-shaders`、`test-touch-buttons`、`test-runtime-pcm`、依赖分级/诊断与自动号段测试）；`make leak-runtime-mod` 正常 **2538/0** / skip-WASM **2120/0**（valgrind 0/0）；`test-gu-content` 通过；宿主导出 **65**；Forge 上限仍 1024/1022/4096。历史：run224 后 `2419 checks`、导出 60、leak 2419/0 & 1991/0；PR #76/#77 合并后 `2467 checks`、导出 63。Forge `MAX_MODULES`/`MAX_PLUGINS`/`MAX_REGIONS` 保留 **1024/1022/4096**（上游 13 提交已合入，live reload 在满表/满区时降级 restart needed）。
+- **实机证据线**：本页引用的 run 均可按 [`evidence/README.md`](evidence/README.md) 或 STATUS 定位；`docs/evidence/p2/` + `docs/evidence/registry/` + `docs/evidence/m4-3/` 为现有实机证据。本次新增历史归档 1 篇后，`docs-links` 为 **102 文件 0 断链**（run224 快照为 97/0，PR #76/#77 后 101/0，本层新增证据 +1；见 §6 验证）。
 - **边界声明（STATUS 快照「仍需实机」）**：怪物行为/交互/音画、狩技/换装/工房菜单、战灰操作、贴身挥击、狩技条与实际怪物扣血、交易与图标逐屏显示/恢复、存档往返、真实任务和场景、新编码 Opus 与游戏内 15.arc 语音仍未实机；run171/172 只验证已有格式 BGM 覆盖；动作/模型/AI 等资源由作者提供；联机收发仅本地包回放；Windows/Android/OHOS 由项目方或贡献者验收。
 
 ### 1.2 三档状态与卡点类型
@@ -88,7 +88,7 @@
 - `lib/hit.lua` 的 `on_settle(fn(info))` 便捷封装 — **未实现**（可选；当前直接用 `style.on_settle` + `rm.hit_context`）。
 - 玩家 body 类代理模型可见性单独确认 — **已实现未实机**（run192 `B drawn=900` 但截图未单独辨认）。
 - `rm.shader_*` 可见改色效果、compute 路径、脚本与文件 stage 同场优先级、4×MSAA/FSR/HDR 组合 — **已实现未实机**（run194/run195/run197 边界）。
-- 浮点或超过 8 参数的 `call_point` — **未实现**（当前仅整数 ≤8 参数，run193 边界）。
+- 浮点/超过 8 参数/多返回/VFP 的 guest 调用与 hook 帧 — **仅离线验证**（旧 `guest_call`/`call_point`/`rm_native_call_v1` 保留 ≤8 u32 / r0 遗留限制；raw 全帧 `rm.guest_call_raw`/`rm.call_point_raw`/`rm_native_guest_call_raw_v1` 与 hook 调用帧 `rm.call_arg` 0..4099/`call_*_vfp`/`rm_native_call_frame_v1` 已落地，无头覆盖，真实游戏未跑；见 API §M5-12）。
 
 ## 3. 剩余里程碑（建议顺序）
 
@@ -138,6 +138,7 @@
 | 场景特效/图集/RIM（native）：`rm_native_scene_submit_v1`/`rm_native_scene_atlas_v1` + `RmSceneRimV1` | 已实机 | run177（3 顶点/1 批）、run179（atlas 1×1 + 6 顶点/2 批）、run197（RIM 过滤/混合可见）；[run177](evidence/p2/run177-pr23-scene-fx-linux.txt)、[run179](evidence/p2/run179-pr24-scene-atlas-linux.txt)、[run197](evidence/p2/run197-pr46-merge.txt) | API §9 |
 | 视觉同步参考接口：LDN/vsock 广播（`rm.net_ldn_*`）、代理模型（`rm.proxy_*`）、道具效果重放（`rm.call_point`/`rm_native_call_v1`） | 已实机（单机/单实例；双实例/多人待 U15） | run191（open/send/sendto/recv=nil/close）、run192（帕利科副本可见；玩家 body 调用成功未单独辨认）、run193（quest 101 捕获/重放/`original=true/false`）；[run191](evidence/p2/run191-ldn-net.txt)、[run192](evidence/p2/run192-proxy.txt)、[run193](evidence/p2/run193-itemfx-replay.txt) | API M5-6/M5-7/M5-8 |
 | 虚拟按键 v2 / 原始触摸流（`rm.touch_button_*`、`rm.touch_points/events`、native v2/stream） | 已实机 | run201（Linux 隐身触控区 + 自绘轮盘，`visible=false,hit=true`）；[run201 证据](evidence/p2/run201-touch-general.txt) | API M5-10/M5-11 |
+| Guest call raw 全帧调用 + hook 调用帧扩展（2026-12-30） | 仅离线验证 | `rm_native_guest_call_raw_v1`（304/288B）、`rm_native_call_frame_v1`（72B）；Lua `rm.guest_call_raw`/`rm.call_point_raw` + `call_arg` 0..4099/`call_*_vfp`/`call_result` r1-r3；WASM `rm_guest_call_raw`/`rm_call_point_raw`/`rm_call_*` 扩展；任意栈参数 + 完整 VFP/SIMD + r0-r3/r12/fpscr + original 绕过；`test-runtime-mod` 2538/0 双后端、`rmod_check` 35、leak 2538/2120、导出 63→**65**；真实游戏/Windows/Android 未实机 | [evidence/2026-12-30-guest-call-raw.md](evidence/2026-12-30-guest-call-raw.md)、[API §M5-12](RUNTIME-MODS-API.md#guest-call-raw)、[STATUS](RUNTIME-MODS-STATUS.md) |
 | F1 统一 Runtime Mods 面板 / 依赖状态 / 模组清单 / 全平台 drop-in + `# off:` / Forge 按钮修复 | 已实机 | run173（统一面板）、run175（drop-in + 残留行忽略）、run176（Forge 按钮亮起并打开内置 Forge 窗口）、run174（Windows 包 Wine 11.23 标题/加载/F1 冒烟）；[run173](evidence/p2/run173-runtime-mods-panel.txt)、[run175](evidence/p2/run175-gu-levels-dropin-linux.txt)、[run176](evidence/p2/run176-forge-button-fix.txt) | API §3.1；[GUIDE](RUNTIME-MODS-GUIDE.md)；`sdk/runtime-mod/README.md` |
 | 宿主内置字体 + 模组自定义 UI 字体（Lua/native/WASM；彩色 emoji 不支持） | 已实机（Linux；外部平台待 U25） | run187（中文/日文/韩文/俄文 + 单色 emoji；`ui font #3/#4/#5`）；[run187 证据](evidence/p2/run187-fonts-and-mod-ui-fonts.txt) | [API §6.1](RUNTIME-MODS-API.md#61-自定义-ui-字体2026-12-27run187)、API §9 `rm_native_ui_font_v1` |
 | 音频工具链：`audio_pack`/`arc_archive`/`mhgu_adpcm`（DSP ADPCM）/`mhgu_opus.py`（自编码 Opus、STQR、循环）；真实 15.arc 编解码 SNR | 仅离线验证 | `test-audio-pack` 57 checks；真实 15.arc 报告 SNR 40.3/34.4 dB、17 条目/preserve/确定性；[真实 15.arc 报告](evidence/p2/audio-pack-real15-report.txt)；自定义 Opus `tools/mhgu_opus.py` | [API §5.3.2](RUNTIME-MODS-API.md#532-语音音频资源包-manifest元数据注册) |

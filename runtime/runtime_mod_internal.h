@@ -14,6 +14,7 @@
 #include "mod_native_content.h"
 #include "mod_native_pcm.h"
 #include "mod_native_gameplay.h"
+#include "mod_native_guest_raw.h"
 #include "mod_native_monster.h"
 #include "runtime_mod.h"
 #include "runtime_mod_ui.h"
@@ -195,7 +196,13 @@ int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out, RmHitDeta
 int rm_host_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out);
 int rm_host_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value);
 int rm_host_call_result(RmMod *mod, long long call_id, uint32_t *out);
+int rm_host_call_result_at(RmMod *mod, long long call_id, int idx, uint32_t *out);
 int rm_host_call_set_result(RmMod *mod, long long call_id, uint32_t value);
+int rm_host_call_set_result_at(RmMod *mod, long long call_id, int idx, uint32_t value);
+int rm_host_call_arg_vfp(RmMod *mod, long long call_id, int idx, uint32_t *out);
+int rm_host_call_set_arg_vfp(RmMod *mod, long long call_id, int idx, uint32_t value);
+int rm_host_call_result_vfp(RmMod *mod, long long call_id, int idx, uint32_t *out);
+int rm_host_call_set_result_vfp(RmMod *mod, long long call_id, int idx, uint32_t value);
 int rm_host_call_next(RmMod *mod, long long call_id);
 int rm_host_call_skip(RmMod *mod, long long call_id, uint32_t value);
 int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot);
@@ -318,6 +325,8 @@ int rm_host_hook_remove(RmMod *mod, int handle);
 uint32_t rm_host_game_base(void);
 uint32_t rm_host_point_addr(const char *name);
 int rm_host_guest_call(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
+// Raw full-frame guest call (rm_native_guest_call_raw_v1 / rm.guest_call_raw / rm_call_point_raw).
+int rm_host_guest_call_raw(RmMod *mod, const RmGuestCallRawV1 *in, RmGuestResultRawV1 *out);
 // Call a game function from a game-thread hook/event. original != 0 bypasses all hooks at the entry (replay path).
 int rm_host_guest_call_original(RmMod *mod, uint32_t addr, const uint32_t *args, int nargs, uint32_t *out);
 int rm_host_call_point(RmMod *mod, const char *name, const uint32_t *args, int nargs, int original, uint32_t *out);
@@ -362,6 +371,12 @@ int rm_host_wasm_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out)
 int rm_host_wasm_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value);
 int rm_host_wasm_call_result(RmMod *mod, long long call_id, uint32_t *out);
 int rm_host_wasm_call_set_result(RmMod *mod, long long call_id, uint32_t value);
+int rm_host_wasm_call_result_at(RmMod *mod, long long call_id, int idx, uint32_t *out);
+int rm_host_wasm_call_set_result_at(RmMod *mod, long long call_id, int idx, uint32_t value);
+int rm_host_wasm_call_arg_vfp(RmMod *mod, long long call_id, int idx, uint32_t *out);
+int rm_host_wasm_call_set_arg_vfp(RmMod *mod, long long call_id, int idx, uint32_t value);
+int rm_host_wasm_call_result_vfp(RmMod *mod, long long call_id, int idx, uint32_t *out);
+int rm_host_wasm_call_set_result_vfp(RmMod *mod, long long call_id, int idx, uint32_t value);
 int rm_host_wasm_call_next(RmMod *mod, long long call_id);
 int rm_host_wasm_call_skip(RmMod *mod, long long call_id, uint32_t value);
 int rm_host_guest_scan(RmMod *mod, const void *pat, int plen, uint32_t start, uint32_t size, uint32_t *out, int max);

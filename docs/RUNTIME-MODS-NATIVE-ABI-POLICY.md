@@ -12,6 +12,8 @@
   `version`/`size` 并手工分段拷贝（Anime Toon 10.x 只接受 13 或 17，用 `sizeof rm`/`sizeof rm+6*ptr` 判断）。
   这种“中间插入”以后**禁止**再发生。
 - `rm_native_style_query_v1` 和 `rm_native_style_filter_v1` 使用 `RmNativeStyleQueryV1`、`RmNativeStyleFilterV1` 按名解析，保持 v17/v13 表不变。仅在清单声明 `motion_banks` 时读取 RMS1 的可选表尾，旧宿主拒绝该字段。见 [风格分发](RUNTIME-MODS-API.md#按猎人风格共享函数-hook)。
+- `rm_native_quest_party_v1` 是独立可选导出（`runtime/mod_quest_party.h`，100B `RmQuestPartyV1`，调用方填 `size`），按名解析，保持 v17/v13 表与 `RmNativeNetLdnV1`（48B）布局不变；旧宿主没有该导出时模组应跳过只读查询。见[查询当前联机任务的猎人](RUNTIME-MODS-API.md#查询当前联机任务的猎人)与本文「独立导出 `rm_native_quest_party_v1`」。
+- `rm_native_guest_call_raw_v1`（`runtime/mod_native_guest_raw.h`，输入 304B/输出 288B）与 `rm_native_call_frame_v1`（`runtime/mod_native_call.h`，72B）是独立可选导出，不改变 v17/992B 表；旧宿主缺少时回退 `guest_call`/`guest_call_fp`/`RmGuestCall` 或 `api->call_arg`/`call_result`/`rm_native_call_f32/f64`。见本文对应章节与 [API M5-12](RUNTIME-MODS-API.md#guest-call-raw)。
 - `rm_native_register_style_module_v1` 是独立可选导出，不改变 v17/v13 表。用 `RmNativeRegisterStyleModuleV1` 按名解析，不存在时明确提示升级，不回退给普通 JSON 接口。见 [RMS1](RUNTIME-MODS-API.md#外部武器风格模块-rms1)。
 - `rm_native_register_content_v1` 是独立导出，不改 v17/v13 表。按 `RmNativeRegisterContentFn` 类型动态解析，传本次 `rmod_init` 的 api 和只读 JSON 字节（[API §5.3.8](RUNTIME-MODS-API.md)）；入队后 init 失败不再重试旧 ABI。旧名 `rm_native_forge_content_v1` 仅作兼容别名，同样使用 Relink 注册。
 - 已有防护：`tests/test_native_abi.c`（`make ci`）锁定 v17 size/6 个偏移；`tools/check_host_symbols.py` 锁定
@@ -617,5 +619,57 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
 ## 可选导出 `rm_native_monster_pose_v1` / Optional monster pose query
 
 - `int rm_native_monster_pose_v1(const RmHostApi *api, const RmMonsterViewV2 *view, RmMonsterPoseV1 *out)`
-- 当前 **56** 项独立导出（run205 清理后 55 + 本导出 1）。v17 宿主表仍为 992 B。新快照 3152 B，调用方填写 `size = sizeof *out`、`version = 1`。仅限声明了非空 `pose_joints` 的当前实例回调。见[关节变换与相机](RUNTIME-MODS-MONSTERS.md#关节变换与相机)。
+- 当时 **56** 项独立导出（run205 清理后 55 + 本导出 1；其后 PR #75/#76/#77 增至 **63** 项）。v17 宿主表仍为 992 B。新快照 3152 B，调用方填写 `size = sizeof *out`、`version = 1`。仅限声明了非空 `pose_joints` 的当前实例回调。见[关节变换与相机](RUNTIME-MODS-MONSTERS.md#关节变换与相机)。
 - The v17 host table, public controller view and command layouts are unchanged. The internal GU packet appends 3152 bytes at offset 6076 only when pose sampling is enabled. Earlier 4648, 6004 and 6076 byte action packets remain accepted. A zero-sized combat record in the 9228 byte packet means combat reporting is disabled.
+
+## 独立导出 `rm_native_quest_party_v1`（只读联机任务队员快照，PR #76，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT int rm_native_quest_party_v1(const struct RmHostApi *api, RmQuestPartyV1 *out);`
+  （声明与名称宏 `RM_NATIVE_QUEST_PARTY_V1_NAME` 在 `runtime/mod_native_net.h`，共享结构在 `runtime/mod_quest_party.h`）。
+  独立可选导出，按名 `GetProcAddress`/`dlsym` 解析；不存在时模组应跳过只读查询（旧宿主可省略）。不改 `RmHostApi` v17（992B）/v13 或 `RmNativeNetLdnV1`（48B）布局；宿主内部 `RmNetLdnOps` 只增加 `actor_pending` 回调（`runtime/net/ldn_mod.h`，非 mod ABI）。合并 #76/#77 后宿主导出检查为 **63** 项（60 + 本导出 + #77 的 `rm_native_style_query_v1`/`rm_native_style_filter_v1`）；叠加 raw 全帧/hook 帧导出后为 **65** 项（+`rm_native_guest_call_raw_v1`、`rm_native_call_frame_v1`）。
+- 调用：仅游戏线程回调（`rmod_init` 等非游戏线程返回 -1）；先置 `out->size = sizeof(RmQuestPartyV1)`。只读观察，不创建 socket、不发包、不改角色/任务/伤害、不注册 hook 或事件，也不需要网络端口；无需等待任务计时器校正空闲。返回 **0** 才可使用结果（已写入 `*out`）；返回 **1** 表示当前没有稳定联机任务（离线、非任务、换区/加载中、途中加入未就绪，或读取中连接/身份/成员发生变化）；返回 **-1** 表示参数或调用上下文错误（`out` 为空、`out->size` 不等于 `sizeof(RmQuestPartyV1)`、非游戏线程、重复成员/无效角色/读到一半换人等）。**失败不修改 `out`**；断线、任务结束与成员变化时应丢弃旧结果并在下一次回调重新查询。
+- 结构（全为 `uint32_t`，由 `tests/test_native_abi.c` 锁定大小/偏移）：
+
+  | 结构 | 大小 | 字段（偏移） |
+  | --- | ---: | --- |
+  | `RmQuestPartyV1` | 100B | `size`(0)、`quest_id`(4)、`local_seat`(8)、`connected_mask`(12)、`ready_mask`(16)、`members[4]`(20) |
+  | `RmQuestMemberV1` | 20B | `member_id`(0)、`actor`(4)、`weapon`(8)、`area`(12)、`alive`(16) |
+
+  - `quest_id`：任务编号，可重复，不能单独标识某次出发。`local_seat`：0..3，与房主、存档位置、虚拟地址无对应关系。
+  - `connected_mask` 位 i：GU 已登记网络成员；`ready_mask` 位 i：该席位角色字段可读取（含本机）。途中加入/加载中可只有连接位——仍保留 `member_id`，`actor`/`weapon`/`area`/`alive` 为 0，模组不应把半构造角色当作可用。
+  - `members[i].member_id`：本次连接的 GU 成员键，只用于与本地队伍记录交叉核对，**不能用来认证发包者**。
+  - `members[i].actor`：本次回调内有效的 32 位客体地址，勿缓存/跨回调复用/发往网络。`weapon` 是 GU 武器类别（非装备 ID）；`area` 是角色所在区；`alive` 为 HP>0（与 `ready` 独立；Lua 为布尔）。无连接席位全零。
+  - 需要同区显示的模组还须自行比较自己与他人的 `area`，并处理死亡、中断与消息过期。
+- 行为：基于 GU 1.4.0 布局（与其它 GU adapter 相同，非该版本不保证）；查询前核对 LDN/任务会话、三处本机席位来源（`hle/quest_party_identity.h`）与活跃会话检查（`hle/quest_live_join.h`），途中加入未就绪的席位由 `actor_pending` 门控；返回前再次核对根指针、成员身份、连接状态与角色装备/存活字段，任何变化都返回 1 且不写输出。不占用网络端口、不发包、不修改角色或伤害逻辑；消息格式由各模组自行管理。
+- 三端入口：Lua `rm.quest_party()`（返回表或 `nil`；上下文错误 `nil, err`；`members` 为 1..4 的 Lua 表，`alive` 为布尔）；WASM `rm_quest_party_v1(&p)`（`rmod_wasm.h` + `runtime/mod_quest_party.h`，4 字节对齐可写缓冲区；使用新导入的模块需要新版宿主）；Native 本导出。旧宿主探测：Lua `if rm.quest_party then`；WASM 需新导入（旧宿主拒绝加载该模块）；Native 按名解析、缺失时跳过。
+- 验证：`tests/test_native_abi.c` 锁定 100B/20B 与上述偏移；`tests/test_runtime_mod.c` 的 `test_quest_party` 覆盖四席、未就绪、重复成员、断线、读到一半换人、非法缓冲区与 Lua 路径；`tests/native_p4_mod.c`/`tests/wasm_p4_mod.c` 覆盖三端调用与失败不改输出；`tests/test_rmod_check.py::test_quest_party_api` 与 `rmod_check` 的 `KNOWN_API` 收录 `quest_party`；`tools/check_host_symbols.py` 收录 `rm_native_quest_party_v1`（合并 #76/#77 后共 **63** 项；叠加 guest-call-raw 层后 65 项）。Linux 维护者合并后验证：`make ci` rc0（`test-runtime-mod` LuaJIT/Lua54 各 **2467 checks / 0 failures**；`test-native-abi` OK）、`make test-gu-content` rc0。作者 Windows x64 记录：`test-runtime-mod` 2,450 checks（Lua 5.4 + WASM；关闭 WASM 2,036）、宿主导出 61/61（#76 单支，含 #77 前）、COFF 23/23；两个隔离 Windows 客户端双人任务 124 次身份/成员对照、修正后 139 次核对与另一组 529 次一致；四席只做模拟测试。**未验证**：异机公网、真实 3–4 人、途中加入实机、移动端；本次合并后在 Linux 上亦未重跑 Windows/真机/联机。
+- `rm_native_quest_party_v1(api, out)` is an optional independent export (`runtime/mod_native_net.h`, structs in `runtime/mod_quest_party.h`): 0 = snapshot written to a 100-byte `RmQuestPartyV1`; 1 = no stable online quest; -1 = bad argument/context. `out` is untouched on failure. Game-thread only; read-only (no socket, packet, hook or game-state change); requires GU 1.4.0 layout. v17/992 B and `RmNativeNetLdnV1`/48 B layouts are unchanged, old hosts skip the export, and the host export check is **63** after #76/#77 (65 with the raw guest-call/hook-frame exports below).
+
+## 独立导出 `rm_native_guest_call_raw_v1`（raw 全帧调用，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT int rm_native_guest_call_raw_v1(const RmHostApi *api, const RmGuestCallRawV1 *in, RmGuestResultRawV1 *out);`
+  （`runtime/mod_native_guest_raw.h`；被 `runtime/mod_native.h` 自动包含；按名解析类型 `RmGuestCallRawFnV1`，名称宏 `RM_NATIVE_GUEST_RAW_V1_NAME`）。
+  可选独立导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 60→63（#75/#76/#77）→**65**（本导出 + `rm_native_call_frame_v1`）。
+- 结构（64 位宿主；`tests/test_native_abi.c` 锁定）：
+  - `RmGuestCallRawV1` 304B：`size`(0)、`version`(4)、`flags`(8)、`addr`(12)、`r[4]`(16)、`stack_words`(32)、`reserved`(36)、`stack`(40, 宿主指针)、`v[64]`(48, 256B)。
+  - `RmGuestResultRawV1` 288B：`size`(0)、`version`(4)、`r[4]`(8)、`r12`(24)、`fpscr`(28)、`v[64]`(32, 256B)。
+  - 常量：`RM_GUEST_RAW_VERSION=1`、`RM_GUEST_RAW_ORIGINAL=1`（flags bit0）、`RM_GUEST_RAW_MAX_STACK_WORDS=1048576`、`RM_GUEST_RAW_STACK_INLINE_WORDS=4096`、`RM_GUEST_RAW_STACK_HEADROOM=0x8000`、`RM_GUEST_RAW_VFP_WORDS=64`。
+- 语义：调用任意 recompiled 函数入口，入参 = r0-r3 + 任意栈词（SP+0..）+ 完整 256B VFP/SIMD 文件（s0-s63 / d0-d31 / q0-q15；原始 32 位小端词）；返回 r0-r3、r12、fpscr 与完整 VFP/SIMD 输出。没有参数个数/类型/返回类型上限：64 位整数对、同构浮点聚合、向量、guest 内存结构体（含 r0 隐藏 sret 指针）、栈参数与可变参数布局都由调用方排布 r/stack/v 表达；guest 指针仍是 32 位 guest 地址。
+- `flags & RM_GUEST_RAW_ORIGINAL`：绕过该入口所有函数 hook（Runtime Mods BEFORE/AROUND/AFTER/REPLACE、Forge detour、端口 hook），直接执行 recompiled 原函数（`fnhook_call_original` 路径；与 `rm.call_point(...,{original=true})` 一致的原始/重放语义）。未置位则走正常入口 hook 链（RM 和 Forge/端口 hook 可观察/修改本次调用）。其它 flag 位及 `reserved` 必须为 0。
+- 栈：`stack_words` 0..1,048,576（4 MiB）。≤4096 词且当前 guest SP 周围 64 KiB 已映射时，使用当前 SP 下方 32 KiB 区域（新 SP 16 字节对齐，SP 上方容纳栈词、下方给被调函数 32 KiB headroom）；否则从 guest arena 分配 `32 KiB + stack_bytes` 临时块（SP 下方 32 KiB headroom），调用后释放；调用方栈词在调用后恢复。SP 始终 16 字节对齐；不设 ABI 参数个数上限，仅受 guest 内存/64 MiB 共享 HLE 堆约束，分配失败返回 -1（`last_error`）。
+- 寄存器/上下文：r4-r11、r12 从当前挂起 guest CPU 出发（AAPCS callee-saved；r12 为 scratch）；fpscr 输入为当前 CPU 值；输入 `v[64]` 整体替换 VFP/SIMD 文件；输出 `r12`/`fpscr`/`v[64]` 回报调用后的实际值。隐藏 sret 指针/结构体通过 r0 与 guest 内存由调用方自行准备。
+- 线程/校验：只能在游戏线程的 hook/事件/动作回调调用（`guest_current` 非空）；`addr` 必须是 recompiled 函数入口（`dispatch_lookup`）；`in/out` 非空、`in->size >= 304`、`in->version==1`、`out->size >= 288`、`out->version==1`、`in->reserved==0`、flags 仅 bit0、`stack_words` 不超界、非零栈词时 `stack != NULL`。任何错误返回 -1，原因写 `api->last_error`，`out` 不改、目标不执行。
+- 三端入口：Lua `rm.guest_call_raw(addr, frame[, opts])` / `rm.call_point_raw(name, frame[, opts])`（`frame={r={r0..r3}, stack={...}, v={64 raw words}, f={floats}, d={doubles}, original=bool}`，`f`/`d` 为可选便利字段并在 `v` 之后覆盖；结果 `{r={r0,r1,r2,r3}, r12, fpscr, v={64 raw words}}`；`call_point_raw` 默认 `original=true`，`guest_call_raw` 默认 `false`，`opts.original`/`frame.original` 可覆盖）；WASM `rm_guest_call_raw(addr,r,stack,stack_words,v,flags,out)` / `rm_call_point_raw(name,name_len,r,stack,stack_words,v,flags,out)`（WASM 内存指针全部校验，`out` 为 70 个 u32：r0-r3、r12、fpscr、v0-v63；`flags` 显式，重放传 1）；本导出。
+- 验证（Linux 无头，`make ci` rc0）：`tests/test_native_abi.c` 锁定 304/288B 与字段偏移；`tests/test_runtime_mod.c::test_guest_call_raw` 直调 12 词栈（r0-r3/64 位对/guest 结构体/VFP 混合/多返回/r12/fpscr）、5000 词栈（arena 路径）、家栈恢复、全部错误路径与 Lua 全帧 fixture（BEFORE 修改 r0、`call_point_raw` 默认 original 绕过、显式 `original=false` 进入 hook、guest struct 写回、错误文本）；`tests/native_p4_mod.c` 三端 native 导出（hook 修改 r0/扩展栈/VFP/s2、AROUND/AFTER 读写 r1-r3 与 VFP 结果、original 绕过、错误路径）；`tests/wasm_raw_mod.c` WASM 导入与边界/错误路径。`test-runtime-mod` 见 API §M5-12 与 STATUS。
+
+## 独立导出 `rm_native_call_frame_v1`（hook 调用帧扩展，版本 1）
+
+- 形态：`RM_NATIVE_EXPORT const RmNativeCallFrameV1 *rm_native_call_frame_v1(void);`（getter；`runtime/mod_native_call.h`；72B/字段偏移由 `tests/test_native_abi.c` 锁定；`abi=1`，`RM_CALL_FRAME_API_VERSION=1`，名称宏 `RM_NATIVE_CALL_FRAME_V1_NAME`）。可选独立导出，不进 v17/992B 表。
+- 字段：`size,abi` + `arg/set_arg/result/set_result/arg_vfp/set_arg_vfp/result_vfp/set_result_vfp`（每项 `(api, call, index, ...)`，返回 0/-1）。
+  - `arg`/`set_arg`：0..3 = r0-r3；4..4099 = 入口栈词 `entry_sp + 4*(idx-4)`（每次读/写 `kernel_mapped` 校验，越界/未映射返回 -1）；与 `api->call_arg`/`api->call_set_arg` 扩展范围一致（`RM_CALL_STACK_ARG_MAX=4096`），旧 0..3 行为不变。
+  - `result`/`set_result`：0..3 = r0-r3；r0 仍为旧 `result`；r1-r3 在 original/REPLACE 返回时捕获并随 hook 链结束应用到 live CPU；重复 `call_next` 恢复缓存的 r0-r3；冲突跟踪覆盖 r0-r3 与 result r0-r3。
+  - `arg_vfp`/`set_arg_vfp`：VFP/SIMD 原始 32 位词 0..63（s0-s63 / d0-d31 / q0-q15）。BEFORE、AROUND 调用 `call_next` 之前、REPLACE 可读写 live CPU VFP 文件（参数语义）；AFTER、AROUND 调用 next 之后拒绝（`last_error`）；指令 hook 拒绝。
+  - `result_vfp`/`set_result_vfp`：词 0..63 的返回值 VFP 文件。AFTER、AROUND 调用 next 之后可读写；AROUND 调用 next 之前与 REPLACE 只允许写（短路/不调 next/REPLACE 提供结果）；读取在其余阶段拒绝；指令 hook 拒绝。修改直接应用到 live CPU VFP 文件。
+- 语义/边界：VFP 参数与结果按阶段规则直接映射 live CPU 的 256B VFP 文件；`call_next` 重复调用沿用既有缓存（r0-r3 + d0），其余 VFP 词保留 handler 的写入（不整体快照，避免每层 AROUND 保存 256B；单次 next/AFTER/REPLACE 流程下完整 VFP 输出照常生效）；栈词与 VFP 写入不产生 `RM_CONFLICT_HOOK_WRITE` 行（原生 `rm_native_call_f32/f64` 同样不记录），r0-r3、前 64 个栈词（索引 4..71）与 result r0-r3 走正常读写合并/冲突跟踪；`RM_CALL_STACK_ARG_MAX` 以内的更深栈词和 VFP 为 last-write-wins、读-改-写自然组合。`runtime_mod.c` 的 RmCall 增 `result_r[3]` 与 xtrack[64]（内部布局，非 mod ABI）。
+- 三端入口：Lua `rm.call_arg`/`rm.call_set_arg` 扩展索引 0..4099；`rm.call_result(call[, idx])`、`rm.call_set_result(call, value[, idx])` idx 0..3；`rm.call_arg_vfp`/`rm.call_set_arg_vfp`/`rm.call_result_vfp`/`rm.call_set_result_vfp`；WASM `rm_call_arg`/`rm_call_set_arg` 扩展、`rm_call_result_r`/`rm_call_set_result_r`/`rm_call_arg_vfp`/`rm_call_set_arg_vfp`/`rm_call_result_vfp`/`rm_call_set_result_vfp`；Native 本导出（`api->call_arg`/`api->call_set_arg` 也接受 0..4099）。
+- 验证：`tests/test_native_abi.c` 锁定 72B/偏移与 `RM_CALL_STACK_ARG_MAX`；`tests/test_runtime_mod.c::test_hook_frame_ext`（Lua：栈参数 10/14/15、映射边界 1028 未映射与 5000 越界、VFP 参数读写与阶段拒绝、r1-r3 结果读写、AROUND 两次 next 恢复 r0-r3/d0、AFTER 修改 r0/VFP、repeated next 其它 VFP 保留）；`tests/native_p4_mod.c`（native：旧 `api->call_arg` 与新 frame 混合写入、hook 链结果、original 绕过）；`tests/wasm_raw_mod.c`（WASM 同名导入全链路）；`tests/test_rmod_check.py::test_bindings_match_sdk` 校验 Lua/WASM 名称同步。

@@ -129,6 +129,12 @@ typedef struct RmConflict {
     struct RmConflict *next_write;
 } RmConflict;
 
+typedef struct RmCallTrack {
+    RmMod *writer;
+    RmMod *reader;
+    uint32_t value;
+} RmCallTrack;
+
 struct RmCall {
     int active;
     uint64_t id;
@@ -138,12 +144,17 @@ struct RmCall {
     uint32_t entry_sp, entry_lr, origin_flags;
     uint32_t args[4];
     uint32_t result;
+    uint32_t result_r[3];  // result r1-r3 (r0 stays in `result`)
     RmMod *cur_mod;
     int cur_phase;
     RmHook **around;  // points at runtime_mod_hook_enter's stack list (only used while that call is active)
     int naround;
     RmHook *replace;
-    struct { RmMod *writer; RmMod *reader; uint32_t value; } track[9];  // args 0..7, result 8 (hook write merge/conflict)
+    // Hook write merge/conflict slots: 0..3 = r0-r3, 4..7 = stack args 4..7 (entry_sp+0..12), 8 = result r0,
+    // 9..11 = result r1-r3. Stack args 8..71 (index) are tracked in xtrack[]; deeper stack words and VFP stay
+    // last-write-wins without conflict rows.
+    RmCallTrack track[12];
+    RmCallTrack xtrack[64];
     int terminal_done;
     int instruction_hook;
     int insn_skip;
@@ -157,6 +168,7 @@ struct RmCall {
         int idx;
         int next_called;
         uint32_t cached;
+        uint32_t cached_r[3];  // cached result r1-r3 for repeated call_next (r0 in cached)
         int skip_requested;
         uint64_t cached_d0;
     } frames[RM_MAX_AROUND];
@@ -1868,11 +1880,20 @@ static void record_conflict(int kind, const char *detail) {
 // Hook write tracking: read-modify-write composes automatically (A +10, B sees +10 then +100 => +110); identical writes
 // merge; an absolute write over an earlier different writer without reading it is recorded as a conflict (last write
 // wins, like an override; fix by using call_arg/call_result or priority/load order).
+// Conflict slot numbering (see RmCall): 0..3 r0-r3, 4..7 stack words 4..7, 8..11 result r0-r3,
+// 12..75 tracked stack words 8..71. The first 9 names/values are unchanged from the legacy frame.
 static const char *call_slot_name(int slot) {
     static const char *const names[] = {
-        "r0", "r1", "r2", "r3", "entry_sp+0", "entry_sp+4", "entry_sp+8", "entry_sp+12", "result"
+        "r0", "r1", "r2", "r3", "entry_sp+0", "entry_sp+4", "entry_sp+8", "entry_sp+12", "result",
+        "result.r1", "result.r2", "result.r3"
     };
-    return names[slot];
+    if (slot >= 0 && slot < (int)(sizeof names / sizeof names[0])) return names[slot];
+    if (slot >= 12 && slot < 12 + 64) {
+        static __thread char buf[24];
+        snprintf(buf, sizeof buf, "entry_sp+%u", 4u * (uint32_t)(slot - 8));
+        return buf;
+    }
+    return "?";
 }
 
 // Only the conflict path pays for grouping. A changing pointer/value must not allocate
@@ -1891,7 +1912,8 @@ static void record_hook_write(uint32_t addr, int slot, RmMod *earlier, uint32_t 
     char d[240];
     snprintf(d, sizeof d, "hook %s conflict at %s: %s set %u, %s writes %u without reading it [%s] "
              "(last write wins; read-modify-write to merge)",
-             slot == 8 ? "result" : "arg", hook_name(addr), earlier->id, old, later->id, value, call_slot_name(slot));
+             slot >= 8 && slot <= 11 ? "result" : "arg", hook_name(addr), earlier->id, old, later->id, value,
+             call_slot_name(slot));
     RmConflict *c = append_conflict_locked(RM_CONFLICT_HOOK_WRITE, d);
     if (c) {
         c->addr = addr;
@@ -1906,13 +1928,20 @@ static void record_hook_write(uint32_t addr, int slot, RmMod *earlier, uint32_t 
     if (c) LOG("[rm] conflict: %s\n", c->detail);
 }
 
+static RmCallTrack *call_track_slot(RmCall *c, int slot) {
+    if (!c || slot < 0) return NULL;
+    if (slot < 12) return &c->track[slot];
+    if (slot < 12 + 64) return &c->xtrack[slot - 12];
+    return NULL;
+}
 static void call_note_read(RmCall *c, RmMod *mod, int slot) {
-    if (!c || slot < 0 || slot > 8) return;
-    c->track[slot].reader = mod;
+    RmCallTrack *t = call_track_slot(c, slot);
+    if (t) t->reader = mod;
 }
 static void call_note_write(RmCall *c, RmMod *mod, int slot, uint32_t value) {
-    if (!c || !mod || slot < 0 || slot > 8) return;
-    typeof(c->track[0]) *t = &c->track[slot];
+    if (!c || !mod) return;
+    RmCallTrack *t = call_track_slot(c, slot);
+    if (!t) return;
     if (t->writer && t->writer != mod && t->value != value && t->reader != mod) {
         record_hook_write(c->addr, slot, t->writer, t->value, mod, value);
     }
@@ -2145,6 +2174,7 @@ static uint32_t runtime_mod_insn_run(Cpu *c, uint32_t pc, int phase) {
     call.origin_flags = t_next_depth ? RM_ORIGIN_IN_CALL_NEXT : 0;
     for (int i = 0; i < 4; i++) call.args[i] = c->r[i];
     call.result = c->r[0];
+    for (int i = 0; i < 3; i++) call.result_r[i] = c->r[i + 1];
     int pushed = t_call_depth < RM_MAX_CALL_DEPTH;
     if (pushed) t_call_stack[t_call_depth++] = &call;
     RmCall *saved_lua = t_lua_call;
@@ -3066,38 +3096,147 @@ static RmCall *lua_ctx_call(RmMod *mod, long long call_id) {
     return t_lua_call;
 }
 
+// Entry stack argument index -> guest address (idx 4..4+RM_CALL_STACK_ARG_MAX-1); kernel_mapped checked per access.
+// The caller stack words are live: BEFORE/AROUND/REPLACE writes are visible to the callee, AFTER sees what the
+// callee/handlers left there (the callee owns its frame, incoming argument slots are normally left untouched).
+static int call_stack_arg_addr(const RmCall *c, int idx, uint32_t *out) {
+    if (!c || idx < 4 || (uint32_t)(idx - 4) >= RM_CALL_STACK_ARG_MAX) return 0;
+    uint64_t a = (uint64_t)c->entry_sp + 4ull * (uint32_t)(idx - 4);
+    if (a > 0xffffffffull || !kernel_mapped((uint32_t)a, 4)) return 0;
+    if (out) *out = (uint32_t)a;
+    return 1;
+}
+// Conflict slot for argument index: 0..7 legacy slots; 8..71 -> 12..75 (tracked in xtrack); -1 = untracked.
+static int call_arg_slot(int idx) {
+    if (idx < 0) return -1;
+    if (idx < 8) return idx;
+    if (idx < 8 + 64) return idx + 4;
+    return -1;
+}
+static int call_arg_common(RmCall *c, RmMod *mod, int idx, uint32_t *out) {
+    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
+    uint32_t v;
+    if (idx >= 0 && idx < 4) {
+        v = c->args[idx];
+    } else {
+        uint32_t a = 0;
+        if (!call_stack_arg_addr(c, idx, &a)) {
+            if (idx >= 4 && (uint32_t)(idx - 4) >= RM_CALL_STACK_ARG_MAX)
+                set_error("argument index out of range (0..%u)", 4u + RM_CALL_STACK_ARG_MAX - 1u);
+            else
+                set_error("argument stack address is not mapped (index %d)", idx);
+            return -1;
+        }
+        v = LD32(a);
+    }
+    *out = v;
+    call_note_read(c, mod, call_arg_slot(idx));
+    return 0;
+}
+static int call_set_arg_common(RmCall *c, RmMod *mod, int idx, uint32_t value) {
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    if (idx >= 0 && idx < 4) {
+        c->args[idx] = value;
+    } else {
+        uint32_t a = 0;
+        if (!call_stack_arg_addr(c, idx, &a)) {
+            if (idx >= 4 && (uint32_t)(idx - 4) >= RM_CALL_STACK_ARG_MAX)
+                set_error("argument index out of range (0..%u)", 4u + RM_CALL_STACK_ARG_MAX - 1u);
+            else
+                set_error("argument stack address is not mapped (index %d)", idx);
+            return -1;
+        }
+        ST32(a, value);
+    }
+    call_note_write(c, mod, call_arg_slot(idx), value);
+    return 0;
+}
 int rm_host_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out) {
     RmCall *c = lua_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
-    if (idx >= 0 && idx < 4) { *out = c->args[idx]; call_note_read(c, mod, idx); return 0; }
-    if (idx >= 4 && idx < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(idx - 4)); call_note_read(c, mod, idx); return 0; }
-    set_error("argument index out of range (0..7)");
-    return -1;
+    return call_arg_common(c, mod, idx, out);
 }
-
 int rm_host_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value) {
     RmCall *c = lua_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
-    if (idx >= 0 && idx < 4) { c->args[idx] = value; call_note_write(c, mod, idx, value); return 0; }
-    if (idx >= 4 && idx < 8) { ST32(c->entry_sp + 4u * (uint32_t)(idx - 4), value); call_note_write(c, mod, idx, value); return 0; }
-    set_error("argument index out of range (0..7)");
-    return -1;
+    return call_set_arg_common(c, mod, idx, value);
 }
-
+// Result index 0..3: 0 is the legacy r0 slot (conflict slot 8); 1..3 are r1..r3 (slots 9..11).
+static uint32_t *call_result_ptr(RmCall *c, int idx, int *slot) {
+    if (!c || idx < 0 || idx > 3) return NULL;
+    *slot = 8 + idx;
+    return idx == 0 ? &c->result : &c->result_r[idx - 1];
+}
 int rm_host_call_result(RmMod *mod, long long call_id, uint32_t *out) {
+    return rm_host_call_result_at(mod, call_id, 0, out);
+}
+int rm_host_call_set_result(RmMod *mod, long long call_id, uint32_t value) {
+    return rm_host_call_set_result_at(mod, call_id, 0, value);
+}
+int rm_host_call_result_at(RmMod *mod, long long call_id, int idx, uint32_t *out) {
     RmCall *c = lua_ctx_call(mod, call_id);
-    if (!c) { set_error("invalid or inactive call handle"); return -1; }
-    *out = c->result;
-    call_note_read(c, mod, 8);
+    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
+    if (idx < 0 || idx > 3) { set_error("result index out of range (0..3)"); return -1; }
+    int slot = 0;
+    uint32_t *p = call_result_ptr(c, idx, &slot);
+    if (!p) { set_error("result index out of range (0..3)"); return -1; }
+    *out = *p;
+    call_note_read(c, mod, slot);
     return 0;
 }
-
-int rm_host_call_set_result(RmMod *mod, long long call_id, uint32_t value) {
+int rm_host_call_set_result_at(RmMod *mod, long long call_id, int idx, uint32_t value) {
     RmCall *c = lua_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
-    c->result = value;
-    call_note_write(c, mod, 8, value);
+    if (idx < 0 || idx > 3) { set_error("result index out of range (0..3)"); return -1; }
+    int slot = 0;
+    uint32_t *p = call_result_ptr(c, idx, &slot);
+    if (!p) { set_error("result index out of range (0..3)"); return -1; }
+    *p = value;
+    call_note_write(c, mod, slot, value);
     return 0;
+}
+// VFP/SIMD hook frame: raw 32-bit words 0..63 of the live CPU VFP file. Argument access is live until the terminal
+// runs (BEFORE, AROUND before call_next, REPLACE); result access is allowed after the terminal or when a handler
+// supplies the result itself (AFTER, AROUND after next / write before next, REPLACE write). Mirrors the phase rules
+// of rm_native_call_f32/f64. Instruction hooks have no function call frame and are rejected.
+static int call_vfp_common(RmCall *c, int want_result, int idx, int writing, uint32_t *word) {
+    if (!c || !c->cpu) { set_error("invalid or inactive call handle"); return -1; }
+    if (c->instruction_hook) { set_error("VFP call frame is not available for instruction hooks"); return -1; }
+    if (idx < 0 || idx >= (int)RM_GUEST_RAW_VFP_WORDS) { set_error("VFP index out of range (0..63)"); return -1; }
+    int around = c->cur_phase == RM_HOOK_AROUND;
+    int next = around && c->nframes && c->frames[c->nframes - 1].next_called;
+    int ok;
+    if (!want_result)
+        ok = !next && (around || c->cur_phase == RM_HOOK_BEFORE || c->cur_phase == RM_HOOK_REPLACE);
+    else
+        ok = c->cur_phase == RM_HOOK_AFTER || next || (writing && (around || c->cur_phase == RM_HOOK_REPLACE));
+    if (!ok) {
+        set_error(want_result ? "VFP result is not accessible in this hook phase" : "VFP argument is not live in this hook phase");
+        return -1;
+    }
+    if (writing) c->cpu->v.s[idx] = *word;
+    else *word = c->cpu->v.s[idx];
+    return 0;
+}
+int rm_host_call_arg_vfp(RmMod *mod, long long call_id, int idx, uint32_t *out) {
+    RmCall *c = lua_ctx_call(mod, call_id);
+    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
+    return call_vfp_common(c, 0, idx, 0, out);
+}
+int rm_host_call_set_arg_vfp(RmMod *mod, long long call_id, int idx, uint32_t value) {
+    RmCall *c = lua_ctx_call(mod, call_id);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_vfp_common(c, 0, idx, 1, &value);
+}
+int rm_host_call_result_vfp(RmMod *mod, long long call_id, int idx, uint32_t *out) {
+    RmCall *c = lua_ctx_call(mod, call_id);
+    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
+    return call_vfp_common(c, 1, idx, 0, out);
+}
+int rm_host_call_set_result_vfp(RmMod *mod, long long call_id, int idx, uint32_t value) {
+    RmCall *c = lua_ctx_call(mod, call_id);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_vfp_common(c, 1, idx, 1, &value);
 }
 
 static void run_original_terminal(Cpu *c, uint32_t addr, RmCall *call) {
@@ -3109,9 +3248,13 @@ static void run_original_terminal(Cpu *c, uint32_t addr, RmCall *call) {
         fnhook_call_original(c, addr);
     }
     call->result = c->r[0];
-    call->track[8].writer = NULL;  // the original is not a mod writer: AFTER handlers conflict only with each other
-    call->track[8].reader = NULL;
-    call->track[8].value = call->result;
+    for (int i = 0; i < 3; i++) call->result_r[i] = c->r[i + 1];
+    // The original is not a mod writer: AFTER handlers conflict only with each other (r0-r3 result slots 8..11).
+    for (int i = 0; i < 4; i++) {
+        call->track[8 + i].writer = NULL;
+        call->track[8 + i].reader = NULL;
+        call->track[8 + i].value = i == 0 ? call->result : call->result_r[i - 1];
+    }
     call->terminal_done = 1;
 }
 
@@ -3138,6 +3281,8 @@ static void run_terminal(RmCall *call) {
     call->cur_mod = NULL;
     call->cur_phase = 0;
     for (int i = 0; i < 4; i++) c->r[i] = call->args[i];
+    // Default r1-r3 result view while a REPLACE handler runs (current live CPU state after the args copy).
+    for (int i = 1; i < 4; i++) call->result_r[i - 1] = c->r[i];
     rm_gameplay_sync_call(call->addr, call->args);
     RmHook *rep = call->replace;
     if (rep && rep->active && !mod_skip(rep->mod)) {
@@ -3163,6 +3308,7 @@ static void run_terminal(RmCall *call) {
                 run_original_terminal(c, call->addr, call);
             } else {
                 c->r[0] = call->result;
+                for (int i = 0; i < 3; i++) c->r[i + 1] = call->result_r[i];
                 call->terminal_done = 1;
             }
         } else if (rep->is_native) {
@@ -3178,6 +3324,7 @@ static void run_terminal(RmCall *call) {
             call->cur_mod = pm;
             call->cur_phase = pp;
             c->r[0] = call->result;
+            for (int i = 0; i < 3; i++) c->r[i + 1] = call->result_r[i];
             call->terminal_done = 1;
         } else {
             RmMod *pm = call->cur_mod;
@@ -3201,6 +3348,7 @@ static void run_terminal(RmCall *call) {
                 run_original_terminal(c, call->addr, call);
             } else {
                 c->r[0] = call->result;
+                for (int i = 0; i < 3; i++) c->r[i + 1] = call->result_r[i];
                 call->terminal_done = 1;
             }
         }
@@ -3310,7 +3458,10 @@ static void invoke_around(RmCall *call, int idx) {
             }
         }
     }
-    if (call->nframes > 0) call->frames[call->nframes - 1].cached = call->result;
+    if (call->nframes > 0) {
+        call->frames[call->nframes - 1].cached = call->result;
+        for (int i = 0; i < 3; i++) call->frames[call->nframes - 1].cached_r[i] = call->result_r[i];
+    }
 }
 
 static int call_next_impl(RmCall *c) {
@@ -3319,6 +3470,10 @@ static int call_next_impl(RmCall *c) {
     int fi = c->nframes - 1;
     if (c->frames[fi].next_called) {
         c->result = c->frames[fi].cached;
+        for (int i = 0; i < 3; i++) {
+            c->result_r[i] = c->frames[fi].cached_r[i];
+            c->cpu->r[i + 1] = c->frames[fi].cached_r[i];
+        }
         c->cpu->v.d[0] = c->frames[fi].cached_d0;
         return 0;
     }
@@ -3330,10 +3485,12 @@ static int call_next_impl(RmCall *c) {
     c->cur_mod = NULL;
     c->cur_phase = 0;
     for (int i = 0; i < 4; i++) c->cpu->r[i] = c->args[i];
+    for (int i = 1; i < 4; i++) c->result_r[i - 1] = c->args[i];
     t_next_depth++;
     invoke_around(c, c->frames[fi].idx + 1);
     t_next_depth--;
     c->frames[fi].cached = c->result;
+    for (int i = 0; i < 3; i++) c->frames[fi].cached_r[i] = c->result_r[i];
     c->frames[fi].cached_d0 = c->cpu->v.d[0];
     t_lua_call = saved_lua;
     c->cur_mod = saved_mod;
@@ -3437,6 +3594,7 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     call.origin_flags = t_next_depth ? RM_ORIGIN_IN_CALL_NEXT : 0;
     for (int i = 0; i < 4; i++) call.args[i] = c->r[i];
     call.result = c->r[0];
+    for (int i = 0; i < 3; i++) call.result_r[i] = c->r[i + 1];
     size_t total = (size_t)(counts[0] + counts[1] + counts[2]);
     RmHook **all = __builtin_alloca((total ? total : 1) * sizeof *all);
     RmHook **lists[3] = {all, all + counts[0], all + counts[0] + counts[1]};
@@ -3485,6 +3643,7 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     for (int i = 0; i < counts[2]; i++) run_hook(&call, lists[2][i], RM_HOOK_AFTER);
     t_lua_call = saved_lua;
     c->r[0] = call.result;
+    for (int i = 0; i < 3; i++) c->r[i + 1] = call.result_r[i];
     if (pushed) t_call_depth--;
     call.active = 0;
     if (ev_count >= 0) {
@@ -3588,6 +3747,107 @@ int rm_host_call_point(RmMod *mod, const char *name, const uint32_t *args, int n
     if (!addr) { set_error("call_point: unknown named point '%s'", name); return -1; }
     return original ? rm_host_guest_call_original(mod, addr, args, nargs, out)
                     : rm_host_guest_call(mod, addr, args, nargs, out);
+}
+// ---- raw full-frame guest call (mod_native_guest_raw.h; rm.guest_call_raw / rm.call_point_raw) ------------------
+// Calls a recompiled entry with r0-r3, arbitrary stack words at SP+0.. and the full 256-byte VFP/SIMD file, returning
+// r0-r3/r12/fpscr/v. No ABI argument-count/type cap: callers express 64-bit values, aggregates, vectors, structs in
+// guest memory (including hidden sret pointers) and variadic layouts by arranging r/stack/v. `original` bypasses all
+// entry hooks through fnhook_call_original (same path as call_point original/replay). See mod_native_guest_raw.h.
+int rm_host_guest_call_raw(RmMod *mod, const RmGuestCallRawV1 *in, RmGuestResultRawV1 *out) {
+    (void)mod;
+    if (!in || !out) { set_error("guest_call_raw: input and output frames required"); return -1; }
+    if (in->size < sizeof *in) { set_error("guest_call_raw: input size %u is smaller than %zu", in->size, sizeof *in); return -1; }
+    if (in->version != RM_GUEST_RAW_VERSION) {
+        set_error("guest_call_raw: unsupported input version %u (expected %u)", in->version, RM_GUEST_RAW_VERSION);
+        return -1;
+    }
+    if (in->flags & ~RM_GUEST_RAW_FLAGS_MASK) {
+        set_error("guest_call_raw: unsupported flags 0x%x (only RM_GUEST_RAW_ORIGINAL=1)", in->flags);
+        return -1;
+    }
+    if (in->reserved) { set_error("guest_call_raw: reserved must be 0"); return -1; }
+    if (out->size < sizeof *out) { set_error("guest_call_raw: output size %u is smaller than %zu", out->size, sizeof *out); return -1; }
+    if (out->version != RM_GUEST_RAW_VERSION) {
+        set_error("guest_call_raw: unsupported output version %u (expected %u)", out->version, RM_GUEST_RAW_VERSION);
+        return -1;
+    }
+    if (in->addr >= HLE_BASE || !dispatch_lookup(in->addr)) {
+        set_error("guest_call_raw: %08x is not a recompiled function entry", in->addr);
+        return -1;
+    }
+    if (in->stack_words > RM_GUEST_RAW_MAX_STACK_WORDS) {
+        set_error("guest_call_raw: stack_words %u exceeds the bound %u (4 MiB)", in->stack_words, RM_GUEST_RAW_MAX_STACK_WORDS);
+        return -1;
+    }
+    if (in->stack_words && !in->stack) {
+        set_error("guest_call_raw: stack pointer is NULL but stack_words is %u", in->stack_words);
+        return -1;
+    }
+    Cpu *cur = guest_current();
+    if (!cur) { set_error("guest_call_raw: only callable from a hook/event/action on the game thread"); return -1; }
+    const uint32_t headroom = RM_GUEST_RAW_STACK_HEADROOM;
+    uint32_t stack_bytes = in->stack_words * 4u;
+    uint32_t sp = 0, scratch = 0;
+    int from_arena = 0, save_stack = 0;
+    // Small stacks use a 32 KiB region below the current guest SP when the surrounding 64 KiB is mapped: the new SP
+    // leaves 32 KiB of callee headroom below it and the argument words stay inside the already-mapped 32 KiB above.
+    if (cur->r[13] > 2u * headroom && in->stack_words <= RM_GUEST_RAW_STACK_INLINE_WORDS) {
+        uint32_t cand = (cur->r[13] - headroom) & ~15u;
+        if (cand > headroom && kernel_mapped(cand - headroom, headroom) && kernel_mapped(cand, headroom)) {
+            sp = cand;
+            save_stack = in->stack_words > 0;
+        }
+    }
+    if (!sp && in->stack_words == 0) {
+        // Legacy guest_call-compatible fallback when the 64 KiB region is unavailable: keep the current SP aligned.
+        uint32_t cand = cur->r[13] & ~15u;
+        if (cand && kernel_mapped(cand, 16)) sp = cand;
+    }
+    if (!sp) {
+        // Large stacks (or an unavailable caller region) use a guest-arena scratch block with 32 KiB of callee headroom
+        // below SP; the argument words live above SP and the block is freed after the call.
+        uint32_t need = headroom + stack_bytes;
+        if (need < headroom || need > 16u * 1024u * 1024u) {
+            set_error("guest_call_raw: stack of %u words exceeds the scratch allocation bound", in->stack_words);
+            return -1;
+        }
+        scratch = rm_host_guest_alloc(NULL, need);
+        if (!scratch) {
+            set_error("guest_call_raw: cannot allocate %u-byte stack scratch (guest arena exhausted)", need);
+            return -1;
+        }
+        sp = scratch + headroom;
+        from_arena = 1;
+    }
+    // Save caller stack words before overwriting; they are restored after the call (the callee's own frame below SP is
+    // scratch and is not restored).
+    uint32_t *saved = NULL;
+    if (save_stack) {
+        saved = malloc(stack_bytes);
+        if (!saved) {
+            if (from_arena) rm_host_guest_free(NULL, scratch);
+            set_error("guest_call_raw: out of memory saving %u caller stack bytes", stack_bytes);
+            return -1;
+        }
+        memcpy(saved, G2H(sp), stack_bytes);
+    }
+    Cpu tmp = *cur;
+    for (int i = 0; i < 4; i++) tmp.r[i] = in->r[i];
+    memcpy(tmp.v.b, in->v, sizeof tmp.v.b);
+    tmp.r[13] = sp;
+    tmp.r[14] = 0;  // host-call return sentinel: the recompiled function returns to its host caller
+    tmp.pc = in->addr;
+    if (stack_bytes) memcpy(G2H(sp), in->stack, stack_bytes);
+    if (in->flags & RM_GUEST_RAW_ORIGINAL) guest_run_original(&tmp, in->addr);
+    else guest_run(&tmp, 0);
+    if (save_stack && saved) memcpy(G2H(sp), saved, stack_bytes);
+    free(saved);
+    if (from_arena) rm_host_guest_free(NULL, scratch);
+    for (int i = 0; i < 4; i++) out->r[i] = tmp.r[i];
+    out->r12 = tmp.r[12];
+    out->fpscr = tmp.fpscr;
+    memcpy(out->v, tmp.v.b, sizeof out->v);
+    return 0;
 }
 // P5: hard-float guest calls (AAPCS VFP): integer args r0-r3 (+stack, same as guest_call), then float args in
 // s0-s15 (floats array) OR double args in d0-d7 (doubles array); returns (r0, s0/f0, d0). Mixed float+double args in
@@ -4996,6 +5256,26 @@ static int ncall_addr(const RmHostApi *api, uint32_t addr, const uint32_t *args,
 static const RmNativeCallV1 g_call_api = {sizeof g_call_api, RM_CALL_API_VERSION, ncall_point, ncall_addr};
 RM_NATIVE_EXPORT const RmNativeCallV1 *rm_native_call_v1(void) { return &g_call_api; }
 
+// ---- raw full-frame guest call export (rm_native_guest_call_raw_v1; mod_native_guest_raw.h) ---------------------
+static RmMod *native_guest_owner(const RmHostApi *api) {
+    if (!api) return NULL;
+    // A native mod's game-thread HLE callback runs outside the RM dispatcher. Accept only a currently loaded mod's
+    // exact table there; never substitute another mod's table while an RM callback is already being dispatched.
+    if (g_native_running) return g_native_running->native_api == api ? g_native_running : NULL;
+    for (int i = 0; i < H->nmods; i++) {
+        RmMod *m = H->mods[i];
+        if (m->active && m->is_native && m->native_api == api) return m;
+    }
+    return NULL;
+}
+
+RM_NATIVE_EXPORT int rm_native_guest_call_raw_v1(const RmHostApi *api, const RmGuestCallRawV1 *in,
+                                                 RmGuestResultRawV1 *out) {
+    RmMod *m = native_guest_owner(api);
+    if (!m) { set_error("guest_call_raw: invalid or inactive native api"); return -1; }
+    return rm_host_guest_call_raw(m, in, out);
+}
+
 // Append-only so an old guest pointer cannot call a different mod after a reload.
 // As with hooks, register on the game thread and unload only after it quiesces.
 typedef struct { RmMod *owner; RmGuestCallback cb; } GuestSlot;
@@ -6322,31 +6602,61 @@ static RmCall *wasm_ctx_call(RmMod *mod, long long call_id) {
 }
 int rm_host_wasm_call_arg(RmMod *mod, long long call_id, int idx, uint32_t *out) {
     RmCall *c = wasm_ctx_call(mod, call_id);
-    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
-    if (idx >= 0 && idx < 4) { *out = c->args[idx]; call_note_read(c, mod, idx); return 0; }
-    if (idx >= 4 && idx < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(idx - 4)); call_note_read(c, mod, idx); return 0; }
-    set_error("argument index out of range (0..7)"); return -1;
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_arg_common(c, mod, idx, out);
 }
 int rm_host_wasm_call_set_arg(RmMod *mod, long long call_id, int idx, uint32_t value) {
     RmCall *c = wasm_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
-    if (idx >= 0 && idx < 4) { c->args[idx] = value; call_note_write(c, mod, idx, value); return 0; }
-    if (idx >= 4 && idx < 8) { ST32(c->entry_sp + 4u * (uint32_t)(idx - 4), value); call_note_write(c, mod, idx, value); return 0; }
-    set_error("argument index out of range (0..7)"); return -1;
+    return call_set_arg_common(c, mod, idx, value);
 }
 int rm_host_wasm_call_result(RmMod *mod, long long call_id, uint32_t *out) {
-    RmCall *c = wasm_ctx_call(mod, call_id);
-    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
-    *out = c->result;
-    call_note_read(c, mod, 8);
-    return 0;
+    return rm_host_wasm_call_result_at(mod, call_id, 0, out);
 }
 int rm_host_wasm_call_set_result(RmMod *mod, long long call_id, uint32_t value) {
+    return rm_host_wasm_call_set_result_at(mod, call_id, 0, value);
+}
+int rm_host_wasm_call_result_at(RmMod *mod, long long call_id, int idx, uint32_t *out) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
+    if (idx < 0 || idx > 3) { set_error("result index out of range (0..3)"); return -1; }
+    int slot = 0;
+    uint32_t *p = call_result_ptr(c, idx, &slot);
+    if (!p) { set_error("result index out of range (0..3)"); return -1; }
+    *out = *p;
+    call_note_read(c, mod, slot);
+    return 0;
+}
+int rm_host_wasm_call_set_result_at(RmMod *mod, long long call_id, int idx, uint32_t value) {
     RmCall *c = wasm_ctx_call(mod, call_id);
     if (!c) { set_error("invalid or inactive call handle"); return -1; }
-    c->result = value;
-    call_note_write(c, mod, 8, value);
+    if (idx < 0 || idx > 3) { set_error("result index out of range (0..3)"); return -1; }
+    int slot = 0;
+    uint32_t *p = call_result_ptr(c, idx, &slot);
+    if (!p) { set_error("result index out of range (0..3)"); return -1; }
+    *p = value;
+    call_note_write(c, mod, slot, value);
     return 0;
+}
+int rm_host_wasm_call_arg_vfp(RmMod *mod, long long call_id, int idx, uint32_t *out) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
+    return call_vfp_common(c, 0, idx, 0, out);
+}
+int rm_host_wasm_call_set_arg_vfp(RmMod *mod, long long call_id, int idx, uint32_t value) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_vfp_common(c, 0, idx, 1, &value);
+}
+int rm_host_wasm_call_result_vfp(RmMod *mod, long long call_id, int idx, uint32_t *out) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c || !out) { set_error("invalid or inactive call handle"); return -1; }
+    return call_vfp_common(c, 1, idx, 0, out);
+}
+int rm_host_wasm_call_set_result_vfp(RmMod *mod, long long call_id, int idx, uint32_t value) {
+    RmCall *c = wasm_ctx_call(mod, call_id);
+    if (!c) { set_error("invalid or inactive call handle"); return -1; }
+    return call_vfp_common(c, 1, idx, 1, &value);
 }
 int rm_host_wasm_call_next(RmMod *mod, long long call_id) {
     RmCall *c = wasm_ctx_call(mod, call_id);
@@ -6426,20 +6736,14 @@ RM_NATIVE_EXPORT int rm_native_call_origin(const RmHostApi *api, RmCallHandle *h
 static int n_call_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t *out) {
     RmCall *c = native_call_ctx(api, h);
     RmMod *m = native_api_mod(api);
-    if (!c || !out) { set_error("invalid call handle"); return -1; }
-    if (index >= 0 && index < 4) { *out = c->args[index]; call_note_read(c, m, index); return 0; }
-    if (index >= 4 && index < 8) { *out = LD32(c->entry_sp + 4u * (uint32_t)(index - 4)); call_note_read(c, m, index); return 0; }
-    set_error("argument index out of range (0..7)");
-    return -1;
+    if (!c || !m || !out) { set_error("invalid call handle"); return -1; }
+    return call_arg_common(c, m, index, out);
 }
 static int n_call_set_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t value) {
     RmCall *c = native_call_ctx(api, h);
     RmMod *m = native_api_mod(api);
-    if (!c) { set_error("invalid call handle"); return -1; }
-    if (index >= 0 && index < 4) { c->args[index] = value; call_note_write(c, m, index, value); return 0; }
-    if (index >= 4 && index < 8) { ST32(c->entry_sp + 4u * (uint32_t)(index - 4), value); call_note_write(c, m, index, value); return 0; }
-    set_error("argument index out of range (0..7)");
-    return -1;
+    if (!c || !m) { set_error("invalid call handle"); return -1; }
+    return call_set_arg_common(c, m, index, value);
 }
 static int n_call_result(const RmHostApi *api, RmCallHandle *h, uint32_t *out) {
     RmCall *c = native_call_ctx(api, h);
@@ -6505,6 +6809,74 @@ RM_NATIVE_EXPORT int rm_native_call_f64_set(const RmHostApi *api, RmCallHandle *
     memcpy(&cpu->v.df[v->index], &v->value, sizeof v->value);
     return 0;
 }
+
+// Optional rm_native_call_frame_v1: extended hook call-frame access (Lua/WASM use the same core helpers).
+static int ncf_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t *out) {
+    RmCall *c = native_call_ctx(api, h);
+    RmMod *m = native_api_mod(api);
+    if (!c || !m || !out) { set_error("invalid call handle"); return -1; }
+    return call_arg_common(c, m, index, out);
+}
+static int ncf_set_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t value) {
+    RmCall *c = native_call_ctx(api, h);
+    RmMod *m = native_api_mod(api);
+    if (!c || !m) { set_error("invalid call handle"); return -1; }
+    return call_set_arg_common(c, m, index, value);
+}
+static int ncf_result(const RmHostApi *api, RmCallHandle *h, int index, uint32_t *out) {
+    RmCall *c = native_call_ctx(api, h);
+    RmMod *m = native_api_mod(api);
+    if (!c || !m || !out) { set_error("invalid call handle"); return -1; }
+    if (index < 0 || index > 3) { set_error("result index out of range (0..3)"); return -1; }
+    int slot = 0;
+    uint32_t *p = call_result_ptr(c, index, &slot);
+    if (!p) { set_error("result index out of range (0..3)"); return -1; }
+    *out = *p;
+    call_note_read(c, m, slot);
+    return 0;
+}
+static int ncf_set_result(const RmHostApi *api, RmCallHandle *h, int index, uint32_t value) {
+    RmCall *c = native_call_ctx(api, h);
+    RmMod *m = native_api_mod(api);
+    if (!c || !m) { set_error("invalid call handle"); return -1; }
+    if (index < 0 || index > 3) { set_error("result index out of range (0..3)"); return -1; }
+    int slot = 0;
+    uint32_t *p = call_result_ptr(c, index, &slot);
+    if (!p) { set_error("result index out of range (0..3)"); return -1; }
+    *p = value;
+    call_note_write(c, m, slot, value);
+    return 0;
+}
+static int ncf_vfp_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t *out) {
+    RmCall *c = native_call_ctx(api, h);
+    if (!c || !out) { set_error("invalid call handle"); return -1; }
+    if (g_native_running != c->cur_mod || c->cur_mod->native_api != api) { set_error("invalid call handle"); return -1; }
+    return call_vfp_common(c, 0, index, 0, out);
+}
+static int ncf_set_vfp_arg(const RmHostApi *api, RmCallHandle *h, int index, uint32_t value) {
+    RmCall *c = native_call_ctx(api, h);
+    if (!c) { set_error("invalid call handle"); return -1; }
+    if (g_native_running != c->cur_mod || c->cur_mod->native_api != api) { set_error("invalid call handle"); return -1; }
+    return call_vfp_common(c, 0, index, 1, &value);
+}
+static int ncf_vfp_result(const RmHostApi *api, RmCallHandle *h, int index, uint32_t *out) {
+    RmCall *c = native_call_ctx(api, h);
+    if (!c || !out) { set_error("invalid call handle"); return -1; }
+    if (g_native_running != c->cur_mod || c->cur_mod->native_api != api) { set_error("invalid call handle"); return -1; }
+    return call_vfp_common(c, 1, index, 0, out);
+}
+static int ncf_set_vfp_result(const RmHostApi *api, RmCallHandle *h, int index, uint32_t value) {
+    RmCall *c = native_call_ctx(api, h);
+    if (!c) { set_error("invalid call handle"); return -1; }
+    if (g_native_running != c->cur_mod || c->cur_mod->native_api != api) { set_error("invalid call handle"); return -1; }
+    return call_vfp_common(c, 1, index, 1, &value);
+}
+static const RmNativeCallFrameV1 g_call_frame_api = {
+    sizeof g_call_frame_api, RM_CALL_FRAME_API_VERSION,
+    ncf_arg, ncf_set_arg, ncf_result, ncf_set_result,
+    ncf_vfp_arg, ncf_set_vfp_arg, ncf_vfp_result, ncf_set_vfp_result,
+};
+RM_NATIVE_EXPORT const RmNativeCallFrameV1 *rm_native_call_frame_v1(void) { return &g_call_frame_api; }
 
 static int n_hit_context(const RmHostApi *api, RmCallHandle *h, RmHitInfo *out) {
     RmCall *c = native_call_ctx(api, h);

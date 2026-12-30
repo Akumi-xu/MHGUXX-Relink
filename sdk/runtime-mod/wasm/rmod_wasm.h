@@ -296,10 +296,41 @@ RM_IMPORT("rm_call_arg") extern int rm_call_arg(int call_id, int index);
 RM_IMPORT("rm_call_set_arg") extern int rm_call_set_arg(int call_id, int index, int value);
 RM_IMPORT("rm_call_result") extern int rm_call_result(int call_id);
 RM_IMPORT("rm_call_set_result") extern int rm_call_set_result(int call_id, int value);
+// Extended hook call frame (optional host capability; all return -1 on error / invalid index):
+// index 0..3 = r0-r3; call_arg/call_set_arg also accept entry stack words 4..4099 (mapped-checked).
+// result r0..r3 (call_result_r / call_set_result_r; index 0..3). VFP/SIMD raw words 0..63 (s0-s63 / d0-d31 / q0-q15;
+// little-endian words): call_arg_vfp/call_set_arg_vfp (BEFORE/AROUND before call_next/REPLACE) and
+// call_result_vfp/call_set_result_vfp (AFTER/AROUND after call_next/REPLACE; write before next to supply a result).
+// A host without these imports makes the module fail to load.
+RM_IMPORT("rm_call_result_r") extern int rm_call_result_r(int call_id, int index);
+RM_IMPORT("rm_call_set_result_r") extern int rm_call_set_result_r(int call_id, int index, int value);
+RM_IMPORT("rm_call_arg_vfp") extern int rm_call_arg_vfp(int call_id, int index);
+RM_IMPORT("rm_call_set_arg_vfp") extern int rm_call_set_arg_vfp(int call_id, int index, int value);
+RM_IMPORT("rm_call_result_vfp") extern int rm_call_result_vfp(int call_id, int index);
+RM_IMPORT("rm_call_set_result_vfp") extern int rm_call_set_result_vfp(int call_id, int index, int value);
 RM_IMPORT("rm_call_next") extern int rm_call_next(int call_id);
 RM_IMPORT("rm_call_skip") extern int rm_call_skip(int call_id, int value);
 RM_IMPORT("rm_guest_call") extern int rm_guest_call(int addr, int a0, int a1, int a2, int a3);
 RM_IMPORT("rm_guest_call8") extern int rm_guest_call8(int addr, int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7);
+// Raw full-frame guest call: arbitrary stack words + full 256-byte VFP/SIMD file. r: 4 words r0-r3 (NULL = zeros);
+// stack: stack_words words at SP+0.. (NULL iff stack_words == 0; max 1,048,576 words / 4 MiB); v: 64 raw VFP words
+// (NULL = zeros); flags: bit0 RM_GUEST_RAW_ORIGINAL bypasses all entry hooks (Forge original/replay semantics), other
+// bits 0; out: 70 words = r0-r3 (0..3), r12 (4), fpscr (5), VFP words s0-s63 (6..69); all pointers are WASM memory
+// addresses, bounds-checked before use. rm_call_point_raw resolves a named point and defaults nothing: pass flags=1
+// for replay/original. Both return 0 on success, -1 on error (host last_error has the reason).
+// Unlike Lua frame tables (f/d convenience), WASM passes raw 32-bit words; encode floats/doubles in the module
+// (e.g. by writing float bits into the v array). Maximum stack / VFP limits are the host's.
+#ifndef RM_GUEST_RAW_ORIGINAL
+#define RM_GUEST_RAW_ORIGINAL 1u
+#endif
+#ifndef RM_GUEST_RAW_MAX_STACK_WORDS
+#define RM_GUEST_RAW_MAX_STACK_WORDS 1048576u
+#endif
+RM_IMPORT("rm_guest_call_raw") extern int rm_guest_call_raw(int addr, const unsigned *r, const unsigned *stack,
+                                                            int stack_words, const unsigned *v, int flags, unsigned *out);
+RM_IMPORT("rm_call_point_raw") extern int rm_call_point_raw(const char *name, int name_len, const unsigned *r,
+                                                            const unsigned *stack, int stack_words, const unsigned *v,
+                                                            int flags, unsigned *out);
 // P5: structured hit context for the current game.hit.damage / game.hit.settle / game.monster.apply hook call.
 // `out` points to >=31 x u32 (layout below; 124 bytes; host fills all used words):
 //  0 attacker, 1 attacker_is_player, 2 is_local, 3 target, 4 target_id, 5 part, 6 damage, 7 kind,

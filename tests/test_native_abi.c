@@ -12,6 +12,7 @@
 #include "mod_native_net.h"
 #include "mod_native_proxy.h"
 #include "mod_native_call.h"
+#include "mod_native_guest_raw.h"
 #include "mod_native_touch.h"
 #include "mod_native_touch_stream.h"
 
@@ -54,6 +55,22 @@ _Static_assert(sizeof(RmNativeProxyV1) == 48 && offsetof(RmNativeProxyV1, create
                offsetof(RmNativeProxyV1, model) == 24 && offsetof(RmNativeProxyV1, destroy) == 40, "native proxy v1");
 _Static_assert(sizeof(RmNativeCallV1) == 24 && offsetof(RmNativeCallV1, call_point) == 8 &&
                offsetof(RmNativeCallV1, call_addr) == 16, "native call v1");
+_Static_assert(sizeof(RmGuestCallRawV1) == 304 && offsetof(RmGuestCallRawV1, flags) == 8 &&
+               offsetof(RmGuestCallRawV1, addr) == 12 && offsetof(RmGuestCallRawV1, r) == 16 &&
+               offsetof(RmGuestCallRawV1, stack_words) == 32 && offsetof(RmGuestCallRawV1, reserved) == 36 &&
+               offsetof(RmGuestCallRawV1, stack) == 40 && offsetof(RmGuestCallRawV1, v) == 48,
+               "raw guest call input v1");
+_Static_assert(sizeof(RmGuestResultRawV1) == 288 && offsetof(RmGuestResultRawV1, r) == 8 &&
+               offsetof(RmGuestResultRawV1, r12) == 24 && offsetof(RmGuestResultRawV1, fpscr) == 28 &&
+               offsetof(RmGuestResultRawV1, v) == 32, "raw guest call output v1");
+_Static_assert(RM_GUEST_RAW_VERSION == 1 && RM_GUEST_RAW_ORIGINAL == 1 &&
+               RM_GUEST_RAW_MAX_STACK_WORDS == 1048576 && RM_GUEST_RAW_VFP_WORDS == 64,
+               "raw guest call constants");
+_Static_assert(sizeof(RmNativeCallFrameV1) == 72 && offsetof(RmNativeCallFrameV1, arg) == 8 &&
+               offsetof(RmNativeCallFrameV1, result) == 24 && offsetof(RmNativeCallFrameV1, arg_vfp) == 40 &&
+               offsetof(RmNativeCallFrameV1, result_vfp) == 56 && offsetof(RmNativeCallFrameV1, set_result_vfp) == 64,
+               "native call frame v1");
+_Static_assert(RM_CALL_FRAME_API_VERSION == 1 && RM_CALL_STACK_ARG_MAX == 4096, "call frame constants");
 _Static_assert(sizeof(RmNativeTouchButtonV2) == 40 && offsetof(RmNativeTouchButtonV2, add) == 8 &&
                offsetof(RmNativeTouchButtonV2, set) == 16 && offsetof(RmNativeTouchButtonV2, remove) == 24 &&
                offsetof(RmNativeTouchButtonV2, state) == 32, "native touch button v2");

@@ -53,6 +53,8 @@ extern "C" {
 // v17 (with v13 fallback). Check fields before use: (api->version >= 18 && api->size >= ...) or RM_HOST_HAS_FIELD.
 #define RM_NATIVE_ABI_MIN 13
 #define RM_NATIVE_ABI_MAX RM_NATIVE_API_VERSION
+// Largest stack argument index range accepted by call_arg/call_set_arg (indexes 4..4+RM_CALL_STACK_ARG_MAX-1).
+#define RM_CALL_STACK_ARG_MAX 4096u
 #define RM_HOST_HAS_FIELD(api, field) \
     ((api)->version >= 17 && (api)->size >= offsetof(RmHostApi, field) + sizeof(((const RmHostApi *)0)->field))
 
@@ -88,6 +90,7 @@ typedef int (*RmCallOriginFn)(const RmHostApi *, RmCallHandle *, RmCallOrigin *)
 
 // L1 gameplay structs (RmHitInfo etc.) live in mod_native_gameplay.h; include kept for existing mods/code.
 #include "mod_native_gameplay.h"
+#include "mod_native_guest_raw.h"
 typedef int (*RmNativeHitDetailV1)(const RmHostApi *, RmCallHandle *, RmHitDetailV1 *);
 
 // Hook callback. `call` is only valid during this callback (and nested call_next/terminal handling).
@@ -289,9 +292,13 @@ struct RmHostApi {
     int (*hook_add_addr)(const RmHostApi *api, uint32_t addr, int phase, int priority, RmHookFn fn, void *user,
                          int flags, int *out_handle);
     int (*hook_remove)(const RmHostApi *api, int handle);
-    // Call helpers: return 0 on success, -1 on error. `index`: 0..3 registers, 4..7 stack words.
+    // Call helpers: return 0 on success, -1 on error. `index`: 0..3 registers (r0-r3), 4..4+RM_CALL_STACK_ARG_MAX-1
+    // entry stack words at entry_sp + 4*(index-4); each stack access is validated with kernel_mapped. The first four
+    // stack words (4..7) keep their legacy conflict tracking; caller-saved VFP/SIMD is reachable through the optional
+    // rm_native_call_frame_v1 export (mod_native_call.h). Legacy 0..7 calls are unchanged.
     int (*call_arg)(const RmHostApi *api, RmCallHandle *call, int index, uint32_t *out);
     int (*call_set_arg)(const RmHostApi *api, RmCallHandle *call, int index, uint32_t value);
+    // result reads/writes r0; multi-register results use rm_native_call_frame_v1.
     int (*call_result)(const RmHostApi *api, RmCallHandle *call, uint32_t *out);
     int (*call_set_result)(const RmHostApi *api, RmCallHandle *call, uint32_t value);
     // v15: structured hit settlement context for the current game.hit.settle call (0 on success, -1 on error)

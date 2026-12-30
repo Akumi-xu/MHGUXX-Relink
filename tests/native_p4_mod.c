@@ -6,6 +6,7 @@
 #include "mod_native_net.h"
 #include "mod_native_proxy.h"
 #include "mod_native_call.h"
+#include "mod_native_guest_raw.h"
 #include "mod_native_touch.h"
 #include "mod_native_touch_stream.h"
 #include <stdio.h>
@@ -13,8 +14,10 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#define RESOLVE(name) GetProcAddress(GetModuleHandleW(NULL), name)
 #else
 #include <dlfcn.h>
+#define RESOLVE(name) dlsym(RTLD_DEFAULT, name)
 #endif
 
 RM_NATIVE_EXPORT const RmInterfaceHeader *rmod_query_interface(const char *name, uint32_t abi) {
@@ -90,6 +93,149 @@ static int test_fp_result(const RmHostApi *api) {
     return invoke(api, &call, &out) < 0 && call.r0 == 0;
 }
 
+static const RmNativeCallFrameV1 *g_cf;
+static int g_raw_before_bad, g_raw_around_bad, g_raw_after_bad, g_hit_bad;
+
+// Native raw-call hooks at game.item.effect (test stub 0x4FAFC4): exercise extended stack args, VFP words and
+// r1-r3 results through both the legacy api->call_arg helpers and rm_native_call_frame_v1.
+static void on_raw_before(RmCallHandle *call, const RmHostApi *api, void *user) {
+    (void)user;
+    uint32_t v = 0, w = 0;
+    int b = 0;
+    if (!g_cf) b |= 1;
+    else {
+        if (api->call_arg(api, call, 14, &v) != 0 || v != 0x0B) b |= 2;
+        if (api->call_set_arg(api, call, 14, 0x0C) != 0) b |= 4;
+        if (api->call_arg(api, call, 14, &v) != 0 || v != 0x0C) b |= 8;
+        if (api->call_arg(api, call, 5000, &v) != -1 || api->call_set_arg(api, call, 5000, 1) != -1) b |= 16;
+        if (g_cf->arg(api, call, 10, &v) != 0 || v != 0x07) b |= 32;
+        if (g_cf->set_arg(api, call, 8, 0x2005) != 0 || g_cf->arg(api, call, 8, &v) != 0 || v != 0x2005) b |= 64;
+        if (g_cf->arg(api, call, 5000, &v) != -1) b |= 128;
+        if (g_cf->arg_vfp(api, call, 0, &v) != 0 || v != 0x3FC00000u) b |= 256;
+        if (g_cf->arg_vfp(api, call, 64, &v) != -1) b |= 512;
+        if (g_cf->result_vfp(api, call, 0, &w) != -1) b |= 1024;
+        if (g_cf->set_arg(api, call, 0, 0x101) != 0) b |= 2048;
+        if (g_cf->set_arg_vfp(api, call, 2, 0x40800000u) != 0) b |= 4096;
+    }
+    if (b) g_raw_before_bad = 1;
+}
+static void on_raw_around(RmCallHandle *call, const RmHostApi *api, void *user) {
+    (void)user;
+    uint32_t v = 0, r = 0;
+    int b = 0;
+    if (!g_cf) b |= 1;
+    else {
+        if (g_cf->arg_vfp(api, call, 0, &v) != 0 || v != 0x3FC00000u) b |= 2;
+        if (api->call_next(api, call) != 0) { b |= 4; goto done; }
+        if (api->call_result(api, call, &r) != 0 || r != 0x111u) b |= 8;
+        if (g_cf->result(api, call, 1, &v) != 0 || v != 0x22u) b |= 16;
+        if (g_cf->result(api, call, 2, &v) != 0 || v != 0x0Cu) b |= 32;
+        if (g_cf->result(api, call, 3, &v) != 0 || v != 0x7Cu) b |= 64;
+        if (g_cf->result(api, call, 4, &v) != -1 || g_cf->result(api, call, -1, &v) != -1) b |= 128;
+        if (g_cf->arg_vfp(api, call, 0, &v) != -1) b |= 256;
+        if (g_cf->result_vfp(api, call, 0, &v) != 0 || v != 0x41000000u) b |= 512;
+        if (g_cf->set_result(api, call, 1, 0x122u) != 0 || g_cf->set_result(api, call, 2, 0x130Cu) != 0 ||
+            g_cf->set_result(api, call, 3, 0x1007Cu) != 0) b |= 1024;
+        if (g_cf->set_result_vfp(api, call, 0, 0x40900000u) != 0 || g_cf->set_result_vfp(api, call, 63, 0xCAFEBABEu) != 0) b |= 2048;
+    }
+done:
+    if (b) g_raw_around_bad = 1;
+}
+static void on_raw_after(RmCallHandle *call, const RmHostApi *api, void *user) {
+    (void)user;
+    if (!g_cf) { g_raw_after_bad = 1; return; }
+    uint32_t r = 0, v = 0;
+    if (api->call_result(api, call, &r) != 0 || r != 0x111u) g_raw_after_bad = 1;
+    if (g_cf->result(api, call, 1, &v) != 0 || v != 0x122u) g_raw_after_bad = 1;
+    if (g_cf->result(api, call, 2, &v) != 0 || v != 0x130Cu) g_raw_after_bad = 1;
+    if (g_cf->result(api, call, 3, &v) != 0 || v != 0x1007Cu) g_raw_after_bad = 1;
+    if (g_cf->result_vfp(api, call, 0, &v) != 0 || v != 0x40900000u) g_raw_after_bad = 1;
+    if (g_cf->result_vfp(api, call, 63, &v) != 0 || v != 0xCAFEBABEu) g_raw_after_bad = 1;
+    if (g_cf->arg_vfp(api, call, 0, &v) != -1) g_raw_after_bad = 1;
+    if (g_cf->set_result(api, call, 0, 0x1111u) != 0) g_raw_after_bad = 1;
+    if (g_cf->set_result_vfp(api, call, 63, 0xDEADBEEFu) != 0) g_raw_after_bad = 1;
+}
+// Unmapped stack access check on game.hit: entry SP 0x10000000 -> arg index 1028 is 0x10001000 (past the fake page).
+static void on_hit_frame(RmCallHandle *call, const RmHostApi *api, void *user) {
+    (void)user;
+    uint32_t v = 0;
+    if (!g_cf) { g_hit_bad = 1; return; }
+    if (g_cf->arg(api, call, 8, &v) != 0) g_hit_bad = 1;
+    if (g_cf->arg(api, call, 1028, &v) != -1) g_hit_bad = 1;
+    if (api->call_arg(api, call, 1028, &v) != -1) g_hit_bad = 1;
+    if (g_cf->result_vfp(api, call, 0, &v) != -1) g_hit_bad = 1;
+}
+
+static int test_guest_raw(const RmHostApi *api) {
+    RmGuestCallRawFnV1 invoke = (RmGuestCallRawFnV1)RESOLVE(RM_NATIVE_GUEST_RAW_V1_NAME);
+    if (!invoke || !g_cf) return 0;
+    uint32_t st[12] = {0x10, 0x20, 0x30, 0x40, 0x1005, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C};
+    uint32_t v[64] = {0};
+    v[0] = 0x3FC00000u;
+    v[1] = 0x40200000u;
+    v[2] = 0x40400000u;
+    v[4] = 0;
+    v[5] = 0x40208000u;
+    v[32] = 0x12345678u;
+    RmGuestCallRawV1 in;
+    memset(&in, 0, sizeof in);
+    in.size = (uint32_t)sizeof in;
+    in.version = RM_GUEST_RAW_VERSION;
+    in.addr = api->point_addr(api, "game.item.effect");
+    in.r[0] = 1;
+    in.r[1] = 2;
+    in.r[2] = 0;
+    in.r[3] = 4;
+    in.stack = st;
+    in.stack_words = 12;
+    memcpy(in.v, v, sizeof v);
+    if (!in.addr) return 0;
+    // Hooked path: BEFORE sets r0/s2/stack, AROUND/AFTER read and rewrite r1-r3/VFP results.
+    RmGuestResultRawV1 out;
+    memset(&out, 0, sizeof out);
+    out.size = (uint32_t)sizeof out;
+    out.version = RM_GUEST_RAW_VERSION;
+    if (invoke(api, &in, &out) != 0) return 0;
+    if (out.r[0] != 0x1111u || out.r[1] != 0x122u || out.r[2] != 0x130Cu || out.r[3] != 0x1007Cu) return 0;
+    if (out.r12 != 0x12122005u || out.fpscr != 0x03000006u) return 0;
+    if (out.v[0] != 0x40900000u || out.v[3] != 0x40D00000u || out.v[5] != 0x40308000u ||
+        out.v[32] != 0xEDCBA987u || out.v[63] != 0xDEADBEEFu) return 0;
+    // Original bypass: RM_GUEST_RAW_ORIGINAL skips before/around/after hooks (base frame results).
+    in.flags = RM_GUEST_RAW_ORIGINAL;
+    memset(&out, 0, sizeof out);
+    out.size = (uint32_t)sizeof out;
+    out.version = RM_GUEST_RAW_VERSION;
+    if (invoke(api, &in, &out) != 0) return 0;
+    if (out.r[0] != 0x11u || out.r[1] != 0x22u || out.r[2] != 0x0Cu || out.r[3] != 0x7Bu) return 0;
+    if (out.r12 != 0x12121005u || out.fpscr != 0x03000006u) return 0;
+    if (out.v[0] != 0x40E00000u || out.v[3] != 0x40B00000u || out.v[5] != 0x40308000u ||
+        out.v[32] != 0xEDCBA987u || out.v[63] != 0xC0DE0007u) return 0;
+    // Error paths: output untouched, no target execution.
+    out.r[0] = 0xDEADBEEFu;
+    in.flags = 2;
+    if (invoke(api, &in, &out) != -1 || out.r[0] != 0xDEADBEEFu) return 0;
+    in.flags = 0;
+    in.version = 2;
+    if (invoke(api, &in, &out) != -1) return 0;
+    in.version = RM_GUEST_RAW_VERSION;
+    in.stack_words = RM_GUEST_RAW_MAX_STACK_WORDS + 1;
+    if (invoke(api, &in, &out) != -1) return 0;
+    in.stack_words = 12;
+    in.stack = NULL;
+    if (invoke(api, &in, &out) != -1) return 0;
+    in.stack = st;
+    in.addr = 0xDEADBEEFu;
+    if (invoke(api, &in, &out) != -1) return 0;
+    in.addr = api->point_addr(api, "game.item.effect");
+    RmGuestCallRawV1 shortin = in;
+    shortin.size--;
+    if (invoke(api, &shortin, &out) != -1) return 0;
+    in.reserved = 1;
+    if (invoke(api, &in, &out) != -1) return 0;
+    in.reserved = 0;
+    return g_raw_before_bad == 0 && g_raw_around_bad == 0 && g_raw_after_bad == 0 && g_hit_bad == 0;
+}
+
 static int g_frame_done;
 
 static int hud_handle;
@@ -138,6 +284,7 @@ static void on_frame(const RmHostApi *api, void *user, const char *name, double 
     uint32_t fpi[4] = {0x1234u, 0u, 5001u, 0x81u}; float fpf[3] = {6.0f, 0.0f, 1.0f};
     uint32_t fpr = 0; float fpf0 = 0; double fpd0 = 0;
     int fp_ok = api->guest_call_fp(api, 0x220108, fpi, 4, fpf, 3, NULL, 0, &fpr, &fpf0, &fpd0) == 0 && fpr == 0x600du && fpf0 == 6.0f;
+    int raw_ok = test_guest_raw(api);
     fp_ok = fp_ok && test_guest_ex(api) && test_fp_result(api);
     api->input_mouse_free(api, 1);
     // v10 guest arena + ARM execution (headless stub sums args; real game executes mov/bx-lr bytes)
@@ -152,14 +299,17 @@ static void on_frame(const RmHostApi *api, void *user, const char *name, double 
         api->guest_free(api, ga);
     }
     char msg[220];
-    snprintf(msg, sizeof msg, "down=%d pressed=%d key=%s mouse=%.1f/%u/%d btn2=%d guest=%d/%u sticks=%.1f/%.1f/%.1f/%.1f touch=%d/%.0f/%.0f fp=%d",
-             down, pr, kp ? key : "-", x, btn, inside, pad, gok, gout, slx, sly, srx, sry, touch, tx, ty, fp_ok);
+    snprintf(msg, sizeof msg, "down=%d pressed=%d key=%s mouse=%.1f/%u/%d btn2=%d guest=%d/%u sticks=%.1f/%.1f/%.1f/%.1f touch=%d/%.0f/%.0f fp=%d raw=%d",
+             down, pr, kp ? key : "-", x, btn, inside, pad, gok, gout, slx, sly, srx, sry, touch, tx, ty, fp_ok, raw_ok);
     api->notify(api, "native-p4", msg);
     api->input_mouse_free(api, 0);
 }
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (!api || api->size < sizeof(RmHostApi) || api->version != RM_NATIVE_API_VERSION) return 1;
+    const RmNativeCallFrameV1 *(*get_cf)(void) = (const RmNativeCallFrameV1 *(*)(void))RESOLVE(RM_NATIVE_CALL_FRAME_V1_NAME);
+    g_cf = get_cf ? get_cf() : NULL;
+    if (!g_cf || g_cf->abi != RM_CALL_FRAME_API_VERSION || g_cf->size != sizeof *g_cf) return 66;
     const RmNativeRenderV1 *rr;
     // keybind rows
     const char *rows[32];
@@ -248,6 +398,11 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     if (api->shared_delete(api, "native-p4.kv") != 0 || api->shared_exists(api, "native-p4.kv")) return 42;
     int h = 0;
     if (api->event_add(api, "host.frame", 0, on_frame, NULL, &h) != 0) return 20;
+    int raw_h = 0;
+    if (api->hook_add(api, "game.item.effect", RM_HOOK_BEFORE, 10, on_raw_before, NULL, 0, &raw_h) != 0 ||
+        api->hook_add(api, "game.item.effect", RM_HOOK_AROUND, 10, on_raw_around, NULL, 0, &raw_h) != 0 ||
+        api->hook_add(api, "game.item.effect", RM_HOOK_AFTER, 10, on_raw_after, NULL, 0, &raw_h) != 0 ||
+        api->hook_add(api, "game.hit", RM_HOOK_BEFORE, 0, on_hit_frame, NULL, 0, &raw_h) != 0) return 67;
 #ifdef _WIN32
     const RmNativeRenderV1 *(*get_render)(void) = (const RmNativeRenderV1 *(*)(void))GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_RENDER_V1_NAME);
 #else

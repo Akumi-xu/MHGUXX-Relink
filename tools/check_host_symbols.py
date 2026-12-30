@@ -72,7 +72,8 @@ EXPORTS.extend(["rm_native_monster_action_v1", "rm_native_monster_action_state_v
                 "rm_native_monster_op_v1", "rm_native_monster_trace_v1", "rm_native_monster_world_v1", "rm_native_monster_combat_v1",
                 "rm_native_monster_pose_v1"])
 EXPORTS += ["rm_native_guest_arena_stats", "rm_native_query_interface",
-            "rm_native_shared_key_v1", "rm_native_catalog_v1", "rm_native_register_monsters_v1", "rm_native_register_monsters_v2", "rm_native_pcm_v1"]
+            "rm_native_shared_key_v1", "rm_native_catalog_v1", "rm_native_register_monsters_v1", "rm_native_register_monsters_v2", "rm_native_pcm_v1",
+            "rm_native_guest_call_raw_v1", "rm_native_call_frame_v1"]
 
 
 class PE:

@@ -12,9 +12,9 @@
 > - **已实机**：有 `docs/evidence/` 下的真实游戏日志/截图（如 run122/130/137/153 结算、run139/140 公会卡图标、run148 commands、run187 模组字体、run190/194/195 shader、run201 触控、run192/193 代理模型/道具重放等）。
 > - **仅离线验证**：当前只有无头/回放/嵌入式 GU 测试或工具链验证，真实游戏尚未逐项验收（典型：§5.3.8 的原生注册/动作/狩技/工房/战灰/交易/原生菜单行/内容表、RMS1 菜单和私有动画播放、旧 SDK 混用、空中/弹道/SP、联机包回放；`art_capacity`/`art_compatible`/`art_ready` 钩子；§5.3.2 的 MCA/DSP 混音与新 Opus 编解码）。
 > - **待实机**：已实现且离线/回放通过，但缺逐屏或实际操作验收；清单见 STATUS“仍需实机”与 [P2-HELP-WANTED.md](P2-HELP-WANTED.md) §1–§4（狩技/换装/工房菜单逐屏、战灰操作、贴身挥击、狩技条、狩猎中的实际扣血、交易与图标逐屏显示/恢复、存档往返、真实任务/场景、新编码 Opus 与 15.arc 语音；Windows/Android/OHOS 由项目方/贡献者验收）。
-> - **未实现**（边界，勿按已支持开发）：自定义武器模型网格与对 VB/IB 内容的实质修改/上传（dirty/GPU 同步；`rm.nvn_draw` 只提供读取与安全同字节写回，已实机）；Forge 侧共享状态写入适配器；Prowler/猫的装备、风格与成长 API；全局游戏语言表替换；默认（非 `native=true`）注册路径的 GU 原生菜单注入；原始整帧/全帧层（raw full-frame）。各节明列的其它接口限制（`guest_call`/`call_point` 仅 ≤8 个 u32、浮点未支持；Opus 仅接受游戏自有容器格式等）继续有效。
+> - **未实现**（边界，勿按已支持开发）：自定义武器模型网格与对 VB/IB 内容的实质修改/上传（dirty/GPU 同步；`rm.nvn_draw` 只提供读取与安全同字节写回，已实机）；Forge 侧共享状态写入适配器；Prowler/猫的装备、风格与成长 API；全局游戏语言表替换；默认（非 `native=true`）注册路径的 GU 原生菜单注入。各节明列的其它接口限制（旧 `guest_call`/`call_point`/`rm_native_call_v1` 仅 ≤8 个 u32；Opus 仅接受游戏自有容器格式等）继续有效；任意栈参数/完整 VFP/SIMD/多返回请用 §M5-12 的 raw 全帧层（`rm.guest_call_raw`/`rm.call_point_raw`/`rm_native_guest_call_raw_v1`）与 hook 调用帧扩展（`rm.call_arg` 4..4099、`rm.call_arg_vfp`/`rm.call_result_vfp`、`rm_native_call_frame_v1`）。
 >
-> 证据引用：可入库的实机证据统一在 `docs/evidence/`（索引 [evidence/README.md](evidence/README.md)）；文中早期 `.work/p5-real/...` 为当时工作区日志（未入库，仅作历史记录）。STATUS 顶部快照时点为 run224/`1.0-preview`（59 导出）；其后合并的 PR #71–#75 补充了 WASM LDN 端点/状态、hook 与 LDN 诊断、`rm_native_net_ldn_status_v1`，随后新增只读任务队员查询 `rm_native_quest_party_v1`（PR #76）与按猎人风格分发 Hook 的 `rm_native_style_query_v1`/`rm_native_style_filter_v1`（PR #77），当前导出 63 项，见 `tools/check_host_symbols.py` 与 §M5-6、§5.3.8（RMS1），验收状态仍以 STATUS/证据为准。若本文与 STATUS/代码/测试不一致，改本文并保留上述状态用词。
+> 证据引用：可入库的实机证据统一在 `docs/evidence/`（索引 [evidence/README.md](evidence/README.md)）；文中早期 `.work/p5-real/...` 为当时工作区日志（未入库，仅作历史记录）。STATUS 顶部快照时点为 run224/`1.0-preview`（59 导出）；其后合并的 PR #71–#75 补充了 WASM LDN 端点/状态、hook 与 LDN 诊断、`rm_native_net_ldn_status_v1`，随后新增只读任务队员查询 `rm_native_quest_party_v1`（PR #76）与按猎人风格分发 Hook 的 `rm_native_style_query_v1`/`rm_native_style_filter_v1`（PR #77），随后又新增 raw 全帧调用与 hook 调用帧导出 `rm_native_guest_call_raw_v1`/`rm_native_call_frame_v1`（§M5-12），当前导出 **65** 项，见 `tools/check_host_symbols.py` 与 §M5-6、§M5-12、§5.3.8（RMS1），验收状态仍以 STATUS/证据为准。若本文与 STATUS/代码/测试不一致，改本文并保留上述状态用词。
 ## 目录
 
 1. [Runtime Mod 作者入门（Lua / WASM / native）](#1-runtime-mod-作者入门lua--wasm--native) — 原 `RUNTIME-MOD-AUTHORING.md`
@@ -138,10 +138,10 @@ after = dep-lib
 
 - **F1 行**：`rm.setting_bool/int/choice/text/float/action{ id, page='mods', key, label, help, label_key, help_key, default, choices, min, max, step, fn }`；`rm.config_get_bool/int/choice/text/float(key)`。
 - **入口钩子**：`rm.hook(point_or_addr, phase, priority, fn [, flags]) -> handle`，`rm.hook_remove(handle)`；phase：`rm.BEFORE`/`rm.AROUND`/`rm.AFTER`/`rm.REPLACE`；命名点（共 21 个，注册于 `runtime/runtime_mod_gameplay.c`；run190 新增的 6 个见 §M5-5）：`game.update`、`game.hit`、`game.hit.damage`、`game.hit.settle`、`game.monster.apply`、`game.monster.aggro`、`game.reaction.rank`、`game.net.action`、`game.equip.lookup`、`game.equip.icon_rect`、`game.equip.icon_set`、`game.model.draw`/`before_draw`/`after_draw`/`stage_draw`/`draw_model`/`pose_a`/`pose_b`/`start_clip`、`game.actor.draw`、`game.item.effect`；任意函数入口用 `rm.hook(addr, ...)`。
-- **调用控制**（hook 回调收到整数 `call`）：`rm.call_arg(call, idx)` / `rm.call_set_arg(call, idx, v)`（0..7；4..7 为栈参数）、`rm.call_result(call)` / `rm.call_set_result(call, v)`、`rm.call_next(call)`（AROUND）、`rm.call_skip(call, value)`。
+- **调用控制**（hook 回调收到整数 `call`）：`rm.call_arg(call, idx)` / `rm.call_set_arg(call, idx, v)`（0..3 = r0-r3；4..4099 = 入口栈词 `entry_sp+4*(idx-4)`，逐次 `kernel_mapped` 校验，最多 4096 词）、`rm.call_result(call[, idx])` / `rm.call_set_result(call, v[, idx])`（idx 0..3 = r0-r3，默认 r0）、`rm.call_arg_vfp(call, idx)` / `rm.call_set_arg_vfp(call, idx, word)`（VFP/SIMD 原始 32 位词 0..63；BEFORE/AROUND 调 `call_next` 前/REPLACE）、`rm.call_result_vfp(call, idx)` / `rm.call_set_result_vfp(call, idx, word)`（AFTER/AROUND 调 next 后/REPLACE；AROUND 调 next 前只写）、`rm.call_next(call)`（AROUND）、`rm.call_skip(call, value)`；语义/限制见 §M5-12。
 - **事件**：`rm.event(name, fn) -> handle`，`rm.event_remove(handle)`；`host.frame`、`host.settings_save`，以及全部已注册的 `game.*` 命名点（含 `game.hit.damage`/`game.hit.settle`/`game.equip.icon_rect`/`game.equip.icon_set`/`game.model.*`/`game.actor.draw`/`game.item.effect`，按名称订阅）；回调收到 `{name, dt}`；普通 `game.*` 在点执行后发出（`dt=0`）。WASM 的数值事件号见 §1.3（仅 1..14；run190 新增的 6 个模型/actor 点无 WASM 数值事件映射，WASM 可用 `rm_hook_add("game.…")` 按名称挂钩或改用 Lua/native 事件）。
 - **补丁**：`rm.patch_add(addr, bytes, label) -> handle`、`rm.patch_remove(handle)`；数据区叠加/冲突保留先到者/恢复；代码区（同一函数内）自动 `dispatch_interpret` 解释执行（移除后函数保持解释）。
-- **客机访问**：`rm.point_addr(name)`、`rm.game_base()`、`rm.guest_read_u32/write_u32`、`rm.guest_read_bytes/write_bytes`、`rm.guest_call(addr, a0..a7)`（8 参：r0-r3+栈；仅钩子/事件/动作的游戏线程回调）、`rm.guest_scan(pattern [, start [, size]])`；**P4**：`rm.guest_alloc(size)`/`rm.guest_free(addr)`（HLE 堆 arena 复用）、`rm.guest_exec(addr, a0..a7)`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）。
+- **客机访问**：`rm.point_addr(name)`、`rm.game_base()`、`rm.guest_read_u32/write_u32`、`rm.guest_read_bytes/write_bytes`、`rm.guest_call(addr, a0..a7)`（旧 8 参接口：r0-r3+栈；仅钩子/事件/动作的游戏线程回调）、`rm.guest_call_raw(addr, frame[, opts])` / `rm.call_point_raw(name, frame[, opts])`（raw 全帧：任意栈参数 + 完整 VFP/SIMD + r0-r3/r12/fpscr/多返回；§M5-12）、`rm.guest_scan(pattern [, start [, size]])`；**P4**：`rm.guest_alloc(size)`/`rm.guest_free(addr)`（HLE 堆 arena 复用）、`rm.guest_exec(addr, a0..a7)`（执行 `guest_alloc` 块内 ARM 代码，解释/JIT）。
 - **指令级钩子**：`rm.hook_insn(addr, rm.BEFORE|rm.AFTER, priority, fn)` / `rm.insn_remove(h)` / `rm.insn_skip(call, new_pc)`；含 PC 的函数切解释器；有指令钩子时解释器 JIT 关闭（性能注意）；优先用入口/命名点。
 - **自定义 UI**：`rm.ui_panel(title, function() ... end)` / `rm.ui_remove(h)`；控件 `ui_text`、`ui_button`、`ui_checkbox`、`ui_slider`、`ui_input`、`ui_select`、`ui_table`、`ui_tree`/`ui_tree_end`；**P4 自绘/资源**：`asset_read`、`ui_texture`/`ui_texture_raw`/`ui_texture_destroy`、`ui_space/rect/line/text_at/image/image_at/progress/content_w/h`；**自定义 UI 字体（2026-12-27）**：`ui_font(source[, size])`、`ui_font_raw(bytes[, size])`、`ui_font_use(handle)`（见 §3.6.1）；面板存在时自动捕获 overlay 输入（不打开 Forge 窗口）；`rm.ui_panel(title, fn, {hud=true,x=,y=,w=,h=})` 为只读 HUD（不捕获输入、无标题栏、固定坐标）。
 - **其它**：`rm.notify(title, text)`、`rm.log(level, msg)`、`rm.mod_loaded(id)`、`rm.mod_version(id)`、`rm.api_version()`；完整列表见 [`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)。
@@ -1139,7 +1139,7 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
 - **已实机**：武器名称/数值（含 kind7 多级）/已有模型/存档获取（run107/108）/可见图标（详情+大预览+右侧列表+队伍+通用 `0x76ea38` 行+公会卡；run90–98/105/107/108/139/140/141/182）；原生风格字节写入/读回/恢复（run99/105）；`on_damage`/`on_settle` 真实怪物结算与猎人挥砍改伤（run122/130/137/153）；`commands`（run148）；`obtain.box` 读档闭环（run107/108）；模组字体（run187）、shader（run190/194/195；可见改色见 run195）、虚拟按键/原始触摸流（run201）、代理模型/道具重放/LDN 单人冒烟（run191–193）见各节证据（各节同时列明未验证子项，如玩家 body 代理未单独辨认、双实例 LDN 未测）。
 - **仅离线验证（仅无头/回放/嵌入式 GU 或工具链证据；多数即“待实机”）**：§5.3.8 的三端注册、旧 SDK 内容混用、独立武器类别、护石/预设、自定义动作/独立狩技/工房质变与战灰/交易/原生风格狩技菜单/装备图标槽/内容表、空中动作、远程弹道、SP、联机包回放；`art_capacity`/`art_ready`/`art_compatible` 钩子（无头）；`rm.instance_*`/`rm_native_instance_v1` 全局实例表（无头；`obtain.box` 实例联动另有 run107/108 读档闭环）；目录字段校验/导出；§5.3.2 音频 MCA/DSP 混音与 Opus 编解码（`test-audio-pack` 57 checks）。
 - **待实机（已实现但缺逐项/逐屏或实际操作验收）**：原生菜单逐屏与操作（狩技/换装、工房/强化、商店、装备箱/管理行、图标恢复）、战灰操作、贴身挥击、狩技条与自定义动作/狩技的实际怪物扣血、交易与图标逐屏显示/恢复、存档 V2/V3 往返、真实任务/场景、15.arc 语音与新编码 Opus 游戏内播放（run171/172 仅验证已有游戏格式 BGM 覆盖）、`base` 招式行为、gauge 截图、多人实测与不同版本旧插件组合、资源加载；Windows/Android/OHOS 由项目方或贡献者验收。
-- **未实现 / 明确边界**：自定义武器模型网格与对 VB/IB 内容的实质修改/上传（dirty/GPU 同步；`rm.nvn_draw` 仅读取+安全同字节写回，run62/63）；面向新几何的通用自定义 GLSL pipeline（现有 `rm_native_scene_submit_v1` 固定 scene shader 或 NVN route hook 为替代）；武器原生说明覆盖（vtable+0xc0）；Prowler/猫装备、风格与成长；全局游戏语言表替换；Forge 共享状态写入适配器；默认（非 `native=true`）注册路径的原生菜单注入；原始整帧/全帧层（raw full-frame）；`call_point`/`guest_call` 仅 ≤8 个 u32、浮点/多返回未支持；Opus 仅游戏自有容器格式（raw Ogg 不接受）。
+- **未实现 / 明确边界**：自定义武器模型网格与对 VB/IB 内容的实质修改/上传（dirty/GPU 同步；`rm.nvn_draw` 仅读取+安全同字节写回，run62/63）；面向新几何的通用自定义 GLSL pipeline（现有 `rm_native_scene_submit_v1` 固定 scene shader 或 NVN route hook 为替代）；武器原生说明覆盖（vtable+0xc0）；Prowler/猫装备、风格与成长；全局游戏语言表替换；Forge 共享状态写入适配器；默认（非 `native=true`）注册路径的原生菜单注入；旧 `call_point`/`guest_call` 仍仅 ≤8 个 u32（raw 全帧用 `rm.guest_call_raw`/`rm.call_point_raw`/`rm_native_guest_call_raw_v1`，§M5-12）；Opus 仅游戏自有容器格式（raw Ogg 不接受）。
 
 ---
 
@@ -1641,7 +1641,7 @@ C 端初始化 `RmQuestPartyV1 p = {.size = sizeof p};`，所有字段为 32 位
 - WASM：`rm_call_point(name, name_len, args*, argc, original, out*) -> int`（0 成功/-1 错误；`out` 可空，写 r0）。
 - Native：可选导出 `rm_native_call_v1`（getter；`RmNativeCallV1` 24B、abi=1；`runtime/mod_native_call.h`；导出 49→**50**）：
   `call_point(api,name,args,nargs,original,out)`、`call_addr(api,addr,args,nargs,original,out)`（0/-1；`out` 可空）。
-- 边界：最多 8 个整数参数（u32）；浮点/双精度/返回浮点未支持（`guest_call_fp` 另行用于浮点）；不能调用非 recompiled 函数入口；重放 `original=true` 会绕过所有 hook，请自行保证参数/状态有效。**`rm.guest_call`/`rm.call_point`/`rm_native_call_v1` 仍沿用该遗留限制；原始整帧/全帧层（raw full-frame）未实现，本节不提供整帧读取/绘制或整层调用通道。**
+- 边界：本节的 `rm.guest_call`/`rm.call_point`/`rm_native_call_v1` 是遗留的 ≤8 个 u32 / 只回 r0 接口（浮点另用 `guest_call_fp`），保持兼容不变；不能调用非 recompiled 函数入口；重放 `original=true` 会绕过所有 hook，请自行保证参数/状态有效。**无参数个数/类型/返回限制的 raw 全帧调用见 §M5-12（`rm.guest_call_raw`/`rm.call_point_raw`/`rm_native_guest_call_raw_v1`）；hook 内任意栈参数、VFP 与 r1-r3/多返回见 §M5-12 的调用帧扩展（`rm.call_arg` 4..4099、`rm.call_*_vfp`、`rm_native_call_frame_v1`）。**
 - 验证：无头 **1409 checks**（+4；`call-point-test` 在 `host.frame` 中：`original=true`→0xABCD 且 `g_original_calls==1`、`original=false`→走 `rt_dispatch`、未知点名/9 参数报错；native/WASM fixture；ABI 24B）；真实游戏 run193（quest 101：`wheel` 选道具 + `act ItemUse`）：`game.item.effect` 捕获/`call_next`、inline 与 `host.frame` replay（original=true）均 `events_after=1`、`original=false` 调用后 `events_after=3` 且 `itemfx #3 in_replay=true`；无错误、用药正常。证据 `evidence/p2/run193-itemfx-replay.*`。
 - 未验证：真实双玩家 ITEMFX 同步；WASM/native `call_point` 实机；浮点/多参数游戏函数；Windows/Android。
 
@@ -1698,6 +1698,57 @@ C 端初始化 `RmQuestPartyV1 p = {.size = sizeof p};`，所有字段为 32 位
   可见图标不是通过这条 `f_c4fb58`/rect 路径绘制（或另有缓存/元素）；图标替换仍未实机证明，下一步需定位装备详情图标绘制函数
   （文本/纹理/自定义 draw），探针 `scripts/real/mods/icon-test/`。**（以上为 run65 历史调查；后续 M4-3 已实现图标替换，当前状态见本文
   “可见图标替换”与“公会卡”章节。）**
+
+<a id="guest-call-raw"></a>
+### M5-12 Raw 全帧调用与 hook 调用帧扩展：`rm.guest_call_raw` / `rm.call_point_raw` / `rm_native_guest_call_raw_v1` / `rm_native_call_frame_v1`（2026-12-30）
+
+> 目标：去掉 guest 调用包装层的参数个数/类型/返回限制，提供与 Forge native detour 同等的自由度。旧接口（`guest_call`/`guest_call_fp`/`RmGuestCall`/`rm_native_call_v1`/`call_arg` 0..7/`rm_native_call_f32/f64`）全部保持不变；新增能力均为可选导出 / 新 Lua 函数 / 新 WASM 导入，不改 v17/992B 表。
+
+#### M5-12.1 Raw 全帧直接调用（P0）
+
+- **Native 可选导出**：`RM_NATIVE_EXPORT int rm_native_guest_call_raw_v1(const RmHostApi *api, const RmGuestCallRawV1 *in, RmGuestResultRawV1 *out);`（getter 不需；`runtime/mod_native_guest_raw.h`，由 `runtime/mod_native.h` 自动包含；按名 `dlsym`/`GetProcAddress` 解析为 `RmGuestCallRawFnV1`；名称宏 `RM_NATIVE_GUEST_RAW_V1_NAME`；`abi` 由 `version=1` 表达）。导出 63→**65**（本导出 + `rm_native_call_frame_v1`）；v17/992B、v13/944B 与既有可选导出布局不变。
+- 结构（64 位宿主；`tests/test_native_abi.c` 锁定大小/偏移）：
+  - `RmGuestCallRawV1` **304B**：`size`(0)、`version`(4)、`flags`(8)、`addr`(12)、`r[4]`(16；r0-r3)、`stack_words`(32)、`reserved`(36)、`stack`(40；`const uint32_t *`，宿主指针，仅 `stack_words>0` 时非空)、`v[64]`(48；256B，完整 VFP/SIMD 文件原始 32 位词)。
+  - `RmGuestResultRawV1` **288B**：`size`(0)、`version`(4)、`r[4]`(8；r0-r3)、`r12`(24)、`fpscr`(28)、`v[64]`(32；256B)。
+  - 常量：`RM_GUEST_RAW_VERSION=1`；flags bit0 `RM_GUEST_RAW_ORIGINAL=1`（其它位保留必须 0）；`reserved` 必须 0；`RM_GUEST_RAW_MAX_STACK_WORDS=1048576`（4 MiB）；`RM_GUEST_RAW_STACK_INLINE_WORDS=4096`；`RM_GUEST_RAW_STACK_HEADROOM=0x8000`；`RM_GUEST_RAW_VFP_WORDS=64`。
+- **语义**：
+  - 调用任意 recompiled 函数入口（`dispatch_lookup` 校验）；`r0-r3` 来自 `in->r`；`stack_words` 个词写入 `SP+0..`（第 i 词在 `SP+4*i`，AAPCS/可变参数/64 位对/聚合均可由调用方排布）；`v[64]` 整体替换 256B VFP/SIMD 文件（s0-s63；d0-d31 为相邻两词；q0-q15 为四词；小端原始位模式）。返回 `r0-r3`、`r12`、`fpscr` 与完整 VFP/SIMD 文件。
+  - 任意签名：64 位整数对、同构浮点聚合（HFA）、向量、结构体（含隐藏 sret 指针放 r0）、栈传参、变参均可表达；结构体/缓冲区放 guest 内存（`guest_alloc`+`guest_write_*`），guest 指针仍为 32 位 guest 地址。
+  - `flags & RM_GUEST_RAW_ORIGINAL`：绕过该入口所有函数 hook（Runtime Mods BEFORE/AROUND/AFTER/REPLACE、Forge detour、端口 hook），走 `fnhook_call_original` 直接执行原函数（与 `rm.call_point(...,{original=true})`/Forge orig/replay 语义一致）；未置位走正常入口 hook 链。
+  - 上下文：r4-r11/r12 从当前挂起 guest CPU 出发（callee-saved/scratch）；fpscr 输入为当前 CPU 值；其余 CPU 状态（flags/GE/TPIDR 等）继承当前 CPU；仅 `r0-r3`、`SP`、`LR`（置 0 返回哨兵）、`pc` 与 VFP/SIMD 文件被本次调用替换。
+  - **栈**：`stack_words` 0..1,048,576（4 MiB），无 ABI 参数个数上限。≤4096 词且当前 guest SP 周围 64 KiB 已映射时，使用当前 SP 下方 32 KiB 区域：新 SP 16 字节对齐、SP 上方放栈词、SP 下方留 32 KiB 给被调函数；否则（大栈或调用方栈区不可用）从 guest arena 分配 `32 KiB + 4*stack_words` 临时块（SP 下方 32 KiB headroom），调用后释放。调用方栈区被覆盖的栈词在调用后恢复；SP 始终 16 字节对齐。上限仅受 guest 内存/64 MiB 共享 HLE 堆约束，分配失败返回 -1 并写 `last_error`。
+  - **错误/校验**：`in/out` 为空、`in->size<304`、`in->version!=1`、`out->size<288`、`out->version!=1`、未知 flags、`reserved!=0`、`addr` 非 recompiled 入口、`stack_words` 超界、`stack_words>0 && stack==NULL`、非游戏线程（`guest_current` 为空）、arena 分配失败 → 返回 -1，原因在 `api->last_error`；`out` 不被修改、目标不执行。仅游戏线程的 hook/事件/动作回调可调用。
+- **Lua**：`rm.guest_call_raw(addr, frame[, opts])` 与 `rm.call_point_raw(name, frame[, opts])`：
+  - `addr`：recompiled 函数入口；`name`：已注册命名点（未知点名报错）。`frame`（表；省略/nil 视为全零）：
+    - `r`：数组 `{r0, r1, r2, r3}`（1..4；缺省 0）；
+    - `stack`：数组 `{word0, word1, ...}`（1 起始；键 1..1048576，稀疏表按最大键分配、缺省 0；每词 u32）；
+    - `v`：数组 `{raw_word0, ...}`（键 1..64 对应 s0..s63，原始 32 位整数位模式；稀疏表可用）；
+    - `f`：可选浮点便利字段，数组 `{s0_float, s1_float, ...}`（键 1..64；IEEE-754 binary32 写入对应 VFP 词）；
+    - `d`：可选双精度便利字段，数组 `{d0_double, d1_double, ...}`（键 1..32；IEEE-754 binary64 两词写入对应 d 槽）；
+    - 应用顺序 `v` → `f` → `d`（后者覆盖前者）；`original`（布尔，可选）可放 `frame` 或 `opts`，`opts.original` 优先。
+  - 默认：`guest_call_raw` 的 `original=false`（走 hook 链）；`call_point_raw` 的 `original=true`（重放/原始语义，绕过 hook）。`opts` 必须是表（否则 `nil, err`）。
+  - 返回表：`{ r = {r0, r1, r2, r3}, r12 = ..., fpscr = ..., v = {v0..v63} }`（`v` 为 64 个原始 32 位词，`v[1]`=s0）。失败返回 `nil, err`（错误文本来自宿主 `last_error`；frame/opts 类型/键/范围问题为 Lua 侧错误文本）。
+  - 示例：`local res = rm.guest_call_raw(0x4FAFC4, {r={1,2,ptr,4}, stack={...}, f={1.5,2.5,3.0}, d={[3]=8.25}})`；`local orig = rm.call_point_raw('game.item.effect', frame)`（默认绕过 hook）。
+- **WASM**：`rm_guest_call_raw(addr, r, stack, stack_words, v, flags, out)` 与 `rm_call_point_raw(name, name_len, r, stack, stack_words, v, flags, out)`（均返回 0 成功/-1 错误）：
+  - `r`：指向 4 个 u32（可 0=全零）；`stack`：`stack_words` 个 u32（`stack_words==0` 时可 0；最大 1,048,576）；`v`：64 个 u32（可 0=全零）；`out`：**70 个 u32** = r0-r3（0..3）、r12（4）、fpscr（5）、v0..v63（6..69）。全部指针为 WASM 线性内存地址，按 `[ptr, ptr+size)` 严格校验（`wasm_buffer`，越界返回 -1 且不留下 WAMR 异常）；`flags` 显式（`RM_GUEST_RAW_ORIGINAL=1`；`call_point_raw` 重放请传 1，`rm_guest_call_raw` 走 hook 传 0）。`RM_GUEST_RAW_MAX_STACK_WORDS`/`RM_GUEST_RAW_ORIGINAL` 在 `rmod_wasm.h` 提供；Lua 的 `f`/`d` 便利字段在 WASM 无对应（模块自行把 float/double 位写入 `v` 数组）。`rmod_wasm.h` 新增声明；`test_rmod_check.py::test_bindings_match_sdk` 校验头文件与宿主导入表一致。
+- **错误示例**：`rm.guest_call_raw(0xDEADBEEF, frame)` → `nil, "... is not a recompiled function entry"`；`rm.call_point_raw('no.such.point', frame)` → `nil, "unknown named point ..."`；`frame.r` 超过 4 项或键非法 → `frame.r keys must be integers 1..4`；非表 frame/opts → `frame must be a table`/`opts must be a table`。
+
+#### M5-12.2 Hook 调用帧扩展（P1）
+
+- **栈参数索引扩展**：`rm.call_arg`/`rm.call_set_arg`（Lua）、`rm_call_arg`/`rm_call_set_arg`（WASM）、`api->call_arg`/`api->call_set_arg`（native）与 `rm_native_call_frame_v1.arg/set_arg` 接受索引 **0..4099**：0..3 = r0-r3；4..4099 = `entry_sp + 4*(idx-4)` 的入口栈词（最多 4096 词，`RM_CALL_STACK_ARG_MAX=4096`）。每次栈访问用 `kernel_mapped(addr,4)` 校验；越界报 `... out of range (0..4099)`，未映射报 `... not mapped`。旧 0..7 语义/冲突文本不变。
+- **多寄存器返回**：新增 `result` r1-r3 捕获（`call.result_r[3]`）并随 hook 链结束应用到 live CPU `r1-r3`（r0 仍走 `result`）；`rm.call_result(call[, idx])`/`rm.call_set_result(call, value[, idx])`（`idx` 0..3，缺省 0，kwargs 保持旧调用形态）、WASM `rm_call_result_r(call, idx)`/`rm_call_set_result_r(call, idx, value)`、native `rm_native_call_frame_v1.result/set_result(api, call, idx, ...)`。AROUND 重复 `call_next` 恢复缓存的 r0-r3（首次 next 结果）。
+- **VFP/SIMD 原始词**：`rm.call_arg_vfp(call, idx)`/`rm.call_set_arg_vfp(call, idx, word)`、`rm.call_result_vfp(call, idx)`/`rm.call_set_result_vfp(call, idx, word)`（Lua）；WASM `rm_call_arg_vfp`/`rm_call_set_arg_vfp`/`rm_call_result_vfp`/`rm_call_set_result_vfp`；native frame `arg_vfp`/`set_arg_vfp`/`result_vfp`/`set_result_vfp`。`idx` 0..63 对应 s0-s63 / d0-d31 / q0-q15 的原始 32 位词；直接读写 live CPU 的 VFP 文件：
+  - **参数访问**：BEFORE、AROUND 调 `call_next` 之前、REPLACE 可读写（REPLACE 写入不参与返回值）；AFTER 或 AROUND 调 next 之后拒绝（`VFP argument is not live ...`）。
+  - **结果访问**：AFTER、AROUND 调 next 之后可读写；AROUND 调 next 之前与 REPLACE 只允许写（短路/不调 next/REPLACE 提供结果）；其余阶段读取拒绝（与旧 `rm_native_call_f32/f64` 阶段规则一致）。指令 hook 无调用帧，VFP 与结果索引接口一律拒绝。
+  - 写入直接生效于 live CPU VFP 文件（单次 next/REPLACE/AFTER 流程下完整 VFP 输出生效）；重复 `call_next` 沿用既有缓存（r0-r3 + d0），其余 VFP 词保留 handler 写入，不额外快照每层 256B。
+- **Native 可选导出**：`RM_NATIVE_EXPORT const RmNativeCallFrameV1 *rm_native_call_frame_v1(void);`（getter；`runtime/mod_native_call.h`；**72B** = `size,abi` + 8 个函数指针；`abi=1`，`RM_CALL_FRAME_API_VERSION=1`，名称宏 `RM_NATIVE_CALL_FRAME_V1_NAME`；`tests/test_native_abi.c` 锁定偏移）。字段顺序：`arg, set_arg, result, set_result, arg_vfp, set_arg_vfp, result_vfp, set_result_vfp`，每个 `(api, call, index, ...)` 返回 0/-1；旧 `api->call_arg`/`call_result`/`rm_native_call_f32/f64` 保持原签名与 0..7/r0/d0 语义（`api->call_arg`/`call_set_arg` 同步接受 0..4099）。
+- **阶段/冲突/边界**：调用帧只在当前 native/Lua/WASM hook 回调内有效（伪造/过期句柄、错误阶段、越界索引返回 -1 并写错误）；VFP 参数/结果写入与 require 的栈参数不写 `RM_CONFLICT_HOOK_WRITE` 行（`rm_native_call_f32/f64` 旧行为）；r0-r3、前 64 个栈词（索引 4..71）与 result r0-r3 使用读写合并/冲突跟踪：`[r0..r3]`、`[entry_sp+0..]`、`[result]`、`[result.r1..r3]`；更深的栈词（72..4099）与 VFP 为 last-write-wins（读-改-写自然组合，不记录冲突）。`RmCall` 内部新增 `result_r[3]`/`track[12]`/`xtrack[64]`，非 mod ABI；`frames[]` 增 `cached_r[3]`。旧冲突文本/计数用例保持通过。
+- **验证（Linux 无头，2026-12-30）**：
+  - `tests/test_native_abi.c`：`RmGuestCallRawV1` 304B、`RmGuestResultRawV1` 288B、`RmNativeCallFrameV1` 72B 及全部字段偏移/常量断言；v17/992B 不变（`make test-native-abi` 通过）。
+  - `test-runtime-mod`（LuaJIT + Lua54 双后端，WASM 开启）：**2538 checks / 0 failures**（较合入前 2467 +71：`test_guest_call_raw` 直调/Lua fixture、`test_hook_frame_ext`、native-p4、wasm-raw、ABI 数量断言）。覆盖：12 词栈（r0-r3/64 位对/guest 结构体/浮点+双精度+VFP 深词/多返回/r12/fpscr）、5000 词 arena 栈、家栈恢复、全部校验错误且输出不变；Lua `guest_call_raw` 走 BEFORE hook vs `call_point_raw` 默认 original 绕过 vs `original=false`、`guest_call_raw(...,{original=true})`；native BEFORE/AROUND/AFTER 混合旧 `call_arg`+frame+VFP+r1-r3 结果与 original 绕过；WASM 同名导入、NULL r/v、边界/越界指针（不污染实例）与错误；hook 栈索引 10/14/15、未映射 1028、越界 5000、VFP 阶段拒绝、repeated next 缓存、AFTER 修改 r0/VFP。
+  - `tests/native_p4_mod.c` 的 raw/call-frame 断言、`tests/wasm_raw_mod.c` 编译进 `wasm-raw` 夹具（`make test-runtime-mod` 构建）；`rmod_check` KNOWN_API 新增 `guest_call_raw`/`call_point_raw`/`call_arg_vfp`/`call_set_arg_vfp`/`call_result_vfp`/`call_set_result_vfp`（`test_rmod_check` 通过）。
+  - `tools/check_host_symbols.py` 导出清单 **63→65**；`make test-docs-links` 见 §M5-12.3/STATUS。
+- **限制/未验证**：真实游戏实机（raw 调用游戏函数、结构体返回、VFP 参数/结果、hook 多返回）尚未跑；WASM/native 实机未测；Windows/Android 未测；`rm.call_result` r1-r3 只在 hook 链内有效；重复 `call_next` 仅恢复 r0-r3 与 d0（见上）；跨平台的 AAPCS 变体（如软浮点/非 AAPCS-VFP 函数）需调用方按实际 ABI 排布 r/stack/v；栈上限 4 MiB 且共享 64 MiB HLE 堆；VFP/SIMD 字序按宿主小端（当前所有支持平台 x86_64/arm64）。旧 `guest_call`/`call_point` 的 ≤8 参数/只回 r0 限制保留，raw 是完整自由路径。
 
 ---
 
@@ -1920,10 +1971,27 @@ streams are not device-tested.
 `call_point(api,name,args,nargs,original,out)` resolves a registered named point; `call_addr(api,addr,args,nargs,original,out)` takes
 a recompiled function entry; both return 0 and write r0 to `*out` (optional) or -1. `original != 0` bypasses every hook at that
 entry (RM AROUND/BEFORE/AFTER, Forge, port) for replay; `original == 0` goes through the hook chain. Game-thread hooks or
-`host.frame` only; up to 8 u32 args; floats/doubles unsupported; no raw full-frame/whole-frame layer channel is implemented. Lua `rm.call_point` / WASM `rm_call_point` share the host helpers
+`host.frame` only; up to 8 u32 args; floats/doubles unsupported (the legacy path). Lua `rm.call_point` / WASM `rm_call_point` share the host helpers
 (`rm_host_guest_call_original`, `rm_host_call_point`). Verified headless (1409 checks) and in the real game run193 (quest 101 item
 use: `game.item.effect` replay with original=true does not re-enter the hook — events_after=1; original=false enters it —
 events_after=3 with in_replay=true). Two-peer ITEMFX sync / Windows / Android untested.
+
+### `rm_native_guest_call_raw_v1` (raw full-frame guest call) and `rm_native_call_frame_v1` (extended hook call frame)
+
+`RM_NATIVE_EXPORT int rm_native_guest_call_raw_v1(const RmHostApi *api, const RmGuestCallRawV1 *in, RmGuestResultRawV1 *out);`
+(`runtime/mod_native_guest_raw.h`; 304-byte input / 288-byte output; exported, optional; export check 63→65). Calls any
+recompiled entry with r0-r3, `stack_words` (0..1,048,576) stack words at SP+0.. and the full 64-word VFP/SIMD file, returning
+r0-r3/r12/fpscr/v. Small stacks use a mapped 32 KiB region below the guest SP (32 KiB callee headroom); larger stacks use a
+freed guest-arena scratch block; the SP is 16-byte aligned and caller stack words are restored. `RM_GUEST_RAW_ORIGINAL` (flags
+bit 0) bypasses all entry hooks (Forge orig/replay semantics); other flag bits and `reserved` must be 0. Game-thread
+hook/event/action callbacks only; every validation error returns -1 with `api->last_error` and leaves `out` untouched.
+`rm_native_call_frame_v1()` (getter, 72 bytes, `abi==1`, `runtime/mod_native_call.h`) adds `arg/set_arg` (0..4099;
+extended stack args are `kernel_mapped`-checked), `result/set_result` (r0-r3), and raw-word `arg_vfp/set_arg_vfp` /
+`result_vfp/set_result_vfp` (0..63; phase-gated around the terminal). Lua `rm.guest_call_raw`/`rm.call_point_raw` and
+`rm.call_arg`/`rm.call_result`/`rm.call_*_vfp` extensions plus WASM `rm_guest_call_raw`/`rm_call_point_raw` and
+`rm_call_*_r`/`rm_call_*_vfp` imports share the same host implementation. Verified headless: `test-runtime-mod` 2538 checks
+(both Lua backends), native/WASM fixtures, `test_native_abi` size/offset asserts; real-game, Windows and Android runs are
+not yet done. See §M5-12 for structures, flags, Lua frame fields and limits.
 
 ### `rm_native_proxy_v1` (proxy model/resource API, run192; Palico clone visibly verified)
 
@@ -2012,7 +2080,7 @@ onLoad/onInit/onUpdate / `forge_hook_create` main+0x67254 / stop; duplicate `-2`
 
 ### Review / validation notes (PR #14, 2026-12-24；历史记录)
 
-> 以下导出数/测试计数（24→26、之后 30 项导出、749 checks）是 PR #14 合并时点的历史记录；当前导出 63 项、测试计数见 STATUS 顶部快照与 [tools/check_host_symbols.py](../tools/check_host_symbols.py)。
+> 以下导出数/测试计数（24→26、之后 30 项导出、749 checks）是 PR #14 合并时点的历史记录；当前导出 **65** 项、测试计数见 STATUS 顶部快照与 [tools/check_host_symbols.py](../tools/check_host_symbols.py)。
 - Ported to master from PR #14 (`45fc1de` + `effe62a`); the PR branch also carried older superseded ABI commits
   (`rm_native_guest_arena_stats`, `rm_native_query_interface`, old `rm_native_guest_call_ex` signature). Those are **not**
   part of this change: master already has the typed `rm_native_guest_call_ex`/`rm_native_guest_call_fp_ex` (PR #8/#9) and

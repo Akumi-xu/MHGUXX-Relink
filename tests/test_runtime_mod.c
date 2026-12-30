@@ -149,6 +149,41 @@ static void *check_unrelated_thread(void *arg) {
     *(int *)arg = runtime_mods_native_crash() == NULL;
     return NULL;
 }
+// Full-frame raw-call fixture at game.item.effect (0x4FAFC4, i.e. base 0x200000 + 0x2FAFC4). Inputs: r0-r3, stack
+// words 0..11 at SP+0.. (args 4..15), VFP file (s0-s2 floats, d2 double, s32 round-trip, s63 marker), and an optional
+// 16-byte guest struct pointer in r2 (read [0],[1]; write output r0/r1 at [2],[3]). Outputs: 64-bit pair sum in
+// r0/r1, r2 = struct words + stack[11], r3 = stack[2]^stack[3]^stack[10], r12/fpscr from stack[4]/stack[5], VFP
+// results (s0 = sum of s0-s2, s3 = s1+s2, d2 = 2*d2, s32 inverted, s63 = 0xC0DE0000|stack[6]).
+static int g_fixture_runs;
+static void raw_fixture(Cpu *c) {
+    g_fixture_runs++;
+    uint32_t sp = c->r[13], st[12];
+    for (int i = 0; i < 12; i++)
+        st[i] = kernel_mapped(sp + 4u * (uint32_t)i, 4) ? LD32(sp + 4u * (uint32_t)i) : 0;
+    uint64_t pair_a = (uint64_t)c->r[0] | ((uint64_t)c->r[1] << 32);
+    uint64_t pair_b = (uint64_t)st[0] | ((uint64_t)st[1] << 32);
+    uint64_t sum = pair_a + pair_b;
+    float fsum = c->v.f[0] + c->v.f[1] + c->v.f[2];
+    double d2 = c->v.df[2] * 2.0;
+    uint32_t outp = c->r[2], in0 = 0, in1 = 0;
+    int have_struct = outp && kernel_mapped(outp, 16);
+    if (have_struct) { in0 = LD32(outp); in1 = LD32(outp + 4); }
+    uint32_t out_r0 = (uint32_t)sum, out_r1 = (uint32_t)(sum >> 32);
+    uint32_t out_r2 = in0 + in1 + st[11];
+    uint32_t out_r3 = st[2] ^ st[3] ^ st[10];
+    c->r[0] = out_r0;
+    c->r[1] = out_r1;
+    c->r[2] = out_r2;
+    c->r[3] = out_r3;
+    c->r[12] = 0x12120000u | (st[4] & 0xffffu);
+    c->fpscr = 0x03000000u | (st[5] & 0xffffu);
+    c->v.f[0] = fsum;
+    c->v.f[3] = c->v.f[1] + c->v.f[2];
+    c->v.df[2] = d2;
+    c->v.s[32] ^= 0xFFFFFFFFu;
+    c->v.s[63] = 0xC0DE0000u | (st[6] & 0xffffu);
+    if (have_struct) { ST32(outp + 8, out_r0); ST32(outp + 12, out_r1); }
+}
 static uint32_t nested_sp;
 static int g_interp_exec_runs;
 void interp_run(Cpu *c) {
@@ -173,7 +208,8 @@ GuestFn dispatch_lookup(uint32_t addr) {
     if (addr == 0x5DA8FCu || addr == 0x370968u || addr == 0x297DDCu || addr == 0x29DD40u ||
         addr == 0x267254u || addr == 0x3FF308u || addr == 0x33C208u || addr == 0x220000u ||
         addr == 0x220100u || addr == 0x220104u || addr == 0x220108u || addr == 0x22010cu || addr == 0x220110u || addr == 0x29D6F8u ||
-        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u || addr == 0x4778ACu || addr == 0x477848u || addr == 0x4A26C8u) return dummy_fn;
+        addr == 0x760918u || addr == 0x76E6A8u || addr == 0x297DDCu || addr == 0xA94FF0u || addr == 0x71BED0u || addr == 0x4778ACu || addr == 0x477848u || addr == 0x4A26C8u ||
+        addr == 0x4FAFC4u) return dummy_fn;
     return NULL;
 }
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
@@ -204,7 +240,7 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
         uint32_t pend = LD32(0x1200D000u);
         ST32(0x1200D000u, 0);
         if (st && kernel_mapped(st + 0x370u, 4)) { uint32_t hp = LD32(st + 0x370u); ST32(st + 0x370u, hp > pend ? hp - pend : 0); }
-    }
+    } else if (addr == 0x4FAFC4u) raw_fixture(c);
     else c->r[0] = 0xABCDu;
 }
 static int test_nested_insn;
@@ -247,6 +283,14 @@ void rt_dispatch(Cpu *c) {
         c->v.f[0] = 6.0f;
     }
     else if (c->pc == 0x33C208u) runtime_mod_hook_enter(c, 0x33C208u);
+    else if (c->pc == 0x4FAFC4u) {
+        // Runtime Mods hooks in front of the original: when a hook/event is eligible runtime_mod_hook_enter runs the
+        // chain and its terminal calls fnhook_call_original (-> raw_fixture). With no hook/event here, run the
+        // function directly (as FN_ENTER would continue into the recompiled function).
+        int before = g_fixture_runs;
+        runtime_mod_hook_enter(c, 0x4FAFC4u);
+        if (g_fixture_runs == before) raw_fixture(c);
+    }
 }
 static Cpu *g_cur_cpu;
 static uint32_t test_style_id, style_lookups;
@@ -1024,6 +1068,161 @@ static const char *LUA_CALL_POINT =
     "  local bad, berr = rm.call_point('no.such.point', {})\n"
     "  local many, merr = rm.call_point('game.model.draw', {1,2,3,4,5,6,7,8,9})\n"
     "  rm.notify('call-point', table.concat({tostring(r), tostring(e), tostring(r2), tostring(e2), tostring(bad), tostring(many)}, '/'))\n"
+    "end)\n";
+
+// Raw full-frame call fixture: full r/stack/VFP frame against the synthetic game.item.effect raw fixture, plus
+// original bypass of the registered BEFORE hook (direct and named call_point_raw).
+static const char *LUA_GUEST_RAW =
+    "local hook_count = 0\n"
+    "local h, e = rm.hook('game.item.effect', rm.BEFORE, 0, function(call)\n"
+    "  hook_count = hook_count + 1\n"
+    "  rm.call_set_arg(call, 0, rm.call_arg(call, 0) + 0x100)\n"
+    "end)\n"
+    "if not h then error(e) end\n"
+    "local function hex(v) return string.format('%x', v) end\n"
+    "local bad = 0\n"
+    "local function ck(c) if not c then bad = bad + 1 end end\n"
+    "local function check_res(res, hooked)\n"
+    "  ck(res.r[1] == (hooked and 0x111 or 0x11))\n"
+    "  ck(res.r[2] == 0x22 and res.r[3] == 0x30C and res.r[4] == 0x7B)\n"
+    "  ck(res.r12 == 0x12121005 and res.fpscr == 0x03000006)\n"
+    "  ck(res.v[1] == 0x40E00000 and res.v[4] == 0x40B00000 and res.v[5] == 0)\n"
+    "  ck(res.v[6] == 0x40308000 and res.v[33] == 0xEDCBA987 and res.v[64] == 0xC0DE0007)\n"
+    "end\n"
+    "rm.event('host.frame', function()\n"
+    "  local ptr, pe = rm.guest_alloc(16)\n"
+    "  if not ptr then error(pe) end\n"
+    "  rm.guest_write_u32(ptr, 0x100)\n"
+    "  rm.guest_write_u32(ptr + 4, 0x200)\n"
+    "  local f = { r = {1, 2, ptr, 4}, stack = {0x10,0x20,0x30,0x40,0x1005,0x06,0x07,0x08,0x09,0x0A,0x0B,0x0C},\n"
+    "    f = {1.5, 2.5, 3.0}, d = {[3] = 8.25}, v = {[33] = 0x12345678} }\n"
+    "  local a = rm.guest_call_raw(0x4FAFC4, f)\n"
+    "  local b = rm.call_point_raw('game.item.effect', f)\n"
+    "  local c = rm.call_point_raw('game.item.effect', f, {original=false})\n"
+    "  local d = rm.guest_call_raw(0x4FAFC4, f, {original=true})\n"
+    "  check_res(a, true)\n"
+    "  check_res(b, false)\n"
+    "  check_res(c, true)\n"
+    "  check_res(d, false)\n"
+    "  local function expect_err(res, err, pat)\n"
+    "    if not (res == nil and type(err) == 'string' and err:find(pat, 1, true) ~= nil) then bad = bad + 1; rm.log('error', 'raw err mismatch: '..tostring(err)) end\n"
+    "  end\n"
+    "  local e1, e1e = rm.guest_call_raw(0xDEADBEEF, f)\n"
+    "  expect_err(e1, e1e, 'not a recompiled function entry')\n"
+    "  local e2, e2e = rm.call_point_raw('no.such.point', f)\n"
+    "  expect_err(e2, e2e, 'unknown named point')\n"
+    "  local e3, e3e = rm.guest_call_raw(0x4FAFC4, {r = {1,2,3,4,5}})\n"
+    "  expect_err(e3, e3e, 'frame.r keys')\n"
+    "  local e4, e4e = rm.guest_call_raw(0x4FAFC4, 'nope')\n"
+    "  expect_err(e4, e4e, 'frame must be a table')\n"
+    "  local e5, e5e = rm.guest_call_raw(0x4FAFC4, f, 5)\n"
+    "  expect_err(e5, e5e, 'opts must be a table')\n"
+    "  local s1 = rm.guest_read_u32(ptr + 8)\n"
+    "  local s2 = rm.guest_read_u32(ptr + 12)\n"
+    "  rm.guest_free(ptr)\n"
+    "  ck(s1 == 0x11 and s2 == 0x22)\n"
+    "  ck(hook_count == 2)\n"
+    "  rm.notify('guest-raw', table.concat({'bad='..bad, hex(a.r[1]), hex(b.r[1]), hex(a.r12), hex(b.fpscr), hex(a.v[1]),\n"
+    "    hex(a.v[4]), hex(a.v[6]), hex(a.v[33]), hex(a.v[64]), tostring(s1), tostring(s2), tostring(hook_count)}, '/'))\n"
+    "end)\n";
+
+// P1 extended hook call frame: stack argument indexes >= 8 (mapped-checked), VFP raw words, r1-r3 results,
+// repeated call_next caching and phase rules, plus original bypass via raw call.
+static const char *LUA_FRAME_HOOK =
+    "local checks, bad = 0, 0\n"
+    "local function ck(c) checks = checks + 1; if not c then bad = bad + 1; rm.log('error', 'frame ck failed #'..checks) end end\n"
+    "local function err_has(res, err, pat) return res == nil and type(err) == 'string' and err:find(pat, 1, true) ~= nil end\n"
+    "local hh, he = rm.hook('game.hit', rm.BEFORE, 0, function(call)\n"
+    "  ck(rm.call_arg(call, 8) == 0xABCD1234)\n"
+    "  ck(rm.call_set_arg(call, 9, 0x55) == true)\n"
+    "  ck(rm.call_arg(call, 9) == 0x55)\n"
+    "  local v, e = rm.call_arg(call, 1028)\n"
+    "  ck(err_has(v, e, 'not mapped'))\n"
+    "  local s, se = rm.call_set_arg(call, 1028, 1)\n"
+    "  ck(err_has(s, se, 'not mapped'))\n"
+    "  local o, oe = rm.call_arg(call, 5000)\n"
+    "  ck(err_has(o, oe, 'out of range'))\n"
+    "  ck(rm.call_arg(call, 7) ~= nil)\n"
+    "end)\n"
+    "if not hh then error(he) end\n"
+    "local h1, e1 = rm.hook('game.item.effect', rm.BEFORE, 10, function(call)\n"
+    "  ck(rm.call_arg(call, 4) == 0x10)\n"
+    "  ck(rm.call_arg(call, 10) == 0x07)\n"
+    "  ck(rm.call_arg(call, 14) == 0x0B)\n"
+    "  ck(rm.call_arg(call, 15) == 0x0C)\n"
+    "  ck(rm.call_arg_vfp(call, 0) == 0x3FC00000)\n"
+    "  ck(rm.call_arg_vfp(call, 1) == 0x40200000)\n"
+    "  ck(rm.call_arg_vfp(call, 2) == 0x40400000)\n"
+    "  ck(rm.call_arg_vfp(call, 63) == 0)\n"
+    "  local rv, rve = rm.call_result_vfp(call, 0)\n"
+    "  ck(err_has(rv, rve, 'not accessible'))\n"
+    "  ck(rm.call_set_arg(call, 8, 0x2005) == true)\n"
+    "  ck(rm.call_set_arg(call, 14, 0x0C) == true)\n"
+    "  ck(rm.call_set_arg_vfp(call, 2, 0x40800000) == true)\n"
+    "  local iv, ie = rm.call_arg_vfp(call, 64)\n"
+    "  ck(err_has(iv, ie, 'range'))\n"
+    "  local ov, oe = rm.call_arg(call, 5000)\n"
+    "  ck(err_has(ov, oe, 'out of range'))\n"
+    "end)\n"
+    "if not h1 then error(e1) end\n"
+    "local h2, e2 = rm.hook('game.item.effect', rm.AROUND, 10, function(call)\n"
+    "  ck(rm.call_arg_vfp(call, 0) == 0x3FC00000)\n"
+    "  ck(rm.call_set_result_vfp(call, 0, 0x12345678) == true)\n"
+    "  rm.call_next(call)\n"
+    "  ck(rm.call_result(call, 0) == 0x11)\n"
+    "  ck(rm.call_result(call, 1) == 0x22)\n"
+    "  ck(rm.call_result(call, 2) == 0x30C)\n"
+    "  ck(rm.call_result(call, 3) == 0x7C)\n"
+    "  ck(rm.call_result_vfp(call, 0) == 0x40D00000)\n"
+    "  ck(rm.call_result_vfp(call, 3) == 0x40D00000)\n"
+    "  ck(rm.call_result_vfp(call, 4) == 0x00000000)\n"
+    "  ck(rm.call_result_vfp(call, 5) == 0x40308000)\n"
+    "  ck(rm.call_result_vfp(call, 32) == 0xEDCBA987)\n"
+    "  ck(rm.call_result_vfp(call, 63) == 0xC0DE0007)\n"
+    "  local av, ae = rm.call_arg_vfp(call, 0)\n"
+    "  ck(err_has(av, ae, 'not live'))\n"
+    "  ck(rm.call_set_result(call, 0x122, 1) == true)\n"
+    "  ck(rm.call_set_result(call, 0x130C, 2) == true)\n"
+    "  ck(rm.call_set_result(call, 0x1007C, 3) == true)\n"
+    "  ck(rm.call_set_result_vfp(call, 0, 0x40900000) == true)\n"
+    "  ck(rm.call_set_result_vfp(call, 63, 0xCAFEBABE) == true)\n"
+    "  ck(rm.call_next(call) == nil)\n"
+    "  ck(rm.call_result(call, 0) == 0x11)\n"
+    "  ck(rm.call_result(call, 1) == 0x22)\n"
+    "  ck(rm.call_result(call, 2) == 0x30C)\n"
+    "  ck(rm.call_result(call, 3) == 0x7C)\n"
+    "  ck(rm.call_result_vfp(call, 0) == 0x40D00000)\n"
+    "  ck(rm.call_result_vfp(call, 63) == 0xCAFEBABE)\n"
+    "  ck(rm.call_set_result(call, 0x122, 1) == true)\n"
+    "  ck(rm.call_set_result(call, 0x130C, 2) == true)\n"
+    "  ck(rm.call_set_result(call, 0x1007C, 3) == true)\n"
+    "  ck(rm.call_set_result_vfp(call, 0, 0x40900000) == true)\n"
+    "end)\n"
+    "if not h2 then error(e2) end\n"
+    "local h3, e3 = rm.hook('game.item.effect', rm.AFTER, 10, function(call)\n"
+    "  local av, ae = rm.call_arg_vfp(call, 0)\n"
+    "  ck(err_has(av, ae, 'not live'))\n"
+    "  ck(rm.call_result(call, 0) == 0x11)\n"
+    "  ck(rm.call_result(call, 1) == 0x122)\n"
+    "  ck(rm.call_result(call, 2) == 0x130C)\n"
+    "  ck(rm.call_result(call, 3) == 0x1007C)\n"
+    "  ck(rm.call_result_vfp(call, 0) == 0x40900000)\n"
+    "  ck(rm.call_result_vfp(call, 63) == 0xCAFEBABE)\n"
+    "  ck(rm.call_set_result(call, 0x1011, 0) == true)\n"
+    "  ck(rm.call_set_result_vfp(call, 63, 0xDEADBEEF) == true)\n"
+    "end)\n"
+    "if not h3 then error(e3) end\n"
+    "rm.event('host.frame', function()\n"
+    "  local ptr, pe = rm.guest_alloc(16)\n"
+    "  if not ptr then error(pe) end\n"
+    "  rm.guest_write_u32(ptr, 0x100)\n"
+    "  rm.guest_write_u32(ptr + 4, 0x200)\n"
+    "  local f = { r = {1, 2, ptr, 4}, stack = {0x10,0x20,0x30,0x40,0x1005,0x06,0x07,0x08,0x09,0x0A,0x0B,0x0C},\n"
+    "    f = {1.5, 2.5, 3.0}, d = {[3] = 8.25}, v = {[33] = 0x12345678} }\n"
+    "  local res = rm.guest_call_raw(0x4FAFC4, f)\n"
+    "  local function hex(v) return string.format('%x', v) end\n"
+    "  rm.guest_free(ptr)\n"
+    "  rm.notify('frame-hook', table.concat({'bad='..bad, 'n='..checks, hex(res.r[1]), hex(res.r[2]), hex(res.r[3]), hex(res.r[4]), hex(res.r12), hex(res.fpscr), hex(res.v[1]), hex(res.v[4]), hex(res.v[5]), hex(res.v[6]), hex(res.v[33]), hex(res.v[64])}, '/'))\n"
     "end)\n";
 
 static const char *LUA_SHADER_SCRIPT =
@@ -4264,6 +4463,165 @@ static void test_call_point_api(void) {
     stop();
 }
 
+static void test_guest_call_raw(void) {
+    printf("\n== raw full-frame guest call: r/stack/VFP, 64-bit pair, struct, >8 args, original bypass ==\n");
+    // Direct host raw call: caller stack region (12 stack words, 64-bit pair, guest struct, VFP), large stack via
+    // guest-arena scratch (> 4096 words), and validation errors that leave the output untouched.
+    // Start the host first so the guest-arena vector belongs to a live host (runtime_mods_scan resets an unstarted
+    // host, which would strand an arena vector allocated before init).
+    start(NULL, 0);
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[13] = 0x12018000u;
+    g_cur_cpu = &c;
+    for (int i = 0; i < 12; i++) ST32(0x12010000u + 4u * (uint32_t)i, 0xAA000000u + (uint32_t)i);
+    ST32(0x10000F00u, 0x100u);
+    ST32(0x10000F04u, 0x200u);
+    uint32_t st[12] = {0x10, 0x20, 0x30, 0x40, 0x1005, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C};
+    uint32_t vin[64] = {0};
+    vin[0] = 0x3FC00000u;
+    vin[1] = 0x40200000u;
+    vin[2] = 0x40400000u;
+    vin[4] = 0;
+    vin[5] = 0x40208000u;
+    vin[32] = 0x12345678u;
+    RmGuestCallRawV1 in;
+    RmGuestResultRawV1 out;
+    memset(&in, 0, sizeof in);
+    in.size = (uint32_t)sizeof in;
+    in.version = RM_GUEST_RAW_VERSION;
+    in.addr = 0x4FAFC4u;
+    in.r[0] = 1;
+    in.r[1] = 2;
+    in.r[2] = 0x10000F00u;
+    in.r[3] = 4;
+    in.stack = st;
+    in.stack_words = 12;
+    memcpy(in.v, vin, sizeof vin);
+    int runs0 = g_fixture_runs;
+    memset(&out, 0, sizeof out);
+    out.size = (uint32_t)sizeof out;
+    out.version = RM_GUEST_RAW_VERSION;
+    CHECK(rm_host_guest_call_raw(NULL, &in, &out) == 0);
+    CHECK(g_fixture_runs == runs0 + 1);
+    CHECK(out.r[0] == 0x11u && out.r[1] == 0x22u && out.r[2] == 0x30Cu && out.r[3] == 0x7Bu);
+    CHECK(out.r12 == 0x12121005u && out.fpscr == 0x03000006u);
+    CHECK(out.v[0] == 0x40E00000u && out.v[3] == 0x40B00000u && out.v[4] == 0 && out.v[5] == 0x40308000u);
+    CHECK(out.v[32] == 0xEDCBA987u && out.v[63] == 0xC0DE0007u);
+    CHECK(LD32(0x10000F08u) == 0x11u && LD32(0x10000F0Cu) == 0x22u);
+    for (int i = 0; i < 12; i++)
+        CHECK(LD32(0x12010000u + 4u * (uint32_t)i) == 0xAA000000u + (uint32_t)i);  // caller stack restored
+    uint32_t *big = calloc(5000, sizeof *big);
+    CHECK(big != NULL);
+    if (big) {
+        memcpy(big, st, sizeof st);
+        in.stack = big;
+        in.stack_words = 5000;  // > RM_GUEST_RAW_STACK_INLINE_WORDS: arena scratch with 32 KiB headroom
+        memset(&out, 0, sizeof out);
+        out.size = (uint32_t)sizeof out;
+        out.version = RM_GUEST_RAW_VERSION;
+        runs0 = g_fixture_runs;
+        CHECK(rm_host_guest_call_raw(NULL, &in, &out) == 0);
+        CHECK(g_fixture_runs == runs0 + 1);
+        CHECK(out.r[0] == 0x11u && out.r[1] == 0x22u && out.r[2] == 0x30Cu && out.r[3] == 0x7Bu);
+        CHECK(out.r12 == 0x12121005u && out.fpscr == 0x03000006u);
+        CHECK(out.v[0] == 0x40E00000u && out.v[32] == 0xEDCBA987u && out.v[63] == 0xC0DE0007u);
+        for (int i = 0; i < 12; i++)
+            CHECK(LD32(0x12010000u + 4u * (uint32_t)i) == 0xAA000000u + (uint32_t)i);  // arena path leaves stack alone
+        free(big);
+    }
+    in.stack = st;
+    in.stack_words = 12;
+    out.r[0] = 0xDEADBEEFu;
+    RmGuestCallRawV1 bad = in;
+    bad.version = 2;
+    CHECK(rm_host_guest_call_raw(NULL, &bad, &out) < 0 && out.r[0] == 0xDEADBEEFu);
+    CHECK(strstr(rm_host_last_error(), "input version") != NULL);
+    bad = in;
+    bad.size--;
+    CHECK(rm_host_guest_call_raw(NULL, &bad, &out) < 0 && strstr(rm_host_last_error(), "input size") != NULL);
+    bad = in;
+    bad.flags = 2;
+    CHECK(rm_host_guest_call_raw(NULL, &bad, &out) < 0 && strstr(rm_host_last_error(), "unsupported flags") != NULL);
+    bad = in;
+    bad.reserved = 1;
+    CHECK(rm_host_guest_call_raw(NULL, &bad, &out) < 0 && strstr(rm_host_last_error(), "reserved") != NULL);
+    bad = in;
+    bad.addr = 0xDEADBEEFu;
+    CHECK(rm_host_guest_call_raw(NULL, &bad, &out) < 0 && strstr(rm_host_last_error(), "recompiled function entry") != NULL);
+    bad = in;
+    bad.stack_words = RM_GUEST_RAW_MAX_STACK_WORDS + 1;
+    CHECK(rm_host_guest_call_raw(NULL, &bad, &out) < 0 && strstr(rm_host_last_error(), "exceeds the bound") != NULL);
+    bad = in;
+    bad.stack = NULL;
+    CHECK(rm_host_guest_call_raw(NULL, &bad, &out) < 0 && strstr(rm_host_last_error(), "stack pointer is NULL") != NULL);
+    RmGuestResultRawV1 badout = out;
+    badout.version = 2;
+    CHECK(rm_host_guest_call_raw(NULL, &in, &badout) < 0 && strstr(rm_host_last_error(), "output version") != NULL);
+    badout = out;
+    badout.size--;
+    CHECK(rm_host_guest_call_raw(NULL, &in, &badout) < 0 && strstr(rm_host_last_error(), "output size") != NULL);
+    CHECK(rm_host_guest_call_raw(NULL, NULL, &out) < 0 && strstr(rm_host_last_error(), "input and output frames required") != NULL);
+    g_cur_cpu = NULL;
+    CHECK(rm_host_guest_call_raw(NULL, &in, &out) < 0 && strstr(rm_host_last_error(), "game thread") != NULL);
+    CHECK(out.r[0] == 0xDEADBEEFu);
+    // Lua fixture: hooks see the raw call (BEFORE changes r0), call_point_raw defaults to original (bypass), explicit
+    // overrides, guest struct + 64-bit pair + VFP round-trip, and error paths.
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    const char *ids[] = {"guest-raw-test"};
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    Cpu c2;
+    memset(&c2, 0, sizeof c2);
+    c2.r[13] = 0x12018000u;
+    g_cur_cpu = &c2;
+    g_original_calls = 0;
+    g_fixture_runs = 0;
+    runtime_mods_frame(0.016f);
+    g_cur_cpu = NULL;
+    printf("guest-raw: notify=%d title='%s' text='%s' originals=%d runs=%d errors=%d\n", g_notify_count, g_notice_title,
+           g_notice_text, g_original_calls, g_fixture_runs, runtime_mods_error_count("guest-raw-test"));
+    const char *exp = "bad=0/111/11/12121005/3000006/40e00000/40b00000/40308000/edcba987/c0de0007/17/34/2";
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "guest-raw"));
+    CHECK(!strcmp(g_notice_text, exp));
+    CHECK(g_original_calls == 4);
+    CHECK(g_fixture_runs == 4);
+    CHECK(runtime_mods_error_count("guest-raw-test") == 0);
+    stop();
+}
+
+static void test_hook_frame_ext(void) {
+    printf("\n== hook call frame: extended stack args, VFP words, r1-r3 results, repeated next ==\n");
+    const char *ids[] = {"frame-test"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    ST32(0x10000010u, 0xABCD1234u);
+    ST32(0x10000014u, 0);
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[13] = 0x12018000u;
+    g_cur_cpu = &c;
+    g_original_calls = 0;
+    g_fixture_runs = 0;
+    runtime_mods_frame(0.016f);
+    g_cur_cpu = NULL;
+    uint32_t hr = hit_call(5, 3, 2);
+    printf("frame-hook: notify=%d '%s' hit=%u originals=%d runs=%d errors=%d\n", g_notify_count, g_notice_text, hr,
+           g_original_calls, g_fixture_runs, runtime_mods_error_count("frame-test"));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "frame-hook"));
+    CHECK(!strncmp(g_notice_text, "bad=0/", 6));
+    CHECK(strstr(g_notice_text, "/1011/122/130c/1007c/12122005/3000006/40900000/40d00000/0/40308000/edcba987/deadbeef") != NULL);
+    CHECK(hr == 23);
+    CHECK(g_original_calls == 2);
+    CHECK(g_fixture_runs == 1);
+    CHECK(LD32(0x10000010u) == 0xABCD1234u && LD32(0x10000014u) == 0x55u);
+    CHECK(runtime_mods_error_count("frame-test") == 0);
+    stop();
+}
+
 static const char *LUA_TOUCH_BUTTONS =
     "local h,e = rm.touch_button_add{ id='tb1', label='Test A', x=0.25, y=0.5, size=0.12, opacity=0.8, buttons='A' }\n"
     "if not h then error(tostring(e)) end\n"
@@ -5318,6 +5676,31 @@ static int wasm_tests_enabled(void) {
     const char *skip = getenv("RM_TEST_SKIP_WASM");
     return rm_wasm_available() && (!skip || *skip != '1');
 }
+static void test_wasm_raw(void) {
+    printf("\n== WASM raw full-frame call + hook call frame (rm_guest_call_raw / rm_call_point_raw) ==\n");
+    if (!wasm_tests_enabled()) return;
+    const char *ids[] = {"wasm-raw"};
+    g_notify_count = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    start(ids, 1);
+    printf("wasm-raw: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[13] = 0x12018000u;
+    g_cur_cpu = &c;
+    g_original_calls = 0;
+    g_fixture_runs = 0;
+    runtime_mods_frame(0.016f);
+    g_cur_cpu = NULL;
+    printf("wasm-raw: notify=%d '%s/%s' originals=%d runs=%d errors=%d\n", g_notify_count, g_notice_title,
+           g_notice_text, g_original_calls, g_fixture_runs, runtime_mods_error_count("wasm-raw"));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm-raw") && !strcmp(g_notice_text, "ok"));
+    CHECK(g_fixture_runs == 3);  // hooked raw + original call_point_raw + NULL r/v raw call
+    CHECK(runtime_mods_error_count("wasm-raw") == 0);
+    stop();
+}
 static unsigned controller_index, controller_reject;
 static uint32_t controller_send(Cpu *cpu, const char *json, uint32_t len) {
     uint32_t owner = rm_monster_batch_owner(), bytes;
@@ -6347,8 +6730,11 @@ static void test_native_p4(void) {
     g_cur_cpu = NULL;
     printf("native-p4 notify=%d '%s' mouse_free=%d errors=%d\n", g_notify_count, g_notice_text, g_in_mouse_free, runtime_mods_error_count("native-p4"));
     CHECK(g_notify_count == 1);
-    CHECK(strstr(g_notice_text, "down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1 guest=1/42 sticks=-1.0/0.0/1.0/0.0 touch=1/320/240 fp=1") != NULL);
+    CHECK(strstr(g_notice_text, "down=1 pressed=1 key=Space mouse=100.5/1/1 btn2=1 guest=1/42 sticks=-1.0/0.0/1.0/0.0 touch=1/320/240 fp=1 raw=1") != NULL);
     CHECK(g_in_mouse_free == 0);
+    CHECK(runtime_mods_error_count("native-p4") == 0);
+    // Native hook call-frame: game.hit entry SP 0x10000000 -> extended index 8 mapped, index 1028 (0x10001000) rejected.
+    CHECK(hit_call(5, 3, 2) == 23);
     CHECK(runtime_mods_error_count("native-p4") == 0);
     // Removing the HUD shifts the visible page to index 0, not its handle.
     runtime_mods_ui_panel_close(0);
@@ -6952,6 +7338,8 @@ int main(int argc, char **argv) {
         "end)\n");
     mod("proxy-api-test", "", LUA_PROXY_API);
     mod("call-point-test", "", LUA_CALL_POINT);
+    mod("guest-raw-test", "", LUA_GUEST_RAW);
+    mod("frame-test", "", LUA_FRAME_HOOK);
     mod("shader-script-test", "", LUA_SHADER_SCRIPT);
     mod("registry-bad", "", LUA_MHGU_BAD);
     mod("registry-id-a", "", LUA_REG_ID_A);
@@ -6993,6 +7381,7 @@ int main(int argc, char **argv) {
     mod("registry-native-meta", "", LUA_REG_NATIVE_META);
     mod("wasm-weapon", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("wasm-p4", "kind = wasm\nwasm = mod.wasm\n", "");  // created here so it loads even when the AOT test is skipped
+    mod("wasm-raw", "kind = wasm\nwasm = mod.wasm\n", "");
     mod("net-test", "", LUA_NET);
     mod("input-test", "", LUA_INPUT);
     mod("keybind-test", "", LUA_KEYBIND);
@@ -7157,6 +7546,8 @@ int main(int argc, char **argv) {
     if (wasm_tests_enabled()) test_wasm_net_ldn();
     test_proxy_api();
     test_call_point_api();
+    test_guest_call_raw();
+    test_hook_frame_ext();
     test_startup_aspect();
     test_touch_button_api();
     test_shader_script_api();
@@ -7201,6 +7592,7 @@ int main(int argc, char **argv) {
         test_wasm();
         test_wasm_aot();
     test_wasm_p4();
+    test_wasm_raw();
     {
         printf("\n== P4 C content library (WASM): register/lookup/clone/patch/equip/unequip ==\n");
         setup_fake_player();

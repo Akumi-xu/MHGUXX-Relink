@@ -51,8 +51,13 @@
 //       point: a named point (below) or an integer guest address of a recompiled function entry
 //       (e.g. rm.game_base() + offset for this game version; validated with dispatch_lookup)
 //   rm.hook_remove(handle)
-//   rm.call_arg(call, index) / rm.call_set_arg(call, index, value)     r0..r3 (0..3), entry stack words (4..7)
-//   rm.call_result(call) / rm.call_set_result(call, value)
+//   rm.call_arg(call, index) / rm.call_set_arg(call, index, value)     r0..r3 (0..3), entry stack words
+//                                                                      4..4099 (mapped-checked; up to 4096 words)
+//   rm.call_result(call [, index]) / rm.call_set_result(call, value [, index])   result r0 (default) or r1..r3 (0..3)
+//   rm.call_arg_vfp(call, index) / rm.call_set_arg_vfp(call, index, word)        raw 32-bit VFP/SIMD word 0..63,
+//       live in BEFORE/AROUND before call_next/REPLACE
+//   rm.call_result_vfp(call, index) / rm.call_set_result_vfp(call, index, word)  raw VFP/SIMD result word 0..63,
+//       in AFTER/AROUND after call_next/REPLACE (writing before next in AROUND supplies a result)
 //   rm.call_next(call)         AROUND only; first call runs the rest, later calls return the cached result
 //   rm.call_skip(call, value)  AROUND only
 //   rm.event(name, [priority,] fn) -> handle / rm.event_remove(handle)
@@ -60,6 +65,11 @@
 //   rm.guest_read_bytes(addr, len) -> string / rm.guest_write_bytes(addr, string)   1..4096 bytes
 //   rm.guest_call(addr [, a0..a7]) -> r0 | nil, err                     call a recompiled function from a hook/event (game thread);
 //                                                                    up to 8 args: r0-r3 + 4 stack words (AAPCS)
+//   rm.guest_call_raw(addr, frame [, opts]) -> table | nil, err        raw full-frame call: arbitrary stack words
+//       (frame={r={r0..r3},stack={...},v={64 raw VFP words},f={floats},d={doubles},original=bool}), full VFP/SIMD
+//       file in/out, multi-register/64-bit/vector/struct/variadic layouts; returns {r={r0,r1,r2,r3},r12,fpscr,v={...}}
+//   rm.call_point_raw(name, frame [, opts]) -> table | nil, err        same frame for a named point; default
+//       original=true (bypass all entry hooks, Forge/replay semantics); opts.original or frame.original overrides
 //   rm.guest_alloc(size) -> addr | nil, err; rm.guest_free(addr)       guest memory arena (zeroed; HLE heap, freed blocks reused; never
 //                                                                    returned to the bump allocator; 1..16MiB/alloc)
 //   rm.guest_exec(addr [, a0..a7]) -> r0 | nil, err                    run ARM code inside a guest_alloc block (interpreter/JIT;
