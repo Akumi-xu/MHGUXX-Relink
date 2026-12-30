@@ -48,6 +48,7 @@
 | --- | --- |
 | **画面** | 分辨率、渲染分辨率（超采样）、MSAA、FXAA、FSR 3.1 超分辨率、帧生成（FrameGeneration：Light / FSR 3.1）、HDR 输出、垂直同步、更远的绘制距离 |
 | **屏幕** | 支持任意宽屏宽高比（16:10、16:9 或更宽），并为超宽屏提供 HUD 调整选项 |
+| **游戏文件安装** | 同一个 `mhguxx-relink` 入口可直接安装你自己的游戏 NSP/XCI、1.4.0 更新 NSP 和 `prod.keys` 到 `data/`（`--install-game`、`--install-update`、`--install-keys`，可选 `--install-patch`）。不需要额外的启动器；详情见 [docs/GAME-INSTALL.md](docs/GAME-INSTALL.md) |
 | **高清纹理** | 导出游戏纹理（`[Graphics] TextureDump`）并加载放大后的 PNG 纹理包（`[Graphics] TexturePack`，Auto / Off / Gear / All）。`make texextract` 和 `tools/texpack/upscale.py` 用于制作纹理包；详情见 [docs/HIGH-RES-TEXTURES.md](docs/HIGH-RES-TEXTURES.md) |
 | **主播模式** | 实时输入显示（键盘+鼠标或手柄，按最后使用的设备自动切换或固定；高亮按下的按键/按钮/扳机/摇杆方向/摇杆位置，背键等额外按键列名；鼠标方向盘+可关轨迹；最近 8 次输入历史 + APM/总按键 KEYS/最佳连击 COMBO，KEYS/COMBO 跨运行保存并可重置；手柄与键盘各自可设四角位置、小/中/大和不透明度，紧凑键盘；Dark/Blue/Gold/Hunter/Bright/Custom 主题，Custom 可自定背景/强调/高亮三色；直播隐私遮罩：菜单内好友码/房间码/存档路径以及云存档面板账号、密码、状态路径打码），适合直播与录屏；F1 → 显示 → 主播模式。见 [docs/STREAMER-MODE.md](docs/STREAMER-MODE.md) |
 | **帧率** | 帧率可设在 30 到 240 fps 之间，并修复了 GU 在模拟器上高帧率运行时通常会出现的 bug |

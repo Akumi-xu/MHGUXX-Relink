@@ -1,6 +1,7 @@
 // MHGUXX-Relink entry: claim the guest window, load the modules, set up the kernel, run nn::init::Start on the
 // main thread.
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -22,6 +23,7 @@
 #include "engine_module.h"
 #include "app_actions.h"
 #include "updatecheck.h"
+#include "game_install.h"
 #include "net/discord.h"
 #include "net/net.h"
 #include "net/ldn_mod.h"
@@ -357,6 +359,28 @@ int main(int argc, char **argv) {
     ui_capture_launch_args(argc, argv);
     plat_init();
     setvbuf(stderr, NULL, _IONBF, 0);
+    {   // The existing entry installs the player's own game files (no second launcher):
+        //   mhguxx-relink --install-game game.nsp --install-update update.nsp --install-keys prod.keys
+        //                 [--install-patch patch.zip] [--install-dir data] [--install-mods mods]
+        const char *ig_game = NULL, *ig_update = NULL, *ig_keys = NULL, *ig_patch = NULL, *ig_dir = NULL, *ig_mods = NULL;
+        for (int i = 1; i < argc; i++) {
+            if (!strcmp(argv[i], "--install-game") && i + 1 < argc) ig_game = argv[++i];
+            else if (!strcmp(argv[i], "--install-update") && i + 1 < argc) ig_update = argv[++i];
+            else if (!strcmp(argv[i], "--install-keys") && i + 1 < argc) ig_keys = argv[++i];
+            else if (!strcmp(argv[i], "--install-patch") && i + 1 < argc) ig_patch = argv[++i];
+            else if (!strcmp(argv[i], "--install-dir") && i + 1 < argc) ig_dir = argv[++i];
+            else if (!strcmp(argv[i], "--install-mods") && i + 1 < argc) ig_mods = argv[++i];
+        }
+        if (ig_game) {
+            if (!ig_update || !ig_keys) {
+                fprintf(stderr, "Usage: %s --install-game <game.nsp|xci> --install-update <1.4.0 update.nsp> "
+                                "--install-keys <prod.keys> [--install-patch <mod.zip>] [--install-dir data] [--install-mods mods]\n",
+                        argv[0]);
+                return 2;
+            }
+            return game_install_cli(ig_game, ig_update, ig_keys, ig_patch, ig_dir, ig_mods);
+        }
+    }
 #if !defined(__ANDROID__) && !defined(__OHOS__)
     {
         char mhxx[4096], mhxx_dir[4096];

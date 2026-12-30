@@ -291,6 +291,7 @@ RNNOISE_OBJ := $(patsubst third_party/rnnoise/src/%.c,$(O)/rnnoise/%.o,$(RNNOISE
 RT_OBJ   = $(patsubst runtime/%.c,$(O)/rt/%.o,$(RT_SRC)) $(RYUSRV_OBJ) $(RT_CXX) $(O)/rt/overlay.o $(O)/rt/settings_panel.o $(O)/rt/binding_view.o $(O)/rt/touch_hud.o $(IMGUI_OBJ) \
            $(O)/updater/sha256.o $(if $(or $(ANDROID),$(OHOS)),,$(O)/updater/http.o $(O)/updater/json.o) $(RNNOISE_OBJ) $(ICON_RES) $(ENET_OBJ)
 # Runtime Mods Lua backend objects/libs (LuaJIT archive on Linux desktop; Lua 5.4 objects everywhere else/fallback)
+RT_OBJ += $(O)/rt/nxinstall.o
 RT_OBJ += $(RM_LUA_OBJS)
 RT_OBJ += $(RM_WASM_OBJS)
 # The Ryujinx LDN server this game can run itself (runtime/net/ryusrv/: C++)
@@ -832,6 +833,10 @@ $(O)/rt/settings_panel.o: runtime/settings_panel.cpp runtime/settings_panel.h ru
 $(O)/rt/binding_view.o: runtime/binding_view.cpp runtime/binding_view.h runtime/config.h runtime/keymap.h $(IMGUI)/imgui/imconfig.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(IMGUI_VK_INC) -Wall -Iruntime -c $< -o $@
+
+$(O)/rt/nxinstall.o: runtime/nxinstall.cpp runtime/nxinstall.h runtime/game_install.h
+	@mkdir -p $(dir $@)
+	$(CXX) -std=c++17 -O2 -g $(LIB_INC) -Wall -Iruntime -c $< -o $@
 
 $(O)/rt/overlay.o $(O)/rt/touch_hud.o: runtime/touch_displays.h runtime/touch.h runtime/settings_panel.h runtime/settings_locale.h runtime/config.h runtime/perfstats.h
 $(O)/rt/touch_hud.o: runtime/touch_hud.cpp runtime/touch_hud.h runtime/touch_icons.h runtime/hle/input_view.h runtime/touch_buttons.h

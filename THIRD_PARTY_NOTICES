@@ -132,7 +132,8 @@ below.
   2026 Rokk; see mhxx/LICENSE and mhxx/THIRD_PARTY_NOTICES; the MIT notice is the same as the MHGURecomp MIT
   notice reproduced below). The GU runtime also ports its high-resolution texture pack code
   (runtime/nvn/vulkan/texpack.c, tools/texextract, tools/texpack/upscale.py), in-game button prompt pictures
-  (runtime/nvn/vulkan/buttonicons.c/.h) and motion sensor support (runtime/motion.c) from MHXXRecomp.
+  (runtime/nvn/vulkan/buttonicons.c/.h), motion sensor support (runtime/motion.c) and game file installation
+  (runtime/nxinstall.cpp/.h, runtime/game_install.h) from MHXXRecomp.
 - XTH (MHGU-Xth 0.2.9): the direct-angle touch camera (finger drag turning the hunt camera's own angles, about
   92 degrees per screen height at speed 1) and its `[Touch] CameraSpeed` setting, Copyright (c) 2026 XTH; used with
   the author's permission and integrated into this repository under MulanPSL-2.0, with attribution to XTH retained
