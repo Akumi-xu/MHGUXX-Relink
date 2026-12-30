@@ -386,6 +386,7 @@ test-effects:
 	@mkdir -p $(O)/effects
 	$(CXX) -std=c++17 -Wall -Wextra -O2 $(if $(filter windows,$(PLATFORM)),-fuse-ld=lld) -Iruntime tests/test_effects.cpp -o $(O)/effects/test-effects$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/effects/test-effects$(if $(filter windows,$(PLATFORM)),.exe)
+	$(PY) -B tests/test_effects_sdk.py
 
 # Host-only test of the SGSR 2 uniform layout and motion conversion (no game dump or Vulkan headers).
 .PHONY: test-sgsr2
@@ -551,6 +552,7 @@ ci:
 	$(MAKE) test-docs-links
 	$(MAKE) test-audio-pack
 	$(MAKE) test-rmod-sdk
+	$(MAKE) test-effects
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
 	$(MAKE) test-mod-shaders

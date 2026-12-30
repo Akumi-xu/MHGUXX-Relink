@@ -10,8 +10,13 @@ automatic effect replacement is installed.
 Start with a working Windows build environment for Relink, plus CMake, Ninja, Git,
 Python 3, GNU make, g++ and nm. Extract the official **EffekseerForCpp 1.80.8**
 [release](https://github.com/effekseer/Effekseer/releases/tag/1808) outside this repository.
-Use short paths without spaces in make variables. From the repository root, adjust the
-first two paths to point at your SDK and a fresh directory for its static libraries.
+The pinned asset is `EffekseerForCpp1.80.8.zip` (6,201,082 bytes, SHA-256
+`4206c2b3704fee9f84331e18c7f80d061f7989910b1fada82c7857b2b5efc035`, matching the release's
+`SHA256SUMS`). Check it before extracting, and extract it byte-for-byte: do not re-save
+files or convert line endings (the build helper pins the raw tree; see
+[SDK pin and trust boundary](#sdk-pin-and-trust-boundary)). Use short paths without spaces
+in make variables. From the repository root, adjust the first two paths to point at your
+SDK and a fresh directory for its static libraries.
 
 ```sh
 sdk=../EffekseerForCpp1.80.8
@@ -33,21 +38,82 @@ Omit `EFFEKSEER=1` to return to the regular build.
 
 ## Review and test
 
-Run `make test-effects test-license-bundle` in the default configuration. The first target
-tests the playback state machine without any game files, SDK or graphics device. It uses
-a synthetic container, a test material validator and a simulated ready transition. It checks
-bank ownership, camera time, pause, resume, tail, stop, client isolation and drain requests.
-The second checks that the OHOS license mirror matches the repository notices.
+Run `make test-effects test-license-bundle` in the default configuration. `test-effects`
+runs two host-only suites without any game files, SDK or graphics device:
+
+- `tests/test_effects.cpp` tests the playback state machine. It uses a synthetic container,
+  a test material validator and a simulated ready transition, and checks bank ownership,
+  camera time, pause, resume, tail, stop, client isolation and drain requests.
+- `tests/test_effects_sdk.py` is a portable Python `unittest` suite for the helper and
+  pins: canonical tree digest, changed/missing/unexpected diagnostics, manifest schema,
+  archive/lib verification, `--print-pins` and synthetic staging. It runs without an SDK;
+  the real-source check runs only when `EFK_SDK` (and optionally `EFK_ARCHIVE`) is set.
+
+`test-effects` is part of `make ci` and of both public workflows (Linux `ci.yml`,
+Windows UCRT64 `windows-runtime.yml`), always with `EFFEKSEER=0`. The optional
+`EFFEKSEER=1` build itself is not exercised in CI; it needs the SDK and a Windows
+toolchain. `test-license-bundle` checks that the OHOS license mirror matches the
+repository notices.
 
 The paired [SDK patch](../runtime/effects/sdk.patch) contains **local modifications** to
 Effekseer and its bundled LLGI backend for MSAA coverage, GPU particle pool accounting and
 fractional emission, sound requests, mip generation and descriptor reuse. The build helper
-checks the input and output hashes in [sdk.json](../runtime/effects/sdk.json) and applies
-the patch to scratch files. It never writes into the SDK. The replacement objects must be
-linked before the original archives. The texture upload and descriptor fixes are specific
-to these SDK sources. The SDK, compiled shaders, effect assets and binaries are not vendored.
-See [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES) for the Effekseer MIT license, Vulkan
+checks the source archive/tree and the input and output hashes in
+[sdk.json](../runtime/effects/sdk.json), applies the patch to scratch files and never
+writes into the SDK. The replacement objects must be linked before the original archives.
+The texture upload and descriptor fixes are specific to these SDK sources. The SDK,
+compiled shaders, effect assets and binaries are not vendored. The helper was verified on
+Linux against the official 1.80.8 archive: all 1,406 source files matched, the patch
+applied cleanly and all five post-patch hashes matched; see the
+[2026-12-30 evidence](evidence/2026-12-30-effects-ci-sdk-pin.md). See
+[THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES) for the Effekseer MIT license, Vulkan
 runtime notices and LLGI attribution.
+
+## SDK pin and trust boundary
+
+[prepare_sdk.py](../runtime/effects/prepare_sdk.py) and
+[sdk.json](../runtime/effects/sdk.json) define what the optional build trusts:
+
+- **Source archive** — `source_archive` pins the official `EffekseerForCpp1.80.8.zip`
+  (file name, 6,201,082 bytes, SHA-256
+  `4206c2b3704fee9f84331e18c7f80d061f7989910b1fada82c7857b2b5efc035`). Passing
+  `--archive ZIP` makes the helper verify it; nothing is downloaded or unpacked by the
+  build itself.
+- **Source tree** — `source_tree` pins every regular file under the SDK's `src/`:
+  1,406 files, 18,182,326 bytes. [sdk-tree.sha256](../runtime/effects/sdk-tree.sha256) is
+  a path-sorted `sha256sum`-compatible manifest of the **raw file bytes** (no line-ending
+  conversion, because the official ZIP mixes CRLF text with binary SPIR-V/PNG files), and
+  the pinned `source_tree.sha256` is the SHA-256 of that manifest. The helper hashes the
+  tree it is given and, on mismatch, exits before staging anything and lists the changed,
+  missing and unexpected files. The per-unit, Vulkan compatibility and patch hashes keep
+  their older CRLF-to-LF normalization for text files. Verify the tree by hand:
+
+  ```sh
+  (cd "$sdk/src" && sha256sum -c /path/to/runtime/effects/sdk-tree.sha256)
+  sha256sum runtime/effects/sdk-tree.sha256
+  ```
+
+- **Prebuilt libraries** — the five static archives under `EFK_BUILD` are built locally
+  from the pinned source with the flags above. They are not vendored, and no "official"
+  lib hashes are shipped: archives vary with the compiler, flags and toolchain. Without a
+  `libs` map they are trusted local build inputs. To pin one specific build, record its
+  hashes and paste them into `sdk.json`:
+
+  ```sh
+  python3 runtime/effects/prepare_sdk.py --print-pins "$sdk" --build-dir "$libs"
+  ```
+
+  When `sdk.json` contains a `libs` map, the helper (and therefore `make EFFEKSEER=1`,
+  which passes `--build-dir "$(EFK_BUILD)"`) requires `--build-dir` and verifies every
+  listed archive, failing with the missing or mismatching paths. `--verify-libs` requests
+  the check explicitly and fails when no libs are pinned.
+- **Regenerating pins** — `--print-pins <sdk> [--archive ZIP] [--build-dir DIR]` prints
+  JSON for `source_archive`, `source_tree` and `libs`; add
+  `--tree-manifest runtime/effects/sdk-tree.sha256` to write the manifest. Update
+  `sdk.json` and the manifest in the same change.
+- **Not pinned** — compiler/CMake/Ninja versions, SDK build outputs beyond those five
+  archives, shaders, effect assets and runtime behavior. The optional backend remains
+  experimental; SDK parsing and custom shaders are not sandboxed.
 
 ## Who owns what
 

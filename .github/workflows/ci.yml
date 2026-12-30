@@ -27,6 +27,8 @@ jobs:
         run: make test-touch-buttons
       - name: Settings locale and bundled-font checks
         run: make test-settings-locale
+      - name: Optional Effekseer backend state machine and SDK pin tests (EFFEKSEER=0)
+        run: make test-effects
       - name: Headless runtime-mod tests (LuaJIT)
         run: make -j"$(nproc)" test-runtime-mod
       - name: Headless runtime-mod tests (Lua 5.4)

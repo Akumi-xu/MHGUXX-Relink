@@ -1,5 +1,18 @@
 {
   "release": "EffekseerForCpp 1.80.8",
+  "source_archive": {
+    "file": "EffekseerForCpp1.80.8.zip",
+    "bytes": 6201082,
+    "sha256": "4206c2b3704fee9f84331e18c7f80d061f7989910b1fada82c7857b2b5efc035",
+    "url": "https://github.com/effekseer/Effekseer/releases/download/1808/EffekseerForCpp1.80.8.zip"
+  },
+  "source_tree": {
+    "manifest": "sdk-tree.sha256",
+    "normalization": "raw",
+    "sha256": "4e952fe245c6765abea7d5fcce70bf7f7b14b9e70e18d4a5f1dfff9ade18a87a",
+    "files": 1406,
+    "bytes": 18182326
+  },
   "units": {
     "src/3rdParty/LLGI/src/Vulkan/LLGI.PipelineStateVulkan.cpp": {
       "before": "2b1286333423277b10d0788c48baadb014350194bc82aa85f9524a8987b641ba",

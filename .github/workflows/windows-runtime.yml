@@ -71,6 +71,12 @@ jobs:
           set -eo pipefail
           make -j"$(nproc)" test-runtime-mod 2>&1 | tee test-windows-lua54.log
 
+      - name: "Optional Effekseer backend state machine and SDK pin tests (Windows, EFFEKSEER=0)"
+        shell: msys2 {0}
+        run: |
+          set -eo pipefail
+          make test-effects 2>&1 | tee test-windows-effects.log
+
       - name: "Headless Runtime Mods tests (Windows, LuaJIT + WASM)"
         shell: msys2 {0}
         run: |
@@ -92,6 +98,7 @@ jobs:
           cp obj/mhguxx-relink.dll.a windows-runtime/
           cp obj/gamelib.id windows-runtime/
           cp build-windows.log windows-runtime/
+          cp test-windows-effects.log windows-runtime/ 2>/dev/null || true
           cp test-windows-lua54.log windows-runtime/ 2>/dev/null || true
           cp test-windows-luajit.log windows-runtime/ 2>/dev/null || true
           cp build-version.txt windows-runtime/
@@ -119,6 +126,7 @@ jobs:
           name: windows-build-log
           path: |
             build-windows.log
+            test-windows-effects.log
             test-windows-lua54.log
             test-windows-luajit.log
             obj

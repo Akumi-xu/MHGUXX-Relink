@@ -27,7 +27,7 @@ EFK_GENERATED := $(addprefix $(EFK_OBJ)/,$(addsuffix .cpp,$(EFK_FIX)))
 # The helper preserves timestamps when the generated content did not change.
 .PHONY: efk-sdk
 efk-sdk:
-	$(PY) -B $(EFK_DIR)/prepare_sdk.py "$(EFK_SDK)" "$(EFK_OBJ)"
+	$(PY) -B $(EFK_DIR)/prepare_sdk.py "$(EFK_SDK)" "$(EFK_OBJ)" --build-dir "$(EFK_BUILD)"
 $(EFK_GENERATED): | efk-sdk
 	@test -s $@
 $(EFK_OBJ)/effekseer.o: $(EFK_DIR)/effekseer.cpp $(EFK_HDRS) $(EFK_MAKE) | efk-sdk
