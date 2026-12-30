@@ -46,6 +46,7 @@
     .streamer_pad_opacity = 100,                                                                     \
     .streamer_key_opacity = 100,                                                                     \
     .streamer_mouse_trail = 1,                                                                       \
+    .streamer_privacy = 1,                                                                           \
     .streamer_custom_bg = "070B11",                                                                 \
     .streamer_custom_accent = "6FD8FF",                                                             \
     .streamer_custom_live = "78F0AA",                                                               \
@@ -221,6 +222,10 @@ static const char DEFAULT_INI[] =
     "StreamerCustomBackground = 070B11\n"
     "StreamerCustomAccent = 6FD8FF\n"
     "StreamerCustomLive = 78F0AA\n"
+    "\n"
+    "; On: while Streamer mode is on, save/game folder paths and codes are masked in the menu. Off: shown as usual.\n"
+    "; Default: On\n"
+    "StreamerPrivacy = On\n"
     "\n"
     "; The Korean patch's Hangul: drawn again, sharp, from the font Paperlogy, or the patch's own (restart to change)\n"
     "; Paperlogy, Patch\n"
@@ -787,6 +792,7 @@ const ConfigSetting g_settings[] = {
     {"Display", "StreamerControllerOpacity", SET_INT, F(streamer_pad_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
     {"Display", "StreamerKeyboardOpacity", SET_INT, F(streamer_key_opacity), 0, 30, 100, NULL, NULL, false, ERR_MISC},
     ON_OFF("Display", "StreamerMouseTrail", streamer_mouse_trail, false),
+    ON_OFF("Display", "StreamerPrivacy", streamer_privacy, false),
     {"Display", "KoreanFont", SET_CHOICE, F(korean_font), 0, 0, 0, "Paperlogy|on,Patch|original|off", NULL, true, ERR_MISC},
     {"Anti-aliasing", "MSAA", SET_CHOICE, F(msaa), 0, 0, 0, "Off|none|0|1|1x,2x|2,4x|4,8x|8", msaa_values, false, ERR_MISC},
     ON_OFF("Anti-aliasing", "FXAA", fxaa, false),
@@ -1431,4 +1437,17 @@ bool config_parse_color(const char *text, uint32_t *rgb) {
     }
     *rgb = v;
     return true;
+}
+
+void config_privacy_mask_code(const char *code, char *out, size_t size) {
+    if (!out || !size) return;
+    size_t n = 0;
+    if (code)
+        for (; *code && n + 1 < size; code++)
+            out[n++] = (unsigned char)*code < 128 && isalnum((unsigned char)*code) ? '*' : *code;
+    out[n] = 0;
+}
+void config_privacy_mask_path(const char *path, char *out, size_t size) {
+    if (!out || !size) return;
+    snprintf(out, size, "%s", path && *path ? "****" : "");
 }

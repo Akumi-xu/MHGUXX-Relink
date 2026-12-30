@@ -44,7 +44,7 @@ static SDL_AtomicInt live_combo;
 static SDL_AtomicInt live_chat_key;
 static SDL_AtomicInt streamer_mode, streamer_pad_position, streamer_pad_size, streamer_key_position, streamer_key_size,
     streamer_compact_keyboard, streamer_history = {1}, streamer_theme, streamer_pad_opacity = {100},
-    streamer_key_opacity = {100}, streamer_mouse_trail = {1};
+    streamer_key_opacity = {100}, streamer_mouse_trail = {1}, streamer_privacy = {1};
 static SDL_AtomicInt streamer_custom_bg = {(int)STREAMER_CUSTOM_BG_DEFAULT},
     streamer_custom_accent = {(int)STREAMER_CUSTOM_ACCENT_DEFAULT}, streamer_custom_live = {(int)STREAMER_CUSTOM_LIVE_DEFAULT};
 static SDL_AtomicInt live_forge_key = {SDL_SCANCODE_INSERT};
@@ -116,6 +116,7 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->streamer_pad_opacity != saved.streamer_pad_opacity) SDL_SetAtomicInt(&streamer_pad_opacity, c->streamer_pad_opacity);
     if (all || c->streamer_key_opacity != saved.streamer_key_opacity) SDL_SetAtomicInt(&streamer_key_opacity, c->streamer_key_opacity);
     if (all || c->streamer_mouse_trail != saved.streamer_mouse_trail) SDL_SetAtomicInt(&streamer_mouse_trail, c->streamer_mouse_trail);
+    if (all || c->streamer_privacy != saved.streamer_privacy) SDL_SetAtomicInt(&streamer_privacy, c->streamer_privacy);
     if (all || strcmp(c->streamer_custom_bg, saved.streamer_custom_bg)) {
         uint32_t rgb;
         SDL_SetAtomicInt(&streamer_custom_bg, config_parse_color(c->streamer_custom_bg, &rgb) ? (int)rgb : (int)STREAMER_CUSTOM_BG_DEFAULT);
@@ -231,6 +232,7 @@ int config_live_streamer_mouse_trail(void) { return SDL_GetAtomicInt(&streamer_m
 uint32_t config_live_streamer_custom_bg(void) { return (uint32_t)SDL_GetAtomicInt(&streamer_custom_bg); }
 uint32_t config_live_streamer_custom_accent(void) { return (uint32_t)SDL_GetAtomicInt(&streamer_custom_accent); }
 uint32_t config_live_streamer_custom_live(void) { return (uint32_t)SDL_GetAtomicInt(&streamer_custom_live); }
+int config_live_streamer_privacy(void) { return SDL_GetAtomicInt(&streamer_privacy) != 0; }
 int config_live_forge_key(void) { return SDL_GetAtomicInt(&live_forge_key); }
 int config_live_pause_key(void) { return SDL_GetAtomicInt(&live_pause_key); }
 int config_live_fxaa_mode(void) { return SDL_GetAtomicInt(&live_fxaa_mode); }

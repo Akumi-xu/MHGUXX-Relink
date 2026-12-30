@@ -23,7 +23,7 @@ not a promise that every feature can be shared unchanged.
 | Configurable Forge menu key | Done | `[Controls] ForgeMenuKey`. |
 | Forge menu scale | Done | `[Application] ForgeMenuScale`. |
 | Pause / Suspend | Done | `[Controls] PauseKey`; offline only; stops the guest clock and audio, holds the render thread. |
-| Streamer mode | Done | Input display: controller/keyboard, position/size/opacity, compact keyboard, history/stats, themes (including custom colours), mouse trail (`[Display] StreamerMode`). |
+| Streamer mode | Done | Input display: controller/keyboard, position/size/opacity, compact keyboard, history/stats, themes (including custom colours), mouse trail, privacy mask for save/game folder paths (`[Display] StreamerMode`). |
 
 ## Still being evaluated for the MHXX side
 
@@ -31,7 +31,7 @@ not a promise that every feature can be shared unchanged.
   Large and platform-specific; port after the desktop features.
 - **Cloud saves**: needs the desktop `cloud/` Rust crate, `cloud_panel.cpp` and a save validation/conversion path for
   MHXX Switch saves (the existing code validates MHGU Switch and 3DS MHXX saves). Large but self-contained.
-- **Streamer mode**: ported (see above); the privacy mask is still left for a follow-up.
+- **Streamer mode**: ported (see above); the privacy mask covers save/game folder paths (XX has no friend/session-code rows or cloud panel).
 - **Runtime Mods (Lua/WASM/native)**: large API and loader; separate project-sized effort.
 - **Network extras**: hitsync/partsync/latejoin/mid-join/crossplay/federated hubs. Some need MHXX game addresses;
   others are server or transport work. Port only after evaluating each feature's address and protocol needs.

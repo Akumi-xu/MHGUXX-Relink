@@ -102,6 +102,7 @@ typedef struct {
     int streamer_pad_opacity;  // [Display] StreamerControllerOpacity: 30..100 percent
     int streamer_key_opacity;  // [Display] StreamerKeyboardOpacity: 30..100 percent
     int streamer_mouse_trail;  // [Display] StreamerMouseTrail: draw a short trail of the mouse movement
+    int streamer_privacy;     // [Display] StreamerPrivacy: mask save/game paths and codes in the menu
     char streamer_custom_bg[8];      // [Display] StreamerCustomBackground: RRGGBB for StreamerTheme = Custom
     char streamer_custom_accent[8];  // [Display] StreamerCustomAccent: RRGGBB
     char streamer_custom_live[8];    // [Display] StreamerCustomLive: RRGGBB
@@ -262,6 +263,9 @@ int config_live_streamer_mouse_trail(void);
 uint32_t config_live_streamer_custom_bg(void);
 uint32_t config_live_streamer_custom_accent(void);
 uint32_t config_live_streamer_custom_live(void);
+int config_live_streamer_privacy(void);
+void config_privacy_mask_code(const char *code, char *out, size_t size);
+void config_privacy_mask_path(const char *path, char *out, size_t size);
 int config_live_face_buttons(void);
 int config_live_menu_confirm(void);
 int config_live_background_input(void);

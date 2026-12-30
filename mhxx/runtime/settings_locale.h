@@ -759,6 +759,8 @@ static inline const char *settings_text_ko(const char *english) {
         {"Custom background", "사용자 지정 배경"},
         {"Custom accent", "사용자 지정 강조색"},
         {"Custom live colour", "사용자 지정 입력 색"},
+        {"Privacy mask", "개인정보 가리기"},
+        {"On: while Streamer mode is on, save/game folder paths are masked in this menu. Off: shown as usual.", "켜기: 스트리머 모드가 켜져 있으면 이 메뉴의 저장/게임 폴더 경로를 가립니다. 끄기: 그대로 표시합니다."},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].ko;
@@ -1233,6 +1235,8 @@ static inline const char *settings_text(int language, const char *english) {
         {"Custom background", "Fondo personalizado"},
         {"Custom accent", "Color de acento personalizado"},
         {"Custom live colour", "Color de pulsación personalizado"},
+        {"Privacy mask", "Máscara de privacidad"},
+        {"On: while Streamer mode is on, save/game folder paths are masked in this menu. Off: shown as usual.", "Activado: con el modo streamer activado, las rutas de las carpetas de guardado/juego se ocultan en este menú. Desactivado: se muestran como siempre."},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

@@ -110,6 +110,14 @@ std::atomic<int> captured_pad{-1};
 std::atomic<bool> is_pad_capturing;
 constexpr int PAD_CAPTURE_SECONDS = 5;
 const char *tr(const char *text) { return settings_text(s.draft.language, text); }
+bool privacy_masked() { return s.draft.streamer_mode != STREAMER_OFF && s.draft.streamer_privacy; }
+std::string privacy_path(const char *path) {
+    if (!path || !*path) return path ? path : "";
+    if (!privacy_masked()) return path;
+    char out[256];
+    config_privacy_mask_path(path, out, sizeof out);
+    return out;
+}
 std::string fmt(const char *text, ...) {
     char buffer[512];
     va_list args;
@@ -1375,6 +1383,8 @@ std::vector<Row> main_rows() {
                  c.streamer_custom_live, ini("StreamerCustomLive"));
         }
         add_bool(r, "streamer.mouse.trail", "Mouse trail", &c.streamer_mouse_trail, ini("StreamerMouseTrail"));
+        add_bool(r, "streamer.privacy", "Privacy mask", &c.streamer_privacy, ini("StreamerPrivacy"));
+        r.back().help = tr("On: while Streamer mode is on, save/game folder paths are masked in this menu. Off: shown as usual.");
         action(r, "streamer.resetstats", tr("Reset input statistics"), []() { streamer_stats_reset(); });
         if (c.ui_anchor != UI_CENTER)
             header(r, "anchor.note", tr("Experimental: some screens (the Palico expedition map, for one) break. Set 16:9 if a screen looks wrong."));
@@ -1711,7 +1721,7 @@ std::vector<Row> main_rows() {
 #ifndef __ANDROID__  // (Android: its own tab's Save folder)
         header(r, "save.header", tr("Save data"));
         text(r, "save.location", "Save folder", c.save_location, sizeof c.save_location,
-             *c.save_location ? c.save_location : tr("Default folder"), ini("SaveLocation"));
+             *c.save_location ? privacy_path(c.save_location) : tr("Default folder"), ini("SaveLocation"));
         r.back().help = tr("Where the save is kept (the folder that holds save_0), for example on another drive or in a folder you sync. Type a path, or use Choose folder. Press Save, then restart the game. Your current save is not moved: copy the save_0 folder there first.");
         action(r, "save.location.pick", tr("Choose folder"), []() { ui_request_import(4); });
         r.back().help = tr("Opens your system's folder picker to choose the save folder.");
@@ -1723,8 +1733,8 @@ std::vector<Row> main_rows() {
 #ifdef __ANDROID__
     case ANDROID_PAGE:  // (Android/data can't be written by the player's file managers: the app copies files in and out)
         header(r, "save.header", tr("Save data"));
-        text(r, "save.folder", "Save folder", c.save_dir, sizeof c.save_dir, *c.save_dir ? c.save_dir : tr("App folder (default)"),
-             ini("SaveFolder"));
+        text(r, "save.folder", "Save folder", c.save_dir, sizeof c.save_dir,
+             *c.save_dir ? privacy_path(c.save_dir) : tr("App folder (default)"), ini("SaveFolder"));
         r.back().activate = []() { ui_request_import(4); };
         r.back().help = tr("Where the save is kept, so syncing software can keep it the same on your devices: pick the same folder on each. The folder holds save_0, like the PC version's save folder. Android asks for \"All files access\" so the app can use a folder outside its own. Press Save, then restart the app. Your current save is not moved: use Export save first to put it there.");
         action(r, "save.folder.reset", tr("Use the app's folder"), []() { s.draft.save_dir[0] = 0; }, *c.save_dir != 0);
@@ -1734,8 +1744,8 @@ std::vector<Row> main_rows() {
         action(r, "export.save", tr("Export save"), []() { ui_request_import(3); });
         r.back().help = tr("Copies the save's system and system_backup files out to any folder on this device, as a backup or to move it to another device.");
         header(r, "game.header", tr("Game files and mods"));
-        text(r, "game.folder", "Game files folder", c.game_dir, sizeof c.game_dir, *c.game_dir ? c.game_dir : tr("App folder (default)"),
-             ini("GameFolder"));
+        text(r, "game.folder", "Game files folder", c.game_dir, sizeof c.game_dir,
+             *c.game_dir ? privacy_path(c.game_dir) : tr("App folder (default)"), ini("GameFolder"));
         r.back().activate = []() { ui_request_import(7); };
         r.back().help = tr("Uses the game files where they are, for example on a USB drive or SD card, so they don't have to fit in the app's own folder. Pick the folder that holds exefs and romfs. Android asks for \"All files access\" so the app can read it. Press Save, then restart the app. Nothing is copied; the drive has to stay connected while you play.");
         action(r, "game.folder.reset", tr("Use the app's folder"), []() { s.draft.game_dir[0] = 0; }, *c.game_dir != 0);
