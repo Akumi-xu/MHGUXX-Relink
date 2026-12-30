@@ -124,8 +124,9 @@ game (GU)               ── hooked native points / actions / damage / AI / st
 ### 6.2 生命周期与所有权
 
 1. **Load/registration** (game startup or settings reload): mods load in `load_order.txt` order;
-   earlier mods own claims first. Each mod may submit up to 8 batches (1 MiB total JSON). Batches
-   are preflighted by GU (event 60 `BATCH_RESULT`, phases 0..3): a subscription/preflight veto
+   earlier mods own claims first. Each mod may submit any number of startup batches; each batch
+   must fit the GU adapter's fixed 1 MiB scratch, and there is no per-mod batch-count or total-JSON
+   cap. Batches are preflighted by GU (event 60 `BATCH_RESULT`, phases 0..3): a subscription/preflight veto
    rejects the batch before it writes anything; success activates the monster controller
    (`controller_ready`) and later batches see it. After the batch send, the host reports the final
    phase-3 result once when a registration event was observed.

@@ -4185,8 +4185,11 @@ int rm_host_instance_create(RmMod *mod, const char *kind, uint32_t content_id, u
     if (!c) { set_error("instance_create: content %s 0x%x is not registered", kind, content_id); return -1; }
     if (json && strlen(json) > 4096) { set_error("instance_create: metadata must be <= 4096 bytes"); return -1; }
     uint32_t id = H->next_instance_id ? H->next_instance_id : 1;
-    while (id == 0 || instance_find(id)) id++;
-    if (H->ninstances >= 65536) { set_error("instance_create: too many instances"); return -1; }
+    // IDs are monotonic and never reused while the host is alive. Only the wraparound
+    // case (next id 0) can collide with a live instance, so skip the O(n) scan normally.
+    if (H->next_instance_id == 0 && H->ninstances) {
+        while (id == 0 || instance_find(id)) id++;
+    }
     RmInstance *inst = vec_grow_contig((void **)&H->instances, &H->ninstances, &H->cap_instances, sizeof *inst);
     if (!inst) { set_error("instance_create: out of memory"); return -1; }
     inst->id = id; inst->owner = mod; inst->kind = (uint8_t)k; inst->content_id = (uint16_t)content_id;
@@ -7923,6 +7926,22 @@ static void remove_mod_bits(RmMod *m) {
     }
 }
 
+// Free the startup content queue (JSON batches and RMS1 image) of one mod.
+// Safe to call after a partial drain or on a failed/rolled-back initialization.
+static void free_content_batches(RmMod *m) {
+    if (!m) return;
+    for (unsigned j = 0; j < m->batch_count; ++j) free(m->batches[j]);
+    free(m->batches);
+    m->batches = NULL;
+    m->batch_count = 0;
+    m->batch_cap = 0;
+    m->style_batch = 0;
+    m->think_batch = 0;
+    free(m->style_module);
+    m->style_module = NULL;
+    m->style_size = 0;
+}
+
 static void rollback_mod(RmMod *m) {
     if (m->rollback_done) return;
     m->rollback_done = 1;
@@ -7935,6 +7954,7 @@ static void rollback_mod(RmMod *m) {
     remove_mod_patches(m);
     rm_host_claims_release(m);
     rm_host_instances_release(m);
+    free_content_batches(m);
     m->active = 0;
 }
 
@@ -8631,20 +8651,26 @@ int runtime_mods_content_pending(void) {
 }
 
 int rm_host_register_content(RmMod *m, const char *json, size_t len) {
-    // Retain the single-submit contract for existing mods; controllers explicitly opt into ordered batches.
-    if (!m || m->active || m->failed || m->rollback_done || H->shutting_down ||
-        (m->batch_count && !m->controller.version) || m->batch_count >= sizeof m->batches / sizeof m->batches[0]) {
-        set_error("register_content: init only, one batch (eight with controller_v1)"); return -1;
+    if (!m || m->active || m->failed || m->rollback_done || H->shutting_down) {
+        set_error("register_content: init only"); return -1;
     }
-    if (!json || !len || len > RM_CONTENT_BATCH_MAX - m->batch_bytes || memchr(json, 0, len)) {
-        set_error("register_content: non-empty, no NUL, at most 1 MiB total per mod"); return -1;
+    if (!json || !len || len > RM_CONTENT_BATCH_MAX || memchr(json, 0, len)) {
+        set_error("register_content: non-empty, no NUL, at most %u bytes per batch", (unsigned)RM_CONTENT_BATCH_MAX);
+        return -1;
+    }
+    if (m->batch_count == m->batch_cap) {
+        unsigned cap = m->batch_cap ? m->batch_cap * 2 : 8;
+        if (cap <= m->batch_cap) { set_error("register_content: too many batches"); return -1; }
+        char **p = realloc(m->batches, (size_t)cap * sizeof *p);
+        if (!p) { set_error("register_content: out of memory"); return -1; }
+        m->batches = p;
+        m->batch_cap = cap;
     }
     char *copy = malloc(len + 1);
     if (!copy) { set_error("register_content: out of memory"); return -1; }
     memcpy(copy, json, len);
     copy[len] = 0;
     m->batches[m->batch_count++] = copy;
-    m->batch_bytes += (unsigned)len;
     return 0;
 }
 
@@ -8762,11 +8788,7 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
                 !send ? " adapter unavailable" : rc && k && *k->diagnostic ? " " : "", rc && k ? k->diagnostic : "");
         }
         registering = NULL;
-        for (unsigned j = 0; j < m->batch_count; ++j) free(m->batches[j]);
-        free(m->style_module);
-        m->style_module = NULL;
-        m->style_size = 0;
-        m->batch_count = 0;
+        free_content_batches(m);
     }
 }
 
@@ -8852,8 +8874,7 @@ void runtime_mods_shutdown(void) {
         if (m->is_wasm && m->wasm_priv) rm_wasm_close(m);
         if (!m->is_native && !m->is_wasm && m->lua_priv) rm_lua_close(m);
         free_locales(m);
-        for (unsigned j = 0; j < m->batch_count; ++j) free(m->batches[j]);
-        free(m->style_module);
+        free_content_batches(m);
         free(m);
     }
     free(H->mods); H->mods = NULL; H->nmods = H->cap_mods = 0;

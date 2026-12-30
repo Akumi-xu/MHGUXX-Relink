@@ -70,8 +70,8 @@ struct RmMod {
     RmControllerV1 controller;
     int controller_panel;
     bool controller_ready, registration_events, style_hooks_ready;
-    char *batches[8];
-    unsigned batch_count, batch_bytes, style_batch, think_batch;
+    char **batches;
+    unsigned batch_count, batch_cap, style_batch, think_batch;
     void *style_module;
     uint32_t style_size;
     RmMonsterThinkV1 monster_think;

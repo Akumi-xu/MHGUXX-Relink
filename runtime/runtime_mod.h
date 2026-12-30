@@ -87,7 +87,9 @@ void runtime_mods_scan(int auto_enable);
 float runtime_mods_startup_aspect(void);  // [mod] startup_aspect of enabled mods, before config_load (0: none)
 int runtime_mods_romfs_layers(const char **out, int max);
 void runtime_mods_init(const char *port_version);
-// Per-mod JSON budget across all startup batches. Each send borrows one batch.
+// One startup JSON batch is submitted to the GU adapter through its fixed scratch
+// buffer (runtime/gu_content.c), so this is a per-batch transport limit, not a
+// per-mod total. A mod may queue as many batches as memory allows.
 #define RM_CONTENT_BATCH_MAX (1u << 20)
 int runtime_mods_content_pending(void);
 // A launcher can require an accepted monster batch before auto-departure.

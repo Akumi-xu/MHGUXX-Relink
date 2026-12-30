@@ -2,6 +2,7 @@
 
 | 目录/文件 | 对应功能 | 关键结论 |
 | --- | --- | --- |
+| [2026-12-30-content-registration-limits.md](2026-12-30-content-registration-limits.md) | 内容注册扩容与游戏内可见条目边界（2026-12-30） | 移除 65536 实例上限；启动 JSON 批次改为动态数组，批次数/每 mod 总量不设固定上限，单批仍受 GU 1 MiB scratch 限制；物品自定义 ID 2991..=65534、56B `rItemData`、扩展表最多 65535 行（约 3.67 MB）；物品箱 10,000 逻辑槽/袋 32 槽与 2 MiB 旁路存档为可见/持久化边界；`icon_slot` 128..255 最窄。合入 #79/#80 后 `test-runtime-mod` LuaJIT/Lua54 各 2650/0；未实机 |
 | [style-routing.md](style-routing.md) | RMS1 风格查询、函数 Hook 分发和私有动作库 | Windows 三次独立任务中只命中所选风格，原版均跳过。验证绑定与原生拔刀，未验证自定义动画播放 |
 | `m4-3/custom-icon-checker-detail-run96.png` | M4-3 图标（详情弹窗） | `content.register_weapon{icon=...}` 后详情显示 checker 图标 + 图标测试大剑 LV3/777/+88/25%/2 孔 |
 | `m4-3/custom-icon-detail-and-overview-run98.png` | M4-3 图标（详情+大预览/右侧列表） | 右侧装备详情列表第一行同样 checker |

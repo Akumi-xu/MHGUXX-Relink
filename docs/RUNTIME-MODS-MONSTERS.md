@@ -34,7 +34,7 @@ For GU 1.4.0, a mod can add a motion graph to an independent large species. Lua,
 }
 ```
 
-- 每个模组在初始化时默认提交一批 UTF-8 JSON，不含 NUL。先注册 [RM 通用控制器 V1](RUNTIME-MODS-API.md#rm-通用控制器-v1) 可提交最多 8 批，合计 1 MiB；仅一批可绑定 V1/V2 逐帧决策。纯数据图可通过已有的 Lua、WASM 或原生内容接口提交。只有需要逐帧决策的控制器才设置 `callback: true`。旧写法 `native: true` 仍有效，不能同时写两个字段。
+- 每个模组在初始化时可提交任意数量的 UTF-8 JSON 批次，每批不含 NUL、单批不超过 1 MiB（GU 适配器固定 scratch）；批次数与合计大小不设固定上限（仅受内存限制）。每个模组最多一个 V1/V2 逐帧决策批次，注册 [RM 通用控制器 V1](RUNTIME-MODS-API.md#rm-通用控制器-v1) 不再限制普通批次数量。纯数据图可通过已有的 Lua、WASM 或原生内容接口提交。只有需要逐帧决策的控制器才设置 `callback: true`。旧写法 `native: true` 仍有效，不能同时写两个字段。
 - 大型动作图的 `id` 为未占用的大型物种号，低 8 位非零，第 8 至 11 位表示子种，其余位为零。物种号和宿主分配的私有资源行号相互独立。
 - `actor` 可以省略。`native` 对应原有的 `template`，沿用原版行为。`common` 与 `common_no_terrain` 使用通用大型怪物，后者相当于开启 `no_terrain`。`controller` 只适用于通用大型怪物，不能同时使用 `template` 或 `behavior: true`。
 - `resource_template` 只继承原版资源，可以配合通用怪物控制器。`resources` 中的条目逐槽覆盖继承值。路径是 ARC 内不含扩展名的键，1 至 63 个 ASCII 字节，用反斜杠分隔，只允许字母、数字、下划线和连字符。

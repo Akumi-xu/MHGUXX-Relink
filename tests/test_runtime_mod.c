@@ -1318,6 +1318,13 @@ static const char *LUA_REG_INSTANCES =
     "local up = a and rm.instance_update(a, 3, '{\"rank\":\"rare\",\"upgraded\":true}') or nil\n"
     "rm.notify('reginst', (a and b and up) and 'ok' or ('err a='..tostring(ea)..' b='..tostring(eb)..' up='..tostring(up)))\n";
 
+static const char *LUA_REG_INSTANCE_MANY =
+    "assert(rm.content_claim('custom',0x7000))\n"
+    "local last\n"
+    "for i=1,65537 do last = rm.instance_create('custom',0x7000,0) end\n"
+    "local n=0; for _ in ipairs(rm.instance_list('custom')) do n=n+1 end\n"
+    "rm.notify('instmany', (n==65537 and last==65537) and 'ok' or ('bad n='..n..' last='..tostring(last)))\n";
+
 static const char *LUA_REG_INSTANCE_READER =
     "local ok, err = pcall(function()\n"
     "  local list = rm.instance_list('weapon_piece')\n"
@@ -5115,6 +5122,14 @@ static void test_instance_registry(void) {
     CHECK(runtime_mods_loaded_count() == 1 && !strcmp(g_notice_text, "ok"));
     CHECK(LD32(0x12010050u) == 1u && LD32(0x12010054u) == 2u);  // IDs reset with the host instance table after shutdown
     stop();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    mod("registry-instance-many", "", LUA_REG_INSTANCE_MANY);
+    const char *many[] = {"registry-instance-many"};
+    start(many, 1);
+    printf("instances many: loaded=%d failed=%d notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(), g_notice_text);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "instmany") && !strcmp(g_notice_text, "ok"));
+    stop();
 }
 
 static void test_native_content_query(void) {
@@ -5818,6 +5833,7 @@ static uint32_t controller_send(Cpu *cpu, const char *json, uint32_t len) {
         if (len == 2 && *json == '[') CHECK(owner == 0x80000002u);
         else CHECK((owner & 0xc0000000) == 0xc0000000);
         if (len > 2 && *json == 'x') CHECK(len == RM_CONTENT_BATCH_MAX - strlen(style_json) - 12);
+        if (len > 2 && *json == 'y') CHECK(len == RM_CONTENT_BATCH_MAX);
     }
     rm_host_content_note(1, 61000 + controller_index, NULL, 0);
     if (controller_index == 2)
@@ -5858,7 +5874,7 @@ static void test_controllers(void) {
         "assert(rm.hud_image(3,0,0,20,40,0.25,0,0.75,1,0x01020304)) end, function(e)\n"
         "assert(e.size==64 and rm.HOOK_HUNTER_HIT==25 and rm.HOOK_AI_SET==39 and rm.HOOK_AILMENT_METER==41)\n"
         "if e.event==rm.HOOK_BATCH_RESULT then assert(not rm.monster_op_v1{op=rm.MOP_RESOURCE,slot=77})\n"
-        "if e.args[1]==3 then receipts=receipts+1; assert(e.species==0 and e.args[4]==8)\n"
+        "if e.args[1]==3 then receipts=receipts+1; assert(e.species==0 and e.args[4]==10)\n"
         "assert(e.args[2]==receipts+(receipts>2 and 1 or 0)) end; return 0 end\n"
         "if e.event==rm.HOOK_DRIVE then local p=rm.monster_op_v1{op=rm.MOP_PROGRAM,slot=2,args={4294967295},values={-1.25},json='{}'}\n"
         "assert(p.result[1]==0x87654321 and p.data[2]==0.125 and not rm.monster_op_v1{op=rm.MOP_ACTION,json='x'})\n"
@@ -5867,15 +5883,17 @@ static void test_controllers(void) {
         "assert(rm.HOOK_HIT_ACCEPTED==63 and rm.MOP_CARRY==63 and rm.monster_op_v1{op=rm.MOP_MATERIAL,slot=3,json='glow'}.result[1]==77)\n"
         "for i=3,64 do assert(rm.monster_op_v1(q)) end; assert(not rm.monster_op_v1(q)) end\n"
         "if e.event>=rm.HOOK_HUNTER_HIT then return e.event,e.args[1],e.args[4],2 end\n"
-        "if e.event==rm.HOOK_REQUEST and e.args[3]==42 then assert(receipts==7); return t,d,e.species,2 end end))\n"
+        "if e.event==rm.HOOK_REQUEST and e.args[3]==42 then assert(receipts==9); return t,d,e.species,2 end end))\n"
         "assert(not rm.register_controller_v1(function() end))\n"
         "local j=rm.asset_read('style.json'); assert(rm.register_content('{}'))\n"
         "assert(rm.register_monsters_v2('[]',function() return 5 end))\n"
         "assert(not rm.register_monsters_v2('[]',function() end))\n"
         "assert(rm.register_style_module_v1(j,rm.asset_read('test.rms')))\n"
         "for i=1,4 do assert(rm.register_content('{}')) end\n"
-        "assert(not rm.register_content(string.rep('x',1048576-#j-11)))\n"
-        "assert(rm.register_content(string.rep('x',1048576-#j-12)) and not rm.register_content('{}'))\n");
+        "assert(rm.register_content(string.rep('x',1048576-#j-12)))\n"
+        "assert(rm.register_content(string.rep('y',1048576)))\n"
+        "assert(rm.register_content('{}'))\n"
+        "assert(not rm.register_content(string.rep('z',1048577)))\n");
     put_bytes("rm-lua/test.rms", (const unsigned char *)style_code, sizeof style_code);
     put("rm-lua/style.json", style_json);
     RmMonsterHookV1 msg = {.size = sizeof msg, .event = RM_HOOK_REQUEST, .species = 223, .args = {0,0,42}};
@@ -5899,7 +5917,7 @@ static void test_controllers(void) {
             CHECK(strstr(report_json, "\"accepted_batches\":2,\"batch_rc\":1"));
             CHECK(strstr(report_json, "\"id\":61003") && !strstr(report_json, "\"id\":61004"));
         }
-        CHECK(controller_index == (unsigned)n + (pass ? controller_reject - 2 : 7));
+        CHECK(controller_index == (unsigned)n + (pass ? controller_reject - 2 : 9));
         CHECK(runtime_mods_ui_panel_count() == panels && runtime_mods_monster_ready(ids[1]) == (pass != 1));
         CHECK(!rm_monster_hook(0, &msg) && !rm_monster_hook(42, &msg));
         runtime_mods_frame(.25f);
@@ -5961,8 +5979,7 @@ static void test_style_modules(void) {
     put("forge-content-c/style.json", style_json);
     const char *lua = "local s = rm.asset_read('style.json')\n"
                       "assert(not rm.register_style_module_v1(s, 'RMS1'))\n"
-                      "assert(rm.register_style_module_v1(s, rm.asset_read('test.rms')))\n"
-                      "assert(not rm.register_content(s))\n";
+                      "assert(rm.register_style_module_v1(s, rm.asset_read('test.rms')))\n";
     test_style_module("", lua, 1);
     test_style_module("", "assert(rm.register_style_module_v1(rm.asset_read('style.json'), rm.asset_read('test.rms')))\nerror('rollback')", 0);
 #ifdef _WIN32
@@ -6003,6 +6020,30 @@ static void test_content_batch(void) {
     if (wasm_tests_enabled())
         test_content_c("wasm", "kind = wasm\nwasm = bridge.wasm\n");
 #endif
+}
+
+static int many_content_batches;
+static uint32_t count_content_batches(Cpu *cpu, const char *json, uint32_t len) {
+    (void)cpu;
+    (void)json;
+    CHECK(len == 200000 && many_content_batches < 9);
+    many_content_batches++;
+    return 0;
+}
+
+static void test_content_batches_dynamic(void) {
+    puts("== startup batches: no mod total or 8-batch cap; per-batch guest scratch remains ==");
+    const char *ids[] = {"content-many"};
+    mod(ids[0], "", "local s=string.rep('a',200000)\n"
+                    "for i=1,9 do assert(rm.register_content(s)) end\n"
+                    "assert(not rm.register_content(string.rep('b',1048577)))\n");
+    many_content_batches = 0;
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_content_pending());
+    runtime_mods_content_drain(NULL, count_content_batches);
+    CHECK(many_content_batches == 9 && !runtime_mods_content_pending());
+    stop();
 }
 
 static void test_mhgu_arts_list(void) {
@@ -7468,7 +7509,7 @@ int main(int argc, char **argv) {
     mod("registry-ondmg", "", LUA_REG_ON_DAMAGE);
     mod("forge-bridge", "", "");
     mod("forge-rows", "", "");
-    mod("forge-rollback", "", "assert(rm.forge_content('{}')); assert(not rm.register_content('{}')); error('rollback')");
+    mod("forge-rollback", "", "assert(rm.forge_content('{}')); error('rollback')");
     mod("forge-invalid", "", "assert(not rm.forge_content('x\\0y')); assert(not rm.forge_content(string.rep('x',1048577))); assert(not rm.forge_content(''))");
     put_file("forge-bridge/main.lua", "sdk/runtime-mod/examples/forge-bridge/main.lua");
     put_file("forge-rows/main.lua", "tests/forge_rows.lua");
@@ -7674,6 +7715,7 @@ int main(int argc, char **argv) {
     test_mhgu_content_meta();
     test_mhgu_on_damage_settle();
     test_content_batch();
+    test_content_batches_dynamic();
     test_style_modules();
 #ifdef RM_USE_WAMR
     CHECK(rm_wasm_available());

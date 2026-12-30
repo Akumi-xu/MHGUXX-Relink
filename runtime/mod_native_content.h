@@ -88,8 +88,10 @@ typedef struct RmControllerV1 {
 } RmControllerV1;
 typedef int (*RmNativeRegisterControllerV1)(const struct RmHostApi *, const RmControllerV1 *);
 
-// Startup only. One JSON batch, or up to eight after registering a controller.
-// The host copies 1..1048576 UTF-8 bytes total, excluding NUL. 0 = queued, -1 = rejected.
+// Startup only. Each call queues one non-empty UTF-8 JSON batch (no NUL); one batch
+// must fit the GU adapter's scratch buffer (1..1048576 bytes). Batch count and total
+// bytes per mod are not capped by the host (memory-bound); a mod may submit more than
+// one batch without registering a controller. 0 = queued, -1 = rejected.
 // Look up "rm_native_register_content_v1" dynamically; final GU registration is reported in the host log.
 typedef int (*RmNativeRegisterContentFn)(const struct RmHostApi *api, const char *json, uint32_t len);
 typedef RmNativeRegisterContentFn RmNativeForgeContentFn;  // old symbol remains an alias

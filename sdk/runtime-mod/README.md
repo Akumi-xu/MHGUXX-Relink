@@ -220,7 +220,7 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 
 ## 8. 注册 GU 1.4.0 原生内容
 
-三端在初始化时使用同一份 JSON 协议，Native 和 WASM 不需要加载 Lua。默认每模组一批；先注册[通用控制器 V1](../../docs/RUNTIME-MODS-API.md#rm-通用控制器-v1)可提交最多 8 批，JSON 合计 1 MiB。每个模组的怪物 V1/V2 决策批次和 RMS1 风格批次各最多一批。按序处理，失败即停，先前成功的批次不回滚。
+三端在初始化时使用同一份 JSON 协议，Native 和 WASM 不需要加载 Lua。每批 JSON 不含 NUL，单批最多 1 MiB（GU 适配器固定 scratch）；可提交任意数量的启动批次，批次数和合计大小不设固定上限（仅受内存限制），不要求先注册控制器。每个模组的怪物 V1/V2 决策批次和 RMS1 风格批次各最多一批。按序处理，失败即停，先前成功的批次不回滚。
 
 | 入口 | 调用方式 |
 | --- | --- |

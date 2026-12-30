@@ -716,7 +716,7 @@ WASM 的注册入口同步返回失败时，可以在同一次初始化或回调
 设置本地化可用 Lua `rm.setting_locale(id,label_key,help_key)`、WASM `rm_setting_locale`、Native `api->setting_locale`。WASM `rm_config_get_choice(key,len,out,cap)` 读当前选项，`rm_api_version()` 返回 RM 脚本 API 版本，不是 Native ABI 号。
 
 Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_content_v1`、`rm_forge_content` 是同一队列的兼容别名，不会调用 Forge。
-每模组默认一批，注册通用控制器 V1 后最多 8 批，所有批次的 UTF-8 JSON **合计最多 1 MiB（1,048,576 字节）**，每批非空且不含 NUL，宿主复制数据。**入队不等于注册**：仅将初始化成功且未回滚的模组交给 `sApp::run`，在 GU 游戏线程上按加载顺序处理一次；无批次不启动适配器。
+每批 UTF-8 JSON 非空且不含 NUL，宿主复制数据。**单批**最多 1 MiB（1,048,576 字节）；这是 GU 适配器固定 scratch 缓冲区的传输上限，不是模组总量上限。初始化期间可提交任意数量的批次，批次数和合计字节数不设固定上限（按需分配，仅受内存限制）；不再要求先注册控制器，也没有「默认一批 / 最多 8 批 / 合计 1 MiB」的限额。**入队不等于注册**：仅将初始化成功且未回滚的模组交给 `sApp::run`，在 GU 游戏线程上按加载顺序处理一次；无批次不启动适配器。
 
 - 成功看 `[rm] register_content <id>: registered (rc=0)`。`rejected` 时查 `[gu]`：`rc=1` 为参数、线程或钩子安装错误，`2` 为解析或登记失败，`4294967295` 为未交付。
 - 每个模组最多一个 V1 或 V2 怪物决策批次、一个 RMS1 批次，其余为普通批次。引用要求同批的记录不能拆开。按提交顺序处理，失败后跳过本模组剩余批次，不影响下一模组。先前已登记的 GU 行、V2 或 RMS1 不回滚；该模组的通用控制器不激活。`mhgu.finalize()` 仍只调用一次，不会自动拆批。
@@ -734,7 +734,7 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 
 - `kind="custom"`（1..65535）供模组定义自己的数据，三端共享占号规则，跨模组重号会拒绝。Lua 示例：`assert(rm.content_claim("custom", 23)); assert(rm.content_meta("custom", 23, '{}'))`。它不是新的 GU 表或 `register_content` 顶层字段。
 - `RM_CONTENT_CLAIM` 占指定 `id`，`RM_CONTENT_ALLOC` 取闭区间 `first..last` 最低空号，结果写回 `id`。`RM_CONTENT_META` 只允许占号方写 `json`（≤8192 字节）。`GET` 按 ID 读取，`COUNT/AT` 仅枚举带元数据的项。
-- `RM_INSTANCE_CREATE` 对已占号的 `content_id` 新建实例，返回实例 `id`。`UPDATE/DELETE` 只允许实例所有者调用；`level` 为 0..32，`json` ≤4096 字节。`GET/COUNT/AT` 可跨模组读取，实例 `COUNT/AT` 的 `kind` 留空表示全部种类。
+- `RM_INSTANCE_CREATE` 对已占号的 `content_id` 新建实例，返回实例 `id`。`UPDATE/DELETE` 只允许实例所有者调用；`level` 为 0..32，`json` ≤4096 字节。`GET/COUNT/AT` 可跨模组读取，实例 `COUNT/AT` 的 `kind` 留空表示全部种类。占号表与实例表都是动态向量，不设条数上限（旧 `65536` 实例上限已移除）；实例 `id` 为 `u32` 单调递增，`content_id` 仍受各 kind 的 `u16` 范围约束，内存不足时返回错误。
 - `COUNT` 写回 `count`；`AT` 按从 0 开始的 `index` 读，返回的 `kind` 可能改变。目录和实例是运行时数据，不等同于游戏装备箱或扩展存档。
 
 
@@ -869,7 +869,7 @@ assert(rm.register_controller_v1(
 | WASM | `rm` 导入 [`rm_register_style_module_v1(ptr, len, addr, bytes)`](../sdk/runtime-mod/wasm/rmod_wasm.h)，地址和长度均为 i32 | `0` / `-1` |
 
 - 与普通内容和怪物回调共用每模组启动队列，RMS1 限一批，宿主复制两段字节。普通 `register_content` 不加载代码。失败的初始化不交付；最终注册结果仍查 `[rm] register_content <id>`。不支持热卸载。
-- UTF-8 清单不含 NUL，计入 1 MiB 的 JSON 总额。五个必填字段：`id`（全局唯一 10..65535）、`weapon`（GU 类别 0..14，排除 5）、`name`（1..128 字节）、`details`（最多 4096 字节）、`art_slots`（0..3）。ID 和类别必须与模块一致。可同类别多风格，不得复用已有风格 ID。
+- UTF-8 清单不含 NUL，作为单个启动批次不超过 1 MiB（GU 适配器 scratch 上限）。五个必填字段：`id`（全局唯一 10..65535）、`weapon`（GU 类别 0..14，排除 5）、`name`（1..128 字节）、`details`（最多 4096 字节）、`art_slots`（0..3）。ID 和类别必须与模块一致。可同类别多风格，不得复用已有风格 ID。
 - [模块 ABI 和构建示例](../sdk/runtime-mod/README.md#外部武器风格模块-rms1)：可信 ARMv7-A 小端 softfp 代码，不是宿主 DLL 或 WASM。每个镜像连同 BSS 最大 1 MiB，最多 64 个已注册模块，已映射镜像合计最多 8 MiB（含映射后被拒的模块）。启动时检查内部重定位、ARM 函数范围、清单和重复，再调用 `init(api, game_base)`。`attach` 只允许在 init 中申请，失败时不发布该模块的通道；`init` 应先核对游戏版本，不要自行修改游戏状态。
 - `update(actor,input)` 是装备生效后的猎人输入，`RM_STYLE_PASS` 放行，0 消费；`request` 返回私有动作号（`slots` 掩码的位 0..31，对应组 16 的 0x8000..0x801f）、`RM_STYLE_NATIVE` 接受原生槽或 `RM_STYLE_PASS` 不接管。`exit` 清理状态；`RM_STYLE_RETIRED` 时禁止解引用角色。`guard`、`remote` 可选，后者是远端动作表现，不同步完整战斗状态。
 - 每个模块还可独立设置 `frame(dt)` 和 `draw(width,height)`，按注册顺序执行。前者每次游戏更新执行，单位秒，不依赖 HUD 开关；后者在前景绘制时执行。两者不按装备过滤，由模组使用 `selected` 或自己的状态控制。`rect` 和 `label` 仅绘制期有效，像素坐标，颜色为 `0xAABBGGRR`，文本为 1..120 字节 UTF-8。所有回调在游戏线程同步执行，不能阻塞；模块错误可能导致客户端崩溃。
@@ -1827,7 +1827,7 @@ On glibc define `_GNU_SOURCE` before system headers for the same owner check. Th
 your mod and works with existing v17 hosts. Rebuild old mods that relied on process-wide lookup.
 Store any needed pointers for this mod's lifetime. Skip an unavailable optional capability. When a capability
 is required, return a specific `rmod_last_error()` string and declare the native ABI range to avoid a v13 retry.
-Nothing in `RmHostApi` v13/v17 changes. For `rm_native_register_content_v1` see §5.3.8 (one startup batch by default, up to eight with `rm_native_register_controller_v1`; not `rm_native_forge_v1`).
+Nothing in `RmHostApi` v13/v17 changes. For `rm_native_register_content_v1` see §5.3.8 (one non-empty JSON batch per call, any number during init, each batch ≤ the fixed 1 MiB GU scratch; registering a controller is not required for multiple batches; not `rm_native_forge_v1`).
 
 The Runtime Mods management page keeps each load failure with its own mod. Focus the mod's toggle for details,
 including the selected native filename. A successful content submission queues a batch. Its separate

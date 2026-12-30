@@ -73,7 +73,7 @@ int rmod_init(void) {
         "{\"id\":0,\"clip\":1,\"next\":0},{\"id\":1,\"clip\":2,\"next\":1}]}}]}";
     REQUIRE(rm_register_monsters_v2(RM_STR(json), (void *)0xfffffffc) == -1);
     REQUIRE(!rm_register_monsters_v2(RM_STR(json), &exchange));
-    REQUIRE(rm_register_content(RM_STR(json)) == -1);
+    REQUIRE(rm_register_content(json, 1048577) == -1);  // one batch must fit the guest scratch buffer
     return 0;
 }
 
