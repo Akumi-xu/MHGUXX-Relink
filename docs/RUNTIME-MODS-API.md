@@ -1751,7 +1751,7 @@ C 端初始化 `RmQuestPartyV1 p = {.size = sizeof p};`，所有字段为 32 位
   - `tests/test_native_abi.c`：`RmGuestCallRawV1` 304B、`RmGuestResultRawV1` 288B、`RmNativeCallFrameV1` 72B 及全部字段偏移/常量断言；v17/992B 不变（`make test-native-abi` 通过）。
   - `test-runtime-mod`（LuaJIT + Lua54 双后端，WASM 开启）：**2538 checks / 0 failures**（较合入前 2467 +71：`test_guest_call_raw` 直调/Lua fixture、`test_hook_frame_ext`、native-p4、wasm-raw、ABI 数量断言）。覆盖：12 词栈（r0-r3/64 位对/guest 结构体/浮点+双精度+VFP 深词/多返回/r12/fpscr）、5000 词 arena 栈、家栈恢复、全部校验错误且输出不变；Lua `guest_call_raw` 走 BEFORE hook vs `call_point_raw` 默认 original 绕过 vs `original=false`、`guest_call_raw(...,{original=true})`；native BEFORE/AROUND/AFTER 混合旧 `call_arg`+frame+VFP+r1-r3 结果与 original 绕过；WASM 同名导入、NULL r/v、边界/越界指针（不污染实例）与错误；hook 栈索引 10/14/15、未映射 1028、越界 5000、VFP 阶段拒绝、repeated next 缓存、AFTER 修改 r0/VFP。
   - `tests/native_p4_mod.c` 的 raw/call-frame 断言、`tests/wasm_raw_mod.c` 编译进 `wasm-raw` 夹具（`make test-runtime-mod` 构建）；`rmod_check` KNOWN_API 新增 `guest_call_raw`/`call_point_raw`/`call_arg_vfp`/`call_set_arg_vfp`/`call_result_vfp`/`call_set_result_vfp`（`test_rmod_check` 通过）。
-  - `tools/check_host_symbols.py` 导出清单 **63→65**；`make test-docs-links` 见 §M5-12.3/STATUS。
+  - `tools/check_host_symbols.py` 导出清单 **63→65**（本批）；PR #79 再加 `rm_native_town_query_v1`/`rm_native_town_request_v1` → 当前 **67**；`make test-docs-links` 见 §M5-12.3/STATUS。
 - **限制/未验证**：真实游戏实机（raw 调用游戏函数、结构体返回、VFP 参数/结果、hook 多返回）尚未跑；WASM/native 实机未测；Windows/Android 未测；`rm.call_result` r1-r3 只在 hook 链内有效；重复 `call_next` 仅恢复 r0-r3 与 d0（见上）；跨平台的 AAPCS 变体（如软浮点/非 AAPCS-VFP 函数）需调用方按实际 ABI 排布 r/stack/v；栈上限 4 MiB 且共享 64 MiB HLE 堆；VFP/SIMD 字序按宿主小端（当前所有支持平台 x86_64/arm64）。旧 `guest_call`/`call_point` 的 ≤8 参数/只回 r0 限制保留，raw 是完整自由路径。
 
 ---
